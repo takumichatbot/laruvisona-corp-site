@@ -1,4 +1,5 @@
 import { LARUHP_ORIGIN, LARUHP_APP_ORIGIN, isLaruHpHost } from './lib/laruhp-host';
+import { isAppOrigin, appCorsHeaders } from '@/lib/app-api';
 import { internalLaruHpPath, laruHpSitemapXml, publicPathFromLegacy } from './lib/laruhp-public';
 import { createServerClient } from '@supabase/ssr';
 import {
@@ -187,6 +188,16 @@ async function sitePasswordGate(request: NextRequest, slug: string): Promise<Nex
 export async function proxy(request: NextRequest) {
   const hostname = (request.headers.get('host') || '').split(':')[0];
   const pathname = request.nextUrl.pathname;
+
+  /* ストアアプリの同梱画面からの API 呼び出し（lib/app-api.ts）。許可したアプリのオリジンにだけ CORS を返す。
+     cookie は使わせない（Allow-Credentials を付けない）。トークンは Authorization: Bearer で届く。 */
+  const origin = request.headers.get('origin');
+  if (pathname.startsWith('/api/') && isAppOrigin(origin)) {
+    if (request.method === 'OPTIONS') return new NextResponse(null, { status: 204, headers: appCorsHeaders(origin) });
+    const res = NextResponse.next({ request });
+    for (const [k, v] of Object.entries(appCorsHeaders(origin))) res.headers.set(k, v);
+    return res;
+  }
 
   // 旧案内URLは本文を返さず正規ドメインへ恒久転送する。
   // /laruHP/studio・認証・顧客ドメインには適用しない。

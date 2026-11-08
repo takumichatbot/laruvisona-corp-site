@@ -19,7 +19,7 @@ import { readDesignChoice, saveDesignChoice, clearDesignChoice } from '@/lib/des
 import Link from 'next/link';
 import { exportToHTML } from '@/lib/html-export';
 import { installScheduleBlock } from '@/lib/scheduling/setup';
-import { canRecoverStudioDraft } from '@/lib/studio-draft';
+import { canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft';
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
 import { StudioIntake, StudioMood } from '@/components/studio/StudioStart';
 import {
@@ -445,6 +445,8 @@ interface StudioDraft {
   site: StudioSite;
   step: 'intake' | 'mood' | 'edit';
   at: number;
+  /** 控えの元にした、サーバーの中身の版（lib/site-version.ts）。以前の控えには無い */
+  baseVersion?: string | null;
 }
 
 const draftKey = (siteId: string | null) => `${DRAFT_PREFIX}${siteId || 'new'}`;
@@ -644,6 +646,8 @@ function StudioInner() {
   const [accountResolved, setAccountResolved] = useState(false);
   /** 控えをこの端末に書けているか。書けていないのに「残した」と言わない */
   const [draftKept, setDraftKept] = useState(false);
+  const draftKeptRef = useRef(false);
+  useEffect(() => { draftKeptRef.current = draftKept; }, [draftKept]);
   /** 読み込み後に、保存できていなかった編集を戻したとき */
   const [restoredDraft, setRestoredDraft] = useState(false);
 
@@ -663,6 +667,12 @@ function StudioInner() {
   const editSeq = useRef(0);
   /** サーバが最後に保存した時刻。これより後の控えだけを戻す */
   const serverSavedAt = useRef(0);
+  /** サーバーに保存されている中身の版（lib/site-version.ts）。保存・公開のときに送り、食い違えば書かせない */
+  const serverVersion = useRef<string | null>(null);
+  /** 別の画面・端末の保存と食い違って、保存（公開）できなかった */
+  const [conflict, setConflict] = useState(false);
+  /** 自動では戻さなかった控え（控えを作ったあとに、別の画面・端末で保存されている） */
+  const [heldDraft, setHeldDraft] = useState<StudioDraft | null>(null);
   /** 保存されている業種（読み込んだ値）。控えや既定値で上書きしない */
   const serverIndustry = useRef('');
   /** 保存されている「検索に出さない」設定（SEO設定画面で変える）。未保存のサイトは null */
@@ -735,7 +745,9 @@ function StudioInner() {
       setRestoredDraft(true); hydrating.current = false; return;
     }
     if (kept.siteId !== siteIdParam) return;
-    if (kept.at <= serverSavedAt.current) return;
+    const decision = draftRestoreDecision(kept, serverVersion.current, serverSavedAt.current);
+    if (decision === 'skip') return;
+    if (decision === 'hold') { setHeldDraft(kept); return; }
     const keptHasContent = kept.site?.pages?.some(pg => (pg.blocks ?? []).length > 0);
     if (!keptHasContent && serverHadContent.current) return;
     resetSite(kept.site);
@@ -759,7 +771,7 @@ function StudioInner() {
     if (saveState.kind === 'clean' && !(!siteId && intake.name.trim())) return;
     if (step === 'intake' && site.pages.length === 0 && !intake.name.trim()) return;
     const kept = writeDraft({
-      account: account?.id ?? null, siteId, intake, site, step, at: Date.now(),
+      account: account?.id ?? null, siteId, intake, site, step, at: Date.now(), baseVersion: serverVersion.current,
     });
     setDraftKept(kept);
   }, [siteId, site, intake, step, account, accountResolved, saveState.kind, loading, loadError]);
@@ -791,8 +803,10 @@ function StudioInner() {
         // 保存されている内容をそのまま見たい。ブラウザの控えを使わせない
         const res = await fetch(`/api/sites/${siteIdParam}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(res.status === 401 ? 'ログインが必要です' : `サイトを開けませんでした (${res.status})`);
-        const { site: s } = await res.json();
+        const loaded = await res.json();
+        const s = loaded.site;
         if (!alive || !s) return;
+        serverVersion.current = typeof loaded.content_version === 'string' ? loaded.content_version : null;
         const raw = s.blocks_json;
         const pages: Page[] = raw?.v === 2 && Array.isArray(raw.pages) && raw.pages.length
           /* トップページの検索設定が無い以前のサイト（v2 でも page.seo が無いもの）は、サイトの検索設定を使う。
@@ -1002,16 +1016,21 @@ function StudioInner() {
     try {
       let id = siteId;
       if (id) {
+        // 読んだ版を送る。別の画面・端末で保存されていれば 409 で書かれない（この画面の編集はそのまま残す。自動で送り直さない）
         const res = await fetch(`/api/sites/${id}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(serverVersion.current ? { ...payload, expected_version: serverVersion.current } : payload),
         });
         if (!res.ok) {
           const b = await res.json().catch(() => ({}));
+          if (res.status === 409 && b.code === 'version_conflict') setConflict(true);
           if (res.status === 401) setBlocked({ kind: 'login', message: '' });
           throw new Error(res.status === 401
             ? 'ログインが切れています。下の案内で下書きの保存状態を確認してください'
             : (b.error as string) || `保存できませんでした (${res.status})`);
         }
+        const saved = await res.json().catch(() => ({}));
+        if (typeof saved.content_version === 'string') serverVersion.current = saved.content_version;
       } else {
         const { settings_json_patch, ...rest } = payload;
         const res = await fetch('/api/sites', {
@@ -1028,7 +1047,9 @@ function StudioInner() {
             ? 'ログインするとサイトを保存できます。下の案内で下書きの保存状態を確認してください'
             : (b.error as string) || `保存できませんでした (${res.status})`);
         }
-        const { site: created } = await res.json();
+        const createdBody = await res.json();
+        const created = createdBody.site;
+        if (typeof createdBody.content_version === 'string') serverVersion.current = createdBody.content_version;
         id = created?.id ?? null;
         if (!id) throw new Error('保存先を確認できませんでした。サイト一覧を確認してください');
         createdHere.current = id;
@@ -1040,6 +1061,7 @@ function StudioInner() {
         window.history.replaceState(null, '', url);
       }
       setBlocked(null);
+      setConflict(false);
       // 保存できた業種を、保存済みの値として覚える（新規作成は作成時に送った業種）
       if (INDUSTRY_CHOICES.some(c => c.value === intake.industry)) serverIndustry.current = intake.industry;
       setSavedSincePublish(true);
@@ -1062,10 +1084,16 @@ function StudioInner() {
   // 保存されている内容を、サーバから取り直す。
   // 別の画面や別の端末で直したあと、こちらの画面を最新にそろえるため。
   // 画面内の遷移ではなく、読み込みからやり直す必要がある。
-  const reload = useCallback(() => {
+  const reload = useCallback((afterConflict = false) => {
     if (!siteId) return;
     const st = saveStateRef.current;
     if (st.kind === 'saving') { alert('保存しています。終わってから読み直してください'); return; }
+    // 食い違いのあと：この画面の編集は端末に控えてある。読み込んだあと、自動では戻さず「控えを開く」で選べる
+    if (afterConflict && draftKeptRef.current) {
+      if (!confirm('最新の内容を読み込みます。この画面の変更はこの端末に控えてあり、読み込んだあとに開き直せます。')) return;
+      window.location.reload();
+      return;
+    }
     // 失敗したときも、直した内容は画面にしか無い。読み直せば消える。
     if (st.kind === 'dirty' && !confirm('保存していない変更があります。読み直すと消えます。よろしいですか')) return;
     if (st.kind === 'failed' && !confirm('保存できていない変更があります。読み直すと消えます。よろしいですか')) return;
@@ -1089,8 +1117,13 @@ function StudioInner() {
     setPublishNote('');
     setPlanNeeded(false);
     try {
-      const res = await fetch(`/api/sites/${siteId}/publish`, { method: 'POST' });
+      // 確かめた版を送る。そのあとに別の画面・端末で保存されていれば、公開しない（409）
+      const res = await fetch(`/api/sites/${siteId}/publish`, serverVersion.current
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expected_version: serverVersion.current }) }
+        : { method: 'POST' });
       const b = await res.json().catch(() => ({}));
+      if (res.status === 409 && b.error === 'version_conflict') setConflict(true);
+      if (res.ok && typeof b.content_version === 'string') serverVersion.current = b.content_version;
       if (b.error === 'subscription_required') {
         trackPublishAttempt('plan_required');
         setPlanNeeded(true);
@@ -1260,7 +1293,7 @@ function StudioInner() {
 
         <div className="se-header-actions ml-auto flex items-center gap-3">
           <SaveBadge state={saveState} />
-          <button onClick={reload} disabled={!siteId || saveState.kind === 'saving'}
+          <button onClick={() => reload()} disabled={!siteId || saveState.kind === 'saving'}
             className="text-xs font-bold text-slate-500 hover:text-slate-900 disabled:opacity-30">読み直す</button>
           <button onClick={save} disabled={saveState.kind === 'saving'}
             className="px-4 py-1.5 rounded-lg bg-slate-900 text-white text-sm font-bold disabled:opacity-50">
@@ -1272,6 +1305,27 @@ function StudioInner() {
       </header>
 
       {creationNote&&<p className="sc-creation-note" role="status">{creationNote}</p>}
+      {conflict && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-1" role="alert" data-testid="studio-conflict">
+          <span className="text-[13px] font-bold text-amber-900">別の画面や端末で、このサイトが更新されています。</span>
+          <span className="text-[11px] text-amber-800">この画面の変更は消していません（上書きもしていません）。最新の内容を読み込んで確かめてください。</span>
+          <button type="button" onClick={() => reload(true)} className="min-h-[36px] px-3 rounded-lg bg-amber-600 text-white text-xs font-bold">最新の内容を読み込む</button>
+        </div>
+      )}
+      {heldDraft && !restoredDraft && (
+        <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="studio-held-draft">
+          <span className="text-[13px] font-bold text-slate-900">この端末に、保存していない変更が残っています。</span>
+          <span className="text-[11px] text-slate-700">そのあとに別の画面・端末で保存されたため、自動では戻していません。開くと、いま表示している最新の内容と置き換わります（保存するまで反映されません）。</span>
+          <button type="button" onClick={() => {
+            const kept = heldDraft;
+            setHeldDraft(null);
+            resetSite(kept.site);
+            setIntake({ ...kept.intake, industry: serverIndustry.current });
+            setRestoredDraft(true);
+            hydrating.current = false;
+          }} className="min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-bold">この端末の変更を開く</button>
+        </div>
+      )}
       {restoredDraft && !blocked && (
         <div className="bg-sky-50 border-b border-sky-200 px-4 py-2 flex flex-wrap items-center gap-x-3">
           <span className="text-[13px] font-bold text-sky-900">

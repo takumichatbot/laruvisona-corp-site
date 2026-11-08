@@ -1,0 +1,35 @@
+/**
+ * ストアアプリ（Capacitor の同梱画面）から既存の API を呼ぶための入口（2026-11-08・試作）。
+ *
+ * アプリの同梱画面は laruvisona.jp とは別のオリジン（iOS: capacitor://localhost、Android: https://localhost）で動くので、
+ * cookie のセッションは使えない（使わない）。代わりに Supabase のアクセストークンを Authorization: Bearer で送る。
+ *   ・サーバー側の検証は Supabase（GoTrue）に任せる（lib/supabase/server.ts createClient）。独自の認証は作らない。
+ *   ・CORS は、許可したアプリのオリジンにだけ返す。credentials（cookie）は許可しない。
+ *   ・Web 版（同じオリジンの cookie）の動きは変えない。
+ */
+const DEFAULT_APP_ORIGINS = ['capacitor://localhost', 'https://localhost'];
+
+export function appOrigins(): string[] {
+  const extra = (process.env.LARUHP_APP_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return [...DEFAULT_APP_ORIGINS, ...extra];
+}
+
+export function isAppOrigin(origin: string | null | undefined): origin is string {
+  return !!origin && appOrigins().includes(origin);
+}
+
+/** Authorization: Bearer <JWT> の値。形が JWT でなければ null */
+export function bearerToken(authorization: string | null | undefined): string | null {
+  const m = /^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec((authorization || '').trim());
+  return m ? m[1] : null;
+}
+
+export function appCorsHeaders(origin: string): Record<string, string> {
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-LARUHP-Client',
+    'Access-Control-Max-Age': '600',
+    Vary: 'Origin',
+  };
+}

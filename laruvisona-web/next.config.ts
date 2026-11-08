@@ -29,6 +29,10 @@ function buildCommit(): string {
 const BUILD_COMMIT = buildCommit();
 
 const nextConfig: NextConfig = {
+  // proxy（proxy.ts）を通る本文の上限。既定の 10MB だと、10MB 前後の写真のアップロード（multipart で 10MB を少し超える）で
+  // 本文が途中で切れ、/api/images/upload が「10MB以下に」の案内ではなく 500 になっていた（2026-11-08）。
+  // アップロードの宣言サイズの上限（12,000,000 バイト）より少し大きくする。
+  experimental: { proxyClientMaxBodySize: '13mb' },
   // /api/health がこれを返す。出荷係が push と本番を突き合わせるのに使う。
   env: { BUILD_COMMIT, BUILD_TIME: new Date().toISOString() },
   // ビルドの識別子にも同じものを使う。どのコミットのビルドかが追える。

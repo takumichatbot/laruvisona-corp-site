@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true, "noEmit": true, "skipLibCheck": true, "types": ["vite/client"], "jsx": "preserve",
+    "paths": { "@/*": ["../*"] }
+  },
+  "include": ["src", "capacitor.config.ts", "vite.config.ts"]
+}

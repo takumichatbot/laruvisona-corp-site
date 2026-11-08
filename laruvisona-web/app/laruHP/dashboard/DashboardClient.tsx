@@ -12,7 +12,7 @@ import AppShell from '@/components/laruhp/AppShell';
 import SiteThumb from '@/components/laruhp/SiteThumb';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { trackPublishAttempt, trackPublish, trackPurchaseComplete, trackBeginCheckout, trackSiteCreate } from '@/lib/funnel';
-import { disablePushNotifications, requestPushPermission } from '@/components/PwaInit';
+import { disablePushNotifications, requestPushPermission, releasePushOnSignOut } from '@/components/PwaInit';
 import { publishCompletion } from '@/lib/publish-result';
 import { ANNUAL, MONTHLY, TERMS, OS_BY_BOT, SUITE_LINKS } from '@/lib/laruhp-facts';
 import { chatPublicId } from '@/lib/larubot-public-id';
@@ -786,6 +786,8 @@ export default function DashboardPage() {
   };
 
   const handleLogout = async () => {
+    // 先に、この端末の通知の登録を外す（同じ端末で別の人がログインしても、前の人宛ての通知を出さない）
+    await releasePushOnSignOut();
     await supabase.auth.signOut();
     router.push('/laruHP');
   };

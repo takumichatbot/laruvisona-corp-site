@@ -1,0 +1,46 @@
+:root { --ink:#1c2742; --muted:#5b6880; --line:#dde2ed; --blue:#0369a1; --bg:#f6f8fb; color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; -webkit-text-size-adjust: 100%; }
+/* 安全領域（ノッチ・ホームバー）。viewport-fit=cover と組み合わせる */
+.bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 16px) 10px calc(env(safe-area-inset-left) + 16px);
+  background: #fff; border-bottom: 1px solid var(--line); }
+.bar h1 { font-size: 17px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.body { padding: 16px calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 32px) calc(env(safe-area-inset-left) + 16px); max-width: 640px; margin: 0 auto; }
+.lead { color: var(--muted); }
+label { display: block; font-size: 13px; font-weight: 700; margin: 12px 0 4px; }
+input, textarea { width: 100%; font-size: 16px; padding: 12px; border: 1px solid #c9d2df; border-radius: 10px; background: #fff; color: var(--ink); }
+button { font: inherit; min-height: 44px; border-radius: 10px; padding: 10px 16px; cursor: pointer; }
+button.primary { background: var(--blue); color: #fff; border: 1px solid var(--blue); font-weight: 700; width: 100%; margin-top: 16px; }
+button.secondary { background: #fff; color: var(--ink); border: 1px solid #c9d2df; font-weight: 700; }
+button.ghost { background: transparent; border: 0; color: var(--muted); font-size: 14px; min-height: 44px; }
+button.link { background: transparent; border: 0; color: var(--blue); text-decoration: underline; padding: 10px 0; text-align: left; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.list { list-style: none; padding: 0; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+.list li { border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; padding: 0; }
+.list li:last-child { border-bottom: 0; }
+.list li > span { padding: 12px 14px; }
+.row { display: flex; justify-content: space-between; width: 100%; background: #fff; border: 0; border-radius: 0; padding: 14px; text-align: left; }
+.name { font-weight: 700; } .meta { color: var(--muted); font-size: 13px; }
+.block { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+.block h2 { font-size: 14px; margin: 0 0 4px; color: var(--muted); }
+.photo { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.photo img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; background: #eef2f7; }
+.photo .empty { width: 96px; height: 72px; display: grid; place-items: center; background: #eef2f7; border-radius: 8px; font-size: 12px; color: var(--muted); }
+.status { font-size: 13px; font-weight: 700; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.actions .primary { margin-top: 0; }
+.note { border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+.note.info { background: #e0f2fe; color: #075985; } .note.warn { background: #fffbeb; color: #92400e; } .note.error { background: #fef2f2; color: #991b1b; }
+.note button { margin-top: 8px; display: block; }
+.env { position: fixed; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 4px); font-size: 10px; color: #94a3b8; margin: 0; pointer-events: none; }
+/* プレビュー（公開と同じ書き出しを、スクリプトなしの iframe で重ねて見せる） */
+.preview { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: #fff;
+  padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+.preview-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.preview iframe { flex: 1; width: 100%; border: 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; }
+.kv dt { color: var(--muted); font-size: 14px; } .kv dd { margin: 0; }
+h2 { font-size: 16px; margin: 20px 0 8px; }
+.danger { color: #b42318; } button.primary.danger { background: #b42318; color: #fff; }
+.hint { color: var(--muted); font-size: 13px; }

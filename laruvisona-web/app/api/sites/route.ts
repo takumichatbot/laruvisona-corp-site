@@ -1,4 +1,5 @@
 import { keepServerOwnedSettings } from '@/lib/laru-entitlement';
+import { siteContentVersion } from '@/lib/site-version';
 import { NextResponse } from 'next/server';
 import { makeSiteSlug } from '@/lib/site-slug';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
@@ -189,5 +190,6 @@ export async function POST(req: Request) {
     }
   }
 
-  return NextResponse.json({ site: outcome.site }, { status: 201 });
+  // 中身の版（lib/site-version.ts）。作った画面は、次の保存でこれを送る
+  return NextResponse.json({ site: outcome.site, content_version: siteContentVersion(outcome.site) }, { status: 201 });
 }

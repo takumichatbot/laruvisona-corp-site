@@ -6,6 +6,7 @@ import { isValidSiteSlug, SITE_SLUG_RULE } from '@/lib/site-slug';
 import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
 import { syncPublicationTarget } from '@/lib/publication-target-sync';
 import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitlement-sync';
+import { siteContentVersion, readExpectedVersion, VERSION_CONFLICT_MESSAGE } from '@/lib/site-version';
 
 // GET /api/sites/[id]
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -23,7 +24,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
   if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-  return NextResponse.json({ site: data });
+  return NextResponse.json({ site: data, content_version: siteContentVersion(data) });
 }
 
 // PUT /api/sites/[id]
@@ -48,6 +49,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   try { body = await readSiteUpdate(req); }
   catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400 }); }
   const { name, industry, blocks_json, seo_json, settings_json, settings_json_patch } = body;
+  const expected = readExpectedVersion(body.expected_version);
 
   const update: Record<string, unknown> = {};
   if (name !== undefined) update.name = name;
@@ -59,6 +61,17 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (settings_json_patch === null || typeof settings_json_patch !== 'object' || Array.isArray(settings_json_patch)) {
       return NextResponse.json({ error: 'settings_json_patch はオブジェクトで送ってください' }, { status: 400 });
     }
+  }
+  if (settings_json !== undefined && (settings_json === null || typeof settings_json !== 'object' || Array.isArray(settings_json))) {
+    return NextResponse.json({ error: 'settings_json はオブジェクトで送ってください' }, { status: 400 });
+  }
+  // 画面が読んだ版を送ってきたときは、版を確かめて書く（食い違えば 409。黙って上書きしない）
+  if (expected) {
+    return versionedUpdate(supabase, id, user.id, update, expected,
+      settings_json_patch as Record<string, unknown> | undefined, settings_json as Record<string, unknown> | undefined);
+  }
+
+  if (settings_json_patch !== undefined) {
     return mergeSettingsAndUpdate(supabase, id, user.id, update, settings_json_patch as Record<string, unknown>);
   }
 
@@ -85,7 +98,60 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
   if (error) return NextResponse.json({ error: 'サイトを保存できませんでした' }, { status: 503 });
   if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-  return NextResponse.json({ site: data });
+  return NextResponse.json({ site: data, content_version: siteContentVersion(data) });
+}
+
+/**
+ * 版を確かめて書く（2026-11-08。lib/site-version.ts）。
+ *
+ *   ・いま保存されている中身の版が、画面が読んだ版（expected）と違えば、書かずに 409。
+ *     画面の編集はそのまま残る（自動で読み直したり、重ねたり、送り直したりしない）。
+ *   ・同じなら、読んだ行の updated_at を条件にした 1 回の UPDATE で書く。比べてから書くまでに
+ *     別の書き込みが入れば 0 行になるので、読み直して比べ直す（中身が変わっていれば 409）。
+ *     連携の控えなど中身に関わらない更新だけが入っていた場合は、そのまま書ける。
+ *   ・保存の応答を受け取れずに同じ内容を送り直した場合（いまの中身＝送られた内容）は、保存済みとして返す。
+ */
+async function versionedUpdate(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  id: string,
+  userId: string,
+  baseUpdate: Record<string, unknown>,
+  expected: string,
+  patch: Record<string, unknown> | undefined,
+  replace: Record<string, unknown> | undefined,
+) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: current, error: readError } = await supabase
+      .from('sites').select('*').eq('id', id).eq('user_id', userId).maybeSingle();
+    if (readError) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
+    if (!current) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+
+    const saved = (current.settings_json as Record<string, unknown>) || {};
+    const settings = patch ? keepServerOwnedSettings(saved, { ...saved, ...patch })
+      : replace ? keepServerOwnedSettings(saved, replace) : undefined;
+    const next = { ...baseUpdate, ...(settings ? { settings_json: settings } : {}) };
+    const currentVersion = siteContentVersion(current);
+    if (currentVersion !== expected) {
+      if (siteContentVersion({ ...current, ...next }) === currentVersion) {
+        return NextResponse.json({ site: current, content_version: currentVersion, unchanged: true });
+      }
+      return NextResponse.json(
+        { error: VERSION_CONFLICT_MESSAGE, code: 'version_conflict', current_version: currentVersion },
+        { status: 409 },
+      );
+    }
+    const { data, error } = await supabase
+      .from('sites')
+      .update(next)
+      .eq('id', id)
+      .eq('user_id', userId)
+      .eq('updated_at', current.updated_at)
+      .select()
+      .maybeSingle();
+    if (error) return NextResponse.json({ error: 'サイトを保存できませんでした' }, { status: 503 });
+    if (data) return NextResponse.json({ site: data, content_version: siteContentVersion(data) });
+  }
+  return NextResponse.json({ error: VERSION_CONFLICT_MESSAGE, code: 'version_conflict' }, { status: 409 });
 }
 
 /**
@@ -126,7 +192,7 @@ async function mergeSettingsAndUpdate(
       .maybeSingle();
 
     if (error) return NextResponse.json({ error: 'サイトを保存できませんでした' }, { status: 503 });
-    if (data) return NextResponse.json({ site: data });
+    if (data) return NextResponse.json({ site: data, content_version: siteContentVersion(data) });
     // 1件も当たらなかった = 間に別の更新が入った。読み直してやり直す
   }
   return NextResponse.json(

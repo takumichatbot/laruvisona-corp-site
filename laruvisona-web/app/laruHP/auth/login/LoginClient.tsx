@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { safeLaruHpRedirect } from '@/lib/auth-redirect';
+import { releaseForeignPushAfterSignIn } from '@/components/PwaInit';
 import AuthShell, { ICON_EYE, ICON_BOLT, ICON_CHAT } from '@/components/laruhp/AuthShell';
 import { AuthField, AuthSubmit, AuthNote, AuthOr, GoogleButton } from '@/components/laruhp/auth-parts';
 
@@ -85,6 +86,8 @@ function LoginForm() {
         setLoading(false);
         return;
       }
+      // この端末に前の人の通知の購読が残っていれば外す（いまの人のものなら、そのまま）
+      await releaseForeignPushAfterSignIn();
       // フルリロードにして、Cookie を確実にサーバーへ渡す。
       // ここで setLoading(false) はしない。画面が変わるまで押させないため。
       window.location.href = redirectTo;

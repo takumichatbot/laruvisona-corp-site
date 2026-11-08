@@ -69,7 +69,10 @@ export async function POST(req: Request) {
     uploadExt = 'gif';
   } else {
     // Convert to WebP with quality 85, fit inside 2000×2000px (prevents memory explosion from tall images)
+    // rotate()：写真の向き（EXIF Orientation）を画素に反映してから縮める。WebP にすると向きの情報は残らないため、
+    // これが無いと、スマホで縦に撮った写真が横向きで保存されていた（2026-11-08）
     buffer = await sharp(input)
+      .rotate()
       .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 85 })
       .toBuffer();

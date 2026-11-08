@@ -71,3 +71,49 @@ export async function disablePushNotifications(): Promise<boolean> {
     return true;
   } catch { return false; }
 }
+
+/**
+ * ログアウトの前に呼ぶ（2026-11-08）。この端末の通知の登録を外し、端末側の購読も外す。
+ * サーバーで外せなくても（通信断など）端末側の購読は外す。端末側を外せば、通知サービスが宛先を無効にするので、
+ * 次に送ったときに 404/410 となり、サーバー側の行も無効になる（lib/push-notification.ts）。
+ * すでに送られて OS が配信を待っている通知までは取り消せない。
+ */
+export async function releasePushOnSignOut(timeoutMs = 3000): Promise<{ server: boolean; device: boolean }> {
+  const result = { server: false, device: false };
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return result;
+  try {
+    const reg = await Promise.race([navigator.serviceWorker.getRegistration(), new Promise<undefined>((r) => setTimeout(() => r(undefined), timeoutMs))]);
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return { server: true, device: true };
+    try {
+      const res = await fetch('/api/pwa', {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: sub.endpoint }), signal: AbortSignal.timeout(timeoutMs),
+      });
+      result.server = res.ok;
+    } catch { /* 通信断でも端末側は外す */ }
+    result.device = await sub.unsubscribe().catch(() => false);
+  } catch { /* 外せなくてもログアウトは止めない */ }
+  return result;
+}
+
+/**
+ * ログインした直後に呼ぶ（2026-11-08）。この端末に残っている通知の購読が、いまの人のものでなければ外す。
+ * （前の人がログアウトせずにセッション切れで替わった場合など）。いまの人のものなら、そのまま。
+ */
+export async function releaseForeignPushAfterSignIn(timeoutMs = 3000): Promise<'none' | 'kept' | 'released'> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return 'none';
+  try {
+    const reg = await Promise.race([navigator.serviceWorker.getRegistration(), new Promise<undefined>((r) => setTimeout(() => r(undefined), timeoutMs))]);
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return 'none';
+    const res = await fetch('/api/pwa', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: sub.endpoint }), signal: AbortSignal.timeout(timeoutMs),
+    });
+    const body = res.ok ? await res.json().catch(() => ({})) : {};
+    if (body.owned === true) return 'kept';
+    await sub.unsubscribe().catch(() => false);
+    return 'released';
+  } catch { return 'none'; }
+}

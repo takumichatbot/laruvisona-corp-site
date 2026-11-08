@@ -1,7 +1,8 @@
 import { readContactBody } from './contact-contract';
 
 const CREATE_KEYS = new Set(['name', 'industry', 'blocks_json', 'seo_json', 'settings_json']);
-const UPDATE_KEYS = new Set(['name', 'industry', 'blocks_json', 'seo_json', 'settings_json', 'settings_json_patch']);
+// expected_version：画面が読んだ中身の版（lib/site-version.ts）。送られたときだけ、食い違えば書かずに 409
+const UPDATE_KEYS = new Set(['name', 'industry', 'blocks_json', 'seo_json', 'settings_json', 'settings_json_patch', 'expected_version']);
 const PATCH_KEYS = new Set(['slug', 'settings_patch']);
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -54,6 +55,10 @@ export async function readSiteUpdate(req: Request) {
   if ('settings_json' in body) {
     if (!object(body.settings_json)) throw Error('サイト設定を確認してください');
     update.settings_json = body.settings_json;
+  }
+  if ('expected_version' in body) {
+    if (typeof body.expected_version !== 'string' || !/^[0-9a-f]{32}$/.test(body.expected_version)) throw Error('版を確認してください');
+    update.expected_version = body.expected_version;
   }
   if ('settings_json_patch' in body) {
     if (!object(body.settings_json_patch)) throw Error('settings_json_patch はオブジェクトで送ってください');

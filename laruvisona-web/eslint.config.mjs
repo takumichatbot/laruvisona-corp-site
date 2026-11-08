@@ -17,6 +17,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // ストアアプリの試作（mobile/）は別の package。生成物・依存は対象外
+    "mobile/node_modules/**",
+    "mobile/dist/**",
+    "mobile/ios/**",
+    "mobile/android/**",
   ]),
 ]);
 

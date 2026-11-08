@@ -1,0 +1,27 @@
+{
+  "name": "laruhp-mobile",
+  "private": true,
+  "version": "0.0.1",
+  "description": "LARU HP 管理アプリ（試作・同梱画面＋既存 API）。ストアには出していない",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@capacitor/app": "8.1.2",
+    "@capacitor/camera": "8.2.6",
+    "@capacitor/core": "8.6.0",
+    "@capacitor/preferences": "8.0.1",
+    "@capacitor/push-notifications": "8.1.3",
+    "@supabase/supabase-js": "2.119.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "8.6.0",
+    "@capacitor/cli": "8.6.0",
+    "@capacitor/ios": "8.6.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.6"
+  }
+}

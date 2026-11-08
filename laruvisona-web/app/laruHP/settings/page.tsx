@@ -213,7 +213,9 @@ export default function SettingsPage() {
       await supabase.auth.signOut();
       router.push('/laruHP');
     } else {
-      setDeleteMsg('削除に失敗しました。サポートにお問い合わせください。');
+      // 契約中（409）などは、サーバーが理由を返す。理由があればそれを出す（「失敗」とだけ出すと、解約が先だと分からない）
+      const d = await res.json().catch(() => ({} as { message?: string }));
+      setDeleteMsg(typeof d.message === 'string' && d.message ? d.message : '削除に失敗しました。サポートにお問い合わせください。');
       setDeleteLoading(false);
     }
   };

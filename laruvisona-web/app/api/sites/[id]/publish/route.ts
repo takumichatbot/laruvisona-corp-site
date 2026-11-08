@@ -11,13 +11,29 @@ import { sitePublishedEmail } from '@/lib/site-published-email';
 import { Resend } from 'resend';
 import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
 import { registerWhenReady, syncPublicationTarget } from '@/lib/publication-target-sync';
+import { siteContentVersion, readExpectedVersion } from '@/lib/site-version';
+import { readContactBody } from '@/lib/contact-contract';
 
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id } = await params;
+
+  /* 画面が確かめた版（lib/site-version.ts）。送られたときは、その版の中身だけを公開する。
+     確かめたあとに別の画面・端末で保存された内容を、この公開で出さない（2026-11-08）。
+     送られないとき（以前の画面）は従来どおり、いま保存されている内容を出す。 */
+  let expected: string | undefined;
+  if ((req.headers.get('content-type') || '').includes('application/json')) {
+    let body: Record<string, unknown>;
+    try { body = await readContactBody(req, 4_000); } catch { return NextResponse.json({ error: '公開の指定を確認してください' }, { status: 400 }); }
+    if (Object.keys(body).some((k) => k !== 'expected_version')) return NextResponse.json({ error: '公開の指定を確認してください' }, { status: 400 });
+    if (body.expected_version !== undefined) {
+      expected = readExpectedVersion(body.expected_version);
+      if (!expected) return NextResponse.json({ error: '版を確認してください' }, { status: 400 });
+    }
+  }
 
   // Paywall: require active subscription to publish
   // 管理者はバイパス（ダッシュボードは管理者を「有効」表示するため、ここも揃えないと
@@ -57,6 +73,10 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if (!site) {
     return NextResponse.json({ error: 'Site not found' }, { status: 404 });
   }
+  const STALE = { error: 'version_conflict', message: '確認したあとに、別の画面や端末でこのサイトが保存されています。最新の内容を読み込んで確かめてから公開してください' };
+  if (expected && siteContentVersion(site) !== expected) {
+    return NextResponse.json({ ...STALE, current_version: siteContentVersion(site) }, { status: 409 });
+  }
 
   // v1 (Block[]) と v2 ({ v: 2, pages: Page[] }) の読み分けは lib/site-export.ts に置いている。
   // 公開と書き出しで読み方がずれないように、両方ここを通す。
@@ -75,15 +95,20 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   );
 
   const service = createServiceClient();
-  const { data: updated, error: updateError } = await service
+  let write = service
     .from('sites')
     .update({ published: true, published_html: html })
     .eq('id', id)
-    .eq('user_id', user.id)
-    .select('slug')
-    .single();
+    .eq('user_id', user.id);
+  // 版を指定された公開は、読んだ行のままのときだけ書く（読んでから書くまでに保存が入れば出さない）
+  if (expected) write = write.eq('updated_at', site.updated_at);
+  const { data: updated, error: updateError } = await write.select('slug').maybeSingle();
 
-  if (updateError || !updated) return NextResponse.json({ error: 'サイトを公開できませんでした' }, { status: 500 });
+  if (updateError) return NextResponse.json({ error: 'サイトを公開できませんでした' }, { status: 500 });
+  if (!updated) {
+    if (expected) return NextResponse.json(STALE, { status: 409 });
+    return NextResponse.json({ error: 'サイトを公開できませんでした' }, { status: 500 });
+  }
 
   // Bust ISR cache for this slug
   if (updated?.slug) revalidatePath(`/hp/${updated.slug}`);
@@ -165,6 +190,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     slug: updated.slug,
     url: `/hp/${updated.slug}`,
     indexnow,
+    content_version: siteContentVersion(site),
   });
 }
 
