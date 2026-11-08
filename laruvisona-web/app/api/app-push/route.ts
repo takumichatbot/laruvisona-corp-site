@@ -1,0 +1,61 @@
+import { NextResponse } from 'next/server';
+import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { readContactBody } from '@/lib/contact-contract';
+
+/**
+ * アプリ（iOS／Android）の通知の端末トークン（2026-11-08・ストアアプリ試作）。
+ *   POST   { token, platform }  この端末を、ログイン中の人に結び付ける（前の人の結び付きは同じ処理で外す）
+ *   DELETE { token }            この端末の結び付きを外す（ログアウトの前・通知を選んでいない人のログイン後）
+ *   PATCH  { token }            この端末が、ログイン中の人に結び付いているか（{ owned }）
+ * 端末トークンを持っていること＝その端末を持っていること、として扱う。DELETE は持ち主に限らず外す
+ * （前の人がログアウトの通信に失敗しても、次の人がログインした時点で前の人宛ての通知を止めるため）。
+ * 実際の配送（APNs／FCM）は lib/app-push.ts。鍵の設定がなければ送らない。
+ */
+const TOKEN = /^[A-Za-z0-9:_\-.]{16,4096}$/;
+
+async function readToken(req: Request, allowPlatform: boolean) {
+  let body: Record<string, unknown>;
+  try { body = await readContactBody(req, 8_000); } catch { return null; }
+  const keys = allowPlatform ? ['token', 'platform'] : ['token'];
+  if (Object.keys(body).some((k) => !keys.includes(k))) return null;
+  if (typeof body.token !== 'string' || !TOKEN.test(body.token)) return null;
+  if (allowPlatform && body.platform !== 'ios' && body.platform !== 'android') return null;
+  return { token: body.token, platform: body.platform as 'ios' | 'android' | undefined };
+}
+
+async function currentUser() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  return user;
+}
+
+export async function POST(req: Request) {
+  const user = await currentUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const input = await readToken(req, true);
+  if (!input?.platform) return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
+  const { error } = await createServiceClient().rpc('claim_hp_app_push_token', { p_user: user.id, p_token: input.token, p_platform: input.platform });
+  if (error) return NextResponse.json({ error: 'Token storage unavailable' }, { status: 503 });
+  return NextResponse.json({ ok: true });
+}
+
+export async function DELETE(req: Request) {
+  const user = await currentUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const input = await readToken(req, false);
+  if (!input) return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
+  const { error } = await createServiceClient().from('hp_app_push_tokens').delete().eq('token', input.token);
+  if (error) return NextResponse.json({ error: 'Token storage unavailable' }, { status: 503 });
+  return NextResponse.json({ ok: true });
+}
+
+export async function PATCH(req: Request) {
+  const user = await currentUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const input = await readToken(req, false);
+  if (!input) return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
+  const { data, error } = await createServiceClient().from('hp_app_push_tokens').select('id')
+    .eq('token', input.token).eq('user_id', user.id).is('disabled_at', null).limit(1);
+  if (error) return NextResponse.json({ error: 'Token storage unavailable' }, { status: 503 });
+  return NextResponse.json({ owned: (data ?? []).length > 0 });
+}

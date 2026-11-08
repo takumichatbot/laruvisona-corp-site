@@ -1,5 +1,5 @@
 import { LARUHP_ORIGIN, LARUHP_APP_ORIGIN, isLaruHpHost } from './lib/laruhp-host';
-import { isAppOrigin, appCorsHeaders } from '@/lib/app-api';
+import { isAppOrigin, appCorsHeaders, appApiHosts } from '@/lib/app-api';
 import { internalLaruHpPath, laruHpSitemapXml, publicPathFromLegacy } from './lib/laruhp-public';
 import { createServerClient } from '@supabase/ssr';
 import {
@@ -190,9 +190,13 @@ export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
   /* ストアアプリの同梱画面からの API 呼び出し（lib/app-api.ts）。許可したアプリのオリジンにだけ CORS を返す。
-     cookie は使わせない（Allow-Credentials を付けない）。トークンは Authorization: Bearer で届く。 */
+     cookie は使わせない（Allow-Credentials を付けない）。トークンは Authorization: Bearer で届く。
+     この分岐は、管理アプリの本来のホスト（NEXT_PUBLIC_APP_URL。手元の検証では LARUHP_APP_API_HOSTS も）だけで使う。案内サイト（laruhp.com）の /api 404・顧客ドメインの扱いは、
+     下の通常の処理のまま（2026-11-08：早く返すことで、ホストの振り分けを飛ばしていたため狭めた）。
+     CORS は「ブラウザに応答を読ませてよいか」だけで、認証の代わりにはしない（各 API が Bearer を GoTrue で確かめる）。 */
   const origin = request.headers.get('origin');
-  if (pathname.startsWith('/api/') && isAppOrigin(origin)) {
+  const onAppHost = appApiHosts().includes((request.headers.get('host') || '').toLowerCase());
+  if (onAppHost && pathname.startsWith('/api/') && isAppOrigin(origin)) {
     if (request.method === 'OPTIONS') return new NextResponse(null, { status: 204, headers: appCorsHeaders(origin) });
     const res = NextResponse.next({ request });
     for (const [k, v] of Object.entries(appCorsHeaders(origin))) res.headers.set(k, v);

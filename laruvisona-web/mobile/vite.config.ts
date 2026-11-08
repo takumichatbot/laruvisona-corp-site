@@ -1,11 +1,70 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import path from 'node:path';
+import fs from 'node:fs';
+import { execSync } from 'node:child_process';
 
-// 同梱画面（Capacitor の webDir = dist）。既存の編集の決まり（lib/studio-schema.ts 等）は、リポジトリの lib をそのまま読む。
-export default defineConfig({
-  root: __dirname,
-  base: './',
-  resolve: { alias: { '@': path.resolve(__dirname, '..') } },
-  server: { port: 5173, strictPort: true, host: '127.0.0.1' },
-  build: { outDir: 'dist', emptyOutDir: true, target: 'es2020' },
+/*
+  同梱画面（Capacitor の webDir = dist）。既存の編集の決まり（lib/studio-schema.ts 等）は、リポジトリの lib をそのまま読む。
+
+  接続先はビルドのときに必ず明示する（2026-11-08・2 回目）。
+    --mode debug-local … 手元の隔離環境（http の 127.0.0.1 / localhost / 10.0.2.2 だけ許す）
+    --mode release     … https だけ。手元のアドレスは入れられない
+  VITE_API_BASE・VITE_SUPABASE_URL・VITE_SUPABASE_ANON_KEY が無ければビルドを止める（どこかの既定＝本番へ黙って向けない）。
+  CSP の connect-src は、この 2 つのオリジンだけにする（index.html の __CSP__ を置き換える）。
+*/
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '10.0.2.2']);
+
+function originOf(name: string, value: string | undefined, mode: string): string {
+  if (!value) throw new Error(`${name} が未設定です（--mode ${mode}）。接続先は明示してください`);
+  const u = new URL(value);
+  const local = LOCAL_HOSTS.has(u.hostname);
+  if (mode === 'release') {
+    if (u.protocol !== 'https:' || local) throw new Error(`release では ${name} に https の公開ホストだけを指定できます（${u.origin}）`);
+  } else if (mode === 'debug-local') {
+    if (!local) throw new Error(`debug-local では ${name} に手元のアドレス（${[...LOCAL_HOSTS].join(' / ')}）だけを指定できます（${u.origin}）`);
+  } else {
+    throw new Error(`--mode は debug-local か release を指定してください（今：${mode}）`);
+  }
+  return u.origin;
+}
+
+function laruhpTarget(mode: string, env: Record<string, string>): Plugin {
+  const api = originOf('VITE_API_BASE', env.VITE_API_BASE, mode);
+  const sb = originOf('VITE_SUPABASE_URL', env.VITE_SUPABASE_URL, mode);
+  if (!env.VITE_SUPABASE_ANON_KEY) throw new Error('VITE_SUPABASE_ANON_KEY が未設定です');
+  const csp = [
+    "default-src 'self'",
+    `img-src 'self' data: blob: https: ${sb}`,
+    `connect-src 'self' blob: ${api} ${sb}`,
+    "style-src 'self' 'unsafe-inline' https:",
+    "font-src 'self' data: https:",
+    "script-src 'self'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+  ].join('; ');
+  let sha = '';
+  try { sha = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { /* 無ければ空 */ }
+  return {
+    name: 'laruhp-target',
+    transformIndexHtml(html) {
+      if (!html.includes('__CSP__')) throw new Error('index.html に __CSP__ がありません');
+      return html.replace('__CSP__', csp);
+    },
+    closeBundle() {
+      fs.writeFileSync(path.resolve(__dirname, 'dist/build-info.json'), JSON.stringify({ target: mode, apiOrigin: api, supabaseOrigin: sb, gitSha: sha, builtAt: new Date().toISOString() }, null, 2));
+    },
+  };
+}
+
+export default defineConfig(({ mode, command }) => {
+  const env = { ...loadEnv(mode, __dirname, 'VITE_'), ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('VITE_'))) } as Record<string, string>;
+  return {
+    root: __dirname,
+    base: './',
+    resolve: { alias: { '@': path.resolve(__dirname, '..') } },
+    plugins: command === 'build' ? [laruhpTarget(mode, env)] : [],
+    server: { port: 5173, strictPort: true, host: '127.0.0.1' },
+    build: { outDir: 'dist', emptyOutDir: true, target: 'es2020' },
+  };
 });

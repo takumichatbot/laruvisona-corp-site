@@ -20,8 +20,9 @@ export async function api(path: string, init: RequestInit = {}, retried = false)
   }
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.status === 401 && !retried) {
-    const { error } = await supabase.auth.refreshSession();
-    if (!error) return api(path, init, true);
+    // 1 回だけ更新して呼び直す。更新したログイン状態が、呼び始めたときと別の人なら呼び直さない（前の人の要求を次の人で通さない）
+    const { data, error } = await supabase.auth.refreshSession();
+    if (!error && data.session?.user.id === session.user.id) return api(path, init, true);
   }
   if (!res.ok) throw new ApiError(String(body.message || body.error || `エラー (${res.status})`), res.status, body);
   return body;

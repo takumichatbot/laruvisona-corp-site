@@ -101,7 +101,8 @@ function LoginForm() {
     setError('');
     setGoogle(true);
     try {
-      await supabase.auth.signOut();
+      // 別の Google アカウントを選び直すための前処理。このブラウザだけを対象にする（アプリや別の端末のログインは終わらせない）
+      await supabase.auth.signOut({ scope: 'local' });
       const queryParams: Record<string, string> = { prompt: 'select_account' };
       // 打ってあれば、Google 側でそのアカウントを目立たせる。
       if (email.trim()) queryParams.login_hint = email.trim();

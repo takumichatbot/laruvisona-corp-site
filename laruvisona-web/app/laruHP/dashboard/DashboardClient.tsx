@@ -788,7 +788,13 @@ export default function DashboardPage() {
   const handleLogout = async () => {
     // 先に、この端末の通知の登録を外す（同じ端末で別の人がログインしても、前の人宛ての通知を出さない）
     await releasePushOnSignOut();
-    await supabase.auth.signOut();
+    // この端末（このブラウザ）だけログアウトする（scope: 'local'）。既定の global は、アプリや別の端末のログインまで終わらせる（2026-11-08）。
+    // 失敗（通信断など）を、ログアウトできたように見せない。
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    if (error) {
+      setPublishToast({ message: 'ログアウトできませんでした。通信を確かめて、もう一度お試しください。', type: 'warn' });
+      return;
+    }
     router.push('/laruHP');
   };
 

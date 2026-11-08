@@ -33,16 +33,17 @@ export async function POST(req: Request) {
   if (Object.keys(raw).some(key => key !== 'subscription')) return NextResponse.json({ error: 'Invalid subscription' }, { status: 400 });
   const subscription = parseSubscription(raw.subscription);
   if (!subscription) return NextResponse.json({ error: 'Invalid subscription' }, { status: 400 });
-  const { error } = await supabase.from('hp_push_subscriptions').upsert({
-    user_id: user.id, endpoint: subscription.endpoint, subscription, disabled_at: null,
-  }, { onConflict: 'user_id,endpoint' });
-  if (error) return NextResponse.json({ error: 'Subscription storage unavailable' }, { status: 503 });
-  /* 通知の宛先（endpoint）は「この端末のこのブラウザ」。同じ端末で別のアカウントに切り替えて登録し直すと、
-     以前は前のアカウントの行も残り、前のアカウント宛ての通知（店名入り）がこの端末に届き続けた（2026-11-08）。
-     いま登録した人だけを残す。前のアカウントの「別の端末」の登録には触れない（endpoint が違うため）。 */
-  const released = await createServiceClient().from('hp_push_subscriptions')
-    .delete().eq('endpoint', subscription.endpoint).neq('user_id', user.id);
-  if (released.error) console.error('[pwa] 前の利用者の登録を外せませんでした:', released.error.message);
+  /* 通知の宛先（endpoint）は「この端末のこのブラウザ」。持ち主は最後に登録した 1 人（2026-11-08）。
+     「前の利用者の登録を外す」と「自分の登録」を 1 回の処理（supabase/hp_push_claim.sql）で行い、どちらかが失敗したら成功を返さない。
+     以前は 2 回に分けていて、外す方が失敗しても ok を返していた（前の利用者宛ての通知がこの端末に届き続ける）。
+     前のアカウントの「別の端末」の登録には触れない（endpoint が違うため）。 */
+  const { error } = await createServiceClient().rpc('claim_hp_push_endpoint', {
+    p_user: user.id, p_endpoint: subscription.endpoint, p_subscription: subscription,
+  });
+  if (error) {
+    console.error('[pwa] 通知の宛先を登録できませんでした:', error.message);
+    return NextResponse.json({ error: 'Subscription storage unavailable' }, { status: 503 });
+  }
   return NextResponse.json({ ok: true });
 }
 

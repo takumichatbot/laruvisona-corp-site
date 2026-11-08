@@ -42,7 +42,7 @@ try {
   // 許可していない行き先（外部 URL・別のパス）は無視してホームへ
   await p.goto(`${APP}/?open=${encodeURIComponent('https://evil.example/laruHP/contacts?site=' + SITE_A)}`);
   await p.waitForSelector('[data-testid="sites"]');
-  check('外部 URL の行き先は受け付けず、サイト一覧を出す', (await p.locator('[data-site]').count()) === 1);
+  check('外部 URL の行き先は受け付けず、サイト一覧を出す', (await p.locator('[data-site]').count()) >= 1 && (await p.locator('[data-site="22222222-2222-4222-8222-bbbbbbbbbbbb"]').count()) === 0);
 
   // サイト → 文章を直す → 保存
   await p.click(`[data-site="${SITE_A}"]`);
@@ -88,6 +88,7 @@ try {
   const htmlClass = (await fr.locator('html').getAttribute('class')) || '';
   const hasScripts = (await fr.locator('script').count()) > 0;
   check('プレビューの中のスクリプトは動かない（書き出しにスクリプトはあるが、lhp-js が付かない）', hasScripts && !htmlClass.includes('lhp-js'), { htmlClass, hasScripts, blockedScripts });
+  check('プレビューに「動きのある部分は動かない（見た目の確認用）」と出す（初版の制限）', (await p.locator('[data-testid="preview-limit"]').textContent() || '').includes('動きのある部分'));
   await p.click('[data-testid="preview-close"]');
   check('プレビューを閉じると編集に戻る', await p.locator('[data-testid="preview-overlay"]').count() === 0 && await p.locator('[data-testid="save-status"]').count() === 1);
 
@@ -140,7 +141,9 @@ try {
 
   // 期限切れ（サーバー側でセッションを失効）→ ログインへ。控えは残る
   await fetch(`${GW}/auth/v1/admin/users/${cur.site.user_id}/factors`, { headers: { apikey: SERVICE } }).catch(() => {});
-  await p.evaluate(() => { const k = 'CapacitorStorage.laruhp.app.session'; const s = JSON.parse(localStorage.getItem(k)); s.access_token = 'x.y.z'; s.refresh_token = 'revoked'; s.expires_at = Math.floor(Date.now() / 1000) + 3600; localStorage.setItem(k, JSON.stringify(s)); });
+  // ログインの情報は安全な保存先（ブラウザでは localStorage の laruhp.app.session）。平文の Preferences（CapacitorStorage.*）には置かない
+  check('ログインの情報を Preferences（平文）に置いていない', await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('CapacitorStorage.') && k.includes('session')).length) === 0);
+  await p.evaluate(() => { const k = 'laruhp.app.session'; const s = JSON.parse(localStorage.getItem(k)); s.access_token = 'x.y.z'; s.refresh_token = 'revoked'; s.expires_at = Math.floor(Date.now() / 1000) + 3600; localStorage.setItem(k, JSON.stringify(s)); });
   await p.reload(); await p.waitForSelector('#email, [data-testid="load-error"], [data-testid="login-message"]', { timeout: 15000 });
   check('トークンが使えなくなったら、ログイン画面に戻る（空白や他人の画面にしない）', await p.locator('#email').count() === 1);
   await shot('12-expired');

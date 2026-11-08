@@ -9,6 +9,16 @@
  */
 const DEFAULT_APP_ORIGINS = ['capacitor://localhost', 'https://localhost'];
 
+/**
+ * アプリからの API 呼び出しを受け付けるホスト（Host ヘッダー、ポート込み）。
+ * 本来の管理ホスト（NEXT_PUBLIC_APP_URL）＋手元の検証用に足したもの（LARUHP_APP_API_HOSTS。Android エミュレーターの 10.0.2.2:3320 など）。
+ */
+export function appApiHosts(): string[] {
+  const main = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/^https?:\/\//, '').replace(/\/$/, '').toLowerCase();
+  const extra = (process.env.LARUHP_APP_API_HOSTS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return [main, ...extra].filter(Boolean);
+}
+
 export function appOrigins(): string[] {
   const extra = (process.env.LARUHP_APP_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
   return [...DEFAULT_APP_ORIGINS, ...extra];

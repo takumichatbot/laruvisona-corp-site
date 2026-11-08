@@ -1,17 +1,25 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 /*
-  LARU HP 管理アプリ（試作）。本番構成の決まり（2026-11-08）：
+  LARU HP 管理アプリ。本番構成の決まり（2026-11-08）：
   ・同梱画面（dist）だけを WebView に読む。server.url は使わない（Capacitor の説明で本番用途ではないとされている）。
-  ・allowNavigation は空（WebView を他のオリジンへ移さない）。サーバーの画面・プレビュー・外部ページは @capacitor/browser で開く。
+  ・allowNavigation は使わない（WebView を他のオリジンへ移さない）。アプリから外部のページは開かない。
   ・アプリ ID は仮。正式な識別子は開発者アカウントの名義が決まってから決める。
+  ・LARUHP_APP_TARGET=debug-local のときだけ、Android の WebView に手元の http（10.0.2.2）への接続を許す（allowMixedContent）。
+    release では付けない（mobile/scripts/check-release.mjs が、同期後の設定に残っていないかを確かめる）。
 */
+const target = process.env.LARUHP_APP_TARGET;
+if (target !== 'debug-local' && target !== 'release') {
+  throw new Error('LARUHP_APP_TARGET を debug-local か release に設定してから npx cap sync してください');
+}
+
 const config: CapacitorConfig = {
   appId: 'jp.laruvisona.laruhp.poc',
   appName: 'LARU HP',
   webDir: 'dist',
   server: { androidScheme: 'https' },
   ios: { contentInset: 'never' },
+  android: target === 'debug-local' ? { allowMixedContent: true } : {},
   plugins: {
     // fetch・XHR は WebView のまま（CORS は API 側で、許可したアプリのオリジンだけに返す）
     CapacitorHttp: { enabled: false },

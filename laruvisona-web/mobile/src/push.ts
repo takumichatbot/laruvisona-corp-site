@@ -1,0 +1,74 @@
+import { Capacitor } from '@capacitor/core';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { api } from './api';
+import { appStore } from './store';
+
+/*
+  アプリの通知（APNs／FCM の端末トークン）。2026-11-08・2 回目
+  ・受け取るのは、利用者が「この端末で受付の通知を受け取る」を選んだときだけ（アカウントごと・端末ごと）。
+  ・端末トークンは「この端末」。サーバーでは、最後に登録した 1 人だけに結び付ける（/api/app-push：1 回の処理で前の人の結び付きを外す）。
+  ・ログアウトの前に、この端末の結び付きを外す。選んでいない人がログインしたら、前の人の結び付きが残っていないよう外す。
+  ・実際の配送（APNs／FCM の鍵）は今回つないでいない。サーバーの送り側は差し替え式で、試験では偽の送り手を使う。
+*/
+const OPT = (accountId: string) => `laruhp.app.push.optin:${accountId}`;
+const TOKEN = 'laruhp.app.push.token';
+const native = () => Capacitor.isNativePlatform();
+const platform = () => (Capacitor.getPlatform() === 'ios' ? 'ios' : 'android');
+
+function obtainToken(timeoutMs = 15000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
+    void PushNotifications.addListener('registration', (t) => { clearTimeout(timer); resolve(t.value); });
+    void PushNotifications.addListener('registrationError', (e) => { clearTimeout(timer); reject(new Error(String(e.error))); });
+    void PushNotifications.register();
+  });
+}
+const withTimeout = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
+
+export async function pushStatus(accountId: string): Promise<{ supported: boolean; enabled: boolean }> {
+  if (!native() || !accountId) return { supported: false, enabled: false };
+  return { supported: true, enabled: (await appStore.get(OPT(accountId)).catch(() => null)) === '1' };
+}
+
+export async function pushEnable(accountId: string): Promise<{ ok: boolean; message: string }> {
+  if (!native() || !accountId) return { ok: false, message: 'この画面では通知を使えません。' };
+  const perm = await PushNotifications.requestPermissions().catch(() => ({ receive: 'denied' as const }));
+  if (perm.receive !== 'granted') return { ok: false, message: '通知が許可されていません。端末の「設定」から、このアプリの通知を許可できます。' };
+  try {
+    const token = await obtainToken();
+    await api('/api/app-push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, platform: platform() }) });
+    await appStore.set(TOKEN, token);
+    await appStore.set(OPT(accountId), '1');
+    return { ok: true, message: 'この端末で、受付の通知を受け取ります。' };
+  } catch {
+    return { ok: false, message: '通知の登録ができませんでした（受け取る設定にはなっていません）。時間をおいてもう一度お試しください。' };
+  }
+}
+
+/** ログインのあと：選んだ人なら結び付け直す。選んでいない人なら、この端末に残る前の人の結び付きを外す */
+export async function pushAfterLogin(accountId: string): Promise<void> {
+  if (!native()) return;
+  try {
+    const token = await appStore.get(TOKEN);
+    if ((await appStore.get(OPT(accountId))) === '1') {
+      const t = await obtainToken().catch(() => token);
+      if (t) { await api('/api/app-push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t, platform: platform() }) }); await appStore.set(TOKEN, t); }
+    } else if (token) {
+      await api('/api/app-push', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    }
+  } catch { /* 次のログインでもう一度 */ }
+}
+
+/** ログアウトの前：この端末の結び付きを外す（待つのは少しだけ。外せなくても、次の人のログインで外す） */
+export async function pushBeforeLogout(_accountId: string): Promise<void> {
+  if (!native()) return;
+  const token = await appStore.get(TOKEN).catch(() => null);
+  if (!token) return;
+  await withTimeout(api('/api/app-push', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }), 3000).catch(() => undefined);
+}
+
+/** 通知を押して開いたとき：行き先（相対パス）だけを渡す。どこへ開くかは routes.ts が決める */
+export function onPushTap(cb: (url: unknown) => void) {
+  if (!native()) return;
+  void PushNotifications.addListener('pushNotificationActionPerformed', (a) => cb((a.notification.data as Record<string, unknown> | undefined)?.url));
+}

@@ -1,43 +1,59 @@
 /*
-  LARU HP 管理アプリ（試作・同梱画面）。2026-11-08
-  ・この画面だけがネイティブ機能（写真の選択・通知・保存領域）を使う。サーバーの画面・プレビュー・外部ページは
-    この画面の中では開かず、アプリ内ブラウザ（@capacitor/browser。この画面の権限を持たない）で開く。
+  LARU HP 管理アプリ（試作・同梱画面）。2026-11-08（2 回目）
+  ・この画面だけがネイティブ機能（写真の選択・通知・保存領域）を使う。サーバーの画面・外部ページはアプリから開かない。
   ・保存・公開・画像の変換・権利の判定は、既存の API（laruvisona.jp）をそのまま使う。ここでは作り直さない。
   ・編集できる項目の決まりと、写真を替えたときの扱いは、Web の制作画面と同じもの（lib/studio-schema.ts・lib/studio-image.ts）を読む。
   ・利用者が入れた文字は、HTML として差し込まない（textContent だけ）。
+  ・非同期の応答は「始めたときの利用者・画面・サイト」と今が同じときだけ使う（遅れて返った前の人・前の画面の結果を出さない）。
 */
 import './style.css';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { App } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
-import { Preferences } from '@capacitor/preferences';
 import { BLOCK_DEFS, blockLabel } from '@/lib/studio-schema';
 import { editStudioBlock } from '@/lib/studio-image';
 import { exportToHTML } from '@/lib/html-export';
 import { pagesFromBlocksJson } from '@/lib/site-export';
+import { siteContentMaterial } from '@/lib/site-content';
 import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types/laruHP';
-import { supabase, currentSession } from './auth';
+import { supabase, currentSession, signOutThisDevice, migrateLegacySession } from './auth';
 import { api, ApiError } from './api';
 import { routeFromUrl, type AppRoute } from './routes';
-import { readDraft, writeDraft, clearDraft, decide, type AppDraft } from './drafts';
+import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './drafts';
+import { pushAfterLogin, pushBeforeLogout, pushEnable, pushStatus, onPushTap } from './push';
 import { CONFIG } from './config';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
+type Meta = { seo: SEOSettings; settings: SiteSettings; industry?: string; slug?: string };
 type SiteState = {
-  id: string; name: string; published: boolean; pages: Page[];
-  version: string | null;              // サーバーに保存されている中身の版
-  dirty: boolean; saving: boolean; failed: string; conflict: boolean;
+  id: string; owner: string; name: string; published: boolean; pages: Page[];
+  version: string | null;              // この画面が確かめた、サーバーの中身の版
+  meta: Meta;                          // この画面が確かめた検索設定・設定（プレビューと、送り直しの判定に使う）
+  editRev: number;                     // 編集の世代（入力のたびに進む）
+  savedRev: number;                    // サーバーに保存できた世代
+  saving: boolean; failed: string; conflict: boolean;
   held: AppDraft | null;               // 自動では戻さなかった控え
   restored: boolean;
-  meta: { seo: SEOSettings; settings: SiteSettings; industry?: string; slug?: string };   // プレビューの書き出しに使う（編集はしない）
+  draft: 'none' | 'pending' | 'kept' | 'failed';   // この端末の控えの状態
+  draftSeq: number;
 };
+const dirty = (s: SiteState) => s.editRev !== s.savedRev;
 
 const app = document.getElementById('app')!;
 let account: { id: string; email: string } | null = null;
 let pending: AppRoute | null = null;   // ログイン前に通知から開いた行き先（ログイン後に戻す）
 let site: SiteState | null = null;
-let uploading = false;
-let lastPhoto: { blob: Blob; name: string; blockId: string; key: string; pageIdx: number } | null = null;
+let nav = 0;                           // 画面の世代（画面を替えるたびに進む）
+let uploading: SiteState | null = null;
+let lastPhoto: { site: SiteState; blob: Blob; name: string; blockId: string; key: string } | null = null;
+/** 控えに書けなかった編集（同じアカウントで開き直したときだけ選べる。ログアウトで消す） */
+const memoryDrafts = new Map<string, AppDraft>();
+const mkey = (accountId: string, siteId: string) => `${accountId}:${siteId}`;
+
+type Ticket = { g: number; who: string | null };
+/** 画面を替える。前の画面の応答は、これ以降は使わない */
+function begin(): Ticket { closePreview(); return { g: ++nav, who: account?.id ?? null }; }
+const live = (t: Ticket) => t.g === nav && (account?.id ?? null) === t.who;
+const isCurrentSite = (s: SiteState) => site === s && account?.id === s.owner;
 
 /* ── 小さな DOM の道具（利用者の文字は textContent でだけ入れる） ── */
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Array<Node | string | null | false>): HTMLElementTagNameMap[K] {
@@ -55,7 +71,7 @@ function screen(title: string, ...body: Array<Node | null | false>) {
   app.replaceChildren(...[
     h('header', { class: 'bar' },
       h('h1', { text: title }),
-      account ? h('button', { class: 'ghost', type: 'button', onClick: logout, 'data-testid': 'logout' }, 'ログアウト') : null),
+      account ? h('button', { class: 'ghost', type: 'button', onClick: () => void logout(), 'data-testid': 'logout' }, 'ログアウト') : null),
     h('main', { class: 'body' }, ...body),
     CONFIG.envLabel ? h('p', { class: 'env', text: `接続先：${CONFIG.envLabel}` }) : null,
   ].filter((n): n is HTMLElement => n !== null));
@@ -65,6 +81,8 @@ const note = (text: string, kind: 'info' | 'warn' | 'error' = 'info', testid?: s
 
 /* ── ログイン ── */
 function loginScreen(message = '') {
+  begin();
+  site = null;
   const email = h('input', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true, id: 'email', 'aria-label': 'メールアドレス' });
   const password = h('input', { type: 'password', autocomplete: 'current-password', required: true, id: 'password', 'aria-label': 'パスワード' });
   const error = h('p', { class: 'note error', role: 'alert', hidden: true });
@@ -93,6 +111,7 @@ function loginScreen(message = '') {
 }
 
 function resetScreen(prefill = '') {
+  begin();
   const email = h('input', { id: 'reset-email', type: 'email', autocomplete: 'username', inputmode: 'email', required: true, value: prefill });
   const status = h('p', { class: 'note info', 'data-testid': 'reset-status', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary' }, '再設定のメールを送る');
@@ -121,25 +140,56 @@ async function afterLogin() {
   const s = await currentSession();
   if (!s) return loginScreen();
   account = { id: s.user.id, email: s.user.email ?? '' };
+  // 別のアカウントの、控えに書けなかった編集はメモリからも捨てる（次の人に出さない）
+  for (const k of [...memoryDrafts.keys()]) if (!k.startsWith(`${account.id}:`)) memoryDrafts.delete(k);
+  void pushAfterLogin(account.id);
   const go = pending; pending = null;
   if (go && go.kind === 'contacts') return contactsScreen(go.siteId);
   if (go && go.kind === 'site') return openSite(go.siteId);
   return sitesScreen();
 }
 
+let loggingOut = false;
 async function logout() {
-  // 通知の登録を外す（ストアアプリの端末トークンは、本実装で API を足す。試作では未接続）
-  site = null; lastPhoto = null;
-  await supabase.auth.signOut().catch(() => undefined);
+  if (loggingOut || !(await confirmLeave('ログアウト'))) return;
+  loggingOut = true;
+  try { await logoutInner(); } finally { loggingOut = false; }
+}
+async function logoutInner() {
+  const who = account?.id ?? null;
+  begin();                                 // 進行中の応答は、これ以降は使わない
+  site = null; lastPhoto = null; uploading = null;
+  if (who) await pushBeforeLogout(who);
+  const r = await signOutThisDevice();
+  if (!r.local) {
+    // 端末の認証情報を消せなかった：ログアウトしたとは言わない
+    return screen('LARU HP', note('この端末からログアウトできませんでした（端末に保存したログインの情報を消せませんでした）。もう一度お試しください。', 'error', 'logout-failed'),
+      h('button', { type: 'button', class: 'primary', onClick: () => void logout() }, 'もう一度ログアウトする'));
+  }
+  if (who) for (const k of [...memoryDrafts.keys()]) if (k.startsWith(`${who}:`)) memoryDrafts.delete(k);
   account = null;
-  loginScreen('ログアウトしました。');
+  loginScreen(r.server === 'revoked'
+    ? 'ログアウトしました（この端末だけ。Web やほかの端末のログインはそのままです）。'
+    : 'この端末からはログアウトしました。通信できなかったため、サーバー側でログイン状態を終えたかは確認できていません（Web やほかの端末には影響しません）。');
+}
+
+/** 編集画面を離れてよいか。控えられていない編集があれば確かめる */
+async function confirmLeave(action: string): Promise<boolean> {
+  const s = site;
+  if (!s || !dirty(s)) return true;
+  if (s.draft === 'pending') await new Promise((r) => setTimeout(r, 150));
+  if (s.draft === 'kept') return true;
+  return window.confirm(`保存していない変更が、この端末に控えられていません。${action}すると失われることがあります。${action}しますか？`);
 }
 
 /* ── サイト一覧 ── */
 async function sitesScreen() {
+  const t = begin();
+  site = null;
   screen('サイト', note('読み込んでいます…'));
   try {
     const { sites } = await api('/api/sites') as { sites: Array<{ id: string; name: string; published: boolean }> };
+    if (!live(t)) return;
     screen('サイト',
       h('ul', { class: 'list', 'data-testid': 'sites' }, ...sites.map((s) =>
         h('li', {}, h('button', { type: 'button', class: 'row', onClick: () => openSite(s.id), 'data-site': s.id },
@@ -147,53 +197,79 @@ async function sitesScreen() {
       sites.length ? null : note('サイトがありません。サイトの作成は、Web 版の LARU HP から行えます。'),
       h('button', { type: 'button', class: 'secondary', onClick: accountScreen }, 'アカウントと契約'),
     );
-  } catch (e) { handleError(e, sitesScreen); }
+  } catch (e) { handleError(e, sitesScreen, t); }
 }
 
 /* ── サイト（写真・文章・保存・プレビュー・公開） ── */
+const metaFrom = (row: Record<string, unknown>): Meta => ({
+  seo: (row.seo_json || {}) as SEOSettings, settings: (row.settings_json || {}) as SiteSettings,
+  industry: (row.industry as string) || undefined, slug: (row.slug as string) || undefined,
+});
+function pagesFrom(raw: unknown): Page[] {
+  const r = raw as { v?: number; pages?: Page[] } | Block[];
+  return !Array.isArray(r) && r?.v === 2 && Array.isArray(r.pages) ? r.pages
+    : [{ id: 'page-main', name: 'トップページ', path: '/', blocks: Array.isArray(r) ? r : [] }];
+}
+
 async function openSite(id: string) {
+  const t = begin();
+  site = null;
   screen('サイト', note('読み込んでいます…'));
   try {
     const body = await api(`/api/sites/${encodeURIComponent(id)}`) as { site: Record<string, unknown>; content_version?: string };
-    const raw = body.site.blocks_json as { v?: number; pages?: Page[] } | Block[];
-    const pages: Page[] = !Array.isArray(raw) && raw?.v === 2 && Array.isArray(raw.pages) ? raw.pages
-      : [{ id: 'page-main', name: 'トップページ', path: '/', blocks: Array.isArray(raw) ? raw : [] }];
-    site = { id, name: String(body.site.name || ''), published: !!body.site.published, pages, version: body.content_version ?? null,
-      dirty: false, saving: false, failed: '', conflict: false, held: null, restored: false,
-      meta: { seo: (body.site.seo_json || {}) as SEOSettings, settings: (body.site.settings_json || {}) as SiteSettings,
-        industry: (body.site.industry as string) || undefined, slug: (body.site.slug as string) || undefined } };
-    const kept = account ? await readDraft(account.id, id) : null;
+    if (!live(t) || !t.who) return;
+    const s: SiteState = { id, owner: t.who, name: String(body.site.name || ''), published: !!body.site.published, pages: pagesFrom(body.site.blocks_json),
+      version: body.content_version ?? null, meta: metaFrom(body.site), editRev: 0, savedRev: 0,
+      saving: false, failed: '', conflict: false, held: null, restored: false, draft: 'none', draftSeq: 0 };
+    const stored = await readDraft(t.who, id);
+    if (!live(t)) return;
+    const mem = memoryDrafts.get(mkey(t.who, id)) ?? null;
+    // 控え：端末の控えと、控えに書けなかった編集（メモリ）の新しい方
+    const kept = stored && mem ? (mem.at > stored.at ? mem : stored) : (stored ?? mem);
     if (kept) {
-      const d = decide(kept, site.version);
-      if (d === 'restore') { site.pages = (kept.blocks_json as { pages: Page[] }).pages; site.dirty = true; site.restored = true; }
-      else if (d === 'hold') site.held = kept;
+      const d = decide(kept, s.version);
+      if (d === 'restore') { s.pages = (kept.blocks_json as { pages: Page[] }).pages; s.editRev = 1; s.restored = true; s.draft = kept === mem && kept !== stored ? 'failed' : 'kept'; }
+      else if (d === 'hold') s.held = kept;
     }
+    site = s;
     renderSite();
   } catch (e) {
+    if (!live(t)) return;
     if (e instanceof ApiError && e.status === 404) return screen('サイト', note('このサイトは表示できません（このアカウントのサイトではないか、削除されています）。', 'error', 'site-denied'), backButton());
-    handleError(e, () => openSite(id));
+    handleError(e, () => openSite(id), t);
   }
 }
 
-function backButton() { return h('button', { type: 'button', class: 'secondary', onClick: sitesScreen }, 'サイト一覧へ'); }
+function backButton() { return h('button', { type: 'button', class: 'secondary', onClick: () => void leaveTo(sitesScreen) }, 'サイト一覧へ'); }
+async function leaveTo(next: () => unknown) { if (await confirmLeave('移動')) next(); }
 
-async function keepDraft() {
-  if (!site || !account) return;
-  await writeDraft({ account: account.id, siteId: site.id, blocks_json: { v: 2, pages: site.pages }, baseVersion: site.version, at: Date.now() });
+/** 今の編集を端末に控える。書けたか（kept／failed）を画面に出す。書けなくてもメモリには残す */
+async function keepDraft(s: SiteState): Promise<boolean> {
+  const d: AppDraft = { account: s.owner, siteId: s.id, blocks_json: { v: 2, pages: structuredClone(s.pages) }, baseVersion: s.version, at: Date.now(), rev: s.editRev };
+  memoryDrafts.set(mkey(s.owner, s.id), d);
+  const seq = ++s.draftSeq;
+  s.draft = 'pending';
+  const ok = await writeDraft(d);
+  if (seq === s.draftSeq) { s.draft = ok ? 'kept' : 'failed'; if (isCurrentSite(s)) renderStatusOnly(); }
+  return ok;
 }
 
-function markEdited() { if (!site) return; site.dirty = true; site.failed = ''; void keepDraft(); renderStatusOnly(); }
+function markEdited(s: SiteState) { s.editRev++; s.failed = ''; void keepDraft(s); if (isCurrentSite(s)) renderStatusOnly(); }
 
 function renderStatusOnly() {
   const el = document.querySelector('[data-testid="save-status"]');
-  if (el && site) el.textContent = statusText();
-  document.querySelector('[data-testid="publish"]')?.toggleAttribute('disabled', !site || site.dirty || site.saving || !!site.failed);
+  if (el && site) { el.textContent = statusText(site); el.setAttribute('data-dirty', dirty(site) ? '1' : '0'); el.setAttribute('data-draft', site.draft); }
+  document.querySelector('[data-testid="publish"]')?.toggleAttribute('disabled', !site || !canPublish(site));
 }
-function statusText() {
-  if (!site) return '';
-  if (site.saving) return '保存しています…';
-  if (site.failed) return `保存できていません：${site.failed}`;
-  if (site.dirty) return '保存していない変更があります（この端末に控えています）';
+const canPublish = (s: SiteState) => !dirty(s) && !s.saving && !s.failed && !s.conflict;
+function statusText(s: SiteState) {
+  if (s.saving) return '保存しています…';
+  if (s.failed) return `保存できていません：${s.failed}${s.draft === 'failed' ? '（この端末への控えにも失敗しました。画面を閉じると失われることがあります）' : ''}`;
+  if (dirty(s)) {
+    if (s.draft === 'kept') return '保存していない変更があります（この端末に控えています）';
+    if (s.draft === 'failed') return '保存していない変更があります。この端末への控えに失敗しました（画面を閉じると失われることがあります）';
+    return '保存していない変更があります';
+  }
   return '保存済み';
 }
 
@@ -213,7 +289,7 @@ function renderSite() {
       if (f.type === 'image') {
         box.append(h('div', { class: 'photo' },
           value ? h('img', { src: value, alt: '', loading: 'lazy' }) : h('span', { class: 'empty', text: '写真なし' }),
-          h('button', { type: 'button', class: 'secondary', disabled: uploading || undefined, 'data-photo': `${block.id}:${f.key}`,
+          h('button', { type: 'button', class: 'secondary', disabled: uploading ? true : undefined, 'data-photo': `${block.id}:${f.key}`,
             onClick: () => pickPhoto(block.id, f.key) }, `${f.label}を替える`)));
       } else {
         const input = f.type === 'multiline'
@@ -223,33 +299,34 @@ function renderSite() {
         input.addEventListener('input', () => {
           const i = page.blocks.findIndex((b) => b.id === block.id);
           page.blocks[i] = editStudioBlock(page.blocks[i], f.key, (input as HTMLInputElement).value);
-          markEdited();
+          markEdited(s);
         });
         box.append(h('label', { text: f.label }), input);
       }
     }
     fields.push(box);
   }
+  const status = h('p', { class: 'status', 'data-testid': 'save-status', 'data-dirty': dirty(s) ? '1' : '0', 'data-draft': s.draft, text: statusText(s) });
   screen(s.name,
     s.conflict ? h('div', { class: 'note warn', role: 'alert', 'data-testid': 'conflict' },
       '別の画面や端末で、このサイトが更新されています。この画面の変更は消していません（上書きもしていません）。',
-      h('button', { type: 'button', class: 'secondary', onClick: () => reloadKeepingDraft() }, '最新の内容を読み込む')) : null,
+      h('button', { type: 'button', class: 'secondary', onClick: () => void reloadKeepingDraft(s) }, '最新の内容を読み込む')) : null,
     s.held ? h('div', { class: 'note info', 'data-testid': 'held-draft' },
       'この端末に、保存していない変更が残っています。そのあとに別の画面・端末で保存されたため、自動では戻していません。',
       h('button', { type: 'button', class: 'secondary', onClick: () => {
-        s.pages = (s.held!.blocks_json as { pages: Page[] }).pages; s.held = null; s.restored = true; s.dirty = true;
+        s.pages = (s.held!.blocks_json as { pages: Page[] }).pages; s.held = null; s.restored = true; s.editRev = s.savedRev + 1;
         // 最新の内容の上に、この端末の変更を選んで開いた。控えの元の版を最新に付け替える（次の保存は、最新に対する変更として扱う）
-        void keepDraft(); renderSite();
+        void keepDraft(s); renderSite();
       } }, 'この端末の変更を開く')) : null,
     s.restored ? note('前回保存できていなかった編集を、この端末から戻しました。まだ保存していません。', 'info', 'restored') : null,
-    h('p', { class: 'status', 'data-testid': 'save-status', text: statusText() }),
-    lastPhoto && !uploading ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'photo-retry', onClick: () => uploadPhoto() }, '写真をもう一度送る') : null,
+    status,
+    lastPhoto && lastPhoto.site === s && !uploading ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'photo-retry', onClick: () => uploadPhoto() }, '写真をもう一度送る') : null,
     ...fields,
     h('div', { class: 'actions' },
-      h('button', { type: 'button', class: 'primary', 'data-testid': 'save', onClick: save, disabled: s.saving || undefined }, '保存'),
+      h('button', { type: 'button', class: 'primary', 'data-testid': 'save', onClick: () => void save(), disabled: s.saving || undefined }, '保存'),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'preview', onClick: preview }, 'プレビュー'),
-      h('button', { type: 'button', class: 'secondary', 'data-testid': 'publish', onClick: publish, disabled: (s.dirty || s.saving || !!s.failed) || undefined }, s.published ? 'この内容で公開し直す' : '公開する'),
-      h('button', { type: 'button', class: 'link', onClick: () => contactsScreen(s.id) }, '受付一覧'),
+      h('button', { type: 'button', class: 'secondary', 'data-testid': 'publish', onClick: () => void publish(), disabled: !canPublish(s) || undefined }, s.published ? 'この内容で公開し直す' : '公開する'),
+      h('button', { type: 'button', class: 'link', onClick: () => void leaveTo(() => contactsScreen(s.id)) }, '受付一覧'),
       // 細かいデザインの編集は Web 版で。リンクは出さない（Web の制作画面には契約・料金の画面への導線があるため。初版の方針）
     ),
     h('p', { class: 'note info', 'data-testid': 'publish-note', hidden: true }),
@@ -258,44 +335,79 @@ function renderSite() {
   );
 }
 
-async function reloadKeepingDraft() {
-  if (!site) return;
-  await keepDraft();       // この画面の変更は控えに残す。読み込んだあと、自動では戻さない（版が違うため）
-  await openSite(site.id);
+async function reloadKeepingDraft(s: SiteState) {
+  if (dirty(s)) await keepDraft(s);      // この画面の変更は控え（とメモリ）に残す。読み込んだあと、自動では戻さない（版が違うため）
+  if (isCurrentSite(s)) await openSite(s.id);
 }
 
-async function save() {
-  if (!site || site.saving) return;
-  const s = site;
-  s.saving = true; s.failed = ''; renderStatusOnly();
-  try {
-    const sent = JSON.stringify({ blocks_json: { v: 2, pages: s.pages }, ...(s.version ? { expected_version: s.version } : {}) });
-    const body = await api(`/api/sites/${encodeURIComponent(s.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: sent });
-    s.version = (body.content_version as string) ?? s.version;
-    s.dirty = false; s.conflict = false; s.restored = false;
-    if (account) await clearDraft(account.id, s.id);
-  } catch (e) {
-    // 食い違い・通信断・期限切れのどれでも、画面の編集と端末の控えは残す。自動で送り直さない
-    if (e instanceof ApiError && e.status === 409) s.conflict = true;
-    if (e instanceof ApiError && e.status === 401) { await keepDraft(); return loginScreen('ログインの期限が切れました。もう一度ログインしてください（保存していない変更は、この端末に控えてあります）。'); }
-    s.failed = e instanceof Error ? e.message : '保存できませんでした';
-    await keepDraft();
-  } finally {
-    s.saving = false;
-    if (site === s) renderSite();
+/** 保存できた：送った世代までを保存済みにする。送ったあとに足した編集は未保存のまま控えに残す */
+async function adoptSaved(s: SiteState, rev: number, version: string | null, row: Record<string, unknown> | undefined) {
+  if (version) s.version = version;
+  if (row) s.meta = metaFrom(row);
+  s.savedRev = Math.max(s.savedRev, rev);
+  s.conflict = false; s.failed = '';
+  if (s.editRev === s.savedRev) {
+    s.restored = false;
+    memoryDrafts.delete(mkey(s.owner, s.id));
+    const seq = ++s.draftSeq;
+    const cleared = await clearDraftUpTo(s.owner, s.id, rev);
+    if (seq === s.draftSeq) s.draft = cleared ? 'none' : s.draft;
+  } else {
+    await keepDraft(s);    // 新しい版を元にした控えへ付け替える
   }
 }
 
-async function preview() {
-  if (!site) return;
-  /*
-    いま画面にある内容を、公開と同じ書き出し（lib/html-export.ts）で作って、この画面の上に重ねて見せる。
-    ・既存の共有プレビュー（/hp/preview/{token}）は「公開済みの HTML」しか出さないため、公開前の確認には使えない（2026-11-08 に確認）。
-    ・iframe は sandbox=""（スクリプトを動かさない・出どころを持たない）。利用者が入れた文字や埋め込みが、
-      この画面のネイティブ機能（写真・通知・保存領域）に届かないようにする。リンクも開かない（sandbox で遷移を止める）。
-    ・スクリプトで動く部分（タブの切り替え等）は動かない。見た目の確認用で、動きは公開後に Web で確かめる。
-  */
+/**
+ * 応答を受け取れなかった保存の送り直しで 409（request_already_applied）が返ったとき：
+ * サーバーの今の中身が「この画面が確かめた名前・検索設定・設定」＋「送ったブロック」と全部同じときだけ、保存済みとして採る。
+ * 1 つでも違えば（別の端末の変更が入っている）食い違いとして止める。
+ */
+async function resolveReplay(s: SiteState, sentPages: Page[], rev: number): Promise<boolean> {
+  let body: Record<string, unknown>;
+  try { body = await api(`/api/sites/${encodeURIComponent(s.id)}`); } catch { return false; }
+  const row = body.site as Record<string, unknown>;
+  const mine = siteContentMaterial({ name: s.name, blocks_json: { v: 2, pages: sentPages }, seo_json: s.meta.seo, settings_json: s.meta.settings });
+  if (!row || siteContentMaterial(row) !== mine) return false;
+  await adoptSaved(s, rev, (body.content_version as string) ?? null, row);
+  return true;
+}
+
+async function save() {
   const s = site;
+  if (!s || s.saving) return;
+  const rev = s.editRev;
+  const sentPages = structuredClone(s.pages);
+  s.saving = true; s.failed = ''; renderStatusOnly();
+  try {
+    const sent = JSON.stringify({ blocks_json: { v: 2, pages: sentPages }, ...(s.version ? { expected_version: s.version } : {}) });
+    const body = await api(`/api/sites/${encodeURIComponent(s.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: sent });
+    await adoptSaved(s, rev, (body.content_version as string) ?? null, body.site as Record<string, unknown> | undefined);
+  } catch (e) {
+    // 食い違い・通信断・期限切れのどれでも、画面の編集と端末の控えは残す。自動で送り直さない
+    if (e instanceof ApiError && e.status === 409 && e.body.request_already_applied === true && await resolveReplay(s, sentPages, rev)) return;
+    if (e instanceof ApiError && e.status === 409) s.conflict = true;
+    s.failed = e instanceof ApiError && e.status === 401 ? 'ログインの期限が切れました' : e instanceof Error ? e.message : '保存できませんでした';
+    if (dirty(s)) await keepDraft(s);
+    if (e instanceof ApiError && e.status === 401 && isCurrentSite(s)) {
+      return loginScreen('ログインの期限が切れました。もう一度ログインしてください（保存していない変更は、この端末に控えてあります）。');
+    }
+  } finally {
+    s.saving = false;
+    if (isCurrentSite(s)) renderSite();
+  }
+}
+
+/*
+  プレビュー：いま画面にある内容を、公開と同じ書き出し（lib/html-export.ts）で作って、この画面の上に重ねて見せる。
+  ・iframe は sandbox=""（スクリプトを動かさない・出どころを持たない）。利用者が入れた文字や埋め込みが、
+    この画面のネイティブ機能（写真・通知・保存領域）に届かないようにする。
+  ・初版の制限：スクリプトで動く部分（タブの切り替え・スライド等）は動かない。静的な見た目の確認だけ（画面にもそう出す）。
+*/
+let previewClose: (() => void) | null = null;
+function closePreview() { previewClose?.(); previewClose = null; document.querySelectorAll('[data-testid="preview-overlay"]').forEach((e) => e.remove()); }
+function preview() {
+  const s = site;
+  if (!s) return;
   let html: string;
   try {
     const pages = pagesFromBlocksJson({ v: 2, pages: s.pages as unknown as SitePage[] }, s.meta.seo);
@@ -303,22 +415,21 @@ async function preview() {
   } catch { return flash('プレビューを作れませんでした。編集内容はそのまま残っています。'); }
   const frame = h('iframe', { sandbox: '', referrerpolicy: 'no-referrer', title: 'プレビュー', 'data-testid': 'preview-frame' });
   frame.srcdoc = html;
-  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closePreview(); };
   const overlay = h('div', { class: 'preview', role: 'dialog', 'aria-modal': 'true', 'data-testid': 'preview-overlay' },
     h('div', { class: 'preview-bar' },
-      h('span', { text: s.dirty ? 'プレビュー（保存していない変更を含みます）' : 'プレビュー（保存済みの内容）' }),
-      h('button', { type: 'button', class: 'ghost', 'data-testid': 'preview-close', onClick: close }, '閉じる')),
+      h('span', { text: dirty(s) ? 'プレビュー（保存していない変更を含みます）' : 'プレビュー（保存済みの内容）' }),
+      h('button', { type: 'button', class: 'ghost', 'data-testid': 'preview-close', onClick: closePreview }, '閉じる')),
+    h('p', { class: 'preview-limit', 'data-testid': 'preview-limit', text: '見た目の確認用です。タブの切り替えなど動きのある部分は、ここでは動きません（公開後の Web でご確認ください）。' }),
     frame);
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);
-  previewClose = close;
+  previewClose = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
 }
-let previewClose: (() => void) | null = null;
 
 async function publish() {
-  if (!site || site.dirty || site.saving) return;
   const s = site;
+  if (!s || !canPublish(s)) return;
   const btn = document.querySelector('[data-testid="publish"]');
   btn?.setAttribute('disabled', '');
   try {
@@ -328,15 +439,17 @@ async function publish() {
     });
     s.published = true;
     if (typeof body.content_version === 'string') s.version = body.content_version;
-    flash('公開しました。');
+    if (isCurrentSite(s)) flash('公開しました。');
   } catch (e) {
-    if (e instanceof ApiError && e.status === 409) { s.conflict = true; renderSite(); return flash(e.message); }
+    if (e instanceof ApiError && e.status === 409) { s.conflict = true; if (isCurrentSite(s)) { renderSite(); flash(e.message); } return; }
+    if (!isCurrentSite(s)) return;
+    if (e instanceof ApiError && e.status === 401) return loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
     if (e instanceof ApiError && e.status === 403 && e.body.error === 'subscription_required') {
       // 購入・料金への導線は出さない（初版の方針）。理由と、契約の確認先だけ
       return flash('公開にはご契約が必要です。契約の内容は「アカウントと契約」で確認できます。');
     }
     flash(e instanceof Error ? e.message : '公開できませんでした');
-  } finally { btn?.removeAttribute('disabled'); }
+  } finally { if (isCurrentSite(s)) renderStatusOnly(); }
 }
 
 function flash(text: string) {
@@ -346,77 +459,88 @@ function flash(text: string) {
 
 /* ── 写真：OS の選択画面（写真ライブラリ全体の許可は求めない）→ 既存の /api/images/upload ── */
 async function pickPhoto(blockId: string, key: string) {
-  if (!site || uploading) return;          // 連打で二重に送らない
+  const s = site;
+  if (!s || uploading) return;            // 連打で二重に送らない
   let picked;
   try {
     picked = await Camera.getPhoto({ source: CameraSource.Photos, resultType: CameraResultType.Uri, quality: 85, width: 2000, correctOrientation: true });
   } catch {
     return;                                // 選ぶのをやめた：何もしないで編集に戻る
   }
-  if (!picked.webPath) return;
+  if (!isCurrentSite(s) || !picked.webPath) return;   // 選んでいる間に画面・利用者が替わった
   let blob: Blob;
   try { blob = await (await fetch(picked.webPath)).blob(); } catch { return flash('写真を読み込めませんでした（iCloud 等から取得できない写真の場合は、端末に保存してから選んでください）。'); }
+  if (!isCurrentSite(s)) return;
   const ext = /png/.test(blob.type) ? 'png' : /webp/.test(blob.type) ? 'webp' : 'jpg';
-  lastPhoto = { blob, name: `photo.${ext}`, blockId, key, pageIdx: 0 };
+  lastPhoto = { site: s, blob, name: `photo.${ext}`, blockId, key };
   await uploadPhoto();
 }
 
 async function uploadPhoto() {
-  if (!site || !lastPhoto || uploading) return;
   const p = lastPhoto;
+  if (!p || uploading || !isCurrentSite(p.site)) return;
+  const s = p.site;
   if (p.blob.size > 10 * 1024 * 1024) { lastPhoto = null; return flash('写真が大きすぎます（10MB まで）。'); }
-  uploading = true; renderSite();
+  uploading = s; renderSite();
   try {
     const form = new FormData();
     form.append('file', p.blob, p.name);
     const { url } = await api('/api/images/upload', { method: 'POST', body: form }) as { url: string };
-    const page = site.pages[p.pageIdx];
+    // 送っている間にサイト・利用者・画面が替わっていたら付けない（別のサイトや次の人の編集に混ぜない）
+    if (!isCurrentSite(s)) { if (lastPhoto === p) lastPhoto = null; return; }
+    const page = s.pages[0];
     const i = page.blocks.findIndex((b) => b.id === p.blockId);
     if (i >= 0) page.blocks[i] = editStudioBlock(page.blocks[i], p.key, url);
     lastPhoto = null;                      // 送れたら、もう一度送るボタンは消す
-    markEdited();
+    markEdited(s);
   } catch (e) {
+    if (!isCurrentSite(s)) return;
+    if (e instanceof ApiError && e.status === 401) { if (dirty(s)) await keepDraft(s); return loginScreen('ログインの期限が切れました。もう一度ログインしてください。'); }
     // 送れなかった：選んだ写真は持ったまま「もう一度送る」を出す（自動では送り直さない）
     flash(e instanceof Error ? e.message : '写真を送れませんでした');
   } finally {
-    uploading = false;
-    renderSite();
+    if (uploading === s) uploading = null;
+    if (isCurrentSite(s)) renderSite();
   }
 }
 
 /* ── 受付一覧（通知から開く先） ── */
 async function contactsScreen(siteId: string) {
+  const t = begin();
+  site = null;
   screen('受付一覧', note('読み込んでいます…'));
   try {
     await api(`/api/sites/${encodeURIComponent(siteId)}`);   // このアカウントのサイトか（違えば 404）
+    if (!live(t)) return;
     const { contacts } = await api(`/api/contacts?siteId=${encodeURIComponent(siteId)}`) as { contacts: Array<{ id: string; name?: string; created_at?: string; read?: boolean }> };
+    if (!live(t)) return;
     screen('受付一覧',
       h('ul', { class: 'list', 'data-testid': 'contacts' }, ...contacts.map((c) => h('li', {},
         h('span', { class: 'name', text: c.name || '（お名前なし）' }), h('span', { class: 'meta', text: (c.created_at || '').slice(0, 16).replace('T', ' ') })))),
       contacts.length ? null : note('受付はまだありません。'),
       backButton());
   } catch (e) {
+    if (!live(t)) return;
     if (e instanceof ApiError && e.status === 404) return screen('受付一覧', note('このサイトの受付は表示できません（このアカウントのサイトではありません）。', 'error', 'contacts-denied'), backButton());
-    handleError(e, () => contactsScreen(siteId));
+    handleError(e, () => contactsScreen(siteId), t);
   }
 }
 
-/* ── アカウントと契約（購入・アップグレード・外部の申込への導線は置かない） ── */
-/*
-  アカウントと契約（2026-11-08・試作。消す操作はつないでいない）
+/* ── アカウントと契約（購入・アップグレード・外部の申込への導線は置かない） ──
   ・契約の状態と「いまできないことの理由」を出す。購入・プラン変更・料金の画面への導線は出さない（Web のページも開かない）。
   ・アカウント削除はアプリの中から始められるようにする（Apple 5.1.1(v)・Google Play のアカウント削除の要件）。
-    契約中（カード払いの契約が終わっていない）なら、削除の前に解約が要ることと、その手順・問い合わせ先を出す。
-  ・本番では、最後のボタンが DELETE /api/account/delete（既存。Bearer で呼べることは隔離環境で確認済み）を呼ぶ。
-    試作では呼ばない（data-testid="delete-final" は押せない）。
+  ・試作では削除の最後の操作はつないでいない（data-testid="delete-final" は押せない。削除処理の変更は保留ブランチ）。
 */
 const STATUS_LABEL: Record<string, string> = { active: 'ご契約中', trialing: 'お試し中', past_due: 'お支払いの確認待ち', unpaid: 'お支払いの確認待ち', canceled: '解約済み', inactive: 'ご契約なし', incomplete: '手続き中', incomplete_expired: 'ご契約なし' };
 const ymd = (iso: string | null | undefined) => { if (!iso) return ''; const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; };
 
 async function accountScreen() {
+  const t = begin();
+  site = null;
   screen('アカウントと契約', note('読み込んでいます…'));
   let st: Record<string, unknown>;
-  try { st = await api('/api/account/status'); } catch (e) { return handleError(e, accountScreen); }
+  try { st = await api('/api/account/status'); } catch (e) { if (live(t)) handleError(e, accountScreen, t); return; }
+  if (!live(t)) return;
   const status = (st.subscription_status as string | null) ?? null;
   const del = (st.deletion || {}) as { blocked?: boolean; reason?: string | null };
   const cancelableFrom = ymd(st.cancelable_from as string | null);
@@ -429,8 +553,17 @@ async function accountScreen() {
     : status === 'past_due' || status === 'unpaid'
       ? note('お支払いが確認できていないため、公開できないことがあります。お支払い方法の変更は、Web 版のダッシュボードの「サブスクリプション管理」で行えます。', 'warn', 'why-unavailable')
       : null;
+  const push = await pushStatus(account?.id ?? '');
+  if (!live(t)) return;
   screen('アカウントと契約',
     rows, why,
+    h('h2', { text: '通知' }),
+    push.supported
+      ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-enable', disabled: push.enabled || undefined,
+        onClick: async () => { const r = await pushEnable(account?.id ?? ''); if (live(t)) { flashIn('push-note', r.message); } } },
+        push.enabled ? 'この端末で受付の通知を受け取っています' : 'この端末で受付の通知を受け取る')
+      : note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'),
+    h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true }),
     h('h2', { text: '解約' }),
     cancelableFrom
       ? note(`最低利用期間中のため、${cancelableFrom}から解約できます（利用規約）。それまでの間も、アカウントの削除の手順はこの下で確認できます。`, 'info', 'cancel-info')
@@ -440,6 +573,10 @@ async function accountScreen() {
     h('button', { type: 'button', class: 'secondary danger', 'data-testid': 'delete-start', onClick: () => deleteScreen(del) }, 'アカウントの削除へ進む'),
     backButton());
 }
+function flashIn(testid: string, text: string) {
+  const el = document.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+  if (el) { el.textContent = text; el.hidden = false; }
+}
 
 /** 問い合わせ（メールを作るだけ。送信は利用者の操作。料金の画面ではない） */
 function supportButton(label: string) {
@@ -447,6 +584,7 @@ function supportButton(label: string) {
 }
 
 function deleteScreen(del: { blocked?: boolean; reason?: string | null }) {
+  begin();
   const blocked = !!del.blocked;
   const confirm = h('input', { id: 'delete-confirm', type: 'text', autocomplete: 'off', placeholder: '「削除する」と入力', disabled: blocked || undefined });
   const final = h('button', { type: 'button', class: 'primary danger', 'data-testid': 'delete-final', disabled: true }, 'アカウントを削除する（試作：押せません）');
@@ -472,7 +610,8 @@ function deleteScreen(del: { blocked?: boolean; reason?: string | null }) {
     h('button', { type: 'button', class: 'secondary', onClick: accountScreen }, '戻る'));
 }
 
-function handleError(e: unknown, retry: () => void) {
+function handleError(e: unknown, retry: () => void, t?: Ticket) {
+  if (t && !live(t)) return;               // 前の画面・前の利用者のエラーで、今の画面を壊さない
   if (e instanceof ApiError && e.status === 401) return loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
   screen('LARU HP', note(e instanceof Error ? e.message : '読み込めませんでした', 'error', 'load-error'),
     h('button', { type: 'button', class: 'primary', onClick: retry }, 'もう一度読み込む'), account ? backButton() : null);
@@ -480,23 +619,27 @@ function handleError(e: unknown, retry: () => void) {
 
 /* ── 起動・通知・戻る操作 ── */
 async function start() {
-  // 通知・リンクから開かれた場合の行き先（許可した形だけ）
+  // 通知から開かれた場合の行き先（許可した形だけ）
   const initial = new URLSearchParams(location.search).get('open');
   if (initial) pending = routeFromUrl(initial);
-  App.addListener('appUrlOpen', ({ url }) => { const r = routeFromUrl(url); if (r.kind !== 'home') { pending = r; void afterLogin(); } });
-  App.addListener('backButton', () => { if (previewClose && document.querySelector('[data-testid="preview-overlay"]')) { previewClose(); previewClose = null; return; } if (site) { site = null; void sitesScreen(); } else void App.minimizeApp(); });
-  if (Capacitor.isNativePlatform()) {
-    // 通知の登録は、利用者が「通知を受け取る」を選んだときだけ（本実装）。試作では受け取りの処理だけ置く
-    const { PushNotifications } = await import('@capacitor/push-notifications');
-    PushNotifications.addListener('pushNotificationActionPerformed', (a) => {
-      const r = routeFromUrl((a.notification.data as Record<string, unknown>)?.url);
-      pending = r; void afterLogin();
-    });
-  }
-  await Preferences.migrate().catch(() => undefined);
+  App.addListener('backButton', () => {
+    if (document.querySelector('[data-testid="preview-overlay"]')) return closePreview();
+    if (site) return void leaveTo(sitesScreen);
+    void App.minimizeApp();
+  });
+  // バックグラウンドへ移るとき：未保存の編集を控えに書く（OS に終了されても戻せるように）
+  App.addListener('appStateChange', ({ isActive }) => { if (!isActive && site && dirty(site)) void keepDraft(site); });
+  onPushTap((url) => { const r = routeFromUrl(url); if (r.kind === 'home') return; pending = r; if (account) void afterLogin(); });
+  await migrateLegacySession();
   const s = await currentSession();
   if (!s) return loginScreen();
   await afterLogin();
 }
-supabase.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT' && account) { account = null; loginScreen('ログインの期限が切れました。もう一度ログインしてください。'); } });
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_OUT' && account && !loggingOut) {
+    if (site && dirty(site)) void keepDraft(site);
+    account = null;
+    loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
+  }
+});
 void start();

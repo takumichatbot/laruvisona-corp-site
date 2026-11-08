@@ -4642,6 +4642,10 @@ function BuilderContent() {
 
   // 編集のたびに進む版番号。保存の往復中に編集が入ったかを、これで見分ける
   const editSeqRef = useRef(0);
+  // この画面が読んだ・保存したサーバーの中身の版（2026-11-08）。保存・公開に付けて送り、別の画面や端末（アプリ等）での更新を黙って上書き・公開しない
+  const versionRef = useRef<string | null>(null);
+  const [versionConflict, setVersionConflict] = useState(false);
+  const VERSION_CONFLICT_NOTE = '別の画面や端末（アプリ等）で、このサイトが更新されています。この画面の内容では保存・公開していません（自動保存も止めています）。ページを読み込み直して最新を確かめてください（この画面の変更は、読み込み直すと消えます）';
   const isFirstRender = useRef(true);
 
   /**
@@ -4682,7 +4686,7 @@ function BuilderContent() {
   // 送っているあいだの編集も保存済みにしない。送った時点の版番号を控え、
   // 戻ってきたときに版が進んでいたら未保存のままにする。
   useEffect(() => {
-    if (!isDirty || !dbSiteId) return;
+    if (!isDirty || !dbSiteId || versionConflict) return;
     const timer = setTimeout(async () => {
       const s = siteRef.current;
       const seq = editSeqRef.current;
@@ -4690,8 +4694,10 @@ function BuilderContent() {
         const res = await fetch(`/api/sites/${dbSiteId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildSavePayload(s)),
+          body: JSON.stringify({ ...buildSavePayload(s), ...(versionRef.current ? { expected_version: versionRef.current } : {}) }),
         });
+        if (res.status === 409) { setVersionConflict(true); setSaveError(VERSION_CONFLICT_NOTE); return; }
+        if (res.ok) { const b = await res.clone().json().catch(() => ({})); if (typeof b.content_version === 'string') versionRef.current = b.content_version; }
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
           setSaveError(res.status === 401
@@ -4710,7 +4716,7 @@ function BuilderContent() {
       if (editSeqRef.current === seq) setIsDirty(false);
     }, 30000);
     return () => clearTimeout(timer);
-  }, [isDirty, dbSiteId, buildSavePayload]);
+  }, [isDirty, dbSiteId, buildSavePayload, versionConflict, VERSION_CONFLICT_NOTE]);
 
   // Warn before leaving with unsaved changes
   useEffect(() => {
@@ -4923,7 +4929,8 @@ function BuilderContent() {
     if (siteId) {
       fetch(`/api/sites/${siteId}`)
         .then(r => r.json())
-        .then(({ site: s }) => {
+        .then(({ site: s, content_version }) => {
+          if (typeof content_version === 'string') versionRef.current = content_version;
           if (s) {
             const rawBlocks = s.blocks_json;
             let pages: Page[];
@@ -5435,8 +5442,10 @@ function BuilderContent() {
         const res = await fetch(`/api/sites/${dbSiteId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildSavePayload(s0)),
+          body: JSON.stringify({ ...buildSavePayload(s0), ...(versionRef.current ? { expected_version: versionRef.current } : {}) }),
         });
+        if (res.status === 409) { setVersionConflict(true); throw new Error(VERSION_CONFLICT_NOTE); }
+        if (res.ok) { const b = await res.clone().json().catch(() => ({})); if (typeof b.content_version === 'string') versionRef.current = b.content_version; }
         if (!res.ok) {
           const d = await res.json().catch(() => ({}));
           throw new Error(res.status === 401
@@ -5450,7 +5459,8 @@ function BuilderContent() {
           body: JSON.stringify({ ...buildSavePayload(s0, 'full'), industry: onboardingData?.industry }),
         });
         if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `保存エラー (${res.status})`); }
-        const { site: created } = await res.json();
+        const { site: created, content_version } = await res.json();
+        if (typeof content_version === 'string') versionRef.current = content_version;
         if (created?.id) { setDbSiteId(created.id); trackSiteCreate(created.id, onboardingData?.industry as string | undefined); }
       }
       try { localStorage.setItem('laruHP_builder', JSON.stringify(s0)); } catch { /* 容量超過は無視 */ }
@@ -5518,13 +5528,19 @@ function BuilderContent() {
               setShowPlanModal(true);
           return;
         }
-        const { site: s } = await res.json().catch(() => ({ site: null }));
+        const { site: s, content_version } = await res.json().catch(() => ({ site: null, content_version: null }));
+        if (typeof content_version === 'string') versionRef.current = content_version;
         id = s?.id;
         if (id) { setDbSiteId(id); trackSiteCreate(id, onboardingData?.industry as string | undefined); }
       }
       if (!id) { setSaveError('公開の準備に失敗しました。通信環境を確認してもう一度お試しください。'); return; }
 
-      const res = await fetch(`/api/sites/${id}/publish`, { method: 'POST' });
+      if (versionConflict) { setSaveError(VERSION_CONFLICT_NOTE); return; }
+      // この画面が確かめた版を送る。そのあとに別の画面・端末で保存されていれば公開しない（409）
+      const res = await fetch(`/api/sites/${id}/publish`, versionRef.current
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expected_version: versionRef.current }) }
+        : { method: 'POST' });
+      if (res.status === 409) { setVersionConflict(true); setSaveError(VERSION_CONFLICT_NOTE); return; }
       if (res.status === 401) {
         try { localStorage.setItem('laruHP_builder', JSON.stringify(site)); } catch {}
           router.push('/laruHP/auth/signup?redirectTo=/laruHP/builder');

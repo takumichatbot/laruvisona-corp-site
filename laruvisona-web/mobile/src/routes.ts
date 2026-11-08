@@ -10,8 +10,7 @@ export function routeFromUrl(raw: unknown): AppRoute {
   if (typeof raw !== 'string' || raw.length > 500) return { kind: 'home' };
   let u: URL;
   try { u = new URL(raw, 'https://app.invalid'); } catch { return { kind: 'home' }; }
-  // 相対パス（通知の url）か、自社アプリのリンク（laruhp://open?path=...）だけ
-  if (u.protocol === 'laruhp:') return routeFromUrl(u.searchParams.get('path'));
+  // 相対パス（通知の url）だけ。独自のリンク（laruhp:// 等）は初版では使わない（両 OS の登録と復帰を確かめていないため受け付けない）
   if (u.origin !== 'https://app.invalid') return { kind: 'home' };
   const site = u.searchParams.get('site') || u.searchParams.get('siteId') || '';
   if (!SITE_ID.test(site) && !UUID.test(site)) return { kind: 'home' };

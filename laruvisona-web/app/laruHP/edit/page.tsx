@@ -11,7 +11,7 @@
 // できないこと: ブロックの追加・削除、レイアウト変更、画像の差し替え。
 // 迷ったら「壊せないこと」を優先している。
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { publishCompletion } from '@/lib/publish-result';
 
@@ -59,6 +59,8 @@ function isText(k: string, v: unknown): v is string {
 
 function keyLabel(k: string) { return KEY_LABEL[k] || k; }
 
+const CONFLICT_NOTE = '別の画面や端末（アプリ等）で、このサイトが更新されています。この画面の内容では保存・公開していません。「最新を読み込む」で確かめてください（この画面の変更は、読み込むと消えます）';
+
 // 中身のあるサイトを探す。公開済みを先に見る。
 async function firstSiteWithBlocks(arr: { id: string; published?: boolean }[]): Promise<string | null> {
   const ordered = [...arr].sort((a, b) => Number(!!b.published) - Number(!!a.published));
@@ -84,6 +86,9 @@ export default function MobileEditPage() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState('');
+  // 読んだ・保存したサーバーの中身の版（2026-11-08）。保存・公開に付けて送り、別の画面や端末（アプリ等）での更新を黙って上書き・公開しない
+  const versionRef = useRef<string | null>(null);
+  const [conflict, setConflict] = useState(false);
 
   // 一覧 → 先頭（または ?site=）を読み込む
   useEffect(() => {
@@ -113,8 +118,10 @@ export default function MobileEditPage() {
   const load = useCallback(async (id: string) => {
     const res = await fetch(`/api/sites/${id}`);
     if (!res.ok) { setNote('このサイトを開けませんでした'); return; }
-    const { site: s } = await res.json() as { site: SiteRow };
+    const { site: s, content_version } = await res.json() as { site: SiteRow; content_version?: string };
     setSite(s);
+    versionRef.current = typeof content_version === 'string' ? content_version : null;
+    setConflict(false);
     // blocks_json は v1(配列) と v2({pages}) の両方がある
     const bj = s.blocks_json;
     const ps: Page[] = Array.isArray(bj)
@@ -188,8 +195,10 @@ export default function MobileEditPage() {
     const res = await fetch(`/api/sites/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ blocks_json: { v: 2, pages } }),
+      body: JSON.stringify({ blocks_json: { v: 2, pages }, ...(versionRef.current ? { expected_version: versionRef.current } : {}) }),
     });
+    if (res.status === 409) { setConflict(true); throw new Error(CONFLICT_NOTE); }
+    if (res.ok) { const b = await res.clone().json().catch(() => ({})); if (typeof b.content_version === 'string') versionRef.current = b.content_version; }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(res.status === 401
@@ -219,7 +228,12 @@ export default function MobileEditPage() {
         await persist(site.id);
         setDirty(false);
       }
-      const res = await fetch(`/api/sites/${site.id}/publish`, { method: 'POST' });
+      // 確かめた版で公開する（保存した直後なら、その版）。別の画面・端末で更新されていれば公開しない
+      if (conflict) throw new Error(CONFLICT_NOTE);
+      const res = await fetch(`/api/sites/${site.id}/publish`, versionRef.current
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expected_version: versionRef.current }) }
+        : { method: 'POST' });
+      if (res.status === 409) { setConflict(true); throw new Error(CONFLICT_NOTE); }
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || `公開エラー (${res.status})`);
       setNote(publishCompletion(result).message);
@@ -344,13 +358,20 @@ export default function MobileEditPage() {
 
       {site && (
         <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-gray-200 px-4 py-3">
-          {note && <p className="text-[11px] text-gray-600 mb-2">{note}</p>}
+          {conflict && (
+            <div role="alert" data-testid="edit-conflict" className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-2">
+              {CONFLICT_NOTE}
+              <button type="button" onClick={() => { if (!dirty || window.confirm('この画面の変更は消えます。最新を読み込みますか？')) void load(site.id); }}
+                className="block mt-1 underline font-bold">最新を読み込む</button>
+            </div>
+          )}
+          {note && !conflict && <p className="text-[11px] text-gray-600 mb-2">{note}</p>}
           <div className="flex gap-2">
             <button onClick={save} disabled={saving || !dirty}
               className="flex-1 border border-sky-600 text-sky-700 font-bold rounded-xl py-3 disabled:opacity-40">
               {saving ? '処理中…' : dirty ? '保存' : '保存済み'}
             </button>
-            <button onClick={publish} disabled={saving}
+            <button onClick={publish} disabled={saving || conflict}
               className="flex-1 bg-sky-600 text-white font-bold rounded-xl py-3 disabled:opacity-40">
               保存して公開
             </button>

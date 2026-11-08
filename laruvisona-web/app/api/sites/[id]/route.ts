@@ -50,6 +50,17 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400 }); }
   const { name, industry, blocks_json, seo_json, settings_json, settings_json_patch } = body;
   const expected = readExpectedVersion(body.expected_version);
+  /*
+    版を送らない保存（2026-11-08 より前に開いたタブ・古いアプリ）。
+    いきなり断ると、開いたままの Web の画面が保存できなくなる。移行の間は従来どおり受け付け、数を記録する。
+    SITE_WRITE_REQUIRE_VERSION=1 にすると 428 で断る（読み込み直しを促す）。切り替えの条件は docs の移行手順を参照。
+  */
+  if (!expected) {
+    if (process.env.SITE_WRITE_REQUIRE_VERSION === '1') {
+      return NextResponse.json({ error: 'version_required', message: 'この画面は古い版です。ページを読み込み直してから保存してください（この画面の変更は保存していません）' }, { status: 428 });
+    }
+    console.info('[site-write] legacy write without expected_version', { site: id });
+  }
 
   const update: Record<string, unknown> = {};
   if (name !== undefined) update.name = name;
@@ -132,11 +143,14 @@ async function versionedUpdate(
     const next = { ...baseUpdate, ...(settings ? { settings_json: settings } : {}) };
     const currentVersion = siteContentVersion(current);
     if (currentVersion !== expected) {
-      if (siteContentVersion({ ...current, ...next }) === currentVersion) {
-        return NextResponse.json({ site: current, content_version: currentVersion, unchanged: true });
-      }
+      // 版が違えば、内容が重なって見えても書かずに 409（2026-11-08 改め）。
+      // 以前は「送られた部分を今の行に重ねても変わらない」なら 200・unchanged と最新の版を返していたが、
+      // 「A がブロックを保存して応答を失う → B が検索設定を変える → A が同じブロックを送り直す」でも 200 になり、
+      // A の画面は B の変更を確かめないまま最新の版を持ち、B の内容を公開できてしまった。
+      // 送り直しかどうかは、この情報（request_already_applied）と最新の内容を見て、画面の側が決める（確かめた内容と全部一致するときだけ採る）。
+      const requestAlreadyApplied = siteContentVersion({ ...current, ...next }) === currentVersion;
       return NextResponse.json(
-        { error: VERSION_CONFLICT_MESSAGE, code: 'version_conflict', current_version: currentVersion },
+        { error: VERSION_CONFLICT_MESSAGE, code: 'version_conflict', current_version: currentVersion, request_already_applied: requestAlreadyApplied },
         { status: 409 },
       );
     }

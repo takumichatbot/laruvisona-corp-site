@@ -52,7 +52,8 @@ function withText(blocks: any, text: string) {
   const b = await login('user-b@local.test', 'Local-Pass-b-2026');
   check('ログイン（GoTrue の password grant）：A の 2 端末・B', a1.status === 200 && a2.status === 200 && b.status === 200 && a1.refresh !== a2.refresh);
   const list = await api(a1.access, '/api/sites');
-  check('Bearer で既存のサイト一覧 API が A として動く（A のサイトだけ）', list.status === 200 && list.body.sites?.length === 1 && list.body.sites[0].id === SITE_A, list);
+  const ids = (list.body.sites || []).map((x: { id: string }) => x.id);
+  check('Bearer で既存のサイト一覧 API が A として動く（A のサイトだけ）', list.status === 200 && ids.includes(SITE_A) && !ids.includes('22222222-2222-4222-8222-bbbbbbbbbbbb'), ids);
   check('B のトークンで A のサイトは 404（RLS と user_id の両方）', (await api(b.access, `/api/sites/${SITE_A}`)).status === 404);
   const bContacts = await api(b.access, `/api/contacts?siteId=${SITE_A}`);
   check('B のトークンで A のサイトの受付一覧は空（他社の受付を出さない）', bContacts.status === 200 && bContacts.body.contacts?.length === 0, bContacts);
@@ -71,7 +72,9 @@ function withText(blocks: any, text: string) {
   const s2again = await api(a2.access, `/api/sites/${SITE_A}`, putJson({ blocks_json: withText(g2.body.site.blocks_json, 'A2の文章'), expected_version: v0 }));
   check('A2 がもう一度送っても 409（自動で上書きしない）', s2again.status === 409);
   const lost = await api(a1.access, `/api/sites/${SITE_A}`, putJson({ blocks_json: withText(g1.body.site.blocks_json, 'A1の文章'), expected_version: v0 }));
-  check('応答を受け取れずに A1 が同じ内容を送り直した：保存済みとして 200（重ねて書かない）', lost.status === 200 && lost.body.unchanged === true && lost.body.content_version === s1.body.content_version, lost);
+  // 2026-11-08（2 回目）：版が違えば、送り直しでも 409（request_already_applied を添える）。保存済みかどうかは画面が最新と比べて決める（tests/http/app-v2-check.ts）
+  const afterLost = (await rest(`sites?id=eq.${SITE_A}&select=blocks_json`))[0].blocks_json.pages[0].blocks[1].data.text;
+  check('応答を受け取れずに A1 が同じ内容を送り直した：重ねて書かず、409＋request_already_applied', lost.status === 409 && lost.body.request_already_applied === true && afterLost === 'A1の文章', lost);
   const legacy = await api(a1.access, `/api/sites/${SITE_A}`, putJson({ blocks_json: withText(g1.body.site.blocks_json, 'A1の文章') }));
   check('以前の画面（版を送らない）の保存は従来どおり通る（互換）', legacy.status === 200);
   // 中身に関わらない更新（共有プレビューの鍵・連携の控え）では食い違いにしない

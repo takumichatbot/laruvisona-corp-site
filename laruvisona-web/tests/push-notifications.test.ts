@@ -11,7 +11,12 @@ const ordersPage = readFileSync(new URL('../app/laruHP/orders/page.tsx', import.
 
 test('購読は利用者ごとの複数端末として保存しDB失敗を返す', () => {
   assert.match(route, /hp_push_subscriptions/);
-  assert.match(route, /onConflict: 'user_id,endpoint'/);
+  // 登録は「前の利用者の宛先を外す」と 1 回の処理で行う（2026-11-08。supabase/hp_push_claim.sql）
+  assert.match(route, /rpc\('claim_hp_push_endpoint'/);
+  const claim = readFileSync(new URL('../supabase/hp_push_claim.sql', import.meta.url), 'utf8');
+  assert.match(claim, /pg_advisory_xact_lock/);
+  assert.match(claim, /on conflict \(user_id, endpoint\)/);
+  assert.match(claim, /grant execute on function public\.claim_hp_push_endpoint\(uuid, text, jsonb\) to service_role/);
   assert.match(route, /endpoint\.protocol !== 'https:'/);
   assert.match(route, /Subscription storage unavailable/);
   assert.match(schema, /unique\(user_id,endpoint\)/);
