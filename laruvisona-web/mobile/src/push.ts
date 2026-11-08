@@ -60,7 +60,7 @@ export async function pushAfterLogin(accountId: string): Promise<void> {
 }
 
 /** ログアウトの前：この端末の結び付きを外す（待つのは少しだけ。外せなくても、次の人のログインで外す） */
-export async function pushBeforeLogout(_accountId: string): Promise<void> {
+export async function pushBeforeLogout(): Promise<void> {
   if (!native()) return;
   const token = await appStore.get(TOKEN).catch(() => null);
   if (!token) return;

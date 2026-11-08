@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Node だけで動かす CommonJS の小さな道具（ビルドに入らない） */
 // ローカル専用のゲートウェイ（Supabase の入口の代わり）。外へは出ない。127.0.0.1 だけで待ち受ける。
 // 本物：/auth/v1 → GoTrue、/rest/v1 → PostgREST（そのまま中継）。代替（本物ではない）：/storage/v1（ファイル置き場）。
 //   /auth/v1/*    → GoTrue（127.0.0.1:9999）

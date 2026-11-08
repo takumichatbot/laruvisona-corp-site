@@ -13,7 +13,8 @@ set -euo pipefail
 
 STATE="${LARUHP_ISOLATED_STATE:-$HOME/.laruhp-isolated}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="$(git -C "$HERE" rev-parse --show-toplevel)"
+# 本体のリポジトリ（この道具が worktree の中にあっても、本体を指す）
+REPO="$(cd "$(git -C "$HERE" rev-parse --git-common-dir)/.." && pwd)"
 WT="$STATE/worktree"
 APP="$WT/laruvisona-web"
 LOG="$STATE/logs"
@@ -201,6 +202,9 @@ cmd_start() {
   start_services
   if ! up $API_PORT; then (cd "$APP" && nohup npx next start -H 127.0.0.1 -p $API_PORT < /dev/null > "$LOG/next.log" 2>&1 & echo $! > "$STATE/next.pid"); fi
   for _ in $(seq 1 80); do curl -fs -o /dev/null "http://127.0.0.1:$API_PORT/api/health" && break; sleep 0.5; done
+  # 動いている API が、このビルド（worktree のコミット）のものか。前に起動したまま残った別の版なら止める
+  local running; running="$(curl -fs "http://127.0.0.1:$API_PORT/api/health" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')"
+  [ "$running" = "$(cat "$STATE/built-sha")" ] || die "127.0.0.1:$API_PORT で動いている API のコミット（${running:-不明}）が、このビルドと違います。stop してから start し直してください"
   cmd_status
 }
 
@@ -223,11 +227,17 @@ cmd_status() {
   say "  worktree $(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null || echo なし)／ビルド $(cut -c1-12 "$STATE/built-sha" 2>/dev/null || echo なし)／PostgREST $("$STATE/bin/postgrest" --version 2>/dev/null | head -1 || echo ?)"
 }
 
+# その番号で待ち受けている物を止める（npx の子として動く next-server 等も、待ち受けている本人を止める）
+kill_port() {
+  local pids; pids="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null || true)"
+  [ -z "$pids" ] && command -v fuser >/dev/null && pids="$(fuser -n tcp "$1" 2>/dev/null || true)"
+  [ -n "$pids" ] && kill $pids 2>/dev/null || true
+}
 cmd_stop() {
   local f; for f in next gateway postgrest gotrue smtp; do
     [ -f "$STATE/$f.pid" ] && kill "$(cat "$STATE/$f.pid")" 2>/dev/null || true; rm -f "$STATE/$f.pid"
   done
-  pkill -f "next start -H 127.0.0.1 -p $API_PORT" 2>/dev/null || true
+  local p; for p in $API_PORT $GW_PORT $PGRST_PORT $GOTRUE_PORT $SMTP_PORT; do kill_port "$p"; done
   [ -d "$STATE/pgdata" ] && pgsrv "$(pg_bin)/pg_ctl" -D "$STATE/pgdata" stop -m fast >/dev/null 2>&1 || true
   say "stop：OK"
 }

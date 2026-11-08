@@ -159,7 +159,7 @@ async function logoutInner() {
   const who = account?.id ?? null;
   begin();                                 // 進行中の応答は、これ以降は使わない
   site = null; lastPhoto = null; uploading = null;
-  if (who) await pushBeforeLogout(who);
+  if (who) await pushBeforeLogout();
   const r = await signOutThisDevice();
   if (!r.local) {
     // 端末の認証情報を消せなかった：ログアウトしたとは言わない

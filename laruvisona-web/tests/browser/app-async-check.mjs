@@ -21,7 +21,6 @@ const BASE = (t) => ({ v: 2, pages: [{ id: 'page-main', name: 'トップペー�
   { id: 'b-hero', type: 'hero', data: { heading: 'Aの工務店', subheading: '暮らしに合わせた家づくり', bgImage: '' } },
   { id: 'b-about', type: 'paragraph', data: { text: t } }] }] });
 const serverText = async (id = SITE_A) => (await rest(`sites?id=eq.${id}&select=blocks_json`))[0].blocks_json.pages[0].blocks[1].data.text;
-const serverHero = async (id) => (await rest(`sites?id=eq.${id}&select=blocks_json`))[0].blocks_json.pages[0].blocks[0].data.bgImage;
 const reset = async () => {
   for (const id of [SITE_A, SITE_A2]) await rest(`sites?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ blocks_json: BASE('初期の文章'), seo_json: { title: '初期のタイトル' }, published: false, published_html: null }) });
 };
