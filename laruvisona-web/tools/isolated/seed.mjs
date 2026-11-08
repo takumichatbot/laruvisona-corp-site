@@ -15,6 +15,8 @@ async function user(email, password) {
 const A = await user('user-a@local.test', 'Local-Pass-a-2026');
 const B = await user('user-b@local.test', 'Local-Pass-b-2026');
 const G = await user('user-g@local.test');   // Google で作った人（パスワードなし）
+// トークンの role は authenticated（Supabase と同じ）。GoTrue の既定の組（GOTRUE_JWT_DEFAULT_GROUP_NAME）を付ける前に作った行も直す
+sql(`update auth.users set role = 'authenticated', aud = 'authenticated' where coalesce(role, '') = ''`);
 sql(`insert into auth.identities (id, provider_id, user_id, identity_data, provider, created_at, updated_at)
      select gen_random_uuid(), 'google-local-${G}', '${G}', jsonb_build_object('sub','google-local','email','user-g@local.test'), 'google', now(), now()
      where not exists (select 1 from auth.identities where user_id = '${G}' and provider = 'google')`);

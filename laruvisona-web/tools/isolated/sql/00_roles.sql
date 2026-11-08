@@ -11,7 +11,5 @@ create schema if not exists auth authorization supabase_auth_admin;
 grant usage on schema auth to anon, authenticated, service_role;
 alter role supabase_auth_admin set search_path = auth;
 grant usage on schema public to anon, authenticated, service_role;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+-- 表ごとの権限は 20_public_schema.sql（書き出した GRANT／REVOKE）に従う。既定の権限は足さない
 create extension if not exists pgcrypto;

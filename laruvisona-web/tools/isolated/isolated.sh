@@ -68,6 +68,8 @@ api_env() {
   export NEXT_PUBLIC_APP_URL="http://127.0.0.1:$API_PORT" LARUBOT_API_URL="http://127.0.0.1:54997" LARU_HP_API_SECRET=local-test-secret
   # アプリ（iOS シミュレーターは 127.0.0.1、Android エミュレーターは 10.0.2.2 で Mac に届く）からの API を受けるホスト
   export LARUHP_APP_API_HOSTS="127.0.0.1:$API_PORT,10.0.2.2:$API_PORT,localhost:$API_PORT"
+  # ブラウザで同梱画面を確かめるとき（vite preview :5173）の出どころ。アプリ（capacitor://localhost・https://localhost）は既定で許可済み
+  export LARUHP_APP_ORIGINS="${LARUHP_APP_ORIGINS:-http://127.0.0.1:5173}"
 }
 
 fetch_gotrue() {
@@ -126,12 +128,12 @@ start_gotrue() {
   ( cd "$STATE/src" 2>/dev/null || cd "$STATE"
     GOTRUE_DB_DRIVER=postgres DATABASE_URL="postgres://supabase_auth_admin:local-only@127.0.0.1:$PG_PORT/laru?sslmode=disable" \
     GOTRUE_DB_NAMESPACE=auth GOTRUE_DB_MIGRATIONS_PATH="$STATE/gotrue-migrations" GOTRUE_JWT_SECRET="$secret" GOTRUE_JWT_EXP=3600 GOTRUE_JWT_AUD=authenticated \
-    GOTRUE_JWT_ADMIN_ROLES=service_role GOTRUE_API_HOST=127.0.0.1 PORT=$GOTRUE_PORT API_EXTERNAL_URL="http://127.0.0.1:$GW_PORT/auth/v1" \
+    GOTRUE_JWT_ADMIN_ROLES=service_role GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated GOTRUE_API_HOST=127.0.0.1 PORT=$GOTRUE_PORT API_EXTERNAL_URL="http://127.0.0.1:$GW_PORT/auth/v1" \
     GOTRUE_SITE_URL="http://127.0.0.1:$API_PORT" GOTRUE_URI_ALLOW_LIST="http://127.0.0.1:$API_PORT/**" GOTRUE_DISABLE_SIGNUP=false \
     GOTRUE_EXTERNAL_EMAIL_ENABLED=true GOTRUE_MAILER_AUTOCONFIRM=true GOTRUE_SMTP_HOST=127.0.0.1 GOTRUE_SMTP_PORT=$SMTP_PORT \
     GOTRUE_SMTP_USER=local GOTRUE_SMTP_PASS=local GOTRUE_SMTP_ADMIN_EMAIL=noreply@local.test GOTRUE_MAILER_URLPATHS_RECOVERY=/auth/v1/verify \
     GOTRUE_RATE_LIMIT_EMAIL_SENT=1000 GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED=true GOTRUE_LOG_LEVEL=info \
-    nohup "$STATE/bin/auth" > "$LOG/gotrue.log" 2>&1 & echo $! > "$STATE/gotrue.pid" )
+    nohup "$STATE/bin/auth" < /dev/null > "$LOG/gotrue.log" 2>&1 & echo $! > "$STATE/gotrue.pid" )
 }
 
 start_services() {
@@ -139,10 +141,10 @@ start_services() {
   mkdir -p "$LOG"
   up $PG_PORT || pgsrv "$pg/pg_ctl" -D "$STATE/pgdata" -o "-p $PG_PORT -k /tmp -c listen_addresses=127.0.0.1" -l "$LOG/postgres.log" start >/dev/null
   for _ in $(seq 1 40); do up $PG_PORT && break; sleep 0.25; done
-  up $SMTP_PORT || { nohup python3 "$HERE/smtp.py" "$STATE/mail" > "$LOG/smtp.log" 2>&1 & echo $! > "$STATE/smtp.pid"; }
+  up $SMTP_PORT || { nohup python3 "$HERE/smtp.py" "$STATE/mail" < /dev/null > "$LOG/smtp.log" 2>&1 & echo $! > "$STATE/smtp.pid"; }
   up $GOTRUE_PORT || start_gotrue
-  up $PGRST_PORT || { nohup "$STATE/bin/postgrest" "$STATE/pgrst.conf" > "$LOG/postgrest.log" 2>&1 & echo $! > "$STATE/postgrest.pid"; }
-  up $GW_PORT || { ISOLATED_STATE="$STATE" nohup node "$HERE/gateway.cjs" > "$LOG/gateway.log" 2>&1 & echo $! > "$STATE/gateway.pid"; }
+  up $PGRST_PORT || { nohup "$STATE/bin/postgrest" "$STATE/pgrst.conf" < /dev/null > "$LOG/postgrest.log" 2>&1 & echo $! > "$STATE/postgrest.pid"; }
+  up $GW_PORT || { ISOLATED_STATE="$STATE" nohup node "$HERE/gateway.cjs" < /dev/null > "$LOG/gateway.log" 2>&1 & echo $! > "$STATE/gateway.pid"; }
   for p in $GOTRUE_PORT $PGRST_PORT $GW_PORT $SMTP_PORT; do for _ in $(seq 1 60); do up "$p" && break; sleep 0.25; done; up "$p" || die "ポート $p が起動しません（$LOG を見てください）"; done
 }
 
@@ -197,7 +199,7 @@ cmd_start() {
   api_env; preflight
   [ "$(cat "$STATE/built-sha" 2>/dev/null)" = "$(git -C "$WT" rev-parse HEAD)" ] || die "API のビルドが worktree のコミットと違います（setup をやり直す）"
   start_services
-  if ! up $API_PORT; then (cd "$APP" && nohup npx next start -H 127.0.0.1 -p $API_PORT > "$LOG/next.log" 2>&1 & echo $! > "$STATE/next.pid"); fi
+  if ! up $API_PORT; then (cd "$APP" && nohup npx next start -H 127.0.0.1 -p $API_PORT < /dev/null > "$LOG/next.log" 2>&1 & echo $! > "$STATE/next.pid"); fi
   for _ in $(seq 1 80); do curl -fs -o /dev/null "http://127.0.0.1:$API_PORT/api/health" && break; sleep 0.5; done
   cmd_status
 }
