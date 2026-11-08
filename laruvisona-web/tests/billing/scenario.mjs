@@ -37,7 +37,7 @@ let eventCounter = 0;
 async function deliver(type, object, { secret = WEBHOOK_SECRET, id, livemode = false } = {}) {
   const eventId = id || `evt_test_${++eventCounter}`;
   const payload = JSON.stringify({
-    id: eventId, object: 'event', type, created: Math.floor(Date.now() / 1000), livemode,
+    id: eventId, object: 'event', type, created: Math.floor(Date.now() / 1000), ...(livemode === 'omit' ? {} : { livemode }),
     data: { object },
   });
   const timestamp = Math.floor(Date.now() / 1000);
@@ -83,8 +83,8 @@ await step('本番（livemode:true）のイベントは、テストの鍵では�
 
 await step('livemode の無いイベント（形の崩れた通知）も処理しない', async () => {
   await reset();
-  const res = await deliver('checkout.session.completed', checkoutSession(), { livemode: undefined });
-  assert.match(res.body, /mode_mismatch/, 'livemode が無いのに処理した');
+  const res = await deliver('checkout.session.completed', checkoutSession(), { livemode: 'omit' });
+  assert.match(res.body, /mode_mismatch/, `livemode が無いのに処理した: ${res.status} ${res.body}`);
   assert.equal((await profileOf(ids.userId)).subscription_status, 'inactive');
 });
 
