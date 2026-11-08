@@ -32,10 +32,12 @@ const profileOf = async id => (await state()).profiles.find(p => p.id === id);
 let eventCounter = 0;
 
 /** Stripeが送るのと同じ形の署名を付けて、本物のwebhookルートへ投げる */
-async function deliver(type, object, { secret = WEBHOOK_SECRET, id } = {}) {
+// テスト環境（sk_test_）の Stripe が送るイベントは livemode:false を持つ。webhook は 2026-09-18 から環境を確かめる
+// （lib/stripe-mode.ts）。この替え玉は livemode を送っておらず、全部「環境が違う」で読み飛ばされていた（2026-11-08 に直す）。
+async function deliver(type, object, { secret = WEBHOOK_SECRET, id, livemode = false } = {}) {
   const eventId = id || `evt_test_${++eventCounter}`;
   const payload = JSON.stringify({
-    id: eventId, object: 'event', type, created: Math.floor(Date.now() / 1000),
+    id: eventId, object: 'event', type, created: Math.floor(Date.now() / 1000), livemode,
     data: { object },
   });
   const timestamp = Math.floor(Date.now() / 1000);
@@ -68,6 +70,22 @@ await step('偽の署名では受け付けない', async () => {
   assert.equal(res.status, 400, `署名が違うのに ${res.status} を返した`);
   const profile = await profileOf(ids.userId);
   assert.equal(profile.subscription_status, 'inactive', '署名が違うのに契約が有効になった');
+});
+
+await step('本番（livemode:true）のイベントは、テストの鍵では処理しない', async () => {
+  await reset();
+  const res = await deliver('checkout.session.completed', checkoutSession(), { livemode: true });
+  assert.equal(res.status, 200, res.body);
+  assert.match(res.body, /mode_mismatch/, '環境が違うのに処理した');
+  const profile = await profileOf(ids.userId);
+  assert.equal(profile.subscription_status, 'inactive', '環境が違うのに契約が有効になった');
+});
+
+await step('livemode の無いイベント（形の崩れた通知）も処理しない', async () => {
+  await reset();
+  const res = await deliver('checkout.session.completed', checkoutSession(), { livemode: undefined });
+  assert.match(res.body, /mode_mismatch/, 'livemode が無いのに処理した');
+  assert.equal((await profileOf(ids.userId)).subscription_status, 'inactive');
 });
 
 await step('契約が通ると、プランと契約期間が入る', async () => {
