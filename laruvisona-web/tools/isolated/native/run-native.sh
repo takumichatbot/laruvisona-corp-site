@@ -16,13 +16,30 @@ OUT="${1:?結果のフォルダを指定}"; PLAT="${2:-both}"; ASSIST="${3:-}"
 mkdir -p "$OUT"
 say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$OUT/run-native.log"; }
 IOS_APP="$STATE/ios-build/Build/Products/Debug-iphonesimulator/App.app"
+# 時間を区切って動かす（Mac には timeout が無い）。時間切れなら止めて 124 を返す
+with_timeout() {
+  local secs="$1"; shift
+  "$@" & local pid=$!
+  ( sleep "$secs"; kill -TERM "$pid" 2>/dev/null; sleep 5; kill -KILL "$pid" 2>/dev/null ) & local w=$!
+  wait "$pid"; local rc=$?
+  kill "$w" 2>/dev/null; pkill -P "$w" 2>/dev/null
+  return "$rc"
+}
 IOS_UDID=""
 
 ios_build() {
   command -v xcodebuild >/dev/null || { say "iOS：Xcode がありません"; return 1; }
   "$T" app ios --driver >> "$OUT/ios-app.log" 2>&1 || { say "iOS：同梱画面の用意に失敗（ios-app.log）"; tail -15 "$OUT/ios-app.log" >> "$OUT/run-native.log"; return 1; }
-  say "iOS：ビルド中（初回は Swift Package の取得を含む）"
-  xcodebuild -project "$M/ios/App/App.xcodeproj" -scheme App -configuration Debug -sdk iphonesimulator \
+  xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 || say "iOS：Xcode の初回の準備（追加の部品）が済んでいない可能性があります（自動では入れません）"
+  # Swift Package：Mac の git を使い（Xcode に登録されたアカウント・キーチェーンを使わない）、取得先とキャッシュは隔離の置き場所に分ける。
+  # 普段の Xcode と同じキャッシュを使わない（ロックの取り合い・普段の作業への影響を避ける）。止まったままにならないよう時間を区切る
+  local spm="$STATE/ios-spm"; mkdir -p "$spm"
+  local XB=(-project "$M/ios/App/App.xcodeproj" -scheme App -scmProvider system -clonedSourcePackagesDirPath "$spm/checkouts" -packageCachePath "$spm/cache" -skipPackagePluginValidation -skipMacroValidation)
+  say "iOS：Swift Package の取得（最長 15 分）"
+  GIT_TERMINAL_PROMPT=0 with_timeout 900 xcodebuild -resolvePackageDependencies "${XB[@]}" > "$OUT/ios-resolve.log" 2>&1 \
+    || { say "iOS：Swift Package を取得できない（ios-resolve.log の最後）"; tail -20 "$OUT/ios-resolve.log" >> "$OUT/run-native.log"; return 1; }
+  say "iOS：ビルド中（最長 30 分）"
+  GIT_TERMINAL_PROMPT=0 with_timeout 1800 xcodebuild "${XB[@]}" -disableAutomaticPackageResolution -configuration Debug -sdk iphonesimulator \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$STATE/ios-build" build > "$OUT/ios-build.log" 2>&1 \
     || { say "iOS：ビルドに失敗（ios-build.log の最後）"; grep -E "error:|BUILD FAILED|license|agree" "$OUT/ios-build.log" | tail -15 >> "$OUT/run-native.log"; tail -15 "$OUT/ios-build.log" >> "$OUT/run-native.log"; return 1; }
   [ -d "$IOS_APP" ] || { say "iOS：App.app が見つかりません"; return 1; }
