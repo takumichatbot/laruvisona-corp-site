@@ -31,15 +31,24 @@ ios_build() {
 }
 
 ios_device() {
-  # 使うシミュレーター：起動中の iPhone、無ければ使える iPhone のうち新しい iOS のもの（新しく作らない）
+  # 検証専用のシミュレーター（LARUHP-Native-Check）を使う。利用者が普段使うシミュレーター（写真・通知の許可など）には入れない。
+  # 無ければ、入っている iOS のうち新しいもので、iPhone（Pro があれば Pro）を 1 台作る（費用なし・同意なし。消すときは simctl delete）
+  local name=LARUHP-Native-Check
   IOS_UDID="$(xcrun simctl list devices available -j | node -e '
-    const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices; let best = null;
-    for (const [rt, list] of Object.entries(d)) { if (!/iOS/.test(rt)) continue;
-      const v = (rt.match(/iOS-(\d+)-(\d+)/) || [0, 0, 0]).slice(1).map(Number);
-      for (const x of list) { if (!/^iPhone/.test(x.name)) continue; const s = (x.state === "Booted" ? 1e6 : 0) + v[0] * 100 + v[1];
-        if (!best || s > best.s) best = { s, udid: x.udid }; } }
-    if (best) console.log(best.udid); ')"
-  [ -n "$IOS_UDID" ] || { say "iOS：使える iPhone のシミュレーターがありません（新しく作りません）"; return 1; }
+    const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+    for (const list of Object.values(d)) for (const x of list) if (x.name === process.argv[1]) { console.log(x.udid); process.exit(0); }' "$name")"
+  if [ -z "$IOS_UDID" ]; then
+    local pick; pick="$(xcrun simctl list runtimes -j | node -e '
+      const r = JSON.parse(require("fs").readFileSync(0, "utf8")).runtimes.filter((x) => x.isAvailable && (x.platform === "iOS" || /^iOS/.test(x.name)));
+      r.sort((a, b) => a.version.localeCompare(b.version, "en", { numeric: true }));
+      const rt = r.pop(); if (!rt) process.exit(1);
+      const types = (rt.supportedDeviceTypes || []).filter((t) => /^iPhone/.test(t.name));
+      const t = types.filter((x) => / Pro$/.test(x.name)).pop() || types.pop(); if (!t) process.exit(1);
+      console.log(t.identifier + " " + rt.identifier);')"
+    [ -n "$pick" ] || { say "iOS：使える iOS のランタイム・iPhone の種類がありません（新しく取りに行きません）"; return 1; }
+    IOS_UDID="$(xcrun simctl create "$name" ${pick})" || { say "iOS：検証専用のシミュレーターを作れません"; return 1; }
+    say "iOS：検証専用のシミュレーターを作りました（${name}・${pick}）"
+  fi
   xcrun simctl list devices | grep "$IOS_UDID" | head -1 | sed 's/^ */iOS：シミュレーター /' | tee -a "$OUT/run-native.log"
   xcrun simctl boot "$IOS_UDID" 2>/dev/null || true
   open -a Simulator --args -CurrentDeviceUDID "$IOS_UDID"
@@ -84,8 +93,9 @@ run_android() {
   if [ -z "$serial" ]; then
     local avd; avd="$("$emu" -list-avds 2>/dev/null | head -1)"
     [ -n "$avd" ] || { say "Android：AVD がありません（新しく作るには規約への同意が要るため作りません）"; return 1; }
-    say "Android：エミュレーター $avd を起動"
-    nohup "$emu" -avd "$avd" -no-snapshot-save -no-audio -no-boot-anim < /dev/null > "$OUT/emulator.log" 2>&1 &
+    say "Android：エミュレーター $avd を起動（read-only：この AVD に変更を残さない。最初から起動するので数分かかる）"
+    nohup "$emu" -avd "$avd" -read-only -no-snapshot -no-audio -no-boot-anim < /dev/null > "$OUT/emulator.log" 2>&1 &
+    echo started > "$OUT/android-emulator-started"
     for _ in $(seq 1 180); do
       serial="$("$adb" devices | awk '/^emulator-[0-9]+\tdevice/{print $1; exit}')"
       [ -n "$serial" ] && [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
@@ -96,7 +106,10 @@ run_android() {
   say "Android：${serial}（$("$adb" -s "$serial" shell getprop ro.build.version.release | tr -d '\r')／API $("$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')）"
   node "$HERE/native-check.mjs" --platform android --serial "$serial" --adb "$adb" --apk "$apk" --out "$OUT/android" 2>&1 | tee -a "$OUT/run-native.log"
   local rc="${PIPESTATUS[0]}"
-  "$adb" -s "$serial" shell am force-stop "$BUNDLE_ID" >/dev/null 2>&1 || true
+  # 片付け：この通しで入れたアプリと試験用の写真（自分で入れた物だけ）
+  "$adb" -s "$serial" uninstall "$BUNDLE_ID" >/dev/null 2>&1 || true
+  "$adb" -s "$serial" shell rm -f /sdcard/Pictures/laruhp-test.jpg >/dev/null 2>&1 || true
+  "$adb" -s "$serial" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/laruhp-test.jpg >/dev/null 2>&1 || true
   return "$rc"
 }
 
