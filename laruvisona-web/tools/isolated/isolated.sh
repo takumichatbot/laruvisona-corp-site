@@ -142,10 +142,10 @@ start_services() {
   mkdir -p "$LOG"
   up $PG_PORT || pgsrv "$pg/pg_ctl" -D "$STATE/pgdata" -o "-p $PG_PORT -k /tmp -c listen_addresses=127.0.0.1" -l "$LOG/postgres.log" start >/dev/null
   for _ in $(seq 1 40); do up $PG_PORT && break; sleep 0.25; done
-  up $SMTP_PORT || { nohup python3 "$HERE/smtp.py" "$STATE/mail" < /dev/null > "$LOG/smtp.log" 2>&1 & echo $! > "$STATE/smtp.pid"; }
+  up $SMTP_PORT || { (cd "$STATE" && nohup python3 "$HERE/smtp.py" "$STATE/mail" < /dev/null > "$LOG/smtp.log" 2>&1 & echo $! > "$STATE/smtp.pid"); }
   up $GOTRUE_PORT || start_gotrue
-  up $PGRST_PORT || { nohup "$STATE/bin/postgrest" "$STATE/pgrst.conf" < /dev/null > "$LOG/postgrest.log" 2>&1 & echo $! > "$STATE/postgrest.pid"; }
-  up $GW_PORT || { ISOLATED_STATE="$STATE" nohup node "$HERE/gateway.cjs" < /dev/null > "$LOG/gateway.log" 2>&1 & echo $! > "$STATE/gateway.pid"; }
+  up $PGRST_PORT || { (cd "$STATE" && nohup "$STATE/bin/postgrest" "$STATE/pgrst.conf" < /dev/null > "$LOG/postgrest.log" 2>&1 & echo $! > "$STATE/postgrest.pid"); }
+  up $GW_PORT || { (cd "$STATE" && ISOLATED_STATE="$STATE" nohup node "$HERE/gateway.cjs" < /dev/null > "$LOG/gateway.log" 2>&1 & echo $! > "$STATE/gateway.pid"); }
   for p in $GOTRUE_PORT $PGRST_PORT $GW_PORT $SMTP_PORT; do for _ in $(seq 1 60); do up "$p" && break; sleep 0.25; done; up "$p" || die "ポート $p が起動しません（$LOG を見てください）"; done
 }
 
@@ -196,29 +196,39 @@ cmd_setup() {
     sed -i.bak "s#import { Space_Grotesk } from 'next/font/google';#const Space_Grotesk = (_: unknown) => ({ className: '', variable: '', style: { fontFamily: 'sans-serif' } });#" "$APP/components/BrandFonts.tsx"
   fi
   # API（Next）に関わる変更が無ければ、ビルドし直さない（アプリ・道具・試験だけの変更）
-  local prev; prev="$(cat "$STATE/built-sha" 2>/dev/null || true)"
+  #   api-build-sha … 実際に API をビルドしたコミット（/api/health が返す commit と同じ）
+  #   api-ok-for    … そのビルドのまま動かしてよいと確かめた worktree のコミット
+  local head prev; head="$(git -C "$WT" rev-parse HEAD)"; prev="$(cat "$STATE/api-build-sha" 2>/dev/null || true)"
   if [ -n "$prev" ] && [ -d "$APP/.next" ] && git -C "$WT" cat-file -e "$prev^{commit}" 2>/dev/null \
-     && git -C "$WT" diff --quiet "$prev" HEAD -- laruvisona-web ':!laruvisona-web/mobile' ':!laruvisona-web/tools' ':!laruvisona-web/tests' 2>/dev/null; then
-    say "API：前のビルド（${prev:0:12}）から API に関わる変更なし。ビルドし直さない"
-    git -C "$WT" rev-parse HEAD > "$STATE/built-sha"
-    say "setup：OK（コミット $(cut -c1-12 "$STATE/built-sha")）"
-    return 0
+     && git -C "$WT" diff --quiet "$prev" HEAD -- . ':!mobile' ':!tools' ':!tests' 2>/dev/null; then
+    say "API：ビルド（${prev:0:12}）から API に関わる変更なし。ビルドし直さない"
+  else
+    (cd "$APP" && npx next build > "$LOG/next-build.log" 2>&1) || die "API のビルドに失敗しました（$LOG/next-build.log）"
+    [ -f "$APP/components/BrandFonts.tsx.bak" ] && mv "$APP/components/BrandFonts.tsx.bak" "$APP/components/BrandFonts.tsx"
+    echo "$head" > "$STATE/api-build-sha"
   fi
-  (cd "$APP" && npx next build > "$LOG/next-build.log" 2>&1) || die "API のビルドに失敗しました（$LOG/next-build.log）"
-  [ -f "$APP/components/BrandFonts.tsx.bak" ] && mv "$APP/components/BrandFonts.tsx.bak" "$APP/components/BrandFonts.tsx"
-  git -C "$WT" rev-parse HEAD > "$STATE/built-sha"
-  say "setup：OK（コミット $(cut -c1-12 "$STATE/built-sha")）"
+  echo "$head" > "$STATE/api-ok-for"
+  rm -f "$STATE/built-sha"   # 前の版の記録（ビルドしていないコミットを書くことがあった）
+  say "setup：OK（worktree ${head:0:12}・API のビルド $(cut -c1-12 "$STATE/api-build-sha")）"
 }
 
+api_commit() { curl -fs "http://127.0.0.1:$API_PORT/api/health" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p'; }
 cmd_start() {
   api_env; preflight
-  [ "$(cat "$STATE/built-sha" 2>/dev/null)" = "$(git -C "$WT" rev-parse HEAD)" ] || die "API のビルドが worktree のコミットと違います（setup をやり直す）"
+  [ "$(cat "$STATE/api-ok-for" 2>/dev/null)" = "$(git -C "$WT" rev-parse HEAD)" ] || die "API のビルドが worktree のコミットに対応していません（setup をやり直す）"
+  local build; build="$(cat "$STATE/api-build-sha")"
   start_services
+  # 前に起動したまま残った別のビルドの API：この隔離環境の物なら止めて起動し直す（別の物なら止めない）
+  if up $API_PORT && [ "$(api_commit)" != "$build" ]; then
+    local p; for p in $(listen_pids $API_PORT); do ours "$p" || die "127.0.0.1:$API_PORT で、この隔離環境ではない物が動いています（pid ${p}）。止めません"; done
+    say "API：前のビルド（$(api_commit | cut -c1-12)）が動いていたので、起動し直します"
+    kill_port $API_PORT; for _ in $(seq 1 40); do up $API_PORT || break; sleep 0.25; done
+  fi
   if ! up $API_PORT; then (cd "$APP" && nohup npx next start -H 127.0.0.1 -p $API_PORT < /dev/null > "$LOG/next.log" 2>&1 & echo $! > "$STATE/next.pid"); fi
   for _ in $(seq 1 80); do curl -fs -o /dev/null "http://127.0.0.1:$API_PORT/api/health" && break; sleep 0.5; done
-  # 動いている API が、このビルド（worktree のコミット）のものか。前に起動したまま残った別の版なら止める
-  local running; running="$(curl -fs "http://127.0.0.1:$API_PORT/api/health" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')"
-  [ "$running" = "$(cat "$STATE/built-sha")" ] || die "127.0.0.1:$API_PORT で動いている API のコミット（${running:-不明}）が、このビルドと違います。stop してから start し直してください"
+  # 動いている API が、このビルドのものか
+  local running; running="$(api_commit)"
+  [ "$running" = "$build" ] || die "127.0.0.1:$API_PORT で動いている API のコミット（${running:-不明}）が、このビルド（${build:0:12}）と違います"
   cmd_status
 }
 
@@ -240,14 +250,29 @@ cmd_status() {
   local p; for p in "PostgreSQL $PG_PORT" "GoTrue $GOTRUE_PORT" "PostgREST $PGRST_PORT" "入口 $GW_PORT" "メール受け口 $SMTP_PORT" "API $API_PORT"; do
     set -- $p; up "$2" && say "  起動中  $1 (127.0.0.1:$2)" || say "  停止    $1 (127.0.0.1:$2)"
   done
-  say "  worktree $(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null || echo なし)／ビルド $(cut -c1-12 "$STATE/built-sha" 2>/dev/null || echo なし)／PostgREST $("$STATE/bin/postgrest" --version 2>/dev/null | head -1 || echo ?)"
+  say "  worktree $(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null || echo なし)／API のビルド $(cut -c1-12 "$STATE/api-build-sha" 2>/dev/null || echo なし)／PostgREST $("$STATE/bin/postgrest" --version 2>/dev/null | head -1 || echo ?)"
 }
 
-# その番号で待ち受けている物を止める（npx の子として動く next-server 等も、待ち受けている本人を止める）
-kill_port() {
+# その番号で待ち受けている物（npx の子として動く next-server 等も、待ち受けている本人）
+listen_pids() {
   local pids; pids="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null || true)"
   [ -z "$pids" ] && command -v fuser >/dev/null && pids="$(fuser -n tcp "$1" 2>/dev/null || true)"
-  [ -n "$pids" ] && kill $pids 2>/dev/null || true
+  echo $pids
+}
+# この隔離環境が動かした物か（コマンドに隔離の置き場所・作業コピーを含む、または作業場所がその中）
+ours() {
+  local cmdline cwd
+  cmdline="$(ps -o command= -p "$1" 2>/dev/null || true)"
+  if [ -e "/proc/$1/cwd" ]; then cwd="$(readlink "/proc/$1/cwd" 2>/dev/null || true)"; else cwd="$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"; fi
+  case "$cmdline" in *"$STATE"*|*"$APP"*) return 0 ;; esac
+  case "$cwd/" in "$STATE"/*|"$APP"/*) return 0 ;; esac
+  return 1
+}
+# 止めるのは、この隔離環境が動かした物だけ（同じ番号で動く別の物は止めない）
+kill_port() {
+  local p; for p in $(listen_pids "$1"); do
+    if ours "$p"; then kill "$p" 2>/dev/null || true; else say "  127.0.0.1:$1 の pid $p は、この隔離環境の物ではないので止めません"; fi
+  done
 }
 cmd_stop() {
   local f; for f in next gateway postgrest gotrue smtp; do
