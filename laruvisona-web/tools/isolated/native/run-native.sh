@@ -71,7 +71,7 @@ run_android() {
   say "== Android"
   local sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
   local adb="$sdk/platform-tools/adb" emu="$sdk/emulator/emulator"
-  [ -x "$adb" ] && [ -x "$emu" ] || { say "Android：SDK（platform-tools・emulator）がありません（$sdk）"; return 1; }
+  [ -x "$adb" ] && [ -x "$emu" ] || { say "Android：SDK（platform-tools・emulator）がありません（${sdk}）"; return 1; }
   export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
   if [ -z "${JAVA_HOME:-}" ] && [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"; fi
   "$T" app android --driver >> "$OUT/android-app.log" 2>&1 || { say "Android：同梱画面の用意に失敗（android-app.log）"; tail -15 "$OUT/android-app.log" >> "$OUT/run-native.log"; return 1; }
@@ -93,7 +93,7 @@ run_android() {
     done
   fi
   [ -n "$serial" ] && [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { say "Android：エミュレーターが起動しません（emulator.log）"; return 1; }
-  say "Android：$serial（$("$adb" -s "$serial" shell getprop ro.build.version.release | tr -d '\r')／API $("$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')）"
+  say "Android：${serial}（$("$adb" -s "$serial" shell getprop ro.build.version.release | tr -d '\r')／API $("$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')）"
   node "$HERE/native-check.mjs" --platform android --serial "$serial" --adb "$adb" --apk "$apk" --out "$OUT/android" 2>&1 | tee -a "$OUT/run-native.log"
   local rc="${PIPESTATUS[0]}"
   "$adb" -s "$serial" shell am force-stop "$BUNDLE_ID" >/dev/null 2>&1 || true
@@ -110,5 +110,5 @@ case "$PLAT" in
 esac
 if [ "$ASSIST" = --assist ] && [ "$PLAT" != android ]; then run_ios_assist; assist_rc=$?; fi
 for x in "$ios_rc" "$android_rc" "$assist_rc"; do [ "$x" = skip ] || [ "$x" = 0 ] || rc=1; done
-say "== run-native 終了：iOS=$ios_rc Android=$android_rc iOS-OS画面=$assist_rc（0 は FAIL なし）"
+say "== run-native 終了：iOS=$ios_rc Android=$android_rc iOS-OS画面=${assist_rc}（0 は FAIL なし）"
 exit "$rc"

@@ -42,10 +42,10 @@ pg_bin() {
 preflight() {
   local expect_sha="${1:-$(cat "$STATE/expected-sha" 2>/dev/null || true)}"
   [ -n "$expect_sha" ] || die "確かめるコミットがありません（setup --sha <コミット>）"
-  [ -d "$WT/.git" ] || [ -f "$WT/.git" ] || die "作業用の worktree がありません（$WT）"
+  [ -d "$WT/.git" ] || [ -f "$WT/.git" ] || die "作業用の worktree がありません（${WT}）"
   local head; head="$(git -C "$WT" rev-parse HEAD)"
   case "$head" in "$expect_sha"*) ;; *) die "worktree のコミットが違います（今：${head:0:12}／期待：${expect_sha:0:12}）" ;; esac
-  case "$WT" in "$STATE"/*) ;; *) die "worktree が隔離の置き場所（$STATE）の外にあります" ;; esac
+  case "$WT" in "$STATE"/*) ;; *) die "worktree が隔離の置き場所（${STATE}）の外にあります" ;; esac
   for f in .env.local .env.production .env.production.local .env.development.local; do
     [ -e "$APP/$f" ] && die "$APP/$f があります（本番の値が混ざるおそれ。隔離の worktree には置かない）"
   done
@@ -229,11 +229,11 @@ cmd_app() {
   local host=127.0.0.1; [ "$os" = android ] && host=10.0.2.2
   (cd "$APP/mobile"
     [ -d node_modules ] || npm ci --no-audit --no-fund
-    VITE_API_BASE="http://$host:$API_PORT" VITE_SUPABASE_URL="http://$host:$GW_PORT" VITE_SUPABASE_ANON_KEY="$SB_ANON_KEY" VITE_ENV_LABEL="隔離環境（$os）" \
+    VITE_API_BASE="http://$host:$API_PORT" VITE_SUPABASE_URL="http://$host:$GW_PORT" VITE_SUPABASE_ANON_KEY="$SB_ANON_KEY" VITE_ENV_LABEL="隔離環境（${os}）" \
       VITE_DEVDRIVER="${driver:+http://$host:5559}" npx vite build --mode debug-local
     LARUHP_APP_TARGET=debug-local npx cap sync "$os"
     node scripts/ios-debug-plist.mjs >/dev/null)
-  say "app $os：OK（debug-local・接続先 http://$host:$API_PORT）。release には使わないこと"
+  say "app ${os}：OK（debug-local・接続先 http://$host:${API_PORT}）。release には使わないこと"
 }
 
 cmd_status() {
