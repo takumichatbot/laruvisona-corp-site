@@ -217,7 +217,7 @@ cmd_setup() {
   say "setup：OK（worktree ${head:0:12}・API のビルド $(cut -c1-12 "$STATE/api-build-sha")）"
 }
 
-api_commit() { curl -fs "http://127.0.0.1:$API_PORT/api/health" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p'; }
+api_commit() { { curl -fs "http://127.0.0.1:$API_PORT/api/health" || true; } | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p'; }
 cmd_start() {
   api_env; preflight
   [ "$(cat "$STATE/api-ok-for" 2>/dev/null)" = "$(git -C "$WT" rev-parse HEAD)" ] || die "API のビルドが worktree のコミットに対応していません（setup をやり直す）"
