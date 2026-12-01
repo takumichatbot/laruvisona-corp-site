@@ -203,6 +203,8 @@ cmd_setup() {
      && git -C "$WT" diff --quiet "$prev" HEAD -- . ':!mobile' ':!tools' ':!tests' 2>/dev/null; then
     say "API：ビルド（${prev:0:12}）から API に関わる変更なし。ビルドし直さない"
   else
+    # 動いている API（この隔離環境の物）は止めてからビルドする（古い版が新しいビルドの一部を読み、混ざった状態で動くのを防ぐ）
+    up $API_PORT && { kill_port $API_PORT; for _ in $(seq 1 40); do up $API_PORT || break; sleep 0.25; done; }
     (cd "$APP" && npx next build > "$LOG/next-build.log" 2>&1) || die "API のビルドに失敗しました（$LOG/next-build.log）"
     [ -f "$APP/components/BrandFonts.tsx.bak" ] && mv "$APP/components/BrandFonts.tsx.bak" "$APP/components/BrandFonts.tsx"
     echo "$head" > "$STATE/api-build-sha"
