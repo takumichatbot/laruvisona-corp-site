@@ -149,6 +149,8 @@ start_services() {
   for p in $GOTRUE_PORT $PGRST_PORT $GW_PORT $SMTP_PORT; do for _ in $(seq 1 60); do up "$p" && break; sleep 0.25; done; up "$p" || die "ポート $p が起動しません（$LOG を見てください）"; done
 }
 
+restore_font_shim() { if [ -f "$APP/components/BrandFonts.tsx.bak" ]; then mv "$APP/components/BrandFonts.tsx.bak" "$APP/components/BrandFonts.tsx"; fi; }
+
 cmd_setup() {
   local sha=""
   while [ $# -gt 0 ]; do case "$1" in --sha) sha="$2"; shift 2 ;; *) die "不明な引数：$1" ;; esac; done
@@ -200,15 +202,16 @@ cmd_setup() {
   #   api-ok-for    … そのビルドのまま動かしてよいと確かめた worktree のコミット
   local head prev; head="$(git -C "$WT" rev-parse HEAD)"; prev="$(cat "$STATE/api-build-sha" 2>/dev/null || true)"
   if [ -n "$prev" ] && [ -d "$APP/.next" ] && git -C "$WT" cat-file -e "$prev^{commit}" 2>/dev/null \
-     && git -C "$WT" diff --quiet "$prev" HEAD -- . ':!mobile' ':!tools' ':!tests' 2>/dev/null; then
+     && git -C "$APP" diff --quiet "$prev" HEAD -- . ':!mobile' ':!tools' ':!tests' 2>/dev/null; then
     say "API：ビルド（${prev:0:12}）から API に関わる変更なし。ビルドし直さない"
   else
     # 動いている API（この隔離環境の物）は止めてからビルドする（古い版が新しいビルドの一部を読み、混ざった状態で動くのを防ぐ）
     up $API_PORT && { kill_port $API_PORT; for _ in $(seq 1 40); do up $API_PORT || break; sleep 0.25; done; }
-    (cd "$APP" && npx next build > "$LOG/next-build.log" 2>&1) || die "API のビルドに失敗しました（$LOG/next-build.log）"
-    [ -f "$APP/components/BrandFonts.tsx.bak" ] && mv "$APP/components/BrandFonts.tsx.bak" "$APP/components/BrandFonts.tsx"
+    rm -f "$STATE/api-build-sha" "$STATE/api-ok-for"   # ビルドが途中で失敗したとき、壊れた .next を「使える」と扱わない
+    (cd "$APP" && npx next build > "$LOG/next-build.log" 2>&1) || { restore_font_shim; die "API のビルドに失敗しました（$LOG/next-build.log）"; }
     echo "$head" > "$STATE/api-build-sha"
   fi
+  restore_font_shim
   echo "$head" > "$STATE/api-ok-for"
   rm -f "$STATE/built-sha"   # 前の版の記録（ビルドしていないコミットを書くことがあった）
   say "setup：OK（worktree ${head:0:12}・API のビルド $(cut -c1-12 "$STATE/api-build-sha")）"
