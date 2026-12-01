@@ -1,0 +1,95 @@
+/*
+  手元の検証専用の操作口（2026-12-01）。--mode debug-local で VITE_DEVDRIVER を渡したビルドにだけ入る。
+  release には入らない：main.ts が import.meta.env.MODE で分岐し（ビルド時に定数になり、この部品ごと消える）、
+  scripts/check-release.mjs が release の dist にこの部品の文字列が無いことを確かめる。
+
+  Mac の 127.0.0.1:5559（Android エミュレーターからは 10.0.2.2:5559）で動く tools/isolated/native/native-check.mjs から、
+  決めた操作だけを受け取り、この画面の DOM と端末の保存領域に対して行う。任意のコードは動かさない（eval しない）。
+  ログインの情報（トークン）そのものは返さない（有る・無いだけ）。
+*/
+import { Preferences } from '@capacitor/preferences';
+import { Capacitor } from '@capacitor/core';
+import { secureStore } from './store';
+import { SESSION_KEY } from './auth';
+
+type Cmd = { id: string; op: string; sel?: string; value?: string; key?: string; name?: string; ms?: number; path?: string };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const q = (sel: string) => document.querySelector(sel) as HTMLElement | null;
+function must(sel: string) { const el = q(sel); if (!el) throw new Error(`no element: ${sel}`); return el; }
+
+async function waitFor(pred: () => boolean, ms: number, what: string) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (pred()) return true; await sleep(100); }
+  throw new Error(`timeout: ${what}`);
+}
+
+/** React 等の画面でなくても値の変更として扱われるよう、値を入れて input／change を出す */
+function fill(el: HTMLElement, value: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+async function run(c: Cmd): Promise<unknown> {
+  const sel = c.sel ?? '';
+  switch (c.op) {
+    case 'ping': return { platform: Capacitor.getPlatform(), href: location.href, title: q('h1')?.textContent ?? '' };
+    case 'fill': fill(must(sel), c.value ?? ''); return true;
+    case 'click': must(sel).click(); return true;
+    case 'text': return q(sel)?.textContent ?? null;
+    case 'value': return (q(sel) as HTMLInputElement | null)?.value ?? null;
+    case 'attr': return q(sel)?.getAttribute(c.name ?? '') ?? null;
+    case 'attrIncludes': return (q(sel)?.getAttribute(c.name ?? '') ?? '').includes(c.value ?? '');
+    case 'count': return document.querySelectorAll(sel).length;
+    case 'disabled': return (q(sel) as HTMLButtonElement | null)?.disabled ?? null;
+    case 'wait': return waitFor(() => !!q(sel), c.ms ?? 15000, sel);
+    case 'waitGone': return waitFor(() => !q(sel), c.ms ?? 15000, `gone ${sel}`);
+    case 'waitText': return waitFor(() => (q(sel)?.textContent ?? '').includes(c.value ?? ''), c.ms ?? 15000, `${sel} ~ ${c.value}`);
+    case 'rect': {
+      const r = must(sel).getBoundingClientRect();
+      const vv = window.visualViewport;
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, innerHeight: innerHeight, innerWidth: innerWidth, vvHeight: vv?.height ?? null, vvTop: vv?.offsetTop ?? null, dpr: devicePixelRatio };
+    }
+    case 'safeArea': {
+      const bar = q('header.bar');
+      const cs = bar ? getComputedStyle(bar) : null;
+      return { headerPaddingTop: cs?.paddingTop ?? null, headerTop: bar?.getBoundingClientRect().top ?? null };
+    }
+    case 'active': { const a = document.activeElement as HTMLElement | null; return a ? { tag: a.tagName, field: a.getAttribute('data-field'), id: a.id } : null; }
+    case 'scrollTo': must(sel).scrollIntoView({ block: 'center' }); return true;
+    case 'blur': (document.activeElement as HTMLElement | null)?.blur(); return true;
+    case 'hidden': return q(sel)?.hidden ?? null;
+    case 'nav': location.href = c.path ?? './'; return true;
+    case 'reload': setTimeout(() => location.reload(), 50); return true;
+    // 端末の保存領域：名前だけ・有無だけを返す（中身のトークンは返さない）
+    case 'prefs.keys': return (await Preferences.keys()).keys;
+    case 'prefs.draftText': {
+      // 控えに残った本文（検証用。下書きの中身は秘密ではない）
+      const raw = (await Preferences.get({ key: c.key ?? '' })).value;
+      if (!raw || !(c.key ?? '').startsWith('laruhp.app.draft:')) return null;
+      const d = JSON.parse(raw) as { blocks_json?: { pages?: Array<{ blocks?: Array<{ data?: { text?: string } }> }> } };
+      return d.blocks_json?.pages?.[0]?.blocks?.[1]?.data?.text ?? null;
+    }
+    case 'session.inSecureStore': return !!(await secureStore.getItem(SESSION_KEY));
+    default: throw new Error(`unknown op: ${c.op}`);
+  }
+}
+
+export function startDevDriver(base: string) {
+  const session = Math.random().toString(36).slice(2, 10);
+  const loop = async () => {
+    for (;;) {
+      let cmd: Cmd | null = null;
+      try {
+        const r = await fetch(`${base}/next?session=${session}&platform=${Capacitor.getPlatform()}`, { cache: 'no-store' });
+        if (r.status !== 200) { await sleep(r.status === 204 ? 0 : 1000); continue; }
+        cmd = await r.json() as Cmd;
+      } catch { await sleep(1000); continue; }
+      let res: { ok: boolean; value?: unknown; error?: string };
+      try { res = { ok: true, value: await run(cmd) }; } catch (e) { res = { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+      await fetch(`${base}/result`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: cmd.id, session, ...res }) }).catch(() => undefined);
+    }
+  };
+  void loop();
+}

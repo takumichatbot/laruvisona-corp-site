@@ -13,6 +13,7 @@ export const appStore = {
   get: async (k: string) => (await Preferences.get({ key: k })).value,
   set: async (k: string, v: string) => { await Preferences.set({ key: k, value: v }); },
   remove: async (k: string) => { await Preferences.remove({ key: k }); },
+  keys: async () => (await Preferences.keys()).keys,
 };
 
 let ready: Promise<void> | null = null;

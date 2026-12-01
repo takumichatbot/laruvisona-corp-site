@@ -4,7 +4,8 @@
 //   node scripts/ios-debug-plist.mjs --check  … 作り直した結果と同じか（ずれていれば 1 で終わる）
 import fs from 'node:fs';
 import path from 'node:path';
-const dir = path.resolve(import.meta.dirname, '../ios/App/App');
+import { fileURLToPath } from 'node:url';
+const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../ios/App/App');
 const base = fs.readFileSync(path.join(dir, 'Info.plist'), 'utf8');
 const ATS = '\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSAllowsLocalNetworking</key>\n\t\t<true/>\n\t</dict>\n';
 const end = base.lastIndexOf('</dict>');

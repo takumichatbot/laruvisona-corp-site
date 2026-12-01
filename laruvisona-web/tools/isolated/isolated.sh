@@ -156,7 +156,12 @@ cmd_setup() {
   git -C "$REPO" cat-file -e "$sha^{commit}" 2>/dev/null || die "コミット $sha がこのリポジトリにありません（bundle を取り込んでから）"
   mkdir -p "$STATE" "$LOG"; chmod 700 "$STATE"
   echo "$sha" > "$STATE/expected-sha"
-  [ -e "$WT" ] || git -C "$REPO" worktree add --detach "$WT" "$sha" >/dev/null
+  if [ -e "$WT" ]; then
+    # 作業用の worktree を、検証するコミットへ進める（この隔離環境専用の作業コピー。cap sync 等が書き換えた生成物は捨ててよい）
+    [ "$(git -C "$WT" rev-parse HEAD)" = "$(git -C "$REPO" rev-parse "$sha^{commit}")" ] || git -C "$WT" checkout -q --detach --force "$sha"
+  else
+    git -C "$REPO" worktree add --detach "$WT" "$sha" >/dev/null
+  fi
   node "$HERE/keys.mjs" "$STATE"
   local pg; pg="$(pg_bin)"
   if [ ! -d "$STATE/pgdata" ]; then
@@ -190,6 +195,15 @@ cmd_setup() {
   if [ "${LOCAL_FONT_SHIM:-}" = 1 ]; then
     sed -i.bak "s#import { Space_Grotesk } from 'next/font/google';#const Space_Grotesk = (_: unknown) => ({ className: '', variable: '', style: { fontFamily: 'sans-serif' } });#" "$APP/components/BrandFonts.tsx"
   fi
+  # API（Next）に関わる変更が無ければ、ビルドし直さない（アプリ・道具・試験だけの変更）
+  local prev; prev="$(cat "$STATE/built-sha" 2>/dev/null || true)"
+  if [ -n "$prev" ] && [ -d "$APP/.next" ] && git -C "$WT" cat-file -e "$prev^{commit}" 2>/dev/null \
+     && git -C "$WT" diff --quiet "$prev" HEAD -- laruvisona-web ':!laruvisona-web/mobile' ':!laruvisona-web/tools' ':!laruvisona-web/tests' 2>/dev/null; then
+    say "API：前のビルド（${prev:0:12}）から API に関わる変更なし。ビルドし直さない"
+    git -C "$WT" rev-parse HEAD > "$STATE/built-sha"
+    say "setup：OK（コミット $(cut -c1-12 "$STATE/built-sha")）"
+    return 0
+  fi
   (cd "$APP" && npx next build > "$LOG/next-build.log" 2>&1) || die "API のビルドに失敗しました（$LOG/next-build.log）"
   [ -f "$APP/components/BrandFonts.tsx.bak" ] && mv "$APP/components/BrandFonts.tsx.bak" "$APP/components/BrandFonts.tsx"
   git -C "$WT" rev-parse HEAD > "$STATE/built-sha"
@@ -210,11 +224,13 @@ cmd_start() {
 
 cmd_app() {
   local os="${1:-}"; [ "$os" = ios ] || [ "$os" = android ] || die "app ios か app android"
+  local driver=""; [ "${2:-}" = --driver ] && driver=1   # 手元の検証の操作口（tools/isolated/native/native-check.mjs）を入れる
   api_env; preflight
   local host=127.0.0.1; [ "$os" = android ] && host=10.0.2.2
   (cd "$APP/mobile"
     [ -d node_modules ] || npm ci --no-audit --no-fund
-    VITE_API_BASE="http://$host:$API_PORT" VITE_SUPABASE_URL="http://$host:$GW_PORT" VITE_SUPABASE_ANON_KEY="$SB_ANON_KEY" VITE_ENV_LABEL="隔離環境（$os）" npx vite build --mode debug-local
+    VITE_API_BASE="http://$host:$API_PORT" VITE_SUPABASE_URL="http://$host:$GW_PORT" VITE_SUPABASE_ANON_KEY="$SB_ANON_KEY" VITE_ENV_LABEL="隔離環境（$os）" \
+      VITE_DEVDRIVER="${driver:+http://$host:5559}" npx vite build --mode debug-local
     LARUHP_APP_TARGET=debug-local npx cap sync "$os"
     node scripts/ios-debug-plist.mjs >/dev/null)
   say "app $os：OK（debug-local・接続先 http://$host:$API_PORT）。release には使わないこと"

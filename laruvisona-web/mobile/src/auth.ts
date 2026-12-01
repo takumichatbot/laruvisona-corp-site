@@ -14,6 +14,27 @@ export const supabase = createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey,
   auth: { storage: secureStore, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: SESSION_KEY },
 });
 
+/**
+ * 入れ直したあとに、前のログインへ勝手に戻らないようにする（2026-12-01）。
+ * iOS の Keychain は、アプリを消しても残る（入れ直すと前の人のログイン情報が読めてしまう）。
+ * アプリの保存領域（Preferences）は消えるので、そこに「入れた印」が無ければ、入れ直し（または初回）とみなして Keychain のログイン情報を消す。
+ * ただし、このアプリの物が保存領域に既にあるなら、前の版からの更新（入れ直しではない）とみなし、ログインは消さずに印だけ付ける。
+ */
+const INSTALL_MARK = 'laruhp.app.installed';
+export async function forgetSessionAfterReinstall(): Promise<boolean> {
+  try {
+    if (await appStore.get(INSTALL_MARK)) return false;
+    const updated = (await appStore.keys()).some((k) => k.startsWith('laruhp.'));
+    if (!updated) {
+      await secureStore.removeItem(SESSION_KEY).catch(() => undefined);
+      await secureStore.removeItem(`${SESSION_KEY}-code-verifier`).catch(() => undefined);
+      await secureStore.removeItem(`${SESSION_KEY}-user`).catch(() => undefined);
+    }
+    await appStore.set(INSTALL_MARK, '1');
+    return !updated;
+  } catch { return false; }
+}
+
 export async function migrateLegacySession(): Promise<void> {
   try {
     const old = await appStore.get(LEGACY_KEY);

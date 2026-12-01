@@ -3,7 +3,8 @@
 //   node scripts/check-release.mjs --synced   … さらに、release で同期・ビルドしたあとの dist と各 OS へ写した設定
 import fs from 'node:fs';
 import path from 'node:path';
-const root = path.resolve(import.meta.dirname, '..');
+import { fileURLToPath } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const exists = (p) => fs.existsSync(path.join(root, p));
 const problems = [];
@@ -35,7 +36,12 @@ if (process.argv.includes('--synced')) {
   must(info.target === 'release', `dist が release でビルドされていない（${info.target}）`);
   const html = read('dist/index.html');
   must(!LOCAL.test(html), 'dist/index.html（CSP 等）に手元のアドレスや http がある');
-  for (const p of fs.readdirSync(path.join(root, 'dist/assets'))) must(!/(127\.0\.0\.1|10\.0\.2\.2|localhost:\d)/.test(read(`dist/assets/${p}`)), `dist/assets/${p} に手元のアドレスがある`);
+  for (const p of fs.readdirSync(path.join(root, 'dist/assets'))) {
+    const body = read(`dist/assets/${p}`);
+    must(!/(127\.0\.0\.1|10\.0\.2\.2|localhost:\d)/.test(body), `dist/assets/${p} に手元のアドレスがある`);
+    must(!/startDevDriver|\/next\?session=|session\.inSecureStore/.test(body), `dist/assets/${p} に検証専用の操作口（devdriver）が入っている`);
+  }
+  must(!info.devDriver, 'dist の build-info に devDriver がある（release に検証専用の操作口を入れない）');
   for (const p of ['android/app/src/main/assets/capacitor.config.json', 'ios/App/App/capacitor.config.json']) {
     if (!exists(p)) { problems.push(`${p} がない（release で npx cap sync していない）`); continue; }
     const c = JSON.parse(read(p));

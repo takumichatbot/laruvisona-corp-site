@@ -32,10 +32,16 @@ function laruhpTarget(mode: string, env: Record<string, string>): Plugin {
   const api = originOf('VITE_API_BASE', env.VITE_API_BASE, mode);
   const sb = originOf('VITE_SUPABASE_URL', env.VITE_SUPABASE_URL, mode);
   if (!env.VITE_SUPABASE_ANON_KEY) throw new Error('VITE_SUPABASE_ANON_KEY が未設定です');
+  // 手元の検証専用の操作口（src/devdriver.ts）。debug-local だけ・手元のアドレスだけ
+  let driver = '';
+  if (env.VITE_DEVDRIVER) {
+    if (mode !== 'debug-local') throw new Error('VITE_DEVDRIVER は debug-local でだけ使えます');
+    driver = originOf('VITE_DEVDRIVER', env.VITE_DEVDRIVER, mode);
+  }
   const csp = [
     "default-src 'self'",
     `img-src 'self' data: blob: https: ${sb}`,
-    `connect-src 'self' blob: ${api} ${sb}`,
+    `connect-src 'self' blob: ${api} ${sb}${driver ? ' ' + driver : ''}`,
     "style-src 'self' 'unsafe-inline' https:",
     "font-src 'self' data: https:",
     "script-src 'self'",
@@ -52,7 +58,7 @@ function laruhpTarget(mode: string, env: Record<string, string>): Plugin {
       return html.replace('__CSP__', csp);
     },
     closeBundle() {
-      fs.writeFileSync(path.resolve(__dirname, 'dist/build-info.json'), JSON.stringify({ target: mode, apiOrigin: api, supabaseOrigin: sb, gitSha: sha, builtAt: new Date().toISOString() }, null, 2));
+      fs.writeFileSync(path.resolve(__dirname, 'dist/build-info.json'), JSON.stringify({ target: mode, apiOrigin: api, supabaseOrigin: sb, devDriver: driver || null, gitSha: sha, builtAt: new Date().toISOString() }, null, 2));
     },
   };
 }

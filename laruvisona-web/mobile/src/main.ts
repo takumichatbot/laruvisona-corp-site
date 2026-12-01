@@ -15,7 +15,7 @@ import { exportToHTML } from '@/lib/html-export';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import { siteContentMaterial } from '@/lib/site-content';
 import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types/laruHP';
-import { supabase, currentSession, signOutThisDevice, migrateLegacySession } from './auth';
+import { supabase, currentSession, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall } from './auth';
 import { api, ApiError } from './api';
 import { routeFromUrl, type AppRoute } from './routes';
 import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './drafts';
@@ -195,7 +195,7 @@ async function sitesScreen() {
         h('li', {}, h('button', { type: 'button', class: 'row', onClick: () => openSite(s.id), 'data-site': s.id },
           h('span', { class: 'name', text: s.name }), h('span', { class: 'meta', text: s.published ? '公開中' : '未公開' }))))),
       sites.length ? null : note('サイトがありません。サイトの作成は、Web 版の LARU HP から行えます。'),
-      h('button', { type: 'button', class: 'secondary', onClick: accountScreen }, 'アカウントと契約'),
+      h('button', { type: 'button', class: 'secondary', 'data-testid': 'account-open', onClick: accountScreen }, 'アカウントと契約'),
     );
   } catch (e) { handleError(e, sitesScreen, t); }
 }
@@ -240,7 +240,7 @@ async function openSite(id: string) {
   }
 }
 
-function backButton() { return h('button', { type: 'button', class: 'secondary', onClick: () => void leaveTo(sitesScreen) }, 'サイト一覧へ'); }
+function backButton() { return h('button', { type: 'button', class: 'secondary', 'data-testid': 'back', onClick: () => void leaveTo(sitesScreen) }, 'サイト一覧へ'); }
 async function leaveTo(next: () => unknown) { if (await confirmLeave('移動')) next(); }
 
 /** 今の編集を端末に控える。書けたか（kept／failed）を画面に出す。書けなくてもメモリには残す */
@@ -313,11 +313,12 @@ function renderSite() {
       h('button', { type: 'button', class: 'secondary', onClick: () => void reloadKeepingDraft(s) }, '最新の内容を読み込む')) : null,
     s.held ? h('div', { class: 'note info', 'data-testid': 'held-draft' },
       'この端末に、保存していない変更が残っています。そのあとに別の画面・端末で保存されたため、自動では戻していません。',
+      heldDiffNote(s),
       h('button', { type: 'button', class: 'secondary', onClick: () => {
         s.pages = (s.held!.blocks_json as { pages: Page[] }).pages; s.held = null; s.restored = true; s.editRev = s.savedRev + 1;
         // 最新の内容の上に、この端末の変更を選んで開いた。控えの元の版を最新に付け替える（次の保存は、最新に対する変更として扱う）
         void keepDraft(s); renderSite();
-      } }, 'この端末の変更を開く')) : null,
+      } }, 'この端末の内容で開く（上の項目は、この端末の内容になります）')) : null,
     s.restored ? note('前回保存できていなかった編集を、この端末から戻しました。まだ保存していません。', 'info', 'restored') : null,
     status,
     lastPhoto && lastPhoto.site === s && !uploading ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'photo-retry', onClick: () => uploadPhoto() }, '写真をもう一度送る') : null,
@@ -333,6 +334,28 @@ function renderSite() {
     h('p', { class: 'hint', text: '色や配置などの細かい調整は、パソコン等の Web 版の LARU HP で行えます。' }),
     backButton(),
   );
+}
+
+/**
+ * 控え（この端末の内容）と、いまのサーバーの内容で違う項目を並べる（2026-12-01）。
+ * 「この端末の内容で開く」を押すと、ここに出た項目はこの端末の内容になる（別の端末で保存された値は、この画面では元に戻る）。
+ * 黙って混ぜない・黙って上書きしないため、押す前に見せる。保存するまではサーバーは変わらない。
+ */
+function heldDiffNote(s: SiteState): HTMLElement {
+  const mine = (s.held?.blocks_json as { pages?: Page[] } | undefined)?.pages?.[0]?.blocks ?? [];
+  const theirs = s.pages[0]?.blocks ?? [];
+  const items: string[] = [];
+  const byId = new Map(theirs.map((b) => [b.id, b]));
+  for (const b of mine) {
+    const other = byId.get(b.id);
+    if (!other) { items.push(`${blockLabel(b)}（この端末にだけある）`); continue; }
+    for (const f of BLOCK_DEFS[b.type as string]?.fields ?? []) {
+      if (String(b.data?.[f.key] ?? '') !== String(other.data?.[f.key] ?? '')) items.push(`${blockLabel(b)}：${f.label}`);
+    }
+  }
+  for (const b of theirs) if (!mine.some((m) => m.id === b.id)) items.push(`${blockLabel(b)}（最新にだけある。この端末の内容で開くと無くなります）`);
+  const shown = items.slice(0, 6).join('、') + (items.length > 6 ? ` ほか ${items.length - 6} 件` : '');
+  return h('p', { class: 'hint', 'data-testid': 'held-diff', text: items.length ? `最新の内容と違う項目：${shown}` : '最新の内容と同じです。' });
 }
 
 async function reloadKeepingDraft(s: SiteState) {
@@ -630,6 +653,7 @@ async function start() {
   // バックグラウンドへ移るとき：未保存の編集を控えに書く（OS に終了されても戻せるように）
   App.addListener('appStateChange', ({ isActive }) => { if (!isActive && site && dirty(site)) void keepDraft(site); });
   onPushTap((url) => { const r = routeFromUrl(url); if (r.kind === 'home') return; pending = r; if (account) void afterLogin(); });
+  await forgetSessionAfterReinstall();     // 入れ直し：Keychain に残った前のログインへ戻らない（その後で、同じ入れ方のまま古い保存先にあれば移す）
   await migrateLegacySession();
   const s = await currentSession();
   if (!s) return loginScreen();
@@ -643,3 +667,9 @@ supabase.auth.onAuthStateChange((event) => {
   }
 });
 void start();
+
+// 手元の検証専用の操作口（src/devdriver.ts）。--mode debug-local で VITE_DEVDRIVER を渡したときだけ。
+// MODE はビルド時に定数になるので、release のビルドではこの分岐と部品ごと消える（scripts/check-release.mjs が確かめる）
+if (import.meta.env.MODE === 'debug-local' && import.meta.env.VITE_DEVDRIVER) {
+  void import('./devdriver').then((m) => m.startDevDriver(String(import.meta.env.VITE_DEVDRIVER)));
+}
