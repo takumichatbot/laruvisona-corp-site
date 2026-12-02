@@ -23,6 +23,8 @@ const plist = read('ios/App/App/Info.plist');
 must(!/NSAppTransportSecurity|NSAllowsArbitraryLoads|NSAllowsLocalNetworking/.test(plist), 'iOS の Info.plist（Release）に ATS の例外がある');
 // iOS：OS が出す画面（写真の選択のメニュー等）を日本語で出す（アプリの画面は日本語だけ）
 must(/<key>CFBundleLocalizations<\/key>\s*<array>[\s\S]*?<string>ja<\/string>/.test(plist), 'iOS の Info.plist に CFBundleLocalizations（ja）がない（写真の選択のメニュー等が英語になる）');
+// iOS：暗号の輸出の申告（https の通信だけ＝免除）。無いと、ビルドを上げるたびに App Store Connect で毎回聞かれる
+must(/<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/.test(plist), 'iOS の Info.plist に ITSAppUsesNonExemptEncryption（false）がない');
 const pbx = read('ios/App/App.xcodeproj/project.pbxproj');
 const rel = pbx.slice(pbx.indexOf('/* Release */ = {', pbx.indexOf('504EC3181FED79650016851F')), pbx.indexOf('name = Release;', pbx.indexOf('504EC3181FED79650016851F /* Release */ = {')));
 must(/INFOPLIST_FILE = App\/Info\.plist;/.test(rel), 'iOS の Release 構成が App/Info.plist を使っていない');
