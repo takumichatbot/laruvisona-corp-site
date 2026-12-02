@@ -8,7 +8,8 @@ import { appStore } from './store';
   ・受け取るのは、利用者が「この端末で受付の通知を受け取る」を選んだときだけ（アカウントごと・端末ごと）。
   ・端末トークンは「この端末」。サーバーでは、最後に登録した 1 人だけに結び付ける（/api/app-push：1 回の処理で前の人の結び付きを外す）。
   ・ログアウトの前に、この端末の結び付きを外す。選んでいない人がログインしたら、前の人の結び付きが残っていないよう外す。
-  ・実際の配送（APNs／FCM の鍵）は今回つないでいない。サーバーの送り側は差し替え式で、試験では偽の送り手を使う。
+  ・実際の配送はサーバー（lib/app-push-senders.ts：iOS は APNs、Android は FCM）。鍵の無い OS へは送らない。
+    そのときは申し込みを出さない（GET /api/app-push が { ios, android } を返す。2026-12-02）。登録（register）も呼ばない。
 */
 const OPT = (accountId: string) => `laruhp.app.push.optin:${accountId}`;
 const TOKEN = 'laruhp.app.push.token';
@@ -25,13 +26,21 @@ function obtainToken(timeoutMs = 15000): Promise<string> {
 }
 const withTimeout = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
 
-export async function pushStatus(accountId: string): Promise<{ supported: boolean; enabled: boolean }> {
-  if (!native() || !accountId) return { supported: false, enabled: false };
-  return { supported: true, enabled: (await appStore.get(OPT(accountId)).catch(() => null)) === '1' };
+/** サーバーが、この端末の OS へ通知を送れるか（鍵があるか）。確かめられなければ送れないとみなす */
+async function serverCanSend(): Promise<boolean> {
+  try { return (await api('/api/app-push'))[platform()] === true; } catch { return false; }
+}
+
+/** reason：browser＝ブラウザ（アプリではない）・not_ready＝サーバーがこの OS へまだ送れない（画面は通知の欄を出さない） */
+export async function pushStatus(accountId: string): Promise<{ supported: boolean; enabled: boolean; reason: 'browser' | 'not_ready' | null }> {
+  if (!native() || !accountId) return { supported: false, enabled: false, reason: 'browser' };
+  if (!(await serverCanSend())) return { supported: false, enabled: false, reason: 'not_ready' };
+  return { supported: true, enabled: (await appStore.get(OPT(accountId)).catch(() => null)) === '1', reason: null };
 }
 
 export async function pushEnable(accountId: string): Promise<{ ok: boolean; message: string }> {
   if (!native() || !accountId) return { ok: false, message: 'この画面では通知を使えません。' };
+  if (!(await serverCanSend())) return { ok: false, message: 'この端末への通知は、まだ使えません。' };
   const perm = await PushNotifications.requestPermissions().catch(() => ({ receive: 'denied' as const }));
   if (perm.receive !== 'granted') return { ok: false, message: '通知が許可されていません。端末の「設定」から、このアプリの通知を許可できます。' };
   try {
@@ -50,7 +59,7 @@ export async function pushAfterLogin(accountId: string): Promise<void> {
   if (!native()) return;
   try {
     const token = await appStore.get(TOKEN);
-    if ((await appStore.get(OPT(accountId))) === '1') {
+    if ((await appStore.get(OPT(accountId))) === '1' && await serverCanSend()) {
       const t = await obtainToken().catch(() => token);
       if (t) { await api('/api/app-push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t, platform: platform() }) }); await appStore.set(TOKEN, t); }
     } else if (token) {

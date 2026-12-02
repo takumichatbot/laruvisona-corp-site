@@ -1,15 +1,17 @@
 import { NextResponse } from 'next/server';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { readContactBody } from '@/lib/contact-contract';
+import { appPushAvailability } from '@/lib/app-push-senders';
 
 /**
  * アプリ（iOS／Android）の通知の端末トークン（2026-11-08・ストアアプリ試作）。
  *   POST   { token, platform }  この端末を、ログイン中の人に結び付ける（前の人の結び付きは同じ処理で外す）
  *   DELETE { token }            この端末の結び付きを外す（ログアウトの前・通知を選んでいない人のログイン後）
  *   PATCH  { token }            この端末が、ログイン中の人に結び付いているか（{ owned }）
+ *   GET                         どちらの OS へ送れるか（{ ios, android }。鍵があるか。2026-12-02）。アプリは送れない OS では通知の申し込みを出さない
  * 端末トークンを持っていること＝その端末を持っていること、として扱う。DELETE は持ち主に限らず外す
  * （前の人がログアウトの通信に失敗しても、次の人がログインした時点で前の人宛ての通知を止めるため）。
- * 実際の配送（APNs／FCM）は lib/app-push.ts。鍵の設定がなければ送らない。
+ * 実際の配送（APNs／FCM）は lib/app-push.ts・lib/app-push-senders.ts。鍵の設定がなければ送らない。
  */
 const TOKEN = /^[A-Za-z0-9:_\-.]{16,4096}$/;
 
@@ -58,4 +60,10 @@ export async function PATCH(req: Request) {
     .eq('token', input.token).eq('user_id', user.id).is('disabled_at', null).limit(1);
   if (error) return NextResponse.json({ error: 'Token storage unavailable' }, { status: 503 });
   return NextResponse.json({ owned: (data ?? []).length > 0 });
+}
+
+export async function GET() {
+  const user = await currentUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  return NextResponse.json(appPushAvailability());
 }

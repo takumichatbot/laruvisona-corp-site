@@ -4,6 +4,7 @@ import { Resend } from 'resend';
 import { safeFetch } from '@/lib/safe-fetch';
 import { escapeContactHtml, parseContactSubmission, readContactBody, singleLine } from '@/lib/contact-contract';
 import { sendUserPush } from '@/lib/push-notification';
+import { sendAppPushToUser } from '@/lib/app-push';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { clientIp } from '@/lib/rate-limit';
 import { verifySharedSecret } from '@/lib/shared-secret';
@@ -372,6 +373,16 @@ export async function POST(req: Request) {
   // 「スマホに出るはず」と思っている店主が、出ていないことに気づけない。
   if (push && push.sent === 0 && push.failed > 0) {
     console.error('[Contact] push notification failed for all devices:', contactRow.id, push);
+  }
+  // アプリ（iOS／Android）への通知。鍵（APNs・FCM）が無い OS へは送らない（lib/app-push.ts）。行き先はアプリが開ける形（mobile/src/routes.ts）。
+  // 送れなくても受付そのものは止めない（メール・LINE・ブラウザの通知と同じ扱い）
+  const appPush = await sendAppPushToUser(site.user_id, {
+    title: `${site.name}に${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}`,
+    body: '新しい受付内容をアプリで確認してください。',
+    url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}`,
+  }, supabase).catch((e: unknown) => ({ sent: 0, failed: 1, skipped: 0, error: (e as Error)?.message }));
+  if (appPush.sent === 0 && appPush.failed > 0) {
+    console.error('[Contact] app push notification failed for all devices:', contactRow.id, { failed: appPush.failed });
   }
   /*
     notified は「店主に知らせられたか」。

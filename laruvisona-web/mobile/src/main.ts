@@ -618,15 +618,18 @@ async function accountScreen() {
       : null;
   const push = await pushStatus(account?.id ?? '');
   if (!live(t)) return;
-  screen('アカウントと契約',
-    rows, why,
+  // 通知の欄：サーバーがこの OS へまだ送れない（鍵が無い）ときは、欄ごと出さない（押しても届かない申し込みを見せない）
+  const pushSection = push.reason === 'not_ready' ? [] : [
     h('h2', { text: '通知' }),
     push.supported
       ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-enable', disabled: push.enabled || undefined,
         onClick: async () => { const r = await pushEnable(account?.id ?? ''); if (live(t)) { flashIn('push-note', r.message); } } },
         push.enabled ? 'この端末で受付の通知を受け取っています' : 'この端末で受付の通知を受け取る')
       : note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'),
-    h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true }),
+    h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true })];
+  screen('アカウントと契約',
+    rows, why,
+    ...pushSection,
     h('h2', { text: '解約' }),
     cancelableFrom
       ? note(`最低利用期間中のため、${cancelableFrom}から解約できます（利用規約）。それまでの間も、アカウントの削除の手順はこの下で確認できます。`, 'info', 'cancel-info')

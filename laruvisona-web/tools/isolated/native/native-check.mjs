@@ -494,7 +494,12 @@ if (ASSIST) {
     await cmd('click', { sel: '[data-testid="back"]' }).catch(() => {});
     await wait('[data-testid="sites"]', 15000);
     await cmd('click', { sel: '[data-testid="account-open"]' });
-    await wait('[data-testid="push-enable"]', 15000);
+    await wait('[data-testid="contract-status"]', 15000);
+    // サーバーに APNs の鍵が無い（隔離環境の既定）ときは、通知の欄を出さない（2026-12-02）。そのときは押す確認をせず、出さないことだけ確かめる
+    if (!await until(async () => (await cmd('count', { sel: '[data-testid="push-enable"]' })) === 1, 8000)) {
+      check('通知（iOS）：サーバーがこの OS へ送れないときは、通知の申し込みを出さない', (await cmd('count', { sel: '[data-testid="push-enable"]' })) === 0);
+      return manual('通知（iOS）の申し込みと、通知を押して開く', 'APNs の鍵を置いた環境（または替え玉）で確かめる');
+    }
     await cmd('click', { sel: '[data-testid="push-enable"]' });
     status('WAITING push-permission：通知の許可を求められたら「許可」を押してください');
     await until(async () => (await cmd('hidden', { sel: '[data-testid="push-note"]' })) === false, WAIT);
