@@ -57,8 +57,21 @@ try {
   check('/laruHP/edit：読み込み直したあとの保存は通る', (await text()) === '最新を見てから直した文章', await text());
 
   }
-  /* ── 旧ビルダー（/laruHP/builder?siteId=） ── */
+  /* ── 旧ビルダー：seo の欠けたページでも開ける（2026-12-02。以前は画面ごと落ちていた） ── */
   await p.setViewportSize({ width: 1280, height: 900 });
+  const partial = BASE('seo の欠けたページ');
+  partial.pages[0].seo = { title: '', description: '' };                                   // ogTitle 等が無い（Studio・アプリのデータ）
+  partial.pages.push({ id: 'page-2', name: '会社案内', path: '/company', blocks: [] });     // seo そのものが無い
+  await rest(`sites?id=eq.${SITE_A}`, { method: 'PATCH', body: JSON.stringify({ blocks_json: partial }) });
+  await p.goto(`${API}/laruHP/builder?siteId=${SITE_A}`);
+  await p.waitForTimeout(4000);
+  const crashed = await p.locator('text=/Application error|client-side exception|エラーが発生しました/').count();   // 最後のはアプリのエラー画面
+  const saveButtons = await p.locator('button', { hasText: /^(保存|未保存|保存済み)$/ }).count();
+  check('旧ビルダー：seo のキーが欠けたページ・seo の無いページでも、画面が落ちずに開く', crashed === 0 && saveButtons >= 1, { crashed, saveButtons });
+  await p.screenshot({ path: `${out}-builder-partial-seo.png` }).catch(() => {});
+  await rest(`sites?id=eq.${SITE_A}`, { method: 'PATCH', body: JSON.stringify({ blocks_json: BASE('Web を開いたときの文章') }) });
+
+  /* ── 旧ビルダー（/laruHP/builder?siteId=） ── */
   await p.goto(`${API}/laruHP/builder?siteId=${SITE_A}`);
   await p.waitForTimeout(4000);
   check('前提：アプリの更新（版つき）は通る（ビルダーを開いたあと）', (await appUpdate('ビルダーを開いたあとのアプリの文章')) === 200);

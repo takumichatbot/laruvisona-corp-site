@@ -112,6 +112,24 @@ const PALETTE_LABELS = ['プライマリ', 'アクセント', 'テキスト', '�
 
 const emptySeo: SEOSettings = { title: '', description: '', keywords: '', ogTitle: '', ogDescription: '', ogImage: '' };
 
+/**
+ * 読み込んだページの欠けを補う（2026-12-02）。
+ * Studio・アプリ・古いデータのページは seo のキー（ogTitle 等）や seo そのものを持たないことがあり、
+ * この画面は seo.ogTitle.length などを読むので、そのまま入れると画面ごと落ちていた。読み込みの入口（hydrateSite）で必ず通す。
+ * 欠けを空文字で埋めるだけで、ある値は変えない（保存するまでサーバーの内容は変わらない）。
+ */
+function withCompletePages(site: SiteData): SiteData {
+  const pages = Array.isArray(site.pages) ? site.pages : [];
+  return {
+    ...site,
+    pages: pages.map((p) => ({
+      ...p,
+      blocks: Array.isArray(p.blocks) ? p.blocks : [],
+      seo: { ...emptySeo, ...(p.seo && typeof p.seo === 'object' ? p.seo : {}) },
+    })),
+  };
+}
+
 // ─── Default Block Data ────────────────────────────────────────────────────────
 const defaultBlock = (type: BlockType): Block => {
   const id = `block-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -4667,7 +4685,7 @@ function BuilderContent() {
   const hydratingRef = useRef(false);
   const hydrateSite = useCallback((next: SiteData) => {
     hydratingRef.current = true;
-    setSite(next);
+    setSite(withCompletePages(next));
   }, []);
 
   useEffect(() => {
