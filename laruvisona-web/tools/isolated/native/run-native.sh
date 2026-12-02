@@ -34,7 +34,10 @@ ios_build() {
   # Swift Package：Mac の git を使い（Xcode に登録されたアカウント・キーチェーンを使わない）、取得先とキャッシュは隔離の置き場所に分ける。
   # 普段の Xcode と同じキャッシュを使わない（ロックの取り合い・普段の作業への影響を避ける）。止まったままにならないよう時間を区切る
   local spm="$STATE/ios-spm"; mkdir -p "$spm"
+  # -packageAuthorizationProvider netrc：公開パッケージの取得（GitHub のリリースの xcframework）で、キーチェーンの github.com の認証情報を読みに行かない
+  #   （読みに行くと「キーチェーンへのアクセスの許可」の確認が出て止まる。~/.netrc が無ければ認証なしで取得する）
   local XB=(-project "$M/ios/App/App.xcodeproj" -scheme App -scmProvider system -clonedSourcePackagesDirPath "$spm/checkouts" -packageCachePath "$spm/cache" -skipPackagePluginValidation -skipMacroValidation)
+  if xcodebuild -help 2>&1 | grep -q -- '-packageAuthorizationProvider'; then XB+=(-packageAuthorizationProvider netrc); else say "iOS：この Xcode では、取得のときキーチェーンを使わない指定ができません（確認が出たら拒否してよい）"; fi
   say "iOS：Swift Package の取得（最長 15 分）"
   GIT_TERMINAL_PROMPT=0 with_timeout 900 xcodebuild -resolvePackageDependencies "${XB[@]}" > "$OUT/ios-resolve.log" 2>&1 \
     || { say "iOS：Swift Package を取得できない（ios-resolve.log の最後）"; tail -20 "$OUT/ios-resolve.log" >> "$OUT/run-native.log"; return 1; }
