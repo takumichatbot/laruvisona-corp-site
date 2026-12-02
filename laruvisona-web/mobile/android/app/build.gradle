@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace = "jp.laruvisona.laruhp.poc"
+    namespace = "jp.laruvisona.laruhp"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "jp.laruvisona.laruhp.poc"
+        applicationId "jp.laruvisona.laruhp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

@@ -16,7 +16,7 @@ M="$APP/mobile"
 OUT="${1:?結果のフォルダを指定}"
 R="$OUT/release"; mkdir -p "$R"
 RES="$R/results.txt"; : > "$RES"
-BUNDLE_ID=jp.laruvisona.laruhp.poc
+BUNDLE_ID=jp.laruvisona.laruhp
 DRIVER_RE='startDevDriver|/next\?session=|session\.inSecureStore'
 # 手元への接続先（http・ws の URL）。supabase-js（gotrue-js）の既定値 http://localhost:9999 は、設定で必ず上書きされるので除く（check-release と同じ）
 LOCAL_URL_RE='(https?|wss?)://(127\.0\.0\.1|10\.0\.2\.2|localhost|\[::1\])(:[0-9]+)?'

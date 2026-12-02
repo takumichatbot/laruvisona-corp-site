@@ -27,8 +27,21 @@ const pbx = read('ios/App/App.xcodeproj/project.pbxproj');
 const rel = pbx.slice(pbx.indexOf('/* Release */ = {', pbx.indexOf('504EC3181FED79650016851F')), pbx.indexOf('name = Release;', pbx.indexOf('504EC3181FED79650016851F /* Release */ = {')));
 must(/INFOPLIST_FILE = App\/Info\.plist;/.test(rel), 'iOS の Release 構成が App/Info.plist を使っていない');
 
+// アプリ ID（2026-12-02）：capacitor.config・Android（applicationId・namespace）・iOS（bundle ID）が同じ正式の値。ストアに出すと変えられない
+const APP_ID = 'jp.laruvisona.laruhp';
+const gradle = read('android/app/build.gradle');
+must(gradle.includes(`applicationId "${APP_ID}"`) && gradle.includes(`namespace = "${APP_ID}"`), `Android の applicationId・namespace が ${APP_ID} でない`);
+const bundleIds = [...pbx.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/g)].map((m) => m[1]);
+must(bundleIds.length > 0 && bundleIds.every((b) => b === APP_ID), `iOS の bundle ID が ${APP_ID} でない（${[...new Set(bundleIds)].join('、')}）`);
+// iOS：通知（APNs）の entitlements を、Release でも使う
+must(/CODE_SIGN_ENTITLEMENTS = App\/App\.entitlements;/.test(rel) && exists('ios/App/App/App.entitlements') && /aps-environment/.test(read('ios/App/App/App.entitlements')), 'iOS の Release に通知の entitlements（aps-environment）がない');
+// iOS：App Store のアイコンは 1024×1024・透明なし（PNG の色の型 2＝RGB）
+const icon = fs.readFileSync(path.join(root, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png'));
+must(icon.readUInt32BE(16) === 1024 && icon.readUInt32BE(20) === 1024 && icon[25] === 2, 'iOS のアイコンが 1024×1024 の透明なし（RGB）でない');
+
 // capacitor.config：server.url・allowNavigation・cleartext を使わない
 const cap = read('capacitor.config.ts');
+must(cap.includes(`appId: '${APP_ID}'`), `capacitor.config.ts の appId が ${APP_ID} でない`);
 must(!/\burl\s*:/.test(cap.replace(/\/\*[\s\S]*?\*\//g, '')), 'capacitor.config.ts に server.url がある');
 must(!/allowNavigation\s*:/.test(cap), 'capacitor.config.ts に allowNavigation がある');
 must(!/cleartext\s*:\s*true/.test(cap), 'capacitor.config.ts に cleartext: true がある');
@@ -51,10 +64,12 @@ if (process.argv.includes('--synced')) {
   for (const p of ['android/app/src/main/assets/capacitor.config.json', 'ios/App/App/capacitor.config.json']) {
     if (!exists(p)) { problems.push(`${p} がない（release で npx cap sync していない）`); continue; }
     const c = JSON.parse(read(p));
+    must(c.appId === APP_ID, `${p} の appId が ${APP_ID} でない（${c.appId}）`);
     must(!c.server?.url && !c.server?.allowNavigation && !c.server?.cleartext, `${p} に server.url / allowNavigation / cleartext がある`);
     must(!c.android?.allowMixedContent, `${p} に android.allowMixedContent がある（debug-local のまま同期した）`);
   }
 }
 
 if (problems.length) { console.error('release の確認：NG\n- ' + problems.join('\n- ')); process.exit(1); }
-console.log(`release の確認：OK${process.argv.includes('--synced') ? '（同期後の設定・dist も確認）' : ''}`);
+const built = process.argv.includes('--synced') ? JSON.parse(read('dist/build-info.json')) : null;
+console.log(`release の確認：OK${built ? `（同期後の設定・dist も確認。接続先 ${built.apiOrigin}・${built.supabaseOrigin}）` : ''}`);

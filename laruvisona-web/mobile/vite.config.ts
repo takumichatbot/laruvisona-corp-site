@@ -70,6 +70,8 @@ export default defineConfig(({ mode, command }) => {
     base: './',
     resolve: { alias: { '@': path.resolve(__dirname, '..') } },
     plugins: command === 'build' ? [laruhpTarget(mode, env)] : [],
+    // Android の通知の登録は、Firebase の設定（android/app/google-services.json）を入れてビルドしたときだけ行う（2026-12-02。無いと登録で落ちることがある）
+    define: { 'import.meta.env.VITE_ANDROID_FCM': JSON.stringify(fs.existsSync(path.resolve(__dirname, 'android/app/google-services.json')) ? '1' : '') },
     server: { port: 5173, strictPort: true, host: '127.0.0.1' },
     build: { outDir: 'dist', emptyOutDir: true, target: 'es2020' },
   };

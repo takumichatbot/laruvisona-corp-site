@@ -26,8 +26,10 @@ function obtainToken(timeoutMs = 15000): Promise<string> {
 }
 const withTimeout = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
 
-/** サーバーが、この端末の OS へ通知を送れるか（鍵があるか）。確かめられなければ送れないとみなす */
+/** サーバーが、この端末の OS へ通知を送れるか（鍵があるか）。確かめられなければ送れないとみなす。
+    Android は、Firebase の設定を入れてビルドしたアプリでなければ登録しない（vite.config.ts の VITE_ANDROID_FCM） */
 async function serverCanSend(): Promise<boolean> {
+  if (platform() === 'android' && import.meta.env.VITE_ANDROID_FCM !== '1') return false;
   try { return (await api('/api/app-push'))[platform()] === true; } catch { return false; }
 }
 

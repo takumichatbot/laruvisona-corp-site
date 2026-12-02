@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$(cd "$HERE/../../.." && pwd)"          # laruvisona-web
 M="$APP/mobile"
 T="$APP/tools/isolated/isolated.sh"
-BUNDLE_ID=jp.laruvisona.laruhp.poc
+BUNDLE_ID=jp.laruvisona.laruhp
 OUT="${1:?結果のフォルダを指定}"; PLAT="${2:-both}"; ASSIST="${3:-}"
 mkdir -p "$OUT"
 say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$OUT/run-native.log"; }

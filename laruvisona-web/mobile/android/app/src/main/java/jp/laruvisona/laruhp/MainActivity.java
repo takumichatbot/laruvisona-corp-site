@@ -1,4 +1,4 @@
-package jp.laruvisona.laruhp.poc;
+package jp.laruvisona.laruhp;
 
 import com.getcapacitor.BridgeActivity;
 
