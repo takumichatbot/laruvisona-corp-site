@@ -72,10 +72,19 @@ test('プラン変更と管理解約はStripe顧客の一致と冪等キーを�
   assert.match(adminUser, /idempotencyKey: `laruhp-admin-cancel-/);
 });
 
-test('有効なStripe契約を残したままアカウントを削除できない', () => {
-  assert.match(deletion, /stripe\.subscriptions\.list/);
-  assert.match(deletion, /active_subscription/);
-  assert.ok(deletion.indexOf('stripe.subscriptions.retrieve') < deletion.indexOf('deleteUser'));
+// 2026-12-02 に方針を変えた（案 a）：契約中でも削除できる。消す前に Stripe へ解約を予約し、請求は満了まで続ける。
+// 以前は「有効な Stripe 契約を残したまま削除できない」（409 active_subscription）だった。
+test('契約中のアカウント削除は、何かを消す前に Stripe へ解約を予約する（予約できなければ止める）', () => {
+  const billing = readFileSync(new URL('../lib/account-deletion-billing.ts', import.meta.url), 'utf8');
+  assert.match(billing, /subscriptions\.list\(\{ customer: profile\.stripe_customer_id, status: 'all'/);
+  assert.match(billing, /subscriptions\.retrieve\(/);
+  assert.match(billing, /cancel_at: plan\.endsAt/);
+  assert.match(billing, /cancel_at_period_end: true/);
+  // 読めなければ何も始めない・予約できなければ何も消さない（順番：読む → 記録 → 予約 → サイト → 写真 → 利用者）
+  const order = ['readSubscriptionsForDeletion(', 'startDeletion(', 'scheduleBillingEnd(', 'removeUserSites(', 'removeUserImages(', 'deleteUser('].map((k) => deletion.indexOf(k));
+  assert.ok(order.every((i) => i > 0), `順番の確認に要る呼び出しが見つからない ${order}`);
+  assert.deepEqual([...order].sort((a, b) => a - b), order, '読む → 記録 → 予約 → サイト → 写真 → 利用者 の順でない');
+  assert.match(deletion, /billing_not_scheduled/);
   assert.doesNotMatch(deletion, /from\('profiles'\)\.delete/);
   assert.match(deletion, /deleted\.error/);
 });

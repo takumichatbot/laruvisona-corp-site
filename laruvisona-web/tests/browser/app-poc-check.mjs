@@ -164,7 +164,8 @@ try {
   // B は「カード払いの契約中・最低利用期間中」にしておく（隔離環境のプロフィールだけ。Stripe には問い合わせない）
   const bId = (await token('user-b@local.test', 'Local-Pass-b-2026')).user.id;
   const bBefore = (await rest(`profiles?id=eq.${bId}&select=stripe_customer_id,subscription_status,contract_starts_at`))[0];
-  await rest(`profiles?id=eq.${bId}`, { method: 'PATCH', body: JSON.stringify({ stripe_customer_id: 'cus_local_only', subscription_status: 'active', contract_starts_at: new Date(Date.now() - 30 * 864e5).toISOString() }) });
+  const bStart = new Date(Date.now() - 30 * 864e5).toISOString();
+  await rest(`profiles?id=eq.${bId}`, { method: 'PATCH', body: JSON.stringify({ stripe_customer_id: 'cus_local_only', subscription_status: 'active', contract_starts_at: bStart }) });
 
   // アカウント切替：B でログイン → A のサイト・控えは出ない
   await login('user-b@local.test', 'Local-Pass-b-2026');
@@ -178,9 +179,15 @@ try {
   await p.goto(`${APP}/`); await p.waitForSelector('[data-testid="sites"]');
   await p.click('text=アカウントと契約'); await p.waitForSelector('[data-testid="contract-status"]');
   check('B：最低利用期間中は、解約できる日を出す', (await p.textContent('[data-testid="cancel-info"]')).includes('から解約できます'));
-  await p.click('[data-testid="delete-start"]'); await p.waitForSelector('[data-testid="delete-blocked"]');
-  check('B：契約中は「削除の前に解約が必要」と理由・問い合わせ先を出し、確認欄も押せない', await p.locator('#delete-confirm').isDisabled() && await p.locator('[data-testid="support"]').count() === 1);
-  await shot('17-delete-b-blocked');
+  // 契約中の削除（2026-12-02 の方針 a）：削除はできる。確認の前に「最低利用期間の終わりまで請求が続き、その日に自動で解約」と、その日を出す
+  await p.click('[data-testid="delete-start"]'); await p.waitForSelector('[data-testid="delete-billing"]');
+  const bEnds = new Date(bStart); bEnds.setMonth(bEnds.getMonth() + 6);
+  const bDay = `${bEnds.getFullYear()}年${bEnds.getMonth() + 1}月${bEnds.getDate()}日`;
+  const bBilling = await p.textContent('[data-testid="delete-billing"]');
+  check('B：契約中（最低利用期間中）は、削除しても最低利用期間の終わり（その日）まで請求が続くことを確認の前に出し、削除の確認欄は使える',
+    bBilling.includes('最低利用期間の終わり') && bBilling.includes(bDay) && !(await p.locator('#delete-confirm').isDisabled())
+      && await p.locator('[data-testid="delete-blocked"]').count() === 0, { bBilling, bDay });
+  await shot('17-delete-b-billing');
   await rest(`profiles?id=eq.${bId}`, { method: 'PATCH', body: JSON.stringify(bBefore) });
   await p.click('[data-testid="logout"]'); await p.waitForSelector('#email');
   check('ログアウトでログイン画面へ', true);

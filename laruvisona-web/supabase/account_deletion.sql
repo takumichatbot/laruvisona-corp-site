@@ -23,3 +23,8 @@ create table if not exists public.account_deletions (
 alter table public.account_deletions enable row level security;
 revoke all on public.account_deletions from anon, authenticated;   -- 読み書きは API（service_role）だけ
 grant all on public.account_deletions to service_role;
+
+-- 2026-12-02 追加：契約中の削除（方針 a：データはすぐ消す・請求は満了まで・満了の日に自動で解約。lib/account-deletion-billing.ts）。
+-- 請求が続く日（Stripe に解約を予約した日）の控え。請求が続かなければ null。問い合わせ（削除のあとの請求）に答えるための日付だけを置く。
+-- 列が無い（この行が未適用の）ときも削除は進む（この控えの記録だけが失敗する）。
+alter table public.account_deletions add column if not exists billing_ends_at timestamptz;

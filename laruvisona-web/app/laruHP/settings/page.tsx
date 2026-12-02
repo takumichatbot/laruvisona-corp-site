@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import DomainSettings from './DomainSettings';
 import AppShell from '@/components/laruhp/AppShell';
+import { billingNoteAfterDeletion, billingNoteBeforeDeletion } from '@/lib/account-deletion-copy';
 
 const PLAN_LABELS: Record<string, { name: string; price: string; color: string }> = {
   hp:           { name: 'HP プラン',               price: `¥${MONTHLY.hp.toLocaleString('ja-JP')}/月`, color: 'text-sky-600 bg-sky-50 border-sky-200' },
@@ -67,6 +68,12 @@ export default function SettingsPage() {
         setBrandLogoUrl((profile as { brand_logo_url: string }).brand_logo_url);
       }
       setPlanLoading(false);
+
+      // 削除の欄に出す「請求が続く日」の見込み（表示だけ。削除の可否と確定の日は削除 API が決める）
+      try {
+        const st = await fetch('/api/account/status');
+        if (st.ok) setDeletionInfo(((await st.json()) as { deletion?: typeof deletionInfo }).deletion ?? null);
+      } catch { /* 見込みが出せなくても、削除そのものは削除 API の判断で進む */ }
 
       try {
         const digestRes = await fetch('/api/digest/settings');
@@ -143,6 +150,9 @@ export default function SettingsPage() {
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState('');
+  // 削除しても請求が続くか（見込み。/api/account/status）・削除のあとの知らせ（確定の解約日）
+  const [deletionInfo, setDeletionInfo] = useState<{ billing_continues?: boolean; billing_ends_at?: string | null; billing_reason?: string | null; in_progress?: boolean } | null>(null);
+  const [deletedMsg, setDeletedMsg] = useState('');
 
   const [brandLogoUrl, setBrandLogoUrl] = useState('');
   const [brandLogoLoading, setBrandLogoLoading] = useState(false);
@@ -210,10 +220,14 @@ export default function SettingsPage() {
     setDeleteLoading(true);
     const res = await fetch('/api/account/delete', { method: 'DELETE' });
     if (res.ok) {
+      const done = await res.json().catch(() => ({} as { billing_ends_at?: string | null; billing_reason?: string | null }));
       await supabase.auth.signOut({ scope: 'local' });
-      router.push('/laruHP');
+      const billing = billingNoteAfterDeletion(done.billing_ends_at, done.billing_reason);
+      // 契約が続く人には、解約の日（確定）を見せてから離れてもらう。続かなければ今までどおりトップへ
+      if (billing) { setDeletedMsg(`アカウントを削除しました。${billing}`); setDeleteLoading(false); }
+      else router.push('/laruHP');
     } else {
-      // 解約が先（409）・途中で止まった（503。もう一度押すと続きから）などは、サーバーの説明をそのまま出す
+      // 担当者の確認が要る（409）・途中で止まった（503。もう一度押すと続きから）などは、サーバーの説明をそのまま出す
       const body = await res.json().catch(() => ({} as { message?: string }));
       setDeleteMsg(body.message || '削除に失敗しました。サポートにお問い合わせください。');
       setDeleteLoading(false);
@@ -987,7 +1001,18 @@ export default function SettingsPage() {
         <section className="bg-red-50 border border-red-200 rounded-2xl p-6">
           <h2 className="font-bold text-sm text-red-600 mb-1">アカウントの削除</h2>
           <p className="text-gray-500 text-xs mb-5">アカウントを削除すると、すべてのサイトとデータが完全に削除されます。この操作は取り消せません。</p>
+          {deletedMsg ? (
+            <div className="space-y-3" data-testid="delete-done">
+              <p className="text-sm text-gray-800">{deletedMsg}</p>
+              <Link href="/laruHP" className="inline-block text-sm font-bold text-sky-600">トップへ戻る</Link>
+            </div>
+          ) : (
           <div className="space-y-3">
+            {(() => {
+              const note = billingNoteBeforeDeletion(deletionInfo?.billing_continues, deletionInfo?.billing_ends_at, deletionInfo?.billing_reason);
+              return note ? <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="delete-billing">{note}</p> : null;
+            })()}
+            {deletionInfo?.in_progress && <p className="text-xs text-gray-700">前回、削除が途中で止まっています。もう一度押すと、続きから進みます。</p>}
             <input
               type="text"
               placeholder="「削除する」と入力してください"
@@ -1004,6 +1029,7 @@ export default function SettingsPage() {
               {deleteLoading ? '削除中...' : 'アカウントを完全に削除する'}
             </button>
           </div>
+          )}
         </section>
 
         </> /* end danger tab */}

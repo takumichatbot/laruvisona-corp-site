@@ -15,6 +15,7 @@ import { editStudioBlock } from '@/lib/studio-image';
 import { exportToHTML } from '@/lib/html-export';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import { siteContentMaterial } from '@/lib/site-content';
+import { billingNoteAfterDeletion, billingNoteBeforeDeletion } from '@/lib/account-deletion-copy';
 import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types/laruHP';
 import { supabase, currentSession, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall } from './auth';
 import { api, ApiError } from './api';
@@ -590,7 +591,8 @@ async function contactsScreen(siteId: string) {
 /* ── アカウントと契約（購入・アップグレード・外部の申込への導線は置かない） ──
   ・契約の状態と「いまできないことの理由」を出す。購入・プラン変更・料金の画面への導線は出さない（Web のページも開かない）。
   ・アカウント削除はアプリの中から始められるようにする（Apple 5.1.1(v)・Google Play のアカウント削除の要件）。
-  ・試作では削除の最後の操作はつないでいない（data-testid="delete-final" は押せない。削除処理の変更は保留ブランチ）。
+  ・削除の最後の操作は削除 API（app/api/account/delete）につないである。契約中でも削除できる（2026-12-02 の方針 a）：
+    データはすぐ消え、請求は満了まで続き、満了の日に自動で解約される。その日（見込み）を、確認の前に出す。
 */
 const STATUS_LABEL: Record<string, string> = { active: 'ご契約中', trialing: 'お試し中', past_due: 'お支払いの確認待ち', unpaid: 'お支払いの確認待ち', canceled: '解約済み', inactive: 'ご契約なし', incomplete: '手続き中', incomplete_expired: 'ご契約なし' };
 const ymd = (iso: string | null | undefined) => { if (!iso) return ''; const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; };
@@ -603,7 +605,7 @@ async function accountScreen() {
   try { st = await api('/api/account/status'); } catch (e) { if (live(t)) handleError(e, accountScreen, t); return; }
   if (!live(t)) return;
   const status = (st.subscription_status as string | null) ?? null;
-  const del = (st.deletion || {}) as { blocked?: boolean; reason?: string | null; in_progress?: boolean };
+  const del = (st.deletion || {}) as DeletionInfo;
   const cancelableFrom = ymd(st.cancelable_from as string | null);
   const rows = h('dl', { class: 'kv', 'data-testid': 'contract' },
     h('dt', { text: 'ログイン中' }), h('dd', { text: String(st.email ?? account?.email ?? '') }),
@@ -644,10 +646,14 @@ function supportButton(label: string) {
   return h('button', { type: 'button', class: 'link', 'data-testid': 'support', onClick: () => { location.href = 'mailto:info@laruvisona.jp?subject=' + encodeURIComponent('LARU HP アプリからのお問い合わせ'); } }, label);
 }
 
-function deleteScreen(del: { blocked?: boolean; reason?: string | null; in_progress?: boolean }) {
+type DeletionInfo = { blocked?: boolean; reason?: string | null; in_progress?: boolean;
+  billing_continues?: boolean; billing_ends_at?: string | null; billing_reason?: string | null };
+
+function deleteScreen(del: DeletionInfo) {
   const t = begin();
   const who = account?.id ?? null;
   const blocked = !!del.blocked;
+  const billingNote = billingNoteBeforeDeletion(del.billing_continues, del.billing_ends_at, del.billing_reason);
   const confirm = h('input', { id: 'delete-confirm', type: 'text', autocomplete: 'off', placeholder: '「削除する」と入力', disabled: blocked || undefined }) as HTMLInputElement;
   const progress = h('p', { class: 'note info', role: 'status', 'data-testid': 'delete-status', hidden: !del.in_progress || undefined,
     text: del.in_progress ? '前回、削除が途中で止まっています。もう一度「アカウントを削除する」を押すと、続きから進みます。' : '' });
@@ -657,18 +663,19 @@ function deleteScreen(del: { blocked?: boolean; reason?: string | null; in_progr
       if (!live(t) || !who || blocked || confirm.value !== '削除する') return;
       final.setAttribute('disabled', '');
       say('アカウントを削除しています…（サイト → 写真 → アカウントの順に消します）', 'info');
+      let done: Record<string, unknown>;
       try {
-        await api('/api/account/delete', { method: 'DELETE' });
+        done = await api('/api/account/delete', { method: 'DELETE' });
       } catch (e) {
         if (!live(t)) return;
-        // 解約が先（409）・途中で止まった（503。もう一度押すと続きから）：サーバーの説明をそのまま出す
+        // 途中で止まった（503。もう一度押すと続きから）・担当者の確認が要る（409）：サーバーの説明をそのまま出す
         say(e instanceof Error ? e.message : '削除できませんでした。時間をおいてもう一度お試しください。', 'error');
         final.removeAttribute('disabled');
         return;
       }
       // 削除できた：この端末に残る、この人の控え・通知の登録・ログインの情報を消す
       await forgetAccountOnDevice(who);
-      loginScreen('アカウントを削除しました。この端末に残っていた控え・通知の登録・ログインの情報も消しました。');
+      loginScreen(`アカウントを削除しました。この端末に残っていた控え・通知の登録・ログインの情報も消しました。${billingNoteAfterDeletion(done.billing_ends_at as string | null | undefined, done.billing_reason as string | null | undefined)}`);
     } }, 'アカウントを削除する');
   confirm.addEventListener('input', () => { if (!blocked && confirm.value === '削除する') final.removeAttribute('disabled'); else final.setAttribute('disabled', ''); });
   screen('アカウントの削除',
@@ -682,13 +689,14 @@ function deleteScreen(del: { blocked?: boolean; reason?: string | null; in_progr
     h('p', { class: 'lead', text: '次のものは、会計のために残ります（削除の対象外）。' }),
     h('ul', { 'data-testid': 'delete-retained' },
       h('li', { text: 'お支払いの記録（請求・領収の記録）。決済代行会社（Stripe）と当社の会計の記録に残ります' })),
+    // 契約中の削除：請求は満了まで続く（その日の見込み。確定の日は削除のあとに出す）
+    billingNote ? h('p', { class: 'lead', text: 'ご契約について' }) : null,
+    billingNote ? note(billingNote, 'warn', 'delete-billing') : null,
     blocked
-      ? note(del.reason === 'minimum_term'
-        ? '今は契約中（最低利用期間中）のため、このままでは削除できません。削除の前に解約が必要です。期間中に削除をご希望の場合は、お問い合わせください。'
-        : del.reason === 'manual_contract'
-          ? 'ご契約の扱いを担当者が確かめてから削除します。お手数ですが、お問い合わせください。'
-          : '今は契約中のため、このままでは削除できません。先に解約を済ませてから、もう一度この画面で削除してください。', 'warn', 'delete-blocked')
-      : note('「削除する」と入力すると、削除のボタンが押せるようになります。', 'info', 'delete-ready'),
+      ? note(del.reason === 'manual_contract'
+        ? 'ご契約の扱いを担当者が確かめてから削除します。お手数ですが、お問い合わせください。'
+        : '今はこの画面から削除できません。お手数ですが、お問い合わせください。', 'warn', 'delete-blocked')
+      : note(billingNote ? '上のご契約の扱いを確かめたうえで、「削除する」と入力すると、削除のボタンが押せるようになります。' : '「削除する」と入力すると、削除のボタンが押せるようになります。', 'info', 'delete-ready'),
     blocked ? supportButton('削除・解約について問い合わせる') : null,
     h('label', { for: 'delete-confirm', text: '確認' }), confirm, final, progress,
     h('button', { type: 'button', class: 'secondary', onClick: accountScreen }, '戻る'));

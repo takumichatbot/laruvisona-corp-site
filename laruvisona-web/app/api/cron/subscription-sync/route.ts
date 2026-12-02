@@ -6,6 +6,7 @@ import { stripe } from '@/lib/stripe';
 import { readContactBody } from '@/lib/contact-contract';
 import { unpublishSitesOfUser } from '@/lib/unpublish-on-cancel';
 import { afterBillingChange, beforeBillingChange, beforeCancel } from '@/lib/publication-target-sync';
+import { deletionRecorded, userIdOfSubscription } from '@/lib/account-deletion';
 import {
   reconcileSubscription,
   isPlanSubscription,
@@ -113,6 +114,7 @@ async function run(dryRun: boolean, force = false) {
   const fixed: { profileId: string; changed: string[] }[] = [];
   const conflicts: { subscriptionId: string; reason: string }[] = [];
   const unlinked: string[] = [];
+  const afterDeletion: string[] = [];
   let inSync = 0;
 
   for (const sub of planSubs) {
@@ -120,7 +122,13 @@ async function run(dryRun: boolean, force = false) {
     const profile = customerId ? profilesByCustomer.get(customerId) : undefined;
     if (!profile) {
       // Stripeに顧客が居るのにDBに紐づく人が居ない。自動で作れる話ではない。
-      if (!isTerminal(sub.status)) unlinked.push(sub.id);
+      // ただし、アカウントを削除した人の契約は、請求の満了の日まで残る（予約済み：lib/account-deletion-billing.ts）。
+      // 削除の記録があるものは「知らせる」から外し、after_deletion に分けて返す（記録の無いものは今までどおり知らせる）。
+      if (!isTerminal(sub.status)) {
+        const formerUser = userIdOfSubscription(sub.metadata);
+        if (formerUser && await deletionRecorded(db, formerUser)) afterDeletion.push(sub.id);
+        else unlinked.push(sub.id);
+      }
       continue;
     }
 
@@ -201,7 +209,7 @@ async function run(dryRun: boolean, force = false) {
 
   return NextResponse.json({
     dryRun, scanned: planSubs.length, complete, inSync,
-    fixed, stopped, conflicts, unlinked,
+    fixed, stopped, conflicts, unlinked, after_deletion: afterDeletion,
     ...(stopSkipped ? { stopSkipped } : {}),
   });
 }

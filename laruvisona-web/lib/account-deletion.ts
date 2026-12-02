@@ -10,6 +10,7 @@ import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitleme
   流れ（app/api/account/delete）：
     1. 削除処理中を記録する（account_deletions.state = deleting）。
        この間、写真のアップロード・サイトの作成・公開は断る（refuseWhileDeleting）。
+    (2) 契約（Stripe）の終わりを予約する（lib/account-deletion-billing.ts。2026-12-02 に追加。請求が続く日は billing_ends_at に控える）
     2. サイトを 1 件ずつ消す。消す前に、サイトの削除（app/api/sites/[id] の DELETE）と同じ手順で、
        LARU SEO の公開先を退役させ（retire・site_deleted）、LARUbot へ site_deleted を送る。
        できなければ止める（記事ページが消えたあとも、LARU 側の旧入口が 301 し続けないように）。
@@ -23,8 +24,8 @@ import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitleme
 export const IMAGE_BUCKET = 'site-images';
 
 /* ── 方針（報告の未決事項 1〜4）。決まったら、ここ（と呼んでいる 1 か所）だけを変える ──
-   1. 契約中（最低利用期間中を含む）の削除：今は「解約が済むまで削除しない」だけを実装している（削除 API の Stripe の確認）。
-      案 a（今すぐ削除・請求は満了まで）・案 b（満了日に予約）は、請求の扱いが決まるまで作らない。
+   1. 契約中（最低利用期間中を含む）の削除：2026-12-02 に案 a に決めた（データはすぐ消す・請求は満了まで続け、満了の日に自動で解約）。
+      中身は lib/account-deletion-billing.ts（削除 API の 2 の段で Stripe に解約を予約する。以前は「解約が済むまで削除しない」409 だった）。
    2. 残すもの：この表（account_deletions）には、利用者 ID・日時・進み具合・消した写真の数・失敗の要約だけを置く。残す期間は未決（消す仕組みはまだ作らない）。
    3. 手動の契約（Stripe の ID が無いのに、契約が続いている状態）：manualContract で切り替える。
         'allow'         … 今の動き（止めない）
@@ -177,6 +178,23 @@ export async function removeUserImages(admin: SupabaseClient, userId: string): P
     removed += gone.data.length;
   }
   return { ok: false, removed };
+}
+
+/* ── 削除したあとに届く、契約（Stripe）の知らせ ──
+   削除した人の契約は、請求の満了の日まで Stripe に残る（lib/account-deletion-billing.ts）。
+   その間と満了の日に届く webhook・定期の突き合わせ（app/api/cron/subscription-sync）は、こちらに直す相手（プロフィール）が無い。 */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 契約の metadata の利用者 ID（申し込みのときに入れている：app/api/stripe/checkout の subscription_data.metadata） */
+export function userIdOfSubscription(metadata: unknown): string | null {
+  const id = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>).supabase_user_id : null;
+  return typeof id === 'string' && UUID_RE.test(id) ? id : null;
+}
+
+/** その利用者のアカウント削除の記録があるか（読めないとき・表が無いときは false） */
+export async function deletionRecorded(admin: SupabaseClient, userId: string): Promise<boolean> {
+  const { data, error } = await admin.from('account_deletions').select('user_id').eq('user_id', userId).maybeSingle();
+  return !error && !!data;
 }
 
 /** その利用者が、認証（auth.users）にもう居ないか。削除の指示が失敗したように見えても、同時に押した別の削除が先に消していることがある */

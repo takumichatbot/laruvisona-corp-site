@@ -17,6 +17,7 @@ import { commitShopCheckout } from '@/lib/shop-webhook';
 import { syncShopRefund } from '@/lib/shop-refunds';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterBillingChange, beforeBillingChange, beforeCancel } from '@/lib/publication-target-sync';
+import { deletionRecorded, userAlreadyGone, userIdOfSubscription } from '@/lib/account-deletion';
 
 const PLAN_LABEL: Record<string, string> = {
   hp: `HP単体 (¥${MONTHLY.hp.toLocaleString('ja-JP')}/月)`,
@@ -559,7 +560,18 @@ export async function POST(req: Request) {
         .update({ subscription_status: 'canceled', stripe_subscription_id: null, plan: null })
         .eq('stripe_subscription_id', sub.id).select('id');
       await revalidateOwnerSites(supabase, (canceled.data ?? []).map(r => r.id));
-      if (canceled.error || canceled.data?.length !== 1) {
+      if (canceled.error) {
+        return NextResponse.json({ error: 'Subscription cancellation could not be synchronized' }, { status: 500 });
+      }
+      if (canceled.data?.length !== 1) {
+        /* アカウントを削除した人の契約が、予約どおり満了の日に終わった（lib/account-deletion-billing.ts）。
+           プロフィールはもう無いので、直すものも知らせる相手も無い。500 にすると Stripe が何日も再送し続ける。
+           それ以外（プロフィールがあるのに当たらない等）は今までどおり 500（再送でもう一度ここから）。 */
+        const formerUser = userIdOfSubscription(sub.metadata);
+        if (!canceledProfile && formerUser && ((await deletionRecorded(supabase, formerUser)) || (await userAlreadyGone(supabase, formerUser)))) {
+          console.info('[Stripe webhook] アカウント削除済みの契約が終わりました', sub.id);
+          break;
+        }
         return NextResponse.json({ error: 'Subscription cancellation could not be synchronized' }, { status: 500 });
       }
 
