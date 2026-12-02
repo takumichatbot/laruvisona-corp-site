@@ -5,7 +5,7 @@ import { syncPublicationTarget } from '@/lib/publication-target-sync';
 import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitlement-sync';
 
 /*
-  アカウント削除（2026-12-02・保留ブランチ hold/laruhp-account-deletion）。本番には未適用（supabase/account_deletion.sql が要る）。
+  アカウント削除（2026-12-02）。必要な表（supabase/account_deletion.sql）は、2026-12-02 に本番へ適用した。
 
   流れ（app/api/account/delete）：
     1. 削除処理中を記録する（account_deletions.state = deleting）。

@@ -5,9 +5,20 @@
     "DBへ列や表を足したら、このファイルも同じ内容に更新すること。",
     "（コードがDBに無い列を読むと、PostgRESTは問い合わせ全体を失敗させる。",
     "  画面には「何も起きない」としか出ないので、目視では見つからない。）",
-    "ai_sessions は管理画面の内部テーブル。参照している列だけを記録している。"
+    "ai_sessions は管理画面の内部テーブル。参照している列だけを記録している。",
+    "2026-12-02：hp_app_push_tokens（supabase/hp_push_claim.sql）と account_deletions（supabase/account_deletion.sql）を本番へ入れたので足した。"
   ],
   "tables": {
+    "account_deletions": [
+      "completed_at",
+      "last_error",
+      "removed_images",
+      "started_at",
+      "state",
+      "step",
+      "updated_at",
+      "user_id"
+    ],
     "ai_commands": [
       "auto_approve",
       "completed_at",
@@ -90,6 +101,15 @@
       "used",
       "user_id",
       "window_start"
+    ],
+    "hp_app_push_tokens": [
+      "created_at",
+      "disabled_at",
+      "id",
+      "platform",
+      "token",
+      "updated_at",
+      "user_id"
     ],
     "hp_appointments": [
       "client_key",

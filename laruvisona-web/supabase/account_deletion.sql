@@ -1,5 +1,5 @@
 -- アカウント削除の進み具合（2026-12-02・保留ブランチ hold/laruhp-account-deletion）
--- 本番へは未適用。適用するときは、supabase/schema-snapshot.json も同時に更新する（tests/schema-drift.test.ts）。
+-- 2026-12-02 に本番（Supabase）へ適用し、supabase/schema-snapshot.json も更新した（tests/schema-drift.test.ts）。
 -- 適用の前に削除 API だけが本番へ出ても、削除は記録なしで進む（受付の停止が効かないだけ。lib/account-deletion.ts）。
 --
 -- 削除は「削除処理中の記録 → 新しいアップロード・サイトの作成・公開を止める → サイトを 1 件ずつ（外部の後始末のあと）消す
