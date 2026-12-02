@@ -182,6 +182,16 @@ function uiNodes() {
 }
 const tapNode = (n) => adb('shell', 'input', 'tap', String(Math.round((n.box.x1 + n.box.x2) / 2)), String(Math.round((n.box.y1 + n.box.y2) / 2)));
 
+/* 写真：隔離先の置き場所（ゲートウェイの /storage/v1 の代わり）から、その写真が実際に取れるか。
+   Android のエミュレーターは、置き場所の URL（Mac の 127.0.0.1）に届かないので画面では表示されない（隔離環境の制約。本番の URL では起きない想定・未確認） */
+async function checkStored(src) {
+  try {
+    const u = new URL(src); const r = await fetch(`${GW}${u.pathname}`);
+    const b = Buffer.from(await r.arrayBuffer());
+    check('写真：アップロードした物が置き場所から取れる（JPEG）', r.status === 200 && b.length > 1000 && b[0] === 0xff && b[1] === 0xd8, { status: r.status, bytes: b.length, type: r.headers.get('content-type') });
+  } catch (e) { check('写真：アップロードした物が置き場所から取れる（JPEG）', false, String(e)); }
+}
+
 /* ── 通し ── */
 const step = async (name, fn) => { try { await fn(); } catch (e) { check(`${name}：途中で止まった`, false, String(e.message).split('\n')[0]); await dev.shot(`stopped-${name.replace(/[^\w-]+/g, '_').slice(0, 40)}`); } };
 const TXT1 = `ネイティブで直した文章（${PLATFORM}）`, TXT2 = `ネイティブの二回目（${PLATFORM}）`;
@@ -232,13 +242,18 @@ await step('保存', async () => {
 
 if (PLATFORM === 'android') await step('キーボード', async () => {
   await cmd('scrollTo', { sel: '[data-field="b-about:text"]' }); await sleep(500);
-  const n = uiNodes().find((x) => x.class === 'android.widget.EditText' && x.text === TXT1);
-  if (!n) return check('キーボード：入力欄を見つけられない（uiautomator）', false, 'EditText なし');
-  tapNode(n); await sleep(1500);
+  // 入力欄の位置：画面の中の位置（CSS px × 端末の倍率）に、WebView の位置を足して、指で押すのと同じ操作（input tap）をする
+  const r0 = await cmd('rect', { sel: '[data-field="b-about:text"]' });
+  const wv = uiNodes().find((x) => x.class === 'android.webkit.WebView' && x.box);
+  const x = Math.round((wv?.box.x1 ?? 0) + ((r0.left + r0.right) / 2) * r0.dpr), y = Math.round((wv?.box.y1 ?? 0) + ((r0.top + r0.bottom) / 2) * r0.dpr);
+  log(`  入力欄を押す位置：(${x}, ${y})（WebView ${wv ? JSON.stringify(wv.box) : 'の位置は取れず 0 とした'}）`);
+  adb('shell', 'input', 'tap', String(x), String(y)); await sleep(1500);
   const r = await cmd('rect', { sel: '[data-field="b-about:text"]' });
   const act = await cmd('active');
+  const ime = /mInputShown=true|isInputViewShown=true/.test(shOk(ADB, ['-s', SERIAL, 'shell', 'dumpsys', 'input_method']).out);   // OS 側でキーボードが出ているか
+  const shrunk = r.innerHeight < r0.innerHeight - 100 || (r.vvHeight ?? 0) < (r0.vvHeight ?? 0) - 100;            // 画面の高さがキーボードの分だけ減ったか
   await dev.shot('04-keyboard');
-  check('キーボード：入力欄を押すとキーボードが出て、入力欄はキーボードに隠れない', act?.field === 'b-about:text' && r.vvHeight !== null && r.bottom <= r.vvHeight + 1 && r.vvHeight < r.innerHeight + 1, { r, act });
+  check('キーボード：入力欄を押すとキーボードが出て、入力欄はキーボードに隠れない', act?.field === 'b-about:text' && ime && shrunk && r.vvHeight !== null && r.top >= (r.vvTop ?? 0) - 1 && r.bottom <= (r.vvTop ?? 0) + r.vvHeight + 1, { before: r0, after: r, act, ime });
   adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE'); await sleep(500);
 }); else if (!ASSIST) manual('キーボード（iOS）', 'iOS シミュレーターでは、入力欄を指で押したときだけキーボードが出る。画面操作で確かめる');
 
@@ -344,6 +359,7 @@ if (PLATFORM === 'android') await step('写真', async () => {
   const src = await cmd('attr', { sel: '[data-block="b-hero"] img', name: 'src' });
   await dev.shot('11-photo');
   check('写真：OS の写真選択で選んだ写真が、既存の API でアップロードされて編集に入る', /\/storage\/v1\/object\/public\/site-images\//.test(src || ''), src);
+  await checkStored(src);
 }); else if (!ASSIST) manual('写真（iOS）', 'iOS の写真選択（PHPicker）は OS の画面で、指で選ぶ必要がある。画面操作で確かめる');
 
 await step('ログアウト', async () => {
@@ -405,8 +421,9 @@ if (ASSIST) {
     status('WAITING photo：写真の選択の画面で、写真を 1 枚選んでください');
     if (!await until(async () => (await cmd('count', { sel: '[data-block="b-hero"] img' })) > 0, WAIT)) return check('写真（iOS）：写真が選ばれない（時間切れ）', false);
     const src = await cmd('attr', { sel: '[data-block="b-hero"] img', name: 'src' });
-    await dev.shot('a2-photo');
+    await sleep(1500); await dev.shot('a2-photo');
     check('写真（iOS）：OS の写真選択（PHPicker）で選んだ写真が、既存の API でアップロードされて編集に入る', /\/storage\/v1\/object\/public\/site-images\//.test(src || ''), src);
+    await checkStored(src);
   });
   await step('通知（iOS）', async () => {
     await cmd('click', { sel: '[data-testid="back"]' }).catch(() => {});
