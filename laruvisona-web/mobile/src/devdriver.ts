@@ -54,7 +54,14 @@ async function run(c: Cmd): Promise<unknown> {
     case 'safeArea': {
       const bar = q('header.bar');
       const cs = bar ? getComputedStyle(bar) : null;
-      return { headerPaddingTop: cs?.paddingTop ?? null, headerTop: bar?.getBoundingClientRect().top ?? null };
+      // OS が返す安全領域（ステータスバー・ノッチ・Dynamic Island の高さ）を測る
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+      document.body.append(probe);
+      const ps = getComputedStyle(probe);
+      const inset = { top: parseFloat(ps.paddingTop) || 0, bottom: parseFloat(ps.paddingBottom) || 0 };
+      probe.remove();
+      return { headerPaddingTop: cs?.paddingTop ?? null, headerTop: bar?.getBoundingClientRect().top ?? null, inset, innerWidth, innerHeight };
     }
     case 'active': { const a = document.activeElement as HTMLElement | null; return a ? { tag: a.tagName, field: a.getAttribute('data-field'), id: a.id } : null; }
     case 'scrollTo': must(sel).scrollIntoView({ block: 'center' }); return true;

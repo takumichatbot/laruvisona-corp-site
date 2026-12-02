@@ -216,7 +216,8 @@ await step('起動', async () => {
   await wait('#email');
   await dev.shot('01-login');
   const sa = await cmd('safeArea');
-  log(`  安全領域：header の上の余白 ${sa.headerPaddingTop}・位置 ${sa.headerTop}`);
+  log(`  安全領域：OS の上 ${sa.inset?.top}px・下 ${sa.inset?.bottom}px／見出しの上の余白 ${sa.headerPaddingTop}・位置 ${sa.headerTop}（画面 ${sa.innerWidth}×${sa.innerHeight}）`);
+  check('安全領域：見出しの文字が、ステータスバー・ノッチ・Dynamic Island の下から始まる', sa.headerTop === 0 && parseFloat(sa.headerPaddingTop) >= (sa.inset?.top ?? 0), sa);
   check('起動：ログイン画面（前の利用者に戻っていない）', true);
 });
 

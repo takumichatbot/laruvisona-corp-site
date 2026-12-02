@@ -21,6 +21,8 @@ must(!exists('android/app/src/release'), 'android/app/src/release がある（�
 // iOS：Release は Info.plist（ATS の例外なし）。Debug だけ Info-Debug.plist
 const plist = read('ios/App/App/Info.plist');
 must(!/NSAppTransportSecurity|NSAllowsArbitraryLoads|NSAllowsLocalNetworking/.test(plist), 'iOS の Info.plist（Release）に ATS の例外がある');
+// iOS：OS が出す画面（写真の選択のメニュー等）を日本語で出す（アプリの画面は日本語だけ）
+must(/<key>CFBundleLocalizations<\/key>\s*<array>[\s\S]*?<string>ja<\/string>/.test(plist), 'iOS の Info.plist に CFBundleLocalizations（ja）がない（写真の選択のメニュー等が英語になる）');
 const pbx = read('ios/App/App.xcodeproj/project.pbxproj');
 const rel = pbx.slice(pbx.indexOf('/* Release */ = {', pbx.indexOf('504EC3181FED79650016851F')), pbx.indexOf('name = Release;', pbx.indexOf('504EC3181FED79650016851F /* Release */ = {')));
 must(/INFOPLIST_FILE = App\/Info\.plist;/.test(rel), 'iOS の Release 構成が App/Info.plist を使っていない');
@@ -36,9 +38,13 @@ if (process.argv.includes('--synced')) {
   must(info.target === 'release', `dist が release でビルドされていない（${info.target}）`);
   const html = read('dist/index.html');
   must(!LOCAL.test(html), 'dist/index.html（CSP 等）に手元のアドレスや http がある');
+  // 画面のコード：手元への接続先（http・ws の URL）が無いこと。ライブラリが持つ既定値は、設定で上書きされ、CSP でも接続できないので除く
+  //   http://localhost:9999 … supabase-js（gotrue-js）の既定の認証の URL。VITE_SUPABASE_URL で必ず上書きする（未設定ならビルドが止まる）
+  const LIBRARY_DEFAULTS = new Set(['http://localhost:9999']);
   for (const p of fs.readdirSync(path.join(root, 'dist/assets'))) {
     const body = read(`dist/assets/${p}`);
-    must(!/(127\.0\.0\.1|10\.0\.2\.2|localhost:\d)/.test(body), `dist/assets/${p} に手元のアドレスがある`);
+    const local = [...body.matchAll(/(?:https?|wss?):\/\/(?:127\.0\.0\.1|10\.0\.2\.2|localhost|\[::1\])(?::\d+)?/g)].map((m) => m[0]).filter((u) => !LIBRARY_DEFAULTS.has(u));
+    must(local.length === 0, `dist/assets/${p} に手元への接続先がある（${[...new Set(local)].join('、')}）`);
     must(!/startDevDriver|\/next\?session=|session\.inSecureStore/.test(body), `dist/assets/${p} に検証専用の操作口（devdriver）が入っている`);
   }
   must(!info.devDriver, 'dist の build-info に devDriver がある（release に検証専用の操作口を入れない）');

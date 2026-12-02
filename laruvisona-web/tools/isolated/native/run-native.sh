@@ -51,23 +51,28 @@ ios_build() {
 }
 
 ios_device() {
-  # 検証専用のシミュレーター（LARUHP-Native-Check）を使う。利用者が普段使うシミュレーター（写真・通知の許可など）には入れない。
-  # 無ければ、入っている iOS のうち新しいもので、iPhone（Pro があれば Pro）を 1 台作る（費用なし・同意なし。消すときは simctl delete）
-  local name=LARUHP-Native-Check
+  # 検証専用のシミュレーター（LARUHP-Native-Check-<機種>）を使う。利用者が普段使うシミュレーター（写真・通知の許可など）には入れない。
+  # 機種：入っている iOS のうち新しいもので、番号のいちばん大きい iPhone の Pro（Dynamic Island の機種）。無ければ番号のいちばん大きい iPhone。
+  # 無ければ 1 台作る（費用なし・同意なし。消すときは xcrun simctl delete <名前>）。機種は LARUHP_IOS_DEVICE_TYPE で指定もできる
+  local pick; pick="$(xcrun simctl list runtimes -j | LARUHP_IOS_DEVICE_TYPE="${LARUHP_IOS_DEVICE_TYPE:-}" node -e '
+    const r = JSON.parse(require("fs").readFileSync(0, "utf8")).runtimes.filter((x) => x.isAvailable && (x.platform === "iOS" || /^iOS/.test(x.name)));
+    r.sort((a, b) => a.version.localeCompare(b.version, "en", { numeric: true }));
+    const rt = r.pop(); if (!rt) process.exit(1);
+    const num = (t) => Number((t.name.match(/^iPhone (\d+)/) || [0, 0])[1]);
+    const phones = (rt.supportedDeviceTypes || []).filter((t) => /^iPhone \d+/.test(t.name)).sort((a, b) => num(a) - num(b));
+    const want = process.env.LARUHP_IOS_DEVICE_TYPE;
+    const t = (want && phones.find((x) => x.name === want || x.identifier === want)) || phones.filter((x) => / Pro$/.test(x.name)).pop() || phones.pop();
+    if (!t) process.exit(1);
+    console.log([t.identifier, rt.identifier, t.name.replace(/\s+/g, "-")].join(" "));')"
+  [ -n "$pick" ] || { say "iOS：使える iOS のランタイム・iPhone の種類がありません（新しく取りに行きません）"; return 1; }
+  set -- $pick
+  local name="LARUHP-Native-Check-$3"
   IOS_UDID="$(xcrun simctl list devices available -j | node -e '
     const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
     for (const list of Object.values(d)) for (const x of list) if (x.name === process.argv[1]) { console.log(x.udid); process.exit(0); }' "$name")"
   if [ -z "$IOS_UDID" ]; then
-    local pick; pick="$(xcrun simctl list runtimes -j | node -e '
-      const r = JSON.parse(require("fs").readFileSync(0, "utf8")).runtimes.filter((x) => x.isAvailable && (x.platform === "iOS" || /^iOS/.test(x.name)));
-      r.sort((a, b) => a.version.localeCompare(b.version, "en", { numeric: true }));
-      const rt = r.pop(); if (!rt) process.exit(1);
-      const types = (rt.supportedDeviceTypes || []).filter((t) => /^iPhone/.test(t.name));
-      const t = types.filter((x) => / Pro$/.test(x.name)).pop() || types.pop(); if (!t) process.exit(1);
-      console.log(t.identifier + " " + rt.identifier);')"
-    [ -n "$pick" ] || { say "iOS：使える iOS のランタイム・iPhone の種類がありません（新しく取りに行きません）"; return 1; }
-    IOS_UDID="$(xcrun simctl create "$name" ${pick})" || { say "iOS：検証専用のシミュレーターを作れません"; return 1; }
-    say "iOS：検証専用のシミュレーターを作りました（${name}・${pick}）"
+    IOS_UDID="$(xcrun simctl create "$name" "$1" "$2")" || { say "iOS：検証専用のシミュレーターを作れません"; return 1; }
+    say "iOS：検証専用のシミュレーターを作りました（${name}・$2）"
   fi
   xcrun simctl list devices | grep "$IOS_UDID" | head -1 | sed 's/^ */iOS：シミュレーター /' | tee -a "$OUT/run-native.log"
   xcrun simctl boot "$IOS_UDID" 2>/dev/null || true
