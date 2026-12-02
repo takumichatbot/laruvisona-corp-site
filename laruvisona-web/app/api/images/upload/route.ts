@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { claimBuilderUsage, requireBuilderAccess } from '@/lib/ai-access';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
+import { IMAGE_BUCKET, refuseWhileDeleting } from '@/lib/account-deletion';
 
 function getAdminStorage() {
   return createAdminClient(
@@ -19,6 +20,9 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const denied = await requireBuilderAccess(supabase, user.id);
   if (denied) return denied;
+  // アカウントの削除中は受け付けない（消している写真の置き場所に、新しい写真を置かせない。lib/account-deletion.ts）
+  const deleting = await refuseWhileDeleting(getAdminStorage(), user.id, '写真を追加');
+  if (deleting) return deleting;
 
   // multipart を全部読み込む前に、宣言サイズで打ち切る。
   // file.size を見るのは formData() のあと＝すでにメモリに載せたあとなので、
@@ -89,6 +93,15 @@ export async function POST(req: Request) {
 
   if (error) {
     return NextResponse.json({ error: safeErrorMessage(error, '処理できませんでした') }, { status: 500 });
+  }
+
+  // 置いている間に削除が始まっていた（または終わっていた）ら、置いた写真を消して断る。
+  // 削除の片付け（写真の削除・最後の片付け）と入れ違いになって、写真だけが残るのを防ぐ（lib/account-deletion.ts）
+  const late = await refuseWhileDeleting(admin, user.id, '写真を追加');
+  if (late) {
+    const undo = await admin.storage.from(IMAGE_BUCKET).remove([path]);
+    if (undo.error || !undo.data?.length) console.error('[account-delete] 削除中に置かれた写真を消せませんでした（運用で片付ける）', path);
+    return late;
   }
 
   const { data: { publicUrl } } = admin.storage

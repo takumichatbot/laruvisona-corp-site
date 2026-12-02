@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { billingPortalMode } from '@/lib/billing-portal-mode';
+import { deletionState, manualContractBlock } from '@/lib/account-deletion';
 
 /**
  * 自分の契約の状態（読むだけ）。2026-11-08・ストアアプリ試作
@@ -24,6 +25,10 @@ export async function GET() {
   const { cancelableFrom } = billingPortalMode({ contract_starts_at: p?.contract_starts_at, subscription_status: status });
   // 削除の前にいること（Stripe の契約が終わっていない見込み）。最終判定は削除 API
   const cancelFirst = billedByCard && !!status && !['canceled', 'inactive', 'incomplete_expired'].includes(status);
+  // 手動の契約（方針は未決。lib/account-deletion.ts の DELETION_POLICY。今は止めない）
+  const manual = !cancelFirst && !!manualContractBlock(p);
+  // 削除が途中で止まっているか（もう一度押すと続きから進む。lib/account-deletion.ts）
+  const del = await deletionState(createServiceClient(), user.id);
   return NextResponse.json({
     email: user.email ?? null,
     plan: p?.plan ?? null,
@@ -31,6 +36,10 @@ export async function GET() {
     contract_ends_at: p?.contract_ends_at ?? null,
     billed_by_card: billedByCard,
     cancelable_from: cancelableFrom,
-    deletion: cancelFirst ? { blocked: true, reason: cancelableFrom ? 'minimum_term' : 'active_subscription' } : { blocked: false, reason: null },
+    deletion: {
+      ...(cancelFirst ? { blocked: true, reason: cancelableFrom ? 'minimum_term' : 'active_subscription' }
+        : manual ? { blocked: true, reason: 'manual_contract' } : { blocked: false, reason: null }),
+      in_progress: del.ok && del.state === 'deleting',
+    },
   });
 }

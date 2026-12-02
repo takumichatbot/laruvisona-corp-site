@@ -25,6 +25,9 @@ function proxy(req, res, port, p) {
 }
 // 本物の Supabase の入口と同じく、どのオリジンからも呼べる（cookie は使わない）
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info, x-supabase-api-version, prefer, range, accept-profile, content-profile', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'access-control-expose-headers': 'content-range, x-total-count' };
+// 試験用の失敗の注入（この隔離環境だけ）：<状態の置き場所>/faults.json があれば、そのとおりに失敗・遅延させる
+//   { "storage_list_fail": true, "storage_remove_fail": true, "storage_upload_delay_ms": 3000 }
+function faults() { try { return JSON.parse(fs.readFileSync(path.join(SB, 'faults.json'), 'utf8')); } catch { return {}; } }
 http.createServer((req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
   const orig = res.writeHead.bind(res);
@@ -45,6 +48,8 @@ http.createServer((req, res) => {
     const who = jwtSub(req.headers.authorization);
     if (!who || who.role !== 'service_role') { res.writeHead(403, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'forbidden' })); }
     const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => {
+      const f = faults();
+      if ((lst && f.storage_list_fail) || (rmv && f.storage_remove_fail)) { res.writeHead(500, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'injected_failure' })); }
       const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
       const bucket = (lst || rmv)[1];
       if (lst) {
@@ -69,13 +74,13 @@ http.createServer((req, res) => {
   if (up && (req.method === 'POST' || req.method === 'PUT')) {
     const who = jwtSub(req.headers.authorization);
     if (!who || who.invalid || who.expired) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'unauthorized' })); }
-    const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => {
+    const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => setTimeout(() => {
       const f = path.join(STORE, up[1], decodeURIComponent(up[2]));
       if (!f.startsWith(STORE)) { res.writeHead(400); return res.end(); }
       fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.concat(chunks));
       fs.appendFileSync(LOG, JSON.stringify({ at: new Date().toISOString(), bucket: up[1], key: decodeURIComponent(up[2]), sub: who.sub, role: who.role, bytes: Buffer.concat(chunks).length, type: req.headers['content-type'] }) + '\n');
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ Key: `${up[1]}/${decodeURIComponent(up[2])}`, Id: crypto.randomUUID() }));
-    });
+    }, Number(faults().storage_upload_delay_ms) || 0));
     return;
   }
   res.writeHead(404, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'not_found' }));

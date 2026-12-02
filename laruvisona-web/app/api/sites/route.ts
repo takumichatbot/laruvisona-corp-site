@@ -8,6 +8,7 @@ import { isSeoPlan, initialSeoKeywords, startLarubotAutopilot } from '@/lib/laru
 import { alertLarubotFailure } from '@/lib/larubot-alert';
 import { entitlementChange, syncSiteEntitlement } from '@/lib/hp-entitlement-sync';
 import { readSiteCreate } from '@/lib/site-write-contract';
+import { refuseWhileDeleting } from '@/lib/account-deletion';
 
 // GET /api/sites — list user's sites
 export async function GET() {
@@ -30,6 +31,9 @@ export async function POST(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // アカウントの削除中は作らない（作ったサイトが、外部の後始末をせずに消えるのを防ぐ。lib/account-deletion.ts）
+  const deleting = await refuseWhileDeleting(createServiceClient(), user.id, 'サイトを作成');
+  if (deleting) return deleting;
 
   // Plan limit check
   const { data: profile, error: profileError } = await supabase

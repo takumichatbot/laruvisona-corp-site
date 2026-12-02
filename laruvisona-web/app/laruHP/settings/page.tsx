@@ -210,10 +210,12 @@ export default function SettingsPage() {
     setDeleteLoading(true);
     const res = await fetch('/api/account/delete', { method: 'DELETE' });
     if (res.ok) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'local' });
       router.push('/laruHP');
     } else {
-      setDeleteMsg('削除に失敗しました。サポートにお問い合わせください。');
+      // 解約が先（409）・途中で止まった（503。もう一度押すと続きから）などは、サーバーの説明をそのまま出す
+      const body = await res.json().catch(() => ({} as { message?: string }));
+      setDeleteMsg(body.message || '削除に失敗しました。サポートにお問い合わせください。');
       setDeleteLoading(false);
     }
   };

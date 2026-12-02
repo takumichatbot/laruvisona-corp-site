@@ -181,6 +181,8 @@ cmd_setup() {
     "$PSQL" -h 127.0.0.1 -p $PG_PORT -U postgres -d laru -v ON_ERROR_STOP=1 -qf "$HERE/sql/20_public_schema.sql"
   fi
   "$PSQL" -h 127.0.0.1 -p $PG_PORT -U postgres -d laru -v ON_ERROR_STOP=1 -qf "$APP/supabase/hp_push_claim.sql"
+  # アカウント削除の進み具合（保留ブランチ hold/laruhp-account-deletion にだけある）
+  [ -f "$APP/supabase/account_deletion.sql" ] && "$PSQL" -h 127.0.0.1 -p $PG_PORT -U postgres -d laru -v ON_ERROR_STOP=1 -qf "$APP/supabase/account_deletion.sql"
   "$PSQL" -h 127.0.0.1 -p $PG_PORT -U postgres -d laru -v ON_ERROR_STOP=1 -qf "$APP/tests/http/isolated/faults.sql" 2>/dev/null
   "$PSQL" -h 127.0.0.1 -p $PG_PORT -U postgres -d laru -qc "NOTIFY pgrst, 'reload schema'"
   # shellcheck disable=SC1091

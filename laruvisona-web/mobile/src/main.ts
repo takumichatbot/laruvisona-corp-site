@@ -22,6 +22,7 @@ import { routeFromUrl, type AppRoute } from './routes';
 import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './drafts';
 import { pushAfterLogin, pushBeforeLogout, pushEnable, pushStatus, onPushTap } from './push';
 import { CONFIG } from './config';
+import { appStore } from './store';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
 type Meta = { seo: SEOSettings; settings: SiteSettings; industry?: string; slug?: string };
@@ -602,7 +603,7 @@ async function accountScreen() {
   try { st = await api('/api/account/status'); } catch (e) { if (live(t)) handleError(e, accountScreen, t); return; }
   if (!live(t)) return;
   const status = (st.subscription_status as string | null) ?? null;
-  const del = (st.deletion || {}) as { blocked?: boolean; reason?: string | null };
+  const del = (st.deletion || {}) as { blocked?: boolean; reason?: string | null; in_progress?: boolean };
   const cancelableFrom = ymd(st.cancelable_from as string | null);
   const rows = h('dl', { class: 'kv', 'data-testid': 'contract' },
     h('dt', { text: 'ログイン中' }), h('dd', { text: String(st.email ?? account?.email ?? '') }),
@@ -643,11 +644,33 @@ function supportButton(label: string) {
   return h('button', { type: 'button', class: 'link', 'data-testid': 'support', onClick: () => { location.href = 'mailto:info@laruvisona.jp?subject=' + encodeURIComponent('LARU HP アプリからのお問い合わせ'); } }, label);
 }
 
-function deleteScreen(del: { blocked?: boolean; reason?: string | null }) {
-  begin();
+function deleteScreen(del: { blocked?: boolean; reason?: string | null; in_progress?: boolean }) {
+  const t = begin();
+  const who = account?.id ?? null;
   const blocked = !!del.blocked;
-  const confirm = h('input', { id: 'delete-confirm', type: 'text', autocomplete: 'off', placeholder: '「削除する」と入力', disabled: blocked || undefined });
-  const final = h('button', { type: 'button', class: 'primary danger', 'data-testid': 'delete-final', disabled: true }, 'アカウントを削除する（試作：押せません）');
+  const confirm = h('input', { id: 'delete-confirm', type: 'text', autocomplete: 'off', placeholder: '「削除する」と入力', disabled: blocked || undefined }) as HTMLInputElement;
+  const progress = h('p', { class: 'note info', role: 'status', 'data-testid': 'delete-status', hidden: !del.in_progress || undefined,
+    text: del.in_progress ? '前回、削除が途中で止まっています。もう一度「アカウントを削除する」を押すと、続きから進みます。' : '' });
+  const say = (text: string, kind: 'info' | 'error') => { progress.textContent = text; progress.className = `note ${kind}`; progress.hidden = false; };
+  const final = h('button', { type: 'button', class: 'primary danger', 'data-testid': 'delete-final', disabled: true,
+    onClick: async () => {
+      if (!live(t) || !who || blocked || confirm.value !== '削除する') return;
+      final.setAttribute('disabled', '');
+      say('アカウントを削除しています…（サイト → 写真 → アカウントの順に消します）', 'info');
+      try {
+        await api('/api/account/delete', { method: 'DELETE' });
+      } catch (e) {
+        if (!live(t)) return;
+        // 解約が先（409）・途中で止まった（503。もう一度押すと続きから）：サーバーの説明をそのまま出す
+        say(e instanceof Error ? e.message : '削除できませんでした。時間をおいてもう一度お試しください。', 'error');
+        final.removeAttribute('disabled');
+        return;
+      }
+      // 削除できた：この端末に残る、この人の控え・通知の登録・ログインの情報を消す
+      await forgetAccountOnDevice(who);
+      loginScreen('アカウントを削除しました。この端末に残っていた控え・通知の登録・ログインの情報も消しました。');
+    } }, 'アカウントを削除する');
+  confirm.addEventListener('input', () => { if (!blocked && confirm.value === '削除する') final.removeAttribute('disabled'); else final.setAttribute('disabled', ''); });
   screen('アカウントの削除',
     h('p', { class: 'lead', text: '削除すると、次のものが消えます。元に戻せません。' }),
     h('ul', { 'data-testid': 'delete-scope' },
@@ -662,12 +685,28 @@ function deleteScreen(del: { blocked?: boolean; reason?: string | null }) {
     blocked
       ? note(del.reason === 'minimum_term'
         ? '今は契約中（最低利用期間中）のため、このままでは削除できません。削除の前に解約が必要です。期間中に削除をご希望の場合は、お問い合わせください。'
-        : '今は契約中のため、このままでは削除できません。先に解約を済ませてから、もう一度この画面で削除してください。', 'warn', 'delete-blocked')
+        : del.reason === 'manual_contract'
+          ? 'ご契約の扱いを担当者が確かめてから削除します。お手数ですが、お問い合わせください。'
+          : '今は契約中のため、このままでは削除できません。先に解約を済ませてから、もう一度この画面で削除してください。', 'warn', 'delete-blocked')
       : note('「削除する」と入力すると、削除のボタンが押せるようになります。', 'info', 'delete-ready'),
     blocked ? supportButton('削除・解約について問い合わせる') : null,
-    h('label', { for: 'delete-confirm', text: '確認' }), confirm, final,
-    h('p', { class: 'hint', text: '試作のため、削除は行いません（本番では、ここで削除し、完了をお知らせします）。' }),
+    h('label', { for: 'delete-confirm', text: '確認' }), confirm, final, progress,
     h('button', { type: 'button', class: 'secondary', onClick: accountScreen }, '戻る'));
+}
+
+/** 削除したアカウントの物を、この端末から消す（控え・通知の登録・ログインの情報）。ほかのアカウントの控えは消さない */
+async function forgetAccountOnDevice(who: string) {
+  begin();
+  site = null; lastPhoto = null; uploading = null;
+  for (const k of [...memoryDrafts.keys()]) if (k.startsWith(`${who}:`)) memoryDrafts.delete(k);
+  try {
+    for (const k of await appStore.keys()) {
+      if (k.startsWith(`laruhp.app.draft:${who}:`) || k === `laruhp.app.push.optin:${who}`) await appStore.remove(k).catch(() => undefined);
+    }
+    await appStore.remove('laruhp.app.push.token').catch(() => undefined);   // サーバー側の登録は、利用者の削除で消えている（外部キー）
+  } catch { /* 消せなくても、ログインの情報は次で消す */ }
+  await signOutThisDevice();
+  account = null;
 }
 
 function handleError(e: unknown, retry: () => void, t?: Ticket) {

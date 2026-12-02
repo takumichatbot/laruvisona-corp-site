@@ -13,6 +13,7 @@ import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
 import { registerWhenReady, syncPublicationTarget } from '@/lib/publication-target-sync';
 import { siteContentVersion, readExpectedVersion } from '@/lib/site-version';
 import { readContactBody } from '@/lib/contact-contract';
+import { refuseWhileDeleting } from '@/lib/account-deletion';
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const supabase = await createClient();
@@ -20,6 +21,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id } = await params;
+
+  // アカウントの削除中は公開しない（消している途中のサイトを、新しく公開させない。lib/account-deletion.ts）
+  const deleting = await refuseWhileDeleting(createServiceClient(), user.id, '公開');
+  if (deleting) return deleting;
 
   /* 画面が確かめた版（lib/site-version.ts）。送られたときは、その版の中身だけを公開する。
      確かめたあとに別の画面・端末で保存された内容を、この公開で出さない（2026-11-08）。
