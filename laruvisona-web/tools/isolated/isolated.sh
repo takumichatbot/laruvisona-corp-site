@@ -157,6 +157,9 @@ cmd_setup() {
   [ -n "$sha" ] || die "setup --sha <コミット> で、検証するコミットを指定してください"
   git -C "$REPO" cat-file -e "$sha^{commit}" 2>/dev/null || die "コミット $sha がこのリポジトリにありません（bundle を取り込んでから）"
   mkdir -p "$STATE" "$LOG"; chmod 700 "$STATE"
+  # root で動かす検証用コンテナだけ：動いている PostgreSQL（postgres ユーザー）が、置き場所の中のデータへ入れるままにする（pgsrv と同じ）。
+  # 700 に戻すと、起動したままの PostgreSQL が自分のデータの場所を確かめられず、止まる（2026-12-02 に起きた）
+  if [ "$(id -u)" = 0 ]; then chmod 755 "$STATE"; fi
   echo "$sha" > "$STATE/expected-sha"
   if [ -e "$WT" ]; then
     # 作業用の worktree を、検証するコミットへ進める（この隔離環境専用の作業コピー。cap sync 等が書き換えた生成物は捨ててよい）

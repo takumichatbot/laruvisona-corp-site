@@ -396,6 +396,46 @@ await step('ログアウト', async () => {
   check('ログアウト：この端末だけ終え、安全な保存先からも消える', /ログアウトしました/.test(msg || '') && inSecure === false, { msg, inSecure, os: osStorageReport() });
 });
 
+// アカウント削除（保留ブランチ hold/laruhp-account-deletion）：削除してよい使い捨ての利用者で通す（種の A・B・G は使わない）。
+// サイトと、この端末の控えを作ってから、アプリの画面で削除する。アプリの出どころ（capacitor://localhost・https://localhost）から DELETE が通ることも確かめる
+await step('アカウント削除', async () => {
+  const run = Date.now().toString(36);
+  const email = `del-native-${PLATFORM}-${run}@local.test`, password = `Local-Pass-del-${run}`;
+  const H = { apikey: keys.SB_SERVICE_KEY, Authorization: `Bearer ${keys.SB_SERVICE_KEY}`, 'Content-Type': 'application/json' };
+  const u = await (await fetch(`${GW}/auth/v1/admin/users`, { method: 'POST', headers: H, body: JSON.stringify({ email, password, email_confirm: true }) })).json();
+  if (!u.id) throw Error('使い捨ての利用者を作れませんでした');
+  await rest('profiles', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ id: u.id, subscription_status: 'active', plan: 'hp-bot', features: { builder: true, publish: true } }) });
+  const siteId = globalThis.crypto.randomUUID();
+  await rest('sites', { method: 'POST', body: JSON.stringify({ id: siteId, user_id: u.id, name: '削除の試験', slug: `del-native-${PLATFORM}-${run}`, industry: 'construction', settings_json: {}, blocks_json: BASE('消える前の文章') }) });
+  await cmd('fill', { sel: '#email', value: email }); await cmd('fill', { sel: '#password', value: password });
+  await cmd('click', { sel: 'form button[type=submit]' });
+  await wait(`[data-site="${siteId}"]`, 30000);
+  await cmd('click', { sel: `[data-site="${siteId}"]` }); await wait('[data-testid="save-status"]');
+  await cmd('fill', { sel: '[data-field="b-about:text"]', value: '保存していない変更（削除の前）' });
+  let before = [];
+  for (let i = 0; i < 30; i++) { before = await cmd('prefs.keys'); if (before.includes(`laruhp.app.draft:${u.id}:${siteId}`)) break; await sleep(200); }
+  const others = before.filter((k) => k.startsWith('laruhp.app.draft:') && !k.includes(u.id));   // A の控え（この通しで作った）は残るはず
+  await cmd('click', { sel: '[data-testid="back"]' }); await wait('[data-testid="account-open"]', 20000);
+  await cmd('click', { sel: '[data-testid="account-open"]' }); await wait('[data-testid="delete-start"]', 20000);
+  await cmd('click', { sel: '[data-testid="delete-start"]' }); await wait('[data-testid="delete-ready"]');
+  await cmd('fill', { sel: '#delete-confirm', value: '削除する' });
+  const enabled = (await cmd('disabled', { sel: '[data-testid="delete-final"]' })) === false;
+  await dev.shot('12b-delete');
+  await cmd('click', { sel: '[data-testid="delete-final"]' });
+  await wait('[data-testid="login-message"]', 30000);
+  const msg = await cmd('text', { sel: '[data-testid="login-message"]' });
+  const after = await cmd('prefs.keys');
+  const inSecure = await cmd('session.inSecureStore');
+  await dev.shot('12c-deleted');
+  check('アカウント削除：アプリの画面から削除でき、ログイン画面に戻る（アプリの出どころから DELETE が通る）', enabled && /アカウントを削除しました/.test(msg || ''), { enabled, msg });
+  check(`アカウント削除：この端末から、その人の控えと${PLATFORM === 'ios' ? ' Keychain の' : PLATFORM === 'android' ? ' Keystore の' : ''}ログインの情報を消し、ほかのアカウントの控えは残す`,
+    before.includes(`laruhp.app.draft:${u.id}:${siteId}`) && !after.some((k) => k.includes(u.id)) && inSecure === false && others.length >= 1 && others.every((k) => after.includes(k)),
+    { before, after, inSecure, os: osStorageReport() });
+  const gone = (await fetch(`${GW}/auth/v1/admin/users/${u.id}`, { headers: H })).status === 404;
+  const siteLeft = await rest(`sites?id=eq.${siteId}&select=id`);
+  check('アカウント削除：サーバーに利用者・サイトが残らない', gone && Array.isArray(siteLeft) && siteLeft.length === 0, { gone, siteLeft });
+});
+
 await step('入れ直し', async () => {
   await cmd('fill', { sel: '#email', value: A[0] }); await cmd('fill', { sel: '#password', value: A[1] });
   await cmd('click', { sel: 'form button[type=submit]' });
