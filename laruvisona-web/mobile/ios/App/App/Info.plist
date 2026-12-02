@@ -71,6 +71,6 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>この操作では写真を保存しません。</string>
 	<key>NSCameraUsageDescription</key>
-	<string>この版ではカメラを使いません。</string>
+	<string>サイトに載せる写真を、その場で撮るときに使います（写真を選ぶ画面で「写真を撮る」を選んだときだけ）。</string>
 </dict>
 </plist>

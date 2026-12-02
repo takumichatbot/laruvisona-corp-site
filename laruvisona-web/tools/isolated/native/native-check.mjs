@@ -180,6 +180,7 @@ function uiNodes() {
     return { ...a, box: b ? { x1: +b[1], y1: +b[2], x2: +b[3], y2: +b[4] } : null };
   });
 }
+const imeShown = () => /mInputShown=true|isInputViewShown=true/.test(shOk(ADB, ['-s', SERIAL, 'shell', 'dumpsys', 'input_method']).out);
 const tapNode = (n) => adb('shell', 'input', 'tap', String(Math.round((n.box.x1 + n.box.x2) / 2)), String(Math.round((n.box.y1 + n.box.y2) / 2)));
 
 /* 写真：隔離先の置き場所（ゲートウェイの /storage/v1 の代わり）から、その写真が実際に取れるか。
@@ -188,8 +189,11 @@ async function checkStored(src) {
   try {
     const u = new URL(src); const r = await fetch(`${GW}${u.pathname}`);
     const b = Buffer.from(await r.arrayBuffer());
-    check('写真：アップロードした物が置き場所から取れる（JPEG）', r.status === 200 && b.length > 1000 && b[0] === 0xff && b[1] === 0xd8, { status: r.status, bytes: b.length, type: r.headers.get('content-type') });
-  } catch (e) { check('写真：アップロードした物が置き場所から取れる（JPEG）', false, String(e)); }
+    // API（/api/images/upload）は WebP に変換して置く（GIF はそのまま）。中身の形式で確かめる
+    const kind = b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'webp'
+      : b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : b.subarray(0, 4).toString('latin1') === 'GIF8' ? 'gif' : b[0] === 0x89 && b[1] === 0x50 ? 'png' : 'unknown';
+    check('写真：アップロードした物が置き場所から画像として取れる', r.status === 200 && b.length > 100 && kind !== 'unknown', { status: r.status, bytes: b.length, kind });
+  } catch (e) { check('写真：アップロードした物が置き場所から画像として取れる', false, String(e)); }
 }
 
 /* ── 通し ── */
@@ -197,7 +201,11 @@ const step = async (name, fn) => { try { await fn(); } catch (e) { check(`${name
 const TXT1 = `ネイティブで直した文章（${PLATFORM}）`, TXT2 = `ネイティブの二回目（${PLATFORM}）`;
 
 log(`== ${PLATFORM}${ASSIST_ONLY ? '（OS の画面の確認だけ）' : ''} ${new Date().toISOString()} ${UDID || SERIAL}`);
-if (ASSIST_ONLY) { await dev.launch(); await waitConnected(60000); } else {
+if (ASSIST_ONLY) {
+  // 写真ライブラリの許可を「まだ決めていない」に戻す（アプリが許可を求めるなら、写真を選ぶときに確認が出る＝画面で分かる）
+  shOk('xcrun', ['simctl', 'privacy', UDID, 'reset', 'photos', BUNDLE]);
+  await dev.launch(); await waitConnected(60000);
+} else {
 await rest(`sites?id=eq.${SITE_A}`, { method: 'PATCH', body: JSON.stringify({ blocks_json: BASE('初期の文章'), seo_json: { title: '初期のタイトル' }, published: false, published_html: null }) });
 await dev.install();
 await dev.launch();
@@ -247,14 +255,21 @@ if (PLATFORM === 'android') await step('キーボード', async () => {
   const wv = uiNodes().find((x) => x.class === 'android.webkit.WebView' && x.box);
   const x = Math.round((wv?.box.x1 ?? 0) + ((r0.left + r0.right) / 2) * r0.dpr), y = Math.round((wv?.box.y1 ?? 0) + ((r0.top + r0.bottom) / 2) * r0.dpr);
   log(`  入力欄を押す位置：(${x}, ${y})（WebView ${wv ? JSON.stringify(wv.box) : 'の位置は取れず 0 とした'}）`);
-  adb('shell', 'input', 'tap', String(x), String(y)); await sleep(1500);
-  const r = await cmd('rect', { sel: '[data-field="b-about:text"]' });
+  adb('shell', 'input', 'tap', String(x), String(y));
+  // キーボードが出て、画面（WebView）の高さが変わるまで待つ（初回はキーボードの起動に時間がかかる）
+  let r = r0; const end = Date.now() + 12000;
+  while (Date.now() < end) { await sleep(500); r = await cmd('rect', { sel: '[data-field="b-about:text"]' }); if (r.innerHeight < r0.innerHeight - 100 || (r.vvHeight ?? 0) < (r0.vvHeight ?? 0) - 100) break; }
+  await sleep(800); r = await cmd('rect', { sel: '[data-field="b-about:text"]' });
   const act = await cmd('active');
-  const ime = /mInputShown=true|isInputViewShown=true/.test(shOk(ADB, ['-s', SERIAL, 'shell', 'dumpsys', 'input_method']).out);   // OS 側でキーボードが出ているか
+  const ime = imeShown();                                                                                         // OS 側でキーボードが出ているか
   const shrunk = r.innerHeight < r0.innerHeight - 100 || (r.vvHeight ?? 0) < (r0.vvHeight ?? 0) - 100;            // 画面の高さがキーボードの分だけ減ったか
   await dev.shot('04-keyboard');
   check('キーボード：入力欄を押すとキーボードが出て、入力欄はキーボードに隠れない', act?.field === 'b-about:text' && ime && shrunk && r.vvHeight !== null && r.top >= (r.vvTop ?? 0) - 1 && r.bottom <= (r.vvTop ?? 0) + r.vvHeight + 1, { before: r0, after: r, act, ime });
-  adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE'); await sleep(500);
+  // キーボードを閉じる（入力欄から外す）。閉じないまま次へ進むと、戻るボタンがキーボードを閉じる操作になる
+  await cmd('blur');
+  for (let i = 0; i < 10 && imeShown(); i++) await sleep(300);
+  if (imeShown()) { adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await sleep(800); }
+  log(`  キーボードを閉じた：${!imeShown()}`);
 }); else if (!ASSIST) manual('キーボード（iOS）', 'iOS シミュレーターでは、入力欄を指で押したときだけキーボードが出る。画面操作で確かめる');
 
 await step('プレビュー', async () => {
@@ -346,12 +361,17 @@ if (PLATFORM === 'android') await step('写真', async () => {
   await cmd('click', { sel: `[data-site="${SITE_A}"]` }).catch(() => {});
   await wait('[data-testid="save-status"]').catch(() => {});
   await cmd('click', { sel: '[data-photo="b-hero:bgImage"]' });
-  await sleep(3000);
+  // OS の写真選択（Photo Picker）：写真の一覧が出るまで待つ（初回は説明の帯が出る・読み込みに時間がかかる）
+  const isPhoto = (n) => n.box && n.box.y1 > 200 && (n.box.x2 - n.box.x1) > 80
+    && ((/photo|写真|image|画像/i.test(n['content-desc'] || '') && !/access|アクセス|albums?|collections?/i.test(n['content-desc'] || '')) || /laruhp-test/.test(`${n.text || ''} ${n['content-desc'] || ''}`));
+  let nodes = [], pick = null; const until = Date.now() + 15000;
+  while (Date.now() < until && !pick) { await sleep(1000); nodes = uiNodes(); pick = nodes.find((n) => isPhoto(n) && n.clickable === 'true') || nodes.find(isPhoto); }
   await dev.shot('10-photo-picker');
-  const nodes = uiNodes();
-  const pick = nodes.find((n) => /photo|写真|image|画像/i.test(n['content-desc'] || '') && n.clickable === 'true' && n.box && n.box.y1 > 200)
-    || nodes.find((n) => n.class === 'android.widget.ImageView' && n.clickable === 'true' && n.box && n.box.y1 > 300);
-  if (!pick) return check('写真：OS の写真選択から 1 枚選ぶ', false, nodes.filter((n) => n.clickable === 'true').slice(0, 12).map((n) => `${n.class}|${n['content-desc']}|${n.text}`));
+  if (!pick) {
+    fs.writeFileSync(path.join(OUT, 'photo-picker-nodes.txt'), nodes.map((n) => `${n.class}|desc=${n['content-desc']}|text=${n.text}|click=${n.clickable}|${JSON.stringify(n.box)}`).join('\n'));
+    return check('写真：OS の写真選択から 1 枚選ぶ', false, '写真の部品が見つからない（photo-picker-nodes.txt）');
+  }
+  log(`  写真を押す：${pick['content-desc']}`);
   tapNode(pick); await sleep(1500);
   const done = uiNodes().find((n) => /^(完了|Done|追加|Add)$/i.test(n.text || ''));
   if (done) tapNode(done);
@@ -417,12 +437,12 @@ if (ASSIST) {
   await step('写真（iOS）', async () => {
     shOk('xcrun', ['simctl', 'addmedia', UDID, testJpeg()]);   // 試験用の写真を 1 枚、シミュレーターの写真に入れる
     await cmd('scrollTo', { sel: '[data-photo="b-hero:bgImage"]' });
-    await cmd('click', { sel: '[data-photo="b-hero:bgImage"]' });
-    status('WAITING photo：写真の選択の画面で、写真を 1 枚選んでください');
+    // 写真を選ぶ画面は、指で押した操作の中でしか開かない（iOS は <input type="file"> → PHPicker）。ここでは押さない
+    status('WAITING photo：「写真を替える」を押し、「フォトライブラリ」から写真を 1 枚選んでください（写真ライブラリの許可を求められないこと）');
     if (!await until(async () => (await cmd('count', { sel: '[data-block="b-hero"] img' })) > 0, WAIT)) return check('写真（iOS）：写真が選ばれない（時間切れ）', false);
     const src = await cmd('attr', { sel: '[data-block="b-hero"] img', name: 'src' });
     await sleep(1500); await dev.shot('a2-photo');
-    check('写真（iOS）：OS の写真選択（PHPicker）で選んだ写真が、既存の API でアップロードされて編集に入る', /\/storage\/v1\/object\/public\/site-images\//.test(src || ''), src);
+    check('写真（iOS）：OS の写真選択（PHPicker）で選んだ写真が、既存の API でアップロードされて編集に入る（写真ライブラリの許可の確認は画面の記録で見る）', /\/storage\/v1\/object\/public\/site-images\//.test(src || ''), src);
     await checkStored(src);
   });
   await step('通知（iOS）', async () => {

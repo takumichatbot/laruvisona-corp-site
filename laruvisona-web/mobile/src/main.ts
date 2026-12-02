@@ -8,6 +8,7 @@
 */
 import './style.css';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
+import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { BLOCK_DEFS, blockLabel } from '@/lib/studio-schema';
 import { editStudioBlock } from '@/lib/studio-image';
@@ -480,19 +481,55 @@ function flash(text: string) {
   if (el) { el.textContent = text; el.hidden = false; }
 }
 
-/* ── 写真：OS の選択画面（写真ライブラリ全体の許可は求めない）→ 既存の /api/images/upload ── */
+/* ── 写真：OS の選択画面（写真ライブラリ全体の許可は求めない）→ 既存の /api/images/upload ──
+  ・Android：@capacitor/camera（OS の Photo Picker。保存領域の許可は要らない）。
+  ・iOS・ブラウザ：画面の <input type="file">。iOS では WKWebView が PHPicker を出すので、写真ライブラリの許可を求めない。
+    @capacitor/camera 8.2.6 は iOS で、PHPicker を出す前に写真ライブラリ（読み書き）の許可を求め、拒否されると写真を選べなくなる
+    （2026-12-01 の iOS シミュレーターで確認。ソースでも確認：showPhotos／chooseFromGallery が requestAuthorization を呼ぶ）。
+  ・選ぶ画面は、利用者が押した操作の中で開く（そうでないと OS が開かない）。
+*/
+function choosePhotoFile(): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*'; input.hidden = true;
+    let done = false;
+    const finish = (f: File | null) => { if (done) return; done = true; input.remove(); resolve(f); };
+    input.addEventListener('change', () => finish(input.files?.[0] ?? null));
+    input.addEventListener('cancel', () => finish(null));
+    document.body.append(input);
+    input.click();
+  });
+}
+/** 長い辺 2000px・JPEG 85% に縮める（@capacitor/camera の width:2000・quality:85 と同じ）。読めない形式はそのまま送る（サーバーが変換する） */
+async function shrinkPhoto(file: File): Promise<Blob> {
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && file.size <= 8 * 1024 * 1024) { bmp.close(); return file; }
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext('2d')?.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+    return await new Promise<Blob>((r) => c.toBlob((b) => r(b ?? file), 'image/jpeg', 0.85));
+  } catch { return file; }
+}
 async function pickPhoto(blockId: string, key: string) {
   const s = site;
   if (!s || uploading) return;            // 連打で二重に送らない
-  let picked;
-  try {
-    picked = await Camera.getPhoto({ source: CameraSource.Photos, resultType: CameraResultType.Uri, quality: 85, width: 2000, correctOrientation: true });
-  } catch {
-    return;                                // 選ぶのをやめた：何もしないで編集に戻る
-  }
-  if (!isCurrentSite(s) || !picked.webPath) return;   // 選んでいる間に画面・利用者が替わった
   let blob: Blob;
-  try { blob = await (await fetch(picked.webPath)).blob(); } catch { return flash('写真を読み込めませんでした（iCloud 等から取得できない写真の場合は、端末に保存してから選んでください）。'); }
+  if (Capacitor.getPlatform() === 'android') {
+    let picked;
+    try {
+      picked = await Camera.getPhoto({ source: CameraSource.Photos, resultType: CameraResultType.Uri, quality: 85, width: 2000, correctOrientation: true });
+    } catch {
+      return;                                // 選ぶのをやめた：何もしないで編集に戻る
+    }
+    if (!isCurrentSite(s) || !picked.webPath) return;   // 選んでいる間に画面・利用者が替わった
+    try { blob = await (await fetch(picked.webPath)).blob(); } catch { return flash('写真を読み込めませんでした（クラウドにだけある写真の場合は、端末に保存してから選んでください）。'); }
+  } else {
+    const file = await choosePhotoFile();
+    if (!file || !isCurrentSite(s)) return;            // 選ぶのをやめた・選んでいる間に画面・利用者が替わった
+    blob = await shrinkPhoto(file);
+  }
   if (!isCurrentSite(s)) return;
   const ext = /png/.test(blob.type) ? 'png' : /webp/.test(blob.type) ? 'webp' : 'jpg';
   lastPhoto = { site: s, blob, name: `photo.${ext}`, blockId, key };
