@@ -362,15 +362,18 @@ if (PLATFORM === 'android') await step('写真', async () => {
   await wait('[data-testid="save-status"]').catch(() => {});
   await cmd('click', { sel: '[data-photo="b-hero:bgImage"]' });
   // OS の写真選択（Photo Picker）：写真の一覧が出るまで待つ（初回は説明の帯が出る・読み込みに時間がかかる）
-  const isPhoto = (n) => n.box && n.box.y1 > 200 && (n.box.x2 - n.box.x1) > 80
-    && ((/photo|写真|image|画像/i.test(n['content-desc'] || '') && !/access|アクセス|albums?|collections?/i.test(n['content-desc'] || '')) || /laruhp-test/.test(`${n.text || ''} ${n['content-desc'] || ''}`));
+  // 写真の一覧の 1 枚（説明が「Photo taken on …」等）。上のタブ（Photos・Albums・Collections）や説明の帯は除く
+  const isPhoto = (n) => {
+    const d = `${n['content-desc'] || ''} ${n.text || ''}`.trim();
+    if (!n.box || n.box.y1 < 200 || (n.box.x2 - n.box.x1) < 80 || (n.box.y2 - n.box.y1) < 80) return false;
+    if (/^(photos?|albums?|collections?|写真|アルバム|コレクション)$/i.test(d) || /access|アクセス/i.test(d)) return false;
+    return /taken|撮影|laruhp-test/i.test(d) || /^(photo|image|写真|画像)[\s,：:]/i.test(d);
+  };
   let nodes = [], pick = null; const until = Date.now() + 15000;
   while (Date.now() < until && !pick) { await sleep(1000); nodes = uiNodes(); pick = nodes.find((n) => isPhoto(n) && n.clickable === 'true') || nodes.find(isPhoto); }
   await dev.shot('10-photo-picker');
-  if (!pick) {
-    fs.writeFileSync(path.join(OUT, 'photo-picker-nodes.txt'), nodes.map((n) => `${n.class}|desc=${n['content-desc']}|text=${n.text}|click=${n.clickable}|${JSON.stringify(n.box)}`).join('\n'));
-    return check('写真：OS の写真選択から 1 枚選ぶ', false, '写真の部品が見つからない（photo-picker-nodes.txt）');
-  }
+  fs.writeFileSync(path.join(OUT, 'photo-picker-nodes.txt'), nodes.map((n) => `${n.class}|desc=${n['content-desc']}|text=${n.text}|click=${n.clickable}|${JSON.stringify(n.box)}`).join('\n'));
+  if (!pick) return check('写真：OS の写真選択から 1 枚選ぶ', false, '写真の部品が見つからない（photo-picker-nodes.txt）');
   log(`  写真を押す：${pick['content-desc']}`);
   tapNode(pick); await sleep(1500);
   const done = uiNodes().find((n) => /^(完了|Done|追加|Add)$/i.test(n.text || ''));
