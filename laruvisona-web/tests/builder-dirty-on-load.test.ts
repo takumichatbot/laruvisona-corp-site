@@ -32,7 +32,8 @@ test('読み込みは、編集として数えない', () => {
   assert.match(bare, /const hydratingRef = useRef\(false\);/);
   assert.match(bare, /if \(hydratingRef\.current\) \{ hydratingRef\.current = false; return; \}/);
   // 印を立てる側と、見る側が、同じ関数を通ること
-  assert.match(bare, /const hydrateSite = useCallback\(\(next: SiteData\) => \{\s*hydratingRef\.current = true;\s*setSite\(next\);/);
+  // 2026-12-02：読み込みのときに、各ページの seo・blocks を空の値で補う（withCompletePages。seo の欠けたページで画面が落ちていた）
+  assert.match(bare, /const hydrateSite = useCallback\(\(next: SiteData\) => \{\s*hydratingRef\.current = true;\s*setSite\(withCompletePages\(next\)\);/);
 });
 
 test('読み込みの入り口が、全部そこを通る', () => {
@@ -54,7 +55,8 @@ test('丸ごと差し替える所が、ほかに増えていない', () => {
   //   ・元に戻す / やり直す（これは編集なので、数えてよい）
   // の3つだけ。ここが増えたら、新しい読み込み経路が素で入った疑いがある。
   const whole = [...bare.matchAll(/setSite\((?!prev)([^)]*)\)/g)].map(m => m[1].trim());
-  assert.deepEqual(whole.sort(), ['next', 'next', 'past'], `丸ごと差し替えが増えている: ${whole.join(' / ')}`);
+  // 読み込みは withCompletePages(next)（2026-12-02。正規表現は最初の閉じ括弧までを拾う）
+  assert.deepEqual(whole.sort(), ['next', 'past', 'withCompletePages(next'], `丸ごと差し替えが増えている: ${whole.join(' / ')}`);
 });
 
 test('印は、1回きりで戻る', () => {

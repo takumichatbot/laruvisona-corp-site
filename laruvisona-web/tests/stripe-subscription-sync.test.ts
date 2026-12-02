@@ -31,7 +31,11 @@ test('支払い成功・失敗・プラン変更・解約はDB失敗と更新0�
     assert.match(route, new RegExp(`console\\.error\\('\\[Stripe webhook\\]', ${name}\\.reason\\)`), `${name}: 記録に残していない`);
     assert.match(route, new RegExp(`if \\(${name}\\.retry\\) return NextResponse\\.json`), `${name}: 再送に回していない`);
   }
-  assert.match(route, /canceled\.error \|\| canceled\.data\?\.length !== 1/);
+  // 解約：書けなかった → 500。1 件も当たらない → 今までどおり 500。
+  // ただし、アカウントを削除した人の契約が予約どおり終わった知らせ（プロフィールがもう無い）だけは 200（2026-12-02。lib/account-deletion-billing.ts）
+  const deleted = route.slice(route.indexOf("case 'customer.subscription.deleted'"));
+  assert.match(deleted, /if \(canceled\.error\) \{\s*return NextResponse\.json\(\{ error: 'Subscription cancellation could not be synchronized' \}, \{ status: 500 \}\);/);
+  assert.match(deleted, /if \(canceled\.data\?\.length !== 1\) \{[\s\S]*?if \(!canceledProfile && formerUser && \(\(await deletionRecorded\(supabase, formerUser\)\) \|\| \(await userAlreadyGone\(supabase, formerUser\)\)\)\) \{[\s\S]*?break;\s*\}\s*return NextResponse\.json\(\{ error: 'Subscription cancellation could not be synchronized' \}, \{ status: 500 \}\);/);
 });
 
 test('解約通知は対象プロフィールの読み取りと状態保存後にだけ送る', () => {
