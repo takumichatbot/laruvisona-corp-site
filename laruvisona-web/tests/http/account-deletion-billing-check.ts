@@ -191,6 +191,13 @@ async function webhook(type: string, object: Record<string, unknown>) {
 async function main() {
   check('前提：削除の記録の表に、請求が続く日の列がある（supabase/account_deletion.sql）',
     sql(`select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'account_deletions' and column_name = 'billing_ends_at'`) === '1');
+  // 本番にある会員の表（webhook の支払いの知らせが最初に読む）。隔離環境の表の写し（tools/isolated/sql/20_public_schema.sql）には無いので、ここで足す（列は supabase/schema-snapshot.json と同じ）
+  if (sql(`select to_regclass('public.hp_members')`) !== 'hp_members') {
+    sql(`create table if not exists public.hp_members (id uuid primary key default gen_random_uuid(), site_id uuid, email text, name text, password_hash text,
+         plan text, status text, stripe_customer_id text, stripe_subscription_id text, created_at timestamptz default now());
+         alter table public.hp_members enable row level security; grant all on public.hp_members to service_role; notify pgrst, 'reload schema'`);
+    await sleep(1500);
+  }
   await new Promise<void>((resolve, reject) => { stripeServer.once('error', reject); stripeServer.listen(STRIPE_PORT, '127.0.0.1', () => resolve()); });
   await ensureSeoMock();
   await startApi2();
