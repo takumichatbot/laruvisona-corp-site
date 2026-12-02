@@ -261,8 +261,9 @@ cmd_status() {
 # その番号で待ち受けている物（npx の子として動く next-server 等も、待ち受けている本人）
 listen_pids() {
   local pids; pids="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null || true)"
-  [ -z "$pids" ] && command -v fuser >/dev/null && pids="$(fuser -n tcp "$1" 2>/dev/null || true)"
-  echo $pids
+  # fuser -n tcp は Linux だけ（Mac の fuser は使い方の説明を出すだけ）。数字だけを pid として扱う
+  [ -z "$pids" ] && [ "$OS" = Linux ] && command -v fuser >/dev/null && pids="$(fuser -n tcp "$1" 2>/dev/null || true)"
+  printf '%s\n' $pids | grep -E '^[0-9]+$' || true
 }
 # この隔離環境が動かした物か（コマンドに隔離の置き場所・作業コピーを含む、または作業場所がその中）
 ours() {
