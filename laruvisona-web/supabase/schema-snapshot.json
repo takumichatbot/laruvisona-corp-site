@@ -6,10 +6,12 @@
     "（コードがDBに無い列を読むと、PostgRESTは問い合わせ全体を失敗させる。",
     "  画面には「何も起きない」としか出ないので、目視では見つからない。）",
     "ai_sessions は管理画面の内部テーブル。参照している列だけを記録している。",
-    "2026-12-02：hp_app_push_tokens（supabase/hp_push_claim.sql）と account_deletions（supabase/account_deletion.sql）を本番へ入れたので足した。"
+    "2026-12-02：hp_app_push_tokens（supabase/hp_push_claim.sql）と account_deletions（supabase/account_deletion.sql）を本番へ入れたので足した。",
+    "2026-12-02（2 回目）：account_deletions に billing_ends_at（契約中の削除で、請求が続く日の控え。supabase/account_deletion.sql の追加分）を本番へ入れたので足した。"
   ],
   "tables": {
     "account_deletions": [
+      "billing_ends_at",
       "completed_at",
       "last_error",
       "removed_images",
