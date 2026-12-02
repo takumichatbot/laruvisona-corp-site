@@ -18,7 +18,9 @@ R="$OUT/release"; mkdir -p "$R"
 RES="$R/results.txt"; : > "$RES"
 BUNDLE_ID=jp.laruvisona.laruhp.poc
 DRIVER_RE='startDevDriver|/next\?session=|session\.inSecureStore'
-LOCAL_RE='127\.0\.0\.1|10\.0\.2\.2|localhost:[0-9]'
+# 手元への接続先（http・ws の URL）。supabase-js（gotrue-js）の既定値 http://localhost:9999 は、設定で必ず上書きされるので除く（check-release と同じ）
+LOCAL_URL_RE='(https?|wss?)://(127\.0\.0\.1|10\.0\.2\.2|localhost|\[::1\])(:[0-9]+)?'
+LIBRARY_DEFAULT_URL='http://localhost:9999'
 FAILS=0
 say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$OUT/run-native.log"; }
 ok() { printf 'OK   %s\n' "$*" | tee -a "$RES" "$OUT/run-native.log"; }
@@ -27,6 +29,10 @@ note() { printf '記録 %s\n' "$*" | tee -a "$RES" "$OUT/run-native.log"; }
 chk() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else ng "$name"; fi; }
 absent() { ! grep -Eq "$1" "$2"; }                     # ファイルに、その文字列が無い
 absent_tree() { ! grep -rEq "$1" "$2"; }               # フォルダの中に、その文字列が無い
+no_local_urls() {                                        # フォルダの中に、手元への接続先が無い（見つかった物は記録に残す）
+  grep -rhoE "$LOCAL_URL_RE" "$1" | sort -u | grep -vxF "$LIBRARY_DEFAULT_URL" > "$R/local-urls-$(basename "$1").txt"
+  [ ! -s "$R/local-urls-$(basename "$1").txt" ]
+}
 
 case "$APP/" in "$STATE"/*) ;; *) say "release：隔離の置き場所（${STATE}）の外の作業コピーでは行いません（${APP}）"; exit 2 ;; esac
 
@@ -54,7 +60,7 @@ if command -v xcodebuild >/dev/null; then
     chk "iOS：日本語の地域化がある（CFBundleLocalizations に ja）" node -e 'const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit((p.CFBundleLocalizations || []).includes("ja") ? 0 : 1)' "$R/ios-Info.json"
     chk "iOS：同梱画面が release でビルドされている（build-info）" grep -q '"target": "release"' "$app/public/build-info.json"
     chk "iOS：同梱画面に検証用の操作口がない" absent_tree "$DRIVER_RE" "$app/public"
-    chk "iOS：同梱画面に手元のアドレスがない" absent_tree "$LOCAL_RE" "$app/public"
+    chk "iOS：同梱画面に手元への接続先がない（ライブラリの既定値 http://localhost:9999 を除く）" no_local_urls "$app/public"
     chk "iOS：同梱の設定（capacitor.config.json）に server.url・allowNavigation がない" absent '"url"|allowNavigation' "$app/capacitor.config.json"
     # 検証専用のシミュレーター（LARUHP-Native-Check-…）で起動して画面を記録する。debug の通しのアプリは入れ替わる（次の通しで入れ直す）
     udid="$(cat "$OUT/ios-udid" 2>/dev/null || true)"
@@ -101,7 +107,7 @@ if [ -d "$sdk" ]; then
     unzip -q -o "$apk" 'assets/public/*' -d "$R/android-public" >/dev/null 2>&1
     chk "Android：同梱画面が release でビルドされている（build-info）" grep -q '"target": "release"' "$R/android-public/assets/public/build-info.json"
     chk "Android：同梱画面に検証用の操作口がない" absent_tree "$DRIVER_RE" "$R/android-public"
-    chk "Android：同梱画面に手元のアドレスがない" absent_tree "$LOCAL_RE" "$R/android-public"
+    chk "Android：同梱画面に手元への接続先がない（ライブラリの既定値 http://localhost:9999 を除く）" no_local_urls "$R/android-public"
     rm -rf "$R/android-public"
   fi
 else note "Android：SDK がないので確かめていない"; fi
