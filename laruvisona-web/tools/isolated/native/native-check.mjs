@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 
 const argv = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') ? [...a, [v.slice(2), arr[i + 1]?.startsWith('--') || arr[i + 1] === undefined ? '1' : arr[i + 1]]] : a), []));
 const PLATFORM = argv.platform;
@@ -405,7 +406,7 @@ await step('アカウント削除', async () => {
   const u = await (await fetch(`${GW}/auth/v1/admin/users`, { method: 'POST', headers: H, body: JSON.stringify({ email, password, email_confirm: true }) })).json();
   if (!u.id) throw Error('使い捨ての利用者を作れませんでした');
   await rest('profiles', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ id: u.id, subscription_status: 'active', plan: 'hp-bot', features: { builder: true, publish: true } }) });
-  const siteId = globalThis.crypto.randomUUID();
+  const siteId = randomUUID();
   await rest('sites', { method: 'POST', body: JSON.stringify({ id: siteId, user_id: u.id, name: '削除の試験', slug: `del-native-${PLATFORM}-${run}`, industry: 'construction', settings_json: {}, blocks_json: BASE('消える前の文章') }) });
   await cmd('fill', { sel: '#email', value: email }); await cmd('fill', { sel: '#password', value: password });
   await cmd('click', { sel: 'form button[type=submit]' });
