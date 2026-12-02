@@ -46,7 +46,14 @@ const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceSc
 const p = await ctx.newPage();
 const errors = [];
 p.on('pageerror', (e) => errors.push(e.message));
-p.on('console', (m) => { if (m.type() === 'error' && !/^Failed to load resource: the server responded with a status of (401|404|409|400|423|503)/.test(m.text()) && !/ERR_TUNNEL_CONNECTION_FAILED/.test(m.text())) errors.push('console: ' + m.text()); });
+p.on('console', (m) => {
+  if (m.type() !== 'error') return;
+  const t = m.text(), url = m.location()?.url || '';
+  if (/^Failed to load resource: the server responded with a status of (401|404|409|400|423|503)/.test(t) || /ERR_TUNNEL_CONNECTION_FAILED/.test(t)) return;   // 確かめている想定の応答
+  // 削除のあとの、この端末のログアウト：利用者はもう居ないので、認証は 403（user_not_found）を返す。supabase-js はそれでも端末のログインの情報を消す
+  if (/status of 403/.test(t) && /\/auth\/v1\/logout/.test(url)) return;
+  errors.push(`console: ${t} ${url}`);
+});
 const shot = (n) => p.screenshot({ path: `${out}/${n}.png` });
 const keys = () => p.evaluate(() => Object.keys(localStorage));
 try {
