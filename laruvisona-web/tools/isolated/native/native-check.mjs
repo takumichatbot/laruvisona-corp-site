@@ -463,10 +463,15 @@ if (ASSIST) {
     check('通知（iOS）：受け取るを選ぶと、許可を求め、結果（登録できた／できない）を画面に出す', !!note, note);
     const payload = path.join(OUT, 'push-contacts.apns');
     fs.writeFileSync(payload, JSON.stringify({ aps: { alert: { title: 'LARU HP', body: '新しい受付があります（隔離環境の試験）' } }, url: `/laruHP/contacts?site=${SITE_A}` }));
-    await dev.background(); await sleep(1500);
-    sh('xcrun', ['simctl', 'push', UDID, BUNDLE, payload]);
-    status('WAITING push-tap：通知（バナー）を押してください');
-    if (!await until(async () => (await cmd('count', { sel: '[data-testid="contacts"]' })) === 1, WAIT)) return check('通知（iOS）：通知が押されない／受付一覧が開かない（時間切れ）', false);
+    // アプリを裏へ回してから通知を出す（前にあるうちに届くと、バナーも通知センターにも出ない。初めて開く「設定」は時間がかかる）
+    await dev.background(); await sleep(5000);
+    let tapped = false;
+    for (let i = 1; i <= 3 && !tapped; i++) {
+      sh('xcrun', ['simctl', 'push', UDID, BUNDLE, payload]);
+      status(`WAITING push-tap：通知（バナー）を押してください（${i} 回目。押せなかったら、しばらくして出し直します）`);
+      tapped = await until(async () => (await cmd('count', { sel: '[data-testid="contacts"]' })) === 1, i < 3 ? 60000 : WAIT);
+    }
+    if (!tapped) return check('通知（iOS）：通知が押されない／受付一覧が開かない（時間切れ）', false);
     await dev.shot('a3-push-contacts');
     check('通知を押して開く（iOS・simctl push）：自分のサイトの受付一覧へ', true);
   });
