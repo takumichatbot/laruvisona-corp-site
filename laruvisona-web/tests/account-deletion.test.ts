@@ -11,12 +11,16 @@ import {
 */
 
 type Result = { data?: unknown; error?: { code?: string; message?: string; status?: number } | null };
-/** from(...).select/eq/upsert/update(...).maybeSingle()/single() だけを持つ、表 1 つ分の偽物 */
-function fakeTable(result: Result) {
+/** from(...).select/eq/upsert/update(...).maybeSingle()/single() だけを持つ、表 1 つ分の偽物（結果を並べると、呼ばれた順に返す） */
+function fakeTable(results: Result | Result[]) {
+  const queue = Array.isArray(results) ? [...results] : null;
   const calls: unknown[][] = [];
   const chain: Record<string, unknown> = {};
   for (const m of ['select', 'eq', 'upsert', 'update', 'order']) chain[m] = (...a: unknown[]) => { calls.push([m, ...a]); return chain; };
-  chain.maybeSingle = async () => ({ data: result.data ?? null, error: result.error ?? null });
+  chain.maybeSingle = async () => {
+    const r = queue ? (queue.shift() ?? {}) : (results as Result);
+    return { data: r.data ?? null, error: r.error ?? null, status: r.error ? 404 : 200 };
+  };
   chain.single = chain.maybeSingle;
   return { client: { from: (t: string) => { calls.push(['from', t]); return chain; } } as unknown as SupabaseClient, calls };
 }
@@ -91,6 +95,9 @@ test('削除の開始：記録を書けたら続きの数を引き継ぐ。表�
   assert.equal((upsert[1] as { state: string }).state, 'deleting');
   assert.deepEqual(upsert[2], { onConflict: 'user_id' });
   assert.deepEqual(await startDeletion(fakeTable({ error: { code: 'PGRST205' } }).client, U), { ok: true, tracked: false, removedImages: 0 });
+  // 隔離環境の PostgREST 12.2.3：表が無いときの書き込みは 404 と空の本文（code なし）。読み出しで「表が無い」と確かめてから進める
+  assert.deepEqual(await startDeletion(fakeTable([{ error: {} }, { error: { code: '42P01', message: 'relation "public.account_deletions" does not exist' } }]).client, U), { ok: true, tracked: false, removedImages: 0 });
+  assert.deepEqual(await startDeletion(fakeTable([{ error: {} }, { data: null }]).client, U), { ok: false }, '表はあるのに書けない＝始めない');
   assert.deepEqual(await startDeletion(fakeTable({ error: { code: '23514' } }).client, U), { ok: false });
 });
 

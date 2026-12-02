@@ -126,15 +126,20 @@ try {
   check('再起動後：保存していない変更は、この端末の控えから戻る（版が同じため自動）', (await p.locator('[data-field="b-about:text"]').inputValue()) === 'アプリでさらに直した文章' && await p.locator('[data-testid="restored"]').count() === 1);
   await shot('11-restored-after-restart');
 
-  // アカウントと契約（A：カード払いの契約なし）。購入・料金への導線がないこと。削除は始められるが、試作では押せない
+  // アカウントと契約（A：カード払いの契約なし）。購入・料金への導線がないこと。
+  // 削除は「削除する」と入力すると押せる（A はほかの確認で使うので押さない。押したときの流れは tests/browser/app-delete-check.mjs）
   await p.goto(`${APP}/`); await p.waitForSelector('[data-testid="sites"]');
   await p.click('text=アカウントと契約'); await p.waitForSelector('[data-testid="contract-status"]');
   check('契約の状態が出る（A：ご契約中）', (await p.textContent('[data-testid="contract-status"]')) === 'ご契約中');
   await shot('14-account-a');
   await p.click('[data-testid="delete-start"]'); await p.waitForSelector('[data-testid="delete-scope"]');
   check('削除の画面：消えるもの・残るものを分けて出し、A は解約不要の案内', await p.locator('[data-testid="delete-retained"] li').count() >= 1 && await p.locator('[data-testid="delete-ready"]').count() === 1 && await p.locator('[data-testid="delete-blocked"]').count() === 0);
+  const finalDisabled = () => p.locator('[data-testid="delete-final"]').isDisabled();
+  const untouched = await finalDisabled();
+  await p.fill('#delete-confirm', '削除');
+  const partial = await finalDisabled();
   await p.fill('#delete-confirm', '削除する');
-  check('試作では最後の削除ボタンは押せない（消す操作をつないでいない）', await p.locator('[data-testid="delete-final"]').isDisabled());
+  check('最後の削除ボタンは、「削除する」と入力するまで押せない（入力すると押せる。A は押さない）', untouched && partial && !(await finalDisabled()), { untouched, partial });
   await shot('15-delete-a');
   const html = await p.content();
   check('画面に購入・料金・プラン変更・Web の設定への導線がない', !/plans|checkout|upgrade|料金プラン|プラン変更|購入/.test(html.replace(/料金や契約の変更はできません/g, '')), html.match(/plans|checkout|upgrade|料金プラン|プラン変更|購入/g));

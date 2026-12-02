@@ -103,7 +103,7 @@ async function refusedWhileDeleting(u: U, label: string) {
 }
 /** 削除が済んだ：利用者・プロフィール・サイト・写真が無く、記録は完了。前のトークンでは何もできない */
 async function fullyDeleted(u: U, label: string, urls: string[], expectRecord = true) {
-  const rec = record(u);
+  const rec = expectRecord ? record(u) : null;
   const publicUrls = await Promise.all(urls.map(async (x) => (await fetch(x)).status));
   const after = await api(u, '/api/sites');
   check(`${label}：利用者・プロフィール・サイト・写真（置き場所・公開 URL）が無い。前のトークンは 401`,

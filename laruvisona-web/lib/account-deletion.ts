@@ -83,6 +83,8 @@ export async function refuseWhileDeleting(admin: SupabaseClient, userId: string,
 /**
  * 1. 削除処理中を記録する。すでに記録があれば（前回途中で止まった）、そのまま続きから進む。
  * 表が無いとき（SQL 未適用）は、記録なし（tracked: false）で進める。
+ * 表が無いときの書き込みの失敗の形は PostgREST の版で違う（隔離環境の 12.2.3 は 404 と空の本文）。
+ * そのため書き込みに失敗したら、読み出し（deletionState）で「表が無い」のかを確かめてから決める。
  */
 export async function startDeletion(admin: SupabaseClient, userId: string): Promise<{ ok: true; tracked: boolean; removedImages: number } | { ok: false }> {
   const started = await admin.from('account_deletions')
@@ -90,11 +92,12 @@ export async function startDeletion(admin: SupabaseClient, userId: string): Prom
     .select('removed_images')
     .single();
   if (!started.error) return { ok: true, tracked: true, removedImages: Number(started.data?.removed_images || 0) };
-  if (isMissingTable(started.error)) {
+  const probe = isMissingTable(started.error) ? { ok: true as const, state: 'none' as const, installed: false } : await deletionState(admin, userId);
+  if (probe.ok && !probe.installed) {
     console.warn('[account-delete] account_deletions が無いので、記録なしで進めます（supabase/account_deletion.sql が未適用）');
     return { ok: true, tracked: false, removedImages: 0 };
   }
-  console.error('[account-delete] 削除処理中を記録できませんでした', started.error.code);
+  console.error('[account-delete] 削除処理中を記録できませんでした', started.error.code ?? started.status);
   return { ok: false };
 }
 
