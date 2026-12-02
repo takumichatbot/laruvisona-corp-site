@@ -14,6 +14,7 @@ import type { AppPushPayload, AppPushSender } from '@/lib/app-push';
   試験だけ：APNS_HOST・FCM_API_BASE・FCM_TOKEN_URL で、手元（127.0.0.1・localhost）の替え玉へ向けられる（手元以外は受け付けない）。
 */
 
+type Env = Record<string, string | undefined>;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 function localOverride(raw: string | undefined): string | null {
   if (!raw) return null;
@@ -24,7 +25,7 @@ const pem = (raw: string) => raw.includes('\\n') ? raw.replace(/\\n/g, '\n') : r
 
 /* ── APNs ── */
 type ApnsConfig = { keyId: string; teamId: string; key: KeyObject; topic: string; origin: string };
-export function apnsConfig(env: NodeJS.ProcessEnv = process.env): ApnsConfig | null {
+export function apnsConfig(env: Env = process.env): ApnsConfig | null {
   const keyId = (env.APNS_KEY_ID || '').trim(), teamId = (env.APNS_TEAM_ID || '').trim(), raw = env.APNS_PRIVATE_KEY || '';
   if (!/^[A-Z0-9]{10}$/.test(keyId) || !/^[A-Z0-9]{10}$/.test(teamId) || !raw.includes('PRIVATE KEY')) return null;
   let key: KeyObject;
@@ -79,7 +80,7 @@ export function apnsSender(c: ApnsConfig): AppPushSender {
 
 /* ── FCM HTTP v1 ── */
 type FcmConfig = { projectId: string; clientEmail: string; key: KeyObject; api: string; tokenUrl: string };
-export function fcmConfig(env: NodeJS.ProcessEnv = process.env): FcmConfig | null {
+export function fcmConfig(env: Env = process.env): FcmConfig | null {
   const raw = (env.FCM_SERVICE_ACCOUNT_JSON || '').trim();
   if (!raw) return null;
   let sa: { project_id?: string; client_email?: string; private_key?: string };
@@ -127,12 +128,12 @@ export function fcmSender(c: FcmConfig): AppPushSender {
 
 /* ── 選ぶ ── */
 /** どちらの OS へ送れるか（鍵があるか）。アプリの画面は、送れない OS では通知の申し込みを出さない */
-export function appPushAvailability(env: NodeJS.ProcessEnv = process.env): { ios: boolean; android: boolean } {
+export function appPushAvailability(env: Env = process.env): { ios: boolean; android: boolean } {
   return { ios: !!apnsConfig(env), android: !!fcmConfig(env) };
 }
 
 /** 鍵のある送り手を、端末の OS で振り分ける（送れる OS は platforms）。どちらの鍵も無ければ null（送らない） */
-export function configuredAppPushSender(env: NodeJS.ProcessEnv = process.env): { send: AppPushSender; platforms: { ios: boolean; android: boolean } } | null {
+export function configuredAppPushSender(env: Env = process.env): { send: AppPushSender; platforms: { ios: boolean; android: boolean } } | null {
   const apns = apnsConfig(env), fcm = fcmConfig(env);
   if (!apns && !fcm) return null;
   const ios = apns ? apnsSender(apns) : null, android = fcm ? fcmSender(fcm) : null;

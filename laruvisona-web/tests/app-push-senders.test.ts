@@ -84,8 +84,8 @@ async function fcmMock() {
 }
 
 const SA = JSON.stringify({ type: 'service_account', project_id: 'laruhp-test', client_email: 'push@laruhp-test.iam.gserviceaccount.com', private_key: rsaPem });
-const apnsEnv = (origin?: string): NodeJS.ProcessEnv => ({ APNS_KEY_ID: 'ABC123DEFG', APNS_TEAM_ID: 'TEAM123456', APNS_PRIVATE_KEY: ecPem.replace(/\n/g, '\\n'), ...(origin ? { APNS_HOST: origin } : {}) });
-const fcmEnv = (origin?: string): NodeJS.ProcessEnv => ({ FCM_SERVICE_ACCOUNT_JSON: Buffer.from(SA).toString('base64'), ...(origin ? { FCM_API_BASE: origin, FCM_TOKEN_URL: `${origin}/token` } : {}) });
+const apnsEnv = (origin?: string): Record<string, string> => ({ APNS_KEY_ID: 'ABC123DEFG', APNS_TEAM_ID: 'TEAM123456', APNS_PRIVATE_KEY: ecPem.replace(/\n/g, '\\n'), ...(origin ? { APNS_HOST: origin } : {}) });
+const fcmEnv = (origin?: string): Record<string, string> => ({ FCM_SERVICE_ACCOUNT_JSON: Buffer.from(SA).toString('base64'), ...(origin ? { FCM_API_BASE: origin, FCM_TOKEN_URL: `${origin}/token` } : {}) });
 
 test('鍵が無ければ送らない（どちらも false）。形の違う鍵は使わない。手元以外の向け先の差し替えは受け付けない', () => {
   assert.deepEqual(appPushAvailability({}), { ios: false, android: false });
