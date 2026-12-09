@@ -22,7 +22,7 @@ const PLATFORM = argv.platform;
 if (!['ios', 'android', 'web'].includes(PLATFORM)) throw new Error('--platform ios|android|web（web はこの通しの自己確認用：ブラウザの同梱画面）');
 const OUT = argv.out || path.join(os.tmpdir(), `laruhp-native-${PLATFORM}`);
 fs.mkdirSync(OUT, { recursive: true });
-const BUNDLE = 'jp.laruvisona.laruhp';
+const BUNDLE = 'jp.laruvisona.laru';
 const STATE = process.env.LARUHP_ISOLATED_STATE || path.join(os.homedir(), '.laruhp-isolated');
 const keys = Object.fromEntries(fs.readFileSync(path.join(STATE, 'keys.env'), 'utf8').split('\n').map((l) => l.match(/^export (\w+)=(.*)$/)).filter(Boolean).map((m) => [m[1], m[2]]));
 const GW = 'http://127.0.0.1:54321';

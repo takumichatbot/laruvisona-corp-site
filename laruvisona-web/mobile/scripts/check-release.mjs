@@ -30,7 +30,7 @@ const rel = pbx.slice(pbx.indexOf('/* Release */ = {', pbx.indexOf('504EC3181FED
 must(/INFOPLIST_FILE = App\/Info\.plist;/.test(rel), 'iOS の Release 構成が App/Info.plist を使っていない');
 
 // アプリ ID（2026-12-02）：capacitor.config・Android（applicationId・namespace）・iOS（bundle ID）が同じ正式の値。ストアに出すと変えられない
-const APP_ID = 'jp.laruvisona.laruhp';
+const APP_ID = 'jp.laruvisona.laru';
 const gradle = read('android/app/build.gradle');
 must(gradle.includes(`applicationId "${APP_ID}"`) && gradle.includes(`namespace = "${APP_ID}"`), `Android の applicationId・namespace が ${APP_ID} でない`);
 const bundleIds = [...pbx.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/g)].map((m) => m[1]);

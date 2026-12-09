@@ -1,10 +1,11 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 /*
-  LARU HP 管理アプリ。本番構成の決まり（2026-11-08）：
+  LARU アプリ（LaruVisona のサービスをまとめて扱うアプリ。今の画面は LARU HP の管理）。本番構成の決まり（2026-11-08）：
   ・同梱画面（dist）だけを WebView に読む。server.url は使わない（Capacitor の説明で本番用途ではないとされている）。
   ・allowNavigation は使わない（WebView を他のオリジンへ移さない）。アプリから外部のページは開かない。
-  ・アプリ ID は jp.laruvisona.laruhp（2026-12-02。開発者アカウントは法人名義＝株式会社LaruVisona。以前の試作は jp.laruvisona.laruhp.poc）。
+  ・アプリ ID は jp.laruvisona.laru、名前は LARU（2026-12-09。LARUbot・LARU CALL・LARU SEO・LARU HP をまとめるアプリにするため。
+    その前は jp.laruvisona.laruhp・LARU HP、試作は jp.laruvisona.laruhp.poc。どれもストアには出していない）。開発者アカウントは法人名義＝株式会社LaruVisona。
     ストアに一度出すと変えられない（iOS の bundle ID・Android の applicationId と同じ値）。
   ・LARUHP_APP_TARGET=debug-local のときだけ、Android の WebView に手元の http（10.0.2.2）への接続を許す（allowMixedContent）。
     release では付けない（mobile/scripts/check-release.mjs が、同期後の設定に残っていないかを確かめる）。
@@ -15,8 +16,8 @@ if (target !== 'debug-local' && target !== 'release') {
 }
 
 const config: CapacitorConfig = {
-  appId: 'jp.laruvisona.laruhp',
-  appName: 'LARU HP',
+  appId: 'jp.laruvisona.laru',
+  appName: 'LARU',
   webDir: 'dist',
   server: { androidScheme: 'https' },
   ios: { contentInset: 'never' },

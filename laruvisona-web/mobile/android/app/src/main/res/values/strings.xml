@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">LARU HP</string>
-    <string name="title_activity_main">LARU HP</string>
-    <string name="package_name">jp.laruvisona.laruhp</string>
-    <string name="custom_url_scheme">jp.laruvisona.laruhp</string>
+    <string name="app_name">LARU</string>
+    <string name="title_activity_main">LARU</string>
+    <string name="package_name">jp.laruvisona.laru</string>
+    <string name="custom_url_scheme">jp.laruvisona.laru</string>
 </resources>

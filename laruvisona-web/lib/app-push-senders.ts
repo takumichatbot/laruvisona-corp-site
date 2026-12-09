@@ -8,7 +8,7 @@ import type { AppPushPayload, AppPushSender } from '@/lib/app-push';
     Android … FCM HTTP v1（サービスアカウントの鍵で OAuth のトークンを取り、fcm.googleapis.com へ送る）
   鍵の値はログ・応答に出さない（出すのは状態の番号と理由の短い文字だけ）。
   環境変数（Render の Environment に置く。値は本人が置く）：
-    APNS_KEY_ID・APNS_TEAM_ID・APNS_PRIVATE_KEY（.p8 の中身。改行は \n でもよい）・APNS_BUNDLE_ID（既定 jp.laruvisona.laruhp）
+    APNS_KEY_ID・APNS_TEAM_ID・APNS_PRIVATE_KEY（.p8 の中身。改行は \n でもよい）・APNS_BUNDLE_ID（既定 jp.laruvisona.laru）
     APNS_ENV（production 既定。Xcode から直接入れた開発版の端末は development）
     FCM_SERVICE_ACCOUNT_JSON（Firebase のサービスアカウントの JSON。そのまま、または base64）
   試験だけ：APNS_HOST・FCM_API_BASE・FCM_TOKEN_URL で、手元（127.0.0.1・localhost）の替え玉へ向けられる（手元以外は受け付けない）。
@@ -32,7 +32,7 @@ export function apnsConfig(env: Env = process.env): ApnsConfig | null {
   try { key = createPrivateKey(pem(raw)); } catch { console.error('[app-push] APNS_PRIVATE_KEY を読めません（.p8 の中身か確かめてください）'); return null; }
   if (key.asymmetricKeyType !== 'ec') { console.error('[app-push] APNS_PRIVATE_KEY が APNs の鍵（EC）ではありません'); return null; }
   const origin = localOverride(env.APNS_HOST) ?? (env.APNS_ENV === 'development' ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com');
-  return { keyId, teamId, key, topic: (env.APNS_BUNDLE_ID || 'jp.laruvisona.laruhp').trim(), origin };
+  return { keyId, teamId, key, topic: (env.APNS_BUNDLE_ID || 'jp.laruvisona.laru').trim(), origin };
 }
 
 let apnsJwt: { value: string; at: number; keyId: string } | null = null;
