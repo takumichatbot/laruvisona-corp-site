@@ -6,6 +6,7 @@ import {
 } from '@/lib/imagen';
 import { verifySharedSecret } from '@/lib/shared-secret';
 import { readContactBody } from '@/lib/contact-contract';
+import { storageFrom } from '@/lib/storage';
 
 // 業種ごとの画像ライブラリを Imagen で一度だけ生成して Supabase Storage にプールする。
 // 以降のサイト作成は /api/ai/site-images がこのプールから選ぶだけになり、生成コスト・待ち時間ゼロ。
@@ -83,8 +84,8 @@ export async function POST(req: Request) {
   const results: Record<string, { hero: number; gallery: number; complete: boolean; skipped?: boolean }> = {};
 
   for (const ind of industries) {
-    const { data: existingHero } = await admin.storage.from('site-images').list(`library/${ind}/hero`);
-    const { data: existingGal } = await admin.storage.from('site-images').list(`library/${ind}/gallery`);
+    const { data: existingHero } = await storageFrom(admin, 'site-images').list(`library/${ind}/hero`);
+    const { data: existingGal } = await storageFrom(admin, 'site-images').list(`library/${ind}/gallery`);
     const haveHero = new Set((existingHero || []).map(f => f.name));
     const haveGal = new Set((existingGal || []).map(f => f.name));
 

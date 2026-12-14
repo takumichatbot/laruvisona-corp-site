@@ -10,6 +10,7 @@
 //   - 署名 v4（見出し・期限つき URL）を確かめる。違えば SignatureDoesNotMatch
 //   - 署名なしで読めるのは、公開の場所（laru-hp-local の site-images/）だけ。
 //     ai-command-images/ は非公開（期限つき URL か、鍵で読む）
+// 再現していること（続き）：一覧の「フォルダ」（delimiter）・同じ入れ物の中の CopyObject・If-None-Match: *
 // 再現していないこと：CDN・版の管理・マルチパートの送り込み・ACL・CORS
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -166,19 +167,52 @@ export function serve(state, port) {
     // 一覧（ListObjectsV2）
     if (!key) {
       if (req.method !== 'GET') return error(res, 501, 'NotImplemented', 'bucket operation');
-      const prefix = new URLSearchParams(rawQuery).get('prefix') || '';
+      const qs = new URLSearchParams(rawQuery);
+      const prefix = qs.get('prefix') || '';
+      const delimiter = qs.get('delimiter') || '';
       const dir = path.join(root, bucket);
-      const items = fs.existsSync(dir)
+      const all = fs.existsSync(dir)
         ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')))
             .filter((m) => m.key.startsWith(prefix)).sort((a, b) => (a.key < b.key ? -1 : 1))
         : [];
+      // delimiter（ふつうは「/」）があれば、その先は「フォルダ」（CommonPrefixes）にまとめる
+      const folders = new Set();
+      const items = all.filter((m) => {
+        if (!delimiter) return true;
+        const i = m.key.indexOf(delimiter, prefix.length);
+        if (i < 0) return true;
+        folders.add(m.key.slice(0, i + delimiter.length));
+        return false;
+      });
       res.writeHead(200, { 'content-type': 'application/xml' });
-      return res.end(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${xml(bucket)}</Name><Prefix>${xml(prefix)}</Prefix><KeyCount>${items.length}</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>${
-        items.map((m) => `<Contents><Key>${xml(m.key)}</Key><LastModified>${m.lastModified}</LastModified><ETag>&quot;${m.etag}&quot;</ETag><Size>${m.size}</Size><StorageClass>STANDARD</StorageClass></Contents>`).join('')}</ListBucketResult>`);
+      return res.end(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${xml(bucket)}</Name><Prefix>${xml(prefix)}</Prefix>${delimiter ? `<Delimiter>${xml(delimiter)}</Delimiter>` : ''}<KeyCount>${items.length + folders.size}</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>${
+        items.map((m) => `<Contents><Key>${xml(m.key)}</Key><LastModified>${m.lastModified}</LastModified><ETag>&quot;${m.etag}&quot;</ETag><Size>${m.size}</Size><StorageClass>STANDARD</StorageClass></Contents>`).join('')}${
+        [...folders].sort().map((f) => `<CommonPrefixes><Prefix>${xml(f)}</Prefix></CommonPrefixes>`).join('')}</ListBucketResult>`);
     }
 
     const p = objPath(bucket, key);
     if (req.method === 'PUT') {
+      // 同じ場所に既にあれば断る（If-None-Match: *。S3 の条件つきの書き込み）
+      if (req.headers['if-none-match'] === '*' && fs.existsSync(p.meta)) {
+        return error(res, 412, 'PreconditionFailed', 'At least one of the pre-conditions you specified did not hold');
+      }
+      const copySource = req.headers['x-amz-copy-source'];
+      if (copySource) {
+        // CopyObject：同じ入れ物の中だけ（「/入れ物/キー」か「入れ物/キー」、URL エンコード済み）
+        const src = decodeURIComponent(String(copySource).split('?')[0]).replace(/^\//, '');
+        const srcBucket = src.split('/')[0];
+        const srcKey = src.slice(srcBucket.length + 1);
+        if (srcBucket !== bucket || !cfg.keys[who?.accessKeyId || '']?.buckets.includes(srcBucket)) return error(res, 403, 'AccessDenied', 'Access Denied');
+        const sp = objPath(bucket, srcKey);
+        if (!fs.existsSync(sp.meta)) return error(res, 404, 'NoSuchKey', 'The specified key does not exist.');
+        const m = JSON.parse(fs.readFileSync(sp.meta, 'utf8'));
+        fs.mkdirSync(path.dirname(p.bin), { recursive: true });
+        fs.copyFileSync(sp.bin, p.bin);
+        const lastModified = new Date().toISOString();
+        fs.writeFileSync(p.meta, JSON.stringify({ ...m, key, lastModified }));
+        res.writeHead(200, { 'content-type': 'application/xml' });
+        return res.end(`<?xml version="1.0" encoding="UTF-8"?><CopyObjectResult><LastModified>${lastModified}</LastModified><ETag>&quot;${m.etag}&quot;</ETag></CopyObjectResult>`);
+      }
       const enc = String(req.headers['content-encoding'] || '');
       const data = /STREAMING-/.test(who?.payloadHash || '') || enc.includes('aws-chunked') ? decodeAwsChunked(body) : body;
       fs.mkdirSync(path.dirname(p.bin), { recursive: true });

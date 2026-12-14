@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isStorageObjectUrl } from '@/lib/storage';
 
 type ObjectInput = Record<string, unknown>;
 
@@ -28,15 +29,14 @@ export function validSessionId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value);
 }
 
-function validImageUrl(value: unknown, storageBase = process.env.NEXT_PUBLIC_SUPABASE_URL || ''): value is string {
-  if (typeof value !== 'string' || !storageBase) return false;
+function validImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
   try {
     const url = new URL(value);
-    const base = new URL(storageBase);
     const secure = url.protocol === 'https:'
       || (url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname));
-    return secure && url.origin === base.origin
-      && url.pathname.startsWith('/storage/v1/object/public/ai-command-images/');
+    // 今は Supabase の公開の URL、S3 に替えたあとは期限つきの URL（lib/storage.ts）
+    return secure && isStorageObjectUrl(value, 'ai-command-images');
   } catch {
     return false;
   }

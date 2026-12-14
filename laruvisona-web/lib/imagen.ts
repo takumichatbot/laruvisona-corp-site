@@ -1,5 +1,6 @@
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
+import { storageFrom } from '@/lib/storage';
 
 // Google Imagen 4.0 での画像生成＋Supabase Storage保存の共通ロジック。
 // 業種ライブラリの事前生成（/api/admin/generate-image-library）と、
@@ -119,9 +120,9 @@ export async function generateImagenToStorage(
         .toBuffer();
 
       const admin = getAdminStorage();
-      const { error } = await admin.storage.from('site-images').upload(storagePath, webp, { contentType: 'image/webp', upsert: true });
+      const { error } = await storageFrom(admin, 'site-images').upload(storagePath, webp, { contentType: 'image/webp', upsert: true });
       if (error) return null;
-      return admin.storage.from('site-images').getPublicUrl(storagePath).data.publicUrl;
+      return storageFrom(admin, 'site-images').getPublicUrl(storagePath).data.publicUrl;
     } catch {
       // タイムアウト/ネットワーク: 次の試行へ
     } finally {

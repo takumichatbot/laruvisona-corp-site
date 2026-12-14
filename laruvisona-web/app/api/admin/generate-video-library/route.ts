@@ -9,6 +9,7 @@ import {
 } from '@/lib/veo-prompt';
 import { verifySharedSecret } from '@/lib/shared-secret';
 import { readContactBody } from '@/lib/contact-contract';
+import { storageFrom } from '@/lib/storage';
 
 // 業種ショーケース用の短尺ループ動画を Veo で作って Supabase Storage に貯める。
 //
@@ -67,18 +68,18 @@ export async function POST(req: Request) {
   // 候補の一覧。生成はしないので何度叩いても費用は出ない。
   if (action === 'list-hero-variants') {
     const admin0 = getAdminStorage();
-    const { data: files } = await admin0.storage.from('site-images').list('videos');
+    const { data: files } = await storageFrom(admin0, 'site-images').list('videos');
     const names = new Set((files || []).map(f => f.name));
     return NextResponse.json({
       variants: (Object.keys(HERO_VARIANTS) as Array<keyof typeof HERO_VARIANTS>).map(v => ({
         variant: v,
         exists: names.has(`lp-hero-${v}.mp4`),
-        url: admin0.storage.from('site-images').getPublicUrl(heroVariantPath(v)).data.publicUrl,
+        url: storageFrom(admin0, 'site-images').getPublicUrl(heroVariantPath(v)).data.publicUrl,
         prompt: buildHeroVariantPrompt(v),
       })),
       current: {
         exists: names.has('lp-hero.mp4'),
-        url: admin0.storage.from('site-images').getPublicUrl(HERO_VIDEO_PATH).data.publicUrl,
+        url: storageFrom(admin0, 'site-images').getPublicUrl(HERO_VIDEO_PATH).data.publicUrl,
       },
     });
   }
@@ -87,14 +88,14 @@ export async function POST(req: Request) {
   // ブラウザが索引を読むのにファイル末尾まで往復してしまう。生成はしない。
   if (action === 'faststart-hero') {
     const admin0 = getAdminStorage();
-    const { data: blob, error: dlErr } = await admin0.storage.from('site-images').download(HERO_VIDEO_PATH);
+    const { data: blob, error: dlErr } = await storageFrom(admin0, 'site-images').download(HERO_VIDEO_PATH);
     if (dlErr || !blob) return NextResponse.json({ error: '決定版が見つかりません' }, { status: 404 });
     const before = Buffer.from(await blob.arrayBuffer());
     const r = faststart(before);
     if (!r.changed) {
       return NextResponse.json({ ok: true, changed: false, reason: r.reason, atoms: r.atoms, bytes: before.length });
     }
-    const { error: upErr } = await admin0.storage.from('site-images')
+    const { error: upErr } = await storageFrom(admin0, 'site-images')
       .upload(HERO_VIDEO_PATH, r.buffer, { contentType: 'video/mp4', upsert: true });
     if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 });
     return NextResponse.json({
@@ -117,19 +118,19 @@ export async function POST(req: Request) {
     }
     const admin0 = getAdminStorage();
     const from = heroVariantPath(variant);
-    const { data: files } = await admin0.storage.from('site-images').list('videos');
+    const { data: files } = await storageFrom(admin0, 'site-images').list('videos');
     if (!(files || []).some(f => f.name === `lp-hero-${variant}.mp4`)) {
       return NextResponse.json({ error: 'その候補はまだ生成されていません', variant }, { status: 404 });
     }
     // copy は宛先が既にあると失敗するので、上書きは remove してから
     if ((files || []).some(f => f.name === 'lp-hero.mp4')) {
-      await admin0.storage.from('site-images').remove([HERO_VIDEO_PATH]);
+      await storageFrom(admin0, 'site-images').remove([HERO_VIDEO_PATH]);
     }
-    const { error } = await admin0.storage.from('site-images').copy(from, HERO_VIDEO_PATH);
+    const { error } = await storageFrom(admin0, 'site-images').copy(from, HERO_VIDEO_PATH);
     if (error) return NextResponse.json({ error: error.message, variant }, { status: 500 });
     return NextResponse.json({
       ok: true, promoted: variant,
-      url: admin0.storage.from('site-images').getPublicUrl(HERO_VIDEO_PATH).data.publicUrl,
+      url: storageFrom(admin0, 'site-images').getPublicUrl(HERO_VIDEO_PATH).data.publicUrl,
     });
   }
 
@@ -147,11 +148,11 @@ export async function POST(req: Request) {
     const prompt = variant ? buildHeroVariantPrompt(variant) : buildHeroVideoPrompt();
 
     const admin0 = getAdminStorage();
-    const { data: heroFiles } = await admin0.storage.from('site-images').list('videos');
+    const { data: heroFiles } = await storageFrom(admin0, 'site-images').list('videos');
     if ((heroFiles || []).some(f => f.name === fileName) && !overwrite) {
       return NextResponse.json({
         target, variant: variant ?? null, skipped: true,
-        url: admin0.storage.from('site-images').getPublicUrl(path).data.publicUrl,
+        url: storageFrom(admin0, 'site-images').getPublicUrl(path).data.publicUrl,
         note: '既にあります。作り直すなら overwrite: true',
       });
     }
@@ -182,21 +183,21 @@ export async function POST(req: Request) {
 
   const admin = getAdminStorage();
   const path = videoStoragePath(industry);
-  const { data: files } = await admin.storage.from('site-images').list('videos');
+  const { data: files } = await storageFrom(admin, 'site-images').list('videos');
   const exists = (files || []).some(f => f.name === `${industry}.mp4`);
   if (exists && !overwrite) {
     return NextResponse.json({
       industry, skipped: true,
-      url: admin.storage.from('site-images').getPublicUrl(path).data.publicUrl,
+      url: storageFrom(admin, 'site-images').getPublicUrl(path).data.publicUrl,
       note: '既にあります。作り直すなら overwrite: true',
     });
   }
 
   // 既存のヒーロー画像を種にして、静止画と絵柄を揃える（無ければ text-to-video）
-  const { data: heroFiles } = await admin.storage.from('site-images').list(`library/${industry}/hero`);
+  const { data: heroFiles } = await storageFrom(admin, 'site-images').list(`library/${industry}/hero`);
   const seedName = (heroFiles || []).map(f => f.name).sort()[0];
   const seedImageUrl = seedName
-    ? admin.storage.from('site-images').getPublicUrl(`library/${industry}/hero/${seedName}`).data.publicUrl
+    ? storageFrom(admin, 'site-images').getPublicUrl(`library/${industry}/hero/${seedName}`).data.publicUrl
     : null;
 
   const startedAt = Date.now();

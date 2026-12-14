@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
 import { syncPublicationTarget } from '@/lib/publication-target-sync';
 import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitlement-sync';
+import { storageFrom } from '@/lib/storage';
 
 /*
   アカウント削除（2026-12-02）。必要な表（supabase/account_deletion.sql）は、2026-12-02 に本番へ適用した。
@@ -161,7 +162,7 @@ export async function removeUserSites(service: SupabaseClient, userId: string): 
  * 消す指示が 1 件も消さなかったとき（同じ削除を 2 回押して、もう一方が先に消した等）は、読み直して確かめる。2 回続いたら失敗とする。
  */
 export async function removeUserImages(admin: SupabaseClient, userId: string): Promise<{ ok: boolean; removed: number }> {
-  const bucket = admin.storage.from(IMAGE_BUCKET);
+  const bucket = storageFrom(admin, IMAGE_BUCKET);
   let removed = 0, stalled = 0;
   for (let round = 0; round < 50; round++) {
     const listed = await bucket.list(userId, { limit: 1000, offset: 0 });

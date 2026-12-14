@@ -6,6 +6,7 @@ import { claimBuilderUsage, requireBuilderAccess } from '@/lib/ai-access';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
 import { IMAGE_BUCKET, refuseWhileDeleting } from '@/lib/account-deletion';
+import { storageFrom } from '@/lib/storage';
 
 function getAdminStorage() {
   return createAdminClient(
@@ -87,8 +88,7 @@ export async function POST(req: Request) {
   const path = `${user.id}/${Date.now()}.${uploadExt}`;
   const admin = getAdminStorage();
 
-  const { error } = await admin.storage
-    .from('site-images')
+  const { error } = await storageFrom(admin, 'site-images')
     .upload(path, buffer, { contentType, upsert: false });
 
   if (error) {
@@ -99,13 +99,12 @@ export async function POST(req: Request) {
   // 削除の片付け（写真の削除・最後の片付け）と入れ違いになって、写真だけが残るのを防ぐ（lib/account-deletion.ts）
   const late = await refuseWhileDeleting(admin, user.id, '写真を追加');
   if (late) {
-    const undo = await admin.storage.from(IMAGE_BUCKET).remove([path]);
+    const undo = await storageFrom(admin, IMAGE_BUCKET).remove([path]);
     if (undo.error || !undo.data?.length) console.error('[account-delete] 削除中に置かれた写真を消せませんでした（運用で片付ける）', path);
     return late;
   }
 
-  const { data: { publicUrl } } = admin.storage
-    .from('site-images')
+  const { data: { publicUrl } } = storageFrom(admin, 'site-images')
     .getPublicUrl(path);
 
   return NextResponse.json({ url: publicUrl });

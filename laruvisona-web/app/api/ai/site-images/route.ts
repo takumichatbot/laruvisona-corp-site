@@ -4,6 +4,7 @@ import {
   getAdminStorage,
 } from '@/lib/imagen';
 import { readAiJson, requireAiAccess } from '@/lib/ai-access';
+import { storageFrom } from '@/lib/storage';
 
 // AI生成HP用の画像を返す。
 // 基本は事前生成した「業種ライブラリ」(library/<industry>/hero|gallery) からランダムに選ぶだけ
@@ -24,11 +25,11 @@ function pickRandom<T>(arr: T[], n: number): T[] {
 
 async function pickFromLibrary(industry: string): Promise<{ heroImage: string | null; galleryImages: string[] }> {
   const admin = getAdminStorage();
-  const pub = (path: string) => admin.storage.from('site-images').getPublicUrl(path).data.publicUrl;
+  const pub = (path: string) => storageFrom(admin, 'site-images').getPublicUrl(path).data.publicUrl;
 
   const [{ data: heroFiles }, { data: galFiles }] = await Promise.all([
-    admin.storage.from('site-images').list(`library/${industry}/hero`),
-    admin.storage.from('site-images').list(`library/${industry}/gallery`),
+    storageFrom(admin, 'site-images').list(`library/${industry}/hero`),
+    storageFrom(admin, 'site-images').list(`library/${industry}/gallery`),
   ]);
 
   const heroList = (heroFiles || []).filter(f => f.name.endsWith('.webp'));

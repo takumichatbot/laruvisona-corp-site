@@ -41,6 +41,13 @@ tools/isolated/v2/isolated-v2.sh selftest --with-aws-sdk <node_modules のある
 
 2026-12-14 の結果：ふつう・Render 似のどちらも 38 通過／0 失敗（AWS SDK 3.1189 の確かめ 3 つを含む）。
 
+## アプリのコード（HP サービス）とのつながり
+
+- `lib/laru-auth`：larubot のトークンの確かめと、内部トークンを作る所（`token-bridge.mjs` と同じ決まり）。試験は `tests/laru-auth.test.ts`
+- `lib/db/postgrest.ts`：新しい DB への読み書き（送るたびに内部トークンを作り直す）。`LARUHP_PGRST_URL`・`LARUHP_PGRST_JWT_SECRET` で有効になる
+- `lib/storage.ts`：画像の置き場所。`LARUHP_STORAGE=s3` で S3 に替わる（既定は今の Supabase）。試験 `tests/storage.test.ts` は、この S3 の代わりを試験の中で動かし、本物の AWS SDK で読み書きする
+  - S3 のときの環境変数：`LARUHP_S3_BUCKET`・`LARUHP_S3_REGION`・`LARUHP_S3_ACCESS_KEY_ID`・`LARUHP_S3_SECRET_ACCESS_KEY`・`LARUHP_STORAGE_PUBLIC_BASE_URL`（CDN。未定）。隔離環境に向けるときだけ `LARUHP_S3_ENDPOINT` と `LARUHP_S3_FORCE_PATH_STYLE=1`
+
 ## まだ無いもの
 
 - HP サービス（Next の API）のつなぎ替え。v1 の試験（アプリ・削除・請求・同時に動いたとき）は、つなぎ替えたあとに、この環境に向けて流す。

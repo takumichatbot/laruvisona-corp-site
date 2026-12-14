@@ -90,16 +90,19 @@ function ImageLibraryCard() {
   const [running, setRunning] = useState(false);
   const [lines, setLines] = useState<Record<string, string>>({});
 
+  // 公開の画像の置き場所：S3 に替えたあとは CDN（NEXT_PUBLIC_LARUHP_STORAGE_PUBLIC_BASE_URL）、今は Supabase
+  const s3Base = process.env.NEXT_PUBLIC_LARUHP_STORAGE_PUBLIC_BASE_URL || '';
   const supaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const imageBase = s3Base ? `${s3Base.replace(/\/$/, '')}/site-images` : supaUrl ? `${supaUrl}/storage/v1/object/public/site-images` : '';
   const [pooled, setPooled] = useState<Record<string, boolean>>({});
   useEffect(() => {
-    if (!supaUrl) return;
+    if (!imageBase) return;
     LIB_INDUSTRIES.forEach(ind => {
-      fetch(`${supaUrl}/storage/v1/object/public/site-images/library/${ind}/hero/0.webp`, { method: 'HEAD' })
+      fetch(`${imageBase}/library/${ind}/hero/0.webp`, { method: 'HEAD' })
         .then(r => setPooled(p => ({ ...p, [ind]: r.ok })))
         .catch(() => setPooled(p => ({ ...p, [ind]: false })));
     });
-  }, [supaUrl]);
+  }, [imageBase]);
 
   const [passNote, setPassNote] = useState('');
 
