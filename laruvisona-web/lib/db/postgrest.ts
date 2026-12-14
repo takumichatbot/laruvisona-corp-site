@@ -1,0 +1,42 @@
+// 新しい DB（Render Postgres）への読み書き。larubot のログインに替えたあとに使う。
+//
+// - PostgREST は HP サービスの中からだけ使う（外には出さない）。
+// - 送るたびに内部トークン（HS256・60 秒）を作り直す。長い処理の途中でトークンが切れない。
+// - .from()・.rpc() は supabase-js と同じ書き方なので、今のコードの多くはつなぎ先を替えるだけで動く。
+// - 利用者の権限で読むとき（userDb）は RLS が効く。サーバーの仕事（serviceDb）は RLS を通らない。
+//
+// 設定：LARUHP_PGRST_URL（例 http://127.0.0.1:55443）と LARUHP_PGRST_JWT_SECRET（32 文字以上）。
+// どちらも無ければ null を返す（＝まだ今の Supabase を使う）。
+import { PostgrestClient } from '@supabase/postgrest-js';
+import { mintInternalToken, type InternalRole } from '@/lib/laru-auth/internal-token';
+import { isUuid } from '@/lib/laru-auth/jwt';
+
+export type PostgrestConfig = { url: string; secret: string; fetchImpl?: typeof fetch };
+
+export function postgrestConfigFromEnv(env: NodeJS.ProcessEnv = process.env): PostgrestConfig | null {
+  const url = env.LARUHP_PGRST_URL;
+  const secret = env.LARUHP_PGRST_JWT_SECRET;
+  if (!url || !secret) return null;
+  return { url: url.replace(/\/$/, ''), secret };
+}
+
+function clientFor(role: InternalRole, sub: string | null, cfg: PostgrestConfig) {
+  const baseFetch = cfg.fetchImpl ?? fetch;
+  const withFreshToken: typeof fetch = (input, init = {}) => {
+    const headers = new Headers(init.headers);
+    headers.set('Authorization', `Bearer ${mintInternalToken({ role, sub }, cfg.secret)}`);
+    return baseFetch(input, { ...init, headers });
+  };
+  return new PostgrestClient(cfg.url, { fetch: withFreshToken });
+}
+
+// サーバーの仕事（定期の処理・公開サイト・Webhook など）。RLS を通らない。
+export function serviceDb(cfg: PostgrestConfig) {
+  return clientFor('service_role', null, cfg);
+}
+
+// ログイン中の利用者の権限。sub は profiles.id（larubot の利用者から作った UUID）。
+export function userDb(sub: string, cfg: PostgrestConfig) {
+  if (!isUuid(sub)) throw new Error('user_db_requires_uuid');
+  return clientFor('authenticated', sub, cfg);
+}
