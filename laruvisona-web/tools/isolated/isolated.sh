@@ -28,6 +28,14 @@ say() { printf '%s\n' "$*"; }
 pgsrv() { if [ "$(id -u)" = 0 ]; then chown -R postgres "$STATE/pgdata" "$LOG" 2>/dev/null || true; chmod 755 "$STATE"; su postgres -c "$(printf '%q ' "$@")"; else "$@"; fi; }
 die() { printf '止めました：%s\n' "$*" >&2; exit 1; }
 up() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+# node_modules を lock に合わせる：無いとき・前に入れた時と lock が違うときだけ npm ci（入れた lock の控えを node_modules/.laruhp-lock に残す）
+#   作業コピーを別のコミットにしても node_modules は残るので、無いときだけ入れると、足された部品が入らないまま古い物でビルドしてしまう
+npm_deps() {
+  local d="$1" sum; sum="$(cksum < "$d/package-lock.json")"
+  [ -d "$d/node_modules" ] && [ "$(cat "$d/node_modules/.laruhp-lock" 2>/dev/null)" = "$sum" ] && return 0
+  (cd "$d" && npm ci --no-audit --no-fund) || return 1
+  printf '%s\n' "$sum" > "$d/node_modules/.laruhp-lock"
+}
 
 pg_bin() {
   if [ -n "${PG_BIN:-}" ]; then echo "$PG_BIN"; return; fi
@@ -193,11 +201,10 @@ cmd_setup() {
   PATH="$pg:$PATH" SB_SERVICE_KEY="$SB_SERVICE_KEY" GATEWAY="http://127.0.0.1:$GW_PORT" PG_URL="postgres://postgres@127.0.0.1:$PG_PORT/laru" node "$HERE/seed.mjs"
   # API（Next）のビルド：.env.local を持たない worktree で、手元の接続先だけを渡す
   api_env; preflight "$sha"
-  # NODE_MODULES_FROM：同じ lock の node_modules を手元から複製する（検証用コンテナ。Mac では npm ci）
-  if [ ! -d "$APP/node_modules" ]; then
-    if [ -n "${NODE_MODULES_FROM:-}" ]; then cp -al "$NODE_MODULES_FROM" "$APP/node_modules" 2>/dev/null || cp -R "$NODE_MODULES_FROM" "$APP/node_modules"
-    else (cd "$APP" && npm ci --no-audit --no-fund); fi
-  fi
+  # NODE_MODULES_FROM：同じ lock の node_modules を手元から複製する（検証用コンテナ。Mac では npm ci。lock が変わったら入れ直す）
+  if [ -n "${NODE_MODULES_FROM:-}" ]; then
+    [ -d "$APP/node_modules" ] || cp -al "$NODE_MODULES_FROM" "$APP/node_modules" 2>/dev/null || cp -R "$NODE_MODULES_FROM" "$APP/node_modules"
+  else npm_deps "$APP" || die "npm ci に失敗しました（$APP）"; fi
   # 外へ出られない環境でのビルド（next/font/google が取りに行けない）だけ：LOCAL_FONT_SHIM=1 で、この worktree の書体の読み込みを差し替える（コミットしない・worktree の中だけ）
   if [ "${LOCAL_FONT_SHIM:-}" = 1 ]; then
     sed -i.bak "s#import { Space_Grotesk } from 'next/font/google';#const Space_Grotesk = (_: unknown) => ({ className: '', variable: '', style: { fontFamily: 'sans-serif' } });#" "$APP/components/BrandFonts.tsx"
@@ -247,8 +254,8 @@ cmd_app() {
   local driver=""; [ "${2:-}" = --driver ] && driver=1   # 手元の検証の操作口（tools/isolated/native/native-check.mjs）を入れる
   api_env; preflight
   local host=127.0.0.1; [ "$os" = android ] && host=10.0.2.2
+  npm_deps "$APP/mobile" || die "npm ci に失敗しました（mobile）"
   (cd "$APP/mobile"
-    [ -d node_modules ] || npm ci --no-audit --no-fund
     VITE_API_BASE="http://$host:$API_PORT" VITE_SUPABASE_URL="http://$host:$GW_PORT" VITE_SUPABASE_ANON_KEY="$SB_ANON_KEY" VITE_ENV_LABEL="隔離環境（${os}）" \
       VITE_DEVDRIVER="${driver:+http://$host:5559}" npx vite build --mode debug-local
     LARUHP_APP_TARGET=debug-local npx cap sync "$os"

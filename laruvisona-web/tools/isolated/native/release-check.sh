@@ -39,10 +39,21 @@ case "$APP/" in "$STATE"/*) ;; *) say "release：隔離の置き場所（${STATE
 say "== release（仮の https の接続先・署名なし・配布しない）"
 export VITE_API_BASE=https://api.example.invalid VITE_SUPABASE_URL=https://sb.example.invalid VITE_SUPABASE_ANON_KEY=release-check-placeholder
 unset VITE_DEVDRIVER VITE_ENV_LABEL
+# node_modules を lock に合わせる（isolated.sh の npm_deps と同じ控え。無いとき・lock が変わったときだけ npm ci）
+lock_sum="$(cksum < "$M/package-lock.json")"
+if [ ! -d "$M/node_modules" ] || [ "$(cat "$M/node_modules/.laruhp-lock" 2>/dev/null)" != "$lock_sum" ]; then
+  (cd "$M" && npm ci --no-audit --no-fund && printf '%s\n' "$lock_sum" > node_modules/.laruhp-lock) > "$R/npm-ci.log" 2>&1 || ng "release：npm ci が通る（release/npm-ci.log）"
+fi
 (cd "$M" && npm run sync:release) > "$R/sync.log" 2>&1
 sync_rc=$?
 chk "release でビルド・同期し、check-release --synced が通る" test "$sync_rc" = 0 -a -n "$(grep 'release の確認：OK' "$R/sync.log")"
 [ "$sync_rc" = 0 ] || tail -20 "$R/sync.log" >> "$OUT/run-native.log"
+# 同期に失敗したら、ここで止める（OS 側には前の回の同梱画面が残っているので、この先を確かめても今のコミットの結果にならない）
+if [ "$sync_rc" != 0 ]; then
+  note "iOS・Android：同期に失敗したので、この先は確かめていない（前の回の同梱画面が残っていて、今のコミットの結果にならないため）"
+  say "== release：FAIL ${FAILS}（結果：release/results.txt）"
+  exit 1
+fi
 
 # ── iOS（Release 構成・シミュレーター向け。署名は手元の仮の署名だけ）
 if command -v xcodebuild >/dev/null; then
