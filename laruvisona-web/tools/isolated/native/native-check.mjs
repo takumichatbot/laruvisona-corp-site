@@ -45,8 +45,19 @@ const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8',
 const shOk = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 120000 }); return { ok: r.status === 0, out: (r.stdout || '') + (r.stderr || '') }; };
 
 /* ── 隔離環境の DB（サービスキー。127.0.0.1 だけ） ── */
+// 試験の側から中継（127.0.0.1:54321）を呼ぶ。前の呼び出しの接続を使い回すとき、その間 adb・simctl の同期の呼び出しで待っていると、
+// 中継の側がもう閉じた接続に送ってしまうことがある（ECONNRESET。Android のアカウント削除の最初の呼び出しで 2 回起きた。中継の記録に失敗は無い）。
+// 接続の段階の失敗だけ、1 回だけやり直す（閉じた接続に送った要求は、中継に届いていない）
+async function gwFetch(url, init) {
+  try { return await fetch(url, init); } catch (e) {
+    const code = e.cause?.code;
+    if (!['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(code)) throw e;
+    log(`  中継への接続をやり直した（${code}）`);
+    return fetch(url, init);
+  }
+}
 async function rest(p, init = {}) {
-  const r = await fetch(`${GW}/rest/v1/${p}`, { ...init, headers: { apikey: keys.SB_SERVICE_KEY, Authorization: `Bearer ${keys.SB_SERVICE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers || {}) } });
+  const r = await gwFetch(`${GW}/rest/v1/${p}`, { ...init, headers: { apikey: keys.SB_SERVICE_KEY, Authorization: `Bearer ${keys.SB_SERVICE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers || {}) } });
   return r.json();
 }
 const BASE = (t) => ({ v: 2, pages: [{ id: 'page-main', name: 'トップページ', path: '/', seo: { title: '', description: '', keywords: '', ogTitle: '', ogDescription: '', ogImage: '' }, blocks: [
@@ -188,7 +199,7 @@ const tapNode = (n) => adb('shell', 'input', 'tap', String(Math.round((n.box.x1 
    Android のエミュレーターは、置き場所の URL（Mac の 127.0.0.1）に届かないので画面では表示されない（隔離環境の制約。本番の URL では起きない想定・未確認） */
 async function checkStored(src) {
   try {
-    const u = new URL(src); const r = await fetch(`${GW}${u.pathname}`);
+    const u = new URL(src); const r = await gwFetch(`${GW}${u.pathname}`);
     const b = Buffer.from(await r.arrayBuffer());
     // API（/api/images/upload）は WebP に変換して置く（GIF はそのまま）。中身の形式で確かめる
     const kind = b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'webp'
@@ -420,7 +431,7 @@ await step('アカウント削除', async () => {
   const run = Date.now().toString(36);
   const email = `del-native-${PLATFORM}-${run}@local.test`, password = `Local-Pass-del-${run}`;
   const H = { apikey: keys.SB_SERVICE_KEY, Authorization: `Bearer ${keys.SB_SERVICE_KEY}`, 'Content-Type': 'application/json' };
-  const u = await (await fetch(`${GW}/auth/v1/admin/users`, { method: 'POST', headers: H, body: JSON.stringify({ email, password, email_confirm: true }) })).json();
+  const u = await (await gwFetch(`${GW}/auth/v1/admin/users`, { method: 'POST', headers: H, body: JSON.stringify({ email, password, email_confirm: true }) })).json();
   if (!u.id) throw Error('使い捨ての利用者を作れませんでした');
   await rest('profiles', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ id: u.id, subscription_status: 'active', plan: 'hp-bot', features: { builder: true, publish: true } }) });
   const siteId = randomUUID();
@@ -449,7 +460,7 @@ await step('アカウント削除', async () => {
   check(`アカウント削除：この端末から、その人の控えと${PLATFORM === 'ios' ? ' Keychain の' : PLATFORM === 'android' ? ' Keystore の' : ''}ログインの情報を消し、ほかのアカウントの控えは残す`,
     before.includes(`laruhp.app.draft:${u.id}:${siteId}`) && !after.some((k) => k.includes(u.id)) && inSecure === false && others.length >= 1 && others.every((k) => after.includes(k)),
     { before, after, inSecure, os: osStorageReport() });
-  const gone = (await fetch(`${GW}/auth/v1/admin/users/${u.id}`, { headers: H })).status === 404;
+  const gone = (await gwFetch(`${GW}/auth/v1/admin/users/${u.id}`, { headers: H })).status === 404;
   const siteLeft = await rest(`sites?id=eq.${siteId}&select=id`);
   check('アカウント削除：サーバーに利用者・サイトが残らない', gone && Array.isArray(siteLeft) && siteLeft.length === 0, { gone, siteLeft });
 });
