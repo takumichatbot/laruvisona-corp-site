@@ -1,0 +1,47 @@
+# LARU HP 隔離環境 v2（larubot のログインに替えたあとの形）
+
+2026-12-14 作成。Supabase をやめたあとの LARU HP の組み合わせ（larubot のログイン・HP の DB・PostgREST・S3）を、
+**本番に一切つながない手元の環境**で確かめるための道具。v1（`tools/isolated/isolated.sh`。今の Supabase の形）とは別のもので、置き場所もポートも分けている。
+
+## 何が本物で、何が代わりか
+
+| 部分 | 中身 | 本物／代わり |
+|---|---|---|
+| DB | PostgreSQL ＋ `supabase/newdb` の SQL（新しい DB の下書きそのもの） | 本物 |
+| PostgREST | v12.2.3。**内部トークン（HS256・aud＝laru-hp-internal）だけ**を受け付ける。トークンの無い要求は 401 | 本物 |
+| larubot のログイン | `fake-larubot.mjs`：ES256 の公開鍵（JWKS）と案内（openid-configuration）を出すだけ。試験のトークンは手元のコマンドで作る | **代わり** |
+| HP サービスのトークンの受け渡し | `token-bridge.mjs`：larubot のトークンを JWKS で確かめ、内部トークン（60 秒）を作る | **見本**（HP サービスに入れる前の形） |
+| 画像の置き場 | `s3-stub.mjs`：S3 の形（署名 v4・入れ物ごとの鍵・公開と非公開・期限つき URL） | **代わり**（CDN・版の管理・マルチパートは無し） |
+
+待ち受けは 127.0.0.1 だけ（PostgreSQL :55442・PostgREST :55443・偽物の larubot :9810・S3 の代わり :9820）。
+鍵（larubot の秘密の鍵・内部トークンの鍵・S3 の鍵）は、この端末の中で作り、置き場所（権限 700）の中のファイル（権限 600）にだけ置く。画面にもログにも出さない。
+
+## 使い方
+
+```
+tools/isolated/v2/isolated-v2.sh setup                # 鍵・DB（新しい DB の SQL）・PostgREST の設定を作る
+tools/isolated/v2/isolated-v2.sh setup --render-like  # Render に近い形（superuser でない管理者・BYPASSRLS の無い service_role）
+tools/isolated/v2/isolated-v2.sh start | status | stop | clean
+tools/isolated/v2/isolated-v2.sh check                # 流れの確かめ（check-v2.mjs）
+tools/isolated/v2/isolated-v2.sh selftest             # 2 通りで setup → start → check → stop
+tools/isolated/v2/isolated-v2.sh selftest --with-aws-sdk <node_modules のある場所>   # 本物の AWS SDK でも S3 を確かめる
+```
+
+- 置き場所：`~/.laruhp-isolated-v2`（`LARUHP_ISOLATED_V2_STATE` で変えられる）。root で動かす検証用コンテナでは、postgres の利用者が入れる場所（例：`/tmp/laruhp-isolated-v2`）を指定する。
+- 必要なもの：PostgreSQL（Mac は Homebrew の postgresql@17）・Node 20 以上。PostgREST は v1 の置き場所にあればそれを使い、無ければ取ってくる。
+- `--with-aws-sdk` は任意。`npm install @aws-sdk/client-s3 @aws-sdk/s3-request-presigner` した場所を渡す（リポジトリには入れない）。
+
+## 確かめていること（check-v2.mjs）
+
+1. 偽物の larubot が公開鍵と案内を出している（秘密の鍵は出ていない）
+2. larubot のトークンの確かめ：正しいものは通る。alg=none・HS256 への差し替え・期限切れ・iss 違い・aud 違い・書き換え・sub が UUID でない・sub と lb_uid の食い違い・知らない kid を止める。鍵を入れ替えても、新旧どちらのトークンも通る
+3. PostgREST：トークン無し・larubot のトークンそのまま・期限切れ・別の鍵・aud 違いを断る。内部トークンの寿命は 60 秒
+4. DB：profiles は HP サービスだけが作れる（取り違えを止める）。利用者は sites を直接作れない。RLS で自分の行だけ。email・plan など守る列は利用者が変えられない。利用者はサーバーだけの関数を呼べない（呼べるのは laruhp_ai_claim_usage だけ）。profiles を消すとサイトも消える
+5. S3：HP の鍵で site-images に置け、署名なしで読める（公開）。ai-command-images は署名なしで読めず、期限つき URL で読める（期限切れは読めない）。HP の鍵で larubot の入れ物に触れない。署名違い・中身のすり替え・「..」を止める
+
+2026-12-14 の結果：ふつう・Render 似のどちらも 38 通過／0 失敗（AWS SDK 3.1189 の確かめ 3 つを含む）。
+
+## まだ無いもの
+
+- HP サービス（Next の API）のつなぎ替え。v1 の試験（アプリ・削除・請求・同時に動いたとき）は、つなぎ替えたあとに、この環境に向けて流す。
+- 偽物の larubot の値（aud・UUID v5 の名前空間と名前の形・トークンの寿命・amr）は仮。larubot 側と決めたら、環境変数（`LARUBOT_AUDIENCE`・`LARUBOT_SUB_NAMESPACE`）で合わせる。

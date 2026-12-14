@@ -1,0 +1,296 @@
+#!/usr/bin/env node
+// 隔離環境 v2 の流れの確かめ（isolated-v2.sh check から呼ぶ）。
+//
+//   1. 偽物の larubot：公開鍵（JWKS）と案内（openid-configuration）が出ている
+//   2. 2 段のトークン：larubot のトークンを JWKS で確かめる（偽造・期限切れ・取り違えを止める・鍵の入れ替え）
+//   3. PostgREST：内部トークン（HS256・60 秒）だけを受け付け、RLS と関数の権限が効いている
+//   4. S3 の代わり：入れ物ごとの鍵・公開／非公開・期限つき URL・署名の確かめ
+//   （--with-aws-sdk <node_modules のある場所> を付けると、本物の AWS SDK でも 4 を通す）
+//
+// 出力は「OK｜…」「NG｜…」。1 つでも NG なら終わりの値は 1。
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { b64uJson, signHS256, signES256 } from './jwt.mjs';
+import { DEFAULTS, mintToken, subFor, rotate, loadKeys } from './fake-larubot.mjs';
+import { createLarubotVerifier, mintInternalToken, INTERNAL_AUDIENCE } from './token-bridge.mjs';
+import { signHeaders, presignUrl } from './sigv4.mjs';
+import { loadConfig } from './s3-stub.mjs';
+
+const argv = process.argv.slice(2);
+const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
+const STATE = opt('state', process.env.LARUHP_ISOLATED_V2_STATE);
+const PGRST = opt('pgrst', 'http://127.0.0.1:55443');
+const LARUBOT = opt('larubot', 'http://127.0.0.1:9810');
+const S3 = opt('s3', 'http://127.0.0.1:9820');
+const AWS_SDK_DIR = opt('with-aws-sdk');
+const larubotPort = Number(new URL(LARUBOT).port);
+
+let okCount = 0;
+const failures = [];
+async function check(name, fn) {
+  try { await fn(); okCount++; console.log(`OK｜${name}`); }
+  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+const eq = (a, b, what) => assert(a === b, `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
+
+// ── 1. 偽物の larubot ──────────────────────────────────────────────────────────
+await check('偽物の larubot：案内と公開鍵（ES256）が出ている', async () => {
+  const conf = await (await fetch(`${LARUBOT}/.well-known/openid-configuration`)).json();
+  eq(conf.issuer, LARUBOT, 'issuer');
+  const jwks = await (await fetch(conf.jwks_uri)).json();
+  assert(jwks.keys.length >= 1, '鍵が無い');
+  const k = jwks.keys[0];
+  assert(k.kty === 'EC' && k.crv === 'P-256' && k.alg === 'ES256' && k.kid, '鍵の形が違う');
+  assert(!('d' in k), '秘密の鍵が出ている');
+});
+
+// ── 2. 2 段のトークン（larubot のトークンを確かめる） ────────────────────────────
+const verifierOpts = { jwksUrl: `${LARUBOT}/.well-known/jwks.json`, issuer: LARUBOT, audience: DEFAULTS.audience, subNamespace: DEFAULTS.subNamespace };
+const verify = createLarubotVerifier(verifierOpts);
+const tokenFor = (lbUid, extra = {}) => mintToken(STATE, { lbUid, email: `u${lbUid}@example.com`, cid: 'cmp_test', port: larubotPort, ...extra });
+const rejects = async (token, code, v = verify) => {
+  try { await v(token); } catch (e) { eq(e.message, code, '止めた理由'); return; }
+  throw new Error(`通ってしまった（期待：${code}）`);
+};
+const payloadOf = (t) => JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString());
+
+let userA, userB;
+await check('larubot のトークン：正しいものは通り、sub は lb_uid から作った UUID', async () => {
+  userA = await verify(tokenFor(101, { email: 'A@Example.com', cid: 'cmp_a' }));
+  userB = await verify(tokenFor(102));
+  eq(userA.sub, subFor(101), 'sub');
+  eq(userA.lbUid, 101, 'lb_uid');
+  eq(userA.companyPublicId, 'cmp_a', 'cid');
+});
+await check('larubot のトークン：alg=none を止める', async () => {
+  const p = payloadOf(tokenFor(101));
+  await rejects(`${b64uJson({ alg: 'none', typ: 'JWT' })}.${b64uJson(p)}.`, 'jwt_alg_not_allowed');
+});
+await check('larubot のトークン：HS256 への差し替え（公開鍵を共有の鍵に見立てる攻撃）を止める', async () => {
+  const jwk = JSON.parse(fs.readFileSync(path.join(STATE, 'larubot-jwks.json'), 'utf8')).keys[0];
+  await rejects(signHS256(payloadOf(tokenFor(101)), JSON.stringify(jwk), { kid: jwk.kid }), 'jwt_alg_not_allowed');
+});
+await check('larubot のトークン：期限切れを止める', () => rejects(tokenFor(101, { ttl: -120 }), 'jwt_expired'));
+await check('larubot のトークン：発行元（iss）が違うものを止める', () => rejects(tokenFor(101, { iss: 'https://evil.example' }), 'jwt_issuer_invalid'));
+await check('larubot のトークン：宛先（aud）が違うものを止める', () => rejects(tokenFor(101, { aud: 'someone-else' }), 'jwt_audience_invalid'));
+await check('larubot のトークン：中身を書き換えたものを止める', async () => {
+  const [h, , s] = tokenFor(101).split('.');
+  const p = { ...payloadOf(tokenFor(101)), lb_uid: 102, sub: subFor(102) };
+  await rejects(`${h}.${b64uJson(p)}.${s}`, 'jwt_signature_invalid');
+});
+await check('larubot のトークン：sub が UUID でないものを止める', () => rejects(tokenFor(101, { sub: '101' }), 'jwt_sub_not_uuid'));
+await check('larubot のトークン：sub と lb_uid の食い違いを止める', () => rejects(tokenFor(101, { sub: subFor(102) }), 'jwt_sub_mismatch'));
+await check('larubot のトークン：知らない鍵（kid）を止める', async () => {
+  const { privateKey } = loadKeys(STATE);
+  await rejects(signES256(payloadOf(tokenFor(101)), privateKey, 'unknown-kid'), 'jwt_kid_unknown');
+});
+await check('larubot の鍵の入れ替え：新しい鍵のトークンも、入れ替え前に出たトークンも通る', async () => {
+  const before = tokenFor(101);
+  rotate(STATE);
+  const v = createLarubotVerifier(verifierOpts);
+  eq((await v(tokenFor(101))).lbUid, 101, '新しい鍵');
+  eq((await v(before)).lbUid, 101, '前の鍵');
+});
+
+// ── 3. PostgREST（内部トークン） ────────────────────────────────────────────────
+const SECRET = fs.readFileSync(path.join(STATE, 'internal-jwt-secret'), 'utf8').trim();
+const svc = () => mintInternalToken({ role: 'service_role' }, SECRET);
+const asUser = (u) => mintInternalToken({ sub: u.sub, role: 'authenticated' }, SECRET);
+async function pg(p, { method = 'GET', token, body } = {}) {
+  const headers = { 'content-type': 'application/json', prefer: 'return=representation' };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const r = await fetch(`${PGRST}${p}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let json = null; try { json = text ? JSON.parse(text) : null; } catch { json = text; }
+  return { status: r.status, json };
+}
+const msg = (r) => (r.json && (r.json.message || r.json.code)) || '';
+
+await check('PostgREST：トークンの無い要求は断る（401）', async () => eq((await pg('/sites')).status, 401, 'status'));
+await check('PostgREST：larubot のトークンをそのまま渡しても断る（内部トークンだけ）', async () => {
+  eq((await pg('/sites', { token: tokenFor(101) })).status, 401, 'status');
+});
+await check('PostgREST：期限切れの内部トークンを断る', async () => {
+  const t = mintInternalToken({ sub: userA.sub, role: 'authenticated' }, SECRET, { now: () => Date.now() - 120_000 });
+  eq((await pg('/sites', { token: t })).status, 401, 'status');
+});
+await check('PostgREST：別の鍵で作った内部トークンを断る', async () => {
+  eq((await pg('/sites', { token: mintInternalToken({ role: 'service_role' }, 'x'.repeat(64)) })).status, 401, 'status');
+});
+await check('PostgREST：宛先（aud）が違う内部トークンを断る', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const t = signHS256({ role: 'service_role', aud: 'other', iat: now, exp: now + 60 }, SECRET);
+  eq((await pg('/sites', { token: t })).status, 401, 'status');
+});
+await check('PostgREST：内部トークンの寿命は 60 秒', async () => {
+  const p = payloadOf(svc());
+  eq(p.exp - p.iat, 60, '寿命');
+  eq(p.aud, INTERNAL_AUDIENCE, 'aud');
+});
+
+await check('profiles：HP サービス（service_role）が最初のログインで作る', async () => {
+  const r = await pg('/rpc/laruhp_ensure_profile', { method: 'POST', token: svc(), body: {
+    p_id: userA.sub, p_larubot_user_id: userA.lbUid, p_email: userA.email, p_company_public_id: userA.companyPublicId, p_display_name: 'A さん',
+  } });
+  eq(r.status, 200, `status（${msg(r)}）`);
+  eq(r.json.email, 'a@example.com', 'email は小文字で持つ');
+  const r2 = await pg('/rpc/laruhp_ensure_profile', { method: 'POST', token: svc(), body: { p_id: userB.sub, p_larubot_user_id: userB.lbUid, p_email: userB.email } });
+  eq(r2.status, 200, `status B（${msg(r2)}）`);
+});
+await check('profiles：同じ UUID に別の larubot の利用者が来たら止める', async () => {
+  const r = await pg('/rpc/laruhp_ensure_profile', { method: 'POST', token: svc(), body: { p_id: userA.sub, p_larubot_user_id: 999, p_email: 'x@example.com' } });
+  assert(r.status >= 400 && msg(r).includes('profile_larubot_user_mismatch'), `止まらない（${r.status} ${msg(r)}）`);
+});
+await check('sites：利用者は直接は作れない（サーバーの関数で上限を見て作る）', async () => {
+  const r = await pg('/sites', { method: 'POST', token: asUser(userA), body: { user_id: userA.sub, name: '直接' } });
+  assert(r.status === 401 || r.status === 403, `作れてしまった（${r.status}）`);
+});
+await check('sites：サーバー（service_role）は laruhp_create_site で作れる', async () => {
+  const r = await pg('/rpc/laruhp_create_site', { method: 'POST', token: svc(), body: {
+    p_user: userA.sub, p_limit: 3, p_name: 'A のサイト', p_slug: 'v2-check-a', p_industry: null, p_blocks: [], p_seo: {}, p_settings: {},
+  } });
+  eq(r.status, 200, `status（${msg(r)}）`);
+  eq(r.json.ok, true, 'ok');
+});
+await check('RLS：A には自分のサイトだけ、B には何も見えない', async () => {
+  const a = await pg('/sites?select=id,user_id', { token: asUser(userA) });
+  eq(a.status, 200, 'status A');
+  eq(a.json.length, 1, 'A の件数');
+  eq(a.json[0].user_id, userA.sub, 'A の持ち主');
+  const b = await pg('/sites?select=id', { token: asUser(userB) });
+  eq(b.json.length, 0, 'B の件数');
+  const pb = await pg('/profiles?select=id', { token: asUser(userB) });
+  eq(pb.json.length, 1, 'B に見える profiles');
+});
+await check('profiles：表示名は自分で変えられ、email など「誰か」を表す列は変えられない', async () => {
+  const ok = await pg(`/profiles?id=eq.${userA.sub}`, { method: 'PATCH', token: asUser(userA), body: { business_name: 'A 商店' } });
+  eq(ok.status, 200, `表示名（${msg(ok)}）`);
+  const ng = await pg(`/profiles?id=eq.${userA.sub}`, { method: 'PATCH', token: asUser(userA), body: { email: 'evil@example.com' } });
+  assert(ng.status >= 400 && msg(ng).includes('profile_identity_server_only'), `email を変えられた（${ng.status} ${msg(ng)}）`);
+  const ng2 = await pg(`/profiles?id=eq.${userA.sub}`, { method: 'PATCH', token: asUser(userA), body: { plan: 'agency' } });
+  assert(ng2.status >= 400 && msg(ng2).includes('profile_billing_server_only'), `plan を変えられた（${ng2.status} ${msg(ng2)}）`);
+});
+await check('関数：利用者はサーバーだけの関数を呼べない', async () => {
+  for (const fn of ['laruhp_ensure_profile', 'laruhp_create_site', 'increment_view_count']) {
+    const r = await pg(`/rpc/${fn}`, { method: 'POST', token: asUser(userA), body: {} });
+    assert([401, 403, 404].includes(r.status), `${fn} が ${r.status}`);
+  }
+});
+await check('関数：利用者が呼べる laruhp_ai_claim_usage は、本人の分として数える', async () => {
+  const r = await pg('/rpc/laruhp_ai_claim_usage', { method: 'POST', token: asUser(userA), body: { p_scope: 'v2-check', p_limit: 5 } });
+  eq(r.status, 200, `status（${msg(r)}）`);
+  eq(r.json, true, '数えられた');
+  const u = await pg(`/hp_ai_usage?select=user_id,used&scope=eq.v2-check`, { token: svc() });
+  eq(u.json.length, 1, '行の数');
+  eq(u.json[0].user_id, userA.sub, '数えた相手');
+});
+await check('内部トークン：sub が UUID でなければ、読む前に失敗する', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const t = signHS256({ sub: '101', role: 'authenticated', aud: INTERNAL_AUDIENCE, iat: now, exp: now + 60 }, SECRET);
+  const r = await pg('/sites?select=id', { token: t });
+  assert(r.status >= 400, `読めてしまった（${r.status}）`);
+});
+await check('profiles を消すと、その人のサイトも消える', async () => {
+  const d = await pg(`/profiles?id=eq.${userA.sub}`, { method: 'DELETE', token: svc() });
+  assert(d.status === 200 || d.status === 204, `消せない（${d.status} ${msg(d)}）`);
+  const s = await pg(`/sites?select=id&user_id=eq.${userA.sub}`, { token: svc() });
+  eq(s.json.length, 0, '残ったサイト');
+});
+
+// ── 4. S3 の代わり ──────────────────────────────────────────────────────────────
+const cfg = loadConfig(STATE);
+const keyOf = (label) => {
+  const [accessKeyId, k] = Object.entries(cfg.keys).find(([, v]) => v.label === label);
+  return { accessKeyId, secret: k.secret, region: cfg.region };
+};
+const HP = keyOf('hp');
+const BOT = keyOf('larubot');
+const s3url = (bucket, key = '', query = '') => `${S3}/${bucket}/${key.split('/').map(encodeURIComponent).join('/')}${query}`;
+async function s3(method, bucket, key, { body = '', who = HP, unsigned = false, tamper = false, query = '' } = {}) {
+  const url = s3url(bucket, key, query);
+  const headers = who ? signHeaders({ method, url, body, accessKeyId: who.accessKeyId, secret: who.secret, region: who.region, unsignedPayload: unsigned }) : {};
+  const r = await fetch(url, { method, headers, body: method === 'PUT' ? (tamper ? body + 'x' : body) : undefined });
+  return { status: r.status, text: await r.text() };
+}
+const code = (r) => (/<Code>([^<]+)<\/Code>/.exec(r.text) || [])[1];
+
+await check('S3：HP の鍵で site-images に置け、署名なしで読める（公開）', async () => {
+  eq((await s3('PUT', 'laru-hp-local', 'site-images/v2/a.txt', { body: '公開の写真' })).status, 200, 'PUT');
+  const r = await fetch(s3url('laru-hp-local', 'site-images/v2/a.txt'));
+  eq(r.status, 200, '署名なしの GET');
+  eq(await r.text(), '公開の写真', '中身');
+});
+await check('S3：ai-command-images は非公開（署名なしでは読めない）', async () => {
+  eq((await s3('PUT', 'laru-hp-local', 'ai-command-images/v2/x.txt', { body: '非公開', unsigned: true })).status, 200, 'PUT');
+  const r = await fetch(s3url('laru-hp-local', 'ai-command-images/v2/x.txt'));
+  eq(r.status, 403, '署名なしの GET');
+});
+await check('S3：非公開のものは期限つき URL で読め、期限が過ぎたら読めない', async () => {
+  const good = presignUrl({ url: s3url('laru-hp-local', 'ai-command-images/v2/x.txt'), ...HP, secret: HP.secret, expires: 60 });
+  const r = await fetch(good);
+  eq(r.status, 200, '期限内');
+  eq(await r.text(), '非公開', '中身');
+  const old = presignUrl({ url: s3url('laru-hp-local', 'ai-command-images/v2/x.txt'), ...HP, secret: HP.secret, expires: 60, date: new Date(Date.now() - 10 * 60_000) });
+  eq((await fetch(old)).status, 403, '期限切れ');
+});
+await check('S3：HP の鍵では larubot の入れ物に触れない（逆も同じ）', async () => {
+  const r = await s3('PUT', 'larubot-local', 'attachments/x.txt', { body: 'x', who: HP });
+  eq(r.status, 403, 'HP → larubot');
+  eq(code(r), 'AccessDenied', 'code');
+  eq((await s3('GET', 'laru-hp-local', 'site-images/v2/a.txt', { who: BOT })).status, 403, 'larubot → HP');
+});
+await check('S3：署名が合わないもの・中身をすり替えたものを止める', async () => {
+  const bad = await s3('PUT', 'laru-hp-local', 'site-images/v2/b.txt', { body: 'x', who: { ...HP, secret: 'wrong' } });
+  eq(code(bad), 'SignatureDoesNotMatch', '違う秘密の鍵');
+  const tampered = await s3('PUT', 'laru-hp-local', 'site-images/v2/b.txt', { body: 'abc', tamper: true });
+  eq(code(tampered), 'XAmzContentSHA256Mismatch', '中身のすり替え');
+});
+await check('S3：一覧・消す・消したあとは無い', async () => {
+  const list = await s3('GET', 'laru-hp-local', '', { query: '?list-type=2&prefix=site-images%2Fv2%2F' });
+  eq(list.status, 200, '一覧');
+  assert(list.text.includes('<Key>site-images/v2/a.txt</Key>'), '一覧に無い');
+  eq((await s3('DELETE', 'laru-hp-local', 'site-images/v2/a.txt')).status, 204, 'DELETE');
+  eq((await s3('GET', 'laru-hp-local', 'site-images/v2/a.txt')).status, 404, '消したあと');
+});
+await check('S3：「..」を含む置き場所を断る', async () => {
+  // %2F を使う（fetch は「%2E%2E」の段を自分で縮めてしまうため）
+  const r = await fetch(`${S3}/laru-hp-local/site-images/..%2Fprivate.txt`);
+  eq(r.status, 400, 'status');
+});
+
+// ── 5. 本物の AWS SDK でも通るか（任意） ─────────────────────────────────────────
+if (AWS_SDK_DIR) {
+  const req = createRequire(path.join(path.resolve(AWS_SDK_DIR), 'noop.js'));
+  const { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command, DeleteObjectCommand } = req('@aws-sdk/client-s3');
+  const { getSignedUrl } = req('@aws-sdk/s3-request-presigner');
+  const client = new S3Client({
+    region: HP.region, endpoint: S3, forcePathStyle: true,
+    credentials: { accessKeyId: HP.accessKeyId, secretAccessKey: HP.secret },
+  });
+  await check('AWS SDK：PutObject・GetObject・ListObjectsV2・DeleteObject が通る', async () => {
+    await client.send(new PutObjectCommand({ Bucket: 'laru-hp-local', Key: 'site-images/sdk/日本語 名.txt', Body: 'SDK から', ContentType: 'text/plain' }));
+    const g = await client.send(new GetObjectCommand({ Bucket: 'laru-hp-local', Key: 'site-images/sdk/日本語 名.txt' }));
+    eq(await g.Body.transformToString(), 'SDK から', '中身');
+    const l = await client.send(new ListObjectsV2Command({ Bucket: 'laru-hp-local', Prefix: 'site-images/sdk/' }));
+    eq(l.KeyCount, 1, '一覧');
+    await client.send(new DeleteObjectCommand({ Bucket: 'laru-hp-local', Key: 'site-images/sdk/日本語 名.txt' }));
+  });
+  await check('AWS SDK：期限つき URL（getSignedUrl）で非公開のものが読める', async () => {
+    await client.send(new PutObjectCommand({ Bucket: 'laru-hp-local', Key: 'ai-command-images/sdk/p.txt', Body: '非公開 SDK' }));
+    const url = await getSignedUrl(client, new GetObjectCommand({ Bucket: 'laru-hp-local', Key: 'ai-command-images/sdk/p.txt' }), { expiresIn: 60 });
+    const r = await fetch(url);
+    eq(r.status, 200, 'status');
+    eq(await r.text(), '非公開 SDK', '中身');
+  });
+  await check('AWS SDK：HP の鍵で larubot の入れ物に置けない', async () => {
+    try {
+      await client.send(new PutObjectCommand({ Bucket: 'larubot-local', Key: 'x.txt', Body: 'x' }));
+    } catch (e) { eq(e.name, 'AccessDenied', 'エラーの名前'); return; }
+    throw new Error('置けてしまった');
+  });
+}
+
+console.log(`\n${okCount} 通った／${failures.length} 落ちた`);
+if (failures.length) process.exit(1);
