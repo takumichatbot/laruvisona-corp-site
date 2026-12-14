@@ -225,9 +225,9 @@ await step('起動', async () => {
 await step('ログイン', async () => {
   await cmd('fill', { sel: '#email', value: A[0] }); await cmd('fill', { sel: '#password', value: A[1] });
   await cmd('click', { sel: 'form button[type=submit]' });
-  await wait('[data-testid="sites"]', 30000);
-  await dev.shot('02-sites');
-  check('ログイン：隔離環境の GoTrue で A としてログインし、サイト一覧が出る', (await cmd('count', { sel: `[data-site="${SITE_A}"]` })) === 1 && (await cmd('count', { sel: `[data-site="${SITE_B}"]` })) === 0);
+  await wait('[data-testid="home"]', 30000);
+  await dev.shot('02-home');
+  check('ログイン：隔離環境の GoTrue で A としてログインし、ホーム（サイトの一覧つき）が出る', (await cmd('count', { sel: `[data-site="${SITE_A}"]` })) === 1 && (await cmd('count', { sel: `[data-site="${SITE_B}"]` })) === 0);
 });
 
 await step('保存先', async () => {
@@ -319,7 +319,7 @@ await step('バックグラウンド', async () => {
 await step('強制終了と復元', async () => {
   await dev.terminate(); await sleep(1500);
   await dev.launch(); await waitConnected(60000);
-  await wait('[data-testid="sites"]', 30000);
+  await wait('[data-testid="home"]', 30000);
   check('強制終了のあと：ログインは保たれている（安全な保存先から）', true);
   await cmd('click', { sel: `[data-site="${SITE_A}"]` });
   await wait('[data-testid="save-status"]');
@@ -333,9 +333,12 @@ if (PLATFORM === 'android') await step('戻るボタン', async () => {
   await dev.back();
   await wait('[data-testid="sites"]', 10000);
   check('戻るボタン（Android）：編集画面からサイト一覧へ（控えがあるので確認なし）', true);
+  await dev.back();
+  await wait('[data-testid="home"]', 10000);
+  check('戻るボタン（Android）：HP のタブからホームへ', true);
   await dev.back(); await sleep(1500);
   const top = shOk(ADB, ['-s', SERIAL, 'shell', 'dumpsys', 'activity', 'activities']).out.match(/mResumedActivity[^\n]*|topResumedActivity[^\n]*/)?.[0] || '';
-  check('戻るボタン（Android）：サイト一覧では、アプリを裏へ回す（閉じない）', !top.includes(BUNDLE), top);
+  check('戻るボタン（Android）：ホームでは、アプリを裏へ回す（閉じない）', !top.includes(BUNDLE), top);
   await dev.launch(); await waitConnected(30000);
 });
 
@@ -388,6 +391,8 @@ if (PLATFORM === 'android') await step('写真', async () => {
 }); else if (!ASSIST) manual('写真（iOS）', 'iOS の写真選択（PHPicker）は OS の画面で、指で選ぶ必要がある。画面操作で確かめる');
 
 await step('ログアウト', async () => {
+  // ログアウトはアカウントの画面にある（2026-12-14：LARU の形）。右上のアカウントから開く
+  await cmd('click', { sel: '[data-testid="account-top"]' }); await wait('[data-testid="logout"]', 20000);
   await cmd('click', { sel: '[data-testid="logout"]' });
   // 保存していない変更があるとき確認が出る（OS の確認の画面）。控えがあるので出ない想定
   await wait('#email', 20000);
@@ -440,7 +445,7 @@ await step('アカウント削除', async () => {
 await step('入れ直し', async () => {
   await cmd('fill', { sel: '#email', value: A[0] }); await cmd('fill', { sel: '#password', value: A[1] });
   await cmd('click', { sel: 'form button[type=submit]' });
-  await wait('[data-testid="sites"]', 30000);
+  await wait('[data-testid="home"]', 30000);
   await dev.uninstall(); await sleep(1000);
   await dev.install(); await dev.launch();
   await waitConnected(60000);
@@ -458,12 +463,12 @@ if (ASSIST) {
   const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (await fn()) return true; } catch { /* 画面が替わる途中 */ } await sleep(1000); } return false; };
   const WAIT = Number(argv.assistWaitMs || 900000);
   await step('手で確かめる：準備', async () => {
-    await until(async () => (await cmd('count', { sel: '#email, [data-testid="sites"], [data-testid="save-status"]' })) > 0, 30000);
+    await until(async () => (await cmd('count', { sel: '#email, [data-testid="home"], [data-testid="sites"], [data-testid="save-status"]' })) > 0, 30000);
     if ((await cmd('count', { sel: '#email' })) === 1) {
       await cmd('fill', { sel: '#email', value: A[0] }); await cmd('fill', { sel: '#password', value: A[1] });
       await cmd('click', { sel: 'form button[type=submit]' });
     } else if ((await cmd('count', { sel: '[data-testid="back"]' })) === 1) await cmd('click', { sel: '[data-testid="back"]' });
-    await wait('[data-testid="sites"]', 30000);
+    await wait('[data-testid="home"], [data-testid="sites"]', 30000);
     await cmd('click', { sel: `[data-site="${SITE_A}"]` });
     await wait('[data-testid="save-status"]');
   });

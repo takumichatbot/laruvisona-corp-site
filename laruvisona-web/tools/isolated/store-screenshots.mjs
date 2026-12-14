@@ -62,8 +62,8 @@ try {
     await p.goto(`${APP}/`);
     await p.waitForSelector('#email');
     await p.fill('#email', 'user-a@local.test'); await p.fill('#password', 'Local-Pass-a-2026'); await p.click('button[type=submit]');
-    await p.waitForSelector('[data-testid="sites"]');
-    await shot('1-sites');
+    await p.waitForSelector('[data-testid="home"]');   // ログインのあとはホーム（2026-12-14：LARU の形）
+    await shot('1-home');
     await p.click(`[data-site="${SITE_A}"]`); await p.waitForSelector('[data-testid="save-status"]');
     await p.locator('[data-block="b-hero"] img').first().waitFor({ timeout: 10000 }).catch(() => {});
     await shot('2-edit');

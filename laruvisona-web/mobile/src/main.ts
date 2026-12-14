@@ -1,5 +1,8 @@
 /*
-  LARU HP 管理アプリ（試作・同梱画面）。2026-11-08（2 回目）
+  LARU アプリ（同梱画面）。2026-11-08（2 回目）・2026-12-14（LARU の形：下のタブ・ホーム・ホワイト／ダーク）
+  ・下のタブ：ホーム・電話（LARU CALL）・チャット（LARUbot）・HP（LARU HP）・SEO（LARU SEO）。
+    いま中身があるのは HP（LARU HP の管理）。電話・チャット・SEO は、larubot.tokyo とつながるまで紹介と見本を出す（料金・申込の導線は置かない）。
+  ・ログインしなくても、各タブの紹介は見られる（「ログインせずに見る」）。その間は API を呼ばない。
   ・この画面だけがネイティブ機能（写真の選択・通知・保存領域）を使う。サーバーの画面・外部ページはアプリから開かない。
   ・保存・公開・画像の変換・権利の判定は、既存の API（laruvisona.jp）をそのまま使う。ここでは作り直さない。
   ・編集できる項目の決まりと、写真を替えたときの扱いは、Web の制作画面と同じもの（lib/studio-schema.ts・lib/studio-image.ts）を読む。
@@ -16,6 +19,7 @@ import { exportToHTML } from '@/lib/html-export';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import { siteContentMaterial } from '@/lib/site-content';
 import { billingNoteAfterDeletion, billingNoteBeforeDeletion } from '@/lib/account-deletion-copy';
+import { hpProduct, laruEntitlement } from '@/lib/laru-entitlement';
 import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types/laruHP';
 import { supabase, currentSession, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall } from './auth';
 import { api, ApiError } from './api';
@@ -24,6 +28,9 @@ import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './
 import { pushAfterLogin, pushBeforeLogout, pushEnable, pushStatus, onPushTap } from './push';
 import { CONFIG } from './config';
 import { appStore } from './store';
+import { h, icon, mark, todayLabel, sameDay, hm } from './ui';
+import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
+import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
 type Meta = { seo: SEOSettings; settings: SiteSettings; industry?: string; slug?: string };
@@ -58,39 +65,85 @@ function begin(): Ticket { closePreview(); return { g: ++nav, who: account?.id ?
 const live = (t: Ticket) => t.g === nav && (account?.id ?? null) === t.who;
 const isCurrentSite = (s: SiteState) => site === s && account?.id === s.owner;
 
-/* ── 小さな DOM の道具（利用者の文字は textContent でだけ入れる） ── */
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Array<Node | string | null | false>): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v as EventListener);
-    else if (k === 'text') el.textContent = String(v);
-    else el.setAttribute(k, String(v));
-  }
-  for (const kid of kids) if (kid !== null && kid !== false) el.append(typeof kid === 'string' ? document.createTextNode(kid) : kid);
-  return el;
-}
-function screen(title: string, ...body: Array<Node | null | false>) {
+/* ── 画面の枠（見出し・本文・下のタブ）。利用者の文字は textContent でだけ入れる ── */
+let guest = false;                     // ログインせずに見ている（API は呼ばない）
+let currentTab: TabId | null = null;   // 下のタブのどれを開いているか（タブの無い画面では null）
+/** LARU HP の契約（ホーム・各タブの表示用。権利の判定はサーバーが行う） */
+let hpPlan: { plan: string | null; status: string | null } | null = null;
+
+type PageOpts = {
+  title: string;
+  tab?: TabId;                         // 下のタブを出す（そのタブを選んだ状態）
+  eyebrow?: string;                    // 見出しの上の小さな文字（タブの名前）
+  svc?: TabId;                         // 色（サービスごと）。既定は tab、無ければ HP
+  pill?: HTMLElement | null;           // 見出しの右の札（公開中・ご契約前など）
+  home?: boolean;                      // ホーム：見出しの代わりにマークと LARU を出す（h1 は本文に置く）
+  self?: boolean;                      // アカウントの画面：右上のアカウントの印を出さない
+};
+function page(o: PageOpts, ...body: Array<Node | null | false>) {
+  currentTab = o.tab ?? null;
+  const svc = o.svc ?? o.tab ?? 'hp';
+  app.className = `app svc-${svc}${o.tab ? ' with-tabs' : ''}`;
+  // 右上：ログイン中はどの画面でもアカウント（設定・ログアウトへ）。ログインせずに見ているときは、タブの画面に「ログイン」
+  const right = o.self ? null : account ? topAction() : (o.tab ? topAction() : null);
+  const header = o.home
+    ? h('header', { class: 'bar home-bar' },
+      h('div', { class: 'brand' }, mark(26), h('span', { class: 'wordmark', text: 'LARU' })),
+      right)
+    : h('header', { class: `bar${o.tab ? '' : ' compact'}` },
+      h('div', { class: 'bar-title' },
+        o.eyebrow ? h('span', { class: 'eyebrow', text: o.eyebrow }) : null,
+        h('h1', { text: o.title })),
+      h('div', { class: 'bar-right' }, o.pill ?? null, right));
   app.replaceChildren(...[
-    h('header', { class: 'bar' },
-      h('h1', { text: title }),
-      account ? h('button', { class: 'ghost', type: 'button', onClick: () => void logout(), 'data-testid': 'logout' }, 'ログアウト') : null),
+    header,
     h('main', { class: 'body' }, ...body),
+    o.tab ? tabBar(o.tab) : null,
     CONFIG.envLabel ? h('p', { class: 'env', text: `接続先：${CONFIG.envLabel}` }) : null,
   ].filter((n): n is HTMLElement => n !== null));
+  window.scrollTo(0, 0);
 }
+/** タブの無い画面（編集・受付一覧・アカウントなど） */
+function screen(title: string, ...body: Array<Node | null | false>) { page({ title, self: title === 'アカウントと契約' }, ...body); }
+
+/** 見出しの右：ログイン中はアカウント、ログインしていなければ「ログイン」 */
+function topAction(): HTMLElement | null {
+  if (account) {
+    return h('button', { type: 'button', class: 'avatar', 'aria-label': 'アカウントと設定', 'data-testid': 'account-top', onClick: () => void leaveTo(accountScreen) },
+      (account.email || '?').slice(0, 1).toUpperCase());
+  }
+  if (guest) return h('button', { type: 'button', class: 'pill-button', 'data-testid': 'guest-login', onClick: () => loginScreen() }, 'ログイン');
+  return null;
+}
+
+function tabBar(active: TabId): HTMLElement {
+  return h('nav', { class: 'tabbar', 'aria-label': 'サービスの切り替え' },
+    ...TABS.map((t) => h('button', { type: 'button', 'data-tab': t.id, 'aria-current': t.id === active ? 'page' : undefined,
+      onClick: () => { if (t.id !== active || t.id === 'home') void go(t.id); } },
+      icon(t.icon), h('span', { text: t.label }))));
+}
+
+/** タブを替える（編集中の画面からは、控えられていない変更を確かめてから） */
+async function go(tab: TabId) {
+  if (!(await confirmLeave('移動'))) return;
+  if (tab === 'home') return account ? homeScreen() : guestHome();
+  if (tab === 'hp' && account) return sitesScreen();
+  return introScreen(tab);
+}
+
 const note = (text: string, kind: 'info' | 'warn' | 'error' = 'info', testid?: string) =>
   h('p', { class: `note ${kind}`, role: kind === 'error' ? 'alert' : 'status', text, 'data-testid': testid });
+const tag = (text: string, kind: 'live' | 'muted' | 'accent' = 'accent') => h('span', { class: `pill ${kind}`, text });
 
 /* ── ログイン ── */
 function loginScreen(message = '') {
   begin();
-  site = null;
-  const email = h('input', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true, id: 'email', 'aria-label': 'メールアドレス' });
+  site = null; guest = false; currentTab = null;
+  const email = h('input', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true, id: 'email', 'aria-label': 'メールアドレス', placeholder: 'ご契約時のメールアドレス' });
   const password = h('input', { type: 'password', autocomplete: 'current-password', required: true, id: 'password', 'aria-label': 'パスワード' });
   const error = h('p', { class: 'note error', role: 'alert', hidden: true });
-  const submit = h('button', { type: 'submit', class: 'primary' }, 'ログイン');
-  const form = h('form', {
+  const submit = h('button', { type: 'submit', class: 'primary brand' }, 'ログイン');
+  const form = h('form', { class: 'login-form',
     onSubmit: async (e: Event) => {
       e.preventDefault();
       submit.setAttribute('disabled', ''); error.hidden = true;
@@ -103,14 +156,32 @@ function loginScreen(message = '') {
   h('label', { for: 'email', text: 'メールアドレス' }), email,
   h('label', { for: 'password', text: 'パスワード' }), password,
   error, submit);
-  screen('LARU HP',
-    message ? note(message, 'warn', 'login-message') : null,
-    h('p', { class: 'lead', text: 'LARU HP をご利用中のアカウントでログインしてください。' }),
-    form,
-    // パスワードを忘れた・Google で登録した人：再設定のメールを、アプリの中から既存の API で頼む。
-    // Web のページを開かない（Web のログイン画面から新規登録・料金の画面へ進めてしまうため）。ここで新しい登録や購入はさせない
-    h('button', { type: 'button', class: 'link', 'data-testid': 'reset-open', onClick: () => resetScreen(email.value) }, 'パスワードを忘れた・パスワードを設定していない'),
-  );
+  // 昇っていく泡（飾り。動きを減らす設定では止まる）。位置は CSSOM で入れる（HTML の style 属性は使わない）
+  const bubbles = h('div', { class: 'bubbles', 'aria-hidden': 'true' });
+  for (const [left, size, dur, delay] of [[8, 6, 11, 0], [21, 10, 14, 2.5], [35, 5, 9, 5], [52, 8, 13, 1.2], [66, 4, 10, 6.5], [78, 9, 15, 3.4], [88, 5, 12, 8], [45, 3, 8, 4.2]]) {
+    const b = h('span', { class: 'bubble' });
+    b.style.left = `${left}%`; b.style.width = b.style.height = `${size}px`; b.style.animationDuration = `${dur}s`; b.style.animationDelay = `${delay}s`;
+    bubbles.append(b);
+  }
+  currentTab = null;
+  app.className = 'app login';
+  app.replaceChildren(...[
+    bubbles,
+    h('main', { class: 'login-body' },
+      h('div', { class: 'login-hero' },
+        mark(88, { bob: true }),
+        h('h1', { class: 'wordmark-xl', text: 'LARU' }),
+        h('p', { class: 'login-tagline', text: '電話・チャット・HP・SEO を、ひとつに。' })),
+      message ? note(message, 'warn', 'login-message') : null,
+      form,
+      h('div', { class: 'login-links' },
+        // パスワードを忘れた・Google で登録した人：再設定のメールを、アプリの中から既存の API で頼む。
+        // Web のページを開かない（Web のログイン画面から新規登録・料金の画面へ進めてしまうため）。ここで新しい登録や購入はさせない
+        h('button', { type: 'button', class: 'link', 'data-testid': 'reset-open', onClick: () => resetScreen(email.value) }, 'パスワードを忘れた・パスワードを設定していない'),
+        h('button', { type: 'button', class: 'link muted', 'data-testid': 'guest-open', onClick: () => guestHome() }, 'ログインせずに見る'))),
+    CONFIG.envLabel ? h('p', { class: 'env', text: `接続先：${CONFIG.envLabel}` }) : null,
+  ].filter((n): n is HTMLElement => n !== null));
+  window.scrollTo(0, 0);
 }
 
 function resetScreen(prefill = '') {
@@ -143,13 +214,14 @@ async function afterLogin() {
   const s = await currentSession();
   if (!s) return loginScreen();
   account = { id: s.user.id, email: s.user.email ?? '' };
+  guest = false; hpPlan = null;
   // 別のアカウントの、控えに書けなかった編集はメモリからも捨てる（次の人に出さない）
   for (const k of [...memoryDrafts.keys()]) if (!k.startsWith(`${account.id}:`)) memoryDrafts.delete(k);
   void pushAfterLogin(account.id);
-  const go = pending; pending = null;
-  if (go && go.kind === 'contacts') return contactsScreen(go.siteId);
-  if (go && go.kind === 'site') return openSite(go.siteId);
-  return sitesScreen();
+  const next = pending; pending = null;
+  if (next && next.kind === 'contacts') return contactsScreen(next.siteId);
+  if (next && next.kind === 'site') return openSite(next.siteId);
+  return homeScreen();
 }
 
 let loggingOut = false;
@@ -166,11 +238,11 @@ async function logoutInner() {
   const r = await signOutThisDevice();
   if (!r.local) {
     // 端末の認証情報を消せなかった：ログアウトしたとは言わない
-    return screen('LARU HP', note('この端末からログアウトできませんでした（端末に保存したログインの情報を消せませんでした）。もう一度お試しください。', 'error', 'logout-failed'),
+    return screen('LARU', note('この端末からログアウトできませんでした（端末に保存したログインの情報を消せませんでした）。もう一度お試しください。', 'error', 'logout-failed'),
       h('button', { type: 'button', class: 'primary', onClick: () => void logout() }, 'もう一度ログアウトする'));
   }
   if (who) for (const k of [...memoryDrafts.keys()]) if (k.startsWith(`${who}:`)) memoryDrafts.delete(k);
-  account = null;
+  account = null; hpPlan = null;
   loginScreen(r.server === 'revoked'
     ? 'ログアウトしました（この端末だけ。Web やほかの端末のログインはそのままです）。'
     : 'この端末からはログアウトしました。通信できなかったため、サーバー側でログイン状態を終えたかは確認できていません（Web やほかの端末には影響しません）。');
@@ -185,19 +257,193 @@ async function confirmLeave(action: string): Promise<boolean> {
   return window.confirm(`保存していない変更が、この端末に控えられていません。${action}すると失われることがあります。${action}しますか？`);
 }
 
-/* ── サイト一覧 ── */
+/* ── ホーム（ログイン中） ──
+  今日のまとめ（時間の流れに沿った点）と、対応が必要なものだけを並べる。
+  いま中身があるのは HP の受付。電話・チャット・SEO は larubot.tokyo とつながるまで「準備中」と出す（数を作らない）。
+*/
+type SiteRow = { id: string; name: string; published: boolean };
+type Contact = { id: string; site_id: string; name?: string | null; message?: string | null; created_at?: string | null; read?: boolean | null };
+
+async function homeScreen() {
+  const t = begin();
+  site = null; guest = false;
+  page({ title: 'ホーム', tab: 'home', home: true }, note('読み込んでいます…'));
+  try {
+    const [{ sites }, contactsRes] = await Promise.all([
+      api('/api/sites') as Promise<{ sites: SiteRow[] }>,
+      // 受付は読めなくても、ホームは出す（サイトの一覧と、ほかのサービスの欄は出せる）
+      (api('/api/contacts') as Promise<{ contacts: Contact[] }>).catch(() => null),
+    ]);
+    if (!live(t)) return;
+    const contacts = contactsRes?.contacts ?? [];
+    const today = contacts.filter((c) => sameDay(c.created_at));
+    const unread = contacts.filter((c) => c.read === false);
+    page({ title: 'ホーム', tab: 'home', home: true },
+      h('div', { class: 'greet', 'data-testid': 'home' },
+        h('span', { class: 'greet-date', text: todayLabel() }),
+        h('h1', { class: 'greet-name', text: sites[0]?.name || 'LARU' })),
+      summaryCard(today, unread.length, contactsRes !== null),
+      h('section', { class: 'section', 'aria-label': '対応が必要' },
+        h('div', { class: 'section-head' },
+          h('h2', { class: 'section-title', text: '対応が必要' }),
+          unread.length > 3 ? h('button', { type: 'button', class: 'link', onClick: () => void go('hp') }, 'すべて見る') : null),
+        contactsRes === null
+          ? note('受付を読み込めませんでした。HP のタブで確認できます。', 'warn')
+          : unread.length
+            ? h('ul', { class: 'items', 'data-testid': 'home-todo' }, ...unread.slice(0, 3).map((c) => h('li', {}, contactItem(c))))
+            : h('p', { class: 'empty-line', text: '対応が必要なものはありません。' })),
+      sites.length ? h('section', { class: 'section', 'aria-label': 'あなたのサイト' },
+        h('h2', { class: 'section-title', text: 'あなたのサイト' }),
+        h('ul', { class: 'list', 'data-testid': 'home-sites' }, ...sites.map(siteRow))) : null,
+    );
+  } catch (e) { handleError(e, homeScreen, t); }
+}
+
+/** 時刻の位置（8 時〜20 時を 0〜100）。範囲の外は端に寄せる */
+function dayPos(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const hours = d.getHours() + d.getMinutes() / 60;
+  return Math.max(0, Math.min(100, ((hours - 8) / 12) * 100));
+}
+
+function summaryCard(today: Contact[], unread: number, contactsLoaded: boolean): HTMLElement {
+  const track = (svc: ServiceId, times: Array<string | null | undefined> | null) => {
+    const tr = h('div', { class: `track svc-${svc}` });
+    if (times === null) { tr.classList.add('pending'); tr.append(h('span', { class: 'track-note', text: '準備中' })); return tr; }
+    for (const iso of times) {
+      const pos = dayPos(iso);
+      if (pos === null) continue;
+      const dot = h('span', { class: 'dot' });
+      dot.style.left = `calc(${pos}% - ${(pos / 100) * 8}px)`;   // 端の点が枠からはみ出さないように
+      tr.append(dot);
+    }
+    return tr;
+  };
+  const tile = (id: ServiceId, num: string, sub: string, ready: boolean) =>
+    h('button', { type: 'button', class: `tile svc-${id}${ready ? '' : ' pending'}`, 'data-testid': `tile-${id}`, onClick: () => void go(id) },
+      h('span', { class: 'tile-label', text: SERVICES[id].label }),
+      h('span', { class: 'tile-num', text: num }),
+      h('span', { class: 'tile-sub', text: sub }));
+  return h('section', { class: 'card summary', 'aria-label': '今日のまとめ' },
+    h('div', { class: 'card-head' },
+      h('h2', { class: 'card-title', text: '今日のまとめ' }),
+      h('span', { class: 'updated' }, h('span', { class: 'live-dot', 'aria-hidden': 'true' }), `${hm(new Date().toISOString())} 更新`)),
+    h('div', { class: 'timeline', 'aria-hidden': 'true' },
+      h('span', { class: 'tl-label', text: '電話' }), track('call', null),
+      h('span', { class: 'tl-label', text: 'チャット' }), track('chat', null),
+      h('span', { class: 'tl-label', text: 'HP' }), track('hp', contactsLoaded ? today.map((c) => c.created_at) : null)),
+    h('div', { class: 'tl-axis', 'aria-hidden': 'true' }, h('span', { text: '8:00' }), h('span', { text: '12:00' }), h('span', { text: '16:00' }), h('span', { text: '20:00' })),
+    h('div', { class: 'tiles' },
+      tile('call', '—', '準備中', false),
+      tile('chat', '—', '準備中', false),
+      contactsLoaded ? tile('hp', String(today.length), `未読 ${unread}`, true) : tile('hp', '—', '読めません', false),
+      tile('seo', '—', '準備中', false)));
+}
+
+function siteRow(s: SiteRow): HTMLElement {
+  return h('li', {}, h('button', { type: 'button', class: 'row', onClick: () => openSite(s.id), 'data-site': s.id },
+    h('span', { class: 'row-main' }, h('span', { class: 'name', text: s.name }), h('span', { class: 'meta', text: s.published ? '公開中' : '未公開' })),
+    icon('chevron', 18)));
+}
+
+/** 受付の日時（今日・昨日・月/日） */
+function when(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const day = sameDay(iso) ? '今日' : sameDay(iso, y) ? '昨日' : `${d.getMonth() + 1}/${d.getDate()}`;
+  return `${day} ${hm(iso)}`;
+}
+/** 受付の見出し：本文の 1 行目（長ければ切る）。本文が無ければ「お問い合わせ」 */
+function contactTitle(c: Contact): string {
+  const first = String(c.message ?? '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '';
+  return first ? (first.length > 32 ? `${first.slice(0, 32)}…` : first) : 'お問い合わせ';
+}
+function contactItem(c: Contact): HTMLElement {
+  return h('button', { type: 'button', class: `item svc-hp${c.read === false ? ' unread' : ''}`, onClick: () => void leaveTo(() => contactsScreen(c.site_id)) },
+    serviceChip('hp'),
+    h('span', { class: 'item-main' },
+      h('span', { class: 'item-title', text: contactTitle(c) }),
+      h('span', { class: 'item-meta', text: `${c.name ? `${c.name} 様` : 'お名前なし'}・${when(c.created_at)}` })),
+    c.read === false ? h('span', { class: 'pill-solid', text: '未読' }) : icon('chevron', 18));
+}
+
+/* ── ホーム（ログインせずに見る）：API は呼ばない。各サービスの紹介へ ── */
+function guestHome() {
+  begin();
+  site = null; guest = true;
+  page({ title: 'ホーム', tab: 'home', home: true },
+    h('div', { class: 'greet', 'data-testid': 'home-guest' },
+      h('span', { class: 'greet-date', text: todayLabel() }),
+      h('h1', { class: 'greet-name', text: 'ようこそ' })),
+    h('p', { class: 'lead', text: 'LARU は、LaruVisona のサービスをまとめて使うアプリです。ご契約中の方は、ログインするとここにまとめて表示されます。' }),
+    h('ul', { class: 'items' }, ...(['call', 'chat', 'hp', 'seo'] as ServiceId[]).map((id) => h('li', {},
+      h('button', { type: 'button', class: `item svc-${id}`, onClick: () => void go(id) },
+        serviceChip(id),
+        h('span', { class: 'item-main' },
+          h('span', { class: 'item-title', text: SERVICES[id].product }),
+          h('span', { class: 'item-meta', text: SERVICES[id].tagline.join('') })),
+        icon('chevron', 18))))),
+    h('button', { type: 'button', class: 'primary brand', 'data-testid': 'guest-login-cta', onClick: () => loginScreen() }, 'ログインする'));
+}
+
+/* ── 電話・チャット・SEO（と、ログイン前の HP）：紹介と見本 ──
+  larubot.tokyo とつながる前の形。料金・申し込みの導線は置かない。
+*/
+async function introScreen(id: ServiceId) {
+  const t = begin();
+  site = null;
+  const sv = SERVICES[id];
+  const render = (extra: Node | null) => page({ title: sv.product, eyebrow: sv.label, tab: id, pill: tag(account ? '準備中' : 'ご紹介', 'muted') },
+    ...introBody(id),
+    account
+      ? note(`${sv.product} の画面は準備中です。ご契約中の方は、larubot.tokyo とつながる次の更新から、ここに表示されます。`, 'info', 'intro-status')
+      : h('div', { class: 'note info', 'data-testid': 'intro-status' },
+        `ログインすると、ご契約中の ${sv.product} の情報がここに表示されます。`,
+        h('button', { type: 'button', class: 'secondary', onClick: () => loginScreen() }, 'ログインする')),
+    extra);
+  render(null);
+  // LARU HP のプランに LARUbot・LARU SEO が含まれる人には、そのことだけ出す（権利の判定はサーバー。ここは表示だけ）
+  if (!account || (id !== 'chat' && id !== 'seo')) return;
+  try {
+    if (!hpPlan) {
+      const st = await api('/api/account/status') as Record<string, unknown>;
+      if (!live(t)) return;
+      hpPlan = { plan: (st.plan as string | null) ?? null, status: (st.subscription_status as string | null) ?? null };
+    }
+    const product = hpProduct(hpPlan.plan);
+    const ent = laruEntitlement(hpPlan.plan, hpPlan.status);
+    const included = id === 'chat' ? (ent.bot ? product?.bot : null) : (ent.seo ? 'LARU SEO' : null);
+    if (included && live(t)) render(note(`LARU HP のプラン（${product?.name}）に ${included} が含まれています。`, 'info', 'intro-included'));
+  } catch { /* 契約を読めなくても、紹介はそのまま */ }
+}
+
+/* ── HP（LARU HP）：サイトと受付 ── */
 async function sitesScreen() {
   const t = begin();
   site = null;
-  screen('サイト', note('読み込んでいます…'));
+  page({ title: 'LARU HP', eyebrow: 'HP', tab: 'hp' }, note('読み込んでいます…'));
   try {
-    const { sites } = await api('/api/sites') as { sites: Array<{ id: string; name: string; published: boolean }> };
+    const [{ sites }, contactsRes] = await Promise.all([
+      api('/api/sites') as Promise<{ sites: SiteRow[] }>,
+      (api('/api/contacts') as Promise<{ contacts: Contact[] }>).catch(() => null),
+    ]);
     if (!live(t)) return;
-    screen('サイト',
-      h('ul', { class: 'list', 'data-testid': 'sites' }, ...sites.map((s) =>
-        h('li', {}, h('button', { type: 'button', class: 'row', onClick: () => openSite(s.id), 'data-site': s.id },
-          h('span', { class: 'name', text: s.name }), h('span', { class: 'meta', text: s.published ? '公開中' : '未公開' }))))),
+    const contacts = contactsRes?.contacts ?? [];
+    const unread = contacts.filter((c) => c.read === false).length;
+    page({ title: 'LARU HP', eyebrow: 'HP', tab: 'hp', pill: sites.some((s) => s.published) ? tag('公開中', 'live') : null },
+      h('section', { class: 'section', 'aria-label': 'サイト' },
+        h('h2', { class: 'section-title', text: 'サイト' }),
+        h('ul', { class: 'list', 'data-testid': 'sites' }, ...sites.map(siteRow))),
       sites.length ? null : note('サイトがありません。サイトの作成は、Web 版の LARU HP から行えます。'),
+      contacts.length ? h('section', { class: 'section', 'aria-label': '受付' },
+        h('div', { class: 'section-head' },
+          h('h2', { class: 'section-title' }, '受付', h('span', { class: 'section-sub', text: 'お問い合わせ' })),
+          unread ? h('span', { class: 'section-count', text: `未読 ${unread}件` }) : null),
+        h('ul', { class: 'items' }, ...contacts.slice(0, 5).map((c) => h('li', {}, contactItem(c))))) : null,
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'account-open', onClick: accountScreen }, 'アカウントと契約'),
     );
   } catch (e) { handleError(e, sitesScreen, t); }
@@ -577,8 +823,12 @@ async function contactsScreen(siteId: string) {
     const { contacts } = await api(`/api/contacts?siteId=${encodeURIComponent(siteId)}`) as { contacts: Array<{ id: string; name?: string; created_at?: string; read?: boolean }> };
     if (!live(t)) return;
     screen('受付一覧',
-      h('ul', { class: 'list', 'data-testid': 'contacts' }, ...contacts.map((c) => h('li', {},
-        h('span', { class: 'name', text: c.name || '（お名前なし）' }), h('span', { class: 'meta', text: (c.created_at || '').slice(0, 16).replace('T', ' ') })))),
+      h('ul', { class: 'list contacts', 'data-testid': 'contacts' }, ...contacts.map((c) => h('li', { class: `contact-row${c.read === false ? ' unread' : ''}` },
+        h('span', { class: 'dot', 'aria-hidden': 'true' }),
+        h('span', { class: 'row-main' },
+          h('span', { class: 'name', text: c.name || '（お名前なし）' }),
+          (c as Contact).message ? h('span', { class: 'snippet', text: contactTitle(c as Contact) }) : null),
+        h('span', { class: 'meta', text: (c.created_at || '').slice(0, 16).replace('T', ' ') })))),
       contacts.length ? null : note('受付はまだありません。'),
       backButton());
   } catch (e) {
@@ -600,7 +850,9 @@ const ymd = (iso: string | null | undefined) => { if (!iso) return ''; const d =
 async function accountScreen() {
   const t = begin();
   site = null;
-  screen('アカウントと契約', note('読み込んでいます…'));
+  // 読み込み中・読み込めないときも、ログアウトはできるようにしておく
+  screen('アカウントと契約', note('読み込んでいます…'),
+    h('button', { type: 'button', class: 'secondary', 'data-testid': 'logout', onClick: () => void logout() }, 'この端末からログアウトする'));
   let st: Record<string, unknown>;
   try { st = await api('/api/account/status'); } catch (e) { if (live(t)) handleError(e, accountScreen, t); return; }
   if (!live(t)) return;
@@ -627,14 +879,22 @@ async function accountScreen() {
         push.enabled ? 'この端末で受付の通知を受け取っています' : 'この端末で受付の通知を受け取る')
       : note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'),
     h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true })];
+  // 見た目：標準はホワイト。この端末にだけ残す
+  const themeChoice = (value: ThemePref, label: string) => h('button', { type: 'button', class: 'seg', 'data-testid': `theme-${value}`, 'aria-pressed': themePref() === value ? 'true' : 'false',
+    onClick: async () => { await setTheme(value); if (live(t)) document.querySelectorAll<HTMLElement>('.seg[data-testid^="theme-"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.testid === `theme-${value}` ? 'true' : 'false')); } }, label);
   screen('アカウントと契約',
     rows, why,
+    h('h2', { text: '表示' }),
+    h('div', { class: 'segmented', role: 'group', 'aria-label': '画面の色' },
+      themeChoice('light', 'ホワイト'), themeChoice('dark', 'ダーク'), themeChoice('system', '端末に合わせる')),
     ...pushSection,
     h('h2', { text: '解約' }),
     cancelableFrom
       ? note(`最低利用期間中のため、${cancelableFrom}から解約できます（利用規約）。それまでの間も、アカウントの削除の手順はこの下で確認できます。`, 'info', 'cancel-info')
       : note('解約は、Web 版のダッシュボードの「サブスクリプション管理」、またはメール（info@laruvisona.jp）で承ります（利用規約）。アプリの中では料金や契約の変更はできません。', 'info', 'cancel-info'),
     supportButton('解約について問い合わせる'),
+    h('h2', { text: 'ログアウト' }),
+    h('button', { type: 'button', class: 'secondary', 'data-testid': 'logout', onClick: () => void logout() }, 'この端末からログアウトする'),
     h('h2', { text: 'アカウントの削除' }),
     h('button', { type: 'button', class: 'secondary danger', 'data-testid': 'delete-start', onClick: () => deleteScreen(del) }, 'アカウントの削除へ進む'),
     backButton());
@@ -723,7 +983,7 @@ async function forgetAccountOnDevice(who: string) {
 function handleError(e: unknown, retry: () => void, t?: Ticket) {
   if (t && !live(t)) return;               // 前の画面・前の利用者のエラーで、今の画面を壊さない
   if (e instanceof ApiError && e.status === 401) return loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
-  screen('LARU HP', note(e instanceof Error ? e.message : '読み込めませんでした', 'error', 'load-error'),
+  screen('LARU', note(e instanceof Error ? e.message : '読み込めませんでした', 'error', 'load-error'),
     h('button', { type: 'button', class: 'primary', onClick: retry }, 'もう一度読み込む'), account ? backButton() : null);
 }
 
@@ -732,9 +992,11 @@ async function start() {
   // 通知から開かれた場合の行き先（許可した形だけ）
   const initial = new URLSearchParams(location.search).get('open');
   if (initial) pending = routeFromUrl(initial);
+  await loadTheme();                       // 見た目（標準はホワイト）を、最初の画面より先に当てる
   App.addListener('backButton', () => {
     if (document.querySelector('[data-testid="preview-overlay"]')) return closePreview();
     if (site) return void leaveTo(sitesScreen);
+    if (currentTab && currentTab !== 'home') return void go('home');
     void App.minimizeApp();
   });
   // バックグラウンドへ移るとき：未保存の編集を控えに書く（OS に終了されても戻せるように）

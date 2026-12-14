@@ -60,7 +60,7 @@ try {
   if (!photo.url) throw Error('写真を上げられませんでした');
   await p.goto(`${APP}/`); await p.waitForSelector('#email');
   await p.fill('#email', EMAIL); await p.fill('#password', PASSWORD); await p.click('button[type=submit]');
-  await p.waitForSelector('[data-testid="sites"]');
+  await p.waitForSelector('[data-testid="home"]');
   // 保存していない変更（この端末の控え）を作る
   await p.click(`[data-site="${SITE}"]`); await p.waitForSelector('[data-testid="save-status"]');
   await p.locator('[data-field="b-about:text"]').fill('保存していない変更');
@@ -74,8 +74,8 @@ try {
   }, { uid, other: OTHER, site: SITE });
 
   // 削除の画面（読み込み直してから。未保存の控えは端末に残っている）
-  await p.goto(`${APP}/`); await p.waitForSelector('[data-testid="sites"]');
-  await p.click('text=アカウントと契約'); await p.waitForSelector('[data-testid="delete-start"]');
+  await p.goto(`${APP}/`); await p.waitForSelector('[data-testid="home"]');
+  await p.click('[data-testid="account-top"]'); await p.waitForSelector('[data-testid="delete-start"]');
   await p.click('[data-testid="delete-start"]'); await p.waitForSelector('[data-testid="delete-ready"]');
   check('削除の画面：消えるもの・残るものを出し、「削除する」と入力するまで押せない', await p.locator('[data-testid="delete-scope"] li').count() >= 4
     && await p.locator('[data-testid="delete-final"]').isDisabled() && await p.locator('[data-testid="delete-status"]').isHidden());

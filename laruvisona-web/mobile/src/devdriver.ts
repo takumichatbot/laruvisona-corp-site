@@ -52,7 +52,7 @@ async function run(c: Cmd): Promise<unknown> {
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, innerHeight: innerHeight, innerWidth: innerWidth, vvHeight: vv?.height ?? null, vvTop: vv?.offsetTop ?? null, dpr: devicePixelRatio };
     }
     case 'safeArea': {
-      const bar = q('header.bar');
+      const bar = q('header.bar') ?? q('.login-body');   // ログインの画面は見出しの帯が無い（2026-12-14）。本文の枠の上の余白を測る
       const cs = bar ? getComputedStyle(bar) : null;
       // OS が返す安全領域（ステータスバー・ノッチ・Dynamic Island の高さ）を測る
       const probe = document.createElement('div');

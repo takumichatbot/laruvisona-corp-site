@@ -41,8 +41,8 @@ try {
   check('他社のサイトの受付は開けない（拒否の表示）', true); await shot('03-contacts-denied');
   // 許可していない行き先（外部 URL・別のパス）は無視してホームへ
   await p.goto(`${APP}/?open=${encodeURIComponent('https://evil.example/laruHP/contacts?site=' + SITE_A)}`);
-  await p.waitForSelector('[data-testid="sites"]');
-  check('外部 URL の行き先は受け付けず、サイト一覧を出す', (await p.locator('[data-site]').count()) >= 1 && (await p.locator('[data-site="22222222-2222-4222-8222-bbbbbbbbbbbb"]').count()) === 0);
+  await p.waitForSelector('[data-testid="home"]');
+  check('外部 URL の行き先は受け付けず、ホーム（サイトの一覧つき）を出す', (await p.locator('[data-site]').count()) >= 1 && (await p.locator('[data-site="22222222-2222-4222-8222-bbbbbbbbbbbb"]').count()) === 0);
 
   // サイト → 文章を直す → 保存
   await p.click(`[data-site="${SITE_A}"]`);
@@ -121,15 +121,15 @@ try {
   check('「この端末の変更を開く」で戻る（未保存のまま）', (await p.locator('[data-field="b-about:text"]').inputValue()) === 'アプリでさらに直した文章' && (await p.textContent('[data-testid="save-status"]')).includes('保存していない'));
 
   // 再起動（読み込み直し）：未保存の控えが戻る（版が同じなら自動、違えば選ばせる）
-  await p.reload(); await p.waitForSelector('[data-testid="sites"]');
+  await p.reload(); await p.waitForSelector('[data-testid="home"]');
   await p.click(`[data-site="${SITE_A}"]`); await p.waitForSelector('[data-testid="save-status"]');
   check('再起動後：保存していない変更は、この端末の控えから戻る（版が同じため自動）', (await p.locator('[data-field="b-about:text"]').inputValue()) === 'アプリでさらに直した文章' && await p.locator('[data-testid="restored"]').count() === 1);
   await shot('11-restored-after-restart');
 
   // アカウントと契約（A：カード払いの契約なし）。購入・料金への導線がないこと。
   // 削除は「削除する」と入力すると押せる（A はほかの確認で使うので押さない。押したときの流れは tests/browser/app-delete-check.mjs）
-  await p.goto(`${APP}/`); await p.waitForSelector('[data-testid="sites"]');
-  await p.click('text=アカウントと契約'); await p.waitForSelector('[data-testid="contract-status"]');
+  await p.goto(`${APP}/`); await p.waitForSelector('[data-testid="home"]');
+  await p.click('[data-testid="account-top"]'); await p.waitForSelector('[data-testid="contract-status"]');
   check('契約の状態が出る（A：ご契約中）', (await p.textContent('[data-testid="contract-status"]')) === 'ご契約中');
   await shot('14-account-a');
   await p.click('[data-testid="delete-start"]'); await p.waitForSelector('[data-testid="delete-scope"]');
@@ -169,15 +169,15 @@ try {
 
   // アカウント切替：B でログイン → A のサイト・控えは出ない
   await login('user-b@local.test', 'Local-Pass-b-2026');
-  await p.waitForSelector('[data-testid="sites"]');
+  await p.waitForSelector('[data-testid="home"]');
   const bSites = await p.locator('[data-site]').evaluateAll((els) => els.map((e) => e.getAttribute('data-site')));
   check('B に切り替えると、B のサイトだけが出る', bSites.length === 1 && bSites[0] === SITE_B, bSites);
   await p.click(`[data-site="${SITE_B}"]`); await p.waitForSelector('[data-testid="save-status"]');
   check('B の画面に A の控え（未保存の変更）は出ない', await p.locator('[data-testid="restored"], [data-testid="held-draft"]').count() === 0 && !(await p.content()).includes('アプリでさらに直した文章'));
   await shot('13-account-b');
   await p.click('text=サイト一覧へ').catch(() => {});
-  await p.goto(`${APP}/`); await p.waitForSelector('[data-testid="sites"]');
-  await p.click('text=アカウントと契約'); await p.waitForSelector('[data-testid="contract-status"]');
+  await p.goto(`${APP}/`); await p.waitForSelector('[data-testid="home"]');
+  await p.click('[data-testid="account-top"]'); await p.waitForSelector('[data-testid="contract-status"]');
   check('B：最低利用期間中は、解約できる日を出す', (await p.textContent('[data-testid="cancel-info"]')).includes('から解約できます'));
   // 契約中の削除（2026-12-02 の方針 a）：削除はできる。確認の前に「最低利用期間の終わりまで請求が続き、その日に自動で解約」と、その日を出す
   await p.click('[data-testid="delete-start"]'); await p.waitForSelector('[data-testid="delete-billing"]');
@@ -189,8 +189,8 @@ try {
       && await p.locator('[data-testid="delete-blocked"]').count() === 0, { bBilling, bDay });
   await shot('17-delete-b-billing');
   await rest(`profiles?id=eq.${bId}`, { method: 'PATCH', body: JSON.stringify(bBefore) });
-  await p.click('[data-testid="logout"]'); await p.waitForSelector('#email');
-  check('ログアウトでログイン画面へ', true);
+  await p.click('[data-testid="account-top"]'); await p.click('[data-testid="logout"]'); await p.waitForSelector('#email');
+  check('ログアウトでログイン画面へ（アカウントの画面から）', true);
   check('画面のエラーなし', errors.length === 0, errors);
 } catch (e) {
   fail++; console.log('FAIL 途中で止まった', e.message.split('\n')[0], JSON.stringify({ notes: await p.locator('.note').allTextContents().catch(() => []), errors }));

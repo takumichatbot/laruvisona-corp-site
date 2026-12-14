@@ -50,6 +50,8 @@ async function fresh(name) {
   p.dialogs = [];
   p.on('dialog', (d) => { p.dialogs.push(d.message()); (p.acceptDialogs === false ? d.dismiss() : d.accept()).catch(() => {}); });
   p.shot = (n) => p.screenshot({ path: `${out}/${name}-${n}.png` }).catch(() => {});
+  // ログアウトはアカウントの画面にある（2026-12-14：LARU の形）。いまの画面に無ければ、右上のアカウントから開く
+  p.logout = async () => { if (await p.locator('[data-testid="logout"]').count() === 0) { await p.click('[data-testid="account-top"]'); await p.waitForSelector('[data-testid="logout"]'); } await p.logout(); };
   p.login = async ([email, pw]) => { await p.waitForSelector('#email'); await p.fill('#email', email); await p.fill('#password', pw); await p.click('button[type=submit]'); };
   p.status = async () => p.locator('[data-testid="save-status"]').evaluate((e) => ({ text: e.textContent, dirty: e.getAttribute('data-dirty'), draft: e.getAttribute('data-draft') })).catch(() => null);
   p.text = () => p.locator('[data-field="b-about:text"]');
@@ -69,7 +71,7 @@ async function scenario(name, fn) {
   finally { await ctx.close(); }
 }
 const aId = (await token(A)).user.id, bId = (await token(B)).user.id;
-const openA = async (p, id = SITE_A) => { await p.login(A); await p.waitForSelector('[data-testid="sites"]'); await p.click(`[data-site="${id}"]`); await p.waitForSelector('[data-testid="save-status"]'); };
+const openA = async (p, id = SITE_A) => { await p.login(A); await p.waitForSelector('[data-testid="home"]'); await p.click(`[data-site="${id}"]`); await p.waitForSelector('[data-testid="save-status"]'); };
 
 try {
   /* ── A：保存中に足した編集 ── */
@@ -129,7 +131,7 @@ try {
     await p.click('[data-testid="save"]').catch(() => {});
     await p.click('text=サイト一覧へ').catch(() => {});
     await p.waitForSelector('#email', { timeout: 10000 });
-    await p.login(A); await p.waitForSelector('[data-testid="sites"]');
+    await p.login(A); await p.waitForSelector('[data-testid="home"]');
     await p.click(`[data-site="${SITE_A}"]`); await p.waitForSelector('[data-testid="save-status"]');
     check('B：期限切れで入り直しても（同じアカウント）、控えに書けなかった編集を選べる', await p.locator('[data-testid="held-draft"]').count() === 1 || (await p.text().inputValue()) === '控えに書けない編集', await p.status());
   });
@@ -178,14 +180,14 @@ try {
   ]) {
     for (const fetchFirst of [true, false]) {
       await scenario(`境界-${label}-${fetchFirst ? 'Aの結果' : 'Aの失敗'}`, async (p) => {
-        await p.login(A); await p.waitForSelector('[data-testid="sites"]');
+        await p.login(A); await p.waitForSelector('[data-testid="home"]');
         const h = hold(p, (req) => req.method() === 'GET' && path(req.url()), { fetchFirst });
-        if (label === 'サイト一覧') await p.click('text=アカウントと契約').then(() => p.waitForSelector('[data-testid="contract-status"]')).then(() => p.click('text=サイト一覧へ'));
+        if (label === 'サイト一覧') await p.click('[data-testid="account-top"]').then(() => p.waitForSelector('[data-testid="contract-status"]')).then(() => p.click('text=サイト一覧へ'));
         if (label === '受付一覧') await p.goto(`${APP}/?open=${encodeURIComponent(`/laruHP/contacts?site=${SITE_A}`)}`);
-        if (label === '契約') await p.click('text=アカウントと契約');
+        if (label === '契約') await p.click('[data-testid="account-top"]');
         await h.reached;
-        await p.click('[data-testid="logout"]');
-        await p.login(B); await p.waitForSelector('[data-testid="sites"]');
+        await p.logout();
+        await p.login(B); await p.waitForSelector('[data-testid="home"]');
         await p.waitForSelector(`[data-site="${SITE_B}"]`);
         h.release(); await p.waitForTimeout(800); h.stop();
         const leaked = await shown(p);
@@ -218,8 +220,8 @@ try {
     const h = hold(p, isPut(SITE_A));
     await p.click('[data-testid="save"]');
     await h.reached;
-    await p.click('[data-testid="logout"]');
-    await p.login(B); await p.waitForSelector('[data-testid="sites"]');
+    await p.logout();
+    await p.login(B); await p.waitForSelector('[data-testid="home"]');
     h.release(); await p.waitForTimeout(800); h.stop();
     check('境界：A の保存の応答が B のログイン後に返っても、B の画面は B のまま', await p.locator(`[data-site="${SITE_B}"]`).count() === 1 && !(await p.content()).includes('A の保存中の文章'));
     check('境界：B の端末の控えに A の内容を書かない', !(await p.storedDraft(bId, SITE_A)) && !(await p.storedDraft(bId, SITE_B)));
@@ -255,7 +257,8 @@ try {
   await scenario('境界-プレビューを開いたままログアウト', async (p) => {
     await openA(p);
     await p.click('[data-testid="preview"]'); await p.waitForSelector('[data-testid="preview-overlay"]');
-    await p.evaluate(() => document.querySelector('[data-testid="logout"]').click());
+    await p.evaluate(() => document.querySelector('[data-testid="account-top"]').click());   // プレビューの上からは押せないので、画面の操作で開く
+    await p.waitForSelector('[data-testid="logout"]'); await p.click('[data-testid="logout"]');
     await p.waitForSelector('#email');
     check('境界：ログアウトでプレビューを閉じる（次の人に前の人のプレビューを見せない）', await p.locator('[data-testid="preview-overlay"]').count() === 0);
   });
@@ -263,16 +266,16 @@ try {
   /* ── ログアウト：この端末だけ ── */
   await scenario('ログアウト-この端末だけ', async (p) => {
     const web = await token(A);   // 同じ人の Web（別のログイン状態）
-    await p.login(A); await p.waitForSelector('[data-testid="sites"]');
-    await p.click('[data-testid="logout"]'); await p.waitForSelector('#email');
+    await p.login(A); await p.waitForSelector('[data-testid="home"]');
+    await p.logout(); await p.waitForSelector('#email');
     const r = await fetch(`${GW}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: web.refresh_token }) });
     check('ログアウト：アプリのログアウトで、Web（別のログイン状態）は終わらない', r.status === 200, r.status);
     check('ログアウト：端末の認証情報は消える', await p.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('app.session') && localStorage.getItem(k)).length) === 0);
   });
   await scenario('ログアウト-通信断', async (p) => {
-    await p.login(A); await p.waitForSelector('[data-testid="sites"]');
+    await p.login(A); await p.waitForSelector('[data-testid="home"]');
     await p.route(`${GW}/auth/v1/logout**`, (route) => route.abort('failed'));
-    await p.click('[data-testid="logout"]');
+    await p.logout();
     await p.waitForTimeout(1500);
     const msg = await p.locator('[data-testid="login-message"]').textContent().catch(() => '');
     check('ログアウト（通信断）：端末からは消し、サーバー側の終了を確かめられなかったと出す（「ログアウトしました」とだけ出さない）', /確認できていません|確かめられ/.test(msg || ''), msg);
