@@ -31,6 +31,7 @@ import { appStore } from './store';
 import { h, icon, mark, todayLabel, sameDay, hm } from './ui';
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
+import { keepFocusedFieldVisible } from './keyboard';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
 type Meta = { seo: SEOSettings; settings: SiteSettings; industry?: string; slug?: string };
@@ -993,6 +994,7 @@ async function start() {
   const initial = new URLSearchParams(location.search).get('open');
   if (initial) pending = routeFromUrl(initial);
   await loadTheme();                       // 見た目（標準はホワイト）を、最初の画面より先に当てる
+  keepFocusedFieldVisible();               // キーボードで入力欄が隠れないように（iOS は欄の下が帯に隠れる・Android は送るのが遅い）
   App.addListener('backButton', () => {
     if (document.querySelector('[data-testid="preview-overlay"]')) return closePreview();
     if (site) return void leaveTo(sitesScreen);
