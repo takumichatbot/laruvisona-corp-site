@@ -51,7 +51,7 @@ async function fresh(name) {
   p.on('dialog', (d) => { p.dialogs.push(d.message()); (p.acceptDialogs === false ? d.dismiss() : d.accept()).catch(() => {}); });
   p.shot = (n) => p.screenshot({ path: `${out}/${name}-${n}.png` }).catch(() => {});
   // ログアウトはアカウントの画面にある（2026-12-14：LARU の形）。いまの画面に無ければ、右上のアカウントから開く
-  p.logout = async () => { if (await p.locator('[data-testid="logout"]').count() === 0) { await p.click('[data-testid="account-top"]'); await p.waitForSelector('[data-testid="logout"]'); } await p.logout(); };
+  p.logout = async () => { if (await p.locator('[data-testid="logout"]').count() === 0) { await p.click('[data-testid="account-top"]'); await p.waitForSelector('[data-testid="logout"]'); } await p.click('[data-testid="logout"]'); };
   p.login = async ([email, pw]) => { await p.waitForSelector('#email'); await p.fill('#email', email); await p.fill('#password', pw); await p.click('button[type=submit]'); };
   p.status = async () => p.locator('[data-testid="save-status"]').evaluate((e) => ({ text: e.textContent, dirty: e.getAttribute('data-dirty'), draft: e.getAttribute('data-draft') })).catch(() => null);
   p.text = () => p.locator('[data-field="b-about:text"]');
