@@ -148,5 +148,9 @@ case "$PLAT" in
 esac
 if [ "$ASSIST" = --assist ] && [ "$PLAT" != android ]; then run_ios_assist; assist_rc=$?; fi
 for x in "$ios_rc" "$android_rc" "$assist_rc"; do [ "$x" = skip ] || [ "$x" = 0 ] || rc=1; done
+# 隔離環境の記録の終わりの方を、結果のフォルダにも写す（~/.laruhp-isolated は隠れた場所なので、結果だけで理由を追えるように）
+mkdir -p "$OUT/isolated-logs"
+for f in gateway gotrue postgrest next smtp; do [ -f "$STATE/logs/$f.log" ] && tail -n 300 "$STATE/logs/$f.log" > "$OUT/isolated-logs/$f.log"; done
+for f in gateway gotrue postgrest next; do [ -f "$STATE/$f.pid" ] && { kill -0 "$(cat "$STATE/$f.pid")" 2>/dev/null && echo "$f：動いている" || echo "$f：止まっている（pid $(cat "$STATE/$f.pid")）"; }; done > "$OUT/isolated-logs/processes.txt"
 say "== run-native 終了：iOS=$ios_rc Android=$android_rc iOS-OS画面=${assist_rc}（0 は FAIL なし）"
 exit "$rc"

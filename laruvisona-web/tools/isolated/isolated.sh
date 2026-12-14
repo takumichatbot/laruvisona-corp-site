@@ -153,7 +153,15 @@ start_services() {
   up $SMTP_PORT || { (cd "$STATE" && nohup python3 "$HERE/smtp.py" "$STATE/mail" < /dev/null > "$LOG/smtp.log" 2>&1 & echo $! > "$STATE/smtp.pid"); }
   up $GOTRUE_PORT || start_gotrue
   up $PGRST_PORT || { (cd "$STATE" && nohup "$STATE/bin/postgrest" "$STATE/pgrst.conf" < /dev/null > "$LOG/postgrest.log" 2>&1 & echo $! > "$STATE/postgrest.pid"); }
-  up $GW_PORT || { (cd "$STATE" && ISOLATED_STATE="$STATE" nohup node "$HERE/gateway.cjs" < /dev/null > "$LOG/gateway.log" 2>&1 & echo $! > "$STATE/gateway.pid"); }
+  # 中継（gateway.cjs）は作業コピーの物で動かす：前に起動したまま残った物のコードが違えば、止めて起動し直す
+  #   記録は前の回の分も残す（>>。前の回に中継が止まっていたら、その理由が残る）
+  local gw_sum; gw_sum="$(cksum < "$HERE/gateway.cjs")"
+  if up $GW_PORT && [ "$(cat "$STATE/gateway.sum" 2>/dev/null)" != "$gw_sum" ]; then
+    say "中継：前のコードのまま動いていたので、起動し直します"
+    kill_port $GW_PORT; for _ in $(seq 1 40); do up $GW_PORT || break; sleep 0.25; done
+  fi
+  up $GW_PORT || { (cd "$STATE" && printf '%s 中継を起動（%s）\n' "$(date '+%F %T')" "$(git -C "$WT" rev-parse --short=12 HEAD 2>/dev/null)" >> "$LOG/gateway.log"
+    ISOLATED_STATE="$STATE" nohup node "$HERE/gateway.cjs" < /dev/null >> "$LOG/gateway.log" 2>&1 & echo $! > "$STATE/gateway.pid"); printf '%s\n' "$gw_sum" > "$STATE/gateway.sum"; }
   for p in $GOTRUE_PORT $PGRST_PORT $GW_PORT $SMTP_PORT; do for _ in $(seq 1 60); do up "$p" && break; sleep 0.25; done; up "$p" || die "ポート $p が起動しません（$LOG を見てください）"; done
 }
 

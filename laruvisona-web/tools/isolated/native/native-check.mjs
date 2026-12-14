@@ -198,7 +198,7 @@ async function checkStored(src) {
 }
 
 /* ── 通し ── */
-const step = async (name, fn) => { try { await fn(); } catch (e) { check(`${name}：途中で止まった`, false, String(e.message).split('\n')[0]); await dev.shot(`stopped-${name.replace(/[^\w-]+/g, '_').slice(0, 40)}`); } };
+const step = async (name, fn) => { try { await fn(); } catch (e) { check(`${name}：途中で止まった`, false, String(e.message).split('\n')[0] + (e.cause ? `（${e.cause.code || ''} ${String(e.cause.message || e.cause).split('\n')[0]}）` : '')); await dev.shot(`stopped-${name.replace(/[^\w-]+/g, '_').slice(0, 40)}`); } };
 const TXT1 = `ネイティブで直した文章（${PLATFORM}）`, TXT2 = `ネイティブの二回目（${PLATFORM}）`;
 
 log(`== ${PLATFORM}${ASSIST_ONLY ? '（OS の画面の確認だけ）' : ''} ${new Date().toISOString()} ${UDID || SERIAL}`);
@@ -253,7 +253,7 @@ await step('保存', async () => {
 if (PLATFORM === 'android') await step('キーボード', async () => {
   await cmd('scrollTo', { sel: '[data-field="b-about:text"]' }); await sleep(500);
   // 入力欄の位置：画面の中の位置（CSS px × 端末の倍率）に、WebView の位置を足して、指で押すのと同じ操作（input tap）をする
-  const r0 = await cmd('rect', { sel: '[data-field="b-about:text"]' });
+  const r0 = await cmd('rect', { sel: '[data-field="b-about:text"]' }), areaBefore = await tryCmd('safeArea');
   const wv = uiNodes().find((x) => x.class === 'android.webkit.WebView' && x.box);
   const x = Math.round((wv?.box.x1 ?? 0) + ((r0.left + r0.right) / 2) * r0.dpr), y = Math.round((wv?.box.y1 ?? 0) + ((r0.top + r0.bottom) / 2) * r0.dpr);
   log(`  入力欄を押す位置：(${x}, ${y})（WebView ${wv ? JSON.stringify(wv.box) : 'の位置は取れず 0 とした'}）`);
@@ -261,12 +261,24 @@ if (PLATFORM === 'android') await step('キーボード', async () => {
   // キーボードが出て、画面（WebView）の高さが変わるまで待つ（初回はキーボードの起動に時間がかかる）
   let r = r0; const end = Date.now() + 12000;
   while (Date.now() < end) { await sleep(500); r = await cmd('rect', { sel: '[data-field="b-about:text"]' }); if (r.innerHeight < r0.innerHeight - 100 || (r.vvHeight ?? 0) < (r0.vvHeight ?? 0) - 100) break; }
-  await sleep(800); r = await cmd('rect', { sel: '[data-field="b-about:text"]' });
+  const shrunk = r.innerHeight < r0.innerHeight - 100 || (r.vvHeight ?? 0) < (r0.vvHeight ?? 0) - 100;            // 画面の高さがキーボードの分だけ減ったか
+  // 入力欄が見える位置（上の見出しの帯の下・キーボードの上）に来るまで待つ（3 秒まで。かかった時間を記録する）
+  //   端から端まで描く Android の WebView は、キーボードが出きってから入力欄を見える所へ送ることがある。前は 0.8 秒後の一回だけを測っていた
+  const firstAfter = r, shownAt = Date.now(), area0 = await tryCmd('safeArea');
+  let bar = null, seen = false;
+  const fits = (x, b) => x.vvHeight !== null && x.top >= Math.max(x.vvTop ?? 0, b?.bottom ?? 0) - 1 && x.bottom <= (x.vvTop ?? 0) + x.vvHeight + 1;
+  while (Date.now() - shownAt <= 3000) {
+    r = await cmd('rect', { sel: '[data-field="b-about:text"]' }); bar = await tryCmd('rect', { sel: 'header.bar' }); if (bar?.error) bar = null;
+    if (fits(r, bar)) { seen = true; break; }
+    await sleep(200);
+  }
+  const waitedMs = Date.now() - shownAt;
   const act = await cmd('active');
   const ime = imeShown();                                                                                         // OS 側でキーボードが出ているか
-  const shrunk = r.innerHeight < r0.innerHeight - 100 || (r.vvHeight ?? 0) < (r0.vvHeight ?? 0) - 100;            // 画面の高さがキーボードの分だけ減ったか
   await dev.shot('04-keyboard');
-  check('キーボード：入力欄を押すとキーボードが出て、入力欄はキーボードに隠れない', act?.field === 'b-about:text' && ime && shrunk && r.vvHeight !== null && r.top >= (r.vvTop ?? 0) - 1 && r.bottom <= (r.vvTop ?? 0) + r.vvHeight + 1, { before: r0, after: r, act, ime });
+  log(`  入力欄が見える位置に来るまで：${seen ? `${waitedMs}ms` : '3 秒で来ない'}（キーボードが出て画面が縮んでから）`);
+  check('キーボード：入力欄を押すとキーボードが出て、入力欄は（3 秒以内に）キーボード・見出しの帯に隠れない位置に来る', act?.field === 'b-about:text' && ime && shrunk && seen,
+    { before: r0, firstAfter, after: r, headerBar: bar && { top: bar.top, bottom: bar.bottom }, waitedMs, safeArea: { before: areaBefore?.inset ?? areaBefore, after: area0?.inset ?? area0 }, act, ime });
   // キーボードを閉じる（入力欄から外す）。閉じないまま次へ進むと、戻るボタンがキーボードを閉じる操作になる
   await cmd('blur');
   for (let i = 0; i < 10 && imeShown(); i++) await sleep(300);

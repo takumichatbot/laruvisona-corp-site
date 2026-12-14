@@ -18,9 +18,23 @@ function jwtSub(auth) {
   if (c.exp && c.exp * 1000 < Date.now()) return { expired: true };
   return { sub: c.sub || null, role: c.role };
 }
+// 中継。途中で切れても中継そのものは落ちない（前は、返事を書き始めた後の失敗で 2 回目の writeHead が投げて、中継の処理ごと止まり得た）
+//   ・呼び出し側が途中で切った（アプリを止めた・入れ直した等）→ 先への要求も止める
+//   ・先との通信の失敗 → 返事をまだ書いていなければ 502、書き始めていれば接続を切る（記録はこの中継の記録に残す。URL の ? 以降は残さない）
 function proxy(req, res, port, p) {
-  const r = http.request({ host: '127.0.0.1', port, path: p, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${port}` } }, (up) => { res.writeHead(up.statusCode, up.headers); up.pipe(res); });
-  r.on('error', () => { res.writeHead(502); res.end('upstream'); });
+  const where = `${req.method} ${port} ${p.split('?')[0]}`;
+  let gone = false;   // 呼び出し側が先に切った（記録は下の http.createServer の req.on('error') で残す）
+  const r = http.request({ host: '127.0.0.1', port, path: p, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${port}` } }, (up) => {
+    res.writeHead(up.statusCode, up.headers); up.pipe(res);
+    up.on('error', (e) => { if (!gone) console.error(`${new Date().toISOString()} 中継：先からの返事の途中で切れた ${where} ${e.code || e.message}`); res.destroy(); });
+  });
+  r.on('error', (e) => {
+    if (gone) return;
+    console.error(`${new Date().toISOString()} 中継：先との通信に失敗 ${where} ${e.code || e.message}`);
+    if (!res.headersSent) { res.writeHead(502); res.end('upstream'); } else res.destroy();
+  });
+  req.on('error', () => { gone = true; r.destroy(); });
+  res.on('close', () => { if (!res.writableFinished) { gone = true; r.destroy(); } });
   req.pipe(r);
 }
 // 本物の Supabase の入口と同じく、どのオリジンからも呼べる（cookie は使わない）
@@ -33,6 +47,8 @@ http.createServer((req, res) => {
   const orig = res.writeHead.bind(res);
   res.writeHead = (code, headers) => orig(code, { ...(headers || {}), ...CORS });
   const u = new URL(req.url, 'http://x');
+  // 呼び出し側が途中で切った（送信の途中でアプリを止めた等）：記録だけ残す（受け手が無いと、中継の処理ごと止まり得る）
+  req.on('error', (e) => console.error(`${new Date().toISOString()} 呼び出し側が途中で切った ${req.method} ${u.pathname} ${e.code || e.message}`));
   if (u.pathname.startsWith('/auth/v1/')) return proxy(req, res, 9999, req.url.replace('/auth/v1', ''));
   if (u.pathname.startsWith('/rest/v1/')) return proxy(req, res, 55433, req.url.replace('/rest/v1', ''));
   const pub = u.pathname.match(/^\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/);
