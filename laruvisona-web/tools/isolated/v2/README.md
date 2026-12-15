@@ -34,12 +34,12 @@ tools/isolated/v2/isolated-v2.sh selftest --with-aws-sdk <node_modules のある
 ## 確かめていること（check-v2.mjs）
 
 1. 偽物の larubot が公開鍵と案内を出している（秘密の鍵は出ていない）
-2. larubot のトークンの確かめ：正しいものは通る。alg=none・HS256 への差し替え・期限切れ・iss 違い・aud 違い・書き換え・sub が UUID でない・sub と lb_uid の食い違い・知らない kid を止める。鍵を入れ替えても、新旧どちらのトークンも通る
+2. larubot のトークンの確かめ：正しいものは通る（aud は ["larubot","laru-hp"]・15 分・会社と権限・確かめたメール）。sub の作り方は larubot の見本（user:1 → 34f200c0-…）と一致。alg=none・HS256 への差し替え・期限切れ・iss 違い・aud 違い（laru-hp が無いもの）・書き換え・sub が UUID でない・sub と lb_uid の食い違い・権限の形の崩れ・知らない kid を止める。確かめていないメール（email_verified=false）は使わない。鍵を入れ替えても、新旧どちらのトークンも通る
 3. PostgREST：トークン無し・larubot のトークンそのまま・期限切れ・別の鍵・aud 違いを断る。内部トークンの寿命は 60 秒
 4. DB：profiles は HP サービスだけが作れる（取り違えを止める）。利用者は sites を直接作れない。RLS で自分の行だけ。email・plan など守る列は利用者が変えられない。利用者はサーバーだけの関数を呼べない（呼べるのは laruhp_ai_claim_usage だけ）。profiles を消すとサイトも消える
 5. S3：HP の鍵で site-images に置け、署名なしで読める（公開）。ai-command-images は署名なしで読めず、期限つき URL で読める（期限切れは読めない）。HP の鍵で larubot の入れ物に触れない。署名違い・中身のすり替え・「..」を止める
 
-2026-12-14 の結果：ふつう・Render 似のどちらも 38 通過／0 失敗（AWS SDK 3.1189 の確かめ 3 つを含む）。
+2026-12-15 の結果：larubot 側と決めた値（下）に替えて、ふつう・Render 似のどちらも 42 通過／0 失敗（AWS SDK の確かめ 3 つを含む。前の 38 に、決めた値の確かめ 4 つを足した）。
 
 ## アプリのコード（HP サービス）とのつながり
 
@@ -51,4 +51,5 @@ tools/isolated/v2/isolated-v2.sh selftest --with-aws-sdk <node_modules のある
 ## まだ無いもの
 
 - HP サービス（Next の API）のつなぎ替え。v1 の試験（アプリ・削除・請求・同時に動いたとき）は、つなぎ替えたあとに、この環境に向けて流す。
-- 偽物の larubot の値（aud・UUID v5 の名前空間と名前の形・トークンの寿命・amr）は仮。larubot 側と決めたら、環境変数（`LARUBOT_AUDIENCE`・`LARUBOT_SUB_NAMESPACE`）で合わせる。
+- larubot 側と決めた値（5 回目の返事・2026-12-15）：iss は `https://larubot.tokyo`（JWKS は `/.well-known/jwks.json`）・aud は `["larubot","laru-hp"]`（HP は `laru-hp` を見る）・sub は UUID v5（名前空間 `9d9abc40-c05f-49df-b5d1-252edc9e8e23`・名前「`user:`＋利用者 ID の 10 進」）・`email_verified`・`cid` と `perm`（admin・member・readonly）・アクセストークン 15 分・更新トークン 30 日（使うたびに入れ替え）・時計のずれ 60 秒・JWKS は Cache-Control に従い、知らない kid の取り直しは 1 分に 1 回まで。`lib/laru-auth` と `token-bridge.mjs` に入れた。偽物の larubot の iss だけは手元のアドレス。
+- amr の中身は未確認（偽物は otp）。

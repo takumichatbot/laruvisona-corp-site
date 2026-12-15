@@ -62,7 +62,6 @@ supabase/newdb/build.sh --check  # 作り直さず、今の newdb_schema.sql を
 - 本番の列の型・既定値・制約（本番の dump が取れたら、`newdb_schema.sql` と突き合わせる）
 - 本番の関数の権限（Supabase の画面で作った関数に、anon・authenticated の権限が付いていないか）
 - `profiles.referred_by`：コード（`app/api/referral/stats`）は読んでいるが、リポジトリの SQL にも表の写しにも無い。今の本番では、この画面は空を返している見込み
-- larubot の UUID v5 の名前空間と名前の形（`sub` の作り方）。HP 側は `sub` をそのまま profiles.id に使うので、決まっていれば足りる
 
 ## 残っていること
 

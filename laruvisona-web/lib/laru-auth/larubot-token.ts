@@ -1,48 +1,81 @@
 // larubot.tokyo のトークン（ES256）を、larubot の公開鍵（JWKS）で確かめる。
 //
+// 値は larubot.tokyo 側の 5 回目の返事（2026-12-15）で決まったもの（下の定数）。
+// - 発行元（iss）は https://larubot.tokyo。JWKS は /.well-known/jwks.json
+// - aud は ["larubot", "laru-hp"] の配列。HP サービスは laru-hp が入っていることを確かめる
+// - sub は UUID v5（名前空間は固定・名前は「user:」＋ larubot の利用者 ID の 10 進）。lb_uid は整数で別に入る
+// - email は email_verified が true のときだけ使う（false・無しのときは profiles.email に書かない・メールを送らない）
+// - cid（いま開いている会社）と perm（その会社での権限：admin・member・readonly）
+// - アクセストークンは 15 分（ES256・ヘッダーに kid）。時計のずれは 60 秒まで許す
+//
 // 決まり（どれか 1 つでも外れたら止める）
 // - 署名の方式は ES256 だけ（none や HS256 への差し替えを受け付けない）
-// - kid が JWKS にある鍵で、署名が合う（知らない kid は 1 回だけ JWKS を取り直す）
-// - 発行元（iss）・宛先（aud）・期限（exp・nbf・iat）が合う（時計のずれは 30 秒まで）
-// - sub は UUID、lb_uid は正の整数。名前空間を知っていれば sub＝UUID v5(lb_uid) も確かめる
-//
-// aud・名前空間・発行元の値は larubot 側と決めるもの（未確定）。環境変数で渡す。
+// - kid が JWKS にある鍵で、署名が合う
+// - JWKS は Cache-Control（max-age）に従って持つ。知らない kid が来たら 1 回だけ取り直す（取り直しは 1 分に 1 回まで）
+// - sub と lb_uid の食い違いは止める
 import type crypto from 'node:crypto';
 import { decodeJwt, isUuid, uuidv5, verifyES256 } from './jwt';
+
+export const LARUBOT_ISSUER = 'https://larubot.tokyo';
+export const LARUBOT_JWKS_URL = 'https://larubot.tokyo/.well-known/jwks.json';
+export const LARUBOT_DISCOVERY_URL = 'https://larubot.tokyo/.well-known/openid-configuration';
+export const HP_AUDIENCE = 'laru-hp';
+export const LARUBOT_SUB_NAMESPACE = '9d9abc40-c05f-49df-b5d1-252edc9e8e23';
+export const COMPANY_PERMS = ['admin', 'member', 'readonly'] as const;
+export type CompanyPerm = (typeof COMPANY_PERMS)[number];
+
+// larubot の利用者 ID から sub（＝ profiles.id）を作る。例：user:1 → 34f200c0-baba-57f2-ac31-3377674bebab
+export const larubotSub = (lbUid: number, namespace: string = LARUBOT_SUB_NAMESPACE) => uuidv5(`user:${lbUid}`, namespace);
 
 export type LarubotIdentity = {
   sub: string;
   lbUid: number;
   companyPublicId: string | null;
-  email: string | null;
+  perm: CompanyPerm | null;
+  email: string | null; // email_verified が true のときだけ。確かめていないメールは返さない
+  emailVerified: boolean;
 };
 
 export type LarubotVerifierConfig = {
   issuer: string;
   audience: string;
   jwksUrl: string;
-  subNamespace?: string | null;
+  subNamespace?: string;
   fetchImpl?: typeof fetch;
   now?: () => number;
 };
 
-const SKEW_SECONDS = 30;
-const CACHE_MS = 5 * 60_000;
-const FORCED_REFRESH_MIN_MS = 30_000;
+export const SKEW_SECONDS = 60;
+const DEFAULT_CACHE_MS = 5 * 60_000; // Cache-Control に max-age が無いとき
+const MAX_CACHE_MS = 24 * 60 * 60_000;
+export const FORCED_REFRESH_MIN_MS = 60_000;
 
 type Jwk = crypto.JsonWebKey & { kid?: string; use?: string; alg?: string };
+
+// Cache-Control の max-age（秒）を、持っておく長さ（ミリ秒）にする。no-store・no-cache は持たない
+export function jwksCacheMs(cacheControl: string | null): number {
+  if (!cacheControl) return DEFAULT_CACHE_MS;
+  const v = cacheControl.toLowerCase();
+  if (/(^|[,\s])(no-store|no-cache)([,\s]|$)/.test(v)) return 0;
+  const m = /(?:^|[,\s])max-age=(\d+)/.exec(v);
+  if (!m) return DEFAULT_CACHE_MS;
+  return Math.min(Number(m[1]) * 1000, MAX_CACHE_MS);
+}
 
 export function createLarubotVerifier(config: LarubotVerifierConfig) {
   const fetchImpl = config.fetchImpl ?? fetch;
   const now = config.now ?? Date.now;
+  const namespace = config.subNamespace ?? LARUBOT_SUB_NAMESPACE;
+  if (!isUuid(namespace)) throw new Error('larubot_sub_namespace_invalid');
   let keys: Jwk[] = [];
   let fetchedAt = 0;
+  let cacheMs = 0;
   let lastForced = -Infinity;
 
   async function refresh(force: boolean) {
     const t = now();
-    if (!force && keys.length && t - fetchedAt < CACHE_MS) return;
-    // 知らない kid が来ても、取り直しは 30 秒に 1 回まで（偽のトークンで larubot を叩かせない）
+    if (!force && keys.length && t - fetchedAt < cacheMs) return;
+    // 知らない kid が来ても、取り直しは 1 分に 1 回まで（偽のトークンで larubot を叩かせない）
     if (force && t - lastForced < FORCED_REFRESH_MIN_MS) return;
     if (force) lastForced = t;
     const res = await fetchImpl(config.jwksUrl, { headers: { accept: 'application/json' } });
@@ -50,6 +83,7 @@ export function createLarubotVerifier(config: LarubotVerifierConfig) {
     const body = (await res.json()) as { keys?: Jwk[] };
     keys = Array.isArray(body.keys) ? body.keys : [];
     fetchedAt = t;
+    cacheMs = jwksCacheMs(res.headers.get('cache-control'));
   }
 
   return async function verifyLarubotToken(token: string): Promise<LarubotIdentity> {
@@ -79,23 +113,30 @@ export function createLarubotVerifier(config: LarubotVerifierConfig) {
     if (!isUuid(payload.sub)) throw new Error('jwt_sub_not_uuid');
     const lbUid = payload.lb_uid;
     if (typeof lbUid !== 'number' || !Number.isSafeInteger(lbUid) || lbUid <= 0) throw new Error('jwt_lb_uid_invalid');
-    if (config.subNamespace && uuidv5(String(lbUid), config.subNamespace) !== payload.sub.toLowerCase()) {
-      throw new Error('jwt_sub_mismatch');
+    if (larubotSub(lbUid, namespace) !== payload.sub.toLowerCase()) throw new Error('jwt_sub_mismatch');
+
+    // 会社と権限：cid があるなら perm は 3 つのどれか。cid が無いのに perm だけあるのは取り違え
+    const cid = typeof payload.cid === 'string' && payload.cid ? payload.cid : null;
+    let perm: CompanyPerm | null = null;
+    if (cid) {
+      if (!COMPANY_PERMS.includes(payload.perm as CompanyPerm)) throw new Error('jwt_perm_invalid');
+      perm = payload.perm as CompanyPerm;
+    } else if (payload.perm !== undefined && payload.perm !== null) {
+      throw new Error('jwt_perm_without_company');
     }
-    return {
-      sub: payload.sub.toLowerCase(),
-      lbUid,
-      companyPublicId: typeof payload.cid === 'string' && payload.cid ? payload.cid : null,
-      email: typeof payload.email === 'string' && payload.email ? payload.email : null,
-    };
+
+    const emailVerified = payload.email_verified === true;
+    const email = emailVerified && typeof payload.email === 'string' && payload.email ? payload.email : null;
+    return { sub: payload.sub.toLowerCase(), lbUid, companyPublicId: cid, perm, email, emailVerified };
   };
 }
 
-// 環境変数から作る。足りなければ null（＝larubot のログインはまだ使わない）。
+// 環境変数から作る。LARUBOT_ISSUER が無ければ null（＝larubot のログインはまだ使わない。切り替えのスイッチ）。
+// ほかの値は、決まった値が既定。隔離環境（偽物の larubot）に向けるときだけ、環境変数で差し替える。
 export function larubotVerifierFromEnv(env: NodeJS.ProcessEnv = process.env) {
   const issuer = env.LARUBOT_ISSUER;
-  const audience = env.LARUBOT_AUDIENCE;
-  const jwksUrl = env.LARUBOT_JWKS_URL || (issuer ? `${issuer.replace(/\/$/, '')}/.well-known/jwks.json` : '');
-  if (!issuer || !audience || !jwksUrl) return null;
-  return createLarubotVerifier({ issuer, audience, jwksUrl, subNamespace: env.LARUBOT_SUB_NAMESPACE || null });
+  if (!issuer) return null;
+  const audience = env.LARUBOT_AUDIENCE || HP_AUDIENCE;
+  const jwksUrl = env.LARUBOT_JWKS_URL || `${issuer.replace(/\/$/, '')}/.well-known/jwks.json`;
+  return createLarubotVerifier({ issuer, audience, jwksUrl, subNamespace: env.LARUBOT_SUB_NAMESPACE || LARUBOT_SUB_NAMESPACE });
 }

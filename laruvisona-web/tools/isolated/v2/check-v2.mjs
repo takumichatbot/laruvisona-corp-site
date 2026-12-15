@@ -47,7 +47,8 @@ await check('偽物の larubot：案内と公開鍵（ES256）が出ている', 
 });
 
 // ── 2. 2 段のトークン（larubot のトークンを確かめる） ────────────────────────────
-const verifierOpts = { jwksUrl: `${LARUBOT}/.well-known/jwks.json`, issuer: LARUBOT, audience: DEFAULTS.audience, subNamespace: DEFAULTS.subNamespace };
+// 値は larubot.tokyo 側の 5 回目の返事（2026-12-15）で決まったもの（HP は aud に laru-hp があるかを見る）
+const verifierOpts = { jwksUrl: `${LARUBOT}/.well-known/jwks.json`, issuer: LARUBOT, audience: DEFAULTS.hpAudience, subNamespace: DEFAULTS.subNamespace };
 const verify = createLarubotVerifier(verifierOpts);
 const tokenFor = (lbUid, extra = {}) => mintToken(STATE, { lbUid, email: `u${lbUid}@example.com`, cid: 'cmp_test', port: larubotPort, ...extra });
 const rejects = async (token, code, v = verify) => {
@@ -57,13 +58,28 @@ const rejects = async (token, code, v = verify) => {
 const payloadOf = (t) => JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString());
 
 let userA, userB;
-await check('larubot のトークン：正しいものは通り、sub は lb_uid から作った UUID', async () => {
-  userA = await verify(tokenFor(101, { email: 'A@Example.com', cid: 'cmp_a' }));
+await check('sub の作り方：名前空間は固定・名前は「user:」＋利用者 ID（larubot の見本 user:1 と一致）', async () => {
+  eq(subFor(1), '34f200c0-baba-57f2-ac31-3377674bebab', 'user:1');
+});
+await check('larubot のトークン：正しいものは通り、sub は lb_uid から作った UUID・会社と権限・確かめたメール', async () => {
+  const t = tokenFor(101, { email: 'A@Example.com', cid: 'cmp_a', perm: 'admin' });
+  eq(JSON.stringify(payloadOf(t).aud), JSON.stringify(['larubot', 'laru-hp']), 'aud（配列）');
+  eq(payloadOf(t).exp - payloadOf(t).iat, 900, 'アクセストークンの寿命（15 分）');
+  userA = await verify(t);
   userB = await verify(tokenFor(102));
   eq(userA.sub, subFor(101), 'sub');
   eq(userA.lbUid, 101, 'lb_uid');
   eq(userA.companyPublicId, 'cmp_a', 'cid');
+  eq(userA.perm, 'admin', 'perm');
+  eq(userA.email, 'A@Example.com', 'email');
 });
+await check('larubot のトークン：確かめていないメール（email_verified=false）は使わない', async () => {
+  const u = await verify(tokenFor(103, { emailVerified: false }));
+  eq(u.email, null, 'email');
+  eq(u.emailVerified, false, 'email_verified');
+});
+await check('larubot のトークン：larubot 宛てだけ（aud に laru-hp が無い）のものを止める', () => rejects(tokenFor(101, { aud: ['larubot'] }), 'jwt_audience_invalid'));
+await check('larubot のトークン：会社の権限（perm）が admin・member・readonly 以外なら止める', () => rejects(tokenFor(101, { cid: 'cmp_a', perm: 'owner' }), 'jwt_perm_invalid'));
 await check('larubot のトークン：alg=none を止める', async () => {
   const p = payloadOf(tokenFor(101));
   await rejects(`${b64uJson({ alg: 'none', typ: 'JWT' })}.${b64uJson(p)}.`, 'jwt_alg_not_allowed');

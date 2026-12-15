@@ -6,22 +6,26 @@
 //
 //   node fake-larubot.mjs keygen --state <dir>                 … 鍵を作る（<dir>/larubot-es256.pem・larubot-jwks.json）
 //   node fake-larubot.mjs serve  --state <dir> --port 9810     … /.well-known/openid-configuration と jwks.json を出す
-//   node fake-larubot.mjs token  --state <dir> --lb-uid 101 --email a@example.com [--cid cmp_a] [--ttl 600]
-//                                [--aud laru-app] [--iss http://127.0.0.1:9810] [--sub <UUID>] [--kid <kid>]
+//   node fake-larubot.mjs token  --state <dir> --lb-uid 101 --email a@example.com [--cid cmp_a --perm admin] [--ttl 900]
+//                                [--iss http://127.0.0.1:9810] [--sub <UUID>] [--kid <kid>] [--email-verified false]
 //
-// 未確認（larubot 側と決めること）：aud の値、UUID v5 の名前空間と名前の形（ここでは名前＝lb_uid の 10 進）、
-// トークンの寿命、amr の中身。値は環境変数で差し替えられる。
+// 値は larubot.tokyo 側の 5 回目の返事（2026-12-15）で決まったもの：
+//   aud は ["larubot","laru-hp"]・sub は UUID v5（名前空間 9d9abc40-c05f-49df-b5d1-252edc9e8e23・名前「user:」＋利用者 ID の 10 進）・
+//   lb_uid は整数・email_verified（真偽値）・cid と perm（admin・member・readonly）・アクセストークンは 15 分（ES256・kid）。
+//   JWKS は Cache-Control を付けて出す。amr の中身だけは未確認（ここでは otp）。
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { signES256, uuidv5 } from './jwt.mjs';
+import { signES256 } from './jwt.mjs';
+import { larubotSub, LARUBOT_SUB_NAMESPACE } from './token-bridge.mjs';
 
 export const DEFAULTS = {
   port: Number(process.env.FAKE_LARUBOT_PORT || 9810),
-  audience: process.env.LARUBOT_AUDIENCE || 'laru-app',
-  // 試験用の名前空間（本物は larubot 側が決める）
-  subNamespace: process.env.LARUBOT_SUB_NAMESPACE || '6f0c5d2a-3b1e-4c7d-9a8b-1e2f3a4b5c6d',
+  audience: ['larubot', 'laru-hp'],
+  hpAudience: 'laru-hp',
+  subNamespace: LARUBOT_SUB_NAMESPACE,
+  ttl: 900, // アクセストークンは 15 分
 };
 
 function args(argv) {
@@ -66,7 +70,7 @@ export function loadKeys(state) {
   return { privateKey, jwks, kid: jwks.keys[0].kid };
 }
 
-export const subFor = (lbUid, ns = DEFAULTS.subNamespace) => uuidv5(String(lbUid), ns);
+export const subFor = (lbUid, ns = DEFAULTS.subNamespace) => larubotSub(lbUid, ns);
 
 export function mintToken(state, o) {
   const { privateKey, kid } = loadKeys(state);
@@ -77,11 +81,11 @@ export function mintToken(state, o) {
     aud: o.aud || DEFAULTS.audience,
     sub: o.sub || subFor(lbUid),
     lb_uid: lbUid,
-    ...(o.cid ? { cid: o.cid } : {}),
-    ...(o.email ? { email: o.email, email_verified: true } : {}),
+    ...(o.cid ? { cid: o.cid, perm: o.perm || 'admin' } : {}),
+    ...(o.email ? { email: o.email, email_verified: o.emailVerified === undefined ? true : String(o.emailVerified) === 'true' } : {}),
     amr: ['otp'],
     iat: now + Number(o.iatOffset || 0),
-    exp: now + Number(o.ttl ?? 600),
+    exp: now + Number(o.ttl ?? DEFAULTS.ttl),
     jti: crypto.randomUUID(),
     ...(o.extra || {}),
   };
@@ -132,7 +136,8 @@ if (isMain) {
   } else if (cmd === 'token') {
     if (!a['lb-uid']) { console.error('--lb-uid を指定してください'); process.exit(2); }
     process.stdout.write(mintToken(state, {
-      lbUid: a['lb-uid'], email: a.email, cid: a.cid, ttl: a.ttl, aud: a.aud, iss: a.iss, sub: a.sub, kid: a.kid, port: a.port,
+      lbUid: a['lb-uid'], email: a.email, cid: a.cid, perm: a.perm, ttl: a.ttl, iss: a.iss, sub: a.sub, kid: a.kid, port: a.port,
+      emailVerified: a['email-verified'],
     }) + '\n');
   } else {
     console.error('使い方：keygen | serve | token（ファイルの先頭の説明を見てください）');
