@@ -24,6 +24,7 @@ table|hp_sequence_deliveries|rls=true,force=false
 table|hp_sequence_enrollments|rls=true,force=false
 table|hp_sequences|rls=true,force=false
 table|larubot_conversations|rls=true,force=false
+table|laruhp_company_plans|rls=true,force=false
 table|laruhp_deleted_companies|rls=true,force=false
 table|laruhp_deleted_users|rls=true,force=false
 table|laruhp_security_events|rls=true,force=false
@@ -122,6 +123,7 @@ policy|hp_push_subscriptions.hp_push_own|ALL to public using((user_id = auth.uid
 policy|hp_reservations.Users see own reservations|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
 policy|hp_reservations.Users update own reservations|UPDATE to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) check()
 policy|hp_sequences.Owners see own sequences|SELECT to authenticated using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|laruhp_company_plans.laruhp_company_plans_select_company|SELECT to public using(((cid = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
 policy|news_posts.news_posts_select_own|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
 policy|news_posts.news_posts_select_published|SELECT to public using((published = true)) check()
 policy|newsletter_campaigns.Users see own campaigns|SELECT to authenticated using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
@@ -140,6 +142,7 @@ trigger|hp_orders.lhp_order_status_guard_trg|laruhp_order_status_guard
 trigger|hp_push_subscriptions.hp_push_updated_at|update_updated_at
 trigger|hp_reservations.hp_legacy_protect_reminder_state_trg|hp_legacy_protect_reminder_state
 trigger|hp_reservations.hp_schedule_legacy_guard|hp_schedule_legacy_guard
+trigger|laruhp_company_plans.laruhp_company_plans_updated_at|update_updated_at
 trigger|profiles.laruhp_guard_profile_billing_trg|laruhp_guard_profile_billing
 trigger|profiles.laruhp_guard_profile_identity_trg|laruhp_guard_profile_identity
 trigger|profiles.profiles_updated_at|update_updated_at
@@ -187,6 +190,8 @@ table_grant|hp_sequence_enrollments|service_role:DELETE,INSERT,REFERENCES,SELECT
 table_grant|hp_sequences|authenticated:SELECT
 table_grant|hp_sequences|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|larubot_conversations|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_company_plans|authenticated:SELECT
+table_grant|laruhp_company_plans|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_deleted_companies|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_deleted_users|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_security_events|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE

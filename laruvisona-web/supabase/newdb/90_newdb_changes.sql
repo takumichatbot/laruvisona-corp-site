@@ -11,6 +11,7 @@
 --      代わりに、HP サービスが最初のログインのときに laruhp_ensure_profile() で作る
 -- あわせて、関数を呼べる人を「決めて書く」形にそろえる（既定は誰も呼べない）。
 -- larubot.tokyo 側と決めたこと：サイトは作った人ではなく会社のもの（9）。larubot からの知らせ（会社の削除など）を受ける（10）。
+-- HP の契約（プラン）も会社のもの（11）。
 -- ============================================================================
 
 begin;
@@ -611,5 +612,34 @@ grant execute on function public.laruhp_security_event(text, text, timestamptz, 
                           public.laruhp_token_allowed(uuid, text, timestamptz),
                           public.laruhp_security_events_prune()
   to service_role;
+
+-- ── 11. HP の契約は会社のもの（2026-12-15・larubot.tokyo 側の 6 回目の返事：プランは会社ごと）──────────────
+-- 今の形では、契約（Stripe）の控えを profiles（人）に持っている。LARU アカウントの形では会社（cid）ごとに持つ。
+-- 列は profiles の契約の列と同じ意味（同じ判定の道具をそのまま使えるように）。
+-- 書くのは HP サービスの決済の処理（service_role）だけ。会社の人（admin・member・readonly）は自分の会社の行を読める。
+-- 申し込んだ人（billing_sub）は請求の連絡先の控え。その人が会社を離れても契約は会社に残る。
+create table public.laruhp_company_plans (
+  cid text primary key check (length(cid) between 1 and 200),
+  plan text,
+  subscription_status text not null default 'inactive'
+    check (subscription_status in ('inactive', 'trialing', 'active', 'past_due', 'canceled')),
+  features jsonb not null default '{"ai": true, "builder": true, "publish": true}'::jsonb,
+  is_suspended boolean not null default false,
+  stripe_customer_id text unique,
+  stripe_subscription_id text unique,
+  contract_starts_at timestamptz,
+  contract_ends_at timestamptz,
+  billing_sub uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.laruhp_company_plans enable row level security;
+create policy laruhp_company_plans_select_company on public.laruhp_company_plans for select
+  using (cid = (select auth.cid()) and (select auth.perm()) is not null);
+revoke all on table public.laruhp_company_plans from public, anon, authenticated;
+grant select on table public.laruhp_company_plans to authenticated;
+grant all on table public.laruhp_company_plans to service_role;
+create trigger laruhp_company_plans_updated_at before update on public.laruhp_company_plans
+  for each row execute function public.update_updated_at();
 
 commit;

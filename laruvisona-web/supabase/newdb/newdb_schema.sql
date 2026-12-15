@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict iUtaWlQCUjFGfPL89yprc8ghQSgIhbXNh2hl9hbesrypj8pLNmx3A03h24Senkm
+\restrict XO1vdYgaWOF1Ea5742dNlUxgcSVW7EirhxMeM9sAJP8p8yxPneEUMD4Mdn9ZJud
 
 
 SET statement_timeout = 0;
@@ -2631,6 +2631,28 @@ CREATE TABLE public.larubot_conversations (
 
 
 --
+-- Name: laruhp_company_plans; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_company_plans (
+    cid text NOT NULL,
+    plan text,
+    subscription_status text DEFAULT 'inactive'::text NOT NULL,
+    features jsonb DEFAULT '{"ai": true, "builder": true, "publish": true}'::jsonb NOT NULL,
+    is_suspended boolean DEFAULT false NOT NULL,
+    stripe_customer_id text,
+    stripe_subscription_id text,
+    contract_starts_at timestamp with time zone,
+    contract_ends_at timestamp with time zone,
+    billing_sub uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_company_plans_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200))),
+    CONSTRAINT laruhp_company_plans_subscription_status_check CHECK ((subscription_status = ANY (ARRAY['inactive'::text, 'trialing'::text, 'active'::text, 'past_due'::text, 'canceled'::text])))
+);
+
+
+--
 -- Name: laruhp_deleted_companies; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3247,6 +3269,30 @@ ALTER TABLE ONLY public.larubot_conversations
 
 
 --
+-- Name: laruhp_company_plans laruhp_company_plans_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_company_plans
+    ADD CONSTRAINT laruhp_company_plans_pkey PRIMARY KEY (cid);
+
+
+--
+-- Name: laruhp_company_plans laruhp_company_plans_stripe_customer_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_company_plans
+    ADD CONSTRAINT laruhp_company_plans_stripe_customer_id_key UNIQUE (stripe_customer_id);
+
+
+--
+-- Name: laruhp_company_plans laruhp_company_plans_stripe_subscription_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_company_plans
+    ADD CONSTRAINT laruhp_company_plans_stripe_subscription_id_key UNIQUE (stripe_subscription_id);
+
+
+--
 -- Name: laruhp_deleted_companies laruhp_deleted_companies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3812,6 +3858,13 @@ CREATE TRIGGER hp_schedule_legacy_guard BEFORE INSERT OR UPDATE ON public.hp_res
 
 
 --
+-- Name: laruhp_company_plans laruhp_company_plans_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER laruhp_company_plans_updated_at BEFORE UPDATE ON public.laruhp_company_plans FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
+
+
+--
 -- Name: profiles laruhp_guard_profile_billing_trg; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4073,6 +4126,14 @@ ALTER TABLE ONLY public.hp_sequences
 
 ALTER TABLE ONLY public.larubot_conversations
     ADD CONSTRAINT larubot_conversations_site_id_fkey FOREIGN KEY (site_id) REFERENCES public.sites(id) ON DELETE CASCADE;
+
+
+--
+-- Name: laruhp_company_plans laruhp_company_plans_billing_sub_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_company_plans
+    ADD CONSTRAINT laruhp_company_plans_billing_sub_fkey FOREIGN KEY (billing_sub) REFERENCES public.profiles(id) ON DELETE SET NULL;
 
 
 --
@@ -4534,6 +4595,19 @@ ALTER TABLE public.hp_sequences ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.larubot_conversations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_company_plans; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_company_plans ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_company_plans laruhp_company_plans_select_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY laruhp_company_plans_select_company ON public.laruhp_company_plans FOR SELECT USING (((cid = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
+
 
 --
 -- Name: laruhp_deleted_companies; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5468,6 +5542,14 @@ GRANT ALL ON TABLE public.larubot_conversations TO service_role;
 
 
 --
+-- Name: TABLE laruhp_company_plans; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.laruhp_company_plans TO authenticated;
+GRANT ALL ON TABLE public.laruhp_company_plans TO service_role;
+
+
+--
 -- Name: TABLE laruhp_deleted_companies; Type: ACL; Schema: public; Owner: -
 --
 
@@ -5602,5 +5684,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict iUtaWlQCUjFGfPL89yprc8ghQSgIhbXNh2hl9hbesrypj8pLNmx3A03h24Senkm
+\unrestrict XO1vdYgaWOF1Ea5742dNlUxgcSVW7EirhxMeM9sAJP8p8yxPneEUMD4Mdn9ZJud
 

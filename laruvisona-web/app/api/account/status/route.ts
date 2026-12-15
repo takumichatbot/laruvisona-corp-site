@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { readPlan } from '@/lib/hp-account/plan';
 import { billingPortalMode } from '@/lib/billing-portal-mode';
 import { deletionState, manualContractBlock } from '@/lib/account-deletion';
 import { estimateBillingEnd } from '@/lib/account-deletion-billing';
@@ -14,20 +16,32 @@ import { estimateBillingEnd } from '@/lib/account-deletion-billing';
  * deletion.billing_ends_at は、その日の見込み（控えから）。確定の日は削除 API の応答（Stripe に予約した日）。
  */
 export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const { data: p, error } = await supabase
-    .from('profiles')
-    .select('plan, subscription_status, contract_starts_at, contract_ends_at, stripe_customer_id, stripe_subscription_id')
-    .eq('id', user.id)
-    .maybeSingle();
-  if (error) return NextResponse.json({ error: '契約の状態を確認できませんでした' }, { status: 503 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const user = ctx.user;
+  // 契約の控え：今の形は人の profiles、LARU アカウントの形は、いま開いている会社の契約（laruhp_company_plans）
+  const contract = await readPlan(ctx);
+  if (!contract.ok) return NextResponse.json({ error: '契約の状態を確認できませんでした' }, { status: 503 });
+  const p = contract.row;
   const status = (p?.subscription_status as string | null) ?? null;
   const billedByCard = !!(p?.stripe_customer_id || p?.stripe_subscription_id);
   const { cancelableFrom } = billingPortalMode({ contract_starts_at: p?.contract_starts_at, subscription_status: status });
   // 削除しても請求が続く日の見込み（Stripe の契約が終わっていないとき。lib/account-deletion-billing.ts）
   const billing = estimateBillingEnd(p);
+  if (ctx.scope.mode === 'larubot') {
+    // LARU アカウントの削除は larubot の画面（アプリの中）で行う。HP の削除の流れ（DELETE /api/account/delete）は使わない
+    return NextResponse.json({
+      email: user.email,
+      plan: p?.plan ?? null,
+      subscription_status: status,
+      contract_ends_at: p?.contract_ends_at ?? null,
+      billed_by_card: billedByCard,
+      cancelable_from: cancelableFrom,
+      company: { cid: ctx.scope.cid, perm: ctx.scope.perm },
+      deletion: null,
+    });
+  }
   // 手動の契約（方針は未決。lib/account-deletion.ts の DELETION_POLICY。今は止めない）
   const manual = !billing.continues && !!manualContractBlock(p);
   // 削除が途中で止まっているか（もう一度押すと続きから進む。lib/account-deletion.ts）

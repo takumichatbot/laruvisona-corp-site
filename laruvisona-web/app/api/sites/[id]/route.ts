@@ -7,19 +7,24 @@ import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
 import { syncPublicationTarget } from '@/lib/publication-target-sync';
 import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitlement-sync';
 import { siteContentVersion, readExpectedVersion, VERSION_CONFLICT_MESSAGE } from '@/lib/site-version';
+import { hpContext, type HpDb, type HpScope } from '@/lib/hp-account/context';
+import { companyChangedRefusal, companyRefusal, siteAdminRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 
-// GET /api/sites/[id]
+// GET /api/sites/[id]（LARU アカウントでは、いま開いている会社のサイト）
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const noCompany = companyRefusal(ctx.scope);
+  if (noCompany) return noCompany;
 
   const { id } = await params;
-  const { data, error } = await supabase
+  const owner = siteOwner(ctx.scope);
+  const { data, error } = await ctx.db
     .from('sites')
     .select('*')
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .maybeSingle();
 
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
@@ -40,9 +45,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 //   ・編集画面が知らない設定（連携・商品・配信の予約）が消える
 // といったことが、保存のたびに起きる。
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  // LARU アカウント：保存は admin と member（readonly は見るだけ）。画面を描いたときの会社が今の会社と違えば 409
+  const refused = siteWriteRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(ctx.scope);
 
   const { id } = await params;
   let body: Record<string, unknown>;
@@ -78,12 +87,12 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   }
   // 画面が読んだ版を送ってきたときは、版を確かめて書く（食い違えば 409。黙って上書きしない）
   if (expected) {
-    return versionedUpdate(supabase, id, user.id, update, expected,
+    return versionedUpdate(ctx.db, id, ctx.scope, update, expected,
       settings_json_patch as Record<string, unknown> | undefined, settings_json as Record<string, unknown> | undefined);
   }
 
   if (settings_json_patch !== undefined) {
-    return mergeSettingsAndUpdate(supabase, id, user.id, update, settings_json_patch as Record<string, unknown>);
+    return mergeSettingsAndUpdate(ctx.db, id, ctx.scope, update, settings_json_patch as Record<string, unknown>);
   }
 
   if (settings_json !== undefined) {
@@ -91,19 +100,19 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (settings_json === null || typeof settings_json !== 'object' || Array.isArray(settings_json)) {
       return NextResponse.json({ error: 'settings_json はオブジェクトで送ってください' }, { status: 400 });
     }
-    const { data: current, error: currentError } = await supabase
-      .from('sites').select('settings_json').eq('id', id).eq('user_id', user.id).maybeSingle();
+    const { data: current, error: currentError } = await ctx.db
+      .from('sites').select('settings_json').eq('id', id).eq(owner.column, owner.value).maybeSingle();
     if (currentError) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
     if (!current) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     update.settings_json = keepServerOwnedSettings(
       current.settings_json as Record<string, unknown> | null, settings_json as Record<string, unknown>);
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await ctx.db
     .from('sites')
     .update(update)
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .select()
     .maybeSingle();
 
@@ -123,17 +132,18 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
  *   ・保存の応答を受け取れずに同じ内容を送り直した場合（いまの中身＝送られた内容）は、保存済みとして返す。
  */
 async function versionedUpdate(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  db: HpDb,
   id: string,
-  userId: string,
+  scope: HpScope,
   baseUpdate: Record<string, unknown>,
   expected: string,
   patch: Record<string, unknown> | undefined,
   replace: Record<string, unknown> | undefined,
 ) {
+  const owner = siteOwner(scope);
   for (let attempt = 0; attempt < 4; attempt++) {
-    const { data: current, error: readError } = await supabase
-      .from('sites').select('*').eq('id', id).eq('user_id', userId).maybeSingle();
+    const { data: current, error: readError } = await db
+      .from('sites').select('*').eq('id', id).eq(owner.column, owner.value).maybeSingle();
     if (readError) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
     if (!current) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
 
@@ -154,11 +164,11 @@ async function versionedUpdate(
         { status: 409 },
       );
     }
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('sites')
       .update(next)
       .eq('id', id)
-      .eq('user_id', userId)
+      .eq(owner.column, owner.value)
       .eq('updated_at', current.updated_at)
       .select()
       .maybeSingle();
@@ -181,26 +191,27 @@ async function versionedUpdate(
  * 「間に別の更新が入ったか」はこの値で分かる。
  */
 async function mergeSettingsAndUpdate(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  db: HpDb,
   id: string,
-  userId: string,
+  scope: HpScope,
   baseUpdate: Record<string, unknown>,
   patch: Record<string, unknown>,
 ) {
+  const owner = siteOwner(scope);
   for (let attempt = 0; attempt < 4; attempt++) {
-    const { data: current, error: readError } = await supabase
-      .from('sites').select('settings_json, updated_at').eq('id', id).eq('user_id', userId).maybeSingle();
+    const { data: current, error: readError } = await db
+      .from('sites').select('settings_json, updated_at').eq('id', id).eq(owner.column, owner.value).maybeSingle();
     if (readError) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
     if (!current) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
     const saved = current.settings_json as Record<string, unknown> || {};
     // 接続情報（LARUbot / LARU SEO の public_id）は保存済みの値を保つ（lib/laru-entitlement.ts）
     const merged = keepServerOwnedSettings(saved, { ...saved, ...patch });
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('sites')
       .update({ ...baseUpdate, settings_json: merged })
       .eq('id', id)
-      .eq('user_id', userId)
+      .eq(owner.column, owner.value)
       .eq('updated_at', current.updated_at)   // 読んだときのままなら書く
       .select()
       .maybeSingle();
@@ -217,9 +228,10 @@ async function mergeSettingsAndUpdate(
 
 // PATCH /api/sites/[id] — partial update: slug or settings_patch
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const owner = siteOwner(ctx.scope);
 
   const { id } = await params;
   let body: Record<string, unknown>;
@@ -232,7 +244,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return NextResponse.json({ error: 'settings_patch はオブジェクトで送ってください' }, { status: 400 });
     }
     // PUT の settings_json_patch と同じ扱い（間に入った更新を上書きしない）
-    return mergeSettingsAndUpdate(supabase, id, user.id, {}, body.settings_patch as Record<string, unknown>);
+    const refused = siteWriteRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+    if (refused) return refused;
+    return mergeSettingsAndUpdate(ctx.db, id, ctx.scope, {}, body.settings_patch as Record<string, unknown>);
   }
 
   // custom_domain はここでは扱わない。
@@ -248,23 +262,28 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     );
   }
 
+  // 公開の URL が変わるので、LARU アカウントでは会社の admin だけ
+  const refusedSlug = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refusedSlug) return refusedSlug;
   const { slug } = body;
   // 決まりは lib/site-slug.ts にだけ置く。ここに書き写すと、作る側と食い違う。
   if (!isValidSiteSlug(slug)) {
     return NextResponse.json({ error: `URLは${SITE_SLUG_RULE}` }, { status: 400 });
   }
 
-  const { data: existing, error: existingError } = await supabase.from('sites').select('id').eq('slug', slug).neq('id', id).limit(1);
+  // 重なりは全部のサイトで見る（LARU アカウントの DB では、利用者の権限だと自分の会社のサイトしか見えないため）
+  const lookup = ctx.mode === 'larubot' ? ctx.service() : ctx.db;
+  const { data: existing, error: existingError } = await lookup.from('sites').select('id').eq('slug', slug).neq('id', id).limit(1);
   if (existingError) return NextResponse.json({ error: 'URLの重複を確認できませんでした' }, { status: 503 });
   if (existing && existing.length > 0) {
     return NextResponse.json({ error: 'このURLは既に使われています' }, { status: 409 });
   }
 
-  const { data, error } = await createServiceClient()
+  const { data, error } = await ctx.service()
     .from('sites')
     .update({ slug })
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .select()
     .maybeSingle();
 

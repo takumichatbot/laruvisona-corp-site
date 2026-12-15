@@ -1,0 +1,71 @@
+// 契約の控え（つなぎ替え・2026-12-15）。
+//   今の形（supabase）       … profiles（人）の契約の列
+//   LARU アカウントの形（larubot）… laruhp_company_plans（会社。いま開いている会社 cid の行。無ければ契約なし）
+// 列の意味は同じなので、判定の道具（hasServiceAccess・hasFeature・billingPortalMode など）はどちらにもそのまま使える。
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { NextResponse } from 'next/server';
+import { requireBuilderAccess } from '@/lib/ai-access';
+import { hasFeature } from '@/lib/plan-limits';
+import { isAdminEmail } from '@/lib/adminAuth';
+import { laruEntitlement, type LaruEntitlement } from '@/lib/laru-entitlement';
+import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
+import type { HpContext } from './context';
+
+export type PlanRow = {
+  plan: string | null;
+  subscription_status: string | null;
+  contract_starts_at?: string | null;
+  contract_ends_at?: string | null;
+  stripe_customer_id?: string | null;
+  stripe_subscription_id?: string | null;
+  features?: Record<string, unknown> | null;
+  is_suspended?: boolean | null;
+};
+
+export const PLAN_COLUMNS = 'plan, subscription_status, contract_starts_at, contract_ends_at, stripe_customer_id, stripe_subscription_id';
+
+/**
+ * 契約の控えを読む。読めない（DB の不調）ときは ok:false。行が無いときは row:null（契約なし）。
+ * requireProfile：今の形で profiles の行が無いときも読めない扱いにする（以前 .single() で読んでいた所の動きを変えないため）
+ */
+export async function readPlan(ctx: HpContext, columns: string = PLAN_COLUMNS, opts: { requireProfile?: boolean } = {}): Promise<{ ok: true; row: PlanRow | null } | { ok: false }> {
+  if (ctx.scope.mode === 'larubot') {
+    if (!ctx.scope.cid) return { ok: true, row: null };
+    const { data, error } = await ctx.db.from('laruhp_company_plans').select(columns).eq('cid', ctx.scope.cid).maybeSingle();
+    if (error) return { ok: false };
+    return { ok: true, row: (data as unknown as PlanRow | null) ?? null };
+  }
+  const { data, error } = await ctx.db.from('profiles').select(columns).eq('id', ctx.user.id).maybeSingle();
+  if (error || (opts.requireProfile && !data)) return { ok: false };
+  return { ok: true, row: (data as unknown as PlanRow | null) ?? null };
+}
+
+/**
+ * LARUbot（チャット）と LARU SEO（記事）を出してよいか（lib/hp-owner-entitlement.ts と同じ判定）。
+ * 今の形は持ち主（人）の契約、LARU アカウントの形は会社の契約。運営のアカウント（確かめたメール）は確認用に両方出す。
+ */
+export async function laruEntitlementFor(ctx: HpContext): Promise<LaruEntitlement> {
+  if (ctx.mode === 'supabase') return ownerLaruEntitlement(ctx.service() as unknown as SupabaseClient, ctx.user.id);
+  const r = await readPlan(ctx, 'plan, subscription_status');
+  if (!r.ok) {
+    console.error('[hp] 会社の契約を読めないため、LARUbot / LARU SEO を出しません:', ctx.scope.mode === 'larubot' ? ctx.scope.cid : null);
+    return { bot: false, seo: false };
+  }
+  const byPlan = laruEntitlement(r.row?.plan ?? null, r.row?.subscription_status ?? null);
+  if (byPlan.bot && byPlan.seo) return byPlan;
+  return isAdminEmail(ctx.user.email) ? laruEntitlement(null, null, true) : byPlan;
+}
+
+/**
+ * 作る機能（AI・写真の追加など）を使えるか（lib/ai-access.ts の requireBuilderAccess と同じ判定）。
+ * 今の形はそのまま requireBuilderAccess。LARU アカウントの形は会社の契約で見る。運営（確かめたメール）は通す。
+ */
+export async function builderAccessRefusal(ctx: HpContext): Promise<Response | null> {
+  if (ctx.mode === 'supabase') return requireBuilderAccess(ctx.db as unknown as SupabaseClient, ctx.user.id);
+  const denied = () => NextResponse.json({ error: 'ご契約の状態を確認してください。' }, { status: 403 });
+  const r = await readPlan(ctx, 'plan, subscription_status');
+  if (!r.ok) return denied();
+  if (isAdminEmail(ctx.user.email)) return null;
+  if (!hasFeature(r.row?.plan ?? null, 'builder') || !['active', 'trialing'].includes(r.row?.subscription_status ?? '')) return denied();
+  return null;
+}

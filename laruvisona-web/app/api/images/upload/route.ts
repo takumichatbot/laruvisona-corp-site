@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
-import { createClient as createAdminClient } from '@supabase/supabase-js';
+import { createClient as createAdminClient, type SupabaseClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
-import { claimBuilderUsage, requireBuilderAccess } from '@/lib/ai-access';
+import { claimBuilderUsage } from '@/lib/ai-access';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
 import { IMAGE_BUCKET, refuseWhileDeleting } from '@/lib/account-deletion';
-import { storageFrom } from '@/lib/storage';
+import { storageFrom, storageProvider } from '@/lib/storage';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { builderAccessRefusal } from '@/lib/hp-account/plan';
 
 function getAdminStorage() {
   return createAdminClient(
@@ -16,14 +18,26 @@ function getAdminStorage() {
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const denied = await requireBuilderAccess(supabase, user.id);
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const user = ctx.user;
+  const laru = ctx.scope.mode === 'larubot';
+  // LARU アカウント：写真を置くのはサイトの編集（admin と member）。置き場所は S3（Supabase の Storage は使わない）
+  const refused = laru ? (siteWriteRefusal(ctx.scope) ?? companyRefusal(ctx.scope)) : null;
+  if (refused) return refused;
+  if (laru && storageProvider() !== 's3') {
+    console.error('[images/upload] LARU アカウントの形なのに、画像の置き場所が S3 ではありません（LARUHP_STORAGE）');
+    return NextResponse.json({ error: '写真を置けません。少し時間をおいてもう一度お試しください' }, { status: 503 });
+  }
+  const denied = await builderAccessRefusal(ctx);
   if (denied) return denied;
   // アカウントの削除中は受け付けない（消している写真の置き場所に、新しい写真を置かせない。lib/account-deletion.ts）
-  const deleting = await refuseWhileDeleting(getAdminStorage(), user.id, '写真を追加');
-  if (deleting) return deleting;
+  // LARU アカウントの削除は larubot が行う（会社の削除の知らせ）。HP の削除の流れは今の形だけ
+  if (!laru) {
+    const deleting = await refuseWhileDeleting(getAdminStorage(), user.id, '写真を追加');
+    if (deleting) return deleting;
+  }
 
   // multipart を全部読み込む前に、宣言サイズで打ち切る。
   // file.size を見るのは formData() のあと＝すでにメモリに載せたあとなので、
@@ -44,7 +58,7 @@ export async function POST(req: Request) {
   if (file.size > 10 * 1024 * 1024) {
     return NextResponse.json({ error: 'ファイルサイズは10MB以下にしてください' }, { status: 400 });
   }
-  const limited = await claimBuilderUsage(supabase, 'image-upload', 30);
+  const limited = await claimBuilderUsage(ctx.db as unknown as SupabaseClient, 'image-upload', 30);
   if (limited) return limited;
 
   const input = Buffer.from(await file.arrayBuffer());
@@ -85,8 +99,10 @@ export async function POST(req: Request) {
     uploadExt = 'webp';
   }
 
-  const path = `${user.id}/${Date.now()}.${uploadExt}`;
-  const admin = getAdminStorage();
+  // 置き場所：今の形は人ごと（user.id/）、LARU アカウントの形は会社ごと（company/<cid>/。会社の削除で片付ける単位）
+  const folder = ctx.scope.mode === 'larubot' ? `company/${(ctx.scope.cid ?? '').replace(/[^A-Za-z0-9_-]/g, '_')}` : user.id;
+  const path = `${folder}/${Date.now()}.${uploadExt}`;
+  const admin = laru ? null : getAdminStorage();
 
   const { error } = await storageFrom(admin, 'site-images')
     .upload(path, buffer, { contentType, upsert: false });
@@ -97,7 +113,7 @@ export async function POST(req: Request) {
 
   // 置いている間に削除が始まっていた（または終わっていた）ら、置いた写真を消して断る。
   // 削除の片付け（写真の削除・最後の片付け）と入れ違いになって、写真だけが残るのを防ぐ（lib/account-deletion.ts）
-  const late = await refuseWhileDeleting(admin, user.id, '写真を追加');
+  const late = admin ? await refuseWhileDeleting(admin, user.id, '写真を追加') : null;
   if (late) {
     const undo = await storageFrom(admin, IMAGE_BUCKET).remove([path]);
     if (undo.error || !undo.data?.length) console.error('[account-delete] 削除中に置かれた写真を消せませんでした（運用で片付ける）', path);

@@ -51,7 +51,9 @@ test('sub の作り方：名前空間は固定・名前は「user:」＋利用�
 test('larubot のトークン：正しいものは通り、利用者・会社・権限・確かめたメールを返す', async () => {
   const { verify, token } = setup();
   const id = await verify(token(101));
-  assert.deepEqual(id, { sub: larubotSub(101), lbUid: 101, companyPublicId: 'cmp_a', perm: 'admin', email: 'a@example.com', emailVerified: true });
+  // iat は、larubot からの取り消し（laruhp_token_allowed）と比べるために返す（2026-12-15）
+  assert.equal(typeof id.iat, 'number');
+  assert.deepEqual(id, { sub: larubotSub(101), lbUid: 101, companyPublicId: 'cmp_a', perm: 'admin', email: 'a@example.com', emailVerified: true, iat: id.iat });
   assert.equal((await verify(token(101, { perm: 'member' }))).perm, 'member');
   assert.equal((await verify(token(101, { perm: 'readonly' }))).perm, 'readonly');
   // 会社に入っていない人（cid・perm 無し）は、会社なしで通る

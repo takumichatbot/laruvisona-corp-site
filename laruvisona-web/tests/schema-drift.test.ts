@@ -29,6 +29,15 @@ const IGNORED_TABLES = new Set([
   'ai_commands',    // 同上（社内の操作ログ）
 ]);
 
+/**
+ * 新しい DB（supabase/newdb。LARU アカウントの形）にだけある表。今の本番（Supabase）には無いので写しにも無い。
+ * LARU アカウントの形のときだけ読む所（lib/hp-account）からしか触らないこと。newdb_schema.sql にあることを確かめる。
+ */
+const NEWDB_ONLY_TABLES = new Map([
+  ['laruhp_company_plans', 'lib/hp-account/plan.ts'],
+]);
+const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
+
 function sourceFiles(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(new URL(dir, root), { withFileTypes: true })) {
     const next = path.posix.join(dir, entry.name);
@@ -44,13 +53,23 @@ function sourceFiles(dir: string, found: string[] = []): string[] {
 
 const files = [...sourceFiles('app'), ...sourceFiles('lib'), ...sourceFiles('components')];
 
+test('新しい DB にだけある表は、newdb_schema.sql にあり、決めた所からしか触らない', () => {
+  for (const [table, onlyIn] of NEWDB_ONLY_TABLES) {
+    assert.ok(newdbSchema.includes(`CREATE TABLE public.${table} (`), `${table} が newdb_schema.sql に無い`);
+    for (const file of files) {
+      const src = fs.readFileSync(new URL(file, root), 'utf8');
+      if (src.includes(`.from('${table}')`)) assert.equal(file, onlyIn, `${table} を ${file} から触っている`);
+    }
+  }
+});
+
 test('コードが触っている表が、DBに実在する', () => {
   const missing = new Map<string, string>();
   for (const file of files) {
     const src = fs.readFileSync(new URL(file, root), 'utf8');
     for (const m of src.matchAll(/\.from\('([a-z_]+)'\)/g)) {
       const table = m[1];
-      if (IGNORED_TABLES.has(table)) continue;
+      if (IGNORED_TABLES.has(table) || NEWDB_ONLY_TABLES.has(table)) continue;
       // auth スキーマや storage は対象外
       if (table.startsWith('auth_') || table === 'objects') continue;
       if (!snapshot.tables[table] && !missing.has(table)) missing.set(table, file);
@@ -69,7 +88,7 @@ test('select している列が、DBに実在する', () => {
       const [, table, gap, columns] = m;
       // 同じ Promise.all の中で別の .from(...) を挟んでいる場合は、対応が取れないので飛ばす
       if (gap.includes("from('")) continue;
-      if (IGNORED_TABLES.has(table)) continue;
+      if (IGNORED_TABLES.has(table) || NEWDB_ONLY_TABLES.has(table)) continue;
       const known = snapshot.tables[table];
       if (!known) continue; // 表そのものの不足は上のテストで出る
       for (const raw of columns.split(',')) {

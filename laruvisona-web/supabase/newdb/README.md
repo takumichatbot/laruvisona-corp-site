@@ -107,9 +107,15 @@ HP サービスをつなぎ替えるときにすること（コードはまだ�
 
 - anon の表の権限は、今は Supabase と同じに残してある。HP サービスのつなぎ替え（ログインのない要求は service_role で読む）が済んだら外す。
 - authenticated の表の権限に、今の Supabase と同じく TRUNCATE・TRIGGER・REFERENCES が付いている（TRUNCATE は RLS を通らない）。PostgREST からは使えないが、つなぎ替えのときに外す。
-- 会社のものにしたときの決めごとは、larubot 側の 6 回目の返事で決まった：受け取り口座は会社に 1 つで larubot が正本（HP の DB に口座の ID を正本として持たない。`hp_payment_accounts` はつなぎ替えのときに外す）・プランと AI の回数は会社ごと（月は日本時間の 1 日から。数えるのと記録を 1 つのトランザクションで）・サイトの上限は会社ごと（数は今のプランのまま）。どれも、つなぎ替えのときに入れる。
-- larubot からの知らせ：会社の削除のときの、画像（S3）と HP の契約（Stripe）の片付けは、HP サービスのつなぎ替えのときに足す（今は DB の行と独自ドメインまで）。`laruhp_token_allowed` を、larubot のトークンを受けるところに入れるのもつなぎ替えのとき。`laruhp_security_events_prune` を 1 日 1 回呼ぶ定期の処理も同じ。
-- 書き込みのときの会社の取り違え（画面の cid とトークンの cid が違えば 409）：決まりは `lib/laru-auth/company.ts`。各 API に入れるのはつなぎ替えのとき。
+- 会社のものにしたときの決めごとは、larubot 側の 6 回目の返事で決まった：受け取り口座は会社に 1 つで larubot が正本（HP の DB に口座の ID を正本として持たない。`hp_payment_accounts` はつなぎ替えのときに外す）・プランと AI の回数は会社ごと（月は日本時間の 1 日から。数えるのと記録を 1 つのトランザクションで）・サイトの上限は会社ごと（数は今のプランのまま）。
+  - プラン：会社ごとの契約の表 `laruhp_company_plans`（90 の 11。列は profiles の契約の列と同じ意味。書くのは service_role だけ・会社の人は自分の会社の行を読める）を作った（2026-12-15）。公開・契約の状態・写真の追加は、LARU アカウントの形ではこれを見る（`lib/hp-account/plan.ts`）。Stripe（申し込み・Webhook・請求の画面）がこの表に書くようにするのは、これから。
+  - AI の回数（`laruhp_ai_claim_usage`）は、まだ人ごと。会社ごとにするのは、これから。サイトの上限も同じ。
+- larubot からの知らせ：会社の削除のときの、画像（S3。LARU アカウントの形では `site-images/company/<cid>/` に置く）と HP の契約（Stripe）の片付けは、これから（今は DB の行と独自ドメインまで）。`laruhp_token_allowed` は、larubot のトークンを受ける所（`lib/hp-account/context.ts` の hpContext）に入れた（2026-12-15）。`laruhp_security_events_prune` を 1 日 1 回呼ぶ定期の処理は、これから。
+- 書き込みのときの会社の取り違え（画面の cid とトークンの cid が違えば 409）：決まりは `lib/laru-auth/company.ts`・`lib/hp-account/scope.ts`。つなぎ替えた API（下）には入れた。
 - `site_members`（会話を見るだけの招待）は、会社の readonly と重なる。残すかは、つなぎ替えのときに決める。
 - 運営の中継（`/api/bridge`）の表（`ai_*`・`watcher_*`）は、別のサービスに分けるときに外す。
 - 段階 1 のログイン（larubot 側の 7 回目の返事）：HP の鍵と公開鍵（`lib/laru-auth/hp-keys.ts`・`/api/laru/jwks`）、larubot につなぐ道具（`lib/laru-auth/oauth-client.ts`）、サーバー同士の API（`lib/laru-auth/hp-server-client.ts`）は作った。つなぎ替えのときに、HP のサービスの環境変数 `LARU_HP_PRIVATE_JWKS`（秘密鍵。値はログに出さない）を置く。Web のログイン（`/api/laru/auth/*`）とアプリのネイティブのログインは、これから作る。HP の API が受けるのは `typ=at+jwt` のアクセストークンだけ。
+- HP サービスのつなぎ替え（2026-12-15〜）：切り替えは `LARUHP_ACCOUNTS=larubot`（`lib/hp-account/mode.ts`。設定が足りなければ 503 で断り、Supabase へ黙って戻さない）。
+  各 API は `hpContext()`（`lib/hp-account/context.ts`）で「だれが・どの会社として・どの DB に」を決め、自分のサイトは `siteOwner()` で絞る（今の形は user_id、LARU アカウントの形は company_public_id）。権限（保存は admin・member、公開・削除は admin、readonly は見るだけ）は `lib/hp-account/scope.ts`。
+  - 済み：アプリが使う API（サイトの一覧・読む・保存・URL の変更・公開と非公開・問い合わせ・契約の状態・写真の追加・通知の端末）。隔離環境 v2 で本物の Next を立てて確かめた（`tools/isolated/v2/isolated-v2.sh api`。ふつう・Render 似のどちらも 16 通過／0 失敗）。今の形（Supabase）の動きは変えていない（単体の試験 1690 件が通る）。
+  - これから：Web のログイン（`/api/laru/auth/*`。cookie のセッション。hpContext に cookie を足す）、残りの API（サイトの作成・削除・独自ドメイン・決済・AI など。`.eq('user_id', …)` の約 70 か所）、画面から Supabase を直接呼んでいる所（27 ファイル）、公開ページの LARUbot・SEO の判定（持ち主の人ではなく会社の契約で）、会社の削除のときの S3 と Stripe の片付け、1 日 1 回の掃除。

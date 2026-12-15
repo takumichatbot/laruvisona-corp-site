@@ -37,7 +37,8 @@ test('サイト作成・複製・プレビュー発行・外部診断も読取�
 
 test('公開と外部連携はDB障害を未契約・未接続へ変換せず、完了後の補助保存を区別する', () => {
   const publish = read('app/api/sites/[id]/publish/route.ts');
-  assert.match(publish, /profileError[\s\S]*status: 503/);
+  // 契約の控えは lib/hp-account/plan.ts の readPlan で読む（今の形は profiles。行が無いときも 503 のまま：requireProfile）
+  assert.match(publish, /readPlan\(ctx, 'subscription_status', \{ requireProfile: true \}\)[\s\S]*!contract\.ok\) return NextResponse\.json\(\{ error: '契約を確認できませんでした' \}, \{ status: 503 \}\)/);
   assert.match(publish, /fetchError && fetchError\.code !== 'PGRST116'[\s\S]*status: 503/);
   assert.match(publish, /versionSaved: !versionResult\.error/);
   assert.match(publish, /ownedError[\s\S]*status: 503/);

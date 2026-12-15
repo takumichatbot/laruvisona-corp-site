@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/server';
 import { exportToHTML } from '@/lib/html-export';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import type { Block, Page, SEOSettings, SiteSettings } from '@/types/laruHP';
@@ -9,22 +9,32 @@ import { submitIndexNow } from '@/lib/indexnow';
 import { canonicalBase } from '@/lib/public-site-url';
 import { sitePublishedEmail } from '@/lib/site-published-email';
 import { Resend } from 'resend';
-import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
 import { registerWhenReady, syncPublicationTarget } from '@/lib/publication-target-sync';
 import { siteContentVersion, readExpectedVersion } from '@/lib/site-version';
 import { readContactBody } from '@/lib/contact-contract';
 import { refuseWhileDeleting } from '@/lib/account-deletion';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { laruEntitlementFor, readPlan } from '@/lib/hp-account/plan';
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const user = ctx.user;
+  // LARU アカウント：公開は会社の admin だけ。画面を描いたときの会社が今の会社と違えば 409
+  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(ctx.scope);
 
   const { id } = await params;
 
   // アカウントの削除中は公開しない（消している途中のサイトを、新しく公開させない。lib/account-deletion.ts）
-  const deleting = await refuseWhileDeleting(createServiceClient(), user.id, '公開');
-  if (deleting) return deleting;
+  // LARU アカウントの削除は larubot が行い、会社の削除の知らせでサイトが消える（supabase/newdb の 10）
+  if (ctx.mode === 'supabase') {
+    const deleting = await refuseWhileDeleting(createServiceClient(), user.id, '公開');
+    if (deleting) return deleting;
+  }
 
   /* 画面が確かめた版（lib/site-version.ts）。送られたときは、その版の中身だけを公開する。
      確かめたあとに別の画面・端末で保存された内容を、この公開で出さない（2026-11-08）。
@@ -48,13 +58,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
   const isAdmin = adminEmails.includes((user.email || '').toLowerCase());
 
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('subscription_status')
-    .eq('id', user.id)
-    .single();
-
-  if (profileError) return NextResponse.json({ error: '契約を確認できませんでした' }, { status: 503 });
+  // 契約（今の形は人の profiles、LARU アカウントの形は会社の laruhp_company_plans）
+  const contract = await readPlan(ctx, 'subscription_status', { requireProfile: true });
+  if (!contract.ok) return NextResponse.json({ error: '契約を確認できませんでした' }, { status: 503 });
+  const profile = contract.row;
 
   // trialing も通す。ここだけ active 限定にしていたため、試用中の人は
   // サイトを作れるのに公開だけできなかった（lib/subscription-access.ts）。
@@ -65,11 +72,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     );
   }
 
-  const { data: site, error: fetchError } = await supabase
+  const { data: site, error: fetchError } = await ctx.db
     .from('sites')
     .select('*')
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .single();
 
   if (fetchError && fetchError.code !== 'PGRST116') {
@@ -99,12 +106,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     { name: site.name, industry: site.industry ?? undefined, siteId: site.id, slug: site.slug ?? undefined }
   );
 
-  const service = createServiceClient();
+  const service = ctx.service();
   let write = service
     .from('sites')
     .update({ published: true, published_html: html })
     .eq('id', id)
-    .eq('user_id', user.id);
+    .eq(owner.column, owner.value);
   // 版を指定された公開は、読んだ行のままのときだけ書く（読んでから書くまでに保存が入れば出さない）
   if (expected) write = write.eq('updated_at', site.updated_at);
   const { data: updated, error: updateError } = await write.select('slug').maybeSingle();
@@ -181,7 +188,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     LARU SEO の記事の正規の公開先（Publication Target）。公開を終え、記事ページが 200 を返すのを確かめてから登録する
     （lib/publication-target-sync.ts）。登録できなくても公開は止めない（登録前は LARU 側が正規のまま＝安全）。
   */
-  const ownerSeo = (await ownerLaruEntitlement(service, user.id)).seo;
+  const ownerSeo = (await laruEntitlementFor(ctx)).seo;
   const seoTarget = await registerWhenReady(
     { id: site.id, slug: updated.slug, custom_domain: site.custom_domain, settings_json: site.settings_json },
     { event: 'site_published', ownerSeo },
@@ -200,13 +207,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 }
 
 // Unpublish
-export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  // 非公開も公開と同じく、LARU アカウントでは会社の admin だけ
+  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(ctx.scope);
 
   const { id } = await params;
-  const { data: owned, error: ownedError } = await supabase.from('sites').select('id, slug, custom_domain, published, settings_json').eq('id', id).eq('user_id', user.id).maybeSingle();
+  const { data: owned, error: ownedError } = await ctx.db.from('sites').select('id, slug, custom_domain, published, settings_json').eq('id', id).eq(owner.column, owner.value).maybeSingle();
   if (ownedError) return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   if (!owned) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
 
@@ -215,18 +226,18 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     止められなかったら非公開を保留する（LARU 側の旧入口が 404 の記事ページへ 301 し続ける時間を作らない）。
   */
   if (owned.published) {
-    const ownerSeo = (await ownerLaruEntitlement(createServiceClient(), user.id)).seo;
+    const ownerSeo = (await laruEntitlementFor(ctx)).seo;
     const stopped = await syncPublicationTarget(owned, 'deactivate', { event: 'site_unpublished', ownerSeo, reason: 'site_unpublished' });
     if (!stopped.safeForRemoval) {
       return NextResponse.json({ error: '記事の公開先の切り替えができなかったため、非公開を保留しました。少し時間をおいてもう一度お試しください', code: 'publication_target_pending' }, { status: 503 });
     }
   }
 
-  const { data: unpublished, error } = await createServiceClient()
+  const { data: unpublished, error } = await ctx.service()
     .from('sites')
     .update({ published: false, published_html: null })
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .select('id')
     .maybeSingle();
 

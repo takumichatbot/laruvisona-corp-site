@@ -5,12 +5,13 @@
 #   tools/isolated/v2/isolated-v2.sh start | status | stop
 #   tools/isolated/v2/isolated-v2.sh check                 … 流れの確かめ（check-v2.mjs）
 #   tools/isolated/v2/isolated-v2.sh selftest              … ふつう・Render 似の 2 通りで setup → start → check → stop
+#   tools/isolated/v2/isolated-v2.sh api                   … HP サービス（Next）を LARU アカウントの形で立て、アプリが使う API を確かめる（api-check.mjs）
 #   tools/isolated/v2/isolated-v2.sh clean                 … v2 の置き場所だけを消す
 #
 # 本物：PostgreSQL（新しい DB の SQL：supabase/newdb）・PostgREST（内部トークンだけを受け付ける）
 # 代わり：larubot（公開鍵を出すだけの偽物）・S3（署名 v4 を確かめる手元の置き場）
-# まだ無いもの：HP サービス（Next の API）のつなぎ替え。今は token-bridge.mjs が HP サービスの代わりに
-#   「larubot のトークンを確かめて、内部トークンを作る」所を受け持ち、check-v2.mjs がそれを通して試す。
+# HP サービス（Next の API）：つなぎ替えの途中（2026-12-15〜）。api では、本物の Next を LARUHP_ACCOUNTS=larubot で立て、
+#   外への fetch を止めて（no-external-fetch.cjs）、アプリが使う API を流す。check-v2.mjs は token-bridge.mjs で同じ決まりを試す。
 #
 # --render-like：superuser でない管理者（render_admin）で DB を作り、BYPASSRLS の無い service_role で動かす
 #   （Render Postgres で BYPASSRLS を付けられない場合の形。supabase/newdb/98_render_owner.sql を当てる）。
@@ -167,8 +168,69 @@ check() {
     --larubot "http://127.0.0.1:$LARUBOT_PORT" --s3 "http://127.0.0.1:$S3_PORT" "$@"
 }
 
+# HP サービス（Next の開発サーバー）を LARU アカウントの形で立てて、api-check.mjs を流す。終わったら止める
+API_PORT="${LARUHP_V2_API_PORT:-3330}"
+api_check() {
+  [ -f "$STATE/mode" ] || die "setup を先に"
+  up "$PGRST_PORT" || die "start を先に"
+  up "$API_PORT" && die "127.0.0.1:$API_PORT を別の物が使っています"
+  [ -d "$WEB/node_modules/next" ] || die "Next が入っていません（$WEB で npm ci）"
+  mkdir -p "$LOG"
+  (
+    cd "$WEB"
+    unset STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_AI_API_KEY \
+      VAPID_PRIVATE_KEY TWILIO_AUTH_TOKEN SENTRY_AUTH_TOKEN LARUBOT_API_URL LARU_HP_API_SECRET
+    export LARUHP_ACCOUNTS=larubot LARUBOT_ISSUER="http://127.0.0.1:$LARUBOT_PORT"
+    export LARUHP_PGRST_URL="http://127.0.0.1:$PGRST_PORT"
+    LARUHP_PGRST_JWT_SECRET="$(cat "$STATE/internal-jwt-secret")"; export LARUHP_PGRST_JWT_SECRET
+    export LARUHP_STORAGE=s3 LARUHP_S3_BUCKET=laru-hp-local LARUHP_S3_REGION=ap-northeast-1 \
+      LARUHP_S3_ENDPOINT="http://127.0.0.1:$S3_PORT" LARUHP_S3_FORCE_PATH_STYLE=1
+    # S3 の代わりの HP の鍵（画面にもログにも出さない）
+    eval "$(node -e '
+      const c = JSON.parse(require("fs").readFileSync(process.argv[1] + "/s3-config.json", "utf8"));
+      const [id, k] = Object.entries(c.keys).find(([, v]) => v.label === "hp");
+      const q = (s) => "\x27" + s.replace(/\x27/g, "") + "\x27";
+      process.stdout.write(`export LARUHP_S3_ACCESS_KEY_ID=${q(id)} LARUHP_S3_SECRET_ACCESS_KEY=${q(k.secret)}`);' "$STATE")"
+    # Supabase は使わない（誰も待ち受けていない番号）
+    export NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:9" NEXT_PUBLIC_SUPABASE_ANON_KEY=v2-unused SUPABASE_SERVICE_ROLE_KEY=v2-unused
+    export NEXT_PUBLIC_APP_URL="http://127.0.0.1:$API_PORT" NEXT_TELEMETRY_DISABLED=1
+    export NODE_OPTIONS="--require $HERE/no-external-fetch.cjs"
+    exec node "$WEB/node_modules/next/dist/bin/next" dev -p "$API_PORT" -H 127.0.0.1
+  ) >"$LOG/next.log" 2>&1 &
+  local pid=$!
+  local ready=""
+  for _ in $(seq 1 240); do
+    curl -fs -o /dev/null "http://127.0.0.1:$API_PORT/api/health" 2>/dev/null && { ready=1; break; }
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.5
+  done
+  local rc=1
+  if [ -n "$ready" ]; then
+    node "$HERE/api-check.mjs" --state "$STATE" --api "http://127.0.0.1:$API_PORT" \
+      --pgrst "http://127.0.0.1:$PGRST_PORT" --larubot "http://127.0.0.1:$LARUBOT_PORT" && rc=0
+  else
+    say "Next が起動しません（$LOG/next.log の最後）"; tail -20 "$LOG/next.log" >&2
+  fi
+  stop_next "$pid"
+  grep -h "隔離\] 外への通信を止めました" "$LOG/next.log" | sort | uniq -c | sed 's/^/  （止めた外への通信）/' || true
+  return "$rc"
+}
+
+# Next の開発サーバーと、その子を止める（この置き場所のコードで動いている物だけ）
+stop_next() {
+  local pid="$1" p
+  kill "$pid" 2>/dev/null || true
+  for _ in $(seq 1 20); do up "$API_PORT" || break; sleep 0.5; done
+  if up "$API_PORT"; then
+    for p in $(lsof -nP -iTCP:"$API_PORT" -sTCP:LISTEN -t 2>/dev/null || fuser -n tcp "$API_PORT" 2>/dev/null || true); do
+      case "$(ps -o command= -p "$p" 2>/dev/null)" in *"$WEB"*|*next*) kill "$p" 2>/dev/null || true ;; esac
+    done
+  fi
+}
+
 case "${1:-}" in
   setup) shift; setup "$@" ;;
+  api) api_check ;;
   start) start ;;
   stop) stop_all; say "止めました" ;;
   status) status ;;

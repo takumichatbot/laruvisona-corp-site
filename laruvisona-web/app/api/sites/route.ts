@@ -9,17 +9,22 @@ import { alertLarubotFailure } from '@/lib/larubot-alert';
 import { entitlementChange, syncSiteEntitlement } from '@/lib/hp-entitlement-sync';
 import { readSiteCreate } from '@/lib/site-write-contract';
 import { refuseWhileDeleting } from '@/lib/account-deletion';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
 
-// GET /api/sites — list user's sites
+// GET /api/sites — list user's sites（LARU アカウントでは、いま開いている会社のサイト）
 export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const noCompany = companyRefusal(ctx.scope);
+  if (noCompany) return noCompany;
 
-  const { data, error } = await supabase
+  const owner = siteOwner(ctx.scope);
+  const { data, error } = await ctx.db
     .from('sites')
     .select('id, name, slug, industry, published, created_at, updated_at, view_count, custom_domain, settings_json')
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .order('updated_at', { ascending: false });
 
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });

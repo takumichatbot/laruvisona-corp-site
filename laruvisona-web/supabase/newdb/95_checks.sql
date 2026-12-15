@@ -445,3 +445,57 @@ begin
 end $$;
 rollback;
 select 'OK|larubot からの知らせ（同じ jti の 2 回目・届く順番の入れ替わり・会社の削除・所属の変更・利用者の削除・古い控えの掃除・利用者は使えない）';
+
+-- ── F. HP の契約は会社のもの（90 の 11）───────────────────────────────────────
+begin;
+do $$
+declare
+  a uuid := '77777777-7777-5777-8777-777777777777';  -- 会社 PX の人
+  n int;
+  s text;
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform public.laruhp_ensure_profile(a, 701, 'px@example.com', 'cmp_px');
+  insert into public.laruhp_company_plans (cid, plan, subscription_status, billing_sub) values ('cmp_px', 'standard', 'active', a);
+  insert into public.laruhp_company_plans (cid, plan, subscription_status) values ('cmp_py', 'premium', 'active');
+  execute 'reset role';
+
+  execute 'set local role authenticated';
+  -- 1. 会社の人（readonly でも）は自分の会社の契約を読める。ほかの会社のものは見えない
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', a, 'role', 'authenticated', 'cid', 'cmp_px', 'perm', 'readonly')::text, true);
+  select count(*) into n from public.laruhp_company_plans;
+  select subscription_status into s from public.laruhp_company_plans where cid = 'cmp_px';
+  if n <> 1 or s is distinct from 'active' then raise exception 'NG: 会社の人に自分の会社の契約だけが見えるのではない (%)', n; end if;
+  -- 2. 利用者のトークンでは、契約を書けない（admin でも）
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', a, 'role', 'authenticated', 'cid', 'cmp_px', 'perm', 'admin')::text, true);
+  begin
+    update public.laruhp_company_plans set subscription_status = 'active', plan = 'premium' where cid = 'cmp_px';
+    raise exception 'NG: 利用者が会社の契約を書き換えられた';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.laruhp_company_plans (cid, plan, subscription_status) values ('cmp_pz', 'premium', 'active');
+    raise exception 'NG: 利用者が会社の契約を作れた';
+  exception when insufficient_privilege then null;
+  end;
+  -- 3. 会社なしのトークンには何も見えない
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.laruhp_company_plans;
+  if n <> 0 then raise exception 'NG: 会社なしのトークンで契約が見えた'; end if;
+  execute 'reset role';
+
+  -- 4. ログインしていない要求には見えない
+  execute 'set local role anon';
+  perform set_config('request.jwt.claims', '', true);
+  begin
+    select count(*) into n from public.laruhp_company_plans;
+    if n <> 0 then raise exception 'NG: anon に会社の契約が見えた'; end if;
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|HP の契約は会社のもの（会社の人は自分の会社の分だけ読める・利用者は書けない・会社なし／anon には見えない）';

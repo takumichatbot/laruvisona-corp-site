@@ -38,7 +38,8 @@ export function appCorsHeaders(origin: string): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-LARUHP-Client',
+    // X-LARU-CID：LARU アカウントの形で、書き込みのときに画面を描いたときの会社を送る（lib/laru-auth/company.ts）
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-LARUHP-Client, X-LARU-CID',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   };

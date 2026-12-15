@@ -34,6 +34,7 @@ export type LarubotIdentity = {
   perm: CompanyPerm | null;
   email: string | null; // email_verified が true のときだけ。確かめていないメールは返さない
   emailVerified: boolean;
+  iat: number | null; // 発行の時刻（秒）。larubot からの取り消し（laruhp_token_allowed）と比べる
 };
 
 export type LarubotKeysConfig = {
@@ -145,7 +146,8 @@ export function createLarubotVerifier(config: LarubotVerifierConfig) {
 
     const emailVerified = payload.email_verified === true;
     const email = emailVerified && typeof payload.email === 'string' && payload.email ? payload.email : null;
-    return { sub: payload.sub.toLowerCase(), lbUid, companyPublicId: cid, perm, email, emailVerified };
+    const iat = typeof payload.iat === 'number' && Number.isFinite(payload.iat) ? payload.iat : null;
+    return { sub: payload.sub.toLowerCase(), lbUid, companyPublicId: cid, perm, email, emailVerified, iat };
   };
 }
 

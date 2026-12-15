@@ -1,0 +1,238 @@
+#!/usr/bin/env node
+// 隔離環境 v2 で、HP サービス（Next の API）を LARU アカウントの形（LARUHP_ACCOUNTS=larubot）で動かし、
+// アプリが使う API を本物の流れで確かめる（つなぎ替え・2026-12-15）。
+//
+//   isolated-v2.sh api   … PostgREST・偽物の larubot・S3 の代わりを起動したうえで、Next を立てて、これを流す
+//   node api-check.mjs --state <v2 の置き場所> --api http://127.0.0.1:3330
+//
+// 見本の会社：cmp_api（admin 501・member 502・readonly 503）と cmp_other（admin 504）。会社なしの人 505。
+// 本番には一切つながない（Next は no-external-fetch.cjs で外への fetch を止めて動かす）。
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { mintToken, subFor } from './fake-larubot.mjs';
+import { mintInternalToken } from './token-bridge.mjs';
+
+const argv = process.argv.slice(2);
+const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
+const STATE = opt('state', process.env.LARUHP_ISOLATED_V2_STATE);
+const API = opt('api', 'http://127.0.0.1:3330');
+const PGRST = opt('pgrst', 'http://127.0.0.1:55443');
+const LARUBOT = opt('larubot', 'http://127.0.0.1:9810');
+const larubotPort = Number(new URL(LARUBOT).port);
+const SECRET = fs.readFileSync(path.join(STATE, 'internal-jwt-secret'), 'utf8').trim();
+
+let okCount = 0;
+const failures = [];
+async function check(name, fn) {
+  try { await fn(); okCount++; console.log(`OK｜${name}`); }
+  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+const eq = (a, b, what) => assert(a === b, `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
+
+// ── 見本の人と会社 ──
+const RUN = crypto.randomBytes(3).toString('hex');
+const CO = `cmp_api_${RUN}`;
+const OTHER = `cmp_other_${RUN}`;
+const P = {
+  admin: { uid: 501, cid: CO, perm: 'admin' },
+  member: { uid: 502, cid: CO, perm: 'member' },
+  readonly: { uid: 503, cid: CO, perm: 'readonly' },
+  other: { uid: 504, cid: OTHER, perm: 'admin' },
+  solo: { uid: 505, cid: undefined, perm: undefined },
+};
+const token = (who, extra = {}) => mintToken(STATE, { lbUid: who.uid, email: `u${who.uid}@example.com`, cid: who.cid, perm: who.perm, port: larubotPort, ...extra });
+
+// ── PostgREST（service_role の内部トークン）で見本を用意する ──
+async function svc(pathname, init = {}) {
+  const res = await fetch(`${PGRST}${pathname}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${mintInternalToken({ role: 'service_role' }, SECRET)}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers || {}) },
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`PostgREST ${pathname} ${res.status} ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : null;
+}
+const rpc = (fn, args) => svc(`/rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) });
+
+// ── HP の API ──
+async function api(pathname, { who, method = 'GET', body, headers = {}, raw } = {}) {
+  const h = { ...headers };
+  if (who) h.Authorization = `Bearer ${typeof who === 'string' ? who : token(who)}`;
+  if (body !== undefined && !raw) h['Content-Type'] = 'application/json';
+  const res = await fetch(`${API}${pathname}`, { method, headers: h, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
+  const text = await res.text();
+  let json = null; try { json = text ? JSON.parse(text) : null; } catch { /* JSON でない */ }
+  return { status: res.status, json, text };
+}
+
+for (const who of Object.values(P)) {
+  await rpc('laruhp_ensure_profile', { p_id: subFor(who.uid), p_larubot_user_id: who.uid, p_email: `u${who.uid}@example.com`, p_company_public_id: who.cid ?? null });
+}
+const mk = async (company, uid, name) => {
+  const r = await rpc('laruhp_create_site', {
+    p_company: company, p_user: subFor(uid), p_limit: 5, p_name: name, p_slug: `api-${RUN}-${crypto.randomBytes(2).toString('hex')}`,
+    p_industry: 'cafe', p_blocks: [], p_seo: {}, p_settings: {},
+  });
+  assert(r?.ok && r.site?.id, `サイトを作れない ${JSON.stringify(r).slice(0, 200)}`);
+  return r.site;
+};
+const site = await mk(CO, P.admin.uid, '会社のサイト');
+const otherSite = await mk(OTHER, P.other.uid, '別の会社のサイト');
+const [contact] = await svc('/contacts', { method: 'POST', body: JSON.stringify({ site_id: site.id, name: '問い合わせの人', email: 'c@example.com', message: 'こんにちは' }) });
+
+console.log(`見本：会社 ${CO}（サイト ${site.id.slice(0, 8)}）・${OTHER}`);
+
+await check('ログインなし・形の違うトークン・偽のトークンは 401', async () => {
+  eq((await api('/api/sites')).status, 401, 'トークンなし');
+  eq((await api('/api/sites', { who: 'a.b.c' })).status, 401, '形だけのトークン');
+  const forged = token(P.admin).split('.');
+  forged[1] = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(forged[1], 'base64url')), cid: OTHER })).toString('base64url');
+  const r = await api('/api/sites', { who: forged.join('.') });
+  eq(r.status, 401, '書き換えたトークン');
+  eq(r.json?.code, 'token_invalid', '理由');
+});
+
+await check('ID トークンの形（typ=JWT）・別の宛先（aud）のトークンは受けない', async () => {
+  eq((await api('/api/sites', { who: token(P.admin, { typ: 'JWT' }) })).status, 401, 'typ=JWT');
+  eq((await api('/api/sites', { who: token(P.admin, { aud: ['larubot'] }) })).status, 401, 'aud に laru-hp が無い');
+});
+
+await check('サイトの一覧：いま開いている会社のサイトだけ（会社の人はだれでも。ほかの会社のものは出ない）', async () => {
+  for (const who of [P.admin, P.member, P.readonly]) {
+    const r = await api('/api/sites', { who });
+    eq(r.status, 200, `${who.perm} の状態`);
+    const ids = r.json.sites.map((s) => s.id);
+    assert(ids.includes(site.id) && !ids.includes(otherSite.id), `${who.perm}：一覧が違う ${JSON.stringify(ids)}`);
+  }
+  const o = await api('/api/sites', { who: P.other });
+  assert(o.json.sites.some((s) => s.id === otherSite.id) && !o.json.sites.some((s) => s.id === site.id), '別の会社の一覧が違う');
+});
+
+await check('会社を開いていない人（cid なし）は、サイトの API を使えない（403・company_required）', async () => {
+  const r = await api('/api/sites', { who: P.solo });
+  eq(r.status, 403, '状態');
+  eq(r.json?.code, 'company_required', '理由');
+});
+
+let version;
+await check('サイトを読む：会社の人は読める（版つき）。ほかの会社の人には「見つからない」', async () => {
+  const r = await api(`/api/sites/${site.id}`, { who: P.readonly });
+  eq(r.status, 200, '状態');
+  eq(r.json.site.company_public_id, CO, '会社');
+  assert(typeof r.json.content_version === 'string', '版が無い');
+  version = r.json.content_version;
+  eq((await api(`/api/sites/${site.id}`, { who: P.other })).status, 404, 'ほかの会社');
+});
+
+await check('保存：member は保存できる（画面の会社 x-laru-cid と版つき）。readonly は 403', async () => {
+  const body = { name: '会社のサイト（保存）', expected_version: version };
+  const ro = await api(`/api/sites/${site.id}`, { who: P.readonly, method: 'PUT', body, headers: { 'x-laru-cid': CO } });
+  eq(ro.status, 403, 'readonly');
+  eq(ro.json?.code, 'perm_readonly', 'readonly の理由');
+  const r = await api(`/api/sites/${site.id}`, { who: P.member, method: 'PUT', body, headers: { 'x-laru-cid': CO } });
+  eq(r.status, 200, `member の状態 ${r.text.slice(0, 120)}`);
+  eq(r.json.site.name, '会社のサイト（保存）', '保存した名前');
+  version = r.json.content_version;
+});
+
+await check('保存：画面の会社が無い・違うと 409（company_changed）。古い版は 409（version_conflict）', async () => {
+  const none = await api(`/api/sites/${site.id}`, { who: P.member, method: 'PUT', body: { name: 'x', expected_version: version } });
+  eq(none.status, 409, '会社なし');
+  eq(none.json?.code, 'company_changed', '会社なしの理由');
+  const other = await api(`/api/sites/${site.id}`, { who: P.member, method: 'PUT', body: { name: 'x', expected_version: version }, headers: { 'x-laru-cid': OTHER } });
+  eq(other.json?.code, 'company_changed', '違う会社の理由');
+  const stale = await api(`/api/sites/${site.id}`, { who: P.member, method: 'PUT', body: { name: 'y', expected_version: '0'.repeat(32) }, headers: { 'x-laru-cid': CO } });
+  eq(stale.status, 409, '古い版');
+});
+
+await check('ほかの会社のサイトは、admin でも保存できない（見つからない）', async () => {
+  const r = await api(`/api/sites/${otherSite.id}`, { who: P.admin, method: 'PUT', body: { name: '乗っ取り' }, headers: { 'x-laru-cid': CO } });
+  eq(r.status, 404, '状態');
+});
+
+await check('公開：member は 403（admin だけ）。会社に契約が無ければ admin でも 403（subscription_required）', async () => {
+  const m = await api(`/api/sites/${site.id}/publish`, { who: P.member, method: 'POST', headers: { 'x-laru-cid': CO } });
+  eq(m.status, 403, 'member');
+  eq(m.json?.code, 'perm_admin_required', 'member の理由');
+  const a = await api(`/api/sites/${site.id}/publish`, { who: P.admin, method: 'POST', headers: { 'x-laru-cid': CO } });
+  eq(a.status, 403, '契約なし');
+  eq(a.json?.error, 'subscription_required', '契約なしの理由');
+});
+
+await svc('/laruhp_company_plans', { method: 'POST', body: JSON.stringify({ cid: CO, plan: 'hp-bot-seo', subscription_status: 'active', billing_sub: subFor(P.admin.uid) }) });
+
+await check('公開：会社の契約があれば admin が公開できる（版を指定。HTML ができ、公開の印が付く）', async () => {
+  const r = await api(`/api/sites/${site.id}/publish`, { who: P.admin, method: 'POST', body: { expected_version: version }, headers: { 'x-laru-cid': CO } });
+  eq(r.status, 200, `状態 ${r.text.slice(0, 160)}`);
+  eq(r.json.success, true, 'success');
+  const [row] = await svc(`/sites?id=eq.${site.id}&select=published,published_html`);
+  assert(row.published === true && typeof row.published_html === 'string' && row.published_html.length > 100, '公開の印・HTML が無い');
+});
+
+await check('契約の状態：会社の契約と、いまの会社・権限が出る（削除は larubot の画面なので null）', async () => {
+  const r = await api('/api/account/status', { who: P.readonly });
+  eq(r.status, 200, '状態');
+  eq(r.json.plan, 'hp-bot-seo', 'プラン');
+  eq(r.json.subscription_status, 'active', '契約の状態');
+  eq(r.json.company?.cid, CO, '会社');
+  eq(r.json.company?.perm, 'readonly', '権限');
+  eq(r.json.deletion, null, '削除');
+  const o = await api('/api/account/status', { who: P.other });
+  eq(o.json.plan, null, 'ほかの会社には契約が無い');
+});
+
+await check('問い合わせ：会社の人は読める。readonly は更新できない・member は消せない・admin は消せる', async () => {
+  const r = await api(`/api/contacts?siteId=${site.id}`, { who: P.readonly });
+  eq(r.status, 200, '読む');
+  assert(r.json.contacts.some((c) => c.id === contact.id), '問い合わせが無い');
+  eq((await api(`/api/contacts?siteId=${site.id}`, { who: P.other })).json.contacts.length, 0, 'ほかの会社には見えない');
+  const patch = { id: contact.id, crm_status: 'in_progress' };
+  eq((await api('/api/contacts', { who: P.readonly, method: 'PATCH', body: patch, headers: { 'x-laru-cid': CO } })).status, 403, 'readonly の更新');
+  eq((await api(`/api/contacts?id=${contact.id}`, { who: P.member, method: 'DELETE', headers: { 'x-laru-cid': CO } })).status, 403, 'member の削除');
+  const del = await api(`/api/contacts?id=${contact.id}`, { who: P.admin, method: 'DELETE', headers: { 'x-laru-cid': CO } });
+  eq(del.status, 200, `admin の削除 ${del.text.slice(0, 120)}`);
+});
+
+await check('写真：member が置ける（S3 の会社ごとの場所。署名なしで読める）。readonly は 403', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const form = () => { const f = new FormData(); f.append('file', new Blob([png], { type: 'image/png' }), 'a.png'); return f; };
+  const ro = await api('/api/images/upload', { who: P.readonly, method: 'POST', raw: form() });
+  eq(ro.status, 403, 'readonly');
+  const r = await api('/api/images/upload', { who: P.member, method: 'POST', raw: form() });
+  eq(r.status, 200, `状態 ${r.text.slice(0, 160)}`);
+  assert(r.json.url.includes(`/site-images/company/${CO}/`), `置き場所が会社ごとでない ${r.json.url}`);
+  const got = await fetch(r.json.url);
+  eq(got.status, 200, '置いた写真を読む');
+});
+
+await check('通知の端末：結び付け・確かめ・外す（人ごと）', async () => {
+  const t = `apns-${crypto.randomBytes(12).toString('hex')}`;
+  eq((await api('/api/app-push', { who: P.member, method: 'POST', body: { token: t, platform: 'ios' } })).status, 200, '結び付け');
+  eq((await api('/api/app-push', { who: P.member, method: 'PATCH', body: { token: t } })).json.owned, true, '自分の端末');
+  eq((await api('/api/app-push', { who: P.admin, method: 'PATCH', body: { token: t } })).json.owned, false, 'ほかの人の端末');
+  eq((await api('/api/app-push', { who: P.member, method: 'DELETE', body: { token: t } })).status, 200, '外す');
+});
+
+await check('larubot からの取り消し：所属が変わったあと、その前に出たトークンは 401（token_revoked）', async () => {
+  const old = token(P.member, { iatOffset: -30 });
+  eq((await api('/api/sites', { who: old })).status, 200, '取り消し前');
+  await rpc('laruhp_security_event', { p_jti: `jti-${RUN}-m`, p_kind: 'membership-changed', p_toe: new Date(Date.now() - 5000).toISOString(), p_cid: CO, p_sub: subFor(P.member.uid), p_perm: 'readonly' });
+  const late = token(P.member, { iatOffset: -20 });
+  const r = await api('/api/sites', { who: late });
+  eq(r.status, 401, '取り消し後');
+  eq(r.json?.code, 'token_revoked', '理由');
+  eq((await api('/api/sites', { who: token(P.member, { perm: 'readonly' }) })).status, 200, '新しいトークンは通る');
+});
+
+await check('会社の削除の知らせのあと、その会社のトークンは受けない（サイトも消える）', async () => {
+  await rpc('laruhp_security_event', { p_jti: `jti-${RUN}-c`, p_kind: 'company-deleted', p_toe: new Date().toISOString(), p_cid: OTHER });
+  const r = await api('/api/sites', { who: P.other });
+  eq(r.status, 401, '状態');
+  const rows = await svc(`/sites?id=eq.${otherSite.id}&select=id`);
+  eq(rows.length, 0, 'サイトが消えていない');
+});
+
+console.log(`== API（LARU アカウントの形）：${okCount} 通過／${failures.length} 失敗`);
+process.exit(failures.length ? 1 : 0);
