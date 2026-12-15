@@ -252,6 +252,84 @@ await check('スタンプカード：設定と発行と押印（新しい DB の
   eq(view.json.config?.maxStamps, 5, '設定が残っている');
 });
 
+await check('ステップ配信：member が作る・有効にする・消す（新しい DB の関数は会社で持ち主を確かめる）。readonly は読めるが作れない', async () => {
+  const body = { siteId: site.id, name: '見本のステップ配信', trigger: 'manual', steps: [{ delay: 0, subject: 'ようこそ', body: 'はじめまして' }] };
+  const ro = await api('/api/sequences', { who: P.readonly, method: 'POST', body, headers: { 'x-laru-cid': CO } });
+  eq(ro.status, 403, 'readonly'); eq(ro.json?.code, 'perm_readonly', 'readonly の理由');
+  eq((await api('/api/sequences', { who: P.member, method: 'POST', body })).status, 409, '画面の会社なし');
+  const add = await api('/api/sequences', { who: P.member, method: 'POST', body, headers: { 'x-laru-cid': CO } });
+  eq(add.status, 200, `作る ${add.text.slice(0, 160)}`);
+  const id = add.json.sequence.id;
+  const list = await api(`/api/sequences?siteId=${site.id}`, { who: P.readonly });
+  eq(list.status, 200, '一覧');
+  assert(list.json.sequences.some((x) => x.id === id), 'readonly に見えない');
+  const on = await api(`/api/sequences?siteId=${site.id}&sequenceId=${id}`, { who: P.member, method: 'PATCH', body: { active: true }, headers: { 'x-laru-cid': CO } });
+  eq(on.status, 200, `有効にする ${on.text.slice(0, 160)}`);
+  eq(on.json.sequence.active, true, '有効');
+  // 作った人（member）と違う admin も直せる（会社のもの）
+  const rename = await api(`/api/sequences?siteId=${site.id}&sequenceId=${id}`, { who: P.admin, method: 'PATCH', body: { name: '名前を変えた' }, headers: { 'x-laru-cid': CO } });
+  eq(rename.status, 200, `名前 ${rename.text.slice(0, 160)}`);
+  eq(rename.json.sequence.name, '名前を変えた', '名前');
+  eq((await api(`/api/sequences?siteId=${site.id}`, { who: P.other })).status, 404, 'ほかの会社');
+  const del = await api(`/api/sequences?siteId=${site.id}&sequenceId=${id}`, { who: P.member, method: 'DELETE', headers: { 'x-laru-cid': CO } });
+  eq(del.status, 200, `消す ${del.text.slice(0, 160)}`);
+  const after = await api(`/api/sequences?siteId=${site.id}`, { who: P.member });
+  assert(!after.json.sequences.some((x) => x.id === id), '消えていない');
+});
+
+await check('メール配信の一時停止：member が止める・readonly は読めるが変えられない・ほかの会社は 404', async () => {
+  const stop = await api('/api/newsletter/settings', { who: P.member, method: 'POST', body: { siteId: site.id, paused: true }, headers: { 'x-laru-cid': CO } });
+  eq(stop.status, 200, `止める ${stop.text.slice(0, 160)}`);
+  const read = await api(`/api/newsletter/settings?siteId=${site.id}`, { who: P.readonly });
+  eq(read.json?.paused, true, '止まっている');
+  eq((await api('/api/newsletter/settings', { who: P.readonly, method: 'POST', body: { siteId: site.id, paused: false }, headers: { 'x-laru-cid': CO } })).status, 403, 'readonly');
+  eq((await api(`/api/newsletter/settings?siteId=${site.id}`, { who: P.other })).status, 404, 'ほかの会社');
+  const resume = await api('/api/newsletter/settings', { who: P.member, method: 'POST', body: { siteId: site.id, paused: false }, headers: { 'x-laru-cid': CO } });
+  eq(resume.status, 200, '再開');
+});
+
+await check('AI：会社の契約で使える（member）。readonly は 403、画面の会社なしは 409、契約の無い会社は 403。回数は使う人ごとに数える', async () => {
+  const body = { siteId: site.id };
+  const ro = await api('/api/ai/chat-analysis', { who: P.readonly, method: 'POST', body, headers: { 'x-laru-cid': CO } });
+  eq(ro.status, 403, 'readonly'); eq(ro.json?.code, 'perm_readonly', 'readonly の理由');
+  eq((await api('/api/ai/chat-analysis', { who: P.member, method: 'POST', body })).status, 409, '画面の会社なし');
+  const r = await api('/api/ai/chat-analysis', { who: P.member, method: 'POST', body, headers: { 'x-laru-cid': CO } });
+  eq(r.status, 200, `会話が無いときの答え ${r.text.slice(0, 160)}`);
+  eq(r.json?.analysis, null, '会話が無い');
+  const used = await svc(`/hp_ai_usage?user_id=eq.${subFor(P.member.uid)}&select=scope,used`);
+  assert(used.some((u) => u.scope === 'assistant') && used.some((u) => u.scope === 'chat-analysis'), `回数が数えられていない ${JSON.stringify(used)}`);
+  const noPlan = await api('/api/ai/chat-analysis', { who: P.other, method: 'POST', body: { siteId: otherSite.id }, headers: { 'x-laru-cid': OTHER } });
+  eq(noPlan.status, 403, '契約の無い会社');
+  const lead = await api('/api/ai/lead-score', { who: P.member, method: 'POST', body: { siteId: otherSite.id }, headers: { 'x-laru-cid': CO } });
+  eq(lead.status, 403, 'ほかの会社のサイト');
+  // 押す前の表示：契約の無い会社は contract、ログインなしは login
+  eq((await api('/api/ai/section-proposal', { who: P.other })).json?.reason, 'contract', '契約の無い会社の表示');
+  eq((await api('/api/ai/design-intent', {})).json?.reason, 'login', 'ログインなしの表示');
+});
+
+await check('CRM の返信：member は送るところまで進む（メールの鍵が無いので 503）。readonly は 403。ほかの会社の問い合わせは 403', async () => {
+  // 見本の問い合わせ（contact）は、上の「問い合わせ」で admin が消したので、新しく置く
+  const [fresh] = await svc('/contacts', { method: 'POST', body: JSON.stringify({ site_id: site.id, name: '返信を待つ人', email: 'r@example.com', message: '質問です' }) });
+  const body = { contactId: fresh.id, message: 'お問い合わせありがとうございます' };
+  eq((await api('/api/crm/reply', { who: P.readonly, method: 'POST', body, headers: { 'x-laru-cid': CO } })).status, 403, 'readonly');
+  const m = await api('/api/crm/reply', { who: P.member, method: 'POST', body, headers: { 'x-laru-cid': CO } });
+  eq(m.status, 503, `member ${m.text.slice(0, 160)}`);
+  eq(m.json?.error, 'Email not configured', '送る手前まで進んだ');
+  eq((await api('/api/crm/reply', { who: P.other, method: 'POST', body, headers: { 'x-laru-cid': OTHER } })).status, 403, 'ほかの会社');
+  // 無い問い合わせは 404（DB の不調の 503 と分ける）
+  eq((await api('/api/crm/reply', { who: P.member, method: 'POST', body: { ...body, contactId: crypto.randomUUID() }, headers: { 'x-laru-cid': CO } })).status, 404, '無い問い合わせ');
+});
+
+await check('サイトの会員を消す：会社の admin だけ（member は 403）。ほかの会社は 403', async () => {
+  const [mem] = await svc('/hp_members', { method: 'POST', body: JSON.stringify({ site_id: site.id, email: `member-${RUN}@example.com`, password_hash: 'x', name: '会員の人' }) });
+  const q = `/api/hp/members/manage?memberId=${mem.id}&siteId=${site.id}`;
+  const m = await api(q, { who: P.member, method: 'DELETE', headers: { 'x-laru-cid': CO } });
+  eq(m.status, 403, 'member'); eq(m.json?.code, 'perm_admin_required', 'member の理由');
+  eq((await api(q, { who: P.other, method: 'DELETE', headers: { 'x-laru-cid': OTHER } })).status, 403, 'ほかの会社');
+  eq((await api(q, { who: P.admin, method: 'DELETE', headers: { 'x-laru-cid': CO } })).status, 200, 'admin');
+  eq((await svc(`/hp_members?id=eq.${mem.id}&select=id`)).length, 0, '消えている');
+});
+
 await check('版の一覧（公開のときに残る）は会社の人が読める。ほかの会社は 404', async () => {
   const r = await api(`/api/sites/${site.id}/versions`, { who: P.readonly });
   eq(r.status, 200, '状態');
@@ -273,8 +351,8 @@ await check('larubot からの取り消し：所属が変わったあと、そ�
 await check('会社の削除の知らせのあと、その会社のトークンは受けない（サイトも消える）', async () => {
   await rpc('laruhp_security_event', { p_jti: `jti-${RUN}-c`, p_kind: 'company-deleted', p_toe: new Date().toISOString(), p_cid: OTHER });
   // 取り消しの確かめは、通った結果を同じトークン（同じ発行の時刻）について 10 秒だけ覚える（lib/hp-account/identity.ts）。
-  // 直前に使ったトークンと発行の時刻が重ならないものにする
-  const r = await api('/api/sites', { who: token(P.other, { iatOffset: -3 }) });
+  // 直前（10 秒以内）に使ったどのトークンとも発行の時刻が重ならないものにする（1 分前の発行。有効期限は今から）
+  const r = await api('/api/sites', { who: token(P.other, { iatOffset: -60 }) });
   eq(r.status, 401, '状態');
   const rows = await svc(`/sites?id=eq.${otherSite.id}&select=id`);
   eq(rows.length, 0, 'サイトが消えていない');

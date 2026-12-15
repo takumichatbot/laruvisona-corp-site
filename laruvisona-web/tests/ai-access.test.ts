@@ -35,7 +35,9 @@ test('外部AIを呼ぶ利用者APIは共有利用枠を通る',()=>{
   const routes=['blog-generate','chat-analysis','chat-edit','copy','generate','generate-site','image','layout','lead-score','review-reply','scan-url','section-proposal','site-audit','site-images','summarize','translate'];
   for(const name of routes){
     const source=readFileSync(new URL(name+'/route.ts',root),'utf8');
-    assert.match(source,/requireAiAccess\(/,name);
+    // 2026-12-15 つなぎ替え：入口は lib/hp-account/plan.ts の aiAccessRefusal（今の形はそのまま requireAiAccess、LARU アカウントの形は会社の契約）
+    assert.match(source,/aiAccessRefusal\(c\.ctx,/,name);
+    assert.doesNotMatch(source,/supabase\.auth\.getUser|from '@\/lib\/supabase\/server'/,name);
     assert.match(source,/readAiJson\(req,/,name);
     assert.doesNotMatch(source,/req\.json\(\)|req\.text\(\)/,name);
   }
@@ -44,7 +46,7 @@ test('外部AIを呼ぶ利用者APIは共有利用枠を通る',()=>{
 test('高コスト分析の個別上限もDB共有で数える',()=>{
   for(const name of ['chat-analysis','lead-score']){
     const source=readFileSync(new URL(`../app/api/ai/${name}/route.ts`,import.meta.url),'utf8');
-    assert.match(source,/claimBuilderUsage\(supabase,'(?:chat-analysis|lead-score)',5\)/);
+    assert.match(source,/claimBuilderUsage\(c\.ctx\.db,'(?:chat-analysis|lead-score)',5\)/);
     assert.doesNotMatch(source,/new Map<|check(?:ChatAnalysis|LeadScore)Rate/);
   }
 });

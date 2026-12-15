@@ -1,13 +1,12 @@
 import { NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
-import { createClient } from '@/lib/supabase/server';
 import { readAiJson } from '@/lib/ai-access';
 import { requireStudioAi, studioAiAvailability } from '@/lib/studio-ai-gate';
 import { INTENT_IDS, INTENT_LABEL } from '@/lib/design-words';
 
 /** 「言葉で直す」で AI が使えるか（押す前の表示用。利用回数は数えない） */
 export async function GET() {
-  return NextResponse.json(await studioAiAvailability(await createClient()));
+  return NextResponse.json(await studioAiAvailability());
 }
 
 /**
@@ -18,8 +17,7 @@ export async function GET() {
  *   ・1回の操作で1回だけ呼ぶ（画面は同じ指示の答えを覚えて、もう一度は呼ばない）
  */
 export async function POST(req: Request) {
-  const sb = await createClient();
-  const denied = await requireStudioAi(sb, 'studio-design-intent', 20);
+  const denied = await requireStudioAi(req, 'studio-design-intent', 20);
   if (denied) return denied;
   const parsed = await readAiJson(req, 4_000);
   if (!parsed.ok) return parsed.response;

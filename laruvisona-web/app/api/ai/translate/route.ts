@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
-import { readAiJson, requireAiAccess } from '@/lib/ai-access';
+import { readAiJson } from '@/lib/ai-access';
 
 const LOCALE_NAMES: Record<string, string> = {
   en: 'English',
@@ -11,10 +13,13 @@ const LOCALE_NAMES: Record<string, string> = {
 
 // POST /api/ai/translate — translate site content to target locale
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const denied=await requireAiAccess(supabase,user.id,'assistant',30);
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  // AI は作る・直すための機能。LARU アカウントでは admin と member だけ（閲覧のみは 403、画面の会社が違えば 409）
+  const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(c.ctx.scope);
+  const denied=await aiAccessRefusal(c.ctx,'assistant',30);
   if(denied)return denied;
   const parsed=await readAiJson(req,64_000);
   if(!parsed.ok)return parsed.response;
@@ -29,11 +34,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Unsupported locale. Use: en, zh, ko' }, { status: 400 });
   }
 
-  const { data: site } = await supabase
+  const { data: site } = await c.ctx.db
     .from('sites')
     .select('name, blocks_json, seo_json, settings_json')
     .eq('id', siteId)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .single();
 
   if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -163,7 +168,7 @@ ${JSON.stringify(unique)}`;
 
     店主から見れば、お金と時間を使った翻訳が、翌日には無い。
   */
-  const saved = await supabase.from('sites').update({ settings_json: merged }).eq('id', siteId);
+  const saved = await c.ctx.db.from('sites').update({ settings_json: merged }).eq('id', siteId);
   if (saved.error) {
     console.error('[translate] settings not saved:', siteId, targetLocale, saved.error.message);
     return NextResponse.json(

@@ -125,3 +125,40 @@ test('会社の取り違え：画面の会社（x-laru-cid）が無い・違う�
   assert.equal(companyChangedRefusal(req(), scope)?.status, 409);
   assert.equal(companyChangedRefusal(req(), { mode: 'supabase', userId: 'u1' }), null);
 });
+
+test('AI の入口：LARU アカウントの形は会社の契約で判定し、使う人ごとに1時間の回数を数える（運営は契約なしでも通る）', async () => {
+  const { aiAccessRefusal } = await import('../lib/hp-account/plan.ts');
+  const calls: string[] = [];
+  const ctxWith = (row: Record<string, unknown> | null, claim: { data: unknown; error: unknown }, email = 'a@example.com', planError: unknown = null) => {
+    const db = {
+      from: (table: string) => ({
+        select: () => ({ eq: (col: string, val: string) => ({ maybeSingle: async () => { calls.push(`${table} ${col}=${val}`); return { data: row, error: planError }; } }) }),
+      }),
+      rpc: async (fn: string, args: Record<string, unknown>) => { calls.push(`${fn} ${JSON.stringify(args)}`); return claim; },
+    };
+    return {
+      mode: 'larubot' as const, user: { id: SUB, email },
+      scope: { mode: 'larubot' as const, userId: SUB, cid: 'cmp_a', perm: 'member' as const },
+      db, service: () => db,
+    } as unknown as import('../lib/hp-account/context.ts').HpContext;
+  };
+  const ok = { data: true, error: null };
+  assert.equal(await aiAccessRefusal(ctxWith({ plan: 'hp', subscription_status: 'active' }, ok), 'assistant', 30), null);
+  assert.deepEqual(calls, ['laruhp_company_plans cid=cmp_a', 'laruhp_ai_claim_usage {"p_scope":"assistant","p_limit":30}']);
+  // 契約なし（行が無い）・止まった契約は 403、回数切れは 429、回数を数えられないときは 503
+  assert.equal((await aiAccessRefusal(ctxWith(null, ok), 'assistant', 30))?.status, 403);
+  assert.equal((await aiAccessRefusal(ctxWith({ plan: 'hp', subscription_status: 'canceled' }, ok), 'assistant', 30))?.status, 403);
+  assert.equal((await aiAccessRefusal(ctxWith({ plan: 'hp', subscription_status: 'active' }, { data: false, error: null }), 'assistant', 30))?.status, 429);
+  assert.equal((await aiAccessRefusal(ctxWith({ plan: 'hp', subscription_status: 'active' }, { data: null, error: { message: 'down' } }), 'assistant', 30))?.status, 503);
+  // 契約を読めない（DB の不調）ときは外部の AI へ進まない
+  assert.equal((await aiAccessRefusal(ctxWith(null, ok, 'a@example.com', { message: 'down' }), 'assistant', 30))?.status, 403);
+  const before = process.env.ADMIN_EMAIL;
+  process.env.ADMIN_EMAIL = 'ops@example.com';
+  try {
+    calls.length = 0;
+    assert.equal(await aiAccessRefusal(ctxWith(null, ok, 'ops@example.com'), 'assistant', 30), null);
+    assert.ok(calls.some(c => c.startsWith('laruhp_ai_claim_usage')), '運営でも回数は数える');
+  } finally {
+    if (before === undefined) delete process.env.ADMIN_EMAIL; else process.env.ADMIN_EMAIL = before;
+  }
+});

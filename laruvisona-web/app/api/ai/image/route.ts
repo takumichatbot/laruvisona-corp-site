@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
-import { readAiJson, requireAiAccess } from '@/lib/ai-access';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { aiAccessRefusal } from '@/lib/hp-account/plan';
+import { readAiJson } from '@/lib/ai-access';
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  // AI は作る・直すための機能。LARU アカウントでは admin と member だけ（閲覧のみは 403、画面の会社が違えば 409）
+  const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
+  if (refused) return refused;
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
   // 日本語の画面に英語の内部メッセージを出さない。何が起きたかを利用者の言葉で返す。
   if (!apiKey) return NextResponse.json({ error: 'AIでの画像作成は、いまご利用いただけません。お手数ですが写真をアップロードしてください。' }, { status: 503 });
@@ -14,7 +18,7 @@ export async function POST(req: Request) {
   if(!input.ok)return input.response;
   const { prompt } = input.data;
   if (typeof prompt!=='string'||!prompt.trim()||prompt.length>800) return NextResponse.json({ error: 'prompt required' }, { status: 400 });
-  const denied=await requireAiAccess(supabase,user.id,'image-generation',3);
+  const denied=await aiAccessRefusal(c.ctx,'image-generation',3);
   if(denied)return denied;
 
   const safePrompt = `Professional business website hero image. ${prompt}. Photorealistic, high quality, wide format, no text, no watermark.`;

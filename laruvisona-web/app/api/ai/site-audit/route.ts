@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { safeErrorMessage, logError } from '@/lib/api-error';
-import { readAiJson, requireAiAccess } from '@/lib/ai-access';
+import { readAiJson } from '@/lib/ai-access';
 
 // POST /api/ai/site-audit
 // body: { siteId }
@@ -21,10 +23,13 @@ interface AuditResult {
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const denied=await requireAiAccess(supabase,user.id,'assistant',30);
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  // AI は作る・直すための機能。LARU アカウントでは admin と member だけ（閲覧のみは 403、画面の会社が違えば 409）
+  const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(c.ctx.scope);
+  const denied=await aiAccessRefusal(c.ctx,'assistant',30);
   if(denied)return denied;
   const parsed=await readAiJson(req,64_000);
   if(!parsed.ok)return parsed.response;
@@ -32,7 +37,7 @@ export async function POST(req: Request) {
   const { siteId } = parsed.data as { siteId: string };
   if (!siteId) return NextResponse.json({ error: 'siteId required' }, { status: 400 });
 
-  const { data: site } = await supabase
+  const { data: site } = await c.ctx.db
     .from('sites')
     // page_title / meta_description は DB に存在しない列だった。
     // PostgREST は存在しない列を含む問い合わせを丸ごと失敗させるため、
@@ -40,7 +45,7 @@ export async function POST(req: Request) {
     // タイトルと説明文は seo_json に入っているので、そちらから読む。
     .select('id, name, industry, slug, blocks_json, seo_json, published, settings_json')
     .eq('id', siteId)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .single();
 
   if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
@@ -131,7 +136,7 @@ impactはhigh/medium/lowのいずれか。scoreは各カテゴリの現状スコ
     const result = JSON.parse(match[0]) as AuditResult;
 
     // Cache result in site settings_json
-    await supabase.from('sites').update({
+    await c.ctx.db.from('sites').update({
       settings_json: { ...(settings as object), last_audit: result, last_audit_at: new Date().toISOString() },
     }).eq('id', siteId);
 

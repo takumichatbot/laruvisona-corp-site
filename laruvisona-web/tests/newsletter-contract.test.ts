@@ -105,7 +105,9 @@ test('ニュースレター表と権限をSQLから再現できる', () => {
 
 test('配信停止は端末だけでなくサイト設定へ保存し、送信APIでも強制する', () => {
   const settings = fs.readFileSync(new URL('../app/api/newsletter/settings/route.ts', import.meta.url), 'utf8');
-  assert.match(settings, /eq\('user_id', user\.id\)/);
+  // 本人（会社）の絞り込みは siteOwner（今の形は user_id、LARU アカウントの形は company_public_id。2026-12-15 つなぎ替え）
+  assert.match(settings, /\.eq\(owner\.column, owner\.value\)/);
+  assert.match(settings, /\.\.\.ownerArg\(auth\.ctx\.scope\)/);
   assert.match(settings, /rpc\('laruhp_newsletter_set_paused'/);
   const send = fs.readFileSync(new URL('../app/api/newsletter/send/route.ts', import.meta.url), 'utf8');
   assert.match(send, /newsletter_paused === true/);

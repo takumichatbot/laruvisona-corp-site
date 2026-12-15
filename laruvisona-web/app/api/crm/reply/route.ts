@@ -1,13 +1,18 @@
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { Resend } from 'resend';
-import { escapeContactHtml, readContactBody, singleLine } from '@/lib/contact-contract';
+import { escapeContactHtml, readContactBody, singleLine, validContactId } from '@/lib/contact-contract';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const user = c.ctx.user;
+  // 問い合わせへの返信は、問い合わせの更新と同じく admin と member（LARU アカウント。画面の会社が違えば 409）
+  const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(c.ctx.scope);
   if (!user.email) return NextResponse.json({ error: '送信元メールアドレスを確認できません' }, { status: 400 });
 
   const body = await readContactBody(req, 16_000).catch(() => null);
@@ -16,18 +21,19 @@ export async function POST(req: Request) {
   if (!contactId || !message.trim()) {
     return NextResponse.json({ error: 'contactId and message are required' }, { status: 400 });
   }
+  if (!validContactId(contactId)) return NextResponse.json({ error: '問い合わせを確認してください' }, { status: 400 });
   if (typeof message !== 'string' || message.trim().length > 5000) {
     return NextResponse.json({ error: 'Message must be 5000 characters or less' }, { status: 400 });
   }
 
-  const service = await createServiceClient();
+  const service = c.ctx.service();
 
   // Verify the contact belongs to this user's site
   const contactResult = await service
     .from('contacts')
     .select('id, name, email, site_id')
     .eq('id', contactId)
-    .single();
+    .maybeSingle();   // 無いときは error ではなく null（404）。error は DB の不調だけ（503）
 
   if (contactResult.error) return NextResponse.json({ error: '問い合わせを確認できません' }, { status: 503 });
   const contact = contactResult.data;
@@ -37,8 +43,8 @@ export async function POST(req: Request) {
     .from('sites')
     .select('id, name')
     .eq('id', contact.site_id)
-    .eq('user_id', user.id)
-    .single();
+    .eq(owner.column, owner.value)
+    .maybeSingle();   // 自分の（会社の）サイトでなければ null（403）
 
   if (siteResult.error) return NextResponse.json({ error: 'サイトを確認できません' }, { status: 503 });
   const site = siteResult.data;

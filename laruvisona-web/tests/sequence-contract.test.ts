@@ -74,7 +74,8 @@ test('問い合わせ保存後は専用RPCへ登録し、手動登録も所有�
   assert.match(contact, /rpc\('laruhp_sequence_enroll'/);
   assert.doesNotMatch(contact, /_seq_id|_seq_next/);
   const manual = fs.readFileSync(new URL('../app/api/sequences/enroll/route.ts', import.meta.url), 'utf8');
-  assert.match(manual, /eq\('user_id', user\.id\)/);
+  // 本人（会社）の絞り込みは siteOwner（今の形は user_id、LARU アカウントの形は company_public_id。2026-12-15 つなぎ替え）
+  assert.match(manual, /\.eq\(owner\.column, owner\.value\)/);
   assert.match(manual, /rpc\('laruhp_sequence_enroll_specific'/);
 });
 

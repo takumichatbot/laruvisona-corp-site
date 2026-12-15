@@ -12,7 +12,11 @@ test('CRM返信は本文・宛名・サイト名をHTMLへ直接入れない', (
 });
 
 test('CRM返信は所有サイトを確認し、DB障害と不存在を分ける', () => {
-  assert.match(route, /\.eq\('user_id', user\.id\)/);
+  // 本人（会社）の絞り込みは siteOwner（今の形は user_id、LARU アカウントの形は company_public_id。2026-12-15 つなぎ替え）
+  assert.match(route, /const owner = siteOwner\(c\.ctx\.scope\)/);
+  assert.match(route, /\.eq\(owner\.column, owner\.value\)/);
+  // 返信は admin と member だけ（閲覧のみの人・画面と違う会社は送れない）
+  assert.match(route, /siteWriteRefusal\(c\.ctx\.scope\) \?\? companyChangedRefusal\(req, c\.ctx\.scope\)/);
   assert.match(route, /if \(contactResult\.error\).*503/);
   assert.match(route, /if \(siteResult\.error\).*503/);
 });

@@ -111,7 +111,7 @@ test('AIへの依頼：見本の文章は空欄として渡し、本人の事実
   assert.match(route, /fields = Object\.fromEntries\(Object\.entries\(scope\)\.filter\(\(\[k\]\) => !blank\.includes\(k\)\)\)/);
   assert.match(route, /blank: facts \? blank : \[\]/);
   assert.match(route, /実績・年数・料金・許可・資格・保証・口コミ・営業時間・住所・電話・対応範囲/);
-  assert.match(route, /requireAiAccess\(sb,user\.id,'studio-section',12\)/);   // 回数の上限は既存のまま
+  assert.match(route, /aiAccessRefusal\(c\.ctx,'studio-section',12\)/);   // 回数の上限は既存のまま（2026-12-15 つなぎ替えで入口の名前だけ変わった）
   const exp = readFileSync(new URL('../lib/html-export.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(exp, /facts|studio-ai/);
 });

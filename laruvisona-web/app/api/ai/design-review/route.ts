@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
-import { createClient } from '@/lib/supabase/server';
 import { readAiJson } from '@/lib/ai-access';
 import { requireStudioAi, studioAiAvailability } from '@/lib/studio-ai-gate';
 import { REVIEW_CODES } from '@/lib/design-director';
 
 export async function GET() {
-  return NextResponse.json(await studioAiAvailability(await createClient()));
+  return NextResponse.json(await studioAiAvailability());
 }
 
 /**
@@ -35,8 +34,7 @@ function cleanSummary(v: unknown) {
 }
 
 export async function POST(req: Request) {
-  const sb = await createClient();
-  const denied = await requireStudioAi(sb, 'studio-design-review', 10);
+  const denied = await requireStudioAi(req, 'studio-design-review', 10);
   if (denied) return denied;
   const parsed = await readAiJson(req, 8_000);
   if (!parsed.ok) return parsed.response;

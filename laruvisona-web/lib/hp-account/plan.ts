@@ -4,7 +4,7 @@
 // 列の意味は同じなので、判定の道具（hasServiceAccess・hasFeature・billingPortalMode など）はどちらにもそのまま使える。
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
-import { requireBuilderAccess } from '@/lib/ai-access';
+import { claimBuilderUsage, requireAiAccess, requireBuilderAccess } from '@/lib/ai-access';
 import { hasFeature } from '@/lib/plan-limits';
 import { isAdminEmail } from '@/lib/adminAuth';
 import { laruEntitlement, type LaruEntitlement } from '@/lib/laru-entitlement';
@@ -68,6 +68,20 @@ export async function builderAccessRefusal(ctx: HpContext): Promise<Response | n
   if (isAdminEmail(ctx.user.email)) return null;
   if (!hasFeature(r.row?.plan ?? null, 'builder') || !['active', 'trialing'].includes(r.row?.subscription_status ?? '')) return denied();
   return null;
+}
+
+/**
+ * AI の入口（lib/ai-access.ts の requireAiAccess と同じ判定）。
+ * 今の形はそのまま requireAiAccess（人の契約・運営・1時間あたりの回数）。
+ * LARU アカウントの形は会社の契約（builderAccessRefusal）と、使う人ごとの1時間あたりの回数
+ * （laruhp_ai_claim_usage はトークンの sub で数える。会社ごとの上限は別の段で）。
+ * 権限（閲覧のみの人は使えない）と会社の取り違え（409）は、呼ぶ側の route で先に断る。
+ */
+export async function aiAccessRefusal(ctx: HpContext, scope: string, hourlyLimit: number): Promise<Response | null> {
+  if (ctx.mode === 'supabase') return requireAiAccess(ctx.db as unknown as SupabaseClient, ctx.user.id, scope, hourlyLimit);
+  const denied = await builderAccessRefusal(ctx);
+  if (denied) return denied;
+  return claimBuilderUsage(ctx.db, scope, hourlyLimit);
 }
 
 /**

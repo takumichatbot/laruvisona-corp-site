@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
-import { claimBuilderUsage, readAiJson, requireAiAccess } from '@/lib/ai-access';
+import { claimBuilderUsage, readAiJson } from '@/lib/ai-access';
 
 interface LeadScore {
   conversationId: string;
@@ -14,26 +16,30 @@ interface LeadScore {
 
 // POST /api/ai/lead-score — score recent conversations for buying intent
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const denied=await requireAiAccess(supabase,user.id,'assistant',30);
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  // AI は作る・直すための機能。LARU アカウントでは admin と member だけ（閲覧のみは 403、画面の会社が違えば 409）
+  const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(c.ctx.scope);
+  const denied=await aiAccessRefusal(c.ctx,'assistant',30);
   if(denied)return denied;
   const parsed=await readAiJson(req,64_000);
   if(!parsed.ok)return parsed.response;
 
-  const featureLimit=await claimBuilderUsage(supabase,'lead-score',5);
+  const featureLimit=await claimBuilderUsage(c.ctx.db,'lead-score',5);
   if(featureLimit)return featureLimit;
 
   const { siteId } = parsed.data as { siteId: string };
   if (!siteId) return NextResponse.json({ error: 'siteId required' }, { status: 400 });
 
-  const { data: site } = await supabase.from('sites').select('id, name').eq('id', siteId).eq('user_id', user.id).single();
+  const { data: site } = await c.ctx.db.from('sites').select('id, name').eq('id', siteId).eq(owner.column, owner.value).single();
   if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   // Fetch recent conversations (last 7 days, max 30)
   const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const { data: conversations } = await supabase
+  // 会話は service role だけが読める（larubot_conversations は利用者のロールから閉じてある）。持ち主は上で確かめた
+  const { data: conversations } = await c.ctx.service()
     .from('larubot_conversations')
     .select('id, messages, created_at')
     .eq('site_id', siteId)
@@ -104,9 +110,9 @@ JSON以外は一切出力しないでください。`;
   scores.sort((a, b) => b.score - a.score);
 
   // Cache in settings_json
-  const { data: currentSite } = await supabase.from('sites').select('settings_json').eq('id', siteId).single();
+  const { data: currentSite } = await c.ctx.db.from('sites').select('settings_json').eq('id', siteId).single();
   const settings = (currentSite?.settings_json as Record<string, unknown>) || {};
-  await supabase.from('sites').update({
+  await c.ctx.db.from('sites').update({
     settings_json: {
       ...settings,
       lead_scores: { scores, analyzedAt: new Date().toISOString() },

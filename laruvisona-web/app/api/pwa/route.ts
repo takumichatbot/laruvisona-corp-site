@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
 import { readContactBody } from '@/lib/contact-contract';
 
 type PushSubscriptionInput = {
@@ -24,9 +24,10 @@ function parseSubscription(value: unknown) {
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // 通知の宛先は人（profiles.id）ごと（会社ごとではない）。ログインは lib/hp-account（2026-12-15 つなぎ替え）
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const user = c.ctx.user;
 
   let raw: Record<string, unknown>;
   try { raw = await readContactBody(req, 20_000); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
      「前の利用者の登録を外す」と「自分の登録」を 1 回の処理（supabase/hp_push_claim.sql）で行い、どちらかが失敗したら成功を返さない。
      以前は 2 回に分けていて、外す方が失敗しても ok を返していた（前の利用者宛ての通知がこの端末に届き続ける）。
      前のアカウントの「別の端末」の登録には触れない（endpoint が違うため）。 */
-  const { error } = await createServiceClient().rpc('claim_hp_push_endpoint', {
+  const { error } = await c.ctx.service().rpc('claim_hp_push_endpoint', {
     p_user: user.id, p_endpoint: subscription.endpoint, p_subscription: subscription,
   });
   if (error) {
@@ -50,9 +51,11 @@ export async function POST(req: Request) {
 /* この端末の通知の宛先が、いまログインしている人のものか（2026-11-08）。
    ログインのたびに確かめ、違う人のものなら端末側で購読を外す（前の人宛ての通知をこの端末に出さない）。 */
 export async function PATCH(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // 通知の宛先は人（profiles.id）ごと（会社ごとではない）。ログインは lib/hp-account（2026-12-15 つなぎ替え）
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const supabase = c.ctx.db;
+  const user = c.ctx.user;
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 4_000); } catch { return NextResponse.json({ error: 'Invalid endpoint' }, { status: 400 }); }
   if (Object.keys(body).some(key => key !== 'endpoint') || typeof body.endpoint !== 'string' || body.endpoint.length > 2_048) {
@@ -67,9 +70,11 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // 通知の宛先は人（profiles.id）ごと（会社ごとではない）。ログインは lib/hp-account（2026-12-15 つなぎ替え）
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const supabase = c.ctx.db;
+  const user = c.ctx.user;
 
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 4_000); } catch { return NextResponse.json({ error: 'Invalid endpoint' }, { status: 400 }); }

@@ -188,17 +188,20 @@ api_start() {
       process.stdout.write(JSON.stringify({ keys: [{ ...privateKey.export({ format: "jwk" }), kid: "hp-v2-1", alg: "ES256", use: "sig" }] }));' >"$STATE/hp-private-jwks.json")
   fi
   [ -s "$STATE/session-key" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/session-key")
+  # 公開の回数の上限（lib/public-rate-limit.ts。CRM の返信など）の鍵。これも、この置き場所の中だけで作る
+  [ -s "$STATE/public-rate-secret" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/public-rate-secret")
   # 開発サーバーの控え（.next/dev）は、途中で止めると壊れて、どの URL も 404 になることがある（2026-12-15 に起きた）。毎回作り直す
   rm -rf "$WEB/.next/dev"
   (
     cd "$WEB"
     unset STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_AI_API_KEY \
-      VAPID_PRIVATE_KEY TWILIO_AUTH_TOKEN SENTRY_AUTH_TOKEN LARUBOT_API_URL LARU_HP_API_SECRET
+      VAPID_PRIVATE_KEY TWILIO_AUTH_TOKEN SENTRY_AUTH_TOKEN LARUBOT_API_URL LARU_HP_API_SECRET ADMIN_SECRET
     export LARUHP_ACCOUNTS=larubot LARUBOT_ISSUER="http://127.0.0.1:$LARUBOT_PORT"
     export LARUHP_PGRST_URL="http://127.0.0.1:$PGRST_PORT"
     LARUHP_PGRST_JWT_SECRET="$(cat "$STATE/internal-jwt-secret")"; export LARUHP_PGRST_JWT_SECRET
     LARU_HP_PRIVATE_JWKS="$(cat "$STATE/hp-private-jwks.json")"; export LARU_HP_PRIVATE_JWKS
     LARU_HP_SESSION_KEY="$(cat "$STATE/session-key")"; export LARU_HP_SESSION_KEY
+    PUBLIC_RATE_LIMIT_SECRET="$(cat "$STATE/public-rate-secret")"; export PUBLIC_RATE_LIMIT_SECRET
     export LARUHP_STORAGE=s3 LARUHP_S3_BUCKET=laru-hp-local LARUHP_S3_REGION=ap-northeast-1 \
       LARUHP_S3_ENDPOINT="http://127.0.0.1:$S3_PORT" LARUHP_S3_FORCE_PATH_STYLE=1
     # S3 の代わりの HP の鍵（画面にもログにも出さない）

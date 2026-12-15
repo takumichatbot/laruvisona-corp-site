@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { aiAccessRefusal, readPlan } from '@/lib/hp-account/plan';
 import { hasServiceAccess } from '@/lib/subscription-access';
-import { createClient } from '@/lib/supabase/server';
 import Anthropic from '@anthropic-ai/sdk';
-import { readAiJson, requireAiAccess } from '@/lib/ai-access';
+import { readAiJson } from '@/lib/ai-access';
 import { validNewsId } from '@/lib/news-post-contract';
 
 const INDUSTRY_LABELS: Record<string, string> = {
@@ -31,10 +33,14 @@ const SEO_KEYWORD_TEMPLATES: Record<string, string[]> = {
 };
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const denied=await requireAiAccess(supabase,user.id,'assistant',30);
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  // AI は作る・直すための機能。LARU アカウントでは admin と member だけ（閲覧のみは 403、画面の会社が違えば 409）
+  const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
+  if (refused) return refused;
+  const user = c.ctx.user;
+  const owner = siteOwner(c.ctx.scope);
+  const denied=await aiAccessRefusal(c.ctx,'assistant',30);
   if(denied)return denied;
   const parsed=await readAiJson(req,64_000);
   if(!parsed.ok)return parsed.response;
@@ -51,11 +57,11 @@ export async function POST(req: Request) {
   const save = input.save === true;
 
   // Verify site ownership
-  const { data: site, error: siteError } = await supabase
+  const { data: site, error: siteError } = await c.ctx.db
     .from('sites')
     .select('id, name, industry, slug')
     .eq('id', siteId)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .single();
 
   if (siteError && siteError.code !== 'PGRST116') {
@@ -64,11 +70,14 @@ export async function POST(req: Request) {
   if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
 
   // Check plan supports blog (hp-bot-seo or higher)
-  const { data: profile, error: profileError } = await supabase.from('profiles').select('plan, subscription_status').eq('id', user.id).single();
+  // 契約は、今の形では人（profiles）、LARU アカウントの形では会社（行が無ければ契約なし＝下の 403）
+  const contract = await readPlan(c.ctx, 'plan, subscription_status', { requireProfile: true });
+  const profileError = !contract.ok;
+  const profile = contract.ok ? (contract.row ?? { plan: null, subscription_status: null }) : null;
   if (profileError || !profile) {
     return NextResponse.json({ error: 'ご契約を確認できませんでした' }, { status: 503 });
   }
-  const plan = profile.plan;
+  const plan = profile.plan ?? '';
   const status = profile.subscription_status;
   const allowedPlans = ['hp-bot-seo', 'agency'];
   if (!hasServiceAccess(status) || !allowedPlans.includes(plan)) {
@@ -84,12 +93,12 @@ export async function POST(req: Request) {
     const jstOffset = 9 * 60;
     const jstNow = new Date(now.getTime() + jstOffset * 60 * 1000);
     const monthStartJst = new Date(Date.UTC(jstNow.getUTCFullYear(), jstNow.getUTCMonth(), 1) - jstOffset * 60 * 1000);
-    const userSites = await supabase.from('sites').select('id').eq('user_id', user.id);
+    const userSites = await c.ctx.db.from('sites').select('id').eq(owner.column, owner.value);
     if (userSites.error || !userSites.data) {
       return NextResponse.json({ error: '利用回数を確認できませんでした' }, { status: 503 });
     }
     const userSiteIds = userSites.data.map(s => s.id);
-    const { count: monthlyCount, error: countError } = await supabase
+    const { count: monthlyCount, error: countError } = await c.ctx.db
       .from('news_posts')
       .select('id', { count: 'exact', head: true })
       .in('site_id', userSiteIds)
@@ -179,8 +188,11 @@ export async function POST(req: Request) {
 
   // Optionally save as draft to news_posts
   if (save) {
-    const { data: post, error } = await supabase.from('news_posts').insert({
+    // 記事の書き込みは service role（news_posts に利用者の書き込みの決まりは無い。持ち主は上で確かめた）。
+    // 記事の API（app/api/sites/[id]/posts）と同じく、書いた人（user_id）も入れる
+    const { data: post, error } = await c.ctx.service().from('news_posts').insert({
       site_id: siteId,
+      user_id: user.id,
       title: generated.title,
       content: generated.content,
       category: generated.category || 'ブログ',

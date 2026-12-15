@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { appUrlFallback } from '@/lib/site-origin';
 import {
   escapeNewsletterHtml,
@@ -18,14 +19,19 @@ function unsubscribeSecret() {
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'ログインしてください' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response.status === 401 ? NextResponse.json({ error: 'ログインしてください' }, { status: 401 }) : c.response;
+  const { ctx } = c;
+  const user = ctx.user;
+  // LARU アカウント：お客さまへ一斉に送るのは、公開と同じく会社の admin だけ
+  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(ctx.scope);
   let input;
   try { input = parseNewsletterSend(await readNewsletterBody(req)); }
   catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : '入力を確認してください' }, { status: 400 }); }
 
-  const { data: site, error: siteError } = await supabase.from('sites').select('id,name,settings_json').eq('id', input.siteId).eq('user_id', user.id).single();
+  const { data: site, error: siteError } = await ctx.db.from('sites').select('id,name,settings_json').eq('id', input.siteId).eq(owner.column, owner.value).single();
   if (siteError || !site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   if ((site.settings_json as Record<string, unknown> | null)?.newsletter_paused === true) {
     return NextResponse.json({ error: 'このサイトのニュースレター配信は一時停止中です' }, { status: 409 });
@@ -34,7 +40,7 @@ export async function POST(req: Request) {
   const secret = unsubscribeSecret();
   if (secret.length < 32) return NextResponse.json({ error: '配信停止機能が設定されていないため送信できません' }, { status: 503 });
 
-  const service = createServiceClient();
+  const service = ctx.service();
   const { data: rows, error: subscribersError } = await service.from('newsletter_subscribers')
     .select('id,email,name,subscribed_at').eq('site_id', input.siteId).is('unsubscribed_at', null);
   if (subscribersError) return NextResponse.json({ error: '登録者を読み込めませんでした' }, { status: 500 });
