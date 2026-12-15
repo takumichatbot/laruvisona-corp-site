@@ -21,10 +21,10 @@ import { siteContentMaterial } from '@/lib/site-content';
 import { billingNoteAfterDeletion, billingNoteBeforeDeletion } from '@/lib/account-deletion-copy';
 import { hpProduct, laruEntitlement } from '@/lib/laru-entitlement';
 import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types/laruHP';
-import { supabase, currentAccount, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall, usesLaru } from './auth';
+import { supabase, currentAccount, currentCompanyNow, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall, usesLaru } from './auth';
 import { laruAuth } from './laru-auth';
 import { laruErrorText, LaruAuthError, DELETE_CONFIRM_WORD, type LaruStep } from './laru-auth-core';
-import { api, ApiError } from './api';
+import { api, ApiError, setRenderedCompany } from './api';
 import { routeFromUrl, type AppRoute } from './routes';
 import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './drafts';
 import { pushAfterLogin, pushBeforeLogout, pushEnable, pushStatus, onPushTap } from './push';
@@ -64,7 +64,11 @@ const mkey = (accountId: string, siteId: string) => `${accountId}:${siteId}`;
 
 type Ticket = { g: number; who: string | null };
 /** 画面を替える。前の画面の応答は、これ以降は使わない */
-function begin(): Ticket { closePreview(); return { g: ++nav, who: account?.id ?? null }; }
+function begin(): Ticket {
+  closePreview();
+  setRenderedCompany(currentCompanyNow());   // この画面を描いたときの会社（LARU アカウント。書き込みのときに送る）
+  return { g: ++nav, who: account?.id ?? null };
+}
 const live = (t: Ticket) => t.g === nav && (account?.id ?? null) === t.who;
 const isCurrentSite = (s: SiteState) => site === s && account?.id === s.owner;
 
@@ -1050,6 +1054,7 @@ async function laruAccountScreen(t: Ticket) {
     try {
       await laruAuth.switchCompany(cid);
       site = null;                           // 前の会社の画面・控えを、次の会社で出さない
+      hpPlan = null;                         // 契約は会社ごと。次の会社の分を読み直す
       void homeScreen();
     } catch (e) { companyNote.textContent = laruErrorText(e); companyNote.hidden = false; }
   };

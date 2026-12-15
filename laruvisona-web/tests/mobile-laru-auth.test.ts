@@ -87,9 +87,16 @@ test('更新：切れる 1 分前に更新し、同時に呼ばれても 1 本�
 test('会社の切り替え：cid を付けて更新。入っていない会社はエラーのまま（ログアウトにしない）', async () => {
   const { auth } = setup();
   await auth.signIn('a@example.com', 'pw');
+  const first = auth.companyNow();
   assert.equal((await auth.switchCompany('cmp_b')).cid, 'cmp_b');
+  // 画面を描くときに控える「いまの会社」（書き込みのときに X-LARU-CID で送る）も替わる
+  assert.notEqual(first, 'cmp_b');
+  assert.equal(auth.companyNow(), 'cmp_b');
   await assert.rejects(auth.switchCompany('cmp_x'), (e: unknown) => e instanceof LaruAuthError && e.code === 'invalid_target');
+  assert.equal(auth.companyNow(), 'cmp_b', '断られた切り替えでは替わらない');
   assert.ok(await auth.account(), 'ログインのまま');
+  await auth.logout();
+  assert.equal(auth.companyNow(), null, 'ログアウトのあとは無し');
 });
 
 test('取り消し・削除で invalid_grant になったらログアウトの状態に。通信の失敗ではログアウトにしない', async () => {

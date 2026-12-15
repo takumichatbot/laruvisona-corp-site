@@ -164,6 +164,10 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
     },
     current,
     bearer,
+    /** いまの会社（端末が持っているトークンの会社。通信しない）。まだ読み込んでいなければ null */
+    companyNow(): string | null {
+      return access?.cid ?? saved?.cid ?? null;
+    },
     async account(): Promise<{ id: string; email: string } | null> {
       const s = await loadSaved();
       return s ? { id: s.sub, email: s.email } : null;

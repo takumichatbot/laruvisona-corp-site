@@ -62,6 +62,11 @@ export async function currentAccount(): Promise<{ id: string; email: string } | 
   return s ? { id: s.user.id, email: s.user.email ?? '' } : null;
 }
 
+/** LARU アカウントの、いまの会社（端末が持っている分。通信しない）。Supabase のときは null */
+export function currentCompanyNow(): string | null {
+  return usesLaru() ? laruAuth.companyNow() : null;
+}
+
 /** API に付けるトークン。LARU は切れる 1 分前に更新する（更新は同時に 1 本だけ） */
 export async function bearerToken(): Promise<string | null> {
   if (usesLaru()) { try { return await laruAuth.bearer(); } catch { return null; } }

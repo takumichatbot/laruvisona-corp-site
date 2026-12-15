@@ -1,5 +1,13 @@
-import { bearerToken, currentAccount, refreshFor } from './auth';
+import { bearerToken, currentAccount, refreshFor, usesLaru } from './auth';
 import { CONFIG } from './config';
+
+/*
+  LARU アカウント：書き込みのたびに「画面を描いたときの会社」を X-LARU-CID で送る（larubot.tokyo 側の 6 回目の返事の 2-6）。
+  サーバーは、いまのトークンの会社と違えば 409 で断る（会社を切り替えたあとに、前の会社の画面から書き込まない）。
+  画面を描くとき（main.ts の begin）に setRenderedCompany で控える。
+*/
+let renderedCompany: string | null = null;
+export function setRenderedCompany(cid: string | null): void { renderedCompany = cid; }
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public body: Record<string, unknown>) { super(message); }
@@ -13,6 +21,8 @@ export async function api(path: string, init: RequestInit = {}, retried = false)
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
   headers.set('X-LARUHP-Client', 'app');
+  const method = (init.method || 'GET').toUpperCase();
+  if (usesLaru() && method !== 'GET' && method !== 'HEAD' && renderedCompany) headers.set('X-LARU-CID', renderedCompany);
   let res: Response;
   try {
     res = await fetch(`${CONFIG.apiBase}${path}`, { ...init, headers, cache: 'no-store' });
