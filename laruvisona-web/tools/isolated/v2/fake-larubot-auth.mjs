@@ -1,11 +1,13 @@
 // 偽物の larubot の「アプリ用の認証の API」と、トークンの URL（隔離環境 v2 だけで使う）。
 //
-// 形は HP 側が送った「7 回目への答えの追加：アプリのログインをアプリの中で完結させる」（2026-12-15）の 1 章と、
-// larubot.tokyo 側の 7 回目の返事の 2-5・2-6（トークン・更新と入れ替え・会社の切り替え）に合わせる。
-// 本物の larubot がこの形で作るかは、larubot 側の返事を待って合わせ直す。
+// 形は larubot.tokyo 側の 8 回目の返事（2026-12-15）の 1 章（アプリの認証の API）と 2 章（Web のログイン）、
+// 7 回目の返事の 2-5・2-6（トークン・更新と入れ替え・会社の切り替え）に合わせる。
+// 送る項目は返事に書かれたものだけを受ける（知らない項目は 400。本物が緩くても、アプリが余計な物を送らないことを確かめる）。
+// 答えの error_description は偽物の文（本物の文は larubot が決める。アプリはそのまま画面に出す）。
 //
 // - すべて手元（127.0.0.1）だけ。利用者・会社・コードは記憶の中だけ（起動のたびに見本に戻る）
-// - 二要素の見本の利用者の確認コードは 123456（TOTP の代わり）。メールで送るコードは /__test/codes で読める
+// - 二要素の見本の利用者の確認コードは 123456（TOTP の代わり）。リカバリーコードは abcd-efgh-2345。メールで送るコードは /__test/codes で読める
+// - メールアドレスがまだ確認されていない見本の利用者（unverified@example.com）は、ログインのときメールの確認コード（otp_method: email）
 // - /__test/* は試験のための口（本物には無い）
 // - Web のログイン（laru-hp-web。2026-12-15）：/oauth/authorize のログインの画面（HTML）・private_key_jwt（HP の公開鍵で確かめる）・
 //   ID トークン（nonce・sid）・/oauth/logout（RP からのログアウト。偽物はログインの状態を持たないので戻すだけ）
@@ -14,6 +16,7 @@ import { decode, signES256, verifyES256 } from './jwt.mjs';
 import { larubotSub } from './token-bridge.mjs';
 
 export const FAKE_TOTP = '123456';
+export const FAKE_RECOVERY = 'abcd-efgh-2345';
 export const APP_CLIENT_ID = 'laru-hp-app';
 export const WEB_CLIENT_ID = 'laru-hp-web';
 export const CLIENT_ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
@@ -30,16 +33,19 @@ const SEED = () => ({
   users: [
     { lbUid: 101, email: 'owner@example.com', password: 'Passw0rd-101', otp: false, name: '見本 太郎' },
     { lbUid: 102, email: 'otp@example.com', password: 'Passw0rd-102', otp: true, name: '二要素 花子' },
+    { lbUid: 103, email: 'unverified@example.com', password: 'Passw0rd-103', otp: false, name: '未確認 次郎', unverified: true },
   ],
   companies: [
     { cid: 'cmp_test', name: '見本の会社', ownerLbUid: 101 },
     { cid: 'cmp_b', name: '見本の会社B', ownerLbUid: 102 },
+    { cid: 'cmp_c', name: '見本の会社C', ownerLbUid: 103 },
   ],
   members: [
     { cid: 'cmp_test', lbUid: 101, perm: 'admin' },
     { cid: 'cmp_b', lbUid: 101, perm: 'member' },
     { cid: 'cmp_b', lbUid: 102, perm: 'admin' },
     { cid: 'cmp_test', lbUid: 102, perm: 'readonly' },
+    { cid: 'cmp_c', lbUid: 103, perm: 'admin' },
   ],
 });
 
@@ -131,58 +137,102 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
     list.push(now());
     fails.set(email, list);
   }
-  const locked = (email) => (fails.get(email) || []).filter((t) => now() - t < 15 * 60_000).length >= MAX_FAILS;
+
+  // 8 回目の返事の 1-0 のエラーの形。文は偽物（本物の文は larubot が決める）
+  const DESCRIPTIONS = {
+    invalid_request: '入力に足りないところがあります。',
+    invalid_email: 'メールアドレスの形を確かめてください。',
+    weak_password: 'パスワードは 8 文字以上にしてください。',
+    invalid_code: 'コードが正しくありません。',
+    invalid_session: '時間が経ったため、はじめからやり直してください。',
+    confirm_mismatch: '確認の言葉が違います。',
+    invalid_credentials: 'メールアドレスまたはパスワードが正しくありません。',
+    invalid_token: 'もう一度ログインしてください。',
+    no_company: '使える会社がありません。',
+    already_registered: 'このメールアドレスは登録済みです。ログインしてください。',
+    locked: '続けて失敗したため、しばらくログインできません。',
+    rate_limited: '回数が多すぎます。少し待ってからお試しください。',
+    temporarily_unavailable: 'いまは処理できません。何も消していません。時間をおいてお試しください。',
+  };
+  const fail = (status, error, extra = {}) => [status, { error, error_description: DESCRIPTIONS[error] ?? 'うまくいきませんでした。', ...extra }];
+  // 返事に書かれた項目だけを受ける
+  const onlyKeys = (body, keys) => Object.keys(body || {}).every((k) => keys.includes(k));
+  const lockedFor = (email) => {
+    const list = (fails.get(email) || []).filter((t) => now() - t < 15 * 60_000);
+    return list.length >= MAX_FAILS ? Math.max(1, Math.ceil((list[0] + 15 * 60_000 - now()) / 1000)) : 0;
+  };
 
   function checkChallenge(body) {
-    return typeof body.code_challenge === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.code_challenge) && body.code_challenge_method === 'S256';
+    // code_challenge_method は S256 だけ。省略すると S256
+    return typeof body.code_challenge === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.code_challenge) && (body.code_challenge_method ?? 'S256') === 'S256';
   }
 
   // ── アプリ用の認証の API（JSON） ──
   async function appApi(route, body, bearer) {
     const t = now();
     if (route === 'POST /api/app/v1/auth/login') {
-      if (!checkChallenge(body)) return [400, { error: 'invalid_request' }];
+      if (!onlyKeys(body, ['email', 'password', 'code_challenge', 'code_challenge_method', 'cid']) || !checkChallenge(body)) return fail(400, 'invalid_request');
       const email = String(body.email || '').trim().toLowerCase();
-      if (locked(email)) return [429, { error: 'too_many_attempts' }];
+      const wait = lockedFor(email);
+      if (wait) return fail(429, 'locked', { retry_after: wait });
       const u = userByEmail(email);
-      if (!u || !sameStr(u.password, body.password || '')) { failed(email); return [400, { error: 'invalid_credentials' }]; }
-      if (!u.otp) return [200, { authorization_code: issueCode(u.lbUid, body.code_challenge, body.cid) }];
+      if (!u || !sameStr(u.password, body.password || '')) { failed(email); return fail(401, 'invalid_credentials'); }
+      if (!membership(u.lbUid).length) return fail(403, 'no_company');
+      if (u.unverified) {
+        // Web で登録してメールの確認がまだの人：メールに確認コードを送り、コードで確かめたら確認済みにする
+        const s = rand(24);
+        const code = sixDigits();
+        sessions.set(s, { kind: 'otp', method: 'email', lbUid: u.lbUid, challenge: body.code_challenge, cid: body.cid, code, exp: t + SESSION_TTL, used: false, tries: 0 });
+        mail.set(u.email, code);
+        return [200, { next: 'otp', auth_session: s, otp_method: 'email', expires_in: SESSION_TTL / 1000 }];
+      }
+      if (!u.otp) return [200, { authorization_code: issueCode(u.lbUid, body.code_challenge, body.cid), expires_in: CODE_TTL / 1000 }];
       const s = rand(24);
-      sessions.set(s, { kind: 'otp', lbUid: u.lbUid, challenge: body.code_challenge, cid: body.cid, exp: t + SESSION_TTL, used: false, tries: 0 });
+      sessions.set(s, { kind: 'otp', method: 'totp', lbUid: u.lbUid, challenge: body.code_challenge, cid: body.cid, exp: t + SESSION_TTL, used: false, tries: 0 });
       return [200, { next: 'otp', auth_session: s, otp_method: 'totp', expires_in: SESSION_TTL / 1000 }];
     }
     if (route === 'POST /api/app/v1/auth/otp') {
+      if (!onlyKeys(body, ['auth_session', 'code'])) return fail(400, 'invalid_request');
       const s = sessions.get(body.auth_session);
-      if (!s || s.kind !== 'otp' || s.used || s.exp < t) return [400, { error: 'invalid_session' }];
-      if (!sameStr(body.code || '', FAKE_TOTP)) { if (++s.tries >= MAX_FAILS) s.used = true; return [400, { error: 'invalid_code' }]; }
+      if (!s || s.kind !== 'otp' || s.used || s.exp < t) return fail(400, 'invalid_session');
+      const code = String(body.code || '').trim();
+      const ok = s.method === 'email' ? sameStr(code, s.code) : (sameStr(code, FAKE_TOTP) || sameStr(code.toLowerCase(), FAKE_RECOVERY));
+      if (!ok) { if (++s.tries >= MAX_FAILS) s.used = true; return fail(400, 'invalid_code', { attempts_left: Math.max(0, MAX_FAILS - s.tries) }); }
       s.used = true;
-      return [200, { authorization_code: issueCode(s.lbUid, s.challenge, s.cid) }];
+      if (s.method === 'email') { const u = db.users.find((x) => x.lbUid === s.lbUid); if (u) u.unverified = false; }
+      return [200, { authorization_code: issueCode(s.lbUid, s.challenge, s.cid), expires_in: CODE_TTL / 1000 }];
     }
     if (route === 'POST /api/app/v1/auth/signup') {
-      if (!checkChallenge(body)) return [400, { error: 'invalid_request' }];
+      if (!onlyKeys(body, ['email', 'password', 'name', 'company_name', 'terms_version', 'code_challenge', 'code_challenge_method']) || !checkChallenge(body)) return fail(400, 'invalid_request');
       const email = String(body.email || '').trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || String(body.password || '').length < 8 || !String(body.name || '').trim()
-        || !String(body.company_name || '').trim() || !body.terms_version) return [400, { error: 'invalid_request' }];
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, 'invalid_email', { field: 'email' });
+      if (String(body.password || '').length < 8) return fail(400, 'weak_password', { field: 'password' });
+      const company = String(body.company_name || '').trim();
+      if (!company || company.length > 100) return fail(400, 'invalid_request', { field: 'company_name' });
+      if (body.name !== undefined && (typeof body.name !== 'string' || body.name.length > 100)) return fail(400, 'invalid_request', { field: 'name' });
+      if (typeof body.terms_version !== 'string' || !body.terms_version || body.terms_version.length > 40) return fail(400, 'invalid_request', { field: 'terms_version' });
       const s = rand(24);
       const code = sixDigits();
-      sessions.set(s, { kind: 'signup', email, signup: { name: String(body.name).trim(), company: String(body.company_name).trim(), password: String(body.password) }, challenge: body.code_challenge, code, exp: t + SESSION_TTL, used: false, tries: 0 });
+      sessions.set(s, { kind: 'signup', email, signup: { name: String(body.name || '').trim(), company, password: String(body.password), terms: body.terms_version }, challenge: body.code_challenge, code, exp: t + SESSION_TTL, used: false, tries: 0 });
       mail.set(email, code); // すでにある人にも同じ答え（ある・なしを出さない）。作るのは確かめのあと
       return [200, { next: 'email_code', auth_session: s, expires_in: SESSION_TTL / 1000 }];
     }
     if (route === 'POST /api/app/v1/auth/signup/verify') {
+      if (!onlyKeys(body, ['auth_session', 'code'])) return fail(400, 'invalid_request');
       const s = sessions.get(body.auth_session);
-      if (!s || s.kind !== 'signup' || s.used || s.exp < t) return [400, { error: 'invalid_session' }];
-      if (!sameStr(body.code || '', s.code)) { if (++s.tries >= MAX_FAILS) s.used = true; return [400, { error: 'invalid_code' }]; }
+      if (!s || s.kind !== 'signup' || s.used || s.exp < t) return fail(400, 'invalid_session');
+      if (!sameStr(String(body.code || '').trim(), s.code)) { if (++s.tries >= MAX_FAILS) s.used = true; return fail(400, 'invalid_code', { attempts_left: Math.max(0, MAX_FAILS - s.tries) }); }
       s.used = true;
-      if (userByEmail(s.email)) return [400, { error: 'email_in_use' }];
+      if (userByEmail(s.email)) return fail(409, 'already_registered');
       const lbUid = Math.max(...db.users.map((u) => u.lbUid)) + 1;
       const cid = `cmp_${rand(6).toLowerCase()}`;
       db.users.push({ lbUid, email: s.email, password: s.signup.password, otp: false, name: s.signup.name });
-      db.companies.push({ cid, name: s.signup.company, ownerLbUid: lbUid });
+      db.companies.push({ cid, name: s.signup.company, ownerLbUid: lbUid, plan: 'free' });
       db.members.push({ cid, lbUid, perm: 'admin' });
-      return [200, { authorization_code: issueCode(lbUid, s.challenge, cid) }];
+      return [200, { authorization_code: issueCode(lbUid, s.challenge, cid), expires_in: CODE_TTL / 1000 }];
     }
     if (route === 'POST /api/app/v1/auth/password/forgot') {
+      if (!onlyKeys(body, ['email'])) return fail(400, 'invalid_request');
       const u = userByEmail(body.email);
       if (u) {
         const code = sixDigits();
@@ -192,36 +242,47 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       return [202, null];
     }
     if (route === 'POST /api/app/v1/auth/password/reset') {
+      if (!onlyKeys(body, ['email', 'code', 'password'])) return fail(400, 'invalid_request');
       const u = userByEmail(body.email);
       const s = u && sessions.get(`reset:${u.email}`);
-      if (!s || s.used || s.exp < t) return [400, { error: 'invalid_code' }];
-      if (!sameStr(body.code || '', s.code)) { if (++s.tries >= MAX_FAILS) s.used = true; return [400, { error: 'invalid_code' }]; }
-      if (String(body.new_password || '').length < 8) return [400, { error: 'invalid_request' }];
+      if (!s || s.used || s.exp < t) return fail(400, 'invalid_code');
+      if (!sameStr(String(body.code || '').trim(), s.code)) { if (++s.tries >= MAX_FAILS) s.used = true; return fail(400, 'invalid_code', { attempts_left: Math.max(0, MAX_FAILS - s.tries) }); }
+      if (String(body.password || '').length < 8) return fail(400, 'weak_password', { field: 'password' });
       s.used = true;
-      u.password = String(body.new_password);
+      u.password = String(body.password);
+      u.unverified = false; // コードで確かめたので確認済み
       revokeUser(u.lbUid);
       return [204, null];
     }
     // ここから下は、その人のアクセストークンで呼ぶ
     let who;
-    try { who = await verifyAccess(bearer); } catch { return [401, { error: 'invalid_token' }]; }
+    try { who = await verifyAccess(bearer); } catch { return fail(401, 'invalid_token'); }
     const u = db.users.find((x) => x.lbUid === who.lbUid);
-    if (!u) return [401, { error: 'invalid_token' }];
+    if (!u) return fail(401, 'invalid_token');
     if (route === 'GET /api/v1/me/companies') {
       return [200, { companies: membership(u.lbUid).map((m) => ({ cid: m.cid, name: db.companies.find((c) => c.cid === m.cid)?.name ?? '', perm: m.perm, current: m.cid === who.companyPublicId })) }];
     }
     const owned = db.companies.filter((c) => c.ownerLbUid === u.lbUid);
     if (route === 'GET /api/app/v1/account/deletion-preview') {
+      const member = membership(u.lbUid).filter((m) => !owned.some((c) => c.cid === m.cid));
       return [200, {
         owned_companies: owned.map((c) => ({ cid: c.cid, name: c.name })),
-        member_companies: membership(u.lbUid).filter((m) => !owned.some((c) => c.cid === m.cid)).map((m) => ({ cid: m.cid, name: db.companies.find((c) => c.cid === m.cid)?.name ?? '' })),
-        files_deleted_within_days: 30,
+        member_companies: member.map((m) => ({ cid: m.cid, name: db.companies.find((c) => c.cid === m.cid)?.name ?? '', perm: m.perm })),
+        deletes: [
+          'このアカウント（メールアドレス・パスワード・二要素認証の設定）',
+          ...(owned.length ? [`あなたが所有する会社（${owned.length} 社）と、その会社のデータ`, 'その会社の LARU HP のサイト', 'その会社の larubot の契約（LARUbot・LARU SEO・LARU CALL）は止まります'] : []),
+        ],
+        leaves: member.length ? [`入っているだけの会社（${member.length} 社）からは外れます。会社は残ります。`] : [],
+        timing: { data: 'immediately', files_within_days: 30, text: 'アカウントと会社のデータは、削除したときにすぐ消えます。画像などのファイルは 30 日以内に消えます。元には戻せません。' },
+        confirm_word: '削除します',
+        requires: { password: true, otp: !!u.otp },
       }];
     }
     if (route === 'POST /api/app/v1/account/delete') {
-      if (body.confirm !== '削除します') return [400, { error: 'confirm_required' }];
-      if (!sameStr(u.password, body.password || '')) return [400, { error: 'invalid_credentials' }];
-      if (u.otp && !sameStr(body.otp || '', FAKE_TOTP)) return [400, { error: 'invalid_code' }];
+      if (!onlyKeys(body, ['password', 'otp', 'confirm'])) return fail(400, 'invalid_request');
+      if (body.confirm !== '削除します') return fail(400, 'confirm_mismatch', { field: 'confirm' });
+      if (!sameStr(u.password, body.password || '')) return fail(401, 'invalid_credentials');
+      if (u.otp && !(sameStr(String(body.otp || '').trim(), FAKE_TOTP) || sameStr(String(body.otp || '').trim().toLowerCase(), FAKE_RECOVERY))) return fail(401, 'invalid_credentials');
       const ownedIds = new Set(owned.map((c) => c.cid));
       db.companies = db.companies.filter((c) => !ownedIds.has(c.cid));
       db.members = db.members.filter((m) => m.lbUid !== u.lbUid && !ownedIds.has(m.cid));
@@ -268,6 +329,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       if (c.used) { if (c.sid && series.has(c.sid)) series.get(c.sid).revoked = true; return [400, { error: 'invalid_grant' }]; } // 2 回目は断り、そのコードで出したものも取り消す
       if (c.clientId !== clientId) return [400, { error: 'invalid_grant' }];
       if (c.redirectUri && c.redirectUri !== form.get('redirect_uri')) return [400, { error: 'invalid_grant' }];
+      if (!c.redirectUri && form.get('redirect_uri')) return [400, { error: 'invalid_request' }]; // アプリの API のコードに redirect_uri は無い（8 回目の 1-0）
       if (challengeOf(form.get('code_verifier') || '') !== c.challenge) return [400, { error: 'invalid_grant' }];
       c.used = true;
       const { sid, refresh } = newSeries(c.lbUid, c.cid, clientId);
@@ -335,24 +397,36 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   function authorizeGet(url) {
     const { r, error } = authorizeRequest(url.searchParams);
     if (error === 'invalid_client') return html(400, '<p id="error">この戻し先には戻せません（invalid_client）</p>');
-    if (error) return redirect(`${r.redirect_uri}?${new URLSearchParams({ error, state: r.state })}`);
-    if (r.prompt === 'none') return redirect(`${r.redirect_uri}?${new URLSearchParams({ error: 'login_required', state: r.state })}`);
+    if (error) return redirect(`${r.redirect_uri}?${new URLSearchParams({ error, state: r.state, iss: issuer })}`);
+    if (r.prompt === 'none') return redirect(`${r.redirect_uri}?${new URLSearchParams({ error: 'login_required', state: r.state, iss: issuer })}`);
     return loginForm(r);
   }
   function authorizePost(form) {
     const { r, error } = authorizeRequest(form);
     if (error === 'invalid_client') return html(400, '<p id="error">この戻し先には戻せません（invalid_client）</p>');
-    if (error) return redirect(`${r.redirect_uri}?${new URLSearchParams({ error, state: r.state })}`);
+    if (error) return redirect(`${r.redirect_uri}?${new URLSearchParams({ error, state: r.state, iss: issuer })}`);
     const email = String(form.get('email') || '').trim().toLowerCase();
-    if (locked(email)) return loginForm(r, 'しばらくしてからお試しください');
+    if (lockedFor(email)) return loginForm(r, 'しばらくしてからお試しください');
     const u = userByEmail(email);
     if (!u || !sameStr(u.password, form.get('password') || '')) { failed(email); return loginForm(r, 'メールアドレスまたはパスワードが正しくありません'); }
     if (u.otp && !sameStr(form.get('otp') || '', FAKE_TOTP)) return loginForm({ ...r, login_hint: u.email }, '確認コードを入れてください');
     const code = issueCode(u.lbUid, r.code_challenge, r.cid || null, { clientId: WEB_CLIENT_ID, redirectUri: r.redirect_uri, nonce: r.nonce });
-    return redirect(`${r.redirect_uri}?${new URLSearchParams({ code, state: r.state })}`);
+    // 入っていない会社のヒント（cid）は、断らずに会社を選ぶ（偽物は選ぶ画面の代わりに、最後に開いた会社・最初の会社で戻す。8 回目の 2-3）
+    return redirect(`${r.redirect_uri}?${new URLSearchParams({ code, state: r.state, iss: issuer })}`);
   }
   function logoutGet(url) {
     const to = url.searchParams.get('post_logout_redirect_uri') || '';
+    const clientId = url.searchParams.get('client_id');
+    let hint = null;
+    try {
+      const d = decode(url.searchParams.get('id_token_hint') || '');
+      const jwk = (loadKeys().jwks.keys || []).find((k) => k.kid === d.header.kid);
+      if (jwk && verifyES256(d, jwk) && d.payload.iss === issuer) hint = d.payload; // 期限切れも受ける
+    } catch { /* 読めない */ }
+    if (!hint || (clientId && (clientId !== WEB_CLIENT_ID || hint.aud !== clientId))) {
+      return html(200, '<p id="confirm-logout">ログアウトしますか？（偽物の larubot。ID トークンが無い・読めないため、ここで止めます）</p>');
+    }
+    if (hint.sid) for (const [sid, s] of series) if (sid === hint.sid) s.revoked = true;
     if (!web || !web.postLogoutUris.includes(to)) return html(200, '<p id="logged-out">ログアウトしました（偽物の larubot）</p>');
     const state = url.searchParams.get('state');
     return redirect(state ? `${to}?${new URLSearchParams({ state })}` : to);

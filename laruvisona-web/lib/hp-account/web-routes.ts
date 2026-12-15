@@ -23,7 +23,7 @@ import { postgrestSessionStore, sessionCookieOptions, webLoginConfig, webRefresh
 
 const CID_RE = /^[A-Za-z0-9_-]{1,200}$/;
 // larubot から戻ってきたときの、画面に渡してよい理由（それ以外は login_failed にまとめる）
-const SHOWN_ERRORS = new Set(['access_denied', 'login_required', 'state', 'expired', 'login_failed', 'unavailable']);
+const SHOWN_ERRORS = new Set(['access_denied', 'login_required', 'state', 'issuer', 'expired', 'login_failed', 'unavailable']);
 
 type Ready = { ok: true; cfg: WebLoginConfig } | { ok: false; response: Response };
 function ready(): Ready {
@@ -83,6 +83,8 @@ export async function loginCallback(req: Request): Promise<Response> {
   const state = url.searchParams.get('state') ?? '';
   if (!tx || typeof tx.state !== 'string' || !timingSafeEqualStr(tx.state, state)) return finish(toLogin(cfg, 'state'));
   if (Date.now() - tx.t > TX_MAX_AGE_S * 1000) return finish(toLogin(cfg, 'expired'));
+  // 戻りの発行元（RFC 9207）。larubot は戻りに iss を付ける（larubot 側の 8 回目の 4-3）。無い・違うときは受けない（別の発行元との取り違えを止める）
+  if (url.searchParams.get('iss') !== cfg.ep.issuer) return finish(toLogin(cfg, 'issuer'));
   const error = url.searchParams.get('error');
   if (error) return finish(toLogin(cfg, error));
   const code = url.searchParams.get('code');

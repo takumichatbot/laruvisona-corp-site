@@ -60,6 +60,8 @@ tools/isolated/v2/isolated-v2.sh seed-app             # アプリの通しの見
 
 2026-12-15（5 回目）：つなぎ替え 3・4 の API を足した（ステップ配信・メール配信の一時停止・AI〔会社の契約で使え、回数は使う人ごと〕・CRM の返信・サイトの会員の削除〔admin だけ〕など 9 つ）。公開の回数の上限の鍵（`PUBLIC_RATE_LIMIT_SECRET`）も、この置き場所の中で作って渡すようにした。api は 25 通過、web は 10 通過（ふつう・Render 似）。1 回だけ、Next の開発サーバーが途中から一部の URL に 404（HTML）を返したことがある（原因は未確認。流し直すと通った）。
 
+2026-12-15（6 回目）：larubot 側の 8 回目の返事に合わせた。偽物の larubot のアプリの認証の API を返事の形にした（送る項目は返事のとおりだけ・ログインの失敗は 401・ロックは 429 の locked と retry_after・エラーに error_description・再設定は password・削除の説明は deletes／leaves／timing／confirm_word／requires・メールの確認がまだの人は otp_method: email・リカバリーコード）。Web のログインの戻りに iss（RFC 9207）を付け、ログアウトは id_token_hint を確かめる（無い・読めないときは「ログアウトしますか？」で止まる）。HP は戻りの iss が無い・違えば受けない（web に 1 つ足した）。selftest は 2 通りとも通過、api 28・web 11 通過（ふつう・Render 似）。サイトを作る見本（web・seed-app）と同じ DB で check を流すと、RLS の件数の確かめが合わなくなる（check は setup のすぐあとに流す）。
+
 ## アプリのコード（HP サービス）とのつながり
 
 - `lib/hp-account`：つなぎ替えの切り替え（`LARUHP_ACCOUNTS=larubot`）と、API の「だれが・どの会社として・どの DB に」（hpContext・siteOwner・権限・会社の契約）

@@ -153,6 +153,20 @@ await check('戻りの誤り：ログインの途中の印（state）が合わ�
   assert(!(await sessionCookie())?.value, 'cookie が付いた');
 });
 
+await check('戻りの発行元：state が合っていても、iss が無い・違えば受けない（RFC 9207）', async () => {
+  for (const iss of [null, 'https://evil.example']) {
+    const start = await req.get(`${API}/api/laru/auth/login?next=/laruHP/dashboard`, { maxRedirects: 0 });
+    eq(start.status(), 302, 'ログインの始まり');
+    const state = new URL(start.headers().location).searchParams.get('state');
+    const q = new URLSearchParams({ code: 'x', state });
+    if (iss) q.set('iss', iss);
+    const r = await req.get(`${API}/api/laru/auth/callback?${q}`, { maxRedirects: 0 });
+    eq(r.status(), 303, `状態（iss=${iss}）`);
+    assert((r.headers().location || '').includes('laru_error=issuer'), `戻し先 ${r.headers().location}`);
+    assert(!(await sessionCookie())?.value, 'cookie が付いた');
+  }
+});
+
 await browser.close();
 console.log(`== Web のログイン（laru-hp-web）：${okCount} 通過／${failures.length} 失敗`);
 process.exit(failures.length ? 1 : 0);
