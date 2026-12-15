@@ -28,7 +28,7 @@ import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './
 import { pushAfterLogin, pushBeforeLogout, pushEnable, pushStatus, onPushTap } from './push';
 import { CONFIG } from './config';
 import { appStore } from './store';
-import { h, icon, mark, todayLabel, sameDay, hm } from './ui';
+import { h, icon, logo, todayLabel, sameDay, hm } from './ui';
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
@@ -89,7 +89,7 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
   const right = o.self ? null : account ? topAction() : (o.tab ? topAction() : null);
   const header = o.home
     ? h('header', { class: 'bar home-bar' },
-      h('div', { class: 'brand' }, mark(26), h('span', { class: 'wordmark', text: 'LARU' })),
+      h('div', { class: 'brand' }, logo(26)),
       right)
     : h('header', { class: `bar${o.tab ? '' : ' compact'}` },
       h('div', { class: 'bar-title' },
@@ -170,8 +170,7 @@ function loginScreen(message = '') {
     bubbles,
     h('main', { class: 'login-body' },
       h('div', { class: 'login-hero' },
-        mark(88, { bob: true }),
-        h('h1', { class: 'wordmark-xl', text: 'LARU' }),
+        h('h1', { class: 'login-logo' }, logo(76, { bob: true })),
         h('p', { class: 'login-tagline', text: '電話・チャット・HP・SEO を、ひとつに。' })),
       message ? note(message, 'warn', 'login-message') : null,
       form,

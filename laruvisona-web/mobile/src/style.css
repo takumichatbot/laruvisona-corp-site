@@ -74,7 +74,7 @@ html, body { margin: 0; background: var(--bg); color: var(--ink);
 .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: var(--accent); }
 .home-bar { align-items: center; }
 .brand { display: flex; align-items: center; gap: 10px; }
-.wordmark { font-weight: 800; font-size: 21px; letter-spacing: 0.12em; }
+.brand .logo { display: block; color: var(--ink); }
 .avatar { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 22px; border: 0; cursor: pointer;
   background: linear-gradient(140deg, #0EA5E9, #BAE6FD); color: #04101C; font-weight: 800; font-size: 16px; }
 .pill-button { min-height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-weight: 700; font-size: 14px; cursor: pointer; }
@@ -233,8 +233,8 @@ button.primary.danger { background: var(--danger); color: var(--danger-ink); }
 .login-body { position: relative; z-index: 1; min-height: 100vh; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px;
   padding: calc(env(safe-area-inset-top) + 24px) calc(env(safe-area-inset-right) + 28px) calc(env(safe-area-inset-bottom) + 28px) calc(env(safe-area-inset-left) + 28px); }
 .login-hero { flex: 1; min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
-.login-hero .mark { filter: drop-shadow(0 10px 24px rgba(14, 165, 233, 0.32)); }
-.wordmark-xl { margin: 0; font-size: 44px; line-height: 1; font-weight: 800; letter-spacing: 0.16em; padding-left: 0.16em; }
+.login-logo { margin: 0; line-height: 0; }
+.login-logo .logo { display: block; width: min(282px, 100%); height: auto; color: var(--ink); filter: drop-shadow(0 10px 24px rgba(14, 165, 233, 0.32)); }
 .login-tagline { margin: 0; font-size: 14px; color: var(--text-2); letter-spacing: 0.04em; text-align: center; }
 .login-form { display: flex; flex-direction: column; }
 .login-form label { margin-top: 12px; }
