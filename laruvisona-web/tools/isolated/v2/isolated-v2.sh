@@ -213,6 +213,8 @@ api_start() {
     # Supabase は使わない（誰も待ち受けていない番号）
     export NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:9" NEXT_PUBLIC_SUPABASE_ANON_KEY=v2-unused SUPABASE_SERVICE_ROLE_KEY=v2-unused
     export NEXT_PUBLIC_APP_URL="http://127.0.0.1:$API_PORT" NEXT_TELEMETRY_DISABLED=1
+    # 運営（/api/laru/server-check などの運営だけの API）。見本の人 u509 だけ（ほかの確かめでは使わない）
+    export ADMIN_EMAIL=u509@example.com NEXT_PUBLIC_ADMIN_EMAIL=u509@example.com
     # アプリ（iOS シミュレーターは 127.0.0.1、Android エミュレーターは 10.0.2.2 で Mac に届く）とブラウザでの確かめ（:4180）から受ける
     export LARUHP_APP_API_HOSTS="127.0.0.1:$API_PORT,10.0.2.2:$API_PORT,localhost:$API_PORT"
     export LARUHP_APP_ORIGINS="${LARUHP_APP_ORIGINS:-http://127.0.0.1:4180}"

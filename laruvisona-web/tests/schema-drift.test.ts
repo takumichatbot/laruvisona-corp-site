@@ -36,13 +36,15 @@ const IGNORED_TABLES = new Set([
 const NEWDB_ONLY_TABLES = new Map([
   ['laruhp_company_plans', 'lib/hp-account/plan.ts'],
   ['laruhp_web_sessions', 'lib/hp-account/web-login.ts'],
+  ['laruhp_security_events', 'app/api/laru/server-check/route.ts'],
 ]);
 const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
 /**
  * LARU アカウントの形のときだけ動き、新しい DB にしかつながないファイル（今の本番の写しではなく newdb_schema.sql と突き合わせる）。
  * lib/db/laru-service-client.ts … 持ち主のメール（profiles.email。新しい DB で足した列）を読む
+ * app/api/laru/server-check/route.ts … 新しい DB に届くかを、larubot からの知らせの控えの件数で見る
  */
-const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts']);
+const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru/server-check/route.ts']);
 const newdbColumns = (table: string) => {
   const m = newdbSchema.match(new RegExp(`CREATE TABLE public\\.${table} \\(([\\s\\S]*?)\\n\\);`));
   return m ? [...m[1].matchAll(/^\s{4}([a-z_0-9]+) /gm)].map((x) => x[1]) : [];

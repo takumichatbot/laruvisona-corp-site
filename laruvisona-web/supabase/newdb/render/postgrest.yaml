@@ -1,0 +1,28 @@
+# LARU HP（株式会社LaruVisona）：新しい DB（Render Postgres・laru-hp-db）へつなぐ PostgREST。2026-12-16
+#
+# Render の Blueprint。置くのは PostgREST の private service だけ（外からは届かない。HP のサービスの中からだけ使う）。
+# HP のサービス（laruvisona-corp-site）と DB（laru-hp-db）は、ここでは扱わない（別に作ってある）。
+#
+# - 設定は隔離環境 v2（tools/isolated/v2/isolated-v2.sh の pgrst.conf）と同じ。
+#   db-anon-role は置かない：トークンの無い要求は 401（HP サービスの内部トークンだけを受け付ける）。
+# - 秘密の値（PGRST_DB_URI＝authenticator のパスワード入り・PGRST_JWT_SECRET）は、ここに書かない。
+#   supabase/newdb/render/setup.mjs が Render の API で直接入れる（画面・ログに出さない）。
+# - Blueprint の自動の同期は使わない（autoSync を切って作る）。
+services:
+  - type: pserv
+    name: laru-hp-postgrest
+    runtime: image
+    image:
+      url: docker.io/postgrest/postgrest:v12.2.3
+    plan: starter
+    region: singapore
+    numInstances: 1
+    envVars:
+      - key: PGRST_DB_SCHEMAS
+        value: public
+      - key: PGRST_DB_POOL
+        value: "5"
+      - key: PGRST_JWT_AUD
+        value: laru-hp-internal
+      - key: PGRST_SERVER_PORT
+        value: "3000"

@@ -412,5 +412,23 @@ await check('会社の削除の知らせのあと、その会社のトークン�
   eq(rows.length, 0, 'サイトが消えていない');
 });
 
+await check('サーバーの名乗りの確かめ（/api/laru/server-check）：運営だけ・同じサイトからだけ。新しい DB に届く。偽物の larubot は laru-hp-server を知らないので 502（トークンは出さない）', async () => {
+  // 運営は isolated-v2.sh の api で ADMIN_EMAIL にした u509（ほかの確かめでは使わない人）
+  const admin = { uid: 509, cid: undefined, perm: undefined };
+  await rpc('laruhp_ensure_profile', { p_id: subFor(admin.uid), p_larubot_user_id: admin.uid, p_email: `u${admin.uid}@example.com`, p_company_public_id: null });
+  const origin = { Origin: new URL(API).origin };
+  eq((await api('/api/laru/server-check', { who: P.admin, method: 'POST', headers: origin })).status, 403, '運営でない会社の admin');
+  eq((await api('/api/laru/server-check', { who: admin, method: 'POST' })).status, 403, 'Origin なし');
+  eq((await api('/api/laru/server-check', { who: admin, method: 'POST', headers: { Origin: 'https://evil.example' } })).status, 403, 'ほかのサイトから');
+  const r = await api('/api/laru/server-check', { who: admin, method: 'POST', headers: origin });
+  eq(r.status, 502, '状態');
+  eq(r.json?.ok, false, 'ok');
+  eq(r.json?.db, 'ok', '新しい DB');
+  eq(r.json?.client_id, 'laru-hp-server', 'client_id');
+  eq(r.json?.kid, 'hp-v2-1', 'kid');
+  eq(r.json?.error, 'invalid_client', '理由');
+  assert(!/eyJ/.test(r.text), 'トークンらしい値が答えに出た');
+});
+
 console.log(`== API（LARU アカウントの形）：${okCount} 通過／${failures.length} 失敗`);
 process.exit(failures.length ? 1 : 0);

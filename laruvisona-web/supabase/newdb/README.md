@@ -97,6 +97,21 @@ HP サービスをつなぎ替えるときにすること（コードはまだ�
 - 役割を作る権限（CREATEROLE）と、拡張 btree_gist が使えるかも未確認。
 - `authenticator` のパスワードは配備のときに決める（SQL には書かない）。
 
+### 本番の置き方（2026-12-16）
+
+- DB：Render Postgres `laru-hp-db`（singapore・basic_256mb・PostgreSQL 17）。外からの接続の許可は空（Render の内側からだけ）。
+- PostgREST：`render/postgrest.yaml`（Render の Blueprint。private service `laru-hp-postgrest`・postgrest v12.2.3・starter・singapore）。
+  設定は隔離環境 v2 と同じ（db-anon-role なし＝トークンの無い要求は 401）。秘密の値はここに書かない。
+- 秘密の値と SQL：`render/setup.mjs`（Mac で流す。Render の API キーは端末に貼る）。
+  1. DB の接続情報を Render から読む（メモリにだけ置く）
+  2. この Mac の IP（/32）だけを一時的に許す（終わったら・途中で止まっても、元の空に戻す）
+  3. `00_bootstrap.sql` → `newdb_schema.sql` → `99_default_privileges.sql` →（BYPASSRLS が無ければ）`98_render_owner.sql`。当たっている所は飛ばす
+  4. `95_checks.sql` の A〜C（読むだけ）で確かめる
+  5. `authenticator` のパスワード（DB には SCRAM の形で渡す）・内部トークンの鍵を作り、PostgREST（`PGRST_DB_URI`・`PGRST_JWT_SECRET`）に入れて配備し、DB につながるまで待つ
+  6. HP のサービスに `LARUBOT_ISSUER`・`LARUHP_PGRST_URL`・`LARUHP_PGRST_JWT_SECRET`・`LARU_HP_PRIVATE_JWKS`・`LARU_HP_SESSION_KEY` を置く（配備しない。`LARUHP_ACCOUNTS` は置かない＝今の Supabase の形のまま）
+  - 秘密の値は画面・ログ・ファイルに出さない。HP の今の環境変数の値は読まない。
+  - 試し：`tools/isolated/render-setup/check.sh`（偽物の Render API・Render と同じ形の PostgreSQL・PostgREST で 4 場面。キー違い・初回・流し直し・途中で止まる）
+
 ## 未確認
 
 - 本番の列の型・既定値・制約（本番の dump が取れたら、`newdb_schema.sql` と突き合わせる）
