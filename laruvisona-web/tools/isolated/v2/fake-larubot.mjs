@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 偽物の larubot（隔離環境 v2 の、larubot のログインの代わり）。
 //
-// 本物の larubot と同じく、ES256 の公開鍵（JWKS）を出すだけ。ログインの画面は持たない。
+// ES256 の公開鍵（JWKS）と、アプリ用の認証の API・トークンの URL（fake-larubot-auth.mjs）を出す。ログインの画面（Web）は持たない。
 // 試験のためのトークンは、手元の秘密の鍵でこのコマンドが作る（サーバーは秘密の鍵を外に出さない）。
 //
 //   node fake-larubot.mjs keygen --state <dir>                 … 鍵を作る（<dir>/larubot-es256.pem・larubot-jwks.json）
@@ -18,7 +18,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { signES256 } from './jwt.mjs';
-import { larubotSub, LARUBOT_SUB_NAMESPACE } from './token-bridge.mjs';
+import { larubotSub, LARUBOT_SUB_NAMESPACE, createLarubotVerifier } from './token-bridge.mjs';
+import { createAuthServer } from './fake-larubot-auth.mjs';
 
 export const DEFAULTS = {
   port: Number(process.env.FAKE_LARUBOT_PORT || 9810),
@@ -109,11 +110,26 @@ export function mintSecurityEvent(state, o) {
 
 export function serve(state, port) {
   const issuer = `http://127.0.0.1:${port}`;
-  const server = http.createServer((req, res) => {
-    const send = (code, body) => {
-      res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'max-age=300' });
+  const verifyAccess = createLarubotVerifier({
+    jwksUrl: 'file', issuer, audience: 'larubot', subNamespace: DEFAULTS.subNamespace,
+    fetchImpl: async () => new Response(fs.readFileSync(files(state).jwks, 'utf8'), { status: 200, headers: { 'cache-control': 'no-store' } }),
+  });
+  const auth = createAuthServer({ issuer, loadKeys: () => loadKeys(state), verifyAccess });
+  const server = http.createServer(async (req, res) => {
+    const send = (code, body, cache = 'max-age=300') => {
+      if (body === null) { res.writeHead(code, { 'cache-control': 'no-store' }); return res.end(); }
+      res.writeHead(code, { 'content-type': 'application/json', 'cache-control': cache });
       res.end(JSON.stringify(body));
     };
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const raw = Buffer.concat(chunks).toString('utf8');
+    try {
+      const r = await auth.handle(req, raw);
+      if (r) return send(r[0], r[1], 'no-store');
+    } catch (e) {
+      return send(500, { error: 'server_error', error_description: String(e?.message || e) }, 'no-store');
+    }
     if (req.method !== 'GET') return send(405, { error: 'method_not_allowed' });
     if (req.url === '/.well-known/jwks.json') {
       // 毎回ファイルから読む（鍵の入れ替えの試験ができるように）
@@ -124,9 +140,11 @@ export function serve(state, port) {
         issuer,
         jwks_uri: `${issuer}/.well-known/jwks.json`,
         id_token_signing_alg_values_supported: ['ES256'],
-        // 偽物なのでログインの画面は無い。本物の larubot の認可の入口は別に決まる
+        // Web のログインの画面は無い（アプリ用の認証の API とトークンの URL だけ）
         authorization_endpoint: `${issuer}/not-available`,
-        token_endpoint: `${issuer}/not-available`,
+        token_endpoint: `${issuer}/oauth/token`,
+        revocation_endpoint: `${issuer}/oauth/revoke`,
+        code_challenge_methods_supported: ['S256'],
       });
     }
     return send(404, { error: 'not_found' });

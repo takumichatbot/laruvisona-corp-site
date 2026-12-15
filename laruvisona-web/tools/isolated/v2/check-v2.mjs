@@ -362,6 +362,131 @@ await check('会社の取り違え：画面を描いたときの会社とトー�
   eq(companyMismatch(null, 'cmp_a'), true, '画面の会社が無い');
 });
 
+// ── 3c. アプリ用の認証の API（見本。HP 側の「7 回目への答えの追加」の 1 章・larubot 側 7 回目の 2-5・2-6） ──────
+{
+  const crypto = await import('node:crypto');
+  const pkce = () => { const v = crypto.randomBytes(32).toString('base64url'); return { v, c: crypto.createHash('sha256').update(v).digest('base64url') }; };
+  const api = async (p, { method = 'POST', body, bearer } = {}) => {
+    const r = await fetch(`${LARUBOT}${p}`, { method, headers: { 'content-type': 'application/json', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await r.text();
+    return { status: r.status, json: text ? JSON.parse(text) : null };
+  };
+  const tokenEp = async (form) => {
+    const r = await fetch(`${LARUBOT}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: 'laru-hp-app', ...form }) });
+    return { status: r.status, json: await r.json() };
+  };
+  const loginAs = async (email, password, extra = {}) => {
+    const p = pkce();
+    const r = await api('/api/app/v1/auth/login', { body: { email, password, code_challenge: p.c, code_challenge_method: 'S256', ...extra } });
+    return { ...r, p };
+  };
+  const exchange = (code, verifier) => tokenEp({ grant_type: 'authorization_code', code, code_verifier: verifier });
+  await api('/__test/reset');
+  const verify = createLarubotVerifier(verifierOpts); // 鍵の入れ替えの試験のあとなので、控えを持たない新しいもの
+
+  let session; // { access, refresh }
+  await check('アプリのログイン：メールとパスワード → コード → PKCE で交換。HP の API がそのまま受けるトークンが出る', async () => {
+    const r = await loginAs('owner@example.com', 'Passw0rd-101');
+    eq(r.status, 200, '答え');
+    assert(r.json.authorization_code, 'コードが無い');
+    const bad = await exchange(r.json.authorization_code, pkce().v);
+    eq(bad.status, 400, '違う code_verifier');
+    const again = await loginAs('owner@example.com', 'Passw0rd-101');
+    const t = await exchange(again.json.authorization_code, again.p.v);
+    eq(t.status, 200, '交換');
+    const who = await verify(t.json.access_token);
+    eq(who.lbUid, 101, 'lb_uid');
+    eq(who.companyPublicId, 'cmp_test', '最初の会社');
+    eq(who.perm, 'admin', 'perm');
+    eq((await exchange(again.json.authorization_code, again.p.v)).status, 400, 'コードの 2 回目');
+    eq((await tokenEp({ grant_type: 'refresh_token', refresh_token: t.json.refresh_token })).json.error, 'invalid_grant', 'コードの 2 回目で、そのコードのログインも取り消す');
+    const fresh = await loginAs('owner@example.com', 'Passw0rd-101');
+    const t2 = await exchange(fresh.json.authorization_code, fresh.p.v);
+    session = { access: t2.json.access_token, refresh: t2.json.refresh_token };
+  });
+  await check('アプリのログイン：パスワード違いはメールのある・なしを出さない。5 回で止める', async () => {
+    const a = await loginAs('owner@example.com', 'wrong');
+    const b = await loginAs('nobody@example.com', 'wrong');
+    eq(a.status, 400, 'ある人');
+    eq(JSON.stringify(a.json), JSON.stringify(b.json), '答えが同じ');
+    for (let i = 0; i < 5; i++) await loginAs('lock@example.com', 'x');
+    eq((await loginAs('lock@example.com', 'x')).status, 429, '5 回まちがえたあと');
+  });
+  await check('アプリのログイン：二要素の人は確認コードの段を通る', async () => {
+    const r = await loginAs('otp@example.com', 'Passw0rd-102');
+    eq(r.json.next, 'otp', '次の段');
+    eq((await api('/api/app/v1/auth/otp', { body: { auth_session: r.json.auth_session, code: '000000' } })).status, 400, '違うコード');
+    const ok = await api('/api/app/v1/auth/otp', { body: { auth_session: r.json.auth_session, code: '123456' } });
+    eq(ok.status, 200, '正しいコード');
+    eq((await api('/api/app/v1/auth/otp', { body: { auth_session: r.json.auth_session, code: '123456' } })).status, 400, 'セッションの 2 回目');
+    const t = await exchange(ok.json.authorization_code, r.p.v);
+    eq((await verify(t.json.access_token)).lbUid, 102, 'lb_uid');
+  });
+  await check('会社の一覧と切り替え：入っていない会社は invalid_target', async () => {
+    const list = await api('/api/v1/me/companies', { method: 'GET', bearer: session.access });
+    eq(list.json.companies.length, 2, '会社の数');
+    const sw = await tokenEp({ grant_type: 'refresh_token', refresh_token: session.refresh, cid: 'cmp_b' });
+    eq(sw.status, 200, '切り替え');
+    const who = await verify(sw.json.access_token);
+    eq(who.companyPublicId, 'cmp_b', '切り替えた会社');
+    eq(who.perm, 'member', 'その会社の perm');
+    const bad = await tokenEp({ grant_type: 'refresh_token', refresh_token: sw.json.refresh_token, cid: 'cmp_nope' });
+    eq(bad.json.error, 'invalid_target', '入っていない会社');
+    session = { access: sw.json.access_token, refresh: sw.json.refresh_token };
+  });
+  await check('更新の入れ替え：直前の更新トークンは 30 秒だけ受ける。そのあと使われたら系列ごと取り消す', async () => {
+    const t1 = await tokenEp({ grant_type: 'refresh_token', refresh_token: session.refresh });
+    eq(t1.status, 200, '1 回目');
+    const retry = await tokenEp({ grant_type: 'refresh_token', refresh_token: session.refresh });
+    eq(retry.status, 200, '猶予の中の送り直し');
+    await api('/__test/clock', { body: { advance_ms: 31_000 } });
+    const stolen = await tokenEp({ grant_type: 'refresh_token', refresh_token: session.refresh });
+    eq(stolen.json.error, 'invalid_grant', '猶予のあとの古いトークン');
+    eq((await tokenEp({ grant_type: 'refresh_token', refresh_token: retry.json.refresh_token })).json.error, 'invalid_grant', '系列ごと取り消し');
+  });
+  await check('ログアウト：取り消すと、その系列の更新は通らない', async () => {
+    const r = await loginAs('owner@example.com', 'Passw0rd-101');
+    const t = await exchange(r.json.authorization_code, r.p.v);
+    const rv = await fetch(`${LARUBOT}/oauth/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: t.json.refresh_token, token_type_hint: 'refresh_token', client_id: 'laru-hp-app' }) });
+    eq(rv.status, 200, '取り消し');
+    eq((await tokenEp({ grant_type: 'refresh_token', refresh_token: t.json.refresh_token })).json.error, 'invalid_grant', '取り消したあと');
+  });
+  await check('新規登録：メールの確認コードのあと、アカウントと会社ができてログインした状態になる', async () => {
+    const p = pkce();
+    const s = await api('/api/app/v1/auth/signup', { body: { email: 'new@example.com', password: 'Passw0rd-new', name: '新規 一郎', company_name: '新しい会社', terms_version: '2026-12', code_challenge: p.c, code_challenge_method: 'S256' } });
+    eq(s.json.next, 'email_code', '次の段');
+    const { code } = (await api('/__test/codes?email=new@example.com', { method: 'GET' })).json;
+    const v = await api('/api/app/v1/auth/signup/verify', { body: { auth_session: s.json.auth_session, code } });
+    eq(v.status, 200, '確かめ');
+    const t = await exchange(v.json.authorization_code, p.v);
+    const who = await verify(t.json.access_token);
+    eq(who.perm, 'admin', '作った会社の admin');
+    assert(/^cmp_/.test(who.companyPublicId), '会社がある');
+  });
+  await check('パスワードの再設定：確認コードで変え、それまでのログインは取り消す。メールのある・なしを出さない', async () => {
+    eq((await api('/api/app/v1/auth/password/forgot', { body: { email: 'nobody@example.com' } })).status, 202, '無い人');
+    const r = await loginAs('owner@example.com', 'Passw0rd-101');
+    const t = await exchange(r.json.authorization_code, r.p.v);
+    eq((await api('/api/app/v1/auth/password/forgot', { body: { email: 'owner@example.com' } })).status, 202, 'ある人');
+    const { code } = (await api('/__test/codes?email=owner@example.com', { method: 'GET' })).json;
+    eq((await api('/api/app/v1/auth/password/reset', { body: { email: 'owner@example.com', code, new_password: 'Passw0rd-101b' } })).status, 204, '再設定');
+    eq((await tokenEp({ grant_type: 'refresh_token', refresh_token: t.json.refresh_token })).json.error, 'invalid_grant', '前のログイン');
+    eq((await loginAs('owner@example.com', 'Passw0rd-101b')).status, 200, '新しいパスワード');
+  });
+  await check('アカウントの削除：消えるものを見せ、パスワードと「削除します」で消す。ログインは取り消す', async () => {
+    const r = await loginAs('owner@example.com', 'Passw0rd-101b');
+    const t = await exchange(r.json.authorization_code, r.p.v);
+    const pv = await api('/api/app/v1/account/deletion-preview', { method: 'GET', bearer: t.json.access_token });
+    eq(pv.json.owned_companies.map((c) => c.cid).join(','), 'cmp_test', '所有する会社');
+    eq(pv.json.member_companies.map((c) => c.cid).join(','), 'cmp_b', '外れるだけの会社');
+    eq((await api('/api/app/v1/account/delete', { body: { password: 'Passw0rd-101b' }, bearer: t.json.access_token })).status, 400, '「削除します」が無い');
+    eq((await api('/api/app/v1/account/delete', { body: { password: 'Passw0rd-101b', confirm: '削除します' }, bearer: t.json.access_token })).status, 204, '削除');
+    eq((await tokenEp({ grant_type: 'refresh_token', refresh_token: t.json.refresh_token })).json.error, 'invalid_grant', '削除のあと');
+    eq((await loginAs('owner@example.com', 'Passw0rd-101b')).status, 400, 'もうログインできない');
+  });
+  await api('/__test/reset');
+}
+
 // ── 4. S3 の代わり ──────────────────────────────────────────────────────────────
 const cfg = loadConfig(STATE);
 const keyOf = (label) => {
