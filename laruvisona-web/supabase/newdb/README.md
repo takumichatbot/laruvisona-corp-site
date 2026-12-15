@@ -112,3 +112,4 @@ HP サービスをつなぎ替えるときにすること（コードはまだ�
 - 書き込みのときの会社の取り違え（画面の cid とトークンの cid が違えば 409）：決まりは `lib/laru-auth/company.ts`。各 API に入れるのはつなぎ替えのとき。
 - `site_members`（会話を見るだけの招待）は、会社の readonly と重なる。残すかは、つなぎ替えのときに決める。
 - 運営の中継（`/api/bridge`）の表（`ai_*`・`watcher_*`）は、別のサービスに分けるときに外す。
+- 段階 1 のログイン（larubot 側の 7 回目の返事）：HP の鍵と公開鍵（`lib/laru-auth/hp-keys.ts`・`/api/laru/jwks`）、larubot につなぐ道具（`lib/laru-auth/oauth-client.ts`）、サーバー同士の API（`lib/laru-auth/hp-server-client.ts`）は作った。つなぎ替えのときに、HP のサービスの環境変数 `LARU_HP_PRIVATE_JWKS`（秘密鍵。値はログに出さない）を置く。Web のログイン（`/api/laru/auth/*`）とアプリのネイティブのログインは、これから作る。HP の API が受けるのは `typ=at+jwt` のアクセストークンだけ。

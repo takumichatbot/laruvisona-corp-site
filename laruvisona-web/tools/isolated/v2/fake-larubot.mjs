@@ -89,7 +89,7 @@ export function mintToken(state, o) {
     jti: crypto.randomUUID(),
     ...(o.extra || {}),
   };
-  return signES256(payload, privateKey, o.kid || kid);
+  return signES256(payload, privateKey, o.kid || kid, { typ: o.typ || 'at+jwt' });
 }
 
 // 知らせ（Security Event Token）。larubot が HP の受け口へ送るもの。type は events のキー、body はその中身

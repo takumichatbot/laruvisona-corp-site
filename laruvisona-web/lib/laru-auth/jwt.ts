@@ -42,8 +42,8 @@ export function signHS256(payload: Record<string, unknown>, secret: string): str
 }
 
 // 試験で使う（larubot の代わりに ES256 で署名する）
-export function signES256(payload: Record<string, unknown>, privateKey: crypto.KeyObject, kid: string): string {
-  const input = `${b64uJson({ alg: 'ES256', typ: 'JWT', kid })}.${b64uJson(payload)}`;
+export function signES256(payload: Record<string, unknown>, privateKey: crypto.KeyObject, kid: string, typ = 'JWT'): string {
+  const input = `${b64uJson({ alg: 'ES256', typ, kid })}.${b64uJson(payload)}`;
   return `${input}.${b64u(crypto.sign('sha256', Buffer.from(input), { key: privateKey, dsaEncoding: 'ieee-p1363' }))}`;
 }
 

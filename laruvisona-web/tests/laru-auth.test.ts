@@ -34,7 +34,7 @@ function setup(opts: { cacheControl?: string } = {}) {
       email: 'a@example.com', email_verified: true, iat: now, exp: now + 900, ...extra,
     };
   };
-  const token = (lbUid: number, extra: Record<string, unknown> = {}, key = k1) => signES256(claims(lbUid, extra), key.privateKey, key.jwk.kid);
+  const token = (lbUid: number, extra: Record<string, unknown> = {}, key = k1) => signES256(claims(lbUid, extra), key.privateKey, key.jwk.kid, 'at+jwt');
   return { verify, token, claims, k1, jwks, fetches: () => jwksFetches, advance: (ms: number) => { clock += ms; } };
 }
 

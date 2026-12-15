@@ -119,8 +119,8 @@ export function createLarubotVerifier(config: LarubotVerifierConfig) {
 
   return async function verifyLarubotToken(token: string): Promise<LarubotIdentity> {
     const { header, payload } = await verifySignature(token);
-    // larubot からの知らせ（typ が secevent+jwt）を、ログインのトークンとしては受けない
-    if (String(header.typ ?? '').toLowerCase().replace(/^application\//, '') === 'secevent+jwt') throw new Error('jwt_type_invalid');
+    // アクセストークン（typ が at+jwt・RFC 9068）だけを受ける。ID トークン（JWT）と知らせ（secevent+jwt）は受けない（7 回目の返事の 2-5）
+    if (String(header.typ ?? '').toLowerCase().replace(/^application\//, '') !== 'at+jwt') throw new Error('jwt_type_invalid');
     const t = Math.floor(now() / 1000);
     if (payload.iss !== config.issuer) throw new Error('jwt_issuer_invalid');
     const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];

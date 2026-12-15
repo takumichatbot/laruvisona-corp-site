@@ -105,6 +105,7 @@ await check('larubot のトークン：知らない鍵（kid）を止める', as
   const { privateKey } = loadKeys(STATE);
   await rejects(signES256(payloadOf(tokenFor(101)), privateKey, 'unknown-kid'), 'jwt_kid_unknown');
 });
+await check('larubot のトークン：typ が at+jwt でないもの（ID トークンの形）を止める', () => rejects(tokenFor(101, { typ: 'JWT' }), 'jwt_type_invalid'));
 await check('larubot の鍵の入れ替え：新しい鍵のトークンも、入れ替え前に出たトークンも通る', async () => {
   const before = tokenFor(101);
   rotate(STATE);

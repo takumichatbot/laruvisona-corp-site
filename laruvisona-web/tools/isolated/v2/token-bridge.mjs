@@ -68,8 +68,8 @@ export function createLarubotVerifier({ jwksUrl, issuer, audience = HP_AUDIENCE,
   const verifySignature = keys ?? createLarubotKeys({ jwksUrl, fetchImpl, now });
   return async function verify(token) {
     const { header, payload } = await verifySignature(token);
-    // 知らせ（typ が secevent+jwt）を、ログインのトークンとしては受けない
-    if (String(header.typ ?? '').toLowerCase().replace(/^application\//, '') === 'secevent+jwt') throw new Error('jwt_type_invalid');
+    // アクセストークン（typ が at+jwt）だけを受ける。ID トークン（JWT）と知らせ（secevent+jwt）は受けない
+    if (String(header.typ ?? '').toLowerCase().replace(/^application\//, '') !== 'at+jwt') throw new Error('jwt_type_invalid');
     const t = Math.floor(now() / 1000);
     if (payload.iss !== issuer) throw new Error('jwt_issuer_invalid');
     const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
