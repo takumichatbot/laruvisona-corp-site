@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict WNJONlIFlqvADg9uf7WnQbIc31ykAXlM5Lx8kMKMFz92hzaIUcam785wF9d84hd
+\restrict bbZDUa7NKWdLolWRqFhclL6geUJXpTEnL06juPgCH6gU38jSJD9pFh60W2C4mnL
 
 
 SET statement_timeout = 0;
@@ -36,6 +36,18 @@ CREATE SCHEMA IF NOT EXISTS public;
 
 
 --
+-- Name: cid(); Type: FUNCTION; Schema: auth; Owner: -
+--
+
+CREATE FUNCTION auth.cid() RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $$
+  select nullif(auth.jwt() ->> 'cid', '')
+$$;
+
+
+--
 -- Name: jwt(); Type: FUNCTION; Schema: auth; Owner: -
 --
 
@@ -44,6 +56,20 @@ CREATE FUNCTION auth.jwt() RETURNS jsonb
     SET search_path TO ''
     AS $$
   select coalesce(nullif(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
+$$;
+
+
+--
+-- Name: perm(); Type: FUNCTION; Schema: auth; Owner: -
+--
+
+CREATE FUNCTION auth.perm() RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $$
+  select case when auth.uid() is not null and auth.cid() is not null
+               and (auth.jwt() ->> 'perm') in ('admin', 'member', 'readonly')
+              then auth.jwt() ->> 'perm' end
 $$;
 
 
@@ -422,10 +448,10 @@ end $$;
 
 
 --
--- Name: hp_schedule_change(uuid, uuid, text, uuid, text, timestamp with time zone, text, integer); Type: FUNCTION; Schema: public; Owner: -
+-- Name: hp_schedule_change(uuid, uuid, text, text, text, timestamp with time zone, text, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_owner uuid, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer) RETURNS jsonb
+CREATE FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -433,7 +459,7 @@ declare a hp_appointments; slot record; c jsonb;
 begin
  perform 1 from sites where id=p_site for update;
  select * into a from hp_appointments where site_id=p_site and id=p_id for update;
- if not found or not (coalesce(a.token_hash=p_token_hash,false) or exists(select 1 from sites where id=p_site and user_id=p_owner)) then raise exception 'not_found'; end if;
+ if not found or not (coalesce(a.token_hash=p_token_hash,false) or exists(select 1 from sites where id=p_site and company_public_id=p_company)) then raise exception 'not_found'; end if;
  if p_action='lookup' then return to_jsonb(a)-'token_hash'-'request_hash'-'client_key'; end if;
  if p_action not in ('cancel','reschedule') then raise exception 'invalid_action'; end if;
  if a.revision<>p_revision then raise exception 'booking_conflict'; end if;
@@ -441,7 +467,7 @@ begin
  if a.status='pending_payment' then raise exception 'payment_pending'; end if;
  if a.payment_status in ('refund_pending','review') then raise exception 'refund_in_progress'; end if;
  select config into c from hp_booking_calendars where site_id=p_site;
- if not exists(select 1 from sites where id=p_site and user_id=p_owner) and a.starts_at<=now()+make_interval(hours=>coalesce((c->>'cancelHours')::integer,24)) then raise exception 'change_closed'; end if;
+ if not exists(select 1 from sites where id=p_site and company_public_id=p_company) and a.starts_at<=now()+make_interval(hours=>coalesce((c->>'cancelHours')::integer,24)) then raise exception 'change_closed'; end if;
  if p_action='reschedule' then
   select * into slot from hp_schedule_slots(p_site,(p_start at time zone 'Asia/Tokyo')::date,a.service_id,nullif(p_staff,''),a.id) s where s.starts_at=p_start limit 1;
   if not found then raise exception 'slot_taken'; end if;
@@ -564,21 +590,21 @@ end $$;
 
 
 --
--- Name: hp_schedule_configure(uuid, uuid, jsonb, bigint); Type: FUNCTION; Schema: public; Owner: -
+-- Name: hp_schedule_configure(uuid, text, jsonb, bigint); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.hp_schedule_configure(p_site uuid, p_owner uuid, p_config jsonb, p_version bigint) RETURNS jsonb
+CREATE FUNCTION public.hp_schedule_configure(p_site uuid, p_company text, p_config jsonb, p_version bigint) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $_$
 declare v bigint; old_active boolean;
 begin
- perform 1 from sites where id=p_site and user_id=p_owner for update;
+ perform 1 from sites where id=p_site and company_public_id=p_company for update;
  if not found then raise exception 'not_found'; end if;
  select version into v from hp_booking_calendars where site_id=p_site;
  if coalesce(v,0)<>p_version then raise exception 'config_conflict'; end if;
  if coalesce(p_config->>'paymentMode','onsite') not in ('onsite','prepay') then raise exception 'invalid_payment_mode'; end if;
- if p_config->>'paymentMode'='prepay' and not exists(select 1 from hp_payment_accounts where user_id=p_owner and account_id is not null and charges_enabled and payouts_enabled) then raise exception 'payment_unavailable'; end if;
+ if p_config->>'paymentMode'='prepay' and not exists(select 1 from hp_payment_accounts where user_id=(select s.user_id from sites s where s.id=p_site) and account_id is not null and charges_enabled and payouts_enabled) then raise exception 'payment_unavailable'; end if;
  -- The API validates the bounded config; legacy appointments must finish before switching engines.
  if (p_config->>'enabled')::boolean and to_regclass('public.hp_reservations') is not null then
   execute 'select exists(select 1 from public.hp_reservations where site_id=$1 and (status=''pending'' or (status=''confirmed'' and slot_datetime>now())))' into old_active using p_site;
@@ -780,10 +806,10 @@ end $_$;
 
 
 --
--- Name: laruhp_create_site(uuid, integer, text, text, text, jsonb, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
+-- Name: laruhp_create_site(text, uuid, integer, text, text, text, jsonb, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.laruhp_create_site(p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb) RETURNS jsonb
+CREATE FUNCTION public.laruhp_create_site(p_company text, p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $_$
@@ -791,7 +817,8 @@ declare
   existing_count integer;
   created public.sites;
 begin
-  if p_user is null or p_limit is null or p_limit<1 or p_limit>999
+  if p_company is null or length(p_company) < 1 or length(p_company) > 200
+     or p_user is null or p_limit is null or p_limit<1 or p_limit>999
      or p_name is null or length(p_name)<1 or length(p_name)>120
      or p_slug is null or p_slug !~ '^[a-z0-9ぁ-ん一-龯]([a-z0-9ぁ-ん一-龯-]{0,58}[a-z0-9ぁ-ん一-龯])?$'
      or p_industry is not null and length(p_industry)>80
@@ -803,14 +830,14 @@ begin
     raise exception 'invalid_site_input';
   end if;
 
-  perform pg_advisory_xact_lock(hashtextextended(p_user::text, 0));
-  select count(*) into existing_count from public.sites where user_id=p_user;
+  perform pg_advisory_xact_lock(hashtextextended('laruhp_create_site:' || p_company, 0));
+  select count(*) into existing_count from public.sites where company_public_id=p_company;
   if existing_count>=p_limit then
     return jsonb_build_object('ok',false,'reason','site_limit','count',existing_count,'limit',p_limit);
   end if;
 
-  insert into public.sites(user_id,name,slug,industry,blocks_json,seo_json,settings_json)
-  values(p_user,p_name,p_slug,p_industry,p_blocks,p_seo,p_settings)
+  insert into public.sites(company_public_id,user_id,name,slug,industry,blocks_json,seo_json,settings_json)
+  values(p_company,p_user,p_name,p_slug,p_industry,p_blocks,p_seo,p_settings)
   returning * into created;
   return jsonb_build_object('ok',true,'site',to_jsonb(created));
 end $_$;
@@ -1348,6 +1375,7 @@ begin
   request_role:=coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'role','');
   if request_role in ('anon','authenticated') and (
     new.user_id is distinct from old.user_id
+    or new.company_public_id is distinct from old.company_public_id
     or new.slug is distinct from old.slug
     or new.published is distinct from old.published
     or new.published_html is distinct from old.published_html
@@ -1360,10 +1388,10 @@ end $$;
 
 
 --
--- Name: laruhp_loyalty_add_stamp(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+-- Name: laruhp_loyalty_add_stamp(uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.laruhp_loyalty_add_stamp(p_card uuid, p_owner uuid) RETURNS jsonb
+CREATE FUNCTION public.laruhp_loyalty_add_stamp(p_card uuid, p_company text) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -1371,7 +1399,7 @@ declare v_card public.loyalty_cards%rowtype;
 begin
   select c.* into v_card
     from public.loyalty_cards c join public.sites s on s.id=c.site_id
-    where c.id=p_card and s.user_id=p_owner
+    where c.id=p_card and s.company_public_id=p_company
     for update of c;
   if not found then raise exception 'card_not_found'; end if;
   if v_card.stamps < v_card.max_stamps then
@@ -1391,10 +1419,10 @@ end $$;
 
 
 --
--- Name: laruhp_loyalty_configure(uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
+-- Name: laruhp_loyalty_configure(uuid, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.laruhp_loyalty_configure(p_site uuid, p_owner uuid, p_config jsonb) RETURNS jsonb
+CREATE FUNCTION public.laruhp_loyalty_configure(p_site uuid, p_company text, p_config jsonb) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -1404,7 +1432,7 @@ begin
      or not (p_config ?& array['maxStamps','reward','cardName']) then
     raise exception 'invalid_config';
   end if;
-  select * into v_site from public.sites where id=p_site and user_id=p_owner for update;
+  select * into v_site from public.sites where id=p_site and company_public_id=p_company for update;
   if not found then raise exception 'site_not_found'; end if;
   update public.sites
     set settings_json=jsonb_set(coalesce(settings_json,'{}'::jsonb),'{loyalty_config}',p_config,true)
@@ -1414,16 +1442,16 @@ end $$;
 
 
 --
--- Name: laruhp_newsletter_set_paused(uuid, uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
+-- Name: laruhp_newsletter_set_paused(uuid, text, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.laruhp_newsletter_set_paused(p_site uuid, p_owner uuid, p_paused boolean) RETURNS jsonb
+CREATE FUNCTION public.laruhp_newsletter_set_paused(p_site uuid, p_company text, p_paused boolean) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
 declare v_site public.sites%rowtype;
 begin
-  select * into v_site from public.sites where id=p_site and user_id=p_owner for update;
+  select * into v_site from public.sites where id=p_site and company_public_id=p_company for update;
   if not found then raise exception 'site_not_found'; end if;
   update public.sites set settings_json=jsonb_set(coalesce(settings_json,'{}'::jsonb),'{newsletter_paused}',to_jsonb(p_paused),true) where id=p_site;
   return jsonb_build_object('ok',true,'paused',p_paused);
@@ -1510,16 +1538,16 @@ $$;
 
 
 --
--- Name: laruhp_sequence_delete(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+-- Name: laruhp_sequence_delete(uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.laruhp_sequence_delete(p_site uuid, p_owner uuid, p_sequence text) RETURNS jsonb
+CREATE FUNCTION public.laruhp_sequence_delete(p_site uuid, p_company text, p_sequence text) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
 begin
   update public.hp_sequences set active=false,deleted_at=now(),updated_at=now()
-  where site_id=p_site and user_id=p_owner and id=p_sequence and deleted_at is null;
+  where site_id=p_site and exists(select 1 from public.sites s where s.id=p_site and s.company_public_id=p_company) and id=p_sequence and deleted_at is null;
   if not found then return jsonb_build_object('ok',false,'reason','not_found'); end if;
   update public.hp_sequence_enrollments set state='cancelled',updated_at=now()
   where site_id=p_site and sequence_id=p_sequence and state='queued';
@@ -1600,16 +1628,16 @@ end $$;
 
 
 --
--- Name: laruhp_sequence_set_active(uuid, uuid, text, boolean); Type: FUNCTION; Schema: public; Owner: -
+-- Name: laruhp_sequence_set_active(uuid, text, text, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.laruhp_sequence_set_active(p_site uuid, p_owner uuid, p_sequence text, p_active boolean) RETURNS jsonb
+CREATE FUNCTION public.laruhp_sequence_set_active(p_site uuid, p_company text, p_sequence text, p_active boolean) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
 begin
   update public.hp_sequences set active=p_active,updated_at=now()
-  where site_id=p_site and user_id=p_owner and id=p_sequence and deleted_at is null;
+  where site_id=p_site and exists(select 1 from public.sites s where s.id=p_site and s.company_public_id=p_company) and id=p_sequence and deleted_at is null;
   if not found then return jsonb_build_object('ok',false,'reason','not_found'); end if;
   if not p_active then
     update public.hp_sequence_enrollments set state='cancelled',updated_at=now()
@@ -2473,7 +2501,7 @@ CREATE TABLE public.hp_sequence_enrollments (
 CREATE TABLE public.hp_sequences (
     id text NOT NULL,
     site_id uuid NOT NULL,
-    user_id uuid NOT NULL,
+    user_id uuid,
     name text NOT NULL,
     trigger text NOT NULL,
     steps jsonb NOT NULL,
@@ -2550,7 +2578,7 @@ CREATE TABLE public.news_posts (
 CREATE TABLE public.newsletter_campaigns (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     site_id uuid NOT NULL,
-    user_id uuid NOT NULL,
+    user_id uuid,
     request_id uuid NOT NULL,
     variant text DEFAULT 'A'::text NOT NULL,
     subject text NOT NULL,
@@ -2675,7 +2703,7 @@ CREATE TABLE public.site_versions (
 
 CREATE TABLE public.sites (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    user_id uuid NOT NULL,
+    user_id uuid,
     name text DEFAULT 'マイサイト'::text NOT NULL,
     slug text,
     industry text,
@@ -2689,7 +2717,9 @@ CREATE TABLE public.sites (
     view_count bigint DEFAULT 0 NOT NULL,
     custom_domain text,
     data jsonb DEFAULT '{}'::jsonb NOT NULL,
-    lead_scores jsonb
+    lead_scores jsonb,
+    company_public_id text NOT NULL,
+    CONSTRAINT sites_company_public_id_check CHECK (((length(company_public_id) >= 1) AND (length(company_public_id) <= 200)))
 );
 
 
@@ -3501,6 +3531,13 @@ CREATE INDEX site_versions_site_id_idx ON public.site_versions USING btree (site
 
 
 --
+-- Name: sites_company_public_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sites_company_public_id_idx ON public.sites USING btree (company_public_id);
+
+
+--
 -- Name: sites_custom_domain_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3809,7 +3846,7 @@ ALTER TABLE ONLY public.hp_sequences
 --
 
 ALTER TABLE ONLY public.hp_sequences
-    ADD CONSTRAINT hp_sequences_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+    ADD CONSTRAINT hp_sequences_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
 
 
 --
@@ -3841,7 +3878,7 @@ ALTER TABLE ONLY public.news_posts
 --
 
 ALTER TABLE ONLY public.news_posts
-    ADD CONSTRAINT news_posts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+    ADD CONSTRAINT news_posts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
 
 
 --
@@ -3857,7 +3894,7 @@ ALTER TABLE ONLY public.newsletter_campaigns
 --
 
 ALTER TABLE ONLY public.newsletter_campaigns
-    ADD CONSTRAINT newsletter_campaigns_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+    ADD CONSTRAINT newsletter_campaigns_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
 
 
 --
@@ -3929,7 +3966,7 @@ ALTER TABLE ONLY public.site_versions
 --
 
 ALTER TABLE ONLY public.sites
-    ADD CONSTRAINT sites_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+    ADD CONSTRAINT sites_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
 
 
 --
@@ -3944,79 +3981,83 @@ ALTER TABLE ONLY public.watcher_health
 -- Name: hp_sequences Owners see own sequences; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Owners see own sequences" ON public.hp_sequences FOR SELECT TO authenticated USING ((user_id = auth.uid()));
+CREATE POLICY "Owners see own sequences" ON public.hp_sequences FOR SELECT TO authenticated USING (((site_id IN ( SELECT sites.id
+   FROM public.sites
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: hp_members Owners view site members; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Owners view site members" ON public.hp_members FOR SELECT USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Owners view site members" ON public.hp_members FOR SELECT USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: contacts Users delete own contacts; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users delete own contacts" ON public.contacts FOR DELETE TO authenticated USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users delete own contacts" ON public.contacts FOR DELETE TO authenticated USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = 'admin'::text)));
 
 
 --
 -- Name: site_domains Users read own site_domains; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users read own site_domains" ON public.site_domains FOR SELECT USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users read own site_domains" ON public.site_domains FOR SELECT USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: newsletter_campaigns Users see own campaigns; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users see own campaigns" ON public.newsletter_campaigns FOR SELECT TO authenticated USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users see own campaigns" ON public.newsletter_campaigns FOR SELECT TO authenticated USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: contacts Users see own contacts; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users see own contacts" ON public.contacts FOR SELECT USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users see own contacts" ON public.contacts FOR SELECT USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: daily_views Users see own daily_views; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users see own daily_views" ON public.daily_views FOR SELECT USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users see own daily_views" ON public.daily_views FOR SELECT USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: newsletter_email_events Users see own email events; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users see own email events" ON public.newsletter_email_events FOR SELECT TO authenticated USING ((campaign_id IN ( SELECT newsletter_campaigns.id
+CREATE POLICY "Users see own email events" ON public.newsletter_email_events FOR SELECT TO authenticated USING (((campaign_id IN ( SELECT newsletter_campaigns.id
    FROM public.newsletter_campaigns
-  WHERE (newsletter_campaigns.user_id = auth.uid()))));
+  WHERE (newsletter_campaigns.site_id IN ( SELECT sites.id
+           FROM public.sites
+          WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: hp_orders Users see own orders; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users see own orders" ON public.hp_orders FOR SELECT USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users see own orders" ON public.hp_orders FOR SELECT USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
@@ -4030,69 +4071,69 @@ CREATE POLICY "Users see own referrals" ON public.referrals FOR SELECT USING ((r
 -- Name: hp_reservations Users see own reservations; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users see own reservations" ON public.hp_reservations FOR SELECT USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users see own reservations" ON public.hp_reservations FOR SELECT USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: newsletter_subscribers Users see own subscribers; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users see own subscribers" ON public.newsletter_subscribers FOR SELECT USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users see own subscribers" ON public.newsletter_subscribers FOR SELECT USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: site_versions Users see own versions; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users see own versions" ON public.site_versions FOR SELECT USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users see own versions" ON public.site_versions FOR SELECT USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: contacts Users update own contacts; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users update own contacts" ON public.contacts FOR UPDATE TO authenticated USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users update own contacts" ON public.contacts FOR UPDATE TO authenticated USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid())))) WITH CHECK ((site_id IN ( SELECT sites.id
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) WITH CHECK (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text]))));
 
 
 --
 -- Name: hp_orders Users update own orders; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users update own orders" ON public.hp_orders FOR UPDATE USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users update own orders" ON public.hp_orders FOR UPDATE USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid())))) WITH CHECK ((site_id IN ( SELECT sites.id
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) WITH CHECK (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text]))));
 
 
 --
 -- Name: hp_reservations Users update own reservations; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users update own reservations" ON public.hp_reservations FOR UPDATE USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users update own reservations" ON public.hp_reservations FOR UPDATE USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text]))));
 
 
 --
 -- Name: newsletter_subscribers Users update own subscribers; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "Users update own subscribers" ON public.newsletter_subscribers FOR UPDATE TO authenticated USING ((site_id IN ( SELECT sites.id
+CREATE POLICY "Users update own subscribers" ON public.newsletter_subscribers FOR UPDATE TO authenticated USING (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid())))) WITH CHECK ((site_id IN ( SELECT sites.id
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) WITH CHECK (((site_id IN ( SELECT sites.id
    FROM public.sites
-  WHERE (sites.user_id = auth.uid()))));
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text]))));
 
 
 --
@@ -4117,18 +4158,18 @@ ALTER TABLE public.ai_sessions ENABLE ROW LEVEL SECURITY;
 -- Name: hp_appointments appointments_owner; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY appointments_owner ON public.hp_appointments FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+CREATE POLICY appointments_owner ON public.hp_appointments FOR SELECT TO authenticated USING (((EXISTS ( SELECT 1
    FROM public.sites s
-  WHERE ((s.id = hp_appointments.site_id) AND (s.user_id = auth.uid())))));
+  WHERE ((s.id = hp_appointments.site_id) AND (s.company_public_id = ( SELECT auth.cid() AS cid))))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
 -- Name: hp_booking_events booking_events_owner; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY booking_events_owner ON public.hp_booking_events FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+CREATE POLICY booking_events_owner ON public.hp_booking_events FOR SELECT TO authenticated USING (((EXISTS ( SELECT 1
    FROM public.sites s
-  WHERE ((s.id = hp_booking_events.site_id) AND (s.user_id = auth.uid())))));
+  WHERE ((s.id = hp_booking_events.site_id) AND (s.company_public_id = ( SELECT auth.cid() AS cid))))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
@@ -4292,7 +4333,9 @@ ALTER TABLE public.news_posts ENABLE ROW LEVEL SECURITY;
 -- Name: news_posts news_posts_select_own; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY news_posts_select_own ON public.news_posts FOR SELECT USING ((auth.uid() = user_id));
+CREATE POLICY news_posts_select_own ON public.news_posts FOR SELECT USING (((site_id IN ( SELECT sites.id
+   FROM public.sites
+  WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
@@ -4350,9 +4393,9 @@ ALTER TABLE public.referrals ENABLE ROW LEVEL SECURITY;
 -- Name: hp_booking_calendars schedule_owner; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY schedule_owner ON public.hp_booking_calendars FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+CREATE POLICY schedule_owner ON public.hp_booking_calendars FOR SELECT TO authenticated USING (((EXISTS ( SELECT 1
    FROM public.sites s
-  WHERE ((s.id = hp_booking_calendars.site_id) AND (s.user_id = auth.uid())))));
+  WHERE ((s.id = hp_booking_calendars.site_id) AND (s.company_public_id = ( SELECT auth.cid() AS cid))))) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
@@ -4380,31 +4423,24 @@ ALTER TABLE public.site_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sites ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: sites sites_delete_own; Type: POLICY; Schema: public; Owner: -
+-- Name: sites sites_delete_company; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY sites_delete_own ON public.sites FOR DELETE USING ((auth.uid() = user_id));
-
-
---
--- Name: sites sites_insert_own; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY sites_insert_own ON public.sites FOR INSERT WITH CHECK ((auth.uid() = user_id));
+CREATE POLICY sites_delete_company ON public.sites FOR DELETE USING (((company_public_id = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) = 'admin'::text)));
 
 
 --
--- Name: sites sites_select_own; Type: POLICY; Schema: public; Owner: -
+-- Name: sites sites_select_company; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY sites_select_own ON public.sites FOR SELECT USING ((auth.uid() = user_id));
+CREATE POLICY sites_select_company ON public.sites FOR SELECT USING (((company_public_id = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) IS NOT NULL)));
 
 
 --
--- Name: sites sites_update_own; Type: POLICY; Schema: public; Owner: -
+-- Name: sites sites_update_company; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY sites_update_own ON public.sites FOR UPDATE USING ((auth.uid() = user_id));
+CREATE POLICY sites_update_company ON public.sites FOR UPDATE USING (((company_public_id = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) WITH CHECK (((company_public_id = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text]))));
 
 
 --
@@ -4438,6 +4474,16 @@ GRANT USAGE ON SCHEMA public TO service_role;
 
 
 --
+-- Name: FUNCTION cid(); Type: ACL; Schema: auth; Owner: -
+--
+
+REVOKE ALL ON FUNCTION auth.cid() FROM PUBLIC;
+GRANT ALL ON FUNCTION auth.cid() TO anon;
+GRANT ALL ON FUNCTION auth.cid() TO authenticated;
+GRANT ALL ON FUNCTION auth.cid() TO service_role;
+
+
+--
 -- Name: FUNCTION jwt(); Type: ACL; Schema: auth; Owner: -
 --
 
@@ -4445,6 +4491,16 @@ REVOKE ALL ON FUNCTION auth.jwt() FROM PUBLIC;
 GRANT ALL ON FUNCTION auth.jwt() TO anon;
 GRANT ALL ON FUNCTION auth.jwt() TO authenticated;
 GRANT ALL ON FUNCTION auth.jwt() TO service_role;
+
+
+--
+-- Name: FUNCTION perm(); Type: ACL; Schema: auth; Owner: -
+--
+
+REVOKE ALL ON FUNCTION auth.perm() FROM PUBLIC;
+GRANT ALL ON FUNCTION auth.perm() TO anon;
+GRANT ALL ON FUNCTION auth.perm() TO authenticated;
+GRANT ALL ON FUNCTION auth.perm() TO service_role;
 
 
 --
@@ -4562,11 +4618,11 @@ GRANT ALL ON FUNCTION public.hp_schedule_book(p_site uuid, p_input jsonb, p_toke
 
 
 --
--- Name: FUNCTION hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_owner uuid, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_owner uuid, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_owner uuid, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer) TO service_role;
+REVOKE ALL ON FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer) TO service_role;
 
 
 --
@@ -4586,11 +4642,11 @@ GRANT ALL ON FUNCTION public.hp_schedule_claim_reminders(p_limit integer) TO ser
 
 
 --
--- Name: FUNCTION hp_schedule_configure(p_site uuid, p_owner uuid, p_config jsonb, p_version bigint); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION hp_schedule_configure(p_site uuid, p_company text, p_config jsonb, p_version bigint); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.hp_schedule_configure(p_site uuid, p_owner uuid, p_config jsonb, p_version bigint) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.hp_schedule_configure(p_site uuid, p_owner uuid, p_config jsonb, p_version bigint) TO service_role;
+REVOKE ALL ON FUNCTION public.hp_schedule_configure(p_site uuid, p_company text, p_config jsonb, p_version bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.hp_schedule_configure(p_site uuid, p_company text, p_config jsonb, p_version bigint) TO service_role;
 
 
 --
@@ -4658,11 +4714,11 @@ GRANT ALL ON FUNCTION public.laruhp_ai_claim_usage(p_scope text, p_limit integer
 
 
 --
--- Name: FUNCTION laruhp_create_site(p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION laruhp_create_site(p_company text, p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.laruhp_create_site(p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.laruhp_create_site(p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.laruhp_create_site(p_company text, p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_create_site(p_company text, p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb) TO service_role;
 
 
 --
@@ -4791,27 +4847,27 @@ REVOKE ALL ON FUNCTION public.laruhp_guard_site_publication() FROM PUBLIC;
 
 
 --
--- Name: FUNCTION laruhp_loyalty_add_stamp(p_card uuid, p_owner uuid); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION laruhp_loyalty_add_stamp(p_card uuid, p_company text); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.laruhp_loyalty_add_stamp(p_card uuid, p_owner uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.laruhp_loyalty_add_stamp(p_card uuid, p_owner uuid) TO service_role;
-
-
---
--- Name: FUNCTION laruhp_loyalty_configure(p_site uuid, p_owner uuid, p_config jsonb); Type: ACL; Schema: public; Owner: -
---
-
-REVOKE ALL ON FUNCTION public.laruhp_loyalty_configure(p_site uuid, p_owner uuid, p_config jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.laruhp_loyalty_configure(p_site uuid, p_owner uuid, p_config jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.laruhp_loyalty_add_stamp(p_card uuid, p_company text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_loyalty_add_stamp(p_card uuid, p_company text) TO service_role;
 
 
 --
--- Name: FUNCTION laruhp_newsletter_set_paused(p_site uuid, p_owner uuid, p_paused boolean); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION laruhp_loyalty_configure(p_site uuid, p_company text, p_config jsonb); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.laruhp_newsletter_set_paused(p_site uuid, p_owner uuid, p_paused boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.laruhp_newsletter_set_paused(p_site uuid, p_owner uuid, p_paused boolean) TO service_role;
+REVOKE ALL ON FUNCTION public.laruhp_loyalty_configure(p_site uuid, p_company text, p_config jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_loyalty_configure(p_site uuid, p_company text, p_config jsonb) TO service_role;
+
+
+--
+-- Name: FUNCTION laruhp_newsletter_set_paused(p_site uuid, p_company text, p_paused boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_newsletter_set_paused(p_site uuid, p_company text, p_paused boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_newsletter_set_paused(p_site uuid, p_company text, p_paused boolean) TO service_role;
 
 
 --
@@ -4838,11 +4894,11 @@ GRANT ALL ON FUNCTION public.laruhp_sequence_claim(p_limit integer) TO service_r
 
 
 --
--- Name: FUNCTION laruhp_sequence_delete(p_site uuid, p_owner uuid, p_sequence text); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION laruhp_sequence_delete(p_site uuid, p_company text, p_sequence text); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.laruhp_sequence_delete(p_site uuid, p_owner uuid, p_sequence text) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.laruhp_sequence_delete(p_site uuid, p_owner uuid, p_sequence text) TO service_role;
+REVOKE ALL ON FUNCTION public.laruhp_sequence_delete(p_site uuid, p_company text, p_sequence text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_sequence_delete(p_site uuid, p_company text, p_sequence text) TO service_role;
 
 
 --
@@ -4870,11 +4926,11 @@ GRANT ALL ON FUNCTION public.laruhp_sequence_finish(p_enrollment uuid, p_claim u
 
 
 --
--- Name: FUNCTION laruhp_sequence_set_active(p_site uuid, p_owner uuid, p_sequence text, p_active boolean); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION laruhp_sequence_set_active(p_site uuid, p_company text, p_sequence text, p_active boolean); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.laruhp_sequence_set_active(p_site uuid, p_owner uuid, p_sequence text, p_active boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.laruhp_sequence_set_active(p_site uuid, p_owner uuid, p_sequence text, p_active boolean) TO service_role;
+REVOKE ALL ON FUNCTION public.laruhp_sequence_set_active(p_site uuid, p_company text, p_sequence text, p_active boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_sequence_set_active(p_site uuid, p_company text, p_sequence text, p_active boolean) TO service_role;
 
 
 --
@@ -5239,5 +5295,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict WNJONlIFlqvADg9uf7WnQbIc31ykAXlM5Lx8kMKMFz92hzaIUcam785wF9d84hd
+\unrestrict bbZDUa7NKWdLolWRqFhclL6geUJXpTEnL06juPgCH6gU38jSJD9pFh60W2C4mnL
 

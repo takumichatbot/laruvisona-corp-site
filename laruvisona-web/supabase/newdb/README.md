@@ -12,7 +12,8 @@ PostgREST は HP サービスの中からだけ使い、HP サービスが作る
 | `99_default_privileges.sql` | 最後に：これから作る表・関数に付く既定の権限 |
 | `98_render_owner.sql` | BYPASSRLS を付けられない DB（Render の見込み）だけ：表・関数の持ち主を service_role にする |
 | `90_newdb_changes.sql` | Supabase に依存する所の直し（`newdb_schema.sql` はこれを当てて作る）。**差分を見るならここ** |
-| `95_checks.sql` | 当てたあとの確かめ（依存が残っていないか・権限・振る舞い） |
+| `95_checks.sql` | 当てたあとの確かめ（依存が残っていないか・権限・会社ごとの見え方・振る舞い） |
+| `regressions-newdb.sed` | 今の回帰シナリオを新しい DB で流すための読み替え（`build.sh` が使う） |
 | `80_inventory.sql`・`inventory-before.txt`・`inventory-after.txt` | 直す前と後の棚卸し（表・関数と権限・RLS・外部キー・トリガー） |
 | `build.sh` | 作り直しと確かめを、外につながない一時の PostgreSQL で行う |
 
@@ -27,13 +28,13 @@ supabase/newdb/build.sh --check  # 作り直さず、今の newdb_schema.sql を
 
 1. リポジトリの `supabase/*.sql`（移行の SQL 37 本）を、Supabase の写し（`test-bootstrap.sql`）の上に当てる。今の回帰シナリオ 12 本が通る＝作り直しが正しい印。
 2. `90_newdb_changes.sql` を当てて、`pg_dump` で 1 枚にする → `newdb_schema.sql`。
-3. 別の空のクラスタに、新しい DB の SQL だけを当てる。回帰シナリオ 12 本（`auth.users` への登録を `profiles` への登録に読み替え）と `95_checks.sql` が通る。
+3. 別の空のクラスタに、新しい DB の SQL だけを当てる。回帰シナリオ 12 本（`regressions-newdb.sed` で読み替え：`auth.users` への登録を `profiles` への登録に、1 人 1 店を「その人だけの会社（`user:<UUID>`）の admin」に）と `95_checks.sql` が通る。
 
-2026-12-14 の結果：1〜3 すべて通過。表 39・関数 61（public 58・auth 3）・RLS の決まり 29・トリガー 12。
+2026-12-15 の結果：1〜3 すべて通過（`95_checks.sql` は 19 項目すべて OK）。表 39・関数 63（public 58・auth 5）・RLS の決まり 28・トリガー 12。
 
 ## 直したこと（Supabase に依存していた所）
 
-1. **auth.uid()**：内部トークンの `sub`（利用者の UUID）を `request.jwt.claims` から読む形にした。`auth.role()`・`auth.jwt()` も同じ。今の RLS 29 本は書き換えずに動く。sub が UUID でなければ読む前に失敗する（別の人の行を見せない）。
+1. **auth.uid()**：内部トークンの `sub`（利用者の UUID）を `request.jwt.claims` から読む形にした。`auth.role()`・`auth.jwt()` も同じ。本人だけのものの RLS は書き換えずに動く（サイトにつながるものは、下の「サイトは会社のもの」で付け替えた）。sub が UUID でなければ読む前に失敗する（別の人の行を見せない）。
 2. **auth.users への外部キー 11 本**：`profiles(id)` への外部キーに付け替えた（消したときの動きは今と同じ cascade）。`profiles.id` 自身のものは外した。`auth.users` は無くした。
 3. **profiles を作るトリガー（on_auth_user_created・handle_new_user）**：消した。代わりに HP サービスが、最初のログイン（と以後のログインのたび）に `laruhp_ensure_profile(p_id, p_larubot_user_id, p_email, p_company_public_id, p_display_name)` を service_role で呼ぶ。同じ UUID に別の larubot の利用者が来たら止める。
 
@@ -49,6 +50,33 @@ supabase/newdb/build.sh --check  # 作り直さず、今の newdb_schema.sql を
 - **本番にあって、リポジトリの SQL に無かった列を足した**（表の写し `schema-snapshot.json` と突き合わせて見つけた。型は隔離環境の写しに合わせた・本番の型は未確認）：`profiles.plan`・`brand_logo_url`・`google_refresh_token`・`retention_emails_sent`・`search_console_site_url`、`ai_sessions.title`・`updated_at`。
   - 今のコードが使っていないので入れていないもの：`sites.preview_token`・`sites.site_type`・`sites.status`、表 `blog_posts`。
 - pgcrypto は使わないので入れない（`gen_random_uuid()` は PostgreSQL 本体のもの）。Realtime の配信（publication）も無い。
+
+## サイトは会社のもの（2026-12-15・larubot.tokyo 側と決めたこと）
+
+`90_newdb_changes.sql` の 9。サイトは作った人ではなく、larubot の会社（トークンの `cid`＝会社の public_id）のもの。担当が替わっても（作った人の profiles を消しても）サイトと中身は残る。
+
+- **会社での権限**（内部トークンの `perm`。larubot の会社の役割から決まる）
+  - admin：すべて（公開・独自ドメイン・削除・請求の画面）
+  - member：編集と下書きの保存（公開しない・消さない）
+  - readonly：見るだけ
+  - member に公開を開くかは、larubot 側と後で決める。
+- **読む関数**：`auth.cid()`（会社）・`auth.perm()`（利用者の UUID と会社がそろい、3 つのどれかのときだけ返す。ほかは null）。
+- **sites**：`company_public_id`（空にできない）を足した。`user_id` は作った人（created_by）として残し、空にできるようにした。作った人の profiles を消すと空になる（前は一緒に消えていた）。`hp_sequences`・`newsletter_campaigns`・`news_posts` の `user_id` も同じ。
+- **RLS**：サイトにつながる決まり 23 本を、作った人（`auth.uid()`）から会社（`auth.cid()`）と権限（`auth.perm()`）で絞る形にした。見る＝3 つの権限・変える／作る＝admin と member・消す＝admin。利用者は sites を直接は作れない（今と同じ）。
+  - 本人だけのもの（`profiles`・`hp_push_subscriptions`・`referrals`）は今のまま本人で絞る。
+  - いつも「いま開いている会社」（トークンの `cid`）で絞る。1 人が複数の会社に入っていても、別の会社のものは混ざらない。
+- **公開・独自ドメイン・slug・会社・作った人**は、利用者のトークンでは変えられない（`laruhp_guard_site_publication` に会社を足した）。サーバー（service_role）だけが変える。だから「公開は admin だけ」は HP サービスで確かめる。
+- **サイトを作る**：`laruhp_create_site(p_company, p_user, p_limit, …)`。上限は会社ごとに数える（同じ会社で同時に作っても超えない）。
+- **サーバーの関数**で持ち主を作った人（`p_owner uuid`）で確かめていた 7 つを、会社（`p_company text`）で確かめる形にした：`hp_schedule_change`・`hp_schedule_configure`・`laruhp_loyalty_add_stamp`・`laruhp_loyalty_configure`・`laruhp_newsletter_set_paused`・`laruhp_sequence_delete`・`laruhp_sequence_set_active`。本文は今の SQL のまま、確かめる所だけを置き換える（見つからなければ作り直しが止まる）。権限（admin・member）は呼ぶ前に HP サービスが確かめる。
+- **予約の前払いの受け取り口座**（`hp_payment_accounts`）は、今はサイトを作った人のもの（`hp_schedule_book` と同じ）。作った人がいなくなると前払いは使えない（止まる側に倒れる）。会社ごとにするかは未決。
+
+HP サービスをつなぎ替えるときにすること（コードはまだ今の DB 向けのまま）
+
+- 内部トークンに `cid`・`perm` を写す（`lib/laru-auth/internal-token.ts`・`lib/db/postgrest.ts` の `userDb({ sub, cid, perm })` はできている）。
+- `laruhp_create_site` に `p_company` を渡す（`app/api/sites/route.ts`・`app/api/sites/[id]/duplicate/route.ts`）。
+- 上の 7 つの関数に `p_owner: user.id` の代わりに `p_company: 会社` を渡す（`app/api/loyalty`・`app/api/sites/[id]/schedule`・`app/api/newsletter/settings`・`app/api/sequences`。`app/api/hp/scheduling` の `p_owner: null` は `p_company: null`）。
+- サーバーで行う操作の前に権限を確かめる：公開・独自ドメイン・サイトの削除・請求の画面は admin、ほかの書き込みは admin と member。
+- `sites.user_id` の名前を `created_by` に替えるか決める。
 
 ## Render で当てるとき
 
@@ -66,5 +94,7 @@ supabase/newdb/build.sh --check  # 作り直さず、今の newdb_schema.sql を
 ## 残っていること
 
 - anon の表の権限は、今は Supabase と同じに残してある。HP サービスのつなぎ替え（ログインのない要求は service_role で読む）が済んだら外す。
-- 会社（`cid`）ごとにサイトを共有するかは、決まっていない（今は利用者ごと）。
+- authenticated の表の権限に、今の Supabase と同じく TRUNCATE・TRIGGER・REFERENCES が付いている（TRUNCATE は RLS を通らない）。PostgREST からは使えないが、つなぎ替えのときに外す。
+- 会社のものにしたときに決めること（larubot 側に聞いている）：アカウントを消すときの扱い（会社の最後の 1 人のとき）・受け取り口座（`hp_payment_accounts`）を会社ごとにするか・料金のプランと AI の回数（今は利用者ごと）を会社ごとにするか・サイトの上限を会社ごとにいくつにするか。
+- `site_members`（会話を見るだけの招待）は、会社の readonly と重なる。残すかは、つなぎ替えのときに決める。
 - 運営の中継（`/api/bridge`）の表（`ai_*`・`watcher_*`）は、別のサービスに分けるときに外す。

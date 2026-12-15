@@ -16,8 +16,9 @@
 #   2. 90_newdb_changes.sql（Supabase に依存する所を直す）を当てて、pg_dump で 1 枚にする
 #      → newdb_schema.sql
 #   3. 別の空のクラスタに 00_bootstrap.sql → newdb_schema.sql → 99_default_privileges.sql だけを当てる
-#      → 回帰シナリオ（auth.users への登録を profiles への登録に読み替え）と
-#        95_checks.sql（依存が残っていないか・権限）を流す
+#      → 回帰シナリオ（regressions-newdb.sed で、auth.users への登録を profiles への登録に、
+#        1 人 1 店を「その人だけの会社の admin」に読み替え）と
+#        95_checks.sql（依存が残っていないか・権限・会社ごとの見え方）を流す
 #
 set -euo pipefail
 
@@ -119,16 +120,32 @@ build_current() { # $1 = クラスタ名, $2 = DB
   done
 }
 
-run_regressions() { # $1 = クラスタ名, $2 = DB, $3 = "profiles" なら auth.users への登録を読み替える
+run_regressions() { # $1 = クラスタ名, $2 = DB, $3 = "newdb" なら新しい DB 向けに読み替える（regressions-newdb.sed）
   local out="$WORK/$1-$2-regression.log"; : >"$out"
+  if [ "${3:-}" = newdb ]; then
+    # 今のシナリオは、サイトを直接 insert するときに会社を書いていない。試験の間だけ「作った人だけの会社」を入れる
+    # （試験用。別のスキーマに置き、終わったら消す。newdb_schema.sql には入らない）
+    q "$1" "$2" -f - <<'SQL'
+create schema regress_fixture;
+create function regress_fixture.default_company() returns trigger language plpgsql as $$
+begin
+  if new.company_public_id is null then new.company_public_id := 'user:' || new.user_id::text; end if;
+  return new;
+end $$;
+create trigger regress_fixture_default_company before insert on public.sites
+  for each row execute function regress_fixture.default_company();
+SQL
+  fi
   for f in "${REGRESSIONS[@]}"; do
     local src="$SB/$f"
-    if [ "${3:-}" = profiles ]; then
-      sed -E 's/insert into auth\.users ?\(id\) values/insert into public.profiles(id) values/g' "$SB/$f" >"$WORK/rw-$f"
+    if [ "${3:-}" = newdb ]; then
+      sed -E -f "$NEWDB/regressions-newdb.sed" "$SB/$f" >"$WORK/rw-$f"
+      [ "$(id -u)" = 0 ] && chown postgres "$WORK/rw-$f"
       src="$WORK/rw-$f"
     fi
     if q "$1" "$2" -f - <"$src" >>"$out" 2>&1; then echo "  通った: $f"; else echo "  落ちた: $f（$out）"; tail -5 "$out" >&2; exit 1; fi
   done
+  if [ "${3:-}" = newdb ]; then q "$1" "$2" -c "drop schema regress_fixture cascade;"; fi
 }
 
 if [ "$MODE" = build ]; then
@@ -165,8 +182,8 @@ q fresh postgres -c "create database fresh;"
 apply fresh fresh "$NEWDB/00_bootstrap.sql"
 apply fresh fresh "$NEWDB/newdb_schema.sql"
 apply fresh fresh "$NEWDB/99_default_privileges.sql"
-echo "   回帰シナリオ（新しい DB。auth.users への登録 → profiles への登録）"
-run_regressions fresh fresh profiles
+echo "   回帰シナリオ（新しい DB。regressions-newdb.sed で読み替え：profiles への登録・その人だけの会社の admin）"
+run_regressions fresh fresh newdb
 echo "   依存と権限の確かめ（95_checks.sql）"
 q fresh fresh -At -f - <"$NEWDB/95_checks.sql" | tee "$WORK/checks.txt"
 if grep -q '^NG|' "$WORK/checks.txt"; then echo "確かめで NG があります" >&2; exit 1; fi

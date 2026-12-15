@@ -113,7 +113,8 @@ await check('larubot の鍵の入れ替え：新しい鍵のトークンも、�
 // ── 3. PostgREST（内部トークン） ────────────────────────────────────────────────
 const SECRET = fs.readFileSync(path.join(STATE, 'internal-jwt-secret'), 'utf8').trim();
 const svc = () => mintInternalToken({ role: 'service_role' }, SECRET);
-const asUser = (u) => mintInternalToken({ sub: u.sub, role: 'authenticated' }, SECRET);
+// 利用者の内部トークン：larubot のトークンの会社（cid）と権限（perm）を写す。会社を開き直すときは cid・perm を替える
+const asUser = (u, cid = u.companyPublicId, perm = u.perm) => mintInternalToken({ sub: u.sub, role: 'authenticated', cid, perm }, SECRET);
 async function pg(p, { method = 'GET', token, body } = {}) {
   const headers = { 'content-type': 'application/json', prefer: 'return=representation' };
   if (token) headers.authorization = `Bearer ${token}`;
@@ -160,25 +161,69 @@ await check('profiles：同じ UUID に別の larubot の利用者が来たら�
   assert(r.status >= 400 && msg(r).includes('profile_larubot_user_mismatch'), `止まらない（${r.status} ${msg(r)}）`);
 });
 await check('sites：利用者は直接は作れない（サーバーの関数で上限を見て作る）', async () => {
-  const r = await pg('/sites', { method: 'POST', token: asUser(userA), body: { user_id: userA.sub, name: '直接' } });
+  const r = await pg('/sites', { method: 'POST', token: asUser(userA), body: { company_public_id: userA.companyPublicId, user_id: userA.sub, name: '直接' } });
   assert(r.status === 401 || r.status === 403, `作れてしまった（${r.status}）`);
 });
-await check('sites：サーバー（service_role）は laruhp_create_site で作れる', async () => {
-  const r = await pg('/rpc/laruhp_create_site', { method: 'POST', token: svc(), body: {
-    p_user: userA.sub, p_limit: 3, p_name: 'A のサイト', p_slug: 'v2-check-a', p_industry: null, p_blocks: [], p_seo: {}, p_settings: {},
-  } });
+let siteA;
+await check('sites：サーバー（service_role）は laruhp_create_site で、会社のサイトとして作れる（上限は会社ごと）', async () => {
+  const body = (user, slug) => ({ p_company: userA.companyPublicId, p_user: user.sub, p_limit: 1, p_name: 'A 社のサイト', p_slug: slug,
+    p_industry: null, p_blocks: [], p_seo: {}, p_settings: {} });
+  const r = await pg('/rpc/laruhp_create_site', { method: 'POST', token: svc(), body: body(userA, 'v2-check-a') });
   eq(r.status, 200, `status（${msg(r)}）`);
   eq(r.json.ok, true, 'ok');
+  eq(r.json.site.company_public_id, userA.companyPublicId, '会社');
+  eq(r.json.site.user_id, userA.sub, '作った人');
+  siteA = r.json.site.id;
+  // 同じ会社の別の人が作っても、会社の上限（ここでは 1）で止まる
+  const r2 = await pg('/rpc/laruhp_create_site', { method: 'POST', token: svc(), body: body(userB, 'v2-check-a2') });
+  eq(r2.json.reason, 'site_limit', '同じ会社の 2 つ目');
 });
-await check('RLS：A には自分のサイトだけ、B には何も見えない', async () => {
-  const a = await pg('/sites?select=id,user_id', { token: asUser(userA) });
-  eq(a.status, 200, 'status A');
+await check('RLS：会社 A を開いている A には A 社のサイトだけ、別の会社を開いている B には何も見えない', async () => {
+  const a = await pg('/sites?select=id,user_id,company_public_id', { token: asUser(userA) });
+  eq(a.status, 200, `status A（${msg(a)}）`);
   eq(a.json.length, 1, 'A の件数');
-  eq(a.json[0].user_id, userA.sub, 'A の持ち主');
+  eq(a.json[0].company_public_id, userA.companyPublicId, 'A 社のもの');
   const b = await pg('/sites?select=id', { token: asUser(userB) });
+  eq(b.status, 200, `status B（${msg(b)}）`);
   eq(b.json.length, 0, 'B の件数');
   const pb = await pg('/profiles?select=id', { token: asUser(userB) });
   eq(pb.json.length, 1, 'B に見える profiles');
+});
+await check('会社の権限：member は A 社のサイトが見えて下書きを保存できるが、公開と削除はできない', async () => {
+  const t = asUser(userB, userA.companyPublicId, 'member');
+  const seen = await pg(`/sites?select=id&id=eq.${siteA}`, { token: t });
+  eq(seen.json.length, 1, '見える');
+  const draft = await pg(`/sites?id=eq.${siteA}`, { method: 'PATCH', token: t, body: { settings_json: { draft: 'member' } } });
+  eq(draft.status, 200, `下書き（${msg(draft)}）`);
+  eq(draft.json.length, 1, '下書きを保存した行');
+  const pub = await pg(`/sites?id=eq.${siteA}`, { method: 'PATCH', token: t, body: { published: true } });
+  assert(pub.status >= 400 && msg(pub).includes('site_publication_server_only'), `公開できてしまった（${pub.status} ${msg(pub)}）`);
+  const del = await pg(`/sites?id=eq.${siteA}`, { method: 'DELETE', token: t });
+  assert(del.status >= 400 || (Array.isArray(del.json) && del.json.length === 0), `消せてしまった（${del.status}）`);
+  const still = await pg(`/sites?select=id&id=eq.${siteA}`, { token: svc() });
+  eq(still.json.length, 1, '残っている');
+});
+await check('会社の権限：readonly は見えるが変えられない。会社を変える・決めていない権限は通らない', async () => {
+  const ro = asUser(userB, userA.companyPublicId, 'readonly');
+  eq((await pg(`/sites?select=id&id=eq.${siteA}`, { token: ro })).json.length, 1, 'readonly に見える');
+  const ng = await pg(`/sites?id=eq.${siteA}`, { method: 'PATCH', token: ro, body: { settings_json: { draft: 'readonly' } } });
+  assert(ng.status >= 400 || (Array.isArray(ng.json) && ng.json.length === 0), `readonly が変えられた（${ng.status}）`);
+  const move = await pg(`/sites?id=eq.${siteA}`, { method: 'PATCH', token: asUser(userA), body: { company_public_id: 'cmp_other' } });
+  assert(move.status >= 400 && msg(move).includes('site_publication_server_only'), `会社を変えられた（${move.status} ${msg(move)}）`);
+  // 内部トークンの作り手が止めるもの（DB に届く前）
+  let stopped = '';
+  try { asUser(userB, userA.companyPublicId, 'owner'); } catch (e) { stopped = e.message; }
+  eq(stopped, 'internal_perm_invalid', '決めていない権限');
+  // 作り手を通さずに作ったもの（決めていない権限）も、DB では何も見えない
+  const now = Math.floor(Date.now() / 1000);
+  const raw = signHS256({ sub: userB.sub, role: 'authenticated', cid: userA.companyPublicId, perm: 'owner', aud: INTERNAL_AUDIENCE, iat: now, exp: now + 60 }, SECRET);
+  eq((await pg('/sites?select=id', { token: raw })).json.length, 0, '決めていない権限で見えた件数');
+});
+await check('サーバーの関数：持ち主は会社で確かめる（別の会社の名では通らない）', async () => {
+  const ok = await pg('/rpc/laruhp_newsletter_set_paused', { method: 'POST', token: svc(), body: { p_site: siteA, p_company: userA.companyPublicId, p_paused: true } });
+  eq(ok.status, 200, `A 社の名で（${msg(ok)}）`);
+  const ng = await pg('/rpc/laruhp_newsletter_set_paused', { method: 'POST', token: svc(), body: { p_site: siteA, p_company: userB.companyPublicId, p_paused: false } });
+  assert(ng.status >= 400 && msg(ng).includes('site_not_found'), `別の会社の名で通った（${ng.status} ${msg(ng)}）`);
 });
 await check('profiles：表示名は自分で変えられ、email など「誰か」を表す列は変えられない', async () => {
   const ok = await pg(`/profiles?id=eq.${userA.sub}`, { method: 'PATCH', token: asUser(userA), body: { business_name: 'A 商店' } });
@@ -189,7 +234,7 @@ await check('profiles：表示名は自分で変えられ、email など「誰�
   assert(ng2.status >= 400 && msg(ng2).includes('profile_billing_server_only'), `plan を変えられた（${ng2.status} ${msg(ng2)}）`);
 });
 await check('関数：利用者はサーバーだけの関数を呼べない', async () => {
-  for (const fn of ['laruhp_ensure_profile', 'laruhp_create_site', 'increment_view_count']) {
+  for (const fn of ['laruhp_ensure_profile', 'laruhp_create_site', 'increment_view_count', 'laruhp_newsletter_set_paused']) {
     const r = await pg(`/rpc/${fn}`, { method: 'POST', token: asUser(userA), body: {} });
     assert([401, 403, 404].includes(r.status), `${fn} が ${r.status}`);
   }
@@ -204,15 +249,21 @@ await check('関数：利用者が呼べる laruhp_ai_claim_usage は、本人�
 });
 await check('内部トークン：sub が UUID でなければ、読む前に失敗する', async () => {
   const now = Math.floor(Date.now() / 1000);
-  const t = signHS256({ sub: '101', role: 'authenticated', aud: INTERNAL_AUDIENCE, iat: now, exp: now + 60 }, SECRET);
+  const t = signHS256({ sub: '101', role: 'authenticated', cid: userA.companyPublicId, perm: 'admin', aud: INTERNAL_AUDIENCE, iat: now, exp: now + 60 }, SECRET);
   const r = await pg('/sites?select=id', { token: t });
   assert(r.status >= 400, `読めてしまった（${r.status}）`);
 });
-await check('profiles を消すと、その人のサイトも消える', async () => {
+await check('作った人の profiles を消しても、会社のサイトは残る（作った人は空）。会社の admin は消せる', async () => {
   const d = await pg(`/profiles?id=eq.${userA.sub}`, { method: 'DELETE', token: svc() });
   assert(d.status === 200 || d.status === 204, `消せない（${d.status} ${msg(d)}）`);
-  const s = await pg(`/sites?select=id&user_id=eq.${userA.sub}`, { token: svc() });
-  eq(s.json.length, 0, '残ったサイト');
+  const s = await pg(`/sites?select=id,user_id&id=eq.${siteA}`, { token: svc() });
+  eq(s.json.length, 1, '残ったサイト');
+  eq(s.json[0].user_id, null, '作った人');
+  const admin = asUser(userB, userA.companyPublicId, 'admin');
+  eq((await pg(`/sites?select=id&id=eq.${siteA}`, { token: admin })).json.length, 1, '会社の admin に見える');
+  const del = await pg(`/sites?id=eq.${siteA}`, { method: 'DELETE', token: admin });
+  eq(del.status, 200, `admin が消す（${msg(del)}）`);
+  eq(del.json.length, 1, '消した行');
 });
 
 // ── 4. S3 の代わり ──────────────────────────────────────────────────────────────

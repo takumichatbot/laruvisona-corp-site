@@ -37,7 +37,9 @@ table|site_versions|rls=true,force=false
 table|sites|rls=true,force=false
 table|watcher_health|rls=true,force=false
 table|watcher_heartbeat|rls=true,force=false
+function|cid()|invoker,returns=text,search_path=search_path="",exec=anon authenticated postgres service_role
 function|jwt()|invoker,returns=jsonb,search_path=search_path="",exec=anon authenticated postgres service_role
+function|perm()|invoker,returns=text,search_path=search_path="",exec=anon authenticated postgres service_role
 function|role()|invoker,returns=text,search_path=search_path="",exec=anon authenticated postgres service_role
 function|uid()|invoker,returns=uuid,search_path=search_path="",exec=anon authenticated postgres service_role
 function|claim_hp_app_push_token(p_user uuid, p_token text, p_platform text)|definer,returns=void,search_path=search_path=public,exec=postgres service_role
@@ -52,10 +54,10 @@ function|hp_payment_attach(p_site uuid, p_id uuid, p_session text)|definer,retur
 function|hp_payment_prepare(p_site uuid, p_id uuid, p_token_hash text, p_return text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|hp_payment_settle(p_site uuid, p_id uuid, p_state text, p_session text, p_intent text, p_amount integer)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|hp_schedule_book(p_site uuid, p_input jsonb, p_token_hash text, p_request_hash text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
-function|hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_owner uuid, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|hp_schedule_claim_notifications(p_limit integer)|definer,returns=TABLE(site_id uuid, appointment_id uuid, revision integer, claim_token uuid),search_path=search_path=public,exec=postgres service_role
 function|hp_schedule_claim_reminders(p_limit integer)|definer,returns=TABLE(reminder_id uuid, claim_token uuid, kind text, site_id uuid, appointment_id uuid, appointment_revision integer, customer_name text, customer_email text, service_name text, staff_name text, starts_at timestamp with time zone, site_name text),search_path=search_path=public,exec=postgres service_role
-function|hp_schedule_configure(p_site uuid, p_owner uuid, p_config jsonb, p_version bigint)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|hp_schedule_configure(p_site uuid, p_company text, p_config jsonb, p_version bigint)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|hp_schedule_finish_notification(p_site uuid, p_appointment uuid, p_revision integer, p_claim_token uuid, p_success boolean, p_error text)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
 function|hp_schedule_finish_reminder(p_id uuid, p_claim_token uuid, p_success boolean, p_error text)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
 function|hp_schedule_legacy_guard()|definer,returns=trigger,search_path=search_path=public,exec=postgres
@@ -64,7 +66,7 @@ function|increment_view_count(site_slug text)|definer,returns=void,search_path=s
 function|increment_view_count_by_domain(site_domain text)|definer,returns=void,search_path=search_path=public,exec=postgres service_role
 function|laruhp_ab_increment(p_slug text, p_variant text)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
 function|laruhp_ai_claim_usage(p_scope text, p_limit integer)|definer,returns=boolean,search_path=search_path=public,exec=authenticated postgres service_role
-function|laruhp_create_site(p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|laruhp_create_site(p_company text, p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_domain_apply_check(p_site_id uuid, p_host text, p_fencing_token text, p_epoch bigint, p_status text, p_render_domain_id text, p_last_error text, p_make_primary boolean, p_redirects_to text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_domain_begin_release(p_site_id uuid, p_host text, p_lease_seconds integer)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_domain_claim_release(p_site_id uuid, p_host text, p_epoch bigint, p_operation_id uuid, p_lease_seconds integer)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
@@ -80,17 +82,17 @@ function|laruhp_ensure_profile(p_id uuid, p_larubot_user_id bigint, p_email text
 function|laruhp_guard_profile_billing()|invoker,returns=trigger,search_path=search_path=public,exec=postgres
 function|laruhp_guard_profile_identity()|invoker,returns=trigger,search_path=search_path=public,exec=postgres
 function|laruhp_guard_site_publication()|invoker,returns=trigger,search_path=search_path=public,exec=postgres
-function|laruhp_loyalty_add_stamp(p_card uuid, p_owner uuid)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
-function|laruhp_loyalty_configure(p_site uuid, p_owner uuid, p_config jsonb)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
-function|laruhp_newsletter_set_paused(p_site uuid, p_owner uuid, p_paused boolean)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|laruhp_loyalty_add_stamp(p_card uuid, p_company text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|laruhp_loyalty_configure(p_site uuid, p_company text, p_config jsonb)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|laruhp_newsletter_set_paused(p_site uuid, p_company text, p_paused boolean)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_order_status_guard()|invoker,returns=trigger,search_path=search_path=public,exec=postgres
 function|laruhp_public_claim_rate(p_key_hash text, p_scope text, p_limit integer, p_window_seconds integer)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
 function|laruhp_sequence_claim(p_limit integer)|definer,returns=TABLE(enrollment_id uuid, claim_token uuid, step_index integer, email text, contact_name text, site_name text, sequence_steps jsonb),search_path=search_path=public,exec=postgres service_role
-function|laruhp_sequence_delete(p_site uuid, p_owner uuid, p_sequence text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|laruhp_sequence_delete(p_site uuid, p_company text, p_sequence text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_sequence_enroll(p_contact uuid, p_site uuid, p_trigger text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_sequence_enroll_specific(p_contact uuid, p_site uuid, p_sequence text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_sequence_finish(p_enrollment uuid, p_claim uuid, p_success boolean, p_provider_id text, p_error text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
-function|laruhp_sequence_set_active(p_site uuid, p_owner uuid, p_sequence text, p_active boolean)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|laruhp_sequence_set_active(p_site uuid, p_company text, p_sequence text, p_active boolean)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_shop_claim_notifications(p_limit integer)|definer,returns=TABLE(order_id uuid, claim_token uuid),search_path=search_path=public,exec=postgres service_role
 function|laruhp_shop_commit_order(p_site_id uuid, p_stripe_session_id text, p_customer_name text, p_customer_email text, p_customer_phone text, p_amount integer, p_items jsonb, p_shipping jsonb, p_cart jsonb)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_shop_finish_notification(p_order_id uuid, p_claim_token uuid, p_success boolean, p_error text)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
@@ -98,35 +100,34 @@ function|laruhp_shop_restock_order(p_order_id uuid)|definer,returns=jsonb,search
 function|site_domains_enqueue_release()|definer,returns=trigger,search_path=search_path=public,exec=postgres
 function|site_domains_touch_updated_at()|invoker,returns=trigger,search_path=-,exec=postgres
 function|update_updated_at()|invoker,returns=trigger,search_path=-,exec=postgres
-policy|contacts.Users delete own contacts|DELETE to authenticated using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|contacts.Users see own contacts|SELECT to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|contacts.Users update own contacts|UPDATE to authenticated using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid()))))
-policy|daily_views.Users see own daily_views|SELECT to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|hp_appointments.appointments_owner|SELECT to authenticated using((EXISTS ( SELECT 1 FROM sites s WHERE ((s.id = hp_appointments.site_id) AND (s.user_id = auth.uid()))))) check()
-policy|hp_booking_calendars.schedule_owner|SELECT to authenticated using((EXISTS ( SELECT 1 FROM sites s WHERE ((s.id = hp_booking_calendars.site_id) AND (s.user_id = auth.uid()))))) check()
-policy|hp_booking_events.booking_events_owner|SELECT to authenticated using((EXISTS ( SELECT 1 FROM sites s WHERE ((s.id = hp_booking_events.site_id) AND (s.user_id = auth.uid()))))) check()
-policy|hp_members.Owners view site members|SELECT to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|hp_orders.Users see own orders|SELECT to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|hp_orders.Users update own orders|UPDATE to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid()))))
+policy|contacts.Users delete own contacts|DELETE to authenticated using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = 'admin'::text))) check()
+policy|contacts.Users see own contacts|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|contacts.Users update own contacts|UPDATE to authenticated using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) check(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text]))))
+policy|daily_views.Users see own daily_views|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|hp_appointments.appointments_owner|SELECT to authenticated using(((EXISTS ( SELECT 1 FROM sites s WHERE ((s.id = hp_appointments.site_id) AND (s.company_public_id = ( SELECT auth.cid() AS cid))))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|hp_booking_calendars.schedule_owner|SELECT to authenticated using(((EXISTS ( SELECT 1 FROM sites s WHERE ((s.id = hp_booking_calendars.site_id) AND (s.company_public_id = ( SELECT auth.cid() AS cid))))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|hp_booking_events.booking_events_owner|SELECT to authenticated using(((EXISTS ( SELECT 1 FROM sites s WHERE ((s.id = hp_booking_events.site_id) AND (s.company_public_id = ( SELECT auth.cid() AS cid))))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|hp_members.Owners view site members|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|hp_orders.Users see own orders|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|hp_orders.Users update own orders|UPDATE to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) check(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text]))))
 policy|hp_push_subscriptions.hp_push_own|ALL to public using((user_id = auth.uid())) check((user_id = auth.uid()))
-policy|hp_reservations.Users see own reservations|SELECT to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|hp_reservations.Users update own reservations|UPDATE to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|hp_sequences.Owners see own sequences|SELECT to authenticated using((user_id = auth.uid())) check()
-policy|news_posts.news_posts_select_own|SELECT to public using((auth.uid() = user_id)) check()
+policy|hp_reservations.Users see own reservations|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|hp_reservations.Users update own reservations|UPDATE to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) check()
+policy|hp_sequences.Owners see own sequences|SELECT to authenticated using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|news_posts.news_posts_select_own|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
 policy|news_posts.news_posts_select_published|SELECT to public using((published = true)) check()
-policy|newsletter_campaigns.Users see own campaigns|SELECT to authenticated using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|newsletter_email_events.Users see own email events|SELECT to authenticated using((campaign_id IN ( SELECT newsletter_campaigns.id FROM newsletter_campaigns WHERE (newsletter_campaigns.user_id = auth.uid())))) check()
-policy|newsletter_subscribers.Users see own subscribers|SELECT to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|newsletter_subscribers.Users update own subscribers|UPDATE to authenticated using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid()))))
+policy|newsletter_campaigns.Users see own campaigns|SELECT to authenticated using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|newsletter_email_events.Users see own email events|SELECT to authenticated using(((campaign_id IN ( SELECT newsletter_campaigns.id FROM newsletter_campaigns WHERE (newsletter_campaigns.site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|newsletter_subscribers.Users see own subscribers|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|newsletter_subscribers.Users update own subscribers|UPDATE to authenticated using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) check(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text]))))
 policy|profiles.profiles_select_own|SELECT to public using((auth.uid() = id)) check()
 policy|profiles.profiles_update_own|UPDATE to public using((auth.uid() = id)) check()
 policy|referrals.Users see own referrals|SELECT to public using((referrer_id = auth.uid())) check()
-policy|site_domains.Users read own site_domains|SELECT to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|site_versions.Users see own versions|SELECT to public using((site_id IN ( SELECT sites.id FROM sites WHERE (sites.user_id = auth.uid())))) check()
-policy|sites.sites_delete_own|DELETE to public using((auth.uid() = user_id)) check()
-policy|sites.sites_insert_own|INSERT to public using() check((auth.uid() = user_id))
-policy|sites.sites_select_own|SELECT to public using((auth.uid() = user_id)) check()
-policy|sites.sites_update_own|UPDATE to public using((auth.uid() = user_id)) check()
+policy|site_domains.Users read own site_domains|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|site_versions.Users see own versions|SELECT to public using(((site_id IN ( SELECT sites.id FROM sites WHERE (sites.company_public_id = ( SELECT auth.cid() AS cid)))) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|sites.sites_delete_company|DELETE to public using(((company_public_id = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) = 'admin'::text))) check()
+policy|sites.sites_select_company|SELECT to public using(((company_public_id = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) IS NOT NULL))) check()
+policy|sites.sites_update_company|UPDATE to public using(((company_public_id = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text])))) check(((company_public_id = ( SELECT auth.cid() AS cid)) AND (( SELECT auth.perm() AS perm) = ANY (ARRAY['admin'::text, 'member'::text]))))
 trigger|hp_orders.lhp_order_status_guard_trg|laruhp_order_status_guard
 trigger|hp_push_subscriptions.hp_push_updated_at|update_updated_at
 trigger|hp_reservations.hp_legacy_protect_reminder_state_trg|hp_legacy_protect_reminder_state
