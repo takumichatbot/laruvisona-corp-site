@@ -3,8 +3,9 @@
   laru-login-check.mjs（ログイン）と laru-site-check.mjs（サイトの編集・公開）が使う。決まりは native-check.mjs と同じ：
     ・Mac の 127.0.0.1:5559 で待ち、アプリが GET /next で取りに来た操作を渡し、POST /result で結果を受ける
     ・送るのは決めた操作だけ（任意のコードは動かさない）
-  端末：ios（xcrun simctl）・android（adb）・web（Playwright の Chromium。Mac へ渡す前に、画面の流れだけを先に確かめる用。
-        偽物の larubot は CORS を出さないので、このときだけ Chromium の同一オリジンの制限を外す）
+  端末：ios（xcrun simctl）・android（adb）・web（Playwright の Chromium。Mac へ渡す前に、画面の流れだけを先に確かめる用）。
+        web でも同一オリジンの制限（CORS）は外さない（HP の API の CORS も確かめる）。偽物の larubot は CORS を出さない
+        （本物のアプリはネイティブの HTTP で呼ぶので要らない）ので、larubot への要求にだけ、ブラウザの中で CORS の返事を足す
 */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -82,8 +83,17 @@ export async function createHarness(argv, name) {
   if (PLATFORM === 'web') {
     // Playwright は、この置き場所の外（NODE_PATH・全体に入れた物）にもあるので require で探す
     const { chromium } = createRequire(import.meta.url)('playwright');
-    const browser = await chromium.launch({ args: ['--disable-web-security'] });
+    const browser = await chromium.launch();
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    if (argv.larubot) {
+      const appOrigin = new URL(argv.url).origin;
+      const cors = { 'access-control-allow-origin': appOrigin, 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS', vary: 'Origin' };
+      await context.route(`${new URL(argv.larubot).origin}/**`, async (route) => {
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        const res = await route.fetch();
+        return route.fulfill({ response: res, headers: { ...res.headers(), ...cors } });
+      });
+    }
     let page = null;
     dev = {
       install: async () => {},
