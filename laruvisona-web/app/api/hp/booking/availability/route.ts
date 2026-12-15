@@ -1,16 +1,12 @@
 import { scheduledBookingLink } from '@/lib/scheduling/legacy';
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 
 // 公開サイトの予約カレンダーが空き枠を取得する。キャッシュ無効。
 export const dynamic = 'force-dynamic';
 
 function admin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
+  return createServiceClient();
 }
 
 const HOLD_MS = 30 * 60 * 1000; // 仮押さえ(pending)の有効時間

@@ -62,6 +62,8 @@ tools/isolated/v2/isolated-v2.sh seed-app             # アプリの通しの見
 
 2026-12-15（6 回目）：larubot 側の 8 回目の返事に合わせた。偽物の larubot のアプリの認証の API を返事の形にした（送る項目は返事のとおりだけ・ログインの失敗は 401・ロックは 429 の locked と retry_after・エラーに error_description・再設定は password・削除の説明は deletes／leaves／timing／confirm_word／requires・メールの確認がまだの人は otp_method: email・リカバリーコード）。Web のログインの戻りに iss（RFC 9207）を付け、ログアウトは id_token_hint を確かめる（無い・読めないときは「ログアウトしますか？」で止まる）。HP は戻りの iss が無い・違えば受けない（web に 1 つ足した）。selftest は 2 通りとも通過、api 28・web 11 通過（ふつう・Render 似）。サイトを作る見本（web・seed-app）と同じ DB で check を流すと、RLS の件数の確かめが合わなくなる（check は setup のすぐあとに流す）。
 
+2026-12-15（7 回目）：LARU アカウントの形では、createServiceClient()（lib/supabase/server.ts）が新しい DB の service role を返すようにした（lib/db/laru-service-client.ts。持ち主のメールは profiles から・Supabase にしか無い auth・storage などは分かる言葉で例外）。公開サイト（/hp/<slug>・robots・sitemap・OG 画像・ショップ）と公開の受け口（問い合わせ・会員・予約・商品）が自前で作っていた Supabase の service role も、これに寄せた。api に「公開サイトが見え、問い合わせが新しい DB に入る」を足して 29 通過、web 11 通過（ふつう・Render 似）。
+
 ## アプリのコード（HP サービス）とのつながり
 
 - `lib/hp-account`：つなぎ替えの切り替え（`LARUHP_ACCOUNTS=larubot`）と、API の「だれが・どの会社として・どの DB に」（hpContext・siteOwner・権限・会社の契約）

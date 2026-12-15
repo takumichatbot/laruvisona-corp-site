@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
 import { safeFetch } from '@/lib/safe-fetch';
 import { escapeContactHtml, parseContactSubmission, readContactBody, singleLine } from '@/lib/contact-contract';
@@ -10,11 +10,7 @@ import { clientIp } from '@/lib/rate-limit';
 import { verifySharedSecret } from '@/lib/shared-secret';
 
 function getAdminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
+  return createServiceClient();
 }
 
 function buildEmailHtml({

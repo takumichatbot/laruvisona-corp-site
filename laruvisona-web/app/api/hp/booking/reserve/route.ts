@@ -1,6 +1,6 @@
 import { scheduledBookingLink } from '@/lib/scheduling/legacy';
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { stripe } from '@/lib/stripe';
 import { finalizeBooking } from '@/lib/booking-finalize';
 import { safeOrigin } from '@/lib/site-origin';
@@ -11,11 +11,7 @@ import { readContactBody } from '@/lib/contact-contract';
 export const dynamic = 'force-dynamic';
 
 function admin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
+  return createServiceClient();
 }
 
 const HOLD_MS = 30 * 60 * 1000;

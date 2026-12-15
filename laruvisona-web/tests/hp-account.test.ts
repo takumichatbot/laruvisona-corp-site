@@ -162,3 +162,25 @@ test('AI の入口：LARU アカウントの形は会社の契約で判定し、
     if (before === undefined) delete process.env.ADMIN_EMAIL; else process.env.ADMIN_EMAIL = before;
   }
 });
+
+test('service role（LARU アカウントの形）：新しい DB へ。持ち主のメールは profiles から。Supabase にしか無い物は分かる言葉で断る', async () => {
+  const { laruServiceClient, LaruModeUnsupported } = await import('../lib/db/laru-service-client.ts');
+  const seen: string[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    seen.push(`${init?.method ?? 'GET'} ${url.replace('http://pgrst.test', '')} ${new Headers(init?.headers).get('authorization')?.startsWith('Bearer ') ? 'token' : 'no-token'}`);
+    const body = url.includes('id=eq.u1') ? { id: 'u1', email: 'owner@example.com' } : null;
+    return new Response(body ? JSON.stringify(body) : '', { status: body ? 200 : 406, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const db = laruServiceClient({ url: 'http://pgrst.test', secret: 'x'.repeat(40), fetchImpl });
+  assert.equal(typeof db.from, 'function');
+  assert.equal(typeof db.rpc, 'function');
+  const got = await (db as unknown as { auth: { admin: { getUserById(id: string): Promise<{ data: { user: { id: string; email?: string } | null } }> } } }).auth.admin.getUserById('u1');
+  assert.deepEqual(got.data.user, { id: 'u1', email: 'owner@example.com' });
+  assert.ok(seen[0].startsWith('GET /profiles?select=id%2Cemail&id=eq.u1') && seen[0].endsWith('token'), seen[0]);
+  const any = db as unknown as Record<string, unknown> & { auth: { admin: Record<string, unknown> } };
+  assert.throws(() => any.storage, LaruModeUnsupported);
+  assert.throws(() => any.channel, LaruModeUnsupported);
+  assert.throws(() => any.auth.admin.deleteUser, LaruModeUnsupported);
+  assert.throws(() => (any.auth as Record<string, unknown>).getUser, LaruModeUnsupported);
+});

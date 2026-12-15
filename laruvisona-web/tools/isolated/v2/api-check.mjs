@@ -171,6 +171,18 @@ await check('公開：会社の契約があれば admin が公開できる（版
   assert(row.published === true && typeof row.published_html === 'string' && row.published_html.length > 100, '公開の印・HTML が無い');
 });
 
+await check('公開サイト：公開したサイトが /hp/<slug> で見え、問い合わせのフォームが新しい DB に入る（持ち主のメールは profiles から）', async () => {
+  const page = await fetch(`${API}/hp/${site.slug}`);
+  eq(page.status, 200, '公開サイトの状態');
+  assert((await page.text()).includes('会社のサイト'), '公開サイトにサイトの名前が無い');
+  const before = (await svc(`/contacts?site_id=eq.${site.id}&select=id`)).length;
+  const r = await api('/api/contact', { method: 'POST', body: { siteId: site.id, name: '公開フォームの人', email: 'visitor@example.com', message: '見積もりをお願いします' } });
+  eq(r.status, 200, `問い合わせ ${r.text.slice(0, 160)}`);
+  eq(r.json?.ok, true, 'ok');
+  eq((await svc(`/contacts?site_id=eq.${site.id}&select=id`)).length, before + 1, '問い合わせが入っていない');
+  eq((await api('/api/contact', { method: 'POST', body: { siteId: otherSite.id, name: 'x', email: 'x@example.com', message: 'x' } })).status, 404, '公開していないサイト');
+});
+
 await check('契約の状態：会社の契約と、いまの会社・権限が出る（削除は larubot の画面なので null）', async () => {
   const r = await api('/api/account/status', { who: P.readonly });
   eq(r.status, 200, '状態');

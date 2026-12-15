@@ -1,5 +1,5 @@
 import { ImageResponse } from 'next/og';
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { decodeSlug } from '@/lib/public-site-url';
 import { loadPublishedPresentation } from '@/lib/published-presentation';
 
@@ -8,11 +8,7 @@ export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
 function getServiceClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } },
-  );
+  return createServiceClient();
 }
 
 // Pastel gradient sets (bg top, bg bottom, accent)

@@ -1,4 +1,4 @@
-import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { jsonForScript, safeToken } from '@/lib/safe-markup';
 import { analyticsTrackingScript,signAnalyticsSite } from '@/lib/analytics-contract';
 import { notFound } from 'next/navigation';
@@ -20,11 +20,7 @@ import { applyTranslationToHtml, isTranslationLocale, translationFor, TRANSLATIO
 // 再検証が必要な箇所は next/cache から直接 import する。
 
 function getServiceClient() {
-  return createServiceClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } },
-  );
+  return createServiceClient();
 }
 
 interface Props {

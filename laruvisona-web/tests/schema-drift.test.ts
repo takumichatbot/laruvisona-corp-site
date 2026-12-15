@@ -38,6 +38,15 @@ const NEWDB_ONLY_TABLES = new Map([
   ['laruhp_web_sessions', 'lib/hp-account/web-login.ts'],
 ]);
 const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
+/**
+ * LARU アカウントの形のときだけ動き、新しい DB にしかつながないファイル（今の本番の写しではなく newdb_schema.sql と突き合わせる）。
+ * lib/db/laru-service-client.ts … 持ち主のメール（profiles.email。新しい DB で足した列）を読む
+ */
+const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts']);
+const newdbColumns = (table: string) => {
+  const m = newdbSchema.match(new RegExp(`CREATE TABLE public\\.${table} \\(([\\s\\S]*?)\\n\\);`));
+  return m ? [...m[1].matchAll(/^\s{4}([a-z_0-9]+) /gm)].map((x) => x[1]) : [];
+};
 
 function sourceFiles(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(new URL(dir, root), { withFileTypes: true })) {
@@ -90,7 +99,7 @@ test('select している列が、DBに実在する', () => {
       // 同じ Promise.all の中で別の .from(...) を挟んでいる場合は、対応が取れないので飛ばす
       if (gap.includes("from('")) continue;
       if (IGNORED_TABLES.has(table) || NEWDB_ONLY_TABLES.has(table)) continue;
-      const known = snapshot.tables[table];
+      const known = NEWDB_ONLY_FILES.has(file) ? newdbColumns(table) : snapshot.tables[table];
       if (!known) continue; // 表そのものの不足は上のテストで出る
       for (const raw of columns.split(',')) {
         const column = raw.trim().split(':')[0].trim();

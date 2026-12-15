@@ -23,7 +23,7 @@
 
   ⚠️ noIndex を選んだ人も載せない（/hp/<slug>/robots.txt と同じ判断）。
 */
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 
 export interface PublishedSiteEntry {
   slug: string;
@@ -41,14 +41,10 @@ export const SITEMAP_SITE_LIMIT = 2000;
  * 顧客サイトが載らない日があるより、そちらのほうが痛い。
  */
 export async function listPublishedPathSites(): Promise<PublishedSiteEntry[]> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return [];
-
+  // 今の形は Supabase、LARU アカウントの形は新しい DB（lib/supabase/server.ts の createServiceClient が選ぶ）。
+  // 設定が無い・足りないときは例外になるので、下の catch で空にする
   try {
-    const supabase = createClient(url, key, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
+    const supabase = createServiceClient();
     const { data, error } = await supabase
       .from('sites')
       .select('slug, custom_domain, settings_json, updated_at')

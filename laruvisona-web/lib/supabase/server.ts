@@ -2,6 +2,9 @@ import { createServerClient } from '@supabase/ssr';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { cookies, headers } from 'next/headers';
 import { bearerToken } from '@/lib/app-api';
+import { accountMode } from '@/lib/hp-account/mode';
+import { postgrestConfigFromEnv } from '@/lib/db/postgrest';
+import { laruServiceClient } from '@/lib/db/laru-service-client';
 
 function cookieClient(cookieStore: Awaited<ReturnType<typeof cookies>>) {
   return createServerClient(
@@ -45,7 +48,17 @@ export async function createClient(): Promise<ReturnType<typeof cookieClient>> {
 // 効かず、RLS が UPDATE をブロックして「200なのにprofiles未更新」になるため、
 // 必ず supabase-js の createClient を使う。
 // 注: 同期関数だが、既存の `await createServiceClient()` 呼び出しはそのまま有効。
+//
+// LARU アカウントの形（LARUHP_ACCOUNTS=larubot。つなぎ替え・2026-12-15）では、HP のデータは新しい DB にあるので、
+// 新しい DB の service role（lib/db/laru-service-client.ts）を返す。.from()・.rpc() はそのまま動く。
+// Supabase にしか無い auth・storage などは、分かる言葉で例外になる（黙って Supabase に戻さない）。
+// 設定が足りない・誤っているときも例外（lib/hp-account/mode.ts）。今の形（既定）では今までどおり。
 export function createServiceClient() {
+  if (accountMode() === 'larubot') return laruServiceClient(postgrestConfigFromEnv()!) as unknown as ReturnType<typeof supabaseServiceClient>;
+  return supabaseServiceClient();
+}
+
+function supabaseServiceClient() {
   return createAdminClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,

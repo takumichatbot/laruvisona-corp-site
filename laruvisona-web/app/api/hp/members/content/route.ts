@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { verifyMemberToken } from '@/lib/member-auth';
 import { renderMarkdown } from '@/lib/markdown';
 import { findBlock } from '@/lib/site-blocks';
@@ -8,7 +8,7 @@ import { parseHpMemberContent, readHpMemberBody } from '@/lib/hp-member-contract
 export const dynamic = 'force-dynamic';
 
 function admin() {
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { autoRefreshToken: false, persistSession: false } });
+  return createServiceClient();
 }
 
 export async function POST(req: Request) {

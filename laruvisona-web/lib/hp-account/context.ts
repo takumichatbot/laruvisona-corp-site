@@ -14,6 +14,7 @@ import type { PostgrestClient } from '@supabase/postgrest-js';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { bearerToken } from '@/lib/app-api';
 import { postgrestConfigFromEnv, serviceDb, userDb, type PostgrestConfig } from '@/lib/db/postgrest';
+import { laruServiceClient } from '@/lib/db/laru-service-client';
 import { larubotVerifierFromEnv, type CompanyPerm } from '@/lib/laru-auth/larubot-token';
 import { AccountConfigError, accountMode, type AccountMode } from './mode';
 import { accountFromAccessToken, remember, type AccountDeps, type HpAccount } from './identity';
@@ -94,7 +95,8 @@ export async function larubotContext(token: string | null, cfg: PostgrestConfig,
       user: { id: a.sub, email: a.email },
       scope: { mode: 'larubot', userId: a.sub, cid: a.cid, perm: a.perm },
       db: userDb({ sub: a.sub, cid: a.cid, perm: a.perm }, cfg),
-      service: () => serviceDb(cfg),
+      // 新しい DB の service role（auth.admin.getUserById は profiles から答える。lib/db/laru-service-client.ts）
+      service: () => laruServiceClient(cfg),
       account: a,
     },
   };
@@ -146,5 +148,6 @@ export function databaseAccountDeps(cfg: PostgrestConfig, verify: AccountDeps['v
  * 設定が足りないときは例外（今の Supabase へ黙って戻さない）。
  */
 export function hpServiceDb(): HpDb {
-  return accountMode() === 'larubot' ? serviceDb(postgrestConfigFromEnv()!) : (createServiceClient() as unknown as HpDb);
+  // createServiceClient() が、LARU アカウントの形では新しい DB を返す（lib/supabase/server.ts）
+  return createServiceClient() as unknown as HpDb;
 }
