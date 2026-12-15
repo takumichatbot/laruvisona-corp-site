@@ -1,0 +1,45 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { CONFIG } from './config';
+import { secureStore } from './store';
+import { createLaruAuth, LaruAuthError, type HttpResult, type LaruHttp } from './laru-auth-core';
+
+/*
+  LARU アカウントのログインを、アプリにつなぐ所（2026-12-15）。決まりは src/laru-auth-core.ts。
+  ・larubot への通信は、端末ではネイティブの HTTP（CapacitorHttp）。WebView から larubot を呼ばないので CORS は要らない
+    （fetch・XHR の置き換えは capacitor.config.ts で切ったまま。ここだけ明示して使う）
+  ・ブラウザ（手元の試験）では fetch（CSP の connect-src に larubot のオリジンを入れる。vite.config.ts）
+  ・保存先は Keychain／Keystore（src/store.ts の secureStore）
+*/
+function parse(text: unknown): Record<string, unknown> | null {
+  if (text && typeof text === 'object') return text as Record<string, unknown>;
+  if (typeof text !== 'string' || !text.trim()) return null;
+  try { return JSON.parse(text) as Record<string, unknown>; } catch { return null; }
+}
+
+const http: LaruHttp = async (method, path, o = {}) => {
+  const url = `${CONFIG.larubotBase}${path}`;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (o.bearer) headers.Authorization = `Bearer ${o.bearer}`;
+  if (o.json) headers['Content-Type'] = 'application/json';
+  if (o.form) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const r = await CapacitorHttp.request({ method, url, headers, data: o.json ?? o.form, responseType: 'text', connectTimeout: 15_000, readTimeout: 20_000 });
+      return { status: r.status, data: parse(r.data) } satisfies HttpResult;
+    }
+    const body = o.json ? JSON.stringify(o.json) : o.form ? new URLSearchParams(o.form).toString() : undefined;
+    const r = await fetch(url, { method, headers, body, cache: 'no-store' });
+    return { status: r.status, data: parse(await r.text()) };
+  } catch {
+    throw new LaruAuthError('network');
+  }
+};
+
+export const laruAuth = createLaruAuth({
+  http,
+  store: {
+    get: (k) => secureStore.getItem(k),
+    set: (k, v) => secureStore.setItem(k, v),
+    remove: (k) => secureStore.removeItem(k),
+  },
+});

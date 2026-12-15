@@ -1,4 +1,4 @@
-import { supabase, currentSession } from './auth';
+import { bearerToken, currentAccount, refreshFor } from './auth';
 import { CONFIG } from './config';
 
 export class ApiError extends Error {
@@ -7,10 +7,11 @@ export class ApiError extends Error {
 
 /** 既存の管理 API を、いまのセッションのトークンで呼ぶ。401 なら 1 回だけ更新して呼び直す（それでも 401 ならログアウト扱い） */
 export async function api(path: string, init: RequestInit = {}, retried = false): Promise<Record<string, unknown>> {
-  const session = await currentSession();
-  if (!session) throw new ApiError('ログインが必要です', 401, {});
+  const who = await currentAccount();
+  const token = who ? await bearerToken() : null;
+  if (!who || !token) throw new ApiError('ログインが必要です', 401, {});
   const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${session.access_token}`);
+  headers.set('Authorization', `Bearer ${token}`);
   headers.set('X-LARUHP-Client', 'app');
   let res: Response;
   try {
@@ -21,8 +22,7 @@ export async function api(path: string, init: RequestInit = {}, retried = false)
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.status === 401 && !retried) {
     // 1 回だけ更新して呼び直す。更新したログイン状態が、呼び始めたときと別の人なら呼び直さない（前の人の要求を次の人で通さない）
-    const { data, error } = await supabase.auth.refreshSession();
-    if (!error && data.session?.user.id === session.user.id) return api(path, init, true);
+    if (await refreshFor(who.id)) return api(path, init, true);
   }
   if (!res.ok) throw new ApiError(String(body.message || body.error || `エラー (${res.status})`), res.status, body);
   return body;

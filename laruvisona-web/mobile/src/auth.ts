@@ -1,6 +1,11 @@
 import { createClient, type Session } from '@supabase/supabase-js';
 import { CONFIG } from './config';
 import { appStore, secureStore } from './store';
+import { laruAuth } from './laru-auth';
+import { LARU_SESSION_KEY } from './laru-auth-core';
+
+/** LARU アカウント（larubot.tokyo）でログインするビルドか（src/config.ts の authMode） */
+export const usesLaru = () => CONFIG.authMode === 'laru';
 
 /*
   ログインの状態（2026-11-08・2 回目）
@@ -29,6 +34,7 @@ export async function forgetSessionAfterReinstall(): Promise<boolean> {
       await secureStore.removeItem(SESSION_KEY).catch(() => undefined);
       await secureStore.removeItem(`${SESSION_KEY}-code-verifier`).catch(() => undefined);
       await secureStore.removeItem(`${SESSION_KEY}-user`).catch(() => undefined);
+      await secureStore.removeItem(LARU_SESSION_KEY).catch(() => undefined);
     }
     await appStore.set(INSTALL_MARK, '1');
     return !updated;
@@ -49,6 +55,29 @@ export async function currentSession(): Promise<Session | null> {
   return data.session;
 }
 
+/** いまログインしている人（どちらの仕組みでも同じ形）。LARU は端末に控えた分だけを見る（通信しない） */
+export async function currentAccount(): Promise<{ id: string; email: string } | null> {
+  if (usesLaru()) return laruAuth.account();
+  const s = await currentSession();
+  return s ? { id: s.user.id, email: s.user.email ?? '' } : null;
+}
+
+/** API に付けるトークン。LARU は切れる 1 分前に更新する（更新は同時に 1 本だけ） */
+export async function bearerToken(): Promise<string | null> {
+  if (usesLaru()) { try { return await laruAuth.bearer(); } catch { return null; } }
+  return (await currentSession())?.access_token ?? null;
+}
+
+/** 401 のときに 1 回だけ更新する。更新したあとが、呼び始めたときと別の人なら false（前の人の要求を次の人で通さない） */
+export async function refreshFor(accountId: string): Promise<boolean> {
+  if (usesLaru()) {
+    const a = await laruAuth.current(true).catch(() => null);
+    return !!a && a.sub === accountId;
+  }
+  const { data, error } = await supabase.auth.refreshSession();
+  return !error && data.session?.user.id === accountId;
+}
+
 /**
  * この端末だけのログアウト（Web や別の端末のログイン状態は終わらせない：scope=local）。
  * ・server：認証サーバーでこのログイン状態を終えられたか（'revoked'）、通信できず確かめられなかったか（'unknown'）
@@ -56,6 +85,7 @@ export async function currentSession(): Promise<Session | null> {
  * 参考：https://supabase.com/docs/guides/auth/signout
  */
 export async function signOutThisDevice(): Promise<{ local: boolean; server: 'revoked' | 'unknown' }> {
+  if (usesLaru()) return laruAuth.logout();
   let server: 'revoked' | 'unknown' = 'unknown';
   try {
     const { error } = await supabase.auth.signOut({ scope: 'local' });

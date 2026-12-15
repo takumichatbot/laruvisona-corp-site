@@ -1,0 +1,227 @@
+/*
+  LARU アカウントのログイン（アプリの中で完結する形。2026-12-15）の決まりだけを持つ部分。
+  通信と保存先は外から渡す（src/laru-auth.ts がネイティブの HTTP と Keychain／Keystore を渡す。試験は見本を渡す）。
+
+  ・larubot.tokyo のアプリ用の認証の API（HP 側の「7 回目への答えの追加」1 章）と、トークンの URL（larubot 側 7 回目の 2-5・2-6）
+  ・パスワードは larubot にだけ送り、端末に残さない
+  ・更新トークンは安全な保存先にだけ置く。アクセストークンはメモリだけ（15 分。切れる 1 分前に更新）
+  ・更新は同時に 1 本だけ（larubot が更新トークンを毎回入れ替えるため。2 本目は 1 本目の結果を待つ）
+  ・更新が invalid_grant（取り消し・削除・期限切れ）ならログアウトの状態にする。通信の失敗ではログアウトにしない
+*/
+export const LARU_CLIENT_ID = 'laru-hp-app';
+export const LARU_SESSION_KEY = 'app.laru.session';
+export const DELETE_CONFIRM_WORD = '削除します';
+
+export type HttpResult = { status: number; data: Record<string, unknown> | null };
+export type LaruHttp = (method: 'GET' | 'POST', path: string, o?: { json?: Record<string, unknown>; form?: Record<string, string>; bearer?: string }) => Promise<HttpResult>;
+export type LaruStore = { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void>; remove(k: string): Promise<void> };
+
+export type LaruAccess = { token: string; exp: number; sub: string; email: string; cid: string | null; perm: string | null };
+export type LaruStep = { kind: 'done' } | { kind: 'otp'; session: string } | { kind: 'email_code'; session: string };
+export type LaruCompany = { cid: string; name: string; perm: string; current: boolean };
+export type DeletionPreview = { owned: { cid: string; name: string }[]; member: { cid: string; name: string }[]; filesWithinDays: number | null };
+
+export class LaruAuthError extends Error {
+  code: string;
+  constructor(code: string) { super(code); this.code = code; }
+}
+
+type Saved = { refresh: string; sub: string; email: string; cid: string | null };
+
+const b64u = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+function claimsOf(jwt: string): Record<string, unknown> {
+  const part = jwt.split('.')[1] ?? '';
+  const json = atob(part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '='));
+  return JSON.parse(decodeURIComponent(Array.from(json, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`).join('')));
+}
+
+export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: () => number }) {
+  const now = deps.now ?? Date.now;
+  let access: LaruAccess | null = null;
+  let saved: Saved | null | undefined;
+  let refreshing: Promise<LaruAccess | null> | null = null;
+  let verifier: string | null = null; // ログインの途中だけ持つ
+
+  async function loadSaved(): Promise<Saved | null> {
+    if (saved !== undefined) return saved;
+    try {
+      const raw = await deps.store.get(LARU_SESSION_KEY);
+      const v = raw ? (JSON.parse(raw) as Saved) : null;
+      saved = v && typeof v.refresh === 'string' && v.refresh ? v : null;
+    } catch { saved = null; }
+    return saved;
+  }
+
+  async function clearLocal(): Promise<boolean> {
+    access = null; saved = null; verifier = null;
+    try { await deps.store.remove(LARU_SESSION_KEY); return !(await deps.store.get(LARU_SESSION_KEY)); } catch { return false; }
+  }
+
+  async function newChallenge(): Promise<string> {
+    verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
+    return b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  }
+
+  async function adopt(data: Record<string, unknown> | null): Promise<LaruAccess> {
+    const token = typeof data?.access_token === 'string' ? data.access_token : '';
+    const refresh = typeof data?.refresh_token === 'string' ? data.refresh_token : '';
+    if (!token || !refresh) throw new LaruAuthError('invalid_response');
+    const c = claimsOf(token);
+    const next: LaruAccess = {
+      token,
+      exp: typeof c.exp === 'number' ? c.exp * 1000 : now() + Number(data?.expires_in ?? 900) * 1000,
+      sub: String(c.sub ?? ''),
+      email: c.email_verified === true && typeof c.email === 'string' ? c.email : '',
+      cid: typeof c.cid === 'string' ? c.cid : null,
+      perm: typeof c.perm === 'string' ? c.perm : null,
+    };
+    // 前の人のログインに、別の人の更新トークンを重ねない（入れ替わったら前のものは捨てる）
+    saved = { refresh, sub: next.sub, email: next.email, cid: next.cid };
+    await deps.store.set(LARU_SESSION_KEY, JSON.stringify(saved));
+    access = next;
+    return next;
+  }
+
+  async function finish(code: unknown): Promise<LaruStep> {
+    const v = verifier;
+    verifier = null;
+    if (typeof code !== 'string' || !code || !v) throw new LaruAuthError('invalid_response');
+    const r = await deps.http('POST', '/oauth/token', { form: { grant_type: 'authorization_code', code, code_verifier: v, client_id: LARU_CLIENT_ID } });
+    if (r.status !== 200) throw new LaruAuthError(String(r.data?.error ?? 'invalid_grant'));
+    await adopt(r.data);
+    return { kind: 'done' };
+  }
+
+  function stepOf(r: HttpResult): Promise<LaruStep> | LaruStep {
+    if (r.status === 429) throw new LaruAuthError('too_many_attempts');
+    if (r.status !== 200) throw new LaruAuthError(String(r.data?.error ?? 'server_error'));
+    if (r.data?.authorization_code) return finish(r.data.authorization_code);
+    const session = typeof r.data?.auth_session === 'string' ? r.data.auth_session : '';
+    if (r.data?.next === 'otp' && session) return { kind: 'otp', session };
+    if (r.data?.next === 'email_code' && session) return { kind: 'email_code', session };
+    throw new LaruAuthError('invalid_response');
+  }
+
+  // 更新（cid があれば、その会社に切り替える）。同時に 1 本だけ
+  function refresh(cid?: string): Promise<LaruAccess | null> {
+    const run = async (): Promise<LaruAccess | null> => {
+      const s = await loadSaved();
+      if (!s) { access = null; return null; }
+      const form: Record<string, string> = { grant_type: 'refresh_token', refresh_token: s.refresh, client_id: LARU_CLIENT_ID };
+      if (cid) form.cid = cid;
+      const r = await deps.http('POST', '/oauth/token', { form });
+      if (r.status === 200) return adopt(r.data);
+      if (r.data?.error === 'invalid_target') throw new LaruAuthError('invalid_target');
+      if (r.data?.error === 'invalid_grant') { await clearLocal(); return null; }
+      throw new LaruAuthError('server_error');
+    };
+    const chained = (refreshing ?? Promise.resolve(null)).catch(() => null).then(run);
+    const mine = chained.finally(() => { if (refreshing === mine) refreshing = null; });
+    refreshing = mine;
+    return mine;
+  }
+
+  async function bearer(): Promise<string> {
+    const a = await current(false);
+    if (!a) throw new LaruAuthError('login_required');
+    return a.token;
+  }
+
+  async function current(force: boolean): Promise<LaruAccess | null> {
+    if (!force && access && access.exp - 60_000 > now()) return access;
+    if (refreshing) return refreshing;
+    return refresh();
+  }
+
+  return {
+    async signIn(email: string, password: string): Promise<LaruStep> {
+      const code_challenge = await newChallenge();
+      return stepOf(await deps.http('POST', '/api/app/v1/auth/login', { json: { email: email.trim(), password, code_challenge, code_challenge_method: 'S256', client_id: LARU_CLIENT_ID } }));
+    },
+    async submitOtp(session: string, code: string): Promise<LaruStep> {
+      return stepOf(await deps.http('POST', '/api/app/v1/auth/otp', { json: { auth_session: session, code: code.trim() } }));
+    },
+    async signUp(p: { email: string; password: string; name: string; companyName: string; termsVersion: string }): Promise<LaruStep> {
+      const code_challenge = await newChallenge();
+      return stepOf(await deps.http('POST', '/api/app/v1/auth/signup', { json: {
+        email: p.email.trim(), password: p.password, name: p.name.trim(), company_name: p.companyName.trim(), terms_version: p.termsVersion,
+        code_challenge, code_challenge_method: 'S256', client_id: LARU_CLIENT_ID,
+      } }));
+    },
+    async verifySignup(session: string, code: string): Promise<LaruStep> {
+      return stepOf(await deps.http('POST', '/api/app/v1/auth/signup/verify', { json: { auth_session: session, code: code.trim() } }));
+    },
+    async requestPasswordReset(email: string): Promise<void> {
+      const r = await deps.http('POST', '/api/app/v1/auth/password/forgot', { json: { email: email.trim() } });
+      if (r.status === 429) throw new LaruAuthError('too_many_attempts');
+      if (r.status >= 500) throw new LaruAuthError('server_error');
+    },
+    async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+      const r = await deps.http('POST', '/api/app/v1/auth/password/reset', { json: { email: email.trim(), code: code.trim(), new_password: newPassword } });
+      if (r.status !== 204 && r.status !== 200) throw new LaruAuthError(String(r.data?.error ?? 'invalid_code'));
+      await clearLocal(); // 再設定で、それまでのログインは larubot 側で取り消される
+    },
+    current,
+    bearer,
+    async account(): Promise<{ id: string; email: string } | null> {
+      const s = await loadSaved();
+      return s ? { id: s.sub, email: s.email } : null;
+    },
+    async companies(): Promise<LaruCompany[]> {
+      const r = await deps.http('GET', '/api/v1/me/companies', { bearer: await bearer() });
+      if (r.status !== 200 || !Array.isArray(r.data?.companies)) throw new LaruAuthError('server_error');
+      return (r.data.companies as Record<string, unknown>[]).map((c) => ({ cid: String(c.cid), name: String(c.name ?? ''), perm: String(c.perm ?? ''), current: c.current === true }));
+    },
+    async switchCompany(cid: string): Promise<LaruAccess> {
+      const a = await refresh(cid);
+      if (!a) throw new LaruAuthError('login_required');
+      return a;
+    },
+    // この端末のログアウト：更新トークンを取り消してから、端末の保存を消す（取り消せなくても端末からは必ず消す）
+    async logout(): Promise<{ local: boolean; server: 'revoked' | 'unknown' }> {
+      const s = await loadSaved();
+      let server: 'revoked' | 'unknown' = 'unknown';
+      if (s) {
+        try {
+          const r = await deps.http('POST', '/oauth/revoke', { form: { token: s.refresh, token_type_hint: 'refresh_token', client_id: LARU_CLIENT_ID } });
+          if (r.status === 200) server = 'revoked';
+        } catch { /* 通信断など */ }
+      }
+      return { local: await clearLocal(), server };
+    },
+    async deletionPreview(): Promise<DeletionPreview> {
+      const r = await deps.http('GET', '/api/app/v1/account/deletion-preview', { bearer: await bearer() });
+      if (r.status !== 200 || !r.data) throw new LaruAuthError('server_error');
+      const list = (v: unknown) => (Array.isArray(v) ? v : []).map((c: Record<string, unknown>) => ({ cid: String(c.cid), name: String(c.name ?? '') }));
+      const days = r.data.files_deleted_within_days;
+      return { owned: list(r.data.owned_companies), member: list(r.data.member_companies), filesWithinDays: typeof days === 'number' ? days : null };
+    },
+    async deleteAccount(p: { password: string; otp?: string; confirm: string }): Promise<void> {
+      const r = await deps.http('POST', '/api/app/v1/account/delete', { bearer: await bearer(), json: { password: p.password, ...(p.otp ? { otp: p.otp.trim() } : {}), confirm: p.confirm } });
+      if (r.status !== 204 && r.status !== 200) throw new LaruAuthError(String(r.data?.error ?? 'server_error'));
+      await clearLocal();
+    },
+    forgetLocal: clearLocal,
+  };
+}
+
+export type LaruAuth = ReturnType<typeof createLaruAuth>;
+
+/** 画面に出す言葉（larubot の答えの error から） */
+export function laruErrorText(e: unknown): string {
+  const code = e instanceof LaruAuthError ? e.code : '';
+  switch (code) {
+    case 'invalid_credentials': return 'メールアドレスまたはパスワードが正しくありません';
+    case 'too_many_attempts': return '何度もまちがえたため、しばらくログインできません。時間をおいてお試しください';
+    case 'invalid_code': return '確認コードが正しくありません';
+    case 'invalid_session': return '時間が経ったため、最初からやり直してください';
+    case 'email_in_use': return 'このメールアドレスは登録済みです。ログインしてください';
+    case 'invalid_target': return 'この会社には入っていません';
+    case 'confirm_required': return `確認のため「${DELETE_CONFIRM_WORD}」と入力してください`;
+    case 'invalid_request': return '入力に足りないところがあります';
+    case 'network': return '通信できませんでした。電波の良い所で、もう一度お試しください';
+    case 'login_required': return 'もう一度ログインしてください';
+    default: return 'うまくいきませんでした。時間をおいてもう一度お試しください';
+  }
+}

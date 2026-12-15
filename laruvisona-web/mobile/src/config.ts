@@ -5,4 +5,13 @@ export const CONFIG = {
   /** 既存の管理 API（laruvisona.jp）。同梱画面から Bearer で呼ぶ */
   apiBase: import.meta.env.VITE_API_BASE as string,
   envLabel: (import.meta.env.VITE_ENV_LABEL as string) || '',
+  /**
+   * ログインの仕組み（2026-12-15）。supabase＝今の HP のアカウント（既定）、laru＝LARU アカウント（larubot.tokyo）。
+   * laru は、HP のつなぎ替え（HP の API が LARU アカウントのトークンを受ける）が済むまでは手元の試験だけで使う
+   */
+  authMode: ((import.meta.env.VITE_AUTH_MODE as string) === 'laru' ? 'laru' : 'supabase') as 'laru' | 'supabase',
+  /** LARU アカウントの本家（larubot.tokyo）。authMode が laru のときだけ使う */
+  larubotBase: ((import.meta.env.VITE_LARUBOT_BASE as string) || '').replace(/\/$/, ''),
+  /** 新規登録で送る規約の版（larubot 側の決まりに合わせて直す。未確認） */
+  laruTermsVersion: (import.meta.env.VITE_LARU_TERMS_VERSION as string) || '2026-12-15',
 };

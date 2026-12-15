@@ -33,6 +33,11 @@ function laruhpTarget(mode: string, env: Record<string, string>): Plugin {
   const sb = originOf('VITE_SUPABASE_URL', env.VITE_SUPABASE_URL, mode);
   if (!env.VITE_SUPABASE_ANON_KEY) throw new Error('VITE_SUPABASE_ANON_KEY が未設定です');
   // 手元の検証専用の操作口（src/devdriver.ts）。debug-local だけ・手元のアドレスだけ
+  // LARU アカウントのログイン（VITE_AUTH_MODE=laru）のときだけ、larubot のオリジンを足す。端末ではネイティブの HTTP で呼ぶので、
+  // CSP に入れるのはブラウザ（手元の試験）で動かすときのため
+  let larubot = '';
+  if (env.VITE_AUTH_MODE === 'laru') larubot = originOf('VITE_LARUBOT_BASE', env.VITE_LARUBOT_BASE, mode);
+  else if (env.VITE_AUTH_MODE && env.VITE_AUTH_MODE !== 'supabase') throw new Error(`VITE_AUTH_MODE は supabase か laru です（今：${env.VITE_AUTH_MODE}）`);
   let driver = '';
   if (env.VITE_DEVDRIVER) {
     if (mode !== 'debug-local') throw new Error('VITE_DEVDRIVER は debug-local でだけ使えます');
@@ -41,7 +46,7 @@ function laruhpTarget(mode: string, env: Record<string, string>): Plugin {
   const csp = [
     "default-src 'self'",
     `img-src 'self' data: blob: https: ${sb}`,
-    `connect-src 'self' blob: ${api} ${sb}${driver ? ' ' + driver : ''}`,
+    `connect-src 'self' blob: ${api} ${sb}${larubot ? ' ' + larubot : ''}${driver ? ' ' + driver : ''}`,
     "style-src 'self' 'unsafe-inline' https:",
     "font-src 'self' data: https:",
     "script-src 'self'",
@@ -58,7 +63,7 @@ function laruhpTarget(mode: string, env: Record<string, string>): Plugin {
       return html.replace('__CSP__', csp);
     },
     closeBundle() {
-      fs.writeFileSync(path.resolve(__dirname, 'dist/build-info.json'), JSON.stringify({ target: mode, apiOrigin: api, supabaseOrigin: sb, devDriver: driver || null, gitSha: sha, builtAt: new Date().toISOString() }, null, 2));
+      fs.writeFileSync(path.resolve(__dirname, 'dist/build-info.json'), JSON.stringify({ target: mode, apiOrigin: api, supabaseOrigin: sb, authMode: larubot ? 'laru' : 'supabase', larubotOrigin: larubot || null, devDriver: driver || null, gitSha: sha, builtAt: new Date().toISOString() }, null, 2));
     },
   };
 }
