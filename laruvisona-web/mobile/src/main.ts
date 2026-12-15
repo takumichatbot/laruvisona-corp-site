@@ -291,7 +291,10 @@ function signupScreen() {
   h('label', { for: 'su-company', text: '会社名・屋号' }), company,
   h('label', { for: 'su-email', text: 'メールアドレス' }), email,
   h('label', { for: 'su-password', text: 'パスワード（8 文字以上）' }), password,
-  // 規約の URL は larubot 側の決まりを待って付ける（未確認）
+  // larubot の利用規約・プライバシーポリシー（同意した版を terms_version で送る。larubot 側の 8 回目の 1-2）。外のブラウザで開く
+  h('p', { class: 'note info', 'data-testid': 'signup-terms' },
+    h('a', { href: `${CONFIG.larubotBase}/terms`, target: '_blank', rel: 'noopener' }, 'LARU アカウントの利用規約'), '・',
+    h('a', { href: `${CONFIG.larubotBase}/privacy`, target: '_blank', rel: 'noopener' }, 'プライバシーポリシー')),
   h('label', { class: 'check', for: 'su-agree' }, agree, ' 利用規約とプライバシーポリシーに同意します'),
   error, submit);
   screen('新規登録',
@@ -1047,13 +1050,35 @@ const PERM_LABEL: Record<string, string> = { admin: '管理者', member: 'メン
 async function laruAccountScreen(t: Ticket) {
   let companies: Awaited<ReturnType<typeof laruAuth.companies>> = [];
   let loadError = '';
+  // 契約は会社ごと（HP の API が、いま開いている会社の契約を返す。読めなくても、会社の切り替え・ログアウト・削除はできるようにする）
+  const statusP = api('/api/account/status').then((v) => v as Record<string, unknown>, () => null);
   try { companies = await laruAuth.companies(); }
   catch (e) {
     if (!live(t)) return;
     if (e instanceof LaruAuthError && e.code === 'login_required') return loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
     loadError = laruErrorText(e);
   }
+  const st = await statusP;
+  const push = await pushStatus(account?.id ?? '');
   if (!live(t)) return;
+  const status = st ? ((st.subscription_status as string | null) ?? null) : undefined;
+  const cancelableFrom = st ? ymd(st.cancelable_from as string | null) : '';
+  const why = status === undefined
+    ? note('契約の状態を読み込めませんでした。時間をおいて開き直してください。', 'warn', 'why-unavailable')
+    : !status || ['canceled', 'inactive', 'incomplete_expired'].includes(status)
+      ? note('この会社にはご契約がないため、公開と写真のアップロードはできません。アプリからは契約の申し込みや変更はできません。', 'info', 'why-unavailable')
+      : status === 'past_due' || status === 'unpaid'
+        ? note('お支払いが確認できていないため、公開できないことがあります。お支払い方法の変更は、Web 版のダッシュボードで会社の管理者が行えます。', 'warn', 'why-unavailable')
+        : null;
+  // 通知の欄：サーバーがこの OS へまだ送れない（鍵が無い）ときは、欄ごと出さない（押しても届かない申し込みを見せない）
+  const pushSection = push.reason === 'not_ready' ? [] : [
+    h('h2', { text: '通知' }),
+    push.supported
+      ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-enable', disabled: push.enabled || undefined,
+        onClick: async () => { const r = await pushEnable(account?.id ?? ''); if (live(t)) { flashIn('push-note', r.message); } } },
+        push.enabled ? 'この端末で受付の通知を受け取っています' : 'この端末で受付の通知を受け取る')
+      : note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'),
+    h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true })];
   const current = companies.find((c) => c.current);
   const companyNote = h('p', { class: 'note info', 'data-testid': 'company-note', hidden: true });
   const switchTo = async (cid: string) => {
@@ -1070,7 +1095,10 @@ async function laruAccountScreen(t: Ticket) {
   screen('アカウントと契約',
     h('dl', { class: 'kv', 'data-testid': 'contract' },
       h('dt', { text: 'ログイン中' }), h('dd', { text: account?.email ?? '' }),
-      h('dt', { text: '会社' }), h('dd', { 'data-testid': 'company-current', text: current ? `${current.name}（${PERM_LABEL[current.perm] ?? current.perm}）` : '—' })),
+      h('dt', { text: '会社' }), h('dd', { 'data-testid': 'company-current', text: current ? `${current.name}（${PERM_LABEL[current.perm] ?? current.perm}）` : '—' }),
+      h('dt', { text: 'この会社の契約' }), h('dd', { 'data-testid': 'contract-status', text: status === undefined ? '—' : status ? (STATUS_LABEL[status] ?? status) : 'ご契約なし' }),
+      st?.contract_ends_at ? h('dt', { text: '今の期間の終わり' }) : null, st?.contract_ends_at ? h('dd', { text: ymd(st.contract_ends_at as string) }) : null),
+    why,
     loadError ? note(loadError, 'error', 'company-error') : null,
     companies.length > 1 ? h('h2', { text: '会社の切り替え' }) : null,
     companies.length > 1 ? h('div', { class: 'company-list', 'data-testid': 'company-list' },
@@ -1080,6 +1108,12 @@ async function laruAccountScreen(t: Ticket) {
     h('h2', { text: '表示' }),
     h('div', { class: 'segmented', role: 'group', 'aria-label': '画面の色' },
       themeChoice('light', 'ホワイト'), themeChoice('dark', 'ダーク'), themeChoice('system', '端末に合わせる')),
+    ...pushSection,
+    h('h2', { text: '解約' }),
+    cancelableFrom
+      ? note(`最低利用期間中のため、${cancelableFrom}から解約できます（利用規約）。`, 'info', 'cancel-info')
+      : note('解約は、Web 版のダッシュボードで会社の管理者が行うか、メール（info@laruvisona.jp）で承ります（利用規約）。アプリの中では料金や契約の変更はできません。', 'info', 'cancel-info'),
+    supportButton('解約について問い合わせる'),
     h('h2', { text: 'ログアウト' }),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'logout', onClick: () => void logout() }, 'この端末からログアウトする'),
     h('h2', { text: 'アカウントの削除' }),

@@ -12,6 +12,9 @@ export const CONFIG = {
   authMode: ((import.meta.env.VITE_AUTH_MODE as string) === 'laru' ? 'laru' : 'supabase') as 'laru' | 'supabase',
   /** LARU アカウントの本家（larubot.tokyo）。authMode が laru のときだけ使う */
   larubotBase: ((import.meta.env.VITE_LARUBOT_BASE as string) || '').replace(/\/$/, ''),
-  /** 新規登録で送る規約の版（larubot 側の決まりに合わせて直す。未確認） */
-  laruTermsVersion: (import.meta.env.VITE_LARU_TERMS_VERSION as string) || '2026-12-15',
+  /**
+   * 新規登録で送る規約の版（larubot 側の 8 回目の 1-2：アプリで見せた larubot の利用規約・プライバシーポリシーの版の文字列）。
+   * larubot.tokyo/terms の最終改定日・/privacy の最終更新日（どちらも 2026-11-30。2026-12-15 に確かめた）。改定されたら直す
+   */
+  laruTermsVersion: (import.meta.env.VITE_LARU_TERMS_VERSION as string) || '2026-11-30',
 };
