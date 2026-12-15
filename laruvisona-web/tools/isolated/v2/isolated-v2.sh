@@ -6,6 +6,8 @@
 #   tools/isolated/v2/isolated-v2.sh check                 … 流れの確かめ（check-v2.mjs）
 #   tools/isolated/v2/isolated-v2.sh selftest              … ふつう・Render 似の 2 通りで setup → start → check → stop
 #   tools/isolated/v2/isolated-v2.sh api                   … HP サービス（Next）を LARU アカウントの形で立て、アプリが使う API を確かめる（api-check.mjs）
+#   tools/isolated/v2/isolated-v2.sh api-start | api-stop  … HP サービスを立てたままにする・止める（アプリの通しのとき。stop でも止まる）
+#   tools/isolated/v2/isolated-v2.sh seed-app              … アプリの通し（laru-site-check.mjs）の見本を置き、サイトの ID を出す
 #   tools/isolated/v2/isolated-v2.sh clean                 … v2 の置き場所だけを消す
 #
 # 本物：PostgreSQL（新しい DB の SQL：supabase/newdb）・PostgREST（内部トークンだけを受け付ける）
@@ -150,6 +152,7 @@ start() {
 }
 
 stop_all() {
+  api_stop
   local f; for f in postgrest larubot s3; do
     [ -f "$STATE/$f.pid" ] && { kill "$(cat "$STATE/$f.pid")" 2>/dev/null || true; rm -f "$STATE/$f.pid"; }
   done
@@ -168,9 +171,10 @@ check() {
     --larubot "http://127.0.0.1:$LARUBOT_PORT" --s3 "http://127.0.0.1:$S3_PORT" "$@"
 }
 
-# HP サービス（Next の開発サーバー）を LARU アカウントの形で立てて、api-check.mjs を流す。終わったら止める
+# HP サービス（Next の開発サーバー）を LARU アカウントの形で立てる（api-start）・止める（api-stop）。
+# api は、立てて api-check.mjs を流し、止める。アプリの通し（tools/isolated/native/laru-site-check.mjs）は api-start のあとに流す
 API_PORT="${LARUHP_V2_API_PORT:-3330}"
-api_check() {
+api_start() {
   [ -f "$STATE/mode" ] || die "setup を先に"
   up "$PGRST_PORT" || die "start を先に"
   up "$API_PORT" && die "127.0.0.1:$API_PORT を別の物が使っています"
@@ -194,25 +198,37 @@ api_check() {
     # Supabase は使わない（誰も待ち受けていない番号）
     export NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:9" NEXT_PUBLIC_SUPABASE_ANON_KEY=v2-unused SUPABASE_SERVICE_ROLE_KEY=v2-unused
     export NEXT_PUBLIC_APP_URL="http://127.0.0.1:$API_PORT" NEXT_TELEMETRY_DISABLED=1
+    # アプリ（iOS シミュレーターは 127.0.0.1、Android エミュレーターは 10.0.2.2 で Mac に届く）とブラウザでの確かめ（:4180）から受ける
+    export LARUHP_APP_API_HOSTS="127.0.0.1:$API_PORT,10.0.2.2:$API_PORT,localhost:$API_PORT"
+    export LARUHP_APP_ORIGINS="${LARUHP_APP_ORIGINS:-http://127.0.0.1:4180}"
     export NODE_OPTIONS="--require $HERE/no-external-fetch.cjs"
     exec node "$WEB/node_modules/next/dist/bin/next" dev -p "$API_PORT" -H 127.0.0.1
   ) >"$LOG/next.log" 2>&1 &
   local pid=$!
-  local ready=""
+  echo "$pid" >"$STATE/next.pid"
   for _ in $(seq 1 240); do
-    curl -fs -o /dev/null "http://127.0.0.1:$API_PORT/api/health" 2>/dev/null && { ready=1; break; }
+    curl -fs -o /dev/null "http://127.0.0.1:$API_PORT/api/health" 2>/dev/null && { say "HP サービス（Next・LARU アカウントの形）：http://127.0.0.1:$API_PORT"; return 0; }
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.5
   done
+  say "Next が起動しません（$LOG/next.log の最後）"; tail -20 "$LOG/next.log" >&2
+  api_stop
+  return 1
+}
+
+api_stop() {
+  [ -f "$STATE/next.pid" ] || return 0
+  stop_next "$(cat "$STATE/next.pid")"
+  rm -f "$STATE/next.pid"
+  grep -h "隔離\] 外への通信を止めました" "$LOG/next.log" 2>/dev/null | sort | uniq -c | sed 's/^/  （止めた外への通信）/' || true
+}
+
+api_check() {
+  api_start || return 1
   local rc=1
-  if [ -n "$ready" ]; then
-    node "$HERE/api-check.mjs" --state "$STATE" --api "http://127.0.0.1:$API_PORT" \
-      --pgrst "http://127.0.0.1:$PGRST_PORT" --larubot "http://127.0.0.1:$LARUBOT_PORT" && rc=0
-  else
-    say "Next が起動しません（$LOG/next.log の最後）"; tail -20 "$LOG/next.log" >&2
-  fi
-  stop_next "$pid"
-  grep -h "隔離\] 外への通信を止めました" "$LOG/next.log" | sort | uniq -c | sed 's/^/  （止めた外への通信）/' || true
+  node "$HERE/api-check.mjs" --state "$STATE" --api "http://127.0.0.1:$API_PORT" \
+    --pgrst "http://127.0.0.1:$PGRST_PORT" --larubot "http://127.0.0.1:$LARUBOT_PORT" && rc=0
+  api_stop
   return "$rc"
 }
 
@@ -231,6 +247,9 @@ stop_next() {
 case "${1:-}" in
   setup) shift; setup "$@" ;;
   api) api_check ;;
+  api-start) api_start ;;
+  api-stop) api_stop; say "止めました（HP サービス）" ;;
+  seed-app) node "$HERE/seed-app.mjs" --state "$STATE" --pgrst "http://127.0.0.1:$PGRST_PORT" ;;
   start) start ;;
   stop) stop_all; say "止めました" ;;
   status) status ;;

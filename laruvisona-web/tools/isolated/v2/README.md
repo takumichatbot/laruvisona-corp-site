@@ -26,7 +26,13 @@ tools/isolated/v2/isolated-v2.sh check                # 流れの確かめ（che
 tools/isolated/v2/isolated-v2.sh selftest             # 2 通りで setup → start → check → stop
 tools/isolated/v2/isolated-v2.sh selftest --with-aws-sdk <node_modules のある場所>   # 本物の AWS SDK でも S3 を確かめる
 tools/isolated/v2/isolated-v2.sh api                  # HP サービス（本物の Next）を LARU アカウントの形で立て、アプリが使う API を確かめる（start のあと）
+tools/isolated/v2/isolated-v2.sh api-start | api-stop # HP サービスを立てたままにする・止める（stop でも止まる）
+tools/isolated/v2/isolated-v2.sh seed-app             # アプリの通しの見本（偽物の larubot の見本の人の会社に、サイトと契約）を置き、サイトの ID を出す
 ```
+
+アプリ（LARU アカウントの形）の通し：start → api-start → seed-app のあと、アプリの `tools/isolated/native/laru-site-check.mjs` を
+`--larubot http://127.0.0.1:9810 --site-a <ID> --site-b <ID>` で流す（アプリは VITE_LARUBOT_BASE＝:9810・VITE_API_BASE＝:3330 で作る）。
+2026-12-15：ブラウザでの通しが 9／9（ログインすると今の会社のサイトだけ・保存・起動し直し・公開・会社の切り替え・member の公開は断る）。
 
 - 置き場所：`~/.laruhp-isolated-v2`（`LARUHP_ISOLATED_V2_STATE` で変えられる）。root で動かす検証用コンテナでは、postgres の利用者が入れる場所（例：`/tmp/laruhp-isolated-v2`）を指定する。
 - 必要なもの：PostgreSQL（Mac は Homebrew の postgresql@17）・Node 20 以上。PostgREST は v1 の置き場所にあればそれを使い、無ければ取ってくる。
