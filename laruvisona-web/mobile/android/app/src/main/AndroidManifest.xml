@@ -9,6 +9,12 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- パスワードの自動入力（Google パスワード マネージャー）：larubot.tokyo のログインのパスワードを、アプリのログインに出す。
+             larubot が https://larubot.tokyo/.well-known/assetlinks.json に、このアプリ（jp.laruvisona.laru）と署名の指紋を置いた（larubot 側の 8 回目の 1-8） -->
+        <meta-data
+            android:name="asset_statements"
+            android:resource="@string/asset_statements" />
+
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"

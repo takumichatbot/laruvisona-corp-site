@@ -4,4 +4,6 @@
     <string name="title_activity_main">LARU</string>
     <string name="package_name">jp.laruvisona.laru</string>
     <string name="custom_url_scheme">jp.laruvisona.laru</string>
+    <!-- パスワードの自動入力：larubot.tokyo のサイトとこのアプリを結ぶ（AndroidManifest.xml の asset_statements） -->
+    <string name="asset_statements" translatable="false">[{\"include\": \"https://larubot.tokyo/.well-known/assetlinks.json\"}]</string>
 </resources>

@@ -5,5 +5,12 @@
 	<!-- 通知（APNs）。ストア向けの書き出しでは、配布用のプロファイルに合わせて production になる -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- パスワードの自動入力（iCloud キーチェーン）：larubot.tokyo のログインのパスワードを、アプリのログインに出す。
+	     larubot が https://larubot.tokyo/.well-known/apple-app-site-association に webcredentials を置いた（larubot 側の 8 回目の 1-8）。
+	     App ID（jp.laruvisona.laru）にも「Associated Domains」が要る（Xcode の自動署名で付く） -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>webcredentials:larubot.tokyo</string>
+	</array>
 </dict>
 </plist>

@@ -13,6 +13,8 @@ const LOCAL = /(127\.0\.0\.1|localhost:\d|10\.0\.2\.2|http:\/\/)/;
 
 // Android：main（release も使う）に平文の許可や検証用の設定がない。debug 用は src/debug にだけある
 const mainManifest = read('android/app/src/main/AndroidManifest.xml');
+// Android：パスワードの自動入力（larubot.tokyo の assetlinks.json。larubot 側の 8 回目の 1-8）
+must(/android:name="asset_statements"/.test(mainManifest) && /larubot\.tokyo\/\.well-known\/assetlinks\.json/.test(read('android/app/src/main/res/values/strings.xml')), 'Android に larubot.tokyo の asset_statements がない（パスワードの自動入力）');
 must(!/usesCleartextTraffic="true"/.test(mainManifest), 'Android main の AndroidManifest.xml に usesCleartextTraffic="true" がある');
 must(!/networkSecurityConfig/.test(mainManifest), 'Android main の AndroidManifest.xml に networkSecurityConfig がある（debug 用は src/debug に置く）');
 must(!exists('android/app/src/main/res/xml/network_security_config_debug.xml'), 'debug 用の network_security_config が main にある');
@@ -37,6 +39,8 @@ const bundleIds = [...pbx.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/g)].map
 must(bundleIds.length > 0 && bundleIds.every((b) => b === APP_ID), `iOS の bundle ID が ${APP_ID} でない（${[...new Set(bundleIds)].join('、')}）`);
 // iOS：通知（APNs）の entitlements を、Release でも使う
 must(/CODE_SIGN_ENTITLEMENTS = App\/App\.entitlements;/.test(rel) && exists('ios/App/App/App.entitlements') && /aps-environment/.test(read('ios/App/App/App.entitlements')), 'iOS の Release に通知の entitlements（aps-environment）がない');
+// iOS：パスワードの自動入力（larubot.tokyo の webcredentials。larubot 側の 8 回目の 1-8）
+must(/<string>webcredentials:larubot\.tokyo<\/string>/.test(read('ios/App/App/App.entitlements')), 'iOS の entitlements に webcredentials:larubot.tokyo がない（パスワードの自動入力）');
 // iOS：App Store のアイコンは 1024×1024・透明なし（PNG の色の型 2＝RGB）
 const icon = fs.readFileSync(path.join(root, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png'));
 must(icon.readUInt32BE(16) === 1024 && icon.readUInt32BE(20) === 1024 && icon[25] === 2, 'iOS のアイコンが 1024×1024 の透明なし（RGB）でない');
