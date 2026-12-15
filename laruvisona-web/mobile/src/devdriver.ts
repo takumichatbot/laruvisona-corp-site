@@ -11,6 +11,7 @@ import { Preferences } from '@capacitor/preferences';
 import { Capacitor } from '@capacitor/core';
 import { secureStore } from './store';
 import { SESSION_KEY } from './auth';
+import { LARU_SESSION_KEY } from './laru-auth-core';
 
 type Cmd = { id: string; op: string; sel?: string; value?: string; key?: string; name?: string; ms?: number; path?: string };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -79,6 +80,7 @@ async function run(c: Cmd): Promise<unknown> {
       return d.blocks_json?.pages?.[0]?.blocks?.[1]?.data?.text ?? null;
     }
     case 'session.inSecureStore': return !!(await secureStore.getItem(SESSION_KEY));
+    case 'laruSession.inSecureStore': return !!(await secureStore.getItem(LARU_SESSION_KEY));
     default: throw new Error(`unknown op: ${c.op}`);
   }
 }
