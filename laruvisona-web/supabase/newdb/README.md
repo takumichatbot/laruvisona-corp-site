@@ -30,7 +30,7 @@ supabase/newdb/build.sh --check  # 作り直さず、今の newdb_schema.sql を
 2. `90_newdb_changes.sql` を当てて、`pg_dump` で 1 枚にする → `newdb_schema.sql`。
 3. 別の空のクラスタに、新しい DB の SQL だけを当てる。回帰シナリオ 12 本（`regressions-newdb.sed` で読み替え：`auth.users` への登録を `profiles` への登録に、1 人 1 店を「その人だけの会社（`user:<UUID>`）の admin」に）と `95_checks.sql` が通る。
 
-2026-12-15 の結果：1〜3 すべて通過（`95_checks.sql` は 19 項目すべて OK）。表 39・関数 63（public 58・auth 5）・RLS の決まり 28・トリガー 12。
+2026-12-15 の結果：1〜3 すべて通過（`95_checks.sql` は 20 項目すべて OK）。表 44・関数 66（public 61・auth 5）・RLS の決まり 28・トリガー 12。
 
 ## 直したこと（Supabase に依存していた所）
 
@@ -78,6 +78,18 @@ HP サービスをつなぎ替えるときにすること（コードはまだ�
 - サーバーで行う操作の前に権限を確かめる：公開・独自ドメイン・サイトの削除・請求の画面は admin、ほかの書き込みは admin と member。
 - `sites.user_id` の名前を `created_by` に替えるか決める。
 
+## larubot からの知らせ（2026-12-15・larubot.tokyo 側の 6 回目の返事の 2-1）
+
+`90_newdb_changes.sql` の 10。larubot が HP の受け口（`app/api/laru/events`。RFC 8935 の形）へ送る、署名つきの知らせ（Security Event Token・RFC 8417）を控えて、その場で反映する。確かめ方は `lib/laru-auth/security-event.ts`（鍵はログインのトークンと同じ JWKS・typ は secevent+jwt・aud は laru-hp・exp なし）。
+
+- **会社の削除**（company-deleted）：その会社のサイトを消す（DB の行はすぐ。子の表も一緒に消える）。独自ドメインは、今の仕組み（`site_domains` を消すと `domain_release_queue` に積まれる）で外す。公開の URL で「公開を終了しました」を出すための控え（`laruhp_site_tombstones`）を 30 日残す。その会社には、もうサイトを作れない。
+- **所属の変更**（membership-changed）：その人のその会社のトークンのうち、知らせの時刻（toe）以前に出たものを受けない（`laruhp_token_revocations`）。作ったものは会社に残す。
+- **利用者の削除**（user-deleted）：プロフィール（名前・メール）を消す。サイトは会社のものなので残る（作った人は空）。その人のプロフィールは作り直せず、前に出たトークンも受けない。
+- 同じ jti は 30 日控えて 2 回処理しない（`laruhp_security_events`）。届く順番は決まらないので、どれも「足すだけ・消すだけ」にして、どの順でも同じ結果にする。
+- `laruhp_token_allowed(sub, cid, iat)`：HP サービスが、larubot のトークンを確かめたあと、内部トークンを作る前に呼ぶ。
+- `laruhp_security_events_prune()`：古い控えを消す（知らせ・消したサイトの控え・消した利用者と会社は 30 日、トークンの取り消しは 1 日）。1 日 1 回の定期の処理で呼ぶ。
+- 表はサーバー（service_role）だけが読み書きする。関数も service_role だけ。
+
 ## Render で当てるとき
 
 - **BYPASSRLS**：superuser しか付けられない。Render Postgres で付けられるかは未確認（付けられない見込み）。`00_bootstrap.sql` は付けられなければ警告を出して、付けずに作る。そのときは最後に `98_render_owner.sql` を当てる（表・関数の持ち主を service_role にする。持ち主は RLS を通らないので同じ動きになる）。
@@ -95,6 +107,8 @@ HP サービスをつなぎ替えるときにすること（コードはまだ�
 
 - anon の表の権限は、今は Supabase と同じに残してある。HP サービスのつなぎ替え（ログインのない要求は service_role で読む）が済んだら外す。
 - authenticated の表の権限に、今の Supabase と同じく TRUNCATE・TRIGGER・REFERENCES が付いている（TRUNCATE は RLS を通らない）。PostgREST からは使えないが、つなぎ替えのときに外す。
-- 会社のものにしたときに決めること（larubot 側に聞いている）：アカウントを消すときの扱い（会社の最後の 1 人のとき）・受け取り口座（`hp_payment_accounts`）を会社ごとにするか・料金のプランと AI の回数（今は利用者ごと）を会社ごとにするか・サイトの上限を会社ごとにいくつにするか。
+- 会社のものにしたときの決めごとは、larubot 側の 6 回目の返事で決まった：受け取り口座は会社に 1 つで larubot が正本（HP の DB に口座の ID を正本として持たない。`hp_payment_accounts` はつなぎ替えのときに外す）・プランと AI の回数は会社ごと（月は日本時間の 1 日から。数えるのと記録を 1 つのトランザクションで）・サイトの上限は会社ごと（数は今のプランのまま）。どれも、つなぎ替えのときに入れる。
+- larubot からの知らせ：会社の削除のときの、画像（S3）と HP の契約（Stripe）の片付けは、HP サービスのつなぎ替えのときに足す（今は DB の行と独自ドメインまで）。`laruhp_token_allowed` を、larubot のトークンを受けるところに入れるのもつなぎ替えのとき。`laruhp_security_events_prune` を 1 日 1 回呼ぶ定期の処理も同じ。
+- 書き込みのときの会社の取り違え（画面の cid とトークンの cid が違えば 409）：決まりは `lib/laru-auth/company.ts`。各 API に入れるのはつなぎ替えのとき。
 - `site_members`（会話を見るだけの招待）は、会社の readonly と重なる。残すかは、つなぎ替えのときに決める。
 - 運営の中継（`/api/bridge`）の表（`ai_*`・`watcher_*`）は、別のサービスに分けるときに外す。

@@ -12,8 +12,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { b64uJson, signHS256, signES256 } from './jwt.mjs';
-import { DEFAULTS, mintToken, subFor, rotate, loadKeys } from './fake-larubot.mjs';
-import { createLarubotVerifier, mintInternalToken, INTERNAL_AUDIENCE } from './token-bridge.mjs';
+import { DEFAULTS, mintToken, mintSecurityEvent, subFor, rotate, loadKeys } from './fake-larubot.mjs';
+import {
+  createLarubotVerifier, createLarubotKeys, createSecurityEventVerifier, securityEventRpcArgs, companyMismatch,
+  mintInternalToken, INTERNAL_AUDIENCE, LARU_EVENT,
+} from './token-bridge.mjs';
 import { signHeaders, presignUrl } from './sigv4.mjs';
 import { loadConfig } from './s3-stub.mjs';
 
@@ -264,6 +267,98 @@ await check('作った人の profiles を消しても、会社のサイトは残
   const del = await pg(`/sites?id=eq.${siteA}`, { method: 'DELETE', token: admin });
   eq(del.status, 200, `admin が消す（${msg(del)}）`);
   eq(del.json.length, 1, '消した行');
+});
+
+// ── 3b. larubot からの知らせ（larubot.tokyo 側の 6 回目の返事の 2-1・2-5・2-6） ─────────────
+const setKeys = createLarubotKeys({ jwksUrl: `${LARUBOT}/.well-known/jwks.json` });
+const verifySet = createSecurityEventVerifier({ issuer: LARUBOT, audience: DEFAULTS.hpAudience, keys: setKeys });
+// ログインのトークンも同じ鍵の控えで確かめる（上の鍵の入れ替えのあとに作るので、新しい鍵から読む）
+const verifyLogin = createLarubotVerifier({ ...verifierOpts, keys: setKeys });
+const setFor = (type, body, extra = {}) => mintSecurityEvent(STATE, { port: larubotPort, type, body, ...extra });
+const receive = async (token) => {
+  const e = await verifySet(token);
+  const r = await pg('/rpc/laruhp_security_event', { method: 'POST', token: svc(), body: securityEventRpcArgs(e) });
+  if (r.status !== 200) throw new Error(`記録できない（${r.status} ${msg(r)}）`);
+  return r.json;
+};
+const allowed = async (sub, cid, iatSec) => (await pg('/rpc/laruhp_token_allowed', { method: 'POST', token: svc(),
+  body: { p_sub: sub, p_cid: cid, p_iat: new Date(iatSec * 1000).toISOString() } })).json;
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+let userC, userD, siteC;
+await check('知らせの準備：会社 C のサイトを作る（C さんが作り、D さんも会社 C にいる）', async () => {
+  userC = await verifyLogin(tokenFor(301, { cid: 'cmp_set', perm: 'admin' }));
+  userD = await verifyLogin(tokenFor(302, { cid: 'cmp_set', perm: 'member' }));
+  for (const u of [userC, userD]) {
+    const r = await pg('/rpc/laruhp_ensure_profile', { method: 'POST', token: svc(), body: { p_id: u.sub, p_larubot_user_id: u.lbUid, p_email: u.email } });
+    eq(r.status, 200, `profiles（${msg(r)}）`);
+  }
+  const r = await pg('/rpc/laruhp_create_site', { method: 'POST', token: svc(), body: {
+    p_company: 'cmp_set', p_user: userC.sub, p_limit: 5, p_name: 'C 社', p_slug: 'v2-set-c', p_industry: null, p_blocks: [], p_seo: {}, p_settings: {} } });
+  eq(r.json.ok, true, `サイト（${msg(r)}）`);
+  siteC = r.json.site.id;
+});
+await check('知らせ：署名つきの知らせを larubot の鍵で確かめる（typ・発行元・宛先・署名が違えば止める）', async () => {
+  const ok = await verifySet(setFor(LARU_EVENT.companyDeleted, { cid: 'cmp_x' }));
+  eq(ok.kind, 'company-deleted', '種類');
+  const bad = async (token, code) => {
+    try { await verifySet(token); } catch (e) { eq(e.message, code, '止めた理由'); return; }
+    throw new Error(`通ってしまった（期待：${code}）`);
+  };
+  await bad(setFor(LARU_EVENT.companyDeleted, { cid: 'cmp_x' }, { typ: 'JWT' }), 'set_type_invalid');
+  await bad(setFor(LARU_EVENT.companyDeleted, { cid: 'cmp_x' }, { aud: 'larubot' }), 'set_audience_invalid');
+  await bad(setFor(LARU_EVENT.companyDeleted, { cid: 'cmp_x' }, { iss: 'https://evil.example' }), 'set_issuer_invalid');
+  const [h, p] = setFor(LARU_EVENT.companyDeleted, { cid: 'cmp_x' }).split('.');
+  const forged = { ...payloadOf(`${h}.${p}.x`), events: { [LARU_EVENT.companyDeleted]: { cid: 'cmp_set' } } };
+  await bad(`${h}.${b64uJson(forged)}.${setFor(LARU_EVENT.companyDeleted, { cid: 'cmp_x' }).split('.')[2]}`, 'jwt_signature_invalid');
+  // 知らせをログインのトークンとして出されても受けない
+  try { await verifyLogin(setFor(LARU_EVENT.userDeleted, { sub: userC.sub })); throw new Error('通ってしまった'); }
+  catch (e) { eq(e.message, 'jwt_type_invalid', 'ログインのトークンとして'); }
+});
+await check('知らせ：所属の変更のあと、その会社で前に出たトークンは受けない（あとで出たものは受ける）', async () => {
+  const toe = nowSec();
+  eq(await allowed(userD.sub, 'cmp_set', toe - 30), true, '知らせの前');
+  await receive(setFor(LARU_EVENT.membershipChanged, { cid: 'cmp_set', sub: userD.sub, perm: 'readonly' }, { toe }));
+  eq(await allowed(userD.sub, 'cmp_set', toe - 30), false, '前に出たトークン');
+  eq(await allowed(userD.sub, 'cmp_set', toe + 30), true, 'あとで出たトークン');
+  eq(await allowed(userD.sub, 'cmp_other', toe - 30), true, 'ほかの会社');
+});
+await check('知らせ：同じ jti の 2 回目は処理しない', async () => {
+  const jti = `v2-dup-${Date.now()}`;
+  const first = await receive(setFor(LARU_EVENT.membershipChanged, { cid: 'cmp_set', sub: userD.sub, perm: 'member' }, { jti }));
+  eq(first.duplicate, false, '1 回目');
+  const second = await receive(setFor(LARU_EVENT.membershipChanged, { cid: 'cmp_set', sub: userD.sub, perm: 'member' }, { jti }));
+  eq(second.duplicate, true, '2 回目');
+});
+await check('知らせ：届く順番が入れ替わっても同じ結果（利用者の削除 → 会社の削除）', async () => {
+  await receive(setFor(LARU_EVENT.userDeleted, { sub: userC.sub }));
+  const p = await pg(`/profiles?select=id&id=eq.${userC.sub}`, { token: svc() });
+  eq(p.json.length, 0, '消した利用者のプロフィール');
+  const s = await pg(`/sites?select=id,user_id&id=eq.${siteC}`, { token: svc() });
+  eq(s.json.length, 1, 'サイトは会社のものなので残る');
+  eq(s.json[0].user_id, null, '作った人は空');
+  const again = await pg('/rpc/laruhp_ensure_profile', { method: 'POST', token: svc(), body: { p_id: userC.sub, p_larubot_user_id: userC.lbUid, p_email: null } });
+  assert(again.status >= 400 && msg(again).includes('profile_user_deleted'), `作り直せた（${again.status} ${msg(again)}）`);
+  const r = await receive(setFor(LARU_EVENT.companyDeleted, { cid: 'cmp_set' }));
+  eq(r.sites.length, 1, '会社の削除で消したサイト');
+  eq((await pg(`/sites?select=id&company_public_id=eq.cmp_set`, { token: svc() })).json.length, 0, '残ったサイト');
+  const c = await pg('/rpc/laruhp_create_site', { method: 'POST', token: svc(), body: {
+    p_company: 'cmp_set', p_user: userD.sub, p_limit: 5, p_name: 'C 社 2', p_slug: 'v2-set-c2', p_industry: null, p_blocks: [], p_seo: {}, p_settings: {} } });
+  assert(c.status >= 400 && msg(c).includes('company_deleted'), `消した会社に作れた（${c.status} ${msg(c)}）`);
+  eq(await allowed(userD.sub, 'cmp_set', nowSec() + 30), false, '消した会社のトークン');
+});
+await check('確かめていないメール：前に確かめたメールを使い続ける（空で上書きしない）', async () => {
+  const u = await verifyLogin(tokenFor(303, { email: 'E@Example.com' }));
+  await pg('/rpc/laruhp_ensure_profile', { method: 'POST', token: svc(), body: { p_id: u.sub, p_larubot_user_id: u.lbUid, p_email: u.email } });
+  const later = await verifyLogin(tokenFor(303, { email: 'new@example.com', emailVerified: false }));
+  eq(later.email, null, '確かめていないメールは使わない');
+  await pg('/rpc/laruhp_ensure_profile', { method: 'POST', token: svc(), body: { p_id: later.sub, p_larubot_user_id: later.lbUid, p_email: later.email } });
+  eq((await pg(`/profiles?select=email&id=eq.${u.sub}`, { token: svc() })).json[0].email, 'e@example.com', '残ったメール');
+});
+await check('会社の取り違え：画面を描いたときの会社とトークンの会社が違う書き込みは断る（409）', () => {
+  eq(companyMismatch('cmp_a', 'cmp_a'), false, '同じ会社');
+  eq(companyMismatch('cmp_a', 'cmp_b'), true, '別のタブで切り替えた');
+  eq(companyMismatch(null, 'cmp_a'), true, '画面の会社が無い');
 });
 
 // ── 4. S3 の代わり ──────────────────────────────────────────────────────────────

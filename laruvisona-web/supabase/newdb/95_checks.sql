@@ -348,3 +348,100 @@ begin
 end $$;
 rollback;
 select 'OK|振る舞い（profiles の作成・取り違えの防止・会社ごとのサイトと上限・admin／member／readonly・会社の切り替え・列の守り・関数の権限・anon・作った人を消してもサイトが残る）';
+
+-- ── E. larubot からの知らせ（90 の 10）────────────────────────────────────────
+begin;
+do $$
+declare
+  a uuid := '55555555-5555-5555-8555-555555555555';  -- 会社 EX のサイトを作った人
+  b uuid := '66666666-6666-5666-8666-666666666666';  -- 会社 EY の人
+  x1 uuid;
+  y1 uuid;
+  r jsonb;
+  n int;
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform public.laruhp_ensure_profile(a, 201, 'a@example.com', 'cmp_ex');
+  perform public.laruhp_ensure_profile(b, 202, 'b@example.com', 'cmp_ey');
+  r := public.laruhp_create_site('cmp_ex', a, 5, 'EX のサイト', 'set-check-x', null, '[]', '{}', '{}');
+  x1 := (r->'site'->>'id')::uuid;
+  r := public.laruhp_create_site('cmp_ey', b, 5, 'EY のサイト', 'set-check-y', null, '[]', '{}', '{}');
+  y1 := (r->'site'->>'id')::uuid;
+
+  -- 1. 所属の変更：その会社で、知らせの時刻（toe）以前に出たトークンは受けない。あとで出たもの・ほかの会社は受ける
+  if not public.laruhp_token_allowed(a, 'cmp_ex', now()) then raise exception 'NG: 知らせの前から、トークンを受けない'; end if;
+  r := public.laruhp_security_event('jti-m1', 'membership-changed', now(), 'cmp_ex', a, null);
+  if public.laruhp_token_allowed(a, 'cmp_ex', now() - interval '1 minute') then raise exception 'NG: 所属が変わる前に出たトークンを受けた'; end if;
+  if not public.laruhp_token_allowed(a, 'cmp_ex', now() + interval '1 minute') then raise exception 'NG: 所属が変わったあとに出たトークンを受けない'; end if;
+  if not public.laruhp_token_allowed(a, 'cmp_other', now() - interval '1 minute') then raise exception 'NG: ほかの会社のトークンまで受けなくなった'; end if;
+
+  -- 2. 同じ jti の 2 回目は処理しない（答えは duplicate）
+  r := public.laruhp_security_event('jti-m1', 'membership-changed', now(), 'cmp_ex', a, null);
+  if (r->>'duplicate')::boolean is not true then raise exception 'NG: 同じ jti を 2 回処理した'; end if;
+
+  -- 3. 利用者の削除（会社の削除より先に届いた）：プロフィールは消え、サイトは残る（作った人は空）。作り直せない・トークンを受けない
+  r := public.laruhp_security_event('jti-u1', 'user-deleted', now(), null, a, null);
+  if exists (select 1 from public.profiles where id = a) then raise exception 'NG: 利用者を消してもプロフィールが残った'; end if;
+  if not exists (select 1 from public.sites where id = x1 and user_id is null) then raise exception 'NG: 利用者を消すとサイトも消えた（か、作った人が残った）'; end if;
+  begin
+    perform public.laruhp_ensure_profile(a, 201, 'a@example.com');
+    raise exception 'NG: 消した利用者のプロフィールを作り直せた';
+  exception when others then
+    if sqlerrm <> 'profile_user_deleted' then raise; end if;
+  end;
+  if public.laruhp_token_allowed(a, 'cmp_ey', now() + interval '1 minute') then raise exception 'NG: 消した利用者のトークンを受けた'; end if;
+
+  -- 4. 会社の削除：その会社のサイトだけ消え、控えが残る。その会社にはもう作れない。ほかの会社はそのまま
+  r := public.laruhp_security_event('jti-c1', 'company-deleted', now(), 'cmp_ex', null, null);
+  if exists (select 1 from public.sites where company_public_id = 'cmp_ex') then raise exception 'NG: 会社を消してもサイトが残った'; end if;
+  if jsonb_array_length(r->'sites') <> 1 then raise exception 'NG: 消したサイトの一覧が返らない (%)', r; end if;
+  if not exists (select 1 from public.laruhp_site_tombstones where site_id = x1 and slug = 'set-check-x') then raise exception 'NG: 消したサイトの控えが無い'; end if;
+  if not exists (select 1 from public.sites where id = y1) then raise exception 'NG: ほかの会社のサイトまで消えた'; end if;
+  begin
+    perform public.laruhp_create_site('cmp_ex', b, 5, 'Z', 'set-check-z', null, '[]', '{}', '{}');
+    raise exception 'NG: 消した会社にサイトを作れた';
+  exception when others then
+    if sqlerrm <> 'company_deleted' then raise; end if;
+  end;
+  if public.laruhp_token_allowed(b, 'cmp_ex', now() + interval '1 minute') then raise exception 'NG: 消した会社のトークンを受けた'; end if;
+  if not public.laruhp_token_allowed(b, 'cmp_ey', now()) then raise exception 'NG: ほかの会社のトークンまで受けなくなった'; end if;
+  -- 同じ会社の削除が別の jti でもう一度届いても、同じ結果（エラーにしない）
+  r := public.laruhp_security_event('jti-c2', 'company-deleted', now(), 'cmp_ex', null, null);
+  if (r->>'ok')::boolean is not true then raise exception 'NG: 2 度目の会社の削除で失敗した'; end if;
+
+  -- 5. 知らない種類は控えるだけ。形の崩れた知らせは止める
+  r := public.laruhp_security_event('jti-x1', 'unknown', now(), null, null, null, '{"type":"https://larubot.tokyo/events/new"}');
+  if (r->>'ok')::boolean is not true then raise exception 'NG: 知らない種類の知らせを受けない'; end if;
+  begin
+    perform public.laruhp_security_event('jti-bad', 'company-deleted', now(), null, null, null);
+    raise exception 'NG: 会社の無い会社の削除を受けた';
+  exception when others then
+    if sqlerrm <> 'invalid_security_event' then raise; end if;
+  end;
+
+  -- 6. 古い控えを消す（知らせは 30 日）
+  update public.laruhp_security_events set received_at = now() - interval '31 days' where jti = 'jti-m1';
+  r := public.laruhp_security_events_prune();
+  if exists (select 1 from public.laruhp_security_events where jti = 'jti-m1') then raise exception 'NG: 30 日を過ぎた知らせの控えが消えない'; end if;
+  if not exists (select 1 from public.laruhp_security_events where jti = 'jti-c1') then raise exception 'NG: 新しい控えまで消えた'; end if;
+  execute 'reset role';
+
+  -- 7. 利用者のトークンでは、知らせの表も関数も使えない
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', b, 'role', 'authenticated', 'cid', 'cmp_ey', 'perm', 'admin')::text, true);
+  begin
+    perform public.laruhp_security_event('jti-evil', 'company-deleted', now(), 'cmp_ey', null, null);
+    raise exception 'NG: 利用者が知らせを作れた';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    select count(*) into n from public.laruhp_token_revocations;
+    raise exception 'NG: 利用者がトークンの取り消しの表を読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|larubot からの知らせ（同じ jti の 2 回目・届く順番の入れ替わり・会社の削除・所属の変更・利用者の削除・古い控えの掃除・利用者は使えない）';

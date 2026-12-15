@@ -24,6 +24,11 @@ table|hp_sequence_deliveries|rls=true,force=false
 table|hp_sequence_enrollments|rls=true,force=false
 table|hp_sequences|rls=true,force=false
 table|larubot_conversations|rls=true,force=false
+table|laruhp_deleted_companies|rls=true,force=false
+table|laruhp_deleted_users|rls=true,force=false
+table|laruhp_security_events|rls=true,force=false
+table|laruhp_site_tombstones|rls=true,force=false
+table|laruhp_token_revocations|rls=true,force=false
 table|loyalty_cards|rls=true,force=false
 table|news_posts|rls=true,force=false
 table|newsletter_campaigns|rls=true,force=false
@@ -87,6 +92,8 @@ function|laruhp_loyalty_configure(p_site uuid, p_company text, p_config jsonb)|d
 function|laruhp_newsletter_set_paused(p_site uuid, p_company text, p_paused boolean)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_order_status_guard()|invoker,returns=trigger,search_path=search_path=public,exec=postgres
 function|laruhp_public_claim_rate(p_key_hash text, p_scope text, p_limit integer, p_window_seconds integer)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
+function|laruhp_security_event(p_jti text, p_kind text, p_toe timestamp with time zone, p_cid text, p_sub uuid, p_perm text, p_payload jsonb)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|laruhp_security_events_prune()|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_sequence_claim(p_limit integer)|definer,returns=TABLE(enrollment_id uuid, claim_token uuid, step_index integer, email text, contact_name text, site_name text, sequence_steps jsonb),search_path=search_path=public,exec=postgres service_role
 function|laruhp_sequence_delete(p_site uuid, p_company text, p_sequence text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_sequence_enroll(p_contact uuid, p_site uuid, p_trigger text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
@@ -97,6 +104,7 @@ function|laruhp_shop_claim_notifications(p_limit integer)|definer,returns=TABLE(
 function|laruhp_shop_commit_order(p_site_id uuid, p_stripe_session_id text, p_customer_name text, p_customer_email text, p_customer_phone text, p_amount integer, p_items jsonb, p_shipping jsonb, p_cart jsonb)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_shop_finish_notification(p_order_id uuid, p_claim_token uuid, p_success boolean, p_error text)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
 function|laruhp_shop_restock_order(p_order_id uuid)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
+function|laruhp_token_allowed(p_sub uuid, p_cid text, p_iat timestamp with time zone)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
 function|site_domains_enqueue_release()|definer,returns=trigger,search_path=search_path=public,exec=postgres
 function|site_domains_touch_updated_at()|invoker,returns=trigger,search_path=-,exec=postgres
 function|update_updated_at()|invoker,returns=trigger,search_path=-,exec=postgres
@@ -179,6 +187,11 @@ table_grant|hp_sequence_enrollments|service_role:DELETE,INSERT,REFERENCES,SELECT
 table_grant|hp_sequences|authenticated:SELECT
 table_grant|hp_sequences|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|larubot_conversations|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_deleted_companies|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_deleted_users|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_security_events|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_site_tombstones|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_token_revocations|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|loyalty_cards|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|news_posts|anon:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|news_posts|authenticated:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE

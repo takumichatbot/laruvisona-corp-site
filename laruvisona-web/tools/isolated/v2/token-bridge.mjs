@@ -29,7 +29,8 @@ function cacheMsOf(cc) {
   return m ? Math.min(Number(m[1]) * 1000, 24 * 60 * 60_000) : DEFAULT_CACHE_MS;
 }
 
-export function createLarubotVerifier({ jwksUrl, issuer, audience = HP_AUDIENCE, subNamespace = LARUBOT_SUB_NAMESPACE, fetchImpl = fetch, now = () => Date.now() }) {
+// larubot の公開鍵（JWKS）を持ち、署名を確かめて中身を返す（ログインのトークンと、知らせの両方で使う）
+export function createLarubotKeys({ jwksUrl, fetchImpl = fetch, now = () => Date.now() }) {
   let cache = { keys: [], at: 0, ms: 0 };
   let lastForcedRefresh = -Infinity;
 
@@ -45,9 +46,9 @@ export function createLarubotVerifier({ jwksUrl, issuer, audience = HP_AUDIENCE,
     cache = { keys: Array.isArray(body.keys) ? body.keys : [], at: t, ms: cacheMsOf(r.headers.get('cache-control')) };
   }
 
-  return async function verify(token) {
+  return async function verifySignature(token) {
     const d = decode(token); // 形が崩れていれば jwt_malformed
-    const { header, payload } = d;
+    const { header } = d;
     // 署名の方式は ES256 だけ（none・HS256 への差し替えを受け付けない）
     if (header.alg !== 'ES256') throw new Error('jwt_alg_not_allowed');
     if (typeof header.kid !== 'string' || !header.kid) throw new Error('jwt_kid_missing');
@@ -59,7 +60,16 @@ export function createLarubotVerifier({ jwksUrl, issuer, audience = HP_AUDIENCE,
       throw new Error('jwt_key_not_allowed');
     }
     if (!verifyES256(d, jwk)) throw new Error('jwt_signature_invalid');
+    return d;
+  };
+}
 
+export function createLarubotVerifier({ jwksUrl, issuer, audience = HP_AUDIENCE, subNamespace = LARUBOT_SUB_NAMESPACE, fetchImpl = fetch, now = () => Date.now(), keys }) {
+  const verifySignature = keys ?? createLarubotKeys({ jwksUrl, fetchImpl, now });
+  return async function verify(token) {
+    const { header, payload } = await verifySignature(token);
+    // 知らせ（typ が secevent+jwt）を、ログインのトークンとしては受けない
+    if (String(header.typ ?? '').toLowerCase().replace(/^application\//, '') === 'secevent+jwt') throw new Error('jwt_type_invalid');
     const t = Math.floor(now() / 1000);
     if (payload.iss !== issuer) throw new Error('jwt_issuer_invalid');
     const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
@@ -101,4 +111,54 @@ export function mintInternalToken({ sub, role, cid = null, perm = null }, secret
   const iat = Math.floor(now() / 1000);
   const payload = { iss: 'laru-hp', aud: INTERNAL_AUDIENCE, role, iat, exp: iat + ttl, ...(sub ? { sub } : {}), ...(cid ? { cid, perm } : {}) };
   return signHS256(payload, secret);
+}
+
+// ── larubot からの知らせ（Security Event Token）。決まりは lib/laru-auth/security-event.ts と同じ
+//   値は larubot.tokyo 側の 6 回目の返事（2026-12-15）の 2-1：typ は secevent+jwt・iss・aud は laru-hp・iat・jti・toe・events（1 つ）・exp なし
+export const LARU_EVENT = {
+  companyDeleted: 'https://larubot.tokyo/events/company-deleted',
+  membershipChanged: 'https://larubot.tokyo/events/membership-changed',
+  userDeleted: 'https://larubot.tokyo/events/user-deleted',
+};
+const CID_RE = /^[A-Za-z0-9_:.-]{1,200}$/;
+export function createSecurityEventVerifier({ issuer, audience = HP_AUDIENCE, keys, now = () => Date.now() }) {
+  return async function verifySecurityEvent(token) {
+    const { header, payload } = await keys(token);
+    if (String(header.typ ?? '').toLowerCase().replace(/^application\//, '') !== 'secevent+jwt') throw new Error('set_type_invalid');
+    if (payload.iss !== issuer) throw new Error('set_issuer_invalid');
+    const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (!aud.includes(audience)) throw new Error('set_audience_invalid');
+    const t = Math.floor(now() / 1000);
+    if (typeof payload.iat !== 'number' || payload.iat - SKEW > t) throw new Error('set_iat_invalid');
+    if (typeof payload.jti !== 'string' || payload.jti.length < 1 || payload.jti.length > 200) throw new Error('set_jti_invalid');
+    if (typeof payload.toe !== 'number' || !Number.isFinite(payload.toe) || payload.toe - SKEW > t) throw new Error('set_toe_invalid');
+    const ev = payload.events;
+    if (!ev || typeof ev !== 'object' || Array.isArray(ev) || Object.keys(ev).length !== 1) throw new Error('set_events_invalid');
+    const [type] = Object.keys(ev);
+    const body = ev[type];
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('set_events_invalid');
+    const base = { jti: payload.jti, iat: payload.iat, toe: payload.toe };
+    const cid = () => { if (typeof body.cid !== 'string' || !CID_RE.test(body.cid)) throw new Error('set_cid_invalid'); return body.cid; };
+    const sub = () => { if (!isUuid(body.sub)) throw new Error('set_sub_invalid'); return body.sub.toLowerCase(); };
+    if (type === LARU_EVENT.companyDeleted) return { ...base, kind: 'company-deleted', cid: cid() };
+    if (type === LARU_EVENT.membershipChanged) {
+      const perm = body.perm ?? null;
+      if (perm !== null && !COMPANY_PERMS.includes(perm)) throw new Error('set_perm_invalid');
+      return { ...base, kind: 'membership-changed', cid: cid(), sub: sub(), perm };
+    }
+    if (type === LARU_EVENT.userDeleted) return { ...base, kind: 'user-deleted', sub: sub() };
+    return { ...base, kind: 'unknown', type: type.slice(0, 200) };
+  };
+}
+// SQL の laruhp_security_event に渡す形
+export function securityEventRpcArgs(e) {
+  return {
+    p_jti: e.jti, p_kind: e.kind, p_toe: new Date(e.toe * 1000).toISOString(),
+    p_cid: e.cid ?? null, p_sub: e.sub ?? null, p_perm: e.kind === 'membership-changed' ? e.perm : null,
+    p_payload: e.kind === 'unknown' ? { type: e.type } : {},
+  };
+}
+// 書き込みのとき、画面を描いたときの会社（cid）とトークンの会社が違えば断る（409。別のタブで会社を切り替えたときの取り違えを防ぐ）
+export function companyMismatch(renderedCid, tokenCid) {
+  return !renderedCid || !tokenCid || renderedCid !== tokenCid;
 }

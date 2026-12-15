@@ -1,0 +1,99 @@
+// larubot.tokyo からの知らせ（Security Event Token・RFC 8417）を確かめる。
+//
+// 値は larubot.tokyo 側の 6 回目の返事（2026-12-15）の 2-1 で決まったもの。
+// - larubot が HP の受け口へ POST で送る（RFC 8935）。Content-Type は application/secevent+jwt、本文は JWT
+// - 署名は ES256（ヘッダーに kid）。鍵はアクセストークンと同じ JWKS。ヘッダーの typ は secevent+jwt
+// - iss は https://larubot.tokyo、aud は laru-hp。iat・jti（知らせごとに一意）・toe（起きた時刻）・events（下の 3 つのどれか 1 つ）
+// - exp は付かない（再送が数日にわたるため）
+// - 受け取れたら 202（同じ jti の 2 回目も 202）。署名・iss・aud が合わないときは 400
+// - 同じ jti は 30 日控えて 2 回処理しない。届く順番は決まらない（どの順でも同じ結果にする。SQL の laruhp_security_event）
+import { isUuid } from './jwt';
+import { COMPANY_PERMS, SKEW_SECONDS, type CompanyPerm, type LarubotSignatureVerifier } from './larubot-token';
+
+export const SECURITY_EVENT_CONTENT_TYPE = 'application/secevent+jwt';
+export const LARU_EVENT = {
+  companyDeleted: 'https://larubot.tokyo/events/company-deleted',
+  membershipChanged: 'https://larubot.tokyo/events/membership-changed',
+  userDeleted: 'https://larubot.tokyo/events/user-deleted',
+} as const;
+
+type Base = { jti: string; iat: number; toe: number };
+export type LaruSecurityEvent =
+  | (Base & { kind: 'company-deleted'; cid: string })
+  | (Base & { kind: 'membership-changed'; cid: string; sub: string; perm: CompanyPerm | null })
+  | (Base & { kind: 'user-deleted'; sub: string })
+  | (Base & { kind: 'unknown'; type: string }); // 知らない種類：受け取って控えるだけ（larubot が後から足しても、送り直しを繰り返させない）
+
+// RFC 8935 の答えの err（400 のとき）
+export type SecurityEventError = 'invalid_request' | 'invalid_key' | 'invalid_issuer' | 'invalid_audience';
+export function securityEventErrorCode(message: string): SecurityEventError {
+  if (message === 'set_issuer_invalid') return 'invalid_issuer';
+  if (message === 'set_audience_invalid') return 'invalid_audience';
+  if (/^jwt_(alg_not_allowed|kid_missing|kid_unknown|key_not_allowed|signature_invalid)$|^jwks_unavailable$/.test(message)) return 'invalid_key';
+  return 'invalid_request';
+}
+
+const CID_RE = /^[A-Za-z0-9_:.-]{1,200}$/;
+
+export function createSecurityEventVerifier(config: {
+  issuer: string;
+  audience: string;
+  keys: LarubotSignatureVerifier;
+  now?: () => number;
+}) {
+  const now = config.now ?? Date.now;
+  return async function verifySecurityEvent(token: string): Promise<LaruSecurityEvent> {
+    const { header, payload } = await config.keys(token);
+    if (String(header.typ ?? '').toLowerCase().replace(/^application\//, '') !== 'secevent+jwt') throw new Error('set_type_invalid');
+    if (payload.iss !== config.issuer) throw new Error('set_issuer_invalid');
+    const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (!aud.includes(config.audience)) throw new Error('set_audience_invalid');
+    const t = Math.floor(now() / 1000);
+    if (typeof payload.iat !== 'number' || payload.iat - SKEW_SECONDS > t) throw new Error('set_iat_invalid');
+    if (typeof payload.jti !== 'string' || payload.jti.length < 1 || payload.jti.length > 200) throw new Error('set_jti_invalid');
+    if (typeof payload.toe !== 'number' || !Number.isFinite(payload.toe) || payload.toe - SKEW_SECONDS > t) throw new Error('set_toe_invalid');
+    const events = payload.events;
+    if (!events || typeof events !== 'object' || Array.isArray(events)) throw new Error('set_events_invalid');
+    const keys = Object.keys(events);
+    if (keys.length !== 1) throw new Error('set_events_invalid');
+    const type = keys[0];
+    const e = (events as Record<string, unknown>)[type];
+    if (!e || typeof e !== 'object' || Array.isArray(e)) throw new Error('set_events_invalid');
+    const body = e as Record<string, unknown>;
+    const base: Base = { jti: payload.jti, iat: payload.iat, toe: payload.toe };
+    const cid = () => {
+      if (typeof body.cid !== 'string' || !CID_RE.test(body.cid)) throw new Error('set_cid_invalid');
+      return body.cid;
+    };
+    const sub = () => {
+      if (!isUuid(body.sub)) throw new Error('set_sub_invalid');
+      return body.sub.toLowerCase();
+    };
+    switch (type) {
+      case LARU_EVENT.companyDeleted:
+        return { ...base, kind: 'company-deleted', cid: cid() };
+      case LARU_EVENT.membershipChanged: {
+        const perm = body.perm ?? null;
+        if (perm !== null && !COMPANY_PERMS.includes(perm as CompanyPerm)) throw new Error('set_perm_invalid');
+        return { ...base, kind: 'membership-changed', cid: cid(), sub: sub(), perm: perm as CompanyPerm | null };
+      }
+      case LARU_EVENT.userDeleted:
+        return { ...base, kind: 'user-deleted', sub: sub() };
+      default:
+        return { ...base, kind: 'unknown', type: type.slice(0, 200) };
+    }
+  };
+}
+
+// SQL の laruhp_security_event に渡す形
+export function securityEventRpcArgs(e: LaruSecurityEvent) {
+  return {
+    p_jti: e.jti,
+    p_kind: e.kind,
+    p_toe: new Date(e.toe * 1000).toISOString(),
+    p_cid: 'cid' in e ? e.cid : null,
+    p_sub: 'sub' in e ? e.sub : null,
+    p_perm: e.kind === 'membership-changed' ? e.perm : null,
+    p_payload: e.kind === 'unknown' ? { type: e.type } : {},
+  };
+}

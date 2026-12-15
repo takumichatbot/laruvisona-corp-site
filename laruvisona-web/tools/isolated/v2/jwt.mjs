@@ -21,8 +21,8 @@ export function decode(token) {
   return { header, payload, signingInput: `${parts[0]}.${parts[1]}`, signature: fromB64u(parts[2]) };
 }
 
-export function signES256(payload, privateKey, kid) {
-  const header = { alg: 'ES256', typ: 'JWT', kid };
+export function signES256(payload, privateKey, kid, extraHeader = {}) {
+  const header = { alg: 'ES256', typ: 'JWT', kid, ...extraHeader };
   const input = `${b64uJson(header)}.${b64uJson(payload)}`;
   const sig = crypto.sign('sha256', Buffer.from(input), { key: privateKey, dsaEncoding: 'ieee-p1363' });
   return `${input}.${b64u(sig)}`;

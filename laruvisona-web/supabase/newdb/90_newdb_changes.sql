@@ -10,7 +10,7 @@
 --   3. profiles を作るトリガー（on_auth_user_created）… 消す。
 --      代わりに、HP サービスが最初のログインのときに laruhp_ensure_profile() で作る
 -- あわせて、関数を呼べる人を「決めて書く」形にそろえる（既定は誰も呼べない）。
--- もう 1 つ、larubot.tokyo 側と決めたこと：サイトは作った人ではなく会社のもの（9）。
+-- larubot.tokyo 側と決めたこと：サイトは作った人ではなく会社のもの（9）。larubot からの知らせ（会社の削除など）を受ける（10）。
 -- ============================================================================
 
 begin;
@@ -132,6 +132,11 @@ declare v public.profiles;
 begin
   if p_id is null or p_larubot_user_id is null then
     raise exception 'ensure_profile_requires_ids';
+  end if;
+  -- larubot から「利用者の削除」が届いた人は作り直さない（消す前に出たトークンが残っていても。10 を参照）
+  perform pg_advisory_xact_lock(hashtextextended('laruhp_profile:' || p_id::text, 0));
+  if exists (select 1 from public.laruhp_deleted_users where sub = p_id) then
+    raise exception 'profile_user_deleted';
   end if;
   insert into public.profiles (id, larubot_user_id, email, larubot_company_public_id, display_name, last_login_at)
   values (p_id, p_larubot_user_id, nullif(lower(btrim(p_email)), ''), nullif(btrim(p_company_public_id), ''),
@@ -378,6 +383,10 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(hashtextextended('laruhp_create_site:' || p_company, 0));
+  -- larubot から「会社の削除」が届いた会社には作らない（同じ鍵で、削除の処理と順番にする。10 を参照）
+  if exists (select 1 from public.laruhp_deleted_companies where cid = p_company) then
+    raise exception 'company_deleted';
+  end if;
   select count(*) into existing_count from public.sites where company_public_id=p_company;
   if existing_count>=p_limit then
     return jsonb_build_object('ok',false,'reason','site_limit','count',existing_count,'limit',p_limit);
@@ -462,6 +471,145 @@ grant execute on function public.hp_schedule_change(uuid, uuid, text, text, text
                           public.laruhp_newsletter_set_paused(uuid, text, boolean),
                           public.laruhp_sequence_delete(uuid, text, text),
                           public.laruhp_sequence_set_active(uuid, text, text, boolean)
+  to service_role;
+
+-- ── 10. larubot からの知らせ（2026-12-15・larubot.tokyo 側の 6 回目の返事の 2-1）──────────────
+-- larubot が HP の受け口（app/api/laru/events）へ送る、署名つきの知らせ（Security Event Token）を控えて、その場で反映する。
+--   company-deleted    … その会社のサイトを消す（公開はその場で終わる・独自ドメインは今の仕組み domain_release_queue で外す）。
+--                        公開の URL で「公開を終了しました」を出すための控えを 30 日残す
+--   membership-changed … その人のその会社での古いトークン（toe 以前に出たもの）を受けない。作ったものは会社に残す
+--   user-deleted       … プロフィール（名前・メール）を消す。サイトは会社のものなので残る（作った人は空）
+-- 同じ jti は 30 日控えて 2 回処理しない。届く順番は決まらないので、どれも「足すだけ・消すだけ」にして、どの順でも同じ結果にする。
+-- 表はサーバー（service_role）だけが読み書きする（RLS は有効・決まりは置かない＝利用者には見えない）。
+create table public.laruhp_security_events (
+  jti text primary key check (length(jti) between 1 and 200),
+  kind text not null check (kind in ('company-deleted', 'membership-changed', 'user-deleted', 'unknown')),
+  toe timestamptz not null,
+  payload jsonb not null default '{}'::jsonb,
+  received_at timestamptz not null default now()
+);
+create table public.laruhp_deleted_companies (
+  cid text primary key check (length(cid) between 1 and 200),
+  deleted_at timestamptz not null,
+  received_at timestamptz not null default now()
+);
+create table public.laruhp_deleted_users (
+  sub uuid primary key,
+  deleted_at timestamptz not null,
+  received_at timestamptz not null default now()
+);
+-- その人（sub）の、その会社（cid。'' はすべての会社）のトークンのうち、revoked_before 以前に出たもの（iat）を受けない
+create table public.laruhp_token_revocations (
+  sub uuid not null,
+  cid text not null default '' check (length(cid) <= 200),
+  revoked_before timestamptz not null,
+  primary key (sub, cid)
+);
+-- 会社の削除で消したサイトの控え（公開の URL・独自ドメインで「公開を終了しました」を出すため）
+create table public.laruhp_site_tombstones (
+  site_id uuid primary key,
+  company_public_id text not null,
+  slug text,
+  custom_domain text,
+  hosts text[] not null default '{}',
+  ended_at timestamptz not null default now()
+);
+create index laruhp_site_tombstones_slug_idx on public.laruhp_site_tombstones (slug);
+create index laruhp_site_tombstones_domain_idx on public.laruhp_site_tombstones (lower(custom_domain));
+
+alter table public.laruhp_security_events enable row level security;
+alter table public.laruhp_deleted_companies enable row level security;
+alter table public.laruhp_deleted_users enable row level security;
+alter table public.laruhp_token_revocations enable row level security;
+alter table public.laruhp_site_tombstones enable row level security;
+grant all on table public.laruhp_security_events, public.laruhp_deleted_companies, public.laruhp_deleted_users,
+  public.laruhp_token_revocations, public.laruhp_site_tombstones to service_role;
+
+-- 10-1. 知らせを 1 つ受け取る。HP の受け口が、署名などを確かめたあとに service_role で呼ぶ
+create function public.laruhp_security_event(
+  p_jti text, p_kind text, p_toe timestamptz, p_cid text default null, p_sub uuid default null,
+  p_perm text default null, p_payload jsonb default '{}'::jsonb
+) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_sites jsonb := '[]'::jsonb;
+begin
+  if p_jti is null or length(p_jti) < 1 or length(p_jti) > 200 or p_toe is null
+     or p_kind is null or p_kind not in ('company-deleted', 'membership-changed', 'user-deleted', 'unknown')
+     or (p_kind in ('company-deleted', 'membership-changed') and (p_cid is null or length(p_cid) < 1 or length(p_cid) > 200))
+     or (p_kind in ('membership-changed', 'user-deleted') and p_sub is null)
+     or (p_perm is not null and p_perm not in ('admin', 'member', 'readonly')) then
+    raise exception 'invalid_security_event';
+  end if;
+  insert into public.laruhp_security_events (jti, kind, toe, payload)
+  values (p_jti, p_kind, p_toe, coalesce(p_payload, '{}'::jsonb))
+  on conflict (jti) do nothing;
+  if not found then
+    return jsonb_build_object('ok', true, 'duplicate', true);
+  end if;
+
+  if p_kind = 'company-deleted' then
+    -- サイトを作る処理（laruhp_create_site）と同じ鍵で順番にする（消している間に作られない）
+    perform pg_advisory_xact_lock(hashtextextended('laruhp_create_site:' || p_cid, 0));
+    insert into public.laruhp_deleted_companies (cid, deleted_at) values (p_cid, p_toe)
+    on conflict (cid) do update set deleted_at = least(laruhp_deleted_companies.deleted_at, excluded.deleted_at);
+    insert into public.laruhp_site_tombstones (site_id, company_public_id, slug, custom_domain, hosts)
+    select s.id, s.company_public_id, s.slug, s.custom_domain,
+           coalesce((select array_agg(d.host order by d.host) from public.site_domains d where d.site_id = s.id), '{}')
+      from public.sites s where s.company_public_id = p_cid
+    on conflict (site_id) do nothing;
+    with gone as (
+      delete from public.sites where company_public_id = p_cid returning id, slug, custom_domain
+    )
+    select coalesce(jsonb_agg(jsonb_build_object('id', id, 'slug', slug, 'customDomain', custom_domain)), '[]'::jsonb)
+      into v_sites from gone;
+  elsif p_kind = 'membership-changed' then
+    insert into public.laruhp_token_revocations (sub, cid, revoked_before) values (p_sub, p_cid, p_toe)
+    on conflict (sub, cid) do update set revoked_before = greatest(laruhp_token_revocations.revoked_before, excluded.revoked_before);
+  elsif p_kind = 'user-deleted' then
+    -- プロフィールを作る処理（laruhp_ensure_profile）と同じ鍵で順番にする（消したあとに作り直されない）
+    perform pg_advisory_xact_lock(hashtextextended('laruhp_profile:' || p_sub::text, 0));
+    insert into public.laruhp_deleted_users (sub, deleted_at) values (p_sub, p_toe)
+    on conflict (sub) do update set deleted_at = least(laruhp_deleted_users.deleted_at, excluded.deleted_at);
+    insert into public.laruhp_token_revocations (sub, cid, revoked_before) values (p_sub, '', p_toe)
+    on conflict (sub, cid) do update set revoked_before = greatest(laruhp_token_revocations.revoked_before, excluded.revoked_before);
+    delete from public.profiles where id = p_sub;
+  end if;
+  return jsonb_build_object('ok', true, 'duplicate', false, 'kind', p_kind, 'sites', v_sites);
+end $$;
+
+-- 10-2. larubot のトークンを受けてよいか（HP サービスが、larubot のトークンを確かめたあと、内部トークンを作る前に呼ぶ）。
+--       p_iat はトークンの iat。消した利用者・消した会社・所属が変わる前（toe 以前）に出たトークンは受けない
+create function public.laruhp_token_allowed(p_sub uuid, p_cid text, p_iat timestamptz) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_sub is not null and p_iat is not null
+     and not exists (select 1 from public.laruhp_deleted_users where sub = p_sub)
+     and not exists (select 1 from public.laruhp_deleted_companies where p_cid is not null and cid = p_cid)
+     and not exists (select 1 from public.laruhp_token_revocations r
+                      where r.sub = p_sub and (r.cid = '' or r.cid = p_cid) and r.revoked_before >= p_iat)
+$$;
+
+-- 10-3. 古い控えを消す（1 日 1 回の定期の処理で呼ぶ）。知らせ・消したサイトの控え・消した利用者と会社は 30 日、
+--       トークンの取り消しは 1 日（アクセストークンは 15 分なので、それより古いものは要らない）
+create function public.laruhp_security_events_prune() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a int; b int; c int; d int; e int;
+begin
+  delete from public.laruhp_security_events where received_at < now() - interval '30 days'; get diagnostics a = row_count;
+  delete from public.laruhp_site_tombstones where ended_at < now() - interval '30 days'; get diagnostics b = row_count;
+  delete from public.laruhp_deleted_users where received_at < now() - interval '30 days'; get diagnostics c = row_count;
+  delete from public.laruhp_deleted_companies where received_at < now() - interval '30 days'; get diagnostics d = row_count;
+  delete from public.laruhp_token_revocations where revoked_before < now() - interval '1 day'; get diagnostics e = row_count;
+  return jsonb_build_object('events', a, 'tombstones', b, 'users', c, 'companies', d, 'revocations', e);
+end $$;
+
+revoke all on function public.laruhp_security_event(text, text, timestamptz, text, uuid, text, jsonb),
+                       public.laruhp_token_allowed(uuid, text, timestamptz),
+                       public.laruhp_security_events_prune()
+  from public, anon, authenticated, service_role;
+grant execute on function public.laruhp_security_event(text, text, timestamptz, text, uuid, text, jsonb),
+                          public.laruhp_token_allowed(uuid, text, timestamptz),
+                          public.laruhp_security_events_prune()
   to service_role;
 
 commit;

@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict bbZDUa7NKWdLolWRqFhclL6geUJXpTEnL06juPgCH6gU38jSJD9pFh60W2C4mnL
+\restrict iUtaWlQCUjFGfPL89yprc8ghQSgIhbXNh2hl9hbesrypj8pLNmx3A03h24Senkm
 
 
 SET statement_timeout = 0;
@@ -831,6 +831,10 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(hashtextextended('laruhp_create_site:' || p_company, 0));
+  -- larubot から「会社の削除」が届いた会社には作らない（同じ鍵で、削除の処理と順番にする。10 を参照）
+  if exists (select 1 from public.laruhp_deleted_companies where cid = p_company) then
+    raise exception 'company_deleted';
+  end if;
   select count(*) into existing_count from public.sites where company_public_id=p_company;
   if existing_count>=p_limit then
     return jsonb_build_object('ok',false,'reason','site_limit','count',existing_count,'limit',p_limit);
@@ -1287,6 +1291,11 @@ begin
   if p_id is null or p_larubot_user_id is null then
     raise exception 'ensure_profile_requires_ids';
   end if;
+  -- larubot から「利用者の削除」が届いた人は作り直さない（消す前に出たトークンが残っていても。10 を参照）
+  perform pg_advisory_xact_lock(hashtextextended('laruhp_profile:' || p_id::text, 0));
+  if exists (select 1 from public.laruhp_deleted_users where sub = p_id) then
+    raise exception 'profile_user_deleted';
+  end if;
   insert into public.profiles (id, larubot_user_id, email, larubot_company_public_id, display_name, last_login_at)
   values (p_id, p_larubot_user_id, nullif(lower(btrim(p_email)), ''), nullif(btrim(p_company_public_id), ''),
           nullif(btrim(p_display_name), ''), now())
@@ -1512,6 +1521,81 @@ begin
   delete from hp_public_rate_limits where window_start<now()-interval '2 days';
   return claimed is not null;
 end $_$;
+
+
+--
+-- Name: laruhp_security_event(text, text, timestamp with time zone, text, uuid, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_security_event(p_jti text, p_kind text, p_toe timestamp with time zone, p_cid text DEFAULT NULL::text, p_sub uuid DEFAULT NULL::uuid, p_perm text DEFAULT NULL::text, p_payload jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_sites jsonb := '[]'::jsonb;
+begin
+  if p_jti is null or length(p_jti) < 1 or length(p_jti) > 200 or p_toe is null
+     or p_kind is null or p_kind not in ('company-deleted', 'membership-changed', 'user-deleted', 'unknown')
+     or (p_kind in ('company-deleted', 'membership-changed') and (p_cid is null or length(p_cid) < 1 or length(p_cid) > 200))
+     or (p_kind in ('membership-changed', 'user-deleted') and p_sub is null)
+     or (p_perm is not null and p_perm not in ('admin', 'member', 'readonly')) then
+    raise exception 'invalid_security_event';
+  end if;
+  insert into public.laruhp_security_events (jti, kind, toe, payload)
+  values (p_jti, p_kind, p_toe, coalesce(p_payload, '{}'::jsonb))
+  on conflict (jti) do nothing;
+  if not found then
+    return jsonb_build_object('ok', true, 'duplicate', true);
+  end if;
+
+  if p_kind = 'company-deleted' then
+    -- サイトを作る処理（laruhp_create_site）と同じ鍵で順番にする（消している間に作られない）
+    perform pg_advisory_xact_lock(hashtextextended('laruhp_create_site:' || p_cid, 0));
+    insert into public.laruhp_deleted_companies (cid, deleted_at) values (p_cid, p_toe)
+    on conflict (cid) do update set deleted_at = least(laruhp_deleted_companies.deleted_at, excluded.deleted_at);
+    insert into public.laruhp_site_tombstones (site_id, company_public_id, slug, custom_domain, hosts)
+    select s.id, s.company_public_id, s.slug, s.custom_domain,
+           coalesce((select array_agg(d.host order by d.host) from public.site_domains d where d.site_id = s.id), '{}')
+      from public.sites s where s.company_public_id = p_cid
+    on conflict (site_id) do nothing;
+    with gone as (
+      delete from public.sites where company_public_id = p_cid returning id, slug, custom_domain
+    )
+    select coalesce(jsonb_agg(jsonb_build_object('id', id, 'slug', slug, 'customDomain', custom_domain)), '[]'::jsonb)
+      into v_sites from gone;
+  elsif p_kind = 'membership-changed' then
+    insert into public.laruhp_token_revocations (sub, cid, revoked_before) values (p_sub, p_cid, p_toe)
+    on conflict (sub, cid) do update set revoked_before = greatest(laruhp_token_revocations.revoked_before, excluded.revoked_before);
+  elsif p_kind = 'user-deleted' then
+    -- プロフィールを作る処理（laruhp_ensure_profile）と同じ鍵で順番にする（消したあとに作り直されない）
+    perform pg_advisory_xact_lock(hashtextextended('laruhp_profile:' || p_sub::text, 0));
+    insert into public.laruhp_deleted_users (sub, deleted_at) values (p_sub, p_toe)
+    on conflict (sub) do update set deleted_at = least(laruhp_deleted_users.deleted_at, excluded.deleted_at);
+    insert into public.laruhp_token_revocations (sub, cid, revoked_before) values (p_sub, '', p_toe)
+    on conflict (sub, cid) do update set revoked_before = greatest(laruhp_token_revocations.revoked_before, excluded.revoked_before);
+    delete from public.profiles where id = p_sub;
+  end if;
+  return jsonb_build_object('ok', true, 'duplicate', false, 'kind', p_kind, 'sites', v_sites);
+end $$;
+
+
+--
+-- Name: laruhp_security_events_prune(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_security_events_prune() RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare a int; b int; c int; d int; e int;
+begin
+  delete from public.laruhp_security_events where received_at < now() - interval '30 days'; get diagnostics a = row_count;
+  delete from public.laruhp_site_tombstones where ended_at < now() - interval '30 days'; get diagnostics b = row_count;
+  delete from public.laruhp_deleted_users where received_at < now() - interval '30 days'; get diagnostics c = row_count;
+  delete from public.laruhp_deleted_companies where received_at < now() - interval '30 days'; get diagnostics d = row_count;
+  delete from public.laruhp_token_revocations where revoked_before < now() - interval '1 day'; get diagnostics e = row_count;
+  return jsonb_build_object('events', a, 'tombstones', b, 'users', c, 'companies', d, 'revocations', e);
+end $$;
 
 
 --
@@ -1901,6 +1985,22 @@ begin
 
   return jsonb_build_object('ok', true, 'restored', v_restored);
 end;
+$$;
+
+
+--
+-- Name: laruhp_token_allowed(uuid, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_token_allowed(p_sub uuid, p_cid text, p_iat timestamp with time zone) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select p_sub is not null and p_iat is not null
+     and not exists (select 1 from public.laruhp_deleted_users where sub = p_sub)
+     and not exists (select 1 from public.laruhp_deleted_companies where p_cid is not null and cid = p_cid)
+     and not exists (select 1 from public.laruhp_token_revocations r
+                      where r.sub = p_sub and (r.cid = '' or r.cid = p_cid) and r.revoked_before >= p_iat)
 $$;
 
 
@@ -2531,6 +2631,70 @@ CREATE TABLE public.larubot_conversations (
 
 
 --
+-- Name: laruhp_deleted_companies; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_deleted_companies (
+    cid text NOT NULL,
+    deleted_at timestamp with time zone NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_deleted_companies_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200)))
+);
+
+
+--
+-- Name: laruhp_deleted_users; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_deleted_users (
+    sub uuid NOT NULL,
+    deleted_at timestamp with time zone NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: laruhp_security_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_security_events (
+    jti text NOT NULL,
+    kind text NOT NULL,
+    toe timestamp with time zone NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_security_events_jti_check CHECK (((length(jti) >= 1) AND (length(jti) <= 200))),
+    CONSTRAINT laruhp_security_events_kind_check CHECK ((kind = ANY (ARRAY['company-deleted'::text, 'membership-changed'::text, 'user-deleted'::text, 'unknown'::text])))
+);
+
+
+--
+-- Name: laruhp_site_tombstones; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_site_tombstones (
+    site_id uuid NOT NULL,
+    company_public_id text NOT NULL,
+    slug text,
+    custom_domain text,
+    hosts text[] DEFAULT '{}'::text[] NOT NULL,
+    ended_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: laruhp_token_revocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_token_revocations (
+    sub uuid NOT NULL,
+    cid text DEFAULT ''::text NOT NULL,
+    revoked_before timestamp with time zone NOT NULL,
+    CONSTRAINT laruhp_token_revocations_cid_check CHECK ((length(cid) <= 200))
+);
+
+
+--
 -- Name: loyalty_cards; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3083,6 +3247,46 @@ ALTER TABLE ONLY public.larubot_conversations
 
 
 --
+-- Name: laruhp_deleted_companies laruhp_deleted_companies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_deleted_companies
+    ADD CONSTRAINT laruhp_deleted_companies_pkey PRIMARY KEY (cid);
+
+
+--
+-- Name: laruhp_deleted_users laruhp_deleted_users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_deleted_users
+    ADD CONSTRAINT laruhp_deleted_users_pkey PRIMARY KEY (sub);
+
+
+--
+-- Name: laruhp_security_events laruhp_security_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_security_events
+    ADD CONSTRAINT laruhp_security_events_pkey PRIMARY KEY (jti);
+
+
+--
+-- Name: laruhp_site_tombstones laruhp_site_tombstones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_site_tombstones
+    ADD CONSTRAINT laruhp_site_tombstones_pkey PRIMARY KEY (site_id);
+
+
+--
+-- Name: laruhp_token_revocations laruhp_token_revocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_token_revocations
+    ADD CONSTRAINT laruhp_token_revocations_pkey PRIMARY KEY (sub, cid);
+
+
+--
 -- Name: loyalty_cards loyalty_cards_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3416,6 +3620,20 @@ CREATE UNIQUE INDEX larubot_conversations_site_session_idx ON public.larubot_con
 --
 
 CREATE INDEX larubot_conversations_site_updated_idx ON public.larubot_conversations USING btree (site_id, updated_at DESC);
+
+
+--
+-- Name: laruhp_site_tombstones_domain_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_site_tombstones_domain_idx ON public.laruhp_site_tombstones USING btree (lower(custom_domain));
+
+
+--
+-- Name: laruhp_site_tombstones_slug_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_site_tombstones_slug_idx ON public.laruhp_site_tombstones USING btree (slug);
 
 
 --
@@ -4318,6 +4536,36 @@ ALTER TABLE public.hp_sequences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.larubot_conversations ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: laruhp_deleted_companies; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_deleted_companies ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_deleted_users; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_deleted_users ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_security_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_security_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_site_tombstones; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_site_tombstones ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_token_revocations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_token_revocations ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: loyalty_cards; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -4886,6 +5134,22 @@ GRANT ALL ON FUNCTION public.laruhp_public_claim_rate(p_key_hash text, p_scope t
 
 
 --
+-- Name: FUNCTION laruhp_security_event(p_jti text, p_kind text, p_toe timestamp with time zone, p_cid text, p_sub uuid, p_perm text, p_payload jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_security_event(p_jti text, p_kind text, p_toe timestamp with time zone, p_cid text, p_sub uuid, p_perm text, p_payload jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_security_event(p_jti text, p_kind text, p_toe timestamp with time zone, p_cid text, p_sub uuid, p_perm text, p_payload jsonb) TO service_role;
+
+
+--
+-- Name: FUNCTION laruhp_security_events_prune(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_security_events_prune() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_security_events_prune() TO service_role;
+
+
+--
 -- Name: FUNCTION laruhp_sequence_claim(p_limit integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -4963,6 +5227,14 @@ GRANT ALL ON FUNCTION public.laruhp_shop_finish_notification(p_order_id uuid, p_
 
 REVOKE ALL ON FUNCTION public.laruhp_shop_restock_order(p_order_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.laruhp_shop_restock_order(p_order_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION laruhp_token_allowed(p_sub uuid, p_cid text, p_iat timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_token_allowed(p_sub uuid, p_cid text, p_iat timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_token_allowed(p_sub uuid, p_cid text, p_iat timestamp with time zone) TO service_role;
 
 
 --
@@ -5196,6 +5468,41 @@ GRANT ALL ON TABLE public.larubot_conversations TO service_role;
 
 
 --
+-- Name: TABLE laruhp_deleted_companies; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_deleted_companies TO service_role;
+
+
+--
+-- Name: TABLE laruhp_deleted_users; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_deleted_users TO service_role;
+
+
+--
+-- Name: TABLE laruhp_security_events; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_security_events TO service_role;
+
+
+--
+-- Name: TABLE laruhp_site_tombstones; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_site_tombstones TO service_role;
+
+
+--
+-- Name: TABLE laruhp_token_revocations; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_token_revocations TO service_role;
+
+
+--
 -- Name: TABLE loyalty_cards; Type: ACL; Schema: public; Owner: -
 --
 
@@ -5295,5 +5602,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bbZDUa7NKWdLolWRqFhclL6geUJXpTEnL06juPgCH6gU38jSJD9pFh60W2C4mnL
+\unrestrict iUtaWlQCUjFGfPL89yprc8ghQSgIhbXNh2hl9hbesrypj8pLNmx3A03h24Senkm
 

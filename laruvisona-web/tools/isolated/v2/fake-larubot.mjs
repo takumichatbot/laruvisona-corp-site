@@ -92,6 +92,21 @@ export function mintToken(state, o) {
   return signES256(payload, privateKey, o.kid || kid);
 }
 
+// 知らせ（Security Event Token）。larubot が HP の受け口へ送るもの。type は events のキー、body はその中身
+export function mintSecurityEvent(state, o) {
+  const { privateKey, kid } = loadKeys(state);
+  const now = Math.floor(Date.now() / 1000);
+  const payload = {
+    iss: o.iss || `http://127.0.0.1:${o.port || DEFAULTS.port}`,
+    aud: o.aud || DEFAULTS.hpAudience,
+    iat: now,
+    jti: o.jti || crypto.randomUUID(),
+    toe: o.toe ?? now,
+    events: o.events || { [o.type]: o.body || {} },
+  };
+  return signES256(payload, privateKey, o.kid || kid, { typ: o.typ || 'secevent+jwt' });
+}
+
 export function serve(state, port) {
   const issuer = `http://127.0.0.1:${port}`;
   const server = http.createServer((req, res) => {

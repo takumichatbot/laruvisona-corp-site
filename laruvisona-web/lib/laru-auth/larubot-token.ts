@@ -14,7 +14,7 @@
 // - JWKS は Cache-Control（max-age）に従って持つ。知らない kid が来たら 1 回だけ取り直す（取り直しは 1 分に 1 回まで）
 // - sub と lb_uid の食い違いは止める
 import type crypto from 'node:crypto';
-import { decodeJwt, isUuid, uuidv5, verifyES256 } from './jwt';
+import { decodeJwt, isUuid, uuidv5, verifyES256, type JwtParts } from './jwt';
 
 export const LARUBOT_ISSUER = 'https://larubot.tokyo';
 export const LARUBOT_JWKS_URL = 'https://larubot.tokyo/.well-known/jwks.json';
@@ -36,13 +36,19 @@ export type LarubotIdentity = {
   emailVerified: boolean;
 };
 
-export type LarubotVerifierConfig = {
-  issuer: string;
-  audience: string;
+export type LarubotKeysConfig = {
   jwksUrl: string;
-  subNamespace?: string;
   fetchImpl?: typeof fetch;
   now?: () => number;
+};
+// 署名を確かめて、中身（ヘッダーと本文）を返す。アクセストークンと、larubot からの知らせ（security-event.ts）で同じ鍵の控えを使う
+export type LarubotSignatureVerifier = (token: string) => Promise<JwtParts>;
+
+export type LarubotVerifierConfig = LarubotKeysConfig & {
+  issuer: string;
+  audience: string;
+  subNamespace?: string;
+  keys?: LarubotSignatureVerifier; // 渡せば鍵の控えを共有する（無ければ自分で持つ）
 };
 
 export const SKEW_SECONDS = 60;
@@ -62,11 +68,10 @@ export function jwksCacheMs(cacheControl: string | null): number {
   return Math.min(Number(m[1]) * 1000, MAX_CACHE_MS);
 }
 
-export function createLarubotVerifier(config: LarubotVerifierConfig) {
+// larubot の公開鍵（JWKS）を持ち、署名を確かめる
+export function createLarubotKeys(config: LarubotKeysConfig): LarubotSignatureVerifier {
   const fetchImpl = config.fetchImpl ?? fetch;
   const now = config.now ?? Date.now;
-  const namespace = config.subNamespace ?? LARUBOT_SUB_NAMESPACE;
-  if (!isUuid(namespace)) throw new Error('larubot_sub_namespace_invalid');
   let keys: Jwk[] = [];
   let fetchedAt = 0;
   let cacheMs = 0;
@@ -86,9 +91,9 @@ export function createLarubotVerifier(config: LarubotVerifierConfig) {
     cacheMs = jwksCacheMs(res.headers.get('cache-control'));
   }
 
-  return async function verifyLarubotToken(token: string): Promise<LarubotIdentity> {
+  return async function verifySignature(token: string): Promise<JwtParts> {
     const parts = decodeJwt(token);
-    const { header, payload } = parts;
+    const { header } = parts;
     if (header.alg !== 'ES256') throw new Error('jwt_alg_not_allowed');
     if (typeof header.kid !== 'string' || !header.kid) throw new Error('jwt_kid_missing');
     await refresh(false);
@@ -102,7 +107,20 @@ export function createLarubotVerifier(config: LarubotVerifierConfig) {
       throw new Error('jwt_key_not_allowed');
     }
     if (!verifyES256(parts, jwk)) throw new Error('jwt_signature_invalid');
+    return parts;
+  };
+}
 
+export function createLarubotVerifier(config: LarubotVerifierConfig) {
+  const now = config.now ?? Date.now;
+  const namespace = config.subNamespace ?? LARUBOT_SUB_NAMESPACE;
+  if (!isUuid(namespace)) throw new Error('larubot_sub_namespace_invalid');
+  const verifySignature = config.keys ?? createLarubotKeys(config);
+
+  return async function verifyLarubotToken(token: string): Promise<LarubotIdentity> {
+    const { header, payload } = await verifySignature(token);
+    // larubot からの知らせ（typ が secevent+jwt）を、ログインのトークンとしては受けない
+    if (String(header.typ ?? '').toLowerCase().replace(/^application\//, '') === 'secevent+jwt') throw new Error('jwt_type_invalid');
     const t = Math.floor(now() / 1000);
     if (payload.iss !== config.issuer) throw new Error('jwt_issuer_invalid');
     const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
@@ -133,10 +151,28 @@ export function createLarubotVerifier(config: LarubotVerifierConfig) {
 
 // 環境変数から作る。LARUBOT_ISSUER が無ければ null（＝larubot のログインはまだ使わない。切り替えのスイッチ）。
 // ほかの値は、決まった値が既定。隔離環境（偽物の larubot）に向けるときだけ、環境変数で差し替える。
-export function larubotVerifierFromEnv(env: NodeJS.ProcessEnv = process.env) {
+export function larubotConfigFromEnv(env: NodeJS.ProcessEnv = process.env) {
   const issuer = env.LARUBOT_ISSUER;
   if (!issuer) return null;
-  const audience = env.LARUBOT_AUDIENCE || HP_AUDIENCE;
-  const jwksUrl = env.LARUBOT_JWKS_URL || `${issuer.replace(/\/$/, '')}/.well-known/jwks.json`;
-  return createLarubotVerifier({ issuer, audience, jwksUrl, subNamespace: env.LARUBOT_SUB_NAMESPACE || LARUBOT_SUB_NAMESPACE });
+  return {
+    issuer,
+    audience: env.LARUBOT_AUDIENCE || HP_AUDIENCE,
+    jwksUrl: env.LARUBOT_JWKS_URL || `${issuer.replace(/\/$/, '')}/.well-known/jwks.json`,
+    subNamespace: env.LARUBOT_SUB_NAMESPACE || LARUBOT_SUB_NAMESPACE,
+  };
+}
+
+// 鍵の控えは 1 つの処理（サーバーの 1 つの起動）で共有する
+let sharedKeys: { jwksUrl: string; keys: LarubotSignatureVerifier } | null = null;
+export function larubotKeysFromEnv(env: NodeJS.ProcessEnv = process.env): LarubotSignatureVerifier | null {
+  const c = larubotConfigFromEnv(env);
+  if (!c) return null;
+  if (!sharedKeys || sharedKeys.jwksUrl !== c.jwksUrl) sharedKeys = { jwksUrl: c.jwksUrl, keys: createLarubotKeys({ jwksUrl: c.jwksUrl }) };
+  return sharedKeys.keys;
+}
+
+export function larubotVerifierFromEnv(env: NodeJS.ProcessEnv = process.env) {
+  const c = larubotConfigFromEnv(env);
+  if (!c) return null;
+  return createLarubotVerifier({ ...c, keys: larubotKeysFromEnv(env) ?? undefined });
 }
