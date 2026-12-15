@@ -20,11 +20,12 @@ test('予約とショップはDB障害を不存在や決済準備中へ変換し
 
 test('サイト作成・複製・プレビュー発行・外部診断も読取障害と競合を成功にしない', () => {
   const sites = read('app/api/sites/route.ts');
-  assert.match(sites, /profileError \|\| !profile[\s\S]*status: 503/);
+  // 契約の控えは readPlan（今の形は profiles を .single() と同じ扱い：requireProfile）。読めなければ 503
+  assert.match(sites, /readPlan\(ctx, 'plan, subscription_status', \{ requireProfile: true \}\)[\s\S]*!contract\.ok\)[\s\S]*status: 503/);
   assert.doesNotMatch(sites, /error: error\.message/);
   const duplicate = read('app/api/sites/[id]/duplicate/route.ts');
   assert.match(duplicate, /originalError[\s\S]*status: 503/);
-  assert.match(duplicate, /profileError \|\| !profile[\s\S]*status: 503/);
+  assert.match(duplicate, /readPlan\(ctx, 'plan,subscription_status', \{ requireProfile: true \}\)[\s\S]*!contract\.ok\) return NextResponse\.json\(\{ error: 'ご契約を確認できませんでした' \}, \{ status: 503 \}\)/);
   const preview = read('app/api/sites/[id]/preview-token/route.ts');
   assert.match(preview, /for \(let attempt = 0; attempt < 4; attempt\+\+\)/);
   assert.match(preview, /\.eq\('updated_at', site\.updated_at\)[\s\S]*\.select\('id'\)/);

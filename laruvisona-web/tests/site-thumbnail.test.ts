@@ -53,6 +53,6 @@ test('実物を出す材料は、残してある', () => {
   assert.match(route, /X-Robots-Tag/, '検索に拾わせない');
   // 取り出し（ダウンロード）は、これまでどおり保存ダイアログを出す
   assert.match(route, /Content-Disposition/);
-  // 持ち主だけが読める
-  assert.match(route, /\.eq\('user_id', user\.id\)/);
+  // 持ち主（会社）だけが読める（siteOwner：今の形は user_id、LARU アカウントの形は company_public_id。2026-12-15 つなぎ替え）
+  assert.match(route, /\.eq\(owner\.column, owner\.value\)/);
 });

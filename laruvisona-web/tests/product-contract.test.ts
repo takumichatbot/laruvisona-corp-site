@@ -19,7 +19,9 @@ test('商品は価格・在庫・選択肢を販売可能な範囲に整える',
 
 test('商品APIは所有者・同時更新・DB失敗を扱い、更新項目を販売状態に限定する', () => {
   const api = readFileSync(new URL('../app/api/products/route.ts', import.meta.url), 'utf8');
-  assert.match(api, /\.eq\('user_id', userId\)/);
+  // 本人（会社）の絞り込みは siteOwner（今の形は user_id、LARU アカウントの形は company_public_id。2026-12-15 つなぎ替え）
+  assert.match(api, /\.eq\(owner\.column, owner\.value\)/);
+  assert.match(api, /siteOwner\(c\.ctx\.scope\)/);
   assert.match(api, /\.eq\('updated_at', current\.data\.updated_at\)/);
   assert.match(api, /for \(let attempt = 0; attempt < 4; attempt\+\+\)/);
   assert.match(api, /typeof body\.active !== 'boolean'/);

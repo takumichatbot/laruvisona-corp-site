@@ -139,3 +139,12 @@ export function databaseAccountDeps(cfg: PostgrestConfig, verify: AccountDeps['v
   );
   return { verify, tokenAllowed, ensureProfile };
 }
+
+/**
+ * サーバーの仕事の DB（RLS を通らない）。ログインの無い要求（公開ページ・Webhook・定期の処理）でも使う。
+ * 今の形は Supabase の service role、LARU アカウントの形は新しい DB（PostgREST の service_role）。
+ * 設定が足りないときは例外（今の Supabase へ黙って戻さない）。
+ */
+export function hpServiceDb(): HpDb {
+  return accountMode() === 'larubot' ? serviceDb(postgrestConfigFromEnv()!) : (createServiceClient() as unknown as HpDb);
+}

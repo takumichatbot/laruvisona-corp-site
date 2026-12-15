@@ -55,3 +55,10 @@ export function companyChangedRefusal(req: Request, scope: HpScope): Response | 
   if (!companyMismatch(req.headers.get(COMPANY_HEADER), scope.cid)) return null;
   return refuse(409, 'company_changed', '会社が切り替わっています。画面を読み込み直してから、もう一度お試しください（この変更は保存していません）');
 }
+
+export type SiteOwner = ReturnType<typeof siteOwner>;
+
+/** サーバーの関数の「持ち主」の引数（今の形は p_owner＝人、新しい DB は p_company＝会社。supabase/newdb の 9-7） */
+export function ownerArg(scope: HpScope): { p_owner: string } | { p_company: string | null } {
+  return scope.mode === 'larubot' ? { p_company: scope.cid } : { p_owner: scope.userId };
+}

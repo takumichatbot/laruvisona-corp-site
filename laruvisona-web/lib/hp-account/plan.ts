@@ -69,3 +69,12 @@ export async function builderAccessRefusal(ctx: HpContext): Promise<Response | n
   if (!hasFeature(r.row?.plan ?? null, 'builder') || !['active', 'trialing'].includes(r.row?.subscription_status ?? '')) return denied();
   return null;
 }
+
+/**
+ * サイトを作る SQL の関数（laruhp_create_site）の引数。今の形は持ち主（人）、LARU アカウントの形は会社（新しい DB の 9-6。上限も会社ごと）。
+ * fields は名前・URL・業種・中身など（p_name・p_slug・p_industry・p_blocks・p_seo・p_settings）
+ */
+export function createSiteArgs(ctx: HpContext, limit: number, fields: Record<string, unknown>): Record<string, unknown> {
+  if (ctx.scope.mode === 'larubot') return { p_company: ctx.scope.cid, p_user: ctx.user.id, p_limit: limit, ...fields };
+  return { p_user: ctx.user.id, p_limit: limit, ...fields };
+}

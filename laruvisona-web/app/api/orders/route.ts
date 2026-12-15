@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext, type HpDb } from '@/lib/hp-account/context';
+import { companyChangedRefusal, companyRefusal, siteOwner, siteWriteRefusal, type SiteOwner } from '@/lib/hp-account/scope';
 import { canMoveOrder, isOrderStatus, parseOrderUpdate, validOrderId } from '@/lib/order-contract';
 import { readContactBody } from '@/lib/contact-contract';
 
@@ -8,19 +9,23 @@ const databaseError = () => NextResponse.json(
   { status: 503 },
 );
 
-async function ownedSiteIds(supabase: Awaited<ReturnType<typeof createClient>>, userId: string) {
-  const result = await supabase.from('sites').select('id').eq('user_id', userId);
+async function ownedSiteIds(supabase: HpDb, owner: SiteOwner) {
+  const result = await supabase.from('sites').select('id').eq(owner.column, owner.value);
   return { ids: (result.data || []).map(site => site.id), error: result.error };
 }
 
 export async function GET(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = companyRefusal(ctx.scope);
+  if (refused) return refused;
+  const supabase = ctx.db;
+  const owner = siteOwner(ctx.scope);
 
   const siteId = new URL(req.url).searchParams.get('siteId');
   if (siteId && !validOrderId(siteId)) return NextResponse.json({ error: 'サイトを確認してください' }, { status: 400 });
-  const owned = await ownedSiteIds(supabase, user.id);
+  const owned = await ownedSiteIds(supabase, owner);
   if (owned.error) return databaseError();
   if (siteId && !owned.ids.includes(siteId)) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   if (!owned.ids.length) return NextResponse.json({ orders: [] });
@@ -38,9 +43,13 @@ export async function GET(req: Request) {
 }
 
 export async function PATCH(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = siteWriteRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refused) return refused;
+  const supabase = ctx.db;
+  const owner = siteOwner(ctx.scope);
 
   let update;
   try {
@@ -49,7 +58,7 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
 
-  const owned = await ownedSiteIds(supabase, user.id);
+  const owned = await ownedSiteIds(supabase, owner);
   if (owned.error) return databaseError();
   if (!owned.ids.length) return NextResponse.json({ error: '注文が見つかりません' }, { status: 404 });
 

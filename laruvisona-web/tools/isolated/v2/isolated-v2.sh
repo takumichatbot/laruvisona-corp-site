@@ -188,6 +188,8 @@ api_start() {
       process.stdout.write(JSON.stringify({ keys: [{ ...privateKey.export({ format: "jwk" }), kid: "hp-v2-1", alg: "ES256", use: "sig" }] }));' >"$STATE/hp-private-jwks.json")
   fi
   [ -s "$STATE/session-key" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/session-key")
+  # 開発サーバーの控え（.next/dev）は、途中で止めると壊れて、どの URL も 404 になることがある（2026-12-15 に起きた）。毎回作り直す
+  rm -rf "$WEB/.next/dev"
   (
     cd "$WEB"
     unset STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_AI_API_KEY \

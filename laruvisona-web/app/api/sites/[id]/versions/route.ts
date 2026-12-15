@@ -1,15 +1,20 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = companyRefusal(ctx.scope);
+  if (refused) return refused;
+  const supabase = ctx.db;
+  const owner = siteOwner(ctx.scope);
 
   const { id } = await params;
 
   // Verify ownership
-  const { data: site, error: siteError } = await supabase.from('sites').select('id').eq('id', id).eq('user_id', user.id).single();
+  const { data: site, error: siteError } = await supabase.from('sites').select('id').eq('id', id).eq(owner.column, owner.value).single();
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { currentAccountMode } from '@/lib/hp-account/context';
 import { Resend } from 'resend';
 import crypto from 'crypto';
 import { claimPublicRate } from '@/lib/public-rate-limit';
@@ -9,6 +10,16 @@ type Params = { params: Promise<{ id: string }> };
 
 async function ownerSite(rawSiteId: string) {
   const siteId = siteMemberSiteId(rawSiteId);
+  /*
+    LARU アカウントの形（つなぎ替えのあと）では、サイトごとの招待（site_members）は使わない。
+    会社の人（admin・member・readonly）は larubot の会社の画面で招待し、サイトは会社のものとして見える（supabase/newdb の README）。
+    会話を見るだけの人は、会社の readonly で代わる。決め直すときは、ここと supabase/newdb の README を直す。
+  */
+  const m = currentAccountMode();
+  if (!m.ok) return { error: m.response };
+  if (m.mode === 'larubot') {
+    return { error: NextResponse.json({ error: 'メンバーの招待は、LARU アカウントの会社の画面（larubot.tokyo）から行ってください', code: 'use_company_members' }, { status: 410 }) };
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: NextResponse.json({ error: 'ログインが必要です' }, { status: 401 }) };

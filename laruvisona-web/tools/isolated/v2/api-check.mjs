@@ -215,6 +215,50 @@ await check('通知の端末：結び付け・確かめ・外す（人ごと）'
   eq((await api('/api/app-push', { who: P.member, method: 'DELETE', body: { token: t } })).status, 200, '外す');
 });
 
+await check('サイトを作る・複製する：会社の admin だけ（member は 403）。上限と契約は会社ごと', async () => {
+  const body = { name: 'API で作ったサイト', industry: 'cafe' };
+  const m = await api('/api/sites', { who: P.member, method: 'POST', body, headers: { 'x-laru-cid': CO } });
+  eq(m.status, 403, 'member'); eq(m.json?.code, 'perm_admin_required', 'member の理由');
+  const r = await api('/api/sites', { who: P.admin, method: 'POST', body, headers: { 'x-laru-cid': CO } });
+  eq(r.status, 201, `作る ${r.text.slice(0, 160)}`);
+  eq(r.json.site.company_public_id, CO, '会社のもの');
+  const d = await api(`/api/sites/${site.id}/duplicate`, { who: P.admin, method: 'POST', headers: { 'x-laru-cid': CO } });
+  eq(d.status, 201, `複製 ${d.text.slice(0, 160)}`);
+  eq(d.json.site.company_public_id, CO, '複製も会社のもの');
+  eq((await api(`/api/sites/${site.id}/duplicate`, { who: P.member, method: 'POST', headers: { 'x-laru-cid': CO } })).status, 403, 'member の複製');
+});
+
+await check('商品：member が足せる・readonly は読めるが消せない・ほかの会社には見えない', async () => {
+  const add = await api('/api/products', { who: P.member, method: 'POST', body: { siteId: site.id, name: 'コーヒー豆', price: 1200 }, headers: { 'x-laru-cid': CO } });
+  eq(add.status, 200, `足す ${add.text.slice(0, 160)}`);
+  const pid = add.json.product.id;
+  const list = await api(`/api/products?siteId=${site.id}`, { who: P.readonly });
+  assert(list.json.products.some((x) => x.id === pid), 'readonly に見えない');
+  eq((await api(`/api/products?siteId=${site.id}&productId=${pid}`, { who: P.readonly, method: 'DELETE', headers: { 'x-laru-cid': CO } })).status, 403, 'readonly の削除');
+  eq((await api(`/api/products?siteId=${site.id}`, { who: P.other })).status, 404, 'ほかの会社');
+});
+
+await check('スタンプカード：設定と発行と押印（新しい DB の関数は会社で持ち主を確かめる：p_company）', async () => {
+  const conf = await api('/api/loyalty', { who: P.member, method: 'POST', body: { action: 'configure', siteId: site.id, maxStamps: 5, reward: 'コーヒー1杯', cardName: '見本のカード' }, headers: { 'x-laru-cid': CO } });
+  eq(conf.status, 200, `設定 ${conf.text.slice(0, 160)}`);
+  const issue = await api('/api/loyalty', { who: P.member, method: 'POST', body: { action: 'issue', siteId: site.id, customerName: '見本 花子' }, headers: { 'x-laru-cid': CO } });
+  eq(issue.status, 200, `発行 ${issue.text.slice(0, 160)}`);
+  const stamp = await api(`/api/loyalty?cardId=${issue.json.cardId}`, { who: P.member, method: 'PATCH', headers: { 'x-laru-cid': CO } });
+  eq(stamp.status, 200, `押印 ${stamp.text.slice(0, 160)}`);
+  eq(stamp.json.stamps, 1, 'スタンプの数');
+  eq((await api(`/api/loyalty?cardId=${issue.json.cardId}`, { who: P.other, method: 'PATCH', headers: { 'x-laru-cid': OTHER } })).status >= 400, true, 'ほかの会社は押せない');
+  const view = await api(`/api/loyalty?siteId=${site.id}`, { who: P.readonly });
+  eq(view.status, 200, '一覧');
+  eq(view.json.config?.maxStamps, 5, '設定が残っている');
+});
+
+await check('版の一覧（公開のときに残る）は会社の人が読める。ほかの会社は 404', async () => {
+  const r = await api(`/api/sites/${site.id}/versions`, { who: P.readonly });
+  eq(r.status, 200, '状態');
+  assert(r.json.versions.length >= 1, '版が無い');
+  eq((await api(`/api/sites/${site.id}/versions`, { who: P.other })).status, 404, 'ほかの会社');
+});
+
 await check('larubot からの取り消し：所属が変わったあと、その前に出たトークンは 401（token_revoked）', async () => {
   const old = token(P.member, { iatOffset: -30 });
   eq((await api('/api/sites', { who: old })).status, 200, '取り消し前');
@@ -228,7 +272,9 @@ await check('larubot からの取り消し：所属が変わったあと、そ�
 
 await check('会社の削除の知らせのあと、その会社のトークンは受けない（サイトも消える）', async () => {
   await rpc('laruhp_security_event', { p_jti: `jti-${RUN}-c`, p_kind: 'company-deleted', p_toe: new Date().toISOString(), p_cid: OTHER });
-  const r = await api('/api/sites', { who: P.other });
+  // 取り消しの確かめは、通った結果を同じトークン（同じ発行の時刻）について 10 秒だけ覚える（lib/hp-account/identity.ts）。
+  // 直前に使ったトークンと発行の時刻が重ならないものにする
+  const r = await api('/api/sites', { who: token(P.other, { iatOffset: -3 }) });
   eq(r.status, 401, '状態');
   const rows = await svc(`/sites?id=eq.${otherSite.id}&select=id`);
   eq(rows.length, 0, 'サイトが消えていない');

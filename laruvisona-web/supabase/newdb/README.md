@@ -124,4 +124,8 @@ HP サービスをつなぎ替えるときにすること（コードはまだ�
     鍵は `LARU_HP_SESSION_KEY`）。更新は同時に 1 本だけ（refreshing_until を取れた要求だけが larubot に頼む）。hpContext は Bearer が無ければ、この cookie を見る。
     隔離環境 v2 で、本物のブラウザで確かめた（`isolated-v2.sh api` の後半・web-check.mjs。ふつう・Render 似のどちらも 10 通過／0 失敗。同時に 6 本来てもログアウトにならない）。
     配備のときに置く環境変数：`LARU_HP_SESSION_KEY`（32 バイト・base64url。入れ替えのときは前の鍵を `LARU_HP_SESSION_KEY_PREVIOUS`）。
+  - 済み（2026-12-15・3 つ目）：サイトの作成と複製（会社の admin だけ・上限と契約は会社ごと：`createSiteArgs`）・版の一覧と戻し・プレビューの URL・お知らせ（news_posts）・
+    Webhook の記録・SEO の状態・PageSpeed・書き出し・閲覧数・注文・商品・スタンプカード（新しい DB の関数は `ownerArg` で p_company を渡す）。
+    サイトごとの招待（site_members）は、LARU アカウントの形では使わない（410。会社の人は larubot の会社の画面で招待する。決め直すときは members の API と、この README）。
+    `isolated-v2.sh api` は 20 通過／0 失敗（作成・複製・商品・スタンプカード・版の一覧を足した）。
   - これから：管理画面のログインの画面（「LARU アカウントでログイン」のボタン・`laru_error` の表示）、残りの API（サイトの作成・削除・独自ドメイン・決済・AI など。`.eq('user_id', …)` の約 70 か所）、画面から Supabase を直接呼んでいる所（27 ファイル）、公開ページの LARUbot・SEO の判定（持ち主の人ではなく会社の契約で）、会社の削除のときの S3 と Stripe の片付け、1 日 1 回の掃除。

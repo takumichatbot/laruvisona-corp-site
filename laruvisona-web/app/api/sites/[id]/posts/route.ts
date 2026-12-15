@@ -1,18 +1,13 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
-import { createClient as createAdminClient } from '@supabase/supabase-js';
+import { hpContext, hpServiceDb } from '@/lib/hp-account/context';
+import { companyChangedRefusal, companyRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { readNewsPost, validNewsId } from '@/lib/news-post-contract';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
 
 // 書き込み・管理用は service role（RLSバイパス）。所有権はアプリ側で検証する。
-function admin() {
-  return createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
-}
+// 今の形は Supabase、LARU アカウントの形は新しい DB（lib/hp-account/context.ts の hpServiceDb）
+const admin = () => hpServiceDb();
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id: siteId } = await params;
@@ -22,10 +17,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   // ?all=true: 管理画面用（下書き含む全件・全カラム）。要ログイン＋所有権。
   if (all) {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', siteId).eq('user_id', user.id).single();
+    const c = await hpContext();
+    if (!c.ok) return c.response;
+    const { ctx } = c;
+    const refused = companyRefusal(ctx.scope);
+    if (refused) return refused;
+    const owner = siteOwner(ctx.scope);
+    const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', siteId).eq(owner.column, owner.value).single();
     if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
     if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
@@ -55,16 +53,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = siteWriteRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refused) return refused;
+  const user = ctx.user;
+  const owner = siteOwner(ctx.scope);
 
   const { id: siteId } = await params;
   if (!validNewsId(siteId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const service = admin();
 
   // 所有権検証（service roleで確実に）
-  const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', siteId).eq('user_id', user.id).single();
+  const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', siteId).eq(owner.column, owner.value).single();
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 

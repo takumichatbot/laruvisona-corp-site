@@ -118,8 +118,10 @@ test('画面の状態は、あちらの値だけで決める', () => {
 
 test('状態は自分のサイトのぶんだけ返す', () => {
   const route = read('app/api/sites/[id]/seo-status/route.ts');
-  assert.match(route, /\.eq\('id', id\)\.eq\('user_id', user\.id\)/, '他人のサイトの状態を返しうる');
-  assert.match(route, /if \(!user\) return NextResponse\.json\(\{ error: 'Unauthorized' \}, \{ status: 401 \}\);/);
+  // 2026-12-15 つなぎ替え：本人（会社）の絞り込みは lib/hp-account/scope.ts の siteOwner（今の形は user_id、LARU アカウントの形は company_public_id）
+  assert.match(route, /const owner = siteOwner\(ctx\.scope\)/);
+  assert.match(route, /\.eq\('id', id\)\.eq\(owner\.column, owner\.value\)/, '他人のサイトの状態を返しうる');
+  assert.match(route, /const c = await hpContext\(\);\n\s*if \(!c\.ok\) return c\.response;/);
   // 届かなかったことと、届いて0件だったことを混ぜない
   assert.match(route, /reachable: false/, '届かなかった場合を区別していない');
 });

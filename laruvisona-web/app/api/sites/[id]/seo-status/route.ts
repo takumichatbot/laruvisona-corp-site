@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { fetchLarubotStatus, seoDisplayState, SEO_STATE_LABEL } from '@/lib/larubot-seo';
 
 /**
@@ -15,13 +16,17 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = companyRefusal(ctx.scope);
+  if (refused) return refused;
+  const supabase = ctx.db;
+  const owner = siteOwner(ctx.scope);
 
   // 自分のサイトだけ。他人のサイトの状態は返さない。
   const { data: site, error } = await supabase.from('sites')
-    .select('settings_json').eq('id', id).eq('user_id', user.id).maybeSingle();
+    .select('settings_json').eq('id', id).eq(owner.column, owner.value).maybeSingle();
   if (error) return NextResponse.json({ error: '状態を確認できませんでした' }, { status: 503 });
   if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 

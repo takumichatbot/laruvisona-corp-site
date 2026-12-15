@@ -1,12 +1,17 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
 
 // Returns daily views for all user's sites
 // Query params: ?days=7 (default) | 30 | all
 export async function GET(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = companyRefusal(ctx.scope);
+  if (refused) return refused;
+  const supabase = ctx.db;
+  const owner = siteOwner(ctx.scope);
 
   const { searchParams } = new URL(req.url);
   const daysParam = searchParams.get('days') || '7';
@@ -22,7 +27,7 @@ export async function GET(req: Request) {
     }
   }
 
-  const { data: sites } = await supabase.from('sites').select('id').eq('user_id', user.id);
+  const { data: sites } = await supabase.from('sites').select('id').eq(owner.column, owner.value);
   const siteIds = (sites || []).map(s => s.id);
   if (!siteIds.length) return NextResponse.json({ data: {}, days });
 
