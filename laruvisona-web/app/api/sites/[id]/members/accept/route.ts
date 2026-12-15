@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { siteMemberSiteId, siteMemberToken } from '@/lib/site-member-contract';
+import { currentAccountMode } from '@/lib/hp-account/context';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -9,6 +10,10 @@ function destination(path: string) {
 }
 
 export async function GET(req: Request, { params }: Params) {
+  // LARU アカウントの形では、サイトの招待は使わない（会社のメンバーは larubot.tokyo の会社の画面で招く）
+  const m = currentAccountMode();
+  if (!m.ok) return m.response;
+  if (m.mode === 'larubot') return NextResponse.redirect(destination('/laruHP/dashboard?invite=use-company'));
   let siteId: string, token: string;
   try {
     siteId = siteMemberSiteId((await params).id);

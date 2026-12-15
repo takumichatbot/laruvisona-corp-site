@@ -3,10 +3,15 @@ import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { readContactBody } from '@/lib/contact-contract';
 import { isReservedHost, normalizeDomain } from '@/lib/domain';
 import { registerDomain, renderConfig } from '@/lib/render-domains';
+import { currentAccountMode } from '@/lib/hp-account/context';
 
 export const dynamic = 'force-dynamic';
 
 export async function PUT(req: Request) {
+  // LARU アカウントの形では、代理店の設定（ロゴ・管理ドメイン）は会社ごとに持つ。その置き場所は決済のつなぎ替えで決める（それまでは使えない）
+  const m = currentAccountMode();
+  if (!m.ok) return m.response;
+  if (m.mode === 'larubot') return NextResponse.json({ error: 'LARU アカウントの代理店の設定は準備中です', code: 'agency_pending' }, { status: 501 });
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

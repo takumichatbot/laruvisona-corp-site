@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { readContactBody } from '@/lib/contact-contract';
 import { claimPublicRate } from '@/lib/public-rate-limit';
+import { currentAccountMode } from '@/lib/hp-account/context';
 
 type LarubotPlan = 'lite' | 'starter' | 'pro' | 'laru-cloud';
 const VALID_PLANS: LarubotPlan[] = ['lite', 'starter', 'pro', 'laru-cloud'];
@@ -9,6 +10,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: Request) {
+  // LARU アカウントの形では、LARUbot の会社は larubot.tokyo の会社そのもの。HP から別の会社（テナント）を作らない
+  const m = currentAccountMode();
+  if (!m.ok) return m.response;
+  if (m.mode === 'larubot') return NextResponse.json({ error: '会社の追加は、LARU アカウントの画面（larubot.tokyo）から行ってください', code: 'use_larubot_companies' }, { status: 410 });
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

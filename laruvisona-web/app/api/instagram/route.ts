@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
 import { readContactBody } from '@/lib/contact-contract';
 
 interface IgMedia {
@@ -14,11 +14,11 @@ interface IgMedia {
 
 // GET /api/instagram — return latest posts for the authenticated user
 export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const user = c.ctx.user;
 
-  const { data: profile, error: profileError } = await supabase
+  const { data: profile, error: profileError } = await c.ctx.db
     .from('profiles')
     .select('instagram_access_token')
     .eq('id', user.id)
@@ -44,7 +44,7 @@ export async function GET() {
     const err = await res.json().catch(() => null);
     if (err?.error?.code === 190) {
       // Token expired — clear it
-      const cleared = await supabase.from('profiles').update({ instagram_access_token: null }).eq('id', user.id).select('id');
+      const cleared = await c.ctx.db.from('profiles').update({ instagram_access_token: null }).eq('id', user.id).select('id');
       if (cleared.error || cleared.data?.length !== 1) {
         return NextResponse.json({ error: '期限切れの接続情報を更新できませんでした' }, { status: 503 });
       }
@@ -64,9 +64,9 @@ export async function GET() {
 
 // POST /api/instagram — save access token
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const user = c.ctx.user;
 
   const body = await readContactBody(req, 8_000).catch(() => null);
   const access_token = typeof body?.access_token === 'string' ? body.access_token.trim() : '';
@@ -91,7 +91,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Instagram API response invalid' }, { status: 502 });
   }
 
-  const { data: updated, error } = await supabase
+  const { data: updated, error } = await c.ctx.db
     .from('profiles')
     .update({
       instagram_access_token: access_token,
@@ -106,11 +106,11 @@ export async function POST(req: Request) {
 
 // DELETE /api/instagram — disconnect
 export async function DELETE() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const user = c.ctx.user;
 
-  const { error } = await supabase.from('profiles').update({ instagram_access_token: null, instagram_username: null }).eq('id', user.id);
+  const { error } = await c.ctx.db.from('profiles').update({ instagram_access_token: null, instagram_username: null }).eq('id', user.id);
   if (error) return NextResponse.json({ error: 'Instagram設定を保存できませんでした' }, { status: 503 });
   return NextResponse.json({ ok: true });
 }

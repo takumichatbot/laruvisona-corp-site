@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { hpContext, hpServiceDb } from '@/lib/hp-account/context';
-import { companyChangedRefusal, companyRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { companyChangedRefusal, companyRefusal, postPublishRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { readNewsPost, validNewsId } from '@/lib/news-post-contract';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
@@ -73,6 +73,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   let input;
   try { input = await readNewsPost(req, true); }
   catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400 }); }
+  // 公開して足す・予約して足すのは admin だけ（LARU アカウント。member は下書き）
+  const publishing = postPublishRefusal(ctx.scope, input);
+  if (publishing) return publishing;
 
   // INSERT は service role（RLSバイパス）。user_id も設定。
   const { data, error } = await service.from('news_posts').insert({

@@ -56,6 +56,15 @@ export function companyChangedRefusal(req: Request, scope: HpScope): Response | 
   return refuse(409, 'company_changed', '会社が切り替わっています。画面を読み込み直してから、もう一度お試しください（この変更は保存していません）');
 }
 
+/**
+ * 記事など、保存がそのまま公開に出るもの（サイトと違い、下書きと公開が分かれていない）。
+ * member は下書きだけ：公開する・予約する・公開中のものを直すのは admin（larubot 側の 5 回目の返事の決まり）。今の形では断らない
+ */
+export function postPublishRefusal(scope: HpScope, input: { published?: boolean; scheduled_at?: string | null }, currentlyPublished = false): Response | null {
+  if (currentlyPublished || input.published === true || !!input.scheduled_at) return siteAdminRefusal(scope);
+  return null;
+}
+
 export type SiteOwner = ReturnType<typeof siteOwner>;
 
 /** サーバーの関数の「持ち主」の引数（今の形は p_owner＝人、新しい DB は p_company＝会社。supabase/newdb の 9-7） */

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
 import { OAUTH_STATE_COOKIE, oauthStateMatches } from '@/lib/oauth-state';
 
 export async function GET(req: Request) {
@@ -28,9 +28,10 @@ export async function GET(req: Request) {
 
   // 2) 書き込み先は state ではなく、いまログインしているユーザー。
   //    （ユーザーIDは秘密ではないため、state 由来のIDを信用すると他人の行に書ける）
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return fail('not_signed_in');
+  //    （今の形は Supabase、LARU アカウントの形は larubot のログイン。Google の接続は人ごと＝profiles）
+  const c = await hpContext();
+  if (!c.ok) return fail('not_signed_in');
+  const user = c.ctx.user;
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
@@ -51,7 +52,7 @@ export async function GET(req: Request) {
   const tokens = await tokenRes.json().catch(() => ({})) as { refresh_token?: string };
   if (!tokenRes.ok || !tokens.refresh_token) return fail('no_refresh_token');
 
-  const service = createServiceClient();
+  const service = c.ctx.service();
   const { data: updated, error: updateError } = await service
     .from('profiles')
     .update({ google_refresh_token: tokens.refresh_token })

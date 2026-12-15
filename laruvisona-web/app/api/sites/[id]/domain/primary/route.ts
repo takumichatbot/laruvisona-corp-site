@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { setPrimaryDomain } from '@/lib/domain-service';
-import { buildDeps, requireUser } from '../route';
+import { buildDeps, domainContext } from '../route';
 import { readContactBody } from '@/lib/contact-contract';
 import { afterDomainChange } from '@/lib/publication-target-sync';
 
@@ -14,14 +14,15 @@ import { afterDomainChange } from '@/lib/publication-target-sync';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = await domainContext(req, true);
+  if (auth.response) return auth.response;
+  const user = auth.ctx.user;
 
   const { id } = await params;
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 10_000); } catch { return NextResponse.json({ error: '入力を確認してください' }, { status: 400 }); }
   if (Object.keys(body).some(key => key !== 'host')) return NextResponse.json({ error: '入力を確認してください' }, { status: 400 });
-  const deps = await buildDeps();
+  const deps = await buildDeps(auth.ctx);
 
   let res;
   try {
@@ -35,6 +36,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
   // 新しい主な公開URLで記事ページが 200 になってから、LARU SEO の公開先を同じ hp_site_id のまま更新する
-  await afterDomainChange(user.id, id, 'domain_primary_changed');
+  await afterDomainChange(auth.ctx, id, 'domain_primary_changed');
   return NextResponse.json({ ok: true, host: res.host });
 }

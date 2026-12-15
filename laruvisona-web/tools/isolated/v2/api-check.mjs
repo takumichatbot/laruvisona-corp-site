@@ -330,6 +330,48 @@ await check('サイトの会員を消す：会社の admin だけ（member は 4
   eq((await svc(`/hp_members?id=eq.${mem.id}&select=id`)).length, 0, '消えている');
 });
 
+await check('記事：member は下書きだけ（公開して足す・公開中を直す・消すは admin）。readonly は読めるが直せない', async () => {
+  const draft = await api(`/api/sites/${site.id}/posts`, { who: P.member, method: 'POST', body: { title: '下書きの記事', content: '本文' }, headers: { 'x-laru-cid': CO } });
+  eq(draft.status, 200, `下書き ${draft.text.slice(0, 160)}`);
+  const pub = await api(`/api/sites/${site.id}/posts`, { who: P.member, method: 'POST', body: { title: '公開の記事', published: true }, headers: { 'x-laru-cid': CO } });
+  eq(pub.status, 403, 'member の公開'); eq(pub.json?.code, 'perm_admin_required', 'member の公開の理由');
+  const id = draft.json.post.id;
+  eq((await api(`/api/posts/${id}`, { who: P.readonly })).status, 200, 'readonly が読む');
+  eq((await api(`/api/posts/${id}`, { who: P.readonly, method: 'PATCH', body: { title: 'x' }, headers: { 'x-laru-cid': CO } })).status, 403, 'readonly が直す');
+  eq((await api(`/api/posts/${id}`, { who: P.member, method: 'PATCH', body: { title: '直した下書き' }, headers: { 'x-laru-cid': CO } })).status, 200, 'member が下書きを直す');
+  eq((await api(`/api/posts/${id}`, { who: P.member, method: 'PATCH', body: { published: true }, headers: { 'x-laru-cid': CO } })).status, 403, 'member が公開する');
+  eq((await api(`/api/posts/${id}`, { who: P.admin, method: 'PATCH', body: { published: true }, headers: { 'x-laru-cid': CO } })).status, 200, 'admin が公開する');
+  eq((await api(`/api/posts/${id}`, { who: P.member, method: 'PATCH', body: { title: '公開中を直す' }, headers: { 'x-laru-cid': CO } })).status, 403, 'member が公開中を直す');
+  eq((await api(`/api/posts/${id}`, { who: P.other })).status, 404, 'ほかの会社');
+  eq((await api(`/api/posts/${id}`, { who: P.member, method: 'DELETE', headers: { 'x-laru-cid': CO } })).status, 403, 'member が消す');
+  eq((await api(`/api/posts/${id}`, { who: P.admin, method: 'DELETE', headers: { 'x-laru-cid': CO } })).status, 200, 'admin が消す');
+});
+
+await check('独自ドメイン・会話・LARUbot の会社づくり：読むのは会社の人、ドメインの追加は admin だけ。LARUbot の会社づくりは 410（larubot の画面で）', async () => {
+  const dom = await api(`/api/sites/${site.id}/domain`, { who: P.readonly });
+  eq(dom.status, 200, `ドメインの状態 ${dom.text.slice(0, 160)}`);
+  assert(Array.isArray(dom.json?.domains), 'ドメインの一覧が無い');
+  eq((await api(`/api/sites/${site.id}/domain`, { who: P.other })).status, 404, 'ほかの会社のドメイン');
+  const add = await api(`/api/sites/${site.id}/domain`, { who: P.member, method: 'PUT', body: { customDomain: 'shop.example.com' }, headers: { 'x-laru-cid': CO } });
+  eq(add.status, 403, 'member のドメインの追加'); eq(add.json?.code, 'perm_admin_required', 'member の理由');
+  const conv = await api('/api/larubot/conversations', { who: P.readonly });
+  eq(conv.status, 200, '会話のサイトの一覧');
+  assert(conv.json.sites.some((x) => x.id === site.id && x.access === 'viewer'), `readonly は viewer ${JSON.stringify(conv.json).slice(0, 160)}`);
+  eq((await api(`/api/larubot/conversations?siteId=${otherSite.id}`, { who: P.member })).status, 403, 'ほかの会社の会話');
+  const setup = await api('/api/larubot/setup', { who: P.admin, method: 'POST', body: { site_id: site.id, plan: 'lite' }, headers: { 'x-laru-cid': CO } });
+  eq(setup.status, 410, 'LARUbot の会社づくり'); eq(setup.json?.code, 'use_larubot_companies', '理由');
+});
+
+await check('サイトの削除：会社の admin だけ（member は 403）。消すと一覧から消える', async () => {
+  const extra = await mk(CO, P.admin.uid, '消すサイト');
+  const m = await api(`/api/sites/${extra.id}`, { who: P.member, method: 'DELETE', headers: { 'x-laru-cid': CO } });
+  eq(m.status, 403, 'member'); eq(m.json?.code, 'perm_admin_required', 'member の理由');
+  eq((await api(`/api/sites/${extra.id}`, { who: P.other, method: 'DELETE', headers: { 'x-laru-cid': OTHER } })).status, 404, 'ほかの会社');
+  const a = await api(`/api/sites/${extra.id}`, { who: P.admin, method: 'DELETE', headers: { 'x-laru-cid': CO } });
+  eq(a.status, 200, `admin ${a.text.slice(0, 160)}`);
+  eq((await svc(`/sites?id=eq.${extra.id}&select=id`)).length, 0, '消えていない');
+});
+
 await check('版の一覧（公開のときに残る）は会社の人が読める。ほかの会社は 404', async () => {
   const r = await api(`/api/sites/${site.id}/versions`, { who: P.readonly });
   eq(r.status, 200, '状態');

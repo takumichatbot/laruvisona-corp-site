@@ -58,7 +58,8 @@ test('P0-09 認可開始時に state をユーザーIDにしない', () => {
 
 test('P0-09 コールバックは state を照合し、書き込み先はセッションから取る', () => {
   assert.ok(/oauthStateMatches\(/.test(callback), 'state を照合していない');
-  assert.ok(/auth\.getUser\(\)/.test(callback), 'ログインセッションを確認していない');
+  // 2026-12-15 つなぎ替え：ログインの確かめは hpContext（今の形は Supabase の getUser、LARU アカウントの形は larubot のログイン）
+  assert.ok(/const c = await hpContext\(\);\n\s*if \(!c\.ok\) return fail\('not_signed_in'\);\n\s*const user = c\.ctx\.user;/.test(callback), 'ログインセッションを確認していない');
   assert.ok(/\.eq\(\s*'id'\s*,\s*user\.id\s*\)/.test(callback), '書き込み先がセッションのユーザーになっていない');
   assert.ok(!/\.eq\(\s*'id'\s*,\s*state\s*\)/.test(callback), 'state を書き込み先に使っている');
 });

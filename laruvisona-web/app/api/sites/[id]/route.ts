@@ -1,9 +1,8 @@
 import { keepServerOwnedSettings } from '@/lib/laru-entitlement';
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { readSitePatch, readSiteUpdate } from '@/lib/site-write-contract';
 import { isValidSiteSlug, SITE_SLUG_RULE } from '@/lib/site-slug';
-import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
+import { laruEntitlementFor } from '@/lib/hp-account/plan';
 import { syncPublicationTarget } from '@/lib/publication-target-sync';
 import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitlement-sync';
 import { siteContentVersion, readExpectedVersion, VERSION_CONFLICT_MESSAGE } from '@/lib/site-version';
@@ -292,22 +291,26 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   return NextResponse.json({ site: data });
 }
 
-// DELETE /api/sites/[id]
-export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+// DELETE /api/sites/[id]（LARU アカウントでは、サイトを消すのは会社の admin だけ。画面の会社が違えば 409）
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(ctx.scope);
 
   const { id } = await params;
   /*
     削除の前に、LARU SEO の公開先を退役させる（retire・site_deleted。記事は消えない・再契約で戻せる）。
     退役できなかったら削除を保留する（記事ページが消えたあとも LARU 側の旧入口が 301 し続けないように）。
   */
-  const { data: target, error: targetError } = await supabase
-    .from('sites').select('id, user_id, slug, custom_domain, settings_json').eq('id', id).eq('user_id', user.id).maybeSingle();
+  const { data: target, error: targetError } = await ctx.db
+    .from('sites').select('id, user_id, slug, custom_domain, settings_json').eq('id', id).eq(owner.column, owner.value).maybeSingle();
   if (targetError) return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   if (target) {
-    const ownerSeo = (await ownerLaruEntitlement(createServiceClient(), user.id)).seo;
+    // 持ち主の契約に LARU SEO があるか（今の形は人、LARU アカウントの形は会社の契約）
+    const ownerSeo = (await laruEntitlementFor(ctx)).seo;
     const retired = await syncPublicationTarget(target, 'retire', { event: 'site_deleted', ownerSeo, reason: 'site_deleted' });
     if (!retired.safeForRemoval) {
       return NextResponse.json({ error: '記事の公開先の切り替えができなかったため、削除を保留しました。少し時間をおいてもう一度お試しください', code: 'publication_target_pending' }, { status: 503 });
@@ -315,23 +318,27 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     /*
       LARUbot へ site_deleted（HP 由来の Bot・SEO をゼロに。データ・public_id は残る）。削除後は控えを置けないので、その場で送る。
       届かなかった（5xx・通信エラー）ときだけ削除を保留。同じ会社を使う別のサイトが残るなら送らない（会社ごと止めない）。
+      LARU アカウントの形では、Bot・SEO は会社の契約（laruhp_company_plans）で決まり、サイトを消しても変わらないので送らない
+      （会社の契約と LARUbot の取り扱いは、決済のつなぎ替えで larubot と決める）。
     */
-    const service = createServiceClient();
-    const pid = companyPublicId(target.settings_json);
-    const others = pid ? await service.from('sites').select('id, settings_json').eq('user_id', user.id) : { data: [] as { id: string; settings_json: unknown }[] };
-    const shared = (others.data ?? []).some((s) => s.id !== target.id && companyPublicId(s.settings_json) === pid);
-    if (pid && !shared) {
-      const { data: owner } = await service.from('profiles').select('plan').eq('id', user.id).maybeSingle();
-      if (!(await entitlementBeforeSiteDelete(service, target, (owner?.plan as string | null) ?? null))) {
-        return NextResponse.json({ error: 'AIチャットの契約情報を切り替えられなかったため、削除を保留しました。少し時間をおいてもう一度お試しください', code: 'entitlement_pending' }, { status: 503 });
+    if (ctx.mode === 'supabase') {
+      const service = ctx.service();
+      const pid = companyPublicId(target.settings_json);
+      const others = pid ? await service.from('sites').select('id, settings_json').eq('user_id', ctx.user.id) : { data: [] as { id: string; settings_json: unknown }[] };
+      const shared = ((others.data ?? []) as { id: string; settings_json: unknown }[]).some((s) => s.id !== target.id && companyPublicId(s.settings_json) === pid);
+      if (pid && !shared) {
+        const { data: ownerRow } = await service.from('profiles').select('plan').eq('id', ctx.user.id).maybeSingle();
+        if (!(await entitlementBeforeSiteDelete(service, target, (ownerRow?.plan as string | null) ?? null))) {
+          return NextResponse.json({ error: 'AIチャットの契約情報を切り替えられなかったため、削除を保留しました。少し時間をおいてもう一度お試しください', code: 'entitlement_pending' }, { status: 503 });
+        }
       }
     }
   }
-  const { data: deleted, error } = await supabase
+  const { data: deleted, error } = await ctx.db
     .from('sites')
     .delete()
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .select('id');
 
   if (error) return NextResponse.json({ error: 'サイトを削除できませんでした' }, { status: 503 });

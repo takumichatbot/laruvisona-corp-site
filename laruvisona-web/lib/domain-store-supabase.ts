@@ -8,6 +8,8 @@
 // （service role は RLS を素通りするため、ここを飛ばすと他人のサイトを触れる）。
 
 import { createClient, createServiceClient } from '@/lib/supabase/server';
+import type { HpContext, HpDb } from '@/lib/hp-account/context';
+import { siteOwner } from '@/lib/hp-account/scope';
 import type {
   DomainStore, DomainRecord, OwnedSite, ApplyCheckInput, ApplyCheckResult, QueueEntry,
 } from '@/lib/domain-service';
@@ -31,9 +33,16 @@ export function isDomainMigrationMissing(error: unknown): boolean {
   return code === '42P01' || code === 'PGRST205';
 }
 
-export async function createDomainStore(): Promise<DomainStore> {
-  const user = await createClient();
-  const admin = createServiceClient();
+/**
+ * ctx（lib/hp-account/context.ts）を渡すと、その DB と持ち主で動く（つなぎ替え・2026-12-15）：
+ *   今の形 … 利用者の Supabase・service role、持ち主は作った人（user_id）
+ *   LARU アカウントの形 … 新しい DB（RLS は会社）・その service role、持ち主は会社（company_public_id）。getOwnedSite の userId は使わない
+ * 渡さないときは、これまでどおり Supabase（http の確かめなどの呼び出し）。
+ */
+export async function createDomainStore(ctx?: HpContext): Promise<DomainStore> {
+  const user = (ctx ? ctx.db : await createClient()) as unknown as HpDb;
+  const admin = (ctx ? ctx.service() : createServiceClient()) as unknown as HpDb;
+  const ownerOf = (userId: string) => (ctx ? siteOwner(ctx.scope) : { column: 'user_id' as const, value: userId });
 
   async function rpc(name: string, args: Record<string, unknown>): Promise<{ data: Rpc | null; error: string | null }> {
     const { data, error } = await admin.rpc(name, args);
@@ -43,11 +52,12 @@ export async function createDomainStore(): Promise<DomainStore> {
 
   return {
     async getOwnedSite(siteId, userId): Promise<OwnedSite | null> {
+      const owner = ownerOf(userId);
       const { data, error } = await user
         .from('sites')
         .select('id, custom_domain')
         .eq('id', siteId)
-        .eq('user_id', userId)
+        .eq(owner.column, owner.value)
         .maybeSingle();
       if (error) throw new DomainStoreReadError((error as { code?: string }).code);
       return (data as OwnedSite | null) ?? null;

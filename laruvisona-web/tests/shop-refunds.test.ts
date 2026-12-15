@@ -47,8 +47,11 @@ test('Stripeが保留なら注文も確認中に保ち、別サイト・金額�
 test('返金APIは所有者境界をサービス側でも絞り、画面はAPI成功後だけ状態を変える',()=>{
   const api=readFileSync(new URL('../app/api/orders/refund/route.ts',import.meta.url),'utf8');
   const page=readFileSync(new URL('../app/laruHP/orders/page.tsx',import.meta.url),'utf8');
-  assert.match(api,/sites!inner\(user_id\)/);
-  assert.match(api,/\.eq\('sites\.user_id',user\.id\)/);
+  // 持ち主（会社）の絞り込みは siteOwner（今の形は user_id、LARU アカウントの形は company_public_id。2026-12-15 つなぎ替え）
+  assert.match(api,/sites!inner\(\$\{owner\.column\}\)/);
+  assert.match(api,/\.eq\(`sites\.\$\{owner\.column\}`,owner\.value\)/);
+  // 返金はお金が動くので、LARU アカウントでは admin だけ
+  assert.match(api,/siteAdminRefusal\(c\.ctx\.scope\)\?\?companyChangedRefusal\(req,c\.ctx\.scope\)/);
   assert.match(api,/claimPublicRate\(db,'shop-refund'/);
   assert.match(page,/fetch\('\/api\/orders\/refund'/);
   assert.match(page,/if\(!response\.ok\|\|!body\.order\)throw/);

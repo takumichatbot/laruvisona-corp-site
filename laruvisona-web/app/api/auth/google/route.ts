@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
 import { OAUTH_STATE_COOKIE, OAUTH_STATE_MAX_AGE_SEC, createOAuthState } from '@/lib/oauth-state';
 
 export async function GET(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.redirect(new URL('/laruHP/auth/login', req.url));
+  // ログインしているか（今の形は Supabase、LARU アカウントの形は larubot のログイン）。一時的に確かめられないときは 503 のまま
+  const c = await hpContext();
+  if (!c.ok) return c.response.status === 401 ? NextResponse.redirect(new URL('/laruHP/auth/login', req.url)) : c.response;
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId) return NextResponse.json({ error: 'Google OAuth not configured' }, { status: 500 });

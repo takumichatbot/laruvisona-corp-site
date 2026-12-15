@@ -315,22 +315,38 @@ export async function beforeCancel(db: unknown, userId: string, plan: string | n
 
 /* ── 独自ドメイン（同じ hp_site_id のまま canonical base を更新） ── */
 type OwnedSite = PtSite & { published: boolean; user_id: string };
-async function loadOwnedSite(userId: string, siteId: string): Promise<OwnedSite | null> {
+/**
+ * だれのサイトか：userId（今の形の持ち主。http の確かめなど）か、HP の API のログイン（lib/hp-account/context.ts の ctx）。
+ * ctx のときは、今の形なら作った人、LARU アカウントの形なら会社のサイトと会社の契約で見る（つなぎ替え・2026-12-15）
+ */
+type OwnerRef = string | import('@/lib/hp-account/context').HpContext;
+async function loadOwnedSite(who: OwnerRef, siteId: string): Promise<OwnedSite | null> {
+  if (typeof who !== 'string') {
+    const { siteOwner } = await import('@/lib/hp-account/scope');
+    const owner = siteOwner(who.scope);
+    const { data } = await who.service().from('sites')
+      .select('id, slug, custom_domain, published, settings_json, user_id').eq('id', siteId).eq(owner.column, owner.value).maybeSingle();
+    return (data as OwnedSite | null) ?? null;
+  }
   const { createServiceClient } = await import('@/lib/supabase/server');
   const { data } = await createServiceClient().from('sites')
-    .select('id, slug, custom_domain, published, settings_json, user_id').eq('id', siteId).eq('user_id', userId).maybeSingle();
+    .select('id, slug, custom_domain, published, settings_json, user_id').eq('id', siteId).eq('user_id', who).maybeSingle();
   return (data as OwnedSite | null) ?? null;
 }
-async function ownerSeoOf(userId: string): Promise<boolean> {
+async function ownerSeoOf(who: OwnerRef): Promise<boolean> {
+  if (typeof who !== 'string') {
+    const { laruEntitlementFor } = await import('@/lib/hp-account/plan');
+    return (await laruEntitlementFor(who)).seo;
+  }
   const [{ createServiceClient }, { ownerLaruEntitlement }] = await Promise.all([import('@/lib/supabase/server'), import('@/lib/hp-owner-entitlement')]);
-  return (await ownerLaruEntitlement(createServiceClient(), userId)).seo;
+  return (await ownerLaruEntitlement(createServiceClient(), who)).seo;
 }
 
 /** 独自ドメインの追加・切替のあと：新しい base で記事ページが 200 になってから register（失敗しても切替は止めない） */
-export async function afterDomainChange(userId: string, siteId: string, event: string, deps: PtDeps = {}): Promise<SyncOutcome | null> {
-  const site = await loadOwnedSite(userId, siteId);
+export async function afterDomainChange(who: OwnerRef, siteId: string, event: string, deps: PtDeps = {}): Promise<SyncOutcome | null> {
+  const site = await loadOwnedSite(who, siteId);
   if (!site?.published) return null;
-  return registerWhenReady(site, { event, ownerSeo: await ownerSeoOf(userId) }, deps);
+  return registerWhenReady(site, { event, ownerSeo: await ownerSeoOf(who) }, deps);
 }
 
 /**
@@ -338,11 +354,11 @@ export async function afterDomainChange(userId: string, siteId: string, event: s
  * 外したあとの旧ドメインは配信しないので、先に切り替えないと LARU 側の旧入口が配信されないホストへ 301 する。
  * 切り替えられなかったら false（解除を保留）。
  */
-export async function beforePrimaryDomainRelease(userId: string, siteId: string, host: string | null, deps: PtDeps = {}): Promise<boolean> {
-  const site = await loadOwnedSite(userId, siteId);
+export async function beforePrimaryDomainRelease(who: OwnerRef, siteId: string, host: string | null, deps: PtDeps = {}): Promise<boolean> {
+  const site = await loadOwnedSite(who, siteId);
   const h = (host || '').trim().toLowerCase().replace(/\.$/, '');
   if (!site?.published || !h || (site.custom_domain || '').toLowerCase() !== h) return true;
-  const ownerSeo = await ownerSeoOf(userId);
+  const ownerSeo = await ownerSeoOf(who);
   if (ptEligibility(site, ownerSeo)) return true;
   const r = await registerWhenReady({ ...site, custom_domain: null }, { event: 'domain_released', ownerSeo }, deps);
   if (r.kind === 'done') return true;

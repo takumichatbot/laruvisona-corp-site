@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext, type HpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, companyRefusal, siteAdminRefusal } from '@/lib/hp-account/scope';
 import { createDomainStore, isDomainMigrationMissing } from '@/lib/domain-store-supabase';
 import { dnsPort, renderPort, probePort } from '@/lib/domain-ports';
 import { addDomain, releaseDomain, type Deps, type DomainRecord } from '@/lib/domain-service';
@@ -22,10 +23,10 @@ export function expectedTargets() {
   };
 }
 
-export async function buildDeps(): Promise<Deps> {
+export async function buildDeps(ctx: HpContext): Promise<Deps> {
   const e = expectedTargets();
   return {
-    store: await createDomainStore(),
+    store: await createDomainStore(ctx),
     dns: dnsPort,
     render: renderPort,
     probe: probePort,
@@ -35,19 +36,26 @@ export async function buildDeps(): Promise<Deps> {
   };
 }
 
-export async function requireUser() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  return user;
+/**
+ * ログイン（今の形は Supabase、LARU アカウントの形は larubot のトークン・Web のセッション）と権限。
+ * 読むのは会社の人。追加・確認・切替・解除は admin だけ（LARU アカウント。画面を描いたときの会社が違えば 409）
+ */
+export async function domainContext(req: Request, change: boolean): Promise<{ ctx: HpContext; response?: undefined } | { ctx?: undefined; response: Response }> {
+  const c = await hpContext();
+  if (!c.ok) return { response: c.response };
+  const refused = change ? (siteAdminRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope)) : companyRefusal(c.ctx.scope);
+  if (refused) return { response: refused };
+  return { ctx: c.ctx };
 }
 
 // GET — 状態と、利用者が追加すべきDNSレコード
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await domainContext(req, false);
+  if (auth.response) return auth.response;
+  const user = auth.ctx.user;
 
   const { id } = await params;
-  const deps = await buildDeps();
+  const deps = await buildDeps(auth.ctx);
   let site;
   try { site = await deps.store.getOwnedSite(id, user.id); }
   catch { return NextResponse.json({ error: '独自ドメイン設定を確認できません' }, { status: 503 }); }
@@ -115,14 +123,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
 // PUT — 候補として登録する（配信もRender登録もしない）
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = await domainContext(req, true);
+  if (auth.response) return auth.response;
+  const user = auth.ctx.user;
 
   const { id } = await params;
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 10_000); } catch { return NextResponse.json({ error: '入力を確認してください' }, { status: 400 }); }
   if (Object.keys(body).some(key => key !== 'customDomain')) return NextResponse.json({ error: '入力を確認してください' }, { status: 400 });
-  const deps = await buildDeps();
+  const deps = await buildDeps(auth.ctx);
 
   let res;
   try {
@@ -146,15 +155,16 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
 // DELETE — 解除。外部の解除が終わるまで記録は消さない。
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = await domainContext(req, true);
+  if (auth.response) return auth.response;
+  const user = auth.ctx.user;
 
   const { id } = await params;
   const host = new URL(req.url).searchParams.get('host');
-  const deps = await buildDeps();
+  const deps = await buildDeps(auth.ctx);
 
   // 主な公開URLを外すときは、外したあとの base へ LARU SEO の公開先を先に移す（移せなければ解除を保留）
-  if (!(await beforePrimaryDomainRelease(user.id, id, host))) {
+  if (!(await beforePrimaryDomainRelease(auth.ctx, id, host))) {
     return NextResponse.json({ error: '記事の公開先の切り替えができなかったため、解除を保留しました。少し時間をおいてもう一度お試しください', code: 'publication_target_pending' }, { status: 503 });
   }
   let res;
