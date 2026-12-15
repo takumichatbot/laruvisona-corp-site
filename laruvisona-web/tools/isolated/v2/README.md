@@ -38,7 +38,7 @@ tools/isolated/v2/isolated-v2.sh seed-app             # アプリの通しの見
 - 必要なもの：PostgreSQL（Mac は Homebrew の postgresql@17）・Node 20 以上。PostgREST は v1 の置き場所にあればそれを使い、無ければ取ってくる。
 - `--with-aws-sdk` は任意。`npm install @aws-sdk/client-s3 @aws-sdk/s3-request-presigner` した場所を渡す（リポジトリには入れない）。
 
-## 確かめていること（check-v2.mjs。8 は api-check.mjs）
+## 確かめていること（check-v2.mjs。8 は api-check.mjs、9 は web-check.mjs）
 
 1. 偽物の larubot が公開鍵と案内を出している（秘密の鍵は出ていない）
 2. larubot のトークンの確かめ：正しいものは通る（aud は ["larubot","laru-hp"]・15 分・会社と権限・確かめたメール）。sub の作り方は larubot の見本（user:1 → 34f200c0-…）と一致。alg=none・HS256 への差し替え・期限切れ・iss 違い・aud 違い（laru-hp が無いもの）・書き換え・sub が UUID でない・sub と lb_uid の食い違い・権限の形の崩れ・知らない kid を止める。確かめていないメール（email_verified=false）は使わない。鍵を入れ替えても、新旧どちらのトークンも通る
@@ -47,6 +47,7 @@ tools/isolated/v2/isolated-v2.sh seed-app             # アプリの通しの見
 5. larubot からの知らせ：署名つきの知らせを larubot の鍵で確かめる（typ・発行元・宛先・署名が違えば止める。知らせをログインのトークンとして出されても受けない）。所属の変更のあと、その会社で前に出たトークンを受けない。同じ jti の 2 回目は処理しない。届く順番が入れ替わっても同じ結果（利用者の削除 → 会社の削除）。確かめていないメールで前のメールを消さない。画面の会社とトークンの会社が違う書き込みは断る（409）
 7. アプリ用の認証の API（見本。HP 側の「7 回目への答えの追加」1 章と、larubot 側 7 回目の 2-5・2-6 の形）：メールとパスワード → コード → PKCE で交換（違う code_verifier・コードの 2 回目を断り、2 回目のときはそのコードのログインも取り消す）。パスワード違いはメールのある・なしを出さず、5 回まちがえたら止める。二要素の人は確認コードの段（見本の確認コードは 123456）。会社の一覧と切り替え（入っていない会社は invalid_target）。更新の入れ替え（直前の更新トークンは 30 秒だけ受け、そのあとに使われたら系列ごと取り消す）。取り消し（ログアウト）。新規登録（メールの確認コード → アカウントと会社ができる）。パスワードの再設定（それまでのログインを取り消す）。アカウントの削除（消えるものを見せ、パスワードと「削除します」で消す）。偽物の `/__test/*`（コードを読む・時計を進める・見本に戻す）は試験のためだけのもの
 6. S3：HP の鍵で site-images に置け、署名なしで読める（公開）。ai-command-images は署名なしで読めず、期限つき URL で読める（期限切れは読めない）。HP の鍵で larubot の入れ物に触れない。署名違い・中身のすり替え・「..」を止める
+9. Web（ブラウザの管理画面）のログイン（`web-check.mjs`。2026-12-15。api の後半で流す。Playwright があるときだけ）：本物のブラウザで、HP の `/api/laru/auth/login` → 偽物の larubot のログインの画面 → 戻り（private_key_jwt・PKCE・state・nonce・ID トークン）→ セッションの cookie（HttpOnly・SameSite=Lax）。DB には cookie の SHA-256 と暗号にしたトークンだけ。cookie だけで API が動く・会社の切り替え（ほかのサイトからは断る・入っていない会社は 403）・アクセストークンが切れたら更新トークンで取り直す（入れ替え）・切れた状態で 6 本同時に来てもログアウトにならない・アプリの Bearer はそのまま・ログアウト（larubot で取り消し・cookie と行を消す・id_token_hint つきで larubot のログアウトへ・前の cookie は 401）・戻りの state の誤り
 8. HP サービスの API（`api-check.mjs`。2026-12-15）：本物の Next の開発サーバーを `LARUHP_ACCOUNTS=larubot` で立てる（外への fetch は `no-external-fetch.cjs` で止める。公開のときの IndexNow など）。見本の会社（admin・member・readonly）とほかの会社・会社なしの人で、ログインなし・偽のトークン・ID トークンの形・宛先違いを断る／一覧と読むのは自分の会社のサイトだけ／保存は admin・member（画面の会社 x-laru-cid が無い・違えば 409、古い版は 409）／公開は admin だけで会社の契約（`laruhp_company_plans`）が要る／契約の状態は会社の契約／問い合わせの読む・更新・削除の権限／写真は S3 の会社ごとの場所／通知の端末／所属の変更の知らせのあと前のトークンは 401／会社の削除の知らせのあとその会社のトークンは 401、を確かめる
 
 2026-12-15 の結果：larubot 側と決めた値（下）に替え、サイトを会社のものにし、larubot からの知らせを受けるようにして、ふつう・Render 似のどちらも 52 通過／0 失敗（AWS SDK の確かめ 3 つを含む。前の 38 に、決めた値の確かめ 4 つ・会社と権限の確かめ 3 つ・知らせと 6 回目の返事の決まりの確かめ 7 つを足した）。
@@ -54,6 +55,8 @@ tools/isolated/v2/isolated-v2.sh seed-app             # アプリの通しの見
 2026-12-15（2 回目）：HP の API が受けるのを typ=at+jwt のアクセストークンだけにし（1 つ足した）、アプリ用の認証の API の見本を足して（9 つ足した）、ふつう・Render 似のどちらも 62 通過／0 失敗（AWS SDK を含む）。
 
 2026-12-15（3 回目）：会社ごとの契約の表（`laruhp_company_plans`）を足し、HP サービスのつなぎ替えの 1 歩目（アプリが使う API）を本物の Next で確かめた。selftest はふつう・Render 似のどちらも通過（62）、api は 16 通過／0 失敗（ふつう・Render 似）。
+
+2026-12-15（4 回目）：Web のログイン（laru-hp-web）を足した。偽物の larubot に、ログインの画面（/oauth/authorize）・private_key_jwt（HP の公開鍵 /api/laru/jwks で確かめる）・ID トークン・/oauth/logout を足した。api は 16 通過、web は 10 通過（ふつう・Render 似）。
 
 ## アプリのコード（HP サービス）とのつながり
 

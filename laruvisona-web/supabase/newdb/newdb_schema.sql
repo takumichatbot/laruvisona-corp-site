@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict XO1vdYgaWOF1Ea5742dNlUxgcSVW7EirhxMeM9sAJP8p8yxPneEUMD4Mdn9ZJud
+\restrict Bm1rzzts7Z3coLpHsyr8b7Mevg8dI04eCOchhSbdZokQocEInwGdXncqlRLTUDk
 
 
 SET statement_timeout = 0;
@@ -1587,14 +1587,15 @@ CREATE FUNCTION public.laruhp_security_events_prune() RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare a int; b int; c int; d int; e int;
+declare a int; b int; c int; d int; e int; f int;
 begin
   delete from public.laruhp_security_events where received_at < now() - interval '30 days'; get diagnostics a = row_count;
   delete from public.laruhp_site_tombstones where ended_at < now() - interval '30 days'; get diagnostics b = row_count;
   delete from public.laruhp_deleted_users where received_at < now() - interval '30 days'; get diagnostics c = row_count;
   delete from public.laruhp_deleted_companies where received_at < now() - interval '30 days'; get diagnostics d = row_count;
   delete from public.laruhp_token_revocations where revoked_before < now() - interval '1 day'; get diagnostics e = row_count;
-  return jsonb_build_object('events', a, 'tombstones', b, 'users', c, 'companies', d, 'revocations', e);
+  delete from public.laruhp_web_sessions where expires_at < now(); get diagnostics f = row_count;
+  return jsonb_build_object('events', a, 'tombstones', b, 'users', c, 'companies', d, 'revocations', e, 'web_sessions', f);
 end $$;
 
 
@@ -2717,6 +2718,27 @@ CREATE TABLE public.laruhp_token_revocations (
 
 
 --
+-- Name: laruhp_web_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_web_sessions (
+    id text NOT NULL,
+    sub uuid NOT NULL,
+    cid text,
+    refresh_enc text NOT NULL,
+    access_enc text,
+    access_exp timestamp with time zone,
+    id_token_enc text,
+    refreshing_until timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    refreshed_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    CONSTRAINT laruhp_web_sessions_cid_check CHECK (((cid IS NULL) OR ((length(cid) >= 1) AND (length(cid) <= 200)))),
+    CONSTRAINT laruhp_web_sessions_id_check CHECK ((id ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
 -- Name: loyalty_cards; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3333,6 +3355,14 @@ ALTER TABLE ONLY public.laruhp_token_revocations
 
 
 --
+-- Name: laruhp_web_sessions laruhp_web_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_web_sessions
+    ADD CONSTRAINT laruhp_web_sessions_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: loyalty_cards loyalty_cards_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3680,6 +3710,20 @@ CREATE INDEX laruhp_site_tombstones_domain_idx ON public.laruhp_site_tombstones 
 --
 
 CREATE INDEX laruhp_site_tombstones_slug_idx ON public.laruhp_site_tombstones USING btree (slug);
+
+
+--
+-- Name: laruhp_web_sessions_expires_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_web_sessions_expires_idx ON public.laruhp_web_sessions USING btree (expires_at);
+
+
+--
+-- Name: laruhp_web_sessions_sub_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_web_sessions_sub_idx ON public.laruhp_web_sessions USING btree (sub);
 
 
 --
@@ -4134,6 +4178,14 @@ ALTER TABLE ONLY public.larubot_conversations
 
 ALTER TABLE ONLY public.laruhp_company_plans
     ADD CONSTRAINT laruhp_company_plans_billing_sub_fkey FOREIGN KEY (billing_sub) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: laruhp_web_sessions laruhp_web_sessions_sub_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_web_sessions
+    ADD CONSTRAINT laruhp_web_sessions_sub_fkey FOREIGN KEY (sub) REFERENCES public.profiles(id) ON DELETE CASCADE;
 
 
 --
@@ -4638,6 +4690,12 @@ ALTER TABLE public.laruhp_site_tombstones ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.laruhp_token_revocations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_web_sessions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_web_sessions ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: loyalty_cards; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5585,6 +5643,13 @@ GRANT ALL ON TABLE public.laruhp_token_revocations TO service_role;
 
 
 --
+-- Name: TABLE laruhp_web_sessions; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_web_sessions TO service_role;
+
+
+--
 -- Name: TABLE loyalty_cards; Type: ACL; Schema: public; Owner: -
 --
 
@@ -5684,5 +5749,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict XO1vdYgaWOF1Ea5742dNlUxgcSVW7EirhxMeM9sAJP8p8yxPneEUMD4Mdn9ZJud
+\unrestrict Bm1rzzts7Z3coLpHsyr8b7Mevg8dI04eCOchhSbdZokQocEInwGdXncqlRLTUDk
 

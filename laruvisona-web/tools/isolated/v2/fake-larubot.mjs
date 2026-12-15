@@ -114,7 +114,14 @@ export function serve(state, port) {
     jwksUrl: 'file', issuer, audience: 'larubot', subNamespace: DEFAULTS.subNamespace,
     fetchImpl: async () => new Response(fs.readFileSync(files(state).jwks, 'utf8'), { status: 200, headers: { 'cache-control': 'no-store' } }),
   });
-  const auth = createAuthServer({ issuer, loadKeys: () => loadKeys(state), verifyAccess });
+  // Web のログイン（laru-hp-web）の戻し先と、HP サービスの公開鍵（private_key_jwt を確かめる）。既定は隔離環境 v2 の HP サービス（:3330）
+  const webOrigin = (process.env.FAKE_LARUBOT_WEB_ORIGIN || 'http://127.0.0.1:3330').replace(/\/$/, '');
+  const web = {
+    redirectUris: [`${webOrigin}/api/laru/auth/callback`],
+    postLogoutUris: [`${webOrigin}/laruHP/auth/login`],
+    jwksUrl: `${webOrigin}/api/laru/jwks`,
+  };
+  const auth = createAuthServer({ issuer, loadKeys: () => loadKeys(state), verifyAccess, web });
   const server = http.createServer(async (req, res) => {
     const send = (code, body, cache = 'max-age=300') => {
       if (body === null) { res.writeHead(code, { 'cache-control': 'no-store' }); return res.end(); }
@@ -126,6 +133,7 @@ export function serve(state, port) {
     const raw = Buffer.concat(chunks).toString('utf8');
     try {
       const r = await auth.handle(req, raw);
+      if (r && !Array.isArray(r)) { res.writeHead(r.status, r.headers); return res.end(r.text); } // 画面・戻し（Web のログイン）
       if (r) return send(r[0], r[1], 'no-store');
     } catch (e) {
       return send(500, { error: 'server_error', error_description: String(e?.message || e) }, 'no-store');
@@ -140,8 +148,10 @@ export function serve(state, port) {
         issuer,
         jwks_uri: `${issuer}/.well-known/jwks.json`,
         id_token_signing_alg_values_supported: ['ES256'],
-        // Web のログインの画面は無い（アプリ用の認証の API とトークンの URL だけ）
-        authorization_endpoint: `${issuer}/not-available`,
+        // Web のログインの画面（偽物：メールとパスワードの画面。larubot のログインの状態は持たない）
+        authorization_endpoint: `${issuer}/oauth/authorize`,
+        end_session_endpoint: `${issuer}/oauth/logout`,
+        token_endpoint_auth_methods_supported: ['private_key_jwt', 'none'],
         token_endpoint: `${issuer}/oauth/token`,
         revocation_endpoint: `${issuer}/oauth/revoke`,
         code_challenge_methods_supported: ['S256'],

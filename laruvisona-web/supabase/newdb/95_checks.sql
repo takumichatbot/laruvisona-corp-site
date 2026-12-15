@@ -499,3 +499,60 @@ begin
 end $$;
 rollback;
 select 'OK|HP の契約は会社のもの（会社の人は自分の会社の分だけ読める・利用者は書けない・会社なし／anon には見えない）';
+
+-- ── G. Web のログインのセッション（90 の 12）──────────────────────────────────
+begin;
+do $$
+declare
+  a uuid := '88888888-8888-5888-8888-888888888888';
+  n int;
+  r jsonb;
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform public.laruhp_ensure_profile(a, 801, 'ws@example.com', 'cmp_ws');
+  insert into public.laruhp_web_sessions (id, sub, cid, refresh_enc, expires_at)
+  values (repeat('a', 64), a, 'cmp_ws', 'enc', now() + interval '1 day'),
+         (repeat('b', 64), a, 'cmp_ws', 'enc', now() - interval '1 minute');
+  -- 1. id は SHA-256 の形だけ（cookie の値そのものは置けない）
+  begin
+    insert into public.laruhp_web_sessions (id, sub, refresh_enc, expires_at) values ('raw-cookie-value', a, 'enc', now() + interval '1 day');
+    raise exception 'NG: SHA-256 でない id でセッションを置けた';
+  exception when check_violation then null;
+  end;
+  -- 2. 掃除で、期限の切れたセッションだけが消える
+  r := public.laruhp_security_events_prune();
+  if (r->>'web_sessions')::int <> 1 or not exists (select 1 from public.laruhp_web_sessions where id = repeat('a', 64)) then
+    raise exception 'NG: 掃除で期限の切れたセッションだけが消えるのではない (%)', r;
+  end if;
+  execute 'reset role';
+
+  -- 3. 利用者のトークン（本人でも）・anon は、セッションの表を読めない（トークンの控えを見せない）
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', a, 'role', 'authenticated', 'cid', 'cmp_ws', 'perm', 'admin')::text, true);
+  begin
+    select count(*) into n from public.laruhp_web_sessions;
+    raise exception 'NG: 利用者がセッションの表を読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+  execute 'set local role anon';
+  perform set_config('request.jwt.claims', '', true);
+  begin
+    select count(*) into n from public.laruhp_web_sessions;
+    raise exception 'NG: anon がセッションの表を読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+
+  -- 4. 人の profiles を消すと、その人のセッションも消える（利用者の削除の知らせ）
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  delete from public.profiles where id = a;
+  select count(*) into n from public.laruhp_web_sessions where sub = a;
+  if n <> 0 then raise exception 'NG: profiles を消してもセッションが残った'; end if;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|Web のログインのセッション（id は SHA-256 だけ・期限切れは掃除で消える・利用者と anon は読めない・人を消すとセッションも消える）';

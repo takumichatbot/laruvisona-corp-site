@@ -1,0 +1,158 @@
+#!/usr/bin/env node
+// 隔離環境 v2：Web（ブラウザの管理画面）のログイン（laru-hp-web）を、本物の HP サービス（Next・LARUHP_ACCOUNTS=larubot）と
+// 偽物の larubot（ログインの画面・private_key_jwt・ID トークン）で、本物のブラウザ（Playwright の Chromium）を使って確かめる（2026-12-15）。
+// アプリは、アプリの中で完結するログインのまま（ここでは見ない。api-check.mjs と tools/isolated/native）。
+//   node web-check.mjs --state <v2 の置き場所> --api http://127.0.0.1:3330
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+import { mintToken, subFor } from './fake-larubot.mjs';
+import { mintInternalToken } from './token-bridge.mjs';
+
+const argv = process.argv.slice(2);
+const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
+const STATE = opt('state', process.env.LARUHP_ISOLATED_V2_STATE);
+const API = opt('api', 'http://127.0.0.1:3330');
+const PGRST = opt('pgrst', 'http://127.0.0.1:55443');
+const LARUBOT = opt('larubot', 'http://127.0.0.1:9810');
+const SECRET = fs.readFileSync(path.join(STATE, 'internal-jwt-secret'), 'utf8').trim();
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+let okCount = 0;
+const failures = [];
+async function check(name, fn) {
+  try { await fn(); okCount++; console.log(`OK｜${name}`); }
+  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+const eq = (a, b, what) => assert(a === b, `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
+
+async function svc(pathname, init = {}) {
+  const res = await fetch(`${PGRST}${pathname}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${mintInternalToken({ role: 'service_role' }, SECRET)}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers || {}) },
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`PostgREST ${pathname} ${res.status} ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : null;
+}
+
+// 見本：偽物の larubot の見本の人の会社（見本の会社・見本の会社B）にサイトを置く（seed-app.mjs と同じ形）
+await fetch(`${LARUBOT}/__test/reset`, { method: 'POST' });
+const seed = JSON.parse((await import('node:child_process')).execFileSync('node', [path.join(path.dirname(new URL(import.meta.url).pathname), 'seed-app.mjs'), '--state', STATE, '--pgrst', PGRST], { encoding: 'utf8' }));
+
+const browser = await chromium.launch();
+const context = await browser.newContext();
+const page = await context.newPage();
+const req = context.request;
+const sessionCookie = async () => (await context.cookies(API)).find((c) => c.name === 'laru_s');
+const sessionRow = async (cookie) => (await svc(`/laruhp_web_sessions?id=eq.${crypto.createHash('sha256').update(cookie).digest('hex')}&select=*`))[0] ?? null;
+
+await check('ログインしていない：セッションは無い（signedIn:false）。API は 401', async () => {
+  eq((await (await req.get(`${API}/api/laru/auth/session`)).json()).signedIn, false, 'signedIn');
+  eq((await req.get(`${API}/api/sites`)).status(), 401, '/api/sites');
+});
+
+await check('ログイン：larubot のログインの画面へ行き、メールとパスワードで入ると、HP に戻ってセッションの cookie が付く', async () => {
+  await page.goto(`${API}/api/laru/auth/login?next=/laruHP/auth/login?from=web-check`);
+  assert(page.url().startsWith(`${LARUBOT}/oauth/authorize?`), `larubot の画面ではない：${page.url()}`);
+  const u = new URL(page.url());
+  eq(u.searchParams.get('client_id'), 'laru-hp-web', 'client_id');
+  eq(u.searchParams.get('code_challenge_method'), 'S256', 'PKCE');
+  assert(u.searchParams.get('nonce') && u.searchParams.get('state'), 'nonce・state が無い');
+  await page.fill('#email', 'owner@example.com');
+  await page.fill('#password', 'Passw0rd-101');
+  await Promise.all([page.waitForURL(`${API}/laruHP/auth/login?from=web-check`, { timeout: 90000, waitUntil: 'commit' }), page.click('#submit')]);
+  const c = await sessionCookie();
+  assert(c, 'セッションの cookie が無い');
+  assert(c.httpOnly && c.sameSite === 'Lax' && c.path === '/', `cookie の属性 ${JSON.stringify(c)}`);
+  assert(!(await context.cookies(API)).some((x) => x.name === 'laru_tx' && x.value), 'ログインの途中の cookie が残っている');
+});
+
+let firstCookie;
+await check('セッション：DB には cookie の SHA-256 と、暗号にしたトークンだけ（cookie そのもの・平文のトークンは無い）', async () => {
+  const c = await sessionCookie();
+  firstCookie = c.value;
+  const row = await sessionRow(c.value);
+  assert(row, 'セッションの行が無い');
+  eq(row.sub, subFor(101), '人');
+  eq(row.cid, 'cmp_test', '会社');
+  assert(row.id !== c.value && /^v1\./.test(row.refresh_enc) && /^v1\./.test(row.access_enc) && /^v1\./.test(row.id_token_enc), '暗号になっていない');
+  assert(!JSON.stringify(row).includes('eyJ'), '平文の JWT が入っている');
+});
+
+await check('ログイン中：メール・会社・権限がわかり、API は cookie だけで動く（今の会社のサイトだけ）', async () => {
+  const s = await (await req.get(`${API}/api/laru/auth/session`)).json();
+  eq(s.signedIn, true, 'signedIn'); eq(s.email, 'owner@example.com', 'email'); eq(s.cid, 'cmp_test', 'cid'); eq(s.perm, 'admin', 'perm');
+  const sites = await (await req.get(`${API}/api/sites`)).json();
+  const ids = sites.sites.map((x) => x.id);
+  assert(ids.includes(seed.siteA) && !ids.includes(seed.siteB), `一覧が違う ${JSON.stringify(ids)}`);
+});
+
+await check('切り替え：ほかのサイトの画面からは受けない（Origin）。入っていない会社は 403。見本の会社B に替えると、その会社のサイトだけ', async () => {
+  eq((await req.post(`${API}/api/laru/auth/switch`, { data: { cid: 'cmp_b' }, headers: { origin: 'https://evil.example' } })).status(), 403, 'ほかのサイトから');
+  const nm = await req.post(`${API}/api/laru/auth/switch`, { data: { cid: 'cmp_nope' }, headers: { origin: API } });
+  eq(nm.status(), 403, '入っていない会社'); eq((await nm.json()).code, 'not_member', '理由');
+  const r = await req.post(`${API}/api/laru/auth/switch`, { data: { cid: 'cmp_b' }, headers: { origin: API } });
+  eq(r.status(), 200, '切り替え');
+  const body = await r.json();
+  eq(body.cid, 'cmp_b', 'cid'); eq(body.perm, 'member', 'perm');
+  const ids = (await (await req.get(`${API}/api/sites`)).json()).sites.map((x) => x.id);
+  assert(ids.includes(seed.siteB) && !ids.includes(seed.siteA), `一覧が違う ${JSON.stringify(ids)}`);
+});
+
+await check('更新：アクセストークンが切れると、更新トークンで取り直し（入れ替え）、そのまま使える', async () => {
+  const before = await sessionRow(firstCookie);
+  await svc(`/laruhp_web_sessions?id=eq.${before.id}`, { method: 'PATCH', body: JSON.stringify({ access_exp: new Date(Date.now() - 1000).toISOString() }) });
+  eq((await req.get(`${API}/api/sites`)).status(), 200, '更新のあとの API');
+  const after = await sessionRow(firstCookie);
+  assert(after.refresh_enc !== before.refresh_enc, '更新トークンが入れ替わっていない');
+  assert(Date.parse(after.access_exp) > Date.now() + 5 * 60_000, '新しいアクセストークンの期限が無い');
+});
+
+await check('同時の更新：切れた状態で 6 本同時に来ても全部通り、ログアウトにならない（larubot に頼むのは 1 本）', async () => {
+  const row = await sessionRow(firstCookie);
+  await svc(`/laruhp_web_sessions?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ access_exp: new Date(Date.now() - 1000).toISOString() }) });
+  const all = await Promise.all(Array.from({ length: 6 }, () => req.get(`${API}/api/sites`)));
+  eq(all.map((r) => r.status()).join(','), '200,200,200,200,200,200', '状態');
+  // もう一度更新しても通る（使い終わった更新トークンが使われて、系列ごと取り消されていない）
+  const again = await sessionRow(firstCookie);
+  await svc(`/laruhp_web_sessions?id=eq.${again.id}`, { method: 'PATCH', body: JSON.stringify({ access_exp: new Date(Date.now() - 1000).toISOString() }) });
+  eq((await req.get(`${API}/api/sites`)).status(), 200, 'そのあとの更新');
+});
+
+await check('アプリのトークン（Bearer）は、これまでどおり cookie なしで通る', async () => {
+  const t = mintToken(STATE, { lbUid: 101, email: 'owner@example.com', cid: 'cmp_test', perm: 'admin', port: Number(new URL(LARUBOT).port) });
+  const r = await fetch(`${API}/api/sites`, { headers: { Authorization: `Bearer ${t}` } });
+  eq(r.status, 200, '状態');
+});
+
+await check('ログアウト：larubot で取り消し、セッションと cookie を消し、larubot のログアウト（id_token_hint つき）へ', async () => {
+  eq((await req.post(`${API}/api/laru/auth/logout`, { headers: { origin: 'https://evil.example', accept: 'application/json' } })).status(), 403, 'ほかのサイトから');
+  const r = await req.post(`${API}/api/laru/auth/logout`, { headers: { origin: API, accept: 'application/json' } });
+  eq(r.status(), 200, '状態');
+  const b = await r.json();
+  eq(b.server, 'revoked', 'larubot での取り消し');
+  const u = new URL(b.logout_url);
+  eq(`${u.origin}${u.pathname}`, `${LARUBOT}/oauth/logout`, 'ログアウトの先');
+  eq(u.searchParams.get('post_logout_redirect_uri'), `${API}/laruHP/auth/login`, '戻り先');
+  assert(u.searchParams.get('id_token_hint'), 'id_token_hint が無い');
+  assert(!(await sessionCookie())?.value, 'cookie が残っている');
+  eq(await sessionRow(firstCookie), null, 'セッションの行が残っている');
+  eq((await (await req.get(`${API}/api/laru/auth/session`)).json()).signedIn, false, 'signedIn');
+  // 前の cookie を手で送っても、もう通らない
+  const replay = await fetch(`${API}/api/sites`, { headers: { cookie: `laru_s=${firstCookie}` } });
+  eq(replay.status, 401, '前の cookie');
+});
+
+await check('戻りの誤り：ログインの途中の印（state）が合わなければ、セッションを作らずにログインの画面へ', async () => {
+  const r = await req.get(`${API}/api/laru/auth/callback?code=x&state=forged`, { maxRedirects: 0 });
+  eq(r.status(), 303, '状態');
+  assert((r.headers().location || '').includes('laru_error=state'), `戻し先 ${r.headers().location}`);
+  assert(!(await sessionCookie())?.value, 'cookie が付いた');
+});
+
+await browser.close();
+console.log(`== Web のログイン（laru-hp-web）：${okCount} 通過／${failures.length} 失敗`);
+process.exit(failures.length ? 1 : 0);

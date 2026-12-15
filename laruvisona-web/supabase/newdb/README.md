@@ -118,4 +118,10 @@ HP サービスをつなぎ替えるときにすること（コードはまだ�
 - HP サービスのつなぎ替え（2026-12-15〜）：切り替えは `LARUHP_ACCOUNTS=larubot`（`lib/hp-account/mode.ts`。設定が足りなければ 503 で断り、Supabase へ黙って戻さない）。
   各 API は `hpContext()`（`lib/hp-account/context.ts`）で「だれが・どの会社として・どの DB に」を決め、自分のサイトは `siteOwner()` で絞る（今の形は user_id、LARU アカウントの形は company_public_id）。権限（保存は admin・member、公開・削除は admin、readonly は見るだけ）は `lib/hp-account/scope.ts`。
   - 済み：アプリが使う API（サイトの一覧・読む・保存・URL の変更・公開と非公開・問い合わせ・契約の状態・写真の追加・通知の端末）。隔離環境 v2 で本物の Next を立てて確かめた（`tools/isolated/v2/isolated-v2.sh api`。ふつう・Render 似のどちらも 16 通過／0 失敗）。今の形（Supabase）の動きは変えていない（単体の試験 1690 件が通る）。
-  - これから：Web のログイン（`/api/laru/auth/*`。cookie のセッション。hpContext に cookie を足す）、残りの API（サイトの作成・削除・独自ドメイン・決済・AI など。`.eq('user_id', …)` の約 70 か所）、画面から Supabase を直接呼んでいる所（27 ファイル）、公開ページの LARUbot・SEO の判定（持ち主の人ではなく会社の契約で）、会社の削除のときの S3 と Stripe の片付け、1 日 1 回の掃除。
+  - 済み（2026-12-15）：Web（ブラウザの管理画面）のログイン（`/api/laru/auth/login・callback・logout・switch・session`。`lib/hp-account/web-*.ts`）。
+    larubot のログインの画面へ行って戻る形（アプリは、アプリの中で完結するログインのまま）。private_key_jwt・PKCE・state・nonce・ID トークンを確かめる。
+    ブラウザには意味のない値の cookie だけ（HttpOnly・SameSite=Lax・https では __Host-）。セッションは `laruhp_web_sessions`（90 の 12。cookie の SHA-256 と、暗号にしたトークン。
+    鍵は `LARU_HP_SESSION_KEY`）。更新は同時に 1 本だけ（refreshing_until を取れた要求だけが larubot に頼む）。hpContext は Bearer が無ければ、この cookie を見る。
+    隔離環境 v2 で、本物のブラウザで確かめた（`isolated-v2.sh api` の後半・web-check.mjs。ふつう・Render 似のどちらも 10 通過／0 失敗。同時に 6 本来てもログアウトにならない）。
+    配備のときに置く環境変数：`LARU_HP_SESSION_KEY`（32 バイト・base64url。入れ替えのときは前の鍵を `LARU_HP_SESSION_KEY_PREVIOUS`）。
+  - これから：管理画面のログインの画面（「LARU アカウントでログイン」のボタン・`laru_error` の表示）、残りの API（サイトの作成・削除・独自ドメイン・決済・AI など。`.eq('user_id', …)` の約 70 か所）、画面から Supabase を直接呼んでいる所（27 ファイル）、公開ページの LARUbot・SEO の判定（持ち主の人ではなく会社の契約で）、会社の削除のときの S3 と Stripe の片付け、1 日 1 回の掃除。

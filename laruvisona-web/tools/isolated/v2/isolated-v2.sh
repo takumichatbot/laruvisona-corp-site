@@ -137,7 +137,8 @@ start() {
   [ -f "$STATE/mode" ] || die "setup を先に"
   pg_start
   up "$PGRST_PORT" || { nohup "$STATE/bin/postgrest" "$STATE/pgrst.conf" </dev/null >"$LOG/postgrest.log" 2>&1 & echo $! >"$STATE/postgrest.pid"; }
-  up "$LARUBOT_PORT" || { nohup node "$HERE/fake-larubot.mjs" serve --state "$STATE" --port "$LARUBOT_PORT" </dev/null >"$LOG/larubot.log" 2>&1 & echo $! >"$STATE/larubot.pid"; }
+  # Web のログイン（laru-hp-web）の戻し先と HP の公開鍵は、隔離環境の HP サービス（api-start の番号）
+  up "$LARUBOT_PORT" || { FAKE_LARUBOT_WEB_ORIGIN="http://127.0.0.1:${LARUHP_V2_API_PORT:-3330}" nohup node "$HERE/fake-larubot.mjs" serve --state "$STATE" --port "$LARUBOT_PORT" </dev/null >"$LOG/larubot.log" 2>&1 & echo $! >"$STATE/larubot.pid"; }
   up "$S3_PORT" || { nohup node "$HERE/s3-stub.mjs" serve --state "$STATE" --port "$S3_PORT" </dev/null >"$LOG/s3.log" 2>&1 & echo $! >"$STATE/s3.pid"; }
   local p; for p in $PGRST_PORT $LARUBOT_PORT $S3_PORT; do
     for _ in $(seq 1 60); do up "$p" && break; sleep 0.25; done
@@ -180,6 +181,13 @@ api_start() {
   up "$API_PORT" && die "127.0.0.1:$API_PORT を別の物が使っています"
   [ -d "$WEB/node_modules/next" ] || die "Next が入っていません（$WEB で npm ci）"
   mkdir -p "$LOG"
+  # Web のログイン（laru-hp-web）の HP の秘密鍵（private_key_jwt）と、セッションの暗号の鍵。この置き場所の中だけで作る（表示しない）
+  if [ ! -s "$STATE/hp-private-jwks.json" ]; then
+    (umask 077; node -e '
+      const c = require("crypto"); const { privateKey } = c.generateKeyPairSync("ec", { namedCurve: "P-256" });
+      process.stdout.write(JSON.stringify({ keys: [{ ...privateKey.export({ format: "jwk" }), kid: "hp-v2-1", alg: "ES256", use: "sig" }] }));' >"$STATE/hp-private-jwks.json")
+  fi
+  [ -s "$STATE/session-key" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/session-key")
   (
     cd "$WEB"
     unset STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_AI_API_KEY \
@@ -187,6 +195,8 @@ api_start() {
     export LARUHP_ACCOUNTS=larubot LARUBOT_ISSUER="http://127.0.0.1:$LARUBOT_PORT"
     export LARUHP_PGRST_URL="http://127.0.0.1:$PGRST_PORT"
     LARUHP_PGRST_JWT_SECRET="$(cat "$STATE/internal-jwt-secret")"; export LARUHP_PGRST_JWT_SECRET
+    LARU_HP_PRIVATE_JWKS="$(cat "$STATE/hp-private-jwks.json")"; export LARU_HP_PRIVATE_JWKS
+    LARU_HP_SESSION_KEY="$(cat "$STATE/session-key")"; export LARU_HP_SESSION_KEY
     export LARUHP_STORAGE=s3 LARUHP_S3_BUCKET=laru-hp-local LARUHP_S3_REGION=ap-northeast-1 \
       LARUHP_S3_ENDPOINT="http://127.0.0.1:$S3_PORT" LARUHP_S3_FORCE_PATH_STYLE=1
     # S3 の代わりの HP の鍵（画面にもログにも出さない）
@@ -228,6 +238,13 @@ api_check() {
   local rc=1
   node "$HERE/api-check.mjs" --state "$STATE" --api "http://127.0.0.1:$API_PORT" \
     --pgrst "http://127.0.0.1:$PGRST_PORT" --larubot "http://127.0.0.1:$LARUBOT_PORT" && rc=0
+  # Web のログイン（ブラウザの管理画面。Playwright があるときだけ）
+  if node -e 'require("playwright")' 2>/dev/null; then
+    node "$HERE/web-check.mjs" --state "$STATE" --api "http://127.0.0.1:$API_PORT" \
+      --pgrst "http://127.0.0.1:$PGRST_PORT" --larubot "http://127.0.0.1:$LARUBOT_PORT" || rc=1
+  else
+    say "（Playwright が無いので、Web のログインの確かめは飛ばしました）"
+  fi
   api_stop
   return "$rc"
 }

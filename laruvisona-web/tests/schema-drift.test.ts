@@ -35,6 +35,7 @@ const IGNORED_TABLES = new Set([
  */
 const NEWDB_ONLY_TABLES = new Map([
   ['laruhp_company_plans', 'lib/hp-account/plan.ts'],
+  ['laruhp_web_sessions', 'lib/hp-account/web-login.ts'],
 ]);
 const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
 

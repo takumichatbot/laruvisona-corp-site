@@ -19,15 +19,17 @@ const deps = (o: Partial<AccountDeps> = {}): AccountDeps => ({
   ...o,
 });
 
+const env = (o: Record<string, string>) => o as unknown as NodeJS.ProcessEnv;
+
 test('切り替え：既定は今の形。larubot は設定がそろったときだけ。足りない・知らない値は黙って戻さず例外', () => {
-  assert.equal(accountMode({}), 'supabase');
-  assert.equal(accountMode({ LARUHP_ACCOUNTS: 'supabase' }), 'supabase');
+  assert.equal(accountMode(env({})), 'supabase');
+  assert.equal(accountMode(env({ LARUHP_ACCOUNTS: 'supabase' })), 'supabase');
   const full = { LARUHP_ACCOUNTS: 'larubot', LARUBOT_ISSUER: 'https://larubot.tokyo', LARUHP_PGRST_URL: 'http://127.0.0.1:1', LARUHP_PGRST_JWT_SECRET: 'x'.repeat(40) };
-  assert.equal(accountMode(full), 'larubot');
-  assert.throws(() => accountMode({ ...full, LARUHP_PGRST_URL: '' }), (e) => e instanceof AccountConfigError && e.problems.includes('LARUHP_PGRST_URL'));
-  assert.throws(() => accountMode({ LARUHP_ACCOUNTS: 'larubot ' + 'x' }), AccountConfigError);
-  assert.throws(() => accountMode({ LARUHP_ACCOUNTS: 'LARUBOT' }), AccountConfigError);
-  assert.equal(accountModeOrInvalid({ LARUHP_ACCOUNTS: 'larubot' }), 'invalid');
+  assert.equal(accountMode(env(full)), 'larubot');
+  assert.throws(() => accountMode(env({ ...full, LARUHP_PGRST_URL: '' })), (e) => e instanceof AccountConfigError && e.problems.includes('LARUHP_PGRST_URL'));
+  assert.throws(() => accountMode(env({ LARUHP_ACCOUNTS: 'larubot ' + 'x' })), AccountConfigError);
+  assert.throws(() => accountMode(env({ LARUHP_ACCOUNTS: 'LARUBOT' })), AccountConfigError);
+  assert.equal(accountModeOrInvalid(env({ LARUHP_ACCOUNTS: 'larubot' })), 'invalid');
 });
 
 test('本人：正しいトークンは、取り消しの確かめと profiles の用意を通って、会社と権限つきで返る', async () => {

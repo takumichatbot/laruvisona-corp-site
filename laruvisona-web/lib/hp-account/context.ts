@@ -3,8 +3,8 @@
 // 各 API は、これまでの
 //   const supabase = await createClient(); const { data: { user } } = await supabase.auth.getUser();
 // の代わりに hpContext() を呼ぶ。今の形（supabase）では中身は同じ（cookie か Authorization: Bearer の Supabase のトークン）。
-// LARU アカウントの形（larubot）では、Authorization: Bearer の larubot のアクセストークン（アプリ）で本人を決め、
-// 新しい DB（PostgREST）に、その人・その会社の権限（RLS）でつなぐ。Web（cookie）のセッションは Web のログインを作るときに足す。
+// LARU アカウントの形（larubot）では、larubot のアクセストークンで本人を決め、新しい DB（PostgREST）に、その人・その会社の権限（RLS）でつなぐ。
+// トークンは、アプリなら Authorization: Bearer（アプリの中で完結するログイン）、ブラウザの管理画面なら Web のログインのセッション（cookie。web-login.ts）。
 //
 // サイトは、今の形では作った人のもの（user_id）、LARU アカウントの形では会社のもの（company_public_id）。
 // 「自分のサイト」の絞り込みは scope.ts の siteOwner を使う（.eq('user_id', …) を直接書かない）。
@@ -17,6 +17,7 @@ import { postgrestConfigFromEnv, serviceDb, userDb, type PostgrestConfig } from 
 import { larubotVerifierFromEnv, type CompanyPerm } from '@/lib/laru-auth/larubot-token';
 import { AccountConfigError, accountMode, type AccountMode } from './mode';
 import { accountFromAccessToken, remember, type AccountDeps, type HpAccount } from './identity';
+import { webSessionToken } from './web-login';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type HpDb = PostgrestClient<any, any, any, any>;
@@ -72,8 +73,12 @@ export async function hpContext(): Promise<HpContextResult> {
       },
     };
   }
-  const token = bearerToken((await headers()).get('authorization'));
-  return larubotContext(token, postgrestConfigFromEnv()!, larubotDeps());
+  const bearer = bearerToken((await headers()).get('authorization'));
+  if (bearer) return larubotContext(bearer, postgrestConfigFromEnv()!, larubotDeps());
+  // ブラウザの管理画面：Web のログインのセッション（cookie）。要れば larubot で更新する（同時に 1 本だけ）
+  const web = await webSessionToken();
+  if (!web.ok) return { ok: false, response: web.status === 401 ? unauthorized(web.code === 'no_cookie' ? undefined : web.code) : unavailable(web.code) };
+  return larubotContext(web.accessToken, postgrestConfigFromEnv()!, larubotDeps());
 }
 
 /** LARU アカウントの形の本体（試験から直接呼べるように、設定と確かめ方を受け取る） */

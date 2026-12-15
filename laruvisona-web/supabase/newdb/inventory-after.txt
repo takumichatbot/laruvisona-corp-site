@@ -30,6 +30,7 @@ table|laruhp_deleted_users|rls=true,force=false
 table|laruhp_security_events|rls=true,force=false
 table|laruhp_site_tombstones|rls=true,force=false
 table|laruhp_token_revocations|rls=true,force=false
+table|laruhp_web_sessions|rls=true,force=false
 table|loyalty_cards|rls=true,force=false
 table|news_posts|rls=true,force=false
 table|newsletter_campaigns|rls=true,force=false
@@ -197,6 +198,7 @@ table_grant|laruhp_deleted_users|service_role:DELETE,INSERT,REFERENCES,SELECT,TR
 table_grant|laruhp_security_events|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_site_tombstones|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_token_revocations|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_web_sessions|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|loyalty_cards|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|news_posts|anon:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|news_posts|authenticated:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE

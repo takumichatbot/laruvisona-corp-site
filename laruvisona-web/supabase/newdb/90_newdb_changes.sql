@@ -11,7 +11,7 @@
 --      代わりに、HP サービスが最初のログインのときに laruhp_ensure_profile() で作る
 -- あわせて、関数を呼べる人を「決めて書く」形にそろえる（既定は誰も呼べない）。
 -- larubot.tokyo 側と決めたこと：サイトは作った人ではなく会社のもの（9）。larubot からの知らせ（会社の削除など）を受ける（10）。
--- HP の契約（プラン）も会社のもの（11）。
+-- HP の契約（プラン）も会社のもの（11）。Web のログインのセッション（12）。
 -- ============================================================================
 
 begin;
@@ -641,5 +641,47 @@ grant select on table public.laruhp_company_plans to authenticated;
 grant all on table public.laruhp_company_plans to service_role;
 create trigger laruhp_company_plans_updated_at before update on public.laruhp_company_plans
   for each row execute function public.update_updated_at();
+
+-- ── 12. Web のログインのセッション（2026-12-15・larubot.tokyo 側の 7 回目の返事：laru-hp-web）──────────────
+-- ブラウザの管理画面は、larubot のログインの画面で入って戻ってくる（アプリは、アプリの中で完結する形のまま）。
+-- ブラウザには意味のないランダムな値（cookie）だけを渡し、ここにはその SHA-256（id）だけを置く（DB の写しから cookie を作れない）。
+-- larubot のトークン（更新・アクセス・ID）は、HP サービスが暗号にしてから置く（LARU_HP_SESSION_KEY。DB だけでは読めない）。
+-- 更新は同時に 1 本だけ：refreshing_until を取れた要求だけが larubot に更新を頼む（larubot は更新トークンを毎回入れ替え、
+-- 使い終わった更新トークンが使われると系列ごと取り消すため。同じ画面から同時に来る要求で、ログアウトにならないように）。
+-- 読み書きは service_role（HP サービス）だけ。
+create table public.laruhp_web_sessions (
+  id text primary key check (id ~ '^[0-9a-f]{64}$'),
+  sub uuid not null references public.profiles(id) on delete cascade,
+  cid text check (cid is null or length(cid) between 1 and 200),
+  refresh_enc text not null,
+  access_enc text,
+  access_exp timestamptz,
+  id_token_enc text,
+  refreshing_until timestamptz,
+  created_at timestamptz not null default now(),
+  refreshed_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+create index laruhp_web_sessions_sub_idx on public.laruhp_web_sessions (sub);
+create index laruhp_web_sessions_expires_idx on public.laruhp_web_sessions (expires_at);
+alter table public.laruhp_web_sessions enable row level security;
+revoke all on table public.laruhp_web_sessions from public, anon, authenticated;
+grant all on table public.laruhp_web_sessions to service_role;
+
+-- 1 日 1 回の掃除（10-3）で、期限の切れたセッションも消す
+create or replace function public.laruhp_security_events_prune() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a int; b int; c int; d int; e int; f int;
+begin
+  delete from public.laruhp_security_events where received_at < now() - interval '30 days'; get diagnostics a = row_count;
+  delete from public.laruhp_site_tombstones where ended_at < now() - interval '30 days'; get diagnostics b = row_count;
+  delete from public.laruhp_deleted_users where received_at < now() - interval '30 days'; get diagnostics c = row_count;
+  delete from public.laruhp_deleted_companies where received_at < now() - interval '30 days'; get diagnostics d = row_count;
+  delete from public.laruhp_token_revocations where revoked_before < now() - interval '1 day'; get diagnostics e = row_count;
+  delete from public.laruhp_web_sessions where expires_at < now(); get diagnostics f = row_count;
+  return jsonb_build_object('events', a, 'tombstones', b, 'users', c, 'companies', d, 'revocations', e, 'web_sessions', f);
+end $$;
+revoke all on function public.laruhp_security_events_prune() from public, anon, authenticated, service_role;
+grant execute on function public.laruhp_security_events_prune() to service_role;
 
 commit;
