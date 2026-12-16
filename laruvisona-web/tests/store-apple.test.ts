@@ -41,8 +41,16 @@ test('Apple のルート証明書：埋め込んだものは Apple Root CA - G3�
   assert.match(c.subject, /CN=Apple Root CA - G3/);
 });
 
-test('商品の一覧：LARU HP の 5 プラン×月払い・年払い（お試しなし）。ID から引ける', () => {
-  assert.equal(STORE_CATALOG.length, 10);
+test('商品の一覧：LARU HP 5 プラン×月・年、LARUbot 3 プラン×月・年、LARU SEO 4 プラン×月（お試しなし）。ID から引ける', () => {
+  assert.equal(STORE_CATALOG.length, 10 + 6 + 4);
+  // larubot へは <サービス>.<プラン>.<払い方> の名前で送る（14 回目の 2 章）。Google は商品と基本プランから読み替える
+  const cloud = byAppleProductId('jp.laruvisona.laru.bot.laru_cloud.annual');
+  assert.deepEqual([cloud?.owner, cloud?.larubotProduct, cloud?.googleProductId], ['larubot', 'bot.laru_cloud.annual', 'bot_laru_cloud']);
+  assert.equal(byGoogleProduct('bot_starter', 'annual')?.larubotProduct, 'bot.starter.annual');
+  assert.equal(byGoogleProduct('seo_premium', 'monthly')?.larubotProduct, 'seo.premium.monthly');
+  assert.equal(byGoogleProduct('seo_premium', 'annual'), null, 'LARU SEO に年払いは無い');
+  assert.ok(STORE_CATALOG.filter((c) => c.owner === 'hp').every((c) => c.larubotProduct === null));
+  assert.equal(new Set(STORE_CATALOG.map((c) => c.appleProductId)).size, STORE_CATALOG.length, 'App Store の ID が重なっている');
   const m = byAppleProductId('jp.laruvisona.laru.hp.hp_bot_seo.monthly');
   assert.deepEqual([m?.plan, m?.period, m?.owner], ['hp-bot-seo', 'monthly', 'hp']);
   assert.equal(byAppleProductId('jp.laruvisona.laru.hp.agency.annual')?.period, 'annual');

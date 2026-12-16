@@ -5,7 +5,9 @@
 //
 // - App Store：サービスごとに定期購入のグループ。商品の ID は jp.laruvisona.laru.<サービス>.<プラン>.<monthly|annual>
 // - Google Play：プランごとに定期購入の商品（<サービス>_<プラン>）。基本プランは monthly と annual（特典は付けない）
-// - 正本：LARU HP のプランは HP（会社の契約の表）。LARUbot・LARU CALL・LARU SEO は larubot（larubot から一覧が届いたら足す）
+// - 正本：LARU HP のプランは HP（会社の契約の表）。LARUbot・LARU CALL・LARU SEO は larubot
+//   （larubot.tokyo 側の 14 回目の返事の 2 章：LARUbot 3 プラン×月・年、LARU SEO 4 プラン×月。larubot へは <サービス>.<プラン>.<払い方> の名前で送る）
+// - LARU CALL・LARUbot の半年払いは、オーナーの方針（アプリで全部売る）で larubot 側と相談中。決まったら足す
 // - ストアの ID は、いったんストアに作ると変えられない。ここを変えるときは、ストアの商品と一緒に変える
 export type StoreService = 'hp' | 'bot' | 'seo' | 'call';
 export type StorePeriod = 'monthly' | 'annual';
@@ -19,6 +21,8 @@ export type CatalogItem = {
   appleProductId: string;
   googleProductId: string;
   googleBasePlanId: StorePeriod;
+  /** larubot の口（/api/hp/v1/store/*）に送る商品の名前（owner が larubot のときだけ）。例 bot.starter.annual */
+  larubotProduct: string | null;
 };
 
 const BUNDLE = 'jp.laruvisona.laru';
@@ -32,18 +36,38 @@ const HP_PLANS: Array<{ plan: string; id: string }> = [
   { plan: 'agency', id: 'agency' },
 ];
 
-function items(service: StoreService, owner: CatalogItem['owner'], plans: Array<{ plan: string; id: string }>): CatalogItem[] {
-  return plans.flatMap(({ plan, id }) => (['monthly', 'annual'] as const).map((period) => ({
+// larubot のプラン（larubot の名前がそのままストアの ID に使える形）
+const BOT_PLANS: Array<{ plan: string; id: string }> = [
+  { plan: 'starter', id: 'starter' },
+  { plan: 'professional', id: 'professional' },
+  { plan: 'laru_cloud', id: 'laru_cloud' },
+];
+const SEO_PLANS: Array<{ plan: string; id: string }> = [
+  { plan: 'lite', id: 'lite' },
+  { plan: 'starter', id: 'starter' },
+  { plan: 'pro', id: 'pro' },
+  { plan: 'premium', id: 'premium' },
+];
+
+function items(
+  service: StoreService, owner: CatalogItem['owner'], plans: Array<{ plan: string; id: string }>,
+  periods: readonly StorePeriod[] = ['monthly', 'annual'],
+): CatalogItem[] {
+  return plans.flatMap(({ plan, id }) => periods.map((period) => ({
     service, plan, period, owner,
     appleProductId: `${BUNDLE}.${service}.${id}.${period}`,
     googleProductId: `${service}_${id}`,
     googleBasePlanId: period,
+    larubotProduct: owner === 'larubot' ? `${service}.${id}.${period}` : null,
   })));
 }
 
-/** いま売るもの。LARUbot・LARU CALL・LARU SEO は、larubot 側からプランの一覧が届いたら足す */
+/** いま売るもの */
 export const STORE_CATALOG: readonly CatalogItem[] = [
   ...items('hp', 'hp', HP_PLANS),
+  ...items('bot', 'larubot', BOT_PLANS),
+  // LARU SEO は Web に年払いが無いので月払いだけ
+  ...items('seo', 'larubot', SEO_PLANS, ['monthly']),
 ];
 
 export function byAppleProductId(id: string): CatalogItem | null {
