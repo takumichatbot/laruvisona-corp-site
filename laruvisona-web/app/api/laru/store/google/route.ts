@@ -9,7 +9,7 @@ import {
 } from '@/lib/store/google';
 import { StoreVerificationError } from '@/lib/store/apple';
 import { byGoogleProduct, consumableByGoogleId } from '@/lib/store/catalog';
-import { accountByToken, applyCredits, applySubscription } from '@/lib/store/gateway';
+import { accountByToken, applyCredits, applySubscription, claimAccount } from '@/lib/store/gateway';
 import { bad, gatewayDepsFromEnv, notFound, readJson } from '@/lib/store/server';
 
 export async function POST(req: Request) {
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     if (consumable) {
       const p = await getGoogleProductPurchase(cfg, productId, token);
       if (p.purchaseState !== 0) return bad('google_not_purchased');
-      const account = await accountByToken(deps.db, p.obfuscatedExternalAccountId ?? null);
+      const account = (await accountByToken(deps.db, p.obfuscatedExternalAccountId ?? null)) ?? claimAccount(p.obfuscatedExternalAccountId, c.ctx.scope, c.ctx.user.id);
       const r = await applyCredits(deps, {
         store: 'google', sourceId: token, item: consumable, quantity: p.quantity ?? 1, state: 'purchased',
         eventAt: new Date(Number(p.purchaseTimeMillis) || Date.now()).toISOString(),
@@ -42,7 +42,8 @@ export async function POST(req: Request) {
     const snap = googleSnapshot(sub, token, { at: Date.now() });
     const item = byGoogleProduct(snap.productId, snap.basePlanId);
     if (!item) return bad('invalid_product');
-    const account = await accountByToken(deps.db, snap.account);
+    // 札の無い購入（Google Play の画面で買われた定期購入）は、開いている会社の管理者の会社へ付ける（claimAccount）
+    const account = (await accountByToken(deps.db, snap.account)) ?? claimAccount(snap.account, c.ctx.scope, c.ctx.user.id);
     const r = await applySubscription(deps, { snap, item, account, expectCid: c.ctx.scope.cid });
     if (!r.ok) return bad(r.error, r.error === 'company_mismatch' ? 409 : 400);
     if (snap.needsAcknowledge) await acknowledgeGoogleSubscription(cfg, snap.productId, token);

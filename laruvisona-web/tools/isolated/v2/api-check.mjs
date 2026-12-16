@@ -581,7 +581,7 @@ await check('消えた会社の確かめ（/api/cron/laru-companies・1 日 1 �
   eq(again.deleted, 0, '2 回目（同じ日）は何もしない');
 });
 
-await check('アプリ内課金（Xcode の試験の取引）：買う前の確かめと札・LARU HP のプランは会社の契約へ・larubot のプランと追加の件数は larubot へ・通知で期限切れ・会社の取り違え・毎日の読み直し', async () => {
+await check('アプリ内課金（Xcode の試験の取引）：買う前の確かめと札・LARU HP のプランは会社の契約へ・larubot のプランと追加の件数は larubot へ・札の無い購入は管理者の会社へ・通知で期限切れ・会社の取り違え・毎日の読み直し', async () => {
   // 上の確かめでほかの会社は消えた会社になったので、新しい無料の会社と admin で試す
   const IAP = `cmp_iap_${RUN}`;
   const buyer = { uid: 506, cid: IAP, perm: 'admin' };
@@ -631,6 +631,16 @@ await check('アプリ内課金（Xcode の試験の取引）：買う前の確�
   eq(JSON.stringify([cr.json?.kind, cr.json?.sent]), JSON.stringify(['credits', true]), `追加の件数 ${cr.text.slice(0, 160)}`);
   const sentCr = (await storeCalls()).find((c) => c.kind === 'credits' && c.cid === IAP);
   eq(JSON.stringify([sentCr?.product, sentCr?.quantity, sentCr?.state]), JSON.stringify(['call.extra_10', 1, 'purchased']), 'larubot へ送った件数');
+
+  // 4-2. 札の無い購入（App Store の画面で買われた定期購入）：開いている会社の管理者なら、その会社のものとして受け取る。
+  //      管理者でなければ受けない。一度付いた購入は、ほかの会社へ付け替えない
+  const seoTx = (id) => jws(tx({ productId: 'jp.laruvisona.laru.seo.lite.monthly', transactionId: id, originalTransactionId: id }));
+  eq((await submit({ uid: 507, cid: IAP, perm: 'member' }, seoTx(`seo-m-${RUN}`))).status, 400, '札の無い購入を、管理者でない人が送る');
+  const seo = await submit(buyer, seoTx(`seo-${RUN}`));
+  eq(JSON.stringify([seo.json?.kind, seo.json?.state, seo.json?.sent]), JSON.stringify(['subscription', 'active', true]), `札の無い購入 ${seo.text.slice(0, 160)}`);
+  const sentSeo = (await storeCalls()).find((c) => c.kind === 'subscriptions' && c.cid === IAP && c.product === 'seo.lite.monthly');
+  eq(sentSeo?.state, 'active', 'larubot へ送った（LARU SEO Lite）');
+  eq((await submit(P.admin, seoTx(`seo-${RUN}`), { 'x-laru-cid': CO })).status, 409, '一度付いた購入は、ほかの会社へ付け替えない');
 
   // 5. 通知（App Store Server Notifications V2）：LARU HP のプランが期限切れ → 会社は無料にもどり、権利の連携は cancelled
   const later = now + 5000;

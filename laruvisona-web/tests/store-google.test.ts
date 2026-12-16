@@ -79,3 +79,15 @@ test('リアルタイム デベロッパー通知：Pub/Sub の push の本文�
   await assert.rejects(verifyRtdnPush(cfg, 'Bearer nope'), /rtdn_unauthorized/);
   await assert.rejects(verifyRtdnPush(cfg, null), /rtdn_unauthorized/);
 });
+
+test('札の無い購入（ストアの画面で買われた定期購入）は、開いている会社の管理者の会社へ付ける。札があるのに引けないもの・管理者でない人は付けない', async () => {
+  const { claimAccount } = await import('../lib/store/gateway.ts');
+  const admin = { cid: 'cmp_a', perm: 'admin' };
+  assert.deepEqual(claimAccount(null, admin, 'sub-1'), { cid: 'cmp_a', sub: 'sub-1' });
+  assert.deepEqual(claimAccount(undefined, admin, 'sub-1'), { cid: 'cmp_a', sub: 'sub-1' });
+  assert.equal(claimAccount('', admin, 'sub-1')?.cid, 'cmp_a');
+  assert.equal(claimAccount(ACCOUNT, admin, 'sub-1'), null, '札があるのに引けない購入');
+  assert.equal(claimAccount(null, { cid: 'cmp_a', perm: 'member' }, 'sub-1'), null, '管理者でない');
+  assert.equal(claimAccount(null, { cid: null, perm: 'admin' }, 'sub-1'), null, '会社を開いていない');
+  assert.equal(claimAccount(null, admin, ''), null, '人が分からない');
+});

@@ -83,6 +83,20 @@ export async function accountByToken(db: Db, token: string | null): Promise<{ ci
   return data ? { cid: data.cid as string, sub: data.sub as string } : null;
 }
 
+/**
+ * 札の無い購入を、アプリで開いた会社の管理者の会社へ付ける。2026-12-16
+ * ストアの画面で買われた定期購入（Apple のストリームライン購入・Google Play の画面から）には札が付かない。
+ * そのお客さまがアプリを開いて「購入を復元」したときに、いま開いている会社（管理者だけ）のものとして受け取る。
+ * 札があるのに引けない購入（別の環境の札・消えた会社×人）は付けない。一度付いた購入は、控えの会社が正（applySubscription）
+ */
+export function claimAccount(
+  token: string | null | undefined, scope: { cid: string | null; perm: string | null }, sub: string,
+): { cid: string; sub: string } | null {
+  if (token) return null;
+  if (!scope.cid || scope.perm !== 'admin' || !sub) return null;
+  return { cid: scope.cid, sub };
+}
+
 /** LARU HP のプランを買えるか（Web の契約・ほかのストアの契約と重ならないか） */
 async function hpEligibility(db: Db, cid: string, store: StoreName): Promise<{ allowed: boolean; reason: string }> {
   const cur = await companyPlanRow(db, cid);

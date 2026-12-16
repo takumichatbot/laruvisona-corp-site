@@ -1,12 +1,13 @@
 // アプリ内課金：App Store で買ったあと（アプリから。LARU アカウントの形だけ）。2026-12-16
 // 本文：{ transaction: StoreKit 2 の jwsRepresentation, renewal?: 更新の情報の JWS }
 // Apple の署名を確かめ（lib/store/apple.ts）、買う前に渡した札（appAccountToken）から会社を引いて、正本へ渡す。
+// 札の無い購入（App Store の画面で買われた定期購入）は、開いている会社の管理者の会社へ付ける。
 // 定期購入は状態を、消耗型（LARU CALL の追加の件数）は件数を渡す。アプリは答えを見てから finish する
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { appleConfigFromEnv, appleSnapshot, StoreVerificationError, verifyAppleTransaction } from '@/lib/store/apple';
 import { byAppleProductId, consumableByAppleId } from '@/lib/store/catalog';
-import { accountByToken, applyCredits, applySubscription } from '@/lib/store/gateway';
+import { accountByToken, applyCredits, applySubscription, claimAccount } from '@/lib/store/gateway';
 import { bad, gatewayDepsFromEnv, notFound, readJson } from '@/lib/store/server';
 
 export async function POST(req: Request) {
@@ -19,7 +20,9 @@ export async function POST(req: Request) {
   if (typeof body?.transaction !== 'string') return bad('invalid_request');
   try {
     const { tx, renewal } = await verifyAppleTransaction(appleConfigFromEnv(), body.transaction, typeof body.renewal === 'string' ? body.renewal : null);
-    const account = await accountByToken(deps.db, typeof tx.appAccountToken === 'string' ? tx.appAccountToken : null);
+    const token = typeof tx.appAccountToken === 'string' && tx.appAccountToken ? tx.appAccountToken : null;
+    // 札の無い購入（App Store の画面で買われた定期購入）は、開いている会社の管理者の会社へ付ける（claimAccount）
+    const account = (await accountByToken(deps.db, token)) ?? claimAccount(token, c.ctx.scope, c.ctx.user.id);
     const consumable = consumableByAppleId(tx.productId ?? '');
     if (consumable) {
       const r = await applyCredits(deps, {
