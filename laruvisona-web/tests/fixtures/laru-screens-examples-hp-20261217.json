@@ -1,0 +1,301 @@
+{
+  "_about": "LARU HP 側が作った、画面の記述の例（003 の 3 章の形）。アプリの試験と、手元の偽の larubot が同じものを読む。道の {cid} は、会社の ID に置き換える。larubot の本物の例が届いたら、別のファイルで足す。",
+  "menu": {
+    "sample_company": false,
+    "services": [
+      {
+        "service": "call",
+        "groups": [
+          { "title": "毎日の仕事", "items": [
+            { "screen": "call.actions", "title": "次にすること", "sub": "担当と期限を決める", "badge": 3 },
+            { "screen": "call.bookings", "title": "予約表", "sub": "予約を見る・入れる" }
+          ]},
+          { "title": "設定", "items": [
+            { "screen": "call.onboarding", "title": "導入", "sub": "使い始めるまでの準備" },
+            { "screen": "call.settings", "title": "受付設定", "sub": "受付時間・挨拶・伺うこと" },
+            { "screen": "call.qa", "title": "Q&A", "sub": "電話とチャットの答え", "badge": 0 },
+            { "screen": "call.voice", "title": "声・話し方" },
+            { "screen": "call.routing", "title": "人につなぐ", "sub": "担当者・部署・ルール" },
+            { "screen": "call.guides", "title": "案内メニュー", "locked": { "reason": "いまのプランでは使えません。" } }
+          ]}
+        ]
+      },
+      {
+        "service": "bot",
+        "groups": [
+          { "title": "設定", "items": [
+            { "screen": "bot.design", "title": "チャットボット設定", "sub": "名前・挨拶・色" },
+            { "screen": "bot.embed", "title": "設置", "sub": "ホームページに貼るコード" }
+          ]}
+        ]
+      },
+      {
+        "service": "seo",
+        "groups": [
+          { "title": "分析", "items": [
+            { "screen": "seo.rank", "title": "順位トラッカー" }
+          ]}
+        ]
+      },
+      {
+        "service": "account",
+        "groups": [
+          { "title": null, "items": [
+            { "screen": "account.team", "title": "チーム", "sub": "招待・役割" }
+          ]}
+        ]
+      }
+    ]
+  },
+  "screens": {
+    "call.settings": {
+      "screen": "call.settings",
+      "title": "受付設定",
+      "sub": "お電話を受ける時間と、AI が伺う内容を決めます。",
+      "sample": false,
+      "actions": [],
+      "blocks": [
+        { "type": "note", "tone": "info", "text": "保存した内容は、次のお電話から使われます。" },
+        { "type": "kv", "title": "いまの状態", "rows": [
+          { "label": "受付", "value": "オン", "kind": "badge" },
+          { "label": "受付の番号", "value": "050-0000-0001", "kind": "tel" }
+        ]},
+        { "type": "form", "id": "basic", "title": "受付の基本", "help": "受付時間の外は、留守番電話でお受けします。",
+          "submit": { "label": "保存する", "method": "PUT", "path": "/api/v1/companies/{cid}/app/screens/call.settings/forms/basic" },
+          "fields": [
+            { "key": "company_name", "type": "text", "label": "会社名", "required": true, "max": 40, "value": "サンプル工務店" },
+            { "key": "hours", "type": "select", "label": "受付時間", "value": "always", "options": [
+              { "value": "always", "label": "24時間受け付ける" },
+              { "value": "business", "label": "営業時間だけ受け付ける" }
+            ]},
+            { "key": "open", "type": "time", "label": "営業時間の始まり", "value": "09:00", "show_if": { "key": "hours", "in": ["business"] } },
+            { "key": "close", "type": "time", "label": "営業時間の終わり", "value": "18:00", "show_if": { "key": "hours", "in": ["business"] } },
+            { "key": "closed_days", "type": "multi", "label": "お休みの曜日", "value": ["sun"], "options": [
+              { "value": "mon", "label": "月" }, { "value": "tue", "label": "火" }, { "value": "wed", "label": "水" }, { "value": "thu", "label": "木" },
+              { "value": "fri", "label": "金" }, { "value": "sat", "label": "土" }, { "value": "sun", "label": "日" }
+            ]},
+            { "key": "holiday_closed", "type": "toggle", "label": "祝日（振替休日を含む）はお休み", "value": true },
+            { "key": "max_concurrent", "type": "number", "label": "同時に受ける通話の数", "value": 2, "min": 1, "max": 3, "unit": "本" }
+          ]
+        },
+        { "type": "form", "id": "content", "title": "受付の内容",
+          "submit": { "label": "保存する", "method": "PUT", "path": "/api/v1/companies/{cid}/app/screens/call.settings/forms/content" },
+          "fields": [
+            { "key": "greeting", "type": "textarea", "label": "挨拶（最初の一言）", "max": 200, "value": "お電話ありがとうございます。サンプル工務店です。" },
+            { "key": "must_ask", "type": "textarea", "label": "必ず伺うこと", "help": "1 行に 1 つ入れます。", "lines": true, "max_lines": 10, "value": "お名前\n折り返し先の番号",
+              "suggest": [ { "label": "＋ ご希望の日時", "value": "ご希望の日時" }, { "label": "＋ ご予算", "value": "ご予算" } ] },
+            { "key": "sales_filter", "type": "radio", "label": "営業・勧誘の電話", "value": "judge", "options": [
+              { "value": "judge", "label": "判定のみ（おすすめ）", "help": "通常どおり受け付け、一覧に印を付けます。" },
+              { "value": "decline", "label": "自動でお断り", "help": "はっきり営業と分かる電話だけ、AI がお断りします。" },
+              { "value": "off", "label": "分類しない" }
+            ]},
+            { "key": "recording", "type": "toggle", "label": "通話を録音する", "value": false },
+            { "key": "retention", "type": "select", "label": "録音の保存期間", "value": "30", "show_if": { "key": "recording", "in": ["true"] }, "options": [
+              { "value": "7", "label": "7 日" }, { "value": "30", "label": "30 日（標準）" }, { "value": "90", "label": "90 日" }
+            ]},
+            { "key": "plan_note", "type": "text", "label": "ご契約の上限", "value": "3 本", "readonly": true }
+          ]
+        },
+        { "type": "form", "id": "notify", "title": "チャットのツールにも知らせる",
+          "submit": { "label": "登録する", "method": "POST", "path": "/api/v1/companies/{cid}/app/screens/call.settings/forms/notify" },
+          "fields": [
+            { "key": "kind", "type": "select", "label": "ツール", "value": "slack", "options": [ { "value": "slack", "label": "Slack" }, { "value": "chatwork", "label": "Chatwork" } ] },
+            { "key": "url", "type": "secret", "label": "Webhook の URL", "set": true, "show_if": { "key": "kind", "in": ["slack"] } },
+            { "key": "token", "type": "secret", "label": "API トークン", "set": false, "required": true, "show_if": { "key": "kind", "in": ["chatwork"] } },
+            { "key": "phone", "type": "text", "input": "tel", "label": "至急の連絡先", "value": "" }
+          ]
+        }
+      ]
+    },
+    "call.qa": {
+      "screen": "call.qa",
+      "title": "Q&A",
+      "sub": "お客様が聞きそうな質問と、その答えです。",
+      "sample": true,
+      "actions": [ { "label": "足す", "style": "primary", "open": { "screen": "call.qa.item", "params": { "id": "new" } } } ],
+      "blocks": [
+        { "type": "list", "id": "qa", "counts": { "all": 3 },
+          "search": { "key": "q", "placeholder": "質問・答えの言葉で探す" },
+          "filters": [ { "key": "channel", "label": "使い道", "value": "all", "options": [ { "value": "all", "label": "すべて" }, { "value": "call", "label": "電話" }, { "value": "chat", "label": "チャット" } ] } ],
+          "empty": "Q&A は、まだありません。",
+          "next": "cursor-2",
+          "items": [
+            { "id": "101", "title": "夜や日曜日も電話に出てくれますか", "sub": "はい。営業時間の外も、AI がお受けします。", "meta": "12/15", "badge": { "text": "電話とチャット", "tone": "soft" }, "open": { "screen": "call.qa.item", "params": { "id": "101" } } },
+            { "id": "102", "title": "見積もりは無料ですか", "sub": "はい。お見積もりは無料です。", "badge": { "text": "電話", "tone": "line" }, "open": { "screen": "call.qa.item", "params": { "id": "102" } } },
+            { "id": "103", "title": "対応エリアを教えてください", "sub": "板橋区・足立区を中心に伺います。", "unread": true, "open": { "screen": "call.qa.item", "params": { "id": "103" } },
+              "actions": [ { "label": "消す", "style": "danger", "confirm": { "text": "この Q&A を消します。元に戻せません。" }, "method": "DELETE", "path": "/api/v1/companies/{cid}/app/qa/103" } ] }
+          ],
+          "bulk": [ { "label": "選んだ Q&A を消す", "style": "danger", "confirm": { "text": "選んだ Q&A を消します。" }, "method": "POST", "path": "/api/v1/companies/{cid}/app/qa/bulk-delete" } ]
+        }
+      ]
+    },
+    "call.qa.item": {
+      "screen": "call.qa.item",
+      "title": "Q&A を直す",
+      "sample": false,
+      "actions": [ { "label": "この Q&A を消す", "style": "danger", "confirm": { "title": "消しますか？", "text": "この Q&A を消します。元に戻せません。", "ok": "消す" }, "method": "DELETE", "path": "/api/v1/companies/{cid}/app/qa/101", "then": "back" } ],
+      "blocks": [
+        { "type": "form", "id": "qa", "submit": { "label": "保存する", "method": "PUT", "path": "/api/v1/companies/{cid}/app/qa/101" },
+          "fields": [
+            { "key": "question", "type": "textarea", "label": "質問", "help": "お客様が聞きそうな言い方で。", "required": true, "max": 200, "value": "夜や日曜日も電話に出てくれますか" },
+            { "key": "answer", "type": "textarea", "label": "答え", "required": true, "max": 600, "value": "はい。営業時間の外も、AI がお受けします。" },
+            { "key": "channel", "type": "radio", "label": "使い道", "value": "both", "options": [
+              { "value": "both", "label": "チャットと電話（おすすめ）" }, { "value": "call", "label": "電話だけ" }, { "value": "chat", "label": "チャットだけ" }
+            ]},
+            { "key": "valid_until", "type": "date", "label": "いつまで使うか（任意）", "value": null }
+          ]
+        }
+      ]
+    },
+    "call.voice": {
+      "screen": "call.voice",
+      "title": "声・話し方",
+      "sample": false,
+      "actions": [],
+      "blocks": [
+        { "type": "audio", "title": "聴き比べる", "items": [ { "label": "Luna（ルナ）", "url": "https://larubot.tokyo/static/voice/luna.mp3" }, { "label": "Kai（カイ）", "url": "https://larubot.tokyo/static/voice/kai.mp3" } ] },
+        { "type": "form", "id": "voice", "title": "声を選ぶ", "submit": { "label": "保存（次の通話から）", "method": "PUT", "path": "/api/v1/companies/{cid}/app/screens/call.voice/forms/voice" },
+          "fields": [
+            { "key": "voice", "type": "radio", "label": "声", "value": "luna", "options": [
+              { "value": "luna", "label": "Luna（ルナ）", "help": "女性的な声", "audio": "https://larubot.tokyo/static/voice/luna.mp3" },
+              { "value": "kai", "label": "Kai（カイ）", "help": "男性的な声・日本語の声", "audio": "https://larubot.tokyo/static/voice/kai.mp3" }
+            ]},
+            { "key": "pace", "type": "select", "label": "話す速さ", "value": "normal", "options": [ { "value": "normal", "label": "標準" }, { "value": "slow", "label": "ゆっくり" }, { "value": "fast", "label": "やや速め" } ] }
+          ]
+        }
+      ]
+    },
+    "call.routing": {
+      "screen": "call.routing",
+      "title": "人につなぐ",
+      "sub": "お客様が「担当の方と話したい」と言ったときの、つなぎ先です。",
+      "sample": false,
+      "actions": [],
+      "blocks": [
+        { "type": "form", "id": "routing", "submit": { "label": "保存する", "method": "PUT", "path": "/api/v1/companies/{cid}/app/screens/call.routing/forms/routing" },
+          "fields": [
+            { "key": "enabled", "type": "toggle", "label": "担当者へつなぐ", "value": true },
+            { "key": "main", "type": "group", "label": "つなぐ先", "show_if": { "key": "enabled", "in": ["true"] }, "fields": [
+              { "key": "number", "type": "text", "input": "tel", "label": "つなぐ先の番号", "value": "09000000001" },
+              { "key": "hours_only", "type": "toggle", "label": "決めた時間だけつなぐ", "value": false },
+              { "key": "from", "type": "time", "label": "つなぐ時間の始まり", "value": "09:00", "show_if": { "key": "hours_only", "in": ["true"] } }
+            ]},
+            { "key": "departments", "type": "repeat", "label": "部署", "item_label": "部署", "add_label": "＋ 部署を足す", "max": 8,
+              "fields": [
+                { "key": "name", "type": "text", "label": "部署の名前", "required": true, "max": 20, "value": "" },
+                { "key": "words", "type": "text", "label": "この言葉を言ったら、この部署へ", "help": "読点で区切ります。", "value": "" },
+                { "key": "away", "type": "toggle", "label": "不在", "value": false }
+              ],
+              "value": [ { "name": "営業", "words": "見積、料金", "away": false }, { "name": "工事", "words": "工期、現場", "away": true } ] }
+          ]
+        }
+      ]
+    },
+    "call.onboarding": {
+      "screen": "call.onboarding",
+      "title": "導入",
+      "sample": false,
+      "actions": [],
+      "blocks": [
+        { "type": "stats", "items": [ { "label": "済んだ準備", "value": "2 / 4" }, { "label": "Q&A", "value": "70", "hint": "採用済み" } ] },
+        { "type": "steps", "title": "利用開始までの準備", "items": [
+          { "title": "受付の内容を決める", "done": true },
+          { "title": "声を選ぶ", "text": "標準の声のままでも始められます。", "done": true, "action": { "label": "開く", "open": { "screen": "call.voice" } } },
+          { "title": "つなぐ先を決める", "done": false, "action": { "label": "開く", "open": { "screen": "call.routing" } } },
+          { "title": "番号を用意する", "text": "準備ができたら、受付をオンにします。", "done": false, "action": { "label": "オンにする", "style": "primary", "confirm": { "text": "受付をオンにします。" }, "method": "POST", "path": "/api/v1/companies/{cid}/app/call/enable" } }
+        ]},
+        { "type": "text", "title": "この設定なら", "text": "AI は、お名前・ご用件・折り返し先を伺います。\n料金のお約束はしません。" }
+      ]
+    },
+    "call.bookings": {
+      "screen": "call.bookings",
+      "title": "予約表",
+      "sample": true,
+      "actions": [ { "label": "予約を入れる", "style": "primary", "method": "POST", "path": "/api/v1/companies/{cid}/app/bookings", "input": [
+        { "key": "date", "type": "date", "label": "日", "required": true, "value": "2026-12-18" },
+        { "key": "time", "type": "time", "label": "時刻", "required": true, "value": "10:00" },
+        { "key": "name", "type": "text", "label": "お名前", "required": true, "max": 40, "value": "" }
+      ] } ],
+      "blocks": [
+        { "type": "calendar", "month": "2026-12", "open": { "screen": "call.bookings" }, "days": [
+          { "date": "2026-12-17", "state": "open", "count": 2 }, { "date": "2026-12-18", "state": "open", "count": 0 }, { "date": "2026-12-19", "state": "closed", "label": "休" }
+        ]},
+        { "type": "list", "id": "day", "title": "12/17 の予約", "empty": "予約はありません。", "next": null, "items": [
+          { "id": "b1", "title": "10:00　見本 太郎 様", "sub": "来店のご相談（60分）", "badge": { "text": "確定", "tone": "line" }, "open": { "tel": "09000000002" } },
+          { "id": "b2", "title": "14:00　見本 花子 様", "sub": "オンライン打ち合わせ", "badge": { "text": "変更待ち", "tone": "solid" }, "open": { "native": "call.reception", "id": "sample-1" } }
+        ]}
+      ]
+    },
+    "bot.design": {
+      "screen": "bot.design",
+      "title": "チャットボット設定",
+      "sample": false,
+      "actions": [],
+      "blocks": [
+        { "type": "image", "title": "いまの見た目", "url": "https://larubot.tokyo/static/preview/bot.png", "alt": "チャットの見た目" },
+        { "type": "form", "id": "design", "submit": { "label": "設定を保存する", "method": "PUT", "path": "/api/v1/companies/{cid}/app/screens/bot.design/forms/design" },
+          "fields": [
+            { "key": "bot_name", "type": "text", "label": "ボットの名前", "required": true, "max": 20, "value": "ラルボット" },
+            { "key": "brand", "type": "color", "label": "色", "value": "#0369A1" },
+            { "key": "icon", "type": "image", "label": "アイコン", "file_id": null, "url": null, "accept": "image/png,image/jpeg", "max_mb": 2 },
+            { "key": "welcome", "type": "richtext", "label": "はじめの挨拶", "max": 2000, "value": "<p>こんにちは。<strong>ご用件</strong>をどうぞ。</p>" },
+            { "key": "site_url", "type": "text", "input": "url", "label": "サイトの URL", "value": "https://example.com" },
+            { "key": "notify_email", "type": "text", "input": "email", "label": "知らせるメール", "value": "" },
+            { "key": "open_at", "type": "datetime", "label": "公開する日時（任意）", "value": null }
+          ]
+        }
+      ]
+    },
+    "bot.embed": {
+      "screen": "bot.embed",
+      "title": "設置",
+      "sample": false,
+      "actions": [ { "label": "Google カレンダーをつなぐ", "open": { "web": "/in-app/connect/google-calendar?cid={cid}" } } ],
+      "blocks": [
+        { "type": "text", "text": "下のコードを、ホームページの </body> の直前に貼ります。" },
+        { "type": "copy", "label": "設置コード", "text": "<script src=\"https://larubot.tokyo/embed.js\" data-id=\"abc\"></script>", "help": "WordPress でも使えます。" },
+        { "type": "note", "tone": "warn", "text": "上のプランで、設置の代行を頼めます。", "action": { "label": "プランを見る", "open": { "plans": "bot" } } }
+      ]
+    },
+    "seo.rank": {
+      "screen": "seo.rank",
+      "title": "順位トラッカー",
+      "sample": true,
+      "actions": [],
+      "blocks": [
+        { "type": "chart", "title": "検索からのクリック", "kind": "line", "unit": "回", "labels": ["12/11", "12/12", "12/13", "12/14", "12/15", "12/16", "12/17"], "series": [ { "label": "クリック", "values": [12, 18, 15, 22, 30, 28, 35] } ] },
+        { "type": "chart", "title": "記事の数", "kind": "bar", "labels": ["10月", "11月", "12月"], "series": [ { "label": "公開", "values": [3, 5, 2] }, { "label": "下書き", "values": [1, 0, 4] } ] },
+        { "type": "list", "id": "keywords", "title": "キーワード", "next": null, "items": [
+          { "id": "k1", "title": "外壁塗装 板橋区", "meta": "3 位", "sub": "先週 5 位", "open": { "native": "seo.article", "id": "sample-a1" } },
+          { "id": "k2", "title": "リフォーム 相場", "meta": "12 位", "sub": "先週 15 位" }
+        ]},
+        { "type": "talk", "title": "AI からの提案", "messages": [ { "who": "ai", "text": "「外壁塗装 板橋区」は、あと少しで 1 位です。記事の見出しを直すと良さそうです。", "at": "2026-12-17T00:10:00Z" } ] },
+        { "type": "html", "title": "改善のヒント", "html": "<h3>見出しを直す</h3><p>結論を先に書きます。<script>alert(1)</script></p>" }
+      ]
+    },
+    "account.team": {
+      "screen": "account.team",
+      "title": "チーム",
+      "sample": false,
+      "actions": [ { "label": "招待する", "style": "primary", "method": "POST", "path": "/api/v1/companies/{cid}/app/team/invitations", "input": [
+        { "key": "email", "type": "text", "input": "email", "label": "メールアドレス", "required": true, "value": "" },
+        { "key": "role", "type": "select", "label": "役割", "required": true, "value": "member", "options": [ { "value": "admin", "label": "管理者" }, { "value": "member", "label": "メンバー" }, { "value": "readonly", "label": "閲覧のみ" } ] }
+      ] } ],
+      "blocks": [
+        { "type": "list", "id": "members", "title": "チームメンバー", "next": null, "items": [
+          { "id": "u1", "title": "見本 太郎", "sub": "管理者", "badge": { "text": "あなた", "tone": "line" } },
+          { "id": "u2", "title": "見本 花子", "sub": "メンバー", "actions": [
+            { "label": "役割を変える", "method": "PATCH", "path": "/api/v1/companies/{cid}/app/team/members/u2", "input": [
+              { "key": "role", "type": "select", "label": "役割", "value": "member", "options": [ { "value": "admin", "label": "管理者" }, { "value": "member", "label": "メンバー" }, { "value": "readonly", "label": "閲覧のみ" } ] } ] },
+            { "label": "チームから外す", "style": "danger", "confirm": { "text": "見本 花子 さんを、チームから外します。" }, "method": "DELETE", "path": "/api/v1/companies/{cid}/app/team/members/u2" }
+          ] }
+        ]}
+      ]
+    }
+  },
+  "errors": {
+    "invalid": { "status": 400, "body": { "error": "invalid_request", "error_description": "入力を確かめてください。", "fields": { "greeting": "200 字までです", "departments.0.name": "入れてください" } } },
+    "forbidden": { "status": 403, "body": { "error": "forbidden", "error_description": "この画面は、管理者だけが使えます。" } },
+    "not_found": { "status": 404, "body": { "error": "not_found", "error_description": "見つかりません" } }
+  }
+}

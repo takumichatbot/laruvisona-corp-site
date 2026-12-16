@@ -1,0 +1,655 @@
+/*
+  画面の記述（larubot.tokyo が JSON で出す、設定・一覧・道具の画面の中身）を読む。2026-12-17
+  決まりだけを持つ（通信は外から渡す。画面の組み立ては src/screens-view.ts）。
+
+  ・形は、LARU HP 側から larubot 側へ出した 003（「全部そろえてから審査へ」）の 3 章。
+    larubot の答えの例が届いたら、tests/fixtures に入れて、ここの読み取りだけを合わせる
+  ・知らない種類のブロック・項目は、読まずに捨てる（画面を壊さない）。足りない項目は、無いものとして扱う
+  ・呼んでよい口は、いまの会社の /api/v1/companies/{cid}/app/ の下だけ。ほかの道が書いてあっても呼ばない（押せるものを出さない）
+  ・ブラウザで開く先は /in-app/ の下だけ。電話は、かけられる形の番号だけ。音・絵は https だけ
+  ・保存のときは、その入力のまとまり（form）の「出している・変えられる」項目だけを送る。
+    アプリが知らない項目・出していない項目は送らない（larubot は、送られなかった項目を変えない）
+  ・secret（トークンなど）は、larubot が値を返さない。入れたときだけ送る
+  ・文言は larubot が決める（管理画面と同じ言葉）。ここでは作らない
+*/
+import { LaruAuthError, type HttpMethod, type HttpResult } from './laru-auth-core';
+import type { DataFail, DataResult } from './laru-data';
+
+export type Method = HttpMethod;
+export type ScreenRequest = (method: Method, path: string, json?: Record<string, unknown>) => Promise<HttpResult>;
+
+export type Tone = 'info' | 'warn' | 'ok';
+export type PlanService = 'call' | 'bot' | 'seo' | 'hp';
+export type NativeTarget = 'call.reception' | 'chat.conversation' | 'seo.article';
+/** 行き先 */
+export type Ref =
+  | { kind: 'screen'; screen: string; params: Record<string, string> }
+  | { kind: 'native'; target: NativeTarget; id: string }
+  | { kind: 'tel'; number: string }
+  | { kind: 'plans'; service: PlanService }
+  | { kind: 'web'; path: string };
+
+/** 入力の値。group は中の項目の値のまとまり、repeat はまとまりの並び */
+export type Value = string | number | boolean | null | string[] | { [key: string]: Value } | Array<{ [key: string]: Value }>;
+export type Values = { [key: string]: Value };
+
+export type Option = { value: string; label: string; help: string | null; audio: string | null };
+type FieldBase = {
+  key: string; label: string; help: string | null; required: boolean; readonly: boolean;
+  /** ほかの項目（同じまとまりの中）が、その値のときだけ出す */
+  showIf: { key: string; in: string[] } | null;
+};
+export type Field = FieldBase & (
+  | { type: 'text'; value: string; max: number | null; placeholder: string | null; input: 'text' | 'tel' | 'email' | 'url' }
+  | { type: 'textarea'; value: string; max: number | null; placeholder: string | null; lines: boolean; maxLines: number | null; suggest: Array<{ label: string; value: string }> }
+  | { type: 'number'; value: number | null; min: number | null; max: number | null; step: number | null; unit: string | null }
+  | { type: 'toggle'; value: boolean }
+  | { type: 'select' | 'radio'; value: string | null; options: Option[] }
+  | { type: 'multi'; value: string[]; options: Option[] }
+  | { type: 'time' | 'date' | 'datetime'; value: string | null; min: string | null; max: string | null }
+  | { type: 'color'; value: string | null }
+  | { type: 'secret'; set: boolean; placeholder: string | null }
+  | { type: 'image' | 'file'; fileId: string | null; url: string | null; accept: string | null; maxMb: number | null }
+  | { type: 'richtext'; value: string; max: number | null }
+  | { type: 'group'; fields: Field[] }
+  | { type: 'repeat'; fields: Field[]; items: Values[]; itemLabel: string | null; addLabel: string | null; min: number; max: number | null }
+);
+
+export type Action = {
+  id: string | null; label: string; style: 'primary' | 'secondary' | 'danger';
+  confirm: { title: string | null; text: string; ok: string | null } | null;
+  /** 呼ぶ口（無ければ、行き先を開くだけ） */
+  call: { method: Method; path: string; body: Record<string, unknown> } | null;
+  /** 押したときに聞く項目 */
+  input: Field[];
+  open: Ref | null;
+  then: 'reload' | 'back';
+};
+
+export type Row = {
+  id: string; title: string; sub: string | null; meta: string | null;
+  badge: { text: string; tone: 'solid' | 'soft' | 'line' } | null;
+  unread: boolean; open: Ref | null; actions: Action[];
+};
+export type Filter = { key: string; label: string | null; options: Array<{ value: string; label: string }>; value: string };
+export type KvKind = 'text' | 'tel' | 'email' | 'url' | 'date' | 'datetime' | 'badge';
+export type TalkMessage = { who: 'them' | 'ai' | 'staff'; text: string; at: string | null; by: string | null; image: string | null };
+
+type BlockBase = { title: string | null };
+export type Block = BlockBase & (
+  | { type: 'note'; tone: Tone; text: string; action: Action | null }
+  | { type: 'stats'; items: Array<{ label: string; value: string; hint: string | null }> }
+  | { type: 'kv'; rows: Array<{ label: string; value: string; kind: KvKind }> }
+  | { type: 'form'; id: string; help: string | null; fields: Field[]; submit: { label: string; method: Method; path: string } | null }
+  | { type: 'list'; id: string; items: Row[]; next: string | null; counts: Record<string, number>; filters: Filter[];
+      search: { key: string; placeholder: string | null; value: string } | null; empty: string | null; add: Action | null; bulk: Action[] }
+  | { type: 'text'; text: string }
+  | { type: 'html'; html: string }
+  | { type: 'talk'; messages: TalkMessage[] }
+  | { type: 'copy'; label: string | null; text: string; help: string | null }
+  | { type: 'audio'; items: Array<{ label: string; url: string }> }
+  | { type: 'chart'; kind: 'bar' | 'line'; labels: string[]; series: Array<{ label: string; values: number[] }>; unit: string | null }
+  | { type: 'steps'; items: Array<{ title: string; text: string | null; done: boolean; action: Action | null }> }
+  | { type: 'calendar'; month: string; days: Array<{ date: string; state: string | null; count: number | null; label: string | null }>; open: Ref | null }
+  | { type: 'image'; url: string; alt: string }
+);
+export type BlockOf<T extends Block['type']> = Extract<Block, { type: T }>;
+export type FieldOf<T extends Field['type']> = Extract<Field, { type: T }>;
+
+export type Screen = { screen: string; title: string; sub: string | null; sample: boolean; blocks: Block[]; actions: Action[] };
+export type MenuService = 'call' | 'bot' | 'seo' | 'account';
+export type MenuItem = { screen: string; title: string; sub: string | null; badge: number | null; locked: { reason: string } | null };
+export type Menu = { sampleCompany: boolean; services: Array<{ service: MenuService; groups: Array<{ title: string | null; items: MenuItem[] }> }> };
+/** 保存・実行の答え */
+export type Done = { message: string | null; screen: Screen | null; open: Ref | null };
+/** 入力がだめだったとき（項目ごとの文） */
+export type FormFail = DataFail & { fields?: Record<string, string> };
+export type RunResult = { ok: true; value: Done } | FormFail;
+
+/* ── 読み取りの小さな道具 ── */
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null);
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown, max = 500): string | null => {
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  return s ? s.slice(0, max) : null;
+};
+/** 入力の値としての文字（前後の空白も、空も、そのまま） */
+const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const count = (v: unknown): number | null => { const n = num(v); return n !== null && n >= 0 ? Math.floor(n) : null; };
+const iso = (v: unknown): string | null => {
+  const s = str(v, 40);
+  if (!s) return null;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+const httpsUrl = (v: unknown): string | null => {
+  const s = str(v, 1000);
+  if (!s) return null;
+  try { const u = new URL(s); return u.protocol === 'https:' ? u.toString() : null; } catch { return null; }
+};
+/** 年月（2026-12）・年月日（2026-12-17）。形の違うもの・無い月日は読まない */
+const ymOf = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v.trim()) ? v.trim() : null);
+const ymdOf = (v: unknown): string | null => {
+  if (typeof v !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v.trim())) return null;
+  const s = v.trim();
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : null;
+};
+const oneOf = <T extends string>(v: unknown, list: readonly T[], fallback: T): T => (list.includes(v as T) ? (v as T) : fallback);
+const KEY = /^[A-Za-z0-9_.-]{1,60}$/;
+const SCREEN = /^[A-Za-z0-9_.-]{1,80}$/;
+const ID_MAX = 300;
+const TEXT_MAX = 20_000;
+
+const METHODS: readonly Method[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+/** 呼んでよい道：いまの会社の app の下だけ（別の会社・別の口・上へ戻る形は呼ばない） */
+export function appPath(cid: string, v: unknown): string | null {
+  const s = str(v, 600);
+  if (!s || !cid) return null;
+  const base = `/api/v1/companies/${encodeURIComponent(cid)}/app/`;
+  if (!s.startsWith(base)) return null;
+  const [path, ...rest] = s.split('?');
+  const tail = path.slice(base.length);
+  if (!tail || !/^[A-Za-z0-9._~%/-]+$/.test(tail) || tail.includes('..') || tail.includes('//') || /%2e|%2f|%5c/i.test(tail)) return null;
+  if (rest.length > 1) return null;
+  if (rest.length === 1 && !/^[A-Za-z0-9._~%=&+,:-]*$/.test(rest[0])) return null;
+  return s;
+}
+/** かけられる形の番号だけ */
+const dialable = (v: unknown): string | null => {
+  const digits = (str(v, 40) ?? '').replace(/[^\d+]/g, '');
+  return /^\+?\d{9,15}$/.test(digits) ? digits : null;
+};
+
+/* ── 行き先・押せるもの ── */
+const NATIVE: readonly NativeTarget[] = ['call.reception', 'chat.conversation', 'seo.article'];
+const PLAN_SERVICES: readonly PlanService[] = ['call', 'bot', 'seo', 'hp'];
+export function parseRef(v: unknown): Ref | null {
+  const o = obj(v);
+  if (!o) return null;
+  if (typeof o.screen === 'string') {
+    if (!SCREEN.test(o.screen)) return null;
+    const params: Record<string, string> = {};
+    const p = obj(o.params);
+    if (p) for (const [k, val] of Object.entries(p).slice(0, 20)) { const s = str(val, ID_MAX); if (KEY.test(k) && s !== null) params[k] = s; }
+    return { kind: 'screen', screen: o.screen, params };
+  }
+  if (typeof o.native === 'string') {
+    const id = str(o.id, ID_MAX);
+    return NATIVE.includes(o.native as NativeTarget) && id ? { kind: 'native', target: o.native as NativeTarget, id } : null;
+  }
+  if (o.tel !== undefined) { const n = dialable(o.tel); return n ? { kind: 'tel', number: n } : null; }
+  if (typeof o.plans === 'string') return PLAN_SERVICES.includes(o.plans as PlanService) ? { kind: 'plans', service: o.plans as PlanService } : null;
+  if (typeof o.web === 'string') {
+    const s = o.web.trim();
+    return /^\/in-app\/[A-Za-z0-9._~%/-]+(\?[A-Za-z0-9._~%=&+,:-]*)?$/.test(s) && !s.includes('..') && !s.includes('//') ? { kind: 'web', path: s.slice(0, 400) } : null;
+  }
+  return null;
+}
+
+export function parseAction(cid: string, v: unknown): Action | null {
+  const o = obj(v);
+  const label = o ? str(o.label, 40) : null;
+  if (!o || !label) return null;
+  const open = parseRef(o.open);
+  let call: Action['call'] = null;
+  if (o.path !== undefined || o.method !== undefined) {
+    const path = appPath(cid, o.path);
+    const method = String(o.method ?? 'POST').toUpperCase() as Method;
+    if (!path || !METHODS.includes(method) || method === 'GET') return null;   // 呼べない口が書いてあるものは、出さない
+    call = { method, path, body: obj(o.body) ?? {} };
+  }
+  if (!call && !open) return null;
+  const c = obj(o.confirm);
+  const confirmText = c ? str(c.text, 300) : typeof o.confirm === 'string' ? str(o.confirm, 300) : null;
+  return {
+    id: str(o.id, 60), label,
+    style: oneOf(o.style, ['primary', 'secondary', 'danger'] as const, 'secondary'),
+    confirm: confirmText ? { title: c ? str(c.title, 60) : null, text: confirmText, ok: c ? str(c.ok, 20) : null } : null,
+    call,
+    input: call ? parseFields(arr(o.input), 0).slice(0, 12) : [],
+    open,
+    then: o.then === 'back' ? 'back' : 'reload',
+  };
+}
+const actions = (cid: string, v: unknown, max: number): Action[] => arr(v).flatMap((x) => { const a = parseAction(cid, x); return a ? [a] : []; }).slice(0, max);
+
+/* ── 入力の項目 ── */
+function parseOptions(v: unknown): Option[] {
+  return arr(v).flatMap((x) => {
+    const o = obj(x);
+    // 選ぶ値は、文字か数（空の文字も「選ばない」として使える）
+    const value = o ? (typeof o.value === 'string' ? o.value.slice(0, 200) : typeof o.value === 'number' || typeof o.value === 'boolean' ? String(o.value) : null) : null;
+    const label = o ? str(o.label, 120) : null;
+    return o && value !== null && label ? [{ value, label, help: str(o.help, 300), audio: httpsUrl(o.audio) }] : [];
+  }).slice(0, 300);
+}
+const optValue = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, 200) : typeof v === 'number' || typeof v === 'boolean' ? String(v) : null);
+
+const FIELD_TYPES = ['text', 'textarea', 'number', 'toggle', 'select', 'radio', 'multi', 'time', 'date', 'datetime', 'color', 'secret', 'image', 'file', 'richtext', 'group', 'repeat'] as const;
+const MAX_DEPTH = 3;
+export function parseField(v: unknown, depth = 0): Field | null {
+  const o = obj(v);
+  if (!o || typeof o.key !== 'string' || !KEY.test(o.key)) return null;
+  const type = String(o.type ?? '') as Field['type'];
+  if (!(FIELD_TYPES as readonly string[]).includes(type)) return null;
+  const si = obj(o.show_if);
+  const showIn = si ? arr(si.in).flatMap((x) => { const s = optValue(x); return s !== null ? [s] : []; }).slice(0, 50) : [];
+  const base: FieldBase = {
+    key: o.key,
+    label: str(o.label, 160) ?? '',
+    help: str(o.help, 600),
+    required: o.required === true,
+    readonly: o.readonly === true,
+    showIf: si && typeof si.key === 'string' && KEY.test(si.key) && showIn.length ? { key: si.key, in: showIn } : null,
+  };
+  const max = count(o.max);
+  switch (type) {
+    case 'text':
+      return { ...base, type, value: text(o.value, 2000), max, placeholder: str(o.placeholder, 120), input: oneOf(o.input, ['text', 'tel', 'email', 'url'] as const, 'text') };
+    case 'textarea':
+      return { ...base, type, value: text(o.value, TEXT_MAX), max, placeholder: str(o.placeholder, 200), lines: o.lines === true, maxLines: count(o.max_lines),
+        suggest: arr(o.suggest).flatMap((x) => { const s = obj(x); const label = s ? str(s.label, 60) : null; const value = s ? str(s.value, 200) : null; return label && value ? [{ label, value }] : []; }).slice(0, 30) };
+    case 'number':
+      return { ...base, type, value: num(o.value), min: num(o.min), max: num(o.max), step: num(o.step), unit: str(o.unit, 12) };
+    case 'toggle':
+      return { ...base, type, value: o.value === true };
+    case 'select':
+    case 'radio': {
+      const options = parseOptions(o.options);
+      const value = optValue(o.value);
+      return { ...base, type, options, value: value !== null && options.some((x) => x.value === value) ? value : null };
+    }
+    case 'multi': {
+      const options = parseOptions(o.options);
+      const picked = arr(o.value).flatMap((x) => { const s = optValue(x); return s !== null && options.some((y) => y.value === s) ? [s] : []; });
+      return { ...base, type, options, value: Array.from(new Set(picked)) };
+    }
+    case 'time':
+    case 'date':
+    case 'datetime':
+      return { ...base, type, value: str(o.value, 40), min: str(o.min, 40), max: str(o.max, 40) };
+    case 'color': {
+      const c = str(o.value, 9);
+      return { ...base, type, value: c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : null };
+    }
+    case 'secret':
+      return { ...base, type, set: o.set === true, placeholder: str(o.placeholder, 120) };
+    case 'image':
+    case 'file':
+      return { ...base, type, fileId: str(first(o, 'file_id', 'value'), ID_MAX), url: httpsUrl(o.url), accept: str(o.accept, 120), maxMb: num(o.max_mb) };
+    case 'richtext':
+      return { ...base, type, value: text(o.value, 400_000), max };
+    case 'group':
+      if (depth >= MAX_DEPTH) return null;
+      return { ...base, type, fields: parseFields(arr(o.fields), depth + 1) };
+    case 'repeat': {
+      if (depth >= MAX_DEPTH) return null;
+      const fields = parseFields(arr(o.fields), depth + 1);
+      if (!fields.length) return null;
+      const items = arr(o.value).flatMap((x) => { const it = obj(x); return it ? [fillValues(fields, it)] : []; }).slice(0, 200);
+      return { ...base, type, fields, items, itemLabel: str(o.item_label, 40), addLabel: str(o.add_label, 40), min: count(o.min) ?? 0, max: count(o.max) };
+    }
+    default:
+      return null;
+  }
+}
+const first = (o: Obj, ...keys: string[]): unknown => { for (const k of keys) if (o[k] !== undefined && o[k] !== null) return o[k]; return undefined; };
+function parseFields(list: unknown[], depth: number): Field[] {
+  const seen = new Set<string>();
+  return list.flatMap((x) => {
+    const f = parseField(x, depth);
+    if (!f || seen.has(f.key)) return [];
+    seen.add(f.key);
+    return [f];
+  }).slice(0, 240);
+}
+
+/* ── 入力の値（画面が持つ形）── */
+/** その項目の、はじめの値 */
+export function valueOf(f: Field): Value {
+  switch (f.type) {
+    case 'secret': return '';
+    case 'image':
+    case 'file': return f.fileId;
+    case 'group': return initialValues(f.fields);
+    case 'repeat': return f.items.map((it) => ({ ...it }));
+    case 'multi': return [...f.value];
+    default: return f.value;
+  }
+}
+export function initialValues(fields: Field[]): Values {
+  const out: Values = {};
+  for (const f of fields) out[f.key] = valueOf(f);
+  return out;
+}
+/** くり返しの 1 件ぶん：ひな形（fields）の形に、届いた値を当てはめる（知らない値・形の違う値は、ひな形の値にする） */
+function fillValues(fields: Field[], got: Obj): Values {
+  const out: Values = {};
+  for (const f of fields) out[f.key] = coerce(f, got[f.key]);
+  return out;
+}
+function coerce(f: Field, v: unknown): Value {
+  if (v === undefined) return valueOf(f);
+  switch (f.type) {
+    case 'text': return text(v, 2000);
+    case 'textarea': return text(v, TEXT_MAX);
+    case 'richtext': return text(v, 400_000);
+    case 'number': return num(v);
+    case 'toggle': return v === true;
+    case 'select':
+    case 'radio': { const s = optValue(v); return s !== null && f.options.some((x) => x.value === s) ? s : null; }
+    case 'multi': return Array.from(new Set(arr(v).flatMap((x) => { const s = optValue(x); return s !== null && f.options.some((y) => y.value === s) ? [s] : []; })));
+    case 'time':
+    case 'date':
+    case 'datetime': return str(v, 40);
+    case 'color': { const c = str(v, 9); return c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : null; }
+    case 'secret': return '';
+    case 'image':
+    case 'file': return str(v, ID_MAX);
+    case 'group': { const g = obj(v); return g ? fillValues(f.fields, g) : initialValues(f.fields); }
+    case 'repeat': return arr(v).flatMap((x) => { const it = obj(x); return it ? [fillValues(f.fields, it)] : []; }).slice(0, 200);
+    default: return null;
+  }
+}
+/** くり返しに 1 件足すときの、空の 1 件 */
+export function blankItem(f: FieldOf<'repeat'>): Values {
+  return initialValues(f.fields);
+}
+
+/** その項目を、いま出すか（show_if：同じまとまりの、ほかの項目の値で決まる） */
+export function isShown(f: Field, scope: Values): boolean {
+  if (!f.showIf) return true;
+  const v = scope[f.showIf.key];
+  const want = f.showIf.in;
+  if (Array.isArray(v)) return v.some((x) => typeof x === 'string' && want.includes(x));
+  if (typeof v === 'boolean') return want.includes(String(v));
+  if (typeof v === 'number') return want.includes(String(v));
+  return typeof v === 'string' ? want.includes(v) : want.includes('');
+}
+
+const isEmpty = (f: Field, v: Value): boolean => {
+  if (v === null || v === undefined) return true;
+  if (typeof v === 'string') return v.trim() === '';
+  if (Array.isArray(v)) return v.length === 0;
+  if (f.type === 'toggle') return false;
+  return false;
+};
+/** 行の数（空の行は数えない） */
+export const lineCount = (s: string) => s.split('\n').filter((x) => x.trim()).length;
+
+/**
+ * 送る前の確かめ（入れ忘れ・長さ・数の範囲）。くわしい確かめは larubot が行い、だめなら項目ごとの文を返す。
+ * 鍵は「key」「group.key」「repeat.0.key」の形（画面は、その項目の下に出す）
+ */
+export function validate(fields: Field[], values: Values, prefix = ''): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const f of fields) {
+    if (f.readonly || !isShown(f, values)) continue;
+    const path = prefix + f.key;
+    const v = values[f.key] ?? null;
+    if (f.type === 'group') { Object.assign(errors, validate(f.fields, (obj(v) as Values | null) ?? {}, `${path}.`)); continue; }
+    if (f.type === 'repeat') {
+      const items = Array.isArray(v) ? (v as Values[]) : [];
+      if (items.length < f.min) errors[path] = `${f.min} 件以上、入れてください。`;
+      else if (f.max !== null && items.length > f.max) errors[path] = `${f.max} 件までです。`;
+      items.forEach((it, i) => Object.assign(errors, validate(f.fields, obj(it) ? it : {}, `${path}.${i}.`)));
+      continue;
+    }
+    if (f.type === 'secret') { if (f.required && !f.set && isEmpty(f, v)) errors[path] = '入れてください。'; continue; }
+    if (f.required && isEmpty(f, v)) { errors[path] = f.type === 'select' || f.type === 'radio' || f.type === 'multi' ? '選んでください。' : '入れてください。'; continue; }
+    if ((f.type === 'text' || f.type === 'textarea' || f.type === 'richtext') && typeof v === 'string') {
+      if (f.max !== null && Array.from(v).length > f.max) errors[path] = `${f.max} 字までです。`;
+      else if (f.type === 'textarea' && f.maxLines !== null && lineCount(v) > f.maxLines) errors[path] = `${f.maxLines} 行までです。`;
+      else if (f.type === 'text' && v.trim() && f.input === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) errors[path] = 'メールアドレスの形で入れてください。';
+      else if (f.type === 'text' && v.trim() && f.input === 'url' && !/^https?:\/\/\S+$/i.test(v.trim())) errors[path] = 'https:// から始まる URL を入れてください。';
+    }
+    if (f.type === 'number' && typeof v === 'number') {
+      if (f.min !== null && v < f.min) errors[path] = `${f.min} 以上で入れてください。`;
+      else if (f.max !== null && v > f.max) errors[path] = `${f.max} 以下で入れてください。`;
+    }
+  }
+  return errors;
+}
+
+/**
+ * 送る値：出している・変えられる項目だけ。secret は、入れたときだけ。
+ * 出していない項目（show_if で隠れている）と、読むだけの項目は送らない（larubot は、送られなかった項目を変えない）
+ */
+export function bodyOf(fields: Field[], values: Values): Values {
+  const out: Values = {};
+  for (const f of fields) {
+    if (f.readonly || !isShown(f, values)) continue;
+    const v = values[f.key] ?? null;
+    if (f.type === 'secret') { if (typeof v === 'string' && v !== '') out[f.key] = v; continue; }
+    if (f.type === 'group') { out[f.key] = bodyOf(f.fields, (obj(v) as Values | null) ?? {}); continue; }
+    if (f.type === 'repeat') { out[f.key] = (Array.isArray(v) ? (v as Values[]) : []).map((it) => bodyOf(f.fields, obj(it) ? it : {})); continue; }
+    if (f.type === 'text' && typeof v === 'string') { out[f.key] = v.trim(); continue; }
+    out[f.key] = v;
+  }
+  return out;
+}
+
+/** 変えたか（はじめの値と比べる。項目の並びが同じなら、文字にして比べられる） */
+export function isDirty(fields: Field[], values: Values): boolean {
+  return JSON.stringify(bodyOf(fields, initialValues(fields))) !== JSON.stringify(bodyOf(fields, values));
+}
+
+/* ── ブロック ── */
+const TALK: Record<string, TalkMessage['who']> = { visitor: 'them', caller: 'them', customer: 'them', user: 'them', them: 'them', ai: 'ai', assistant: 'ai', bot: 'ai', staff: 'staff', agent: 'staff', operator: 'staff' };
+function parseRow(cid: string, v: unknown): Row | null {
+  const o = obj(v);
+  const id = o ? str(o.id, ID_MAX) : null;
+  const title = o ? str(o.title, 200) : null;
+  if (!o || !id || !title) return null;
+  const b = obj(o.badge);
+  const badgeText = b ? str(b.text, 24) : null;
+  return {
+    id, title,
+    sub: str(o.sub, 300),
+    meta: str(o.meta, 40),
+    badge: badgeText ? { text: badgeText, tone: oneOf(b?.tone, ['solid', 'soft', 'line'] as const, 'soft') } : null,
+    unread: o.unread === true,
+    open: parseRef(o.open),
+    actions: actions(cid, o.actions, 6),
+  };
+}
+
+export function parseBlock(cid: string, v: unknown): Block | null {
+  const o = obj(v);
+  if (!o) return null;
+  const title = str(o.title, 80);
+  switch (String(o.type ?? '')) {
+    case 'note': {
+      const t = str(o.text, 1200);
+      return t ? { type: 'note', title, tone: oneOf(o.tone, ['info', 'warn', 'ok'] as const, 'info'), text: t, action: parseAction(cid, o.action) } : null;
+    }
+    case 'stats': {
+      const items = arr(o.items).flatMap((x) => { const s = obj(x); const label = s ? str(s.label, 30) : null; const value = s ? str(s.value, 20) : null; return s && label && value !== null ? [{ label, value, hint: str(s.hint, 60) }] : []; }).slice(0, 8);
+      return items.length ? { type: 'stats', title, items } : null;
+    }
+    case 'kv': {
+      const rows = arr(o.rows).flatMap((x) => { const r = obj(x); const label = r ? str(r.label, 60) : null; const value = r ? str(r.value, 1200) : null; return r && label && value ? [{ label, value, kind: oneOf(r.kind, ['text', 'tel', 'email', 'url', 'date', 'datetime', 'badge'] as const, 'text') }] : []; }).slice(0, 60);
+      return rows.length ? { type: 'kv', title, rows } : null;
+    }
+    case 'form': {
+      const id = str(o.id, 60);
+      const fields = parseFields(arr(o.fields), 0);
+      if (!id || !fields.length) return null;
+      const s = obj(o.submit);
+      const path = s ? appPath(cid, s.path) : null;
+      const method = String(s?.method ?? 'PUT').toUpperCase() as Method;
+      const submit = s && path && METHODS.includes(method) && method !== 'GET' ? { label: str(s.label, 30) ?? '保存する', method, path } : null;
+      return { type: 'form', title, id, help: str(o.help, 600), fields, submit };
+    }
+    case 'list': {
+      const id = str(o.id, 60);
+      if (!id || !Array.isArray(o.items)) return null;
+      const counts: Record<string, number> = {};
+      const c = obj(o.counts);
+      if (c) for (const [k, n] of Object.entries(c)) { const x = count(n); if (x !== null && /^[a-z_]{1,30}$/.test(k)) counts[k] = x; }
+      const filters = arr(o.filters).flatMap((x) => {
+        const f = obj(x);
+        if (!f || typeof f.key !== 'string' || !KEY.test(f.key)) return [];
+        const options = arr(f.options).flatMap((y) => { const p = obj(y); const value = p ? optValue(p.value) : null; const label = p ? str(p.label, 30) : null; return value !== null && label ? [{ value, label }] : []; }).slice(0, 12);
+        if (options.length < 2) return [];
+        const value = optValue(f.value);
+        return [{ key: f.key, label: str(f.label, 30), options, value: value !== null && options.some((p) => p.value === value) ? value : options[0].value }];
+      }).slice(0, 3);
+      const se = obj(o.search);
+      return {
+        type: 'list', title, id,
+        items: o.items.flatMap((x) => { const r = parseRow(cid, x); return r ? [r] : []; }).slice(0, 100),
+        next: str(o.next, 2000),
+        counts, filters,
+        search: se && typeof se.key === 'string' && KEY.test(se.key) ? { key: se.key, placeholder: str(se.placeholder, 60), value: text(se.value, 100) } : null,
+        empty: str(o.empty, 200),
+        add: parseAction(cid, o.add),
+        bulk: actions(cid, o.bulk, 4).filter((a) => a.call !== null),
+      };
+    }
+    case 'text': { const t = str(o.text, 6000); return t ? { type: 'text', title, text: t } : null; }
+    case 'html': return typeof o.html === 'string' && o.html.trim() ? { type: 'html', title, html: o.html.slice(0, 400_000) } : null;
+    case 'talk': {
+      const messages = arr(o.messages).flatMap((x) => { const m = obj(x); const t = m ? str(m.text, 4000) : null; return m && t ? [{ who: TALK[String(m.who ?? '').toLowerCase()] ?? 'them', text: t, at: iso(m.at), by: str(m.by, 60), image: httpsUrl(m.image) }] : []; }).slice(-500);
+      return messages.length ? { type: 'talk', title, messages } : null;
+    }
+    case 'copy': { const t = typeof o.text === 'string' && o.text.trim() ? o.text.slice(0, 8000) : null; return t ? { type: 'copy', title, label: str(o.label, 60), text: t, help: str(o.help, 400) } : null; }
+    case 'audio': {
+      const items = arr(o.items).flatMap((x) => { const a = obj(x); const label = a ? str(a.label, 60) : null; const url = a ? httpsUrl(a.url) : null; return label && url ? [{ label, url }] : []; }).slice(0, 30);
+      return items.length ? { type: 'audio', title, items } : null;
+    }
+    case 'chart': {
+      const labels = arr(o.labels).map((x) => str(x, 20) ?? '').slice(0, 60);
+      const series = arr(o.series).flatMap((x) => {
+        const s = obj(x);
+        const values = s ? arr(s.values).map((n) => num(n) ?? 0).slice(0, labels.length) : [];
+        return s && values.length === labels.length && labels.length ? [{ label: str(s.label, 30) ?? '', values }] : [];
+      }).slice(0, 4);
+      return series.length ? { type: 'chart', title, kind: o.kind === 'line' ? 'line' : 'bar', labels, series, unit: str(o.unit, 10) } : null;
+    }
+    case 'steps': {
+      const items = arr(o.items).flatMap((x) => { const s = obj(x); const t = s ? str(s.title, 80) : null; return s && t ? [{ title: t, text: str(s.text, 400), done: s.done === true, action: parseAction(cid, s.action) }] : []; }).slice(0, 30);
+      return items.length ? { type: 'steps', title, items } : null;
+    }
+    case 'calendar': {
+      const month = ymOf(o.month);
+      if (!month) return null;
+      const days = arr(o.days).flatMap((x) => { const d = obj(x); const date = d ? ymdOf(d.date) : null; return d && date ? [{ date, state: str(d.state, 12), count: count(d.count), label: str(d.label, 12) }] : []; }).slice(0, 62);
+      return { type: 'calendar', title, month, days, open: parseRef(o.open) };
+    }
+    case 'image': { const url = httpsUrl(o.url); return url ? { type: 'image', title, url, alt: str(o.alt, 120) ?? '' } : null; }
+    default:
+      return null;
+  }
+}
+
+export function parseScreen(cid: string, v: unknown): Screen | null {
+  const o = obj(v);
+  const title = o ? str(o.title, 60) : null;
+  if (!o || !title || !Array.isArray(o.blocks)) return null;
+  const seen = new Set<string>();
+  const blocks = o.blocks.flatMap((x) => {
+    const b = parseBlock(cid, x);
+    if (!b) return [];
+    // 入力のまとまり・一覧の名前（id）は、画面の中で 1 つだけ
+    if (b.type === 'form' || b.type === 'list') { if (seen.has(`${b.type}:${b.id}`)) return []; seen.add(`${b.type}:${b.id}`); }
+    return [b];
+  }).slice(0, 80);
+  return { screen: str(o.screen, 80) ?? '', title, sub: str(o.sub, 400), sample: o.sample === true, blocks, actions: actions(cid, o.actions, 4) };
+}
+
+const MENU_SERVICES: readonly MenuService[] = ['call', 'bot', 'seo', 'account'];
+export function parseMenu(v: unknown): Menu | null {
+  const o = obj(v);
+  if (!o || !Array.isArray(o.services)) return null;
+  const seen = new Set<string>();
+  const services = o.services.flatMap((x) => {
+    const s = obj(x);
+    const service = s ? (String(s.service ?? '') as MenuService) : null;
+    if (!s || !service || !MENU_SERVICES.includes(service) || seen.has(service)) return [];
+    seen.add(service);
+    const groups = arr(s.groups).flatMap((g) => {
+      const gg = obj(g);
+      if (!gg) return [];
+      const items = arr(gg.items).flatMap((i) => {
+        const it = obj(i);
+        const title = it ? str(it.title, 60) : null;
+        if (!it || !title || typeof it.screen !== 'string' || !SCREEN.test(it.screen)) return [];
+        const locked = obj(it.locked);
+        return [{ screen: it.screen, title, sub: str(it.sub, 120), badge: count(it.badge), locked: locked ? { reason: str(locked.reason, 200) ?? 'いまのプランでは使えません。' } : null }];
+      }).slice(0, 40);
+      return items.length ? [{ title: str(gg.title, 40), items }] : [];
+    }).slice(0, 12);
+    return [{ service, groups }];
+  });
+  return { sampleCompany: o.sample_company === true, services };
+}
+
+/* ── 通信 ── */
+export function createLaruScreens(request: ScreenRequest) {
+  const base = (cid: string) => `/api/v1/companies/${encodeURIComponent(cid)}/app`;
+  const fail = (r: HttpResult, missing: 'unavailable' | 'gone'): FormFail => {
+    const desc = typeof r.data?.error_description === 'string' ? r.data.error_description.trim().slice(0, 300) : '';
+    if (r.status === 404 || r.status === 405 || r.status === 501) {
+      return missing === 'unavailable' ? { ok: false, reason: 'unavailable', message: desc } : { ok: false, reason: 'error', message: desc || '見つかりませんでした（消されたか、見られなくなっています）。' };
+    }
+    if (r.status === 403) return { ok: false, reason: 'denied', message: desc || 'この会社では、いまこの画面を使えません。' };
+    if (r.status === 401) return { ok: false, reason: 'error', message: 'もう一度ログインしてください。' };
+    if (r.status === 429) return { ok: false, reason: 'error', message: desc || '回数が多すぎます。少し待ってからお試しください。' };
+    if (r.status === 400 || r.status === 409 || r.status === 422) {
+      const f = obj(r.data?.fields);
+      const fields: Record<string, string> = {};
+      if (f) for (const [k, m] of Object.entries(f).slice(0, 100)) { const s = str(m, 200); if (s && /^[A-Za-z0-9_.-]{1,120}$/.test(k)) fields[k] = s; }
+      return { ok: false, reason: 'error', message: desc || (Object.keys(fields).length ? '入力を確かめてください。' : 'できませんでした。もう一度お試しください。'), ...(Object.keys(fields).length ? { fields } : {}) };
+    }
+    return { ok: false, reason: 'error', message: desc || '読み込めませんでした。時間をおいて開き直してください。' };
+  };
+  async function send(method: Method, path: string, json?: Record<string, unknown>): Promise<HttpResult | DataFail> {
+    try {
+      return await request(method, path, json);
+    } catch (e) {
+      if (e instanceof LaruAuthError && e.code === 'login_required') return { ok: false, reason: 'error', message: 'もう一度ログインしてください。', relogin: true };
+      return { ok: false, reason: 'error', message: '通信できませんでした。電波の良い所で、もう一度お試しください。' };
+    }
+  }
+  const isFail = (r: HttpResult | DataFail): r is DataFail => (r as DataFail).ok === false;
+  const UNREADABLE: DataFail = { ok: false, reason: 'error', message: '読み取れませんでした。時間をおいて開き直してください。' };
+
+  return {
+    async menu(cid: string): Promise<DataResult<Menu>> {
+      const r = await send('GET', `${base(cid)}/menu`);
+      if (isFail(r)) return r;
+      if (r.status !== 200 || !r.data) return fail(r, 'unavailable');
+      const m = parseMenu(r.data);
+      return m ? { ok: true, value: m } : UNREADABLE;
+    },
+    /** 画面の記述。params：行き先の値（id など）と、続き（before）・さがす（q）・しぼり込み */
+    async screen(cid: string, screen: string, params: Record<string, string | null | undefined> = {}): Promise<DataResult<Screen>> {
+      if (!SCREEN.test(screen)) return UNREADABLE;
+      const q = new URLSearchParams();
+      for (const [k, v] of Object.entries(params)) if (KEY.test(k) && v !== undefined && v !== null && v !== '') q.set(k, String(v).slice(0, 2000));
+      const qs = q.toString();
+      const r = await send('GET', `${base(cid)}/screens/${encodeURIComponent(screen)}${qs ? `?${qs}` : ''}`);
+      if (isFail(r)) return r;
+      if (r.status !== 200 || !r.data) return fail(r, 'gone');
+      const s = parseScreen(cid, r.data);
+      return s ? { ok: true, value: s } : UNREADABLE;
+    },
+    /** 保存・実行。答えの screen は、そのあとの画面の記述（無ければ、画面が読み直す） */
+    async run(cid: string, call: { method: Method; path: string }, json: Record<string, unknown>): Promise<RunResult> {
+      const path = appPath(cid, call.path);
+      if (!path || call.method === 'GET') return { ok: false, reason: 'error', message: 'この操作は、いまは使えません。' };
+      const r = await send(call.method, path, json);
+      if (isFail(r)) return r;
+      if (r.status < 200 || r.status > 204) return fail(r, 'gone');
+      const d = r.data ?? {};
+      return { ok: true, value: { message: str(d.message, 200), screen: d.screen ? parseScreen(cid, d.screen) : null, open: parseRef(d.open) } };
+    },
+  };
+}
+export type LaruScreens = ReturnType<typeof createLaruScreens>;

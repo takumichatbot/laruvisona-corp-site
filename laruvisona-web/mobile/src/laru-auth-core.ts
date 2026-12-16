@@ -15,7 +15,9 @@ export const LARU_SESSION_KEY = 'app.laru.session';
 export const DELETE_CONFIRM_WORD = '削除します';
 
 export type HttpResult = { status: number; data: Record<string, unknown> | null };
-export type LaruHttp = (method: 'GET' | 'POST', path: string, o?: { json?: Record<string, unknown>; form?: Record<string, string>; bearer?: string }) => Promise<HttpResult>;
+/** larubot の口の呼び方。保存・実行（画面の記述の口。src/laru-screens.ts）は PUT・PATCH・DELETE も使う */
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type LaruHttp = (method: HttpMethod, path: string, o?: { json?: Record<string, unknown>; form?: Record<string, string>; bearer?: string }) => Promise<HttpResult>;
 export type LaruStore = { get(k: string): Promise<string | null>; set(k: string, v: string): Promise<void>; remove(k: string): Promise<void> };
 
 export type LaruAccess = { token: string; exp: number; sub: string; email: string; cid: string | null; perm: string | null };
@@ -195,7 +197,7 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
    * その人の札で larubot の口を呼ぶ（電話・チャット・SEO の中身。決まりは src/laru-data.ts）。
    * 401 なら 1 回だけ札を更新して呼び直す（それでも 401 なら、そのまま返す）。更新できなければ login_required
    */
-  async function request(method: 'GET' | 'POST', path: string, json?: Record<string, unknown>): Promise<HttpResult> {
+  async function request(method: HttpMethod, path: string, json?: Record<string, unknown>): Promise<HttpResult> {
     const send = (token: string) => deps.http(method, path, { bearer: token, ...(json ? { json } : {}) });
     const r = await send(await bearer());
     if (r.status !== 401) return r;
