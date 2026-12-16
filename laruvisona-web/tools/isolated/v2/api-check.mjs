@@ -612,7 +612,8 @@ await check('アプリ内課金（Xcode の試験の取引）：買う前の確�
   eq(hp.status, 200, `LARU HP のプランの購入 ${hp.text.slice(0, 160)}`);
   eq(JSON.stringify([hp.json.kind, hp.json.state, hp.json.sent]), JSON.stringify(['subscription', 'active', true]), '答え');
   eq(JSON.stringify(await svc(`/laruhp_company_plans?cid=eq.${IAP}&select=plan,subscription_status,billing_source`)), JSON.stringify([{ plan: 'hp', subscription_status: 'active', billing_source: 'app_store' }]), '会社の契約');
-  eq((await api('/api/account/status', { who: buyer })).json.effective_plan, 'hp', '無料から LARU HP へ');
+  const st2 = (await api('/api/account/status', { who: buyer })).json;
+  eq(JSON.stringify([st2.effective_plan, st2.billing_source]), JSON.stringify(['hp', 'app_store']), '無料から LARU HP へ（払われている所は App Store）');
   eq(JSON.stringify((await fake('/__test/hp/state')).json.entitlements?.[IAP]?.state), '"active"', 'larubot への権利の連携');
   // 会社の取り違え：ほかの会社の画面から、この会社の取引を送っても受けない
   eq((await submit(P.admin, jws(tx({ productId: 'jp.laruvisona.laru.hp.hp.monthly', transactionId: hpOrig, originalTransactionId: hpOrig, appAccountToken: acct })), { 'x-laru-cid': CO })).status, 409, '会社の取り違え');

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { hpContext } from '@/lib/hp-account/context';
-import { planForUse, readPlan } from '@/lib/hp-account/plan';
+import { PLAN_COLUMNS, planForUse, readPlan } from '@/lib/hp-account/plan';
 import { readUsageLimits } from '@/lib/hp-account/usage-budget';
 import { billingPortalMode } from '@/lib/billing-portal-mode';
 import { deletionState, manualContractBlock } from '@/lib/account-deletion';
@@ -11,7 +11,7 @@ import { estimateBillingEnd } from '@/lib/account-deletion-billing';
  * 自分の契約の状態（読むだけ）。2026-11-08・ストアアプリ試作
  *
  * アプリの「アカウントと契約」が、契約の状態と「いまできないことの理由」を出すために使う。
- * 料金・購入・プラン変更への導線は返さない。権利の判定（公開・アップロードの可否）はそれぞれの API が行い、ここは表示用。
+ * 料金・購入・プラン変更への導線は返さない（アプリ内課金の買う前の確かめは /api/laru/store/intent）。権利の判定（公開・アップロードの可否）はそれぞれの API が行い、ここは表示用。
  * Stripe には問い合わせない（プロフィールの控えだけ）。削除の可否の最終判定は DELETE /api/account/delete が Stripe を見て行う。
  * 契約中でも削除できる（2026-12-02 の方針 a）。請求は満了まで続き、満了の日に自動で解約される。
  * deletion.billing_ends_at は、その日の見込み（控えから）。確定の日は削除 API の応答（Stripe に予約した日）。
@@ -22,7 +22,8 @@ export async function GET() {
   const { ctx } = c;
   const user = ctx.user;
   // 契約の控え：今の形は人の profiles、LARU アカウントの形は、いま開いている会社の契約（laruhp_company_plans）
-  const contract = await readPlan(ctx);
+  // LARU アカウントの形は、払われている所（stripe・app_store・google_play・manual）も読む（アプリの「プランとお支払い」に出す）
+  const contract = await readPlan(ctx, ctx.scope.mode === 'larubot' ? `${PLAN_COLUMNS}, billing_source` : PLAN_COLUMNS);
   if (!contract.ok) return NextResponse.json({ error: '契約の状態を確認できませんでした' }, { status: 503 });
   const p = contract.row;
   const status = (p?.subscription_status as string | null) ?? null;
@@ -40,6 +41,7 @@ export async function GET() {
       email: user.email,
       plan: p?.plan ?? null,
       subscription_status: status,
+      billing_source: (p as { billing_source?: string | null } | null)?.billing_source ?? null,
       effective_plan: usePlan,
       usage_limits: limits.ok ? limits.view : null,
       contract_ends_at: p?.contract_ends_at ?? null,
