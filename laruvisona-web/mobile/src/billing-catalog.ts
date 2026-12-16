@@ -11,7 +11,7 @@ export type ExtraDef = { kind: 'extra'; service: 'call'; id: string; name: strin
 export type ItemDef = PlanDef | ExtraDef;
 
 export const SERVICE_INFO: Record<ServiceKey, { product: string; tab: 'hp' | 'chat' | 'seo' | 'call'; terms: string; privacy: string }> = {
-  hp: { product: 'LARU HP', tab: 'hp', terms: 'https://laruvisona.jp/laruHP/terms', privacy: 'https://laruvisona.jp/laruHP/privacy' },
+  hp: { product: 'LARU HP', tab: 'hp', terms: 'https://laruhp.com/terms', privacy: 'https://laruhp.com/privacy' },
   bot: { product: 'LARUbot', tab: 'chat', terms: 'https://larubot.tokyo/terms', privacy: 'https://larubot.tokyo/privacy' },
   seo: { product: 'LARU SEO', tab: 'seo', terms: 'https://larubot.tokyo/terms', privacy: 'https://larubot.tokyo/privacy' },
   call: { product: 'LARU CALL', tab: 'call', terms: 'https://larubot.tokyo/terms', privacy: 'https://larubot.tokyo/privacy' },
