@@ -233,7 +233,7 @@ const minutesOf = (v: unknown, end = false): number | null => {
 /** 曜日ごとの時間帯の入力（7 つのくり返し。1 日 4 つまで） */
 function weeklyFields(weekly: Weekly, ro: boolean): Field[] {
   return WEEKDAYS.map((w, i) => ({
-    key: `d${i}`, label: `${w}曜`, type: 'repeat' as const, readonly: ro, item_label: '時間帯', add_label: '時間帯を追加', max: 4,
+    key: `d${i}`, label: `${w}曜`, type: 'repeat' as const, readonly: ro, item_label: '時間帯', add_label: '時間帯を追加', max: 4, compact: true,
     value: (weekly[i] ?? []).map((h) => ({ start: timeOf(h.start), end: timeOf(h.end) })),
     fields: [
       { key: 'start', label: '開始', type: 'time' as const, required: true, readonly: ro },
@@ -256,7 +256,7 @@ function readWeekly(v: Values, prefix = ''): Weekly {
   });
 }
 const daysOffField = (days: string[], ro: boolean): Field => ({
-  key: 'daysOff', label: '休業日・お休み', type: 'repeat', readonly: ro, item_label: 'お休みの日', add_label: 'お休みの日を足す', max: 366,
+  key: 'daysOff', label: '休業日・お休み', type: 'repeat', readonly: ro, item_label: 'お休みの日', add_label: 'お休みの日を足す', max: 366, compact: true,
   value: days.map((day) => ({ day })), fields: [{ key: 'day', label: '日付', type: 'date', required: true, readonly: ro }],
 });
 function readDaysOff(v: Values): string[] {

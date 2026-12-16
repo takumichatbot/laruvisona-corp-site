@@ -44,7 +44,8 @@ export type Field = FieldBase & (
   | { type: 'image' | 'file'; file_id?: string | null; url?: string | null; accept?: string; max_mb?: number }
   | { type: 'richtext'; value?: string; max?: number }
   | { type: 'group'; fields: Field[] }
-  | { type: 'repeat'; fields: Field[]; value?: Array<Record<string, unknown>>; item_label?: string; add_label?: string; min?: number; max?: number }
+  /** compact：1 件を 1 行に並べる（時間帯の「開始・終了」など、短い項目が 2〜3 個のとき） */
+  | { type: 'repeat'; fields: Field[]; value?: Array<Record<string, unknown>>; item_label?: string; add_label?: string; min?: number; max?: number; compact?: boolean }
 );
 
 export type Action = {
