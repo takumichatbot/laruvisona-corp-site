@@ -649,3 +649,65 @@ begin
 end $$;
 rollback;
 select 'OK|会社ごと・月ごとの利用の枠（届くまで通す・届いたら断る・使ったあとの実際の額を足す・上限 0・会社と種類ごと・日本時間の月・古い月を消す・利用者と anon は使えない）';
+
+-- ── I. アプリ内課金の控え（90 の 14）───────────────────────────────────────────
+begin;
+do $$
+declare
+  a uuid := 'aaaaaaaa-aaaa-5aaa-8aaa-aaaaaaaaaaaa';
+  t1 uuid;
+  t2 uuid;
+  n int;
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform public.laruhp_ensure_profile(a, 901, 'iap@example.com', 'cmp_iap');
+  -- 1. 会社×人の札は 1 つ（2 回目は同じ札）
+  insert into public.laruhp_store_accounts (cid, sub) values ('cmp_iap', a) returning token into t1;
+  insert into public.laruhp_store_accounts (cid, sub) values ('cmp_iap', a) on conflict (cid, sub) do update set cid = excluded.cid returning token into t2;
+  if t1 <> t2 then raise exception 'NG: 同じ会社×人の札が 2 つできた'; end if;
+  -- 2. store_ref は SHA-256 の形だけ（ストアの ID そのものは置けない）
+  begin
+    insert into public.laruhp_store_subscriptions (store_ref, store, cid, owner, product, store_product, source_id, state, environment, event_at)
+    values ('2000000000000001', 'apple', 'cmp_iap', 'larubot', 'bot.starter.monthly', 'jp.laruvisona.laru.bot.starter.monthly', '2000000000000001', 'active', 'sandbox', now());
+    raise exception 'NG: SHA-256 でない store_ref を置けた';
+  exception when check_violation then null;
+  end;
+  insert into public.laruhp_store_subscriptions (store_ref, store, cid, sub, owner, product, store_product, source_id, state, environment, event_at)
+  values (repeat('c', 64), 'apple', 'cmp_iap', a, 'larubot', 'bot.starter.monthly', 'jp.laruvisona.laru.bot.starter.monthly', '2000000000000001', 'active', 'sandbox', now());
+  -- 3. LARU HP の契約に、払われている所（既定は Stripe）
+  insert into public.laruhp_company_plans (cid, plan, subscription_status) values ('cmp_iap', 'hp', 'active');
+  select count(*) into n from public.laruhp_company_plans where cid = 'cmp_iap' and billing_source = 'stripe' and store_ref is null;
+  if n <> 1 then raise exception 'NG: 契約の払われている所の既定が Stripe でない'; end if;
+  -- 4. 買った人の profiles を消しても、定期購入の控えは残る（会社のもの）。札は消える
+  delete from public.profiles where id = a;
+  select count(*) into n from public.laruhp_store_subscriptions where store_ref = repeat('c', 64) and sub is null;
+  if n <> 1 then raise exception 'NG: 人を消すと定期購入の控えが消えた'; end if;
+  select count(*) into n from public.laruhp_store_accounts where token = t1;
+  if n <> 0 then raise exception 'NG: 人を消しても札が残った'; end if;
+  execute 'reset role';
+  -- 5. 利用者のトークン・anon は読めない
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'cid', 'cmp_iap', 'perm', 'admin')::text, true);
+  begin
+    select count(*) into n from public.laruhp_store_subscriptions;
+    raise exception 'NG: 利用者が定期購入の控えを読めた';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    select count(*) into n from public.laruhp_store_accounts;
+    raise exception 'NG: 利用者が購入の札を読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+  execute 'set local role anon';
+  perform set_config('request.jwt.claims', '', true);
+  begin
+    select count(*) into n from public.laruhp_store_credits;
+    raise exception 'NG: anon が追加の件数の控えを読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|アプリ内課金の控え（会社×人の札は 1 つ・store_ref は SHA-256 だけ・契約の払われている所・人を消しても控えは残る・利用者と anon は読めない）';

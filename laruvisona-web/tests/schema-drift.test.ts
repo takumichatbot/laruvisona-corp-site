@@ -38,6 +38,9 @@ const NEWDB_ONLY_TABLES = new Map([
   ['laruhp_web_sessions', 'lib/hp-account/web-login.ts'],
   ['laruhp_security_events', 'app/api/laru/server-check/route.ts'],
   ['laruhp_usage_budget', 'lib/hp-account/usage-budget.ts'],
+  ['laruhp_store_accounts', 'lib/store/gateway.ts'],
+  ['laruhp_store_subscriptions', 'lib/store/gateway.ts'],
+  ['laruhp_store_credits', 'lib/store/gateway.ts'],
 ]);
 const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
 /**

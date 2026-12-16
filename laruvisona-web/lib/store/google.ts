@@ -18,6 +18,31 @@ export type GoogleConfig = {
   fetchImpl?: typeof fetch;
 };
 
+/* ── 1 回きりの商品（LARU CALL の追加の件数・消耗型）── */
+export type ProductPurchase = {
+  /** 0 購入済み・1 取り消し・2 保留 */
+  purchaseState?: number;
+  /** 0 まだ消費していない・1 消費した */
+  consumptionState?: number;
+  acknowledgementState?: number;
+  obfuscatedExternalAccountId?: string;
+  orderId?: string;
+  purchaseTimeMillis?: string;
+  quantity?: number;
+  /** 0 はテストの購入（ライセンス テスター） */
+  purchaseType?: number;
+};
+
+export async function getGoogleProductPurchase(cfg: GoogleConfig, productId: string, purchaseToken: string): Promise<ProductPurchase> {
+  if (!/^[A-Za-z0-9._:-]{10,4096}$/.test(purchaseToken)) throw new StoreVerificationError('google_token_malformed');
+  return (await call(cfg, `${API}/${encodeURIComponent(cfg.packageName)}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}`)) as ProductPurchase;
+}
+
+/** 消費する（同じ商品をまた買えるように）。larubot に件数を足せたあとに呼ぶ */
+export async function consumeGoogleProduct(cfg: GoogleConfig, productId: string, purchaseToken: string): Promise<void> {
+  await call(cfg, `${API}/${encodeURIComponent(cfg.packageName)}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}:consume`, { method: 'POST' });
+}
+
 export function googleConfigFromEnv(env: NodeJS.ProcessEnv = process.env): GoogleConfig | null {
   const raw = env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
   if (!raw) return null;
@@ -133,7 +158,11 @@ export async function verifyRtdnPush(cfg: RtdnConfig, authorization: string | nu
   if (!claims || claims.email !== cfg.serviceAccountEmail || claims.email_verified !== true) throw new StoreVerificationError('rtdn_unauthorized');
 }
 
-export type RtdnMessage = { packageName: string; eventTimeMillis: number; purchaseToken: string; subscriptionId: string | null; notificationType: number } | { test: true };
+export type RtdnMessage =
+  | { packageName: string; eventTimeMillis: number; purchaseToken: string; subscriptionId: string | null; notificationType: number }
+  | { test: true }
+  /** 返金・取り消し（productType 1 は定期購入・2 は 1 回きりの商品） */
+  | { voided: true; packageName: string; eventTimeMillis: number; purchaseToken: string; productType: number };
 
 /** Pub/Sub の push の本文から、定期購入の通知を取り出す（それ以外の通知は null） */
 export function parseRtdn(body: unknown): RtdnMessage | null {
@@ -142,6 +171,11 @@ export function parseRtdn(body: unknown): RtdnMessage | null {
   let msg: Record<string, unknown>;
   try { msg = JSON.parse(Buffer.from(data, 'base64').toString('utf8')); } catch { throw new StoreVerificationError('rtdn_malformed'); }
   if (msg.testNotification) return { test: true };
+  const v = msg.voidedPurchaseNotification as { purchaseToken?: unknown; productType?: unknown } | undefined;
+  if (v) {
+    if (typeof v.purchaseToken !== 'string' || typeof v.productType !== 'number' || typeof msg.packageName !== 'string') throw new StoreVerificationError('rtdn_malformed');
+    return { voided: true, packageName: msg.packageName, eventTimeMillis: Number(msg.eventTimeMillis) || 0, purchaseToken: v.purchaseToken, productType: v.productType };
+  }
   const s = msg.subscriptionNotification as { notificationType?: unknown; purchaseToken?: unknown; subscriptionId?: unknown } | undefined;
   if (!s) return null;
   if (typeof s.purchaseToken !== 'string' || typeof s.notificationType !== 'number' || typeof msg.packageName !== 'string') throw new StoreVerificationError('rtdn_malformed');

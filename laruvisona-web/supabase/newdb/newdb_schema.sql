@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 7hu1WRDGVvhAbeEKU0sHKjfEcoAOqWW3Rrq8bFX3kLUCnQCPG0GuvAuiPqWSLvU
+\restrict D0yGLLc5EYK5cuoYBnoGoqtTB49T2fK0YNU3boD91NGgqV6d6pd2Bo0GeWo0BPv
 
 
 SET statement_timeout = 0;
@@ -2699,7 +2699,11 @@ CREATE TABLE public.laruhp_company_plans (
     billing_sub uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    billing_source text DEFAULT 'stripe'::text NOT NULL,
+    store_ref text,
+    CONSTRAINT laruhp_company_plans_billing_source_check CHECK ((billing_source = ANY (ARRAY['stripe'::text, 'app_store'::text, 'google_play'::text, 'manual'::text]))),
     CONSTRAINT laruhp_company_plans_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200))),
+    CONSTRAINT laruhp_company_plans_store_ref_check CHECK (((store_ref IS NULL) OR (store_ref ~ '^[0-9a-f]{64}$'::text))),
     CONSTRAINT laruhp_company_plans_subscription_status_check CHECK ((subscription_status = ANY (ARRAY['inactive'::text, 'trialing'::text, 'active'::text, 'past_due'::text, 'canceled'::text])))
 );
 
@@ -2753,6 +2757,85 @@ CREATE TABLE public.laruhp_site_tombstones (
     custom_domain text,
     hosts text[] DEFAULT '{}'::text[] NOT NULL,
     ended_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: laruhp_store_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_store_accounts (
+    token uuid DEFAULT gen_random_uuid() NOT NULL,
+    cid text NOT NULL,
+    sub uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_store_accounts_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200)))
+);
+
+
+--
+-- Name: laruhp_store_credits; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_store_credits (
+    store_ref text NOT NULL,
+    store text NOT NULL,
+    cid text NOT NULL,
+    sub uuid,
+    product text NOT NULL,
+    quantity integer NOT NULL,
+    state text NOT NULL,
+    environment text NOT NULL,
+    source_id text NOT NULL,
+    event_at timestamp with time zone NOT NULL,
+    sent_at timestamp with time zone,
+    send_error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_store_credits_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200))),
+    CONSTRAINT laruhp_store_credits_environment_check CHECK ((environment = ANY (ARRAY['production'::text, 'sandbox'::text, 'xcode'::text]))),
+    CONSTRAINT laruhp_store_credits_product_check CHECK (((length(product) >= 1) AND (length(product) <= 200))),
+    CONSTRAINT laruhp_store_credits_quantity_check CHECK (((quantity >= 1) AND (quantity <= 10))),
+    CONSTRAINT laruhp_store_credits_source_id_check CHECK (((length(source_id) >= 1) AND (length(source_id) <= 4096))),
+    CONSTRAINT laruhp_store_credits_state_check CHECK ((state = ANY (ARRAY['purchased'::text, 'revoked'::text]))),
+    CONSTRAINT laruhp_store_credits_store_check CHECK ((store = ANY (ARRAY['apple'::text, 'google'::text]))),
+    CONSTRAINT laruhp_store_credits_store_ref_check CHECK ((store_ref ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
+-- Name: laruhp_store_subscriptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_store_subscriptions (
+    store_ref text NOT NULL,
+    store text NOT NULL,
+    cid text NOT NULL,
+    sub uuid,
+    owner text NOT NULL,
+    product text NOT NULL,
+    store_product text NOT NULL,
+    source_id text NOT NULL,
+    state text NOT NULL,
+    period_end timestamp with time zone,
+    auto_renew boolean DEFAULT false NOT NULL,
+    environment text NOT NULL,
+    event_at timestamp with time zone NOT NULL,
+    replaced_by text,
+    sent_at timestamp with time zone,
+    send_error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_store_subscriptions_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200))),
+    CONSTRAINT laruhp_store_subscriptions_environment_check CHECK ((environment = ANY (ARRAY['production'::text, 'sandbox'::text, 'xcode'::text]))),
+    CONSTRAINT laruhp_store_subscriptions_owner_check CHECK ((owner = ANY (ARRAY['hp'::text, 'larubot'::text]))),
+    CONSTRAINT laruhp_store_subscriptions_product_check CHECK (((length(product) >= 1) AND (length(product) <= 200))),
+    CONSTRAINT laruhp_store_subscriptions_replaced_by_check CHECK (((replaced_by IS NULL) OR (replaced_by ~ '^[0-9a-f]{64}$'::text))),
+    CONSTRAINT laruhp_store_subscriptions_source_id_check CHECK (((length(source_id) >= 1) AND (length(source_id) <= 4096))),
+    CONSTRAINT laruhp_store_subscriptions_state_check CHECK ((state = ANY (ARRAY['trial'::text, 'active'::text, 'grace'::text, 'billing_retry'::text, 'expired'::text, 'revoked'::text, 'pending'::text]))),
+    CONSTRAINT laruhp_store_subscriptions_store_check CHECK ((store = ANY (ARRAY['apple'::text, 'google'::text]))),
+    CONSTRAINT laruhp_store_subscriptions_store_product_check CHECK (((length(store_product) >= 1) AND (length(store_product) <= 200))),
+    CONSTRAINT laruhp_store_subscriptions_store_ref_check CHECK ((store_ref ~ '^[0-9a-f]{64}$'::text))
 );
 
 
@@ -3415,6 +3498,38 @@ ALTER TABLE ONLY public.laruhp_site_tombstones
 
 
 --
+-- Name: laruhp_store_accounts laruhp_store_accounts_cid_sub_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_store_accounts
+    ADD CONSTRAINT laruhp_store_accounts_cid_sub_key UNIQUE (cid, sub);
+
+
+--
+-- Name: laruhp_store_accounts laruhp_store_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_store_accounts
+    ADD CONSTRAINT laruhp_store_accounts_pkey PRIMARY KEY (token);
+
+
+--
+-- Name: laruhp_store_credits laruhp_store_credits_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_store_credits
+    ADD CONSTRAINT laruhp_store_credits_pkey PRIMARY KEY (store_ref);
+
+
+--
+-- Name: laruhp_store_subscriptions laruhp_store_subscriptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_store_subscriptions
+    ADD CONSTRAINT laruhp_store_subscriptions_pkey PRIMARY KEY (store_ref);
+
+
+--
 -- Name: laruhp_token_revocations laruhp_token_revocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3789,6 +3904,27 @@ CREATE INDEX laruhp_site_tombstones_slug_idx ON public.laruhp_site_tombstones US
 
 
 --
+-- Name: laruhp_store_credits_cid; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_store_credits_cid ON public.laruhp_store_credits USING btree (cid);
+
+
+--
+-- Name: laruhp_store_subscriptions_cid; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_store_subscriptions_cid ON public.laruhp_store_subscriptions USING btree (cid);
+
+
+--
+-- Name: laruhp_store_subscriptions_live; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_store_subscriptions_live ON public.laruhp_store_subscriptions USING btree (state) WHERE (state = ANY (ARRAY['trial'::text, 'active'::text, 'grace'::text, 'billing_retry'::text, 'pending'::text]));
+
+
+--
 -- Name: laruhp_web_sessions_expires_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4003,6 +4139,20 @@ CREATE TRIGGER laruhp_guard_profile_identity_trg BEFORE UPDATE ON public.profile
 --
 
 CREATE TRIGGER laruhp_guard_site_publication_trg BEFORE UPDATE ON public.sites FOR EACH ROW EXECUTE FUNCTION public.laruhp_guard_site_publication();
+
+
+--
+-- Name: laruhp_store_credits laruhp_store_credits_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER laruhp_store_credits_updated_at BEFORE UPDATE ON public.laruhp_store_credits FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
+
+
+--
+-- Name: laruhp_store_subscriptions laruhp_store_subscriptions_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER laruhp_store_subscriptions_updated_at BEFORE UPDATE ON public.laruhp_store_subscriptions FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 
 --
@@ -4254,6 +4404,30 @@ ALTER TABLE ONLY public.larubot_conversations
 
 ALTER TABLE ONLY public.laruhp_company_plans
     ADD CONSTRAINT laruhp_company_plans_billing_sub_fkey FOREIGN KEY (billing_sub) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: laruhp_store_accounts laruhp_store_accounts_sub_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_store_accounts
+    ADD CONSTRAINT laruhp_store_accounts_sub_fkey FOREIGN KEY (sub) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: laruhp_store_credits laruhp_store_credits_sub_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_store_credits
+    ADD CONSTRAINT laruhp_store_credits_sub_fkey FOREIGN KEY (sub) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: laruhp_store_subscriptions laruhp_store_subscriptions_sub_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_store_subscriptions
+    ADD CONSTRAINT laruhp_store_subscriptions_sub_fkey FOREIGN KEY (sub) REFERENCES public.profiles(id) ON DELETE SET NULL;
 
 
 --
@@ -4760,6 +4934,24 @@ ALTER TABLE public.laruhp_security_events ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.laruhp_site_tombstones ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_store_accounts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_store_accounts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_store_credits; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_store_credits ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_store_subscriptions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_store_subscriptions ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: laruhp_token_revocations; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5734,6 +5926,27 @@ GRANT ALL ON TABLE public.laruhp_site_tombstones TO service_role;
 
 
 --
+-- Name: TABLE laruhp_store_accounts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_store_accounts TO service_role;
+
+
+--
+-- Name: TABLE laruhp_store_credits; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_store_credits TO service_role;
+
+
+--
+-- Name: TABLE laruhp_store_subscriptions; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_store_subscriptions TO service_role;
+
+
+--
 -- Name: TABLE laruhp_token_revocations; Type: ACL; Schema: public; Owner: -
 --
 
@@ -5854,5 +6067,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 7hu1WRDGVvhAbeEKU0sHKjfEcoAOqWW3Rrq8bFX3kLUCnQCPG0GuvAuiPqWSLvU
+\unrestrict D0yGLLc5EYK5cuoYBnoGoqtTB49T2fK0YNU3boD91NGgqV6d6pd2Bo0GeWo0BPv
 

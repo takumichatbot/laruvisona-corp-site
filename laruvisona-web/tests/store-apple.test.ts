@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { APPLE_ROOT_CA_G3_PEM, APPLE_ROOT_CA_G3_SHA256 } from '../lib/store/apple-root.ts';
 import { appleSnapshot, appleState, verifyAppleNotification, verifyAppleTransaction, StoreVerificationError, type AppleConfig } from '../lib/store/apple.ts';
-import { byAppleProductId, byGoogleProduct, byProductKey, productKey, STORE_CATALOG } from '../lib/store/catalog.ts';
+import { byAppleProductId, byGoogleProduct, byProductKey, consumableByAppleId, consumableByGoogleId, CONSUMABLES, productKey, STORE_CATALOG } from '../lib/store/catalog.ts';
 import { makeTestChain } from './_store-test-chain.ts';
 
 // 試験だけの証明書（試験のたびに作って捨てる。Apple のものではない）で、App Store と同じ形の署名を作る
@@ -41,8 +41,12 @@ test('Apple のルート証明書：埋め込んだものは Apple Root CA - G3�
   assert.match(c.subject, /CN=Apple Root CA - G3/);
 });
 
-test('商品の一覧：LARU HP 5・LARUbot 3・LARU SEO 4 プランの月払いだけ（年払い・半年払いは Web だけ。お試しなし）。ID から引ける', () => {
-  assert.equal(STORE_CATALOG.length, 5 + 3 + 4);
+test('商品の一覧：LARU HP 5・LARUbot 3・LARU SEO 4・LARU CALL 3 プランの月払いだけ（年払い・半年払いは Web だけ。お試しなし）と、LARU CALL の追加の件数。ID から引ける', () => {
+  assert.equal(STORE_CATALOG.length, 5 + 3 + 4 + 3);
+  assert.equal(byAppleProductId('jp.laruvisona.laru.call.standard.monthly')?.larubotProduct, 'call.standard.monthly');
+  assert.deepEqual(CONSUMABLES.map((c) => [c.larubotProduct, c.calls, c.googleProductId]), [['call.extra_10', 10, 'call_extra_10'], ['call.extra_50', 50, 'call_extra_50']]);
+  assert.equal(consumableByAppleId('jp.laruvisona.laru.call.extra_50')?.calls, 50);
+  assert.equal(consumableByGoogleId('call_extra_10')?.larubotProduct, 'call.extra_10');
   assert.ok(STORE_CATALOG.every((c) => c.period === 'monthly' && c.googleBasePlanId === 'monthly'), 'アプリで売るのは月払いだけ');
   const m = byAppleProductId('jp.laruvisona.laru.hp.hp_bot_seo.monthly');
   assert.deepEqual([m?.plan, m?.period, m?.owner, m?.larubotProduct], ['hp-bot-seo', 'monthly', 'hp', null]);

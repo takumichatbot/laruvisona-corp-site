@@ -148,3 +148,41 @@ export async function planCompanies(db: PlanDb, pageSize = 1000): Promise<string
     if (!data || data.length < pageSize) return out;
   }
 }
+
+/* ── アプリ内課金（LARU HP のプランをストアで買う。2026-12-16・lib/store/gateway.ts から） ── */
+
+export type StorePlanRow = { plan: string | null; subscription_status: string | null; billing_source: string | null; store_ref: string | null };
+
+/** 会社の LARU HP の契約（払われている所つき）。読めなければ null、行が無ければ row:null */
+export async function companyPlanRow(db: PlanDb, cid: string): Promise<{ row: StorePlanRow | null } | null> {
+  const { data, error } = await db.from('laruhp_company_plans').select('plan, subscription_status, billing_source, store_ref').eq('cid', cid).maybeSingle();
+  if (error) return null;
+  return { row: (data as StorePlanRow | null) ?? null };
+}
+
+/**
+ * ストアの定期購入の状態を、会社の LARU HP の契約に写す。
+ * - Web（Stripe）の契約が使える状態の会社は上書きしない（web_active。買う前の確かめで止めているが、念のため）
+ * - ほかのストアの契約（別の store_ref）が使える状態のときも上書きしない（store_active）
+ * - 写すのは plan・subscription_status・contract_ends_at・billing_source・store_ref だけ（Stripe の列は触らない）
+ */
+export async function applyStorePlan(db: PlanDb, u: {
+  cid: string; plan: string; status: 'trialing' | 'active' | 'past_due' | 'canceled' | 'inactive';
+  periodEnd: string | null; billingSource: 'app_store' | 'google_play'; storeRef: string;
+}): Promise<'applied' | 'web_active' | 'store_active' | 'error'> {
+  const cur = await companyPlanRow(db, u.cid);
+  if (!cur) return 'error';
+  const row = cur.row;
+  if (row && hasServiceAccess(row.subscription_status)) {
+    if ((row.billing_source ?? 'stripe') === 'stripe' || row.billing_source === 'manual') return 'web_active';
+    if (row.store_ref && row.store_ref !== u.storeRef) return 'store_active';
+  }
+  const values = {
+    plan: u.plan, subscription_status: u.status, contract_ends_at: u.periodEnd,
+    billing_source: u.billingSource, store_ref: u.storeRef,
+  };
+  const { error } = row
+    ? await db.from('laruhp_company_plans').update(values).eq('cid', u.cid)
+    : await db.from('laruhp_company_plans').insert({ cid: u.cid, ...values });
+  return error ? 'error' : 'applied';
+}

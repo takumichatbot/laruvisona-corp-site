@@ -199,6 +199,8 @@ api_start() {
     unset STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_AI_API_KEY \
       VAPID_PRIVATE_KEY TWILIO_AUTH_TOKEN SENTRY_AUTH_TOKEN LARUBOT_API_URL LARU_HP_API_SECRET ADMIN_SECRET
     export LARUHP_ACCOUNTS=larubot LARUBOT_ISSUER="http://127.0.0.1:$LARUBOT_PORT"
+    # アプリ内課金：手元の Xcode の StoreKit の試験の取引（署名なし）を受ける。開発サーバーだけ（本番では lib/store/apple.ts が受けない）
+    export LARU_STORE_ALLOW_XCODE=1
     export LARUHP_PGRST_URL="http://127.0.0.1:$PGRST_PORT"
     LARUHP_PGRST_JWT_SECRET="$(cat "$STATE/internal-jwt-secret")"; export LARUHP_PGRST_JWT_SECRET
     LARU_HP_PRIVATE_JWKS="$(cat "$STATE/hp-private-jwks.json")"; export LARU_HP_PRIVATE_JWKS

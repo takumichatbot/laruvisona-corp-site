@@ -13,7 +13,7 @@ export const HP_WEB_CLIENT_ID = 'laru-hp-web';
 export const HP_APP_CLIENT_ID = 'laru-hp-app';
 export const HP_SERVER_CLIENT_ID = 'laru-hp-server';
 export const HP_LOGIN_SCOPE = 'openid email offline_access';
-export const HP_SERVER_SCOPE = 'hp.companies.read hp.payments.read hp.entitlement.write';
+export const HP_SERVER_SCOPE = 'hp.companies.read hp.payments.read hp.entitlement.write hp.store.write';
 export const CLIENT_ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 
 export type LarubotEndpoints = ReturnType<typeof larubotEndpoints>;

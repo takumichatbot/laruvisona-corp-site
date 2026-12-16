@@ -6,12 +6,15 @@
 //   POST /api/v1/payments/connect/link          利用者のアクセストークン（会社の admin）{return_to} → {url, expires_at}
 //   GET  /api/v1/payments/connect/return        Stripe の画面から戻る口。登録した HP の戻り先へ 303（クエリなし）
 // 偽物の Stripe の登録の画面：GET /__stripe/onboard?link=…[&complete=1]（complete なら ready。無ければ登録の途中のまま）
+//   POST /api/hp/v1/store/eligibility           hp.store.write {cid, sub, product, store} → {allowed, reason, error_description}（14〜16 回目）
+//   POST /api/hp/v1/store/subscriptions         hp.store.write → {cid, applied, reason, entitlement:{service, plan, source}}
+//   POST /api/hp/v1/store/credits               hp.store.write → {cid, applied, reason, credits:{added, left}}
 // 試験の口（本物には無い）：POST /__test/hp/company {cid, closed}・POST /__test/hp/payments {cid, …}・GET /__test/hp/state
 // サーバーの札（client_credentials）は fake-larubot-auth.mjs のトークンの URL が issueServerToken で出す（5 分）
 import crypto from 'node:crypto';
 import { decode } from './jwt.mjs';
 
-export const SERVER_SCOPES = ['hp.companies.read', 'hp.payments.read', 'hp.entitlement.write'];
+export const SERVER_SCOPES = ['hp.companies.read', 'hp.payments.read', 'hp.entitlement.write', 'hp.store.write'];
 const PLANS = ['hp', 'lite', 'starter', 'pro', 'laru-cloud', 'agency', 'hp-bot', 'hp-bot-seo', 'hp_bot_light', 'hp_bot_seo_light'];
 const DESCRIPTIONS = {
   invalid_token: '札が無いか、使えません（偽物の文）',
@@ -34,6 +37,8 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
   let ents = new Map();       // cid → { plan, state, eventAt }
   const links = new Map();    // 口座をつなぐリンク → { cid, returnTo, exp, used }
   let calls = [];             // 呼ばれた口の記録（/__test/hp/state）
+  let store = [];             // ストアの口に届いた本文（/__test/hp/state の store）
+  const storeSeen = new Map(); // store_ref → { at, state }
   let issued = 0;             // 出したサーバーの札の数（札の口を何回呼ばれたか）
 
   const exists = (cid) => typeof cid === 'string' && !closed.has(cid) && (extra.has(cid) || companies().some((c) => c.cid === cid));
@@ -75,6 +80,42 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     return [200, { cid, applied: reason === 'applied', reason, entitlement: { plan: lbPlan, bot: active && cur.plan !== 'hp', seo: active && /seo/.test(cur.plan || '') } }];
   }
 
+  const STORE_PRODUCT = /^(?:jp\.laruvisona\.laru\.)?(bot|seo|call)\.([a-z_]+)\.monthly$/;
+  function storeCall(kind, body) {
+    const { cid } = body;
+    if (typeof cid !== 'string' || !cid) return fail(400, 'invalid_request');
+    if (kind === 'eligibility') {
+      if (!exists(cid)) return [200, { allowed: false, reason: 'company_gone', error_description: '会社が見つかりません（偽物の文）' }];
+      if (!STORE_PRODUCT.test(body.product || '') && !/^call\.extra_(10|50)$/.test(body.product || '')) return fail(400, 'invalid_product');
+      store.push({ kind, ...body });
+      return [200, { allowed: true, reason: 'ok', error_description: null }];
+    }
+    if (!exists(cid)) return fail(404, 'not_found');
+    if (!['apple', 'google'].includes(body.store)) return fail(400, 'invalid_store');
+    if (!/^[A-Za-z0-9._:-]{16,128}$/.test(body.store_ref || '')) return fail(400, 'store_ref_required');
+    const at = Date.parse(String(body.event_at ?? ''));
+    if (!Number.isFinite(at)) return fail(400, 'event_at_required');
+    if (!['production', 'sandbox'].includes(body.environment ?? 'production')) return fail(400, 'invalid_environment');
+    const prev = storeSeen.get(body.store_ref);
+    let reason = 'applied';
+    if (prev && at < prev.at) reason = 'stale';
+    else if (prev && at === prev.at && prev.state === body.state) reason = 'duplicate';
+    else storeSeen.set(body.store_ref, { at, state: body.state });
+    store.push({ kind, ...body });
+    if (kind === 'credits') {
+      const m = /^call\.extra_(10|50)$/.exec(body.product || '');
+      if (!m) return fail(400, 'invalid_product');
+      if (!['purchased', 'revoked'].includes(body.state ?? 'purchased')) return fail(400, 'invalid_state');
+      return [200, { cid, applied: reason === 'applied', reason, credits: { added: Number(m[1]) * (body.quantity || 1), left: null } }];
+    }
+    const m = STORE_PRODUCT.exec(body.product || '');
+    if (!m) return fail(400, 'invalid_product');
+    if (!['trial', 'active', 'grace', 'billing_retry', 'expired', 'revoked'].includes(body.state)) return fail(400, 'invalid_state');
+    if (['trial', 'active', 'grace'].includes(body.state) && !body.period_end) return fail(400, 'period_end_required');
+    const usable = ['trial', 'active', 'grace'].includes(body.state);
+    return [200, { cid, applied: reason === 'applied', reason, entitlement: { service: m[1], plan: usable ? m[2] : (m[1] === 'bot' ? 'free' : null), source: usable ? (body.store === 'apple' ? 'app_store' : 'google_play') : 'free' } }];
+  }
+
   async function connectLink(body, bearer) {
     let who;
     try { who = await verifyAccess(bearer); } catch { return fail(401, 'invalid_token'); }
@@ -94,7 +135,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
 
   return {
     issueServerToken,
-    reset() { tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; },
+    reset() { tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); },
     async handle(req, url, rawBody, bearer) {
       const route = `${req.method} ${url.pathname}`;
       let body = {};
@@ -120,6 +161,12 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
         const denied = serverAuth(bearer, 'hp.entitlement.write');
         if (denied) return denied;
         return entitlement(body);
+      }
+      const st = /^POST \/api\/hp\/v1\/store\/(eligibility|subscriptions|credits)$/.exec(route);
+      if (st) {
+        const denied = serverAuth(bearer, 'hp.store.write');
+        if (denied) return denied;
+        return storeCall(st[1], body);
       }
       if (route === 'POST /api/v1/payments/connect/link') return connectLink(body, bearer);
       if (route === 'GET /__stripe/onboard') {
@@ -148,7 +195,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
         payments.set(body.cid, { state: body.state, account: body.state === 'none' ? null : `acct_fake_${crypto.randomBytes(6).toString('hex')}`, charges_enabled: body.charges_enabled === true, can_continue: body.can_continue === true });
         return [200, { ok: true }];
       }
-      if (route === 'GET /__test/hp/state') return [200, { calls, server_tokens: issued, entitlements: Object.fromEntries(ents), payments: Object.fromEntries([...payments].map(([k, v]) => [k, { state: v.state, can_continue: v.can_continue }])) }];
+      if (route === 'GET /__test/hp/state') return [200, { calls, store, server_tokens: issued, entitlements: Object.fromEntries(ents), payments: Object.fromEntries([...payments].map(([k, v]) => [k, { state: v.state, can_continue: v.can_continue }])) }];
       return null;
     },
   };

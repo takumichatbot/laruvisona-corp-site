@@ -483,7 +483,7 @@ await check('サーバーの名乗りの確かめ（/api/laru/server-check）：
   eq(r.json?.db, 'ok', '新しい DB');
   eq(r.json?.client_id, 'laru-hp-server', 'client_id');
   eq(r.json?.kid, 'hp-v2-1', 'kid');
-  eq(r.json?.scope, 'hp.companies.read hp.payments.read hp.entitlement.write', 'scope');
+  eq(r.json?.scope, 'hp.companies.read hp.payments.read hp.entitlement.write hp.store.write', 'scope');
   assert(Number.isInteger(r.json?.events) && r.json.events >= 2, `知らせの控えの数：${r.json?.events}`);
   assert(!/eyJ/.test(r.text), 'トークンらしい値が答えに出た');
 });
@@ -579,6 +579,79 @@ await check('消えた会社の確かめ（/api/cron/laru-companies・1 日 1 �
   eq((await svc(`/sites?id=eq.${keepSite.id}&select=id`)).length, 1, '有る会社のサイト');
   const again = await (await fetch(`${API}/api/cron/laru-companies`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } })).json();
   eq(again.deleted, 0, '2 回目（同じ日）は何もしない');
+});
+
+await check('アプリ内課金（Xcode の試験の取引）：買う前の確かめと札・LARU HP のプランは会社の契約へ・larubot のプランと追加の件数は larubot へ・通知で期限切れ・会社の取り違え・毎日の読み直し', async () => {
+  // 上の確かめでほかの会社は消えた会社になったので、新しい無料の会社と admin で試す
+  const IAP = `cmp_iap_${RUN}`;
+  const buyer = { uid: 506, cid: IAP, perm: 'admin' };
+  await fake('/__test/hp/company', { method: 'POST', body: JSON.stringify({ cid: IAP }) });
+  const h = { 'x-laru-cid': IAP };
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const jws = (payload) => `${b64({ alg: 'ES256', x5c: ['xcode'] })}.${b64(payload)}.c2ln`;
+  const now = Date.now();
+  const tx = (o) => ({ bundleId: 'jp.laruvisona.laru', environment: 'Xcode', type: 'Auto-Renewable Subscription', purchaseDate: now - 1000,
+    originalPurchaseDate: now - 1000, expiresDate: now + 30 * 86400_000, signedDate: now, quantity: 1, inAppOwnershipType: 'PURCHASED', ...o });
+  const intent = (who, body, headers = h) => api('/api/laru/store/intent', { who, method: 'POST', body, headers });
+  const submit = (who, transaction, headers = h) => api('/api/laru/store/apple', { who, method: 'POST', body: { transaction }, headers });
+  const storeCalls = async () => (await fake('/__test/hp/state')).json.store;
+
+  // 1. 買う前：admin だけ・Web の契約がある会社は LARU HP を買えない・年払いは売らない・同じ会社×人なら同じ札
+  eq((await intent(P.member, { store: 'apple', product_id: 'jp.laruvisona.laru.hp.hp.monthly' }, { 'x-laru-cid': CO })).json?.reason, 'not_admin', 'member');
+  eq((await intent(P.admin, { store: 'apple', product_id: 'jp.laruvisona.laru.hp.hp.monthly' }, { 'x-laru-cid': CO })).json?.reason, 'web_active', 'Web の契約がある会社');
+  eq((await intent(buyer, { store: 'apple', product_id: 'jp.laruvisona.laru.hp.hp.annual' })).status, 400, '年払いは売らない');
+  const hpIntent = await intent(buyer, { store: 'apple', product_id: 'jp.laruvisona.laru.hp.hp.monthly' });
+  eq(hpIntent.json?.allowed, true, `無料の会社の admin は買える ${hpIntent.text.slice(0, 120)}`);
+  const acct = hpIntent.json.account_token;
+  assert(/^[0-9a-f-]{36}$/.test(acct || ''), `札 ${acct}`);
+  eq((await intent(buyer, { store: 'google', product_id: 'bot_starter' })).json?.account_token, acct, '同じ会社×人なら同じ札（larubot の確かめも通る）');
+
+  // 2. LARU HP のプラン（App Store）：会社の契約に写し、larubot へ権利の連携
+  const hpOrig = `hp-${RUN}`;
+  const hp = await submit(buyer, jws(tx({ productId: 'jp.laruvisona.laru.hp.hp.monthly', transactionId: hpOrig, originalTransactionId: hpOrig, appAccountToken: acct })));
+  eq(hp.status, 200, `LARU HP のプランの購入 ${hp.text.slice(0, 160)}`);
+  eq(JSON.stringify([hp.json.kind, hp.json.state, hp.json.sent]), JSON.stringify(['subscription', 'active', true]), '答え');
+  eq(JSON.stringify(await svc(`/laruhp_company_plans?cid=eq.${IAP}&select=plan,subscription_status,billing_source`)), JSON.stringify([{ plan: 'hp', subscription_status: 'active', billing_source: 'app_store' }]), '会社の契約');
+  eq((await api('/api/account/status', { who: buyer })).json.effective_plan, 'hp', '無料から LARU HP へ');
+  eq(JSON.stringify((await fake('/__test/hp/state')).json.entitlements?.[IAP]?.state), '"active"', 'larubot への権利の連携');
+  // 会社の取り違え：ほかの会社の画面から、この会社の取引を送っても受けない
+  eq((await submit(P.admin, jws(tx({ productId: 'jp.laruvisona.laru.hp.hp.monthly', transactionId: hpOrig, originalTransactionId: hpOrig, appAccountToken: acct })), { 'x-laru-cid': CO })).status, 409, '会社の取り違え');
+
+  // 3. LARUbot のプラン：larubot の口へ（商品の名前・Sandbox・store_ref は SHA-256）
+  const bot = await submit(buyer, jws(tx({ productId: 'jp.laruvisona.laru.bot.starter.monthly', transactionId: `bot-${RUN}`, originalTransactionId: `bot-${RUN}`, appAccountToken: acct })));
+  eq(bot.json?.sent, true, `LARUbot のプラン ${bot.text.slice(0, 160)}`);
+  const sentBot = (await storeCalls()).find((c) => c.kind === 'subscriptions' && c.cid === IAP);
+  eq(JSON.stringify([sentBot?.product, sentBot?.store, sentBot?.state, sentBot?.environment, /^[0-9a-f]{64}$/.test(sentBot?.store_ref || ''), !!sentBot?.period_end]),
+    JSON.stringify(['bot.starter.monthly', 'apple', 'active', 'sandbox', true, true]), 'larubot へ送った本文');
+
+  // 4. LARU CALL の追加の件数（消耗型）
+  eq((await intent(buyer, { store: 'apple', product_id: 'jp.laruvisona.laru.call.extra_10' })).json?.allowed, true, '追加の件数の確かめ');
+  const cr = await submit(buyer, jws({ bundleId: 'jp.laruvisona.laru', environment: 'Xcode', type: 'Consumable', productId: 'jp.laruvisona.laru.call.extra_10',
+    transactionId: `cr-${RUN}`, originalTransactionId: `cr-${RUN}`, purchaseDate: now, signedDate: now, quantity: 1, appAccountToken: acct, inAppOwnershipType: 'PURCHASED' }));
+  eq(JSON.stringify([cr.json?.kind, cr.json?.sent]), JSON.stringify(['credits', true]), `追加の件数 ${cr.text.slice(0, 160)}`);
+  const sentCr = (await storeCalls()).find((c) => c.kind === 'credits' && c.cid === IAP);
+  eq(JSON.stringify([sentCr?.product, sentCr?.quantity, sentCr?.state]), JSON.stringify(['call.extra_10', 1, 'purchased']), 'larubot へ送った件数');
+
+  // 5. 通知（App Store Server Notifications V2）：LARU HP のプランが期限切れ → 会社は無料にもどり、権利の連携は cancelled
+  const later = now + 5000;
+  const payload = jws({ notificationType: 'EXPIRED', subtype: 'VOLUNTARY', notificationUUID: crypto.randomUUID(), version: '2.0', signedDate: later,
+    data: { bundleId: 'jp.laruvisona.laru', environment: 'Xcode',
+      signedTransactionInfo: jws(tx({ productId: 'jp.laruvisona.laru.hp.hp.monthly', transactionId: hpOrig, originalTransactionId: hpOrig, appAccountToken: acct, expiresDate: now - 1000, signedDate: later })),
+      signedRenewalInfo: jws({ originalTransactionId: hpOrig, productId: 'jp.laruvisona.laru.hp.hp.monthly', autoRenewStatus: 0, environment: 'Xcode', signedDate: later }) } });
+  const note = await fetch(`${API}/api/store/apple/notifications`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ signedPayload: payload }) });
+  eq(note.status, 200, `通知 ${await note.clone().text()}`);
+  eq(JSON.stringify(await svc(`/laruhp_company_plans?cid=eq.${IAP}&select=subscription_status`)), JSON.stringify([{ subscription_status: 'canceled' }]), '期限切れ');
+  eq((await api('/api/account/status', { who: buyer })).json.effective_plan, 'free', '無料にもどる');
+  eq(JSON.stringify((await fake('/__test/hp/state')).json.entitlements?.[IAP]?.state), '"cancelled"', 'larubot への権利の連携（解約）');
+  eq((await fetch(`${API}/api/store/apple/notifications`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ signedPayload: 'a.b.c' }) })).status, 400, '形の違う通知');
+
+  // 6. 毎日の読み直し（ADMIN_SECRET だけ）
+  eq((await fetch(`${API}/api/cron/store-reconcile`, { method: 'POST' })).status, 401, '鍵なし');
+  const secret = fs.readFileSync(path.join(STATE, 'admin-secret'), 'utf8').trim();
+  const rec = await fetch(`${API}/api/cron/store-reconcile`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } });
+  const rj = await rec.json();
+  eq(rec.status, 200, `読み直し ${JSON.stringify(rj)}`);
+  eq(rj.failed, 0, '読み直しの失敗');
 });
 
 console.log(`== API（LARU アカウントの形）：${okCount} 通過／${failures.length} 失敗`);

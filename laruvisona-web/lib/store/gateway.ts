@@ -1,0 +1,288 @@
+// アプリ内課金の窓口（HP のサーバー）。2026-12-16（larubot.tokyo 側の 14〜16 回目の返事・出荷 321・322）
+//
+// - 買う前：会社の管理者か・二重の契約にならないかを確かめ、会社×人の札（Apple の appAccountToken・Google の
+//   obfuscatedExternalAccountId）を渡す（storeIntent）
+// - 買ったあと・ストアの通知・毎日の読み直し：ストアで確かめた状態（lib/store/apple.ts・google.ts）を控え（新しい DB の 14）に置き、
+//   権利の正本へ渡す（applySubscription・applyCredits）
+//     LARU HP のプラン … 会社の契約の表（lib/hp-account/plan.ts の applyStorePlan）＋ larubot への権利の連携
+//     LARUbot・LARU SEO・LARU CALL … larubot の口（/api/hp/v1/store/subscriptions・credits）
+// - 同じ会社の送りは 1 本ずつ（14 回目の 1 章）。この起動の中で会社ごとに順に流す（HP のサービスは 1 台）
+// - 渡せなかったときは send_error に残し、毎日の読み直し（/api/cron/store-reconcile）で送り直す
+// - 試しの購入（Sandbox）は、LARU HP のプランは LARUHP_STORE_SANDBOX_CIDS の会社だけに写す（larubot 側は larubot が印で決める）
+import { storeApi, LarubotApiError, type HpServerClient, type StoreName } from '@/lib/laru-auth/hp-server-client';
+import { applyStorePlan, companyPlanRow } from '@/lib/hp-account/plan';
+import { hasServiceAccess } from '@/lib/subscription-access';
+import { productKey, type CatalogItem, type ConsumableItem } from './catalog';
+import { companyPlanStatus, isUsable, type StoreSnapshot, type StoreState } from './snapshot';
+import { storeRefHash } from './apple';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Db = { from: (table: string) => any };
+
+export type GatewayDeps = {
+  /** 新しい DB の service_role */
+  db: Db;
+  /** larubot のサーバー同士の口（無ければ larubot へは渡さず send_error に残す） */
+  larubot: HpServerClient | null;
+  /** LARU HP のプランを Sandbox の購入で写してよい会社 */
+  sandboxCompanies: ReadonlySet<string>;
+};
+
+export function sandboxCompaniesFromEnv(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  return new Set((env.LARUHP_STORE_SANDBOX_CIDS ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+}
+
+/* ── 会社ごとに 1 本ずつ ── */
+const chains = new Map<string, Promise<unknown>>();
+export function serial<T>(cid: string, fn: () => Promise<T>): Promise<T> {
+  const prev = chains.get(cid) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  chains.set(cid, next);
+  void next.catch(() => undefined).finally(() => { if (chains.get(cid) === next) chains.delete(cid); });
+  return next;
+}
+
+/* ── 買う前 ── */
+
+const MESSAGES: Record<string, string> = {
+  not_admin: '購入できるのは、会社の管理者だけです。',
+  company_gone: '会社が見つかりません。',
+  web_active: 'このサービスは Web でご契約中のため、アプリでは購入できません。',
+  store_active: 'このサービスは、ほかの管理者の方、またはほかのストアでご契約中です。',
+  included_in_hp: 'LARU HP のプランに、このサービスが含まれています。',
+  not_sold: 'このサービスは、いまアプリでは購入できません。',
+  granted: 'このサービスは運営からのご提供でお使いです。',
+  no_call_plan: '追加の件数は、アプリで LARU CALL をご契約中の会社だけ購入できます。',
+  not_open: 'いまは新しいお申し込みを受け付けていません。時間をおいてお試しください。',
+  capacity_full: 'いまは新しいお申し込みを受け付けていません。時間をおいてお試しください。',
+  company_required: '会社を選んでから購入してください。',
+};
+export function eligibilityMessage(reason: string): string {
+  return MESSAGES[reason] ?? 'いまは購入できません。時間をおいてお試しください。';
+}
+
+export type IntentResult =
+  | { allowed: true; reason: string; accountToken: string }
+  | { allowed: false; reason: string; message: string };
+
+/** 会社×人の札（無ければ作る）。同じ会社×人なら、いつも同じ札 */
+export async function accountToken(db: Db, cid: string, sub: string): Promise<string> {
+  const got = await db.from('laruhp_store_accounts').select('token').eq('cid', cid).eq('sub', sub).maybeSingle();
+  if (got.error) throw new Error('store_db');
+  if (got.data?.token) return got.data.token as string;
+  const made = await db.from('laruhp_store_accounts').upsert({ cid, sub }, { onConflict: 'cid,sub' }).select('token').single();
+  if (made.error || !made.data?.token) throw new Error('store_db');
+  return made.data.token as string;
+}
+
+/** 札から会社と人を引く（Apple の appAccountToken・Google の obfuscatedExternalAccountId） */
+export async function accountByToken(db: Db, token: string | null): Promise<{ cid: string; sub: string } | null> {
+  if (!token || !/^[0-9a-f-]{36}$/i.test(token)) return null;
+  const { data, error } = await db.from('laruhp_store_accounts').select('cid, sub').eq('token', token.toLowerCase()).maybeSingle();
+  if (error) throw new Error('store_db');
+  return data ? { cid: data.cid as string, sub: data.sub as string } : null;
+}
+
+/** LARU HP のプランを買えるか（Web の契約・ほかのストアの契約と重ならないか） */
+async function hpEligibility(db: Db, cid: string, store: StoreName): Promise<{ allowed: boolean; reason: string }> {
+  const cur = await companyPlanRow(db, cid);
+  if (!cur) throw new Error('store_db');
+  const row = cur.row;
+  if (!row || !hasServiceAccess(row.subscription_status)) return { allowed: true, reason: 'ok' };
+  const source = row.billing_source ?? 'stripe';
+  if (source === 'stripe' || source === 'manual') return { allowed: false, reason: 'web_active' };
+  const same = (source === 'app_store' && store === 'apple') || (source === 'google_play' && store === 'google');
+  return same ? { allowed: true, reason: 'change_in_store' } : { allowed: false, reason: 'store_active' };
+}
+
+export async function storeIntent(deps: GatewayDeps, q: {
+  cid: string | null; sub: string; perm: string | null; store: StoreName; item: CatalogItem | ConsumableItem;
+}): Promise<IntentResult> {
+  const refuse = (reason: string): IntentResult => ({ allowed: false, reason, message: eligibilityMessage(reason) });
+  if (!q.cid) return refuse('company_required');
+  if (q.perm !== 'admin') return refuse('not_admin');
+  let verdict: { allowed: boolean; reason: string };
+  if ('calls' in q.item || q.item.owner === 'larubot') {
+    if (!deps.larubot) throw new Error('larubot_not_configured');
+    const product = 'calls' in q.item ? q.item.larubotProduct : q.item.larubotProduct!;
+    verdict = await storeApi(deps.larubot).eligibility({ cid: q.cid, sub: q.sub, product, store: q.store });
+  } else {
+    verdict = await hpEligibility(deps.db, q.cid, q.store);
+  }
+  if (!verdict.allowed) return refuse(verdict.reason);
+  return { allowed: true, reason: verdict.reason, accountToken: await accountToken(deps.db, q.cid, q.sub) };
+}
+
+/* ── 買ったあと・通知・読み直し ── */
+
+type SubRow = {
+  store_ref: string; store: StoreName; cid: string; sub: string | null; owner: 'hp' | 'larubot'; product: string;
+  store_product: string; source_id: string; state: StoreState; period_end: string | null; auto_renew: boolean;
+  environment: 'production' | 'sandbox' | 'xcode'; event_at: string;
+  /** 控えから読んだときだけ：正本へ渡せなかった理由 */
+  send_error?: string | null;
+};
+
+export type ApplyResult =
+  | { ok: true; storeRef: string; cid: string; state: StoreState; periodEnd: string | null; stale: boolean; sent: boolean; error: string | null }
+  | { ok: false; error: 'unknown_account' | 'company_mismatch' };
+
+const larubotEnv = (e: SubRow['environment']) => (e === 'production' ? 'production' as const : 'sandbox' as const);
+
+function sendError(e: unknown): string {
+  if (e instanceof LarubotApiError) return e.status === 404 ? 'company_gone' : e.code;
+  return e instanceof Error ? e.message.slice(0, 120) : 'error';
+}
+
+async function forwardSubscription(deps: GatewayDeps, row: SubRow, item: CatalogItem): Promise<string | null> {
+  try {
+    if (row.owner === 'larubot') {
+      if (!deps.larubot) return 'larubot_not_configured';
+      await storeApi(deps.larubot).subscription({
+        cid: row.cid, product: item.larubotProduct!, store: row.store, state: row.state === 'pending' ? 'billing_retry' : row.state,
+        periodEnd: isUsable(row.state) ? row.period_end : null, autoRenew: row.auto_renew, eventAt: row.event_at,
+        storeRef: row.store_ref, environment: larubotEnv(row.environment),
+      });
+      return null;
+    }
+    // LARU HP のプラン：試しの購入は、決めた会社（と手元の Xcode の試験）だけ
+    if (row.environment === 'sandbox' && !deps.sandboxCompanies.has(row.cid)) return 'sandbox_not_allowed';
+    const status = companyPlanStatus(row.state);
+    const r = await applyStorePlan(deps.db, {
+      cid: row.cid, plan: item.plan, status, periodEnd: row.period_end,
+      billingSource: row.store === 'apple' ? 'app_store' : 'google_play', storeRef: row.store_ref,
+    });
+    if (r !== 'applied') return r;
+    // larubot への権利の連携（LARU HP のプランに付く LARUbot・LARU SEO）
+    if (deps.larubot) {
+      const usable = status === 'active' || status === 'trialing';
+      await deps.larubot.entitlement(usable
+        ? { cid: row.cid, plan: item.plan, state: 'active', eventAt: row.event_at }
+        : { cid: row.cid, state: 'cancelled', eventAt: row.event_at });
+    }
+    return null;
+  } catch (e) {
+    return sendError(e);
+  }
+}
+
+async function readSub(db: Db, storeRef: string): Promise<SubRow | null> {
+  const { data, error } = await db.from('laruhp_store_subscriptions').select('*').eq('store_ref', storeRef).maybeSingle();
+  if (error) throw new Error('store_db');
+  return (data as SubRow | null) ?? null;
+}
+
+async function markSent(db: Db, table: string, storeRef: string, error: string | null) {
+  await db.from(table).update(error ? { send_error: error } : { sent_at: new Date().toISOString(), send_error: null }).eq('store_ref', storeRef);
+}
+
+/**
+ * 定期購入の状態を控えに置き、正本へ渡す。
+ * account は買ったときの札（Apple の appAccountToken・Google の obfuscatedExternalAccountId）から引いた会社と人。
+ * 控えがある（2 回目以降・通知）ときは控えの会社を使う。expectCid を渡すと、違う会社なら company_mismatch
+ */
+export async function applySubscription(deps: GatewayDeps, input: {
+  snap: StoreSnapshot; item: CatalogItem; account: { cid: string; sub: string } | null; expectCid?: string | null;
+}): Promise<ApplyResult> {
+  const { snap, item } = input;
+  const storeRef = storeRefHash(snap.store, snap.storeRef);
+  const existing = await readSub(deps.db, storeRef);
+  const cid = existing?.cid ?? input.account?.cid ?? null;
+  if (!cid) return { ok: false, error: 'unknown_account' };
+  if (input.expectCid && input.expectCid !== cid) return { ok: false, error: 'company_mismatch' };
+  if (existing && Date.parse(existing.event_at) > Date.parse(snap.eventAt)) {
+    return { ok: true, storeRef, cid, state: existing.state, periodEnd: existing.period_end, stale: true, sent: false, error: null };
+  }
+  const row: SubRow = {
+    store_ref: storeRef, store: snap.store, cid, sub: existing?.sub ?? input.account?.sub ?? null, owner: item.owner,
+    product: item.larubotProduct ?? productKey(item), store_product: snap.productId, source_id: snap.storeRef,
+    state: snap.state, period_end: snap.periodEnd, auto_renew: snap.autoRenew === true, environment: snap.environment, event_at: snap.eventAt,
+  };
+  const up = await deps.db.from('laruhp_store_subscriptions').upsert(row, { onConflict: 'store_ref' });
+  if (up.error) throw new Error('store_db');
+
+  return serial(cid, async () => {
+    // Google：段の変更などで購入トークンが替わったら、前の定期購入を expired で送ってから新しいほうを送る（14 回目の 1 章）
+    if (snap.replaces) {
+      const oldRef = storeRefHash(snap.store, snap.replaces);
+      const old = await readSub(deps.db, oldRef);
+      if (old && old.state !== 'expired') {
+        const ended: SubRow = { ...old, state: 'expired', event_at: snap.eventAt };
+        await deps.db.from('laruhp_store_subscriptions').update({ state: 'expired', replaced_by: storeRef, event_at: snap.eventAt }).eq('store_ref', oldRef);
+        if (old.owner === 'larubot') await markSent(deps.db, 'laruhp_store_subscriptions', oldRef, await forwardSubscription(deps, ended, item));
+      }
+    }
+    const error = await forwardSubscription(deps, row, item);
+    await markSent(deps.db, 'laruhp_store_subscriptions', storeRef, error);
+    return { ok: true as const, storeRef, cid, state: row.state, periodEnd: row.period_end, stale: false, sent: !error, error };
+  });
+}
+
+export type CreditsResult =
+  | { ok: true; storeRef: string; cid: string; sent: boolean; error: string | null; left: number | null }
+  | { ok: false; error: 'unknown_account' | 'company_mismatch' };
+
+/** LARU CALL の追加の件数（消耗型）。1 回の購入で 1 行。返金は state revoked */
+export async function applyCredits(deps: GatewayDeps, input: {
+  store: StoreName; sourceId: string; item: ConsumableItem; quantity: number; state: 'purchased' | 'revoked';
+  eventAt: string; environment: SubRow['environment']; account: { cid: string; sub: string } | null; expectCid?: string | null;
+}): Promise<CreditsResult> {
+  const storeRef = storeRefHash(input.store, input.sourceId);
+  const got = await deps.db.from('laruhp_store_credits').select('cid, sub, state').eq('store_ref', storeRef).maybeSingle();
+  if (got.error) throw new Error('store_db');
+  const cid = (got.data?.cid as string | undefined) ?? input.account?.cid ?? null;
+  if (!cid) return { ok: false, error: 'unknown_account' };
+  if (input.expectCid && input.expectCid !== cid) return { ok: false, error: 'company_mismatch' };
+  const quantity = Math.min(10, Math.max(1, Math.floor(input.quantity) || 1));
+  const up = await deps.db.from('laruhp_store_credits').upsert({
+    store_ref: storeRef, store: input.store, cid, sub: (got.data?.sub as string | null | undefined) ?? input.account?.sub ?? null,
+    product: input.item.larubotProduct, quantity, state: got.data?.state === 'revoked' ? 'revoked' : input.state,
+    environment: input.environment, source_id: input.sourceId, event_at: input.eventAt,
+  }, { onConflict: 'store_ref' });
+  if (up.error) throw new Error('store_db');
+  return serial(cid, async () => {
+    let error: string | null = null;
+    let left: number | null = null;
+    try {
+      if (!deps.larubot) throw new Error('larubot_not_configured');
+      const r = await storeApi(deps.larubot).credits({
+        cid, product: input.item.larubotProduct, quantity, store: input.store, storeRef, state: input.state,
+        eventAt: input.eventAt, environment: larubotEnv(input.environment),
+      });
+      left = r.credits.left;
+    } catch (e) {
+      error = sendError(e);
+    }
+    await markSent(deps.db, 'laruhp_store_credits', storeRef, error);
+    return { ok: true as const, storeRef, cid, sent: !error, error, left };
+  });
+}
+
+/** 毎日の読み直しで見る定期購入（使える・支払いのやり直し・保留中・まだ渡せていない） */
+export async function liveSubscriptions(db: Db, limit = 500): Promise<SubRow[]> {
+  const live = await db.from('laruhp_store_subscriptions').select('*').in('state', ['trial', 'active', 'grace', 'billing_retry', 'pending']).limit(limit);
+  const failed = await db.from('laruhp_store_subscriptions').select('*').not('send_error', 'is', null).limit(limit);
+  if (live.error || failed.error) throw new Error('store_db');
+  const seen = new Map<string, SubRow>();
+  for (const r of [...(live.data ?? []), ...(failed.data ?? [])] as SubRow[]) seen.set(r.store_ref, r);
+  return [...seen.values()];
+}
+
+/** まだ渡せていない追加の件数（毎日の読み直しで送り直す） */
+export async function unsentCredits(db: Db, limit = 500) {
+  const { data, error } = await db.from('laruhp_store_credits').select('*').not('send_error', 'is', null).limit(limit);
+  if (error) throw new Error('store_db');
+  return (data ?? []) as Array<{ store_ref: string; store: StoreName; cid: string; sub: string | null; product: string; quantity: number; state: 'purchased' | 'revoked'; environment: SubRow['environment']; source_id: string; event_at: string }>;
+}
+
+/** 控えの定期購入（Google の購入トークンなどから、返金の知らせを控えに当てるとき） */
+export async function subscriptionBySource(db: Db, store: StoreName, sourceId: string): Promise<SubRow | null> {
+  return readSub(db, storeRefHash(store, sourceId));
+}
+
+/** 控えの追加の件数（Google の返金の知らせを控えに当てるとき） */
+export async function creditBySource(db: Db, store: StoreName, sourceId: string): Promise<{ product: string; quantity: number; environment: SubRow['environment'] } | null> {
+  const { data, error } = await db.from('laruhp_store_credits').select('product, quantity, environment').eq('store_ref', storeRefHash(store, sourceId)).maybeSingle();
+  if (error) throw new Error('store_db');
+  return (data as { product: string; quantity: number; environment: SubRow['environment'] } | null) ?? null;
+}

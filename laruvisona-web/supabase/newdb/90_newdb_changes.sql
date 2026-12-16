@@ -749,4 +749,74 @@ end $$;
 revoke all on function public.laruhp_add_usage_budget(text, text, integer) from public, anon, authenticated, service_role;
 grant execute on function public.laruhp_add_usage_budget(text, text, integer) to service_role;
 
+-- ── 14. アプリ内課金（2026-12-16・LARU アプリで全サービスを売る。窓口は HP のサーバー）──────────────────────
+-- 決まりは larubot.tokyo 側の 14〜16 回目の返事。LARUbot・LARU SEO・LARU CALL の権利の正本は larubot、LARU HP は 11 の会社の契約の表。
+-- どれも読み書きは HP サービスのサーバー（service_role）だけ（ストアの確かめ・通知の受け取り・毎日の読み直しはサーバーの仕事）。
+-- 14-1. 買う人と会社の札（Apple の appAccountToken・Google の obfuscatedExternalAccountId に付ける UUID）。会社×人で 1 つ
+create table public.laruhp_store_accounts (
+  token uuid primary key default gen_random_uuid(),
+  cid text not null check (length(cid) between 1 and 200),
+  sub uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (cid, sub)
+);
+-- 14-2. 定期購入。1 つの定期購入の続き（更新・段の変更・猶予・解約）は同じ store_ref（Apple は originalTransactionId、Google は購入トークンの SHA-256）
+create table public.laruhp_store_subscriptions (
+  store_ref text primary key check (store_ref ~ '^[0-9a-f]{64}$'),
+  store text not null check (store in ('apple', 'google')),
+  cid text not null check (length(cid) between 1 and 200),
+  sub uuid references public.profiles(id) on delete set null,
+  owner text not null check (owner in ('hp', 'larubot')),
+  product text not null check (length(product) between 1 and 200),
+  store_product text not null check (length(store_product) between 1 and 200),
+  source_id text not null check (length(source_id) between 1 and 4096),
+  state text not null check (state in ('trial', 'active', 'grace', 'billing_retry', 'expired', 'revoked', 'pending')),
+  period_end timestamptz,
+  auto_renew boolean not null default false,
+  environment text not null check (environment in ('production', 'sandbox', 'xcode')),
+  event_at timestamptz not null,
+  replaced_by text check (replaced_by is null or replaced_by ~ '^[0-9a-f]{64}$'),
+  sent_at timestamptz,
+  send_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index laruhp_store_subscriptions_cid on public.laruhp_store_subscriptions (cid);
+create index laruhp_store_subscriptions_live on public.laruhp_store_subscriptions (state) where state in ('trial', 'active', 'grace', 'billing_retry', 'pending');
+-- 14-3. 消耗型（LARU CALL の追加の件数）。1 回の購入で 1 行（Apple は transactionId、Google は購入トークンの SHA-256）
+create table public.laruhp_store_credits (
+  store_ref text primary key check (store_ref ~ '^[0-9a-f]{64}$'),
+  store text not null check (store in ('apple', 'google')),
+  cid text not null check (length(cid) between 1 and 200),
+  sub uuid references public.profiles(id) on delete set null,
+  product text not null check (length(product) between 1 and 200),
+  quantity integer not null check (quantity between 1 and 10),
+  state text not null check (state in ('purchased', 'revoked')),
+  environment text not null check (environment in ('production', 'sandbox', 'xcode')),
+  source_id text not null check (length(source_id) between 1 and 4096),
+  event_at timestamptz not null,
+  sent_at timestamptz,
+  send_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index laruhp_store_credits_cid on public.laruhp_store_credits (cid);
+do $$
+declare t text;
+begin
+  foreach t in array array['laruhp_store_accounts', 'laruhp_store_subscriptions', 'laruhp_store_credits'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on table public.%I from public, anon, authenticated', t);
+    execute format('grant all on table public.%I to service_role', t);
+  end loop;
+end $$;
+create trigger laruhp_store_subscriptions_updated_at before update on public.laruhp_store_subscriptions
+  for each row execute function public.update_updated_at();
+create trigger laruhp_store_credits_updated_at before update on public.laruhp_store_credits
+  for each row execute function public.update_updated_at();
+-- 14-4. LARU HP の契約が、どこで払われているか（Stripe・App Store・Google Play・運営の手入力）。ストアの契約は store_ref で 14-2 を指す
+alter table public.laruhp_company_plans
+  add column billing_source text not null default 'stripe' check (billing_source in ('stripe', 'app_store', 'google_play', 'manual')),
+  add column store_ref text check (store_ref is null or store_ref ~ '^[0-9a-f]{64}$');
+
 commit;

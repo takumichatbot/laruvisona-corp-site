@@ -148,7 +148,7 @@ test('サーバー同士：トークンを使い回し、401 なら 1 回だけ�
       tokenCalls++;
       const form = new URLSearchParams(String(init.body));
       assert.equal(form.get('grant_type'), 'client_credentials');
-      assert.equal(form.get('scope'), 'hp.companies.read hp.payments.read hp.entitlement.write');
+      assert.equal(form.get('scope'), 'hp.companies.read hp.payments.read hp.entitlement.write hp.store.write');
       return new Response(JSON.stringify({ access_token: `srv-${tokenCalls}`, token_type: 'Bearer', expires_in: 300 }), { status: 200 });
     }
     if (url.endsWith('/companies/status')) {

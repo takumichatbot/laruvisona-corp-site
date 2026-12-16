@@ -7,6 +7,9 @@
 //     POST /api/hp/v1/companies/status          消えた会社の確かめ（1 日 1 回・500 件ずつ）  hp.companies.read
 //     GET  /api/hp/v1/companies/{cid}/payments   決済の口座の読み取り（HP の控えは 5 分まで）  hp.payments.read
 //     POST /api/hp/v1/entitlement                 HP の権利の連携（会社の単位）                hp.entitlement.write
+//     POST /api/hp/v1/store/eligibility           アプリ内課金：買えるかの確かめ              hp.store.write（14〜16 回目の返事）
+//     POST /api/hp/v1/store/subscriptions         アプリ内課金：定期購入の状態の反映          hp.store.write
+//     POST /api/hp/v1/store/credits               アプリ内課金：LARU CALL の追加の件数        hp.store.write
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
 import { hpKeysFromEnv, type HpKey } from './hp-keys';
 import { larubotConfigFromEnv } from './larubot-token';
@@ -150,6 +153,10 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
      * 運営の確かめ（/api/laru/server-check）だけ：権利の連携の口に、札と scope が通ることを、larubot の状態を変えずに確かめる。
      * わざと読めない state を送り、larubot が 400 invalid_state で断ることを見る（何も反映されない）
      */
+    /** ストアの口（storeApi）が使う、本文つきの POST */
+    async post(path: string, body: unknown): Promise<Record<string, unknown>> {
+      return call(path, { method: 'POST', body });
+    },
     async entitlementReachable(cid: string): Promise<string> {
       try {
         await call('/entitlement', { method: 'POST', body: { cid, state: 'check', event_at: new Date(now()).toISOString() } });
@@ -162,6 +169,63 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
   };
 }
 export type HpServerClient = ReturnType<typeof createHpServerClient>;
+
+/* ── アプリ内課金（larubot.tokyo 側の 14〜16 回目の返事・出荷 321・322。scope hp.store.write）── */
+export type StoreName = 'apple' | 'google';
+export type StoreEnvironment = 'production' | 'sandbox';
+export type StoreEligibility = { allowed: boolean; reason: string; description: string | null; current: Record<string, unknown> | null };
+export type StoreSubscriptionUpdate = {
+  cid: string; product: string; store: StoreName;
+  state: 'trial' | 'active' | 'grace' | 'billing_retry' | 'expired' | 'revoked';
+  periodEnd: string | null; autoRenew: boolean; eventAt: string; storeRef: string; environment: StoreEnvironment;
+};
+export type StoreApplied = { cid: string; applied: boolean; reason: 'applied' | 'stale' | 'duplicate'; entitlement: { service: string | null; plan: string | null; source: string | null } };
+export type StoreCreditsUpdate = {
+  cid: string; product: string; quantity: number; store: StoreName; storeRef: string;
+  state: 'purchased' | 'revoked'; eventAt: string; environment: StoreEnvironment;
+};
+export type StoreCreditsResult = { cid: string; applied: boolean; reason: 'applied' | 'stale' | 'duplicate'; credits: { added: number | null; left: number | null } };
+
+/** larubot のストアの口（窓口＝HP のサーバーから呼ぶ）。HP の札の作り方・答えの形・429 の扱いは、ほかの口と同じ */
+export function storeApi(client: { post: (path: string, body: unknown) => Promise<Record<string, unknown>> }) {
+  const reasonOf = (r: Record<string, unknown>) => {
+    if (!REASONS.includes(r.reason as (typeof REASONS)[number])) throw new LarubotApiError('invalid_response', 200);
+    return r.reason as (typeof REASONS)[number];
+  };
+  return {
+    /** 買えるかの確かめ（3-1）。store を付ける（同じストアの中の段の変更は change_in_store で通る・16 回目の 4 章） */
+    async eligibility(q: { cid: string; sub: string; product: string; store: StoreName }): Promise<StoreEligibility> {
+      const r = await client.post('/store/eligibility', q);
+      if (typeof r.allowed !== 'boolean' || typeof r.reason !== 'string') throw new LarubotApiError('invalid_response', 200);
+      return {
+        allowed: r.allowed, reason: r.reason,
+        description: typeof r.error_description === 'string' ? r.error_description : null,
+        current: r.current && typeof r.current === 'object' ? (r.current as Record<string, unknown>) : null,
+      };
+    },
+    /** 状態の反映（3-2）。使えない状態（billing_retry・expired・revoked）のときは period_end を省ける */
+    async subscription(u: StoreSubscriptionUpdate): Promise<StoreApplied> {
+      const r = await client.post('/store/subscriptions', {
+        cid: u.cid, product: u.product, store: u.store, state: u.state,
+        ...(u.periodEnd ? { period_end: u.periodEnd } : {}),
+        auto_renew: u.autoRenew, event_at: u.eventAt, store_ref: u.storeRef, environment: u.environment,
+      });
+      const e = (r.entitlement ?? {}) as Record<string, unknown>;
+      const s = (v: unknown) => (typeof v === 'string' ? v : null);
+      return { cid: s(r.cid) ?? u.cid, applied: r.applied === true, reason: reasonOf(r), entitlement: { service: s(e.service), plan: s(e.plan), source: s(e.source) } };
+    },
+    /** 追加の件数（LARU CALL の消耗型。16 回目の 3 章）。返金は同じ store_ref で revoked */
+    async credits(u: StoreCreditsUpdate): Promise<StoreCreditsResult> {
+      const r = await client.post('/store/credits', {
+        cid: u.cid, product: u.product, quantity: u.quantity, store: u.store, store_ref: u.storeRef,
+        state: u.state, event_at: u.eventAt, environment: u.environment,
+      });
+      const c = (r.credits ?? {}) as Record<string, unknown>;
+      const n = (v: unknown) => (typeof v === 'number' ? v : null);
+      return { cid: typeof r.cid === 'string' ? r.cid : u.cid, applied: r.applied === true, reason: reasonOf(r), credits: { added: n(c.added), left: n(c.left) } };
+    },
+  };
+}
 
 // 環境変数から作る。larubot のログイン（LARUBOT_ISSUER）と HP の鍵（LARU_HP_PRIVATE_JWKS）の両方があるときだけ。
 // 札の控えは、この起動の中で 1 つを使い回す

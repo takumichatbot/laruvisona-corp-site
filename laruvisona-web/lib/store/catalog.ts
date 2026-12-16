@@ -9,7 +9,8 @@
 // - Google Play：プランごとに定期購入の商品（<サービス>_<プラン>）。基本プランは monthly（特典は付けない）
 // - 正本：LARU HP のプランは HP（会社の契約の表）。LARUbot・LARU CALL・LARU SEO は larubot
 //   （larubot.tokyo 側の 14 回目の返事の 2 章のプラン。larubot へは <サービス>.<プラン>.<払い方> の名前で送る）
-// - LARU CALL は、オーナーの方針（アプリで全部売る）で larubot 側と相談中。決まったら足す
+// - LARU CALL（16 回目の返事・出荷 322）：3 プランは 1 つのグループ。追加の件数は消耗型（CONSUMABLES）。
+//   オプション 3 つ（オプションごとに別のグループ）は larubot の出荷 324 のあとに足す
 // - ストアの ID は、いったんストアに作ると変えられない。ここを変えるときは、ストアの商品と一緒に変える
 export type StoreService = 'hp' | 'bot' | 'seo' | 'call';
 export type StorePeriod = 'monthly' | 'annual';
@@ -44,6 +45,11 @@ const BOT_PLANS: Array<{ plan: string; id: string }> = [
   { plan: 'professional', id: 'professional' },
   { plan: 'laru_cloud', id: 'laru_cloud' },
 ];
+const CALL_PLANS: Array<{ plan: string; id: string }> = [
+  { plan: 'entry', id: 'entry' },
+  { plan: 'standard', id: 'standard' },
+  { plan: 'pro', id: 'pro' },
+];
 const SEO_PLANS: Array<{ plan: string; id: string }> = [
   { plan: 'lite', id: 'lite' },
   { plan: 'starter', id: 'starter' },
@@ -69,7 +75,23 @@ export const STORE_CATALOG: readonly CatalogItem[] = [
   ...items('hp', 'hp', HP_PLANS),
   ...items('bot', 'larubot', BOT_PLANS),
   ...items('seo', 'larubot', SEO_PLANS),
+  ...items('call', 'larubot', CALL_PLANS),
 ];
+
+/** 消耗型（LARU CALL の追加の件数）。App Store は消耗型・Google Play は 1 回きりの商品。期限なし（ストアの決まり） */
+export type ConsumableItem = { service: 'call'; id: string; calls: number; appleProductId: string; googleProductId: string; larubotProduct: string };
+export const CONSUMABLES: readonly ConsumableItem[] = [10, 50].map((calls) => ({
+  service: 'call' as const, id: `extra_${calls}`, calls,
+  appleProductId: `${BUNDLE}.call.extra_${calls}`,
+  googleProductId: `call_extra_${calls}`,
+  larubotProduct: `call.extra_${calls}`,
+}));
+export function consumableByAppleId(id: string): ConsumableItem | null {
+  return CONSUMABLES.find((c) => c.appleProductId === id) ?? null;
+}
+export function consumableByGoogleId(id: string): ConsumableItem | null {
+  return CONSUMABLES.find((c) => c.googleProductId === id) ?? null;
+}
 
 export function byAppleProductId(id: string): CatalogItem | null {
   return STORE_CATALOG.find((c) => c.appleProductId === id) ?? null;
