@@ -218,13 +218,21 @@ async function main() {
   } else log('飛ばした：newdb_schema.sql（当たっている）');
   // 4-2. あとから足した段（その段の表があれば飛ばす。1 段ずつ 1 つのトランザクション）
   const changes = sql('90_newdb_changes.sql');
+  let addedLater = false;
   for (const s of LATER_SECTIONS) {
     const have = psql(`select to_regclass('${s.check}') is not null`, { tuples: true }).trim() === 't';
     if (have) { log(`飛ばした：90 の ${s.n}（${s.title}・当たっている）`); continue; }
     const body = sectionOf(changes, s.n);
     if (!body) stop(`90 の ${s.n} が見つかりません`);
     psql(body, { single: true });
+    addedLater = true;
     log(`当てた：90 の ${s.n}（${s.title}）`);
+  }
+  // 動いている PostgREST は、起動したときの表の一覧を覚えている。表を足したら読み直させる（2026-12-16：
+  // 本番で 14 を当てたあと読み直さず、アプリ内課金の表が PostgREST から見えなかった。pgrst の通知を聞いている）
+  if (addedLater) {
+    psql(`notify pgrst, 'reload schema';`);
+    log('PostgREST に表の一覧の読み直しを知らせた（notify pgrst）');
   }
   if (!info.defacl) { psql(sql('99_default_privileges.sql'), { single: true }); log('当てた：99_default_privileges.sql（既定の権限）'); }
   else log('飛ばした：99_default_privileges.sql（当たっている）');
