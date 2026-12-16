@@ -72,6 +72,7 @@ async function domainScreen(e: Env, o: { message?: string; tone?: 'ok' | 'info' 
     if (NEEDS_DNS.has(d.status) && d.records.length) {
       blocks.push({ type: 'text', title: 'お使いのDNSに、次のレコードを追加してください', text: 'ドメインを管理しているサービス（お名前.com・ムームードメインなど）の「DNS 設定」で、下のレコードを足します。名前と値は、コピーして貼り付けてください。' });
       for (const r of d.records) {
+        if (!r.name || !r.value) continue;        // 値の決まっていないレコード（配信先の設定が無い環境）は、出さない
         const pick = r.group ? (r.recommended ? '← こちらの可能性が高い' : '（どちらか一方でかまいません）') : '';
         blocks.push({ type: 'copy', title: `${r.purpose}（種類: ${r.type}）${pick}`, label: '名前', text: r.name });
         blocks.push({ type: 'copy', label: '値', text: r.value, ...(r.note ? { help: r.note } : {}) });
