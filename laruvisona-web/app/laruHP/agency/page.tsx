@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { webAccountsMode } from '@/lib/hp-account/web-client';
 import AppShell from '@/components/laruhp/AppShell';
 
 type LarubotPlan = 'lite' | 'starter' | 'pro' | 'laru-cloud';
@@ -56,6 +57,7 @@ export default function AgencyPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [planBlocked, setPlanBlocked] = useState(false);
+  const [agencyPending, setAgencyPending] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('updated');
   const [filterPublished, setFilterPublished] = useState<'all' | 'published' | 'draft'>('all');
   const [selected, setSelected] = useState<Site | null>(null);
@@ -87,6 +89,8 @@ export default function AgencyPage() {
   const [domainMsg, setDomainMsg] = useState('');
 
   const load = useCallback(async () => {
+    // LARU アカウントの形：代理店の設定（ブランド・管理ドメイン・預かりのサイト）は会社ごとに持つ形が決まるまで開かない（/api/account/brand と同じ）
+    if (webAccountsMode() === 'larubot') { setAgencyPending(true); setLoading(false); return; }
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { router.replace('/laruHP/auth/login?redirectTo=/laruHP/agency'); return; }
 
@@ -205,6 +209,20 @@ export default function AgencyPage() {
   const totalViews = sites.reduce((acc, s) => acc + (s.view_count || 0), 0);
   const totalContacts = contacts.length;
   const publishedCount = sites.filter(s => s.published).length;
+
+  if (agencyPending) {
+    return (
+      <div className="min-h-screen bg-transparent text-gray-900 flex items-center justify-center px-6" data-testid="agency-pending">
+        <div className="max-w-md text-center">
+          <h1 className="text-xl font-bold mb-3">エージェンシー管理は準備中です</h1>
+          <p className="text-gray-500 text-sm mb-6">
+            LARU アカウントでの、複数のクライアントサイトをまとめて管理する画面を準備しています。サイトの作成・編集・公開は、ダッシュボードからいつもどおり使えます。
+          </p>
+          <Link href="/laruHP/dashboard" className="bg-sky-600 text-white font-bold px-5 py-2.5 rounded-xl text-sm">ダッシュボードへ戻る</Link>
+        </div>
+      </div>
+    );
+  }
 
   if (planBlocked) {
     return (

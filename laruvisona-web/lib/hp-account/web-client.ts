@@ -11,6 +11,8 @@
 */
 export const COMPANY_HEADER = 'X-LARU-CID';
 export const ACCOUNT_CHANGE_MESSAGE = 'メールアドレス・パスワードの変更は、LARU アカウントの画面（larubot.tokyo）で行ってください。';
+/** LARU アカウントの画面（メールアドレス・パスワード・アカウントの削除）。決まった URL を larubot から受け取るまでは入口 */
+export const LARU_ACCOUNT_URL = process.env.NEXT_PUBLIC_LARU_ACCOUNT_URL || 'https://larubot.tokyo/';
 
 export function webAccountsMode(): 'supabase' | 'larubot' {
   return process.env.NEXT_PUBLIC_LARUHP_ACCOUNTS === 'larubot' ? 'larubot' : 'supabase';

@@ -7,6 +7,7 @@ import { getTemplateForIndustry, applyTemplateData } from '@/lib/templates';
 import { starterTemplate } from '@/lib/starter-template';
 import { exportToHTML } from '@/lib/html-export';
 import { createClient } from '@/lib/supabase/client';
+import { readProfile } from '@/lib/hp-account/web-data';
 import { hasFeature } from '@/lib/plan-limits';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { checkPublishReadiness, blockingItems, adviceItems, type ReadyItem } from '@/lib/publish-readiness';
@@ -4576,13 +4577,11 @@ function BuilderContent() {
         setSubscriptionStatus('active');
         return;
       }
-      supabase.from('profiles').select('plan, subscription_status, brand_logo_url').eq('id', user.id).single().then(({ data }: { data: { plan: string | null; subscription_status: string; brand_logo_url?: string | null } | null }) => {
-        if (data) {
-          setUserPlan(data.plan);
-          setSubscriptionStatus(data.subscription_status || 'inactive');
-          if (data.brand_logo_url) setBrandLogoUrl(data.brand_logo_url);
-        }
-      });
+      readProfile().then((data) => {
+        setUserPlan(data.plan);
+        setSubscriptionStatus(data.subscription_status || 'inactive');
+        if (data.brand_logo_url) setBrandLogoUrl(data.brand_logo_url);
+      }).catch(() => { /* 読めないときは未契約の扱いのまま（公開の前にサーバーが確かめる） */ });
     });
   }, []);
 
@@ -4604,12 +4603,11 @@ function BuilderContent() {
       tries += 1;
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
-      const { data } = await supabase.from('profiles')
-        .select('plan, subscription_status').eq('id', user.id).single();
+      const data = await readProfile().catch(() => null);
       if (!alive) return;
       if (data && hasServiceAccess(data.subscription_status)) {
         setUserPlan(data.plan);
-        setSubscriptionStatus(data.subscription_status);
+        setSubscriptionStatus(data.subscription_status ?? 'inactive');
         setShowPlanModal(false);
         setBuilderToast('ご契約ありがとうございます。「公開」を押すと公開できます');
         setTimeout(() => { if (alive) setBuilderToast(''); }, 6000);

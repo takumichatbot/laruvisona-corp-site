@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { webAccountsMode } from '@/lib/hp-account/web-client';
 import AuthShell, { ICON_LOCK } from '@/components/laruhp/AuthShell';
 import { AuthField, AuthSubmit, AuthNote } from '@/components/laruhp/auth-parts';
 
@@ -137,7 +138,18 @@ function UpdatePasswordContent() {
   );
 }
 
+// LARU アカウントの形：パスワードは LARU アカウント（larubot.tokyo）で決め直す。この画面では変えない
+function LaruPasswordNote() {
+  return (
+    <AuthShell heading="パスワードの再設定" asideTitle="LARU アカウントで行います。" asideLead="LARU HP・LARUbot・LARU CALL・LARU SEO で同じアカウントです。">
+      <AuthNote kind="info">パスワードの再設定は、LARU アカウントのログインの画面から行えます。</AuthNote>
+      <a className="auth-btn auth-btn-primary" href="/api/laru/auth/login?next=%2FlaruHP%2Fdashboard" data-testid="laru-password">LARU アカウントのログインへ</a>
+    </AuthShell>
+  );
+}
+
 export default function UpdatePasswordPage() {
+  if (webAccountsMode() === 'larubot') return <LaruPasswordNote />;
   return (
     <Suspense fallback={
       <AuthShell heading="確認しています" asideTitle="もう少しです。">

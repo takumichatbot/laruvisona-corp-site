@@ -200,7 +200,7 @@ const LARU_ERRORS: Record<string, string> = {
   unavailable: 'いまはログインできません。少し時間をおいてお試しください。',
 };
 
-function LaruLoginForm() {
+export function LaruLoginForm() {
   const searchParams = useSearchParams();
   const redirectTo = safeLaruHpRedirect(searchParams.get('redirectTo') ?? searchParams.get('redirect'));
   const [busy, setBusy] = useState(false);

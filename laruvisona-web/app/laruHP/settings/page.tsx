@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { createClient } from '@/lib/supabase/client';
+import { readProfile, sendJson } from '@/lib/hp-account/web-data';
+import { LARU_ACCOUNT_URL, webAccountsMode } from '@/lib/hp-account/web-client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import DomainSettings from './DomainSettings';
 import AppShell from '@/components/laruhp/AppShell';
@@ -19,6 +21,7 @@ const PLAN_LABELS: Record<string, { name: string; price: string; color: string }
 
 export default function SettingsPage() {
   const supabase = createClient();
+  const laruAccounts = webAccountsMode() === 'larubot';
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -62,11 +65,10 @@ export default function SettingsPage() {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { router.replace('/laruHP/auth/login'); return; }
-      const { data: profile } = await supabase.from('profiles').select('plan, brand_logo_url').eq('id', user.id).single();
+      // 契約と設定は /api/account/profile（LARU アカウントの形では、いま開いている会社の契約）
+      const profile = await readProfile().catch(() => null);
       setPlan(profile?.plan ?? null);
-      if ((profile as { brand_logo_url?: string | null } | null)?.brand_logo_url) {
-        setBrandLogoUrl((profile as { brand_logo_url: string }).brand_logo_url);
-      }
+      if (profile?.brand_logo_url) setBrandLogoUrl(profile.brand_logo_url);
       setPlanLoading(false);
 
       // 削除の欄に出す「請求が続く日」の見込み（表示だけ。削除の可否と確定の日は削除 API が決める）
@@ -95,13 +97,11 @@ export default function SettingsPage() {
         setGscLoading(false);
       }
 
-      // Load saved GMB place ID + Instagram from profile
-      const { data: { user: u } } = await supabase.auth.getUser();
-      if (u) {
-        const { data: prof } = await supabase.from('profiles').select('gmb_place_id, instagram_username, instagram_access_token').eq('id', u.id).single();
-        const gmbSavedVal = (prof as { gmb_place_id?: string } | null)?.gmb_place_id ?? '';
+      // 保存した Google のお店の ID と Instagram（トークンは画面に出さない。つないでいるかはユーザー名で分かる）
+      if (profile) {
+        const gmbSavedVal = profile.gmb_place_id ?? '';
         if (gmbSavedVal) { setGmbPlaceId(gmbSavedVal); setGmbSaved(gmbSavedVal); }
-        const igUser = (prof as { instagram_username?: string } | null)?.instagram_username;
+        const igUser = profile.instagram_username;
         if (igUser) {
           setIgConnected(true);
           setIgUsername(igUser);
@@ -310,11 +310,10 @@ export default function SettingsPage() {
     if (!gmbPlaceId.trim()) return;
     setGmbSaving(true);
     setGmbMsg('');
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { setGmbMsg('ログインが必要です'); setGmbSaving(false); return; }
-    const { error } = await supabase.from('profiles').update({ gmb_place_id: gmbPlaceId.trim() }).eq('id', user.id);
-    if (error) { setGmbMsg(`保存に失敗しました: ${error.message}`); }
-    else { setGmbSaved(gmbPlaceId.trim()); setGmbMsg('保存しました'); }
+    try {
+      await sendJson('/api/account/profile', 'PATCH', { gmb_place_id: gmbPlaceId.trim() });
+      setGmbSaved(gmbPlaceId.trim()); setGmbMsg('保存しました');
+    } catch (e) { setGmbMsg(`保存に失敗しました: ${(e as Error).message}`); }
     setGmbSaving(false);
   };
 
@@ -425,7 +424,17 @@ export default function SettingsPage() {
           </section>
         )}
 
+        {/* LARU アカウントの形：メールアドレス・パスワードは LARU アカウントの画面で変える */}
+        {laruAccounts && (
+          <section className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6" data-testid="laru-account-settings">
+            <h2 className="font-bold text-sm mb-1 text-gray-900">LARU アカウント</h2>
+            <p className="text-gray-500 text-xs mb-4">メールアドレス・パスワードの変更は、LARU アカウントの画面で行います。LARU HP・LARUbot・LARU CALL・LARU SEO で同じアカウントです。</p>
+            <a href={LARU_ACCOUNT_URL} target="_blank" rel="noopener noreferrer" className="inline-block bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 px-4 rounded-lg text-sm transition-colors">LARU アカウントの画面を開く</a>
+          </section>
+        )}
+
         {/* Email */}
+        {!laruAccounts && (
         <section className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6">
           <h2 className="font-bold text-sm mb-1 text-gray-900">メールアドレスの変更</h2>
           <p className="text-gray-500 text-xs mb-5">新しいメールアドレスに確認メールが送信されます。</p>
@@ -437,6 +446,7 @@ export default function SettingsPage() {
             </button>
           </form>
         </section>
+        )}
 
         <section className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6">
           <h2 className="font-bold text-sm mb-1 text-gray-900">週次レポート</h2>
@@ -465,6 +475,7 @@ export default function SettingsPage() {
         </section>
 
         {/* Password */}
+        {!laruAccounts && (
         <section className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6">
           <h2 className="font-bold text-sm mb-1 text-gray-900">パスワードの変更</h2>
           <p className="text-gray-500 text-xs mb-5">8文字以上で設定してください。</p>
@@ -492,6 +503,7 @@ export default function SettingsPage() {
             </button>
           </form>
         </section>
+        )}
 
         {/* Agency white-label */}
         {plan === 'agency' && (
@@ -997,7 +1009,17 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        {/* LARU アカウントの形：アカウントの削除は LARU アカウントの画面で（会社のサイトは、会社を閉じたときに消える） */}
+        {laruAccounts && (
+          <section className="bg-red-50 border border-red-200 rounded-2xl p-6" data-testid="laru-account-delete">
+            <h2 className="font-bold text-sm text-red-600 mb-1">アカウントの削除</h2>
+            <p className="text-gray-600 text-xs mb-4">LARU アカウントの削除は、LARU アカウントの画面で行います。会社のサイトは会社のものなので、会社を閉じたときに消えます。</p>
+            <a href={LARU_ACCOUNT_URL} target="_blank" rel="noopener noreferrer" className="inline-block text-sm font-bold text-red-600 underline">LARU アカウントの画面を開く</a>
+          </section>
+        )}
+
         {/* Delete account */}
+        {!laruAccounts && (
         <section className="bg-red-50 border border-red-200 rounded-2xl p-6">
           <h2 className="font-bold text-sm text-red-600 mb-1">アカウントの削除</h2>
           <p className="text-gray-500 text-xs mb-5">アカウントを削除すると、すべてのサイトとデータが完全に削除されます。この操作は取り消せません。</p>
@@ -1031,6 +1053,7 @@ export default function SettingsPage() {
           </div>
           )}
         </section>
+        )}
 
         </> /* end danger tab */}
 

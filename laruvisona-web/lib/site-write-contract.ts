@@ -3,7 +3,7 @@ import { readContactBody } from './contact-contract';
 const CREATE_KEYS = new Set(['name', 'industry', 'blocks_json', 'seo_json', 'settings_json']);
 // expected_version：画面が読んだ中身の版（lib/site-version.ts）。送られたときだけ、食い違えば書かずに 409
 const UPDATE_KEYS = new Set(['name', 'industry', 'blocks_json', 'seo_json', 'settings_json', 'settings_json_patch', 'expected_version']);
-const PATCH_KEYS = new Set(['slug', 'settings_patch']);
+const PATCH_KEYS = new Set(['slug', 'settings_patch', 'booking_config']);
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 const blocksDocument = (value: unknown) => Array.isArray(value)
@@ -74,5 +74,15 @@ export async function readSitePatch(req: Request) {
     throw Error('更新項目を一つ指定してください');
   }
   if ('settings_patch' in body && !object(body.settings_patch)) throw Error('settings_patch はオブジェクトで送ってください');
+  if ('booking_config' in body) body.booking_config = readBookingConfig(body.booking_config);
   return body;
+}
+
+/** 予約の枠の設定（sites.data.bookingConfig）。中身の決まりは予約の画面と /api/hp/booking/*。ここでは形と大きさだけ見る */
+export function readBookingConfig(value: unknown): Record<string, unknown> {
+  if (!object(value)) throw Error('予約の設定を確認してください');
+  const slots = value.slots;
+  if (slots !== undefined && (!Array.isArray(slots) || slots.length > 5000 || !slots.every(object))) throw Error('予約の枠を確認してください');
+  if (JSON.stringify(value).length > 1_000_000) throw Error('予約の設定が大きすぎます');
+  return value;
 }

@@ -199,6 +199,8 @@ api_start() {
     unset STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_AI_API_KEY \
       VAPID_PRIVATE_KEY TWILIO_AUTH_TOKEN SENTRY_AUTH_TOKEN LARUBOT_API_URL LARU_HP_API_SECRET ADMIN_SECRET
     export LARUHP_ACCOUNTS=larubot LARUBOT_ISSUER="http://127.0.0.1:$LARUBOT_PORT"
+    # 管理画面（ブラウザ）も LARU アカウントの形にする（lib/hp-account/web-client.ts。画面から表を直接読まない）
+    export NEXT_PUBLIC_LARUHP_ACCOUNTS=larubot
     # アプリ内課金：手元の Xcode の StoreKit の試験の取引（署名なし）を受ける。開発サーバーだけ（本番では lib/store/apple.ts が受けない）
     export LARU_STORE_ALLOW_XCODE=1
     export LARUHP_PGRST_URL="http://127.0.0.1:$PGRST_PORT"
@@ -245,6 +247,16 @@ api_stop() {
   grep -h "隔離\] 外への通信を止めました" "$LOG/next.log" 2>/dev/null | sort | uniq -c | sed 's/^/  （止めた外への通信）/' || true
 }
 
+# Web の確かめだけ（画面を分けて流すとき：LARU_WEB_PAGES=booking,crm など。開発サーバーは毎回立て直す）
+web_check() {
+  api_start || return 1
+  local rc=1
+  node "$HERE/web-check.mjs" --state "$STATE" --api "http://127.0.0.1:$API_PORT" \
+    --pgrst "http://127.0.0.1:$PGRST_PORT" --larubot "http://127.0.0.1:$LARUBOT_PORT" && rc=0
+  api_stop
+  return "$rc"
+}
+
 api_check() {
   api_start || return 1
   local rc=1
@@ -276,6 +288,7 @@ stop_next() {
 case "${1:-}" in
   setup) shift; setup "$@" ;;
   api) api_check ;;
+  web) web_check ;;
   api-start) api_start ;;
   api-stop) api_stop; say "止めました（HP サービス）" ;;
   seed-app) node "$HERE/seed-app.mjs" --state "$STATE" --pgrst "http://127.0.0.1:$PGRST_PORT" ;;

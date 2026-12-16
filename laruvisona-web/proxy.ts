@@ -7,6 +7,7 @@ import {
   sitePasswordPageHtml, sitePasswordToken,
 } from '@/lib/site-password';
 import { NextResponse, type NextRequest } from 'next/server';
+import { accountModeOrInvalid } from '@/lib/hp-account/mode';
 
 const PROTECTED = [
   '/laruHP/dashboard',
@@ -369,6 +370,21 @@ export async function proxy(request: NextRequest) {
       url.pathname = `/hp/${slug}${pathname === '/' ? '' : pathname}`;
       return NextResponse.rewrite(url);
     }
+  }
+
+  /* LARU アカウントの形（LARUHP_ACCOUNTS=larubot）：管理画面の入口は、HP のセッションの cookie（HttpOnly）があるかだけを見る。
+     中身（期限・取り消し・会社）は、画面が呼ぶサーバーの API が確かめる（lib/hp-account/web-login.ts）。Supabase には問い合わせない。
+     設定が誤っているとき（invalid）は、Supabase へ黙って戻さず、cookie が無い人と同じにログインの画面へ */
+  const mode = accountModeOrInvalid();
+  if (mode !== 'supabase') {
+    const isProtected = PROTECTED.some(p => pathname.startsWith(p));
+    const hasSession = request.cookies.has('__Host-laru_s') || request.cookies.has('laru_s');
+    if (isProtected && (mode === 'invalid' || !hasSession)) {
+      const redirectUrl = new URL('/laruHP/auth/login', request.url);
+      redirectUrl.searchParams.set('redirectTo', pathname);
+      return NextResponse.redirect(redirectUrl);
+    }
+    return NextResponse.next({ request });
   }
 
   // Auth session handling for laruHP routes

@@ -128,6 +128,63 @@ await check('アプリのトークン（Bearer）は、これまでどおり coo
   eq(r.status, 200, '状態');
 });
 
+await check('管理画面（LARU アカウントの形）：ダッシュボード・設定・予約・CRM・会員・料金・代理店・新規登録・パスワードの画面が、表を直接読まずに開ける。予約の枠・CRM の項目・Google のお店の ID は API で保存でき、ほかの会社のサイトには届かない', async () => {
+  eq((await req.post(`${API}/api/laru/auth/switch`, { data: { cid: 'cmp_test' }, headers: { origin: API } })).status(), 200, '見本の会社（admin）にもどす');
+  const errors = [];
+  const onError = (e) => errors.push(`${page.url()}：${e.message}`);
+  const onConsole = (m) => { if (m.type() === 'error' && /画面から表|account_config|Supabase/.test(m.text())) errors.push(`${page.url()}：${m.text().slice(0, 200)}`); };
+  page.on('pageerror', onError);
+  page.on('console', onConsole);
+  const hasOption = (name) => page.waitForFunction((n) => [...document.querySelectorAll('option')].some((o) => o.textContent === n), name, { timeout: 180000 });
+  const only = (process.env.LARU_WEB_PAGES || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const open = async (p, ready) => {
+    if (only.length && !only.includes(p.replace('/laruHP/', ''))) return;
+    await page.goto(`${API}${p}`, { waitUntil: 'domcontentloaded', timeout: 300000 });
+    await ready();
+    const at = new URL(page.url()).pathname;
+    assert(p.startsWith('/laruHP/auth') || !at.startsWith('/laruHP/auth'), `ログインの画面へ戻された：${p} → ${page.url()}`);
+  };
+  try {
+    await open('/laruHP/dashboard', () => page.getByText('Aの工務店').first().waitFor({ timeout: 180000 }));
+    await open('/laruHP/settings', () => page.getByTestId('laru-account-settings').waitFor({ timeout: 180000 }));
+    await open('/laruHP/agency', () => page.getByTestId('agency-pending').waitFor({ timeout: 180000 }));
+    await open('/laruHP/booking', () => hasOption('Aの工務店'));
+    await open('/laruHP/crm', () => hasOption('Aの工務店'));
+    await open('/laruHP/members', () => hasOption('Aの工務店'));
+    await open('/laruHP/plans', () => page.waitForLoadState('networkidle', { timeout: 180000 }));
+    await open('/laruHP/auth/signup', () => page.getByTestId('laru-login').waitFor({ timeout: 180000 }));
+    await open('/laruHP/auth/update-password', () => page.getByTestId('laru-password').waitFor({ timeout: 180000 }));
+  } finally {
+    page.off('pageerror', onError);
+    page.off('console', onConsole);
+  }
+  eq(errors.join('\n'), '', '画面の例外');
+
+  // 画面が使う API（書き換えは、画面を開いたときの会社を X-LARU-CID で付ける）
+  const h = { origin: API, 'x-laru-cid': 'cmp_test' };
+  const prof = await (await req.get(`${API}/api/account/profile`)).json();
+  eq(JSON.stringify([prof.plan, prof.subscription_status, prof.agency, prof.company?.cid]), JSON.stringify(['hp-bot-seo', 'active', null, 'cmp_test']), '契約と設定（会社の契約）');
+  eq((await req.patch(`${API}/api/account/profile`, { data: { gmb_place_id: 'ChIJ_test-1' }, headers: h })).status(), 200, 'Google のお店の ID');
+  eq((await (await req.get(`${API}/api/account/profile`)).json()).gmb_place_id, 'ChIJ_test-1', '保存した ID');
+  eq((await req.patch(`${API}/api/account/profile`, { data: { gmb_place_id: 'x y' }, headers: h })).status(), 400, '形の違う ID');
+  const cfg = { slots: [{ id: 's1', datetime: '2027-01-05T01:00:00.000Z', duration: 60, label: '相談', available: true }] };
+  eq((await req.patch(`${API}/api/sites/${seed.siteA}`, { data: { booking_config: cfg }, headers: { origin: API } })).status(), 409, '会社の印が無い書き換え');
+  const bk = await req.patch(`${API}/api/sites/${seed.siteA}`, { data: { booking_config: cfg }, headers: h });
+  eq(bk.status(), 200, `予約の枠 ${await bk.text()}`);
+  const withData = (await (await req.get(`${API}/api/sites?include=data`)).json()).sites.find((x) => x.id === seed.siteA);
+  eq(withData?.data?.bookingConfig?.slots?.[0]?.id, 's1', '予約の枠の読み直し');
+  eq((await req.patch(`${API}/api/sites/${seed.siteB}`, { data: { booking_config: cfg }, headers: h })).status(), 404, 'ほかの会社のサイトの予約の枠');
+  const [ct] = await svc('/contacts', { method: 'POST', body: JSON.stringify({ site_id: seed.siteA, type: 'booking', name: '見本', email: 'guest@example.com', extra_fields: { slot_id: 's1' } }) });
+  const up = await req.patch(`${API}/api/contacts`, { data: { id: ct.id, extra_patch: { crm_note: 'メモ', followup_at: '' } }, headers: h });
+  eq(up.status(), 200, `CRM の項目 ${await up.text()}`);
+  eq(JSON.stringify((await up.json()).extra_fields), JSON.stringify({ slot_id: 's1', crm_note: 'メモ', followup_at: null }), 'extra_fields（送った項目だけ重ねる）');
+  eq((await req.patch(`${API}/api/contacts`, { data: { id: ct.id, extra_patch: { secret: 'x' } }, headers: h })).status(), 400, '受けない項目');
+  const bookings = (await (await req.get(`${API}/api/contacts?siteId=${seed.siteA}&type=booking`)).json()).contacts;
+  assert(bookings.length >= 1 && bookings.every((b) => b.type === 'booking'), `予約だけ ${JSON.stringify(bookings.map((b) => b.type))}`);
+  eq((await req.get(`${API}/api/hp/members/manage?siteId=${seed.siteA}`)).status(), 200, '会員の一覧');
+  eq((await req.get(`${API}/api/hp/members/manage?siteId=${seed.siteB}`)).status(), 403, 'ほかの会社のサイトの会員');
+});
+
 await check('ログアウト：larubot で取り消し、セッションと cookie を消し、larubot のログアウト（id_token_hint つき）へ', async () => {
   eq((await req.post(`${API}/api/laru/auth/logout`, { headers: { origin: 'https://evil.example', accept: 'application/json' } })).status(), 403, 'ほかのサイトから');
   const r = await req.post(`${API}/api/laru/auth/logout`, { headers: { origin: API, accept: 'application/json' } });

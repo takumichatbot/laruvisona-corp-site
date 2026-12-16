@@ -14,7 +14,8 @@ import { companyChangedRefusal, companyRefusal, siteAdminRefusal, siteOwner } fr
 import { createSiteArgs, readPlan } from '@/lib/hp-account/plan';
 
 // GET /api/sites — list user's sites（LARU アカウントでは、いま開いている会社のサイト）
-export async function GET() {
+// ?include=data で、サイトごとの控え（data：予約の枠など）も返す（予約・代理店の画面）
+export async function GET(req: Request) {
   const c = await hpContext();
   if (!c.ok) return c.response;
   const { ctx } = c;
@@ -22,9 +23,10 @@ export async function GET() {
   if (noCompany) return noCompany;
 
   const owner = siteOwner(ctx.scope);
+  const withData = new URL(req.url).searchParams.get('include') === 'data';
   const { data, error } = await ctx.db
     .from('sites')
-    .select('id, name, slug, industry, published, created_at, updated_at, view_count, custom_domain, settings_json')
+    .select(`id, name, slug, industry, published, created_at, updated_at, view_count, custom_domain, settings_json${withData ? ', data' : ''}`)
     .eq(owner.column, owner.value)
     .order('updated_at', { ascending: false });
 

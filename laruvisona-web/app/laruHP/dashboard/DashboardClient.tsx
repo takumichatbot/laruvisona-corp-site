@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { createClient } from '@/lib/supabase/client';
+import { readProfile } from '@/lib/hp-account/web-data';
 import { useRouter, useSearchParams } from 'next/navigation';
 import SearchConsoleWidget from './SearchConsoleWidget';
 import QRCodeModal from '@/components/QRCodeModal';
@@ -364,9 +365,12 @@ export default function DashboardPage() {
       setUserEmail(user.email || '');
       setUserId(user.id);
 
-      const profileP = Promise.resolve(
-        supabase.from('profiles').select('business_name, subscription_status, plan, contract_ends_at, stripe_customer_id, agency_brand_name, agency_logo_url, agency_accent').eq('id', user.id).single().then(r => r.data),
-      );
+      // 契約と設定は /api/account/profile（LARU アカウントの形では、いま開いている会社の契約）
+      const profileP = readProfile().then((p): Profile => ({
+        business_name: p.business_name, subscription_status: p.subscription_status ?? 'inactive', plan: p.plan,
+        contract_ends_at: p.contract_ends_at, stripe_customer_id: null,
+        agency_brand_name: p.agency?.brand_name ?? null, agency_logo_url: p.agency?.logo_url ?? null, agency_accent: p.agency?.accent ?? null,
+      }));
       profileP.catch(() => {});
 
       // サイト一覧が来た時点で画面を出す。

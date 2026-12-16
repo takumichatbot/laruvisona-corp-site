@@ -248,6 +248,22 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return mergeSettingsAndUpdate(ctx.db, id, ctx.scope, {}, body.settings_patch as Record<string, unknown>);
   }
 
+  // booking_config：予約の枠（sites.data.bookingConfig）だけを置き換える。ほかの控え（data の中の別の項目）は触らない。
+  // 今まで予約の画面が sites を直接書いていた所（LARU アカウントの形では画面から表を書かない）
+  if (body.booking_config !== undefined) {
+    const refused = siteWriteRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+    if (refused) return refused;
+    const cur = await ctx.db.from('sites').select('data').eq('id', id).eq(owner.column, owner.value).maybeSingle();
+    if (cur.error) return NextResponse.json({ error: '予約の設定を読み込めませんでした' }, { status: 503 });
+    if (!cur.data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    const prev = (cur.data as { data?: unknown }).data;
+    const data = { ...(prev && typeof prev === 'object' && !Array.isArray(prev) ? prev as Record<string, unknown> : {}), bookingConfig: body.booking_config };
+    const up = await ctx.db.from('sites').update({ data }).eq('id', id).eq(owner.column, owner.value).select('id').maybeSingle();
+    if (up.error) return NextResponse.json({ error: '予約の設定を保存できませんでした' }, { status: 503 });
+    if (!up.data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    return NextResponse.json({ ok: true, data });
+  }
+
   // custom_domain はここでは扱わない。
   //
   // 以前はこの経路でも custom_domain を書き換えられた。所有確認もRenderへの

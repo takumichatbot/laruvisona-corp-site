@@ -30,6 +30,7 @@ import {
   type FieldDef, type IntakeAnswers,
 } from '@/lib/studio-schema';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
+import { readProfile } from '@/lib/hp-account/web-data';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { cleanIncomingText } from '@/lib/safe-markup';
 import { checkPublishReadiness, blockingItems, type ReadyItem } from '@/lib/publish-readiness';
@@ -973,8 +974,7 @@ function StudioInner() {
       const supabase = createBrowserSupabase();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user || !alive) return;
-      const { data } = await supabase.from('profiles')
-        .select('subscription_status').eq('id', user.id).single();
+      const data = await readProfile().catch(() => null);
       if (!alive) return;
       if (data && hasServiceAccess(data.subscription_status)) {
         setPlanNeeded(false);

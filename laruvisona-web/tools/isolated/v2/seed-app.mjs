@@ -37,7 +37,7 @@ await rpc('laruhp_ensure_profile', { p_id: subFor(101), p_larubot_user_id: 101, 
 await rpc('laruhp_ensure_profile', { p_id: subFor(102), p_larubot_user_id: 102, p_email: 'otp@example.com', p_company_public_id: 'cmp_b' });
 const mk = async (company, uid, name) => {
   const r = await rpc('laruhp_create_site', {
-    p_company: company, p_user: subFor(uid), p_limit: 5, p_name: name, p_slug: `app-${crypto.randomBytes(3).toString('hex')}`,
+    p_company: company, p_user: subFor(uid), p_limit: 100, p_name: name, p_slug: `app-${crypto.randomBytes(3).toString('hex')}`,
     p_industry: 'construction', p_blocks: blocks(name), p_seo: { title: '初期のタイトル' }, p_settings: {},
   });
   if (!r?.ok || !r.site?.id) throw new Error(`サイトを作れない ${JSON.stringify(r).slice(0, 200)}`);
