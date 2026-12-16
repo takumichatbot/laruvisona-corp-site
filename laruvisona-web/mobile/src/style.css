@@ -98,9 +98,11 @@ h2 { font-size: 16px; margin: 10px 0 0; }
 .empty-line { margin: 0; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1px dashed var(--line-2); color: var(--muted); font-size: 14px; }
 
 label { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 6px; color: var(--ink-2); }
-input, textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); color: var(--ink); outline: none; box-shadow: var(--shadow-sm); }
-:root[data-theme="dark"] input, :root[data-theme="dark"] textarea { background: rgba(255, 255, 255, 0.06); }
-input:focus, textarea:focus { border-color: var(--accent-dot, #0284C7); box-shadow: 0 0 0 4px var(--accent-soft, rgba(2, 132, 199, 0.12)); }
+input, textarea, select { width: 100%; font: inherit; font-size: 16px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); color: var(--ink); outline: none; box-shadow: var(--shadow-sm); }
+/* 選ぶ欄（新しいサイトの業種など）：入力欄と同じ形にし、右に下向きの印を置く */
+select { appearance: none; -webkit-appearance: none; padding-right: 40px; background-image: linear-gradient(45deg, transparent 50%, var(--muted, #64748B) 50%), linear-gradient(135deg, var(--muted, #64748B) 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px, 6px 6px; background-repeat: no-repeat; }
+:root[data-theme="dark"] input, :root[data-theme="dark"] textarea, :root[data-theme="dark"] select { background-color: rgba(255, 255, 255, 0.06); }
+input:focus, textarea:focus, select:focus { border-color: var(--accent-dot, #0284C7); box-shadow: 0 0 0 4px var(--accent-soft, rgba(2, 132, 199, 0.12)); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 
 button { font: inherit; min-height: 48px; border-radius: 14px; padding: 10px 16px; cursor: pointer; transition: transform 0.12s ease, opacity 0.12s ease; }
