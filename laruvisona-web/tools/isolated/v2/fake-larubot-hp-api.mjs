@@ -34,6 +34,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
   let ents = new Map();       // cid → { plan, state, eventAt }
   const links = new Map();    // 口座をつなぐリンク → { cid, returnTo, exp, used }
   let calls = [];             // 呼ばれた口の記録（/__test/hp/state）
+  let issued = 0;             // 出したサーバーの札の数（札の口を何回呼ばれたか）
 
   const exists = (cid) => typeof cid === 'string' && !closed.has(cid) && (extra.has(cid) || companies().some((c) => c.cid === cid));
   const html = (status, body) => ({ status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, text: `<!doctype html><meta charset="utf-8"><title>偽物</title><body>${body}</body>` });
@@ -43,6 +44,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     const asked = String(scopeParam || '').split(/\s+/).filter(Boolean);
     const scope = asked.length ? asked : SERVER_SCOPES; // scope を送らなければ 3 つすべて（10 回目の 1 章）
     if (scope.some((s) => !SERVER_SCOPES.includes(s))) return null;
+    issued++;
     const accessToken = crypto.randomBytes(24).toString('base64url');
     tokens.set(accessToken, { scope: new Set(scope), exp: now() + 300_000 });
     return { access_token: accessToken, token_type: 'Bearer', expires_in: 300, scope: scope.join(' ') };
@@ -146,7 +148,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
         payments.set(body.cid, { state: body.state, account: body.state === 'none' ? null : `acct_fake_${crypto.randomBytes(6).toString('hex')}`, charges_enabled: body.charges_enabled === true, can_continue: body.can_continue === true });
         return [200, { ok: true }];
       }
-      if (route === 'GET /__test/hp/state') return [200, { calls, entitlements: Object.fromEntries(ents), payments: Object.fromEntries([...payments].map(([k, v]) => [k, { state: v.state, can_continue: v.can_continue }])) }];
+      if (route === 'GET /__test/hp/state') return [200, { calls, server_tokens: issued, entitlements: Object.fromEntries(ents), payments: Object.fromEntries([...payments].map(([k, v]) => [k, { state: v.state, can_continue: v.can_continue }])) }];
       return null;
     },
   };

@@ -92,3 +92,26 @@ export function createSiteArgs(ctx: HpContext, limit: number, fields: Record<str
   if (ctx.scope.mode === 'larubot') return { p_company: ctx.scope.cid, p_user: ctx.user.id, p_limit: limit, ...fields };
   return { p_user: ctx.user.id, p_limit: limit, ...fields };
 }
+
+/* ── サーバーの仕事から（会社の契約の表は、このファイルからだけ触る） ── */
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type PlanDb = { from: (table: string) => any };
+
+/** その会社に HP の契約の行があるか（null は読めなかったとき）。運営の確かめ（server-check の send_cancelled）が、お客さまの権利を落とさないために使う */
+export async function companyHasPlan(db: PlanDb, cid: string): Promise<boolean | null> {
+  const { data, error } = await db.from('laruhp_company_plans').select('cid').eq('cid', cid).maybeSingle();
+  if (error) return null;
+  return !!data;
+}
+
+/** 契約の行がある会社の cid（消えた会社の確かめ・1 日 1 回）。読めなければ null */
+export async function planCompanies(db: PlanDb, pageSize = 1000): Promise<string[] | null> {
+  const out: string[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await db.from('laruhp_company_plans').select('cid').order('cid').range(from, from + pageSize - 1);
+    if (error) return null;
+    for (const row of (data ?? []) as { cid?: unknown }[]) if (typeof row.cid === 'string' && row.cid) out.push(row.cid);
+    if (!data || data.length < pageSize) return out;
+  }
+}

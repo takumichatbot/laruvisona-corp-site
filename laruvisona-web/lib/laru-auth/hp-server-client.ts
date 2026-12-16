@@ -107,6 +107,14 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
   }
 
   return {
+    /**
+     * 運営の確かめ（/api/laru/server-check）だけ：札を 1 回だけ取り直し、残りの秒を返す。
+     * 札は控えるので、続けて呼ぶ口（probe）は同じ札を使う（札の口を何度も呼ばない。11 回目の返事の 1 章）
+     */
+    async freshToken(): Promise<{ expiresIn: number }> {
+      await token(true);
+      return { expiresIn: Math.max(0, Math.round(((cached?.exp ?? now()) - now()) / 1000)) };
+    },
     /** 消えた（閉じた・larubot に無い）会社の cid を、送った順で返す。500 件ずつ送る */
     async companiesGone(cids: string[]): Promise<string[]> {
       const gone: string[] = [];

@@ -43,8 +43,9 @@ const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', r
  * LARU アカウントの形のときだけ動き、新しい DB にしかつながないファイル（今の本番の写しではなく newdb_schema.sql と突き合わせる）。
  * lib/db/laru-service-client.ts … 持ち主のメール（profiles.email。新しい DB で足した列）を読む
  * app/api/laru/server-check/route.ts … 新しい DB に届くかを、larubot からの知らせの控えの件数で見る
+ * app/api/cron/laru-companies/route.ts … 消えた会社の確かめ（サイトの会社＝sites.company_public_id。新しい DB で足した列）
  */
-const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru/server-check/route.ts']);
+const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru/server-check/route.ts', 'app/api/cron/laru-companies/route.ts']);
 const newdbColumns = (table: string) => {
   const m = newdbSchema.match(new RegExp(`CREATE TABLE public\\.${table} \\(([\\s\\S]*?)\\n\\);`));
   return m ? [...m[1].matchAll(/^\s{4}([a-z_0-9]+) /gm)].map((x) => x[1]) : [];

@@ -430,8 +430,10 @@ await check('サーバーの名乗りの確かめ（/api/laru/server-check）：
   eq((await api('/api/laru/server-check', { who: P.admin, method: 'POST', headers: sameOrigin })).status, 403, '運営でない会社の admin');
   eq((await api('/api/laru/server-check', { who: opsAdmin, method: 'POST' })).status, 403, 'Origin なし');
   eq((await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: { Origin: 'https://evil.example' } })).status, 403, 'ほかのサイトから');
+  const before = (await fake('/__test/hp/state')).json.server_tokens;
   const r = await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: sameOrigin });
   eq(r.status, 200, '状態');
+  eq((await fake('/__test/hp/state')).json.server_tokens - before, 1, '札の口を呼んだ回数');
   eq(r.json?.ok, true, 'ok');
   eq(r.json?.db, 'ok', '新しい DB');
   eq(r.json?.client_id, 'laru-hp-server', 'client_id');
@@ -442,14 +444,38 @@ await check('サーバーの名乗りの確かめ（/api/laru/server-check）：
 });
 
 await check('サーバー同士の API を 1 回ずつ（server-check の probe_cid）：有る会社は gone に入らない・口座は none・権利の連携は状態を変えずに invalid_state。無い会社は gone・口座は not_found', async () => {
+  const before = (await fake('/__test/hp/state')).json.server_tokens;
   const r = await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: { ...sameOrigin, 'content-type': 'application/json' }, raw: JSON.stringify({ probe_cid: CO }) });
   eq(r.status, 200, '状態');
+  eq((await fake('/__test/hp/state')).json.server_tokens - before, 1, '札の口を呼んだ回数（3 つの API も同じ札）');
   eq(JSON.stringify(r.json?.probe), JSON.stringify({ status: { gone: false }, payments: { state: 'none', charges_enabled: false, can_continue: true, has_account: false }, entitlement: { check: 'invalid_state' } }), 'probe');
   const gone = await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: { ...sameOrigin, 'content-type': 'application/json' }, raw: JSON.stringify({ probe_cid: `cmp_none_${RUN}` }) });
   eq(JSON.stringify(gone.json?.probe), JSON.stringify({ status: { gone: true }, payments: { error: 'not_found' }, entitlement: { check: 'invalid_state' } }), '無い会社');
   eq((await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: { ...sameOrigin, 'content-type': 'application/json' }, raw: JSON.stringify({ probe_cid: 'a b' }) })).status, 400, '形の違う cid');
   const st = await fake('/__test/hp/state');
   eq(JSON.stringify(st.json?.entitlements?.[CO] ?? null), 'null', '権利の連携が反映されてしまった');
+});
+
+await check('権利の連携の本当の試し（server-check の send_cancelled）：HP の契約の無い会社にだけ cancelled を 1 回（plan なし）。契約のある会社（この回の会社）には送らない', async () => {
+  const post = (body) => api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: { ...sameOrigin, 'content-type': 'application/json' }, raw: JSON.stringify(body) });
+  eq((await post({ send_cancelled: true })).status, 400, 'probe_cid なし');
+  eq((await post({ probe_cid: CO, send_cancelled: 'yes' })).status, 400, 'true でない');
+  const noPlan = `cmp_noplan_${RUN}`; // larubot に有り、HP の契約は無い会社（審査用の会社と同じ形）
+  await fake('/__test/hp/company', { method: 'POST', body: JSON.stringify({ cid: noPlan }) });
+  const r = await post({ probe_cid: noPlan, send_cancelled: true });
+  eq(r.status, 200, '状態');
+  const e = r.json?.probe?.entitlement;
+  eq(e?.sent, 'cancelled', '送ったもの');
+  eq(e?.applied, true, 'applied');
+  eq(e?.reason, 'applied', 'reason');
+  assert(typeof e?.event_at === 'string' && Math.abs(Date.parse(e.event_at) - Date.now()) < 60_000, `event_at：${e?.event_at}`);
+  const ent = (await fake('/__test/hp/state')).json.entitlements?.[noPlan];
+  eq(ent?.state, 'cancelled', 'larubot 側の控え');
+  eq(ent?.plan, null, 'plan は送らない');
+  // この回の会社 CO には HP の契約（hp-bot-seo）がある
+  const refused = await post({ probe_cid: CO, send_cancelled: true });
+  eq(JSON.stringify(refused.json?.probe?.entitlement), JSON.stringify({ error: 'has_plan' }), '契約のある会社');
+  eq((await fake('/__test/hp/state')).json.entitlements?.[CO], undefined, '契約のある会社には何も送っていない');
 });
 
 await check('口座の状態（/api/laru/payments）：会社の人は読める（admin だけ can_connect）。会社なしは 403。口座の ID は出さない', async () => {
@@ -495,7 +521,9 @@ await check('消えた会社の確かめ（/api/cron/laru-companies・1 日 1 �
   const keepSite = await mk(CO, 501, '残る会社のサイト');
   // この DB にある、ほかの会社（前の回の分も）は larubot に有ることにする
   const rows = await svc('/sites?select=company_public_id');
-  for (const cid of new Set(rows.map((x) => x.company_public_id))) if (cid !== goneCo) await fake('/__test/hp/company', { method: 'POST', body: JSON.stringify({ cid }) });
+  const plans = await svc('/laruhp_company_plans?select=cid');
+  const known = new Set([...rows.map((x) => x.company_public_id), ...plans.map((x) => x.cid)]);
+  for (const cid of known) if (cid !== goneCo) await fake('/__test/hp/company', { method: 'POST', body: JSON.stringify({ cid }) });
   const secret = fs.readFileSync(path.join(STATE, 'admin-secret'), 'utf8').trim();
   const res = await fetch(`${API}/api/cron/laru-companies`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } });
   const j = await res.json();

@@ -9,6 +9,7 @@ import { NextResponse } from 'next/server';
 import { requireBearer } from '@/lib/scheduled-email';
 import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
 import { LarubotApiError, hpServerClientFromEnv } from '@/lib/laru-auth/hp-server-client';
+import { planCompanies } from '@/lib/hp-account/plan';
 
 export const dynamic = 'force-dynamic';
 const PAGE = 1000;
@@ -20,18 +21,23 @@ export async function POST(req: Request) {
   if (!cfg || !client) return new Response(null, { status: 404 });
   const db = serviceDb(cfg);
 
+  // HP が持っている会社（どれも larubot のトークン・知らせから受け取った cid。試しのデータは本番の DB に置かない）
   const cids = new Set<string>();
-  for (const [table, column] of [['sites', 'company_public_id'], ['laruhp_company_plans', 'cid']] as const) {
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await db.from(table).select(column).order(column).range(from, from + PAGE - 1);
-      if (error) {
-        console.error('[cron/laru-companies] 会社を読めません', table, error.code);
-        return NextResponse.json({ error: 'db_unavailable' }, { status: 503 });
-      }
-      for (const row of (data ?? []) as Record<string, unknown>[]) if (typeof row[column] === 'string' && row[column]) cids.add(row[column] as string);
-      if (!data || data.length < PAGE) break;
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db.from('sites').select('company_public_id').order('company_public_id').range(from, from + PAGE - 1);
+    if (error) {
+      console.error('[cron/laru-companies] 会社を読めません', 'sites', error.code);
+      return NextResponse.json({ error: 'db_unavailable' }, { status: 503 });
     }
+    for (const row of (data ?? []) as { company_public_id?: unknown }[]) if (typeof row.company_public_id === 'string' && row.company_public_id) cids.add(row.company_public_id);
+    if (!data || data.length < PAGE) break;
   }
+  const planned = await planCompanies(db, PAGE);
+  if (!planned) {
+    console.error('[cron/laru-companies] 会社を読めません', 'laruhp_company_plans');
+    return NextResponse.json({ error: 'db_unavailable' }, { status: 503 });
+  }
+  for (const cid of planned) cids.add(cid);
 
   let gone: string[] = [];
   if (cids.size) {
