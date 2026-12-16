@@ -779,7 +779,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
   const title = svc === 'call' ? '設定とご契約' : 'ご契約';
   return h('section', { class: 'section', 'aria-label': title, 'data-testid': 'svc-footer' },
     h('h2', { class: 'section-title', text: title }),
-    svc === 'call' ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-setup', onClick: () => openCallSetup(cid) }, 'LARU CALL の設定') : null,
+    svc === 'call' ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-setup', onClick: () => void openCallSetup(cid) }, 'LARU CALL の設定') : null,
     svc === 'call' ? h('p', { class: 'hint', text: '電話番号・受付の内容・受付のオンとオフを設定します（larubot.tokyo の画面が開きます。はじめての時は、LARU アカウントでログインします）。' }) : null,
     sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, sp) : null,
     call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null,
@@ -788,8 +788,26 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
 
 /** 設定の画面を閉じたあと：プランと一覧を読み直す（番号の準備・受付のオンとオフが変わっているかもしれない） */
 function reloadAfterSetup() { plansCache = null; void refreshAction?.(); }
-/** LARU CALL の設定（電話番号・受付の内容・受付のオンとオフ）：larubot の /in-app/ の画面を、アプリの中のブラウザで開く */
-function openCallSetup(cid: string) { void openPage(inApp(`/in-app/call/setup?cid=${encodeURIComponent(cid)}`), reloadAfterSetup); }
+/**
+ * larubot の /in-app/ の画面（ログインが要る画面）を、アプリの中のブラウザで開く。
+ * larubot が「ログインし直さずに開ける、1 回だけの URL」を出せるときは、それを開く（larubot のオリジンの URL だけを信じる）。
+ * 出せないとき（口が無い・通信できない）は、ふつうの URL を開く（larubot のログインの画面が出る）
+ */
+async function openInApp(path: string, then?: () => void) {
+  let url = inApp(path);
+  const handoff = await laruAuth.webSession(path);
+  try {
+    if (handoff && new URL(handoff).origin === new URL(CONFIG.larubotBase).origin) url = handoff;
+  } catch { /* 形の違う URL は使わない */ }
+  await openPage(url, then);
+}
+/** LARU CALL の設定（電話番号・受付の内容・受付のオンとオフ） */
+let openingSetup = false;
+async function openCallSetup(cid: string) {
+  if (openingSetup) return;                      // 連打で 2 つ開かない
+  openingSetup = true;
+  try { await openInApp(`/in-app/call/setup?cid=${encodeURIComponent(cid)}`, reloadAfterSetup); } finally { openingSetup = false; }
+}
 
 /** ご契約前の会社：紹介と、プランの画面への入口（LARU CALL は、AI の電話受付のお試しも） */
 function serviceBefore(svc: LaruSvc) {
@@ -893,7 +911,7 @@ async function callScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   const rows = h('ul', { class: 'items', 'data-testid': 'receptions' }, ...list.items.map((r) => h('li', {}, row(r))));
   const whole = state === 'all' && !list.next;   // 一覧が全部そろっているときだけ、数えて補う
   page({ title: 'LARU CALL', eyebrow: '電話', tab: 'call', refresh: () => reload(true), keep: quiet,
-    pill: h('button', { type: 'button', class: 'pill-button', 'data-testid': 'call-setup-top', onClick: () => openCallSetup(cid) }, '設定') },
+    pill: h('button', { type: 'button', class: 'pill-button', 'data-testid': 'call-setup-top', onClick: () => void openCallSetup(cid) }, '設定') },
     call?.limit === 'reached' ? callStatusNote(call, 'tab') : null,
     callSetupNote(call),
     statRow(

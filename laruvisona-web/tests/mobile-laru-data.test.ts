@@ -181,6 +181,35 @@ test('larubot の口を呼ぶ：401 なら 1 回だけ札を更新して呼び�
   assert.equal(await auth.account(), null, '端末のログインは消えている');
 });
 
+test('/in-app/ の画面をログインし直さずに開く URL：もらえたらその URL、口が無い・断られた・通信できないときは null', async () => {
+  const store = new Map<string, string>();
+  let answer: HttpResult | 'throw' = { status: 404, data: null };
+  const posts: Array<{ path: string; json?: Record<string, unknown>; bearer?: string }> = [];
+  const auth = createLaruAuth({
+    store: { get: async (k) => store.get(k) ?? null, set: async (k, v) => { store.set(k, v); }, remove: async (k) => { store.delete(k); } },
+    http: async (_method, path, o = {}) => {
+      if (path === '/api/app/v1/auth/login') return { status: 200, data: { authorization_code: 'code' } };
+      if (path === '/oauth/token') { const iat = Math.floor(Date.now() / 1000); return { status: 200, data: { access_token: `${b64u({ alg: 'ES256' })}.${b64u({ sub: 's', cid: 'cmp_a', perm: 'admin', iat, exp: iat + 900 })}.sig`, refresh_token: 'rt', expires_in: 900 } }; }
+      posts.push({ path, json: o.json, bearer: o.bearer });
+      if (answer === 'throw') throw new LaruAuthError('network');
+      return answer;
+    },
+  });
+  await auth.signIn('a@example.com', 'pw');
+  assert.equal(await auth.webSession('/in-app/call/setup?cid=cmp_a'), null, '口がまだ無い（404）');
+  assert.deepEqual(posts[0].json, { path: '/in-app/call/setup?cid=cmp_a' });
+  assert.equal(posts[0].path, '/api/app/v1/web-session');
+  assert.ok(posts[0].bearer, 'その人の札で呼ぶ');
+  answer = { status: 200, data: { url: 'https://larubot.tokyo/in-app/handoff?ticket=abc', expires_in: 60 } };
+  assert.equal(await auth.webSession('/in-app/call/setup?cid=cmp_a'), 'https://larubot.tokyo/in-app/handoff?ticket=abc');
+  answer = { status: 200, data: { url: 123 } };
+  assert.equal(await auth.webSession('/in-app/call/setup?cid=cmp_a'), null, '形の違う答え');
+  answer = { status: 403, data: { error: 'forbidden' } };
+  assert.equal(await auth.webSession('/in-app/call/setup?cid=cmp_a'), null);
+  answer = 'throw';
+  assert.equal(await auth.webSession('/in-app/call/setup?cid=cmp_a'), null, '通信できないときも、ふつうの URL を開けるように null');
+});
+
 test('知らせから開く先：LARU のタブ（電話・チャット・HP・SEO）だけを受ける', () => {
   assert.deepEqual(routeFromUrl('/laru/call'), { kind: 'tab', tab: 'call' });
   assert.deepEqual(routeFromUrl('/laru/chat'), { kind: 'tab', tab: 'chat' });

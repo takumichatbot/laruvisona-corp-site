@@ -185,6 +185,19 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
     return refresh();
   }
 
+  /**
+   * その人の札で larubot の口を呼ぶ（電話・チャット・SEO の中身。決まりは src/laru-data.ts）。
+   * 401 なら 1 回だけ札を更新して呼び直す（それでも 401 なら、そのまま返す）。更新できなければ login_required
+   */
+  async function request(method: 'GET' | 'POST', path: string, json?: Record<string, unknown>): Promise<HttpResult> {
+    const send = (token: string) => deps.http(method, path, { bearer: token, ...(json ? { json } : {}) });
+    const r = await send(await bearer());
+    if (r.status !== 401) return r;
+    const a = await current(true);
+    if (!a) throw new LaruAuthError('login_required');
+    return send(a.token);
+  }
+
   return {
     async signIn(email: string, password: string): Promise<LaruStep> {
       const code_challenge = await newChallenge();
@@ -236,17 +249,17 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
       if (r.status !== 200 || !r.data || typeof r.data.services !== 'object' || r.data.services === null) throw errorOf(r, 'server_error');
       return r.data.services as CompanyServices;
     },
+    request,
     /**
-     * その人の札で larubot の口を呼ぶ（電話・チャット・SEO の中身。決まりは src/laru-data.ts）。
-     * 401 なら 1 回だけ札を更新して呼び直す（それでも 401 なら、そのまま返す）。更新できなければ login_required
+     * larubot の /in-app/ の画面を、ログインし直さずに開くための、1 回だけ使える URL（「お願い」の F：POST /api/app/v1/web-session）。
+     * 口がまだ無い・断られた・形が違うときは null（呼ぶ側は、ふつうの URL を開く。そのときは larubot のログインが出る）。
+     * 返った URL をどこまで信じるか（larubot のオリジンだけ）は、呼ぶ側が確かめる
      */
-    async request(method: 'GET' | 'POST', path: string, json?: Record<string, unknown>): Promise<HttpResult> {
-      const send = (token: string) => deps.http(method, path, { bearer: token, ...(json ? { json } : {}) });
-      const r = await send(await bearer());
-      if (r.status !== 401) return r;
-      const a = await current(true);
-      if (!a) throw new LaruAuthError('login_required');
-      return send(a.token);
+    async webSession(path: string): Promise<string | null> {
+      try {
+        const r = await request('POST', '/api/app/v1/web-session', { path });
+        return r.status === 200 && typeof r.data?.url === 'string' && r.data.url ? r.data.url.slice(0, 2000) : null;
+      } catch { return null; }
     },
     async switchCompany(cid: string): Promise<LaruAccess> {
       const a = await refresh(cid);
