@@ -8,6 +8,7 @@ import {
 } from '@/lib/site-password';
 import { NextResponse, type NextRequest } from 'next/server';
 import { accountModeOrInvalid } from '@/lib/hp-account/mode';
+import { proxyRestGet } from '@/lib/proxy-rest';
 
 const PROTECTED = [
   '/laruHP/dashboard',
@@ -47,17 +48,9 @@ const MAIN_HOST = (process.env.NEXT_PUBLIC_APP_URL || '')
 // 「配信先の決定」には使わない。
 // 参照は毎回1回のRESTで、ホストが顧客ドメインのときだけ走る。
 async function slugForCustomDomain(host: string): Promise<string | null> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
-  try {
-    const r = await fetch(
-      `${url}/rest/v1/sites?custom_domain=eq.${encodeURIComponent(host)}&published=is.true&select=slug&limit=1`,
-      { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' },
-    );
-    const d = await r.json();
-    if (Array.isArray(d) && d.length > 0 && typeof d[0]?.slug === 'string') return d[0].slug;
-  } catch { /* 引けなければ未知のホストとして扱う */ }
+  // 引けなければ未知のホストとして扱う（読み先は lib/proxy-rest.ts：今の形は Supabase、LARU アカウントの形は新しい DB）
+  const d = await proxyRestGet(`sites?custom_domain=eq.${encodeURIComponent(host)}&published=is.true&select=slug&limit=1`);
+  if (Array.isArray(d) && d.length > 0 && typeof d[0]?.slug === 'string') return d[0].slug;
   return null;
 }
 
@@ -74,19 +67,14 @@ async function slugForCustomDomain(host: string): Promise<string | null> {
 //
 // キャッシュは持たない（slugForCustomDomain と同じ理由）。
 async function aliasTargetForHost(host: string): Promise<string | null> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
   try {
-    const r = await fetch(
-      `${url}/rest/v1/site_domains`
+    const d = await proxyRestGet(
+      `site_domains`
       + `?host=eq.${encodeURIComponent(host)}`
       + `&status=in.(connected,legacy,alias)`
       + `&select=site_id,sites!inner(slug,custom_domain,published)`
       + `&sites.published=is.true&limit=1`,
-      { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' },
     );
-    const d = await r.json();
     if (!Array.isArray(d) || d.length === 0) return null;
     const site = d[0]?.sites as { slug?: unknown; custom_domain?: unknown } | undefined;
     if (!site) return null;
@@ -109,19 +97,9 @@ async function aliasTargetForHost(host: string): Promise<string | null> {
 // ここもキャッシュを持たない。代理店ドメインの解除が最大5分反映されず、
 // 解除済みのホストから管理画面へ入れる時間ができるため。
 async function isAgencyAdminDomain(host: string): Promise<boolean> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return false;
-  try {
-    const r = await fetch(
-      `${url}/rest/v1/profiles?agency_admin_domain=eq.${encodeURIComponent(host)}&select=id&limit=1`,
-      { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' },
-    );
-    const d = await r.json();
-    return Array.isArray(d) && d.length > 0;
-  } catch {
-    return false;  // 引けなければ管理ドメインとして扱わない
-  }
+  // 引けなければ管理ドメインとして扱わない
+  const d = await proxyRestGet(`profiles?agency_admin_domain=eq.${encodeURIComponent(host)}&select=id&limit=1`);
+  return Array.isArray(d) && d.length > 0;
 }
 
 // 閲覧パスワードが設定されたサイトを、**本文を配る前に**止める。
@@ -140,25 +118,16 @@ async function isAgencyAdminDomain(host: string): Promise<boolean> {
 // キャッシュは持たない。持つと「パスワードを設定した直後に開いていられる
 // 時間」ができる。このファイルの他の照会も同じ理由でキャッシュを持たない。
 async function sitePasswordFor(slug: string): Promise<{ password: string; name: string } | null> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
-  try {
-    const r = await fetch(
-      `${url}/rest/v1/sites?slug=eq.${encodeURIComponent(slug)}&published=is.true`
-      + `&select=name,settings_json->>sitePassword&limit=1`,
-      { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' },
-    );
-    const d = await r.json();
-    const row = Array.isArray(d) ? d[0] : null;
-    const password = row?.sitePassword;
-    if (typeof password !== 'string' || !password) return null;
-    return { password, name: typeof row?.name === 'string' ? row.name : 'このサイト' };
-  } catch {
-    // 引けないときは止めない。引けないことを理由に、
-    // パスワードを設定していないお店のサイトまで閉じてしまうほうが害が大きい。
-    return null;
-  }
+  // 引けないとき（null）は止めない。引けないことを理由に、
+  // パスワードを設定していないお店のサイトまで閉じてしまうほうが害が大きい。
+  const d = await proxyRestGet(
+    `sites?slug=eq.${encodeURIComponent(slug)}&published=is.true`
+    + `&select=name,settings_json->>sitePassword&limit=1`,
+  );
+  const row = Array.isArray(d) ? d[0] : null;
+  const password = row?.sitePassword;
+  if (typeof password !== 'string' || !password) return null;
+  return { password, name: typeof row?.name === 'string' ? row.name : 'このサイト' };
 }
 
 /** 入口で止めるべきなら Response を返す。通してよければ null。 */
