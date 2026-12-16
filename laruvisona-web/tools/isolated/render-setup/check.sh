@@ -8,6 +8,7 @@
 #   1. キーが違う → 何もせずに止まる（DB の外からの接続も開けない）
 #   2. 初めて流す → SQL 4 本・authenticator・PostgREST の配備・HP の環境変数。秘密の値はどこにも出ない
 #   3. 流し直す → SQL は飛ばし、秘密の値は作り直す（前の内部トークンの鍵は通らない）
+#   3-2. 表を足すだけ（--migrate-only）→ 90 の 13・14 だけを当てる。秘密の値・PostgREST・HP には触れない
 #   4. 途中で止まる → FAILED。DB の外からの接続は必ず閉じる。HP には触れない
 # を確かめる。置き場所：$LARU_RENDER_SETUP_STATE（既定 ~/.laru-render-setup-check。毎回消して作り直す）
 set -uo pipefail
@@ -74,12 +75,12 @@ start_api() {
   die "偽物の Render API が起動しません"
 }
 
-run_setup() { # $1 = 場面, $2 = API キー
-  local scene="$1" key="$2"
+run_setup() { # $1 = 場面, $2 = API キー, 残り = setup.mjs へ
+  local scene="$1" key="$2"; shift 2
   rm -f "$STATE/status-$scene.txt"
   LARU_SETUP_TEST_BASE="http://127.0.0.1:$API_PORT" LARU_RENDER_API_KEY="$key" \
     node "$SETUP" --postgres dpg-dbtest0001-a --pgrst srv-pgrsttest01 --pgrst-url "http://127.0.0.1:$PGRST_PORT" \
-      --hp srv-hptest0001 --sql-dir "$NEWDB" --psql "$B/psql" --status "$STATE/status-$scene.txt" >"$STATE/out-$scene.txt" 2>&1
+      --hp srv-hptest0001 --sql-dir "$NEWDB" --psql "$B/psql" --status "$STATE/status-$scene.txt" "$@" >"$STATE/out-$scene.txt" 2>&1
   echo $?
 }
 
@@ -106,6 +107,18 @@ start_api
 rc="$(run_setup rerun "$KEY")"
 check rerun "$rc" --prev "$STATE/prev.json" || { fails=$((fails + 1)); sed 's/^/  | /' "$STATE/out-rerun.txt"; }
 
+say "=== 3-2. 表を足すだけ（--migrate-only。前の本番の形＝90 の 13・14 が無い DB に、足りない段だけを当てる）"
+start_api
+# 前の秘密の控え（流し直したあとの PostgREST の 2 つ）を、偽物の Render の状態から取っておく
+node -e 'fetch(process.argv[1]).then((r) => r.json()).then((S) => { const e = S.env[S.ids.pgrst]; require("fs").writeFileSync(process.argv[2], JSON.stringify({ dbUri: e.PGRST_DB_URI, jwt: e.PGRST_JWT_SECRET }), { mode: 0o600 }); })' \
+  "http://127.0.0.1:$API_PORT/debug/state" "$STATE/prev-migrate.json" || die "前の控えを取れません"
+"${SUPER[@]}" -d laru_hp_db -v ON_ERROR_STOP=1 >/dev/null <<'SQL' || die "前の本番の形にできません"
+drop table if exists public.laruhp_usage_budget, public.laruhp_store_accounts, public.laruhp_store_subscriptions, public.laruhp_store_credits cascade;
+drop function if exists public.laruhp_claim_usage_budget(text, text, integer, integer), public.laruhp_add_usage_budget(text, text, integer);
+alter table public.laruhp_company_plans drop column if exists billing_source, drop column if exists store_ref;
+SQL
+rc="$(run_setup migrate "$KEY" --migrate-only)"
+check migrate "$rc" --prev "$STATE/prev-migrate.json" || { fails=$((fails + 1)); sed 's/^/  | /' "$STATE/out-migrate.txt"; }
 say "=== 4. 途中で止まる（PostgREST の鍵を入れるところで Render が断る）"
 start_api --fail-put PGRST_JWT_SECRET
 rc="$(run_setup fail-midway "$KEY")"
@@ -113,4 +126,4 @@ check fail-midway "$rc" || { fails=$((fails + 1)); sed 's/^/  | /' "$STATE/out-f
 
 say "--- 2. の出力（秘密の値は出ていないこと）"
 sed 's/^/  | /' "$STATE/out-first.txt"
-if [ "$fails" = 0 ]; then say "== render-setup：4 場面とも通りました"; else say "== render-setup：${fails} 場面で失敗"; exit 1; fi
+if [ "$fails" = 0 ]; then say "== render-setup：5 場面とも通りました"; else say "== render-setup：${fails} 場面で失敗"; exit 1; fi

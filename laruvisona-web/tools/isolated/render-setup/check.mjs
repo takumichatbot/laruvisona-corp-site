@@ -2,7 +2,7 @@
 // setup.mjs を流したあとの確かめ（tools/isolated/render-setup/check.sh から呼ぶ）。2026-12-16
 //   node check.mjs <場面> --state <置き場所> --api http://127.0.0.1:55470 --pgrst http://127.0.0.1:55463 \
 //        --out <setup.mjs の出力> --status <状況のファイル> --rc <終わりの番号> --key <試しの API キー> --owner-password <…> [--prev <前の秘密の控え>]
-// 場面：wrong-key・first・rerun・fail-midway
+// 場面：wrong-key・first・rerun・migrate・fail-midway
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -144,6 +144,34 @@ if (scene === 'fail-midway') {
     eq(JSON.stringify(h[1]), '[]', '閉じたとき');
   });
   check('途中で止まると、HP の環境変数には触れない', () => eq(S.puts.filter((x) => x.service === S.ids.hp).length, 0, 'HP へ入れた数'));
+}
+
+if (scene === 'migrate') {
+  const prev = JSON.parse(fs.readFileSync(PREV, 'utf8'));
+  check('表を足すだけ：終わりの番号 0・状況 DONE・足りない段（90 の 13・14）だけを当てた', () => {
+    eq(RC, 0, '終わりの番号');
+    assert(/ DONE$/.test(STATUS.split('\n')[0]), `状況：${STATUS.split('\n')[0]}`);
+    for (const n of [13, 14]) assert(OUT.includes(`当てた：90 の ${n}`), `90 の ${n} を当てていない`);
+    for (const f of ['00_bootstrap.sql', 'newdb_schema.sql', '99_default_privileges.sql']) assert(OUT.includes(`飛ばした：${f}`), `${f} を飛ばしていない`);
+    assert(OUT.includes('当てた：98_render_owner.sql'), '足した表の持ち主を service_role にしていない');
+    assert(/確かめ：\d+ OK／0 NG/.test(OUT), '確かめの行が無い');
+  });
+  check('表を足すだけ：足した表・関数・列がある。持ち主は service_role・RLS は有効', () => {
+    eq(superSql("select count(*) from pg_class where relnamespace='public'::regnamespace and relname in ('laruhp_usage_budget','laruhp_store_accounts','laruhp_store_subscriptions','laruhp_store_credits') and relowner='service_role'::regrole and relrowsecurity"), '4', '表');
+    eq(superSql("select count(*) from pg_proc where proname in ('laruhp_claim_usage_budget','laruhp_add_usage_budget')"), '2', '関数');
+    eq(superSql("select count(*) from information_schema.columns where table_name='laruhp_company_plans' and column_name in ('billing_source','store_ref')"), '2', '列');
+  });
+  check('表を足すだけ：秘密の値・PostgREST・HP の環境変数には触れない（前と同じ・入れた数 0）', () => {
+    eq(S.puts.length, 0, '入れた数');
+    eq(prev.dbUri, pgEnv.PGRST_DB_URI, 'DB の URI');
+    eq(prev.jwt, pgEnv.PGRST_JWT_SECRET, '内部トークンの鍵');
+    eq(Object.keys(S.deploys).length, 0, '配備');
+  });
+  check('表を足すだけ：DB の外からの接続は、開けたあと閉じた', () => {
+    const h = S.allowListHistory.slice(-2);
+    eq(h.length, 2, '許可の変更の回数');
+    eq(JSON.stringify(h[1]), '[]', '閉じたとき');
+  });
 }
 
 if (opt('save')) fs.writeFileSync(opt('save'), JSON.stringify({ dbUri: pgEnv.PGRST_DB_URI, jwt: pgEnv.PGRST_JWT_SECRET, kid: jwk?.kid }), { mode: 0o600 });

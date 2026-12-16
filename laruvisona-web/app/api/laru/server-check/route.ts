@@ -11,13 +11,15 @@
 //     権利の連携（larubot の状態を変えないよう、わざと読めない state を送り、invalid_state で断られることを見る）
 //   {"send_cancelled": true} を足すと、権利の連携は本当の cancelled（plan なし・event_at は今）を 1 回送る（11 回目の返事の 2 章）。
 //   HP の契約（laruhp_company_plans）がある会社には送らない（お客さまの権利を、確かめで落とさない）
+//   {"store_check": {"sub": "<管理者の sub>", "product": "bot.starter.monthly", "store": "apple"}} を足すと、アプリ内課金の
+//   「買えるかの確かめ」（larubot の 15 回目の返事の 6 章）を、その会社で 1 回呼ぶ（larubot の状態は変わらない）
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { isAdminEmail } from '@/lib/adminAuth';
 import { postgrestConfigFromEnv, serviceDb, type PostgrestConfig } from '@/lib/db/postgrest';
 import { hpKeysFromEnv } from '@/lib/laru-auth/hp-keys';
 import { HP_SERVER_CLIENT_ID, HP_SERVER_SCOPE, OAuthError } from '@/lib/laru-auth/oauth-client';
-import { hpServerClientFromEnv, type HpServerClient } from '@/lib/laru-auth/hp-server-client';
+import { hpServerClientFromEnv, storeApi, type HpServerClient } from '@/lib/laru-auth/hp-server-client';
 import { companyHasPlan } from '@/lib/hp-account/plan';
 
 export const dynamic = 'force-dynamic';
@@ -51,8 +53,15 @@ async function sendCancelled(client: HpServerClient, cfg: PostgrestConfig | null
   }
 }
 
-async function probe(client: HpServerClient, cfg: PostgrestConfig | null, cid: string, cancelled: boolean) {
+type StoreCheck = { sub: string; product: string; store: 'apple' | 'google' };
+async function probe(client: HpServerClient, cfg: PostgrestConfig | null, cid: string, cancelled: boolean, storeCheck: StoreCheck | null = null) {
   const out: Record<string, unknown> = {};
+  if (storeCheck) {
+    try {
+      const r = await storeApi(client).eligibility({ cid, ...storeCheck });
+      out.store_eligibility = { allowed: r.allowed, reason: r.reason };
+    } catch (e) { out.store_eligibility = { error: codeOf(e) }; }
+  }
   try { out.status = { gone: (await client.companiesGone([cid])).includes(cid) }; } catch (e) { out.status = { error: codeOf(e) }; }
   try {
     const p = await client.payments(cid);
@@ -80,9 +89,10 @@ export async function POST(req: Request) {
   if (!sameSite(req)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   let probeCid: string | null = null;
   let cancelled = false;
+  let storeCheck: StoreCheck | null = null;
   const raw = await req.text();
   if (raw.trim()) {
-    let body: { probe_cid?: unknown; send_cancelled?: unknown } = {};
+    let body: { probe_cid?: unknown; send_cancelled?: unknown; store_check?: unknown } = {};
     try { body = JSON.parse(raw); } catch { return NextResponse.json({ error: 'invalid_request' }, { status: 400 }); }
     if (body.probe_cid !== undefined) {
       if (typeof body.probe_cid !== 'string' || !CID_RE.test(body.probe_cid)) return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
@@ -91,6 +101,14 @@ export async function POST(req: Request) {
     if (body.send_cancelled !== undefined) {
       if (body.send_cancelled !== true || !probeCid) return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
       cancelled = true;
+    }
+    if (body.store_check !== undefined) {
+      const s = body.store_check as Record<string, unknown> | null;
+      if (!probeCid || !s || typeof s.sub !== 'string' || !/^[0-9a-f-]{36}$/i.test(s.sub) || typeof s.product !== 'string'
+        || !/^[a-z_]+\.[a-z_0-9]+(\.monthly)?$/.test(s.product) || (s.store !== 'apple' && s.store !== 'google')) {
+        return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
+      }
+      storeCheck = { sub: s.sub, product: s.product, store: s.store };
     }
   }
 
@@ -103,7 +121,7 @@ export async function POST(req: Request) {
 
   try {
     const t = await client.freshToken();
-    const probed = probeCid ? { probe: await probe(client, cfg, probeCid, cancelled) } : {};
+    const probed = probeCid ? { probe: await probe(client, cfg, probeCid, cancelled, storeCheck) } : {};
     console.info('[laru/server-check] client_credentials を通りました', HP_SERVER_CLIENT_ID, key.kid, t.expiresIn, db.db, probeCid ? 'probe' : '');
     return NextResponse.json({ ok: true, client_id: HP_SERVER_CLIENT_ID, kid: key.kid, expires_in: t.expiresIn, scope: HP_SERVER_SCOPE, ...db, ...probed });
   } catch (e) {

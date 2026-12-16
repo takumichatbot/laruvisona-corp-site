@@ -13,6 +13,8 @@
 // - 何度流しても同じ所に着く：SQL は当たっている所を飛ばす。authenticator のパスワードと内部トークンの鍵は、
 //   毎回作り直して DB・PostgREST・HP の 3 か所をそろえる。HP の鍵とセッションの鍵も作り直す（--keep-hp-keys で残す）。
 // - HP のサービスの今の環境変数の値は読まない（置くだけ）。
+// - --migrate-only：SQL の足りない所（90 の 13 以降のあとから足した段）を当てて確かめるだけ。秘密の値・PostgREST・HP には触れない
+//   （本番で一度整えたあと、表を足すとき用。2026-12-16）
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +29,21 @@ const HP_ID = opt('hp') || '';
 const SQL_DIR = opt('sql-dir') || '';
 const PSQL = opt('psql') || 'psql';
 const STATUS = opt('status');
+const MIGRATE_ONLY = argv.includes('--migrate-only');
+// あとから足した段（90_newdb_changes.sql の「-- ── N.」）と、当たっているかを見る表。新しい DB を作るときは newdb_schema.sql に入っている
+const LATER_SECTIONS = [
+  { n: 13, check: 'public.laruhp_usage_budget', title: '会社ごと・月ごとの利用の枠' },
+  { n: 14, check: 'public.laruhp_store_accounts', title: 'アプリ内課金の控え' },
+];
+/** 90_newdb_changes.sql から「-- ── N.」の段だけを切り出す（次の段か、最後の commit の前まで） */
+export function sectionOf(text, n) {
+  const start = text.indexOf(`-- ── ${n}. `);
+  if (start < 0) return null;
+  const rest = text.slice(start);
+  const next = rest.slice(1).search(/^-- ── \d+\. /m);
+  const end = next >= 0 ? next + 1 : rest.lastIndexOf('commit;');
+  return rest.slice(0, end < 0 ? undefined : end).trim() + '\n';
+}
 const ISSUER = 'https://larubot.tokyo';
 const TEMP_DESC = 'LARU HP setup (temporary)';
 // 試すときだけ（tools/isolated/render-setup）：Render の API と IP を答える先を、この機械の中の偽物に向ける。127.0.0.1 だけ
@@ -128,7 +145,7 @@ async function main() {
   if (!/^srv-[a-z0-9]+$/.test(PGRST_ID) || !/^srv-[a-z0-9]+$/.test(HP_ID)) stop('--pgrst・--hp がサービスの ID（srv-…）ではありません');
   if (!/^http:\/\/[a-z0-9.-]+:\d{2,5}$/.test(PGRST_URL)) stop('--pgrst-url が http://<内部の名前>:<番号> の形ではありません');
   const sql = (f) => fs.readFileSync(path.join(SQL_DIR, f), 'utf8');
-  for (const f of ['00_bootstrap.sql', 'newdb_schema.sql', '99_default_privileges.sql', '98_render_owner.sql', '95_checks.sql']) {
+  for (const f of ['00_bootstrap.sql', 'newdb_schema.sql', '99_default_privileges.sql', '98_render_owner.sql', '95_checks.sql', '90_newdb_changes.sql']) {
     if (!fs.existsSync(path.join(SQL_DIR, f))) stop(`SQL がありません：${f}`);
   }
 
@@ -199,6 +216,16 @@ async function main() {
     psql(body, { single: true });
     log('当てた：newdb_schema.sql（表・関数・RLS・権限）');
   } else log('飛ばした：newdb_schema.sql（当たっている）');
+  // 4-2. あとから足した段（その段の表があれば飛ばす。1 段ずつ 1 つのトランザクション）
+  const changes = sql('90_newdb_changes.sql');
+  for (const s of LATER_SECTIONS) {
+    const have = psql(`select to_regclass('${s.check}') is not null`, { tuples: true }).trim() === 't';
+    if (have) { log(`飛ばした：90 の ${s.n}（${s.title}・当たっている）`); continue; }
+    const body = sectionOf(changes, s.n);
+    if (!body) stop(`90 の ${s.n} が見つかりません`);
+    psql(body, { single: true });
+    log(`当てた：90 の ${s.n}（${s.title}）`);
+  }
   if (!info.defacl) { psql(sql('99_default_privileges.sql'), { single: true }); log('当てた：99_default_privileges.sql（既定の権限）'); }
   else log('飛ばした：99_default_privileges.sql（当たっている）');
   const owners = JSON.parse(psql(`
@@ -224,6 +251,14 @@ async function main() {
   log(`確かめ：${out.length - ng.length} OK／${ng.length} NG（表 ${counts.tables}・関数 ${counts.functions}・RLS の決まり ${counts.policies}・トリガー ${counts.triggers}）`);
   for (const l of ng) log(`  ${l}`);
   if (out.length === 0 || ng.length) stop('当てたあとの確かめが通りません');
+
+  if (MIGRATE_ONLY) {
+    log('表を足すだけ（--migrate-only）：秘密の値・PostgREST・HP の環境変数には触れていません');
+    await restoreAllowList();
+    const done = await api('GET', `/postgres/${PG_ID}`);
+    log(`DB の外からの接続の許可：${(done?.ipAllowList || []).length} 件`);
+    return;
+  }
 
   // 6. authenticator のパスワード（毎回作り直す。DB には SCRAM の形で渡す）
   const authPw = secret(crypto.randomBytes(32).toString('hex'));
