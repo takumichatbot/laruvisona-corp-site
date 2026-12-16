@@ -1,0 +1,361 @@
+/*
+  画面の記述の「入力の項目」を、アプリの部品で組み立てる。2026-12-17（決まりは src/laru-screens.ts）
+  ・値は、このまとまり（form）が持つ 1 つの入れ物（values）に入れる。部品は、そこを書き換えて知らせる（changed）
+  ・show_if：同じまとまりの、ほかの項目の値で、出す・隠すを切り替える（値を変えるたびに見直す）
+  ・だめな所は、その項目の下に出す（errorEls：「key」「group.key」「repeat.0.key」→ 出す所）
+  ・larubot・利用者の文字は textContent でだけ入れる。HTML の本文（richtext）は、決めた要素だけに作り直して出し入れする
+  ・secret（トークンなど）：larubot は値を返さない。入れたときだけ送る。入れている途中の文字は伏せる
+*/
+import { h } from './ui';
+import { renderArticleBody } from './article-view';
+import { blankItem, isShown, lineCount, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
+
+export type Upload = (file: File) => Promise<{ ok: true; fileId: string; url: string | null } | { ok: false; message: string }>;
+export type FormUi = {
+  /** だめな所の出し先 */
+  errorEls: Map<string, HTMLElement>;
+  /** 値が変わった（path：変わった項目） */
+  changed: (path: string) => void;
+  upload: Upload;
+  /** 部品の名前（id）が、画面の中で重ならないようにする前置き */
+  uid: string;
+};
+export type Built = { el: HTMLElement; sync: () => void };
+
+let seq = 0;
+const nextId = (ui: FormUi, path: string) => `${ui.uid}-${path.replace(/[^A-Za-z0-9_-]/g, '_')}-${++seq}`;
+
+/* ── 音（声の試聴）：同時に鳴らすのは 1 つ ── */
+let playing: { audio: HTMLAudioElement; button: HTMLElement } | null = null;
+export function stopAudio() {
+  if (!playing) return;
+  try { playing.audio.pause(); } catch { /* そのまま */ }
+  playing.button.setAttribute('aria-pressed', 'false');
+  playing.button.textContent = '試聴';
+  playing = null;
+}
+export function audioButton(url: string, label: string): HTMLElement {
+  const btn = h('button', { type: 'button', class: 'audio-button', 'aria-pressed': 'false', 'aria-label': `${label}を試聴`, 'data-testid': 'audio-play' }, '試聴');
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (playing?.button === btn) return stopAudio();
+    stopAudio();
+    const audio = new Audio(url);
+    audio.preload = 'none';
+    playing = { audio, button: btn };
+    btn.setAttribute('aria-pressed', 'true');
+    btn.textContent = '止める';
+    const end = () => { if (playing?.audio === audio) stopAudio(); };
+    audio.addEventListener('ended', end);
+    audio.addEventListener('error', end);
+    void audio.play().catch(end);
+  });
+  return btn;
+}
+
+/* ── HTML の本文（richtext）：出すときも、取り出すときも、決めた要素だけ ── */
+const RICH_KEEP: Record<string, string> = { P: 'p', BR: 'br', STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', U: 'u', H3: 'h3', H4: 'h4', UL: 'ul', OL: 'ol', LI: 'li', BLOCKQUOTE: 'blockquote', DIV: 'p' };
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export function richHtml(root: Node): string {
+  let out = '';
+  let nodes = 0;
+  const walk = (n: Node, depth: number) => {
+    for (const c of Array.from(n.childNodes)) {
+      if (++nodes > 6000) return;
+      if (c.nodeType === Node.TEXT_NODE) { out += esc(c.textContent ?? ''); continue; }
+      if (c.nodeType !== Node.ELEMENT_NODE) continue;
+      const tag = RICH_KEEP[(c as Element).tagName.toUpperCase()];
+      if (!tag || depth > 12) { walk(c, depth + 1); continue; }
+      if (tag === 'br') { out += '<br>'; continue; }
+      out += `<${tag}>`;
+      walk(c, depth + 1);
+      out += `</${tag}>`;
+    }
+  };
+  walk(root, 0);
+  return out.replace(/<p><\/p>/g, '').trim();
+}
+
+/** 無いもの（null・false）を除く（append・replaceChildren は、無いものを受け取れない） */
+const some = (...n: Array<Node | null | false | undefined>): Node[] => n.filter((x): x is Node => !!x);
+const asValues = (v: Value | undefined): Values => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Values) : {});
+const asItems = (v: Value | undefined): Values[] => (Array.isArray(v) ? (v as unknown[]).filter((x): x is Values => !!x && typeof x === 'object' && !Array.isArray(x)) : []);
+/** datetime-local の欄の形（その端末の時刻で、YYYY-MM-DDTHH:MM） */
+function localInput(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function counter(max: number | null, lines: number | null, read: () => string): { el: HTMLElement | null; update: () => void } {
+  if (max === null && lines === null) return { el: null, update: () => undefined };
+  const el = h('span', { class: 'counter', 'aria-hidden': 'true' });
+  const update = () => {
+    const v = read();
+    const parts: string[] = [];
+    let over = false;
+    if (max !== null) { const n = Array.from(v).length; parts.push(`${n} / ${max} 字`); over = over || n > max; }
+    if (lines !== null) { const n = lineCount(v); parts.push(`${n} / ${lines} 行`); over = over || n > lines; }
+    el.textContent = parts.join('・');
+    el.classList.toggle('over', over);
+  };
+  update();
+  return { el, update };
+}
+
+function optionList(options: Option[], pick: (o: Option) => HTMLElement, cls: string, role: string, labelledby: string): HTMLElement {
+  return h('div', { class: cls, role, 'aria-labelledby': labelledby }, ...options.map(pick));
+}
+
+/** 項目のまとまりを組み立てる。values：このまとまりの値の入れ物。prefix：だめな所の鍵の前置き（「group.」「repeat.0.」） */
+export function buildFields(fields: Field[], values: Values, prefix: string, ui: FormUi): Built {
+  const syncs: Array<() => void> = [];
+  const root = h('div', { class: 'fields' });
+  const syncAll = () => { for (const s of syncs) s(); };
+
+  for (const f of fields) {
+    const path = prefix + f.key;
+    const id = nextId(ui, path);
+    const labelId = `${id}-label`;
+    const set = (v: Value) => { values[f.key] = v; syncAll(); ui.changed(path); };
+    const error = h('p', { class: 'field-error', role: 'alert', hidden: true, 'data-testid': 'field-error', 'data-path': path });
+    ui.errorEls.set(path, error);
+    const help = f.help ? h('p', { class: 'field-help', id: `${id}-help`, text: f.help }) : null;
+    const mark = f.required && !f.readonly ? h('span', { class: 'required', text: '必須' }) : null;
+    const label = (forId?: string) => h('label', { class: 'field-label', id: labelId, for: forId }, f.label || '（名前なし）', mark);
+    const wrap = h('div', { class: `field field-${f.type}${f.readonly ? ' readonly' : ''}`, 'data-key': path, 'data-type': f.type });
+    const described = help ? `${id}-help` : undefined;
+    let childSync: (() => void) | null = null;
+    const tail: Node[] = [];                 // 説明のあとに置くもの（足す候補など）
+
+    switch (f.type) {
+      case 'text': {
+        const c = counter(f.max, null, () => String(values[f.key] ?? ''));
+        const input = h('input', { id, type: f.input === 'text' ? 'text' : f.input, value: String(values[f.key] ?? ''), placeholder: f.placeholder ?? undefined,
+          inputmode: f.input === 'tel' ? 'tel' : f.input === 'email' ? 'email' : f.input === 'url' ? 'url' : undefined,
+          autocomplete: 'off', autocapitalize: f.input === 'text' ? undefined : 'off', spellcheck: f.input === 'text' ? undefined : 'false',
+          readonly: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined });
+        input.addEventListener('input', () => { values[f.key] = input.value; c.update(); syncAll(); ui.changed(path); });
+        wrap.append(h('div', { class: 'field-head' }, label(id), c.el), input);
+        break;
+      }
+      case 'textarea': {
+        const c = counter(f.max, f.lines ? f.maxLines : null, () => String(values[f.key] ?? ''));
+        const area = h('textarea', { id, placeholder: f.placeholder ?? undefined, readonly: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined });
+        area.value = String(values[f.key] ?? '');
+        const grow = () => { area.rows = Math.min(14, Math.max(f.lines ? 3 : 2, area.value.split('\n').length + (f.lines ? 1 : 0), Math.ceil(area.value.length / 26))); };
+        grow();
+        area.addEventListener('input', () => { values[f.key] = area.value; c.update(); grow(); syncAll(); ui.changed(path); });
+        wrap.append(h('div', { class: 'field-head' }, label(id), c.el), area);
+        if (f.suggest.length && !f.readonly) {
+          tail.push(h('div', { class: 'suggest', role: 'group', 'aria-label': `${f.label}に足す` }, ...f.suggest.map((s) => h('button', { type: 'button', class: 'chip add', 'data-testid': 'suggest',
+            onClick: () => {
+              const now = area.value.split('\n').map((x) => x.trim());
+              if (now.includes(s.value)) return;
+              area.value = area.value.trim() ? `${area.value.replace(/\s+$/, '')}\n${s.value}` : s.value;
+              area.dispatchEvent(new Event('input'));
+            } }, s.label))));
+        }
+        break;
+      }
+      case 'number': {
+        const input = h('input', { id, type: 'number', inputmode: 'decimal', value: values[f.key] === null || values[f.key] === undefined ? '' : String(values[f.key]),
+          min: f.min ?? undefined, max: f.max ?? undefined, step: f.step ?? undefined, readonly: f.readonly || undefined, 'aria-describedby': described });
+        input.addEventListener('input', () => set(input.value.trim() === '' || Number.isNaN(input.valueAsNumber) ? null : input.valueAsNumber));
+        wrap.append(label(id), h('div', { class: 'with-unit' }, input, f.unit ? h('span', { class: 'unit', text: f.unit }) : null));
+        break;
+      }
+      case 'toggle': {
+        const sw = h('button', { id, type: 'button', class: 'switch', role: 'switch', 'aria-checked': values[f.key] === true ? 'true' : 'false', 'aria-labelledby': labelId, 'aria-describedby': described, disabled: f.readonly || undefined, 'data-testid': 'switch' },
+          h('span', { class: 'switch-knob', 'aria-hidden': 'true' }));
+        sw.addEventListener('click', () => { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', on ? 'true' : 'false'); set(on); });
+        // 名前の所を押しても切り替わる（押せる所を広くする）
+        wrap.append(h('div', { class: 'toggle-row' }, h('span', { class: 'field-label', id: labelId, onClick: () => { if (!f.readonly) sw.click(); } }, f.label, mark), sw));
+        break;
+      }
+      case 'select': {
+        const sel = h('select', { id, disabled: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined });
+        const current = values[f.key];
+        // まだ選んでいないとき：「選んでください」を出す（larubot の選び先に空の値があれば、それを使う）
+        if ((current === null || current === undefined) && !f.options.some((o) => o.value === '')) sel.append(h('option', { value: '', disabled: true, selected: true, hidden: true }, '選んでください'));
+        for (const o of f.options) sel.append(h('option', { value: o.value, selected: o.value === current || undefined }, o.label));
+        sel.addEventListener('change', () => set(sel.value));
+        wrap.append(label(id), sel);
+        break;
+      }
+      case 'radio': {
+        const cards: HTMLElement[] = [];
+        const group = optionList(f.options, (o) => {
+          const main = h('button', { type: 'button', class: 'radio-main', role: 'radio', 'aria-checked': values[f.key] === o.value ? 'true' : 'false', disabled: f.readonly || undefined, 'data-value': o.value, 'data-testid': 'radio' },
+            h('span', { class: 'radio-dot', 'aria-hidden': 'true' }),
+            h('span', { class: 'radio-text' }, h('span', { class: 'radio-label', text: o.label }), o.help ? h('span', { class: 'radio-help', text: o.help }) : null));
+          main.addEventListener('click', () => { for (const c of cards) c.setAttribute('aria-checked', c === main ? 'true' : 'false'); set(o.value); });
+          cards.push(main);
+          return h('div', { class: 'radio-card' }, main, o.audio ? audioButton(o.audio, o.label) : null);
+        }, 'radio-cards', 'radiogroup', labelId);
+        wrap.append(h('span', { class: 'field-label', id: labelId }, f.label, mark), group);
+        break;
+      }
+      case 'multi': {
+        const picked = () => (Array.isArray(values[f.key]) ? (values[f.key] as string[]) : []);
+        const group = optionList(f.options, (o) => {
+          const chip = h('button', { type: 'button', class: 'chip', 'aria-pressed': picked().includes(o.value) ? 'true' : 'false', disabled: f.readonly || undefined, 'data-value': o.value, 'data-testid': 'chip' }, o.label);
+          chip.addEventListener('click', () => {
+            const on = chip.getAttribute('aria-pressed') !== 'true';
+            chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+            const now = new Set(picked());
+            if (on) now.add(o.value); else now.delete(o.value);
+            set(f.options.map((x) => x.value).filter((x) => now.has(x)));   // larubot の並びのまま送る
+          });
+          return chip;
+        }, 'chips', 'group', labelId);
+        // 曜日のように、短い選び先が 5〜8 個のときは、同じ幅で 1 行に並べる
+        if (f.options.length >= 5 && f.options.length <= 8 && f.options.every((o) => Array.from(o.label).length <= 2)) {
+          group.classList.add('even');
+          group.style.gridTemplateColumns = `repeat(${f.options.length}, minmax(0, 1fr))`;
+        }
+        wrap.append(h('span', { class: 'field-label', id: labelId }, f.label, mark), group);
+        break;
+      }
+      case 'time':
+      case 'date':
+      case 'datetime': {
+        const type = f.type === 'datetime' ? 'datetime-local' : f.type;
+        const start = typeof values[f.key] === 'string' ? (values[f.key] as string) : null;
+        const input = h('input', { id, type, value: f.type === 'datetime' ? localInput(start) : start ?? '', min: f.min ?? undefined, max: f.max ?? undefined, readonly: f.readonly || undefined, 'aria-describedby': described });
+        input.addEventListener('input', () => {
+          if (!input.value) return set(null);
+          if (f.type !== 'datetime') return set(input.value);
+          const d = new Date(input.value);
+          set(Number.isNaN(d.getTime()) ? null : d.toISOString());
+        });
+        wrap.append(label(id), input);
+        break;
+      }
+      case 'color': {
+        const now = typeof values[f.key] === 'string' ? (values[f.key] as string) : null;
+        const code = h('span', { class: 'color-code', text: now ?? '未設定' });
+        const input = h('input', { id, type: 'color', value: now ?? '#0369A1', disabled: f.readonly || undefined, 'aria-describedby': described });
+        input.addEventListener('input', () => { code.textContent = input.value.toUpperCase(); set(input.value.toUpperCase()); });
+        wrap.append(label(id), h('div', { class: 'color-row' }, input, code));
+        break;
+      }
+      case 'secret': {
+        const input = h('input', { id, type: 'text', class: 'secret-input', value: '', placeholder: f.set ? '設定済みです（変えるときだけ入れます）' : f.placeholder ?? undefined,
+          autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', readonly: f.readonly || undefined, 'aria-describedby': described });
+        input.addEventListener('input', () => set(input.value));
+        wrap.append(h('div', { class: 'field-head' }, label(id), f.set ? h('span', { class: 'pill-quiet', text: '設定済み' }) : null), input);
+        break;
+      }
+      case 'image':
+      case 'file': {
+        const isImage = f.type === 'image';
+        const status = h('p', { class: 'hint', role: 'status', hidden: true });
+        const preview = h('div', { class: 'upload-preview' });
+        const paint = (url: string | null, name: string | null) => {
+          const empty = () => h('span', { class: 'upload-empty', text: name ?? (values[f.key] ? '設定済み' : 'まだありません') });
+          // 読めない画像は、絵の代わりに文字を出す
+          preview.replaceChildren(isImage && url ? h('img', { src: url, alt: `${f.label}（いまの画像）`, referrerpolicy: 'no-referrer', onError: () => preview.replaceChildren(empty()) }) : empty());
+        };
+        paint(f.url, null);
+        const pick = h('input', { id, type: 'file', class: 'visually-hidden', accept: f.accept ?? (isImage ? 'image/*' : undefined), disabled: f.readonly || undefined });
+        const clear = h('button', { type: 'button', class: 'link danger', hidden: !values[f.key] || undefined, 'data-testid': 'upload-clear', onClick: () => { pick.value = ''; paint(null, null); clear.hidden = true; set(null); } }, '外す');
+        pick.addEventListener('change', async () => {
+          const file = pick.files?.[0];
+          if (!file) return;
+          if (f.maxMb !== null && file.size > f.maxMb * 1024 * 1024) { status.textContent = `${f.maxMb}MB までのファイルを選んでください。`; status.hidden = false; pick.value = ''; return; }
+          status.textContent = '預けています…'; status.hidden = false;
+          const r = await ui.upload(file);
+          if (!wrap.isConnected) return;
+          if (!r.ok) { status.textContent = r.message; pick.value = ''; return; }
+          status.hidden = true;
+          paint(isImage ? URL.createObjectURL(file) : r.url, file.name);
+          clear.hidden = false;
+          set(r.fileId);
+        });
+        wrap.append(h('span', { class: 'field-label', id: labelId }, f.label, mark), h('div', { class: 'upload' }, preview,
+          h('div', { class: 'upload-actions' }, f.readonly ? null : h('label', { class: 'upload-pick', for: id, role: 'button', 'data-testid': 'upload-pick' }, isImage ? '画像を選ぶ' : 'ファイルを選ぶ'), pick, clear)), status);
+        break;
+      }
+      case 'richtext': {
+        const c = counter(f.max, null, () => String(values[f.key] ?? '').replace(/<[^>]*>/g, ''));
+        const editor = h('div', { id, class: 'rich article-body', contenteditable: f.readonly ? 'false' : 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-labelledby': labelId, 'aria-describedby': described, 'data-testid': 'rich' });
+        // はじめの中身：決めた要素だけに作り直して入れる。利用者が触るまでは、larubot の文字のまま持つ（触っていないのに「変えた」にしない）
+        editor.append(...Array.from(renderArticleBody(String(values[f.key] ?? '')).childNodes));
+        const read = () => { values[f.key] = richHtml(editor); c.update(); syncAll(); ui.changed(path); };
+        editor.addEventListener('input', read);
+        const tool = (text: string, cmd: string, arg?: string) => h('button', { type: 'button', class: 'rich-tool', 'data-cmd': cmd,
+          onClick: () => { editor.focus(); try { document.execCommand(cmd, false, arg); } catch { /* 使えない端末では、そのまま */ } read(); } }, text);
+        wrap.append(...some(h('div', { class: 'field-head' }, h('span', { class: 'field-label', id: labelId }, f.label, mark), c.el),
+          f.readonly ? null : h('div', { class: 'rich-tools', role: 'toolbar', 'aria-label': '文字の飾り' }, tool('太字', 'bold'), tool('見出し', 'formatBlock', 'h3'), tool('本文', 'formatBlock', 'p'), tool('箇条書き', 'insertUnorderedList')),
+          editor));
+        break;
+      }
+      case 'group': {
+        if (!values[f.key] || typeof values[f.key] !== 'object' || Array.isArray(values[f.key])) values[f.key] = {};
+        const inner = buildFields(f.fields, asValues(values[f.key]), `${path}.`, ui);
+        childSync = inner.sync;
+        wrap.append(h('fieldset', { class: 'group-box' }, f.label ? h('legend', { text: f.label }) : null, inner.el));
+        break;
+      }
+      case 'repeat': {
+        const box = h('div', { class: 'repeat', 'data-testid': 'repeat' });
+        let inner: Built[] = [];
+        const paint = () => {
+          // 作り直す前に、この中のだめな所の出し先を捨てる（番号がずれるため）
+          for (const k of Array.from(ui.errorEls.keys())) if (k.startsWith(`${path}.`)) ui.errorEls.delete(k);
+          const items = asItems(values[f.key]);
+          values[f.key] = items;
+          inner = items.map((it, i) => buildFields(f.fields, it, `${path}.${i}.`, ui));
+          const canAdd = !f.readonly && (f.max === null || items.length < f.max);
+          const canRemove = !f.readonly && items.length > f.min;
+          box.replaceChildren(...some(
+            ...items.map((_, i) => h('div', { class: 'repeat-item', 'data-testid': 'repeat-item' },
+              h('div', { class: 'repeat-head' },
+                h('span', { class: 'repeat-title', text: `${f.itemLabel ?? f.label} ${i + 1}` }),
+                canRemove ? h('button', { type: 'button', class: 'link danger', 'data-testid': 'repeat-remove', 'aria-label': `${f.itemLabel ?? f.label} ${i + 1} を消す`,
+                  onClick: () => { const now = asItems(values[f.key]); now.splice(i, 1); values[f.key] = now; paint(); ui.changed(path); } }, '消す') : null),
+              inner[i].el)),
+            items.length ? null : h('p', { class: 'hint', text: 'まだありません。' }),
+            canAdd ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'repeat-add',
+              onClick: () => { const now = asItems(values[f.key]); now.push(blankItem(f as FieldOf<'repeat'>)); values[f.key] = now; paint(); ui.changed(path); box.querySelector<HTMLElement>('.repeat-item:last-of-type input, .repeat-item:last-of-type textarea')?.focus(); } },
+              f.addLabel ?? `＋ ${f.itemLabel ?? f.label}を足す`) : null));
+          for (const b of inner) b.sync();
+        };
+        paint();
+        childSync = () => { for (const b of inner) b.sync(); };
+        wrap.append(h('span', { class: 'field-label', id: labelId }, f.label, mark), box);
+        break;
+      }
+      default:
+        continue;
+    }
+    if (help) wrap.append(help);
+    wrap.append(...tail, error);
+    root.append(wrap);
+    syncs.push(() => { wrap.hidden = !isShown(f, values); childSync?.(); });
+  }
+  syncAll();
+  return { el: root, sync: syncAll };
+}
+
+/** だめな所を出す（errors：鍵 → 文）。出し先の無い鍵の文は、まとめて返す（まとまりの下に出す） */
+export function showErrors(ui: FormUi, errors: Record<string, string>): { first: HTMLElement | null; rest: string[] } {
+  for (const el of ui.errorEls.values()) { el.hidden = true; el.textContent = ''; }
+  let first: HTMLElement | null = null;
+  const rest: string[] = [];
+  for (const [path, message] of Object.entries(errors)) {
+    const el = ui.errorEls.get(path);
+    // 出し先が無い・隠れている項目（show_if で出していない）の文は、まとまりの下へ回す（出し先そのものは、ふだん隠してあるので、親から見る）
+    if (!el || !el.isConnected || el.parentElement?.closest('[hidden]')) { rest.push(message); continue; }
+    el.textContent = message; el.hidden = false;
+    first = first ?? el;
+  }
+  return { first, rest };
+}
+export function clearError(ui: FormUi, path: string) {
+  const el = ui.errorEls.get(path);
+  if (el && !el.hidden) { el.hidden = true; el.textContent = ''; }
+}

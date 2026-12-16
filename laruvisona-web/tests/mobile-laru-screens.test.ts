@@ -6,6 +6,7 @@ import {
   type BlockOf, type FieldOf, type ScreenRequest, type Values,
 } from '../mobile/src/laru-screens.ts';
 import { LaruAuthError, type HttpResult } from '../mobile/src/laru-auth-core.ts';
+import { niceMax, shortNumber } from '../mobile/src/screens-view.ts';
 
 // 画面の記述（larubot が JSON で出す、設定・一覧・道具の画面の中身）。2026-12-17
 // 形は、LARU HP 側から larubot 側へ出した 003 の 3 章。例は fixtures/laru-screens-examples-hp-20261217.json（HP 側が作ったもの）。
@@ -348,4 +349,9 @@ test('断られたとき：入力のだめな所（項目ごとの文）・見�
   mode = 'throw-net';
   const net = await screens.run('cmp_a', call, {});
   assert.equal(net.ok === false && net.message, '通信できませんでした。電波の良い所で、もう一度お試しください。');
+});
+
+test('グラフの目盛り：きりのよい上限と、数字の出し方（1 万からは「万」）', () => {
+  assert.deepEqual([35, 50, 51, 7, 0.4, 1234, 99_999, 0, -3].map(niceMax), [50, 50, 100, 10, 0.5, 2000, 100_000, 1, 1]);
+  assert.deepEqual([0, 12, 1234, 9999.4, 10_000, 12_345, 250_000, 123_456_789, 2.5, -1500].map(shortNumber), ['0', '12', '1,234', '9,999.4', '1万', '1.2万', '25万', '1.2億', '2.5', '-1,500']);
 });

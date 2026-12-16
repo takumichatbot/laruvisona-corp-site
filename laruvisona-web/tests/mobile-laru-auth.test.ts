@@ -21,7 +21,7 @@ function setup(opts: { otp?: boolean; otpMethod?: 'totp' | 'email' } = {}) {
     const iat = Math.floor(clock / 1000);
     return { access_token: jwt({ sub: 'sub-1', email: 'a@example.com', email_verified: true, cid, perm: 'admin', iat, exp: iat + 900 }), token_type: 'Bearer', expires_in: 900, refresh_token: current };
   };
-  const http = async (method: 'GET' | 'POST', path: string, o: { json?: Record<string, unknown>; form?: Record<string, string>; bearer?: string } = {}): Promise<HttpResult> => {
+  const http = async (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, o: { json?: Record<string, unknown>; form?: Record<string, string>; bearer?: string } = {}): Promise<HttpResult> => {
     calls.push({ method, path, ...o });
     if (path === '/api/app/v1/auth/login') {
       challenge = String(o.json?.code_challenge);

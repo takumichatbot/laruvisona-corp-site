@@ -94,7 +94,9 @@ export type Block = BlockBase & (
   | { type: 'image'; url: string; alt: string }
 );
 export type BlockOf<T extends Block['type']> = Extract<Block, { type: T }>;
-export type FieldOf<T extends Field['type']> = Extract<Field, { type: T }>;
+/** その種類の項目の形（select と radio のように、同じ形を 2 つの種類で使うものがあるので、種類を「含む」形を取り出す） */
+type HasType<F, T> = F extends { type: infer K } ? (T extends K ? F : never) : never;
+export type FieldOf<T extends Field['type']> = HasType<Field, T>;
 
 export type Screen = { screen: string; title: string; sub: string | null; sample: boolean; blocks: Block[]; actions: Action[] };
 export type MenuService = 'call' | 'bot' | 'seo' | 'account';
