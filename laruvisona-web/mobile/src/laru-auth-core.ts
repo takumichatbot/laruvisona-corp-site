@@ -236,6 +236,18 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
       if (r.status !== 200 || !r.data || typeof r.data.services !== 'object' || r.data.services === null) throw errorOf(r, 'server_error');
       return r.data.services as CompanyServices;
     },
+    /**
+     * その人の札で larubot の口を呼ぶ（電話・チャット・SEO の中身。決まりは src/laru-data.ts）。
+     * 401 なら 1 回だけ札を更新して呼び直す（それでも 401 なら、そのまま返す）。更新できなければ login_required
+     */
+    async request(method: 'GET' | 'POST', path: string, json?: Record<string, unknown>): Promise<HttpResult> {
+      const send = (token: string) => deps.http(method, path, { bearer: token, ...(json ? { json } : {}) });
+      const r = await send(await bearer());
+      if (r.status !== 401) return r;
+      const a = await current(true);
+      if (!a) throw new LaruAuthError('login_required');
+      return send(a.token);
+    },
     async switchCompany(cid: string): Promise<LaruAccess> {
       const a = await refresh(cid);
       if (!a) throw new LaruAuthError('login_required');
