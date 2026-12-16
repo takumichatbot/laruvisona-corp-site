@@ -8,7 +8,7 @@
       GET  /api/v1/companies/{cid}/seo/articles[?limit&before&status]・/{id}　POST …/{id}/publish
     本物の larubot の答えが決まったら、ここを合わせる。
   ・どれも実在しない見本（名前・電話番号・会話・記事）。時刻は「いま」から何分前、で作る（開いた日の「今日」に並ぶ）
-  ・/__test/app-data（POST）：{ reply, publish, missing: ['call'|'chat'|'seo'], denied: [...], setup, limit, tzOffsetMin, webSession } で、出し方を切り替える
+  ・/__test/app-data（POST）：{ reply, publish, missing: ['call'|'chat'|'seo'], denied: [...], setup, limit, tzOffsetMin, webSession, setupScreens } で、出し方を切り替える
     （tzOffsetMin：「今日」を数える時間帯。既定は日本時間の 540。画面を撮るときに、撮る側の時間帯に合わせる）
 */
 const PRODUCT = { call: 'LARU CALL', chat: 'LARUbot', seo: 'LARU SEO' };
@@ -73,7 +73,7 @@ function seedCompany(cid) {
 
 export function createAppData({ now = Date.now } = {}) {
   let data = new Map();
-  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false });
+  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false });
   let flags = FLAGS();
   const of = (cid) => { if (!data.has(cid)) data.set(cid, seedCompany(cid)); return data.get(cid); };
   const ago = (min) => new Date(now() - min * 60_000).toISOString();
@@ -87,8 +87,8 @@ export function createAppData({ now = Date.now } = {}) {
     if (cid === 'cmp_test') {
       const store = (product) => ({ store: 'app_store', product, state: 'active', period_end: days(21), auto_renew: true });
       return {
-        bot: { plan: 'starter', source: 'app_store', manage: 'app', limit: 'ok', store: store('jp.laruvisona.laru.bot.starter.monthly') },
-        seo: { plan: 'starter', source: 'app_store', manage: 'app', limit: 'ok', store: store('jp.laruvisona.laru.seo.starter.monthly') },
+        bot: { plan: 'starter', source: 'app_store', manage: 'app', limit: 'ok', store: store('jp.laruvisona.laru.bot.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
+        seo: { plan: 'starter', source: 'app_store', manage: 'app', limit: 'ok', store: store('jp.laruvisona.laru.seo.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
         call: { plan: 'standard', source: 'app_store', manage: 'app', limit: flags.limit, in_app: true, setup: flags.setup,
           calls: flags.limit === 'reached' ? { included: 130, used: 130, credits: 0, left: 0, period_end: days(21) } : { included: 130, used: 42, credits: 0, left: 88, period_end: days(21) },
           options: {}, store: store('jp.laruvisona.laru.call.standard.monthly') },
