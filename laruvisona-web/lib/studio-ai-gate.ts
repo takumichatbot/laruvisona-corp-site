@@ -16,7 +16,8 @@ export type StudioAiAvailability = { available: true } | { available: false; rea
 
 /** 契約に制作機能があり、有効か（読めないときも false） */
 async function studioContractOk(ctx: HpContext): Promise<boolean> {
-  const r = await readPlan(ctx, 'plan, subscription_status', { requireProfile: true });
+  // LARU アカウントの形では、有料の契約が無い会社も「無料」で使える（量は会社の月の枠で数える）
+  const r = await readPlan(ctx, 'plan, subscription_status', { requireProfile: true, forUse: true });
   return r.ok && !!r.row && hasFeature(r.row.plan ?? null, 'builder') && hasServiceAccess(r.row.subscription_status);
 }
 

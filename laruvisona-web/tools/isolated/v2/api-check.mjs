@@ -191,8 +191,13 @@ await check('契約の状態：会社の契約と、いまの会社・権限が�
   eq(r.json.company?.cid, CO, '会社');
   eq(r.json.company?.perm, 'readonly', '権限');
   eq(r.json.deletion, null, '削除');
+  eq(r.json.effective_plan, 'hp-bot-seo', '使えるプラン');
+  eq(r.json.free_usage, null, '有料の会社には無料の枠を出さない');
   const o = await api('/api/account/status', { who: P.other });
   eq(o.json.plan, null, 'ほかの会社には契約が無い');
+  eq(o.json.effective_plan, 'free', '契約の無い会社は無料');
+  eq(o.json.free_usage?.ai?.used_ratio, 0, '無料の枠（AI はまだ使っていない）');
+  eq(o.json.free_usage?.upload?.limit, 100, '無料の枠（写真の枚数）');
 });
 
 await check('問い合わせ：会社の人は読める。readonly は更新できない・member は消せない・admin は消せる', async () => {
@@ -300,7 +305,7 @@ await check('メール配信の一時停止：member が止める・readonly は
   eq(resume.status, 200, '再開');
 });
 
-await check('AI：会社の契約で使える（member）。readonly は 403、画面の会社なしは 409、契約の無い会社は 403。回数は使う人ごとに数える', async () => {
+await check('AI：会社の契約で使える（member）。readonly は 403、画面の会社なしは 409、契約の無い会社は無料（会社の月の枠から取る）。回数は使う人ごとに数える', async () => {
   const body = { siteId: site.id };
   const ro = await api('/api/ai/chat-analysis', { who: P.readonly, method: 'POST', body, headers: { 'x-laru-cid': CO } });
   eq(ro.status, 403, 'readonly'); eq(ro.json?.code, 'perm_readonly', 'readonly の理由');
@@ -310,13 +315,41 @@ await check('AI：会社の契約で使える（member）。readonly は 403、�
   eq(r.json?.analysis, null, '会話が無い');
   const used = await svc(`/hp_ai_usage?user_id=eq.${subFor(P.member.uid)}&select=scope,used`);
   assert(used.some((u) => u.scope === 'assistant') && used.some((u) => u.scope === 'chat-analysis'), `回数が数えられていない ${JSON.stringify(used)}`);
+  eq((await svc(`/laruhp_usage_budget?cid=eq.${CO}&select=kind`)).length, 0, '有料の会社は月の枠を数えない');
   const noPlan = await api('/api/ai/chat-analysis', { who: P.other, method: 'POST', body: { siteId: otherSite.id }, headers: { 'x-laru-cid': OTHER } });
-  eq(noPlan.status, 403, '契約の無い会社');
+  eq(noPlan.status, 200, `契約の無い会社は無料で使える ${noPlan.text.slice(0, 120)}`);
+  const free = await svc(`/laruhp_usage_budget?cid=eq.${OTHER}&select=kind,used`);
+  eq(JSON.stringify(free), JSON.stringify([{ kind: 'ai', used: 3 }]), '無料の会社の月の枠（直す・まとめるは 3 円の目安）');
   const lead = await api('/api/ai/lead-score', { who: P.member, method: 'POST', body: { siteId: otherSite.id }, headers: { 'x-laru-cid': CO } });
   eq(lead.status, 403, 'ほかの会社のサイト');
   // 押す前の表示：契約の無い会社は contract、ログインなしは login
-  eq((await api('/api/ai/section-proposal', { who: P.other })).json?.reason, 'contract', '契約の無い会社の表示');
+  eq((await api('/api/ai/section-proposal', { who: P.other })).json?.reason, 'not-ready', '契約の無い会社も無料で出す（この環境は AI の鍵が無いので準備中）');
   eq((await api('/api/ai/design-intent', {})).json?.reason, 'login', 'ログインなしの表示');
+});
+
+await check('無料の会社：AI は会社の月の枠（150 円の目安）まで。使い切ったら 429（free_limit）。写真は枚数で数える。独自ドメインは有料プランから', async () => {
+  // 上の確かめで 3 円使っている。サイトをまるごと作る（8 円）は 18 回まで（147 円）、19 回目で断る
+  const gen = () => api('/api/ai/generate', { who: P.other, method: 'POST', body: { businessName: '試験', industry: 'other' }, headers: { 'x-laru-cid': OTHER } });
+  for (let i = 1; i <= 18; i++) {
+    const r = await gen();
+    assert(r.status !== 429 && r.status !== 403, `${i} 回目で断られた ${r.status} ${r.text.slice(0, 120)}`);
+  }
+  const over = await gen();
+  eq(over.status, 429, '使い切った');
+  eq(over.json?.code, 'free_limit', '理由');
+  assert(/T15:00:00\.000Z$/.test(over.json?.resets_at || ''), `数え直す日時 ${over.json?.resets_at}`);
+  eq(JSON.stringify(await svc(`/laruhp_usage_budget?cid=eq.${OTHER}&kind=eq.ai&select=used`)), JSON.stringify([{ used: 147 }]), '断った回は足さない');
+  const st = await api('/api/account/status', { who: P.other });
+  eq(st.json.free_usage?.ai?.used_ratio, 0.98, '表示は割合');
+  // 写真の追加は枚数（AI の枠とは別）
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const f = new FormData(); f.append('file', new Blob([png], { type: 'image/png' }), 'a.png');
+  const up = await api('/api/images/upload', { who: P.other, method: 'POST', raw: f });
+  eq(up.status, 200, `無料の会社の写真 ${up.text.slice(0, 120)}`);
+  eq(JSON.stringify(await svc(`/laruhp_usage_budget?cid=eq.${OTHER}&kind=eq.upload&select=used`)), JSON.stringify([{ used: 1 }]), '写真の枚数');
+  // 独自ドメインは有料プランから（無料の会社の admin でも足せない）
+  const dom = await api(`/api/sites/${otherSite.id}/domain`, { who: P.other, method: 'PUT', body: { customDomain: 'free.example.com' }, headers: { 'x-laru-cid': OTHER } });
+  eq(dom.status, 403, '無料の会社の独自ドメイン'); eq(dom.json?.code, 'paid_plan_required', '理由');
 });
 
 await check('CRM の返信：member は送るところまで進む（メールの鍵が無いので 503）。readonly は 403。ほかの会社の問い合わせは 403', async () => {

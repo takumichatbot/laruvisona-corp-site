@@ -8,7 +8,7 @@ import { IMAGE_BUCKET, refuseWhileDeleting } from '@/lib/account-deletion';
 import { storageFrom, storageProvider } from '@/lib/storage';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
-import { builderAccessRefusal } from '@/lib/hp-account/plan';
+import { builderAccessRefusal, freeUploadRefusal } from '@/lib/hp-account/plan';
 
 function getAdminStorage() {
   return createAdminClient(
@@ -60,6 +60,9 @@ export async function POST(req: Request) {
   }
   const limited = await claimBuilderUsage(ctx.db as unknown as SupabaseClient, 'image-upload', 30);
   if (limited) return limited;
+  // LARU アカウントの形の無料の会社は、会社の月の枚数（lib/hp-account/usage-budget.ts）からも取る
+  const freeLimited = await freeUploadRefusal(ctx);
+  if (freeLimited) return freeLimited;
 
   const input = Buffer.from(await file.arrayBuffer());
 

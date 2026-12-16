@@ -30,6 +30,7 @@ table|laruhp_deleted_users|rls=true,force=false
 table|laruhp_security_events|rls=true,force=false
 table|laruhp_site_tombstones|rls=true,force=false
 table|laruhp_token_revocations|rls=true,force=false
+table|laruhp_usage_budget|rls=true,force=false
 table|laruhp_web_sessions|rls=true,force=false
 table|loyalty_cards|rls=true,force=false
 table|news_posts|rls=true,force=false
@@ -73,6 +74,7 @@ function|increment_view_count(site_slug text)|definer,returns=void,search_path=s
 function|increment_view_count_by_domain(site_domain text)|definer,returns=void,search_path=search_path=public,exec=postgres service_role
 function|laruhp_ab_increment(p_slug text, p_variant text)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
 function|laruhp_ai_claim_usage(p_scope text, p_limit integer)|definer,returns=boolean,search_path=search_path=public,exec=authenticated postgres service_role
+function|laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_create_site(p_company text, p_user uuid, p_limit integer, p_name text, p_slug text, p_industry text, p_blocks jsonb, p_seo jsonb, p_settings jsonb)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_domain_apply_check(p_site_id uuid, p_host text, p_fencing_token text, p_epoch bigint, p_status text, p_render_domain_id text, p_last_error text, p_make_primary boolean, p_redirects_to text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_domain_begin_release(p_site_id uuid, p_host text, p_lease_seconds integer)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
@@ -198,6 +200,7 @@ table_grant|laruhp_deleted_users|service_role:DELETE,INSERT,REFERENCES,SELECT,TR
 table_grant|laruhp_security_events|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_site_tombstones|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_token_revocations|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_usage_budget|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_web_sessions|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|loyalty_cards|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|news_posts|anon:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE

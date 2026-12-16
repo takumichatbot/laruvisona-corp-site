@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { hpContext } from '@/lib/hp-account/context';
-import { readPlan } from '@/lib/hp-account/plan';
+import { planForUse, readPlan } from '@/lib/hp-account/plan';
+import { readFreeBudget } from '@/lib/hp-account/usage-budget';
 import { billingPortalMode } from '@/lib/billing-portal-mode';
 import { deletionState, manualContractBlock } from '@/lib/account-deletion';
 import { estimateBillingEnd } from '@/lib/account-deletion-billing';
@@ -30,11 +31,16 @@ export async function GET() {
   // 削除しても請求が続く日の見込み（Stripe の契約が終わっていないとき。lib/account-deletion-billing.ts）
   const billing = estimateBillingEnd(p);
   if (ctx.scope.mode === 'larubot') {
+    // 使えるプラン（有料の契約が使える状態に無い会社は free。lib/hp-account/plan.ts の planForUse）と、無料の会社の今月の枠
+    const usePlan = ctx.scope.cid ? planForUse(p ?? null).plan ?? null : null;
+    const free = await readFreeBudget(ctx, usePlan);
     // LARU アカウントの削除は larubot の画面（アプリの中）で行う。HP の削除の流れ（DELETE /api/account/delete）は使わない
     return NextResponse.json({
       email: user.email,
       plan: p?.plan ?? null,
       subscription_status: status,
+      effective_plan: usePlan,
+      free_usage: free.ok ? free.view : null,
       contract_ends_at: p?.contract_ends_at ?? null,
       billed_by_card: billedByCard,
       cancelable_from: cancelableFrom,

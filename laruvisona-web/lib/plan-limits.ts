@@ -1,4 +1,8 @@
+// free … LARU アカウントの形で、使える有料の契約が無い会社（lib/hp-account/plan.ts の planForUse。2026-12-16 一定まで無料＋有料プラン）。
+//        作る・AI で作る・直す・プレビューまで。公開・独自ドメイン・ネットショップ・メール配信は有料プランから。
+//        AI と写真の追加は会社ごとの月の枠（lib/hp-account/usage-budget.ts）
 export const PLAN_SITE_LIMIT: Record<string, number> = {
+  free: 1,
   hp: 1,
   lite: 1,
   'hp-bot': 2,
@@ -13,6 +17,7 @@ export const PLAN_SITE_LIMIT: Record<string, number> = {
 // 実物に合わせて hp にも入れてある。有料の線引きにするなら、まずAPI側に
 // 判定を足し、料金表の記載も直すこと。
 export const PLAN_FEATURES: Record<string, string[]> = {
+  free: ['builder', 'contacts', 'analytics'],
   hp: ['builder', 'publish', 'shop', 'contacts', 'analytics'],
   lite: ['builder', 'publish', 'shop', 'contacts', 'larubot', 'sequences', 'analytics'],
   'hp-bot': ['builder', 'publish', 'shop', 'contacts', 'larubot', 'sequences', 'analytics'],
@@ -36,6 +41,7 @@ export function hasFeature(plan: string | null, feature: string): boolean {
 // app/api/sequences/route.ts にプラン判定も本数の上限も無く、どのプランでも
 // 無制限に作れていた。表に書いた線引きは、必ずAPI側にも置く。
 export const PLAN_SEQUENCE_LIMIT: Record<string, number> = {
+  free: 0,
   hp: 0,
   lite: 3,
   'hp-bot': 5,

@@ -22,7 +22,7 @@ export async function GET() {
   if (siteWriteRefusal(c.ctx.scope)) return NextResponse.json({ available: false, reason: 'not-ready' });
   // POST と同じ判定にする（運営アカウントも、契約が無ければ使えない。押す前と押した後で答えを変えない）
   // 契約は、今の形では人（profiles）、LARU アカウントの形では会社
-  const contract = await readPlan(c.ctx, 'plan, subscription_status', { requireProfile: true });
+  const contract = await readPlan(c.ctx, 'plan, subscription_status', { requireProfile: true, forUse: true });
   const profile = contract.ok ? contract.row : null;
   if (!profile || !hasFeature(profile.plan ?? null, 'builder') || !hasServiceAccess(profile.subscription_status))
     return NextResponse.json({ available: false, reason: 'contract' });
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
   if (refused) return refused;
   const owner = siteOwner(c.ctx.scope);
   // 契約は、今の形では人（profiles）、LARU アカウントの形では会社
-  const contract = await readPlan(c.ctx, 'plan, subscription_status', { requireProfile: true });
+  const contract = await readPlan(c.ctx, 'plan, subscription_status', { requireProfile: true, forUse: true });
   const profile = contract.ok ? contract.row : null;
   if (
     !profile ||

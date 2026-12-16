@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { hpContext, type HpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, siteAdminRefusal } from '@/lib/hp-account/scope';
+import { readPlan } from '@/lib/hp-account/plan';
+import { isFreePlan } from '@/lib/hp-account/usage-budget';
+import { isAdminEmail } from '@/lib/adminAuth';
 import { createDomainStore, isDomainMigrationMissing } from '@/lib/domain-store-supabase';
 import { dnsPort, renderPort, probePort } from '@/lib/domain-ports';
 import { addDomain, releaseDomain, type Deps, type DomainRecord } from '@/lib/domain-service';
@@ -126,6 +129,14 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const auth = await domainContext(req, true);
   if (auth.response) return auth.response;
   const user = auth.ctx.user;
+  // LARU アカウントの形：独自ドメインは有料プランから（無料の会社は足せない。外すのはいつでもできる）。運営は確かめのため通す
+  if (auth.ctx.scope.mode === 'larubot' && !isAdminEmail(user.email)) {
+    const plan = await readPlan(auth.ctx, 'plan, subscription_status', { forUse: true });
+    if (!plan.ok) return NextResponse.json({ error: '独自ドメイン設定を確認できません' }, { status: 503 });
+    if (isFreePlan(plan.row?.plan)) {
+      return NextResponse.json({ error: '独自ドメインは有料プランでお使いいただけます。', code: 'paid_plan_required' }, { status: 403 });
+    }
+  }
 
   const { id } = await params;
   let body: Record<string, unknown>;

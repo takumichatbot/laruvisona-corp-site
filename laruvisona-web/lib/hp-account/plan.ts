@@ -9,7 +9,9 @@ import { hasFeature } from '@/lib/plan-limits';
 import { isAdminEmail } from '@/lib/adminAuth';
 import { laruEntitlement, type LaruEntitlement } from '@/lib/laru-entitlement';
 import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
+import { hasServiceAccess } from '@/lib/subscription-access';
 import type { HpContext } from './context';
+import { AI_COST_YEN, claimFreeBudget, FREE_PLAN } from './usage-budget';
 
 export type PlanRow = {
   plan: string | null;
@@ -25,15 +27,28 @@ export type PlanRow = {
 export const PLAN_COLUMNS = 'plan, subscription_status, contract_starts_at, contract_ends_at, stripe_customer_id, stripe_subscription_id';
 
 /**
+ * LARU アカウントの形で、使える有料の契約が無い会社（契約なし・止まった・支払いの遅れ・知らないプラン）は「無料」
+ * （2026-12-16・一定まで無料＋有料プラン）。無料でできることは lib/plan-limits.ts の free と lib/hp-account/usage-budget.ts。
+ * 請求の情報（Stripe の ID・契約の日付）はそのまま残す（請求の画面が元の行を見られるように）。
+ */
+export function planForUse(row: PlanRow | null): PlanRow {
+  if (row && hasServiceAccess(row.subscription_status) && hasFeature(row.plan ?? null, 'builder')) return row;
+  return { ...(row ?? {}), plan: FREE_PLAN, subscription_status: 'active' };
+}
+
+/**
  * 契約の控えを読む。読めない（DB の不調）ときは ok:false。行が無いときは row:null（契約なし）。
  * requireProfile：今の形で profiles の行が無いときも読めない扱いにする（以前 .single() で読んでいた所の動きを変えないため）
+ * forUse：機能を使えるかの判定に使うとき。LARU アカウントの形では、使える有料の契約が無い会社を「無料」（planForUse）で返す。
+ *         会社を開いていない（cid なし）ときは row:null のまま。今の形（supabase）では何も変えない
  */
-export async function readPlan(ctx: HpContext, columns: string = PLAN_COLUMNS, opts: { requireProfile?: boolean } = {}): Promise<{ ok: true; row: PlanRow | null } | { ok: false }> {
+export async function readPlan(ctx: HpContext, columns: string = PLAN_COLUMNS, opts: { requireProfile?: boolean; forUse?: boolean } = {}): Promise<{ ok: true; row: PlanRow | null } | { ok: false }> {
   if (ctx.scope.mode === 'larubot') {
     if (!ctx.scope.cid) return { ok: true, row: null };
     const { data, error } = await ctx.db.from('laruhp_company_plans').select(columns).eq('cid', ctx.scope.cid).maybeSingle();
     if (error) return { ok: false };
-    return { ok: true, row: (data as unknown as PlanRow | null) ?? null };
+    const row = (data as unknown as PlanRow | null) ?? null;
+    return { ok: true, row: opts.forUse ? planForUse(row) : row };
   }
   const { data, error } = await ctx.db.from('profiles').select(columns).eq('id', ctx.user.id).maybeSingle();
   if (error || (opts.requireProfile && !data)) return { ok: false };
@@ -62,26 +77,42 @@ export async function laruEntitlementFor(ctx: HpContext): Promise<LaruEntitlemen
  */
 export async function builderAccessRefusal(ctx: HpContext): Promise<Response | null> {
   if (ctx.mode === 'supabase') return requireBuilderAccess(ctx.db as unknown as SupabaseClient, ctx.user.id);
+  return builderRefusalFor(ctx, await readPlan(ctx, 'plan, subscription_status', { forUse: true }));
+}
+
+/** LARU アカウントの形の判定の中身。無料の会社も作る機能は使える（量は usage-budget で数える） */
+function builderRefusalFor(ctx: HpContext, r: Awaited<ReturnType<typeof readPlan>>): Response | null {
   const denied = () => NextResponse.json({ error: 'ご契約の状態を確認してください。' }, { status: 403 });
-  const r = await readPlan(ctx, 'plan, subscription_status');
   if (!r.ok) return denied();
   if (isAdminEmail(ctx.user.email)) return null;
   if (!hasFeature(r.row?.plan ?? null, 'builder') || !['active', 'trialing'].includes(r.row?.subscription_status ?? '')) return denied();
   return null;
 }
 
+/** 写真の追加（LARU アカウントの形）：無料の会社は月の枚数を数える。有料・運営・今の形は数えない */
+export async function freeUploadRefusal(ctx: HpContext): Promise<Response | null> {
+  if (ctx.scope.mode !== 'larubot') return null;
+  const r = await readPlan(ctx, 'plan, subscription_status', { forUse: true });
+  if (!r.ok) return NextResponse.json({ error: '利用の枠を確認できません。少し時間をおいてください。' }, { status: 503 });
+  return claimFreeBudget(ctx, r.row?.plan ?? null, 'upload', 1);
+}
+
 /**
  * AI の入口（lib/ai-access.ts の requireAiAccess と同じ判定）。
  * 今の形はそのまま requireAiAccess（人の契約・運営・1時間あたりの回数）。
  * LARU アカウントの形は会社の契約（builderAccessRefusal）と、使う人ごとの1時間あたりの回数
- * （laruhp_ai_claim_usage はトークンの sub で数える。会社ごとの上限は別の段で）。
+ * （laruhp_ai_claim_usage はトークンの sub で数える）。無料の会社は、会社の月の枠（lib/hp-account/usage-budget.ts）からも取る。
  * 権限（閲覧のみの人は使えない）と会社の取り違え（409）は、呼ぶ側の route で先に断る。
  */
-export async function aiAccessRefusal(ctx: HpContext, scope: string, hourlyLimit: number): Promise<Response | null> {
+export async function aiAccessRefusal(ctx: HpContext, scope: string, hourlyLimit: number, opts: { costYen?: number } = {}): Promise<Response | null> {
   if (ctx.mode === 'supabase') return requireAiAccess(ctx.db as unknown as SupabaseClient, ctx.user.id, scope, hourlyLimit);
-  const denied = await builderAccessRefusal(ctx);
+  const r = await readPlan(ctx, 'plan, subscription_status', { forUse: true });
+  const denied = builderRefusalFor(ctx, r);
   if (denied) return denied;
-  return claimBuilderUsage(ctx.db, scope, hourlyLimit);
+  const hourly = await claimBuilderUsage(ctx.db, scope, hourlyLimit);
+  if (hourly) return hourly;
+  // 無料の会社は、月の枠（原価の目安・円）からも取る。1 時間あたりで断った回は数えない
+  return claimFreeBudget(ctx, r.ok ? r.row?.plan ?? null : null, 'ai', opts.costYen ?? AI_COST_YEN[scope] ?? 0);
 }
 
 /**

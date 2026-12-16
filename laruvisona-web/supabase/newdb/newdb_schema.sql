@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Bm1rzzts7Z3coLpHsyr8b7Mevg8dI04eCOchhSbdZokQocEInwGdXncqlRLTUDk
+\restrict x3Nxm9ku2G31tlbaomVebZPeeW8vYs7k5lQBOEJdOIYfcMgXuVy6poBYegHyvbW
 
 
 SET statement_timeout = 0;
@@ -803,6 +803,37 @@ begin
   delete from hp_ai_usage where window_start<now()-interval '7 days';
   return changed=1;
 end $_$;
+
+
+--
+-- Name: laruhp_claim_usage_budget(text, text, integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  m date := date_trunc('month', now() at time zone 'Asia/Tokyo')::date;
+  v integer;
+begin
+  if p_cid is null or length(p_cid) not between 1 and 200 or p_kind is null or p_kind not in ('ai', 'upload')
+     or p_cost is null or p_cost < 1 or p_cost > 1000 or p_budget is null or p_budget < 0 or p_budget > 10000000 then
+    raise exception 'invalid_budget';
+  end if;
+  if p_cost <= p_budget then
+    insert into laruhp_usage_budget as b (cid, month, kind, used) values (p_cid, m, p_kind, p_cost)
+    on conflict (cid, month, kind) do update set used = b.used + p_cost, updated_at = now()
+      where b.used + p_cost <= p_budget
+    returning b.used into v;
+  end if;
+  if v is null then
+    select b.used into v from laruhp_usage_budget b where b.cid = p_cid and b.month = m and b.kind = p_kind;
+    return jsonb_build_object('ok', false, 'used', coalesce(v, 0), 'budget', p_budget, 'month', m);
+  end if;
+  delete from laruhp_usage_budget where cid = p_cid and month < (m - interval '3 months')::date;
+  return jsonb_build_object('ok', true, 'used', v, 'budget', p_budget, 'month', m);
+end $$;
 
 
 --
@@ -2718,6 +2749,23 @@ CREATE TABLE public.laruhp_token_revocations (
 
 
 --
+-- Name: laruhp_usage_budget; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_usage_budget (
+    cid text NOT NULL,
+    month date NOT NULL,
+    kind text NOT NULL,
+    used integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_usage_budget_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200))),
+    CONSTRAINT laruhp_usage_budget_kind_check CHECK ((kind = ANY (ARRAY['ai'::text, 'upload'::text]))),
+    CONSTRAINT laruhp_usage_budget_month_check CHECK ((EXTRACT(day FROM month) = (1)::numeric)),
+    CONSTRAINT laruhp_usage_budget_used_check CHECK ((used >= 0))
+);
+
+
+--
 -- Name: laruhp_web_sessions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3352,6 +3400,14 @@ ALTER TABLE ONLY public.laruhp_site_tombstones
 
 ALTER TABLE ONLY public.laruhp_token_revocations
     ADD CONSTRAINT laruhp_token_revocations_pkey PRIMARY KEY (sub, cid);
+
+
+--
+-- Name: laruhp_usage_budget laruhp_usage_budget_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_usage_budget
+    ADD CONSTRAINT laruhp_usage_budget_pkey PRIMARY KEY (cid, month, kind);
 
 
 --
@@ -4692,6 +4748,12 @@ ALTER TABLE public.laruhp_site_tombstones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.laruhp_token_revocations ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: laruhp_usage_budget; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_usage_budget ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: laruhp_web_sessions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5091,6 +5153,14 @@ GRANT ALL ON FUNCTION public.laruhp_ab_increment(p_slug text, p_variant text) TO
 REVOKE ALL ON FUNCTION public.laruhp_ai_claim_usage(p_scope text, p_limit integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.laruhp_ai_claim_usage(p_scope text, p_limit integer) TO service_role;
 GRANT ALL ON FUNCTION public.laruhp_ai_claim_usage(p_scope text, p_limit integer) TO authenticated;
+
+
+--
+-- Name: FUNCTION laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer) TO service_role;
 
 
 --
@@ -5643,6 +5713,13 @@ GRANT ALL ON TABLE public.laruhp_token_revocations TO service_role;
 
 
 --
+-- Name: TABLE laruhp_usage_budget; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_usage_budget TO service_role;
+
+
+--
 -- Name: TABLE laruhp_web_sessions; Type: ACL; Schema: public; Owner: -
 --
 
@@ -5749,5 +5826,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Bm1rzzts7Z3coLpHsyr8b7Mevg8dI04eCOchhSbdZokQocEInwGdXncqlRLTUDk
+\unrestrict x3Nxm9ku2G31tlbaomVebZPeeW8vYs7k5lQBOEJdOIYfcMgXuVy6poBYegHyvbW
 
