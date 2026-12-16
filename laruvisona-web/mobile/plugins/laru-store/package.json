@@ -1,0 +1,17 @@
+{
+  "name": "laru-store",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LARU アプリのアプリ内課金（StoreKit 2・Google Play Billing）。このリポジトリの中だけで使う Capacitor のプラグイン",
+  "main": "index.js",
+  "module": "index.js",
+  "types": "index.d.ts",
+  "files": ["android/src/main/", "android/build.gradle", "ios/Sources", "Package.swift", "index.js", "index.d.ts"],
+  "capacitor": {
+    "ios": { "src": "ios" },
+    "android": { "src": "android" }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=8.0.0"
+  }
+}

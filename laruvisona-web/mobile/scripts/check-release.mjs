@@ -67,6 +67,9 @@ if (process.argv.includes('--synced')) {
     must(!/startDevDriver|\/next\?session=|session\.inSecureStore/.test(body), `dist/assets/${p} に検証専用の操作口（devdriver）が入っている`);
   }
   must(!info.devDriver, 'dist の build-info に devDriver がある（release に検証専用の操作口を入れない）');
+  // アプリ内課金（plugins/laru-store）が両 OS に入っている（2026-12-16）
+  if (exists('ios/App/App/capacitor.config.json')) must((JSON.parse(read('ios/App/App/capacitor.config.json')).packageClassList || []).includes('LaruStorePlugin'), 'iOS に LaruStorePlugin（アプリ内課金）が入っていない');
+  if (exists('android/app/src/main/assets/capacitor.plugins.json')) must(/jp\.laruvisona\.larustore\.LaruStorePlugin/.test(read('android/app/src/main/assets/capacitor.plugins.json')), 'Android に LaruStorePlugin（アプリ内課金）が入っていない');
   for (const p of ['android/app/src/main/assets/capacitor.config.json', 'ios/App/App/capacitor.config.json']) {
     if (!exists(p)) { problems.push(`${p} がない（release で npx cap sync していない）`); continue; }
     const c = JSON.parse(read(p));

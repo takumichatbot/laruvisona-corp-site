@@ -288,3 +288,16 @@ ul[data-testid="delete-scope"], ul[data-testid="delete-retained"] { margin: 0; p
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .bubble { display: none; }
 }
+
+/* ── プランとお支払い（アプリ内課金。2026-12-16） ── */
+.svc-switch { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.svc-switch .seg { font-size: 12px; }
+.plan-list { display: flex; flex-direction: column; gap: 12px; }
+.plan-card { display: flex; flex-direction: column; gap: 8px; }
+.plan-card.focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow); }
+.plan-lead { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.plan-price { margin: 2px 0 4px; font-size: 14px; color: var(--muted); }
+.plan-price strong { font-size: 22px; color: var(--ink); font-weight: 800; letter-spacing: 0.01em; }
+.plan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.legal .small { margin: 6px 0 0; font-size: 12.5px; line-height: 1.75; color: var(--muted); }
+.legal-links { display: flex; flex-wrap: wrap; gap: 4px 18px; }

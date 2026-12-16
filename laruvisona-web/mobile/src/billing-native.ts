@@ -1,0 +1,45 @@
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+
+/*
+  アプリ内課金のネイティブ部分（plugins/laru-store：iOS は StoreKit 2・Android は Google Play Billing Library 8）。2026-12-16
+  ブラウザ（手元の試験）にはストアが無いので、storeKind() が null を返し、画面は「アプリで使えます」とだけ出す
+*/
+export type StoreProduct = {
+  id: string; title: string; description: string; displayPrice: string; price: number; type: string;
+  period?: { unit: string; value: number }; billingPeriod?: string; basePlanId?: string; currency?: string;
+};
+/** App Store の取引（jws は StoreKit 2 の jwsRepresentation。HP のサーバーが署名を確かめる） */
+export type AppleTx = {
+  jws: string; transactionId: string; originalTransactionId: string; productId: string; productType: string;
+  purchaseDate?: number; accountToken?: string; expiresDate?: number; revoked?: boolean; upgraded?: boolean; verified: boolean;
+};
+/** Google Play の購入（purchaseToken を HP のサーバーへ渡し、サーバーが Google に読み直す） */
+export type GooglePurchase = {
+  purchaseToken: string; productId: string; orderId?: string; state: 'purchased' | 'pending' | 'unknown';
+  acknowledged: boolean; autoRenewing: boolean; purchaseTime?: number; kind?: 'subs' | 'inapp'; accountToken?: string;
+};
+export type StoreTx = AppleTx | GooglePurchase;
+export type PurchaseStatus = 'purchased' | 'cancelled' | 'pending' | 'owned' | 'unknown';
+
+interface LaruStorePlugin {
+  products(o: { ids: string[]; kind?: 'subs' | 'inapp' }): Promise<{ products: StoreProduct[] }>;
+  purchase(o: { productId: string; accountToken: string; oldPurchaseToken?: string }): Promise<{ status: PurchaseStatus; purchases?: GooglePurchase[] } & Partial<AppleTx>>;
+  finish(o: { transactionId: string }): Promise<{ finished: boolean }>;
+  unfinished(): Promise<{ transactions: StoreTx[] }>;
+  entitlements(): Promise<{ transactions: StoreTx[] }>;
+  sync(): Promise<{ synced: boolean; transactions: StoreTx[] }>;
+  manage(o?: { productId?: string }): Promise<void>;
+  addListener(event: 'transaction', fn: (tx: AppleTx) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'purchase', fn: (p: GooglePurchase) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'purchaseIntent', fn: (o: { productId: string }) => void): Promise<PluginListenerHandle>;
+}
+
+export const LaruStore = registerPlugin<LaruStorePlugin>('LaruStore');
+
+/** この端末のストア（ブラウザでは null） */
+export function storeKind(): 'apple' | 'google' | null {
+  const p = Capacitor.getPlatform();
+  return p === 'ios' ? 'apple' : p === 'android' ? 'google' : null;
+}
+
+export const isAppleTx = (t: StoreTx): t is AppleTx => typeof (t as AppleTx).jws === 'string';

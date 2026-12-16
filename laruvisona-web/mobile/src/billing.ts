@@ -1,0 +1,197 @@
+import { api, ApiError } from './api';
+import { LaruStore, storeKind, isAppleTx, type AppleTx, type GooglePurchase, type StoreProduct, type StoreTx } from './billing-native';
+import { EXTRAS, PLANS, itemByStoreId, type ItemDef, type ServiceKey } from './billing-catalog';
+
+/*
+  アプリ内課金の流れ（2026-12-16）。決まり：
+  1. 買う前に、HP のサーバー（/api/laru/store/intent）が「会社の管理者か・二重の契約にならないか」を確かめ、会社×人の札を返す
+  2. 札を付けてストアで買う（Apple は appAccountToken・Google は obfuscatedAccountId）
+  3. 買えた取引を HP のサーバーへ渡す（/api/laru/store/apple・/google）。サーバーが受け取れた（2xx）ときだけ、取引を終える（finish）
+     受け取れなかった取引は終えずに残し、次に開いたとき・購入の復元のときに送り直す（お金を払ったのに反映されない、を残さない）
+  4. プランの変更は、最初に買ったストアのアカウント（Apple ID・Google アカウント）でだけ行う（別のアカウントで買うと二重の請求になるため）
+*/
+export type StoreMap = Map<string, StoreProduct>;
+export type BuyOutcome = { ok: true; message: string } | { ok: false; message: string; cancelled?: boolean };
+
+const storeIdOf = (d: ItemDef): string => (storeKind() === 'apple' ? d.apple : d.google);
+
+let productsCache: { at: number; map: StoreMap } | null = null;
+/** ストアの商品（値段の表示用）。審査が通っていない・売っていない商品は入らない */
+export async function storeProducts(force = false): Promise<StoreMap> {
+  if (!storeKind()) return new Map();
+  if (!force && productsCache && Date.now() - productsCache.at < 10 * 60_000) return productsCache.map;
+  const [subs, extras] = await Promise.all([
+    LaruStore.products({ ids: PLANS.map(storeIdOf), kind: 'subs' }),
+    LaruStore.products({ ids: EXTRAS.map(storeIdOf), kind: 'inapp' }),
+  ]);
+  const map: StoreMap = new Map([...subs.products, ...extras.products].map((p) => [p.id, p]));
+  productsCache = { at: Date.now(), map };
+  return map;
+}
+
+/** この端末のストアのアカウントで、いま使える定期購入（商品の ID → 取引） */
+export async function ownedOnDevice(): Promise<Map<string, StoreTx>> {
+  if (!storeKind()) return new Map();
+  const { transactions } = await LaruStore.entitlements();
+  const out = new Map<string, StoreTx>();
+  for (const t of transactions) {
+    if (isAppleTx(t)) { if (!t.revoked) out.set(t.productId, t); }
+    else if (t.kind !== 'inapp' && t.state === 'purchased') out.set(t.productId, t);
+  }
+  return out;
+}
+
+function serverMessage(e: unknown, fallback: string): string {
+  if (e instanceof ApiError) {
+    if (e.status === 0) return e.message;
+    if (e.status === 409) return 'この購入は、別の会社のものです。購入した会社に切り替えてから「購入を復元」を押してください。';
+    const m = e.body?.message ?? e.body?.error;
+    if (typeof m === 'string' && /[ぁ-んァ-ン一-龥]/.test(m)) return m;
+  }
+  return fallback;
+}
+
+type Delivered = { done: true; kind: string } | { done: false; message: string };
+
+/** 取引を HP のサーバーへ渡す。受け取れたら finish する */
+export async function deliver(t: StoreTx): Promise<Delivered> {
+  try {
+    if (isAppleTx(t)) {
+      const r = await api('/api/laru/store/apple', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transaction: t.jws }) });
+      await LaruStore.finish({ transactionId: t.transactionId }).catch(() => undefined);
+      return { done: true, kind: String(r.kind ?? '') };
+    }
+    if (t.state !== 'purchased') return { done: false, message: 'お支払いの承認を待っています。承認されると、自動で反映されます。' };
+    const r = await api('/api/laru/store/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ product_id: t.productId, purchase_token: t.purchaseToken }) });
+    return { done: true, kind: String(r.kind ?? '') };
+  } catch (e) {
+    return { done: false, message: serverMessage(e, '購入は完了しています。反映に時間がかかっています。少し待ってから「購入を復元」を押してください。') };
+  }
+}
+
+const doneMessage = (d: ItemDef) => d.kind === 'extra'
+  ? `${d.name}を追加しました。`
+  : `${serviceProduct(d.service)}「${d.name}」のご契約を受け付けました。反映まで少しかかることがあります。`;
+const serviceProduct = (s: ServiceKey) => ({ hp: 'LARU HP', bot: 'LARUbot', seo: 'LARU SEO', call: 'LARU CALL' })[s];
+
+/** 同じサービスの、この端末のアカウントで使っている定期購入（プランの変更のときに使う） */
+async function sameServiceOnDevice(d: ItemDef): Promise<StoreTx | null> {
+  if (d.kind !== 'plan') return null;
+  const owned = await ownedOnDevice();
+  for (const [id, tx] of owned) {
+    const other = itemByStoreId(id);
+    if (other && other.kind === 'plan' && other.service === d.service && id !== storeIdOf(d)) return tx;
+  }
+  return null;
+}
+
+export async function buy(d: ItemDef): Promise<BuyOutcome> {
+  const store = storeKind();
+  if (!store) return { ok: false, message: 'アプリ内課金は、iPhone・Android のアプリで使えます。' };
+  const productId = storeIdOf(d);
+  let intent: Record<string, unknown>;
+  try {
+    intent = await api('/api/laru/store/intent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ store, product_id: productId }) });
+  } catch (e) {
+    return { ok: false, message: serverMessage(e, 'いまは購入の確かめができません。時間をおいてお試しください。') };
+  }
+  if (intent.allowed !== true) return { ok: false, message: String(intent.message || 'いまは購入できません。') };
+  const token = String(intent.account_token || '');
+  // プランの変更：最初に買ったストアのアカウントでだけ（Apple はグループの中で自動で切り替わる。Google は前の購入を置き換える）
+  let oldPurchaseToken: string | undefined;
+  if (intent.reason === 'change_in_store') {
+    const cur = await sameServiceOnDevice(d).catch(() => null);
+    if (!cur) {
+      return { ok: false, message: store === 'apple'
+        ? 'プランの変更は、いまのプランを購入した Apple ID で行ってください。'
+        : 'プランの変更は、いまのプランを購入した Google アカウントで行ってください。' };
+    }
+    if (!isAppleTx(cur)) oldPurchaseToken = cur.purchaseToken;
+  }
+  let r: Awaited<ReturnType<typeof LaruStore.purchase>>;
+  try {
+    r = await LaruStore.purchase({ productId, accountToken: token, oldPurchaseToken });
+  } catch (e) {
+    return { ok: false, message: e instanceof Error && e.message ? `購入できませんでした（${e.message}）` : '購入できませんでした。' };
+  }
+  if (r.status === 'cancelled') return { ok: false, cancelled: true, message: '' };
+  if (r.status === 'pending') return { ok: true, message: 'お支払いの承認を待っています。承認されると、自動で反映されます。' };
+  if (r.status === 'owned') return { ok: false, message: 'このアカウントで、すでに購入済みです。「購入を復元」を押してください。' };
+  if (r.status !== 'purchased') return { ok: false, message: '購入の結果を確かめられませんでした。「購入を復元」を押してください。' };
+  const txs: StoreTx[] = store === 'apple' ? [r as AppleTx] : (r.purchases ?? []);
+  let firstError = '';
+  for (const t of txs) {
+    const got = await deliver(t);
+    if (!got.done && !firstError) firstError = got.message;
+  }
+  return firstError ? { ok: false, message: firstError } : { ok: true, message: doneMessage(d) };
+}
+
+/** まだ HP のサーバーへ渡せていない取引を送り直す（起動・ログイン・会社の切り替えのあと）。送れた数を返す */
+let pendingRun: Promise<number> | null = null;
+export function deliverPending(): Promise<number> {
+  if (!storeKind()) return Promise.resolve(0);
+  pendingRun ??= (async () => {
+    try {
+      const { transactions } = await LaruStore.unfinished();
+      let n = 0;
+      for (const t of transactions) {
+        if (!isAppleTx(t) && t.state !== 'purchased') continue;
+        if ((await deliver(t)).done) n++;
+      }
+      return n;
+    } catch { return 0; } finally { pendingRun = null; }
+  })();
+  return pendingRun;
+}
+
+/** 購入の復元：ストアと同期してから、使える定期購入とまだ渡せていない取引を、いま開いている会社へ渡し直す */
+export async function restore(): Promise<{ message: string; ok: boolean }> {
+  if (!storeKind()) return { ok: false, message: 'アプリ内課金は、iPhone・Android のアプリで使えます。' };
+  let list: StoreTx[];
+  try {
+    const r = await LaruStore.sync();
+    if (!r.synced && storeKind() === 'apple') return { ok: false, message: '' };
+    list = r.transactions;
+    const extra = (await LaruStore.unfinished()).transactions;
+    for (const t of extra) if (!list.some((x) => sameTx(x, t))) list.push(t);
+  } catch (e) {
+    return { ok: false, message: e instanceof Error && e.message ? `ストアと同期できませんでした（${e.message}）` : 'ストアと同期できませんでした。' };
+  }
+  const usable = list.filter((t) => (isAppleTx(t) ? !t.revoked : t.state === 'purchased'));
+  if (usable.length === 0) return { ok: true, message: 'このアカウントで復元できる購入はありませんでした。' };
+  let done = 0;
+  let firstError = '';
+  for (const t of usable) {
+    const got = await deliver(t);
+    if (got.done) done++;
+    else if (!firstError) firstError = got.message;
+  }
+  return firstError
+    ? { ok: false, message: done ? `${done} 件を復元しました。${firstError}` : firstError }
+    : { ok: true, message: `${done} 件の購入を復元しました。` };
+}
+
+const sameTx = (a: StoreTx, b: StoreTx) => (isAppleTx(a) && isAppleTx(b) ? a.transactionId === b.transactionId
+  : !isAppleTx(a) && !isAppleTx(b) ? a.purchaseToken === b.purchaseToken : false);
+
+/** サブスクリプションの管理（App Store・Google Play の画面） */
+export async function manageSubscriptions(productId?: string): Promise<void> {
+  if (!storeKind()) return;
+  await LaruStore.manage(productId ? { productId } : {});
+}
+
+/**
+ * ストアからの出来事（1 回だけ付ける）：
+ * ・更新・ほかの端末での購入・保留が通った取引 → HP のサーバーへ渡す
+ * ・App Store の画面からの購入の意思（PurchaseIntent）→ onIntent でプランの画面を開く（アプリの中で会社を確かめてから買う）
+ */
+let listening = false;
+export function listenStore(o: { onIntent: (item: ItemDef | null) => void; onDelivered: () => void }): void {
+  if (listening || !storeKind()) return;
+  listening = true;
+  const handle = async (t: StoreTx) => { if ((await deliver(t)).done) o.onDelivered(); };
+  void LaruStore.addListener('transaction', (t) => { void handle(t); });
+  void LaruStore.addListener('purchase', (p: GooglePurchase) => { void handle(p); });
+  void LaruStore.addListener('purchaseIntent', ({ productId }) => o.onIntent(itemByStoreId(productId)));
+}
