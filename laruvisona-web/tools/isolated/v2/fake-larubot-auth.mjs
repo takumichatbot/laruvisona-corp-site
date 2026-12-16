@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import { decode, signES256, verifyES256 } from './jwt.mjs';
 import { larubotSub } from './token-bridge.mjs';
 import { createHpApi } from './fake-larubot-hp-api.mjs';
+import { createAppData } from './fake-larubot-app-data.mjs';
 
 export const FAKE_TOTP = '123456';
 export const FAKE_RECOVERY = 'abcd-efgh-2345';
@@ -74,6 +75,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   const hashOf = (t) => crypto.createHash('sha256').update(t).digest('base64url');
   // サーバー同士の API と口座をつなぐ口（fake-larubot-hp-api.mjs）
   const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now });
+  // アプリが読む「プランの状態」と、電話・チャット・SEO の中身（fake-larubot-app-data.mjs。見本）
+  const appData = createAppData({ now });
 
   const userByEmail = (email) => db.users.find((u) => u.email === String(email || '').trim().toLowerCase());
   const membership = (lbUid) => db.members.filter((m) => m.lbUid === lbUid);
@@ -172,7 +175,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   }
 
   // ── アプリ用の認証の API（JSON） ──
-  async function appApi(route, body, bearer) {
+  async function appApi(route, body, bearer, url) {
     const t = now();
     if (route === 'POST /api/app/v1/auth/login') {
       if (!onlyKeys(body, ['email', 'password', 'code_challenge', 'code_challenge_method', 'cid']) || !checkChallenge(body)) return fail(400, 'invalid_request');
@@ -294,6 +297,10 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       revokeUser(u.lbUid);
       return [204, null];
     }
+    // 会社ごとの口（プランの状態・電話・チャット・SEO）。その会社のメンバーだけ
+    const [method] = route.split(' ');
+    const viaData = appData.handle(method, url.pathname, url.searchParams, body, { permOf: (cid) => memberOf(u.lbUid, cid)?.perm ?? null });
+    if (viaData) return viaData;
     return [404, { error: 'not_found' }];
   }
 
@@ -458,11 +465,12 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         const h = await hpApi.handle(req, url, rawBody, bearer);
         if (h) return h;
       }
-      if (route === 'POST /__test/reset') { hpApi.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }
+      if (route === 'POST /__test/app-data') { try { return [200, { flags: appData.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
+      if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
         if (req.method === 'POST') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }
-        return appApi(route, body, bearer);
+        return appApi(route, body, bearer, url);
       }
       return null;
     },
