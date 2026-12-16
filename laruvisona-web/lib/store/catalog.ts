@@ -3,11 +3,13 @@
 // - 有料プランに無料お試しは付けない。お試しの役目は無料プラン（会社ごとの上限つき・期限なし）が持つ。
 //   ストアの初回特典（Apple の introductory offer・Google の free-trial の特典）は作らないこと
 //
-// - App Store：サービスごとに定期購入のグループ。商品の ID は jp.laruvisona.laru.<サービス>.<プラン>.<monthly|annual>
-// - Google Play：プランごとに定期購入の商品（<サービス>_<プラン>）。基本プランは monthly と annual（特典は付けない）
+// - アプリで売るのは月払いだけ。年払い・半年払い（まとめ払い）は Web だけ（オーナーの方針 2026-12-16：ストアの手数料・値段の上限・
+//   返金の扱いがまとめ払いに合わないため）。アプリの中では Web のまとめ払いを案内しない（ストアの決まり）
+// - App Store：サービスごとに定期購入のグループ。商品の ID は jp.laruvisona.laru.<サービス>.<プラン>.monthly
+// - Google Play：プランごとに定期購入の商品（<サービス>_<プラン>）。基本プランは monthly（特典は付けない）
 // - 正本：LARU HP のプランは HP（会社の契約の表）。LARUbot・LARU CALL・LARU SEO は larubot
-//   （larubot.tokyo 側の 14 回目の返事の 2 章：LARUbot 3 プラン×月・年、LARU SEO 4 プラン×月。larubot へは <サービス>.<プラン>.<払い方> の名前で送る）
-// - LARU CALL・LARUbot の半年払いは、オーナーの方針（アプリで全部売る）で larubot 側と相談中。決まったら足す
+//   （larubot.tokyo 側の 14 回目の返事の 2 章のプラン。larubot へは <サービス>.<プラン>.<払い方> の名前で送る）
+// - LARU CALL は、オーナーの方針（アプリで全部売る）で larubot 側と相談中。決まったら足す
 // - ストアの ID は、いったんストアに作ると変えられない。ここを変えるときは、ストアの商品と一緒に変える
 export type StoreService = 'hp' | 'bot' | 'seo' | 'call';
 export type StorePeriod = 'monthly' | 'annual';
@@ -51,7 +53,7 @@ const SEO_PLANS: Array<{ plan: string; id: string }> = [
 
 function items(
   service: StoreService, owner: CatalogItem['owner'], plans: Array<{ plan: string; id: string }>,
-  periods: readonly StorePeriod[] = ['monthly', 'annual'],
+  periods: readonly StorePeriod[] = ['monthly'],
 ): CatalogItem[] {
   return plans.flatMap(({ plan, id }) => periods.map((period) => ({
     service, plan, period, owner,
@@ -66,8 +68,7 @@ function items(
 export const STORE_CATALOG: readonly CatalogItem[] = [
   ...items('hp', 'hp', HP_PLANS),
   ...items('bot', 'larubot', BOT_PLANS),
-  // LARU SEO は Web に年払いが無いので月払いだけ
-  ...items('seo', 'larubot', SEO_PLANS, ['monthly']),
+  ...items('seo', 'larubot', SEO_PLANS),
 ];
 
 export function byAppleProductId(id: string): CatalogItem | null {

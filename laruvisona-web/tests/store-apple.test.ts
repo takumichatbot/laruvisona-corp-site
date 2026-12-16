@@ -41,24 +41,22 @@ test('Apple のルート証明書：埋め込んだものは Apple Root CA - G3�
   assert.match(c.subject, /CN=Apple Root CA - G3/);
 });
 
-test('商品の一覧：LARU HP 5 プラン×月・年、LARUbot 3 プラン×月・年、LARU SEO 4 プラン×月（お試しなし）。ID から引ける', () => {
-  assert.equal(STORE_CATALOG.length, 10 + 6 + 4);
-  // larubot へは <サービス>.<プラン>.<払い方> の名前で送る（14 回目の 2 章）。Google は商品と基本プランから読み替える
-  const cloud = byAppleProductId('jp.laruvisona.laru.bot.laru_cloud.annual');
-  assert.deepEqual([cloud?.owner, cloud?.larubotProduct, cloud?.googleProductId], ['larubot', 'bot.laru_cloud.annual', 'bot_laru_cloud']);
-  assert.equal(byGoogleProduct('bot_starter', 'annual')?.larubotProduct, 'bot.starter.annual');
-  assert.equal(byGoogleProduct('seo_premium', 'monthly')?.larubotProduct, 'seo.premium.monthly');
-  assert.equal(byGoogleProduct('seo_premium', 'annual'), null, 'LARU SEO に年払いは無い');
-  assert.ok(STORE_CATALOG.filter((c) => c.owner === 'hp').every((c) => c.larubotProduct === null));
-  assert.equal(new Set(STORE_CATALOG.map((c) => c.appleProductId)).size, STORE_CATALOG.length, 'App Store の ID が重なっている');
+test('商品の一覧：LARU HP 5・LARUbot 3・LARU SEO 4 プランの月払いだけ（年払い・半年払いは Web だけ。お試しなし）。ID から引ける', () => {
+  assert.equal(STORE_CATALOG.length, 5 + 3 + 4);
+  assert.ok(STORE_CATALOG.every((c) => c.period === 'monthly' && c.googleBasePlanId === 'monthly'), 'アプリで売るのは月払いだけ');
   const m = byAppleProductId('jp.laruvisona.laru.hp.hp_bot_seo.monthly');
-  assert.deepEqual([m?.plan, m?.period, m?.owner], ['hp-bot-seo', 'monthly', 'hp']);
-  assert.equal(byAppleProductId('jp.laruvisona.laru.hp.agency.annual')?.period, 'annual');
+  assert.deepEqual([m?.plan, m?.period, m?.owner, m?.larubotProduct], ['hp-bot-seo', 'monthly', 'hp', null]);
+  assert.equal(byAppleProductId('jp.laruvisona.laru.hp.agency.annual'), null, '年払いは Web だけ');
   // 有料プランにお試しは付けない（無料プランが代わり）。商品の形にお試しの欄を戻さない
   assert.ok(STORE_CATALOG.every((c) => !('trialMonths' in c)));
-  assert.equal(byGoogleProduct('hp_hp_bot', 'annual')?.appleProductId, 'jp.laruvisona.laru.hp.hp_bot.annual');
-  assert.equal(byGoogleProduct('hp_hp_bot', 'weekly'), null);
+  // larubot へは <サービス>.<プラン>.<払い方> の名前で送る（14 回目の 2 章）。Google は商品と基本プランから読み替える
+  const cloud = byAppleProductId('jp.laruvisona.laru.bot.laru_cloud.monthly');
+  assert.deepEqual([cloud?.owner, cloud?.larubotProduct, cloud?.googleProductId], ['larubot', 'bot.laru_cloud.monthly', 'bot_laru_cloud']);
+  assert.equal(byGoogleProduct('bot_starter', 'monthly')?.larubotProduct, 'bot.starter.monthly');
+  assert.equal(byGoogleProduct('bot_starter', 'annual'), null, '年払いの基本プランは作らない');
+  assert.equal(byGoogleProduct('seo_premium', 'monthly')?.larubotProduct, 'seo.premium.monthly');
   assert.equal(byProductKey(productKey({ service: 'hp', plan: 'lite', period: 'monthly' }))?.googleProductId, 'hp_lite');
+  assert.equal(new Set(STORE_CATALOG.map((c) => c.appleProductId)).size, STORE_CATALOG.length, 'App Store の ID が重なっている');
   assert.ok(STORE_CATALOG.every((c) => /^[a-z0-9_.]+$/.test(c.googleProductId) && /^[A-Za-z0-9_.]+$/.test(c.appleProductId)), 'ストアの ID に使えない文字');
 });
 
