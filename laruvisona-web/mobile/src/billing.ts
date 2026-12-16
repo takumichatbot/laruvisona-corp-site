@@ -1,6 +1,6 @@
 import { api, ApiError } from './api';
 import { LaruStore, storeKind, isAppleTx, type AppleTx, type GooglePurchase, type StoreProduct, type StoreTx } from './billing-native';
-import { EXTRAS, PLANS, itemByStoreId, type ItemDef, type ServiceKey } from './billing-catalog';
+import { EXTRAS, OPTIONS, PLANS, itemByStoreId, type ItemDef, type ServiceKey } from './billing-catalog';
 
 /*
   アプリ内課金の流れ（2026-12-16）。決まり：
@@ -21,7 +21,7 @@ export async function storeProducts(force = false): Promise<StoreMap> {
   if (!storeKind()) return new Map();
   if (!force && productsCache && Date.now() - productsCache.at < 10 * 60_000) return productsCache.map;
   const [subs, extras] = await Promise.all([
-    LaruStore.products({ ids: PLANS.map(storeIdOf), kind: 'subs' }),
+    LaruStore.products({ ids: [...PLANS, ...OPTIONS].map(storeIdOf), kind: 'subs' }),
     LaruStore.products({ ids: EXTRAS.map(storeIdOf), kind: 'inapp' }),
   ]);
   const map: StoreMap = new Map([...subs.products, ...extras.products].map((p) => [p.id, p]));
@@ -71,7 +71,9 @@ export async function deliver(t: StoreTx): Promise<Delivered> {
 
 const doneMessage = (d: ItemDef) => d.kind === 'extra'
   ? `${d.name}を追加しました。`
-  : `${serviceProduct(d.service)}「${d.name}」のご契約を受け付けました。反映まで少しかかることがあります。`;
+  : d.kind === 'option'
+    ? `LARU CALL のオプション「${d.name}」のご契約を受け付けました。反映まで少しかかることがあります。`
+    : `${serviceProduct(d.service)}「${d.name}」のご契約を受け付けました。反映まで少しかかることがあります。`;
 const serviceProduct = (s: ServiceKey) => ({ hp: 'LARU HP', bot: 'LARUbot', seo: 'LARU SEO', call: 'LARU CALL' })[s];
 
 /** 同じサービスの、この端末のアカウントで使っている定期購入（プランの変更のときに使う） */

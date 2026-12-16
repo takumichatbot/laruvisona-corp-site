@@ -38,7 +38,7 @@ import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
 import { Browser } from '@capacitor/browser';
 import { buy, deliverPending, listenStore, manageSubscriptions, ownedOnDevice, restore, storeProducts } from './billing';
-import { EXTRAS, PLANS, SERVICE_INFO, SERVICE_ORDER, type ItemDef, type ServiceKey } from './billing-catalog';
+import { EXTRAS, OPTIONS, OPTION_NOTE, PLANS, SERVICE_INFO, SERVICE_ORDER, itemKey, type ItemDef, type ServiceKey } from './billing-catalog';
 import { storeKind } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
@@ -1138,7 +1138,7 @@ async function laruAccountScreen(t: Ticket) {
 }
 
 /* ── プランとお支払い（アプリ内課金。LARU アカウントだけ）。2026-12-16 ──
-  ・4 つのサービス（LARU HP・LARUbot・LARU SEO・LARU CALL）の月払いのプランと、LARU CALL の追加の件数を、ストアで買う
+  ・4 つのサービス（LARU HP・LARUbot・LARU SEO・LARU CALL）の月払いのプランと、LARU CALL のオプション（月払い）・追加の件数を、ストアで買う
   ・値段はストアから読む（ストアが返さない商品は「準備中」）。買う前に HP のサーバーが会社の管理者か・二重の契約にならないかを確かめる
   ・Web の料金・申込のページへのリンクは置かない（アプリの中ではアプリ内課金だけ）。年払いは案内しない
   ・自動更新の説明・利用規約・プライバシーポリシー・購入の復元・サブスクリプションの管理を、同じ画面に置く */
@@ -1172,7 +1172,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const st = statusR.status === 'fulfilled' ? statusR.value : null;
   const perm = ((st?.company as { perm?: string } | undefined)?.perm) ?? null;
   const isAdmin = perm === 'admin';
-  const items: ItemDef[] = [...PLANS.filter((d) => d.service === service), ...(service === 'call' ? EXTRAS : [])];
+  const items: ItemDef[] = [...PLANS.filter((d) => d.service === service), ...(service === 'call' ? [...OPTIONS, ...EXTRAS] : [])];
   const ownedPlan = items.find((d) => d.kind === 'plan' && owned.has(itemStoreId(d))) ?? null;
 
   const msg = h('p', { class: `note ${message ? 'info' : 'info'}`, role: 'status', 'data-testid': 'plans-note', text: message, hidden: !message || undefined });
@@ -1181,9 +1181,9 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const buyButton = (d: ItemDef) => {
     const id = itemStoreId(d);
     const p = products.get(id);
-    const mine = d.kind === 'plan' && owned.has(id);
-    const label = mine ? 'ご契約中' : !p ? '準備中' : d.kind === 'plan' && ownedPlan ? 'このプランに変更' : '購入する';
-    return h('button', { type: 'button', class: mine ? 'secondary' : 'primary', 'data-testid': `buy-${d.service}-${d.kind === 'plan' ? d.plan : d.id}`,
+    const mine = d.kind !== 'extra' && owned.has(id);
+    const label = mine ? 'ご契約中' : !p ? '準備中' : d.kind === 'plan' && ownedPlan ? 'このプランに変更' : d.kind === 'option' ? '追加する' : '購入する';
+    return h('button', { type: 'button', class: mine ? 'secondary' : 'primary', 'data-testid': `buy-${d.service}-${itemKey(d)}`,
       disabled: (mine || !p || !isAdmin || !store) || undefined,
       onClick: async (ev: Event) => {
         if (busy) return;
@@ -1202,14 +1202,15 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const card = (d: ItemDef) => {
     const id = itemStoreId(d);
     const p = products.get(id);
-    return h('section', { class: `card plan-card${focusId === id ? ' focus' : ''}`, 'data-testid': `plan-${d.service}-${d.kind === 'plan' ? d.plan : d.id}` },
+    return h('section', { class: `card plan-card${focusId === id ? ' focus' : ''}`, 'data-testid': `plan-${d.service}-${itemKey(d)}` },
       h('div', { class: 'card-head' },
         h('h2', { class: 'card-title', text: `${info.product} ${d.name}` }),
-        d.kind === 'plan' && owned.has(id) ? tag('ご契約中', 'live') : null),
+        d.kind !== 'extra' && owned.has(id) ? tag('ご契約中', 'live') : null),
       h('p', { class: 'plan-lead', text: d.lead }),
+      d.kind === 'option' ? h('p', { class: 'small plan-rule', text: d.rule }) : null,
       h('p', { class: 'plan-price' },
         h('strong', { text: p ? p.displayPrice : '—' }),
-        h('span', { text: d.kind === 'plan' ? ' ／ 月（自動更新）' : '（1 回のお支払い）' })),
+        h('span', { text: d.kind === 'extra' ? '（1 回のお支払い）' : ' ／ 月（自動更新）' })),
       buyButton(d));
   };
 
@@ -1236,12 +1237,16 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
           ? note('購入とプランの変更は、会社の管理者が行えます。', 'info', 'plans-not-admin')
           : null;
   const plans = items.filter((d) => d.kind === 'plan');
+  const options = items.filter((d) => d.kind === 'option');
   const extras = items.filter((d) => d.kind === 'extra');
   frame(
     msg,
     current,
     warn,
     h('div', { class: 'plan-list', 'data-testid': `plans-list-${service}` }, ...plans.map(card)),
+    options.length ? h('h2', { class: 'section-title', text: 'オプション（LARU CALL）' }) : null,
+    options.length ? h('p', { class: 'small muted', 'data-testid': 'plans-options-note', text: OPTION_NOTE }) : null,
+    options.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-options' }, ...options.map(card)) : null,
     extras.length ? h('h2', { class: 'section-title', text: '追加の件数（LARU CALL）' }) : null,
     extras.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-extras' }, ...extras.map(card)) : null,
     h('section', { class: 'card legal', 'aria-label': 'お支払いについて', 'data-testid': 'plans-legal' },
