@@ -62,7 +62,8 @@ export type Field = FieldBase & (
   | { type: 'image' | 'file'; fileId: string | null; url: string | null; accept: string | null; maxMb: number | null }
   | { type: 'richtext'; value: string; max: number | null }
   | { type: 'group'; fields: Field[] }
-  | { type: 'repeat'; fields: Field[]; items: Values[]; itemLabel: string | null; addLabel: string | null; min: number; max: number | null }
+  /** compact：1 件を 1 行に並べる（時間帯の「開始・終了」など、短い項目が 2〜3 個のとき） */
+  | { type: 'repeat'; fields: Field[]; items: Values[]; itemLabel: string | null; addLabel: string | null; min: number; max: number | null; compact: boolean }
 );
 
 export type Action = {
@@ -79,7 +80,10 @@ export type Action = {
 export type Row = {
   id: string; title: string; sub: string | null; meta: string | null;
   badge: { text: string; tone: 'solid' | 'soft' | 'line' } | null;
-  unread: boolean; open: Ref | null; actions: Action[];
+  unread: boolean; open: Ref | null;
+  /** 行を押したときに、そのまま行う操作（空き時間を選ぶ、など）。open があるときは、open を使う */
+  press: Action | null;
+  actions: Action[];
 };
 export type Filter = { key: string; label: string | null; options: Array<{ value: string; label: string }>; value: string };
 export type KvKind = 'text' | 'tel' | 'email' | 'url' | 'date' | 'datetime' | 'badge';
@@ -323,7 +327,8 @@ export function parseField(v: unknown, depth = 0): Field | null {
       const fields = parseFields(arr(o.fields), depth + 1);
       if (!fields.length) return null;
       const items = arr(o.value).flatMap((x) => { const it = obj(x); return it ? [fillValues(fields, it)] : []; }).slice(0, 200);
-      return { ...base, type, fields, items, itemLabel: str(o.item_label, 40), addLabel: str(o.add_label, 40), min: count(o.min) ?? 0, max: count(o.max) };
+      return { ...base, type, fields, items, itemLabel: str(o.item_label, 40), addLabel: str(o.add_label, 40), min: count(o.min) ?? 0, max: count(o.max),
+        compact: o.compact === true && fields.length <= 3 && fields.every((x) => x.type !== 'group' && x.type !== 'repeat' && x.type !== 'textarea' && x.type !== 'richtext') };
     }
     default:
       return null;
@@ -486,6 +491,7 @@ function parseRow(cid: Scope, v: unknown): Row | null {
     badge: badgeText ? { text: badgeText, tone: oneOf(b?.tone, ['solid', 'soft', 'line'] as const, 'soft') } : null,
     unread: o.unread === true,
     open: parseRef(o.open, cid),
+    press: parseAction(cid, o.press),
     actions: actions(cid, o.actions, 6),
   };
 }

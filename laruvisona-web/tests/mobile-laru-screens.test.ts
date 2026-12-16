@@ -439,3 +439,25 @@ test('HP：通信（画面・保存と実行）は /api/app/ の下へ。答え�
   assert.equal(refused.ok, false, '/api/app/ の下でない口は、呼ばない');
   assert.equal(calls.length, 2);
 });
+
+test('一覧の行：押したときにそのまま行う操作（press）。くり返しの 1 件を 1 行に並べる（compact）', () => {
+  const list = parseBlock(HP, { type: 'list', id: 'slots', items: [
+    { id: '2026-12-18T01:00:00Z', title: '10:00', press: { label: 'この時間に変更', method: 'POST', path: '/api/app/do/booking.move?site=s1&id=a1&to=2026-12-18T01%3A00%3A00Z', then: 'back', confirm: { title: '日時変更', text: '変更します。', ok: '変更を確定' } } },
+    { id: 'x', title: '11:00', press: { label: '呼べない', method: 'POST', path: '/api/sites/s1/schedule' } },
+  ] }) as BlockOf<'list'>;
+  assert.equal(list.items[0].press?.call?.method, 'POST');
+  assert.equal(list.items[0].press?.then, 'back');
+  assert.equal(list.items[0].press?.confirm?.ok, '変更を確定');
+  assert.equal(list.items[1].press, null, '呼べない口の操作は、付けない');
+  assert.equal(list.items[0].open, null);
+
+  const hours = parseField({ key: 'd1', label: '月曜', type: 'repeat', compact: true, max: 4, item_label: '時間帯', add_label: '時間帯を追加',
+    value: [{ start: '09:00', end: '18:00' }], fields: [{ key: 'start', label: '開始', type: 'time', required: true }, { key: 'end', label: '終了', type: 'time', required: true }] }) as FieldOf<'repeat'>;
+  assert.equal(hours.compact, true);
+  assert.deepEqual(hours.items, [{ start: '09:00', end: '18:00' }]);
+  // 長い入力（文章）・まとまりを含むくり返しは、1 行にしない。書いていなければ、ふつうの並べ方
+  const long = parseField({ key: 'qa', label: 'Q&A', type: 'repeat', compact: true, fields: [{ key: 'q', label: '質問', type: 'text' }, { key: 'a', label: '答え', type: 'textarea' }] }) as FieldOf<'repeat'>;
+  assert.equal(long.compact, false);
+  assert.equal((parseField({ key: 'x', label: 'x', type: 'repeat', fields: [{ key: 'a', label: 'a', type: 'text' }] }) as FieldOf<'repeat'>).compact, false);
+  assert.equal((parseField({ key: 'x', label: 'x', type: 'repeat', compact: true, fields: [1, 2, 3, 4].map((n) => ({ key: `k${n}`, label: 'a', type: 'text' })) }) as FieldOf<'repeat'>).compact, false, '項目が 4 つ以上なら、1 行にしない');
+});

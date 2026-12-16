@@ -621,3 +621,15 @@ button.link.kv-link { min-height: 0; padding: 0; text-align: left; overflow-wrap
 .todo-steps.checks .todo-step:not(.done) .todo-title { color: var(--ink); }
 .todo-steps.checks .todo-main { flex-basis: calc(100% - 40px); }
 .todo-steps.checks .todo-step > button { margin-left: 40px; }
+/* くり返しの 1 件を 1 行に（時間帯の「開始・終了」など）。項目は横に等しい幅で並べ、右の端に「消す」 */
+.repeat.compact { display: flex; flex-direction: column; gap: 8px; }
+.repeat-item.compact { display: flex; align-items: flex-end; gap: 10px; padding: 10px 12px; }
+.repeat-item.compact > .fields { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.repeat-item.compact .field { gap: 4px; }
+.repeat-item.compact .field-label { font-size: 12px; }
+.repeat-item.compact .field-label .required { display: none; }
+.repeat-item.compact input { min-width: 0; width: 100%; padding-left: 10px; padding-right: 8px; }
+.repeat-item.compact > .link { flex: none; min-height: 44px; padding: 0 2px; }
+.repeat-item.compact .field-error { grid-row: 2; }
+.repeat.compact > .repeat-add { align-self: flex-start; min-height: 40px; padding: 6px 2px; }
+.repeat.compact > .hint { margin: 0; }

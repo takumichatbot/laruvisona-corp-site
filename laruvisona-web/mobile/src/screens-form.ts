@@ -311,17 +311,22 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           inner = items.map((it, i) => buildFields(f.fields, it, `${path}.${i}.`, ui));
           const canAdd = !f.readonly && (f.max === null || items.length < f.max);
           const canRemove = !f.readonly && items.length > f.min;
+          const removeButton = (i: number) => h('button', { type: 'button', class: 'link danger', 'data-testid': 'repeat-remove', 'aria-label': `${f.itemLabel ?? f.label} ${i + 1} を消す`,
+            onClick: () => { const now = asItems(values[f.key]); now.splice(i, 1); values[f.key] = now; paint(); ui.changed(path); } }, '消す');
+          box.classList.toggle('compact', f.compact);
           box.replaceChildren(...some(
-            ...items.map((_, i) => h('div', { class: 'repeat-item', 'data-testid': 'repeat-item' },
-              h('div', { class: 'repeat-head' },
-                h('span', { class: 'repeat-title', text: `${f.itemLabel ?? f.label} ${i + 1}` }),
-                canRemove ? h('button', { type: 'button', class: 'link danger', 'data-testid': 'repeat-remove', 'aria-label': `${f.itemLabel ?? f.label} ${i + 1} を消す`,
-                  onClick: () => { const now = asItems(values[f.key]); now.splice(i, 1); values[f.key] = now; paint(); ui.changed(path); } }, '消す') : null),
-              inner[i].el)),
+            // compact：1 件を 1 行に（項目を横に並べ、右の端に「消す」）。ふつうは、見出し（名前と番号・消す）の下に項目を縦に並べる
+            ...items.map((_, i) => (f.compact
+              ? h('div', { class: 'repeat-item compact', 'data-testid': 'repeat-item', role: 'group', 'aria-label': `${f.itemLabel ?? f.label} ${i + 1}` }, inner[i].el, canRemove ? removeButton(i) : null)
+              : h('div', { class: 'repeat-item', 'data-testid': 'repeat-item' },
+                h('div', { class: 'repeat-head' },
+                  h('span', { class: 'repeat-title', text: `${f.itemLabel ?? f.label} ${i + 1}` }),
+                  canRemove ? removeButton(i) : null),
+                inner[i].el))),
             items.length ? null : h('p', { class: 'hint', text: 'まだありません。' }),
-            canAdd ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'repeat-add',
+            canAdd ? h('button', { type: 'button', class: f.compact ? 'link repeat-add' : 'secondary', 'data-testid': 'repeat-add',
               onClick: () => { const now = asItems(values[f.key]); now.push(blankItem(f as FieldOf<'repeat'>)); values[f.key] = now; paint(); ui.changed(path); box.querySelector<HTMLElement>('.repeat-item:last-of-type input, .repeat-item:last-of-type textarea')?.focus(); } },
-              f.addLabel ?? `＋ ${f.itemLabel ?? f.label}を足す`) : null));
+              f.compact ? `＋ ${f.addLabel ?? `${f.itemLabel ?? f.label}を足す`}` : f.addLabel ?? `＋ ${f.itemLabel ?? f.label}を足す`) : null));
           for (const b of inner) b.sync();
         };
         paint();

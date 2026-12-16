@@ -203,7 +203,7 @@ function listBlock(b: BlockOf<'list'>, host: ScreenHost): HTMLElement {
       under && row.badge ? h('span', { class: 'row-tags' }, badgeOf(row.badge)) : null);
     const side = [row.meta ? h('span', { class: 'row-meta', text: row.meta }) : null, row.badge && !under ? badgeOf(row.badge) : null];
     const check = h('span', { class: 'row-check', 'aria-hidden': 'true' });
-    const openable = !!row.open;
+    const openable = !!row.open || !!row.press;
     const body = h(openable || b.bulk.length ? 'button' : 'div', { ...(openable || b.bulk.length ? { type: 'button' } : {}), class: `item row-open two${row.unread ? ' unread' : ''}`, 'data-testid': 'screen-row', 'data-id': row.id },
       b.bulk.length ? check : null, main, ...side, openable ? icon('chevron', 18) : null);
     if (openable || b.bulk.length) {
@@ -215,6 +215,7 @@ function listBlock(b: BlockOf<'list'>, host: ScreenHost): HTMLElement {
           return paintBulk();
         }
         if (row.open) host.open(row.open);
+        else if (row.press) void press(row.press, host);
       });
     }
     const more = row.actions.length ? h('button', { type: 'button', class: 'row-more', 'aria-label': `${row.title} のメニュー`, 'data-testid': 'row-more', onClick: () => rowActions(row, host) },
