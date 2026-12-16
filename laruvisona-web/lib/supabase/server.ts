@@ -58,6 +58,15 @@ export function createServiceClient() {
   return supabaseServiceClient();
 }
 
+/**
+ * 今の形（Supabase）の service role。LARU アカウントの形でも、運営の引き継ぎ（lib/hp-account/legacy-transfer.ts）だけが
+ * 古いサイトを読むために使う。Supabase の設定が無ければ null
+ */
+export function legacySupabaseServiceClient() {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  return supabaseServiceClient();
+}
+
 function supabaseServiceClient() {
   return createAdminClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

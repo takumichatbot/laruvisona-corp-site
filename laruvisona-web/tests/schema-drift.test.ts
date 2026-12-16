@@ -49,7 +49,9 @@ const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', r
  * app/api/laru/server-check/route.ts … 新しい DB に届くかを、larubot からの知らせの控えの件数で見る
  * app/api/cron/laru-companies/route.ts … 消えた会社の確かめ（サイトの会社＝sites.company_public_id。新しい DB で足した列）
  */
-const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru/server-check/route.ts', 'app/api/cron/laru-companies/route.ts']);
+// lib/hp-account/legacy-transfer.ts・app/api/laru/legacy/route.ts … 運営の引き継ぎ。列を名指しで読むのは新しい DB だけ（Supabase の側は select('*')）
+const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru/server-check/route.ts', 'app/api/cron/laru-companies/route.ts',
+  'lib/hp-account/legacy-transfer.ts', 'app/api/laru/legacy/route.ts']);
 const newdbColumns = (table: string) => {
   const m = newdbSchema.match(new RegExp(`CREATE TABLE public\\.${table} \\(([\\s\\S]*?)\\n\\);`));
   return m ? [...m[1].matchAll(/^\s{4}([a-z_0-9]+) /gm)].map((x) => x[1]) : [];

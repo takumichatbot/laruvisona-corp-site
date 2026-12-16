@@ -21,6 +21,7 @@ const PROTECTED = [
   '/laruHP/larubot-logs',
   '/laruHP/agency',
   '/laruHP/onboarding',
+  '/laruHP/legacy',
   // /laruHP/admin は PIN 認証のみ（Supabase auth 不要）
 ];
 // 新規ユーザー向けの導線。未ログインならログインではなく「新規登録」へ誘導する
