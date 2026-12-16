@@ -4,6 +4,7 @@ import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-acc
 import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { readAiJson } from '@/lib/ai-access';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 
 const LOCALE_NAMES: Record<string, string> = {
   en: 'English',
@@ -113,7 +114,7 @@ ${JSON.stringify(unique)}`;
 
   let message;
   try {
-    message = await anthropic.messages.create({
+    message = await meteredAnthropic(c.ctx, anthropic).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 4096,
       messages: [{ role: 'user', content: prompt }],

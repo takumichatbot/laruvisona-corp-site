@@ -9,6 +9,7 @@ import { readAiJson } from '@/lib/ai-access';
 import { aiFields, reviewSectionProposal, MAX_FACTS } from '@/lib/studio-ai';
 import { isPlaceholderText } from '@/lib/placeholder-text';
 import type { Block } from '@/types/laruHP';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 
 /**
  * 「AIに相談」が使えるかを、押す前に画面へ出すための確認。利用回数は数えない。
@@ -142,7 +143,7 @@ export async function POST(req: Request) {
       timeout: 25000,
       maxRetries: 0,
     });
-    const response = await client.messages.create({
+    const response = await meteredAnthropic(c.ctx, client).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 1200,
       system:

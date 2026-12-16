@@ -557,7 +557,7 @@ end $$;
 rollback;
 select 'OK|Web のログインのセッション（id は SHA-256 だけ・期限切れは掃除で消える・利用者と anon は読めない・人を消すとセッションも消える）';
 
--- ── H. 会社ごと・月ごとの無料の枠（90 の 13）─────────────────────────────────
+-- ── H. 会社ごと・月ごとの利用の枠（90 の 13）─────────────────────────────────
 begin;
 do $$
 declare
@@ -567,28 +567,37 @@ declare
 begin
   execute 'set local role service_role';
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
-  -- 1. 上限まで足せて、超える分は足さない（使った量は上限のまま）
+  -- 1. 上限に届くまでは通して足す。届いたら（最後の 1 回で超えていても）足さずに断る
   r := public.laruhp_claim_usage_budget('cmp_fb', 'ai', 100, 150);
   if not (r->>'ok')::boolean or (r->>'used')::int <> 100 then raise exception 'NG: 1 回目が足せない (%)', r; end if;
-  r := public.laruhp_claim_usage_budget('cmp_fb', 'ai', 50, 150);
-  if not (r->>'ok')::boolean or (r->>'used')::int <> 150 then raise exception 'NG: 上限ちょうどまで足せない (%)', r; end if;
-  r := public.laruhp_claim_usage_budget('cmp_fb', 'ai', 1, 150);
-  if (r->>'ok')::boolean or (r->>'used')::int <> 150 then raise exception 'NG: 上限を超えて足せた (%)', r; end if;
-  -- 2. 1 回の額が上限より大きいときは、行が無くても足さない
-  r := public.laruhp_claim_usage_budget('cmp_fb2', 'ai', 200, 150);
-  if (r->>'ok')::boolean or (r->>'used')::int <> 0 then raise exception 'NG: 上限より大きい 1 回が通った (%)', r; end if;
-  -- 3. 会社ごと・種類ごとに別に数える
+  r := public.laruhp_claim_usage_budget('cmp_fb', 'ai', 100, 150);
+  if not (r->>'ok')::boolean or (r->>'used')::int <> 200 then raise exception 'NG: 届く前の 1 回が通らない (%)', r; end if;
+  r := public.laruhp_claim_usage_budget('cmp_fb', 'ai', 0, 150);
+  if (r->>'ok')::boolean or (r->>'used')::int <> 200 then raise exception 'NG: 上限に届いたあとに通った (%)', r; end if;
+  -- 2. 見るだけ（0）は足さない。使ったあとの実際の額は、上限に関係なく足す
+  r := public.laruhp_claim_usage_budget('cmp_fb2', 'ai', 0, 150);
+  if not (r->>'ok')::boolean or (r->>'used')::int <> 0 then raise exception 'NG: 見るだけで足した (%)', r; end if;
+  perform public.laruhp_add_usage_budget('cmp_fb2', 'ai', 149);
+  r := public.laruhp_claim_usage_budget('cmp_fb2', 'ai', 0, 150);
+  if not (r->>'ok')::boolean or (r->>'used')::int <> 149 then raise exception 'NG: 使ったあとの額が足されていない (%)', r; end if;
+  perform public.laruhp_add_usage_budget('cmp_fb2', 'ai', 30);
+  r := public.laruhp_claim_usage_budget('cmp_fb2', 'ai', 0, 150);
+  if (r->>'ok')::boolean or (r->>'used')::int <> 179 then raise exception 'NG: 実際の額で上限に届いたのに通った (%)', r; end if;
+  -- 3. 上限が 0 なら行を作らずに断る
+  r := public.laruhp_claim_usage_budget('cmp_fb4', 'ai', 0, 0);
+  if (r->>'ok')::boolean or exists (select 1 from public.laruhp_usage_budget where cid = 'cmp_fb4') then raise exception 'NG: 上限 0 で通った (%)', r; end if;
+  -- 4. 会社ごと・種類ごとに別に数える
   r := public.laruhp_claim_usage_budget('cmp_fb3', 'ai', 10, 150);
   if (r->>'used')::int <> 10 then raise exception 'NG: ほかの会社の分と混ざった (%)', r; end if;
   r := public.laruhp_claim_usage_budget('cmp_fb', 'upload', 1, 100);
   if not (r->>'ok')::boolean or (r->>'used')::int <> 1 then raise exception 'NG: 写真の枚数が AI の額と混ざった (%)', r; end if;
-  -- 4. 月は日本時間の 1 日から。3 か月より前の行は、その会社が数えるときに消える
+  -- 5. 月は日本時間の 1 日から。3 か月より前の行は、その会社が数えるときに消える
   if (r->>'month')::date <> date_trunc('month', now() at time zone 'Asia/Tokyo')::date then raise exception 'NG: 月が日本時間の 1 日でない (%)', r; end if;
   insert into public.laruhp_usage_budget (cid, month, kind, used) values ('cmp_fb', (date_trunc('month', now() at time zone 'Asia/Tokyo') - interval '6 months')::date, 'ai', 5);
   perform public.laruhp_claim_usage_budget('cmp_fb', 'upload', 1, 100);
   select count(*) into n from public.laruhp_usage_budget where cid = 'cmp_fb' and month < (date_trunc('month', now() at time zone 'Asia/Tokyo') - interval '3 months')::date;
   if n <> 0 then raise exception 'NG: 古い月の行が消えない'; end if;
-  -- 5. おかしな値は受けない
+  -- 6. おかしな値は受けない
   begin
     perform public.laruhp_claim_usage_budget('cmp_fb', 'other', 1, 100);
     raise exception 'NG: 知らない種類を受けた';
@@ -596,14 +605,20 @@ begin
     if sqlerrm <> 'invalid_budget' then raise; end if;
   end;
   begin
-    perform public.laruhp_claim_usage_budget('cmp_fb', 'ai', 0, 100);
-    raise exception 'NG: 0 円の 1 回を受けた';
+    perform public.laruhp_add_usage_budget('cmp_fb', 'ai', 0);
+    raise exception 'NG: 使ったあとに 0 を足せた';
+  exception when raise_exception then
+    if sqlerrm <> 'invalid_budget' then raise; end if;
+  end;
+  begin
+    perform public.laruhp_claim_usage_budget('cmp_fb', 'ai', -5, 100);
+    raise exception 'NG: 負の額で減らせた';
   exception when raise_exception then
     if sqlerrm <> 'invalid_budget' then raise; end if;
   end;
   execute 'reset role';
 
-  -- 6. 利用者のトークン・anon は、表も関数も使えない（会社の枠を自分で書き換えられない）
+  -- 7. 利用者のトークン・anon は、表も関数も使えない（会社の枠を自分で書き換えられない）
   execute 'set local role authenticated';
   perform set_config('request.jwt.claims',
     json_build_object('sub', a, 'role', 'authenticated', 'cid', 'cmp_fb', 'perm', 'admin')::text, true);
@@ -613,8 +628,13 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
-    perform public.laruhp_claim_usage_budget('cmp_fb', 'ai', 1, 1000000);
+    perform public.laruhp_claim_usage_budget('cmp_fb', 'ai', 0, 1000000);
     raise exception 'NG: 利用者が枠の関数を呼べた';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.laruhp_add_usage_budget('cmp_fb', 'ai', 1);
+    raise exception 'NG: 利用者が枠に足せた';
   exception when insufficient_privilege then null;
   end;
   execute 'reset role';
@@ -628,4 +648,4 @@ begin
   execute 'reset role';
 end $$;
 rollback;
-select 'OK|会社ごと・月ごとの無料の枠（上限まで・超えない・1 回が上限より大きいと足さない・会社と種類ごと・日本時間の月・古い月を消す・利用者と anon は使えない）';
+select 'OK|会社ごと・月ごとの利用の枠（届くまで通す・届いたら断る・使ったあとの実際の額を足す・上限 0・会社と種類ごと・日本時間の月・古い月を消す・利用者と anon は使えない）';

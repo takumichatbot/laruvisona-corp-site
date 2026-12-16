@@ -5,6 +5,7 @@ import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { safeErrorMessage, logError } from '@/lib/api-error';
 import { readAiJson } from '@/lib/ai-access';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 
 // POST /api/ai/review-reply
 // body: { reviewText, reviewerName, rating, businessName, industry }
@@ -62,7 +63,7 @@ ${industry ? `- 業種: ${industry}` : ''}
 
   try {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-    const msg = await anthropic.messages.create({
+    const msg = await meteredAnthropic(c.ctx, anthropic).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 1024,
       messages: [{ role: 'user', content: prompt }],

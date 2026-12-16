@@ -684,11 +684,13 @@ end $$;
 revoke all on function public.laruhp_security_events_prune() from public, anon, authenticated, service_role;
 grant execute on function public.laruhp_security_events_prune() to service_role;
 
--- ── 13. 会社ごと・月ごとの無料の枠（2026-12-16・オーナーの方針：一定まで無料＋有料プラン）──────────────
--- HP の有料の契約が使える状態に無い会社（契約なし・止まった・支払いの遅れ）は「無料」として、月ごとに使える量を会社ごとに決める。
---   ai     … AI の原価の目安（円）。1 回ごとに、その機能の目安の額を足す（額と上限は lib/hp-account/usage-budget.ts）
---   upload … 写真の追加の枚数
--- 1 時間あたりの回数（laruhp_ai_claim_usage・使う人ごと）は今のまま。ここは会社の月の合計（全体の上限は置かない）。
+-- ── 13. 会社ごと・月ごとの利用の枠（2026-12-16・オーナーの方針：一定まで無料＋有料プラン）──────────────
+-- 会社ごとに、月に使える量を決める（全体の上限は置かない）。額と上限は lib/hp-account/usage-budget.ts。
+--   ai     … AI の原価（1/100 円）。無料も有料も。使う前に「今月の分が上限に届いていないか」を見て、
+--             使ったあとに実際の原価（トークンの数から）を足す。サイトの大きさで 1 回の額が変わる
+--   upload … 写真の追加の枚数（無料の会社だけ）
+-- 上限に届いたら、その月は断る（最後の 1 回で少し超えることはある）。利用者には回数や額を見せず、上限に来たことだけを出す。
+-- 1 時間あたりの回数（laruhp_ai_claim_usage・使う人ごと）は今のまま。
 -- 月は日本時間の 1 日から。月が替われば新しい行になる（その会社の 3 か月より前の行は、数えるときに消す）。
 -- 読み書きは HP サービスのサーバー（service_role）だけ。会社（cid）は、サーバーが確かめたトークンの cid を渡す。
 create table public.laruhp_usage_budget (
@@ -703,21 +705,22 @@ alter table public.laruhp_usage_budget enable row level security;
 revoke all on table public.laruhp_usage_budget from public, anon, authenticated;
 grant all on table public.laruhp_usage_budget to service_role;
 
--- 足してよければ足して {ok:true, used, budget, month}。上限を超えるなら足さずに {ok:false, ...}（同時に来ても超えない）
-create or replace function public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer)
+-- 使う前：今月の分が上限に届いていなければ p_amount を足して {ok:true, used, budget, month}。届いていれば足さずに {ok:false, ...}
+-- （p_amount は 0 でもよい＝見るだけ。AI は使ったあとに laruhp_add_usage_budget で実際の額を足す）
+create or replace function public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_amount integer, p_budget integer)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   m date := date_trunc('month', now() at time zone 'Asia/Tokyo')::date;
   v integer;
 begin
   if p_cid is null or length(p_cid) not between 1 and 200 or p_kind is null or p_kind not in ('ai', 'upload')
-     or p_cost is null or p_cost < 1 or p_cost > 1000 or p_budget is null or p_budget < 0 or p_budget > 10000000 then
+     or p_amount is null or p_amount < 0 or p_amount > 100000 or p_budget is null or p_budget < 0 or p_budget > 1000000000 then
     raise exception 'invalid_budget';
   end if;
-  if p_cost <= p_budget then
-    insert into laruhp_usage_budget as b (cid, month, kind, used) values (p_cid, m, p_kind, p_cost)
-    on conflict (cid, month, kind) do update set used = b.used + p_cost, updated_at = now()
-      where b.used + p_cost <= p_budget
+  if p_budget > 0 then
+    insert into laruhp_usage_budget as b (cid, month, kind, used) values (p_cid, m, p_kind, p_amount)
+    on conflict (cid, month, kind) do update set used = b.used + p_amount, updated_at = now()
+      where b.used < p_budget
     returning b.used into v;
   end if;
   if v is null then
@@ -729,5 +732,21 @@ begin
 end $$;
 revoke all on function public.laruhp_claim_usage_budget(text, text, integer, integer) from public, anon, authenticated, service_role;
 grant execute on function public.laruhp_claim_usage_budget(text, text, integer, integer) to service_role;
+
+-- 使ったあと：実際の額を今月の分に足す（上限は見ない。見るのは使う前の claim）
+create or replace function public.laruhp_add_usage_budget(p_cid text, p_kind text, p_amount integer)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  m date := date_trunc('month', now() at time zone 'Asia/Tokyo')::date;
+begin
+  if p_cid is null or length(p_cid) not between 1 and 200 or p_kind is null or p_kind not in ('ai', 'upload')
+     or p_amount is null or p_amount < 1 or p_amount > 100000 then
+    raise exception 'invalid_budget';
+  end if;
+  insert into laruhp_usage_budget as b (cid, month, kind, used) values (p_cid, m, p_kind, p_amount)
+  on conflict (cid, month, kind) do update set used = b.used + p_amount, updated_at = now();
+end $$;
+revoke all on function public.laruhp_add_usage_budget(text, text, integer) from public, anon, authenticated, service_role;
+grant execute on function public.laruhp_add_usage_budget(text, text, integer) to service_role;
 
 commit;

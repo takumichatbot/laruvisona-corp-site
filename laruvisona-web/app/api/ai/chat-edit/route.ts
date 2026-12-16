@@ -7,6 +7,7 @@ import { logError } from '@/lib/api-error';
 import { readAiJson } from '@/lib/ai-access';
 import { aiBlockSummary, safeAiEditResult } from '@/lib/ai-edit-actions';
 import type { Block } from '@/types/laruHP';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 
 function getAnthropic() {
   return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -59,7 +60,7 @@ actionsが不要な場合（質問への回答のみ）は空配列にしてく�
 
   try {
     const anthropic = getAnthropic();
-    const result = await anthropic.messages.create({
+    const result = await meteredAnthropic(c.ctx, anthropic).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 1024,
       system: systemPrompt,

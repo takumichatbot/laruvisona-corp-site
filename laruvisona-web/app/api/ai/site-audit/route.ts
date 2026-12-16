@@ -5,6 +5,7 @@ import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { safeErrorMessage, logError } from '@/lib/api-error';
 import { readAiJson } from '@/lib/ai-access';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 
 // POST /api/ai/site-audit
 // body: { siteId }
@@ -123,7 +124,7 @@ impactはhigh/medium/lowのいずれか。scoreは各カテゴリの現状スコ
 
   try {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-    const msg = await anthropic.messages.create({
+    const msg = await meteredAnthropic(c.ctx, anthropic).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 2048,
       messages: [{ role: 'user', content: prompt }],

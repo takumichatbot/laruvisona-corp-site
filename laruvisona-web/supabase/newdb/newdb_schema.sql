@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict x3Nxm9ku2G31tlbaomVebZPeeW8vYs7k5lQBOEJdOIYfcMgXuVy6poBYegHyvbW
+\restrict 7hu1WRDGVvhAbeEKU0sHKjfEcoAOqWW3Rrq8bFX3kLUCnQCPG0GuvAuiPqWSLvU
 
 
 SET statement_timeout = 0;
@@ -783,6 +783,26 @@ end $_$;
 
 
 --
+-- Name: laruhp_add_usage_budget(text, text, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_add_usage_budget(p_cid text, p_kind text, p_amount integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  m date := date_trunc('month', now() at time zone 'Asia/Tokyo')::date;
+begin
+  if p_cid is null or length(p_cid) not between 1 and 200 or p_kind is null or p_kind not in ('ai', 'upload')
+     or p_amount is null or p_amount < 1 or p_amount > 100000 then
+    raise exception 'invalid_budget';
+  end if;
+  insert into laruhp_usage_budget as b (cid, month, kind, used) values (p_cid, m, p_kind, p_amount)
+  on conflict (cid, month, kind) do update set used = b.used + p_amount, updated_at = now();
+end $$;
+
+
+--
 -- Name: laruhp_ai_claim_usage(text, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -809,7 +829,7 @@ end $_$;
 -- Name: laruhp_claim_usage_budget(text, text, integer, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer) RETURNS jsonb
+CREATE FUNCTION public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_amount integer, p_budget integer) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -818,13 +838,13 @@ declare
   v integer;
 begin
   if p_cid is null or length(p_cid) not between 1 and 200 or p_kind is null or p_kind not in ('ai', 'upload')
-     or p_cost is null or p_cost < 1 or p_cost > 1000 or p_budget is null or p_budget < 0 or p_budget > 10000000 then
+     or p_amount is null or p_amount < 0 or p_amount > 100000 or p_budget is null or p_budget < 0 or p_budget > 1000000000 then
     raise exception 'invalid_budget';
   end if;
-  if p_cost <= p_budget then
-    insert into laruhp_usage_budget as b (cid, month, kind, used) values (p_cid, m, p_kind, p_cost)
-    on conflict (cid, month, kind) do update set used = b.used + p_cost, updated_at = now()
-      where b.used + p_cost <= p_budget
+  if p_budget > 0 then
+    insert into laruhp_usage_budget as b (cid, month, kind, used) values (p_cid, m, p_kind, p_amount)
+    on conflict (cid, month, kind) do update set used = b.used + p_amount, updated_at = now()
+      where b.used < p_budget
     returning b.used into v;
   end if;
   if v is null then
@@ -5147,6 +5167,14 @@ GRANT ALL ON FUNCTION public.laruhp_ab_increment(p_slug text, p_variant text) TO
 
 
 --
+-- Name: FUNCTION laruhp_add_usage_budget(p_cid text, p_kind text, p_amount integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_add_usage_budget(p_cid text, p_kind text, p_amount integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_add_usage_budget(p_cid text, p_kind text, p_amount integer) TO service_role;
+
+
+--
 -- Name: FUNCTION laruhp_ai_claim_usage(p_scope text, p_limit integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -5156,11 +5184,11 @@ GRANT ALL ON FUNCTION public.laruhp_ai_claim_usage(p_scope text, p_limit integer
 
 
 --
--- Name: FUNCTION laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION laruhp_claim_usage_budget(p_cid text, p_kind text, p_amount integer, p_budget integer); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_cost integer, p_budget integer) TO service_role;
+REVOKE ALL ON FUNCTION public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_amount integer, p_budget integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_claim_usage_budget(p_cid text, p_kind text, p_amount integer, p_budget integer) TO service_role;
 
 
 --
@@ -5826,5 +5854,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict x3Nxm9ku2G31tlbaomVebZPeeW8vYs7k5lQBOEJdOIYfcMgXuVy6poBYegHyvbW
+\unrestrict 7hu1WRDGVvhAbeEKU0sHKjfEcoAOqWW3Rrq8bFX3kLUCnQCPG0GuvAuiPqWSLvU
 

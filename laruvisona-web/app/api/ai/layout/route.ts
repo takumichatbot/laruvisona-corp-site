@@ -4,6 +4,7 @@ import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope'
 import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { readAiJson } from '@/lib/ai-access';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 
 function getAnthropic() {
   return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -100,7 +101,7 @@ ${blockList}
   "reasoning": "この構成にした理由（1〜2文）"
 }`;
 
-  const message = await getAnthropic().messages.create({
+  const message = await meteredAnthropic(c.ctx, getAnthropic()).messages.create({
     model: 'claude-haiku-4-5-20251001',
     max_tokens: 512,
     messages: [{ role: 'user', content: prompt }],

@@ -4,6 +4,7 @@ import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope'
 import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { readAiJson } from '@/lib/ai-access';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 
 export async function POST(req: Request) {
   const c = await hpContext();
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
   if (!text || text.length < 10) return NextResponse.json({ error: 'text required' }, { status: 400 });
 
   const client = new Anthropic();
-  const msg = await client.messages.create({
+  const msg = await meteredAnthropic(c.ctx, client).messages.create({
     model: 'claude-haiku-4-5-20251001',
     max_tokens: 200,
     messages: [{

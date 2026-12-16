@@ -126,7 +126,7 @@ test('会社の取り違え：画面の会社（x-laru-cid）が無い・違う�
   assert.equal(companyChangedRefusal(req(), { mode: 'supabase', userId: 'u1' }), null);
 });
 
-test('AI の入口：LARU アカウントの形は会社の契約で判定し、使う人ごとに1時間の回数を数える。有料の契約が無い会社は無料（会社の月の枠からも取る）', async () => {
+test('AI の入口：LARU アカウントの形は会社の契約で判定し、使う人ごとに1時間の回数を数える。会社の月の AI の上限も見る（有料の契約が無い会社は無料）', async () => {
   const { aiAccessRefusal } = await import('../lib/hp-account/plan.ts');
   const calls: string[] = [];
   type Answer = { data: unknown; error: unknown };
@@ -144,36 +144,37 @@ test('AI の入口：LARU アカウントの形は会社の契約で判定し、
     } as unknown as import('../lib/hp-account/context.ts').HpContext;
   };
   const ok = { data: true, error: null };
-  // 有料の契約：1 時間の回数だけ（会社の月の枠は数えない）
+  const budgetCall = (amount: number, budget: number) => `laruhp_claim_usage_budget {"p_cid":"cmp_a","p_kind":"ai","p_amount":${amount},"p_budget":${budget}}`;
+  // 有料の契約：1 時間の回数と、会社の月の AI の上限（LARU HP は 400 円＝40000。実際の原価は使ったあとに足すので、使う前は 0）
   assert.equal(await aiAccessRefusal(ctxWith({ plan: 'hp', subscription_status: 'active' }, ok), 'assistant', 30), null);
-  assert.deepEqual(calls, ['laruhp_company_plans cid=cmp_a', 'laruhp_ai_claim_usage {"p_scope":"assistant","p_limit":30}']);
-  // 契約なし（行が無い）・止まった契約・支払いの遅れは無料：使えるが、会社の月の枠（原価の目安）からも取る
+  assert.deepEqual(calls, ['laruhp_company_plans cid=cmp_a', 'laruhp_ai_claim_usage {"p_scope":"assistant","p_limit":30}', budgetCall(0, 40000)]);
+  // 契約なし（行が無い）・止まった契約・支払いの遅れは無料：使えるが、無料の上限（100 円）で見る
   for (const row of [null, { plan: 'hp', subscription_status: 'canceled' }, { plan: 'hp-bot', subscription_status: 'past_due' }]) {
     calls.length = 0;
     assert.equal(await aiAccessRefusal(ctxWith(row, ok), 'assistant', 30), null, JSON.stringify(row));
-    assert.deepEqual(calls.slice(1), [
-      'laruhp_ai_claim_usage {"p_scope":"assistant","p_limit":30}',
-      'laruhp_claim_usage_budget {"p_cid":"cmp_a","p_kind":"ai","p_cost":3,"p_budget":150}',
-    ]);
+    assert.deepEqual(calls.slice(1), ['laruhp_ai_claim_usage {"p_scope":"assistant","p_limit":30}', budgetCall(0, 10000)]);
   }
-  // サイトをまるごと作る（Sonnet）は 8 円の目安
+  // 画像（Imagen）はトークンが返らないので、使う前に決まった額（7 円）を足す。Gemini の読み取りは呼ぶ側が額を渡す
   calls.length = 0;
-  await aiAccessRefusal(ctxWith(null, ok), 'site-copy', 20, { costYen: 8 });
-  assert.ok(calls.includes('laruhp_claim_usage_budget {"p_cid":"cmp_a","p_kind":"ai","p_cost":8,"p_budget":150}'), calls.join(' / '));
-  // 無料の枠を使い切ったら 429（code: free_limit・数え直す日時つき）。枠を数えられないときは 503
-  const over = await aiAccessRefusal(ctxWith(null, ok, 'a@example.com', null, { data: { ok: false, used: 150 }, error: null }), 'assistant', 30);
+  await aiAccessRefusal(ctxWith(null, ok), 'image-generation', 3);
+  assert.ok(calls.includes(budgetCall(700, 10000)), calls.join(' / '));
+  calls.length = 0;
+  await aiAccessRefusal(ctxWith({ plan: 'agency', subscription_status: 'active' }, ok), 'assistant', 30, { costYen: 3 });
+  assert.ok(calls.includes(budgetCall(300, 400000)), calls.join(' / '));
+  // 上限に達したら 429（code: usage_limit・数え直す日時つき）。上限を確かめられないときは 503
+  const over = await aiAccessRefusal(ctxWith(null, ok, 'a@example.com', null, { data: { ok: false, used: 10100 }, error: null }), 'assistant', 30);
   assert.equal(over?.status, 429);
   const body = await over!.json();
-  assert.equal(body.code, 'free_limit');
+  assert.equal(body.code, 'usage_limit');
   assert.ok(/^\d{4}-\d{2}-\d{2}T15:00:00\.000Z$/.test(body.resets_at), body.resets_at);
   assert.equal((await aiAccessRefusal(ctxWith(null, ok, 'a@example.com', null, { data: null, error: { message: 'down' } }), 'assistant', 30))?.status, 503);
-  // 1 時間の回数で断った回は、月の枠から取らない
+  // 1 時間の回数で断った回は、月の上限を見ない
   calls.length = 0;
   assert.equal((await aiAccessRefusal(ctxWith(null, { data: false, error: null }), 'assistant', 30))?.status, 429);
-  assert.ok(!calls.some(c => c.startsWith('laruhp_claim_usage_budget')), '1 時間で断った回を数えた');
-  // AI を呼ばない回数（写真の一覧など）は、月の枠から取らない
+  assert.ok(!calls.some(c => c.startsWith('laruhp_claim_usage_budget')), '1 時間で断った回に月の上限を見た');
+  // AI を呼ばない機能（写真の一覧など）は、月の上限を見ない（AI を使い切っても写真は選べる）
   calls.length = 0;
-  assert.equal(await aiAccessRefusal(ctxWith(null, ok), 'asset-library', 60), null);
+  assert.equal(await aiAccessRefusal(ctxWith(null, ok, 'a@example.com', null, { data: { ok: false }, error: null }), 'asset-library', 60), null);
   assert.ok(!calls.some(c => c.startsWith('laruhp_claim_usage_budget')));
   // 有料：回数切れは 429、回数を数えられないときは 503
   assert.equal((await aiAccessRefusal(ctxWith({ plan: 'hp', subscription_status: 'active' }, { data: false, error: null }), 'assistant', 30))?.status, 429);
@@ -186,7 +187,7 @@ test('AI の入口：LARU アカウントの形は会社の契約で判定し、
     calls.length = 0;
     assert.equal(await aiAccessRefusal(ctxWith(null, ok, 'ops@example.com'), 'assistant', 30), null);
     assert.ok(calls.some(c => c.startsWith('laruhp_ai_claim_usage')), '運営でも回数は数える');
-    assert.ok(!calls.some(c => c.startsWith('laruhp_claim_usage_budget')), '運営は会社の月の枠を数えない');
+    assert.ok(!calls.some(c => c.startsWith('laruhp_claim_usage_budget')), '運営は会社の月の上限を見ない');
   } finally {
     if (before === undefined) delete process.env.ADMIN_EMAIL; else process.env.ADMIN_EMAIL = before;
   }

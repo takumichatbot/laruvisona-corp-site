@@ -11,7 +11,7 @@ import { laruEntitlement, type LaruEntitlement } from '@/lib/laru-entitlement';
 import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import type { HpContext } from './context';
-import { AI_COST_YEN, claimFreeBudget, FREE_PLAN } from './usage-budget';
+import { AI_SCOPE_UPFRONT_YEN, claimUsage, FREE_PLAN } from './usage-budget';
 
 export type PlanRow = {
   plan: string | null;
@@ -94,14 +94,14 @@ export async function freeUploadRefusal(ctx: HpContext): Promise<Response | null
   if (ctx.scope.mode !== 'larubot') return null;
   const r = await readPlan(ctx, 'plan, subscription_status', { forUse: true });
   if (!r.ok) return NextResponse.json({ error: '利用の枠を確認できません。少し時間をおいてください。' }, { status: 503 });
-  return claimFreeBudget(ctx, r.row?.plan ?? null, 'upload', 1);
+  return claimUsage(ctx, r.row?.plan ?? null, 'upload', 1);
 }
 
 /**
  * AI の入口（lib/ai-access.ts の requireAiAccess と同じ判定）。
  * 今の形はそのまま requireAiAccess（人の契約・運営・1時間あたりの回数）。
  * LARU アカウントの形は会社の契約（builderAccessRefusal）と、使う人ごとの1時間あたりの回数
- * （laruhp_ai_claim_usage はトークンの sub で数える）。無料の会社は、会社の月の枠（lib/hp-account/usage-budget.ts）からも取る。
+ * （laruhp_ai_claim_usage はトークンの sub で数える）。会社の月の AI の上限（無料も有料も。lib/hp-account/usage-budget.ts）も見る。
  * 権限（閲覧のみの人は使えない）と会社の取り違え（409）は、呼ぶ側の route で先に断る。
  */
 export async function aiAccessRefusal(ctx: HpContext, scope: string, hourlyLimit: number, opts: { costYen?: number } = {}): Promise<Response | null> {
@@ -111,8 +111,10 @@ export async function aiAccessRefusal(ctx: HpContext, scope: string, hourlyLimit
   if (denied) return denied;
   const hourly = await claimBuilderUsage(ctx.db, scope, hourlyLimit);
   if (hourly) return hourly;
-  // 無料の会社は、月の枠（原価の目安・円）からも取る。1 時間あたりで断った回は数えない
-  return claimFreeBudget(ctx, r.ok ? r.row?.plan ?? null : null, 'ai', opts.costYen ?? AI_COST_YEN[scope] ?? 0);
+  // AI を呼ぶ機能だけ、会社の月の AI の上限を見る（無料も有料も。写真の一覧など AI を呼ばないものは見ない）。
+  // 1 時間あたりで断った回は数えない。実際の原価は、使ったあとに route の meteredAnthropic が足す
+  if (opts.costYen === undefined && !Object.hasOwn(AI_SCOPE_UPFRONT_YEN, scope)) return null;
+  return claimUsage(ctx, r.ok ? r.row?.plan ?? null : null, 'ai', opts.costYen ?? AI_SCOPE_UPFRONT_YEN[scope] ?? 0);
 }
 
 /**

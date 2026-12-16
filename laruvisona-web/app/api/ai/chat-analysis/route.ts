@@ -5,6 +5,7 @@ import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { safeErrorMessage, logError } from '@/lib/api-error';
 import { claimBuilderUsage, readAiJson } from '@/lib/ai-access';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 
 // POST /api/ai/chat-analysis
 // Analyzes LARUbot conversation history to extract FAQs and pain points
@@ -116,7 +117,7 @@ faqs: 上位5件、painPoints: 上位3件、popularTopics: 上位5件。`;
 
   try {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-    const msg = await anthropic.messages.create({
+    const msg = await meteredAnthropic(c.ctx, anthropic).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 2048,
       messages: [{ role: 'user', content: prompt }],

@@ -82,7 +82,7 @@ export async function POST(req: Request) {
   const geminiKey = process.env.GEMINI_API_KEY;
   if (!geminiKey) return NextResponse.json({ error: 'ページの読み取りは、いまご利用いただけません。時間をおいてお試しください。' }, { status: 503 });
 
-  const denied=await aiAccessRefusal(c.ctx,'assistant',30);
+  const denied=await aiAccessRefusal(c.ctx,'assistant',30,{costYen:3});
   if(denied)return denied;
   let pages: MigrationPage[] = [];
   try {

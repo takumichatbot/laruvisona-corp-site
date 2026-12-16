@@ -4,6 +4,7 @@ import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-acc
 import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { claimBuilderUsage, readAiJson } from '@/lib/ai-access';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 
 interface LeadScore {
   conversationId: string;
@@ -88,7 +89,7 @@ ${convSummaries}
 estimatedValueは見込み売上金額（円）の推定。不明な場合はnull。
 JSON以外は一切出力しないでください。`;
 
-  const message = await anthropic.messages.create({
+  const message = await meteredAnthropic(c.ctx, anthropic).messages.create({
     model: 'claude-haiku-4-5-20251001',
     max_tokens: 2048,
     messages: [{ role: 'user', content: prompt }],
