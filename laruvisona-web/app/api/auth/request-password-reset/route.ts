@@ -4,8 +4,15 @@ import { Resend } from 'resend';
 import { clientIp } from '@/lib/rate-limit';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { readContactBody } from '@/lib/contact-contract';
+import { currentAccountMode } from '@/lib/hp-account/context';
 
 export async function POST(req: Request) {
+  // LARU アカウントの形：パスワードの再設定は LARU アカウント（larubot.tokyo）のログインの画面で行う（2026-12-17）
+  const m = currentAccountMode();
+  if (!m.ok) return m.response;
+  if (m.mode === 'larubot') {
+    return NextResponse.json({ error: 'パスワードの再設定は、LARU アカウントのログインの画面で行ってください', code: 'use_laru_account' }, { status: 410 });
+  }
   const supabase = await createServiceClient();
   const rate = await claimPublicRate(supabase, 'account-reset', clientIp(req), 5);
   if (rate !== 'allowed') return NextResponse.json({ ok: true });

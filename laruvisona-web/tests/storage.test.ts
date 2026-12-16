@@ -42,6 +42,26 @@ test('置き場所：既定は今の Supabase、LARUHP_STORAGE=s3 で S3', () =>
   assert.deepEqual(calls, ['site-images/a.webp']);
 });
 
+test('LARU アカウントの形：Supabase Storage は LARUHP_STORAGE=supabase の明示があるときだけ。新しい DB のクライアントは使わない', () => {
+  const laru = {
+    LARUHP_ACCOUNTS: 'larubot', LARUBOT_ISSUER: 'https://larubot.example', LARUHP_PGRST_URL: 'http://127.0.0.1:1', LARUHP_PGRST_JWT_SECRET: 'x'.repeat(32),
+  } as unknown as NodeJS.ProcessEnv;
+  const touched: string[] = [];
+  const newDbClient = { storage: { from: () => { touched.push('new-db'); throw new Error('unsupported'); } } };
+  // 明示が無い：黙って Supabase に戻さない
+  assert.throws(() => storageFrom(newDbClient as never, 'site-images', laru), /storage_not_configured/);
+  // 明示はあるが Supabase の接続先が無い
+  assert.throws(() => storageFrom(newDbClient as never, 'site-images', { ...laru, LARUHP_STORAGE: 'supabase' }), /storage_supabase_not_configured/);
+  // 明示あり：Supabase の service role の Storage（今の画像の置き場所と同じ公開の URL）
+  const ok = { ...laru, LARUHP_STORAGE: 'supabase', NEXT_PUBLIC_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-role-test' } as NodeJS.ProcessEnv;
+  const url = storageFrom(newDbClient as never, 'site-images', ok).getPublicUrl('u/a.webp').data.publicUrl;
+  assert.equal(url, 'https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/site-images/u/a.webp');
+  assert.ok(isStorageObjectUrl(url, 'site-images', ok));
+  assert.deepEqual(touched, [], '新しい DB のクライアントの storage は呼ばない');
+  // S3 の指定があれば、LARU アカウントの形でも S3
+  assert.equal(storageProvider({ ...laru, LARUHP_STORAGE: 's3' } as NodeJS.ProcessEnv), 's3');
+});
+
 test('S3：site-images は置けて、署名なしの公開の URL で読める', async () => {
   const s = storageFrom(null, 'site-images', env);
   const up = await s.upload('user-1/写真 1.webp', Buffer.from('公開の写真'), { contentType: 'image/webp' });

@@ -1,6 +1,7 @@
 // 画像・動画の置き場。今は Supabase Storage、移し替えのあとは AWS S3（東京・HP 用の入れ物）。
 //
 // LARUHP_STORAGE=s3 で S3 に切り替わる。既定は supabase（今の本番の動きは変えない）。
+// LARU アカウントの形では、Supabase Storage を使うときも LARUHP_STORAGE=supabase の明示が要る（storageFrom の説明）。
 // 呼び出し側は、supabase-js の storage.from(bucket) と同じ形で使う（今のコードが使っているものだけ）：
 //   storageFrom(admin, 'site-images').upload / getPublicUrl / list / remove / download / copy
 // それに加えて urlFor(path)：公開のものは公開の URL、非公開のものは期限つきの URL（7 日）を返す。
@@ -13,7 +14,8 @@
 // 環境変数（S3 のとき）：LARUHP_S3_BUCKET・LARUHP_S3_REGION（既定 ap-northeast-1）・
 //   LARUHP_S3_ACCESS_KEY_ID・LARUHP_S3_SECRET_ACCESS_KEY・LARUHP_STORAGE_PUBLIC_BASE_URL（任意）・
 //   LARUHP_S3_ENDPOINT と LARUHP_S3_FORCE_PATH_STYLE=1（隔離環境の S3 の代わりに向けるときだけ）
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient as createSupabaseClient, type SupabaseClient } from '@supabase/supabase-js';
+import { accountModeOrInvalid } from './hp-account/mode';
 import {
   S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command, DeleteObjectCommand, CopyObjectCommand,
 } from '@aws-sdk/client-s3';
@@ -179,11 +181,29 @@ function s3Bucket(bucket: BucketName, cfg: S3Config): BucketApi {
   return api;
 }
 
-// 呼び出しの入口。admin は今の Supabase のときだけ使う（S3 のときは要らない）
+// 呼び出しの入口。admin は今の形（Supabase のログインと DB）のときだけ使う（S3 のときは要らない）
+//
+// LARU アカウントの形（LARUHP_ACCOUNTS=larubot）では、admin は新しい DB のクライアントで、画像の置き場所を持たない。
+// S3 を用意するまでは、LARUHP_STORAGE=supabase と明示したときだけ、今の画像の置き場所（Supabase Storage）を
+// Supabase の service role で直に使う（2026-12-17）。明示が無ければ例外にする（黙って Supabase に戻さない。lib/hp-account/mode.ts と同じ決まり）
 export function storageFrom(admin: SupabaseClient | null, bucket: BucketName, env: NodeJS.ProcessEnv = process.env): BucketApi {
   if (storageProvider(env) === 's3') return s3Bucket(bucket, s3ConfigFromEnv(env));
+  if (accountModeOrInvalid(env) !== 'supabase') return supabaseBucket(supabaseStorageAdmin(env), bucket);
   if (!admin) throw new Error('storage_supabase_client_required');
   return supabaseBucket(admin, bucket);
+}
+
+let storageAdmin: { key: string; client: SupabaseClient } | null = null;
+function supabaseStorageAdmin(env: NodeJS.ProcessEnv): SupabaseClient {
+  if ((env.LARUHP_STORAGE || '').trim() !== 'supabase') throw new Error('storage_not_configured');
+  const url = env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error('storage_supabase_not_configured');
+  const id = `${url}\n${key}`;
+  if (storageAdmin?.key !== id) {
+    storageAdmin = { key: id, client: createSupabaseClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } }) };
+  }
+  return storageAdmin.client;
 }
 
 // 置き場所の URL か（AI への指示に付けた画像の URL を確かめるとき：lib/ai-command-contract.ts）
