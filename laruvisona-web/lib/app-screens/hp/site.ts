@@ -24,9 +24,13 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
     ] },
+    { title: '集客', rows: [
+      { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
+    ] },
     { title: 'サイト', rows: [
       { id: 'publish', title: '公開', sub: site.published ? '公開の準備・公開し直す・非公開にする' : '公開の準備・公開する', screen: 'hp.publish' },
       { id: 'site', title: 'サイトの設定', sub: '名前・URL・問い合わせの届け先・アクセス解析', screen: 'hp.site' },
+      { id: 'domain', title: '独自ドメイン', sub: site.custom_domain ? site.custom_domain : 'お持ちのドメインを、公開の URL にする', screen: 'hp.domain' },
       { id: 'share', title: 'QR コード・共有', sub: 'お店に置く QR コード・URL のコピー', screen: 'hp.share' },
       { id: 'versions', title: '保存の履歴', sub: '前の内容に戻す', screen: 'hp.versions' },
     ] },
