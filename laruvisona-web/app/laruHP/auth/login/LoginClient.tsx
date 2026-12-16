@@ -8,6 +8,7 @@ import { safeLaruHpRedirect } from '@/lib/auth-redirect';
 import { releaseForeignPushAfterSignIn } from '@/components/PwaInit';
 import AuthShell, { ICON_EYE, ICON_BOLT, ICON_CHAT } from '@/components/laruhp/AuthShell';
 import { AuthField, AuthSubmit, AuthNote, AuthOr, GoogleButton } from '@/components/laruhp/auth-parts';
+import { readWebSession, webAccountsMode } from '@/lib/hp-account/web-client';
 
 /**
  * ログイン。
@@ -184,10 +185,60 @@ function LoginForm() {
   );
 }
 
+/*
+  LARU アカウントの形（NEXT_PUBLIC_LARUHP_ACCOUNTS=larubot。2026-12-16）：ログインは LARU アカウント（larubot.tokyo）で行う。
+  ここはボタン 1 つ（/api/laru/auth/login → larubot のログインの画面 → HP に戻る）。新規登録・パスワードの再設定も larubot の画面にある。
+  戻りの誤り（laru_error）は、何が起きたかだけを出す（lib/hp-account/web-routes.ts の SHOWN_ERRORS）
+*/
+const LARU_ERRORS: Record<string, string> = {
+  access_denied: 'ログインを取りやめました。',
+  login_required: 'もう一度ログインしてください。',
+  state: 'ログインの途中で画面が替わりました。もう一度お試しください。',
+  issuer: 'ログインを確かめられませんでした。もう一度お試しください。',
+  expired: 'ログインに時間がかかったため、もう一度お試しください。',
+  login_failed: 'ログインできませんでした。もう一度お試しください。',
+  unavailable: 'いまはログインできません。少し時間をおいてお試しください。',
+};
+
+function LaruLoginForm() {
+  const searchParams = useSearchParams();
+  const redirectTo = safeLaruHpRedirect(searchParams.get('redirectTo') ?? searchParams.get('redirect'));
+  const [busy, setBusy] = useState(false);
+  const [signedIn, setSignedIn] = useState<string | null>(null);
+  const err = searchParams.get('laru_error');
+  useEffect(() => {
+    void readWebSession().then((s) => { if (s.signedIn) setSignedIn(s.email ?? ''); });
+  }, []);
+  const href = `/api/laru/auth/login?${new URLSearchParams({ next: redirectTo })}`;
+  return (
+    <AuthShell
+      heading="ログイン"
+      lead="LARU アカウントでログインします。LARUbot・LARU CALL・LARU SEO と同じアカウントです。"
+      asideTitle="お店のホームページを、自分の手で。"
+      asideLead="作るのも、直すのも、公開するのも、この画面の中だけで終わります。"
+      points={POINTS}
+    >
+      {signedIn !== null && (
+        <AuthNote kind="info" action={{ label: 'そのまま続ける', onClick: () => { window.location.href = redirectTo; } }}>
+          <b>{signedIn}</b> でログイン中です。
+        </AuthNote>
+      )}
+      {err && <AuthNote kind="bad">{LARU_ERRORS[err] ?? LARU_ERRORS.login_failed}</AuthNote>}
+      <a className="auth-btn auth-btn-primary" href={href} data-testid="laru-login" aria-busy={busy || undefined} onClick={() => setBusy(true)}>
+        {busy && <span className="auth-spin" aria-hidden="true" />}
+        {busy ? 'LARU アカウントへ移動しています…' : 'LARU アカウントでログイン'}
+      </a>
+      <div className="auth-foot">
+        <p>はじめての方も、同じボタンから LARU アカウントを作れます。</p>
+      </div>
+    </AuthShell>
+  );
+}
+
 export default function LoginClient() {
   return (
     <Suspense>
-      <LoginForm />
+      {webAccountsMode() === 'larubot' ? <LaruLoginForm /> : <LoginForm />}
     </Suspense>
   );
 }

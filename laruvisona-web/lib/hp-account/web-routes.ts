@@ -197,6 +197,7 @@ export async function sessionInfo(): Promise<Response> {
   const s = c.ctx.scope;
   return NextResponse.json({
     signedIn: true,
+    id: c.ctx.user.id,
     email: c.ctx.user.email,
     cid: s.mode === 'larubot' ? s.cid : null,
     perm: s.mode === 'larubot' ? s.perm : null,
