@@ -39,6 +39,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
   let calls = [];             // 呼ばれた口の記録（/__test/hp/state）
   let store = [];             // ストアの口に届いた本文（/__test/hp/state の store）
   const storeSeen = new Map(); // store_ref → { at, state }
+  const callPlans = new Set(); // アプリの LARU CALL の基本プランが使える会社（オプションの確かめ・18 回目の 3 章）
   let issued = 0;             // 出したサーバーの札の数（札の口を何回呼ばれたか）
 
   const exists = (cid) => typeof cid === 'string' && !closed.has(cid) && (extra.has(cid) || companies().some((c) => c.cid === cid));
@@ -80,7 +81,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     return [200, { cid, applied: reason === 'applied', reason, entitlement: { plan: lbPlan, bot: active && cur.plan !== 'hp', seo: active && /seo/.test(cur.plan || '') } }];
   }
 
-  const STORE_PRODUCT = /^(?:jp\.laruvisona\.laru\.)?(bot|seo|call)\.([a-z_]+)\.monthly$/;
+  const STORE_PRODUCT = /^(?:jp\.laruvisona\.laru\.)?(bot|seo|call|call_option)\.([a-z_]+)\.monthly$/;
   function storeCall(kind, body) {
     const { cid } = body;
     if (typeof cid !== 'string' || !cid) return fail(400, 'invalid_request');
@@ -88,6 +89,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
       if (!exists(cid)) return [200, { allowed: false, reason: 'company_gone', error_description: '会社が見つかりません（偽物の文）' }];
       if (!STORE_PRODUCT.test(body.product || '') && !/^call\.extra_(10|50)$/.test(body.product || '')) return fail(400, 'invalid_product');
       store.push({ kind, ...body });
+      if (/^call_option\./.test(body.product || '') && !callPlans.has(cid)) return [200, { allowed: false, reason: 'no_call_plan', error_description: 'LARU CALL の基本プランが無い（偽物の文）' }];
       return [200, { allowed: true, reason: 'ok', error_description: null }];
     }
     if (!exists(cid)) return fail(404, 'not_found');
@@ -113,6 +115,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     if (!['trial', 'active', 'grace', 'billing_retry', 'expired', 'revoked'].includes(body.state)) return fail(400, 'invalid_state');
     if (['trial', 'active', 'grace'].includes(body.state) && !body.period_end) return fail(400, 'period_end_required');
     const usable = ['trial', 'active', 'grace'].includes(body.state);
+    if (m[1] === 'call' && reason === 'applied') { if (usable) callPlans.add(cid); else callPlans.delete(cid); }
     return [200, { cid, applied: reason === 'applied', reason, entitlement: { service: m[1], plan: usable ? m[2] : (m[1] === 'bot' ? 'free' : null), source: usable ? (body.store === 'apple' ? 'app_store' : 'google_play') : 'free' } }];
   }
 
@@ -135,7 +138,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
 
   return {
     issueServerToken,
-    reset() { tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); },
+    reset() { tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); },
     async handle(req, url, rawBody, bearer) {
       const route = `${req.method} ${url.pathname}`;
       let body = {};

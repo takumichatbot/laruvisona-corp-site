@@ -10,9 +10,10 @@
 // - 正本：LARU HP のプランは HP（会社の契約の表）。LARUbot・LARU CALL・LARU SEO は larubot
 //   （larubot.tokyo 側の 14 回目の返事の 2 章のプラン。larubot へは <サービス>.<プラン>.<払い方> の名前で送る）
 // - LARU CALL（16 回目の返事・出荷 322）：3 プランは 1 つのグループ。追加の件数は消耗型（CONSUMABLES）。
-//   オプション 3 つ（オプションごとに別のグループ）は larubot の出荷 324 のあとに足す
+// - LARU CALL のオプション（18 回目の返事・出荷 325）：Smart Transfer・AI Team・フォローコール。オプションごとに別のグループ。
+//   larubot へは call_option.<オプション>.monthly。買えるのはアプリで LARU CALL の基本プランを契約中の会社だけ（larubot が確かめる）
 // - ストアの ID は、いったんストアに作ると変えられない。ここを変えるときは、ストアの商品と一緒に変える
-export type StoreService = 'hp' | 'bot' | 'seo' | 'call';
+export type StoreService = 'hp' | 'bot' | 'seo' | 'call' | 'call_option';
 export type StorePeriod = 'monthly' | 'annual';
 export type CatalogItem = {
   service: StoreService;
@@ -56,6 +57,12 @@ const SEO_PLANS: Array<{ plan: string; id: string }> = [
   { plan: 'pro', id: 'pro' },
   { plan: 'premium', id: 'premium' },
 ];
+// LARU CALL のオプション（larubot の services.call.options の鍵と同じ名前）
+const CALL_OPTIONS: Array<{ plan: string; id: string }> = [
+  { plan: 'smart_transfer', id: 'smart_transfer' },
+  { plan: 'ai_team', id: 'ai_team' },
+  { plan: 'followcall', id: 'followcall' },
+];
 
 function items(
   service: StoreService, owner: CatalogItem['owner'], plans: Array<{ plan: string; id: string }>,
@@ -76,6 +83,7 @@ export const STORE_CATALOG: readonly CatalogItem[] = [
   ...items('bot', 'larubot', BOT_PLANS),
   ...items('seo', 'larubot', SEO_PLANS),
   ...items('call', 'larubot', CALL_PLANS),
+  ...items('call_option', 'larubot', CALL_OPTIONS),
 ];
 
 /** 消耗型（LARU CALL の追加の件数）。App Store は消耗型・Google Play は 1 回きりの商品。期限なし（ストアの決まり） */

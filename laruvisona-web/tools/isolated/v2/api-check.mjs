@@ -581,7 +581,7 @@ await check('消えた会社の確かめ（/api/cron/laru-companies・1 日 1 �
   eq(again.deleted, 0, '2 回目（同じ日）は何もしない');
 });
 
-await check('アプリ内課金（Xcode の試験の取引）：買う前の確かめと札・LARU HP のプランは会社の契約へ・larubot のプランと追加の件数は larubot へ・札の無い購入は管理者の会社へ・通知で期限切れ・会社の取り違え・毎日の読み直し', async () => {
+await check('アプリ内課金（Xcode の試験の取引）：買う前の確かめと札・LARU HP のプランは会社の契約へ・larubot のプランと追加の件数は larubot へ・札の無い購入は管理者の会社へ・LARU CALL のオプション・通知で期限切れ・会社の取り違え・毎日の読み直し', async () => {
   // 上の確かめでほかの会社は消えた会社になったので、新しい無料の会社と admin で試す
   const IAP = `cmp_iap_${RUN}`;
   const buyer = { uid: 506, cid: IAP, perm: 'admin' };
@@ -642,6 +642,19 @@ await check('アプリ内課金（Xcode の試験の取引）：買う前の確�
   const sentSeo = (await storeCalls()).find((c) => c.kind === 'subscriptions' && c.cid === IAP && c.product === 'seo.lite.monthly');
   eq(sentSeo?.state, 'active', 'larubot へ送った（LARU SEO Lite）');
   eq((await submit(P.admin, seoTx(`seo-${RUN}`), { 'x-laru-cid': CO })).status, 409, '一度付いた購入は、ほかの会社へ付け替えない');
+
+  // 4-3. LARU CALL のオプション（18 回目の 3 章）：アプリの基本プランが無いうちは買えない（オプションの文で断る）→ 基本プランのあとは買える
+  const opt = 'jp.laruvisona.laru.call_option.smart_transfer.monthly';
+  const noBase = await intent(buyer, { store: 'apple', product_id: opt });
+  eq(JSON.stringify([noBase.json?.allowed, noBase.json?.reason, /基本プラン/.test(noBase.json?.message || '')]), JSON.stringify([false, 'no_call_plan', true]), `基本プランの無い会社 ${noBase.text.slice(0, 160)}`);
+  const callBase = await submit(buyer, jws(tx({ productId: 'jp.laruvisona.laru.call.entry.monthly', transactionId: `call-${RUN}`, originalTransactionId: `call-${RUN}`, appAccountToken: acct })));
+  eq(callBase.json?.sent, true, `LARU CALL の基本プラン ${callBase.text.slice(0, 160)}`);
+  eq((await intent(buyer, { store: 'apple', product_id: opt })).json?.allowed, true, '基本プランのあとはオプションを買える');
+  eq((await intent(buyer, { store: 'google', product_id: 'call_option_followcall' })).json?.allowed, true, 'Google の商品の名前（フォローコール）');
+  const op = await submit(buyer, jws(tx({ productId: opt, transactionId: `opt-${RUN}`, originalTransactionId: `opt-${RUN}`, appAccountToken: acct })));
+  eq(JSON.stringify([op.json?.kind, op.json?.state, op.json?.sent]), JSON.stringify(['subscription', 'active', true]), `オプションの購入 ${op.text.slice(0, 160)}`);
+  const sentOpt = (await storeCalls()).find((c) => c.kind === 'subscriptions' && c.cid === IAP && c.product === 'call_option.smart_transfer.monthly');
+  eq(JSON.stringify([sentOpt?.store, sentOpt?.state, sentOpt?.environment]), JSON.stringify(['apple', 'active', 'sandbox']), 'larubot へ送った（Smart Transfer）');
 
   // 5. 通知（App Store Server Notifications V2）：LARU HP のプランが期限切れ → 会社は無料にもどり、権利の連携は cancelled
   const later = now + 5000;

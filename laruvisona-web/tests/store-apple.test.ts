@@ -41,8 +41,13 @@ test('Apple のルート証明書：埋め込んだものは Apple Root CA - G3�
   assert.match(c.subject, /CN=Apple Root CA - G3/);
 });
 
-test('商品の一覧：LARU HP 5・LARUbot 3・LARU SEO 4・LARU CALL 3 プランの月払いだけ（年払い・半年払いは Web だけ。お試しなし）と、LARU CALL の追加の件数。ID から引ける', () => {
-  assert.equal(STORE_CATALOG.length, 5 + 3 + 4 + 3);
+test('商品の一覧：LARU HP 5・LARUbot 3・LARU SEO 4・LARU CALL 3 プラン・LARU CALL のオプション 3 の月払いだけ（年払い・半年払いは Web だけ。お試しなし）と、LARU CALL の追加の件数。ID から引ける', () => {
+  assert.equal(STORE_CATALOG.length, 5 + 3 + 4 + 3 + 3);
+  // LARU CALL のオプション（18 回目の 3 章・出荷 325）：larubot へは call_option.<オプション>.monthly
+  const st = byAppleProductId('jp.laruvisona.laru.call_option.smart_transfer.monthly');
+  assert.deepEqual([st?.owner, st?.plan, st?.larubotProduct, st?.googleProductId], ['larubot', 'smart_transfer', 'call_option.smart_transfer.monthly', 'call_option_smart_transfer']);
+  assert.equal(byGoogleProduct('call_option_followcall', 'monthly')?.larubotProduct, 'call_option.followcall.monthly');
+  assert.equal(byAppleProductId('jp.laruvisona.laru.call_option.ai_team.monthly')?.larubotProduct, 'call_option.ai_team.monthly');
   assert.equal(byAppleProductId('jp.laruvisona.laru.call.standard.monthly')?.larubotProduct, 'call.standard.monthly');
   assert.deepEqual(CONSUMABLES.map((c) => [c.larubotProduct, c.calls, c.googleProductId]), [['call.extra_10', 10, 'call_extra_10'], ['call.extra_50', 50, 'call_extra_50']]);
   assert.equal(consumableByAppleId('jp.laruvisona.laru.call.extra_50')?.calls, 50);

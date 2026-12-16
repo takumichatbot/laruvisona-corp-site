@@ -57,7 +57,14 @@ const MESSAGES: Record<string, string> = {
   capacity_full: 'いまは新しいお申し込みを受け付けていません。時間をおいてお試しください。',
   company_required: '会社を選んでから購入してください。',
 };
-export function eligibilityMessage(reason: string): string {
+// LARU CALL のオプション（18 回目の 3 章）。アプリの中では、ほかの払い方へは案内しない（ストアの決まり）
+const OPTION_MESSAGES: Record<string, string> = {
+  no_call_plan: 'オプションは、アプリで LARU CALL の基本プランをご契約中の会社だけ購入できます。',
+  web_active: 'LARU CALL を Web でご契約中のため、アプリではオプションを購入できません。',
+  store_active: 'このオプションは、ほかの管理者の方、またはほかのストアでご契約中です。',
+};
+export function eligibilityMessage(reason: string, item?: CatalogItem | ConsumableItem): string {
+  if (item && !('calls' in item) && item.service === 'call_option' && OPTION_MESSAGES[reason]) return OPTION_MESSAGES[reason];
   return MESSAGES[reason] ?? 'いまは購入できません。時間をおいてお試しください。';
 }
 
@@ -112,7 +119,7 @@ async function hpEligibility(db: Db, cid: string, store: StoreName): Promise<{ a
 export async function storeIntent(deps: GatewayDeps, q: {
   cid: string | null; sub: string; perm: string | null; store: StoreName; item: CatalogItem | ConsumableItem;
 }): Promise<IntentResult> {
-  const refuse = (reason: string): IntentResult => ({ allowed: false, reason, message: eligibilityMessage(reason) });
+  const refuse = (reason: string): IntentResult => ({ allowed: false, reason, message: eligibilityMessage(reason, q.item) });
   if (!q.cid) return refuse('company_required');
   if (q.perm !== 'admin') return refuse('not_admin');
   let verdict: { allowed: boolean; reason: string };
