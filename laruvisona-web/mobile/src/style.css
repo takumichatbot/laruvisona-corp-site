@@ -376,3 +376,16 @@ details.fold[open] > summary::after { transform: rotate(-135deg); margin-bottom:
 details.fold.fine { margin-top: 12px; }
 details.fold.fine > summary { min-height: 36px; font-size: 13px; font-weight: 700; color: var(--muted); }
 details.fold.fine[open] > summary { margin-bottom: 0; }
+
+/* 幅の狭い端末（320 の幅など）：見出し・まとめの枠・数字の枠の文字が切れないように詰める */
+@media (max-width: 350px) {
+  .bar h1 { font-size: 23px; }
+  .summary { padding: 14px 12px; }
+  .tiles { gap: 6px; }
+  .tile { padding: 9px 6px 10px; }
+  .tile-num { font-size: 23px; }
+  .tile-sub { font-size: 9.5px; letter-spacing: -0.02em; }
+  .stat { padding: 11px 10px; }
+  .stat-label { font-size: 11px; }
+  .pill-button { padding: 0 12px; }
+}
