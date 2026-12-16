@@ -65,6 +65,7 @@ if (process.argv.includes('--synced')) {
     const local = [...body.matchAll(/(?:https?|wss?):\/\/(?:127\.0\.0\.1|10\.0\.2\.2|localhost|\[::1\])(?::\d+)?/g)].map((m) => m[0]).filter((u) => !LIBRARY_DEFAULTS.has(u));
     must(local.length === 0, `dist/assets/${p} に手元への接続先がある（${[...new Set(local)].join('、')}）`);
     must(!/startDevDriver|\/next\?session=|session\.inSecureStore/.test(body), `dist/assets/${p} に検証専用の操作口（devdriver）が入っている`);
+    must(!body.includes('laru-store-sample-2026-12-16'), `dist/assets/${p} に手元の見本のストア（store-sample）が入っている`);
   }
   must(!info.devDriver, 'dist の build-info に devDriver がある（release に検証専用の操作口を入れない）');
   // アプリ内課金（plugins/laru-store）が両 OS に入っている（2026-12-16）

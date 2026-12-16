@@ -9,7 +9,7 @@ export type ServiceKey = 'hp' | 'bot' | 'seo' | 'call';
 export type PlanDef = { kind: 'plan'; service: ServiceKey; plan: string; name: string; lead: string; apple: string; google: string };
 export type ExtraDef = { kind: 'extra'; service: 'call'; id: string; name: string; lead: string; calls: number; apple: string; google: string };
 /** LARU CALL のオプション（larubot.tokyo 側の 18 回目の返事・出荷 325）。オプションごとに別の定期購入のグループ。rule はアプリでの上限の決まり */
-export type OptionDef = { kind: 'option'; service: 'call'; option: string; name: string; lead: string; rule: string; apple: string; google: string };
+export type OptionDef = { kind: 'option'; service: 'call'; option: string; name: string; lead: string; rule: string; apple: string; google: string; link?: { label: string; url: string } };
 export type ItemDef = PlanDef | ExtraDef | OptionDef;
 
 export const SERVICE_INFO: Record<ServiceKey, { product: string; tab: 'hp' | 'chat' | 'seo' | 'call'; terms: string; privacy: string }> = {
@@ -54,21 +54,23 @@ export const EXTRAS: ExtraDef[] = [10, 50].map((calls) => ({
 
 /*
   LARU CALL のオプション（月払い・自動更新）。名前と説明は larubot の管理画面のプランの画面・LARU CALL のページと同じ。
-  上限（rule）は 18 回目の返事の 3 章：分数は Web と同じ数え方（Smart Transfer は担当者へつないだ時間・フォローコールは AI が話した時間。1 分単位の切り上げ）。
+  上限と決まり（rule）は 18 回目の返事の 3 章と 19 回目の 2 章の言葉（larubot と同じ）。分数は Web と同じ数え方（1 分単位の切り上げ）。
+  AI Team の SMS のお知らせは約束しない（larubot でも準備中）。フォローコールの決まりは利用規約の第5条の2 へリンクする。
   買えるのは、アプリで LARU CALL の基本プランを契約中の会社だけ（larubot が確かめる）。基本プランが終わると、オプションも使えない
 */
-const option = (id: string, name: string, lead: string, rule: string): OptionDef => ({
-  kind: 'option', service: 'call', option: id, name, lead, rule,
+const option = (id: string, name: string, lead: string, rule: string, link?: OptionDef['link']): OptionDef => ({
+  kind: 'option', service: 'call', option: id, name, lead, rule, ...(link ? { link } : {}),
   apple: `jp.laruvisona.laru.call_option.${id}.monthly`,
   google: `call_option_${id}`,
 });
 export const OPTIONS: OptionDef[] = [
   option('smart_transfer', 'Smart Transfer', '担当者へおつなぎ',
-    '担当者へつないだ時間は、1 か月ごとに 30 分まで含みます。超えたあとは担当者へおつながず、AI が用件を伺って、担当者からの折り返しにします。'),
+    '期間ごとに 30 分まで。超えたら、AI がご用件を伺い、担当者から折り返します。'),
   option('ai_team', 'AI Team', '受付・予約・営業・見積・サポートの AI が、同じお客様・案件の上で仕事を引き継ぎます',
-    '時間の上限はありません。アプリでのご契約では、SMS でのお知らせは準備中です。'),
+    '電話とチャットで共通です。'),
   option('followcall', 'フォローコール', 'AI が御社の名前でおかけします',
-    'AI が話した時間は、1 か月ごとに 60 分まで含みます。超えたあとは、次の期間までかけません。'),
+    'お問い合わせ・ご利用の方へのフォローと、事業者の公開の代表番号への新しいご案内に使えます。個人の方への勧誘には使えません。期間ごとに 60 分まで（次の期間から、またおかけできます）。',
+    { label: 'フォローコールの決まり（利用規約 第5条の2）', url: 'https://larubot.tokyo/terms#followcall' }),
 ];
 export const OPTION_NOTE = 'オプションは、アプリで LARU CALL の基本プランをご契約中の会社が追加できます。基本プランが終わると、オプションも使えなくなります（オプションの定期購入は、別に解約してください）。分数は 1 分単位の切り上げです。';
 

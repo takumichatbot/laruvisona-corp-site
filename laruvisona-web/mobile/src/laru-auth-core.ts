@@ -22,6 +22,18 @@ export type LaruAccess = { token: string; exp: number; sub: string; email: strin
 /** otp の method：totp＝認証アプリ（リカバリーコードも可）、email＝まだ確認していないメールアドレスへ送った確認コード */
 export type LaruStep = { kind: 'done' } | { kind: 'otp'; session: string; method: 'totp' | 'email' } | { kind: 'email_code'; session: string };
 export type LaruCompany = { cid: string; name: string; perm: string; current: boolean };
+
+/** larubot のプランの状態（19 回目の 3-1・3-2）。読めた項目だけを使う */
+export type StoreState = { store?: string; product?: string; state?: string; period_end?: string; auto_renew?: boolean };
+export type ServicePlan = {
+  plan?: string | null; source?: string | null; manage?: string | null; limit?: 'ok' | 'reached' | string; store?: StoreState | null;
+};
+export type CallPlan = ServicePlan & {
+  in_app?: boolean; setup?: 'ready' | 'preparing' | 'none' | null;
+  calls?: { included: number; used: number; credits: number; left: number; period_end?: string } | null;
+  options?: Record<string, ServicePlan & { label?: string; minutes?: { included: number; used: number; left: number; period_end?: string } | null }> | null;
+};
+export type CompanyServices = { bot?: ServicePlan | null; seo?: ServicePlan | null; call?: CallPlan | null };
 /** 削除の前に見せるもの（8 回目の 1-4）。deletes・leaves・timingText は larubot が決めた、そのまま出せる文 */
 export type DeletionPreview = {
   owned: { cid: string; name: string }[];
@@ -214,6 +226,15 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
       const r = await deps.http('GET', '/api/v1/me/companies', { bearer: await bearer() });
       if (r.status !== 200 || !Array.isArray(r.data?.companies)) throw new LaruAuthError('server_error');
       return (r.data.companies as Record<string, unknown>[]).map((c) => ({ cid: String(c.cid), name: String(c.name ?? ''), perm: String(c.perm ?? ''), current: c.current === true }));
+    },
+    /**
+     * 会社のサービスごとのプラン（larubot の「プランの状態の口」・larubot.tokyo 側の 19 回目の 3 章）。
+     * 会社のメンバーだけ読める。LARU CALL の残りの件数・オプションの残りの分数は、アプリ（ストア）の契約のときだけ入る
+     */
+    async companyPlans(cid: string): Promise<CompanyServices> {
+      const r = await deps.http('GET', `/api/v1/companies/${encodeURIComponent(cid)}/plans`, { bearer: await bearer() });
+      if (r.status !== 200 || !r.data || typeof r.data.services !== 'object' || r.data.services === null) throw errorOf(r, 'server_error');
+      return r.data.services as CompanyServices;
     },
     async switchCompany(cid: string): Promise<LaruAccess> {
       const a = await refresh(cid);

@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { sampleStore } from './store-sample';
 
 /*
   アプリ内課金のネイティブ部分（plugins/laru-store：iOS は StoreKit 2・Android は Google Play Billing Library 8）。2026-12-16
@@ -34,10 +35,17 @@ interface LaruStorePlugin {
   addListener(event: 'purchaseIntent', fn: (o: { productId: string }) => void): Promise<PluginListenerHandle>;
 }
 
-export const LaruStore = registerPlugin<LaruStorePlugin>('LaruStore');
+// 手元の見本のストア（審査用のスクリーンショットをブラウザで撮るため）。debug-local で VITE_STORE_SAMPLE=1 のときだけ。
+// ビルドのときに決まる定数なので、release では見本の部品ごと消える（scripts/check-release.mjs が確かめる）
+const STORE_SAMPLE = import.meta.env.MODE === 'debug-local' && import.meta.env.VITE_STORE_SAMPLE === '1';
 
-/** この端末のストア（ブラウザでは null） */
+export const LaruStore: LaruStorePlugin = STORE_SAMPLE
+  ? (sampleStore() as unknown as LaruStorePlugin)
+  : registerPlugin<LaruStorePlugin>('LaruStore');
+
+/** この端末のストア（ブラウザでは null。見本のときは App Store の形） */
 export function storeKind(): 'apple' | 'google' | null {
+  if (STORE_SAMPLE) return 'apple';
   const p = Capacitor.getPlatform();
   return p === 'ios' ? 'apple' : p === 'android' ? 'google' : null;
 }

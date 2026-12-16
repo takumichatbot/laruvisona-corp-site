@@ -25,6 +25,7 @@ import { hpProduct, laruEntitlement } from '@/lib/laru-entitlement';
 import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types/laruHP';
 import { supabase, currentAccount, currentCompanyNow, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall, usesLaru } from './auth';
 import { laruAuth } from './laru-auth';
+import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
 import { laruErrorText, LaruAuthError, DELETE_CONFIRM_WORD, type LaruStep } from './laru-auth-core';
 import { api, ApiError, setRenderedCompany } from './api';
 import { routeFromUrl, type AppRoute } from './routes';
@@ -1153,6 +1154,35 @@ async function openPage(url: string) {
   try { await Browser.open({ url }); } catch { /* 開けなくても画面はそのまま */ }
 }
 
+/* larubot のプランの状態（LARUbot・LARU SEO・LARU CALL。larubot.tokyo 側の 19 回目の 3 章）の出し方 */
+const LB_SOURCE: Record<string, string> = { app_store: 'App Store', google_play: 'Google Play', web: 'Web', laru_hp: 'LARU HP のプランに含む', free: '無料', other: '個別のご契約' };
+const LIMIT_REACHED = '上限に達しました（来月1日にもどります）';
+function laruPlanName(service: ServiceKey, plan: string | null | undefined): string {
+  if (!plan) return '';
+  if (plan === 'free') return '無料プラン';
+  return PLANS.find((d) => d.service === service && d.plan === plan)?.name ?? plan.charAt(0).toUpperCase() + plan.slice(1);
+}
+/** この会社の、そのサービスの今の契約（larubot の答えから） */
+function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan): HTMLElement | null {
+  if (!sp.plan && !sp.source) return null;
+  const name = laruPlanName(service, sp.plan);
+  const src = sp.source ? LB_SOURCE[sp.source] ?? '' : '';
+  const ends = sp.store?.period_end ? `・${ymd(sp.store.period_end)}まで` : '';
+  const notes: string[] = [`この会社の ${product}：${name || '—'}${src ? `（${src}${ends}）` : ''}`];
+  if (sp.manage === 'web') notes.push('このプランはアプリからは変更できません。');
+  if (sp.limit === 'reached' && service !== 'call') notes.push(LIMIT_REACHED);
+  return note(notes.join(' '), sp.limit === 'reached' ? 'warn' : 'info', 'plans-current');
+}
+/** LARU CALL の受付の残り（アプリの契約のときだけ larubot が出す） */
+function callStatusNote(c: CallPlan): HTMLElement | null {
+  if (c.limit === 'reached') {
+    return note('含む件数に達したため、次のお電話から留守番電話でお受けしています（通話中は切りません）。下の「追加の件数」か、上のプランで増やせます。', 'warn', 'plans-call-limit');
+  }
+  if (!c.calls) return null;
+  const until = c.calls.period_end ? `（${ymd(c.calls.period_end)}まで）` : '';
+  return note(`受付の残り：${c.calls.left} 件${until}。プランに含む ${c.calls.included} 件のうち ${c.calls.used} 件を受けました・追加の件数の残り ${c.calls.credits} 件。`, 'info', 'plans-call-left');
+}
+
 async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = null, message = '') {
   const t = begin();
   site = null;
@@ -1165,8 +1195,15 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const frame = (...body: Array<Node | null | false>) => page({ title: 'プランとお支払い', svc: info.tab }, switcher, ...body);
   frame(note('読み込んでいます…'));
   if (!usesLaru()) return frame(note('プランのお申し込みは、LARU アカウントでログインしたときに使えます。', 'info', 'plans-unavailable'), backHomeButton());
-  const [productsR, ownedR, statusR] = await Promise.allSettled([storeProducts(), ownedOnDevice(), api('/api/account/status')]);
+  const cidNow = laruAuth.companyNow();
+  const [productsR, ownedR, statusR, servicesR] = await Promise.allSettled([
+    storeProducts(), ownedOnDevice(), api('/api/account/status'),
+    service !== 'hp' && cidNow ? laruAuth.companyPlans(cidNow) : Promise.resolve(null as CompanyServices | null),
+  ]);
   if (!live(t)) return;
+  const services: CompanyServices | null = servicesR.status === 'fulfilled' ? servicesR.value : null;
+  const svcPlan: ServicePlan | null = service === 'hp' ? null : (services?.[service as 'bot' | 'seo' | 'call'] ?? null);
+  const callPlan: CallPlan | null = service === 'call' ? (services?.call ?? null) : null;
   const products = productsR.status === 'fulfilled' ? productsR.value : new Map();
   const owned = ownedR.status === 'fulfilled' ? ownedR.value : new Map();
   const st = statusR.status === 'fulfilled' ? statusR.value : null;
@@ -1199,15 +1236,28 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
         show(r.message, r.cancelled ? 'info' : 'warn');
       } }, label);
   };
+  // オプションの今の状態（larubot の答え。アプリの契約のときだけ）：残りの分数・上限
+  const optionState = (key: string): HTMLElement | null => {
+    const o = callPlan?.options?.[key];
+    if (!o) return null;
+    if (o.limit === 'reached') {
+      return h('p', { class: 'small plan-rule', 'data-testid': `plan-option-limit-${key}`,
+        text: key === 'followcall' ? '今の期間の上限に達しました。次の期間から、またおかけできます。' : '今の期間の上限に達しました。AI がご用件を伺い、担当者から折り返します。' });
+    }
+    if (o.minutes) return h('p', { class: 'small plan-rule', 'data-testid': `plan-option-left-${key}`, text: `残り ${o.minutes.left} 分（${o.minutes.included} 分のうち）${o.minutes.period_end ? `・${ymd(o.minutes.period_end)}まで` : ''}` });
+    return null;
+  };
   const card = (d: ItemDef) => {
     const id = itemStoreId(d);
     const p = products.get(id);
     return h('section', { class: `card plan-card${focusId === id ? ' focus' : ''}`, 'data-testid': `plan-${d.service}-${itemKey(d)}` },
       h('div', { class: 'card-head' },
         h('h2', { class: 'card-title', text: `${info.product} ${d.name}` }),
-        d.kind !== 'extra' && owned.has(id) ? tag('ご契約中', 'live') : null),
+        d.kind !== 'extra' && (owned.has(id) || (d.kind === 'option' && !!callPlan?.options?.[d.option])) ? tag('ご契約中', 'live') : null),
       h('p', { class: 'plan-lead', text: d.lead }),
       d.kind === 'option' ? h('p', { class: 'small plan-rule', text: d.rule }) : null,
+      d.kind === 'option' ? optionState(d.option) : null,
+      d.kind === 'option' && d.link ? h('button', { type: 'button', class: 'link small', 'data-testid': `plan-link-${d.option}`, onClick: () => void openPage(d.link!.url) }, d.link.label) : null,
       h('p', { class: 'plan-price' },
         h('strong', { text: p ? p.displayPrice : '—' }),
         h('span', { text: d.kind === 'extra' ? '（1 回のお支払い）' : ' ／ 月（自動更新）' })),
@@ -1224,9 +1274,17 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     current = plan && plan !== 'free' && name
       ? note(`この会社の LARU HP：${name}（${SOURCE_LABEL[source ?? ''] ?? '—'}・${PLAN_STATUS_LABEL[status ?? ''] ?? status ?? '—'}）${source === 'stripe' || source === 'manual' ? '。このプランはアプリからは変更できません。' : ''}`, 'info', 'plans-current')
       : note('この会社の LARU HP：無料プラン（サイト 1 つ・AI で作る・直す・プレビューまで。公開・独自ドメインは有料プランから）', 'info', 'plans-current');
+  } else if (svcPlan && (svcPlan.plan || svcPlan.source)) {
+    current = laruServiceNote(service, info.product, svcPlan);
   } else if (ownedPlan) {
     current = note(`この${store === 'google' ? ' Google アカウント' : ' Apple ID'}でご契約中：${info.product} ${ownedPlan.name}`, 'info', 'plans-current');
   }
+  // LARU CALL：受付の残り・上限。基本プランが終わったのにオプションの定期購入が残っていれば、解約を案内する（18 回目の 3 章）
+  const callNote = callPlan ? callStatusNote(callPlan) : null;
+  const baseGone = service === 'call' && !!services && !(callPlan?.plan) && OPTIONS.some((o) => owned.has(itemStoreId(o)));
+  const optionsOrphan = baseGone
+    ? note('LARU CALL の基本プランが終わっているため、オプションは使えません。オプションの定期購入は「サブスクリプションの管理」から解約してください。', 'warn', 'plans-options-orphan')
+    : null;
   const warn = !store
     ? note('アプリ内課金は、iPhone・Android のアプリで使えます。', 'info', 'plans-browser')
     : productsR.status === 'rejected'
@@ -1242,6 +1300,8 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   frame(
     msg,
     current,
+    callNote,
+    optionsOrphan,
     warn,
     h('div', { class: 'plan-list', 'data-testid': `plans-list-${service}` }, ...plans.map(card)),
     options.length ? h('h2', { class: 'section-title', text: 'オプション（LARU CALL）' }) : null,
