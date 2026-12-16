@@ -2,10 +2,11 @@
 import { createRegistry } from '../registry';
 import { analyticsModule } from './analytics';
 import { blogModule } from './blog';
+import { bookingModule } from './booking';
 import { contactsModule } from './contacts';
 import { domainModule } from './domain';
 import { seoModule } from './seo';
 import { siteModule } from './site';
 
-export const hpModules = [siteModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule];
+export const hpModules = [siteModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule, bookingModule];
 export const hpRegistry = createRegistry(hpModules);

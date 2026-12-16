@@ -43,17 +43,45 @@ export async function GET(req: Request, { params }: Context) {
   ]);
   for (const result of [calendar, appointments, events])
     if (result.error) return fail(result.error);
+  /*
+    ?month=2026-12 を付けると、その月の「日ごとの予約の数」（キャンセル・期限切れを除く。日本の日付）も返す。
+    アプリの予約の画面が、カレンダーに数を出すのに使う（1 日ずつ読むと、月の分だけ問い合わせが要るため）。
+  */
+  const monthParam = new URL(req.url).searchParams.get("month");
+  let month: { month: string; days: Record<string, number> } | undefined;
+  if (monthParam !== null) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) return reply({ error: "月を確認してください" }, 400);
+    const first = new Date(monthParam + "-01T00:00:00+09:00");
+    const next = new Date(first.getTime());
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    const rows = await auth.db
+      .from("hp_appointments")
+      .select("starts_at,status")
+      .eq("site_id", id)
+      .gte("starts_at", first.toISOString())
+      .lt("starts_at", next.toISOString())
+      .limit(5000);
+    if (rows.error) return fail(rows.error);
+    const days: Record<string, number> = {};
+    for (const r of (rows.data || []) as Array<{ starts_at: string; status: string }>) {
+      if (r.status === "canceled" || r.status === "expired") continue;
+      const d = jstDay(new Date(r.starts_at));
+      days[d] = (days[d] || 0) + 1;
+    }
+    month = { month: monthParam, days };
+  }
   return reply({
     site: auth.site,
     config: calendar.data?.config || defaultSchedule(),
     version: calendar.data?.version || 0,
     appointments: appointments.data,
     events: events.data,
+    ...(month ? { month } : {}),
   });
 }
 export async function PUT(req: Request, { params }: Context) {
   const { id } = await params;
-  const auth = await owner(id);
+  const auth = await owner(id, { need: "write", req });
   if (auth.response) return auth.response;
   let config, version;
   try {
@@ -66,12 +94,14 @@ export async function PUT(req: Request, { params }: Context) {
     return reply({ error: (e as Error).message }, 400);
   }
   if (config.paymentMode === "prepay") {
+    // LARU アカウントの形：予約時の支払い（事前決済）は、まだ使えない（来店時払いだけ）。入金の受け取り口が会社ごとになるため、つなぎ替えてから出す
+    if (auth.laru) return reply({error:"事前決済は順次提供の準備中です（いまは来店時払いでご利用いただけます）。"},409);
     try { if (!(await merchantStatus(auth.user.id)).ready) return reply({error:"Stripeの入金先を接続し、決済可能な状態にしてから事前決済を選んでください"},409); }
     catch { return reply({error:"Stripeの接続状態を確認できませんでした"},503); }
   }
   const result = await auth.db.rpc("hp_schedule_configure", {
     p_site: id,
-    p_owner: auth.user.id,
+    ...auth.ownerArg,
     p_config: config,
     p_version: version,
   });
@@ -80,7 +110,7 @@ export async function PUT(req: Request, { params }: Context) {
 }
 export async function PATCH(req: Request, { params }: Context) {
   const { id } = await params;
-  const auth = await owner(id);
+  const auth = await owner(id, { need: "write", req });
   if (auth.response) return auth.response;
   let b;
   try {
@@ -116,7 +146,7 @@ export async function PATCH(req: Request, { params }: Context) {
     p_site: id,
     p_id: b.id,
     p_token_hash: null,
-    p_owner: auth.user.id,
+    ...auth.ownerArg,
     p_action: b.action,
     p_start: b.action === "reschedule" ? b.startsAt : null,
     p_staff: b.staffId || null,

@@ -58,7 +58,8 @@ export type Action = {
 };
 
 export type Badge = { text: string; tone?: 'solid' | 'soft' | 'line' };
-export type Row = { id: string; title: string; sub?: string; meta?: string; badge?: Badge; unread?: boolean; open?: Ref; actions?: Action[] };
+/** press：行を押したときに、そのまま行う操作（空き時間を選ぶ、など）。open と両方あるときは、open を使う */
+export type Row = { id: string; title: string; sub?: string; meta?: string; badge?: Badge; unread?: boolean; open?: Ref; press?: Action; actions?: Action[] };
 export type Filter = { key: string; label?: string; options: Array<{ value: string; label: string }>; value: string };
 export type KvKind = 'text' | 'tel' | 'email' | 'url' | 'date' | 'datetime' | 'badge';
 

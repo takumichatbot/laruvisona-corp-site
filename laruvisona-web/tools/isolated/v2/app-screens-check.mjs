@@ -446,6 +446,135 @@ await check('SEO設定：ビジネス基本情報を保存（今ある値に重�
   eq((await api(`/api/app/do/seo.republish?site=${site.id}`, { who: P.member, method: 'POST', body: {} })).status, 403, 'member の再公開');
 });
 
+await check('予約管理：受付の設定（営業時間・担当者・設備・メニュー・受付ルール）→ 設置 → お客さまの予約 → 一覧 → 日時変更 → キャンセル', async () => {
+  const bs = await mk(CO, P.admin.uid, '予約のサイト');
+  const S = { site: bs.id };
+  const first = await screen('hp.booking', S);
+  eq(first.status, 200, `状態 ${first.text.slice(0, 300)}`);
+  eq(block(first.json, 'tabs').value, 'agenda', 'はじめは予約一覧');
+  assert(blocksOf(first.json, 'note').some((b) => b.title === '予約受付を準備しましょう'), '準備の知らせ');
+  // 営業時間：月〜金 10:00-19:00（昼休みつき）・土 10:00-17:00・休業日
+  const hours = block((await screen('hp.booking.hours', S)).json, 'form');
+  const wk = { d0: [], d1: [{ start: '10:00', end: '13:00' }, { start: '14:00', end: '19:00' }], d2: [{ start: '10:00', end: '19:00' }], d3: [{ start: '10:00', end: '19:00' }], d4: [{ start: '10:00', end: '19:00' }], d5: [{ start: '10:00', end: '19:00' }], d6: [{ start: '10:00', end: '00:00' }] };
+  eq((await press(hours.submit, { who: P.readonly, values: { ...wk, daysOff: [] } })).status, 403, '閲覧のみの保存');
+  const saved = await press(hours.submit, { who: P.member, values: { ...wk, daysOff: [{ day: '2026-12-31' }, { day: '2027-01-01' }] } });
+  eq(saved.status, 200, `営業時間 ${saved.text.slice(0, 300)}`);
+  const cal = (await svc(`/hp_booking_calendars?site_id=eq.${bs.id}&select=config,version`))[0];
+  eq(cal.config.weekly[1].map((h) => `${h.start}-${h.end}`).join(','), '600-780,840-1140', '月曜（昼休みつき）');
+  eq(cal.config.weekly[6][0].end, 1440, '終了 00:00 は翌日 0 時');
+  eq(JSON.stringify(cal.config.daysOff), JSON.stringify(['2026-12-31', '2027-01-01']), '休業日');
+  const overlap = await press(hours.submit, { values: { ...wk, d2: [{ start: '10:00', end: '15:00' }, { start: '14:00', end: '19:00' }], daysOff: [] } });
+  eq(overlap.status, 400, '重なる時間帯');
+  assert(overlap.json.fields?.d2, '重なりの項目の文');
+  const badEnd = await press(hours.submit, { values: { ...wk, d3: [{ start: '12:00', end: '11:00' }], daysOff: [] } });
+  assert(badEnd.json.fields?.['d3.0.end'], '終了が開始より前');
+  // 担当者：名前を直す・足す
+  const staffList = block((await screen('hp.booking.staff', S)).json, 'list');
+  eq(staffList.items.length, 1, 'はじめの担当者');
+  const p1 = staffList.items[0].id;
+  const person = block((await screen('hp.booking.person', { ...S, id: p1 })).json, 'form');
+  eq((await press(person.submit, { values: { name: '山田', weekly: wk, daysOff: [] } })).status, 200, '担当者の保存');
+  const addP = block((await screen('hp.booking.person', { ...S, id: 'new' })).json, 'form');
+  const madeP = await press(addP.submit, { values: { name: '佐藤', weekly: { ...wk, d1: [] }, daysOff: [{ day: '2026-12-24' }] } });
+  eq(madeP.status, 200, `担当者の追加 ${madeP.text.slice(0, 200)}`);
+  const p2 = madeP.json.open.params.id;
+  // 部屋・設備：足す・名前を変える・削除
+  const resList = block((await screen('hp.booking.resources', S)).json, 'list');
+  eq((await press(resList.add, { values: { name: '相談室' } })).status, 200, '設備の追加');
+  eq((await press(resList.add, { values: { name: '   ' } })).status, 400, '名前なしの設備');
+  const res2 = block((await screen('hp.booking.resources', S)).json, 'list').items[0];
+  eq((await press(res2.actions[0], { values: { name: '相談室 A' } })).status, 200, '設備の名前');
+  // メニュー：直す・足す
+  const svcList = block((await screen('hp.booking.services', S)).json, 'list');
+  const s1 = svcList.items[0].id;
+  const service = block((await screen('hp.booking.service', { ...S, id: s1 })).json, 'form');
+  assert(service.fields.some((f) => f.key === 'resourceIds'), '設備があるときは、設備候補を出す');
+  eq((await press(service.submit, { values: { name: 'カット', duration: 60, buffer: 15, price: 5500, staffIds: [p1, p2], resourceIds: [res2.id] } })).status, 200, 'メニューの保存');
+  const noStaff = await press(service.submit, { values: { name: 'カット', duration: 60, buffer: 15, price: 5500, staffIds: [], resourceIds: [] } });
+  assert(noStaff.json.fields?.staffIds, '担当者なしのメニュー');
+  const badDur = await press(service.submit, { values: { name: 'カット', duration: 3, buffer: 15, price: 0, staffIds: [p1] } });
+  assert(badDur.json.fields?.duration, '短すぎる所要時間');
+  // 受付ルール：受け付ける
+  const rules = block((await screen('hp.booking.rules', S)).json, 'form');
+  eq(rules.fields.find((f) => f.key === 'paymentMode').options.length, 1, '事前決済は、まだ選べない');
+  eq((await press(rules.submit, { values: { enabled: true, paymentMode: 'onsite', step: '30', leadMinutes: 0, advanceDays: 60, cancelHours: 0 } })).status, 200, '受付ルール');
+  const cfg = (await svc(`/hp_booking_calendars?site_id=eq.${bs.id}&select=config`))[0].config;
+  eq(cfg.enabled, true, '受付中');
+  eq(cfg.step, 30, '間隔');
+  eq(cfg.staff.length, 2, '担当者の数');
+  eq(cfg.services[0].price, 5500, '料金');
+  // 設置・共有：予約欄を置く → 公開 → URL と QR
+  const share = await screen('hp.booking', { ...S, tab: 'share' });
+  const install = block(share.json, 'steps').items[1].action;
+  eq(install.label, '予約欄を置く', '設置の押せるもの');
+  const placed = await press(install);
+  eq(placed.status, 200, `設置 ${placed.text.slice(0, 300)}`);
+  const blocksNow = (await svc(`/sites?id=eq.${bs.id}&select=blocks_json`))[0].blocks_json;
+  const all = Array.isArray(blocksNow) ? blocksNow : blocksNow.pages[0].blocks;
+  assert(all.some((b) => b.type === 'booking' && b.data.mode === 'schedule'), '予約欄がサイトに無い');
+  eq((await api(`/api/app/do/site.publish?site=${bs.id}`, { who: P.admin, method: 'POST', body: {} })).status, 200, '公開');
+  const ready = await screen('hp.booking', { ...S, tab: 'share' });
+  assert(block(ready.json, 'steps').items.every((i) => i.done), `準備の 3 つが済み ${JSON.stringify(block(ready.json, 'steps').items.map((i) => i.done))}`);
+  assert(block(ready.json, 'qr').text.endsWith('/reserve'), `予約の URL ${block(ready.json, 'qr').text}`);
+  // お客さまが予約する（公開の口）
+  const jst = (d) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 10);
+  let day = null, slot = null;
+  for (let i = 1; i < 14 && !slot; i += 1) {
+    const d = jst(new Date(Date.now() + i * 86400000));
+    const r = await fetch(`${API}/api/hp/scheduling?siteId=${bs.id}&day=${d}&serviceId=${s1}`).then((x) => x.json());
+    if (r.slots?.length) { day = d; slot = r.slots[0]; var version = r.config?.version ?? r.version; }
+  }
+  assert(slot, '空き時間が出ない');
+  const pub = await fetch(`${API}/api/hp/scheduling?siteId=${bs.id}`).then((x) => x.json());
+  const bookRes = await fetch(`${API}/api/hp/scheduling`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+    action: 'reserve', siteId: bs.id, clientKey: crypto.randomUUID(), token: crypto.randomBytes(32).toString('hex'), name: '鈴木 太郎', email: 'taro@example.com', phone: '090-1111-2222',
+    serviceId: s1, staffId: '', startsAt: slot.startsAt, configVersion: pub.config.version }) });
+  const booked = await bookRes.json();
+  eq(bookRes.status, 200, `予約 ${JSON.stringify(booked).slice(0, 300)}`);
+  const apId = booked.appointment.id;
+  // 一覧：カレンダーの数・その日の予約
+  const agenda = await screen('hp.booking', { ...S, date: day });
+  const dayCell = block(agenda.json, 'calendar').days.find((x) => x.date === day);
+  eq(dayCell?.count, 1, 'カレンダーの数');
+  const row = block(agenda.json, 'list', (b) => b.id === 'appointments').items[0];
+  eq(row.title, '鈴木 太郎 様', '予約の行');
+  eq(row.badge.text, '確定', '札');
+  assert(block(agenda.json, 'list', (b) => b.id === 'events')?.items.some((x) => x.title === '予約が入りました'), '最近の変更');
+  const one = await screen('hp.appointment', { ...S, id: apId, date: day });
+  eq(one.status, 200, '1 件');
+  eq(block(one.json, 'kv').rows.find((x) => x.label === '電話番号').kind, 'tel', '電話');
+  eq((await screen('hp.appointment', { site: site.id, id: apId, date: day })).status, 404, '別のサイトの予約として開く');
+  // 日時変更：空き時間を選ぶ
+  const move = actionOf(one.json, '日時変更').open;
+  const mv = await screen('hp.appointment.move', move.params);
+  eq(mv.status, 200, `日時変更 ${mv.text.slice(0, 200)}`);
+  const slots = block(mv.json, 'list').items;
+  assert(slots.length > 1 && slots[0].press?.method === 'POST', '空き時間（押して確定）');
+  const target = slots.find((x) => x.id !== booked.appointment.starts_at && x.id !== slot.startsAt) ?? slots[1];
+  eq((await press(target.press, { who: P.readonly })).status, 403, '閲覧のみの日時変更');
+  const moved = await press(target.press, { who: P.member });
+  eq(moved.status, 200, `変更 ${moved.text.slice(0, 300)}`);
+  eq(moved.json.message, '予約日時を変更しました', '知らせ');
+  eq(new Date((await svc(`/hp_appointments?id=eq.${apId}&select=starts_at`))[0].starts_at).toISOString(), new Date(target.id).toISOString(), '変わった日時');
+  // キャンセル
+  const day2 = jst(new Date(target.id));
+  const again = await screen('hp.appointment', { ...S, id: apId, date: day2 });
+  const cancel = actionOf(again.json, 'キャンセル');
+  assert(/鈴木 太郎様の予約をキャンセル/.test(cancel.confirm.title), '確かめの文');
+  eq((await press(cancel)).status, 200, 'キャンセル');
+  eq((await svc(`/hp_appointments?id=eq.${apId}&select=status`))[0].status, 'canceled', '状態');
+  const after = await screen('hp.appointment', { ...S, id: apId, date: day2 });
+  assert(!actionOf(after.json, 'キャンセル') && !actionOf(after.json, '日時変更'), 'キャンセル済みに、操作が出ている');
+  // 今後の予約がある担当者は消せない…はキャンセル済みなので、消せる。メニューを 1 人だけにしている担当者は消せない
+  const onlyOne = await press(service.submit, { values: { name: 'カット', duration: 60, buffer: 15, price: 5500, staffIds: [p2] } });
+  eq(onlyOne.status, 200, '担当者を 1 人に');
+  const delP = actionOf((await screen('hp.booking.person', { ...S, id: p2 })).json, '担当者を削除');
+  const refused = await press(delP);
+  eq(refused.status, 400, 'メニューを 1 人で受けている担当者の削除');
+  // ほかの会社からは見えない
+  eq((await screen('hp.booking', S, P.other)).status, 404, 'ほかの会社');
+});
+
 await check('サイトの複製・削除（管理者）', async () => {
   const r = await screen('hp.site', { site: second.id });
   const dup = actionOf(r.json, 'このサイトを複製する');

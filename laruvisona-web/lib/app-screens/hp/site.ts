@@ -23,6 +23,7 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
   return [
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
+      { id: 'booking', title: '予約管理', sub: '予約の一覧・日時変更・営業時間・担当者・メニュー', screen: 'hp.booking' },
     ] },
     { title: '集客', rows: [
       { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },

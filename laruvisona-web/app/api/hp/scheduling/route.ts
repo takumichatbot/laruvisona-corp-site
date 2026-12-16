@@ -17,6 +17,7 @@ import {
   readBody,
   reserveInput,
   managementToken,
+  noOwnerArg,
 } from "@/lib/scheduling/server";
 export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
@@ -74,7 +75,7 @@ export async function GET(req: Request) {
       p_site: siteId,
       p_id: id,
       p_token_hash: token,
-      p_owner: null,
+      ...noOwnerArg(),
       p_action: "lookup",
       p_start: null,
       p_staff: null,
@@ -173,7 +174,7 @@ export async function POST(req: Request) {
   if (["checkout","payment-refresh","payment-cancel"].includes(String(b.action))) {
     const token=managementToken(req);
     if(typeof b.id!=="string"||!uuidPattern.test(b.id)||!token)return reply({error:"予約確認リンクを開き直してください"},404);
-    const found=await db.rpc("hp_schedule_change",{p_site:b.siteId,p_id:b.id,p_token_hash:token,p_owner:null,p_action:"lookup",p_start:null,p_staff:null,p_revision:null});
+    const found=await db.rpc("hp_schedule_change",{p_site:b.siteId,p_id:b.id,p_token_hash:token,...noOwnerArg(),p_action:"lookup",p_start:null,p_staff:null,p_revision:null});
     if(found.error)return fail(found.error);
     try {
       const payments=paymentService(db);
@@ -213,7 +214,7 @@ export async function POST(req: Request) {
     p_site: b.siteId,
     p_id: b.id,
     p_token_hash: token,
-    p_owner: null,
+    ...noOwnerArg(),
     p_action: b.action,
     p_start: b.action === "reschedule" ? b.startsAt : null,
     p_staff: b.action === "reschedule" ? b.staffId : null,
