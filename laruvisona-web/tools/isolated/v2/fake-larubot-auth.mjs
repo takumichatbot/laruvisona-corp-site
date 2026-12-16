@@ -297,6 +297,13 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       revokeUser(u.lbUid);
       return [204, null];
     }
+    // /in-app/ の画面を、ログインし直さずに開くための 1 回だけの URL（「お願い」の F の案。/__test/app-data の webSession で出す・出さないを切り替える）
+    if (route === 'POST /api/app/v1/web-session') {
+      if (!appData.getFlags().webSession) return [404, { error: 'not_found' }];
+      const path = typeof body.path === 'string' ? body.path : '';
+      if (!path.startsWith('/in-app/')) return fail(400, 'invalid_request');
+      return [200, { url: `${issuer}/in-app/handoff?ticket=${rand(16)}&next=${encodeURIComponent(path)}`, expires_in: 60 }];
+    }
     // 会社ごとの口（プランの状態・電話・チャット・SEO）。その会社のメンバーだけ
     const [method] = route.split(' ');
     const viaData = appData.handle(method, url.pathname, url.searchParams, body, { permOf: (cid) => memberOf(u.lbUid, cid)?.perm ?? null });

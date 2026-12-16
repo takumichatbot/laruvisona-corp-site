@@ -8,7 +8,7 @@
       GET  /api/v1/companies/{cid}/seo/articles[?limit&before&status]・/{id}　POST …/{id}/publish
     本物の larubot の答えが決まったら、ここを合わせる。
   ・どれも実在しない見本（名前・電話番号・会話・記事）。時刻は「いま」から何分前、で作る（開いた日の「今日」に並ぶ）
-  ・/__test/app-data（POST）：{ reply, publish, missing: ['call'|'chat'|'seo'], denied: [...], setup, limit, tzOffsetMin } で、出し方を切り替える
+  ・/__test/app-data（POST）：{ reply, publish, missing: ['call'|'chat'|'seo'], denied: [...], setup, limit, tzOffsetMin, webSession } で、出し方を切り替える
     （tzOffsetMin：「今日」を数える時間帯。既定は日本時間の 540。画面を撮るときに、撮る側の時間帯に合わせる）
 */
 const PRODUCT = { call: 'LARU CALL', chat: 'LARUbot', seo: 'LARU SEO' };
@@ -73,7 +73,7 @@ function seedCompany(cid) {
 
 export function createAppData({ now = Date.now } = {}) {
   let data = new Map();
-  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540 });
+  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false });
   let flags = FLAGS();
   const of = (cid) => { if (!data.has(cid)) data.set(cid, seedCompany(cid)); return data.get(cid); };
   const ago = (min) => new Date(now() - min * 60_000).toISOString();
@@ -121,6 +121,7 @@ export function createAppData({ now = Date.now } = {}) {
   return {
     reset() { data = new Map(); flags = FLAGS(); },
     setFlags(next) { flags = { ...flags, ...next }; return flags; },
+    getFlags() { return flags; },
     /**
      * who：{ permOf(cid) → その会社での権限（admin・member・readonly）。会社に入っていなければ null }
      * 答え：[status, json]。この部品の道でなければ null
