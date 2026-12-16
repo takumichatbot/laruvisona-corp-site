@@ -1006,9 +1006,13 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
       void reload(true, p, message ?? null);
     },
     replace: (next, message) => void laruScreen(svc, name, params, goBack, { quiet: true, message, given: next, title: o.title, root: o.root, onFail: o.onFail }),
-    back: (c) => (o.root ? void reload(true) : goBack(c)),
-    // 同じ画面への行き先（カレンダーの日・サイトの切り替えなど）は、その場で読み直す。別の画面へは、重ねて開く
-    open: (ref) => (ref.kind === 'screen' && ref.screen === name ? host.reload(ref.params) : openRef(t, svc, ref, () => reload(true))),
+    back: (c, m) => { if (m) toast(m); if (o.root) void reload(true); else goBack(c); },
+    // 同じ画面への行き先（カレンダーの日・サイトの切り替え・作ったものの編集へ）は、その場で読み直す。別の画面へは、重ねて開く
+    open: (ref, m) => {
+      if (ref.kind === 'screen' && ref.screen === name) return host.reload(ref.params, m);
+      if (m) toast(m);
+      openRef(t, svc, ref, () => reload(true));
+    },
   };
   frame(r.value.title, ...renderScreen(r.value, host));
   if (o.message) toast(o.message);   // 保存しました、など。画面の上には足さない（読んでいる位置が動くため）

@@ -14,8 +14,8 @@ import { bodyOf, initialValues, isDirty, validate, type Action, type Block, type
 import type { DataResult } from './laru-data';
 
 export type ScreenHost = {
-  /** 行き先を開く */
-  open(ref: Ref): void;
+  /** 行き先を開く。message：開く前の操作の知らせ（保存しました、など。開いた先でも見えるように出す） */
+  open(ref: Ref, message?: string | null): void;
   /** 口を呼ぶ（保存・実行） */
   run(call: { method: Method; path: string }, json: Record<string, unknown>): Promise<RunResult>;
   /** この画面を読み直す。params：足す・消す値（さがす・しぼり込み・月。null は消す） */
@@ -24,8 +24,8 @@ export type ScreenHost = {
   more(listId: string, before: string): Promise<DataResult<Screen>>;
   /** 保存・実行のあとの画面に入れ替える */
   replace(screen: Screen, message: string | null): void;
-  /** 前の画面へ戻る（changed：何かを変えた） */
-  back(changed: boolean): void;
+  /** 前の画面へ戻る（changed：何かを変えた。message：戻る前の操作の知らせ） */
+  back(changed: boolean, message?: string | null): void;
   /** この画面が、まだ出ているか（遅れて返った答えを使わない） */
   live(): boolean;
   /** ログインが終わっていた */
@@ -55,8 +55,8 @@ function after(host: ScreenHost, a: Pick<Action, 'then'>, r: Extract<RunResult, 
   host.changed();
   host.dirty(false);
   const message = r.value.message ?? fallback;
-  if (r.value.open) return host.open(r.value.open);
-  if (a.then === 'back') return host.back(true);
+  if (r.value.open) return host.open(r.value.open, message);
+  if (a.then === 'back') return host.back(true, message);
   if (r.value.screen) return host.replace(r.value.screen, message);
   host.reload(undefined, message);
 }
