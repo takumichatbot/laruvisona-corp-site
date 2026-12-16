@@ -19,6 +19,7 @@ const STATE = opt('state', process.env.LARUHP_ISOLATED_V2_STATE);
 const API = opt('api', 'http://127.0.0.1:3330');
 const PGRST = opt('pgrst', 'http://127.0.0.1:55443');
 const LARUBOT = opt('larubot', 'http://127.0.0.1:9810');
+const STRIPE = opt('stripe', 'http://127.0.0.1:9830');
 const larubotPort = Number(new URL(LARUBOT).port);
 const SECRET = fs.readFileSync(path.join(STATE, 'internal-jwt-secret'), 'utf8').trim();
 
@@ -676,6 +677,78 @@ await check('アプリ内課金（Xcode の試験の取引）：買う前の確�
   const rj = await rec.json();
   eq(rec.status, 200, `読み直し ${JSON.stringify(rj)}`);
   eq(rj.failed, 0, '読み直しの失敗');
+});
+
+await check('Web の申し込み（Stripe・会社ごと）：admin だけ・申し込みの中身（会社・プラン・初月無料）・知らせで会社の契約へ・larubot へ権利・アプリでは買えない・プランの変更は確認してから・お支払いの管理・解約・アプリで契約中の会社は Web で申し込めない・署名の違う知らせ', async () => {
+  const WEB = `cmp_web_${RUN}`;
+  const admin = { uid: 510, cid: WEB, perm: 'admin' };
+  await fake('/__test/hp/company', { method: 'POST', body: JSON.stringify({ cid: WEB }) });
+  const h = { 'x-laru-cid': WEB };
+  const stripeState = async () => (await fetch(`${STRIPE}/__test/state`)).json();
+  const secret = fs.readFileSync(path.join(STATE, 'stripe-webhook-secret'), 'utf8').trim();
+  const hook = async (type, object, key = secret) => {
+    const payload = JSON.stringify({ id: `evt_${crypto.randomUUID()}`, object: 'event', type, created: Math.floor(Date.now() / 1000), livemode: false, data: { object } });
+    const t = Math.floor(Date.now() / 1000);
+    const sig = crypto.createHmac('sha256', key).update(`${t}.${payload}`).digest('hex');
+    const r = await fetch(`${API}/api/stripe/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${t},v1=${sig}` }, body: payload });
+    return { status: r.status, json: await r.json().catch(() => null) };
+  };
+  const plans = async (cid, cols) => svc(`/laruhp_company_plans?cid=eq.${cid}&select=${cols}`);
+
+  // 1. 申し込めるのは admin だけ・画面の会社の印が要る
+  eq((await api('/api/stripe/checkout', { who: { uid: 511, cid: WEB, perm: 'member' }, method: 'POST', body: { plan: 'hp' }, headers: h })).status, 403, 'member');
+  eq((await api('/api/stripe/checkout', { who: admin, method: 'POST', body: { plan: 'hp' } })).status, 409, '会社の印が無い');
+  // 2. 申し込みの画面（Stripe の顧客は会社・定期購入に会社とプラン・月払いは初月無料）
+  const co = await api('/api/stripe/checkout', { who: admin, method: 'POST', body: { plan: 'hp', billing: 'monthly' }, headers: h });
+  eq(co.status, 200, `申し込み ${co.text.slice(0, 160)}`);
+  assert(/checkout\.stripe\.test/.test(co.json?.url || ''), `申し込みの画面 ${co.json?.url}`);
+  const st = await stripeState();
+  const sess = Object.values(st.sessions).find((x) => x.metadata.cid === WEB);
+  eq(JSON.stringify([sess?.price, sess?.coupon, sess?.subscription_metadata?.cid, sess?.subscription_metadata?.plan, sess?.subscription_metadata?.buyer, sess?.client_reference_id]),
+    JSON.stringify(['price_hp', 'coupon_first', WEB, 'hp', subFor(510), WEB]), '申し込みの中身');
+  eq(st.customers[sess.customer]?.metadata?.cid, WEB, 'Stripe の顧客は会社');
+  // 3. 申し込みを終える → 知らせ（署名つき）→ 会社の契約・larubot への権利
+  const done = await (await fetch(`${STRIPE}/__test/complete`, { method: 'POST', body: JSON.stringify({ session: sess.id }) })).json();
+  eq((await hook('checkout.session.completed', done.session, 'whsec_wrong')).status, 400, '署名の違う知らせ');
+  const wh = await hook('checkout.session.completed', done.session);
+  eq(JSON.stringify([wh.status, wh.json?.company]), JSON.stringify([200, 'active']), `知らせ ${JSON.stringify(wh.json)}`);
+  eq(JSON.stringify(await plans(WEB, 'plan,subscription_status,billing_source,stripe_subscription_id,billing_sub')),
+    JSON.stringify([{ plan: 'hp', subscription_status: 'active', billing_source: 'stripe', stripe_subscription_id: done.subscription.id, billing_sub: subFor(510) }]), '会社の契約');
+  eq((await fake('/__test/hp/state')).json.entitlements?.[WEB]?.state, 'active', 'larubot への権利の連携');
+  eq((await api('/api/account/status', { who: admin })).json?.billing_source, 'stripe', '払われている所');
+  // 4. Web で契約中の会社は、アプリで LARU HP を買えない
+  eq((await api('/api/laru/store/intent', { who: admin, method: 'POST', body: { store: 'apple', product_id: 'jp.laruvisona.laru.hp.hp.monthly' }, headers: h })).json?.reason, 'web_active', 'アプリの買う前の確かめ');
+  // 5. プランの変更：確認なしは 409（何も変えない）、確認ありで差し替え（日割り）
+  const ask = await api('/api/stripe/checkout', { who: admin, method: 'POST', body: { plan: 'hp-bot' }, headers: h });
+  eq(JSON.stringify([ask.status, ask.json?.needsConfirm]), JSON.stringify([409, true]), '確認');
+  await svc('/hp_public_rate_limits?scope=eq.plan-billing', { method: 'DELETE' });   // 1 分に 1 回の決まりを、確かめのために空ける
+  const sw = await api('/api/stripe/checkout', { who: admin, method: 'POST', body: { plan: 'hp-bot', confirmed: true }, headers: h });
+  eq(JSON.stringify([sw.status, sw.json?.upgraded]), JSON.stringify([200, true]), `差し替え ${sw.text.slice(0, 160)}`);
+  eq((await plans(WEB, 'plan'))[0]?.plan, 'hp-bot', '新しいプラン');
+  eq((await stripeState()).subs[done.subscription.id].items.data[0].price.id, 'price_hp_bot', 'Stripe の価格');
+  // 6. お支払いの管理
+  const pt = await api('/api/stripe/portal', { who: admin, method: 'POST', body: {}, headers: h });
+  eq(pt.status, 200, `お支払いの管理 ${pt.text.slice(0, 120)}`);
+  assert(/billing\.stripe\.test/.test(pt.json?.url || ''), 'お支払いの管理の URL');
+  // 7. 解約 → 知らせ → 会社の契約は canceled・larubot へ cancelled
+  await fetch(`${STRIPE}/__test/subscription/${done.subscription.id}`, { method: 'POST', body: JSON.stringify({ status: 'canceled' }) });
+  const del = await hook('customer.subscription.deleted', { ...done.subscription, status: 'canceled' });
+  eq(JSON.stringify([del.status, del.json?.company]), JSON.stringify([200, 'canceled']), `解約の知らせ ${JSON.stringify(del.json)}`);
+  eq((await plans(WEB, 'subscription_status'))[0]?.subscription_status, 'canceled', '会社の契約（解約）');
+  eq((await fake('/__test/hp/state')).json.entitlements?.[WEB]?.state, 'cancelled', 'larubot への権利の連携（解約）');
+  // 8. アプリ（ストア）で契約中の会社は、Web で申し込めない・お支払いの管理も開かない
+  const APP = `cmp_app_${RUN}`;
+  await fake('/__test/hp/company', { method: 'POST', body: JSON.stringify({ cid: APP }) });
+  await svc('/laruhp_company_plans', { method: 'POST', body: JSON.stringify({ cid: APP, plan: 'hp', subscription_status: 'active', billing_source: 'app_store', store_ref: 'a'.repeat(64) }) });
+  const appAdmin = { uid: 512, cid: APP, perm: 'admin' };
+  const sb = await api('/api/stripe/checkout', { who: appAdmin, method: 'POST', body: { plan: 'hp' }, headers: { 'x-laru-cid': APP } });
+  eq(JSON.stringify([sb.status, sb.json?.code]), JSON.stringify([409, 'store_billed']), 'アプリで契約中の会社の申し込み');
+  eq((await api('/api/stripe/portal', { who: appAdmin, method: 'POST', body: {}, headers: { 'x-laru-cid': APP } })).json?.code, 'store_billed', 'アプリで契約中の会社のお支払いの管理');
+  // 9. 毎日の読み直し（会社）：鍵が要る。読み直しは失敗なし
+  const adminSecret = fs.readFileSync(path.join(STATE, 'admin-secret'), 'utf8').trim();
+  const sync = await fetch(`${API}/api/cron/subscription-sync`, { method: 'POST', headers: { Authorization: `Bearer ${adminSecret}`, 'content-type': 'application/json' }, body: JSON.stringify({ dryRun: true }) });
+  const sj = await sync.json();
+  eq(JSON.stringify([sync.status, sj.failed]), JSON.stringify([200, 0]), `読み直し ${JSON.stringify(sj)}`);
 });
 
 console.log(`== API（LARU アカウントの形）：${okCount} 通過／${failures.length} 失敗`);

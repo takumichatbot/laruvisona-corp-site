@@ -7,6 +7,8 @@ import { readContactBody } from '@/lib/contact-contract';
 import { unpublishSitesOfUser } from '@/lib/unpublish-on-cancel';
 import { afterBillingChange, beforeBillingChange, beforeCancel } from '@/lib/publication-target-sync';
 import { deletionRecorded, userIdOfSubscription } from '@/lib/account-deletion';
+import { accountModeOrInvalid } from '@/lib/hp-account/mode';
+import { companyStripeDepsFromEnv, syncCompanySubscriptions } from '@/lib/hp-account/stripe-company';
 import {
   reconcileSubscription,
   isPlanSubscription,
@@ -55,7 +57,17 @@ async function allowed(req: Request): Promise<boolean> {
 /** 管理者がブラウザで開いたとき。書かない。 */
 export async function GET(req: Request) {
   if (!await allowed(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (accountModeOrInvalid() === 'larubot') return runCompanies(true);
   return run(true);
+}
+
+/** LARU アカウントの形：Stripe の契約がある会社を、Stripe の今の状態に合わせる（lib/hp-account/stripe-company.ts） */
+async function runCompanies(dryRun: boolean) {
+  const deps = companyStripeDepsFromEnv();
+  if (!deps) return NextResponse.json({ error: '新しい DB の設定がありません' }, { status: 503 });
+  const r = await syncCompanySubscriptions(deps, dryRun);
+  if (!r.ok) return NextResponse.json({ error: '契約情報を読み取れませんでした' }, { status: 503 });
+  return NextResponse.json({ dryRun, companies: r.checked, fixed: r.fixed, failed: r.failed }, { status: r.failed ? 503 : 200 });
 }
 
 export async function POST(req: Request) {
@@ -68,6 +80,7 @@ export async function POST(req: Request) {
     dryRun = body?.dryRun === true;
     force = body?.stopWithoutStripeSubscriptions === true;
   } catch { /* 本文なしは通常実行 */ }
+  if (accountModeOrInvalid() === 'larubot') return runCompanies(dryRun);
   return run(dryRun, force);
 }
 

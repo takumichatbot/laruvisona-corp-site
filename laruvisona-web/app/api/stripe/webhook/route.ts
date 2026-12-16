@@ -18,6 +18,7 @@ import { syncShopRefund } from '@/lib/shop-refunds';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterBillingChange, beforeBillingChange, beforeCancel } from '@/lib/publication-target-sync';
 import { deletionRecorded, userAlreadyGone, userIdOfSubscription } from '@/lib/account-deletion';
+import { handleCompanyStripeEvent } from '@/lib/hp-account/stripe-company';
 
 const PLAN_LABEL: Record<string, string> = {
   hp: `HP単体 (¥${MONTHLY.hp.toLocaleString('ja-JP')}/月)`,
@@ -149,6 +150,10 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ received: true, skipped: 'mode_mismatch' });
   }
+
+  // LARU アカウントの形の会社の契約（metadata.cid のある定期購入）は、ここで受けて終える（lib/hp-account/stripe-company.ts）
+  const companyHandled = await handleCompanyStripeEvent(event);
+  if (companyHandled) return companyHandled;
 
   const supabase = await createServiceClient();
 

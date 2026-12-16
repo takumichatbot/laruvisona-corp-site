@@ -12,6 +12,8 @@ import { readContactBody } from '@/lib/contact-contract';
 import { verifyPrice, verifyFirstMonthCoupon } from '@/lib/price-integrity';
 import { createHash } from 'node:crypto';
 import type Stripe from 'stripe';
+import { accountModeOrInvalid } from '@/lib/hp-account/mode';
+import { laruCheckout } from '@/lib/hp-account/stripe-company';
 
 const PLAN_PRICE_MAP: Record<string, string | undefined> = {
   hp: process.env.STRIPE_PRICE_ID,
@@ -58,6 +60,10 @@ function checkoutKey(userId: string, params: unknown): string {
 }
 
 export async function POST(req: Request) {
+  // LARU アカウントの形：契約は会社ごと（lib/hp-account/stripe-company.ts）。人の profiles には書かない
+  const accountModeNow = accountModeOrInvalid();
+  if (accountModeNow === 'invalid') return NextResponse.json({ error: 'account_config_invalid' }, { status: 503 });
+  if (accountModeNow === 'larubot') return laruCheckout(req);
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 

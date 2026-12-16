@@ -186,3 +186,33 @@ export async function applyStorePlan(db: PlanDb, u: {
     : await db.from('laruhp_company_plans').insert({ cid: u.cid, ...values });
   return error ? 'error' : 'applied';
 }
+
+/* ── Web（Stripe）の会社の契約（LARU アカウントの形。2026-12-16・lib/hp-account/stripe-company.ts から） ── */
+
+export type CompanyStripeRow = {
+  plan: string | null; subscription_status: string | null; billing_source: string | null;
+  stripe_customer_id: string | null; stripe_subscription_id: string | null; contract_starts_at: string | null; store_ref: string | null;
+};
+const COMPANY_STRIPE_COLUMNS = 'plan, subscription_status, billing_source, stripe_customer_id, stripe_subscription_id, contract_starts_at, store_ref';
+
+/** 会社の契約（Stripe の ID つき）。読めなければ ok:false、行が無ければ row:null */
+export async function companyStripeRow(db: PlanDb, cid: string): Promise<{ ok: true; row: CompanyStripeRow | null } | { ok: false }> {
+  const { data, error } = await db.from('laruhp_company_plans').select(COMPANY_STRIPE_COLUMNS).eq('cid', cid).maybeSingle();
+  if (error) return { ok: false };
+  return { ok: true, row: (data as CompanyStripeRow | null) ?? null };
+}
+
+/** 会社の契約の行を書く（行があれば更新、無ければ作る）。書けた行が 1 つのときだけ true */
+export async function saveCompanyPlan(db: PlanDb, cid: string, values: Record<string, unknown>, exists: boolean): Promise<boolean> {
+  const r = exists
+    ? await db.from('laruhp_company_plans').update(values).eq('cid', cid).select('cid')
+    : await db.from('laruhp_company_plans').insert({ cid, ...values }).select('cid');
+  return !r.error && (r.data as unknown[] | null)?.length === 1;
+}
+
+/** Stripe の契約がある会社（毎日の読み直し） */
+export async function companiesWithStripe(db: PlanDb, limit = 2000): Promise<Array<{ cid: string; subscription_status: string | null; stripe_subscription_id: string }> | null> {
+  const { data, error } = await db.from('laruhp_company_plans').select('cid, subscription_status, stripe_subscription_id').not('stripe_subscription_id', 'is', null).limit(limit);
+  if (error) return null;
+  return (data ?? []) as Array<{ cid: string; subscription_status: string | null; stripe_subscription_id: string }>;
+}

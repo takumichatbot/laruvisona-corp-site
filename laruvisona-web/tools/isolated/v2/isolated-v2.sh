@@ -8,6 +8,7 @@
 #   tools/isolated/v2/isolated-v2.sh api                   … HP サービス（Next）を LARU アカウントの形で立て、アプリが使う API を確かめる（api-check.mjs）
 #   tools/isolated/v2/isolated-v2.sh api-start | api-stop  … HP サービスを立てたままにする・止める（アプリの通しのとき。stop でも止まる）
 #   tools/isolated/v2/isolated-v2.sh seed-app              … アプリの通し（laru-site-check.mjs）の見本を置き、サイトの ID を出す
+#   LARU_WEB_PAGES=dashboard,booking tools/isolated/v2/isolated-v2.sh web … Web の確かめだけ（管理画面を分けて開く。開発サーバーは毎回立て直す）
 #   tools/isolated/v2/isolated-v2.sh clean                 … v2 の置き場所だけを消す
 #
 # 本物：PostgreSQL（新しい DB の SQL：supabase/newdb）・PostgREST（内部トークンだけを受け付ける）
@@ -28,6 +29,7 @@ NEWDB="$WEB/supabase/newdb"
 LOG="$STATE/logs"
 POSTGREST_TAG=v12.2.3
 PG_PORT=55442 PGRST_PORT=55443 LARUBOT_PORT=9810 S3_PORT=9820
+STRIPE_PORT="${LARUHP_V2_STRIPE_PORT:-9830}"
 OS="$(uname -s)"
 
 say() { printf '%s\n' "$*"; }
@@ -140,7 +142,11 @@ start() {
   # Web のログイン（laru-hp-web）の戻し先と HP の公開鍵は、隔離環境の HP サービス（api-start の番号）
   up "$LARUBOT_PORT" || { FAKE_LARUBOT_WEB_ORIGIN="http://127.0.0.1:${LARUHP_V2_API_PORT:-3330}" nohup node "$HERE/fake-larubot.mjs" serve --state "$STATE" --port "$LARUBOT_PORT" </dev/null >"$LOG/larubot.log" 2>&1 & echo $! >"$STATE/larubot.pid"; }
   up "$S3_PORT" || { nohup node "$HERE/s3-stub.mjs" serve --state "$STATE" --port "$S3_PORT" </dev/null >"$LOG/s3.log" 2>&1 & echo $! >"$STATE/s3.pid"; }
-  local p; for p in $PGRST_PORT $LARUBOT_PORT $S3_PORT; do
+  # 偽物の Stripe（会社ごとの Web の申し込み）。値段は画面に出している額（lib/laruhp-facts.ts）に合わせる
+  up "$STRIPE_PORT" || {
+    local prices; prices="$(cd "$WEB" && node --no-warnings --import ./tests/_resolve-ts.mjs -e "import('./lib/laruhp-facts.ts').then(m=>process.stdout.write(JSON.stringify({MONTHLY:m.MONTHLY, ANNUAL_TOTAL:m.ANNUAL_TOTAL})))")"
+    nohup node "$HERE/fake-stripe.mjs" serve --port "$STRIPE_PORT" --prices "$prices" </dev/null >"$LOG/stripe.log" 2>&1 & echo $! >"$STATE/stripe.pid"; }
+  local p; for p in $PGRST_PORT $LARUBOT_PORT $S3_PORT $STRIPE_PORT; do
     for _ in $(seq 1 60); do up "$p" && break; sleep 0.25; done
     up "$p" || die "ポート $p が起動しません（$LOG を見てください）"
   done
@@ -154,7 +160,7 @@ start() {
 
 stop_all() {
   api_stop
-  local f; for f in postgrest larubot s3; do
+  local f; for f in postgrest larubot s3 stripe; do
     [ -f "$STATE/$f.pid" ] && { kill "$(cat "$STATE/$f.pid")" 2>/dev/null || true; rm -f "$STATE/$f.pid"; }
   done
   pg_stop
@@ -199,6 +205,13 @@ api_start() {
     unset STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_AI_API_KEY \
       VAPID_PRIVATE_KEY TWILIO_AUTH_TOKEN SENTRY_AUTH_TOKEN LARUBOT_API_URL LARU_HP_API_SECRET ADMIN_SECRET
     export LARUHP_ACCOUNTS=larubot LARUBOT_ISSUER="http://127.0.0.1:$LARUBOT_PORT"
+    # Stripe は偽物（tools/isolated/v2/fake-stripe.mjs）。鍵は試しの形の作り物（lib/stripe.ts は sk_live では偽物へ向かない）
+    [ -s "$STATE/stripe-webhook-secret" ] || (umask 077; node -e 'process.stdout.write("whsec_"+require("crypto").randomBytes(24).toString("hex"))' >"$STATE/stripe-webhook-secret")
+    export STRIPE_SECRET_KEY=sk_test_isolated_v2 STRIPE_API_BASE="http://127.0.0.1:$STRIPE_PORT"
+    STRIPE_WEBHOOK_SECRET="$(cat "$STATE/stripe-webhook-secret")"; export STRIPE_WEBHOOK_SECRET
+    export STRIPE_PRICE_ID=price_hp STRIPE_LITE_PRICE_ID=price_lite STRIPE_BUNDLE_BOT_PRICE_ID=price_hp_bot STRIPE_BUNDLE_FULL_PRICE_ID=price_hp_bot_seo STRIPE_AGENCY_PRICE_ID=price_agency \
+      STRIPE_HP_ANNUAL_PRICE_ID=price_hp_annual STRIPE_LITE_ANNUAL_PRICE_ID=price_lite_annual STRIPE_BOT_ANNUAL_PRICE_ID=price_hp_bot_annual \
+      STRIPE_FULL_ANNUAL_PRICE_ID=price_hp_bot_seo_annual STRIPE_AGENCY_ANNUAL_PRICE_ID=price_agency_annual STRIPE_FIRST_MONTH_COUPON_ID=coupon_first
     # 管理画面（ブラウザ）も LARU アカウントの形にする（lib/hp-account/web-client.ts。画面から表を直接読まない）
     export NEXT_PUBLIC_LARUHP_ACCOUNTS=larubot
     # アプリ内課金：手元の Xcode の StoreKit の試験の取引（署名なし）を受ける。開発サーバーだけ（本番では lib/store/apple.ts が受けない）
@@ -261,9 +274,13 @@ api_check() {
   api_start || return 1
   local rc=1
   node "$HERE/api-check.mjs" --state "$STATE" --api "http://127.0.0.1:$API_PORT" \
-    --pgrst "http://127.0.0.1:$PGRST_PORT" --larubot "http://127.0.0.1:$LARUBOT_PORT" && rc=0
+    --pgrst "http://127.0.0.1:$PGRST_PORT" --larubot "http://127.0.0.1:$LARUBOT_PORT" --stripe "http://127.0.0.1:$STRIPE_PORT" && rc=0
   # Web のログイン（ブラウザの管理画面。Playwright があるときだけ）
   if node -e 'require("playwright")' 2>/dev/null; then
+    # 開発サーバーは API の確かめで多くの道を作り終えて重いので、立て直してから画面を開く（記憶が足りなくなって落ちた：2026-12-16）
+    api_stop; api_start || return 1
+    # 管理画面は、開発サーバーの記憶が足りなくならないよう軽いものだけ（重い画面は web で分けて流す：README）
+    LARU_WEB_PAGES="${LARU_WEB_PAGES:-settings,agency,auth/signup,auth/update-password}" \
     node "$HERE/web-check.mjs" --state "$STATE" --api "http://127.0.0.1:$API_PORT" \
       --pgrst "http://127.0.0.1:$PGRST_PORT" --larubot "http://127.0.0.1:$LARUBOT_PORT" || rc=1
   else
