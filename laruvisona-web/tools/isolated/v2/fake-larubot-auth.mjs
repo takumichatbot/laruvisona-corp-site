@@ -16,6 +16,7 @@ import { decode, signES256, verifyES256 } from './jwt.mjs';
 import { larubotSub } from './token-bridge.mjs';
 import { createHpApi } from './fake-larubot-hp-api.mjs';
 import { createAppData } from './fake-larubot-app-data.mjs';
+import { createAppScreens } from './fake-larubot-app-screens.mjs';
 
 export const FAKE_TOTP = '123456';
 export const FAKE_RECOVERY = 'abcd-efgh-2345';
@@ -77,6 +78,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now });
   // アプリが読む「プランの状態」と、電話・チャット・SEO の中身（fake-larubot-app-data.mjs。見本）
   const appData = createAppData({ now });
+  // アプリが読む「画面の記述」（設定・一覧・道具の画面。fake-larubot-app-screens.mjs。/__test/app-screens で出す・出さないを切り替える）
+  const appScreens = createAppScreens();
 
   const userByEmail = (email) => db.users.find((u) => u.email === String(email || '').trim().toLowerCase());
   const membership = (lbUid) => db.members.filter((m) => m.lbUid === lbUid);
@@ -306,7 +309,10 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
     }
     // 会社ごとの口（プランの状態・電話・チャット・SEO）。その会社のメンバーだけ
     const [method] = route.split(' ');
-    const viaData = appData.handle(method, url.pathname, url.searchParams, body, { permOf: (cid) => memberOf(u.lbUid, cid)?.perm ?? null });
+    const ctx = { permOf: (cid) => memberOf(u.lbUid, cid)?.perm ?? null };
+    const viaScreens = appScreens.handle(method, url.pathname, url.searchParams, body, ctx);
+    if (viaScreens) return viaScreens;
+    const viaData = appData.handle(method, url.pathname, url.searchParams, body, ctx);
     if (viaData) return viaData;
     return [404, { error: 'not_found' }];
   }
@@ -472,11 +478,12 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         const h = await hpApi.handle(req, url, rawBody, bearer);
         if (h) return h;
       }
+      if (route === 'POST /__test/app-screens') { try { return [200, { flags: appScreens.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
       if (route === 'POST /__test/app-data') { try { return [200, { flags: appData.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
-      if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }
+      if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); appScreens.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
-        if (req.method === 'POST') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }
+        if (req.method !== 'GET' && req.method !== 'HEAD') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }
         return appApi(route, body, bearer, url);
       }
       return null;
