@@ -10,10 +10,10 @@ import { pagesFromBlocksJson } from '@/lib/site-export';
 import type { Page } from '@/types/laruHP';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
-  AppFail, count, doPath, fieldError, invalid, isUuid, longDate, notFound, shortTime, toScreen, vBool, vText,
+  AppFail, count, doPath, fieldError, invalid, isUuid, longDate, notFound, shortTime, toScreen, vText,
   type Action, type Block, type Row, type Screen,
 } from '../wire';
-import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sBool, sText, siteIdOf, type SiteRow } from './common';
+import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sText, siteIdOf, type SiteRow } from './common';
 import { contactCounts } from './contacts';
 
 /* ── ホーム ── */
@@ -26,10 +26,11 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
     ] },
     { title: '集客', rows: [
       { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
+      { id: 'seo', title: 'SEO設定', sub: '検索に出す店名・説明文・住所・営業時間', screen: 'hp.seo' },
     ] },
     { title: 'サイト', rows: [
       { id: 'publish', title: '公開', sub: site.published ? '公開の準備・公開し直す・非公開にする' : '公開の準備・公開する', screen: 'hp.publish' },
-      { id: 'site', title: 'サイトの設定', sub: '名前・URL・問い合わせの届け先・アクセス解析', screen: 'hp.site' },
+      { id: 'site', title: 'サイトの設定', sub: '名前・URL・問い合わせの届け先・アクセス解析の測定 ID', screen: 'hp.site' },
       { id: 'domain', title: '独自ドメイン', sub: site.custom_domain ? site.custom_domain : 'お持ちのドメインを、公開の URL にする', screen: 'hp.domain' },
       { id: 'share', title: 'QR コード・共有', sub: 'お店に置く QR コード・URL のコピー', screen: 'hp.share' },
       { id: 'versions', title: '保存の履歴', sub: '前の内容に戻す', screen: 'hp.versions' },
@@ -207,8 +208,6 @@ async function siteScreen(e: Env): Promise<Screen> {
         help: '空のときは、ログイン中のメールアドレスへ届きます。' },
       { key: 'gaTrackingId', label: 'アクセス解析の測定ID（任意）', type: 'text', value: sText(st, 'gaTrackingId'), max: 32, placeholder: 'G-XXXXXXXXXX', readonly: !write,
         help: 'Google アナリティクスの G- から始まるID。入れると公開したページの閲覧数が測れます' },
-      { key: 'noIndex', label: '検索に出さない', type: 'toggle', value: sBool(st, 'noIndex'), readonly: !write,
-        help: 'オンにすると、Google などの検索結果に出ないようにします（URL を知っている人は見られます）。' },
     ],
     ...(write ? { submit: { label: '保存する', method: 'PUT' as const, path: doPath('site.update', { site: site.id }) } } : {}),
   });
@@ -321,8 +320,6 @@ const ops: Module['ops'] = {
         if (v && !/^G-[A-Z0-9]{4,20}$/i.test(v)) throw fieldError('gaTrackingId', 'G- から始まる測定 ID を入れてください。');
         if (v !== sText(site.settings_json, 'gaTrackingId')) patch.gaTrackingId = v;
       }
-      const noIndex = vBool(e.values, 'noIndex');
-      if (noIndex !== undefined && noIndex !== sBool(site.settings_json, 'noIndex')) patch.noIndex = noIndex;
       if (Object.keys(patch).length) put.settings_json_patch = patch;
       if (!Object.keys(put).length) return { message: '変更はありません。' };
       if (version) put.expected_version = version;

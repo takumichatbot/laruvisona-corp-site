@@ -4,7 +4,8 @@ import { analyticsModule } from './analytics';
 import { blogModule } from './blog';
 import { contactsModule } from './contacts';
 import { domainModule } from './domain';
+import { seoModule } from './seo';
 import { siteModule } from './site';
 
-export const hpModules = [siteModule, contactsModule, analyticsModule, domainModule, blogModule];
+export const hpModules = [siteModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule];
 export const hpRegistry = createRegistry(hpModules);

@@ -234,21 +234,20 @@ await check('サイトの設定：名前・説明文・届け先・測定 ID・�
   eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
   const basic = block(r.json, 'form', (b) => b.id === 'basic');
   eq(basic.fields.find((f) => f.key === 'name').value, 'さくら珈琲店', '名前');
-  const saved = await press(basic.submit, { values: { name: 'さくら珈琲店 本店', description: '駅前の自家焙煎の珈琲店です。', notifyEmail: 'shop@example.com', gaTrackingId: 'G-ABCD1234', noIndex: true } });
+  const saved = await press(basic.submit, { values: { name: 'さくら珈琲店 本店', description: '駅前の自家焙煎の珈琲店です。', notifyEmail: 'shop@example.com', gaTrackingId: 'G-ABCD1234' } });
   eq(saved.status, 200, `保存 ${saved.text.slice(0, 200)}`);
   const row = (await svc(`/sites?id=eq.${site.id}&select=name,seo_json,settings_json`))[0];
   eq(row.name, 'さくら珈琲店 本店', '名前');
   eq(row.seo_json.description, '駅前の自家焙煎の珈琲店です。', '説明文');
   eq(row.settings_json.notifyEmail, 'shop@example.com', '届け先');
   eq(row.settings_json.gaTrackingId, 'G-ABCD1234', '測定 ID');
-  eq(row.settings_json.noIndex, true, '検索に出さない');
   const bad = await press(basic.submit, { values: { notifyEmail: 'not-mail' } });
   eq(bad.status, 400, '届け先の形');
   assert(bad.json.fields?.notifyEmail, '項目ごとの文');
-  const one = await press(basic.submit, { values: { noIndex: false } });
+  const one = await press(basic.submit, { values: { gaTrackingId: '' } });
   eq(one.status, 200, '1 項目だけ');
   const row2 = (await svc(`/sites?id=eq.${site.id}&select=name,settings_json`))[0];
-  eq(row2.settings_json.noIndex, false, '検索に出さない（戻す）');
+  eq(row2.settings_json.gaTrackingId, '', '測定 ID（消す）');
   eq(row2.settings_json.notifyEmail, 'shop@example.com', '送っていない項目');
   const slug = block(r.json, 'form', (b) => b.id === 'slug');
   const newSlug = `sakura-${RUN}`;
@@ -416,6 +415,35 @@ await check('ブログ：下書き（member）→ 直す → 公開（管理者�
   eq((await svc(`/news_posts?id=eq.${id}&select=id`)).length, 0, '消えていない');
   const free = await screen('hp.blog', { site: otherSite.id }, P.other);
   assert(!actionOf(free.json, 'AI記事生成') && blocksOf(free.json, 'note').some((b) => /AI記事生成は/.test(b.text)), '無料の会社：AI記事生成の代わりに、プランの案内');
+});
+
+await check('SEO設定：ビジネス基本情報を保存（今ある値に重ねる）・検索に出す／出さない・再公開は管理者', async () => {
+  const r = await screen('hp.seo', { site: site.id }, P.member);
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  const form = block(r.json, 'form');
+  const saved = await press(form.submit, { who: P.member, values: { type: 'Restaurant', name: '', description: '駅前の自家焙煎の珈琲店です。朝 7 時から開けています。豆の量り売り・テイクアウトもできます。お子さま連れも歓迎です。', phone: '03-1234-5678', priceRange: '¥¥',
+    place: { postalCode: '150-0041', city: '東京都渋谷区', address: '神南1-2-3', latitude: '', longitude: '' }, openingHours: [{ hours: 'Mo-Fr 07:00-19:00' }], sameAs: [{ url: 'https://www.instagram.com/sakura' }] } });
+  eq(saved.status, 200, `保存 ${saved.text.slice(0, 300)}`);
+  const b = (await svc(`/sites?id=eq.${site.id}&select=settings_json`))[0].settings_json;
+  eq(b.businessInfo.type, 'Restaurant', '業種');
+  eq(b.businessInfo.city, '東京都渋谷区', '市区町村');
+  eq(JSON.stringify(b.businessInfo.openingHours), JSON.stringify(['Mo-Fr 07:00-19:00']), '営業時間');
+  eq(b.notifyEmail, 'shop@example.com', 'ほかの設定は、そのまま');
+  const bad = await press(form.submit, { who: P.member, values: { openingHours: [{ hours: '朝から晩まで' }] } });
+  eq(bad.status, 400, '営業時間の形');
+  assert(bad.json.fields?.['openingHours.0.hours'], '項目ごとの文');
+  const after = await screen('hp.seo', { site: site.id });
+  eq(block(after.json, 'steps').title, '5項目すべて設定済み', '設定の状況');
+  const off = blocksOf(after.json, 'note').find((x) => x.title === '検索結果に出す').action;
+  eq(off.label, '検索に出さない', '切り替えの名前');
+  eq((await press(off)).status, 200, '検索に出さない');
+  eq((await svc(`/sites?id=eq.${site.id}&select=settings_json`))[0].settings_json.noIndex, true, 'noIndex');
+  const on = blocksOf((await screen('hp.seo', { site: site.id })).json, 'note').find((x) => x.title === '検索結果に出す').action;
+  eq(on.label, '検索に出す', '戻す名前');
+  eq((await press(on)).status, 200, '検索に出す');
+  eq((await svc(`/sites?id=eq.${site.id}&select=settings_json`))[0].settings_json.noIndex, false, 'noIndex（戻す）');
+  eq((await api(`/api/app/do/seo.update?site=${site.id}`, { who: P.readonly, method: 'PATCH', body: { values: { phone: '1' } } })).status, 403, '閲覧のみの保存');
+  eq((await api(`/api/app/do/seo.republish?site=${site.id}`, { who: P.member, method: 'POST', body: {} })).status, 403, 'member の再公開');
 });
 
 await check('サイトの複製・削除（管理者）', async () => {

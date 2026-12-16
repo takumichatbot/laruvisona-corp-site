@@ -134,7 +134,7 @@ test('登録：名前で引く。方法の違う操作・知らない名前は�
   assert.equal((await failOf(reg.run('a.save', 'POST', op(env)))).status, 404);
   assert.throws(() => createRegistry([{ screens: { x: async () => ({ screen: 'x', title: 'x', blocks: [] }) } }, { screens: { x: async () => ({ screen: 'x', title: 'x', blocks: [] }) } }]), /重なって/);
   // HP の登録：この版で出す画面と操作
-  for (const name of ['hp.home', 'hp.contacts', 'hp.contact', 'hp.publish', 'hp.site', 'hp.versions', 'hp.share', 'hp.analytics']) assert.ok(hpRegistry.hasScreen(name), name);
+  for (const name of ['hp.home', 'hp.contacts', 'hp.contact', 'hp.publish', 'hp.site', 'hp.versions', 'hp.share', 'hp.analytics', 'hp.domain', 'hp.blog', 'hp.post', 'hp.seo']) assert.ok(hpRegistry.hasScreen(name), name);
   for (const name of ['contacts.update', 'contacts.reply', 'contacts.delete', 'site.publish', 'site.unpublish', 'site.update', 'site.slug', 'site.restore']) assert.ok(hpRegistry.opNames().includes(name), name);
 });
 
@@ -358,7 +358,7 @@ test('サイトの設定：変えた項目だけを保存する。URL は決ま�
   const answer = (c: Call) => (c.method === 'GET' && c.path === `/api/sites/${SITE}` ? ok({ site, content_version: 'c'.repeat(32) }) : c.method === 'PUT' || c.method === 'PATCH' ? ok({ site }) : undefined);
   const sc = await hpRegistry.screen('hp.site', envOf('admin', answer, { site: SITE }).env);
   const basic = block(sc, 'form', (b) => b.id === 'basic')!;
-  assert.deepEqual(basic.fields.map((f) => f.key), ['name', 'description', 'notifyEmail', 'gaTrackingId', 'noIndex']);
+  assert.deepEqual(basic.fields.map((f) => f.key), ['name', 'description', 'notifyEmail', 'gaTrackingId']);
   assert.equal(basic.fields[1].type === 'textarea' && basic.fields[1].value, '駅前の珈琲店');
   assert.deepEqual(allActions(sc).map((a) => a.label), ['このサイトを複製する', 'このサイトを削除する']);
   const member = await hpRegistry.screen('hp.site', envOf('member', answer, { site: SITE }).env);
@@ -368,8 +368,8 @@ test('サイトの設定：変えた項目だけを保存する。URL は決ま�
   assert.ok(block(ro, 'form', (b) => b.id === 'basic')?.fields.every((f) => f.readonly), '閲覧のみの人は、読むだけ');
 
   const a = envOf('admin', answer, { site: SITE });
-  await hpRegistry.run('site.update', 'PUT', op(a.env, { name: ' さくら珈琲店 ', description: '駅前の珈琲店', notifyEmail: 'a@example.com', gaTrackingId: '', noIndex: true }));
-  assert.deepEqual(a.calls.at(-1)?.body, { settings_json_patch: { noIndex: true }, expected_version: 'c'.repeat(32) }, '変わったのは「検索に出さない」だけ');
+  await hpRegistry.run('site.update', 'PUT', op(a.env, { name: ' さくら珈琲店 ', description: '駅前の珈琲店', notifyEmail: 'a@example.com', gaTrackingId: 'G-ABCD1234' }));
+  assert.deepEqual(a.calls.at(-1)?.body, { settings_json_patch: { gaTrackingId: 'G-ABCD1234' }, expected_version: 'c'.repeat(32) }, '変わったのは測定 ID だけ');
   await hpRegistry.run('site.update', 'PUT', op(a.env, { name: '新しい名前', description: '新しい説明' }));
   assert.deepEqual(a.calls.at(-1)?.body, { name: '新しい名前', seo_json: { title: '', description: '新しい説明' }, expected_version: 'c'.repeat(32) });
   const before = a.calls.length;
@@ -432,4 +432,156 @@ test('アクセス：期間の切り替え・前の期間との比べ・90 日�
   assert.deepEqual(bucket([{ date: '2026-12-01', views: 1 }, { date: '2026-12-02', views: 2 }], '7'), { labels: ['12/1', '12/2'], values: [1, 2] });
   const w = bucket(days(15, () => 2), '90');
   assert.deepEqual(w.values, [14, 14, 2]);
+});
+
+test('SEO設定：ビジネス基本情報は、今ある値に重ねて保存する（画面に無い項目も消さない）。営業時間・リンクの形を確かめる', async () => {
+  const site = fullSite({ published: true, settings_json: { noIndex: false, businessInfo: { type: 'Restaurant', name: 'さくら珈琲店', description: '', phone: '03-0000-0000', openingHours: ['Mo-Fr 09:00-18:00'], sameAs: [], extra: 'そのまま' } } });
+  const answer = (c: Call) => (c.method === 'GET' && c.path === `/api/sites/${SITE}` ? ok({ site, content_version: 'd'.repeat(32) }) : c.method === 'PATCH' || c.method === 'POST' ? ok({ site }) : undefined);
+  const sc = await hpRegistry.screen('hp.seo', envOf('member', answer, { site: SITE }).env);
+  const form = block(sc, 'form')!;
+  assert.deepEqual(form.fields.map((f) => f.key), ['type', 'name', 'description', 'ogImage', 'phone', 'priceRange', 'place', 'openingHours', 'sameAs']);
+  assert.equal(form.fields[0].type === 'select' && form.fields[0].value, 'Restaurant');
+  const hours = form.fields.find((f) => f.key === 'openingHours');
+  assert.deepEqual(hours?.type === 'repeat' && hours.value, [{ hours: 'Mo-Fr 09:00-18:00' }]);
+  const checks = block(sc, 'steps')!;
+  assert.equal(checks.title, '3 / 5 項目設定済み');
+  assert.deepEqual(checks.items.filter((i) => !i.done).map((i) => i.title), ['説明文', '住所']);
+  const index = sc.blocks.find((b) => b.type === 'note' && b.title === '検索結果に出す');
+  assert.equal(index?.type === 'note' && index.action?.label, '検索に出さない');
+
+  const a = envOf('member', answer, { site: SITE });
+  const done = await hpRegistry.run('seo.update', 'PATCH', op(a.env, {
+    description: ' 駅前の自家焙煎の珈琲店です。 ', place: { city: '東京都渋谷区', latitude: '35.6581' },
+    openingHours: [{ hours: 'Mo-Fr  09:00-18:00' }, { hours: '' }, { hours: 'Sa,Su 10:00-17:00' }], sameAs: [{ url: 'https://www.instagram.com/sakura' }, { url: ' ' }],
+  }));
+  assert.deepEqual(a.calls.filter((c) => c.method === 'PATCH').at(-1)?.body, { settings_patch: { businessInfo: {
+    type: 'Restaurant', name: 'さくら珈琲店', description: '駅前の自家焙煎の珈琲店です。', phone: '03-0000-0000', openingHours: ['Mo-Fr 09:00-18:00', 'Sa,Su 10:00-17:00'], sameAs: ['https://www.instagram.com/sakura'], extra: 'そのまま',
+    address: '', city: '東京都渋谷区', postalCode: '', priceRange: '¥¥', latitude: '35.6581', longitude: '', ogImage: '',
+  } } });
+  assert.equal(done.message, 'SEO情報を保存しました。次の公開時に反映されます。');
+  assert.ok(done.screen?.blocks.some((b) => b.type === 'note' && /再公開が必要/.test(b.text) && !b.action), '再公開のボタンは、管理者にだけ');
+  const admin = envOf('admin', answer, { site: SITE });
+  const saved = await hpRegistry.run('seo.update', 'PATCH', op(admin.env, { description: '説明' }));
+  const republish = saved.screen?.blocks.flatMap((b) => (b.type === 'note' && b.action ? [b.action] : [])).find((x) => x.label === '再公開する');
+  assert.equal(republish?.path, `/api/app/do/seo.republish?site=${SITE}&version=${'d'.repeat(32)}`);
+  await hpRegistry.run('seo.republish', 'POST', op(admin.env));
+  assert.deepEqual(admin.calls.find((c) => c.method === 'POST')?.body, { expected_version: 'd'.repeat(32) });
+
+  assert.deepEqual((await failOf(hpRegistry.run('seo.update', 'PATCH', op(a.env, { openingHours: [{ hours: '月〜金 9時から' }] })))).extra.fields, { 'openingHours.0.hours': 'Mo-Fr 09:00-18:00 の形で入れてください。' });
+  assert.ok((await failOf(hpRegistry.run('seo.update', 'PATCH', op(a.env, { sameAs: [{ url: 'https://a.example' }, { url: 'instagram.com/x' }] })))).extra.fields?.['sameAs.1.url']);
+  assert.ok((await failOf(hpRegistry.run('seo.update', 'PATCH', op(a.env, { place: { longitude: '東経139度' } })))).extra.fields?.['place.longitude']);
+  assert.ok((await failOf(hpRegistry.run('seo.update', 'PATCH', op(a.env, { description: '  ' })))).extra.fields?.description);
+  assert.ok((await failOf(hpRegistry.run('seo.update', 'PATCH', op(a.env, { type: 'Nothing' })))).extra.fields?.type);
+
+  await hpRegistry.run('seo.indexable', 'POST', op({ ...a.env, params: { site: SITE, to: 'off' } }));
+  assert.deepEqual(a.calls.filter((c) => c.method === 'PATCH').at(-1)?.body, { settings_patch: { noIndex: true } });
+  const ro = await hpRegistry.screen('hp.seo', envOf('readonly', answer, { site: SITE }).env);
+  assert.equal(block(ro, 'form')?.submit, undefined);
+  assert.equal(ro.blocks.find((b) => b.type === 'note' && b.title === '検索結果に出す')?.type === 'note' && ro.blocks.find((b) => b.type === 'note' && b.title === '検索結果に出す')!.type === 'note' && (ro.blocks.find((b) => b.type === 'note' && b.title === '検索結果に出す') as { action?: unknown }).action, undefined);
+});
+
+test('ブログ：一覧の札と操作（管理者だけ）・新規と編集の入力・公開日は、選んだ日のまま保存する', async () => {
+  const P1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const posts = [
+    { id: P1, site_id: SITE, title: '年末年始の営業', content: '短い本文', category: 'お知らせ', image_url: null, published: true, published_at: '2026-12-20T00:00:00.000Z', scheduled_at: null, created_at: '2026-12-10T00:00:00Z', updated_at: '2026-12-11T00:00:00Z' },
+    { id: C2, site_id: SITE, title: '下書きの記事', content: 'あ'.repeat(400), category: null, image_url: null, published: false, published_at: '2026-12-16T20:00:00.000Z', scheduled_at: null, created_at: '2026-12-16T20:00:00Z', updated_at: null },
+  ];
+  const answer = (c: Call) => {
+    if (c.method === 'GET' && c.path === `/api/sites/${SITE}/posts?all=true`) return ok({ posts });
+    if (c.method === 'GET' && c.path.startsWith('/api/posts/')) { const p = posts.find((x) => c.path.endsWith(x.id)); return p ? ok({ post: p }) : no(404, { error: 'Not found' }); }
+    if (c.method === 'POST' && c.path === `/api/sites/${SITE}/posts`) return ok({ post: { id: P1, published: false } });
+    if (c.method === 'PATCH' || c.method === 'DELETE') return ok({ post: { published: (c.body as { published?: boolean } | undefined)?.published ?? false } });
+    return undefined;
+  };
+  const sc = await hpRegistry.screen('hp.blog', envOf('admin', answer, { site: SITE }).env);
+  assert.deepEqual(allActions(sc).map((x) => x.label), ['新規投稿', 'AI記事生成']);
+  const list = block(sc, 'list')!;
+  assert.deepEqual(list.items.map((r) => [r.title, r.sub, r.badge?.text]), [['年末年始の営業', 'お知らせ・2026/12/20・本文 4 字', '公開中'], ['下書きの記事', '2026/12/16', '未公開']]);
+  assert.deepEqual(list.items[0].actions?.map((x) => x.label), ['未公開に戻す', '削除']);
+  assert.deepEqual(list.items[1].actions?.map((x) => x.label), ['公開する', '削除']);
+  const member = await hpRegistry.screen('hp.blog', envOf('member', answer, { site: SITE }, { plan: 'hp', subscription_status: 'active' }).env);
+  assert.deepEqual(allActions(member).map((x) => x.label), ['新規投稿', 'プランを見る'], 'AI記事生成の無いプランには、案内を出す');
+  assert.equal(block(member, 'list')?.items[0].actions, undefined, '公開の切り替え・削除は管理者だけ');
+  assert.deepEqual(allActions(await hpRegistry.screen('hp.blog', envOf('readonly', answer, { site: SITE }).env)), [], '閲覧のみの人には、押せるものを出さない');
+  assert.deepEqual(block(await hpRegistry.screen('hp.blog', envOf('admin', answer, { site: SITE, status: 'draft' }).env), 'list')?.items.map((r) => r.id), [C2]);
+
+  const blank = await hpRegistry.screen('hp.post', envOf('member', answer, { site: SITE, id: 'new' }).env);
+  const fields = block(blank, 'form')!.fields;
+  assert.deepEqual(fields.map((f) => f.key), ['title', 'category', 'published_at', 'content', 'image_url', 'published']);
+  assert.equal(fields[2].type === 'date' && fields[2].value, '2026-12-17', 'はじめの公開日は、日本のきょう');
+  assert.equal(fields[5].readonly, true, 'member は、公開するを変えられない');
+  assert.equal(block(blank, 'form')?.submit?.path, `/api/app/do/blog.create?site=${SITE}`);
+  const edit = await hpRegistry.screen('hp.post', envOf('member', answer, { site: SITE, id: P1 }).env);
+  assert.equal(block(edit, 'form')?.submit, undefined, '公開中の記事は、member には読むだけ');
+  const mine = await hpRegistry.screen('hp.post', envOf('member', answer, { site: SITE, id: C2 }).env);
+  assert.equal(block(mine, 'form')?.submit?.method, 'PATCH');
+  assert.equal(block(mine, 'form')?.fields[2].type === 'date' && block(mine, 'form')!.fields[2].type === 'date' && (block(mine, 'form')!.fields[2] as { value?: string }).value, '2026-12-16', '保存してある日時の日付の部分');
+  assert.equal((await failOf(hpRegistry.screen('hp.post', envOf('admin', answer, { site: SITE2, id: P1 }).env))).status, 404, '別のサイトの記事');
+
+  const a = envOf('admin', answer, { site: SITE, id: C2 });
+  const made = await hpRegistry.run('blog.create', 'POST', op(a.env, { title: ' 新しい記事 ', category: 'お知らせ', published_at: '2026-12-24', content: '', image_url: null, published: false }));
+  assert.deepEqual(a.calls.at(-1)?.body, { title: '新しい記事', content: null, category: 'お知らせ', image_url: null, published_at: '2026-12-24', published: false });
+  assert.deepEqual(made.open, { screen: 'hp.post', params: { site: SITE, id: P1 } });
+  assert.ok((await failOf(hpRegistry.run('blog.create', 'POST', op(a.env, { content: 'x' })))).extra.fields?.title, 'タイトルは必ず');
+  await hpRegistry.run('blog.update', 'PATCH', op(a.env, { content: '直した本文' }));
+  assert.deepEqual(a.calls.at(-1)?.body, { content: '直した本文' }, '送られた項目だけ');
+  assert.ok((await failOf(hpRegistry.run('blog.update', 'PATCH', op(a.env, { published_at: '12/24' })))).extra.fields?.published_at);
+  const pub = await hpRegistry.run('blog.publish', 'POST', op({ ...a.env, params: { site: SITE, id: C2, to: 'published' } }));
+  assert.deepEqual(a.calls.at(-1)?.body, { published: true, published_at: '2026-12-17' }, '公開するときは、公開日を日本のきょうにする');
+  assert.match(pub.message ?? '', /公開しました/);
+  const refused = envOf('member', (c) => (c.method === 'PATCH' ? no(403, { error: 'この操作は、会社の管理者だけができます', code: 'perm_admin_required' }) : answer(c)), { site: SITE, id: C2, to: 'published' });
+  assert.equal((await failOf(hpRegistry.run('blog.publish', 'POST', op(refused.env)))).status, 403);
+  const limit = envOf('admin', (c) => (c.path === '/api/ai/blog-generate' ? no(429, { error: '今月のAIブログ生成上限（20件）に達しました。来月1日にリセットされます。', upgradeRequired: true }) : answer(c)), { site: SITE });
+  const f = await failOf(hpRegistry.run('blog.generate', 'POST', op(limit.env, { keyword: ' 渋谷 カフェ ' })));
+  assert.equal(f.status, 429);
+  assert.deepEqual(limit.calls.at(-1)?.body, { siteId: SITE, save: true, keyword: '渋谷 カフェ' });
+});
+
+test('独自ドメイン：状態ごとの知らせと押せるもの。DNS のレコードは、名前と値を別々にコピーできる形で出す', async () => {
+  const rec = [
+    { purpose: '所有の確認', type: 'TXT', name: '_laruhp-challenge.www.example.jp', value: 'laruhp-site-verification=abc', note: 'このレコードは接続後も残してください。' },
+    { purpose: '配信先', group: 'delivery', type: 'CNAME', name: 'www.example.jp', value: 'laruhp.onrender.com', recommended: true },
+    { purpose: '配信先', group: 'delivery', type: 'A', name: 'www.example.jp', value: '216.24.57.1', recommended: false },
+  ];
+  const domains = [
+    { host: 'www.example.jp', status: 'pending_ownership', label: '所有確認待ち', next: 'TXTレコードを追加してから「確認する」を押してください。', isPrimary: false, canBePrimary: false, forwardsTo: null, lastError: 'TXT が見つかりません', lastCheckedAt: '2026-12-17T01:00:00Z', records: rec },
+    { host: 'shop.example.jp', status: 'connected', label: '接続確認済み', next: 'このドメインでアクセスできます。', isPrimary: true, canBePrimary: false, forwardsTo: null, lastError: null, lastCheckedAt: null, records: rec },
+    { host: 'old.example.jp', status: 'connected', label: '接続確認済み', next: '', isPrimary: false, canBePrimary: true, forwardsTo: 'shop.example.jp', lastError: null, lastCheckedAt: null, records: rec },
+    { host: 'gone.example.jp', status: 'release_pending', label: '解除待ち', next: '配信は停止しました。', isPrimary: false, canBePrimary: false, forwardsTo: null, lastError: null, lastCheckedAt: null, records: [] },
+  ];
+  const answer = (c: Call) => (c.method === 'GET' && c.path === `/api/sites/${SITE2}/domain` ? ok({ liveDomain: 'shop.example.jp', domains, notes: ['DNSの反映には数分〜最大48時間かかることがあります。'] }) : undefined);
+  const sc = await hpRegistry.screen('hp.domain', envOf('admin', answer, { site: SITE2 }).env);
+  assert.equal(block(sc, 'kv')?.rows[0].value, 'shop.example.jp');
+  const copies = sc.blocks.filter((b) => b.type === 'copy');
+  assert.equal(copies.length, 6, '手順が要るドメイン（1 つ）の、3 つのレコードの名前と値');
+  assert.deepEqual(copies.slice(0, 2).map((b) => b.type === 'copy' && [b.label, b.text]), [['名前', '_laruhp-challenge.www.example.jp'], ['値', 'laruhp-site-verification=abc']]);
+  assert.match(copies[2].title ?? '', /配信先（種類: CNAME）← こちらの可能性が高い/);
+  assert.match(copies[4].title ?? '', /どちらか一方でかまいません/);
+  const groups = sc.blocks.filter((b) => b.type === 'buttons').map((b) => (b.type === 'buttons' ? b.items.map((x) => x.label) : []));
+  assert.deepEqual(groups, [['確認する', '解除'], ['確認する', '解除'], ['確認する', '主な公開URLにする', '解除'], ['解除を再試行']]);
+  assert.ok(sc.blocks.some((b) => b.type === 'note' && b.tone === 'ok' && /このドメインでサイトを公開しています/.test(b.text)));
+  assert.ok(sc.blocks.some((b) => b.type === 'note' && /shop.example.jp に自動で切り替わります/.test(b.text)));
+  assert.ok(sc.blocks.some((b) => b.type === 'note' && /前回の確認: TXT が見つかりません/.test(b.text)));
+  assert.ok(block(sc, 'form', (b) => b.id === 'add')?.submit);
+  assert.ok(!JSON.stringify(sc).includes('muumuu') && !JSON.stringify(sc).includes('onamae.com'), 'ドメインを買う所へのリンクは置かない');
+
+  const member = await hpRegistry.screen('hp.domain', envOf('member', answer, { site: SITE2 }).env);
+  assert.deepEqual(member.blocks.filter((b) => b.type === 'buttons' || b.type === 'form'), []);
+  const free = await hpRegistry.screen('hp.domain', envOf('admin', answer, { site: SITE2 }, null).env);
+  assert.equal(block(free, 'form'), undefined);
+  assert.deepEqual(allActions(free).find((x) => x.label === 'プランを見る')?.open, { plans: 'hp' });
+
+  const a = envOf('admin', (c) => (c.method === 'PUT' ? ok({ ok: true, host: 'new.example.jp' }) : c.method === 'POST' ? ok({ host: 'www.example.jp', status: 'connected', label: '接続確認済み', next: 'このドメインでアクセスできます。', switched: true }) : c.method === 'DELETE' ? ok({ ok: true, released: false, message: null }) : answer(c)), { site: SITE2, host: 'WWW.Example.jp' });
+  const added = await hpRegistry.run('domain.add', 'PUT', op(a.env, { customDomain: ' https://New.example.jp/path ' }));
+  assert.deepEqual(a.calls.find((c) => c.method === 'PUT')?.body, { customDomain: 'New.example.jp' }, '貼り付けた URL から、ドメインだけを取り出す（確かめは、今ある API）');
+  assert.ok(added.screen?.blocks.some((b) => b.type === 'note' && /new.example.jp を追加しました/.test(b.text)));
+  const verified = await hpRegistry.run('domain.verify', 'POST', op(a.env));
+  assert.deepEqual(a.calls.find((c) => c.method === 'POST')?.body, { host: 'www.example.jp' });
+  assert.ok(verified.screen?.blocks.some((b) => b.type === 'note' && /独自ドメインでの公開に切り替えました/.test(b.text)));
+  const released = await hpRegistry.run('domain.release', 'DELETE', op(a.env));
+  assert.equal(a.calls.find((c) => c.method === 'DELETE')?.path, `/api/sites/${SITE2}/domain?host=www.example.jp`);
+  assert.ok(released.screen?.blocks.some((b) => b.type === 'note' && /外部側の解除が残っています/.test(b.text)));
+  assert.equal((await failOf(hpRegistry.run('domain.verify', 'POST', op({ ...a.env, params: { site: SITE2, host: 'not a host' } })))).status, 400);
+  const taken = envOf('admin', (c) => (c.method === 'PUT' ? no(409, { error: 'このドメインは、すでに使われています' }) : answer(c)), { site: SITE2 });
+  assert.deepEqual((await failOf(hpRegistry.run('domain.add', 'PUT', op(taken.env, { customDomain: 'x.example.jp' })))).extra.fields, { customDomain: 'このドメインは、すでに使われています' });
 });
