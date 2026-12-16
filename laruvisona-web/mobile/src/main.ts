@@ -453,11 +453,13 @@ type HomeData = { contacts: Contact[] | null; calls: HomeSvc<Reception> | null; 
 async function homeService<T>(svc: LaruSvc, services: CompanyServices | null, load: (cid: string) => Promise<DataResult<Listing<T>>>): Promise<HomeSvc<T>> {
   const cid = usesLaru() ? laruAuth.companyNow() : null;
   if (!cid) return { state: 'unknown' };
-  if (services && !inUse(planOf(services, svc))) return { state: 'none' };
+  // ご契約前は呼ばない。審査用の会社（sample_company）は、契約が無くても口が見本を返すので、呼ぶ
+  if (services && !inUse(planOf(services, svc)) && !services.sample_company) return { state: 'none' };
   if (recentlyMissing(cid, svc)) return { state: 'unknown' };   // 口が無かった会社は、しばらく呼ばない（タブを開けば確かめ直す）
   const r = await load(cid);
   noteAvailability(cid, svc, r);
-  return r.ok ? { state: 'ok', list: r.value } : { state: 'unknown' };
+  if (r.ok) return { state: 'ok', list: r.value };
+  return services && !inUse(planOf(services, svc)) ? { state: 'none' } : { state: 'unknown' };   // 見本が出なかった審査用の会社は「ご契約前」
 }
 
 async function homeScreen(o: { quiet?: boolean } = {}) {
@@ -573,9 +575,10 @@ function summaryCard(d: HomeData): HTMLElement {
   const unread = (d.contacts ?? []).filter((c) => c.read === false).length;
   const callToday = d.calls?.state === 'ok' ? d.calls.list.items.filter((x) => sameDay(x.at)) : null;
   const chatToday = d.chats?.state === 'ok' ? d.chats.list.items.filter((x) => sameDay(x.at)) : null;
+  const anySample = [d.calls, d.chats, d.seo].some((x) => x?.state === 'ok' && x.list.sample);
   return h('section', { class: 'card summary', 'aria-label': '今日のまとめ', 'data-testid': 'home-summary' },
     h('div', { class: 'card-head' },
-      h('h2', { class: 'card-title', text: '今日のまとめ' }),
+      h('div', { class: 'card-title-row' }, h('h2', { class: 'card-title', text: '今日のまとめ' }), anySample ? sampleTag() : null),
       h('span', { class: 'updated' }, h('span', { class: 'live-dot', 'aria-hidden': 'true' }), `${hm(new Date().toISOString())} 更新`)),
     h('div', { class: 'timeline', 'aria-hidden': 'true' },
       h('span', { class: 'tl-label', text: '電話' }), track('call', callToday ? callToday.map((x) => x.at) : null, hint(d.calls)),
@@ -716,8 +719,12 @@ const inApp = (path: string) => `${CONFIG.larubotBase}${path}`;
 const honor = (name: string) => (/(様|さま|さん|御中|殿)$/.test(name) ? name : `${name} 様`);
 const md = (iso: string | null) => { if (!iso) return ''; const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : `${d.getMonth() + 1}/${d.getDate()}`; };
 const shown = (n: number | undefined) => (n === undefined ? '—' : String(n));
-const CHANNEL: Record<string, string> = { web: 'Web', site: 'Web', widget: 'Web', line: 'LINE', instagram: 'Instagram', messenger: 'Messenger', app: 'アプリ' };
-const channelLabel = (c: string | null) => (c ? CHANNEL[c.toLowerCase()] ?? c : '');
+// 種類：web・line・other。あとから増えることがある（知らない値は「その他」）
+const CHANNEL: Record<string, string> = { web: 'Web', line: 'LINE', other: 'その他' };
+const channelLabel = (c: string | null) => (c ? CHANNEL[c.toLowerCase()] ?? 'その他' : '');
+/** 見本（審査用の会社で、本物のデータが無いときに larubot が返す作り物）の印 */
+const sampleTag = () => h('span', { class: 'tag', 'data-testid': 'sample-tag', text: '見本' });
+const sampleLine = () => h('p', { class: 'sample-line', 'data-testid': 'sample-line' }, sampleTag(), '見本を表示しています（実在しない名前・番号です）。');
 /** かけられる形の番号だけ（数字と先頭の +。非通知などは null） */
 function dialable(n: string | null): string | null {
   const digits = (n ?? '').replace(/[^\d+]/g, '');
@@ -760,27 +767,29 @@ function moreRow<T>(t: Ticket, list: HTMLElement, first: string | null, load: (b
   return h('div', { class: 'more' }, btn, status);
 }
 /** 会話の記録（電話）・チャットの発言。お客さまは左、AI・担当者は右 */
-function talk(lines: Array<{ side: 'them' | 'us'; who: string; text: string; at?: string | null }>): HTMLElement {
+function talk(lines: Array<{ side: 'them' | 'us'; who: string; text: string; at?: string | null; image?: string | null }>): HTMLElement {
   const box = h('div', { class: 'talk', 'data-testid': 'talk' });
   let last = '';
   for (const l of lines) {
     if (l.who !== last) box.append(h('span', { class: `talk-who ${l.side}`, text: l.at ? `${l.who}・${hm(l.at)}` : l.who }));
     last = l.who;
     box.append(h('p', { class: `talk-line ${l.side}`, text: l.text }));
+    // 画像：larubot に預かっている画像だけ（https・1 時間だけ有効な URL。開くたびに読み直す・端末には残さない）
+    if (l.image) box.append(h('img', { class: `talk-image ${l.side}`, src: l.image, alt: '送られた画像', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }));
   }
   return box;
 }
 
 /** タブの下：設定（LARU CALL）と、この会社の今のプラン */
-function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | null): HTMLElement {
+function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | null, before = false): HTMLElement {
   const sv = SERVICES[svc];
   const sp = planOf(services, svc);
   const call = svc === 'call' ? services?.call ?? null : null;
   const title = svc === 'call' ? '設定とご契約' : 'ご契約';
   return h('section', { class: 'section', 'aria-label': title, 'data-testid': 'svc-footer' },
     h('h2', { class: 'section-title', text: title }),
-    svc === 'call' ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-setup', onClick: () => void openCallSetup(cid) }, 'LARU CALL の設定') : null,
-    svc === 'call' ? h('p', { class: 'hint', text: '電話番号・受付の内容・受付のオンとオフを設定します（larubot.tokyo の画面が開きます。はじめての時は、LARU アカウントでログインします）。' }) : null,
+    svc === 'call' && !before ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-setup', onClick: () => void openCallSetup(cid) }, 'LARU CALL の設定') : null,
+    svc === 'call' && !before ? h('p', { class: 'hint', text: '電話番号・受付の内容・受付のオンとオフを設定します（larubot.tokyo の画面が開きます。はじめての時は、LARU アカウントでログインします）。' }) : null,
     // チャット・SEO の設定の画面は、larubot が「ある」と答えたときだけ入口を出す（plans の in_app_screens に "setup"）
     svc !== 'call' && hasSetupScreen(sp) ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-setup', onClick: () => void openSetup(svc, cid) }, `${sv.product} の設定`) : null,
     svc !== 'call' && hasSetupScreen(sp) ? h('p', { class: 'hint', text: 'larubot.tokyo の画面が開きます（はじめての時は、LARU アカウントでログインします）。' }) : null,
@@ -814,6 +823,14 @@ async function openSetup(svc: LaruSvc, cid: string) {
 const openCallSetup = (cid: string) => openSetup('call', cid);
 const hasSetupScreen = (sp: ServicePlan | null) => Array.isArray(sp?.in_app_screens) && sp.in_app_screens.includes('setup');
 
+/** ご契約前の知らせと、プランの画面への入口（審査用の会社で、見本の一覧の上に出す） */
+function beforeNote(svc: LaruSvc): HTMLElement {
+  const sv = SERVICES[svc];
+  return h('div', { class: 'note info', 'data-testid': 'svc-before' },
+    `この会社では、まだ ${sv.product} を使っていません。プランは、このアプリの中で申し込めます。`,
+    h('button', { type: 'button', class: 'primary', 'data-testid': 'svc-plans-top', onClick: () => void plansScreen(TAB_SERVICE[svc]) }, `${sv.product} のプランを見る`));
+}
+
 /** ご契約前の会社：紹介と、プランの画面への入口（LARU CALL は、AI の電話受付のお試しも） */
 function serviceBefore(svc: LaruSvc) {
   const sv = SERVICES[svc];
@@ -841,19 +858,23 @@ function serviceFail(svc: LaruSvc, fail: DataFail, cid: string | null, services:
  * 出せないとき（ご契約前・見られない・読めない）は、そのわけの画面を出して null を返す
  */
 async function openService<T>(svc: LaruSvc, t: Ticket, quiet: boolean, retry: () => unknown, load: (cid: string) => Promise<DataResult<Listing<T>>>):
-  Promise<{ cid: string; services: CompanyServices | null; list: Listing<T> } | null> {
+  Promise<{ cid: string; services: CompanyServices | null; list: Listing<T>; before: boolean } | null> {
   const sv = SERVICES[svc];
   if (!quiet) page({ title: sv.product, eyebrow: sv.label, tab: svc }, note('読み込んでいます…'));
   const cid = laruAuth.companyNow();
   if (!cid) { serviceFail(svc, NO_COMPANY, null, null, retry); return null; }
   const services = await companyServices();
   if (!live(t)) return null;
-  if (services && !inUse(planOf(services, svc))) { serviceBefore(svc); return null; }
+  // ご契約前：ふつうは紹介を出す。審査用の会社（sample_company）は、契約が無くても口が見本を返すので、呼ぶ
+  const before = !!services && !inUse(planOf(services, svc));
+  if (before && !services?.sample_company) { serviceBefore(svc); return null; }
   const r = await load(cid);
   if (!live(t)) return null;
   noteAvailability(cid, svc, r);
-  if (r.ok) return { cid, services, list: r.value };
-  if (r.relogin) loginScreen(SESSION_OVER); else serviceFail(svc, r, cid, services, retry);
+  if (r.ok) return { cid, services, list: r.value, before };
+  if (r.relogin) loginScreen(SESSION_OVER);
+  else if (before && r.reason !== 'error') serviceBefore(svc);   // 見本が出なかった：ご契約前の紹介へ
+  else serviceFail(svc, r, cid, services, retry);
   return null;
 }
 
@@ -899,7 +920,13 @@ function receptionItem(r: Reception, t: Ticket, reloadList: () => unknown): HTML
     h('span', { class: 'item-main' },
       h('span', { class: 'item-title', text: r.title || 'お電話の受付' }),
       h('span', { class: 'item-meta', text: [who, when(r.at)].filter(Boolean).join('・') })),
-    r.handled ? icon('chevron', 18) : h('span', { class: 'pill-solid', text: r.callback ? '折り返し' : '未対応' }));
+    r.handled ? icon('chevron', 18) : receptionPill(r));
+}
+/** 受付の札：対応中（だれかが受け持っている）＝うすい塗り・未対応＝塗り（折り返しが要るものは「折り返し」）・完了と対応不要＝線だけ */
+function receptionPill(r: Reception): HTMLElement {
+  if (r.status === 'taken') return h('span', { class: 'pill-soft', text: r.statusLabel || '対応中' });
+  if (r.handled) return h('span', { class: 'pill-quiet', text: r.statusLabel || '対応済み' });
+  return h('span', { class: 'pill-solid', text: r.callback ? '折り返し' : r.statusLabel || '未対応' });
 }
 
 async function callScreen(o: { state?: ListState; quiet?: boolean } = {}) {
@@ -910,22 +937,24 @@ async function callScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   const reload = (q: boolean, next: ListState = state) => callScreen({ state: next, quiet: q });
   const got = await openService('call', t, quiet, () => reload(false), (cid) => laruData.receptions(cid, { state }));
   if (!got) return;
-  const { cid, services, list } = got;
+  const { cid, services, list, before } = got;
   const call = services?.call ?? null;
   const row = (r: Reception) => receptionItem(r, t, () => reload(false));
   const rows = h('ul', { class: 'items', 'data-testid': 'receptions' }, ...list.items.map((r) => h('li', {}, row(r))));
   const whole = state === 'all' && !list.next;   // 一覧が全部そろっているときだけ、数えて補う
   page({ title: 'LARU CALL', eyebrow: '電話', tab: 'call', refresh: () => reload(true), keep: quiet,
-    pill: h('button', { type: 'button', class: 'pill-button', 'data-testid': 'call-setup-top', onClick: () => void openCallSetup(cid) }, '設定') },
+    pill: before ? tag('ご契約前', 'muted') : h('button', { type: 'button', class: 'pill-button', 'data-testid': 'call-setup-top', onClick: () => void openCallSetup(cid) }, '設定') },
+    before ? beforeNote('call') : null,
     call?.limit === 'reached' ? callStatusNote(call, 'tab') : null,
-    callSetupNote(call),
+    before ? null : callSetupNote(call),
+    list.sample ? sampleLine() : null,
     statRow(
       ['今日の受付', shown(list.counts.today ?? (whole ? list.items.filter((x) => sameDay(x.at)).length : undefined))],
       ['未対応', shown(list.counts.open ?? (whole ? list.items.filter((x) => !x.handled).length : undefined))]),
     filterBar('受付のしぼり込み', [['all', 'すべて'], ['open', '未対応']], state, (v) => { rows.classList.add('dim'); void reload(true, v as ListState); }),
-    list.items.length ? rows : h('p', { class: 'empty-line', 'data-testid': 'receptions-empty', text: state === 'open' ? '未対応の受付はありません。' : '受付はまだありません。お電話があると、ここに並びます。' }),
-    moreRow(t, rows, list.next, (before) => laruData.receptions(cid, { state, before }), row),
-    serviceFooter('call', cid, services));
+    list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'receptions-empty', text: state === 'open' ? '未対応の受付はありません。' : '受付はまだありません。お電話があると、ここに並びます。' }),
+    moreRow(t, rows, list.next, (cursor) => laruData.receptions(cid, { state, before: cursor }), row),
+    serviceFooter('call', cid, services, before));
 }
 
 async function receptionScreen(id: string, back: Back) {
@@ -942,7 +971,9 @@ async function receptionScreen(id: string, back: Back) {
   if (!r.ok) return detailFail(r, frame, again);
   const render = (d: ReceptionDetail, message = '') => {
     const who = d.callerName ? honor(d.callerName) : d.callerNumber ? null : '番号の通知なし';
-    const dial = dialable(d.callerNumber);
+    // かける先：折り返し先の番号（中身では、そのままの番号が入る）。マスクした番号・番号なしのときは、ボタンを出さない
+    const number = dialable(d.callbackNumber) ? d.callbackNumber : d.callerNumber;
+    const dial = dialable(number);
     const status = h('p', { class: 'note info', role: 'status', 'data-testid': 'reception-note', text: message, hidden: !message || undefined });
     const toggle = d.canHandle ? h('button', { type: 'button', class: d.handled ? 'secondary' : 'primary', 'data-testid': 'reception-handle',
       onClick: async (ev: Event) => {
@@ -962,7 +993,7 @@ async function receptionScreen(id: string, back: Back) {
     const done = [d.handledBy, when(d.handledAt)].filter(Boolean).join('・');
     frame(
       h('div', { class: 'detail-head', 'data-testid': 'reception' },
-        h('div', { class: 'detail-pills' }, d.handled ? h('span', { class: 'pill-quiet', text: '対応済み' }) : h('span', { class: 'pill-solid', text: d.callback ? '折り返し' : '未対応' })),
+        h('div', { class: 'detail-pills' }, receptionPill(d), d.sample ? sampleTag() : null),
         h('h2', { class: 'detail-title', text: d.title || 'お電話の受付' }),
         h('p', { class: 'detail-meta', text: [who, when(d.at), talkTime(d.durationSec)].filter(Boolean).join('・') })),
       status,
@@ -976,9 +1007,10 @@ async function receptionScreen(id: string, back: Back) {
         h('summary', { text: '会話の記録' }),
         talk(d.transcript.map((m) => ({ side: m.who === 'caller' ? 'them' as const : 'us' as const, who: m.who === 'caller' ? 'お客さま' : m.who === 'ai' ? 'AI' : '担当者', text: m.text })))) : null,
       h('div', { class: 'detail-actions' },
-        dial ? h('button', { type: 'button', class: 'secondary with-icon', 'data-testid': 'reception-call', onClick: () => { location.href = `tel:${dial}`; } }, icon('call', 18), `${d.callerNumber} に電話をかける`) : null,
+        dial ? h('button', { type: 'button', class: 'secondary with-icon', 'data-testid': 'reception-call', onClick: () => { location.href = `tel:${dial}`; } }, icon('call', 18), `${number} に電話をかける`) : null,
         toggle),
-      d.handled && done ? h('p', { class: 'hint', 'data-testid': 'reception-done', text: `対応済み：${done}` }) : null);
+      d.status === 'taken' && d.handledBy ? h('p', { class: 'hint', 'data-testid': 'reception-taken', text: `対応中：${d.handledBy}` }) : null,
+      d.handled && done ? h('p', { class: 'hint', 'data-testid': 'reception-done', text: `${d.statusLabel || '対応済み'}：${done}` }) : null);
   };
   render(r.value);
 }
@@ -986,12 +1018,9 @@ async function receptionScreen(id: string, back: Back) {
 /* ── チャット（LARUbot）：会話の一覧・中身（返信は、larubot が「できる」と答えた会話だけ） ── */
 function conversationItem(c: Conversation, t: Ticket, reloadList: () => unknown): HTMLElement {
   const meta = [c.visitorName ? honor(c.visitorName) : null, channelLabel(c.channel), when(c.at)].filter(Boolean).join('・');
-  return h('button', { type: 'button', class: `item two svc-chat${c.open || c.unread ? ' unread' : ''}`, 'data-testid': 'conversation-row', 'data-id': c.id,
-    onClick: (ev: Event) => {
-      const el = ev.currentTarget as HTMLElement;
-      enter(t, (back) => conversationScreen(c.id, back), reloadList);
-      if (!c.open) el.classList.remove('unread');   // 開いた会話は、戻ったときに「読んだ」形にしておく（担当者待ちの印はそのまま）
-    } },
+  // 目立たせるのは「担当者待ち」だけ。未読（unread）は、アプリで読んでも既読にならないので（larubot の決まり）、印に使わない
+  return h('button', { type: 'button', class: `item two svc-chat${c.open ? ' unread' : ''}`, 'data-testid': 'conversation-row', 'data-id': c.id,
+    onClick: () => enter(t, (back) => conversationScreen(c.id, back), reloadList) },
     serviceChip('chat'),
     h('span', { class: 'item-main' },
       h('span', { class: 'item-title', text: c.preview || 'チャットの会話' }),
@@ -1007,18 +1036,20 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   const reload = (q: boolean, next: ListState = state) => chatScreen({ state: next, quiet: q });
   const got = await openService('chat', t, quiet, () => reload(false), (cid) => laruData.conversations(cid, { state }));
   if (!got) return;
-  const { cid, services, list } = got;
+  const { cid, services, list, before } = got;
   const row = (c: Conversation) => conversationItem(c, t, () => reload(false));
   const rows = h('ul', { class: 'items', 'data-testid': 'conversations' }, ...list.items.map((c) => h('li', {}, row(c))));
   const whole = state === 'all' && !list.next;
-  page({ title: 'LARUbot', eyebrow: 'チャット', tab: 'chat', refresh: () => reload(true), keep: quiet },
+  page({ title: 'LARUbot', eyebrow: 'チャット', tab: 'chat', refresh: () => reload(true), keep: quiet, pill: before ? tag('ご契約前', 'muted') : null },
+    before ? beforeNote('chat') : null,
+    list.sample ? sampleLine() : null,
     statRow(
       ['今日の会話', shown(list.counts.today ?? (whole ? list.items.filter((x) => sameDay(x.at)).length : undefined))],
       ['担当者待ち', shown(list.counts.open ?? (whole ? list.items.filter((x) => x.open).length : undefined))]),
     filterBar('会話のしぼり込み', [['all', 'すべて'], ['open', '担当者待ち']], state, (v) => { rows.classList.add('dim'); void reload(true, v as ListState); }),
-    list.items.length ? rows : h('p', { class: 'empty-line', 'data-testid': 'conversations-empty', text: state === 'open' ? '担当者待ちの会話はありません。' : '会話はまだありません。お客さまがチャットで話しかけると、ここに並びます。' }),
-    moreRow(t, rows, list.next, (before) => laruData.conversations(cid, { state, before }), row),
-    serviceFooter('chat', cid, services));
+    list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'conversations-empty', text: state === 'open' ? '担当者待ちの会話はありません。' : '会話はまだありません。お客さまがチャットで話しかけると、ここに並びます。' }),
+    moreRow(t, rows, list.next, (cursor) => laruData.conversations(cid, { state, before: cursor }), row),
+    serviceFooter('chat', cid, services, before));
 }
 
 async function conversationScreen(id: string, back: Back) {
@@ -1056,11 +1087,11 @@ async function conversationScreen(id: string, back: Back) {
     }
     frame(
       h('div', { class: 'detail-head', 'data-testid': 'conversation' },
-        h('div', { class: 'detail-pills' }, d.open ? h('span', { class: 'pill-solid', text: '担当者待ち' }) : h('span', { class: 'pill-quiet', text: staffed ? '担当者が回答' : 'AIが回答' })),
+        h('div', { class: 'detail-pills' }, d.open ? h('span', { class: 'pill-solid', text: '担当者待ち' }) : h('span', { class: 'pill-quiet', text: staffed ? '担当者が回答' : 'AIが回答' }), d.sample ? sampleTag() : null),
         h('h2', { class: 'detail-title', text: d.visitorName ? honor(d.visitorName) : 'お客さま' }),
         h('p', { class: 'detail-meta', text: [channelLabel(d.channel), d.startedAt ? `${when(d.startedAt)} から` : when(d.at)].filter(Boolean).join('・') })),
       d.messages.length
-        ? talk(d.messages.map((m) => ({ side: m.who === 'visitor' ? 'them' as const : 'us' as const, who: m.who === 'visitor' ? 'お客さま' : m.who === 'ai' ? 'AI' : '担当者', text: m.text, at: m.at })))
+        ? talk(d.messages.map((m) => ({ side: m.who === 'visitor' ? 'them' as const : 'us' as const, who: m.who === 'visitor' ? 'お客さま' : m.who === 'ai' ? 'AI' : m.by ? `担当者（${m.by}）` : '担当者', text: m.text, at: m.at, image: m.image })))
         : h('p', { class: 'empty-line', text: 'この会話には、まだ発言がありません。' }),
       reply,
       !d.canReply && d.open ? note('担当者の対応を待っている会話です。返信は、larubot.tokyo の管理画面から行えます。', 'info', 'chat-reply-note') : null);
@@ -1070,10 +1101,12 @@ async function conversationScreen(id: string, back: Back) {
 }
 
 /* ── SEO（LARU SEO）：記事の一覧・中身（公開は、larubot が「できる」と答えた記事だけ） ── */
+/** 記事の日付。larubot は公開した時刻を持っていないので（いつも null）、そのときは最後に変えた日・作った日を「更新」として出す */
 function articleWhen(a: Article): string {
-  if (a.status === 'published') return a.publishedAt ? `${md(a.publishedAt)} 公開` : '';
-  if (a.status === 'scheduled') return a.scheduledAt ? `${md(a.scheduledAt)} 公開の予定` : '';
-  return a.updatedAt ? `${md(a.updatedAt)} 更新` : '';
+  if (a.status === 'published' && a.publishedAt) return `${md(a.publishedAt)} 公開`;
+  if (a.status === 'scheduled' && a.scheduledAt) return `${md(a.scheduledAt)} 公開の予定`;
+  const changed = a.updatedAt ?? a.createdAt;
+  return changed ? `${md(changed)} 更新` : '';
 }
 function articlePill(a: Article): HTMLElement {
   if (a.status === 'published') return h('span', { class: 'pill-solid', text: '公開済み' });
@@ -1101,18 +1134,25 @@ async function seoScreen(o: { status?: ArticleFilter; quiet?: boolean } = {}) {
   const reload = (q: boolean, next: ArticleFilter = status) => seoScreen({ status: next, quiet: q });
   const got = await openService('seo', t, quiet, () => reload(false), (cid) => laruData.articles(cid, { status }));
   if (!got) return;
-  const { cid, services, list } = got;
+  const { cid, services, list, before } = got;
   const row = (a: Article) => articleItem(a, t, () => reload(false));
   const rows = h('ul', { class: 'items', 'data-testid': 'articles' }, ...list.items.map((a) => h('li', {}, row(a))));
   const whole = status === 'all' && !list.next;
   const countOf = (s: ArticleStatus) => shown(list.counts[s] ?? (whole ? list.items.filter((x) => x.status === s).length : undefined));
-  page({ title: 'LARU SEO', eyebrow: 'SEO', tab: 'seo', refresh: () => reload(true), keep: quiet },
-    statRow(['公開済み', countOf('published')], ['公開の予定', countOf('scheduled')], ['下書き', countOf('draft')]),
+  // 「公開の予定」は、いまの larubot には無い（いつも 0 件）。予定のある会社にだけ、数としぼり込みを出す
+  const planned = (list.counts.scheduled ?? 0) > 0 || status === 'scheduled' || list.items.some((x) => x.status === 'scheduled');
+  page({ title: 'LARU SEO', eyebrow: 'SEO', tab: 'seo', refresh: () => reload(true), keep: quiet, pill: before ? tag('ご契約前', 'muted') : null },
+    before ? beforeNote('seo') : null,
+    list.sample ? sampleLine() : null,
+    planned
+      ? statRow(['公開済み', countOf('published')], ['公開の予定', countOf('scheduled')], ['下書き', countOf('draft')])
+      : statRow(['公開済み', countOf('published')], ['下書き', countOf('draft')]),
     list.counts.this_month !== undefined ? h('p', { class: 'hint', 'data-testid': 'seo-month', text: `今月つくった記事：${list.counts.this_month} 本` }) : null,
-    filterBar('記事のしぼり込み', [['all', 'すべて'], ['published', '公開済み'], ['scheduled', '予定'], ['draft', '下書き']], status, (v) => { rows.classList.add('dim'); void reload(true, v as ArticleFilter); }),
-    list.items.length ? rows : h('p', { class: 'empty-line', 'data-testid': 'articles-empty', text: ARTICLES_EMPTY[status] }),
-    moreRow(t, rows, list.next, (before) => laruData.articles(cid, { status, before }), row),
-    serviceFooter('seo', cid, services));
+    filterBar('記事のしぼり込み', planned ? [['all', 'すべて'], ['published', '公開済み'], ['scheduled', '予定'], ['draft', '下書き']] : [['all', 'すべて'], ['published', '公開済み'], ['draft', '下書き']],
+      status, (v) => { rows.classList.add('dim'); void reload(true, v as ArticleFilter); }),
+    list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'articles-empty', text: ARTICLES_EMPTY[status] }),
+    moreRow(t, rows, list.next, (cursor) => laruData.articles(cid, { status, before: cursor }), row),
+    serviceFooter('seo', cid, services, before));
 }
 
 async function articleScreen(id: string, back: Back) {
@@ -1143,7 +1183,7 @@ async function articleScreen(id: string, back: Back) {
       } }, 'この記事を公開する') : null;
     frame(
       h('div', { class: 'detail-head', 'data-testid': 'article' },
-        h('div', { class: 'detail-pills' }, articlePill(d)),
+        h('div', { class: 'detail-pills' }, articlePill(d), d.sample ? sampleTag() : null),
         h('h2', { class: 'detail-title', text: d.title }),
         h('p', { class: 'detail-meta', text: [d.keyword ? `キーワード：${d.keyword}` : '', articleWhen(d)].filter(Boolean).join('・') })),
       status,
@@ -1857,13 +1897,16 @@ function laruPlanName(service: ServiceKey, plan: string | null | undefined): str
 /** この会社の、そのサービスの今の契約（larubot の答えから） */
 function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan): HTMLElement | null {
   if (!sp.plan && !sp.source) return null;
-  const name = laruPlanName(service, sp.plan);
-  const src = sp.source ? LB_SOURCE[sp.source] ?? '' : '';
   const ends = sp.store?.period_end ? `・${ymd(sp.store.period_end)}まで` : '';
-  const notes: string[] = [`この会社の ${product}：${name || '—'}${src ? `（${src}${ends}）` : ''}`];
+  // LARU HP のプランに含む分：プランの名前は LARU HP のもの（ここでは出さない）。無料は「無料プラン」だけ。名前の無い個別のご契約は、元だけ
+  const name = sp.source === 'laru_hp' ? '' : laruPlanName(service, sp.plan);
+  const src = sp.plan === 'free' ? '' : sp.source ? LB_SOURCE[sp.source] ?? '' : '';
+  const what = name && src ? `${name}（${src}${ends}）` : name || src || '—';
+  const notes: string[] = [`この会社の ${product}：${what}`];
   if (sp.manage === 'web') notes.push('このプランはアプリからは変更できません。');
-  if (sp.limit === 'reached' && service !== 'call') notes.push(LIMIT_REACHED);
-  return note(notes.join(' '), sp.limit === 'reached' ? 'warn' : 'info', 'plans-current');
+  const reached = sp.limit === 'reached' && service !== 'call';   // LARU CALL の上限は、別の知らせ（callStatusNote）で出す
+  if (reached) notes.push(LIMIT_REACHED);
+  return note(notes.join(' '), reached ? 'warn' : 'info', 'plans-current');
 }
 /** LARU CALL の受付の残り（アプリの契約のときだけ larubot が出す）。where：プランの画面か、電話のタブか（増やし方の言い方だけが違う） */
 function callStatusNote(c: CallPlan, where: 'plans' | 'tab' = 'plans'): HTMLElement | null {

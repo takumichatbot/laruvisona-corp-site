@@ -2,7 +2,10 @@
   larubot.tokyo から読む、電話（LARU CALL）・チャット（LARUbot）・SEO（LARU SEO）の中身。2026-12-17
   決まりだけを持つ（通信は外から渡す。src/laru-auth.ts の laruAuth.request を渡す。試験は見本を渡す）。
 
-  ・口の形は「LARU HP 側から larubot.tokyo 側へのお願い（2026-12-17）」の案。larubot 側の返事で変わった所は、ここの読み取りだけを直す
+  ・口の形は、larubot.tokyo 側の 21 回目の返事（出荷 330・2026-12-17）。答えの例は tests/fixtures/larubot-app-data-examples-20261217.json。
+    形が変わったら、ここの読み取りだけを直す（別の名前も読めるようにしてあるのは、口ができる前の案の名残り）
+  ・続きがあるかは next だけで見る（items が少ない・空でも、next があれば続きがある）。next は中身を読まずに before へ入れる
+  ・sample＝見本（審査用の会社で、本物のデータが無いときに larubot が返す作り物）。画面に「見本」と出す
   ・名前・電話番号・会話の本文は、アプリが larubot から直接読むだけ（HP のサーバーは通さない・端末に残さない）
   ・「口がまだ無い（404）」「その会社・その人は使えない（403）」「読めなかった（通信・その他）」を分けて返す。
     画面は、紹介・わけ・やり直しを出し分ける（口が出る前のアプリでも壊れない）
@@ -19,29 +22,44 @@ export type LaruRequest = (method: 'GET' | 'POST', path: string, json?: Record<s
  */
 export type DataFail = { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string; relogin?: true };
 export type DataResult<T> = { ok: true; value: T } | DataFail;
-export type Listing<T> = { items: T[]; next: string | null; counts: Record<string, number> };
+export type Listing<T> = { items: T[]; next: string | null; counts: Record<string, number>; sample: boolean };
 
+/** larubot の対応の状態：open＝未対応・taken＝対応中（だれかが受け持っている）・done＝完了・none＝対応不要 */
+export type ReceptionStatus = 'open' | 'taken' | 'done' | 'none';
 export type Reception = {
-  id: string; at: string | null; callerName: string | null; callerNumber: string | null;
-  title: string | null; callback: boolean; handled: boolean; durationSec: number | null;
+  id: string; at: string | null; callerName: string | null;
+  /** 一覧ではマスクした形（090-****-0001）。中身では、見せてよいとき、そのままの番号 */
+  callerNumber: string | null;
+  title: string | null;
+  /** 人の対応（折り返しなど）がまだ要るか */
+  callback: boolean;
+  /** 完了・対応不要のとき true */
+  handled: boolean; durationSec: number | null;
+  /** 無い答えのときは null（handled・callback から見る） */
+  status: ReceptionStatus | null; statusLabel: string | null; callbackLabel: string | null;
+  handledBy: string | null; handledAt: string | null;
 };
 export type ReceptionDetail = Reception & {
   summary: string; fields: Array<{ label: string; value: string }>;
   transcript: Array<{ who: 'caller' | 'ai' | 'staff'; text: string }> | null;
-  handledBy: string | null; handledAt: string | null; canHandle: boolean;
+  /** 折り返し先の番号（そのまま）。無ければ null */
+  callbackNumber: string | null;
+  canHandle: boolean; sample: boolean;
 };
 export type Conversation = {
   id: string; at: string | null; startedAt: string | null; channel: string | null;
   visitorName: string | null; preview: string | null; open: boolean; unread: boolean;
 };
-export type ChatMessage = { who: 'visitor' | 'ai' | 'staff'; text: string; at: string | null };
-export type ConversationDetail = Conversation & { messages: ChatMessage[]; canReply: boolean };
+/** by＝担当者の表示名（付くことがある）。image＝larubot に預かっている画像の URL（1 時間だけ有効。保存しない） */
+export type ChatMessage = { who: 'visitor' | 'ai' | 'staff'; text: string; at: string | null; by: string | null; image: string | null };
+export type ConversationDetail = Conversation & { messages: ChatMessage[]; canReply: boolean; sample: boolean };
 export type ArticleStatus = 'draft' | 'scheduled' | 'published';
 export type Article = {
   id: string; title: string; status: ArticleStatus; keyword: string | null;
-  updatedAt: string | null; publishedAt: string | null; scheduledAt: string | null; url: string | null;
+  /** larubot は、公開した時刻・公開の予定を持っていない（publishedAt・scheduledAt はいつも null）。日付は updatedAt か createdAt で出す */
+  createdAt: string | null; updatedAt: string | null; publishedAt: string | null; scheduledAt: string | null; url: string | null;
 };
-export type ArticleDetail = Article & { description: string; bodyHtml: string; canPublish: boolean };
+export type ArticleDetail = Article & { description: string; bodyHtml: string; canPublish: boolean; sample: boolean };
 
 /* ── 読み取り（形が違うものは捨てる） ── */
 type Obj = Record<string, unknown>;
@@ -70,9 +88,12 @@ const httpsUrl = (v: unknown): string | null => {
   try { const u = new URL(s); return u.protocol === 'https:' ? u.toString() : null; } catch { return null; }
 };
 
+/** ID は文字として扱う（電話と SEO は数字・チャットは c_ で始まる 140 文字ほど・見本は sample- で始まる） */
+const ID_MAX = 300;
+const RECEPTION_STATUS: Record<string, ReceptionStatus> = { open: 'open', taken: 'taken', done: 'done', none: 'none' };
 export function parseReception(v: unknown): Reception | null {
   const o = obj(v);
-  const id = o ? str(o.id, 100) : null;
+  const id = o ? str(o.id, ID_MAX) : null;
   if (!o || !id) return null;
   return {
     id,
@@ -83,6 +104,11 @@ export function parseReception(v: unknown): Reception | null {
     callback: first(o, 'callback', 'needs_callback', 'needs_followup') === true,
     handled: first(o, 'handled', 'done') === true,
     durationSec: count(o.duration_sec),
+    status: RECEPTION_STATUS[String(o.status ?? '').toLowerCase()] ?? null,
+    statusLabel: str(o.status_label, 20),
+    callbackLabel: str(o.callback_label, 60),
+    handledBy: str(o.handled_by, 80),
+    handledAt: iso(o.handled_at),
   };
 }
 
@@ -109,15 +135,15 @@ export function parseReceptionDetail(v: unknown): ReceptionDetail | null {
     summary: str(o.summary, 3000) ?? '',
     fields,
     transcript: transcript && transcript.length ? transcript : null,
-    handledBy: str(o.handled_by, 80),
-    handledAt: iso(o.handled_at),
+    callbackNumber: str(o.callback_number, 40),
     canHandle: o.can_handle === true,
+    sample: o.sample === true,
   };
 }
 
 export function parseConversation(v: unknown): Conversation | null {
   const o = obj(v);
-  const id = o ? str(o.id, 100) : null;
+  const id = o ? str(o.id, ID_MAX) : null;
   if (!o || !id) return null;
   return {
     id,
@@ -139,21 +165,22 @@ export function parseConversationDetail(v: unknown): ConversationDetail | null {
   const messages = (Array.isArray(o.messages) ? o.messages : []).flatMap((m) => {
     const x = obj(m);
     const text = x ? str(x.text, 4000) : null;
-    return x && text ? [{ who: SPEAKER[String(x.who ?? '').toLowerCase()] ?? 'visitor', text, at: iso(x.at) }] : [];
+    return x && text ? [{ who: SPEAKER[String(x.who ?? '').toLowerCase()] ?? 'visitor', text, at: iso(x.at), by: str(x.by, 60), image: httpsUrl(x.image) }] : [];
   }).slice(-500);
-  return { ...base, messages, canReply: o.can_reply === true };
+  return { ...base, messages, canReply: o.can_reply === true, sample: o.sample === true };
 }
 
 const STATUS: Record<string, ArticleStatus> = { draft: 'draft', scheduled: 'scheduled', published: 'published', wp_synced: 'published' };
 export function parseArticle(v: unknown): Article | null {
   const o = obj(v);
-  const id = o ? str(o.id, 100) : null;
+  const id = o ? str(o.id, ID_MAX) : null;
   const title = o ? str(o.title, 200) : null;
   if (!o || !id || !title) return null;
   return {
     id, title,
     status: STATUS[String(o.status ?? '').toLowerCase()] ?? 'draft',
     keyword: str(first(o, 'keyword', 'target_keyword'), 120),
+    createdAt: iso(o.created_at),
     updatedAt: iso(o.updated_at),
     publishedAt: iso(o.published_at),
     scheduledAt: iso(o.scheduled_at),
@@ -169,6 +196,7 @@ export function parseArticleDetail(v: unknown): ArticleDetail | null {
     description: str(first(o, 'description', 'meta_description'), 600) ?? '',
     bodyHtml: typeof o.body_html === 'string' ? o.body_html.slice(0, 400_000) : '',
     canPublish: o.can_publish === true,
+    sample: o.sample === true,
   };
 }
 
@@ -179,8 +207,9 @@ function parseListing<T>(d: Obj, one: (v: unknown) => T | null): Listing<T> | nu
   if (c) for (const [k, v] of Object.entries(c)) { const n = count(v); if (n !== null && /^[a-z_]{1,30}$/.test(k)) counts[k] = n; }
   return {
     items: d.items.flatMap((x) => { const v = one(x); return v ? [v] : []; }).slice(0, 100),
-    next: str(d.next, 500),
+    next: str(d.next, 2000),
     counts,
+    sample: d.sample === true,
   };
 }
 

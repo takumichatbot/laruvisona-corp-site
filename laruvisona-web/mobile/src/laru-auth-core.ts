@@ -35,7 +35,11 @@ export type CallPlan = ServicePlan & {
   calls?: { included: number; used: number; credits: number; left: number; period_end?: string } | null;
   options?: Record<string, ServicePlan & { label?: string; minutes?: { included: number; used: number; left: number; period_end?: string } | null }> | null;
 };
-export type CompanyServices = { bot?: ServicePlan | null; seo?: ServicePlan | null; call?: CallPlan | null };
+export type CompanyServices = {
+  bot?: ServicePlan | null; seo?: ServicePlan | null; call?: CallPlan | null;
+  /** 審査用の会社（試しの会社の印）。契約が無くても、電話・SEO の口が見本を返す（larubot の 21 回目の返事の 9-2） */
+  sample_company?: boolean;
+};
 /** 削除の前に見せるもの（8 回目の 1-4）。deletes・leaves・timingText は larubot が決めた、そのまま出せる文 */
 export type DeletionPreview = {
   owned: { cid: string; name: string }[];
@@ -249,7 +253,7 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
     async companyPlans(cid: string): Promise<CompanyServices> {
       const r = await deps.http('GET', `/api/v1/companies/${encodeURIComponent(cid)}/plans`, { bearer: await bearer() });
       if (r.status !== 200 || !r.data || typeof r.data.services !== 'object' || r.data.services === null) throw errorOf(r, 'server_error');
-      return r.data.services as CompanyServices;
+      return { ...(r.data.services as CompanyServices), sample_company: r.data.sample_company === true };
     },
     request,
     /**

@@ -1,0 +1,796 @@
+{
+  "_about": {
+    "what": "larubot の「アプリが読む口」（出荷 330）の答えの例。審査用の会社（試しの会社の印が付いている・契約なし・本物のデータなし）で呼んだときの答え。",
+    "how": "larubot の検査の環境で、本番と同じコードに、審査用の会社と同じ印の会社を作って呼んだもの（本番の利用者の札は larubot 側でも作れないため）。見本は口が決まった中身を返すので、本番の審査用の会社でも同じ形・同じ中身になる。",
+    "notes": [
+      "cid は {cid} に置き換えてある。",
+      "時刻（at・started_at・created_at・updated_at・handled_at）は、呼んだ時刻から数えた値（呼ぶたびに変わる）。",
+      "項目の並びは決まっていない（名前で読む）。",
+      "どの答えにも Cache-Control: no-store が付く。",
+      "C1b は limit=1 でも、見本は 4 件ぜんぶ返る（出荷 330 の時点。あとで limit のとおりに直す）。"
+    ]
+  },
+  "P_plans": {
+    "request": "GET /api/v1/companies/{cid}/plans",
+    "status": 200,
+    "body": {
+      "cid": "{cid}",
+      "sample_company": true,
+      "services": {
+        "bot": {
+          "limit": "ok",
+          "manage": "none",
+          "plan": "free",
+          "source": "free"
+        },
+        "call": {
+          "in_app": true,
+          "limit": "ok",
+          "manage": "none",
+          "plan": null,
+          "setup": null,
+          "source": null
+        },
+        "seo": {
+          "limit": "ok",
+          "manage": "none",
+          "plan": null,
+          "source": null
+        }
+      }
+    }
+  },
+  "A1_call_receptions": {
+    "request": "GET /api/v1/companies/{cid}/call/receptions?limit=30&state=all",
+    "status": 200,
+    "body": {
+      "cid": "{cid}",
+      "counts": {
+        "open": 2,
+        "today": 2
+      },
+      "items": [
+        {
+          "at": "2026-12-16T17:30:25Z",
+          "callback": true,
+          "callback_label": "折り返し希望",
+          "caller_name": "見本 太郎 様",
+          "caller_number": "090-****-0001",
+          "duration_sec": 95,
+          "handled": false,
+          "handled_at": null,
+          "handled_by": null,
+          "id": "sample-1",
+          "status": "open",
+          "status_label": "未対応",
+          "title": "外壁の塗り替えの見積もりのご依頼"
+        },
+        {
+          "at": "2026-12-16T15:05:25Z",
+          "callback": false,
+          "callback_label": "不要",
+          "caller_name": "見本 花子 様",
+          "caller_number": "080-****-0002",
+          "duration_sec": 42,
+          "handled": true,
+          "handled_at": null,
+          "handled_by": null,
+          "id": "sample-2",
+          "status": "none",
+          "status_label": "対応不要",
+          "title": "営業時間の確認"
+        },
+        {
+          "at": "2026-12-15T17:05:25Z",
+          "callback": true,
+          "callback_label": "折り返し希望",
+          "caller_name": null,
+          "caller_number": "03-****-0003",
+          "duration_sec": 71,
+          "handled": false,
+          "handled_at": null,
+          "handled_by": null,
+          "id": "sample-3",
+          "status": "open",
+          "status_label": "未対応",
+          "title": "資料の送付のご希望"
+        },
+        {
+          "at": "2026-12-14T16:05:25Z",
+          "callback": false,
+          "callback_label": "折り返し希望",
+          "caller_name": "見本 次郎 様",
+          "caller_number": "070-****-0004",
+          "duration_sec": 120,
+          "handled": true,
+          "handled_at": "2026-12-14T16:25:25Z",
+          "handled_by": "見本の担当者",
+          "id": "sample-4",
+          "status": "done",
+          "status_label": "完了",
+          "title": "ご予約の変更のご相談"
+        }
+      ],
+      "next": null,
+      "sample": true
+    }
+  },
+  "A1b_call_receptions_open": {
+    "request": "GET /api/v1/companies/{cid}/call/receptions?limit=30&state=open",
+    "status": 200,
+    "body": {
+      "cid": "{cid}",
+      "counts": {
+        "open": 2,
+        "today": 2
+      },
+      "items": [
+        {
+          "at": "2026-12-16T17:30:25Z",
+          "callback": true,
+          "callback_label": "折り返し希望",
+          "caller_name": "見本 太郎 様",
+          "caller_number": "090-****-0001",
+          "duration_sec": 95,
+          "handled": false,
+          "handled_at": null,
+          "handled_by": null,
+          "id": "sample-1",
+          "status": "open",
+          "status_label": "未対応",
+          "title": "外壁の塗り替えの見積もりのご依頼"
+        },
+        {
+          "at": "2026-12-15T17:05:25Z",
+          "callback": true,
+          "callback_label": "折り返し希望",
+          "caller_name": null,
+          "caller_number": "03-****-0003",
+          "duration_sec": 71,
+          "handled": false,
+          "handled_at": null,
+          "handled_by": null,
+          "id": "sample-3",
+          "status": "open",
+          "status_label": "未対応",
+          "title": "資料の送付のご希望"
+        }
+      ],
+      "next": null,
+      "sample": true
+    }
+  },
+  "A2_call_reception_sample-1": {
+    "request": "GET /api/v1/companies/{cid}/call/receptions/sample-1",
+    "status": 200,
+    "body": {
+      "at": "2026-12-16T17:30:25Z",
+      "callback": true,
+      "callback_label": "折り返し希望",
+      "callback_number": null,
+      "caller_name": "見本 太郎 様",
+      "caller_number": "090-****-0001",
+      "can_handle": true,
+      "cid": "{cid}",
+      "duration_sec": 95,
+      "fields": [
+        {
+          "label": "ご用件",
+          "value": "外壁の塗り替えの見積もり"
+        },
+        {
+          "label": "折り返しのご希望",
+          "value": "折り返し希望（平日の午後）"
+        },
+        {
+          "label": "折り返し先",
+          "value": "090-****-0001"
+        },
+        {
+          "label": "誰から",
+          "value": "見本 太郎 様"
+        }
+      ],
+      "handled": false,
+      "handled_at": null,
+      "handled_by": null,
+      "id": "sample-1",
+      "sample": true,
+      "status": "open",
+      "status_label": "未対応",
+      "summary": "見本 太郎 様からのお電話です。外壁の塗り替えの見積もりのご依頼。築 15 年・2 階建て。今週中の折り返しをご希望です。",
+      "title": "外壁の塗り替えの見積もりのご依頼",
+      "transcript": [
+        {
+          "text": "お電話ありがとうございます。見本工務店です。",
+          "who": "ai"
+        },
+        {
+          "text": "外壁の塗り替えの見積もりをお願いしたいのですが。",
+          "who": "caller"
+        },
+        {
+          "text": "かしこまりました。担当者から折り返しご連絡します。ご都合のよい時間はございますか。",
+          "who": "ai"
+        },
+        {
+          "text": "平日の午後でお願いします。",
+          "who": "caller"
+        }
+      ]
+    }
+  },
+  "A2b_call_reception_sample-2": {
+    "request": "GET /api/v1/companies/{cid}/call/receptions/sample-2",
+    "status": 200,
+    "body": {
+      "at": "2026-12-16T15:05:25Z",
+      "callback": false,
+      "callback_label": "不要",
+      "callback_number": null,
+      "caller_name": "見本 花子 様",
+      "caller_number": "080-****-0002",
+      "can_handle": false,
+      "cid": "{cid}",
+      "duration_sec": 42,
+      "fields": [
+        {
+          "label": "ご用件",
+          "value": "土曜日の営業時間の確認"
+        },
+        {
+          "label": "折り返しのご希望",
+          "value": "不要（通話の中で回答済み）"
+        },
+        {
+          "label": "誰から",
+          "value": "見本 花子 様"
+        }
+      ],
+      "handled": true,
+      "handled_at": null,
+      "handled_by": null,
+      "id": "sample-2",
+      "sample": true,
+      "status": "none",
+      "status_label": "対応不要",
+      "summary": "見本 花子 様からのお電話です。土曜日の営業時間のお問い合わせ。AI が登録内容からお答えしました。",
+      "title": "営業時間の確認",
+      "transcript": [
+        {
+          "text": "土曜日は何時までやっていますか。",
+          "who": "caller"
+        },
+        {
+          "text": "土曜日は 10 時から 17 時まで営業しております。",
+          "who": "ai"
+        }
+      ]
+    }
+  },
+  "A3_call_reception_handled_true": {
+    "request": "POST /api/v1/companies/{cid}/call/receptions/sample-1/handled",
+    "request_body": {
+      "handled": true
+    },
+    "status": 200,
+    "body": {
+      "at": "2026-12-16T17:30:25Z",
+      "callback": false,
+      "callback_label": "折り返し希望",
+      "callback_number": null,
+      "caller_name": "見本 太郎 様",
+      "caller_number": "090-****-0001",
+      "can_handle": true,
+      "cid": "{cid}",
+      "duration_sec": 95,
+      "fields": [
+        {
+          "label": "ご用件",
+          "value": "外壁の塗り替えの見積もり"
+        },
+        {
+          "label": "折り返しのご希望",
+          "value": "折り返し希望（平日の午後）"
+        },
+        {
+          "label": "折り返し先",
+          "value": "090-****-0001"
+        },
+        {
+          "label": "誰から",
+          "value": "見本 太郎 様"
+        }
+      ],
+      "handled": true,
+      "handled_at": "2026-12-16T17:50:25Z",
+      "handled_by": "見本の担当者",
+      "id": "sample-1",
+      "sample": true,
+      "status": "done",
+      "status_label": "完了",
+      "summary": "見本 太郎 様からのお電話です。外壁の塗り替えの見積もりのご依頼。築 15 年・2 階建て。今週中の折り返しをご希望です。",
+      "title": "外壁の塗り替えの見積もりのご依頼",
+      "transcript": [
+        {
+          "text": "お電話ありがとうございます。見本工務店です。",
+          "who": "ai"
+        },
+        {
+          "text": "外壁の塗り替えの見積もりをお願いしたいのですが。",
+          "who": "caller"
+        },
+        {
+          "text": "かしこまりました。担当者から折り返しご連絡します。ご都合のよい時間はございますか。",
+          "who": "ai"
+        },
+        {
+          "text": "平日の午後でお願いします。",
+          "who": "caller"
+        }
+      ]
+    }
+  },
+  "A3b_call_reception_handled_false": {
+    "request": "POST /api/v1/companies/{cid}/call/receptions/sample-1/handled",
+    "request_body": {
+      "handled": false
+    },
+    "status": 200,
+    "body": {
+      "at": "2026-12-16T17:30:25Z",
+      "callback": true,
+      "callback_label": "折り返し希望",
+      "callback_number": null,
+      "caller_name": "見本 太郎 様",
+      "caller_number": "090-****-0001",
+      "can_handle": true,
+      "cid": "{cid}",
+      "duration_sec": 95,
+      "fields": [
+        {
+          "label": "ご用件",
+          "value": "外壁の塗り替えの見積もり"
+        },
+        {
+          "label": "折り返しのご希望",
+          "value": "折り返し希望（平日の午後）"
+        },
+        {
+          "label": "折り返し先",
+          "value": "090-****-0001"
+        },
+        {
+          "label": "誰から",
+          "value": "見本 太郎 様"
+        }
+      ],
+      "handled": false,
+      "handled_at": null,
+      "handled_by": null,
+      "id": "sample-1",
+      "sample": true,
+      "status": "open",
+      "status_label": "未対応",
+      "summary": "見本 太郎 様からのお電話です。外壁の塗り替えの見積もりのご依頼。築 15 年・2 階建て。今週中の折り返しをご希望です。",
+      "title": "外壁の塗り替えの見積もりのご依頼",
+      "transcript": [
+        {
+          "text": "お電話ありがとうございます。見本工務店です。",
+          "who": "ai"
+        },
+        {
+          "text": "外壁の塗り替えの見積もりをお願いしたいのですが。",
+          "who": "caller"
+        },
+        {
+          "text": "かしこまりました。担当者から折り返しご連絡します。ご都合のよい時間はございますか。",
+          "who": "ai"
+        },
+        {
+          "text": "平日の午後でお願いします。",
+          "who": "caller"
+        }
+      ]
+    }
+  },
+  "A3c_call_reception_handled_conflict": {
+    "request": "POST /api/v1/companies/{cid}/call/receptions/sample-2/handled",
+    "request_body": {
+      "handled": true
+    },
+    "status": 409,
+    "body": {
+      "error": "conflict",
+      "error_description": "この受付は、対応の記録が要らない受付です。"
+    }
+  },
+  "B1_chat_conversations": {
+    "request": "GET /api/v1/companies/{cid}/chat/conversations?limit=30&state=all",
+    "status": 200,
+    "body": {
+      "cid": "{cid}",
+      "counts": {
+        "open": 1,
+        "today": 2
+      },
+      "items": [
+        {
+          "at": "2026-12-16T17:53:25Z",
+          "channel": "web",
+          "id": "sample-c1",
+          "open": true,
+          "preview": "土曜日に見学はできますか？",
+          "started_at": "2026-12-16T17:47:25Z",
+          "unread": true,
+          "visitor_name": null
+        },
+        {
+          "at": "2026-12-16T16:30:25Z",
+          "channel": "web",
+          "id": "sample-c2",
+          "open": false,
+          "preview": "料金を教えてください",
+          "started_at": "2026-12-16T16:24:25Z",
+          "unread": false,
+          "visitor_name": "見本 花子"
+        },
+        {
+          "at": "2026-12-16T11:25:25Z",
+          "channel": "line",
+          "id": "sample-c3",
+          "open": false,
+          "preview": "駐車場はありますか",
+          "started_at": "2026-12-16T11:19:25Z",
+          "unread": false,
+          "visitor_name": null
+        },
+        {
+          "at": "2026-12-14T17:45:25Z",
+          "channel": "web",
+          "id": "sample-c4",
+          "open": false,
+          "preview": "予約の変更をしたいです",
+          "started_at": "2026-12-14T17:39:25Z",
+          "unread": false,
+          "visitor_name": null
+        }
+      ],
+      "next": null,
+      "sample": true
+    }
+  },
+  "B1b_chat_conversations_open": {
+    "request": "GET /api/v1/companies/{cid}/chat/conversations?limit=30&state=open",
+    "status": 200,
+    "body": {
+      "cid": "{cid}",
+      "counts": {
+        "open": 1,
+        "today": 2
+      },
+      "items": [
+        {
+          "at": "2026-12-16T17:53:25Z",
+          "channel": "web",
+          "id": "sample-c1",
+          "open": true,
+          "preview": "土曜日に見学はできますか？",
+          "started_at": "2026-12-16T17:47:25Z",
+          "unread": true,
+          "visitor_name": null
+        }
+      ],
+      "next": null,
+      "sample": true
+    }
+  },
+  "B2_chat_conversation_sample-c1": {
+    "request": "GET /api/v1/companies/{cid}/chat/conversations/sample-c1",
+    "status": 200,
+    "body": {
+      "at": "2026-12-16T17:53:25Z",
+      "can_reply": false,
+      "channel": "web",
+      "cid": "{cid}",
+      "id": "sample-c1",
+      "messages": [
+        {
+          "at": "2026-12-16T17:47:25Z",
+          "text": "土曜日に見学はできますか？",
+          "who": "visitor"
+        },
+        {
+          "at": "2026-12-16T17:48:25Z",
+          "text": "はい、土曜日は 10 時から 17 時まで見学いただけます。ご希望の時間はございますか。",
+          "who": "ai"
+        },
+        {
+          "at": "2026-12-16T17:49:25Z",
+          "text": "担当の方と直接お話ししたいです。",
+          "who": "visitor"
+        },
+        {
+          "at": "2026-12-16T17:50:25Z",
+          "text": "担当者におつなぎします。少々お待ちください。",
+          "who": "ai"
+        }
+      ],
+      "open": true,
+      "preview": "土曜日に見学はできますか？",
+      "sample": true,
+      "started_at": "2026-12-16T17:47:25Z",
+      "unread": true,
+      "visitor_name": null
+    }
+  },
+  "B2b_chat_conversation_sample-c4": {
+    "request": "GET /api/v1/companies/{cid}/chat/conversations/sample-c4",
+    "status": 200,
+    "body": {
+      "at": "2026-12-14T17:45:25Z",
+      "can_reply": false,
+      "channel": "web",
+      "cid": "{cid}",
+      "id": "sample-c4",
+      "messages": [
+        {
+          "at": "2026-12-14T17:39:25Z",
+          "text": "予約の変更をしたいです",
+          "who": "visitor"
+        },
+        {
+          "at": "2026-12-14T17:40:25Z",
+          "text": "担当者におつなぎします。",
+          "who": "ai"
+        },
+        {
+          "at": "2026-12-14T17:41:25Z",
+          "text": "担当の見本です。ご希望の日時をお知らせください。",
+          "who": "staff"
+        },
+        {
+          "at": "2026-12-14T17:42:25Z",
+          "text": "来週の火曜日の午後でお願いします。",
+          "who": "visitor"
+        },
+        {
+          "at": "2026-12-14T17:43:25Z",
+          "text": "承知しました。火曜日の 14 時で変更しました。",
+          "who": "staff"
+        }
+      ],
+      "open": false,
+      "preview": "予約の変更をしたいです",
+      "sample": true,
+      "started_at": "2026-12-14T17:39:25Z",
+      "unread": false,
+      "visitor_name": null
+    }
+  },
+  "C1_seo_articles": {
+    "request": "GET /api/v1/companies/{cid}/seo/articles?limit=30&status=all",
+    "status": 200,
+    "body": {
+      "cid": "{cid}",
+      "counts": {
+        "draft": 2,
+        "published": 2,
+        "scheduled": 0,
+        "this_month": 4
+      },
+      "items": [
+        {
+          "created_at": "2026-12-13T22:25:25Z",
+          "id": "sample-a1",
+          "keyword": "外壁塗装 時期",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "published",
+          "title": "外壁塗装の時期の見分け方（見本）",
+          "updated_at": "2026-12-13T23:25:25Z",
+          "url": null
+        },
+        {
+          "created_at": "2026-12-10T11:05:25Z",
+          "id": "sample-a2",
+          "keyword": "屋根 点検",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "published",
+          "title": "屋根の点検でよくある質問（見本）",
+          "updated_at": "2026-12-10T12:05:25Z",
+          "url": null
+        },
+        {
+          "created_at": "2026-12-16T07:05:25Z",
+          "id": "sample-a3",
+          "keyword": "雨どい 掃除",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "draft",
+          "title": "雨どいの掃除の手順（見本）",
+          "updated_at": "2026-12-16T08:05:25Z",
+          "url": null
+        },
+        {
+          "created_at": "2026-12-16T13:45:25Z",
+          "id": "sample-a4",
+          "keyword": "結露 対策",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "draft",
+          "title": "冬の結露の対策（見本）",
+          "updated_at": "2026-12-16T14:45:25Z",
+          "url": null
+        }
+      ],
+      "next": null,
+      "sample": true
+    }
+  },
+  "C1b_seo_articles_limit1": {
+    "request": "GET /api/v1/companies/{cid}/seo/articles?limit=1&status=all",
+    "status": 200,
+    "body": {
+      "cid": "{cid}",
+      "counts": {
+        "draft": 2,
+        "published": 2,
+        "scheduled": 0,
+        "this_month": 4
+      },
+      "items": [
+        {
+          "created_at": "2026-12-13T22:25:25Z",
+          "id": "sample-a1",
+          "keyword": "外壁塗装 時期",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "published",
+          "title": "外壁塗装の時期の見分け方（見本）",
+          "updated_at": "2026-12-13T23:25:25Z",
+          "url": null
+        },
+        {
+          "created_at": "2026-12-10T11:05:25Z",
+          "id": "sample-a2",
+          "keyword": "屋根 点検",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "published",
+          "title": "屋根の点検でよくある質問（見本）",
+          "updated_at": "2026-12-10T12:05:25Z",
+          "url": null
+        },
+        {
+          "created_at": "2026-12-16T07:05:25Z",
+          "id": "sample-a3",
+          "keyword": "雨どい 掃除",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "draft",
+          "title": "雨どいの掃除の手順（見本）",
+          "updated_at": "2026-12-16T08:05:25Z",
+          "url": null
+        },
+        {
+          "created_at": "2026-12-16T13:45:25Z",
+          "id": "sample-a4",
+          "keyword": "結露 対策",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "draft",
+          "title": "冬の結露の対策（見本）",
+          "updated_at": "2026-12-16T14:45:25Z",
+          "url": null
+        }
+      ],
+      "next": null,
+      "sample": true
+    }
+  },
+  "C1c_seo_articles_published": {
+    "request": "GET /api/v1/companies/{cid}/seo/articles?status=published",
+    "status": 200,
+    "body": {
+      "cid": "{cid}",
+      "counts": {
+        "draft": 2,
+        "published": 2,
+        "scheduled": 0,
+        "this_month": 4
+      },
+      "items": [
+        {
+          "created_at": "2026-12-13T22:25:25Z",
+          "id": "sample-a1",
+          "keyword": "外壁塗装 時期",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "published",
+          "title": "外壁塗装の時期の見分け方（見本）",
+          "updated_at": "2026-12-13T23:25:25Z",
+          "url": null
+        },
+        {
+          "created_at": "2026-12-10T11:05:25Z",
+          "id": "sample-a2",
+          "keyword": "屋根 点検",
+          "published_at": null,
+          "scheduled_at": null,
+          "status": "published",
+          "title": "屋根の点検でよくある質問（見本）",
+          "updated_at": "2026-12-10T12:05:25Z",
+          "url": null
+        }
+      ],
+      "next": null,
+      "sample": true
+    }
+  },
+  "C2_seo_article_sample-a1": {
+    "request": "GET /api/v1/companies/{cid}/seo/articles/sample-a1",
+    "status": 200,
+    "body": {
+      "body_html": "<h2>塗り替えの目安</h2><p>外壁を手でさわって白い粉が付くときは、塗り替えの目安です。</p><h2>確かめる場所</h2><p>日当たりのよい南側と、雨のかかりやすい北側の両方を見ます。</p>",
+      "can_publish": false,
+      "cid": "{cid}",
+      "created_at": "2026-12-13T22:25:25Z",
+      "description": "外壁の塗り替えの時期を、見た目で見分けるポイントをまとめました。",
+      "id": "sample-a1",
+      "keyword": "外壁塗装 時期",
+      "published_at": null,
+      "sample": true,
+      "scheduled_at": null,
+      "status": "published",
+      "title": "外壁塗装の時期の見分け方（見本）",
+      "updated_at": "2026-12-13T23:25:25Z",
+      "url": null
+    }
+  },
+  "C2b_seo_article_sample-a3": {
+    "request": "GET /api/v1/companies/{cid}/seo/articles/sample-a3",
+    "status": 200,
+    "body": {
+      "body_html": "<h2>用意するもの</h2><p>軍手・ほうき・バケツを用意します。</p><p>（下書き：写真をあとで足します）</p>",
+      "can_publish": false,
+      "cid": "{cid}",
+      "created_at": "2026-12-16T07:05:25Z",
+      "description": "雨どいの掃除の手順と、気を付けることを書いた下書きです。",
+      "id": "sample-a3",
+      "keyword": "雨どい 掃除",
+      "published_at": null,
+      "sample": true,
+      "scheduled_at": null,
+      "status": "draft",
+      "title": "雨どいの掃除の手順（見本）",
+      "updated_at": "2026-12-16T08:05:25Z",
+      "url": null
+    }
+  },
+  "E1_error_not_found": {
+    "request": "GET /api/v1/companies/{cid}/call/receptions/sample-9",
+    "status": 404,
+    "body": {
+      "error": "not_found",
+      "error_description": "その受付はありません。"
+    }
+  },
+  "E2_error_invalid_request": {
+    "request": "GET /api/v1/companies/{cid}/chat/conversations?state=done",
+    "status": 400,
+    "body": {
+      "error": "invalid_request",
+      "error_description": "state は all・open のどれかで指定してください。"
+    }
+  },
+  "E3_error_invalid_token": {
+    "request": "GET /api/v1/companies/{cid}/call/receptions（札なし）",
+    "status": 401,
+    "body": {
+      "error": "invalid_token",
+      "error_description": "アクセストークンが要ります"
+    }
+  }
+}

@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { createLaruData, parseArticle, parseArticleDetail, parseConversationDetail, parseReception, parseReceptionDetail, type LaruRequest } from '../mobile/src/laru-data.ts';
 import { createLaruAuth, LaruAuthError, type HttpResult } from '../mobile/src/laru-auth-core.ts';
 import { routeFromUrl } from '../mobile/src/routes.ts';
 
 // アプリが larubot.tokyo から読む、電話・チャット・SEO の中身（2026-12-17）。
-// 答えは見本（形は「LARU HP 側から larubot.tokyo 側へのお願い（2026-12-17）」の案）
+// 形は larubot.tokyo 側の 21 回目の返事（出荷 330）。その答えの例（審査用の会社の見本）は fixtures/larubot-app-data-examples-20261217.json
+const EX = JSON.parse(fs.readFileSync(new URL('./fixtures/larubot-app-data-examples-20261217.json', import.meta.url), 'utf8')) as Record<string, { status: number; body: Record<string, unknown> }>;
 
 type Call = { method: string; path: string; json?: Record<string, unknown> };
 function setup(answer: (c: Call) => HttpResult | Promise<HttpResult>) {
@@ -25,7 +27,9 @@ test('一覧：道とページ送り（limit の既定は 30・state・before）
   assert.ok(r.ok);
   assert.deepEqual(r.value.counts, { today: 3, open: 2 }, '数でないもの・変な名前は捨てる');
   assert.equal(r.value.next, '1234');
-  assert.deepEqual(r.value.items, [{ id: '1234', at: '2026-12-17T04:52:00.000Z', callerName: '田中 様', callerNumber: '090-0000-0142', title: '外壁の塗り替えの見積もり', callback: true, handled: false, durationSec: 95 }], '形の違う行は捨てる。ID は文字として扱う');
+  assert.deepEqual(r.value.items, [{ id: '1234', at: '2026-12-17T04:52:00.000Z', callerName: '田中 様', callerNumber: '090-0000-0142', title: '外壁の塗り替えの見積もり', callback: true, handled: false, durationSec: 95,
+    status: null, statusLabel: null, callbackLabel: null, handledBy: null, handledAt: null }], '形の違う行は捨てる。ID は文字として扱う');
+  assert.equal(r.value.sample, false, '見本の印が無ければ、見本ではない');
 
   await data.conversations('cmp_a');
   assert.equal(calls[1].path, '/api/v1/companies/cmp_a/chat/conversations?limit=30&state=all');
@@ -95,7 +99,11 @@ test('電話：受付票の中身（項目・まとめ・会話の記録）。�
   assert.equal(parseReceptionDetail({ ...detail, transcript: null })?.transcript, null);
   assert.equal(parseReceptionDetail({ ...detail, transcript: [] })?.transcript, null);
   // 見せない名前・番号は null。無い項目は、無いものとして扱う
-  assert.deepEqual(parseReception({ id: 'x' }), { id: 'x', at: null, callerName: null, callerNumber: null, title: null, callback: false, handled: false, durationSec: null });
+  assert.deepEqual(parseReception({ id: 'x' }), { id: 'x', at: null, callerName: null, callerNumber: null, title: null, callback: false, handled: false, durationSec: null,
+    status: null, statusLabel: null, callbackLabel: null, handledBy: null, handledAt: null });
+  assert.equal(parseReception({ id: 'c_' + 'a'.repeat(138) })?.id.length, 140, '長い ID（チャットは 140 文字ほど）を切らない');
+  assert.equal(parseReception({ id: 'x', status: 'TAKEN', status_label: '対応中' })?.status, 'taken');
+  assert.equal(parseReception({ id: 'x', status: 'archived' })?.status, null, '知らない状態は null（handled・callback から見る）');
   assert.equal(parseReception({ at: '2026-12-17T04:52:00Z' }), null, 'ID の無い行は出さない');
   assert.equal(parseReception({ id: 'x', at: 'いつか' })?.at, null, '読めない時刻は null');
 });
@@ -109,6 +117,9 @@ test('チャット：会話の中身と返信（返信は can_reply の会話だ
   assert.equal(r.value.open, true);
   assert.equal(r.value.canReply, true);
   assert.deepEqual(r.value.messages.map((m) => [m.who, m.text, m.at]), [['visitor', '土曜日に見学はできますか？', '2026-12-17T05:10:00.000Z'], ['ai', 'はい。', null], ['staff', '担当です。', null]]);
+  // 担当者の表示名（by）と、larubot に預かっている画像（https の URL だけ）
+  const withImage = parseConversationDetail({ ...conv, messages: [{ who: 'staff', text: '担当です。', by: '見本の担当' }, { who: 'visitor', text: '[画像が送信されました]', image: 'https://larubot.tokyo/files/x.png' }, { who: 'visitor', text: '[画像が送信されました]', image: 'http://example.jp/x.png' }] });
+  assert.deepEqual(withImage?.messages.map((m) => [m.by, m.image]), [['見本の担当', null], [null, 'https://larubot.tokyo/files/x.png'], [null, null]]);
   await data.reply('c', 'c_1', 'ありがとうございます。');
   assert.deepEqual(calls[1], { method: 'POST', path: '/api/v1/companies/c/chat/conversations/c_1/messages', json: { text: 'ありがとうございます。' } });
   assert.equal(parseConversationDetail({ ...conv, can_reply: 'yes' })?.canReply, false, 'true のときだけ');
@@ -128,6 +139,70 @@ test('SEO：記事の状態は 3 つに寄せる。公開ページは https だ�
   const r = await data.publish('c', 'a1');
   assert.deepEqual(calls[0], { method: 'POST', path: '/api/v1/companies/c/seo/articles/a1/publish', json: {} });
   assert.ok(r.ok && r.value.status === 'published');
+});
+
+test('larubot の 21 回目の返事の答えの例（出荷 330・審査用の会社の見本）を、そのまま読める', async () => {
+  const serve = (key: string) => setup(() => ({ status: EX[key].status, data: EX[key].body })).data;
+  // 電話：一覧（番号はマスクした形・状態は open／taken／done／none）
+  const a = await serve('A1_call_receptions').receptions('c');
+  assert.ok(a.ok && a.value.sample === true && a.value.next === null);
+  assert.deepEqual(a.value.counts, { open: 2, today: 2 });
+  assert.deepEqual(a.value.items.map((x) => [x.id, x.status, x.handled, x.callback, x.callerNumber]),
+    [['sample-1', 'open', false, true, '090-****-0001'], ['sample-2', 'none', true, false, '080-****-0002'], ['sample-3', 'open', false, true, '03-****-0003'], ['sample-4', 'done', true, false, '070-****-0004']]);
+  assert.equal(a.value.items[2].callerName, null);
+  assert.deepEqual([a.value.items[3].handledBy, a.value.items[3].statusLabel, a.value.items[0].callbackLabel], ['見本の担当者', '完了', '折り返し希望']);
+  const ao = await serve('A1b_call_receptions_open').receptions('c', { state: 'open' });
+  assert.ok(ao.ok && ao.value.items.length === 2 && ao.value.items.every((x) => !x.handled));
+  // 電話：中身（受付票の項目・まとめ・会話の記録。見本は折り返し先の番号が無い）
+  const d = await serve('A2_call_reception_sample-1').reception('c', 'sample-1');
+  assert.ok(d.ok && d.value.sample && d.value.canHandle && d.value.callbackNumber === null);
+  assert.deepEqual(d.value.fields.map((f) => f.label), ['ご用件', '折り返しのご希望', '折り返し先', '誰から']);
+  assert.deepEqual(d.value.transcript?.map((m) => m.who), ['ai', 'caller', 'ai', 'caller']);
+  assert.ok(d.value.summary.startsWith('見本 太郎 様からのお電話です。'));
+  const d2 = await serve('A2b_call_reception_sample-2').reception('c', 'sample-2');
+  assert.ok(d2.ok && d2.value.status === 'none' && d2.value.handled && !d2.value.canHandle && d2.value.statusLabel === '対応不要');
+  // 電話：対応済みにする・戻す・できない受付（409）
+  const h1 = await serve('A3_call_reception_handled_true').setHandled('c', 'sample-1', true);
+  assert.ok(h1.ok && h1.value.handled && h1.value.status === 'done' && h1.value.handledBy === '見本の担当者' && h1.value.handledAt === '2026-12-16T17:50:25.000Z');
+  const h2 = await serve('A3b_call_reception_handled_false').setHandled('c', 'sample-1', false);
+  assert.ok(h2.ok && !h2.value.handled && h2.value.status === 'open' && h2.value.handledAt === null);
+  const h3 = await serve('A3c_call_reception_handled_conflict').setHandled('c', 'sample-2', true);
+  assert.ok(!h3.ok && h3.reason === 'error' && h3.message === 'この受付は、対応の記録が要らない受付です。');
+  // チャット
+  const b = await serve('B1_chat_conversations').conversations('c');
+  assert.ok(b.ok && b.value.sample);
+  assert.deepEqual(b.value.counts, { open: 1, today: 2 });
+  assert.deepEqual(b.value.items.map((x) => [x.id, x.open, x.unread, x.channel, x.visitorName, x.preview]),
+    [['sample-c1', true, true, 'web', null, '土曜日に見学はできますか？'], ['sample-c2', false, false, 'web', '見本 花子', '料金を教えてください'], ['sample-c3', false, false, 'line', null, '駐車場はありますか'], ['sample-c4', false, false, 'web', null, '予約の変更をしたいです']]);
+  const bo = await serve('B1b_chat_conversations_open').conversations('c', { state: 'open' });
+  assert.ok(bo.ok && bo.value.items.length === 1 && bo.value.items[0].open);
+  const c1 = await serve('B2_chat_conversation_sample-c1').conversation('c', 'sample-c1');
+  assert.ok(c1.ok && c1.value.sample && !c1.value.canReply && c1.value.open);
+  assert.deepEqual(c1.value.messages.map((m) => m.who), ['visitor', 'ai', 'visitor', 'ai']);
+  const c4 = await serve('B2b_chat_conversation_sample-c4').conversation('c', 'sample-c4');
+  assert.ok(c4.ok && c4.value.messages.filter((m) => m.who === 'staff').length === 2 && c4.value.messages.every((m) => m.at && m.image === null));
+  // SEO（公開の予定は無い・公開した時刻は無い・見本は公開先の URL が無い）
+  const s = await serve('C1_seo_articles').articles('c');
+  assert.ok(s.ok && s.value.sample);
+  assert.deepEqual(s.value.counts, { draft: 2, published: 2, scheduled: 0, this_month: 4 });
+  assert.deepEqual(s.value.items.map((x) => [x.id, x.status, x.publishedAt, x.scheduledAt, x.url]),
+    [['sample-a1', 'published', null, null, null], ['sample-a2', 'published', null, null, null], ['sample-a3', 'draft', null, null, null], ['sample-a4', 'draft', null, null, null]]);
+  assert.ok(s.value.items.every((x) => x.createdAt && x.updatedAt && x.keyword));
+  const s1 = await serve('C1b_seo_articles_limit1').articles('c', { limit: 1 });
+  assert.ok(s1.ok && s1.value.counts.published === 2 && s1.value.items.length === 4, '見本は limit を見ない（ホームは counts だけを使う）');
+  const sp = await serve('C1c_seo_articles_published').articles('c', { status: 'published' });
+  assert.ok(sp.ok && sp.value.items.every((x) => x.status === 'published'));
+  const a1 = await serve('C2_seo_article_sample-a1').article('c', 'sample-a1');
+  assert.ok(a1.ok && a1.value.sample && !a1.value.canPublish && a1.value.bodyHtml.includes('<h2>塗り替えの目安</h2>') && a1.value.description.startsWith('外壁の塗り替えの時期'));
+  const a3 = await serve('C2b_seo_article_sample-a3').article('c', 'sample-a3');
+  assert.ok(a3.ok && a3.value.status === 'draft' && a3.value.url === null);
+  // エラー（error_description は日本語。そのまま出す）
+  const e1 = await serve('E1_error_not_found').reception('c', 'sample-9');
+  assert.ok(!e1.ok && e1.reason === 'error' && e1.message === 'その受付はありません。');
+  const e2 = await serve('E2_error_invalid_request').conversations('c');
+  assert.ok(!e2.ok && e2.reason === 'error' && e2.message === 'state は all・open のどれかで指定してください。');
+  const e3 = await serve('E3_error_invalid_token').receptions('c');
+  assert.ok(!e3.ok && e3.reason === 'error' && !e3.relogin);
 });
 
 // laruAuth.request：その人の札で larubot の口を呼ぶ。401 なら 1 回だけ札を更新して呼び直す
@@ -208,6 +283,13 @@ test('/in-app/ の画面をログインし直さずに開く URL：もらえた�
   assert.equal(await auth.webSession('/in-app/call/setup?cid=cmp_a'), null);
   answer = 'throw';
   assert.equal(await auth.webSession('/in-app/call/setup?cid=cmp_a'), null, '通信できないときも、ふつうの URL を開けるように null');
+  // plans の答えの例（21 回目の返事）：審査用の会社の印・LARUbot の無料は「使っている」・電話と SEO は契約なし
+  answer = { status: 200, data: EX.P_plans.body };
+  const sv = await auth.companyPlans('cmp_a');
+  assert.equal(sv.sample_company, true);
+  assert.deepEqual([sv.bot?.plan, sv.bot?.source, sv.call?.plan, sv.call?.source, sv.seo?.plan, sv.seo?.source], ['free', 'free', null, null, null, null]);
+  answer = { status: 200, data: { cid: 'cmp_a', services: { bot: { plan: 'free', source: 'free' } } } };
+  assert.equal((await auth.companyPlans('cmp_a')).sample_company, false, '印が無ければ、ふつうの会社');
 });
 
 test('知らせから開く先：LARU のタブ（電話・チャット・HP・SEO）だけを受ける', () => {

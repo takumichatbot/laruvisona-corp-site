@@ -389,3 +389,12 @@ details.fold.fine[open] > summary { margin-bottom: 0; }
   .stat-label { font-size: 11px; }
   .pill-button { padding: 0 12px; }
 }
+
+/* 見本の印・会話の中の画像（larubot の 21 回目の返事に合わせて。2026-12-17） */
+.sample-line { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; color: var(--muted); }
+.sample-line .tag { flex: none; font-weight: 700; }
+.card-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.detail-pills .tag { align-self: center; font-weight: 700; }
+.talk-image { display: block; max-width: 70%; max-height: 320px; border-radius: 14px; border: 1px solid var(--line); object-fit: cover; }
+.talk-image.them { align-self: flex-start; }
+.talk-image.us { align-self: flex-end; }
