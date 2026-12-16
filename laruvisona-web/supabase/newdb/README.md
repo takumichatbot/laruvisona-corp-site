@@ -125,7 +125,7 @@ HP サービスをつなぎ替えるときにすること（コードはまだ�
 - 会社のものにしたときの決めごとは、larubot 側の 6 回目の返事で決まった：受け取り口座は会社に 1 つで larubot が正本（HP の DB に口座の ID を正本として持たない。`hp_payment_accounts` はつなぎ替えのときに外す）・プランと AI の回数は会社ごと（月は日本時間の 1 日から。数えるのと記録を 1 つのトランザクションで）・サイトの上限は会社ごと（数は今のプランのまま）。
   - プラン：会社ごとの契約の表 `laruhp_company_plans`（90 の 11。列は profiles の契約の列と同じ意味。書くのは service_role だけ・会社の人は自分の会社の行を読める）を作った（2026-12-15）。公開・契約の状態・写真の追加は、LARU アカウントの形ではこれを見る（`lib/hp-account/plan.ts`）。Stripe（申し込み・Webhook・請求の画面）がこの表に書くようにするのは、これから。
   - AI の回数（`laruhp_ai_claim_usage`）は、まだ人ごと。会社ごとにするのは、これから。サイトの上限も同じ。
-- larubot からの知らせ：会社の削除のときの、画像（S3。LARU アカウントの形では `site-images/company/<cid>/` に置く）と HP の契約（Stripe）の片付けは、これから（今は DB の行と独自ドメインまで）。`laruhp_token_allowed` は、larubot のトークンを受ける所（`lib/hp-account/context.ts` の hpContext）に入れた（2026-12-15）。`laruhp_security_events_prune` を 1 日 1 回呼ぶ定期の処理は、これから。
+- larubot からの知らせ：会社の削除のときの、画像（S3。LARU アカウントの形では `site-images/company/<cid>/` に置く）と HP の契約（Stripe）の片付けは、これから（今は DB の行と独自ドメインまで）。`laruhp_token_allowed` は、larubot のトークンを受ける所（`lib/hp-account/context.ts` の hpContext）に入れた（2026-12-15）。`laruhp_security_events_prune` と、消えた会社の確かめ（larubot 側の 10 回目の返事の 2 章。larubot に無い・閉じた会社は company-deleted と同じに消す。多すぎるときは止める）は `/api/cron/laru-companies`（2026-12-16）。定期の処理への登録は、LARU アカウントの形に切り替えるときに行う。
 - 書き込みのときの会社の取り違え（画面の cid とトークンの cid が違えば 409）：決まりは `lib/laru-auth/company.ts`・`lib/hp-account/scope.ts`。つなぎ替えた API（下）には入れた。
 - `site_members`（会話を見るだけの招待）は、会社の readonly と重なる。残すかは、つなぎ替えのときに決める。
 - 運営の中継（`/api/bridge`）の表（`ai_*`・`watcher_*`）は、別のサービスに分けるときに外す。

@@ -37,6 +37,11 @@ export type HpContext = {
   service: () => HpDb;
   /** LARU アカウントのときだけ */
   account?: HpAccount;
+  /**
+   * LARU アカウントのときだけ：受け取った larubot のアクセストークンと、どこから来たか（app＝Authorization: Bearer・web＝Web のログインのセッション）。
+   * larubot の「利用者の札で呼ぶ口」（口座をつなぐ口など）へそのまま渡すときだけ使う。記録・答えには出さない
+   */
+  larubotToken?: { value: string; via: 'app' | 'web' };
 };
 
 export type HpContextResult = { ok: true; ctx: HpContext } | { ok: false; response: Response };
@@ -75,15 +80,15 @@ export async function hpContext(): Promise<HpContextResult> {
     };
   }
   const bearer = bearerToken((await headers()).get('authorization'));
-  if (bearer) return larubotContext(bearer, postgrestConfigFromEnv()!, larubotDeps());
+  if (bearer) return larubotContext(bearer, postgrestConfigFromEnv()!, larubotDeps(), 'app');
   // ブラウザの管理画面：Web のログインのセッション（cookie）。要れば larubot で更新する（同時に 1 本だけ）
   const web = await webSessionToken();
   if (!web.ok) return { ok: false, response: web.status === 401 ? unauthorized(web.code === 'no_cookie' ? undefined : web.code) : unavailable(web.code) };
-  return larubotContext(web.accessToken, postgrestConfigFromEnv()!, larubotDeps());
+  return larubotContext(web.accessToken, postgrestConfigFromEnv()!, larubotDeps(), 'web');
 }
 
 /** LARU アカウントの形の本体（試験から直接呼べるように、設定と確かめ方を受け取る） */
-export async function larubotContext(token: string | null, cfg: PostgrestConfig, deps: AccountDeps): Promise<HpContextResult> {
+export async function larubotContext(token: string | null, cfg: PostgrestConfig, deps: AccountDeps, via: 'app' | 'web' = 'app'): Promise<HpContextResult> {
   if (!token) return { ok: false, response: unauthorized() };
   const r = await accountFromAccessToken(token, deps);
   if (!r.ok) return { ok: false, response: r.status === 401 ? unauthorized(r.code) : unavailable(r.code) };
@@ -98,6 +103,7 @@ export async function larubotContext(token: string | null, cfg: PostgrestConfig,
       // 新しい DB の service role（auth.admin.getUserById は profiles から答える。lib/db/laru-service-client.ts）
       service: () => laruServiceClient(cfg),
       account: a,
+      larubotToken: { value: token, via },
     },
   };
 }

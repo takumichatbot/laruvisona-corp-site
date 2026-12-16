@@ -412,22 +412,100 @@ await check('会社の削除の知らせのあと、その会社のトークン�
   eq(rows.length, 0, 'サイトが消えていない');
 });
 
-await check('サーバーの名乗りの確かめ（/api/laru/server-check）：運営だけ・同じサイトからだけ。新しい DB に届く。偽物の larubot は laru-hp-server を知らないので 502（トークンは出さない）', async () => {
-  // 運営は isolated-v2.sh の api で ADMIN_EMAIL にした u509（ほかの確かめでは使わない人）
-  const admin = { uid: 509, cid: undefined, perm: undefined };
-  await rpc('laruhp_ensure_profile', { p_id: subFor(admin.uid), p_larubot_user_id: admin.uid, p_email: `u${admin.uid}@example.com`, p_company_public_id: null });
-  const origin = { Origin: new URL(API).origin };
-  eq((await api('/api/laru/server-check', { who: P.admin, method: 'POST', headers: origin })).status, 403, '運営でない会社の admin');
-  eq((await api('/api/laru/server-check', { who: admin, method: 'POST' })).status, 403, 'Origin なし');
-  eq((await api('/api/laru/server-check', { who: admin, method: 'POST', headers: { Origin: 'https://evil.example' } })).status, 403, 'ほかのサイトから');
-  const r = await api('/api/laru/server-check', { who: admin, method: 'POST', headers: origin });
-  eq(r.status, 502, '状態');
-  eq(r.json?.ok, false, 'ok');
+// ── 段階 1 の C（larubot 側の 10 回目の返事）：サーバー同士の API・口座をつなぐ口・消えた会社の確かめ ──
+const fake = async (pathname, init = {}) => {
+  const res = await fetch(`${LARUBOT}${pathname}`, { ...init, headers: { 'content-type': 'application/json', ...(init.headers || {}) } });
+  const text = await res.text();
+  let json = null; try { json = text ? JSON.parse(text) : null; } catch { /* JSON でない */ }
+  return { status: res.status, json, text, location: res.headers.get('location') };
+};
+// この回の会社を、偽物の larubot に「有る会社」として足す（larubot に無い会社は、消えた会社として扱われる）
+await fake('/__test/hp/company', { method: 'POST', body: JSON.stringify({ cid: CO }) });
+const opsAdmin = { uid: 509, cid: undefined, perm: undefined }; // 運営は isolated-v2.sh の api で ADMIN_EMAIL にした u509（ほかの確かめでは使わない人）
+const sameOrigin = { Origin: new URL(API).origin };
+const withCid = { 'x-laru-cid': CO };
+
+await check('サーバーの名乗りの確かめ（/api/laru/server-check）：運営だけ・同じサイトからだけ。client_credentials が通り、新しい DB に届き、知らせの控えの数を返す（トークンは出さない）', async () => {
+  await rpc('laruhp_ensure_profile', { p_id: subFor(opsAdmin.uid), p_larubot_user_id: opsAdmin.uid, p_email: `u${opsAdmin.uid}@example.com`, p_company_public_id: null });
+  eq((await api('/api/laru/server-check', { who: P.admin, method: 'POST', headers: sameOrigin })).status, 403, '運営でない会社の admin');
+  eq((await api('/api/laru/server-check', { who: opsAdmin, method: 'POST' })).status, 403, 'Origin なし');
+  eq((await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: { Origin: 'https://evil.example' } })).status, 403, 'ほかのサイトから');
+  const r = await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: sameOrigin });
+  eq(r.status, 200, '状態');
+  eq(r.json?.ok, true, 'ok');
   eq(r.json?.db, 'ok', '新しい DB');
   eq(r.json?.client_id, 'laru-hp-server', 'client_id');
   eq(r.json?.kid, 'hp-v2-1', 'kid');
-  eq(r.json?.error, 'invalid_client', '理由');
+  eq(r.json?.scope, 'hp.companies.read hp.payments.read hp.entitlement.write', 'scope');
+  assert(Number.isInteger(r.json?.events) && r.json.events >= 2, `知らせの控えの数：${r.json?.events}`);
   assert(!/eyJ/.test(r.text), 'トークンらしい値が答えに出た');
+});
+
+await check('サーバー同士の API を 1 回ずつ（server-check の probe_cid）：有る会社は gone に入らない・口座は none・権利の連携は状態を変えずに invalid_state。無い会社は gone・口座は not_found', async () => {
+  const r = await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: { ...sameOrigin, 'content-type': 'application/json' }, raw: JSON.stringify({ probe_cid: CO }) });
+  eq(r.status, 200, '状態');
+  eq(JSON.stringify(r.json?.probe), JSON.stringify({ status: { gone: false }, payments: { state: 'none', charges_enabled: false, can_continue: true, has_account: false }, entitlement: { check: 'invalid_state' } }), 'probe');
+  const gone = await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: { ...sameOrigin, 'content-type': 'application/json' }, raw: JSON.stringify({ probe_cid: `cmp_none_${RUN}` }) });
+  eq(JSON.stringify(gone.json?.probe), JSON.stringify({ status: { gone: true }, payments: { error: 'not_found' }, entitlement: { check: 'invalid_state' } }), '無い会社');
+  eq((await api('/api/laru/server-check', { who: opsAdmin, method: 'POST', headers: { ...sameOrigin, 'content-type': 'application/json' }, raw: JSON.stringify({ probe_cid: 'a b' }) })).status, 400, '形の違う cid');
+  const st = await fake('/__test/hp/state');
+  eq(JSON.stringify(st.json?.entitlements?.[CO] ?? null), 'null', '権利の連携が反映されてしまった');
+});
+
+await check('口座の状態（/api/laru/payments）：会社の人は読める（admin だけ can_connect）。会社なしは 403。口座の ID は出さない', async () => {
+  const ro = await api('/api/laru/payments', { who: P.readonly });
+  eq(ro.status, 200, 'readonly');
+  eq(JSON.stringify(ro.json), JSON.stringify({ state: 'none', charges_enabled: false, can_continue: true, can_connect: false }), 'readonly の答え');
+  eq((await api('/api/laru/payments', { who: P.admin })).json?.can_connect, true, 'admin');
+  eq((await api('/api/laru/payments', { who: P.solo })).status, 403, '会社なし');
+});
+
+await check('口座をつなぐ（/api/laru/payments/connect）：admin だけ（member は 403）・画面の会社が違えば 409。偽物の Stripe の画面 → larubot の戻り口 → アプリの戻り先 → アプリへ戻すページ。戻ったら ready', async () => {
+  eq((await api('/api/laru/payments/connect', { who: P.member, method: 'POST', headers: withCid })).status, 403, 'member');
+  eq((await api('/api/laru/payments/connect', { who: P.admin, method: 'POST' })).status, 409, '画面の会社なし');
+  const r = await api('/api/laru/payments/connect', { who: P.admin, method: 'POST', headers: withCid });
+  eq(r.status, 200, '状態');
+  assert(typeof r.json?.url === 'string' && r.json.url.startsWith(`${LARUBOT}/__stripe/onboard?link=`), `URL：${r.json?.url}`);
+  assert(Number.isInteger(r.json?.expires_at), '期限');
+  const pending = await api('/api/laru/payments?fresh=1', { who: P.admin });
+  eq(pending.json?.state, 'pending', '登録の途中');
+  eq(pending.json?.can_continue, true, '登録を続ける');
+  const onboard = await fetch(`${r.json.url}&complete=1`, { redirect: 'manual' });
+  eq(onboard.status, 302, '偽物の Stripe');
+  const back = await fetch(onboard.headers.get('location'), { redirect: 'manual' });
+  eq(back.status, 303, 'larubot の戻り口');
+  eq(back.headers.get('location'), `${new URL(API).origin}/api/laru/payments/return/app`, 'アプリの戻り先（登録した値）');
+  const page = await fetch(back.headers.get('location'), { redirect: 'manual' });
+  eq(page.status, 200, 'アプリの戻り先');
+  const html = await page.text();
+  assert(html.includes('jp.laruvisona.laru://payments/return') && html.includes('アプリに戻る'), 'アプリへ戻すページ');
+  const ready = await api('/api/laru/payments?fresh=1', { who: P.admin });
+  eq(JSON.stringify(ready.json), JSON.stringify({ state: 'ready', charges_enabled: true, can_continue: false, can_connect: true }), '戻ったあと');
+  const used = await fetch(`${r.json.url}&complete=1`, { redirect: 'manual' });
+  eq(used.status, 400, '同じリンクの 2 回目');
+  const web = await fetch(`${API}/api/laru/payments/return`, { redirect: 'manual' });
+  eq(web.status, 303, 'Web の戻り先');
+  eq(web.headers.get('location'), '/laruHP/payments?connect=returned', 'Web の戻り先の行き先');
+});
+
+await check('消えた会社の確かめ（/api/cron/laru-companies・1 日 1 回）：ADMIN_SECRET だけ。larubot に無い会社は、知らせの company-deleted と同じに消える。有る会社は残る', async () => {
+  eq((await fetch(`${API}/api/cron/laru-companies`, { method: 'POST' })).status, 401, '鍵なし');
+  const goneCo = `cmp_gone_${RUN}`;
+  const goneSite = await mk(goneCo, 501, '消える会社のサイト');
+  const keepSite = await mk(CO, 501, '残る会社のサイト');
+  // この DB にある、ほかの会社（前の回の分も）は larubot に有ることにする
+  const rows = await svc('/sites?select=company_public_id');
+  for (const cid of new Set(rows.map((x) => x.company_public_id))) if (cid !== goneCo) await fake('/__test/hp/company', { method: 'POST', body: JSON.stringify({ cid }) });
+  const secret = fs.readFileSync(path.join(STATE, 'admin-secret'), 'utf8').trim();
+  const res = await fetch(`${API}/api/cron/laru-companies`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } });
+  const j = await res.json();
+  eq(res.status, 200, `状態 ${JSON.stringify(j)}`);
+  eq(j.gone, 1, 'gone');
+  eq(j.deleted, 1, 'deleted');
+  eq((await svc(`/sites?id=eq.${goneSite.id}&select=id`)).length, 0, '消える会社のサイト');
+  eq((await svc(`/sites?id=eq.${keepSite.id}&select=id`)).length, 1, '有る会社のサイト');
+  const again = await (await fetch(`${API}/api/cron/laru-companies`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } })).json();
+  eq(again.deleted, 0, '2 回目（同じ日）は何もしない');
 });
 
 console.log(`== API（LARU アカウントの形）：${okCount} 通過／${failures.length} 失敗`);

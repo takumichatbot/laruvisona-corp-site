@@ -1,0 +1,67 @@
+// larubot.tokyo の会社の確かめ（1 日 1 回）。larubot 側の 10 回目の返事の 2 章。
+//
+// HP が持っている会社（新しい DB のサイトの会社・契約の会社）を larubot へ送り、消えた会社（閉じた・larubot に無い）は、
+// 知らせの company-deleted を受けたときと同じに扱う（知らせの取りこぼしの守り）。あわせて古い控えを消す（laruhp_security_events_prune）。
+// - 定期の処理から ADMIN_SECRET の Bearer で呼ぶ（ほかの定期の処理と同じ）
+// - larubot（LARUBOT_ISSUER）・HP の鍵・新しい DB のどれかが無ければ 404
+// - 守り：消えたと言われた会社が多すぎる（3 社より多く、かつ半分より多い）ときは、何も消さずに止める（larubot 側の誤りでサイトを失わない）
+import { NextResponse } from 'next/server';
+import { requireBearer } from '@/lib/scheduled-email';
+import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
+import { LarubotApiError, hpServerClientFromEnv } from '@/lib/laru-auth/hp-server-client';
+
+export const dynamic = 'force-dynamic';
+const PAGE = 1000;
+
+export async function POST(req: Request) {
+  if (!requireBearer(req, process.env.ADMIN_SECRET)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const cfg = postgrestConfigFromEnv();
+  const client = hpServerClientFromEnv();
+  if (!cfg || !client) return new Response(null, { status: 404 });
+  const db = serviceDb(cfg);
+
+  const cids = new Set<string>();
+  for (const [table, column] of [['sites', 'company_public_id'], ['laruhp_company_plans', 'cid']] as const) {
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await db.from(table).select(column).order(column).range(from, from + PAGE - 1);
+      if (error) {
+        console.error('[cron/laru-companies] 会社を読めません', table, error.code);
+        return NextResponse.json({ error: 'db_unavailable' }, { status: 503 });
+      }
+      for (const row of (data ?? []) as Record<string, unknown>[]) if (typeof row[column] === 'string' && row[column]) cids.add(row[column] as string);
+      if (!data || data.length < PAGE) break;
+    }
+  }
+
+  let gone: string[] = [];
+  if (cids.size) {
+    try {
+      gone = await client.companiesGone([...cids]);
+    } catch (e) {
+      const code = e instanceof LarubotApiError ? e.code : 'network';
+      console.error('[cron/laru-companies] larubot に確かめられません', code);
+      return NextResponse.json({ error: 'larubot_unavailable', code }, { status: 502 });
+    }
+  }
+  if (gone.length > 3 && gone.length * 2 > cids.size) {
+    console.error('[cron/laru-companies] 消えたと言われた会社が多すぎるので止めました', `checked=${cids.size}`, `gone=${gone.length}`);
+    return NextResponse.json({ error: 'too_many_gone', checked: cids.size, gone: gone.length }, { status: 409 });
+  }
+
+  const day = new Date().toISOString().slice(0, 10);
+  let deleted = 0;
+  for (const cid of gone.filter((c) => cids.has(c))) {
+    const { data, error } = await db.rpc('laruhp_security_event', {
+      p_jti: `companies-status:${cid}:${day}`, p_kind: 'company-deleted', p_toe: new Date().toISOString(),
+      p_cid: cid, p_sub: null, p_perm: null, p_payload: { source: 'companies-status' },
+    });
+    if (error) {
+      console.error('[cron/laru-companies] 消えた会社を反映できません', error.code);
+      return NextResponse.json({ error: 'db_unavailable', checked: cids.size, gone: gone.length, deleted }, { status: 503 });
+    }
+    if (!(data as { duplicate?: boolean } | null)?.duplicate) deleted++;
+  }
+  const pruned = await db.rpc('laruhp_security_events_prune');
+  console.info('[cron/laru-companies]', `checked=${cids.size}`, `gone=${gone.length}`, `deleted=${deleted}`);
+  return NextResponse.json({ checked: cids.size, gone: gone.length, deleted, pruned: pruned.error ? null : pruned.data });
+}

@@ -6,7 +6,7 @@ import {
   larubotEndpoints, createPkce, pkceChallenge, buildAuthorizeUrl, exchangeCode, refreshTokens, revokeToken,
   createIdTokenVerifier, OAuthError, CLIENT_ASSERTION_TYPE, HP_WEB_CLIENT_ID, HP_APP_CLIENT_ID,
 } from '../lib/laru-auth/oauth-client.ts';
-import { createHpServerClient } from '../lib/laru-auth/hp-server-client.ts';
+import { createHpServerClient, connectLink, paymentsReturnTo, cachedPayments, forgetPayments, LarubotApiError } from '../lib/laru-auth/hp-server-client.ts';
 import { createLarubotKeys, createLarubotVerifier, larubotSub, LARUBOT_ISSUER, HP_AUDIENCE } from '../lib/laru-auth/larubot-token.ts';
 import { decodeJwt, verifyES256, signES256 } from '../lib/laru-auth/jwt.ts';
 
@@ -157,10 +157,10 @@ test('サーバー同士：トークンを使い回し、401 なら 1 回だけ�
       statusBatches.push(cids.length);
       return Response.json({ gone: cids.filter((c: string) => c.endsWith('-x')) });
     }
-    if (url.includes('/payments')) return Response.json({ state: 'ready', account: 'acct_1', charges_enabled: true });
+    if (url.includes('/payments')) return Response.json({ cid: 'cmp_a', state: 'ready', account: 'acct_1', charges_enabled: true, can_continue: false });
     if (url.endsWith('/entitlement')) {
       assert.deepEqual(JSON.parse(String(init.body)), { cid: 'cmp_a', plan: 'pro', state: 'active', event_at: '2026-12-15T00:00:00Z' });
-      return Response.json({ ok: true });
+      return Response.json({ cid: 'cmp_a', applied: true, reason: 'applied', entitlement: { plan: 'pro', bot: true, seo: false } });
     }
     return new Response(null, { status: 404 });
   }) as unknown as typeof fetch;
@@ -169,7 +169,82 @@ test('サーバー同士：トークンを使い回し、401 なら 1 回だけ�
   assert.deepEqual(await c.companiesGone(cids), ['cmp-500-x']);
   assert.deepEqual(statusBatches, [500, 1]);
   assert.equal(tokenCalls, 2, '401 のあとに 1 回だけ取り直す');
-  assert.deepEqual(await c.payments('cmp_a'), { state: 'ready', account: 'acct_1', chargesEnabled: true });
-  await c.entitlement({ cid: 'cmp_a', plan: 'pro', state: 'active', eventAt: '2026-12-15T00:00:00Z' });
+  assert.deepEqual(await c.payments('cmp_a'), { cid: 'cmp_a', state: 'ready', account: 'acct_1', chargesEnabled: true, canContinue: false });
+  assert.deepEqual(
+    await c.entitlement({ cid: 'cmp_a', plan: 'pro', state: 'active', eventAt: '2026-12-15T00:00:00Z' }),
+    { cid: 'cmp_a', applied: true, reason: 'applied', entitlement: { plan: 'pro', bot: true, seo: false } },
+  );
   assert.equal(tokenCalls, 2, 'トークンは使い回す');
+});
+
+// 10 回目の返事（2026-12-16・出荷 318）の 1 章・3 章・4 章・5 章
+test('サーバー同士：エラーは {error, error_description}。429 は Retry-After。口座の形が違えば受けない。解約は plan を省ける', async () => {
+  const [key] = hpKeys();
+  const bodies: unknown[] = [];
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    if (url === EP.token) return Response.json({ access_token: 'srv', token_type: 'Bearer', expires_in: 300 });
+    if (url.endsWith('/companies/cmp_gone/payments')) return Response.json({ error: 'not_found', error_description: '会社が見つかりません' }, { status: 404 });
+    if (url.endsWith('/companies/cmp_busy/payments')) return new Response(JSON.stringify({ error: 'rate_limited', error_description: '多すぎます' }), { status: 429, headers: { 'retry-after': '12' } });
+    if (url.endsWith('/companies/cmp_odd/payments')) return Response.json({ state: 'ready', account: null, charges_enabled: true });
+    if (url.endsWith('/companies/cmp_scope/payments')) return Response.json({ error: 'insufficient_scope', error_description: 'scope がありません' }, { status: 403 });
+    if (url.endsWith('/entitlement')) {
+      const b = JSON.parse(String(init.body));
+      bodies.push(b);
+      if (b.state === 'check') return Response.json({ error: 'invalid_state', error_description: 'state が違います' }, { status: 400 });
+      return Response.json({ cid: b.cid, applied: false, reason: 'duplicate', entitlement: { plan: 'free', bot: true, seo: false } });
+    }
+    return new Response(null, { status: 500 });
+  }) as unknown as typeof fetch;
+  const c = createHpServerClient({ issuer: LARUBOT_ISSUER, key, fetchImpl });
+  await assert.rejects(c.payments('cmp_gone'), (e: unknown) => e instanceof LarubotApiError && e.status === 404 && e.code === 'not_found' && e.description === '会社が見つかりません');
+  await assert.rejects(c.payments('cmp_busy'), (e: unknown) => e instanceof LarubotApiError && e.status === 429 && e.retryAfter === 12);
+  await assert.rejects(c.payments('cmp_odd'), (e: unknown) => e instanceof LarubotApiError && e.code === 'invalid_response');
+  await assert.rejects(c.payments('cmp_scope'), (e: unknown) => e instanceof OAuthError && e.code === 'insufficient_scope');
+  await assert.rejects(c.companiesGone(['cmp_a']), (e: unknown) => e instanceof LarubotApiError && e.code === 'server_error');
+  const r = await c.entitlement({ cid: 'cmp_a', state: 'cancelled', eventAt: '2026-12-16T00:00:00Z' });
+  assert.equal(r.reason, 'duplicate');
+  assert.deepEqual(bodies[0], { cid: 'cmp_a', state: 'cancelled', event_at: '2026-12-16T00:00:00Z' }, '解約は plan を送らない');
+  await assert.rejects(c.entitlement({ cid: 'cmp_a', state: 'active', eventAt: '2026-12-16T00:00:00Z' }), /invalid_plan/);
+  assert.equal(await c.entitlementReachable('cmp_a'), 'invalid_state', '運営の確かめ：状態を変えずに断られる');
+  assert.equal((bodies[1] as { state: string }).state, 'check');
+});
+
+test('口座をつなぐ口：利用者のトークンで呼び、戻り先は Web とアプリで分ける。Stripe 以外の URL は開かない', async () => {
+  assert.equal(paymentsReturnTo('https://laruvisona.jp', 'web'), 'https://laruvisona.jp/api/laru/payments/return');
+  assert.equal(paymentsReturnTo('https://laruvisona.jp/', 'app'), 'https://laruvisona.jp/api/laru/payments/return/app');
+  let seen: { auth: string | null; body: unknown } | null = null;
+  let answer: unknown = { url: 'https://connect.stripe.com/setup/s/acct_x/abc', expires_at: 1797400000 };
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    assert.equal(url, EP.paymentsConnect);
+    seen = { auth: new Headers(init.headers).get('authorization'), body: JSON.parse(String(init.body)) };
+    if (answer === 'forbidden') return Response.json({ error: 'forbidden', error_description: '管理者ではありません' }, { status: 403 });
+    return Response.json(answer);
+  }) as unknown as typeof fetch;
+  const ok = await connectLink(EP, 'user-at', 'https://laruvisona.jp/api/laru/payments/return/app', { fetchImpl });
+  assert.deepEqual(ok, { url: 'https://connect.stripe.com/setup/s/acct_x/abc', expiresAt: 1797400000 });
+  assert.deepEqual(seen, { auth: 'Bearer user-at', body: { return_to: 'https://laruvisona.jp/api/laru/payments/return/app' } });
+  answer = { url: 'https://evil.example/phish', expires_at: 1 };
+  await assert.rejects(connectLink(EP, 'user-at', 'x', { fetchImpl }), /invalid_response/);
+  answer = { url: 'http://connect.stripe.com/setup/s/x', expires_at: 1 };
+  await assert.rejects(connectLink(EP, 'user-at', 'x', { fetchImpl }), /invalid_response/, 'http は開かない');
+  answer = 'forbidden';
+  await assert.rejects(connectLink(EP, 'user-at', 'x', { fetchImpl }), (e: unknown) => e instanceof LarubotApiError && e.status === 403 && e.code === 'forbidden');
+});
+
+test('口座の状態の控え：1 分まで。fresh と forgetPayments で読み直す', async () => {
+  let calls = 0;
+  let t = 1_000_000;
+  const client = { payments: async (cid: string) => { calls++; return { cid, state: 'none' as const, account: null, chargesEnabled: false, canContinue: true }; } };
+  const c = client as unknown as Parameters<typeof cachedPayments>[0];
+  await cachedPayments(c, 'cmp_cache', { now: () => t });
+  await cachedPayments(c, 'cmp_cache', { now: () => t + 59_000 });
+  assert.equal(calls, 1);
+  await cachedPayments(c, 'cmp_cache', { now: () => t + 61_000 });
+  assert.equal(calls, 2);
+  t += 61_000;
+  await cachedPayments(c, 'cmp_cache', { now: () => t, fresh: true });
+  assert.equal(calls, 3);
+  forgetPayments('cmp_cache');
+  await cachedPayments(c, 'cmp_cache', { now: () => t });
+  assert.equal(calls, 4);
 });

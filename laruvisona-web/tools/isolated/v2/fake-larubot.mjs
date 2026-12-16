@@ -120,6 +120,9 @@ export function serve(state, port) {
     redirectUris: [`${webOrigin}/api/laru/auth/callback`],
     postLogoutUris: [`${webOrigin}/laruHP/auth/login`],
     jwksUrl: `${webOrigin}/api/laru/jwks`,
+    // 口座をつなぐ口の戻り先（10 回目の返事の 5 章。Web と アプリ）
+    paymentsReturn: `${webOrigin}/api/laru/payments/return`,
+    paymentsReturnApp: `${webOrigin}/api/laru/payments/return/app`,
   };
   const auth = createAuthServer({ issuer, loadKeys: () => loadKeys(state), verifyAccess, web });
   const server = http.createServer(async (req, res) => {

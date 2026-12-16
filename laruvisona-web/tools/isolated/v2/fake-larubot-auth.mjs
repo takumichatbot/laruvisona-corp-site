@@ -14,11 +14,13 @@
 import crypto from 'node:crypto';
 import { decode, signES256, verifyES256 } from './jwt.mjs';
 import { larubotSub } from './token-bridge.mjs';
+import { createHpApi } from './fake-larubot-hp-api.mjs';
 
 export const FAKE_TOTP = '123456';
 export const FAKE_RECOVERY = 'abcd-efgh-2345';
 export const APP_CLIENT_ID = 'laru-hp-app';
 export const WEB_CLIENT_ID = 'laru-hp-web';
+export const SERVER_CLIENT_ID = 'laru-hp-server'; // HP のサーバー（client_credentials＋private_key_jwt。10 回目の返事）
 export const CLIENT_ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 const SCOPE = 'openid email offline_access';
 const CODE_TTL = 60_000;
@@ -70,6 +72,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   const lastCid = new Map();   // lbUid → 最後に開いた会社
   const usedJti = new Map();   // client_assertion の jti → exp（同じものの 2 回目を断る）
   const hashOf = (t) => crypto.createHash('sha256').update(t).digest('base64url');
+  // サーバー同士の API と口座をつなぐ口（fake-larubot-hp-api.mjs）
+  const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now });
 
   const userByEmail = (email) => db.users.find((u) => u.email === String(email || '').trim().toLowerCase());
   const membership = (lbUid) => db.members.filter((m) => m.lbUid === lbUid);
@@ -297,7 +301,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   // aud はトークンの URL（larubot 側に確認中。未確認）。iss・sub は client_id。寿命は 5 分まで。同じ jti の 2 回目は断る
   async function clientAuthed(form, clientId) {
     if (clientId === APP_CLIENT_ID) return !form.get('client_assertion'); // 公開クライアント（アプリ）は鍵を持たない
-    if (clientId !== WEB_CLIENT_ID || !web) return false;
+    if ((clientId !== WEB_CLIENT_ID && clientId !== SERVER_CLIENT_ID) || !web) return false;
     if (form.get('client_assertion_type') !== CLIENT_ASSERTION_TYPE) return false;
     let d;
     try { d = decode(form.get('client_assertion') || ''); } catch { return false; }
@@ -323,6 +327,12 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
     const clientId = form.get('client_id');
     if (!(await clientAuthed(form, clientId))) return [401, { error: 'invalid_client' }];
     const grant = form.get('grant_type');
+    if (grant === 'client_credentials') {
+      if (clientId !== SERVER_CLIENT_ID) return [400, { error: 'unauthorized_client' }];
+      const issued = hpApi.issueServerToken(form.get('scope'));
+      return issued ? [200, issued] : [400, { error: 'invalid_scope' }];
+    }
+    if (clientId === SERVER_CLIENT_ID) return [400, { error: 'unauthorized_client' }];
     if (grant === 'authorization_code') {
       const c = codes.get(form.get('code') || '');
       if (!c || c.exp < t) return [400, { error: 'invalid_grant' }];
@@ -444,7 +454,11 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       if (route === 'GET /oauth/logout') return logoutGet(url);
       if (route === 'GET /__test/codes') return [200, { code: mail.get(String(url.searchParams.get('email') || '').toLowerCase()) ?? null }];
       if (route === 'POST /__test/clock') { offsetMs += Number(JSON.parse(rawBody || '{}').advance_ms || 0); return [200, { offset_ms: offsetMs }]; }
-      if (route === 'POST /__test/reset') { db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }
+      if (/^\/(api\/hp\/|api\/v1\/payments\/|__stripe\/|__test\/hp\/)/.test(url.pathname)) {
+        const h = await hpApi.handle(req, url, rawBody, bearer);
+        if (h) return h;
+      }
+      if (route === 'POST /__test/reset') { hpApi.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
         if (req.method === 'POST') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }
