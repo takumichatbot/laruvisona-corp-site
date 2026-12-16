@@ -11,6 +11,8 @@
     アプリが知らない項目・出していない項目は送らない（larubot は、送られなかった項目を変えない）
   ・secret（トークンなど）は、larubot が値を返さない。入れたときだけ送る
   ・文言は larubot が決める（管理画面と同じ言葉）。ここでは作らない
+  ・HP の画面（サイトのホーム・問い合わせ・公開・設定など）は、HP のサーバーが同じ形で出す（2026-12-17）。
+    呼んでよい口は /api/app/ の下だけ（Scope）。HP の記述だけ、外のページ（公開したサイトなど）を https の URL で指せる
 */
 import { LaruAuthError, type HttpMethod, type HttpResult } from './laru-auth-core';
 import type { DataFail, DataResult } from './laru-data';
@@ -20,14 +22,22 @@ export type ScreenRequest = (method: Method, path: string, json?: Record<string,
 
 export type Tone = 'info' | 'warn' | 'ok';
 export type PlanService = 'call' | 'bot' | 'seo' | 'hp';
-export type NativeTarget = 'call.reception' | 'chat.conversation' | 'seo.article';
+export type NativeTarget = 'call.reception' | 'chat.conversation' | 'seo.article' | 'hp.editor' | 'hp.preview' | 'hp.new-site';
 /** 行き先 */
 export type Ref =
   | { kind: 'screen'; screen: string; params: Record<string, string> }
   | { kind: 'native'; target: NativeTarget; id: string }
   | { kind: 'tel'; number: string }
   | { kind: 'plans'; service: PlanService }
-  | { kind: 'web'; path: string };
+  | { kind: 'web'; path: string }
+  | { kind: 'url'; url: string };
+
+/**
+ * 呼んでよい場所。文字のときは larubot の会社（cid）：/api/v1/companies/{cid}/app/ の下。
+ * HP は、HP のサーバーの base（/api/app/）の下。urls：外のページの URL を受けるか（https だけ・手元の検証では http も）
+ */
+export type Scope = string | { base: string; urls: 'https' | 'any' };
+export const hpScope = (localHttp = false): Scope => ({ base: '/api/app/', urls: localHttp ? 'any' : 'https' });
 
 /** 入力の値。group は中の項目の値のまとまり、repeat はまとまりの並び */
 export type Value = string | number | boolean | null | string[] | { [key: string]: Value } | Array<{ [key: string]: Value }>;
@@ -89,9 +99,13 @@ export type Block = BlockBase & (
   | { type: 'copy'; label: string | null; text: string; help: string | null }
   | { type: 'audio'; items: Array<{ label: string; url: string }> }
   | { type: 'chart'; kind: 'bar' | 'line'; labels: string[]; series: Array<{ label: string; values: number[] }>; unit: string | null }
-  | { type: 'steps'; items: Array<{ title: string; text: string | null; done: boolean; action: Action | null }> }
+  /** marks：number＝順に進める手順（1・2・3）、check＝確かめの一覧（済み ✓・まだ ！） */
+  | { type: 'steps'; marks: 'number' | 'check'; items: Array<{ title: string; text: string | null; done: boolean; action: Action | null }> }
   | { type: 'calendar'; month: string; days: Array<{ date: string; state: string | null; count: number | null; label: string | null }>; open: Ref | null }
   | { type: 'image'; url: string; alt: string }
+  | { type: 'buttons'; items: Action[] }
+  | { type: 'tabs'; key: string; label: string | null; value: string; options: Array<{ value: string; label: string }> }
+  | { type: 'qr'; text: string; caption: string | null }
 );
 export type BlockOf<T extends Block['type']> = Extract<Block, { type: T }>;
 /** その種類の項目の形（select と radio のように、同じ形を 2 つの種類で使うものがあるので、種類を「含む」形を取り出す） */
@@ -148,15 +162,19 @@ const ID_MAX = 300;
 const TEXT_MAX = 20_000;
 
 const METHODS: readonly Method[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+const rootOf = (scope: Scope): string | null => {
+  if (typeof scope === 'string') return scope ? `/api/v1/companies/${encodeURIComponent(scope)}/app/` : null;
+  return /^\/[A-Za-z0-9/_-]+\/$/.test(scope.base) ? scope.base : null;
+};
 /** 呼んでよい道：いまの会社の app の下だけ（別の会社・別の口・上へ戻る形は呼ばない） */
-export function appPath(cid: string, v: unknown): string | null {
+export function appPath(scope: Scope, v: unknown): string | null {
   const s = str(v, 600);
-  if (!s || !cid) return null;
-  const base = `/api/v1/companies/${encodeURIComponent(cid)}/app/`;
+  const base = rootOf(scope);
+  if (!s || !base) return null;
   if (!s.startsWith(base)) return null;
   const [path, ...rest] = s.split('?');
   const tail = path.slice(base.length);
-  if (!tail || !/^[A-Za-z0-9._~%/-]+$/.test(tail) || tail.includes('..') || tail.includes('//') || /%2e|%2f|%5c/i.test(tail)) return null;
+  if (!tail || tail.startsWith('/') || !/^[A-Za-z0-9._~%/-]+$/.test(tail) || tail.includes('..') || tail.includes('//') || /%2e|%2f|%5c/i.test(tail)) return null;
   if (rest.length > 1) return null;
   if (rest.length === 1 && !/^[A-Za-z0-9._~%=&+,:-]*$/.test(rest[0])) return null;
   return s;
@@ -168,11 +186,22 @@ const dialable = (v: unknown): string | null => {
 };
 
 /* ── 行き先・押せるもの ── */
-const NATIVE: readonly NativeTarget[] = ['call.reception', 'chat.conversation', 'seo.article'];
+const NATIVE: readonly NativeTarget[] = ['call.reception', 'chat.conversation', 'seo.article', 'hp.editor', 'hp.preview', 'hp.new-site'];
 const PLAN_SERVICES: readonly PlanService[] = ['call', 'bot', 'seo', 'hp'];
-export function parseRef(v: unknown): Ref | null {
+export function parseRef(v: unknown, scope: Scope = ''): Ref | null {
   const o = obj(v);
   if (!o) return null;
+  // 外のページ：HP の記述だけ（https。手元の検証の HP は http の自分自身も）。larubot の記述では読まない
+  if (typeof o.url === 'string') {
+    if (typeof scope === 'string') return null;
+    const s = o.url.trim();
+    if (s.length > 1000) return null;
+    try {
+      const u = new URL(s);
+      const ok = u.protocol === 'https:' || (scope.urls === 'any' && u.protocol === 'http:');
+      return ok && !u.username && !u.password ? { kind: 'url', url: u.toString() } : null;
+    } catch { return null; }
+  }
   if (typeof o.screen === 'string') {
     if (!SCREEN.test(o.screen)) return null;
     const params: Record<string, string> = {};
@@ -193,11 +222,11 @@ export function parseRef(v: unknown): Ref | null {
   return null;
 }
 
-export function parseAction(cid: string, v: unknown): Action | null {
+export function parseAction(cid: Scope, v: unknown): Action | null {
   const o = obj(v);
   const label = o ? str(o.label, 40) : null;
   if (!o || !label) return null;
-  const open = parseRef(o.open);
+  const open = parseRef(o.open, cid);
   let call: Action['call'] = null;
   if (o.path !== undefined || o.method !== undefined) {
     const path = appPath(cid, o.path);
@@ -218,7 +247,7 @@ export function parseAction(cid: string, v: unknown): Action | null {
     then: o.then === 'back' ? 'back' : 'reload',
   };
 }
-const actions = (cid: string, v: unknown, max: number): Action[] => arr(v).flatMap((x) => { const a = parseAction(cid, x); return a ? [a] : []; }).slice(0, max);
+const actions = (cid: Scope, v: unknown, max: number): Action[] => arr(v).flatMap((x) => { const a = parseAction(cid, x); return a ? [a] : []; }).slice(0, max);
 
 /* ── 入力の項目 ── */
 function parseOptions(v: unknown): Option[] {
@@ -443,7 +472,7 @@ export function isDirty(fields: Field[], values: Values): boolean {
 
 /* ── ブロック ── */
 const TALK: Record<string, TalkMessage['who']> = { visitor: 'them', caller: 'them', customer: 'them', user: 'them', them: 'them', ai: 'ai', assistant: 'ai', bot: 'ai', staff: 'staff', agent: 'staff', operator: 'staff' };
-function parseRow(cid: string, v: unknown): Row | null {
+function parseRow(cid: Scope, v: unknown): Row | null {
   const o = obj(v);
   const id = o ? str(o.id, ID_MAX) : null;
   const title = o ? str(o.title, 200) : null;
@@ -456,12 +485,12 @@ function parseRow(cid: string, v: unknown): Row | null {
     meta: str(o.meta, 40),
     badge: badgeText ? { text: badgeText, tone: oneOf(b?.tone, ['solid', 'soft', 'line'] as const, 'soft') } : null,
     unread: o.unread === true,
-    open: parseRef(o.open),
+    open: parseRef(o.open, cid),
     actions: actions(cid, o.actions, 6),
   };
 }
 
-export function parseBlock(cid: string, v: unknown): Block | null {
+export function parseBlock(cid: Scope, v: unknown): Block | null {
   const o = obj(v);
   if (!o) return null;
   const title = str(o.title, 80);
@@ -535,22 +564,34 @@ export function parseBlock(cid: string, v: unknown): Block | null {
       return series.length ? { type: 'chart', title, kind: o.kind === 'line' ? 'line' : 'bar', labels, series, unit: str(o.unit, 10) } : null;
     }
     case 'steps': {
-      const items = arr(o.items).flatMap((x) => { const s = obj(x); const t = s ? str(s.title, 80) : null; return s && t ? [{ title: t, text: str(s.text, 400), done: s.done === true, action: parseAction(cid, s.action) }] : []; }).slice(0, 30);
-      return items.length ? { type: 'steps', title, items } : null;
+      const items = arr(o.items).flatMap((x) => { const s = obj(x); const t = s ? str(s.title, 80) : null; return s && t ? [{ title: t, text: str(s.text, 600), done: s.done === true, action: parseAction(cid, s.action) }] : []; }).slice(0, 30);
+      return items.length ? { type: 'steps', title, marks: o.marks === 'check' ? 'check' : 'number', items } : null;
     }
     case 'calendar': {
       const month = ymOf(o.month);
       if (!month) return null;
       const days = arr(o.days).flatMap((x) => { const d = obj(x); const date = d ? ymdOf(d.date) : null; return d && date ? [{ date, state: str(d.state, 12), count: count(d.count), label: str(d.label, 12) }] : []; }).slice(0, 62);
-      return { type: 'calendar', title, month, days, open: parseRef(o.open) };
+      return { type: 'calendar', title, month, days, open: parseRef(o.open, cid) };
     }
     case 'image': { const url = httpsUrl(o.url); return url ? { type: 'image', title, url, alt: str(o.alt, 120) ?? '' } : null; }
+    case 'buttons': {
+      const items = actions(cid, o.items, 6);
+      return items.length ? { type: 'buttons', title, items } : null;
+    }
+    case 'tabs': {
+      if (typeof o.key !== 'string' || !KEY.test(o.key)) return null;
+      const options = arr(o.options).flatMap((y) => { const p = obj(y); const value = p ? optValue(p.value) : null; const label = p ? str(p.label, 30) : null; return value !== null && label ? [{ value, label }] : []; }).slice(0, 6);
+      if (options.length < 2) return null;
+      const value = optValue(o.value);
+      return { type: 'tabs', title, key: o.key, label: str(o.label, 30), options, value: value !== null && options.some((p) => p.value === value) ? value : options[0].value };
+    }
+    case 'qr': { const t = typeof o.text === 'string' ? o.text.trim() : ''; return t && t.length <= 600 ? { type: 'qr', title, text: t, caption: str(o.caption, 300) } : null; }
     default:
       return null;
   }
 }
 
-export function parseScreen(cid: string, v: unknown): Screen | null {
+export function parseScreen(cid: Scope, v: unknown): Screen | null {
   const o = obj(v);
   const title = o ? str(o.title, 60) : null;
   if (!o || !title || !Array.isArray(o.blocks)) return null;
@@ -594,7 +635,7 @@ export function parseMenu(v: unknown): Menu | null {
 
 /* ── 通信 ── */
 export function createLaruScreens(request: ScreenRequest) {
-  const base = (cid: string) => `/api/v1/companies/${encodeURIComponent(cid)}/app`;
+  const base = (cid: Scope) => (rootOf(cid) ?? '/').replace(/\/$/, '');
   const fail = (r: HttpResult, missing: 'unavailable' | 'gone'): FormFail => {
     const desc = typeof r.data?.error_description === 'string' ? r.data.error_description.trim().slice(0, 300) : '';
     if (r.status === 404 || r.status === 405 || r.status === 501) {
@@ -623,7 +664,8 @@ export function createLaruScreens(request: ScreenRequest) {
   const UNREADABLE: DataFail = { ok: false, reason: 'error', message: '読み取れませんでした。時間をおいて開き直してください。' };
 
   return {
-    async menu(cid: string): Promise<DataResult<Menu>> {
+    async menu(cid: Scope): Promise<DataResult<Menu>> {
+      if (!rootOf(cid)) return UNREADABLE;
       const r = await send('GET', `${base(cid)}/menu`);
       if (isFail(r)) return r;
       if (r.status !== 200 || !r.data) return fail(r, 'unavailable');
@@ -631,8 +673,8 @@ export function createLaruScreens(request: ScreenRequest) {
       return m ? { ok: true, value: m } : UNREADABLE;
     },
     /** 画面の記述。params：行き先の値（id など）と、続き（before）・さがす（q）・しぼり込み */
-    async screen(cid: string, screen: string, params: Record<string, string | null | undefined> = {}): Promise<DataResult<Screen>> {
-      if (!SCREEN.test(screen)) return UNREADABLE;
+    async screen(cid: Scope, screen: string, params: Record<string, string | null | undefined> = {}): Promise<DataResult<Screen>> {
+      if (!SCREEN.test(screen) || !rootOf(cid)) return UNREADABLE;
       const q = new URLSearchParams();
       for (const [k, v] of Object.entries(params)) if (KEY.test(k) && v !== undefined && v !== null && v !== '') q.set(k, String(v).slice(0, 2000));
       const qs = q.toString();
@@ -643,14 +685,14 @@ export function createLaruScreens(request: ScreenRequest) {
       return s ? { ok: true, value: s } : UNREADABLE;
     },
     /** 保存・実行。答えの screen は、そのあとの画面の記述（無ければ、画面が読み直す） */
-    async run(cid: string, call: { method: Method; path: string }, json: Record<string, unknown>): Promise<RunResult> {
+    async run(cid: Scope, call: { method: Method; path: string }, json: Record<string, unknown>): Promise<RunResult> {
       const path = appPath(cid, call.path);
       if (!path || call.method === 'GET') return { ok: false, reason: 'error', message: 'この操作は、いまは使えません。' };
       const r = await send(call.method, path, json);
       if (isFail(r)) return r;
       if (r.status < 200 || r.status > 204) return fail(r, 'gone');
       const d = r.data ?? {};
-      return { ok: true, value: { message: str(d.message, 200), screen: d.screen ? parseScreen(cid, d.screen) : null, open: parseRef(d.open) } };
+      return { ok: true, value: { message: str(d.message, 200), screen: d.screen ? parseScreen(cid, d.screen) : null, open: parseRef(d.open, cid) } };
     },
   };
 }

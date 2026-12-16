@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  appPath, blankItem, bodyOf, createLaruScreens, initialValues, isDirty, isShown, parseAction, parseBlock, parseField, parseMenu, parseRef, parseScreen, validate,
+  appPath, blankItem, bodyOf, createLaruScreens, hpScope, initialValues, isDirty, isShown, parseAction, parseBlock, parseField, parseMenu, parseRef, parseScreen, validate,
   type BlockOf, type FieldOf, type ScreenRequest, type Values,
 } from '../mobile/src/laru-screens.ts';
 import { LaruAuthError, type HttpResult } from '../mobile/src/laru-auth-core.ts';
@@ -354,4 +354,88 @@ test('断られたとき：入力のだめな所（項目ごとの文）・見�
 test('グラフの目盛り：きりのよい上限と、数字の出し方（1 万からは「万」）', () => {
   assert.deepEqual([35, 50, 51, 7, 0.4, 1234, 99_999, 0, -3].map(niceMax), [50, 50, 100, 10, 0.5, 2000, 100_000, 1, 1]);
   assert.deepEqual([0, 12, 1234, 9999.4, 10_000, 12_345, 250_000, 123_456_789, 2.5, -1500].map(shortNumber), ['0', '12', '1,234', '9,999.4', '1万', '1.2万', '25万', '1.2億', '2.5', '-1,500']);
+});
+
+/* ── HP の画面（HP のサーバーが、同じ形で出す。呼べる口は /api/app/ の下） ── */
+const HP = hpScope();
+
+test('HP：呼んでよい道は /api/app/ の下だけ。larubot の会社の道・ほかの HP の API は呼ばない', () => {
+  assert.equal(appPath(HP, '/api/app/do/contacts.update?site=s1&id=c1'), '/api/app/do/contacts.update?site=s1&id=c1');
+  for (const bad of ['/api/sites/s1', '/api/app/../sites/s1', '/api/app//do/x', '/api/app/', `${BASE}/qa/1`, 'https://laruvisona.jp/api/app/do/x', '/api/application/do/x', '/api/app/do/x?a=1?b=2']) {
+    assert.equal(appPath(HP, bad), null, bad);
+  }
+  assert.equal(appPath(CID, '/api/app/do/site.publish'), null, 'larubot の記述から、HP の口は呼べない');
+  assert.equal(appPath({ base: 'https://evil.example/api/app/', urls: 'https' }, 'https://evil.example/api/app/do/x'), null, '場所は、道の形だけ');
+  // 押せるもの：HP の口が書いてあれば出す。larubot の会社の記述として読むと、出さない
+  const a = { label: '公開する', method: 'POST', path: '/api/app/do/site.publish?site=s1' };
+  assert.equal(parseAction(HP, a)?.call?.path, '/api/app/do/site.publish?site=s1');
+  assert.equal(parseAction(CID, a), null);
+});
+
+test('HP：外のページ（公開したサイトなど）は https の URL だけ。larubot の記述では読まない', () => {
+  assert.deepEqual(parseRef({ url: 'https://laruvisona.jp/hp/sakura' }, HP), { kind: 'url', url: 'https://laruvisona.jp/hp/sakura' });
+  assert.equal(parseRef({ url: 'https://laruvisona.jp/hp/sakura' }, CID), null, 'larubot の記述');
+  assert.equal(parseRef({ url: 'https://laruvisona.jp/hp/sakura' }), null, '場所を渡さないとき');
+  for (const bad of ['http://laruvisona.jp/hp/x', 'javascript:alert(1)', 'capacitor://localhost/', 'file:///etc/passwd', 'https://user:pw@example.com/', '/hp/x', 'data:text/html,x', '']) {
+    assert.equal(parseRef({ url: bad }, HP), null, bad);
+  }
+  // 手元の検証（HP のサーバーが http の自分自身）だけ、http も受ける
+  assert.deepEqual(parseRef({ url: 'http://127.0.0.1:3330/hp/x' }, hpScope(true)), { kind: 'url', url: 'http://127.0.0.1:3330/hp/x' });
+  assert.equal(parseRef({ url: 'javascript:alert(1)' }, hpScope(true)), null);
+  // アプリが自分の画面で開くもの（編集・プレビュー・新しいサイト）
+  assert.deepEqual(parseRef({ native: 'hp.editor', id: 's1' }, HP), { kind: 'native', target: 'hp.editor', id: 's1' });
+  assert.deepEqual(parseRef({ native: 'hp.preview', id: 's1' }, HP), { kind: 'native', target: 'hp.preview', id: 's1' });
+  assert.equal(parseRef({ native: 'hp.nothing', id: 's1' }, HP), null);
+  // 画面の記述の中でも同じ（行・押せるもの・答えの行き先）
+  const sc = parseScreen(HP, { screen: 'hp.home', title: 'さくら珈琲店', actions: [{ label: 'サイトを見る', open: { url: 'https://laruvisona.jp/hp/sakura' } }, { label: '外へ', open: { url: 'http://evil.example/' } }],
+    blocks: [{ type: 'list', id: 'menu', items: [{ id: 'contacts', title: '問い合わせ', open: { screen: 'hp.contacts', params: { site: 's1' } } }] }] });
+  assert.ok(sc);
+  assert.deepEqual(sc.actions.map((x) => x.label), ['サイトを見る'], 'https でない行き先の押せるものは、出さない');
+  const list = sc.blocks[0] as BlockOf<'list'>;
+  assert.deepEqual(list.items[0].open, { kind: 'screen', screen: 'hp.contacts', params: { site: 's1' } });
+});
+
+test('HP で足したブロック：押せるものの並び・切り替え・QR コード・確かめの一覧（まだは「！」）', () => {
+  const buttons = parseBlock(HP, { type: 'buttons', title: 'サイトの複製・削除', items: [
+    { label: 'このサイトを複製する', method: 'POST', path: '/api/app/do/site.duplicate?site=s1' },
+    { label: '呼べない', method: 'POST', path: '/api/sites/s1/duplicate' },
+    { label: 'プレビュー', open: { native: 'hp.preview', id: 's1' } },
+  ] }) as BlockOf<'buttons'>;
+  assert.deepEqual(buttons.items.map((x) => x.label), ['このサイトを複製する', 'プレビュー']);
+  assert.equal(parseBlock(HP, { type: 'buttons', items: [{ label: '呼べない', method: 'POST', path: '/api/sites/s1' }] }), null, '押せるものが残らなければ、出さない');
+
+  const tabs = parseBlock(HP, { type: 'tabs', key: 'period', label: '期間', value: '30', options: [{ value: '7', label: '7日間' }, { value: '30', label: '30日間' }, { value: '90', label: '90日間' }] }) as BlockOf<'tabs'>;
+  assert.equal(tabs.value, '30');
+  assert.equal(tabs.options.length, 3);
+  assert.equal((parseBlock(HP, { type: 'tabs', key: 'period', value: 'x', options: [{ value: '7', label: '7日間' }, { value: '30', label: '30日間' }] }) as BlockOf<'tabs'>).value, '7', '知らない値は、はじめの選択肢');
+  assert.equal(parseBlock(HP, { type: 'tabs', key: 'period', options: [{ value: '7', label: '7日間' }] }), null, '選択肢が 1 つなら、出さない');
+  assert.equal(parseBlock(HP, { type: 'tabs', key: 'bad key', options: [{ value: '7', label: 'a' }, { value: '30', label: 'b' }] }), null);
+
+  const qr = parseBlock(HP, { type: 'qr', title: 'QR コード', text: ' https://laruvisona.jp/hp/sakura ', caption: 'お店に置けます。' }) as BlockOf<'qr'>;
+  assert.equal(qr.text, 'https://laruvisona.jp/hp/sakura');
+  assert.equal(qr.caption, 'お店に置けます。');
+  assert.equal(parseBlock(HP, { type: 'qr', text: '' }), null);
+  assert.equal(parseBlock(HP, { type: 'qr', text: 'x'.repeat(601) }), null, '長すぎる中身は、QR にしない');
+
+  const checks = parseBlock(HP, { type: 'steps', marks: 'check', items: [{ title: '店名が入っている', done: true }, { title: '例文が残っていない', text: '1 行目\n2 行目', done: false, action: { label: '編集で直す', open: { native: 'hp.editor', id: 's1' } } }] }) as BlockOf<'steps'>;
+  assert.equal(checks.marks, 'check');
+  assert.equal(checks.items[1].text, '1 行目\n2 行目');
+  assert.equal(checks.items[1].action?.open?.kind, 'native');
+  assert.equal((parseBlock(CID, { type: 'steps', items: [{ title: 'a', done: false }] }) as BlockOf<'steps'>).marks, 'number', '書いていなければ、順に進める手順');
+});
+
+test('HP：通信（画面・保存と実行）は /api/app/ の下へ。答えの行き先も、HP の決まりで読む', async () => {
+  const { screens, calls } = setup((c) => {
+    if (c.method === 'GET') return { status: 200, data: { screen: 'hp.contacts', title: '問い合わせ', blocks: [] } };
+    return { status: 200, data: { message: '複製しました。', open: { screen: 'hp.home', params: { site: 's2' } } } };
+  });
+  const r = await screens.screen(HP, 'hp.contacts', { site: 's1', q: '通販' });
+  assert.equal(r.ok, true);
+  assert.equal(calls[0].path, '/api/app/screens/hp.contacts?site=s1&q=%E9%80%9A%E8%B2%A9');
+  const done = await screens.run(HP, { method: 'POST', path: '/api/app/do/site.duplicate?site=s1' }, {});
+  assert.equal(done.ok, true);
+  assert.deepEqual(done.ok && done.value.open, { kind: 'screen', screen: 'hp.home', params: { site: 's2' } });
+  const refused = await screens.run(HP, { method: 'POST', path: '/api/sites/s1/duplicate' }, {});
+  assert.equal(refused.ok, false, '/api/app/ の下でない口は、呼ばない');
+  assert.equal(calls.length, 2);
 });

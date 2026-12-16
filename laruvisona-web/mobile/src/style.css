@@ -601,3 +601,23 @@ button.link.danger { color: var(--danger); }
 .chips.even { display: grid; gap: 6px; }
 .chips.even .chip { min-width: 0; padding: 6px 0; }
 .row-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+
+/* ── HP の画面の記述で足した部品（押せるものの並び・切り替え・QR コード・表の中のリンク）2026-12-17 ── */
+.qr-box { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+/* QR コードは、いつも白地に黒（暗い画面でも読み取れるように）。角は丸めない（読み取りの目印を欠かさない） */
+.qr-image { display: block; width: min(240px, 72vw); height: auto; aspect-ratio: 1; background: #fff; border: 1px solid var(--line); image-rendering: pixelated; -webkit-touch-callout: default; }
+.qr-box .copy-actions { justify-content: center; flex-wrap: wrap; }
+button.link.kv-link { min-height: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
+.screen-tabs { margin: 2px 0; }
+/* 押せるものを 2 つずつ横に並べる（短い名前のもの）。1 つだけ残ったら、幅いっぱい */
+.action-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; }
+.action-pair > button { width: 100%; min-width: 0; padding-left: 10px; padding-right: 10px; }
+/* 画面の記述の数字の札：名前は切らずに、2 行まで折り返す */
+.stats-block .stat-label { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; }
+/* 確かめの一覧（公開の準備など）：まだのものは「！」。直す先のボタンは、文の下に置く（文の幅を取らない） */
+.todo-text { white-space: pre-line; }
+.todo-steps.checks .todo-step { align-items: flex-start; flex-wrap: wrap; row-gap: 10px; }
+.todo-steps.checks .todo-step:not(.done) .todo-mark { border-color: transparent; background: var(--warn-bg); color: var(--warn-ink); }
+.todo-steps.checks .todo-step:not(.done) .todo-title { color: var(--ink); }
+.todo-steps.checks .todo-main { flex-basis: calc(100% - 40px); }
+.todo-steps.checks .todo-step > button { margin-left: 40px; }

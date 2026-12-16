@@ -101,6 +101,23 @@ async function press(a: Action, host: ScreenHost, extra: Record<string, unknown>
   if (r.relogin) return host.relogin();
   notify(r.message || 'できませんでした。', 'warn');
 }
+/**
+ * 押せるものの並び：主（primary）は幅いっぱい。そのほかは、短い名前のものを 2 つずつ横に並べる（縦に長くしない）。
+ * 長い名前（8 字より長い）・消す操作（danger）は、1 つで 1 行
+ */
+function actionRows(list: Action[], host: ScreenHost): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  let pair: HTMLElement | null = null;
+  for (const a of list) {
+    const btn = actionButton(a, host);
+    const short = a.style === 'secondary' && Array.from(a.label).length <= 8;
+    if (!short) { pair = null; out.push(btn); continue; }
+    if (pair && pair.childElementCount < 2) { pair.append(btn); pair = null; continue; }
+    pair = h('div', { class: 'action-pair' }, btn);
+    out.push(pair);
+  }
+  return out;
+}
 function actionButton(a: Action, host: ScreenHost, o: { cls?: string; extra?: () => Record<string, unknown> } = {}): HTMLElement {
   const btn = h('button', { type: 'button', class: `${o.cls ?? (a.style === 'primary' ? 'primary' : 'secondary')}${a.style === 'danger' ? ' danger' : ''}`, 'data-testid': 'screen-action', 'data-action': a.id ?? a.label }, a.label);
   btn.addEventListener('click', () => void press(a, host, o.extra?.() ?? {}, btn));
@@ -434,6 +451,61 @@ function copyBlock(b: BlockOf<'copy'>): HTMLElement {
     h('div', { class: 'copy-actions' }, btn, status)));
 }
 
+/** 表の中の URL：https だけ、押せる形にする（アプリの中のブラウザで開く） */
+function linkRef(v: string): Ref | null {
+  try { const u = new URL(v.trim()); return u.protocol === 'https:' && !u.username && !u.password ? { kind: 'url', url: u.toString() } : null; } catch { return null; }
+}
+
+/* ── QR コード ──
+  読み取りやすさのため、いつも白地に黒（暗い画面でも）。まわりに 4 マスの余白。大きめの画像（PNG）にして、
+  共有（端末の共有の画面）と、長押しの保存ができるようにする。マス目は src/qr.ts が作る（この画面を開いたときにだけ読み込む）
+*/
+function qrCanvas(m: boolean[][], size = 1024): HTMLCanvasElement | null {
+  const quiet = 4;
+  const cell = Math.max(1, Math.floor(size / (m.length + quiet * 2)));
+  const px = cell * (m.length + quiet * 2);
+  const c = document.createElement('canvas');
+  c.width = px; c.height = px;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, px, px);
+  g.fillStyle = '#000000';
+  m.forEach((row, r) => row.forEach((dark, col) => { if (dark) g.fillRect((col + quiet) * cell, (r + quiet) * cell, cell, cell); }));
+  return c;
+}
+function qrBlock(b: BlockOf<'qr'>): HTMLElement {
+  const box = h('div', { class: 'card qr-box', 'data-testid': 'qr-box' }, h('p', { class: 'hint', role: 'status', text: 'QR コードを作っています…' }));
+  const failed = () => box.replaceChildren(h('p', { class: 'empty-line', text: 'QR コードを作れませんでした。' }));
+  void import('./qr').then(({ qrMatrix }) => {
+    const m = qrMatrix(b.text);
+    const canvas = m ? qrCanvas(m) : null;
+    let png: string | null = null;
+    try { png = canvas?.toDataURL('image/png') ?? null; } catch { png = null; }
+    if (!m || !canvas || !png) return failed();
+    const status = h('span', { class: 'hint', role: 'status' });
+    const share = h('button', { type: 'button', class: 'secondary', 'data-testid': 'qr-share', hidden: true }, '画像を共有・保存する');
+    // 端末の共有の画面（写真に保存・AirDrop・メッセージなど）。使えない端末では、ボタンを出さない
+    try {
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        let file: File;
+        try { file = new File([blob], 'qr-code.png', { type: 'image/png' }); } catch { return; }
+        if (!navigator.canShare?.({ files: [file] })) return;
+        share.hidden = false;
+        share.addEventListener('click', async () => {
+          try { await navigator.share({ files: [file] }); } catch (e) { if ((e as Error)?.name !== 'AbortError') status.textContent = '共有できませんでした。画像を長押しして、保存してください。'; }
+        });
+      }, 'image/png');
+    } catch { /* 共有を使えない：長押しの保存だけ */ }
+    box.replaceChildren(
+      h('img', { class: 'qr-image', src: png, alt: `QR コード（${b.text}）`, 'data-testid': 'qr-image', 'data-modules': String(m.length) }),
+      ...(b.caption ? [h('p', { class: 'hint', text: b.caption })] : []),
+      h('div', { class: 'copy-actions' }, share, status),
+      h('p', { class: 'hint', text: '画像を長押しすると、写真に保存できます。' }));
+  }).catch(failed);
+  return titled(b.title, 'qr-block', box);
+}
+
 function blockEl(b: Block, host: ScreenHost, forms: Array<() => boolean>, n: number): HTMLElement | null {
   switch (b.type) {
     case 'note': {
@@ -449,8 +521,12 @@ function blockEl(b: Block, host: ScreenHost, forms: Array<() => boolean>, n: num
       return h('section', { class: 'card', 'data-testid': 'screen-kv' }, b.title ? h('h2', { class: 'card-title', text: b.title }) : null,
         h('dl', { class: 'kv flat' }, ...b.rows.flatMap((r) => {
           const digits = r.kind === 'tel' ? r.value.replace(/[^\d+]/g, '') : '';
+          const mail = r.kind === 'email' && /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(r.value.trim()) ? r.value.trim() : '';
+          const link = r.kind === 'url' ? linkRef(r.value) : null;
           const value = r.kind === 'badge' ? h('span', { class: 'pill-soft', text: r.value })
             : r.kind === 'tel' && /^\+?\d{9,15}$/.test(digits) ? h('a', { class: 'tel-link', href: `tel:${digits}`, text: r.value })
+            : mail ? h('a', { class: 'tel-link', href: `mailto:${mail}`, text: r.value })
+            : link ? h('button', { type: 'button', class: 'link kv-link', 'data-testid': 'kv-link', onClick: () => host.open(link) }, r.value.replace(/^https?:\/\//, '').replace(/\/$/, ''))
               : r.kind === 'datetime' ? document.createTextNode(md(r.value) || r.value) : document.createTextNode(r.value);
           return [h('dt', { text: r.label }), h('dd', {}, value)];
         })));
@@ -482,12 +558,27 @@ function blockEl(b: Block, host: ScreenHost, forms: Array<() => boolean>, n: num
     case 'chart':
       return chartBlock(b);
     case 'steps':
-      return titled(b.title, 'steps-block', h('ol', { class: 'todo-steps', 'data-testid': 'screen-steps' }, ...b.items.map((it, i) => h('li', { class: `todo-step${it.done ? ' done' : ''}` },
-        h('span', { class: 'todo-mark', 'aria-hidden': 'true', text: it.done ? '✓' : String(i + 1) }),
+      return titled(b.title, 'steps-block', h(b.marks === 'check' ? 'ul' : 'ol', { class: `todo-steps${b.marks === 'check' ? ' checks' : ''}`, 'data-testid': 'screen-steps' }, ...b.items.map((it, i) => h('li', { class: `todo-step${it.done ? ' done' : ''}` },
+        h('span', { class: 'todo-mark', 'aria-hidden': 'true', text: it.done ? '✓' : b.marks === 'check' ? '!' : String(i + 1) }),
         h('span', { class: 'todo-main' }, h('span', { class: 'todo-title' }, it.title, h('span', { class: 'visually-hidden', text: it.done ? '（済み）' : '（まだ）' })), it.text ? h('span', { class: 'todo-text', text: it.text }) : null),
         it.action ? actionButton(it.action, host, { cls: it.action.style === 'primary' ? 'primary small' : 'secondary small' }) : null))));
     case 'calendar':
       return calendarBlock(b, host);
+    case 'buttons':
+      return titled(b.title, 'buttons-block', h('div', { class: 'screen-actions', 'data-testid': 'screen-buttons' }, ...actionRows(b.items, host)));
+    case 'tabs': {
+      const current = host.params[b.key] ?? b.value;
+      return h('div', { class: `segmented screen-tabs${b.options.length === 2 ? ' two' : b.options.length === 4 ? ' four' : ''}`, role: 'group', 'aria-label': b.label ?? '切り替え', 'data-testid': 'screen-tabs' },
+        ...b.options.map((o) => h('button', { type: 'button', class: 'seg', 'aria-pressed': o.value === current ? 'true' : 'false', 'data-testid': `tab-${o.value}`,
+          onClick: (ev: Event) => {
+            if (o.value === current) return;
+            const el = ev.currentTarget as HTMLElement;
+            el.parentElement?.querySelectorAll('.seg').forEach((x) => x.setAttribute('aria-pressed', x === el ? 'true' : 'false'));
+            host.reload({ [b.key]: o.value });
+          } }, o.label)));
+    }
+    case 'qr':
+      return qrBlock(b);
     case 'image':
       // 読めない画像は、枠ごと出さない
       return titled(b.title, 'image-block', h('img', { class: 'screen-image', src: b.url, alt: b.alt, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer',
@@ -504,7 +595,7 @@ export function renderScreen(sc: Screen, host: ScreenHost, message: string | nul
   const out: Node[] = [h('p', { class: 'note info', role: 'status', 'data-testid': 'screen-notice', hidden: !message || undefined, text: message ?? '' })];
   if (sc.sub) out.push(h('p', { class: 'lead', 'data-testid': 'screen-sub', text: sc.sub }));
   if (sc.sample) out.push(h('p', { class: 'sample-line', 'data-testid': 'sample-line' }, h('span', { class: 'tag', 'data-testid': 'sample-tag', text: '見本' }), '見本を表示しています（実在しない名前・番号です）。'));
-  if (sc.actions.length) out.push(h('div', { class: 'screen-actions', 'data-testid': 'screen-actions' }, ...sc.actions.map((a) => actionButton(a, host))));
+  if (sc.actions.length) out.push(h('div', { class: 'screen-actions', 'data-testid': 'screen-actions' }, ...actionRows(sc.actions, host)));
   sc.blocks.forEach((b, i) => { const el = blockEl(b, host, forms, i); if (el) out.push(el); });
   if (!sc.blocks.length) out.push(h('p', { class: 'empty-line', text: 'この画面には、まだ何もありません。' }));
   return out;

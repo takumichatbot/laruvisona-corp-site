@@ -33,8 +33,9 @@ import { laruAuth } from './laru-auth';
 import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
 import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
 import { renderArticleBody } from './article-view';
-import { createLaruScreens, type Menu, type MenuItem, type MenuService, type Ref, type Screen } from './laru-screens';
+import { createLaruScreens, hpScope, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
 import { leaveScreens, renderMenu, renderScreen, type ScreenHost } from './screens-view';
+import type { Upload } from './screens-form';
 import { closeTopSheet, confirmSheet, openSheet } from './sheet';
 import { laruErrorText, LaruAuthError, DELETE_CONFIRM_WORD, type LaruStep } from './laru-auth-core';
 import { api, ApiError, setRenderedCompany } from './api';
@@ -398,7 +399,7 @@ async function afterLogin() {
   const who = await currentAccount();
   if (!who) return loginScreen();
   account = { id: who.id, email: who.email };
-  guest = false; forgetPlans();
+  guest = false; forgetPlans(); hpSite = null;
   // 別のアカウントの、控えに書けなかった編集はメモリからも捨てる（次の人に出さない）
   for (const k of [...memoryDrafts.keys()]) if (!k.startsWith(`${account.id}:`)) memoryDrafts.delete(k);
   void pushAfterLogin(account.id);
@@ -406,7 +407,7 @@ async function afterLogin() {
   if (usesLaru()) void deliverPending().then((n) => { if (n) forgetPlans(); });
   if (pendingIntent && usesLaru()) { const it = pendingIntent; pendingIntent = null; return plansScreen(it.service, itemStoreId(it)); }
   const next = pending; pending = null;
-  if (next && next.kind === 'contacts') return contactsScreen(next.siteId);
+  if (next && next.kind === 'contacts') return hpContacts(next.siteId);
   if (next && next.kind === 'site') return openSite(next.siteId);
   if (next && next.kind === 'tab') return go(next.tab);
   return homeScreen();
@@ -430,7 +431,7 @@ async function logoutInner() {
       h('button', { type: 'button', class: 'primary', onClick: () => void logout() }, 'もう一度ログアウトする'));
   }
   if (who) for (const k of [...memoryDrafts.keys()]) if (k.startsWith(`${who}:`)) memoryDrafts.delete(k);
-  account = null; forgetPlans();
+  account = null; forgetPlans(); hpSite = null;
   loginScreen(r.server === 'revoked'
     ? 'ログアウトしました（この端末だけ。Web やほかの端末のログインはそのままです）。'
     : 'この端末からはログアウトしました。通信できなかったため、サーバー側でログイン状態を終えたかは確認できていません（Web やほかの端末には影響しません）。');
@@ -625,7 +626,7 @@ function contactTitle(c: Contact): string {
   return first ? (first.length > 32 ? `${first.slice(0, 32)}…` : first) : 'お問い合わせ';
 }
 function contactItem(c: Contact, back: () => void): HTMLElement {
-  return h('button', { type: 'button', class: `item svc-hp${c.read === false ? ' unread' : ''}`, onClick: () => void leaveTo(() => contactsScreen(c.site_id, back)) },
+  return h('button', { type: 'button', class: `item svc-hp${c.read === false ? ' unread' : ''}`, onClick: () => void leaveTo(() => laruScreen('hp', 'hp.contact', { site: c.site_id, id: c.id }, () => back())) },
     serviceChip('hp'),
     h('span', { class: 'item-main' },
       h('span', { class: 'item-title', text: contactTitle(c) }),
@@ -694,6 +695,24 @@ async function introScreen(id: ServiceId) {
 */
 const laruData = createLaruData((method, path, json) => laruAuth.request(method, path, json));
 const laruScreens = createLaruScreens((method, path, json) => laruAuth.request(method, path, json));
+/*
+  HP の画面（サイトのホーム・問い合わせ・公開・設定など）は、HP のサーバーが「画面の記述」で出す（/api/app/…。2026-12-17）。
+  呼び方は、今までの HP の API と同じ（api()：ログイン中のトークン・書き込みのときの会社）。答えを、larubot の口と同じ形（状態と中身）にして渡す
+*/
+const HP_SCOPE: Scope = hpScope(/^http:\/\//.test(CONFIG.apiBase));
+const hpRequest: ScreenRequest = async (method, path, json) => {
+  try {
+    const data = await api(path, { method, ...(json !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) } : {}) });
+    return { status: 200, data };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) throw new LaruAuthError('login_required');
+    if (e instanceof ApiError && e.status > 0) return { status: e.status, data: e.body };
+    throw e;
+  }
+};
+const hpScreens = createLaruScreens(hpRequest);
+/** いま見ているサイト（HP のタブを開き直しても、同じサイトを出す。ログアウトで忘れる） */
+let hpSite: string | null = null;
 type LaruSvc = Exclude<ServiceId, 'hp'>;
 type ListState = 'all' | 'open';
 type ArticleFilter = 'all' | ArticleStatus;
@@ -851,7 +870,8 @@ const hasSetupScreen = (sp: ServicePlan | null) => Array.isArray(sp?.in_app_scre
   ・画面から別の画面へ進んで戻るときは、前の画面を「出ていたまま」で戻す（enter）。先の画面で何かを変えたら、戻ったときに読み直す
   ・保存していない変更があるまま離れるときは、確かめる（confirmLeave）
 */
-type ScreenSvc = LaruSvc | 'account';
+type ScreenSvc = LaruSvc | 'account' | 'hp';
+type MenuSvc = Exclude<ScreenSvc, 'hp'>;
 let menuCache: { cid: string; at: number; menu: Menu | null } | null = null;
 /** この会社のメニュー（larubot）。5 分は覚えておく（口が無い・読めないときも、そのあいだは呼び直さない） */
 async function companyMenu(): Promise<Menu | null> {
@@ -862,8 +882,8 @@ async function companyMenu(): Promise<Menu | null> {
   menuCache = { cid, at: Date.now(), menu: r.ok ? r.value : null };
   return menuCache.menu;
 }
-const MENU_SERVICE: Record<ScreenSvc, MenuService> = { call: 'call', chat: 'bot', seo: 'seo', account: 'account' };
-const menuGroups = (menu: Menu | null, svc: ScreenSvc) => menu?.services.find((x) => x.service === MENU_SERVICE[svc])?.groups ?? [];
+const MENU_SERVICE: Record<MenuSvc, MenuService> = { call: 'call', chat: 'bot', seo: 'seo', account: 'account' };
+const menuGroups = (menu: Menu | null, svc: MenuSvc) => menu?.services.find((x) => x.service === MENU_SERVICE[svc])?.groups ?? [];
 const svcLabel = (svc: ScreenSvc) => (svc === 'account' ? '会社' : SERVICES[svc].label);
 
 /** 画面の下に、少しのあいだ出る知らせ（保存しました、など）。画面の位置は動かさない */
@@ -924,42 +944,70 @@ async function uploadToLarubot(cid: string, file: File): Promise<{ ok: true; fil
   } catch { return { ok: false, message: '通信できませんでした。電波の良い所で、もう一度お試しください。' }; }
 }
 
+/** HP の画面の画像・ファイル：今までの写真の置き場所（/api/images/upload）へ送る。答えの URL を、保存のときに送る */
+const uploadToHp: Upload = async (file) => {
+  if (file.size > 10 * 1024 * 1024) return { ok: false, message: '10MB までのファイルを選んでください。' };
+  const blob = file.type.startsWith('image/') ? await shrinkPhoto(file) : file;
+  const ext = /png/.test(blob.type) ? 'png' : /webp/.test(blob.type) ? 'webp' : /gif/.test(blob.type) ? 'gif' : 'jpg';
+  try {
+    const form = new FormData();
+    form.append('file', blob, `photo.${ext}`);
+    const { url } = await api('/api/images/upload', { method: 'POST', body: form }) as { url?: string };
+    if (typeof url !== 'string' || !url) return { ok: false, message: '預けられませんでした。もう一度お試しください。' };
+    return { ok: true, fileId: url, url: absAsset(url) };
+  } catch (e) {
+    return { ok: false, message: e instanceof ApiError && e.status > 0 && e.message ? e.message : '通信できませんでした。電波の良い所で、もう一度お試しください。' };
+  }
+};
+
+/** 画面の記述の出どころ：電話・チャット・SEO・会社の設定は larubot（いまの会社）、HP は HP のサーバー */
+function screenSource(svc: ScreenSvc): { scope: Scope; client: typeof laruScreens; upload: Upload } | null {
+  if (svc === 'hp') return { scope: HP_SCOPE, client: hpScreens, upload: uploadToHp };
+  const cid = laruAuth.companyNow();
+  return cid ? { scope: cid, client: laruScreens, upload: (file) => uploadToLarubot(cid, file) } : null;
+}
+
 /**
- * larubot の画面（画面の記述）を 1 つ出す。params：行き先の値と、さがす・しぼり込み。
- * given：保存・実行のあとに larubot が返した記述（読み直さずに、それを出す）
+ * 画面の記述（larubot・HP のサーバーが JSON で出す画面）を 1 つ出す。params：行き先の値と、さがす・しぼり込み。
+ * given：保存・実行のあとにサーバーが返した記述（読み直さずに、それを出す）。
+ * root：タブの最初の画面として出す（戻るを出さない。HP のサイトのホーム）。onFail：読めなかったときの代わりの画面
  */
-async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, string>, back: Back, o: { quiet?: boolean; message?: string | null; given?: Screen; title?: string } = {}) {
+async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, string>, back: Back, o: { quiet?: boolean; message?: string | null; given?: Screen; title?: string; root?: boolean; onFail?: (f: DataFail) => unknown } = {}) {
   const t = begin();
   site = null;
   let changed = false;                           // 何かを変えたら、戻るときに前の画面を読み直す
   const goBack: Back = (c = false) => back(changed || c);
-  const reload = (quiet: boolean, p: Record<string, string> = params, message: string | null = null) => laruScreen(svc, name, p, goBack, { quiet, message, title: o.title });
+  const reload = (quiet: boolean, p: Record<string, string> = params, message: string | null = null) => laruScreen(svc, name, p, goBack, { quiet, message, title: o.title, root: o.root, onFail: o.onFail });
   const frame = (title: string, ...body: Body) => page({ title, eyebrow: svcLabel(svc), tab: svc === 'account' ? undefined : svc, svc: svc === 'account' ? 'home' : svc,
-    back: () => void (async () => { if (await confirmLeave('戻る')) goBack(); })(), refresh: () => reload(true), keep: o.quiet }, ...body);
-  const failed = (f: DataFail) => detailFail(f, (...body) => frame(o.title ?? '読み込めませんでした', ...body), () => void reload(false));
-  const cid = laruAuth.companyNow();
-  if (!cid) return failed(NO_COMPANY);
+    back: o.root ? undefined : () => void (async () => { if (await confirmLeave('戻る')) goBack(); })(), refresh: () => reload(true), keep: o.quiet }, ...body);
+  const failed = (f: DataFail) => {
+    if (o.onFail && !f.relogin) return void o.onFail(f);
+    detailFail(f, (...body) => frame(o.title ?? '読み込めませんでした', ...body), () => void reload(false));
+  };
+  const src = screenSource(svc);
+  if (!src) return failed(NO_COMPANY);
   if (!o.quiet && !o.given) frame(o.title ?? '', note('読み込んでいます…'));
-  const r: DataResult<Screen> = o.given ? { ok: true, value: o.given } : await laruScreens.screen(cid, name, params);
+  const r: DataResult<Screen> = o.given ? { ok: true, value: o.given } : await src.client.screen(src.scope, name, params);
   if (!live(t)) return;
   if (!r.ok) return failed(r);
+  if (svc === 'hp' && name === 'hp.home') hpSite = params.site ?? hpSite;
   const host: ScreenHost = {
     params,
     live: () => live(t),
     relogin: () => loginScreen(SESSION_OVER),
     dirty: (d) => { screenDirty = d; },
     changed: () => { changed = true; },
-    upload: (file) => uploadToLarubot(cid, file),
-    run: (call, json) => laruScreens.run(cid, call, json),
-    more: (listId, before) => laruScreens.screen(cid, name, { ...params, list: listId, before }),
+    upload: src.upload,
+    run: (call, json) => src.client.run(src.scope, call, json),
+    more: (listId, before) => src.client.screen(src.scope, name, { ...params, list: listId, before }),
     reload: (extra, message) => {
       const p = { ...params };
       for (const [k, v] of Object.entries(extra ?? {})) { if (v === null) delete p[k]; else p[k] = v; }
       void reload(true, p, message ?? null);
     },
-    replace: (next, message) => void laruScreen(svc, name, params, goBack, { quiet: true, message, given: next, title: o.title }),
-    back: (c) => goBack(c),
-    // 同じ画面への行き先（カレンダーの日など）は、その場で読み直す。別の画面へは、重ねて開く
+    replace: (next, message) => void laruScreen(svc, name, params, goBack, { quiet: true, message, given: next, title: o.title, root: o.root, onFail: o.onFail }),
+    back: (c) => (o.root ? void reload(true) : goBack(c)),
+    // 同じ画面への行き先（カレンダーの日・サイトの切り替えなど）は、その場で読み直す。別の画面へは、重ねて開く
     open: (ref) => (ref.kind === 'screen' && ref.screen === name ? host.reload(ref.params) : openRef(t, svc, ref, () => reload(true))),
   };
   frame(r.value.title, ...renderScreen(r.value, host));
@@ -971,9 +1019,17 @@ function openRef(t: Ticket, svc: ScreenSvc, ref: Ref, reloadSelf: () => unknown)
   if (ref.kind === 'tel') { location.href = `tel:${ref.number}`; return; }
   if (ref.kind === 'plans') return void leaveTo(() => plansScreen(ref.service));
   if (ref.kind === 'web') return void openInApp(ref.path, () => void reloadSelf());
+  // 外のページ（公開したサイトなど。HP の記述だけ）：アプリの中のブラウザで開く。閉じたら読み直す
+  if (ref.kind === 'url') return void openPage(ref.url, () => void reloadSelf());
+  // HP：プレビューは、いまの画面の上に重ねる（画面は替えない）
+  if (ref.kind === 'native' && ref.target === 'hp.preview') return void previewSaved(ref.id);
   void (async () => {
     const wasDirty = screenDirty;                // 保存せずに進むと決めた入力は、戻ったときに残さない（読み直す）
     if (!(await confirmLeave('移動'))) return;
+    // HP：サイトのホームへ（別のサイトへ切り替える・サイトを消したあと）。タブの最初の画面として開き直す
+    if (svc === 'hp' && ref.kind === 'screen' && ref.screen === 'hp.home') { hpSite = ref.params.site ?? null; return void sitesScreen(); }
+    if (ref.kind === 'native' && ref.target === 'hp.editor') { hpSite = ref.id; return void openSite(ref.id); }
+    if (ref.kind === 'native' && ref.target === 'hp.new-site') return void createSiteScreen();
     const child = (open: (back: Back) => unknown) => enter(t, (back) => open((c = false) => back(c || wasDirty)), reloadSelf);
     if (ref.kind === 'screen') return child((back) => laruScreen(svc, ref.screen, ref.params, back));
     if (ref.target === 'call.reception') return child((back) => receptionScreen(ref.id, back));
@@ -1360,7 +1416,16 @@ async function articleScreen(id: string, back: Back) {
 }
 
 /* ── HP（LARU HP）：サイトと受付 ── */
+/**
+ * HP のタブの最初の画面：サイトのホーム（状態・数字・やること・メニュー）。中身は、HP のサーバーの画面の記述（hp.home）。
+ * サイトがいくつもある会社は、ホームの下の「ほかのサイト」で切り替える（選んだサイトを覚えておく）。
+ * 記述を読めないとき（通信・サーバーの不調）は、今までのサイトの一覧を出す（編集・公開は、そこからできる）
+ */
 async function sitesScreen(o: { quiet?: boolean } = {}) {
+  return laruScreen('hp', 'hp.home', hpSite ? { site: hpSite } : {}, () => undefined,
+    { quiet: o?.quiet === true, title: 'LARU HP', root: true, onFail: () => sitesListScreen() });
+}
+async function sitesListScreen(o: { quiet?: boolean } = {}) {
   const quiet = o?.quiet === true;   // 読み直し（引いて更新・開き直し）：いまの画面を出したまま読む
   const t = begin();
   site = null;
@@ -1374,6 +1439,7 @@ async function sitesScreen(o: { quiet?: boolean } = {}) {
     const contacts = contactsRes?.contacts ?? [];
     const unread = contacts.filter((c) => c.read === false).length;
     page({ title: 'LARU HP', eyebrow: 'HP', tab: 'hp', pill: sites.some((s) => s.published) ? tag('公開中', 'live') : null, refresh: () => sitesScreen({ quiet: true }), keep: quiet },
+      note('いまは、サイトのホームを表示できません。サイトの編集・公開は、下の一覧からできます。', 'info', 'hp-home-unavailable'),
       h('section', { class: 'section', 'aria-label': 'サイト' },
         h('div', { class: 'section-head' },
           h('h2', { class: 'section-title', text: 'サイト' }),
@@ -1389,7 +1455,7 @@ async function sitesScreen(o: { quiet?: boolean } = {}) {
         h('ul', { class: 'items' }, ...contacts.slice(0, 5).map((c) => h('li', {}, contactItem(c, () => void sitesScreen()))))) : null,
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'account-open', onClick: accountScreen }, 'アカウントと契約'),
     );
-  } catch (e) { handleError(e, sitesScreen, t); }
+  } catch (e) { handleError(e, sitesListScreen, t); }
 }
 
 /* ── 新しいサイト（2026-12-17）──
@@ -1445,6 +1511,7 @@ function createSiteScreen() {
         const id = body.site?.id;
         if (!id) throw new Error('作ったサイトを確かめられませんでした。サイトの一覧を確認してください');
         hpPlan = null;
+        hpSite = id;
         void openSite(id);
       } catch (e2) {
         if (!live(t)) return;
@@ -1466,7 +1533,7 @@ function createSiteScreen() {
   page({ title: '新しいサイト', eyebrow: 'HP', tab: 'hp', back: () => void sitesScreen() },
     h('p', { class: 'lead', text: '質問に答えると、業種に合う構成でサイトの下書きを作ります。写真や文章は、あとから自由に直せます。' }),
     form,
-    h('button', { type: 'button', class: 'secondary', onClick: () => void sitesScreen() }, 'サイト一覧へ'));
+    h('button', { type: 'button', class: 'secondary', onClick: () => void sitesScreen() }, 'サイトのホームへ'));
 }
 
 /* ── サイト（写真・文章・保存・プレビュー・公開） ── */
@@ -1509,7 +1576,7 @@ async function openSite(id: string) {
   }
 }
 
-function backButton() { return h('button', { type: 'button', class: 'secondary', 'data-testid': 'back', onClick: () => void leaveTo(sitesScreen) }, 'サイト一覧へ'); }
+function backButton() { return h('button', { type: 'button', class: 'secondary', 'data-testid': 'back', onClick: () => void leaveTo(sitesScreen) }, 'サイトのホームへ'); }
 async function leaveTo(next: () => unknown) { if (await confirmLeave('移動')) next(); }
 
 /** 今の編集を端末に控える。書けたか（kept／failed）を画面に出す。書けなくてもメモリには残す */
@@ -1610,7 +1677,7 @@ function renderSite() {
       h('button', { type: 'button', class: 'primary', 'data-testid': 'save', onClick: () => void save(), disabled: s.saving || undefined }, '保存'),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'preview', onClick: preview }, 'プレビュー'),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'publish', onClick: () => void publish(), disabled: !canPublish(s) || undefined }, s.published ? 'この内容で公開し直す' : '公開する'),
-      h('button', { type: 'button', class: 'link', onClick: () => void leaveTo(() => contactsScreen(s.id, () => void openSite(s.id))) }, '受付一覧'),
+      h('button', { type: 'button', class: 'link', onClick: () => void leaveTo(() => hpContacts(s.id, () => void openSite(s.id))) }, 'このサイトの問い合わせ'),
       // 細かいデザインの編集は Web 版で。リンクは出さない（Web の制作画面には契約・料金の画面への導線があるため。初版の方針）
     ),
     h('p', { class: 'note info', 'data-testid': 'publish-note', hidden: true }),
@@ -1730,23 +1797,46 @@ function closePreview() { previewClose?.(); previewClose = null; document.queryS
 function preview() {
   const s = site;
   if (!s) return;
+  if (!showPreview({ id: s.id, name: s.name, pages: s.pages, meta: s.meta, label: dirty(s) ? 'プレビュー（保存していない変更を含みます）' : 'プレビュー（保存済みの内容）' })) {
+    flash('プレビューを作れませんでした。編集内容はそのまま残っています。');
+  }
+}
+/** サイトのホーム・公開の画面から：保存してある内容を読んで、いまの画面の上にプレビューを重ねる（画面は替えない） */
+let previewLoading = false;
+async function previewSaved(id: string) {
+  if (previewLoading) return;                    // 連打で 2 つ重ねない
+  previewLoading = true;
+  const g = nav;
+  try {
+    const body = await api(`/api/sites/${encodeURIComponent(id)}`) as { site?: Record<string, unknown> };
+    if (g !== nav) return;                       // 読んでいる間に、画面が替わった
+    if (!body.site || !showPreview({ id, name: String(body.site.name || ''), pages: pagesFrom(body.site.blocks_json), meta: metaFrom(body.site), label: 'プレビュー（保存済みの内容）' })) toast('プレビューを作れませんでした。');
+  } catch (e) {
+    if (g !== nav) return;
+    if (e instanceof ApiError && e.status === 401) return loginScreen(SESSION_OVER);
+    toast(e instanceof ApiError && e.status === 0 ? '通信できませんでした。電波の良い所で、もう一度お試しください。' : 'プレビューを作れませんでした。');
+  } finally { previewLoading = false; }
+}
+function showPreview(p: { id: string; name: string; pages: Page[]; meta: Meta; label: string }): boolean {
   let html: string;
   try {
-    const pages = pagesFromBlocksJson({ v: 2, pages: s.pages as unknown as SitePage[] }, s.meta.seo);
-    html = exportToHTML(pages, s.meta.seo, s.meta.settings, s.name || '店名', { name: s.name, industry: s.meta.industry, siteId: s.id, slug: s.meta.slug });
-  } catch { return flash('プレビューを作れませんでした。編集内容はそのまま残っています。'); }
+    const pages = pagesFromBlocksJson({ v: 2, pages: p.pages as unknown as SitePage[] }, p.meta.seo);
+    html = exportToHTML(pages, p.meta.seo, p.meta.settings, p.name || '店名', { name: p.name, industry: p.meta.industry, siteId: p.id, slug: p.meta.slug });
+  } catch { return false; }
+  closePreview();
   const frame = h('iframe', { sandbox: '', referrerpolicy: 'no-referrer', title: 'プレビュー', 'data-testid': 'preview-frame' });
   frame.srcdoc = withAssetOrigin(html);
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closePreview(); };
   const overlay = h('div', { class: 'preview', role: 'dialog', 'aria-modal': 'true', 'data-testid': 'preview-overlay' },
     h('div', { class: 'preview-bar' },
-      h('span', { text: dirty(s) ? 'プレビュー（保存していない変更を含みます）' : 'プレビュー（保存済みの内容）' }),
+      h('span', { text: p.label }),
       h('button', { type: 'button', class: 'ghost', 'data-testid': 'preview-close', onClick: closePreview }, '閉じる')),
     h('p', { class: 'preview-limit', 'data-testid': 'preview-limit', text: '見た目の確認用です。タブの切り替えなど動きのある部分は、ここでは動きません（公開後の Web でご確認ください）。' }),
     frame);
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);
   previewClose = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+  return true;
 }
 
 async function publish() {
@@ -1862,30 +1952,10 @@ async function uploadPhoto() {
   }
 }
 
-/* ── 受付一覧（通知から開く先） ── */
-async function contactsScreen(siteId: string, back: () => void = () => void sitesScreen()) {
-  const t = begin();
-  site = null;
-  screen({ title: '受付一覧', back }, note('読み込んでいます…'));
-  try {
-    await api(`/api/sites/${encodeURIComponent(siteId)}`);   // このアカウントのサイトか（違えば 404）
-    if (!live(t)) return;
-    const { contacts } = await api(`/api/contacts?siteId=${encodeURIComponent(siteId)}`) as { contacts: Array<{ id: string; name?: string; created_at?: string; read?: boolean }> };
-    if (!live(t)) return;
-    screen({ title: '受付一覧', back },
-      h('ul', { class: 'list contacts', 'data-testid': 'contacts' }, ...contacts.map((c) => h('li', { class: `contact-row${c.read === false ? ' unread' : ''}` },
-        h('span', { class: 'dot', 'aria-hidden': 'true' }),
-        h('span', { class: 'row-main' },
-          h('span', { class: 'name', text: c.name || '（お名前なし）' }),
-          (c as Contact).message ? h('span', { class: 'snippet', text: contactTitle(c as Contact) }) : null),
-        h('span', { class: 'meta', text: (c.created_at || '').slice(0, 16).replace('T', ' ') })))),
-      contacts.length ? null : note('受付はまだありません。'),
-      backButton());
-  } catch (e) {
-    if (!live(t)) return;
-    if (e instanceof ApiError && e.status === 404) return screen({ title: '受付一覧', back }, note('このサイトの受付は表示できません（このアカウントのサイトではありません）。', 'error', 'contacts-denied'), backButton());
-    handleError(e, () => contactsScreen(siteId, back), t);
-  }
+/* ── 問い合わせ（通知から開く先・編集の画面から）：HP のサーバーの画面の記述（hp.contacts） ── */
+function hpContacts(siteId: string, back: () => void = () => void sitesScreen()) {
+  hpSite = siteId;
+  return laruScreen('hp', 'hp.contacts', { site: siteId }, () => back(), { title: '問い合わせ' });
 }
 
 /* ── アカウントと契約（購入・アップグレード・外部の申込への導線は置かない） ──
@@ -1994,7 +2064,7 @@ async function laruAccountScreen(t: Ticket) {
     try {
       await laruAuth.switchCompany(cid);
       site = null;                           // 前の会社の画面・控えを、次の会社で出さない
-      forgetPlans();                         // 契約は会社ごと。次の会社の分を読み直す
+      forgetPlans(); hpSite = null;          // 契約もサイトも会社ごと。次の会社の分を読み直す
       void homeScreen();
     } catch (e) { companyNote.textContent = laruErrorText(e); companyNote.hidden = false; }
   };
