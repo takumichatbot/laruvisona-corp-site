@@ -1,0 +1,73 @@
+/* HP の画面の記述：どの画面でも使う、小さな道具（サイト・プラン・公開の URL） */
+import { readPlan } from '@/lib/hp-account/plan';
+import { hasFeature } from '@/lib/plan-limits';
+import { siteLink } from '@/lib/public-site-url';
+import { need, type Env } from '../registry';
+import { AppFail, isUuid, notFound } from '../wire';
+
+export type SiteRow = {
+  id: string; name: string; slug: string | null; industry: string | null; published: boolean;
+  created_at: string | null; updated_at: string | null; view_count: number | null; custom_domain: string | null;
+  settings_json: Record<string, unknown> | null;
+  seo_json?: Record<string, unknown> | null;
+  blocks_json?: unknown;
+  data?: Record<string, unknown> | null;
+  password?: string | null;
+};
+
+/** 行き先の値 site（サイトの id）を確かめる。違う形は「見つかりません」 */
+export function siteIdOf(e: Env): string {
+  const id = e.params.site;
+  if (!isUuid(id)) throw notFound('サイトが見つかりませんでした。');
+  return id;
+}
+
+/** この会社のサイトの一覧（新しく直した順） */
+export async function listSites(e: Env): Promise<SiteRow[]> {
+  const d = need(await e.api('GET', '/api/sites'), 'サイトを読み込めませんでした。');
+  return Array.isArray(d.sites) ? d.sites as SiteRow[] : [];
+}
+
+/** サイト 1 つ（中身ごと）。この会社のサイトでなければ「見つかりません」 */
+export async function loadSite(e: Env): Promise<{ site: SiteRow; version: string | null }> {
+  const id = siteIdOf(e);
+  const r = await e.api('GET', `/api/sites/${id}`);
+  if (r.status === 404) throw notFound('サイトが見つかりませんでした。');
+  const d = need(r, 'サイトを読み込めませんでした。');
+  if (!d.site) throw notFound('サイトが見つかりませんでした。');
+  return { site: d.site as SiteRow, version: typeof d.content_version === 'string' ? d.content_version : null };
+}
+
+/** 一覧の中から、そのサイトだけ（中身は読まない。名前・公開の状態・URL が要るとき） */
+export async function siteSummary(e: Env): Promise<SiteRow> {
+  const id = siteIdOf(e);
+  const site = (await listSites(e)).find((s) => s.id === id);
+  if (!site) throw notFound('サイトが見つかりませんでした。');
+  return site;
+}
+
+/** 使えるプラン（LARU アカウントでは、有料の契約が無い会社は free）。読めないときは 503 */
+export async function planOf(e: Env): Promise<{ plan: string | null; status: string | null }> {
+  const r = await readPlan(e.ctx, 'plan, subscription_status', { forUse: true });
+  if (!r.ok) throw new AppFail(503, 'ご契約を確かめられませんでした。時間をおいて、もう一度お試しください。');
+  return { plan: r.row?.plan ?? null, status: r.row?.subscription_status ?? null };
+}
+export const planHas = (p: { plan: string | null }, feature: string) => hasFeature(p.plan, feature);
+
+/** 公開したサイトの URL（本番は https://…。手元の検証では http://127.0.0.1…）。slug が無いときは null */
+export function publicUrl(site: Pick<SiteRow, 'slug' | 'custom_domain'>): string | null {
+  if (!site.slug && !site.custom_domain) return null;
+  const u = siteLink({ slug: site.slug, custom_domain: site.custom_domain });
+  return /^https?:\/\//.test(u) ? u : null;
+}
+
+/** 表に出す形の URL（https:// を取る） */
+export const bareUrl = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '');
+
+/** 文字の入った設定（settings_json）から、文字を読む */
+export const sText = (o: Record<string, unknown> | null | undefined, key: string): string => (o && typeof o[key] === 'string' ? (o[key] as string) : '');
+export const sBool = (o: Record<string, unknown> | null | undefined, key: string): boolean => !!o && o[key] === true;
+export const sObj = (o: Record<string, unknown> | null | undefined, key: string): Record<string, unknown> => {
+  const v = o ? o[key] : null;
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+};

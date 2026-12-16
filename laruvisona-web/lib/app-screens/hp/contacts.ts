@@ -1,0 +1,301 @@
+/*
+  HP：問い合わせ（Web の /laruHP/contacts と同じ仕事）。2026-12-17
+  一覧（さがす・しぼり込み・まとめて状態を変える）→ 1 件（内容・対応状態・タグ・メモ・フォロー日時・返信・AI の要約・削除）。
+  読み書きは、今ある API（/api/contacts・/api/crm/reply・/api/ai/summarize）をそのまま使う。言葉は Web の画面と同じ。
+*/
+import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
+import {
+  doPath, invalid, isUuid, notFound, oneLine, shortTime, toScreen, vList, vText,
+  type Action, type Block, type Row, type Screen,
+} from '../wire';
+import { siteIdOf } from './common';
+
+type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
+export type Contact = {
+  id: string; site_id: string; name: string | null; email: string | null; phone: string | null; message: string | null;
+  type: string | null; read: boolean | null; created_at: string | null;
+  crm_status: CrmStatus | null; crm_tags: string[] | null; crm_note: string | null; crm_followup_at: string | null;
+  extra_fields: Record<string, unknown> | null;
+};
+
+export const STATUS_LABEL: Record<CrmStatus, string> = { new: '新規', in_progress: '対応中', done: '完了', lost: '失注' };
+const STATUS_TONE: Record<CrmStatus, 'solid' | 'soft' | 'line'> = { new: 'solid', in_progress: 'soft', done: 'line', lost: 'line' };
+export const PRESET_TAGS = ['見込み客', '既存顧客', 'VIP', '要フォロー', 'クレーム', '提携候補'];
+export const REPLY_TEMPLATES = [
+  { label: '初回返信', value: 'お問い合わせいただきありがとうございます。内容を確認しご連絡いたします。' },
+  { label: '予約確定', value: 'ご予約いただきありがとうございます。日時を確定しました。ご不明な点はお気軽にご連絡ください。' },
+  { label: 'フォロー', value: '先日はお問い合わせいただきありがとうございました。その後いかがでしょうか？' },
+];
+const EXTRA_LABEL: Record<string, string> = {
+  owner_email_status: 'お店への通知メール',
+  customer_email_status: 'お客さまへの自動返信',
+  line_status: 'LINE通知',
+  notification_at: '通知を試みた時刻',
+};
+const EXTRA_VALUE: Record<string, string> = {
+  accepted: '送信を受け付けました（到着は未確認）',
+  delivered: '届きました',
+  bounced: '届きませんでした（宛先から戻ってきました）',
+  complained: '迷惑メール扱いにされました',
+  sent: '送信しました',
+  success: '送信を受け付けました（到着は未確認）',
+  failed: '送信できませんでした',
+  not_configured: '未設定のため送信していません',
+  skipped: '送信対象外',
+};
+/** 画面に出さない控え（番号・CRM の画面の内部の値） */
+const EXTRA_HIDDEN = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at']);
+
+const statusOf = (c: Contact): CrmStatus => (c.crm_status && c.crm_status in STATUS_LABEL ? c.crm_status : 'new');
+const typeLabel = (c: Contact) => (c.type === 'booking' ? '予約' : '問い合わせ');
+const overdue = (c: Contact, now: Date) => !!c.crm_followup_at && new Date(c.crm_followup_at).getTime() <= now.getTime() && statusOf(c) !== 'done' && statusOf(c) !== 'lost';
+
+/** 通知メールが届いていないときの知らせ（Web の画面と同じ文） */
+export function deliveryWarning(extra: Record<string, unknown> | null | undefined): string {
+  if (!extra) return '';
+  const keys = ['owner_email_status', 'customer_email_status'];
+  if (keys.some((k) => extra[k] === 'bounced' || extra[k] === 'complained')) {
+    return 'この問い合わせの通知メールが、宛先まで届きませんでした。この画面には残っているので、ここから返信してください。通知先のメールアドレスをご確認ください。';
+  }
+  const bad = keys.filter((k) => extra[k] === 'not_configured' || extra[k] === 'failed');
+  if (!bad.length) return '';
+  return bad.some((k) => extra[k] === 'not_configured')
+    ? 'この問い合わせの通知メールは送られていません（メール配信が未設定です）。この画面には残っているので、ここから返信してください。設定は運営までご連絡ください。'
+    : 'この問い合わせの通知メールを送れませんでした。この画面には残っているので、ここから返信してください。';
+}
+
+async function contactsOf(e: Env, site: string): Promise<Contact[]> {
+  const d = need(await e.api('GET', `/api/contacts?siteId=${encodeURIComponent(site)}&limit=1000`), '問い合わせを読み込めませんでした。');
+  return Array.isArray(d.contacts) ? d.contacts as Contact[] : [];
+}
+async function contactOf(e: Env, site: string, id: string): Promise<Contact> {
+  if (!isUuid(id)) throw notFound('この問い合わせは、見つかりませんでした。');
+  const c = (await contactsOf(e, site)).find((x) => x.id === id);
+  if (!c) throw notFound('この問い合わせは、見つかりませんでした（消されたか、別のサイトのものです）。');
+  return c;
+}
+
+const PAGE = 30;
+function rowOf(c: Contact, site: string, now: Date): Row {
+  const st = statusOf(c);
+  const late = overdue(c, now);
+  return {
+    id: c.id,
+    title: c.name?.trim() || '（お名前なし）',
+    sub: [c.type === 'booking' ? '予約' : null, oneLine(c.message, 70) || null].filter(Boolean).join('・') || undefined,
+    meta: shortTime(c.created_at),
+    badge: late ? { text: 'フォロー期限', tone: 'solid' } : { text: STATUS_LABEL[st], tone: STATUS_TONE[st] },
+    unread: c.read === false,
+    open: toScreen('hp.contact', { site, id: c.id }),
+  };
+}
+
+async function listScreen(e: Env): Promise<Screen> {
+  const site = siteIdOf(e);
+  const all = await contactsOf(e, site);
+  const q = (e.params.q ?? '').trim().toLowerCase();
+  const status = e.params.status && e.params.status in STATUS_LABEL ? e.params.status as CrmStatus : '';
+  const type = e.params.type === 'contact' || e.params.type === 'booking' ? e.params.type : '';
+  const follow = e.params.follow === 'due';
+  const shown = all.filter((c) =>
+    (!status || statusOf(c) === status)
+    && (!type || (c.type === 'booking' ? 'booking' : 'contact') === type)
+    && (!follow || overdue(c, e.now))
+    && (!q || [c.name, c.email, c.phone, c.message, ...(c.crm_tags ?? [])].some((x) => typeof x === 'string' && x.toLowerCase().includes(q))));
+  const from = Math.max(0, Number.parseInt(e.params.before ?? '0', 10) || 0);
+  const page = shown.slice(from, from + PAGE);
+  const write = canWrite(e.ctx);
+  const bulk: Action[] = write ? (['in_progress', 'done'] as const).map((s) => ({
+    label: `${STATUS_LABEL[s]}にする`, method: 'POST' as const, path: doPath('contacts.bulk-status', { site, status: s }),
+  })) : [];
+  const unread = all.filter((c) => c.read === false).length;
+  const due = all.filter((c) => overdue(c, e.now)).length;
+  const blocks: Block[] = [];
+  if (all.length) {
+    blocks.push({ type: 'stats', items: [
+      { label: '未読', value: String(unread) },
+      { label: '新規', value: String(all.filter((c) => statusOf(c) === 'new').length) },
+      { label: '対応中', value: String(all.filter((c) => statusOf(c) === 'in_progress').length) },
+      { label: 'フォロー期限', value: String(due) },
+    ] });
+  }
+  blocks.push({
+    type: 'list', id: 'contacts', items: page.map((c) => rowOf(c, site, e.now)),
+    next: from + PAGE < shown.length ? String(from + PAGE) : null,
+    counts: { all: all.length, shown: shown.length, unread },
+    search: { key: 'q', placeholder: '名前・メール・内容でさがす', value: e.params.q ?? '' },
+    filters: [
+      { key: 'status', label: '対応状態', value: status, options: [{ value: '', label: 'すべての状態' }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))] },
+      { key: 'type', label: '種類', value: type, options: [{ value: '', label: 'すべて' }, { value: 'contact', label: '問い合わせ' }, { value: 'booking', label: '予約' }] },
+      ...(due ? [{ key: 'follow', label: 'フォロー', value: follow ? 'due' : '', options: [{ value: '', label: 'すべて' }, { value: 'due', label: `期限が来ている（${due}）` }] }] : []),
+    ],
+    empty: all.length ? '条件に合う問い合わせは、ありません。' : 'まだ問い合わせはありません。サイトのフォームから届くと、ここに並びます。',
+    bulk,
+  });
+  return { screen: 'hp.contacts', title: '問い合わせ', blocks };
+}
+
+/** フォロー日時：画面の入力（datetime＝ISO）と、保存してある値 */
+const toIso = (v: string | null | undefined): string | null => {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+
+async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<Screen> {
+  const site = siteIdOf(e);
+  const c = await contactOf(e, site, e.params.id);
+  const write = canWrite(e.ctx);
+  // 開いたら既読にする（Web の画面と同じ）。できなくても、画面は出す
+  if (c.read === false && write) {
+    const r = await e.api('PATCH', '/api/contacts', { id: c.id, read: true }, { ownCompany: true });
+    if (r.ok) c.read = true;
+  }
+  const extra = c.extra_fields && typeof c.extra_fields === 'object' ? c.extra_fields : {};
+  const warning = deliveryWarning(extra);
+  const st = statusOf(c);
+  const tags = Array.from(new Set([...(c.crm_tags ?? []), ...PRESET_TAGS]));
+  const blocks: Block[] = [];
+  if (warning) blocks.push({ type: 'note', tone: 'warn', text: warning });
+  if (overdue(c, e.now)) blocks.push({ type: 'note', tone: 'warn', text: `フォローの期限（${shortTime(c.crm_followup_at)}）が来ています。` });
+  if (opts.summary) blocks.push({ type: 'note', tone: 'info', title: 'AI の要約', text: opts.summary });
+  blocks.push({
+    type: 'kv', rows: [
+      { label: 'お名前', value: c.name?.trim() || '（お名前なし）' },
+      ...(c.email ? [{ label: 'メールアドレス', value: c.email, kind: 'email' as const }] : []),
+      ...(c.phone ? [{ label: '電話番号', value: c.phone, kind: 'tel' as const }] : []),
+      { label: '種類', value: typeLabel(c) },
+      { label: '受付', value: shortTime(c.created_at) },
+      // 対応状態：変えられる人には、下の「対応の記録」で出す
+      ...(write ? [] : [{ label: '対応状態', value: STATUS_LABEL[st], kind: 'badge' as const }]),
+      ...Object.entries(extra).flatMap(([k, v]) => {
+        if (EXTRA_HIDDEN.has(k) || v === null || v === undefined || v === '') return [];
+        const value = k === 'notification_at' ? shortTime(String(v)) : EXTRA_VALUE[String(v)] ?? String(v);
+        return value ? [{ label: EXTRA_LABEL[k] ?? k, value: value.slice(0, 1000) }] : [];
+      }),
+    ],
+  });
+  if (c.message?.trim()) blocks.push({ type: 'text', title: '内容', text: c.message.trim().slice(0, 6000) });
+  // 返す・かける・要約：内容のすぐ下に置く（内容を読んでから押す）
+  const reply: Action[] = [];
+  if (write && c.email) {
+    reply.push({
+      label: 'メールで返信する', style: 'primary', method: 'POST', path: doPath('contacts.reply', { site, id: c.id }),
+      input: [{ key: 'message', label: `${c.name?.trim() || 'お客さま'} さんへの返信`, type: 'textarea', required: true, max: 5000, suggest: REPLY_TEMPLATES,
+        help: `${c.email} へ、ログイン中のメールアドレスを返信先にして送ります。` }],
+    });
+  }
+  if (c.phone) reply.push({ label: '電話をかける', open: { tel: c.phone } });
+  if (write && (c.message ?? '').trim().length >= 10) reply.push({ label: 'AI で要約する', method: 'POST', path: doPath('contacts.summarize', { site, id: c.id }) });
+  if (reply.length) blocks.push({ type: 'buttons', items: reply });
+  if (write) {
+    blocks.push({
+      type: 'form', id: 'crm', title: '対応の記録',
+      fields: [
+        { key: 'crm_status', label: '対応状態', type: 'select', value: st, required: true, options: Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label })) },
+        { key: 'crm_tags', label: 'タグ', type: 'multi', value: c.crm_tags ?? [], options: tags.map((t) => ({ value: t, label: t })) },
+        { key: 'crm_note', label: 'メモ', type: 'textarea', value: c.crm_note ?? '', max: 10000, placeholder: '対応の内容・次にすること' },
+        { key: 'crm_followup_at', label: 'フォロー日時', type: 'datetime', value: toIso(c.crm_followup_at), help: 'この日時を過ぎると、一覧に「フォロー期限」と出ます。' },
+      ],
+      submit: { label: '保存する', method: 'PATCH', path: doPath('contacts.update', { site, id: c.id }) },
+    });
+  }
+  if (isAdmin(e.ctx)) {
+    blocks.push({ type: 'buttons', items: [{ label: '削除する', style: 'danger', method: 'DELETE', path: doPath('contacts.delete', { site, id: c.id }), then: 'back',
+      confirm: { title: 'この問い合わせを削除しますか？', text: '削除すると、元に戻せません。', ok: '削除する' } }] });
+  }
+  return { screen: 'hp.contact', title: c.name?.trim() || '問い合わせ', sub: `${typeLabel(c)}・${shortTime(c.created_at)}`, blocks };
+}
+
+/* ── 操作 ── */
+const idOf = (e: OpEnv) => { const id = e.params.id; if (!isUuid(id)) throw notFound('この問い合わせは、見つかりませんでした。'); return id; };
+
+const ops: Module['ops'] = {
+  'contacts.update': {
+    method: 'PATCH',
+    async run(e) {
+      const site = siteIdOf(e);
+      const c = await contactOf(e, site, idOf(e));
+      const body: Record<string, unknown> = { id: c.id };
+      const status = vText(e.values, 'crm_status');
+      if (status !== undefined) {
+        if (!(status in STATUS_LABEL)) throw invalid('入力を確かめてください。', { crm_status: '対応状態を選んでください。' });
+        body.crm_status = status;
+      }
+      const tags = vList(e.values, 'crm_tags');
+      if (tags !== undefined) body.crm_tags = tags.map((t) => t.trim()).filter(Boolean).slice(0, 20);
+      const note = vText(e.values, 'crm_note');
+      if (note !== undefined) body.crm_note = note;
+      if ('crm_followup_at' in e.values) {
+        const raw = e.values.crm_followup_at;
+        if (raw === null || raw === '') body.crm_followup_at = null;
+        else if (typeof raw === 'string' && toIso(raw)) body.crm_followup_at = toIso(raw);
+        else throw invalid('入力を確かめてください。', { crm_followup_at: '日時を確かめてください。' });
+      }
+      if (Object.keys(body).length === 1) throw invalid('変更内容がありません。');
+      need(await e.api('PATCH', '/api/contacts', body), '保存できませんでした。');
+      return { message: '保存しました。' };
+    },
+  },
+  'contacts.bulk-status': {
+    method: 'POST',
+    async run(e) {
+      const site = siteIdOf(e);
+      const status = e.params.status;
+      if (!(status in STATUS_LABEL)) throw invalid('対応状態を確かめてください。');
+      const ids = e.ids.filter(isUuid).slice(0, 100);
+      if (!ids.length) throw invalid('問い合わせを選んでください。');
+      const mine = new Set((await contactsOf(e, site)).map((c) => c.id));
+      const targets = ids.filter((id) => mine.has(id));
+      let saved = 0;
+      for (const id of targets) { if ((await e.api('PATCH', '/api/contacts', { id, crm_status: status })).ok) saved++; }
+      if (!saved) throw invalid('更新できませんでした。もう一度お試しください。');
+      return { message: saved === ids.length ? `${saved} 件を「${STATUS_LABEL[status as CrmStatus]}」にしました。` : `${saved} 件を更新しました（${ids.length - saved} 件は更新できませんでした）。` };
+    },
+  },
+  'contacts.reply': {
+    method: 'POST',
+    async run(e) {
+      const site = siteIdOf(e);
+      const c = await contactOf(e, site, idOf(e));
+      const message = (vText(e.values, 'message') ?? '').trim();
+      if (!message) throw invalid('入力を確かめてください。', { message: '返信の文を入れてください。' });
+      if (message.length > 5000) throw invalid('入力を確かめてください。', { message: '5000 字までです。' });
+      need(await e.api('POST', '/api/crm/reply', { contactId: c.id, message }), 'メールを送れませんでした。時間をおいて、もう一度お試しください。');
+      // 返信したら、新規のものは「対応中」にする（できなくても、返信は済んでいる）
+      if (statusOf(c) === 'new') await e.api('PATCH', '/api/contacts', { id: c.id, crm_status: 'in_progress' });
+      return { message: '返信を送りました。' };
+    },
+  },
+  'contacts.summarize': {
+    method: 'POST',
+    async run(e) {
+      const site = siteIdOf(e);
+      const c = await contactOf(e, site, idOf(e));
+      const d = need(await e.api('POST', '/api/ai/summarize', { text: c.message ?? '' }), '要約できませんでした。時間をおいて、もう一度お試しください。');
+      const summary = typeof d.summary === 'string' ? d.summary.trim() : '';
+      if (!summary) throw invalid('要約できませんでした。');
+      return { screen: await contactScreen(e, { summary: summary.slice(0, 1000) }) };
+    },
+  },
+  'contacts.delete': {
+    method: 'DELETE',
+    async run(e) {
+      const site = siteIdOf(e);
+      const c = await contactOf(e, site, idOf(e));
+      need(await e.api('DELETE', `/api/contacts?id=${encodeURIComponent(c.id)}`), '削除できませんでした。');
+      return { message: '削除しました。' };
+    },
+  },
+};
+
+/** ホームに出す数（未読・フォロー期限）。サイトが決まっていれば、そのサイトだけ */
+export async function contactCounts(e: Env, site: string): Promise<{ total: number; unread: number; due: number }> {
+  const all = await contactsOf(e, site);
+  return { total: all.length, unread: all.filter((c) => c.read === false).length, due: all.filter((c) => overdue(c, e.now)).length };
+}
+
+export const contactsModule: Module = {
+  screens: { 'hp.contacts': listScreen, 'hp.contact': (e) => contactScreen(e) },
+  ops,
+};

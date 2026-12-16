@@ -1,0 +1,346 @@
+#!/usr/bin/env node
+// 隔離環境 v2 で、アプリの画面の記述（HP：/api/app/screens・/api/app/do）を、本物の流れで確かめる（2026-12-17）。
+//
+//   isolated-v2.sh start → api-start のあと：
+//   node tools/isolated/v2/app-screens-check.mjs --state <v2 の置き場所> --api http://127.0.0.1:3330
+//
+// 見本の会社：cmp_scr（admin 601・member 602・readonly 603）と cmp_scr_other（admin 604）。
+// 本番には一切つながない。
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { mintToken, subFor } from './fake-larubot.mjs';
+import { mintInternalToken } from './token-bridge.mjs';
+
+const argv = process.argv.slice(2);
+const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
+const STATE = opt('state', process.env.LARUHP_ISOLATED_V2_STATE);
+const API = opt('api', 'http://127.0.0.1:3330');
+const PGRST = opt('pgrst', 'http://127.0.0.1:55443');
+const LARUBOT = opt('larubot', 'http://127.0.0.1:9810');
+const ONLY = opt('only', '');
+const larubotPort = Number(new URL(LARUBOT).port);
+const SECRET = fs.readFileSync(path.join(STATE, 'internal-jwt-secret'), 'utf8').trim();
+
+let okCount = 0;
+const failures = [];
+async function check(name, fn) {
+  if (ONLY && !name.includes(ONLY)) return;
+  try { await fn(); okCount++; console.log(`OK｜${name}`); }
+  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+const eq = (a, b, what) => assert(a === b, `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
+
+const RUN = crypto.randomBytes(3).toString('hex');
+const CO = `cmp_scr_${RUN}`;
+const OTHER = `cmp_scr_other_${RUN}`;
+const P = {
+  admin: { uid: 601, cid: CO, perm: 'admin' },
+  member: { uid: 602, cid: CO, perm: 'member' },
+  readonly: { uid: 603, cid: CO, perm: 'readonly' },
+  other: { uid: 604, cid: OTHER, perm: 'admin' },
+};
+const token = (who) => mintToken(STATE, { lbUid: who.uid, email: `u${who.uid}@example.com`, cid: who.cid, perm: who.perm, port: larubotPort });
+
+async function svc(pathname, init = {}) {
+  const res = await fetch(`${PGRST}${pathname}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${mintInternalToken({ role: 'service_role' }, SECRET)}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers || {}) },
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`PostgREST ${pathname} ${res.status} ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : null;
+}
+const rpc = (fn, args) => svc(`/rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) });
+
+async function api(pathname, { who, method = 'GET', body, cid } = {}) {
+  const h = {};
+  if (who) h.Authorization = `Bearer ${token(who)}`;
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  if (method !== 'GET') h['x-laru-cid'] = cid === undefined ? (who?.cid ?? '') : cid;
+  const res = await fetch(`${API}${pathname}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  let json = null; try { json = text ? JSON.parse(text) : null; } catch { /* JSON でない */ }
+  return { status: res.status, json, text };
+}
+const screen = (name, params = {}, who = P.admin) => api(`/api/app/screens/${name}?${new URLSearchParams(params)}`, { who });
+const block = (sc, type, pick = () => true) => (sc.blocks ?? []).find((b) => b.type === type && pick(b));
+const blocksOf = (sc, type) => (sc.blocks ?? []).filter((b) => b.type === type);
+/** 画面に書いてある押せるものを、そのまま押す（アプリと同じ：書いてある method・path へ、body と values を送る） */
+const press = (action, { who = P.admin, values, ids, cid } = {}) => {
+  assert(action?.path?.startsWith('/api/app/'), `呼べる口が /api/app/ の下でない：${action?.path}`);
+  return api(action.path, { who, method: action.method, cid, body: { ...(action.body ?? {}), ...(ids ? { ids } : {}), ...(values ? { values } : {}) } });
+};
+const actionsIn = (sc) => [...(sc.actions ?? []), ...blocksOf(sc, 'buttons').flatMap((b) => b.items), ...(sc.blocks ?? []).flatMap((b) => (b.action ? [b.action] : []))];
+const actionOf = (sc, label) => actionsIn(sc).find((a) => a.label === label);
+
+// ── 見本 ──
+for (const who of Object.values(P)) {
+  await rpc('laruhp_ensure_profile', { p_id: subFor(who.uid), p_larubot_user_id: who.uid, p_email: `u${who.uid}@example.com`, p_company_public_id: who.cid ?? null });
+}
+const mk = async (company, uid, name, blocks = []) => {
+  const r = await rpc('laruhp_create_site', {
+    p_company: company, p_user: subFor(uid), p_limit: 5, p_name: name, p_slug: `scr-${RUN}-${crypto.randomBytes(2).toString('hex')}`,
+    p_industry: 'cafe', p_blocks: blocks, p_seo: {}, p_settings: {},
+  });
+  assert(r?.ok && r.site?.id, `サイトを作れない ${JSON.stringify(r).slice(0, 200)}`);
+  return r.site;
+};
+const site = await mk(CO, P.admin.uid, 'さくら珈琲店');
+const second = await mk(CO, P.admin.uid, 'さくら珈琲店 2 号店');
+const otherSite = await mk(OTHER, P.other.uid, '別の会社のサイト');
+await svc('/laruhp_company_plans', { method: 'POST', body: JSON.stringify({ cid: CO, plan: 'hp-bot-seo', subscription_status: 'active', billing_sub: subFor(P.admin.uid) }) });
+const mkContact = async (o) => (await svc('/contacts', { method: 'POST', body: JSON.stringify({ site_id: site.id, ...o }) }))[0];
+const c1 = await mkContact({ name: '山田 花子', email: 'hanako@example.com', phone: '090-0000-0001', message: '来週の土曜日に 4 名で伺いたいのですが、席の予約はできますか？' });
+const c2 = await mkContact({ name: '佐藤 一郎', email: 'ichiro@example.com', message: 'コーヒー豆の通販はありますか。', read: true, crm_status: 'in_progress', crm_followup_at: new Date(Date.now() - 3600_000).toISOString() });
+const c3 = await mkContact({ name: '予約の人', email: 'yoyaku@example.com', message: '12/24 18:00 2 名', type: 'booking' });
+const otherContact = (await svc('/contacts', { method: 'POST', body: JSON.stringify({ site_id: otherSite.id, name: '別の会社の問い合わせ', email: 'x@example.com', message: '見えてはいけない' }) }))[0];
+console.log(`見本：会社 ${CO}（サイト ${site.id.slice(0, 8)}）`);
+
+await check('ログインなしは 401。知らない画面・知らない操作は 404（アプリが読む形）', async () => {
+  eq((await api('/api/app/screens/hp.home')).status, 401, 'トークンなし');
+  const r = await screen('hp.nothing');
+  eq(r.status, 404, '知らない画面');
+  assert(typeof r.json?.error_description === 'string' && r.json.error_description, '断りの文が無い');
+  eq((await api('/api/app/do/nothing.here', { who: P.admin, method: 'POST', body: {} })).status, 404, '知らない操作');
+  eq((await api('/api/app/do/contacts.update?site=' + site.id + '&id=' + c1.id, { who: P.admin, method: 'POST', body: {} })).status, 404, '方法の違う操作');
+});
+
+await check('ホーム：サイトを選ばなければ、いちばん新しいサイト。数字・アドバイス・メニュー・ほかのサイト', async () => {
+  const r = await screen('hp.home', { site: site.id });
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  eq(r.json.title, 'さくら珈琲店', '題');
+  assert(r.json.sub.includes('非公開'), `副題 ${r.json.sub}`);
+  eq(actionOf(r.json, '編集する')?.open?.native, 'hp.editor', '編集');
+  eq(actionOf(r.json, '編集する')?.open?.id, site.id, '編集のサイト');
+  assert(!actionOf(r.json, 'サイトを見る'), '非公開なのに「サイトを見る」がある');
+  const stats = block(r.json, 'stats');
+  eq(stats.items.find((x) => x.label === '未読').value, '2', '未読の数');
+  assert(blocksOf(r.json, 'note').some((b) => b.title === 'サイトを公開しましょう'), '公開のアドバイスが無い');
+  const menu = blocksOf(r.json, 'list').flatMap((b) => b.items);
+  const contacts = menu.find((x) => x.id === 'contacts');
+  eq(contacts.open.screen, 'hp.contacts', '問い合わせの行き先');
+  eq(contacts.open.params.site, site.id, '問い合わせのサイト');
+  eq(contacts.badge.text, '2', '未読の札');
+  const others = block(r.json, 'list', (b) => b.id === 'sites');
+  eq(others.items.length, 1, 'ほかのサイトの数');
+  eq(others.items[0].open.screen, 'hp.home', 'ほかのサイトの行き先');
+  assert(!JSON.stringify(r.json).includes('別の会社'), 'ほかの会社のサイトが出ている');
+  const first = await screen('hp.home');
+  eq(first.status, 200, 'サイトを選ばないとき');
+  assert([site.id, second.id].includes(actionOf(first.json, '編集する').open.id), '選ばれたサイトが、この会社のものでない');
+});
+
+await check('ホーム：ほかの会社のサイトを指しても、自分の会社のサイトが出る（中身は見えない）', async () => {
+  const r = await screen('hp.home', { site: otherSite.id });
+  eq(r.status, 200, '状態');
+  assert(!JSON.stringify(r.json).includes(otherSite.id), 'ほかの会社のサイトの id が出ている');
+});
+
+await check('問い合わせの一覧：未読・札・さがす・しぼり込み。ほかの会社のものは出ない', async () => {
+  const r = await screen('hp.contacts', { site: site.id });
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  const list = block(r.json, 'list');
+  eq(list.items.length, 3, '件数');
+  const row = list.items.find((x) => x.id === c1.id);
+  eq(row.title, '山田 花子', '名前');
+  eq(row.unread, true, '未読');
+  eq(row.badge.text, '新規', '札');
+  eq(row.open.screen, 'hp.contact', '行き先');
+  eq(list.items.find((x) => x.id === c2.id).badge.text, 'フォロー期限', 'フォロー期限の札');
+  assert(list.items.find((x) => x.id === c3.id).sub.startsWith('予約'), '予約の印');
+  assert(!JSON.stringify(r.json).includes('見えてはいけない'), 'ほかの会社の問い合わせが出ている');
+  const q = await screen('hp.contacts', { site: site.id, q: '通販' });
+  eq(block(q.json, 'list').items.length, 1, 'さがす');
+  const st = await screen('hp.contacts', { site: site.id, status: 'in_progress' });
+  eq(block(st.json, 'list').items[0].id, c2.id, '対応中でしぼる');
+  const ty = await screen('hp.contacts', { site: site.id, type: 'booking' });
+  eq(block(ty.json, 'list').items[0].id, c3.id, '予約でしぼる');
+  const due = await screen('hp.contacts', { site: site.id, follow: 'due' });
+  eq(block(due.json, 'list').items.length, 1, 'フォロー期限でしぼる');
+  eq((await screen('hp.contacts', { site: otherSite.id })).status, 200, 'ほかの会社のサイトを指したとき（空の一覧）');
+  eq(block((await screen('hp.contacts', { site: otherSite.id })).json, 'list').items.length, 0, 'ほかの会社のサイトの問い合わせは出ない');
+});
+
+await check('問い合わせの 1 件：開くと既読になる。対応の記録を保存できる（送った項目だけ変わる）', async () => {
+  const r = await screen('hp.contact', { site: site.id, id: c1.id });
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  eq(r.json.title, '山田 花子', '題');
+  const kv = block(r.json, 'kv');
+  eq(kv.rows.find((x) => x.label === 'メールアドレス').kind, 'email', 'メール');
+  eq(kv.rows.find((x) => x.label === '電話番号').kind, 'tel', '電話');
+  eq(block(r.json, 'text').text.includes('席の予約'), true, '内容');
+  eq((await svc(`/contacts?id=eq.${c1.id}&select=read`))[0].read, true, '既読になっていない');
+  const form = block(r.json, 'form');
+  eq(form.submit.method, 'PATCH', '保存の方法');
+  const saved = await press(form.submit, { values: { crm_status: 'in_progress', crm_tags: ['VIP', '見込み客'], crm_note: '土曜の席を確認する' } });
+  eq(saved.status, 200, `保存 ${saved.text.slice(0, 200)}`);
+  eq(saved.json.message, '保存しました。', '知らせ');
+  const row = (await svc(`/contacts?id=eq.${c1.id}&select=crm_status,crm_tags,crm_note,crm_followup_at,name`))[0];
+  eq(row.crm_status, 'in_progress', '対応状態');
+  eq(JSON.stringify(row.crm_tags), JSON.stringify(['VIP', '見込み客']), 'タグ');
+  eq(row.crm_note, '土曜の席を確認する', 'メモ');
+  eq(row.name, '山田 花子', '送っていない項目');
+  const when = new Date(Date.now() + 86_400_000).toISOString();
+  eq((await press(form.submit, { values: { crm_followup_at: when } })).status, 200, 'フォロー日時だけ');
+  const row2 = (await svc(`/contacts?id=eq.${c1.id}&select=crm_status,crm_note,crm_followup_at`))[0];
+  eq(new Date(row2.crm_followup_at).toISOString(), when, 'フォロー日時');
+  eq(row2.crm_note, '土曜の席を確認する', 'フォロー日時だけ送ったときのメモ');
+  const bad = await press(form.submit, { values: { crm_status: 'nothing' } });
+  eq(bad.status, 400, '知らない状態');
+  assert(bad.json.fields?.crm_status, '項目ごとの文が無い');
+});
+
+await check('問い合わせ：閲覧のみの人には、保存・返信・削除を出さない。押しても断る', async () => {
+  const r = await screen('hp.contact', { site: site.id, id: c2.id }, P.readonly);
+  eq(r.status, 200, '状態');
+  assert(!block(r.json, 'form'), '入力のまとまりが出ている');
+  assert(!actionOf(r.json, 'メールで返信する') && !actionOf(r.json, '削除する'), '押せるものが出ている');
+  const x = await api(`/api/app/do/contacts.update?site=${site.id}&id=${c2.id}`, { who: P.readonly, method: 'PATCH', body: { values: { crm_note: 'x' } } });
+  eq(x.status, 403, '閲覧のみの保存');
+  assert(/閲覧のみ/.test(x.json.error_description), `断りの文 ${x.json.error_description}`);
+  const m = await screen('hp.contact', { site: site.id, id: c2.id }, P.member);
+  assert(block(m.json, 'form') && !actionOf(m.json, '削除する'), 'member：保存は出す・削除は出さない');
+});
+
+await check('問い合わせ：会社が切り替わっていたら（画面の会社が違う）書き込まない。ほかの会社の問い合わせは見つからない', async () => {
+  const x = await api(`/api/app/do/contacts.update?site=${site.id}&id=${c2.id}`, { who: P.admin, method: 'PATCH', cid: OTHER, body: { values: { crm_note: 'x' } } });
+  eq(x.status, 409, '画面の会社が違う');
+  eq(x.json.error, 'company_changed', '理由');
+  eq((await screen('hp.contact', { site: site.id, id: otherContact.id })).status, 404, 'ほかの会社の問い合わせ');
+  eq((await api(`/api/app/do/contacts.update?site=${site.id}&id=${otherContact.id}`, { who: P.admin, method: 'PATCH', body: { values: { crm_note: 'x' } } })).status, 404, 'ほかの会社の問い合わせへの保存');
+  eq((await svc(`/contacts?id=eq.${otherContact.id}&select=crm_note`))[0].crm_note ?? null, null, 'ほかの会社の問い合わせが変わっている');
+});
+
+await check('問い合わせ：まとめて状態を変える・削除する（管理者）', async () => {
+  const list = block((await screen('hp.contacts', { site: site.id })).json, 'list');
+  const done = list.bulk.find((a) => a.label === '完了にする');
+  const r = await press(done, { ids: [c2.id, c3.id, otherContact.id] });
+  eq(r.status, 200, `まとめて ${r.text.slice(0, 200)}`);
+  eq((await svc(`/contacts?id=eq.${c3.id}&select=crm_status`))[0].crm_status, 'done', '状態');
+  eq((await svc(`/contacts?id=eq.${otherContact.id}&select=crm_status`))[0].crm_status ?? 'new', 'new', 'ほかの会社の問い合わせ');
+  const one = await screen('hp.contact', { site: site.id, id: c3.id });
+  const del = actionOf(one.json, '削除する');
+  eq(del.method, 'DELETE', '削除の方法');
+  eq(del.then, 'back', '削除のあと');
+  eq((await press(del, { who: P.member })).status, 403, 'member の削除');
+  eq((await press(del)).status, 200, '削除');
+  eq((await svc(`/contacts?id=eq.${c3.id}&select=id`)).length, 0, '消えていない');
+});
+
+await check('サイトの設定：名前・説明文・届け先・測定 ID・検索に出さない。URL は管理者だけ', async () => {
+  const r = await screen('hp.site', { site: site.id });
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  const basic = block(r.json, 'form', (b) => b.id === 'basic');
+  eq(basic.fields.find((f) => f.key === 'name').value, 'さくら珈琲店', '名前');
+  const saved = await press(basic.submit, { values: { name: 'さくら珈琲店 本店', description: '駅前の自家焙煎の珈琲店です。', notifyEmail: 'shop@example.com', gaTrackingId: 'G-ABCD1234', noIndex: true } });
+  eq(saved.status, 200, `保存 ${saved.text.slice(0, 200)}`);
+  const row = (await svc(`/sites?id=eq.${site.id}&select=name,seo_json,settings_json`))[0];
+  eq(row.name, 'さくら珈琲店 本店', '名前');
+  eq(row.seo_json.description, '駅前の自家焙煎の珈琲店です。', '説明文');
+  eq(row.settings_json.notifyEmail, 'shop@example.com', '届け先');
+  eq(row.settings_json.gaTrackingId, 'G-ABCD1234', '測定 ID');
+  eq(row.settings_json.noIndex, true, '検索に出さない');
+  const bad = await press(basic.submit, { values: { notifyEmail: 'not-mail' } });
+  eq(bad.status, 400, '届け先の形');
+  assert(bad.json.fields?.notifyEmail, '項目ごとの文');
+  const one = await press(basic.submit, { values: { noIndex: false } });
+  eq(one.status, 200, '1 項目だけ');
+  const row2 = (await svc(`/sites?id=eq.${site.id}&select=name,settings_json`))[0];
+  eq(row2.settings_json.noIndex, false, '検索に出さない（戻す）');
+  eq(row2.settings_json.notifyEmail, 'shop@example.com', '送っていない項目');
+  const slug = block(r.json, 'form', (b) => b.id === 'slug');
+  const newSlug = `sakura-${RUN}`;
+  eq((await press(slug.submit, { values: { slug: newSlug } })).status, 200, 'URL を変える');
+  eq((await svc(`/sites?id=eq.${site.id}&select=slug`))[0].slug, newSlug, 'URL');
+  const dup = await press(slug.submit, { values: { slug: (await svc(`/sites?id=eq.${second.id}&select=slug`))[0].slug } });
+  eq(dup.status, 400, '使われている URL');
+  assert(dup.json.fields?.slug, 'URL の項目の文');
+  eq((await press(slug.submit, { values: { slug: 'あいう' } })).status, 400, '使えない文字');
+  const m = await screen('hp.site', { site: site.id }, P.member);
+  assert(!block(m.json, 'form', (b) => b.id === 'slug').submit, 'member に URL の保存が出ている');
+  assert(!blocksOf(m.json, 'buttons').length, 'member に複製・削除が出ている');
+  eq((await press(slug.submit, { who: P.member, values: { slug: `m-${RUN}` } })).status, 403, 'member の URL の変更');
+});
+
+await check('公開：準備の確かめ → 公開 → URL・「サイトを見る」→ 非公開', async () => {
+  const r = await screen('hp.publish', { site: site.id });
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  eq(block(r.json, 'kv').rows[0].value, '非公開', '状態');
+  assert(blocksOf(r.json, 'steps').length >= 1, '準備の確かめが無い');
+  const pub = actionOf(r.json, '公開する');
+  assert(pub, '公開するが無い');
+  assert(!actionOf(r.json, '非公開にする'), '非公開なのに「非公開にする」がある');
+  eq((await press(pub, { who: P.member })).status, 403, 'member の公開');
+  const done = await press(pub);
+  eq(done.status, 200, `公開 ${done.text.slice(0, 300)}`);
+  eq((await svc(`/sites?id=eq.${site.id}&select=published`))[0].published, true, '公開の状態');
+  const after = done.json.screen;
+  eq(block(after, 'kv').rows[0].value, '公開中', '公開のあとの画面');
+  assert(/^https?:\/\//.test(actionOf(after, 'サイトを見る')?.open?.url ?? ''), 'サイトを見る');
+  const home = await screen('hp.home', { site: site.id });
+  assert(home.json.sub.startsWith('公開中'), `ホームの副題 ${home.json.sub}`);
+  const versions = await screen('hp.versions', { site: site.id });
+  eq(versions.status, 200, '履歴');
+  assert(block(versions.json, 'list').items.length >= 1, '公開したときの履歴が無い');
+  const un = actionOf(after, '非公開にする');
+  eq((await press(un)).status, 200, '非公開');
+  eq((await svc(`/sites?id=eq.${site.id}&select=published`))[0].published, false, '非公開の状態');
+});
+
+await check('公開：有料の契約が無い会社には、公開を出さずに、プランへの入口を出す', async () => {
+  const r = await screen('hp.publish', { site: otherSite.id }, P.other);
+  eq(r.status, 200, '状態');
+  assert(!actionOf(r.json, '公開する'), '公開するが出ている');
+  eq(actionOf(r.json, 'プランを見る')?.open?.plans, 'hp', 'プランへの入口');
+  const x = await api(`/api/app/do/site.publish?site=${otherSite.id}`, { who: P.other, method: 'POST', body: {} });
+  eq(x.status, 403, '押しても断る');
+});
+
+await check('保存の履歴：戻せる。QR コード・共有：URL と QR', async () => {
+  const v = await screen('hp.versions', { site: site.id });
+  const row = block(v.json, 'list').items[0];
+  const restore = row.actions[0];
+  eq(restore.label, 'この内容に戻す', '戻す');
+  eq((await press(restore)).status, 200, '復元');
+  eq((await press(restore, { who: P.readonly })).status, 403, '閲覧のみの復元');
+  const s = await screen('hp.share', { site: site.id });
+  eq(s.status, 200, '共有');
+  const qr = block(s.json, 'qr');
+  assert(/^https?:\/\//.test(qr.text) && qr.text.includes(`sakura-${RUN}`), `QR の中身 ${qr.text}`);
+  eq(block(s.json, 'copy').text, qr.text, 'URL');
+});
+
+await check('アクセス：期間の切り替え・数字・グラフ', async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  await svc('/daily_views', { method: 'POST', body: JSON.stringify({ site_id: site.id, date: today, views: 12 }) });
+  const r = await screen('hp.analytics', { site: site.id });
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  eq(block(r.json, 'tabs').value, '7', '期間');
+  eq(block(r.json, 'stats').items[0].value, '12', '訪問数');
+  const chart = block(r.json, 'chart');
+  eq(chart.labels.length, 7, '7 日の棒');
+  eq(chart.series[0].values.at(-1), 12, 'きょうの棒');
+  const m = await screen('hp.analytics', { site: site.id, period: '90' });
+  eq(block(m.json, 'tabs').value, '90', '90 日');
+  assert(block(m.json, 'chart').labels.length <= 14, '90 日は週ごとにまとめる');
+});
+
+await check('サイトの複製・削除（管理者）', async () => {
+  const r = await screen('hp.site', { site: second.id });
+  const dup = actionOf(r.json, 'このサイトを複製する');
+  const made = await press(dup);
+  eq(made.status, 200, `複製 ${made.text.slice(0, 200)}`);
+  const copyId = made.json.open?.params?.site;
+  assert(copyId && copyId !== second.id, '複製したサイトの行き先が無い');
+  const del = actionOf((await screen('hp.site', { site: copyId })).json, 'このサイトを削除する');
+  eq((await press(del, { who: P.member })).status, 403, 'member の削除');
+  const gone = await press(del);
+  eq(gone.status, 200, `削除 ${gone.text.slice(0, 200)}`);
+  eq(gone.json.open.screen, 'hp.home', '削除のあとの行き先');
+  eq((await svc(`/sites?id=eq.${copyId}&select=id`)).length, 0, '消えていない');
+});
+
+console.log(`\n${okCount} 件 OK${failures.length ? `／${failures.length} 件 NG：\n  ${failures.join('\n  ')}` : ''}`);
+process.exit(failures.length ? 1 : 0);
