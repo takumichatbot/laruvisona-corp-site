@@ -1,0 +1,158 @@
+// Google Play（Play Billing の定期購入・リアルタイム デベロッパー通知）の購入を確かめる。2026-12-16
+//
+// - 購入の状態は、いつも Google Play Developer API（purchases.subscriptionsv2.get）から読み直す（アプリや通知の中身を信じない）
+// - 読み直した時刻（ミリ秒）を eventAt にする。通知は届く順番が前後するので、いつも最新の状態を送る形にする
+// - 3 日以内に確認（acknowledge）しないと Google が返金するので、権利を反映したら確認する
+// - 通知（Cloud Pub/Sub の push）は、Google の署名つきの OIDC トークン（宛先と送り手のサービスアカウント）を確かめる
+// - 鍵（サービスアカウントの JSON）は環境変数 GOOGLE_PLAY_SERVICE_ACCOUNT_JSON にだけ置く。値はログに出さない
+import { GoogleAuth, OAuth2Client } from 'google-auth-library';
+import { iso, type StoreSnapshot, type StoreState } from './snapshot';
+import { StoreVerificationError } from './apple';
+
+const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications';
+
+export type GoogleConfig = {
+  packageName: string;
+  /** アクセストークンを返す（試験では差し替える） */
+  accessToken: () => Promise<string>;
+  fetchImpl?: typeof fetch;
+};
+
+export function googleConfigFromEnv(env: NodeJS.ProcessEnv = process.env): GoogleConfig | null {
+  const raw = env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
+  if (!raw) return null;
+  let credentials: Record<string, unknown>;
+  try { credentials = JSON.parse(raw); } catch { return null; }
+  const auth = new GoogleAuth({ credentials, scopes: ['https://www.googleapis.com/auth/androidpublisher'] });
+  return {
+    packageName: env.GOOGLE_PLAY_PACKAGE_NAME || 'jp.laruvisona.laru',
+    accessToken: async () => {
+      const t = await auth.getAccessToken();
+      if (!t) throw new StoreVerificationError('google_auth_failed');
+      return t;
+    },
+  };
+}
+
+type LineItem = {
+  productId?: string;
+  expiryTime?: string;
+  autoRenewingPlan?: { autoRenewEnabled?: boolean };
+  offerDetails?: { basePlanId?: string; offerId?: string };
+  offerPhase?: { freeTrial?: unknown; introductoryPrice?: unknown; basePrice?: unknown };
+};
+export type SubscriptionPurchaseV2 = {
+  subscriptionState?: string;
+  linkedPurchaseToken?: string;
+  acknowledgementState?: string;
+  testPurchase?: unknown;
+  externalAccountIdentifiers?: { obfuscatedExternalAccountId?: string };
+  lineItems?: LineItem[];
+};
+
+async function call(cfg: GoogleConfig, url: string, init: RequestInit = {}) {
+  const res = await (cfg.fetchImpl ?? fetch)(url, {
+    ...init,
+    headers: { authorization: `Bearer ${await cfg.accessToken()}`, accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}) },
+    cache: 'no-store',
+  });
+  if (res.status === 404 || res.status === 410) throw new StoreVerificationError('google_purchase_not_found');
+  if (!res.ok) throw new StoreVerificationError(`google_api_${res.status}`);
+  const text = await res.text();
+  return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+}
+
+export async function getGoogleSubscription(cfg: GoogleConfig, purchaseToken: string): Promise<SubscriptionPurchaseV2> {
+  if (!/^[A-Za-z0-9._:-]{10,4096}$/.test(purchaseToken)) throw new StoreVerificationError('google_token_malformed');
+  return (await call(cfg, `${API}/${encodeURIComponent(cfg.packageName)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`)) as SubscriptionPurchaseV2;
+}
+
+export async function acknowledgeGoogleSubscription(cfg: GoogleConfig, productId: string, purchaseToken: string): Promise<void> {
+  await call(cfg, `${API}/${encodeURIComponent(cfg.packageName)}/purchases/subscriptions/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}:acknowledge`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function googleState(sub: SubscriptionPurchaseV2, item: LineItem | undefined, at: number, revoked = false): StoreState {
+  if (revoked) return 'revoked';
+  const expiry = item?.expiryTime ? Date.parse(item.expiryTime) : NaN;
+  const usable = Number.isFinite(expiry) && expiry > at;
+  switch (sub.subscriptionState) {
+    case 'SUBSCRIPTION_STATE_PENDING': return 'pending';
+    case 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD': return 'grace';
+    case 'SUBSCRIPTION_STATE_ON_HOLD':
+    case 'SUBSCRIPTION_STATE_PAUSED': return 'billing_retry';
+    case 'SUBSCRIPTION_STATE_ACTIVE':
+    case 'SUBSCRIPTION_STATE_CANCELED': // 解約の予約：期間の終わりまでは使える
+      if (!usable) return 'expired';
+      return item?.offerPhase?.freeTrial !== undefined ? 'trial' : 'active';
+    default: return 'expired';
+  }
+}
+
+export function googleSnapshot(sub: SubscriptionPurchaseV2, purchaseToken: string, opts: { at: number; revoked?: boolean }): StoreSnapshot {
+  const item = sub.lineItems?.[0];
+  if (!item?.productId) throw new StoreVerificationError('google_purchase_incomplete');
+  const expiry = item.expiryTime ? Date.parse(item.expiryTime) : null;
+  return {
+    store: 'google',
+    storeRef: purchaseToken,
+    productId: item.productId,
+    basePlanId: item.offerDetails?.basePlanId ?? null,
+    account: sub.externalAccountIdentifiers?.obfuscatedExternalAccountId?.toLowerCase() ?? null,
+    state: googleState(sub, item, opts.at, opts.revoked),
+    periodEnd: iso(expiry),
+    autoRenew: item.autoRenewingPlan ? item.autoRenewingPlan.autoRenewEnabled === true : null,
+    environment: sub.testPurchase ? 'sandbox' : 'production',
+    eventAt: new Date(opts.at).toISOString(),
+    replaces: sub.linkedPurchaseToken || null,
+    needsAcknowledge: sub.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING',
+  };
+}
+
+/* ── リアルタイム デベロッパー通知（Cloud Pub/Sub の push） ── */
+
+export type RtdnConfig = { audience: string; serviceAccountEmail: string; verify?: (token: string) => Promise<{ email?: string; email_verified?: boolean; aud?: unknown } | null> };
+
+export function rtdnConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RtdnConfig | null {
+  if (!env.GOOGLE_PLAY_RTDN_AUDIENCE || !env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT) return null;
+  return { audience: env.GOOGLE_PLAY_RTDN_AUDIENCE, serviceAccountEmail: env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT };
+}
+
+const oauth = new OAuth2Client();
+export async function verifyRtdnPush(cfg: RtdnConfig, authorization: string | null): Promise<void> {
+  const token = /^Bearer (.+)$/.exec(authorization || '')?.[1];
+  if (!token) throw new StoreVerificationError('rtdn_unauthorized');
+  let claims: { email?: string; email_verified?: boolean } | null = null;
+  try {
+    claims = cfg.verify
+      ? await cfg.verify(token)
+      : ((await oauth.verifyIdToken({ idToken: token, audience: cfg.audience })).getPayload() ?? null);
+  } catch { claims = null; }
+  if (!claims || claims.email !== cfg.serviceAccountEmail || claims.email_verified !== true) throw new StoreVerificationError('rtdn_unauthorized');
+}
+
+export type RtdnMessage = { packageName: string; eventTimeMillis: number; purchaseToken: string; subscriptionId: string | null; notificationType: number } | { test: true };
+
+/** Pub/Sub の push の本文から、定期購入の通知を取り出す（それ以外の通知は null） */
+export function parseRtdn(body: unknown): RtdnMessage | null {
+  const data = (body as { message?: { data?: unknown } })?.message?.data;
+  if (typeof data !== 'string') throw new StoreVerificationError('rtdn_malformed');
+  let msg: Record<string, unknown>;
+  try { msg = JSON.parse(Buffer.from(data, 'base64').toString('utf8')); } catch { throw new StoreVerificationError('rtdn_malformed'); }
+  if (msg.testNotification) return { test: true };
+  const s = msg.subscriptionNotification as { notificationType?: unknown; purchaseToken?: unknown; subscriptionId?: unknown } | undefined;
+  if (!s) return null;
+  if (typeof s.purchaseToken !== 'string' || typeof s.notificationType !== 'number' || typeof msg.packageName !== 'string') throw new StoreVerificationError('rtdn_malformed');
+  return {
+    packageName: msg.packageName,
+    eventTimeMillis: Number(msg.eventTimeMillis) || 0,
+    purchaseToken: s.purchaseToken,
+    subscriptionId: typeof s.subscriptionId === 'string' ? s.subscriptionId : null,
+    notificationType: s.notificationType,
+  };
+}
+
+/** 通知の種類：12 は SUBSCRIPTION_REVOKED（返金・取り消し。読み直すと EXPIRED になるので、こちらで revoked にする） */
+export const RTDN_REVOKED = 12;
