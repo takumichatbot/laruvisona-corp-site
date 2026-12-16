@@ -27,6 +27,8 @@ export type LaruCompany = { cid: string; name: string; perm: string; current: bo
 export type StoreState = { store?: string; product?: string; state?: string; period_end?: string; auto_renew?: boolean };
 export type ServicePlan = {
   plan?: string | null; source?: string | null; manage?: string | null; limit?: 'ok' | 'reached' | string; store?: StoreState | null;
+  /** larubot の /in-app/ にある、そのサービスの画面（例：["setup"]＝設定の画面がある）。無ければ、アプリは入口を出さない（LARU CALL の設定だけは、前からある） */
+  in_app_screens?: string[] | null;
 };
 export type CallPlan = ServicePlan & {
   in_app?: boolean; setup?: 'ready' | 'preparing' | 'none' | null;

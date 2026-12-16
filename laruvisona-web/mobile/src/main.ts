@@ -781,6 +781,9 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
     h('h2', { class: 'section-title', text: title }),
     svc === 'call' ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-setup', onClick: () => void openCallSetup(cid) }, 'LARU CALL の設定') : null,
     svc === 'call' ? h('p', { class: 'hint', text: '電話番号・受付の内容・受付のオンとオフを設定します（larubot.tokyo の画面が開きます。はじめての時は、LARU アカウントでログインします）。' }) : null,
+    // チャット・SEO の設定の画面は、larubot が「ある」と答えたときだけ入口を出す（plans の in_app_screens に "setup"）
+    svc !== 'call' && hasSetupScreen(sp) ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-setup', onClick: () => void openSetup(svc, cid) }, `${sv.product} の設定`) : null,
+    svc !== 'call' && hasSetupScreen(sp) ? h('p', { class: 'hint', text: 'larubot.tokyo の画面が開きます（はじめての時は、LARU アカウントでログインします）。' }) : null,
     sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, sp) : null,
     call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null,
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc]) }, 'プランとお支払い'));
@@ -801,13 +804,15 @@ async function openInApp(path: string, then?: () => void) {
   } catch { /* 形の違う URL は使わない */ }
   await openPage(url, then);
 }
-/** LARU CALL の設定（電話番号・受付の内容・受付のオンとオフ） */
+/** 設定の画面（/in-app/{call|chat|seo}/setup?cid=）。LARU CALL：電話番号・受付の内容・受付のオンとオフ */
 let openingSetup = false;
-async function openCallSetup(cid: string) {
+async function openSetup(svc: LaruSvc, cid: string) {
   if (openingSetup) return;                      // 連打で 2 つ開かない
   openingSetup = true;
-  try { await openInApp(`/in-app/call/setup?cid=${encodeURIComponent(cid)}`, reloadAfterSetup); } finally { openingSetup = false; }
+  try { await openInApp(`/in-app/${svc}/setup?cid=${encodeURIComponent(cid)}`, reloadAfterSetup); } finally { openingSetup = false; }
 }
+const openCallSetup = (cid: string) => openSetup('call', cid);
+const hasSetupScreen = (sp: ServicePlan | null) => Array.isArray(sp?.in_app_screens) && sp.in_app_screens.includes('setup');
 
 /** ご契約前の会社：紹介と、プランの画面への入口（LARU CALL は、AI の電話受付のお試しも） */
 function serviceBefore(svc: LaruSvc) {
