@@ -11,7 +11,11 @@ import { fileURLToPath } from 'node:url';
 
 const mobile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sharp = createRequire(path.resolve(mobile, '../package.json'))('sharp');   // Web 側（laruvisona-web）の sharp を使う
-// マーク（src/ui.ts の mark）：viewBox 0 -40 1000 1040 の中の点。外形は x 218〜655・y -23〜912（中心 436.5, 444.5・高さ 935）
+// マーク（src/ui.ts の mark）：viewBox 0 -40 1000 1040 の中の点。外形は x 218〜655・y -23〜912（高さ 935）
+// 置く位置（2026-12-17・オーナーの指摘「もう少し上に、ちょうど中央に」）：外形の中心（436.5, 444.5）で合わせると、小さな 2 つの粒のぶん
+//   L の本体が下に寄って見える（小さく出ると 2 つの粒はほぼ見えない）。L の本体と、いちばん大きい昇る粒までの四角
+//   （x 218〜642・y 97.5〜912）の中心（430, 504.75）を、絵の中心に合わせる。L の左右の余白・上下の余白がそれぞれ同じになる
+const ANCHOR = [430, 504.75];
 const DOTS = [[280, 850, 62], [280, 700, 62], [280, 550, 62], [280, 400, 62], [280, 250, 62], [430, 850, 62], [580, 850, 62], [422.5, 137.5, 40], [542.5, 55, 26], [640, -8, 15]];
 const GRAD = '<linearGradient id="m" gradientUnits="userSpaceOnUse" x1="0" y1="1000" x2="400" y2="0"><stop offset="0" stop-color="#0EA5E9"/><stop offset="1" stop-color="#BAE6FD"/></linearGradient>';
 const DOT_SVG = DOTS.map(([cx, cy, r]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#m)"/>`).join('');
@@ -21,9 +25,9 @@ const WATER = '<linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="
 const GLOW = '<filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="34"/></filter>';
 
 // 1024 四方の絵。water：水の地を描く・markH：マークの高さ（0 なら描かない）・glow：光のにじみ・white：白地
-function art({ water = true, markH = 640, glow = true, white = false, cy = 528 }) {
+function art({ water = true, markH = 640, glow = true, white = false }) {
   const s = markH / 935;
-  const mark = markH ? `<g transform="translate(512 ${cy}) scale(${s.toFixed(5)}) translate(-436.5 -444.5)">${glow ? `<g opacity="0.6" filter="url(#b)">${DOT_SVG}</g>` : ''}${DOT_SVG}</g>` : '';
+  const mark = markH ? `<g transform="translate(512 512) scale(${s.toFixed(5)}) translate(${-ANCHOR[0]} ${-ANCHOR[1]})">${glow ? `<g opacity="0.6" filter="url(#b)">${DOT_SVG}</g>` : ''}${DOT_SVG}</g>` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>${GRAD}${WATER}${GLOW}</defs>`
     + (white ? '<rect width="1024" height="1024" fill="#ffffff"/>' : '')
     + (water ? '<rect width="1024" height="1024" fill="url(#w)"/><rect width="1024" height="1024" fill="url(#l)"/>' : '')
@@ -32,10 +36,10 @@ function art({ water = true, markH = 640, glow = true, white = false, cy = 528 }
 // 4 倍の細かさで描いてから縮める（縁がなめらかになる）
 const render = (svg, alpha) => { const p = sharp(Buffer.from(svg), { density: 288 }).resize(1024, 1024); return (alpha ? p.ensureAlpha() : p.removeAlpha()).png().toBuffer(); };
 const ICON = await render(art({}));                                       // iOS・Android の四角：マークの高さ 62.5%
-const ROUND = await render(art({ markH: 580, cy: 524 }));                 // Android の丸：丸く切っても点が端に寄らない大きさ
-const FRONT = await render(art({ water: false, markH: 500, cy: 524 }), true); // アダプティブの前面：108dp の中央 66dp の安全域に収まる高さ
+const ROUND = await render(art({ markH: 580 }));                 // Android の丸：丸く切っても点が端に寄らない大きさ
+const FRONT = await render(art({ water: false, markH: 500 }), true); // アダプティブの前面：108dp の中央 66dp の安全域に収まる高さ
 const BACK = await render(art({ markH: 0 }));                             // アダプティブの背景：水の地と光だけ
-const SPLASH = await render(art({ water: false, glow: false, white: true, markH: 563, cy: 512 })); // 起動画面のマーク（白地・高さ 55%）
+const SPLASH = await render(art({ water: false, glow: false, white: true, markH: 563 })); // 起動画面のマーク（白地・高さ 55%）
 
 const out = (p) => { const f = path.join(mobile, p); fs.mkdirSync(path.dirname(f), { recursive: true }); return f; };
 const at = (img, size, alpha) => { const p = sharp(img).resize(size, size, { kernel: 'lanczos3' }); return (alpha ? p : p.removeAlpha()).png().toBuffer(); };
