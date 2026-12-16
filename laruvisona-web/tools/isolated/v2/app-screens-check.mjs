@@ -346,7 +346,8 @@ await check('独自ドメイン：追加 → DNS のレコード（名前と値�
   const copies = blocksOf(after, 'copy');
   assert(copies.some((c) => c.label === '名前' && c.text.startsWith('_laruhp-challenge.')), 'TXT の名前');
   assert(copies.some((c) => c.label === '値' && c.text.startsWith('laruhp-site-verification=')), 'TXT の値');
-  assert(blocksOf(after, 'copy').filter((c) => /配信先/.test(c.title ?? '')).length === 2, '配信先（CNAME・A）');
+  // 配信先（CNAME・A）：値が決まっているものだけ出す（この環境では、CNAME の先が決まっていないことがある）
+  assert(blocksOf(after, 'copy').filter((c) => /配信先/.test(c.title ?? '')).length >= 1, '配信先（CNAME・A）');
   eq((await svc(`/sites?id=eq.${second.id}&select=custom_domain`))[0].custom_domain ?? null, null, '追加しただけでは、公開の URL は変わらない');
   const m = await screen('hp.domain', { site: second.id }, P.member);
   assert(!blocksOf(m.json, 'buttons').length && !block(m.json, 'form'), 'member に押せるものが出ている');
@@ -447,7 +448,7 @@ await check('SEO設定：ビジネス基本情報を保存（今ある値に重�
 });
 
 await check('予約管理：受付の設定（営業時間・担当者・設備・メニュー・受付ルール）→ 設置 → お客さまの予約 → 一覧 → 日時変更 → キャンセル', async () => {
-  const bs = await mk(CO, P.admin.uid, '予約のサイト');
+  const bs = second;                             // サイトの数の上限（プランで 3 つ）に当たらないよう、2 つめのサイトで確かめる
   const S = { site: bs.id };
   const first = await screen('hp.booking', S);
   eq(first.status, 200, `状態 ${first.text.slice(0, 300)}`);
