@@ -1,30 +1,69 @@
 /*
   偽物の larubot：アプリが読む「プランの状態」と、電話・チャット・SEO の中身（2026-12-17）。手元の検証専用。
 
-  ・プランの状態：GET /api/v1/companies/{cid}/plans（larubot.tokyo 側の 19 回目の返事の 3 章の形）
-  ・中身の口：「LARU HP 側から larubot.tokyo 側へのお願い（2026-12-17）」の案の形
+  ・形は、larubot.tokyo 側の 21 回目の返事（出荷 330）に合わせてある：
+      GET  /api/v1/companies/{cid}/plans（いちばん上に sample_company）
       GET  /api/v1/companies/{cid}/call/receptions[?limit&before&state]・/{id}　POST …/{id}/handled
-      GET  /api/v1/companies/{cid}/chat/conversations[?limit&before&state]・/{id}　POST …/{id}/messages
-      GET  /api/v1/companies/{cid}/seo/articles[?limit&before&status]・/{id}　POST …/{id}/publish
-    本物の larubot の答えが決まったら、ここを合わせる。
+      GET  /api/v1/companies/{cid}/chat/conversations[?limit&before&state]・/{id}　POST …/{id}/messages（G の案）
+      GET  /api/v1/companies/{cid}/seo/articles[?limit&before&status]・/{id}　POST …/{id}/publish（G の案）
+    電話：一覧の番号はマスクした形・中身はそのまま。状態は open／taken／done／none。SEO：公開の予定は無い・公開した時刻は無い。
+    どの一覧・中身にも sample（見本か）が付く。
+  ・会社：cmp_test＝全部を契約中（本物に見立てた見本のデータ）。cmp_b＝審査用の会社（sample_company。契約が無くても、口が「見本」を返す）。
   ・どれも実在しない見本（名前・電話番号・会話・記事）。時刻は「いま」から何分前、で作る（開いた日の「今日」に並ぶ）
-  ・/__test/app-data（POST）：{ reply, publish, missing: ['call'|'chat'|'seo'], denied: [...], setup, limit, tzOffsetMin, webSession, setupScreens } で、出し方を切り替える
-    （tzOffsetMin：「今日」を数える時間帯。既定は日本時間の 540。画面を撮るときに、撮る側の時間帯に合わせる）
+  ・/__test/app-data（POST）：{ reply, publish, missing: ['call'|'chat'|'seo'], denied: [...], setup, limit, tzOffsetMin, webSession, setupScreens, sampleCompany } で、出し方を切り替える
+    （tzOffsetMin：「今日」を数える時間帯。既定は日本時間の 540。画面を撮るときに、撮る側の時間帯に合わせる。sampleCompany：cmp_b を審査用の会社として扱うか。既定は true）
 */
 const PRODUCT = { call: 'LARU CALL', chat: 'LARUbot', seo: 'LARU SEO' };
 
 const NAMES = ['田中', '鈴木', '佐藤', '高橋', '伊藤', '渡辺', '山本', '中村', '小林', '加藤'];
 const CALL_TITLES = ['外壁の塗り替えの見積もり', 'キッチンの交換の相談', '営業時間の確認', '浴室リフォームの現地調査の日程', '見積書の再送のお願い', '屋根の雨漏りの相談', '工事の日程の変更', '担当者への折り返しのお願い', '玄関ドアの交換の費用', '床の張り替えの相談'];
 
-function seedCompany(cid) {
+/** 審査用の会社の見本（larubot の 21 回目の返事の答えの例と同じ並び・同じ ID） */
+function sampleCompany() {
+  return {
+    sample: true,
+    receptions: [
+      { id: 'sample-1', min: 25, name: '見本 太郎 様', number: '090-0000-0001', title: '外壁の塗り替えの見積もりのご依頼', callback: true, callbackLabel: '折り返し希望', handled: false, sec: 95,
+        summary: '見本 太郎 様からのお電話です。外壁の塗り替えの見積もりのご依頼。築 15 年・2 階建て。今週中の折り返しをご希望です。',
+        fields: [['ご用件', '外壁の塗り替えの見積もり'], ['折り返しのご希望', '折り返し希望（平日の午後）'], ['折り返し先', '090-****-0001'], ['誰から', '見本 太郎 様']],
+        transcript: [['ai', 'お電話ありがとうございます。見本工務店です。'], ['caller', '外壁の塗り替えの見積もりをお願いしたいのですが。'], ['ai', 'かしこまりました。担当者から折り返しご連絡します。ご都合のよい時間はございますか。'], ['caller', '平日の午後でお願いします。']] },
+      { id: 'sample-2', min: 170, name: '見本 花子 様', number: '080-0000-0002', title: '営業時間の確認', callback: false, callbackLabel: '不要', none: true, handled: true, sec: 42,
+        summary: '見本 花子 様からのお電話です。土曜日の営業時間のお問い合わせ。AI が登録内容からお答えしました。',
+        fields: [['ご用件', '土曜日の営業時間の確認'], ['折り返しのご希望', '不要（通話の中で回答済み）'], ['誰から', '見本 花子 様']],
+        transcript: [['caller', '土曜日は何時までやっていますか。'], ['ai', '土曜日は 10 時から 17 時まで営業しております。']] },
+      { id: 'sample-3', min: 60 * 24 + 50, name: null, number: '03-0000-0003', title: '資料の送付のご希望', callback: true, callbackLabel: '折り返し希望', handled: false, sec: 71,
+        summary: '資料の送付のご希望のお電話です。', fields: [['ご用件', '資料の送付のご希望'], ['折り返しのご希望', '折り返し希望']], transcript: null },
+      { id: 'sample-4', min: 60 * 49 + 50, name: '見本 次郎 様', number: '070-0000-0004', title: 'ご予約の変更のご相談', callback: true, callbackLabel: '折り返し希望', handled: true, sec: 120, by: '見本の担当者',
+        summary: 'ご予約の変更のご相談のお電話です。担当者が対応しました。', fields: [['ご用件', 'ご予約の変更のご相談'], ['誰から', '見本 次郎 様']], transcript: null },
+    ],
+    conversations: [
+      { id: 'sample-c1', min: 2, startMin: 8, channel: 'web', name: null, open: true, unread: true,
+        messages: [['visitor', '土曜日に見学はできますか？', 8], ['ai', 'はい、土曜日は 10 時から 17 時まで見学いただけます。ご希望の時間はございますか。', 7], ['visitor', '担当の方と直接お話ししたいです。', 6], ['ai', '担当者におつなぎします。少々お待ちください。', 5]] },
+      { id: 'sample-c2', min: 85, startMin: 91, channel: 'web', name: '見本 花子', open: false, unread: false, messages: [['visitor', '料金を教えてください', 91], ['ai', '内容によって変わります。まずはご相談ください。', 90]] },
+      { id: 'sample-c3', min: 390, startMin: 396, channel: 'line', name: null, open: false, unread: false, messages: [['visitor', '駐車場はありますか', 396], ['ai', 'はい、建物の前に 2 台ぶんございます。', 395]] },
+      { id: 'sample-c4', min: 60 * 48 + 10, startMin: 60 * 48 + 16, channel: 'web', name: null, open: false, unread: false,
+        messages: [['visitor', '予約の変更をしたいです', 60 * 48 + 16], ['ai', '担当者におつなぎします。', 60 * 48 + 15], ['staff', '担当の見本です。ご希望の日時をお知らせください。', 60 * 48 + 14], ['visitor', '来週の火曜日の午後でお願いします。', 60 * 48 + 13], ['staff', '承知しました。火曜日の 14 時で変更しました。', 60 * 48 + 12]] },
+    ],
+    articles: [
+      { id: 'sample-a1', title: '外壁塗装の時期の見分け方（見本）', status: 'published', keyword: '外壁塗装 時期', updMin: 60 * 66, crtMin: 60 * 67, description: '外壁の塗り替えの時期を、見た目で見分けるポイントをまとめました。',
+        body_html: '<h2>塗り替えの目安</h2><p>外壁を手でさわって白い粉が付くときは、塗り替えの目安です。</p><h2>確かめる場所</h2><p>日当たりのよい南側と、雨のかかりやすい北側の両方を見ます。</p>' },
+      { id: 'sample-a2', title: '屋根の点検でよくある質問（見本）', status: 'published', keyword: '屋根 点検', updMin: 60 * 149, crtMin: 60 * 150, description: '屋根の点検について、よくいただく質問をまとめました。', body_html: '<h2>点検の時期</h2><p>10 年に 1 回が目安です。</p>' },
+      { id: 'sample-a3', title: '雨どいの掃除の手順（見本）', status: 'draft', keyword: '雨どい 掃除', updMin: 60 * 9, crtMin: 60 * 10, description: '雨どいの掃除の手順と、気を付けることを書いた下書きです。', body_html: '<h2>用意するもの</h2><p>軍手・ほうき・バケツを用意します。</p><p>（下書き：写真をあとで足します）</p>' },
+      { id: 'sample-a4', title: '冬の結露の対策（見本）', status: 'draft', keyword: '結露 対策', updMin: 60 * 3, crtMin: 60 * 4, description: '冬の結露を減らす、手軽な対策の下書きです。', body_html: '<h2>換気</h2><p>朝と夜に 5 分ずつ窓を開けます。</p>' },
+    ],
+  };
+}
+
+function seedCompany(cid, flags) {
+  if (cid === 'cmp_b' && flags.sampleCompany) return sampleCompany();
   if (cid !== 'cmp_test') return { receptions: [], conversations: [], articles: [] };
   // 電話：新しい 6 件は手で作り、古い分は同じ形で並べる（「さらに読み込む」を確かめられる数にする）
   const receptions = [
-    { id: '1042', min: 25, name: '田中 様', number: '090-0000-0142', title: '外壁の塗り替えの見積もり', callback: true, handled: false, sec: 95,
+    { id: '1042', min: 25, name: '田中 様', number: '090-0000-0142', title: '外壁の塗り替えの見積もり', callback: true, callbackLabel: '折り返し希望', handled: false, sec: 95,
       summary: '外壁の塗り替えの見積もりのご依頼。築 15 年・2 階建て。今週中の折り返しをご希望。',
       fields: [['ご用件', '外壁の塗り替えの見積もり'], ['お名前', '田中 様'], ['折り返し先', '090-0000-0142'], ['ご希望の日時', '平日の午後']],
       transcript: [['ai', 'お電話ありがとうございます。さくら住まい工房です。ご用件をうかがいます。'], ['caller', '外壁の塗り替えの見積もりをお願いしたいのですが。'], ['ai', 'ありがとうございます。建物の築年数と階数を教えていただけますか。'], ['caller', '築 15 年で、2 階建てです。'], ['ai', '承知しました。担当者から折り返します。ご都合のよい時間はございますか。'], ['caller', '平日の午後なら出られます。']] },
-    { id: '1041', min: 130, name: '鈴木 様', number: '080-0000-0241', title: 'キッチンの交換の相談', callback: true, handled: false, sec: 142,
+    { id: '1041', min: 130, name: '鈴木 様', number: '080-0000-0241', title: 'キッチンの交換の相談', callback: true, callbackLabel: '折り返し希望', handled: false, takenBy: '見本 花子', sec: 142,
       summary: 'キッチンの交換のご相談。ショールームの見学もご希望。土曜日の午前に折り返しをご希望。',
       fields: [['ご用件', 'キッチンの交換の相談'], ['お名前', '鈴木 様'], ['折り返し先', '080-0000-0241'], ['ご希望の日時', '土曜日の午前']],
       transcript: [['ai', 'お電話ありがとうございます。さくら住まい工房です。'], ['caller', 'キッチンを新しくしたくて、相談できますか。'], ['ai', 'はい。担当者から折り返します。ご希望の日時を教えてください。'], ['caller', '土曜日の午前でお願いします。']] },
@@ -32,7 +71,7 @@ function seedCompany(cid) {
       summary: '営業時間のお問い合わせ。平日 9 時から 18 時とお伝えしました。折り返しは不要です。',
       fields: [['ご用件', '営業時間の確認'], ['お名前', '佐藤 様']],
       transcript: [['ai', 'お電話ありがとうございます。さくら住まい工房です。'], ['caller', '営業時間を教えてください。'], ['ai', '平日の 9 時から 18 時まで営業しております。']] },
-    { id: '1039', min: 330, name: null, number: null, title: null, callback: false, handled: true, sec: 12, by: '見本 太郎',
+    { id: '1039', min: 330, name: null, number: null, title: null, callback: false, none: true, handled: true, sec: 12,
       summary: 'ご用件をうかがう前に、お電話が切れました。', fields: [], transcript: null },
     { id: '1038', min: 60 * 26, name: '高橋 様', number: '090-0000-0438', title: '浴室リフォームの現地調査の日程', callback: true, handled: true, sec: 121, by: '見本 太郎',
       summary: '浴室リフォームの現地調査の日程のご相談。来週の火曜日をご希望。', fields: [['ご用件', '浴室リフォームの現地調査の日程'], ['お名前', '高橋 様'], ['折り返し先', '090-0000-0438']], transcript: null },
@@ -60,7 +99,7 @@ function seedCompany(cid) {
   ];
   const body = (lead, points) => `<h2>${lead}</h2><p>外壁や水まわりのリフォームは、時期と進め方で、費用と仕上がりが変わります。この記事では、はじめての方にも分かるように、順番にまとめます。</p><h3>まず確かめること</h3><ul>${points.map((p) => `<li>${p}</li>`).join('')}</ul><h3>費用の目安</h3><table><thead><tr><th>内容</th><th>目安</th><th>期間</th></tr></thead><tbody><tr><td>部分の補修</td><td>10 万円から</td><td>1 日から</td></tr><tr><td>全体の工事</td><td>80 万円から</td><td>1 週間から</td></tr></tbody></table><blockquote>見積もりは、2 社以上で比べると、内容の違いが分かりやすくなります。</blockquote><h3>まとめ</h3><p>気になる所が見つかったら、早めに相談するのが近道です。<a href="https://example.jp/contact">お問い合わせはこちら</a>。</p><script>window.__bad = 1</script>`;
   const articles = [
-    { id: 'a_907', title: '浴室リフォームで失敗しない 3 つの点', status: 'scheduled', keyword: '浴室リフォーム 失敗', updMin: 60 * 5, schedMin: -60 * 44, description: '浴室のリフォームで、あとから困りやすい 3 つの点と、その防ぎ方をまとめます。', points: ['広さと出入り口の幅', '換気と掃除のしやすさ', '工事の間のお風呂の使い方'] },
+    { id: 'a_907', title: '浴室リフォームで失敗しない 3 つの点', status: 'draft', keyword: '浴室リフォーム 失敗', updMin: 60 * 5, description: '浴室のリフォームで、あとから困りやすい 3 つの点と、その防ぎ方をまとめます。', points: ['広さと出入り口の幅', '換気と掃除のしやすさ', '工事の間のお風呂の使い方'] },
     { id: 'a_906', title: '外壁塗装の時期の見分け方と、費用の目安', status: 'published', keyword: '外壁塗装 時期', updMin: 60 * 30, pubMin: 60 * 30, url: 'https://example.jp/blog/gaiheki-jiki', description: '外壁の塗り替えは、いつ頼むのがよいか。見た目で分かる合図と、費用の目安をまとめます。', points: ['手で触ると白い粉が付く', '細かいひびが入っている', '前の塗り替えから 10 年以上たっている'] },
     { id: 'a_905', title: 'キッチンの交換にかかる日数と、工事の流れ', status: 'draft', keyword: 'キッチン 交換 日数', updMin: 60 * 52, description: 'キッチンの交換は、何日かかるのか。工事の流れと、その間の過ごし方をまとめます。', points: ['いまのキッチンの大きさ', '配管の位置', 'ごみの出し方'] },
     { id: 'a_904', title: '屋根の雨漏りを見つけたら、最初にすること', status: 'published', keyword: '屋根 雨漏り 応急処置', updMin: 60 * 24 * 6, pubMin: 60 * 24 * 6, url: 'https://example.jp/blog/amamori', description: '雨漏りを見つけたときに、まず自分でできることと、頼むときの伝え方をまとめます。', points: ['ぬれている場所の写真を撮る', 'バケツと布で受ける', '雨の日と晴れの日の様子を書き留める'] },
@@ -73,9 +112,10 @@ function seedCompany(cid) {
 
 export function createAppData({ now = Date.now } = {}) {
   let data = new Map();
-  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false });
+  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true });
   let flags = FLAGS();
-  const of = (cid) => { if (!data.has(cid)) data.set(cid, seedCompany(cid)); return data.get(cid); };
+  const of = (cid) => { const key = `${cid}:${flags.sampleCompany}`; if (!data.has(key)) data.set(key, seedCompany(cid, flags)); return data.get(key); };
+  const isSample = (cid) => cid === 'cmp_b' && flags.sampleCompany;
   const ago = (min) => new Date(now() - min * 60_000).toISOString();
   const dayOf = (iso) => new Date(Date.parse(iso) + flags.tzOffsetMin * 60_000).toISOString().slice(0, 10);
   const today = (iso) => dayOf(iso) === dayOf(new Date(now()).toISOString());
@@ -87,27 +127,41 @@ export function createAppData({ now = Date.now } = {}) {
     if (cid === 'cmp_test') {
       const store = (product) => ({ store: 'app_store', product, state: 'active', period_end: days(21), auto_renew: true });
       return {
-        bot: { plan: 'starter', source: 'app_store', manage: 'app', limit: 'ok', store: store('jp.laruvisona.laru.bot.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
-        seo: { plan: 'starter', source: 'app_store', manage: 'app', limit: 'ok', store: store('jp.laruvisona.laru.seo.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
-        call: { plan: 'standard', source: 'app_store', manage: 'app', limit: flags.limit, in_app: true, setup: flags.setup,
+        bot: { plan: 'starter', source: 'app_store', manage: 'store', limit: 'ok', store: store('jp.laruvisona.laru.bot.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
+        seo: { plan: 'starter', source: 'app_store', manage: 'store', limit: 'ok', store: store('jp.laruvisona.laru.seo.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
+        call: { plan: 'standard', source: 'app_store', manage: 'store', limit: flags.limit, in_app: true, setup: flags.setup,
           calls: flags.limit === 'reached' ? { included: 130, used: 130, credits: 0, left: 0, period_end: days(21) } : { included: 130, used: 42, credits: 0, left: 88, period_end: days(21) },
           options: {}, store: store('jp.laruvisona.laru.call.standard.monthly') },
       };
     }
-    if (cid === 'cmp_b') return { bot: { plan: 'free', source: 'free', manage: 'app', limit: 'ok', store: null }, seo: { plan: null, source: null, manage: null, limit: 'ok', store: null }, call: { plan: null, source: null, manage: null, limit: 'ok', in_app: false, setup: 'none', calls: null, options: {}, store: null } };
+    if (cid === 'cmp_b') return { bot: { plan: 'free', source: 'free', manage: 'none', limit: 'ok' }, seo: { plan: null, source: null, manage: 'none', limit: 'ok' }, call: { plan: null, source: null, manage: 'none', limit: 'ok', in_app: true, setup: null } };
     return { bot: { plan: null, source: null }, seo: { plan: null, source: null }, call: { plan: null, source: null, setup: 'none' } };
   }
 
-  const receptionRow = (r) => ({ id: r.id, at: ago(r.min), caller_name: r.name, caller_number: r.number, title: r.title, callback: r.callback, handled: r.handled, duration_sec: r.sec });
-  const receptionFull = (r, canHandle) => ({ ...receptionRow(r), summary: r.summary, fields: r.fields.map(([label, value]) => ({ label, value })),
+  // 電話：状態（open＝未対応・taken＝対応中・done＝完了・none＝対応不要）。一覧の番号はマスクした形、中身はそのまま
+  const STATUS_LABEL = { open: '未対応', taken: '対応中', done: '完了', none: '対応不要' };
+  const statusOf = (r) => (r.none ? 'none' : r.handled ? 'done' : r.takenBy ? 'taken' : 'open');
+  const mask = (n) => (n ? n.replace(/^(\d{2,4})-(\d{2,4})-(\d{4})$/, (_m, a2, _b2, c2) => `${a2}-****-${c2}`) : null);
+  const receptionRow = (r, sample) => {
+    const status = statusOf(r);
+    return { id: r.id, at: ago(r.min), caller_name: r.name, caller_number: mask(r.number), title: r.title,
+      callback: r.callback && status !== 'done' && status !== 'none', callback_label: r.callbackLabel ?? (r.callback ? '折り返し希望' : null),
+      handled: status === 'done' || status === 'none', status, status_label: STATUS_LABEL[status],
+      handled_by: status === 'done' ? r.by ?? null : status === 'taken' ? r.takenBy : null, handled_at: status === 'done' && r.by ? r.handledAt ?? ago(Math.max(1, r.min - 20)) : null, duration_sec: r.sec };
+  };
+  const receptionFull = (r, canHandle, sample, cid) => ({ ...receptionRow(r, sample), cid, sample, caller_number: sample ? mask(r.number) : r.number, callback_number: sample ? null : r.number,
+    summary: r.summary ?? null, fields: r.fields.map(([label, value]) => ({ label, value })),
     transcript: r.transcript ? r.transcript.map(([who, text]) => ({ who, text })) : null,
-    handled_by: r.handled ? r.by ?? null : null, handled_at: r.handled ? r.handledAt ?? ago(Math.max(1, r.min - 20)) : null, can_handle: canHandle });
+    can_handle: canHandle && statusOf(r) !== 'none' });
   const lastVisitor = (c) => [...c.messages].reverse().find((m) => m[0] === 'visitor')?.[1] ?? null;
-  const conversationRow = (c) => ({ id: c.id, at: ago(c.min), started_at: ago(c.startMin), channel: c.channel, visitor_name: c.name, preview: lastVisitor(c), open: c.open, unread: c.unread });
-  const conversationFull = (c, canReply) => ({ ...conversationRow(c), messages: c.messages.map(([who, text, min]) => ({ who, text, at: ago(min) })), can_reply: canReply && flags.reply });
-  const articleRow = (a) => ({ id: a.id, title: a.title, status: a.status, keyword: a.keyword, updated_at: ago(a.updMin),
-    published_at: a.status === 'published' ? ago(a.pubMin ?? a.updMin) : null, scheduled_at: a.status === 'scheduled' ? ago(a.schedMin) : null, url: a.status === 'published' ? a.url ?? null : null });
-  const articleFull = (a, canPublish) => ({ ...articleRow(a), description: a.description, body_html: a.body_html, can_publish: canPublish && flags.publish && a.status !== 'published' });
+  const firstVisitor = (c) => c.messages.find((m) => m[0] === 'visitor')?.[1] ?? null;
+  const conversationRow = (c, sample) => ({ id: c.id, at: ago(c.min), started_at: ago(c.startMin), channel: c.channel, visitor_name: c.name, preview: (sample ? firstVisitor(c) : lastVisitor(c))?.slice(0, 80) ?? null, open: c.open, unread: c.unread });
+  const conversationFull = (c, canReply, sample, cid) => ({ ...conversationRow(c, sample), cid, sample,
+    messages: c.messages.map(([who, text, min]) => ({ who, text, at: ago(min), ...(who === 'staff' && !sample ? { by: '見本 太郎' } : {}) })), can_reply: canReply && flags.reply });
+  // SEO：状態は published と draft だけ。公開した時刻・公開の予定は持っていない（いつも null）
+  const articleRow = (a) => ({ id: a.id, title: a.title, status: a.status, keyword: a.keyword, created_at: ago(a.crtMin ?? a.updMin + 60), updated_at: ago(a.updMin),
+    published_at: null, scheduled_at: null, url: a.status === 'published' ? a.url ?? null : null });
+  const articleFull = (a, canPublish, sample, cid) => ({ ...articleRow(a), cid, sample, description: a.description ?? null, body_html: a.body_html, can_publish: canPublish && flags.publish && a.status !== 'published' });
 
   /** ページ送り：?limit（上限 50）と ?before（前の答えの next＝最後の行の id） */
   function pageOf(rows, query) {
@@ -134,11 +188,12 @@ export function createAppData({ now = Date.now } = {}) {
       const id = rawId ? decodeURIComponent(rawId) : null;
       const perm = who.permOf(cid);
       if (!perm) return fail(403, 'forbidden', 'この会社のメンバーではありません。');
-      if (kind === 'plans') return method === 'GET' && !id ? [200, { cid, services: plans(cid) }] : [404, { error: 'not_found' }];
+      if (kind === 'plans') return method === 'GET' && !id ? [200, { cid, sample_company: isSample(cid), services: plans(cid) }] : [404, { error: 'not_found' }];
       const svc = kind.split('/')[0];
       if (flags.missing.includes(svc)) return [404, { error: 'not_found' }];
       const p = plans(cid)[svc === 'chat' ? 'bot' : svc];
-      if (!p.plan && !p.source) return fail(403, 'no_contract', `この会社は ${PRODUCT[svc]} をご契約いただいていません。`);
+      const sample = isSample(cid);   // 審査用の会社：契約が無くても、口が見本を返す
+      if (!p.plan && !p.source && !sample) return fail(403, 'forbidden', `${PRODUCT[svc]} のご契約がありません。`);
       if (flags.denied.includes(svc)) return fail(403, 'forbidden', `${PRODUCT[svc]} の内容を見る権限がありません。会社の管理者にご確認ください。`);
       const d = of(cid);
       const write = perm === 'admin' || perm === 'member';
@@ -149,16 +204,18 @@ export function createAppData({ now = Date.now } = {}) {
           const all = d.receptions;
           const rows = query.get('state') === 'open' ? all.filter((r) => !r.handled) : all;
           const pg = pageOf(rows, query);
-          return [200, { cid, counts: { today: all.filter((r) => today(ago(r.min))).length, open: all.filter((r) => !r.handled).length }, items: pg.items.map(receptionRow), next: pg.next }];
+          return [200, { cid, sample, counts: { today: all.filter((r) => today(ago(r.min))).length, open: all.filter((r) => !r.handled).length }, items: pg.items.map((r) => receptionRow(r, sample)), next: pg.next }];
         }
         const r = d.receptions.find((x) => x.id === id);
-        if (!r) return fail(404, 'not_found', 'この受付は見つかりませんでした。');
-        if (!action && method === 'GET') return [200, receptionFull(r, write)];
+        if (!r) return fail(404, 'not_found', 'その受付はありません。');
+        if (!action && method === 'GET') return [200, receptionFull(r, write, sample, cid)];
         if (action === 'handled' && method === 'POST') {
-          if (!write) return fail(403, 'forbidden', '「対応済み」を付ける権限がありません。');
+          if (!write) return fail(403, 'forbidden', 'この受付を対応済みにする権限がありません。');
           if (typeof body.handled !== 'boolean') return fail(400, 'invalid_request', 'handled は true か false で送ってください。');
-          r.handled = body.handled; r.by = body.handled ? '見本 太郎' : null; r.handledAt = body.handled ? new Date(now()).toISOString() : null;
-          return [200, receptionFull(r, write)];
+          if (r.none) return fail(409, 'conflict', 'この受付は、対応の記録が要らない受付です。');
+          if (r.takenBy && body.handled) return fail(409, 'conflict', `${r.takenBy}さんが対応中です。`);
+          r.handled = body.handled; r.by = body.handled ? (sample ? '見本の担当者' : '見本 太郎') : null; r.handledAt = body.handled ? new Date(now()).toISOString() : null;
+          return [200, receptionFull(r, write, sample, cid)];
         }
         return [404, { error: 'not_found' }];
       }
@@ -168,17 +225,17 @@ export function createAppData({ now = Date.now } = {}) {
           const all = d.conversations;
           const rows = query.get('state') === 'open' ? all.filter((c) => c.open) : all;
           const pg = pageOf(rows, query);
-          return [200, { cid, counts: { today: all.filter((c) => today(ago(c.min))).length, open: all.filter((c) => c.open).length }, items: pg.items.map(conversationRow), next: pg.next }];
+          return [200, { cid, sample, counts: { today: all.filter((c) => today(ago(c.min))).length, open: all.filter((c) => c.open).length }, items: pg.items.map((c) => conversationRow(c, sample)), next: pg.next }];
         }
         const c = d.conversations.find((x) => x.id === id);
-        if (!c) return fail(404, 'not_found', 'この会話は見つかりませんでした。');
-        if (!action && method === 'GET') { c.unread = false; return [200, conversationFull(c, write)]; }
+        if (!c) return fail(404, 'not_found', 'その会話はありません。');
+        if (!action && method === 'GET') return [200, conversationFull(c, write, sample, cid)];   // アプリで読んでも、既読にはしない
         if (action === 'messages' && method === 'POST') {
           if (!write || !flags.reply) return fail(403, 'forbidden', 'この会話には返信できません。');
           const text = typeof body.text === 'string' ? body.text.trim() : '';
           if (!text || text.length > 1000) return fail(400, 'invalid_request', '返信は 1〜1000 文字で送ってください。');
           c.messages.push(['staff', text, 0]); c.min = 0; c.open = false;
-          return [200, conversationFull(c, write)];
+          return [200, conversationFull(c, write, sample, cid)];
         }
         return [404, { error: 'not_found' }];
       }
@@ -190,15 +247,15 @@ export function createAppData({ now = Date.now } = {}) {
         const rows = status && status !== 'all' ? all.filter((a) => a.status === status) : all;
         const pg = pageOf(rows, query);
         const n = (s) => all.filter((a) => a.status === s).length;
-        return [200, { cid, counts: { published: n('published'), scheduled: n('scheduled'), draft: n('draft'), this_month: all.filter((a) => a.updMin < 60 * 24 * 14).length }, items: pg.items.map(articleRow), next: pg.next }];
+        return [200, { cid, sample, counts: { published: n('published'), scheduled: 0, draft: n('draft'), this_month: all.filter((a) => a.updMin < 60 * 24 * 14).length }, items: pg.items.map(articleRow), next: pg.next }];
       }
       const a = d.articles.find((x) => x.id === id);
-      if (!a) return fail(404, 'not_found', 'この記事は見つかりませんでした。');
-      if (!action && method === 'GET') return [200, articleFull(a, perm === 'admin')];
+      if (!a) return fail(404, 'not_found', 'その記事はありません。');
+      if (!action && method === 'GET') return [200, articleFull(a, perm === 'admin', sample, cid)];
       if (action === 'publish' && method === 'POST') {
         if (perm !== 'admin' || !flags.publish) return fail(403, 'forbidden', 'この記事は、ここからは公開できません。');
-        a.status = 'published'; a.pubMin = 0; a.updMin = 0; a.url = a.url ?? `https://example.jp/blog/${a.id}`;
-        return [200, articleFull(a, true)];
+        a.status = 'published'; a.updMin = 0; a.url = a.url ?? `https://example.jp/blog/${a.id}`;
+        return [200, articleFull(a, true, sample, cid)];
       }
       return [404, { error: 'not_found' }];
     },
