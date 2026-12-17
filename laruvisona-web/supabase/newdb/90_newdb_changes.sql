@@ -936,4 +936,18 @@ end $$;
 revoke all on function public.laruhp_note_push_company(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.laruhp_note_push_company(uuid, text, text) to service_role;
 
+-- 通知の種類ごとの受け取り（人ごと。アプリの「通知」の設定）。muted に入れた種類は、その人の端末へ出さない。
+-- 種類：larubot の知らせの 5 つ（電話の受付・予約・担当者の呼び出し・フォーム・記事ができた）と、HP の 3 つ（問い合わせ・予約・注文）
+create table public.laruhp_push_prefs (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  muted text[] not null default '{}' check (muted <@ array['reception','booking','needs_human','form','article_ready','hp_contact','hp_booking','hp_order']::text[]),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.laruhp_push_prefs enable row level security;
+revoke all on table public.laruhp_push_prefs from public, anon, authenticated;
+grant all on table public.laruhp_push_prefs to service_role;
+create trigger laruhp_push_prefs_updated_at before update on public.laruhp_push_prefs
+  for each row execute function public.update_updated_at();
+
 commit;

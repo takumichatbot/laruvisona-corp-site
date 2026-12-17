@@ -8,6 +8,7 @@
 // - 鍵（APNs・FCM）が無い OS へは送らない（lib/app-push.ts）
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendAppPushToTokens, type AppPushPayload, type AppPushSender, type PushTokenRow } from '@/lib/app-push';
+import { usersMuting } from '@/lib/app-push-prefs';
 import type { ActivityType, LaruSecurityEvent } from './security-event';
 
 export type ActivityEvent = Extract<LaruSecurityEvent, { kind: 'activity' }>;
@@ -28,14 +29,16 @@ export function activityPayload(e: Pick<ActivityEvent, 'type' | 'id' | 'cid'>): 
   return { title: n.title, body: n.body, url: `${n.path(e.id)}?cid=${encodeURIComponent(e.cid)}` };
 }
 
-/** その会社の、送ってよい端末（止めていないもの） */
-export async function activityTargets(db: SupabaseClient, e: Pick<ActivityEvent, 'cid' | 'audience'>): Promise<PushTokenRow[] | { error: string }> {
+/** その会社の、送ってよい端末（止めていないもの。その種類を設定で止めている人の端末は除く） */
+export async function activityTargets(db: SupabaseClient, e: Pick<ActivityEvent, 'cid' | 'audience'> & Partial<Pick<ActivityEvent, 'type'>>): Promise<PushTokenRow[] | { error: string }> {
   if (Array.isArray(e.audience) && e.audience.length === 0) return [];
   let q = db.from('laruhp_push_companies').select('token_id, user_id').eq('cid', e.cid);
   if (Array.isArray(e.audience)) q = q.in('user_id', e.audience);
   const { data, error } = await q.limit(2000);
   if (error) return { error: error.message };
-  const ids = [...new Set((data ?? []).map((r) => String((r as { token_id: unknown }).token_id)))];
+  const pairs = (data ?? []).map((r) => ({ token: String((r as { token_id: unknown }).token_id), user: String((r as { user_id: unknown }).user_id) }));
+  const muting = e.type ? await usersMuting(db, [...new Set(pairs.map((p) => p.user))], e.type) : new Set<string>();
+  const ids = [...new Set(pairs.filter((p) => !muting.has(p.user)).map((p) => p.token))];
   if (!ids.length) return [];
   const rows: PushTokenRow[] = [];
   for (let i = 0; i < ids.length; i += 200) {

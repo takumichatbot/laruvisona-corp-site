@@ -31,6 +31,7 @@ table|laruhp_company_plans|rls=true,force=false
 table|laruhp_deleted_companies|rls=true,force=false
 table|laruhp_deleted_users|rls=true,force=false
 table|laruhp_push_companies|rls=true,force=false
+table|laruhp_push_prefs|rls=true,force=false
 table|laruhp_security_events|rls=true,force=false
 table|laruhp_site_tombstones|rls=true,force=false
 table|laruhp_store_accounts|rls=true,force=false
@@ -158,6 +159,7 @@ trigger|laruhp_company_admin_notes.laruhp_company_admin_notes_updated_at|update_
 trigger|laruhp_company_brand.laruhp_company_brand_updated_at|update_updated_at
 trigger|laruhp_company_plans.laruhp_company_plans_updated_at|update_updated_at
 trigger|laruhp_push_companies.laruhp_push_companies_updated_at|update_updated_at
+trigger|laruhp_push_prefs.laruhp_push_prefs_updated_at|update_updated_at
 trigger|laruhp_store_credits.laruhp_store_credits_updated_at|update_updated_at
 trigger|laruhp_store_subscriptions.laruhp_store_subscriptions_updated_at|update_updated_at
 trigger|profiles.laruhp_guard_profile_billing_trg|laruhp_guard_profile_billing
@@ -215,6 +217,7 @@ table_grant|laruhp_company_plans|service_role:DELETE,INSERT,REFERENCES,SELECT,TR
 table_grant|laruhp_deleted_companies|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_deleted_users|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_push_companies|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_push_prefs|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_security_events|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_site_tombstones|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_store_accounts|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE

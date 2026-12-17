@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict onZL0FaAdUEo0bnFMR5hKLGpBZFfNgAWpdPOlohrjIrnJ2vhGZ1tcKV357JcVPm
+\restrict roQlBvc6PEa113p4QmbZQZXQgs8pGRLY7zCL6oFRxmDXbD9xjaNgPxuoBREH9A9
 
 
 SET statement_timeout = 0;
@@ -2818,6 +2818,19 @@ CREATE TABLE public.laruhp_push_companies (
 
 
 --
+-- Name: laruhp_push_prefs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_push_prefs (
+    user_id uuid NOT NULL,
+    muted text[] DEFAULT '{}'::text[] NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_push_prefs_muted_check CHECK ((muted <@ ARRAY['reception'::text, 'booking'::text, 'needs_human'::text, 'form'::text, 'article_ready'::text, 'hp_contact'::text, 'hp_booking'::text, 'hp_order'::text]))
+);
+
+
+--
 -- Name: laruhp_security_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3610,6 +3623,14 @@ ALTER TABLE ONLY public.laruhp_push_companies
 
 
 --
+-- Name: laruhp_push_prefs laruhp_push_prefs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_push_prefs
+    ADD CONSTRAINT laruhp_push_prefs_pkey PRIMARY KEY (user_id);
+
+
+--
 -- Name: laruhp_security_events laruhp_security_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4312,6 +4333,13 @@ CREATE TRIGGER laruhp_push_companies_updated_at BEFORE UPDATE ON public.laruhp_p
 
 
 --
+-- Name: laruhp_push_prefs laruhp_push_prefs_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER laruhp_push_prefs_updated_at BEFORE UPDATE ON public.laruhp_push_prefs FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
+
+
+--
 -- Name: laruhp_store_credits laruhp_store_credits_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4590,6 +4618,14 @@ ALTER TABLE ONLY public.laruhp_push_companies
 
 ALTER TABLE ONLY public.laruhp_push_companies
     ADD CONSTRAINT laruhp_push_companies_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: laruhp_push_prefs laruhp_push_prefs_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_push_prefs
+    ADD CONSTRAINT laruhp_push_prefs_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
 
 
 --
@@ -5132,6 +5168,12 @@ ALTER TABLE public.laruhp_deleted_users ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.laruhp_push_companies ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_push_prefs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_push_prefs ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: laruhp_security_events; Type: ROW SECURITY; Schema: public; Owner: -
@@ -6158,6 +6200,13 @@ GRANT ALL ON TABLE public.laruhp_push_companies TO service_role;
 
 
 --
+-- Name: TABLE laruhp_push_prefs; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_push_prefs TO service_role;
+
+
+--
 -- Name: TABLE laruhp_security_events; Type: ACL; Schema: public; Owner: -
 --
 
@@ -6313,5 +6362,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict onZL0FaAdUEo0bnFMR5hKLGpBZFfNgAWpdPOlohrjIrnJ2vhGZ1tcKV357JcVPm
+\unrestrict roQlBvc6PEa113p4QmbZQZXQgs8pGRLY7zCL6oFRxmDXbD9xjaNgPxuoBREH9A9
 

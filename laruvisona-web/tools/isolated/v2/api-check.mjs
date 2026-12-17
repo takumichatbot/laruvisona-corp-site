@@ -264,6 +264,23 @@ await check('知らせ（会社で起きたこと）：端末の会社を控え�
   await api('/api/app-push', { who: P.other, method: 'DELETE', body: { token: t2 } });
 });
 
+// 通知の種類ごとの受け取り（人ごと。90 の 18：laruhp_push_prefs）
+await check('通知の種類ごとの受け取り：読む・止める・知らない種類は 400・人ごと', async () => {
+  const first = await api('/api/app-push/prefs', { who: P.readonly });
+  eq(first.status, 200, '読む');
+  eq(first.json.available, true, '選べる');
+  eq(first.json.kinds.length, 8, '種類の数');
+  const put = await api('/api/app-push/prefs', { who: P.readonly, method: 'PUT', body: { muted: ['booking', 'hp_order', 'booking'] } });
+  eq(put.status, 200, `止める ${put.text.slice(0, 120)}`);
+  eq(JSON.stringify(put.json.muted), JSON.stringify(['booking', 'hp_order']), '止めた種類（重なりなし）');
+  eq(JSON.stringify((await api('/api/app-push/prefs', { who: P.readonly })).json.muted), JSON.stringify(['booking', 'hp_order']), '読み直し');
+  eq(JSON.stringify((await api('/api/app-push/prefs', { who: P.admin })).json.muted), '[]', 'ほかの人は別');
+  eq((await api('/api/app-push/prefs', { who: P.readonly, method: 'PUT', body: { muted: ['everything'] } })).status, 400, '知らない種類');
+  eq((await api('/api/app-push/prefs', { who: P.readonly, method: 'PUT', body: { muted: [], extra: 1 } })).status, 400, '知らない項目');
+  eq((await api('/api/app-push/prefs', { who: P.readonly, method: 'PUT', body: { muted: [] } })).status, 200, '元に戻す');
+  eq((await api('/api/app-push/prefs')).status, 401, 'ログインなし');
+});
+
 await check('サイトを作る・複製する：会社の admin だけ（member は 403）。上限と契約は会社ごと', async () => {
   const body = { name: 'API で作ったサイト', industry: 'cafe' };
   const m = await api('/api/sites', { who: P.member, method: 'POST', body, headers: { 'x-laru-cid': CO } });

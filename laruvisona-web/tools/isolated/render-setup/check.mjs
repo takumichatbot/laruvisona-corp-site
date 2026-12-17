@@ -157,7 +157,7 @@ if (scene === 'migrate') {
     assert(/確かめ：\d+ OK／0 NG/.test(OUT), '確かめの行が無い');
   });
   check('表を足すだけ：足した表・関数・列がある。持ち主は service_role・RLS は有効', () => {
-    eq(superSql("select count(*) from pg_class where relnamespace='public'::regnamespace and relname in ('laruhp_usage_budget','laruhp_store_accounts','laruhp_store_subscriptions','laruhp_store_credits','hp_company_payment_accounts','laruhp_company_brand','laruhp_company_admin_notes','laruhp_push_companies') and relowner='service_role'::regrole and relrowsecurity"), '8', '表');
+    eq(superSql("select count(*) from pg_class where relnamespace='public'::regnamespace and relname in ('laruhp_usage_budget','laruhp_store_accounts','laruhp_store_subscriptions','laruhp_store_credits','hp_company_payment_accounts','laruhp_company_brand','laruhp_company_admin_notes','laruhp_push_companies','laruhp_push_prefs') and relowner='service_role'::regrole and relrowsecurity"), '9', '表');
     // 90 の 16：Web のセッションに、管理画面の独自ドメインの会社（lock_cid）
     eq(superSql("select count(*) from information_schema.columns where table_name='laruhp_web_sessions' and column_name='lock_cid'"), '1', 'セッションの列');
     // 90 の 15：予約の関数は、会社の口座の控えを読む（人ごとの口座は読まない）

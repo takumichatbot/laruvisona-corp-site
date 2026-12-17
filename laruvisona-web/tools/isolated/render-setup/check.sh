@@ -118,6 +118,7 @@ drop function if exists public.laruhp_claim_usage_budget(text, text, integer, in
 alter table public.laruhp_company_plans drop column if exists billing_source, drop column if exists store_ref;
 -- 90 の 18 の前の形：端末ごとの会社の控えが無い
 drop table if exists public.laruhp_push_companies cascade;
+drop table if exists public.laruhp_push_prefs cascade;
 drop function if exists public.laruhp_note_push_company(uuid, text, text);
 -- 90 の 17 の前の形：運営のメモが無い
 drop table if exists public.laruhp_company_admin_notes cascade;

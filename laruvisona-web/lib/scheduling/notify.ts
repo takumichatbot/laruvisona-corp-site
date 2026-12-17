@@ -97,7 +97,7 @@ export async function notifyAppointment(
         title: `${site.name} — ${label}`,
         body: `${dateLabel(a.starts_at)}の予約をアプリで確認してください。`,
         url: `/laruHP/booking?siteId=${encodeURIComponent(siteId)}`,
-      }, db as never).catch(() => undefined);
+      }, db as never, undefined, 'hp_booking').catch(() => undefined);
     }
     return completed;
   } catch {

@@ -63,7 +63,7 @@ export async function deliverShopOrderNotification(
         title: `${site.name}に新しい注文`,
         body: `${items.length}種類・合計${Number(order.amount || 0).toLocaleString()}円の注文を、アプリで確認してください。`,
         url: `/laruHP/orders?siteId=${encodeURIComponent(order.site_id)}`,
-      }, db).catch(() => undefined);
+      }, db, undefined, 'hp_order').catch(() => undefined);
       return true;
     }
     const current = await db.from('hp_orders').select('notified_at').eq('id', order.id).maybeSingle();

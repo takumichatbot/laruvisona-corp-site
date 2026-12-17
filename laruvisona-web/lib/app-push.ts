@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { configuredAppPushSender } from '@/lib/app-push-senders';
+import { mutedKinds, type PushKind } from '@/lib/app-push-prefs';
 
 /**
  * アプリ（iOS／Android）への通知の送り側（2026-11-08・ストアアプリ試作。2026-12-02 に実際の送り手をつないだ）。
@@ -13,10 +14,12 @@ import { configuredAppPushSender } from '@/lib/app-push-senders';
 export type AppPushPayload = { title: string; body: string; url: string };
 export type AppPushSender = (target: { token: string; platform: 'ios' | 'android' }, payload: AppPushPayload) => Promise<'sent' | 'unregistered'>;
 
-export async function sendAppPushToUser(userId: string, payload: AppPushPayload, db: SupabaseClient = createServiceClient(), sender?: AppPushSender) {
+/** kind：通知の種類（アプリの設定で、その人が止めていれば出さない。lib/app-push-prefs.ts） */
+export async function sendAppPushToUser(userId: string, payload: AppPushPayload, db: SupabaseClient = createServiceClient(), sender?: AppPushSender, kind?: PushKind) {
   if (!payload.url.startsWith('/') || payload.url.startsWith('//')) throw new Error('relative url only');
   const configured = sender ? { send: sender, platforms: { ios: true, android: true } } : configuredAppPushSender();
   if (!configured) return { sent: 0, failed: 0, skipped: 0, unavailable: true };
+  if (kind && (await mutedKinds(db, userId)).includes(kind)) return { sent: 0, failed: 0, skipped: 0, muted: true };
   const { data, error } = await db.from('hp_app_push_tokens').select('id, token, platform').eq('user_id', userId).is('disabled_at', null);
   if (error) return { sent: 0, failed: 0, skipped: 0, error: error.message };
   return sendToRows(db, (data ?? []) as PushTokenRow[], payload, configured);

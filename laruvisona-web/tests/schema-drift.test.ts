@@ -47,6 +47,7 @@ const NEWDB_ONLY_TABLES = new Map([
   ['laruhp_deleted_companies', 'lib/hp-account/operator.ts'],
   // 90 の 18：端末ごとに、アプリで使っている会社（larubot の知らせの送り先）
   ['laruhp_push_companies', 'lib/laru-auth/activity-push.ts'],
+  ['laruhp_push_prefs', 'lib/app-push-prefs.ts'],
 ]);
 const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
 /**

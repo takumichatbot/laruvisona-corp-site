@@ -379,7 +379,7 @@ export async function POST(req: Request) {
     title: `${site.name}に${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}`,
     body: '新しい受付内容をアプリで確認してください。',
     url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}`,
-  }, supabase).catch((e: unknown) => ({ sent: 0, failed: 1, skipped: 0, error: (e as Error)?.message }));
+  }, supabase, undefined, type === 'booking' ? 'hp_booking' : 'hp_contact').catch((e: unknown) => ({ sent: 0, failed: 1, skipped: 0, error: (e as Error)?.message }));
   if (appPush.sent === 0 && appPush.failed > 0) {
     console.error('[Contact] app push notification failed for all devices:', contactRow.id, { failed: appPush.failed });
   }

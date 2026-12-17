@@ -82,7 +82,7 @@ test('通知の文と開く先：名前・番号・用件は入れない。開�
 });
 
 // 偽物の DB：laruhp_push_companies と hp_app_push_tokens だけ
-function fakeDb(o: { companies: Array<{ token_id: string; user_id: string; cid: string }>; tokens: Array<{ id: string; token: string; platform: string; disabled_at?: string | null; user_id: string }> }) {
+function fakeDb(o: { companies: Array<{ token_id: string; user_id: string; cid: string }>; tokens: Array<{ id: string; token: string; platform: string; disabled_at?: string | null; user_id: string }>; prefs?: Array<{ user_id: string; muted: string[] }> }) {
   const deleted: Array<Record<string, string>> = [];
   const updates: Array<Record<string, unknown>> = [];
   const from = (table: string) => {
@@ -97,9 +97,10 @@ function fakeDb(o: { companies: Array<{ token_id: string; user_id: string; cid: 
       eq(k: string, v: string) { eqs[k] = v; filters.push((r) => r[k] === v); return q; },
       in(k: string, vs: string[]) { filters.push((r) => vs.includes(r[k] as string)); return q; },
       is(k: string, v: null) { filters.push((r) => (r[k] ?? null) === v); return q; },
+      contains(k: string, vs: string[]) { filters.push((r) => vs.every((v) => (r[k] as string[]).includes(v))); return q; },
       limit() { return q; },
       then(res: (v: unknown) => unknown) {
-        const rows = (table === 'laruhp_push_companies' ? o.companies : o.tokens) as Array<Record<string, unknown>>;
+        const rows = (table === 'laruhp_push_companies' ? o.companies : table === 'laruhp_push_prefs' ? (o.prefs ?? []) : o.tokens) as Array<Record<string, unknown>>;
         if (op === 'delete') { deleted.push({ table, ...eqs }); return Promise.resolve({ error: null }).then(res); }
         if (op === 'update') { updates.push({ table, ...eqs, ...patch }); return Promise.resolve({ error: null }).then(res); }
         return Promise.resolve({ data: rows.filter((r) => filters.every((f) => f(r))), error: null }).then(res);
@@ -111,7 +112,8 @@ function fakeDb(o: { companies: Array<{ token_id: string; user_id: string; cid: 
 }
 
 const A = larubotSub(1), B = larubotSub(2), C = larubotSub(3);
-const world = () => fakeDb({
+const world = (prefs: Array<{ user_id: string; muted: string[] }> = []) => fakeDb({
+  prefs,
   companies: [
     { token_id: 't1', user_id: A, cid: 'cmp_a' }, { token_id: 't2', user_id: B, cid: 'cmp_a' }, { token_id: 't3', user_id: C, cid: 'cmp_b' },
     { token_id: 't4', user_id: B, cid: 'cmp_a' },
@@ -152,4 +154,12 @@ test('会社から外れた・会社が消えた：その会社の端末の控�
   assert.deepEqual(await forgetPushCompany(db, { cid: 'cmp_a', sub: A }), { ok: true });
   assert.deepEqual(await forgetPushCompany(db, { cid: 'cmp_b' }), { ok: true });
   assert.deepEqual(deleted, [{ table: 'laruhp_push_companies', cid: 'cmp_a', user_id: A }, { table: 'laruhp_push_companies', cid: 'cmp_b' }]);
+});
+
+test('種類ごとの受け取り：その種類を止めている人の端末へは出さない（ほかの種類は出す）', async () => {
+  const { db } = world([{ user_id: A, muted: ['reception', 'hp_order'] }]);
+  const rec = await activityTargets(db, { cid: 'cmp_a', audience: 'all', type: 'reception' });
+  assert.deepEqual(Array.isArray(rec) && rec.map((r) => r.id), ['t2'], 'A さんは電話の受付を止めている');
+  const art = await activityTargets(db, { cid: 'cmp_a', audience: 'all', type: 'article_ready' });
+  assert.deepEqual(Array.isArray(art) && art.map((r) => r.id).sort(), ['t1', 't2'], '記事ができたは止めていない');
 });

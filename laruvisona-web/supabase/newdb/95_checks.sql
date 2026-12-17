@@ -902,6 +902,13 @@ begin
   if n <> 0 then raise exception 'NG: 前の人の会社が残った（% 行）', n; end if;
   select count(*) into n from public.laruhp_push_companies where user_id = b and cid = 'cmp_p2';
   if n <> 1 then raise exception 'NG: 入り直した人の会社が無い'; end if;
+  -- 通知の種類ごとの受け取り：決めた種類だけ。人を消すと消える
+  insert into public.laruhp_push_prefs (user_id, muted) values (b, array['booking','hp_order']);
+  begin
+    insert into public.laruhp_push_prefs (user_id, muted) values (a, array['everything']);
+    raise exception 'NG: 知らない種類を受け取りの設定に入れられた';
+  exception when check_violation then null;
+  end;
   -- 端末を外すと、会社の控えも消える
   delete from public.hp_app_push_tokens where token = 'tok-push-check-0001';
   select count(*) into n from public.laruhp_push_companies where user_id = b;
@@ -919,7 +926,12 @@ begin
     raise exception 'NG: 利用者が控えの関数を呼べた';
   exception when insufficient_privilege then null;
   end;
+  begin
+    select count(*) into n from public.laruhp_push_prefs;
+    raise exception 'NG: 利用者が通知の受け取りの設定を読めた';
+  exception when insufficient_privilege then null;
+  end;
   execute 'reset role';
 end $$;
 rollback;
-select 'OK|アプリの通知：端末ごとの会社（同じ会社は 1 行・切り替えで足す・別の人が入り直すと前の人の分は外す・端末を外すと消える・利用者は読めない）';
+select 'OK|アプリの通知：端末ごとの会社（同じ会社は 1 行・切り替えで足す・別の人が入り直すと前の人の分は外す・端末を外すと消える）・種類ごとの受け取り（決めた種類だけ）・利用者は読めない';
