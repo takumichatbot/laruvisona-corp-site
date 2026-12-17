@@ -585,3 +585,121 @@ test('独自ドメイン：状態ごとの知らせと押せるもの。DNS の�
   const taken = envOf('admin', (c) => (c.method === 'PUT' ? no(409, { error: 'このドメインは、すでに使われています' }) : answer(c)), { site: SITE2 });
   assert.deepEqual((await failOf(hpRegistry.run('domain.add', 'PUT', op(taken.env, { customDomain: 'x.example.jp' })))).extra.fields, { customDomain: 'このドメインは、すでに使われています' });
 });
+
+test('ショップ：入金先の状態ごとの知らせ（LARU アカウントは会社の口座）・商品の一覧と操作・編集では選択肢の id を引き継ぐ', async () => {
+  const P1 = 'prod_1';
+  const products = [{ id: P1, name: 'コーヒー豆 200g', description: '深煎り', price: 1500, images: ['https://img.example.com/a.jpg'], stock: 12, active: true, category: '商品', createdAt: '2026-12-01T00:00:00Z',
+    variantLabel: '挽き方', variants: [{ id: 'v1', name: '豆のまま', priceDelta: 0, stock: 5 }, { id: 'v2', name: '中挽き', priceDelta: 100, stock: null }] }];
+  const answer = (pay: unknown) => (c: Call) => {
+    if (c.method === 'GET' && c.path.startsWith('/api/products')) return ok({ products, collectShipping: true });
+    if (c.method === 'GET' && c.path === '/api/laru/payments') return pay ? ok(pay) : no(502, { error: 'payments_unavailable' });
+    if (c.method === 'PATCH' || c.method === 'POST' || c.method === 'DELETE') return ok({ ok: true, url: 'https://connect.stripe.com/setup/x' });
+    return undefined;
+  };
+  const sc = await hpRegistry.screen('hp.shop', envOf('admin', answer({ state: 'none', charges_enabled: false, can_continue: true, can_connect: true }), { site: SITE2 }).env);
+  assert.equal(block(sc, 'copy')?.text.endsWith('/hp/sakura-2/shop'), true);
+  const pay = block(sc, 'note', (b) => b.title === '売上の入金先');
+  assert.match(pay?.text ?? '', /売上を受け取るStripe口座を接続してください/);
+  assert.equal(pay?.action?.label, 'Stripeを接続する');
+  assert.ok(sc.blocks.some((b) => b.type === 'note' && /オンライン決済の有効化前です/.test(b.text)), 'サーバーが受け付けられないときは、そう書く');
+  const list = block(sc, 'list', (b) => b.id === 'products');
+  assert.deepEqual(list?.items.map((r) => [r.title, r.meta, r.badge?.text, r.sub]), [['コーヒー豆 200g', '¥1,500', '販売中', '在庫: 12件・挽き方 2種']]);
+  assert.deepEqual(list?.items[0].actions?.map((a) => a.label), ['停止', '削除']);
+  assert.deepEqual(list?.add?.open, { screen: 'hp.product', params: { site: SITE2, id: 'new' } });
+  assert.equal(block(sc, 'form', (b) => b.id === 'shipping')?.fields[0].type === 'toggle' && (block(sc, 'form', (b) => b.id === 'shipping')?.fields[0] as { value?: boolean }).value, true);
+  // 状態ごと
+  const text = async (p: unknown, perm: 'admin' | 'member' = 'admin') => {
+    const s = await hpRegistry.screen('hp.shop', envOf(perm, answer(p), { site: SITE2 }).env);
+    const n = block(s, 'note', (b) => b.title === '売上の入金先');
+    return [n?.tone, n?.action?.label ?? null, n?.text.slice(0, 12)];
+  };
+  assert.deepEqual(await text({ state: 'pending', can_continue: true, can_connect: true }), ['info', 'Stripeの設定を続ける', 'Stripe側の本人確認']);
+  assert.deepEqual(await text({ state: 'restricted', can_continue: false, can_connect: true }), ['info', null, 'Stripe側の本人確認']);
+  assert.deepEqual(await text({ state: 'ready', can_continue: false, can_connect: true }), ['ok', null, 'Stripeへの入金先を']);
+  assert.deepEqual(await text({ state: 'none', can_continue: true, can_connect: false }, 'member'), ['info', null, '販売を始める前に、売上を']);
+  assert.deepEqual(await text(null), ['warn', null, '入金先の状態を確認できま']);
+  // readonly には、変える操作を出さない
+  const ro = await hpRegistry.screen('hp.shop', envOf('readonly', answer({ state: 'none', can_connect: false }), { site: SITE2 }).env);
+  assert.equal(block(ro, 'list', (b) => b.id === 'products')?.add, undefined);
+  assert.equal(block(ro, 'list', (b) => b.id === 'products')?.items[0].actions, undefined);
+  assert.equal(block(ro, 'form', (b) => b.id === 'shipping')?.submit, undefined);
+
+  // 編集：同じ名前の選択肢は id を引き継ぐ。画像は、送られたときだけ渡す
+  const a = envOf('admin', answer({ state: 'none' }), { site: SITE2, id: P1 });
+  const form = block(await hpRegistry.screen('hp.product', a.env), 'form');
+  assert.deepEqual(form?.fields.map((f) => f.key), ['name', 'description', 'price', 'stock', 'category', 'image', 'variantLabel', 'variants']);
+  assert.deepEqual(form?.submit, { label: '保存する', method: 'PATCH', path: `/api/app/do/shop.update?site=${SITE2}&id=${P1}` });
+  await hpRegistry.run('shop.update', 'PATCH', op(a.env, { name: ' コーヒー豆 ', price: 1600, stock: null, category: '商品', variantLabel: '挽き方', variants: [{ name: '中挽き', priceDelta: 50, stock: '' }, { name: '細挽き' }] }));
+  const sent = a.calls.find((c) => c.method === 'PATCH');
+  assert.equal(sent?.path, `/api/products?siteId=${SITE2}&productId=${P1}`);
+  assert.deepEqual(sent?.body, { product: { name: 'コーヒー豆', description: '深煎り', price: 1600, stock: null, category: '商品', variantLabel: '挽き方',
+    variants: [{ id: 'v2', name: '中挽き', priceDelta: 50, stock: null }, { name: '細挽き', priceDelta: 0, stock: null }] } });
+  // 断り：項目ごと
+  const fields = async (v: Record<string, unknown>) => Object.keys((await failOf(hpRegistry.run('shop.add', 'POST', op(a.env, v)))).extra.fields ?? {});
+  assert.deepEqual(await fields({ name: '', price: 500 }), ['name']);
+  assert.deepEqual(await fields({ name: 'x', price: 49 }), ['price']);
+  assert.deepEqual(await fields({ name: 'x', price: 500.5 }), ['price']);
+  assert.deepEqual(await fields({ name: 'x', price: 500, stock: -1 }), ['stock']);
+  assert.deepEqual(await fields({ name: 'x', price: 500, variants: [{ name: 'M', priceDelta: -480 }], variantLabel: 'サイズ' }), ['variants']);
+  assert.deepEqual(await fields({ name: 'x', price: 500, variants: [{ name: 'M' }] }), ['variantLabel']);
+  assert.deepEqual(await fields({ name: 'x', price: 500, image: 'http://example.com/a.jpg' }), ['image']);
+  // つなぐ：答えの URL（https）を開く。https でなければ断る
+  const conn = await hpRegistry.run('shop.connect', 'POST', op(a.env));
+  assert.deepEqual(conn.open, { url: 'https://connect.stripe.com/setup/x' });
+  assert.equal(a.calls.at(-1)?.path, '/api/laru/payments/connect');
+  const badUrl = envOf('admin', (c) => (c.method === 'POST' ? ok({ url: 'javascript:alert(1)' }) : undefined), { site: SITE2 });
+  assert.equal((await failOf(hpRegistry.run('shop.connect', 'POST', op(badUrl.env)))).status, 503);
+});
+
+test('注文管理：札・しぼり込み・次の状態だけを出す・返金は管理者だけ。ポイントカード：発行のあとは QR コードの画面', async () => {
+  const O1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const O2 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const K1 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const orders = [
+    { id: O1, site_id: SITE, customer_name: '田中 実', customer_email: 'm@example.com', customer_phone: '090-2222-3333', amount: 3100, status: 'paid', note: null, created_at: '2026-12-17T01:00:00Z',
+      items: [{ name: 'コーヒー豆', variant: '中挽き', quantity: 2, unit: 1500 }, { name: 'ドリップ', quantity: 1, unit: 100 }], shipping: { name: '田中 実', postal_code: '150-0001', state: '東京都', city: '渋谷区', line1: '神宮前 1-2-3' } },
+    { id: O2, site_id: SITE, customer_name: null, customer_email: null, customer_phone: null, amount: 800, status: 'refunded', note: null, created_at: '2026-12-16T01:00:00Z', items: [], shipping: null },
+  ];
+  const cards = [
+    { id: K1, customer_name: '山田 太郎', customer_phone: '090-1111-2222', stamps: 2, max_stamps: 3, reward: 'コーヒー 1 杯', created_at: '2026-12-10T00:00:00Z', last_stamped_at: null },
+    { id: O2, customer_name: '達成の人', customer_phone: null, stamps: 3, max_stamps: 3, reward: 'x', created_at: null, last_stamped_at: '2026-12-16T03:00:00Z' },
+  ];
+  const answer = (c: Call) => {
+    if (c.method === 'GET' && c.path.startsWith('/api/orders')) return ok({ orders });
+    if (c.method === 'GET' && c.path.startsWith('/api/loyalty')) return ok({ cards, config: null });
+    if (c.method === 'POST' && c.path === '/api/loyalty') return ok({ ok: true, cardId: K1, cardUrl: 'https://laruvisona.jp/laruHP/loyalty/card/x?token=t' });
+    if (c.method === 'PATCH' && c.path.startsWith('/api/loyalty')) return ok({ ok: true, stamps: 3, maxStamps: 3, completed: true, reward: 'コーヒー 1 杯' });
+    if (c.method === 'PATCH' || c.method === 'POST') return ok({ order: { id: O1, status: 'refund_pending' } });
+    return undefined;
+  };
+  const list = block(await hpRegistry.screen('hp.orders', envOf('admin', answer, { site: SITE }).env), 'list');
+  assert.deepEqual(list?.items.map((r) => [r.title, r.meta, r.badge?.text, r.unread]), [['コーヒー豆（中挽き） × 2 ほか1点', '¥3,100', '入金済', true], ['注文', '¥800', '返金済', false]]);
+  assert.deepEqual(block(await hpRegistry.screen('hp.orders', envOf('admin', answer, { site: SITE, status: 'refund' }).env), 'list')?.items.map((r) => r.id), [O2]);
+  const labels = async (perm: 'admin' | 'member' | 'readonly', id: string) => allActions(await hpRegistry.screen('hp.order', envOf(perm, answer, { site: SITE, id }).env)).map((x) => x.label);
+  assert.deepEqual(await labels('admin', O1), ['発送済にする', '完了にする', '全額返金']);
+  assert.deepEqual(await labels('member', O1), ['発送済にする', '完了にする']);
+  assert.deepEqual(await labels('readonly', O1), []);
+  assert.deepEqual(await labels('admin', O2), [], '返金済には、操作を出さない');
+  const a = envOf('admin', answer, { site: SITE, id: O1, to: 'shipped' });
+  await hpRegistry.run('orders.status', 'PATCH', op(a.env));
+  assert.deepEqual(a.calls.find((c) => c.method === 'PATCH')?.body, { id: O1, status: 'shipped' });
+  assert.equal((await failOf(hpRegistry.run('orders.status', 'PATCH', op({ ...a.env, params: { site: SITE, id: O1, to: 'paid' } })))).status, 400);
+  assert.match((await hpRegistry.run('orders.refund', 'POST', op(a.env))).message ?? '', /返金確認中/);
+  assert.equal((await failOf(hpRegistry.screen('hp.order', envOf('admin', answer, { site: SITE, id: C1 }).env))).status, 404, '一覧に無い注文');
+
+  // ポイントカード
+  const l = await hpRegistry.screen('hp.loyalty', envOf('admin', answer, { site: SITE }).env);
+  const rows = block(l, 'list', (b) => b.id === 'cards')?.items ?? [];
+  assert.deepEqual(rows.map((r) => [r.title, r.meta, r.badge?.text ?? null, !!r.press]), [['山田 太郎', '2/3', null, true], ['達成の人', '3/3', '達成', false]]);
+  assert.match(typeof rows[0].press?.confirm === 'object' ? rows[0].press.confirm.text : '', /2\/3枚 → 3\/3枚/);
+  assert.ok(l.blocks.some((b) => b.type === 'note' && /はじめに「カード設定」/.test(b.text)), '設定がまだのとき');
+  const b = envOf('member', answer, { site: SITE, id: K1 });
+  const issued = await hpRegistry.run('loyalty.issue', 'POST', op(b.env, { customerName: ' 山田 太郎 ', customerPhone: '' }));
+  assert.deepEqual(b.calls.find((c) => c.method === 'POST')?.body, { action: 'issue', siteId: SITE, customerName: '山田 太郎', customerPhone: '' });
+  assert.equal(issued.screen?.screen, 'hp.loyalty.card');
+  assert.equal(block(issued.screen!, 'qr')?.text, 'https://laruvisona.jp/laruHP/loyalty/card/x?token=t');
+  assert.match((await hpRegistry.run('loyalty.stamp', 'PATCH', op(b.env))).message ?? '', /特典が付与されました：コーヒー 1 杯/);
+  assert.equal((await failOf(hpRegistry.run('loyalty.stamp', 'PATCH', op({ ...b.env, params: { site: SITE, id: O2 } })))).status, 409, '達成したカード');
+  assert.equal((await failOf(hpRegistry.run('loyalty.stamp', 'PATCH', op({ ...b.env, params: { site: SITE, id: C2 } })))).status, 404, 'このサイトに無いカード');
+  assert.deepEqual(Object.keys((await failOf(hpRegistry.run('loyalty.configure', 'POST', op(b.env, { cardName: 'x', maxStamps: 0, reward: 'y' })))).extra.fields ?? {}), ['maxStamps']);
+});

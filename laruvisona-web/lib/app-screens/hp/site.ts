@@ -29,6 +29,11 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
       { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
       { id: 'seo', title: 'SEO設定', sub: '検索に出す店名・説明文・住所・営業時間', screen: 'hp.seo' },
     ] },
+    { title: '販売', rows: [
+      { id: 'shop', title: 'ショップ', sub: '商品の登録・販売の停止と再開・売上の入金先', screen: 'hp.shop' },
+      { id: 'orders', title: '注文管理', sub: '注文の一覧・発送済と完了への変更・返金', screen: 'hp.orders' },
+      { id: 'loyalty', title: 'ポイントカード', sub: 'スタンプカードの発行・スタンプを押す', screen: 'hp.loyalty' },
+    ] },
     { title: 'サイト', rows: [
       { id: 'publish', title: '公開', sub: site.published ? '公開の準備・公開し直す・非公開にする' : '公開の準備・公開する', screen: 'hp.publish' },
       { id: 'site', title: 'サイトの設定', sub: '名前・URL・問い合わせの届け先・アクセス解析の測定 ID', screen: 'hp.site' },

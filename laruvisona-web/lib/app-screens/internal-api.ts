@@ -63,6 +63,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/ai/translate', () => import('@/app/api/ai/translate/route')],
   ['/api/ai/site-audit', () => import('@/app/api/ai/site-audit/route')],
   ['/api/images/upload', () => import('@/app/api/images/upload/route')],
+  ['/api/laru/payments', () => import('@/app/api/laru/payments/route')],
   ['/api/laru/payments/connect', () => import('@/app/api/laru/payments/connect/route')],
 ];
 

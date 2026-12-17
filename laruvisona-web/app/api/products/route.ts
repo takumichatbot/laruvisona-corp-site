@@ -12,6 +12,20 @@ const databaseError = () => NextResponse.json(
 
 type Client = HpDb;
 
+/**
+ * 商品の画像（1 枚）。https の URL だけ。undefined＝変えない・null や空＝外す。
+ * 画像は /api/images/upload で上げたものの URL を受ける（公開のショップと Stripe の決済画面に出る）
+ */
+function productImage(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  if (typeof value !== 'string' || value.length > 2_048) throw new Error('画像を確認してください');
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error('画像を確認してください'); }
+  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('画像を確認してください');
+  return url.toString();
+}
+
 async function ownedSite(supabase: Client, siteId: string, owner: SiteOwner) {
   return supabase.from('sites').select('id,settings_json,updated_at').eq('id', siteId).eq(owner.column, owner.value).maybeSingle();
 }
@@ -80,7 +94,8 @@ export async function POST(req: Request) {
   try {
     input = await readContactBody(req);
     if (!validOrderId(input.siteId)) throw new Error('サイトを確認してください');
-    product = { id: crypto.randomUUID(), ...parseNewProduct(input), createdAt: new Date().toISOString() };
+    const image = productImage(input.image);
+    product = { id: crypto.randomUUID(), ...parseNewProduct(input), ...(image ? { images: [image] } : {}), createdAt: new Date().toISOString() };
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
@@ -92,6 +107,8 @@ export async function POST(req: Request) {
   return NextResponse.json({ product });
 }
 
+// PATCH：{ active } は販売の切り替え（今まで通り）。{ product, image? } は中身の編集（名前・説明・価格・在庫・カテゴリ・選択肢・画像）。
+// 編集では id・登録日・販売中かどうかは変えない。画像は、送られたときだけ変える（null で外す）
 export async function PATCH(req: Request) {
   const a = await authenticated(req, true);
   if ('response' in a) return a.response;
@@ -99,23 +116,41 @@ export async function PATCH(req: Request) {
   const url = new URL(req.url);
   const siteId = url.searchParams.get('siteId');
   const productId = url.searchParams.get('productId');
-  let active: boolean;
+  let change: { active: boolean } | { product: Omit<StoredProduct, 'id' | 'createdAt'>; image: string | null | undefined };
   try {
-    const body = await readContactBody(req, 10_000);
-    if (!validOrderId(siteId) || !validProductId(productId) || typeof body.active !== 'boolean') throw new Error('商品を確認してください');
-    active = body.active;
+    const body = await readContactBody(req, 50_000);
+    if (!validOrderId(siteId) || !validProductId(productId)) throw new Error('商品を確認してください');
+    if (body.product !== undefined) {
+      if (Object.keys(body).some(key => key !== 'product' && key !== 'image')) throw new Error('商品を確認してください');
+      change = { product: parseNewProduct(body.product), image: productImage(body.image) };
+    } else if (typeof body.active === 'boolean') {
+      change = { active: body.active };
+    } else throw new Error('商品を確認してください');
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
+  let saved: StoredProduct | null = null;
   const response = await changeProducts(supabase, siteId, owner, products => {
     const index = products.findIndex(product => product.id === productId);
     if (index < 0) return null;
     const next = [...products];
-    next[index] = { ...next[index], active };
+    const cur = next[index];
+    if ('active' in change) next[index] = { ...cur, active: change.active };
+    else {
+      next[index] = {
+        ...change.product,
+        id: cur.id,
+        createdAt: cur.createdAt,
+        active: cur.active,
+        images: change.image === undefined ? (Array.isArray(cur.images) ? cur.images : []) : change.image ? [change.image] : [],
+      };
+    }
+    saved = next[index];
     return next;
   });
   if (!response.ok) return response;
-  return NextResponse.json({ product: { id: productId, active } });
+  if ('active' in change) return NextResponse.json({ product: { id: productId, active: change.active } });
+  return NextResponse.json({ product: saved });
 }
 
 export async function DELETE(req: Request) {

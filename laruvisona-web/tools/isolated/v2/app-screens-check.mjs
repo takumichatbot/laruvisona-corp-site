@@ -523,7 +523,7 @@ await check('予約管理：受付の設定（営業時間・担当者・設備�
   for (let i = 1; i < 14 && !slot; i += 1) {
     const d = jst(new Date(Date.now() + i * 86400000));
     const r = await fetch(`${API}/api/hp/scheduling?siteId=${bs.id}&day=${d}&serviceId=${s1}`).then((x) => x.json());
-    if (r.slots?.length) { day = d; slot = r.slots[0]; var version = r.config?.version ?? r.version; }
+    if (r.slots?.length) { day = d; slot = r.slots[0]; }
   }
   assert(slot, '空き時間が出ない');
   const pub = await fetch(`${API}/api/hp/scheduling?siteId=${bs.id}`).then((x) => x.json());
@@ -574,6 +574,208 @@ await check('予約管理：受付の設定（営業時間・担当者・設備�
   eq(refused.status, 400, 'メニューを 1 人で受けている担当者の削除');
   // ほかの会社からは見えない
   eq((await screen('hp.booking', S, P.other)).status, 404, 'ほかの会社');
+});
+
+await check('ショップ：URL・入金先・配送先の設定・商品の追加と編集（選択肢の id は引き継ぐ・画像）・停止と再開・削除', async () => {
+  const S = { site: site.id };
+  const products = async () => (await svc(`/sites?id=eq.${site.id}&select=settings_json`))[0].settings_json.products ?? [];
+  const r = await screen('hp.shop', S);
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  assert(/\/hp\/[a-z0-9-]+\/shop$/.test(block(r.json, 'copy').text), `ショップの URL ${block(r.json, 'copy').text}`);
+  const pay = block(r.json, 'note', (b) => b.title === '売上の入金先');
+  assert(pay && typeof pay.text === 'string' && pay.text, '入金先の知らせが無い');
+  assert(blocksOf(r.json, 'note').some((b) => b.text.includes('オンライン決済の有効化前です')) || pay.tone === 'ok' || !!pay.action, '入金先の状態が出ていない');
+  // 配送先住所を集める
+  const ship = block(r.json, 'form', (b) => b.id === 'shipping');
+  eq(ship.fields[0].value, false, '配送先の初めの値');
+  eq((await press(ship.submit, { values: { collectShipping: true } })).status, 200, '配送先を集める');
+  eq((await svc(`/sites?id=eq.${site.id}&select=settings_json`))[0].settings_json.shopCollectShipping, true, '配送先の保存');
+  // 追加
+  const list = block(r.json, 'list', (b) => b.id === 'products');
+  eq(list.items.length, 0, '初めの商品の数');
+  eq(list.add.open.screen, 'hp.product', '追加の行き先');
+  const form = block((await screen('hp.product', { ...S, id: 'new' })).json, 'form');
+  const noName = await press(form.submit, { values: { name: ' ', price: 5000 } });
+  eq(noName.status, 400, '名前なし');
+  assert(noName.json.fields?.name, `名前の断りが無い ${noName.text.slice(0, 200)}`);
+  const low = await press(form.submit, { values: { name: 'x', price: 10 } });
+  assert(low.status === 400 && low.json.fields?.price, `価格の断りが無い ${low.text.slice(0, 200)}`);
+  const noLabel = await press(form.submit, { values: { name: 'x', price: 500, variants: [{ name: 'M' }] } });
+  assert(noLabel.status === 400 && noLabel.json.fields?.variantLabel, `バリエーション名の断りが無い ${noLabel.text.slice(0, 200)}`);
+  const made = await press(form.submit, { who: P.member, values: { name: 'コーヒー豆 200g', description: '深煎り', price: 1500, stock: 12, category: '商品', variantLabel: '挽き方',
+    variants: [{ name: '豆のまま', priceDelta: 0, stock: 5 }, { name: '中挽き', priceDelta: 100, stock: null }] } });
+  eq(made.status, 200, `追加 ${made.text.slice(0, 200)}`);
+  eq(made.json.open.screen, 'hp.product', '追加のあとの行き先（その商品の編集）');
+  const first = await products();
+  eq(first.length, 1, '商品の数');
+  const pid = first[0].id;
+  eq(made.json.open.params.id, pid, '追加のあとの行き先の商品');
+  eq(first[0].variants.length, 2, '選択肢の数');
+  eq(first[0].active, true, '販売中');
+  // 一覧
+  const after = await screen('hp.shop', S);
+  const row = block(after.json, 'list', (b) => b.id === 'products').items[0];
+  eq(row.meta, '¥1,500', '値段');
+  eq(row.badge.text, '販売中', '札');
+  eq(row.sub, '在庫: 12件・挽き方 2種', '小さな文');
+  eq(row.open.params.id, pid, '商品の行き先');
+  // 編集：選択肢の id は同じ名前から引き継ぐ。画像を付ける。id・登録日・販売中はそのまま
+  const ef = block((await screen('hp.product', { ...S, id: pid })).json, 'form');
+  eq(ef.fields.find((f) => f.key === 'name').value, 'コーヒー豆 200g', '編集の初めの値');
+  eq(ef.fields.find((f) => f.key === 'variants').value.length, 2, '編集の選択肢');
+  const base = { name: 'コーヒー豆 200g', description: '深煎り', price: 1600, stock: null, category: '商品', variantLabel: '挽き方',
+    variants: [{ name: '豆のまま', priceDelta: 0, stock: 5 }, { name: '細挽き', priceDelta: 0, stock: 3 }] };
+  const saved = await press(ef.submit, { values: { ...base, image: 'https://img.example.com/beans.jpg' } });
+  eq(saved.status, 200, `編集 ${saved.text.slice(0, 200)}`);
+  const now = (await products())[0];
+  eq(now.id, pid, 'id'); eq(now.createdAt, first[0].createdAt, '登録日'); eq(now.price, 1600, '価格'); eq(now.stock, null, '在庫');
+  eq(now.variants[0].id, first[0].variants[0].id, '同じ名前の選択肢の id');
+  assert(now.variants[1].id && now.variants[1].id !== first[0].variants[1].id, '新しい選択肢の id');
+  eq(now.images[0], 'https://img.example.com/beans.jpg', '画像');
+  // 画像を送らなければ、そのまま。http の画像は断る
+  eq((await press(ef.submit, { values: base })).status, 200, '画像なしの保存');
+  eq((await products())[0].images[0], 'https://img.example.com/beans.jpg', '画像が消えた');
+  const badImg = await press(ef.submit, { values: { ...base, image: 'http://img.example.com/a.jpg' } });
+  assert(badImg.status === 400 && badImg.json.fields?.image, `http の画像 ${badImg.text.slice(0, 200)}`);
+  // 停止 → 再開
+  const stop = row.actions.find((a) => a.label === '停止');
+  eq((await press(stop, { who: P.member })).status, 200, '停止');
+  eq((await products())[0].active, false, '停止の保存');
+  const stopped = block((await screen('hp.shop', S)).json, 'list', (b) => b.id === 'products').items[0];
+  eq(stopped.badge.text, '停止中', '停止の札');
+  eq((await press(stopped.actions.find((a) => a.label === '販売再開'))).status, 200, '再開');
+  eq((await products())[0].active, true, '再開の保存');
+  // readonly：読むだけ（追加・操作・保存が出ない。古い画面の操作は 403）
+  const ro = await screen('hp.shop', S, P.readonly);
+  const roList = block(ro.json, 'list', (b) => b.id === 'products');
+  assert(!roList.add && !roList.items[0].actions && !block(ro.json, 'form', (b) => b.id === 'shipping').submit, 'readonly に、変える操作が出ている');
+  eq((await press(stop, { who: P.readonly })).status, 403, 'readonly の停止');
+  assert(!block((await screen('hp.product', { ...S, id: pid }, P.readonly)).json, 'form').submit, 'readonly に保存が出ている');
+  // ほかの会社：見えない・変えられない
+  eq((await screen('hp.shop', S, P.other)).status, 404, 'ほかの会社');
+  eq((await press(stop, { who: P.other })).status, 404, 'ほかの会社の停止');
+  // 削除
+  const del = stopped.actions.find((a) => a.label === '削除');
+  assert(del.confirm?.title === '商品を削除しますか？', '削除の確かめ');
+  eq((await press(del)).status, 200, '削除');
+  eq((await products()).length, 0, '消えていない');
+  eq((await screen('hp.product', { ...S, id: pid })).status, 404, '消した商品');
+});
+
+await check('注文管理：一覧（札・しぼり込み）・1 件（商品・購入者・配送先）・発送済と完了・返金は管理者だけ', async () => {
+  const S = { site: site.id };
+  const mkOrder = async (o) => (await svc('/hp_orders', { method: 'POST', body: JSON.stringify({ site_id: site.id, ...o }) }))[0];
+  const o1 = await mkOrder({ customer_name: '田中 実', customer_email: 'minoru@example.com', customer_phone: '090-2222-3333', amount: 3100, status: 'paid',
+    items: [{ name: 'コーヒー豆 200g', variant: '中挽き', quantity: 2, unit: 1500 }, { name: 'ドリップバッグ', quantity: 1, unit: 100 }],
+    shipping: { name: '田中 実', postal_code: '150-0001', state: '東京都', city: '渋谷区', line1: '神宮前 1-2-3', line2: '101' } });
+  const o2 = await mkOrder({ customer_name: '完了の人', amount: 800, status: 'completed', items: [{ name: 'ドリップバッグ', quantity: 8, unit: 100 }], created_at: new Date(Date.now() - 86400_000).toISOString() });
+  await svc('/hp_orders', { method: 'POST', body: JSON.stringify({ site_id: otherSite.id, customer_name: '別の会社の注文', amount: 999, status: 'paid', items: [] }) });
+  const r = await screen('hp.orders', S);
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  const list = block(r.json, 'list');
+  eq(list.items.length, 2, '注文の数');
+  eq(list.items[0].id, o1.id, '新しい順');
+  eq(list.items[0].title, 'コーヒー豆 200g（中挽き） × 2 ほか1点', '題');
+  eq(list.items[0].meta, '¥3,100', '金額');
+  eq(list.items[0].badge.text, '入金済', '札');
+  eq(list.items[0].unread, true, '対応が必要のしるし');
+  eq(block(r.json, 'stats').items[0].value, '1', '対応が必要の数');
+  assert(!JSON.stringify(r.json).includes('別の会社'), 'ほかの会社の注文が出ている');
+  eq(block((await screen('hp.orders', { ...S, status: 'todo' })).json, 'list').items.length, 1, '対応が必要のしぼり込み');
+  eq(block((await screen('hp.orders', { ...S, status: 'done' })).json, 'list').items[0].id, o2.id, '完了のしぼり込み');
+  // 1 件
+  const d = await screen('hp.order', { ...S, id: o1.id });
+  eq(d.status, 200, `1 件 ${d.text.slice(0, 200)}`);
+  const kvs = blocksOf(d.json, 'kv');
+  eq(kvs[0].rows[0].value, '入金済', '状態');
+  const lines = block(d.json, 'list', (b) => b.id === 'items').items;
+  eq(lines[0].title, 'コーヒー豆 200g（中挽き） × 2', '商品の行');
+  eq(lines[0].meta, '¥3,000', '商品の小計');
+  assert(!lines[0].open && !lines[0].press, '商品の行は押せない');
+  const buyer = kvs[1].rows;
+  eq(buyer.find((x) => x.label === 'メール').kind, 'email', 'メールの種類');
+  eq(buyer.find((x) => x.label === '電話').kind, 'tel', '電話の種類');
+  assert(buyer.find((x) => x.label === '配送先').value.includes('〒150-0001 東京都 渋谷区 神宮前 1-2-3 101'), '配送先');
+  assert(block(d.json, 'copy').text.includes('田中 実\n〒150-0001'), 'コピー用の配送先');
+  // 権限：readonly は操作なし、member は状態だけ、admin は返金も
+  assert(blocksOf((await screen('hp.order', { ...S, id: o1.id }, P.readonly)).json, 'buttons').length === 0, 'readonly に操作が出ている');
+  const m = await screen('hp.order', { ...S, id: o1.id }, P.member);
+  assert(actionOf(m.json, '発送済にする') && !actionOf(m.json, '全額返金'), 'member の操作');
+  const refund = actionOf(d.json, '全額返金');
+  eq(refund.confirm.title, '全額返金しますか？', '返金の確かめ');
+  eq((await press(refund, { who: P.member })).status, 403, 'member の返金');
+  // 状態：入金済 → 発送済 → 完了（戻せない）
+  eq((await press(actionOf(m.json, '発送済にする'), { who: P.member })).status, 200, '発送済にする');
+  eq((await svc(`/hp_orders?id=eq.${o1.id}&select=status`))[0].status, 'shipped', '発送済の保存');
+  const shipped = await screen('hp.order', { ...S, id: o1.id });
+  assert(!actionOf(shipped.json, '発送済にする') && actionOf(shipped.json, '完了にする'), '発送済のあとの操作');
+  eq((await press(actionOf(m.json, '発送済にする'))).status, 409, '古い画面からの、もう一度の発送済');
+  eq((await press(actionOf(shipped.json, '完了にする'))).status, 200, '完了にする');
+  const doneSc = await screen('hp.order', { ...S, id: o1.id });
+  assert(!actionOf(doneSc.json, '完了にする') && actionOf(doneSc.json, '全額返金'), '完了のあとの操作');
+  // ほかの会社・ほかのサイトの注文は見えない
+  eq((await screen('hp.order', { ...S, id: o1.id }, P.other)).status, 404, 'ほかの会社');
+  eq((await screen('hp.order', { site: second.id, id: o1.id })).status, 404, 'ほかのサイトの注文');
+  // 決済の記録が無い注文の返金は、断りの文が返る（お金は動かない）
+  const noPay = await press(actionOf(doneSc.json, '全額返金'));
+  assert(noPay.status >= 400 && /[ぁ-ん]/.test(noPay.json?.error_description ?? ''), `返金の断り ${noPay.status} ${noPay.text.slice(0, 200)}`);
+});
+
+await check('ポイントカード：カード設定・発行（QR コードはそのときだけ）・スタンプ・達成・さがす', async () => {
+  const S = { site: second.id };
+  const r = await screen('hp.loyalty', S);
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  assert(blocksOf(r.json, 'note').some((b) => b.text.includes('カード設定')), '初めの知らせが無い');
+  const config = block(r.json, 'form', (b) => b.id === 'config');
+  eq(config.fields.find((f) => f.key === 'maxStamps').value, 10, '初めの必要スタンプ数');
+  const bad = await press(config.submit, { values: { cardName: 'さくらカード', maxStamps: 99, reward: 'コーヒー 1 杯' } });
+  assert(bad.status === 400 && bad.json.fields?.maxStamps, `必要スタンプ数の断り ${bad.text.slice(0, 200)}`);
+  eq((await press(config.submit, { values: { cardName: 'さくらカード', maxStamps: 3, reward: 'コーヒー 1 杯' } })).status, 200, '設定の保存');
+  const cfg = (await svc(`/sites?id=eq.${second.id}&select=settings_json`))[0].settings_json.loyalty_config;
+  eq(cfg.maxStamps, 3, '保存した必要スタンプ数'); eq(cfg.cardName, 'さくらカード', '保存したカード名');
+  // 発行
+  const add = block(r.json, 'list', (b) => b.id === 'cards').add;
+  eq(add.input.length, 2, '発行で聞く項目');
+  const noName = await press(add, { values: { customerName: '' } });
+  assert(noName.status === 400 && noName.json.fields?.customerName, `名前の断り ${noName.text.slice(0, 200)}`);
+  const issued = await press(add, { who: P.member, values: { customerName: '山田 太郎', customerPhone: '090-1111-2222' } });
+  eq(issued.status, 200, `発行 ${issued.text.slice(0, 200)}`);
+  eq(issued.json.screen.screen, 'hp.loyalty.card', '発行のあとの画面');
+  const qr = block(issued.json.screen, 'qr');
+  assert(/\/laruHP\/loyalty\/card\/[0-9a-f-]{36}\?token=/.test(qr.text), `QR の中身 ${qr.text.slice(0, 80)}`);
+  eq(block(issued.json.screen, 'copy').text, qr.text, 'コピーの URL');
+  await press(add, { values: { customerName: '佐々木 次郎' } });
+  // 一覧・さがす
+  const l = block((await screen('hp.loyalty', S)).json, 'list', (b) => b.id === 'cards');
+  eq(l.items.length, 2, 'カードの数');
+  const card = l.items.find((x) => x.title === '山田 太郎');
+  eq(card.meta, '0/3', 'スタンプの数');
+  assert(card.press?.confirm?.text.includes('0/3枚 → 1/3枚'), `押す前の確かめ ${card.press?.confirm?.text}`);
+  eq(block((await screen('hp.loyalty', { ...S, q: '090-1111' })).json, 'list', (b) => b.id === 'cards').items.length, 1, '電話でさがす');
+  eq(block((await screen('hp.loyalty', { ...S, q: 'いない人' })).json, 'list', (b) => b.id === 'cards').items.length, 0, '見つからない');
+  // 公開のカード（お客様が QR で開く）が読める
+  const pub = await fetch(qr.text.replace(/^https?:\/\/[^/]+/, API).replace('/laruHP/loyalty/card/', '/api/loyalty?cardId=').replace('?token=', '&token='));
+  eq(pub.status, 200, 'お客様のカード');
+  eq((await pub.json()).card.card_name, 'さくらカード', 'カード名');
+  // スタンプ：3 つで達成
+  const s1 = await press(card.press, { who: P.member });
+  eq(s1.status, 200, `スタンプ ${s1.text.slice(0, 200)}`);
+  assert(s1.json.message.includes('1/3'), `1 つめの知らせ ${s1.json.message}`);
+  await press(card.press);
+  const s3 = await press(card.press);
+  assert(s3.json.message.includes('特典が付与されました') && s3.json.message.includes('コーヒー 1 杯'), `達成の知らせ ${s3.json.message}`);
+  const full = block((await screen('hp.loyalty', S)).json, 'list', (b) => b.id === 'cards').items.find((x) => x.title === '山田 太郎');
+  eq(full.badge.text, '達成', '達成の札');
+  assert(!full.press, '達成したカードに、スタンプが出ている');
+  eq((await press(card.press)).status, 409, '達成したカードへのスタンプ');
+  // readonly：読むだけ。ほかの会社・ほかのサイトのカードには押せない
+  const ro = await screen('hp.loyalty', S, P.readonly);
+  const roList = block(ro.json, 'list', (b) => b.id === 'cards');
+  assert(!roList.add && roList.items.every((x) => !x.press) && !block(ro.json, 'form', (b) => b.id === 'config').submit, 'readonly に、変える操作が出ている');
+  const other = l.items.find((x) => x.title === '佐々木 次郎');
+  eq((await press(other.press, { who: P.readonly })).status, 403, 'readonly のスタンプ');
+  eq((await press(other.press, { who: P.other })).status, 404, 'ほかの会社のスタンプ');
+  eq((await api(`/api/app/do/loyalty.stamp?site=${site.id}&id=${other.id}`, { who: P.admin, method: 'PATCH', body: {} })).status, 404, 'ほかのサイトのカードへのスタンプ');
 });
 
 await check('サイトの複製・削除（管理者）', async () => {
