@@ -97,7 +97,7 @@ test('鍵が無ければ送らない（どちらも false）。形の違う鍵�
   assert.equal(fcmConfig({ FCM_SERVICE_ACCOUNT_JSON: '{"project_id":"x"}' }), null);
   assert.equal(apnsConfig({ ...apnsEnv(), APNS_HOST: 'https://evil.example' })?.origin, 'https://api.push.apple.com');
   assert.equal(apnsConfig({ ...apnsEnv(), APNS_ENV: 'development' })?.origin, 'https://api.sandbox.push.apple.com');
-  assert.equal(apnsConfig(apnsEnv())?.topic, 'jp.laruvisona.laruhp');
+  assert.equal(apnsConfig(apnsEnv())?.topic, 'jp.laruvisona.laru');
   const f = fcmConfig({ ...fcmEnv(), FCM_API_BASE: 'https://evil.example', FCM_TOKEN_URL: 'https://evil.example/token' });
   assert.ok(f && f.api === 'https://fcm.googleapis.com' && f.tokenUrl === 'https://oauth2.googleapis.com/token');
 });
@@ -111,7 +111,7 @@ test('APNs：HTTP/2 で /3/device/<トークン> へ、ES256 の認証トーク�
     assert.equal(await send({ token: 'good-ios-2', platform: 'ios' }, PAYLOAD), 'sent');
     const [a, b] = m.seen;
     assert.equal(a.path, '/3/device/good-ios-1');
-    assert.equal(a.headers['apns-topic'], 'jp.laruvisona.laruhp');
+    assert.equal(a.headers['apns-topic'], 'jp.laruvisona.laru');
     assert.equal(a.headers['apns-push-type'], 'alert');
     const jwt = String(a.headers.authorization).replace(/^bearer /, '');
     const j = jwtOk(jwt, ec.publicKey, 'ES256');
