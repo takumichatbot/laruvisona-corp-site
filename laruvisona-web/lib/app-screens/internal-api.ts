@@ -52,6 +52,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/newsletter/campaigns', () => import('@/app/api/newsletter/campaigns/route')],
   ['/api/newsletter/send', () => import('@/app/api/newsletter/send/route')],
   ['/api/newsletter/settings', () => import('@/app/api/newsletter/settings/route')],
+  ['/api/newsletter/subscribe', () => import('@/app/api/newsletter/subscribe/route')],
   ['/api/newsletter/[siteId]/subscribers', () => import('@/app/api/newsletter/[siteId]/subscribers/route')],
   ['/api/heatmap', () => import('@/app/api/heatmap/route')],
   ['/api/search-console/data', () => import('@/app/api/search-console/data/route')],

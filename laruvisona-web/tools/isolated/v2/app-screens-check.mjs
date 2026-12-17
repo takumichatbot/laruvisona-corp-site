@@ -605,11 +605,10 @@ await check('ショップ：URL・入金先・配送先の設定・商品の追�
   const made = await press(form.submit, { who: P.member, values: { name: 'コーヒー豆 200g', description: '深煎り', price: 1500, stock: 12, category: '商品', variantLabel: '挽き方',
     variants: [{ name: '豆のまま', priceDelta: 0, stock: 5 }, { name: '中挽き', priceDelta: 100, stock: null }] } });
   eq(made.status, 200, `追加 ${made.text.slice(0, 200)}`);
-  eq(made.json.open.screen, 'hp.product', '追加のあとの行き先（その商品の編集）');
+  eq(made.json.back, true, '追加のあとは、一覧へ戻る');
   const first = await products();
   eq(first.length, 1, '商品の数');
   const pid = first[0].id;
-  eq(made.json.open.params.id, pid, '追加のあとの行き先の商品');
   eq(first[0].variants.length, 2, '選択肢の数');
   eq(first[0].active, true, '販売中');
   // 一覧
@@ -776,6 +775,158 @@ await check('ポイントカード：カード設定・発行（QR コードは�
   eq((await press(other.press, { who: P.readonly })).status, 403, 'readonly のスタンプ');
   eq((await press(other.press, { who: P.other })).status, 404, 'ほかの会社のスタンプ');
   eq((await api(`/api/app/do/loyalty.stamp?site=${site.id}&id=${other.id}`, { who: P.admin, method: 'PATCH', body: {} })).status, 404, 'ほかのサイトのカードへのスタンプ');
+});
+
+await check('CRM：今月の数字・段階ごとの一覧・段階を進める（成約は確かめてから）。1 件は、問い合わせの画面で開く', async () => {
+  const S = { site: site.id };
+  const fresh = await mkContact({ name: 'CRM の人', email: 'crm@example.com', message: '見積もりをお願いします。' });
+  const r = await screen('hp.crm', S);
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  const stats = block(r.json, 'stats').items;
+  eq(stats[0].label, '今月の問い合わせ', '数字の名前');
+  assert(/^\d+件$/.test(stats[0].value) && /%$/.test(stats[2].value), `数字 ${JSON.stringify(stats.map((x) => x.value))}`);
+  const tabs = block(r.json, 'tabs');
+  eq(tabs.key, 'stage', '切り替えの鍵');
+  assert(tabs.options.map((o) => o.label.replace(/（\d+）/, '')).join('/') === '未対応/対応中/成約', `段階 ${JSON.stringify(tabs.options)}`);
+  const rows = block(r.json, 'list').items;
+  assert(rows.length >= 1 && rows.every((x) => x.open.screen === 'hp.contact'), '行の行き先');
+  const target = rows.find((x) => x.id === fresh.id);
+  assert(target, '新しい問い合わせが、未対応に出ない');
+  assert(target.actions.map((a) => a.label).join('/') === '対応中にする/成約にする', `行の操作 ${target.actions.map((a) => a.label)}`);
+  eq(target.actions[1].confirm.title, '成約にしますか？', '成約の確かめ');
+  eq((await press(target.actions[1], { who: P.readonly })).status, 403, 'readonly は進められない');
+  eq((await press(target.actions[1], { who: P.member })).status, 200, '成約にする');
+  eq((await svc(`/contacts?id=eq.${target.id}&select=crm_status`))[0].crm_status, 'done', '保存');
+  const won = await screen('hp.crm', { ...S, stage: 'done' });
+  assert(block(won.json, 'list').items.some((x) => x.id === target.id), '成約の一覧に出ない');
+  assert(!block((await screen('hp.crm', S, P.readonly)).json, 'list').items.some((x) => x.actions), 'readonly に操作が出ている');
+  eq((await screen('hp.crm', S, P.other)).status, 404, 'ほかの会社');
+  eq((await api(`/api/app/do/crm.move?site=${site.id}&id=${otherContact.id}&to=done`, { who: P.admin, method: 'POST', body: {} })).status, 404, 'ほかの会社の問い合わせ');
+});
+
+await check('メール：登録者（有効・解除済み・さがす・解除）・送信履歴と結果・一時停止と再開・送信は管理者だけ（確かめ付き）', async () => {
+  const pub = await mk(CO, P.admin.uid, 'メールのサイト');
+  const S = { site: pub.id };
+  const days = (n) => new Date(Date.now() - n * 86400_000).toISOString();
+  const mkSub = async (o) => (await svc('/newsletter_subscribers', { method: 'POST', body: JSON.stringify({ site_id: pub.id, ...o }) }))[0];
+  const s1 = await mkSub({ email: 'aki@example.com', name: '秋山', subscribed_at: days(3) });
+  await mkSub({ email: 'haru@example.com', name: null, subscribed_at: days(45) });
+  await mkSub({ email: 'fuyu@example.com', name: '冬木', subscribed_at: days(200) });
+  await mkSub({ email: 'gone@example.com', name: '解除の人', subscribed_at: days(100), unsubscribed_at: days(10) });
+  const camp = (await svc('/newsletter_campaigns', { method: 'POST', body: JSON.stringify({ site_id: pub.id, request_id: crypto.randomUUID(), variant: 'A', subject: '12 月のお知らせ', sent_count: 40, failed_count: 10, open_count: 20, click_count: 4 }) }))[0];
+  // 送信・履歴
+  const r = await screen('hp.newsletter', S);
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  eq(block(r.json, 'stats').items[0].value, '3', '有効な登録者');
+  eq(block(r.json, 'stats').items[1].value, '1', '解除済み');
+  const hist = block(r.json, 'list', (b) => b.id === 'campaigns').items;
+  eq(hist[0].title, '12 月のお知らせ', '履歴の題');
+  eq(hist[0].meta, '開封 50%', '開封率');
+  assert(hist[0].sub.includes('40件に送信・失敗 10件'), `履歴の小さな文 ${hist[0].sub}`);
+  const result = await screen('hp.newsletter.campaign', { ...S, id: camp.id });
+  eq(result.status, 200, '送信の結果');
+  assert(block(result.json, 'stats').items.map((x) => `${x.label}${x.value}`).join(' ') === '開封率50% クリック率10% 到達率80%', `率 ${JSON.stringify(block(result.json, 'stats').items)}`);
+  eq(actionOf(r.json, 'メールを書く').open.screen, 'hp.newsletter.compose', '書く入口');
+  assert(!actionOf((await screen('hp.newsletter', S, P.member)).json, 'メールを書く'), 'member に「メールを書く」が出ている');
+  // 登録者
+  const subs = await screen('hp.newsletter', { ...S, view: 'subs' });
+  const list = block(subs.json, 'list', (b) => b.id === 'subs');
+  eq(list.items.length, 3, '有効だけ');
+  eq(list.filters[0].options.map((o) => o.label).join('/'), '有効 (3)/解除済み (1)/全て (4)', 'しぼり込みの数');
+  eq(block((await screen('hp.newsletter', { ...S, view: 'subs', state: 'all', q: '解除' })).json, 'list', (b) => b.id === 'subs').items[0].badge.text, '解除済み', 'さがす');
+  assert(!list.add, '非公開のサイトには、登録者の追加を出さない（公開の受付の口を使うため）');
+  const off = list.items.find((x) => x.title === 'aki@example.com').actions[0];
+  eq((await press(off, { who: P.readonly })).status, 403, 'readonly の解除');
+  eq((await press(off, { who: P.member })).status, 200, '解除');
+  assert((await svc(`/newsletter_subscribers?id=eq.${s1.id}&select=unsubscribed_at`))[0].unsubscribed_at, '解除の保存');
+  // 書く：セグメントの数・確かめ・送信のしるし
+  const c = await screen('hp.newsletter.compose', S);
+  const form = block(c.json, 'form');
+  eq(form.fields.find((f) => f.key === 'segment').options.map((o) => o.label).join('/'), '全員（2件）/新規（30日以内）（0件）/中期（30〜90日）（1件）/ベテラン（90日以上）（1件）', 'セグメントの数');
+  eq(form.submit.confirm.ok, '送信を確定する', '送る前の確かめ');
+  assert(/[?&]rid=[0-9a-f-]{36}/.test(form.submit.path), '送信のしるしが無い');
+  eq(form.fields.find((f) => f.key === 'subjectB').show_if.key, 'ab', '件名 B は、A/B のときだけ');
+  assert(!block((await screen('hp.newsletter.compose', S, P.member)).json, 'form').submit, 'member に送信が出ている');
+  const noSubject = await press(form.submit, { values: { segment: 'all', subject: '', body: '本文' } });
+  assert(noSubject.status === 400 && noSubject.json.fields?.subject, `件名の断り ${noSubject.text.slice(0, 200)}`);
+  const noB = await press(form.submit, { values: { segment: 'all', subject: 'A', ab: true, body: '本文' } });
+  assert(noB.status === 400 && noB.json.fields?.subjectB, `件名 B の断り ${noB.text.slice(0, 200)}`);
+  eq((await press(form.submit, { who: P.member, values: { segment: 'all', subject: 'A', body: '本文' } })).status, 403, 'member の送信');
+  // 対象が 0 人のセグメント：送らずに、そう知らせて戻る
+  const none = await press(form.submit, { values: { segment: 'new', subject: 'お知らせ', body: '本文' } });
+  if (none.status === 200) { assert(none.json.message.includes('0件') && none.json.back === true, `0 人の知らせ ${none.text.slice(0, 200)}`); }
+  else assert(none.status === 503 && /[ぁ-ん]/.test(none.json.error_description), `メールの設定が無い環境の断り ${none.text.slice(0, 200)}`);
+  // 一時停止 → 書けない → 再開
+  eq((await press(actionOf(r.json, '配信を一時停止する'), { who: P.member })).status, 200, '一時停止');
+  const paused = await screen('hp.newsletter', S);
+  const resume = blocksOf(paused.json, 'note').find((b) => b.text.includes('一時停止中'))?.action;
+  assert(resume?.label === '配信を再開する' && !actionOf(paused.json, 'メールを書く'), '一時停止中の画面');
+  assert(!block((await screen('hp.newsletter.compose', S)).json, 'form').submit, '一時停止中に送信が出ている');
+  eq((await press(resume)).status, 200, '再開');
+  assert(actionOf((await screen('hp.newsletter', S)).json, 'メールを書く'), '再開のあと');
+  eq((await screen('hp.newsletter', S, P.other)).status, 404, 'ほかの会社');
+  await api(`/api/app/do/site.delete?site=${pub.id}`, { who: P.admin, method: 'DELETE', body: {} });
+});
+
+await check('シーケンス：作成（初めの 3 通）→ 有効 → 顧客を登録 → 保存 → 停止 → 削除。会員管理：一覧・さがす・削除は管理者だけ', async () => {
+  const S = { site: site.id };
+  const r = await screen('hp.sequences', S);
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  const add = block(r.json, 'list', (b) => b.id === 'sequences').add;
+  eq(add.open.params.id, 'new', '作成の入口');
+  const form = block((await screen('hp.sequence', { ...S, id: 'new' })).json, 'form');
+  const steps = form.fields.find((f) => f.key === 'steps');
+  eq(steps.value.length, 3, '初めのメール 3 通');
+  eq(steps.value[1].delay, 24, '2 通目の間隔');
+  const noName = await press(form.submit, { values: { name: '', trigger: 'manual', steps: steps.value } });
+  assert(noName.status === 400 && noName.json.fields?.name, `名前の断り ${noName.text.slice(0, 200)}`);
+  const badStep = await press(form.submit, { values: { name: 'x', trigger: 'manual', steps: [{ delay: 0, subject: '', body: 'b' }] } });
+  assert(badStep.status === 400 && /メール1の件名/.test(badStep.json.fields?.steps ?? ''), `件名の断り ${badStep.text.slice(0, 200)}`);
+  // 1 通目に時間が入っていても、即時にする
+  const made = await press(form.submit, { who: P.member, values: { name: '問い合わせフォロー', trigger: 'manual', steps: [{ delay: 5, subject: 'ありがとうございます', body: '{{name}}様' }, { delay: 48, subject: 'その後いかがですか', body: '本文' }] } });
+  eq(made.status, 200, `作成 ${made.text.slice(0, 200)}`);
+  const id = made.json.open.params.id;
+  const row = (await svc(`/hp_sequences?id=eq.${id}&select=name,trigger,steps,active`))[0];
+  eq(row.steps[0].delay, 0, '1 通目は即時'); eq(row.steps[1].delay, 48, '2 通目'); eq(row.active, false, '作ったときは停止中');
+  // 有効にする → 顧客を登録
+  const d = await screen('hp.sequence', { ...S, id });
+  assert(blocksOf(d.json, 'note').some((b) => b.text === '有効にすると顧客を選べます。') && !actionOf(d.json, 'この配信へ顧客を登録'), '停止中の画面');
+  eq((await press(actionOf(d.json, '有効にする'))).status, 200, '有効にする');
+  const on = await screen('hp.sequence', { ...S, id });
+  const enroll = actionOf(on.json, 'この配信へ顧客を登録');
+  assert(enroll?.input?.[0]?.options?.some((o) => o.value === c1.id), '登録できる顧客に、問い合わせの人が出ない');
+  eq((await press(enroll, { values: { contact: c1.id } })).status, 200, '登録');
+  const twice = await press(enroll, { values: { contact: c1.id } });
+  assert(twice.status === 400 && twice.json.fields?.contact === 'この顧客は登録済みです', `2 度目の登録 ${twice.text.slice(0, 200)}`);
+  eq((await press(enroll, { values: { contact: otherContact.id } })).status, 400, 'ほかの会社の問い合わせの人');
+  const listed = block((await screen('hp.sequences', S)).json, 'list', (b) => b.id === 'sequences').items[0];
+  assert(listed.badge.text === '有効' && listed.sub.includes('手動で登録') && listed.sub.includes('即時 → 48時間後') && listed.sub.includes('登録中 1人'), `一覧の行 ${JSON.stringify(listed)}`);
+  // 保存・停止・削除
+  const ef = block(on.json, 'form');
+  eq((await press(ef.submit, { values: { name: '問い合わせフォロー（改）', trigger: 'contact_form', steps: [{ delay: 0, subject: '件名', body: '本文' }] } })).status, 200, '保存');
+  eq((await svc(`/hp_sequences?id=eq.${id}&select=name,trigger`))[0].trigger, 'contact_form', '保存した開始トリガー');
+  eq((await press(actionOf(on.json, '停止する'), { who: P.readonly })).status, 403, 'readonly の停止');
+  eq((await press(actionOf(on.json, '停止する'))).status, 200, '停止');
+  assert(!block((await screen('hp.sequence', { ...S, id }, P.readonly)).json, 'form').submit, 'readonly に保存が出ている');
+  eq((await screen('hp.sequence', { ...S, id }, P.other)).status, 404, 'ほかの会社');
+  eq((await press(actionOf(on.json, '削除'))).status, 200, '削除');
+  eq((await screen('hp.sequence', { ...S, id })).status, 404, '消したシーケンス');
+
+  // 会員管理
+  const mkMember = async (o) => (await svc('/hp_members', { method: 'POST', body: JSON.stringify({ site_id: site.id, password_hash: 'x', ...o }) }))[0];
+  const m1 = await mkMember({ email: 'kaiin1@example.com', name: '会員 一郎', plan: 'paid' });
+  await mkMember({ email: 'kaiin2@example.com', name: null });
+  const ms = await screen('hp.members', S);
+  eq(ms.status, 200, `会員 ${ms.text.slice(0, 200)}`);
+  eq(block(ms.json, 'stats').items.map((x) => x.value).join('/'), '2/1', '会員数・有料会員');
+  const mrow = block(ms.json, 'list').items.find((x) => x.title === 'kaiin1@example.com');
+  eq(mrow.badge.text, '有料', '札');
+  eq(block((await screen('hp.members', { ...S, q: 'kaiin2' })).json, 'list').items.length, 1, 'さがす');
+  assert(!block((await screen('hp.members', S, P.member)).json, 'list').items[0].actions, 'member に削除が出ている');
+  eq((await press(mrow.actions[0], { who: P.member })).status, 403, 'member の削除');
+  eq((await press(mrow.actions[0])).status, 200, '削除');
+  eq((await svc(`/hp_members?id=eq.${m1.id}&select=id`)).length, 0, '消えていない');
+  eq((await screen('hp.members', S, P.other)).status, 404, 'ほかの会社');
 });
 
 await check('サイトの複製・削除（管理者）', async () => {

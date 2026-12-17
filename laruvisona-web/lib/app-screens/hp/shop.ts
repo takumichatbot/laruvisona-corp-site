@@ -435,9 +435,8 @@ const ops: Module['ops'] = {
       const b = productBody(e, null);
       const r = await e.api('POST', '/api/products', { siteId: site.id, ...b.product, ...(b.image ? { image: b.image } : {}) });
       if (!r.ok) refuseProduct(r, '商品の追加に失敗しました');
-      // 追加のあとは、その商品の編集へ（同じ画面のまま読み直す。戻ると、ショップの一覧）
-      const id = r.data?.product?.id;
-      return { message: '商品を追加しました', ...(typeof id === 'string' && PRODUCT_ID.test(id) ? { open: toScreen('hp.product', { site: site.id, id }) } : {}) };
+      // 追加のあとは、ショップの一覧へ戻る（続けて、次の商品を足せる）
+      return { message: '商品を追加しました', back: true };
     },
   },
   'shop.update': {

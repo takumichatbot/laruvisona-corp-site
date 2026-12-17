@@ -34,6 +34,12 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
       { id: 'orders', title: '注文管理', sub: '注文の一覧・発送済と完了への変更・返金', screen: 'hp.orders' },
       { id: 'loyalty', title: 'ポイントカード', sub: 'スタンプカードの発行・スタンプを押す', screen: 'hp.loyalty' },
     ] },
+    { title: '顧客', rows: [
+      { id: 'crm', title: 'CRM', sub: '未対応・対応中・成約の段階・今月の成約率・フォローアップ', screen: 'hp.crm' },
+      { id: 'newsletter', title: 'メール', sub: '登録者への一斉送信・開封率・配信の停止', screen: 'hp.newsletter' },
+      { id: 'sequences', title: 'シーケンス', sub: '問い合わせ・予約のあとに、自動で送るメール', screen: 'hp.sequences' },
+      { id: 'members', title: '会員管理', sub: '会員限定ページの会員', screen: 'hp.members' },
+    ] },
     { title: 'サイト', rows: [
       { id: 'publish', title: '公開', sub: site.published ? '公開の準備・公開し直す・非公開にする' : '公開の準備・公開する', screen: 'hp.publish' },
       { id: 'site', title: 'サイトの設定', sub: '名前・URL・問い合わせの届け先・アクセス解析の測定 ID', screen: 'hp.site' },

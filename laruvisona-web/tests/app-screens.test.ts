@@ -703,3 +703,86 @@ test('注文管理：札・しぼり込み・次の状態だけを出す・返�
   assert.equal((await failOf(hpRegistry.run('loyalty.stamp', 'PATCH', op({ ...b.env, params: { site: SITE, id: C2 } })))).status, 404, 'このサイトに無いカード');
   assert.deepEqual(Object.keys((await failOf(hpRegistry.run('loyalty.configure', 'POST', op(b.env, { cardName: 'x', maxStamps: 0, reward: 'y' })))).extra.fields ?? {}), ['maxStamps']);
 });
+
+test('顧客：CRM の数字と段階・メールの送信（しるし・A/B・戻る）・シーケンスの 1 通目は即時・会員の削除は管理者だけ', async () => {
+  const RID = '99999999-9999-4999-8999-999999999999';
+  const M1 = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  const subs = [
+    { id: C1, email: 'a@example.com', name: '秋山', subscribed_at: '2026-12-10T00:00:00Z', unsubscribed_at: null },
+    { id: C2, email: 'b@example.com', name: null, subscribed_at: '2026-06-01T00:00:00Z', unsubscribed_at: null },
+    { id: M1, email: 'c@example.com', name: null, subscribed_at: '2026-06-01T00:00:00Z', unsubscribed_at: '2026-07-01T00:00:00Z' },
+  ];
+  const seq = { id: 'seq_1', name: 'フォロー', trigger: 'manual', steps: [{ delay: 0, subject: 's', body: 'b' }], active: true, enrolledCount: 2, sentCount: 0, lastSentAt: null, createdAt: '2026-12-01T00:00:00Z' };
+  const answer = (c: Call) => {
+    if (c.method === 'GET' && c.path.includes('/subscribers')) return ok({ subscribers: subs });
+    if (c.method === 'GET' && c.path.startsWith('/api/newsletter/campaigns')) return ok({ campaigns: [] });
+    if (c.method === 'GET' && c.path.startsWith('/api/newsletter/settings')) return ok({ paused: false });
+    if (c.method === 'GET' && c.path.startsWith('/api/sequences')) return ok({ sequences: [seq] });
+    if (c.method === 'GET' && c.path.startsWith('/api/hp/members/manage')) return ok({ members: [{ id: M1, email: 'm@example.com', name: '会員', plan: 'paid', status: 'active', created_at: '2026-12-01T00:00:00Z' }] });
+    if (c.method === 'POST' && c.path === '/api/newsletter/send') return ok({ ok: true, sent: 3, failed: 1, groups: { A: 2, B: 1 } });
+    if (c.method === 'POST' && c.path === '/api/sequences/enroll') return no(409, { error: 'この顧客は登録済みです' });
+    if (c.method !== 'GET') return ok({ ok: true, sequence: { id: 'seq_2' } });
+    return undefined;
+  };
+  // CRM：今月（12 月）の 2 件・成約 0・期限の来たフォロー 1 件。段階は 未対応／対応中／成約
+  const crm = await hpRegistry.screen('hp.crm', envOf('admin', answer, { site: SITE }).env);
+  assert.deepEqual(block(crm, 'stats')?.items.map((x) => [x.label, x.value]), [['今月の問い合わせ', '2件'], ['今月の成約', '0件'], ['成約率', '0%'], ['フォローアップ', '1件']]);
+  assert.deepEqual(block(crm, 'tabs')?.options.map((o) => o.label), ['未対応（1）', '対応中（1）', '成約（0）']);
+  const row = block(crm, 'list')?.items[0];
+  assert.deepEqual([row?.id, row?.open], [C1, { screen: 'hp.contact', params: { site: SITE, id: C1 } }]);
+  assert.deepEqual(row?.actions?.map((a) => a.label), ['対応中にする', '成約にする']);
+  assert.equal(block(await hpRegistry.screen('hp.crm', envOf('admin', answer, { site: SITE, stage: 'in_progress' }).env), 'list')?.items[0].badge?.text, '期限超過');
+  assert.equal(block(await hpRegistry.screen('hp.crm', envOf('readonly', answer, { site: SITE }).env), 'list')?.items[0].actions, undefined);
+  const mv = envOf('member', answer, { site: SITE, id: C1, to: 'done' });
+  assert.match((await hpRegistry.run('crm.move', 'POST', op(mv.env))).message ?? '', /山田 花子 を「成約」にしました/);
+  assert.deepEqual(mv.calls.find((c) => c.method === 'PATCH')?.body, { id: C1, crm_status: 'done' });
+  assert.equal((await failOf(hpRegistry.run('crm.move', 'POST', op({ ...mv.env, params: { site: SITE, id: C1, to: 'lost' } })))).status, 400, '失注は、問い合わせの画面で');
+
+  // メール：書く画面（セグメントの数・確かめ・しるし）。送信は、API の形で渡して、前の画面へ戻る
+  const compose = await hpRegistry.screen('hp.newsletter.compose', envOf('admin', answer, { site: SITE }).env);
+  const form = block(compose, 'form');
+  assert.deepEqual((form?.fields[0] as { options: Array<{ label: string }> }).options.map((o) => o.label), ['全員（2件）', '新規（30日以内）（1件）', '中期（30〜90日）（0件）', 'ベテラン（90日以上）（1件）']);
+  assert.match(form?.submit?.path ?? '', /^\/api\/app\/do\/newsletter\.send\?site=[0-9a-f-]+&rid=[0-9a-f-]{36}$/);
+  assert.equal(typeof form?.submit?.confirm === 'object' && form.submit.confirm.title, '送信内容の確認');
+  assert.equal(block(await hpRegistry.screen('hp.newsletter.compose', envOf('member', answer, { site: SITE }).env), 'form')?.submit, undefined);
+  const s = envOf('admin', answer, { site: SITE, rid: RID });
+  const sent = await hpRegistry.run('newsletter.send', 'POST', op(s.env, { segment: 'veteran', subject: ' 件名A ', ab: true, subjectB: '件名B', body: '本文\n2 行目' }));
+  assert.deepEqual(s.calls.find((c) => c.method === 'POST')?.body, { siteId: SITE, requestId: RID, subject: '件名A', body: '本文\n2 行目', segment: 'veteran', subjectB: '件名B' });
+  assert.deepEqual([sent.message, sent.back, sent.open], ['3件に送信しました（A 2件・B 1件）・1件は送れませんでした', true, undefined]);
+  await hpRegistry.run('newsletter.send', 'POST', op(s.env, { segment: 'all', subject: 'x', ab: false, subjectB: '使わない', body: 'y' }));
+  assert.equal((s.calls.at(-1)?.body as { subjectB?: string }).subjectB, undefined, 'A/B でなければ、件名 B は送らない');
+  const fields = async (v: Record<string, unknown>, params = { site: SITE, rid: RID }) => (await failOf(hpRegistry.run('newsletter.send', 'POST', op({ ...s.env, params }, v)))).extra.fields ?? {};
+  assert.deepEqual(Object.keys(await fields({ subject: '', body: 'y' })), ['subject']);
+  assert.deepEqual(Object.keys(await fields({ subject: 'x', body: ' ' })), ['body']);
+  assert.deepEqual(Object.keys(await fields({ subject: 'x', body: 'y', segment: 'vip' })), ['segment']);
+  assert.deepEqual(Object.keys(await fields({ subject: 'x', body: 'y', ab: true })), ['subjectB']);
+  assert.equal((await failOf(hpRegistry.run('newsletter.send', 'POST', op({ ...s.env, params: { site: SITE } }, { subject: 'x', body: 'y' })))).status, 400, 'しるしの無い送信は断る');
+  // 登録者：解除は、その人のメールで API へ。解除済みは、もう呼ばない
+  const u = envOf('member', answer, { site: SITE, id: C1 });
+  await hpRegistry.run('newsletter.unsubscribe', 'DELETE', op(u.env));
+  assert.deepEqual([u.calls.at(-1)?.path, u.calls.at(-1)?.body], [`/api/newsletter/${SITE}/subscribers`, { email: 'a@example.com' }]);
+  const u2 = envOf('member', answer, { site: SITE, id: M1 });
+  assert.match((await hpRegistry.run('newsletter.unsubscribe', 'DELETE', op(u2.env))).message ?? '', /解除済み/);
+  assert.equal(u2.calls.some((c) => c.method === 'DELETE'), false);
+
+  // シーケンス：1 通目は即時に直す。登録済みは、項目の断りにする。知らせ（有効なのに 1 通も出ていない）
+  const q = envOf('admin', answer, { site: SITE, id: 'seq_1' });
+  const detail = await hpRegistry.screen('hp.sequence', q.env);
+  assert.ok(detail.blocks.some((b) => b.type === 'note' && /まだ1通も送信されていません/.test(b.text)));
+  assert.deepEqual(allActions(detail).map((a) => a.label), ['停止する', 'この配信へ顧客を登録', '削除']);
+  await hpRegistry.run('sequences.update', 'PATCH', op(q.env, { name: 'フォロー', trigger: 'booking', steps: [{ delay: 12, subject: 'a', body: 'b' }, { delay: 24, subject: 'c', body: 'd' }] }));
+  assert.deepEqual(q.calls.find((c) => c.method === 'PATCH')?.body, { name: 'フォロー', trigger: 'booking', steps: [{ delay: 0, subject: 'a', body: 'b' }, { delay: 24, subject: 'c', body: 'd' }] });
+  assert.deepEqual((await failOf(hpRegistry.run('sequences.enroll', 'POST', op(q.env, { contact: C1 })))).extra.fields, { contact: 'この顧客は登録済みです' });
+  assert.deepEqual(Object.keys((await failOf(hpRegistry.run('sequences.update', 'PATCH', op(q.env, { name: 'x', trigger: 'manual', steps: [{ subject: 'a', body: 'b' }, { subject: 'c', body: 'd' }] })))).extra.fields ?? {}), ['steps'], '2 通目の間隔が無い');
+  const created = await hpRegistry.run('sequences.create', 'POST', op(q.env, { name: '新しい', trigger: 'manual', steps: [{ subject: 'a', body: 'b' }] }));
+  assert.deepEqual(created.open, { screen: 'hp.sequence', params: { site: SITE, id: 'seq_2' } });
+  // プラン：シーケンスの無いプランには、作る入口を出さない
+  const free = await hpRegistry.screen('hp.sequences', envOf('admin', answer, { site: SITE }, { plan: 'hp', subscription_status: 'active' }).env);
+  assert.equal(block(free, 'list')?.add, undefined);
+  assert.ok(free.blocks.some((b) => b.type === 'note' && /Lite 以上のプラン/.test(b.text)));
+
+  // 会員：削除は管理者だけ
+  const members = await hpRegistry.screen('hp.members', envOf('admin', answer, { site: SITE }).env);
+  assert.deepEqual(block(members, 'list')?.items.map((r) => [r.title, r.badge?.text, r.actions?.map((a) => a.label)]), [['m@example.com', '有料', ['削除する']]]);
+  assert.equal(block(await hpRegistry.screen('hp.members', envOf('member', answer, { site: SITE }).env), 'list')?.items[0].actions, undefined);
+});

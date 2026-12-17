@@ -69,7 +69,8 @@ export type Block = BlockBase & (
   | { type: 'note'; tone?: 'info' | 'warn' | 'ok'; text: string; action?: Action }
   | { type: 'stats'; items: Array<{ label: string; value: string; hint?: string }> }
   | { type: 'kv'; rows: Array<{ label: string; value: string; kind?: KvKind }> }
-  | { type: 'form'; id: string; help?: string; fields: Field[]; submit?: { label?: string; method: Method; path: string } }
+  /** submit.confirm：送る前の確かめ（一斉に送る、など。入力の確かめを通ってから、小さな画面で聞く） */
+  | { type: 'form'; id: string; help?: string; fields: Field[]; submit?: { label?: string; method: Method; path: string; confirm?: Action['confirm'] } }
   | { type: 'list'; id: string; items: Row[]; next?: string | null; counts?: Record<string, number>; filters?: Filter[];
       search?: { key: string; placeholder?: string; value?: string }; empty?: string; add?: Action; bulk?: Action[] }
   | { type: 'text'; text: string }
@@ -93,8 +94,8 @@ export type Screen = { screen: string; title: string; sub?: string; blocks: Bloc
 export type MenuItem = { screen: string; title: string; sub?: string; badge?: number; locked?: { reason: string } };
 export type MenuGroup = { title?: string; items: MenuItem[] };
 export type Menu = { services: Array<{ service: 'hp'; groups: MenuGroup[] }> };
-/** 保存・実行の答え */
-export type Done = { message?: string; screen?: Screen; open?: Ref };
+/** 保存・実行の答え。back：終わったら、前の画面へ戻る（送信・追加のあとに、一覧へ戻るとき。戻った画面は読み直す） */
+export type Done = { message?: string; screen?: Screen; open?: Ref; back?: boolean };
 
 /** 断り（項目ごとの文も）。投げると、口が JSON の答えにする */
 export type FailStatus = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 503;

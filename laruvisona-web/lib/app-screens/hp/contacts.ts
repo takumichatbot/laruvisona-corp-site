@@ -10,7 +10,7 @@ import {
 } from '../wire';
 import { siteIdOf } from './common';
 
-type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
+export type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
 export type Contact = {
   id: string; site_id: string; name: string | null; email: string | null; phone: string | null; message: string | null;
   type: string | null; read: boolean | null; created_at: string | null;
@@ -46,9 +46,9 @@ const EXTRA_VALUE: Record<string, string> = {
 /** 画面に出さない控え（番号・CRM の画面の内部の値） */
 const EXTRA_HIDDEN = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at']);
 
-const statusOf = (c: Contact): CrmStatus => (c.crm_status && c.crm_status in STATUS_LABEL ? c.crm_status : 'new');
+export const statusOf = (c: Contact): CrmStatus => (c.crm_status && c.crm_status in STATUS_LABEL ? c.crm_status : 'new');
 const typeLabel = (c: Contact) => (c.type === 'booking' ? '予約' : '問い合わせ');
-const overdue = (c: Contact, now: Date) => !!c.crm_followup_at && new Date(c.crm_followup_at).getTime() <= now.getTime() && statusOf(c) !== 'done' && statusOf(c) !== 'lost';
+export const overdue = (c: Contact, now: Date) => !!c.crm_followup_at && new Date(c.crm_followup_at).getTime() <= now.getTime() && statusOf(c) !== 'done' && statusOf(c) !== 'lost';
 
 /** 通知メールが届いていないときの知らせ（Web の画面と同じ文） */
 export function deliveryWarning(extra: Record<string, unknown> | null | undefined): string {
@@ -64,7 +64,7 @@ export function deliveryWarning(extra: Record<string, unknown> | null | undefine
     : 'この問い合わせの通知メールを送れませんでした。この画面には残っているので、ここから返信してください。';
 }
 
-async function contactsOf(e: Env, site: string): Promise<Contact[]> {
+export async function contactsOf(e: Env, site: string): Promise<Contact[]> {
   const d = need(await e.api('GET', `/api/contacts?siteId=${encodeURIComponent(site)}&limit=1000`), '問い合わせを読み込めませんでした。');
   return Array.isArray(d.contacts) ? d.contacts as Contact[] : [];
 }
