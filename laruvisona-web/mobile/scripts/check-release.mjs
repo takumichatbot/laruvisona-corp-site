@@ -30,6 +30,7 @@ must(/<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/.test(plist), 'iOS �
 // 決済の口座の登録から、アプリへ戻る口（jp.laruvisona.laru://payments/return）。2026-12-17
 must(/<key>CFBundleURLSchemes<\/key>\s*<array>\s*<string>jp\.laruvisona\.laru<\/string>/.test(plist), 'iOS の Info.plist に URL スキーム jp.laruvisona.laru がない（決済の登録から戻れない）');
 must(/<data android:scheme="jp\.laruvisona\.laru" android:host="payments" android:path="\/return" \/>/.test(mainManifest), 'Android の AndroidManifest.xml に jp.laruvisona.laru://payments/return の口がない');
+must(/<data android:scheme="jp\.laruvisona\.laru" android:host="browser" android:path="\/return" \/>/.test(mainManifest), 'Android の AndroidManifest.xml に jp.laruvisona.laru://browser/return の口がない（Google の連携から戻れない）');
 const pbx = read('ios/App/App.xcodeproj/project.pbxproj');
 const rel = pbx.slice(pbx.indexOf('/* Release */ = {', pbx.indexOf('504EC3181FED79650016851F')), pbx.indexOf('name = Release;', pbx.indexOf('504EC3181FED79650016851F /* Release */ = {')));
 must(/INFOPLIST_FILE = App\/Info\.plist;/.test(rel), 'iOS の Release 構成が App/Info.plist を使っていない');
