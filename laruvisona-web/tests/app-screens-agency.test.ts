@@ -41,9 +41,9 @@ test('一覧：数字・クライアント名が先・公開の状態と並べ�
   assert.deepEqual((sc.blocks[0] as Extract<Block, { type: 'stats' }>).items.map((i) => [i.label, i.value]), [['クライアント', '2'], ['公開中', '1'], ['累計の訪問', '420'], ['問い合わせ', '6']]);
   const list = sc.blocks.find((b) => b.type === 'list') as Extract<Block, { type: 'list' }>;
   assert.deepEqual(list.items.map((r) => [r.title, r.badge?.text]), [['山田商店', '公開中'], ['サイト2', '下書き']]);
-  assert.equal(list.items[0].sub, 'サイト1', 'クライアント名があれば、サイト名を下に');
-  assert.match(list.items[1].sub ?? '', /\/hp\/s2$/, 'クライアント名が無ければ、公開の URL を下に');
-  assert.match(list.items[0].meta ?? '', /問い合わせ 5（未読 2）/);
+  assert.equal(list.items[0].sub, 'サイト1・訪問 120・問い合わせ 5（未読 2）', 'クライアント名があれば、サイト名と数字を下に');
+  assert.match(list.items[1].sub ?? '', /\/hp\/s2・訪問 300・問い合わせ 1$/, 'クライアント名が無ければ、公開の URL と数字を下に');
+  assert.equal(list.items[0].meta, '12/15', '右は最後に直した日だけ（短く）');
   assert.deepEqual(list.items[0].open, { screen: 'hp.agency.client', params: { site: S1 } });
   assert.deepEqual((sc.blocks.find((b) => b.type === 'buttons') as Extract<Block, { type: 'buttons' }>).items.map((a) => a.label), ['ブランドと管理画面のドメイン', '新しいクライアントのサイトを作る']);
 

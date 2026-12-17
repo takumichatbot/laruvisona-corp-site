@@ -9,7 +9,7 @@
 */
 import { appOrigin } from '@/lib/public-site-url';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
-import { count, doPath, isUuid, longDate, notFound, toScreen, vText, type Block, type Field, type Row, type Screen } from '../wire';
+import { count, doPath, isUuid, longDate, notFound, shortTime, toScreen, vText, type Block, type Field, type Row, type Screen } from '../wire';
 import { bareUrl, publicUrl } from './common';
 
 type Client = { name: string; email: string; phone: string; note: string };
@@ -66,11 +66,12 @@ async function agencyScreen(e: Env): Promise<Screen> {
   ] });
   const items: Row[] = shown.map((s) => {
     const url = publicUrl(s);
+    // 2 行目：サイト（クライアント名があるとき）か公開の URL と、数字。右の小さな字：最後に直した日（アプリの行の右は短い字だけ）
     return {
       id: s.id,
       title: s.client.name || s.name,
-      sub: s.client.name ? s.name : url ? bareUrl(url) : undefined,
-      meta: [`訪問 ${count(s.view_count)}`, `問い合わせ ${count(s.contacts.total)}${s.contacts.unread ? `（未読 ${count(s.contacts.unread)}）` : ''}`, `${longDate(s.updated_at)}に更新`].join('・'),
+      sub: [s.client.name ? s.name : url ? bareUrl(url) : null, `訪問 ${count(s.view_count)}`, `問い合わせ ${count(s.contacts.total)}${s.contacts.unread ? `（未読 ${count(s.contacts.unread)}）` : ''}`].filter(Boolean).join('・'),
+      meta: shortTime(s.updated_at).split(' ')[0],
       badge: { text: s.published ? '公開中' : '下書き', tone: s.published ? 'soft' : 'line' },
       ...(s.contacts.unread ? { unread: true } : {}),
       open: toScreen('hp.agency.client', { site: s.id }),
