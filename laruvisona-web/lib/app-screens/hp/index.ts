@@ -6,11 +6,12 @@ import { bookingModule } from './booking';
 import { contactsModule } from './contacts';
 import { customersModule } from './customers';
 import { domainModule } from './domain';
+import { editorModule } from './editor';
 import { growthModule } from './growth';
 import { seoModule } from './seo';
 import { settingsModule } from './settings';
 import { shopModule } from './shop';
 import { siteModule } from './site';
 
-export const hpModules = [siteModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule];
+export const hpModules = [siteModule, editorModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule];
 export const hpRegistry = createRegistry(hpModules);

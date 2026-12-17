@@ -361,3 +361,28 @@ export function orderForGoal(blocks: Block[], goal: IntakeAnswers['goal']): Bloc
   };
   return sortSections(blocks, weight);
 }
+
+/** 節を足したときの初めの中身（Web の制作スタジオとアプリで同じ。2026-12-17 にスタジオの画面から移した） */
+export function defaultBlockData(type: string): Record<string, unknown> {
+  const base: Record<string, Record<string, unknown>> = {
+    hero: { heading: '', subheading: '', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#ffffff', textColor: '#111111' },
+    heading: { text: '見出し', subtext: '', align: 'center' },
+    paragraph: { text: '', align: 'left' },
+    image: { src: '', alt: '', height: 320 },
+    gallery: { heading: '写真', images: [], columns: '2' },
+    'price-table': { heading: 'メニューと料金', subtext: '', plans: [] },
+    team: { heading: '担当する人', items: [] },
+    faq: { heading: 'よくある質問', items: [] },
+    hours: { heading: '営業時間', schedule: [], note: '' },
+    booking: { mode: 'simple', heading: 'ご予約', subtext: '', serviceTypes: [], timeSlots: ['10:00', '11:00', '13:00'], buttonText: 'この内容で予約を申し込む', buttonColor: '#2563eb', bgColor: '#f8fafc', stickyCta: true, stickyCtaText: 'ご予約へ' },
+    contact: { heading: 'お問い合わせ', subtext: '', fields: ['name', 'email', 'phone', 'message'], buttonText: '送信する', buttonColor: '#2563eb', bgColor: '#ffffff' },
+    'two-col': { col1Title: '', col1Text: '', col2Title: '', col2Text: '' },
+    map: { heading: '地図', embedUrl: '', height: 320 },
+    cta: { heading: '', subtext: '', buttonText: '', buttonLink: '#contact', bgColor: '#111827' },
+    tabs: { heading: '', items: [] },
+    services: {heading:'商品・サービス',items:[]},
+    testimonials: {heading:'お客様の声',items:[]},
+    'three-col': {col1Title:'',col1Text:'',col2Title:'',col2Text:'',col3Title:'',col3Text:''},
+  };
+  return base[type] ?? {};
+}

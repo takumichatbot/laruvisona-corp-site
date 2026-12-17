@@ -23,10 +23,10 @@ import { canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft'
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
 import { StudioIntake, StudioMood } from '@/components/studio/StudioStart';
 import {
-  DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, type SiteDesign,
+  DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, SITE_FONTS, type SiteDesign,
 } from '@/lib/site-design';
 import {
-  BLOCK_DEFS, INDUSTRY_CHOICES, blockLabel,
+  BLOCK_DEFS, INDUSTRY_CHOICES, blockLabel, defaultBlockData,
   type FieldDef, type IntakeAnswers,
 } from '@/lib/studio-schema';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
@@ -109,14 +109,6 @@ type SaveState =
   | { kind: 'saving' }
   | { kind: 'failed'; message: string };
 
-const FONTS = [
-  { value: 'noto', label: 'すっきり（ゴシック）' },
-  { value: 'mincho', label: '落ち着き（明朝）' },
-  { value: 'rounded', label: 'やわらかい（丸ゴシック）' },
-  { value: 'zen', label: 'はっきり（太めのゴシック）' },
-  { value: 'biz', label: '読みやすさ優先' },
-  { value: 'kaisei', label: '和の趣き' },
-];
 
 /** 見た目の設定を、公開HTMLが受け取る形にそろえる */
 function toExportSettings(s: StudioSettings) {
@@ -1387,7 +1379,7 @@ function StudioInner() {
           <BlockList blocks={blocks} selectedId={selectedId} onChange={updateBlocks} onSelect={id=>{setCraftTab('content');setSelectedId(id);setPanel('block');setMobileTool('settings');}} />
           <AddBlock onAdd={type => {
             const id = `b-${Math.random().toString(36).slice(2, 9)}`;
-            updateBlocks([...blocks, { id, type: type as Block['type'], data: defaultDataFor(type) }]);
+            updateBlocks([...blocks, { id, type: type as Block['type'], data: defaultBlockData(type) }]);
             setSelectedId(id);
             setPanel('block');
             setMobileTool('settings');
@@ -1548,31 +1540,6 @@ function AddBlock({ onAdd }: { onAdd: (type: string) => void }) {
   );
 }
 
-function defaultDataFor(type: string): Record<string, unknown> {
-  const base: Record<string, Record<string, unknown>> = {
-    hero: { heading: '', subheading: '', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#ffffff', textColor: '#111111' },
-    heading: { text: '見出し', subtext: '', align: 'center' },
-    paragraph: { text: '', align: 'left' },
-    image: { src: '', alt: '', height: 320 },
-    gallery: { heading: '写真', images: [], columns: '2' },
-    'price-table': { heading: 'メニューと料金', subtext: '', plans: [] },
-    team: { heading: '担当する人', items: [] },
-    faq: { heading: 'よくある質問', items: [] },
-    hours: { heading: '営業時間', schedule: [], note: '' },
-    booking: { mode: 'simple', heading: 'ご予約', subtext: '', serviceTypes: [], timeSlots: ['10:00', '11:00', '13:00'], buttonText: 'この内容で予約を申し込む', buttonColor: '#2563eb', bgColor: '#f8fafc', stickyCta: true, stickyCtaText: 'ご予約へ' },
-    contact: { heading: 'お問い合わせ', subtext: '', fields: ['name', 'email', 'phone', 'message'], buttonText: '送信する', buttonColor: '#2563eb', bgColor: '#ffffff' },
-    'two-col': { col1Title: '', col1Text: '', col2Title: '', col2Text: '' },
-    map: { heading: '地図', embedUrl: '', height: 320 },
-    cta: { heading: '', subtext: '', buttonText: '', buttonLink: '#contact', bgColor: '#111827' },
-    tabs: { heading: '', items: [] },
-    services: {heading:'商品・サービス',items:[]},
-    testimonials: {heading:'お客様の声',items:[]},
-    'three-col': {col1Title:'',col1Text:'',col2Title:'',col2Text:'',col3Title:'',col3Text:''},
-  };
-  return base[type] ?? {};
-}
-
-
 /** 色・文字・余白・形。「サイト全体の設定」を使っている作品にだけ出す */
 function DesignFields({ d, setDesign }: { d: SiteDesign; setDesign: (patch: Partial<SiteDesign>) => void }) {
   const swatch = (key: keyof SiteDesign, label: string, hint?: string) => (
@@ -1720,7 +1687,7 @@ function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo }: {
       <Row label="書体">
         <select className={inputCls} value={site.settings.fontFamily}
           onChange={e => setSite(prev => ({ ...prev, settings: { ...prev.settings, fontFamily: e.target.value } }))}>
-          {FONTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+          {SITE_FONTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
         </select>
       </Row>
 

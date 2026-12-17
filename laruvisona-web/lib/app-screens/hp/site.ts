@@ -90,6 +90,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   const blocks: Block[] = [];
   const actions: Action[] = [
     { label: '編集する', style: 'primary', open: { native: 'hp.editor', id: site.id } },
+    { label: 'ページとデザイン', open: toScreen('hp.edit', { site: site.id }) },
     { label: 'プレビュー', open: { native: 'hp.preview', id: site.id } },
     ...(site.published && url ? [{ label: 'サイトを見る', open: { url } } satisfies Action] : []),
   ];

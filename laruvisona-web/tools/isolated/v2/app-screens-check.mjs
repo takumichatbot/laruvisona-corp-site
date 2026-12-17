@@ -1116,5 +1116,45 @@ await check('サイトの複製・削除（管理者）', async () => {
   eq((await svc(`/sites?id=eq.${copyId}&select=id`)).length, 0, '消えていない');
 });
 
+await check('ページとデザイン（2026-12-17）：ページを足す・節を足して直す（繰り返しの項目）・並べ替え・消す・デザイン（見本）。閲覧のみは直せない・ほかの会社のサイトは開けない', async () => {
+  const sc = (await screen('hp.edit', { site: second.id })).json;
+  const pages = block(sc, 'list', (b) => b.id === 'pages');
+  assert(pages?.items?.length >= 1, `ページの一覧 ${JSON.stringify(sc).slice(0, 200)}`);
+  const added = await press(pages.add, { values: { name: 'メニュー', path: `menu-${RUN}` } });
+  eq(added.status, 200, `ページを足す ${added.text.slice(0, 200)}`);
+  const sc2 = (await screen('hp.edit', { site: second.id })).json;
+  const menu = block(sc2, 'list', (b) => b.id === 'pages').items.find((r) => r.title === 'メニュー');
+  assert(menu, '足したページが無い');
+  const pg = (await screen('hp.edit.page', menu.open.params)).json;
+  const blocksList = block(pg, 'list', (b) => b.id === 'blocks');
+  const addFaq = await press(blocksList.add, { values: { type: 'faq' } });
+  eq(addFaq.status, 200, `節を足す ${addFaq.text.slice(0, 200)}`);
+  eq(addFaq.json.open?.screen, 'hp.edit.block', '足した節の画面へ');
+  const bl = (await screen('hp.edit.block', addFaq.json.open.params)).json;
+  const form = block(bl, 'form');
+  const saved = await press(form.submit, { values: { heading: 'よくある質問', items: [{ q: '駐車場は？', a: '2 台あります' }] } });
+  eq(saved.status, 200, `節の保存 ${saved.text.slice(0, 200)}`);
+  const row = (await svc(`/sites?id=eq.${second.id}&select=blocks_json`))[0].blocks_json;
+  const menuPage = row.pages.find((p) => p.name === 'メニュー');
+  eq(JSON.stringify(menuPage.blocks.map((b) => b.type)), JSON.stringify(['heading', 'faq']), '節の並び');
+  eq(JSON.stringify(menuPage.blocks[1].data.items.map((x) => [x.q, x.a])), JSON.stringify([['駐車場は？', '2 台あります']]), '繰り返しの項目');
+  // 閲覧のみ：画面は読むだけ・保存は 403
+  eq((await press(form.submit, { who: P.readonly, values: { heading: 'x' } })).status, 403, '閲覧のみの保存');
+  // 上へ・消す
+  const bl2 = (await screen('hp.edit.block', addFaq.json.open.params)).json;
+  eq((await press(actionOf(bl2, '上へ'))).status, 200, '上へ');
+  const order = (await svc(`/sites?id=eq.${second.id}&select=blocks_json`))[0].blocks_json.pages.find((p) => p.name === 'メニュー').blocks.map((b) => b.type);
+  eq(JSON.stringify(order), JSON.stringify(['faq', 'heading']), '上へのあとの並び');
+  eq((await press(actionOf((await screen('hp.edit.block', addFaq.json.open.params)).json, 'この節を消す'))).status, 200, '節を消す');
+  // デザイン（見本）
+  const ds = (await screen('hp.edit.design', { site: second.id })).json;
+  const dz = await press(block(ds, 'form').submit, { values: { preset: 'calm' } });
+  eq(dz.status, 200, `デザインの保存 ${dz.text.slice(0, 200)}`);
+  eq((await svc(`/sites?id=eq.${second.id}&select=settings_json`))[0].settings_json.designPreset, 'calm', '見本の保存');
+  // ページを消す・ほかの会社のサイト
+  eq((await press(actionOf((await screen('hp.edit.page', menu.open.params)).json, 'このページを消す'))).status, 200, 'ページを消す');
+  eq((await screen('hp.edit', { site: otherSite.id })).status, 404, 'ほかの会社のサイト');
+});
+
 console.log(`\n${okCount} 件 OK${failures.length ? `／${failures.length} 件 NG：\n  ${failures.join('\n  ')}` : ''}`);
 process.exit(failures.length ? 1 : 0);

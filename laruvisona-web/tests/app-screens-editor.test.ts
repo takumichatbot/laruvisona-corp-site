@@ -1,0 +1,219 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { ApiResult, InternalApi } from '../lib/app-screens/internal-api.ts';
+import type { Env, OpEnv } from '../lib/app-screens/registry.ts';
+import { AppFail, type Block, type Field, type Screen } from '../lib/app-screens/wire.ts';
+import { hpRegistry } from '../lib/app-screens/hp/index.ts';
+import { editorInternals, editorModule } from '../lib/app-screens/hp/editor.ts';
+import { DESIGN_PRESETS } from '../lib/site-design.ts';
+import { STUDIO_PALETTES } from '../lib/studio-palettes.ts';
+import type { HpContext } from '../lib/hp-account/context.ts';
+
+// アプリの「ページとデザイン」（lib/app-screens/hp/editor.ts）。2026-12-17
+// Web の制作スタジオと同じ項目（BLOCK_DEFS）で、ページ・節・デザイン・AI の文案をアプリから直す
+
+const SITE = '11111111-1111-4111-8111-111111111111';
+const NOW = new Date('2026-12-17T03:00:00Z');
+type Call = { method: string; path: string; body?: unknown };
+const ok = (data: unknown): ApiResult => ({ status: 200, ok: true, data });
+const no = (status: number, data: unknown = {}): ApiResult => ({ status, ok: false, data });
+function fakeDb() {
+  const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: { plan: 'hp-bot-seo', subscription_status: 'active' }, error: null }) };
+  return { from: () => q };
+}
+const ctxOf = (perm: 'admin' | 'member' | 'readonly'): HpContext => ({
+  mode: 'larubot', user: { id: 'u1', email: 'owner@example.com' },
+  scope: { mode: 'larubot', userId: 'u1', cid: 'cmp_a', perm },
+  db: fakeDb() as never, service: () => fakeDb() as never,
+});
+
+const faq = { id: 'b-faq', type: 'faq', data: { heading: 'よくある質問', items: [{ q: '駐車場は？', a: 'あります', extra: 'keep' }, { q: '予約は？', a: '電話で' }] } };
+const gallery = { id: 'b-gal', type: 'gallery', data: { heading: '写真', images: ['https://img.example/a.webp', '/uploads/b.jpg'], columns: '2' } };
+const hero = { id: 'b-hero', type: 'hero', data: { heading: 'ようこそ', subheading: '', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#ffffff', textColor: '#111111', secret: 'x' } };
+const v1Site = { id: SITE, name: 'さくら珈琲店', slug: 'sakura', published: true, blocks_json: [hero, faq, gallery], settings_json: {}, seo_json: {} };
+
+function envOf(perm: 'admin' | 'member' | 'readonly', site: Record<string, unknown>, params: Record<string, string>, answer: (c: Call) => ApiResult | undefined = () => undefined) {
+  const calls: Call[] = [];
+  let current = structuredClone(site);
+  let version = 1;
+  const api: InternalApi = async (method, path, body) => {
+    const c = { method, path, body };
+    calls.push(c);
+    const a = answer(c);
+    if (a) return a;
+    if (method === 'GET' && path === `/api/sites/${SITE}`) return ok({ site: current, content_version: `v-${version}` });
+    if (method === 'PUT' && path === `/api/sites/${SITE}`) {
+      // 保存したら、次に読むときは保存した中身（本物の API と同じ）
+      const b = body as { blocks_json?: unknown; settings_json_patch?: Record<string, unknown> };
+      current = { ...current, ...(b.blocks_json !== undefined ? { blocks_json: b.blocks_json } : {}), ...(b.settings_json_patch ? { settings_json: { ...(current.settings_json as object), ...b.settings_json_patch } } : {}) };
+      version++;
+      return ok({ site: current, content_version: `v-${version}` });
+    }
+    if (method === 'GET' && path === '/api/ai/section-proposal') return ok({ available: true });
+    return no(404, { error: 'Not found' });
+  };
+  const env: Env = { api, ctx: ctxOf(perm), params: { site: SITE, ...params }, now: NOW, ver: 2 };
+  return { env, calls };
+}
+const op = (env: Env, values: Record<string, unknown> = {}, body: Record<string, unknown> = {}): OpEnv => ({ ...env, values, ids: [], body });
+const run = (name: string, env: OpEnv) => hpRegistry.run(name, editorModule.ops![name].method, env);
+const screen = (name: string, env: Env) => hpRegistry.screen(name, env);
+const putBody = (calls: Call[]) => calls.find((c) => c.method === 'PUT')?.body as { blocks_json?: { v: number; pages: Array<{ id: string; name: string; path: string; blocks: Array<{ id: string; type: string; data: Record<string, unknown> }> }> }; expected_version?: string; settings_json_patch?: Record<string, unknown> };
+const fieldOf = (sc: Screen, key: string) => (sc.blocks.find((b) => b.type === 'form') as Extract<Block, { type: 'form' }> | undefined)?.fields.find((f) => f.key === key);
+const failOf = async (p: Promise<unknown>): Promise<AppFail> => { try { await p; } catch (e) { assert.ok(e instanceof AppFail, String(e)); return e; } throw new Error('断られなかった'); };
+
+test('ページの一覧：1 ページの古い形は「トップページ」1 枚。ページを足すと v2 の形で、読んだ版を付けて保存する', async () => {
+  const { env } = envOf('admin', v1Site, {});
+  const sc = await screen('hp.edit', env);
+  const pages = sc.blocks.find((b) => b.type === 'list' && b.id === 'pages') as Extract<Block, { type: 'list' }>;
+  assert.deepEqual(pages.items.map((r) => [r.id, r.title, r.sub]), [['page-main', 'トップページ', '/・節 3']]);
+  assert.equal(pages.add?.label, 'ページを足す');
+  const { env: e2, calls } = envOf('admin', v1Site, {});
+  const r = await run('edit.page.add', op(e2, { name: 'メニュー', path: 'Menu' }));
+  assert.match(String(r.message), /「メニュー」を足しました。公開中のサイトへ反映するには/);
+  const b = putBody(calls);
+  assert.equal(b.expected_version, 'v-1');
+  assert.equal(b.blocks_json?.v, 2);
+  assert.deepEqual(b.blocks_json?.pages.map((p) => [p.name, p.path, p.blocks.length]), [['トップページ', '/', 3], ['メニュー', '/menu', 1]]);
+  assert.equal(b.blocks_json?.pages[1].blocks[0].type, 'heading');
+  // 同じ URL・形の違う URL は、項目ごとに断る
+  const v2 = { ...v1Site, blocks_json: b.blocks_json };
+  assert.equal((await failOf(run('edit.page.add', op(envOf('admin', v2, {}).env, { name: '2', path: 'menu' })))).extra.fields?.path, 'この URL のページは、もうあります。');
+  assert.equal((await failOf(run('edit.page.add', op(envOf('admin', v2, {}).env, { name: '2', path: 'メニュー' })))).extra.fields?.path, '英数字とハイフンで入れてください（例：menu）。');
+});
+
+test('節の画面：スタジオの表の項目を、アプリの項目にする（文章・色・写真・選ぶもの・繰り返し・文字の並び）', async () => {
+  const { env } = envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' });
+  const sc = await screen('hp.edit.block', env);
+  assert.equal(sc.title, '最初の画面');
+  const t = fieldOf(sc, 'heading') as Extract<Field, { type: 'textarea' }>;
+  assert.deepEqual([t.type, t.value], ['textarea', 'ようこそ']);
+  assert.equal((fieldOf(sc, 'bgColor') as Extract<Field, { type: 'color' }>).value, '#ffffff');
+  const actions = (sc.blocks.find((b) => b.type === 'buttons') as Extract<Block, { type: 'buttons' }>).items.map((a) => a.label);
+  assert.deepEqual(actions, ['AI に文章の案を出してもらう', '下へ', '複製する', 'この節を消す']);
+  const f = await screen('hp.edit.block', envOf('admin', v1Site, { page: 'page-main', block: 'b-faq' }).env);
+  const items = fieldOf(f, 'items') as Extract<Field, { type: 'repeat' }>;
+  assert.equal(items.type, 'repeat');
+  assert.deepEqual(items.value, [{ id: 'i0', q: '駐車場は？', a: 'あります' }, { id: 'i1', q: '予約は？', a: '電話で' }]);
+  const g = await screen('hp.edit.block', envOf('admin', v1Site, { page: 'page-main', block: 'b-gal' }).env);
+  const images = fieldOf(g, 'images') as Extract<Field, { type: 'repeat' }>;
+  assert.deepEqual([images.fields[0].type, images.value], ['image', [{ id: 'i0', value: 'https://img.example/a.webp' }, { id: 'i1', value: '/uploads/b.jpg' }]]);
+  // 閲覧のみ：項目は読むだけ・押せるものは出さない
+  const ro = await screen('hp.edit.block', envOf('readonly', v1Site, { page: 'page-main', block: 'b-hero' }).env);
+  assert.equal(fieldOf(ro, 'heading')?.readonly, true);
+  assert.ok(!ro.blocks.some((b) => b.type === 'buttons'));
+  assert.ok(!(ro.blocks.find((b) => b.type === 'form') as Extract<Block, { type: 'form' }>).submit);
+});
+
+test('節の保存：表にある項目だけを直す（ほかの中身・繰り返しの 1 件の中の知らない項目は残す）。並べ替え・足した行・写真の形', async () => {
+  const { env, calls } = envOf('member', v1Site, { page: 'page-main', block: 'b-faq' });
+  await run('edit.block.save', op(env, { heading: 'ご質問', items: [{ id: 'i1', q: '予約は？', a: 'アプリから' }, { id: 'i0', q: '駐車場は？', a: '2台' }, { q: '新しい', a: '答え' }] }));
+  const saved = putBody(calls).blocks_json!.pages[0].blocks.find((b) => b.id === 'b-faq')!;
+  assert.deepEqual(saved.data, { heading: 'ご質問', items: [{ q: '予約は？', a: 'アプリから' }, { q: '駐車場は？', a: '2台', extra: 'keep' }, { q: '新しい', a: '答え' }] });
+  const { env: e2, calls: c2 } = envOf('admin', v1Site, { page: 'page-main', block: 'b-gal' });
+  await run('edit.block.save', op(e2, { images: [{ id: 'i1', value: '/uploads/b.jpg' }, { value: 'https://img.example/new.webp' }, { value: '' }] }));
+  assert.deepEqual(putBody(c2).blocks_json!.pages[0].blocks.find((b) => b.id === 'b-gal')!.data.images, ['/uploads/b.jpg', 'https://img.example/new.webp']);
+  const bad = await failOf(run('edit.block.save', op(envOf('admin', v1Site, { page: 'page-main', block: 'b-gal' }).env, { images: [{ value: 'javascript:alert(1)' }] })));
+  assert.equal(bad.extra.fields?.images, '写真を選び直してください。');
+  const color = await failOf(run('edit.block.save', op(envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' }).env, { bgColor: 'red' })));
+  assert.equal(color.extra.fields?.bgColor, '色を選び直してください。');
+  // 表に無い項目（secret）は、送っても変えない
+  const { env: e3, calls: c3 } = envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' });
+  await run('edit.block.save', op(e3, { heading: '新しい見出し', secret: 'changed' }));
+  assert.deepEqual(putBody(c3).blocks_json!.pages[0].blocks[0].data, { ...hero.data, heading: '新しい見出し' });
+  // 閲覧のみは断る
+  assert.equal((await failOf(run('edit.block.save', op(envOf('readonly', v1Site, { page: 'page-main', block: 'b-hero' }).env, { heading: 'x' })))).status, 403);
+});
+
+test('節：足す（スタジオと同じ初めの中身。足した節の画面へ）・並べ替え・複製・削除。ほかで変わっていれば 409', async () => {
+  const page = await screen('hp.edit.page', envOf('admin', v1Site, { page: 'page-main' }).env);
+  const add = (page.blocks.find((b) => b.type === 'list' && b.id === 'blocks') as Extract<Block, { type: 'list' }>).add!;
+  const pick = add.input![0] as { options: Array<{ value: string; label: string }> };
+  assert.equal(pick.options.find((o) => o.value === 'cta')?.label, 'ひと押し');
+  const { env, calls } = envOf('admin', v1Site, { page: 'page-main' });
+  const r = await run('edit.block.add', op(env, { type: 'cta' }));
+  const blocks = putBody(calls).blocks_json!.pages[0].blocks;
+  assert.equal(blocks.length, 4);
+  assert.deepEqual([blocks[3].type, blocks[3].data.buttonLink], ['cta', '#contact']);
+  assert.deepEqual(r.open, { screen: 'hp.edit.block', params: { site: SITE, page: 'page-main', block: blocks[3].id } });
+  assert.equal((await failOf(run('edit.block.add', op(envOf('admin', v1Site, { page: 'page-main' }).env, { type: 'evil' })))).extra.fields?.type, '足す節を選んでください。');
+  const { env: e2, calls: c2 } = envOf('admin', v1Site, { page: 'page-main', block: 'b-faq', dir: 'up' });
+  await run('edit.block.move', op(e2));
+  assert.deepEqual(putBody(c2).blocks_json!.pages[0].blocks.map((b) => b.id), ['b-faq', 'b-hero', 'b-gal']);
+  assert.equal((await failOf(run('edit.block.move', op(envOf('admin', v1Site, { page: 'page-main', block: 'b-hero', dir: 'up' }).env)))).status, 400);
+  const { env: e3, calls: c3 } = envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' });
+  const copied = await run('edit.block.copy', op(e3));
+  const after = putBody(c3).blocks_json!.pages[0].blocks;
+  assert.deepEqual([after.length, after[1].type, after[1].id !== 'b-hero', copied.back], [4, 'hero', true, true]);
+  const { env: e4, calls: c4 } = envOf('admin', v1Site, { page: 'page-main', block: 'b-gal' });
+  await run('edit.block.delete', op(e4));
+  assert.deepEqual(putBody(c4).blocks_json!.pages[0].blocks.map((b) => b.id), ['b-hero', 'b-faq']);
+  const conflict = await failOf(run('edit.block.delete', op(envOf('admin', v1Site, { page: 'page-main', block: 'b-gal' }, (c) => (c.method === 'PUT' ? no(409, { error: 'x', code: 'version_conflict' }) : undefined)).env)));
+  assert.deepEqual([conflict.status, conflict.extra.code], [409, 'version_conflict']);
+  assert.equal((await failOf(run('edit.block.delete', op(envOf('admin', v1Site, { page: 'page-main', block: 'nope' }).env)))).status, 404);
+});
+
+test('ページ：設定（名前・URL・このページの検索の題と説明）・最初のページの URL は / のまま・消す（最初のページは消せない）', async () => {
+  const v2 = { ...v1Site, blocks_json: { v: 2, keep: 1, pages: [{ id: 'p1', name: 'トップ', path: '/', blocks: [hero] }, { id: 'p2', name: '料金', path: '/price', blocks: [], seo: { title: '', description: '', keywords: 'k', ogTitle: '', ogDescription: '', ogImage: '' } }] } };
+  const { env, calls } = envOf('admin', v2, { page: 'p2' });
+  await run('edit.page.save', op(env, { name: '料金表', path: '/menu', seoTitle: '料金｜さくら', seoDescription: '料金の一覧です' }));
+  const b = putBody(calls).blocks_json as unknown as { keep: number; pages: Array<{ name: string; path: string; seo: Record<string, string> }> };
+  assert.equal(b.keep, 1, 'v2 のほかの項目は残す');
+  assert.deepEqual([b.pages[1].name, b.pages[1].path, b.pages[1].seo.title, b.pages[1].seo.keywords], ['料金表', '/menu', '料金｜さくら', 'k']);
+  const { env: e2, calls: c2 } = envOf('admin', v2, { page: 'p1' });
+  await run('edit.page.save', op(e2, { name: 'ホーム', path: '/x' }));
+  assert.equal((putBody(c2).blocks_json as unknown as { pages: Array<{ path: string }> }).pages[0].path, '/');
+  assert.equal((await failOf(run('edit.page.delete', op(envOf('admin', v2, { page: 'p1' }).env)))).status, 400);
+  const { env: e3, calls: c3 } = envOf('admin', v2, { page: 'p2' });
+  assert.equal((await run('edit.page.delete', op(e3))).back, true);
+  assert.equal((putBody(c3).blocks_json as unknown as { pages: unknown[] }).pages.length, 1);
+});
+
+test('デザイン：見本を選ぶと見本の見た目に・色の組み合わせ・項目ごと（形の違う値は断る）・変更なし', async () => {
+  const preset = DESIGN_PRESETS[0];
+  const { env, calls } = envOf('admin', v1Site, {});
+  const sc = await screen('hp.edit.design', env);
+  assert.ok(!fieldOf(sc, 'palette'), 'サイト全体の設定を使っていない作品には、色の組み合わせ・色の項目を出さない');
+  await run('edit.design.save', op(env, { preset: preset.id }));
+  const patch = putBody(calls).settings_json_patch!;
+  assert.deepEqual([patch.designPreset, patch.fontFamily, (patch.design as { accent: string }).accent], [preset.id, preset.fontFamily, preset.design.accent]);
+  const withDesign = { ...v1Site, settings_json: { design: { ...preset.design }, fontFamily: 'noto', heroLayout: 'center', animLevel: 'subtle' } };
+  const d2 = await screen('hp.edit.design', envOf('admin', withDesign, {}).env);
+  assert.equal((fieldOf(d2, 'accent') as Extract<Field, { type: 'color' }>).value, preset.design.accent);
+  const pal = STUDIO_PALETTES[1];
+  const { env: e3, calls: c3 } = envOf('admin', withDesign, {});
+  const r3 = await run('edit.design.save', op(e3, { palette: pal.name, accent: '#000000' }));
+  assert.match(String(r3.message), new RegExp(`色を「${pal.name}」にしました`));
+  assert.deepEqual([(putBody(c3).settings_json_patch!.design as { accent: string }).accent, putBody(c3).settings_json_patch!.accentColor], [pal.accent, pal.accent]);
+  const { env: e4, calls: c4 } = envOf('admin', withDesign, {});
+  await run('edit.design.save', op(e4, { accent: '#123456', radius: 20, buttonShape: 'pill', heroLayout: 'split' }));
+  const p4 = putBody(c4).settings_json_patch!;
+  assert.deepEqual([(p4.design as { accent: string; radius: number; buttonShape: string }).accent, (p4.design as { radius: number }).radius, (p4.design as { buttonShape: string }).buttonShape, p4.heroLayout], ['#123456', 20, 'pill', 'split']);
+  assert.equal((await failOf(run('edit.design.save', op(envOf('admin', withDesign, {}).env, { radius: 99 })))).extra.fields?.radius, '0〜32 の数で入れてください。');
+  assert.equal((await failOf(run('edit.design.save', op(envOf('admin', withDesign, {}).env, { accent: 'blue' })))).extra.fields?.accent, '色を選び直してください。');
+  assert.equal((await run('edit.design.save', op(envOf('admin', withDesign, {}).env, { heroLayout: 'center' }))).message, '変更はありません。');
+});
+
+test('AI の文章の案：見せるだけで保存しない。使うときは、案を出したときの文章と同じときだけ（変わっていれば 409）', async () => {
+  const proposal = { id: 'b-hero', type: 'hero', before: { heading: 'ようこそ' }, changes: { heading: 'ようこそ、さくら珈琲店へ' } };
+  const { env, calls } = envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' }, (c) => (c.method === 'POST' && c.path === '/api/ai/section-proposal' ? ok({ proposal, missing: ['駅からの道'] }) : undefined));
+  const r = await run('edit.ai', op(env, { prompt: '親しみやすく' }));
+  assert.ok(!calls.some((c) => c.method === 'PUT'), '案を出しただけでは保存しない');
+  const kv = r.screen!.blocks.find((b) => b.type === 'kv') as Extract<Block, { type: 'kv' }>;
+  assert.deepEqual([kv.title, kv.rows[0].value, kv.rows[1].value], ['主なコピー', 'ようこそ、さくら珈琲店へ', 'ようこそ']);
+  const adopt = (r.screen!.blocks.find((b) => b.type === 'buttons') as Extract<Block, { type: 'buttons' }>).items[0];
+  const { env: e2, calls: c2 } = envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' });
+  await run('edit.ai.adopt', op(e2, {}, adopt.body as Record<string, unknown>));
+  assert.equal(putBody(c2).blocks_json!.pages[0].blocks[0].data.heading, 'ようこそ、さくら珈琲店へ');
+  const changed = { ...v1Site, blocks_json: [{ ...hero, data: { ...hero.data, heading: '手で直した' } }, faq, gallery] };
+  assert.equal((await failOf(run('edit.ai.adopt', op(envOf('admin', changed, { page: 'page-main', block: 'b-hero' }).env, {}, adopt.body as Record<string, unknown>)))).status, 409);
+  assert.equal((await failOf(run('edit.ai', op(envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' }).env, {})))).extra.fields?.prompt, 'どう直したいか、か、使う情報を書いてください。');
+});
+
+test('中身の形：v2 のほかの項目は残す・数の項目の空は前の値・選ぶ項目の知らない値は断る', () => {
+  const { docOf, parseValue } = editorInternals;
+  const doc = docOf({ id: SITE, name: 'x', slug: null, industry: null, published: false, created_at: null, updated_at: null, view_count: null, custom_domain: null, settings_json: null, blocks_json: { v: 2, theme: 't', pages: [] } });
+  assert.deepEqual(doc.rest, { v: 2, theme: 't' });
+  assert.equal(parseValue({ key: 'h', label: '高さ', type: 'number', min: 120, max: 900 }, null, 'h', 320), 320);
+  assert.throws(() => parseValue({ key: 's', label: '寄せ', type: 'select', options: [{ value: 'left', label: '左' }] }, 'top', 's', 'left'), (e: unknown) => e instanceof AppFail && e.extra.fields?.s === '選び直してください。');
+});

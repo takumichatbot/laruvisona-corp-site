@@ -67,6 +67,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/ai/lead-score', () => import('@/app/api/ai/lead-score/route')],
   ['/api/ai/site-audit', () => import('@/app/api/ai/site-audit/route')],
   ['/api/ai/review-reply', () => import('@/app/api/ai/review-reply/route')],
+  ['/api/ai/section-proposal', () => import('@/app/api/ai/section-proposal/route')],
   ['/api/instagram', () => import('@/app/api/instagram/route')],
   ['/api/google/reviews', () => import('@/app/api/google/reviews/route')],
   ['/api/images/upload', () => import('@/app/api/images/upload/route')],

@@ -355,3 +355,13 @@ export const DESIGN_PRESETS: DesignPreset[] = [
 ];
 
 export const findPreset = (id: string) => DESIGN_PRESETS.find(p => p.id === id);
+
+/** 書体の選び方（Web の制作スタジオとアプリで同じ。2026-12-17 にスタジオの画面から移した） */
+export const SITE_FONTS = [
+  { value: 'noto', label: 'すっきり（ゴシック）' },
+  { value: 'mincho', label: '落ち着き（明朝）' },
+  { value: 'rounded', label: 'やわらかい（丸ゴシック）' },
+  { value: 'zen', label: 'はっきり（太めのゴシック）' },
+  { value: 'biz', label: '読みやすさ優先' },
+  { value: 'kaisei', label: '和の趣き' },
+];

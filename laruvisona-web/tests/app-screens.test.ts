@@ -159,7 +159,7 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   const sc = await hpRegistry.screen('hp.home', env);
   assert.equal(sc.title, 'さくら珈琲店');
   assert.match(sc.sub ?? '', /非公開/);
-  assert.deepEqual(sc.actions?.map((a) => a.label), ['編集する', 'プレビュー'], '非公開のサイトに「サイトを見る」は出さない');
+  assert.deepEqual(sc.actions?.map((a) => a.label), ['編集する', 'ページとデザイン', 'プレビュー'], '非公開のサイトに「サイトを見る」は出さない');
   assert.deepEqual(sc.actions?.[0].open, { native: 'hp.editor', id: SITE });
   const notes = sc.blocks.filter((b) => b.type === 'note');
   assert.equal(notes.length, 2, 'アドバイスは 2 つまで');
@@ -182,8 +182,8 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   // 公開中のサイト
   const pub = await hpRegistry.screen('hp.home', envOf('member', () => undefined, { site: SITE2 }).env);
   assert.equal(pub.sub, '公開中・shop.example.jp');
-  assert.deepEqual(pub.actions?.map((a) => a.label), ['編集する', 'プレビュー', 'サイトを見る']);
-  assert.deepEqual(pub.actions?.[2].open, { url: 'https://shop.example.jp' });
+  assert.deepEqual(pub.actions?.map((a) => a.label), ['編集する', 'ページとデザイン', 'プレビュー', 'サイトを見る']);
+  assert.deepEqual(pub.actions?.[3].open, { url: 'https://shop.example.jp' });
   assert.ok(!allActions(pub).some((a) => a.label === '新しいサイトを作る'), 'サイトを作るのは管理者だけ');
 });
 
