@@ -22,6 +22,7 @@ test('問い合わせ契約は値を整形し、余分な型を通さない', ()
   assert.deepEqual(parseContactSubmission(valid), {
     ...valid,
     email: 'user@example.com',
+    abVariant: null,   // A/B テストで見せた案（送られなければ null。2026-12-17）
   });
   assert.throws(() => parseContactSubmission({ ...valid, type: 'admin' }));
   assert.throws(() => parseContactSubmission({ ...valid, extraFields: { x: { nested: true } } }));

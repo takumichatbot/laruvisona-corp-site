@@ -34,6 +34,8 @@ function docOf(site: SiteRow): Doc {
   return { pages: [{ id: 'page-main', name: 'トップページ', path: '/', blocks: Array.isArray(raw) ? structuredClone(raw) as SiteBlock[] : [] } as Page], rest: {} };
 }
 const blocksOf = (p: Page): SiteBlock[] => (Array.isArray(p.blocks) ? p.blocks : []);
+/** A/B テストの B 案（lib/ab-test.ts と同じ印） */
+const isB = (b: SiteBlock) => (b?.data as Record<string, unknown> | undefined)?.abVariant === 'b';
 
 const CONFLICT = 'ほかの画面か端末で、このサイトが更新されています。画面を読み込み直してから、もう一度お試しください（この変更は保存していません）。';
 async function saveDoc(e: Env, site: SiteRow, version: string | null, doc: Doc): Promise<void> {
@@ -221,7 +223,7 @@ async function pageScreen(e: Env): Promise<Screen> {
     {
       type: 'list', id: 'blocks', title: '節（上から順に）', empty: 'まだ節がありません。「節を足す」から足してください。',
       items: list.map((b, i) => ({
-        id: b.id, title: blockLabel(b), sub: oneLine(blockSummary(b), 40) || undefined,
+        id: b.id, title: isB(b) ? `${blockLabel(b)}（B 案）` : blockLabel(b), sub: oneLine(blockSummary(b), 40) || undefined,
         open: toScreen('hp.edit.block', { ...q, block: b.id }),
         ...(write ? { actions: [
           ...(i > 0 ? [{ label: '上へ', method: 'POST' as const, path: doPath('edit.block.move', { ...q, block: b.id, dir: 'up' }), then: 'reload' as const }] : []),
@@ -273,11 +275,20 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
   } else {
     blocks.push({ type: 'note', tone: 'info', text: 'この節の中身は、ほかの画面（予約・ショップなど）の設定から作られます。ここでは、並べ替えと削除ができます。' });
   }
+  if (isB(block)) {
+    blocks.unshift({ type: 'note', tone: 'info', text: 'この節は B 案です。公開すると、同じ種類の A 案の代わりに、訪問者の半分に出ます。どちらが良いかは「A/Bテスト」の画面で比べて決められます。',
+      action: { label: 'A/Bテストを見る', open: toScreen('hp.abtest', { site: site.id }) } });
+  }
   if (write) {
     const n = blocksOf(page).length;
     const ai = def && Object.keys(aiFields(block)).length ? await aiAvailable(e) : null;
     const items: Action[] = [];
     if (ai === true) items.push({ label: 'AI に文章の案を出してもらう', open: toScreen('hp.edit.ai', q) });
+    // B 案を作る（A/B テスト）：この節の写しを B 案として、すぐ下に足す。同じ種類の B 案が、もうこのページにあれば出さない
+    if (def && !isB(block) && !blocksOf(page).some((o) => o.type === block.type && isB(o))) {
+      items.push({ label: 'B 案を作る（A/Bテスト）', method: 'POST', path: doPath('edit.block.variant', q),
+        confirm: { title: 'B 案を作りますか？', text: 'この節の写しを B 案として、すぐ下に足します。B 案を直して公開し直すと、訪問者の半分に B 案が出ます。', ok: '作る' } });
+    }
     if (index > 0) items.push({ label: '上へ', method: 'POST', path: doPath('edit.block.move', { ...q, dir: 'up' }), then: 'reload' });
     if (index < n - 1) items.push({ label: '下へ', method: 'POST', path: doPath('edit.block.move', { ...q, dir: 'down' }), then: 'reload' });
     items.push({ label: '複製する', method: 'POST', path: doPath('edit.block.copy', q), then: 'back' });
@@ -286,7 +297,7 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     blocks.push({ type: 'buttons', items });
     if (ai === false) blocks.push({ type: 'note', tone: 'info', text: 'AI の文章の案は、制作のできるご契約で使えます（いまは手で直せます）。' });
   }
-  return { screen: 'hp.edit.block', title: blockLabel(block), sub: str(page.name), blocks };
+  return { screen: 'hp.edit.block', title: isB(block) ? `${blockLabel(block)}（B 案）` : blockLabel(block), sub: str(page.name), blocks };
 }
 
 /** AI の文章の案が使えるか（null：この画面では聞けなかった） */
@@ -515,6 +526,24 @@ const ops: Module['ops'] = {
       doc.pages[pi] = { ...page, blocks };
       await saveDoc(e, site, version, doc);
       return { message: saved(site, '複製しました（すぐ下に足しました）'), back: true };
+    },
+  },
+  'edit.block.variant': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      needWrite(e);
+      const { site, version } = await loadSite(e);
+      const doc = docOf(site);
+      const { page, index: pi } = pageOf(doc, e);
+      const { block, index } = blockOf(page, e);
+      if (!BLOCK_DEFS[block.type] || isB(block)) throw new AppFail(400, 'この節からは B 案を作れません。');
+      if (blocksOf(page).some((o) => o.type === block.type && isB(o))) throw new AppFail(409, 'この種類の B 案は、このページにもうあります。');
+      const id = `b-${randomUUID()}`;
+      const blocks = [...blocksOf(page)];
+      blocks.splice(index + 1, 0, { ...structuredClone(block), id, data: { ...structuredClone(block.data ?? {}), abVariant: 'b' } } as SiteBlock);
+      doc.pages[pi] = { ...page, blocks };
+      await saveDoc(e, site, version, doc);
+      return { message: 'B 案を作りました。直してから、公開し直してください。', open: toScreen('hp.edit.block', { site: site.id, page: page.id, block: id }) };
     },
   },
   'edit.block.delete': {

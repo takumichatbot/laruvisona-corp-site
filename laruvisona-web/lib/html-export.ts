@@ -685,7 +685,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     var note=document.getElementById('lhp-mnote');
     btn.textContent='送信中...';btn.disabled=true;
     try{
-      var r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:window.__LHPSID||'',name:v('lhp-mf-name'),email:v('lhp-mf-email'),phone:v('lhp-mf-phone'),message:v('lhp-mf-message'),extraFields:lhpExtra(document.getElementById('lhp-mform'))})});
+      var r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:window.__LHPSID||'',abVariant:(function(){try{return sessionStorage.getItem('laru_ab_'+(window.__LHPSID||'x'))}catch(e){return null}})(),name:v('lhp-mf-name'),email:v('lhp-mf-email'),phone:v('lhp-mf-phone'),message:v('lhp-mf-message'),extraFields:lhpExtra(document.getElementById('lhp-mform'))})});
       var res=await r.json();
       if(res.ok){document.getElementById('lhp-mform').innerHTML='<div class="lhp-form-success">${raw('thankYouMessage') || '送信が完了しました。2営業日以内にご連絡いたします。'}</div>';${rawValue('redirectUrl') ? `setTimeout(function(){window.location.href=${js(safeUrl(rawValue('redirectUrl'), '/'))};},1500);` : ''}}
       else{btn.textContent='${btnText}';btn.disabled=false;note.textContent='送信に失敗しました。';}
@@ -782,7 +782,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
     btn.textContent='送信中...';btn.disabled=true;note.textContent='';
     try{
-      var r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:window.__LHPSID||'',name:nm,email:em,phone:cv('phone'),message:ms,extraFields:lhpExtra(f)})});
+      var r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:window.__LHPSID||'',abVariant:(function(){try{return sessionStorage.getItem('laru_ab_'+(window.__LHPSID||'x'))}catch(e){return null}})(),name:nm,email:em,phone:cv('phone'),message:ms,extraFields:lhpExtra(f)})});
       var d=await r.json();
       if(d.ok){
         f.innerHTML='<div class="lhp-form-success">${raw('thankYouMessage') || '送信が完了しました。2営業日以内にご連絡いたします。'}</div>';
@@ -1169,7 +1169,7 @@ ${d['stickyCta'] ? `
     btn.textContent='送信中...';btn.disabled=true;note.textContent='';
     try{
       var r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-        siteId:window.__LHPSID||'',type:'booking',
+        siteId:window.__LHPSID||'',type:'booking',abVariant:(function(){try{return sessionStorage.getItem('laru_ab_'+(window.__LHPSID||'x'))}catch(e){return null}})(),
         name:nm,email:em,phone:val('phone'),
         message:val('service')+'\\n'+val('date')+' '+val('time')
       })});

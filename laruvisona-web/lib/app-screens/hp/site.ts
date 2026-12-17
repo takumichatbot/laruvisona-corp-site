@@ -32,6 +32,7 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
       { id: 'calendar', title: 'カレンダー', sub: '記事の公開日・予約投稿', screen: 'hp.calendar' },
       { id: 'translate', title: '多言語翻訳', sub: '英語・中国語・韓国語のページを AI で作る', screen: 'hp.translate' },
       { id: 'popups', title: 'ポップアップ', sub: '離脱・スクロール・時間で出す案内', screen: 'hp.popups' },
+      { id: 'abtest', title: 'A/Bテスト', sub: '2 つの案を半分ずつ見せて、問い合わせが多い方を選ぶ', screen: 'hp.abtest' },
     ] },
     { title: '販売', rows: [
       { id: 'shop', title: 'ショップ', sub: '商品の登録・販売の停止と再開・売上の入金先', screen: 'hp.shop' },

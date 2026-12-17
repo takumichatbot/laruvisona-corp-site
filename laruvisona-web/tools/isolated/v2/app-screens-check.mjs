@@ -1065,7 +1065,7 @@ await check('設定（週次レポート・Google のお店の ID・Instagram）
   eq(block((await screen('hp.settings', S)).json, 'form', (b) => b.id === 'digest').fields[0].value, false, '読み直した値');
   await press(digest.submit, { values: { enabled: true } });
   const rows = block(r.json, 'list', (b) => b.id === 'integrations').items;
-  eq(rows.map((x) => x.open.screen).join('/'), 'hp.settings.instagram/hp.settings.gmb', '外部連携の行き先');
+  eq(rows.map((x) => x.open.screen).join('/'), 'hp.settings.instagram/hp.settings.gmb/hp.gsc', '外部連携の行き先');
   // Google のお店の ID
   const gmb = await screen('hp.settings.gmb', S);
   const gf = block(gmb.json, 'form');
@@ -1154,6 +1154,44 @@ await check('ページとデザイン（2026-12-17）：ページを足す・節
   // ページを消す・ほかの会社のサイト
   eq((await press(actionOf((await screen('hp.edit.page', menu.open.params)).json, 'このページを消す'))).status, 200, 'ページを消す');
   eq((await screen('hp.edit', { site: otherSite.id })).status, 404, 'ほかの会社のサイト');
+});
+
+await check('A/Bテスト（2026-12-17）：B 案を作る → 見た数と問い合わせ（見せた案つき）で結果と判断 → B 案に決める（A 案を消し、B 案をふつうの節に）', async () => {
+  const abSite = await mk(CO, P.admin.uid, 'A/B の見本の店', [{ id: 'h-a', type: 'hero', data: { heading: 'A の見出し' } }, { id: 'c-1', type: 'contact', data: { heading: 'お問い合わせ' } }]);
+  await svc(`/sites?id=eq.${abSite.id}`, { method: 'PATCH', body: JSON.stringify({ published: true }) });
+  // 何も無いとき：作り方
+  const none = (await screen('hp.abtest', { site: abSite.id })).json;
+  assert(/まだ B 案がありません/.test(block(none, 'note')?.text ?? ''), `作り方の案内 ${JSON.stringify(none).slice(0, 200)}`);
+  // ページとデザイン：最初の画面の B 案を作る
+  const page = block((await screen('hp.edit', { site: abSite.id })).json, 'list', (b) => b.id === 'pages').items[0];
+  const heroRow = block((await screen('hp.edit.page', page.open.params)).json, 'list', (b) => b.id === 'blocks').items.find((r) => r.id === 'h-a');
+  const heroScreen = (await screen('hp.edit.block', heroRow.open.params)).json;
+  const made = await press(actionOf(heroScreen, 'B 案を作る（A/Bテスト）'));
+  eq(made.status, 200, `B 案を作る ${made.text.slice(0, 200)}`);
+  const bScreen = (await screen('hp.edit.block', made.json.open.params)).json;
+  eq(bScreen.title, '最初の画面（B 案）', 'B 案の画面');
+  eq((await press(block(bScreen, 'form').submit, { values: { heading: 'B の見出し' } })).status, 200, 'B 案の保存');
+  // 見た数（公開のページが数える分）と、見せた案つきの問い合わせ
+  await svc(`/sites?id=eq.${abSite.id}`, { method: 'PATCH', body: JSON.stringify({ settings_json: { abStats: { a: 1000, b: 1000 } } }) });
+  for (const [v, n] of [['a', 4], ['b', 8]]) {
+    for (let i = 0; i < n; i++) {
+      const r = await fetch(`${API}/api/contact`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.9.${v === 'a' ? 1 : 2}.${i}` }, body: JSON.stringify({ siteId: abSite.id, name: `訪問者 ${v}${i}`, email: `v${v}${i}@example.com`, message: '相談したいです', abVariant: v }) });
+      assert(r.ok, `問い合わせ ${r.status} ${(await r.text()).slice(0, 120)}`);
+    }
+  }
+  const tagged = await svc(`/contacts?site_id=eq.${abSite.id}&select=extra_fields`);
+  eq(tagged.filter((c) => c.extra_fields?.ab_variant === 'b').length, 8, '見せた案（B）の印');
+  const sc = (await screen('hp.abtest', { site: abSite.id })).json;
+  eq(JSON.stringify(block(sc, 'stats').items.map((i) => i.value)), JSON.stringify(['1,000', '1,000', '4（0.4%）', '8（0.8%）']), '結果');
+  assert(/偶然の範囲/.test(block(sc, 'note')?.text ?? ''), `判断（差が小さい） ${block(sc, 'note')?.text}`);
+  // B 案に決める
+  const decide = actionOf(sc, 'B 案に決める');
+  eq((await press(decide, { who: P.readonly })).status, 403, '閲覧のみは決められない');
+  eq((await press(decide)).status, 200, 'B 案に決める');
+  const after = (await svc(`/sites?id=eq.${abSite.id}&select=blocks_json,settings_json`))[0];
+  const blocks = after.blocks_json.pages[0].blocks;
+  eq(JSON.stringify(blocks.map((b) => [b.type, b.data.heading, b.data.abVariant ?? null])), JSON.stringify([['hero', 'B の見出し', null], ['contact', 'お問い合わせ', null]]), '残った節');
+  eq(after.settings_json.abWinner, 'b', '決めた案');
 });
 
 console.log(`\n${okCount} 件 OK${failures.length ? `／${failures.length} 件 NG：\n  ${failures.join('\n  ')}` : ''}`);

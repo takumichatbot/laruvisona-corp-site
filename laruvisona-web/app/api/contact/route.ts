@@ -158,7 +158,7 @@ export async function POST(req: Request) {
     落としたことは記録に残す（誰かが試しているなら、それは知りたい）。
   */
   const RESERVED_EXTRA_KEYS = ['slot_id', 'prepaid'];
-  const extraFields = { ...submission.extraFields };
+  const extraFields: Record<string, string> = { ...submission.extraFields };
   if (!internal) {
     const taken = RESERVED_EXTRA_KEYS.filter(k => k in extraFields);
     for (const k of taken) delete extraFields[k];
@@ -166,6 +166,9 @@ export async function POST(req: Request) {
       console.error('[Contact] reserved extra fields dropped from public submission:', siteId, taken.join(','));
     }
   }
+  // A/B テストの成果（2026-12-17）：見せた案は決まった項目でだけ受ける（追加項目の名前では受けない）。lib/ab-test.ts
+  delete extraFields.ab_variant;
+  if (submission.abVariant) extraFields.ab_variant = submission.abVariant;
 
   const supabase = getAdminClient();
   if (!internal) {

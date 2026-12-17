@@ -6,6 +6,8 @@ export type ContactSubmission = {
   message: string;
   type: 'contact' | 'booking';
   extraFields: Record<string, string>;
+  /** サイトの A/B テストで、この訪問者に見せた案（公開のページが送る。lib/ab-test.ts） */
+  abVariant: 'a' | 'b' | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -41,7 +43,8 @@ export function parseContactSubmission(input: unknown): ContactSubmission {
       extraFields[key] = text(value, '追加項目', 1000);
     }
   }
-  return { siteId: v.siteId, name, email, phone, message, type, extraFields };
+  const abVariant = v.abVariant === 'a' || v.abVariant === 'b' ? v.abVariant : null;
+  return { siteId: v.siteId, name, email, phone, message, type, extraFields, abVariant };
 }
 
 export function validContactId(value: unknown): value is string {

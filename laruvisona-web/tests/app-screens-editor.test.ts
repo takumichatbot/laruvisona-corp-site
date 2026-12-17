@@ -90,7 +90,7 @@ test('節の画面：スタジオの表の項目を、アプリの項目にす�
   assert.deepEqual([t.type, t.value], ['textarea', 'ようこそ']);
   assert.equal((fieldOf(sc, 'bgColor') as Extract<Field, { type: 'color' }>).value, '#ffffff');
   const actions = (sc.blocks.find((b) => b.type === 'buttons') as Extract<Block, { type: 'buttons' }>).items.map((a) => a.label);
-  assert.deepEqual(actions, ['AI に文章の案を出してもらう', '下へ', '複製する', 'この節を消す']);
+  assert.deepEqual(actions, ['AI に文章の案を出してもらう', 'B 案を作る（A/Bテスト）', '下へ', '複製する', 'この節を消す']);
   const f = await screen('hp.edit.block', envOf('admin', v1Site, { page: 'page-main', block: 'b-faq' }).env);
   const items = fieldOf(f, 'items') as Extract<Field, { type: 'repeat' }>;
   assert.equal(items.type, 'repeat');
@@ -216,4 +216,46 @@ test('中身の形：v2 のほかの項目は残す・数の項目の空は前�
   assert.deepEqual(doc.rest, { v: 2, theme: 't' });
   assert.equal(parseValue({ key: 'h', label: '高さ', type: 'number', min: 120, max: 900 }, null, 'h', 320), 320);
   assert.throws(() => parseValue({ key: 's', label: '寄せ', type: 'select', options: [{ value: 'left', label: '左' }] }, 'top', 's', 'left'), (e: unknown) => e instanceof AppFail && e.extra.fields?.s === '選び直してください。');
+});
+
+test('B 案を作る（A/B テスト）：写しを B 案としてすぐ下に足し、その画面を開く。同じ種類の B 案があれば出さない・作れない', async () => {
+  const sc = await screen('hp.edit.block', envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' }).env);
+  const variant = (sc.blocks.find((b) => b.type === 'buttons') as Extract<Block, { type: 'buttons' }>).items.find((a) => a.label === 'B 案を作る（A/Bテスト）');
+  assert.ok(variant?.confirm, 'B 案を作るボタン（確かめつき）');
+  const { env, calls } = envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' });
+  const r = await run('edit.block.variant', op(env));
+  const blocks = putBody(calls).blocks_json!.pages[0].blocks;
+  assert.deepEqual([blocks[1].type, blocks[1].data.abVariant, blocks[1].data.heading], ['hero', 'b', 'ようこそ']);
+  assert.equal(blocks[0].data.abVariant, undefined, 'A 案はそのまま');
+  assert.equal(r.open && 'screen' in r.open ? r.open.params?.block : null, blocks[1].id);
+  const withB = { ...v1Site, blocks_json: [hero, { ...hero, id: 'b-hero-b', data: { ...hero.data, abVariant: 'b' } }] };
+  const bScreen = await screen('hp.edit.block', envOf('admin', withB, { page: 'page-main', block: 'b-hero-b' }).env);
+  assert.equal(bScreen.title, '最初の画面（B 案）');
+  assert.match((bScreen.blocks[0] as Extract<Block, { type: 'note' }>).text, /この節は B 案です/);
+  const aScreen = await screen('hp.edit.block', envOf('admin', withB, { page: 'page-main', block: 'b-hero' }).env);
+  assert.ok(!(aScreen.blocks.find((b) => b.type === 'buttons') as Extract<Block, { type: 'buttons' }>).items.some((a) => a.label.startsWith('B 案を作る')));
+  assert.equal((await failOf(run('edit.block.variant', op(envOf('admin', withB, { page: 'page-main', block: 'b-hero' }).env)))).status, 409);
+});
+
+test('A/Bテストの画面：B 案が無ければ作り方。あれば結果と判断・メモ・決める（負けた案を消して、印と数字を片付ける）', async () => {
+  const { abVerdict } = await import('../lib/ab-test.ts');
+  const none = await screen('hp.abtest', envOf('admin', v1Site, {}, (c) => (c.path === `/api/sites/${SITE}/ab-results` ? ok({ views: { a: 0, b: 0 }, conversions: { a: 0, b: 0 }, startedAt: null, autoEndDays: 14, winner: null, notes: { a: '', b: '' }, pairs: [], verdict: abVerdict({ a: 0, b: 0 }, { a: 0, b: 0 }) }) : undefined)).env);
+  assert.match((none.blocks[0] as Extract<Block, { type: 'note' }>).text, /まだ B 案がありません/);
+  const withB = { ...v1Site, blocks_json: [hero, { ...hero, id: 'b-hero-b', data: { ...hero.data, abVariant: 'b' } }] };
+  const res = { views: { a: 1000, b: 1000 }, conversions: { a: 40, b: 80 }, startedAt: '2026-12-01T00:00:00Z', autoEndDays: 14, winner: null, notes: { a: '元の見出し', b: '新しい見出し' }, pairs: [{ pageId: 'page-main', pageName: 'トップページ', type: 'hero' }], verdict: abVerdict({ a: 1000, b: 1000 }, { a: 40, b: 80 }) };
+  const answer = (c: Call) => (c.path === `/api/sites/${SITE}/ab-results` ? ok(res) : c.method === 'PATCH' ? ok({ ok: true }) : undefined);
+  const sc = await screen('hp.abtest', envOf('admin', withB, {}, answer).env);
+  assert.equal((sc.blocks.find((b) => b.type === 'text') as Extract<Block, { type: 'text' }>).text, '比べている節：トップページの「最初の画面」');
+  assert.deepEqual((sc.blocks.find((b) => b.type === 'stats') as Extract<Block, { type: 'stats' }>).items.map((i) => i.value), ['1,000', '1,000', '40（4%）', '80（8%）']);
+  assert.equal((sc.blocks.find((b) => b.type === 'note') as Extract<Block, { type: 'note' }>).text, 'B 案のほうが、問い合わせになりやすいです（99% の確かさ）。');
+  const buttons = (sc.blocks.find((b) => b.type === 'buttons') as Extract<Block, { type: 'buttons' }>).items;
+  assert.deepEqual(buttons.map((a) => [a.label, a.style ?? null]), [['A 案に決める', 'secondary'], ['B 案に決める', 'primary'], ['数え直す（今日から）', null]]);
+  const { env, calls } = envOf('admin', withB, { winner: 'b' }, answer);
+  await hpRegistry.run('abtest.winner', 'POST', op(env));
+  const put = putBody(calls);
+  assert.deepEqual(put.blocks_json!.pages[0].blocks.map((b) => [b.id, b.data.abVariant ?? null]), [['b-hero-b', null]]);
+  assert.deepEqual(put.settings_json_patch, { abWinner: 'b', abStats: null, abTestStartedAt: null });
+  assert.equal(put.expected_version, 'v-1');
+  const ro = await screen('hp.abtest', envOf('readonly', withB, {}, answer).env);
+  assert.ok(!ro.blocks.some((b) => b.type === 'buttons'), '閲覧のみには、決めるボタンを出さない');
 });

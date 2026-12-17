@@ -20,6 +20,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/sites', () => import('@/app/api/sites/route')],
   ['/api/sites/analytics', () => import('@/app/api/sites/analytics/route')],
   ['/api/sites/[id]', () => import('@/app/api/sites/[id]/route')],
+  ['/api/sites/[id]/ab-results', () => import('@/app/api/sites/[id]/ab-results/route')],
   ['/api/sites/[id]/publish', () => import('@/app/api/sites/[id]/publish/route')],
   ['/api/sites/[id]/duplicate', () => import('@/app/api/sites/[id]/duplicate/route')],
   ['/api/sites/[id]/versions', () => import('@/app/api/sites/[id]/versions/route')],

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/laruhp/AppShell';
+import { abBaseRate, abSampleNeeded, applyAbWinner, type AbVerdict } from '@/lib/ab-test';
 
 interface AbStats {
   a?: number;
@@ -26,6 +27,14 @@ interface Site {
   } | null;
 }
 
+/** /api/sites/[id]/ab-results の答え（見た数・問い合わせ・判断。lib/ab-test.ts） */
+interface AbResults {
+  views: { a: number; b: number };
+  conversions: { a: number; b: number };
+  verdict: AbVerdict;
+  pairs: Array<{ pageName: string; type: string }>;
+}
+
 export default function AbTestPage() {
   const supabase = createClient();
   const router = useRouter();
@@ -37,7 +46,10 @@ export default function AbTestPage() {
   const [msg, setMsg] = useState<{ text: string; type: 'success' | 'error' }>({ text: '', type: 'success' });
   const [resetLoading, setResetLoading] = useState<string | null>(null);
   const [variantNotes, setVariantNotes] = useState<Record<string, { a: string; b: string }>>({});
-  const [effectSize, setEffectSize] = useState(20); // percent lift
+  // 結果（見た数・問い合わせ・判断）は、実施中のサイトごとに読む（2026-12-17。それまでは見た数だけで比べていた）
+  const [results, setResults] = useState<Record<string, AbResults>>({});
+  // 見分けたい差（%。20 なら 1.2 倍）。要る人数の目安に使う
+  const [liftPct, setLiftPct] = useState(20);
   const [archiveExpanded, setArchiveExpanded] = useState(false);
 
   useEffect(() => {
@@ -52,6 +64,12 @@ export default function AbTestPage() {
         const loadedSites = (d.sites || []) as Site[];
         setSites(loadedSites);
         setVariantNotes(Object.fromEntries(loadedSites.map(s => [s.id, { a: s.settings_json?.abVariantANote || '', b: s.settings_json?.abVariantBNote || '' }])));
+        const active = loadedSites.filter(s => ((s.settings_json?.abStats?.a || 0) + (s.settings_json?.abStats?.b || 0)) > 0);
+        const loaded = await Promise.all(active.map(async s => {
+          try { const r = await fetch(`/api/sites/${s.id}/ab-results`); return r.ok ? [s.id, await r.json() as AbResults] as const : null; }
+          catch { return null; }
+        }));
+        setResults(Object.fromEntries(loaded.filter((x): x is readonly [string, AbResults] => !!x)));
       } catch (e) {
         setError(e instanceof Error ? e.message : '読み込みに失敗しました');
       } finally {
@@ -66,22 +84,31 @@ export default function AbTestPage() {
     setTimeout(() => setMsg({ text: '', type: 'success' }), 4000);
   };
 
+  /*
+    決める：勝った案だけを残す（2026-12-17）。以前は「勝者」の印を付けるだけで、サイトは半分ずつのままだった。
+    負けた案の節を消し（B に決めたら B 案をふつうの節にする）、印と数字を片付ける。公開し直すとサイトに出る
+  */
   const handleWinner = async (siteId: string, winner: 'a' | 'b') => {
     const label = winner.toUpperCase();
-    if (!confirm(`バリアント${label}を勝者として確定し、A/Bテストを終了しますか？`)) return;
+    if (!confirm(`${label} 案に決めて、A/Bテストを終えますか？\n${winner === 'a' ? 'B 案の節を消します。' : 'A 案の節を消し、B 案をふつうの節にします。'}公開し直すと、サイトに出ます。`)) return;
     setWinnerLoading(siteId);
     try {
+      const cur = await fetch(`/api/sites/${siteId}`);
+      const body = await cur.json().catch(() => ({})) as { site?: { blocks_json?: unknown }; content_version?: string };
+      if (!cur.ok || !body.site) throw new Error('サイトを読み込めませんでした');
+      const applied = applyAbWinner(body.site.blocks_json, winner);
       const res = await fetch(`/api/sites/${siteId}`, {
-        method: 'PATCH',
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings_patch: { abStats: null, abWinner: winner } }),
+        body: JSON.stringify({ ...(applied.changed ? { blocks_json: applied.blocks_json } : {}), settings_json_patch: { abStats: null, abWinner: winner, abTestStartedAt: null }, ...(body.content_version ? { expected_version: body.content_version } : {}) }),
       });
+      if (res.status === 409) throw new Error('ほかの画面でサイトが更新されています。画面を読み込み直してから、もう一度お試しください');
       if (!res.ok) throw new Error('確定に失敗しました');
       setSites(prev => prev.map(s => s.id === siteId
-        ? { ...s, settings_json: { ...(s.settings_json || {}), abStats: undefined, abWinner: winner } }
+        ? { ...s, settings_json: { ...(s.settings_json || {}), abStats: undefined, abWinner: winner, abTestStartedAt: undefined } }
         : s
       ));
-      showMsg(`バリアント${label}を確定しました。A/Bテストを終了しました。`);
+      showMsg(`${label} 案に決めました。公開し直すと、サイトに出ます。`);
     } catch (e) {
       showMsg(e instanceof Error ? e.message : '確定に失敗しました', 'error');
     }
@@ -154,18 +181,6 @@ export default function AbTestPage() {
     }
   };
 
-  // Chi-square test for statistical significance (df=1)
-  function chiSquareSignificance(a: number, b: number): { chi2: number; significant: boolean; confidence: string; winner: 'a' | 'b' | null } {
-    const total = a + b;
-    if (total < 50) return { chi2: 0, significant: false, confidence: 'サンプル不足', winner: null };
-    const expected = total / 2;
-    const chi2 = Math.pow(a - expected, 2) / expected + Math.pow(b - expected, 2) / expected;
-    const significant = chi2 > 3.841; // p < 0.05
-    const confidence = chi2 > 10.828 ? '99.9%信頼度' : chi2 > 6.635 ? '99%信頼度' : chi2 > 3.841 ? '95%信頼度' : '信頼度不足';
-    const winner = significant ? (a > b ? 'a' : 'b') : null;
-    return { chi2, significant, confidence, winner };
-  }
-
   const activeSites = sites.filter(s => {
     const stats = s.settings_json?.abStats;
     return stats && ((stats.a || 0) + (stats.b || 0) > 0);
@@ -219,18 +234,18 @@ export default function AbTestPage() {
                   {activeSites.map(site => {
                     const stats = site.settings_json?.abStats;
                     if (!stats) return null;
-                    const aCount = stats.a || 0;
-                    const bCount = stats.b || 0;
+                    const res = results[site.id];
+                    const aCount = res?.views.a ?? stats.a ?? 0;
+                    const bCount = res?.views.b ?? stats.b ?? 0;
                     const total = aCount + bCount;
-                    const pctA = total > 0 ? Math.round(aCount / total * 100) : 50;
-                    const pctB = 100 - pctA;
-                    const winnerHint = pctA > pctB + 5 ? 'A' : pctB > pctA + 5 ? 'B' : null;
-                    const confidenceNote = total < 100 ? 'サンプル数が少ないため、まだ判断は早いです' : total < 500 ? '統計的信頼性が高まりつつあります' : '十分なサンプル数です';
+                    const verdict = res?.verdict ?? null;
+                    const rateA = verdict?.rate.a ?? 0;
+                    const rateB = verdict?.rate.b ?? 0;
+                    const maxRate = Math.max(rateA, rateB, 0.1);
                     const testStartedAt = site.settings_json?.abTestStartedAt;
                     const autoEndDays = site.settings_json?.abTestAutoEndDays ?? 14;
                     const daysRunning = testStartedAt ? Math.floor((Date.now() - new Date(testStartedAt).getTime()) / 86400000) : null;
                     const isOverdue = daysRunning !== null && daysRunning >= autoEndDays;
-                    const earlyWinner = total >= 50 && !isOverdue && winnerHint && Math.abs(pctA - pctB) >= 20;
 
                     return (
                       <div key={site.id} className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6">
@@ -261,42 +276,12 @@ export default function AbTestPage() {
                           </div>
                         </div>
 
-                        {/* Early winner detection */}
-                        {earlyWinner && (
-                          <div className="bg-yellow-50 border border-yellow-300 rounded-xl px-4 py-3 mb-3 flex items-center justify-between gap-3">
-                            <div>
-                              <p className="text-xs font-bold text-yellow-800">⚡ 早期リード検出 — バリアント{winnerHint}が{Math.abs(pctA - pctB)}%の差でリード中</p>
-                              <p className="text-[10px] text-yellow-700 mt-0.5">サンプル{total}件で差異が大きい場合、テストを早期終了する選択肢があります</p>
-                            </div>
+                        {/* Period tracker */}
+                        {isOverdue && (
+                          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2.5 mb-3 text-xs text-red-700 font-semibold flex items-center gap-2">
+                            ⏰ テスト期間（{autoEndDays}日）が過ぎました。下の結果を見て、どちらかに決めてください。
                           </div>
                         )}
-
-                        {/* Period tracker */}
-                        {isOverdue && (() => {
-                          const sig = chiSquareSignificance(aCount, bCount);
-                          if (sig.significant && sig.winner) {
-                            return (
-                              <div className="bg-gradient-to-r from-amber-50 to-emerald-50 border border-amber-300 rounded-xl px-4 py-3 mb-3 flex items-center justify-between gap-3">
-                                <div>
-                                  <p className="text-xs font-bold text-amber-800">🏁 テスト終了 — バリアント{sig.winner.toUpperCase()}の採用を推奨</p>
-                                  <p className="text-[10px] text-amber-700 mt-0.5">{autoEndDays}日間のテスト完了・{sig.confidence}で有意差あり</p>
-                                </div>
-                                <button
-                                  onClick={() => handleWinner(site.id, sig.winner!)}
-                                  disabled={winnerLoading === site.id}
-                                  className="text-xs px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-all flex-shrink-0"
-                                >
-                                  {sig.winner.toUpperCase()} を採用
-                                </button>
-                              </div>
-                            );
-                          }
-                          return (
-                            <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2.5 mb-3 text-xs text-red-700 font-semibold flex items-center gap-2">
-                              ⏰ テスト期間（{autoEndDays}日）が終了しました。勝者を確定してください。
-                            </div>
-                          );
-                        })()}
                         {!testStartedAt && total > 0 && (
                           <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 mb-3 flex items-center justify-between gap-3">
                             <div>
@@ -312,75 +297,60 @@ export default function AbTestPage() {
                           </div>
                         )}
 
-                        {/* Stats bars */}
-                        <div className="space-y-3 mb-4">
-                          <div>
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-xs font-bold text-sky-700">バリアント A</span>
-                              <span className="text-xs text-gray-500">{aCount.toLocaleString()}PV — {pctA}%{winnerHint === 'A' ? ' 👑 リード中' : ''}</span>
-                            </div>
-                            <div className="h-5 bg-sky-50 border border-sky-100 rounded-lg overflow-hidden">
-                              <div
-                                className="h-full bg-sky-400 rounded-lg transition-all duration-700"
-                                style={{ width: `${pctA}%` }}
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-xs font-bold text-purple-700">バリアント B</span>
-                              <span className="text-xs text-gray-500">{bCount.toLocaleString()}PV — {pctB}%{winnerHint === 'B' ? ' 👑 リード中' : ''}</span>
-                            </div>
-                            <div className="h-5 bg-purple-50 border border-purple-100 rounded-lg overflow-hidden">
-                              <div
-                                className="h-full bg-purple-400 rounded-lg transition-all duration-700"
-                                style={{ width: `${pctB}%` }}
-                              />
-                            </div>
-                          </div>
+                        {/* 結果：見た人のうち、問い合わせた割合で比べる（lib/ab-test.ts） */}
+                        <div className="space-y-3 mb-3">
+                          {(['a', 'b'] as const).map(v => {
+                            const rate = v === 'a' ? rateA : rateB;
+                            return (
+                              <div key={v}>
+                                <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
+                                  <span className={`text-xs font-bold ${v === 'a' ? 'text-sky-700' : 'text-purple-700'}`}>{v.toUpperCase()} 案</span>
+                                  <span className="text-xs text-gray-500">見た人 {(v === 'a' ? aCount : bCount).toLocaleString()}・問い合わせ {(res?.conversions[v] ?? 0).toLocaleString()}（{rate}%）{verdict?.decided && verdict.leader === v ? ' 👑' : ''}</span>
+                                </div>
+                                <div className={`h-5 border rounded-lg overflow-hidden ${v === 'a' ? 'bg-sky-50 border-sky-100' : 'bg-purple-50 border-purple-100'}`}>
+                                  <div className={`h-full rounded-lg transition-all duration-700 ${v === 'a' ? 'bg-sky-400' : 'bg-purple-400'}`} style={{ width: `${Math.round((rate / maxRate) * 100)}%` }} />
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
-
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="text-[11px] text-gray-400">合計: {total.toLocaleString()}サンプル</span>
-                          <span
-                            className="text-[11px] text-gray-500 cursor-help border-b border-dotted border-gray-300"
-                            title="サンプル数が100件未満は統計的に不安定です。500件以上で高い信頼性が得られます。"
-                          >{confidenceNote} ℹ</span>
+                        <div className={`rounded-xl px-4 py-2.5 mb-3 flex items-center justify-between gap-3 border ${verdict?.decided ? 'bg-emerald-50 border-emerald-200' : 'bg-gray-50 border-gray-100'}`}>
+                          <p className={`text-xs ${verdict?.decided ? 'font-bold text-emerald-700' : 'text-gray-600'}`}>{verdict ? verdict.text : '結果を読み込めませんでした。時間をおいて、もう一度開いてください。'}</p>
+                          {verdict?.decided && verdict.leader && (
+                            <button onClick={() => handleWinner(site.id, verdict.leader!)} disabled={winnerLoading === site.id}
+                              className="text-xs px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-all flex-shrink-0">
+                              {verdict.leader.toUpperCase()} 案に決める
+                            </button>
+                          )}
                         </div>
-                        {total < 500 && (
-                          <div className="bg-gray-50 border border-gray-100 rounded-lg px-3 py-2.5 mb-3">
-                            <div className="flex items-center justify-between mb-1.5">
-                              <span className="text-[10px] font-semibold text-gray-600">必要サンプル数（95%信頼度）</span>
-                              <span className="text-[10px] text-gray-500">効果量: <span className="font-bold text-gray-700">{effectSize}%</span></span>
+                        {/* 要る人数の目安：いまの問い合わせの割合から、見分けたい差を確かめるのに要る人数（lib/ab-test.ts abSampleNeeded） */}
+                        {res && !verdict?.decided && (() => {
+                          const base = abBaseRate({ a: aCount, b: bCount }, res.conversions);
+                          const needed = abSampleNeeded(base.rate, liftPct / 100);
+                          const now = Math.min(aCount, bCount);
+                          const remaining = Math.max(0, needed - now);
+                          const progress = Math.min(100, (now / needed) * 100);
+                          const times = (1 + liftPct / 100).toFixed(1).replace(/\.0$/, '');
+                          return (
+                            <div className="bg-gray-50 border border-gray-100 rounded-lg px-3 py-2.5 mb-3">
+                              <div className="flex items-center justify-between mb-1.5 gap-2 flex-wrap">
+                                <span className="text-[11px] font-semibold text-gray-600">決めるのに要る人数の目安</span>
+                                <span className="text-[11px] text-gray-500">見分けたい差：<span className="font-bold text-gray-700">{times} 倍</span></span>
+                              </div>
+                              <input type="range" min={10} max={100} step={10} value={liftPct} onChange={e => setLiftPct(Number(e.target.value))}
+                                aria-label={`見分けたい差：${times} 倍`}
+                                className="w-full h-1.5 rounded-full accent-sky-500 mb-1" />
+                              <div className="flex justify-between text-[10px] text-gray-400 mb-2"><span>1.1 倍</span><span>2 倍</span></div>
+                              <div className="h-2 bg-gray-200 rounded-full overflow-hidden mb-1.5">
+                                <div className={`h-full rounded-full transition-all ${progress >= 100 ? 'bg-green-500' : progress >= 50 ? 'bg-amber-400' : 'bg-sky-400'}`} style={{ width: `${progress}%` }} />
+                              </div>
+                              <p className="text-[11px] text-gray-500 leading-relaxed">
+                                それぞれ約 <span className="font-bold text-gray-700">{needed.toLocaleString()} 人</span>が目安です（いまの問い合わせの割合 {Math.round(base.rate * 1000) / 10}%{base.assumed ? '。まだ問い合わせが無いので 3% と見ています' : ''}）。
+                                いま A {aCount.toLocaleString()}・B {bCount.toLocaleString()}{remaining > 0 ? `。あと約 ${remaining.toLocaleString()} 人` : '。人数は足りています'}
+                              </p>
                             </div>
-                            <input type="range" min={5} max={50} step={1} value={effectSize} onChange={e => setEffectSize(Number(e.target.value))}
-                              aria-label={`効果量: ${effectSize}%`}
-                              className="w-full h-1.5 rounded-full accent-sky-500 mb-1.5" />
-                            <div className="flex justify-between text-[9px] text-gray-400 mb-2"><span>5%</span><span>10%</span><span>20%</span><span>30%</span><span>50%</span></div>
-                            {(() => {
-                              const p1 = 0.5;
-                              const p2 = p1 * (1 + effectSize / 100);
-                              const pooled = (p1 + p2) / 2;
-                              const needed = Math.ceil(2 * 1.96 * 1.96 * pooled * (1 - pooled) / Math.pow(p2 - p1, 2));
-                              const remaining = Math.max(0, needed - Math.min(aCount, bCount));
-                              const progress = Math.min(100, (Math.min(aCount, bCount) / needed) * 100);
-                              return (
-                                <>
-                                  <div className="h-2 bg-gray-200 rounded-full overflow-hidden mb-1.5">
-                                    <div
-                                      className={`h-full rounded-full transition-all ${progress >= 100 ? 'bg-green-500' : progress >= 50 ? 'bg-amber-400' : 'bg-sky-400'}`}
-                                      style={{ width: `${progress}%` }}
-                                    />
-                                  </div>
-                                  <p className="text-[10px] text-gray-500 leading-relaxed">
-                                    各バリアント約<span className="font-bold text-gray-700">{needed}件</span>（合計{needed * 2}件）が推奨 ·
-                                    現在 A:{aCount} / B:{bCount}{remaining > 0 ? ` — あと約${remaining}件` : ' — ✓ 十分なサンプル'}
-                                  </p>
-                                </>
-                              );
-                            })()}
-                          </div>
-                        )}
+                          );
+                        })()}
 
                         {/* Variant notes */}
                         <div className="grid grid-cols-2 gap-2 mb-3">
@@ -411,32 +381,6 @@ export default function AbTestPage() {
                             </div>
                           ))}
                         </div>
-
-                        {/* Statistical significance */}
-                        {(() => {
-                          const sig = chiSquareSignificance(aCount, bCount);
-                          if (isOverdue && sig.significant && sig.winner) return null;
-                          return sig.significant && sig.winner ? (
-                            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 mb-3 flex items-center justify-between gap-3">
-                              <div>
-                                <span
-                                  className="text-xs font-bold text-emerald-700 cursor-help"
-                                  title={`χ²値: ${sig.chi2.toFixed(2)} — ${sig.confidence === '99.9%信頼度' ? 'p < 0.001（非常に強い有意差）' : sig.confidence === '99%信頼度' ? 'p < 0.01（強い有意差）' : 'p < 0.05（有意差あり）'}`}
-                                >統計的に有意な差があります（{sig.confidence}）</span>
-                                <span className="text-xs text-emerald-600 ml-2">バリアント{sig.winner.toUpperCase()}が優勢です</span>
-                              </div>
-                              <button
-                                onClick={() => handleWinner(site.id, sig.winner!)}
-                                disabled={winnerLoading === site.id}
-                                className="text-xs px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-all flex-shrink-0"
-                              >
-                                {sig.winner.toUpperCase()} を自動採用
-                              </button>
-                            </div>
-                          ) : total >= 50 ? (
-                            <div className="text-xs text-gray-400 mb-3" title={`χ²統計量: ${sig.chi2.toFixed(2)}。有意差判定には χ² > 3.841（p < 0.05）が必要です。`}>χ²={sig.chi2.toFixed(2)} — {sig.confidence}（有意差なし）</div>
-                          ) : null;
-                        })()}
 
                         {/* Actions */}
                         <div className="border-t border-gray-100 pt-4 flex items-center gap-2 flex-wrap">
