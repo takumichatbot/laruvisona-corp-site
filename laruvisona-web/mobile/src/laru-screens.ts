@@ -66,9 +66,11 @@ export type Field = FieldBase & (
   | { type: 'repeat'; fields: Field[]; items: Values[]; itemLabel: string | null; addLabel: string | null; min: number; max: number | null; compact: boolean }
 );
 
+/** 押す前の確かめ（小さな画面で聞く） */
+export type Confirm = { title: string | null; text: string; ok: string | null };
 export type Action = {
   id: string | null; label: string; style: 'primary' | 'secondary' | 'danger';
-  confirm: { title: string | null; text: string; ok: string | null } | null;
+  confirm: Confirm | null;
   /** 呼ぶ口（無ければ、行き先を開くだけ） */
   call: { method: Method; path: string; body: Record<string, unknown> } | null;
   /** 押したときに聞く項目 */
@@ -94,7 +96,8 @@ export type Block = BlockBase & (
   | { type: 'note'; tone: Tone; text: string; action: Action | null }
   | { type: 'stats'; items: Array<{ label: string; value: string; hint: string | null }> }
   | { type: 'kv'; rows: Array<{ label: string; value: string; kind: KvKind }> }
-  | { type: 'form'; id: string; help: string | null; fields: Field[]; submit: { label: string; method: Method; path: string } | null }
+  /** unsaved：入力を変えたときに出す文（書いていなければ「保存していない変更があります。」。送るまとまりでは「まだ送信していません。」など） */
+  | { type: 'form'; id: string; help: string | null; fields: Field[]; unsaved: string | null; submit: { label: string; method: Method; path: string; confirm: Confirm | null } | null }
   | { type: 'list'; id: string; items: Row[]; next: string | null; counts: Record<string, number>; filters: Filter[];
       search: { key: string; placeholder: string | null; value: string } | null; empty: string | null; add: Action | null; bulk: Action[] }
   | { type: 'text'; text: string }
@@ -121,7 +124,8 @@ export type MenuService = 'call' | 'bot' | 'seo' | 'account';
 export type MenuItem = { screen: string; title: string; sub: string | null; badge: number | null; locked: { reason: string } | null };
 export type Menu = { sampleCompany: boolean; services: Array<{ service: MenuService; groups: Array<{ title: string | null; items: MenuItem[] }> }> };
 /** 保存・実行の答え */
-export type Done = { message: string | null; screen: Screen | null; open: Ref | null };
+/** back：終わったら、前の画面へ戻る（送信・追加のあとに、一覧へ戻る） */
+export type Done = { message: string | null; screen: Screen | null; open: Ref | null; back: boolean };
 /** 入力がだめだったとき（項目ごとの文） */
 export type FormFail = DataFail & { fields?: Record<string, string> };
 export type RunResult = { ok: true; value: Done } | FormFail;
@@ -226,6 +230,12 @@ export function parseRef(v: unknown, scope: Scope = ''): Ref | null {
   return null;
 }
 
+/** 押す前の確かめ：文だけ（文字）でも、題・文・押すものの名前（まとまり）でもよい */
+function parseConfirm(v: unknown): Confirm | null {
+  const c = obj(v);
+  const text = c ? str(c.text, 300) : typeof v === 'string' ? str(v, 300) : null;
+  return text ? { title: c ? str(c.title, 60) : null, text, ok: c ? str(c.ok, 20) : null } : null;
+}
 export function parseAction(cid: Scope, v: unknown): Action | null {
   const o = obj(v);
   const label = o ? str(o.label, 40) : null;
@@ -239,12 +249,10 @@ export function parseAction(cid: Scope, v: unknown): Action | null {
     call = { method, path, body: obj(o.body) ?? {} };
   }
   if (!call && !open) return null;
-  const c = obj(o.confirm);
-  const confirmText = c ? str(c.text, 300) : typeof o.confirm === 'string' ? str(o.confirm, 300) : null;
   return {
     id: str(o.id, 60), label,
     style: oneOf(o.style, ['primary', 'secondary', 'danger'] as const, 'secondary'),
-    confirm: confirmText ? { title: c ? str(c.title, 60) : null, text: confirmText, ok: c ? str(c.ok, 20) : null } : null,
+    confirm: parseConfirm(o.confirm),
     call,
     input: call ? parseFields(arr(o.input), 0).slice(0, 12) : [],
     open,
@@ -520,8 +528,8 @@ export function parseBlock(cid: Scope, v: unknown): Block | null {
       const s = obj(o.submit);
       const path = s ? appPath(cid, s.path) : null;
       const method = String(s?.method ?? 'PUT').toUpperCase() as Method;
-      const submit = s && path && METHODS.includes(method) && method !== 'GET' ? { label: str(s.label, 30) ?? '保存する', method, path } : null;
-      return { type: 'form', title, id, help: str(o.help, 600), fields, submit };
+      const submit = s && path && METHODS.includes(method) && method !== 'GET' ? { label: str(s.label, 30) ?? '保存する', method, path, confirm: parseConfirm(s.confirm) } : null;
+      return { type: 'form', title, id, help: str(o.help, 600), fields, unsaved: str(o.unsaved, 60), submit };
     }
     case 'list': {
       const id = str(o.id, 60);
@@ -698,7 +706,7 @@ export function createLaruScreens(request: ScreenRequest) {
       if (isFail(r)) return r;
       if (r.status < 200 || r.status > 204) return fail(r, 'gone');
       const d = r.data ?? {};
-      return { ok: true, value: { message: str(d.message, 200), screen: d.screen ? parseScreen(cid, d.screen) : null, open: parseRef(d.open, cid) } };
+      return { ok: true, value: { message: str(d.message, 200), screen: d.screen ? parseScreen(cid, d.screen) : null, open: parseRef(d.open, cid), back: d.back === true } };
     },
   };
 }

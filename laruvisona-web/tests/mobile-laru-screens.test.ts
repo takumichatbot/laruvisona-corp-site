@@ -71,7 +71,12 @@ test('押せるもの：呼べない口が書いてあるものは出さない�
 test('入力の項目：種類ごとに読む。知らない種類・変な名前・同じ名前の 2 つめは捨てる', () => {
   const f = formOf('call.settings', 'basic');
   assert.deepEqual(f.fields.map((x) => `${x.key}:${x.type}`), ['company_name:text', 'hours:select', 'open:time', 'close:time', 'closed_days:multi', 'holiday_closed:toggle', 'max_concurrent:number']);
-  assert.deepEqual(f.submit, { label: '保存する', method: 'PUT', path: `${BASE}/screens/call.settings/forms/basic` });
+  assert.deepEqual(f.submit, { label: '保存する', method: 'PUT', path: `${BASE}/screens/call.settings/forms/basic`, confirm: null });
+  // 送る前の確かめ（一斉に送る、など）：文だけでも、題・文・押すものの名前でも
+  const withConfirm = (confirm: unknown) => (parseBlock(CID, { type: 'form', id: 'f', fields: [{ key: 'a', type: 'text' }], submit: { method: 'POST', path: `${BASE}/send`, confirm } }) as BlockOf<'form'>).submit?.confirm;
+  assert.deepEqual(withConfirm({ title: '送信内容の確認', text: '送信後は取り消しできません。', ok: '送信を確定する' }), { title: '送信内容の確認', text: '送信後は取り消しできません。', ok: '送信を確定する' });
+  assert.deepEqual(withConfirm('送りますか？'), { title: null, text: '送りますか？', ok: null });
+  assert.equal(withConfirm({ title: '題だけ' }), null, '文の無い確かめは、無いものとして扱う');
   const hours = f.fields[1] as FieldOf<'select'>;
   assert.equal(hours.value, 'always');
   assert.deepEqual(f.fields[2].showIf, { key: 'hours', in: ['business'] });
@@ -304,7 +309,7 @@ test('通信：メニュー・画面（行き先の値と、続き・さがす�
 
   const gone = await screens.run('cmp_a', { method: 'DELETE', path: `${BASE}/qa/101` }, {});
   assert.ok(gone.ok, '中身の無い 204 も、できたものとして扱う');
-  assert.deepEqual(gone.value, { message: null, screen: null, open: null });
+  assert.deepEqual(gone.value, { message: null, screen: null, open: null, back: false });
 
   const next = await screens.run('cmp_a', { method: 'POST', path: `${BASE}/call/enable` }, {});
   assert.ok(next.ok);
@@ -438,6 +443,13 @@ test('HP：通信（画面・保存と実行）は /api/app/ の下へ。答え�
   const refused = await screens.run(HP, { method: 'POST', path: '/api/sites/s1/duplicate' }, {});
   assert.equal(refused.ok, false, '/api/app/ の下でない口は、呼ばない');
   assert.equal(calls.length, 2);
+  assert.equal(done.ok && done.value.back, false, '書いていなければ、戻らない');
+  // 終わったら前の画面へ戻る（送信・追加のあと）：true のときだけ
+  const back = setup((c) => (c.method === 'GET' ? { status: 200, data: {} } : { status: 200, data: { message: '3件に送信しました', back: c.path.includes('yes') ? true : 'true' } }));
+  const sent = await back.screens.run(HP, { method: 'POST', path: '/api/app/do/newsletter.send?yes=1' }, {});
+  assert.deepEqual(sent.ok && [sent.value.message, sent.value.back, sent.value.open], ['3件に送信しました', true, null]);
+  const odd = await back.screens.run(HP, { method: 'POST', path: '/api/app/do/newsletter.send' }, {});
+  assert.equal(odd.ok && odd.value.back, false, 'true 以外の値は、戻らない');
 });
 
 test('一覧の行：押したときにそのまま行う操作（press）。くり返しの 1 件を 1 行に並べる（compact）', () => {

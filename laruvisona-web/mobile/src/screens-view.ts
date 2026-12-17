@@ -56,7 +56,7 @@ function after(host: ScreenHost, a: Pick<Action, 'then'>, r: Extract<RunResult, 
   host.dirty(false);
   const message = r.value.message ?? fallback;
   if (r.value.open) return host.open(r.value.open, message);
-  if (a.then === 'back') return host.back(true, message);
+  if (r.value.back || a.then === 'back') return host.back(true, message);
   if (r.value.screen) return host.replace(r.value.screen, message);
   host.reload(undefined, message);
 }
@@ -138,7 +138,7 @@ function notify(text: string, kind: 'info' | 'warn' = 'info') {
 function formBlock(b: BlockOf<'form'>, host: ScreenHost, forms: Array<() => boolean>, n: number): HTMLElement {
   const values = initialValues(b.fields);
   const status = h('p', { class: 'note warn', role: 'alert', hidden: true, 'data-testid': 'form-status' });
-  const unsaved = h('p', { class: 'hint unsaved', hidden: true, 'data-testid': 'form-unsaved', text: '保存していない変更があります。' });
+  const unsaved = h('p', { class: 'hint unsaved', hidden: true, 'data-testid': 'form-unsaved', text: b.unsaved ?? '保存していない変更があります。' });
   const dirty = () => isDirty(b.fields, values);
   const ui: FormUi = { errorEls: new Map(), uid: `f${n}`, upload: host.upload,
     changed: (path) => { clearError(ui, path); unsaved.hidden = !dirty() || !b.submit; host.dirty(forms.some((f) => f())); } };
@@ -160,6 +160,9 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, forms: Array<() => bool
       (shown.first ?? status).scrollIntoView({ block: 'center' });
       return;
     }
+    // 送る前の確かめ（一斉に送る、など。入力の確かめを通ってから聞く）
+    if (submit.confirm && !(await confirmSheet({ title: submit.confirm.title ?? submit.label, text: submit.confirm.text, ok: submit.confirm.ok ?? submit.label }))) return;
+    if (!host.live()) return;
     save.setAttribute('disabled', ''); status.hidden = true;
     const r = await host.run(submit, { values: bodyOf(b.fields, values) });
     if (!host.live()) return;
