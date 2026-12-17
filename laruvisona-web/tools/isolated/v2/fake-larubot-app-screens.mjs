@@ -8,17 +8,20 @@
       POST /api/v1/companies/{cid}/app/uploads（本文 {"file": {"name", "type", "data"}}。答え {"file_id", "url"}）
   ・中身は、アプリの試験と同じ例のファイルを読む（LARU_SCREENS_EXAMPLES。既定はアプリの作業場所の tests/fixtures）。
     保存した値・足した行・消した行は、この中だけで覚える（/__test/reset・/__test/app-screens で戻る）
-  ・/__test/app-screens（POST）：{ enabled, failSave: 'invalid'|'forbidden'|null, reset } で、出し方を切り替える。
+  ・/__test/app-screens（POST）：{ enabled, failSave: 'invalid'|'forbidden'|null, reset, examples, nested } で、出し方を切り替える。
     enabled の既定は false（口が無い＝404。いまの本番と同じ）
+    examples: 'reply23' にすると、larubot の本物の答えの例（23 回目の返事）を出す（fake-larubot-app-screens23.mjs）
 */
 import fs from 'node:fs';
+import { createAppScreens23 } from './fake-larubot-app-screens23.mjs';
 
 const DEFAULT_EXAMPLES = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/laru-screens-examples-hp-20261217.json';
 
 export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMPLES || DEFAULT_EXAMPLES } = {}) {
   let raw = null;
   try { raw = fs.readFileSync(examplesPath, 'utf8'); } catch { raw = null; }
-  let flags = { enabled: false, failSave: null };
+  let flags = { enabled: false, failSave: null, examples: 'hp', nested: false };
+  const real = createAppScreens23();
   let state = new Map();          // cid → { forms, qa, members, enabled, bookings, uploads }
   let seq = 200;
 
@@ -115,6 +118,10 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
     const cid = decodeURIComponent(m[1]);
     const rest = m[2];
     if (!ctx.permOf(cid)) return [403, { error: 'forbidden', error_description: 'この会社のメンバーではありません。' }];
+    if (flags.examples === 'reply23') {
+      if (method !== 'GET' && ctx.permOf(cid) === 'readonly') return [403, { error: 'forbidden', error_description: '閲覧のみの方は、変更できません。' }];
+      return real.handle(method, cid, rest, query, body, flags);
+    }
     const ex = examples(cid);
     const st = stateOf(cid);
     const values = body && typeof body.values === 'object' && body.values ? body.values : {};
@@ -196,10 +203,11 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
     handle,
     getFlags: () => ({ ...flags }),
     setFlags(next) {
-      flags = { enabled: next.enabled === true, failSave: ['invalid', 'forbidden'].includes(next.failSave) ? next.failSave : null };
-      if (next.reset === true) state = new Map();
-      return { ...flags, examples: !!raw };
+      flags = { enabled: next.enabled === true, failSave: ['invalid', 'forbidden'].includes(next.failSave) ? next.failSave : null,
+        examples: next.examples === 'reply23' && real.ready() ? 'reply23' : 'hp', nested: next.nested === true };
+      if (next.reset === true) { state = new Map(); real.reset(); }
+      return { ...flags, loaded: !!raw };
     },
-    reset() { flags = { enabled: false, failSave: null }; state = new Map(); seq = 200; },
+    reset() { flags = { enabled: false, failSave: null, examples: 'hp', nested: false }; state = new Map(); real.reset(); seq = 200; },
   };
 }

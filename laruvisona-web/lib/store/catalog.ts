@@ -11,6 +11,7 @@
 //   （larubot.tokyo 側の 14 回目の返事の 2 章のプラン。larubot へは <サービス>.<プラン>.<払い方> の名前で送る）
 // - LARU CALL（16 回目の返事・出荷 322）：3 プランは 1 つのグループ。追加の件数は消耗型（CONSUMABLES）。
 // - LARU CALL のオプション（18 回目の返事・出荷 325）：Smart Transfer・AI Team・フォローコール。オプションごとに別のグループ。
+//   営業電話（AI）Lite・Standard・Pro（22・23 回目の返事）は、フォローコールと同じグループ（発信のオプションは 1 社に 1 つ）。
 //   larubot へは call_option.<オプション>.monthly。買えるのはアプリで LARU CALL の基本プランを契約中の会社だけ（larubot が確かめる）
 // - ストアの ID は、いったんストアに作ると変えられない。ここを変えるときは、ストアの商品と一緒に変える
 export type StoreService = 'hp' | 'bot' | 'seo' | 'call' | 'call_option';
@@ -62,6 +63,12 @@ const CALL_OPTIONS: Array<{ plan: string; id: string }> = [
   { plan: 'smart_transfer', id: 'smart_transfer' },
   { plan: 'ai_team', id: 'ai_team' },
   { plan: 'followcall', id: 'followcall' },
+  // 営業電話（AI）の 3 段（larubot の 22・23 回目の返事）。会社が持つ発信のオプションは 1 つだけなので、ストアでは
+  // フォローコールと同じ定期購入のグループに入れる（下から followcall → sales_call_lite → sales_call → sales_call_pro）。
+  // 同じグループの中の変更は、larubot が change_in_store で通す
+  { plan: 'sales_call_lite', id: 'sales_call_lite' },
+  { plan: 'sales_call', id: 'sales_call' },
+  { plan: 'sales_call_pro', id: 'sales_call_pro' },
 ];
 
 function items(

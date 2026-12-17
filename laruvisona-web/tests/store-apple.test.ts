@@ -42,7 +42,10 @@ test('Apple のルート証明書：埋め込んだものは Apple Root CA - G3�
 });
 
 test('商品の一覧：LARU HP 5・LARUbot 3・LARU SEO 4・LARU CALL 3 プラン・LARU CALL のオプション 3 の月払いだけ（年払い・半年払いは Web だけ。お試しなし）と、LARU CALL の追加の件数。ID から引ける', () => {
-  assert.equal(STORE_CATALOG.length, 5 + 3 + 4 + 3 + 3);
+  assert.equal(STORE_CATALOG.length, 5 + 3 + 4 + 3 + 6);
+  // 営業電話（AI）の 3 段（22・23 回目の返事）：larubot の商品 ID と同じ名前
+  assert.deepEqual(['sales_call_lite', 'sales_call', 'sales_call_pro'].map((id) => byAppleProductId(`jp.laruvisona.laru.call_option.${id}.monthly`)?.larubotProduct),
+    ['call_option.sales_call_lite.monthly', 'call_option.sales_call.monthly', 'call_option.sales_call_pro.monthly']);
   // LARU CALL のオプション（18 回目の 3 章・出荷 325）：larubot へは call_option.<オプション>.monthly
   const st = byAppleProductId('jp.laruvisona.laru.call_option.smart_transfer.monthly');
   assert.deepEqual([st?.owner, st?.plan, st?.larubotProduct, st?.googleProductId], ['larubot', 'smart_transfer', 'call_option.smart_transfer.monthly', 'call_option_smart_transfer']);
