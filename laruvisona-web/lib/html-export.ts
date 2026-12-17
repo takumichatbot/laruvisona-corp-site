@@ -365,6 +365,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
 (function(){
   var sid=window.__LHPSID; if(!sid)return;
   var root=document.getElementById('lhp-shop-list-${bid}'); if(!root)return;
+  // 公開したときの値は初めの形だけ。商品を読んだときの答え（payments：今オンラインで買えるか）で決め直す（2026-12-17）
   var PAYOFF=${js(process.env.HP_SHOP_PAYMENTS_ENABLED !== '1')};
   var KEY='laru_cart_'+sid, QB='width:36px;height:36px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:18px;font-weight:700;cursor:pointer;color:#0f172a';
   var products=[], chosen={}, cart={};
@@ -378,6 +379,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   function yen(n){return '¥'+n.toLocaleString();}
   function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
   fetch('/api/hp/shop/products?siteId='+encodeURIComponent(sid)).then(function(r){return r.json()}).then(function(d){
+    if(typeof d.payments==='boolean')PAYOFF=!d.payments;
     products=d.products||[];
     products.forEach(function(p){if(p.variants&&p.variants.length)chosen[p.id]=p.variants[0].id;});
     render();
@@ -442,6 +444,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   function price(){var v=variant();return p.price+((v&&v.priceDelta)||0);}
   function stock(){var v=variant();var s=v?v.stock:p.stock;return (s===null||s===undefined)?Infinity:s;}
   fetch('/api/hp/shop/products?siteId='+encodeURIComponent(sid)).then(function(r){return r.json()}).then(function(d){
+    if(typeof d.payments==='boolean')PAYOFF=!d.payments;
     var list=d.products||[];for(var i=0;i<list.length;i++)if(list[i].id===PID)p=list[i];
     if(!p){box.innerHTML='<p style="text-align:center;color:#94a3b8">商品が見つかりません</p>';return;}
     if(p.variants&&p.variants.length)vid=p.variants[0].id;

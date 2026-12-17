@@ -40,21 +40,44 @@ export function renderedCompany(): string | null { return renderedCid; }
 
 function sendCompanyOnWrites(cid: string) {
   if (renderedCid === null) renderedCid = cid;
+  patchFetch();
+}
+
+/**
+ * LARU アカウントの形の /laruHP の画面すべてで、読み込んだときに呼ぶ（app/laruHP/layout.tsx の LaruWebWrites）。2026-12-17
+ * セッションを読まない画面（ショップ・注文・予約の受付の設定など。createClient を使わない画面）でも、書き換えに会社を付ける。
+ * 会社がまだ分からないときは、書き換えを送る前にセッションを読む（ログインしていなければ付けない。サーバーが 401 か 409 で断る）
+ */
+export function installCompanyOnWrites(): void {
+  if (webAccountsMode() !== 'larubot') return;
+  patchFetch();
+}
+
+function patchFetch() {
   if (fetchPatched || typeof window === 'undefined') return;
   fetchPatched = true;
   const original = window.fetch.bind(window);
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    let url: URL | null = null;
+    let write = false;
     try {
       const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const url = new URL(href, window.location.href);
+      url = new URL(href, window.location.href);
       const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
-      if (renderedCid && url.origin === window.location.origin && url.pathname.startsWith('/api/') && method !== 'GET' && method !== 'HEAD') {
-        const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-        if (!headers.has(COMPANY_HEADER)) headers.set(COMPANY_HEADER, renderedCid);
-        return original(input, { ...init, headers });
-      }
+      write = url.origin === window.location.origin && url.pathname.startsWith('/api/') && method !== 'GET' && method !== 'HEAD';
     } catch { /* 読めない形の URL は、そのまま送る */ }
-    return original(input, init);
+    if (!write || !url) return original(input, init);
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    if (!headers.has(COMPANY_HEADER)) {
+      let cid = renderedCid;
+      // ログイン・ログアウト・会社の切り替えの口は、会社が分からなくても待たずに送る
+      if (cid === null && !url.pathname.startsWith('/api/laru/auth/')) {
+        const s = await readWebSession();
+        cid = s.signedIn && s.cid ? s.cid : null;
+      }
+      if (cid) headers.set(COMPANY_HEADER, cid);
+    }
+    return original(input, { ...init, headers });
   };
 }
 

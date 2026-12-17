@@ -157,6 +157,20 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
       await page.waitForFunction(() => !new URL(location.href).searchParams.has('connect'), null, { timeout: 60000 });
       assert(!new URL(page.url()).pathname.startsWith('/laruHP/auth'), `ログインの画面へ戻された：${page.url()}`);
     }
+    // ショップ：画面から商品を足して直す（セッションを読まない画面でも、書き換えに会社の印が付く。2026-12-17 まで 409 になっていた）
+    if (!only.length || only.includes('shop')) {
+      await page.goto(`${API}/laruHP/shop`, { waitUntil: 'domcontentloaded', timeout: 300000 });
+      await page.getByRole('button', { name: '商品・サービスを追加' }).click({ timeout: 300000 });
+      await page.getByPlaceholder('例：カットカラーセット').fill('見本の商品（Web の確かめ）');
+      await page.getByPlaceholder('5000').fill('1200');
+      const [added] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/products') && r.request().method() === 'POST', { timeout: 120000 }), page.getByRole('button', { name: '商品を追加' }).click()]);
+      eq(added.status(), 200, `ショップの商品の追加 ${await added.text()}`);
+      await page.getByRole('button', { name: '編集' }).first().click();
+      await page.getByPlaceholder('5000').fill('1500');
+      const [edited] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/products?productId=') && r.request().method() === 'PATCH', { timeout: 120000 }), page.getByRole('button', { name: '変更を保存' }).click()]);
+      eq(edited.status(), 200, `ショップの商品の編集 ${await edited.text()}`);
+      eq(added.request().headers()['x-laru-cid'], 'cmp_test', '書き換えの会社の印');
+    }
     await open('/laruHP/crm', () => hasOption('Aの工務店'));
     await open('/laruHP/members', () => hasOption('Aの工務店'));
     await open('/laruHP/plans', () => page.waitForLoadState('networkidle', { timeout: 180000 }));

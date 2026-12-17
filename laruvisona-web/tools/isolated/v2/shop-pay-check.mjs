@@ -78,6 +78,9 @@ await check('口座がまだ（登録の途中）：買えない（503）・Web 
   eq(r.json?.error, 'このショップの入金先が準備できていません', '文');
   const s = await api(`/api/sites/${SITE}/shop/payments?fresh=1`, { who: P.admin });
   eq([s.status, s.json?.available, s.json?.connected, s.json?.ready, s.json?.company, s.json?.can_connect], [200, true, true, false, true, true], '入金先の状態');
+  // 公開したサイトのショップ：読むたびに「今オンラインで買えるか」を決め直す（公開し直さなくてよい）
+  const pr = await api(`/api/hp/shop/products?siteId=${SITE}`);
+  eq([pr.status, pr.json?.payments, pr.json?.products?.length], [200, false, 1], '公開のショップ（まだ買えない）');
 });
 
 let sessionId = null;
@@ -86,6 +89,7 @@ await check('口座が売れる状態：Checkout を会社の連結アカウン�
   await setPayments('ready');
   const s = await api(`/api/sites/${SITE}/shop/payments?fresh=1`, { who: P.member });
   eq([s.json?.ready, s.json?.can_connect], [true, false], 'メンバーには、つなぐボタンを出さない');
+  eq((await api(`/api/hp/shop/products?siteId=${SITE}`)).json?.payments, true, '公開のショップ（買える）');
   const r = await buy();
   eq(r.status, 200, '状態');
   assert(/^https:\/\/checkout\.stripe\.test\/cs_/.test(r.json?.url ?? ''), `URL ${r.json?.url}`);

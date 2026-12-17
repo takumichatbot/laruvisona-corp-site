@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -8,6 +8,7 @@ import {
   isCurrent, currentLabel,
   type NavItem, type NavIconName,
 } from '@/lib/laruhp-nav';
+import { readWebSession, webAccountsMode } from '@/lib/hp-account/web-client';
 
 /**
  * ログイン後の画面の骨組み。
@@ -118,6 +119,8 @@ export default function AppShell({
   const pathname = usePathname() || '';
   const [open, setOpen] = useState(false);
   const heading = title || currentLabel(pathname) || 'LARU HP';
+  // LARU アカウントの形：画面を開いたときの会社を覚える（書き換えに付ける会社。lib/hp-account/web-client.ts）。2026-12-17
+  useEffect(() => { if (webAccountsMode() === 'larubot') void readWebSession(); }, []);
 
   return (
     <div className={`shell laru-touch${fill ? ' is-fill' : ''}`}>
