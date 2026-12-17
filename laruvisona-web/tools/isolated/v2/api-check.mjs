@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { mintToken, subFor } from './fake-larubot.mjs';
+import { mintToken, mintSecurityEvent, subFor } from './fake-larubot.mjs';
 import { mintInternalToken } from './token-bridge.mjs';
 
 const argv = process.argv.slice(2);
@@ -231,6 +231,37 @@ await check('通知の端末：結び付け・確かめ・外す（人ごと）'
   eq((await api('/api/app-push', { who: P.member, method: 'PATCH', body: { token: t } })).json.owned, true, '自分の端末');
   eq((await api('/api/app-push', { who: P.admin, method: 'PATCH', body: { token: t } })).json.owned, false, 'ほかの人の端末');
   eq((await api('/api/app-push', { who: P.member, method: 'DELETE', body: { token: t } })).status, 200, '外す');
+});
+
+// larubot の知らせ（会社で起きたこと・28 回目の 4 章）：端末を結び付けると、そのときの会社を控える（90 の 18）。
+// 知らせは 202 で受け、同じ jti の 2 回目も 202。会社から外れた知らせで、その人のその会社の控えを外す
+await check('知らせ（会社で起きたこと）：端末の会社を控える・202 で受ける・会社から外れたら控えを外す', async () => {
+  // この確かめだけの人（会社から外れる知らせを送るため、ほかの確かめの人は使わない）
+  const pushy = { uid: 506, cid: CO, perm: 'member' };
+  await rpc('laruhp_ensure_profile', { p_id: subFor(pushy.uid), p_larubot_user_id: pushy.uid, p_email: `u${pushy.uid}@example.com`, p_company_public_id: CO });
+  const t = `apns-${crypto.randomBytes(12).toString('hex')}`;
+  eq((await api('/api/app-push', { who: pushy, method: 'POST', body: { token: t, platform: 'ios' } })).status, 200, '結び付け');
+  const noted = await svc(`/laruhp_push_companies?cid=eq.${CO}&user_id=eq.${subFor(pushy.uid)}&select=cid`);
+  eq(noted.length, 1, '会社の控え');
+  // ほかの会社の人の結び付けは、その人の会社だけを控える
+  const t2 = `apns-${crypto.randomBytes(12).toString('hex')}`;
+  eq((await api('/api/app-push', { who: P.other, method: 'POST', body: { token: t2, platform: 'ios' } })).status, 200, 'ほかの会社の結び付け');
+  eq((await svc(`/laruhp_push_companies?cid=eq.${CO}&user_id=eq.${subFor(P.other.uid)}&select=cid`)).length, 0, 'ほかの会社の人は控えない');
+  const send = async (type, body, extra = {}) => {
+    const set = mintSecurityEvent(STATE, { port: larubotPort, type, body, ...extra });
+    return api('/api/laru/events', { method: 'POST', raw: set, headers: { 'Content-Type': 'application/secevent+jwt' } });
+  };
+  const jti = crypto.randomUUID();
+  const act = { cid: CO, service: 'call', type: 'reception', id: '101', audience: 'all' };
+  eq((await send('https://larubot.tokyo/events/activity', act, { jti })).status, 202, '受付の知らせ');
+  eq((await send('https://larubot.tokyo/events/activity', act, { jti })).status, 202, '同じ知らせの 2 回目');
+  eq((await send('https://larubot.tokyo/events/activity', { ...act, audience: [subFor(pushy.uid)] })).status, 202, '人の並びの知らせ');
+  eq((await send('https://larubot.tokyo/events/activity', { ...act, type: 'voicemail' })).status, 202, '知らない種類は受けるだけ');
+  eq((await send('https://larubot.tokyo/events/activity', { ...act, id: '../x' })).status, 400, '形の違う ID');
+  // 会社から外れた（perm が null）：その人のその会社の控えを外す
+  eq((await send('https://larubot.tokyo/events/membership-changed', { cid: CO, sub: subFor(pushy.uid), perm: null })).status, 202, '会社から外れた知らせ');
+  eq((await svc(`/laruhp_push_companies?cid=eq.${CO}&user_id=eq.${subFor(pushy.uid)}&select=cid`)).length, 0, '控えを外した');
+  await api('/api/app-push', { who: P.other, method: 'DELETE', body: { token: t2 } });
 });
 
 await check('サイトを作る・複製する：会社の admin だけ（member は 403）。上限と契約は会社ごと', async () => {

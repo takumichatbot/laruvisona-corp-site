@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict nN7IsDu8JQAFHTMHe242sGQcG9Hz4b5daJnRIeErfzEXPAVk3IgGPom7D3i1sQM
+\restrict onZL0FaAdUEo0bnFMR5hKLGpBZFfNgAWpdPOlohrjIrnJ2vhGZ1tcKV357JcVPm
 
 
 SET statement_timeout = 0;
@@ -1519,6 +1519,27 @@ end $$;
 
 
 --
+-- Name: laruhp_note_push_company(uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_note_push_company(p_user uuid, p_token text, p_cid text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare v_id uuid;
+begin
+  if p_user is null or p_token is null or p_cid is null or p_cid !~ '^[A-Za-z0-9_:.-]{1,200}$' then return false; end if;
+  perform pg_advisory_xact_lock(hashtext('hp_app_push:' || p_token));
+  select id into v_id from public.hp_app_push_tokens where token = p_token and user_id = p_user and disabled_at is null;
+  if v_id is null then return false; end if;
+  delete from public.laruhp_push_companies where token_id = v_id and user_id <> p_user;
+  insert into public.laruhp_push_companies (token_id, user_id, cid) values (v_id, p_user, p_cid)
+  on conflict (token_id, cid) do update set user_id = excluded.user_id, updated_at = now();
+  return true;
+end $_$;
+
+
+--
 -- Name: laruhp_order_status_guard(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2783,6 +2804,20 @@ CREATE TABLE public.laruhp_deleted_users (
 
 
 --
+-- Name: laruhp_push_companies; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_push_companies (
+    token_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    cid text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_push_companies_cid_check CHECK ((cid ~ '^[A-Za-z0-9_:.-]{1,200}$'::text))
+);
+
+
+--
 -- Name: laruhp_security_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3567,6 +3602,14 @@ ALTER TABLE ONLY public.laruhp_deleted_users
 
 
 --
+-- Name: laruhp_push_companies laruhp_push_companies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_push_companies
+    ADD CONSTRAINT laruhp_push_companies_pkey PRIMARY KEY (token_id, cid);
+
+
+--
 -- Name: laruhp_security_events laruhp_security_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3982,6 +4025,20 @@ CREATE INDEX larubot_conversations_site_updated_idx ON public.larubot_conversati
 
 
 --
+-- Name: laruhp_push_companies_cid; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_push_companies_cid ON public.laruhp_push_companies USING btree (cid);
+
+
+--
+-- Name: laruhp_push_companies_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_push_companies_user ON public.laruhp_push_companies USING btree (user_id, cid);
+
+
+--
 -- Name: laruhp_site_tombstones_domain_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4248,6 +4305,13 @@ CREATE TRIGGER laruhp_guard_site_publication_trg BEFORE UPDATE ON public.sites F
 
 
 --
+-- Name: laruhp_push_companies laruhp_push_companies_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER laruhp_push_companies_updated_at BEFORE UPDATE ON public.laruhp_push_companies FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
+
+
+--
 -- Name: laruhp_store_credits laruhp_store_credits_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4510,6 +4574,22 @@ ALTER TABLE ONLY public.larubot_conversations
 
 ALTER TABLE ONLY public.laruhp_company_plans
     ADD CONSTRAINT laruhp_company_plans_billing_sub_fkey FOREIGN KEY (billing_sub) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: laruhp_push_companies laruhp_push_companies_token_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_push_companies
+    ADD CONSTRAINT laruhp_push_companies_token_id_fkey FOREIGN KEY (token_id) REFERENCES public.hp_app_push_tokens(id) ON DELETE CASCADE;
+
+
+--
+-- Name: laruhp_push_companies laruhp_push_companies_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_push_companies
+    ADD CONSTRAINT laruhp_push_companies_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
 
 
 --
@@ -5046,6 +5126,12 @@ ALTER TABLE public.laruhp_deleted_companies ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.laruhp_deleted_users ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_push_companies; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_push_companies ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: laruhp_security_events; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5665,6 +5751,14 @@ GRANT ALL ON FUNCTION public.laruhp_newsletter_set_paused(p_site uuid, p_company
 
 
 --
+-- Name: FUNCTION laruhp_note_push_company(p_user uuid, p_token text, p_cid text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_note_push_company(p_user uuid, p_token text, p_cid text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_note_push_company(p_user uuid, p_token text, p_cid text) TO service_role;
+
+
+--
 -- Name: FUNCTION laruhp_order_status_guard(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -6057,6 +6151,13 @@ GRANT ALL ON TABLE public.laruhp_deleted_users TO service_role;
 
 
 --
+-- Name: TABLE laruhp_push_companies; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_push_companies TO service_role;
+
+
+--
 -- Name: TABLE laruhp_security_events; Type: ACL; Schema: public; Owner: -
 --
 
@@ -6212,5 +6313,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict nN7IsDu8JQAFHTMHe242sGQcG9Hz4b5daJnRIeErfzEXPAVk3IgGPom7D3i1sQM
+\unrestrict onZL0FaAdUEo0bnFMR5hKLGpBZFfNgAWpdPOlohrjIrnJ2vhGZ1tcKV357JcVPm
 

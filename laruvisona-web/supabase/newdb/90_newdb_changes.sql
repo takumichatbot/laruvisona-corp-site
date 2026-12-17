@@ -897,4 +897,43 @@ grant all on table public.laruhp_company_admin_notes to service_role;
 create trigger laruhp_company_admin_notes_updated_at before update on public.laruhp_company_admin_notes
   for each row execute function public.update_updated_at();
 
+
+-- ── 18. アプリの通知：端末ごとに、アプリで使っている会社（2026-12-18・larubot の知らせ events/activity）──────────────
+-- larubot の知らせ（電話の受付・予約・担当者の呼び出し・フォーム・記事ができた）は、会社（cid）ごとに届く。
+-- 送り先は「その会社を、そのアプリで使った人の端末」。アプリが端末を結び付ける（/api/app-push）たびに、
+-- そのときの会社（larubot で確かめたアクセストークンの cid）を、ここに控える（会社を切り替えるたびに足す）。
+-- 別の人がその端末で入り直したら、前の人の会社は外す。会社から外れた・会社が消えた知らせ（/api/laru/events）でも外す。
+create table public.laruhp_push_companies (
+  token_id uuid not null references public.hp_app_push_tokens(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  cid text not null check (cid ~ '^[A-Za-z0-9_:.-]{1,200}$'),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (token_id, cid)
+);
+create index laruhp_push_companies_cid on public.laruhp_push_companies (cid);
+create index laruhp_push_companies_user on public.laruhp_push_companies (user_id, cid);
+alter table public.laruhp_push_companies enable row level security;
+revoke all on table public.laruhp_push_companies from public, anon, authenticated;
+grant all on table public.laruhp_push_companies to service_role;
+create trigger laruhp_push_companies_updated_at before update on public.laruhp_push_companies
+  for each row execute function public.update_updated_at();
+
+-- 端末（その人に結び付いていて、止めていないもの）に、いまの会社を控える。別の人の控えは外す
+create or replace function public.laruhp_note_push_company(p_user uuid, p_token text, p_cid text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if p_user is null or p_token is null or p_cid is null or p_cid !~ '^[A-Za-z0-9_:.-]{1,200}$' then return false; end if;
+  perform pg_advisory_xact_lock(hashtext('hp_app_push:' || p_token));
+  select id into v_id from public.hp_app_push_tokens where token = p_token and user_id = p_user and disabled_at is null;
+  if v_id is null then return false; end if;
+  delete from public.laruhp_push_companies where token_id = v_id and user_id <> p_user;
+  insert into public.laruhp_push_companies (token_id, user_id, cid) values (v_id, p_user, p_cid)
+  on conflict (token_id, cid) do update set user_id = excluded.user_id, updated_at = now();
+  return true;
+end $$;
+revoke all on function public.laruhp_note_push_company(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.laruhp_note_push_company(uuid, text, text) to service_role;
+
 commit;

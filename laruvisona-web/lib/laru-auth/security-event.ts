@@ -15,13 +15,28 @@ export const LARU_EVENT = {
   companyDeleted: 'https://larubot.tokyo/events/company-deleted',
   membershipChanged: 'https://larubot.tokyo/events/membership-changed',
   userDeleted: 'https://larubot.tokyo/events/user-deleted',
+  /** 会社で起きたこと（電話の受付・予約・担当者の呼び出し・フォーム・記事ができた）。larubot.tokyo 側の 28 回目の 4 章（2026-12-18） */
+  activity: 'https://larubot.tokyo/events/activity',
 } as const;
+
+/** 知らせの種類とサービス（28 回目の 4 章の表）。知らない組み合わせは、受け取って控えるだけ（通知は出さない） */
+export const ACTIVITY_TYPES = {
+  reception: 'call',
+  booking: 'call',
+  needs_human: 'chat',
+  form: 'chat',
+  article_ready: 'seo',
+} as const;
+export type ActivityType = keyof typeof ACTIVITY_TYPES;
+export type ActivityService = (typeof ACTIVITY_TYPES)[ActivityType];
 
 type Base = { jti: string; iat: number; toe: number };
 export type LaruSecurityEvent =
   | (Base & { kind: 'company-deleted'; cid: string })
   | (Base & { kind: 'membership-changed'; cid: string; sub: string; perm: CompanyPerm | null })
   | (Base & { kind: 'user-deleted'; sub: string })
+  /** audience：見られる人の sub（小文字）。全員なら 'all'。名前・番号・用件は入っていない */
+  | (Base & { kind: 'activity'; cid: string; service: ActivityService; type: ActivityType; id: string; audience: 'all' | string[] })
   | (Base & { kind: 'unknown'; type: string }); // 知らない種類：受け取って控えるだけ（larubot が後から足しても、送り直しを繰り返させない）
 
 // RFC 8935 の答えの err（400 のとき）
@@ -34,6 +49,8 @@ export function securityEventErrorCode(message: string): SecurityEventError {
 }
 
 const CID_RE = /^[A-Za-z0-9_:.-]{1,200}$/;
+/** 知らせの 1 件の ID（受付の番号・会話の ID・記事の ID・予約の番号・フォームの受付番号）。アプリの routes.ts と同じ形 */
+const ACTIVITY_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
 export function createSecurityEventVerifier(config: {
   issuer: string;
@@ -79,14 +96,32 @@ export function createSecurityEventVerifier(config: {
       }
       case LARU_EVENT.userDeleted:
         return { ...base, kind: 'user-deleted', sub: sub() };
+      case LARU_EVENT.activity: {
+        const t = String(body.type ?? '');
+        const service = String(body.service ?? '');
+        // 知らない種類（あとから足された種類）：受け取って控えるだけ。larubot に送り直しを繰り返させない
+        if (!Object.hasOwn(ACTIVITY_TYPES, t) || ACTIVITY_TYPES[t as ActivityType] !== service) return { ...base, kind: 'unknown', type: `${type}#${t.slice(0, 40)}` };
+        if (typeof body.id !== 'string' && typeof body.id !== 'number') throw new Error('set_activity_id_invalid');
+        const id = String(body.id);
+        if (!ACTIVITY_ID_RE.test(id)) throw new Error('set_activity_id_invalid');
+        let audience: 'all' | string[];
+        if (body.audience === 'all') audience = 'all';
+        else if (Array.isArray(body.audience) && body.audience.length <= 1000 && body.audience.every((x) => isUuid(x))) audience = [...new Set((body.audience as string[]).map((x) => x.toLowerCase()))];
+        else throw new Error('set_audience_list_invalid');
+        return { ...base, kind: 'activity', cid: cid(), service: service as ActivityService, type: t as ActivityType, id, audience };
+      }
       default:
         return { ...base, kind: 'unknown', type: type.slice(0, 200) };
     }
   };
 }
 
-// SQL の laruhp_security_event に渡す形
+// SQL の laruhp_security_event に渡す形。会社で起きたこと（activity）は、同じ知らせを 2 回出さないための控えだけ
+// （SQL は種類を 4 つしか知らないので「知らない種類」として控える。中身は種類だけで、会社・人・ID は残さない）
 export function securityEventRpcArgs(e: LaruSecurityEvent) {
+  if (e.kind === 'activity') {
+    return { p_jti: e.jti, p_kind: 'unknown', p_toe: new Date(e.toe * 1000).toISOString(), p_cid: null, p_sub: null, p_perm: null, p_payload: { type: `${LARU_EVENT.activity}#${e.type}` } };
+  }
   return {
     p_jti: e.jti,
     p_kind: e.kind,

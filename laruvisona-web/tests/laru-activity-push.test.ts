@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { createLarubotKeys, larubotSub, LARUBOT_ISSUER, HP_AUDIENCE } from '../lib/laru-auth/larubot-token.ts';
+import { createSecurityEventVerifier, securityEventRpcArgs, LARU_EVENT } from '../lib/laru-auth/security-event.ts';
+import { activityPayload, activityTargets, forgetPushCompany, notifyActivity, ACTIVITY_MAX_AGE_MS, type ActivityEvent } from '../lib/laru-auth/activity-push.ts';
+
+// larubot の知らせ（会社で起きたこと・events/activity）。larubot.tokyo 側の 28 回目の 4 章（2026-12-18）と、その例（JSON の activity）
+const b64u = (v: unknown) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
+function setup() {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'sig', alg: 'ES256' };
+  const fetchImpl = (async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })) as typeof fetch;
+  const keys = createLarubotKeys({ jwksUrl: `${LARUBOT_ISSUER}/.well-known/jwks.json`, fetchImpl });
+  const verify = createSecurityEventVerifier({ issuer: LARUBOT_ISSUER, audience: HP_AUDIENCE, keys });
+  const now = Math.floor(Date.now() / 1000);
+  const set = (body: Record<string, unknown>) => {
+    const input = `${b64u({ alg: 'ES256', kid: 'k1', typ: 'secevent+jwt' })}.${b64u({ iss: LARUBOT_ISSUER, aud: HP_AUDIENCE, iat: now, jti: crypto.randomUUID(), toe: now - 5, events: { [LARU_EVENT.activity]: body } })}`;
+    return `${input}.${crypto.sign('sha256', Buffer.from(input), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
+  };
+  return { verify, set };
+}
+
+// 28 回目の例（activity）の 5 つ
+const EXAMPLES = [
+  { cid: 'cmp_a', service: 'call', type: 'reception', id: '101', audience: 'all' },
+  { cid: 'cmp_a', service: 'chat', type: 'needs_human', id: 'c_d2ViLXNhbXBsZQ', audience: 'all' },
+  { cid: 'cmp_a', service: 'call', type: 'booking', id: '55', audience: 'all' },
+  { cid: 'cmp_a', service: 'chat', type: 'form', id: 'R7Q2K', audience: 'all' },
+  { cid: 'cmp_a', service: 'seo', type: 'article_ready', id: '1', audience: 'all' },
+];
+
+test('知らせ（会社で起きたこと）：28 回目の例の 5 つを読む。同じ知らせを 2 回出さないための控えは、種類だけ', async () => {
+  const { verify, set } = setup();
+  for (const ex of EXAMPLES) {
+    const e = await verify(set(ex));
+    assert.equal(e.kind, 'activity', ex.type);
+    if (e.kind !== 'activity') continue;
+    assert.deepEqual([e.cid, e.service, e.type, e.id, e.audience], [ex.cid, ex.service, ex.type, ex.id, 'all']);
+    const args = securityEventRpcArgs(e);
+    assert.deepEqual([args.p_kind, args.p_cid, args.p_sub], ['unknown', null, null], 'SQL には会社・人を残さない');
+    assert.deepEqual(args.p_payload, { type: `${LARU_EVENT.activity}#${ex.type}` });
+  }
+});
+
+test('知らせ（会社で起きたこと）：audience は人の並び（小文字・重なりを除く）か all だけ。種類とサービスの組み合わせも見る', async () => {
+  const { verify, set } = setup();
+  const a = larubotSub(1), b = larubotSub(2);
+  const e = await verify(set({ cid: 'cmp_a', service: 'call', type: 'reception', id: 7, audience: [a.toUpperCase(), a, b] }));
+  assert.ok(e.kind === 'activity');
+  assert.deepEqual(e.kind === 'activity' && [e.id, e.audience], ['7', [a, b]]);
+  // 知らない種類・サービスの食い違い：受け取って控えるだけ（通知は出さない・送り直しも求めない）
+  for (const body of [{ cid: 'cmp_a', service: 'call', type: 'voicemail', id: '1', audience: 'all' }, { cid: 'cmp_a', service: 'seo', type: 'reception', id: '1', audience: 'all' }]) {
+    assert.equal((await verify(set(body))).kind, 'unknown', JSON.stringify(body));
+  }
+  // 形の違うもの：止める（400）
+  const bad: Array<[Record<string, unknown>, string]> = [
+    [{ cid: 'cmp_a', service: 'call', type: 'reception', id: '../x', audience: 'all' }, 'set_activity_id_invalid'],
+    [{ cid: 'cmp_a', service: 'call', type: 'reception', audience: 'all' }, 'set_activity_id_invalid'],
+    [{ cid: 'cmp_a', service: 'call', type: 'reception', id: '1', audience: ['not-a-sub'] }, 'set_audience_list_invalid'],
+    [{ cid: 'cmp_a', service: 'call', type: 'reception', id: '1' }, 'set_audience_list_invalid'],
+    [{ cid: 'bad cid', service: 'call', type: 'reception', id: '1', audience: 'all' }, 'set_cid_invalid'],
+  ];
+  for (const [body, code] of bad) await assert.rejects(verify(set(body)), (err: Error) => err.message === code, JSON.stringify(body));
+});
+
+test('通知の文と開く先：名前・番号・用件は入れない。開く先はアプリの routes.ts が受け付ける形（知らせの会社つき）', () => {
+  // アプリ（dev/laru-app の mobile/src/routes.ts）の試験と同じ URL
+  const want: Record<string, string> = {
+    reception: '/laru/call/receptions/101?cid=cmp_a',
+    needs_human: '/laru/chat/conversations/c_d2ViLXNhbXBsZQ?cid=cmp_a',
+    booking: '/laru/call/bookings?cid=cmp_a',
+    form: '/laru/chat?cid=cmp_a',
+    article_ready: '/laru/seo/articles/1?cid=cmp_a',
+  };
+  for (const ex of EXAMPLES) {
+    const p = activityPayload(ex as unknown as ActivityEvent);
+    assert.equal(p.url, want[ex.type], ex.type);
+    assert.ok(p.title && p.body && !/様|さん|\d{3}-/.test(p.body), p.body);
+  }
+  assert.equal(activityPayload({ type: 'reception', id: '1', cid: 'cmp:a.b' }).url, '/laru/call/receptions/1?cid=cmp%3Aa.b', '会社の ID は URL の形にする');
+});
+
+// 偽物の DB：laruhp_push_companies と hp_app_push_tokens だけ
+function fakeDb(o: { companies: Array<{ token_id: string; user_id: string; cid: string }>; tokens: Array<{ id: string; token: string; platform: string; disabled_at?: string | null; user_id: string }> }) {
+  const deleted: Array<Record<string, string>> = [];
+  const updates: Array<Record<string, unknown>> = [];
+  const from = (table: string) => {
+    const filters: Array<(r: Record<string, unknown>) => boolean> = [];
+    let op: 'select' | 'delete' | 'update' = 'select';
+    let patch: Record<string, unknown> = {};
+    const eqs: Record<string, string> = {};
+    const q = {
+      select() { return q; },
+      delete() { op = 'delete'; return q; },
+      update(v: Record<string, unknown>) { op = 'update'; patch = v; return q; },
+      eq(k: string, v: string) { eqs[k] = v; filters.push((r) => r[k] === v); return q; },
+      in(k: string, vs: string[]) { filters.push((r) => vs.includes(r[k] as string)); return q; },
+      is(k: string, v: null) { filters.push((r) => (r[k] ?? null) === v); return q; },
+      limit() { return q; },
+      then(res: (v: unknown) => unknown) {
+        const rows = (table === 'laruhp_push_companies' ? o.companies : o.tokens) as Array<Record<string, unknown>>;
+        if (op === 'delete') { deleted.push({ table, ...eqs }); return Promise.resolve({ error: null }).then(res); }
+        if (op === 'update') { updates.push({ table, ...eqs, ...patch }); return Promise.resolve({ error: null }).then(res); }
+        return Promise.resolve({ data: rows.filter((r) => filters.every((f) => f(r))), error: null }).then(res);
+      },
+    };
+    return q;
+  };
+  return { db: { from } as never, deleted, updates };
+}
+
+const A = larubotSub(1), B = larubotSub(2), C = larubotSub(3);
+const world = () => fakeDb({
+  companies: [
+    { token_id: 't1', user_id: A, cid: 'cmp_a' }, { token_id: 't2', user_id: B, cid: 'cmp_a' }, { token_id: 't3', user_id: C, cid: 'cmp_b' },
+    { token_id: 't4', user_id: B, cid: 'cmp_a' },
+  ],
+  tokens: [
+    { id: 't1', token: 'tok-aaaaaaaaaaaaaaaa', platform: 'ios', user_id: A }, { id: 't2', token: 'tok-bbbbbbbbbbbbbbbb', platform: 'ios', user_id: B },
+    { id: 't3', token: 'tok-cccccccccccccccc', platform: 'ios', user_id: C }, { id: 't4', token: 'tok-dddddddddddddddd', platform: 'android', user_id: B, disabled_at: '2026-12-01T00:00:00Z' },
+  ],
+});
+
+test('送り先：その会社をアプリで使った人の端末だけ（止めた端末・ほかの会社は除く）。人の並びなら、その人だけ', async () => {
+  const { db } = world();
+  const all = await activityTargets(db, { cid: 'cmp_a', audience: 'all' });
+  assert.deepEqual(Array.isArray(all) && all.map((r) => r.id).sort(), ['t1', 't2']);
+  const onlyB = await activityTargets(db, { cid: 'cmp_a', audience: [B] });
+  assert.deepEqual(Array.isArray(onlyB) && onlyB.map((r) => r.id), ['t2']);
+  assert.deepEqual(await activityTargets(db, { cid: 'cmp_a', audience: [] }), []);
+  assert.deepEqual(await activityTargets(db, { cid: 'cmp_a', audience: [C] }), [], 'ほかの会社の人');
+});
+
+test('通知を出す：送り手に渡すのは会社の端末だけ。30 分より古い知らせは出さない。もう使えない端末は止める', async () => {
+  const { db, updates } = world();
+  const sentTo: string[] = [];
+  const sender = async (t: { token: string }) => { sentTo.push(t.token); return t.token === 'tok-bbbbbbbbbbbbbbbb' ? 'unregistered' as const : 'sent' as const; };
+  const now = Date.now();
+  const e: ActivityEvent = { kind: 'activity', jti: 'j1', iat: Math.floor(now / 1000), toe: Math.floor(now / 1000) - 60, cid: 'cmp_a', service: 'call', type: 'reception', id: '101', audience: 'all' };
+  const r = await notifyActivity(db, e, { now, sender });
+  assert.deepEqual(r, { sent: 1, failed: 1, skipped: 0 });
+  assert.deepEqual(sentTo.sort(), ['tok-aaaaaaaaaaaaaaaa', 'tok-bbbbbbbbbbbbbbbb']);
+  assert.equal(updates.length, 1, 'もう使えない端末を止めた');
+  const stale = await notifyActivity(db, { ...e, toe: Math.floor((now - ACTIVITY_MAX_AGE_MS - 1000) / 1000) }, { now, sender });
+  assert.deepEqual(stale, { stale: true });
+  assert.equal(sentTo.length, 2, '古い知らせは送り手を呼ばない');
+});
+
+test('会社から外れた・会社が消えた：その会社の端末の控えを外す', async () => {
+  const { db, deleted } = world();
+  assert.deepEqual(await forgetPushCompany(db, { cid: 'cmp_a', sub: A }), { ok: true });
+  assert.deepEqual(await forgetPushCompany(db, { cid: 'cmp_b' }), { ok: true });
+  assert.deepEqual(deleted, [{ table: 'laruhp_push_companies', cid: 'cmp_a', user_id: A }, { table: 'laruhp_push_companies', cid: 'cmp_b' }]);
+});

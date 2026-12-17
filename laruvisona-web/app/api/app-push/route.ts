@@ -41,6 +41,14 @@ export async function POST(req: Request) {
   if (!input?.platform) return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
   const { error } = await ctx.service().rpc('claim_hp_app_push_token', { p_user: user.id, p_token: input.token, p_platform: input.platform });
   if (error) return NextResponse.json({ error: 'Token storage unavailable' }, { status: 503 });
+  // LARU アカウントの形：この端末で、いまの会社（larubot で確かめたトークンの cid）も使っている、と控える。
+  // larubot の知らせ（会社ごと）は、ここに控えた会社の端末へ出す（90 の 18・lib/laru-auth/activity-push.ts）。
+  // 控えられなくても結び付けは済んでいる（会社ごとの通知が出ないだけ。次に開いたときに、もう一度控える）
+  const cid = ctx.scope.mode === 'larubot' ? ctx.scope.cid : null;
+  if (cid) {
+    const noted = await ctx.service().rpc('laruhp_note_push_company', { p_user: user.id, p_token: input.token, p_cid: cid });
+    if (noted.error) console.error('[app-push] 会社を控えられません', noted.error.message);
+  }
   return NextResponse.json({ ok: true });
 }
 

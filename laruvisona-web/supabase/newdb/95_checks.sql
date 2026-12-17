@@ -876,3 +876,50 @@ begin
 end $$;
 rollback;
 select 'OK|運営のメモは会社ごと（2000 字まで・会社の人と anon は読めない）';
+
+-- ── M. アプリの通知：端末ごとの会社（90 の 18）──────────────────────────────
+begin;
+do $$
+declare n int; ok boolean; a uuid := 'aaaaaaaa-0018-5aaa-8aaa-aaaaaaaaaaaa'; b uuid := 'bbbbbbbb-0018-5bbb-8bbb-bbbbbbbbbbbb';
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform public.laruhp_ensure_profile(a, 91801, 'push-a@example.com', 'cmp_p1');
+  perform public.laruhp_ensure_profile(b, 91802, 'push-b@example.com', 'cmp_p2');
+  perform public.claim_hp_app_push_token(a, 'tok-push-check-0001', 'ios');
+  ok := public.laruhp_note_push_company(a, 'tok-push-check-0001', 'cmp_p1');
+  if not ok then raise exception 'NG: 自分の端末に会社を控えられない'; end if;
+  ok := public.laruhp_note_push_company(a, 'tok-push-check-0001', 'cmp_p1');   -- 2 回目は同じ 1 行
+  ok := public.laruhp_note_push_company(a, 'tok-push-check-0001', 'cmp_p3');   -- 会社を切り替えたら足す
+  select count(*) into n from public.laruhp_push_companies where user_id = a;
+  if n <> 2 then raise exception 'NG: 会社の控えが % 行（2 のはず）', n; end if;
+  if public.laruhp_note_push_company(a, 'tok-push-check-0001', 'bad cid') then raise exception 'NG: 形の違う会社を控えた'; end if;
+  if public.laruhp_note_push_company(b, 'tok-push-check-0001', 'cmp_p2') then raise exception 'NG: 人の端末に会社を控えた'; end if;
+  -- 別の人がその端末で入り直した：前の人の会社は外れる
+  perform public.claim_hp_app_push_token(b, 'tok-push-check-0001', 'ios');
+  ok := public.laruhp_note_push_company(b, 'tok-push-check-0001', 'cmp_p2');
+  select count(*) into n from public.laruhp_push_companies where user_id = a;
+  if n <> 0 then raise exception 'NG: 前の人の会社が残った（% 行）', n; end if;
+  select count(*) into n from public.laruhp_push_companies where user_id = b and cid = 'cmp_p2';
+  if n <> 1 then raise exception 'NG: 入り直した人の会社が無い'; end if;
+  -- 端末を外すと、会社の控えも消える
+  delete from public.hp_app_push_tokens where token = 'tok-push-check-0001';
+  select count(*) into n from public.laruhp_push_companies where user_id = b;
+  if n <> 0 then raise exception 'NG: 端末を外しても会社の控えが残った'; end if;
+  execute 'reset role';
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated', 'cid', 'cmp_p2', 'perm', 'admin')::text, true);
+  begin
+    select count(*) into n from public.laruhp_push_companies;
+    raise exception 'NG: 利用者が端末の会社の控えを読めた';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.laruhp_note_push_company(b, 'tok-push-check-0002', 'cmp_p2');
+    raise exception 'NG: 利用者が控えの関数を呼べた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|アプリの通知：端末ごとの会社（同じ会社は 1 行・切り替えで足す・別の人が入り直すと前の人の分は外す・端末を外すと消える・利用者は読めない）';
