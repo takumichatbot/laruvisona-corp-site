@@ -87,6 +87,8 @@ export type Block = BlockBase & (
   | { type: 'buttons'; items: Action[] }
   /** 切り替え（期間など）。選ぶと、その値（key=value）で同じ画面を読み直す */
   | { type: 'tabs'; key: string; label?: string; value: string; options: Array<{ value: string; label: string }> }
+  /** 押された所の濃淡（アプリが描く）。points は [横 %, 縦 %]（0〜100。画面の幅と高さに対する割合） */
+  | { type: 'heat'; points: Array<[number, number]>; caption?: string }
   /** QR コード（アプリが描く）。text は、読み取ったときに開く URL など */
   | { type: 'qr'; text: string; caption?: string }
 );

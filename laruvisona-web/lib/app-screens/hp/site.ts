@@ -24,10 +24,14 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
       { id: 'booking', title: '予約管理', sub: '予約の一覧・日時変更・営業時間・担当者・メニュー', screen: 'hp.booking' },
+      { id: 'chatlogs', title: '会話ログ', sub: 'サイトに置いた LARUbot の会話・AI分析', screen: 'hp.chatlogs' },
     ] },
     { title: '集客', rows: [
       { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
       { id: 'seo', title: 'SEO設定', sub: '検索に出す店名・説明文・住所・営業時間', screen: 'hp.seo' },
+      { id: 'calendar', title: 'カレンダー', sub: '記事の公開日・予約投稿', screen: 'hp.calendar' },
+      { id: 'translate', title: '多言語翻訳', sub: '英語・中国語・韓国語のページを AI で作る', screen: 'hp.translate' },
+      { id: 'popups', title: 'ポップアップ', sub: '離脱・スクロール・時間で出す案内', screen: 'hp.popups' },
     ] },
     { title: '販売', rows: [
       { id: 'shop', title: 'ショップ', sub: '商品の登録・販売の停止と再開・売上の入金先', screen: 'hp.shop' },
@@ -49,6 +53,7 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
     ] },
     { title: '分析', rows: [
       { id: 'analytics', title: 'アクセス', sub: '日ごとの訪問数', screen: 'hp.analytics' },
+      { id: 'heatmap', title: 'ヒートマップ', sub: '押された所・どこまで読まれたか', screen: 'hp.heatmap' },
     ] },
   ];
 }

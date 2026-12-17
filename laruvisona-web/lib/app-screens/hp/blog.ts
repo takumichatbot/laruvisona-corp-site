@@ -70,8 +70,9 @@ async function listScreen(e: Env): Promise<Screen> {
     }
     return {
       id: p.id, title: p.title || '（タイトルなし）',
-      sub: [p.category || null, jaDate(p.published_at) || null, len < SHORT ? `本文 ${len} 字` : null].filter(Boolean).join('・') || undefined,
-      badge: p.published ? { text: '公開中', tone: 'soft' as const } : { text: '未公開', tone: 'line' as const },
+      // 予約してある下書きは、公開する日時を出す（予約は「カレンダー」で）
+      sub: [p.category || null, !p.published && p.scheduled_at ? `${shortTime(p.scheduled_at)} に公開` : jaDate(p.published_at) || null, len < SHORT ? `本文 ${len} 字` : null].filter(Boolean).join('・') || undefined,
+      badge: p.published ? { text: '公開中', tone: 'soft' as const } : p.scheduled_at ? { text: '予約', tone: 'solid' as const } : { text: '未公開', tone: 'line' as const },
       open: toScreen('hp.post', { site: site.id, id: p.id }),
       ...(acts.length ? { actions: acts } : {}),
     };

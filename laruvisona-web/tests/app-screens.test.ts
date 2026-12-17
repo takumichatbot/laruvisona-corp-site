@@ -786,3 +786,88 @@ test('顧客：CRM の数字と段階・メールの送信（しるし・A/B・�
   assert.deepEqual(block(members, 'list')?.items.map((r) => [r.title, r.badge?.text, r.actions?.map((a) => a.label)]), [['m@example.com', '有料', ['削除する']]]);
   assert.equal(block(await hpRegistry.screen('hp.members', envOf('member', answer, { site: SITE }).env), 'list')?.items[0].actions, undefined);
 });
+
+test('集客と分析：ポップアップは設定の popups だけを書き換える・予約はその日の 9 時（日本）・ヒートマップの点・会話ログ・翻訳はプランで出し分け', async () => {
+  const P1 = '1766000000000123';
+  const popup = { id: P1, title: '相談会', body: 'b', buttonText: '予約', buttonUrl: '#contact', trigger: 'timer', triggerValue: 10, bgColor: '#0c1a3a', textColor: '#ffffff', enabled: true, createdAt: '2026-12-01T00:00:00Z', maxShows: 0, hideForDays: 7 };
+  const POST = 'abababab-abab-4bab-8bab-abababababab';
+  const CONV = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+  const site = { ...sites[0], settings_json: { popups: [popup], notifyEmail: 'a@example.com', translations: { en: { translatedAt: '2026-12-10T00:00:00Z', textCount: 42 } } } };
+  const answer = (c: Call) => {
+    if (c.method === 'GET' && c.path === `/api/sites/${SITE}`) return ok({ site, content_version: 'v1' });
+    if (c.method === 'GET' && c.path.startsWith('/api/heatmap')) return c.path.includes('type=scroll')
+      ? ok({ type: 'scroll', total: 4, histogram: [{ depth: 0, count: 4, pct: 100 }, { depth: 50, count: 1, pct: 25 }, { depth: 100, count: 0, pct: 0 }] })
+      : ok({ type: 'click', points: [{ x: 50, y: 50 }, { x: 10.26, y: 90 }, { x: 'x', y: 1 }], total: 3 });
+    if (c.method === 'GET' && c.path.includes('/posts?all=true')) return ok({ posts: [
+      { id: POST, site_id: SITE, title: '年始の営業', category: 'お知らせ', published: false, published_at: '2026-12-17T00:00:00Z', scheduled_at: null },
+      { id: C1, site_id: SITE, title: '公開済み', category: null, published: true, published_at: '2026-12-05T00:00:00Z', scheduled_at: null },
+      { id: C2, site_id: SITE, title: '予約済み', category: null, published: false, published_at: null, scheduled_at: '2026-12-24T00:00:00Z' }] });
+    if (c.method === 'GET' && c.path.startsWith('/api/larubot/conversations')) return ok({ conversations: [{ id: CONV, session_id: 's', summary: null, created_at: '2026-12-16T00:00:00Z', updated_at: '2026-12-16T01:00:00Z', messages: [{ role: 'user', content: '駐車場は？' }, { role: 'assistant', content: 'あります' }] }] });
+    if (c.method === 'POST' && c.path === '/api/ai/lead-score') return ok({ scores: [{ conversationId: CONV, score: 82, intent: 'hot', reasons: ['来店の意思'], suggestedAction: '電話する' }] });
+    if (c.method === 'POST' && c.path === '/api/ai/chat-analysis') return ok({ ok: true, analysis: null, message: 'ユーザーメッセージが見つかりませんでした。' });
+    if (c.method === 'POST' && c.path === '/api/ai/translate') return ok({ textCount: 12, sample: [{ src: 'ようこそ', dst: 'Welcome' }] });
+    if (c.method === 'PATCH') return ok({ ok: true, post: {} });
+    return undefined;
+  };
+  // ポップアップ：一覧・保存（popups だけを送る）・無効化・削除・入力の断り
+  const list = block(await hpRegistry.screen('hp.popups', envOf('admin', answer, { site: SITE }).env), 'list');
+  assert.deepEqual(list?.items.map((r) => [r.title, r.sub, r.badge?.text, r.actions?.map((a) => a.label)]), [['相談会', '表示後の秒数 (10秒)', '有効', ['無効化', '削除']]]);
+  const a = envOf('member', answer, { site: SITE, id: P1 });
+  const base = { title: ' 相談会 2 ', body: '1 行目\n2 行目', buttonText: '予約', buttonUrl: '/menu', trigger: 'exit', scrollValue: 50, timerValue: 10, maxShows: 2, hideForDays: 0, bgColor: '#112233', textColor: '#ffffff' };
+  await hpRegistry.run('popups.save', 'POST', op(a.env, base));
+  const saved = a.calls.find((c) => c.method === 'PATCH');
+  assert.equal(saved?.path, `/api/sites/${SITE}`);
+  assert.deepEqual(saved?.body, { settings_patch: { popups: [{ ...popup, title: '相談会 2', body: '1 行目 2 行目', buttonUrl: '/menu', trigger: 'exit', triggerValue: 0, maxShows: 2, hideForDays: 0, bgColor: '#112233' }] } });
+  const created = await hpRegistry.run('popups.save', 'POST', op({ ...a.env, params: { site: SITE, id: 'new' } }, { ...base, trigger: 'scroll', scrollValue: 60 }));
+  const added = (a.calls.at(-1)?.body as { settings_patch: { popups: Array<Record<string, unknown>> } }).settings_patch.popups;
+  assert.deepEqual([created.back, added.length, added[1].enabled, added[1].triggerValue, /^\d{16,}$/.test(String(added[1].id))], [true, 2, true, 60, true]);
+  await hpRegistry.run('popups.enable', 'POST', op({ ...a.env, params: { site: SITE, id: P1, to: 'off' } }));
+  assert.equal((a.calls.at(-1)?.body as { settings_patch: { popups: Array<{ enabled: boolean }> } }).settings_patch.popups[0].enabled, false);
+  await hpRegistry.run('popups.delete', 'DELETE', op(a.env));
+  assert.deepEqual((a.calls.at(-1)?.body as { settings_patch: { popups: unknown[] } }).settings_patch.popups, []);
+  const field = async (v: Record<string, unknown>) => Object.keys((await failOf(hpRegistry.run('popups.save', 'POST', op(a.env, { ...base, ...v })))).extra.fields ?? {})[0];
+  assert.deepEqual([await field({ title: '' }), await field({ buttonUrl: 'http://example.com' }), await field({ trigger: 'timer', timerValue: 0 }), await field({ maxShows: 1001 }), await field({ textColor: '#fff' })], ['title', 'buttonUrl', 'timerValue', 'maxShows', 'textColor']);
+  assert.equal((await failOf(hpRegistry.run('popups.delete', 'DELETE', op({ ...a.env, params: { site: SITE, id: 'none' } })))).status, 404);
+
+  // ヒートマップ：点は [横 %, 縦 %]。形の違うものは捨てる。スクロールは到達率のグラフ
+  const heat = block(await hpRegistry.screen('hp.heatmap', envOf('readonly', answer, { site: SITE }).env), 'heat');
+  assert.deepEqual(heat?.points, [[50, 50], [10.3, 90]]);
+  const scroll = await hpRegistry.screen('hp.heatmap', envOf('readonly', answer, { site: SITE, type: 'scroll', device: 'mobile' }).env);
+  assert.deepEqual(block(scroll, 'chart')?.series[0].values, [100, 25, 0]);
+  assert.ok(scroll.blocks.some((b) => b.type === 'note' && b.tone === 'warn' && /改善ポイント/.test(b.text)));
+
+  // カレンダー：予約は、その日の 9 時（日本）。管理者だけ。公開済みは予約できない
+  const cal = await hpRegistry.screen('hp.calendar', envOf('admin', answer, { site: SITE, month: '2026-12' }).env);
+  assert.deepEqual(block(cal, 'calendar')?.days, [{ date: '2026-12-05', count: 1 }, { date: '2026-12-24', count: 1, state: 'planned', label: '予約' }]);
+  assert.deepEqual(block(cal, 'list', (b) => b.id === 'drafts')?.items.map((r) => [r.id, r.actions?.map((x) => x.label)]), [[POST, ['公開日を設定']]]);
+  assert.equal(block(await hpRegistry.screen('hp.calendar', envOf('member', answer, { site: SITE }).env), 'list', (b) => b.id === 'drafts')?.items[0].actions, undefined);
+  const s = envOf('admin', answer, { site: SITE, id: POST });
+  assert.match((await hpRegistry.run('calendar.schedule', 'POST', op(s.env, { date: '2026-12-24' }))).message ?? '', /12月24日の 9 時に公開します/);
+  assert.deepEqual([s.calls.at(-1)?.path, s.calls.at(-1)?.body], [`/api/posts/${POST}`, { scheduled_at: '2026-12-24T00:00:00.000Z' }]);
+  assert.deepEqual(Object.keys((await failOf(hpRegistry.run('calendar.schedule', 'POST', op(s.env, { date: '2026-12-16' })))).extra.fields ?? {}), ['date'], 'きのうは選べない');
+  assert.equal((await failOf(hpRegistry.run('calendar.schedule', 'POST', op({ ...s.env, params: { site: SITE, id: C1 } }, { date: '2026-12-24' })))).status, 400, '公開済み');
+  await hpRegistry.run('calendar.schedule', 'POST', op({ ...s.env, params: { site: SITE, id: C2, clear: '1' } }));
+  assert.deepEqual(s.calls.at(-1)?.body, { scheduled_at: null });
+
+  // 会話ログ：数字・会話の向き・AI の答えを、同じ画面に足して返す
+  const logs = await hpRegistry.screen('hp.chatlogs', envOf('admin', answer, { site: SITE }).env);
+  assert.deepEqual(block(logs, 'stats')?.items.map((x) => x.value), ['1件', '1回', '1件']);
+  assert.deepEqual(block(await hpRegistry.screen('hp.chatlog', envOf('readonly', answer, { site: SITE, id: CONV }).env), 'talk')?.messages.map((m) => [m.who, m.text]), [['them', '駐車場は？'], ['ai', 'あります']]);
+  const l = envOf('admin', answer, { site: SITE });
+  const leads = await hpRegistry.run('chatlogs.leads', 'POST', op(l.env));
+  assert.deepEqual(block(leads.screen!, 'list', (b) => b.id === 'leads')?.items.map((r) => [r.title, r.badge?.text, r.open]), [['駐車場は？', 'HOT 82点', { screen: 'hp.chatlog', params: { site: SITE, id: CONV } }]]);
+  const none = await hpRegistry.run('chatlogs.analyze', 'POST', op(l.env));
+  assert.ok(none.screen?.blocks.some((b) => b.type === 'note' && /ユーザーメッセージが見つかりませんでした/.test(b.text)));
+
+  // 多言語翻訳：翻訳済みの言語の URL・実行のあとはサンプルを足す・使えないプランには実行を出さない
+  const tr = await hpRegistry.screen('hp.translate', envOf('admin', answer, { site: SITE }).env);
+  assert.deepEqual(block(tr, 'list')?.items.map((r) => [r.title, r.badge?.text ?? null, r.press?.label]), [['英語', '翻訳済み 42件', '再翻訳'], ['中国語', null, 'AI翻訳を実行'], ['韓国語', null, 'AI翻訳を実行']]);
+  assert.match(block(tr, 'copy')?.text ?? '', /\/hp\/sakura\?lang=en$/);
+  const ran = await hpRegistry.run('translate.run', 'POST', op({ ...l.env, params: { site: SITE, locale: 'ko' } }));
+  assert.deepEqual(l.calls.find((c) => c.path === '/api/ai/translate')?.body, { siteId: SITE, targetLocale: 'ko' });
+  assert.match(ran.message ?? '', /韓国語への翻訳が完了しました（12件）/);
+  assert.deepEqual(block(ran.screen!, 'kv')?.rows, [{ label: 'ようこそ', value: 'Welcome' }]);
+  assert.equal((await failOf(hpRegistry.run('translate.run', 'POST', op({ ...l.env, params: { site: SITE, locale: 'fr' } })))).status, 400);
+  const hp = await hpRegistry.screen('hp.translate', envOf('admin', answer, { site: SITE }, { plan: 'hp', subscription_status: 'active' }).env);
+  assert.equal(block(hp, 'list')?.items[0].press, undefined);
+});

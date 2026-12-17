@@ -929,6 +929,126 @@ await check('シーケンス：作成（初めの 3 通）→ 有効 → 顧客�
   eq((await screen('hp.members', S, P.other)).status, 404, 'ほかの会社');
 });
 
+await check('ポップアップ：作成（入力の確かめ）→ 編集 → 無効化と有効化 → 削除。保存先は、サイトの設定の popups だけ', async () => {
+  const S = { site: second.id };
+  const stored = async () => (await svc(`/sites?id=eq.${second.id}&select=settings_json`))[0].settings_json;
+  const before = await stored();
+  const r = await screen('hp.popups', S);
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  const add = block(r.json, 'list').add;
+  eq(add.open.params.id, 'new', '作成の入口');
+  const form = block((await screen('hp.popup', { ...S, id: 'new' })).json, 'form');
+  eq(form.fields.find((f) => f.key === 'title').value, '今なら無料相談実施中！', '初めのタイトル');
+  eq(form.fields.find((f) => f.key === 'timerValue').show_if.in[0], 'timer', '秒は、タイマーのときだけ');
+  const base = { title: '年末のご相談会', body: '12/28 まで受付中です。', buttonText: '予約する', buttonUrl: '#contact', trigger: 'scroll', scrollValue: 60, timerValue: 10, maxShows: 3, hideForDays: 7, bgColor: '#0c1a3a', textColor: '#ffffff' };
+  const fieldOf = async (v) => Object.keys((await press(form.submit, { values: { ...base, ...v } })).json?.fields ?? {})[0];
+  eq(await fieldOf({ title: ' ' }), 'title', 'タイトルなし');
+  eq(await fieldOf({ scrollValue: 0 }), 'scrollValue', 'スクロール率 0');
+  eq(await fieldOf({ trigger: 'timer', timerValue: 500 }), 'timerValue', '秒が大きすぎる');
+  eq(await fieldOf({ buttonUrl: 'javascript:alert(1)' }), 'buttonUrl', '危ないリンク先');
+  eq(await fieldOf({ bgColor: 'red' }), 'bgColor', '色の形');
+  eq((await press(form.submit, { who: P.readonly, values: base })).status, 403, 'readonly の作成');
+  const made = await press(form.submit, { who: P.member, values: base });
+  eq(made.status, 200, `作成 ${made.text.slice(0, 200)}`);
+  eq(made.json.back, true, '作成のあとは一覧へ戻る');
+  const after = await stored();
+  eq(after.popups.length, 1, 'ポップアップの数');
+  const p = after.popups[0];
+  assert(p.enabled === true && p.trigger === 'scroll' && p.triggerValue === 60 && p.maxShows === 3 && p.title === '年末のご相談会', `保存した中身 ${JSON.stringify(p)}`);
+  eq(JSON.stringify({ ...after, popups: undefined }), JSON.stringify({ ...before, popups: undefined }), 'ほかの設定が変わっている');
+  // 編集（トリガーを離脱に。値は 0）
+  const ef = block((await screen('hp.popup', { ...S, id: p.id })).json, 'form');
+  eq((await press(ef.submit, { values: { ...base, title: '年末のご相談会（延長）', trigger: 'exit' } })).status, 200, '編集');
+  const edited = (await stored()).popups[0];
+  assert(edited.id === p.id && edited.createdAt === p.createdAt && edited.trigger === 'exit' && edited.triggerValue === 0 && edited.title.endsWith('（延長）'), `編集した中身 ${JSON.stringify(edited)}`);
+  // 無効化 → 有効化 → 削除
+  const row = block((await screen('hp.popups', S)).json, 'list').items[0];
+  eq(row.badge.text, '有効', '札');
+  eq(row.sub, '離脱意図（マウスが画面外）', '小さな文');
+  eq((await press(row.actions[0])).status, 200, '無効化');
+  eq((await stored()).popups[0].enabled, false, '無効の保存');
+  const off = block((await screen('hp.popups', S)).json, 'list').items[0];
+  eq(off.actions[0].label, '有効化', '無効のときの操作');
+  eq((await press(off.actions[0])).status, 200, '有効化');
+  assert(!block((await screen('hp.popups', S, P.readonly)).json, 'list').add, 'readonly に作成が出ている');
+  eq((await screen('hp.popups', S, P.other)).status, 404, 'ほかの会社');
+  eq((await press(off.actions[1])).status, 200, '削除');
+  eq((await stored()).popups.length, 0, '消えていない');
+});
+
+await check('ヒートマップ（クリックの点・スクロール到達率）・カレンダー（公開日の予約）・会話ログ・多言語翻訳（プランで出し分け）', async () => {
+  const S = { site: site.id };
+  // ヒートマップ
+  const empty = await screen('hp.heatmap', S);
+  eq(empty.status, 200, `状態 ${empty.text.slice(0, 200)}`);
+  assert(blocksOf(empty.json, 'note').some((b) => b.title === 'データがまだありません'), '空の知らせ');
+  const sid = () => crypto.randomUUID();
+  const ev = (o) => svc('/heatmap_events', { method: 'POST', body: JSON.stringify({ site_id: site.id, path: '/', viewport_w: 400, viewport_h: 800, ...o }) });
+  await ev({ event_type: 'click', x: 200, y: 400, session_id: sid() });
+  await ev({ event_type: 'click', x: 100, y: 80, session_id: sid() });
+  await ev({ event_type: 'click', x: 900, y: 300, viewport_w: 1200, session_id: sid() });
+  for (const depth of [100, 60, 20, 10]) await ev({ event_type: 'scroll', scroll_depth: depth, session_id: sid() });
+  const click = await screen('hp.heatmap', S);
+  const heat = block(click.json, 'heat');
+  eq(heat.points.length, 3, 'クリックの点');
+  assert(heat.points.some((p) => p[0] === 50 && p[1] === 50), `点の位置（割合） ${JSON.stringify(heat.points)}`);
+  eq(block((await screen('hp.heatmap', { ...S, device: 'desktop' })).json, 'heat').points.length, 1, 'PC だけ');
+  const scroll = await screen('hp.heatmap', { ...S, type: 'scroll' });
+  const chart = block(scroll.json, 'chart');
+  eq(chart.labels.join('/'), '0%/25%/50%/75%/100%', '深さ');
+  eq(chart.series[0].values.join('/'), '100/50/50/25/25', '到達率');
+  assert(blocksOf(scroll.json, 'note').some((b) => b.text.startsWith('まあまあ')), '読まれ方の知らせ');
+  eq((await screen('hp.heatmap', S, P.other)).status, 404, 'ほかの会社');
+
+  // カレンダー：下書きに公開日を設定（管理者）→ その日の 9 時（日本）→ 予約をやめる
+  const draft = await press(block((await screen('hp.post', { ...S, id: 'new' })).json, 'form').submit, { values: { title: '年始の営業について', category: 'お知らせ', content: '本文' } });
+  eq(draft.status, 200, `下書き ${draft.text.slice(0, 200)}`);
+  const postId = draft.json.open.params.id;
+  const cal = await screen('hp.calendar', S);
+  eq(cal.status, 200, `カレンダー ${cal.text.slice(0, 200)}`);
+  const d0 = block(cal.json, 'list', (b) => b.id === 'drafts').items.find((x) => x.id === postId);
+  assert(d0?.actions?.[0]?.label === '公開日を設定', `下書きの操作 ${JSON.stringify(d0?.actions)}`);
+  assert(!block((await screen('hp.calendar', S, P.member)).json, 'list', (b) => b.id === 'drafts').items.find((x) => x.id === postId).actions, 'member に予約が出ている');
+  const far = new Date(Date.now() + 40 * 86400_000).toISOString().slice(0, 10);
+  eq((await press(d0.actions[0], { who: P.member, values: { date: far } })).status, 403, 'member の予約');
+  const past = await press(d0.actions[0], { values: { date: '2020-01-01' } });
+  assert(past.status === 400 && past.json.fields?.date, `過去の日 ${past.text.slice(0, 200)}`);
+  eq((await press(d0.actions[0], { values: { date: far } })).status, 200, '予約');
+  eq((await svc(`/news_posts?id=eq.${postId}&select=scheduled_at,published`))[0].scheduled_at.slice(0, 19), `${far}T00:00:00`, 'その日の 9 時（日本）＝0 時（UTC）');
+  const planned = await screen('hp.calendar', { ...S, month: far.slice(0, 7), date: far });
+  const cell = block(planned.json, 'calendar').days.find((x) => x.date === far);
+  assert(cell?.count === 1 && cell.label === '予約', `カレンダーの印 ${JSON.stringify(cell)}`);
+  const dayRow = block(planned.json, 'list', (b) => b.id === 'day').items[0];
+  eq(dayRow.badge.text, '予約', 'その日の一覧');
+  eq(block((await screen('hp.blog', S)).json, 'list').items.find((x) => x.id === postId).badge.text, '予約', 'ブログの一覧の札');
+  eq((await press(dayRow.actions.find((a) => a.label === '予約をやめる'))).status, 200, '予約をやめる');
+  eq((await svc(`/news_posts?id=eq.${postId}&select=scheduled_at`))[0].scheduled_at, null, '予約が残っている');
+
+  // 会話ログ
+  const conv = (await svc('/larubot_conversations', { method: 'POST', body: JSON.stringify({ site_id: site.id, session_id: 's1', summary: '駐車場の質問', messages: [{ role: 'user', content: '駐車場はありますか？' }, { role: 'assistant', content: '店の裏に 3 台分ございます。' }, { role: 'user', content: 'ありがとう' }] }) }))[0];
+  await svc('/larubot_conversations', { method: 'POST', body: JSON.stringify({ site_id: otherSite.id, messages: [{ role: 'user', content: '別の会社の会話' }] }) });
+  const logs = await screen('hp.chatlogs', S);
+  eq(logs.status, 200, `会話ログ ${logs.text.slice(0, 200)}`);
+  eq(block(logs.json, 'stats').items.map((x) => x.value).join('/'), '1件/2回/2件', '数字');
+  const lrow = block(logs.json, 'list', (b) => b.id === 'conversations').items[0];
+  eq(lrow.title, '駐車場はありますか？', '会話の題');
+  assert(!JSON.stringify(logs.json).includes('別の会社'), 'ほかの会社の会話が出ている');
+  const one = await screen('hp.chatlog', { ...S, id: conv.id });
+  eq(block(one.json, 'talk').messages.map((m) => m.who).join('/'), 'them/ai/them', '会話の向き');
+  assert(actionOf(logs.json, 'AI分析（FAQ・課題抽出）') && !actionOf((await screen('hp.chatlogs', S, P.readonly)).json, 'AI分析（FAQ・課題抽出）'), 'AI分析は、書ける人だけ');
+  eq((await screen('hp.chatlog', { ...S, id: conv.id }, P.other)).status, 404, 'ほかの会社');
+
+  // 多言語翻訳：使えるプランには実行を出す。無料の会社には、プランへの入口
+  const tr = await screen('hp.translate', S);
+  eq(tr.status, 200, `翻訳 ${tr.text.slice(0, 200)}`);
+  const locales = block(tr.json, 'list').items;
+  eq(locales.map((x) => x.title).join('/'), '英語/中国語/韓国語', '言語');
+  eq(locales[0].press.label, 'AI翻訳を実行', '実行（行を押す）');
+  assert(!block((await screen('hp.translate', S, P.readonly)).json, 'list').items[0].press, 'readonly に実行が出ている');
+  const free = await screen('hp.translate', { site: otherSite.id }, P.other);
+  assert(!block(free.json, 'list').items[0].press && actionsIn(free.json).some((a) => a.open?.plans === 'hp'), '無料の会社の画面');
+});
+
 await check('サイトの複製・削除（管理者）', async () => {
   const r = await screen('hp.site', { site: second.id });
   const dup = actionOf(r.json, 'このサイトを複製する');
