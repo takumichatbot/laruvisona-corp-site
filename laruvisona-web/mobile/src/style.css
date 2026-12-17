@@ -439,6 +439,8 @@ button.switch:active:not(:disabled) { transform: none; }
 .chip { min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 600; }
 .chip[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
 .chip.add { min-height: 36px; border-style: dashed; color: var(--accent); font-size: 13px; }
+/* まだ読んでいない会話の印（題の前の小さな点） */
+.unread-dot { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 4px; background: var(--accent, var(--brand)); vertical-align: 0.08em; }
 /* しぼり込み：名前が長くて同じ幅に並ばないときは、横に流せる札の並び（名前を途中で折らない） */
 .filter-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 16px 4px; margin: 0 -16px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .filter-chips::-webkit-scrollbar { display: none; }

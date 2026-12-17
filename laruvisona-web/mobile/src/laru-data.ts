@@ -270,6 +270,10 @@ export function createLaruData(request: LaruRequest) {
     reply(cid: string, id: string, text: string) {
       return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/messages`, { text }, parseConversationDetail, 'gone');
     },
+    /** 既読にする（会話を開いたとき）。答えは {"unread": 0}（その会話の、まだ読んでいない数）。口がまだ無いあいだは unavailable（画面は止めない） */
+    markRead(cid: string, id: string) {
+      return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/read`, {}, (d) => ({ unread: typeof d.unread === 'number' && d.unread > 0 ? Math.floor(d.unread) : 0 }), 'unavailable');
+    },
     articles(cid: string, o: { status?: 'all' | ArticleStatus; before?: string | null; limit?: number } = {}) {
       return call('GET', `${base(cid)}/seo/articles${query({ limit: o.limit ?? 30, status: o.status ?? 'all', before: o.before })}`, undefined,
         (d) => parseListing(d, parseArticle), 'unavailable');

@@ -125,6 +125,19 @@ test('チャット：会話の中身と返信（返信は can_reply の会話だ
   assert.equal(parseConversationDetail({ ...conv, can_reply: 'yes' })?.canReply, false, 'true のときだけ');
 });
 
+test('チャット：会話を開いたら既読にする（POST …/read。答えは {"unread": 0}）。口がまだ無い会社では、止めずに「無い」と分かる', async () => {
+  const seen = setup(() => ok({ unread: 0 }));
+  const r = await seen.data.markRead('c', 'c 1');
+  assert.deepEqual(seen.calls[0], { method: 'POST', path: '/api/v1/companies/c/chat/conversations/c%201/read', json: {} });
+  assert.ok(r.ok);
+  assert.equal(r.value.unread, 0);
+  const odd = await setup(() => ok({ unread: '3' })).data.markRead('c', 'c_1');
+  assert.ok(odd.ok && odd.value.unread === 0, '数でない値は 0 として読む');
+  const none = await setup(() => ({ status: 404, data: { error: 'not_found' } })).data.markRead('c', 'c_1');
+  assert.equal(none.ok, false);
+  if (!none.ok) assert.equal(none.reason, 'unavailable');
+});
+
 test('SEO：記事の状態は 3 つに寄せる。公開ページは https だけ。本文はそのまま渡す（画面が、決めた要素だけに作り直す）', async () => {
   assert.equal(parseArticle({ id: 1, title: '題', status: 'wp_synced' })?.status, 'published');
   assert.equal(parseArticle({ id: 1, title: '題', status: 'SCHEDULED' })?.status, 'scheduled');

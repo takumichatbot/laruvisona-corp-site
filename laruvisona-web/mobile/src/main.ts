@@ -1265,16 +1265,29 @@ async function receptionScreen(id: string, back: Back) {
 }
 
 /* ── チャット（LARUbot）：会話の一覧・中身（返信は、larubot が「できる」と答えた会話だけ） ── */
+/**
+ * 会話を開いたら既読にする口（larubot の G-1：POST …/read）が、この会社で使えるか。null：まだ分からない。
+ * 使えない（404）と分かったら、未読の印は出さない（開いても消えない印は、出さないほうがよい）。会社を替えたら、分からないに戻す
+ */
+let chatRead: { cid: string; works: boolean; at: number } | null = null;
+/** 既読の口が「使えない」と分かっているか（10 分たったら、もう一度ためす：larubot が口を出したあとに気づけるように） */
+const chatReadOff = (cid: string | null) => !!chatRead && chatRead.cid === cid && !chatRead.works && Date.now() - chatRead.at < 10 * 60_000;
 function conversationItem(c: Conversation, t: Ticket, reloadList: () => unknown): HTMLElement {
   const meta = [c.visitorName ? honor(c.visitorName) : null, channelLabel(c.channel), when(c.at)].filter(Boolean).join('・');
-  // 目立たせるのは「担当者待ち」だけ。未読（unread）は、アプリで読んでも既読にならないので（larubot の決まり）、印に使わない
-  return h('button', { type: 'button', class: `item two svc-chat${c.open ? ' unread' : ''}`, 'data-testid': 'conversation-row', 'data-id': c.id,
-    onClick: () => enter(t, (back) => conversationScreen(c.id, back), reloadList) },
+  // 枠で目立たせるのは「担当者待ち」。まだ読んでいない会話には、題の前に小さな点を付ける（開くと既読になる）
+  const cid = laruAuth.companyNow();
+  let unread = c.unread;
+  const dot = unread && !chatReadOff(cid) ? h('span', { class: 'unread-dot', role: 'img', 'aria-label': '未読' }) : null;
+  // 開いて既読にしたら、この行の点だけを消す（一覧・ホームは読み直さない。戻ったとき、出ていたままの画面に戻る）
+  const seen = () => { unread = false; dot?.remove(); row.removeAttribute('data-unread'); };
+  const row: HTMLElement = h('button', { type: 'button', class: `item two svc-chat${c.open ? ' unread' : ''}`, 'data-testid': 'conversation-row', 'data-id': c.id, 'data-unread': dot ? '1' : undefined,
+    onClick: () => enter(t, (back) => conversationScreen(c.id, back, unread ? seen : undefined), reloadList) },
     serviceChip('chat'),
     h('span', { class: 'item-main' },
-      h('span', { class: 'item-title', text: c.preview || 'チャットの会話' }),
+      h('span', { class: 'item-title' }, dot, c.preview || 'チャットの会話'),
       h('span', { class: 'item-meta', text: meta })),
     c.open ? h('span', { class: 'pill-solid', text: '担当者待ち' }) : icon('chevron', 18));
+  return row;
 }
 
 async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
@@ -1301,18 +1314,27 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
     serviceFooter('chat', cid, services, before, menu));
 }
 
-async function conversationScreen(id: string, back: Back) {
+async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
   const t = begin();
   site = null;
   let changed = false;                           // 返信したら、戻るときに一覧を読み直す
   const frame = (...body: Body) => page({ title: '会話', eyebrow: 'チャット', tab: 'chat', back: () => back(changed) }, ...body);
-  const again = () => void conversationScreen(id, back);
+  const again = () => void conversationScreen(id, back, onSeen);
   frame(note('読み込んでいます…'));
   const cid = laruAuth.companyNow();
   if (!cid) return detailFail(NO_COMPANY, frame, again);
   const r = await laruData.conversation(cid, id);
   if (!live(t)) return;
   if (!r.ok) return detailFail(r, frame, again);
+  // 開いたら既読にする（見本の会話は、そのまま）。口がまだ無い会社では、何も起きない
+  if ((onSeen || r.value.unread) && !r.value.sample && !chatReadOff(cid)) {
+    void laruData.markRead(cid, id).then((m) => {
+      if (m.ok) chatRead = { cid, works: true, at: Date.now() };
+      else if (m.reason === 'unavailable') chatRead = { cid, works: false, at: Date.now() };
+      else return;
+      onSeen?.();          // 開いた行の点を消す（口が無い会社でも：消せない点を、出したままにしない）
+    });
+  }
   const render = (d: ConversationDetail, sent = false) => {
     const staffed = d.messages.some((m) => m.who === 'staff');
     let reply: HTMLElement | null = null;
