@@ -11,16 +11,22 @@
 import fs from 'node:fs';
 
 const DEFAULT_EXAMPLES = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/larubot-screens-examples-reply23-20261217.json';
+// 24 回目の例（12/18 の本番の形）：Q&A の一覧・人につなぐ を、こちらで置き換える（短い札・今の値・部署の sortable: false）
+const DEFAULT_EXAMPLES_24 = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/larubot-screens-examples-reply24-20261217.json';
 const CHANNEL = { both: 'チャットと電話', phone: '電話だけ', chat: 'チャットだけ' };
 
-export function createAppScreens23({ examplesPath = process.env.LARU_SCREENS_EXAMPLES_23 || DEFAULT_EXAMPLES } = {}) {
+export function createAppScreens23({ examplesPath = process.env.LARU_SCREENS_EXAMPLES_23 || DEFAULT_EXAMPLES, examples24Path = process.env.LARU_SCREENS_EXAMPLES_24 || DEFAULT_EXAMPLES_24 } = {}) {
   let raw = null;
   try { raw = fs.readFileSync(examplesPath, 'utf8'); } catch { raw = null; }
+  let raw24 = null;
+  try { raw24 = fs.readFileSync(examples24Path, 'utf8'); } catch { raw24 = null; }
+  let v24 = false;          // 24 回目の形で出す（setFlags の examples: 'reply24'）
   let state = new Map();          // cid → { screens, qa, seq }
   const copy = (v) => JSON.parse(JSON.stringify(v));
   const stateOf = (cid) => {
     if (!state.has(cid)) {
       const ex = JSON.parse(raw.replaceAll('{cid}', cid));
+      if (v24 && raw24) { const e24 = JSON.parse(raw24.replaceAll('{cid}', cid)); ex.screens['call.qa'] = e24.screens['call.qa']; ex.screens['call.routing'] = e24.screens['call.routing']; }
       const qa = ex.screens['call.qa'].blocks[1].items.map((r) => ({ id: r.id, question: r.title, answer: r.sub ?? '', channel: 'both' }));
       state.set(cid, { ex, screens: { 'call.settings': copy(ex.screens['call.settings']), 'call.routing': copy(ex.screens['call.routing']) }, qa, seq: 3 });
     }
@@ -35,10 +41,11 @@ export function createAppScreens23({ examplesPath = process.env.LARU_SCREENS_EXA
     const show = q.get('show') || '';
     const word = (q.get('q') || '').trim();
     const rows = st.qa.filter((x) => (!show || x.channel === show) && (!word || `${x.question} ${x.answer}`.includes(word)));
-    list.items = rows.map((x) => ({ id: x.id, title: x.question, sub: x.answer, badge: { text: CHANNEL[x.channel], tone: 'soft' }, open: { screen: 'call.qa.item', params: { id: x.id } } }));
+    const BADGE = v24 ? { both: '両方', phone: '電話', chat: 'チャット' } : CHANNEL;
+    list.items = rows.map((x) => ({ id: x.id, title: x.question, sub: x.answer, badge: { text: BADGE[x.channel], tone: 'soft' }, open: { screen: 'call.qa.item', params: { id: x.id } } }));
     list.counts = { all: st.qa.length, both: st.qa.filter((x) => x.channel === 'both').length, phone: st.qa.filter((x) => x.channel === 'phone').length, chat: st.qa.filter((x) => x.channel === 'chat').length };
     list.filters[0].value = show;
-    if (word) list.search.value = word;
+    if (word || v24) list.search.value = word;
     if (show || word) list.empty = '当てはまる Q&A はありません。';
     return sc;
   }
@@ -105,9 +112,27 @@ export function createAppScreens23({ examplesPath = process.env.LARU_SCREENS_EXA
       const form = sc.blocks.find((b) => b.type === 'form');
       if (Array.isArray(values.staff) && values.staff.some((r) => !r || r.id === undefined || r.id === null || r.id === '')) return bad('どの担当者の行か、分かりません（行の id がありません）。', { staff: 'どの担当者の行か、分かりません。' });
       if (Array.isArray(values.rules)) {
-        const i = values.rules.findIndex((r) => (r.kind === 'keyword' || r.kind === 'escalation') && !r.to);
-        const text = 'ルールの「なら」（つなぐ相手）を選んでください。';
-        if (i >= 0) return bad(text, flags.nested ? { [`rules.${i}.to`]: text } : { rules: text });
+        if (values.rules.length > 20) return bad('ルールは 20 件までです。', { rules: 'ルールは 20 件までです。' });
+        // 誤りは、何か所もあれば全部を一緒に返す（24 回目の 1 章。error_description は、そのうちの 1 つ）
+        const fields = {};
+        values.rules.forEach((r, i) => {
+          if (!r || !r.kind) fields[`rules.${i}.kind`] = 'ルールの「もし」を選んでください。';
+          else if ((r.kind === 'keyword' || r.kind === 'escalation') && !r.to) fields[`rules.${i}.to`] = 'ルールの「なら」（つなぐ相手）を選んでください。';
+        });
+        const keys = Object.keys(fields);
+        if (keys.length) return bad(fields[keys[0]], flags.nested || v24 ? fields : { rules: fields[keys[0]] });
+      }
+      if (Array.isArray(values.departments)) {
+        const fields = {};
+        const seen = new Set();
+        values.departments.forEach((d, i) => {
+          const name = String(d?.name ?? '').trim();
+          if (!name) fields[`departments.${i}.name`] = '部署の名前を入れてください。';
+          else if (seen.has(name)) fields[`departments.${i}.name`] = '同じ名前の部署があります。';
+          seen.add(name);
+        });
+        const keys = Object.keys(fields);
+        if (keys.length) return bad(fields[keys[0]], fields);
       }
       apply(form.fields, values);
       return [200, { message: '保存しました。次のお電話から使います。', screen: copy(sc) }];
@@ -116,7 +141,8 @@ export function createAppScreens23({ examplesPath = process.env.LARU_SCREENS_EXA
       if (!String(values.question || '').trim()) return bad('質問を入れてください。', { question: '質問を入れてください。' });
       if (!String(values.answer || '').trim()) return bad('答えを入れてください。', { answer: '答えを入れてください。' });
       st.qa.unshift({ id: String(++st.seq), question: String(values.question), answer: String(values.answer), channel: CHANNEL[values.channel] ? values.channel : 'both' });
-      return [200, { message: 'Q&A を足しました。', screen: qaList(st, new URLSearchParams()), back: true }];
+      // 24 回目から：back のときは screen を付けない
+      return [200, v24 ? { message: 'Q&A を足しました。', back: true } : { message: 'Q&A を足しました。', screen: qaList(st, new URLSearchParams()), back: true }];
     }
     const qm = rest.match(/^call\/qa\/([A-Za-z0-9_-]+)$/);
     if (qm) {
@@ -133,5 +159,10 @@ export function createAppScreens23({ examplesPath = process.env.LARU_SCREENS_EXA
     return gone('見つかりません');
   }
 
-  return { handle, ready: () => !!raw, reset() { state = new Map(); } };
+  return {
+    handle, ready: () => !!raw,
+    /** reply24：24 回目の形で出す（会社ごとの中身は作り直す） */
+    use24(on) { if (v24 !== (on && !!raw24)) state = new Map(); v24 = on && !!raw24; },
+    reset() { state = new Map(); v24 = false; },
+  };
 }

@@ -112,7 +112,9 @@ function seedCompany(cid, flags) {
 
 export function createAppData({ now = Date.now } = {}) {
   let data = new Map();
-  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true });
+  // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
+  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false });
+  const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   let flags = FLAGS();
   const of = (cid) => { const key = `${cid}:${flags.sampleCompany}`; if (!data.has(key)) data.set(key, seedCompany(cid, flags)); return data.get(key); };
   const isSample = (cid) => cid === 'cmp_b' && flags.sampleCompany;
@@ -241,7 +243,11 @@ export function createAppData({ now = Date.now } = {}) {
         if (action === 'messages' && method === 'POST') {
           if (!write || !flags.reply) return fail(403, 'forbidden', 'この会話には返信できません。');
           const text = typeof body.text === 'string' ? body.text.trim() : '';
-          if (!text || text.length > 1000) return fail(400, 'invalid_request', '返信は 1〜1000 文字で送ってください。');
+          if (flags.replyConflict) return fail(409, 'conflict', '別の担当者が対応中です。お客様には送っていません。');
+          if (!text || text.length > 4000) return fail(400, 'invalid_request', '返信は 1〜4000 文字で送ってください。');
+          const clientId = typeof body.client_id === 'string' ? body.client_id : '';
+          if (clientId && seenClientIds.has(`${cid}:${id}:${clientId}`)) return [200, conversationFull(c, write, sample, cid)];
+          if (clientId) seenClientIds.add(`${cid}:${id}:${clientId}`);
           c.messages.push(['staff', text, 0]); c.min = 0; c.open = false;
           return [200, conversationFull(c, write, sample, cid)];
         }

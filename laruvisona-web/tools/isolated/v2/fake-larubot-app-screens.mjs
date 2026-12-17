@@ -118,7 +118,7 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
     const cid = decodeURIComponent(m[1]);
     const rest = m[2];
     if (!ctx.permOf(cid)) return [403, { error: 'forbidden', error_description: 'この会社のメンバーではありません。' }];
-    if (flags.examples === 'reply23') {
+    if (flags.examples === 'reply23' || flags.examples === 'reply24') {
       if (method !== 'GET' && ctx.permOf(cid) === 'readonly') return [403, { error: 'forbidden', error_description: '閲覧のみの方は、変更できません。' }];
       return real.handle(method, cid, rest, query, body, flags);
     }
@@ -204,8 +204,9 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
     getFlags: () => ({ ...flags }),
     setFlags(next) {
       flags = { enabled: next.enabled === true, failSave: ['invalid', 'forbidden'].includes(next.failSave) ? next.failSave : null,
-        examples: next.examples === 'reply23' && real.ready() ? 'reply23' : 'hp', nested: next.nested === true };
+        examples: ['reply23', 'reply24'].includes(next.examples) && real.ready() ? next.examples : 'hp', nested: next.nested === true };
       if (next.reset === true) { state = new Map(); real.reset(); }
+      real.use24(flags.examples === 'reply24');   // 作り直したあとに切り替える（reset は 23 回目の形に戻すため）
       return { ...flags, loaded: !!raw };
     },
     reset() { flags = { enabled: false, failSave: null, examples: 'hp', nested: false }; state = new Map(); real.reset(); seq = 200; },
