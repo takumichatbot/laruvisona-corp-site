@@ -183,7 +183,7 @@ export function createAppData({ now = Date.now } = {}) {
      * 答え：[status, json]。この部品の道でなければ null
      */
     handle(method, pathname, query, body, who) {
-      const m = /^\/api\/v1\/companies\/([^/]+)\/(plans|call\/receptions|chat\/conversations|seo\/articles)(?:\/([^/]+))?(?:\/(handled|messages|publish))?$/.exec(pathname);
+      const m = /^\/api\/v1\/companies\/([^/]+)\/(plans|call\/receptions|chat\/conversations|seo\/articles)(?:\/([^/]+))?(?:\/(handled|messages|publish|read))?$/.exec(pathname);
       if (!m) return null;
       const cid = decodeURIComponent(m[1]);
       const [, , kind, rawId, action] = m;
@@ -232,6 +232,12 @@ export function createAppData({ now = Date.now } = {}) {
         const c = d.conversations.find((x) => x.id === id);
         if (!c) return fail(404, 'not_found', 'その会話はありません。');
         if (!action && method === 'GET') return [200, conversationFull(c, write, sample, cid)];   // アプリで読んでも、既読にはしない
+        // 既読にする（G-1。返信と同じときに出る口）。答えは、その会話のまだ読んでいない数
+        if (action === 'read' && method === 'POST') {
+          if (!flags.reply) return [404, { error: 'not_found' }];
+          c.unread = false;
+          return [200, { unread: 0 }];
+        }
         if (action === 'messages' && method === 'POST') {
           if (!write || !flags.reply) return fail(403, 'forbidden', 'この会話には返信できません。');
           const text = typeof body.text === 'string' ? body.text.trim() : '';
