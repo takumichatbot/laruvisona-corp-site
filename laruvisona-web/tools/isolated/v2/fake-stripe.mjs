@@ -21,7 +21,7 @@ const COUPONS = { coupon_first: { id: 'coupon_first', object: 'coupon', percent_
 
 let n = 0;
 const next = (p) => `${p}_${++n}`;
-let state = { customers: {}, sessions: {}, subs: {}, portals: 0, calls: [] };
+let state = { customers: {}, sessions: {}, subs: {}, portals: 0, calls: [], accounts: {}, intents: {} };
 
 /** Stripe の SDK が送る形（a[b][c]=v）を入れ子のオブジェクトに */
 function parseForm(text) {
@@ -49,12 +49,24 @@ function subscriptionOf(id, customer, price, metadata) {
   };
 }
 
+/** 連結アカウント（既定は、決済も入金もできる） */
+const accountOf = (id) => ({ id, object: 'account', type: 'standard', charges_enabled: true, payouts_enabled: true });
+/** Checkout の合計（price_data の単価×数量） */
+const amountOf = (s) => Object.values(s.line_items_raw ?? {}).reduce((t, li) => t + Number(li.price_data?.unit_amount ?? 0) * Number(li.quantity ?? 1), 0);
+/** Checkout を、本物の Stripe と同じ名前の項目で返す（予約の照合 validatePaymentSession が見る所） */
+const sessionOut = (s) => ({
+  id: s.id, object: 'checkout.session', url: `https://checkout.stripe.test/${s.id}`, mode: s.mode ?? null, livemode: false,
+  currency: s.mode === 'payment' ? 'jpy' : null, amount_total: s.mode === 'payment' ? amountOf(s) : null,
+  status: s.status ?? 'open', payment_status: s.payment_status ?? 'unpaid', payment_intent: s.payment_intent ?? null,
+  client_reference_id: s.client_reference_id, metadata: s.metadata ?? {}, customer: s.customer ?? null, expires_at: s.expires_at ?? null,
+});
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   const raw = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req) : '';
   const p = url.pathname;
   if (p === '/__test/state') return send(res, 200, state);
-  if (p === '/__test/reset') { state = { customers: {}, sessions: {}, subs: {}, portals: 0, calls: [] }; return send(res, 200, { ok: true }); }
+  if (p === '/__test/reset') { state = { customers: {}, sessions: {}, subs: {}, portals: 0, calls: [], accounts: {}, intents: {} }; return send(res, 200, { ok: true }); }
   if (p === '/__test/complete' && req.method === 'POST') {
     const { session } = JSON.parse(raw || '{}');
     const s = state.sessions[session];
@@ -63,6 +75,22 @@ http.createServer(async (req, res) => {
     state.subs[id] = subscriptionOf(id, s.customer, s.price, s.subscription_metadata);
     s.subscription = id;
     return send(res, 200, { session: { id: s.id, object: 'checkout.session', mode: 'subscription', customer: s.customer, subscription: id, metadata: s.metadata }, subscription: state.subs[id] });
+  }
+  // 予約の事前決済（2026-12-17）：連結アカウントの状態を変える・Checkout を支払い済みにする
+  const testAccount = p.match(/^\/__test\/account\/(acct_[A-Za-z0-9_]+)$/);
+  if (testAccount && req.method === 'POST') {
+    state.accounts[testAccount[1]] = { ...accountOf(testAccount[1]), ...JSON.parse(raw || '{}') };
+    return send(res, 200, state.accounts[testAccount[1]]);
+  }
+  if (p === '/__test/pay' && req.method === 'POST') {
+    const { session } = JSON.parse(raw || '{}');
+    const s = state.sessions[session];
+    if (!s || s.mode !== 'payment') return send(res, 404, { error: 'no payment session' });
+    const pi = next('pi');
+    state.intents[pi] = { id: pi, object: 'payment_intent', amount: amountOf(s), currency: 'jpy', livemode: false, status: 'succeeded', account: s.account,
+      latest_charge: { id: next('ch'), object: 'charge', refunded: false, amount_refunded: 0 } };
+    Object.assign(s, { status: 'complete', payment_status: 'paid', payment_intent: pi });
+    return send(res, 200, sessionOut(s));
   }
   const testSub = p.match(/^\/__test\/subscription\/([^/]+)$/);
   if (testSub && req.method === 'POST') {
@@ -88,6 +116,24 @@ http.createServer(async (req, res) => {
     id: `li_${s.id}_${i}`, object: 'item', description: li.price_data?.product_data?.name ?? '', quantity: Number(li.quantity ?? 1),
     amount_total: Number(li.price_data?.unit_amount ?? 0) * Number(li.quantity ?? 1), currency: 'jpy',
   }));
+  // 連結アカウント（予約の事前決済の入金先が、決済・入金できるか）。知らない口座は、決済も入金もできる形で答える
+  if ((m = p.match(/^\/v1\/accounts\/(acct_[A-Za-z0-9_]+)$/)) && req.method === 'GET') return send(res, 200, state.accounts[m[1]] ?? accountOf(m[1]));
+  if ((m = p.match(/^\/v1\/checkout\/sessions\/([^/]+)$/)) && req.method === 'GET') {
+    const s = state.sessions[m[1]];
+    if (!s || s.account !== (req.headers['stripe-account'] ?? null)) return send(res, 404, { error: { message: 'No such checkout.session', code: 'resource_missing' } });
+    return send(res, 200, sessionOut(s));
+  }
+  if ((m = p.match(/^\/v1\/checkout\/sessions\/([^/]+)\/expire$/)) && req.method === 'POST') {
+    const s = state.sessions[m[1]];
+    if (!s || s.account !== (req.headers['stripe-account'] ?? null)) return send(res, 404, { error: { message: 'No such checkout.session', code: 'resource_missing' } });
+    if (s.status === 'open') s.status = 'expired';
+    return send(res, 200, sessionOut(s));
+  }
+  if ((m = p.match(/^\/v1\/payment_intents\/([^/]+)$/)) && req.method === 'GET') {
+    const pi = state.intents[m[1]];
+    if (!pi || pi.account !== (req.headers['stripe-account'] ?? null)) return send(res, 404, { error: { message: 'No such payment_intent', code: 'resource_missing' } });
+    return send(res, 200, pi);
+  }
   if ((m = p.match(/^\/v1\/checkout\/sessions\/([^/]+)\/line_items$/)) && req.method === 'GET') {
     const s = state.sessions[m[1]];
     if (!s || s.account !== (req.headers['stripe-account'] ?? null)) return send(res, 404, { error: { message: 'No such checkout.session', code: 'resource_missing' } });
@@ -100,8 +146,9 @@ http.createServer(async (req, res) => {
       id, customer: form.customer, mode: form.mode, price: form.line_items?.['0']?.price, coupon: form.discounts?.['0']?.coupon ?? null,
       metadata: form.metadata ?? {}, subscription_metadata: form.subscription_data?.metadata ?? {},
       client_reference_id: form.client_reference_id ?? null, success_url: form.success_url, cancel_url: form.cancel_url,
+      status: 'open', payment_status: 'unpaid', expires_at: form.expires_at ? Number(form.expires_at) : null,
     };
-    return send(res, 200, { id, object: 'checkout.session', url: `https://checkout.stripe.test/${id}` });
+    return send(res, 200, sessionOut(state.sessions[id]));
   }
   if (p === '/v1/subscriptions' && req.method === 'GET') {
     const customer = url.searchParams.get('customer');

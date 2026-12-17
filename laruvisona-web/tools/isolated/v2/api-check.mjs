@@ -745,6 +745,8 @@ await check('Web の申し込み（Stripe・会社ごと）：admin だけ・申
   eq(JSON.stringify([sb.status, sb.json?.code]), JSON.stringify([409, 'store_billed']), 'アプリで契約中の会社の申し込み');
   eq((await api('/api/stripe/portal', { who: appAdmin, method: 'POST', body: {}, headers: { 'x-laru-cid': APP } })).json?.code, 'store_billed', 'アプリで契約中の会社のお支払いの管理');
   // 9. 毎日の読み直し（会社）：鍵が要る。読み直しは失敗なし
+  //    前の回の見本の会社（偽物の Stripe を立て直すと、その定期購入は消えている）は、読み直しの前に片付ける
+  await svc(`/laruhp_company_plans?cid=like.cmp_web_*&cid=neq.${WEB}`, { method: 'DELETE' });
   const adminSecret = fs.readFileSync(path.join(STATE, 'admin-secret'), 'utf8').trim();
   const sync = await fetch(`${API}/api/cron/subscription-sync`, { method: 'POST', headers: { Authorization: `Bearer ${adminSecret}`, 'content-type': 'application/json' }, body: JSON.stringify({ dryRun: true }) });
   const sj = await sync.json();

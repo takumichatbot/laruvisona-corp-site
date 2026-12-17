@@ -711,3 +711,72 @@ begin
 end $$;
 rollback;
 select 'OK|アプリ内課金の控え（会社×人の札は 1 つ・store_ref は SHA-256 だけ・契約の払われている所・人を消しても控えは残る・利用者と anon は読めない）';
+
+-- ── J. 予約の事前決済の入金先は、会社の口座（90 の 15）──────────────────────────────
+begin;
+do $$
+declare
+  a uuid := 'bbbbbbbb-bbbb-5bbb-8bbb-bbbbbbbbbbbb';
+  r jsonb;
+  site uuid;
+  n int;
+  def text;
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform public.laruhp_ensure_profile(a, 902, 'book@example.com', 'cmp_book');
+  r := public.laruhp_create_site('cmp_book', a, 1, '予約のサイト', 'newdb-check-book', null, '[]', '{}', '{}');
+  site := (r->'site'->>'id')::uuid;
+  -- 1. 会社の口座の控えが無いと、事前決済にできない（作った人の口座が使える状態でも、そちらは見ない）
+  insert into public.hp_payment_accounts (user_id, account_id, livemode, charges_enabled, payouts_enabled) values (a, 'acct_person1', false, true, true);
+  begin
+    perform public.hp_schedule_configure(site, 'cmp_book', '{"paymentMode":"prepay","enabled":false}', 0);
+    raise exception 'NG: 会社の口座が無いのに事前決済にできた';
+  exception when raise_exception then
+    if sqlerrm <> 'payment_unavailable' then raise; end if;
+  end;
+  -- 2. 会社の口座の控えが、決済も入金もできるときだけ、事前決済にできる
+  insert into public.hp_company_payment_accounts (company_public_id, account_id, livemode, charges_enabled, payouts_enabled)
+  values ('cmp_book', 'acct_company1', false, true, false);
+  begin
+    perform public.hp_schedule_configure(site, 'cmp_book', '{"paymentMode":"prepay","enabled":false}', 0);
+    raise exception 'NG: 入金ができない会社の口座で、事前決済にできた';
+  exception when raise_exception then
+    if sqlerrm <> 'payment_unavailable' then raise; end if;
+  end;
+  update public.hp_company_payment_accounts set payouts_enabled = true where company_public_id = 'cmp_book';
+  r := public.hp_schedule_configure(site, 'cmp_book', '{"paymentMode":"prepay","enabled":false}', 0);
+  if (r->>'version')::int is distinct from 1 then raise exception 'NG: 会社の口座で事前決済にできない (%)', r; end if;
+  -- 3. 口座の ID は acct_ の形だけ
+  begin
+    update public.hp_company_payment_accounts set account_id = 'not-an-account' where company_public_id = 'cmp_book';
+    raise exception 'NG: acct_ の形でない口座の ID を置けた';
+  exception when check_violation then null;
+  end;
+  -- 4. 予約の受付（hp_schedule_book）も、会社の口座の控えを読む（人ごとの口座は読まない）
+  def := pg_get_functiondef('public.hp_schedule_book(uuid,jsonb,text,text)'::regprocedure);
+  if strpos(def, 'from hp_company_payment_accounts c join sites s on s.company_public_id=c.company_public_id') = 0
+     or strpos(def, 'hp_payment_accounts m') > 0 then
+    raise exception 'NG: 予約の受付が、会社の口座の控えを読んでいない';
+  end if;
+  execute 'reset role';
+  -- 5. 利用者のトークン・anon は読めない
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'cid', 'cmp_book', 'perm', 'admin')::text, true);
+  begin
+    select count(*) into n from public.hp_company_payment_accounts;
+    raise exception 'NG: 利用者が会社の口座の控えを読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+  execute 'set local role anon';
+  perform set_config('request.jwt.claims', '', true);
+  begin
+    select count(*) into n from public.hp_company_payment_accounts;
+    raise exception 'NG: anon が会社の口座の控えを読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|予約の事前決済の入金先は会社の口座（控えが無い・入金できない口座では事前決済にできない・人ごとの口座は見ない・acct_ の形だけ・利用者と anon は読めない）';

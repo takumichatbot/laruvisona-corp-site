@@ -8,7 +8,7 @@
 #   1. キーが違う → 何もせずに止まる（DB の外からの接続も開けない）
 #   2. 初めて流す → SQL 4 本・authenticator・PostgREST の配備・HP の環境変数。秘密の値はどこにも出ない
 #   3. 流し直す → SQL は飛ばし、秘密の値は作り直す（前の内部トークンの鍵は通らない）
-#   3-2. 表を足すだけ（--migrate-only）→ 90 の 13・14 だけを当てる。秘密の値・PostgREST・HP には触れない
+#   3-2. 表を足すだけ（--migrate-only）→ 90 の 13・14・15 だけを当てる。秘密の値・PostgREST・HP には触れない
 #   4. 途中で止まる → FAILED。DB の外からの接続は必ず閉じる。HP には触れない
 # を確かめる。置き場所：$LARU_RENDER_SETUP_STATE（既定 ~/.laru-render-setup-check。毎回消して作り直す）
 set -uo pipefail
@@ -107,7 +107,7 @@ start_api
 rc="$(run_setup rerun "$KEY")"
 check rerun "$rc" --prev "$STATE/prev.json" || { fails=$((fails + 1)); sed 's/^/  | /' "$STATE/out-rerun.txt"; }
 
-say "=== 3-2. 表を足すだけ（--migrate-only。前の本番の形＝90 の 13・14 が無い DB に、足りない段だけを当てる）"
+say "=== 3-2. 表を足すだけ（--migrate-only。前の本番の形＝90 の 13・14・15 が無い DB に、足りない段だけを当てる）"
 start_api
 # 前の秘密の控え（流し直したあとの PostgREST の 2 つ）を、偽物の Render の状態から取っておく
 node -e 'fetch(process.argv[1]).then((r) => r.json()).then((S) => { const e = S.env[S.ids.pgrst]; require("fs").writeFileSync(process.argv[2], JSON.stringify({ dbUri: e.PGRST_DB_URI, jwt: e.PGRST_JWT_SECRET }), { mode: 0o600 }); })' \
@@ -116,6 +116,22 @@ node -e 'fetch(process.argv[1]).then((r) => r.json()).then((S) => { const e = S.
 drop table if exists public.laruhp_usage_budget, public.laruhp_store_accounts, public.laruhp_store_subscriptions, public.laruhp_store_credits cascade;
 drop function if exists public.laruhp_claim_usage_budget(text, text, integer, integer), public.laruhp_add_usage_budget(text, text, integer);
 alter table public.laruhp_company_plans drop column if exists billing_source, drop column if exists store_ref;
+-- 90 の 15 の前の形：会社の口座の控えが無く、予約の関数は人ごとの口座（hp_payment_accounts）を読む
+drop table if exists public.hp_company_payment_accounts cascade;
+do $$
+declare r record;
+begin
+  for r in select * from (values
+    ('public.hp_schedule_book(uuid,jsonb,text,text)',
+     'select null::uuid,c.account_id,c.livemode,c.charges_enabled,c.payouts_enabled,c.updated_at into merchant from hp_company_payment_accounts c join sites s on s.company_public_id=c.company_public_id where s.id=p_site;',
+     'select m.* into merchant from hp_payment_accounts m join sites s on s.user_id=m.user_id where s.id=p_site;'),
+    ('public.hp_schedule_configure(uuid,text,jsonb,bigint)',
+     'select 1 from hp_company_payment_accounts where company_public_id=(select s.company_public_id from sites s where s.id=p_site) and',
+     'select 1 from hp_payment_accounts where user_id=(select s.user_id from sites s where s.id=p_site) and')
+  ) v(sig, a, b) loop
+    execute replace(pg_get_functiondef(r.sig::regprocedure), r.a, r.b);
+  end loop;
+end $$;
 SQL
 rc="$(run_setup migrate "$KEY" --migrate-only)"
 check migrate "$rc" --prev "$STATE/prev-migrate.json" || { fails=$((fails + 1)); sed 's/^/  | /' "$STATE/out-migrate.txt"; }

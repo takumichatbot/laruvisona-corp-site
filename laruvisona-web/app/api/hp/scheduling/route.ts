@@ -1,5 +1,7 @@
 import { bookingReturnUrl, paymentService, paymentsAvailable } from "@/lib/scheduling/payments";
 import { merchantStatus } from "@/lib/scheduling/merchant";
+import { syncCompanyMerchant } from "@/lib/hp-account/company-merchant";
+import { accountModeOrInvalid } from "@/lib/hp-account/mode";
 import { notifyAppointment } from "@/lib/scheduling/notify";
 import { createServiceClient } from "@/lib/supabase/server";
 import { clientIp } from "@/lib/rate-limit";
@@ -152,9 +154,16 @@ export async function POST(req: Request) {
     const calendar = await db.from("hp_booking_calendars").select("config").eq("site_id",b.siteId).maybeSingle();
     if(calendar.error)return fail(calendar.error);
     if(calendar.data?.config?.paymentMode === "prepay") {
-      const site=await db.from("sites").select("user_id").eq("id",b.siteId).maybeSingle();
+      // LARU アカウントの形：入金先はサイトの会社の口座（larubot が持つ）。控え（hp_schedule_book が見る）も今の状態にする
+      const laru = accountModeOrInvalid() === "larubot";
+      const site=await db.from("sites").select(laru ? "company_public_id" : "user_id").eq("id",b.siteId).maybeSingle<{ user_id?: string; company_public_id?: string }>();
       if(site.error)return fail(site.error);
-      try { if (!site.data || !(await merchantStatus(site.data.user_id)).ready) return reply({error:"事前決済を一時停止しています。お店へお問い合わせください"},409); } catch {return reply({error:"決済の状態を確認できませんでした"},503);}
+      try {
+        const ready = laru
+          ? !!site.data?.company_public_id && (await syncCompanyMerchant(db, site.data.company_public_id)).ready
+          : !!site.data?.user_id && (await merchantStatus(site.data.user_id)).ready;
+        if (!ready) return reply({error:"事前決済を一時停止しています。お店へお問い合わせください"},409);
+      } catch {return reply({error:"決済の状態を確認できませんでした"},503);}
     }
     const result = await db.rpc("hp_schedule_book", {
       p_site: b.siteId,

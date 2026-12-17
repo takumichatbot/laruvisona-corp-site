@@ -4,6 +4,7 @@ import { owner, reply } from '@/lib/scheduling/server';
 import { stripeConnectAvailable } from '@/lib/scheduling/payments';
 import { companyMerchant } from '@/lib/hp-account/company-merchant';
 import { openPaymentsConnect } from '@/lib/hp-account/payments-connect';
+import { clearPaymentsBack } from '@/lib/hp-account/payments-back';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -29,7 +30,12 @@ export async function POST(req: Request, { params }: Context) {
   const auth = await owner((await params).id, { need: 'admin', req });
   if (auth.response) return auth.response;
   // LARU アカウントの形：会社の口座をつなぐ（larubot の登録の画面。戻り先は /api/laru/payments/return → ショップの画面）
-  if (auth.laru) return openPaymentsConnect(req, auth.ctx);
+  // 予約の画面から出かけた印が残っていれば消す（戻り先はショップ。lib/hp-account/payments-back.ts）
+  if (auth.laru) {
+    const res = await openPaymentsConnect(req, auth.ctx);
+    if (res.ok) res.headers.append('set-cookie', clearPaymentsBack());
+    return res;
+  }
   if (!stripeConnectAvailable() || process.env.HP_SHOP_PAYMENTS_ENABLED !== '1') {
     return reply({ error: 'ショップ決済の接続を準備中です' }, 503);
   }

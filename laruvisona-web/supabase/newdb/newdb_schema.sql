@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict D0yGLLc5EYK5cuoYBnoGoqtTB49T2fK0YNU3boD91NGgqV6d6pd2Bo0GeWo0BPv
+\restrict xWnTHtwYTCXpQUFNNOB4TAn4KWxg5URKikakwe10SBykGAg4AusonFYF31Wb8ow
 
 
 SET statement_timeout = 0;
@@ -428,7 +428,7 @@ begin
  select value into svc from jsonb_array_elements(c->'services') where value->>'id'=p_input->>'serviceId';
  prepaid:=c->>'paymentMode'='prepay' and (svc->>'price')::integer>0;
  if prepaid then
-  select m.* into merchant from hp_payment_accounts m join sites s on s.user_id=m.user_id where s.id=p_site;
+  select null::uuid,c.account_id,c.livemode,c.charges_enabled,c.payouts_enabled,c.updated_at into merchant from hp_company_payment_accounts c join sites s on s.company_public_id=c.company_public_id where s.id=p_site;
   if merchant.account_id is null or not merchant.charges_enabled or not merchant.payouts_enabled then raise exception 'payment_unavailable'; end if;
   if (svc->>'price')::integer<50 then raise exception 'payment_amount_invalid'; end if;
  end if;
@@ -604,7 +604,7 @@ begin
  select version into v from hp_booking_calendars where site_id=p_site;
  if coalesce(v,0)<>p_version then raise exception 'config_conflict'; end if;
  if coalesce(p_config->>'paymentMode','onsite') not in ('onsite','prepay') then raise exception 'invalid_payment_mode'; end if;
- if p_config->>'paymentMode'='prepay' and not exists(select 1 from hp_payment_accounts where user_id=(select s.user_id from sites s where s.id=p_site) and account_id is not null and charges_enabled and payouts_enabled) then raise exception 'payment_unavailable'; end if;
+ if p_config->>'paymentMode'='prepay' and not exists(select 1 from hp_company_payment_accounts where company_public_id=(select s.company_public_id from sites s where s.id=p_site) and account_id is not null and charges_enabled and payouts_enabled) then raise exception 'payment_unavailable'; end if;
  -- The API validates the bounded config; legacy appointments must finish before switching engines.
  if (p_config->>'enabled')::boolean and to_regclass('public.hp_reservations') is not null then
   execute 'select exists(select 1 from public.hp_reservations where site_id=$1 and (status=''pending'' or (status=''confirmed'' and slot_datetime>now())))' into old_active using p_site;
@@ -2450,6 +2450,22 @@ CREATE TABLE public.hp_booking_reminders (
 
 
 --
+-- Name: hp_company_payment_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.hp_company_payment_accounts (
+    company_public_id text NOT NULL,
+    account_id text,
+    livemode boolean,
+    charges_enabled boolean DEFAULT false NOT NULL,
+    payouts_enabled boolean DEFAULT false NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT hp_company_payment_accounts_account_id_check CHECK (((account_id IS NULL) OR (account_id ~ '^acct_[A-Za-z0-9_]{1,120}$'::text))),
+    CONSTRAINT hp_company_payment_accounts_company_public_id_check CHECK (((length(company_public_id) >= 1) AND (length(company_public_id) <= 200)))
+);
+
+
+--
 -- Name: hp_members; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3298,6 +3314,14 @@ ALTER TABLE ONLY public.hp_booking_reminders
 
 
 --
+-- Name: hp_company_payment_accounts hp_company_payment_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hp_company_payment_accounts
+    ADD CONSTRAINT hp_company_payment_accounts_pkey PRIMARY KEY (company_public_id);
+
+
+--
 -- Name: hp_members hp_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3796,6 +3820,13 @@ CREATE INDEX hp_booking_payments_active_idx ON public.hp_booking_payments USING 
 --
 
 CREATE INDEX hp_booking_reminders_due ON public.hp_booking_reminders USING btree (next_attempt_at, created_at) WHERE (status = ANY (ARRAY['pending'::text, 'failed'::text, 'sending'::text]));
+
+
+--
+-- Name: hp_company_payment_accounts_account; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX hp_company_payment_accounts_account ON public.hp_company_payment_accounts USING btree (account_id);
 
 
 --
@@ -4826,6 +4857,12 @@ ALTER TABLE public.hp_booking_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.hp_booking_reminders ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: hp_company_payment_accounts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.hp_company_payment_accounts ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: hp_members; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5793,6 +5830,13 @@ GRANT ALL ON TABLE public.hp_booking_reminders TO service_role;
 
 
 --
+-- Name: TABLE hp_company_payment_accounts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.hp_company_payment_accounts TO service_role;
+
+
+--
 -- Name: TABLE hp_members; Type: ACL; Schema: public; Owner: -
 --
 
@@ -6067,5 +6111,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict D0yGLLc5EYK5cuoYBnoGoqtTB49T2fK0YNU3boD91NGgqV6d6pd2Bo0GeWo0BPv
+\unrestrict xWnTHtwYTCXpQUFNNOB4TAn4KWxg5URKikakwe10SBykGAg4AusonFYF31Wb8ow
 

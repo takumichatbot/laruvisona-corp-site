@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { companyMerchant } from '../lib/hp-account/company-merchant.ts';
+import { companyMerchant, markCompanyMerchant, syncCompanyMerchant } from '../lib/hp-account/company-merchant.ts';
+import { clearPaymentsBack, paymentsBackCookie, paymentsBackPath } from '../lib/hp-account/payments-back.ts';
 import { forgetPayments, type HpServerClient, type PaymentsState } from '../lib/laru-auth/hp-server-client.ts';
 import { commitShopCheckout } from '../lib/shop-webhook.ts';
 import { cartMetadata } from '../lib/shop-order.ts';
@@ -86,4 +87,105 @@ test('LARU アカウントの形の注文の確定：イベントの口座が、
   const stopped = laruFixture();
   const r2 = await commitShopCheckout(session, 'acct_shop', stopped.db, stopped.stripe, { mode: 'larubot', merchant: async () => ({ accountId: 'acct_shop', state: 'restricted', connected: true, ready: false }) });
   assert.equal(r2.id, 'order-9');
+});
+
+/* ── 予約の事前決済（2026-12-17）：同じ会社の口座。DB の関数が見る控え hp_company_payment_accounts を今の状態にする ── */
+const BOOKING_ENV = ['HP_BOOKING_PREPAY_ENABLED', 'STRIPE_SECRET_KEY', 'STRIPE_CONNECT_WEBHOOK_SECRET'] as const;
+async function withBookingEnv(on: boolean, fn: () => Promise<void>) {
+  const before = BOOKING_ENV.map((k) => process.env[k]);
+  if (on) { process.env.HP_BOOKING_PREPAY_ENABLED = '1'; process.env.STRIPE_SECRET_KEY = 'sk_test_booking'; process.env.STRIPE_CONNECT_WEBHOOK_SECRET = 'whsec_booking'; }
+  else delete process.env.HP_BOOKING_PREPAY_ENABLED;
+  try { await fn(); } finally { BOOKING_ENV.forEach((k, i) => { if (before[i] === undefined) delete process.env[k]; else process.env[k] = before[i]; }); }
+}
+function mirrorDb() {
+  const rows: Array<Record<string, unknown>> = [];
+  const updates: Array<{ row: Record<string, unknown>; account: string }> = [];
+  const db = {
+    from(table: string) {
+      assert.equal(table, 'hp_company_payment_accounts');
+      return {
+        upsert: async (row: Record<string, unknown>, o: { onConflict: string }) => { assert.equal(o.onConflict, 'company_public_id'); rows.push(row); return { error: null }; },
+        update(row: Record<string, unknown>) { return { eq: async (col: string, v: string) => { assert.equal(col, 'account_id'); updates.push({ row, account: v }); return { error: null }; } }; },
+      };
+    },
+  } as unknown as SupabaseClient;
+  return { db, rows, updates };
+}
+const stripeOf = (a: { charges_enabled?: boolean; payouts_enabled?: boolean } | 'fail', asked: string[] = []) =>
+  ({ accounts: { retrieve: async (id: string) => { asked.push(id); if (a === 'fail') throw new Error('stripe_down'); return { id, ...a }; } } }) as unknown as Stripe;
+const flags = (r: Record<string, unknown> | undefined) => r && { cid: r.company_public_id, account: r.account_id, live: r.livemode, charges: r.charges_enabled, payouts: r.payouts_enabled };
+
+test('予約の事前決済の入金先：会社の口座が ready で、Stripe で決済も入金もできるときだけ ready。控えも書く', async () => {
+  await withBookingEnv(true, async () => {
+    const ok = mirrorDb();
+    forgetPayments('cmp_b1');
+    const asked: string[] = [];
+    const m = await syncCompanyMerchant(ok.db, 'cmp_b1', { client: clientOf({ state: 'ready', account: 'acct_b1', chargesEnabled: true, canContinue: false }), stripe: stripeOf({ charges_enabled: true, payouts_enabled: true }, asked) });
+    assert.deepEqual(m, { available: true, connected: true, ready: true });
+    assert.deepEqual(asked, ['acct_b1']);
+    assert.deepEqual(flags(ok.rows[0]), { cid: 'cmp_b1', account: 'acct_b1', live: false, charges: true, payouts: true });
+
+    // 入金ができない（本人確認の途中など）→ ready でない。控えも「入金できない」
+    const noPayout = mirrorDb();
+    forgetPayments('cmp_b2');
+    const m2 = await syncCompanyMerchant(noPayout.db, 'cmp_b2', { client: clientOf({ state: 'ready', account: 'acct_b2', chargesEnabled: true, canContinue: false }), stripe: stripeOf({ charges_enabled: true, payouts_enabled: false }) });
+    assert.deepEqual(m2, { available: true, connected: true, ready: false });
+    assert.deepEqual(flags(noPayout.rows[0]), { cid: 'cmp_b2', account: 'acct_b2', live: false, charges: true, payouts: false });
+
+    // larubot が ready でない（restricted）→ Stripe で決済・入金ができても ready でない
+    const restricted = mirrorDb();
+    forgetPayments('cmp_b3');
+    const m3 = await syncCompanyMerchant(restricted.db, 'cmp_b3', { client: clientOf({ state: 'restricted', account: 'acct_b3', chargesEnabled: true, canContinue: true }), stripe: stripeOf({ charges_enabled: true, payouts_enabled: true }) });
+    assert.equal(m3.ready, false);
+
+    // つないでいない → 控えは口座なし（DB の関数は事前決済を断る）
+    const none = mirrorDb();
+    forgetPayments('cmp_b4');
+    const m4 = await syncCompanyMerchant(none.db, 'cmp_b4', { client: clientOf({ state: 'none', account: null, chargesEnabled: false, canContinue: false }), stripe: stripeOf('fail') });
+    assert.deepEqual(m4, { available: true, connected: false, ready: false });
+    assert.deepEqual(flags(none.rows[0]), { cid: 'cmp_b4', account: null, live: null, charges: false, payouts: false });
+
+    // Stripe が答えない → ready でない。控えは書き換えない（一時の失敗で、今の受付を止めない）
+    const down = mirrorDb();
+    forgetPayments('cmp_b5');
+    const m5 = await syncCompanyMerchant(down.db, 'cmp_b5', { client: clientOf({ state: 'ready', account: 'acct_b5', chargesEnabled: true, canContinue: false }), stripe: stripeOf('fail') });
+    assert.deepEqual(m5, { available: true, connected: true, ready: false });
+    assert.equal(down.rows.length, 0);
+  });
+});
+
+test('予約の事前決済の入金先：事前決済を有効にしていない環境では、larubot にも Stripe にも聞かず、控えも書かない', async () => {
+  await withBookingEnv(false, async () => {
+    const off = mirrorDb();
+    const calls: string[] = [];
+    const asked: string[] = [];
+    forgetPayments('cmp_b6');
+    const m = await syncCompanyMerchant(off.db, 'cmp_b6', { client: clientOf({ state: 'ready', account: 'acct_b6', chargesEnabled: true, canContinue: false }, calls), stripe: stripeOf({ charges_enabled: true, payouts_enabled: true }, asked) });
+    assert.deepEqual(m, { available: false, connected: false, ready: false });
+    assert.deepEqual([calls.length, asked.length, off.rows.length], [0, 0, 0]);
+  });
+});
+
+test('Stripe の Webhook（account.updated）：その口座の控えの「決済・入金ができるか」を書き換える', async () => {
+  const t = mirrorDb();
+  assert.equal(await markCompanyMerchant(t.db, { accountId: 'acct_b7', charges_enabled: true, payouts_enabled: false }), true);
+  assert.deepEqual(t.updates.map((u) => [u.account, u.row.charges_enabled, u.row.payouts_enabled]), [['acct_b7', true, false]]);
+  // 表がまだ無い（本番の DB に 90 の 15 を当てる前）→ 書き換えるものは無い。ほかの失敗は失敗（Stripe に送り直させる）
+  const failing = (code: string) => ({ from: () => ({ update: () => ({ eq: async () => ({ error: { code, message: 'x' } }) }) }) }) as unknown as SupabaseClient;
+  const warn = console.warn; console.warn = () => {};
+  try {
+    assert.equal(await markCompanyMerchant(failing('PGRST205'), { accountId: 'acct_b8', charges_enabled: true, payouts_enabled: true }), true);
+    assert.equal(await markCompanyMerchant(failing('42P01'), { accountId: 'acct_b8', charges_enabled: true, payouts_enabled: true }), true);
+    assert.equal(await markCompanyMerchant(failing('PGRST301'), { accountId: 'acct_b8', charges_enabled: true, payouts_enabled: true }), false);
+  } finally { console.warn = warn; }
+});
+
+test('口座の登録から戻る先：予約の画面から出かけた印があれば予約の画面、無ければショップ。印は戻り口のパスだけ・1 時間', () => {
+  assert.equal(paymentsBackPath(null), '/laruHP/shop?connect=returned');
+  assert.equal(paymentsBackPath('a=1; laru_pay_back=booking; b=2'), '/laruHP/booking/schedule?connect=returned');
+  assert.equal(paymentsBackPath('laru_pay_back=https://evil.example'), '/laruHP/shop?connect=returned', '知らない値はショップ');
+  assert.equal(paymentsBackPath('laru_pay_back=__proto__'), '/laruHP/shop?connect=returned');
+  const c = paymentsBackCookie('booking');
+  assert.match(c, /^laru_pay_back=booking; Path=\/api\/laru\/payments\/return; Max-Age=3600; HttpOnly; SameSite=Lax/);
+  assert.match(clearPaymentsBack(), /^laru_pay_back=; Path=\/api\/laru\/payments\/return; Max-Age=0;/);
 });

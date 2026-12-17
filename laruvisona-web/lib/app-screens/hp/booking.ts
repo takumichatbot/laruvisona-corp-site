@@ -10,7 +10,7 @@ import { WEEKDAYS, clock, defaultWeekly, jstDay, validDay, type Person, type Res
 import { bookingPublicUrl, installScheduleBlock } from '@/lib/scheduling/setup';
 import { randomUUID } from 'node:crypto';
 import type { Block as SiteBlock } from '@/types/laruHP';
-import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
+import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import type { ApiResult } from '../internal-api';
 import {
   AppFail, count, doPath, fieldError, invalid, isUuid, notFound, shortTime, toScreen, vBool, vItems, vList, vNum, vText,
@@ -393,16 +393,29 @@ async function rulesScreen(e: Env): Promise<Screen> {
   const ro = !canWrite(e.ctx);
   const c = d.config;
   const pay = await e.api('GET', `/api/sites/${d.site.id}/schedule/payments`);
-  const prepay = pay.ok && pay.data?.available === true && pay.data?.ready === true;
+  const available = pay.ok && pay.data?.available === true;
+  const prepay = available && pay.data?.ready === true;
+  const connected = pay.data?.connected === true;
+  // 入金先の言葉は Web の画面と同じ。LARU アカウントの形では、入金先は会社の口座（ショップと同じ）。つなぐのは会社の管理者だけ
+  const payHelp = prepay ? 'Stripeへの入金先を確認済みです。無料メニューは決済なしで確定します。'
+    : !pay.ok ? '入金先の状態を確認できませんでした'
+    : !available ? '事前決済は順次提供の準備中です（いまは来店時払いでご利用いただけます）。'
+    : connected ? 'Stripe側の本人確認または入金設定を完了してください。' : '売上を受け取るStripe口座を接続してください。';
+  const canConnect = available && !prepay && !ro && (e.ctx.scope.mode === 'larubot' ? pay.data?.can_connect === true : isAdmin(e.ctx));
   const blocks: Block[] = [];
   if (!c.staff.length || !c.services.length) blocks.push({ type: 'note', tone: 'warn', text: '受付にはメニューと担当者が必要です' });
+  if (available && !prepay) {
+    blocks.push({ type: 'note', title: '予約時の支払いの入金先', tone: 'info', text: payHelp,
+      ...(canConnect ? { action: { label: connected ? 'Stripeの設定を続ける' : 'Stripeを接続する', method: 'POST' as const, path: doPath('booking.connect', { site: d.site.id }) } } : {}) });
+    if (!canConnect && !ro) blocks.push({ type: 'note', tone: 'info', text: '入金先の接続は、会社の管理者だけができます。' });
+  }
   blocks.push({
     type: 'form', id: 'rules',
     fields: [
       { key: 'enabled', label: 'オンライン予約を受け付ける', type: 'toggle', value: c.enabled, readonly: ro },
       { key: 'paymentMode', label: 'お支払い方法', type: 'radio', value: prepay ? c.paymentMode ?? 'onsite' : 'onsite', readonly: ro || !prepay,
         options: [{ value: 'onsite', label: '来店時に支払う' }, ...(prepay ? [{ value: 'prepay', label: '予約時にStripeで支払う' }] : [])],
-        help: prepay ? 'Stripeへの入金先を確認済みです。無料メニューは決済なしで確定します。' : '事前決済は順次提供の準備中です（いまは来店時払いでご利用いただけます）。' },
+        help: payHelp },
       { key: 'step', label: '開始時刻の間隔', type: 'select', value: String(c.step), required: true, readonly: ro, options: STEPS.map((n) => ({ value: String(n), label: `${n}分` })) },
       { key: 'leadMinutes', label: '何分前まで予約できるか', type: 'number', value: c.leadMinutes, min: 0, max: 10080, unit: '分', required: true, readonly: ro },
       { key: 'advanceDays', label: '何日先まで予約できるか', type: 'number', value: c.advanceDays, min: 1, max: 180, unit: '日', required: true, readonly: ro },
@@ -605,6 +618,17 @@ const ops: Module['ops'] = {
     },
   },
   /** サイトの 1 ページ目に、予約欄を置く（すでに予約の節があれば、本格予約に切り替える）。公開は、別に行う */
+  // 予約時の支払いの入金先をつなぐ（Stripe の登録の画面を開く）。LARU アカウントの形は会社の口座（ショップの shop.connect と同じ口）
+  'booking.connect': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const site = siteIdOf(e);
+      const r = e.ctx.scope.mode === 'larubot' ? await e.api('POST', '/api/laru/payments/connect', {}) : await e.api('POST', `/api/sites/${site}/schedule/payments`, {});
+      const url = r.ok && typeof r.data?.url === 'string' ? r.data.url as string : '';
+      if (!/^https:\/\//.test(url)) throw failFrom(r.ok ? { status: 503, ok: false, data: {} } : r, 'Stripeを開けませんでした');
+      return { open: { url } };
+    },
+  },
   'booking.install': {
     method: 'POST',
     async run(e: OpEnv) {

@@ -41,6 +41,7 @@ const NEWDB_ONLY_TABLES = new Map([
   ['laruhp_store_accounts', 'lib/store/gateway.ts'],
   ['laruhp_store_subscriptions', 'lib/store/gateway.ts'],
   ['laruhp_store_credits', 'lib/store/gateway.ts'],
+  ['hp_company_payment_accounts', 'lib/hp-account/company-merchant.ts'],
 ]);
 const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
 /**

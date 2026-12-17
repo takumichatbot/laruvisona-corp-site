@@ -13,6 +13,7 @@ table|hp_booking_calendars|rls=true,force=false
 table|hp_booking_events|rls=true,force=false
 table|hp_booking_payments|rls=true,force=false
 table|hp_booking_reminders|rls=true,force=false
+table|hp_company_payment_accounts|rls=true,force=false
 table|hp_members|rls=true,force=false
 table|hp_orders|rls=true,force=false
 table|hp_payment_accounts|rls=true,force=false
@@ -182,6 +183,7 @@ table_grant|hp_booking_events|authenticated:SELECT
 table_grant|hp_booking_events|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|hp_booking_payments|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|hp_booking_reminders|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|hp_company_payment_accounts|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|hp_members|authenticated:SELECT
 table_grant|hp_members|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|hp_orders|authenticated:SELECT

@@ -819,4 +819,44 @@ alter table public.laruhp_company_plans
   add column billing_source text not null default 'stripe' check (billing_source in ('stripe', 'app_store', 'google_play', 'manual')),
   add column store_ref text check (store_ref is null or store_ref ~ '^[0-9a-f]{64}$');
 
+-- ── 15. 予約の事前決済の入金先は、会社の口座（2026-12-17・ショップと同じく、larubot が持つ会社の口座）──────────────────────
+-- 15-1. 会社の口座の控え。HP のサーバーだけが書く（口座の ID は larubot から、決済・入金ができるかは Stripe から。
+--       lib/hp-account/company-merchant.ts）。予約の関数は、ここを見る（人ごとの口座 hp_payment_accounts は見ない）
+create table public.hp_company_payment_accounts (
+  company_public_id text primary key check (length(company_public_id) between 1 and 200),
+  account_id text check (account_id is null or account_id ~ '^acct_[A-Za-z0-9_]{1,120}$'),
+  livemode boolean,
+  charges_enabled boolean not null default false,
+  payouts_enabled boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+create index hp_company_payment_accounts_account on public.hp_company_payment_accounts (account_id);
+alter table public.hp_company_payment_accounts enable row level security;
+revoke all on table public.hp_company_payment_accounts from public, anon, authenticated;
+grant all on table public.hp_company_payment_accounts to service_role;
+-- 15-2. 予約の受付（hp_schedule_book）と設定の保存（hp_schedule_configure）の、入金先を読む所だけを置き換える
+--       （見つからなければ止める）。引数は同じなので、権限はそのまま。予約の控え（hp_booking_payments）には、会社の口座が入る
+do $$
+declare
+  r record;
+  def text;
+begin
+  for r in
+    select * from (values
+      ('public.hp_schedule_book(uuid,jsonb,text,text)',
+       'select m.* into merchant from hp_payment_accounts m join sites s on s.user_id=m.user_id where s.id=p_site;',
+       'select null::uuid,c.account_id,c.livemode,c.charges_enabled,c.payouts_enabled,c.updated_at into merchant from hp_company_payment_accounts c join sites s on s.company_public_id=c.company_public_id where s.id=p_site;'),
+      ('public.hp_schedule_configure(uuid,text,jsonb,bigint)',
+       'select 1 from hp_payment_accounts where user_id=(select s.user_id from sites s where s.id=p_site) and',
+       'select 1 from hp_company_payment_accounts where company_public_id=(select s.company_public_id from sites s where s.id=p_site) and')
+    ) v(sig, old_text, new_text)
+  loop
+    def := pg_get_functiondef(r.sig::regprocedure);
+    if strpos(def, r.old_text) = 0 then
+      raise exception 'merchant_lookup_not_found: %', r.sig;
+    end if;
+    execute replace(def, r.old_text, r.new_text);
+  end loop;
+end $$;
+
 commit;

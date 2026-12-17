@@ -1,4 +1,5 @@
 import { merchantStatus } from "@/lib/scheduling/merchant";
+import { syncCompanyMerchant } from "@/lib/hp-account/company-merchant";
 import { paymentService } from "@/lib/scheduling/payments";
 import { notifyAppointment } from "@/lib/scheduling/notify";
 import { owner, readBody, reply, fail } from "@/lib/scheduling/server";
@@ -94,9 +95,14 @@ export async function PUT(req: Request, { params }: Context) {
     return reply({ error: (e as Error).message }, 400);
   }
   if (config.paymentMode === "prepay") {
-    // LARU アカウントの形：予約時の支払い（事前決済）は、まだ使えない（来店時払いだけ）。入金の受け取り口が会社ごとになるため、つなぎ替えてから出す
-    if (auth.laru) return reply({error:"事前決済は順次提供の準備中です（いまは来店時払いでご利用いただけます）。"},409);
-    try { if (!(await merchantStatus(auth.user.id)).ready) return reply({error:"Stripeの入金先を接続し、決済可能な状態にしてから事前決済を選んでください"},409); }
+    // LARU アカウントの形：入金先は会社の口座（ショップと同じ。larubot が持つ）。控え（DB の関数が見る）も今の状態にしてから保存する
+    const scope = auth.ctx.scope;
+    try {
+      const status = auth.laru
+        ? (scope.mode === "larubot" && scope.cid ? await syncCompanyMerchant(auth.db, scope.cid, { fresh: true }) : { ready: false })
+        : await merchantStatus(auth.user.id);
+      if (!status.ready) return reply({error:"Stripeの入金先を接続し、決済可能な状態にしてから事前決済を選んでください"},409);
+    }
     catch { return reply({error:"Stripeの接続状態を確認できませんでした"},503); }
   }
   const result = await auth.db.rpc("hp_schedule_configure", {

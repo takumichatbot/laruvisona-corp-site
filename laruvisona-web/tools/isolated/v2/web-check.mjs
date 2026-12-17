@@ -149,6 +149,14 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
     await open('/laruHP/settings', () => page.getByTestId('laru-account-settings').waitFor({ timeout: 180000 }));
     await open('/laruHP/agency', () => page.getByTestId('agency-pending').waitFor({ timeout: 180000 }));
     await open('/laruHP/booking', () => hasOption('Aの工務店'));
+    // 予約の受付の設定：Stripe の登録の画面から戻ったとき（?connect=returned）は、入金先の状態を控えなしで読み直し、印を URL から消す
+    if (!only.length || only.includes('booking/schedule')) {
+      const fresh = page.waitForRequest((r) => /\/schedule\/payments\?fresh=1$/.test(r.url()), { timeout: 300000 });
+      await page.goto(`${API}/laruHP/booking/schedule?connect=returned`, { waitUntil: 'domcontentloaded', timeout: 300000 });
+      await fresh;
+      await page.waitForFunction(() => !new URL(location.href).searchParams.has('connect'), null, { timeout: 60000 });
+      assert(!new URL(page.url()).pathname.startsWith('/laruHP/auth'), `ログインの画面へ戻された：${page.url()}`);
+    }
     await open('/laruHP/crm', () => hasOption('Aの工務店'));
     await open('/laruHP/members', () => hasOption('Aの工務店'));
     await open('/laruHP/plans', () => page.waitForLoadState('networkidle', { timeout: 180000 }));
