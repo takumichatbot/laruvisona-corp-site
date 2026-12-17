@@ -187,3 +187,13 @@ test('受付（/api/contact）は、ブラウザの通知のあとにアプリ�
   assert.match(src, /url: `\/laruHP\/contacts\?site=\$\{encodeURIComponent\(siteId\)\}`/);
   assert.deepEqual(routeFromUrl('/laruHP/contacts?site=11111111-1111-4111-8111-aaaaaaaaaaaa'), { kind: 'contacts', siteId: '11111111-1111-4111-8111-aaaaaaaaaaaa' });
 });
+
+test('予約（lib/scheduling/notify.ts）と注文（lib/shop-notification.ts）も、ブラウザの通知のあとにアプリの通知を送る（2026-12-17）', async () => {
+  const { readFileSync } = await import('node:fs');
+  const notify = readFileSync(new URL('../lib/scheduling/notify.ts', import.meta.url), 'utf8');
+  assert.ok(notify.indexOf('sendUserPush(') > 0 && notify.indexOf('sendUserPush(') < notify.indexOf('sendAppPushToUser('));
+  assert.match(notify, /url: `\/laruHP\/booking\?siteId=\$\{encodeURIComponent\(siteId\)\}`/);
+  const shop = readFileSync(new URL('../lib/shop-notification.ts', import.meta.url), 'utf8');
+  assert.ok(shop.indexOf('sendUserPush(') > 0 && shop.indexOf('sendUserPush(') < shop.indexOf('sendAppPushToUser('));
+  assert.match(shop, /sendAppPushToUser\(site\.user_id, \{[\s\S]*url: `\/laruHP\/orders\?siteId=\$\{encodeURIComponent\(order\.site_id\)\}`/);
+});

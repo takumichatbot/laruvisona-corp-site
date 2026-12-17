@@ -2,6 +2,7 @@ import { Resend } from "resend";
 import { createServiceClient } from "@/lib/supabase/server";
 import { dateLabel } from "./config";
 import { sendUserPush } from "../push-notification";
+import { sendAppPushToUser } from "../app-push";
 /** Saved events retain the exact booking revision. Separate receipts avoid resending to a successful recipient. */
 export async function notifyAppointment(
   siteId: string,
@@ -83,12 +84,21 @@ export async function notifyAppointment(
       .eq("site_id", siteId)
       .select("id");
     const completed = !marked.error && marked.data?.length === 1;
-    if (completed) await sendUserPush(site.user_id, {
-      title: `${site.name} — ${label}`,
-      body: `${dateLabel(a.starts_at)}の予約情報を管理画面で確認してください。`,
-      url: `/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`,
-      tag: `booking-${event.id}`,
-    }, db);
+    if (completed) {
+      await sendUserPush(site.user_id, {
+        title: `${site.name} — ${label}`,
+        body: `${dateLabel(a.starts_at)}の予約情報を管理画面で確認してください。`,
+        url: `/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`,
+        tag: `booking-${event.id}`,
+      }, db);
+      // アプリ（iOS／Android）にも知らせる（2026-12-17。それまでは問い合わせだけだった）。行き先はアプリの予約の画面（mobile/src/routes.ts）。
+      // 鍵（APNs・FCM）が無い OS へは送らない。送れなくても予約の知らせは済んだ扱いのまま（メール・ブラウザの通知と同じ）
+      await sendAppPushToUser(site.user_id, {
+        title: `${site.name} — ${label}`,
+        body: `${dateLabel(a.starts_at)}の予約をアプリで確認してください。`,
+        url: `/laruHP/booking?siteId=${encodeURIComponent(siteId)}`,
+      }, db as never).catch(() => undefined);
+    }
     return completed;
   } catch {
     return false;

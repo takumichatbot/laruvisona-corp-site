@@ -5,6 +5,7 @@
   契約の変更・解約は Stripe の画面（Web の契約）か各ストア（アプリの契約）、会社の削除は larubot で行う。
 */
 import { useState } from 'react';
+import Link from 'next/link';
 import AppShell from '@/components/laruhp/AppShell';
 import { MONTHLY } from '@/lib/laruhp-facts';
 
@@ -171,6 +172,8 @@ export default function LaruOperator({ stats, companies: initial }: { stats: Lar
         <p className="text-[11px] text-gray-400 mt-6 leading-relaxed">
           契約の変更・解約は、Web の契約は Stripe の画面、アプリの契約は App Store・Google Play で行います。会社とメンバーは larubot.tokyo の画面で管理します。
         </p>
+        {/* 今の形（Supabase）のお客さまのサイトを、LARU アカウントの会社へ引き継ぐ（運営の LARU アカウントでログインしているときだけ使える） */}
+        <Link href="/laruHP/legacy" className="inline-block mt-3 text-xs font-bold text-sky-700 underline underline-offset-2">今までのお客さまのサイトを、LARU アカウントの会社へ引き継ぐ →</Link>
       </main>
     </AppShell>
   );

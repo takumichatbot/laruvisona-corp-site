@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { escapeContactHtml, singleLine } from './contact-contract';
 import { sendUserPush } from './push-notification';
+import { sendAppPushToUser } from './app-push';
 
 type OrderItem = { name?: unknown; quantity?: unknown };
 
@@ -57,6 +58,12 @@ export async function deliverShopOrderNotification(
         url: `/laruHP/orders?siteId=${encodeURIComponent(order.site_id)}`,
         tag: `order-${order.id}`,
       }, db);
+      // アプリ（iOS／Android）にも知らせる（2026-12-17）。行き先はアプリの注文の画面（mobile/src/routes.ts）。送れなくても注文の知らせは済んだ扱い
+      await sendAppPushToUser(site.user_id, {
+        title: `${site.name}に新しい注文`,
+        body: `${items.length}種類・合計${Number(order.amount || 0).toLocaleString()}円の注文を、アプリで確認してください。`,
+        url: `/laruHP/orders?siteId=${encodeURIComponent(order.site_id)}`,
+      }, db).catch(() => undefined);
       return true;
     }
     const current = await db.from('hp_orders').select('notified_at').eq('id', order.id).maybeSingle();
