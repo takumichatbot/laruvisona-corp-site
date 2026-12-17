@@ -5,7 +5,7 @@
   ・サイト診断：表示の速さ（PageSpeed：スマホ・PC）と、AI のサイト診断
   ・データの書き出し：問い合わせ・メールの登録者・会員の CSV、サイト設定と問い合わせの JSON、ページの HTML。本人のメールアドレスへ添付で送る
   契約・LARU アカウント・アカウントの削除は、アプリのアカウントの画面にある（ここには置かない）。
-  Google Search Console の連携は、Google のログインをブラウザで行う入口が要るので、別に作る（ここには、まだ無い）。
+  Google Search Console の連携は、hp.gsc（lib/app-screens/hp/gsc.ts。Google のログインはアプリの中のブラウザで、アプリの札を付けて）。
 */
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { csvOf, exportSender, type ExportFile } from '../export-mail';
@@ -40,6 +40,7 @@ async function settingsScreen(e: Env): Promise<Screen> {
       ...(me.instagram_username ? { badge: { text: '連携中', tone: 'soft' as const } } : {}), open: toScreen('hp.settings.instagram', siteParam(e)) },
     { id: 'gmb', title: 'Googleビジネスプロフィール（GMB）連携', sub: me.gmb_place_id ? '口コミ・評価・AI口コミ返信文生成' : 'Google Place IDを入力すると、口コミ・評価を確認できます',
       ...(me.gmb_place_id ? { badge: { text: '設定済み', tone: 'soft' as const } } : {}), open: toScreen('hp.settings.gmb', siteParam(e)) },
+    { id: 'gsc', title: 'Google Search Console 連携', sub: '検索での表示回数・クリック・よく検索された言葉', open: toScreen('hp.gsc', siteParam(e)) },
   ];
   blocks.push({ type: 'list', id: 'integrations', title: '外部連携', items: rows });
   blocks.push({ type: 'list', id: 'tools', title: '道具', items: [

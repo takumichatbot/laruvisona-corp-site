@@ -915,7 +915,8 @@ test('設定と道具：週次レポート・Instagram・Google のお店と AI 
   assert.deepEqual(block(st, 'form')?.fields.map((f) => [f.label, (f as { value?: boolean }).value]), [['メールで受け取る', true]]);
   assert.deepEqual(block(st, 'list', (b) => b.id === 'integrations')?.items.map((r) => [r.title, r.badge?.text ?? null, r.open]), [
     ['Instagram連携', '連携中', { screen: 'hp.settings.instagram', params: { site: SITE } }],
-    ['Googleビジネスプロフィール（GMB）連携', '設定済み', { screen: 'hp.settings.gmb', params: { site: SITE } }]]);
+    ['Googleビジネスプロフィール（GMB）連携', '設定済み', { screen: 'hp.settings.gmb', params: { site: SITE } }],
+    ['Google Search Console 連携', null, { screen: 'hp.gsc', params: { site: SITE } }]]);
   const d = envOf('readonly', answer(), {});
   await hpRegistry.run('settings.digest', 'PATCH', op(d.env, { enabled: false }));
   assert.deepEqual([d.calls.at(-1)?.path, d.calls.at(-1)?.body], ['/api/digest/settings', { enabled: false }]);
