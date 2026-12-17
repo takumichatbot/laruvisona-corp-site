@@ -20,7 +20,8 @@ export type LaruRequest = (method: 'GET' | 'POST', path: string, json?: Record<s
  * unavailable＝口がまだ無い・denied＝この会社・この人は使えない（わけを出す）・error＝読めなかった（やり直せる）。
  * relogin＝この端末のログインが終わっている（ログインの画面へ戻す）
  */
-export type DataFail = { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string; relogin?: true };
+/** conflict：ほかの人の操作と重なった（409。返信：別の担当者が対応中）。画面は文を出して、読み直す */
+export type DataFail = { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string; relogin?: true; conflict?: true };
 export type DataResult<T> = { ok: true; value: T } | DataFail;
 export type Listing<T> = { items: T[]; next: string | null; counts: Record<string, number>; sample: boolean };
 
@@ -245,6 +246,7 @@ export function createLaruData(request: LaruRequest) {
     if (r.status === 403) return { ok: false, reason: 'denied', message: desc || 'この会社では、いまこの画面を使えません。' };
     if (r.status === 401) return { ok: false, reason: 'error', message: 'もう一度ログインしてください。' };
     if (r.status === 429) return { ok: false, reason: 'error', message: desc || '回数が多すぎます。少し待ってからお試しください。' };
+    if (r.status === 409) return { ok: false, reason: 'error', message: desc || 'ほかの方の操作と重なりました。読み直してから、もう一度お試しください。', conflict: true };
     return { ok: false, reason: 'error', message: desc || '読み込めませんでした。時間をおいて開き直してください。' };
   }
 
@@ -267,8 +269,14 @@ export function createLaruData(request: LaruRequest) {
       return call('GET', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}`, undefined, parseConversationDetail, 'gone');
     },
     /** 担当者として返信する（can_reply が true の会話だけ。画面はそのときだけ入力の欄を出す）。答えは、送ったあとの会話の中身 */
-    reply(cid: string, id: string, text: string) {
-      return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/messages`, { text }, parseConversationDetail, 'gone');
+    /**
+     * clientId：返信ごとの印（英数字 64 字まで）。送り直しても、お客さまに二重に届かない（larubot は同じ印を 1 回だけ送る。24 回目の 6-2）。
+     * ほかの人が担当中なら 409（conflict）
+     */
+    reply(cid: string, id: string, text: string, clientId?: string) {
+      const json: Record<string, unknown> = { text };
+      if (clientId && /^[A-Za-z0-9]{1,64}$/.test(clientId)) json.client_id = clientId;
+      return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/messages`, json, parseConversationDetail, 'gone');
     },
     /** 既読にする（会話を開いたとき）。答えは {"unread": 0}（その会話の、まだ読んでいない数）。口がまだ無いあいだは unavailable（画面は止めない） */
     markRead(cid: string, id: string) {

@@ -360,7 +360,7 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           const canAdd = !f.readonly && (f.max === null || items.length < f.max);
           const canRemove = !f.readonly && items.length > f.min;
           // 並べ替え：1 件が 1 枚の並びで、足したり消したりできるとき（上から順に見るルール・順に送るメールなど、順番に意味があるもの）
-          const canMove = !f.readonly && !f.compact && items.length > 1 && (canAdd || canRemove);
+          const canMove = !f.readonly && rep.sortable && !f.compact && items.length > 1 && (canAdd || canRemove);
           const head = (i: number) => rowHead(rep, asItems(values[f.key])[i] ?? {}, i, canAdd || canRemove);
           const titles: HTMLElement[] = [];
           // 見出しに使う項目を直したら、見出しも直す

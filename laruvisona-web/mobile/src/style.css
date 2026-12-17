@@ -300,6 +300,11 @@ ul[data-testid="delete-scope"], ul[data-testid="delete-retained"] { margin: 0; p
 .plan-card.focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow); }
 .plan-lead { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
 .plan-rule { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+/* 営業電話（AI）の 3 段に共通の文（カードより控えめに。太字は「個人の方への勧誘には使えません。」） */
+.plan-group-note { display: flex; flex-direction: column; gap: 6px; background: var(--surface-2); box-shadow: none; }
+.plan-group-note p { margin: 0; color: var(--ink-2, var(--ink)); line-height: 1.7; }
+.plan-group-note strong { font-weight: 800; }
+:root[data-theme="dark"] .plan-group-note { background: rgba(255, 255, 255, 0.04); }
 .plan-price { margin: 2px 0 4px; font-size: 14px; color: var(--muted); }
 .plan-price strong { font-size: 22px; color: var(--ink); font-weight: 800; letter-spacing: 0.01em; }
 .plan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

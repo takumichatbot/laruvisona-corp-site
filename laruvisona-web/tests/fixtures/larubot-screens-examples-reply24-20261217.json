@@ -1,0 +1,1029 @@
+{
+  "_about": "larubot.tokyo の本物のコード（12/18 の本番の形）が返した答えです（架空の会社・検査用の DB）。{cid} は会社の ID に読み替えてください。",
+  "menu": {
+    "sample_company": false,
+    "services": [
+      {
+        "service": "call",
+        "groups": [
+          {
+            "title": "設定",
+            "items": [
+              {
+                "screen": "call.settings",
+                "title": "受付設定",
+                "sub": "受付時間・挨拶・伺うこと"
+              },
+              {
+                "screen": "call.qa",
+                "title": "Q&A",
+                "sub": "AI が調べて答える質問と答え"
+              },
+              {
+                "screen": "call.routing",
+                "title": "人につなぐ",
+                "sub": "担当の方の電話へおつなぎする"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "service": "bot",
+        "groups": []
+      },
+      {
+        "service": "seo",
+        "groups": []
+      },
+      {
+        "service": "account",
+        "groups": []
+      }
+    ]
+  },
+  "screens": {
+    "call.qa": {
+      "screen": "call.qa",
+      "title": "Q&A",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "text",
+          "text": "ここで直した Q&A は、LARUbot（チャット）の Q&A と同じものです。1 件ずつ、使い道を選べます。直した内容は、次のお電話・次のチャットから使われます。"
+        },
+        {
+          "type": "list",
+          "id": "qa",
+          "items": [
+            {
+              "id": "3",
+              "title": "対応しているエリアを教えてください",
+              "sub": "東京 23 区と、その周りの市にお伺いしています。",
+              "badge": {
+                "text": "両方",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.qa.item",
+                "params": {
+                  "id": "3"
+                }
+              }
+            },
+            {
+              "id": "2",
+              "title": "見積もりは無料ですか",
+              "sub": "はい。お見積りは無料です。現地を拝見してから、金額をお出しします。",
+              "badge": {
+                "text": "両方",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.qa.item",
+                "params": {
+                  "id": "2"
+                }
+              }
+            },
+            {
+              "id": "1",
+              "title": "夜や日曜日も電話に出てくれますか",
+              "sub": "はい。営業時間の外も、AI がお電話をお受けして、担当の者へお伝えします。",
+              "badge": {
+                "text": "両方",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.qa.item",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "counts": {
+            "all": 3,
+            "both": 3,
+            "phone": 0,
+            "chat": 0
+          },
+          "filters": [
+            {
+              "key": "show",
+              "label": "使い道",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "すべて"
+                },
+                {
+                  "value": "both",
+                  "label": "チャットと電話"
+                },
+                {
+                  "value": "phone",
+                  "label": "電話だけ"
+                },
+                {
+                  "value": "chat",
+                  "label": "チャットだけ"
+                }
+              ]
+            }
+          ],
+          "search": {
+            "key": "q",
+            "placeholder": "質問・答えの言葉で探す",
+            "value": ""
+          },
+          "empty": "まだ Q&A がありません。「Q&A を足す」から入れてください。",
+          "add": {
+            "label": "Q&A を足す",
+            "style": "primary",
+            "open": {
+              "screen": "call.qa.new"
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "適用期間・資料のひも付け・まとめての取り込みは、チャットの「ナレッジ（Q&A）」の画面で行えます（同じ Q&A です）。"
+        }
+      ],
+      "actions": [],
+      "sub": "1 社 1000 件まで。"
+    },
+    "call.qa?show=both&q=見積": {
+      "screen": "call.qa",
+      "title": "Q&A",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "text",
+          "text": "ここで直した Q&A は、LARUbot（チャット）の Q&A と同じものです。1 件ずつ、使い道を選べます。直した内容は、次のお電話・次のチャットから使われます。"
+        },
+        {
+          "type": "list",
+          "id": "qa",
+          "items": [
+            {
+              "id": "2",
+              "title": "見積もりは無料ですか",
+              "sub": "はい。お見積りは無料です。現地を拝見してから、金額をお出しします。",
+              "badge": {
+                "text": "両方",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.qa.item",
+                "params": {
+                  "id": "2"
+                }
+              }
+            }
+          ],
+          "counts": {
+            "all": 3,
+            "both": 3,
+            "phone": 0,
+            "chat": 0
+          },
+          "filters": [
+            {
+              "key": "show",
+              "label": "使い道",
+              "value": "both",
+              "options": [
+                {
+                  "value": "",
+                  "label": "すべて"
+                },
+                {
+                  "value": "both",
+                  "label": "チャットと電話"
+                },
+                {
+                  "value": "phone",
+                  "label": "電話だけ"
+                },
+                {
+                  "value": "chat",
+                  "label": "チャットだけ"
+                }
+              ]
+            }
+          ],
+          "search": {
+            "key": "q",
+            "placeholder": "質問・答えの言葉で探す",
+            "value": "見積"
+          },
+          "empty": "当てはまる Q&A はありません。",
+          "add": {
+            "label": "Q&A を足す",
+            "style": "primary",
+            "open": {
+              "screen": "call.qa.new"
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "適用期間・資料のひも付け・まとめての取り込みは、チャットの「ナレッジ（Q&A）」の画面で行えます（同じ Q&A です）。"
+        }
+      ],
+      "actions": [],
+      "sub": "1 社 1000 件まで。"
+    },
+    "call.routing": {
+      "screen": "call.routing",
+      "title": "人につなぐ",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "text",
+          "text": "お客様が「担当の方と話したい」と言ったとき、AI が担当の方の電話へおつなぎします。ふつうは①の「つなぐ先」だけで使えます。担当者が何人もいて、用件で分けたいときだけ②を使います。"
+        },
+        {
+          "type": "note",
+          "tone": "warn",
+          "text": "つなぐ先の番号がまだありません",
+          "title": "① つなぐ先"
+        },
+        {
+          "type": "form",
+          "id": "routing",
+          "title": "② 担当者ごとに分ける（スマート転送）",
+          "help": "保存すると、次のお電話から使います。",
+          "fields": [
+            {
+              "key": "enabled",
+              "type": "toggle",
+              "label": "担当者ごとに分ける（スマート転送を使う）",
+              "value": true,
+              "help": "オフのときは、①のつなぐ先へおつなぎします。"
+            },
+            {
+              "key": "staff",
+              "type": "repeat",
+              "label": "担当者",
+              "value": [
+                {
+                  "id": "1",
+                  "name": "山田 太郎",
+                  "number": "",
+                  "department": "修理",
+                  "away": false
+                },
+                {
+                  "id": "2",
+                  "name": "佐藤 花子",
+                  "number": "",
+                  "department": "受付",
+                  "away": true
+                }
+              ],
+              "min": 2,
+              "max": 2,
+              "item_label": "name",
+              "help": "担当者は、チームの画面で招待すると、ここに出ます。",
+              "fields": [
+                {
+                  "key": "name",
+                  "type": "text",
+                  "label": "名前",
+                  "value": null,
+                  "readonly": true
+                },
+                {
+                  "key": "number",
+                  "type": "text",
+                  "label": "この人の電話番号",
+                  "value": null,
+                  "input": "tel",
+                  "placeholder": "担当者の携帯の番号"
+                },
+                {
+                  "key": "department",
+                  "type": "select",
+                  "label": "部署（任意）",
+                  "value": null,
+                  "options": [
+                    {
+                      "value": "",
+                      "label": "（なし）"
+                    },
+                    {
+                      "value": "修理",
+                      "label": "修理"
+                    },
+                    {
+                      "value": "受付",
+                      "label": "受付"
+                    }
+                  ]
+                },
+                {
+                  "key": "away",
+                  "type": "toggle",
+                  "label": "不在（この人にはつながない）",
+                  "value": null
+                }
+              ]
+            },
+            {
+              "key": "departments",
+              "type": "repeat",
+              "label": "部署と、その部署へつなぐ言葉（任意）",
+              "value": [
+                {
+                  "name": "修理",
+                  "keywords": "水漏れ\n故障"
+                },
+                {
+                  "name": "受付",
+                  "keywords": "予約"
+                }
+              ],
+              "add_label": "＋ 部署を足す",
+              "max": 20,
+              "item_label": "name",
+              "sortable": false,
+              "fields": [
+                {
+                  "key": "name",
+                  "type": "text",
+                  "label": "部署の名前",
+                  "value": null,
+                  "max": 20,
+                  "required": true
+                },
+                {
+                  "key": "keywords",
+                  "type": "textarea",
+                  "label": "この部署へつなぐ言葉",
+                  "value": null,
+                  "lines": true,
+                  "max_lines": 30,
+                  "max": 20
+                }
+              ]
+            },
+            {
+              "key": "rules",
+              "type": "repeat",
+              "label": "ルール（上から順に見ます）",
+              "value": [
+                {
+                  "kind": "keyword",
+                  "word": "至急",
+                  "department": "",
+                  "mark": "",
+                  "to": "user:1",
+                  "label": "至急は山田へ"
+                }
+              ],
+              "add_label": "＋ ルールを足す",
+              "max": 20,
+              "item_label": "label",
+              "help": "例: 「至急」と言ったら山田さんへ。合うルールが無いとき・全員不在のときは、①のつなぐ先へおつなぎします。",
+              "fields": [
+                {
+                  "key": "kind",
+                  "type": "select",
+                  "label": "もし",
+                  "value": null,
+                  "options": [
+                    {
+                      "value": "keyword",
+                      "label": "お客様がこの言葉を言ったら"
+                    },
+                    {
+                      "value": "department",
+                      "label": "部署の言葉に当てはまったら"
+                    },
+                    {
+                      "value": "case_assignee",
+                      "label": "対応中の案件の担当者がいたら"
+                    },
+                    {
+                      "value": "escalation",
+                      "label": "至急・苦情などの印が付いたら"
+                    }
+                  ]
+                },
+                {
+                  "key": "word",
+                  "type": "text",
+                  "label": "言葉",
+                  "value": null,
+                  "max": 20,
+                  "show_if": {
+                    "key": "kind",
+                    "in": [
+                      "keyword"
+                    ]
+                  }
+                },
+                {
+                  "key": "department",
+                  "type": "select",
+                  "label": "部署",
+                  "value": null,
+                  "options": [
+                    {
+                      "value": "",
+                      "label": "（なし）"
+                    },
+                    {
+                      "value": "修理",
+                      "label": "修理"
+                    },
+                    {
+                      "value": "受付",
+                      "label": "受付"
+                    }
+                  ],
+                  "show_if": {
+                    "key": "kind",
+                    "in": [
+                      "department"
+                    ]
+                  }
+                },
+                {
+                  "key": "mark",
+                  "type": "select",
+                  "label": "印",
+                  "value": null,
+                  "options": [
+                    {
+                      "value": "safety",
+                      "label": "安全"
+                    },
+                    {
+                      "value": "urgent",
+                      "label": "至急"
+                    },
+                    {
+                      "value": "complaint",
+                      "label": "苦情"
+                    },
+                    {
+                      "value": "priority",
+                      "label": "優先"
+                    }
+                  ],
+                  "show_if": {
+                    "key": "kind",
+                    "in": [
+                      "escalation"
+                    ]
+                  }
+                },
+                {
+                  "key": "to",
+                  "type": "select",
+                  "label": "なら",
+                  "value": null,
+                  "options": [
+                    {
+                      "value": "",
+                      "label": "（案件の担当者・部署の人へ）"
+                    },
+                    {
+                      "value": "user:1",
+                      "label": "山田 太郎 さんへ"
+                    },
+                    {
+                      "value": "user:2",
+                      "label": "佐藤 花子 さんへ"
+                    },
+                    {
+                      "value": "dept:修理",
+                      "label": "部署「修理」の人へ"
+                    },
+                    {
+                      "value": "dept:受付",
+                      "label": "部署「受付」の人へ"
+                    }
+                  ],
+                  "show_if": {
+                    "key": "kind",
+                    "in": [
+                      "keyword",
+                      "escalation"
+                    ]
+                  }
+                },
+                {
+                  "key": "label",
+                  "type": "text",
+                  "label": "メモ（任意）",
+                  "value": null,
+                  "max": 20
+                }
+              ]
+            },
+            {
+              "key": "whisper",
+              "type": "toggle",
+              "label": "担当者が出たとき、つながる前に担当者にだけ要約を流す",
+              "value": false,
+              "help": "要約はお客様には聞こえません。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/routing"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "担当の方の電話へおつなぎする"
+    }
+  },
+  "saves": [
+    {
+      "what": "Q&A を足す（back のときは screen を付けない）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/qa",
+        "body": {
+          "values": {
+            "question": "駐車場はありますか",
+            "answer": "はい。建物の前に 2 台分ございます。",
+            "channel": "both"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "Q&A を足しました。",
+          "back": true
+        }
+      }
+    },
+    {
+      "what": "Q&A を消す（back のときは screen を付けない）",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/companies/{cid}/app/call/qa/3",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "Q&A を消しました。",
+          "back": true
+        }
+      }
+    },
+    {
+      "what": "人につなぐ: ルールの並べ替え（届いた並びのまま保存）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/routing",
+        "body": {
+          "values": {
+            "rules": [
+              {
+                "kind": "department",
+                "department": "修理",
+                "label": ""
+              },
+              {
+                "kind": "keyword",
+                "word": "至急",
+                "to": "user:1",
+                "label": "至急は山田へ"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "保存しました。次のお電話から使います。",
+          "screen": {
+            "screen": "call.routing",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "what": "入力がだめ: くり返しの中は「key.行の番号（0 から）.項目」",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/routing",
+        "body": {
+          "values": {
+            "rules": [
+              {
+                "kind": "keyword",
+                "word": "至急",
+                "to": "user:1",
+                "label": ""
+              },
+              {
+                "kind": "keyword",
+                "word": "至急"
+              },
+              {
+                "kind": null,
+                "label": ""
+              },
+              {
+                "kind": "escalation",
+                "mark": "complaint",
+                "to": ""
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "ルールの「なら」（つなぐ相手）を選んでください。",
+          "fields": {
+            "rules.1.to": "ルールの「なら」（つなぐ相手）を選んでください。",
+            "rules.2.kind": "ルールの「もし」を選んでください。",
+            "rules.3.to": "ルールの「なら」（つなぐ相手）を選んでください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 部署の名前が空・同じ名前／担当者の番号の形",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/routing",
+        "body": {
+          "values": {
+            "departments": [
+              {
+                "name": "修理",
+                "keywords": "水漏れ"
+              },
+              {
+                "name": "",
+                "keywords": ""
+              },
+              {
+                "name": "修理",
+                "keywords": ""
+              }
+            ],
+            "staff": [
+              {
+                "id": "1",
+                "number": "12",
+                "department": "修理",
+                "away": false
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "電話番号の形が正しくありません（市外局番から、数字で入れてください）。",
+          "fields": {
+            "staff.0.number": "電話番号の形が正しくありません（市外局番から、数字で入れてください）。",
+            "departments.1.name": "部署の名前を入れてください。",
+            "departments.2.name": "同じ名前の部署があります。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 行を決められない誤り（くり返しの key）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/routing",
+        "body": {
+          "values": {
+            "rules": [
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              },
+              {
+                "kind": "keyword",
+                "word": "x",
+                "to": "user:1"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "ルールは 20 件までです。",
+          "fields": {
+            "rules": "ルールは 20 件までです。"
+          }
+        }
+      }
+    }
+  ],
+  "g1": [
+    {
+      "what": "会話の中身（can_reply）",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWJmMTRlYg",
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "c_d2ViLWJmMTRlYg",
+          "at": "2026-12-17T04:55:38Z",
+          "started_at": "2026-12-17T04:55:38Z",
+          "channel": "web",
+          "visitor_name": null,
+          "preview": "担当の方と話したいです",
+          "open": true,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "駐車場はありますか",
+              "at": "2026-12-17T04:55:38Z"
+            },
+            {
+              "who": "ai",
+              "text": "はい、2 台分ございます。",
+              "at": "2026-12-17T04:55:38Z"
+            },
+            {
+              "who": "visitor",
+              "text": "担当の方と話したいです",
+              "at": "2026-12-17T04:55:38Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。",
+              "at": "2026-12-17T04:55:38Z"
+            }
+          ],
+          "can_reply": true,
+          "sample": false
+        }
+      }
+    },
+    {
+      "what": "既読",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWJmMTRlYg/read",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "unread": 0
+        }
+      }
+    },
+    {
+      "what": "返信（client_id は任意・同じ client_id は 1 回だけ）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWJmMTRlYg/messages",
+        "body": {
+          "text": "お待たせしました。担当の山田です。",
+          "client_id": "a1b2c3"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "c_d2ViLWJmMTRlYg",
+          "at": "2026-12-17T04:55:39Z",
+          "started_at": "2026-12-17T04:55:38Z",
+          "channel": "web",
+          "visitor_name": null,
+          "preview": "担当の方と話したいです",
+          "open": false,
+          "unread": false,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "駐車場はありますか",
+              "at": "2026-12-17T04:55:38Z"
+            },
+            {
+              "who": "ai",
+              "text": "はい、2 台分ございます。",
+              "at": "2026-12-17T04:55:38Z"
+            },
+            {
+              "who": "visitor",
+              "text": "担当の方と話したいです",
+              "at": "2026-12-17T04:55:38Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。",
+              "at": "2026-12-17T04:55:38Z"
+            },
+            {
+              "who": "staff",
+              "text": "お待たせしました。担当の山田です。",
+              "at": "2026-12-17T04:55:39Z",
+              "by": "山田 太郎"
+            }
+          ],
+          "can_reply": true,
+          "sample": false
+        }
+      }
+    },
+    {
+      "what": "返信: ほかの人が担当中（409）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWJmMTRlYg/messages",
+        "body": {
+          "text": "代わりにお答えします。"
+        }
+      },
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "conflict",
+          "error_description": "別の担当者が対応中です。お客様には送っていません。"
+        }
+      }
+    },
+    {
+      "what": "記事の中身（can_publish）",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/seo/articles/1",
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "1",
+          "title": "Roof check guide",
+          "status": "draft",
+          "keyword": "屋根 点検",
+          "created_at": "2026-12-17T04:55:38Z",
+          "updated_at": "2026-12-17T04:55:38Z",
+          "published_at": null,
+          "scheduled_at": null,
+          "url": null,
+          "description": "屋根の点検の目安をまとめました。",
+          "body_html": "<h2>点検の目安</h2><p>5 年に 1 回が目安です。</p>",
+          "can_publish": true,
+          "sample": false
+        }
+      }
+    },
+    {
+      "what": "公開",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/1/publish",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "1",
+          "title": "Roof check guide",
+          "status": "published",
+          "keyword": "屋根 点検",
+          "created_at": "2026-12-17T04:55:38Z",
+          "updated_at": "2026-12-17T04:55:39Z",
+          "published_at": null,
+          "scheduled_at": null,
+          "url": "https://larubot.tokyo/blog/roof-check-guide",
+          "description": "屋根の点検の目安をまとめました。",
+          "body_html": "<h2>点検の目安</h2><p>5 年に 1 回が目安です。</p>",
+          "can_publish": false,
+          "sample": false
+        }
+      }
+    }
+  ]
+}

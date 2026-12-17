@@ -13,7 +13,7 @@ export type ExtraDef = { kind: 'extra'; service: 'call'; id: string; name: strin
  * group：どれか 1 つだけ持てるまとまり（outbound＝発信。フォローコールと営業電話（AI）の 3 段。ストアでは 1 つの定期購入のグループ）。
  * 無いものは、オプションごとに別の定期購入のグループ（いくつでも足せる）
  */
-export type OptionDef = { kind: 'option'; service: 'call'; option: string; name: string; lead: string; rule: string; apple: string; google: string; group?: 'outbound'; link?: { label: string; url: string } };
+export type OptionDef = { kind: 'option'; service: 'call'; option: string; name: string; lead: string; rule: string; apple: string; google: string; group?: 'outbound'; recommend?: boolean; link?: { label: string; url: string } };
 export type ItemDef = PlanDef | ExtraDef | OptionDef;
 
 export const SERVICE_INFO: Record<ServiceKey, { product: string; tab: 'hp' | 'chat' | 'seo' | 'call'; terms: string; privacy: string }> = {
@@ -68,15 +68,16 @@ const option = (id: string, name: string, lead: string, rule: string, link?: Opt
   google: `call_option_${id}`,
 });
 /*
-  営業電話（AI）の 3 段（larubot.tokyo 側の 22・23 回目の返事。2026-12-17）。Web は月 9,800／19,800／39,800 円（税別）。
+  営業電話（AI）の 3 段（larubot.tokyo 側の 22〜24 回目の返事。2026-12-17）。Web は月 9,800／19,800／39,800 円（税別）。
   アプリの値段は、ほかのプランと同じく Web と同じ支払額（税込）にいちばん近いストアの値段（オーナーの方針）。値段はストアから読む。
   アプリのご契約では、超えた分の請求（Web は 80 円／分）は無く、期間の分数で止まる（larubot の決まり）。
-  名前・説明・決まりの文は、larubot の 23 回目の返事の 5-1 の言葉で作った仮のもの（larubot に Web と同じ文をもらったら、差し替える）
+  名前・説明・決まりの文は、larubot の 24 回目の返事の 4 章（Web のプランの画面と同じ言葉）。決まりの文の終わりの「。」だけ足した。
+  3 段に共通の文は SALES_CALL_NOTE（オプションの一覧で、3 枚の前に 1 回だけ出す）。真ん中の段に「おすすめ」（Web と同じ）
 */
-const salesCall = (id: string, tier: string, minutes: number, perDay: number): OptionDef => option(id, `営業電話（AI）${tier}`,
-  '事業者の代表番号へ、AI が御社の名前で新しいご案内の電話をおかけします',
-  `新しいご案内は、事業者の公開の代表番号へ 1 日 ${perDay} 本まで。個人の方への勧誘には使えません。期間ごとに ${minutes} 分まで（次の期間から、またおかけできます）。`,
-  undefined, 'outbound');
+const salesCall = (id: string, tier: string, lead: string, minutes: number, perDay: number, recommend = false): OptionDef => ({
+  ...option(id, `営業電話（AI）${tier}`, lead, `期間ごとに ${minutes} 分まで（次の期間から、またおかけできます）。新しいご案内は 1 日 ${perDay} 本まで。`, undefined, 'outbound'),
+  ...(recommend ? { recommend: true } : {}),
+});
 export const OPTIONS: OptionDef[] = [
   option('smart_transfer', 'Smart Transfer', '担当者へおつなぎ',
     '期間ごとに 30 分まで。超えたら、AI がご用件を伺い、担当者から折り返します。'),
@@ -85,10 +86,17 @@ export const OPTIONS: OptionDef[] = [
   option('followcall', 'フォローコール', 'AI が御社の名前でおかけします',
     'お問い合わせ・ご利用の方へのフォローと、事業者の公開の代表番号への新しいご案内に使えます。個人の方への勧誘には使えません。期間ごとに 60 分まで（次の期間から、またおかけできます）。',
     { label: 'フォローコールの決まり（利用規約 第5条の2）', url: 'https://larubot.tokyo/terms#followcall' }, 'outbound'),
-  salesCall('sales_call_lite', 'Lite', 100, 20),
-  salesCall('sales_call', 'Standard', 250, 40),
-  salesCall('sales_call_pro', 'Pro', 600, 80),
+  salesCall('sales_call_lite', 'Lite', 'まず試したい・かける先が少ない会社に', 100, 20),
+  salesCall('sales_call', 'Standard', '毎日こつこつ、新しいお客様へご案内したい会社に', 250, 40, true),
+  salesCall('sales_call_pro', 'Pro', '営業の電話を、毎日たくさんかけたい会社に', 600, 80),
 ];
+/** 営業電話（AI）の 3 段に共通の文（larubot の 24 回目の 4 章。strong は太字で出す所）と、決まりのリンク */
+export const SALES_CALL_NOTE = {
+  before: 'AI が御社の名前で、事業者の公開の代表番号へ、新しいご案内のお電話をかけます。不在・お忙しいときは日時を伺い、決まった日時に AI がかけ直します。フォローコールでできること（お問い合わせ・ご利用の方へのご連絡）も含みます。',
+  strong: '個人の方への勧誘には使えません。',
+  after: '段は、あとから変えられます。',
+  link: { label: '営業電話（AI）の決まり（利用規約 第5条の2）', url: 'https://larubot.tokyo/terms#followcall' },
+};
 /** 発信のオプション（どれか 1 つ）の説明。オプションの一覧の中で、まとめて出す */
 export const OUTBOUND_NOTE = 'フォローコールと営業電話（AI）は、どれか 1 つをご契約いただけます。ほかの 1 つをアプリでご契約中のときは、そのご契約からの変更になります。';
 export const OPTION_NOTE = 'オプションは、アプリで LARU CALL の基本プランをご契約中の会社が追加できます。基本プランが終わると、オプションも使えなくなります（オプションの定期購入は、別に解約してください）。分数は 1 分単位の切り上げです。';

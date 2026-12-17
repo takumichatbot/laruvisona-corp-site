@@ -50,7 +50,7 @@ import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
 import { Browser } from '@capacitor/browser';
 import { buy, deliverPending, listenStore, manageSubscriptions, ownedOnDevice, restore, storeProducts } from './billing';
-import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SERVICE_INFO, SERVICE_ORDER, itemKey, sameSlot, type ItemDef, type ServiceKey } from './billing-catalog';
+import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, sameSlot, type ItemDef, type ServiceKey } from './billing-catalog';
 import { storeKind } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
@@ -1335,11 +1335,14 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
       onSeen?.();          // 開いた行の点を消す（口が無い会社でも：消せない点を、出したままにしない）
     });
   }
-  const render = (d: ConversationDetail, sent = false) => {
+  // 送っている途中の返信（同じ文を送り直すときは、同じ印を使う：通信が切れて送り直しても、お客さまに二重に届かない）
+  let pending: { text: string; clientId: string } | null = null;
+  const newClientId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const render = (d: ConversationDetail, sent = false, notice: string | null = null) => {
     const staffed = d.messages.some((m) => m.who === 'staff');
     let reply: HTMLElement | null = null;
     if (d.canReply) {
-      const input = h('textarea', { id: 'chat-reply-text', rows: 2, maxlength: '1000', 'aria-label': '返信', placeholder: '担当者として返信する' }) as HTMLTextAreaElement;
+      const input = h('textarea', { id: 'chat-reply-text', rows: 2, maxlength: '4000', 'aria-label': '返信', placeholder: '担当者として返信する' }) as HTMLTextAreaElement;
       const error = h('p', { class: 'note warn', role: 'alert', 'data-testid': 'chat-reply-error', hidden: true });
       const send = h('button', { type: 'submit', class: 'primary', 'data-testid': 'chat-reply-send' }, '送信');
       reply = h('form', { class: 'reply', 'data-testid': 'chat-reply',
@@ -1348,15 +1351,24 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
           const text = input.value.trim();
           if (!text) return;
           send.setAttribute('disabled', ''); error.hidden = true;
-          const res = await laruData.reply(cid, d.id, text);
+          if (!pending || pending.text !== text) pending = { text, clientId: newClientId() };
+          const res = await laruData.reply(cid, d.id, text, pending.clientId);
           if (!live(t)) return;
-          if (res.ok) { changed = true; return render(res.value, true); }
+          if (res.ok) { pending = null; changed = true; return render(res.value, true); }
           if (res.relogin) return loginScreen(SESSION_OVER);
+          if (res.conflict) {
+            // ほかの人が担当中（送っていない）：文を出して、会話を読み直す（返信の欄は、larubot が「できる」と答えたときだけ出る）
+            pending = null; changed = true;
+            const again2 = await laruData.conversation(cid, d.id);
+            if (!live(t)) return;
+            if (again2.ok) return render(again2.value, false, res.message);
+          }
           send.removeAttribute('disabled');
           error.textContent = res.message; error.hidden = false;
         } }, input, error, send);
     }
     frame(
+      notice ? note(notice, 'warn', 'chat-reply-conflict') : null,
       h('div', { class: 'detail-head', 'data-testid': 'conversation' },
         h('div', { class: 'detail-pills' }, d.open ? h('span', { class: 'pill-solid', text: '担当者待ち' }) : h('span', { class: 'pill-quiet', text: staffed ? '担当者が回答' : 'AIが回答' }), d.sample ? sampleTag() : null),
         h('h2', { class: 'detail-title', text: d.visitorName ? honor(d.visitorName) : 'お客さま' }),
@@ -2283,7 +2295,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     return h('section', { class: `card plan-card${focusId === id ? ' focus' : ''}`, 'data-testid': `plan-${d.service}-${itemKey(d)}` },
       h('div', { class: 'card-head' },
         h('h2', { class: 'card-title', text: `${info.product} ${d.name}` }),
-        holds(d) ? tag('ご契約中', 'live') : null),
+        holds(d) ? tag('ご契約中', 'live') : d.kind === 'option' && d.recommend ? tag('おすすめ', 'accent') : null),
       h('p', { class: 'plan-lead', text: d.lead }),
       d.kind === 'option' ? h('p', { class: 'small plan-rule', text: d.rule }) : null,
       d.kind === 'option' ? optionState(d.option) : null,
@@ -2340,7 +2352,15 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     options.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-options' }, ...options.map(card)) : null,
     outbound.length ? h('h2', { class: 'section-title', text: '発信のオプション（どれか 1 つ）' }) : null,
     outbound.length ? h('p', { class: 'small muted', 'data-testid': 'plans-outbound-note', text: OUTBOUND_NOTE }) : null,
-    outbound.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-outbound' }, ...outbound.map(card)) : null,
+    outbound.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-outbound' },
+      // フォローコールのあとに、営業電話（AI）の 3 段に共通の文を 1 回だけ（larubot の 24 回目の 4 章）
+      ...outbound.flatMap((d) => (d.kind === 'option' && d.option === 'sales_call_lite'
+        ? [h('section', { class: 'card plan-group-note', 'data-testid': 'plans-sales-call-note' },
+            h('h3', { class: 'card-title', text: '営業電話（AI）' }),
+            h('p', { class: 'small' }, SALES_CALL_NOTE.before, h('strong', { text: SALES_CALL_NOTE.strong }), SALES_CALL_NOTE.after),
+            h('button', { type: 'button', class: 'link small', 'data-testid': 'plan-link-sales_call', onClick: () => void openPage(SALES_CALL_NOTE.link.url) }, SALES_CALL_NOTE.link.label)),
+          card(d)]
+        : [card(d)]))) : null,
     extras.length ? h('h2', { class: 'section-title', text: '追加の件数（LARU CALL）' }) : null,
     extras.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-extras' }, ...extras.map(card)) : null,
     h('section', { class: 'card legal', 'aria-label': 'お支払いについて', 'data-testid': 'plans-legal' },
