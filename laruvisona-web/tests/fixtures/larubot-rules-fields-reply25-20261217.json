@@ -1,0 +1,152 @@
+{
+  "rules.fields": [
+    {
+      "key": "kind",
+      "type": "select",
+      "label": "もし",
+      "value": null,
+      "options": [
+        {
+          "value": "keyword",
+          "label": "お客様がこの言葉を言ったら"
+        },
+        {
+          "value": "department",
+          "label": "部署の言葉に当てはまったら"
+        },
+        {
+          "value": "case_assignee",
+          "label": "対応中の案件の担当者がいたら"
+        },
+        {
+          "value": "escalation",
+          "label": "至急・苦情などの印が付いたら"
+        }
+      ],
+      "required": true
+    },
+    {
+      "key": "word",
+      "type": "text",
+      "label": "言葉",
+      "value": null,
+      "max": 20,
+      "required": true,
+      "show_if": {
+        "key": "kind",
+        "in": [
+          "keyword"
+        ]
+      }
+    },
+    {
+      "key": "department",
+      "type": "select",
+      "label": "部署",
+      "value": null,
+      "options": [
+        {
+          "value": "修理",
+          "label": "修理"
+        },
+        {
+          "value": "受付",
+          "label": "受付"
+        }
+      ],
+      "required": true,
+      "show_if": {
+        "key": "kind",
+        "in": [
+          "department"
+        ]
+      }
+    },
+    {
+      "key": "mark",
+      "type": "select",
+      "label": "印",
+      "value": null,
+      "options": [
+        {
+          "value": "safety",
+          "label": "安全"
+        },
+        {
+          "value": "urgent",
+          "label": "至急"
+        },
+        {
+          "value": "complaint",
+          "label": "苦情"
+        },
+        {
+          "value": "priority",
+          "label": "優先"
+        }
+      ],
+      "required": true,
+      "show_if": {
+        "key": "kind",
+        "in": [
+          "escalation"
+        ]
+      }
+    },
+    {
+      "key": "to",
+      "type": "select",
+      "label": "なら",
+      "value": null,
+      "options": [
+        {
+          "value": "user:1",
+          "label": "山田 太郎 さんへ"
+        },
+        {
+          "value": "dept:修理",
+          "label": "部署「修理」の人へ"
+        },
+        {
+          "value": "dept:受付",
+          "label": "部署「受付」の人へ"
+        }
+      ],
+      "required": true,
+      "show_if": {
+        "key": "kind",
+        "in": [
+          "keyword",
+          "escalation"
+        ]
+      }
+    },
+    {
+      "key": "label",
+      "type": "text",
+      "label": "メモ（任意）",
+      "value": null,
+      "max": 20
+    }
+  ],
+  "staff.fields の department": {
+    "key": "department",
+    "type": "select",
+    "label": "部署（任意）",
+    "value": null,
+    "options": [
+      {
+        "value": "",
+        "label": "（なし）"
+      },
+      {
+        "value": "修理",
+        "label": "修理"
+      },
+      {
+        "value": "受付",
+        "label": "受付"
+      }
+    ]
+  }
+}
