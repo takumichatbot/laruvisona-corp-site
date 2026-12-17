@@ -314,3 +314,13 @@ test('知らせから開く先：LARU のタブ（電話・チャット・HP・S
     assert.deepEqual(routeFromUrl(u), { kind: 'home' }, u);
   }
 });
+
+test('知らせから開く先：HP の予約・注文の知らせは、その画面（サイトの ID がある形だけ）', () => {
+  const site = '11111111-1111-4111-8111-aaaaaaaaaaaa';
+  assert.deepEqual(routeFromUrl(`/laruHP/booking?siteId=${site}`), { kind: 'hpScreen', screen: 'hp.booking', siteId: site });
+  assert.deepEqual(routeFromUrl(`/laruHP/booking/schedule?siteId=${site}`), { kind: 'hpScreen', screen: 'hp.booking', siteId: site });
+  assert.deepEqual(routeFromUrl(`/laruHP/orders?siteId=${site}`), { kind: 'hpScreen', screen: 'hp.orders', siteId: site });
+  for (const u of ['/laruHP/orders', '/laruHP/orders?siteId=id-sample', '/laruHP/booking?siteId=../x', 'https://evil.example/laruHP/orders?siteId=' + site]) {
+    assert.deepEqual(routeFromUrl(u), { kind: 'home' }, u);
+  }
+});

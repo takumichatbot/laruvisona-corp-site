@@ -409,6 +409,7 @@ async function afterLogin() {
   if (pendingIntent && usesLaru()) { const it = pendingIntent; pendingIntent = null; return plansScreen(it.service, itemStoreId(it)); }
   const next = pending; pending = null;
   if (next && next.kind === 'contacts') return hpContacts(next.siteId);
+  if (next && next.kind === 'hpScreen') return hpScreenFromNotice(next.screen, next.siteId);
   if (next && next.kind === 'site') return openSite(next.siteId);
   if (next && next.kind === 'tab') return go(next.tab);
   return homeScreen();
@@ -2022,6 +2023,11 @@ async function uploadPhoto() {
 function hpContacts(siteId: string, back: () => void = () => void sitesScreen()) {
   hpSite = siteId;
   return laruScreen('hp', 'hp.contacts', { site: siteId }, () => back(), { title: '問い合わせ' });
+}
+/** 予約・注文の知らせから：そのサイトの予約管理・注文管理（戻るとサイトのホーム）。2026-12-17 */
+function hpScreenFromNotice(screen: 'hp.booking' | 'hp.orders', siteId: string) {
+  hpSite = siteId;
+  return laruScreen('hp', screen, { site: siteId }, () => void sitesScreen(), { title: screen === 'hp.booking' ? '予約管理' : '注文管理' });
 }
 
 /* ── アカウントと契約（購入・アップグレード・外部の申込への導線は置かない） ──
