@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict dkYa5uB3zCmnBVpCIkIWMuWN23ce3VBgBQ6lJEN56KmSQjXj0ktdy81xhNJhss3
+\restrict nN7IsDu8JQAFHTMHe242sGQcG9Hz4b5daJnRIeErfzEXPAVk3IgGPom7D3i1sQM
 
 
 SET statement_timeout = 0;
@@ -2699,6 +2699,19 @@ CREATE TABLE public.larubot_conversations (
 
 
 --
+-- Name: laruhp_company_admin_notes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_company_admin_notes (
+    cid text NOT NULL,
+    notes text DEFAULT ''::text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_company_admin_notes_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200))),
+    CONSTRAINT laruhp_company_admin_notes_notes_check CHECK ((length(notes) <= 2000))
+);
+
+
+--
 -- Name: laruhp_company_brand; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3490,6 +3503,14 @@ ALTER TABLE ONLY public.larubot_conversations
 
 
 --
+-- Name: laruhp_company_admin_notes laruhp_company_admin_notes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_company_admin_notes
+    ADD CONSTRAINT laruhp_company_admin_notes_pkey PRIMARY KEY (cid);
+
+
+--
 -- Name: laruhp_company_brand laruhp_company_brand_admin_domain_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4182,6 +4203,13 @@ CREATE TRIGGER hp_push_updated_at BEFORE UPDATE ON public.hp_push_subscriptions 
 --
 
 CREATE TRIGGER hp_schedule_legacy_guard BEFORE INSERT OR UPDATE ON public.hp_reservations FOR EACH ROW EXECUTE FUNCTION public.hp_schedule_legacy_guard();
+
+
+--
+-- Name: laruhp_company_admin_notes laruhp_company_admin_notes_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER laruhp_company_admin_notes_updated_at BEFORE UPDATE ON public.laruhp_company_admin_notes FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 
 --
@@ -4981,6 +5009,12 @@ ALTER TABLE public.hp_sequences ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.larubot_conversations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_company_admin_notes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_company_admin_notes ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: laruhp_company_brand; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5987,6 +6021,13 @@ GRANT ALL ON TABLE public.larubot_conversations TO service_role;
 
 
 --
+-- Name: TABLE laruhp_company_admin_notes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_company_admin_notes TO service_role;
+
+
+--
 -- Name: TABLE laruhp_company_brand; Type: ACL; Schema: public; Owner: -
 --
 
@@ -6171,5 +6212,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict dkYa5uB3zCmnBVpCIkIWMuWN23ce3VBgBQ6lJEN56KmSQjXj0ktdy81xhNJhss3
+\unrestrict nN7IsDu8JQAFHTMHe242sGQcG9Hz4b5daJnRIeErfzEXPAVk3IgGPom7D3i1sQM
 

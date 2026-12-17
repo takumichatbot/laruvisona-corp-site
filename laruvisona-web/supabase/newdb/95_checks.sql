@@ -842,3 +842,37 @@ begin
 end $$;
 rollback;
 select 'OK|代理店の設定は会社ごと（色・ロゴ・ホスト名の形・管理ドメインはほかの会社と重ならない・updated_at・セッションの lock_cid・利用者と anon は読めない）';
+
+-- ── L. 運営のメモは会社ごと・会社の人には見せない（90 の 17）──────────────────────────────
+begin;
+do $$
+declare n int;
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  insert into public.laruhp_company_admin_notes (cid, notes) values ('cmp_note1', '請求の相談あり');
+  begin
+    insert into public.laruhp_company_admin_notes (cid, notes) values ('cmp_note2', repeat('あ', 2001));
+    raise exception 'NG: 2000 字を超えるメモを置けた';
+  exception when check_violation then null;
+  end;
+  execute 'reset role';
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', json_build_object('sub', 'bbbbbbbb-bbbb-5bbb-8bbb-bbbbbbbbbbbb', 'role', 'authenticated', 'cid', 'cmp_note1', 'perm', 'admin')::text, true);
+  begin
+    select count(*) into n from public.laruhp_company_admin_notes;
+    raise exception 'NG: 会社の人が運営のメモを読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+  execute 'set local role anon';
+  perform set_config('request.jwt.claims', '', true);
+  begin
+    select count(*) into n from public.laruhp_company_admin_notes;
+    raise exception 'NG: anon が運営のメモを読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|運営のメモは会社ごと（2000 字まで・会社の人と anon は読めない）';

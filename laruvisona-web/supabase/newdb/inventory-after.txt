@@ -25,6 +25,7 @@ table|hp_sequence_deliveries|rls=true,force=false
 table|hp_sequence_enrollments|rls=true,force=false
 table|hp_sequences|rls=true,force=false
 table|larubot_conversations|rls=true,force=false
+table|laruhp_company_admin_notes|rls=true,force=false
 table|laruhp_company_brand|rls=true,force=false
 table|laruhp_company_plans|rls=true,force=false
 table|laruhp_deleted_companies|rls=true,force=false
@@ -151,6 +152,7 @@ trigger|hp_orders.lhp_order_status_guard_trg|laruhp_order_status_guard
 trigger|hp_push_subscriptions.hp_push_updated_at|update_updated_at
 trigger|hp_reservations.hp_legacy_protect_reminder_state_trg|hp_legacy_protect_reminder_state
 trigger|hp_reservations.hp_schedule_legacy_guard|hp_schedule_legacy_guard
+trigger|laruhp_company_admin_notes.laruhp_company_admin_notes_updated_at|update_updated_at
 trigger|laruhp_company_brand.laruhp_company_brand_updated_at|update_updated_at
 trigger|laruhp_company_plans.laruhp_company_plans_updated_at|update_updated_at
 trigger|laruhp_store_credits.laruhp_store_credits_updated_at|update_updated_at
@@ -203,6 +205,7 @@ table_grant|hp_sequence_enrollments|service_role:DELETE,INSERT,REFERENCES,SELECT
 table_grant|hp_sequences|authenticated:SELECT
 table_grant|hp_sequences|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|larubot_conversations|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_company_admin_notes|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_company_brand|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_company_plans|authenticated:SELECT
 table_grant|laruhp_company_plans|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE

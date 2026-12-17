@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { isAdminEmail } from '@/lib/adminAuth';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { safeProfile } from '@/lib/admin-safe-profile';
+import { accountModeOrInvalid } from '@/lib/hp-account/mode';
+import { assembleCompanies, laruOperator, loadOperatorRaw } from '@/lib/hp-account/operator';
 
 async function isAdmin(supabase: Awaited<ReturnType<typeof createClient>>) {
   const { data: { user } } = await supabase.auth.getUser();
@@ -9,7 +11,19 @@ async function isAdmin(supabase: Awaited<ReturnType<typeof createClient>>) {
   return isAdminEmail(user.email);
 }
 
-export async function GET() {
+/** LARU アカウントの形：人ではなく会社ごと（lib/hp-account/operator.ts） */
+async function laruCompanies(req: Request) {
+  const op = await laruOperator(req);
+  if (!op.ok) return NextResponse.json({ error: op.status === 403 ? 'Forbidden' : '読み込めませんでした' }, { status: op.status });
+  try {
+    return NextResponse.json({ mode: 'larubot', companies: assembleCompanies(await loadOperatorRaw(op.db)) });
+  } catch {
+    return NextResponse.json({ error: '会社を読み込めませんでした' }, { status: 503 });
+  }
+}
+
+export async function GET(req: Request) {
+  if (accountModeOrInvalid() === 'larubot') return laruCompanies(req);
   const supabase = await createClient();
   if (!await isAdmin(supabase)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

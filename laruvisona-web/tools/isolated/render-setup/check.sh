@@ -8,7 +8,7 @@
 #   1. キーが違う → 何もせずに止まる（DB の外からの接続も開けない）
 #   2. 初めて流す → SQL 4 本・authenticator・PostgREST の配備・HP の環境変数。秘密の値はどこにも出ない
 #   3. 流し直す → SQL は飛ばし、秘密の値は作り直す（前の内部トークンの鍵は通らない）
-#   3-2. 表を足すだけ（--migrate-only）→ 90 の 13・14・15・16 だけを当てる。秘密の値・PostgREST・HP には触れない
+#   3-2. 表を足すだけ（--migrate-only）→ 90 の 13・14・15・16・17 だけを当てる。秘密の値・PostgREST・HP には触れない
 #   4. 途中で止まる → FAILED。DB の外からの接続は必ず閉じる。HP には触れない
 # を確かめる。置き場所：$LARU_RENDER_SETUP_STATE（既定 ~/.laru-render-setup-check。毎回消して作り直す）
 set -uo pipefail
@@ -107,7 +107,7 @@ start_api
 rc="$(run_setup rerun "$KEY")"
 check rerun "$rc" --prev "$STATE/prev.json" || { fails=$((fails + 1)); sed 's/^/  | /' "$STATE/out-rerun.txt"; }
 
-say "=== 3-2. 表を足すだけ（--migrate-only。前の本番の形＝90 の 13・14・15・16 が無い DB に、足りない段だけを当てる）"
+say "=== 3-2. 表を足すだけ（--migrate-only。前の本番の形＝90 の 13〜17 が無い DB に、足りない段だけを当てる）"
 start_api
 # 前の秘密の控え（流し直したあとの PostgREST の 2 つ）を、偽物の Render の状態から取っておく
 node -e 'fetch(process.argv[1]).then((r) => r.json()).then((S) => { const e = S.env[S.ids.pgrst]; require("fs").writeFileSync(process.argv[2], JSON.stringify({ dbUri: e.PGRST_DB_URI, jwt: e.PGRST_JWT_SECRET }), { mode: 0o600 }); })' \
@@ -116,6 +116,8 @@ node -e 'fetch(process.argv[1]).then((r) => r.json()).then((S) => { const e = S.
 drop table if exists public.laruhp_usage_budget, public.laruhp_store_accounts, public.laruhp_store_subscriptions, public.laruhp_store_credits cascade;
 drop function if exists public.laruhp_claim_usage_budget(text, text, integer, integer), public.laruhp_add_usage_budget(text, text, integer);
 alter table public.laruhp_company_plans drop column if exists billing_source, drop column if exists store_ref;
+-- 90 の 17 の前の形：運営のメモが無い
+drop table if exists public.laruhp_company_admin_notes cascade;
 -- 90 の 16 の前の形：会社の代理店の設定が無く、Web のセッションに lock_cid が無い
 drop table if exists public.laruhp_company_brand cascade;
 alter table public.laruhp_web_sessions drop column if exists lock_cid;

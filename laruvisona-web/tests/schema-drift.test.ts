@@ -43,6 +43,8 @@ const NEWDB_ONLY_TABLES = new Map([
   ['laruhp_store_credits', 'lib/store/gateway.ts'],
   ['hp_company_payment_accounts', 'lib/hp-account/company-merchant.ts'],
   ['laruhp_company_brand', 'lib/hp-account/company-brand.ts'],
+  ['laruhp_company_admin_notes', 'lib/hp-account/operator.ts'],
+  ['laruhp_deleted_companies', 'lib/hp-account/operator.ts'],
 ]);
 const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
 /**
@@ -53,7 +55,7 @@ const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', r
  */
 // lib/hp-account/legacy-transfer.ts・app/api/laru/legacy/route.ts … 運営の引き継ぎ。列を名指しで読むのは新しい DB だけ（Supabase の側は select('*')）
 const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru/server-check/route.ts', 'app/api/cron/laru-companies/route.ts',
-  'lib/hp-account/legacy-transfer.ts', 'app/api/laru/legacy/route.ts']);
+  'lib/hp-account/legacy-transfer.ts', 'app/api/laru/legacy/route.ts', 'lib/hp-account/operator.ts']);
 const newdbColumns = (table: string) => {
   const m = newdbSchema.match(new RegExp(`CREATE TABLE public\\.${table} \\(([\\s\\S]*?)\\n\\);`));
   return m ? [...m[1].matchAll(/^\s{4}([a-z_0-9]+) /gm)].map((x) => x[1]) : [];

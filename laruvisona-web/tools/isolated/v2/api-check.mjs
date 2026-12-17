@@ -753,5 +753,30 @@ await check('Web の申し込み（Stripe・会社ごと）：admin だけ・申
   eq(JSON.stringify([sync.status, sj.failed]), JSON.stringify([200, 0]), `読み直し ${JSON.stringify(sj)}`);
 });
 
+await check('運営の画面（2026-12-17・会社ごと）：運営（ADMIN_EMAIL のトークン・ADMIN_SECRET）だけ。会社の契約・サイト・メモ。変えられるのはメモだけ', async () => {
+  await rpc('laruhp_ensure_profile', { p_id: subFor(opsAdmin.uid), p_larubot_user_id: opsAdmin.uid, p_email: `u${opsAdmin.uid}@example.com`, p_company_public_id: null });
+  eq((await api('/api/admin/users', { who: P.admin })).status, 403, '会社の admin は入れない');
+  eq((await api('/api/admin/stats', { who: P.admin })).status, 403, '会社の admin は数も見られない');
+  const users = await api('/api/admin/users', { who: opsAdmin });
+  eq(users.status, 200, `運営 ${users.text.slice(0, 200)}`);
+  eq(users.json.mode, 'larubot', '形');
+  const co = users.json.companies.find((c) => c.cid === CO);
+  assert(co, 'この回の会社が並ぶ');
+  eq(JSON.stringify([co.plan, co.status, co.billing]), JSON.stringify(['hp-bot-seo', 'active', 'stripe']), '会社の契約');
+  assert(co.sites.total >= 1, 'サイトの数');
+  const secret = fs.readFileSync(path.join(STATE, 'admin-secret'), 'utf8').trim();
+  const bearer = await fetch(`${API}/api/admin/stats`, { headers: { Authorization: `Bearer ${secret}` } });
+  eq(bearer.status, 200, 'ADMIN_SECRET の Bearer');
+  const stats = await bearer.json();
+  assert(stats.mode === 'larubot' && stats.companies >= 1 && stats.paid >= 1 && typeof stats.byBilling.stripe === 'number', `数 ${JSON.stringify(stats).slice(0, 200)}`);
+  // メモ（会社の人には見せない）
+  const noted = await api(`/api/admin/users/${encodeURIComponent(CO)}`, { who: opsAdmin, method: 'PATCH', body: { admin_notes: '請求の相談あり（12/17）' } });
+  eq(noted.status, 200, `メモ ${noted.text.slice(0, 200)}`);
+  eq((await svc(`/laruhp_company_admin_notes?cid=eq.${CO}&select=notes`))[0]?.notes, '請求の相談あり（12/17）', 'メモの行');
+  eq((await api(`/api/admin/users/${encodeURIComponent(CO)}`, { who: opsAdmin, method: 'PATCH', body: { is_suspended: true } })).json?.code, 'notes_only', 'メモのほかは変えない');
+  eq((await api(`/api/admin/users/${encodeURIComponent(CO)}`, { who: P.admin, method: 'PATCH', body: { admin_notes: 'x' } })).status, 403, '会社の admin はメモを書けない');
+  eq((await api('/api/admin/users', { who: opsAdmin })).json.companies.find((c) => c.cid === CO).notes, '請求の相談あり（12/17）', '一覧にメモ');
+});
+
 console.log(`== API（LARU アカウントの形）：${okCount} 通過／${failures.length} 失敗`);
 process.exit(failures.length ? 1 : 0);

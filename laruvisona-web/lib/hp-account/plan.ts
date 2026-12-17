@@ -149,6 +149,14 @@ export async function planCompanies(db: PlanDb, pageSize = 1000): Promise<string
   }
 }
 
+/** 運営の画面（lib/hp-account/operator.ts）：会社の契約の行をまとめて読む（service_role）。読めなければ throw */
+export const OPERATOR_PLAN_COLUMNS = 'cid, plan, subscription_status, billing_source, stripe_customer_id, stripe_subscription_id, contract_starts_at, contract_ends_at, is_suspended, created_at';
+export async function operatorPlanRows(db: PlanDb, limit = 5000): Promise<Array<Record<string, unknown>>> {
+  const { data, error } = await db.from('laruhp_company_plans').select(OPERATOR_PLAN_COLUMNS).limit(limit);
+  if (error) throw new Error(`operator_read:${(error as { code?: string }).code ?? 'unknown'}`);
+  return (data ?? []) as Array<Record<string, unknown>>;
+}
+
 /* ── アプリ内課金（LARU HP のプランをストアで買う。2026-12-16・lib/store/gateway.ts から） ── */
 
 export type StorePlanRow = { plan: string | null; subscription_status: string | null; billing_source: string | null; store_ref: string | null };

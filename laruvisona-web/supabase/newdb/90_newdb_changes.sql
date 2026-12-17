@@ -884,4 +884,17 @@ create trigger laruhp_company_brand_updated_at before update on public.laruhp_co
 alter table public.laruhp_web_sessions
   add column lock_cid text check (lock_cid is null or length(lock_cid) between 1 and 200);
 
+-- ── 17. 運営のメモは会社ごと（2026-12-17・運営の画面 /laruHP/admin。lib/hp-account/operator.ts）──────────────────────
+-- 今の形では人の profiles.admin_notes。LARU アカウントの形では会社（cid）ごと。会社の人には見せない（service_role だけ）
+create table public.laruhp_company_admin_notes (
+  cid text primary key check (length(cid) between 1 and 200),
+  notes text not null default '' check (length(notes) <= 2000),
+  updated_at timestamptz not null default now()
+);
+alter table public.laruhp_company_admin_notes enable row level security;
+revoke all on table public.laruhp_company_admin_notes from public, anon, authenticated;
+grant all on table public.laruhp_company_admin_notes to service_role;
+create trigger laruhp_company_admin_notes_updated_at before update on public.laruhp_company_admin_notes
+  for each row execute function public.update_updated_at();
+
 commit;
