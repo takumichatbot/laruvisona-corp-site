@@ -8,8 +8,12 @@ export type ServiceKey = 'hp' | 'bot' | 'seo' | 'call';
 
 export type PlanDef = { kind: 'plan'; service: ServiceKey; plan: string; name: string; lead: string; apple: string; google: string };
 export type ExtraDef = { kind: 'extra'; service: 'call'; id: string; name: string; lead: string; calls: number; apple: string; google: string };
-/** LARU CALL のオプション（larubot.tokyo 側の 18 回目の返事・出荷 325）。オプションごとに別の定期購入のグループ。rule はアプリでの上限の決まり */
-export type OptionDef = { kind: 'option'; service: 'call'; option: string; name: string; lead: string; rule: string; apple: string; google: string; link?: { label: string; url: string } };
+/**
+ * LARU CALL のオプション（larubot.tokyo 側の 18 回目の返事・出荷 325）。rule はアプリでの上限の決まり。
+ * group：どれか 1 つだけ持てるまとまり（outbound＝発信。フォローコールと営業電話（AI）の 3 段。ストアでは 1 つの定期購入のグループ）。
+ * 無いものは、オプションごとに別の定期購入のグループ（いくつでも足せる）
+ */
+export type OptionDef = { kind: 'option'; service: 'call'; option: string; name: string; lead: string; rule: string; apple: string; google: string; group?: 'outbound'; link?: { label: string; url: string } };
 export type ItemDef = PlanDef | ExtraDef | OptionDef;
 
 export const SERVICE_INFO: Record<ServiceKey, { product: string; tab: 'hp' | 'chat' | 'seo' | 'call'; terms: string; privacy: string }> = {
@@ -58,11 +62,21 @@ export const EXTRAS: ExtraDef[] = [10, 50].map((calls) => ({
   AI Team の SMS のお知らせは約束しない（larubot でも準備中）。フォローコールの決まりは利用規約の第5条の2 へリンクする。
   買えるのは、アプリで LARU CALL の基本プランを契約中の会社だけ（larubot が確かめる）。基本プランが終わると、オプションも使えない
 */
-const option = (id: string, name: string, lead: string, rule: string, link?: OptionDef['link']): OptionDef => ({
-  kind: 'option', service: 'call', option: id, name, lead, rule, ...(link ? { link } : {}),
+const option = (id: string, name: string, lead: string, rule: string, link?: OptionDef['link'], group?: OptionDef['group']): OptionDef => ({
+  kind: 'option', service: 'call', option: id, name, lead, rule, ...(link ? { link } : {}), ...(group ? { group } : {}),
   apple: `jp.laruvisona.laru.call_option.${id}.monthly`,
   google: `call_option_${id}`,
 });
+/*
+  営業電話（AI）の 3 段（larubot.tokyo 側の 22・23 回目の返事。2026-12-17）。Web は月 9,800／19,800／39,800 円（税別）。
+  アプリの値段は、ほかのプランと同じく Web と同じ支払額（税込）にいちばん近いストアの値段（オーナーの方針）。値段はストアから読む。
+  アプリのご契約では、超えた分の請求（Web は 80 円／分）は無く、期間の分数で止まる（larubot の決まり）。
+  名前・説明・決まりの文は、larubot の 23 回目の返事の 5-1 の言葉で作った仮のもの（larubot に Web と同じ文をもらったら、差し替える）
+*/
+const salesCall = (id: string, tier: string, minutes: number, perDay: number): OptionDef => option(id, `営業電話（AI）${tier}`,
+  '事業者の代表番号へ、AI が御社の名前で新しいご案内の電話をおかけします',
+  `新しいご案内は、事業者の公開の代表番号へ 1 日 ${perDay} 本まで。個人の方への勧誘には使えません。期間ごとに ${minutes} 分まで（次の期間から、またおかけできます）。`,
+  undefined, 'outbound');
 export const OPTIONS: OptionDef[] = [
   option('smart_transfer', 'Smart Transfer', '担当者へおつなぎ',
     '期間ごとに 30 分まで。超えたら、AI がご用件を伺い、担当者から折り返します。'),
@@ -70,11 +84,27 @@ export const OPTIONS: OptionDef[] = [
     '電話とチャットで共通です。'),
   option('followcall', 'フォローコール', 'AI が御社の名前でおかけします',
     'お問い合わせ・ご利用の方へのフォローと、事業者の公開の代表番号への新しいご案内に使えます。個人の方への勧誘には使えません。期間ごとに 60 分まで（次の期間から、またおかけできます）。',
-    { label: 'フォローコールの決まり（利用規約 第5条の2）', url: 'https://larubot.tokyo/terms#followcall' }),
+    { label: 'フォローコールの決まり（利用規約 第5条の2）', url: 'https://larubot.tokyo/terms#followcall' }, 'outbound'),
+  salesCall('sales_call_lite', 'Lite', 100, 20),
+  salesCall('sales_call', 'Standard', 250, 40),
+  salesCall('sales_call_pro', 'Pro', 600, 80),
 ];
+/** 発信のオプション（どれか 1 つ）の説明。オプションの一覧の中で、まとめて出す */
+export const OUTBOUND_NOTE = 'フォローコールと営業電話（AI）は、どれか 1 つをご契約いただけます。ほかの 1 つをアプリでご契約中のときは、そのご契約からの変更になります。';
 export const OPTION_NOTE = 'オプションは、アプリで LARU CALL の基本プランをご契約中の会社が追加できます。基本プランが終わると、オプションも使えなくなります（オプションの定期購入は、別に解約してください）。分数は 1 分単位の切り上げです。';
 
 export const ITEMS: ItemDef[] = [...PLANS, ...OPTIONS, ...EXTRAS];
+
+/**
+ * 同時に 1 つしか持てない間柄か（同じサービスのプランどうし・同じまとまりのオプションどうし）。
+ * ストアでは同じ定期購入のグループで、買うと「変更」になる（Apple は自動で切り替え、Google は前の購入を置き換える）
+ */
+export function sameSlot(a: ItemDef, b: ItemDef): boolean {
+  if (a === b) return false;
+  if (a.kind === 'plan' && b.kind === 'plan') return a.service === b.service;
+  if (a.kind === 'option' && b.kind === 'option') return !!a.group && a.group === b.group;
+  return false;
+}
 
 export function itemByStoreId(id: string): ItemDef | null {
   return ITEMS.find((d) => d.apple === id || d.google === id) ?? null;

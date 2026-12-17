@@ -1,6 +1,6 @@
 import { api, ApiError } from './api';
 import { LaruStore, storeKind, isAppleTx, type AppleTx, type GooglePurchase, type StoreProduct, type StoreTx } from './billing-native';
-import { EXTRAS, OPTIONS, PLANS, itemByStoreId, type ItemDef, type ServiceKey } from './billing-catalog';
+import { EXTRAS, OPTIONS, PLANS, itemByStoreId, sameSlot, type ItemDef, type ServiceKey } from './billing-catalog';
 
 /*
   アプリ内課金の流れ（2026-12-16）。決まり：
@@ -77,12 +77,13 @@ const doneMessage = (d: ItemDef) => d.kind === 'extra'
 const serviceProduct = (s: ServiceKey) => ({ hp: 'LARU HP', bot: 'LARUbot', seo: 'LARU SEO', call: 'LARU CALL' })[s];
 
 /** 同じサービスの、この端末のアカウントで使っている定期購入（プランの変更のときに使う） */
+/** いまこの端末のストアのアカウントで持っている、同時に 1 つしか持てない相手（同じサービスのプラン・同じまとまりの発信のオプション） */
 async function sameServiceOnDevice(d: ItemDef): Promise<StoreTx | null> {
-  if (d.kind !== 'plan') return null;
+  if (d.kind === 'extra') return null;
   const owned = await ownedOnDevice();
   for (const [id, tx] of owned) {
     const other = itemByStoreId(id);
-    if (other && other.kind === 'plan' && other.service === d.service && id !== storeIdOf(d)) return tx;
+    if (other && id !== storeIdOf(d) && sameSlot(d, other)) return tx;
   }
   return null;
 }
@@ -104,9 +105,10 @@ export async function buy(d: ItemDef): Promise<BuyOutcome> {
   if (intent.reason === 'change_in_store') {
     const cur = await sameServiceOnDevice(d).catch(() => null);
     if (!cur) {
+      const what = d.kind === 'option' ? 'オプション' : 'プラン';
       return { ok: false, message: store === 'apple'
-        ? 'プランの変更は、いまのプランを購入した Apple ID で行ってください。'
-        : 'プランの変更は、いまのプランを購入した Google アカウントで行ってください。' };
+        ? `${what}の変更は、いまの${what}を購入した Apple ID で行ってください。`
+        : `${what}の変更は、いまの${what}を購入した Google アカウントで行ってください。` };
     }
     if (!isAppleTx(cur)) oldPurchaseToken = cur.purchaseToken;
   }

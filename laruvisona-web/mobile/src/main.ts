@@ -50,7 +50,7 @@ import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
 import { Browser } from '@capacitor/browser';
 import { buy, deliverPending, listenStore, manageSubscriptions, ownedOnDevice, restore, storeProducts } from './billing';
-import { EXTRAS, OPTIONS, OPTION_NOTE, PLANS, SERVICE_INFO, SERVICE_ORDER, itemKey, type ItemDef, type ServiceKey } from './billing-catalog';
+import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SERVICE_INFO, SERVICE_ORDER, itemKey, sameSlot, type ItemDef, type ServiceKey } from './billing-catalog';
 import { storeKind } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
@@ -2236,6 +2236,10 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const isAdmin = perm === 'admin';
   const items: ItemDef[] = [...PLANS.filter((d) => d.service === service), ...(service === 'call' ? [...OPTIONS, ...EXTRAS] : [])];
   const ownedPlan = items.find((d) => d.kind === 'plan' && owned.has(itemStoreId(d))) ?? null;
+  // この会社が持っている、その 1 つ（ストアの購入・larubot の答え：発信のオプションは services.call.outbound.plan）
+  const holds = (d: ItemDef): boolean => d.kind !== 'extra' && (owned.has(itemStoreId(d))
+    || (d.kind === 'option' && (!!callPlan?.options?.[d.option] || (!!d.group && callPlan?.outbound?.plan === d.option))));
+  const swaps = (d: ItemDef): boolean => items.some((x) => sameSlot(d, x) && holds(x));
 
   const msg = h('p', { class: `note ${message ? 'info' : 'info'}`, role: 'status', 'data-testid': 'plans-note', text: message, hidden: !message || undefined });
   const show = (text: string, kind: 'info' | 'warn' | 'error' = 'info') => { msg.className = `note ${kind}`; msg.textContent = text; msg.hidden = !text; if (text) msg.scrollIntoView({ block: 'nearest' }); };
@@ -2243,8 +2247,9 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const buyButton = (d: ItemDef) => {
     const id = itemStoreId(d);
     const p = products.get(id);
-    const mine = d.kind !== 'extra' && owned.has(id);
-    const label = mine ? 'ご契約中' : !p ? '今は購入できません' : d.kind === 'plan' && ownedPlan ? 'このプランに変更' : d.kind === 'option' ? '追加する' : '購入する';
+    // ご契約中：この端末のストアで買ったもの。オプションは、larubot の答え（ほかの管理者・Web でのご契約）も見る（押しても買えないため）
+    const mine = holds(d);
+    const label = mine ? 'ご契約中' : !p ? '今は購入できません' : d.kind === 'plan' && ownedPlan ? 'このプランに変更' : d.kind === 'option' && swaps(d) ? 'これに変更' : d.kind === 'option' ? '追加する' : '購入する';
     return h('button', { type: 'button', class: mine ? 'secondary' : 'primary', 'data-testid': `buy-${d.service}-${itemKey(d)}`,
       disabled: (mine || !p || !isAdmin || !store) || undefined,
       onClick: async (ev: Event) => {
@@ -2278,7 +2283,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     return h('section', { class: `card plan-card${focusId === id ? ' focus' : ''}`, 'data-testid': `plan-${d.service}-${itemKey(d)}` },
       h('div', { class: 'card-head' },
         h('h2', { class: 'card-title', text: `${info.product} ${d.name}` }),
-        d.kind !== 'extra' && (owned.has(id) || (d.kind === 'option' && !!callPlan?.options?.[d.option])) ? tag('ご契約中', 'live') : null),
+        holds(d) ? tag('ご契約中', 'live') : null),
       h('p', { class: 'plan-lead', text: d.lead }),
       d.kind === 'option' ? h('p', { class: 'small plan-rule', text: d.rule }) : null,
       d.kind === 'option' ? optionState(d.option) : null,
@@ -2320,7 +2325,8 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
           ? note('購入とプランの変更は、会社の管理者が行えます。', 'info', 'plans-not-admin')
           : null;
   const plans = items.filter((d) => d.kind === 'plan');
-  const options = items.filter((d) => d.kind === 'option');
+  const options = items.filter((d) => d.kind === 'option' && !d.group);
+  const outbound = items.filter((d) => d.kind === 'option' && d.group === 'outbound');
   const extras = items.filter((d) => d.kind === 'extra');
   frame(
     msg,
@@ -2332,6 +2338,9 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     options.length ? h('h2', { class: 'section-title', text: 'オプション（LARU CALL）' }) : null,
     options.length ? h('p', { class: 'small muted', 'data-testid': 'plans-options-note', text: OPTION_NOTE }) : null,
     options.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-options' }, ...options.map(card)) : null,
+    outbound.length ? h('h2', { class: 'section-title', text: '発信のオプション（どれか 1 つ）' }) : null,
+    outbound.length ? h('p', { class: 'small muted', 'data-testid': 'plans-outbound-note', text: OUTBOUND_NOTE }) : null,
+    outbound.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-outbound' }, ...outbound.map(card)) : null,
     extras.length ? h('h2', { class: 'section-title', text: '追加の件数（LARU CALL）' }) : null,
     extras.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-extras' }, ...extras.map(card)) : null,
     h('section', { class: 'card legal', 'aria-label': 'お支払いについて', 'data-testid': 'plans-legal' },

@@ -14,6 +14,8 @@ const YEN: Record<string, number> = {
   'seo.lite': 5500, 'seo.starter': 9900, 'seo.pro': 24800, 'seo.premium': 39800,
   'call.entry': 6580, 'call.standard': 12980, 'call.pro': 27400,
   'call_option.smart_transfer': 3280, 'call_option.ai_team': 5480, 'call_option.followcall': 5480,
+  // 営業電話（AI）の 3 段：まだストアに登録していない（Web と同じ支払額の見込み。Pro は Apple の値段の表で確かめる）
+  'call_option.sales_call_lite': 10800, 'call_option.sales_call': 21800, 'call_option.sales_call_pro': 43800,
   'call.extra_10': 880, 'call.extra_50': 4400,
 };
 const keyOf = (id: string) => id.replace(/^jp\.laruvisona\.laru\./, '').replace(/\.monthly$/, '');
