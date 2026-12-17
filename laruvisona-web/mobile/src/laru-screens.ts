@@ -132,6 +132,12 @@ export type Done = { message: string | null; screen: Screen | null; open: Ref | 
 export type FormFail = DataFail & { fields?: Record<string, string> };
 export type RunResult = { ok: true; value: Done } | FormFail;
 
+/**
+ * アプリが分かる「画面の記述」の版。サーバーへ知らせる（HP：X-LARUHP-Client、larubot：X-LARU-Client）。
+ * サーバーは、新しい形を古い版のアプリへ出さないために使う。形を足したら、数を上げる
+ */
+export const SCREENS_CLIENT = 'app; screens=2';
+
 /* ── 読み取りの小さな道具 ── */
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null);
@@ -273,6 +279,15 @@ function parseOptions(v: unknown): Option[] {
     return o && value !== null && label ? [{ value, label, help: str(o.help, 300), audio: httpsUrl(o.audio) }] : [];
   }).slice(0, 300);
 }
+/**
+ * 1 つ選ぶ項目の値：選び先にある値だけ。まだ選んでいない（null・選び先に無い値）ときは、
+ * 「選ばない」の選び先（空の値）があれば、それを選んだものとして扱う（画面に出るものと、送る値をそろえる）
+ */
+const pickOne = (options: Option[], v: unknown): string | null => {
+  const s = optValue(v);
+  if (s !== null && options.some((x) => x.value === s)) return s;
+  return options.some((x) => x.value === '') ? '' : null;
+};
 const optValue = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, 200) : typeof v === 'number' || typeof v === 'boolean' ? String(v) : null);
 
 const FIELD_TYPES = ['text', 'textarea', 'number', 'toggle', 'select', 'radio', 'multi', 'time', 'date', 'datetime', 'color', 'secret', 'image', 'file', 'richtext', 'group', 'repeat'] as const;
@@ -306,8 +321,7 @@ export function parseField(v: unknown, depth = 0): Field | null {
     case 'select':
     case 'radio': {
       const options = parseOptions(o.options);
-      const value = optValue(o.value);
-      return { ...base, type, options, value: value !== null && options.some((x) => x.value === value) ? value : null };
+      return { ...base, type, options, value: pickOne(options, o.value) };
     }
     case 'multi': {
       const options = parseOptions(o.options);
@@ -336,8 +350,9 @@ export function parseField(v: unknown, depth = 0): Field | null {
       if (depth >= MAX_DEPTH) return null;
       const fields = parseFields(arr(o.fields), depth + 1);
       if (!fields.length) return null;
-      const items = arr(o.value).flatMap((x) => { const it = obj(x); return it ? [fillValues(fields, it)] : []; }).slice(0, 200);
-      return { ...base, type, fields, items, itemLabel: str(o.item_label, 40), addLabel: str(o.add_label, 40), min: count(o.min) ?? 0, max: count(o.max),
+      const items = arr(o.value).flatMap((x) => { const it = obj(x); return it ? [fillItem(fields, it)] : []; }).slice(0, 200);
+      // add_label：頭の「＋」は、アプリが付ける（書いてあっても、無くても、同じに出す）
+      return { ...base, type, fields, items, itemLabel: str(o.item_label, 40), addLabel: str(typeof o.add_label === 'string' ? o.add_label.replace(/^[\s+＋]+/, '') : null, 40), min: count(o.min) ?? 0, max: count(o.max),
         compact: o.compact === true && fields.length <= 3 && fields.every((x) => x.type !== 'group' && x.type !== 'repeat' && x.type !== 'textarea' && x.type !== 'richtext') };
     }
     default:
@@ -379,6 +394,22 @@ function fillValues(fields: Field[], got: Obj): Values {
   for (const f of fields) out[f.key] = coerce(f, got[f.key]);
   return out;
 }
+/**
+ * くり返しの行の印（id）。larubot が行に付けた id は、項目に無くても、変えずに持ち続けて、そのまま送り返す
+ * （どの担当者の行かを、larubot が見分けるため。23 回目の返事の 2-3 の 1）。アプリで足した行には無い
+ */
+const ROW_ID = 'id';
+function rowId(fields: Field[], got: { [key: string]: unknown }): string | number | null {
+  if (fields.some((f) => f.key === ROW_ID)) return null;            // id という項目があるなら、ふつうの項目として扱う
+  const v = got[ROW_ID];
+  return (typeof v === 'string' && v !== '' && v.length <= ID_MAX) || (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+}
+function fillItem(fields: Field[], got: Obj): Values {
+  const out = fillValues(fields, got);
+  const id = rowId(fields, got);
+  if (id !== null) out[ROW_ID] = id;
+  return out;
+}
 function coerce(f: Field, v: unknown): Value {
   if (v === undefined) return valueOf(f);
   switch (f.type) {
@@ -388,7 +419,7 @@ function coerce(f: Field, v: unknown): Value {
     case 'number': return num(v);
     case 'toggle': return v === true;
     case 'select':
-    case 'radio': { const s = optValue(v); return s !== null && f.options.some((x) => x.value === s) ? s : null; }
+    case 'radio': return pickOne(f.options, v);
     case 'multi': return Array.from(new Set(arr(v).flatMap((x) => { const s = optValue(x); return s !== null && f.options.some((y) => y.value === s) ? [s] : []; })));
     case 'time':
     case 'date':
@@ -398,13 +429,51 @@ function coerce(f: Field, v: unknown): Value {
     case 'image':
     case 'file': return str(v, ID_MAX);
     case 'group': { const g = obj(v); return g ? fillValues(f.fields, g) : initialValues(f.fields); }
-    case 'repeat': return arr(v).flatMap((x) => { const it = obj(x); return it ? [fillValues(f.fields, it)] : []; }).slice(0, 200);
+    case 'repeat': return arr(v).flatMap((x) => { const it = obj(x); return it ? [fillItem(f.fields, it)] : []; }).slice(0, 200);
     default: return null;
   }
 }
 /** くり返しに 1 件足すときの、空の 1 件 */
 export function blankItem(f: FieldOf<'repeat'>): Values {
   return initialValues(f.fields);
+}
+
+/**
+ * くり返しの行の見出し。
+ * ・item_label が、行の項目の key のとき（larubot）：その項目の値（選ぶ項目は、選んだものの名前）。
+ *   numbered（足したり並べ替えたりできる並び）では、頭に番号を付ける。値が空の行は「2 件目」
+ * ・それ以外の文字のとき（HP）：1 件の呼び名として「時間帯 1」のように出す
+ */
+export function rowHead(f: FieldOf<'repeat'>, item: Values, index: number, numbered: boolean): string {
+  const head = f.itemLabel ? f.fields.find((x) => x.key === f.itemLabel) ?? null : null;
+  if (!head) return `${f.itemLabel ?? f.label} ${index + 1}`;
+  const v = item[head.key];
+  let text = '';
+  if (head.type === 'select' || head.type === 'radio') text = head.options.find((o) => o.value === v && o.value !== '')?.label ?? '';
+  else if (typeof v === 'string') text = v.split('\n')[0].trim();
+  else if (typeof v === 'number') text = String(v);
+  text = Array.from(text).slice(0, 40).join('');
+  if (!text) return `${index + 1} 件目`;
+  return numbered ? `${index + 1}. ${text}` : text;
+}
+
+/**
+ * 保存していない入力を、出し直した画面の同じまとまりへ戻す（同じ画面の、ほかのまとまりを保存したあと・行の操作のあと）。
+ * 新しいひな形に合う値だけを戻す：読むだけの項目・無くなった項目・選べなくなった選び先は、新しい値のままにする
+ */
+export function applyDraft(fields: Field[], values: Values, draft: Values): void {
+  for (const f of fields) {
+    if (f.readonly || !Object.prototype.hasOwnProperty.call(draft, f.key)) continue;
+    const d = draft[f.key];
+    if (f.type === 'secret') { if (typeof d === 'string') values[f.key] = d; continue; }
+    if (f.type === 'group') {
+      const from = obj(d); const to = obj(values[f.key]);
+      if (from && to) applyDraft(f.fields, to as Values, from as Values);
+      continue;
+    }
+    if ((f.type === 'select' || f.type === 'radio') && d !== null && !f.options.some((o) => o.value === d)) continue;
+    values[f.key] = coerce(f, d);
+  }
 }
 
 /** その項目を、いま出すか（show_if：同じまとまりの、ほかの項目の値で決まる） */
@@ -427,6 +496,13 @@ const isEmpty = (f: Field, v: Value): boolean => {
 };
 /** 行の数（空の行は数えない） */
 export const lineCount = (s: string) => s.split('\n').filter((x) => x.trim()).length;
+/** 長すぎる行（空の行を除いて数えた、何行目か。無ければ 0）。前後の空白は数えない */
+export function longLine(s: string, max: number | null): number {
+  if (max === null) return 0;
+  const lines = s.split('\n').map((x) => x.trim()).filter(Boolean);
+  const i = lines.findIndex((x) => Array.from(x).length > max);
+  return i + 1;
+}
 
 /**
  * 送る前の確かめ（入れ忘れ・長さ・数の範囲）。くわしい確かめは larubot が行い、だめなら項目ごとの文を返す。
@@ -449,7 +525,10 @@ export function validate(fields: Field[], values: Values, prefix = ''): Record<s
     if (f.type === 'secret') { if (f.required && !f.set && isEmpty(f, v)) errors[path] = '入れてください。'; continue; }
     if (f.required && isEmpty(f, v)) { errors[path] = f.type === 'select' || f.type === 'radio' || f.type === 'multi' ? '選んでください。' : '入れてください。'; continue; }
     if ((f.type === 'text' || f.type === 'textarea' || f.type === 'richtext') && typeof v === 'string') {
-      if (f.max !== null && Array.from(v).length > f.max) errors[path] = `${f.max} 字までです。`;
+      // 1 行に 1 つ（lines）のときの max は、1 行の長さの上限（全体の長さではない。larubot の 23 回目の例の「重要語」＝30 行・1 行 20 字）
+      const long = f.type === 'textarea' && f.lines ? longLine(v, f.max) : 0;
+      if (long) errors[path] = `${long} 行目が長すぎます（1 行 ${f.max} 字まで）。`;
+      else if (!(f.type === 'textarea' && f.lines) && f.max !== null && Array.from(v).length > f.max) errors[path] = `${f.max} 字までです。`;
       else if (f.type === 'textarea' && f.maxLines !== null && lineCount(v) > f.maxLines) errors[path] = `${f.maxLines} 行までです。`;
       else if (f.type === 'text' && v.trim() && f.input === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) errors[path] = 'メールアドレスの形で入れてください。';
       else if (f.type === 'text' && v.trim() && f.input === 'url' && !/^https?:\/\/\S+$/i.test(v.trim())) errors[path] = 'https:// から始まる URL を入れてください。';
@@ -473,7 +552,14 @@ export function bodyOf(fields: Field[], values: Values): Values {
     const v = values[f.key] ?? null;
     if (f.type === 'secret') { if (typeof v === 'string' && v !== '') out[f.key] = v; continue; }
     if (f.type === 'group') { out[f.key] = bodyOf(f.fields, (obj(v) as Values | null) ?? {}); continue; }
-    if (f.type === 'repeat') { out[f.key] = (Array.isArray(v) ? (v as Values[]) : []).map((it) => bodyOf(f.fields, obj(it) ? it : {})); continue; }
+    if (f.type === 'repeat') {
+      out[f.key] = (Array.isArray(v) ? (v as Values[]) : []).map((it) => {
+        const row = obj(it) ? it : {};
+        const id = rowId(f.fields, row);
+        return id === null ? bodyOf(f.fields, row) : { [ROW_ID]: id, ...bodyOf(f.fields, row) };
+      });
+      continue;
+    }
     if (f.type === 'text' && typeof v === 'string') { out[f.key] = v.trim(); continue; }
     out[f.key] = v;
   }

@@ -439,6 +439,18 @@ button.switch:active:not(:disabled) { transform: none; }
 .chip { min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 600; }
 .chip[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
 .chip.add { min-height: 36px; border-style: dashed; color: var(--accent); font-size: 13px; }
+/* しぼり込み：名前が長くて同じ幅に並ばないときは、横に流せる札の並び（名前を途中で折らない） */
+.filter-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 16px 4px; margin: 0 -16px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.filter-chips::-webkit-scrollbar { display: none; }
+.filter-chips .chip { flex: none; white-space: nowrap; }
+.seg .n, .filter-chips .chip .n { margin-left: 5px; font-weight: 600; opacity: 0.6; font-variant-numeric: tabular-nums; }
+/* 選ぶ欄（名前の長い選び先）：見た目は選ぶ欄と同じ。選んだ名前は、折り返して全部出す */
+button.pick { width: 100%; min-height: 48px; text-align: left; font: inherit; font-size: 16px; line-height: 1.5; padding: 11px 40px 11px 14px; border: 1px solid var(--line-2); border-radius: 14px; background-color: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm);
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted, #64748B) 50%), linear-gradient(135deg, var(--muted, #64748B) 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px, 6px 6px; background-repeat: no-repeat; }
+button.pick.empty { color: var(--muted); }
+button.pick[disabled] { opacity: 0.6; }
+:root[data-theme="dark"] button.pick { background-color: rgba(255, 255, 255, 0.06); }
+.pick-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px; }
 .radio-cards { display: flex; flex-direction: column; gap: 8px; }
 .radio-card { display: flex; align-items: stretch; gap: 8px; }
 .radio-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); text-align: left; }
@@ -470,8 +482,12 @@ button.switch:active:not(:disabled) { transform: none; }
 .repeat-item { padding: 12px 14px 14px; border-radius: 18px; background: var(--surface-2); border: 1px solid var(--line); }
 :root[data-theme="dark"] .repeat-item { background: rgba(255, 255, 255, 0.04); }
 .repeat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-.repeat-title { font-size: 13px; font-weight: 800; color: var(--muted); }
-.repeat-head .link { min-height: 36px; padding: 4px 0; }
+.repeat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 800; color: var(--muted); }
+.repeat-head .link { flex: none; min-height: 36px; padding: 4px 0; }
+/* 並べ替え（上へ・下へ）：押せる幅を取り、端の行では薄くする */
+.repeat-move { display: inline-flex; flex: none; gap: 16px; margin-right: 8px; }
+.repeat-move .link { min-width: 36px; color: var(--muted); font-weight: 700; }
+.repeat-move .link[disabled] { opacity: 0.3; }
 .unsaved { color: var(--warn-ink); font-weight: 600; }
 button.small { width: auto; min-height: 36px; padding: 6px 12px; font-size: 13px; }
 .screen-actions { display: flex; flex-direction: column; gap: 10px; }

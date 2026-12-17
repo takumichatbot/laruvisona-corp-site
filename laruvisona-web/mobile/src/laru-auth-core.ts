@@ -39,8 +39,10 @@ export type CallPlan = ServicePlan & {
   /**
    * AI からの発信（営業電話（AI）・フォローコール）を使っている会社だけ（larubot の 22 回目の返事の 3-2）。
    * screen：その人が、発信の画面（/in-app/call/outbound）を使えるか（会社の管理者だけ true）。無い会社には、入口を出さない
+   * plan：followcall・sales_call_lite・sales_call・sales_call_pro のどれか（会社が持つ発信のオプションは 1 つだけ）。
+   * tier_label：営業電話（AI）の段の名前（「Lite」「Standard」「Pro」）。label は、3 段とも「営業電話（AI）」のまま（23 回目の返事の 5-2）
    */
-  outbound?: { plan?: string | null; label?: string | null; source?: string | null; manage?: string | null; screen?: boolean } | null;
+  outbound?: { plan?: string | null; label?: string | null; tier_label?: string | null; source?: string | null; manage?: string | null; screen?: boolean } | null;
 };
 export type CompanyServices = {
   bot?: ServicePlan | null; seo?: ServicePlan | null; call?: CallPlan | null;

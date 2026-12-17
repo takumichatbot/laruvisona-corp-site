@@ -8,7 +8,8 @@
 */
 import { h } from './ui';
 import { renderArticleBody } from './article-view';
-import { blankItem, isShown, lineCount, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
+import { openSheet } from './sheet';
+import { blankItem, isShown, lineCount, longLine, rowHead, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
 
 export type Upload = (file: File) => Promise<{ ok: true; fileId: string; url: string | null } | { ok: false; message: string }>;
 export type FormUi = {
@@ -76,6 +77,14 @@ export function richHtml(root: Node): string {
   return out.replace(/<p><\/p>/g, '').trim();
 }
 
+/* 預けたばかりのファイルの見た目（file_id → 絵の URL・名前）。画面を出し直しても、まだ保存していない画像・ファイルを同じに出す */
+const picked = new Map<string, { url: string | null; name: string }>();
+function remember(fileId: string, url: string | null, name: string) {
+  picked.delete(fileId);
+  picked.set(fileId, { url, name });
+  if (picked.size > 40) for (const k of picked.keys()) { picked.delete(k); break; }
+}
+
 /** 無いもの（null・false）を除く（append・replaceChildren は、無いものを受け取れない） */
 const some = (...n: Array<Node | null | false | undefined>): Node[] => n.filter((x): x is Node => !!x);
 const asValues = (v: Value | undefined): Values => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Values) : {});
@@ -89,15 +98,17 @@ function localInput(iso: string | null): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function counter(max: number | null, lines: number | null, read: () => string): { el: HTMLElement | null; update: () => void } {
+/** perLine：1 行に 1 つの欄。max は 1 行の長さの上限なので、字数は数えず、長すぎる行があるときだけ知らせる */
+function counter(max: number | null, lines: number | null, read: () => string, perLine = false): { el: HTMLElement | null; update: () => void } {
   if (max === null && lines === null) return { el: null, update: () => undefined };
   const el = h('span', { class: 'counter', 'aria-hidden': 'true' });
   const update = () => {
     const v = read();
     const parts: string[] = [];
     let over = false;
-    if (max !== null) { const n = Array.from(v).length; parts.push(`${n} / ${max} 字`); over = over || n > max; }
+    if (max !== null && !perLine) { const n = Array.from(v).length; parts.push(`${n} / ${max} 字`); over = over || n > max; }
     if (lines !== null) { const n = lineCount(v); parts.push(`${n} / ${lines} 行`); over = over || n > lines; }
+    if (max !== null && perLine && longLine(v, max)) { parts.push(`1 行 ${max} 字まで`); over = true; }
     el.textContent = parts.join('・');
     el.classList.toggle('over', over);
   };
@@ -142,7 +153,7 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         break;
       }
       case 'textarea': {
-        const c = counter(f.max, f.lines ? f.maxLines : null, () => String(values[f.key] ?? ''));
+        const c = counter(f.max, f.lines ? f.maxLines : null, () => String(values[f.key] ?? ''), f.lines);
         const area = h('textarea', { id, placeholder: f.placeholder ?? undefined, readonly: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined });
         area.value = String(values[f.key] ?? '');
         const grow = () => { area.rows = Math.min(14, Math.max(f.lines ? 3 : 2, area.value.split('\n').length + (f.lines ? 1 : 0), Math.ceil(area.value.length / 26))); };
@@ -176,6 +187,31 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         break;
       }
       case 'select': {
+        // 選び先の名前が長い（14 字より長い）・説明つきのとき：小さな画面で選ぶ。選んだ名前は、切らずに全部出す
+        // （端末の選ぶ欄は、長い名前を途中で切るので、いまの設定が読めなくなる）
+        if (f.options.some((o) => Array.from(o.label).length > 14 || o.help)) {
+          const now = h('span', { class: 'pick-now' });
+          const btn = h('button', { id, type: 'button', class: 'pick', 'aria-haspopup': 'dialog', 'aria-describedby': described, disabled: f.readonly || undefined, 'data-testid': 'pick' }, now);
+          const paintNow = () => {
+            const o = f.options.find((x) => x.value === values[f.key]);
+            now.textContent = o ? o.label : '選んでください';
+            btn.classList.toggle('empty', !o);
+            btn.setAttribute('data-value', o ? o.value : '');
+          };
+          paintNow();
+          btn.addEventListener('click', () => {
+            const sheet = openSheet({ title: f.label || '選ぶ', testid: 'pick-sheet' },
+              h('div', { class: 'radio-cards pick-list', role: 'radiogroup', 'aria-label': f.label || '選ぶ' }, ...f.options.map((o) => {
+                const main = h('button', { type: 'button', class: 'radio-main', role: 'radio', 'aria-checked': values[f.key] === o.value ? 'true' : 'false', 'data-value': o.value, 'data-testid': 'pick-option' },
+                  h('span', { class: 'radio-dot', 'aria-hidden': 'true' }),
+                  h('span', { class: 'radio-text' }, h('span', { class: 'radio-label', text: o.label }), o.help ? h('span', { class: 'radio-help', text: o.help }) : null));
+                main.addEventListener('click', () => { set(o.value); paintNow(); sheet.close(); });
+                return h('div', { class: 'radio-card' }, main);
+              })));
+          });
+          wrap.append(label(id), btn);
+          break;
+        }
         const sel = h('select', { id, disabled: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined });
         const current = values[f.key];
         // まだ選んでいないとき：「選んでください」を出す（larubot の選び先に空の値があれば、それを使う）
@@ -259,7 +295,12 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           // 読めない画像は、絵の代わりに文字を出す
           preview.replaceChildren(isImage && url ? h('img', { src: url, alt: `${f.label}（いまの画像）`, referrerpolicy: 'no-referrer', onError: () => preview.replaceChildren(empty()) }) : empty());
         };
-        paint(f.url, null);
+        // はじめの見た目：保存してあるもの。まだ保存していない入力（ほかのまとまりを保存して出し直したあと）なら、預けたときのもの
+        const start = values[f.key];
+        const mine = typeof start === 'string' && start !== f.fileId ? picked.get(start) ?? null : null;
+        if (mine) paint(mine.url, mine.name);
+        else if (start === f.fileId) paint(f.url, null);
+        else paint(null, typeof start === 'string' ? '選んだファイル（まだ保存していません）' : null);
         const pick = h('input', { id, type: 'file', class: 'visually-hidden', accept: f.accept ?? (isImage ? 'image/*' : undefined), disabled: f.readonly || undefined });
         const clear = h('button', { type: 'button', class: 'link danger', hidden: !values[f.key] || undefined, 'data-testid': 'upload-clear', onClick: () => { pick.value = ''; paint(null, null); clear.hidden = true; set(null); } }, '外す');
         pick.addEventListener('change', async () => {
@@ -271,7 +312,9 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           if (!wrap.isConnected) return;
           if (!r.ok) { status.textContent = r.message; pick.value = ''; return; }
           status.hidden = true;
-          paint(isImage ? URL.createObjectURL(file) : r.url, file.name);
+          const shown = isImage ? URL.createObjectURL(file) : r.url;
+          remember(r.fileId, shown, file.name);
+          paint(shown, file.name);
           clear.hidden = false;
           set(r.fileId);
         });
@@ -301,32 +344,60 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         break;
       }
       case 'repeat': {
+        const rep = f as FieldOf<'repeat'>;
         const box = h('div', { class: 'repeat', 'data-testid': 'repeat' });
         let inner: Built[] = [];
+        // item_label が行の項目の key（larubot）なら、その値が見出し。ほかの文字（HP）なら、1 件の呼び名
+        const headField = rep.itemLabel ? rep.fields.find((x) => x.key === rep.itemLabel) ?? null : null;
+        const word = rep.itemLabel && !headField ? rep.itemLabel : null;
+        // 見出しに出している、読むだけの項目（担当者の名前など）は、行の中にもう一度は出さない
+        const rowFields = headField?.readonly ? rep.fields.filter((x) => x !== headField) : rep.fields;
         const paint = () => {
           // 作り直す前に、この中のだめな所の出し先を捨てる（番号がずれるため）
           for (const k of Array.from(ui.errorEls.keys())) if (k.startsWith(`${path}.`)) ui.errorEls.delete(k);
           const items = asItems(values[f.key]);
           values[f.key] = items;
-          inner = items.map((it, i) => buildFields(f.fields, it, `${path}.${i}.`, ui));
           const canAdd = !f.readonly && (f.max === null || items.length < f.max);
           const canRemove = !f.readonly && items.length > f.min;
-          const removeButton = (i: number) => h('button', { type: 'button', class: 'link danger', 'data-testid': 'repeat-remove', 'aria-label': `${f.itemLabel ?? f.label} ${i + 1} を消す`,
+          // 並べ替え：1 件が 1 枚の並びで、足したり消したりできるとき（上から順に見るルール・順に送るメールなど、順番に意味があるもの）
+          const canMove = !f.readonly && !f.compact && items.length > 1 && (canAdd || canRemove);
+          const head = (i: number) => rowHead(rep, asItems(values[f.key])[i] ?? {}, i, canAdd || canRemove);
+          const titles: HTMLElement[] = [];
+          // 見出しに使う項目を直したら、見出しも直す
+          const innerUi: FormUi = { ...ui, changed: (p) => { ui.changed(p); titles.forEach((el, i) => { el.textContent = head(i); }); } };
+          inner = items.map((it, i) => buildFields(rowFields, it, `${path}.${i}.`, innerUi));
+          const removeButton = (i: number) => h('button', { type: 'button', class: 'link danger', 'data-testid': 'repeat-remove', 'aria-label': `${head(i)} を消す`,
             onClick: () => { const now = asItems(values[f.key]); now.splice(i, 1); values[f.key] = now; paint(); ui.changed(path); } }, '消す');
+          const moveButton = (i: number, d: -1 | 1) => h('button', { type: 'button', class: 'link', 'data-testid': d < 0 ? 'repeat-up' : 'repeat-down', 'data-move': String(d),
+            'aria-label': `${head(i)} を${d < 0 ? '上' : '下'}へ`, disabled: (d < 0 ? i === 0 : i === items.length - 1) || undefined,
+            onClick: () => {
+              const now = asItems(values[f.key]);
+              const j = i + d;
+              if (j < 0 || j >= now.length) return;
+              [now[i], now[j]] = [now[j], now[i]];
+              values[f.key] = now;
+              paint(); ui.changed(path);
+              // 動かした行を追いかける（同じ向きに、続けて押せるように。端に着いたら、逆の向きのボタンへ）
+              const row = box.querySelectorAll<HTMLElement>(':scope > .repeat-item')[j];
+              (row?.querySelector<HTMLElement>(`[data-move="${d}"]:not([disabled])`) ?? row?.querySelector<HTMLElement>('[data-move]:not([disabled])'))?.focus();
+            } }, d < 0 ? '上へ' : '下へ');
           box.classList.toggle('compact', f.compact);
           box.replaceChildren(...some(
-            // compact：1 件を 1 行に（項目を横に並べ、右の端に「消す」）。ふつうは、見出し（名前と番号・消す）の下に項目を縦に並べる
-            ...items.map((_, i) => (f.compact
-              ? h('div', { class: 'repeat-item compact', 'data-testid': 'repeat-item', role: 'group', 'aria-label': `${f.itemLabel ?? f.label} ${i + 1}` }, inner[i].el, canRemove ? removeButton(i) : null)
-              : h('div', { class: 'repeat-item', 'data-testid': 'repeat-item' },
-                h('div', { class: 'repeat-head' },
-                  h('span', { class: 'repeat-title', text: `${f.itemLabel ?? f.label} ${i + 1}` }),
+            // compact：1 件を 1 行に（項目を横に並べ、右の端に「消す」）。ふつうは、見出し（名前か番号・並べ替え・消す）の下に項目を縦に並べる
+            ...items.map((_, i) => {
+              if (f.compact) return h('div', { class: 'repeat-item compact', 'data-testid': 'repeat-item', role: 'group', 'aria-label': head(i) }, inner[i].el, canRemove ? removeButton(i) : null);
+              const title = h('span', { class: 'repeat-title', 'data-testid': 'repeat-title', text: head(i) });
+              titles.push(title);
+              return h('div', { class: 'repeat-item', 'data-testid': 'repeat-item' },
+                h('div', { class: 'repeat-head' }, title,
+                  canMove ? h('span', { class: 'repeat-move' }, moveButton(i, -1), moveButton(i, 1)) : null,
                   canRemove ? removeButton(i) : null),
-                inner[i].el))),
+                inner[i].el);
+            }),
             items.length ? null : h('p', { class: 'hint', text: 'まだありません。' }),
             canAdd ? h('button', { type: 'button', class: f.compact ? 'link repeat-add' : 'secondary', 'data-testid': 'repeat-add',
-              onClick: () => { const now = asItems(values[f.key]); now.push(blankItem(f as FieldOf<'repeat'>)); values[f.key] = now; paint(); ui.changed(path); box.querySelector<HTMLElement>('.repeat-item:last-of-type input, .repeat-item:last-of-type textarea')?.focus(); } },
-              f.compact ? `＋ ${f.addLabel ?? `${f.itemLabel ?? f.label}を足す`}` : f.addLabel ?? `＋ ${f.itemLabel ?? f.label}を足す`) : null));
+              onClick: () => { const now = asItems(values[f.key]); now.push(blankItem(rep)); values[f.key] = now; paint(); ui.changed(path); box.querySelector<HTMLElement>(':scope > .repeat-item:last-of-type input, :scope > .repeat-item:last-of-type textarea')?.focus(); } },
+              `＋ ${f.addLabel ?? (word ? `${word}を足す` : '足す')}`) : null));
           for (const b of inner) b.sync();
         };
         paint();

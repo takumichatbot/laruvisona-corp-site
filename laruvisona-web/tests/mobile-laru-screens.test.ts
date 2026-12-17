@@ -111,7 +111,7 @@ test('まとまり（group）とくり返し（repeat）：値の形・足す・
   });
   const rep = f.fields[2] as FieldOf<'repeat'>;
   assert.deepEqual(blankItem(rep), { name: '', words: '', away: false });
-  assert.deepEqual([rep.itemLabel, rep.addLabel, rep.min, rep.max], ['部署', '＋ 部署を足す', 0, 8]);
+  assert.deepEqual([rep.itemLabel, rep.addLabel, rep.min, rep.max], ['部署', '部署を足す', 0, 8], '足すボタンの頭の「＋」は、アプリが付ける（届いた「＋」は外しておく）');
   // 届いた値の形が違うとき：ひな形の値にする（画面を壊さない）
   const odd = parseField({ key: 'r', type: 'repeat', fields: [{ key: 'name', type: 'text', value: '' }, { key: 'on', type: 'toggle', value: true }], value: [{ name: 5, on: 'yes', extra: 1 }, 'broken', { }] }) as FieldOf<'repeat'>;
   assert.deepEqual(odd.items, [{ name: '5', on: false }, { name: '', on: true }]);

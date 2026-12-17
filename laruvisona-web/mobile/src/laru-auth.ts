@@ -2,6 +2,7 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { CONFIG } from './config';
 import { secureStore } from './store';
 import { createLaruAuth, LaruAuthError, type HttpResult, type LaruHttp } from './laru-auth-core';
+import { SCREENS_CLIENT } from './laru-screens';
 
 /*
   LARU アカウントのログインを、アプリにつなぐ所（2026-12-15）。決まりは src/laru-auth-core.ts。
@@ -9,6 +10,8 @@ import { createLaruAuth, LaruAuthError, type HttpResult, type LaruHttp } from '.
     （fetch・XHR の置き換えは capacitor.config.ts で切ったまま。ここだけ明示して使う）
   ・ブラウザ（手元の試験）では fetch（CSP の connect-src に larubot のオリジンを入れる。vite.config.ts）
   ・保存先は Keychain／Keystore（src/store.ts の secureStore）
+  ・X-LARU-Client：アプリが分かる「画面の記述」の版を知らせる（larubot の 23 回目の返事の 2-3 の 4。無くても動く）。
+    端末ではネイティブの HTTP なので、larubot の CORS の設定には関わらない
 */
 function parse(text: unknown): Record<string, unknown> | null {
   if (text && typeof text === 'object') return text as Record<string, unknown>;
@@ -19,6 +22,8 @@ function parse(text: unknown): Record<string, unknown> | null {
 const http: LaruHttp = async (method, path, o = {}) => {
   const url = `${CONFIG.larubotBase}${path}`;
   const headers: Record<string, string> = { Accept: 'application/json' };
+  // ブラウザ（手元の試験）では、手元の偽の larubot にだけ付ける（本物の larubot の CORS に、この名前が無いと、通信そのものが止まるため）
+  if (Capacitor.isNativePlatform() || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(CONFIG.larubotBase)) headers['X-LARU-Client'] = SCREENS_CLIENT;
   if (o.bearer) headers.Authorization = `Bearer ${o.bearer}`;
   if (o.json) headers['Content-Type'] = 'application/json';
   if (o.form) headers['Content-Type'] = 'application/x-www-form-urlencoded';

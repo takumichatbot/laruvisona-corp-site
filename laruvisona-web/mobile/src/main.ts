@@ -34,7 +34,7 @@ import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
 import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
 import { renderArticleBody } from './article-view';
 import { createLaruScreens, hpScope, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
-import { leaveScreens, renderMenu, renderScreen, type ScreenHost } from './screens-view';
+import { leaveScreens, renderMenu, renderScreen, type Drafts, type ScreenHost } from './screens-view';
 import type { Upload } from './screens-form';
 import { closeTopSheet, confirmSheet, openSheet } from './sheet';
 import { laruErrorText, LaruAuthError, DELETE_CONFIRM_WORD, type LaruStep } from './laru-auth-core';
@@ -170,7 +170,7 @@ function tabBar(active: TabId): HTMLElement {
 
 /** タブを替える（編集中の画面からは、控えられていない変更を確かめてから） */
 async function go(tab: TabId) {
-  if (!(await confirmLeave('移動'))) return;
+  if (!(await confirmLeave('move'))) return;
   if (tab === 'home') return account ? homeScreen() : guestHome();
   if (tab === 'hp' && account) return sitesScreen();
   // LARU アカウントでログイン中：受付・会話・記事を larubot.tokyo から読む
@@ -415,7 +415,7 @@ async function afterLogin() {
 
 let loggingOut = false;
 async function logout() {
-  if (loggingOut || !(await confirmLeave('ログアウト'))) return;
+  if (loggingOut || !(await confirmLeave('logout'))) return;
   loggingOut = true;
   try { await logoutInner(); } finally { loggingOut = false; }
 }
@@ -437,10 +437,19 @@ async function logoutInner() {
     : 'この端末からはログアウトしました。通信できなかったため、サーバー側でログイン状態を終えたかは確認できていません（Web やほかの端末には影響しません）。');
 }
 
+/** 離れ方ごとの言い方（「戻るすると」のような、おかしな日本語にしないため、形を並べておく） */
+const LEAVE = {
+  move: { when: '移動すると', go: '移動する', ask: '移動しますか' },
+  back: { when: '戻ると', go: '戻る', ask: '戻りますか' },
+  logout: { when: 'ログアウトすると', go: 'ログアウトする', ask: 'ログアウトしますか' },
+  company: { when: '会社を切り替えると', go: '切り替える', ask: '切り替えますか' },
+  switch: { when: '表示を切り替えると', go: '切り替える', ask: '切り替えますか' },
+} as const;
 /** 編集画面を離れてよいか。控えられていない編集があれば確かめる */
-async function confirmLeave(action: string): Promise<boolean> {
+async function confirmLeave(kind: keyof typeof LEAVE): Promise<boolean> {
+  const l = LEAVE[kind];
   if (screenDirty) {
-    const ok = await confirmSheet({ title: '保存していない変更があります', text: `このまま${action}すると、入れた内容は失われます。`, ok: `保存せずに${action}する`, cancel: '入力に戻る', danger: true });
+    const ok = await confirmSheet({ title: '保存していない変更があります', text: `このまま${l.when}、入れた内容は失われます。`, ok: `保存せずに${l.go}`, cancel: '入力に戻る', danger: true });
     if (ok) screenDirty = false;
     return ok;
   }
@@ -448,7 +457,7 @@ async function confirmLeave(action: string): Promise<boolean> {
   if (!s || !dirty(s)) return true;
   if (s.draft === 'pending') await new Promise((r) => setTimeout(r, 150));
   if (s.draft === 'kept') return true;
-  return window.confirm(`保存していない変更が、この端末に控えられていません。${action}すると失われることがあります。${action}しますか？`);
+  return window.confirm(`保存していない変更が、この端末に控えられていません。${l.when}、失われることがあります。${l.ask}？`);
 }
 
 /* ── ホーム（ログイン中） ──
@@ -988,14 +997,14 @@ function screenSource(svc: ScreenSvc): { scope: Scope; client: typeof laruScreen
  * given：保存・実行のあとにサーバーが返した記述（読み直さずに、それを出す）。
  * root：タブの最初の画面として出す（戻るを出さない。HP のサイトのホーム）。onFail：読めなかったときの代わりの画面
  */
-async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, string>, back: Back, o: { quiet?: boolean; message?: string | null; given?: Screen; title?: string; root?: boolean; onFail?: (f: DataFail) => unknown } = {}) {
+async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, string>, back: Back, o: { quiet?: boolean; message?: string | null; given?: Screen; keep?: Drafts; title?: string; root?: boolean; onFail?: (f: DataFail) => unknown } = {}) {
   const t = begin();
   site = null;
   let changed = false;                           // 何かを変えたら、戻るときに前の画面を読み直す
   const goBack: Back = (c = false) => back(changed || c);
-  const reload = (quiet: boolean, p: Record<string, string> = params, message: string | null = null) => laruScreen(svc, name, p, goBack, { quiet, message, title: o.title, root: o.root, onFail: o.onFail });
+  const reload = (quiet: boolean, p: Record<string, string> = params, message: string | null = null, keep?: Drafts) => laruScreen(svc, name, p, goBack, { quiet, message, keep, title: o.title, root: o.root, onFail: o.onFail });
   const frame = (title: string, ...body: Body) => page({ title, eyebrow: svcLabel(svc), tab: svc === 'account' ? undefined : svc, svc: svc === 'account' ? 'home' : svc,
-    back: o.root ? undefined : () => void (async () => { if (await confirmLeave('戻る')) goBack(); })(), refresh: () => reload(true), keep: o.quiet }, ...body);
+    back: o.root ? undefined : () => void (async () => { if (await confirmLeave('back')) goBack(); })(), refresh: () => reload(true), keep: o.quiet }, ...body);
   const failed = (f: DataFail) => {
     if (o.onFail && !f.relogin) return void o.onFail(f);
     detailFail(f, (...body) => frame(o.title ?? '読み込めませんでした', ...body), () => void reload(false));
@@ -1016,21 +1025,22 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
     upload: src.upload,
     run: (call, json) => src.client.run(src.scope, call, json),
     more: (listId, before) => src.client.screen(src.scope, name, { ...params, list: listId, before }),
-    reload: (extra, message) => {
+    reload: (extra, message, keep) => {
       const p = { ...params };
       for (const [k, v] of Object.entries(extra ?? {})) { if (v === null) delete p[k]; else p[k] = v; }
-      void reload(true, p, message ?? null);
+      void reload(true, p, message ?? null, keep);
     },
-    replace: (next, message) => void laruScreen(svc, name, params, goBack, { quiet: true, message, given: next, title: o.title, root: o.root, onFail: o.onFail }),
+    replace: (next, message, keep) => void laruScreen(svc, name, params, goBack, { quiet: true, message, given: next, keep, title: o.title, root: o.root, onFail: o.onFail }),
+    leave: (kind) => confirmLeave(kind),
     back: (c, m) => { if (m) toast(m); if (o.root) void reload(true); else goBack(c); },
     // 同じ画面への行き先（カレンダーの日・サイトの切り替え・作ったものの編集へ）は、その場で読み直す。別の画面へは、重ねて開く
     open: (ref, m) => {
-      if (ref.kind === 'screen' && ref.screen === name) return host.reload(ref.params, m);
+      if (ref.kind === 'screen' && ref.screen === name) return void (async () => { if ((await confirmLeave('switch')) && live(t)) host.reload(ref.params, m); })();
       if (m) toast(m);
       openRef(t, svc, ref, () => reload(true));
     },
   };
-  frame(r.value.title, ...renderScreen(r.value, host));
+  frame(r.value.title, ...renderScreen(r.value, host, null, o.keep));
   if (o.message) toast(o.message);   // 保存しました、など。画面の上には足さない（読んでいる位置が動くため）
 }
 
@@ -1045,7 +1055,7 @@ function openRef(t: Ticket, svc: ScreenSvc, ref: Ref, reloadSelf: () => unknown)
   if (ref.kind === 'native' && ref.target === 'hp.preview') return void previewSaved(ref.id);
   void (async () => {
     const wasDirty = screenDirty;                // 保存せずに進むと決めた入力は、戻ったときに残さない（読み直す）
-    if (!(await confirmLeave('移動'))) return;
+    if (!(await confirmLeave('move'))) return;
     // HP：サイトのホームへ（別のサイトへ切り替える・サイトを消したあと）。タブの最初の画面として開き直す
     if (svc === 'hp' && ref.kind === 'screen' && ref.screen === 'hp.home') { hpSite = ref.params.site ?? null; return void sitesScreen(); }
     if (ref.kind === 'native' && ref.target === 'hp.editor') { hpSite = ref.id; return void openSite(ref.id); }
@@ -1597,7 +1607,7 @@ async function openSite(id: string) {
 }
 
 function backButton() { return h('button', { type: 'button', class: 'secondary', 'data-testid': 'back', onClick: () => void leaveTo(sitesScreen) }, 'サイトのホームへ'); }
-async function leaveTo(next: () => unknown) { if (await confirmLeave('移動')) next(); }
+async function leaveTo(next: () => unknown) { if (await confirmLeave('move')) next(); }
 
 /** 今の編集を端末に控える。書けたか（kept／failed）を画面に出す。書けなくてもメモリには残す */
 async function keepDraft(s: SiteState): Promise<boolean> {
@@ -2080,7 +2090,7 @@ async function laruAccountScreen(t: Ticket) {
   const current = companies.find((c) => c.current);
   const companyNote = h('p', { class: 'note info', 'data-testid': 'company-note', hidden: true });
   const switchTo = async (cid: string) => {
-    if (!(await confirmLeave('会社の切り替え'))) return;
+    if (!(await confirmLeave('company'))) return;
     try {
       await laruAuth.switchCompany(cid);
       site = null;                           // 前の会社の画面・控えを、次の会社で出さない

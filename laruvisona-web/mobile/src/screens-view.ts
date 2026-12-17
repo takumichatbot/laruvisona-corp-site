@@ -10,7 +10,7 @@ import { h, icon } from './ui';
 import { renderArticleBody } from './article-view';
 import { closeAllSheets, confirmSheet, openSheet } from './sheet';
 import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type Upload } from './screens-form';
-import { bodyOf, initialValues, isDirty, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
+import { applyDraft, bodyOf, initialValues, isDirty, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
 import type { DataResult } from './laru-data';
 
 export type ScreenHost = {
@@ -18,12 +18,14 @@ export type ScreenHost = {
   open(ref: Ref, message?: string | null): void;
   /** 口を呼ぶ（保存・実行） */
   run(call: { method: Method; path: string }, json: Record<string, unknown>): Promise<RunResult>;
-  /** この画面を読み直す。params：足す・消す値（さがす・しぼり込み・月。null は消す） */
-  reload(params?: Record<string, string | null>, message?: string | null): void;
+  /** この画面を読み直す。params：足す・消す値（さがす・しぼり込み・月。null は消す）。keep：出し直した画面へ戻す、保存していない入力 */
+  reload(params?: Record<string, string | null>, message?: string | null, keep?: Drafts): void;
   /** 一覧の続き（その一覧の名前と、続きの印） */
   more(listId: string, before: string): Promise<DataResult<Screen>>;
-  /** 保存・実行のあとの画面に入れ替える */
-  replace(screen: Screen, message: string | null): void;
+  /** 保存・実行のあとの画面に入れ替える。keep：出し直した画面へ戻す、保存していない入力 */
+  replace(screen: Screen, message: string | null, keep?: Drafts): void;
+  /** 保存していない入力があるとき、捨ててよいか確かめる（switch：表示の切り替え・back：前の画面へ戻る）。無ければ、そのまま true */
+  leave(kind: 'switch' | 'back'): Promise<boolean>;
   /** 前の画面へ戻る（changed：何かを変えた。message：戻る前の操作の知らせ） */
   back(changed: boolean, message?: string | null): void;
   /** この画面が、まだ出ているか（遅れて返った答えを使わない） */
@@ -39,6 +41,34 @@ export type ScreenHost = {
   params: Record<string, string>;
 };
 
+/*
+  同じ画面を、その場で出し直すとき（1 つのまとまりを保存したあと・行の操作のあと）：
+  ほかのまとまりの、まだ保存していない入力を持ち越す（受付設定のように、1 画面に保存のボタンがいくつもある画面で、入力を消さない）。
+  持ち越すのは、同じ名前の画面の、同じ id のまとまりへだけ。行き先を変えるとき（さがす・しぼり込み・月・別の画面）は、持ち越さずに確かめる
+*/
+export type Drafts = { screen: string; forms: Map<string, Values> };
+type LiveForm = { id: string; values: Values; dirty: () => boolean };
+type Ctx = { forms: Array<() => boolean>; live: LiveForm[]; drafts: Map<string, Values> | null };
+const shown = new WeakMap<ScreenHost, { screen: string; forms: LiveForm[] }>();
+/** saved：いま保存したまとまりの値（持ち越さない） */
+function draftsOf(host: ScreenHost, saved: Values | null): Drafts | undefined {
+  const now = shown.get(host);
+  if (!now) return undefined;
+  const forms = new Map<string, Values>();
+  for (const f of now.forms) {
+    if (f.values === saved || !f.dirty()) continue;
+    if (now.forms.filter((x) => x.id === f.id).length > 1) continue;      // 同じ id が 2 つあるまとまりは、取り違えるので持ち越さない
+    forms.set(f.id, f.values);
+  }
+  return forms.size ? { screen: now.screen, forms } : undefined;
+}
+/** さがす・しぼり込み・月の切り替え：画面を読み直すので、保存していない入力があれば先に確かめる。切り替えたら true */
+async function switchTo(host: ScreenHost, params: Record<string, string | null>): Promise<boolean> {
+  if (!(await host.leave('switch')) || !host.live()) return false;
+  host.reload(params);
+  return true;
+}
+
 /** 画面を替えるときに止めるもの（小さな画面・鳴っている音） */
 export function leaveScreens() { closeAllSheets(); stopAudio(); }
 
@@ -50,15 +80,28 @@ const titled = (title: string | null, cls: string, ...body: Array<Node | null | 
 function withParams(ref: Ref, extra: Record<string, string>): Ref {
   return ref.kind === 'screen' ? { ...ref, params: { ...ref.params, ...extra } } : ref;
 }
-/** 口を呼んだあと：知らせ・行き先・画面の入れ替え */
-function after(host: ScreenHost, a: Pick<Action, 'then'>, r: Extract<RunResult, { ok: true }>, fallback: string) {
+/** 口を呼んだあと：知らせ・行き先・画面の入れ替え。saved：いま保存したまとまりの値 */
+function after(host: ScreenHost, a: Pick<Action, 'then'>, r: Extract<RunResult, { ok: true }>, fallback: string, saved: Values | null = null) {
   host.changed();
-  host.dirty(false);
+  const keep = draftsOf(host, saved);            // ほかのまとまりの、まだ保存していない入力
+  host.dirty(!!keep);
   const message = r.value.message ?? fallback;
+  const next = r.value.screen;
   if (r.value.open) return host.open(r.value.open, message);
-  if (r.value.back || a.then === 'back') return host.back(true, message);
-  if (r.value.screen) return host.replace(r.value.screen, message);
-  host.reload(undefined, message);
+  if (r.value.back || a.then === 'back') {
+    if (!keep) return host.back(true, message);
+    // 戻る前に、ほかのまとまりの入力を捨ててよいか確かめる。やめたら、この画面に残る
+    // （返ってきた記述が、戻った先の一覧のものなら使わずに、この画面を読み直す）
+    return void host.leave('back').then((ok) => {
+      if (!host.live()) return;
+      if (ok) host.back(true, message);
+      else if (next && next.screen === shown.get(host)?.screen) host.replace(next, message, keep);
+      else host.reload(undefined, message, keep);
+    });
+  }
+  // 返ってきた記述があれば、それに入れ替える（別の名前の画面のこともある：発行したカードの QR など）。無ければ、読み直す
+  if (next) return host.replace(next, message, keep);
+  host.reload(undefined, message, keep);
 }
 
 /** 押したときに聞く項目があるもの：小さな画面で聞いて、そのまま送る（だめな所は、その場で出す） */
@@ -135,14 +178,19 @@ function notify(text: string, kind: 'info' | 'warn' = 'info') {
 }
 
 /* ── 入力のまとまり ── */
-function formBlock(b: BlockOf<'form'>, host: ScreenHost, forms: Array<() => boolean>, n: number): HTMLElement {
+function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): HTMLElement {
   const values = initialValues(b.fields);
+  // 出し直す前の、まだ保存していない入力を戻す（同じ画面の、ほかのまとまりを保存したあとなど）
+  const draft = b.submit ? ctx.drafts?.get(b.id) : undefined;
+  if (draft) applyDraft(b.fields, values, draft);
   const status = h('p', { class: 'note warn', role: 'alert', hidden: true, 'data-testid': 'form-status' });
-  const unsaved = h('p', { class: 'hint unsaved', hidden: true, 'data-testid': 'form-unsaved', text: b.unsaved ?? '保存していない変更があります。' });
   const dirty = () => isDirty(b.fields, values);
+  const unsaved = h('p', { class: 'hint unsaved', hidden: !(draft && dirty()) || undefined, 'data-testid': 'form-unsaved', text: b.unsaved ?? '保存していない変更があります。' });
+  const forms = ctx.forms;
   const ui: FormUi = { errorEls: new Map(), uid: `f${n}`, upload: host.upload,
     changed: (path) => { clearError(ui, path); unsaved.hidden = !dirty() || !b.submit; host.dirty(forms.some((f) => f())); } };
   forms.push(() => !!b.submit && dirty());
+  if (b.submit) ctx.live.push({ id: b.id, values, dirty });
   const built = buildFields(b.fields, values, '', ui);
   const submit = b.submit;
   const save = submit ? h('button', { type: 'submit', class: 'primary', 'data-testid': 'form-submit' }, submit.label) : null;
@@ -167,7 +215,7 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, forms: Array<() => bool
     const r = await host.run(submit, { values: bodyOf(b.fields, values) });
     if (!host.live()) return;
     save.removeAttribute('disabled');
-    if (r.ok) return after(host, { then: 'reload' }, r, '保存しました。');
+    if (r.ok) return after(host, { then: 'reload' }, r, '保存しました。', values);
     if (r.relogin) return host.relogin();
     const shown = r.fields ? showErrors(ui, r.fields) : { first: null, rest: [] as string[] };
     status.textContent = [r.message, ...shown.rest].filter(Boolean).join(' '); status.hidden = false;
@@ -232,24 +280,33 @@ function listBlock(b: BlockOf<'list'>, host: ScreenHost): HTMLElement {
   const search = b.search;
   const searchForm = search ? (() => {
     const input = h('input', { type: 'search', enterkeyhint: 'search', value: host.params[search.key] ?? search.value, placeholder: search.placeholder ?? 'さがす', 'aria-label': search.placeholder ?? 'さがす', 'data-testid': 'list-search' });
-    return h('form', { class: 'search-row', role: 'search', onSubmit: (ev: Event) => { ev.preventDefault(); host.reload({ [search.key]: input.value.trim() || null }); } },
+    return h('form', { class: 'search-row', role: 'search', onSubmit: (ev: Event) => { ev.preventDefault(); void switchTo(host, { [search.key]: input.value.trim() || null }); } },
       input, h('button', { type: 'submit', class: 'secondary', 'data-testid': 'list-search-go' }, 'さがす'));
   })() : null;
   const filters = b.filters.map((f) => {
     const current = host.params[f.key] ?? f.value;
-    if (f.options.length <= 4) {
-      return h('div', { class: `segmented${f.options.length === 2 ? ' two' : f.options.length === 4 ? ' four' : ''}`, role: 'group', 'aria-label': f.label ?? 'しぼり込み' },
-        ...f.options.map((o) => h('button', { type: 'button', class: 'seg', 'aria-pressed': o.value === current ? 'true' : 'false', 'data-testid': `filter-${o.value}`,
+    // 件数：しぼり込みの値と同じ鍵（空の値＝「すべて」は all）で届いていれば、名前の横に出す
+    const numOf = (value: string): number | null => { const n = b.counts[value || 'all']; return typeof n === 'number' ? n : null; };
+    const counted = f.options.filter((o) => numOf(o.value) !== null).length >= 2;
+    if (f.options.length <= 6) {
+      // 同じ幅に並べて収まるとき（短い名前が 2〜4 個）は、切り替えの形。収まらないときは、横に流せる札の並び（名前を途中で折らない）
+      const longest = Math.max(...f.options.map((o) => Array.from(o.label).length + (counted ? 2 : 0)));
+      const even = f.options.length >= 2 && f.options.length <= 4 && longest <= [0, 0, 9, 6, 4][f.options.length];
+      return h('div', { class: even ? `segmented${f.options.length === 2 ? ' two' : f.options.length === 4 ? ' four' : ''}` : 'filter-chips', role: 'group', 'aria-label': f.label ?? 'しぼり込み', 'data-testid': 'list-filters' },
+        ...f.options.map((o) => h('button', { type: 'button', class: even ? 'seg' : 'chip', 'aria-pressed': o.value === current ? 'true' : 'false', 'data-testid': `filter-${o.value}`,
           onClick: (ev: Event) => {
             if (o.value === current) return;
             const el = ev.currentTarget as HTMLElement;
-            el.parentElement?.querySelectorAll('.seg').forEach((x) => x.setAttribute('aria-pressed', x === el ? 'true' : 'false'));
-            list.classList.add('dim');
-            host.reload({ [f.key]: o.value });
-          } }, o.label)));
+            // 空の値（「すべて」）は、しぼり込みを外す
+            void switchTo(host, { [f.key]: o.value || null }).then((ok) => {
+              if (!ok) return;
+              el.parentElement?.querySelectorAll('[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', x === el ? 'true' : 'false'));
+              list.classList.add('dim');
+            });
+          } }, o.label, counted && numOf(o.value) !== null ? h('span', { class: 'n', text: String(numOf(o.value)) }) : null)));
     }
     const sel = h('select', { 'aria-label': f.label ?? 'しぼり込み', 'data-testid': 'list-filter' }, ...f.options.map((o) => h('option', { value: o.value, selected: o.value === current || undefined }, o.label)));
-    sel.addEventListener('change', () => { list.classList.add('dim'); host.reload({ [f.key]: sel.value }); });
+    sel.addEventListener('change', () => { void switchTo(host, { [f.key]: sel.value || null }).then((ok) => { if (ok) list.classList.add('dim'); else sel.value = current; }); });
     return sel;
   });
 
@@ -322,9 +379,9 @@ function calendarBlock(b: BlockOf<'calendar'>, host: ScreenHost): HTMLElement {
   return titled(b.title, 'cal-block',
     h('div', { class: 'card cal', 'data-testid': 'calendar' },
       h('div', { class: 'cal-head' },
-        h('button', { type: 'button', class: 'cal-nav', 'aria-label': '前の月', 'data-testid': 'cal-prev', onClick: () => host.reload({ month: shift(-1), date: null }) }, icon('back', 20)),
+        h('button', { type: 'button', class: 'cal-nav', 'aria-label': '前の月', 'data-testid': 'cal-prev', onClick: () => void switchTo(host, { month: shift(-1), date: null }) }, icon('back', 20)),
         h('span', { class: 'cal-month', text: `${y}年${m}月` }),
-        h('button', { type: 'button', class: 'cal-nav', 'aria-label': '次の月', 'data-testid': 'cal-next', onClick: () => host.reload({ month: shift(1), date: null }) }, icon('chevron', 20))),
+        h('button', { type: 'button', class: 'cal-nav', 'aria-label': '次の月', 'data-testid': 'cal-next', onClick: () => void switchTo(host, { month: shift(1), date: null }) }, icon('chevron', 20))),
       h('div', { class: 'cal-week', 'aria-hidden': 'true' }, ...'日月火水木金土'.split('').map((w) => h('span', { text: w }))),
       h('div', { class: 'cal-grid' }, ...cells)));
 }
@@ -557,7 +614,7 @@ function qrBlock(b: BlockOf<'qr'>): HTMLElement {
   return titled(b.title, 'qr-block', box);
 }
 
-function blockEl(b: Block, host: ScreenHost, forms: Array<() => boolean>, n: number): HTMLElement | null {
+function blockEl(b: Block, host: ScreenHost, ctx: Ctx, n: number): HTMLElement | null {
   switch (b.type) {
     case 'note': {
       const el = h('div', { class: `note ${b.tone === 'warn' ? 'warn' : b.tone === 'ok' ? 'ok' : 'info'}`, role: 'note', 'data-testid': 'screen-note' },
@@ -582,7 +639,7 @@ function blockEl(b: Block, host: ScreenHost, forms: Array<() => boolean>, n: num
           return [h('dt', { text: r.label }), h('dd', {}, value)];
         })));
     case 'form':
-      return formBlock(b, host, forms, n);
+      return formBlock(b, host, ctx, n);
     case 'list':
       return listBlock(b, host);
     case 'text':
@@ -624,8 +681,9 @@ function blockEl(b: Block, host: ScreenHost, forms: Array<() => boolean>, n: num
           onClick: (ev: Event) => {
             if (o.value === current) return;
             const el = ev.currentTarget as HTMLElement;
-            el.parentElement?.querySelectorAll('.seg').forEach((x) => x.setAttribute('aria-pressed', x === el ? 'true' : 'false'));
-            host.reload({ [b.key]: o.value });
+            void switchTo(host, { [b.key]: o.value }).then((ok) => {
+              if (ok) el.parentElement?.querySelectorAll('.seg').forEach((x) => x.setAttribute('aria-pressed', x === el ? 'true' : 'false'));
+            });
           } }, o.label)));
     }
     case 'qr':
@@ -641,16 +699,18 @@ function blockEl(b: Block, host: ScreenHost, forms: Array<() => boolean>, n: num
   }
 }
 
-/** 画面の本文を組み立てる。message：いちばん上に出す知らせ（保存しました、など） */
-export function renderScreen(sc: Screen, host: ScreenHost, message: string | null = null): Node[] {
-  const forms: Array<() => boolean> = [];
+/** 画面の本文を組み立てる。message：いちばん上に出す知らせ（保存しました、など）。keep：出し直す前の、保存していない入力 */
+export function renderScreen(sc: Screen, host: ScreenHost, message: string | null = null, keep?: Drafts): Node[] {
+  const ctx: Ctx = { forms: [], live: [], drafts: keep && keep.screen === sc.screen ? keep.forms : null };
+  shown.set(host, { screen: sc.screen, forms: ctx.live });
   host.dirty(false);
   const out: Node[] = [h('p', { class: 'note info', role: 'status', 'data-testid': 'screen-notice', hidden: !message || undefined, text: message ?? '' })];
   if (sc.sub) out.push(h('p', { class: 'lead', 'data-testid': 'screen-sub', text: sc.sub }));
   if (sc.sample) out.push(h('p', { class: 'sample-line', 'data-testid': 'sample-line' }, h('span', { class: 'tag', 'data-testid': 'sample-tag', text: '見本' }), '見本を表示しています（実在しない名前・番号です）。'));
   if (sc.actions.length) out.push(h('div', { class: 'screen-actions', 'data-testid': 'screen-actions' }, ...actionRows(sc.actions, host)));
-  sc.blocks.forEach((b, i) => { const el = blockEl(b, host, forms, i); if (el) out.push(el); });
+  sc.blocks.forEach((b, i) => { const el = blockEl(b, host, ctx, i); if (el) out.push(el); });
   if (!sc.blocks.length) out.push(h('p', { class: 'empty-line', text: 'この画面には、まだ何もありません。' }));
+  if (ctx.forms.some((f) => f())) host.dirty(true);     // 持ち越した入力がある
   return out;
 }
 

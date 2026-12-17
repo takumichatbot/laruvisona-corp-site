@@ -1,5 +1,6 @@
 import { bearerToken, currentAccount, refreshFor, usesLaru } from './auth';
 import { CONFIG } from './config';
+import { SCREENS_CLIENT } from './laru-screens';
 
 /*
   LARU アカウント：書き込みのたびに「画面を描いたときの会社」を X-LARU-CID で送る（larubot.tokyo 側の 6 回目の返事の 2-6）。
@@ -22,7 +23,7 @@ export async function api(path: string, init: RequestInit = {}, retried = false)
   headers.set('Authorization', `Bearer ${token}`);
   // screens：このアプリが分かる「画面の記述」の版（2＝送る前の確かめ・終わったら戻る・入力を変えたときの文・ヒートマップ）。
   // HP のサーバーは、古い版のアプリには、確かめなしで動いてしまう操作を出さない
-  headers.set('X-LARUHP-Client', 'app; screens=2');
+  headers.set('X-LARUHP-Client', SCREENS_CLIENT);
   const method = (init.method || 'GET').toUpperCase();
   if (usesLaru() && method !== 'GET' && method !== 'HEAD' && renderedCompany) headers.set('X-LARU-CID', renderedCompany);
   let res: Response;
