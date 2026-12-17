@@ -255,9 +255,12 @@ function listBlock(b: BlockOf<'list'>, host: ScreenHost): HTMLElement {
     const side = [row.meta ? h('span', { class: 'row-meta', text: row.meta }) : null, row.badge && !under ? badgeOf(row.badge) : null];
     const check = h('span', { class: 'row-check', 'aria-hidden': 'true' });
     const openable = !!row.open || !!row.press;
-    const body = h(openable || b.bulk.length ? 'button' : 'div', { ...(openable || b.bulk.length ? { type: 'button' } : {}), class: `item row-open two${row.unread ? ' unread' : ''}`, 'data-testid': 'screen-row', 'data-id': row.id },
+    // 開く先が無く、行の操作（…）だけがある行：行を押しても、同じ操作の一覧を出す（押しても何も起きない行を作らない）
+    const menuOnly = !openable && row.actions.length > 0;
+    const pressable = openable || menuOnly || b.bulk.length > 0;
+    const body = h(pressable ? 'button' : 'div', { ...(pressable ? { type: 'button' } : {}), class: `item row-open two${row.unread ? ' unread' : ''}`, 'data-testid': 'screen-row', 'data-id': row.id },
       b.bulk.length ? check : null, main, ...side, openable ? icon('chevron', 18) : null);
-    if (openable || b.bulk.length) {
+    if (pressable) {
       body.addEventListener('click', () => {
         if (selecting) {
           if (selected.has(row.id)) selected.delete(row.id); else selected.add(row.id);
@@ -267,6 +270,7 @@ function listBlock(b: BlockOf<'list'>, host: ScreenHost): HTMLElement {
         }
         if (row.open) host.open(row.open);
         else if (row.press) void press(row.press, host);
+        else if (menuOnly) rowActions(row, host);
       });
     }
     const more = row.actions.length ? h('button', { type: 'button', class: 'row-more', 'aria-label': `${row.title} のメニュー`, 'data-testid': 'row-more', onClick: () => rowActions(row, host) },

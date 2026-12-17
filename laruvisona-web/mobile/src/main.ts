@@ -411,8 +411,45 @@ async function afterLogin() {
   if (next && next.kind === 'contacts') return hpContacts(next.siteId);
   if (next && next.kind === 'hpScreen') return hpScreenFromNotice(next.screen, next.siteId);
   if (next && next.kind === 'site') return openSite(next.siteId);
-  if (next && next.kind === 'tab') return go(next.tab);
+  if (next && next.kind === 'tab' && !next.cid) return go(next.tab);
+  if (next && (next.kind === 'tab' || next.kind === 'laru' || next.kind === 'laruScreen')) return laruNotice(next);
   return homeScreen();
+}
+
+/**
+ * 会社を切り替えたあと：前の会社の画面・控え・契約・サイトを、次の会社で出さない。
+ * 通知の端末の結び付きを送り直して、HP のサーバーに「この端末で、この会社も使っている」を控えてもらう
+ * （larubot の知らせは会社ごとに届き、その会社を使った端末へ出す。90 の 18）
+ */
+function afterCompanySwitch() {
+  site = null;
+  forgetPlans(); hpSite = null;
+  if (account) void pushAfterLogin(account.id);
+}
+
+/**
+ * larubot の知らせ（受付・会話・記事・予約表・タブ）を開く。知らせの会社が、いまの会社と違えば、先に切り替える
+ * （切り替えられない＝もう所属していない、などのときは、ホームにわけを出す）。戻ると、そのタブの一覧へ
+ */
+async function laruNotice(r: Extract<AppRoute, { kind: 'tab' | 'laru' | 'laruScreen' }>) {
+  if (!usesLaru()) return r.kind === 'tab' ? go(r.tab) : homeScreen();
+  if (r.kind !== 'tab' && !(await confirmLeave('move'))) return;   // 入力の途中なら、知らせを開く前に確かめる
+  if (r.cid && laruAuth.companyNow() !== r.cid) {
+    try {
+      await laruAuth.switchCompany(r.cid);
+      afterCompanySwitch();
+    } catch {
+      await homeScreen();
+      return toast('知らせの会社を開けませんでした（その会社に所属していないか、通信できませんでした）。');
+    }
+  }
+  if (r.kind === 'tab') return go(r.tab);
+  const tab: TabId = r.kind === 'laruScreen' ? 'call' : r.target === 'call.reception' ? 'call' : r.target === 'chat.conversation' ? 'chat' : 'seo';
+  const back: Back = () => void go(tab);
+  if (r.kind === 'laruScreen') return laruScreen('call', r.screen, {}, back, { title: '予約表' });
+  if (r.target === 'call.reception') return receptionScreen(r.id, back);
+  if (r.target === 'chat.conversation') return conversationScreen(r.id, back);
+  return articleScreen(r.id, back);
 }
 
 let loggingOut = false;
@@ -1379,7 +1416,7 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
         ? talk(d.messages.map((m) => ({ side: m.who === 'visitor' ? 'them' as const : 'us' as const, who: m.who === 'visitor' ? 'お客さま' : m.who === 'ai' ? 'AI' : m.by ? `担当者（${m.by}）` : '担当者', text: m.text, at: m.at, image: m.image })))
         : h('p', { class: 'empty-line', text: 'この会話には、まだ発言がありません。' }),
       reply,
-      !d.canReply && d.open ? note('担当者の対応を待っている会話です。返信は、larubot.tokyo の管理画面から行えます。', 'info', 'chat-reply-note') : null);
+      !d.canReply && d.open ? note('担当者の対応を待っている会話です。この会話には、いまは返信できません（閲覧だけの方・ほかの方が担当中のとき）。', 'info', 'chat-reply-note') : null);
     if (sent) window.scrollTo(0, document.documentElement.scrollHeight);
   };
   render(r.value);
@@ -1440,12 +1477,12 @@ async function seoScreen(o: { status?: ArticleFilter; quiet?: boolean } = {}) {
     serviceFooter('seo', cid, services, before, menu));
 }
 
-async function articleScreen(id: string, back: Back) {
+async function articleScreen(id: string, back: Back, o: { changed?: boolean; message?: string } = {}) {
   const t = begin();
   site = null;
-  let changed = false;                           // 公開したら、戻るときに一覧を読み直す
+  let changed = o.changed === true;             // 公開・直す・消すをしたら、戻るときに一覧を読み直す
   const frame = (...body: Body) => page({ title: '記事', eyebrow: 'SEO', tab: 'seo', back: () => back(changed) }, ...body);
-  const again = () => void articleScreen(id, back);
+  const again = () => void articleScreen(id, back, { changed });
   frame(note('読み込んでいます…'));
   const cid = laruAuth.companyNow();
   if (!cid) return detailFail(NO_COMPANY, frame, again);
@@ -1454,18 +1491,40 @@ async function articleScreen(id: string, back: Back) {
   if (!r.ok) return detailFail(r, frame, again);
   const render = (d: ArticleDetail, message = '') => {
     const status = h('p', { class: 'note info', role: 'status', 'data-testid': 'article-note', text: message, hidden: !message || undefined });
+    const fail = (res: DataFail, btn: HTMLButtonElement) => {
+      if (res.relogin) return loginScreen(SESSION_OVER);
+      btn.disabled = false;
+      status.className = 'note warn'; status.textContent = res.message; status.hidden = false;
+    };
     const publishButton = d.canPublish && d.status !== 'published' ? h('button', { type: 'button', class: 'primary', 'data-testid': 'article-publish',
       onClick: async (ev: Event) => {
-        if (!window.confirm('この記事を公開します。よろしいですか？')) return;
         const btn = ev.currentTarget as HTMLButtonElement;
+        if (!(await confirmSheet({ title: 'この記事を公開しますか？', text: d.sample ? '見本の記事です。公開済みの印が付くだけで、本物の公開はしません。' : '公開すると、サイトの記事として読めるようになります。', ok: '公開する' }))) return;
+        if (!live(t)) return;
         btn.disabled = true;
         const res = await laruData.publish(cid, d.id);
         if (!live(t)) return;
         if (res.ok) { changed = true; return render(res.value, '公開しました。'); }
-        if (res.relogin) return loginScreen(SESSION_OVER);
-        btn.disabled = false;
-        status.className = 'note warn'; status.textContent = res.message; status.hidden = false;
+        fail(res, btn);
       } }, 'この記事を公開する') : null;
+    // 直す：本文・タイトル・説明・キーワード（larubot の 28 回目の 3 章。公開の状態と URL は変わらない）
+    const editButton = d.canEdit ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-edit',
+      onClick: () => void articleEditScreen(cid, d, (saved) => {
+        if (saved) { changed = true; void articleScreen(id, back, { changed: true, message: '記事を直しました。' }); }
+        else render(d);
+      }) }, '記事を直す') : null;
+    // 消す：戻せない。確かめてから
+    const deleteButton = d.canDelete ? h('button', { type: 'button', class: 'link danger', 'data-testid': 'article-delete',
+      onClick: async (ev: Event) => {
+        const btn = ev.currentTarget as HTMLButtonElement;
+        if (!(await confirmSheet({ title: 'この記事を消しますか？', text: d.status === 'published' ? '公開中の記事です。消した記事は戻せません。' : '消した記事は戻せません。', ok: '消す', danger: true }))) return;
+        if (!live(t)) return;
+        btn.disabled = true;
+        const res = await laruData.deleteArticle(cid, d.id);
+        if (!live(t)) return;
+        if (res.ok) { toast('記事を消しました。'); return back(true); }
+        fail(res, btn);
+      } }, 'この記事を消す') : null;
     frame(
       h('div', { class: 'detail-head', 'data-testid': 'article' },
         h('div', { class: 'detail-pills' }, articlePill(d), d.sample ? sampleTag() : null),
@@ -1473,12 +1532,63 @@ async function articleScreen(id: string, back: Back) {
         h('p', { class: 'detail-meta', text: [d.keyword ? `キーワード：${d.keyword}` : '', articleWhen(d)].filter(Boolean).join('・') })),
       status,
       d.description ? h('p', { class: 'lead', 'data-testid': 'article-description', text: d.description }) : null,
-      d.url || publishButton ? h('div', { class: 'detail-actions' },
-        d.url ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-open', onClick: () => void openPage(d.url!) }, '公開ページを開く') : null,
-        publishButton) : null,
-      d.bodyHtml ? h('section', { class: 'card', 'aria-label': '本文' }, renderArticleBody(d.bodyHtml)) : h('p', { class: 'empty-line', text: '本文は、まだありません。' }));
+      d.url || publishButton || editButton ? h('div', { class: 'detail-actions' },
+        publishButton,
+        editButton,
+        d.url ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-open', onClick: () => void openPage(d.url!) }, '公開ページを開く') : null) : null,
+      d.bodyHtml ? h('section', { class: 'card', 'aria-label': '本文' }, renderArticleBody(d.bodyHtml)) : h('p', { class: 'empty-line', text: '本文は、まだありません。' }),
+      deleteButton ? h('div', { class: 'danger-zone' }, deleteButton) : null);
   };
-  render(r.value);
+  render(r.value, o.message ?? '');
+}
+
+/**
+ * 記事を直す画面（タイトル・対策キーワード・説明・本文）。入力の形は、画面の記述のフォームと同じもの（本文は飾りの付く欄）を使う。
+ * 保存は larubot の記事の口（PUT /seo/articles/{id}）。入力がだめなときは、その項目の下に文を出す（fields）。
+ * done(true)：直した（記事の画面を読み直す）・done(false)：直さずに戻った
+ */
+const ARTICLE_EDIT_PATH = '/app/native/seo-article';
+function articleEditScreen(cid: string, d: ArticleDetail, done: (saved: boolean) => void) {
+  const t = begin();
+  site = null;
+  const base = { help: null, readonly: false, showIf: null } as const;
+  const form: Screen = {
+    screen: 'seo.article.edit', title: '記事を直す', sub: d.title, sample: d.sample, actions: [],
+    blocks: [{
+      type: 'form', title: null, id: 'article', help: d.status === 'published' ? '公開中の記事です。保存すると、公開ページにもそのまま出ます（公開の状態と URL は変わりません）。' : null,
+      unsaved: null, submit: { label: '保存する', method: 'PUT', path: ARTICLE_EDIT_PATH, confirm: null },
+      fields: [
+        { ...base, type: 'text', key: 'title', label: 'タイトル', required: true, value: d.title, max: 200, placeholder: null, input: 'text' },
+        { ...base, type: 'text', key: 'keyword', label: '対策キーワード', required: true, value: d.keyword ?? '', max: 120, placeholder: null, input: 'text' },
+        { ...base, type: 'textarea', key: 'description', label: '説明（検索結果に出る文）', required: false, value: d.description, max: 300, placeholder: null, lines: false, maxLines: null, suggest: [] },
+        { ...base, type: 'richtext', key: 'body_html', label: '本文', required: true, value: d.bodyHtml, max: null },
+      ],
+    }],
+  };
+  const host: ScreenHost = {
+    params: {},
+    live: () => live(t),
+    relogin: () => loginScreen(SESSION_OVER),
+    dirty: (x) => { screenDirty = x; },
+    changed: () => undefined,
+    upload: async () => ({ ok: false, message: 'ここでは、ファイルを足せません。' }),
+    run: async (call, json) => {
+      if (call.path !== ARTICLE_EDIT_PATH) return { ok: false, reason: 'error', message: 'この操作は、ここではできません。' };
+      const v = (json.values && typeof json.values === 'object' ? json.values : {}) as Record<string, unknown>;
+      const pick = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : undefined);
+      const res = await laruData.updateArticle(cid, d.id, { title: pick('title'), keyword: pick('keyword'), description: pick('description'), body_html: pick('body_html') });
+      if (!res.ok) return res;
+      return { ok: true, value: { message: null, screen: null, open: null, back: true } };
+    },
+    more: async () => ({ ok: false, reason: 'error', message: '' }),
+    reload: () => undefined,
+    replace: () => undefined,
+    leave: (kind) => confirmLeave(kind),
+    back: (c) => { screenDirty = false; done(c); },
+    open: () => undefined,
+  };
+  page({ title: '記事を直す', eyebrow: 'SEO', tab: 'seo', back: () => void (async () => { if ((await confirmLeave('back')) && live(t)) { screenDirty = false; done(false); } })() },
+    ...renderScreen(form, host, null));
 }
 
 /* ── HP（LARU HP）：サイトと受付 ── */
@@ -1822,6 +1932,8 @@ async function save() {
     const sent = JSON.stringify({ blocks_json: { v: 2, pages: sentPages }, ...(s.version ? { expected_version: s.version } : {}) });
     const body = await api(`/api/sites/${encodeURIComponent(s.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: sent });
     await adoptSaved(s, rev, (body.content_version as string) ?? null, body.site as Record<string, unknown> | undefined);
+    // 押した手ごたえ：変更が無いときも「保存済み」の表示は変わらないため、少しのあいだ知らせを出す
+    if (isCurrentSite(s)) toast('保存しました。');
   } catch (e) {
     // 食い違い・通信断・期限切れのどれでも、画面の編集と端末の控えは残す。自動で送り直さない
     if (e instanceof ApiError && e.status === 409 && e.body.request_already_applied === true && await resolveReplay(s, sentPages, rev)) return;
@@ -2135,8 +2247,7 @@ async function laruAccountScreen(t: Ticket) {
     if (!(await confirmLeave('company'))) return;
     try {
       await laruAuth.switchCompany(cid);
-      site = null;                           // 前の会社の画面・控えを、次の会社で出さない
-      forgetPlans(); hpSite = null;          // 契約もサイトも会社ごと。次の会社の分を読み直す
+      afterCompanySwitch();
       void homeScreen();
     } catch (e) { companyNote.textContent = laruErrorText(e); companyNote.hidden = false; }
   };
@@ -2153,7 +2264,8 @@ async function laruAccountScreen(t: Ticket) {
     h('h2', { text: 'プランとお支払い' }),
     h('button', { type: 'button', class: 'primary', 'data-testid': 'open-plans', onClick: () => void plansScreen('hp') }, 'プランとお支払い（LARU HP・LARUbot・LARU SEO・LARU CALL）'),
     companyGroups.length ? h('h2', { text: '会社の設定' }) : null,
-    ...(companyGroups.length ? renderMenu(companyGroups, (item) => openMenuItem(t, 'account', item, () => accountScreen())) : []),
+    // まとまりが 1 つだけのとき（「会社」）は、その見出しを出さない（上の「会社の設定」と重なるため）
+    ...(companyGroups.length ? renderMenu(companyGroups.length === 1 ? [{ ...companyGroups[0], title: null }] : companyGroups, (item) => openMenuItem(t, 'account', item, () => accountScreen())) : []),
     companies.length > 1 ? h('h2', { text: '会社の切り替え' }) : null,
     companies.length > 1 ? h('div', { class: 'company-list', 'data-testid': 'company-list' },
       ...companies.map((c) => h('button', { type: 'button', class: c.current ? 'seg' : 'secondary', 'data-testid': `company-${c.cid}`, 'aria-pressed': c.current ? 'true' : 'false', disabled: c.current || undefined,

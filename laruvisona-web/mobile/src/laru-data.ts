@@ -14,14 +14,15 @@
 */
 import { LaruAuthError, type HttpResult } from './laru-auth-core';
 
-export type LaruRequest = (method: 'GET' | 'POST', path: string, json?: Record<string, unknown>) => Promise<HttpResult>;
+export type LaruRequest = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, json?: Record<string, unknown>) => Promise<HttpResult>;
 
 /**
  * unavailable＝口がまだ無い・denied＝この会社・この人は使えない（わけを出す）・error＝読めなかった（やり直せる）。
  * relogin＝この端末のログインが終わっている（ログインの画面へ戻す）
  */
 /** conflict：ほかの人の操作と重なった（409。返信：別の担当者が対応中）。画面は文を出して、読み直す */
-export type DataFail = { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string; relogin?: true; conflict?: true };
+/** fields：入力がだめだった項目ごとの文（400 の fields。記事を直すときなど） */
+export type DataFail = { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string; relogin?: true; conflict?: true; fields?: Record<string, string> };
 export type DataResult<T> = { ok: true; value: T } | DataFail;
 export type Listing<T> = { items: T[]; next: string | null; counts: Record<string, number>; sample: boolean };
 
@@ -55,12 +56,15 @@ export type Conversation = {
 export type ChatMessage = { who: 'visitor' | 'ai' | 'staff'; text: string; at: string | null; by: string | null; image: string | null };
 export type ConversationDetail = Conversation & { messages: ChatMessage[]; canReply: boolean; sample: boolean };
 export type ArticleStatus = 'draft' | 'scheduled' | 'published';
+/** 記事を直すときに送る項目（直すものだけ） */
+export type ArticlePatch = { title?: string; description?: string; keyword?: string; body_html?: string };
 export type Article = {
   id: string; title: string; status: ArticleStatus; keyword: string | null;
   /** larubot は、公開した時刻・公開の予定を持っていない（publishedAt・scheduledAt はいつも null）。日付は updatedAt か createdAt で出す */
   createdAt: string | null; updatedAt: string | null; publishedAt: string | null; scheduledAt: string | null; url: string | null;
 };
-export type ArticleDetail = Article & { description: string; bodyHtml: string; canPublish: boolean; sample: boolean };
+/** canEdit・canDelete：直す・消すボタンを出してよいか（larubot の 28 回目。管理者とメンバーで true。閲覧だけの人は false） */
+export type ArticleDetail = Article & { description: string; bodyHtml: string; canPublish: boolean; canEdit: boolean; canDelete: boolean; sample: boolean };
 
 /* ── 読み取り（形が違うものは捨てる） ── */
 type Obj = Record<string, unknown>;
@@ -197,6 +201,8 @@ export function parseArticleDetail(v: unknown): ArticleDetail | null {
     description: str(first(o, 'description', 'meta_description'), 600) ?? '',
     bodyHtml: typeof o.body_html === 'string' ? o.body_html.slice(0, 400_000) : '',
     canPublish: o.can_publish === true,
+    canEdit: o.can_edit === true,
+    canDelete: o.can_delete === true,
     sample: o.sample === true,
   };
 }
@@ -224,7 +230,7 @@ export function createLaruData(request: LaruRequest) {
   };
 
   /** missing：404 の扱い。一覧は「口がまだ無い」、中身は「その 1 件が無い」 */
-  async function call<T>(method: 'GET' | 'POST', path: string, json: Record<string, unknown> | undefined,
+  async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, json: Record<string, unknown> | undefined,
     pick: (d: Obj) => T | null, missing: 'unavailable' | 'gone'): Promise<DataResult<T>> {
     let r: HttpResult;
     try {
@@ -244,6 +250,13 @@ export function createLaruData(request: LaruRequest) {
         : { ok: false, reason: 'error', message: desc || '見つかりませんでした（消されたか、見られなくなっています）。' };
     }
     if (r.status === 403) return { ok: false, reason: 'denied', message: desc || 'この会社では、いまこの画面を使えません。' };
+    // 入力がだめ（400）：項目ごとの文（fields）があれば、その項目の下に出せるように渡す
+    if (r.status === 400 || r.status === 422) {
+      const f = obj(r.data?.fields);
+      const fields: Record<string, string> = {};
+      if (f) for (const [k, v] of Object.entries(f)) { const t = str(v, 200); if (t && /^[a-z][a-z0-9_]{0,39}$/.test(k)) fields[k] = t; }
+      return { ok: false, reason: 'error', message: desc || '入力を確かめてください。', ...(Object.keys(fields).length ? { fields } : {}) };
+    }
     if (r.status === 401) return { ok: false, reason: 'error', message: 'もう一度ログインしてください。' };
     if (r.status === 429) return { ok: false, reason: 'error', message: desc || '回数が多すぎます。少し待ってからお試しください。' };
     if (r.status === 409) return { ok: false, reason: 'error', message: desc || 'ほかの方の操作と重なりました。読み直してから、もう一度お試しください。', conflict: true };
@@ -292,6 +305,19 @@ export function createLaruData(request: LaruRequest) {
     /** 記事を公開する（can_publish が true の記事だけ。画面はそのときだけボタンを出す）。答えは、公開したあとの記事の中身 */
     publish(cid: string, id: string) {
       return call('POST', `${base(cid)}/seo/articles/${encodeURIComponent(id)}/publish`, {}, parseArticleDetail, 'gone');
+    },
+    /**
+     * 記事を直す（can_edit の記事だけ。larubot の 28 回目の 3 章）。送るのは直す項目だけ（送らない項目は変わらない）。
+     * 本文は larubot が公開ページと同じ決まりで洗ってから保存する。答えは、直したあとの記事の中身
+     */
+    updateArticle(cid: string, id: string, patch: ArticlePatch) {
+      const body: Record<string, unknown> = {};
+      for (const k of ['title', 'description', 'keyword', 'body_html'] as const) if (typeof patch[k] === 'string') body[k] = patch[k];
+      return call('PUT', `${base(cid)}/seo/articles/${encodeURIComponent(id)}`, body, parseArticleDetail, 'gone');
+    },
+    /** 記事を消す（can_delete の記事だけ。戻せない。画面は確かめてから呼ぶ） */
+    deleteArticle(cid: string, id: string) {
+      return call('DELETE', `${base(cid)}/seo/articles/${encodeURIComponent(id)}`, undefined, (d) => (d.deleted === true ? { deleted: true as const } : null), 'gone');
     },
   };
 }

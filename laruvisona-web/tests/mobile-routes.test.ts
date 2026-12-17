@@ -16,3 +16,23 @@ test('外部 URL・独自のリンク・形の違うものは開かない（ホ�
     assert.deepEqual(routeFromUrl(u), { kind: 'home' }, String(u));
   }
 });
+
+// larubot の知らせ（28 回目の 4 章。HP のサーバーが端末へ送る url）：受付・会話・記事の 1 件・予約表・タブ。cid＝知らせの会社
+test('larubot の知らせ：受付・会話・記事の 1 件と予約表を、知らせの会社つきで開く', () => {
+  assert.deepEqual(routeFromUrl('/laru/call/receptions/101?cid=cmp_a'), { kind: 'laru', target: 'call.reception', id: '101', cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl('/laru/chat/conversations/c_d2ViLXNhbXBsZQ?cid=cmp_a'), { kind: 'laru', target: 'chat.conversation', id: 'c_d2ViLXNhbXBsZQ', cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl('/laru/seo/articles/1?cid=cmp_a'), { kind: 'laru', target: 'seo.article', id: '1', cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl('/laru/call/bookings?cid=cmp_a'), { kind: 'laruScreen', screen: 'call.bookings', cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl('/laru/chat?cid=cmp_a'), { kind: 'tab', tab: 'chat', cid: 'cmp_a' });
+  // 会社の無い知らせ（今までの形）は、いまの会社のまま
+  assert.deepEqual(routeFromUrl('/laru/seo'), { kind: 'tab', tab: 'seo', cid: null });
+  assert.deepEqual(routeFromUrl('/laru/call/receptions/7'), { kind: 'laru', target: 'call.reception', id: '7', cid: null });
+});
+
+test('larubot の知らせ：形の違う ID・会社は使わない（ID が違えばホーム、会社が違えば会社なし）', () => {
+  for (const u of ['/laru/call/receptions/..%2F..%2Fx', '/laru/chat/conversations/a b', `/laru/seo/articles/${'x'.repeat(101)}`, '/laru/call/receptions/', '/laru/seo/articles/1/edit', '/laru/hp/sites/1']) {
+    assert.deepEqual(routeFromUrl(u), { kind: 'home' }, u);
+  }
+  assert.deepEqual(routeFromUrl('/laru/call/receptions/9?cid=bad%20cid'), { kind: 'laru', target: 'call.reception', id: '9', cid: null });
+  assert.deepEqual(routeFromUrl('https://evil.example/laru/call/receptions/9?cid=cmp_a'), { kind: 'home' });
+});

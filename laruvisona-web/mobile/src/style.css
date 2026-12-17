@@ -333,6 +333,9 @@ ul[data-testid="delete-scope"], ul[data-testid="delete-retained"] { margin: 0; p
 .detail-meta { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .detail-actions { display: flex; flex-direction: column; gap: 10px; }
 .detail-actions button { width: 100%; }
+/* 消す（戻せない操作）：本文の下に離して置く。押しやすい高さ */
+.danger-zone { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; }
+.danger-zone button { min-height: 44px; }
 .with-icon { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .kv.flat { margin-top: 10px; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .text-block { margin: 8px 0 0; font-size: 15px; line-height: 1.8; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }

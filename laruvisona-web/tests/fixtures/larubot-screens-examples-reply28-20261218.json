@@ -1,0 +1,1861 @@
+{
+  "_about": "larubot.tokyo の本物のコード（28 回目の形・出荷 340）が返した答えです（架空の会社・検査用の DB）。{cid} は会社の ID に読み替えてください。",
+  "menu_seo": {
+    "service": "seo",
+    "groups": [
+      {
+        "title": "毎日の仕事",
+        "items": [
+          {
+            "screen": "seo.home",
+            "title": "改善ホーム",
+            "sub": "記事の数・やること・自動の状態"
+          },
+          {
+            "screen": "seo.create",
+            "title": "記事をつくる",
+            "sub": "キーワードから AI が書く"
+          }
+        ]
+      },
+      {
+        "title": "分析",
+        "items": [
+          {
+            "screen": "seo.keywords",
+            "title": "キーワード",
+            "sub": "書くキーワードの在庫"
+          },
+          {
+            "screen": "seo.rank",
+            "title": "順位トラッカー",
+            "sub": "キーワードごとの検索の順位"
+          }
+        ]
+      },
+      {
+        "title": "設定",
+        "items": [
+          {
+            "screen": "seo.autopilot",
+            "title": "自動で記事を作る",
+            "sub": "曜日・時刻・書き方"
+          },
+          {
+            "screen": "seo.setup",
+            "title": "公開先と検索データ",
+            "sub": "記事の公開先・公開前の承認・Search Console"
+          }
+        ]
+      }
+    ]
+  },
+  "menu_account_owner": {
+    "service": "account",
+    "groups": [
+      {
+        "title": "会社",
+        "items": [
+          {
+            "screen": "account.profile",
+            "title": "あなたの名前",
+            "sub": "チームとお客様に見える名前"
+          },
+          {
+            "screen": "account.team",
+            "title": "チーム",
+            "sub": "メンバー・招待・役割"
+          },
+          {
+            "screen": "account.security",
+            "title": "セキュリティ",
+            "sub": "二要素認証・会話ログの保持・操作の記録"
+          }
+        ]
+      }
+    ]
+  },
+  "menu_account_operator": {
+    "service": "account",
+    "groups": [
+      {
+        "title": "会社",
+        "items": [
+          {
+            "screen": "account.profile",
+            "title": "あなたの名前",
+            "sub": "チームとお客様に見える名前"
+          },
+          {
+            "screen": "account.security",
+            "title": "セキュリティ",
+            "sub": "二要素認証・会話ログの保持・操作の記録"
+          }
+        ]
+      }
+    ]
+  },
+  "screens": {
+    "seo.home": {
+      "screen": "seo.home",
+      "title": "改善ホーム",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "stats",
+          "items": [
+            {
+              "label": "公開",
+              "value": "1",
+              "hint": "本"
+            },
+            {
+              "label": "下書き",
+              "value": "1",
+              "hint": "本"
+            },
+            {
+              "label": "今月つくった記事",
+              "value": "2",
+              "hint": "本"
+            },
+            {
+              "label": "今月つくれる残り",
+              "value": "300 / 300 回"
+            }
+          ]
+        },
+        {
+          "type": "kv",
+          "title": "自動で記事を作る",
+          "rows": [
+            {
+              "label": "自動で記事を作る",
+              "value": "オフ",
+              "kind": "badge"
+            },
+            {
+              "label": "いつ",
+              "value": "日曜 02:07（日本時間）",
+              "kind": "text"
+            },
+            {
+              "label": "止まっている理由",
+              "value": "自動で記事を作る設定がOFFです",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "todo",
+          "title": "やること",
+          "items": [
+            {
+              "id": "thin-1",
+              "title": "外壁塗装の費用の目安",
+              "sub": "公開中で 9 字（読む人の用が足りていないかもしれません）",
+              "badge": {
+                "text": "短い",
+                "tone": "soft"
+              },
+              "open": {
+                "native": "seo.article",
+                "id": "1"
+              }
+            },
+            {
+              "id": "unmeasured",
+              "title": "順位をまだ調べていないキーワードが 2 個",
+              "sub": "順位は、決まった時間に自動で調べます。",
+              "open": {
+                "screen": "seo.rank"
+              }
+            }
+          ],
+          "empty": "いま、目立つやることはありません。"
+        }
+      ],
+      "actions": [
+        {
+          "label": "記事をつくる",
+          "style": "primary",
+          "open": {
+            "screen": "seo.create"
+          }
+        }
+      ],
+      "sub": "記事の一覧と中身は、アプリの「記事」の画面で見られます。"
+    },
+    "seo.create": {
+      "screen": "seo.create",
+      "title": "記事をつくる",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "まだ書いていないキーワード",
+              "value": "2 / 100 個",
+              "kind": "text"
+            },
+            {
+              "label": "今月つくれる残り",
+              "value": "300 / 300 回",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "create",
+          "title": "記事をつくる",
+          "help": "AI が記事を書きます（数分かかります）。できあがると、記事の一覧に出ます。公開前の承認を ON にしている会社は、下書きで残ります。",
+          "fields": [
+            {
+              "key": "keyword",
+              "type": "select",
+              "label": "キーワード",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "おまかせ（おすすめの順で次のキーワード）"
+                },
+                {
+                  "value": "2",
+                  "label": "屋根 雨漏り 修理"
+                },
+                {
+                  "value": "3",
+                  "label": "水回り リフォーム 相場"
+                }
+              ],
+              "help": "同じテーマの記事がすでにあるキーワード・自社の評判や噂の話題は書きません（Web と同じ決まり）。"
+            }
+          ],
+          "submit": {
+            "label": "つくる",
+            "method": "POST",
+            "path": "/api/v1/companies/{cid}/app/seo/articles"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "キーワードの在庫から、1 本ずつ書きます。"
+    },
+    "seo.keywords": {
+      "screen": "seo.keywords",
+      "title": "キーワード",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "keywords",
+          "items": [
+            {
+              "id": "2",
+              "title": "屋根 雨漏り 修理",
+              "sub": "順位 未計測・チャットで 3 回",
+              "badge": {
+                "text": "未使用",
+                "tone": "soft"
+              },
+              "actions": [
+                {
+                  "label": "書き終えたにする",
+                  "style": "secondary",
+                  "method": "POST",
+                  "path": "/api/v1/companies/{cid}/app/seo/keywords/2/toggle"
+                },
+                {
+                  "label": "消す",
+                  "style": "danger",
+                  "confirm": {
+                    "text": "キーワード「屋根 雨漏り 修理」を消します（順位の記録も消えます）。"
+                  },
+                  "method": "DELETE",
+                  "path": "/api/v1/companies/{cid}/app/seo/keywords/2"
+                }
+              ]
+            },
+            {
+              "id": "3",
+              "title": "水回り リフォーム 相場",
+              "sub": "順位 未計測・チャットで 1 回",
+              "badge": {
+                "text": "未使用",
+                "tone": "soft"
+              },
+              "actions": [
+                {
+                  "label": "書き終えたにする",
+                  "style": "secondary",
+                  "method": "POST",
+                  "path": "/api/v1/companies/{cid}/app/seo/keywords/3/toggle"
+                },
+                {
+                  "label": "消す",
+                  "style": "danger",
+                  "confirm": {
+                    "text": "キーワード「水回り リフォーム 相場」を消します（順位の記録も消えます）。"
+                  },
+                  "method": "DELETE",
+                  "path": "/api/v1/companies/{cid}/app/seo/keywords/3"
+                }
+              ]
+            },
+            {
+              "id": "1",
+              "title": "外壁塗装 費用",
+              "sub": "順位 7 位・チャットで 5 回",
+              "badge": {
+                "text": "使用済",
+                "tone": "line"
+              },
+              "actions": [
+                {
+                  "label": "未使用に戻す",
+                  "style": "secondary",
+                  "method": "POST",
+                  "path": "/api/v1/companies/{cid}/app/seo/keywords/1/toggle"
+                },
+                {
+                  "label": "消す",
+                  "style": "danger",
+                  "confirm": {
+                    "text": "キーワード「外壁塗装 費用」を消します（順位の記録も消えます）。"
+                  },
+                  "method": "DELETE",
+                  "path": "/api/v1/companies/{cid}/app/seo/keywords/1"
+                }
+              ]
+            }
+          ],
+          "counts": {
+            "all": 3,
+            "unused": 2,
+            "used": 1
+          },
+          "filters": [
+            {
+              "key": "state",
+              "label": "見分け",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "すべて"
+                },
+                {
+                  "value": "unused",
+                  "label": "まだ書いていない"
+                },
+                {
+                  "value": "used",
+                  "label": "書き終えた"
+                }
+              ]
+            }
+          ],
+          "empty": "キーワードはまだありません。"
+        },
+        {
+          "type": "form",
+          "id": "add",
+          "title": "キーワードを足す",
+          "fields": [
+            {
+              "key": "keywords",
+              "type": "textarea",
+              "label": "足すキーワード（1 行に 1 つ）",
+              "value": "",
+              "lines": true,
+              "max_lines": 100,
+              "max": 100,
+              "placeholder": "外壁塗装 費用",
+              "help": "まだ書いていないキーワードは 100 個までです。同じ・近いキーワードは 1 つにまとめます。"
+            }
+          ],
+          "submit": {
+            "label": "足す",
+            "method": "POST",
+            "path": "/api/v1/companies/{cid}/app/seo/keywords"
+          }
+        },
+        {
+          "type": "text",
+          "text": "書き終えたキーワードは、順位トラッカーに残ります。記事を書いたキーワードは消せません（書き終えたにしてください）。"
+        }
+      ],
+      "actions": [],
+      "sub": "まだ書いていない 2 個（全部で 3 個）"
+    },
+    "seo.rank": {
+      "screen": "seo.rank",
+      "title": "順位トラッカー",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "chart",
+          "title": "記事の数",
+          "kind": "bar",
+          "unit": "本",
+          "labels": [
+            "7月",
+            "8月",
+            "9月",
+            "10月",
+            "11月",
+            "12月"
+          ],
+          "series": [
+            {
+              "label": "公開",
+              "values": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            {
+              "label": "下書き",
+              "values": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "ranks",
+          "title": "キーワード",
+          "items": [
+            {
+              "id": "1",
+              "title": "外壁塗装 費用",
+              "sub": "前回 9 位・12/17 22:46 に調べた",
+              "meta": "7 位"
+            },
+            {
+              "id": "2",
+              "title": "屋根 雨漏り 修理",
+              "meta": "未計測"
+            },
+            {
+              "id": "3",
+              "title": "水回り リフォーム 相場",
+              "meta": "未計測"
+            }
+          ],
+          "empty": "キーワードはまだありません。"
+        },
+        {
+          "type": "text",
+          "text": "順位は、決まった時間に自動で調べます（上位 100 位まで）。いますぐ調べ直す・検索からのクリックの数は、Web の LARU SEO で見られます。"
+        }
+      ],
+      "actions": [],
+      "sub": "上位から順に並べています。"
+    },
+    "seo.autopilot": {
+      "screen": "seo.autopilot",
+      "title": "自動で記事を作る",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "いま",
+              "value": "オフ",
+              "kind": "badge"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "autopilot",
+          "title": "設定",
+          "help": "1 回に 1 本ずつ書きます。今月の回数を使い切ると、翌月まで止まります。",
+          "fields": [
+            {
+              "key": "is_active",
+              "type": "toggle",
+              "label": "自動で記事を作る",
+              "value": false
+            },
+            {
+              "key": "day",
+              "type": "select",
+              "label": "曜日",
+              "value": "0",
+              "options": [
+                {
+                  "value": "7",
+                  "label": "毎日"
+                },
+                {
+                  "value": "0",
+                  "label": "日曜"
+                },
+                {
+                  "value": "1",
+                  "label": "月曜"
+                },
+                {
+                  "value": "2",
+                  "label": "火曜"
+                },
+                {
+                  "value": "3",
+                  "label": "水曜"
+                },
+                {
+                  "value": "4",
+                  "label": "木曜"
+                },
+                {
+                  "value": "5",
+                  "label": "金曜"
+                },
+                {
+                  "value": "6",
+                  "label": "土曜"
+                }
+              ],
+              "show_if": {
+                "key": "is_active",
+                "in": [
+                  true
+                ]
+              }
+            },
+            {
+              "key": "time",
+              "type": "select",
+              "label": "時刻（日本時間）",
+              "value": "02",
+              "options": [
+                {
+                  "value": "00",
+                  "label": "0:07"
+                },
+                {
+                  "value": "01",
+                  "label": "1:07"
+                },
+                {
+                  "value": "02",
+                  "label": "2:07"
+                },
+                {
+                  "value": "03",
+                  "label": "3:07"
+                },
+                {
+                  "value": "04",
+                  "label": "4:07"
+                },
+                {
+                  "value": "05",
+                  "label": "5:07"
+                },
+                {
+                  "value": "06",
+                  "label": "6:07"
+                },
+                {
+                  "value": "07",
+                  "label": "7:07"
+                },
+                {
+                  "value": "08",
+                  "label": "8:07"
+                },
+                {
+                  "value": "09",
+                  "label": "9:07"
+                },
+                {
+                  "value": "10",
+                  "label": "10:07"
+                },
+                {
+                  "value": "11",
+                  "label": "11:07"
+                },
+                {
+                  "value": "12",
+                  "label": "12:07"
+                },
+                {
+                  "value": "13",
+                  "label": "13:07"
+                },
+                {
+                  "value": "14",
+                  "label": "14:07"
+                },
+                {
+                  "value": "15",
+                  "label": "15:07"
+                },
+                {
+                  "value": "16",
+                  "label": "16:07"
+                },
+                {
+                  "value": "17",
+                  "label": "17:07"
+                },
+                {
+                  "value": "18",
+                  "label": "18:07"
+                },
+                {
+                  "value": "19",
+                  "label": "19:07"
+                },
+                {
+                  "value": "20",
+                  "label": "20:07"
+                },
+                {
+                  "value": "21",
+                  "label": "21:07"
+                },
+                {
+                  "value": "22",
+                  "label": "22:07"
+                },
+                {
+                  "value": "23",
+                  "label": "23:07"
+                }
+              ],
+              "show_if": {
+                "key": "is_active",
+                "in": [
+                  true
+                ]
+              }
+            },
+            {
+              "key": "target",
+              "type": "text",
+              "label": "読んでほしい人",
+              "value": "",
+              "max": 200,
+              "placeholder": "例: 初めて外壁塗装を考えている方"
+            },
+            {
+              "key": "tone",
+              "type": "text",
+              "label": "書き方（トーン）",
+              "value": "プロフェッショナルで信頼感のあるトーン（です・ます調）",
+              "max": 200
+            },
+            {
+              "key": "word_count",
+              "type": "number",
+              "label": "目標の文字数",
+              "value": 5000,
+              "min": 800,
+              "max": 20000,
+              "step": 100,
+              "unit": "字"
+            },
+            {
+              "key": "custom_prompt",
+              "type": "textarea",
+              "label": "AI への追加の指示（任意）",
+              "value": "",
+              "max": 2000
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/seo/autopilot"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "決めた曜日・時刻に、キーワードの在庫から記事を書きます。"
+    },
+    "seo.setup": {
+      "screen": "seo.setup",
+      "title": "公開先と検索データ",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "記事の公開先",
+              "value": "LARUbot 公式ブログ",
+              "kind": "text"
+            },
+            {
+              "label": "サイト",
+              "value": "larubot.tokyo",
+              "kind": "text"
+            },
+            {
+              "label": "Search Console",
+              "value": "つないでいません",
+              "kind": "badge"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "approval",
+          "title": "公開前の承認",
+          "fields": [
+            {
+              "key": "require_approval",
+              "type": "toggle",
+              "label": "公開する前に、人が確かめる（つくった記事は下書きで残す）",
+              "value": false
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/seo/setup/approval"
+          }
+        },
+        {
+          "type": "text",
+          "text": "公開先（独自ドメイン・WordPress・ブログの URL）を変える・Search Console をつなぐのは、Web の LARU SEO の「初期設定」で行えます（つなぐ画面が Google のログインのため）。"
+        }
+      ],
+      "actions": [],
+      "sub": "つくった記事を、どこに出すか。"
+    },
+    "account.profile": {
+      "screen": "account.profile",
+      "title": "あなたの名前",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの会社",
+          "rows": [
+            {
+              "label": "会社",
+              "value": "〇〇設備 株式会社",
+              "kind": "text"
+            },
+            {
+              "label": "あなたの役割",
+              "value": "オーナー",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "profile",
+          "title": "あなたの名前",
+          "fields": [
+            {
+              "key": "name",
+              "type": "text",
+              "label": "名前",
+              "value": "山田 太郎",
+              "required": true,
+              "max": 100,
+              "placeholder": "例: 山田 太郎",
+              "help": "チャットの返信・お客様へのメール・担当の欄に出ます（未設定だと、お客様には会社名だけが出ます）。"
+            },
+            {
+              "key": "job_title",
+              "type": "text",
+              "label": "役職（任意）",
+              "value": "",
+              "max": 100
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/account/profile"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "この会社のチームとお客様に見える、あなたの名前です。"
+    },
+    "account.team": {
+      "screen": "account.team",
+      "title": "チーム",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "members",
+          "title": "メンバー",
+          "items": [
+            {
+              "id": "1",
+              "title": "山田 太郎",
+              "sub": "オーナー",
+              "meta": "s-18e7b8@example.com",
+              "badge": {
+                "text": "あなた",
+                "tone": "line"
+              }
+            },
+            {
+              "id": "2",
+              "title": "佐藤 花子",
+              "sub": "オペレーター",
+              "meta": "s2-18e7b8@example.com",
+              "actions": [
+                {
+                  "label": "役割を変える",
+                  "style": "secondary",
+                  "method": "PATCH",
+                  "path": "/api/v1/companies/{cid}/app/account/team/members/2",
+                  "input": [
+                    {
+                      "key": "role",
+                      "type": "select",
+                      "label": "役割",
+                      "value": "operator",
+                      "required": true,
+                      "options": [
+                        {
+                          "value": "operator",
+                          "label": "オペレーター"
+                        },
+                        {
+                          "value": "analyst",
+                          "label": "分析者"
+                        },
+                        {
+                          "value": "manager",
+                          "label": "マネージャー"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "チームから外す",
+                  "style": "danger",
+                  "confirm": {
+                    "text": "佐藤 花子 さんを、チームから外します（この会社の担当・次にすること・転送先からも外れます）。"
+                  },
+                  "method": "DELETE",
+                  "path": "/api/v1/companies/{cid}/app/account/team/members/2"
+                }
+              ]
+            }
+          ],
+          "empty": "メンバーはいません。"
+        },
+        {
+          "type": "list",
+          "id": "invitations",
+          "title": "招待中（まだ入っていない人）",
+          "items": [
+            {
+              "id": "inv-1",
+              "title": "new-member@example.com",
+              "sub": "分析者",
+              "badge": {
+                "text": "招待中",
+                "tone": "soft"
+              },
+              "actions": [
+                {
+                  "label": "もう一度送る",
+                  "style": "secondary",
+                  "confirm": {
+                    "text": "new-member@example.com さんへ、招待のメールをもう一度送ります（前のリンクは使えなくなります）。"
+                  },
+                  "method": "POST",
+                  "path": "/api/v1/companies/{cid}/app/account/team/invitations/1/resend"
+                },
+                {
+                  "label": "取り消す",
+                  "style": "danger",
+                  "confirm": {
+                    "text": "new-member@example.com さんへの招待を取り消します。"
+                  },
+                  "method": "DELETE",
+                  "path": "/api/v1/companies/{cid}/app/account/team/invitations/1"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "label": "招待する",
+          "style": "primary",
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/app/account/team/invitations",
+          "input": [
+            {
+              "key": "email",
+              "type": "text",
+              "label": "メールアドレス",
+              "value": "",
+              "input": "email",
+              "required": true,
+              "max": 120,
+              "placeholder": "例: name@example.com"
+            },
+            {
+              "key": "role",
+              "type": "select",
+              "label": "役割",
+              "value": "operator",
+              "required": true,
+              "options": [
+                {
+                  "value": "operator",
+                  "label": "オペレーター"
+                },
+                {
+                  "value": "analyst",
+                  "label": "分析者"
+                },
+                {
+                  "value": "manager",
+                  "label": "マネージャー"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sub": "この会社で LARU を使う人です。"
+    },
+    "account.security": {
+      "screen": "account.security",
+      "title": "セキュリティ",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "あなたの二要素認証",
+              "value": "オフ",
+              "kind": "badge"
+            },
+            {
+              "label": "会話ログの保持期間",
+              "value": "無期限に保持する（既定）",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "note",
+          "tone": "warn",
+          "text": "二要素認証をオンにすると、パスワードが漏れても入られにくくなります（Web の「セキュリティ」で設定します）。"
+        },
+        {
+          "type": "list",
+          "id": "audit",
+          "title": "操作の記録（新しい順・30 件まで）",
+          "items": [],
+          "empty": "記録はまだありません。"
+        },
+        {
+          "type": "text",
+          "text": "二要素認証のオン・オフ（認証アプリの読み取りが要るため）・代理店の担当の承諾・記録のすべては、Web の「セキュリティ」で扱います。"
+        }
+      ],
+      "actions": [
+        {
+          "label": "会話ログの保持期間を変える",
+          "style": "secondary",
+          "confirm": {
+            "text": "短くすると、期間を過ぎた会話ログは自動で消えます（元に戻せません）。"
+          },
+          "method": "PUT",
+          "path": "/api/v1/companies/{cid}/app/account/security/retention",
+          "input": [
+            {
+              "key": "retention_days",
+              "type": "select",
+              "label": "保持期間",
+              "value": "",
+              "required": true,
+              "options": [
+                {
+                  "value": "",
+                  "label": "無期限に保持する（既定）"
+                },
+                {
+                  "value": "180",
+                  "label": "6ヶ月"
+                },
+                {
+                  "value": "365",
+                  "label": "1年"
+                },
+                {
+                  "value": "730",
+                  "label": "2年"
+                },
+                {
+                  "value": "1095",
+                  "label": "3年"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sub": "この会社の安全のための設定と記録です。"
+    }
+  },
+  "saves": [
+    {
+      "what": "記事をつくる（裏で書く・答えは待たない＝open なし）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/seo/articles",
+        "body": {
+          "values": {
+            "keyword": "3"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "「水回り リフォーム 相場」で記事を書いています（数分かかります）。できあがると、記事の一覧に出ます。",
+          "screen": {
+            "screen": "seo.create",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "キーワードを足す（1 行に 1 つ）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/seo/keywords",
+        "body": {
+          "values": {
+            "keywords": "外壁 ひび割れ\n外壁塗装 費用"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "1 個のキーワードを足しました。 まだ書いていないキーワードは 3 / 100 個です。",
+          "screen": {
+            "screen": "seo.keywords",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "キーワードを書き終えたにする",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/seo/keywords/2/toggle",
+        "body": {
+          "values": {}
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "書き終えたにしました。",
+          "screen": {
+            "screen": "seo.keywords",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "自動で記事を作る（届いた項目だけ）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/seo/autopilot",
+        "body": {
+          "values": {
+            "is_active": true,
+            "day": "3",
+            "time": "06"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "スケジュールと書き方を保存しました。",
+          "screen": {
+            "screen": "seo.autopilot",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "公開前の承認",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/seo/setup/approval",
+        "body": {
+          "values": {
+            "require_approval": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "保存しました。次につくる記事から使います。",
+          "screen": {
+            "screen": "seo.setup",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "あなたの名前（本人の分）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/account/profile",
+        "body": {
+          "values": {
+            "name": "佐藤 花子",
+            "job_title": "受付"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "名前を保存しました。",
+          "screen": {
+            "screen": "account.profile",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "招待する（オーナーだけ）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/account/team/invitations",
+        "body": {
+          "values": {
+            "email": "member2@example.com",
+            "role": "operator"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "member2@example.com に招待のメールを送りました（リンクは 3 日間有効です）。",
+          "screen": {
+            "screen": "account.team",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "招待をもう一度送る",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/account/team/invitations/1/resend",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "new-member@example.com に、招待のメールをもう一度送りました（リンクは 3 日間有効です）。",
+          "screen": {
+            "screen": "account.team",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "招待を取り消す",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/companies/{cid}/app/account/team/invitations/1",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "招待を取り消しました。",
+          "screen": {
+            "screen": "account.team",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "役割を変える",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/v1/companies/{cid}/app/account/team/members/2",
+        "body": {
+          "values": {
+            "role": "manager"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "佐藤 花子 さんの役割を「マネージャー」にしました。",
+          "screen": {
+            "screen": "account.team",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "会話ログの保持期間（オーナーだけ）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/account/security/retention",
+        "body": {
+          "values": {
+            "retention_days": "365"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "会話ログの保持期間を 365 日にしました。期間を過ぎた会話ログは、自動で消えます。",
+          "screen": {
+            "screen": "account.security",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "what": "記事をつくる: 同じ語の二度押し（回数を使わない）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/seo/articles",
+        "body": {
+          "values": {
+            "keyword": "3"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "「水回り リフォーム 相場」は、少し前に書き始めました（数分かかります）。できあがると、記事の一覧に出ます。10 分たっても出ないときは、もう一度お試しください。"
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 記事を書いた語は消せない",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/companies/{cid}/app/seo/keywords/1",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "このキーワードで書いた記事があるため、消せません。「書き終えたにする」を使ってください。"
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 目標の文字数",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/seo/autopilot",
+        "body": {
+          "values": {
+            "word_count": "300"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "目標の文字数は、800〜20,000 字で入れてください。",
+          "fields": {
+            "word_count": "目標の文字数は、800〜20,000 字で入れてください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "権限: メンバーは自動化の設定を変えられない（403）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/seo/autopilot",
+        "body": {
+          "values": {
+            "is_active": false
+          }
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "error": "forbidden",
+          "error_description": "この設定を変えられるのは、会社の管理者の方だけです。"
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 名前が空",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/account/profile",
+        "body": {
+          "values": {
+            "name": " "
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "名前を入れてください。",
+          "fields": {
+            "name": "名前を入れてください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 選べない役割",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/account/team/invitations",
+        "body": {
+          "values": {
+            "email": "member3@example.com",
+            "role": "admin"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "その役割は選べません。",
+          "fields": {
+            "role": "その役割は選べません。"
+          }
+        }
+      }
+    },
+    {
+      "what": "権限: オーナーでない人は招待できない（403）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/account/team/invitations",
+        "body": {
+          "values": {
+            "email": "x@example.com"
+          }
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "error": "forbidden",
+          "error_description": "この操作は、オーナーだけが行えます。"
+        }
+      }
+    }
+  ],
+  "articles": [
+    {
+      "what": "記事の中身（can_edit・can_delete が増えました）",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/seo/articles/2",
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "2",
+          "title": "給湯器の交換のながれ",
+          "status": "draft",
+          "keyword": "給湯器 交換",
+          "created_at": "2026-12-17T13:46:02Z",
+          "updated_at": "2026-12-17T13:46:02Z",
+          "published_at": null,
+          "scheduled_at": null,
+          "url": null,
+          "description": null,
+          "body_html": "<h2>見出し</h2><p>下書き</p>",
+          "can_publish": true,
+          "can_edit": true,
+          "can_delete": true,
+          "sample": false
+        }
+      }
+    },
+    {
+      "what": "記事を直す（届いた項目だけ・本文は洗う）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/seo/articles/2",
+        "body": {
+          "title": "給湯器の交換の流れと日数",
+          "body_html": "<h2>流れ</h2><p>1 日で終わります</p>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "2",
+          "title": "給湯器の交換の流れと日数",
+          "status": "draft",
+          "keyword": "給湯器 交換",
+          "created_at": "2026-12-17T13:46:02Z",
+          "updated_at": "2026-12-17T13:46:03Z",
+          "published_at": null,
+          "scheduled_at": null,
+          "url": null,
+          "description": null,
+          "body_html": "<h2>流れ</h2><p>1 日で終わります</p>",
+          "can_publish": true,
+          "can_edit": true,
+          "can_delete": true,
+          "sample": false
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 直す（fields）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/seo/articles/2",
+        "body": {
+          "title": " ",
+          "keyword": ""
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "タイトルを入れてください。",
+          "fields": {
+            "title": "タイトルを入れてください。",
+            "keyword": "対策キーワードを入れてください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "記事を消す",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/companies/{cid}/seo/articles/2",
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "deleted": true,
+          "id": "2"
+        }
+      }
+    }
+  ],
+  "sample": [
+    {
+      "what": "見本の会話に返信（会話に足す・だれにも届かない）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/sample-c1/messages",
+        "body": {
+          "text": "ご連絡ありがとうございます。担当の山田です。"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "sample-c1",
+          "at": "2026-12-17T13:46:03Z",
+          "started_at": "2026-12-17T13:31:03Z",
+          "channel": "web",
+          "visitor_name": null,
+          "preview": "担当の方と直接お話ししたいです。",
+          "open": false,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "土曜日に見学はできますか？",
+              "at": "2026-12-17T13:31:03Z"
+            },
+            {
+              "who": "ai",
+              "text": "はい、土曜日は 10 時から 17 時まで見学いただけます。ご希望の時間はございますか。",
+              "at": "2026-12-17T13:32:03Z"
+            },
+            {
+              "who": "visitor",
+              "text": "担当の方と直接お話ししたいです。",
+              "at": "2026-12-17T13:33:03Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。少々お待ちください。",
+              "at": "2026-12-17T13:34:03Z"
+            },
+            {
+              "who": "staff",
+              "text": "ご連絡ありがとうございます。担当の山田です。",
+              "at": "2026-12-17T13:46:03Z",
+              "by": "山田 太郎"
+            }
+          ],
+          "sample": true,
+          "status": "customer",
+          "status_label": "お客様の返信待ち",
+          "can_reply": true,
+          "assignee": {
+            "id": "1",
+            "name": "山田 太郎",
+            "me": true
+          },
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": []
+        }
+      }
+    },
+    {
+      "what": "見本の会話に社内メモ",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/sample-c1/memo",
+        "body": {
+          "text": "折り返しは明日の午前"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "sample-c1",
+          "at": "2026-12-17T13:46:03Z",
+          "started_at": "2026-12-17T13:31:03Z",
+          "channel": "web",
+          "visitor_name": null,
+          "preview": "担当の方と直接お話ししたいです。",
+          "open": false,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "土曜日に見学はできますか？",
+              "at": "2026-12-17T13:31:03Z"
+            },
+            {
+              "who": "ai",
+              "text": "はい、土曜日は 10 時から 17 時まで見学いただけます。ご希望の時間はございますか。",
+              "at": "2026-12-17T13:32:03Z"
+            },
+            {
+              "who": "visitor",
+              "text": "担当の方と直接お話ししたいです。",
+              "at": "2026-12-17T13:33:03Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。少々お待ちください。",
+              "at": "2026-12-17T13:34:03Z"
+            },
+            {
+              "who": "staff",
+              "text": "ご連絡ありがとうございます。担当の山田です。",
+              "at": "2026-12-17T13:46:03Z",
+              "by": "山田 太郎"
+            }
+          ],
+          "sample": true,
+          "status": "customer",
+          "status_label": "お客様の返信待ち",
+          "can_reply": true,
+          "assignee": {
+            "id": "1",
+            "name": "山田 太郎",
+            "me": true
+          },
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": [
+            {
+              "text": "折り返しは明日の午前",
+              "by": "山田 太郎",
+              "at": "2026-12-17T13:46:03Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "what": "見本の会話を完了",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/sample-c1/resolve",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "sample-c1",
+          "at": "2026-12-17T13:46:03Z",
+          "started_at": "2026-12-17T13:31:03Z",
+          "channel": "web",
+          "visitor_name": null,
+          "preview": "担当の方と直接お話ししたいです。",
+          "open": false,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "土曜日に見学はできますか？",
+              "at": "2026-12-17T13:31:03Z"
+            },
+            {
+              "who": "ai",
+              "text": "はい、土曜日は 10 時から 17 時まで見学いただけます。ご希望の時間はございますか。",
+              "at": "2026-12-17T13:32:03Z"
+            },
+            {
+              "who": "visitor",
+              "text": "担当の方と直接お話ししたいです。",
+              "at": "2026-12-17T13:33:03Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。少々お待ちください。",
+              "at": "2026-12-17T13:34:03Z"
+            },
+            {
+              "who": "staff",
+              "text": "ご連絡ありがとうございます。担当の山田です。",
+              "at": "2026-12-17T13:46:03Z",
+              "by": "山田 太郎"
+            }
+          ],
+          "sample": true,
+          "status": "done",
+          "status_label": "完了",
+          "can_reply": false,
+          "assignee": {
+            "id": "1",
+            "name": "山田 太郎",
+            "me": true
+          },
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": [
+            {
+              "text": "折り返しは明日の午前",
+              "by": "山田 太郎",
+              "at": "2026-12-17T13:46:03Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "what": "見本の記事を公開（公開済みになる・本物の公開はしない）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/sample-a3/publish",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "sample-a3",
+          "title": "雨どいの掃除の手順（見本）",
+          "status": "published",
+          "keyword": "雨どい 掃除",
+          "created_at": "2026-12-17T02:46:03Z",
+          "updated_at": "2026-12-17T13:46:03Z",
+          "published_at": null,
+          "scheduled_at": null,
+          "url": null,
+          "description": "雨どいの掃除の手順と、気を付けることを書いた下書きです。",
+          "body_html": "<h2>用意するもの</h2><p>軍手・ほうき・バケツを用意します。</p><p>（下書き：写真をあとで足します）</p>",
+          "can_publish": false,
+          "can_edit": true,
+          "can_delete": true,
+          "sample": true
+        }
+      }
+    },
+    {
+      "what": "審査用の会社で記事をつくる（AI は呼ばない・見本の下書きを足して開く）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/seo/articles",
+        "body": {
+          "values": {
+            "keyword": ""
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "審査用の会社なので、AI は呼ばずに「外壁 ひび割れ」の見本の記事（下書き）を足しました。",
+          "screen": {
+            "screen": "seo.create",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          },
+          "open": {
+            "native": "seo.article",
+            "id": "sample-m1"
+          }
+        }
+      }
+    }
+  ],
+  "activity": [
+    {
+      "type": "reception",
+      "events": {
+        "https://larubot.tokyo/events/activity": {
+          "cid": "{cid}",
+          "service": "call",
+          "type": "reception",
+          "id": "101",
+          "audience": "all"
+        }
+      }
+    },
+    {
+      "type": "needs_human",
+      "events": {
+        "https://larubot.tokyo/events/activity": {
+          "cid": "{cid}",
+          "service": "chat",
+          "type": "needs_human",
+          "id": "c_d2ViLXNhbXBsZQ",
+          "audience": "all"
+        }
+      }
+    },
+    {
+      "type": "booking",
+      "events": {
+        "https://larubot.tokyo/events/activity": {
+          "cid": "{cid}",
+          "service": "call",
+          "type": "booking",
+          "id": "55",
+          "audience": "all"
+        }
+      }
+    },
+    {
+      "type": "form",
+      "events": {
+        "https://larubot.tokyo/events/activity": {
+          "cid": "{cid}",
+          "service": "chat",
+          "type": "form",
+          "id": "R7Q2K",
+          "audience": "all"
+        }
+      }
+    },
+    {
+      "type": "article_ready",
+      "events": {
+        "https://larubot.tokyo/events/activity": {
+          "cid": "{cid}",
+          "service": "seo",
+          "type": "article_ready",
+          "id": "1",
+          "audience": "all"
+        }
+      }
+    }
+  ]
+}

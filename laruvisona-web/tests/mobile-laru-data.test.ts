@@ -306,10 +306,10 @@ test('/in-app/ の画面をログインし直さずに開く URL：もらえた�
 });
 
 test('知らせから開く先：LARU のタブ（電話・チャット・HP・SEO）だけを受ける', () => {
-  assert.deepEqual(routeFromUrl('/laru/call'), { kind: 'tab', tab: 'call' });
-  assert.deepEqual(routeFromUrl('/laru/chat'), { kind: 'tab', tab: 'chat' });
-  assert.deepEqual(routeFromUrl('/laru/seo'), { kind: 'tab', tab: 'seo' });
-  assert.deepEqual(routeFromUrl('/laru/hp'), { kind: 'tab', tab: 'hp' });
+  assert.deepEqual(routeFromUrl('/laru/call'), { kind: 'tab', tab: 'call', cid: null });
+  assert.deepEqual(routeFromUrl('/laru/chat'), { kind: 'tab', tab: 'chat', cid: null });
+  assert.deepEqual(routeFromUrl('/laru/seo'), { kind: 'tab', tab: 'seo', cid: null });
+  assert.deepEqual(routeFromUrl('/laru/hp'), { kind: 'tab', tab: 'hp', cid: null });
   for (const u of ['/laru/home', '/laru/call/1234', '/laru/', '/laru/call/../admin', 'https://larubot.tokyo/laru/call', '//evil.example/laru/call']) {
     assert.deepEqual(routeFromUrl(u), { kind: 'home' }, u);
   }

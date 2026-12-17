@@ -5,8 +5,18 @@
 export type AppRoute = { kind: 'contacts'; siteId: string } | { kind: 'site'; siteId: string }
   /** HP の予約・注文の知らせ（2026-12-17）：その画面（サーバーの画面の記述）を開く */
   | { kind: 'hpScreen'; screen: 'hp.booking' | 'hp.orders'; siteId: string }
-  | { kind: 'tab'; tab: 'call' | 'chat' | 'hp' | 'seo' } | { kind: 'home' };
+  /**
+   * larubot の知らせ（larubot.tokyo 側の 28 回目の 4 章。HP のサーバーが端末へ送る）：
+   * 電話の受付・チャットの会話・SEO の記事の 1 件、予約表、各タブ。cid＝その知らせの会社（いまの会社と違えば切り替えてから開く）
+   */
+  | { kind: 'laru'; target: 'call.reception' | 'chat.conversation' | 'seo.article'; id: string; cid: string | null }
+  | { kind: 'laruScreen'; screen: 'call.bookings'; cid: string | null }
+  | { kind: 'tab'; tab: 'call' | 'chat' | 'hp' | 'seo'; cid?: string | null } | { kind: 'home' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 会社の ID（larubot の cid）・知らせの 1 件の ID（受付・会話・記事）。形の違うものは開かない */
+const CID = /^[A-Za-z0-9_:.-]{1,200}$/;
+const ITEM_ID = /^[A-Za-z0-9_-]{1,100}$/;
+const ITEM_PATH: Record<string, 'call.reception' | 'chat.conversation' | 'seo.article'> = { 'call/receptions': 'call.reception', 'chat/conversations': 'chat.conversation', 'seo/articles': 'seo.article' };
 const SITE_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|id-[a-z0-9-]{1,40})$/i;
 
 export function routeFromUrl(raw: unknown): AppRoute {
@@ -16,8 +26,14 @@ export function routeFromUrl(raw: unknown): AppRoute {
   // 相対パス（通知の url）だけ。独自のリンク（laruhp:// 等）は初版では使わない（両 OS の登録と復帰を確かめていないため受け付けない）
   if (u.origin !== 'https://app.invalid') return { kind: 'home' };
   // LARU のタブ（電話・チャット・SEO の知らせから、そのタブの一覧を開く。2026-12-17）
+  const c = u.searchParams.get('cid');
+  const cid = c && CID.test(c) ? c : null;
   const tab = /^\/laru\/(call|chat|hp|seo)$/.exec(u.pathname);
-  if (tab) return { kind: 'tab', tab: tab[1] as 'call' | 'chat' | 'hp' | 'seo' };
+  if (tab) return { kind: 'tab', tab: tab[1] as 'call' | 'chat' | 'hp' | 'seo', cid };
+  // その 1 件（受付・会話・記事）。予約は 1 件を開く口がまだ無いので、予約表を開く（28 回目の 4 章）
+  const item = /^\/laru\/(call\/receptions|chat\/conversations|seo\/articles)\/([^/]+)$/.exec(u.pathname);
+  if (item) return ITEM_ID.test(item[2]) ? { kind: 'laru', target: ITEM_PATH[item[1]], id: item[2], cid } : { kind: 'home' };
+  if (u.pathname === '/laru/call/bookings') return { kind: 'laruScreen', screen: 'call.bookings', cid };
   const site = u.searchParams.get('site') || u.searchParams.get('siteId') || '';
   if (!SITE_ID.test(site) && !UUID.test(site)) return { kind: 'home' };
   if (u.pathname === '/laruHP/contacts') return { kind: 'contacts', siteId: site };
