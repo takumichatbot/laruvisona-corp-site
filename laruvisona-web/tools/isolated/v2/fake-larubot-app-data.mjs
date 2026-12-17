@@ -6,6 +6,7 @@
       GET  /api/v1/companies/{cid}/call/receptions[?limit&before&state]・/{id}　POST …/{id}/handled
       GET  /api/v1/companies/{cid}/chat/conversations[?limit&before&state]・/{id}　POST …/{id}/messages（G の案）
       GET  /api/v1/companies/{cid}/seo/articles[?limit&before&status]・/{id}　POST …/{id}/publish（G の案）
+      PUT・DELETE …/seo/articles/{id}（larubot.tokyo 側の 28 回目の 3 章。flags.articleEdit のときだけ can_edit・can_delete を true にする）
     電話：一覧の番号はマスクした形・中身はそのまま。状態は open／taken／done／none。SEO：公開の予定は無い・公開した時刻は無い。
     どの一覧・中身にも sample（見本か）が付く。
   ・会社：cmp_test＝全部を契約中（本物に見立てた見本のデータ）。cmp_b＝審査用の会社（sample_company。契約が無くても、口が「見本」を返す）。
@@ -113,7 +114,7 @@ function seedCompany(cid, flags) {
 export function createAppData({ now = Date.now } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
-  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false });
+  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   let flags = FLAGS();
   const of = (cid) => { const key = `${cid}:${flags.sampleCompany}`; if (!data.has(key)) data.set(key, seedCompany(cid, flags)); return data.get(key); };
@@ -165,7 +166,8 @@ export function createAppData({ now = Date.now } = {}) {
   // SEO：状態は published と draft だけ。公開した時刻・公開の予定は持っていない（いつも null）
   const articleRow = (a) => ({ id: a.id, title: a.title, status: a.status, keyword: a.keyword, created_at: ago(a.crtMin ?? a.updMin + 60), updated_at: ago(a.updMin),
     published_at: null, scheduled_at: null, url: a.status === 'published' ? a.url ?? null : null });
-  const articleFull = (a, canPublish, sample, cid) => ({ ...articleRow(a), cid, sample, description: a.description ?? null, body_html: a.body_html, can_publish: canPublish && flags.publish && a.status !== 'published' });
+  const articleFull = (a, canPublish, sample, cid, canEdit = false) => ({ ...articleRow(a), cid, sample, description: a.description ?? null, body_html: a.body_html,
+    can_publish: canPublish && flags.publish && a.status !== 'published', can_edit: canEdit && flags.articleEdit, can_delete: canEdit && flags.articleEdit });
 
   /** ページ送り：?limit（上限 50）と ?before（前の答えの next＝最後の行の id） */
   function pageOf(rows, query) {
@@ -265,7 +267,22 @@ export function createAppData({ now = Date.now } = {}) {
       }
       const a = d.articles.find((x) => x.id === id);
       if (!a) return fail(404, 'not_found', 'その記事はありません。');
-      if (!action && method === 'GET') return [200, articleFull(a, perm === 'admin', sample, cid)];
+      const writer = perm === 'admin' || perm === 'member';
+      if (!action && method === 'GET') return [200, articleFull(a, perm === 'admin', sample, cid, writer)];
+      // 直す（届いた項目だけ）・消す。閲覧だけの人は 403。入力がだめなら 400（fields）
+      if (!action && (method === 'PUT' || method === 'DELETE')) {
+        if (!writer || !flags.articleEdit) return fail(403, 'forbidden', 'この記事は、直したり消したりできません。');
+        if (method === 'DELETE') { d.articles.splice(d.articles.indexOf(a), 1); return [200, { cid, deleted: true, id: a.id }]; }
+        const b = body && typeof body === 'object' ? body : {};
+        const fields = {};
+        if (typeof b.title === 'string' && !b.title.trim()) fields.title = 'タイトルを入れてください。';
+        if (typeof b.keyword === 'string' && !b.keyword.trim()) fields.keyword = '対策キーワードを入れてください。';
+        if (typeof b.body_html === 'string' && !b.body_html.replace(/<[^>]*>/g, '').trim()) fields.body_html = '本文を入れてください。';
+        if (Object.keys(fields).length) return [400, { error: 'invalid_request', error_description: Object.values(fields)[0], fields }];
+        for (const k of ['title', 'description', 'keyword', 'body_html']) if (typeof b[k] === 'string') a[k] = k === 'body_html' ? b[k].replace(/<script[\s\S]*?<\/script>/gi, '') : b[k].trim();
+        a.updMin = 0;
+        return [200, articleFull(a, perm === 'admin', sample, cid, writer)];
+      }
       if (action === 'publish' && method === 'POST') {
         if (perm !== 'admin' || !flags.publish) return fail(403, 'forbidden', 'この記事は、ここからは公開できません。');
         a.status = 'published'; a.updMin = 0; a.url = a.url ?? `https://example.jp/blog/${a.id}`;
