@@ -8,8 +8,9 @@ import { customersModule } from './customers';
 import { domainModule } from './domain';
 import { growthModule } from './growth';
 import { seoModule } from './seo';
+import { settingsModule } from './settings';
 import { shopModule } from './shop';
 import { siteModule } from './site';
 
-export const hpModules = [siteModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule, bookingModule, shopModule, customersModule, growthModule];
+export const hpModules = [siteModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule];
 export const hpRegistry = createRegistry(hpModules);

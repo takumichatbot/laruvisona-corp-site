@@ -5,6 +5,7 @@ import { createRegistry, failFrom, need, type Env, type OpEnv } from '../lib/app
 import { AppFail, doPath, longDate, oneLine, shortTime, toScreen, tokyoYmd, type Block, type Screen } from '../lib/app-screens/wire.ts';
 import { hpRegistry } from '../lib/app-screens/hp/index.ts';
 import { screensVersion } from '../lib/app-screens/serve.ts';
+import { csvOf, setExportSender, type ExportMail } from '../lib/app-screens/export-mail.ts';
 import { bucket } from '../lib/app-screens/hp/analytics.ts';
 import { deliveryWarning } from '../lib/app-screens/hp/contacts.ts';
 import type { HpContext } from '../lib/hp-account/context.ts';
@@ -887,4 +888,95 @@ test('アプリの版：X-LARUHP-Client の screens= を読む。書いていな
   assert.equal(screensVersion('app; screens=0'), 1);
   assert.equal(screensVersion('app; xscreens=9'), 1);
   assert.equal(screensVersion('app; screens=two'), 1);
+});
+
+test('設定と道具：週次レポート・Instagram・Google のお店と AI の返信案・サイト診断・データの書き出し（本人のメールへ）', async () => {
+  process.env.PUBLIC_RATE_LIMIT_SECRET = 'x'.repeat(40);
+  const reviews = [{ author_name: '田中', rating: 5, text: 'コーヒーがおいしい', relative_time_description: '1 週間前' }, { author_name: '佐藤', rating: 2, text: '', relative_time_description: '2 か月前' }];
+  const subs = [{ id: 's1', email: 'a@example.com', name: '=SUM(A1)', subscribed_at: '2026-12-10T00:00:00Z', unsubscribed_at: null }, { id: 's2', email: 'b@example.com', name: null, subscribed_at: '2026-06-01T00:00:00Z', unsubscribed_at: '2026-07-01T00:00:00Z' }];
+  const answer = (o: { ig?: unknown; place?: string | null } = {}) => (c: Call) => {
+    if (c.method === 'GET' && c.path === '/api/account/profile') return ok({ business_name: 'さくら珈琲店', gmb_place_id: o.place === undefined ? 'ChIJabc' : o.place, instagram_username: o.ig ? 'sakura' : null });
+    if (c.method === 'GET' && c.path === '/api/digest/settings') return ok({ enabled: true });
+    if (c.method === 'GET' && c.path === '/api/instagram') return ok(o.ig ?? { connected: false, media: [] });
+    if (c.method === 'POST' && c.path === '/api/instagram') return (c.body as { access_token: string }).access_token.startsWith('bad') ? no(400, { error: 'Invalid access token' }) : ok({ ok: true, username: 'sakura' });
+    if (c.method === 'GET' && c.path.startsWith('/api/google/reviews')) return ok({ name: 'さくら珈琲店', rating: 4.3, totalRatings: 128, reviews });
+    if (c.method === 'POST' && c.path === '/api/ai/review-reply') return ok({ replies: ['案 1', ' 案 2 ', '案 3', '案 4'] });
+    if (c.method === 'GET' && c.path.endsWith('/pagespeed')) return ok({ url: 'https://x', mobile: { performance: 42, accessibility: 90, seo: 100, bestPractices: 80 }, desktop: null });
+    if (c.method === 'POST' && c.path === '/api/ai/site-audit') return ok({ ok: true, audit: { score: 72, summary: '全体によくできています。', items: [{ category: '導線', issue: 'ボタンが下にある', suggestion: '上にも置く', impact: 'low', score: 85 }, { category: 'SEO最適化', issue: '説明文が短い', suggestion: '120 字にする', impact: 'high', score: 40 }] } });
+    if (c.method === 'GET' && c.path.includes('/subscribers')) return ok({ subscribers: subs });
+    if (c.method === 'GET' && c.path.endsWith('/export-html')) return { status: 200, ok: true, data: null, text: '<!doctype html><title>x</title>' };
+    if (c.method !== 'GET') return ok({ ok: true });
+    return undefined;
+  };
+  const withRate = (env: Env, allowed: boolean | null = true): Env => ({ ...env, ctx: { ...env.ctx, service: () => ({ rpc: async () => ({ data: allowed, error: null }) }) as never } });
+
+  // 設定：週次レポートと、外部連携の入口
+  const st = await hpRegistry.screen('hp.settings', envOf('admin', answer({ ig: { connected: true, media: [] } }), { site: SITE }).env);
+  assert.deepEqual(block(st, 'form')?.fields.map((f) => [f.label, (f as { value?: boolean }).value]), [['メールで受け取る', true]]);
+  assert.deepEqual(block(st, 'list', (b) => b.id === 'integrations')?.items.map((r) => [r.title, r.badge?.text ?? null, r.open]), [
+    ['Instagram連携', '連携中', { screen: 'hp.settings.instagram', params: { site: SITE } }],
+    ['Googleビジネスプロフィール（GMB）連携', '設定済み', { screen: 'hp.settings.gmb', params: { site: SITE } }]]);
+  const d = envOf('readonly', answer(), {});
+  await hpRegistry.run('settings.digest', 'PATCH', op(d.env, { enabled: false }));
+  assert.deepEqual([d.calls.at(-1)?.path, d.calls.at(-1)?.body], ['/api/digest/settings', { enabled: false }]);
+
+  // Instagram：値は secret の項目で受ける。だめなトークンは、項目の断り
+  const ig = await hpRegistry.screen('hp.settings.instagram', envOf('admin', answer(), {}).env);
+  assert.deepEqual(block(ig, 'form')?.fields.map((f) => [f.key, f.type]), [['access_token', 'secret']]);
+  assert.equal(block(await hpRegistry.screen('hp.settings.instagram', envOf('readonly', answer(), {}).env), 'form'), undefined);
+  const i = envOf('admin', answer(), {});
+  assert.match((await hpRegistry.run('settings.instagram.connect', 'POST', op(i.env, { access_token: 'good-token-0123456789' }))).message ?? '', /@sakura と連携しました/);
+  assert.deepEqual(Object.keys((await failOf(hpRegistry.run('settings.instagram.connect', 'POST', op(i.env, { access_token: 'bad-token-0123456789' })))).extra.fields ?? {}), ['access_token']);
+  assert.deepEqual(Object.keys((await failOf(hpRegistry.run('settings.instagram.connect', 'POST', op(i.env, { access_token: 'short' })))).extra.fields ?? {}), ['access_token']);
+  assert.ok(!JSON.stringify(ig).includes('good-token'), '入れた値を、画面に返さない');
+
+  // Google のお店：評価・口コミ・AI の返信案（3 つまで）
+  const g = envOf('admin', answer(), {});
+  const gmb = await hpRegistry.screen('hp.settings.gmb', g.env);
+  assert.deepEqual(block(gmb, 'stats')?.items.map((x) => x.value), ['★ 4.3', '128件']);
+  assert.deepEqual(block(gmb, 'list')?.items.map((r) => [r.title, r.sub]), [['★★★★★ 田中', 'コーヒーがおいしい・1 週間前'], ['★★ 佐藤', '（コメントなし）・2 か月前']]);
+  const reply = await hpRegistry.run('settings.gmb.reply', 'POST', op({ ...g.env, params: { i: '0' } }));
+  assert.deepEqual(g.calls.find((c) => c.path === '/api/ai/review-reply')?.body, { reviewText: 'コーヒーがおいしい', reviewerName: '田中', rating: 5, businessName: 'さくら珈琲店' });
+  assert.deepEqual(reply.screen?.blocks.filter((b) => b.type === 'copy').map((b) => (b.type === 'copy' ? [b.label, b.text] : [])), [['返信案 1', '案 1'], ['返信案 2', '案 2'], ['返信案 3', '案 3']]);
+  assert.equal((await failOf(hpRegistry.run('settings.gmb.reply', 'POST', op({ ...g.env, params: { i: '9' } })))).status, 404);
+  assert.deepEqual(Object.keys((await failOf(hpRegistry.run('settings.gmb', 'PATCH', op(g.env, { gmb_place_id: 'ChIJ abc!' })))).extra.fields ?? {}), ['gmb_place_id']);
+  assert.equal(block(await hpRegistry.screen('hp.settings.gmb', envOf('admin', answer({ place: null }), {}).env), 'list'), undefined, 'Place ID が無いときは、口コミを読まない');
+
+  // サイト診断：速さ（スマホ・PC）と、AI の診断（効果の大きい順）
+  const a = envOf('admin', answer(), { site: SITE2 });
+  const speed = await hpRegistry.run('audit.speed', 'POST', op(a.env));
+  assert.deepEqual(block(speed.screen!, 'stats')?.items.map((x) => [x.label, x.value]), [['速さ', '42'], ['SEO', '100'], ['使いやすさ', '90'], ['作りの良さ', '80']]);
+  assert.ok(speed.screen?.blocks.some((b) => b.type === 'note' && /スマホの表示が遅め/.test(b.text)));
+  const ai = await hpRegistry.run('audit.ai', 'POST', op(a.env));
+  assert.deepEqual(block(ai.screen!, 'steps')?.items.map((x) => [x.title, x.done]), [['SEO最適化（40点）・効果：大', false], ['導線（85点）・効果：小', true]]);
+  assert.deepEqual(allActions(await hpRegistry.screen('hp.audit', envOf('readonly', answer(), { site: SITE }).env)).map((x) => x.label), ['公開の準備を見る'], '非公開・閲覧のみ：測る・診断は出さない');
+
+  // 書き出し：CSV の形（式として動かない・" の重ね・BOM と CRLF）
+  assert.equal(csvOf([['a', 'b'], ['=1+1', 'x"y'], [null, 3]]), '\uFEFF"a","b"\r\n"\'=1+1","x""y"\r\n"","3"');
+  // 宛先は、いつも本人。解除済みの登録者は入れない。回数の上限・送り手が無いときは断る
+  const sent: ExportMail[] = [];
+  setExportSender(async (m) => { sent.push(m); return { ok: true }; });
+  try {
+    const x = envOf('admin', answer(), { site: SITE });
+    const form = block(await hpRegistry.screen('hp.export', x.env), 'form');
+    assert.equal(typeof form?.submit?.confirm === 'object' && /owner@example\.com 宛て/.test(form.submit.confirm.text), true);
+    const done = await hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'subscribers', site: SITE }));
+    assert.deepEqual([sent[0].to, sent[0].file.name, sent[0].file.mime], ['owner@example.com', 'subscribers_2026-12-17.csv', 'text/csv']);
+    assert.equal(sent[0].file.content, '\uFEFF"メール","お名前","登録日"\r\n"a@example.com","\'=SUM(A1)","2026年12月10日"');
+    assert.deepEqual([done.back, /owner@example\.com 宛てに送りました（メールの登録者・1件）/.test(done.message ?? '')], [true, true]);
+    await hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'contacts', site: SITE }));
+    assert.match(sent[1].file.content, /"日時","種別","サイト","名前","メール","電話","内容","ステータス","タグ","メモ"\r\n/);
+    assert.match(sent[1].file.content, /"問い合わせ","さくら珈琲店","山田 花子","hanako@example\.com","090-0000-0001","席の予約はできますか？ 土曜の 4 名です。"/);
+    await hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'html', site: SITE }));
+    assert.deepEqual([sent[2].file.name, sent[2].file.content], ['sakura_2026-12-17.html', '<!doctype html><title>x</title>']);
+    await hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'backup' }));
+    assert.deepEqual(Object.keys(JSON.parse(sent[3].file.content)), ['exported_at', 'sites', 'contacts']);
+    assert.equal((await failOf(hpRegistry.run('export.send', 'POST', op(withRate(x.env, false), { kind: 'contacts', site: SITE })))).status, 429, '回数の上限');
+    assert.equal((await failOf(hpRegistry.run('export.send', 'POST', op(x.env, { kind: 'contacts', site: SITE })))).status, 503, '数えられないときは送らない');
+    assert.deepEqual(Object.keys((await failOf(hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'everything' })))).extra.fields ?? {}), ['kind']);
+    assert.deepEqual(Object.keys((await failOf(hpRegistry.run('export.send', 'POST', op(withRate({ ...x.env, params: {} }), { kind: 'members', site: C1 })))).extra.fields ?? {}), ['site'], 'この会社に無いサイト');
+    assert.equal(sent.length, 4, '断ったときは、送っていない');
+    setExportSender(async () => ({ ok: false, reason: 'not_configured' }));
+    assert.equal((await failOf(hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'contacts', site: SITE })))).description, 'メール送信が設定されていません');
+  } finally { setExportSender(null); }
 });

@@ -54,6 +54,11 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
     { title: '分析', rows: [
       { id: 'analytics', title: 'アクセス', sub: '日ごとの訪問数', screen: 'hp.analytics' },
       { id: 'heatmap', title: 'ヒートマップ', sub: '押された所・どこまで読まれたか', screen: 'hp.heatmap' },
+      { id: 'audit', title: 'サイト診断', sub: '表示の速さ・AI による改善の提案', screen: 'hp.audit' },
+    ] },
+    { title: '設定', rows: [
+      { id: 'settings', title: '設定・外部連携', sub: '週次レポート・Instagram・Google のお店の口コミ', screen: 'hp.settings' },
+      { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV をメールで受け取る', screen: 'hp.export' },
     ] },
   ];
 }

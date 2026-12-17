@@ -28,6 +28,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/sites/[id]/domain/verify', () => import('@/app/api/sites/[id]/domain/verify/route')],
   ['/api/sites/[id]/domain/primary', () => import('@/app/api/sites/[id]/domain/primary/route')],
   ['/api/sites/[id]/pagespeed', () => import('@/app/api/sites/[id]/pagespeed/route')],
+  ['/api/sites/[id]/export-html', () => import('@/app/api/sites/[id]/export-html/route')],
   ['/api/sites/[id]/seo-status', () => import('@/app/api/sites/[id]/seo-status/route')],
   ['/api/sites/[id]/posts', () => import('@/app/api/sites/[id]/posts/route')],
   ['/api/sites/[id]/members', () => import('@/app/api/sites/[id]/members/route')],
@@ -65,14 +66,18 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/ai/chat-analysis', () => import('@/app/api/ai/chat-analysis/route')],
   ['/api/ai/lead-score', () => import('@/app/api/ai/lead-score/route')],
   ['/api/ai/site-audit', () => import('@/app/api/ai/site-audit/route')],
+  ['/api/ai/review-reply', () => import('@/app/api/ai/review-reply/route')],
+  ['/api/instagram', () => import('@/app/api/instagram/route')],
+  ['/api/google/reviews', () => import('@/app/api/google/reviews/route')],
   ['/api/images/upload', () => import('@/app/api/images/upload/route')],
   ['/api/laru/payments', () => import('@/app/api/laru/payments/route')],
   ['/api/laru/payments/connect', () => import('@/app/api/laru/payments/connect/route')],
 ];
 
 export type ApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+/** text：JSON でない答え（HTML の書き出しなど）の、そのままの文字 */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type ApiResult = { status: number; ok: boolean; data: any };
+export type ApiResult = { status: number; ok: boolean; data: any; text?: string };
 /**
  * 今ある管理 API を呼ぶ。body は JSON（FormData のときは、そのまま送る）。
  * ownCompany：読むための要求（GET）の中で、続けて小さな書き込みをするとき（開いた問い合わせを既読にする、など）。
@@ -133,6 +138,6 @@ export function createInternalApi(req: Request, o: { cid?: string | null; table?
     let data: unknown = null;
     const text = await res.text().catch(() => '');
     if (text) { try { data = JSON.parse(text); } catch { data = null; } }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, data };
+    return { status: res.status, ok: res.status >= 200 && res.status < 300, data, ...(data === null && text ? { text } : {}) };
   };
 }

@@ -1053,6 +1053,54 @@ await check('ヒートマップ（クリックの点・スクロール到達率�
   assert(!block(free.json, 'list').items[0].press && actionsIn(free.json).some((a) => a.open?.plans === 'hp'), '無料の会社の画面');
 });
 
+await check('設定（週次レポート・Google のお店の ID・Instagram）・サイト診断・データの書き出し（本人のメールへ。ほかの会社のサイトは選べない）', async () => {
+  const S = { site: site.id };
+  const me = async () => (await svc(`/profiles?id=eq.${subFor(P.admin.uid)}&select=digest_enabled,gmb_place_id`))[0];
+  const r = await screen('hp.settings', S);
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
+  const digest = block(r.json, 'form', (b) => b.id === 'digest');
+  eq(digest.fields[0].label, 'メールで受け取る', '週次レポートの項目');
+  eq((await press(digest.submit, { values: { enabled: false } })).status, 200, '週次レポートを止める');
+  eq((await me()).digest_enabled, false, '保存');
+  eq(block((await screen('hp.settings', S)).json, 'form', (b) => b.id === 'digest').fields[0].value, false, '読み直した値');
+  await press(digest.submit, { values: { enabled: true } });
+  const rows = block(r.json, 'list', (b) => b.id === 'integrations').items;
+  eq(rows.map((x) => x.open.screen).join('/'), 'hp.settings.instagram/hp.settings.gmb', '外部連携の行き先');
+  // Google のお店の ID
+  const gmb = await screen('hp.settings.gmb', S);
+  const gf = block(gmb.json, 'form');
+  const bad = await press(gf.submit, { values: { gmb_place_id: 'ChIJ abc!' } });
+  assert(bad.status === 400 && bad.json.fields?.gmb_place_id, `ID の断り ${bad.text.slice(0, 200)}`);
+  eq((await press(gf.submit, { values: { gmb_place_id: 'ChIJtest_123-abc' } })).status, 200, 'ID を保存');
+  eq((await me()).gmb_place_id, 'ChIJtest_123-abc', '保存した ID');
+  const withId = await screen('hp.settings.gmb', S);
+  eq(withId.status, 200, 'ID を入れたあとの画面（口コミが読めなくても、画面は出る）');
+  eq((await press(gf.submit, { values: { gmb_place_id: '' } })).status, 200, 'ID を消す');
+  eq((await me()).gmb_place_id, null, '消えていない');
+  // Instagram：つないでいない会社には、連携のまとまり（値は secret）
+  const ig = await screen('hp.settings.instagram', S);
+  eq(ig.status, 200, `Instagram ${ig.text.slice(0, 200)}`);
+  eq(block(ig.json, 'form').fields[0].type, 'secret', 'トークンの項目');
+  assert(!block((await screen('hp.settings.instagram', S, P.readonly)).json, 'form'), 'readonly に連携が出ている');
+  // サイト診断：非公開のサイトでは、速さを測る入口を出さない
+  const audit = await screen('hp.audit', S);
+  eq(audit.status, 200, `サイト診断 ${audit.text.slice(0, 200)}`);
+  assert(!actionOf(audit.json, '表示の速さを測る') && actionOf(audit.json, 'AI のサイト診断'), '非公開のサイトの入口');
+  eq((await screen('hp.audit', S, P.other)).status, 404, 'ほかの会社');
+  // 書き出し：送り先は本人。この環境にはメールの送り手が無いので、送る所で断られる（ファイルは作られない）
+  const ex = await screen('hp.export', S);
+  eq(ex.status, 200, `書き出し ${ex.text.slice(0, 200)}`);
+  eq(block(ex.json, 'kv').rows[0].value, `u${P.admin.uid}@example.com`, '送り先');
+  const ef = block(ex.json, 'form');
+  assert(ef.submit.confirm.text.includes(`u${P.admin.uid}@example.com`), '送る前の確かめに、送り先が出ない');
+  const noKind = await press(ef.submit, { values: { kind: 'all-the-things', site: site.id } });
+  assert(noKind.status === 400 && noKind.json.fields?.kind, `種類の断り ${noKind.text.slice(0, 200)}`);
+  const foreign = await press(ef.submit, { values: { kind: 'contacts', site: otherSite.id } });
+  assert(foreign.status === 400 && foreign.json.fields?.site, `ほかの会社のサイト ${foreign.text.slice(0, 200)}`);
+  const send = await press(ef.submit, { values: { kind: 'contacts', site: site.id } });
+  assert(send.status === 200 ? send.json.back === true : send.status === 503 && /[ぁ-ん]/.test(send.json.error_description), `送信の答え ${send.status} ${send.text.slice(0, 200)}`);
+});
+
 await check('サイトの複製・削除（管理者）', async () => {
   const r = await screen('hp.site', { site: second.id });
   const dup = actionOf(r.json, 'このサイトを複製する');
