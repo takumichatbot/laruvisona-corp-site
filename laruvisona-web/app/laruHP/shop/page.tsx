@@ -102,7 +102,8 @@ export default function ShopPage() {
     try {
       const [res, paymentRes] = await Promise.all([
         fetch(`/api/products?siteId=${siteId}`),
-        fetch(`/api/sites/${siteId}/shop/payments`, { cache: 'no-store' }),
+        // 口座の登録（Stripe）から戻ったとき（?connect=returned）は、控えを使わずに読み直す
+        fetch(`/api/sites/${siteId}/shop/payments${typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('connect') === 'returned' ? '?fresh=1' : ''}`, { cache: 'no-store' }),
       ]);
       if (!res.ok) throw new Error('products fetch failed');
       const d = await res.json();

@@ -216,6 +216,14 @@ api_start() {
     export NEXT_PUBLIC_LARUHP_ACCOUNTS=larubot
     # アプリ内課金：手元の Xcode の StoreKit の試験の取引（署名なし）を受ける。開発サーバーだけ（本番では lib/store/apple.ts が受けない）
     export LARU_STORE_ALLOW_XCODE=1
+    # ショップの決済（連結アカウント）：LARUHP_V2_SHOP_PAYMENTS=1 のときだけ有効にする。Connect の Webhook の鍵は、この置き場所の中だけで作る
+    if [ "${LARUHP_V2_SHOP_PAYMENTS:-}" = 1 ]; then
+      [ -s "$STATE/stripe-connect-webhook-secret" ] || (umask 077; node -e 'process.stdout.write("whsec_"+require("crypto").randomBytes(24).toString("hex"))' >"$STATE/stripe-connect-webhook-secret")
+      STRIPE_CONNECT_WEBHOOK_SECRET="$(cat "$STATE/stripe-connect-webhook-secret")"; export STRIPE_CONNECT_WEBHOOK_SECRET
+      export HP_SHOP_PAYMENTS_ENABLED=1
+    else
+      unset STRIPE_CONNECT_WEBHOOK_SECRET HP_SHOP_PAYMENTS_ENABLED HP_BOOKING_PREPAY_ENABLED
+    fi
     export LARUHP_PGRST_URL="http://127.0.0.1:$PGRST_PORT"
     LARUHP_PGRST_JWT_SECRET="$(cat "$STATE/internal-jwt-secret")"; export LARUHP_PGRST_JWT_SECRET
     LARU_HP_PRIVATE_JWKS="$(cat "$STATE/hp-private-jwks.json")"; export LARU_HP_PRIVATE_JWKS

@@ -557,7 +557,7 @@ await check('口座をつなぐ（/api/laru/payments/connect）：admin だけ�
   eq(used.status, 400, '同じリンクの 2 回目');
   const web = await fetch(`${API}/api/laru/payments/return`, { redirect: 'manual' });
   eq(web.status, 303, 'Web の戻り先');
-  eq(web.headers.get('location'), '/laruHP/payments?connect=returned', 'Web の戻り先の行き先');
+  eq(web.headers.get('location'), '/laruHP/shop?connect=returned', 'Web の戻り先の行き先');
 });
 
 await check('消えた会社の確かめ（/api/cron/laru-companies・1 日 1 回）：ADMIN_SECRET だけ。larubot に無い会社は、知らせの company-deleted と同じに消える。有る会社は残る', async () => {

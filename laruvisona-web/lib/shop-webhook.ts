@@ -2,12 +2,21 @@ import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cartFromMetadata, snapshotStripeItems } from './shop-order';
 import { deliverShopOrderNotification } from './shop-notification';
+import { accountModeOrInvalid } from './hp-account/mode';
+import { companyMerchant, type CompanyMerchant } from './hp-account/company-merchant';
 
+/**
+ * 支払い済みの Checkout を、注文として確定する。accountId：イベントの連結アカウント。
+ * 照合：今の形は、サイトの持ち主の口座（hp_payment_accounts）と同じか。LARU アカウントの形は、サイトの会社の口座（larubot）と同じか。
+ * 会社の口座は、控えを使わずに聞く（ほかのアカウントのイベントで注文を作らない）。
+ * 売れる状態かは見ない：支払いは終わっているので、そのあとに口座が止まっても、注文は残す
+ */
 export async function commitShopCheckout(
   session: Stripe.Checkout.Session,
   accountId: string | null,
   db: SupabaseClient,
   stripe: Stripe,
+  deps: { mode?: 'larubot' | 'supabase'; merchant?: (cid: string) => Promise<CompanyMerchant> } = {},
 ) {
   const metadata = (session.metadata || {}) as Record<string, string>;
   const siteId = metadata.laru_site_id;
@@ -15,11 +24,18 @@ export async function commitShopCheckout(
     throw new Error('shop_mismatch');
   }
 
+  const laru = (deps.mode ?? accountModeOrInvalid()) === 'larubot';
   const { data: site, error: siteError } = await db
-    .from('sites').select('name,user_id,settings_json').eq('id', siteId).single();
+    .from('sites').select(laru ? 'name,company_public_id,settings_json' : 'name,user_id,settings_json').eq('id', siteId)
+    .single<{ name: string; user_id?: string; company_public_id?: string; settings_json: unknown }>();
   if (siteError || !site) throw new Error('shop_site');
 
-  if (accountId) {
+  if (laru) {
+    // LARU アカウントの形：イベントの口座が、サイトの会社の口座と同じこと（連結アカウントのイベントだけを受ける）
+    if (!accountId || !site.company_public_id) throw new Error('shop_account');
+    const m = await (deps.merchant ?? ((cid: string) => companyMerchant(cid, { fresh: true })))(site.company_public_id);
+    if (m.accountId !== accountId) throw new Error('shop_account');
+  } else if (accountId) {
     const { data: merchant, error: merchantError } = await db.from('hp_payment_accounts')
       .select('account_id,livemode,charges_enabled,payouts_enabled')
       .eq('user_id', site.user_id).eq('account_id', accountId).maybeSingle();

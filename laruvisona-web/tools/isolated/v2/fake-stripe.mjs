@@ -83,9 +83,20 @@ http.createServer(async (req, res) => {
     state.customers[id] = { id, object: 'customer', email: form.email ?? null, metadata: form.metadata ?? {} };
     return send(res, 200, state.customers[id]);
   }
+  // ショップ：連結アカウントの Checkout（Stripe-Account の見出し）。明細は price_data のまま控える
+  const lineItemsOf = (s) => Object.values(s.line_items_raw ?? {}).map((li, i) => ({
+    id: `li_${s.id}_${i}`, object: 'item', description: li.price_data?.product_data?.name ?? '', quantity: Number(li.quantity ?? 1),
+    amount_total: Number(li.price_data?.unit_amount ?? 0) * Number(li.quantity ?? 1), currency: 'jpy',
+  }));
+  if ((m = p.match(/^\/v1\/checkout\/sessions\/([^/]+)\/line_items$/)) && req.method === 'GET') {
+    const s = state.sessions[m[1]];
+    if (!s || s.account !== (req.headers['stripe-account'] ?? null)) return send(res, 404, { error: { message: 'No such checkout.session', code: 'resource_missing' } });
+    return send(res, 200, { object: 'list', has_more: false, data: lineItemsOf(s) });
+  }
   if (p === '/v1/checkout/sessions' && req.method === 'POST') {
     const id = next('cs');
     state.sessions[id] = {
+      account: req.headers['stripe-account'] ?? null, line_items_raw: form.line_items ?? {},
       id, customer: form.customer, mode: form.mode, price: form.line_items?.['0']?.price, coupon: form.discounts?.['0']?.coupon ?? null,
       metadata: form.metadata ?? {}, subscription_metadata: form.subscription_data?.metadata ?? {},
       client_reference_id: form.client_reference_id ?? null, success_url: form.success_url, cancel_url: form.cancel_url,
