@@ -28,6 +28,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- 決済の口座の登録（Stripe）から、アプリへ戻る口（HP の /api/laru/payments/return/app → jp.laruvisona.laru://payments/return）。
+                 アプリは、アプリの中のブラウザを閉じて、今の画面を読み直すだけ（URL の中身で行き先を変えない） -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="jp.laruvisona.laru" android:host="payments" android:path="/return" />
+            </intent-filter>
+
         </activity>
 
         <provider

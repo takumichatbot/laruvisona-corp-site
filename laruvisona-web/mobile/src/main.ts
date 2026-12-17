@@ -49,6 +49,7 @@ import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } fr
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
 import { Browser } from '@capacitor/browser';
+import { isPaymentsReturn } from './app-links';
 import { buy, deliverPending, listenStore, manageSubscriptions, ownedOnDevice, restore, storeProducts } from './billing';
 import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, sameSlot, type ItemDef, type ServiceKey } from './billing-catalog';
 import { storeKind } from './billing-native';
@@ -2594,6 +2595,14 @@ async function start() {
   });
   // アプリの中のブラウザを閉じたあと（LARU CALL の設定など）
   void Browser.addListener('browserFinished', () => { const then = afterPage; afterPage = null; then?.(); });
+  // 決済の口座の登録（Stripe）から戻ったとき（jp.laruvisona.laru://payments/return）：アプリの中のブラウザを閉じて、
+  // 開く前の画面を読み直す（閉じたあとにすることと同じ）。URL の中身では、行き先を変えない
+  void App.addListener('appUrlOpen', ({ url }) => {
+    if (!isPaymentsReturn(url)) return;
+    const then = afterPage; afterPage = null;
+    void Browser.close().catch(() => { /* もう閉じている */ });
+    then?.();
+  });
   pullToRefresh();
   onPushTap((url) => { const r = routeFromUrl(url); if (r.kind === 'home') return; pending = r; if (account) void afterLogin(); });
   // アプリ内課金：更新・保留が通った取引は HP のサーバーへ。App Store の画面からの購入の意思は、プランの画面で会社を確かめてから買う
