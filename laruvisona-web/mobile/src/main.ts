@@ -1743,10 +1743,11 @@ function renderSite() {
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'preview', onClick: preview }, 'プレビュー'),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'publish', onClick: () => void publish(), disabled: !canPublish(s) || undefined }, s.published ? 'この内容で公開し直す' : '公開する'),
       h('button', { type: 'button', class: 'link', onClick: () => void leaveTo(() => hpContacts(s.id, () => void openSite(s.id))) }, 'このサイトの問い合わせ'),
-      // 細かいデザインの編集は Web 版で。リンクは出さない（Web の制作画面には契約・料金の画面への導線があるため。初版の方針）
     ),
     h('p', { class: 'note info', 'data-testid': 'publish-note', hidden: true }),
-    h('p', { class: 'hint', text: '色や配置などの細かい調整は、パソコン等の Web 版の LARU HP で行えます。' }),
+    // ページ・節（足す・並べ替え・消す）・全部の項目・デザイン・AI の文案は、HP のサーバーが出す画面で（Web の制作スタジオと同じ項目。2026-12-17）
+    h('button', { type: 'button', class: 'secondary', 'data-testid': 'open-structure', onClick: () => void leaveTo(() => laruScreen('hp', 'hp.edit', { site: s.id }, () => void openSite(s.id), { title: 'ページとデザイン' })) }, 'ページ・節・デザインを直す'),
+    h('p', { class: 'hint', text: 'ここでは文章と写真をすぐ直せます。ページや節の追加・並べ替え、色や書体は「ページ・節・デザインを直す」から。' }),
     backButton(),
   );
 }

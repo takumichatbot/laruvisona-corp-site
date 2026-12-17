@@ -300,6 +300,8 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         const mine = typeof start === 'string' && start !== f.fileId ? picked.get(start) ?? null : null;
         if (mine) paint(mine.url, mine.name);
         else if (start === f.fileId) paint(f.url, null);
+        // 繰り返しの中の写真（HP：ファイルの印が写真の URL そのもの）。保存してある写真は、その URL で見せる
+        else if (isImage && typeof start === 'string' && /^https:\/\//.test(start)) paint(start, null);
         else paint(null, typeof start === 'string' ? '選んだファイル（まだ保存していません）' : null);
         const pick = h('input', { id, type: 'file', class: 'visually-hidden', accept: f.accept ?? (isImage ? 'image/*' : undefined), disabled: f.readonly || undefined });
         const clear = h('button', { type: 'button', class: 'link danger', hidden: !values[f.key] || undefined, 'data-testid': 'upload-clear', onClick: () => { pick.value = ''; paint(null, null); clear.hidden = true; set(null); } }, '外す');
