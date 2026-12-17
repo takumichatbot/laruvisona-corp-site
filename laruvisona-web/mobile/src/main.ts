@@ -2159,7 +2159,8 @@ function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan):
   const src = sp.plan === 'free' ? '' : sp.source ? LB_SOURCE[sp.source] ?? '' : '';
   const what = name && src ? `${name}（${src}${ends}）` : name || src || '—';
   const notes: string[] = [`この会社の ${product}：${what}`];
-  if (sp.manage === 'web') notes.push('このプランはアプリからは変更できません。');
+  // Web でご契約のプラン：どこで手続きするかを、文で出す（リンクは置かない。larubot の 22 回目の返事の 4-5）
+  if (sp.manage === 'web') notes.push('このプランは Web でのご契約です。アプリからは変更できません。変更・解約は、Web の管理画面（larubot.tokyo）でお手続きください。');
   const reached = sp.limit === 'reached' && service !== 'call';   // LARU CALL の上限は、別の知らせ（callStatusNote）で出す
   if (reached) notes.push(LIMIT_REACHED);
   return note(notes.join(' '), reached ? 'warn' : 'info', 'plans-current');
