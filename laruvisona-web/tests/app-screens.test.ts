@@ -4,6 +4,7 @@ import { createInternalApi, matchRoute, type ApiResult, type InternalApi } from 
 import { createRegistry, failFrom, need, type Env, type OpEnv } from '../lib/app-screens/registry.ts';
 import { AppFail, doPath, longDate, oneLine, shortTime, toScreen, tokyoYmd, type Block, type Screen } from '../lib/app-screens/wire.ts';
 import { hpRegistry } from '../lib/app-screens/hp/index.ts';
+import { screensVersion } from '../lib/app-screens/serve.ts';
 import { bucket } from '../lib/app-screens/hp/analytics.ts';
 import { deliveryWarning } from '../lib/app-screens/hp/contacts.ts';
 import type { HpContext } from '../lib/hp-account/context.ts';
@@ -53,7 +54,7 @@ function envOf(perm: 'admin' | 'member' | 'readonly', answer: (c: Call) => ApiRe
     if (method === 'GET' && path.startsWith('/api/sites/analytics')) return ok({ data: { [SITE]: [], [SITE2]: [] }, days: [] });
     return no(404, { error: 'Not found' });
   };
-  const env: Env = { api, ctx: ctxOf(perm, plan), params, now: NOW };
+  const env: Env = { api, ctx: ctxOf(perm, plan), params, now: NOW, ver: 2 };
   return { env, calls };
 }
 const op = (env: Env, values: Record<string, unknown> = {}, ids: string[] = []): OpEnv => ({ ...env, values, ids, body: {} });
@@ -745,6 +746,12 @@ test('顧客：CRM の数字と段階・メールの送信（しるし・A/B・�
   assert.match(form?.submit?.path ?? '', /^\/api\/app\/do\/newsletter\.send\?site=[0-9a-f-]+&rid=[0-9a-f-]{36}$/);
   assert.equal(typeof form?.submit?.confirm === 'object' && form.submit.confirm.title, '送信内容の確認');
   assert.equal(block(await hpRegistry.screen('hp.newsletter.compose', envOf('member', answer, { site: SITE }).env), 'form')?.submit, undefined);
+  // 古いアプリ（送る前の確かめを出せない）には、送信を出さない・送らせない
+  const old = { ...envOf('admin', answer, { site: SITE, rid: RID }).env, ver: 1 };
+  const oldScreen = await hpRegistry.screen('hp.newsletter.compose', old);
+  assert.equal(block(oldScreen, 'form')?.submit, undefined);
+  assert.ok(oldScreen.blocks.some((b) => b.type === 'note' && /アプリを最新の版に更新/.test(b.text)));
+  assert.equal((await failOf(hpRegistry.run('newsletter.send', 'POST', op(old, { subject: 'x', body: 'y' })))).status, 400);
   const s = envOf('admin', answer, { site: SITE, rid: RID });
   const sent = await hpRegistry.run('newsletter.send', 'POST', op(s.env, { segment: 'veteran', subject: ' 件名A ', ab: true, subjectB: '件名B', body: '本文\n2 行目' }));
   assert.deepEqual(s.calls.find((c) => c.method === 'POST')?.body, { siteId: SITE, requestId: RID, subject: '件名A', body: '本文\n2 行目', segment: 'veteran', subjectB: '件名B' });
@@ -870,4 +877,14 @@ test('集客と分析：ポップアップは設定の popups だけを書き換
   assert.equal((await failOf(hpRegistry.run('translate.run', 'POST', op({ ...l.env, params: { site: SITE, locale: 'fr' } })))).status, 400);
   const hp = await hpRegistry.screen('hp.translate', envOf('admin', answer, { site: SITE }, { plan: 'hp', subscription_status: 'active' }).env);
   assert.equal(block(hp, 'list')?.items[0].press, undefined);
+});
+
+test('アプリの版：X-LARUHP-Client の screens= を読む。書いていない・読めないものは 1', () => {
+  assert.equal(screensVersion('app; screens=2'), 2);
+  assert.equal(screensVersion('app;screens=12'), 12);
+  assert.equal(screensVersion('app'), 1);
+  assert.equal(screensVersion(null), 1);
+  assert.equal(screensVersion('app; screens=0'), 1);
+  assert.equal(screensVersion('app; xscreens=9'), 1);
+  assert.equal(screensVersion('app; screens=two'), 1);
 });

@@ -13,6 +13,8 @@ export type Env = {
   /** 行き先の値・さがす・しぼり込み・続き（URL の ? の後ろ） */
   params: Record<string, string>;
   now: Date;
+  /** アプリが分かる「画面の記述」の版（書いていないアプリは 1。lib/app-screens/serve.ts の screensVersion） */
+  ver?: number;
 };
 export type OpEnv = Env & {
   /** 入力のまとまり・押したときに聞いた項目の値 */

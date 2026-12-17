@@ -42,7 +42,7 @@ async function envOf(req: Request): Promise<{ ok: true; env: Env } | { ok: false
   const params: Record<string, string> = {};
   for (const [k, v] of new URL(req.url).searchParams) if (KEY.test(k) && !(k in params)) params[k] = v.slice(0, 2000);
   const cid = ctx.scope.mode === 'larubot' ? ctx.scope.cid : null;
-  return { ok: true, env: { api: createInternalApi(req, { cid }), ctx, params, now: new Date() } };
+  return { ok: true, env: { api: createInternalApi(req, { cid }), ctx, params, now: new Date(), ver: screensVersion(req.headers.get('x-laruhp-client')) } };
 }
 
 export async function serveScreen(req: Request, registry: Registry, name: string): Promise<Response> {
@@ -77,4 +77,14 @@ export async function serveOp(req: Request, registry: Registry, name: string): P
     const done = await registry.run(name, req.method.toUpperCase(), { ...r.env, values, ids, body });
     return NextResponse.json(done, { headers: noStore });
   } catch (e) { return failResponse(e); }
+}
+
+/**
+ * アプリが分かる「画面の記述」の版（X-LARUHP-Client: app; screens=2）。書いていないアプリは 1。
+ * 2：送る前の確かめ（submit.confirm）・終わったら戻る（back）・入力を変えたときの文（unsaved）・ヒートマップの部品（heat）
+ * 古いアプリには、確かめなしで動いてしまう操作（メールの一斉送信）を出さない
+ */
+export function screensVersion(header: string | null): number {
+  const m = /(?:^|;)\s*screens=(\d{1,3})\s*(?:;|$)/.exec(header ?? '');
+  return m ? Math.max(1, Number(m[1])) : 1;
 }

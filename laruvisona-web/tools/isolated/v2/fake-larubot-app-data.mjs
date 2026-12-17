@@ -112,7 +112,7 @@ function seedCompany(cid, flags) {
 
 export function createAppData({ now = Date.now } = {}) {
   let data = new Map();
-  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true });
+  const FLAGS = () => ({ reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true });
   let flags = FLAGS();
   const of = (cid) => { const key = `${cid}:${flags.sampleCompany}`; if (!data.has(key)) data.set(key, seedCompany(cid, flags)); return data.get(key); };
   const isSample = (cid) => cid === 'cmp_b' && flags.sampleCompany;
@@ -131,7 +131,9 @@ export function createAppData({ now = Date.now } = {}) {
         seo: { plan: 'starter', source: 'app_store', manage: 'store', limit: 'ok', store: store('jp.laruvisona.laru.seo.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
         call: { plan: 'standard', source: 'app_store', manage: 'store', limit: flags.limit, in_app: true, setup: flags.setup,
           calls: flags.limit === 'reached' ? { included: 130, used: 130, credits: 0, left: 0, period_end: days(21) } : { included: 130, used: 42, credits: 0, left: 88, period_end: days(21) },
-          options: {}, store: store('jp.laruvisona.laru.call.standard.monthly') },
+          options: {}, store: store('jp.laruvisona.laru.call.standard.monthly'),
+          // AI からの発信を使っている会社だけ（larubot の 22 回目の返事の 3-2）。screen：その人が発信の画面を使えるか
+          ...(flags.outbound ? { outbound: { plan: flags.outbound, label: flags.outbound === 'sales_call' ? '営業電話（AI）' : 'フォローコール', source: 'web', manage: 'web', screen: flags.outboundScreen !== false } } : {}) },
       };
     }
     if (cid === 'cmp_b') return { bot: { plan: 'free', source: 'free', manage: 'none', limit: 'ok' }, seo: { plan: null, source: null, manage: 'none', limit: 'ok' }, call: { plan: null, source: null, manage: 'none', limit: 'ok', in_app: true, setup: null } };

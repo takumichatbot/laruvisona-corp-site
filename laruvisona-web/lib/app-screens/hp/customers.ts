@@ -213,7 +213,10 @@ async function composeScreen(e: Env): Promise<Screen> {
   if (!admin) blocks.push({ type: 'note', tone: 'info', text: 'お客さまへ一斉に送るのは、会社の管理者だけができます。' });
   if (paused) blocks.push({ type: 'note', tone: 'warn', text: 'このサイトのニュースレター配信は一時停止中です' });
   if (!active.length) blocks.push({ type: 'note', tone: 'info', text: '登録者がいません。ニュースレター登録ブロックをサイトに追加して公開してください' });
-  const can = admin && !paused && active.length > 0;
+  // 送る前の確かめが出せるアプリ（画面の記述の版 2 から）にだけ、送信を出す。古いアプリでは、押すとそのまま送られてしまうため
+  const fresh = (e.ver ?? 1) >= 2;
+  if (!fresh) blocks.push({ type: 'note', tone: 'warn', text: 'この画面から送るには、アプリを最新の版に更新してください。' });
+  const can = admin && !paused && active.length > 0 && fresh;
   const fields: Field[] = [
     { key: 'segment', label: '送信セグメント', type: 'select', value: 'all', required: true, options: SEGMENTS.map((s) => ({ value: s.value, label: `${s.label}（${countIn(s)}件）` })), readonly: !can },
     { key: 'subject', label: '件名', type: 'text', value: '', required: true, max: 200, placeholder: 'メールの件名を入力...', readonly: !can },
@@ -455,6 +458,7 @@ const ops: Module['ops'] = {
     method: 'POST',
     async run(e) {
       const site = await siteSummary(e);
+      if ((e.ver ?? 1) < 2) throw invalid('この画面から送るには、アプリを最新の版に更新してください。');
       if (!isUuid(e.params.rid)) throw invalid('画面を読み込み直してから、もう一度お試しください。');
       const subject = (vText(e.values, 'subject') ?? '').trim();
       if (!subject) throw fieldError('subject', '件名を入れてください。');

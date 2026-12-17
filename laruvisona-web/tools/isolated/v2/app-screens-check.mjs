@@ -54,8 +54,8 @@ async function svc(pathname, init = {}) {
 }
 const rpc = (fn, args) => svc(`/rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) });
 
-async function api(pathname, { who, method = 'GET', body, cid } = {}) {
-  const h = {};
+async function api(pathname, { who, method = 'GET', body, cid, client = 'app; screens=2' } = {}) {
+  const h = { 'X-LARUHP-Client': client };   // アプリと同じ（画面の記述の版 2）
   if (who) h.Authorization = `Bearer ${token(who)}`;
   if (body !== undefined) h['Content-Type'] = 'application/json';
   if (method !== 'GET') h['x-laru-cid'] = cid === undefined ? (who?.cid ?? '') : cid;
@@ -847,6 +847,10 @@ await check('メール：登録者（有効・解除済み・さがす・解除�
   assert(/[?&]rid=[0-9a-f-]{36}/.test(form.submit.path), '送信のしるしが無い');
   eq(form.fields.find((f) => f.key === 'subjectB').show_if.key, 'ab', '件名 B は、A/B のときだけ');
   assert(!block((await screen('hp.newsletter.compose', S, P.member)).json, 'form').submit, 'member に送信が出ている');
+  // 古いアプリ（送る前の確かめを出せない版）には、送信を出さない。押されても送らない
+  const oldApp = await api(`/api/app/screens/hp.newsletter.compose?site=${pub.id}`, { who: P.admin, client: 'app' });
+  assert(!block(oldApp.json, 'form').submit && blocksOf(oldApp.json, 'note').some((b) => b.text.includes('最新の版')), '古いアプリに送信が出ている');
+  eq((await api(form.submit.path, { who: P.admin, method: 'POST', client: 'app', body: { values: { segment: 'all', subject: 'x', body: 'y' } } })).status, 400, '古いアプリからの送信');
   const noSubject = await press(form.submit, { values: { segment: 'all', subject: '', body: '本文' } });
   assert(noSubject.status === 400 && noSubject.json.fields?.subject, `件名の断り ${noSubject.text.slice(0, 200)}`);
   const noB = await press(form.submit, { values: { segment: 'all', subject: 'A', ab: true, body: '本文' } });
