@@ -36,6 +36,11 @@ export type CallPlan = ServicePlan & {
   in_app?: boolean; setup?: 'ready' | 'preparing' | 'none' | null;
   calls?: { included: number; used: number; credits: number; left: number; period_end?: string } | null;
   options?: Record<string, ServicePlan & { label?: string; minutes?: { included: number; used: number; left: number; period_end?: string } | null }> | null;
+  /**
+   * AI からの発信（営業電話（AI）・フォローコール）を使っている会社だけ（larubot の 22 回目の返事の 3-2）。
+   * screen：その人が、発信の画面（/in-app/call/outbound）を使えるか（会社の管理者だけ true）。無い会社には、入口を出さない
+   */
+  outbound?: { plan?: string | null; label?: string | null; source?: string | null; manage?: string | null; screen?: boolean } | null;
 };
 export type CompanyServices = {
   bot?: ServicePlan | null; seo?: ServicePlan | null; call?: CallPlan | null;

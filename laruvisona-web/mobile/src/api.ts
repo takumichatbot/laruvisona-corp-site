@@ -20,7 +20,9 @@ export async function api(path: string, init: RequestInit = {}, retried = false)
   if (!who || !token) throw new ApiError('ログインが必要です', 401, {});
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
-  headers.set('X-LARUHP-Client', 'app');
+  // screens：このアプリが分かる「画面の記述」の版（2＝送る前の確かめ・終わったら戻る・入力を変えたときの文・ヒートマップ）。
+  // HP のサーバーは、古い版のアプリには、確かめなしで動いてしまう操作を出さない
+  headers.set('X-LARUHP-Client', 'app; screens=2');
   const method = (init.method || 'GET').toUpperCase();
   if (usesLaru() && method !== 'GET' && method !== 'HEAD' && renderedCompany) headers.set('X-LARU-CID', renderedCompany);
   let res: Response;

@@ -819,10 +819,17 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
   const call = svc === 'call' ? services?.call ?? null : null;
   const native = menuGroups(menu, svc).length > 0;   // larubot がメニューを出している会社：設定は、アプリの画面で行う
   const title = native || svc === 'call' ? '設定とご契約' : 'ご契約';
+  // AI からの発信（営業電話（AI）・フォローコール）：larubot が「この人は使える」と答えたときだけ入口を出す。
+  // larubot のメニュー（アプリの画面）に発信の画面があるときは、そちらを使う（入口を 2 つ出さない）
+  const out = !before ? outboundOf(call) : null;
+  const outInMenu = menuGroups(menu, svc).some((g) => g.items.some((it) => it.screen.startsWith('call.outbound')));
+  const outButton = out && !outInMenu ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-outbound', onClick: () => void openOutbound(cid) }, out.label) : null;
+  const outHint = outButton ? h('p', { class: 'hint', text: 'かける先・ご案内の内容・かけた電話の結果を扱います（larubot.tokyo の画面が開きます）。' }) : null;
   if (native) {
     return h('section', { class: 'section', 'aria-label': title, 'data-testid': 'svc-footer' },
       h('h2', { class: 'section-title', text: title }),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-menu', onClick: () => void menuScreen(svc) }, `${sv.product} のメニュー（設定・道具）`),
+      outButton, outHint,
       sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, sp) : null,
       call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null,
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc]) }, 'プランとお支払い'));
@@ -831,6 +838,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
     h('h2', { class: 'section-title', text: title }),
     svc === 'call' && !before ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-setup', onClick: () => void openCallSetup(cid) }, 'LARU CALL の設定') : null,
     svc === 'call' && !before ? h('p', { class: 'hint', text: '電話番号・受付の内容・受付のオンとオフを設定します（larubot.tokyo の画面が開きます。はじめての時は、LARU アカウントでログインします）。' }) : null,
+    outButton, outHint,
     // チャット・SEO の設定の画面は、larubot が「ある」と答えたときだけ入口を出す（plans の in_app_screens に "setup"）
     svc !== 'call' && hasSetupScreen(sp) ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-setup', onClick: () => void openSetup(svc, cid) }, `${sv.product} の設定`) : null,
     svc !== 'call' && hasSetupScreen(sp) ? h('p', { class: 'hint', text: 'larubot.tokyo の画面が開きます（はじめての時は、LARU アカウントでログインします）。' }) : null,
@@ -862,6 +870,14 @@ async function openSetup(svc: LaruSvc, cid: string) {
   try { await openInApp(`/in-app/${svc}/setup?cid=${encodeURIComponent(cid)}`, reloadAfterSetup); } finally { openingSetup = false; }
 }
 const openCallSetup = (cid: string) => openSetup('call', cid);
+/** AI からの発信の画面（/in-app/call/outbound?cid=。営業電話（AI）・フォローコール）。名前は、larubot が返した名前 */
+const outboundOf = (call: CallPlan | null): { label: string } | null =>
+  (call?.outbound && call.outbound.screen === true ? { label: typeof call.outbound.label === 'string' && call.outbound.label.trim() ? call.outbound.label.trim().slice(0, 30) : 'AI からの発信' } : null);
+async function openOutbound(cid: string) {
+  if (openingSetup) return;
+  openingSetup = true;
+  try { await openInApp(`/in-app/call/outbound?cid=${encodeURIComponent(cid)}`, reloadAfterSetup); } finally { openingSetup = false; }
+}
 const hasSetupScreen = (sp: ServicePlan | null) => Array.isArray(sp?.in_app_screens) && sp.in_app_screens.includes('setup');
 
 /* ── larubot の設定・一覧・道具の画面（画面の記述。2026-12-17）──
