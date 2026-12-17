@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendAppPushToTokens, type AppPushPayload, type AppPushSender, type PushTokenRow } from '@/lib/app-push';
 import { usersMuting } from '@/lib/app-push-prefs';
+import { missingTable } from '@/lib/hp-account/company-brand';
 import type { ActivityType, LaruSecurityEvent } from './security-event';
 
 export type ActivityEvent = Extract<LaruSecurityEvent, { kind: 'activity' }>;
@@ -58,10 +59,14 @@ export async function notifyActivity(db: SupabaseClient, e: ActivityEvent, o: { 
   return sendAppPushToTokens(targets, activityPayload(e), db, o.sender);
 }
 
-/** 会社から外れた・会社が消えた：その会社の端末の控えを外す（以後、その会社の知らせを出さない） */
+/**
+ * 会社から外れた・会社が消えた：その会社の端末の控えを外す（以後、その会社の知らせを出さない）。
+ * 表がまだ無い DB（90 の 18 を当てる前）では、外すものも無いので済んだ扱い（知らせの受け取りを 503 で止めない）
+ */
 export async function forgetPushCompany(db: SupabaseClient, o: { cid: string; sub?: string }) {
   let q = db.from('laruhp_push_companies').delete().eq('cid', o.cid);
   if (o.sub) q = q.eq('user_id', o.sub);
   const { error } = await q;
-  return error ? { error: error.message } : { ok: true as const };
+  if (error && !missingTable((error as { code?: string }).code)) return { error: error.message };
+  return { ok: true as const };
 }

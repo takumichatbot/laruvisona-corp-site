@@ -163,3 +163,10 @@ test('種類ごとの受け取り：その種類を止めている人の端末�
   const art = await activityTargets(db, { cid: 'cmp_a', audience: 'all', type: 'article_ready' });
   assert.deepEqual(Array.isArray(art) && art.map((r) => r.id).sort(), ['t1', 't2'], '記事ができたは止めていない');
 });
+
+test('会社から外れた知らせ：表がまだ無い DB（90 の 18 の前）では、済んだ扱い（受け取りを 503 で止めない）', async () => {
+  const missing = { from: () => { const q = { delete() { return q; }, eq() { return q; }, then(res: (v: unknown) => unknown) { return Promise.resolve({ error: { code: 'PGRST205', message: 'Could not find the table' } }).then(res); } }; return q; } } as never;
+  assert.deepEqual(await forgetPushCompany(missing, { cid: 'cmp_a', sub: A }), { ok: true });
+  const broken = { from: () => { const q = { delete() { return q; }, eq() { return q; }, then(res: (v: unknown) => unknown) { return Promise.resolve({ error: { code: '08006', message: 'connection failure' } }).then(res); } }; return q; } } as never;
+  assert.deepEqual(await forgetPushCompany(broken, { cid: 'cmp_a' }), { error: 'connection failure' });
+});
