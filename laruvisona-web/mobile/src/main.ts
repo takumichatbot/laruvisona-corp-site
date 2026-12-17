@@ -2142,6 +2142,47 @@ function hpScreenFromNotice(screen: 'hp.booking' | 'hp.orders', siteId: string) 
   return laruScreen('hp', screen, { site: siteId }, () => void sitesScreen(), { title: screen === 'hp.booking' ? '予約管理' : '注文管理' });
 }
 
+/**
+ * 通知の種類ごとの受け取り（人ごと。HP のサーバーが持つ：/api/app-push/prefs。90 の 18）。
+ * 切り替えたら、すぐに保存する（保存できなければ元に戻して、わけを出す）。HP のサーバーが選べない形のときは出さない
+ */
+type PushKindRow = { kind: string; service: string; label: string };
+function pushPrefsBox(t: Ticket): HTMLElement {
+  const box = h('div', { class: 'push-prefs', 'data-testid': 'push-prefs', hidden: true });
+  const status = h('p', { class: 'note warn', role: 'status', 'data-testid': 'push-prefs-status', hidden: true });
+  void (async () => {
+    let r: { available?: boolean; kinds?: PushKindRow[]; muted?: string[] };
+    try { r = await api('/api/app-push/prefs') as typeof r; } catch { return; }
+    if (!live(t) || r.available !== true || !Array.isArray(r.kinds)) return;
+    let muted = new Set((r.muted ?? []).filter((k) => typeof k === 'string'));
+    // 切り替え（電話の受付・予約…）。アプリのほかの切り替えと同じ形（role=switch のボタン）。名前を押しても切り替わる
+    const save = async (sw: HTMLButtonElement, kind: string) => {
+      const on = sw.getAttribute('aria-checked') !== 'true';
+      const next = new Set(muted);
+      if (on) next.delete(kind); else next.add(kind);
+      sw.setAttribute('aria-checked', on ? 'true' : 'false');
+      sw.disabled = true; status.hidden = true;
+      try {
+        const res = await api('/api/app-push/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ muted: [...next] }) }) as { muted?: string[] };
+        muted = new Set(res.muted ?? [...next]);
+      } catch {
+        sw.setAttribute('aria-checked', muted.has(kind) ? 'false' : 'true');
+        status.textContent = '通知の設定を保存できませんでした。電波の良い所で、もう一度お試しください。'; status.hidden = false;
+      } finally { if (live(t)) sw.disabled = false; }
+    };
+    box.append(h('p', { class: 'small muted', text: '受け取る知らせを選べます（どの会社の知らせにも、同じ設定が使われます）。' }),
+      h('ul', { class: 'list' }, ...r.kinds.map((k) => {
+        const labelId = `push-kind-${k.kind}-label`;
+        const sw = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': muted.has(k.kind) ? 'false' : 'true', 'aria-labelledby': labelId, 'data-testid': `push-kind-${k.kind}` },
+          h('span', { class: 'switch-knob', 'aria-hidden': 'true' })) as HTMLButtonElement;
+        sw.addEventListener('click', () => void save(sw, k.kind));
+        return h('li', { class: 'row' }, h('div', { class: 'toggle-row' }, h('span', { class: 'field-label', id: labelId, onClick: () => { if (!sw.disabled) sw.click(); } }, k.label), sw));
+      })), status);
+    box.hidden = false;
+  })();
+  return box;
+}
+
 /* ── アカウントと契約（購入・アップグレード・外部の申込への導線は置かない） ──
   ・契約の状態と「いまできないことの理由」を出す。購入・プラン変更・料金の画面への導線は出さない（Web のページも開かない）。
   ・アカウント削除はアプリの中から始められるようにする（Apple 5.1.1(v)・Google Play のアカウント削除の要件）。
@@ -2181,7 +2222,7 @@ async function accountScreen() {
     push.supported
       ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-enable', disabled: push.enabled || undefined,
         onClick: async () => { const r = await pushEnable(account?.id ?? ''); if (live(t)) { flashIn('push-note', r.message); } } },
-        push.enabled ? 'この端末で受付の通知を受け取っています' : 'この端末で受付の通知を受け取る')
+        push.enabled ? 'この端末で通知を受け取っています' : 'この端末で通知を受け取る')
       : note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'),
     h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true })];
   // 見た目：標準はホワイト。この端末にだけ残す
@@ -2238,9 +2279,10 @@ async function laruAccountScreen(t: Ticket) {
     push.supported
       ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-enable', disabled: push.enabled || undefined,
         onClick: async () => { const r = await pushEnable(account?.id ?? ''); if (live(t)) { flashIn('push-note', r.message); } } },
-        push.enabled ? 'この端末で受付の通知を受け取っています' : 'この端末で受付の通知を受け取る')
+        push.enabled ? 'この端末で通知を受け取っています' : 'この端末で通知を受け取る')
       : note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'),
-    h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true })];
+    h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true }),
+    push.enabled ? pushPrefsBox(t) : null];
   const current = companies.find((c) => c.current);
   const companyNote = h('p', { class: 'note info', 'data-testid': 'company-note', hidden: true });
   const switchTo = async (cid: string) => {
