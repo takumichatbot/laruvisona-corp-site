@@ -473,3 +473,12 @@ test('一覧の行：押したときにそのまま行う操作（press）。く
   assert.equal((parseField({ key: 'x', label: 'x', type: 'repeat', fields: [{ key: 'a', label: 'a', type: 'text' }] }) as FieldOf<'repeat'>).compact, false);
   assert.equal((parseField({ key: 'x', label: 'x', type: 'repeat', compact: true, fields: [1, 2, 3, 4].map((n) => ({ key: `k${n}`, label: 'a', type: 'text' })) }) as FieldOf<'repeat'>).compact, false, '項目が 4 つ以上なら、1 行にしない');
 });
+
+test('ヒートマップの部品：点は [横 %, 縦 %]（0〜100）だけを受ける。点が無ければ出さない', () => {
+  const b = parseBlock(HP, { type: 'heat', title: 'クリックヒートマップ', caption: '赤いほど集中', points: [[50, 50], [0, 100], [120, 5], ['10', 5], [10], 'x', [33.3, 66.6]] }) as BlockOf<'heat'>;
+  assert.deepEqual(b.points, [[50, 50], [0, 100], [33.3, 66.6]]);
+  assert.equal(b.caption, '赤いほど集中');
+  assert.equal(parseBlock(HP, { type: 'heat', points: [] }), null);
+  assert.equal(parseBlock(HP, { type: 'heat', points: [[-1, 5]] }), null);
+  assert.equal((parseBlock(HP, { type: 'heat', points: Array.from({ length: 5000 }, () => [1, 1]) }) as BlockOf<'heat'>).points.length, 3000, '多すぎる点は、3000 個まで');
+});

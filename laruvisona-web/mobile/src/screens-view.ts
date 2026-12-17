@@ -477,6 +477,53 @@ function qrCanvas(m: boolean[][], size = 1024): HTMLCanvasElement | null {
   m.forEach((row, r) => row.forEach((dark, col) => { if (dark) g.fillRect((col + quiet) * cell, (r + quiet) * cell, cell, cell); }));
   return c;
 }
+/**
+ * 押された所の濃淡（ヒートマップ）。点ごとに丸いぼかしを重ね、重なりの濃さを色（青 → 黄 → 赤）に置き換える。
+ * 枠は、画面（ビューポート）の縦横。上から 1/3 ごとに目安の線を引く
+ */
+export function heatPalette(): Uint8ClampedArray {
+  const stops: Array<[number, number, number, number]> = [[0, 56, 189, 248], [0.45, 250, 204, 21], [0.75, 249, 115, 22], [1, 220, 38, 38]];
+  const out = new Uint8ClampedArray(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255;
+    const k = Math.max(1, stops.findIndex((s) => s[0] >= t));
+    const a = stops[k - 1], b = stops[k];
+    const f = b[0] === a[0] ? 0 : (t - a[0]) / (b[0] - a[0]);
+    for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.round(a[c + 1] + (b[c + 1] - a[c + 1]) * f);
+  }
+  return out;
+}
+function heatBlock(b: BlockOf<'heat'>): HTMLElement {
+  const W = 300, H = 400;
+  const canvas = h('canvas', { class: 'heat-canvas', width: String(W), height: String(H), role: 'img', 'aria-label': `押された所の濃淡（${b.points.length} 件）`, 'data-testid': 'heat-canvas' }) as HTMLCanvasElement;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (ctx) {
+    // 濃さ：点が多いほど 1 点を薄くする（少なくても見え、多くても塗りつぶさない）
+    const r = 26;
+    const alpha = Math.max(0.05, Math.min(0.5, 4 / Math.sqrt(b.points.length)));
+    for (const [x, y] of b.points) {
+      const cx = (x / 100) * W, cy = (y / 100) * H;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, `rgba(0,0,0,${alpha})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+    try {
+      const img = ctx.getImageData(0, 0, W, H);
+      const pal = heatPalette();
+      for (let i = 0; i < img.data.length; i += 4) {
+        const a = img.data[i + 3];
+        if (!a) continue;
+        img.data[i] = pal[a * 3]; img.data[i + 1] = pal[a * 3 + 1]; img.data[i + 2] = pal[a * 3 + 2];
+        img.data[i + 3] = Math.min(235, 70 + a * 1.4);
+      }
+      ctx.putImageData(img, 0, 0);
+    } catch { /* 色に置き換えられない端末では、濃淡（灰色）のまま出す */ }
+  }
+  return titled(b.title, 'heat-block', h('div', { class: 'heat-box card', 'data-testid': 'heat-box' },
+    h('div', { class: 'heat-frame' }, canvas),
+    h('div', { class: 'heat-legend', 'aria-hidden': 'true' }, h('span', { text: '低' }), h('i'), h('span', { text: '高' })),
+    b.caption ? h('p', { class: 'hint', text: b.caption }) : null));
+}
 function qrBlock(b: BlockOf<'qr'>): HTMLElement {
   const box = h('div', { class: 'card qr-box', 'data-testid': 'qr-box' }, h('p', { class: 'hint', role: 'status', text: 'QR コードを作っています…' }));
   const failed = () => box.replaceChildren(h('p', { class: 'empty-line', text: 'QR コードを作れませんでした。' }));
@@ -583,6 +630,8 @@ function blockEl(b: Block, host: ScreenHost, forms: Array<() => boolean>, n: num
     }
     case 'qr':
       return qrBlock(b);
+    case 'heat':
+      return heatBlock(b);
     case 'image':
       // 読めない画像は、枠ごと出さない
       return titled(b.title, 'image-block', h('img', { class: 'screen-image', src: b.url, alt: b.alt, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer',

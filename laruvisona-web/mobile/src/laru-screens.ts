@@ -113,6 +113,8 @@ export type Block = BlockBase & (
   | { type: 'buttons'; items: Action[] }
   | { type: 'tabs'; key: string; label: string | null; value: string; options: Array<{ value: string; label: string }> }
   | { type: 'qr'; text: string; caption: string | null }
+  /** 押された所の濃淡。points は [横 %, 縦 %]（0〜100） */
+  | { type: 'heat'; points: Array<[number, number]>; caption: string | null }
 );
 export type BlockOf<T extends Block['type']> = Extract<Block, { type: T }>;
 /** その種類の項目の形（select と radio のように、同じ形を 2 つの種類で使うものがあるので、種類を「含む」形を取り出す） */
@@ -598,6 +600,11 @@ export function parseBlock(cid: Scope, v: unknown): Block | null {
       if (options.length < 2) return null;
       const value = optValue(o.value);
       return { type: 'tabs', title, key: o.key, label: str(o.label, 30), options, value: value !== null && options.some((p) => p.value === value) ? value : options[0].value };
+    }
+    case 'heat': {
+      const pct = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null);
+      const points = arr(o.points).flatMap((x): Array<[number, number]> => { const a = Array.isArray(x) ? x : []; const px = pct(a[0]); const py = pct(a[1]); return px === null || py === null ? [] : [[px, py]]; }).slice(0, 3000);
+      return points.length ? { type: 'heat', title, points, caption: str(o.caption, 300) } : null;
     }
     case 'qr': { const t = typeof o.text === 'string' ? o.text.trim() : ''; return t && t.length <= 600 ? { type: 'qr', title, text: t, caption: str(o.caption, 300) } : null; }
     default:
