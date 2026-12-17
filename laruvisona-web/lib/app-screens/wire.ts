@@ -70,7 +70,8 @@ export type Block = BlockBase & (
   | { type: 'stats'; items: Array<{ label: string; value: string; hint?: string }> }
   | { type: 'kv'; rows: Array<{ label: string; value: string; kind?: KvKind }> }
   /** submit.confirm：送る前の確かめ（一斉に送る、など。入力の確かめを通ってから、小さな画面で聞く） */
-  | { type: 'form'; id: string; help?: string; fields: Field[]; submit?: { label?: string; method: Method; path: string; confirm?: Action['confirm'] } }
+  /** unsaved：入力を変えたときに出す文（書かなければ「保存していない変更があります。」） */
+  | { type: 'form'; id: string; help?: string; fields: Field[]; unsaved?: string; submit?: { label?: string; method: Method; path: string; confirm?: Action['confirm'] } }
   | { type: 'list'; id: string; items: Row[]; next?: string | null; counts?: Record<string, number>; filters?: Filter[];
       search?: { key: string; placeholder?: string; value?: string }; empty?: string; add?: Action; bulk?: Action[] }
   | { type: 'text'; text: string }

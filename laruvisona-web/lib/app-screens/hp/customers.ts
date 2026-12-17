@@ -222,7 +222,7 @@ async function composeScreen(e: Env): Promise<Screen> {
     { key: 'body', label: '本文', type: 'textarea', value: '', required: true, max: 100_000, placeholder: 'メールの本文を入力... (改行はそのままHTMLに変換されます)', readonly: !can },
   ];
   blocks.push({
-    type: 'form', id: 'compose', title: 'ニュースレター送信', fields,
+    type: 'form', id: 'compose', title: 'ニュースレター送信', fields, unsaved: 'まだ送信していません。',
     // rid：この画面の送信のしるし。通信が切れて押し直しても、同じ人に 2 通届かない（API が同じしるしを 1 回として扱う）
     ...(can ? { submit: { label: '送信内容を確認する', method: 'POST' as const, path: doPath('newsletter.send', { site: site.id, rid: randomUUID() }),
       confirm: { title: '送信内容の確認', text: '選んだ送信セグメントの登録者に、このメールを送ります。送信後は取り消しできません。内容をご確認ください。', ok: '送信を確定する' } } } : {}),
@@ -327,7 +327,7 @@ async function sequenceScreen(e: Env): Promise<Screen> {
         help: '1 通目は、トリガー発生後すぐ（即時）に送ります。2 通目からは、前のメールからの時間を入れます（例: 24）。本文の {{name}} は顧客名に置き換わります。',
         value: steps.map((x) => ({ delay: x.delay, subject: x.subject, body: x.body })),
         fields: [
-          { key: 'delay', label: '前のメールから（時間）', type: 'number', min: 0, max: 8760, step: 1, unit: '時間' },
+          { key: 'delay', label: '前のメールから（時間）', type: 'number', min: 0, max: 8760, step: 1, unit: '時間', help: '1 通目は、入れなくても即時に送ります。' },
           { key: 'subject', label: '件名', type: 'text', required: true, max: 200 },
           { key: 'body', label: '本文', type: 'textarea', required: true, max: 50_000, placeholder: 'メール本文。{{name}}で顧客名が入ります' },
         ] },
