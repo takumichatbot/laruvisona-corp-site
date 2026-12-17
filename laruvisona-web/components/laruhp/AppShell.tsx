@@ -24,6 +24,23 @@ import { readWebSession, webAccountsMode } from '@/lib/hp-account/web-client';
  * 画面ごとに色や余白を作らず、そこの変数を使うこと。
  */
 
+/**
+ * 代理店（エージェンシーのプラン）のブランド：屋号・ロゴ・色を、枠の左上と色に出す（2026-12-17。/api/account/brand）。
+ * タブの中で 1 回だけ読む（エージェンシー管理の画面で保存したら、laru-brand-changed で読み直す）。読めない・無いときは LARU HP のまま
+ */
+type ShellBrand = { brand_name: string | null; logo_url: string | null; accent: string | null } | null;
+let brandRead: Promise<ShellBrand> | null = null;
+function readShellBrand(force = false): Promise<ShellBrand> {
+  if (!brandRead || force) {
+    brandRead = fetch('/api/account/brand', { cache: 'no-store', credentials: 'same-origin' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: { brand?: ShellBrand } | null) => d?.brand ?? null)
+      .catch(() => null);
+  }
+  return brandRead;
+}
+const ACCENT_RE = /^#[0-9a-f]{6}$/i;
+
 function NavIcon({ name }: { name: NavIconName }) {
   return (
     <svg
@@ -121,9 +138,19 @@ export default function AppShell({
   const heading = title || currentLabel(pathname) || 'LARU HP';
   // LARU アカウントの形：画面を開いたときの会社を覚える（書き換えに付ける会社。lib/hp-account/web-client.ts）。2026-12-17
   useEffect(() => { if (webAccountsMode() === 'larubot') void readWebSession(); }, []);
+  const [brand, setBrand] = useState<ShellBrand>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = (force = false) => { void readShellBrand(force).then(b => { if (alive) setBrand(b); }); };
+    load();
+    const changed = () => load(true);
+    window.addEventListener('laru-brand-changed', changed);
+    return () => { alive = false; window.removeEventListener('laru-brand-changed', changed); };
+  }, []);
+  const accent = brand?.accent && ACCENT_RE.test(brand.accent) ? brand.accent : null;
 
   return (
-    <div className={`shell laru-touch${fill ? ' is-fill' : ''}`}>
+    <div className={`shell laru-touch${fill ? ' is-fill' : ''}`} style={accent ? ({ '--ac': accent } as React.CSSProperties) : undefined}>
       {/* 引き出し（小さい画面）。開いているあいだだけ背景を覆う。 */}
       {open && (
         <button
@@ -134,9 +161,18 @@ export default function AppShell({
 
       <aside className={`shell-side${open ? ' is-open' : ''}`}>
         <div className="shell-side-head">
-          <Link href="/laruHP/dashboard" className="shell-brand" onClick={() => setOpen(false)}>
-            <span className="shell-brand-mark" aria-hidden="true">L</span>
-            <span className="shell-brand-name">LARU<b>HP</b></span>
+          <Link href="/laruHP/dashboard" className="shell-brand" onClick={() => setOpen(false)} data-testid="shell-brand">
+            {brand?.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={brand.logo_url} alt="" className="shell-brand-logo" />
+            ) : (
+              <span className="shell-brand-mark" aria-hidden="true" style={accent ? { background: accent } : undefined}>
+                {brand?.brand_name ? Array.from(brand.brand_name)[0] : 'L'}
+              </span>
+            )}
+            {brand?.brand_name
+              ? <span className="shell-brand-name">{brand.brand_name}</span>
+              : <span className="shell-brand-name">LARU<b>HP</b></span>}
           </Link>
           <button
             type="button" className="shell-side-close" aria-label="メニューを閉じる"

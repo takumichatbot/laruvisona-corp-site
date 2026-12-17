@@ -57,6 +57,9 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
       { id: 'heatmap', title: 'ヒートマップ', sub: '押された所・どこまで読まれたか', screen: 'hp.heatmap' },
       { id: 'audit', title: 'サイト診断', sub: '表示の速さ・AI による改善の提案', screen: 'hp.audit' },
     ] },
+    { title: '代理店', rows: [
+      { id: 'agency', title: 'クライアント管理', sub: '預かっているサイトをまとめて見る・クライアントの情報・ブランド・管理画面のドメイン', screen: 'hp.agency', paid: 'whitelabel' },
+    ] },
     { title: '設定', rows: [
       { id: 'settings', title: '設定・外部連携', sub: '週次レポート・Instagram・Google のお店の口コミ', screen: 'hp.settings' },
       { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV をメールで受け取る', screen: 'hp.export' },
@@ -129,7 +132,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     const items: Row[] = g.rows.map((r) => {
       const locked = !!r.paid && !planHas(plan, r.paid);
       return {
-        id: r.id, title: r.title, sub: locked ? '有料プランで使えます' : r.sub,
+        id: r.id, title: r.title, sub: locked ? (r.paid === 'whitelabel' ? 'エージェンシープランで使えます' : '有料プランで使えます') : r.sub,
         ...(locked ? { badge: { text: 'プラン', tone: 'line' as const } } : r.badge ? { badge: { text: String(r.badge), tone: 'solid' as const } } : {}),
         open: locked ? { plans: 'hp' as const } : toScreen(r.screen, { site: site.id }),
       };

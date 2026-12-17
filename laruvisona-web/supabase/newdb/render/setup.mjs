@@ -35,6 +35,7 @@ const LATER_SECTIONS = [
   { n: 13, check: 'public.laruhp_usage_budget', title: '会社ごと・月ごとの利用の枠' },
   { n: 14, check: 'public.laruhp_store_accounts', title: 'アプリ内課金の控え' },
   { n: 15, check: 'public.hp_company_payment_accounts', title: '予約の事前決済の入金先（会社の口座）' },
+  { n: 16, check: 'public.laruhp_company_brand', title: '代理店の設定（会社ごと）・管理画面の独自ドメインのセッション' },
 ];
 /** 90_newdb_changes.sql から「-- ── N.」の段だけを切り出す（次の段か、最後の commit の前まで） */
 export function sectionOf(text, n) {

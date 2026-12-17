@@ -7,6 +7,7 @@
 // 所有者の確認は、書き込みの前に必ず利用者のセッション側で行う
 // （service role は RLS を素通りするため、ここを飛ばすと他人のサイトを触れる）。
 
+import { adminDomainHolder } from '@/lib/hp-account/company-brand';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
 import type { HpContext, HpDb } from '@/lib/hp-account/context';
 import { siteOwner } from '@/lib/hp-account/scope';
@@ -224,16 +225,12 @@ export async function createDomainStore(ctx?: HpContext): Promise<DomainStore> {
     },
 
     async isAgencyAdminHost(host) {
-      // 代理店の管理画面ドメインは profiles 側で登録される別経路。
-      // 候補として登録できてしまうと、そのまま外部解除まで進める。
-      // service role で見る（他人の profiles 行なので利用者からは読めない）。
-      const { data, error } = await admin
-        .from('profiles')
-        .select('id')
-        .eq('agency_admin_domain', host)
-        .limit(1);
-      if (error) throw new DomainStoreReadError((error as { code?: string }).code);
-      return Array.isArray(data) && data.length > 0;
+      // 代理店の管理画面ドメインは profiles 側（LARU アカウントの形は会社の代理店の設定。lib/hp-account/company-brand.ts）で
+      // 登録される別経路。候補として登録できてしまうと、そのまま外部解除まで進める。
+      // service role で見る（他人・ほかの会社の行なので利用者からは読めない）。
+      const held = await adminDomainHolder(admin, ctx?.scope.mode === 'larubot' ? 'larubot' : 'supabase', host);
+      if (held === undefined) throw new DomainStoreReadError('agency_admin_domain');
+      return held !== null;
     },
   };
 }

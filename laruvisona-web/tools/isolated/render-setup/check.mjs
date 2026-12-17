@@ -148,16 +148,18 @@ if (scene === 'fail-midway') {
 
 if (scene === 'migrate') {
   const prev = JSON.parse(fs.readFileSync(PREV, 'utf8'));
-  check('表を足すだけ：終わりの番号 0・状況 DONE・足りない段（90 の 13・14・15）だけを当てた', () => {
+  check('表を足すだけ：終わりの番号 0・状況 DONE・足りない段（90 の 13・14・15・16）だけを当てた', () => {
     eq(RC, 0, '終わりの番号');
     assert(/ DONE$/.test(STATUS.split('\n')[0]), `状況：${STATUS.split('\n')[0]}`);
-    for (const n of [13, 14, 15]) assert(OUT.includes(`当てた：90 の ${n}`), `90 の ${n} を当てていない`);
+    for (const n of [13, 14, 15, 16]) assert(OUT.includes(`当てた：90 の ${n}`), `90 の ${n} を当てていない`);
     for (const f of ['00_bootstrap.sql', 'newdb_schema.sql', '99_default_privileges.sql']) assert(OUT.includes(`飛ばした：${f}`), `${f} を飛ばしていない`);
     assert(OUT.includes('当てた：98_render_owner.sql'), '足した表の持ち主を service_role にしていない');
     assert(/確かめ：\d+ OK／0 NG/.test(OUT), '確かめの行が無い');
   });
   check('表を足すだけ：足した表・関数・列がある。持ち主は service_role・RLS は有効', () => {
-    eq(superSql("select count(*) from pg_class where relnamespace='public'::regnamespace and relname in ('laruhp_usage_budget','laruhp_store_accounts','laruhp_store_subscriptions','laruhp_store_credits','hp_company_payment_accounts') and relowner='service_role'::regrole and relrowsecurity"), '5', '表');
+    eq(superSql("select count(*) from pg_class where relnamespace='public'::regnamespace and relname in ('laruhp_usage_budget','laruhp_store_accounts','laruhp_store_subscriptions','laruhp_store_credits','hp_company_payment_accounts','laruhp_company_brand') and relowner='service_role'::regrole and relrowsecurity"), '6', '表');
+    // 90 の 16：Web のセッションに、管理画面の独自ドメインの会社（lock_cid）
+    eq(superSql("select count(*) from information_schema.columns where table_name='laruhp_web_sessions' and column_name='lock_cid'"), '1', 'セッションの列');
     // 90 の 15：予約の関数は、会社の口座の控えを読む（人ごとの口座は読まない）
     eq(superSql("select count(*) from pg_proc where proname in ('hp_schedule_book','hp_schedule_configure') and prosrc like '%hp_company_payment_accounts%' and prosrc not like '%from hp_payment_accounts%'"), '2', '予約の関数');
     eq(superSql("select count(*) from pg_proc where proname in ('laruhp_claim_usage_budget','laruhp_add_usage_budget')"), '2', '関数');

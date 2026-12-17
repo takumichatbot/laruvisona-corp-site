@@ -9,6 +9,8 @@
   ・メールアドレス・パスワードの変更とログインの画面は、LARU アカウント（larubot.tokyo）の側にある
   ・この画面の状態はタブの中だけ（ブラウザの保存領域には書かない）
 */
+import { liveChannel } from './web-live';
+
 export const COMPANY_HEADER = 'X-LARU-CID';
 export const ACCOUNT_CHANGE_MESSAGE = 'メールアドレス・パスワードの変更は、LARU アカウントの画面（larubot.tokyo）で行ってください。';
 /** LARU アカウントの画面（メールアドレス・パスワード・アカウントの削除）。決まった URL を larubot から受け取るまでは入口 */
@@ -109,13 +111,8 @@ const userOf = (s: WebSession): ShimUser | null => (s.signedIn && s.id
 
 /** Supabase のクライアントと同じ呼び方で使える、LARU アカウントの形の代わり（画面が使う分だけ） */
 export function laruWebClient() {
-  const channel = () => {
-    const ch: Record<string, unknown> = {};
-    ch.on = () => ch;
-    ch.subscribe = () => ch;
-    ch.unsubscribe = async () => 'ok';
-    return ch;
-  };
+  // 変更の知らせ（Realtime）は新しい DB に無い。開いている間だけ API を読み直して、新着・変わった行を同じ形で渡す（lib/hp-account/web-live.ts）
+  const channel = () => liveChannel();
   return {
     auth: {
       getUser: async () => ({ data: { user: userOf(await readWebSession()) }, error: null }),
@@ -132,9 +129,8 @@ export function laruWebClient() {
       resetPasswordForEmail: async () => ({ data: null, error: { message: ACCOUNT_CHANGE_MESSAGE, name: 'AuthError', status: 400 } }),
       exchangeCodeForSession: async () => ({ data: { session: null, user: null }, error: { message: 'not_supported', name: 'AuthError', status: 400 } }),
     },
-    // 変更の知らせ（Realtime）は使わない。画面は読み込み直しや一定の間隔で読み直す
     channel,
-    removeChannel: async () => 'ok' as const,
+    removeChannel: async (ch?: { unsubscribe?: () => Promise<unknown> }) => { await ch?.unsubscribe?.(); return 'ok' as const; },
     from: (table: string) => {
       throw new Error(`LARU アカウントの形では、画面から表（${table}）を直接読みません。サーバーの API を使ってください`);
     },

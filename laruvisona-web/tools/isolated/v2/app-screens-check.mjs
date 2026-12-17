@@ -1194,5 +1194,61 @@ await check('A/Bテスト（2026-12-17）：B 案を作る → 見た数と問�
   eq(after.settings_json.abWinner, 'b', '決めた案');
 });
 
+await check('代理店（2026-12-17）：エージェンシーのプランの会社だけ。クライアントの一覧・情報（member も）・ブランド（admin だけ）・閲覧のみは読むだけ・ほかの会社は見えない', async () => {
+  // エージェンシーでない間は、案内（隠さない）。メニューの行はプランの印
+  const locked = (await screen('hp.agency')).json;
+  assert(/エージェンシープランの機能です/.test(block(locked, 'note')?.title ?? ''), `案内 ${JSON.stringify(locked).slice(0, 200)}`);
+  const home = (await screen('hp.home', { site: site.id })).json;
+  const row = block(home, 'list', (b) => b.id === 'menu-agency')?.items?.[0];
+  eq(row?.sub, 'エージェンシープランで使えます', 'メニューの行');
+  await svc(`/laruhp_company_plans?cid=eq.${CO}`, { method: 'PATCH', body: JSON.stringify({ plan: 'agency' }) });
+  try {
+    const sc = (await screen('hp.agency')).json;
+    const list = block(sc, 'list', (b) => b.id === 'clients');
+    assert(list.items.some((r) => r.id === site.id), 'この会社のサイトが並ぶ');
+    const otherSite = await mk(OTHER, P.other.uid, 'ほかの会社の店');
+    assert(!list.items.some((r) => r.id === otherSite.id), 'ほかの会社のサイトは並ばない');
+    // クライアントの情報（member も保存できる）
+    const cl = (await screen('hp.agency.client', { site: site.id }, P.member)).json;
+    const form = block(cl, 'form', (b) => b.id === 'client');
+    const saved = await press(form.submit, { who: P.member, values: { clientName: '山田商店', clientEmail: 'yamada@example.com', clientPhone: '03-1234-5678', clientNote: '月 2 回の更新' } });
+    eq(saved.status, 200, `クライアントの情報 ${saved.text.slice(0, 200)}`);
+    const data = (await svc(`/sites?id=eq.${site.id}&select=data`))[0].data;
+    eq(JSON.stringify([data.clientName, data.clientEmail, data.clientPhone, data.clientNote]), JSON.stringify(['山田商店', 'yamada@example.com', '03-1234-5678', '月 2 回の更新']), 'sites.data');
+    const bad = await press(form.submit, { who: P.member, values: { clientEmail: 'not-mail' } });
+    eq(bad.status, 400, 'メールの形');
+    const ro = (await screen('hp.agency.client', { site: site.id }, P.readonly)).json;
+    assert(!block(ro, 'form', (b) => b.id === 'client').submit, '閲覧のみは保存のボタンが無い');
+    eq((await press(form.submit, { who: P.readonly, values: { clientName: 'x' } })).status, 403, '閲覧のみは保存できない');
+    eq((await screen('hp.agency.client', { site: otherSite.id })).status, 404, 'ほかの会社のサイトは開けない');
+    // 一覧に、クライアント名が先に出る
+    const again = block((await screen('hp.agency')).json, 'list', (b) => b.id === 'clients').items.find((r) => r.id === site.id);
+    eq(again.title, '山田商店', 'クライアント名');
+    // ブランド（admin だけ）
+    const br = (await screen('hp.agency.brand')).json;
+    const brand = block(br, 'form', (b) => b.id === 'brand');
+    assert(brand.submit, 'admin は保存できる');
+    const b1 = await press(brand.submit, { values: { brand_name: '見本制作所', accent: '#112233', logo_url: 'https://example.com/logo.png', builder_logo_url: null } });
+    eq(b1.status, 200, `ブランド ${b1.text.slice(0, 200)}`);
+    const row16 = (await svc(`/laruhp_company_brand?cid=eq.${CO}&select=*`))[0];
+    eq(JSON.stringify([row16.brand_name, row16.accent, row16.logo_url, row16.builder_logo_url]), JSON.stringify(['見本制作所', '#112233', 'https://example.com/logo.png', null]), '会社の代理店の設定');
+    eq((await press(brand.submit, { values: { logo_url: 'http://example.com/x.png' } })).status, 400, 'https でないロゴ');
+    const mbr = (await screen('hp.agency.brand', {}, P.member)).json;
+    assert(blocksOf(mbr, 'form').every((f) => !f.submit), 'member は保存のボタンが無い');
+    eq((await press(brand.submit, { who: P.member, values: { brand_name: 'x' } })).status, 403, 'member はブランドを変えられない');
+    // Web の枠が読むブランド（/api/account/brand）
+    const shell = await api('/api/account/brand', { who: P.member });
+    eq(shell.json?.brand?.brand_name, '見本制作所', '枠のブランド');
+    // 管理画面のドメイン：Render の設定が無い環境では、つなげない（保存のボタンを出さない）
+    assert(!block(br, 'form', (b) => b.id === 'domain').submit, 'Render の設定が無いときは保存のボタンが無い');
+    eq((await api('/api/agency/admin-domain', { who: P.admin, method: 'PUT', body: { domain: 'admin.example.com' } })).status, 503, 'Render の設定が無いときは 503');
+    // ほかの会社（エージェンシーでない）からは、この会社の設定は見えない
+    eq((await api('/api/agency', { who: P.other })).json?.allowed, false, 'ほかの会社はエージェンシーでない');
+    eq((await api('/api/account/brand', { who: P.other })).json?.brand, null, 'ほかの会社の枠は LARU のまま');
+  } finally {
+    await svc(`/laruhp_company_plans?cid=eq.${CO}`, { method: 'PATCH', body: JSON.stringify({ plan: 'hp-bot-seo' }) });
+  }
+});
+
 console.log(`\n${okCount} 件 OK${failures.length ? `／${failures.length} 件 NG：\n  ${failures.join('\n  ')}` : ''}`);
 process.exit(failures.length ? 1 : 0);

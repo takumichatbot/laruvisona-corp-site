@@ -74,6 +74,8 @@ export type WebSessionRow = {
   id: string; sub: string; cid: string | null;
   refresh_enc: string; access_enc: string | null; access_exp: string | null; id_token_enc: string | null;
   refreshing_until: string | null; expires_at: string; created_at?: string; refreshed_at?: string;
+  /** 代理店の管理画面の独自ドメインで入ったセッション：その会社だけ（切り替えられない。90 の 16）。ふつうは無い・null */
+  lock_cid?: string | null;
 };
 
 export type WebSessionStore = {
@@ -95,7 +97,7 @@ export function unverifiedClaims(jwt: string): Record<string, unknown> {
 
 export type WebAccess =
   | { ok: true; accessToken: string; row: WebSessionRow; refreshed: boolean }
-  | { ok: false; status: 401 | 403 | 503; code: 'session_missing' | 'session_expired' | 'not_member' | 'larubot_unavailable' | 'session_busy' | 'session_store_unavailable' };
+  | { ok: false; status: 401 | 403 | 503; code: 'session_missing' | 'session_expired' | 'not_member' | 'session_locked' | 'larubot_unavailable' | 'session_busy' | 'session_store_unavailable' };
 
 export type WebAccessDeps = {
   store: WebSessionStore;
@@ -116,6 +118,8 @@ export async function webAccessToken(cookie: string, deps: WebAccessDeps, opts: 
   let row: WebSessionRow | null;
   try { row = await deps.store.get(id); } catch { return { ok: false, status: 503, code: 'session_store_unavailable' }; }
   if (!row || Date.parse(row.expires_at) <= now()) return { ok: false, status: 401, code: 'session_missing' };
+  // 管理画面の独自ドメインのセッションは、その会社だけ（ほかの会社へは切り替えない）
+  if (row.lock_cid && opts.switchTo && opts.switchTo !== row.lock_cid) return { ok: false, status: 403, code: 'session_locked' };
   if (!opts.switchTo) {
     const at = fresh(row);
     if (at) return { ok: true, accessToken: at, row, refreshed: false };
@@ -141,6 +145,11 @@ export async function webAccessToken(cookie: string, deps: WebAccessDeps, opts: 
         return { ok: false, status: 503, code: 'larubot_unavailable' };
       }
       const claims = unverifiedClaims(t.accessToken);
+      if (leased.lock_cid && claims.cid !== leased.lock_cid) {
+        // 閉じた会社と違う会社のトークンが来た（起きないはず）。このセッションは使わない
+        await deps.store.remove(id).catch(() => undefined);
+        return { ok: false, status: 401, code: 'session_expired' };
+      }
       const patch: Partial<WebSessionRow> = {
         refresh_enc: seal(deps.keys, t.refreshToken!, 'refresh'),
         access_enc: seal(deps.keys, t.accessToken, 'access'),

@@ -26,12 +26,16 @@ test('契約からのLARUbot登録も待ち時間を有限化し応答本文を�
 });
 
 test('代理店ロゴは有限なHTTPS URLだけを保存する', () => {
+  // 2026-12-17：確かめと保存は lib/hp-account/company-brand.ts に（LARU アカウントの形は会社ごと）
   const route = source('app/api/account/brand/route.ts');
   assert.match(route, /readContactBody\(req, 10_000\)/);
-  assert.match(route, /url\.protocol !== 'https:'/);
-  assert.match(route, /url\.username \|\| url\.password/);
-  assert.match(route, /data\?\.length !== 1/);
+  assert.match(route, /parseBrandPatch\(\{ builder_logo_url: body\.brand_logo_url \}\)/);
   assert.doesNotMatch(route, /error: error\.message/);
+  const lib = source('lib/hp-account/company-brand.ts');
+  assert.match(lib, /url\.protocol !== 'https:'/);
+  assert.match(lib, /url\.username \|\| url\.password/);
+  assert.match(lib, /data\?\.length !== 1/);
+  assert.doesNotMatch(lib, /error: error\.message/);
 });
 
 test('APIルートはJSON本文を無制限に読み込まない', () => {

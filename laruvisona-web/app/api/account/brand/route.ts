@@ -1,23 +1,39 @@
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { readContactBody } from '@/lib/contact-contract';
-import { currentAccountMode } from '@/lib/hp-account/context';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteAdminRefusal } from '@/lib/hp-account/scope';
+import { agencyAllowed, parseBrandPatch, readBrand, writeBrand } from '@/lib/hp-account/company-brand';
+
+export const dynamic = 'force-dynamic';
+
+/*
+  代理店（エージェンシーのプラン）のブランド。2026-12-17 に LARU アカウントの形へ（lib/hp-account/company-brand.ts）
+  ・GET   … 管理画面の枠（components/laruhp/AppShell.tsx）が出す、屋号・ロゴ・色。エージェンシーのプランでなければ brand:null
+  ・PATCH … 編集の画面のロゴ（brand_logo_url。https の URL だけ。空は消す）。今の形はその人、LARU アカウントの形は会社（admin）
+*/
+export async function GET() {
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  if (ctx.scope.mode === 'larubot' && !ctx.scope.cid) return NextResponse.json({ brand: null });
+  const allowed = await agencyAllowed(ctx);
+  if (allowed === null) return NextResponse.json({ error: '契約を確認できませんでした' }, { status: 503 });
+  if (!allowed) return NextResponse.json({ brand: null });
+  const b = await readBrand(ctx);
+  if (!b.ok) return NextResponse.json({ error: '読み込めませんでした' }, { status: 503 });
+  const { brand_name, logo_url, accent, builder_logo_url } = b.brand;
+  return NextResponse.json({ brand: brand_name || logo_url || accent || builder_logo_url ? { brand_name, logo_url, accent, builder_logo_url } : null });
+}
 
 export async function PATCH(req: Request) {
-  // LARU アカウントの形では、代理店の設定（ロゴ・管理ドメイン）は会社ごとに持つ。その置き場所は決済のつなぎ替えで決める（それまでは使えない）
-  const m = currentAccountMode();
-  if (!m.ok) return m.response;
-  if (m.mode === 'larubot') return NextResponse.json({ error: 'LARU アカウントの代理店の設定は準備中です', code: 'agency_pending' }, { status: 501 });
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const service = await createServiceClient();
-  const { data: profile, error: profileError } = await service.from('profiles').select('plan').eq('id', user.id).single();
-  if (profileError) return NextResponse.json({ error: '契約を確認できませんでした' }, { status: 503 });
-  if (profile?.plan !== 'agency') {
-    return NextResponse.json({ error: 'Agency plan required' }, { status: 403 });
-  }
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refused) return refused;
+  const allowed = await agencyAllowed(ctx);
+  if (allowed === null) return NextResponse.json({ error: '契約を確認できませんでした' }, { status: 503 });
+  if (!allowed) return NextResponse.json({ error: 'Agency plan required' }, { status: 403 });
 
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 10_000); }
@@ -25,22 +41,9 @@ export async function PATCH(req: Request) {
   if (Object.keys(body).some(key => key !== 'brand_logo_url') || typeof body.brand_logo_url !== 'string' || body.brand_logo_url.length > 2_048) {
     return NextResponse.json({ error: 'ロゴURLを確認してください' }, { status: 400 });
   }
-  let brandLogoUrl: string | null = null;
-  if (body.brand_logo_url.trim()) {
-    try {
-      const url = new URL(body.brand_logo_url.trim());
-      if (url.protocol !== 'https:' || url.username || url.password) throw Error('invalid');
-      brandLogoUrl = url.toString();
-    } catch {
-      return NextResponse.json({ error: 'ロゴURLを確認してください' }, { status: 400 });
-    }
-  }
-  const { error, data } = await service
-    .from('profiles')
-    .update({ brand_logo_url: brandLogoUrl })
-    .eq('id', user.id)
-    .select('id');
-
-  if (error || data?.length !== 1) return NextResponse.json({ error: 'ロゴを保存できませんでした' }, { status: 503 });
+  const parsed = parseBrandPatch({ builder_logo_url: body.brand_logo_url });
+  if (!parsed.ok) return NextResponse.json({ error: 'ロゴURLを確認してください' }, { status: 400 });
+  const w = await writeBrand(ctx, parsed.patch);
+  if (!w.ok) return NextResponse.json({ error: w.status === 503 && !w.code ? 'ロゴを保存できませんでした' : w.error, ...(w.code ? { code: w.code } : {}) }, { status: w.status });
   return NextResponse.json({ ok: true });
 }

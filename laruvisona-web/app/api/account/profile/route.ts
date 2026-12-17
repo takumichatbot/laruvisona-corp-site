@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { PLAN_COLUMNS, readPlan } from '@/lib/hp-account/plan';
 import { readContactBody } from '@/lib/contact-contract';
+import { readBrand } from '@/lib/hp-account/company-brand';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
     LARU アカウントの形では、画面から表を直接読まない（lib/hp-account/web-client.ts）
   ・契約の列（plan・subscription_status・contract_ends_at）は、今の形は人の profiles、LARU アカウントの形はいま開いている会社の契約
   ・人の設定（店名・ロゴ・Google のお店の ID・Instagram のユーザー名）は、どちらの形でもその人の profiles
-  ・代理店の設定（ブランド名・ロゴ・色・管理ドメイン）は、LARU アカウントの形では会社ごとに持つ形が決まるまで出さない（/api/account/brand と同じ）
+  ・代理店の設定（ブランド名・ロゴ・色・管理ドメイン・編集の画面のロゴ）は、LARU アカウントの形では会社ごと（lib/hp-account/company-brand.ts）
   ・Instagram のトークン・Stripe の ID は返さない（つないでいるか・カードで払っているかだけ）
 */
 const PERSON_COLUMNS = 'business_name, brand_logo_url, agency_brand_name, agency_logo_url, agency_accent, agency_admin_domain, gmb_place_id, instagram_username';
@@ -25,23 +26,28 @@ export async function GET() {
   const c = await hpContext();
   if (!c.ok) return c.response;
   const { ctx } = c;
-  const [plan, person] = await Promise.all([
+  const scope = ctx.scope;
+  const laru = scope.mode === 'larubot';
+  const [plan, person, brand] = await Promise.all([
     readPlan(ctx, PLAN_COLUMNS),
     ctx.db.from('profiles').select(PERSON_COLUMNS).eq('id', ctx.user.id).maybeSingle(),
+    // LARU アカウントの形：代理店の設定は会社ごと（lib/hp-account/company-brand.ts）。読めなくても契約と設定は返す
+    laru ? readBrand(ctx) : Promise.resolve(null),
   ]);
   if (!plan.ok || person.error) return NextResponse.json({ error: '契約と設定を読み込めませんでした' }, { status: 503 });
   const p = plan.row;
   const me = (person.data as PersonRow | null) ?? null;
-  const scope = ctx.scope;
-  const laru = scope.mode === 'larubot';
+  const company = brand && brand.ok ? brand.brand : null;
   return NextResponse.json({
     plan: p?.plan ?? null,
     subscription_status: p?.subscription_status ?? null,
     contract_ends_at: p?.contract_ends_at ?? null,
     billed_by_card: !!(p?.stripe_customer_id || p?.stripe_subscription_id),
     business_name: me?.business_name ?? null,
-    brand_logo_url: laru ? null : me?.brand_logo_url ?? null,
-    agency: laru ? null : {
+    brand_logo_url: laru ? company?.builder_logo_url ?? null : me?.brand_logo_url ?? null,
+    agency: laru ? (company && (company.brand_name || company.logo_url || company.accent || company.admin_domain) ? {
+      brand_name: company.brand_name, logo_url: company.logo_url, accent: company.accent, admin_domain: company.admin_domain,
+    } : null) : {
       brand_name: me?.agency_brand_name ?? null,
       logo_url: me?.agency_logo_url ?? null,
       accent: me?.agency_accent ?? null,

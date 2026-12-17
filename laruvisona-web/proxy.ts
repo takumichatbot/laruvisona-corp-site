@@ -97,8 +97,10 @@ async function aliasTargetForHost(host: string): Promise<string | null> {
 // ここもキャッシュを持たない。代理店ドメインの解除が最大5分反映されず、
 // 解除済みのホストから管理画面へ入れる時間ができるため。
 async function isAgencyAdminDomain(host: string): Promise<boolean> {
-  // 引けなければ管理ドメインとして扱わない
-  const d = await proxyRestGet(`profiles?agency_admin_domain=eq.${encodeURIComponent(host)}&select=id&limit=1`);
+  // 引けなければ管理ドメインとして扱わない。LARU アカウントの形は会社の代理店の設定（laruhp_company_brand。90 の 16）
+  const d = await proxyRestGet(accountModeOrInvalid(process.env) === 'larubot'
+    ? `laruhp_company_brand?admin_domain=eq.${encodeURIComponent(host)}&select=cid&limit=1`
+    : `profiles?agency_admin_domain=eq.${encodeURIComponent(host)}&select=id&limit=1`);
   return Array.isArray(d) && d.length > 0;
 }
 

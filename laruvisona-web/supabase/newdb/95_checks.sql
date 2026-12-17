@@ -780,3 +780,65 @@ begin
 end $$;
 rollback;
 select 'OK|予約の事前決済の入金先は会社の口座（控えが無い・入金できない口座では事前決済にできない・人ごとの口座は見ない・acct_ の形だけ・利用者と anon は読めない）';
+
+-- ── K. 代理店の設定は会社ごと（90 の 16）──────────────────────────────
+begin;
+do $$
+declare
+  n int;
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  -- 1. 会社ごとに 1 行。色は #rrggbb・ロゴは https・管理ドメインは小文字のホスト名だけ
+  insert into public.laruhp_company_brand (cid, brand_name, logo_url, accent, admin_domain)
+  values ('cmp_agency1', '〇〇制作所', 'https://example.com/logo.png', '#0369a1', 'admin.example.com');
+  begin
+    insert into public.laruhp_company_brand (cid, accent) values ('cmp_agency2', 'blue');
+    raise exception 'NG: #rrggbb でない色を置けた';
+  exception when check_violation then null;
+  end;
+  begin
+    insert into public.laruhp_company_brand (cid, logo_url) values ('cmp_agency2', 'http://example.com/logo.png');
+    raise exception 'NG: https でないロゴを置けた';
+  exception when check_violation then null;
+  end;
+  begin
+    insert into public.laruhp_company_brand (cid, admin_domain) values ('cmp_agency2', 'Admin.Example.com/path');
+    raise exception 'NG: ホスト名でない管理ドメインを置けた';
+  exception when check_violation then null;
+  end;
+  -- 2. 管理ドメインは、ほかの会社と重ならない
+  begin
+    insert into public.laruhp_company_brand (cid, admin_domain) values ('cmp_agency2', 'admin.example.com');
+    raise exception 'NG: ほかの会社と同じ管理ドメインを置けた';
+  exception when unique_violation then null;
+  end;
+  -- 3. 変えると updated_at が付け直される（同じトランザクションの中では now() が変わらないので、トリガーがあるかを見る）
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.laruhp_company_brand'::regclass and tgname = 'laruhp_company_brand_updated_at') then
+    raise exception 'NG: updated_at のトリガーが無い';
+  end if;
+  -- 4. 管理ドメインのセッションの印（lock_cid）を置ける
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'laruhp_web_sessions' and column_name = 'lock_cid') then
+    raise exception 'NG: laruhp_web_sessions に lock_cid が無い';
+  end if;
+  execute 'reset role';
+  -- 5. 利用者のトークン・anon は読めない
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', json_build_object('sub', 'bbbbbbbb-bbbb-5bbb-8bbb-bbbbbbbbbbbb', 'role', 'authenticated', 'cid', 'cmp_agency1', 'perm', 'admin')::text, true);
+  begin
+    select count(*) into n from public.laruhp_company_brand;
+    raise exception 'NG: 利用者が代理店の設定を読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+  execute 'set local role anon';
+  perform set_config('request.jwt.claims', '', true);
+  begin
+    select count(*) into n from public.laruhp_company_brand;
+    raise exception 'NG: anon が代理店の設定を読めた';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|代理店の設定は会社ごと（色・ロゴ・ホスト名の形・管理ドメインはほかの会社と重ならない・updated_at・セッションの lock_cid・利用者と anon は読めない）';

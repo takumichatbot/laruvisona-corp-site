@@ -68,7 +68,8 @@ test('運用画面と破壊的操作はDB障害を権限不足・不存在・空
     'app/api/larubot/conversations/route.ts',
   ];
   for (const path of paths) {
-    assert.match(read(path), /(?:site|profile)Error[\s\S]*status: 503/, path);
+    // 代理店のロゴは、契約を読めないとき（agencyAllowed が null）に 503（2026-12-17。lib/hp-account/company-brand.ts）
+    assert.match(read(path), /(?:(?:site|profile)Error|allowed === null\))[\s\S]*status: 503/, path);
   }
   const restore = read('app/api/sites/[id]/versions/[versionId]/route.ts');
   assert.match(restore, /\.select\('id'\);[\s\S]*restored\?\.length !== 1/);

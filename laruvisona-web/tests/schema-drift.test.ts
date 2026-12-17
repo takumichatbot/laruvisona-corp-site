@@ -42,6 +42,7 @@ const NEWDB_ONLY_TABLES = new Map([
   ['laruhp_store_subscriptions', 'lib/store/gateway.ts'],
   ['laruhp_store_credits', 'lib/store/gateway.ts'],
   ['hp_company_payment_accounts', 'lib/hp-account/company-merchant.ts'],
+  ['laruhp_company_brand', 'lib/hp-account/company-brand.ts'],
 ]);
 const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
 /**
@@ -112,7 +113,10 @@ test('select している列が、DBに実在する', () => {
       const known = NEWDB_ONLY_FILES.has(file) ? newdbColumns(table) : snapshot.tables[table];
       if (!known) continue; // 表そのものの不足は上のテストで出る
       for (const raw of columns.split(',')) {
-        const column = raw.trim().split(':')[0].trim();
+        // PostgREST の書き方：別名:列（別名は前）・列::型・列->>キー（JSON の中）。見るのは列の名前だけ
+        let column = raw.trim().replace(/::[a-z_]+$/i, '');
+        if (column.includes(':')) column = column.slice(column.lastIndexOf(':') + 1);
+        column = column.split('->')[0].trim();
         if (!column || column === '*' || column.includes('(') || column.includes('!')) continue;
         if (!known.includes(column)) problems.push(`${file}: ${table}.${column}`);
       }

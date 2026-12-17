@@ -859,4 +859,29 @@ begin
   end loop;
 end $$;
 
+-- ── 16. 代理店の設定は会社ごと（2026-12-17・エージェンシーのプラン：ブランド・編集の画面のロゴ・管理画面の独自ドメイン）──────────
+-- 16-1. 会社の代理店の設定。HP のサーバーだけが読み書きする（lib/hp-account/company-brand.ts。変えるのは会社の admin）。
+--       今の形では人の profiles（agency_brand_name・agency_logo_url・agency_accent・agency_admin_domain・brand_logo_url）に持っていた。
+--       admin_domain は、管理画面を開く独自ドメイン（ほかの会社の管理ドメインと重ならない。サイトの独自ドメインとの重なりは API が見る）
+create table public.laruhp_company_brand (
+  cid text primary key check (length(cid) between 1 and 200),
+  brand_name text check (brand_name is null or length(brand_name) between 1 and 80),
+  logo_url text check (logo_url is null or (length(logo_url) <= 2048 and logo_url ~ '^https://')),
+  accent text check (accent is null or accent ~ '^#[0-9a-f]{6}$'),
+  builder_logo_url text check (builder_logo_url is null or (length(builder_logo_url) <= 2048 and builder_logo_url ~ '^https://')),
+  admin_domain text unique check (admin_domain is null or (length(admin_domain) <= 253
+    and admin_domain ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.laruhp_company_brand enable row level security;
+revoke all on table public.laruhp_company_brand from public, anon, authenticated;
+grant all on table public.laruhp_company_brand to service_role;
+create trigger laruhp_company_brand_updated_at before update on public.laruhp_company_brand
+  for each row execute function public.update_updated_at();
+-- 16-2. 管理画面の独自ドメインで入ったセッションは、そのドメインの会社だけに閉じる（会社を切り替えられない。
+--       lib/hp-account/web-routes.ts）。ふつうのログイン（laruvisona.jp）は null のまま
+alter table public.laruhp_web_sessions
+  add column lock_cid text check (lock_cid is null or length(lock_cid) between 1 and 200);
+
 commit;

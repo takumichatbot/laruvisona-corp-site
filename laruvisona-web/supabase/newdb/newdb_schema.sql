@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict xWnTHtwYTCXpQUFNNOB4TAn4KWxg5URKikakwe10SBykGAg4AusonFYF31Wb8ow
+\restrict dkYa5uB3zCmnBVpCIkIWMuWN23ce3VBgBQ6lJEN56KmSQjXj0ktdy81xhNJhss3
 
 
 SET statement_timeout = 0;
@@ -2699,6 +2699,28 @@ CREATE TABLE public.larubot_conversations (
 
 
 --
+-- Name: laruhp_company_brand; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_company_brand (
+    cid text NOT NULL,
+    brand_name text,
+    logo_url text,
+    accent text,
+    builder_logo_url text,
+    admin_domain text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_company_brand_accent_check CHECK (((accent IS NULL) OR (accent ~ '^#[0-9a-f]{6}$'::text))),
+    CONSTRAINT laruhp_company_brand_admin_domain_check CHECK (((admin_domain IS NULL) OR ((length(admin_domain) <= 253) AND (admin_domain ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'::text)))),
+    CONSTRAINT laruhp_company_brand_brand_name_check CHECK (((brand_name IS NULL) OR ((length(brand_name) >= 1) AND (length(brand_name) <= 80)))),
+    CONSTRAINT laruhp_company_brand_builder_logo_url_check CHECK (((builder_logo_url IS NULL) OR ((length(builder_logo_url) <= 2048) AND (builder_logo_url ~ '^https://'::text)))),
+    CONSTRAINT laruhp_company_brand_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200))),
+    CONSTRAINT laruhp_company_brand_logo_url_check CHECK (((logo_url IS NULL) OR ((length(logo_url) <= 2048) AND (logo_url ~ '^https://'::text))))
+);
+
+
+--
 -- Name: laruhp_company_plans; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2900,8 +2922,10 @@ CREATE TABLE public.laruhp_web_sessions (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     refreshed_at timestamp with time zone DEFAULT now() NOT NULL,
     expires_at timestamp with time zone NOT NULL,
+    lock_cid text,
     CONSTRAINT laruhp_web_sessions_cid_check CHECK (((cid IS NULL) OR ((length(cid) >= 1) AND (length(cid) <= 200)))),
-    CONSTRAINT laruhp_web_sessions_id_check CHECK ((id ~ '^[0-9a-f]{64}$'::text))
+    CONSTRAINT laruhp_web_sessions_id_check CHECK ((id ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT laruhp_web_sessions_lock_cid_check CHECK (((lock_cid IS NULL) OR ((length(lock_cid) >= 1) AND (length(lock_cid) <= 200))))
 );
 
 
@@ -3463,6 +3487,22 @@ ALTER TABLE ONLY public.hp_sequences
 
 ALTER TABLE ONLY public.larubot_conversations
     ADD CONSTRAINT larubot_conversations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: laruhp_company_brand laruhp_company_brand_admin_domain_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_company_brand
+    ADD CONSTRAINT laruhp_company_brand_admin_domain_key UNIQUE (admin_domain);
+
+
+--
+-- Name: laruhp_company_brand laruhp_company_brand_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_company_brand
+    ADD CONSTRAINT laruhp_company_brand_pkey PRIMARY KEY (cid);
 
 
 --
@@ -4142,6 +4182,13 @@ CREATE TRIGGER hp_push_updated_at BEFORE UPDATE ON public.hp_push_subscriptions 
 --
 
 CREATE TRIGGER hp_schedule_legacy_guard BEFORE INSERT OR UPDATE ON public.hp_reservations FOR EACH ROW EXECUTE FUNCTION public.hp_schedule_legacy_guard();
+
+
+--
+-- Name: laruhp_company_brand laruhp_company_brand_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER laruhp_company_brand_updated_at BEFORE UPDATE ON public.laruhp_company_brand FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 
 --
@@ -4934,6 +4981,12 @@ ALTER TABLE public.hp_sequences ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.larubot_conversations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_company_brand; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_company_brand ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: laruhp_company_plans; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5934,6 +5987,13 @@ GRANT ALL ON TABLE public.larubot_conversations TO service_role;
 
 
 --
+-- Name: TABLE laruhp_company_brand; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_company_brand TO service_role;
+
+
+--
 -- Name: TABLE laruhp_company_plans; Type: ACL; Schema: public; Owner: -
 --
 
@@ -6111,5 +6171,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict xWnTHtwYTCXpQUFNNOB4TAn4KWxg5URKikakwe10SBykGAg4AusonFYF31Wb8ow
+\unrestrict dkYa5uB3zCmnBVpCIkIWMuWN23ce3VBgBQ6lJEN56KmSQjXj0ktdy81xhNJhss3
 

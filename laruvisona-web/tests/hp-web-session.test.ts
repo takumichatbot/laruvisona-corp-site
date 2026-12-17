@@ -63,7 +63,7 @@ function memoryStore(now: () => number) {
 }
 const jwt = (claims: Record<string, unknown>) => `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
 
-async function setup(o: { accessLeftMs?: number } = {}) {
+async function setup(o: { accessLeftMs?: number; lockCid?: string } = {}) {
   let t = 1_800_000_000_000;
   const now = () => t;
   const { store, rows } = memoryStore(now);
@@ -75,6 +75,7 @@ async function setup(o: { accessLeftMs?: number } = {}) {
     access_exp: new Date(t + (o.accessLeftMs ?? 10 * 60_000)).toISOString(),
     id_token_enc: seal(keys, 'idt', 'id'),
     expires_at: new Date(t + 24 * 3600_000).toISOString(),
+    ...(o.lockCid ? { lock_cid: o.lockCid } : {}),
   });
   const calls: Array<{ rt: string; cid?: string }> = [];
   let n = 1;
@@ -152,4 +153,18 @@ test('セッション：期限（180 日）を過ぎたものは使わない', a
   const s = await setup();
   s.advance(25 * 3600_000);
   assert.deepEqual(await webAccessToken(s.cookie, s.deps), { ok: false, status: 401, code: 'session_missing' });
+});
+
+test('管理画面の独自ドメインのセッション（lock_cid）：その会社のまま更新できる。ほかの会社へは切り替えない。違う会社のトークンが来たら使わない', async () => {
+  const s = await setup({ accessLeftMs: 0, lockCid: 'cmp_a' });
+  const r = await webAccessToken(s.cookie, s.deps);
+  assert.ok(r.ok && r.refreshed, 'その会社のまま更新する');
+  assert.deepEqual(await webAccessToken(s.cookie, s.deps, { switchTo: 'cmp_b' }), { ok: false, status: 403, code: 'session_locked' });
+  assert.equal(s.calls.length, 1, '切り替えは larubot に頼まない');
+  const same = await webAccessToken(s.cookie, s.deps, { switchTo: 'cmp_a' });
+  assert.ok(same.ok, '同じ会社への切り替え（読み直し）はできる');
+  s.advance(20 * 60_000);
+  s.setNext(async () => ({ accessToken: jwt({ cid: 'cmp_other', n: 5 }), expiresIn: 900, refreshToken: 'rt-5', idToken: null, scope: null }));
+  assert.deepEqual(await webAccessToken(s.cookie, s.deps), { ok: false, status: 401, code: 'session_expired' });
+  assert.equal(s.rows.size, 0, 'セッションを消す');
 });

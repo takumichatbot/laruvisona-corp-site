@@ -147,7 +147,8 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
   try {
     await open('/laruHP/dashboard', () => page.getByText('Aの工務店').first().waitFor({ timeout: 180000 }));
     await open('/laruHP/settings', () => page.getByTestId('laru-account-settings').waitFor({ timeout: 180000 }));
-    await open('/laruHP/agency', () => page.getByTestId('agency-pending').waitFor({ timeout: 180000 }));
+    // 代理店：見本の会社はエージェンシーのプランではないので、プランの案内（2026-12-17 までは LARU アカウントの形では「準備中」）。中身は agency-web-check.mjs
+    await open('/laruHP/agency', () => page.getByText('エージェンシー管理は、エージェンシープランの機能です').waitFor({ timeout: 180000 }));
     await open('/laruHP/booking', () => hasOption('Aの工務店'));
     // 予約の受付の設定：Stripe の登録の画面から戻ったとき（?connect=returned）は、入金先の状態を控えなしで読み直し、印を URL から消す
     if (!only.length || only.includes('booking/schedule')) {
