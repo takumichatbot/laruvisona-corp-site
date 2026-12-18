@@ -1,0 +1,16 @@
+LARU is the business app of LaruVisona, K.K. (Japan). One LARU account covers four services: LARU CALL (AI phone reception), LARUbot (AI chat and customer management), LARU HP (website builder) and LARU SEO (AI articles). Contracts, settings, daily work, notifications and cancellation are all handled inside the app. Settings and daily work are native screens.
+
+Demo account: the user name above is the administrator of a demo company. Items marked "見本" are samples (not real people or phone numbers) and are read-only.
+
+How to review:
+1. Sign in. Home shows today's numbers and the items that need attention.
+2. 電話 (LARU CALL): calls answered by the AI. Open a call to see the reception slip, the AI summary and the transcript. "対応済みにする" marks it as handled. "メニュー" lists the phone settings (reception hours, greeting, questions, Q&A, voice, transfers).
+3. チャット (LARUbot): conversations with website visitors. In a conversation, staff can take it over from the AI ("自分が受け持つ"), assign it, leave notes, mark it as done, hand it back to the AI and reply (with saved replies, "定型文"). "メニュー" lists the bot settings and the customer tools (customers, deals, calendar, broadcasts, forms).
+4. HP (LARU HP): create a site ("サイトを作る"), edit the text and photos ("編集する"), change pages and design ("ページとデザイン") and preview it. Publishing needs a LARU HP plan.
+5. SEO (LARU SEO): the AI writes an article from a keyword ("記事をつくる"). Articles can be edited, published and deleted.
+6. Notifications: tap the round account button at the top right. In "通知", turn on "この端末で通知を受け取る", allow notifications, then tap "試しに通知を送る".
+7. In-app purchases: Home > "プランとお支払い". Each service has monthly auto-renewable subscriptions. The LARU CALL options (AI Team, Smart Transfer, follow-up call, AI sales call Lite / Standard / Pro) need a LARU CALL plan. "+10" and "+50" call credits are consumables. "購入を復元" restores purchases. A purchase applies to the company of the signed-in account. There are no purchase links that lead outside the app.
+8. For a service without a plan, its tab shows a short note and a button to the in-app plans.
+9. Account deletion: tap the round account button at the top right > "アカウントの削除へ進む".
+
+Contact: please use the contact information above.

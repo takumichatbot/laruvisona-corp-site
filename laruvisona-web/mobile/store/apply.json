@@ -1,0 +1,7 @@
+{
+  "locale": "ja",
+  "build": "latest",
+  "listing": { "description": "ja/description.txt", "keywords": "ja/keywords.txt" },
+  "reviewNotes": "review-notes.txt",
+  "screenshots": { "APP_IPHONE_67": "screenshots/67", "APP_IPHONE_61": "screenshots/61" }
+}
