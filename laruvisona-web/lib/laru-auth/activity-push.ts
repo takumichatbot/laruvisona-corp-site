@@ -17,11 +17,11 @@ export const ACTIVITY_MAX_AGE_MS = 30 * 60 * 1000;
 
 const NOTICE: Record<ActivityType, { title: string; body: string; path: (id: string) => string }> = {
   reception: { title: 'LARU CALL', body: '電話の受付が 1 件あります。', path: (id) => `/laru/call/receptions/${id}` },
-  // 予約 1 件を開く口はまだ無いので、予約表を開く
-  booking: { title: 'LARU CALL', body: '新しい予約が入りました。', path: () => '/laru/call/bookings' },
+  // 予約 1 件（larubot の 31 回目の 1-3：id＝予約台帳の番号 → アプリは call.booking を開く）。id が無ければ予約表
+  booking: { title: 'LARU CALL', body: '新しい予約が入りました。', path: (id) => (id ? `/laru/call/bookings/${encodeURIComponent(id)}` : '/laru/call/bookings') },
   needs_human: { title: 'LARUbot', body: 'チャットで、担当者を待っているお客さまがいます。', path: (id) => `/laru/chat/conversations/${id}` },
-  // フォームの受付を開く画面はまだ無いので、チャットのタブを開く
-  form: { title: 'LARUbot', body: 'Web フォームの受付が 1 件あります。', path: () => '/laru/chat' },
+  // フォームの受付 1 件（31 回目の 1-3：id＝受付番号 → アプリは bot.crm.form_receipt を開く）。id が無ければチャットのタブ
+  form: { title: 'LARUbot', body: 'Web フォームの受付が 1 件あります。', path: (id) => (id ? `/laru/chat/forms/${encodeURIComponent(id)}` : '/laru/chat') },
   article_ready: { title: 'LARU SEO', body: '記事ができました。', path: (id) => `/laru/seo/articles/${id}` },
 };
 

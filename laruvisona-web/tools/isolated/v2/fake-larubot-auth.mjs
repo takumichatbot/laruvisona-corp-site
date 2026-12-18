@@ -480,6 +480,11 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       }
       if (route === 'POST /__test/app-screens') { try { return [200, { flags: appScreens.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
       if (route === 'GET /__test/app-screens30/log') return [200, { calls: appScreens.log30() }];
+      if (route === 'GET /__test/app-screens-replay/log') return [200, { calls: appScreens.logReplay(), screens: appScreens.replayScreens(url.searchParams.get('cid') || '') }];
+      // 見積書・CSV・名刺の画像などのファイル（32 回目：Authorization なしで開く・1 時間だけの URL）。偽物は中身の見本を返す
+      if (req.method === 'GET' && url.pathname.startsWith('/api/v1/app/files/')) {
+        return { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }, text: `偽物の larubot の見本ファイル（${req.headers.authorization ? 'Authorization あり' : 'Authorization なし'}）` };
+      }
       if (route === 'GET /__test/app-data/replies') return [200, { replies: appData.replies() }];
       if (route === 'POST /__test/app-data') { try { return [200, { flags: appData.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
       if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); appScreens.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }

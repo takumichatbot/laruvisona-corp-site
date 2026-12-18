@@ -114,11 +114,13 @@ function seedCompany(cid, flags) {
 export function createAppData({ now = Date.now } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
-  // replyImage：返信に画像（uploads の file_id を image_file_id で）を付けられる会話に can_send_image: true を付ける（HP 側 010 の 4 章の案）
+  // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
   // chatOps：会話の担当者向けの操作（larubot の 27 回目の G-2：受け持つ・担当を変える・メモ・完了と再開・AI に戻す・定型文）を出す
-  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, replyImage: false });
+  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   const replies = [];               // 届いた返信（試験で、送られた形を確かめる。GET /__test/app-data/replies）
+  let memoSeq = 0;                  // メモの id（見本の会話のメモは s で始まる）
+  let ctxPerm = null;               // いまの呼び出しの人の役割（メモを消せるか）
   let flags = FLAGS();
   const of = (cid) => { const key = `${cid}:${flags.sampleCompany}`; if (!data.has(key)) data.set(key, seedCompany(cid, flags)); return data.get(key); };
   const isSample = (cid) => cid === 'cmp_b' && flags.sampleCompany;
@@ -150,14 +152,14 @@ export function createAppData({ now = Date.now } = {}) {
   const STATUS_LABEL = { open: '未対応', taken: '対応中', done: '完了', none: '対応不要' };
   const statusOf = (r) => (r.none ? 'none' : r.handled ? 'done' : r.takenBy ? 'taken' : 'open');
   const mask = (n) => (n ? n.replace(/^(\d{2,4})-(\d{2,4})-(\d{4})$/, (_m, a2, _b2, c2) => `${a2}-****-${c2}`) : null);
-  const receptionRow = (r, sample) => {
+  const receptionRow = (r) => {
     const status = statusOf(r);
     return { id: r.id, at: ago(r.min), caller_name: r.name, caller_number: mask(r.number), title: r.title,
       callback: r.callback && status !== 'done' && status !== 'none', callback_label: r.callbackLabel ?? (r.callback ? '折り返し希望' : null),
       handled: status === 'done' || status === 'none', status, status_label: STATUS_LABEL[status],
       handled_by: status === 'done' ? r.by ?? null : status === 'taken' ? r.takenBy : null, handled_at: status === 'done' && r.by ? r.handledAt ?? ago(Math.max(1, r.min - 20)) : null, duration_sec: r.sec };
   };
-  const receptionFull = (r, canHandle, sample, cid) => ({ ...receptionRow(r, sample), cid, sample, caller_number: sample ? mask(r.number) : r.number, callback_number: sample ? null : r.number,
+  const receptionFull = (r, canHandle, sample, cid) => ({ ...receptionRow(r), cid, sample, caller_number: sample ? mask(r.number) : r.number, callback_number: sample ? null : r.number,
     summary: r.summary ?? null, fields: r.fields.map(([label, value]) => ({ label, value })),
     transcript: r.transcript ? r.transcript.map(([who, text]) => ({ who, text })) : null,
     can_handle: canHandle && statusOf(r) !== 'none' });
@@ -171,13 +173,14 @@ export function createAppData({ now = Date.now } = {}) {
   const conversationFull = (c, canReply, sample, cid) => {
     const base = { ...conversationRow(c, sample), cid, sample,
       messages: c.messages.map(([who, text, min, image]) => ({ who, text, at: ago(min), ...(image ? { image } : {}), ...(who === 'staff' && !sample ? { by: '見本 太郎' } : {}) })) };
-    const img = (ok) => (ok && flags.replyImage && !sample ? { can_send_image: true } : {});
-    if (!flags.chatOps) return { ...base, can_reply: canReply && flags.reply, ...img(canReply && flags.reply) };
+    if (!flags.chatOps) return { ...base, can_reply: canReply && flags.reply };
     const status = chatStatus(c);
     const a = c.assignee ? MEMBERS.find((m) => m.id === c.assignee) : null;
     return { ...base, open: status === 'waiting' || status === 'staff' || status === 'customer', status, status_label: CHAT_LABEL[status],
-      assignee: a ? { ...a, me: a.id === '1' } : null, members: MEMBERS, memos: (c.memos ?? []).slice(-20),
-      can_reply: canReply && flags.reply && status !== 'done' && (!a || a.id === '1'), ...img(canReply && flags.reply && status !== 'done' && (!a || a.id === '1')) };
+      assignee: a ? { ...a, me: a.id === '1' } : null, members: MEMBERS,
+      // 31 回目の 1-4：メモの id と、直す（書いた本人）・消す（本人か会社の管理者）の印。アプリを使っている本人は「見本 太郎」
+      memos: (c.memos ?? []).slice(-20).map((x) => ({ ...x, can_edit: x.by === '見本 太郎', can_delete: x.by === '見本 太郎' || ctxPerm === 'admin' })),
+      can_reply: canReply && flags.reply && status !== 'done' && (!a || a.id === '1') };
   };
   // SEO：状態は published と draft だけ。公開した時刻・公開の予定は持っていない（いつも null）
   const articleRow = (a) => ({ id: a.id, title: a.title, status: a.status, keyword: a.keyword, created_at: ago(a.crtMin ?? a.updMin + 60), updated_at: ago(a.updMin),
@@ -204,13 +207,16 @@ export function createAppData({ now = Date.now } = {}) {
      * 答え：[status, json]。この部品の道でなければ null
      */
     handle(method, pathname, query, body, who) {
-      const m = /^\/api\/v1\/companies\/([^/]+)\/(plans|call\/receptions|chat\/conversations|chat\/canned|seo\/articles)(?:\/([^/]+))?(?:\/(handled|messages|publish|read|claim|memo|resolve|release))?$/.exec(pathname);
+      const m = /^\/api\/v1\/companies\/([^/]+)\/(plans|call\/receptions|chat\/conversations|chat\/canned|seo\/articles)(?:\/([^/]+))?(?:\/(handled|messages|publish|read|claim|memo|resolve|release))?(?:\/([^/]+))?$/.exec(pathname);
       if (!m) return null;
       const cid = decodeURIComponent(m[1]);
-      const [, , kind, rawId, action] = m;
+      const [, , kind, rawId, action, rawMemo] = m;
       const id = rawId ? decodeURIComponent(rawId) : null;
+      const memoId = rawMemo ? decodeURIComponent(rawMemo) : null;
+      if (rawMemo && action !== 'memo') return [404, { error: 'not_found' }];
       const perm = who.permOf(cid);
       if (!perm) return fail(403, 'forbidden', 'この会社のメンバーではありません。');
+      ctxPerm = perm;
       if (kind === 'plans') return method === 'GET' && !id ? [200, { cid, sample_company: isSample(cid), services: plans(cid) }] : [404, { error: 'not_found' }];
       const svc = kind.split('/')[0];
       if (flags.missing.includes(svc)) return [404, { error: 'not_found' }];
@@ -225,9 +231,13 @@ export function createAppData({ now = Date.now } = {}) {
         if (!id) {
           if (method !== 'GET') return [405, { error: 'method_not_allowed' }];
           const all = d.receptions;
-          const rows = query.get('state') === 'open' ? all.filter((r) => !r.handled) : all;
+          // 31 回目の 1-1：open＝だれも手を付けていない・taken＝対応中（ほかの state は 400）
+          const st = query.get('state') ?? 'all';
+          if (!['all', 'open', 'taken'].includes(st)) return fail(400, 'invalid_request', 'state は all・open・taken のどれかです。');
+          const rows = st === 'open' ? all.filter((r) => statusOf(r) === 'open') : st === 'taken' ? all.filter((r) => statusOf(r) === 'taken') : all;
           const pg = pageOf(rows, query);
-          return [200, { cid, sample, counts: { today: all.filter((r) => today(ago(r.min))).length, open: all.filter((r) => !r.handled).length }, items: pg.items.map((r) => receptionRow(r, sample)), next: pg.next }];
+          return [200, { cid, sample, counts: { today: all.filter((r) => today(ago(r.min))).length, open: all.filter((r) => statusOf(r) === 'open').length, taken: all.filter((r) => statusOf(r) === 'taken').length },
+            items: pg.items.map((r) => receptionRow(r)), next: pg.next }];
         }
         const r = d.receptions.find((x) => x.id === id);
         if (!r) return fail(404, 'not_found', 'その受付はありません。');
@@ -264,9 +274,25 @@ export function createAppData({ now = Date.now } = {}) {
           return [200, { unread: 0 }];
         }
         // G-2：担当者向けの操作（答えは、操作したあとの会話の中身）
+        if (action === 'memo' && memoId && (method === 'PUT' || method === 'DELETE')) {
+          if (!flags.chatOps) return [404, { error: 'not_found' }];
+          if (!write) return fail(403, 'forbidden', 'この会話を操作する権限がありません。');
+          const memo = (c.memos ?? []).find((x) => x.id === memoId);
+          if (!memo) return fail(404, 'not_found', 'そのメモはありません。');
+          if (method === 'PUT') {
+            if (memo.by !== '見本 太郎') return fail(403, 'forbidden', 'メモを直せるのは、書いた本人だけです。');
+            const text = typeof body?.text === 'string' ? body.text.trim() : '';
+            if (!text || text.length > 4000) return fail(400, 'invalid_request', 'メモは 1〜4000 字で入れてください。');
+            memo.text = text;
+          } else {
+            if (memo.by !== '見本 太郎' && perm !== 'admin') return fail(403, 'forbidden', 'メモを消せるのは、書いた本人と会社の管理者だけです。');
+            c.memos = c.memos.filter((x) => x !== memo);
+          }
+          return [200, conversationFull(c, write, sample, cid)];
+        }
         if (['claim', 'memo', 'resolve', 'release'].includes(action) && method === 'POST') {
           if (!flags.chatOps) return [404, { error: 'not_found' }];
-          if (sample || String(id).startsWith('sample-')) return fail(403, 'forbidden', '見本の会話は操作できません。');
+          // 見本の会話（審査用の会社）も同じ決まりで動く（見本の印に書くだけ・31 回目の 1-4）
           if (!write) return fail(403, 'forbidden', 'この会話を操作する権限がありません。');
           const b = body && typeof body === 'object' ? body : {};
           if (action === 'claim') {
@@ -282,7 +308,7 @@ export function createAppData({ now = Date.now } = {}) {
           if (action === 'memo') {
             const text = typeof b.text === 'string' ? b.text.trim() : '';
             if (!text || text.length > 4000) return fail(400, 'invalid_request', 'メモは 1〜4000 字で入れてください。');
-            (c.memos ??= []).push({ text, by: '見本 太郎', at: new Date(now()).toISOString() });
+            (c.memos ??= []).push({ id: `${sample ? 's' : ''}${++memoSeq}`, text, by: '見本 太郎', at: new Date(now()).toISOString() });
           }
           if (action === 'resolve') { c.status = b.reopen === true ? (c.assignee ? 'staff' : 'waiting') : 'done'; }
           if (action === 'release') { c.status = 'ai'; c.assignee = null; }
@@ -294,14 +320,18 @@ export function createAppData({ now = Date.now } = {}) {
           if (flags.chatOps && c.assignee && c.assignee !== '1') return fail(409, 'conflict', '別の担当者が対応中です。お客様には送っていません。');
           const text = typeof body.text === 'string' ? body.text.trim() : '';
           if (flags.replyConflict) return fail(409, 'conflict', '別の担当者が対応中です。お客様には送っていません。');
-          const imageId = body.image_file_id;
-          if (imageId !== undefined && (!flags.replyImage || typeof imageId !== 'string' || !/^file_\d+$/.test(imageId))) return fail(400, 'invalid_request', 'この画像は付けられません。');
+          const imageId = body.file_id;
+          if (imageId !== undefined && c.channel !== 'web') return fail(400, 'invalid_request', 'この会話（LINE など）には、画像を送れません。文だけ送れます。お客様には送っていません。');
+          if (imageId !== undefined && (typeof imageId !== 'string' || !/^file_\d+$/.test(imageId))) return fail(400, 'invalid_request', '画像（file_id）を読めません。もう一度預けてから送ってください（預けてから 24 時間で切れます）。');
           if ((!text && !imageId) || text.length > 4000) return fail(400, 'invalid_request', '返信は 1〜4000 文字で送ってください。');
           const clientId = typeof body.client_id === 'string' ? body.client_id : '';
           if (clientId && seenClientIds.has(`${cid}:${id}:${clientId}`)) return [200, conversationFull(c, write, sample, cid)];
           if (clientId) seenClientIds.add(`${cid}:${id}:${clientId}`);
-          replies.push({ cid, id, text, image_file_id: imageId ?? null });
-          c.messages.push(['staff', text, 0, imageId ? 'https://larubot.tokyo/static/preview/uploaded.png' : undefined]); c.min = 0; c.open = false;
+          replies.push({ cid, id, text, file_id: imageId ?? null });
+          // 文 → 画像の順に届く。画像の発言の文は控え（[担当者が画像を送信しました]）
+          if (text) c.messages.push(['staff', text, 0]);
+          if (imageId) c.messages.push(['staff', '[担当者が画像を送信しました]', 0, 'https://larubot.tokyo/static/preview/uploaded.png']);
+          c.min = 0; c.open = false;
           return [200, conversationFull(c, write, sample, cid)];
         }
         return [404, { error: 'not_found' }];

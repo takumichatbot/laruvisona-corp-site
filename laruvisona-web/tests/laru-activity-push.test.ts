@@ -69,8 +69,8 @@ test('通知の文と開く先：名前・番号・用件は入れない。開�
   const want: Record<string, string> = {
     reception: '/laru/call/receptions/101?cid=cmp_a',
     needs_human: '/laru/chat/conversations/c_d2ViLXNhbXBsZQ?cid=cmp_a',
-    booking: '/laru/call/bookings?cid=cmp_a',
-    form: '/laru/chat?cid=cmp_a',
+    booking: '/laru/call/bookings/55?cid=cmp_a',
+    form: '/laru/chat/forms/R7Q2K?cid=cmp_a',
     article_ready: '/laru/seo/articles/1?cid=cmp_a',
   };
   for (const ex of EXAMPLES) {
@@ -79,6 +79,10 @@ test('通知の文と開く先：名前・番号・用件は入れない。開�
     assert.ok(p.title && p.body && !/様|さん|\d{3}-/.test(p.body), p.body);
   }
   assert.equal(activityPayload({ type: 'reception', id: '1', cid: 'cmp:a.b' }).url, '/laru/call/receptions/1?cid=cmp%3Aa.b', '会社の ID は URL の形にする');
+  // 予約・フォームの受付は 1 件を開く（larubot の 31 回目の 1-3）。id が無ければ、予約表・チャットのタブ
+  assert.equal(activityPayload({ type: 'booking', id: '', cid: 'cmp_a' }).url, '/laru/call/bookings?cid=cmp_a');
+  assert.equal(activityPayload({ type: 'form', id: '', cid: 'cmp_a' }).url, '/laru/chat?cid=cmp_a');
+  assert.equal(activityPayload({ type: 'form', id: 'a/b', cid: 'cmp_a' }).url, '/laru/chat/forms/a%2Fb?cid=cmp_a', 'id は URL の形にする（アプリは形の違う id を開かない）');
 });
 
 // 偽物の DB：laruhp_push_companies と hp_app_push_tokens だけ
