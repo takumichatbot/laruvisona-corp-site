@@ -54,7 +54,20 @@ export type Conversation = {
 };
 /** by＝担当者の表示名（付くことがある）。image＝larubot に預かっている画像の URL（1 時間だけ有効。保存しない） */
 export type ChatMessage = { who: 'visitor' | 'ai' | 'staff'; text: string; at: string | null; by: string | null; image: string | null };
-export type ConversationDetail = Conversation & { messages: ChatMessage[]; canReply: boolean; sample: boolean };
+/** 会話の状態（larubot の 27 回目の G-2）：AI が対応中・未担当・対応中・お客様の返信待ち・完了 */
+export type ChatStatus = 'ai' | 'waiting' | 'staff' | 'customer' | 'done';
+export type ChatPerson = { id: string; name: string };
+export type ChatMemo = { text: string; by: string | null; at: string | null };
+export type ConversationDetail = Conversation & {
+  messages: ChatMessage[]; canReply: boolean; sample: boolean;
+  /**
+   * 担当者向けの操作（受け持つ・担当を変える・メモ・完了と再開・AI に戻す）が使える会話か。status が届いた会話だけ true
+   * （届かない会話＝古い形・LARU OS が動いていない会社では、操作のボタンを出さない）
+   */
+  ops: boolean; status: ChatStatus | null; statusLabel: string | null;
+  assignee: (ChatPerson & { me: boolean }) | null; members: ChatPerson[]; memos: ChatMemo[];
+};
+export type CannedReply = { id: string; title: string; text: string };
 export type ArticleStatus = 'draft' | 'scheduled' | 'published';
 /** 記事を直すときに送る項目（直すものだけ） */
 export type ArticlePatch = { title?: string; description?: string; keyword?: string; body_html?: string };
@@ -172,8 +185,19 @@ export function parseConversationDetail(v: unknown): ConversationDetail | null {
     const text = x ? str(x.text, 4000) : null;
     return x && text ? [{ who: SPEAKER[String(x.who ?? '').toLowerCase()] ?? 'visitor', text, at: iso(x.at), by: str(x.by, 60), image: httpsUrl(x.image) }] : [];
   }).slice(-500);
-  return { ...base, messages, canReply: o.can_reply === true, sample: o.sample === true };
+  const status = typeof o.status === 'string' && (CHAT_STATUS as readonly string[]).includes(o.status) ? o.status as ChatStatus : null;
+  const a = obj(o.assignee);
+  const aid = a ? str(a.id, ID_MAX) : null;
+  const person = (x: unknown): ChatPerson[] => { const p = obj(x); const id = p ? str(p.id, ID_MAX) : null; const name = p ? str(p.name, 60) : null; return id && name ? [{ id, name }] : []; };
+  return {
+    ...base, messages, canReply: o.can_reply === true, sample: o.sample === true,
+    ops: status !== null, status, statusLabel: str(o.status_label, 30),
+    assignee: a && aid ? { id: aid, name: str(a.name, 60) ?? '', me: a.me === true } : null,
+    members: (Array.isArray(o.members) ? o.members : []).flatMap(person).slice(0, 200),
+    memos: (Array.isArray(o.memos) ? o.memos : []).flatMap((m) => { const x = obj(m); const text = x ? str(x.text, 4000) : null; return x && text ? [{ text, by: str(x.by, 60), at: iso(x.at) }] : []; }).slice(-20),
+  };
 }
+const CHAT_STATUS = ['ai', 'waiting', 'staff', 'customer', 'done'] as const;
 
 const STATUS: Record<string, ArticleStatus> = { draft: 'draft', scheduled: 'scheduled', published: 'published', wp_synced: 'published' };
 export function parseArticle(v: unknown): Article | null {
@@ -290,6 +314,37 @@ export function createLaruData(request: LaruRequest) {
       const json: Record<string, unknown> = { text };
       if (clientId && /^[A-Za-z0-9]{1,64}$/.test(clientId)) json.client_id = clientId;
       return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/messages`, json, parseConversationDetail, 'gone');
+    },
+    /**
+     * 担当者向けの操作（larubot の 27 回目の G-2。答えは、操作したあとの会話の中身）。
+     * claim：自分が受け持つ（ほかの人が先に受け持っていたら 409）。reassign：担当をほかのメンバーに変える。
+     * memo：社内メモ（4,000 字まで・お客様には出ない）。resolve：完了（reopen で再開）。release：AI の対応に戻す（担当を外す）。
+     * 見本の会話・LARU OS が動いていない会社は 403
+     */
+    claim(cid: string, id: string) {
+      return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/claim`, {}, parseConversationDetail, 'gone');
+    },
+    reassign(cid: string, id: string, userId: string) {
+      return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/claim`, { user_id: userId, reassign: true }, parseConversationDetail, 'gone');
+    },
+    memo(cid: string, id: string, text: string) {
+      return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/memo`, { text: text.slice(0, 4000) }, parseConversationDetail, 'gone');
+    },
+    resolve(cid: string, id: string, reopen = false) {
+      return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/resolve`, reopen ? { reopen: true } : {}, parseConversationDetail, 'gone');
+    },
+    release(cid: string, id: string) {
+      return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/release`, {}, parseConversationDetail, 'gone');
+    },
+    /** 定型文の一覧（返信の欄に入れて使う。使えないプランの会社は 403＝denied） */
+    canned(cid: string) {
+      return call('GET', `${base(cid)}/chat/canned`, undefined, (d) => ({
+        items: (Array.isArray(d.items) ? d.items : []).flatMap((x): CannedReply[] => {
+          const c = obj(x); const id = c ? str(c.id, ID_MAX) : null; const title = c ? str(c.title, 100) : null; const text = c ? str(c.text, 4000) : null;
+          return id && title && text ? [{ id, title, text }] : [];
+        }).slice(0, 200),
+        sample: d.sample === true,
+      }), 'unavailable');
     },
     /** 既読にする（会話を開いたとき）。答えは {"unread": 0}（その会話の、まだ読んでいない数）。口がまだ無いあいだは unavailable（画面は止めない） */
     markRead(cid: string, id: string) {

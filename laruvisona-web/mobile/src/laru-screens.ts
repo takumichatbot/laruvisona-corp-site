@@ -111,7 +111,12 @@ export type Block = BlockBase & (
   | { type: 'chart'; kind: 'bar' | 'line'; labels: string[]; series: Array<{ label: string; values: number[] }>; unit: string | null }
   /** marks：number＝順に進める手順（1・2・3）、check＝確かめの一覧（済み ✓・まだ ！） */
   | { type: 'steps'; marks: 'number' | 'check'; items: Array<{ title: string; text: string | null; done: boolean; action: Action | null }> }
-  | { type: 'calendar'; month: string; days: Array<{ date: string; state: string | null; count: number | null; label: string | null }>; open: Ref | null }
+  /**
+   * 予約表など（larubot の 26 回目の 2-1）。value：いま選んでいる日・min／max：選べる範囲・today：今日（日本時間）。
+   * nav：前の月・次の月（無い方向へは進めない）。prev も next も届かない古い形は null（前後の月を数えて出す）
+   */
+  | { type: 'calendar'; month: string; days: Array<{ date: string; state: string | null; count: number | null; label: string | null }>; open: Ref | null;
+      value: string | null; min: string | null; max: string | null; today: string | null; nav: { prev: string | null; next: string | null } | null }
   | { type: 'image'; url: string; alt: string }
   | { type: 'buttons'; items: Action[] }
   | { type: 'tabs'; key: string; label: string | null; value: string; options: Array<{ value: string; label: string }> }
@@ -298,7 +303,10 @@ const MAX_DEPTH = 3;
 export function parseField(v: unknown, depth = 0): Field | null {
   const o = obj(v);
   if (!o || typeof o.key !== 'string' || !KEY.test(o.key)) return null;
-  const type = String(o.type ?? '') as Field['type'];
+  // tel・url・email の型は、文字の欄（入力の種類つき）として読む（larubot の 26・27 回目：予約のお電話番号・資料の URL）
+  const raw = String(o.type ?? '');
+  const alias = raw === 'tel' || raw === 'url' || raw === 'email' ? raw : null;
+  const type = (alias ? 'text' : raw) as Field['type'];
   if (!(FIELD_TYPES as readonly string[]).includes(type)) return null;
   const si = obj(o.show_if);
   const showIn = si ? arr(si.in).flatMap((x) => { const s = optValue(x); return s !== null ? [s] : []; }).slice(0, 50) : [];
@@ -313,7 +321,7 @@ export function parseField(v: unknown, depth = 0): Field | null {
   const max = count(o.max);
   switch (type) {
     case 'text':
-      return { ...base, type, value: text(o.value, 2000), max, placeholder: str(o.placeholder, 120), input: oneOf(o.input, ['text', 'tel', 'email', 'url'] as const, 'text') };
+      return { ...base, type, value: text(o.value, 2000), max, placeholder: str(o.placeholder, 120), input: alias ?? oneOf(o.input, ['text', 'tel', 'email', 'url'] as const, 'text') };
     case 'textarea':
       return { ...base, type, value: text(o.value, TEXT_MAX), max, placeholder: str(o.placeholder, 200), lines: o.lines === true, maxLines: count(o.max_lines),
         suggest: arr(o.suggest).flatMap((x) => { const s = obj(x); const label = s ? str(s.label, 60) : null; const value = s ? str(s.value, 200) : null; return label && value ? [{ label, value }] : []; }).slice(0, 30) };
@@ -688,7 +696,8 @@ export function parseBlock(cid: Scope, v: unknown): Block | null {
       const month = ymOf(o.month);
       if (!month) return null;
       const days = arr(o.days).flatMap((x) => { const d = obj(x); const date = d ? ymdOf(d.date) : null; return d && date ? [{ date, state: str(d.state, 12), count: count(d.count), label: str(d.label, 12) }] : []; }).slice(0, 62);
-      return { type: 'calendar', title, month, days, open: parseRef(o.open, cid) };
+      const nav = 'prev' in o || 'next' in o ? { prev: ymOf(o.prev), next: ymOf(o.next) } : null;
+      return { type: 'calendar', title, month, days, open: parseRef(o.open, cid), value: ymdOf(o.value), min: ymdOf(o.min), max: ymdOf(o.max), today: ymdOf(o.today), nav };
     }
     case 'image': { const url = httpsUrl(o.url); return url ? { type: 'image', title, url, alt: str(o.alt, 120) ?? '' } : null; }
     case 'buttons': {

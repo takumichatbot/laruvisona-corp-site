@@ -374,28 +374,36 @@ function calendarBlock(b: BlockOf<'calendar'>, host: ScreenHost): HTMLElement {
   const byDate = new Map(b.days.map((d) => [d.date, d]));
   const shift = (n: number) => { const d = new Date(Date.UTC(y, m - 1 + n, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
   const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const picked = host.params.date ?? null;
+  // 今日・選んでいる日は、届いていれば larubot の日（日本時間）を使う
+  const today = b.today ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const picked = host.params.date ?? b.value ?? null;
+  // 前の月・次の月：届いた値だけへ進める（無い方向は押せない）。prev も next も届かない古い形は、前後の月を数える
+  const prev = b.nav ? b.nav.prev : shift(-1);
+  const next = b.nav ? b.nav.next : shift(1);
   const cells: HTMLElement[] = [];
   for (let i = 0; i < first.getUTCDay(); i += 1) cells.push(h('span', { class: 'cal-blank', 'aria-hidden': 'true' }));
   for (let d = 1; d <= days; d += 1) {
     const date = `${b.month}-${String(d).padStart(2, '0')}`;
     const info = byDate.get(date);
-    const closed = info?.state === 'closed' || info?.state === 'off';
+    // off：見られる範囲の外（押せない）。min・max の外も押せない。お休み（closed）は、入っている予約を見られるように押せる
+    const out = info?.state === 'off' || (!!b.min && date < b.min) || (!!b.max && date > b.max);
+    const closed = info?.state === 'closed' || out;
     const label = [`${m}月${d}日`, info?.label, info?.count !== null && info?.count !== undefined ? `${info.count} 件` : null].filter(Boolean).join('・');
     const inner = [h('span', { class: 'cal-num', text: String(d) }),
       info?.label ? h('span', { class: 'cal-label', text: info.label }) : info?.count ? h('span', { class: 'cal-count', text: String(info.count) }) : h('span', { class: 'cal-label', text: '' })];
-    const cls = `cal-day${closed ? ' closed' : ''}${date === today ? ' today' : ''}${date === picked ? ' picked' : ''}${info?.count ? ' has' : ''}`;
-    cells.push(b.open
+    const cls = `cal-day${closed ? ' closed' : ''}${out ? ' out' : ''}${date === today ? ' today' : ''}${date === picked ? ' picked' : ''}${info?.count ? ' has' : ''}`;
+    cells.push(b.open && !out
       ? h('button', { type: 'button', class: cls, 'aria-label': label, 'aria-pressed': date === picked ? 'true' : undefined, 'data-date': date, 'data-testid': 'cal-day', onClick: () => host.open(withParams(b.open!, { date })) }, ...inner)
       : h('span', { class: cls, 'aria-label': label, 'data-date': date, 'data-testid': 'cal-day' }, ...inner));
   }
+  const nav = (to: string | null, label: string, testid: string, ic: 'back' | 'chevron') =>
+    h('button', { type: 'button', class: 'cal-nav', 'aria-label': label, 'data-testid': testid, disabled: to ? undefined : true, onClick: () => { if (to) void switchTo(host, { month: to, date: null }); } }, icon(ic, 20));
   return titled(b.title, 'cal-block',
     h('div', { class: 'card cal', 'data-testid': 'calendar' },
       h('div', { class: 'cal-head' },
-        h('button', { type: 'button', class: 'cal-nav', 'aria-label': '前の月', 'data-testid': 'cal-prev', onClick: () => void switchTo(host, { month: shift(-1), date: null }) }, icon('back', 20)),
+        nav(prev, '前の月', 'cal-prev', 'back'),
         h('span', { class: 'cal-month', text: `${y}年${m}月` }),
-        h('button', { type: 'button', class: 'cal-nav', 'aria-label': '次の月', 'data-testid': 'cal-next', onClick: () => void switchTo(host, { month: shift(1), date: null }) }, icon('chevron', 20))),
+        nav(next, '次の月', 'cal-next', 'chevron')),
       h('div', { class: 'cal-week', 'aria-hidden': 'true' }, ...'日月火水木金土'.split('').map((w) => h('span', { text: w }))),
       h('div', { class: 'cal-grid' }, ...cells)));
 }

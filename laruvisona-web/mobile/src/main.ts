@@ -31,7 +31,7 @@ import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types
 import { supabase, currentAccount, currentCompanyNow, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall, usesLaru } from './auth';
 import { laruAuth } from './laru-auth';
 import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
-import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
+import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
 import { renderArticleBody } from './article-view';
 import { createLaruScreens, hpScope, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
 import { leaveScreens, renderMenu, renderScreen, type Drafts, type ScreenHost } from './screens-view';
@@ -1354,16 +1354,34 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
     serviceFooter('chat', cid, services, before, menu));
 }
 
+/** いまの会社での自分の権限（admin・member・readonly）。分からなければ null（そのときは操作を出し、断りは larubot の答えに任せる） */
+let permCache: { cid: string; perm: string | null; at: number } | null = null;
+async function permOf(cid: string): Promise<string | null> {
+  if (permCache && permCache.cid === cid && Date.now() - permCache.at < 10 * 60_000) return permCache.perm;
+  try {
+    const perm = (await laruAuth.companies()).find((c) => c.cid === cid)?.perm ?? null;
+    permCache = { cid, perm, at: Date.now() };
+    return perm;
+  } catch { return null; }
+}
+/** 会話の状態の札（larubot の status_label の言葉をそのまま。届かない古い形は「担当者待ち」か「AI・担当者が回答」） */
+function chatStatusPill(d: ConversationDetail): HTMLElement {
+  const staffed = d.messages.some((m) => m.who === 'staff');
+  if (!d.status) return d.open ? h('span', { class: 'pill-solid', text: '担当者待ち' }) : h('span', { class: 'pill-quiet', text: staffed ? '担当者が回答' : 'AIが回答' });
+  const label = d.statusLabel ?? { ai: 'AIが対応中', waiting: '未担当', staff: '対応中', customer: 'お客様の返信待ち', done: '完了' }[d.status];
+  return h('span', { class: d.status === 'waiting' ? 'pill-solid' : d.status === 'staff' || d.status === 'customer' ? 'pill-soft' : 'pill-quiet', 'data-testid': 'chat-status', text: label });
+}
+
 async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
   const t = begin();
   site = null;
-  let changed = false;                           // 返信したら、戻るときに一覧を読み直す
+  let changed = false;                           // 返信・操作をしたら、戻るときに一覧を読み直す
   const frame = (...body: Body) => page({ title: '会話', eyebrow: 'チャット', tab: 'chat', back: () => back(changed) }, ...body);
   const again = () => void conversationScreen(id, back, onSeen);
   frame(note('読み込んでいます…'));
   const cid = laruAuth.companyNow();
   if (!cid) return detailFail(NO_COMPANY, frame, again);
-  const r = await laruData.conversation(cid, id);
+  const [r, perm] = await Promise.all([laruData.conversation(cid, id), permOf(cid)]);
   if (!live(t)) return;
   if (!r.ok) return detailFail(r, frame, again);
   // 開いたら既読にする（見本の会話は、そのまま）。口がまだ無い会社では、何も起きない
@@ -1378,13 +1396,122 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
   // 送っている途中の返信（同じ文を送り直すときは、同じ印を使う：通信が切れて送り直しても、お客さまに二重に届かない）
   let pending: { text: string; clientId: string } | null = null;
   const newClientId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  // 定型文（返信の欄に入れて使う。この画面の間だけ持つ）。denied：いまのプランでは使えない
+  let canned: CannedReply[] | 'denied' | 'none' | null = null;
+  // 書きかけの返信（操作のあとに画面を出し直しても、消さない）
+  let draft = '';
+
+  /** 操作（受け持つ・担当を変える・メモ・完了・再開・AI に戻す）。答えの会話で出し直す。重なった（409）ら読み直して文を出す */
+  const operate = async (btn: HTMLButtonElement | null, run: () => Promise<DataResult<ConversationDetail>>, done: string): Promise<string | null> => {
+    btn?.setAttribute('disabled', '');
+    const res = await run();
+    if (!live(t)) return null;
+    if (res.ok) { changed = true; render(res.value); toast(done); return null; }
+    if (res.relogin) { void loginScreen(SESSION_OVER); return null; }
+    if (res.conflict) {
+      changed = true;
+      const fresh = await laruData.conversation(cid, id);
+      if (!live(t)) return null;
+      if (fresh.ok) { render(fresh.value, false, res.message); return null; }
+    }
+    btn?.removeAttribute('disabled');
+    return res.message || 'できませんでした。時間をおいて、もう一度お試しください。';
+  };
+
+  const opsCard = (d: ConversationDetail): HTMLElement | null => {
+    if (!d.ops || d.sample || perm === 'readonly') return null;
+    const msg = h('p', { class: 'note warn', role: 'alert', 'data-testid': 'chat-ops-error', hidden: true });
+    const fail = (m: string | null) => { if (m) { msg.textContent = m; msg.hidden = false; } };
+    const btn = (label: string, testid: string, onClick: (b: HTMLButtonElement) => void, cls = 'secondary') => {
+      const b = h('button', { type: 'button', class: cls, 'data-testid': testid }, label) as HTMLButtonElement;
+      b.addEventListener('click', () => { msg.hidden = true; onClick(b); });
+      return b;
+    };
+    const open = d.status !== 'done';
+    const buttons = [
+      open && !d.assignee ? btn('自分が受け持つ', 'chat-claim', (b) => void operate(b, () => laruData.claim(cid, id), '受け持ちました。').then(fail), 'primary') : null,
+      open && d.members.length ? btn('担当を変える', 'chat-reassign', () => {
+        const choices = d.members.filter((m) => m.id !== d.assignee?.id);
+        if (!choices.length) return fail('ほかに担当にできる方がいません。');
+        const s = openSheet({ title: '担当を変える', text: '選んだ方が、この会話の担当になります。', testid: 'chat-reassign-sheet' },
+          h('ul', { class: 'list' }, ...choices.map((m) => h('li', {}, h('button', { type: 'button', class: 'row', 'data-testid': 'chat-reassign-pick', 'data-id': m.id,
+            onClick: () => { s.close(); void operate(null, () => laruData.reassign(cid, id, m.id), `担当を ${m.name} さんに変えました。`).then(fail); } },
+          h('span', { class: 'row-main' }, h('span', { class: 'name', text: m.name })), icon('chevron', 18))))),
+          h('div', { class: 'sheet-actions' }, h('button', { type: 'button', class: 'secondary', onClick: () => s.close() }, 'やめる')));
+      }) : null,
+      open ? btn('完了にする', 'chat-resolve', (b) => void operate(b, () => laruData.resolve(cid, id), '完了にしました。').then(fail))
+        : btn('再開する', 'chat-reopen', (b) => void operate(b, () => laruData.resolve(cid, id, true), '再開しました。').then(fail)),
+      d.status === 'waiting' || d.status === 'staff' || d.status === 'customer' ? btn('AI に戻す', 'chat-release', (b) => void (async () => {
+        if (!(await confirmSheet({ title: 'AI に戻す', text: '担当を外して、この会話を AI の対応に戻します。', ok: 'AI に戻す' })) || !live(t)) return;
+        fail(await operate(b, () => laruData.release(cid, id), 'AI の対応に戻しました。'));
+      })()) : null,
+      btn('メモを残す', 'chat-memo', () => {
+        const area = h('textarea', { rows: 4, maxlength: '4000', 'aria-label': '社内メモ', placeholder: '例：折り返しは夕方希望', 'data-testid': 'chat-memo-text' }) as HTMLTextAreaElement;
+        const err = h('p', { class: 'note warn', role: 'alert', hidden: true });
+        const ok = h('button', { type: 'submit', class: 'primary', 'data-testid': 'chat-memo-save' }, '残す') as HTMLButtonElement;
+        const form = h('form', { class: 'sheet-form', novalidate: 'true' }, area, err,
+          h('div', { class: 'sheet-actions' }, ok, h('button', { type: 'button', class: 'secondary', onClick: () => s.close() }, 'やめる')));
+        const s = openSheet({ title: '社内メモ', text: 'お客様には見えません。担当の方どうしの申し送りに使います。', testid: 'chat-memo-sheet' }, form);
+        form.addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          const text = area.value.trim();
+          if (!text) { err.textContent = 'メモを入れてください。'; err.hidden = false; return; }
+          void operate(ok, () => laruData.memo(cid, id, text), 'メモを残しました。').then((m) => { if (m) { err.textContent = m; err.hidden = false; } else s.close(); });
+        });
+        setTimeout(() => area.focus(), 50);
+      }),
+    ].filter((x): x is HTMLButtonElement => !!x);
+    const who = d.assignee ? `${d.assignee.name}${d.assignee.me ? '（あなた）' : ''}` : 'まだいません';
+    return h('section', { class: 'card chat-ops', 'data-testid': 'chat-ops' },
+      h('div', { class: 'chat-ops-head' }, h('span', { class: 'field-label', text: '担当' }), h('span', { 'data-testid': 'chat-assignee', text: who })),
+      h('div', { class: 'action-wrap' }, ...buttons), msg);
+  };
+
+  const memosBlock = (d: ConversationDetail): HTMLElement | null => (d.memos.length
+    ? h('section', { class: 'section', 'data-testid': 'chat-memos' }, h('h2', { class: 'section-title', text: '社内メモ（お客様には見えません）' }),
+      h('ul', { class: 'list memo-list' }, ...d.memos.map((m) => h('li', { class: 'memo' }, h('p', { class: 'memo-text', text: m.text }),
+        h('p', { class: 'memo-meta', text: [m.by, m.at ? when(m.at) : null].filter(Boolean).join('・') })))))
+    : null);
+
+  /** 定型文を選んで、返信の欄に入れる（書きかけがあれば、続けて入れる） */
+  const pickCanned = async (input: HTMLTextAreaElement, btn: HTMLButtonElement, err: HTMLElement) => {
+    if (canned === null) {
+      btn.setAttribute('disabled', '');
+      const res = await laruData.canned(cid);
+      if (!live(t)) return;
+      btn.removeAttribute('disabled');
+      if (res.ok) canned = res.value.items.length ? res.value.items : 'none';
+      else if (res.reason === 'denied') canned = 'denied';
+      else { err.textContent = res.message || '定型文を読み込めませんでした。'; err.hidden = false; return; }
+    }
+    if (canned === 'denied') { err.textContent = '定型文は、いまのプランでは使えません。'; err.hidden = false; return; }
+    if (canned === 'none') { err.textContent = '定型文はまだありません。メニューの「定型文」から足せます。'; err.hidden = false; return; }
+    const list = canned;
+    const s = openSheet({ title: '定型文', text: '選ぶと、返信の欄に入ります（送る前に直せます）。', testid: 'chat-canned-sheet' },
+      h('ul', { class: 'list' }, ...list.map((c) => h('li', {}, h('button', { type: 'button', class: 'row', 'data-testid': 'chat-canned-pick',
+        onClick: () => {
+          s.close();
+          input.value = input.value.trim() ? `${input.value.replace(/\s+$/, '')}\n${c.text}` : c.text;
+          draft = input.value;
+          input.dispatchEvent(new Event('input'));
+          input.focus();
+        } },
+      h('span', { class: 'row-main' }, h('span', { class: 'name', text: c.title }), h('span', { class: 'meta', text: c.text.length > 60 ? `${c.text.slice(0, 60)}…` : c.text })))))),
+      h('div', { class: 'sheet-actions' }, h('button', { type: 'button', class: 'secondary', onClick: () => s.close() }, 'やめる')));
+  };
+
   const render = (d: ConversationDetail, sent = false, notice: string | null = null) => {
-    const staffed = d.messages.some((m) => m.who === 'staff');
     let reply: HTMLElement | null = null;
     if (d.canReply) {
       const input = h('textarea', { id: 'chat-reply-text', rows: 2, maxlength: '4000', 'aria-label': '返信', placeholder: '担当者として返信する' }) as HTMLTextAreaElement;
+      input.value = sent ? '' : draft;
+      input.addEventListener('input', () => { draft = input.value; });
       const error = h('p', { class: 'note warn', role: 'alert', 'data-testid': 'chat-reply-error', hidden: true });
       const send = h('button', { type: 'submit', class: 'primary', 'data-testid': 'chat-reply-send' }, '送信');
+      // 定型文：LARU OS の会話（ops）で、見本でない会話だけ（使えないプランなら、押したときに文で伝える）
+      const cannedBtn = d.ops && !d.sample && canned !== 'denied'
+        ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'chat-canned' }, '定型文') as HTMLButtonElement : null;
+      cannedBtn?.addEventListener('click', () => { error.hidden = true; void pickCanned(input, cannedBtn, error); });
       reply = h('form', { class: 'reply', 'data-testid': 'chat-reply',
         onSubmit: async (ev: Event) => {
           ev.preventDefault();
@@ -1394,7 +1521,7 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
           if (!pending || pending.text !== text) pending = { text, clientId: newClientId() };
           const res = await laruData.reply(cid, d.id, text, pending.clientId);
           if (!live(t)) return;
-          if (res.ok) { pending = null; changed = true; return render(res.value, true); }
+          if (res.ok) { pending = null; draft = ''; changed = true; return render(res.value, true); }
           if (res.relogin) return loginScreen(SESSION_OVER);
           if (res.conflict) {
             // ほかの人が担当中（送っていない）：文を出して、会話を読み直す（返信の欄は、larubot が「できる」と答えたときだけ出る）
@@ -1405,19 +1532,25 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
           }
           send.removeAttribute('disabled');
           error.textContent = res.message; error.hidden = false;
-        } }, input, error, send);
+        } }, input, error, cannedBtn ? h('div', { class: 'reply-actions' }, cannedBtn, send) : send);
     }
+    const waitingNote = !d.canReply && d.status !== 'done' && (d.open || d.status === 'staff' || d.status === 'customer')
+      ? note(d.assignee && !d.assignee.me ? `${d.assignee.name} さんが担当しています。返信は担当の方が行います（「担当を変える」で替われます）。`
+        : '担当者の対応を待っている会話です。この会話には、いまは返信できません（閲覧だけの方・ほかの方が担当中のとき）。', 'info', 'chat-reply-note')
+      : null;
     frame(
       notice ? note(notice, 'warn', 'chat-reply-conflict') : null,
       h('div', { class: 'detail-head', 'data-testid': 'conversation' },
-        h('div', { class: 'detail-pills' }, d.open ? h('span', { class: 'pill-solid', text: '担当者待ち' }) : h('span', { class: 'pill-quiet', text: staffed ? '担当者が回答' : 'AIが回答' }), d.sample ? sampleTag() : null),
+        h('div', { class: 'detail-pills' }, chatStatusPill(d), d.sample ? sampleTag() : null),
         h('h2', { class: 'detail-title', text: d.visitorName ? honor(d.visitorName) : 'お客さま' }),
         h('p', { class: 'detail-meta', text: [channelLabel(d.channel), d.startedAt ? `${when(d.startedAt)} から` : when(d.at)].filter(Boolean).join('・') })),
+      opsCard(d),
       d.messages.length
         ? talk(d.messages.map((m) => ({ side: m.who === 'visitor' ? 'them' as const : 'us' as const, who: m.who === 'visitor' ? 'お客さま' : m.who === 'ai' ? 'AI' : m.by ? `担当者（${m.by}）` : '担当者', text: m.text, at: m.at, image: m.image })))
         : h('p', { class: 'empty-line', text: 'この会話には、まだ発言がありません。' }),
       reply,
-      !d.canReply && d.open ? note('担当者の対応を待っている会話です。この会話には、いまは返信できません（閲覧だけの方・ほかの方が担当中のとき）。', 'info', 'chat-reply-note') : null);
+      waitingNote,
+      memosBlock(d));
     if (sent) window.scrollTo(0, document.documentElement.scrollHeight);
   };
   render(r.value);

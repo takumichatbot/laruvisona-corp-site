@@ -1,0 +1,3118 @@
+{
+  "_about": "larubot.tokyo の本物のコード（26 回目の形・出荷 337）が返した答えです（架空の会社・検査用の DB）。{cid} は会社の ID に読み替えてください。audio の URL の札（{1 時間だけ使える札}）は、本物では画面を読むたびに新しく付きます。",
+  "menu": {
+    "sample_company": false,
+    "services": [
+      {
+        "service": "call",
+        "groups": [
+          {
+            "title": "毎日の仕事",
+            "items": [
+              {
+                "screen": "call.actions",
+                "title": "次にすること",
+                "sub": "担当と期限を決める",
+                "badge": 1
+              },
+              {
+                "screen": "call.bookings",
+                "title": "予約表",
+                "sub": "予約を見る・入れる"
+              },
+              {
+                "screen": "call.shift",
+                "title": "交代とお知らせ",
+                "sub": "人が出る・LARU CALL が出る・臨時のお知らせ"
+              }
+            ]
+          },
+          {
+            "title": "設定",
+            "items": [
+              {
+                "screen": "call.onboarding",
+                "title": "導入",
+                "sub": "使い始めるまでの準備"
+              },
+              {
+                "screen": "call.setup",
+                "title": "設定の一覧",
+                "sub": "いまオンのこと・設定が要ること"
+              },
+              {
+                "screen": "call.settings",
+                "title": "受付設定",
+                "sub": "受付時間・挨拶・伺うこと"
+              },
+              {
+                "screen": "call.qa",
+                "title": "Q&A",
+                "sub": "AI が調べて答える質問と答え"
+              },
+              {
+                "screen": "call.voice",
+                "title": "声・話し方",
+                "sub": "AI の声と、話す速さ・読み方"
+              },
+              {
+                "screen": "call.booking_settings",
+                "title": "予約の設定",
+                "sub": "受付の時間・お休み・キャンセルの決まり"
+              },
+              {
+                "screen": "call.routing",
+                "title": "人につなぐ",
+                "sub": "担当の方の電話へおつなぎする"
+              },
+              {
+                "screen": "call.guides",
+                "title": "案内メニュー",
+                "sub": "お電話のあとに SMS で送る案内"
+              },
+              {
+                "screen": "call.roles",
+                "title": "AI の役割",
+                "sub": "受付・予約・営業・見積・サポート"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "service": "bot",
+        "groups": []
+      },
+      {
+        "service": "seo",
+        "groups": []
+      },
+      {
+        "service": "account",
+        "groups": []
+      }
+    ]
+  },
+  "screens": {
+    "call.actions": {
+      "screen": "call.actions",
+      "title": "次にすること",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "actions",
+          "items": [
+            {
+              "id": "1",
+              "title": "折り返しのご連絡",
+              "sub": "折り返し・期限 12/17 22:21・担当 未設定",
+              "badge": {
+                "text": "未対応",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.actions.item",
+                "params": {
+                  "id": "1"
+                }
+              }
+            },
+            {
+              "id": "2",
+              "title": "お見積りの下書き",
+              "sub": "見積の作成・期限なし・担当 山田 太郎",
+              "badge": {
+                "text": "要判断",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.actions.item",
+                "params": {
+                  "id": "2"
+                }
+              }
+            }
+          ],
+          "counts": {
+            "all": 2,
+            "unassigned": 1,
+            "overdue": 0,
+            "mine": 1,
+            "check": 0
+          },
+          "filters": [
+            {
+              "key": "view",
+              "label": "見分け",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "すべて（未完了）"
+                },
+                {
+                  "value": "unassigned",
+                  "label": "担当者未設定"
+                },
+                {
+                  "value": "overdue",
+                  "label": "期限超過"
+                },
+                {
+                  "value": "mine",
+                  "label": "自分の対応待ち"
+                },
+                {
+                  "value": "check",
+                  "label": "担当の確認が必要"
+                }
+              ]
+            },
+            {
+              "key": "kind",
+              "label": "種類",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "すべての種類"
+                },
+                {
+                  "value": "callback",
+                  "label": "折り返し"
+                },
+                {
+                  "value": "booking_confirm",
+                  "label": "予約の確定"
+                },
+                {
+                  "value": "quote_draft",
+                  "label": "見積の作成"
+                },
+                {
+                  "value": "send_material",
+                  "label": "資料の送付"
+                },
+                {
+                  "value": "answer_question",
+                  "label": "質問への回答"
+                },
+                {
+                  "value": "staff_consult",
+                  "label": "ご相談への対応"
+                },
+                {
+                  "value": "number_check",
+                  "label": "番号の確認"
+                },
+                {
+                  "value": "complaint_review",
+                  "label": "ご不満への対応（責任者の確認）"
+                },
+                {
+                  "value": "safety_followup",
+                  "label": "安全に関わるご連絡の確認"
+                },
+                {
+                  "value": "sms_confirmation",
+                  "label": "受付のお知らせ SMS"
+                },
+                {
+                  "value": "booking_notice",
+                  "label": "予約確定のご連絡"
+                },
+                {
+                  "value": "booking_change",
+                  "label": "予約の変更"
+                },
+                {
+                  "value": "booking_cancel",
+                  "label": "予約のキャンセル"
+                },
+                {
+                  "value": "quote_send",
+                  "label": "見積の確定・送付"
+                },
+                {
+                  "value": "sms_send",
+                  "label": "SMS の送信"
+                },
+                {
+                  "value": "email_send",
+                  "label": "メールの送信"
+                },
+                {
+                  "value": "customer_update",
+                  "label": "顧客情報の更新"
+                },
+                {
+                  "value": "outbound_call",
+                  "label": "お客様への発信（業務連絡）"
+                },
+                {
+                  "value": "order",
+                  "label": "注文"
+                },
+                {
+                  "value": "payment_link",
+                  "label": "決済リンク"
+                },
+                {
+                  "value": "webhook",
+                  "label": "Webhook"
+                },
+                {
+                  "value": "customer_identify",
+                  "label": "お客様の特定（同じ番号の顧客が複数）"
+                },
+                {
+                  "value": "intent_check",
+                  "label": "ご依頼の内容の確認（言い直し・二重否定）"
+                },
+                {
+                  "value": "recording_delete",
+                  "label": "録音の削除のご希望"
+                }
+              ]
+            }
+          ],
+          "empty": "未完了の「次にすること」はありません。"
+        },
+        {
+          "type": "text",
+          "text": "数えているのは未完了の手（未対応・要判断・お客様の返事待ち・担当者の確認待ち・失敗）だけです。完了・自動で完了・不要は数えません。期限超過は期限があるものだけ（期限なしは超過にしません）。"
+        }
+      ],
+      "actions": [],
+      "sub": "電話のあとに、担当の方がすること（未完了・期限の近い順）。"
+    },
+    "call.actions.item?id=1": {
+      "screen": "call.actions.item",
+      "title": "次にすること",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "折り返しのご連絡",
+          "rows": [
+            {
+              "label": "種類",
+              "value": "折り返し",
+              "kind": "text"
+            },
+            {
+              "label": "状態",
+              "value": "未対応",
+              "kind": "badge"
+            },
+            {
+              "label": "期限",
+              "value": "12/17 22:21（日本時間）",
+              "kind": "text"
+            },
+            {
+              "label": "担当",
+              "value": "未設定",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "action",
+          "fields": [
+            {
+              "key": "status",
+              "type": "select",
+              "label": "状態",
+              "value": "pending",
+              "options": [
+                {
+                  "value": "pending",
+                  "label": "未対応"
+                },
+                {
+                  "value": "needs_human",
+                  "label": "要判断"
+                },
+                {
+                  "value": "waiting_customer",
+                  "label": "お客様の返事待ち"
+                },
+                {
+                  "value": "waiting_staff",
+                  "label": "担当者の確認待ち"
+                },
+                {
+                  "value": "done",
+                  "label": "完了"
+                },
+                {
+                  "value": "cancelled",
+                  "label": "不要"
+                }
+              ],
+              "help": "「完了」は、担当の方が対応を終えた印です（お客様が解決したことの確認ではありません）。"
+            },
+            {
+              "key": "due",
+              "type": "datetime",
+              "label": "期限",
+              "value": "2026-12-17T13:21:16Z",
+              "help": "空にすると「期限なし」。今より前・60 日より先は選べません。"
+            },
+            {
+              "key": "assignee",
+              "type": "select",
+              "label": "担当",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "（担当なし）"
+                },
+                {
+                  "value": "1",
+                  "label": "山田 太郎"
+                }
+              ],
+              "help": "ほかの方を担当にすると、その方にお知らせ（ベル）が届きます。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/actions/1"
+          }
+        }
+      ],
+      "actions": []
+    },
+    "call.bookings?date=2026-12-19": {
+      "screen": "call.bookings",
+      "title": "予約表",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "calendar",
+          "month": "2026-12",
+          "value": "2026-12-19",
+          "min": "2026-09-21",
+          "max": "2027-06-20",
+          "today": "2026-12-17",
+          "prev": "2026-11",
+          "next": "2027-01",
+          "open": {
+            "screen": "call.bookings"
+          },
+          "days": [
+            {
+              "date": "2026-12-01",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-02",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-03",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-04",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-05",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-06",
+              "state": "closed",
+              "label": "休"
+            },
+            {
+              "date": "2026-12-07",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-08",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-09",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-10",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-11",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-12",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-13",
+              "state": "closed",
+              "label": "休"
+            },
+            {
+              "date": "2026-12-14",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-15",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-16",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-17",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-18",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-19",
+              "state": "open",
+              "count": 1
+            },
+            {
+              "date": "2026-12-20",
+              "state": "closed",
+              "label": "休"
+            },
+            {
+              "date": "2026-12-21",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-22",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-23",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-24",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-25",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-26",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-27",
+              "state": "closed",
+              "label": "休"
+            },
+            {
+              "date": "2026-12-28",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-29",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-30",
+              "state": "open",
+              "count": 0
+            },
+            {
+              "date": "2026-12-31",
+              "state": "open",
+              "count": 0
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "day",
+          "title": "12/19（土）の予約",
+          "items": [
+            {
+              "id": "1",
+              "title": "11:00　見本 太郎 様",
+              "sub": "担当 山田・11:00〜12:00",
+              "badge": {
+                "text": "手入力",
+                "tone": "soft"
+              }
+            }
+          ],
+          "empty": "予約はありません。"
+        },
+        {
+          "type": "text",
+          "text": "予約台帳の「確定」の予約です（お電話・チャット・予約ページ・手入力）。お客様のお電話番号は、受付の中身の画面で見られます。"
+        }
+      ],
+      "actions": [
+        {
+          "label": "予約を入れる",
+          "style": "primary",
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/app/call/bookings",
+          "input": [
+            {
+              "key": "date",
+              "type": "date",
+              "label": "日にち",
+              "value": "2026-12-19",
+              "required": true,
+              "min": "2026-12-17",
+              "max": "2027-06-17"
+            },
+            {
+              "key": "time",
+              "type": "select",
+              "label": "時刻",
+              "value": "10:00",
+              "required": true,
+              "options": [
+                {
+                  "value": "10:00",
+                  "label": "10:00"
+                },
+                {
+                  "value": "11:00",
+                  "label": "11:00"
+                },
+                {
+                  "value": "12:00",
+                  "label": "12:00"
+                },
+                {
+                  "value": "13:00",
+                  "label": "13:00"
+                },
+                {
+                  "value": "14:00",
+                  "label": "14:00"
+                },
+                {
+                  "value": "15:00",
+                  "label": "15:00"
+                },
+                {
+                  "value": "16:00",
+                  "label": "16:00"
+                },
+                {
+                  "value": "17:00",
+                  "label": "17:00"
+                }
+              ]
+            },
+            {
+              "key": "staff",
+              "type": "select",
+              "label": "担当者",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "指名なし（空いている人）"
+                },
+                {
+                  "value": "山田",
+                  "label": "山田"
+                },
+                {
+                  "value": "佐藤",
+                  "label": "佐藤"
+                }
+              ]
+            },
+            {
+              "key": "name",
+              "type": "text",
+              "label": "お名前",
+              "value": "",
+              "required": true,
+              "max": 30,
+              "help": "分からないときは「飛び込み」などでも大丈夫です。"
+            },
+            {
+              "key": "phone",
+              "type": "tel",
+              "label": "お電話番号（任意）",
+              "value": "",
+              "help": "0 から始まる 10〜11 桁。分からなければ空のままで大丈夫です。"
+            },
+            {
+              "key": "memo",
+              "type": "textarea",
+              "label": "メモ（任意）",
+              "value": "",
+              "max": 200
+            }
+          ]
+        },
+        {
+          "label": "この日をお休みにする",
+          "style": "secondary",
+          "confirm": {
+            "text": "12/19（土） をお休みにします。お電話・チャット・予約ページで「お休みです」とお伝えします（入っている予約は消えません）。"
+          },
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/app/call/bookings/day/2026-12-19/closed"
+        },
+        {
+          "label": "この日を満席にする",
+          "style": "secondary",
+          "confirm": {
+            "text": "12/19（土） を満席にします。新しい予約は受けず、近い空きをご案内します（入っている予約は消えません）。"
+          },
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/app/call/bookings/day/2026-12-19/full"
+        }
+      ],
+      "sub": "日を押すと、その日の予約が出ます。"
+    },
+    "call.shift": {
+      "screen": "call.shift",
+      "title": "交代とお知らせ",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの電話",
+          "rows": [
+            {
+              "label": "いま",
+              "value": "LARU CALL が受けます",
+              "kind": "badge"
+            },
+            {
+              "label": "理由",
+              "value": "いつも LARU CALL が出る設定です",
+              "kind": "text"
+            },
+            {
+              "label": "交代の形",
+              "value": "いつも LARU CALL が出る（今の動き）",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "note",
+          "tone": "info",
+          "text": "この番号のつなぎ方では、人を先に鳴らす形は使えません（運営にご相談ください）。"
+        },
+        {
+          "type": "form",
+          "id": "notice",
+          "title": "臨時のお知らせ",
+          "help": "臨時休業・営業時間の変更などを、お電話の最初にお伝えします。",
+          "fields": [
+            {
+              "key": "text",
+              "type": "textarea",
+              "label": "お知らせの文",
+              "value": "",
+              "max": 120,
+              "required": true,
+              "help": "名乗ったあと、ご用件を伺う前に AI がお伝えします。「〇」は書き換えてください。お知らせのあとは、いつもどおりご用件を伺います。",
+              "suggest": [
+                {
+                  "label": "＋ 臨時休業",
+                  "value": "本日は誠に勝手ながら、臨時休業とさせていただいております。"
+                },
+                {
+                  "label": "＋ 悪天候で休業",
+                  "value": "本日は悪天候のため、臨時休業とさせていただいております。"
+                },
+                {
+                  "label": "＋ 営業時間の変更",
+                  "value": "本日は都合により、〇時までの営業とさせていただいております。"
+                }
+              ]
+            },
+            {
+              "key": "period",
+              "type": "radio",
+              "label": "いつまで",
+              "value": "today",
+              "options": [
+                {
+                  "value": "today",
+                  "label": "今日いっぱい"
+                },
+                {
+                  "value": "tomorrow",
+                  "label": "明日まで"
+                },
+                {
+                  "value": "at",
+                  "label": "日時を指定"
+                },
+                {
+                  "value": "manual",
+                  "label": "自分で止めるまで"
+                }
+              ]
+            },
+            {
+              "key": "until",
+              "type": "datetime",
+              "label": "終わりの日時",
+              "value": null,
+              "required": true,
+              "show_if": {
+                "key": "period",
+                "in": [
+                  "at"
+                ]
+              },
+              "help": "31 日以内。"
+            }
+          ],
+          "submit": {
+            "label": "お知らせを始める",
+            "method": "POST",
+            "path": "/api/v1/companies/{cid}/app/call/shift/notice"
+          }
+        },
+        {
+          "type": "form",
+          "id": "settings",
+          "title": "交代の設定",
+          "help": "この番号のつなぎ方では、人を先に鳴らす形は使えません（運営にご相談ください）。",
+          "fields": [
+            {
+              "key": "mode",
+              "type": "radio",
+              "label": "交代の形",
+              "value": "ai",
+              "options": [
+                {
+                  "value": "ai",
+                  "label": "いつも LARU CALL が出る（今の動き）"
+                },
+                {
+                  "value": "human_first",
+                  "label": "まず人が出る（出なければ LARU CALL）"
+                },
+                {
+                  "value": "schedule",
+                  "label": "時間帯で切り替える"
+                }
+              ]
+            },
+            {
+              "key": "schedule",
+              "type": "repeat",
+              "label": "時間帯の表（人が出る時間）",
+              "value": [
+                {
+                  "day": "月曜",
+                  "off": false,
+                  "s1_from": "09:00",
+                  "s1_to": "18:00",
+                  "s2_from": null,
+                  "s2_to": null
+                },
+                {
+                  "day": "火曜",
+                  "off": false,
+                  "s1_from": "09:00",
+                  "s1_to": "18:00",
+                  "s2_from": null,
+                  "s2_to": null
+                },
+                {
+                  "day": "水曜",
+                  "off": false,
+                  "s1_from": "09:00",
+                  "s1_to": "18:00",
+                  "s2_from": null,
+                  "s2_to": null
+                },
+                {
+                  "day": "木曜",
+                  "off": false,
+                  "s1_from": "09:00",
+                  "s1_to": "18:00",
+                  "s2_from": null,
+                  "s2_to": null
+                },
+                {
+                  "day": "金曜",
+                  "off": false,
+                  "s1_from": "09:00",
+                  "s1_to": "18:00",
+                  "s2_from": null,
+                  "s2_to": null
+                },
+                {
+                  "day": "土曜",
+                  "off": false,
+                  "s1_from": "09:00",
+                  "s1_to": "18:00",
+                  "s2_from": null,
+                  "s2_to": null
+                },
+                {
+                  "day": "日曜",
+                  "off": false,
+                  "s1_from": "09:00",
+                  "s1_to": "18:00",
+                  "s2_from": null,
+                  "s2_to": null
+                }
+              ],
+              "min": 7,
+              "max": 7,
+              "item_label": "day",
+              "sortable": false,
+              "show_if": {
+                "key": "mode",
+                "in": [
+                  "schedule"
+                ]
+              },
+              "help": "表の外の時間は、LARU CALL が出ます。1 日に 2 つまで。",
+              "fields": [
+                {
+                  "key": "day",
+                  "type": "text",
+                  "label": "曜日",
+                  "value": null,
+                  "readonly": true
+                },
+                {
+                  "key": "off",
+                  "type": "toggle",
+                  "label": "この日は人が出ない",
+                  "value": null
+                },
+                {
+                  "key": "s1_from",
+                  "type": "time",
+                  "label": "人が出る時間 1（始まり）",
+                  "value": null,
+                  "show_if": {
+                    "key": "off",
+                    "in": [
+                      false
+                    ]
+                  }
+                },
+                {
+                  "key": "s1_to",
+                  "type": "time",
+                  "label": "人が出る時間 1（終わり）",
+                  "value": null,
+                  "show_if": {
+                    "key": "off",
+                    "in": [
+                      false
+                    ]
+                  }
+                },
+                {
+                  "key": "s2_from",
+                  "type": "time",
+                  "label": "人が出る時間 2（始まり）",
+                  "value": null,
+                  "show_if": {
+                    "key": "off",
+                    "in": [
+                      false
+                    ]
+                  }
+                },
+                {
+                  "key": "s2_to",
+                  "type": "time",
+                  "label": "人が出る時間 2（終わり）",
+                  "value": null,
+                  "show_if": {
+                    "key": "off",
+                    "in": [
+                      false
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "key": "ring_seconds",
+              "type": "number",
+              "label": "人を鳴らす秒数",
+              "value": 15,
+              "min": 5,
+              "max": 30,
+              "step": 1,
+              "unit": "秒",
+              "help": "この秒数のうちに誰も出なければ、LARU CALL が受けます。"
+            },
+            {
+              "key": "ring_to",
+              "type": "radio",
+              "label": "鳴らす先",
+              "value": "members",
+              "options": [
+                {
+                  "value": "members",
+                  "label": "スマート転送の担当者の番号（不在の人は飛ばす）"
+                },
+                {
+                  "value": "transfer",
+                  "label": "代表の 1 番号（転送の設定の番号）"
+                }
+              ]
+            },
+            {
+              "key": "confirm_key",
+              "type": "toggle",
+              "label": "出た人が 1 を押してからつなぐ",
+              "value": true,
+              "help": "留守番電話につながったときに、お客様を留守番電話へ流さないためです（おすすめ）。"
+            },
+            {
+              "key": "notice_ring_human",
+              "type": "toggle",
+              "label": "お知らせ中も人を先に鳴らす",
+              "value": false
+            },
+            {
+              "key": "operators",
+              "type": "multi",
+              "label": "切り替え・お知らせを操作できる担当者",
+              "value": [],
+              "options": [
+                {
+                  "value": "1",
+                  "label": "山田 太郎"
+                },
+                {
+                  "value": "2",
+                  "label": "佐藤 花子"
+                }
+              ],
+              "help": "会社の管理者は、いつも操作できます。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/shift/settings"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "人が出る時間と、臨時のお知らせ。"
+    },
+    "call.onboarding": {
+      "screen": "call.onboarding",
+      "title": "導入",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "stats",
+          "items": [
+            {
+              "label": "済んだ準備",
+              "value": "4 / 8"
+            },
+            {
+              "label": "Q&A",
+              "value": "3",
+              "hint": "登録済み"
+            }
+          ]
+        },
+        {
+          "type": "steps",
+          "title": "利用開始までの準備",
+          "items": [
+            {
+              "title": "受付の電話番号（この番号に AI が出ます）",
+              "done": false,
+              "state": "waiting",
+              "text": "運営（LaruVisona）が受付番号を用意します。用意できたらメールでお知らせします（お客様の作業はありません）"
+            },
+            {
+              "title": "会社情報（名乗る会社名・挨拶）",
+              "done": true,
+              "state": "done"
+            },
+            {
+              "title": "受付内容と必要な確認事項（任意）",
+              "done": true,
+              "state": "done"
+            },
+            {
+              "title": "Q&A などの案内の根拠（3 件以上）",
+              "done": true,
+              "state": "done",
+              "text": "よく聞かれること（営業時間など）の案内の準備が、まだです（任意）。Q&A を足すと、お答えできることが増えます。"
+            },
+            {
+              "title": "声（任意）",
+              "done": false,
+              "state": "optional",
+              "text": "選ばなければ標準の声で受け付けます",
+              "action": {
+                "label": "開く",
+                "style": "secondary",
+                "open": {
+                  "screen": "call.voice"
+                }
+              }
+            },
+            {
+              "title": "通知・録音（任意）",
+              "done": true,
+              "state": "done"
+            },
+            {
+              "title": "利用開始前の確認",
+              "done": false,
+              "state": "waiting",
+              "text": "受付番号の準備・受付番号の接続の確認・運営側の準備（運営が確認中）"
+            },
+            {
+              "title": "利用開始（AI 電話受付を ON）",
+              "done": false,
+              "state": "waiting",
+              "text": "上の準備が済むと ON にできます（運営が準備しています）"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "template",
+          "title": "業種の型から、受付設定の下書きを入れる",
+          "help": "挨拶・受け付ける用件・必ず伺うこと・できないことの下書きを、受付設定に入れます。入れたあと「受付設定」で確かめてください。",
+          "fields": [
+            {
+              "key": "template",
+              "type": "select",
+              "label": "業種",
+              "value": "other",
+              "options": [
+                {
+                  "value": "beauty",
+                  "label": "美容（サロン・エステ等）"
+                },
+                {
+                  "value": "real_estate",
+                  "label": "不動産"
+                },
+                {
+                  "value": "professional",
+                  "label": "士業（法律・税務・社労士等）"
+                },
+                {
+                  "value": "construction",
+                  "label": "工務店・リフォーム・設備"
+                },
+                {
+                  "value": "medical",
+                  "label": "医療・歯科・治療院等（医療判断はしない）"
+                },
+                {
+                  "value": "other",
+                  "label": "その他"
+                },
+                {
+                  "value": "restaurant",
+                  "label": "飲食（予約・テイクアウト）"
+                },
+                {
+                  "value": "education",
+                  "label": "塾・スクール"
+                },
+                {
+                  "value": "finance",
+                  "label": "保険・金融の代理店（判断しない）"
+                },
+                {
+                  "value": "cleaning_repair",
+                  "label": "清掃・修理・出張サービス（ハウスクリーニング・設備の修理等）"
+                },
+                {
+                  "value": "btob",
+                  "label": "BtoB・法人向け（製造・卸・法人サービス）"
+                },
+                {
+                  "value": "lodging",
+                  "label": "宿泊（ホテル・旅館・民宿）"
+                },
+                {
+                  "value": "care",
+                  "label": "介護・福祉（デイサービス・訪問介護・施設）"
+                },
+                {
+                  "value": "automotive",
+                  "label": "車（販売・整備・車検・板金）"
+                },
+                {
+                  "value": "pet",
+                  "label": "ペット（トリミング・ホテル・動物病院の受付）"
+                }
+              ]
+            },
+            {
+              "key": "overwrite",
+              "type": "toggle",
+              "label": "入力済みの欄も上書きする（既定は空の欄だけ埋める）",
+              "value": false
+            }
+          ],
+          "submit": {
+            "label": "受付設定に入れる",
+            "method": "POST",
+            "path": "/api/v1/companies/{cid}/app/call/onboarding/template"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "上から順に進めます。"
+    },
+    "call.setup": {
+      "screen": "call.setup",
+      "title": "設定の一覧",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "stats",
+          "items": [
+            {
+              "label": "オン",
+              "value": "5"
+            },
+            {
+              "label": "設定が要ります",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "group0",
+          "title": "電話を受ける",
+          "items": [
+            {
+              "id": "service",
+              "title": "受付の電話",
+              "sub": "「LARU CALL を使う」がオフです",
+              "badge": {
+                "text": "オフ",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "call.settings"
+              }
+            },
+            {
+              "id": "voice",
+              "title": "声・話し方",
+              "sub": "Luna（ルナ）",
+              "badge": {
+                "text": "設定済み",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "call.voice"
+              }
+            },
+            {
+              "id": "knowledge",
+              "title": "会社の情報（Q&A）",
+              "sub": "Q&A 3 件・答えられなかった質問は「振り返り」から足せます",
+              "badge": {
+                "text": "オン",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.qa"
+              }
+            },
+            {
+              "id": "booking",
+              "title": "予約",
+              "sub": "10:00〜18:00・1 枠 60 分",
+              "badge": {
+                "text": "オン",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.booking_settings"
+              }
+            },
+            {
+              "id": "booking_mail",
+              "title": "予約メールの取り込み",
+              "sub": "受信箱の同期（Gmail・Microsoft 365）を使っている会社で使えます",
+              "badge": {
+                "text": "オフ",
+                "tone": "line"
+              }
+            },
+            {
+              "id": "guides",
+              "title": "案内メニュー（SMS）",
+              "sub": "案内 2 件",
+              "badge": {
+                "text": "オン",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.guides"
+              }
+            },
+            {
+              "id": "caller_context",
+              "title": "前回の件の理解",
+              "sub": "同じ番号から前にお電話があった方に、「前回の件」と言われたとき、その件として伺います（お名前や中身は読み上げません）。",
+              "badge": {
+                "text": "オン",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.settings"
+              }
+            },
+            {
+              "id": "sales_filter",
+              "title": "営業・勧誘の電話の見分け",
+              "sub": "判定のみ（おすすめ）",
+              "badge": {
+                "text": "オン",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.settings"
+              }
+            },
+            {
+              "id": "recording",
+              "title": "通話の録音",
+              "sub": "お知らせのうえで通話を録音し、受付の詳細で聞き直せます。",
+              "badge": {
+                "text": "オフ",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "call.settings"
+              }
+            },
+            {
+              "id": "limits",
+              "title": "通話の長さの上限",
+              "sub": "受付の電話 3 分",
+              "badge": {
+                "text": "設定済み",
+                "tone": "line"
+              }
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "group1",
+          "title": "知らせる・つなぐ",
+          "items": [
+            {
+              "id": "notify",
+              "title": "受付のお知らせ先",
+              "sub": "メール: 1 人／LINE: 外部連携で LINE をつなぐと使えます",
+              "badge": {
+                "text": "設定済み",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "call.settings"
+              }
+            },
+            {
+              "id": "block",
+              "title": "着信拒否",
+              "sub": "まだ登録していません",
+              "badge": {
+                "text": "オフ",
+                "tone": "line"
+              }
+            },
+            {
+              "id": "partners",
+              "title": "取引先・業者の番号",
+              "sub": "まだ登録していません",
+              "badge": {
+                "text": "オフ",
+                "tone": "line"
+              }
+            },
+            {
+              "id": "topic_routes",
+              "title": "用件ごとの振り分け",
+              "sub": "まだ決まりがありません（どの用件も、いつもの知らせる先へ）",
+              "badge": {
+                "text": "オフ",
+                "tone": "line"
+              }
+            },
+            {
+              "id": "transfer",
+              "title": "人につなぐ（転送）",
+              "sub": "つなぐ先の番号がまだありません",
+              "badge": {
+                "text": "要設定",
+                "tone": "solid"
+              },
+              "open": {
+                "screen": "call.routing"
+              }
+            },
+            {
+              "id": "routing",
+              "title": "担当者ごとに分ける（スマート転送）",
+              "sub": "担当者が何人もいるとき、用件・部署・在席で、おつなぎする人を選び分けます（「人につなぐ」の画面の ②）。",
+              "badge": {
+                "text": "オフ",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "call.routing"
+              }
+            },
+            {
+              "id": "on_call",
+              "title": "至急の当番（夜間・お休みの日）",
+              "sub": "オンにすると、夜間・お休みの日に「至急」のお電話を、その日の当番の人の携帯へおつなぎします",
+              "badge": {
+                "text": "オフ",
+                "tone": "line"
+              }
+            },
+            {
+              "id": "shift",
+              "title": "交代とお知らせ",
+              "sub": "人が先に出る時間帯・臨時のお知らせ（休業など）を決めます。",
+              "badge": {
+                "text": "設定済み",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "call.shift"
+              }
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "アプリの画面が無い行は、いまは Web の LARU CALL の画面で変えられます（アプリには順に足します）。"
+        }
+      ],
+      "actions": [],
+      "sub": "機能ごとの「オン／オフ／設定が要ります」。行を押すと、その設定の画面が開きます。"
+    },
+    "call.voice": {
+      "screen": "call.voice",
+      "title": "声・話し方",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの設定",
+          "rows": [
+            {
+              "label": "声",
+              "value": "Luna（ルナ）（既定）",
+              "kind": "text"
+            },
+            {
+              "label": "話し方",
+              "value": "標準（指定なし）（電話には未適用）",
+              "kind": "text"
+            },
+            {
+              "label": "話す速さ",
+              "value": "標準",
+              "kind": "text"
+            },
+            {
+              "label": "反映",
+              "value": "次の通話から（通話の途中では変わりません）",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "audio",
+          "title": "聴き比べる（作成済みの試聴）",
+          "items": [
+            {
+              "label": "Luna（ルナ）",
+              "url": "https://larubot.tokyo/api/v1/app/audio/{1 時間だけ使える札}"
+            },
+            {
+              "label": "Hana（ハナ）",
+              "url": "https://larubot.tokyo/api/v1/app/audio/{1 時間だけ使える札}"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "voice",
+          "title": "声と話し方",
+          "fields": [
+            {
+              "key": "voice",
+              "type": "radio",
+              "label": "声",
+              "value": "marin",
+              "options": [
+                {
+                  "value": "marin",
+                  "label": "Luna（ルナ）",
+                  "help": "既定の声・女性的な声",
+                  "audio": "https://larubot.tokyo/api/v1/app/audio/{1 時間だけ使える札}"
+                },
+                {
+                  "value": "harema",
+                  "label": "Hana（ハナ）",
+                  "help": "日本語の声・女性的な声",
+                  "audio": "https://larubot.tokyo/api/v1/app/audio/{1 時間だけ使える札}"
+                },
+                {
+                  "value": "shida",
+                  "label": "Kai（カイ）",
+                  "help": "日本語の声・男性的な声"
+                },
+                {
+                  "value": "willow",
+                  "label": "Mia（ミア）",
+                  "help": "そのほかの声・女性的な声"
+                },
+                {
+                  "value": "stone",
+                  "label": "Ren（レン）",
+                  "help": "そのほかの声・男性的な声"
+                },
+                {
+                  "value": "vesper",
+                  "label": "Leo（レオ）",
+                  "help": "そのほかの声・男性的な声"
+                },
+                {
+                  "value": "beacon",
+                  "label": "Sora（ソラ）",
+                  "help": "そのほかの声・男性的な声"
+                },
+                {
+                  "value": "delta",
+                  "label": "Emi（エミ）",
+                  "help": "そのほかの声・女性的な声"
+                },
+                {
+                  "value": "cinder",
+                  "label": "Rio（リオ）",
+                  "help": "そのほかの声・男性的な声"
+                },
+                {
+                  "value": "bossa",
+                  "label": "Nina（ニナ）",
+                  "help": "そのほかの声・女性的な声"
+                },
+                {
+                  "value": "tempo",
+                  "label": "Ken（ケン）",
+                  "help": "そのほかの声・男性的な声"
+                }
+              ],
+              "help": "声の高さ・話速を数値で変える項目は、いまの電話の AI にはありません。低め・高めの印象は声の選び方で変えます。女性的・男性的は声の印象の目安で、役割や能力とは関係ありません。"
+            },
+            {
+              "key": "preset",
+              "type": "radio",
+              "label": "話し方",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "標準（指定なし）",
+                  "help": "いまの受付と同じ"
+                },
+                {
+                  "value": "calm",
+                  "label": "落ち着いた案内",
+                  "help": "落ち着いた、ていねいな話し方で、急がずに案内してください。"
+                },
+                {
+                  "value": "friendly",
+                  "label": "親しみやすい受付",
+                  "help": "やわらかく親しみやすい話し方で、相手が話しやすいように受け答えしてください。"
+                },
+                {
+                  "value": "concise",
+                  "label": "簡潔なビジネス",
+                  "help": "要点を短く、簡潔に伝えてください。前置きは最小限にしてください。"
+                }
+              ],
+              "help": "指示で寄せる調整です（確実ではありません）。伝える事実・確認の手順・番号の読み上げ・断りの規則は変わりません。"
+            },
+            {
+              "key": "pace",
+              "type": "select",
+              "label": "話す速さ（指示で寄せる）",
+              "value": "normal",
+              "options": [
+                {
+                  "value": "normal",
+                  "label": "標準"
+                },
+                {
+                  "value": "slow",
+                  "label": "ゆっくり"
+                },
+                {
+                  "value": "brisk",
+                  "label": "やや速め"
+                }
+              ]
+            }
+          ],
+          "submit": {
+            "label": "保存（次の通話から）",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/voice"
+          }
+        },
+        {
+          "type": "note",
+          "tone": "info",
+          "text": "この会社では、話し方の指示（話し方・速さ・読み方の辞書）はまだ電話に足していません。保存はできますが、電話には未適用です（段階導入の許可リストに入れたあとで有効になります）。声の選択は次の通話から使われます。"
+        },
+        {
+          "type": "text",
+          "text": "試聴: どの声も同じ見本の文（挨拶・日時・会社名・締め）で聴き比べます。試聴を新しく作るには費用がかかるため、アプリからは作りません（Web の「声・話し方」の聴き比べの画面で、確認のうえ作れます）。作った試聴は、ここで聴けます。"
+        }
+      ],
+      "actions": [],
+      "sub": "選んだ声と話し方は、次の通話から使われます。"
+    },
+    "call.booking_settings": {
+      "screen": "call.booking_settings",
+      "title": "予約の設定",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "お電話の予約",
+              "value": "ON（準備中）",
+              "kind": "badge"
+            },
+            {
+              "label": "残っている準備",
+              "value": "この会社では、AI が情報を確かめる機能がまだ開いていません（運営の設定）。",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "channels",
+          "title": "どこで予約を受けるか",
+          "fields": [
+            {
+              "key": "enabled",
+              "type": "toggle",
+              "label": "お電話で、AI が予約をお取りする",
+              "value": true,
+              "help": "OFF のときは、ご希望として承り、担当者が確定します。"
+            },
+            {
+              "key": "chat_enabled",
+              "type": "toggle",
+              "label": "チャットボットでも予約をお取りする",
+              "value": false
+            },
+            {
+              "key": "web_enabled",
+              "type": "toggle",
+              "label": "ホームページの予約カレンダーで受け付ける",
+              "value": false
+            },
+            {
+              "key": "avail_enabled",
+              "type": "toggle",
+              "label": "空き状況・お休みを、お電話・チャットボットでご案内する",
+              "value": false
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/channels"
+          }
+        },
+        {
+          "type": "form",
+          "id": "hours",
+          "title": "受付の時間とお休み",
+          "fields": [
+            {
+              "key": "open",
+              "type": "time",
+              "label": "受付の開始",
+              "value": "10:00",
+              "required": true
+            },
+            {
+              "key": "close",
+              "type": "time",
+              "label": "受付の終了",
+              "value": "18:00",
+              "required": true
+            },
+            {
+              "key": "slot_minutes",
+              "type": "select",
+              "label": "1 枠の長さ",
+              "value": "60",
+              "options": [
+                {
+                  "value": "15",
+                  "label": "15 分"
+                },
+                {
+                  "value": "20",
+                  "label": "20 分"
+                },
+                {
+                  "value": "30",
+                  "label": "30 分"
+                },
+                {
+                  "value": "45",
+                  "label": "45 分"
+                },
+                {
+                  "value": "60",
+                  "label": "60 分"
+                },
+                {
+                  "value": "90",
+                  "label": "90 分"
+                },
+                {
+                  "value": "120",
+                  "label": "120 分"
+                }
+              ]
+            },
+            {
+              "key": "capacity",
+              "type": "select",
+              "label": "同じ時刻に受けられる予約の数",
+              "value": "2",
+              "options": [
+                {
+                  "value": "1",
+                  "label": "1 件"
+                },
+                {
+                  "value": "2",
+                  "label": "2 件"
+                },
+                {
+                  "value": "3",
+                  "label": "3 件"
+                },
+                {
+                  "value": "4",
+                  "label": "4 件"
+                },
+                {
+                  "value": "5",
+                  "label": "5 件"
+                },
+                {
+                  "value": "6",
+                  "label": "6 件"
+                },
+                {
+                  "value": "7",
+                  "label": "7 件"
+                },
+                {
+                  "value": "8",
+                  "label": "8 件"
+                },
+                {
+                  "value": "9",
+                  "label": "9 件"
+                },
+                {
+                  "value": "10",
+                  "label": "10 件"
+                }
+              ],
+              "help": "担当者を登録している会社は、担当者の数より少なくできません。"
+            },
+            {
+              "key": "closed_weekdays",
+              "type": "multi",
+              "label": "定休の曜日",
+              "value": [
+                "6"
+              ],
+              "options": [
+                {
+                  "value": "0",
+                  "label": "月曜"
+                },
+                {
+                  "value": "1",
+                  "label": "火曜"
+                },
+                {
+                  "value": "2",
+                  "label": "水曜"
+                },
+                {
+                  "value": "3",
+                  "label": "木曜"
+                },
+                {
+                  "value": "4",
+                  "label": "金曜"
+                },
+                {
+                  "value": "5",
+                  "label": "土曜"
+                },
+                {
+                  "value": "6",
+                  "label": "日曜"
+                }
+              ]
+            },
+            {
+              "key": "holiday_closed",
+              "type": "toggle",
+              "label": "祝日（振替休日を含む）はお休み",
+              "value": false
+            },
+            {
+              "key": "holidays",
+              "type": "textarea",
+              "label": "お休みの日",
+              "value": "",
+              "lines": true,
+              "max_lines": 60,
+              "max": 10,
+              "placeholder": "2026-12-31",
+              "help": "1 行に 1 日（2026-12-31 の形）。60 日まで。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/hours"
+          }
+        },
+        {
+          "type": "form",
+          "id": "cancel",
+          "title": "キャンセルの決まり",
+          "help": "お客様へのご案内と記録まで（自動で請求する仕組みはありません）。",
+          "fields": [
+            {
+              "key": "deadline_hours",
+              "type": "select",
+              "label": "キャンセル・変更の期限",
+              "value": "0",
+              "options": [
+                {
+                  "value": "0",
+                  "label": "決めない"
+                },
+                {
+                  "value": "2",
+                  "label": "2 時間前"
+                },
+                {
+                  "value": "12",
+                  "label": "12 時間前"
+                },
+                {
+                  "value": "24",
+                  "label": "24 時間前"
+                },
+                {
+                  "value": "48",
+                  "label": "2 日前"
+                },
+                {
+                  "value": "72",
+                  "label": "3 日前"
+                }
+              ]
+            },
+            {
+              "key": "after",
+              "type": "radio",
+              "label": "期限のあと",
+              "value": "call",
+              "options": [
+                {
+                  "value": "fee",
+                  "label": "キャンセル料がかかる"
+                },
+                {
+                  "value": "no_cancel",
+                  "label": "キャンセルできない"
+                },
+                {
+                  "value": "call",
+                  "label": "お電話でご相談"
+                }
+              ],
+              "show_if": {
+                "key": "deadline_hours",
+                "in": [
+                  "2",
+                  "12",
+                  "24",
+                  "48",
+                  "72"
+                ]
+              }
+            },
+            {
+              "key": "fee_text",
+              "type": "text",
+              "label": "キャンセル料の説明（任意）",
+              "value": "",
+              "max": 30,
+              "show_if": {
+                "key": "after",
+                "in": [
+                  "fee"
+                ]
+              }
+            },
+            {
+              "key": "extra",
+              "type": "text",
+              "label": "ひとこと（任意）",
+              "value": "",
+              "max": 60,
+              "placeholder": "遅れる場合はお電話ください"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/cancel"
+          }
+        },
+        {
+          "type": "form",
+          "id": "sms",
+          "title": "お客様への SMS",
+          "fields": [
+            {
+              "key": "confirm_sms",
+              "type": "toggle",
+              "label": "予約が取れたら、確定のお知らせ SMS を伺う",
+              "value": true
+            },
+            {
+              "key": "remind_sms",
+              "type": "toggle",
+              "label": "予約の前に、お知らせ（リマインド）の SMS も送る",
+              "value": false,
+              "show_if": {
+                "key": "confirm_sms",
+                "in": [
+                  true
+                ]
+              }
+            },
+            {
+              "key": "remind_hours",
+              "type": "select",
+              "label": "リマインドを送る時期",
+              "value": "24",
+              "show_if": {
+                "key": "remind_sms",
+                "in": [
+                  true
+                ]
+              },
+              "options": [
+                {
+                  "value": "24",
+                  "label": "前日（24 時間前）"
+                },
+                {
+                  "value": "48",
+                  "label": "2 日前（48 時間前）"
+                },
+                {
+                  "value": "3",
+                  "label": "当日（3 時間前）"
+                }
+              ]
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/sms"
+          }
+        },
+        {
+          "type": "text",
+          "text": "担当者・予約の種類・席・訪問・オンライン・キャンセル待ち・再来のご案内・外部のカレンダー・お知らせ先は、いまは Web の「予約の設定」で変えられます（アプリには順に足します）。ここで保存しても、それらの設定は変わりません。"
+        }
+      ],
+      "actions": [
+        {
+          "label": "予約表を開く",
+          "style": "secondary",
+          "open": {
+            "screen": "call.bookings"
+          }
+        }
+      ],
+      "sub": "保存すると、次のお電話・チャットから使います。"
+    },
+    "call.guides": {
+      "screen": "call.guides",
+      "title": "案内メニュー",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "settings",
+          "title": "使うか",
+          "fields": [
+            {
+              "key": "enabled",
+              "type": "toggle",
+              "label": "案内メニューを使う（既定は使わない）",
+              "value": true
+            },
+            {
+              "key": "use_booking",
+              "type": "toggle",
+              "label": "予約の案内を使う",
+              "value": true
+            },
+            {
+              "key": "use_quote",
+              "type": "toggle",
+              "label": "見積の受付を使う",
+              "value": false
+            },
+            {
+              "key": "use_sales",
+              "type": "toggle",
+              "label": "販売の案内を使う",
+              "value": false
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/guides/settings"
+          }
+        },
+        {
+          "type": "list",
+          "id": "guides",
+          "title": "案内",
+          "items": [
+            {
+              "id": "g_ab12cd",
+              "title": "ご予約ページ",
+              "sub": "予約ページ・電話で名前を伝える・SMS で送る",
+              "badge": {
+                "text": "利用中",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "call.guides.item",
+                "params": {
+                  "id": "g_ab12cd"
+                }
+              }
+            },
+            {
+              "id": "g_ef34gh",
+              "title": "地図",
+              "sub": "地図・アクセス・電話で名前を伝える",
+              "badge": {
+                "text": "下書き",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "call.guides.item",
+                "params": {
+                  "id": "g_ef34gh"
+                }
+              }
+            }
+          ],
+          "empty": "まだ案内はありません。",
+          "add": {
+            "label": "案内を足す",
+            "style": "primary",
+            "open": {
+              "screen": "call.guides.item"
+            }
+          }
+        },
+        {
+          "type": "form",
+          "id": "sms",
+          "title": "SMS の送り方",
+          "fields": [
+            {
+              "key": "template",
+              "type": "textarea",
+              "label": "SMS の文",
+              "value": "【{会社名}】\nお電話でご希望の{案内名}です。\n{URL}\n※送信専用です。ご依頼のない送信はしません。",
+              "max": 300,
+              "placeholder": "【{会社名}】\nお電話でご希望の{案内名}です。\n{URL}\n※送信専用です。ご依頼のない送信はしません。",
+              "help": "空なら標準の文で送ります。{会社名}・{案内名}・{URL} は、送るときに置き換えます。URL・電話番号は文に書かないでください（{URL} だけ）。"
+            },
+            {
+              "key": "auto",
+              "type": "toggle",
+              "label": "お客様が SMS を希望したら、担当者を待たずに送る",
+              "value": false
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/guides/sms"
+          }
+        },
+        {
+          "type": "text",
+          "text": "案内は 1 社 30 件まで。URL は https だけ・決済のページは登録できません。お電話の途中で URL を読み上げたり、取りに行ったりしません。"
+        }
+      ],
+      "actions": [],
+      "sub": "よく聞かれるご案内（地図・予約ページなど）を、お電話のあと SMS でお送りします。"
+    },
+    "call.guides.item?id=g_ab12cd": {
+      "screen": "call.guides.item",
+      "title": "案内を直す",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "note",
+          "tone": "info",
+          "text": "いまは使えない経路があります: SMS で送る: ご契約の状態により使えません"
+        },
+        {
+          "type": "form",
+          "id": "guide",
+          "fields": [
+            {
+              "key": "name",
+              "type": "text",
+              "label": "名称（お客様に読み上げる名前）",
+              "value": "ご予約ページ",
+              "required": true,
+              "max": 40,
+              "placeholder": "例: ご予約ページ"
+            },
+            {
+              "key": "category",
+              "type": "select",
+              "label": "用途",
+              "value": "booking_page",
+              "required": true,
+              "options": [
+                {
+                  "value": "booking_page",
+                  "label": "予約ページ（予約の案内）"
+                },
+                {
+                  "value": "booking_change",
+                  "label": "予約の変更方法（予約の案内）"
+                },
+                {
+                  "value": "meeting_schedule",
+                  "label": "相談日程（予約の案内）"
+                },
+                {
+                  "value": "trial_apply",
+                  "label": "体験のご案内（予約の案内）"
+                },
+                {
+                  "value": "menu_price",
+                  "label": "メニュー"
+                },
+                {
+                  "value": "price_table",
+                  "label": "価格表"
+                },
+                {
+                  "value": "product_info",
+                  "label": "商品説明"
+                },
+                {
+                  "value": "size_chart",
+                  "label": "サイズ表"
+                },
+                {
+                  "value": "model_number_guide",
+                  "label": "型番の確認方法"
+                },
+                {
+                  "value": "store_list",
+                  "label": "取り扱い店舗"
+                },
+                {
+                  "value": "purchase_page",
+                  "label": "購入ページ（販売の案内・SMS は確認待ち）"
+                },
+                {
+                  "value": "service_doc",
+                  "label": "資料"
+                },
+                {
+                  "value": "manual",
+                  "label": "説明書"
+                },
+                {
+                  "value": "course_info",
+                  "label": "コース案内"
+                },
+                {
+                  "value": "belongings",
+                  "label": "持ち物"
+                },
+                {
+                  "value": "venue",
+                  "label": "会場"
+                },
+                {
+                  "value": "prep_guide",
+                  "label": "作業前の準備"
+                },
+                {
+                  "value": "quote_request_form",
+                  "label": "見積フォーム（見積の受付）"
+                },
+                {
+                  "value": "photo_upload",
+                  "label": "写真の提出（個別のページ・SMS は後日）"
+                },
+                {
+                  "value": "handoff_form",
+                  "label": "追加情報の入力（個別のページ・SMS は後日）"
+                },
+                {
+                  "value": "access_map",
+                  "label": "地図・アクセス"
+                },
+                {
+                  "value": "hours",
+                  "label": "営業時間"
+                },
+                {
+                  "value": "faq",
+                  "label": "よくある質問"
+                }
+              ]
+            },
+            {
+              "key": "url",
+              "type": "url",
+              "label": "URL（https:// だけ）",
+              "value": "https://example.jp/reserve",
+              "required": true,
+              "max": 2048,
+              "placeholder": "https://example.jp/reserve"
+            },
+            {
+              "key": "note",
+              "type": "textarea",
+              "label": "説明（AI にはこの 1 文目だけ渡します）",
+              "value": "",
+              "max": 120
+            },
+            {
+              "key": "targets",
+              "type": "textarea",
+              "label": "対象の商品・サービス（空なら会社全体）",
+              "value": "",
+              "lines": true,
+              "max_lines": 10,
+              "max": 40,
+              "placeholder": "カット"
+            },
+            {
+              "key": "valid_from",
+              "type": "date",
+              "label": "有効期間（開始）",
+              "value": null
+            },
+            {
+              "key": "valid_to",
+              "type": "date",
+              "label": "有効期間（終了）",
+              "value": null
+            },
+            {
+              "key": "status",
+              "type": "select",
+              "label": "利用状態",
+              "value": "active",
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "下書き"
+                },
+                {
+                  "value": "active",
+                  "label": "利用中"
+                },
+                {
+                  "value": "paused",
+                  "label": "一時停止"
+                },
+                {
+                  "value": "retired",
+                  "label": "利用終了"
+                }
+              ]
+            },
+            {
+              "key": "channels",
+              "type": "multi",
+              "label": "送信可能な経路",
+              "value": [
+                "voice_name",
+                "sms"
+              ],
+              "options": [
+                {
+                  "value": "voice_name",
+                  "label": "電話で名前を伝える"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS で送る"
+                },
+                {
+                  "value": "email",
+                  "label": "メールで送る（未接続）"
+                },
+                {
+                  "value": "staff",
+                  "label": "担当者が送る"
+                }
+              ]
+            },
+            {
+              "key": "identity_level",
+              "type": "select",
+              "label": "必要な本人確認の段",
+              "value": "0",
+              "options": [
+                {
+                  "value": "0",
+                  "label": "0"
+                },
+                {
+                  "value": "1",
+                  "label": "1"
+                },
+                {
+                  "value": "2",
+                  "label": "2"
+                },
+                {
+                  "value": "3",
+                  "label": "3"
+                }
+              ]
+            },
+            {
+              "key": "approval",
+              "type": "radio",
+              "label": "担当者承認の要否",
+              "value": "none",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "不要（会社の権限の設定に従う）"
+                },
+                {
+                  "value": "required",
+                  "label": "担当者の承認が必要"
+                }
+              ]
+            },
+            {
+              "key": "checked",
+              "type": "toggle",
+              "label": "この URL を開いて、正しいページだと確かめました",
+              "value": false,
+              "help": "送付のご希望と宛先の確認は必ず行います（固定電話・非通知には送りません）。URL を変えたら、確かめ直してください。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/guides/g_ab12cd"
+          }
+        }
+      ],
+      "actions": []
+    },
+    "call.guides.item": {
+      "screen": "call.guides.item",
+      "title": "案内を足す",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "guide",
+          "fields": [
+            {
+              "key": "name",
+              "type": "text",
+              "label": "名称（お客様に読み上げる名前）",
+              "value": "",
+              "required": true,
+              "max": 40,
+              "placeholder": "例: ご予約ページ"
+            },
+            {
+              "key": "category",
+              "type": "select",
+              "label": "用途",
+              "value": "",
+              "required": true,
+              "options": [
+                {
+                  "value": "booking_page",
+                  "label": "予約ページ（予約の案内）"
+                },
+                {
+                  "value": "booking_change",
+                  "label": "予約の変更方法（予約の案内）"
+                },
+                {
+                  "value": "meeting_schedule",
+                  "label": "相談日程（予約の案内）"
+                },
+                {
+                  "value": "trial_apply",
+                  "label": "体験のご案内（予約の案内）"
+                },
+                {
+                  "value": "menu_price",
+                  "label": "メニュー"
+                },
+                {
+                  "value": "price_table",
+                  "label": "価格表"
+                },
+                {
+                  "value": "product_info",
+                  "label": "商品説明"
+                },
+                {
+                  "value": "size_chart",
+                  "label": "サイズ表"
+                },
+                {
+                  "value": "model_number_guide",
+                  "label": "型番の確認方法"
+                },
+                {
+                  "value": "store_list",
+                  "label": "取り扱い店舗"
+                },
+                {
+                  "value": "purchase_page",
+                  "label": "購入ページ（販売の案内・SMS は確認待ち）"
+                },
+                {
+                  "value": "service_doc",
+                  "label": "資料"
+                },
+                {
+                  "value": "manual",
+                  "label": "説明書"
+                },
+                {
+                  "value": "course_info",
+                  "label": "コース案内"
+                },
+                {
+                  "value": "belongings",
+                  "label": "持ち物"
+                },
+                {
+                  "value": "venue",
+                  "label": "会場"
+                },
+                {
+                  "value": "prep_guide",
+                  "label": "作業前の準備"
+                },
+                {
+                  "value": "quote_request_form",
+                  "label": "見積フォーム（見積の受付）"
+                },
+                {
+                  "value": "photo_upload",
+                  "label": "写真の提出（個別のページ・SMS は後日）"
+                },
+                {
+                  "value": "handoff_form",
+                  "label": "追加情報の入力（個別のページ・SMS は後日）"
+                },
+                {
+                  "value": "access_map",
+                  "label": "地図・アクセス"
+                },
+                {
+                  "value": "hours",
+                  "label": "営業時間"
+                },
+                {
+                  "value": "faq",
+                  "label": "よくある質問"
+                }
+              ]
+            },
+            {
+              "key": "url",
+              "type": "url",
+              "label": "URL（https:// だけ）",
+              "value": "",
+              "required": true,
+              "max": 2048,
+              "placeholder": "https://example.jp/reserve"
+            },
+            {
+              "key": "note",
+              "type": "textarea",
+              "label": "説明（AI にはこの 1 文目だけ渡します）",
+              "value": "",
+              "max": 120
+            },
+            {
+              "key": "targets",
+              "type": "textarea",
+              "label": "対象の商品・サービス（空なら会社全体）",
+              "value": "",
+              "lines": true,
+              "max_lines": 10,
+              "max": 40,
+              "placeholder": "カット"
+            },
+            {
+              "key": "valid_from",
+              "type": "date",
+              "label": "有効期間（開始）",
+              "value": null
+            },
+            {
+              "key": "valid_to",
+              "type": "date",
+              "label": "有効期間（終了）",
+              "value": null
+            },
+            {
+              "key": "status",
+              "type": "select",
+              "label": "利用状態",
+              "value": "draft",
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "下書き"
+                },
+                {
+                  "value": "active",
+                  "label": "利用中"
+                },
+                {
+                  "value": "paused",
+                  "label": "一時停止"
+                },
+                {
+                  "value": "retired",
+                  "label": "利用終了"
+                }
+              ]
+            },
+            {
+              "key": "channels",
+              "type": "multi",
+              "label": "送信可能な経路",
+              "value": [
+                "voice_name"
+              ],
+              "options": [
+                {
+                  "value": "voice_name",
+                  "label": "電話で名前を伝える"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS で送る"
+                },
+                {
+                  "value": "email",
+                  "label": "メールで送る（未接続）"
+                },
+                {
+                  "value": "staff",
+                  "label": "担当者が送る"
+                }
+              ]
+            },
+            {
+              "key": "identity_level",
+              "type": "select",
+              "label": "必要な本人確認の段",
+              "value": "0",
+              "options": [
+                {
+                  "value": "0",
+                  "label": "0"
+                },
+                {
+                  "value": "1",
+                  "label": "1"
+                },
+                {
+                  "value": "2",
+                  "label": "2"
+                },
+                {
+                  "value": "3",
+                  "label": "3"
+                }
+              ]
+            },
+            {
+              "key": "approval",
+              "type": "radio",
+              "label": "担当者承認の要否",
+              "value": "none",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "不要（会社の権限の設定に従う）"
+                },
+                {
+                  "value": "required",
+                  "label": "担当者の承認が必要"
+                }
+              ]
+            },
+            {
+              "key": "checked",
+              "type": "toggle",
+              "label": "この URL を開いて、正しいページだと確かめました",
+              "value": false,
+              "help": "送付のご希望と宛先の確認は必ず行います（固定電話・非通知には送りません）。URL を変えたら、確かめ直してください。"
+            }
+          ],
+          "submit": {
+            "label": "足す",
+            "method": "POST",
+            "path": "/api/v1/companies/{cid}/app/call/guides"
+          }
+        }
+      ],
+      "actions": []
+    },
+    "call.roles": {
+      "screen": "call.roles",
+      "title": "AI の役割",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "text",
+          "text": "お電話・チャットの最初の窓口（受付）から、ご用件に合う役割へ渡します。役割は、会社の「AI に任せる範囲」の設定を狭めるだけです（広げません）。医療・法律・金融の判断、契約の確定、AI による自由な金額の決定は、どの役割にもさせません。"
+        },
+        {
+          "type": "form",
+          "id": "roles",
+          "title": "役割の設定",
+          "fields": [
+            {
+              "key": "enabled",
+              "type": "multi",
+              "label": "使う役割",
+              "value": [
+                "reception",
+                "booking",
+                "support"
+              ],
+              "options": [
+                {
+                  "value": "reception",
+                  "label": "受付",
+                  "help": "お電話・チャットの最初の窓口。ご用件を伺い、顧客・案件を特定し、適切な役割へ渡す"
+                },
+                {
+                  "value": "booking",
+                  "label": "予約",
+                  "help": "予約の作成・変更・取消を、既存のカレンダー連携と本人確認の段の中で行う"
+                },
+                {
+                  "value": "sales",
+                  "label": "営業",
+                  "help": "見込みの確認（BANT 等の既存の項目）・フォロー・次の一手・承認済みの連絡"
+                },
+                {
+                  "value": "estimate",
+                  "label": "見積",
+                  "help": "商品マスタ・案件の明細から、サーバーで計算した金額で見積の下書きを作る（AI が金額を作らない）"
+                },
+                {
+                  "value": "support",
+                  "label": "サポート",
+                  "help": "登録済みの Knowledge だけで答える。答えられなければ Knowledge の不足として残し、人へつなぐ"
+                }
+              ],
+              "help": "受付は、いつも使います（外せません）。"
+            },
+            {
+              "key": "channel_phone",
+              "type": "select",
+              "label": "お電話の最初の役割",
+              "value": "reception",
+              "options": [
+                {
+                  "value": "reception",
+                  "label": "受付"
+                },
+                {
+                  "value": "booking",
+                  "label": "予約"
+                },
+                {
+                  "value": "sales",
+                  "label": "営業"
+                },
+                {
+                  "value": "estimate",
+                  "label": "見積"
+                },
+                {
+                  "value": "support",
+                  "label": "サポート"
+                }
+              ]
+            },
+            {
+              "key": "channel_chat",
+              "type": "select",
+              "label": "チャットの最初の役割",
+              "value": "reception",
+              "options": [
+                {
+                  "value": "reception",
+                  "label": "受付"
+                },
+                {
+                  "value": "booking",
+                  "label": "予約"
+                },
+                {
+                  "value": "sales",
+                  "label": "営業"
+                },
+                {
+                  "value": "estimate",
+                  "label": "見積"
+                },
+                {
+                  "value": "support",
+                  "label": "サポート"
+                }
+              ]
+            },
+            {
+              "key": "channel_email",
+              "type": "select",
+              "label": "メールの最初の役割",
+              "value": "support",
+              "options": [
+                {
+                  "value": "reception",
+                  "label": "受付"
+                },
+                {
+                  "value": "booking",
+                  "label": "予約"
+                },
+                {
+                  "value": "sales",
+                  "label": "営業"
+                },
+                {
+                  "value": "estimate",
+                  "label": "見積"
+                },
+                {
+                  "value": "support",
+                  "label": "サポート"
+                }
+              ]
+            },
+            {
+              "key": "channel_sms",
+              "type": "select",
+              "label": "SMS の最初の役割",
+              "value": "reception",
+              "options": [
+                {
+                  "value": "reception",
+                  "label": "受付"
+                },
+                {
+                  "value": "booking",
+                  "label": "予約"
+                },
+                {
+                  "value": "sales",
+                  "label": "営業"
+                },
+                {
+                  "value": "estimate",
+                  "label": "見積"
+                },
+                {
+                  "value": "support",
+                  "label": "サポート"
+                }
+              ]
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/roles"
+          }
+        },
+        {
+          "type": "text",
+          "text": "番号ごとの最初の役割・チャットとメールの入口は、いまは Web の「AI の役割」で変えられます（ここで保存しても変わりません）。"
+        }
+      ],
+      "actions": [],
+      "sub": "保存すると、次のお電話・チャットから使います。"
+    }
+  },
+  "saves": [
+    {
+      "what": "声を変える（届いた項目だけ）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/voice",
+        "body": {
+          "values": {
+            "voice": "harema"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "保存しました。次の通話から使われます。",
+          "screen": {
+            "screen": "call.voice",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "予約を入れる（予約表の「予約を入れる」の input）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/bookings",
+        "body": {
+          "values": {
+            "date": "2026-12-19",
+            "time": "14:00",
+            "staff": "",
+            "name": "見本 花子",
+            "phone": "",
+            "memo": ""
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "予約を入れました（12月19日（土）14時・見本 花子 様）。LARUbot のカレンダーと来店希望にも入れています。",
+          "screen": {
+            "screen": "call.bookings",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "予約の設定（受付の時間とお休み・届いた項目だけ）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/booking-settings/hours",
+        "body": {
+          "values": {
+            "open": "09:00",
+            "slot_minutes": "30"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "予約の設定を保存しました。次のお電話・チャットから使います。",
+          "screen": {
+            "screen": "call.booking_settings",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "案内を足す（back のときは screen を付けない）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/guides",
+        "body": {
+          "values": {
+            "name": "作業前の準備",
+            "category": "prep_guide",
+            "url": "https://example.jp/prep",
+            "status": "active",
+            "channels": [
+              "sms"
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "「作業前の準備」を保存しました。",
+          "back": true
+        }
+      }
+    },
+    {
+      "what": "日をお休みにする（お休み・満席・いつもどおり）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/bookings/day/2026-12-19/closed",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "12月19日（土）を「お休み」にしました。",
+          "screen": {
+            "screen": "call.bookings",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "what": "入力がだめ: 予約（お名前が空）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/bookings",
+        "body": {
+          "values": {
+            "date": "2026-12-19",
+            "time": "15:00",
+            "name": ""
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "お名前を入れてください（分からないときは「飛び込み」などでも大丈夫です）。",
+          "fields": {
+            "name": "お名前を入れてください（分からないときは「飛び込み」などでも大丈夫です）。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 予約（埋まっている時間）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/bookings",
+        "body": {
+          "values": {
+            "date": "2026-12-19",
+            "time": "11:00",
+            "staff": "山田",
+            "name": "見本 次郎"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "12月19日（土）11時、山田の担当 は埋まっています（担当者が空いていない・枠が満席）。ほかの日時を選んでください。",
+          "fields": {
+            "time": "12月19日（土）11時、山田の担当 は埋まっています（担当者が空いていない・枠が満席）。ほかの日時を選んでください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 予約の設定（終了が開始より前）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/booking-settings/hours",
+        "body": {
+          "values": {
+            "open": "18:00",
+            "close": "09:00"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "受付の終了は、開始よりあとの時刻にしてください。",
+          "fields": {
+            "close": "受付の終了は、開始よりあとの時刻にしてください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 声（外した声）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/voice",
+        "body": {
+          "values": {
+            "voice": "gleam"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "この声は、いまは新しく選べません",
+          "fields": {
+            "voice": "この声は、いまは新しく選べません"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 案内（URL が https でない）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/guides",
+        "body": {
+          "values": {
+            "name": "地図",
+            "category": "access_map",
+            "url": "http://example.jp"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "URL は https:// で始まるものだけ登録できます",
+          "fields": {
+            "url": "URL は https:// で始まるものだけ登録できます"
+          }
+        }
+      }
+    },
+    {
+      "what": "導入: ON にできない（準備が残っている）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/onboarding/start",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "AI 電話受付はまだ ON にできません。次の準備が残っています。\n運営の側: 受付番号の準備・受付番号の接続の確認・運営側の準備（運営が準備・確認します。済むとここから消えます）"
+        }
+      }
+    }
+  ]
+}

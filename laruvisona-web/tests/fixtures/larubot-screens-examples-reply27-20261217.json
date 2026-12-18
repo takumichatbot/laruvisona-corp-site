@@ -1,0 +1,1588 @@
+{
+  "_about": "larubot.tokyo の本物のコード（27 回目の形・出荷 338・339）が返した答えです（架空の会社・検査用の DB・置き場所は作り物）。{cid} は会社の ID に読み替えてください。",
+  "menu_bot": {
+    "service": "bot",
+    "groups": [
+      {
+        "title": "設定",
+        "items": [
+          {
+            "screen": "bot.settings",
+            "title": "チャットボット設定",
+            "sub": "名前・挨拶・色・吹き出し"
+          },
+          {
+            "screen": "bot.qa",
+            "title": "ナレッジ",
+            "sub": "AI が調べて答える質問と答え（電話と同じ Q&A）"
+          },
+          {
+            "screen": "bot.docs",
+            "title": "資料",
+            "sub": "チャットでお送りする資料・URL"
+          },
+          {
+            "screen": "bot.canned",
+            "title": "定型文",
+            "sub": "よく使う返信の文"
+          },
+          {
+            "screen": "bot.persona",
+            "title": "ペルソナ",
+            "sub": "AI の性格と、言葉ごとの話し方"
+          },
+          {
+            "screen": "bot.install",
+            "title": "設置",
+            "sub": "ホームページに貼るコード"
+          },
+          {
+            "screen": "bot.integrations",
+            "title": "外部連携",
+            "sub": "つないでいるサービス"
+          }
+        ]
+      },
+      {
+        "title": "振り返り",
+        "items": [
+          {
+            "screen": "bot.logs",
+            "title": "会話ログ",
+            "sub": "チャットの会話"
+          },
+          {
+            "screen": "bot.analytics",
+            "title": "会話分析",
+            "sub": "会話の数・相談・評価"
+          }
+        ]
+      }
+    ]
+  },
+  "screens": {
+    "bot.settings": {
+      "screen": "bot.settings",
+      "title": "チャットボット設定",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "basic",
+          "title": "基本",
+          "fields": [
+            {
+              "key": "bot_name",
+              "type": "text",
+              "label": "ボットの名前",
+              "value": "〇〇設備のAI",
+              "required": true,
+              "max": 100,
+              "placeholder": "例: LARUサポート"
+            },
+            {
+              "key": "welcome_message",
+              "type": "textarea",
+              "label": "歓迎メッセージ",
+              "value": "こんにちは。ご用件をどうぞ。",
+              "max": 500,
+              "help": "チャットを開いたときに、最初に出す挨拶です。"
+            },
+            {
+              "key": "uncertain_reply",
+              "type": "textarea",
+              "label": "答えられない時の応答",
+              "value": "申し訳ありません、その点は私では確認できませんでした。最適なご案内のため、ご希望やご状況を教えていただけますか。よろしければ担当者にもお繋ぎします。",
+              "max": 500,
+              "help": "登録した情報で答えられなかったときに、AI が返す文です。"
+            },
+            {
+              "key": "launcher_position",
+              "type": "radio",
+              "label": "チャットのボタンの位置",
+              "value": "right",
+              "options": [
+                {
+                  "value": "right",
+                  "label": "右下"
+                },
+                {
+                  "value": "left",
+                  "label": "左下"
+                }
+              ]
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/settings/basic"
+          }
+        },
+        {
+          "type": "form",
+          "id": "color",
+          "title": "色",
+          "fields": [
+            {
+              "key": "theme_mode",
+              "type": "radio",
+              "label": "明るさ",
+              "value": "light",
+              "options": [
+                {
+                  "value": "light",
+                  "label": "明るい"
+                },
+                {
+                  "value": "dark",
+                  "label": "暗い"
+                }
+              ]
+            },
+            {
+              "key": "theme_brand",
+              "type": "color",
+              "label": "ブランドの色",
+              "value": "#0ea5e9",
+              "help": "文字の色は、読みやすさを計算して自動で決めます（読みにくい組み合わせにはしません）。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/settings/color"
+          }
+        },
+        {
+          "type": "form",
+          "id": "button",
+          "title": "ボットの顔",
+          "fields": [
+            {
+              "key": "chat_button_image",
+              "type": "image",
+              "label": "ボットの顔の画像（チャットのボタン・吹き出し）",
+              "file_id": null,
+              "url": null,
+              "accept": "image/png,image/jpeg,image/gif,image/webp",
+              "max_mb": 2,
+              "help": "正方形の画像がきれいに出ます。消すと、LARUbot の標準の顔に戻ります。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/settings/button"
+          }
+        },
+        {
+          "type": "form",
+          "id": "bubble",
+          "title": "吹き出し",
+          "help": "チャットのボタンの横に、短い文を出します。",
+          "fields": [
+            {
+              "key": "show_speech_bubble",
+              "type": "toggle",
+              "label": "吹き出しを表示する",
+              "value": false
+            },
+            {
+              "key": "speech_bubble_text",
+              "type": "text",
+              "label": "吹き出しの文",
+              "value": "何かお困りですか？",
+              "max": 255,
+              "placeholder": "例: 質問はこちら",
+              "show_if": {
+                "key": "show_speech_bubble",
+                "in": [
+                  true
+                ]
+              }
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/settings/bubble"
+          }
+        },
+        {
+          "type": "form",
+          "id": "proactive",
+          "title": "自分から話しかける",
+          "help": "ページを開いてから決めた時間がたつと、チャットから話しかけます。",
+          "fields": [
+            {
+              "key": "proactive_chat_enabled",
+              "type": "toggle",
+              "label": "自分から話しかける",
+              "value": false
+            },
+            {
+              "key": "proactive_chat_duration",
+              "type": "number",
+              "label": "話しかけるまでの時間",
+              "value": 30,
+              "min": 5,
+              "max": 600,
+              "step": 1,
+              "unit": "秒",
+              "show_if": {
+                "key": "proactive_chat_enabled",
+                "in": [
+                  true
+                ]
+              }
+            },
+            {
+              "key": "proactive_chat_message",
+              "type": "textarea",
+              "label": "話しかける文",
+              "value": "何かお困りのことはありませんか？",
+              "max": 500,
+              "show_if": {
+                "key": "proactive_chat_enabled",
+                "in": [
+                  true
+                ]
+              }
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/settings/proactive"
+          }
+        },
+        {
+          "type": "text",
+          "text": "ボタンの形・大きさ・余白・文字の種類・8 色の個別の指定は、いまは Web の「デザイン・基本設定」で変えられます。"
+        }
+      ],
+      "actions": [],
+      "sub": "保存すると、ホームページのチャットにすぐ使われます。"
+    },
+    "bot.qa": {
+      "screen": "bot.qa",
+      "title": "ナレッジ",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "text",
+          "text": "ここで直した Q&A は、LARU CALL（電話）の Q&A と同じものです。1 件ずつ、使い道を選べます。直した内容は、次のチャット・次のお電話から使われます。"
+        },
+        {
+          "type": "list",
+          "id": "qa",
+          "items": [
+            {
+              "id": "2",
+              "title": "見積もりは無料ですか",
+              "sub": "はい。お見積りは無料です。",
+              "badge": {
+                "text": "両方",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "bot.qa.item",
+                "params": {
+                  "id": "2"
+                }
+              }
+            },
+            {
+              "id": "1",
+              "title": "夜や日曜日も対応していますか",
+              "sub": "はい。営業時間の外も、AI がお受けして、担当の者へお伝えします。",
+              "badge": {
+                "text": "両方",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "bot.qa.item",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "counts": {
+            "all": 2,
+            "both": 2,
+            "phone": 0,
+            "chat": 0
+          },
+          "filters": [
+            {
+              "key": "show",
+              "label": "使い道",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "すべて"
+                },
+                {
+                  "value": "both",
+                  "label": "チャットと電話"
+                },
+                {
+                  "value": "phone",
+                  "label": "電話だけ"
+                },
+                {
+                  "value": "chat",
+                  "label": "チャットだけ"
+                }
+              ]
+            }
+          ],
+          "search": {
+            "key": "q",
+            "placeholder": "質問・答えの言葉で探す",
+            "value": ""
+          },
+          "empty": "まだ Q&A がありません。「Q&A を足す」から入れてください。",
+          "add": {
+            "label": "Q&A を足す",
+            "style": "primary",
+            "open": {
+              "screen": "bot.qa.new"
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "適用期間・資料のひも付け・まとめての取り込みは、Web の「ナレッジ（Q&A）」の画面で行えます（同じ Q&A です）。"
+        }
+      ],
+      "actions": [],
+      "sub": "いま登録している Q&A です。"
+    },
+    "bot.qa.item?id=1": {
+      "screen": "bot.qa.item",
+      "title": "Q&A を直す",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "qa",
+          "fields": [
+            {
+              "key": "question",
+              "type": "textarea",
+              "label": "質問",
+              "value": "夜や日曜日も対応していますか",
+              "required": true,
+              "max": 500,
+              "help": "お客様が聞きそうな言い方で。"
+            },
+            {
+              "key": "answer",
+              "type": "textarea",
+              "label": "答え",
+              "value": "はい。営業時間の外も、AI がお受けして、担当の者へお伝えします。",
+              "required": true,
+              "max": 4000,
+              "help": "電話でも読み上げます。URL や記号だけの行は避けてください。"
+            },
+            {
+              "key": "channel",
+              "type": "radio",
+              "label": "使い道",
+              "value": "both",
+              "options": [
+                {
+                  "value": "both",
+                  "label": "チャットと電話（同期・おすすめ）",
+                  "help": "LARUbot のチャットと、LARU CALL の電話の両方で使います（同期）"
+                },
+                {
+                  "value": "phone",
+                  "label": "電話だけ",
+                  "help": "電話の AI だけが使います（チャットの答えには使いません）"
+                },
+                {
+                  "value": "chat",
+                  "label": "チャットだけ",
+                  "help": "チャットだけで使います（電話の AI は使いません）"
+                }
+              ]
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/qa/1"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "label": "この Q&A を消す",
+          "style": "danger",
+          "confirm": {
+            "text": "この Q&A を消すと、チャットでも電話でも使われなくなります（LARUbot の Q&A からも消えます）。元に戻せません。"
+          },
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/app/bot/qa/1",
+          "then": "back"
+        }
+      ]
+    },
+    "bot.docs": {
+      "screen": "bot.docs",
+      "title": "資料",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "docs",
+          "items": [
+            {
+              "id": "1",
+              "title": "サービスのご案内（PDF）",
+              "sub": "初めての方に",
+              "open": {
+                "screen": "bot.docs.item",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "empty": "まだ資料はありません。",
+          "add": {
+            "label": "資料を足す",
+            "style": "primary",
+            "open": {
+              "screen": "bot.docs.item"
+            }
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "チャットボットが、お客様に合う資料の URL をお送りします。"
+    },
+    "bot.docs.item?id=1": {
+      "screen": "bot.docs.item",
+      "title": "資料を直す",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "doc",
+          "fields": [
+            {
+              "key": "name",
+              "type": "text",
+              "label": "資料の名前",
+              "value": "サービスのご案内（PDF）",
+              "required": true,
+              "max": 100,
+              "placeholder": "例: サービスのご案内（PDF）"
+            },
+            {
+              "key": "file_url",
+              "type": "url",
+              "label": "資料の URL",
+              "value": "https://example.jp/guide.pdf",
+              "required": true,
+              "max": 500,
+              "placeholder": "https://example.jp/guide.pdf"
+            },
+            {
+              "key": "description",
+              "type": "textarea",
+              "label": "説明（どんなときに送るか）",
+              "value": "初めての方に",
+              "max": 1000,
+              "help": "AI が、お客様に合う資料を選ぶときに読みます。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/docs/1"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "label": "この資料を消す",
+          "style": "danger",
+          "confirm": {
+            "text": "この資料を消します。チャットでは送らなくなります。元に戻せません。"
+          },
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/app/bot/docs/1",
+          "then": "back"
+        }
+      ]
+    },
+    "bot.canned": {
+      "screen": "bot.canned",
+      "title": "定型文",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "canned",
+          "items": [
+            {
+              "id": "1",
+              "title": "お礼",
+              "sub": "お問い合わせありがとうございます。担当よりご連絡します。",
+              "open": {
+                "screen": "bot.canned.item",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "empty": "まだ定型文はありません。",
+          "add": {
+            "label": "定型文を足す",
+            "style": "primary",
+            "open": {
+              "screen": "bot.canned.item"
+            }
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "会話の返信の画面から選んで使えます。"
+    },
+    "bot.canned.item?id=1": {
+      "screen": "bot.canned.item",
+      "title": "定型文を直す",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "canned",
+          "fields": [
+            {
+              "key": "title",
+              "type": "text",
+              "label": "タイトル",
+              "value": "お礼",
+              "required": true,
+              "max": 100,
+              "help": "返信の画面で選ぶときの名前です（お客様には見えません）。"
+            },
+            {
+              "key": "text",
+              "type": "textarea",
+              "label": "本文",
+              "value": "お問い合わせありがとうございます。担当よりご連絡します。",
+              "required": true,
+              "max": 4000,
+              "help": "返信の欄に入る文です。送る前に直せます。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/canned/1"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "label": "この定型文を消す",
+          "style": "danger",
+          "confirm": {
+            "text": "この定型文を消します。元に戻せません。"
+          },
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/app/bot/canned/1",
+          "then": "back"
+        }
+      ]
+    },
+    "bot.persona": {
+      "screen": "bot.persona",
+      "title": "ペルソナ",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "base",
+          "title": "基本の性格",
+          "fields": [
+            {
+              "key": "bot_persona",
+              "type": "textarea",
+              "label": "ペルソナ（性格設定）",
+              "value": "ていねいに、短く答えます。",
+              "max": 4000,
+              "help": "AI の話し方・性格の基本です。事実・確認の手順・断りの決まりは変わりません。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/persona"
+          }
+        },
+        {
+          "type": "list",
+          "id": "rules",
+          "title": "言葉ごとの話し方（ルール）",
+          "items": [
+            {
+              "id": "1",
+              "title": "苦情,クレーム",
+              "sub": "まずお詫びし、担当者へおつなぎします。",
+              "meta": "優先度 1",
+              "badge": {
+                "text": "使う",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "bot.persona.rule",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "empty": "まだルールはありません。",
+          "add": {
+            "label": "ルールを足す",
+            "style": "primary",
+            "open": {
+              "screen": "bot.persona.rule"
+            }
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "保存すると、次のチャットから使われます。"
+    },
+    "bot.persona.rule?id=1": {
+      "screen": "bot.persona.rule",
+      "title": "ルールを直す",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "rule",
+          "fields": [
+            {
+              "key": "trigger_keywords",
+              "type": "text",
+              "label": "この言葉が出たら（カンマ区切り）",
+              "value": "苦情,クレーム",
+              "required": true,
+              "max": 500,
+              "placeholder": "例: 予約,キャンセル"
+            },
+            {
+              "key": "persona_prompt",
+              "type": "textarea",
+              "label": "このときの話し方（AI への指示）",
+              "value": "まずお詫びし、担当者へおつなぎします。",
+              "required": true,
+              "max": 2000
+            },
+            {
+              "key": "priority",
+              "type": "number",
+              "label": "優先度（小さいほど先に見る）",
+              "value": 1,
+              "min": 0,
+              "max": 999,
+              "step": 1
+            },
+            {
+              "key": "is_active",
+              "type": "toggle",
+              "label": "このルールを使う",
+              "value": true
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/persona/rules/1"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "label": "このルールを消す",
+          "style": "danger",
+          "confirm": {
+            "text": "このルールを消します。元に戻せません。"
+          },
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/app/bot/persona/rules/1",
+          "then": "back"
+        }
+      ]
+    },
+    "bot.install": {
+      "screen": "bot.install",
+      "title": "設置",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "ホームページへの設置",
+              "value": "まだ確認できていません",
+              "kind": "badge"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "下のコードを、ホームページのすべてのページの </body> の直前に貼ります。WordPress・Wix・Shopify などでも同じコードです。"
+        },
+        {
+          "type": "copy",
+          "label": "設置コード",
+          "text": "<script src=\"https://larubot.tokyo/static/embed.js\" data-public-id=\"{cid}\" defer></script>",
+          "help": "貼ったあと、ホームページを開くと、右下（または左下）にチャットのボタンが出ます。"
+        },
+        {
+          "type": "copy",
+          "label": "チャットのページの URL",
+          "text": "https://larubot.tokyo/chatbot/{cid}",
+          "help": "ホームページが無くても、この URL を SNS・メール・QR コードに載せると、チャットを開けます。"
+        },
+        {
+          "type": "text",
+          "text": "サイト作成サービスごとの貼り方・制作会社へコードをメールで送る・設置の代行は、Web の「かんたん設置ガイド」で行えます。"
+        }
+      ],
+      "actions": [],
+      "sub": "コードを貼ると、ホームページにチャットが出ます。"
+    },
+    "bot.integrations": {
+      "screen": "bot.integrations",
+      "title": "外部連携",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "integrations",
+          "items": [
+            {
+              "id": "slack-1",
+              "title": "Slack",
+              "sub": "つないでいます",
+              "badge": {
+                "text": "オン",
+                "tone": "soft"
+              }
+            }
+          ],
+          "empty": "まだ、つないでいるサービスはありません。"
+        },
+        {
+          "type": "text",
+          "text": "つなぐ・外す・鍵を入れ替えるのは、いまは Web の「外部連携」で行えます（鍵や合言葉は、アプリには出しません）。"
+        }
+      ],
+      "actions": [],
+      "sub": "会社でつないでいるサービスと、あなたの分です。"
+    },
+    "bot.logs": {
+      "screen": "bot.logs",
+      "title": "会話ログ",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "logs",
+          "items": [
+            {
+              "id": "c_d2ViLWVmYzBmNg",
+              "title": "見本 太郎",
+              "sub": "見積もりをお願いしたいです・ホームページ",
+              "meta": "12/17 20:26",
+              "badge": {
+                "text": "要対応",
+                "tone": "solid"
+              },
+              "open": {
+                "native": "chat.conversation",
+                "id": "c_d2ViLWVmYzBmNg"
+              }
+            }
+          ],
+          "counts": {
+            "open": 1
+          },
+          "filters": [
+            {
+              "key": "state",
+              "label": "見分け",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "すべて"
+                },
+                {
+                  "value": "open",
+                  "label": "要対応"
+                }
+              ]
+            }
+          ],
+          "empty": "まだ会話はありません。"
+        },
+        {
+          "type": "text",
+          "text": "今日の会話: 1 人。タグ付け・書き出しは、Web の「会話ログ」で行えます。"
+        }
+      ],
+      "actions": [],
+      "sub": "新しい順。押すと会話が開きます。"
+    },
+    "bot.analytics": {
+      "screen": "bot.analytics",
+      "title": "会話分析",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "stats",
+          "items": [
+            {
+              "label": "今月の会話",
+              "value": "1",
+              "hint": "人"
+            },
+            {
+              "label": "担当者への相談",
+              "value": "1",
+              "hint": "今月"
+            },
+            {
+              "label": "よかった",
+              "value": "0",
+              "hint": "今月の評価"
+            },
+            {
+              "label": "よくなかった",
+              "value": "0",
+              "hint": "今月の評価"
+            }
+          ]
+        },
+        {
+          "type": "chart",
+          "title": "この 7 日の会話",
+          "kind": "bar",
+          "unit": "人",
+          "labels": [
+            "12/11",
+            "12/12",
+            "12/13",
+            "12/14",
+            "12/15",
+            "12/16",
+            "12/17"
+          ],
+          "series": [
+            {
+              "label": "会話",
+              "values": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "会話は、話しかけたお客様の数（同じ人の続きは 1 つ）です。日付は日本時間です。くわしい分析は Web の「レポート」で見られます。"
+        }
+      ],
+      "actions": [],
+      "sub": "今月と、この 7 日の会話です。"
+    }
+  },
+  "saves": [
+    {
+      "what": "チャットボット設定（色・届いた項目だけ）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/settings/color",
+        "body": {
+          "values": {
+            "theme_mode": "light",
+            "theme_brand": "#0369a1"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "保存しました。ホームページのチャットに使われます。",
+          "screen": {
+            "screen": "bot.settings",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "定型文を足す（メンバーも足せる・back）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/bot/canned",
+        "body": {
+          "values": {
+            "title": "営業時間",
+            "text": "受付は 9 時から 18 時です。"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "新しい定型文を足しました。",
+          "back": true
+        }
+      }
+    },
+    {
+      "what": "資料を足す（back）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/bot/docs",
+        "body": {
+          "values": {
+            "name": "施工の流れ",
+            "file_url": "https://example.jp/flow.pdf"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "資料「施工の流れ」を足しました。",
+          "back": true
+        }
+      }
+    },
+    {
+      "what": "ボットの顔の画像を入れる（預けた file_id を値に）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/settings/button",
+        "body": {
+          "values": {
+            "chat_button_image": "<file_id>"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "保存しました。ホームページのチャットに使われます。",
+          "screen": {
+            "screen": "bot.settings",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "ボットの顔の画像を消す（null）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/settings/button",
+        "body": {
+          "values": {
+            "chat_button_image": null
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "保存しました。ホームページのチャットに使われます。",
+          "screen": {
+            "screen": "bot.settings",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "what": "入力がだめ: ボットの顔の画像（札が切れた・ほかの会社の札）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/settings/button",
+        "body": {
+          "values": {
+            "chat_button_image": "x.y.z"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "画像を選び直してください（預けてから 24 時間で使えなくなります）。",
+          "fields": {
+            "chat_button_image": "画像を選び直してください（預けてから 24 時間で使えなくなります）。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: チャットボット設定（名前が空）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/settings/basic",
+        "body": {
+          "values": {
+            "bot_name": ""
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "ボットの名前を入れてください。",
+          "fields": {
+            "bot_name": "ボットの名前を入れてください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 資料（URL の形）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/bot/docs",
+        "body": {
+          "values": {
+            "name": "x",
+            "file_url": "example.jp"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "URL は「https://」で始まる形で、500 字までで入れてください。",
+          "fields": {
+            "file_url": "URL は「https://」で始まる形で、500 字までで入れてください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "権限: メンバーはチャットボット設定を変えられない（403）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/settings/basic",
+        "body": {
+          "values": {
+            "bot_name": "x"
+          }
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "error": "forbidden",
+          "error_description": "この設定を変えられるのは、会社の管理者の方だけです。"
+        }
+      }
+    }
+  ],
+  "g2": [
+    {
+      "what": "会話の中身（status・assignee・members・memos が増えました）",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWVmYzBmNg",
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "c_d2ViLWVmYzBmNg",
+          "at": "2026-12-17T11:26:36Z",
+          "started_at": "2026-12-17T11:26:36Z",
+          "channel": "web",
+          "visitor_name": "見本 太郎",
+          "preview": "見積もりをお願いしたいです",
+          "open": true,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "見積もりをお願いしたいです",
+              "at": "2026-12-17T11:26:36Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ],
+          "can_reply": true,
+          "sample": false,
+          "status": "waiting",
+          "status_label": "未担当",
+          "assignee": null,
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": []
+        }
+      }
+    },
+    {
+      "what": "引き継ぎ（自分が受け持つ）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWVmYzBmNg/claim",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "c_d2ViLWVmYzBmNg",
+          "at": "2026-12-17T11:26:36Z",
+          "started_at": "2026-12-17T11:26:36Z",
+          "channel": "web",
+          "visitor_name": "見本 太郎",
+          "preview": "見積もりをお願いしたいです",
+          "open": true,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "見積もりをお願いしたいです",
+              "at": "2026-12-17T11:26:36Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ],
+          "can_reply": true,
+          "sample": false,
+          "status": "staff",
+          "status_label": "対応中",
+          "assignee": {
+            "id": "1",
+            "name": "山田 太郎",
+            "me": true
+          },
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": []
+        }
+      }
+    },
+    {
+      "what": "引き継ぎ: ほかの人が担当中（409）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWVmYzBmNg/claim",
+        "body": {}
+      },
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "conflict",
+          "error_description": "別の担当者が先に受け持ちました。画面を読み直してください。"
+        }
+      }
+    },
+    {
+      "what": "担当の変更（reassign）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWVmYzBmNg/claim",
+        "body": {
+          "user_id": "2",
+          "reassign": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "c_d2ViLWVmYzBmNg",
+          "at": "2026-12-17T11:26:36Z",
+          "started_at": "2026-12-17T11:26:36Z",
+          "channel": "web",
+          "visitor_name": "見本 太郎",
+          "preview": "見積もりをお願いしたいです",
+          "open": true,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "見積もりをお願いしたいです",
+              "at": "2026-12-17T11:26:36Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ],
+          "can_reply": false,
+          "sample": false,
+          "status": "staff",
+          "status_label": "対応中",
+          "assignee": {
+            "id": "2",
+            "name": "佐藤 花子",
+            "me": false
+          },
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": []
+        }
+      }
+    },
+    {
+      "what": "社内メモ",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWVmYzBmNg/memo",
+        "body": {
+          "text": "折り返しは夕方希望"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "c_d2ViLWVmYzBmNg",
+          "at": "2026-12-17T11:26:36Z",
+          "started_at": "2026-12-17T11:26:36Z",
+          "channel": "web",
+          "visitor_name": "見本 太郎",
+          "preview": "見積もりをお願いしたいです",
+          "open": true,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "見積もりをお願いしたいです",
+              "at": "2026-12-17T11:26:36Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ],
+          "can_reply": false,
+          "sample": false,
+          "status": "staff",
+          "status_label": "対応中",
+          "assignee": {
+            "id": "2",
+            "name": "佐藤 花子",
+            "me": false
+          },
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": [
+            {
+              "text": "折り返しは夕方希望",
+              "by": "山田 太郎",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "what": "完了",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWVmYzBmNg/resolve",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "c_d2ViLWVmYzBmNg",
+          "at": "2026-12-17T11:26:36Z",
+          "started_at": "2026-12-17T11:26:36Z",
+          "channel": "web",
+          "visitor_name": "見本 太郎",
+          "preview": "見積もりをお願いしたいです",
+          "open": false,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "見積もりをお願いしたいです",
+              "at": "2026-12-17T11:26:36Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ],
+          "can_reply": false,
+          "sample": false,
+          "status": "done",
+          "status_label": "完了",
+          "assignee": {
+            "id": "2",
+            "name": "佐藤 花子",
+            "me": false
+          },
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": [
+            {
+              "text": "折り返しは夕方希望",
+              "by": "山田 太郎",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "what": "再開",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWVmYzBmNg/resolve",
+        "body": {
+          "reopen": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "c_d2ViLWVmYzBmNg",
+          "at": "2026-12-17T11:26:36Z",
+          "started_at": "2026-12-17T11:26:36Z",
+          "channel": "web",
+          "visitor_name": "見本 太郎",
+          "preview": "見積もりをお願いしたいです",
+          "open": true,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "見積もりをお願いしたいです",
+              "at": "2026-12-17T11:26:36Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ],
+          "can_reply": false,
+          "sample": false,
+          "status": "staff",
+          "status_label": "対応中",
+          "assignee": {
+            "id": "2",
+            "name": "佐藤 花子",
+            "me": false
+          },
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": [
+            {
+              "text": "折り返しは夕方希望",
+              "by": "山田 太郎",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "what": "AI に戻す",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/chat/conversations/c_d2ViLWVmYzBmNg/release",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "id": "c_d2ViLWVmYzBmNg",
+          "at": "2026-12-17T11:26:36Z",
+          "started_at": "2026-12-17T11:26:36Z",
+          "channel": "web",
+          "visitor_name": "見本 太郎",
+          "preview": "見積もりをお願いしたいです",
+          "open": false,
+          "unread": true,
+          "messages": [
+            {
+              "who": "visitor",
+              "text": "見積もりをお願いしたいです",
+              "at": "2026-12-17T11:26:36Z"
+            },
+            {
+              "who": "ai",
+              "text": "担当者におつなぎします。",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ],
+          "can_reply": true,
+          "sample": false,
+          "status": "ai",
+          "status_label": "AIが対応中",
+          "assignee": null,
+          "members": [
+            {
+              "id": "1",
+              "name": "山田 太郎"
+            },
+            {
+              "id": "2",
+              "name": "佐藤 花子"
+            }
+          ],
+          "memos": [
+            {
+              "text": "折り返しは夕方希望",
+              "by": "山田 太郎",
+              "at": "2026-12-17T11:26:36Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "what": "定型文の一覧",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/chat/canned",
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "cid": "{cid}",
+          "items": [
+            {
+              "id": "1",
+              "title": "お礼",
+              "text": "お問い合わせありがとうございます。担当よりご連絡します。"
+            },
+            {
+              "id": "2",
+              "title": "営業時間",
+              "text": "受付は 9 時から 18 時です。"
+            }
+          ],
+          "sample": false
+        }
+      }
+    }
+  ],
+  "uploads": [
+    {
+      "what": "画像を預ける（201）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/uploads",
+        "body": {
+          "file": {
+            "name": "face.png",
+            "type": "image/png",
+            "data": "<base64>"
+          }
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "file_id": "<札（24 時間）>",
+          "url": "https://larubot-files.s3.ap-northeast-1.amazonaws.com/…（署名つき・1 時間）",
+          "type": "image/png",
+          "size": 72
+        }
+      }
+    }
+  ]
+}
