@@ -117,6 +117,8 @@ button.link.muted { color: var(--muted); font-weight: 500; }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 .danger { color: var(--danger); }
 button.secondary.danger { color: var(--danger); }
+/* アカウントの「通知」：受け取るのボタンの下に「試しに通知を送る」 */
+.push-test-slot:not(:empty) { margin-top: 10px; }
 button.primary.danger { background: var(--danger); color: var(--danger-ink); }
 
 .note { margin: 0; border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.7; }

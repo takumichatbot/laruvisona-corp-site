@@ -43,6 +43,8 @@ const bundleIds = [...pbx.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/g)].map
 must(bundleIds.length > 0 && bundleIds.every((b) => b === APP_ID), `iOS の bundle ID が ${APP_ID} でない（${[...new Set(bundleIds)].join('、')}）`);
 // iOS：通知（APNs）の entitlements を、Release でも使う
 must(/CODE_SIGN_ENTITLEMENTS = App\/App\.entitlements;/.test(rel) && exists('ios/App/App/App.entitlements') && /aps-environment/.test(read('ios/App/App/App.entitlements')), 'iOS の Release に通知の entitlements（aps-environment）がない');
+// iOS：通知の端末トークンを Capacitor へ渡す（AppDelegate。無いと通知をオンにできない。2026-12-18）
+must(/capacitorDidRegisterForRemoteNotifications/.test(read('ios/App/App/AppDelegate.swift')) && /capacitorDidFailToRegisterForRemoteNotifications/.test(read('ios/App/App/AppDelegate.swift')), 'iOS の AppDelegate が、通知の端末トークンを Capacitor へ渡していない');
 // iOS：パスワードの自動入力（larubot.tokyo の webcredentials。larubot 側の 8 回目の 1-8）
 must(/<string>webcredentials:larubot\.tokyo<\/string>/.test(read('ios/App/App/App.entitlements')), 'iOS の entitlements に webcredentials:larubot.tokyo がない（パスワードの自動入力）');
 // iOS：App Store のアイコンは 1024×1024・透明なし（PNG の色の型 2＝RGB）

@@ -25,6 +25,8 @@ const config: CapacitorConfig = {
   plugins: {
     // fetch・XHR は WebView のまま（CORS は API 側で、許可したアプリのオリジンだけに返す）
     CapacitorHttp: { enabled: false },
+    // 通知：アプリを開いている間も、画面の上に出して音を鳴らす（新しい受付などを見逃さない。2026-12-18）
+    PushNotifications: { presentationOptions: ['badge', 'sound', 'banner', 'list'] },
   },
 };
 

@@ -2148,6 +2148,47 @@ function hpScreenFromNotice(screen: 'hp.booking' | 'hp.orders', siteId: string) 
  * 切り替えたら、すぐに保存する（保存できなければ元に戻して、わけを出す）。HP のサーバーが選べない形のときは出さない
  */
 type PushKindRow = { kind: string; service: string; label: string };
+/**
+ * アカウントの画面の「通知」の欄。サーバーがこの OS へまだ送れない（鍵が無い）ときは、欄ごと出さない（押しても届かない申し込みを見せない）。
+ * オンにしたら、その場で「試しに通知を送る」と、種類ごとの受け取り（prefs：LARU アカウントの形だけ）を出す
+ */
+function pushSectionOf(t: Ticket, push: Awaited<ReturnType<typeof pushStatus>>, prefs: boolean): HTMLElement[] {
+  if (push.reason === 'not_ready') return [];
+  const msg = h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true });
+  if (!push.supported) return [h('h2', { text: '通知' }), note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'), msg];
+  const testSlot = h('div', { class: 'push-test-slot' });
+  const prefsSlot = h('div', { class: 'push-prefs-slot' });
+  const fill = () => { testSlot.replaceChildren(pushTestButton(t)); if (prefs) prefsSlot.replaceChildren(pushPrefsBox(t)); };
+  const enable = h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-enable', disabled: push.enabled || undefined },
+    push.enabled ? 'この端末で通知を受け取っています' : 'この端末で通知を受け取る') as HTMLButtonElement;
+  enable.addEventListener('click', async () => {
+    enable.disabled = true;
+    const r = await pushEnable(account?.id ?? '');
+    if (!live(t)) return;
+    flashIn('push-note', r.message);
+    if (!r.ok) { enable.disabled = false; return; }
+    enable.textContent = 'この端末で通知を受け取っています';
+    fill();
+  });
+  if (push.enabled) fill();
+  return [h('h2', { text: '通知' }), enable, testSlot, msg, prefsSlot];
+}
+
+/** 通知を試す：自分の端末へ 1 通だけ送る（POST /api/app-push/test）。届けば、この端末で受け取れている */
+function pushTestButton(t: Ticket): HTMLElement {
+  const btn = h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-test' }, '試しに通知を送る') as HTMLButtonElement;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      await api('/api/app-push/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (live(t)) flashIn('push-note', '送りました。数秒で、この端末に届きます。届かないときは、端末の「設定」の「通知」で、LARU が許可されているか確かめてください。');
+    } catch (e) {
+      if (live(t)) flashIn('push-note', e instanceof ApiError && e.status !== 0 && e.status !== 401 ? e.message : '送れませんでした。電波の良い所で、もう一度お試しください。');
+    } finally { if (live(t)) btn.disabled = false; }
+  });
+  return btn;
+}
+
 function pushPrefsBox(t: Ticket): HTMLElement {
   const box = h('div', { class: 'push-prefs', 'data-testid': 'push-prefs', hidden: true });
   const status = h('p', { class: 'note warn', role: 'status', 'data-testid': 'push-prefs-status', hidden: true });
@@ -2217,15 +2258,7 @@ async function accountScreen() {
       : null;
   const push = await pushStatus(account?.id ?? '');
   if (!live(t)) return;
-  // 通知の欄：サーバーがこの OS へまだ送れない（鍵が無い）ときは、欄ごと出さない（押しても届かない申し込みを見せない）
-  const pushSection = push.reason === 'not_ready' ? [] : [
-    h('h2', { text: '通知' }),
-    push.supported
-      ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-enable', disabled: push.enabled || undefined,
-        onClick: async () => { const r = await pushEnable(account?.id ?? ''); if (live(t)) { flashIn('push-note', r.message); } } },
-        push.enabled ? 'この端末で通知を受け取っています' : 'この端末で通知を受け取る')
-      : note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'),
-    h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true })];
+  const pushSection = pushSectionOf(t, push, false);
   // 見た目：標準はホワイト。この端末にだけ残す
   const themeChoice = (value: ThemePref, label: string) => h('button', { type: 'button', class: 'seg', 'data-testid': `theme-${value}`, 'aria-pressed': themePref() === value ? 'true' : 'false',
     onClick: async () => { await setTheme(value); if (live(t)) document.querySelectorAll<HTMLElement>('.seg[data-testid^="theme-"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.testid === `theme-${value}` ? 'true' : 'false')); } }, label);
@@ -2274,16 +2307,7 @@ async function laruAccountScreen(t: Ticket) {
       : status === 'past_due' || status === 'unpaid'
         ? note('お支払いが確認できていないため、公開できないことがあります。お支払い方法は、ご契約の窓口（App Store・Google Play・Web）で確かめてください。', 'warn', 'why-unavailable')
         : null;
-  // 通知の欄：サーバーがこの OS へまだ送れない（鍵が無い）ときは、欄ごと出さない（押しても届かない申し込みを見せない）
-  const pushSection = push.reason === 'not_ready' ? [] : [
-    h('h2', { text: '通知' }),
-    push.supported
-      ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-enable', disabled: push.enabled || undefined,
-        onClick: async () => { const r = await pushEnable(account?.id ?? ''); if (live(t)) { flashIn('push-note', r.message); } } },
-        push.enabled ? 'この端末で通知を受け取っています' : 'この端末で通知を受け取る')
-      : note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'),
-    h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true }),
-    push.enabled ? pushPrefsBox(t) : null];
+  const pushSection = pushSectionOf(t, push, true);
   const current = companies.find((c) => c.current);
   const companyNote = h('p', { class: 'note info', 'data-testid': 'company-note', hidden: true });
   const switchTo = async (cid: string) => {
