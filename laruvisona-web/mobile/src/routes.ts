@@ -13,7 +13,7 @@ export type AppRoute = { kind: 'contacts'; siteId: string } | { kind: 'site'; si
   /**
    * larubot の画面（予約表・予約 1 件・フォームの受付 1 件。larubot の 31 回目の 1-3）。params：その画面の値（id）
    */
-  | { kind: 'laruScreen'; screen: 'call.bookings' | 'call.booking' | 'bot.crm.form_receipt'; params: Record<string, string>; cid: string | null }
+  | { kind: 'laruScreen'; screen: 'call.bookings' | 'call.booking' | 'bot.crm.form_receipt' | 'account.mail_access'; params: Record<string, string>; cid: string | null }
   | { kind: 'tab'; tab: 'call' | 'chat' | 'hp' | 'seo'; cid?: string | null } | { kind: 'home' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 会社の ID（larubot の cid）・知らせの 1 件の ID（受付・会話・記事）。形の違うものは開かない */
@@ -37,6 +37,8 @@ export function routeFromUrl(raw: unknown): AppRoute {
   const item = /^\/laru\/(call\/receptions|chat\/conversations|seo\/articles)\/([^/]+)$/.exec(u.pathname);
   if (item) return ITEM_ID.test(item[2]) ? { kind: 'laru', target: ITEM_PATH[item[1]], id: item[2], cid } : { kind: 'home' };
   if (u.pathname === '/laru/call/bookings') return { kind: 'laruScreen', screen: 'call.bookings', params: {}, cid };
+  // あなた宛てのメールが見られた（larubot の 35 回目の 6 章・mail_viewed）：あなたのメールが見られた記録
+  if (u.pathname === '/laru/account/mail-access') return { kind: 'laruScreen', screen: 'account.mail_access', params: {}, cid };
   // 予約 1 件・フォームの受付 1 件（31 回目の 1-3：知らせの id がそのまま画面の id）
   const one = /^\/laru\/(call\/bookings|chat\/forms)\/([^/]+)$/.exec(u.pathname);
   if (one) return ITEM_ID.test(one[2]) ? { kind: 'laruScreen', screen: one[1] === 'call/bookings' ? 'call.booking' : 'bot.crm.form_receipt', params: { id: one[2] }, cid } : { kind: 'home' };

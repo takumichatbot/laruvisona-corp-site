@@ -1,0 +1,2174 @@
+{
+  "_about": "larubot.tokyo の本物のコード（出荷 365）が返した答えです（架空の会社・検査用の DB・AI と Stripe と届け先は作り物）。{cid} は会社の ID、{id} は記事の ID に読み替えてください。画像の URL の置き場所は例です。",
+  "ship365": [
+    {
+      "request": {
+        "body": {
+          "html": "<p>外壁塗装の費用は広さで変わる。</p>",
+          "instruction": "やさしい言い方にして、塗料のことも入れて"
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/{id}/ai/rewrite"
+      },
+      "response": {
+        "body": {
+          "cid": "{cid}",
+          "html": "<p>外壁塗装の<strong>費用</strong>は、家の広さと塗料の種類で変わります。</p>",
+          "sample": false
+        },
+        "status": 200
+      },
+      "what": "選んだ所の手直し（保存しない・答えは公開ページと同じ許可リストで洗ってある）"
+    },
+    {
+      "request": {
+        "body": {
+          "prompt": "外壁を塗る職人のイラスト"
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/{id}/ai/image"
+      },
+      "response": {
+        "body": {
+          "alt": "外壁を塗る職人のイラスト",
+          "cid": "{cid}",
+          "sample": false,
+          "url": "https://example-bucket.s3.amazonaws.com/uploads/seo/123/seo_img_1a2b3c4d.jpg"
+        },
+        "status": 200
+      },
+      "what": "本文に入れる画像（保存しない・画像はその会社の記事の画像の置き場所に置いてある・alt は頼みの文）"
+    },
+    {
+      "request": {
+        "body": {
+          "html": "",
+          "instruction": "やさしく"
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/{id}/ai/rewrite"
+      },
+      "response": {
+        "body": {
+          "error": "invalid_request",
+          "error_description": "手直しする文を入れてください。",
+          "fields": {
+            "html": "手直しする文を入れてください。"
+          }
+        },
+        "status": 400
+      },
+      "what": "入力の誤り（fields つき）"
+    },
+    {
+      "request": {
+        "body": {
+          "prompt": "x"
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/{id}/ai/image"
+      },
+      "response": {
+        "body": {
+          "error": "forbidden",
+          "error_description": "記事を直す・消すのは、管理者とメンバーの方です。"
+        },
+        "status": 403
+      },
+      "what": "閲覧だけの人（403）"
+    },
+    {
+      "request": {
+        "body": {
+          "html": "<p>x</p>",
+          "instruction": "やさしく"
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/{id}/ai/rewrite"
+      },
+      "response": {
+        "body": {
+          "error": "temporarily_unavailable",
+          "error_description": "きょうは、もう使えません（1 日 50 回まで）。あすまた、お試しください。"
+        },
+        "status": 503
+      },
+      "what": "1 社 1 日の回数を使い切った（503）"
+    },
+    {
+      "request": {
+        "body": {
+          "prompt": "外壁を塗る職人のイラスト"
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/{id}/ai/image"
+      },
+      "response": {
+        "body": {
+          "error": "temporarily_unavailable",
+          "error_description": "画像を作れませんでした。時間をおいて、もう一度お試しください。"
+        },
+        "status": 503
+      },
+      "what": "画像を作れなかった（503）"
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/app/screens/seo.article.tools?id=sample-a3"
+      },
+      "response": {
+        "body": {
+          "actions": [
+            {
+              "label": "AI で説明文の案を出す",
+              "method": "POST",
+              "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/meta-draft",
+              "style": "primary"
+            },
+            {
+              "confirm": {
+                "text": "本文の 2〜4 か所に、ほかの公開記事へのリンクを入れて、この記事を上書きします（元には戻せません）。本文の長い記事（8,000 字より長い）は、できません。"
+              },
+              "label": "内部リンクを AI で足す",
+              "method": "POST",
+              "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/internal-links",
+              "style": "secondary"
+            },
+            {
+              "label": "記事を開く",
+              "open": {
+                "id": "sample-a3",
+                "native": "seo.article"
+              },
+              "style": "secondary"
+            }
+          ],
+          "blocks": [
+            {
+              "rows": [
+                {
+                  "kind": "badge",
+                  "label": "状態",
+                  "value": "下書き"
+                },
+                {
+                  "kind": "text",
+                  "label": "URL",
+                  "value": "見本の記事です（どこにも公開していません）"
+                },
+                {
+                  "kind": "text",
+                  "label": "キーワード",
+                  "value": "雨どい 掃除"
+                },
+                {
+                  "kind": "text",
+                  "label": "WordPress",
+                  "value": "つないでいません（「公開先と検索データ」で）"
+                }
+              ],
+              "title": "雨どいの掃除の手順（見本）",
+              "type": "kv"
+            },
+            {
+              "fields": [
+                {
+                  "help": "検索結果の題名の下に出る文です。先頭の 120 字ほどが出ます。",
+                  "key": "description",
+                  "label": "説明文（検索結果に出る文）",
+                  "max": 300,
+                  "type": "textarea",
+                  "value": "雨どいの掃除の手順と、気を付けることを書いた下書きです。"
+                }
+              ],
+              "id": "meta",
+              "submit": {
+                "label": "保存する",
+                "method": "PUT",
+                "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/meta"
+              },
+              "title": "説明文（meta description）",
+              "type": "form"
+            },
+            {
+              "text": "内部リンク: 本文の 2〜4 か所に、ほかの公開記事へのリンクを AI が入れます（関連する記事どうしをつなぐと、読む人が回遊しやすくなり、検索エンジンにも記事のつながりが伝わります）。",
+              "type": "text"
+            }
+          ],
+          "sample": false,
+          "screen": "seo.article.tools",
+          "sub": "雨どいの掃除の手順（見本）",
+          "title": "記事の道具"
+        },
+        "status": 200
+      },
+      "what": "審査用の会社の見本の記事の「記事の道具」（011 の 1-2）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {}
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/meta-draft"
+      },
+      "response": {
+        "body": {
+          "message": "見本の案です（AI は使っていません・まだ保存していません）。",
+          "screen": {
+            "actions": [
+              {
+                "label": "AI で説明文の案を出す",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/meta-draft",
+                "style": "primary"
+              },
+              {
+                "confirm": {
+                  "text": "本文の 2〜4 か所に、ほかの公開記事へのリンクを入れて、この記事を上書きします（元には戻せません）。本文の長い記事（8,000 字より長い）は、できません。"
+                },
+                "label": "内部リンクを AI で足す",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/internal-links",
+                "style": "secondary"
+              },
+              {
+                "label": "記事を開く",
+                "open": {
+                  "id": "sample-a3",
+                  "native": "seo.article"
+                },
+                "style": "secondary"
+              }
+            ],
+            "blocks": [
+              {
+                "rows": [
+                  {
+                    "kind": "badge",
+                    "label": "状態",
+                    "value": "下書き"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "URL",
+                    "value": "見本の記事です（どこにも公開していません）"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "キーワード",
+                    "value": "雨どい 掃除"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "WordPress",
+                    "value": "つないでいません（「公開先と検索データ」で）"
+                  }
+                ],
+                "title": "雨どいの掃除の手順（見本）",
+                "type": "kv"
+              },
+              {
+                "text": "AI の案を、下の説明文の欄に入れました（まだ保存していません）。読んで直してから「保存する」を押してください。",
+                "tone": "info",
+                "type": "note"
+              },
+              {
+                "fields": [
+                  {
+                    "help": "検索結果の題名の下に出る文です。先頭の 120 字ほどが出ます。",
+                    "key": "description",
+                    "label": "説明文（検索結果に出る文）",
+                    "max": 300,
+                    "type": "textarea",
+                    "value": "「雨どいの掃除の手順（見本）」について、よくある疑問と答えを、事例を交えて分かりやすくまとめました（見本）。"
+                  }
+                ],
+                "id": "meta",
+                "submit": {
+                  "label": "保存する",
+                  "method": "PUT",
+                  "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/meta"
+                },
+                "title": "説明文（meta description）",
+                "type": "form"
+              },
+              {
+                "text": "内部リンク: 本文の 2〜4 か所に、ほかの公開記事へのリンクを AI が入れます（関連する記事どうしをつなぐと、読む人が回遊しやすくなり、検索エンジンにも記事のつながりが伝わります）。",
+                "type": "text"
+              }
+            ],
+            "sample": false,
+            "screen": "seo.article.tools",
+            "sub": "雨どいの掃除の手順（見本）",
+            "title": "記事の道具"
+          }
+        },
+        "status": 200
+      },
+      "what": "見本の記事: AI で説明文の案（AI は呼ばない・見本の文を欄に入れる）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {
+            "description": "雨どいの掃除の手順を、道具と注意点つきでまとめました（見本）。"
+          }
+        },
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/meta"
+      },
+      "response": {
+        "body": {
+          "message": "説明文を保存しました。",
+          "screen": {
+            "actions": [
+              {
+                "label": "AI で説明文の案を出す",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/meta-draft",
+                "style": "primary"
+              },
+              {
+                "confirm": {
+                  "text": "本文の 2〜4 か所に、ほかの公開記事へのリンクを入れて、この記事を上書きします（元には戻せません）。本文の長い記事（8,000 字より長い）は、できません。"
+                },
+                "label": "内部リンクを AI で足す",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/internal-links",
+                "style": "secondary"
+              },
+              {
+                "label": "記事を開く",
+                "open": {
+                  "id": "sample-a3",
+                  "native": "seo.article"
+                },
+                "style": "secondary"
+              }
+            ],
+            "blocks": [
+              {
+                "rows": [
+                  {
+                    "kind": "badge",
+                    "label": "状態",
+                    "value": "下書き"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "URL",
+                    "value": "見本の記事です（どこにも公開していません）"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "キーワード",
+                    "value": "雨どい 掃除"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "WordPress",
+                    "value": "つないでいません（「公開先と検索データ」で）"
+                  }
+                ],
+                "title": "雨どいの掃除の手順（見本）",
+                "type": "kv"
+              },
+              {
+                "fields": [
+                  {
+                    "help": "検索結果の題名の下に出る文です。先頭の 120 字ほどが出ます。",
+                    "key": "description",
+                    "label": "説明文（検索結果に出る文）",
+                    "max": 300,
+                    "type": "textarea",
+                    "value": "雨どいの掃除の手順を、道具と注意点つきでまとめました（見本）。"
+                  }
+                ],
+                "id": "meta",
+                "submit": {
+                  "label": "保存する",
+                  "method": "PUT",
+                  "path": "/api/v1/companies/{cid}/app/seo/articles/sample-a3/meta"
+                },
+                "title": "説明文（meta description）",
+                "type": "form"
+              },
+              {
+                "text": "内部リンク: 本文の 2〜4 か所に、ほかの公開記事へのリンクを AI が入れます（関連する記事どうしをつなぐと、読む人が回遊しやすくなり、検索エンジンにも記事のつながりが伝わります）。",
+                "type": "text"
+              }
+            ],
+            "sample": false,
+            "screen": "seo.article.tools",
+            "sub": "雨どいの掃除の手順（見本）",
+            "title": "記事の道具"
+          }
+        },
+        "status": 200
+      },
+      "what": "見本の記事: 説明文の保存（見本の印に書く）"
+    },
+    {
+      "request": {
+        "body": {
+          "html": "<p>雨どいは年に 1 回掃除します。</p>",
+          "instruction": "やさしく"
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/sample-a3/ai/rewrite"
+      },
+      "response": {
+        "body": {
+          "cid": "{cid}",
+          "html": "<p>雨どいは年に 1 回掃除します。</p>",
+          "note": "見本の会社なので、AI は使っていません（元の文のままです）。",
+          "sample": true
+        },
+        "status": 200
+      },
+      "what": "見本の記事: 手直し（AI は呼ばない・元の文のまま）"
+    },
+    {
+      "request": {
+        "body": {
+          "prompt": "雨どいを掃除する人"
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/seo/articles/sample-a3/ai/image"
+      },
+      "response": {
+        "body": {
+          "alt": "雨どいを掃除する人",
+          "cid": "{cid}",
+          "note": "見本の会社なので、AI は使っていません（見本の画像です）。",
+          "sample": true,
+          "url": "https://larubot.tokyo/static/images/laru-seo-editorial-960.webp"
+        },
+        "status": 200
+      },
+      "what": "見本の記事: 画像（AI は呼ばない・見本の画像）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {
+            "voice": "marin"
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/voice/preview"
+      },
+      "response": {
+        "body": {
+          "message": "見本の会社なので、試聴は作っていません（作ったことにしました）。",
+          "screen": {
+            "actions": [
+              {
+                "confirm": {
+                  "text": "選んだ声で、見本の文の試聴を 1 本作ります。作るたびに音声の費用がかかります（同じ声の試聴があるときは、作り直さずにそれを使います）。作るのは 1 度に 1 本・1 本 40 秒までです。"
+                },
+                "input": [
+                  {
+                    "key": "voice",
+                    "label": "試聴する声",
+                    "options": [
+                      {
+                        "label": "Luna（ルナ）",
+                        "value": "marin"
+                      },
+                      {
+                        "label": "Hana（ハナ）",
+                        "value": "harema"
+                      },
+                      {
+                        "label": "Kai（カイ）",
+                        "value": "shida"
+                      },
+                      {
+                        "label": "Mia（ミア）",
+                        "value": "willow"
+                      },
+                      {
+                        "label": "Ren（レン）",
+                        "value": "stone"
+                      },
+                      {
+                        "label": "Leo（レオ）",
+                        "value": "vesper"
+                      },
+                      {
+                        "label": "Sora（ソラ）",
+                        "value": "beacon"
+                      },
+                      {
+                        "label": "Emi（エミ）",
+                        "value": "delta"
+                      },
+                      {
+                        "label": "Rio（リオ）",
+                        "value": "cinder"
+                      },
+                      {
+                        "label": "Nina（ニナ）",
+                        "value": "bossa"
+                      },
+                      {
+                        "label": "Ken（ケン）",
+                        "value": "tempo"
+                      }
+                    ],
+                    "type": "select",
+                    "value": "marin"
+                  }
+                ],
+                "label": "試聴を作る",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/call/voice/preview",
+                "style": "secondary"
+              }
+            ],
+            "blocks": [
+              {
+                "rows": [
+                  {
+                    "kind": "text",
+                    "label": "声",
+                    "value": "Luna（ルナ）（既定）"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "話し方",
+                    "value": "標準（指定なし）（電話には未適用）"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "話す速さ",
+                    "value": "標準"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "反映",
+                    "value": "次の通話から（通話の途中では変わりません）"
+                  }
+                ],
+                "title": "いまの設定",
+                "type": "kv"
+              },
+              {
+                "fields": [
+                  {
+                    "help": "声の高さ・話速を数値で変える項目は、いまの電話の AI にはありません。低め・高めの印象は声の選び方で変えます。女性的・男性的は声の印象の目安で、役割や能力とは関係ありません。",
+                    "key": "voice",
+                    "label": "声",
+                    "options": [
+                      {
+                        "help": "既定の声・女性的な声",
+                        "label": "Luna（ルナ）",
+                        "value": "marin"
+                      },
+                      {
+                        "help": "日本語の声・女性的な声",
+                        "label": "Hana（ハナ）",
+                        "value": "harema"
+                      },
+                      {
+                        "help": "日本語の声・男性的な声",
+                        "label": "Kai（カイ）",
+                        "value": "shida"
+                      },
+                      {
+                        "help": "そのほかの声・女性的な声",
+                        "label": "Mia（ミア）",
+                        "value": "willow"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Ren（レン）",
+                        "value": "stone"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Leo（レオ）",
+                        "value": "vesper"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Sora（ソラ）",
+                        "value": "beacon"
+                      },
+                      {
+                        "help": "そのほかの声・女性的な声",
+                        "label": "Emi（エミ）",
+                        "value": "delta"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Rio（リオ）",
+                        "value": "cinder"
+                      },
+                      {
+                        "help": "そのほかの声・女性的な声",
+                        "label": "Nina（ニナ）",
+                        "value": "bossa"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Ken（ケン）",
+                        "value": "tempo"
+                      }
+                    ],
+                    "type": "radio",
+                    "value": "marin"
+                  },
+                  {
+                    "help": "指示で寄せる調整です（確実ではありません）。伝える事実・確認の手順・番号の読み上げ・断りの規則は変わりません。",
+                    "key": "preset",
+                    "label": "話し方",
+                    "options": [
+                      {
+                        "help": "いまの受付と同じ",
+                        "label": "標準（指定なし）",
+                        "value": ""
+                      },
+                      {
+                        "help": "落ち着いた、ていねいな話し方で、急がずに案内してください。",
+                        "label": "落ち着いた案内",
+                        "value": "calm"
+                      },
+                      {
+                        "help": "やわらかく親しみやすい話し方で、相手が話しやすいように受け答えしてください。",
+                        "label": "親しみやすい受付",
+                        "value": "friendly"
+                      },
+                      {
+                        "help": "要点を短く、簡潔に伝えてください。前置きは最小限にしてください。",
+                        "label": "簡潔なビジネス",
+                        "value": "concise"
+                      }
+                    ],
+                    "type": "radio",
+                    "value": ""
+                  },
+                  {
+                    "key": "pace",
+                    "label": "話す速さ（指示で寄せる）",
+                    "options": [
+                      {
+                        "label": "標準",
+                        "value": "normal"
+                      },
+                      {
+                        "label": "ゆっくり",
+                        "value": "slow"
+                      },
+                      {
+                        "label": "やや速め",
+                        "value": "brisk"
+                      }
+                    ],
+                    "type": "select",
+                    "value": "normal"
+                  }
+                ],
+                "id": "voice",
+                "submit": {
+                  "label": "保存（次の通話から）",
+                  "method": "PUT",
+                  "path": "/api/v1/companies/{cid}/app/call/voice"
+                },
+                "title": "声と話し方",
+                "type": "form"
+              },
+              {
+                "text": "この会社では、話し方の指示（話し方・速さ・読み方の辞書）はまだ電話に足していません。保存はできますが、電話には未適用です（段階導入の許可リストに入れたあとで有効になります）。声の選択は次の通話から使われます。",
+                "tone": "info",
+                "type": "note"
+              },
+              {
+                "text": "試聴: どの声も同じ見本の文（挨拶・日時・会社名・締め）で聴き比べます。「試聴を作る」で、声を選んで作れます（作るたびに音声の費用がかかるため、確かめてから作ります。同じ声の試聴があるときは、作り直さずにそれを使います）。作った試聴は、ここで聴けます。",
+                "type": "text"
+              }
+            ],
+            "sample": false,
+            "screen": "call.voice",
+            "sub": "選んだ声と話し方は、次の通話から使われます。",
+            "title": "声・話し方"
+          }
+        },
+        "status": 200
+      },
+      "what": "見本の会社: 試聴を作る（作らない）"
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/app/screens/call.voice"
+      },
+      "response": {
+        "body": {
+          "actions": [
+            {
+              "confirm": {
+                "text": "選んだ声で、見本の文の試聴を 1 本作ります。作るたびに音声の費用がかかります（同じ声の試聴があるときは、作り直さずにそれを使います）。作るのは 1 度に 1 本・1 本 40 秒までです。"
+              },
+              "input": [
+                {
+                  "key": "voice",
+                  "label": "試聴する声",
+                  "options": [
+                    {
+                      "label": "Luna（ルナ）",
+                      "value": "marin"
+                    },
+                    {
+                      "label": "Hana（ハナ）",
+                      "value": "harema"
+                    },
+                    {
+                      "label": "Kai（カイ）",
+                      "value": "shida"
+                    },
+                    {
+                      "label": "Mia（ミア）",
+                      "value": "willow"
+                    },
+                    {
+                      "label": "Ren（レン）",
+                      "value": "stone"
+                    },
+                    {
+                      "label": "Leo（レオ）",
+                      "value": "vesper"
+                    },
+                    {
+                      "label": "Sora（ソラ）",
+                      "value": "beacon"
+                    },
+                    {
+                      "label": "Emi（エミ）",
+                      "value": "delta"
+                    },
+                    {
+                      "label": "Rio（リオ）",
+                      "value": "cinder"
+                    },
+                    {
+                      "label": "Nina（ニナ）",
+                      "value": "bossa"
+                    },
+                    {
+                      "label": "Ken（ケン）",
+                      "value": "tempo"
+                    }
+                  ],
+                  "type": "select",
+                  "value": "marin"
+                }
+              ],
+              "label": "試聴を作る",
+              "method": "POST",
+              "path": "/api/v1/companies/{cid}/app/call/voice/preview",
+              "style": "secondary"
+            }
+          ],
+          "blocks": [
+            {
+              "rows": [
+                {
+                  "kind": "text",
+                  "label": "声",
+                  "value": "Luna（ルナ）（既定）"
+                },
+                {
+                  "kind": "text",
+                  "label": "話し方",
+                  "value": "標準（指定なし）（電話には未適用）"
+                },
+                {
+                  "kind": "text",
+                  "label": "話す速さ",
+                  "value": "標準"
+                },
+                {
+                  "kind": "text",
+                  "label": "反映",
+                  "value": "次の通話から（通話の途中では変わりません）"
+                }
+              ],
+              "title": "いまの設定",
+              "type": "kv"
+            },
+            {
+              "fields": [
+                {
+                  "help": "声の高さ・話速を数値で変える項目は、いまの電話の AI にはありません。低め・高めの印象は声の選び方で変えます。女性的・男性的は声の印象の目安で、役割や能力とは関係ありません。",
+                  "key": "voice",
+                  "label": "声",
+                  "options": [
+                    {
+                      "help": "既定の声・女性的な声",
+                      "label": "Luna（ルナ）",
+                      "value": "marin"
+                    },
+                    {
+                      "help": "日本語の声・女性的な声",
+                      "label": "Hana（ハナ）",
+                      "value": "harema"
+                    },
+                    {
+                      "help": "日本語の声・男性的な声",
+                      "label": "Kai（カイ）",
+                      "value": "shida"
+                    },
+                    {
+                      "help": "そのほかの声・女性的な声",
+                      "label": "Mia（ミア）",
+                      "value": "willow"
+                    },
+                    {
+                      "help": "そのほかの声・男性的な声",
+                      "label": "Ren（レン）",
+                      "value": "stone"
+                    },
+                    {
+                      "help": "そのほかの声・男性的な声",
+                      "label": "Leo（レオ）",
+                      "value": "vesper"
+                    },
+                    {
+                      "help": "そのほかの声・男性的な声",
+                      "label": "Sora（ソラ）",
+                      "value": "beacon"
+                    },
+                    {
+                      "help": "そのほかの声・女性的な声",
+                      "label": "Emi（エミ）",
+                      "value": "delta"
+                    },
+                    {
+                      "help": "そのほかの声・男性的な声",
+                      "label": "Rio（リオ）",
+                      "value": "cinder"
+                    },
+                    {
+                      "help": "そのほかの声・女性的な声",
+                      "label": "Nina（ニナ）",
+                      "value": "bossa"
+                    },
+                    {
+                      "help": "そのほかの声・男性的な声",
+                      "label": "Ken（ケン）",
+                      "value": "tempo"
+                    }
+                  ],
+                  "type": "radio",
+                  "value": "marin"
+                },
+                {
+                  "help": "指示で寄せる調整です（確実ではありません）。伝える事実・確認の手順・番号の読み上げ・断りの規則は変わりません。",
+                  "key": "preset",
+                  "label": "話し方",
+                  "options": [
+                    {
+                      "help": "いまの受付と同じ",
+                      "label": "標準（指定なし）",
+                      "value": ""
+                    },
+                    {
+                      "help": "落ち着いた、ていねいな話し方で、急がずに案内してください。",
+                      "label": "落ち着いた案内",
+                      "value": "calm"
+                    },
+                    {
+                      "help": "やわらかく親しみやすい話し方で、相手が話しやすいように受け答えしてください。",
+                      "label": "親しみやすい受付",
+                      "value": "friendly"
+                    },
+                    {
+                      "help": "要点を短く、簡潔に伝えてください。前置きは最小限にしてください。",
+                      "label": "簡潔なビジネス",
+                      "value": "concise"
+                    }
+                  ],
+                  "type": "radio",
+                  "value": ""
+                },
+                {
+                  "key": "pace",
+                  "label": "話す速さ（指示で寄せる）",
+                  "options": [
+                    {
+                      "label": "標準",
+                      "value": "normal"
+                    },
+                    {
+                      "label": "ゆっくり",
+                      "value": "slow"
+                    },
+                    {
+                      "label": "やや速め",
+                      "value": "brisk"
+                    }
+                  ],
+                  "type": "select",
+                  "value": "normal"
+                }
+              ],
+              "id": "voice",
+              "submit": {
+                "label": "保存（次の通話から）",
+                "method": "PUT",
+                "path": "/api/v1/companies/{cid}/app/call/voice"
+              },
+              "title": "声と話し方",
+              "type": "form"
+            },
+            {
+              "text": "この会社では、話し方の指示（話し方・速さ・読み方の辞書）はまだ電話に足していません。保存はできますが、電話には未適用です（段階導入の許可リストに入れたあとで有効になります）。声の選択は次の通話から使われます。",
+              "tone": "info",
+              "type": "note"
+            },
+            {
+              "text": "試聴: どの声も同じ見本の文（挨拶・日時・会社名・締め）で聴き比べます。「試聴を作る」で、声を選んで作れます（作るたびに音声の費用がかかるため、確かめてから作ります。同じ声の試聴があるときは、作り直さずにそれを使います）。作った試聴は、ここで聴けます。",
+              "type": "text"
+            }
+          ],
+          "sample": false,
+          "screen": "call.voice",
+          "sub": "選んだ声と話し方は、次の通話から使われます。",
+          "title": "声・話し方"
+        },
+        "status": 200
+      },
+      "what": "声・話し方（管理者には「試聴を作る」・011 の 1-3）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {
+            "voice": "marin"
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/voice/preview"
+      },
+      "response": {
+        "body": {
+          "message": "試聴を作りました。「聴き比べる」で聴けます。",
+          "screen": {
+            "actions": [
+              {
+                "confirm": {
+                  "text": "選んだ声で、見本の文の試聴を 1 本作ります。作るたびに音声の費用がかかります（同じ声の試聴があるときは、作り直さずにそれを使います）。作るのは 1 度に 1 本・1 本 40 秒までです。"
+                },
+                "input": [
+                  {
+                    "key": "voice",
+                    "label": "試聴する声",
+                    "options": [
+                      {
+                        "label": "Luna（ルナ）",
+                        "value": "marin"
+                      },
+                      {
+                        "label": "Hana（ハナ）",
+                        "value": "harema"
+                      },
+                      {
+                        "label": "Kai（カイ）",
+                        "value": "shida"
+                      },
+                      {
+                        "label": "Mia（ミア）",
+                        "value": "willow"
+                      },
+                      {
+                        "label": "Ren（レン）",
+                        "value": "stone"
+                      },
+                      {
+                        "label": "Leo（レオ）",
+                        "value": "vesper"
+                      },
+                      {
+                        "label": "Sora（ソラ）",
+                        "value": "beacon"
+                      },
+                      {
+                        "label": "Emi（エミ）",
+                        "value": "delta"
+                      },
+                      {
+                        "label": "Rio（リオ）",
+                        "value": "cinder"
+                      },
+                      {
+                        "label": "Nina（ニナ）",
+                        "value": "bossa"
+                      },
+                      {
+                        "label": "Ken（ケン）",
+                        "value": "tempo"
+                      }
+                    ],
+                    "type": "select",
+                    "value": "marin"
+                  }
+                ],
+                "label": "試聴を作る",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/call/voice/preview",
+                "style": "secondary"
+              }
+            ],
+            "blocks": [
+              {
+                "rows": [
+                  {
+                    "kind": "text",
+                    "label": "声",
+                    "value": "Luna（ルナ）（既定）"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "話し方",
+                    "value": "標準（指定なし）（電話には未適用）"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "話す速さ",
+                    "value": "標準"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "反映",
+                    "value": "次の通話から（通話の途中では変わりません）"
+                  }
+                ],
+                "title": "いまの設定",
+                "type": "kv"
+              },
+              {
+                "fields": [
+                  {
+                    "help": "声の高さ・話速を数値で変える項目は、いまの電話の AI にはありません。低め・高めの印象は声の選び方で変えます。女性的・男性的は声の印象の目安で、役割や能力とは関係ありません。",
+                    "key": "voice",
+                    "label": "声",
+                    "options": [
+                      {
+                        "help": "既定の声・女性的な声",
+                        "label": "Luna（ルナ）",
+                        "value": "marin"
+                      },
+                      {
+                        "help": "日本語の声・女性的な声",
+                        "label": "Hana（ハナ）",
+                        "value": "harema"
+                      },
+                      {
+                        "help": "日本語の声・男性的な声",
+                        "label": "Kai（カイ）",
+                        "value": "shida"
+                      },
+                      {
+                        "help": "そのほかの声・女性的な声",
+                        "label": "Mia（ミア）",
+                        "value": "willow"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Ren（レン）",
+                        "value": "stone"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Leo（レオ）",
+                        "value": "vesper"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Sora（ソラ）",
+                        "value": "beacon"
+                      },
+                      {
+                        "help": "そのほかの声・女性的な声",
+                        "label": "Emi（エミ）",
+                        "value": "delta"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Rio（リオ）",
+                        "value": "cinder"
+                      },
+                      {
+                        "help": "そのほかの声・女性的な声",
+                        "label": "Nina（ニナ）",
+                        "value": "bossa"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Ken（ケン）",
+                        "value": "tempo"
+                      }
+                    ],
+                    "type": "radio",
+                    "value": "marin"
+                  },
+                  {
+                    "help": "指示で寄せる調整です（確実ではありません）。伝える事実・確認の手順・番号の読み上げ・断りの規則は変わりません。",
+                    "key": "preset",
+                    "label": "話し方",
+                    "options": [
+                      {
+                        "help": "いまの受付と同じ",
+                        "label": "標準（指定なし）",
+                        "value": ""
+                      },
+                      {
+                        "help": "落ち着いた、ていねいな話し方で、急がずに案内してください。",
+                        "label": "落ち着いた案内",
+                        "value": "calm"
+                      },
+                      {
+                        "help": "やわらかく親しみやすい話し方で、相手が話しやすいように受け答えしてください。",
+                        "label": "親しみやすい受付",
+                        "value": "friendly"
+                      },
+                      {
+                        "help": "要点を短く、簡潔に伝えてください。前置きは最小限にしてください。",
+                        "label": "簡潔なビジネス",
+                        "value": "concise"
+                      }
+                    ],
+                    "type": "radio",
+                    "value": ""
+                  },
+                  {
+                    "key": "pace",
+                    "label": "話す速さ（指示で寄せる）",
+                    "options": [
+                      {
+                        "label": "標準",
+                        "value": "normal"
+                      },
+                      {
+                        "label": "ゆっくり",
+                        "value": "slow"
+                      },
+                      {
+                        "label": "やや速め",
+                        "value": "brisk"
+                      }
+                    ],
+                    "type": "select",
+                    "value": "normal"
+                  }
+                ],
+                "id": "voice",
+                "submit": {
+                  "label": "保存（次の通話から）",
+                  "method": "PUT",
+                  "path": "/api/v1/companies/{cid}/app/call/voice"
+                },
+                "title": "声と話し方",
+                "type": "form"
+              },
+              {
+                "text": "この会社では、話し方の指示（話し方・速さ・読み方の辞書）はまだ電話に足していません。保存はできますが、電話には未適用です（段階導入の許可リストに入れたあとで有効になります）。声の選択は次の通話から使われます。",
+                "tone": "info",
+                "type": "note"
+              },
+              {
+                "text": "試聴: どの声も同じ見本の文（挨拶・日時・会社名・締め）で聴き比べます。「試聴を作る」で、声を選んで作れます（作るたびに音声の費用がかかるため、確かめてから作ります。同じ声の試聴があるときは、作り直さずにそれを使います）。作った試聴は、ここで聴けます。",
+                "type": "text"
+              }
+            ],
+            "sample": false,
+            "screen": "call.voice",
+            "sub": "選んだ声と話し方は、次の通話から使われます。",
+            "title": "声・話し方"
+          }
+        },
+        "status": 200
+      },
+      "what": "試聴を作る（作れた）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {
+            "voice": "marin"
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/voice/preview"
+      },
+      "response": {
+        "body": {
+          "message": "この声の試聴は、もうあります（作り直していません）。「聴き比べる」で聴けます。",
+          "screen": {
+            "actions": [
+              {
+                "confirm": {
+                  "text": "選んだ声で、見本の文の試聴を 1 本作ります。作るたびに音声の費用がかかります（同じ声の試聴があるときは、作り直さずにそれを使います）。作るのは 1 度に 1 本・1 本 40 秒までです。"
+                },
+                "input": [
+                  {
+                    "key": "voice",
+                    "label": "試聴する声",
+                    "options": [
+                      {
+                        "label": "Luna（ルナ）",
+                        "value": "marin"
+                      },
+                      {
+                        "label": "Hana（ハナ）",
+                        "value": "harema"
+                      },
+                      {
+                        "label": "Kai（カイ）",
+                        "value": "shida"
+                      },
+                      {
+                        "label": "Mia（ミア）",
+                        "value": "willow"
+                      },
+                      {
+                        "label": "Ren（レン）",
+                        "value": "stone"
+                      },
+                      {
+                        "label": "Leo（レオ）",
+                        "value": "vesper"
+                      },
+                      {
+                        "label": "Sora（ソラ）",
+                        "value": "beacon"
+                      },
+                      {
+                        "label": "Emi（エミ）",
+                        "value": "delta"
+                      },
+                      {
+                        "label": "Rio（リオ）",
+                        "value": "cinder"
+                      },
+                      {
+                        "label": "Nina（ニナ）",
+                        "value": "bossa"
+                      },
+                      {
+                        "label": "Ken（ケン）",
+                        "value": "tempo"
+                      }
+                    ],
+                    "type": "select",
+                    "value": "marin"
+                  }
+                ],
+                "label": "試聴を作る",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/call/voice/preview",
+                "style": "secondary"
+              }
+            ],
+            "blocks": [
+              {
+                "rows": [
+                  {
+                    "kind": "text",
+                    "label": "声",
+                    "value": "Luna（ルナ）（既定）"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "話し方",
+                    "value": "標準（指定なし）（電話には未適用）"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "話す速さ",
+                    "value": "標準"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "反映",
+                    "value": "次の通話から（通話の途中では変わりません）"
+                  }
+                ],
+                "title": "いまの設定",
+                "type": "kv"
+              },
+              {
+                "fields": [
+                  {
+                    "help": "声の高さ・話速を数値で変える項目は、いまの電話の AI にはありません。低め・高めの印象は声の選び方で変えます。女性的・男性的は声の印象の目安で、役割や能力とは関係ありません。",
+                    "key": "voice",
+                    "label": "声",
+                    "options": [
+                      {
+                        "help": "既定の声・女性的な声",
+                        "label": "Luna（ルナ）",
+                        "value": "marin"
+                      },
+                      {
+                        "help": "日本語の声・女性的な声",
+                        "label": "Hana（ハナ）",
+                        "value": "harema"
+                      },
+                      {
+                        "help": "日本語の声・男性的な声",
+                        "label": "Kai（カイ）",
+                        "value": "shida"
+                      },
+                      {
+                        "help": "そのほかの声・女性的な声",
+                        "label": "Mia（ミア）",
+                        "value": "willow"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Ren（レン）",
+                        "value": "stone"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Leo（レオ）",
+                        "value": "vesper"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Sora（ソラ）",
+                        "value": "beacon"
+                      },
+                      {
+                        "help": "そのほかの声・女性的な声",
+                        "label": "Emi（エミ）",
+                        "value": "delta"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Rio（リオ）",
+                        "value": "cinder"
+                      },
+                      {
+                        "help": "そのほかの声・女性的な声",
+                        "label": "Nina（ニナ）",
+                        "value": "bossa"
+                      },
+                      {
+                        "help": "そのほかの声・男性的な声",
+                        "label": "Ken（ケン）",
+                        "value": "tempo"
+                      }
+                    ],
+                    "type": "radio",
+                    "value": "marin"
+                  },
+                  {
+                    "help": "指示で寄せる調整です（確実ではありません）。伝える事実・確認の手順・番号の読み上げ・断りの規則は変わりません。",
+                    "key": "preset",
+                    "label": "話し方",
+                    "options": [
+                      {
+                        "help": "いまの受付と同じ",
+                        "label": "標準（指定なし）",
+                        "value": ""
+                      },
+                      {
+                        "help": "落ち着いた、ていねいな話し方で、急がずに案内してください。",
+                        "label": "落ち着いた案内",
+                        "value": "calm"
+                      },
+                      {
+                        "help": "やわらかく親しみやすい話し方で、相手が話しやすいように受け答えしてください。",
+                        "label": "親しみやすい受付",
+                        "value": "friendly"
+                      },
+                      {
+                        "help": "要点を短く、簡潔に伝えてください。前置きは最小限にしてください。",
+                        "label": "簡潔なビジネス",
+                        "value": "concise"
+                      }
+                    ],
+                    "type": "radio",
+                    "value": ""
+                  },
+                  {
+                    "key": "pace",
+                    "label": "話す速さ（指示で寄せる）",
+                    "options": [
+                      {
+                        "label": "標準",
+                        "value": "normal"
+                      },
+                      {
+                        "label": "ゆっくり",
+                        "value": "slow"
+                      },
+                      {
+                        "label": "やや速め",
+                        "value": "brisk"
+                      }
+                    ],
+                    "type": "select",
+                    "value": "normal"
+                  }
+                ],
+                "id": "voice",
+                "submit": {
+                  "label": "保存（次の通話から）",
+                  "method": "PUT",
+                  "path": "/api/v1/companies/{cid}/app/call/voice"
+                },
+                "title": "声と話し方",
+                "type": "form"
+              },
+              {
+                "text": "この会社では、話し方の指示（話し方・速さ・読み方の辞書）はまだ電話に足していません。保存はできますが、電話には未適用です（段階導入の許可リストに入れたあとで有効になります）。声の選択は次の通話から使われます。",
+                "tone": "info",
+                "type": "note"
+              },
+              {
+                "text": "試聴: どの声も同じ見本の文（挨拶・日時・会社名・締め）で聴き比べます。「試聴を作る」で、声を選んで作れます（作るたびに音声の費用がかかるため、確かめてから作ります。同じ声の試聴があるときは、作り直さずにそれを使います）。作った試聴は、ここで聴けます。",
+                "type": "text"
+              }
+            ],
+            "sample": false,
+            "screen": "call.voice",
+            "sub": "選んだ声と話し方は、次の通話から使われます。",
+            "title": "声・話し方"
+          }
+        },
+        "status": 200
+      },
+      "what": "同じ声の試聴がある（作り直さない）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {
+            "voice": "marin"
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/voice/preview"
+      },
+      "response": {
+        "body": {
+          "error": "temporarily_unavailable",
+          "error_description": "ほかの試聴を作っています。終わってからもう一度お試しください。"
+        },
+        "status": 503
+      },
+      "what": "ほかの試聴を作っている（503）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {
+            "voice": "marin"
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/voice/preview"
+      },
+      "response": {
+        "body": {
+          "error": "forbidden",
+          "error_description": "試聴を作れるのは、会社の管理者の方です。"
+        },
+        "status": 403
+      },
+      "what": "管理者でない人（403）"
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/app/screens/bot.products"
+      },
+      "response": {
+        "body": {
+          "actions": [
+            {
+              "label": "Stripe の登録（決済の受け取り）",
+              "open": {
+                "web": "/in-app/ec/stripe?cid={cid}"
+              },
+              "style": "secondary"
+            },
+            {
+              "label": "特定商取引法に基づく表記",
+              "open": {
+                "screen": "bot.ec_legal"
+              },
+              "style": "secondary"
+            }
+          ],
+          "blocks": [
+            {
+              "rows": [
+                {
+                  "kind": "text",
+                  "label": "決済の受け取り（Stripe）",
+                  "value": "まだ連携していません"
+                },
+                {
+                  "kind": "text",
+                  "label": "特定商取引法に基づく表記",
+                  "value": "まだ足りない項目があります"
+                }
+              ],
+              "title": "チャット内の決済",
+              "type": "kv"
+            },
+            {
+              "add": {
+                "label": "商品を足す",
+                "open": {
+                  "screen": "bot.product.new"
+                },
+                "style": "primary"
+              },
+              "empty": "まだ商品はありません。",
+              "id": "products",
+              "items": [],
+              "title": "商品",
+              "type": "list"
+            },
+            {
+              "empty": "発送待ちの注文はありません。",
+              "id": "orders",
+              "items": [],
+              "title": "発送待ちの注文（入金済み）",
+              "type": "list"
+            },
+            {
+              "text": "チャットで商品の決済を受け付けるには、「決済の受け取り（Stripe）」の登録と、「特定商取引法に基づく表記」の両方が要ります。",
+              "type": "text"
+            }
+          ],
+          "sample": false,
+          "screen": "bot.products",
+          "sub": "新しく足した順です。",
+          "title": "LARU EC（商品）"
+        },
+        "status": 200
+      },
+      "what": "LARU EC（商品）: チャット内の決済の欄・Stripe の登録（アプリの中のブラウザ）・特商法の表記の入口"
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/app/screens/bot.products"
+      },
+      "response": {
+        "body": {
+          "actions": [
+            {
+              "label": "特定商取引法に基づく表記",
+              "open": {
+                "screen": "bot.ec_legal"
+              },
+              "style": "secondary"
+            }
+          ],
+          "blocks": [
+            {
+              "rows": [
+                {
+                  "kind": "text",
+                  "label": "決済の受け取り（Stripe）",
+                  "value": "まだ連携していません"
+                },
+                {
+                  "kind": "text",
+                  "label": "特定商取引法に基づく表記",
+                  "value": "まだ足りない項目があります"
+                }
+              ],
+              "title": "チャット内の決済",
+              "type": "kv"
+            },
+            {
+              "add": {
+                "label": "商品を足す",
+                "open": {
+                  "screen": "bot.product.new"
+                },
+                "style": "primary"
+              },
+              "empty": "まだ商品はありません。",
+              "id": "products",
+              "items": [],
+              "title": "商品",
+              "type": "list"
+            },
+            {
+              "empty": "発送待ちの注文はありません。",
+              "id": "orders",
+              "items": [],
+              "title": "発送待ちの注文（入金済み）",
+              "type": "list"
+            },
+            {
+              "text": "チャットで商品の決済を受け付けるには、「決済の受け取り（Stripe）」の登録と、「特定商取引法に基づく表記」の両方が要ります。",
+              "type": "text"
+            },
+            {
+              "text": "決済の受け取り（Stripe）の登録は、会社の管理者の方が行います。",
+              "type": "text"
+            }
+          ],
+          "sample": false,
+          "screen": "bot.products",
+          "sub": "新しく足した順です。",
+          "title": "LARU EC（商品）"
+        },
+        "status": 200
+      },
+      "what": "同じ画面（会社の管理者でない人: Stripe の登録は出ない）"
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/app/screens/bot.product.new"
+      },
+      "response": {
+        "body": {
+          "actions": [],
+          "blocks": [
+            {
+              "fields": [
+                {
+                  "key": "name",
+                  "label": "商品名",
+                  "max": 100,
+                  "required": true,
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "key": "price",
+                  "label": "値段（税込・¥）",
+                  "min": 0,
+                  "type": "number",
+                  "unit": "¥",
+                  "value": null
+                },
+                {
+                  "help": "空にすると「数えない」です。",
+                  "key": "stock",
+                  "label": "在庫",
+                  "min": 0,
+                  "type": "number",
+                  "value": null
+                },
+                {
+                  "key": "description",
+                  "label": "説明（AI がお客様に伝える内容）",
+                  "max": 4000,
+                  "type": "textarea",
+                  "value": ""
+                },
+                {
+                  "key": "payment_type",
+                  "label": "支払いの種類",
+                  "options": [
+                    {
+                      "label": "単発（買い切り）",
+                      "value": "one_time"
+                    },
+                    {
+                      "label": "毎月の定期",
+                      "value": "monthly"
+                    },
+                    {
+                      "label": "毎年の定期",
+                      "value": "yearly"
+                    }
+                  ],
+                  "type": "select",
+                  "value": "one_time"
+                },
+                {
+                  "help": "Stripe のダッシュボードで作った価格を使うときだけ入れます。空なら、上の値段で決済します。",
+                  "key": "stripe_price_id",
+                  "label": "Stripe の価格の ID（任意）",
+                  "max": 100,
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "accept": "image/png,image/jpeg,image/gif,image/webp",
+                  "file_id": null,
+                  "help": "チャットで商品をご案内するときに見せます。",
+                  "key": "image",
+                  "label": "商品の画像（任意）",
+                  "max_mb": 5,
+                  "type": "image",
+                  "url": null
+                }
+              ],
+              "id": "create",
+              "submit": {
+                "label": "足す",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/bot/products"
+              },
+              "title": "新しい商品",
+              "type": "form"
+            }
+          ],
+          "sample": false,
+          "screen": "bot.product.new",
+          "title": "商品を足す"
+        },
+        "status": 200
+      },
+      "what": "商品を足す（支払いの種類・Stripe の価格の ID が入った）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {
+            "name": "見本の定期便",
+            "payment_type": "monthly",
+            "price": "3300",
+            "stripe_price_id": "abc"
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/bot/products"
+      },
+      "response": {
+        "body": {
+          "error": "invalid_request",
+          "error_description": "Stripe の価格の ID の形ではありません（price_ で始まる ID・空でもかまいません）。",
+          "fields": {
+            "stripe_price_id": "Stripe の価格の ID の形ではありません（price_ で始まる ID・空でもかまいません）。"
+          }
+        },
+        "status": 400
+      },
+      "what": "Stripe の価格の ID の形が違う（400・fields）"
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/app/screens/bot.ec_legal"
+      },
+      "response": {
+        "body": {
+          "actions": [],
+          "blocks": [
+            {
+              "text": "まだ足りない項目があります: 販売事業者・所在地・電話番号・メールアドレス・商品の代金のほかにかかるもの（送料・手数料など）・支払時期・商品の引渡時期・返品・交換・キャンセル。そろうまで、チャット内の決済は始められません。",
+              "tone": "warn",
+              "type": "note"
+            },
+            {
+              "fields": [
+                {
+                  "help": "法人名または個人事業主の氏名",
+                  "key": "seller_name",
+                  "label": "販売事業者",
+                  "max": 120,
+                  "required": true,
+                  "type": "text",
+                  "value": "〇〇設備 株式会社"
+                },
+                {
+                  "help": "法人の場合の代表者または責任者（該当する場合）",
+                  "key": "representative",
+                  "label": "運営統括責任者",
+                  "max": 80,
+                  "required": false,
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "help": "事業所の住所",
+                  "key": "address",
+                  "label": "所在地",
+                  "max": 200,
+                  "required": true,
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "help": "お問い合わせを受け付ける電話番号",
+                  "input": "tel",
+                  "key": "phone",
+                  "label": "電話番号",
+                  "max": 30,
+                  "required": true,
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "help": "お問い合わせ先",
+                  "input": "email",
+                  "key": "email",
+                  "label": "メールアドレス",
+                  "max": 254,
+                  "required": true,
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "help": "例: 平日 10:00〜17:00（任意）",
+                  "key": "contact_hours",
+                  "label": "お問い合わせ受付時間",
+                  "max": 80,
+                  "required": false,
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "help": "送料（地域別・無料条件）、手数料など。無い場合は「なし」",
+                  "key": "extra_fees",
+                  "label": "商品の代金のほかにかかるもの（送料・手数料など）",
+                  "max": 400,
+                  "required": true,
+                  "type": "textarea",
+                  "value": ""
+                },
+                {
+                  "key": "payment_timing",
+                  "label": "支払時期",
+                  "max": 200,
+                  "required": true,
+                  "type": "textarea",
+                  "value": "ご注文時に、決済画面でのお支払いの確定をもって決済されます。"
+                },
+                {
+                  "help": "例: ご注文から 5 営業日以内に発送",
+                  "key": "delivery_time",
+                  "label": "商品の引渡時期",
+                  "max": 200,
+                  "required": true,
+                  "type": "textarea",
+                  "value": ""
+                },
+                {
+                  "help": "返品の可否・期限・送料の負担・キャンセルの条件",
+                  "key": "returns",
+                  "label": "返品・交換・キャンセル",
+                  "max": 800,
+                  "required": true,
+                  "type": "textarea",
+                  "value": ""
+                },
+                {
+                  "help": "不良品・誤配送の場合の対応（任意）",
+                  "key": "defects",
+                  "label": "不良品の取扱い",
+                  "max": 400,
+                  "required": false,
+                  "type": "textarea",
+                  "value": ""
+                },
+                {
+                  "help": "定期購入（月額・年額）の商品がある場合は必須: 請求の周期と金額、契約期間、解約の方法と期限、解約後の扱い",
+                  "key": "subscription_terms",
+                  "label": "定期購入の条件・解約方法",
+                  "max": 800,
+                  "required": false,
+                  "type": "textarea",
+                  "value": ""
+                },
+                {
+                  "help": "販売数量の制限、動作環境など、商品に応じて必要な事項（任意）",
+                  "key": "other",
+                  "label": "その他の表示",
+                  "max": 800,
+                  "required": false,
+                  "type": "textarea",
+                  "value": ""
+                }
+              ],
+              "help": "お客様に見せる内容です。法令への当てはめ（省略してよい項目など）は、専門家にご確認ください。",
+              "id": "legal",
+              "submit": {
+                "label": "保存する",
+                "method": "PUT",
+                "path": "/api/v1/companies/{cid}/app/bot/ec-legal"
+              },
+              "title": "表記",
+              "type": "form"
+            },
+            {
+              "rows": [
+                {
+                  "kind": "text",
+                  "label": "支払方法",
+                  "value": "クレジットカード（Stripe の決済画面）"
+                },
+                {
+                  "kind": "text",
+                  "label": "販売価格の表示",
+                  "value": "各商品の販売価格は、チャット内の商品表示および決済画面に表示します（税込）。"
+                }
+              ],
+              "title": "当社の仕組みで決まる項目（入れなくてよいもの）",
+              "type": "kv"
+            }
+          ],
+          "sample": false,
+          "screen": "bot.ec_legal",
+          "sub": "チャット内で商品を売るときに、お客様に見せる表記です。",
+          "title": "特定商取引法に基づく表記"
+        },
+        "status": 200
+      },
+      "what": "特定商取引法に基づく表記（新しい画面・まだ足りない）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {
+            "address": "東京都〇〇区〇〇 1-2-3",
+            "contact_hours": "",
+            "defects": "",
+            "delivery_time": "ご注文から 5 営業日以内に発送します。",
+            "email": "shop@example.jp",
+            "extra_fees": "送料は全国一律です。",
+            "other": "",
+            "payment_timing": "ご注文時に、決済画面でのお支払いの確定をもって決済されます。",
+            "phone": "000-0000-0000",
+            "representative": "",
+            "returns": "未開封のものに限り、届いてから 8 日以内に承ります。",
+            "seller_name": "〇〇設備 株式会社",
+            "subscription_terms": ""
+          }
+        },
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/ec-legal"
+      },
+      "response": {
+        "body": {
+          "message": "保存しました。必要な項目がそろいました。",
+          "screen": {
+            "actions": [],
+            "blocks": [
+              {
+                "text": "必要な項目がそろっています。お客様は、チャットの決済の前にこの表記を見られます。",
+                "tone": "ok",
+                "type": "note"
+              },
+              {
+                "fields": [
+                  {
+                    "help": "法人名または個人事業主の氏名",
+                    "key": "seller_name",
+                    "label": "販売事業者",
+                    "max": 120,
+                    "required": true,
+                    "type": "text",
+                    "value": "〇〇設備 株式会社"
+                  },
+                  {
+                    "help": "法人の場合の代表者または責任者（該当する場合）",
+                    "key": "representative",
+                    "label": "運営統括責任者",
+                    "max": 80,
+                    "required": false,
+                    "type": "text",
+                    "value": ""
+                  },
+                  {
+                    "help": "事業所の住所",
+                    "key": "address",
+                    "label": "所在地",
+                    "max": 200,
+                    "required": true,
+                    "type": "text",
+                    "value": "東京都〇〇区〇〇 1-2-3"
+                  },
+                  {
+                    "help": "お問い合わせを受け付ける電話番号",
+                    "input": "tel",
+                    "key": "phone",
+                    "label": "電話番号",
+                    "max": 30,
+                    "required": true,
+                    "type": "text",
+                    "value": "000-0000-0000"
+                  },
+                  {
+                    "help": "お問い合わせ先",
+                    "input": "email",
+                    "key": "email",
+                    "label": "メールアドレス",
+                    "max": 254,
+                    "required": true,
+                    "type": "text",
+                    "value": "shop@example.jp"
+                  },
+                  {
+                    "help": "例: 平日 10:00〜17:00（任意）",
+                    "key": "contact_hours",
+                    "label": "お問い合わせ受付時間",
+                    "max": 80,
+                    "required": false,
+                    "type": "text",
+                    "value": ""
+                  },
+                  {
+                    "help": "送料（地域別・無料条件）、手数料など。無い場合は「なし」",
+                    "key": "extra_fees",
+                    "label": "商品の代金のほかにかかるもの（送料・手数料など）",
+                    "max": 400,
+                    "required": true,
+                    "type": "textarea",
+                    "value": "送料は全国一律です。"
+                  },
+                  {
+                    "key": "payment_timing",
+                    "label": "支払時期",
+                    "max": 200,
+                    "required": true,
+                    "type": "textarea",
+                    "value": "ご注文時に、決済画面でのお支払いの確定をもって決済されます。"
+                  },
+                  {
+                    "help": "例: ご注文から 5 営業日以内に発送",
+                    "key": "delivery_time",
+                    "label": "商品の引渡時期",
+                    "max": 200,
+                    "required": true,
+                    "type": "textarea",
+                    "value": "ご注文から 5 営業日以内に発送します。"
+                  },
+                  {
+                    "help": "返品の可否・期限・送料の負担・キャンセルの条件",
+                    "key": "returns",
+                    "label": "返品・交換・キャンセル",
+                    "max": 800,
+                    "required": true,
+                    "type": "textarea",
+                    "value": "未開封のものに限り、届いてから 8 日以内に承ります。"
+                  },
+                  {
+                    "help": "不良品・誤配送の場合の対応（任意）",
+                    "key": "defects",
+                    "label": "不良品の取扱い",
+                    "max": 400,
+                    "required": false,
+                    "type": "textarea",
+                    "value": ""
+                  },
+                  {
+                    "help": "定期購入（月額・年額）の商品がある場合は必須: 請求の周期と金額、契約期間、解約の方法と期限、解約後の扱い",
+                    "key": "subscription_terms",
+                    "label": "定期購入の条件・解約方法",
+                    "max": 800,
+                    "required": false,
+                    "type": "textarea",
+                    "value": ""
+                  },
+                  {
+                    "help": "販売数量の制限、動作環境など、商品に応じて必要な事項（任意）",
+                    "key": "other",
+                    "label": "その他の表示",
+                    "max": 800,
+                    "required": false,
+                    "type": "textarea",
+                    "value": ""
+                  }
+                ],
+                "help": "お客様に見せる内容です。法令への当てはめ（省略してよい項目など）は、専門家にご確認ください。",
+                "id": "legal",
+                "submit": {
+                  "label": "保存する",
+                  "method": "PUT",
+                  "path": "/api/v1/companies/{cid}/app/bot/ec-legal"
+                },
+                "title": "表記",
+                "type": "form"
+              },
+              {
+                "rows": [
+                  {
+                    "kind": "text",
+                    "label": "支払方法",
+                    "value": "クレジットカード（Stripe の決済画面）"
+                  },
+                  {
+                    "kind": "text",
+                    "label": "販売価格の表示",
+                    "value": "各商品の販売価格は、チャット内の商品表示および決済画面に表示します（税込）。"
+                  }
+                ],
+                "title": "当社の仕組みで決まる項目（入れなくてよいもの）",
+                "type": "kv"
+              },
+              {
+                "text": "最後に保存した日時: 12/19 01:36（日本時間）",
+                "type": "text"
+              }
+            ],
+            "sample": false,
+            "screen": "bot.ec_legal",
+            "sub": "チャット内で商品を売るときに、お客様に見せる表記です。",
+            "title": "特定商取引法に基づく表記"
+          }
+        },
+        "status": 200
+      },
+      "what": "特商法の表記の保存（必要な項目がそろった）"
+    },
+    {
+      "request": {
+        "body": {
+          "values": {
+            "email": "shop"
+          }
+        },
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/ec-legal"
+      },
+      "response": {
+        "body": {
+          "error": "invalid_request",
+          "error_description": "メールアドレスの形が正しくありません",
+          "fields": {
+            "email": "メールアドレスの形が正しくありません"
+          }
+        },
+        "status": 400
+      },
+      "what": "メールアドレスの形が違う（400・fields）"
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/app/screens/bot.ec_legal"
+      },
+      "response": {
+        "body": {
+          "error": "forbidden",
+          "error_description": "いまのプランでは使えません。"
+        },
+        "status": 403
+      },
+      "what": "使えないプランの会社（403・メニューでは locked）"
+    },
+    {
+      "body": {
+        "audience": [
+          "<見られた本人の sub>"
+        ],
+        "cid": "{cid}",
+        "id": "<見られた記録の番号>",
+        "service": "account",
+        "type": "mail_viewed"
+      },
+      "event": "https://larubot.tokyo/events/activity",
+      "what": "知らせ（activity）の中身の案: あなた宛てのメールが見られた（mail_viewed・HP の「よい」の返事のあとで送り始める）"
+    }
+  ]
+}

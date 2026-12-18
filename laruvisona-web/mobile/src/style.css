@@ -518,6 +518,12 @@ button.pick[disabled] { opacity: 0.6; }
 .rich-tool { min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; }
 .rich { min-height: 120px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); outline: none; font-size: 16px; line-height: 1.8; -webkit-user-select: text; user-select: text; }
 .rich:focus { border-color: var(--accent-dot); box-shadow: 0 0 0 4px var(--accent-soft); }
+/* 記事の本文を直す欄：見出しの段（h2・h3・h4）をそのまま出す。リンクは押しても移らない（下線だけ）。AI の道具は色を分ける */
+.rich h2 { font-size: 19px; line-height: 1.5; margin: 24px 0 10px; }
+.rich h3 { font-size: 17px; line-height: 1.5; margin: 20px 0 8px; }
+.rich h4 { font-size: 16px; line-height: 1.5; margin: 18px 0 8px; }
+.rich a { color: var(--accent, var(--ink)); text-decoration: underline; }
+.rich-tool.ai { border-color: var(--accent-dot); color: var(--accent, var(--ink)); }
 .group-box { min-width: 0; margin: 0; padding: 12px 14px 14px; border: 1px solid var(--line-2); border-radius: 18px; }
 .group-box > legend { padding: 0 6px; font-size: 13px; font-weight: 800; color: var(--ink-2); }
 .repeat { display: flex; flex-direction: column; gap: 10px; }

@@ -444,6 +444,7 @@ async function laruNotice(r: Extract<AppRoute, { kind: 'tab' | 'laru' | 'laruScr
     }
   }
   if (r.kind === 'tab') return go(r.tab);
+  if (r.kind === 'laruScreen' && r.screen === 'account.mail_access') return laruScreen('account', r.screen, {}, () => void accountScreen(), { title: 'あなたのメールが見られた記録' });
   const tab: TabId = r.kind === 'laruScreen' ? (r.screen === 'bot.crm.form_receipt' ? 'chat' : 'call') : r.target === 'call.reception' ? 'call' : r.target === 'chat.conversation' ? 'chat' : 'seo';
   const back: Back = () => void go(tab);
   if (r.kind === 'laruScreen') return laruScreen(tab === 'chat' ? 'chat' : 'call', r.screen, r.params, back, { title: r.screen === 'call.bookings' ? '予約表' : r.screen === 'call.booking' ? '予約' : 'フォームの受付' });
@@ -1726,7 +1727,7 @@ async function articleScreen(id: string, back: Back, o: { changed?: boolean; mes
   const seoMenu = (screen: string) => menuGroups(menu, 'seo').some((g) => g.items.some((x) => x.screen === screen && !x.locked));
   const canRewrite = seoMenu('seo.rewrite');
   // 記事の道具（33 回目の 11-2・11-3）：説明文の案・内部リンク・WordPress へ送る。同じ出荷（363）でメニューに入る「改善の記録」がある会社だけ。
-  // 見るだけの方は、larubot の画面が見るだけの形で返す。見本の記事（審査用の会社）には出さない（larubot の画面が見本の記事を受けるかは未確認）
+  // 見るだけの方は、larubot の画面が見るだけの形で返す。見本の記事（審査用の会社）でも開ける（35 回目の 1 章：AI と WordPress は呼ばない）
   const hasTools = seoMenu('seo.improvements');
   const render = (d: ArticleDetail, message = '') => {
     const status = h('p', { class: 'note info', role: 'status', 'data-testid': 'article-note', text: message, hidden: !message || undefined });
@@ -1754,7 +1755,7 @@ async function articleScreen(id: string, back: Back, o: { changed?: boolean; mes
       }) }, '記事を直す') : null;
     const rewriteButton = d.canEdit && canRewrite ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-rewrite',
       onClick: () => void enter(t, (b) => laruScreen('seo', 'seo.rewrite.item', { id: d.id }, (c = false) => b(c)), () => void articleScreen(id, back, { changed: true })) }, 'AI で書き直す') : null;
-    const toolsButton = hasTools && !d.sample ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-tools',
+    const toolsButton = hasTools ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-tools',
       onClick: () => void enter(t, (b) => laruScreen('seo', 'seo.article.tools', { id: d.id }, (c = false) => b(c)), () => void articleScreen(id, back, { changed: true })) }, '記事の道具') : null;
     // 消す：戻せない。確かめてから
     const deleteButton = d.canDelete ? h('button', { type: 'button', class: 'link danger', 'data-testid': 'article-delete',
@@ -1817,6 +1818,19 @@ function articleEditScreen(cid: string, d: ArticleDetail, done: (saved: boolean)
     dirty: (x) => { screenDirty = x; },
     changed: () => undefined,
     upload: async () => ({ ok: false, message: 'ここでは、ファイルを足せません。' }),
+    // 本文の AI（35 回目の 5 章）：選んだ所を直す・画像を入れる。どちらも保存しない（本文に入れるだけ。保存はこの画面の「保存する」）
+    richArticle: {
+      rewrite: async (html, instruction) => {
+        const res = await laruData.aiRewrite(cid, d.id, html, instruction);
+        if (!res.ok && res.relogin) loginScreen(SESSION_OVER);
+        return res;
+      },
+      image: async (prompt) => {
+        const res = await laruData.aiImage(cid, d.id, prompt);
+        if (!res.ok && res.relogin) loginScreen(SESSION_OVER);
+        return res;
+      },
+    },
     run: async (call, json) => {
       if (call.path !== ARTICLE_EDIT_PATH) return { ok: false, reason: 'error', message: 'この操作は、ここではできません。' };
       const v = (json.values && typeof json.values === 'object' ? json.values : {}) as Record<string, unknown>;

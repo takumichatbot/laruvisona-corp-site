@@ -7,12 +7,22 @@
   ・secret（トークンなど）：larubot は値を返さない。入れたときだけ送る。入れている途中の文字は伏せる
 */
 import { h } from './ui';
-import { renderArticleBody } from './article-view';
+import { renderArticleBody, safeHref } from './article-view';
 import { openSheet } from './sheet';
 import { blankItem, isShown, lineCount, longLine, rowHead, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
 
 /** 預ける。kind: 'file'：資料（PDF・Word・Excel・CSV など。larubot の 32 回目の 1-1）。無ければ画像だけ */
 export type Upload = (file: File, kind?: 'file') => Promise<{ ok: true; fileId: string; url: string | null } | { ok: false; message: string }>;
+/** 答え（AI の手直し・画像）：通ったら value、だめなら文（と項目ごとの文） */
+export type AiResult<T> = { ok: true; value: T } | { ok: false; message: string; fields?: Record<string, string> };
+/**
+ * 記事の本文（記事を直す画面だけ）：見出しを 2 段（h2・h3）にして、AI で選んだ所を直す・画像を入れる（larubot の 35 回目の 5 章）。
+ * どちらも保存しない（本文に入れるだけ。保存はいつもの「保存する」）。note：見本の記事のときの説明（AI は使っていない）
+ */
+export type RichArticle = {
+  rewrite(html: string, instruction: string): Promise<AiResult<{ html: string; note: string | null }>>;
+  image(prompt: string): Promise<AiResult<{ url: string; alt: string; note: string | null }>>;
+};
 export type FormUi = {
   /** だめな所の出し先 */
   errorEls: Map<string, HTMLElement>;
@@ -21,6 +31,8 @@ export type FormUi = {
   upload: Upload;
   /** 部品の名前（id）が、画面の中で重ならないようにする前置き */
   uid: string;
+  /** 記事の本文の道具（記事を直す画面だけ） */
+  richArticle?: RichArticle;
 };
 export type Built = { el: HTMLElement; sync: () => void };
 
@@ -56,8 +68,15 @@ export function audioButton(url: string, label: string): HTMLElement {
 }
 
 /* ── HTML の本文（richtext）：出すときも、取り出すときも、決めた要素だけ ── */
-const RICH_KEEP: Record<string, string> = { P: 'p', BR: 'br', STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', U: 'u', H3: 'h3', H4: 'h4', UL: 'ul', OL: 'ol', LI: 'li', BLOCKQUOTE: 'blockquote', DIV: 'p' };
+// 記事の形を変えないように、見出しの段（h2〜h4）・リンク・画像・表・引用・コードも、そのまま取り出す（属性は href・src・alt だけ）
+const RICH_KEEP: Record<string, string> = {
+  P: 'p', BR: 'br', STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', U: 'u', H2: 'h2', H3: 'h3', H4: 'h4', UL: 'ul', OL: 'ol', LI: 'li', BLOCKQUOTE: 'blockquote', DIV: 'p',
+  A: 'a', IMG: 'img', HR: 'hr', PRE: 'pre', CODE: 'code', MARK: 'mark', SMALL: 'small', SUB: 'sub', SUP: 'sup', FIGCAPTION: 'figcaption',
+  TABLE: 'table', THEAD: 'thead', TBODY: 'tbody', TR: 'tr', TD: 'td', TH: 'th',
+};
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escAttr = (s: string) => esc(s).replace(/"/g, '&quot;');
+const httpsOnly = (raw: string | null) => { try { const u = new URL(raw ?? ''); return u.protocol === 'https:' ? u.toString() : null; } catch { return null; } };
 export function richHtml(root: Node): string {
   let out = '';
   let nodes = 0;
@@ -66,9 +85,23 @@ export function richHtml(root: Node): string {
       if (++nodes > 6000) return;
       if (c.nodeType === Node.TEXT_NODE) { out += esc(c.textContent ?? ''); continue; }
       if (c.nodeType !== Node.ELEMENT_NODE) continue;
-      const tag = RICH_KEEP[(c as Element).tagName.toUpperCase()];
+      const el = c as Element;
+      const tag = RICH_KEEP[el.tagName.toUpperCase()];
       if (!tag || depth > 12) { walk(c, depth + 1); continue; }
-      if (tag === 'br') { out += '<br>'; continue; }
+      if (tag === 'br' || tag === 'hr') { out += `<${tag}>`; continue; }
+      if (tag === 'img') {
+        const src = httpsOnly(el.getAttribute('src'));
+        if (src) out += `<img src="${escAttr(src)}" alt="${escAttr((el.getAttribute('alt') ?? '').slice(0, 200))}" loading="lazy">`;
+        continue;
+      }
+      if (tag === 'a') {
+        const href = safeHref(el.getAttribute('href'));
+        if (!href) { walk(c, depth + 1); continue; }
+        out += `<a href="${escAttr(href)}">`;
+        walk(c, depth + 1);
+        out += '</a>';
+        continue;
+      }
       out += `<${tag}>`;
       walk(c, depth + 1);
       out += `</${tag}>`;
@@ -76,6 +109,38 @@ export function richHtml(root: Node): string {
   };
   walk(root, 0);
   return out.replace(/<p><\/p>/g, '').trim();
+}
+
+/**
+ * AI に頼む文を聞く小さな画面（記事の本文の「AI で直す」「AI で画像」）。送っている間は押せない（1 秒たつと「処理しています…」）。
+ * だめなときは、画面の中に文を出す（閉じない）
+ */
+function aiSheet(o: { title: string; text: string; label: string; placeholder: string; max: number; ok: string; testid: string;
+  run: (v: string) => Promise<{ ok: true } | { ok: false; message: string; fields?: Record<string, string> }> }) {
+  const area = h('textarea', { class: 'input', rows: '3', maxlength: String(o.max), placeholder: o.placeholder, 'aria-label': o.label, 'data-testid': `${o.testid}-text` }) as HTMLTextAreaElement;
+  const status = h('p', { class: 'note warn', role: 'status', hidden: true, 'data-testid': `${o.testid}-status` });
+  const ok = h('button', { type: 'button', class: 'primary', 'data-testid': `${o.testid}-ok` }, o.ok) as HTMLButtonElement;
+  const s = openSheet({ title: o.title, text: o.text, testid: o.testid },
+    h('label', { class: 'field-label', text: o.label }), area, status,
+    h('div', { class: 'sheet-actions' }, ok, h('button', { type: 'button', class: 'secondary', onClick: () => s.close() }, 'やめる')));
+  ok.addEventListener('click', async () => {
+    const v = area.value.trim();
+    if (!v) { status.textContent = `${o.label}を入れてください。`; status.hidden = false; return; }
+    const label = ok.textContent;
+    ok.disabled = true;
+    ok.setAttribute('aria-busy', 'true');
+    const timer = setTimeout(() => { ok.textContent = '処理しています…'; }, 1000);
+    let res: Awaited<ReturnType<typeof o.run>>;
+    try { res = await o.run(v); } catch { res = { ok: false, message: '通信できませんでした。電波の良い所で、もう一度お試しください。' }; }
+    clearTimeout(timer);
+    ok.textContent = label;
+    ok.disabled = false;
+    ok.removeAttribute('aria-busy');
+    if (res.ok) return s.close();
+    status.textContent = (res.fields && Object.values(res.fields)[0]) || res.message;
+    status.hidden = false;
+  });
+  setTimeout(() => { try { area.focus({ preventScroll: true }); } catch { /* そのまま */ } }, 60);
 }
 
 /* 預けたばかりのファイルの見た目（file_id → 絵の URL・名前）。画面を出し直しても、まだ保存していない画像・ファイルを同じに出す */
@@ -379,15 +444,97 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
       case 'richtext': {
         const c = counter(f.max, null, () => String(values[f.key] ?? '').replace(/<[^>]*>/g, ''));
         const editor = h('div', { id, class: 'rich article-body', contenteditable: f.readonly ? 'false' : 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-labelledby': labelId, 'aria-describedby': described, 'data-testid': 'rich' });
-        // はじめの中身：決めた要素だけに作り直して入れる。利用者が触るまでは、larubot の文字のまま持つ（触っていないのに「変えた」にしない）
-        editor.append(...Array.from(renderArticleBody(String(values[f.key] ?? '')).childNodes));
+        // はじめの中身：決めた要素だけに作り直して入れる（見出しの段・リンクはそのまま）。利用者が触るまでは、larubot の文字のまま持つ（触っていないのに「変えた」にしない）
+        editor.append(...Array.from(renderArticleBody(String(values[f.key] ?? ''), { edit: true }).childNodes));
+        // 本文の中のリンクは、押しても移らない（直す欄のため）
+        editor.addEventListener('click', (ev) => { if ((ev.target as Element | null)?.closest?.('a')) ev.preventDefault(); });
         const read = () => { values[f.key] = richHtml(editor); c.update(); syncAll(); ui.changed(path); };
         editor.addEventListener('input', read);
         const tool = (text: string, cmd: string, arg?: string) => h('button', { type: 'button', class: 'rich-tool', 'data-cmd': cmd,
           onClick: () => { editor.focus(); try { document.execCommand(cmd, false, arg); } catch { /* 使えない端末では、そのまま */ } read(); } }, text);
+        const art = f.readonly ? null : ui.richArticle ?? null;
+        const tools = f.readonly ? null : h('div', { class: 'rich-tools', role: 'toolbar', 'aria-label': '文字の飾り' }, tool('太字', 'bold'),
+          ...(art ? [tool('見出し', 'formatBlock', 'h2'), tool('小見出し', 'formatBlock', 'h3')] : [tool('見出し', 'formatBlock', 'h3')]),
+          tool('本文', 'formatBlock', 'p'), tool('箇条書き', 'insertUnorderedList'));
+        const aiStatus = art ? h('p', { class: 'hint', role: 'status', 'data-testid': 'rich-ai-status', hidden: true }) : null;
+        if (art && tools && aiStatus) {
+          const say = (text: string) => { aiStatus.textContent = text; aiStatus.hidden = !text; };
+          // 本文の中で最後に選んでいた所（ボタンを押すと選びが外れる端末があるため、覚えておく）。画面が替わったら、聞くのをやめる
+          let saved: Range | null = null;
+          let attached = false;
+          const onSel = () => {
+            if (!editor.isConnected) { if (attached) document.removeEventListener('selectionchange', onSel); return; }
+            attached = true;
+            const sel = document.getSelection();
+            if (sel && sel.rangeCount && editor.contains(sel.getRangeAt(0).commonAncestorContainer)) saved = sel.getRangeAt(0).cloneRange();
+          };
+          document.addEventListener('selectionchange', onSel);
+          const inEditor = (r: Range | null) => (r && editor.contains(r.commonAncestorContainer) ? r : null);
+          const BLOCK = 'p,li,h2,h3,h4,blockquote,td,th,pre,figcaption';
+          /** 選んだ所を、直した文に入れ替える。1 つの段落の中なら、段落の枠は外して文だけを入れる */
+          const replaceRange = (r: Range, html: string) => {
+            const made = renderArticleBody(html, { edit: true });
+            const host = (r.commonAncestorContainer.nodeType === Node.ELEMENT_NODE ? r.commonAncestorContainer as Element : r.commonAncestorContainer.parentElement)?.closest(BLOCK);
+            const inline = !!host && editor.contains(host);
+            const nodes: Node[] = [];
+            for (const n of Array.from(made.childNodes)) {
+              if (inline && n.nodeType === Node.ELEMENT_NODE && (n as Element).tagName === 'P') {
+                if (nodes.length) nodes.push(document.createElement('br'));
+                nodes.push(...Array.from(n.childNodes));
+              } else nodes.push(n);
+            }
+            const frag = document.createDocumentFragment();
+            frag.append(...nodes);
+            r.deleteContents();
+            r.insertNode(frag);
+            read();
+          };
+          /** 画像は、選んでいた所の段落のすぐ後ろ（どこも選んでいなければ、本文のいちばん後ろ）に、1 つの段落として入れる */
+          const insertImage = (r: Range | null, url: string, alt: string) => {
+            const p = h('p', {}, h('img', { src: url, alt, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }));
+            let block: Node | null = r ? r.endContainer : null;
+            while (block && block.parentNode !== editor) block = block.parentNode;
+            if (block && block.parentNode === editor) editor.insertBefore(p, block.nextSibling); else editor.append(p);
+            read();
+          };
+          tools.append(
+            h('button', { type: 'button', class: 'rich-tool ai', 'data-testid': 'rich-ai-fix', onClick: () => {
+              const r = inEditor(saved);
+              if (!r || r.collapsed) return say('直したい所を、指でなぞって選んでから押してください。');
+              const box = document.createElement('div');
+              box.append(r.cloneContents());
+              const html = richHtml(box);
+              if (!html.replace(/<[^>]*>/g, '').trim()) return say('直したい所を、指でなぞって選んでから押してください。');
+              if (html.length > 4000) return say('選んだ所が長すぎます（4,000 字まで）。短く選んでください。');
+              say('');
+              aiSheet({ title: '選んだ所を AI で直す', text: '直した文を、選んだ所に入れます（まだ保存しません。読んでから「保存する」を押してください）。',
+                label: '直し方', placeholder: '例：やさしい言い方にする・塗料のことも入れる', max: 200, ok: '直す', testid: 'rich-ai-fix-sheet',
+                run: async (instruction) => {
+                  const res = await art.rewrite(html, instruction);
+                  if (!res.ok) return res;
+                  if (!editor.isConnected) return { ok: true };
+                  replaceRange(r, res.value.html);
+                  say(res.value.note ?? '選んだ所を直しました（まだ保存していません）。');
+                  return { ok: true };
+                } });
+            } }, 'AI で直す'),
+            h('button', { type: 'button', class: 'rich-tool ai', 'data-testid': 'rich-ai-image', onClick: () => {
+              const r = inEditor(saved);
+              say('');
+              aiSheet({ title: 'AI で画像を入れる', text: '作った画像を、本文に入れます（まだ保存しません）。選んでいた所の段落の後ろに入ります。',
+                label: 'どんな画像か', placeholder: '例：外壁を塗る職人のイラスト', max: 200, ok: '作って入れる', testid: 'rich-ai-image-sheet',
+                run: async (prompt) => {
+                  const res = await art.image(prompt);
+                  if (!res.ok) return res;
+                  if (!editor.isConnected) return { ok: true };
+                  insertImage(r, res.value.url, res.value.alt || prompt.slice(0, 100));
+                  say(res.value.note ?? '画像を入れました（まだ保存していません）。');
+                  return { ok: true };
+                } });
+            } }, 'AI で画像'));
+        }
         wrap.append(...some(h('div', { class: 'field-head' }, h('span', { class: 'field-label', id: labelId }, f.label, mark), c.el),
-          f.readonly ? null : h('div', { class: 'rich-tools', role: 'toolbar', 'aria-label': '文字の飾り' }, tool('太字', 'bold'), tool('見出し', 'formatBlock', 'h3'), tool('本文', 'formatBlock', 'p'), tool('箇条書き', 'insertUnorderedList')),
-          editor));
+          tools, aiStatus, editor));
         break;
       }
       case 'group': {

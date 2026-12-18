@@ -9,7 +9,7 @@
 import { h, icon } from './ui';
 import { renderArticleBody } from './article-view';
 import { closeAllSheets, confirmSheet, openSheet } from './sheet';
-import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type Upload } from './screens-form';
+import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type RichArticle, type Upload } from './screens-form';
 import { applyDraft, bodyOf, changedBody, initialValues, isDirty, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
 import type { DataResult } from './laru-data';
 
@@ -37,6 +37,8 @@ export type ScreenHost = {
   /** 何かを変えた（戻ったとき、前の画面を読み直す） */
   changed(): void;
   upload: Upload;
+  /** 記事の本文の道具（記事を直す画面だけ。AI で選んだ所を直す・画像を入れる） */
+  richArticle?: RichArticle;
   /** いまの行き先の値（さがす言葉・しぼり込み・月） */
   params: Record<string, string>;
   /** 直す口（PUT・PATCH）へは、変えた項目だけを送る（larubot：送られなかった項目は変えない）。HP のサーバーへは全部を送る */
@@ -206,7 +208,7 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
   const dirty = () => isDirty(b.fields, values);
   const unsaved = h('p', { class: 'hint unsaved', hidden: !(draft && dirty()) || undefined, 'data-testid': 'form-unsaved', text: b.unsaved ?? '保存していない変更があります。' });
   const forms = ctx.forms;
-  const ui: FormUi = { errorEls: new Map(), uid: `f${n}`, upload: host.upload,
+  const ui: FormUi = { errorEls: new Map(), uid: `f${n}`, upload: host.upload, richArticle: host.richArticle,
     changed: (path) => { clearError(ui, path); unsaved.hidden = !dirty() || !b.submit; host.dirty(forms.some((f) => f())); } };
   forms.push(() => !!b.submit && dirty());
   if (b.submit) ctx.live.push({ id: b.id, values, dirty });

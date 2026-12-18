@@ -393,6 +393,19 @@ export function createLaruData(request: LaruRequest) {
       for (const k of ['title', 'description', 'keyword', 'body_html'] as const) if (typeof patch[k] === 'string') body[k] = patch[k];
       return call('PUT', `${base(cid)}/seo/articles/${encodeURIComponent(id)}`, body, parseArticleDetail, 'gone');
     },
+    /**
+     * 本文の選んだ所を AI で直す（larubot の 35 回目の 5-1。1 社 1 日 50 回）。保存はしない（アプリが本文に入れて、保存はいつもの口）。
+     * 答えの html は larubot が公開ページと同じ決まりで洗ってある（アプリも、入れるときに決めた要素だけに作り直す）。見本の記事は元の文のまま（note）
+     */
+    aiRewrite(cid: string, id: string, html: string, instruction: string) {
+      return call('POST', `${base(cid)}/seo/articles/${encodeURIComponent(id)}/ai/rewrite`, { html: html.slice(0, 4000), instruction: instruction.slice(0, 200) },
+        (d) => (typeof d.html === 'string' && d.html.trim() ? { html: d.html.slice(0, 20000), note: str(d.note, 300) } : null), 'gone');
+    },
+    /** 本文に入れる画像を AI で作る（35 回目の 5-2。1 社 1 日 10 回）。保存はしない。画像の URL は https だけ（見本の記事は見本の画像・note） */
+    aiImage(cid: string, id: string, prompt: string) {
+      return call('POST', `${base(cid)}/seo/articles/${encodeURIComponent(id)}/ai/image`, { prompt: prompt.slice(0, 200) },
+        (d) => { const url = httpsUrl(d.url); return url ? { url, alt: str(d.alt, 200) ?? '', note: str(d.note, 300) } : null; }, 'gone');
+    },
     /** 記事を消す（can_delete の記事だけ。戻せない。画面は確かめてから呼ぶ） */
     deleteArticle(cid: string, id: string) {
       return call('DELETE', `${base(cid)}/seo/articles/${encodeURIComponent(id)}`, undefined, (d) => (d.deleted === true ? { deleted: true as const } : null), 'gone');

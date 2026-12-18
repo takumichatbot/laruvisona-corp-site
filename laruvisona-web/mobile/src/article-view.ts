@@ -4,8 +4,20 @@
     （文字は textContent。属性は写さない。スクリプト・フォーム・枠・イベントの属性は、どれも残らない）。
   ・リンクは文字だけにする（アプリの中から、記事の中の先へは移らない）。画像は https のものだけ出す。
   ・大きすぎる本文・深すぎる入れ子は、途中で止める。
+  ・直す欄（edit）では、見出しの段（h2・h3・h4）とリンク（http・https・/ で始まるもの）をそのまま残す（保存したときに、記事の形を変えないため）。
+    表は包まない（直した中身を、そのまま取り出せるように）。
 */
 import { h } from './ui';
+
+/** 直す欄の見出し：段をそのまま（h1 は h2・h5 と h6 は h4 にまとめる） */
+const EDIT_HEADINGS: Record<string, keyof HTMLElementTagNameMap> = { H1: 'h2', H2: 'h2', H3: 'h3', H4: 'h4', H5: 'h4', H6: 'h4' };
+/** リンクの先：http・https と、/ で始まる（同じサイトの中の）ものだけ */
+export function safeHref(raw: string | null): string | null {
+  const v = (raw ?? '').trim();
+  if (!v || v.length > 2000) return null;
+  if (/^\/(?!\/)/.test(v)) return v;
+  try { const u = new URL(v); return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : null; } catch { return null; }
+}
 
 const KEEP: Record<string, keyof HTMLElementTagNameMap> = {
   P: 'p', UL: 'ul', OL: 'ol', LI: 'li', BLOCKQUOTE: 'blockquote', PRE: 'pre', FIGCAPTION: 'figcaption', HR: 'hr', BR: 'br',
@@ -23,7 +35,7 @@ function httpsSrc(raw: string | null): string | null {
   try { const u = new URL(raw); return u.protocol === 'https:' ? u.toString() : null; } catch { return null; }
 }
 
-export function renderArticleBody(html: string): HTMLElement {
+export function renderArticleBody(html: string, o: { edit?: boolean } = {}): HTMLElement {
   const root = h('div', { class: 'article-body', 'data-testid': 'article-body' });
   let doc: Document;
   try { doc = new DOMParser().parseFromString(String(html || ''), 'text/html'); } catch { return root; }
@@ -45,7 +57,12 @@ export function renderArticleBody(html: string): HTMLElement {
         if (src) to.append(h('img', { src, alt: (el.getAttribute('alt') || '').slice(0, 200), loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }));
         continue;
       }
-      const tag = KEEP[name];
+      if (o.edit && name === 'A') {
+        const href = safeHref(el.getAttribute('href'));
+        if (href && depth < MAX_DEPTH) { const a = h('a', { href }); to.append(a); walk(el, a, depth + 1); } else walk(el, to, depth + 1);
+        continue;
+      }
+      const tag = (o.edit ? EDIT_HEADINGS[name] : undefined) ?? KEEP[name];
       if (!tag || depth >= MAX_DEPTH) { walk(el, to, depth + 1); continue; }   // 知らない要素・リンク・枠組みは、中身だけを出す
       const made = h(tag);
       to.append(made);
@@ -53,6 +70,7 @@ export function renderArticleBody(html: string): HTMLElement {
     }
   };
   walk(doc.body, root, 0);
+  if (o.edit) return root;
   // 表は横にはみ出すので、横に送れる枠で包む
   for (const table of Array.from(root.querySelectorAll('table'))) {
     if (table.parentElement?.classList.contains('table-scroll')) continue;
