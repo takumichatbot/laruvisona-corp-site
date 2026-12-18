@@ -6,7 +6,7 @@
 #   審査への提出はしない（TestFlight へ上げるだけ）
 #   上げたあと（12/18 追記）：Ubuntu の安い機械で、App Store Connect の処理（VALID・社内テスト）を待ち、「テストする内容」を入れる
 #   後片付け：この回に作られた開発用の証明書（Created via API）だけを、その回の終わりに取り消す（配布用・前からあるものには触らない）
-#   ios/asc-status に push したとき：組み立てずに、最近のビルドの状態と証明書の数だけを見る
+#   ios/asc-status に push したとき：組み立てずに、最近のビルドの状態・証明書の数・審査に出す前の様子（版・写真・課金）を読むだけ
 #   API の道具：.github/scripts/laru-asc.py（鍵の中身・トークンは出さない）
 name: LARU アプリを TestFlight へ（iOS）
 
@@ -219,6 +219,9 @@ jobs:
         run: |
           python3 .github/scripts/laru-asc.py builds --limit 8
           python3 .github/scripts/laru-asc.py certs
+
+      - name: 審査に出す前の様子（読むだけ）
+        run: python3 .github/scripts/laru-asc.py review-state
 
       - name: 後片付け（鍵を消す）
         if: always()

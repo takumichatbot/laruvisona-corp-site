@@ -124,7 +124,13 @@ class ApiError(Exception):
 
 
 def call(method, path, params=None, body=None, ok=(200, 201, 204)):
-    url = api_base() + path + ('?' + urllib.parse.urlencode(params, safe='[],') if params else '')
+    if path.startswith(('https://', 'http://')):
+        # 次のページ（links.next）。同じ API の宛先だけ
+        if not path.startswith(api_base() + '/'):
+            raise ApiError('次のページの宛先が違います')
+        url, path = path, urllib.parse.urlparse(path).path
+    else:
+        url = api_base() + path + ('?' + urllib.parse.urlencode(params, safe='[],') if params else '')
     data = json.dumps(body).encode() if body is not None else None
     for attempt in range(4):
         req = urllib.request.Request(url, data=data, method=method, headers={'Authorization': 'Bearer ' + token(), 'Content-Type': 'application/json', 'Accept': 'application/json'})
@@ -336,6 +342,78 @@ def cmd_certs(a):
     return 0
 
 
+def all_pages(path, params=None, limit_pages=10):
+    """data を全ページぶん集める（included もまとめる）"""
+    j = call('GET', path, params)
+    data, inc = list(j.get('data') or []), list(j.get('included') or [])
+    n = 1
+    while (j.get('links') or {}).get('next') and n < limit_pages:
+        j = call('GET', j['links']['next'])
+        data += j.get('data') or []
+        inc += j.get('included') or []
+        n += 1
+    return data, inc
+
+
+def cmd_review_state(a):
+    """審査に出す前の様子を読むだけ（何も変えない）。審査用アカウントの名前・パスワード、連絡先の中身は出さない"""
+    app = app_id()
+    say('== App Store の版')
+    vers, _ = all_pages(f'/v1/apps/{app}/appStoreVersions', {'filter[platform]': 'IOS', 'limit': 10})
+    for v in vers[:3]:
+        at = v.get('attributes') or {}
+        bj = call('GET', f'/v1/appStoreVersions/{v["id"]}/build').get('data') or {}
+        bno = (bj.get('attributes') or {}).get('version') if bj else None
+        say(f"  {at.get('versionString')}：{at.get('appVersionState') or at.get('appStoreState')}・公開のしかた {at.get('releaseType')}・ビルド {bno or 'なし'}・id {v['id'][:8]}…")
+    if vers:
+        vid = vers[0]['id']
+        locs, _ = all_pages(f'/v1/appStoreVersions/{vid}/appStoreVersionLocalizations', {'limit': 50})
+        for l in locs:
+            at = l.get('attributes') or {}
+            ln = lambda k: len(at.get(k) or '')
+            say(f"  言語 {at.get('locale')}：説明 {ln('description')} 字・キーワード {ln('keywords')} 字・宣伝文 {ln('promotionalText')} 字・新しい所 {ln('whatsNew')} 字・サポート URL {'あり' if at.get('supportUrl') else 'なし'}・マーケティング URL {'あり' if at.get('marketingUrl') else 'なし'}")
+            sets, inc = all_pages(f'/v1/appStoreVersionLocalizations/{l["id"]}/appScreenshotSets', {'include': 'appScreenshots', 'limit': 50})
+            for st in sets:
+                shots = ((st.get('relationships') or {}).get('appScreenshots') or {}).get('data') or []
+                say(f"    写真 {(st.get('attributes') or {}).get('screenshotDisplayType')}：{len(shots)} 枚・id {st['id'][:8]}…")
+        rd = call('GET', f'/v1/appStoreVersions/{vid}/appStoreReviewDetail').get('data') or {}
+        at = rd.get('attributes') or {}
+        if rd:
+            have = lambda k: 'あり' if at.get(k) else 'なし'
+            say(f"  審査の方への情報：連絡先の名前 {have('contactLastName')}・電話 {have('contactPhone')}・メール {have('contactEmail')}・"
+                f"審査用アカウント {'要る' if at.get('demoAccountRequired') else '要らない'}（名前 {have('demoAccountName')}・パスワード {have('demoAccountPassword')}）・メモ {len(at.get('notes') or '')} 字")
+        else:
+            say('  審査の方への情報：まだありません')
+    say('== 審査への提出')
+    try:
+        rs, _ = all_pages('/v1/reviewSubmissions', {'filter[app]': app, 'filter[platform]': 'IOS', 'limit': 10})
+        for r in rs[:5]:
+            at = r.get('attributes') or {}
+            say(f"  {at.get('state')}・出した時刻 {jst(at.get('submittedDate'))}・id {r['id'][:8]}…")
+        if not rs:
+            say('  なし')
+    except ApiError as e:
+        say(f'  読めません：{e}')
+    say('== アプリ内課金')
+    groups, inc = all_pages(f'/v1/apps/{app}/subscriptionGroups', {'include': 'subscriptions', 'limit[subscriptions]': 50, 'limit': 50})
+    subs = {x['id']: x.get('attributes') or {} for x in inc if x.get('type') == 'subscriptions'}
+    states = {}
+    for g in groups:
+        ids = [d['id'] for d in ((g.get('relationships') or {}).get('subscriptions') or {}).get('data') or []]
+        for i in ids:
+            st = subs.get(i, {}).get('state') or '?'
+            states[st] = states.get(st, 0) + 1
+        say(f"  グループ「{(g.get('attributes') or {}).get('referenceName')}」：" + '・'.join(f"{subs.get(i, {}).get('productId')}={subs.get(i, {}).get('state')}" for i in ids))
+    say('  サブスクリプションの状態：' + ('・'.join(f'{k} {v}' for k, v in sorted(states.items())) or 'なし') + f'（グループ {len(groups)}）')
+    iaps, _ = all_pages(f'/v1/apps/{app}/inAppPurchasesV2', {'limit': 50})
+    for x in iaps:
+        at = x.get('attributes') or {}
+        say(f"  追加の購入 {at.get('productId')}：{at.get('inAppPurchaseType')}・{at.get('state')}")
+    if not iaps:
+        say('  追加の購入：なし')
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description='LARU アプリ：App Store Connect API の小さな道具')
     sp = p.add_subparsers(dest='cmd', required=True)
@@ -345,8 +423,10 @@ def main(argv=None):
     n = sp.add_parser('notes'); n.add_argument('--build', required=True); n.add_argument('--file', required=True)
     i = sp.add_parser('identities'); i.add_argument('--out', required=True)
     c = sp.add_parser('certs'); c.add_argument('--revoke'); c.add_argument('--before')
+    sp.add_parser('review-state')
     a = p.parse_args(argv)
-    fn = {'prepare-key': cmd_prepare_key, 'builds': cmd_builds, 'wait': cmd_wait, 'notes': cmd_notes, 'identities': cmd_identities, 'certs': cmd_certs}[a.cmd]
+    fn = {'prepare-key': cmd_prepare_key, 'builds': cmd_builds, 'wait': cmd_wait, 'notes': cmd_notes, 'identities': cmd_identities, 'certs': cmd_certs,
+          'review-state': cmd_review_state}[a.cmd]
     try:
         return fn(a)
     except ApiError as e:
