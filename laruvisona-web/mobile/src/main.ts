@@ -1057,6 +1057,7 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
   if (svc === 'hp' && name === 'hp.home') hpSite = params.site ?? hpSite;
   const host: ScreenHost = {
     params,
+    partial: svc !== 'hp',
     live: () => live(t),
     relogin: () => loginScreen(SESSION_OVER),
     dirty: (d) => { screenDirty = d; },

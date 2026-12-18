@@ -569,6 +569,18 @@ export function bodyOf(fields: Field[], values: Values): Values {
   return out;
 }
 
+/**
+ * 変えた項目だけ（larubot の直す口：送られなかった項目は変えない。30 回目の予定は「始まりだけ変えたら、長さはそのまま」）。
+ * はじめの値と比べる。消した値（空・null）も、変えた項目として送る
+ */
+export function changedBody(fields: Field[], values: Values): Values {
+  const before = bodyOf(fields, initialValues(fields));
+  const now = bodyOf(fields, values);
+  const out: Values = {};
+  for (const [k, v] of Object.entries(now)) if (JSON.stringify(v) !== JSON.stringify(before[k] ?? null)) out[k] = v;
+  return out;
+}
+
 /** 変えたか（はじめの値と比べる。項目の並びが同じなら、文字にして比べられる） */
 export function isDirty(fields: Field[], values: Values): boolean {
   return JSON.stringify(bodyOf(fields, initialValues(fields))) !== JSON.stringify(bodyOf(fields, values));
@@ -786,7 +798,8 @@ export function createLaruScreens(request: ScreenRequest) {
     async screen(cid: Scope, screen: string, params: Record<string, string | null | undefined> = {}): Promise<DataResult<Screen>> {
       if (!SCREEN.test(screen) || !rootOf(cid)) return UNREADABLE;
       const q = new URLSearchParams();
-      for (const [k, v] of Object.entries(params)) if (KEY.test(k) && v !== undefined && v !== null && v !== '') q.set(k, String(v).slice(0, 2000));
+      // 空の値も送る（しぼり込みの「すべて」：larubot の案件は、stage が無いと「最初の進行中の段」、空なら「すべて」。29 回目）
+      for (const [k, v] of Object.entries(params)) if (KEY.test(k) && v !== undefined && v !== null) q.set(k, String(v).slice(0, 2000));
       const qs = q.toString();
       const r = await send('GET', `${base(cid)}/screens/${encodeURIComponent(screen)}${qs ? `?${qs}` : ''}`);
       if (isFail(r)) return r;

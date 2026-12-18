@@ -1,0 +1,1727 @@
+{
+  "_about": "larubot.tokyo の本物のコード（30 回目の形・出荷 343・344・345）が返した答えです（架空の会社・検査用の DB）。{cid} は会社の ID に読み替えてください。",
+  "menu": {
+    "sample_company": false,
+    "services": [
+      {
+        "service": "call",
+        "groups": [
+          {
+            "title": "毎日の仕事",
+            "items": [
+              {
+                "screen": "call.actions",
+                "title": "次にすること",
+                "sub": "担当と期限を決める"
+              },
+              {
+                "screen": "call.shift",
+                "title": "交代とお知らせ",
+                "sub": "人が出る・LARU CALL が出る・臨時のお知らせ"
+              }
+            ]
+          },
+          {
+            "title": "設定",
+            "items": [
+              {
+                "screen": "call.onboarding",
+                "title": "導入",
+                "sub": "使い始めるまでの準備"
+              },
+              {
+                "screen": "call.setup",
+                "title": "設定の一覧",
+                "sub": "いまオンのこと・設定が要ること"
+              },
+              {
+                "screen": "call.settings",
+                "title": "受付設定",
+                "sub": "受付時間・挨拶・伺うこと"
+              },
+              {
+                "screen": "call.qa",
+                "title": "Q&A",
+                "sub": "AI が調べて答える質問と答え"
+              },
+              {
+                "screen": "call.voice",
+                "title": "声・話し方",
+                "sub": "AI の声と、話す速さ・読み方"
+              },
+              {
+                "screen": "call.booking_settings",
+                "title": "予約の設定",
+                "sub": "受付の時間・お休み・キャンセルの決まり"
+              },
+              {
+                "screen": "call.routing",
+                "title": "人につなぐ",
+                "sub": "担当の方の電話へおつなぎする"
+              }
+            ]
+          },
+          {
+            "title": "振り返り",
+            "items": [
+              {
+                "screen": "call.manager",
+                "title": "AI マネージャー",
+                "sub": "受付の全体の様子と、次にすること"
+              },
+              {
+                "screen": "call.gaps",
+                "title": "答えられなかった質問",
+                "sub": "お電話で答えられなかった質問と、Q&A への登録"
+              },
+              {
+                "screen": "call.stats",
+                "title": "数字",
+                "sub": "受付の数・時間・よく鳴る時間"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "service": "bot",
+        "groups": [
+          {
+            "title": "設定",
+            "items": [
+              {
+                "screen": "bot.settings",
+                "title": "チャットボット設定",
+                "sub": "名前・挨拶・色・吹き出し"
+              },
+              {
+                "screen": "bot.qa",
+                "title": "ナレッジ",
+                "sub": "AI が調べて答える質問と答え（電話と同じ Q&A）"
+              },
+              {
+                "screen": "bot.docs",
+                "title": "資料",
+                "sub": "チャットでお送りする資料・URL"
+              },
+              {
+                "screen": "bot.canned",
+                "title": "定型文",
+                "sub": "よく使う返信の文"
+              },
+              {
+                "screen": "bot.persona",
+                "title": "ペルソナ",
+                "sub": "AI の性格と、言葉ごとの話し方"
+              },
+              {
+                "screen": "bot.products",
+                "title": "LARU EC（商品）",
+                "sub": "AI がご案内する商品と、発送待ちの注文"
+              },
+              {
+                "screen": "bot.install",
+                "title": "設置",
+                "sub": "ホームページに貼るコード"
+              },
+              {
+                "screen": "bot.maplink",
+                "title": "Google マップからの導線",
+                "sub": "予約ボタンに貼る URL"
+              },
+              {
+                "screen": "bot.integrations",
+                "title": "外部連携",
+                "sub": "つないでいるサービス"
+              }
+            ]
+          },
+          {
+            "title": "振り返り",
+            "items": [
+              {
+                "screen": "bot.logs",
+                "title": "会話ログ",
+                "sub": "チャットの会話"
+              },
+              {
+                "screen": "bot.analytics",
+                "title": "会話分析",
+                "sub": "会話の数・相談・評価"
+              },
+              {
+                "screen": "bot.push",
+                "title": "メッセージ配信",
+                "sub": "LINE の友だちと LARU アプリのフォロワーへ"
+              },
+              {
+                "screen": "bot.webhooks",
+                "title": "Webhook の記録",
+                "sub": "外の仕組みへ送った知らせが届いたか"
+              }
+            ]
+          },
+          {
+            "title": "CRM",
+            "items": [
+              {
+                "screen": "bot.crm.followups",
+                "title": "対応が必要な人",
+                "sub": "返事・連絡が止まっている相手"
+              },
+              {
+                "screen": "bot.crm.contacts",
+                "title": "顧客",
+                "sub": "お客様と見込みの方"
+              },
+              {
+                "screen": "bot.crm.deals",
+                "title": "案件",
+                "sub": "段ごとの案件"
+              },
+              {
+                "screen": "bot.crm.calendar",
+                "title": "活動・カレンダー",
+                "sub": "商談・タスク・電話の予定"
+              },
+              {
+                "screen": "bot.crm.mailbox",
+                "title": "メール受信箱",
+                "sub": "あなたのメールのやりとり"
+              },
+              {
+                "screen": "bot.crm.visits",
+                "title": "来店希望",
+                "sub": "チャット・ホームページからの来店のご希望"
+              },
+              {
+                "screen": "bot.crm.automation",
+                "title": "自動化（MA）",
+                "sub": "決まった時に、決まったことを自動で"
+              },
+              {
+                "screen": "bot.crm.forms",
+                "title": "Web フォーム",
+                "sub": "お問い合わせフォームと受付"
+              },
+              {
+                "screen": "bot.crm.visitors",
+                "title": "企業アクセス分析",
+                "sub": "ホームページを見ている会社"
+              },
+              {
+                "screen": "bot.crm.exports",
+                "title": "CSV 入出力の記録",
+                "sub": "だれが・いつ・何件持ち出したか"
+              },
+              {
+                "screen": "bot.crm.settings",
+                "title": "顧客と案件の設定",
+                "sub": "状態・段・見え方"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "service": "seo",
+        "groups": [
+          {
+            "title": "毎日の仕事",
+            "items": [
+              {
+                "screen": "seo.home",
+                "title": "改善ホーム",
+                "sub": "記事の数・やること・自動の状態"
+              },
+              {
+                "screen": "seo.create",
+                "title": "記事をつくる",
+                "sub": "キーワードから AI が書く"
+              }
+            ]
+          },
+          {
+            "title": "分析",
+            "items": [
+              {
+                "screen": "seo.keywords",
+                "title": "キーワード",
+                "sub": "書くキーワードの在庫"
+              },
+              {
+                "screen": "seo.rank",
+                "title": "順位トラッカー",
+                "sub": "キーワードごとの検索の順位"
+              }
+            ]
+          },
+          {
+            "title": "設定",
+            "items": [
+              {
+                "screen": "seo.autopilot",
+                "title": "自動で記事を作る",
+                "sub": "曜日・時刻・書き方"
+              },
+              {
+                "screen": "seo.setup",
+                "title": "公開先と検索データ",
+                "sub": "記事の公開先・公開前の承認・Search Console"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "service": "account",
+        "groups": [
+          {
+            "title": "会社",
+            "items": [
+              {
+                "screen": "account.profile",
+                "title": "あなたの名前",
+                "sub": "チームとお客様に見える名前"
+              },
+              {
+                "screen": "account.team",
+                "title": "チーム",
+                "sub": "メンバー・招待・役割"
+              },
+              {
+                "screen": "account.security",
+                "title": "セキュリティ",
+                "sub": "二要素認証・会話ログの保持・操作の記録"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "screens": {
+    "bot.crm.calendar": {
+      "screen": "bot.crm.calendar",
+      "title": "活動・カレンダー",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "あなたのカレンダーの連携",
+          "rows": [
+            {
+              "label": "Google カレンダー",
+              "value": "つないでいません",
+              "kind": "badge"
+            },
+            {
+              "label": "Microsoft 365",
+              "value": "つないでいません",
+              "kind": "badge"
+            }
+          ]
+        },
+        {
+          "type": "note",
+          "tone": "info",
+          "text": "Google カレンダー・Microsoft 365（Outlook）をつなぐと、ここで足した予定や予約が、あなたのカレンダーにも入ります。",
+          "action": {
+            "label": "カレンダーをつなぐ",
+            "style": "primary",
+            "open": {
+              "web": "/in-app/calendar/connect?cid={cid}",
+              "browser": "system"
+            }
+          }
+        },
+        {
+          "type": "list",
+          "id": "events",
+          "title": "予定",
+          "items": [
+            {
+              "id": "1",
+              "title": "外壁の現地調査",
+              "sub": "12/19（土）10:00〜11:00",
+              "badge": {
+                "text": "商談",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "bot.crm.event",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "filters": [
+            {
+              "key": "range",
+              "label": "いつ",
+              "value": "upcoming",
+              "options": [
+                {
+                  "value": "upcoming",
+                  "label": "今日から"
+                },
+                {
+                  "value": "past",
+                  "label": "過去 60 日"
+                }
+              ]
+            }
+          ],
+          "empty": "今日からの予定はありません。",
+          "add": {
+            "label": "予定を足す",
+            "style": "primary",
+            "open": {
+              "screen": "bot.crm.event.new"
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "ここで足した・直した・消した予定は、つないでいる Google カレンダー・Microsoft 365 にも写します。Google・Outlook の予定を重ねて見るのは、Web の「活動・カレンダー」で行えます。"
+        }
+      ],
+      "actions": [],
+      "sub": "日本時間です。"
+    },
+    "bot.crm.event?id=1": {
+      "screen": "bot.crm.event",
+      "title": "外壁の現地調査",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "外壁の現地調査",
+          "rows": [
+            {
+              "label": "日時",
+              "value": "12/19（土）10:00〜11:00",
+              "kind": "text"
+            },
+            {
+              "label": "種類",
+              "value": "商談",
+              "kind": "badge"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "event",
+          "title": "予定",
+          "fields": [
+            {
+              "key": "title",
+              "type": "text",
+              "label": "題",
+              "value": "外壁の現地調査",
+              "required": true,
+              "max": 200
+            },
+            {
+              "key": "start",
+              "type": "datetime",
+              "label": "始まり",
+              "value": "2026-12-19T01:00:00Z",
+              "required": true
+            },
+            {
+              "key": "end",
+              "type": "datetime",
+              "label": "終わり",
+              "value": "2026-12-19T02:00:00Z",
+              "help": "空にすると、始まりから 1 時間です。"
+            },
+            {
+              "key": "description",
+              "type": "textarea",
+              "label": "メモ",
+              "value": "",
+              "max": 2000
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/crm/events/1"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "label": "予定を消す",
+          "style": "danger",
+          "confirm": {
+            "text": "この予定を消します。つないでいる Google カレンダー・Microsoft 365・Zoom の予定も消します。"
+          },
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/app/bot/crm/events/1"
+        }
+      ],
+      "sub": "日本時間です。"
+    },
+    "bot.crm.event.new": {
+      "screen": "bot.crm.event.new",
+      "title": "予定を足す",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "create",
+          "title": "新しい予定",
+          "fields": [
+            {
+              "key": "title",
+              "type": "text",
+              "label": "題",
+              "value": "",
+              "required": true,
+              "max": 200
+            },
+            {
+              "key": "start",
+              "type": "datetime",
+              "label": "始まり",
+              "value": null,
+              "required": true
+            },
+            {
+              "key": "end",
+              "type": "datetime",
+              "label": "終わり",
+              "value": null,
+              "help": "空にすると、始まりから 1 時間です。"
+            },
+            {
+              "key": "type",
+              "type": "select",
+              "label": "種類",
+              "value": "meeting",
+              "options": [
+                {
+                  "value": "meeting",
+                  "label": "商談"
+                },
+                {
+                  "value": "task",
+                  "label": "タスク"
+                },
+                {
+                  "value": "call",
+                  "label": "電話"
+                }
+              ]
+            },
+            {
+              "key": "description",
+              "type": "textarea",
+              "label": "メモ",
+              "value": "",
+              "max": 2000
+            }
+          ],
+          "submit": {
+            "label": "足す",
+            "method": "POST",
+            "path": "/api/v1/companies/{cid}/app/bot/crm/events"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "日本時間です。つないでいる外のカレンダーにも入れます。"
+    },
+    "bot.crm.mailbox": {
+      "screen": "bot.crm.mailbox",
+      "title": "メール受信箱",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "note",
+          "tone": "info",
+          "text": "メールの連携がありません。Web の「外部連携」で Gmail か Microsoft 365 をつなぐと、ここでメールを読んで返信できます。"
+        },
+        {
+          "type": "list",
+          "id": "mails",
+          "title": "メール",
+          "items": [
+            {
+              "id": "1",
+              "title": "お見積りの件",
+              "sub": "taro@example.com",
+              "meta": "12/18 02:46",
+              "badge": {
+                "text": "未読",
+                "tone": "solid"
+              },
+              "open": {
+                "screen": "bot.crm.mail",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "filters": [
+            {
+              "key": "box",
+              "label": "見る",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "すべて"
+                },
+                {
+                  "value": "unread",
+                  "label": "未読だけ"
+                }
+              ]
+            }
+          ],
+          "empty": "まだメールはありません。"
+        },
+        {
+          "type": "text",
+          "text": "ここに出るのは、あなたが送ったメールと、あなたに届いたメールだけです（ほかのメンバーのメールは出ません）。ほかのメンバーのメールを確かめる（監査）・文面を AI でつくる・ファイルを付けて送るのは、Web の受信箱で行えます。"
+        }
+      ],
+      "actions": [],
+      "sub": "新しい順です。"
+    },
+    "bot.crm.mail?id=1": {
+      "screen": "bot.crm.mail",
+      "title": "お見積りの件",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "お見積りの件",
+          "rows": [
+            {
+              "label": "送り主",
+              "value": "taro@example.com",
+              "kind": "text"
+            },
+            {
+              "label": "宛先",
+              "value": "e30-56b483@example.com",
+              "kind": "text"
+            },
+            {
+              "label": "日時",
+              "value": "12/18 02:46",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "title": "本文",
+          "text": "お世話になります。\n見積もりをお願いします。"
+        },
+        {
+          "type": "form",
+          "id": "reply",
+          "title": "taro@example.com へ返信",
+          "fields": [
+            {
+              "key": "subject",
+              "type": "text",
+              "label": "件名",
+              "value": "Re: お見積りの件",
+              "required": true,
+              "max": 255
+            },
+            {
+              "key": "body",
+              "type": "textarea",
+              "label": "本文",
+              "value": "",
+              "required": true,
+              "max": 20000,
+              "help": "署名は、Web で決めたものが自動で付きます。"
+            }
+          ],
+          "submit": {
+            "label": "送る",
+            "method": "POST",
+            "path": "/api/v1/companies/{cid}/app/bot/crm/mail/1/reply"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "届いたメール"
+    },
+    "bot.crm.visitors": {
+      "screen": "bot.crm.visitors",
+      "title": "企業アクセス分析",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "visits",
+          "title": "見られたページ（新しい順）",
+          "items": [
+            {
+              "id": "1",
+              "title": "example-corp.co.jp",
+              "sub": "www.example.com/price",
+              "meta": "12/18 03:41",
+              "badge": {
+                "text": "HOT",
+                "tone": "solid"
+              },
+              "open": {
+                "screen": "bot.crm.visitor",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "empty": "まだ訪問の記録はありません。ホームページに LARUbot のタグを入れると、ここに出ます。"
+        },
+        {
+          "type": "text",
+          "text": "会社名は、見ている人の回線（ホスト名）から分かったものです。「HOT」は会社の回線と分かった訪問です。"
+        }
+      ],
+      "actions": [],
+      "sub": "ホームページを見ている会社と、見ているページです。"
+    },
+    "bot.crm.visitor?id=1": {
+      "screen": "bot.crm.visitor",
+      "title": "example-corp.co.jp",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "訪問",
+          "rows": [
+            {
+              "label": "会社",
+              "value": "example-corp.co.jp",
+              "kind": "text"
+            },
+            {
+              "label": "回線（IP）",
+              "value": "192.0.2.10",
+              "kind": "text"
+            },
+            {
+              "label": "最初",
+              "value": "12/18 03:41",
+              "kind": "text"
+            },
+            {
+              "label": "最後",
+              "value": "12/18 03:41",
+              "kind": "text"
+            },
+            {
+              "label": "見たページの数",
+              "value": "1",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "steps",
+          "title": "見た順",
+          "items": [
+            {
+              "id": "1",
+              "title": "price",
+              "sub": "www.example.com/price",
+              "meta": "12/18 03:41"
+            }
+          ],
+          "empty": "足跡はありません。"
+        }
+      ],
+      "actions": [],
+      "sub": "同じ訪問で見たページです（古い順・100 件まで）。"
+    },
+    "bot.crm.automation": {
+      "screen": "bot.crm.automation",
+      "title": "自動化（MA）",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "rules",
+          "title": "ルール",
+          "items": [
+            {
+              "id": "1",
+              "title": "成約のお礼",
+              "sub": "案件の段が変わった時（won） → メールを送る",
+              "badge": {
+                "text": "動作中",
+                "tone": "solid"
+              },
+              "open": {
+                "screen": "bot.crm.rule",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "empty": "まだルールはありません。"
+        },
+        {
+          "type": "list",
+          "id": "queue",
+          "title": "送る予定のメール（1 通・早い順）",
+          "items": [
+            {
+              "id": "1",
+              "title": "お礼",
+              "sub": "taro@example.com",
+              "meta": "12/19 03:46",
+              "actions": [
+                {
+                  "label": "取り消す",
+                  "style": "danger",
+                  "confirm": {
+                    "text": "この送信予定を取り消します（このメールは送りません）。"
+                  },
+                  "method": "DELETE",
+                  "path": "/api/v1/companies/{cid}/app/bot/crm/automation/queue/1"
+                }
+              ]
+            }
+          ],
+          "empty": "送る予定のメールはありません。"
+        },
+        {
+          "type": "text",
+          "text": "ルールを作る・直す・試す・文面を AI でつくるのは、Web の「自動化設定 (MA)」で行えます。"
+        }
+      ],
+      "actions": [],
+      "sub": "止める・動かす・送る予定の取り消しができます。"
+    },
+    "bot.crm.rule?id=1": {
+      "screen": "bot.crm.rule",
+      "title": "成約のお礼",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "成約のお礼",
+          "rows": [
+            {
+              "label": "きっかけ",
+              "value": "案件の段が変わった時",
+              "kind": "text"
+            },
+            {
+              "label": "条件",
+              "value": "won",
+              "kind": "text"
+            },
+            {
+              "label": "すること",
+              "value": "メールを送る",
+              "kind": "text"
+            },
+            {
+              "label": "件名",
+              "value": "ありがとうございました",
+              "kind": "text"
+            },
+            {
+              "label": "送る相手",
+              "value": "お客様",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "rule",
+          "title": "動かす・止める",
+          "fields": [
+            {
+              "key": "is_active",
+              "type": "toggle",
+              "label": "このルールを動かす",
+              "value": true
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/crm/automation/1"
+          }
+        },
+        {
+          "type": "text",
+          "text": "中身を直すのは、Web の「自動化設定 (MA)」で行えます。"
+        }
+      ],
+      "actions": []
+    },
+    "bot.crm.exports": {
+      "screen": "bot.crm.exports",
+      "title": "CSV 入出力の記録",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "exports",
+          "title": "書き出しの記録（新しい順）",
+          "items": [
+            {
+              "id": "1",
+              "title": "顧客・120 件",
+              "sub": "owner@example.com",
+              "meta": "12/18 03:46"
+            }
+          ],
+          "empty": "まだ書き出しはありません。"
+        }
+      ],
+      "actions": [],
+      "sub": "ファイルの中身は残していません（だれが・いつ・何を・何件だけ）。"
+    },
+    "bot.webhooks": {
+      "screen": "bot.webhooks",
+      "title": "Webhook の記録",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "stats",
+          "items": [
+            {
+              "label": "届かなかった",
+              "value": "1",
+              "hint": "件"
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "deliveries",
+          "title": "送った知らせ（新しい順）",
+          "items": [
+            {
+              "id": "1",
+              "title": "案件のステージが変わった",
+              "sub": "https://hooks.example.com/a （500）",
+              "meta": "12/18 03:46",
+              "badge": {
+                "text": "失敗",
+                "tone": "solid"
+              }
+            }
+          ],
+          "filters": [
+            {
+              "key": "only",
+              "label": "見る",
+              "value": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "すべて"
+                },
+                {
+                  "value": "failed",
+                  "label": "失敗だけ"
+                }
+              ]
+            }
+          ],
+          "empty": "まだ送った知らせはありません。"
+        },
+        {
+          "type": "text",
+          "text": "知らせの中身（お客様のお名前・メールなど）は残していません。送り先を直す・鍵を変えるのは、Web の「API・Webhook」で行えます。"
+        }
+      ],
+      "actions": [],
+      "sub": "会社の管理者の方だけが見られます。"
+    },
+    "bot.maplink": {
+      "screen": "bot.maplink",
+      "title": "Google マップからの導線",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "steps",
+          "title": "貼り方（貼るのはお店の方です。当社が代わりに設定するものではありません）",
+          "items": [
+            {
+              "title": "Google のビジネスプロフィール（お店の管理画面）を開きます。",
+              "done": false,
+              "state": "todo"
+            },
+            {
+              "title": "「予約」のリンクに、下の URL を貼ります。",
+              "done": false,
+              "state": "todo"
+            },
+            {
+              "title": "保存すると、Google マップのお店の欄から、AI のチャットへ来られるようになります。",
+              "done": false,
+              "state": "todo"
+            }
+          ]
+        },
+        {
+          "type": "copy",
+          "label": "チャットへの URL（Google マップ用）",
+          "text": "http://localhost/chatbot/{cid}?src=gmap",
+          "help": "どこから来たかが「Google マップ」と記録されます。"
+        },
+        {
+          "type": "copy",
+          "label": "チラシ・QRコード 用の URL",
+          "text": "http://localhost/chatbot/{cid}?src=flyer"
+        },
+        {
+          "type": "copy",
+          "label": "LINE 用の URL",
+          "text": "http://localhost/chatbot/{cid}?src=line"
+        },
+        {
+          "type": "copy",
+          "label": "SNS 用の URL",
+          "text": "http://localhost/chatbot/{cid}?src=sns"
+        },
+        {
+          "type": "copy",
+          "label": "店頭 用の URL",
+          "text": "http://localhost/chatbot/{cid}?src=shop"
+        },
+        {
+          "type": "copy",
+          "label": "その他 用の URL",
+          "text": "http://localhost/chatbot/{cid}?src=other"
+        }
+      ],
+      "actions": [],
+      "sub": "チラシや SNS 用の URL もあります（どこから来たかを分けて数えます）。"
+    },
+    "bot.products": {
+      "screen": "bot.products",
+      "title": "LARU EC（商品）",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "products",
+          "title": "商品",
+          "items": [
+            {
+              "id": "1",
+              "title": "見本の洗剤",
+              "sub": "¥1,980",
+              "meta": "在庫 12",
+              "open": {
+                "screen": "bot.product",
+                "params": {
+                  "id": "1"
+                }
+              }
+            }
+          ],
+          "empty": "まだ商品はありません。",
+          "add": {
+            "label": "商品を足す",
+            "style": "primary",
+            "open": {
+              "screen": "bot.product.new"
+            }
+          }
+        },
+        {
+          "type": "list",
+          "id": "orders",
+          "title": "発送待ちの注文（入金済み）",
+          "items": [],
+          "empty": "発送待ちの注文はありません。"
+        },
+        {
+          "type": "text",
+          "text": "商品の画像・決済の設定（Stripe）は、Web の「LARU EC（商品）」で行えます。"
+        }
+      ],
+      "actions": [],
+      "sub": "新しく足した順です。"
+    },
+    "bot.product?id=1": {
+      "screen": "bot.product",
+      "title": "見本の洗剤",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "form",
+          "id": "product",
+          "title": "商品",
+          "fields": [
+            {
+              "key": "name",
+              "type": "text",
+              "label": "商品名",
+              "value": "見本の洗剤",
+              "required": true,
+              "max": 100
+            },
+            {
+              "key": "price",
+              "type": "number",
+              "label": "値段（税込・¥）",
+              "value": 1980,
+              "min": 0,
+              "unit": "¥"
+            },
+            {
+              "key": "stock",
+              "type": "number",
+              "label": "在庫",
+              "value": 12,
+              "min": 0,
+              "help": "空にすると「数えない」です。"
+            },
+            {
+              "key": "description",
+              "type": "textarea",
+              "label": "説明（AI がお客様に伝える内容）",
+              "value": "油汚れに強い洗剤です。",
+              "max": 4000
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/products/1"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "label": "商品を消す",
+          "style": "danger",
+          "confirm": {
+            "text": "この商品を消します。AI も、この商品をご案内しなくなります。"
+          },
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/app/bot/products/1"
+        }
+      ]
+    },
+    "bot.push": {
+      "screen": "bot.push",
+      "title": "メッセージ配信",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "stats",
+          "items": [
+            {
+              "label": "LARU アプリのフォロワー",
+              "value": "0",
+              "hint": "人"
+            }
+          ]
+        },
+        {
+          "type": "kv",
+          "title": "送り先",
+          "rows": [
+            {
+              "label": "LINE",
+              "value": "つないでいません",
+              "kind": "badge"
+            }
+          ]
+        },
+        {
+          "type": "note",
+          "tone": "warn",
+          "text": "送ると取り消せません。LINE は、つないでいる公式アカウントの友だち全員に届きます。",
+          "action": {
+            "label": "配信する",
+            "style": "primary",
+            "confirm": {
+              "text": "全員に送ります。送ったあとは取り消せません。よろしいですか。"
+            },
+            "method": "POST",
+            "path": "/api/v1/companies/{cid}/app/bot/push",
+            "input": [
+              {
+                "key": "title",
+                "type": "text",
+                "label": "題（アプリのお知らせ）",
+                "value": "お知らせ",
+                "max": 50
+              },
+              {
+                "key": "message",
+                "type": "textarea",
+                "label": "本文",
+                "value": "",
+                "required": true,
+                "max": 1000
+              },
+              {
+                "key": "to_app",
+                "type": "toggle",
+                "label": "LARU アプリのフォロワーへ",
+                "value": false
+              },
+              {
+                "key": "to_line",
+                "type": "toggle",
+                "label": "LINE の友だちへ",
+                "value": false
+              }
+            ]
+          },
+          "title": "配信する"
+        },
+        {
+          "type": "list",
+          "id": "history",
+          "title": "配信した記録（新しい順・20 件）",
+          "items": [
+            {
+              "id": "1",
+              "title": "年末年始は 12/29〜1/3 お休みです。",
+              "meta": "12/16 03:46"
+            }
+          ],
+          "empty": "まだ配信していません。"
+        }
+      ],
+      "actions": [],
+      "sub": "お店のお知らせを、まとめてお送りします。"
+    },
+    "call.manager": {
+      "screen": "call.manager",
+      "title": "AI マネージャー",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "stats",
+          "items": [
+            {
+              "label": "今日の受付",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "未対応の受付",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "24 時間以上 手付かず",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "至急（今週）",
+              "value": "0",
+              "hint": "件"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "今週（7 日）0 件・次にすること 未完了 0 件（期限切れ 0・要判断 0）・今月の利用 0 件・0 分"
+        },
+        {
+          "type": "text",
+          "title": "次にすること",
+          "text": "・SMS・連携・お知らせの失敗があります。受付を開いて内容をご確認ください。\n・LARU CALL が使えない状態です（契約・ON・停止）。\n・導入前の確認で止めている項目があります（受付番号・受付番号の形式・受付設定（会社名・挨拶））。"
+        },
+        {
+          "type": "list",
+          "id": "today",
+          "title": "今日やること（0 件）",
+          "items": [],
+          "empty": "今日が期限のものはありません。"
+        },
+        {
+          "type": "kv",
+          "title": "取りこぼしの恐れ（0 件）",
+          "rows": [
+            {
+              "label": "確定していない予約の希望",
+              "value": "0 件",
+              "kind": "text"
+            },
+            {
+              "label": "期限切れの折り返し",
+              "value": "0 件",
+              "kind": "text"
+            },
+            {
+              "label": "手付かずの見積",
+              "value": "0 件",
+              "kind": "text"
+            },
+            {
+              "label": "つなげなかった転送",
+              "value": "0 件",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "note",
+          "tone": "warn",
+          "text": "LARU CALL が使えない状態です（契約・ON・停止）\n導入前の確認で止めている項目があります（受付番号・受付番号の形式・受付設定（会社名・挨拶））\n今週の失敗（転送・SMS・連携・お知らせ・終わり方・照会）が 1 件あります",
+          "title": "仕組みの問題"
+        },
+        {
+          "type": "list",
+          "id": "requests",
+          "title": "よくあるご用件（今週）",
+          "items": [],
+          "empty": "まだありません。"
+        },
+        {
+          "type": "list",
+          "id": "unanswered",
+          "title": "答えられなかった質問（今週 0 件）",
+          "items": [],
+          "empty": "ありません。",
+          "add": {
+            "label": "一覧と Q&A への登録",
+            "style": "secondary",
+            "open": {
+              "screen": "call.gaps"
+            }
+          }
+        },
+        {
+          "type": "kv",
+          "title": "失敗（今週）",
+          "rows": [
+            {
+              "label": "転送",
+              "value": "0 件",
+              "kind": "text"
+            },
+            {
+              "label": "SMS",
+              "value": "0 件",
+              "kind": "text"
+            },
+            {
+              "label": "連携",
+              "value": "1 件",
+              "kind": "text"
+            },
+            {
+              "label": "お知らせ",
+              "value": "0 件",
+              "kind": "text"
+            },
+            {
+              "label": "途中で切れた",
+              "value": "0 件",
+              "kind": "text"
+            },
+            {
+              "label": "調べて答える仕組み",
+              "value": "0 件",
+              "kind": "text"
+            }
+          ]
+        }
+      ],
+      "actions": [],
+      "sub": "受付の記録を数えてまとめています（AI の文章の生成は使っていません）。"
+    },
+    "call.gaps": {
+      "screen": "call.gaps",
+      "title": "答えられなかった質問",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "gaps",
+          "title": "多い順・大事な順（直近の受付から）",
+          "items": [],
+          "empty": "答えられなかった質問はありません。"
+        },
+        {
+          "type": "text",
+          "text": "Q&A に足すと、次のお電話から AI がその答えを調べて使います（足すのは会社の管理者の方です）。"
+        }
+      ],
+      "actions": [],
+      "sub": "お客様の言い方のまま出しています。"
+    },
+    "call.stats": {
+      "screen": "call.stats",
+      "title": "数字",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "stats",
+          "title": "2026年12月1日〜2026年12月31日",
+          "items": [
+            {
+              "label": "受付",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "至急",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "未対応",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "対応中",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "完了",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "対象外",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "留守番電話の伝言",
+              "value": "0",
+              "hint": "件"
+            },
+            {
+              "label": "通話の合計",
+              "value": "0",
+              "hint": "分（平均 —）"
+            }
+          ]
+        },
+        {
+          "type": "kv",
+          "rows": [
+            {
+              "label": "着信拒否で断った",
+              "value": "0 回",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "classes",
+          "title": "ご用件の種類",
+          "items": [],
+          "filters": [
+            {
+              "key": "p",
+              "label": "期間",
+              "value": "month",
+              "options": [
+                {
+                  "value": "month",
+                  "label": "今月"
+                },
+                {
+                  "value": "prev",
+                  "label": "先月"
+                },
+                {
+                  "value": "7",
+                  "label": "直近 7 日"
+                },
+                {
+                  "value": "30",
+                  "label": "直近 30 日"
+                }
+              ]
+            }
+          ],
+          "empty": "まだありません。"
+        },
+        {
+          "type": "list",
+          "id": "weekdays",
+          "title": "曜日ごと",
+          "items": [
+            {
+              "id": "0",
+              "title": "月曜",
+              "meta": "0 件"
+            },
+            {
+              "id": "1",
+              "title": "火曜",
+              "meta": "0 件"
+            },
+            {
+              "id": "2",
+              "title": "水曜",
+              "meta": "0 件"
+            },
+            {
+              "id": "3",
+              "title": "木曜",
+              "meta": "0 件"
+            },
+            {
+              "id": "4",
+              "title": "金曜",
+              "meta": "0 件"
+            },
+            {
+              "id": "5",
+              "title": "土曜",
+              "meta": "0 件"
+            },
+            {
+              "id": "6",
+              "title": "日曜",
+              "meta": "0 件"
+            }
+          ],
+          "empty": "まだありません。"
+        },
+        {
+          "type": "list",
+          "id": "hours",
+          "title": "時間ごと",
+          "items": [
+            {
+              "id": "0",
+              "title": "8 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "1",
+              "title": "9 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "2",
+              "title": "10 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "3",
+              "title": "11 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "4",
+              "title": "12 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "5",
+              "title": "13 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "6",
+              "title": "14 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "7",
+              "title": "15 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "8",
+              "title": "16 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "9",
+              "title": "17 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "10",
+              "title": "18 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "11",
+              "title": "19 時台",
+              "meta": "0 件"
+            },
+            {
+              "id": "12",
+              "title": "20 時台",
+              "meta": "0 件"
+            }
+          ],
+          "empty": "まだありません。"
+        },
+        {
+          "type": "text",
+          "text": "対象外＝用件も折り返し先も無い電話・AI がお断りした営業電話など（担当の方の対応が要らないもの）。CSV の書き出しは、Web の「数字」で行えます。"
+        }
+      ],
+      "actions": [],
+      "sub": "日本時間で数えています。"
+    }
+  },
+  "saves": [
+    {
+      "what": "予定を足す（日時は UTC の ISO）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/bot/crm/events",
+        "body": {
+          "values": {
+            "title": "見積もりのご説明",
+            "start": "2027-01-10T01:00:00Z",
+            "end": "2027-01-10T02:00:00Z",
+            "type": "meeting"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "予定を足しました。",
+          "back": true
+        }
+      }
+    },
+    {
+      "what": "予定を直す（始まりだけ・長さはそのまま）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/crm/events/1",
+        "body": {
+          "values": {
+            "start": "2027-01-11T05:00:00Z"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "保存しました。",
+          "screen": {
+            "screen": "bot.crm.event",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "ルールを止める",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/crm/automation/1",
+        "body": {
+          "values": {
+            "is_active": false
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "ルールを止めました。",
+          "screen": {
+            "screen": "bot.crm.rule",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "商品を直す（届いた項目だけ）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/products/1",
+        "body": {
+          "values": {
+            "price": "2,200"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "保存しました。",
+          "screen": {
+            "screen": "bot.product",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "what": "入力がだめ: 予定の終わりが始まりより前",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/crm/events/1",
+        "body": {
+          "values": {
+            "start": "2027-01-10T03:00:00Z",
+            "end": "2027-01-10T02:00:00Z"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "終わりは、始まりより後にしてください。",
+          "fields": {
+            "end": "終わりは、始まりより後にしてください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: 配信の本文なし",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/bot/push",
+        "body": {
+          "values": {
+            "message": "",
+            "to_app": true
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "本文を入れてください。",
+          "fields": {
+            "message": "本文を入れてください。"
+          }
+        }
+      }
+    }
+  ]
+}

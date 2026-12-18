@@ -10,7 +10,7 @@ import { h, icon } from './ui';
 import { renderArticleBody } from './article-view';
 import { closeAllSheets, confirmSheet, openSheet } from './sheet';
 import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type Upload } from './screens-form';
-import { applyDraft, bodyOf, initialValues, isDirty, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
+import { applyDraft, bodyOf, changedBody, initialValues, isDirty, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
 import type { DataResult } from './laru-data';
 
 export type ScreenHost = {
@@ -39,6 +39,8 @@ export type ScreenHost = {
   upload: Upload;
   /** いまの行き先の値（さがす言葉・しぼり込み・月） */
   params: Record<string, string>;
+  /** 直す口（PUT・PATCH）へは、変えた項目だけを送る（larubot：送られなかった項目は変えない）。HP のサーバーへは全部を送る */
+  partial?: boolean;
 };
 
 /*
@@ -115,11 +117,14 @@ function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>)
   const ok = h('button', { type: 'submit', class: `primary${a.style === 'danger' ? ' danger' : ''}`, 'data-testid': 'sheet-submit' }, a.label);
   const form = h('form', { class: 'sheet-form', novalidate: 'true' }, built.el, status,
     h('div', { class: 'sheet-actions' }, ok, h('button', { type: 'button', class: 'secondary', 'data-testid': 'sheet-cancel', onClick: () => s.close() }, 'やめる')));
-  const s = openSheet({ title: a.label, text: a.confirm?.text ?? null, testid: 'input-sheet' }, form);
+  const s = openSheet({ title: a.label, testid: 'input-sheet' }, form);
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const errors = validate(a.input, values);
     if (Object.keys(errors).length) { showErrors(ui, errors).first?.scrollIntoView({ block: 'center' }); return; }
+    // 送る前の確かめ（配信など、送ると取り消せないもの）：入力を書き終えてから聞く。やめたら、入力はそのまま（30 回目）
+    if (a.confirm && !(await confirmSheet({ title: a.confirm.title ?? a.label, text: a.confirm.text, ok: a.confirm.ok ?? a.label, danger: a.style === 'danger' }))) return;
+    if (!host.live()) return s.close();
     ok.setAttribute('disabled', ''); status.hidden = true;
     const r = await host.run(call, { ...call.body, ...extra, values: bodyOf(a.input, values) });
     if (!host.live()) return s.close();
@@ -212,7 +217,10 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
     if (submit.confirm && !(await confirmSheet({ title: submit.confirm.title ?? submit.label, text: submit.confirm.text, ok: submit.confirm.ok ?? submit.label }))) return;
     if (!host.live()) return;
     save.setAttribute('disabled', ''); status.hidden = true;
-    const r = await host.run(submit, { values: bodyOf(b.fields, values) });
+    const partial = host.partial && (submit.method === 'PUT' || submit.method === 'PATCH');
+    const body = partial ? changedBody(b.fields, values) : bodyOf(b.fields, values);
+    if (partial && !Object.keys(body).length) { status.hidden = true; return notify('変えた所はありません。'); }
+    const r = await host.run(submit, { values: body });
     if (!host.live()) return;
     save.removeAttribute('disabled');
     if (r.ok) return after(host, { then: 'reload' }, r, '保存しました。', values);
@@ -301,8 +309,8 @@ function listBlock(b: BlockOf<'list'>, host: ScreenHost): HTMLElement {
           onClick: (ev: Event) => {
             if (o.value === current) return;
             const el = ev.currentTarget as HTMLElement;
-            // 空の値（「すべて」）は、しぼり込みを外す
-            void switchTo(host, { [f.key]: o.value || null }).then((ok) => {
+            // 空の値（「すべて」）も、そのまま送る（値が無いときの既定は、画面によって違う：larubot の案件は「最初の進行中の段」）
+            void switchTo(host, { [f.key]: o.value }).then((ok) => {
               if (!ok) return;
               el.parentElement?.querySelectorAll('[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', x === el ? 'true' : 'false'));
               list.classList.add('dim');
@@ -310,7 +318,7 @@ function listBlock(b: BlockOf<'list'>, host: ScreenHost): HTMLElement {
           } }, o.label, counted && numOf(o.value) !== null ? h('span', { class: 'n', text: String(numOf(o.value)) }) : null)));
     }
     const sel = h('select', { 'aria-label': f.label ?? 'しぼり込み', 'data-testid': 'list-filter' }, ...f.options.map((o) => h('option', { value: o.value, selected: o.value === current || undefined }, o.label)));
-    sel.addEventListener('change', () => { void switchTo(host, { [f.key]: sel.value || null }).then((ok) => { if (ok) list.classList.add('dim'); else sel.value = current; }); });
+    sel.addEventListener('change', () => { void switchTo(host, { [f.key]: sel.value }).then((ok) => { if (ok) list.classList.add('dim'); else sel.value = current; }); });
     return sel;
   });
 

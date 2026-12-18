@@ -297,7 +297,8 @@ test('通信：メニュー・画面（行き先の値と、続き・さがす�
 
   const s = await screens.screen('cmp_a', 'call.qa', { q: 'よる 日曜', before: 'cursor-2', channel: 'call', id: null, 'bad key!': 'x', empty: '' });
   assert.ok(s.ok);
-  assert.equal(calls[1].path, `${BASE}/screens/call.qa?q=%E3%82%88%E3%82%8B+%E6%97%A5%E6%9B%9C&before=cursor-2&channel=call`);
+  // 空の値はそのまま送る（しぼり込みの「すべて」。30 回目のテストも見る）。null・変な名前の鍵は送らない
+  assert.equal(calls[1].path, `${BASE}/screens/call.qa?q=%E3%82%88%E3%82%8B+%E6%97%A5%E6%9B%9C&before=cursor-2&channel=call&empty=`);
   assert.equal((await screens.screen('cmp_a', '../menu')).ok, false, '変な名前の画面は呼ばない');
   assert.equal(calls.length, 2);
 
