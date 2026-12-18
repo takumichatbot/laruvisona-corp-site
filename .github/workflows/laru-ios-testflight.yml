@@ -41,16 +41,51 @@ jobs:
           xcodebuild -version
           node --version
 
-      - name: 鍵がそろっているか（中身は出さない）
+      - name: 鍵を確かめて置く（中身は出さない。この Mac の一時の場所だけ）
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          [ -n "$ASC_KEY_ID" ] || { echo "::error::Secrets の ASC_KEY_ID がありません"; exit 1; }
-          [ -n "$ASC_ISSUER_ID" ] || { echo "::error::Secrets の ASC_ISSUER_ID がありません"; exit 1; }
-          printf '%s' "$ASC_KEY_P8" | grep -q 'BEGIN PRIVATE KEY' || { echo "::error::Secrets の ASC_KEY_P8 が .p8 の中身（BEGIN PRIVATE KEY から）ではありません"; exit 1; }
-          echo "鍵：そろっています"
+          umask 077
+          # スマホから貼ると、前後の空白・改行の形・見えない文字が混ざることがある。形を整えてから使う。
+          # 鍵の中身・ID は出さず、長さや行の数だけを出す（GitHub もログでは隠す）
+          python3 - <<'PY'
+          import base64, os, re, sys
+          def clean(v):
+              return re.sub('[\u200b\u200c\u200d\u2060\ufeff]', '', (v or '')).replace('\u00a0', ' ').strip()
+          kid, iss, raw = clean(os.environ.get('ASC_KEY_ID')), clean(os.environ.get('ASC_ISSUER_ID')), os.environ.get('ASC_KEY_P8') or ''
+          is_kid = lambda v: re.fullmatch(r'[A-Z0-9]{10}', v) is not None
+          is_iss = lambda v: re.fullmatch(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', v) is not None
+          if not is_kid(kid) and is_kid(iss) and is_iss(kid):
+              kid, iss = iss, kid
+              print('ASC_KEY_ID と ASC_ISSUER_ID が入れ替わっていたので、入れ替えて使います')
+          if not is_kid(kid):
+              print(f'::error::ASC_KEY_ID の形が違います（英数字 10 文字のはず・いまは {len(kid)} 文字）'); sys.exit(1)
+          if not is_iss(iss):
+              print(f'::error::ASC_ISSUER_ID の形が違います（ハイフン入りの 36 文字のはず・いまは {len(iss)} 文字）'); sys.exit(1)
+          s = clean(raw).replace('\r', '')
+          lines = s.split('\n')
+          info = f'{len(s)} 文字・{len(lines)} 行・BEGIN の行 {"あり" if "BEGIN" in s else "なし"}・END の行 {"あり" if "END" in s else "なし"}'
+          body = s
+          if 'BEGIN' in s:
+              body = '\n'.join(l for l in lines if 'BEGIN' not in l and 'END' not in l)
+          b64 = re.sub(r'[^A-Za-z0-9+/=]', '', body)
+          try:
+              der = base64.b64decode(b64 + '=' * (-len(b64) % 4), validate=True)
+          except Exception:
+              print(f'::error::ASC_KEY_P8 を鍵として読めません（{info}）'); sys.exit(1)
+          if not 100 <= len(der) <= 250 or der[:1] != b'\x30':
+              print(f'::error::ASC_KEY_P8 が .p8 の鍵の形ではありません（{info}・中身 {len(der)} バイト）'); sys.exit(1)
+          b64 = base64.b64encode(der).decode()
+          pem = '-----BEGIN PRIVATE KEY-----\n' + '\n'.join(b64[i:i + 64] for i in range(0, len(b64), 64)) + '\n-----END PRIVATE KEY-----\n'
+          tmp = os.environ['RUNNER_TEMP']
+          with open(f'{tmp}/AuthKey.p8', 'w') as f: f.write(pem)
+          with open(os.environ['GITHUB_ENV'], 'a') as f: f.write(f'ASC_ID={kid}\nASC_ISS={iss}\n')
+          print(f'鍵：そろっています（{info}）')
+          PY
+          openssl pkey -in "$RUNNER_TEMP/AuthKey.p8" -noout 2>/dev/null || { echo "::error::ASC_KEY_P8 が秘密鍵として読めません"; exit 1; }
+          echo "鍵：秘密鍵として読めます"
 
       - name: 部品（npm ci）
         working-directory: ${{ env.M }}
@@ -103,24 +138,14 @@ jobs:
           grep -q 'release の確認：OK' "$RUNNER_TEMP/sync.log" || { echo "::error::check-release が OK になりません"; exit 1; }
           node -e "const i=require('./dist/build-info.json'); if(i.target!=='release'||i.authMode!=='laru'||i.larubotOrigin!==process.env.LARUBOT_ORIGIN||i.apiOrigin!==process.env.API_ORIGIN){console.error(JSON.stringify(i));process.exit(1)} console.log('build-info：', i.target, i.authMode, i.larubotOrigin, i.apiOrigin, i.gitSha)"
 
-      - name: API キーを置く（この Mac の一時の場所だけ）
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          umask 077
-          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
-
       - name: アーカイブ（Release・実機向け・自動署名）
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           BUILDNO="$(TZ=Asia/Tokyo date +%Y%m%d%H%M)"
           echo "BUILDNO=$BUILDNO" >> "$GITHUB_ENV"
           set -o pipefail
           xcodebuild -project "$M/ios/App/App.xcodeproj" -scheme App -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/LARU.xcarchive" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_ID" -authenticationKeyIssuerID "$ASC_ISS" \
             DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILDNO" archive > "$RUNNER_TEMP/archive.log" 2>&1 \
             || { grep -E 'error:|No Account|No profiles|Signing|requires a development team|certificate' "$RUNNER_TEMP/archive.log" | sort -u | tail -40; tail -60 "$RUNNER_TEMP/archive.log"; exit 1; }
           APPX="$RUNNER_TEMP/LARU.xcarchive/Products/Applications/App.app"
@@ -131,9 +156,6 @@ jobs:
           echo "通知の entitlements：あり"
 
       - name: 書き出して App Store Connect へ上げる（TestFlight）
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PL
           <?xml version="1.0" encoding="UTF-8"?>
@@ -148,7 +170,7 @@ jobs:
           </dict></plist>
           PL
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/LARU.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_ID" -authenticationKeyIssuerID "$ASC_ISS" \
             > "$RUNNER_TEMP/upload.log" 2>&1 \
             || { grep -E 'error|Error|ITMS' "$RUNNER_TEMP/upload.log" | sort -u | tail -40; tail -40 "$RUNNER_TEMP/upload.log"; exit 1; }
           grep -E 'Upload succeeded|Uploaded|EXPORT SUCCEEDED|ITMS' "$RUNNER_TEMP/upload.log" | sort -u | tail -5
