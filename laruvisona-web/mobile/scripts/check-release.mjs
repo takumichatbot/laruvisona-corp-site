@@ -45,6 +45,9 @@ must(bundleIds.length > 0 && bundleIds.every((b) => b === APP_ID), `iOS の bund
 must(/CODE_SIGN_ENTITLEMENTS = App\/App\.entitlements;/.test(rel) && exists('ios/App/App/App.entitlements') && /aps-environment/.test(read('ios/App/App/App.entitlements')), 'iOS の Release に通知の entitlements（aps-environment）がない');
 // iOS：通知の端末トークンを Capacitor へ渡す（AppDelegate。無いと通知をオンにできない。2026-12-18）
 must(/capacitorDidRegisterForRemoteNotifications/.test(read('ios/App/App/AppDelegate.swift')) && /capacitorDidFailToRegisterForRemoteNotifications/.test(read('ios/App/App/AppDelegate.swift')), 'iOS の AppDelegate が、通知の端末トークンを Capacitor へ渡していない');
+// iOS：プライバシーの説明（PrivacyInfo.xcprivacy）。Preferences のプラグインが UserDefaults を使うので、理由 CA92.1 を書く（無いと App Store Connect が受け付けない・2026-12-18）
+must(exists('ios/App/App/PrivacyInfo.xcprivacy') && /NSPrivacyAccessedAPICategoryUserDefaults<\/string>\s*<key>NSPrivacyAccessedAPITypeReasons<\/key>\s*<array>\s*<string>CA92\.1<\/string>/.test(read('ios/App/App/PrivacyInfo.xcprivacy'))
+  && /\/\* PrivacyInfo\.xcprivacy in Resources \*\/,/.test(read('ios/App/App.xcodeproj/project.pbxproj')), 'iOS の PrivacyInfo.xcprivacy が無いか、UserDefaults（CA92.1）を書いていないか、アプリの Resources に入っていない');
 // iOS：パスワードの自動入力（larubot.tokyo の webcredentials。larubot 側の 8 回目の 1-8）
 must(/<string>webcredentials:larubot\.tokyo<\/string>/.test(read('ios/App/App/App.entitlements')), 'iOS の entitlements に webcredentials:larubot.tokyo がない（パスワードの自動入力）');
 // iOS：App Store のアイコンは 1024×1024・透明なし（PNG の色の型 2＝RGB）

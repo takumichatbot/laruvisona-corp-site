@@ -130,6 +130,8 @@ jobs:
           [ "$id" = "$BUNDLE_ID" ] && [ "$bn" = "$BUILDNO" ] || { echo "::error::アーカイブの ID かビルド番号が想定と違います"; exit 1; }
           codesign -d --entitlements - "$APPX" 2>/dev/null | grep -q 'aps-environment' || { echo "::error::アーカイブに通知の entitlements（aps-environment）がありません"; exit 1; }
           echo "通知の entitlements：あり"
+          [ -f "$APPX/PrivacyInfo.xcprivacy" ] && plutil -lint -s "$APPX/PrivacyInfo.xcprivacy" || { echo "::error::アーカイブに PrivacyInfo.xcprivacy が無いか、読めません"; exit 1; }
+          echo "プライバシーの説明（PrivacyInfo.xcprivacy）：あり"
 
       - name: 書き出して App Store Connect へ上げる（TestFlight）
         run: |
