@@ -317,7 +317,9 @@ function listBlock(b: BlockOf<'list'>, host: ScreenHost): HTMLElement {
             });
           } }, o.label, counted && numOf(o.value) !== null ? h('span', { class: 'n', text: String(numOf(o.value)) }) : null)));
     }
-    const sel = h('select', { 'aria-label': f.label ?? 'しぼり込み', 'data-testid': 'list-filter' }, ...f.options.map((o) => h('option', { value: o.value, selected: o.value === current || undefined }, o.label)));
+    // 選ぶ形（7 つ以上）でも、件数が届いていれば名前の横に出す（案件の段：「新規案件（1）」）
+    const sel = h('select', { 'aria-label': f.label ?? 'しぼり込み', 'data-testid': 'list-filter' }, ...f.options.map((o) => h('option', { value: o.value, selected: o.value === current || undefined },
+      counted && numOf(o.value) !== null ? `${o.label}（${numOf(o.value)}）` : o.label)));
     sel.addEventListener('change', () => { void switchTo(host, { [f.key]: sel.value }).then((ok) => { if (ok) list.classList.add('dim'); else sel.value = current; }); });
     return sel;
   });
@@ -635,8 +637,13 @@ function blockEl(b: Block, host: ScreenHost, ctx: Ctx, n: number): HTMLElement |
       return el;
     }
     case 'stats':
-      return titled(b.title, 'stats-block', h('div', { class: `stats${b.items.length > 3 ? ' wrap' : ''}`, 'data-testid': 'screen-stats' }, ...b.items.map((it) => h('div', { class: 'stat' },
-        h('span', { class: 'stat-num', text: it.value }), h('span', { class: 'stat-label', text: it.label }), it.hint ? h('span', { class: 'stat-hint', text: it.hint }) : null))));
+      // 添え書きが「件」「人」「本」のような短い単位なら、数字のすぐ後ろに小さく付ける（「2 件」）。それより長い文は、下に添える
+      return titled(b.title, 'stats-block', h('div', { class: `stats${b.items.length > 3 ? ' wrap' : ''}`, 'data-testid': 'screen-stats' }, ...b.items.map((it) => {
+        const unit = it.hint && /^[^\s\d.,%+-]{1,2}$/.test(it.hint) ? it.hint : null;
+        return h('div', { class: 'stat' },
+          h('span', { class: 'stat-num' }, it.value, unit ? h('span', { class: 'stat-unit', text: unit }) : null),
+          h('span', { class: 'stat-label', text: it.label }), it.hint && !unit ? h('span', { class: 'stat-hint', text: it.hint }) : null);
+      })));
     case 'kv':
       return h('section', { class: 'card', 'data-testid': 'screen-kv' }, b.title ? h('h2', { class: 'card-title', text: b.title }) : null,
         h('dl', { class: 'kv flat' }, ...b.rows.flatMap((r) => {
@@ -719,9 +726,13 @@ export function renderScreen(sc: Screen, host: ScreenHost, message: string | nul
   const out: Node[] = [h('p', { class: 'note info', role: 'status', 'data-testid': 'screen-notice', hidden: !message || undefined, text: message ?? '' })];
   if (sc.sub) out.push(h('p', { class: 'lead', 'data-testid': 'screen-sub', text: sc.sub }));
   if (sc.sample) out.push(h('p', { class: 'sample-line', 'data-testid': 'sample-line' }, h('span', { class: 'tag', 'data-testid': 'sample-tag', text: '見本' }), '見本を表示しています（実在しない名前・番号です）。'));
-  if (sc.actions.length) out.push(h('div', { class: 'screen-actions', 'data-testid': 'screen-actions' }, ...actionRows(sc.actions, host)));
+  // 消す・外すなど取り消せない操作（danger）は、画面のいちばん下に分けて置く（上の押しやすい所に置かない）
+  const main = sc.actions.filter((a) => a.style !== 'danger');
+  const danger = sc.actions.filter((a) => a.style === 'danger');
+  if (main.length) out.push(h('div', { class: 'screen-actions', 'data-testid': 'screen-actions' }, ...actionRows(main, host)));
   sc.blocks.forEach((b, i) => { const el = blockEl(b, host, ctx, i); if (el) out.push(el); });
   if (!sc.blocks.length) out.push(h('p', { class: 'empty-line', text: 'この画面には、まだ何もありません。' }));
+  if (danger.length) out.push(h('div', { class: 'danger-zone screen-actions', 'data-testid': 'screen-actions-danger' }, ...actionRows(danger, host)));
   if (ctx.forms.some((f) => f())) host.dirty(true);     // 持ち越した入力がある
   return out;
 }
