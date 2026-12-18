@@ -378,6 +378,8 @@ export function createAppData({ now = Date.now } = {}) {
           const html = typeof b.html === 'string' ? b.html : '';
           if (!html.replace(/<[^>]*>/g, '').trim()) return [400, { error: 'invalid_request', error_description: '手直しする文を入れてください。', fields: { html: '手直しする文を入れてください。' } }];
           if (sample) return [200, { cid, html, note: '見本の会社なので、AI は使っていません（元の文のままです）。', sample: true }];
+          // 頼みに「段落を分けて」とあれば、段落 2 つで返す（36 回目の 2 章：AI が段落を分けることがある）
+          if (String(b.instruction ?? '').includes('段落を分けて')) return [200, { cid, html: '<p>一つ目の段落です。</p><p>二つ目の段落です。</p>', sample: false }];
           return [200, { cid, html: `<p><strong>AI で直した文：</strong>${html.replace(/<[^>]*>/g, '').slice(0, 200)}</p>`, sample: false }];
         }
         const prompt = typeof b.prompt === 'string' ? b.prompt.trim() : '';
