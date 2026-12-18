@@ -4,15 +4,19 @@
 #   接続先（本番）：LARU アカウント https://larubot.tokyo・HP の API https://laruvisona.jp。
 #   Supabase の URL と anon キーは、本番の Web がブラウザに配っている公開の値を読む（ログには出さない）
 #   審査への提出はしない（TestFlight へ上げるだけ）
+#   上げたあと（12/18 追記）：Ubuntu の安い機械で、App Store Connect の処理（VALID・社内テスト）を待ち、「テストする内容」を入れる
+#   後片付け：この回に作られた開発用の証明書（Created via API）だけを、その回の終わりに取り消す（配布用・前からあるものには触らない）
+#   ios/asc-status に push したとき：組み立てずに、最近のビルドの状態と証明書の数だけを見る
+#   API の道具：.github/scripts/laru-asc.py（鍵の中身・トークンは出さない）
 name: LARU アプリを TestFlight へ（iOS）
 
 on:
   push:
-    branches: ['ios/testflight']
+    branches: ['ios/testflight', 'ios/asc-status']
   workflow_dispatch: {}
 
 concurrency:
-  group: laru-ios-testflight
+  group: laru-ios-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -20,8 +24,11 @@ permissions:
 
 jobs:
   testflight:
+    if: github.ref == 'refs/heads/ios/testflight' || github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 60
+    outputs:
+      buildno: ${{ steps.archive.outputs.buildno }}
     env:
       TEAM: 4W9K8TT64W
       BUNDLE_ID: jp.laruvisona.laru
@@ -46,46 +53,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          umask 077
-          # スマホから貼ると、前後の空白・改行の形・見えない文字が混ざることがある。形を整えてから使う。
-          # 鍵の中身・ID は出さず、長さや行の数だけを出す（GitHub もログでは隠す）
-          python3 - <<'PY'
-          import base64, os, re, sys
-          def clean(v):
-              return re.sub('[\u200b\u200c\u200d\u2060\ufeff]', '', (v or '')).replace('\u00a0', ' ').strip()
-          kid, iss, raw = clean(os.environ.get('ASC_KEY_ID')), clean(os.environ.get('ASC_ISSUER_ID')), os.environ.get('ASC_KEY_P8') or ''
-          is_kid = lambda v: re.fullmatch(r'[A-Z0-9]{10}', v) is not None
-          is_iss = lambda v: re.fullmatch(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', v) is not None
-          if not is_kid(kid) and is_kid(iss) and is_iss(kid):
-              kid, iss = iss, kid
-              print('ASC_KEY_ID と ASC_ISSUER_ID が入れ替わっていたので、入れ替えて使います')
-          if not is_kid(kid):
-              print(f'::error::ASC_KEY_ID の形が違います（英数字 10 文字のはず・いまは {len(kid)} 文字）'); sys.exit(1)
-          if not is_iss(iss):
-              print(f'::error::ASC_ISSUER_ID の形が違います（ハイフン入りの 36 文字のはず・いまは {len(iss)} 文字）'); sys.exit(1)
-          s = clean(raw).replace('\r', '')
-          lines = s.split('\n')
-          info = f'{len(s)} 文字・{len(lines)} 行・BEGIN の行 {"あり" if "BEGIN" in s else "なし"}・END の行 {"あり" if "END" in s else "なし"}'
-          body = s
-          if 'BEGIN' in s:
-              body = '\n'.join(l for l in lines if 'BEGIN' not in l and 'END' not in l)
-          b64 = re.sub(r'[^A-Za-z0-9+/=]', '', body)
-          try:
-              der = base64.b64decode(b64 + '=' * (-len(b64) % 4), validate=True)
-          except Exception:
-              print(f'::error::ASC_KEY_P8 を鍵として読めません（{info}）'); sys.exit(1)
-          if not 100 <= len(der) <= 250 or der[:1] != b'\x30':
-              print(f'::error::ASC_KEY_P8 が .p8 の鍵の形ではありません（{info}・中身 {len(der)} バイト）'); sys.exit(1)
-          b64 = base64.b64encode(der).decode()
-          pem = '-----BEGIN PRIVATE KEY-----\n' + '\n'.join(b64[i:i + 64] for i in range(0, len(b64), 64)) + '\n-----END PRIVATE KEY-----\n'
-          tmp = os.environ['RUNNER_TEMP']
-          with open(f'{tmp}/AuthKey.p8', 'w') as f: f.write(pem)
-          with open(os.environ['GITHUB_ENV'], 'a') as f: f.write(f'ASC_ID={kid}\nASC_ISS={iss}\n')
-          print(f'鍵：そろっています（{info}）')
-          PY
-          openssl pkey -in "$RUNNER_TEMP/AuthKey.p8" -noout 2>/dev/null || { echo "::error::ASC_KEY_P8 が秘密鍵として読めません"; exit 1; }
-          echo "鍵：秘密鍵として読めます"
+        run: python3 .github/scripts/laru-asc.py prepare-key
 
       - name: 部品（npm ci）
         working-directory: ${{ env.M }}
@@ -138,14 +106,19 @@ jobs:
           grep -q 'release の確認：OK' "$RUNNER_TEMP/sync.log" || { echo "::error::check-release が OK になりません"; exit 1; }
           node -e "const i=require('./dist/build-info.json'); if(i.target!=='release'||i.authMode!=='laru'||i.larubotOrigin!==process.env.LARUBOT_ORIGIN||i.apiOrigin!==process.env.API_ORIGIN){console.error(JSON.stringify(i));process.exit(1)} console.log('build-info：', i.target, i.authMode, i.larubotOrigin, i.apiOrigin, i.gitSha)"
 
+      - name: 署名の身元を記録（アーカイブの前）
+        run: python3 .github/scripts/laru-asc.py identities --out "$RUNNER_TEMP/ids-before.json" || echo '[]' > "$RUNNER_TEMP/ids-before.json"
+
       - name: アーカイブ（Release・実機向け・自動署名）
+        id: archive
         run: |
           BUILDNO="$(TZ=Asia/Tokyo date +%Y%m%d%H%M)"
           echo "BUILDNO=$BUILDNO" >> "$GITHUB_ENV"
+          echo "buildno=$BUILDNO" >> "$GITHUB_OUTPUT"
           set -o pipefail
           xcodebuild -project "$M/ios/App/App.xcodeproj" -scheme App -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/LARU.xcarchive" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_ID" -authenticationKeyIssuerID "$ASC_ISS" \
+            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_ID" -authenticationKeyIssuerID "$ASC_ISS" \
             DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILDNO" archive > "$RUNNER_TEMP/archive.log" 2>&1 \
             || { grep -E 'error:|No Account|No profiles|Signing|requires a development team|certificate' "$RUNNER_TEMP/archive.log" | sort -u | tail -40; tail -60 "$RUNNER_TEMP/archive.log"; exit 1; }
           APPX="$RUNNER_TEMP/LARU.xcarchive/Products/Applications/App.app"
@@ -170,11 +143,17 @@ jobs:
           </dict></plist>
           PL
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/LARU.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_ID" -authenticationKeyIssuerID "$ASC_ISS" \
+            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_ID" -authenticationKeyIssuerID "$ASC_ISS" \
             > "$RUNNER_TEMP/upload.log" 2>&1 \
             || { grep -E 'error|Error|ITMS' "$RUNNER_TEMP/upload.log" | sort -u | tail -40; tail -40 "$RUNNER_TEMP/upload.log"; exit 1; }
           grep -E 'Upload succeeded|Uploaded|EXPORT SUCCEEDED|ITMS' "$RUNNER_TEMP/upload.log" | sort -u | tail -5
           echo "TestFlight へ上げました：1.0（$BUILDNO）・$(git rev-parse --short HEAD)"
+
+      - name: 後片付け（この回に作った開発用の証明書を取り消す）
+        if: always() && env.ASC_KEY_PATH != ''
+        run: |
+          python3 .github/scripts/laru-asc.py identities --out "$RUNNER_TEMP/ids-after.json" || exit 0
+          python3 .github/scripts/laru-asc.py certs --revoke "$RUNNER_TEMP/ids-after.json" --before "$RUNNER_TEMP/ids-before.json" || true
 
       - name: 後片付け（鍵を消す）
         if: always()
@@ -191,3 +170,56 @@ jobs:
             ${{ runner.temp }}/sync.log
           if-no-files-found: ignore
           retention-days: 7
+
+  after:
+    needs: testflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 鍵を確かめて置く（中身は出さない）
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 .github/scripts/laru-asc.py prepare-key
+
+      - name: App Store Connect の処理を待つ（最長 40 分）
+        run: python3 .github/scripts/laru-asc.py wait --build "${{ needs.testflight.outputs.buildno }}" --timeout 2400
+
+      - name: 「テストする内容」を入れる
+        run: python3 .github/scripts/laru-asc.py notes --build "${{ needs.testflight.outputs.buildno }}" --file laruvisona-web/mobile/testflight/what-to-test.txt
+
+      - name: 最近のビルドと証明書の数
+        if: always() && env.ASC_KEY_PATH != ''
+        run: |
+          python3 .github/scripts/laru-asc.py builds --limit 5 || true
+          python3 .github/scripts/laru-asc.py certs || true
+
+      - name: 後片付け（鍵を消す）
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+  status:
+    if: github.ref == 'refs/heads/ios/asc-status'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 鍵を確かめて置く（中身は出さない）
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 .github/scripts/laru-asc.py prepare-key
+
+      - name: 最近のビルドと証明書の数（組み立てはしない）
+        run: |
+          python3 .github/scripts/laru-asc.py builds --limit 8
+          python3 .github/scripts/laru-asc.py certs
+
+      - name: 後片付け（鍵を消す）
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
