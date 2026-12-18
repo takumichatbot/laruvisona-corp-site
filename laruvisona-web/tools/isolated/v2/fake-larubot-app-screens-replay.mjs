@@ -1,8 +1,8 @@
 /*
-  偽物の larubot：31・32 回目の返事の例（larubot.tokyo の本物のコードが返した答え。2026-12-18）を、そのまま返す。手元の検証専用。
+  偽物の larubot：31〜33 回目の返事の例（larubot.tokyo の本物のコードが返した答え。2026-12-18）を、そのまま返す。手元の検証専用。
 
   ・/__test/app-screens（POST）に { enabled: true, examples: 'reply32' } を送ると、こちらの例を出す（slow: true で保存を 1.5 秒待たせる）
-  ・メニュー：30 回目のメニューに「31・32 回目の例」のまとまりを足す（例にあって、メニューに無い画面）
+  ・メニュー：30 回目のメニューに「31〜33 回目の例」のまとまりを足す（例にあって、メニューに無い画面）
   ・画面：例の GET …/app/screens/<名前>?<条件> の答え。条件が合わなければ id だけ・名前だけ・最初の例の順に探す。
     例に無い画面は undefined を返す（呼ぶ側が 30 回目の例に回す）
   ・保存：同じ口（method と path）の例の答え。送った値がいちばん合う例を選ぶ（だめな値の例は 400 のまま返す）。無ければ undefined
@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 
 const DIR = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/';
-const FILES = ['larubot-screens-examples-reply31-20261218.json', 'larubot-screens-examples-reply32-20261218.json'];
+const FILES = ['larubot-screens-examples-reply31-20261218.json', 'larubot-screens-examples-reply32-20261218.json', 'larubot-screens-examples-reply33-20261218.json'];
 const MENU = 'larubot-screens-examples-reply30-20261218.json';
 
 export function createAppScreensReplay({ dir = process.env.LARU_SCREENS_REPLAY_DIR || DIR, origin = 'http://127.0.0.1:9810' } = {}) {
@@ -66,7 +66,7 @@ export function createAppScreensReplay({ dir = process.env.LARU_SCREENS_REPLAY_D
     }
     for (const s of menu.services) {
       const items = extra.get(s.service) ?? [];
-      for (let i = 0; i < items.length; i += 30) s.groups.push({ title: `31・32 回目の例${i ? `（${i / 30 + 1}）` : ''}`, items: items.slice(i, i + 30) });
+      for (let i = 0; i < items.length; i += 30) s.groups.push({ title: `31〜33 回目の例${i ? `（${i / 30 + 1}）` : ''}`, items: items.slice(i, i + 30) });
     }
     return { screens, calls, menu };
   }

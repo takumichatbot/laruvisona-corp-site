@@ -116,7 +116,7 @@ export function createAppData({ now = Date.now } = {}) {
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
   // chatOps：会話の担当者向けの操作（larubot の 27 回目の G-2：受け持つ・担当を変える・メモ・完了と再開・AI に戻す・定型文）を出す
-  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false });
+  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   const replies = [];               // 届いた返信（試験で、送られた形を確かめる。GET /__test/app-data/replies）
   let memoSeq = 0;                  // メモの id（見本の会話のメモは s で始まる）
@@ -180,7 +180,8 @@ export function createAppData({ now = Date.now } = {}) {
       assignee: a ? { ...a, me: a.id === '1' } : null, members: MEMBERS,
       // 31 回目の 1-4：メモの id と、直す（書いた本人）・消す（本人か会社の管理者）の印。アプリを使っている本人は「見本 太郎」
       memos: (c.memos ?? []).slice(-20).map((x) => ({ ...x, can_edit: x.by === '見本 太郎', can_delete: x.by === '見本 太郎' || ctxPerm === 'admin' })),
-      can_reply: canReply && flags.reply && status !== 'done' && (!a || a.id === '1') };
+      // 34 回目の 1 章（出荷 364）：操作できるか（LARU OS が動いていない会社＝flags.operateOff は false）と、画像を付けられるか（返信できる web の会話だけ）
+      ...((reply) => ({ can_reply: reply, can_operate: !flags.operateOff, can_send_image: reply && c.channel === 'web' }))(canReply && flags.reply && !flags.operateOff && status !== 'done' && (!a || a.id === '1')) };
   };
   // SEO：状態は published と draft だけ。公開した時刻・公開の予定は持っていない（いつも null）
   const articleRow = (a) => ({ id: a.id, title: a.title, status: a.status, keyword: a.keyword, created_at: ago(a.crtMin ?? a.updMin + 60), updated_at: ago(a.updMin),
@@ -273,6 +274,8 @@ export function createAppData({ now = Date.now } = {}) {
           c.unread = false;
           return [200, { unread: 0 }];
         }
+        // LARU OS が動いていない会社（34 回目の 1 章）：どの操作も 403
+        if (flags.operateOff && action && action !== 'read' && method !== 'GET') return fail(403, 'forbidden', 'この会社では、担当者の対応（LARU OS）をお使いいただけません。');
         // G-2：担当者向けの操作（答えは、操作したあとの会話の中身）
         if (action === 'memo' && memoId && (method === 'PUT' || method === 'DELETE')) {
           if (!flags.chatOps) return [404, { error: 'not_found' }];
