@@ -13,7 +13,7 @@ GitHub Actions（.github/workflows/laru-ios-testflight.yml）の `ios/asc-apply`
 
 1. 最後のビルド：`ios/testflight` に push（GitHub の Mac で組み立て → TestFlight。処理の完了と「テストする内容」まで自動）
 2. 写真：隔離環境で `node store/take-screenshots.mjs` → 目で確かめてコミット
-3. 審査のメモ（`review-notes.txt`）を、larubot の審査用の会社の準備に合わせて直す
+3. 審査のメモ（`review-notes.txt`）を、larubot の審査用の会社の準備に合わせて直す（いまのメモは、larubot の出荷 346〜364 が本番に入った形＝見本の会話と見本の記事を操作できる・写真の返信・メモを直す消す、で書いてある。審査の前に、本番の審査用の会社で同じに動くかを確かめる）
 4. `ios/asc-apply` に push：`apply.json` のとおりに、ビルド（latest）・掲載の文・審査のメモ・写真をそろえる（`ios/asc-status` で先に何が変わるかを見る）
 5. App Store Connect の画面（オーナーのサインインが要る）：版 1.0 のページの「アプリ内課金とサブスクリプション」で、サブスクリプション 21 件と追加の件数 2 件を選ぶ → 「審査用に追加」→「審査へ提出」
 6. 承認されたら、公開のしかたは手動（MANUAL）なので、「このバージョンをリリース」を押す
