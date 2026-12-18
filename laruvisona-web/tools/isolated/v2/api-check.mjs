@@ -264,6 +264,16 @@ await check('知らせ（会社で起きたこと）：端末の会社を控え�
   await api('/api/app-push', { who: P.other, method: 'DELETE', body: { token: t2 } });
 });
 
+// 通知を試す（自分の端末へ 1 通。隔離環境には APNs・FCM の鍵が無いので 503。続けて押すと 429）
+await check('通知を試す：ログインなしは 401・送り手が無いと 503・続けて押すと 429', async () => {
+  eq((await api('/api/app-push/test', { method: 'POST', body: {} })).status, 401, 'ログインなし');
+  const first = await api('/api/app-push/test', { who: P.readonly, method: 'POST', body: {} });
+  eq(first.status, 503, '送り手が無い');
+  eq(first.json.error, '通知の仕組みの準備ができていません。', '断りの文');
+  eq((await api('/api/app-push/test', { who: P.readonly, method: 'POST', body: {} })).status, 429, '続けて押す');
+  eq((await api('/api/app-push/test', { who: P.admin, method: 'POST', raw: 'x', headers: { 'Content-Type': 'application/json' } })).status, 400, '形の違う本文');
+});
+
 // 通知の種類ごとの受け取り（人ごと。90 の 18：laruhp_push_prefs）
 await check('通知の種類ごとの受け取り：読む・止める・知らない種類は 400・人ごと', async () => {
   const first = await api('/api/app-push/prefs', { who: P.readonly });
