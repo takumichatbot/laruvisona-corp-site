@@ -1,5 +1,5 @@
 /*
-  偽物の larubot：31〜33 回目の返事の例（larubot.tokyo の本物のコードが返した答え。2026-12-18）を、そのまま返す。手元の検証専用。
+  偽物の larubot：31〜35 回目の返事の例（larubot.tokyo の本物のコードが返した答え。2026-12-18）を、そのまま返す。手元の検証専用。
 
   ・/__test/app-screens（POST）に { enabled: true, examples: 'reply32' } を送ると、こちらの例を出す（slow: true で保存を 1.5 秒待たせる）
   ・メニュー：30 回目のメニューに「31〜33 回目の例」のまとまりを足す（例にあって、メニューに無い画面）
@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 
 const DIR = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/';
-const FILES = ['larubot-screens-examples-reply31-20261218.json', 'larubot-screens-examples-reply32-20261218.json', 'larubot-screens-examples-reply33-20261218.json'];
+const FILES = ['larubot-screens-examples-reply31-20261218.json', 'larubot-screens-examples-reply32-20261218.json', 'larubot-screens-examples-reply33-20261218.json', 'larubot-screens-examples-reply35-20261219.json'];
 const MENU = 'larubot-screens-examples-reply30-20261218.json';
 
 export function createAppScreensReplay({ dir = process.env.LARU_SCREENS_REPLAY_DIR || DIR, origin = 'http://127.0.0.1:9810' } = {}) {

@@ -119,6 +119,7 @@ export function createAppData({ now = Date.now } = {}) {
   const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   const replies = [];               // 届いた返信（試験で、送られた形を確かめる。GET /__test/app-data/replies）
+  const aiCalls = [];               // 記事の本文の AI に届いた頼み（35 回目の 5 章。GET /__test/app-data/ai）
   let memoSeq = 0;                  // メモの id（見本の会話のメモは s で始まる）
   let ctxPerm = null;               // いまの呼び出しの人の役割（メモを消せるか）
   let flags = FLAGS();
@@ -199,7 +200,8 @@ export function createAppData({ now = Date.now } = {}) {
   }
 
   return {
-    reset() { data = new Map(); flags = FLAGS(); replies.length = 0; },
+    reset() { data = new Map(); flags = FLAGS(); replies.length = 0; aiCalls.length = 0; },
+    aiCalls: () => aiCalls.slice(),
     replies: () => replies.slice(-20),
     setFlags(next) { flags = { ...flags, ...next }; return flags; },
     getFlags() { return flags; },
@@ -208,13 +210,13 @@ export function createAppData({ now = Date.now } = {}) {
      * 答え：[status, json]。この部品の道でなければ null
      */
     handle(method, pathname, query, body, who) {
-      const m = /^\/api\/v1\/companies\/([^/]+)\/(plans|call\/receptions|chat\/conversations|chat\/canned|seo\/articles)(?:\/([^/]+))?(?:\/(handled|messages|publish|read|claim|memo|resolve|release))?(?:\/([^/]+))?$/.exec(pathname);
+      const m = /^\/api\/v1\/companies\/([^/]+)\/(plans|call\/receptions|chat\/conversations|chat\/canned|seo\/articles)(?:\/([^/]+))?(?:\/(handled|messages|publish|read|claim|memo|resolve|release|ai))?(?:\/([^/]+))?$/.exec(pathname);
       if (!m) return null;
       const cid = decodeURIComponent(m[1]);
       const [, , kind, rawId, action, rawMemo] = m;
       const id = rawId ? decodeURIComponent(rawId) : null;
       const memoId = rawMemo ? decodeURIComponent(rawMemo) : null;
-      if (rawMemo && action !== 'memo') return [404, { error: 'not_found' }];
+      if (rawMemo && action !== 'memo' && action !== 'ai') return [404, { error: 'not_found' }];
       const perm = who.permOf(cid);
       if (!perm) return fail(403, 'forbidden', 'この会社のメンバーではありません。');
       ctxPerm = perm;
@@ -366,6 +368,21 @@ export function createAppData({ now = Date.now } = {}) {
         for (const k of ['title', 'description', 'keyword', 'body_html']) if (typeof b[k] === 'string') a[k] = k === 'body_html' ? b[k].replace(/<script[\s\S]*?<\/script>/gi, '') : b[k].trim();
         a.updMin = 0;
         return [200, articleFull(a, perm === 'admin', sample, cid, writer)];
+      }
+      // 35 回目の 5 章：本文の AI（どちらも保存しない）。見本の記事は AI を呼ばない（手直しは元の文のまま・画像は見本の画像）
+      if (action === 'ai' && method === 'POST' && (memoId === 'rewrite' || memoId === 'image')) {
+        if (!writer) return fail(403, 'forbidden', '記事を直す・消すのは、管理者とメンバーの方です。');
+        const b = body && typeof body === 'object' ? body : {};
+        aiCalls.push({ id: a.id, kind: memoId, body: b });
+        if (memoId === 'rewrite') {
+          const html = typeof b.html === 'string' ? b.html : '';
+          if (!html.replace(/<[^>]*>/g, '').trim()) return [400, { error: 'invalid_request', error_description: '手直しする文を入れてください。', fields: { html: '手直しする文を入れてください。' } }];
+          if (sample) return [200, { cid, html, note: '見本の会社なので、AI は使っていません（元の文のままです）。', sample: true }];
+          return [200, { cid, html: `<p><strong>AI で直した文：</strong>${html.replace(/<[^>]*>/g, '').slice(0, 200)}</p>`, sample: false }];
+        }
+        const prompt = typeof b.prompt === 'string' ? b.prompt.trim() : '';
+        if (!prompt) return [400, { error: 'invalid_request', error_description: 'どんな画像かを入れてください。', fields: { prompt: 'どんな画像かを入れてください。' } }];
+        return [200, { cid, url: 'https://example.jp/uploads/seo/ai-image.jpg', alt: prompt.slice(0, 100), sample, ...(sample ? { note: '見本の会社なので、AI は使っていません（見本の画像です）。' } : {}) }];
       }
       if (action === 'publish' && method === 'POST') {
         if (perm !== 'admin' || !flags.publish) return fail(403, 'forbidden', 'この記事は、ここからは公開できません。');

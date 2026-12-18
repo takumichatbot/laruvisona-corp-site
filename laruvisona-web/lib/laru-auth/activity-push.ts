@@ -8,7 +8,7 @@
 // - 鍵（APNs・FCM）が無い OS へは送らない（lib/app-push.ts）
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendAppPushToTokens, type AppPushPayload, type AppPushSender, type PushTokenRow } from '@/lib/app-push';
-import { usersMuting } from '@/lib/app-push-prefs';
+import { isPushKind, usersMuting } from '@/lib/app-push-prefs';
 import { missingTable } from '@/lib/hp-account/company-brand';
 import type { ActivityType, LaruSecurityEvent } from './security-event';
 
@@ -23,6 +23,8 @@ const NOTICE: Record<ActivityType, { title: string; body: string; path: (id: str
   // フォームの受付 1 件（31 回目の 1-3：id＝受付番号 → アプリは bot.crm.form_receipt を開く）。id が無ければチャットのタブ
   form: { title: 'LARUbot', body: 'Web フォームの受付が 1 件あります。', path: (id) => (id ? `/laru/chat/forms/${encodeURIComponent(id)}` : '/laru/chat') },
   article_ready: { title: 'LARU SEO', body: '記事ができました。', path: (id) => `/laru/seo/articles/${id}` },
+  // 見た人の名前・理由・件名は入れない（ロック画面に出るため）。開く先は「あなたのメールが見られた記録」（id は使わない。35 回目の 6 章）
+  mail_viewed: { title: 'あなた宛てのメールが閲覧されました', body: '管理者が監査モードで、あなた宛てのメールを開きました。', path: () => '/laru/account/mail-access' },
 };
 
 export function activityPayload(e: Pick<ActivityEvent, 'type' | 'id' | 'cid'>): AppPushPayload {
@@ -38,7 +40,8 @@ export async function activityTargets(db: SupabaseClient, e: Pick<ActivityEvent,
   const { data, error } = await q.limit(2000);
   if (error) return { error: error.message };
   const pairs = (data ?? []).map((r) => ({ token: String((r as { token_id: unknown }).token_id), user: String((r as { user_id: unknown }).user_id) }));
-  const muting = e.type ? await usersMuting(db, [...new Set(pairs.map((p) => p.user))], e.type) : new Set<string>();
+  // 設定で止められる種類だけ、止めている人を除く（mail_viewed のような安全の知らせは止められない）
+  const muting = e.type && isPushKind(e.type) ? await usersMuting(db, [...new Set(pairs.map((p) => p.user))], e.type) : new Set<string>();
   const ids = [...new Set(pairs.filter((p) => !muting.has(p.user)).map((p) => p.token))];
   if (!ids.length) return [];
   const rows: PushTokenRow[] = [];

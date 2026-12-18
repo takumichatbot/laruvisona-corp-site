@@ -174,3 +174,20 @@ test('会社から外れた知らせ：表がまだ無い DB（90 の 18 の前�
   const broken = { from: () => { const q = { delete() { return q; }, eq() { return q; }, then(res: (v: unknown) => unknown) { return Promise.resolve({ error: { code: '08006', message: 'connection failure' } }).then(res); } }; return q; } } as never;
   assert.deepEqual(await forgetPushCompany(broken, { cid: 'cmp_a' }), { error: 'connection failure' });
 });
+
+test('あなた宛てのメールが見られた（mail_viewed・service account。larubot の 35 回目の 6 章）：本人だけへ。文に名前・理由・件名は入れない。設定では止められない', async () => {
+  const { verify, set } = setup();
+  const e = await verify(set({ cid: 'cmp_a', service: 'account', type: 'mail_viewed', id: '42', audience: [A] }));
+  assert.equal(e.kind, 'activity');
+  if (e.kind !== 'activity') return;
+  assert.deepEqual([e.service, e.type, e.audience], ['account', 'mail_viewed', [A]]);
+  const p = activityPayload(e);
+  assert.deepEqual(p, { title: 'あなた宛てのメールが閲覧されました', body: '管理者が監査モードで、あなた宛てのメールを開きました。', url: '/laru/account/mail-access?cid=cmp_a' });
+  // 違うサービスの組み合わせは、知らない知らせ（控えるだけ）
+  const odd = await verify(set({ cid: 'cmp_a', service: 'chat', type: 'mail_viewed', id: '42', audience: [A] }));
+  assert.equal(odd.kind, 'unknown');
+  // 種類の設定で何を止めていても、本人の端末へ出す
+  const { db } = world([{ user_id: A, muted: ['reception', 'booking', 'needs_human', 'form', 'article_ready'] }]);
+  const to = await activityTargets(db, { cid: 'cmp_a', audience: [A], type: 'mail_viewed' });
+  assert.deepEqual(Array.isArray(to) && to.map((r) => r.id), ['t1']);
+});

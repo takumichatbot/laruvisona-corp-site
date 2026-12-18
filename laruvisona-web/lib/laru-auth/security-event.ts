@@ -26,6 +26,8 @@ export const ACTIVITY_TYPES = {
   needs_human: 'chat',
   form: 'chat',
   article_ready: 'seo',
+  // あなた宛てのメールが、管理者の監査モードで見られた（35 回目の 6 章）。audience は見られた本人だけ。安全の知らせなので、設定では止められない
+  mail_viewed: 'account',
 } as const;
 export type ActivityType = keyof typeof ACTIVITY_TYPES;
 export type ActivityService = (typeof ACTIVITY_TYPES)[ActivityType];
