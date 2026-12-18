@@ -14,6 +14,7 @@
 */
 import fs from 'node:fs';
 import { createAppScreens23 } from './fake-larubot-app-screens23.mjs';
+import { createAppScreens30 } from './fake-larubot-app-screens30.mjs';
 
 const DEFAULT_EXAMPLES = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/laru-screens-examples-hp-20261217.json';
 
@@ -22,6 +23,7 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
   try { raw = fs.readFileSync(examplesPath, 'utf8'); } catch { raw = null; }
   let flags = { enabled: false, failSave: null, examples: 'hp', nested: false };
   const real = createAppScreens23();
+  const r30 = createAppScreens30();   // 30 回目の例（CRM・配信・電話の振り返り）。examples: 'reply30'
   let state = new Map();          // cid → { forms, qa, members, enabled, bookings, uploads }
   let seq = 200;
 
@@ -122,6 +124,10 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
       if (method !== 'GET' && ctx.permOf(cid) === 'readonly') return [403, { error: 'forbidden', error_description: '閲覧のみの方は、変更できません。' }];
       return real.handle(method, cid, rest, query, body, flags);
     }
+    if (flags.examples === 'reply30') {
+      if (method !== 'GET' && ctx.permOf(cid) === 'readonly') return [403, { error: 'forbidden', error_description: '閲覧のみの方は、変更できません。' }];
+      return r30.handle(method, cid, rest, query, body);
+    }
     const ex = examples(cid);
     const st = stateOf(cid);
     const values = body && typeof body.values === 'object' && body.values ? body.values : {};
@@ -204,11 +210,13 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
     getFlags: () => ({ ...flags }),
     setFlags(next) {
       flags = { enabled: next.enabled === true, failSave: ['invalid', 'forbidden'].includes(next.failSave) ? next.failSave : null,
-        examples: ['reply23', 'reply24'].includes(next.examples) && real.ready() ? next.examples : 'hp', nested: next.nested === true };
-      if (next.reset === true) { state = new Map(); real.reset(); }
+        examples: (['reply23', 'reply24'].includes(next.examples) && real.ready()) || (next.examples === 'reply30' && r30.ready()) ? next.examples : 'hp', nested: next.nested === true };
+      if (next.reset === true) { state = new Map(); real.reset(); r30.reset(); }
       real.use24(flags.examples === 'reply24');   // 作り直したあとに切り替える（reset は 23 回目の形に戻すため）
       return { ...flags, loaded: !!raw };
     },
-    reset() { flags = { enabled: false, failSave: null, examples: 'hp', nested: false }; state = new Map(); real.reset(); seq = 200; },
+    reset() { flags = { enabled: false, failSave: null, examples: 'hp', nested: false }; state = new Map(); real.reset(); r30.reset(); seq = 200; },
+    /** 30 回目の例で届いた呼び出し（アプリが送った本文の確かめ用） */
+    log30: () => r30.log(),
   };
 }
