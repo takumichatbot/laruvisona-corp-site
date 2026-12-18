@@ -62,13 +62,13 @@ export type ChatMemo = { id: string | null; text: string; by: string | null; at:
 export type ConversationDetail = Conversation & {
   messages: ChatMessage[]; canReply: boolean; sample: boolean;
   /**
-   * 返信に画像を付けられる会話か：ホームページのチャット（ウィジェット・channel が web）の会話だけ（larubot の 31 回目の 1-2。
-   * LINE などの会話は 400 で何も送らない）。付けるときは uploads で預けた file_id を送る
+   * 返信に画像を付けられる会話か：larubot の印 can_send_image（34 回目の 1 章・出荷 364）。印が届かない間は、
+   * ホームページのチャット（channel が web）の会話だけ（31 回目の 1-2。LINE などの会話は 400 で何も送らない）。付けるときは uploads で預けた file_id を送る
    */
   canSendImage: boolean;
   /**
-   * 担当者向けの操作（受け持つ・担当を変える・メモ・完了と再開・AI に戻す）が使える会話か。status が届いた会話だけ true
-   * （届かない会話＝古い形・LARU OS が動いていない会社では、操作のボタンを出さない）
+   * 担当者向けの操作（受け持つ・担当を変える・メモ・完了と再開・AI に戻す）が使える会話か：larubot の印 can_operate（34 回目の 1 章・出荷 364。
+   * 審査用の会社の見本の会話も true）。印が届かない間は、status が届いた会話だけ true（古い形・LARU OS が動いていない会社では、操作のボタンを出さない）
    */
   ops: boolean; status: ChatStatus | null; statusLabel: string | null;
   assignee: (ChatPerson & { me: boolean }) | null; members: ChatPerson[]; memos: ChatMemo[];
@@ -198,8 +198,9 @@ export function parseConversationDetail(v: unknown): ConversationDetail | null {
   const aid = a ? str(a.id, ID_MAX) : null;
   const person = (x: unknown): ChatPerson[] => { const p = obj(x); const id = p ? str(p.id, ID_MAX) : null; const name = p ? str(p.name, 60) : null; return id && name ? [{ id, name }] : []; };
   return {
-    ...base, messages, canReply: o.can_reply === true, sample: o.sample === true, canSendImage: base.channel === 'web',
-    ops: status !== null, status, statusLabel: str(o.status_label, 30),
+    ...base, messages, canReply: o.can_reply === true, sample: o.sample === true,
+    canSendImage: typeof o.can_send_image === 'boolean' ? o.can_send_image : base.channel === 'web',
+    ops: typeof o.can_operate === 'boolean' ? o.can_operate : status !== null, status, statusLabel: str(o.status_label, 30),
     assignee: a && aid ? { id: aid, name: str(a.name, 60) ?? '', me: a.me === true } : null,
     members: (Array.isArray(o.members) ? o.members : []).flatMap(person).slice(0, 200),
     memos: (Array.isArray(o.memos) ? o.memos : []).flatMap((m) => {

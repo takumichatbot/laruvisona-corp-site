@@ -1723,7 +1723,11 @@ async function articleScreen(id: string, back: Back, o: { changed?: boolean; mes
   if (!live(t)) return;
   if (!r.ok) return detailFail(r, frame, again);
   // 書き直す（larubot の 32 回目の 4-4）：メニューに「書き直す」がある会社（出荷 353 から）だけ。画面は larubot の seo.rewrite.item
-  const canRewrite = menuGroups(menu, 'seo').some((g) => g.items.some((x) => x.screen === 'seo.rewrite' && !x.locked));
+  const seoMenu = (screen: string) => menuGroups(menu, 'seo').some((g) => g.items.some((x) => x.screen === screen && !x.locked));
+  const canRewrite = seoMenu('seo.rewrite');
+  // 記事の道具（33 回目の 11-2・11-3）：説明文の案・内部リンク・WordPress へ送る。同じ出荷（363）でメニューに入る「改善の記録」がある会社だけ。
+  // 見るだけの方は、larubot の画面が見るだけの形で返す。見本の記事（審査用の会社）には出さない（larubot の画面が見本の記事を受けるかは未確認）
+  const hasTools = seoMenu('seo.improvements');
   const render = (d: ArticleDetail, message = '') => {
     const status = h('p', { class: 'note info', role: 'status', 'data-testid': 'article-note', text: message, hidden: !message || undefined });
     const fail = (res: DataFail, btn: HTMLButtonElement) => {
@@ -1750,6 +1754,8 @@ async function articleScreen(id: string, back: Back, o: { changed?: boolean; mes
       }) }, '記事を直す') : null;
     const rewriteButton = d.canEdit && canRewrite ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-rewrite',
       onClick: () => void enter(t, (b) => laruScreen('seo', 'seo.rewrite.item', { id: d.id }, (c = false) => b(c)), () => void articleScreen(id, back, { changed: true })) }, 'AI で書き直す') : null;
+    const toolsButton = hasTools && !d.sample ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-tools',
+      onClick: () => void enter(t, (b) => laruScreen('seo', 'seo.article.tools', { id: d.id }, (c = false) => b(c)), () => void articleScreen(id, back, { changed: true })) }, '記事の道具') : null;
     // 消す：戻せない。確かめてから
     const deleteButton = d.canDelete ? h('button', { type: 'button', class: 'link danger', 'data-testid': 'article-delete',
       onClick: async (ev: Event) => {
@@ -1769,10 +1775,11 @@ async function articleScreen(id: string, back: Back, o: { changed?: boolean; mes
         h('p', { class: 'detail-meta', text: [d.keyword ? `キーワード：${d.keyword}` : '', articleWhen(d)].filter(Boolean).join('・') })),
       status,
       d.description ? h('p', { class: 'lead', 'data-testid': 'article-description', text: d.description }) : null,
-      d.url || publishButton || editButton || rewriteButton ? h('div', { class: 'detail-actions' },
+      d.url || publishButton || editButton || rewriteButton || toolsButton ? h('div', { class: 'detail-actions' },
         publishButton,
         editButton,
         rewriteButton,
+        toolsButton,
         d.url ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-open', onClick: () => void openPage(d.url!) }, '公開ページを開く') : null) : null,
       d.bodyHtml ? h('section', { class: 'card', 'aria-label': '本文' }, renderArticleBody(d.bodyHtml)) : h('p', { class: 'empty-line', text: '本文は、まだありません。' }),
       deleteButton ? h('div', { class: 'danger-zone' }, deleteButton) : null);
