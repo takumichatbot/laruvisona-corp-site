@@ -60,6 +60,8 @@ export type ChatPerson = { id: string; name: string };
 export type ChatMemo = { text: string; by: string | null; at: string | null };
 export type ConversationDetail = Conversation & {
   messages: ChatMessage[]; canReply: boolean; sample: boolean;
+  /** 返信に画像を付けられる会話か（larubot が can_send_image: true を付けた会話だけ。010 の 4 章）。付けるときは uploads で預けた file_id を送る */
+  canSendImage: boolean;
   /**
    * 担当者向けの操作（受け持つ・担当を変える・メモ・完了と再開・AI に戻す）が使える会話か。status が届いた会話だけ true
    * （届かない会話＝古い形・LARU OS が動いていない会社では、操作のボタンを出さない）
@@ -183,14 +185,16 @@ export function parseConversationDetail(v: unknown): ConversationDetail | null {
   const messages = (Array.isArray(o.messages) ? o.messages : []).flatMap((m) => {
     const x = obj(m);
     const text = x ? str(x.text, 4000) : null;
-    return x && text ? [{ who: SPEAKER[String(x.who ?? '').toLowerCase()] ?? 'visitor', text, at: iso(x.at), by: str(x.by, 60), image: httpsUrl(x.image) }] : [];
+    const image = x ? httpsUrl(x.image) : null;
+    // 画像だけの発言（文が空）も残す
+    return x && (text || image) ? [{ who: SPEAKER[String(x.who ?? '').toLowerCase()] ?? 'visitor', text: text ?? '', at: iso(x.at), by: str(x.by, 60), image }] : [];
   }).slice(-500);
   const status = typeof o.status === 'string' && (CHAT_STATUS as readonly string[]).includes(o.status) ? o.status as ChatStatus : null;
   const a = obj(o.assignee);
   const aid = a ? str(a.id, ID_MAX) : null;
   const person = (x: unknown): ChatPerson[] => { const p = obj(x); const id = p ? str(p.id, ID_MAX) : null; const name = p ? str(p.name, 60) : null; return id && name ? [{ id, name }] : []; };
   return {
-    ...base, messages, canReply: o.can_reply === true, sample: o.sample === true,
+    ...base, messages, canReply: o.can_reply === true, sample: o.sample === true, canSendImage: o.can_send_image === true,
     ops: status !== null, status, statusLabel: str(o.status_label, 30),
     assignee: a && aid ? { id: aid, name: str(a.name, 60) ?? '', me: a.me === true } : null,
     members: (Array.isArray(o.members) ? o.members : []).flatMap(person).slice(0, 200),
@@ -310,9 +314,11 @@ export function createLaruData(request: LaruRequest) {
      * clientId：返信ごとの印（英数字 64 字まで）。送り直しても、お客さまに二重に届かない（larubot は同じ印を 1 回だけ送る。24 回目の 6-2）。
      * ほかの人が担当中なら 409（conflict）
      */
-    reply(cid: string, id: string, text: string, clientId?: string) {
+    reply(cid: string, id: string, text: string, clientId?: string, imageFileId?: string | null) {
       const json: Record<string, unknown> = { text };
       if (clientId && /^[A-Za-z0-9]{1,64}$/.test(clientId)) json.client_id = clientId;
+      // 画像（larubot の uploads で預けた file_id）。can_send_image の会話だけで使う
+      if (imageFileId) json.image_file_id = imageFileId.slice(0, ID_MAX);
       return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/messages`, json, parseConversationDetail, 'gone');
     },
     /**

@@ -853,9 +853,14 @@ function talk(lines: Array<{ side: 'them' | 'us'; who: string; text: string; at?
   for (const l of lines) {
     if (l.who !== last) box.append(h('span', { class: `talk-who ${l.side}`, text: l.at ? `${l.who}・${hm(l.at)}` : l.who }));
     last = l.who;
-    box.append(h('p', { class: `talk-line ${l.side}`, text: l.text }));
+    if (l.text) box.append(h('p', { class: `talk-line ${l.side}`, text: l.text }));
     // 画像：larubot に預かっている画像だけ（https・1 時間だけ有効な URL。開くたびに読み直す・端末には残さない）
-    if (l.image) box.append(h('img', { class: `talk-image ${l.side}`, src: l.image, alt: '送られた画像', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }));
+    if (l.image) {
+      const img = h('img', { class: `talk-image ${l.side}`, src: l.image, alt: '送られた画像', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+      // 読めない（URL の期限が切れた・電波が弱い）ときは、壊れた絵の代わりに文を出す。開き直すと新しい URL で読み直す
+      img.addEventListener('error', () => img.replaceWith(h('p', { class: `talk-image-fail ${l.side}`, 'data-testid': 'talk-image-fail', text: '画像を読み込めませんでした（この画面を開き直すと、読み直します）' })), { once: true });
+      box.append(img);
+    }
   }
   return box;
 }
@@ -1400,6 +1405,10 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
   let canned: CannedReply[] | 'denied' | 'none' | null = null;
   // 書きかけの返信（操作のあとに画面を出し直しても、消さない）
   let draft = '';
+  // 返信に付ける画像（larubot に預けた file_id と、この端末だけの見た目）。送ったら外す
+  let photo: { fileId: string; preview: string } | null = null;
+  let photoBusy = false;
+  const dropPhoto = () => { if (photo) URL.revokeObjectURL(photo.preview); photo = null; };
 
   /** 操作（受け持つ・担当を変える・メモ・完了・再開・AI に戻す）。答えの会話で出し直す。重なった（409）ら読み直して文を出す */
   const operate = async (btn: HTMLButtonElement | null, run: () => Promise<DataResult<ConversationDetail>>, done: string): Promise<string | null> => {
@@ -1512,16 +1521,46 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
       const cannedBtn = d.ops && !d.sample && canned !== 'denied'
         ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'chat-canned' }, '定型文') as HTMLButtonElement : null;
       cannedBtn?.addEventListener('click', () => { error.hidden = true; void pickCanned(input, cannedBtn, error); });
+      // 画像：larubot が「この会話は画像を付けられる」と答えた会話だけ（見本の会話には出さない）
+      if (!d.canSendImage || d.sample) dropPhoto();
+      const photoBox = h('div', { class: 'reply-photo', 'data-testid': 'chat-image-preview', hidden: !photo });
+      const paintPhoto = () => {
+        photoBox.replaceChildren(...(photo ? [h('img', { src: photo.preview, alt: '付ける画像' }),
+          h('button', { type: 'button', class: 'link danger', 'data-testid': 'chat-image-clear', onClick: () => { dropPhoto(); paintPhoto(); } }, '外す')] : []));
+        photoBox.hidden = !photo;
+      };
+      paintPhoto();
+      const imageBtn = d.canSendImage && !d.sample
+        ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'chat-image', 'aria-label': '画像を付ける' }, '画像') as HTMLButtonElement : null;
+      imageBtn?.addEventListener('click', () => void (async () => {
+        if (photoBusy) return;
+        error.hidden = true;
+        const file = await pickReplyPhoto();
+        if (!file || !live(t)) return;
+        photoBusy = true; imageBtn.setAttribute('disabled', ''); send.setAttribute('disabled', '');
+        imageBtn.textContent = '預けています…';
+        const up = await uploadToLarubot(cid, file);
+        photoBusy = false;
+        if (!live(t)) return;
+        imageBtn.removeAttribute('disabled'); send.removeAttribute('disabled'); imageBtn.textContent = '画像';
+        if (!up.ok) { error.textContent = up.message; error.hidden = false; return; }
+        dropPhoto();
+        photo = { fileId: up.fileId, preview: URL.createObjectURL(file) };
+        paintPhoto();
+      })());
+      const tools = [cannedBtn, imageBtn].filter((x): x is HTMLButtonElement => !!x);
       reply = h('form', { class: 'reply', 'data-testid': 'chat-reply',
         onSubmit: async (ev: Event) => {
           ev.preventDefault();
           const text = input.value.trim();
-          if (!text) return;
+          const image = photo?.fileId ?? null;
+          if ((!text && !image) || photoBusy) return;
           send.setAttribute('disabled', ''); error.hidden = true;
-          if (!pending || pending.text !== text) pending = { text, clientId: newClientId() };
-          const res = await laruData.reply(cid, d.id, text, pending.clientId);
+          const key = `${text}\u0000${image ?? ''}`;
+          if (!pending || pending.text !== key) pending = { text: key, clientId: newClientId() };
+          const res = await laruData.reply(cid, d.id, text, pending.clientId, image);
           if (!live(t)) return;
-          if (res.ok) { pending = null; draft = ''; changed = true; return render(res.value, true); }
+          if (res.ok) { pending = null; draft = ''; dropPhoto(); changed = true; return render(res.value, true); }
           if (res.relogin) return loginScreen(SESSION_OVER);
           if (res.conflict) {
             // ほかの人が担当中（送っていない）：文を出して、会話を読み直す（返信の欄は、larubot が「できる」と答えたときだけ出る）
@@ -1532,7 +1571,7 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
           }
           send.removeAttribute('disabled');
           error.textContent = res.message; error.hidden = false;
-        } }, input, error, cannedBtn ? h('div', { class: 'reply-actions' }, cannedBtn, send) : send);
+        } }, input, photoBox, error, tools.length ? h('div', { class: `reply-actions${tools.length > 1 ? ' two' : ''}` }, ...tools, send) : send);
     }
     const waitingNote = !d.canReply && d.status !== 'done' && (d.open || d.status === 'staff' || d.status === 'customer')
       ? note(d.assignee && !d.assignee.me ? `${d.assignee.name} さんが担当しています。返信は担当の方が行います（「担当を変える」で替われます）。`
@@ -2200,6 +2239,22 @@ function choosePhotoFile(): Promise<File | null> {
     document.body.append(input);
     input.click();
   });
+}
+/** チャットの返信に付ける画像を選ぶ（HP の写真と同じ選び方。長い辺 2000px に縮める）。やめたら null */
+async function pickReplyPhoto(): Promise<File | null> {
+  let blob: Blob;
+  if (Capacitor.getPlatform() === 'android') {
+    let picked;
+    try { picked = await Camera.getPhoto({ source: CameraSource.Photos, resultType: CameraResultType.Uri, quality: 85, width: 2000, correctOrientation: true }); } catch { return null; }
+    if (!picked.webPath) return null;
+    try { blob = await (await fetch(picked.webPath)).blob(); } catch { flash('写真を読み込めませんでした（クラウドにだけある写真の場合は、端末に保存してから選んでください）。'); return null; }
+  } else {
+    const file = await choosePhotoFile();
+    if (!file) return null;
+    blob = await shrinkPhoto(file);
+  }
+  const ext = /png/.test(blob.type) ? 'png' : /webp/.test(blob.type) ? 'webp' : 'jpg';
+  return new File([blob], `reply-photo.${ext}`, { type: blob.type || 'image/jpeg' });
 }
 /** 長い辺 2000px・JPEG 85% に縮める（@capacitor/camera の width:2000・quality:85 と同じ）。読めない形式はそのまま送る（サーバーが変換する） */
 async function shrinkPhoto(file: File): Promise<Blob> {

@@ -125,6 +125,23 @@ test('チャット：会話の中身と返信（返信は can_reply の会話だ
   assert.equal(parseConversationDetail({ ...conv, can_reply: 'yes' })?.canReply, false, 'true のときだけ');
 });
 
+test('チャット：返信に画像を付ける（can_send_image の会話だけ・uploads の file_id を image_file_id で送る）・画像だけの発言も残す', async () => {
+  const conv = { id: 'c_2', at: '2026-12-18T05:10:00Z', channel: 'web', open: true, can_reply: true, can_send_image: true,
+    messages: [{ who: 'visitor', text: '', image: 'https://larubot.tokyo/files/y.png' }, { who: 'visitor', text: '' }, { who: 'staff', text: '写真です。', image: 'https://larubot.tokyo/files/z.png' }] };
+  const d = parseConversationDetail(conv);
+  assert.equal(d?.canSendImage, true);
+  assert.deepEqual(d?.messages.map((m) => [m.who, m.text, m.image]), [['visitor', '', 'https://larubot.tokyo/files/y.png'], ['staff', '写真です。', 'https://larubot.tokyo/files/z.png']], '画像だけの発言は残し、文も画像も無い発言は捨てる');
+  assert.equal(parseConversationDetail({ ...conv, can_send_image: 'true' })?.canSendImage, false, 'true のときだけ');
+  assert.equal(parseConversationDetail({ ...conv, can_send_image: undefined })?.canSendImage, false, '印の無い会話（古い形）は出さない');
+  const { data, calls } = setup(() => ok(conv));
+  await data.reply('c', 'c_2', '現場の写真です。', 'abc123', 'file_42');
+  assert.deepEqual(calls[0], { method: 'POST', path: '/api/v1/companies/c/chat/conversations/c_2/messages', json: { text: '現場の写真です。', client_id: 'abc123', image_file_id: 'file_42' } });
+  await data.reply('c', 'c_2', '', 'abc124', 'file_43');
+  assert.deepEqual(calls[1].json, { text: '', client_id: 'abc124', image_file_id: 'file_43' }, '画像だけ（文は空）');
+  await data.reply('c', 'c_2', '文だけ', 'abc125', null);
+  assert.deepEqual(calls[2].json, { text: '文だけ', client_id: 'abc125' }, '画像が無ければ image_file_id を送らない');
+});
+
 test('チャット：会話を開いたら既読にする（POST …/read。答えは {"unread": 0}）。口がまだ無い会社では、止めずに「無い」と分かる', async () => {
   const seen = setup(() => ok({ unread: 0 }));
   const r = await seen.data.markRead('c', 'c 1');
