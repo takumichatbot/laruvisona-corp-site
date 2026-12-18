@@ -106,6 +106,19 @@ function after(host: ScreenHost, a: Pick<Action, 'then'>, r: Extract<RunResult, 
   host.reload(undefined, message, keep);
 }
 
+/**
+ * 時間のかかる実行（競合の分析・WordPress の確かめ・名刺の読み取り・AI の下書き。larubot の 32 回目の 1-6）：
+ * 押したボタンを止めて（二度押しさせない）、1 秒たっても終わらなければ「処理しています…」にする。返すのは、元に戻す関数
+ */
+function busyButton(btn: HTMLElement | null | undefined): () => void {
+  if (!btn) return () => undefined;
+  const label = btn.textContent;
+  btn.setAttribute('disabled', '');
+  btn.setAttribute('aria-busy', 'true');
+  const timer = setTimeout(() => { btn.textContent = '処理しています…'; }, 1000);
+  return () => { clearTimeout(timer); btn.textContent = label; btn.removeAttribute('disabled'); btn.removeAttribute('aria-busy'); };
+}
+
 /** 押したときに聞く項目があるもの：小さな画面で聞いて、そのまま送る（だめな所は、その場で出す） */
 function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>): void {
   if (!a.call) return;
@@ -125,10 +138,11 @@ function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>)
     // 送る前の確かめ（配信など、送ると取り消せないもの）：入力を書き終えてから聞く。やめたら、入力はそのまま（30 回目）
     if (a.confirm && !(await confirmSheet({ title: a.confirm.title ?? a.label, text: a.confirm.text, ok: a.confirm.ok ?? a.label, danger: a.style === 'danger' }))) return;
     if (!host.live()) return s.close();
-    ok.setAttribute('disabled', ''); status.hidden = true;
+    status.hidden = true;
+    const idle = busyButton(ok);
     const r = await host.run(call, { ...call.body, ...extra, values: bodyOf(a.input, values) });
     if (!host.live()) return s.close();
-    ok.removeAttribute('disabled');
+    idle();
     if (r.ok) { s.close(); return after(host, a, r, 'できました。'); }
     if (r.relogin) { s.close(); return host.relogin(); }
     const rest = r.fields ? showErrors(ui, r.fields).rest : [];
@@ -141,10 +155,10 @@ async function press(a: Action, host: ScreenHost, extra: Record<string, unknown>
   if (a.confirm && !(await confirmSheet({ title: a.confirm.title ?? a.label, text: a.confirm.text, ok: a.confirm.ok ?? a.label, danger: a.style === 'danger' }))) return;
   if (!host.live()) return;
   if (!a.call) { if (a.open) host.open(a.open); return; }
-  busy?.setAttribute('disabled', '');
+  const idle = busyButton(busy);
   const r = await host.run(a.call, { ...a.call.body, ...extra });
   if (!host.live()) return;
-  busy?.removeAttribute('disabled');
+  idle();
   if (r.ok) return after(host, a, r, 'できました。');
   if (r.relogin) return host.relogin();
   notify(r.message || 'できませんでした。', 'warn');
@@ -216,13 +230,14 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
     // 送る前の確かめ（一斉に送る、など。入力の確かめを通ってから聞く）
     if (submit.confirm && !(await confirmSheet({ title: submit.confirm.title ?? submit.label, text: submit.confirm.text, ok: submit.confirm.ok ?? submit.label }))) return;
     if (!host.live()) return;
-    save.setAttribute('disabled', ''); status.hidden = true;
+    status.hidden = true;
     const partial = host.partial && (submit.method === 'PUT' || submit.method === 'PATCH');
     const body = partial ? changedBody(b.fields, values) : bodyOf(b.fields, values);
-    if (partial && !Object.keys(body).length) { status.hidden = true; return notify('変えた所はありません。'); }
+    if (partial && !Object.keys(body).length) return notify('変えた所はありません。');
+    const idle = busyButton(save);
     const r = await host.run(submit, { values: body });
     if (!host.live()) return;
-    save.removeAttribute('disabled');
+    idle();
     if (r.ok) return after(host, { then: 'reload' }, r, '保存しました。', values);
     if (r.relogin) return host.relogin();
     const shown = r.fields ? showErrors(ui, r.fields) : { first: null, rest: [] as string[] };
@@ -644,14 +659,18 @@ function blockEl(b: Block, host: ScreenHost, ctx: Ctx, n: number): HTMLElement |
         b.action ? actionButton(b.action, host) : null);
       return el;
     }
-    case 'stats':
+    case 'stats': {
       // 添え書きが「件」「人」「本」のような短い単位なら、数字のすぐ後ろに小さく付ける（「2 件」）。それより長い文は、下に添える
-      return titled(b.title, 'stats-block', h('div', { class: `stats${b.items.length > 3 ? ' wrap' : ''}`, 'data-testid': 'screen-stats' }, ...b.items.map((it) => {
-        const unit = it.hint && /^[^\s\d.,%+-]{1,2}$/.test(it.hint) ? it.hint : null;
+      const unitOf = (it: { hint: string | null }) => (it.hint && /^[^\s\d.,%+-]{1,2}$/.test(it.hint) ? it.hint : null);
+      const box = h('div', { class: `stats${b.items.length > 3 ? ' wrap' : ''}`, 'data-testid': 'screen-stats' }, ...b.items.map((it) => {
+        const unit = unitOf(it);
         return h('div', { class: 'stat' },
           h('span', { class: 'stat-num' }, it.value, unit ? h('span', { class: 'stat-unit', text: unit }) : null),
           h('span', { class: 'stat-label', text: it.label }), it.hint && !unit ? h('span', { class: 'stat-hint', text: it.hint }) : null);
-      })));
+      }));
+      fitStats(box);
+      return titled(b.title, 'stats-block', box);
+    }
     case 'kv':
       return h('section', { class: 'card', 'data-testid': 'screen-kv' }, b.title ? h('h2', { class: 'card-title', text: b.title }) : null,
         h('dl', { class: 'kv flat' }, ...b.rows.flatMap((r) => {
@@ -746,6 +765,34 @@ export function renderScreen(sc: Screen, host: ScreenHost, message: string | nul
 }
 
 /* ── メニュー（サービスごとの画面の一覧） ── */
+/**
+ * 数の欄：金額のような長い数字も、それぞれの枠に 1 行で収まる大きさにする（同じまとまりは同じ大きさ・26px から 13px まで）。
+ * 画面に出たあと（次の描画の前）に、実際の字の幅と枠の幅を測って決める
+ */
+function fitStats(box: HTMLElement, tries = 3): void {
+  if (typeof requestAnimationFrame !== 'function') return;
+  requestAnimationFrame(() => {
+    if (!box.isConnected) { if (tries > 0) fitStats(box, tries - 1); return; }
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return;
+    let size = 26;
+    for (const n of box.querySelectorAll<HTMLElement>('.stat-num')) {
+      const room = n.clientWidth;
+      const text = [...n.childNodes].filter((c) => c.nodeType === Node.TEXT_NODE).map((c) => c.textContent ?? '').join('');
+      if (!room || !text) continue;
+      const cs = getComputedStyle(n);
+      ctx.font = `${cs.fontWeight} 26px ${cs.fontFamily}`;
+      const w = ctx.measureText(text).width;
+      const unit = n.querySelector<HTMLElement>('.stat-unit');
+      const uw = unit ? unit.getBoundingClientRect().width + 3 : 0;
+      if (w > 0) size = Math.min(size, Math.floor((26 * (room - uw - 1)) / w));
+    }
+    size = Math.max(13, size);
+    if (size < 26) box.style.setProperty('--stat-size', `${size}px`);
+    else box.style.removeProperty('--stat-size');
+  });
+}
+
 export function renderMenu(groups: Menu['services'][number]['groups'], open: (item: MenuItem) => void): Node[] {
   return groups.map((g) => h('section', { class: 'section menu-group', 'data-testid': 'menu-group' },
     g.title ? h('h2', { class: 'section-title', text: g.title }) : null,

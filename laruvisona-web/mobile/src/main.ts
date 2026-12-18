@@ -31,9 +31,9 @@ import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types
 import { supabase, currentAccount, currentCompanyNow, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall, usesLaru } from './auth';
 import { laruAuth } from './laru-auth';
 import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
-import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
+import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type ChatMemo, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
 import { renderArticleBody } from './article-view';
-import { createLaruScreens, hpScope, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
+import { createLaruScreens, hpScope, setFileOrigins, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
 import { leaveScreens, renderMenu, renderScreen, type Drafts, type ScreenHost } from './screens-view';
 import type { Upload } from './screens-form';
 import { closeTopSheet, confirmSheet, openSheet } from './sheet';
@@ -444,9 +444,9 @@ async function laruNotice(r: Extract<AppRoute, { kind: 'tab' | 'laru' | 'laruScr
     }
   }
   if (r.kind === 'tab') return go(r.tab);
-  const tab: TabId = r.kind === 'laruScreen' ? 'call' : r.target === 'call.reception' ? 'call' : r.target === 'chat.conversation' ? 'chat' : 'seo';
+  const tab: TabId = r.kind === 'laruScreen' ? (r.screen === 'bot.crm.form_receipt' ? 'chat' : 'call') : r.target === 'call.reception' ? 'call' : r.target === 'chat.conversation' ? 'chat' : 'seo';
   const back: Back = () => void go(tab);
-  if (r.kind === 'laruScreen') return laruScreen('call', r.screen, {}, back, { title: '予約表' });
+  if (r.kind === 'laruScreen') return laruScreen(tab === 'chat' ? 'chat' : 'call', r.screen, r.params, back, { title: r.screen === 'call.bookings' ? '予約表' : r.screen === 'call.booking' ? '予約' : 'フォームの受付' });
   if (r.target === 'call.reception') return receptionScreen(r.id, back);
   if (r.target === 'chat.conversation') return conversationScreen(r.id, back);
   return articleScreen(r.id, back);
@@ -853,7 +853,8 @@ function talk(lines: Array<{ side: 'them' | 'us'; who: string; text: string; at?
   for (const l of lines) {
     if (l.who !== last) box.append(h('span', { class: `talk-who ${l.side}`, text: l.at ? `${l.who}・${hm(l.at)}` : l.who }));
     last = l.who;
-    if (l.text) box.append(h('p', { class: `talk-line ${l.side}`, text: l.text }));
+    // 画像がある発言は、画像だけを出す（文は「[担当者が画像を送信しました]」などの控え。31 回目の 1-2）
+    if (l.text && !l.image) box.append(h('p', { class: `talk-line ${l.side}`, text: l.text }));
     // 画像：larubot に預かっている画像だけ（https・1 時間だけ有効な URL。開くたびに読み直す・端末には残さない）
     if (l.image) {
       const img = h('img', { class: `talk-image ${l.side}`, src: l.image, alt: '送られた画像', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
@@ -994,8 +995,11 @@ function openMenuItem(t: Ticket, svc: ScreenSvc, item: MenuItem, reloadList: () 
   enter(t, (back) => laruScreen(svc, item.screen, {}, back, { title: item.title }), reloadList);
 }
 
-/** larubot に画像・ファイルを預ける（入力の項目の image・file）。答えの file_id を、保存のときに送る */
-async function uploadToLarubot(cid: string, file: File): Promise<{ ok: true; fileId: string; url: string | null } | { ok: false; message: string }> {
+/**
+ * larubot に画像・ファイルを預ける（入力の項目の image・file・files）。答えの file_id を、保存のときに送る。
+ * kind: 'file'：資料（PDF・Word・Excel・CSV など。メールの添付・CSV の取り込み。32 回目の 1-1）。無ければ画像だけ
+ */
+async function uploadToLarubot(cid: string, file: File, kind?: 'file'): Promise<{ ok: true; fileId: string; url: string | null } | { ok: false; message: string }> {
   if (file.size > 8 * 1024 * 1024) return { ok: false, message: '8MB までのファイルを選んでください。' };
   let data = '';
   try {
@@ -1005,7 +1009,7 @@ async function uploadToLarubot(cid: string, file: File): Promise<{ ok: true; fil
     data = btoa(bin);
   } catch { return { ok: false, message: 'ファイルを読めませんでした。もう一度お試しください。' }; }
   try {
-    const r = await laruAuth.request('POST', `/api/v1/companies/${encodeURIComponent(cid)}/app/uploads`, { file: { name: file.name.slice(0, 120), type: file.type || 'application/octet-stream', data } });
+    const r = await laruAuth.request('POST', `/api/v1/companies/${encodeURIComponent(cid)}/app/uploads`, { file: { name: file.name.slice(0, 120), type: file.type || 'application/octet-stream', data, ...(kind ? { kind } : {}) } });
     const id = typeof r.data?.file_id === 'string' ? r.data.file_id : null;
     if ((r.status === 200 || r.status === 201) && id) return { ok: true, fileId: id, url: typeof r.data?.url === 'string' && r.data.url.startsWith('https://') ? r.data.url : null };
     const desc = typeof r.data?.error_description === 'string' ? r.data.error_description.trim().slice(0, 200) : '';
@@ -1033,7 +1037,7 @@ const uploadToHp: Upload = async (file) => {
 function screenSource(svc: ScreenSvc): { scope: Scope; client: typeof laruScreens; upload: Upload } | null {
   if (svc === 'hp') return { scope: HP_SCOPE, client: hpScreens, upload: uploadToHp };
   const cid = laruAuth.companyNow();
-  return cid ? { scope: cid, client: laruScreens, upload: (file) => uploadToLarubot(cid, file) } : null;
+  return cid ? { scope: cid, client: laruScreens, upload: (file, kind) => uploadToLarubot(cid, file, kind) } : null;
 }
 
 /**
@@ -1060,6 +1064,7 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
   if (!live(t)) return;
   if (!r.ok) return failed(r);
   if (svc === 'hp' && name === 'hp.home') hpSite = params.site ?? hpSite;
+  const loadedAt = Date.now();                   // ファイルの URL（1 時間）が切れていないかを見るため
   const host: ScreenHost = {
     params,
     partial: svc !== 'hp',
@@ -1081,6 +1086,8 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
     // 同じ画面への行き先（カレンダーの日・サイトの切り替え・作ったものの編集へ）は、その場で読み直す。別の画面へは、重ねて開く
     open: (ref, m) => {
       if (ref.kind === 'screen' && ref.screen === name) return void (async () => { if ((await confirmLeave('switch')) && live(t)) host.reload(ref.params, m); })();
+      // ファイルの URL は 1 時間で切れる（larubot の 32 回目の 1-3）。50 分より古い画面なら、読み直して新しい URL にしてから押してもらう
+      if (ref.kind === 'file' && Date.now() - loadedAt > 50 * 60_000) return host.reload(undefined, 'リンクの期限が近いので、画面を読み直しました。もう一度押してください。');
       if (m) toast(m);
       openRef(t, svc, ref, () => reload(true));
     },
@@ -1094,8 +1101,12 @@ function openRef(t: Ticket, svc: ScreenSvc, ref: Ref, reloadSelf: () => unknown)
   if (ref.kind === 'tel') { location.href = `tel:${ref.number}`; return; }
   if (ref.kind === 'plans') return void leaveTo(() => plansScreen(ref.service));
   if (ref.kind === 'web') return void openInApp(ref.path, () => void reloadSelf());
+  // LINE の公式の URL（larubot の記述）：アプリの外で開く（LINE のアプリが入っていれば LINE が開く）
+  if (ref.kind === 'url' && ref.external) return openExternal(ref.url);
   // 外のページ（公開したサイトなど。HP の記述だけ）：アプリの中のブラウザで開く。閉じたら読み直す
   if (ref.kind === 'url') return void openPage(ref.url, () => void reloadSelf());
+  // ファイル（見積書の PDF・名刺の画像・CSV・プラグイン）：アプリの中のブラウザで見せる（プレビューと共有。札のヘッダーは付けない・URL に署名が入っている）
+  if (ref.kind === 'file') return void openPage(ref.url);
   // HP：プレビューは、いまの画面の上に重ねる（画面は替えない）
   if (ref.kind === 'native' && ref.target === 'hp.preview') return void previewSaved(ref.id);
   void (async () => {
@@ -1222,12 +1233,14 @@ function receptionPill(r: Reception): HTMLElement {
   return h('span', { class: 'pill-solid', text: r.callback ? '折り返し' : r.statusLabel || '未対応' });
 }
 
-async function callScreen(o: { state?: ListState; quiet?: boolean } = {}) {
-  const state: ListState = o.state === 'open' ? 'open' : 'all';
+/** 受付のしぼり込み：open＝だれも手を付けていない（Web の未対応と同じ）・taken＝対応中（larubot の 31 回目の 1-1） */
+type CallState = 'all' | 'open' | 'taken';
+async function callScreen(o: { state?: CallState; quiet?: boolean } = {}) {
+  const state: CallState = o.state === 'open' || o.state === 'taken' ? o.state : 'all';
   const quiet = o.quiet === true;
   const t = begin();
   site = null;
-  const reload = (q: boolean, next: ListState = state) => callScreen({ state: next, quiet: q });
+  const reload = (q: boolean, next: CallState = state) => callScreen({ state: next, quiet: q });
   const got = await openService('call', t, quiet, () => reload(false), (cid) => laruData.receptions(cid, { state }));
   if (!got) return;
   const { cid, services, menu, list, before } = got;
@@ -1236,6 +1249,7 @@ async function callScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   const row = (r: Reception) => receptionItem(r, t, () => reload(false));
   const rows = h('ul', { class: 'items', 'data-testid': 'receptions' }, ...list.items.map((r) => h('li', {}, row(r))));
   const whole = state === 'all' && !list.next;   // 一覧が全部そろっているときだけ、数えて補う
+  const taken = list.counts.taken !== undefined;  // 対応中を数える larubot（31 回目）だけ、しぼり込みに「対応中」を出す
   page({ title: 'LARU CALL', eyebrow: '電話', tab: 'call', refresh: () => reload(true), keep: quiet,
     pill: before ? tag('ご契約前', 'muted') : hasMenu ? menuPill('call') : h('button', { type: 'button', class: 'pill-button', 'data-testid': 'call-setup-top', onClick: () => void openCallSetup(cid) }, '設定') },
     before ? beforeNote('call') : null,
@@ -1244,9 +1258,11 @@ async function callScreen(o: { state?: ListState; quiet?: boolean } = {}) {
     list.sample ? sampleLine() : null,
     statRow(
       ['今日の受付', shown(list.counts.today ?? (whole ? list.items.filter((x) => sameDay(x.at)).length : undefined))],
-      ['未対応', shown(list.counts.open ?? (whole ? list.items.filter((x) => !x.handled).length : undefined))]),
-    filterBar('受付のしぼり込み', [['all', 'すべて'], ['open', '未対応']], state, (v) => { rows.classList.add('dim'); void reload(true, v as ListState); }),
-    list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'receptions-empty', text: state === 'open' ? '未対応の受付はありません。' : '受付はまだありません。お電話があると、ここに並びます。' }),
+      ['未対応', shown(list.counts.open ?? (whole ? list.items.filter((x) => !x.handled).length : undefined))],
+      ...(taken ? [['対応中', shown(list.counts.taken)] as [string, string]] : [])),
+    filterBar('受付のしぼり込み', taken ? [['all', 'すべて'], ['open', '未対応'], ['taken', '対応中']] : [['all', 'すべて'], ['open', '未対応']], state,
+      (v) => { rows.classList.add('dim'); void reload(true, v as CallState); }),
+    list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'receptions-empty', text: state === 'open' ? '未対応の受付はありません。' : state === 'taken' ? '対応中の受付はありません。' : '受付はまだありません。お電話があると、ここに並びます。' }),
     moreRow(t, rows, list.next, (cursor) => laruData.receptions(cid, { state, before: cursor }), row),
     serviceFooter('call', cid, services, before, menu));
 }
@@ -1428,7 +1444,8 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
   };
 
   const opsCard = (d: ConversationDetail): HTMLElement | null => {
-    if (!d.ops || d.sample || perm === 'readonly') return null;
+    // 見本の会話（審査用の会社）でも出す：larubot は見本の印に書くだけで、だれにも届かない（31 回目の 1-4・6 章）
+    if (!d.ops || perm === 'readonly') return null;
     const msg = h('p', { class: 'note warn', role: 'alert', 'data-testid': 'chat-ops-error', hidden: true });
     const fail = (m: string | null) => { if (m) { msg.textContent = m; msg.hidden = false; } };
     const btn = (label: string, testid: string, onClick: (b: HTMLButtonElement) => void, cls = 'secondary') => {
@@ -1476,11 +1493,47 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
       h('div', { class: 'action-wrap' }, ...buttons), msg);
   };
 
-  const memosBlock = (d: ConversationDetail): HTMLElement | null => (d.memos.length
-    ? h('section', { class: 'section', 'data-testid': 'chat-memos' }, h('h2', { class: 'section-title', text: '社内メモ（お客様には見えません）' }),
-      h('ul', { class: 'list memo-list' }, ...d.memos.map((m) => h('li', { class: 'memo' }, h('p', { class: 'memo-text', text: m.text }),
-        h('p', { class: 'memo-meta', text: [m.by, m.at ? when(m.at) : null].filter(Boolean).join('・') })))))
-    : null);
+  /** メモを直す：書いた本人だけ（can_edit）。答えの会話で出し直す */
+  const editMemo = (m: ChatMemo) => {
+    if (!m.id) return;
+    const memoId = m.id;
+    const area = h('textarea', { rows: 4, maxlength: '4000', 'aria-label': '社内メモ', 'data-testid': 'chat-memo-edit-text' }) as HTMLTextAreaElement;
+    area.value = m.text;
+    const err = h('p', { class: 'note warn', role: 'alert', hidden: true });
+    const ok = h('button', { type: 'submit', class: 'primary', 'data-testid': 'chat-memo-edit-save' }, '直す') as HTMLButtonElement;
+    const form = h('form', { class: 'sheet-form', novalidate: 'true' }, area, err,
+      h('div', { class: 'sheet-actions' }, ok, h('button', { type: 'button', class: 'secondary', onClick: () => s.close() }, 'やめる')));
+    const s = openSheet({ title: 'メモを直す', text: 'お客様には見えません。', testid: 'chat-memo-edit-sheet' }, form);
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const text = area.value.trim();
+      if (!text) { err.textContent = 'メモを入れてください。'; err.hidden = false; return; }
+      void operate(ok, () => laruData.memoEdit(cid, id, memoId, text), 'メモを直しました。').then((msg) => { if (msg) { err.textContent = msg; err.hidden = false; } else s.close(); });
+    });
+    setTimeout(() => area.focus(), 50);
+  };
+  /** メモを消す：書いた本人か会社の管理者（can_delete）。確かめてから */
+  const deleteMemo = async (m: ChatMemo, btn: HTMLButtonElement, fail: (msg: string | null) => void) => {
+    if (!m.id) return;
+    const memoId = m.id;
+    if (!(await confirmSheet({ title: 'メモを消す', text: 'このメモを消します。元には戻せません。', ok: '消す', danger: true })) || !live(t)) return;
+    fail(await operate(btn, () => laruData.memoDelete(cid, id, memoId), 'メモを消しました。'));
+  };
+  const memosBlock = (d: ConversationDetail): HTMLElement | null => {
+    if (!d.memos.length) return null;
+    const msg = h('p', { class: 'note warn', role: 'alert', 'data-testid': 'chat-memo-error', hidden: true });
+    const fail = (m: string | null) => { if (m) { msg.textContent = m; msg.hidden = false; } };
+    const canTouch = perm !== 'readonly';
+    return h('section', { class: 'section', 'data-testid': 'chat-memos' }, h('h2', { class: 'section-title', text: '社内メモ（お客様には見えません）' }), msg,
+      h('ul', { class: 'list memo-list' }, ...d.memos.map((m) => {
+        const edit = canTouch && m.canEdit ? h('button', { type: 'button', class: 'link', 'data-testid': 'chat-memo-edit', onClick: () => { msg.hidden = true; editMemo(m); } }, '直す') : null;
+        const del = canTouch && m.canDelete ? h('button', { type: 'button', class: 'link danger', 'data-testid': 'chat-memo-delete' }, '消す') as HTMLButtonElement : null;
+        del?.addEventListener('click', () => { msg.hidden = true; void deleteMemo(m, del, fail); });
+        return h('li', { class: 'memo', 'data-memo-id': m.id ?? '' }, h('p', { class: 'memo-text', text: m.text }),
+          h('div', { class: 'memo-foot' }, h('p', { class: 'memo-meta', text: [m.by, m.at ? when(m.at) : null].filter(Boolean).join('・') }),
+            edit || del ? h('div', { class: 'memo-tools' }, edit, del) : null));
+      })));
+  };
 
   /** 定型文を選んで、返信の欄に入れる（書きかけがあれば、続けて入れる） */
   const pickCanned = async (input: HTMLTextAreaElement, btn: HTMLButtonElement, err: HTMLElement) => {
@@ -1517,12 +1570,12 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
       input.addEventListener('input', () => { draft = input.value; });
       const error = h('p', { class: 'note warn', role: 'alert', 'data-testid': 'chat-reply-error', hidden: true });
       const send = h('button', { type: 'submit', class: 'primary', 'data-testid': 'chat-reply-send' }, '送信');
-      // 定型文：LARU OS の会話（ops）で、見本でない会話だけ（使えないプランなら、押したときに文で伝える）
-      const cannedBtn = d.ops && !d.sample && canned !== 'denied'
+      // 定型文：LARU OS の会話（ops）だけ（使えないプランなら、押したときに文で伝える。審査用の会社は見本の 2 つが返る）
+      const cannedBtn = d.ops && canned !== 'denied'
         ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'chat-canned' }, '定型文') as HTMLButtonElement : null;
       cannedBtn?.addEventListener('click', () => { error.hidden = true; void pickCanned(input, cannedBtn, error); });
-      // 画像：larubot が「この会話は画像を付けられる」と答えた会話だけ（見本の会話には出さない）
-      if (!d.canSendImage || d.sample) dropPhoto();
+      // 画像：ホームページのチャット（ウィジェット）の会話だけ（LINE などには送れない。31 回目の 1-2。見本の会話は、見本の印に書くだけ）
+      if (!d.canSendImage) dropPhoto();
       const photoBox = h('div', { class: 'reply-photo', 'data-testid': 'chat-image-preview', hidden: !photo });
       const paintPhoto = () => {
         photoBox.replaceChildren(...(photo ? [h('img', { src: photo.preview, alt: '付ける画像' }),
@@ -1530,7 +1583,7 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
         photoBox.hidden = !photo;
       };
       paintPhoto();
-      const imageBtn = d.canSendImage && !d.sample
+      const imageBtn = d.canSendImage
         ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'chat-image', 'aria-label': '画像を付ける' }, '画像') as HTMLButtonElement : null;
       imageBtn?.addEventListener('click', () => void (async () => {
         if (photoBusy) return;
@@ -1568,6 +1621,13 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
             const again2 = await laruData.conversation(cid, d.id);
             if (!live(t)) return;
             if (again2.ok) return render(again2.value, false, res.message);
+          }
+          if (image) {
+            // 画像を用意できなかった（503）：文だけ先に届いていることがある。会話を読み直して、届いた所を見せる（入力と画像は残す・31 回目の 1-2）
+            changed = true;
+            const again3 = await laruData.conversation(cid, d.id);
+            if (!live(t)) return;
+            if (again3.ok) return render(again3.value, false, res.message);
           }
           send.removeAttribute('disabled');
           error.textContent = res.message; error.hidden = false;
@@ -1659,9 +1719,11 @@ async function articleScreen(id: string, back: Back, o: { changed?: boolean; mes
   frame(note('読み込んでいます…'));
   const cid = laruAuth.companyNow();
   if (!cid) return detailFail(NO_COMPANY, frame, again);
-  const r = await laruData.article(cid, id);
+  const [r, menu] = await Promise.all([laruData.article(cid, id), companyMenu()]);
   if (!live(t)) return;
   if (!r.ok) return detailFail(r, frame, again);
+  // 書き直す（larubot の 32 回目の 4-4）：メニューに「書き直す」がある会社（出荷 353 から）だけ。画面は larubot の seo.rewrite.item
+  const canRewrite = menuGroups(menu, 'seo').some((g) => g.items.some((x) => x.screen === 'seo.rewrite' && !x.locked));
   const render = (d: ArticleDetail, message = '') => {
     const status = h('p', { class: 'note info', role: 'status', 'data-testid': 'article-note', text: message, hidden: !message || undefined });
     const fail = (res: DataFail, btn: HTMLButtonElement) => {
@@ -1686,6 +1748,8 @@ async function articleScreen(id: string, back: Back, o: { changed?: boolean; mes
         if (saved) { changed = true; void articleScreen(id, back, { changed: true, message: '記事を直しました。' }); }
         else render(d);
       }) }, '記事を直す') : null;
+    const rewriteButton = d.canEdit && canRewrite ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-rewrite',
+      onClick: () => void enter(t, (b) => laruScreen('seo', 'seo.rewrite.item', { id: d.id }, (c = false) => b(c)), () => void articleScreen(id, back, { changed: true })) }, 'AI で書き直す') : null;
     // 消す：戻せない。確かめてから
     const deleteButton = d.canDelete ? h('button', { type: 'button', class: 'link danger', 'data-testid': 'article-delete',
       onClick: async (ev: Event) => {
@@ -1705,9 +1769,10 @@ async function articleScreen(id: string, back: Back, o: { changed?: boolean; mes
         h('p', { class: 'detail-meta', text: [d.keyword ? `キーワード：${d.keyword}` : '', articleWhen(d)].filter(Boolean).join('・') })),
       status,
       d.description ? h('p', { class: 'lead', 'data-testid': 'article-description', text: d.description }) : null,
-      d.url || publishButton || editButton ? h('div', { class: 'detail-actions' },
+      d.url || publishButton || editButton || rewriteButton ? h('div', { class: 'detail-actions' },
         publishButton,
         editButton,
+        rewriteButton,
         d.url ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-open', onClick: () => void openPage(d.url!) }, '公開ページを開く') : null) : null,
       d.bodyHtml ? h('section', { class: 'card', 'aria-label': '本文' }, renderArticleBody(d.bodyHtml)) : h('p', { class: 'empty-line', text: '本文は、まだありません。' }),
       deleteButton ? h('div', { class: 'danger-zone' }, deleteButton) : null);
@@ -2554,6 +2619,14 @@ const PAY_NOTE = {
   apple: '購入は、確定した時点で Apple ID に請求されます。サブスクリプションは 1 か月ごとに自動で更新されます。今の期間が終わる 24 時間前までに自動更新をオフにしない限り、終わる前の 24 時間以内に次の 1 か月分が請求されます。購入のあとは「サブスクリプションの管理」（App Store のアカウントの設定）から、いつでも管理・解約できます。解約しても、今の期間の終わりまでは使えます。',
   google: '購入は、確定した時点で Google アカウントに請求されます。サブスクリプションは 1 か月ごとに自動で更新され、解約しない限り毎月請求されます。購入のあとは「サブスクリプションの管理」（Google Play の定期購入）から、いつでも管理・解約できます。解約しても、今の期間の終わりまでは使えます。',
 };
+/**
+ * アプリの外で開く（LINE の公式の URL だけ）。端末では、WebView の外への移動を Capacitor が OS に渡す
+ * （電話の tel: と同じ。LINE のアプリが入っていれば LINE が開き、無ければ Safari・Chrome で開く）
+ */
+function openExternal(url: string) {
+  if (Capacitor.isNativePlatform()) { location.href = url; return; }
+  window.open(url, '_blank', 'noopener');
+}
 /** アプリの中のブラウザで開く。then：閉じたあとにすること（設定を変えたあとの読み直しなど。端末のアプリだけ） */
 let afterPage: (() => void) | null = null;
 async function openPage(url: string, then?: () => void) {
@@ -2945,6 +3018,7 @@ function pullToRefresh() {
 
 /* ── 起動・通知・戻る操作 ── */
 async function start() {
+  setFileOrigins([CONFIG.larubotBase]);       // ファイルを開く URL は、larubot のオリジンのものだけ（32 回目の 1-3）
   // 通知から開かれた場合の行き先（許可した形だけ）
   const initial = new URLSearchParams(location.search).get('open');
   if (initial) pending = routeFromUrl(initial);

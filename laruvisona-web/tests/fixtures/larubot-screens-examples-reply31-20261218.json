@@ -1,0 +1,3421 @@
+{
+  "_about": "larubot.tokyo の本物のコード（31 回目の形・出荷 346〜349）が返した答えです（架空の会社・検査用の DB・LINE と Zoom へは行かない作り物）。{cid} は会社の ID に読み替えてください。秘密の値は、どの答えにも入りません。",
+  "screens": {
+    "bot.integrations": {
+      "screen": "bot.integrations",
+      "title": "外部連携",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "list",
+          "id": "integrations",
+          "title": "会社で共有",
+          "items": [
+            {
+              "id": "line",
+              "title": "LINE 公式アカウント",
+              "sub": "まだ、つないでいません",
+              "badge": {
+                "text": "まだ",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "bot.integration",
+                "params": {
+                  "id": "line"
+                }
+              }
+            },
+            {
+              "id": "slack",
+              "title": "Slack",
+              "sub": "まだ、つないでいません",
+              "badge": {
+                "text": "まだ",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "bot.integration",
+                "params": {
+                  "id": "slack"
+                }
+              }
+            },
+            {
+              "id": "hubspot",
+              "title": "HubSpot",
+              "sub": "つないでいます",
+              "badge": {
+                "text": "オン",
+                "tone": "soft"
+              },
+              "open": {
+                "screen": "bot.integration",
+                "params": {
+                  "id": "hubspot"
+                }
+              }
+            },
+            {
+              "id": "google_search_console",
+              "title": "Google Search Console",
+              "sub": "LARU SEO の「公開先と検索データ」からつなぎます",
+              "badge": {
+                "text": "まだ",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "seo.setup"
+              }
+            },
+            {
+              "id": "zoom",
+              "title": "Zoom（予約ごとの会議）",
+              "sub": "つないでいません・予約の設定の「オンラインの予約」から",
+              "badge": {
+                "text": "まだ",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "call.booking_settings"
+              }
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "integrations_mine",
+          "title": "あなたの分",
+          "items": [
+            {
+              "id": "google_calendar",
+              "title": "Google カレンダー",
+              "sub": "スマホのブラウザで、ログインしてつなぎます",
+              "badge": {
+                "text": "まだ",
+                "tone": "line"
+              },
+              "open": {
+                "web": "/in-app/calendar/connect?cid={cid}",
+                "browser": "system"
+              }
+            },
+            {
+              "id": "microsoft_365",
+              "title": "Microsoft 365（Outlook）",
+              "sub": "スマホのブラウザで、ログインしてつなぎます",
+              "badge": {
+                "text": "まだ",
+                "tone": "line"
+              },
+              "open": {
+                "web": "/in-app/calendar/connect?cid={cid}",
+                "browser": "system"
+              }
+            },
+            {
+              "id": "gmail_app",
+              "title": "Gmail（アプリパスワード）",
+              "sub": "まだ、つないでいません",
+              "badge": {
+                "text": "まだ",
+                "tone": "line"
+              },
+              "open": {
+                "screen": "bot.integration",
+                "params": {
+                  "id": "gmail_app"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "会社で共有の連携を変えられるのは、会社の管理者の方だけです。あなたの分（カレンダー・Gmail）は、だれでも自分の分をつなげます。トークンやパスワードは、アプリにも Web にも表示しません。"
+        }
+      ],
+      "actions": [],
+      "sub": "押すと、つなぐ・変える・外すができます。"
+    },
+    "bot.integration?id=line": {
+      "screen": "bot.integration",
+      "title": "LINE 公式アカウント",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "連携",
+              "value": "まだ、つないでいません",
+              "kind": "badge"
+            },
+            {
+              "label": "チャネルアクセストークン",
+              "value": "まだ入っていません",
+              "kind": "text"
+            },
+            {
+              "label": "チャネルシークレット",
+              "value": "まだ入っていません",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "LINE の友だちとの会話に、AI が自動で返事をします。LINE で友だちへのメッセージ配信もできます。"
+        },
+        {
+          "type": "steps",
+          "title": "この順番で進めてください",
+          "items": [
+            {
+              "title": "下のチャネルアクセストークンとチャネルシークレットを保存する",
+              "done": false
+            },
+            {
+              "title": "LINE Official Account Manager で「応答メッセージ」をオフにする（オンのままだと、LINE の定型文と AI の返事が二重に届きます）"
+            },
+            {
+              "title": "「つながるか確かめる」を押す（保存した内容で確かめます）"
+            },
+            {
+              "title": "LINE Developers の Webhook URL に、下の URL を入れて「検証」を押す"
+            }
+          ]
+        },
+        {
+          "type": "copy",
+          "label": "Webhook URL",
+          "text": "https://larubot.tokyo/line-webhook",
+          "help": "LINE Developers の「Messaging API 設定」の Webhook URL に入れて、「Webhook の利用」をオンにします。"
+        },
+        {
+          "type": "form",
+          "id": "line",
+          "title": "LINE の鍵",
+          "fields": [
+            {
+              "key": "line_active",
+              "type": "toggle",
+              "label": "連携を有効にする",
+              "value": true
+            },
+            {
+              "key": "line_channel_token",
+              "type": "secret",
+              "label": "チャネルアクセストークン（長期）",
+              "set": false,
+              "max": 2000,
+              "help": "変えるときだけ入れてください（入っている値は、表示しません）。"
+            },
+            {
+              "key": "line_channel_secret",
+              "type": "secret",
+              "label": "チャネルシークレット",
+              "set": false,
+              "max": 2000,
+              "help": "変えるときだけ入れてください（入っている値は、表示しません）。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/integrations/line"
+          }
+        },
+        {
+          "type": "note",
+          "tone": "info",
+          "text": "電話の受付のお知らせ（LARU CALL）も、この連携で担当者の LINE に届けられます。LARU CALL の側で、もう一度つなぐ必要はありません。",
+          "action": {
+            "label": "受け取る人を決める",
+            "style": "secondary",
+            "open": {
+              "screen": "call.line_notify"
+            }
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "会社で共有の連携です。"
+    },
+    "bot.integration?id=slack": {
+      "screen": "bot.integration",
+      "title": "Slack",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "連携",
+              "value": "まだ、つないでいません",
+              "kind": "badge"
+            },
+            {
+              "label": "Bot User OAuth Token",
+              "value": "まだ入っていません",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "お問い合わせのお知らせを Slack で受け取り、スレッドから、そのままお客様へ返事ができます。"
+        },
+        {
+          "type": "copy",
+          "label": "Request URL（Event Subscriptions）",
+          "text": "https://larubot.tokyo/slack/events",
+          "help": "Slack のアプリの設定の「Event Subscriptions」に入れます（スレッドからの返事に使います）。"
+        },
+        {
+          "type": "form",
+          "id": "slack",
+          "title": "Slack の設定",
+          "fields": [
+            {
+              "key": "slack_active",
+              "type": "toggle",
+              "label": "連携を有効にする",
+              "value": false
+            },
+            {
+              "key": "slack_bot_token",
+              "type": "secret",
+              "label": "Bot User OAuth Token",
+              "set": false,
+              "max": 2000,
+              "placeholder": "xoxb-…",
+              "help": "変えるときだけ入れてください（入っている値は、表示しません）。"
+            },
+            {
+              "key": "slack_channel_id",
+              "type": "text",
+              "label": "通知先チャンネル ID",
+              "value": "",
+              "max": 40,
+              "placeholder": "C12345678"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/integrations/slack"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "会社で共有の連携です。"
+    },
+    "bot.integration?id=hubspot": {
+      "screen": "bot.integration",
+      "title": "HubSpot",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "連携",
+              "value": "つないでいます",
+              "kind": "badge"
+            },
+            {
+              "label": "Private App Access Token",
+              "value": "入っています",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "チャットの会話から、お客様の連絡先（リード）を取り出して、HubSpot のコンタクトに自動で作ります。"
+        },
+        {
+          "type": "form",
+          "id": "hubspot",
+          "title": "HubSpot の設定",
+          "fields": [
+            {
+              "key": "hubspot_active",
+              "type": "toggle",
+              "label": "連携を有効にする",
+              "value": true
+            },
+            {
+              "key": "hubspot_api_key",
+              "type": "secret",
+              "label": "Private App Access Token",
+              "set": true,
+              "max": 2000,
+              "placeholder": "pat-na1-…",
+              "help": "変えるときだけ入れてください（入っている値は、表示しません）。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/integrations/hubspot"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "label": "連携を外す",
+          "style": "danger",
+          "confirm": {
+            "text": "HubSpotの連携を外します。入れてあるトークン・パスワードも消します。"
+          },
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/app/bot/integrations/hubspot",
+          "then": "back"
+        }
+      ],
+      "sub": "会社で共有の連携です。"
+    },
+    "bot.integration?id=gmail_app": {
+      "screen": "bot.integration",
+      "title": "Gmail（アプリパスワード）",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態（あなたの分）",
+          "rows": [
+            {
+              "label": "連携",
+              "value": "まだ、つないでいません",
+              "kind": "badge"
+            },
+            {
+              "label": "アプリパスワード",
+              "value": "まだ入っていません",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "あなたの Gmail から、お客様へのメールを送り、届いた返事を受信箱に取り込みます（あなたの分の連携です）。"
+        },
+        {
+          "type": "steps",
+          "title": "アプリパスワードの作り方",
+          "items": [
+            {
+              "title": "Google アカウントで 2 段階認証をオンにする"
+            },
+            {
+              "title": "Google アカウントの「アプリ パスワード」で、16 桁のパスワードを作る"
+            },
+            {
+              "title": "下に Gmail のアドレスと、そのパスワードを入れて保存する"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "gmail_app",
+          "title": "Gmail の設定",
+          "fields": [
+            {
+              "key": "gmail_active",
+              "type": "toggle",
+              "label": "連携を有効にする",
+              "value": false
+            },
+            {
+              "key": "gmail_email",
+              "type": "text",
+              "label": "Gmail のアドレス",
+              "value": "",
+              "max": 254,
+              "input": "email",
+              "placeholder": "example@gmail.com"
+            },
+            {
+              "key": "gmail_password",
+              "type": "secret",
+              "label": "アプリパスワード",
+              "set": false,
+              "max": 64,
+              "help": "16 桁のアプリパスワードです（ふだんのパスワードとは違います）。変えるときだけ入れてください（入っている値は、表示しません）。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/integrations/gmail_app"
+          }
+        }
+      ],
+      "actions": [],
+      "sub": "あなたの分の連携です。"
+    },
+    "call.booking_settings（Zoom をつなぐ前）": {
+      "screen": "call.booking_settings",
+      "title": "予約の設定",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "お電話の予約",
+              "value": "ON（準備中）",
+              "kind": "badge"
+            },
+            {
+              "label": "残っている準備",
+              "value": "予約台帳につながりません（運営へご連絡ください）。",
+              "kind": "text"
+            },
+            {
+              "label": "残っている準備",
+              "value": "この会社では、AI が情報を確かめる機能がまだ開いていません（運営の設定）。",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "channels",
+          "title": "どこで予約を受けるか",
+          "fields": [
+            {
+              "key": "enabled",
+              "type": "toggle",
+              "label": "お電話で、AI が予約をお取りする",
+              "value": true,
+              "help": "OFF のときは、ご希望として承り、担当者が確定します。"
+            },
+            {
+              "key": "chat_enabled",
+              "type": "toggle",
+              "label": "チャットボットでも予約をお取りする",
+              "value": false
+            },
+            {
+              "key": "web_enabled",
+              "type": "toggle",
+              "label": "ホームページの予約カレンダーで受け付ける",
+              "value": false
+            },
+            {
+              "key": "avail_enabled",
+              "type": "toggle",
+              "label": "空き状況・お休みを、お電話・チャットボットでご案内する",
+              "value": false
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/channels"
+          }
+        },
+        {
+          "type": "form",
+          "id": "hours",
+          "title": "受付の時間とお休み",
+          "fields": [
+            {
+              "key": "open",
+              "type": "time",
+              "label": "受付の開始",
+              "value": "10:00",
+              "required": true
+            },
+            {
+              "key": "close",
+              "type": "time",
+              "label": "受付の終了",
+              "value": "18:00",
+              "required": true
+            },
+            {
+              "key": "slot_minutes",
+              "type": "select",
+              "label": "1 枠の長さ",
+              "value": "60",
+              "options": [
+                {
+                  "value": "15",
+                  "label": "15 分"
+                },
+                {
+                  "value": "20",
+                  "label": "20 分"
+                },
+                {
+                  "value": "30",
+                  "label": "30 分"
+                },
+                {
+                  "value": "45",
+                  "label": "45 分"
+                },
+                {
+                  "value": "60",
+                  "label": "60 分"
+                },
+                {
+                  "value": "90",
+                  "label": "90 分"
+                },
+                {
+                  "value": "120",
+                  "label": "120 分"
+                }
+              ]
+            },
+            {
+              "key": "capacity",
+              "type": "select",
+              "label": "同じ時刻に受けられる予約の数",
+              "value": "1",
+              "options": [
+                {
+                  "value": "1",
+                  "label": "1 件"
+                },
+                {
+                  "value": "2",
+                  "label": "2 件"
+                },
+                {
+                  "value": "3",
+                  "label": "3 件"
+                },
+                {
+                  "value": "4",
+                  "label": "4 件"
+                },
+                {
+                  "value": "5",
+                  "label": "5 件"
+                },
+                {
+                  "value": "6",
+                  "label": "6 件"
+                },
+                {
+                  "value": "7",
+                  "label": "7 件"
+                },
+                {
+                  "value": "8",
+                  "label": "8 件"
+                },
+                {
+                  "value": "9",
+                  "label": "9 件"
+                },
+                {
+                  "value": "10",
+                  "label": "10 件"
+                }
+              ],
+              "help": "担当者を登録している会社は、担当者の数より少なくできません。"
+            },
+            {
+              "key": "closed_weekdays",
+              "type": "multi",
+              "label": "定休の曜日",
+              "value": [],
+              "options": [
+                {
+                  "value": "0",
+                  "label": "月曜"
+                },
+                {
+                  "value": "1",
+                  "label": "火曜"
+                },
+                {
+                  "value": "2",
+                  "label": "水曜"
+                },
+                {
+                  "value": "3",
+                  "label": "木曜"
+                },
+                {
+                  "value": "4",
+                  "label": "金曜"
+                },
+                {
+                  "value": "5",
+                  "label": "土曜"
+                },
+                {
+                  "value": "6",
+                  "label": "日曜"
+                }
+              ]
+            },
+            {
+              "key": "holiday_closed",
+              "type": "toggle",
+              "label": "祝日（振替休日を含む）はお休み",
+              "value": false
+            },
+            {
+              "key": "holidays",
+              "type": "textarea",
+              "label": "お休みの日",
+              "value": "",
+              "lines": true,
+              "max_lines": 60,
+              "max": 10,
+              "placeholder": "2026-12-31",
+              "help": "1 行に 1 日（2026-12-31 の形）。60 日まで。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/hours"
+          }
+        },
+        {
+          "type": "form",
+          "id": "cancel",
+          "title": "キャンセルの決まり",
+          "help": "お客様へのご案内と記録まで（自動で請求する仕組みはありません）。",
+          "fields": [
+            {
+              "key": "deadline_hours",
+              "type": "select",
+              "label": "キャンセル・変更の期限",
+              "value": "0",
+              "options": [
+                {
+                  "value": "0",
+                  "label": "決めない"
+                },
+                {
+                  "value": "2",
+                  "label": "2 時間前"
+                },
+                {
+                  "value": "12",
+                  "label": "12 時間前"
+                },
+                {
+                  "value": "24",
+                  "label": "24 時間前"
+                },
+                {
+                  "value": "48",
+                  "label": "2 日前"
+                },
+                {
+                  "value": "72",
+                  "label": "3 日前"
+                }
+              ]
+            },
+            {
+              "key": "after",
+              "type": "radio",
+              "label": "期限のあと",
+              "value": "call",
+              "options": [
+                {
+                  "value": "fee",
+                  "label": "キャンセル料がかかる"
+                },
+                {
+                  "value": "no_cancel",
+                  "label": "キャンセルできない"
+                },
+                {
+                  "value": "call",
+                  "label": "お電話でご相談"
+                }
+              ],
+              "show_if": {
+                "key": "deadline_hours",
+                "in": [
+                  "2",
+                  "12",
+                  "24",
+                  "48",
+                  "72"
+                ]
+              }
+            },
+            {
+              "key": "fee_text",
+              "type": "text",
+              "label": "キャンセル料の説明（任意）",
+              "value": "",
+              "max": 30,
+              "show_if": {
+                "key": "after",
+                "in": [
+                  "fee"
+                ]
+              }
+            },
+            {
+              "key": "extra",
+              "type": "text",
+              "label": "ひとこと（任意）",
+              "value": "",
+              "max": 60,
+              "placeholder": "遅れる場合はお電話ください"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/cancel"
+          }
+        },
+        {
+          "type": "form",
+          "id": "sms",
+          "title": "お客様への SMS",
+          "fields": [
+            {
+              "key": "confirm_sms",
+              "type": "toggle",
+              "label": "予約が取れたら、確定のお知らせ SMS を伺う",
+              "value": true
+            },
+            {
+              "key": "remind_sms",
+              "type": "toggle",
+              "label": "予約の前に、お知らせ（リマインド）の SMS も送る",
+              "value": false,
+              "show_if": {
+                "key": "confirm_sms",
+                "in": [
+                  true
+                ]
+              }
+            },
+            {
+              "key": "remind_hours",
+              "type": "select",
+              "label": "リマインドを送る時期",
+              "value": "24",
+              "show_if": {
+                "key": "remind_sms",
+                "in": [
+                  true
+                ]
+              },
+              "options": [
+                {
+                  "value": "24",
+                  "label": "前日（24 時間前）"
+                },
+                {
+                  "value": "48",
+                  "label": "2 日前（48 時間前）"
+                },
+                {
+                  "value": "3",
+                  "label": "当日（3 時間前）"
+                }
+              ]
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/sms"
+          }
+        },
+        {
+          "type": "form",
+          "id": "online",
+          "title": "オンラインの予約",
+          "fields": [
+            {
+              "key": "online_enabled",
+              "type": "toggle",
+              "label": "オンライン（ビデオ会議）の予約も受け付ける",
+              "value": true,
+              "help": "ON にすると、お電話・チャットで「ご来店とオンラインのどちらになさいますか」と伺います。"
+            },
+            {
+              "key": "online_url",
+              "type": "text",
+              "label": "会議の URL",
+              "value": "https://zoom.us/j/1234567890",
+              "max": 200,
+              "input": "url",
+              "placeholder": "https://zoom.us/j/…",
+              "help": "いつも使う会議の URL（Zoom・Google Meet・Teams など）。Zoom なら、パーソナル ミーティング ID の番号だけでも入れられます。"
+            },
+            {
+              "key": "online_label",
+              "type": "text",
+              "label": "会議の名前（任意）",
+              "value": "オンライン相談",
+              "max": 20,
+              "placeholder": "Zoom"
+            },
+            {
+              "key": "online_meet",
+              "type": "toggle",
+              "label": "予約ごとにオンライン会議を作って案内する",
+              "value": false,
+              "help": "予約ごとに会議を作るには、下の Zoom をつなぐか、Web の「予約の設定」で外部のカレンダー（Google・Microsoft 365）へ予約を書く設定にしてください。それまでは、上の会議の URL をご案内します。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/online"
+          }
+        },
+        {
+          "type": "note",
+          "tone": "info",
+          "text": "Zoom をつなぐと、オンラインの予約ごとに Zoom の会議を作って、その URL をご案内します。Zoom のログインの画面が開きます。終わったら、その画面を閉じてこの画面に戻ってください。",
+          "action": {
+            "label": "Zoom とつなぐ",
+            "style": "primary",
+            "open": {
+              "web": "/in-app/booking/zoom?cid={cid}",
+              "browser": "system"
+            }
+          },
+          "title": "Zoom"
+        },
+        {
+          "type": "text",
+          "text": "担当者・予約の種類・席・訪問・キャンセル待ち・再来のご案内・外部のカレンダー・お知らせ先は、いまは Web の「予約の設定」で変えられます（アプリには順に足します）。ここで保存しても、それらの設定は変わりません。"
+        }
+      ],
+      "actions": [
+        {
+          "label": "予約表を開く",
+          "style": "secondary",
+          "open": {
+            "screen": "call.bookings"
+          }
+        }
+      ],
+      "sub": "保存すると、次のお電話・チャットから使います。"
+    },
+    "call.booking_settings（Zoom をつないだあと）": {
+      "screen": "call.booking_settings",
+      "title": "予約の設定",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "お電話の予約",
+              "value": "ON（準備中）",
+              "kind": "badge"
+            },
+            {
+              "label": "残っている準備",
+              "value": "予約台帳につながりません（運営へご連絡ください）。",
+              "kind": "text"
+            },
+            {
+              "label": "残っている準備",
+              "value": "この会社では、AI が情報を確かめる機能がまだ開いていません（運営の設定）。",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "channels",
+          "title": "どこで予約を受けるか",
+          "fields": [
+            {
+              "key": "enabled",
+              "type": "toggle",
+              "label": "お電話で、AI が予約をお取りする",
+              "value": true,
+              "help": "OFF のときは、ご希望として承り、担当者が確定します。"
+            },
+            {
+              "key": "chat_enabled",
+              "type": "toggle",
+              "label": "チャットボットでも予約をお取りする",
+              "value": false
+            },
+            {
+              "key": "web_enabled",
+              "type": "toggle",
+              "label": "ホームページの予約カレンダーで受け付ける",
+              "value": false
+            },
+            {
+              "key": "avail_enabled",
+              "type": "toggle",
+              "label": "空き状況・お休みを、お電話・チャットボットでご案内する",
+              "value": false
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/channels"
+          }
+        },
+        {
+          "type": "form",
+          "id": "hours",
+          "title": "受付の時間とお休み",
+          "fields": [
+            {
+              "key": "open",
+              "type": "time",
+              "label": "受付の開始",
+              "value": "10:00",
+              "required": true
+            },
+            {
+              "key": "close",
+              "type": "time",
+              "label": "受付の終了",
+              "value": "18:00",
+              "required": true
+            },
+            {
+              "key": "slot_minutes",
+              "type": "select",
+              "label": "1 枠の長さ",
+              "value": "60",
+              "options": [
+                {
+                  "value": "15",
+                  "label": "15 分"
+                },
+                {
+                  "value": "20",
+                  "label": "20 分"
+                },
+                {
+                  "value": "30",
+                  "label": "30 分"
+                },
+                {
+                  "value": "45",
+                  "label": "45 分"
+                },
+                {
+                  "value": "60",
+                  "label": "60 分"
+                },
+                {
+                  "value": "90",
+                  "label": "90 分"
+                },
+                {
+                  "value": "120",
+                  "label": "120 分"
+                }
+              ]
+            },
+            {
+              "key": "capacity",
+              "type": "select",
+              "label": "同じ時刻に受けられる予約の数",
+              "value": "1",
+              "options": [
+                {
+                  "value": "1",
+                  "label": "1 件"
+                },
+                {
+                  "value": "2",
+                  "label": "2 件"
+                },
+                {
+                  "value": "3",
+                  "label": "3 件"
+                },
+                {
+                  "value": "4",
+                  "label": "4 件"
+                },
+                {
+                  "value": "5",
+                  "label": "5 件"
+                },
+                {
+                  "value": "6",
+                  "label": "6 件"
+                },
+                {
+                  "value": "7",
+                  "label": "7 件"
+                },
+                {
+                  "value": "8",
+                  "label": "8 件"
+                },
+                {
+                  "value": "9",
+                  "label": "9 件"
+                },
+                {
+                  "value": "10",
+                  "label": "10 件"
+                }
+              ],
+              "help": "担当者を登録している会社は、担当者の数より少なくできません。"
+            },
+            {
+              "key": "closed_weekdays",
+              "type": "multi",
+              "label": "定休の曜日",
+              "value": [],
+              "options": [
+                {
+                  "value": "0",
+                  "label": "月曜"
+                },
+                {
+                  "value": "1",
+                  "label": "火曜"
+                },
+                {
+                  "value": "2",
+                  "label": "水曜"
+                },
+                {
+                  "value": "3",
+                  "label": "木曜"
+                },
+                {
+                  "value": "4",
+                  "label": "金曜"
+                },
+                {
+                  "value": "5",
+                  "label": "土曜"
+                },
+                {
+                  "value": "6",
+                  "label": "日曜"
+                }
+              ]
+            },
+            {
+              "key": "holiday_closed",
+              "type": "toggle",
+              "label": "祝日（振替休日を含む）はお休み",
+              "value": false
+            },
+            {
+              "key": "holidays",
+              "type": "textarea",
+              "label": "お休みの日",
+              "value": "",
+              "lines": true,
+              "max_lines": 60,
+              "max": 10,
+              "placeholder": "2026-12-31",
+              "help": "1 行に 1 日（2026-12-31 の形）。60 日まで。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/hours"
+          }
+        },
+        {
+          "type": "form",
+          "id": "cancel",
+          "title": "キャンセルの決まり",
+          "help": "お客様へのご案内と記録まで（自動で請求する仕組みはありません）。",
+          "fields": [
+            {
+              "key": "deadline_hours",
+              "type": "select",
+              "label": "キャンセル・変更の期限",
+              "value": "0",
+              "options": [
+                {
+                  "value": "0",
+                  "label": "決めない"
+                },
+                {
+                  "value": "2",
+                  "label": "2 時間前"
+                },
+                {
+                  "value": "12",
+                  "label": "12 時間前"
+                },
+                {
+                  "value": "24",
+                  "label": "24 時間前"
+                },
+                {
+                  "value": "48",
+                  "label": "2 日前"
+                },
+                {
+                  "value": "72",
+                  "label": "3 日前"
+                }
+              ]
+            },
+            {
+              "key": "after",
+              "type": "radio",
+              "label": "期限のあと",
+              "value": "call",
+              "options": [
+                {
+                  "value": "fee",
+                  "label": "キャンセル料がかかる"
+                },
+                {
+                  "value": "no_cancel",
+                  "label": "キャンセルできない"
+                },
+                {
+                  "value": "call",
+                  "label": "お電話でご相談"
+                }
+              ],
+              "show_if": {
+                "key": "deadline_hours",
+                "in": [
+                  "2",
+                  "12",
+                  "24",
+                  "48",
+                  "72"
+                ]
+              }
+            },
+            {
+              "key": "fee_text",
+              "type": "text",
+              "label": "キャンセル料の説明（任意）",
+              "value": "",
+              "max": 30,
+              "show_if": {
+                "key": "after",
+                "in": [
+                  "fee"
+                ]
+              }
+            },
+            {
+              "key": "extra",
+              "type": "text",
+              "label": "ひとこと（任意）",
+              "value": "",
+              "max": 60,
+              "placeholder": "遅れる場合はお電話ください"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/cancel"
+          }
+        },
+        {
+          "type": "form",
+          "id": "sms",
+          "title": "お客様への SMS",
+          "fields": [
+            {
+              "key": "confirm_sms",
+              "type": "toggle",
+              "label": "予約が取れたら、確定のお知らせ SMS を伺う",
+              "value": true
+            },
+            {
+              "key": "remind_sms",
+              "type": "toggle",
+              "label": "予約の前に、お知らせ（リマインド）の SMS も送る",
+              "value": false,
+              "show_if": {
+                "key": "confirm_sms",
+                "in": [
+                  true
+                ]
+              }
+            },
+            {
+              "key": "remind_hours",
+              "type": "select",
+              "label": "リマインドを送る時期",
+              "value": "24",
+              "show_if": {
+                "key": "remind_sms",
+                "in": [
+                  true
+                ]
+              },
+              "options": [
+                {
+                  "value": "24",
+                  "label": "前日（24 時間前）"
+                },
+                {
+                  "value": "48",
+                  "label": "2 日前（48 時間前）"
+                },
+                {
+                  "value": "3",
+                  "label": "当日（3 時間前）"
+                }
+              ]
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/sms"
+          }
+        },
+        {
+          "type": "form",
+          "id": "online",
+          "title": "オンラインの予約",
+          "fields": [
+            {
+              "key": "online_enabled",
+              "type": "toggle",
+              "label": "オンライン（ビデオ会議）の予約も受け付ける",
+              "value": true,
+              "help": "ON にすると、お電話・チャットで「ご来店とオンラインのどちらになさいますか」と伺います。"
+            },
+            {
+              "key": "online_url",
+              "type": "text",
+              "label": "会議の URL",
+              "value": "https://zoom.us/j/1234567890",
+              "max": 200,
+              "input": "url",
+              "placeholder": "https://zoom.us/j/…",
+              "help": "いつも使う会議の URL（Zoom・Google Meet・Teams など）。Zoom なら、パーソナル ミーティング ID の番号だけでも入れられます。"
+            },
+            {
+              "key": "online_label",
+              "type": "text",
+              "label": "会議の名前（任意）",
+              "value": "オンライン相談",
+              "max": 20,
+              "placeholder": "Zoom"
+            },
+            {
+              "key": "online_meet",
+              "type": "toggle",
+              "label": "予約ごとにオンライン会議を作って案内する",
+              "value": false,
+              "help": "予約ごとに Zoom の会議を作り、その URL をご案内します（作れなかったときは、上の会議の URL をご案内します）。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/booking-settings/online"
+          }
+        },
+        {
+          "type": "note",
+          "tone": "ok",
+          "text": "Zoom をつないでいます（山田 太郎 さんの Zoom）。「予約ごとにオンライン会議を作って案内する」が ON なら、オンラインの予約ごとに Zoom の会議を作ります。",
+          "action": {
+            "label": "Zoom をつなぎ直す",
+            "style": "secondary",
+            "open": {
+              "web": "/in-app/booking/zoom?cid={cid}",
+              "browser": "system"
+            }
+          },
+          "title": "Zoom"
+        },
+        {
+          "type": "text",
+          "text": "担当者・予約の種類・席・訪問・キャンセル待ち・再来のご案内・外部のカレンダー・お知らせ先は、いまは Web の「予約の設定」で変えられます（アプリには順に足します）。ここで保存しても、それらの設定は変わりません。"
+        }
+      ],
+      "actions": [
+        {
+          "label": "予約表を開く",
+          "style": "secondary",
+          "open": {
+            "screen": "call.bookings"
+          }
+        },
+        {
+          "label": "Zoom の連携を外す",
+          "style": "danger",
+          "confirm": {
+            "text": "Zoom の連携を外します。これからのオンラインの予約は、Zoom の会議を作りません（上の会議の URL をご案内します）。"
+          },
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/app/call/booking-settings/zoom"
+        }
+      ],
+      "sub": "保存すると、次のお電話・チャットから使います。"
+    },
+    "call.line_notify（合言葉を出したあと）": {
+      "screen": "call.line_notify",
+      "title": "LINE で受け取る",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "あなたの LINE",
+              "value": "まだつないでいません",
+              "kind": "badge"
+            },
+            {
+              "label": "LINE で受け取っている人",
+              "value": "0 人",
+              "kind": "text"
+            },
+            {
+              "label": "今月のお知らせ",
+              "value": "0 通（月の上限 300 通）",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "外部連携でつないである会社の LINE 公式アカウントから、あなたの LINE に届きます。載せるのは「受付があります」と開くリンクだけです（お名前・番号・ご用件は載せません）。1 通ごとに、会社の LINE 公式アカウントのメッセージの通数を使います。"
+        },
+        {
+          "type": "copy",
+          "label": "合言葉",
+          "text": "LC-1234-5678",
+          "help": "あと 14 分・1 回だけ使えます。"
+        },
+        {
+          "type": "steps",
+          "title": "LINE でつなぐ",
+          "items": [
+            {
+              "title": "会社の LINE 公式アカウント（@example0）を、友だちに追加する（追加していないと届きません）"
+            },
+            {
+              "title": "そのトークに、上の合言葉を送る（LINE に「受け取るようにしました」と返事が届きます）"
+            },
+            {
+              "title": "この画面を読み直す（「受け取っています」になります）"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "company",
+          "title": "会社としての設定",
+          "fields": [
+            {
+              "key": "line_stop",
+              "type": "toggle",
+              "label": "会社として LINE のお知らせを止める（全員の分）",
+              "value": false
+            },
+            {
+              "key": "line_cap",
+              "type": "select",
+              "label": "月の上限",
+              "value": "300",
+              "options": [
+                {
+                  "value": "100",
+                  "label": "100 通"
+                },
+                {
+                  "value": "300",
+                  "label": "300 通"
+                },
+                {
+                  "value": "1000",
+                  "label": "1,000 通"
+                },
+                {
+                  "value": "3000",
+                  "label": "3,000 通"
+                }
+              ],
+              "help": "上限に達したら、その月は LINE で送りません（ベルとメールは届きます）。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/call/line-notify/company"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "label": "合言葉を出し直す",
+          "style": "primary",
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/app/call/line-notify/code"
+        }
+      ],
+      "sub": "ベルとメールのほかに、LINE でも受付のお知らせを受け取れます。"
+    },
+    "bot.booking_settings（出荷 349）": {
+      "screen": "bot.booking_settings",
+      "title": "予約の設定",
+      "sample": false,
+      "blocks": [
+        {
+          "type": "kv",
+          "title": "いまの状態",
+          "rows": [
+            {
+              "label": "チャットの予約",
+              "value": "OFF（来店希望として承ります）",
+              "kind": "badge"
+            }
+          ]
+        },
+        {
+          "type": "form",
+          "id": "channels",
+          "title": "どこで予約を受けるか",
+          "fields": [
+            {
+              "key": "chat_enabled",
+              "type": "toggle",
+              "label": "チャットで、AI が空きを確かめて予約をお取りする",
+              "value": false,
+              "help": "OFF のときは、今までどおり来店希望として記録し、担当者が折り返します。"
+            },
+            {
+              "key": "web_enabled",
+              "type": "toggle",
+              "label": "ホームページの予約カレンダーで、予約を受け付ける",
+              "value": false,
+              "help": "ホームページに空きのカレンダーを出し、お客様が日と時刻を選んで、その場で予約できます。"
+            },
+            {
+              "key": "avail_enabled",
+              "type": "toggle",
+              "label": "空き状況・お休みを、チャットボットでご案内する",
+              "value": false
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/booking-settings/channels"
+          }
+        },
+        {
+          "type": "form",
+          "id": "hours",
+          "title": "受付の時間とお休み",
+          "fields": [
+            {
+              "key": "open",
+              "type": "time",
+              "label": "受付の開始",
+              "value": "10:00",
+              "required": true
+            },
+            {
+              "key": "close",
+              "type": "time",
+              "label": "受付の終了",
+              "value": "18:00",
+              "required": true
+            },
+            {
+              "key": "slot_minutes",
+              "type": "select",
+              "label": "1 枠の長さ",
+              "value": "60",
+              "options": [
+                {
+                  "value": "15",
+                  "label": "15 分"
+                },
+                {
+                  "value": "20",
+                  "label": "20 分"
+                },
+                {
+                  "value": "30",
+                  "label": "30 分"
+                },
+                {
+                  "value": "45",
+                  "label": "45 分"
+                },
+                {
+                  "value": "60",
+                  "label": "60 分"
+                },
+                {
+                  "value": "90",
+                  "label": "90 分"
+                },
+                {
+                  "value": "120",
+                  "label": "120 分"
+                }
+              ]
+            },
+            {
+              "key": "capacity",
+              "type": "select",
+              "label": "同じ時刻に受けられる予約の数",
+              "value": "1",
+              "options": [
+                {
+                  "value": "1",
+                  "label": "1 件"
+                },
+                {
+                  "value": "2",
+                  "label": "2 件"
+                },
+                {
+                  "value": "3",
+                  "label": "3 件"
+                },
+                {
+                  "value": "4",
+                  "label": "4 件"
+                },
+                {
+                  "value": "5",
+                  "label": "5 件"
+                },
+                {
+                  "value": "6",
+                  "label": "6 件"
+                },
+                {
+                  "value": "7",
+                  "label": "7 件"
+                },
+                {
+                  "value": "8",
+                  "label": "8 件"
+                },
+                {
+                  "value": "9",
+                  "label": "9 件"
+                },
+                {
+                  "value": "10",
+                  "label": "10 件"
+                }
+              ],
+              "help": "担当者を登録している会社は、担当者の数より少なくできません。"
+            },
+            {
+              "key": "closed_weekdays",
+              "type": "multi",
+              "label": "定休の曜日",
+              "value": [],
+              "options": [
+                {
+                  "value": "0",
+                  "label": "月曜"
+                },
+                {
+                  "value": "1",
+                  "label": "火曜"
+                },
+                {
+                  "value": "2",
+                  "label": "水曜"
+                },
+                {
+                  "value": "3",
+                  "label": "木曜"
+                },
+                {
+                  "value": "4",
+                  "label": "金曜"
+                },
+                {
+                  "value": "5",
+                  "label": "土曜"
+                },
+                {
+                  "value": "6",
+                  "label": "日曜"
+                }
+              ]
+            },
+            {
+              "key": "holiday_closed",
+              "type": "toggle",
+              "label": "祝日（振替休日を含む）はお休み",
+              "value": false
+            },
+            {
+              "key": "holidays",
+              "type": "textarea",
+              "label": "お休みの日",
+              "value": "",
+              "lines": true,
+              "max_lines": 60,
+              "max": 10,
+              "placeholder": "2026-12-31",
+              "help": "1 行に 1 日（2026-12-31 の形）。60 日まで。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/booking-settings/hours"
+          }
+        },
+        {
+          "type": "form",
+          "id": "cancel",
+          "title": "キャンセルの決まり",
+          "help": "お客様へのご案内と記録まで（自動で請求する仕組みはありません）。",
+          "fields": [
+            {
+              "key": "deadline_hours",
+              "type": "select",
+              "label": "キャンセル・変更の期限",
+              "value": "0",
+              "options": [
+                {
+                  "value": "0",
+                  "label": "決めない"
+                },
+                {
+                  "value": "2",
+                  "label": "2 時間前"
+                },
+                {
+                  "value": "12",
+                  "label": "12 時間前"
+                },
+                {
+                  "value": "24",
+                  "label": "24 時間前"
+                },
+                {
+                  "value": "48",
+                  "label": "2 日前"
+                },
+                {
+                  "value": "72",
+                  "label": "3 日前"
+                }
+              ]
+            },
+            {
+              "key": "after",
+              "type": "radio",
+              "label": "期限のあと",
+              "value": "call",
+              "options": [
+                {
+                  "value": "fee",
+                  "label": "キャンセル料がかかる"
+                },
+                {
+                  "value": "no_cancel",
+                  "label": "キャンセルできない"
+                },
+                {
+                  "value": "call",
+                  "label": "お電話でご相談"
+                }
+              ],
+              "show_if": {
+                "key": "deadline_hours",
+                "in": [
+                  "2",
+                  "12",
+                  "24",
+                  "48",
+                  "72"
+                ]
+              }
+            },
+            {
+              "key": "fee_text",
+              "type": "text",
+              "label": "キャンセル料の説明（任意）",
+              "value": "",
+              "max": 30,
+              "show_if": {
+                "key": "after",
+                "in": [
+                  "fee"
+                ]
+              }
+            },
+            {
+              "key": "extra",
+              "type": "text",
+              "label": "ひとこと（任意）",
+              "value": "",
+              "max": 60,
+              "placeholder": "遅れる場合はお電話ください"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/booking-settings/cancel"
+          }
+        },
+        {
+          "type": "form",
+          "id": "online",
+          "title": "オンラインの予約",
+          "fields": [
+            {
+              "key": "online_enabled",
+              "type": "toggle",
+              "label": "オンライン（ビデオ会議）の予約も受け付ける",
+              "value": true,
+              "help": "ON にすると、お電話・チャットで「ご来店とオンラインのどちらになさいますか」と伺います。"
+            },
+            {
+              "key": "online_url",
+              "type": "text",
+              "label": "会議の URL",
+              "value": "https://zoom.us/j/1234567890",
+              "max": 200,
+              "input": "url",
+              "placeholder": "https://zoom.us/j/…",
+              "help": "いつも使う会議の URL（Zoom・Google Meet・Teams など）。Zoom なら、パーソナル ミーティング ID の番号だけでも入れられます。"
+            },
+            {
+              "key": "online_label",
+              "type": "text",
+              "label": "会議の名前（任意）",
+              "value": "オンライン相談",
+              "max": 20,
+              "placeholder": "Zoom"
+            },
+            {
+              "key": "online_meet",
+              "type": "toggle",
+              "label": "予約ごとにオンライン会議を作って案内する",
+              "value": false,
+              "help": "予約ごとに会議を作るには、下の Zoom をつなぐか、Web の「予約の設定」で外部のカレンダー（Google・Microsoft 365）へ予約を書く設定にしてください。それまでは、上の会議の URL をご案内します。"
+            }
+          ],
+          "submit": {
+            "label": "保存する",
+            "method": "PUT",
+            "path": "/api/v1/companies/{cid}/app/bot/booking-settings/online"
+          }
+        },
+        {
+          "type": "note",
+          "tone": "info",
+          "text": "Zoom をつなぐと、オンラインの予約ごとに Zoom の会議を作って、その URL をご案内します。Zoom のログインの画面が開きます。終わったら、その画面を閉じてこの画面に戻ってください。",
+          "action": {
+            "label": "Zoom とつなぐ",
+            "style": "primary",
+            "open": {
+              "web": "/in-app/booking/zoom?cid={cid}",
+              "browser": "system"
+            }
+          },
+          "title": "Zoom"
+        },
+        {
+          "type": "text",
+          "text": "担当者・予約の種類・席・訪問・キャンセル待ち・再来のご案内・外部のカレンダー・お知らせ先は、いまは Web の「予約の設定」で変えられます。ここで保存しても、それらの設定と、お電話の設定（電話のスイッチ・SMS）は変わりません。"
+        }
+      ],
+      "actions": [
+        {
+          "label": "来店希望を開く",
+          "style": "secondary",
+          "open": {
+            "screen": "bot.crm.visits"
+          }
+        }
+      ],
+      "sub": "保存すると、次のお客様の発言から使います。"
+    }
+  },
+  "saves": [
+    {
+      "what": "LINE の鍵を入れる（secret は入れたときだけ送る・答えには値が入らない）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/integrations/line",
+        "body": {
+          "values": {
+            "line_channel_token": "（チャネルアクセストークン）",
+            "line_channel_secret": "（チャネルシークレット）",
+            "line_active": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "LINE 公式アカウントの設定を保存しました。",
+          "screen": {
+            "screen": "bot.integration",
+            "title": "LINE 公式アカウント",
+            "sample": false,
+            "blocks": [
+              {
+                "type": "kv",
+                "title": "いまの状態",
+                "rows": [
+                  {
+                    "label": "連携",
+                    "value": "つないでいます",
+                    "kind": "badge"
+                  },
+                  {
+                    "label": "チャネルアクセストークン",
+                    "value": "入っています",
+                    "kind": "text"
+                  },
+                  {
+                    "label": "チャネルシークレット",
+                    "value": "入っています",
+                    "kind": "text"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "LINE の友だちとの会話に、AI が自動で返事をします。LINE で友だちへのメッセージ配信もできます。"
+              },
+              {
+                "type": "steps",
+                "title": "この順番で進めてください",
+                "items": [
+                  {
+                    "title": "下のチャネルアクセストークンとチャネルシークレットを保存する",
+                    "done": true
+                  },
+                  {
+                    "title": "LINE Official Account Manager で「応答メッセージ」をオフにする（オンのままだと、LINE の定型文と AI の返事が二重に届きます）"
+                  },
+                  {
+                    "title": "「つながるか確かめる」を押す（保存した内容で確かめます）"
+                  },
+                  {
+                    "title": "LINE Developers の Webhook URL に、下の URL を入れて「検証」を押す"
+                  }
+                ]
+              },
+              {
+                "type": "copy",
+                "label": "Webhook URL",
+                "text": "https://larubot.tokyo/line-webhook",
+                "help": "LINE Developers の「Messaging API 設定」の Webhook URL に入れて、「Webhook の利用」をオンにします。"
+              },
+              {
+                "type": "form",
+                "id": "line",
+                "title": "LINE の鍵",
+                "fields": [
+                  {
+                    "key": "line_active",
+                    "type": "toggle",
+                    "label": "連携を有効にする",
+                    "value": true
+                  },
+                  {
+                    "key": "line_channel_token",
+                    "type": "secret",
+                    "label": "チャネルアクセストークン（長期）",
+                    "set": true,
+                    "max": 2000,
+                    "help": "変えるときだけ入れてください（入っている値は、表示しません）。"
+                  },
+                  {
+                    "key": "line_channel_secret",
+                    "type": "secret",
+                    "label": "チャネルシークレット",
+                    "set": true,
+                    "max": 2000,
+                    "help": "変えるときだけ入れてください（入っている値は、表示しません）。"
+                  }
+                ],
+                "submit": {
+                  "label": "保存する",
+                  "method": "PUT",
+                  "path": "/api/v1/companies/{cid}/app/bot/integrations/line"
+                }
+              },
+              {
+                "type": "note",
+                "tone": "info",
+                "text": "電話の受付のお知らせ（LARU CALL）も、この連携で担当者の LINE に届けられます。LARU CALL の側で、もう一度つなぐ必要はありません。",
+                "action": {
+                  "label": "受け取る人を決める",
+                  "style": "secondary",
+                  "open": {
+                    "screen": "call.line_notify"
+                  }
+                }
+              }
+            ],
+            "actions": [
+              {
+                "label": "つながるか確かめる",
+                "style": "primary",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/bot/integrations/line/check"
+              }
+            ],
+            "sub": "会社で共有の連携です。"
+          }
+        }
+      }
+    },
+    {
+      "what": "LINE とつながるか確かめる",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/bot/integrations/line/check",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "LINE とつながりました（〇〇設備・@example0）。",
+          "screen": {
+            "screen": "bot.integration",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "Slack を入れる（届いた項目だけ）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/integrations/slack",
+        "body": {
+          "values": {
+            "slack_bot_token": "（Bot User OAuth Token）",
+            "slack_channel_id": "C0EXAMPLE",
+            "slack_active": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "Slackの設定を保存しました。",
+          "screen": {
+            "screen": "bot.integration",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "Gmail（あなたの分）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/integrations/gmail_app",
+        "body": {
+          "values": {
+            "gmail_email": "staff@example.com",
+            "gmail_password": "（16 桁のアプリパスワード）",
+            "gmail_active": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "Gmail（アプリパスワード）の設定を保存しました。",
+          "screen": {
+            "screen": "bot.integration",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "HubSpot を外す",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/companies/{cid}/app/bot/integrations/hubspot",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "HubSpotの連携を外しました。",
+          "back": true
+        }
+      }
+    },
+    {
+      "what": "予約の設定: オンラインの予約（Zoom の番号だけでも URL にする）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/booking-settings/online",
+        "body": {
+          "values": {
+            "online_enabled": true,
+            "online_url": "123 456 7890",
+            "online_label": "オンライン相談"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "予約の設定を保存しました。次のお電話・チャットから使います。",
+          "screen": {
+            "screen": "call.booking_settings",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "Zoom の連携を外す",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/companies/{cid}/app/call/booking-settings/zoom",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "Zoom の連携を外しました（Zoom 側の許可も取り消しました）。これからのオンラインの予約は、Zoom の会議を作りません。",
+          "screen": {
+            "screen": "call.booking_settings",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    },
+    {
+      "what": "電話の受付のお知らせ: 合言葉を出す（出荷 348）",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/companies/{cid}/app/call/line-notify/code",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "合言葉を出しました。会社の LINE 公式アカウントのトークに送ってください。",
+          "screen": {
+            "screen": "call.line_notify",
+            "…": "上の screens に入れました"
+          }
+        }
+      }
+    },
+    {
+      "what": "チャットの予約の設定: チャットで予約を受ける（出荷 349・電話のスイッチは送っても変えない）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/booking-settings/channels",
+        "body": {
+          "values": {
+            "chat_enabled": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "予約の設定を保存しました。チャットで AI が予約をお取りします。",
+          "screen": {
+            "screen": "bot.booking_settings",
+            "…": "保存したあとの画面の記述（全部入り）。この例では省いています"
+          }
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "what": "入力がだめ: Slack のチャンネル ID に「#」",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/integrations/slack",
+        "body": {
+          "values": {
+            "slack_channel_id": "#general"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "入れた値を確かめてください。",
+          "fields": {
+            "slack_channel_id": "チャンネル ID は、英字と数字だけで入れてください（例 C12345678）。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: LINE は外さない（「連携を有効にする」をオフ）",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/companies/{cid}/app/bot/integrations/line",
+        "body": {}
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": "not_found",
+          "error_description": "その操作はありません。"
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: オンラインを ON にして会議の URL が無い",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/call/booking-settings/online",
+        "body": {
+          "values": {
+            "online_enabled": true,
+            "online_url": ""
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "オンラインの予約を受け付けるには、会議の URL を入れてください。",
+          "fields": {
+            "online_url": "オンラインの予約を受け付けるには、会議の URL を入れてください。"
+          }
+        }
+      }
+    },
+    {
+      "what": "入力がだめ: Zoom はつながっていない",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/companies/{cid}/app/call/booking-settings/zoom",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "Zoom はつながっていません。"
+        }
+      }
+    }
+  ],
+  "sample_company": {
+    "menu の bot.canned": {
+      "screen": "bot.canned",
+      "title": "定型文",
+      "sub": "よく使う返信の文"
+    },
+    "GET …/chat/canned（まだ 1 つも無いとき）": {
+      "items": [
+        {
+          "id": "sample-k1",
+          "title": "お礼",
+          "text": "お問い合わせありがとうございます。担当の者から、あらためてご連絡いたします。"
+        },
+        {
+          "id": "sample-k2",
+          "title": "営業時間のご案内",
+          "text": "営業時間は、平日の 9 時から 18 時です。時間外のお問い合わせは、翌営業日にご返信いたします。"
+        }
+      ],
+      "sample": true
+    }
+  },
+  "ship350": {
+    "_about": "larubot.tokyo の本物のコード（出荷 350・HP の 007 への答え）が返した答えです（架空の会社・検査用の DB・S3 とお客様の画面への届け先は作り物）。{cid} は会社の ID、{conv_id} は会話の ID に読み替えてください。署名つきの URL は形だけの例です。",
+    "chat": [
+      {
+        "what": "会話の中身（担当者向けの情報: status・assignee・members・memos・can_reply）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "GET",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}"
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "waiting",
+            "status_label": "未担当",
+            "assignee": null,
+            "can_reply": true,
+            "memos": [],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "text": "外壁のひびの写真を送ってもいいですか",
+                "who": "visitor"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "text": "担当者におつなぎします。少々お待ちください。",
+                "who": "ai"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "引き継ぐ（自分が受け持つ）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/claim",
+          "body": {}
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "staff",
+            "status_label": "対応中",
+            "assignee": {
+              "id": "1",
+              "me": true,
+              "name": "山田 太郎"
+            },
+            "can_reply": true,
+            "memos": [],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "text": "外壁のひびの写真を送ってもいいですか",
+                "who": "visitor"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "text": "担当者におつなぎします。少々お待ちください。",
+                "who": "ai"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "返信（文だけ・client_id は送り直しで二重に届かないための印）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/messages",
+          "body": {
+            "text": "お待たせしました。担当の山田です。",
+            "client_id": "k-20261218-0001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "customer",
+            "status_label": "お客様の返信待ち",
+            "assignee": {
+              "id": "1",
+              "me": true,
+              "name": "山田 太郎"
+            },
+            "can_reply": true,
+            "memos": [],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "text": "担当者におつなぎします。少々お待ちください。",
+                "who": "ai"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "お待たせしました。担当の山田です。",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "画像を預ける（今までの口・24 時間使える file_id が返る）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/app/uploads",
+          "body": {
+            "file": {
+              "name": "photo.png",
+              "type": "image/png",
+              "data": "<base64>"
+            }
+          }
+        },
+        "response": {
+          "status": 201,
+          "body": {
+            "file_id": "<file_id>",
+            "size": 72,
+            "type": "image/png",
+            "url": "https://storage.example/uploads/app/1/c877654c6e2d45f79129bedd38dc5421.png?X-Amz-Expires=3600&X-Amz-Signature=…"
+          }
+        }
+      },
+      {
+        "what": "返信に画像（file_id だけ）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/messages",
+          "body": {
+            "file_id": "<file_id>",
+            "client_id": "k-20261218-0002"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "customer",
+            "status_label": "お客様の返信待ち",
+            "assignee": {
+              "id": "1",
+              "me": true,
+              "name": "山田 太郎"
+            },
+            "can_reply": true,
+            "memos": [],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "お待たせしました。担当の山田です。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/a5f04f7a32ce456ca751c529e684a884.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "返信に文と画像（文 → 画像の順に届く）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/messages",
+          "body": {
+            "text": "こちらの部分のことでしょうか。",
+            "file_id": "<file_id>"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "customer",
+            "status_label": "お客様の返信待ち",
+            "assignee": {
+              "id": "1",
+              "me": true,
+              "name": "山田 太郎"
+            },
+            "can_reply": true,
+            "memos": [],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "社内メモを足す（お客様には出ない・4,000 字まで）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/memo",
+          "body": {
+            "text": "写真では、ひびは 2 か所。"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "customer",
+            "status_label": "お客様の返信待ち",
+            "assignee": {
+              "id": "1",
+              "me": true,
+              "name": "山田 太郎"
+            },
+            "can_reply": true,
+            "memos": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "can_delete": true,
+                "can_edit": true,
+                "id": "1",
+                "text": "写真では、ひびは 2 か所。"
+              }
+            ],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "社内メモを直す（書いた本人だけ）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "PUT",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/memo/1",
+          "body": {
+            "text": "写真では、ひびは 2 か所（北側の壁）。"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "customer",
+            "status_label": "お客様の返信待ち",
+            "assignee": {
+              "id": "1",
+              "me": true,
+              "name": "山田 太郎"
+            },
+            "can_reply": true,
+            "memos": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "can_delete": true,
+                "can_edit": true,
+                "id": "1",
+                "text": "写真では、ひびは 2 か所（北側の壁）。"
+              }
+            ],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "担当者（佐藤）がメモを足す（自分のメモは can_edit・can_delete が true／山田さんのメモは両方 false）",
+        "who": "担当者（佐藤 花子・管理者でない）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/memo",
+          "body": {
+            "text": "明日の午前に折り返し予定（佐藤）"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "customer",
+            "status_label": "お客様の返信待ち",
+            "assignee": {
+              "id": "1",
+              "me": false,
+              "name": "山田 太郎"
+            },
+            "can_reply": false,
+            "memos": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "can_delete": false,
+                "can_edit": false,
+                "id": "1",
+                "text": "写真では、ひびは 2 か所（北側の壁）。"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "佐藤 花子",
+                "can_delete": true,
+                "can_edit": true,
+                "id": "2",
+                "text": "明日の午前に折り返し予定（佐藤）"
+              }
+            ],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "会社の管理者（山田）から見た同じ会話（佐藤さんのメモは can_edit: false・can_delete: true）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "GET",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}"
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "customer",
+            "status_label": "お客様の返信待ち",
+            "assignee": {
+              "id": "1",
+              "me": true,
+              "name": "山田 太郎"
+            },
+            "can_reply": true,
+            "memos": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "can_delete": true,
+                "can_edit": true,
+                "id": "1",
+                "text": "写真では、ひびは 2 か所（北側の壁）。"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "佐藤 花子",
+                "can_delete": true,
+                "can_edit": false,
+                "id": "2",
+                "text": "明日の午前に折り返し予定（佐藤）"
+              }
+            ],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "社内メモを消す（書いた本人か、会社の管理者）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/memo/2",
+          "body": null
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "customer",
+            "status_label": "お客様の返信待ち",
+            "assignee": {
+              "id": "1",
+              "me": true,
+              "name": "山田 太郎"
+            },
+            "can_reply": true,
+            "memos": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "can_delete": true,
+                "can_edit": true,
+                "id": "1",
+                "text": "写真では、ひびは 2 か所（北側の壁）。"
+              }
+            ],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "担当を変える（ほかのメンバーへ）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/claim",
+          "body": {
+            "user_id": "2",
+            "reassign": true
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "customer",
+            "status_label": "お客様の返信待ち",
+            "assignee": {
+              "id": "2",
+              "me": false,
+              "name": "佐藤 花子"
+            },
+            "can_reply": false,
+            "memos": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "can_delete": true,
+                "can_edit": true,
+                "id": "1",
+                "text": "写真では、ひびは 2 か所（北側の壁）。"
+              }
+            ],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "AI の対応に戻す（担当を外す）",
+        "who": "担当者（佐藤 花子・管理者でない）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/release",
+          "body": {}
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "ai",
+            "status_label": "AIが対応中",
+            "assignee": null,
+            "can_reply": true,
+            "memos": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "can_delete": false,
+                "can_edit": false,
+                "id": "1",
+                "text": "写真では、ひびは 2 か所（北側の壁）。"
+              }
+            ],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "完了にする",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/resolve",
+          "body": {}
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "done",
+            "status_label": "完了",
+            "assignee": null,
+            "can_reply": true,
+            "memos": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "can_delete": true,
+                "can_edit": true,
+                "id": "1",
+                "text": "写真では、ひびは 2 か所（北側の壁）。"
+              }
+            ],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "再開する",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/resolve",
+          "body": {
+            "reopen": true
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "id": "{conv_id}",
+            "status": "ai",
+            "status_label": "AIが対応中",
+            "assignee": null,
+            "can_reply": true,
+            "memos": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "can_delete": true,
+                "can_edit": true,
+                "id": "1",
+                "text": "写真では、ひびは 2 か所（北側の壁）。"
+              }
+            ],
+            "messages（最後の 2 つ）": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "text": "こちらの部分のことでしょうか。",
+                "who": "staff"
+              },
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "by": "山田 太郎",
+                "image": "https://storage.example/uploads/livechat/1/39a495a099f34a3d941d5bf482b50b18.png?X-Amz-Expires=3600&X-Amz-Signature=…",
+                "text": "[担当者が画像を送信しました]",
+                "who": "staff"
+              }
+            ],
+            "members": [
+              {
+                "id": "1",
+                "name": "山田 太郎"
+              },
+              {
+                "id": "2",
+                "name": "佐藤 花子"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "what": "既読にする（会話を開いたとき）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/read",
+          "body": {}
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "unread": 0
+          }
+        }
+      }
+    ],
+    "errors": [
+      {
+        "what": "ほかの人のメモは直せない（403）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "PUT",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/memo/2",
+          "body": {
+            "text": "書き換え"
+          }
+        },
+        "response": {
+          "status": 403,
+          "body": {
+            "error": "forbidden",
+            "error_description": "メモを直せるのは、書いた本人だけです。"
+          }
+        }
+      },
+      {
+        "what": "管理者でない人は、ほかの人のメモを消せない（403）",
+        "who": "担当者（佐藤 花子・管理者でない）",
+        "request": {
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/memo/1",
+          "body": null
+        },
+        "response": {
+          "status": 403,
+          "body": {
+            "error": "forbidden",
+            "error_description": "メモを消せるのは、書いた本人と会社の管理者だけです。"
+          }
+        }
+      },
+      {
+        "what": "無いメモ（404）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "DELETE",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/memo/999999",
+          "body": null
+        },
+        "response": {
+          "status": 404,
+          "body": {
+            "error": "not_found",
+            "error_description": "そのメモはありません。"
+          }
+        }
+      },
+      {
+        "what": "ほかの人が担当中に返信（409・お客様には送らない）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/messages",
+          "body": {
+            "text": "代わりに送ります"
+          }
+        },
+        "response": {
+          "status": 409,
+          "body": {
+            "error": "conflict",
+            "error_description": "別の担当者が対応中です。お客様には送っていません。"
+          }
+        }
+      },
+      {
+        "what": "ほかの人が担当中に、自分が受け持とうとした（409）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/claim",
+          "body": {}
+        },
+        "response": {
+          "status": 409,
+          "body": {
+            "error": "conflict",
+            "error_description": "別の担当者が先に受け持ちました。画面を読み直してください。"
+          }
+        }
+      },
+      {
+        "what": "LINE の会話に画像（400・何も送らない）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id_line}/messages",
+          "body": {
+            "file_id": "<file_id>"
+          }
+        },
+        "response": {
+          "status": 400,
+          "body": {
+            "error": "invalid_request",
+            "error_description": "この会話（LINE など）には、画像を送れません。文だけ送れます。お客様には送っていません。"
+          }
+        }
+      },
+      {
+        "what": "読めない file_id（400）",
+        "who": "担当者（佐藤 花子・管理者でない）",
+        "request": {
+          "method": "POST",
+          "path": "/api/v1/companies/{cid}/chat/conversations/{conv_id}/messages",
+          "body": {
+            "file_id": "x"
+          }
+        },
+        "response": {
+          "status": 400,
+          "body": {
+            "error": "invalid_request",
+            "error_description": "画像（file_id）を読めません。もう一度預けてから送ってください（預けてから 24 時間で切れます）。"
+          }
+        }
+      }
+    ],
+    "call": [
+      {
+        "what": "受付の一覧（counts に taken〔対応中〕が増えた・open は Web と同じ「だれも手を付けていない」）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "GET",
+          "path": "/api/v1/companies/{cid}/call/receptions"
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "counts": {
+              "open": 2,
+              "taken": 1,
+              "today": 3
+            },
+            "items": [
+              {
+                "at": "2026-12-18T09:21:03Z",
+                "callback": true,
+                "callback_label": null,
+                "caller_name": null,
+                "caller_number": "0X0******XX",
+                "duration_sec": 17,
+                "handled": false,
+                "handled_at": null,
+                "handled_by": null,
+                "id": "3",
+                "status": "open",
+                "status_label": "未対応",
+                "title": "資料請求です。番号は（番号）"
+              },
+              {
+                "…": "ほか 2 件"
+              }
+            ],
+            "next": null,
+            "sample": false
+          }
+        }
+      },
+      {
+        "what": "対応中だけ（state=taken）",
+        "who": "会社の管理者（山田 太郎）",
+        "request": {
+          "method": "GET",
+          "path": "/api/v1/companies/{cid}/call/receptions?state=taken"
+        },
+        "response": {
+          "status": 200,
+          "body": {
+            "cid": "{cid}",
+            "counts": {
+              "open": 2,
+              "taken": 1,
+              "today": 3
+            },
+            "items": [
+              {
+                "at": "2026-12-18T09:21:02Z",
+                "callback": true,
+                "callback_label": null,
+                "caller_name": null,
+                "caller_number": "0X0******XX",
+                "duration_sec": 17,
+                "handled": false,
+                "handled_at": null,
+                "handled_by": "佐藤 花子",
+                "id": "1",
+                "status": "taken",
+                "status_label": "対応中",
+                "title": "資料請求です。番号は（番号）"
+              }
+            ],
+            "next": null,
+            "sample": false
+          }
+        }
+      }
+    ],
+    "screens": {
+      "call.booking?id={予約の通知の id}": {
+        "screen": "call.booking",
+        "title": "見本 次郎 様の予約",
+        "sample": false,
+        "blocks": [
+          {
+            "type": "kv",
+            "title": "予約 #1",
+            "rows": [
+              {
+                "label": "日時",
+                "value": "12/21（月） 11:00〜12:00",
+                "kind": "text"
+              },
+              {
+                "label": "お名前",
+                "value": "見本 次郎 様",
+                "kind": "text"
+              },
+              {
+                "label": "受けた所",
+                "value": "手入力",
+                "kind": "text"
+              },
+              {
+                "label": "状態",
+                "value": "予約済み",
+                "kind": "badge"
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "label": "来店希望を開く",
+            "style": "primary",
+            "open": {
+              "screen": "bot.crm.visit",
+              "params": {
+                "id": "1"
+              }
+            }
+          },
+          {
+            "label": "予約表で見る",
+            "style": "secondary",
+            "open": {
+              "screen": "call.bookings",
+              "params": {
+                "date": "2026-12-21"
+              }
+            }
+          }
+        ],
+        "sub": "お客様のお電話番号・ご連絡は、受付の中身・来店希望の画面で見られます。"
+      },
+      "bot.crm.form_receipt?id={フォームの通知の id}": {
+        "screen": "bot.crm.form_receipt",
+        "title": "フォームの受付",
+        "sample": false,
+        "blocks": [
+          {
+            "type": "kv",
+            "title": "フォームの受付",
+            "rows": [
+              {
+                "label": "受付番号",
+                "value": "F20261218EXAMPLE",
+                "kind": "text"
+              },
+              {
+                "label": "フォーム",
+                "value": "お問い合わせ",
+                "kind": "text"
+              },
+              {
+                "label": "受けた日時",
+                "value": "12/18 18:21",
+                "kind": "text"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "お名前・ご連絡先・お問い合わせの中身は、この受付でできた案件に入っています。"
+          }
+        ],
+        "actions": [
+          {
+            "label": "案件を開く",
+            "style": "primary",
+            "open": {
+              "screen": "bot.crm.deal",
+              "params": {
+                "id": "4"
+              }
+            }
+          },
+          {
+            "label": "フォームを開く",
+            "style": "secondary",
+            "open": {
+              "screen": "bot.crm.form",
+              "params": {
+                "id": "1"
+              }
+            }
+          }
+        ],
+        "sub": "受付番号 F20261218EXAMPLE"
+      }
+    },
+    "in_app_return": {
+      "APP_RETURN": "jp.laruvisona.laru://browser/return",
+      "つないだあと（自動で移る先・ボタンも同じ）": [
+        "jp.laruvisona.laru://browser/return?done=calendar",
+        "jp.laruvisona.laru://browser/return?done=zoom",
+        "jp.laruvisona.laru://browser/return?done=seo.gsc"
+      ]
+    }
+  }
+}

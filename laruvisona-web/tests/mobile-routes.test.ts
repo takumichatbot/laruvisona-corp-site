@@ -22,7 +22,12 @@ test('larubot の知らせ：受付・会話・記事の 1 件と予約表を、
   assert.deepEqual(routeFromUrl('/laru/call/receptions/101?cid=cmp_a'), { kind: 'laru', target: 'call.reception', id: '101', cid: 'cmp_a' });
   assert.deepEqual(routeFromUrl('/laru/chat/conversations/c_d2ViLXNhbXBsZQ?cid=cmp_a'), { kind: 'laru', target: 'chat.conversation', id: 'c_d2ViLXNhbXBsZQ', cid: 'cmp_a' });
   assert.deepEqual(routeFromUrl('/laru/seo/articles/1?cid=cmp_a'), { kind: 'laru', target: 'seo.article', id: '1', cid: 'cmp_a' });
-  assert.deepEqual(routeFromUrl('/laru/call/bookings?cid=cmp_a'), { kind: 'laruScreen', screen: 'call.bookings', cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl('/laru/call/bookings?cid=cmp_a'), { kind: 'laruScreen', screen: 'call.bookings', params: {}, cid: 'cmp_a' });
+  // 予約 1 件・フォームの受付 1 件（larubot の 31 回目の 1-3）
+  assert.deepEqual(routeFromUrl('/laru/call/bookings/123?cid=cmp_a'), { kind: 'laruScreen', screen: 'call.booking', params: { id: '123' }, cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl('/laru/chat/forms/r_45?cid=cmp_a'), { kind: 'laruScreen', screen: 'bot.crm.form_receipt', params: { id: 'r_45' }, cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl('/laru/chat/forms/a%2Fb?cid=cmp_a'), { kind: 'home' }, '形の違う id は開かない');
+  assert.deepEqual(routeFromUrl('/laru/call/bookings/1/2'), { kind: 'home' });
   assert.deepEqual(routeFromUrl('/laru/chat?cid=cmp_a'), { kind: 'tab', tab: 'chat', cid: 'cmp_a' });
   // 会社の無い知らせ（今までの形）は、いまの会社のまま
   assert.deepEqual(routeFromUrl('/laru/seo'), { kind: 'tab', tab: 'seo', cid: null });

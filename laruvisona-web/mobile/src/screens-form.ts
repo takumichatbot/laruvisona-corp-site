@@ -11,7 +11,8 @@ import { renderArticleBody } from './article-view';
 import { openSheet } from './sheet';
 import { blankItem, isShown, lineCount, longLine, rowHead, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
 
-export type Upload = (file: File) => Promise<{ ok: true; fileId: string; url: string | null } | { ok: false; message: string }>;
+/** 預ける。kind: 'file'：資料（PDF・Word・Excel・CSV など。larubot の 32 回目の 1-1）。無ければ画像だけ */
+export type Upload = (file: File, kind?: 'file') => Promise<{ ok: true; fileId: string; url: string | null } | { ok: false; message: string }>;
 export type FormUi = {
   /** だめな所の出し先 */
   errorEls: Map<string, HTMLElement>;
@@ -279,10 +280,20 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         break;
       }
       case 'secret': {
-        const input = h('input', { id, type: 'text', class: 'secret-input', value: '', placeholder: f.set ? '設定済みです（変えるときだけ入れます）' : f.placeholder ?? undefined,
-          autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', readonly: f.readonly || undefined, 'aria-describedby': described });
+        // 入っている値は larubot が返さない（set だけ）。入れたときだけ送る。入れている文字は伏せる（「見せる」で確かめられる）
+        // type="password" にはしない（iOS が「パスワードを保存」を出すため）。文字は CSS で伏せる（.secret-input）
+        const input = h('input', { id, type: 'text', class: 'secret-input', value: '', placeholder: f.set ? '変えるときだけ入れます' : f.placeholder ?? undefined,
+          maxlength: f.max !== null ? String(f.max) : undefined, autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
+          readonly: f.readonly || undefined, 'aria-describedby': described, 'data-testid': 'secret-input' }) as HTMLInputElement;
         input.addEventListener('input', () => set(input.value));
-        wrap.append(h('div', { class: 'field-head' }, label(id), f.set ? h('span', { class: 'pill-quiet', text: '設定済み' }) : null), input);
+        const reveal = h('button', { type: 'button', class: 'link', 'aria-pressed': 'false', 'data-testid': 'secret-reveal', onClick: () => {
+          const show = !input.classList.contains('shown');
+          input.classList.toggle('shown', show);
+          reveal.textContent = show ? '隠す' : '見せる';
+          reveal.setAttribute('aria-pressed', String(show));
+        } }, '見せる');
+        wrap.append(h('div', { class: 'field-head' }, label(id), f.set ? h('span', { class: 'pill-quiet', text: '入っています' }) : null),
+          h('div', { class: 'secret-row' }, input, f.readonly ? null : reveal));
         break;
       }
       case 'image':
@@ -310,7 +321,7 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           if (!file) return;
           if (f.maxMb !== null && file.size > f.maxMb * 1024 * 1024) { status.textContent = `${f.maxMb}MB までのファイルを選んでください。`; status.hidden = false; pick.value = ''; return; }
           status.textContent = '預けています…'; status.hidden = false;
-          const r = await ui.upload(file);
+          const r = await ui.upload(file, isImage ? undefined : 'file');
           if (!wrap.isConnected) return;
           if (!r.ok) { status.textContent = r.message; pick.value = ''; return; }
           status.hidden = true;
@@ -322,6 +333,47 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         });
         wrap.append(h('span', { class: 'field-label', id: labelId }, f.label, mark), h('div', { class: 'upload' }, preview,
           h('div', { class: 'upload-actions' }, f.readonly ? null : h('label', { class: 'upload-pick', for: id, role: 'button', 'data-testid': 'upload-pick' }, isImage ? '画像を選ぶ' : 'ファイルを選ぶ'), pick, clear)), status);
+        break;
+      }
+      case 'files': {
+        // ファイルを何個か付ける（メールの添付・CSV の取り込み）。選ぶたびに larubot に預けて、file_id の並びを値にする
+        const status = h('p', { class: 'hint', role: 'status', hidden: true });
+        const list = h('ul', { class: 'file-list', 'data-testid': 'files-list' });
+        const ids = (): string[] => (Array.isArray(values[f.key]) ? (values[f.key] as string[]) : []);
+        const paintList = () => {
+          list.replaceChildren(...ids().map((fid) => {
+            const m = picked.get(fid);
+            return h('li', { class: 'file-item' }, h('span', { class: 'file-name', text: m?.name ?? '付けたファイル' }),
+              f.readonly ? null : h('button', { type: 'button', class: 'link danger', 'data-testid': 'files-remove', onClick: () => { set(ids().filter((x) => x !== fid)); paintList(); syncPick(); } }, '外す'));
+          }));
+          list.hidden = !ids().length;
+        };
+        const pick = h('input', { id, type: 'file', class: 'visually-hidden', multiple: f.max === 1 ? undefined : true, accept: f.accept ?? undefined, disabled: f.readonly || undefined }) as HTMLInputElement;
+        const pickLabel = h('label', { class: 'upload-pick', for: id, role: 'button', 'data-testid': 'files-pick' }, 'ファイルを選ぶ');
+        const syncPick = () => { const full = f.max !== null && ids().length >= f.max; pickLabel.hidden = full || f.readonly; };
+        pick.addEventListener('change', async () => {
+          const chosen = Array.from(pick.files ?? []);
+          pick.value = '';
+          if (!chosen.length) return;
+          const room = f.max === null ? chosen.length : Math.max(0, f.max - ids().length);
+          const take = chosen.slice(0, room);
+          const notes: string[] = [];
+          if (take.length < chosen.length) notes.push(`${f.max} 個までです。`);
+          for (const file of take) {
+            if (f.maxMb !== null && file.size > f.maxMb * 1024 * 1024) { notes.push(`「${file.name}」は ${f.maxMb}MB を超えています。`); continue; }
+            status.textContent = `預けています…（${file.name}）`; status.hidden = false;
+            const r = await ui.upload(file, 'file');
+            if (!wrap.isConnected) return;
+            if (!r.ok) { notes.push(`「${file.name}」：${r.message}`); continue; }
+            remember(r.fileId, r.url, file.name);
+            set([...ids().filter((x) => x !== r.fileId), r.fileId]);
+            paintList(); syncPick();
+          }
+          status.textContent = notes.join(' '); status.hidden = !notes.length;
+        });
+        paintList(); syncPick();
+        wrap.append(h('span', { class: 'field-label', id: labelId }, f.label, mark), list,
+          h('div', { class: 'upload-actions' }, pickLabel, pick), status);
         break;
       }
       case 'richtext': {

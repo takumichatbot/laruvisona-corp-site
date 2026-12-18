@@ -30,7 +30,13 @@ export type Ref =
   | { kind: 'tel'; number: string }
   | { kind: 'plans'; service: PlanService }
   | { kind: 'web'; path: string }
-  | { kind: 'url'; url: string };
+  /** external：アプリの外で開く（LINE の公式の URL。LINE のアプリが入っていれば LINE が開く。larubot の 31 回目の 8 章） */
+  | { kind: 'url'; url: string; external?: boolean }
+  /**
+   * ファイルを開く（larubot の 32 回目の 1-3）：署名つきの URL（1 時間）。札のヘッダーは付けずに受け取り、アプリの中のブラウザで見せる（PDF・画像・CSV の
+   * プレビューと共有）。name・type はファイルの名前と形（無いこともある）。信じる宛先（setFileOrigins）の URL だけ
+   */
+  | { kind: 'file'; url: string; name: string | null; type: string | null };
 
 /**
  * 呼んでよい場所。文字のときは larubot の会社（cid）：/api/v1/companies/{cid}/app/ の下。
@@ -58,8 +64,10 @@ export type Field = FieldBase & (
   | { type: 'multi'; value: string[]; options: Option[] }
   | { type: 'time' | 'date' | 'datetime'; value: string | null; min: string | null; max: string | null }
   | { type: 'color'; value: string | null }
-  | { type: 'secret'; set: boolean; placeholder: string | null }
+  | { type: 'secret'; set: boolean; placeholder: string | null; max: number | null }
   | { type: 'image' | 'file'; fileId: string | null; url: string | null; accept: string | null; maxMb: number | null }
+  /** ファイルを何個か付ける（larubot の 32 回目の 1-2）。値は、預けた file_id の並び。max：個数の上限・maxMb：1 つの大きさの上限 */
+  | { type: 'files'; value: string[]; accept: string | null; max: number | null; maxMb: number | null }
   | { type: 'richtext'; value: string; max: number | null }
   | { type: 'group'; fields: Field[] }
   /**
@@ -209,15 +217,37 @@ const dialable = (v: unknown): string | null => {
   return /^\+?\d{9,15}$/.test(digits) ? digits : null;
 };
 
+/* ── ファイルの宛先（larubot の 32 回目の 1-3）。アプリが起きたときに、larubot のオリジンを入れる ── */
+let fileOrigins: string[] = [];
+export function setFileOrigins(list: string[]) {
+  fileOrigins = list.flatMap((x) => { try { const u = new URL(x); return u.protocol === 'https:' || u.hostname === '127.0.0.1' || u.hostname === 'localhost' ? [u.origin] : []; } catch { return []; } });
+}
+const fileUrl = (v: unknown): string | null => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s || s.length > 2000) return null;
+  try {
+    const u = new URL(s);
+    return fileOrigins.includes(u.origin) && !u.username && !u.password && (u.protocol === 'https:' || u.hostname === '127.0.0.1' || u.hostname === 'localhost') ? u.toString() : null;
+  } catch { return null; }
+};
+/** LINE の公式の URL（https://line.me/ のはじまりだけ。larubot の 31 回目の 8 章：合言葉を入れた LINE のトークを開く） */
+const lineUrl = (v: string): string | null => {
+  try { const u = new URL(v.trim()); return u.protocol === 'https:' && u.hostname === 'line.me' && !u.username && !u.password && v.length <= 1000 ? u.toString() : null; } catch { return null; }
+};
+
 /* ── 行き先・押せるもの ── */
 const NATIVE: readonly NativeTarget[] = ['call.reception', 'chat.conversation', 'seo.article', 'hp.editor', 'hp.preview', 'hp.new-site'];
 const PLAN_SERVICES: readonly PlanService[] = ['call', 'bot', 'seo', 'hp'];
 export function parseRef(v: unknown, scope: Scope = ''): Ref | null {
   const o = obj(v);
   if (!o) return null;
-  // 外のページ：HP の記述だけ（https。手元の検証の HP は http の自分自身も）。larubot の記述では読まない
+  if (typeof o.file === 'string') {
+    const url = fileUrl(o.file);
+    return url ? { kind: 'file', url, name: str(o.name, 160), type: str(o.type, 120) } : null;
+  }
+  // 外のページ：HP の記述だけ（https。手元の検証の HP は http の自分自身も）。larubot の記述では、LINE の公式の URL だけ（アプリの外で開く）
   if (typeof o.url === 'string') {
-    if (typeof scope === 'string') return null;
+    if (typeof scope === 'string') { const url = lineUrl(o.url); return url ? { kind: 'url', url, external: true } : null; }
     const s = o.url.trim();
     if (s.length > 1000) return null;
     try {
@@ -298,7 +328,7 @@ const pickOne = (options: Option[], v: unknown): string | null => {
 };
 const optValue = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, 200) : typeof v === 'number' || typeof v === 'boolean' ? String(v) : null);
 
-const FIELD_TYPES = ['text', 'textarea', 'number', 'toggle', 'select', 'radio', 'multi', 'time', 'date', 'datetime', 'color', 'secret', 'image', 'file', 'richtext', 'group', 'repeat'] as const;
+const FIELD_TYPES = ['text', 'textarea', 'number', 'toggle', 'select', 'radio', 'multi', 'time', 'date', 'datetime', 'color', 'secret', 'image', 'file', 'files', 'richtext', 'group', 'repeat'] as const;
 const MAX_DEPTH = 3;
 export function parseField(v: unknown, depth = 0): Field | null {
   const o = obj(v);
@@ -348,7 +378,9 @@ export function parseField(v: unknown, depth = 0): Field | null {
       return { ...base, type, value: c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : null };
     }
     case 'secret':
-      return { ...base, type, set: o.set === true, placeholder: str(o.placeholder, 120) };
+      return { ...base, type, set: o.set === true, placeholder: str(o.placeholder, 120), max };
+    case 'files':
+      return { ...base, type, value: fileIds(o.value), accept: str(o.accept, 400), max: count(o.max), maxMb: num(o.max_mb) };
     case 'image':
     case 'file':
       return { ...base, type, fileId: str(first(o, 'file_id', 'value'), ID_MAX), url: httpsUrl(o.url), accept: str(o.accept, 120), maxMb: num(o.max_mb) };
@@ -371,6 +403,8 @@ export function parseField(v: unknown, depth = 0): Field | null {
   }
 }
 const first = (o: Obj, ...keys: string[]): unknown => { for (const k of keys) if (o[k] !== undefined && o[k] !== null) return o[k]; return undefined; };
+/** 預けたファイルの札（file_id）の並び（文字だけ・重なりは 1 つに・20 個まで） */
+const fileIds = (v: unknown): string[] => Array.from(new Set(arr(v).flatMap((x) => { const id = str(x, ID_MAX); return id ? [id] : []; }))).slice(0, 20);
 function parseFields(list: unknown[], depth: number): Field[] {
   const seen = new Set<string>();
   return list.flatMap((x) => {
@@ -390,7 +424,8 @@ export function valueOf(f: Field): Value {
     case 'file': return f.fileId;
     case 'group': return initialValues(f.fields);
     case 'repeat': return f.items.map((it) => ({ ...it }));
-    case 'multi': return [...f.value];
+    case 'multi':
+    case 'files': return [...f.value];
     default: return f.value;
   }
 }
@@ -439,6 +474,7 @@ function coerce(f: Field, v: unknown): Value {
     case 'secret': return '';
     case 'image':
     case 'file': return str(v, ID_MAX);
+    case 'files': return fileIds(v);
     case 'group': { const g = obj(v); return g ? fillValues(f.fields, g) : initialValues(f.fields); }
     case 'repeat': return arr(v).flatMap((x) => { const it = obj(x); return it ? [fillItem(f.fields, it)] : []; }).slice(0, 200);
     default: return null;
@@ -533,7 +569,17 @@ export function validate(fields: Field[], values: Values, prefix = ''): Record<s
       items.forEach((it, i) => Object.assign(errors, validate(f.fields, obj(it) ? it : {}, `${path}.${i}.`)));
       continue;
     }
-    if (f.type === 'secret') { if (f.required && !f.set && isEmpty(f, v)) errors[path] = '入れてください。'; continue; }
+    if (f.type === 'secret') {
+      if (f.required && !f.set && isEmpty(f, v)) errors[path] = '入れてください。';
+      else if (f.max !== null && typeof v === 'string' && Array.from(v).length > f.max) errors[path] = `${f.max} 字までです。`;
+      continue;
+    }
+    if (f.type === 'files') {
+      const n = Array.isArray(v) ? v.length : 0;
+      if (f.required && !n) errors[path] = 'ファイルを付けてください。';
+      else if (f.max !== null && n > f.max) errors[path] = `${f.max} 個までです。`;
+      continue;
+    }
     if (f.required && isEmpty(f, v)) { errors[path] = f.type === 'select' || f.type === 'radio' || f.type === 'multi' ? '選んでください。' : '入れてください。'; continue; }
     if ((f.type === 'text' || f.type === 'textarea' || f.type === 'richtext') && typeof v === 'string') {
       // 1 行に 1 つ（lines）のときの max は、1 行の長さの上限（全体の長さではない。larubot の 23 回目の例の「重要語」＝30 行・1 行 20 字）

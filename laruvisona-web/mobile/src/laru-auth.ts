@@ -29,7 +29,10 @@ const http: LaruHttp = async (method, path, o = {}) => {
   if (o.form) headers['Content-Type'] = 'application/x-www-form-urlencoded';
   try {
     if (Capacitor.isNativePlatform()) {
-      const r = await CapacitorHttp.request({ method, url, headers, data: o.json ?? o.form, responseType: 'text', connectTimeout: 15_000, readTimeout: 20_000 });
+      // 画面の口の実行（/app/ への POST・PUT など）は、時間のかかるものがある（競合の分析 1〜2 分・WordPress の確かめ 45 秒・名刺の読み取り・AI の下書き。
+      // larubot の 32 回目の 1-6）。待ち時間を 130 秒にする。ほかは 20 秒
+      const long = method !== 'GET' && /\/app\//.test(path);
+      const r = await CapacitorHttp.request({ method, url, headers, data: o.json ?? o.form, responseType: 'text', connectTimeout: 15_000, readTimeout: long ? 130_000 : 20_000 });
       return { status: r.status, data: parse(r.data) } satisfies HttpResult;
     }
     const body = o.json ? JSON.stringify(o.json) : o.form ? new URLSearchParams(o.form).toString() : undefined;

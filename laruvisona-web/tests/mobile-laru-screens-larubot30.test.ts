@@ -34,12 +34,12 @@ test('18 の画面：まとまり・押すもの・入力の欄・行の行き�
     assert.deepEqual(s.actions.map((a) => a.label), ((raw.actions ?? []) as Raw[]).map((a) => a.label), `${name} の押すもの`);
     for (const rb of raw.blocks as Raw[]) {
       if (rb.type === 'form') {
-        const b = s.blocks.find((x): x is BlockOf<'form'> => x.type === 'form' && x.id === rb.id);
+        const b: BlockOf<'form'> | undefined = s.blocks.find((x): x is BlockOf<'form'> => x.type === 'form' && x.id === rb.id);
         assert.deepEqual(b?.fields.map((f) => `${f.key}:${f.type}`), (rb.fields as Raw[]).map((f) => `${f.key}:${f.type}`), `${name} の ${rb.id}`);
         if (rb.submit) assert.ok(b?.submit?.path.startsWith(`/api/v1/companies/${CID}/app/`), `${name} の保存の口`);
       }
       if (rb.type === 'list') {
-        const b = s.blocks.find((x): x is BlockOf<'list'> => x.type === 'list' && x.id === rb.id);
+        const b: BlockOf<'list'> | undefined = s.blocks.find((x): x is BlockOf<'list'> => x.type === 'list' && x.id === rb.id);
         assert.equal(b?.items.length, (rb.items as Raw[]).length, `${name} の ${rb.id} の行`);
         (rb.items as Raw[]).forEach((it, i) => {
           assert.deepEqual(b?.items[i].actions.map((a) => a.label), ((it.actions ?? []) as Raw[]).map((a) => a.label), `${name} の ${rb.id} の ${i} 行目の操作`);

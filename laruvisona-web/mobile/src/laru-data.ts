@@ -57,10 +57,14 @@ export type ChatMessage = { who: 'visitor' | 'ai' | 'staff'; text: string; at: s
 /** 会話の状態（larubot の 27 回目の G-2）：AI が対応中・未担当・対応中・お客様の返信待ち・完了 */
 export type ChatStatus = 'ai' | 'waiting' | 'staff' | 'customer' | 'done';
 export type ChatPerson = { id: string; name: string };
-export type ChatMemo = { text: string; by: string | null; at: string | null };
+/** 社内メモ。id があれば直す・消すができる（larubot の 31 回目の 1-4。canEdit：書いた本人・canDelete：本人か会社の管理者） */
+export type ChatMemo = { id: string | null; text: string; by: string | null; at: string | null; canEdit: boolean; canDelete: boolean };
 export type ConversationDetail = Conversation & {
   messages: ChatMessage[]; canReply: boolean; sample: boolean;
-  /** 返信に画像を付けられる会話か（larubot が can_send_image: true を付けた会話だけ。010 の 4 章）。付けるときは uploads で預けた file_id を送る */
+  /**
+   * 返信に画像を付けられる会話か：ホームページのチャット（ウィジェット・channel が web）の会話だけ（larubot の 31 回目の 1-2。
+   * LINE などの会話は 400 で何も送らない）。付けるときは uploads で預けた file_id を送る
+   */
   canSendImage: boolean;
   /**
    * 担当者向けの操作（受け持つ・担当を変える・メモ・完了と再開・AI に戻す）が使える会話か。status が届いた会話だけ true
@@ -194,11 +198,15 @@ export function parseConversationDetail(v: unknown): ConversationDetail | null {
   const aid = a ? str(a.id, ID_MAX) : null;
   const person = (x: unknown): ChatPerson[] => { const p = obj(x); const id = p ? str(p.id, ID_MAX) : null; const name = p ? str(p.name, 60) : null; return id && name ? [{ id, name }] : []; };
   return {
-    ...base, messages, canReply: o.can_reply === true, sample: o.sample === true, canSendImage: o.can_send_image === true,
+    ...base, messages, canReply: o.can_reply === true, sample: o.sample === true, canSendImage: base.channel === 'web',
     ops: status !== null, status, statusLabel: str(o.status_label, 30),
     assignee: a && aid ? { id: aid, name: str(a.name, 60) ?? '', me: a.me === true } : null,
     members: (Array.isArray(o.members) ? o.members : []).flatMap(person).slice(0, 200),
-    memos: (Array.isArray(o.memos) ? o.memos : []).flatMap((m) => { const x = obj(m); const text = x ? str(x.text, 4000) : null; return x && text ? [{ text, by: str(x.by, 60), at: iso(x.at) }] : []; }).slice(-20),
+    memos: (Array.isArray(o.memos) ? o.memos : []).flatMap((m) => {
+      const x = obj(m); const text = x ? str(x.text, 4000) : null;
+      const mid = x ? str(x.id, ID_MAX) : null;
+      return x && text ? [{ id: mid, text, by: str(x.by, 60), at: iso(x.at), canEdit: !!mid && x.can_edit === true, canDelete: !!mid && x.can_delete === true }] : [];
+    }).slice(-20),
   };
 }
 const CHAT_STATUS = ['ai', 'waiting', 'staff', 'customer', 'done'] as const;
@@ -292,7 +300,8 @@ export function createLaruData(request: LaruRequest) {
   }
 
   return {
-    receptions(cid: string, o: { state?: 'all' | 'open'; before?: string | null; limit?: number } = {}) {
+    /** state：all・open（だれも手を付けていない＝Web の未対応と同じ）・taken（対応中。larubot の 31 回目の 1-1） */
+    receptions(cid: string, o: { state?: 'all' | 'open' | 'taken'; before?: string | null; limit?: number } = {}) {
       return call('GET', `${base(cid)}/call/receptions${query({ limit: o.limit ?? 30, state: o.state ?? 'all', before: o.before })}`, undefined,
         (d) => parseListing(d, parseReception), 'unavailable');
     },
@@ -317,8 +326,8 @@ export function createLaruData(request: LaruRequest) {
     reply(cid: string, id: string, text: string, clientId?: string, imageFileId?: string | null) {
       const json: Record<string, unknown> = { text };
       if (clientId && /^[A-Za-z0-9]{1,64}$/.test(clientId)) json.client_id = clientId;
-      // 画像（larubot の uploads で預けた file_id）。can_send_image の会話だけで使う
-      if (imageFileId) json.image_file_id = imageFileId.slice(0, ID_MAX);
+      // 画像（larubot の uploads で預けた file_id。31 回目の 1-2）。文と画像のどちらかが要る（両方なら、文 → 画像の順に届く）
+      if (imageFileId) json.file_id = imageFileId.slice(0, ID_MAX);
       return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/messages`, json, parseConversationDetail, 'gone');
     },
     /**
@@ -335,6 +344,13 @@ export function createLaruData(request: LaruRequest) {
     },
     memo(cid: string, id: string, text: string) {
       return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/memo`, { text: text.slice(0, 4000) }, parseConversationDetail, 'gone');
+    },
+    /** 社内メモを直す（書いた本人だけ・403 は文のまま）・消す（本人か会社の管理者）。答えは操作したあとの会話の中身（31 回目の 1-4） */
+    memoEdit(cid: string, id: string, memoId: string, text: string) {
+      return call('PUT', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/memo/${encodeURIComponent(memoId)}`, { text: text.slice(0, 4000) }, parseConversationDetail, 'gone');
+    },
+    memoDelete(cid: string, id: string, memoId: string) {
+      return call('DELETE', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/memo/${encodeURIComponent(memoId)}`, undefined, parseConversationDetail, 'gone');
     },
     resolve(cid: string, id: string, reopen = false) {
       return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/resolve`, reopen ? { reopen: true } : {}, parseConversationDetail, 'gone');
