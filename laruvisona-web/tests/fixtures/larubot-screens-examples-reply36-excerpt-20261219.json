@@ -1,0 +1,281 @@
+{
+  "_about": "larubot.tokyo の 36 回目の答えの例（出荷 366・自動化のルールの添付ファイル）から、添付の欄にかかわる所だけを抜き出したもの（欄の定義は元のまま。ほかの欄は省いた）。{cid} は会社の ID、{id} はルールの ID。",
+  "ship366": [
+    {
+      "what": "新しいルールの画面（抜き出し）",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/app/screens/bot.crm.rule.edit"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "actions": [],
+          "blocks": [
+            {
+              "fields": [
+                {
+                  "key": "name",
+                  "label": "ルールの名前",
+                  "max": 100,
+                  "required": true,
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "key": "action_type",
+                  "label": "すること",
+                  "options": [
+                    {
+                      "label": "メールを送る",
+                      "value": "send_email"
+                    },
+                    {
+                      "label": "Slack に知らせる",
+                      "value": "notify_slack"
+                    },
+                    {
+                      "label": "外の仕組み（Webhook）へ送る",
+                      "value": "outbound_webhook"
+                    },
+                    {
+                      "label": "ステップメール",
+                      "value": "email_sequence"
+                    },
+                    {
+                      "label": "印（タグ）を付ける",
+                      "value": "add_tag"
+                    }
+                  ],
+                  "required": true,
+                  "type": "select",
+                  "value": "send_email"
+                },
+                {
+                  "help": "AI が書くときは空でかまいません。",
+                  "key": "subject",
+                  "label": "件名",
+                  "max": 200,
+                  "show_if": {
+                    "in": [
+                      "send_email"
+                    ],
+                    "key": "action_type"
+                  },
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "accept": "image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                  "help": "お客様へのメールに付けるファイルです（PDF・画像・Word・Excel・PowerPoint・テキスト・CSV・8 MB まで）。",
+                  "key": "attachment",
+                  "label": "添付ファイル（任意・1 つ）",
+                  "max": 1,
+                  "max_mb": 8,
+                  "show_if": {
+                    "in": [
+                      "send_email"
+                    ],
+                    "key": "action_type"
+                  },
+                  "type": "files",
+                  "value": []
+                },
+                {
+                  "key": "tag",
+                  "label": "付ける印（タグ）",
+                  "max": 50,
+                  "show_if": {
+                    "in": [
+                      "add_tag"
+                    ],
+                    "key": "action_type"
+                  },
+                  "type": "text",
+                  "value": ""
+                }
+              ],
+              "id": "rule",
+              "submit": {
+                "label": "作る",
+                "method": "POST",
+                "path": "/api/v1/companies/{cid}/app/bot/crm/automation"
+              },
+              "title": "新しいルール",
+              "type": "form"
+            }
+          ],
+          "sample": false,
+          "screen": "bot.crm.rule.edit",
+          "sub": "きっかけ → すること の順に決めます。",
+          "title": "新しいルール"
+        }
+      }
+    },
+    {
+      "what": "ルールを直す画面（抜き出し・いまの添付と添付を外す）",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/companies/{cid}/app/screens/bot.crm.rule.edit?id={id}"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "actions": [],
+          "blocks": [
+            {
+              "fields": [
+                {
+                  "key": "name",
+                  "label": "ルールの名前",
+                  "max": 100,
+                  "required": true,
+                  "type": "text",
+                  "value": "資料のご案内"
+                },
+                {
+                  "key": "action_type",
+                  "label": "すること",
+                  "options": [
+                    {
+                      "label": "メールを送る",
+                      "value": "send_email"
+                    },
+                    {
+                      "label": "Slack に知らせる",
+                      "value": "notify_slack"
+                    },
+                    {
+                      "label": "外の仕組み（Webhook）へ送る",
+                      "value": "outbound_webhook"
+                    },
+                    {
+                      "label": "ステップメール",
+                      "value": "email_sequence"
+                    },
+                    {
+                      "label": "印（タグ）を付ける",
+                      "value": "add_tag"
+                    }
+                  ],
+                  "required": true,
+                  "type": "select",
+                  "value": "send_email"
+                },
+                {
+                  "help": "AI が書くときは空でかまいません。",
+                  "key": "subject",
+                  "label": "件名",
+                  "max": 200,
+                  "show_if": {
+                    "in": [
+                      "send_email"
+                    ],
+                    "key": "action_type"
+                  },
+                  "type": "text",
+                  "value": "資料をお送りします"
+                },
+                {
+                  "accept": "image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                  "help": "いまの添付: 会社案内.pdf。新しいファイルを選ぶと差し替えます（予約中のメールにも、送るときの添付が付きます）。",
+                  "key": "attachment",
+                  "label": "添付ファイル（任意・1 つ）",
+                  "max": 1,
+                  "max_mb": 8,
+                  "show_if": {
+                    "in": [
+                      "send_email"
+                    ],
+                    "key": "action_type"
+                  },
+                  "type": "files",
+                  "value": []
+                },
+                {
+                  "key": "attachment_remove",
+                  "label": "添付を外す（いまの添付: 会社案内.pdf）",
+                  "show_if": {
+                    "in": [
+                      "send_email"
+                    ],
+                    "key": "action_type"
+                  },
+                  "type": "toggle",
+                  "value": false
+                },
+                {
+                  "key": "tag",
+                  "label": "付ける印（タグ）",
+                  "max": 50,
+                  "show_if": {
+                    "in": [
+                      "add_tag"
+                    ],
+                    "key": "action_type"
+                  },
+                  "type": "text",
+                  "value": ""
+                }
+              ],
+              "id": "rule",
+              "submit": {
+                "label": "保存する",
+                "method": "PUT",
+                "path": "/api/v1/companies/{cid}/app/bot/crm/automation/{id}/rule"
+              },
+              "title": "ルールを直す",
+              "type": "form"
+            }
+          ],
+          "sample": false,
+          "screen": "bot.crm.rule.edit",
+          "sub": "きっかけ → すること の順に決めます。",
+          "title": "資料のご案内"
+        }
+      }
+    },
+    {
+      "what": "添付を外す",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/crm/automation/{id}/rule",
+        "body": {
+          "values": {
+            "attachment_remove": true
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "message": "保存しました。"
+        }
+      }
+    },
+    {
+      "what": "添付ファイルを選び直してもらうとき（400・fields）",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/companies/{cid}/app/bot/crm/automation/{id}/rule",
+        "body": {
+          "values": {
+            "attachment": [
+              "<切れた file_id>"
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": "invalid_request",
+          "error_description": "添付ファイルを選び直してください（預けてから 24 時間で使えなくなります）。",
+          "fields": {
+            "attachment": "添付ファイルを選び直してください（預けてから 24 時間で使えなくなります）。"
+          }
+        }
+      }
+    }
+  ]
+}

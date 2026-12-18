@@ -471,20 +471,46 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           document.addEventListener('selectionchange', onSel);
           const inEditor = (r: Range | null) => (r && editor.contains(r.commonAncestorContainer) ? r : null);
           const BLOCK = 'p,li,h2,h3,h4,blockquote,td,th,pre,figcaption';
-          /** 選んだ所を、直した文に入れ替える。1 つの段落の中なら、段落の枠は外して文だけを入れる */
+          /**
+           * 選んだ所を、直した文に入れ替える。
+           * ・答えが 1 つの段落で、1 つの段落（見出し・箇条の 1 行など）の中を選んだとき：段落の枠を外して、文だけを入れる
+           * ・答えが段落 2 つ以上で、段落（p）の中を選んだとき：その段落を、選んだ所の前と後ろに分けて、間に答えの段落をそのまま入れる
+           *   （段落の中に段落を作らない。larubot の 36 回目の 2 章：段落 2 つ以上は、段落のまま入れる）
+           * ・箇条の 1 行・表の枡・引用の中は、段落のまま入れられる。見出しなど段落を入れられない所は、改行でつなぐ
+           * ・いくつもの段落にまたがって選んだときは、答えをそのまま入れる
+           */
           const replaceRange = (r: Range, html: string) => {
             const made = renderArticleBody(html, { edit: true });
+            const parts = Array.from(made.childNodes).filter((n) => n.nodeType === Node.ELEMENT_NODE || (n.textContent ?? '').trim());
+            const multi = parts.filter((n) => n.nodeType === Node.ELEMENT_NODE).length >= 2;
             const host = (r.commonAncestorContainer.nodeType === Node.ELEMENT_NODE ? r.commonAncestorContainer as Element : r.commonAncestorContainer.parentElement)?.closest(BLOCK);
             const inline = !!host && editor.contains(host);
-            const nodes: Node[] = [];
-            for (const n of Array.from(made.childNodes)) {
-              if (inline && n.nodeType === Node.ELEMENT_NODE && (n as Element).tagName === 'P') {
-                if (nodes.length) nodes.push(document.createElement('br'));
-                nodes.push(...Array.from(n.childNodes));
-              } else nodes.push(n);
+            const unwrap = () => {
+              const nodes: Node[] = [];
+              for (const n of parts) {
+                if (n.nodeType === Node.ELEMENT_NODE && (n as Element).tagName === 'P') {
+                  if (nodes.length) nodes.push(document.createElement('br'));
+                  nodes.push(...Array.from(n.childNodes));
+                } else nodes.push(n);
+              }
+              return nodes;
+            };
+            if (inline && host && multi && host.tagName === 'P') {
+              const tail = document.createRange();
+              tail.setStart(r.endContainer, r.endOffset);
+              tail.setEnd(host, host.childNodes.length);
+              const after = tail.extractContents();
+              r.deleteContents();
+              let last: ChildNode = host;
+              for (const n of parts) { last.after(n); last = n as ChildNode; }
+              if ((after.textContent ?? '').trim() || (after as DocumentFragment).querySelector?.('img')) { const p = document.createElement('p'); p.append(after); last.after(p); }
+              if (!(host.textContent ?? '').trim() && !host.querySelector('img')) host.remove();
+              read();
+              return;
             }
+            const asBlocks = !inline || (multi && !!host && /^(LI|TD|TH|BLOCKQUOTE)$/.test(host.tagName));
             const frag = document.createDocumentFragment();
-            frag.append(...nodes);
+            frag.append(...(asBlocks ? parts : unwrap()));
             r.deleteContents();
             r.insertNode(frag);
             read();
