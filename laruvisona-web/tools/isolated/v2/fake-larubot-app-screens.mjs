@@ -120,6 +120,14 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
     const cid = decodeURIComponent(m[1]);
     const rest = m[2];
     if (!ctx.permOf(cid)) return [403, { error: 'forbidden', error_description: 'この会社のメンバーではありません。' }];
+    // 預ける口（uploads）は、どの例の出し方でも同じ（チャットの返信の画像・入力の項目の画像とファイル）
+    if (rest === 'uploads' && method === 'POST') {
+      if (ctx.permOf(cid) === 'readonly') return [403, { error: 'forbidden', error_description: '閲覧のみの方は、変更できません。' }];
+      const f = body?.file;
+      if (!f || typeof f.data !== 'string' || !f.data) return [400, { error: 'invalid_request', error_description: 'ファイルがありません。' }];
+      stateOf(cid).uploads += 1;
+      return [201, { file_id: `file_${++seq}`, url: 'https://larubot.tokyo/static/preview/uploaded.png' }];
+    }
     if (flags.examples === 'reply23' || flags.examples === 'reply24') {
       if (method !== 'GET' && ctx.permOf(cid) === 'readonly') return [403, { error: 'forbidden', error_description: '閲覧のみの方は、変更できません。' }];
       return real.handle(method, cid, rest, query, body, flags);
@@ -195,12 +203,6 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
       if (!who) return [404, { error: 'not_found', error_description: '見つかりません' }];
       if (method === 'DELETE') { st.members = list.filter((x) => x !== who); return saved('account.team', 'チームから外しました'); }
       if (method === 'PATCH') { who.role = ROLE[values.role] ?? who.role; return saved('account.team', '役割を変えました'); }
-    }
-    if (rest === 'uploads' && method === 'POST') {
-      const f = body?.file;
-      if (!f || typeof f.data !== 'string' || !f.data) return [400, { error: 'invalid_request', error_description: 'ファイルがありません。' }];
-      st.uploads += 1;
-      return [201, { file_id: `file_${++seq}`, url: 'https://larubot.tokyo/static/preview/uploaded.png' }];
     }
     return [404, { error: 'not_found', error_description: '見つかりません' }];
   }

@@ -114,9 +114,11 @@ function seedCompany(cid, flags) {
 export function createAppData({ now = Date.now } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
+  // replyImage：返信に画像（uploads の file_id を image_file_id で）を付けられる会話に can_send_image: true を付ける（HP 側 010 の 4 章の案）
   // chatOps：会話の担当者向けの操作（larubot の 27 回目の G-2：受け持つ・担当を変える・メモ・完了と再開・AI に戻す・定型文）を出す
-  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false });
+  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, replyImage: false });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
+  const replies = [];               // 届いた返信（試験で、送られた形を確かめる。GET /__test/app-data/replies）
   let flags = FLAGS();
   const of = (cid) => { const key = `${cid}:${flags.sampleCompany}`; if (!data.has(key)) data.set(key, seedCompany(cid, flags)); return data.get(key); };
   const isSample = (cid) => cid === 'cmp_b' && flags.sampleCompany;
@@ -168,13 +170,14 @@ export function createAppData({ now = Date.now } = {}) {
   const chatStatus = (c) => c.status ?? (c.open ? 'waiting' : 'ai');
   const conversationFull = (c, canReply, sample, cid) => {
     const base = { ...conversationRow(c, sample), cid, sample,
-      messages: c.messages.map(([who, text, min]) => ({ who, text, at: ago(min), ...(who === 'staff' && !sample ? { by: '見本 太郎' } : {}) })) };
-    if (!flags.chatOps) return { ...base, can_reply: canReply && flags.reply };
+      messages: c.messages.map(([who, text, min, image]) => ({ who, text, at: ago(min), ...(image ? { image } : {}), ...(who === 'staff' && !sample ? { by: '見本 太郎' } : {}) })) };
+    const img = (ok) => (ok && flags.replyImage && !sample ? { can_send_image: true } : {});
+    if (!flags.chatOps) return { ...base, can_reply: canReply && flags.reply, ...img(canReply && flags.reply) };
     const status = chatStatus(c);
     const a = c.assignee ? MEMBERS.find((m) => m.id === c.assignee) : null;
     return { ...base, open: status === 'waiting' || status === 'staff' || status === 'customer', status, status_label: CHAT_LABEL[status],
       assignee: a ? { ...a, me: a.id === '1' } : null, members: MEMBERS, memos: (c.memos ?? []).slice(-20),
-      can_reply: canReply && flags.reply && status !== 'done' && (!a || a.id === '1') };
+      can_reply: canReply && flags.reply && status !== 'done' && (!a || a.id === '1'), ...img(canReply && flags.reply && status !== 'done' && (!a || a.id === '1')) };
   };
   // SEO：状態は published と draft だけ。公開した時刻・公開の予定は持っていない（いつも null）
   const articleRow = (a) => ({ id: a.id, title: a.title, status: a.status, keyword: a.keyword, created_at: ago(a.crtMin ?? a.updMin + 60), updated_at: ago(a.updMin),
@@ -192,7 +195,8 @@ export function createAppData({ now = Date.now } = {}) {
   }
 
   return {
-    reset() { data = new Map(); flags = FLAGS(); },
+    reset() { data = new Map(); flags = FLAGS(); replies.length = 0; },
+    replies: () => replies.slice(-20),
     setFlags(next) { flags = { ...flags, ...next }; return flags; },
     getFlags() { return flags; },
     /**
@@ -290,11 +294,14 @@ export function createAppData({ now = Date.now } = {}) {
           if (flags.chatOps && c.assignee && c.assignee !== '1') return fail(409, 'conflict', '別の担当者が対応中です。お客様には送っていません。');
           const text = typeof body.text === 'string' ? body.text.trim() : '';
           if (flags.replyConflict) return fail(409, 'conflict', '別の担当者が対応中です。お客様には送っていません。');
-          if (!text || text.length > 4000) return fail(400, 'invalid_request', '返信は 1〜4000 文字で送ってください。');
+          const imageId = body.image_file_id;
+          if (imageId !== undefined && (!flags.replyImage || typeof imageId !== 'string' || !/^file_\d+$/.test(imageId))) return fail(400, 'invalid_request', 'この画像は付けられません。');
+          if ((!text && !imageId) || text.length > 4000) return fail(400, 'invalid_request', '返信は 1〜4000 文字で送ってください。');
           const clientId = typeof body.client_id === 'string' ? body.client_id : '';
           if (clientId && seenClientIds.has(`${cid}:${id}:${clientId}`)) return [200, conversationFull(c, write, sample, cid)];
           if (clientId) seenClientIds.add(`${cid}:${id}:${clientId}`);
-          c.messages.push(['staff', text, 0]); c.min = 0; c.open = false;
+          replies.push({ cid, id, text, image_file_id: imageId ?? null });
+          c.messages.push(['staff', text, 0, imageId ? 'https://larubot.tokyo/static/preview/uploaded.png' : undefined]); c.min = 0; c.open = false;
           return [200, conversationFull(c, write, sample, cid)];
         }
         return [404, { error: 'not_found' }];
