@@ -355,6 +355,21 @@ def all_pages(path, params=None, limit_pages=10):
     return data, inc
 
 
+MASK = [(re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'), '（メールの宛先）'), (re.compile(r'(?<!\d)(?:\+81[\s-]?\d{1,4}|0\d{1,4})[\s-]?\d{1,4}[\s-]?\d{3,4}(?!\d)'), '（電話番号）')]
+
+
+def masked(t):
+    for rx, rep in MASK:
+        t = rx.sub(rep, t or '')
+    return t
+
+
+def show_block(title, t):
+    say(f'---- {title}（{len(t or "")} 字）')
+    for ln in masked(t).splitlines() or ['（空）']:
+        say('    | ' + ln)
+
+
 def cmd_review_state(a):
     """審査に出す前の様子を読むだけ（何も変えない）。審査用アカウントの名前・パスワード、連絡先の中身は出さない"""
     app = app_id()
@@ -372,6 +387,9 @@ def cmd_review_state(a):
             at = l.get('attributes') or {}
             ln = lambda k: len(at.get(k) or '')
             say(f"  言語 {at.get('locale')}：説明 {ln('description')} 字・キーワード {ln('keywords')} 字・宣伝文 {ln('promotionalText')} 字・新しい所 {ln('whatsNew')} 字・サポート URL {'あり' if at.get('supportUrl') else 'なし'}・マーケティング URL {'あり' if at.get('marketingUrl') else 'なし'}")
+            if getattr(a, 'show_text', False):
+                for k in ('description', 'keywords', 'promotionalText', 'supportUrl', 'marketingUrl'):
+                    show_block(f'{at.get("locale")} の {k}', at.get(k) or '')
             sets, inc = all_pages(f'/v1/appStoreVersionLocalizations/{l["id"]}/appScreenshotSets', {'include': 'appScreenshots', 'limit': 50})
             for st in sets:
                 shots = ((st.get('relationships') or {}).get('appScreenshots') or {}).get('data') or []
@@ -382,6 +400,8 @@ def cmd_review_state(a):
             have = lambda k: 'あり' if at.get(k) else 'なし'
             say(f"  審査の方への情報：連絡先の名前 {have('contactLastName')}・電話 {have('contactPhone')}・メール {have('contactEmail')}・"
                 f"審査用アカウント {'要る' if at.get('demoAccountRequired') else '要らない'}（名前 {have('demoAccountName')}・パスワード {have('demoAccountPassword')}）・メモ {len(at.get('notes') or '')} 字")
+            if getattr(a, 'show_text', False):
+                show_block('審査の方へのメモ', at.get('notes') or '')
         else:
             say('  審査の方への情報：まだありません')
     say('== 審査への提出')
@@ -414,6 +434,203 @@ def cmd_review_state(a):
     return 0
 
 
+# ---- 掲載の情報をそろえる（apply）------------------------------------------
+# 何を変えるかは、リポジトリの中の manifest（JSON）に書く。--dry-run なら読むだけで、何が変わるかを出す
+#   {"locale": "ja", "build": "latest" か "202612182024",
+#    "listing": {"description": "ja/description.txt", "keywords": "ja/keywords.txt", "promotionalText": "ja/promotional.txt"},
+#    "reviewNotes": "review-notes.txt",
+#    "screenshots": {"APP_IPHONE_67": "screenshots/67", "APP_IPHONE_61": "screenshots/61"}}
+#   パスは manifest のある場所から。審査用アカウントの名前・パスワードには触らない
+EDITABLE = {'PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY', 'READY_FOR_REVIEW'}
+LIMITS = {'description': 4000, 'keywords': 100, 'promotionalText': 170}
+
+
+def upload_put(op, data):
+    """写真の中身を、Apple が渡した宛先へ送る（API のトークンは付けない）"""
+    url = op.get('url') or ''
+    u = urllib.parse.urlparse(url)
+    test = api_base().startswith('http://127.0.0.1:')
+    if not ((u.scheme == 'https' and (u.hostname or '').endswith('.apple.com')) or (test and url.startswith('http://127.0.0.1:'))):
+        raise ApiError('写真を上げる宛先が想定と違います')
+    off, ln = int(op.get('offset') or 0), int(op.get('length') or len(data))
+    hdr = {h['name']: h['value'] for h in op.get('requestHeaders') or [] if h.get('name', '').lower() != 'authorization'}
+    for attempt in range(4):
+        req = urllib.request.Request(url, data=data[off:off + ln], method=op.get('method') or 'PUT', headers=hdr)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                r.read()
+                return
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as e:
+            if attempt == 3:
+                raise ApiError(f'写真の中身を送れません（{getattr(e, "code", "")} {getattr(e, "reason", e)}）')
+            time.sleep(5 * (attempt + 1))
+
+
+def png_size(b):
+    if b[:8] != b'\x89PNG\r\n\x1a\n':
+        return None
+    return int.from_bytes(b[16:20], 'big'), int.from_bytes(b[20:24], 'big')
+
+
+def read_text(base, rel):
+    with open(os.path.join(base, rel), encoding='utf-8') as f:
+        return f.read().strip()
+
+
+def cmd_apply(a):
+    base = os.path.dirname(os.path.abspath(a.manifest))
+    try:
+        m = json.load(open(a.manifest, encoding='utf-8'))
+    except (OSError, ValueError) as e:
+        say(f'::error::manifest を読めません：{e}'); return 1
+    dry = a.dry_run
+    say(('== 何が変わるかを見るだけ（--dry-run）' if dry else '== 掲載の情報をそろえる') + f'（manifest：{os.path.basename(a.manifest)}）')
+    app = app_id()
+    vers, _ = all_pages(f'/v1/apps/{app}/appStoreVersions', {'filter[platform]': 'IOS', 'limit': 10})
+    if not vers:
+        say('::error::App Store の版がありません'); return 1
+    v = vers[0]
+    vat = v.get('attributes') or {}
+    vstate = vat.get('appVersionState') or vat.get('appStoreState')
+    say(f"版 {vat.get('versionString')}（{vstate}）")
+    if vstate not in EDITABLE:
+        say(f'::error::いまの版の状態（{vstate}）では、掲載の情報を変えられません'); return 1
+    bad = 0
+    locale = m.get('locale') or 'ja'
+    locs, _ = all_pages(f'/v1/appStoreVersions/{v["id"]}/appStoreVersionLocalizations', {'limit': 50})
+    loc = next((l for l in locs if (l.get('attributes') or {}).get('locale') == locale), None)
+
+    # 1. ビルド
+    want = m.get('build')
+    if want:
+        cur = call('GET', f'/v1/appStoreVersions/{v["id"]}/build').get('data') or {}
+        cur_no = (cur.get('attributes') or {}).get('version') if cur else None
+        bs = [b for b in list_builds(app, 20) if b['state'] == 'VALID' and not b.get('expired') and b.get('version') == vat.get('versionString')]
+        pick = bs[0] if want == 'latest' and bs else next((b for b in bs if b['build'] == str(want)), None)
+        if not pick:
+            say(f'::error::ビルド：{want} に当たる、使えるビルドがありません'); bad += 1
+        elif pick['build'] == cur_no:
+            say(f'ビルド：{cur_no} のまま（変わりなし）')
+        else:
+            say(f"ビルド：{cur_no or 'なし'} → {pick['build']}")
+            if not dry:
+                try:
+                    call('PATCH', f'/v1/appStoreVersions/{v["id"]}', body={'data': {'type': 'appStoreVersions', 'id': v['id'], 'relationships': {'build': {'data': {'type': 'builds', 'id': pick['id']}}}}})
+                    say('  → 変えました')
+                except ApiError as e:
+                    say(f'::error::ビルドを選べません：{e}'); bad += 1
+
+    # 2. 掲載の文（説明・キーワード・宣伝文）
+    lst = m.get('listing') or {}
+    if lst:
+        if not loc:
+            say(f'::error::言語 {locale} の掲載の情報がありません'); bad += 1
+        else:
+            at = loc.get('attributes') or {}
+            change = {}
+            for k, rel in lst.items():
+                if k not in LIMITS:
+                    say(f'::warning::掲載の文の項目 {k} は扱いません'); continue
+                try:
+                    t = read_text(base, rel)
+                except OSError:
+                    say(f'::error::{k} のファイルがありません：{rel}'); bad += 1; continue
+                if len(t) > LIMITS[k]:
+                    say(f'::error::{k} が長すぎます（{len(t)} 字・上限 {LIMITS[k]}）'); bad += 1; continue
+                if t != (at.get(k) or '').strip():
+                    change[k] = t
+                say(f"掲載の文 {k}：{len(at.get(k) or '')} 字 → {len(t)} 字{'（変わりなし）' if k not in change else ''}")
+            if change and not dry:
+                try:
+                    call('PATCH', f'/v1/appStoreVersionLocalizations/{loc["id"]}', body={'data': {'type': 'appStoreVersionLocalizations', 'id': loc['id'], 'attributes': change}})
+                    say(f'  → 変えました（{"・".join(change)}）')
+                except ApiError as e:
+                    say(f'::error::掲載の文を変えられません：{e}'); bad += 1
+
+    # 3. 審査の方へのメモ（ほかの項目には触らない）
+    if m.get('reviewNotes'):
+        try:
+            t = read_text(base, m['reviewNotes'])
+        except OSError:
+            say(f"::error::審査のメモのファイルがありません：{m['reviewNotes']}"); bad += 1; t = None
+        if t is not None:
+            if len(t) > 4000:
+                say(f'::error::審査のメモが長すぎます（{len(t)} 字・上限 4000）'); bad += 1
+            else:
+                rd = call('GET', f'/v1/appStoreVersions/{v["id"]}/appStoreReviewDetail').get('data') or {}
+                old = ((rd.get('attributes') or {}).get('notes') or '').strip()
+                say(f"審査のメモ：{len(old)} 字 → {len(t)} 字{'（変わりなし）' if old == t else ''}")
+                if old != t and not dry:
+                    if not rd:
+                        say('::error::審査の方への情報がまだ無いので、メモだけは入れません（連絡先と審査用アカウントを先に）'); bad += 1
+                    else:
+                        try:
+                            call('PATCH', f'/v1/appStoreReviewDetails/{rd["id"]}', body={'data': {'type': 'appStoreReviewDetails', 'id': rd['id'], 'attributes': {'notes': t}}})
+                            say('  → 変えました')
+                        except ApiError as e:
+                            say(f'::error::審査のメモを変えられません：{e}'); bad += 1
+
+    # 4. 写真（組ごとに入れ替える）
+    for dtype, rel in (m.get('screenshots') or {}).items():
+        d = os.path.join(base, rel)
+        files = sorted(f for f in (os.listdir(d) if os.path.isdir(d) else []) if f.lower().endswith('.png'))
+        if not files or len(files) > 10:
+            say(f'::error::写真 {dtype}：{rel} に PNG が 1〜10 枚ありません（{len(files)} 枚）'); bad += 1; continue
+        blobs = [open(os.path.join(d, f), 'rb').read() for f in files]
+        sizes = {png_size(b) for b in blobs}
+        if None in sizes or len(sizes) != 1:
+            say(f'::error::写真 {dtype}：PNG でないものか、大きさのちがうものが混ざっています'); bad += 1; continue
+        sums = [hashlib.md5(b).hexdigest() for b in blobs]
+        if not loc:
+            say(f'::error::言語 {locale} の掲載の情報がありません'); bad += 1; continue
+        sets, _ = all_pages(f'/v1/appStoreVersionLocalizations/{loc["id"]}/appScreenshotSets', {'limit': 50})
+        st = next((x for x in sets if (x.get('attributes') or {}).get('screenshotDisplayType') == dtype), None)
+        olds = []
+        if st:
+            olds, _ = all_pages(f'/v1/appScreenshotSets/{st["id"]}/appScreenshots', {'limit': 50})
+        old_sums = [(x.get('attributes') or {}).get('sourceFileChecksum') for x in olds]
+        w, h = next(iter(sizes))
+        if old_sums == sums:
+            say(f'写真 {dtype}：{len(files)} 枚（{w}×{h}）変わりなし'); continue
+        say(f'写真 {dtype}：{len(olds)} 枚 → {len(files)} 枚（{w}×{h}）')
+        if dry:
+            continue
+        try:
+            if not st:
+                st = call('POST', '/v1/appScreenshotSets', body={'data': {'type': 'appScreenshotSets', 'attributes': {'screenshotDisplayType': dtype},
+                                                                         'relationships': {'appStoreVersionLocalization': {'data': {'type': 'appStoreVersionLocalizations', 'id': loc['id']}}}}})['data']
+            for x in olds:
+                call('DELETE', f'/v1/appScreenshots/{x["id"]}')
+            ids = []
+            for f, b, sm in zip(files, blobs, sums):
+                r = call('POST', '/v1/appScreenshots', body={'data': {'type': 'appScreenshots', 'attributes': {'fileName': f, 'fileSize': len(b)},
+                                                                    'relationships': {'appScreenshotSet': {'data': {'type': 'appScreenshotSets', 'id': st['id']}}}}})['data']
+                for op in (r.get('attributes') or {}).get('uploadOperations') or []:
+                    upload_put(op, b)
+                call('PATCH', f'/v1/appScreenshots/{r["id"]}', body={'data': {'type': 'appScreenshots', 'id': r['id'], 'attributes': {'uploaded': True, 'sourceFileChecksum': sm}}})
+                ids.append((r['id'], f))
+            end = time.time() + 300
+            pending = dict(ids)
+            while pending and time.time() < end:
+                for i in list(pending):
+                    ad = ((call('GET', f'/v1/appScreenshots/{i}').get('data') or {}).get('attributes') or {}).get('assetDeliveryState') or {}
+                    if ad.get('state') == 'COMPLETE':
+                        pending.pop(i)
+                    elif ad.get('state') == 'FAILED':
+                        errs = '・'.join(f"{e.get('code')}: {e.get('description')}" for e in ad.get('errors') or [])
+                        raise ApiError(f'写真 {pending[i]} を Apple が受け付けません（{errs}）')
+                if pending:
+                    time.sleep(3)
+            if pending:
+                say(f'::warning::写真 {dtype}：{len(pending)} 枚は、まだ処理中です（あとで App Store Connect で確かめる）')
+            call('PATCH', f'/v1/appScreenshotSets/{st["id"]}/relationships/appScreenshots', body={'data': [{'type': 'appScreenshots', 'id': i} for i, _ in ids]})
+            say(f'  → 入れ替えました（{len(ids)} 枚・並びもそろえました）')
+        except ApiError as e:
+            say(f'::error::写真 {dtype} を入れ替えられません：{e}'); bad += 1
+    say('== 終わり：' + ('問題なし' if not bad else f'{bad} 件の問題'))
+    return 1 if bad else 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description='LARU アプリ：App Store Connect API の小さな道具')
     sp = p.add_subparsers(dest='cmd', required=True)
@@ -423,10 +640,11 @@ def main(argv=None):
     n = sp.add_parser('notes'); n.add_argument('--build', required=True); n.add_argument('--file', required=True)
     i = sp.add_parser('identities'); i.add_argument('--out', required=True)
     c = sp.add_parser('certs'); c.add_argument('--revoke'); c.add_argument('--before')
-    sp.add_parser('review-state')
+    rs = sp.add_parser('review-state'); rs.add_argument('--show-text', action='store_true')
+    ap = sp.add_parser('apply'); ap.add_argument('--manifest', required=True); ap.add_argument('--dry-run', action='store_true')
     a = p.parse_args(argv)
     fn = {'prepare-key': cmd_prepare_key, 'builds': cmd_builds, 'wait': cmd_wait, 'notes': cmd_notes, 'identities': cmd_identities, 'certs': cmd_certs,
-          'review-state': cmd_review_state}[a.cmd]
+          'review-state': cmd_review_state, 'apply': cmd_apply}[a.cmd]
     try:
         return fn(a)
     except ApiError as e:
