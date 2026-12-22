@@ -299,5 +299,5 @@ test('断る答え 5 つ：項目の下に出す文（fields）・無い Q&A・�
 test('版の知らせ：larubot へも、HP と同じ書き方で送る', () => {
   assert.equal(SCREENS_CLIENT, 'app; screens=2');
   assert.match(fs.readFileSync(new URL('../mobile/src/laru-auth.ts', import.meta.url), 'utf8'), /headers\['X-LARU-Client'\] = SCREENS_CLIENT/);
-  assert.match(fs.readFileSync(new URL('../mobile/src/api.ts', import.meta.url), 'utf8'), /headers\.set\('X-LARUHP-Client', SCREENS_CLIENT\)/);
+  assert.match(fs.readFileSync(new URL('../mobile/src/api.ts', import.meta.url), 'utf8'), /headers\.set\('X-LARUHP-Client', HP_SCREENS_CLIENT\)/);
 });

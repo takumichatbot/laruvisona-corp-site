@@ -1,0 +1,33 @@
+/*
+  メニューの「さがす」：項目の多いメニュー（チャットは 31 個）から、ふだんの言葉で見つける。2026-12-22
+  名前・説明・まとまりの名前に加えて、下の表の言葉でも当たる（「インスタ」→ 外部連携、「営業時間」→ 受付設定・予約の設定 など）。端末の中だけでさがす
+*/
+import type { Menu } from './laru-screens';
+
+type Groups = Menu['services'][number]['groups'];
+/** これより多いメニューにだけ、「さがす」欄を出す */
+export const SEARCH_FROM = 12;
+
+const WORDS: Record<string, string> = {
+  'call.actions': 'やること 未対応 折り返し', 'call.shift': '担当 在席 引き継ぎ 外出', 'call.onboarding': '電話番号 はじめる 開始 転送のしかた',
+  'call.settings': '営業時間 定休日 休み あいさつ 録音 名乗り 留守番電話', 'call.line_notify': 'ライン 通知', 'call.qa': '質問 答え 回答 よくある faq',
+  'call.voice': '男性 女性 速さ 言葉づかい', 'call.booking_settings': '枠 定休日 休み メニュー 担当者', 'call.routing': '転送 取り次ぎ 担当者', 'call.guides': '音声案内 プッシュ 番号 ivr',
+  'call.manager': '提案 改善', 'call.gaps': '質問 答え', 'call.promises': '期限 折り返し', 'call.stats': '件数 グラフ 分析 レポート',
+  'bot.settings': '名前 色 見た目 デザイン あいさつ アイコン 営業時間', 'bot.qa': '質問 答え 回答 よくある faq q&a 覚えさせる', 'bot.docs': 'pdf ファイル 覚えさせる 読み込む', 'bot.canned': 'テンプレート 返信',
+  'bot.blocks': 'ブロック 迷惑', 'bot.persona': '口調 性格 話し方 キャラクター', 'bot.booking_settings': '枠 定休日 休み 営業時間 メニュー 担当者', 'bot.products': '商品 ショップ 在庫 値段 通販',
+  'bot.ec_legal': '特商法 返品 送料', 'bot.install': 'コード 貼る 埋め込み ホームページ wordpress', 'bot.maplink': '地図 グーグル 口コミ', 'bot.integrations': 'ライン line インスタ instagram slack カレンダー グーグル 連携 つなぐ メール gmail',
+  'bot.logs': '履歴', 'bot.analytics': '数字 件数 グラフ', 'bot.reports': '数字 週 月', 'bot.aio': 'chatgpt', 'bot.push': 'ライン line 一斉 お知らせ 送る', 'bot.webhooks': '連携 エラー',
+  'bot.crm.followups': 'やること 期限', 'bot.crm.contacts': 'お客さま お客様 名簿 連絡先', 'bot.crm.card': '写真 登録', 'bot.crm.deals': '商談 見積 売上', 'bot.crm.calendar': '予定 スケジュール', 'bot.crm.mailbox': 'gmail',
+  'bot.crm.mails': '送信', 'bot.crm.visits': '予約', 'bot.crm.automation': '自動 ステップ メール', 'bot.crm.forms': '問い合わせ', 'bot.crm.visitors': 'アクセス 会社', 'bot.crm.exports': 'ダウンロード 取り込み', 'bot.crm.settings': '項目 段階',
+};
+/** 全角・半角、大文字・小文字、カタカナ・ひらがなの違いを無くす */
+const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s・（）()「」]/g, '');
+
+export function findMenu(groups: Groups, query: string): Groups {
+  const words = query.split(/[\s\u3000]+/).map(plain).filter(Boolean);
+  if (!words.length) return groups;
+  return groups.flatMap((g) => {
+    const items = g.items.filter((it) => { const text = plain(`${it.title} ${it.sub ?? ''} ${g.title ?? ''} ${WORDS[it.screen] ?? ''}`); return words.every((w) => text.includes(w)); });
+    return items.length ? [{ ...g, items }] : [];
+  });
+}

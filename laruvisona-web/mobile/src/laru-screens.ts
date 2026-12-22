@@ -66,7 +66,8 @@ export type Field = FieldBase & (
   | { type: 'time' | 'date' | 'datetime'; value: string | null; min: string | null; max: string | null }
   | { type: 'color'; value: string | null }
   | { type: 'secret'; set: boolean; placeholder: string | null; max: number | null }
-  | { type: 'image' | 'file'; fileId: string | null; url: string | null; accept: string | null; maxMb: number | null }
+  /** sources：端末の写真のほかに選べる所（HP の写真の欄。stock：写真素材・ai：AI で作る・site：いまのホームページ）。知らない名前は出さない */
+  | { type: 'image' | 'file'; fileId: string | null; url: string | null; accept: string | null; maxMb: number | null; sources: PhotoSource[]; industry: string | null; aspect: string | null }
   /** ファイルを何個か付ける（larubot の 32 回目の 1-2）。値は、預けた file_id の並び。max：個数の上限・maxMb：1 つの大きさの上限 */
   | { type: 'files'; value: string[]; accept: string | null; max: number | null; maxMb: number | null }
   | { type: 'richtext'; value: string; max: number | null }
@@ -154,6 +155,12 @@ export type RunResult = { ok: true; value: Done } | FormFail;
  * サーバーは、新しい形を古い版のアプリへ出さないために使う。形を足したら、数を上げる
  */
 export const SCREENS_CLIENT = 'app; screens=2';
+/** HP のサーバーへ知らせる版。3：写真の欄の「ほかの選び方」（sources） */
+export const HP_SCREENS_CLIENT = 'app; screens=3';
+
+/** 写真の、端末のほかの選び方（出す順） */
+export type PhotoSource = 'stock' | 'ai' | 'site';
+const PHOTO_SOURCES: PhotoSource[] = ['stock', 'ai', 'site'];
 
 /* ── 読み取りの小さな道具 ── */
 type Obj = Record<string, unknown>;
@@ -395,7 +402,8 @@ export function parseField(v: unknown, depth = 0): Field | null {
       return { ...base, type, value: fileIds(o.value), accept: str(o.accept, 400), max: count(o.max), maxMb: num(o.max_mb) };
     case 'image':
     case 'file':
-      return { ...base, type, fileId: str(first(o, 'file_id', 'value'), ID_MAX), url: httpsUrl(o.url), accept: str(o.accept, 120), maxMb: num(o.max_mb) };
+      return { ...base, type, fileId: str(first(o, 'file_id', 'value'), ID_MAX), url: httpsUrl(o.url), accept: str(o.accept, 120), maxMb: num(o.max_mb),
+        sources: type === 'image' ? PHOTO_SOURCES.filter((x) => arr(o.sources).includes(x)) : [], industry: optValue(o.industry), aspect: str(o.aspect, 8) };
     case 'richtext':
       return { ...base, type, value: text(o.value, 400_000), max };
     case 'group':
@@ -491,6 +499,11 @@ function coerce(f: Field, v: unknown): Value {
     case 'repeat': return arr(v).flatMap((x) => { const it = obj(x); return it ? [fillItem(f.fields, it)] : []; }).slice(0, 200);
     default: return null;
   }
+}
+/** https:// を付け忘れた URL（example.com・www.example.com/a）に付ける。URL に見えないもの・もう付いているものは、そのまま */
+export function withScheme(v: string): string {
+  const t = v.trim();
+  return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i.test(t) ? `https://${t}` : v;
 }
 /** くり返しに 1 件足すときの、空の 1 件 */
 export function blankItem(f: FieldOf<'repeat'>): Values {

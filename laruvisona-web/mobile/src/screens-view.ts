@@ -9,6 +9,8 @@
 import { h, icon } from './ui';
 import { renderArticleBody } from './article-view';
 import { closeAllSheets, confirmSheet, openSheet } from './sheet';
+import { findMenu, SEARCH_FROM } from './menu-search';
+import type { PhotoTools } from './photo-source';
 import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type RichArticle, type Upload } from './screens-form';
 import { applyDraft, bodyOf, changedBody, initialValues, isDirty, startsAi, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
 import type { DataResult } from './laru-data';
@@ -41,6 +43,8 @@ export type ScreenHost = {
   upload: Upload;
   /** 記事の本文の道具（記事を直す画面だけ。AI で選んだ所を直す・画像を入れる） */
   richArticle?: RichArticle;
+  /** 写真の「ほかの選び方」の道具（HP の画面だけ） */
+  photos?: PhotoTools;
   /** いまの行き先の値（さがす言葉・しぼり込み・月） */
   params: Record<string, string>;
   /** 直す口（PUT・PATCH）へは、変えた項目だけを送る（larubot：送られなかった項目は変えない）。HP のサーバーへは全部を送る */
@@ -87,7 +91,7 @@ function withParams(ref: Ref, extra: Record<string, string>): Ref {
   return ref.kind === 'screen' ? { ...ref, params: { ...ref.params, ...extra } } : ref;
 }
 /** 口を呼んだあと：知らせ・行き先・画面の入れ替え。saved：いま保存したまとまりの値 */
-function after(host: ScreenHost, a: Pick<Action, 'then'>, r: Extract<RunResult, { ok: true }>, fallback: string, saved: Values | null = null) {
+function after(host: ScreenHost, a: Pick<Action, 'then'>, r: Extract<RunResult, { ok: true }>, fallback: string | null, saved: Values | null = null) {
   host.changed();
   const keep = draftsOf(host, saved);            // ほかのまとまりの、まだ保存していない入力
   host.dirty(!!keep);
@@ -131,7 +135,7 @@ function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>)
   if (!a.call) return;
   const call = a.call;
   const values: Values = initialValues(a.input);
-  const ui: FormUi = { errorEls: new Map(), changed: (path) => clearError(ui, path), upload: host.upload, uid: 'sheet' };
+  const ui: FormUi = { errorEls: new Map(), changed: (path) => clearError(ui, path), upload: host.upload, photos: host.photos, uid: 'sheet' };
   const built = buildFields(a.input, values, '', ui);
   const status = h('p', { class: 'note warn', role: 'alert', hidden: true, 'data-testid': 'sheet-status' });
   const ok = h('button', { type: 'submit', class: `primary${a.style === 'danger' ? ' danger' : ''}`, 'data-testid': 'sheet-submit' }, a.label);
@@ -216,7 +220,7 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
   const dirty = () => isDirty(b.fields, values);
   const unsaved = h('p', { class: 'hint unsaved', hidden: !(draft && dirty()) || undefined, 'data-testid': 'form-unsaved', text: b.unsaved ?? '保存していない変更があります。' });
   const forms = ctx.forms;
-  const ui: FormUi = { errorEls: new Map(), uid: `f${n}`, upload: host.upload, richArticle: host.richArticle,
+  const ui: FormUi = { errorEls: new Map(), uid: `f${n}`, upload: host.upload, richArticle: host.richArticle, photos: host.photos,
     changed: (path) => { clearError(ui, path); unsaved.hidden = !dirty() || !b.submit; host.dirty(forms.some((f) => f())); } };
   forms.push(() => !!b.submit && dirty());
   if (b.submit) ctx.live.push({ id: b.id, values, dirty });
@@ -249,7 +253,8 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
     const r = await host.run(submit, { values: body });
     if (!host.live()) return;
     idle();
-    if (r.ok) return after(host, { then: 'reload' }, r, '保存しました。', values);
+    // 知らせの文が無いとき：直す口（PUT・PATCH）は「保存しました。」。読み取り・AI の案など、答えの画面を出すだけのものには出さない
+    if (r.ok) return after(host, { then: 'reload' }, r, submit.method === 'PUT' || submit.method === 'PATCH' ? '保存しました。' : r.value.screen ? null : 'できました。', values);
     if (r.relogin) return host.relogin();
     const shown = r.fields ? showErrors(ui, r.fields) : { first: null, rest: [] as string[] };
     status.textContent = [r.message, ...shown.rest].filter(Boolean).join(' '); status.hidden = false;
@@ -804,6 +809,16 @@ function fitStats(box: HTMLElement, tries = 3): void {
   });
 }
 
+/** メニュー。項目が多いとき（12 より多い）は、上に「さがす」欄を出す（src/menu-search.ts） */
+export function searchableMenu(groups: Menu['services'][number]['groups'], open: (item: MenuItem) => void): Node[] {
+  if (groups.reduce((n, g) => n + g.items.length, 0) <= SEARCH_FROM) return renderMenu(groups, open);
+  const box = h('div', { class: 'menu-found', 'data-testid': 'menu-list' }, ...renderMenu(groups, open));
+  const none = h('p', { class: 'empty-line', role: 'status', hidden: true, 'data-testid': 'menu-none', text: '見つかりませんでした。ほかの言葉でお試しください。' });
+  const input = h('input', { type: 'search', class: 'input menu-search', placeholder: 'さがす（例：営業時間・LINE）', 'aria-label': 'メニューをさがす', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', 'data-testid': 'menu-search' });
+  input.addEventListener('input', () => { const found = findMenu(groups, input.value); box.replaceChildren(...renderMenu(found, open)); none.hidden = found.length > 0; });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  return [input, box, none];
+}
 export function renderMenu(groups: Menu['services'][number]['groups'], open: (item: MenuItem) => void): Node[] {
   return groups.map((g) => h('section', { class: 'section menu-group', 'data-testid': 'menu-group' },
     g.title ? h('h2', { class: 'section-title', text: g.title }) : null,

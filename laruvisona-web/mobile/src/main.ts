@@ -35,8 +35,9 @@ import { laruAuth } from './laru-auth';
 import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
 import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type ChatMemo, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
 import { renderArticleBody } from './article-view';
-import { createLaruScreens, hpScope, setFileOrigins, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
-import { leaveScreens, renderMenu, renderScreen, type Drafts, type ScreenHost } from './screens-view';
+import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
+import { leaveScreens, renderMenu, renderScreen, searchableMenu, type Drafts, type ScreenHost } from './screens-view';
+import { photoPageOf, photoSourceSheet, sourcesFor, type PhotoTools } from './photo-source';
 import type { Upload } from './screens-form';
 import { AI_NOTICE, aiAnswerKey, opensAiPage, readAnswer, writeAnswer, type AiAnswer } from './ai-consent';
 import { closeTopSheet, confirmSheet, openSheet, sheetOpen } from './sheet';
@@ -1285,7 +1286,7 @@ async function menuScreen(svc: LaruSvc, o: { quiet?: boolean; force?: boolean } 
     return frame(note('いまは、メニューを表示できません。時間をおいて、もう一度開いてください。', 'info', 'menu-unavailable'),
       h('button', { type: 'button', class: 'primary', 'data-testid': 'menu-retry', onClick: () => void again() }, 'もう一度読み込む'));
   }
-  frame(...renderMenu(groups, (item) => openMenuItem(t, svc, item, () => menuScreen(svc, { quiet: true }))));
+  frame(...searchableMenu(groups, (item) => openMenuItem(t, svc, item, () => menuScreen(svc, { quiet: true }))));
 }
 function openMenuItem(t: Ticket, svc: ScreenSvc, item: MenuItem, reloadList: () => unknown) {
   if (item.locked) return lockedSheet(svc, item);
@@ -1328,6 +1329,28 @@ const uploadToHp: Upload = async (file) => {
   } catch (e) {
     return { ok: false, message: e instanceof ApiError && e.status > 0 && e.message ? e.message : '通信できませんでした。電波の良い所で、もう一度お試しください。' };
   }
+};
+
+/** HP の写真の「ほかの選び方」（src/photo-source.ts）の口。HP のサーバーの /api/images/unsplash・/api/ai/image・/api/images/from-site */
+const postJson = (path: string, body: unknown) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const photoFail = (e: unknown): { ok: false; message: string } => {
+  if (e instanceof ApiError && e.status === 401) loginScreen(SESSION_OVER);
+  return { ok: false, message: e instanceof ApiError && /[\u3040-\u9fff]/.test(e.message) ? e.message : '読み込めませんでした。時間をおいて、もう一度お試しください。' };
+};
+const photoUrl = (body: Record<string, unknown>): { ok: true; value: { url: string } } | { ok: false; message: string } =>
+  (typeof body.url === 'string' && /^https?:\/\//.test(body.url) ? { ok: true, value: { url: body.url } } : { ok: false, message: '写真を受け取れませんでした。もう一度お試しください。' });
+const hpPhotos: PhotoTools = {
+  stock: async (q, page, industry) => {
+    try { return { ok: true, value: photoPageOf(await api(`/api/images/unsplash?${new URLSearchParams({ page: String(page), ...(q ? { q } : {}), ...(industry ? { industry } : {}) })}`)) }; } catch (e) { return photoFail(e); }
+  },
+  used: (p) => { if (p.track) void postJson('/api/images/unsplash', { track: p.track }).catch(() => undefined); },   // 数えられなくても、写真は使える
+  make: async (prompt, aspect) => {
+    if (!(await ensureAi())) return { ok: false, message: AI_NOT_ALLOWED };
+    try { return photoUrl(await postJson('/api/ai/image', { prompt, ...(aspect ? { aspect } : {}) })); } catch (e) { return photoFail(e); }
+  },
+  site: async (url) => { try { return { ok: true, value: photoPageOf(await postJson('/api/images/from-site', { url })) }; } catch (e) { return photoFail(e); } },
+  bring: async (p, from) => { try { return photoUrl(await postJson('/api/images/from-site', { photo: p.url, ...(from ? { from } : {}) })); } catch (e) { return photoFail(e); } },
+  open: (url) => void openPage(url),
 };
 
 /** 画面の記述の出どころ：電話・チャット・SEO・会社の設定は larubot（いまの会社）、HP は HP のサーバー */
@@ -1375,6 +1398,7 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
     dirty: (d) => { screenDirty = d; },
     changed: () => { changed = true; },
     upload: src.upload,
+    ...(svc === 'hp' ? { photos: hpPhotos } : {}),
     run: (call, json) => src.client.run(src.scope, call, json),
     allowAi: ensureAi,
     more: (listId, before) => src.client.screen(src.scope, name, { ...params, list: listId, before }),
@@ -2332,6 +2356,7 @@ function createSiteScreen() {
   const name = h('input', { id: 'cs-name', type: 'text', maxlength: '120', required: true, autocomplete: 'organization' }) as HTMLInputElement;
   const area = h('input', { id: 'cs-area', type: 'text', maxlength: '80' }) as HTMLInputElement;
   const description = h('input', { id: 'cs-description', type: 'text', maxlength: '110' }) as HTMLInputElement;
+  const from = h('input', { id: 'cs-from', type: 'text', maxlength: '2000', inputmode: 'url', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'https://example.com', 'aria-describedby': 'cs-from-note' }) as HTMLInputElement;
   const goal = pick('cs-goal', GOALS.map((g) => ({ value: g.value, label: g.label })), exampleFor('beauty').goal);
   const look = pick('cs-look', DESIGN_PRESETS.map((p) => ({ value: p.id, label: p.name })), 'refined');
   const lookNote = h('p', { class: 'hint', 'data-testid': 'cs-look-note' });
@@ -2370,6 +2395,9 @@ function createSiteScreen() {
         if (!id) throw new Error('作ったサイトを確かめられませんでした。サイトの一覧を確認してください');
         hpPlan = null;
         hpSite = id;
+        // いまのホームページがあるとき：続けて、読み取る画面へ（読んだ内容は、確かめてからサイトに入れる）。戻ると、作ったサイトの編集へ
+        const url = withScheme(from.value).trim();
+        if (url) return void laruScreen('hp', 'hp.import', { site: id, url }, () => void openSite(id), { title: 'ホームページから取り込む' });
         void openSite(id);
       } catch (e2) {
         if (!live(t)) return;
@@ -2387,6 +2415,8 @@ function createSiteScreen() {
   h('label', { for: 'cs-description', text: 'ひとこと（任意）' }), description,
   h('label', { for: 'cs-goal', text: '来た人にしてほしいこと' }), goal,
   h('label', { for: 'cs-look', text: '見せ方' }), look, lookNote,
+  h('label', { for: 'cs-from', text: 'いまのホームページの URL（あれば）' }), from,
+  h('p', { class: 'hint', id: 'cs-from-note', text: '入れると、このあと、店の紹介・電話番号・住所・営業時間・サービスを読み取って、下書きに入れられます。' }),
   error, submit);
   page({ title: '新しいサイト', eyebrow: 'HP', tab: 'hp', back: () => void sitesScreen() },
     h('p', { class: 'lead', text: '質問に答えると、業種に合う構成でサイトの下書きを作ります。写真や文章は、あとから自由に直せます。' }),
@@ -2489,8 +2519,11 @@ function renderSite() {
       if (f.type === 'image') {
         box.append(h('div', { class: 'photo' },
           value ? h('img', { src: absAsset(value), alt: '', loading: 'lazy' }) : h('span', { class: 'empty', text: '写真なし' }),
-          h('button', { type: 'button', class: 'secondary', disabled: uploading ? true : undefined, 'data-photo': `${block.id}:${f.key}`,
-            onClick: () => pickPhoto(block.id, f.key) }, `${f.label}を替える`)));
+          h('div', { class: 'photo-tools' },
+            h('button', { type: 'button', class: 'secondary', disabled: uploading ? true : undefined, 'data-photo': `${block.id}:${f.key}`,
+              onClick: () => pickPhoto(block.id, f.key) }, `${f.label}を替える`),
+            h('button', { type: 'button', class: 'link', disabled: uploading ? true : undefined, 'data-photo-other': `${block.id}:${f.key}`,
+              onClick: () => otherPhoto(s, block, f.key, f.label) }, 'ほかの選び方'))));
       } else {
         const input = f.type === 'multiline'
           ? h('textarea', { rows: 3, 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label })
@@ -2799,6 +2832,20 @@ async function pickPhoto(blockId: string, key: string) {
   const ext = /png/.test(blob.type) ? 'png' : /webp/.test(blob.type) ? 'webp' : 'jpg';
   lastPhoto = { site: s, blob, name: `photo.${ext}`, blockId, key };
   await uploadPhoto();
+}
+
+/** 写真素材・AI・いまのホームページから（端末の写真のほかの選び方）。選んだ写真は、もう置き場所にあるので、送り直さない */
+function otherPhoto(s: SiteState, block: Block, key: string, label: string) {
+  photoSourceSheet({ label, sources: sourcesFor(block.type), industry: s.meta.industry ?? null, aspect: block.type === 'hero' ? '16:9' : '4:3', tools: hpPhotos, live: () => isCurrentSite(s),
+    done: (url) => {
+      const blocks = s.pages[0].blocks;
+      const i = blocks.findIndex((b) => b.id === block.id);
+      if (i < 0) return;
+      blocks[i] = editStudioBlock(blocks[i], key, url);
+      lastPhoto = null;
+      markEdited(s);
+      renderSite();
+    } });
 }
 
 async function uploadPhoto() {

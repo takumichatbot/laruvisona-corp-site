@@ -296,8 +296,10 @@ label.check input[type="checkbox"] { width: 22px; height: 22px; flex: none; marg
 .block { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px; margin: 0; box-shadow: var(--shadow-sm); }
 .block h2 { font-size: 13px; margin: 0 0 4px; color: var(--muted); letter-spacing: 0.04em; }
 .photo { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
-.photo img { width: 96px; height: 72px; object-fit: cover; border-radius: 12px; background: var(--surface-3); }
-.photo .empty { width: 96px; height: 72px; display: grid; place-items: center; background: var(--surface-3); border-radius: 12px; font-size: 12px; color: var(--muted); }
+.photo-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-width: 0; }
+.photo-tools button { width: auto; margin: 0; white-space: nowrap; }
+.photo img { flex: none; width: 96px; height: 72px; object-fit: cover; border-radius: 12px; background: var(--surface-3); }
+.photo .empty { flex: none; width: 96px; height: 72px; display: grid; place-items: center; background: var(--surface-3); border-radius: 12px; font-size: 12px; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
 .actions .primary { margin-top: 0; }
 /* 名前の列は、長くても幅の 45% まで（値の列がつぶれて、金額や日付が途中で折れないように） */
@@ -553,6 +555,7 @@ button.pick[disabled] { opacity: 0.6; }
 .upload-preview img { display: block; width: 72px; height: 72px; object-fit: cover; border-radius: 14px; background: var(--surface-3); }
 .upload-empty { display: grid; place-items: center; min-width: 72px; height: 72px; padding: 0 10px; border-radius: 14px; background: var(--surface-3); font-size: 12px; color: var(--muted); text-align: center; }
 .upload-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.upload-pick.other { border-color: transparent; background: none; padding: 0 4px; color: var(--accent); }
 .upload-pick { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 700; cursor: pointer; }
 .rich-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .rich-tool { min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; }
@@ -607,6 +610,8 @@ div.item.row-open { cursor: default; }
 .tel-link { color: var(--accent); font-weight: 700; text-decoration: none; }
 .screen-image { display: block; max-width: 100%; height: auto; border-radius: 18px; border: 1px solid var(--line); }
 .menu-row.locked .name { color: var(--muted); }
+.menu-search { margin: 0; }
+.menu-found { display: flex; flex-direction: column; gap: 18px; }
 
 /* 準備の進み具合 */
 .todo-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -705,6 +710,24 @@ html.sheet-open { overflow: hidden; }
 .ai-notice-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: 13.5px; line-height: 1.65; }
 .ai-notice-kv dt { color: var(--muted); white-space: nowrap; } .ai-notice-kv dd { margin: 0; overflow-wrap: anywhere; } .ai-notice-kv .to { font-weight: 700; }
 .sheet .ai-notice { box-shadow: none; }
+/* 写真の「ほかの選び方」：選ぶ所の一覧・写真の升目 */
+.pick-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.pick-rows li + li { border-top: 1px solid var(--line); }
+.pick-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 64px; margin: 0; padding: 12px 14px; border: 0; border-radius: 0; background: none; color: var(--ink); text-align: left; }
+.pick-row .icon { flex: none; color: var(--muted); }
+.pick-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pick-row-title { font-size: 15.5px; font-weight: 700; }
+.pick-row-sub { font-size: 13px; font-weight: 400; line-height: 1.6; color: var(--text-2); }
+.photo-ask { display: flex; gap: 8px; }
+.photo-ask .input { flex: 1; min-width: 0; margin: 0; }
+.photo-ask button { flex: none; width: auto; margin: 0; padding: 0 16px; }
+.photo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.photo-grid li { min-width: 0; }
+.photo-cell { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: var(--surface-3); }
+.photo-cell img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo-cell.busy img { opacity: 0.4; }
+.photo-by { display: block; max-width: 100%; min-height: 28px; margin: 0; padding: 4px 2px; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: 12px; font-weight: 400; color: var(--muted); }
+.link.inline { display: inline; width: auto; min-height: 0; margin: 0; padding: 0; font-size: inherit; }
 .report-link { align-self: center; font-size: 13px; }
 
 /* 画面の下に、少しのあいだ出る知らせ（保存しました、など） */

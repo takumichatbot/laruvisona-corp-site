@@ -8,8 +8,10 @@
 */
 import { h } from './ui';
 import { renderArticleBody, safeHref } from './article-view';
+import { aiSheet } from './ai-sheet';
 import { openSheet } from './sheet';
-import { blankItem, isShown, lineCount, longLine, pickTypes, rowHead, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
+import { photoSourceSheet, type PhotoTools } from './photo-source';
+import { blankItem, isShown, lineCount, longLine, pickTypes, rowHead, withScheme, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
 
 /** 預ける。kind: 'file'：資料（PDF・Word・Excel・CSV など。larubot の 32 回目の 1-1）。無ければ画像だけ */
 export type Upload = (file: File, kind?: 'file') => Promise<{ ok: true; fileId: string; url: string | null } | { ok: false; message: string }>;
@@ -33,6 +35,8 @@ export type FormUi = {
   uid: string;
   /** 記事の本文の道具（記事を直す画面だけ） */
   richArticle?: RichArticle;
+  /** 写真の「ほかの選び方」（写真素材・AI で作る・いまのホームページ）の道具（HP の画面だけ） */
+  photos?: PhotoTools;
 };
 export type Built = { el: HTMLElement; sync: () => void };
 
@@ -111,38 +115,6 @@ export function richHtml(root: Node): string {
   return out.replace(/<p><\/p>/g, '').trim();
 }
 
-/**
- * AI に頼む文を聞く小さな画面（記事の本文の「AI で直す」「AI で画像」）。送っている間は押せない（1 秒たつと「処理しています…」）。
- * だめなときは、画面の中に文を出す（閉じない）
- */
-function aiSheet(o: { title: string; text: string; label: string; placeholder: string; max: number; ok: string; testid: string;
-  run: (v: string) => Promise<{ ok: true } | { ok: false; message: string; fields?: Record<string, string> }> }) {
-  const area = h('textarea', { class: 'input', rows: '3', maxlength: String(o.max), placeholder: o.placeholder, 'aria-label': o.label, 'data-testid': `${o.testid}-text` }) as HTMLTextAreaElement;
-  const status = h('p', { class: 'note warn', role: 'status', hidden: true, 'data-testid': `${o.testid}-status` });
-  const ok = h('button', { type: 'button', class: 'primary', 'data-testid': `${o.testid}-ok` }, o.ok) as HTMLButtonElement;
-  const s = openSheet({ title: o.title, text: o.text, testid: o.testid },
-    h('label', { class: 'field-label', text: o.label }), area, status,
-    h('div', { class: 'sheet-actions' }, ok, h('button', { type: 'button', class: 'secondary', onClick: () => s.close() }, 'やめる')));
-  ok.addEventListener('click', async () => {
-    const v = area.value.trim();
-    if (!v) { status.textContent = `${o.label}を入れてください。`; status.hidden = false; return; }
-    const label = ok.textContent;
-    ok.disabled = true;
-    ok.setAttribute('aria-busy', 'true');
-    const timer = setTimeout(() => { ok.textContent = '処理しています…'; }, 1000);
-    let res: Awaited<ReturnType<typeof o.run>>;
-    try { res = await o.run(v); } catch { res = { ok: false, message: '通信できませんでした。電波の良い所で、もう一度お試しください。' }; }
-    clearTimeout(timer);
-    ok.textContent = label;
-    ok.disabled = false;
-    ok.removeAttribute('aria-busy');
-    if (res.ok) return s.close();
-    status.textContent = (res.fields && Object.values(res.fields)[0]) || res.message;
-    status.hidden = false;
-  });
-  setTimeout(() => { try { area.focus({ preventScroll: true }); } catch { /* そのまま */ } }, 60);
-}
-
 /* 預けたばかりのファイルの見た目（file_id → 絵の URL・名前）。画面を出し直しても、まだ保存していない画像・ファイルを同じに出す */
 const picked = new Map<string, { url: string | null; name: string }>();
 function remember(fileId: string, url: string | null, name: string) {
@@ -215,6 +187,8 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           autocomplete: 'off', autocapitalize: f.input === 'text' ? undefined : 'off', spellcheck: f.input === 'text' ? undefined : 'false',
           readonly: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined });
         input.addEventListener('input', () => { values[f.key] = input.value; c.update(); syncAll(); ui.changed(path); });
+        // URL の欄：「example.com」だけを入れたら、欄を離れるときに https:// を付ける
+        if (f.input === 'url') input.addEventListener('change', () => { const v = withScheme(input.value); if (v !== input.value) { input.value = v; input.dispatchEvent(new Event('input')); } });
         wrap.append(h('div', { class: 'field-head' }, label(id), c.el), input);
         break;
       }
@@ -396,8 +370,14 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           clear.hidden = false;
           set(r.fileId);
         });
+        // 端末の写真のほかの選び方（HP の写真の欄。どれを出すかは、記述の sources）
+        const others = isImage && !f.readonly && ui.photos && f.sources.length ? h('button', { type: 'button', class: 'upload-pick other', 'data-testid': 'upload-other', onClick: () => {
+          status.hidden = true;
+          photoSourceSheet({ label: f.label, sources: f.sources, industry: f.industry, aspect: f.aspect, tools: ui.photos!, live: () => wrap.isConnected,
+            done: (url) => { pick.value = ''; remember(url, url, ''); paint(url, null); clear.hidden = false; set(url); } });
+        } }, 'ほかの選び方') : null;
         wrap.append(h('span', { class: 'field-label', id: labelId }, f.label, mark), h('div', { class: 'upload' }, preview,
-          h('div', { class: 'upload-actions' }, f.readonly ? null : h('label', { class: 'upload-pick', for: id, role: 'button', 'data-testid': 'upload-pick' }, isImage ? '画像を選ぶ' : 'ファイルを選ぶ'), pick, clear)), status);
+          h('div', { class: 'upload-actions' }, f.readonly ? null : h('label', { class: 'upload-pick', for: id, role: 'button', 'data-testid': 'upload-pick' }, isImage ? '画像を選ぶ' : 'ファイルを選ぶ'), pick, others, clear)), status);
         break;
       }
       case 'files': {
