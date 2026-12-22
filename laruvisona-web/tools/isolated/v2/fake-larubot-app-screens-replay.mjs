@@ -9,8 +9,9 @@
   ・https://larubot.tokyo は、この偽物（127.0.0.1:9810）に読み替える（ファイルの URL も。開くのは fake-larubot-auth.mjs の /api/v1/app/files/）
 */
 import fs from 'node:fs';
+import { FIXTURES } from './fixtures-dir.mjs';
 
-const DIR = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/';
+const DIR = `${FIXTURES}/`;
 const FILES = ['larubot-screens-examples-reply31-20261218.json', 'larubot-screens-examples-reply32-20261218.json', 'larubot-screens-examples-reply33-20261218.json', 'larubot-screens-examples-reply35-20261219.json'];
 const MENU = 'larubot-screens-examples-reply30-20261218.json';
 

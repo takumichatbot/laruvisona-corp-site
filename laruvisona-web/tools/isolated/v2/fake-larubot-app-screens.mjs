@@ -13,11 +13,12 @@
     examples: 'reply23' にすると、larubot の本物の答えの例（23 回目の返事）を出す（fake-larubot-app-screens23.mjs）
 */
 import fs from 'node:fs';
+import { fixture } from './fixtures-dir.mjs';
 import { createAppScreens23 } from './fake-larubot-app-screens23.mjs';
 import { createAppScreens30 } from './fake-larubot-app-screens30.mjs';
 import { createAppScreensReplay } from './fake-larubot-app-screens-replay.mjs';
 
-const DEFAULT_EXAMPLES = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/laru-screens-examples-hp-20261217.json';
+const DEFAULT_EXAMPLES = fixture('laru-screens-examples-hp-20261217.json');
 
 export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMPLES || DEFAULT_EXAMPLES } = {}) {
   let raw = null;
