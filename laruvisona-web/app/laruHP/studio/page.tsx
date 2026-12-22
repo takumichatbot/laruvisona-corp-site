@@ -26,7 +26,7 @@ import {
   DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, SITE_FONTS, type SiteDesign,
 } from '@/lib/site-design';
 import {
-  BLOCK_DEFS, INDUSTRY_CHOICES, blockLabel, defaultBlockData,
+  BLOCK_DEFS, BLOCK_GUIDES, INDUSTRY_CHOICES, blockLabel, defaultBlockData, isPhotoList,
   type FieldDef, type IntakeAnswers,
 } from '@/lib/studio-schema';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
@@ -323,7 +323,7 @@ function Field({ def, value, onChange, path = def.key }: {
           <div className="space-y-2">
             {arr.map((v, i) => (
               <div key={i} className="flex gap-2 flex-wrap" data-field-path={`${path}.${i}`}>
-                {def.key==='images' ? <div className="min-w-0 flex-1"><ImageField label={`写真 ${i+1}`} value={v} onChange={url=>onChange(arr.map((x,j)=>j===i?url:x))}/></div> : <input className={inputCls} aria-label={`${def.label} ${i+1}`} value={String(v ?? '')}
+                {isPhotoList(def) ? <div className="min-w-0 flex-1"><ImageField label={`写真 ${i+1}`} value={v} onChange={url=>onChange(arr.map((x,j)=>j===i?url:x))}/></div> : <input className={inputCls} aria-label={`${def.label} ${i+1}`} value={String(v ?? '')}
                   onChange={e => onChange(arr.map((x, j) => j === i ? e.target.value : x))} />}
                 <button type="button" disabled={uploadState.pending} className="px-2 text-slate-400 hover:text-red-600"
                   onClick={() => onChange(arr.filter((_, j) => j !== i))}>削除</button>
@@ -1434,6 +1434,7 @@ function StudioInner() {
                   {craftTab==='appearance'&&<SectionCraft block={selected} globalMotion={site.settings.animLevel} globalLayout={site.settings.heroLayout} ink={site.settings.design?.ink||'#263248'} onChange={(key,value)=>updateBlockData(selected.id,key,value)}/>}
                   {craftTab==='assistant'&&<SectionAssistant key={`${selected.id}:${jump?.blockId===selected.id?jump.path:""}`} block={selected} siteId={siteId} focusPath={jump?.blockId===selected.id?jump.path:''} onApply={adoptProposal} savedFacts={factsForSection(normalizeBusinessFacts(site.settings.businessFacts),selected,site.name)}/>}
                   {selected.type === 'booking' && <div className="se-booking-note"><p>{selected.data.mode === 'schedule' ? 'メニュー・担当者・営業時間は予約管理で設定します。表示するボタンは「空き時間を見て予約する」です。' : '空き枠・担当者・設備を管理する場合は、予約モードを「本格予約」に変更してください。'}</p>{siteId ? <Link href={`/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`} onClick={e => { if (saveState.kind !== 'clean') { e.preventDefault(); setHistoryNote('変更を保存してから予約管理へ戻ってください。'); } }}>このサイトの予約設定を開く</Link> : <p>一度サイトを保存すると、予約管理を開けます。</p>}</div>}
+                  {craftTab==='content' && BLOCK_GUIDES[selected.type] && <div className="se-booking-note"><p>{BLOCK_GUIDES[selected.type].text}</p><Link href={BLOCK_GUIDES[selected.type].web} onClick={e => { if (saveState.kind !== 'clean' && !confirm('保存していない変更があります。保存せずに移動しますか？')) e.preventDefault(); }}>{BLOCK_GUIDES[selected.type].label}</Link></div>}
                   {craftTab==='content'&&def.fields.filter(f => selected.type !== 'booking' || selected.data.mode !== 'schedule' || !['serviceTypes','timeSlots','buttonText','subtext','stickyCta','stickyCtaText'].includes(f.key)).map(f => (
                     <div key={`${selected.id}:${f.key}`} data-field-key={f.key} data-field-path={f.key} className={fieldFocus===f.key?'se-focused-field':''}>{f.key==='heroVideo'&&<div className="se-motion-heading"><Film size={18}/><div><strong>写真に、空気の動きを。</strong><p>背景動画を重ねられます。写真は代替表示として残ります。</p></div></div>}<Field def={f}
                       value={(selected.data as Record<string, unknown>)[f.key]}

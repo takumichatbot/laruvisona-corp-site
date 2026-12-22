@@ -54,7 +54,7 @@ test('server.js：渡せなかった購入は 5 分ごと・取りこぼしの�
   const s = read('server.js');
   assert.match(s, /\/api\/cron\/store-reconcile\?unsent=1/);
   assert.match(s, /setInterval\(retryStorePurchases, 5 \* 60000\)/);
-  assert.match(s, /NIGHTLY = \['\/api\/cron\/laru-companies', '\/api\/cron\/store-reconcile', '\/api\/cron\/subscription-sync', '\/api\/cron\/company-sites', MAIL_SETUP\]/);
+  assert.match(s, /NIGHTLY = \['\/api\/cron\/laru-companies', '\/api\/cron\/store-reconcile', '\/api\/cron\/subscription-sync', '\/api\/cron\/company-sites', '\/api\/cron\/instagram-tokens', MAIL_SETUP\]/);
   assert.match(s, /for \(const p of NIGHTLY\) await adminCron\(p\)/);
   assert.match(s, /adminCron\('\/api\/cron\/laru-companies\?dry=1'\)/);
   assert.match(s, /adminCron\('\/api\/cron\/subscription-sync', \{ dryRun: true \}\)/);

@@ -12,8 +12,27 @@ import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeTo
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
 // 起動時の再生成は REPUBLISH_ON_BOOT=1 を明示したときだけ。
-export const EXPORT_VERSION = 22;
+export const EXPORT_VERSION = 23;
 
+
+/**
+ * 動画の URL を、ページの中で見られる形にする。YouTube（ふつうの URL・短い URL・ショート・ライブ・埋め込み）・Vimeo・動画のファイル（https の mp4・webm・mov）。
+ * ほかのページの URL は出さない（知らないページを、そのまま枠に入れて見せない）
+ */
+export function videoSource(input: string): { kind: 'embed' | 'file'; src: string } | null {
+  let u: URL;
+  try { u = new URL(input.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  const host = u.hostname.replace(/^(www|m)\./, '');
+  const id = (v: string | null | undefined) => (v && /^[\w-]{6,20}$/.test(v) ? v : null);
+  if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    const v = id(u.searchParams.get('v')) ?? id(/^\/(?:shorts|live|embed)\/([^/?]+)/.exec(u.pathname)?.[1]);
+    return v ? { kind: 'embed', src: `https://www.youtube.com/embed/${v}` } : null;
+  }
+  if (host === 'youtu.be') { const v = id(u.pathname.split('/')[1]); return v ? { kind: 'embed', src: `https://www.youtube.com/embed/${v}` } : null; }
+  if (host === 'vimeo.com' || host === 'player.vimeo.com') { const v = /\/(\d{6,12})(?:\/|$)/.exec(u.pathname)?.[1]; return v ? { kind: 'embed', src: `https://player.vimeo.com/video/${v}` } : null; }
+  return u.protocol === 'https:' && /\.(mp4|webm|mov|m4v)$/i.test(u.pathname) ? { kind: 'file', src: u.toString() } : null;
+}
 
 function renderEditorialMark(value: unknown, index: number): string {
   const text = String(value ?? '').trim();
@@ -276,20 +295,21 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'before-after': {
-      const beforeImage = raw('beforeImage');
-      const afterImage = raw('afterImage');
-      if (!beforeImage && !afterImage) return '';
+      const beforeImage = rawValue('beforeImage');
+      const afterImage = rawValue('afterImage');
+      if (!beforeImage || !afterImage) return '';   // 片方だけでは見比べられない（写真を入れるまで、公開ページには出さない）
+      const beforeLabel = str('beforeLabel') || 'ビフォー', afterLabel = str('afterLabel') || 'アフター';
       return `
 <section data-lhp-anim class="lhp-section">
-  <h2 class="lhp-section-title">${str('heading')}</h2>
-  <div style="position:relative;max-width:640px;margin:0 auto;border-radius:16px;overflow:hidden;background:#eee;min-height:200px;user-select:none">
-    <img src="${escapeHtml(afterImage)}" alt="${str('afterLabel')}" style="display:block;width:100%;height:auto" />
-    <img src="${escapeHtml(beforeImage)}" alt="${str('beforeLabel')}" data-ba style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;clip-path:inset(0 50% 0 0)" />
-    <span style="position:absolute;top:10px;left:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:bold;padding:4px 8px;border-radius:6px">${str('beforeLabel')}</span>
-    <span style="position:absolute;top:10px;right:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:bold;padding:4px 8px;border-radius:6px">${str('afterLabel')}</span>
-    <input type="range" min="0" max="100" value="50" aria-label="Before After"
+  <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
+  <div style="position:relative;max-width:640px;margin:0 auto;border-radius:var(--lhp-img-r);overflow:hidden;background:#eee;min-height:200px;user-select:none">
+    <img src="${escapeHtml(afterImage)}" alt="${afterLabel}" style="display:block;width:100%;height:auto" />
+    <img src="${escapeHtml(beforeImage)}" alt="${beforeLabel}" data-ba style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;clip-path:inset(0 50% 0 0)" />
+    <span style="position:absolute;top:10px;left:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:bold;padding:4px 8px;border-radius:6px">${beforeLabel}</span>
+    <span style="position:absolute;top:10px;right:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:bold;padding:4px 8px;border-radius:6px">${afterLabel}</span>
+    <input type="range" min="0" max="100" value="50" aria-label="${beforeLabel}と${afterLabel}を見比べる"
       oninput="this.parentNode.querySelector('[data-ba]').style.clipPath='inset(0 '+(100-this.value)+'% 0 0)'"
-      style="position:absolute;bottom:12px;left:5%;width:90%;cursor:ew-resize" />
+      style="position:absolute;bottom:12px;left:5%;width:90%;cursor:ew-resize;accent-color:var(--lhp-accent,#2563eb)" />
   </div>
 </section>`;
     }
@@ -354,20 +374,22 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     case 'shop-grid': {
       const bid = block.id;
       return `
-<section data-lhp-anim class="lhp-section" id="lhp-shop-${bid}">
+<section data-lhp-anim class="lhp-section lhp-wide" id="lhp-shop-${bid}"${d['bgColor'] ? ` style="background:${css('bgColor')}"` : ''}>
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   ${raw('subtext') ? `<p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>` : ''}
   <div id="lhp-shop-list-${bid}" style="max-width:960px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px">
-    <p style="grid-column:1/-1;text-align:center;color:#94a3b8">読み込み中...</p>
+    <noscript><p class="lhp-empty" style="grid-column:1/-1">公開したページでは、ここにショップの商品が並びます。</p></noscript>
   </div>
 </section>
 <script>
 (function(){
-  var sid=window.__LHPSID; if(!sid)return;
-  var root=document.getElementById('lhp-shop-list-${bid}'); if(!root)return;
+  var sid=window.__LHPSID, root=document.getElementById('lhp-shop-list-${bid}'); if(!root)return;
+  /* 編集画面のプレビュー（about:srcdoc）では、商品を読めない。何が出る所かだけを書く */
+  if(!sid||location.protocol==='about:'){root.innerHTML='<p class="lhp-empty" style="grid-column:1/-1">公開したページでは、ここにショップの商品が並びます。</p>';return;}
+  root.innerHTML='<p class="lhp-empty" style="grid-column:1/-1">商品を読み込んでいます…</p>';
   // 公開したときの値は初めの形だけ。商品を読んだときの答え（payments：今オンラインで買えるか）で決め直す（2026-12-17）
   var PAYOFF=${js(process.env.HP_SHOP_PAYMENTS_ENABLED !== '1')};
-  var KEY='laru_cart_'+sid, QB='width:36px;height:36px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:18px;font-weight:700;cursor:pointer;color:#0f172a';
+  var KEY='laru_cart_'+sid, QB='width:36px;height:36px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:18px;font-weight:700;cursor:pointer;color:var(--lhp-d-ink,#0f172a)';
   var products=[], chosen={}, cart={};
   try{cart=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
   function save(){try{localStorage.setItem(KEY,JSON.stringify(cart))}catch(e){}}
@@ -377,22 +399,22 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   function price(p,v){return p.price+((v&&v.priceDelta)||0);}
   function stock(p,v){var s=v?v.stock:p.stock;return (s===null||s===undefined)?Infinity:s;}
   function yen(n){return '¥'+n.toLocaleString();}
-  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
   fetch('/api/hp/shop/products?siteId='+encodeURIComponent(sid)).then(function(r){return r.json()}).then(function(d){
     if(typeof d.payments==='boolean')PAYOFF=!d.payments;
     products=d.products||[];
     products.forEach(function(p){if(p.variants&&p.variants.length)chosen[p.id]=p.variants[0].id;});
     render();
-  }).catch(function(){root.innerHTML='<p style="grid-column:1/-1;text-align:center;color:#94a3b8">商品を読み込めませんでした</p>';});
+  }).catch(function(){root.innerHTML='<p class="lhp-empty" style="grid-column:1/-1">商品を読み込めませんでした</p>';});
   function render(){
-    if(!products.length){root.innerHTML='<p style="grid-column:1/-1;text-align:center;color:#94a3b8">現在販売中の商品はありません</p>';renderBar();return;}
+    if(!products.length){root.innerHTML='<p class="lhp-empty" style="grid-column:1/-1">現在販売中の商品はありません</p>';renderBar();return;}
     root.innerHTML=products.map(function(p){
       var hv=p.variants&&p.variants.length, vid=hv?chosen[p.id]:null, v=variant(p,vid);
       var pr=price(p,v), st=stock(p,v), inc=cart[keyOf(p.id,vid)]||0, sold=st<=0;
-      var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+p.id+'|'+o.id+'" '+(os?'disabled':'')+' style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid #0369a1':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'#eff6ff':'#fff')+';color:'+(os?'#cbd5e1':sel?'#0369a1':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
-      var img=(p.images&&p.images[0])?'<img src="'+esc(p.images[0])+'" alt="" style="width:100%;height:100%;object-fit:cover"/>':'<span style="font-size:11px;font-weight:800;letter-spacing:.14em;color:#64748b">商品画像</span>';
-      var ctrl=sold?'<button disabled style="width:100%;background:#e2e8f0;color:#94a3b8;border:none;border-radius:12px;padding:12px;font-weight:700">売り切れ</button>':inc>0?'<div style="display:flex;align-items:center;justify-content:center;gap:14px"><button data-m="'+p.id+'" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:22px;text-align:center">'+inc+'</span><button data-p="'+p.id+'" style="'+QB+'">＋</button></div>':'<button data-add="'+p.id+'" style="width:100%;background:#0369a1;color:#fff;border:none;border-radius:12px;padding:12px;font-weight:700;cursor:pointer">カートに追加</button>';
-      return '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;display:flex;flex-direction:column"><div style="height:150px;background:linear-gradient(135deg,#f0f9ff,#e0f2fe);display:flex;align-items:center;justify-content:center;font-size:44px;overflow:hidden">'+img+'</div><div style="padding:16px;flex:1;display:flex;flex-direction:column"><span style="font-size:11px;background:#f0f9ff;color:#0369a1;padding:2px 8px;border-radius:100px;font-weight:700;border:1px solid #bae6fd;align-self:flex-start;margin-bottom:8px">'+esc(p.category)+'</span><h3 style="font-size:15px;font-weight:700;color:#0f172a;margin:0 0 6px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:12px;color:#475569;margin:0 0 12px;flex:1">'+esc(p.description)+'</p>':'<div style="flex:1"></div>')+vhtml+'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-size:20px;font-weight:800;color:#0369a1">'+yen(pr)+'</span>'+(st!==Infinity?'<span style="font-size:12px;color:'+(st<=5?'#dc2626':'#64748b')+';font-weight:600">残り'+st+'件</span>':'')+'</div>'+ctrl+'</div></div>';
+      var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+p.id+'|'+o.id+'" '+(os?'disabled':'')+' style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid var(--lhp-d-accent,#0369a1)':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'color-mix(in srgb,var(--lhp-d-accent,#0369a1) 8%,#fff)':'#fff')+';color:'+(os?'#cbd5e1':sel?'var(--lhp-d-accent,#0369a1)':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
+      var img=(p.images&&p.images[0])?'<img src="'+esc(p.images[0])+'" alt="" style="width:100%;height:100%;object-fit:cover"/>':'<svg role="img" aria-label="商品画像" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#94a3b8" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>';
+      var ctrl=sold?'<button disabled style="width:100%;background:#e2e8f0;color:#94a3b8;border:none;border-radius:var(--lhp-btn-r);padding:12px;font-weight:700">売り切れ</button>':inc>0?'<div style="display:flex;align-items:center;justify-content:center;gap:14px"><button data-m="'+p.id+'" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:22px;text-align:center">'+inc+'</span><button data-p="'+p.id+'" style="'+QB+'">＋</button></div>':'<button data-add="'+p.id+'" style="width:100%;background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:12px;font-weight:700;cursor:pointer">カートに追加</button>';
+      return '<div style="background:#fff;border:1px solid var(--lhp-d-line,#e2e8f0);border-radius:var(--lhp-r);overflow:hidden;display:flex;flex-direction:column"><div style="height:150px;background:var(--lhp-d-surface,#f1f5f9);display:flex;align-items:center;justify-content:center;font-size:44px;overflow:hidden">'+img+'</div><div style="padding:16px;flex:1;display:flex;flex-direction:column">'+(p.category&&p.category!=='その他'?'<span style="font-size:11px;background:var(--lhp-d-surface,#f1f5f9);color:var(--lhp-d-ink,#0f172a);padding:2px 9px;border-radius:100px;font-weight:700;align-self:flex-start;margin-bottom:8px">'+esc(p.category)+'</span>':'')+'<h3 style="font-size:15px;font-weight:700;color:var(--lhp-d-ink,#0f172a);margin:0 0 6px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:12px;color:#475569;margin:0 0 12px;flex:1">'+esc(p.description)+'</p>':'<div style="flex:1"></div>')+vhtml+'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a)">'+yen(pr)+'</span>'+(st!==Infinity&&!sold?'<span style="font-size:12px;color:'+(st<=5?'#dc2626':'#64748b')+';font-weight:600">残り'+st+'件</span>':'')+'</div>'+ctrl+'</div></div>';
     }).join('');
     root.querySelectorAll('[data-v]').forEach(function(b){b.onclick=function(){var a=b.getAttribute('data-v').split('|');chosen[a[0]]=a[1];render();};});
     root.querySelectorAll('[data-add]').forEach(function(b){b.onclick=function(){addP(b.getAttribute('data-add'),1);};});
@@ -408,7 +430,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     if(!bar){bar=document.createElement('div');bar.id='lhp-shopbar-${bid}';bar.style.cssText='position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #e2e8f0;box-shadow:0 -2px 12px rgba(0,0,0,.08);padding:12px 24px;z-index:60;display:none';document.body.appendChild(bar);}
     if(tq<=0){bar.style.display='none';return;}
     bar.style.display='block';
-    bar.innerHTML='<div style="max-width:960px;margin:0 auto;display:flex;align-items:center;gap:16px;flex-wrap:wrap"><span style="font-weight:700;color:#0f172a">カート '+tq+'点</span><span style="font-size:20px;font-weight:800;color:#0369a1;margin-left:auto">'+yen(tp)+'</span>'+(PAYOFF?'<span style="font-size:13px;color:#b45309">ただいまオンラインでのお支払いを停止しています。ご注文はお問い合わせください。</span>':'<button id="lhp-co-${bid}" style="background:#0f172a;color:#fff;border:none;border-radius:12px;padding:12px 28px;font-weight:700;cursor:pointer">レジに進む</button>')+'</div>';
+    bar.innerHTML='<div style="max-width:960px;margin:0 auto;display:flex;align-items:center;gap:16px;flex-wrap:wrap"><span style="font-weight:700;color:var(--lhp-d-ink,#0f172a)">カート '+tq+'点</span><span style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin-left:auto">'+yen(tp)+'</span>'+(PAYOFF?'<span style="font-size:13px;color:#b45309">ただいまオンラインでのお支払いを停止しています。ご注文はお問い合わせください。</span>':'<button id="lhp-co-${bid}" style="background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:12px 28px;font-weight:700;cursor:pointer">レジに進む</button>')+'</div>';
     if(!PAYOFF)document.getElementById('lhp-co-${bid}').onclick=function(){var btn=this;btn.disabled=true;btn.textContent='処理中...';fetch('/api/shop/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:sid,items:it.map(function(x){return{productId:x.p.id,variantId:x.v?x.v.id:undefined,quantity:x.q}}),successUrl:location.href.split('?')[0]+'?payment=success',cancelUrl:location.href.split('?')[0]})}).then(function(r){return r.json()}).then(function(d){if(d.url){try{localStorage.removeItem(KEY)}catch(e){}location.href=d.url;}else{btn.disabled=false;btn.textContent='レジに進む';alert(d.error||'決済を開始できませんでした');}}).catch(function(){btn.disabled=false;btn.textContent='レジに進む';alert('通信エラー');});};
   }
 })();
@@ -436,10 +458,10 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   var sid=window.__LHPSID; if(!sid)return;
   var box=document.getElementById('lhp-item-box-${bid}'); if(!box)return;
   var PAYOFF=${js(process.env.HP_SHOP_PAYMENTS_ENABLED !== '1')};
-  var PID=${js(pid)}, BUY=${js(rawValue('buyText') || '購入する')}, QB='width:40px;height:40px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;font-weight:700;cursor:pointer;color:#0f172a';
+  var PID=${js(pid)}, BUY=${js(rawValue('buyText') || '購入する')}, QB='width:40px;height:40px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;font-weight:700;cursor:pointer;color:var(--lhp-d-ink,#0f172a)';
   var p=null,vid=null,qty=1;
   function yen(n){return '¥'+n.toLocaleString();}
-  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
   function variant(){if(!p.variants)return null;for(var i=0;i<p.variants.length;i++)if(p.variants[i].id===vid)return p.variants[i];return null;}
   function price(){var v=variant();return p.price+((v&&v.priceDelta)||0);}
   function stock(){var v=variant();var s=v?v.stock:p.stock;return (s===null||s===undefined)?Infinity:s;}
@@ -452,9 +474,9 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   }).catch(function(){box.innerHTML='<p style="text-align:center;color:#94a3b8">読み込めませんでした</p>';});
   function render(){
     var v=variant(),pr=price(),st=stock(),sold=st<=0,hv=p.variants&&p.variants.length;
-    var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+o.id+'" '+(os?'disabled':'')+' style="font-size:13px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid #0369a1':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'#eff6ff':'#fff')+';color:'+(os?'#cbd5e1':sel?'#0369a1':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
-    var img=(p.images&&p.images[0])?'<img src="'+esc(p.images[0])+'" alt="" style="width:100%;height:100%;object-fit:cover"/>':'<span style="font-size:11px;font-weight:800;letter-spacing:.14em;color:#64748b">商品画像</span>';
-    box.innerHTML='<div style="border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;background:#fff"><div style="height:200px;background:linear-gradient(135deg,#f0f9ff,#e0f2fe);display:flex;align-items:center;justify-content:center;font-size:56px;overflow:hidden">'+img+'</div><div style="padding:24px"><h3 style="font-size:20px;font-weight:800;color:#0f172a;margin:0 0 8px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:14px;color:#475569;margin:0 0 16px;line-height:1.6">'+esc(p.description)+'</p>':'')+vhtml+'<div style="font-size:28px;font-weight:800;color:#0369a1;margin-bottom:8px">'+yen(pr)+'</div>'+(st!==Infinity?'<p style="font-size:13px;color:'+(st<=5?'#dc2626':'#64748b')+';margin:0 0 16px">残り'+st+'件</p>':'<div style="height:8px"></div>')+(sold?'<button disabled style="width:100%;background:#e2e8f0;color:#94a3b8;border:none;border-radius:12px;padding:14px;font-weight:700">売り切れ</button>':PAYOFF?'<p style="margin:0;padding:12px;border-radius:12px;background:#fffbeb;color:#b45309;font-size:13px;text-align:center">ただいまオンラインでのお支払いを停止しています。ご注文はお問い合わせください。</p>':'<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><button id="qm-${bid}" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:24px;text-align:center">'+qty+'</span><button id="qp-${bid}" style="'+QB+'">＋</button></div><button id="buy-${bid}" style="width:100%;background:#0369a1;color:#fff;border:none;border-radius:12px;padding:14px;font-weight:700;cursor:pointer">'+esc(BUY)+'</button>')+'</div></div>';
+    var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+o.id+'" '+(os?'disabled':'')+' style="font-size:13px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid var(--lhp-d-accent,#0369a1)':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'color-mix(in srgb,var(--lhp-d-accent,#0369a1) 8%,#fff)':'#fff')+';color:'+(os?'#cbd5e1':sel?'var(--lhp-d-accent,#0369a1)':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
+    var img=(p.images&&p.images[0])?'<img src="'+esc(p.images[0])+'" alt="" style="width:100%;height:100%;object-fit:cover"/>':'<svg role="img" aria-label="商品画像" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#94a3b8" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>';
+    box.innerHTML='<div style="border:1px solid var(--lhp-d-line,#e2e8f0);border-radius:var(--lhp-r);overflow:hidden;background:#fff"><div style="height:200px;background:var(--lhp-d-surface,#f1f5f9);display:flex;align-items:center;justify-content:center;font-size:56px;overflow:hidden">'+img+'</div><div style="padding:24px"><h3 style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin:0 0 8px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:14px;color:#475569;margin:0 0 16px;line-height:1.6">'+esc(p.description)+'</p>':'')+vhtml+'<div style="font-size:28px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin-bottom:8px">'+yen(pr)+'</div>'+(st!==Infinity&&!sold?'<p style="font-size:13px;color:'+(st<=5?'#dc2626':'#64748b')+';margin:0 0 16px">残り'+st+'件</p>':'<div style="height:8px"></div>')+(sold?'<button disabled style="width:100%;background:#e2e8f0;color:#94a3b8;border:none;border-radius:var(--lhp-btn-r);padding:14px;font-weight:700">売り切れ</button>':PAYOFF?'<p style="margin:0;padding:12px;border-radius:12px;background:#fffbeb;color:#b45309;font-size:13px;text-align:center">ただいまオンラインでのお支払いを停止しています。ご注文はお問い合わせください。</p>':'<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><button id="qm-${bid}" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:24px;text-align:center">'+qty+'</span><button id="qp-${bid}" style="'+QB+'">＋</button></div><button id="buy-${bid}" style="width:100%;background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:14px;font-weight:700;cursor:pointer">'+esc(BUY)+'</button>')+'</div></div>';
     box.querySelectorAll('[data-v]').forEach(function(b){b.onclick=function(){vid=b.getAttribute('data-v');qty=1;render();};});
     var qm=document.getElementById('qm-${bid}'),qp=document.getElementById('qp-${bid}'),buy=document.getElementById('buy-${bid}');
     if(qm)qm.onclick=function(){if(qty>1){qty--;render();}};
@@ -469,29 +491,30 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       const bid = block.id;
       const requirePaid = d['requirePaid'] ? '1' : '';
       const priceId = raw('priceId');
+      const button = css('buttonColor', 'var(--lhp-d-accent,#0369a1)');
       return `
-<section data-lhp-anim class="lhp-section" id="lhp-mg-${bid}" style="background:${raw('bgColor') || '#f8fafc'}">
+<section data-lhp-anim class="lhp-section lhp-wide lhp-mg" id="lhp-mg-${bid}" style="background:${css('bgColor') || 'var(--lhp-d-surface,#f8fafc)'};--lhp-mg:${button}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
-  <div style="max-width:480px;margin:0 auto">
+  <div class="lhp-mg-box">
     <!-- 本文（会員のみJSが取得して差し込む。ソースには出力しない） -->
-    <div id="lhp-mg-content-${bid}" style="display:none"></div>
+    <div id="lhp-mg-content-${bid}" hidden></div>
     <!-- 認証UI（非会員） -->
-    <div id="lhp-mg-auth-${bid}" style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;text-align:center">
-      <div style="font-size:11px;font-weight:800;letter-spacing:.18em;color:#64748b;margin-bottom:12px">会員限定</div>
-      <p style="color:#475569;font-size:14px;margin:0 0 16px">${str('teaser')}</p>
-      <div style="display:flex;gap:8px;justify-content:center;margin-bottom:16px">
-        <button type="button" id="lhp-mg-tab-login-${bid}" style="padding:8px 16px;border-radius:10px;border:none;background:#0369a1;color:#fff;font-weight:700;font-size:13px;cursor:pointer">ログイン</button>
-        <button type="button" id="lhp-mg-tab-signup-${bid}" style="padding:8px 16px;border-radius:10px;border:1px solid #bae6fd;background:#fff;color:#0369a1;font-weight:700;font-size:13px;cursor:pointer">無料登録</button>
+    <div id="lhp-mg-auth-${bid}" class="lhp-mg-card">
+      <p class="lhp-mg-kicker">会員限定</p>
+      ${d['teaser'] ? `<p class="lhp-mg-teaser lhp-lines">${str('teaser')}</p>` : ''}
+      <div class="lhp-mg-tabs" role="group" aria-label="ログインか、登録か">
+        <button type="button" id="lhp-mg-tab-login-${bid}" aria-pressed="true">ログイン</button>
+        <button type="button" id="lhp-mg-tab-signup-${bid}" aria-pressed="false">無料登録</button>
       </div>
-      <div id="lhp-mg-form-${bid}" style="text-align:left">
-        <input id="lhp-mg-name-${bid}" type="text" placeholder="お名前（登録時）" style="display:none;width:100%;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;margin-bottom:8px;box-sizing:border-box" />
-        <input id="lhp-mg-email-${bid}" type="email" placeholder="メールアドレス" style="width:100%;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;margin-bottom:8px;box-sizing:border-box" />
-        <input id="lhp-mg-pw-${bid}" type="password" placeholder="パスワード" style="width:100%;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;margin-bottom:8px;box-sizing:border-box" />
+      <form id="lhp-mg-form-${bid}" class="lhp-mg-form" novalidate>
+        <input id="lhp-mg-name-${bid}" type="text" name="name" autocomplete="name" aria-label="お名前" placeholder="お名前" hidden />
+        <input id="lhp-mg-email-${bid}" type="email" name="email" inputmode="email" autocomplete="email" aria-label="メールアドレス" placeholder="メールアドレス" />
+        <input id="lhp-mg-pw-${bid}" type="password" name="password" autocomplete="current-password" aria-label="パスワード" placeholder="パスワード" />
         <input id="lhp-mg-hp-${bid}" type="text" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;opacity:0" aria-hidden="true" />
-        <button type="button" id="lhp-mg-submit-${bid}" style="width:100%;padding:12px;border-radius:10px;border:none;background:#0369a1;color:#fff;font-weight:700;cursor:pointer">ログイン</button>
-        <p id="lhp-mg-note-${bid}" style="color:#dc2626;font-size:12px;margin:8px 0 0;text-align:center"></p>
-        <p style="text-align:center;margin:10px 0 0"><a href="#" id="lhp-mg-forgot-${bid}" style="color:#64748b;font-size:12px;text-decoration:underline">パスワードをお忘れですか？</a></p>
-      </div>
+        <button type="submit" id="lhp-mg-submit-${bid}">ログイン</button>
+        <p id="lhp-mg-note-${bid}" class="lhp-mg-note" role="status"></p>
+        <button type="button" id="lhp-mg-forgot-${bid}" class="lhp-mg-link">パスワードをお忘れですか？</button>
+      </form>
     </div>
   </div>
 </section>
@@ -502,45 +525,49 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   var $=function(id){return document.getElementById(id+'-'+bid);};
   var auth=$('lhp-mg-auth'), content=$('lhp-mg-content'), note=$('lhp-mg-note');
   function token(){try{return localStorage.getItem(KEY)||''}catch(e){return ''}}
+  function say(t,ng){note.textContent=t||'';note.classList.toggle('ng',!!ng);}
+  function post(path,body){return fetch('/api/hp/members/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(d){return{s:r.status,d:d}})});}
+  function gate(on){auth.hidden=!on;content.hidden=on;}
   function setMode(m){
-    mode=m;
-    $('lhp-mg-name').style.display = m==='signup'?'block':'none';
-    $('lhp-mg-submit').textContent = m==='signup'?'登録する':'ログイン';
-    $('lhp-mg-tab-login').style.background = m==='login'?'#0369a1':'#fff';
-    $('lhp-mg-tab-login').style.color = m==='login'?'#fff':'#0369a1';
-    $('lhp-mg-tab-login').style.border = m==='login'?'none':'1px solid #bae6fd';
-    $('lhp-mg-tab-signup').style.background = m==='signup'?'#0369a1':'#fff';
-    $('lhp-mg-tab-signup').style.color = m==='signup'?'#fff':'#0369a1';
-    $('lhp-mg-tab-signup').style.border = m==='signup'?'none':'1px solid #bae6fd';
+    mode=m;var up=m==='signup';
+    $('lhp-mg-name').hidden=!up;
+    $('lhp-mg-pw').setAttribute('autocomplete',up?'new-password':'current-password');
+    $('lhp-mg-submit').textContent=up?'登録する':'ログイン';
+    $('lhp-mg-tab-login').setAttribute('aria-pressed',String(!up));
+    $('lhp-mg-tab-signup').setAttribute('aria-pressed',String(up));
+    $('lhp-mg-forgot').hidden=up;say('');
   }
   $('lhp-mg-tab-login').onclick=function(){setMode('login');};
   $('lhp-mg-tab-signup').onclick=function(){setMode('signup');};
-  $('lhp-mg-forgot').onclick=function(e){e.preventDefault();var em=prompt('登録メールアドレスを入力してください');if(!em)return;fetch('/api/hp/members/request-reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:sid,email:em})}).then(function(){alert('パスワード再設定メールを送信しました（登録済みの場合）。メールをご確認ください。');}).catch(function(){alert('送信に失敗しました');});};
-  function showContent(html,plan){auth.style.display='none';content.style.display='block';
-    var foot='<div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px">'+(plan==='paid'?'<a href="#" id="lhp-mg-portal-'+bid+'" style="color:#0369a1;font-size:12px;text-decoration:underline">お支払い・解約</a>':'<span></span>')+'<a href="#" id="lhp-mg-logout-'+bid+'" style="color:#94a3b8;font-size:12px;text-decoration:underline">ログアウト</a></div>';
-    content.innerHTML='<div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px">'+html+foot+'</div>';
-    var lo=$('lhp-mg-logout');if(lo)lo.onclick=function(e){e.preventDefault();try{localStorage.removeItem(KEY)}catch(x){}content.style.display='none';auth.style.display='block';};
-    var po=$('lhp-mg-portal');if(po)po.onclick=function(e){e.preventDefault();fetch('/api/hp/members/portal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:sid,token:token(),returnUrl:location.href})}).then(function(r){return r.json()}).then(function(d){if(d.url)location.href=d.url;else alert(d.error||'開けませんでした')}).catch(function(){alert('通信エラー')});};
+  $('lhp-mg-forgot').onclick=function(){
+    var em=$('lhp-mg-email').value.trim();if(!em){say('上の欄にメールアドレスを入れてから、もう一度押してください。',true);$('lhp-mg-email').focus();return;}
+    post('request-reset',{siteId:sid,email:em}).then(function(){say('パスワードを決め直すためのメールを送りました（登録のある方だけに届きます）。');}).catch(function(){say('通信できませんでした。もう一度お試しください。',true);});
+  };
+  function showContent(html,plan){gate(false);
+    content.innerHTML='<div class="lhp-mg-card lhp-mg-body">'+html+'<div class="lhp-mg-foot">'+(plan==='paid'?'<button type="button" class="lhp-mg-link" id="lhp-mg-portal-'+bid+'">お支払い・解約</button>':'<span></span>')+'<button type="button" class="lhp-mg-link" id="lhp-mg-logout-'+bid+'">ログアウト</button></div></div>';
+    var lo=$('lhp-mg-logout');if(lo)lo.onclick=function(){try{localStorage.removeItem(KEY)}catch(x){}gate(true);};
+    var po=$('lhp-mg-portal');if(po)po.onclick=function(){post('portal',{siteId:sid,token:token(),returnUrl:location.href}).then(function(x){if(x.d.url)location.href=x.d.url;else alert(x.d.error||'開けませんでした')}).catch(function(){alert('通信できませんでした。もう一度お試しください。')});};
   }
-  function showUpgrade(){auth.style.display='none';content.style.display='block';content.innerHTML='<div style="background:#fff;border:1px solid #fde68a;border-radius:16px;padding:24px;text-align:center"><svg aria-hidden="true" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#d97706" stroke-width="1.8" style="display:block;margin:0 auto 10px"><path d="M12 3l2.2 4.8L19 10l-4.8 2.2L12 17l-2.2-4.8L5 10l4.8-2.2L12 3Z"/><path d="M19 16l.8 1.7 1.7.8-1.7.8L19 21l-.8-1.7-1.7-.8 1.7-.8L19 16Z"/></svg><p style="color:#475569;font-size:14px;margin:0 0 16px">このコンテンツは<b>有料会員限定</b>です。</p>'+(PRICE?'<button id="lhp-mg-up-'+bid+'" style="padding:12px 24px;border-radius:10px;border:none;background:#f59e0b;color:#fff;font-weight:700;cursor:pointer">有料会員になる</button>':'<p style="color:#94a3b8;font-size:12px">準備中です</p>')+'</div>';var up=$('lhp-mg-up');if(up)up.onclick=function(){up.disabled=true;up.textContent='処理中...';fetch('/api/hp/members/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:sid,token:token(),priceId:PRICE,returnUrl:location.href})}).then(function(r){return r.json()}).then(function(d){if(d.url)location.href=d.url;else{up.disabled=false;up.textContent='有料会員になる';alert(d.error||'開始できませんでした')}}).catch(function(){up.disabled=false;up.textContent='有料会員になる';alert('通信エラー')});};}
+  function showUpgrade(){gate(false);content.innerHTML='<div class="lhp-mg-card"><p class="lhp-mg-teaser">このコンテンツは<b>有料会員限定</b>です。</p>'+(PRICE?'<button type="button" class="lhp-mg-main" id="lhp-mg-up-'+bid+'">有料会員になる</button>':'<p class="lhp-mg-note">準備中です</p>')+'</div>';var up=$('lhp-mg-up');if(up)up.onclick=function(){up.disabled=true;up.textContent='処理中...';var ng=function(m){up.disabled=false;up.textContent='有料会員になる';alert(m);};post('subscribe',{siteId:sid,token:token(),priceId:PRICE,returnUrl:location.href}).then(function(x){if(x.d.url)location.href=x.d.url;else ng(x.d.error||'開始できませんでした');}).catch(function(){ng('通信できませんでした。もう一度お試しください。');});};}
   function loadContent(){
-    var t=token(); if(!t){auth.style.display='block';return;}
-    fetch('/api/hp/members/content',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:sid,blockId:bid,token:t})}).then(function(r){return r.json().then(function(d){return{s:r.status,d:d}})}).then(function(x){
+    var t=token(); if(!t){gate(true);return;}
+    post('content',{siteId:sid,blockId:bid,token:t}).then(function(x){
       if(x.s===200&&x.d.html){showContent(x.d.html,x.d.plan);}
       else if(x.s===403){showUpgrade();}
-      else {try{localStorage.removeItem(KEY)}catch(e){}auth.style.display='block';}
-    }).catch(function(){auth.style.display='block';});
+      else {if(x.s===401){try{localStorage.removeItem(KEY)}catch(e){}}gate(true);}
+    }).catch(function(){gate(true);});
   }
-  $('lhp-mg-submit').onclick=function(){
+  $('lhp-mg-form').onsubmit=function(e){
+    e.preventDefault();
     if($('lhp-mg-hp').value)return;
     var email=$('lhp-mg-email').value.trim(), pw=$('lhp-mg-pw').value, nm=$('lhp-mg-name').value.trim();
-    if(!email||!pw){note.textContent='メールとパスワードを入力してください';return;}
-    var btn=this;btn.disabled=true;var orig=btn.textContent;btn.textContent='送信中...';note.textContent='';
-    var url=mode==='signup'?'/api/hp/members/signup':'/api/hp/members/login';
-    fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:sid,email:email,password:pw,name:nm})}).then(function(r){return r.json().then(function(d){return{s:r.status,d:d}})}).then(function(x){
-      if(x.d.token){try{localStorage.setItem(KEY,x.d.token)}catch(e){}loadContent();}
-      else {btn.disabled=false;btn.textContent=orig;note.textContent=x.d.error||'失敗しました';}
-    }).catch(function(){btn.disabled=false;btn.textContent=orig;note.textContent='通信エラー';});
+    if(!email||!pw){say('メールアドレスとパスワードを入れてください。',true);return;}
+    var btn=$('lhp-mg-submit');btn.disabled=true;var orig=btn.textContent;btn.textContent='送信中...';say('');
+    var back=function(m){btn.disabled=false;btn.textContent=orig;if(m)say(m,true);};
+    post(mode,mode==='signup'?{siteId:sid,email:email,password:pw,name:nm}:{siteId:sid,email:email,password:pw}).then(function(x){
+      if(x.d.token){try{localStorage.setItem(KEY,x.d.token)}catch(e){}back('');loadContent();}
+      else back(x.d.error||'うまくいきませんでした。もう一度お試しください。');
+    }).catch(function(){back('通信できませんでした。もう一度お試しください。');});
   };
   setMode('login');
   if(token())loadContent();
@@ -834,18 +861,16 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       return '';
 
     case 'video': {
-      if (!d['url']) return '';
-      const url = raw('url');
-      const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/);
-      const vmMatch = url.match(/vimeo\.com\/(\d+)/);
-      const embedUrl = ytMatch
-        ? `https://www.youtube.com/embed/${ytMatch[1]}`
-        : vmMatch ? `https://player.vimeo.com/video/${vmMatch[1]}` : url;
+      const video = videoSource(rawValue('url'));
+      if (!video) return '';
+      const ratio = ['16/9', '4/3', '1/1', '9/16'].includes(rawValue('aspectRatio')) ? rawValue('aspectRatio') : '16/9';
       return `
 <section data-lhp-anim class="lhp-section">
-  ${d['heading'] ? `<h2 class="lhp-section-title">${str('heading')}</h2>` : ''}
-  <div class="lhp-video-wrap" style="aspect-ratio:${raw('aspectRatio') || '16/9'}">
-    <iframe src="${embedUrl}" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen loading="lazy" title="動画"></iframe>
+  ${d['heading'] ? `<h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>` : ''}
+  <div class="lhp-video-wrap${ratio === '9/16' ? ' lhp-video-tall' : ''}" style="aspect-ratio:${ratio}">
+    ${video.kind === 'file'
+      ? `<video src="${escapeHtml(video.src)}" controls playsinline preload="metadata" aria-label="${str('heading') || '動画'}"></video>`
+      : `<iframe src="${escapeHtml(video.src)}" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen loading="lazy" title="${str('heading') || '動画'}"></iframe>`}
   </div>
 </section>`;
     }
@@ -1177,20 +1202,22 @@ ${d['stickyCta'] ? `
 
     case 'news': {
       const blockId = block.id;
+      const limit = Math.min(20, Math.max(0, Number(d['limit']) || 0));
       return `
 <section data-lhp-anim class="lhp-section" id="lhp-news-${blockId}">
-  <h2 class="lhp-section-title">${str('heading')}</h2>
-  <div class="lhp-news" id="lhp-news-list-${blockId}"><div class="lhp-news-loading">読み込み中...</div></div>
+  <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
+  <div class="lhp-news" id="lhp-news-list-${blockId}"><noscript><p class="lhp-empty">公開したページでは、ここに記事が新しい順に並びます。</p></noscript></div>
 </section>
 <script>
 (function(){
-  var sid=window.__LHPSID;
-  if(!sid)return;
+  var sid=window.__LHPSID,list=document.getElementById('lhp-news-list-${blockId}');
+  if(!list)return;
+  /* 編集画面のプレビュー（about:srcdoc）では、記事を読めない。何が出る所かだけを書く */
+  if(!sid||location.protocol==='about:'){list.innerHTML='<p class="lhp-empty">公開したページでは、ここに記事が新しい順に並びます。</p>';return;}
+  list.innerHTML='<p class="lhp-empty">読み込んでいます…</p>';
   fetch('/api/sites/'+sid+'/posts').then(function(r){return r.json();}).then(function(data){
-    var list=document.getElementById('lhp-news-list-${blockId}');
-    if(!list)return;
-    var posts=data.posts||[];
-    if(!posts.length){list.innerHTML='<p style="color:#9ca3af;font-size:.9rem;text-align:center;padding:24px">投稿がありません</p>';return;}
+    var posts=(data.posts||[])${limit ? `.slice(0,${limit})` : ''};
+    if(!posts.length){list.innerHTML='<p class="lhp-empty">お知らせは、まだありません。</p>';return;}
     /* 記事のタイトルと分類は、お店の人が打った文字。逃がさずに innerHTML へ
        つなぐと、小なり記号を含むタイトルで一覧の表示が崩れる。
        ショップ側には同じ役の esc() があるのに、ここだけ無かった。 */
@@ -1198,10 +1225,10 @@ ${d['stickyCta'] ? `
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
     list.innerHTML=posts.map(function(p){
       var d=new Date(p.published_at);
-      var ds=d.getFullYear()+'-'+(d.getMonth()+1).toString().padStart(2,'0')+'-'+d.getDate().toString().padStart(2,'0');
-      return '<a class="lhp-news-item" href="/hp/post/'+encodeURIComponent(p.id)+'" style="text-decoration:none;color:inherit;cursor:pointer">'+(p.category?'<span class="lhp-news-tag">'+esc(p.category)+'</span>':'')+'<span class="lhp-news-date">'+esc(ds)+'</span><span class="lhp-news-title">'+esc(p.title)+'</span></a>';
+      var ds=d.getFullYear()+'.'+(d.getMonth()+1).toString().padStart(2,'0')+'.'+d.getDate().toString().padStart(2,'0');
+      return '<a class="lhp-news-item" href="/hp/post/'+encodeURIComponent(p.id)+'"><span class="lhp-news-date">'+esc(ds)+'</span>'+(p.category?'<span class="lhp-news-tag">'+esc(p.category)+'</span>':'')+'<span class="lhp-news-title">'+esc(p.title)+'</span></a>';
     }).join('');
-  }).catch(function(){});
+  }).catch(function(){list.innerHTML='<p class="lhp-empty">お知らせを読み込めませんでした。</p>';});
 })();
 </script>`;
     }
@@ -1247,33 +1274,36 @@ ${d['stickyCta'] ? `
 </script>`;
     }
 
-    case 'newsletter':
+    case 'newsletter': {
+      const bid = block.id.replace(/[^a-zA-Z0-9_-]/g, '') || 'nl';
+      const label = str('buttonText') || '登録する';
       return `
-<section data-lhp-anim class="lhp-section lhp-newsletter" style="background:${raw('bgColor')};text-align:center">
-  <h2 class="lhp-section-title">${str('heading')}</h2>
-  ${d['subtext'] ? `<p class="lhp-section-sub">${str('subtext')}</p>` : ''}
-  <form class="lhp-nl-form" id="lhp-form-nl">
-    <input type="email" name="email" placeholder="${str('placeholder') || 'メールアドレスを入力'}" required />
-    <button type="submit" style="background:${raw('buttonColor')}">${str('buttonText')}</button>
-    <p class="lhp-form-note" id="lhp-note-nl"></p>
+<section data-lhp-anim class="lhp-section lhp-wide lhp-newsletter" style="${d['bgColor'] ? `background:${css('bgColor')};` : ''}text-align:center">
+  <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
+  ${d['subtext'] ? `<p class="lhp-section-sub lhp-lines">${str('subtext')}</p>` : ''}
+  <form class="lhp-nl-form" id="lhp-nl-${bid}">
+    <input type="email" name="email" inputmode="email" autocomplete="email" aria-label="メールアドレス" placeholder="${str('placeholder') || 'メールアドレス'}" required />
+    <button type="submit"${d['buttonColor'] ? ` style="background-color:${css('buttonColor')}"` : ''}>${label}</button>
   </form>
+  <p class="lhp-form-note" id="lhp-nl-note-${bid}" role="status">届いたメールの中のリンクから、いつでも止められます。</p>
 </section>
 <script>
 (function(){
-  var f=document.getElementById('lhp-form-nl');if(!f)return;
-  f.addEventListener('submit',async function(e){
+  var f=document.getElementById('lhp-nl-${bid}'),note=document.getElementById('lhp-nl-note-${bid}');if(!f||!note)return;
+  var LABEL=${js(rawValue('buttonText') || '登録する')};
+  f.addEventListener('submit',function(e){
     e.preventDefault();
-    var btn=f.querySelector('button');var note=document.getElementById('lhp-note-nl');
-    btn.textContent='送信中...';btn.disabled=true;
-    try{
-      var r=await fetch('/api/newsletter/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:window.__LHPSID||'',email:f.email.value})});
-      var d=await r.json();
-      if(d.ok){f.innerHTML='<div class="lhp-form-success">登録が完了しました。メールをご確認ください。</div>';}
-      else{btn.textContent='${str('buttonText')}';btn.disabled=false;note.textContent=d.error||'エラーが発生しました。';}
-    }catch(err){btn.textContent='${str('buttonText')}';btn.disabled=false;note.textContent='送信に失敗しました。';}
+    var btn=f.querySelector('button');btn.textContent='送信中...';btn.disabled=true;note.classList.remove('lhp-form-error');
+    var ng=function(m){btn.textContent=LABEL;btn.disabled=false;note.textContent=m;note.classList.add('lhp-form-error');};
+    fetch('/api/newsletter/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:window.__LHPSID||'',email:f.email.value})})
+      .then(function(r){return r.json();}).then(function(d){
+        if(!d.ok)return ng(d.error||'登録できませんでした。時間をおいて、もう一度お試しください。');
+        f.outerHTML='<div class="lhp-form-success" role="status">登録しました。ありがとうございます。</div>';
+      }).catch(function(){ng('通信できませんでした。もう一度お試しください。');});
   });
 })();
 </script>`;
+    }
 
     case 'share': {
       const pageUrl = 'window.location.href';
@@ -1351,21 +1381,51 @@ async function lhpBuy(btn, priceId) {
     }
 
     case 'instagram': {
-      const username = str('username').replace('@', '');
-      if (!username) return '';
-      const photos = (d['photos'] as string[])?.filter(Boolean) ?? [];
-      const cols = d['columns'] === '4' ? 4 : 3;
-      return `
-<section data-lhp-anim class="lhp-section" style="text-align:center">
-  ${d['heading'] ? `<h2 class="lhp-section-title">${str('heading')}</h2>` : ''}
-  ${photos.length > 0 ? `<div class="lhp-gallery lhp-gallery-${cols}" style="margin-bottom:24px">
-    ${photos.map((src, i) => `<a href="https://instagram.com/${username}" target="_blank" rel="noopener noreferrer"><img src="${src}" alt="Instagram ${i + 1}" class="lhp-gallery-img lhp-lb-trigger" data-lhp-lb-src="${src}" data-lhp-lb-group="ig-${block.id}" data-lhp-lb-idx="${i}" loading="lazy" style="cursor:zoom-in" /></a>`).join('')}
-  </div>` : ''}
-  <a href="https://instagram.com/${username}" target="_blank" rel="noopener noreferrer" class="lhp-btn" style="display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888);color:#fff;padding:12px 28px;border-radius:9999px;font-weight:700;text-decoration:none;font-size:.9rem">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-    @${username} をフォロー
-  </a>
+      // 写真を選んであればそれを、無ければ連携した Instagram の最新の投稿を出す（/api/hp/instagram・lib/instagram-feed.ts）
+      const username = rawValue('username').trim().replace(/^@/, '').replace(/[^A-Za-z0-9._]/g, '').slice(0, 60);
+      const photos = ((d['photos'] as string[] | undefined) ?? []).filter(Boolean);
+      const four = d['columns'] === '4';
+      const bid = block.id.replace(/[^a-zA-Z0-9_-]/g, '') || 'ig';
+      const profile = `https://www.instagram.com/${username}/`;
+      const follow = (hidden: boolean) => `<p class="lhp-ig-more"${hidden ? ' hidden' : ''}><a class="lhp-ig-follow" href="${username ? profile : '#'}" target="_blank" rel="noopener noreferrer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.9"/><circle cx="17" cy="7" r=".9" fill="currentColor"/></svg><span>${username ? `@${username} をフォロー` : ''}</span></a></p>`;
+      const grid = `lhp-ig-grid${four ? ' lhp-ig-4' : ''}`;
+      const head = d['heading'] ? `<h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>` : '';
+      if (photos.length) return `
+<section data-lhp-anim class="lhp-section lhp-ig">
+  ${head}
+  <div class="${grid}">
+    ${photos.map((v, i) => { const src = escapeHtml(safeUrl(v, '')); return username
+      ? `<a href="${profile}" target="_blank" rel="noopener noreferrer"><img src="${src}" alt="Instagram の写真 ${i + 1}" loading="lazy" /></a>`
+      : `<img src="${src}" alt="Instagram の写真 ${i + 1}" loading="lazy" />`; }).join('')}
+  </div>
+  ${username ? follow(false) : ''}
 </section>`;
+      return `
+<section data-lhp-anim class="lhp-section lhp-ig" id="lhp-ig-${bid}">
+  ${head}
+  <div class="${grid}"><noscript><p class="lhp-empty">公開したページでは、ここに Instagram の新しい投稿がならびます。</p></noscript></div>
+  ${follow(!username)}
+</section>
+<script>
+(function(){
+  var sid=window.__LHPSID,box=document.getElementById('lhp-ig-${bid}');if(!box)return;
+  var list=box.querySelector('.lhp-ig-grid'),more=box.querySelector('.lhp-ig-more'),U=${js(username)};
+  /* 編集画面のプレビュー（about:srcdoc）では、投稿を読めない。何が出る所かだけを書く */
+  if(!sid||location.protocol==='about:'){list.innerHTML='<p class="lhp-empty">公開したページでは、ここに Instagram の新しい投稿がならびます。</p>';return;}
+  function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  /* 投稿を出せないとき：フォローのボタンだけにする。それも無ければ、節ごと出さない */
+  function none(){list.remove();if(more.hidden)box.remove();}
+  fetch('/api/hp/instagram?siteId='+encodeURIComponent(sid)+(U?'&u='+encodeURIComponent(U):'')).then(function(r){return r.json();}).then(function(d){
+    if(!U&&d.username){var a=more.querySelector('a');a.href='https://www.instagram.com/'+encodeURIComponent(d.username)+'/';a.querySelector('span').textContent='@'+d.username+' をフォロー';more.hidden=false;}
+    var posts=(d.posts||[]).slice(0,${four ? 8 : 9});
+    if(!posts.length)return none();
+    list.innerHTML=posts.map(function(p){
+      var t=p.at?new Date(p.at):null,day=t&&!isNaN(t)?(t.getMonth()+1)+'月'+t.getDate()+'日の':'';
+      return '<a href="'+esc(p.link)+'" target="_blank" rel="noopener noreferrer"><img src="'+esc(p.image)+'" alt="'+day+'Instagram の投稿" loading="lazy" />'+(p.video?'<span class="lhp-ig-play" aria-hidden="true"></span>':'')+'</a>';
+    }).join('');
+  }).catch(none);
+})();
+</script>`;
     }
 
     default:
@@ -1460,8 +1520,8 @@ const STYLE_EXTRAS: Record<string, string> = {
   minimal: `
 /* minimal: underline expand on title, left-accent card hover */
 .lhp-section-title{display:inline-block;position:relative}
-/* 問い合わせ・予約の見出しは中央寄せ指定。inline-block のままだと中央に寄らず左端に付く */
-.lhp-contact>.lhp-section-title{display:table;margin-left:auto;margin-right:auto}
+/* 中央寄せを指定した見出し（問い合わせ・予約など）。inline-block のままだと中央に寄らず左端に付く */
+.lhp-contact>.lhp-section-title,.lhp-section>.lhp-section-title[style*="text-align:center"]{display:table;margin-left:auto;margin-right:auto}
 .lhp-section-title::after{content:'';position:absolute;bottom:-6px;left:0;width:0;height:2px;background:currentColor;transition:width .5s cubic-bezier(.4,0,.2,1)}
 .lhp-visible .lhp-section-title::after{width:56px}
 .lhp-card{position:relative;overflow:hidden;transition:transform .2s ease,border-color .2s}
@@ -1588,6 +1648,8 @@ a{color:inherit;text-decoration:none}
 .lhp-btn-primary{display:inline-block;background:#fff;color:#111;padding:13px 36px;border-radius:var(--lhp-btn-r);font-weight:600;font-size:.9375rem;transition:opacity .2s}
 .lhp-btn-primary:hover{opacity:.85}
 .lhp-section{padding:var(--lhp-sec-pd);max-width:1100px;margin:0 auto}
+/* 地の色を付ける節：色は画面の幅いっぱいに */
+.lhp-section.lhp-wide{max-width:none}
 .lhp-section-title{font-size:clamp(1.25rem,2.5vw,2rem);font-weight:var(--lhp-ttl-w);letter-spacing:var(--lhp-ttl-ls);text-transform:var(--lhp-ttl-tt);margin-bottom:12px;padding-bottom:12px;border-bottom:var(--lhp-ttl-dec,none)}
 .lhp-section-sub{color:#666;font-size:1rem;margin-bottom:40px}
 .lhp-text-block p{max-width:720px;margin:0 auto;color:#444;line-height:1.8;font-size:1rem}
@@ -1702,7 +1764,8 @@ details[open] .lhp-faq-q::after{content:'−'}
 #lhp-lb-next{right:4px}
 #lhp-lb-counter{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);color:rgba(255,255,255,.6);font-size:.75rem}
 .lhp-video-wrap{width:100%;border-radius:var(--lhp-r);overflow:hidden}
-.lhp-video-wrap iframe{width:100%;height:100%;border:none;display:block}
+.lhp-video-wrap iframe,.lhp-video-wrap video{width:100%;height:100%;border:none;display:block;background:#000}
+.lhp-video-tall{max-width:360px;margin-inline:auto}
 .lhp-map{width:100%;border:none;border-radius:var(--lhp-r);display:block}
 .lhp-countdown{padding:80px 24px;text-align:center}
 .lhp-countdown h2{font-size:clamp(1.5rem,3vw,2.5rem);font-weight:900;margin-bottom:8px}
@@ -1726,12 +1789,54 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-price-btn{display:block;text-align:center;padding:12px;border-radius:12px;font-weight:700;font-size:.9rem;text-decoration:none;background:var(--lhp-accent,#2563eb);color:var(--lhp-on-accent,#fff);transition:opacity .2s}
 .lhp-price-featured .lhp-price-btn{background:#fff;color:var(--lhp-accent,#2563eb)}
 .lhp-price-btn:hover{opacity:.85}
-.lhp-news{max-width:720px;margin:32px auto 0}
-.lhp-news-item{display:flex;align-items:flex-start;gap:12px;padding:14px 12px;border-bottom:1px solid #f3f4f6;transition:background .2s;flex-wrap:wrap}
-.lhp-news-item:hover{background:#f9fafb}
-.lhp-news-date{font-size:.8rem;color:#9ca3af;white-space:nowrap;margin-top:2px;font-family:monospace;flex-shrink:0}
+.lhp-news{max-width:720px;margin:24px auto 0;border-top:1px solid var(--lhp-d-line,#e5e7eb)}
+.lhp-news-item{display:flex;align-items:baseline;gap:12px;padding:16px 4px;border-bottom:1px solid var(--lhp-d-line,#e5e7eb);transition:opacity .2s;flex-wrap:wrap;text-decoration:none;color:inherit}
+.lhp-news-item:hover{opacity:.7}
+.lhp-news-date{font-size:.8rem;color:#6b7280;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.02em;flex-shrink:0}
 .lhp-news-tag{font-size:.7rem;font-weight:700;background:color-mix(in srgb, var(--lhp-accent,#2563eb) 10%, #fff);color:var(--lhp-accent,#2563eb);padding:2px 10px;border-radius:9999px;white-space:nowrap;flex-shrink:0}
-.lhp-news-title{font-size:.9rem;font-weight:600;color:#111;line-height:1.5;flex:1;min-width:200px}
+.lhp-news-title{font-size:.95rem;font-weight:600;line-height:1.6;flex:1;min-width:220px}
+/* Instagram */
+.lhp-ig-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:960px;margin:24px auto 0}
+.lhp-ig-4{grid-template-columns:repeat(4,1fr)}
+.lhp-ig-grid a{position:relative;display:block;overflow:hidden;border-radius:calc(var(--lhp-img-r) / 2)}
+.lhp-ig-grid img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:calc(var(--lhp-img-r) / 2);transition:opacity .2s}
+.lhp-ig-grid a:hover img{opacity:.85}
+.lhp-ig-play{position:absolute;top:10px;right:10px;width:0;height:0;border-style:solid;border-width:7px 0 7px 12px;border-color:transparent transparent transparent #fff;filter:drop-shadow(0 1px 3px rgba(0,0,0,.5))}
+.lhp-section .lhp-ig-more{margin:24px 0 0;text-align:center}
+.lhp-ig-more[hidden]{display:none}
+.lhp-ig-follow{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 22px;border:1px solid var(--lhp-d-line,#d1d5db);border-radius:var(--lhp-btn-r);color:inherit;font-size:.9rem;font-weight:700;text-decoration:none;transition:opacity .2s}
+.lhp-ig-follow:hover{opacity:.7}
+@media(max-width:600px){.lhp-ig-4{grid-template-columns:1fr 1fr}}
+.lhp-section .lhp-empty{grid-column:1/-1;margin:0 auto;padding:24px 0;text-align:center;color:#6b7280;font-size:.9rem}
+.lhp-lines{white-space:pre-line}
+/* メールの登録 */
+.lhp-nl-form{display:flex;gap:10px;max-width:520px;margin:0 auto;text-align:left}
+.lhp-nl-form input{flex:1;min-width:0;height:52px;padding:0 18px;border:1px solid var(--lhp-d-line,#d1d5db);border-radius:var(--lhp-btn-r);background:#fff;color:#111;font:inherit;font-size:16px;outline:none}
+.lhp-nl-form input:focus-visible,.lhp-mg-form input:focus-visible{border-color:var(--lhp-accent,#2563eb);box-shadow:0 0 0 3px color-mix(in srgb, var(--lhp-accent,#2563eb) 20%, transparent)}
+.lhp-nl-form button{flex:none;height:52px;padding:0 28px;border:none;border-radius:var(--lhp-btn-r);background:var(--lhp-accent,#2563eb);color:var(--lhp-d-on-accent,#fff);font:inherit;font-size:.95rem;font-weight:700;cursor:pointer;transition:opacity .2s}
+.lhp-nl-form button:hover{opacity:.88}
+.lhp-nl-form button:disabled{opacity:.6;cursor:default}
+.lhp-section .lhp-form-note{color:#6b7280;font-size:.8rem}
+.lhp-section .lhp-form-note.lhp-form-error{color:#b91c1c}
+@media(max-width:560px){.lhp-nl-form{flex-direction:column}.lhp-nl-form input,.lhp-nl-form button{flex:none;width:100%}}
+/* 会員限定 */
+.lhp-mg [hidden]{display:none!important}
+.lhp-mg-box{max-width:480px;margin:0 auto}
+.lhp-mg-card{background:#fff;color:#1f2937;border:1px solid var(--lhp-d-line,#e2e8f0);border-radius:var(--lhp-r);padding:28px 24px;text-align:center}
+.lhp-mg .lhp-mg-kicker{margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.18em;color:#64748b}
+.lhp-mg .lhp-mg-teaser{margin:0 0 20px;font-size:.95rem;color:#475569;line-height:1.8}
+.lhp-mg-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-bottom:16px;border-radius:var(--lhp-btn-r);background:var(--lhp-d-surface,#f1f5f9)}
+.lhp-mg-tabs button{min-height:42px;border:none;border-radius:var(--lhp-btn-r);background:none;color:#475569;font:inherit;font-size:.875rem;font-weight:700;cursor:pointer}
+.lhp-mg-tabs button[aria-pressed="true"]{background:#fff;color:#111827;box-shadow:0 1px 3px rgba(15,23,42,.14)}
+.lhp-mg-form{display:flex;flex-direction:column;gap:10px;position:relative}
+.lhp-mg-form input{width:100%;height:50px;padding:0 16px;border:1px solid var(--lhp-d-line,#d1d5db);border-radius:var(--lhp-r);background:#fff;color:#111;font:inherit;font-size:16px;outline:none;box-sizing:border-box}
+.lhp-mg-form button[type="submit"],.lhp-mg-main{width:100%;min-height:52px;border:none;border-radius:var(--lhp-btn-r);background:var(--lhp-mg,var(--lhp-d-accent,#0369a1));color:var(--lhp-d-on-accent,#fff);font:inherit;font-size:.95rem;font-weight:700;cursor:pointer}
+.lhp-mg-form button[type="submit"]:disabled,.lhp-mg-main:disabled{opacity:.6;cursor:default}
+.lhp-mg .lhp-mg-note{margin:0;min-height:1.6em;font-size:.8rem;line-height:1.6;color:#475569}
+.lhp-mg .lhp-mg-note.ng{color:#b91c1c}
+.lhp-mg-link{border:none;background:none;padding:6px;color:#475569;font:inherit;font-size:.8rem;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.lhp-mg-body{text-align:left}
+.lhp-mg-foot{display:flex;justify-content:space-between;align-items:center;margin-top:20px;padding-top:12px;border-top:1px solid var(--lhp-d-line,#e2e8f0)}
 .lhp-form-success{text-align:center;padding:40px 24px;color:#16a34a;font-weight:700;font-size:1.1rem;background:#f0fdf4;border-radius:12px;border:1px solid #bbf7d0}
 .lhp-share-row{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
 .lhp-share-btn{display:inline-flex;align-items:center;gap:6px;padding:10px 20px;border-radius:9999px;font-size:.85rem;font-weight:700;text-decoration:none;transition:opacity .2s}
@@ -1742,7 +1847,6 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-buy-card{max-width:480px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;border-radius:var(--lhp-r);padding:32px;text-align:center}
 .lhp-buy-label{font-size:1.4rem;font-weight:900;margin-bottom:8px;color:#111}
 .lhp-buy-desc{font-size:.9rem;color:#6b7280;margin-bottom:24px}
-.lhp-news-loading{color:#9ca3af;font-size:.9rem;padding:24px;text-align:center}
 .lhp-mform{max-width:560px;margin:40px auto 0}
 .lhp-mform-steps{display:flex;align-items:center;margin-bottom:32px;gap:0}
 .lhp-mform-dot{width:32px;height:32px;border-radius:50%;background:#e5e7eb;color:#9ca3af;display:flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:700;flex-shrink:0;transition:all .3s}

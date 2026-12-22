@@ -2,6 +2,7 @@
 // - HP は会社の名簿を持たない（名簿は larubot）。知っているのは、ログインした人（profiles）と、その人が最後に使った会社だけ
 // - サイトの知らせは、まず作った人（sites.user_id）へ。作った人が会社から外れた・利用者を削除したときは、残っている人に付け替える（知らせの届け先が無くならないように）
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { unlinkInstagramPerson } from '../instagram-link';
 import { companyBillingSub } from './plan';
 
 type Db = Pick<SupabaseClient, 'from'>;
@@ -43,6 +44,7 @@ async function handOver(db: Db, cid: string, sub: string): Promise<{ ok: true } 
 export async function leaveCompany(db: Db, cid: string, sub: string): Promise<{ ok: true } | { error: string }> {
   const { error } = await db.from('profiles').update({ larubot_company_public_id: null }).eq('id', sub).eq('larubot_company_public_id', cid);
   if (error) return { error: error.message };
+  if (!(await unlinkInstagramPerson(db, cid, sub)).ok) return { error: 'instagram_unlink' };   // その人の Instagram を、この会社のサイトに出し続けない
   return handOver(db, cid, sub);
 }
 

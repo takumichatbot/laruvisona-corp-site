@@ -13,7 +13,8 @@ import {
   AppFail, count, doPath, fieldError, invalid, isUuid, notFound, oneLine, shortTime, toScreen, vBool, vItems, vNum, vText, yen,
   type Action, type Badge, type Block, type Field, type Row, type Screen,
 } from '../wire';
-import { siteIdOf, siteSummary, type SiteRow } from './common';
+import { loadSite, siteIdOf, siteSummary, type SiteRow } from './common';
+import { placeNote } from './place';
 
 /* ── 商品 ── */
 type Variant = { id: string; name: string; priceDelta: number; stock: number | null };
@@ -76,7 +77,7 @@ export function shopUrl(site: Pick<SiteRow, 'slug'>): string | null {
 const stockText = (n: number | null | undefined) => (n === null || n === undefined ? '在庫: 無制限' : `在庫: ${count(n)}件`);
 
 async function shopScreen(e: Env): Promise<Screen> {
-  const site = await siteSummary(e);
+  const { site } = await loadSite(e);
   const [{ products, collectShipping }, pay] = await Promise.all([productsOf(e, site.id), paymentsOf(e, site.id)]);
   const write = canWrite(e.ctx);
   const blocks: Block[] = [];
@@ -90,6 +91,7 @@ async function shopScreen(e: Env): Promise<Screen> {
     }
   }
   blocks.push(...paymentsBlock(pay, site.id));
+  if (products.length) blocks.push(...placeNote(e, site, 'shop-grid'));
   blocks.push({
     type: 'form', id: 'shipping',
     fields: [{ key: 'collectShipping', label: '配送先住所を集める', type: 'toggle', value: collectShipping, readonly: !write,

@@ -1,5 +1,8 @@
 /* 試験のための、ごく小さな表（PostgREST の書き方のうち、使っている分だけ）。2026-12-22 */
 export type MemRow = Record<string, unknown>;
+/** 列の値。a->b->>c の形は、JSON の中をたどる */
+const valueAt = (r: MemRow, k: string): unknown => (k.includes('->')
+  ? k.split(/->>?/).reduce<unknown>((v, x) => (v && typeof v === 'object' ? (v as MemRow)[x] : undefined), r) : r[k]);
 export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: string, op: string) => boolean } = {}) {
   const log: string[] = [];
   const from = (table: string) => {
@@ -26,7 +29,7 @@ export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: stri
     };
     const q = {
       select: (_c?: string, so?: { count?: string; head?: boolean }) => { if (so?.head) head = true; if (so?.count) wantCount = true; return q; },
-      eq: (k: string, v: unknown) => { where.push((r) => r[k] === v); return q; },
+      eq: (k: string, v: unknown) => { where.push((r) => valueAt(r, k) === v); return q; },
       neq: (k: string, v: unknown) => { where.push((r) => r[k] !== v); return q; },
       in: (k: string, v: unknown[]) => { where.push((r) => v.includes(r[k])); return q; },
       is: (k: string, v: unknown) => { where.push((r) => (r[k] ?? null) === v); return q; },

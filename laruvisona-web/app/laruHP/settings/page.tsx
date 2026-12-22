@@ -109,6 +109,7 @@ export default function SettingsPage() {
           const igRes = await fetch('/api/instagram');
           const igData = await igRes.json();
           if (igData.media) setIgMedia(igData.media.slice(0, 6));
+          if (igData.expired) { setIgConnected(false); setIgMsg('エラー: 連携の期限が切れました。新しいアクセストークンで、もう一度つないでください。'); }
         }
       }
     })();
@@ -704,7 +705,7 @@ export default function SettingsPage() {
             </div>
             <div>
               <h2 className="font-bold text-sm text-gray-900">Instagram連携</h2>
-              <p className="text-gray-500 text-xs mt-0.5">最新投稿をサイトに自動表示。アクセストークンを入力して連携します。</p>
+              <p className="text-gray-500 text-xs mt-0.5">つなぐと、サイトの「Instagram」の節に、新しい投稿が自動でならびます。</p>
             </div>
           </div>
 
@@ -736,7 +737,7 @@ export default function SettingsPage() {
                 </div>
               )}
 
-              <p className="text-xs text-gray-400">最新投稿はビルダーの「Instagram」ブロックをページに追加すると表示されます。</p>
+              <p className="text-xs text-gray-500">サイトに出すには、制作スタジオの「節を足す」から「Instagram」を足して、公開してください。新しい投稿は、そのあと自動で出ます。</p>
             </>
           ) : (
             <div className="space-y-3">
@@ -751,16 +752,15 @@ export default function SettingsPage() {
                   className={inputCls}
                 />
                 <p className="text-[10px] text-gray-400 mt-1">
-                  Meta Developer Console で取得したアクセストークンを入力してください（長期トークン推奨）。
+                  Meta の開発者向けの画面で作ったアクセストークンを貼り付けます。期限は、こちらで自動で延ばします。
                 </p>
                 <details className="mt-2">
                   <summary className="text-[10px] text-sky-600 hover:text-sky-500 cursor-pointer font-semibold select-none">トークン取得方法 ›</summary>
                   <ol className="mt-2 ml-3 space-y-1 list-decimal text-[10px] text-gray-500">
-                    <li><a href="https://developers.facebook.com/" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">Meta for Developers</a> でアプリを作成</li>
-                    <li>「Instagram Basic Display」を追加してアプリに紐付け</li>
-                    <li>テストユーザーに自分のアカウントを追加</li>
-                    <li>「ユーザートークンを生成」でトークンを取得 → 上のフォームに貼り付け</li>
-                    <li>長期トークン（60日）への交換は API で自動延長可能</li>
+                    <li>Instagram のアプリの設定で、アカウントの種類を「ビジネス」か「クリエイター」にする（個人のアカウントのままでは、つなげません）</li>
+                    <li><a href="https://developers.facebook.com/" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">Meta for Developers</a> で、種類が「Business（ビジネス）」のアプリを作り、「Instagram」を足す</li>
+                    <li>「Instagram」→「API setup with Instagram business login」を開き、お店のアカウントの横の「Generate token」を押して、Instagram にログインする</li>
+                    <li>出てきた長い文字を、上の欄に貼り付ける</li>
                   </ol>
                 </details>
               </div>

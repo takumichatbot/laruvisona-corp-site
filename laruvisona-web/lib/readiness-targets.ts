@@ -10,7 +10,7 @@
  */
 import type { Block, Page } from '@/types/laruHP';
 import { isPlaceholderText } from './placeholder-text';
-import { BLOCK_DEFS, type FieldDef } from './studio-schema';
+import { BLOCK_DEFS, isPhotoList, type FieldDef } from './studio-schema';
 import { isStarterSamplePhoto } from './studio-image';
 
 export type FixKind = 'placeholder' | 'sample-photo';
@@ -97,8 +97,8 @@ function scanBlock(out: FixTarget[], page: Page, pageIndex: number, list: Block[
     if (f.type === 'list' && Array.isArray(v)) {
       v.forEach((item, idx) => {
         if (f.ofStrings) {
-          const label = f.key === 'images' ? `写真${idx + 1}` : `${f.label} ${idx + 1}`;
-          if (f.key === 'images') photo(f.key, label, item, idx); else text(f.key, label, item, idx);
+          const label = isPhotoList(f) ? `写真${idx + 1}` : `${f.label} ${idx + 1}`;
+          if (isPhotoList(f)) photo(f.key, label, item, idx); else text(f.key, label, item, idx);
           return;
         }
         for (const s of (f.item ?? []) as FieldDef[]) {

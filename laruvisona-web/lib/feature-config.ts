@@ -2,6 +2,7 @@
 // 見るのは「あるか・足りる長さか」だけ。値・長さ・一部の文字は、答えにもログにも出さない（app/api/cron/config-check）
 import { appPushAvailability } from './app-push-senders';
 import { probeSecret } from './domain-probe-proof';
+import { accountModeOrInvalid } from './hp-account/mode';
 import { newsletterSecret } from './newsletter-tracking';
 import { renderTarget } from './render-domains';
 import { serverKey } from './server-key';
@@ -27,7 +28,9 @@ export function featureConfig(env: Env = process.env): Record<string, boolean> {
     domains: all('RENDER_API_KEY', 'RENDER_SERVICE_ID'),
     domainTarget: !!renderTarget(env),
     domainProbe: !!probeSecret(),
-    storage: all('LARUHP_S3_BUCKET', 'LARUHP_S3_ACCESS_KEY_ID', 'LARUHP_S3_SECRET_ACCESS_KEY'),
+    // 写真の置き場所：S3 にするか、LARU アカウントの形で Supabase Storage を使うと書いてあるか（lib/storage.ts の storageFrom と同じ条件）
+    storage: env.LARUHP_STORAGE === 's3' ? all('LARUHP_S3_BUCKET', 'LARUHP_S3_ACCESS_KEY_ID', 'LARUHP_S3_SECRET_ACCESS_KEY')
+      : (accountModeOrInvalid(env as NodeJS.ProcessEnv) === 'supabase' || (env.LARUHP_STORAGE ?? '').trim() === 'supabase') && all('NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'),
     stripe: all('STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'),
     stripeConnect: connect,
     shopPayments: connect && env.HP_SHOP_PAYMENTS_ENABLED === '1',

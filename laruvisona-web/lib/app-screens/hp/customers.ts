@@ -13,7 +13,8 @@ import {
   count, doPath, fieldError, invalid, isUuid, longDate, notFound, oneLine, shortTime, tokyoYmd, toScreen, vBool, vItems, vText,
   type Action, type Block, type Field, type Row, type Screen,
 } from '../wire';
-import { planOf, siteIdOf, siteSummary } from './common';
+import { loadSite, planOf, siteIdOf, siteSummary } from './common';
+import { placeNote } from './place';
 import { contactsOf, overdue, statusOf, type Contact, type CrmStatus } from './contacts';
 
 const PAGE = 50;
@@ -102,7 +103,7 @@ async function pausedOf(e: Env, site: string): Promise<boolean> {
 const campaignTitle = (c: Campaign, ab: boolean) => `${c.subject || '（件名なし）'}${ab && c.variant ? `（${c.variant}）` : ''}`;
 
 async function newsletterScreen(e: Env): Promise<Screen> {
-  const site = await siteSummary(e);
+  const { site } = await loadSite(e);
   const view = e.params.view === 'subs' ? 'subs' : 'home';
   const write = canWrite(e.ctx);
   const admin = isAdmin(e.ctx);
@@ -110,6 +111,7 @@ async function newsletterScreen(e: Env): Promise<Screen> {
   const subs = await subscribersOf(e, site.id);
   const active = subs.filter((s) => !s.unsubscribed_at);
   blocks.push({ type: 'tabs', key: 'view', value: view, options: [{ value: 'home', label: '送信・履歴' }, { value: 'subs', label: `登録者（${active.length}）` }] });
+  blocks.push(...placeNote(e, site, 'newsletter'));
 
   if (view === 'subs') {
     const state = e.params.state === 'unsub' || e.params.state === 'all' ? e.params.state : 'active';
@@ -131,7 +133,7 @@ async function newsletterScreen(e: Env): Promise<Screen> {
       filters: [{ key: 'state', label: 'ステータス', value: state, options: [
         { value: 'active', label: `有効 (${active.length})` }, { value: 'unsub', label: `解除済み (${subs.length - active.length})` }, { value: 'all', label: `全て (${subs.length})` }] }],
       search: { key: 'q', placeholder: 'メールアドレス・お名前', value: e.params.q ?? '' },
-      empty: subs.length ? '条件に合う登録者は、いません。' : '登録者がいません。ニュースレター登録ブロックをサイトに追加して公開してください',
+      empty: subs.length ? '条件に合う登録者は、いません。' : '登録者は、まだいません。サイトの「メールの登録」から登録した人が、ここにならびます。',
       ...(write && site.published ? { add: {
         label: '登録者を追加', method: 'POST' as const, path: doPath('newsletter.subscribe', { site: site.id }),
         input: [
@@ -212,7 +214,7 @@ async function composeScreen(e: Env): Promise<Screen> {
   const blocks: Block[] = [];
   if (!admin) blocks.push({ type: 'note', tone: 'info', text: 'お客さまへ一斉に送るのは、会社の管理者だけができます。' });
   if (paused) blocks.push({ type: 'note', tone: 'warn', text: 'このサイトのニュースレター配信は一時停止中です' });
-  if (!active.length) blocks.push({ type: 'note', tone: 'info', text: '登録者がいません。ニュースレター登録ブロックをサイトに追加して公開してください' });
+  if (!active.length) blocks.push({ type: 'note', tone: 'info', text: '登録者は、まだいません。サイトの「メールの登録」から登録した人が、ここにならびます。' });
   // 送る前の確かめが出せるアプリ（画面の記述の版 2 から）にだけ、送信を出す。古いアプリでは、押すとそのまま送られてしまうため
   const fresh = (e.ver ?? 1) >= 2;
   if (!fresh) blocks.push({ type: 'note', tone: 'warn', text: 'この画面から送るには、アプリを最新の版に更新してください。' });
@@ -378,7 +380,7 @@ async function membersOf(e: Env, site: string): Promise<Member[]> {
   return Array.isArray(d.members) ? d.members as Member[] : [];
 }
 async function membersScreen(e: Env): Promise<Screen> {
-  const site = await siteSummary(e);
+  const { site } = await loadSite(e);
   const members = await membersOf(e, site.id);
   const admin = isAdmin(e.ctx);
   const q = (e.params.q ?? '').trim().toLowerCase();
@@ -386,6 +388,7 @@ async function membersScreen(e: Env): Promise<Screen> {
   const from = Math.max(0, Number.parseInt(e.params.before ?? '0', 10) || 0);
   const blocks: Block[] = [];
   blocks.push({ type: 'stats', items: [{ label: '会員数', value: count(members.length) }, { label: '有料会員', value: count(members.filter(paid).length) }] });
+  blocks.push(...placeNote(e, site, 'member-gate'));
   blocks.push({
     type: 'list', id: 'members',
     items: shown.slice(from, from + PAGE).map((m) => ({
@@ -397,7 +400,7 @@ async function membersScreen(e: Env): Promise<Screen> {
     })),
     next: from + PAGE < shown.length ? String(from + PAGE) : null,
     search: { key: 'q', placeholder: 'メール・名前', value: e.params.q ?? '' },
-    empty: members.length ? '条件に合う会員は、いません。' : 'まだ会員がいません。「会員限定」ブロックを公開すると、登録した会員がここに表示されます',
+    empty: members.length ? '条件に合う会員は、いません。' : '会員は、まだいません。サイトの「会員限定」から登録した人が、ここにならびます。',
   });
   if (members.length >= 1000) blocks.push({ type: 'note', tone: 'info', text: '新しい 1000 人までを出しています。' });
   return { screen: 'hp.members', title: '会員管理', sub: site.name, blocks };

@@ -11,9 +11,11 @@
 */
 import { randomUUID } from 'node:crypto';
 import type { Block as SiteBlock, Page } from '@/types/laruHP';
-import { BLOCK_DEFS, blockLabel, blockSummary, defaultBlockData, type FieldDef } from '@/lib/studio-schema';
+import { BLOCK_DEFS, BLOCK_GUIDES, blockLabel, blockSummary, defaultBlockData, isPhotoList, type FieldDef } from '@/lib/studio-schema';
 import { DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, SITE_FONTS, type SiteDesign } from '@/lib/site-design';
 import { STUDIO_PALETTES } from '@/lib/studio-palettes';
+import { editStudioBlock } from '@/lib/studio-image';
+import { colorRolesOf, ROLE_LABEL, type ColorRole, type RoleKey } from '@/lib/theme-roles';
 import { aiFields, applySectionProposal, type SectionProposal } from '@/lib/studio-ai';
 import { appOrigin } from '@/lib/public-site-url';
 import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
@@ -22,6 +24,7 @@ import {
   type Action, type Block, type Field, type Screen, type Values,
 } from '../wire';
 import { loadSite, type SiteRow } from './common';
+import { isPlaceType } from './place';
 
 /* ── サイトの中身（ページの並び）。1 ページの古い形（配列）は、アプリの編集と同じく「トップページ」1 枚として扱い、保存は v2 ── */
 type Doc = { pages: Page[]; rest: Record<string, unknown> };
@@ -73,7 +76,7 @@ function viewUrl(u: string): string | null {
   return null;
 }
 /** 文字だけの並び（写真の並び・選べる時間など）の 1 件の項目 */
-const stringItem = (f: FieldDef): Field => (f.key === 'images'
+const stringItem = (f: FieldDef): Field => (isPhotoList(f)
   ? { key: 'value', label: '写真', type: 'image', accept: 'image/*', max_mb: 10 }
   : { key: 'value', label: f.label, type: 'text', max: 200 });
 
@@ -97,7 +100,7 @@ function toField(f: FieldDef, value: unknown, ro: boolean): Field {
     case 'list': {
       const rows = Array.isArray(value) ? value : [];
       if (f.ofStrings) {
-        return { ...base, type: 'repeat', fields: [stringItem(f)], value: rows.map((x, i) => ({ id: `i${i}`, value: str(x) })), add_label: f.key === 'images' ? '写真を足す' : '足す', max: LIST_MAX };
+        return { ...base, type: 'repeat', fields: [stringItem(f)], value: rows.map((x, i) => ({ id: `i${i}`, value: str(x) })), add_label: isPhotoList(f) ? '写真を足す' : '足す', max: LIST_MAX };
       }
       const item = f.item ?? [];
       const first = item.find((x) => x.type === 'text');
@@ -165,7 +168,7 @@ function parseValue(f: FieldDef, v: unknown, key: string, before: unknown): unkn
       const old = Array.isArray(before) ? before : [];
       if (f.ofStrings) {
         const oldOf = (r: Values) => { const m = typeof r.id === 'string' ? /^i(\d{1,3})$/.exec(r.id) : null; return m ? old[Number(m[1])] : undefined; };
-        return rows.map((r) => (f.key === 'images' ? imageValue(r.value, key, oldOf(r)) : cleanText(str(r.value), 200, key))).filter((x) => x !== '');
+        return rows.map((r) => (isPhotoList(f) ? imageValue(r.value, key, oldOf(r)) : cleanText(str(r.value), 200, key))).filter((x) => x !== '');
       }
       const item = f.item ?? [];
       return rows.map((r) => {
@@ -178,6 +181,25 @@ function parseValue(f: FieldDef, v: unknown, key: string, before: unknown): unkn
     }
   }
 }
+
+/* ── 色：サイト全体の配色に合わせている欄（lib/theme-roles.ts） ── */
+/** その欄が、いまどの色に合わせているか。合わせていなければ null（配色の設定が無いサイトでは、節に入っている色で出る） */
+function themeColor(site: SiteRow, block: SiteBlock, key: string): { role: ColorRole; color: string } | null {
+  const role = colorRolesOf(block.data as Record<string, unknown>)[key as RoleKey];
+  const design = (site.settings_json as Record<string, unknown> | null | undefined)?.design;
+  if (!role || !design) return null;
+  const color = str(normalizeDesign(design)[role]);
+  return HEX.test(color) ? { role, color } : null;
+}
+/** 画面に出す項目。配色に合わせている色は、いま見えている色を出して、そのことを書く。本格予約のときに使わない項目は出さない */
+function blockField(site: SiteRow, block: SiteBlock, f: FieldDef, ro: boolean): Field {
+  const data = (block.data ?? {}) as Record<string, unknown>;
+  const theme = f.type === 'color' ? themeColor(site, block, f.key) : null;
+  const field = toField(theme ? { ...f, hint: `いまは、サイト全体の「${ROLE_LABEL[theme.role]}」に合わせています。ここで選ぶと、この節だけの色になります` } : f, theme ? theme.color : data[f.key], ro);
+  return block.type === 'booking' && SIMPLE_BOOKING.has(f.key) ? { ...field, show_if: { key: 'mode', in: ['simple', 'calendar'] } } : field;
+}
+/** 予約の節で、「本格予約」のときは使わない項目（公開のページも、ボタンだけを出す） */
+const SIMPLE_BOOKING = new Set(['serviceTypes', 'timeSlots', 'buttonText', 'subtext', 'stickyCta', 'stickyCtaText']);
 
 /* ── 画面 ── */
 async function editScreen(e: Env): Promise<Screen> {
@@ -265,15 +287,18 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
   const q = { site: site.id, page: page.id, block: block.id };
   const blocks: Block[] = [...(o.note ?? [])];
   if (def) {
-    const data = (shown.data ?? {}) as Record<string, unknown>;
     blocks.push({
       type: 'form', id: 'block', help: def.purpose,
-      fields: def.fields.map((f) => toField(f, data[f.key], !write)),
+      fields: def.fields.map((f) => blockField(site, shown, f, !write)),
       ...(write ? { submit: { label: '保存', method: 'PUT' as const, path: doPath('edit.block.save', q) } } : {}),
       ...(o.draft ? { unsaved: 'AI の案は、まだ保存していません。' } : {}),
     });
+    // 中身をほかの画面で用意する節（記事・商品・登録した人・会員・Instagram・本格予約）：その画面へ進めるようにする
+    const guide = BLOCK_GUIDES[block.type] ?? (block.type === 'booking'
+      ? { text: '空いている時間から選んでもらう予約（担当者・設備つき）は、予約モードを「本格予約」にして、「予約管理」で受付の設定をします。', label: '予約管理を開く', app: 'hp.booking' } : null);
+    if (guide) blocks.push({ type: 'note', tone: 'info', text: guide.text, action: { label: guide.label, open: toScreen(guide.app, { site: site.id }) } });
   } else {
-    blocks.push({ type: 'note', tone: 'info', text: 'この節の中身は、ほかの画面（予約・ショップなど）の設定から作られます。ここでは、並べ替えと削除ができます。' });
+    blocks.push({ type: 'note', tone: 'info', text: 'この節の中身は、パソコンの「これまでの編集画面」で直せます。ここでは、並べ替えと削除ができます。' });
   }
   if (isB(block)) {
     blocks.unshift({ type: 'note', tone: 'info', text: 'この節は B 案です。公開すると、同じ種類の A 案の代わりに、訪問者の半分に出ます。どちらが良いかは「A/Bテスト」の画面で比べて決められます。',
@@ -387,6 +412,14 @@ function move<T>(list: T[], i: number, dir: string): T[] {
   [next[i], next[j]] = [next[j], next[i]];
   return next;
 }
+/** 足す場所：最後に並んでいる「問い合わせ・予約・地図・営業時間・ひと押し」の手前（見出しと中身のあいだには入れない） */
+const TAIL = new Set(['contact', 'booking', 'map', 'hours', 'cta']);
+function beforeTail(list: SiteBlock[]): number {
+  let at = list.length;
+  while (at > 0 && TAIL.has(list[at - 1]?.type)) at--;
+  if (at < list.length && list[at - 1]?.type === 'heading') at--;
+  return at === 0 ? list.length : at;
+}
 const PATH = /^\/[a-z0-9][a-z0-9-]{0,39}$/;
 function pagePath(raw: string, doc: Doc, self: string | null): string {
   const p = `/${raw.trim().toLowerCase().replace(/^\/+/, '')}`;
@@ -480,6 +513,29 @@ const ops: Module['ops'] = {
       return { message: `「${BLOCK_DEFS[type].label}」を足しました。中身を入れてください。`, open: toScreen('hp.edit.block', { site: site.id, page: page.id, block: id }) };
     },
   },
+  // ブログ・ショップ・メール・会員管理・Instagram の画面から：その機能の節を、トップページに足す（place.ts）
+  'edit.block.place': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      needWrite(e);
+      const type = e.params.type;
+      if (!isPlaceType(type)) throw new AppFail(400, '足す節を選んでください。');
+      const { site, version } = await loadSite(e);
+      const doc = docOf(site);
+      const page = doc.pages[0];
+      if (!page) throw notFound('ページが見つかりませんでした。');
+      const list = blocksOf(page);
+      const there = list.find((b) => b?.type === type);
+      if (there) return { message: `「${BLOCK_DEFS[type].label}」の節は、もうあります。`, open: toScreen('hp.edit.block', { site: site.id, page: page.id, block: there.id }) };
+      if (list.length >= 60) throw new AppFail(400, '1 ページの節は 60 個までです。');
+      const id = `b-${randomUUID()}`;
+      const blocks = [...list];
+      blocks.splice(beforeTail(list), 0, { id, type, data: defaultBlockData(type) } as SiteBlock);
+      doc.pages[0] = { ...page, blocks };
+      await saveDoc(e, site, version, doc);
+      return { message: saved(site, `「${str(page.name) || 'トップページ'}」に「${BLOCK_DEFS[type].label}」の節を足しました`), open: toScreen('hp.edit.block', { site: site.id, page: page.id, block: id }) };
+    },
+  },
   'edit.block.save': {
     method: 'PUT',
     async run(e: OpEnv) {
@@ -490,10 +546,17 @@ const ops: Module['ops'] = {
       const { block, index } = blockOf(page, e);
       const def = BLOCK_DEFS[block.type];
       if (!def) throw new AppFail(400, 'この節は、ここでは直せません。');
-      const data = { ...(block.data ?? {}) } as Record<string, unknown>;
-      for (const f of def.fields) if (Object.hasOwn(e.values, f.key)) data[f.key] = parseValue(f, e.values[f.key], f.key, data[f.key]);
+      // 1 項目ずつ、Web の制作スタジオと同じ決まりで直す（lib/studio-image.ts：選び直した色は配色から外す・替えた写真の、前の写真の控えを外す）
+      let next = { ...block, data: { ...(block.data ?? {}) } } as SiteBlock;
+      for (const f of def.fields) {
+        if (!Object.hasOwn(e.values, f.key)) continue;
+        const before = (next.data as Record<string, unknown>)[f.key];
+        const value = parseValue(f, e.values[f.key], f.key, before);
+        if (f.type === 'color' && value === themeColor(site, block, f.key)?.color) continue;   // 配色に合わせている色を、そのまま送ってきた
+        if (JSON.stringify(value) !== JSON.stringify(before)) next = editStudioBlock(next, f.key, value);
+      }
       const blocks = [...blocksOf(page)];
-      blocks[index] = { ...block, data } as SiteBlock;
+      blocks[index] = next;
       doc.pages[pi] = { ...page, blocks };
       await saveDoc(e, site, version, doc);
       return { message: saved(site) };

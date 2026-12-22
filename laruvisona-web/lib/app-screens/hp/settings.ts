@@ -9,13 +9,15 @@
 */
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { csvOf, exportSender, type ExportFile } from '../export-mail';
-import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
+import { hasBlockType } from '@/lib/site-blocks';
+import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   AppFail, count, doPath, fieldError, invalid, longDate, oneLine, toScreen, tokyoYmd, vBool, vText,
   type Block, type Done, type Row, type Screen,
 } from '../wire';
-import { listSites, planOf, siteSummary, type SiteRow } from './common';
+import { listSites, loadSite, planOf, siteSummary, type SiteRow } from './common';
 import { contactsOf, STATUS_LABEL, statusOf } from './contacts';
+import { placeNote } from './place';
 
 type Profile = { business_name: string | null; gmb_place_id: string | null; instagram_username: string | null };
 async function profileOf(e: Env): Promise<Profile> {
@@ -36,7 +38,7 @@ async function settingsScreen(e: Env): Promise<Screen> {
   });
   if (!digest.ok) blocks.push({ type: 'note', tone: 'warn', text: '設定を取得できません' });
   const rows: Row[] = [
-    { id: 'instagram', title: 'Instagram連携', sub: me.instagram_username ? `@${me.instagram_username} と連携中` : '最新投稿をサイトに自動表示',
+    { id: 'instagram', title: 'Instagram連携', sub: me.instagram_username ? `@${me.instagram_username} と連携中` : '新しい投稿を、サイトに自動でならべる',
       ...(me.instagram_username ? { badge: { text: '連携中', tone: 'soft' as const } } : {}), open: toScreen('hp.settings.instagram', siteParam(e)) },
     { id: 'gmb', title: 'Googleビジネスプロフィール（GMB）連携', sub: me.gmb_place_id ? '口コミ・評価・AI口コミ返信文生成' : 'Google Place IDを入力すると、口コミ・評価を確認できます',
       ...(me.gmb_place_id ? { badge: { text: '設定済み', tone: 'soft' as const } } : {}), open: toScreen('hp.settings.gmb', siteParam(e)) },
@@ -51,34 +53,56 @@ async function settingsScreen(e: Env): Promise<Screen> {
 }
 
 /* ── Instagram ── */
+/** アクセストークンの取り方（Meta の開発者向けの画面。2026-12-22 に資料で確かめた名前） */
+const IG_STEPS: Array<{ title: string; text: string }> = [
+  { title: 'Instagram を、プロアカウントにする', text: 'Instagram のアプリの設定で、アカウントの種類を「ビジネス」か「クリエイター」にします（無料）。個人のアカウントのままでは、つなげません。' },
+  { title: 'パソコンで、Meta の開発者向けの画面を開く', text: 'developers.facebook.com で、種類が「Business（ビジネス）」のアプリを作り、「Instagram」を足します。' },
+  { title: 'アクセストークンを作る', text: '「Instagram」→「API setup with Instagram business login」を開き、お店のアカウントの横の「Generate token」を押して、Instagram にログインします。' },
+  { title: '下の欄に貼り付ける', text: '出てきた長い文字を、そのまま貼り付けて「連携する」を押します。期限は、こちらで自動で延ばします。' },
+];
 async function instagramScreen(e: Env): Promise<Screen> {
-  const write = canWrite(e.ctx);
-  const [me, ig] = await Promise.all([profileOf(e), e.api('GET', '/api/instagram')]);
+  // つなぐと公開中のサイトの見え方が変わるので、つなぐのは管理者だけ（/api/instagram と同じ）
+  const admin = isAdmin(e.ctx);
+  const [me, ig, own] = await Promise.all([profileOf(e), e.api('GET', '/api/instagram'), e.params.site ? loadSite(e) : null]);
   const connected = ig.ok ? ig.data?.connected === true : !!me.instagram_username;
+  const site = own?.site ?? null;
+  // この会社のサイトに出しているのが、ほかの人のつないだ Instagram のとき
+  const link = site?.settings_json?.instagramLink as { by?: unknown; username?: unknown } | undefined;
+  const other = link && link.by !== e.ctx.user.id && typeof link.username === 'string' ? oneLine(link.username, 40) : '';
   const blocks: Block[] = [];
-  blocks.push({ type: 'text', text: '最新投稿をサイトに自動表示。アクセストークンを入力して連携します。' });
-  if (ig.ok && ig.data?.expired) blocks.push({ type: 'note', tone: 'warn', text: '連携の期限が切れました。新しいアクセストークンで、もう一度連携してください。' });
+  blocks.push({ type: 'text', text: 'つなぐと、サイトの「Instagram」の節に、新しい投稿が自動でならびます。つながないときも、写真を選んでならべられます。' });
+  if (ig.ok && ig.data?.expired) blocks.push({ type: 'note', tone: 'warn', text: '連携の期限が切れました。新しいアクセストークンで、もう一度つないでください。' });
   if (!ig.ok) blocks.push({ type: 'note', tone: 'warn', text: 'Instagram の状態を確かめられませんでした。時間をおいて、もう一度お試しください。' });
   if (connected) {
     const media = Array.isArray(ig.data?.media) ? ig.data.media as unknown[] : [];
     blocks.push({ type: 'kv', rows: [
       { label: '状態', value: '連携中', kind: 'badge' },
       ...(me.instagram_username ? [{ label: 'アカウント', value: `@${me.instagram_username}` }] : []),
-      { label: '読み込めた投稿', value: `${count(media.length)}件` },
+      ...(ig.ok ? [{ label: '読み込めた投稿', value: `${count(media.length)}件` }] : []),
     ] });
-    if (write) {
-      blocks.push({ type: 'buttons', items: [{ label: '連携を解除する', style: 'danger', method: 'DELETE', path: doPath('settings.instagram.disconnect', siteParam(e)),
-        confirm: { title: 'Instagram の連携を解除しますか？', text: 'サイトの Instagram の表示が止まります。もう一度連携すると、また表示されます。', ok: '解除する' } }] });
+  }
+  if (other) blocks.push({ type: 'note', tone: 'info', text: `このサイトには、ほかの方がつないだ @${other} の投稿が出ます。${admin ? 'ここでつなぐと、あなたの Instagram に替わります。' : ''}` });
+  if (site) {
+    const note = placeNote(e, site, 'instagram');
+    if (note.length) blocks.push(...note);
+    else if (hasBlockType(site.blocks_json, 'instagram')) {
+      blocks.push({ type: 'note', tone: 'ok', text: `サイトに「Instagram」の節があります。${connected || other ? '新しい投稿は、サイトに自動で出ます（反映まで、30 分ほどかかることがあります）。' : ''}`,
+        action: { label: 'ページとデザインを開く', open: toScreen('hp.edit', { site: site.id }) } });
     }
   }
-  if (write) {
+  if (admin) {
+    if (!connected) blocks.push({ type: 'steps', title: 'アクセストークンの取り方', items: IG_STEPS.map((x) => ({ ...x, done: false })) });
     blocks.push({
       type: 'form', id: 'instagram', title: connected ? 'アクセストークンを入れ替える' : '連携する',
       fields: [{ key: 'access_token', label: 'アクセストークン', type: 'secret', set: connected, placeholder: 'Instagram のアクセストークン',
-        help: 'Instagram（Meta）の開発者向けの画面で発行した、長期のアクセストークンを貼り付けます。入れた値は、あとから表示されません。' }],
+        help: '入れた値は、あとから表示されません。' }],
       unsaved: 'まだ連携していません。',
       submit: { label: connected ? '入れ替える' : '連携する', method: 'POST', path: doPath('settings.instagram.connect', siteParam(e)) },
     });
+  } else if (!connected) blocks.push({ type: 'note', tone: 'info', text: 'Instagram をつなぐのは、会社の管理者だけができます。' });
+  if (connected) {
+    blocks.push({ type: 'buttons', items: [{ label: '連携を解除する', style: 'danger', method: 'DELETE', path: doPath('settings.instagram.disconnect', siteParam(e)),
+      confirm: { title: 'Instagram の連携を解除しますか？', text: 'サイトの「Instagram」の節に、投稿が出なくなります。もう一度つなぐと、また出ます。', ok: '解除する' } }] });
   }
   return { screen: 'hp.settings.instagram', title: 'Instagram連携', blocks };
 }
@@ -257,7 +281,7 @@ const ops: Module['ops'] = {
       const token = (vText(e.values, 'access_token') ?? '').trim();
       if (token.length < 16 || token.length > 4096) throw fieldError('access_token', 'アクセストークンを確かめてください。');
       const r = await e.api('POST', '/api/instagram', { access_token: token });
-      if (r.status === 400) throw fieldError('access_token', 'このアクセストークンでは、連携できませんでした。期限と、貼り付けた文字を確かめてください。');
+      if (r.status === 400) throw fieldError('access_token', 'このアクセストークンでは、つなげませんでした。プロアカウントか・期限が切れていないか・貼り付けた文字が全部入っているかを、確かめてください。');
       const d = need(r, 'Instagram と連携できませんでした。時間をおいて、もう一度お試しください。');
       return { message: d.username ? `@${oneLine(d.username, 40)} と連携しました。` : '連携しました。' };
     },

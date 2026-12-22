@@ -28,6 +28,8 @@ test('会員登録はサイト・メール・パスワードを整形し余分�
 test('ログインと再設定は長すぎる値や余分なキーを受け付けない', () => {
   assert.deepEqual(parseHpMemberLogin({ siteId, email: 'a@example.com', password: 'secret' }), { siteId, email: 'a@example.com', password: 'secret' });
   assert.throws(() => parseHpMemberLogin({ siteId, email: 'a@example.com', password: 'secret', status: 'active' }));
+  // 公開済みのページは、ログインでも名前の欄を送ってくる。受けて、使わない（断ると、いちど出た会員がもう入れない）
+  assert.deepEqual(parseHpMemberLogin({ siteId, email: 'a@example.com', password: 'secret', name: '', _hp: '' }), { siteId, email: 'a@example.com', password: 'secret' });
   assert.throws(() => parseHpMemberReset({ token: 'token', password: '1234567' }), /8〜128/);
   assert.throws(() => parseHpMemberReset({ token: 'x'.repeat(4097), password: 'password-1' }));
 });

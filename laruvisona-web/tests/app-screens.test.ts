@@ -44,6 +44,7 @@ const contacts = [
   { id: C1, site_id: SITE, name: '山田 花子', email: 'hanako@example.com', phone: '090-0000-0001', message: '席の予約はできますか？\n土曜の 4 名です。', type: 'contact', read: false, created_at: '2026-12-17T01:30:00Z', crm_status: null, crm_tags: null, crm_note: null, crm_followup_at: null, extra_fields: { owner_email_status: 'not_configured', owner_email_id: 'x1' } },
   { id: C2, site_id: SITE, name: '佐藤 一郎', email: 'ichiro@example.com', phone: null, message: 'コーヒー豆の通販はありますか。', type: 'contact', read: true, created_at: '2026-12-15T01:30:00Z', crm_status: 'in_progress', crm_tags: ['VIP'], crm_note: 'メモ', crm_followup_at: '2026-12-16T00:00:00Z', extra_fields: null },
 ];
+const PLACED = ['news', 'shop-grid', 'newsletter', 'member-gate', 'instagram'].map((type, i) => ({ id: `p${i}`, type, data: {} }));
 function envOf(perm: 'admin' | 'member' | 'readonly', answer: (c: Call) => ApiResult | undefined, params: Record<string, string> = {}, plan?: { plan: string; subscription_status: string } | null) {
   const calls: Call[] = [];
   const api: InternalApi = async (method, path, body, opts) => {
@@ -52,6 +53,10 @@ function envOf(perm: 'admin' | 'member' | 'readonly', answer: (c: Call) => ApiRe
     const a = answer(c);
     if (a) return a;
     if (method === 'GET' && path === '/api/sites') return ok({ sites });
+    // サイト 1 つ（中身ごと）。機能の節は、もう全部ある（無いときの案内は、下の「節を足す」の試験で見る）
+    const one = method === 'GET' ? /^\/api\/sites\/([0-9a-f-]{36})$/.exec(path) : null;
+    const mine = one && sites.find((x) => x.id === one[1]);
+    if (mine) return ok({ site: { ...mine, blocks_json: PLACED }, content_version: 'v-1' });
     if (method === 'GET' && path.startsWith('/api/contacts')) return ok({ contacts });
     if (method === 'GET' && path.startsWith('/api/sites/analytics')) return ok({ data: { [SITE]: [], [SITE2]: [] }, days: [] });
     return no(404, { error: 'Not found' });
@@ -932,6 +937,16 @@ test('設定と道具：週次レポート・Instagram・Google のお店と AI 
   assert.deepEqual(Object.keys((await failOf(hpRegistry.run('settings.instagram.connect', 'POST', op(i.env, { access_token: 'bad-token-0123456789' })))).extra.fields ?? {}), ['access_token']);
   assert.deepEqual(Object.keys((await failOf(hpRegistry.run('settings.instagram.connect', 'POST', op(i.env, { access_token: 'short' })))).extra.fields ?? {}), ['access_token']);
   assert.ok(!JSON.stringify(ig).includes('good-token'), '入れた値を、画面に返さない');
+  // つなぐのは管理者だけ（公開中のサイトの見え方が変わるため）。期限切れ・ほかの人のつないだもの・サイトに節があるか
+  assert.equal(block(await hpRegistry.screen('hp.settings.instagram', envOf('member', answer(), {}).env), 'form'), undefined);
+  assert.equal(block(ig, 'steps')?.items.length, 4, 'アクセストークンの取り方');
+  const texts = async (o: { ig?: unknown }, site?: Record<string, unknown>) => {
+    const sc = await hpRegistry.screen('hp.settings.instagram', envOf('admin', (c) => (site && c.path === `/api/sites/${SITE}` ? ok({ site: { ...sites[0], ...site }, content_version: 'v-1' }) : answer(o)(c)), { site: SITE }).env);
+    return sc.blocks.flatMap((b) => (b.type === 'note' ? [b.text] : []));
+  };
+  assert.match((await texts({ ig: { connected: false, expired: true, media: [] } }))[0], /期限が切れました/);
+  assert.deepEqual(await texts({ ig: { connected: true, media: [{}] } }), ['サイトに「Instagram」の節があります。新しい投稿は、サイトに自動で出ます（反映まで、30 分ほどかかることがあります）。']);
+  assert.match((await texts({}, { blocks_json: [], settings_json: { instagramLink: { by: 'someone', username: 'sakura' } } })).join('/'), /ほかの方がつないだ @sakura[\s\S]*Instagram の節がまだありません/);
 
   // Google のお店：評価・口コミ・AI の返信案（3 つまで）
   const g = envOf('admin', answer(), {});

@@ -33,6 +33,8 @@ const nextConfig: NextConfig = {
   // 本文が途中で切れ、/api/images/upload が「10MB以下に」の案内ではなく 500 になっていた（2026-11-08）。
   // アップロードの宣言サイズの上限（12,000,000 バイト）より少し大きくする。
   experimental: { proxyClientMaxBodySize: '13mb' },
+  // サイトの「Instagram」の節の写真（lib/instagram-feed.ts）だけ、ページに出す大きさに縮めて出す。ほかのよそのサイトの写真は通さない
+  images: { remotePatterns: [{ protocol: 'https', hostname: '**.cdninstagram.com' }, { protocol: 'https', hostname: '**.fbcdn.net' }] },
   // /api/health がこれを返す。出荷係が push と本番を突き合わせるのに使う。
   env: { BUILD_COMMIT, BUILD_TIME: new Date().toISOString() },
   // ビルドの識別子にも同じものを使う。どのコミットのビルドかが追える。

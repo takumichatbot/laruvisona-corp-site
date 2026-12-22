@@ -273,7 +273,8 @@ app.prepare().then(() => {
   //   company-sites … LARU SEO を含む契約の会社の公開中のサイトを、記事の公開先として larubot に登録し直す
   //   mail-setup … メールの会社（Resend）が、届いた・開いたを知らせてくれる設定か。足す・直すのは LARUHP_RESEND_WEBHOOK_AUTO=1 のときだけ
   const MAIL_SETUP = `/api/cron/mail-setup${process.env.LARUHP_RESEND_WEBHOOK_AUTO === '1' ? '?apply=1' : ''}`;
-  const NIGHTLY = ['/api/cron/laru-companies', '/api/cron/store-reconcile', '/api/cron/subscription-sync', '/api/cron/company-sites', MAIL_SETUP];
+  //   instagram-tokens … サイトに出す Instagram の鍵をのばす（60 日で切れる）
+  const NIGHTLY = ['/api/cron/laru-companies', '/api/cron/store-reconcile', '/api/cron/subscription-sync', '/api/cron/company-sites', '/api/cron/instagram-tokens', MAIL_SETUP];
   async function adminCron(pathname, body) {
     try {
       const r = await fetch(`http://127.0.0.1:${port}${pathname}`, {

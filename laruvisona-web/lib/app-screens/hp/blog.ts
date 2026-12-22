@@ -10,7 +10,8 @@ import {
   AppFail, doPath, fieldError, invalid, isUuid, notFound, oneLine, shortTime, tokyoYmd, toScreen, vBool, vText,
   type Action, type Block, type Field, type Row, type Screen,
 } from '../wire';
-import { planOf, siteIdOf, siteSummary } from './common';
+import { loadSite, planOf, siteIdOf, siteSummary } from './common';
+import { placeNote } from './place';
 
 type Post = {
   id: string; site_id: string; title: string; content: string | null; category: string | null; image_url: string | null;
@@ -42,7 +43,7 @@ const dateOf = (iso: string | null | undefined) => (typeof iso === 'string' && /
 const jaDate = (iso: string | null | undefined) => { const s = dateOf(iso); return s ? `${Number(s.slice(0, 4))}/${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : ''; };
 
 async function listScreen(e: Env): Promise<Screen> {
-  const site = await siteSummary(e);
+  const { site } = await loadSite(e);
   const [posts, plan] = await Promise.all([postsOf(e, site.id), planOf(e)]);
   const write = canWrite(e.ctx);
   const admin = isAdmin(e.ctx);
@@ -57,6 +58,7 @@ async function listScreen(e: Env): Promise<Screen> {
       input: [{ key: 'keyword', label: 'ねらうキーワード（任意）', type: 'text', max: 120, placeholder: '例：渋谷 美容室 髪質改善', help: '空のままなら、サイトの内容から AI が決めます。下書きとして保存します（公開はしません）。' }] });
   }
   if (top.length) blocks.push({ type: 'buttons', items: top });
+  blocks.push(...placeNote(e, site, 'news'));
   if (write && !aiPlan) blocks.push({ type: 'note', tone: 'info', text: 'AI記事生成は、HP + Bot + SEOプラン以上で使えます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
   const items: Row[] = shown.map((p) => {
     const len = (p.content ?? '').length;
@@ -81,7 +83,7 @@ async function listScreen(e: Env): Promise<Screen> {
     type: 'list', id: 'posts', items,
     filters: [{ key: 'status', label: '公開の状態', value: status, options: [{ value: '', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '未公開' }] }],
     counts: { all: posts.length, published: posts.filter((p) => p.published).length },
-    empty: posts.length ? '条件に合う投稿は、ありません。' : '投稿がありません。「新規投稿」から記事を作成してください。サイトのお知らせブロックに自動表示されます。',
+    empty: posts.length ? '条件に合う投稿は、ありません。' : '投稿がありません。「新規投稿」から記事を作成してください。公開すると、サイトの「お知らせ・記事の一覧」にならびます。',
   });
   return { screen: 'hp.blog', title: 'ブログ', sub: site.name, blocks };
 }

@@ -259,3 +259,61 @@ test('A/Bテストの画面：B 案が無ければ作り方。あれば結果と
   const ro = await screen('hp.abtest', envOf('readonly', withB, {}, answer).env);
   assert.ok(!ro.blocks.some((b) => b.type === 'buttons'), '閲覧のみには、決めるボタンを出さない');
 });
+
+test('機能の節を足す（ブログ・ショップ・メール・会員管理・Instagram の画面から）：問い合わせの手前に足して、その節を開く。もうあれば、その節を開く', async () => {
+  const site = { ...v1Site, blocks_json: { v: 2, pages: [{ id: 'page-main', name: 'トップページ', path: '/', blocks: [hero, faq, { id: 'b-h', type: 'heading', data: { text: 'ご予約はこちら' } }, { id: 'b-c', type: 'contact', data: {} }, { id: 'b-m', type: 'map', data: {} }] }] } };
+  const { env, calls } = envOf('member', site, { type: 'newsletter' });
+  const r = await run('edit.block.place', op(env));
+  assert.match(String(r.message), /「トップページ」に「メールの登録」の節を足しました。公開中のサイトへ反映するには/);
+  const blocks = putBody(calls).blocks_json!.pages[0].blocks;
+  assert.deepEqual(blocks.map((b) => b.type), ['hero', 'faq', 'newsletter', 'heading', 'contact', 'map'], '見出しと問い合わせのあいだには入れない');
+  assert.deepEqual(r.open, { screen: 'hp.edit.block', params: { site: SITE, page: 'page-main', block: blocks[2].id } });
+  const again = await run('edit.block.place', op(env));
+  assert.deepEqual(again.open, r.open);
+  assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
+  assert.equal((await failOf(run('edit.block.place', op(envOf('readonly', site, { type: 'newsletter' }).env)))).status, 403);
+  assert.equal((await failOf(run('edit.block.place', op(envOf('admin', site, { type: 'hero' }).env)))).status, 400, '機能の節だけ');
+  // 案内：節があれば出さない・直せない人には出さない
+  const { placeNote } = await import('../lib/app-screens/hp/place.ts');
+  assert.match(JSON.stringify(placeNote(env, site as never, 'news')), /edit\.block\.place\?site=[^"]*type=news/);
+  assert.deepEqual(placeNote(envOf('readonly', site, {}).env, site as never, 'news'), []);
+  assert.deepEqual(placeNote(env, { ...site, blocks_json: [{ id: 'n', type: 'news', data: {} }] } as never, 'news'), []);
+});
+
+test('節の色：サイト全体の配色に合わせている色は、いま見えている色を出す。そのまま保存しても外れない・選び直した色だけ外れる', async () => {
+  const design = DESIGN_PRESETS[0].design;
+  const contact = { id: 'b-c', type: 'contact', data: { heading: 'お問い合わせ', bgColor: '#ffffff', buttonColor: '#2563eb', colorRoles: { buttonColor: 'accent', bgColor: 'bg' } } };
+  const site = { ...v1Site, blocks_json: [hero, contact], settings_json: { design } };
+  const q = { page: 'page-main', block: 'b-c' };
+  const f = fieldOf(await screen('hp.edit.block', envOf('admin', site, q).env), 'buttonColor') as Extract<Field, { type: 'color' }>;
+  assert.equal(f.value, design.accent);
+  assert.match(f.help ?? '', /サイト全体の「差し色」に合わせています/);
+  const a = envOf('admin', site, q);
+  await run('edit.block.save', op(a.env, { heading: 'ご相談', bgColor: design.bg, buttonColor: design.accent }));
+  assert.deepEqual(putBody(a.calls).blocks_json!.pages[0].blocks[1].data, { ...contact.data, heading: 'ご相談' }, '色は、配色に合わせたまま');
+  const b = envOf('admin', site, q);
+  await run('edit.block.save', op(b.env, { bgColor: design.bg, buttonColor: '#aa0000' }));
+  assert.deepEqual(putBody(b.calls).blocks_json!.pages[0].blocks[1].data, { ...contact.data, buttonColor: '#aa0000', colorRoles: { bgColor: 'bg' } });
+  // 配色の設定が無いサイト：節に入っている色をそのまま出す
+  const plain = fieldOf(await screen('hp.edit.block', envOf('admin', { ...site, settings_json: {} }, q).env), 'buttonColor') as Extract<Field, { type: 'color' }>;
+  assert.deepEqual([plain.value, plain.help], ['#2563eb', undefined]);
+});
+
+test('最初の画面の写真を替えたら、前の写真の控え（端末ごとの大きさ）を外す', async () => {
+  const h = { ...hero, data: { ...hero.data, bgImage: 'https://img.example/old.jpg', bgImageAlt: 'サンプル写真。店内', bgImageSources: [{ type: 'image/avif', srcset: 'https://img.example/old.avif' }], bgImageWidth: 1600 } };
+  const site = { ...v1Site, blocks_json: [h] };
+  const { env, calls } = envOf('admin', site, { page: 'page-main', block: 'b-hero' });
+  await run('edit.block.save', op(env, { bgImage: 'https://img.example/new.jpg' }));
+  const data = putBody(calls).blocks_json!.pages[0].blocks[0].data;
+  assert.deepEqual([data.bgImage, data.bgImageSources, data.bgImageWidth, data.bgImageAlt], ['https://img.example/new.jpg', undefined, undefined, '']);
+});
+
+test('中身をほかの画面で用意する節は、その画面へ進める。本格予約では、使わない項目を出さない', async () => {
+  const site = { ...v1Site, blocks_json: [{ id: 'b-n', type: 'news', data: {} }, { id: 'b-b', type: 'booking', data: { mode: 'schedule' } }] };
+  const note = async (block: string) => (await screen('hp.edit.block', envOf('admin', site, { page: 'page-main', block }).env)).blocks.find((b) => b.type === 'note' && b.action) as Extract<Block, { type: 'note' }> | undefined;
+  assert.deepEqual((await note('b-n'))?.action, { label: 'ブログを開く', open: { screen: 'hp.blog', params: { site: SITE } } });
+  assert.deepEqual((await note('b-b'))?.action, { label: '予約管理を開く', open: { screen: 'hp.booking', params: { site: SITE } } });
+  const sc = await screen('hp.edit.block', envOf('admin', site, { page: 'page-main', block: 'b-b' }).env);
+  assert.deepEqual(fieldOf(sc, 'timeSlots')?.show_if, { key: 'mode', in: ['simple', 'calendar'] });
+  assert.equal(fieldOf(sc, 'heading')?.show_if, undefined);
+});

@@ -23,6 +23,13 @@ import {
   ArrowDown,
   Trash2,
   MoreHorizontal,
+  Newspaper,
+  ShoppingBag,
+  MailPlus,
+  Lock,
+  Film,
+  SquareSplitHorizontal,
+  Camera,
 } from 'lucide-react';
 import type { Block } from '@/types/laruHP';
 import { blockLabel, blockSummary } from '@/lib/studio-schema';
@@ -45,6 +52,13 @@ const icons: Record<string, typeof Layers3> = {
   tabs: ChevronDown,
   services: List,
   testimonials: MessageSquare,
+  news: Newspaper,
+  'shop-grid': ShoppingBag,
+  newsletter: MailPlus,
+  'member-gate': Lock,
+  video: Film,
+  'before-after': SquareSplitHorizontal,
+  instagram: Camera,
 };
 export function BlockIcon({ type }: { type: string }) {
   const Icon = icons[type] || Layers3;
