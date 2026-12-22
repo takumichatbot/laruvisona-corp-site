@@ -1,0 +1,569 @@
+{
+  "appPolicies": {
+    "eula": "",
+    "policies": [
+      {
+        "locale": "ja",
+        "policyText": "",
+        "policyURL": ""
+      }
+    ]
+  },
+  "identifier": "LARU2026",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "880",
+      "familyShareable": false,
+      "internalID": "6846000029",
+      "localizations": [
+        {
+          "description": "LARU CALL の受付件数を 10 件追加します",
+          "displayName": "LARU CALL 追加 10 件",
+          "locale": "ja"
+        }
+      ],
+      "productID": "jp.laruvisona.laru.call.extra_10",
+      "referenceName": "LARU CALL 追加 10 件",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "4400",
+      "familyShareable": false,
+      "internalID": "6846000030",
+      "localizations": [
+        {
+          "description": "LARU CALL の受付件数を 50 件追加します",
+          "displayName": "LARU CALL 追加 50 件",
+          "locale": "ja"
+        }
+      ],
+      "productID": "jp.laruvisona.laru.call.extra_50",
+      "referenceName": "LARU CALL 追加 50 件",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "ja",
+    "_storefront": "JPN",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "6846000001",
+      "localizations": [],
+      "name": "LARU HP",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "21800",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6846000002",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "複数のクライアントサイトを、1つのアカウントで持つ",
+              "displayName": "LARU HP エージェンシー",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.hp.agency.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU HP エージェンシー",
+          "subscriptionGroupID": "6846000001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "10800",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6846000003",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "さらに、検索から人を集める記事も自動で書く",
+              "displayName": "LARU HP HP + Bot + SEO",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.hp.hp_bot_seo.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU HP HP + Bot + SEO",
+          "subscriptionGroupID": "6846000001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "5480",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "6846000004",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "ホームページに、問い合わせ対応のAIを足す",
+              "displayName": "LARU HP HP + Bot",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.hp.hp_bot.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU HP HP + Bot",
+          "subscriptionGroupID": "6846000001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "3280",
+          "familyShareable": false,
+          "groupNumber": 4,
+          "internalID": "6846000005",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "ホームページに、小さくAIを足してみる",
+              "displayName": "LARU HP Lite",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.hp.lite.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU HP Lite",
+          "subscriptionGroupID": "6846000001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "2180",
+          "familyShareable": false,
+          "groupNumber": 5,
+          "internalID": "6846000006",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "ホームページを作って公開する",
+              "displayName": "LARU HP HP単体",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.hp.hp.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU HP HP単体",
+          "subscriptionGroupID": "6846000001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    },
+    {
+      "id": "6846000007",
+      "localizations": [],
+      "name": "LARUbot",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "55000",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6846000008",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "顧客管理から案件化・自動フォローまで。",
+              "displayName": "LARUbot LARU Cloud",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.bot.laru_cloud.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARUbot LARU Cloud",
+          "subscriptionGroupID": "6846000007",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "27400",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6846000009",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "アプリ化＋チャット内決済で売上に直結。",
+              "displayName": "LARUbot Professional",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.bot.professional.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARUbot Professional",
+          "subscriptionGroupID": "6846000007",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "5500",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "6846000010",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "まず問い合わせ対応を自動化したい方に。",
+              "displayName": "LARUbot Starter",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.bot.starter.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARUbot Starter",
+          "subscriptionGroupID": "6846000007",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    },
+    {
+      "id": "6846000011",
+      "localizations": [],
+      "name": "LARU SEO",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "39800",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6846000012",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "月60記事まで",
+              "displayName": "LARU SEO Premium SEO",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.seo.premium.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU SEO Premium SEO",
+          "subscriptionGroupID": "6846000011",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "24800",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6846000013",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "月30記事 + AutoPilot付",
+              "displayName": "LARU SEO Pro SEO",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.seo.pro.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU SEO Pro SEO",
+          "subscriptionGroupID": "6846000011",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "9900",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "6846000014",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "月10記事まで",
+              "displayName": "LARU SEO Starter SEO",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.seo.starter.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU SEO Starter SEO",
+          "subscriptionGroupID": "6846000011",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "5500",
+          "familyShareable": false,
+          "groupNumber": 4,
+          "internalID": "6846000015",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "月5記事まで",
+              "displayName": "LARU SEO Lite SEO",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.seo.lite.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU SEO Lite SEO",
+          "subscriptionGroupID": "6846000011",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    },
+    {
+      "id": "6846000016",
+      "localizations": [],
+      "name": "LARU CALL",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "27400",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6846000017",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "受付 300 件まで含む・同時 3 通話",
+              "displayName": "LARU CALL Pro",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.call.pro.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU CALL Pro",
+          "subscriptionGroupID": "6846000016",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "12980",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6846000018",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "受付 130 件まで含む・同時 2 通話",
+              "displayName": "LARU CALL Standard",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.call.standard.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU CALL Standard",
+          "subscriptionGroupID": "6846000016",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "6580",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "6846000019",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "受付 50 件まで含む・同時 1 通話",
+              "displayName": "LARU CALL Entry",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.call.entry.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU CALL Entry",
+          "subscriptionGroupID": "6846000016",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    },
+    {
+      "id": "6846000020",
+      "localizations": [],
+      "name": "LARU CALL 発信のオプション",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "43800",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6846000021",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "営業の電話を、毎日たくさんかけたい会社に",
+              "displayName": "LARU CALL 営業電話（AI）Pro",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.call_option.sales_call_pro.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU CALL 営業電話（AI）Pro",
+          "subscriptionGroupID": "6846000020",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "21800",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6846000022",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "毎日こつこつ、新しいお客様へご案内したい会社に",
+              "displayName": "LARU CALL 営業電話（AI）Standard",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.call_option.sales_call.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU CALL 営業電話（AI）Standard",
+          "subscriptionGroupID": "6846000020",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "10800",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "6846000023",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "まず試したい・かける先が少ない会社に",
+              "displayName": "LARU CALL 営業電話（AI）Lite",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.call_option.sales_call_lite.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU CALL 営業電話（AI）Lite",
+          "subscriptionGroupID": "6846000020",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "5480",
+          "familyShareable": false,
+          "groupNumber": 4,
+          "internalID": "6846000024",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "AI が御社の名前でおかけします",
+              "displayName": "LARU CALL フォローコール",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.call_option.followcall.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU CALL フォローコール",
+          "subscriptionGroupID": "6846000020",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    },
+    {
+      "id": "6846000025",
+      "localizations": [],
+      "name": "LARU CALL Smart Transfer",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "3280",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6846000026",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "担当者へおつなぎ",
+              "displayName": "LARU CALL Smart Transfer",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.call_option.smart_transfer.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU CALL Smart Transfer",
+          "subscriptionGroupID": "6846000025",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    },
+    {
+      "id": "6846000027",
+      "localizations": [],
+      "name": "LARU CALL AI Team",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "5480",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6846000028",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "受付・予約・営業・見積・サポートの AI が、同じお客様・案件の上で仕事を引き継ぎます",
+              "displayName": "LARU CALL AI Team",
+              "locale": "ja"
+            }
+          ],
+          "productID": "jp.laruvisona.laru.call_option.ai_team.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "LARU CALL AI Team",
+          "subscriptionGroupID": "6846000027",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

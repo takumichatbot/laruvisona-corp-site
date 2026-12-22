@@ -7,6 +7,8 @@
     node hp-replay.mjs record --port 3341 --to http://127.0.0.1:3330 --s3 http://127.0.0.1:9820 --file replay.json   … 通しながら控える（Ctrl-C か /__replay/save で書き出す）
     node hp-replay.mjs replay --port 3341 --file replay.json                                                        … 控えた答えを返す
 
+    … --store --store-file store.json                                                                                を足すと、アプリ内課金の口だけは替え玉が答える（hp-store-standin.mjs）
+
   同じ要求（方法・パス・問い合わせ・中身）に答えが 2 つ以上あるときは、控えた順に返し、最後の 1 つをくり返す。
   控えの鍵の終わりを「#*」にすると、中身がどれでもその答えを返す（端末トークンの登録など、毎回違う中身の要求。手で足す）。
   写真（S3 の代わり）は /__s3/ の下に置き換える。ログインのトークンは控えない（要求の見出しは一切残さない）
@@ -14,6 +16,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { createStoreStandIn } from './hp-store-standin.mjs';
 
 const mode = process.argv[2];
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -30,6 +33,7 @@ const keyOf = (method, url, body) => {
 };
 const store = mode === 'replay' ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {};
 const at = new Map(); const missing = new Map();
+const storeIn = mode === 'replay' && process.argv.includes('--store') ? createStoreStandIn({ file: arg('store-file', ''), base: JSON.parse(store['GET /api/account/status']?.[0]?.text ?? '{}') }) : null;
 const save = () => { fs.writeFileSync(FILE, JSON.stringify(store)); console.log(`控えました：${Object.keys(store).length} 種・${fs.statSync(FILE).size} バイト`); };
 const cors = (req) => ({ 'access-control-allow-origin': req.headers.origin ?? '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': req.headers['access-control-request-headers'] ?? '*', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', vary: 'Origin' });
 const text = (type) => /json|text|javascript|xml|svg/.test(type);
@@ -42,6 +46,8 @@ http.createServer((req, res) => {
     if (req.url === '/__replay/missing') { res.writeHead(200, { ...cors(req), 'content-type': 'application/json' }); return res.end(JSON.stringify([...missing])); }
     const key = keyOf(req.method, req.url, body);
     if (mode === 'replay') {
+      const own = storeIn?.handle(req.method, new URL(req.url, SELF).pathname, body.toString('utf8'));
+      if (own) { res.writeHead(own.status, { ...cors(req), 'content-type': own.type }); return res.end(own.text); }
       const list = store[key] ?? store[key.replace(/#.*$/, '#*')];   // 「#*」：中身がどれでも同じ答え（端末トークンの登録など）
       if (!list) { missing.set(key, (missing.get(key) ?? 0) + 1); res.writeHead(503, { ...cors(req), 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'not_recorded' })); }
       const i = Math.min(at.get(key) ?? 0, list.length - 1); at.set(key, i + 1);
