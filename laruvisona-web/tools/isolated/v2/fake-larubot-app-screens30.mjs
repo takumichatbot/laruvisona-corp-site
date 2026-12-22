@@ -9,8 +9,9 @@
   ・届いた呼び出しは /__test/app-screens30/log（GET）で読める（アプリが送った本文を確かめるため）
 */
 import fs from 'node:fs';
+import { fixture } from './fixtures-dir.mjs';
 
-const DEFAULT_EXAMPLES = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/larubot-screens-examples-reply30-20261218.json';
+const DEFAULT_EXAMPLES = fixture('larubot-screens-examples-reply30-20261218.json');
 const STAGES = [['new', '新規案件'], ['contacted', 'ヒアリング'], ['proposal', '提案・見積'], ['negotiation', '商談・調整'], ['won', '成約'], ['lost', '失注']];
 const DEALS = [{ id: '1', title: '外壁の塗り替え', sub: '見本 太郎 ・¥850,000 ・次 1/10', stage: 'new' }, { id: '2', title: '屋根の点検', sub: '見本 太郎 ・¥30,000', stage: 'proposal' }];
 

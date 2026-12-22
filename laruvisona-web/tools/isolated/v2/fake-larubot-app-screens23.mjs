@@ -9,10 +9,11 @@
   ・nested: true：くり返しの中の誤りを、行と項目まで指す形（"rules.0.to"。番号は 0 から）で返す。false は、くり返しそのものの key（"rules"）
 */
 import fs from 'node:fs';
+import { fixture } from './fixtures-dir.mjs';
 
-const DEFAULT_EXAMPLES = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/larubot-screens-examples-reply23-20261217.json';
+const DEFAULT_EXAMPLES = fixture('larubot-screens-examples-reply23-20261217.json');
 // 24 回目の例（12/18 の本番の形）：Q&A の一覧・人につなぐ を、こちらで置き換える（短い札・今の値・部署の sortable: false）
-const DEFAULT_EXAMPLES_24 = '/home/claude/w/laru-app/laruvisona-web/tests/fixtures/larubot-screens-examples-reply24-20261217.json';
+const DEFAULT_EXAMPLES_24 = fixture('larubot-screens-examples-reply24-20261217.json');
 const CHANNEL = { both: 'チャットと電話', phone: '電話だけ', chat: 'チャットだけ' };
 
 export function createAppScreens23({ examplesPath = process.env.LARU_SCREENS_EXAMPLES_23 || DEFAULT_EXAMPLES, examples24Path = process.env.LARU_SCREENS_EXAMPLES_24 || DEFAULT_EXAMPLES_24 } = {}) {
