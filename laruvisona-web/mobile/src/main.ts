@@ -3069,7 +3069,8 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     service !== 'hp' && cidNow ? laruAuth.companyPlans(cidNow) : Promise.resolve(null as CompanyServices | null),
   ]);
   if (!live(t)) return;
-  if (quiet && statusR.status === 'rejected' && stay(t)) return;
+  const unread = statusR.status === 'rejected' || servicesR.status === 'rejected';   // この会社の契約を読めなかった
+  if (quiet && unread && stay(t)) return;
   const services: CompanyServices | null = servicesR.status === 'fulfilled' ? servicesR.value : null;
   if (services && cidNow) plansCache = { cid: cidNow, at: Date.now(), services };   // タブ・ホームも、いま読んだプランを使う
   const svcPlan: ServicePlan | null = service === 'hp' ? null : (services?.[service as 'bot' | 'seo' | 'call'] ?? null);
@@ -3090,7 +3091,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const elsewhere = elsewhereLabel(service, st, svcPlan);
 
   const msg = h('p', { class: `note ${message ? 'info' : 'info'}`, role: 'status', 'data-testid': 'plans-note', text: message, hidden: !message || undefined });
-  const show = (text: string, kind: 'info' | 'warn' | 'error' = 'info') => { said = text; msg.className = `note ${kind}`; msg.textContent = text; msg.hidden = !text; if (text) msg.scrollIntoView({ block: 'nearest' }); };
+  const show = (text: string, kind: 'info' | 'warn' | 'error' = 'info', look = true) => { said = text; msg.className = `note ${kind}`; msg.textContent = text; msg.hidden = !text; if (text && look) msg.scrollIntoView({ block: 'nearest' }); };
   let busy = false;
   const storeAccount = store === 'google' ? 'この Google アカウントで' : 'この Apple ID で';
   // 次の更新で替わる先（この端末で、下のプランへの変更を済ませているとき）
@@ -3112,8 +3113,9 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
         btn.disabled = true;
         show('購入の手続きをしています…');
         const r = await buy(d).finally(() => { busy = false; storeBusy = false; });
-        if (!live(t)) return;
-        if (r.ok) { forgetPlans(); void again(r.message); return; }
+        if (r.ok) forgetPlans();
+        if (!live(t)) { if (r.message) toast(r.message); return; }   // 待っているあいだに別の画面へ移った：買えたかどうかは、必ず知らせる
+        if (r.ok) return void again(r.message);
         btn.disabled = false;
         show(r.message, r.cancelled ? 'info' : 'warn');
       } }, label);
@@ -3185,7 +3187,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     ? note('アプリ内課金は、iPhone・Android のアプリで使えます。', 'info', 'plans-browser')
     : productsR.status === 'rejected'
       ? note('ストアの商品を読み込めませんでした。電波の良い所で開き直してください。', 'warn', 'plans-load-error')
-      : statusR.status === 'rejected'
+      : unread
         ? note('この会社の契約を読み込めませんでした。時間をおいて開き直してください。', 'warn', 'plans-load-error')
         : !isAdmin
           ? note('購入とプランの変更は、会社の管理者が行えます。', 'info', 'plans-not-admin')
@@ -3241,15 +3243,16 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'plans-manage', disabled: !store || undefined,
         onClick: () => void openManage(t, ownedPlan ? itemStoreId(ownedPlan) : undefined, (text) => show(text, 'warn'), (text) => void again(text)) }, 'サブスクリプションの管理')),
     backHomeButton());
-  if (!message) void settleOwned(t, items, owned, cidNow, { st, services }, service, again);   // 買った・復元したすぐあとは、反映を待つあいだなので渡し直さない
+  // 買った・復元したすぐあと（知らせがあるとき）は、反映を待つあいだなので渡し直さない。変わったら、いまの画面を出したまま読み直す
+  if (!message) void settleOwned(items, owned, cidNow, { st, services }, service).then((text) => { if (text === null || !live(t)) return; if (text) show(text, 'info', false); void refreshShown(true); });
 }
 /**
  * この端末の購入が、いまの会社の契約に出ていないとき（まだ渡せていない・別の会社のもの・自動更新の印が古い）：もう一度 HP のサーバーへ渡す。
- * 受け取れたら画面を読み直し、別の会社のものと分かったら、そう出す。同じ購入について、この画面から渡し直すのは 1 回だけ
+ * 返すのは、画面を読み直すときの知らせ（空もある）。何も変わらなければ null。同じ購入について、この画面から渡し直すのは 1 回だけ
  */
 const settled = new Set<string>();
-async function settleOwned(t: Ticket, items: ItemDef[], owned: Map<string, StoreTx>, cid: string | null, now: { st: Record<string, unknown> | null; services: CompanyServices | null }, service: ServiceKey, again: (text?: string) => unknown) {
-  if (!cid || (service === 'hp' ? !now.st : !now.services)) return;
+async function settleOwned(items: ItemDef[], owned: Map<string, StoreTx>, cid: string | null, now: { st: Record<string, unknown> | null; services: CompanyServices | null }, service: ServiceKey): Promise<string | null> {
+  if (!cid || (service === 'hp' ? !now.st : !now.services)) return null;
   let changed = false, taken = false;
   for (const d of items) {
     const x = d.kind === 'extra' ? undefined : owned.get(itemStoreId(d));
@@ -3264,13 +3267,13 @@ async function settleOwned(t: Ticket, items: ItemDef[], owned: Map<string, Store
     if (settled.has(key)) continue;
     settled.add(key);
     const got = await deliver(x);
-    if (got.done) { changed = true; if (!has) taken = true; }
+    if (got.done) { if (got.sent) { changed = true; if (!has) taken = true; } }   // 受け取っただけで、まだ契約に写っていないとき（sent: false）は、反映したと言わない
     else if (got.other) { notThisCompany.add(ownKey(cid, x)); changed = true; }
     else settled.delete(key);   // 通信の不調など：次に開いたときに、もう一度
   }
-  if (!changed) return;
+  if (!changed) return null;
   forgetPlans();
-  if (live(t)) void again(taken ? 'この端末の購入を、この会社に反映しました。' : '');
+  return taken ? 'この端末の購入を、この会社に反映しました。' : '';
 }
 /** 「サブスクリプションの管理」を開く。閉じたあと、止めた・戻した・替えたことがあれば、画面を読み直して知らせる */
 async function openManage(t: Ticket, productId: string | undefined, fail: (text: string) => void, again: (text: string) => void) {
