@@ -50,9 +50,35 @@ window.addEventListener('hashchange',lhpHash);`;
 
 const OLD = /function lhpPage\(e,id\)\{\n {2}if\(e\)e\.preventDefault\(\);\n {2}document\.querySelectorAll\('\.lhp-page'\)[\s\S]*?var startId=hash\|\|'([^']{1,80})';[\s\S]*?window\.addEventListener\('popstate',function\(\)\{[\s\S]*?\n\}\);/;
 
+/* ── ページごとの題と説明（LHP_SEO）。ページを替えたときに、ブラウザの題がこれに替わる ── */
+type PageSeo = Record<string, { title?: string; desc?: string }>;
+const SEO = /var LHP_SEO=(\{[^\n]*\});\n/;
+function readSeo(html: string): PageSeo | null {
+  const m = SEO.exec(html);
+  if (!m) return null;
+  try { const v = JSON.parse(m[1]) as unknown; return v && typeof v === 'object' && !Array.isArray(v) ? v as PageSeo : null; } catch { return null; }
+}
+/** 題と説明を 1 つずつ替える（null：そのまま） */
+export function mapPageSeo(html: string, change: (text: string) => string | null): string {
+  const seo = readSeo(html);
+  if (!seo) return html;
+  const one = (t: string | undefined) => (typeof t === 'string' && t ? change(t) ?? t : t);
+  const next = Object.fromEntries(Object.entries(seo).map(([id, x]) => [id, { title: one(x?.title), desc: one(x?.desc) }]));
+  return html.replace(SEO, () => `var LHP_SEO=${jsonForScript(next)};\n`);
+}
+/** 公開の HTML に入っている、ページごとの題と説明（訳すもとにする） */
+export function pageSeoTexts(html: string): string[] {
+  return Object.values(readSeo(html) ?? {}).flatMap((x) => [x?.title, x?.desc]).filter((t): t is string => typeof t === 'string' && !!t);
+}
+
+const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+const decode = (t: string) => t.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => ENTITIES[m] ?? m);
+
 /** 公開済みの HTML の、以前の切り替えを、いまの形に差し替える（ページが 1 つのサイト・いまの形の HTML は、そのまま） */
 export function replaceOldPageSwitch(html: string): string {
   const s = String(html ?? '');
   if (!s.includes('function lhpPage(e,id){')) return s;
-  return s.replace(OLD, (_m, first: string) => pageSwitchJs(first));
+  const fixed = s.replace(OLD, (_m, first: string) => pageSwitchJs(first));
+  // 以前は、題の「&」を &amp; と書いていたので、ページを替えるとブラウザの題に「&amp;」と出ていた
+  return fixed === s ? s : mapPageSeo(fixed, decode);
 }

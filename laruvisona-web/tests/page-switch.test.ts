@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { exportToHTML } from '../lib/html-export.ts';
-import { pageSwitchJs, replaceOldPageSwitch } from '../lib/page-switch.ts';
+import { mapPageSeo, pageSeoTexts, pageSwitchJs, replaceOldPageSwitch } from '../lib/page-switch.ts';
+import { applyTranslationToHtml } from '../lib/translate-apply.ts';
+import { collectTexts } from '../lib/translate-site.ts';
 
 // ページがいくつもあるサイトの切り替え（lib/page-switch.ts）。2026-12-22
 // 動きそのものは、手元のブラウザで確かめた（# つきのボタン・戻るボタン・メニュー・# つきの URL）
@@ -55,4 +57,19 @@ test('公開済みの HTML に残っている以前の形は、配信のとき�
   assert.equal(replaceOldPageSwitch(html(1)), html(1));
   assert.doesNotMatch(html(1), /lhpPage/);
   assert.match(fs.readFileSync(new URL('../app/hp/[slug]/page.tsx', import.meta.url), 'utf8'), /const withoutDeadChat = replaceOldPageSwitch\(/);
+});
+
+test('ページごとの題と説明：「&」がそのまま出る・訳したページでは、これも訳に替わる', () => {
+  const pages = [{ ...page('page-main', 'トップ'), seo: { title: 'A&B 工務店', description: '家の<こと>' } }, { ...page('page-about', '会社案内'), seo: { title: '会社案内｜A&B 工務店', description: '会社の説明' } }];
+  const out = exportToHTML(pages as never, {} as never, {} as never, 'A&B 工務店');
+  assert.deepEqual(pageSeoTexts(out), ['A&B 工務店', '家の<こと>', '会社案内｜A&B 工務店', '会社の説明']);
+  assert.ok(!/var LHP_SEO=[^\n]*[<>&]/.test(out), 'スクリプトの中に、生の < > & を置かない');
+  // 以前の形（&amp; と書いてあった）は、配信のときに直す
+  const before = out.replace(/var LHP_SEO=[^\n]*\n/, () => `var LHP_SEO=${JSON.stringify({ 'page-main': { title: 'A&amp;B', desc: '&lt;x&gt;' } }).replace(/&/g, '\\u0026')};\n`).replace(pageSwitchJs('page-main'), () => OLD);
+  assert.deepEqual(pageSeoTexts(replaceOldPageSwitch(before)), ['A&B', '<x>']);
+  // 翻訳：もとの文に集める・公開のページで訳に替える
+  assert.ok(collectTexts({ published_html: out }).includes('会社の説明'));
+  const en = applyTranslationToHtml(out, { '会社案内｜A&B 工務店': 'About | A&B', 会社の説明: 'About us' });
+  assert.deepEqual(pageSeoTexts(en), ['A&B 工務店', '家の<こと>', 'About | A&B', 'About us']);
+  assert.equal(mapPageSeo('<p>x</p>', () => 'y'), '<p>x</p>');
 });

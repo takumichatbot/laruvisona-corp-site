@@ -1980,8 +1980,9 @@ export function exportToHTML(
   // Per-page SEO data for dynamic title/description switching
   const pageSeoMap = pages.reduce<Record<string, { title: string; desc: string }>>((acc, p) => {
     acc[p.id] = {
-      title: escapeHtml(p.seo?.title || seo.title || siteName),
-      desc: escapeHtml(p.seo?.description || seo.description || autoDescription(p.blocks || [], siteName)),
+      // ブラウザの題・meta の値にそのまま入れる文字（HTML としては読まれない）。逃がすのは jsonForScript だけ
+      title: p.seo?.title || seo.title || siteName,
+      desc: p.seo?.description || seo.description || autoDescription(p.blocks || [], siteName),
     };
     return acc;
   }, {});
