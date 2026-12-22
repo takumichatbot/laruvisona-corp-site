@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultSchedule,
+  firstSchedule,
+  followHours,
+  weeklyFromHours,
   parseSchedule,
   validDay,
   jstDay,
@@ -125,4 +128,32 @@ test("固定枠との互換: 未適用だけは旧予約を使い、DB障害は�
       "x",
     ),
   );
+});
+
+test("サイトの営業時間を、予約の週の時間帯にする：昼休み・深夜・重なり。読めないものだけなら使わない", () => {
+  const w = weeklyFromHours(["Mo-Fr 09:00-12:00", "Mo-Fr 13:00-18:00", "Sa 17:00-02:00", "変な行"])!;
+  assert.deepEqual(w[0], []);
+  assert.deepEqual(w[1], [{ start: 540, end: 720 }, { start: 780, end: 1080 }]);
+  assert.deepEqual(w[5], w[1]);
+  assert.deepEqual(w[6], [{ start: 1020, end: 1440 }], "0 時を過ぎる分は、24:00 まで");
+  assert.deepEqual(weeklyFromHours(["Mo 09:00-13:00", "Mo 12:00-18:00"])![1], [{ start: 540, end: 1080 }], "重なる時間帯は、1 つにつなぐ");
+  assert.equal(weeklyFromHours(["10時から"]), null);
+  assert.equal(weeklyFromHours([]), null);
+  const first = firstSchedule(["Tu-Su 11:00-20:00"]);
+  assert.equal(first.hoursFromSite, true);
+  assert.deepEqual(first.config.weekly[1], []);
+  assert.deepEqual(first.config.staff[0].weekly, first.config.weekly, "担当者の時間も、同じにする");
+  assert.notEqual(first.config.staff[0].weekly, first.config.weekly, "同じ物を 2 か所で持たない");
+  assert.deepEqual(parseSchedule(first.config), first.config);
+  assert.deepEqual(firstSchedule([]), { config: defaultSchedule(), hoursFromSite: false });
+});
+test("営業時間を変えると、同じ時間のままの担当者もそろえる。別に決めてある担当者は変えない", () => {
+  const c = defaultSchedule();
+  const own = c.weekly.map((d, i) => (i === 1 ? [{ start: 600, end: 840 }] : d));
+  const staff = [...c.staff, { id: "staff-2", name: "午前だけ", weekly: own, daysOff: [] }];
+  const after = c.weekly.map((d) => (d.length ? [{ start: 600, end: 1200 }] : []));
+  const next = followHours(staff, c.weekly, after);
+  assert.deepEqual(next[0].weekly, after);
+  assert.equal(next[1], staff[1]);
+  assert.equal(followHours(staff, c.weekly, c.weekly), staff, "変わっていなければ、何もしない");
 });

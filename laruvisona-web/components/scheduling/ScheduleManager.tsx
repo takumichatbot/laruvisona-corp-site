@@ -7,6 +7,7 @@ import {
   defaultWeekly,
   WEEKDAYS,
   clock,
+  followHours,
   jstDay,
   dateLabel,
   type ScheduleConfig,
@@ -116,8 +117,18 @@ function HoursEditor({
                 ])
               }
             >
-              {items.length ? "時間帯を追加" : "休業・勤務なし → 時間を設定"}
+              {items.length ? "時間帯を追加" : "お休み → 時間を入れる"}
             </button>
+            {/* 同じ時間の曜日を、1 つずつ入れなくてよいように：この曜日の時間を、ほかの開いている曜日にも入れる */}
+            {items.length > 0 && value.some((x, i) => i !== day && x.length && JSON.stringify(x) !== JSON.stringify(items)) && (
+              <button
+                type="button"
+                className={s.secondary}
+                onClick={() => onChange(value.map((x) => (x.length ? items.map((h) => ({ ...h })) : x)))}
+              >
+                {WEEKDAYS[day]}曜の時間を、ほかの営業日にも入れる
+              </button>
+            )}
           </div>
         </div>
       ))}
@@ -135,7 +146,7 @@ function DaysOff({
   return (
     <div>
       <label className={s.field}>
-        休業日・お休み
+        お休みの日（年末年始・臨時の休みなど、日を決めて休むとき）
         <div className={s.row}>
           <input
             type="date"
@@ -189,7 +200,8 @@ export default function ScheduleManager() {
     [dirty, setDirty] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
-    [migration, setMigration] = useState(false);
+    [migration, setMigration] = useState(false),
+    [hoursFromSite, setHoursFromSite] = useState(false);
   const [edit, setEdit] = useState<Appointment | null>(null),
     [editDay, setEditDay] = useState(jstDay()),
     [editStaff, setEditStaff] = useState(""),
@@ -214,6 +226,7 @@ export default function ScheduleManager() {
           setSites(prev => prev.map(x => x.id === id ? { ...x, ...d.site } : x));
           setConfig(d.config);
           setVersion(d.version);
+          setHoursFromSite(d.hoursFromSite === true);
           setDirty(false);
         }
         setAppointments(d.appointments || []);
@@ -752,9 +765,13 @@ export default function ScheduleManager() {
                   <p className={s.small}>
                     予約を受け付ける時間です。昼休みがある日は、時間帯を 2 つに分けます。終わりを 00:00 にすると、夜の 12 時までになります。
                   </p>
+                  {hoursFromSite && version === 0 && (
+                    <p className={s.notice}>サイトに書いてある営業時間を、入れてあります。合っていれば、そのまま保存してください。</p>
+                  )}
+                  {/* 同じ時間のままの担当者も、一緒に変える（変えないと、予約は前の時間で締め切られる） */}
                   <HoursEditor
                     value={config.weekly}
-                    onChange={(weekly) => patch({ weekly })}
+                    onChange={(weekly) => patch({ weekly, staff: followHours(config.staff, config.weekly, weekly) })}
                   />
                   <div className={s.section}>
                     <DaysOff

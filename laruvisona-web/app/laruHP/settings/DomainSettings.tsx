@@ -351,7 +351,7 @@ export default function DomainSettings() {
                     <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-2">
                       <p className="text-[11px] font-bold text-gray-700">ドメインの会社の「DNS 設定」の画面で、次の内容を足してください</p>
                       <ul className="space-y-2.5">
-                        {d.records.map((r, i) => (
+                        {d.records.filter(r => r.name && r.value).map((r, i) => (
                           <li key={`${r.type}:${r.name}`} className="bg-white border border-gray-200 rounded-lg p-3 space-y-2">
                             <p className="text-[11px] font-bold text-gray-800">
                               {i + 1}. {r.purpose}
