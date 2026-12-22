@@ -15,6 +15,7 @@ const OUT = path.join(process.env.OUT || '/tmp/laru-web-check', 'fill'); fs.mkdi
 let good = 0; const ng = [];
 const check = async (name, fn) => { try { await fn(); good++; console.log(`OK｜${name}`); } catch (e) { ng.push(name); console.log(`NG｜${name}｜${String(e.message).slice(0, 500)}`); await p.screenshot({ path: `${OUT}/ng-${ng.length}.png` }).catch(() => {}); } };
 const is = (c, m) => { if (!c) throw new Error(m); };
+await fetch('http://127.0.0.1:9840/__test', { method: 'POST', body: '{}' });   // 偽物の AI：前の確かめの「断る」などを戻す
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: Number(process.env.WIDTH ?? 1360), height: 900 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
 const p = await ctx.newPage(); p.setDefaultTimeout(60000); const errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => void d.accept());
 await p.goto(`${API}/api/laru/auth/login?next=/laruHP/dashboard`); await p.waitForTimeout(1500);

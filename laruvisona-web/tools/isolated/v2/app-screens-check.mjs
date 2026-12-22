@@ -1213,6 +1213,7 @@ await check('AI で文章をまとめて作る（2026-12-23）：例文の場所
   eq(steps.items[1].done, false, '例文が残っている');
   eq(steps.items[1].action.open.screen, 'hp.fill', '行き先');
   const sc = await screen('hp.fill', { site: row.id });
+  await fetch('http://127.0.0.1:9840/__test', { method: 'POST', body: '{}' }).catch(() => undefined);   // 偽物の AI：前の確かめの「断る」などを戻す
   const form = block(sc.json, 'form', (b) => b.id === 'answers');
   eq(form.fields.length, 6, '欄の数');
   eq(form.submit.ai, true, 'AI の印');
