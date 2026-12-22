@@ -111,7 +111,7 @@ function seedCompany(cid, flags) {
   return { receptions, conversations, articles };
 }
 
-export function createAppData({ now = Date.now } = {}) {
+export function createAppData({ now = Date.now, bought = () => [] } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
@@ -132,7 +132,19 @@ export function createAppData({ now = Date.now } = {}) {
   const days = (n) => new Date(now() + n * 86_400_000).toISOString();
 
   /** その会社のプランの状態（見本）。cmp_test：全部をアプリで契約中。cmp_b：LARUbot の無料だけ。ほか：何も無い */
+  // アプリ内課金で買ったもの（HP のサーバーがストアの口へ送った分）を、いまの契約に重ねる
   function plans(cid) {
+    const out = seededPlans(cid);
+    for (const x of bought(cid)) {
+      if (!['trial', 'active', 'grace'].includes(x.state)) continue;
+      const source = x.store === 'apple' ? 'app_store' : 'google_play';
+      const mine = { plan: x.plan, source, manage: 'store', limit: 'ok', store: { store: source, product: x.product, state: x.state, period_end: x.period_end, auto_renew: x.auto_renew } };
+      if (x.service === 'call_option') out.call = { ...out.call, options: { ...(out.call.options ?? {}), [x.plan]: mine } };
+      else out[x.service] = { ...out[x.service], ...mine };
+    }
+    return out;
+  }
+  function seededPlans(cid) {
     if (cid === 'cmp_test') {
       const store = (product) => ({ store: 'app_store', product, state: 'active', period_end: days(21), auto_renew: true });
       return {

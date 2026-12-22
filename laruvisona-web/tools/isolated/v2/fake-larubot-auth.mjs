@@ -77,7 +77,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   // サーバー同士の API と口座をつなぐ口（fake-larubot-hp-api.mjs）
   const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now });
   // アプリが読む「プランの状態」と、電話・チャット・SEO の中身（fake-larubot-app-data.mjs。見本）
-  const appData = createAppData({ now });
+  const appData = createAppData({ now, bought: (cid) => hpApi.bought(cid) });
   // アプリが読む「画面の記述」（設定・一覧・道具の画面。fake-larubot-app-screens.mjs。/__test/app-screens で出す・出さないを切り替える）
   const appScreens = createAppScreens();
 
@@ -490,6 +490,13 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       if (route === 'POST /__test/app-data/reception') return [appData.addReception(JSON.parse(rawBody || '{}')) ? 200 : 404, {}];
       if (route === 'POST /__test/app-data/message') return [appData.addMessage(JSON.parse(rawBody || '{}')) ? 200 : 404, {}];
       if (route === 'POST /__test/app-data') { try { return [200, { flags: appData.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
+      // 会社と、そこに入っている人を足す（reset まで）。{cid, name, lbUid, perm}
+      if (route === 'POST /__test/member') {
+        const b = JSON.parse(rawBody || '{}');
+        if (!db.companies.some((c) => c.cid === b.cid)) db.companies.push({ cid: b.cid, name: b.name || b.cid, ownerLbUid: b.lbUid });
+        db.members = [...db.members.filter((m) => !(m.cid === b.cid && m.lbUid === b.lbUid)), { cid: b.cid, lbUid: b.lbUid, perm: b.perm || 'admin' }];
+        return [200, { ok: true }];
+      }
       if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); appScreens.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};

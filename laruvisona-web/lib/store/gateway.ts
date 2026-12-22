@@ -198,6 +198,26 @@ async function markSent(db: Db, table: string, storeRef: string, error: string |
 }
 
 /**
+ * 自動更新が入っているか。ストアの答えに更新の情報が無いとき（アプリから、取引だけが届いたとき）は分からないので、
+ * 同じ期間の控えの印を残す（解約の予約を、後から届いた取引で消さない・入っているものを「止まっている」にしない）。
+ * 期間が新しくなっていれば、買った・更新された直後なので入っている
+ */
+export function knownAutoRenew(
+  snap: Pick<StoreSnapshot, 'autoRenew' | 'periodEnd' | 'state'>, existing: Pick<SubRow, 'auto_renew' | 'period_end'> | null,
+): boolean {
+  if (snap.autoRenew !== null) return snap.autoRenew;
+  const samePeriod = !!existing?.period_end && !!snap.periodEnd && Date.parse(existing.period_end) === Date.parse(snap.periodEnd);
+  return samePeriod ? existing!.auto_renew : isUsable(snap.state);
+}
+
+/** その定期購入（控えの鍵）の、自動更新が入っているか（画面に「次の更新日」か「この日で終わる」かを出すため）。読めない・無いときは null */
+export async function autoRenewOf(db: Db, storeRef: string | null | undefined): Promise<boolean | null> {
+  if (!storeRef) return null;
+  const { data, error } = await db.from('laruhp_store_subscriptions').select('auto_renew').eq('store_ref', storeRef).maybeSingle();
+  return error || typeof data?.auto_renew !== 'boolean' ? null : data.auto_renew;
+}
+
+/**
  * 定期購入の状態を控えに置き、正本へ渡す。
  * account は買ったときの札（Apple の appAccountToken・Google の obfuscatedExternalAccountId）から引いた会社と人。
  * 控えがある（2 回目以降・通知）ときは控えの会社を使う。expectCid を渡すと、違う会社なら company_mismatch
@@ -217,7 +237,7 @@ export async function applySubscription(deps: GatewayDeps, input: {
   const row: SubRow = {
     store_ref: storeRef, store: snap.store, cid, sub: existing?.sub ?? input.account?.sub ?? null, owner: item.owner,
     product: item.larubotProduct ?? productKey(item), store_product: snap.productId, source_id: snap.storeRef,
-    state: snap.state, period_end: snap.periodEnd, auto_renew: snap.autoRenew === true, environment: snap.environment, event_at: snap.eventAt,
+    state: snap.state, period_end: snap.periodEnd, auto_renew: knownAutoRenew(snap, existing), environment: snap.environment, event_at: snap.eventAt,
   };
   const up = await deps.db.from('laruhp_store_subscriptions').upsert(row, { onConflict: 'store_ref' });
   if (up.error) throw new Error('store_db');

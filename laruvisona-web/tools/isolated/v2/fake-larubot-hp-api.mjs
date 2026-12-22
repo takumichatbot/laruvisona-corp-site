@@ -40,6 +40,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
   let store = [];             // ストアの口に届いた本文（/__test/hp/state の store）
   let storeDown = false;      // /__test/hp/store-down：ストアの口だけ 503（larubot の入れ替え中のつもり）
   const storeSeen = new Map(); // store_ref → { at, state }
+  const bought = new Map();    // cid → Map(store_ref → ストアの口に届いた、いちばん新しい状態)
   const callPlans = new Set(); // アプリの LARU CALL の基本プランが使える会社（オプションの確かめ・18 回目の 3 章）
   let issued = 0;             // 出したサーバーの札の数（札の口を何回呼ばれたか）
 
@@ -106,6 +107,11 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     else if (prev && at === prev.at && prev.state === body.state) reason = 'duplicate';
     else storeSeen.set(body.store_ref, { at, state: body.state });
     store.push({ kind, ...body });
+    // アプリの「プランとお支払い」（GET …/plans）に映す、いまの契約（fake-larubot-app-data.mjs の plans）
+    if (kind === 'subscriptions' && reason !== 'stale') {
+      const p = STORE_PRODUCT.exec(body.product || '');
+      if (p) { const mine = bought.get(cid) ?? new Map(); mine.set(body.store_ref, { service: p[1], plan: p[2], ...body }); bought.set(cid, mine); }
+    }
     if (kind === 'credits') {
       const m = /^call\.extra_(10|50)$/.exec(body.product || '');
       if (!m) return fail(400, 'invalid_product');
@@ -140,7 +146,9 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
 
   return {
     issueServerToken,
-    reset() { tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); },
+    /** その会社が、アプリ内課金で買ったもの（ストアの口に届いた、いまの状態） */
+    bought: (cid) => [...(bought.get(cid)?.values() ?? [])],
+    reset() { bought.clear(); tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); },
     async handle(req, url, rawBody, bearer) {
       const route = `${req.method} ${url.pathname}`;
       let body = {};

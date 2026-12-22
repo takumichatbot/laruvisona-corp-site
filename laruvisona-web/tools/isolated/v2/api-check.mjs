@@ -655,7 +655,7 @@ await check('アプリ内課金（Xcode の試験の取引）：買う前の確�
   const tx = (o) => ({ bundleId: 'jp.laruvisona.laru', environment: 'Xcode', type: 'Auto-Renewable Subscription', purchaseDate: now - 1000,
     originalPurchaseDate: now - 1000, expiresDate: now + 30 * 86400_000, signedDate: now, quantity: 1, inAppOwnershipType: 'PURCHASED', ...o });
   const intent = (who, body, headers = h) => api('/api/laru/store/intent', { who, method: 'POST', body, headers });
-  const submit = (who, transaction, headers = h) => api('/api/laru/store/apple', { who, method: 'POST', body: { transaction }, headers });
+  const submit = (who, transaction, headers = h, renewal = null) => api('/api/laru/store/apple', { who, method: 'POST', body: renewal ? { transaction, renewal } : { transaction }, headers });
   const storeCalls = async () => (await fake('/__test/hp/state')).json.store;
 
   // 1. 買う前：admin だけ・Web の契約がある会社は LARU HP を買えない・年払いは売らない・同じ会社×人なら同じ札
@@ -677,6 +677,17 @@ await check('アプリ内課金（Xcode の試験の取引）：買う前の確�
   const st2 = (await api('/api/account/status', { who: buyer })).json;
   eq(JSON.stringify([st2.effective_plan, st2.billing_source]), JSON.stringify(['hp', 'app_store']), '無料から LARU HP へ（払われている所は App Store）');
   eq(JSON.stringify((await fake('/__test/hp/state')).json.entitlements?.[IAP]?.state), '"active"', 'larubot への権利の連携');
+  // 2-2. 自動更新：買った直後は入っている → 管理の画面で止めた（アプリが取引と更新の情報を送る）→ 取引だけが届いても、止まったまま → 戻した
+  const hpTx = (at) => jws(tx({ productId: 'jp.laruvisona.laru.hp.hp.monthly', transactionId: hpOrig, originalTransactionId: hpOrig, appAccountToken: acct, signedDate: at }));
+  const hpRenew = (on, at) => jws({ originalTransactionId: hpOrig, productId: 'jp.laruvisona.laru.hp.hp.monthly', autoRenewStatus: on, environment: 'Xcode', signedDate: at });
+  const renewNow = async () => { const r = (await api('/api/account/status', { who: buyer })).json; return JSON.stringify([r.effective_plan, r.auto_renew]); };
+  eq(await renewNow(), JSON.stringify(['hp', true]), '買った直後は、自動更新が入っている');
+  eq((await submit(buyer, hpTx(now + 10), h, hpRenew(0, now + 10))).status, 200, '自動更新を止めた');
+  eq(await renewNow(), JSON.stringify(['hp', false]), '止めても、今の期間は使える');
+  eq((await submit(buyer, hpTx(now + 20))).status, 200, '取引だけが届く（購入の復元）');
+  eq(await renewNow(), JSON.stringify(['hp', false]), '更新の情報が無いときは、控えの印を残す');
+  eq((await submit(buyer, hpTx(now + 30), h, hpRenew(1, now + 30))).status, 200, '自動更新を戻した');
+  eq(await renewNow(), JSON.stringify(['hp', true]), '戻した');
   // 会社の取り違え：ほかの会社の画面から、この会社の取引を送っても受けない
   eq((await submit(P.admin, jws(tx({ productId: 'jp.laruvisona.laru.hp.hp.monthly', transactionId: hpOrig, originalTransactionId: hpOrig, appAccountToken: acct })), { 'x-laru-cid': CO })).status, 409, '会社の取り違え');
 

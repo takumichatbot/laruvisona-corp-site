@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createServiceClient } from '@/lib/supabase/server';
+import { resendWebhookSecret } from '@/lib/mail-setup';
 
 const EVENT_MAP: Record<string, string> = {
   'email.opened': 'opened',
@@ -70,7 +71,8 @@ async function recordContactDelivery(
 }
 
 export async function POST(req: Request) {
-  const webhookSecret = process.env.RESEND_WEBHOOK_SECRET;
+  // 署名の鍵：環境変数か、無ければ Resend の API で、この受け口の設定から読む（lib/mail-setup.ts）
+  const webhookSecret = await resendWebhookSecret();
   if (!webhookSecret) return NextResponse.json({ error: 'Webhook is not configured' }, { status: 503 });
   if (Number(req.headers.get('content-length')) > 100_000) return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
   const payload = await req.text();
