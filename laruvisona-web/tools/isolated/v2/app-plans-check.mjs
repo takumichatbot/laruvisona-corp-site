@@ -76,6 +76,15 @@ await step('自動更新を止める・戻す', async () => {
   ok('アカウントの画面からも戻せる', (await text('contract-hp')).includes(`次の更新日 ${day()}`), await text('contract-hp'));
   await p.evaluate(() => { window.__laruStore.manage = null; });
 });
+await step('端末の「設定」で止めた（アプリの外での変化）', async () => {
+  await click('open-plans');
+  await p.evaluate(() => { const s = window.__laruStore; s.subs[0].willAutoRenew = false; s.on.renewal(s.tx(s.subs[0])); });
+  await p.waitForFunction(() => /で終わります/.test(document.querySelector('[data-testid="plan-renew-hp-bot"]')?.textContent || ''));
+  ok('開いている画面が、自分で変わる', (await text('plan-renew-hp-bot')).startsWith(`${day()}で終わります`), await text('plan-renew-hp-bot'));
+  await p.evaluate(() => { const s = window.__laruStore; s.subs[0].willAutoRenew = true; s.on.renewal(s.tx(s.subs[0])); });
+  await p.waitForFunction(() => /次の更新日/.test(document.querySelector('[data-testid="plan-renew-hp-bot"]')?.textContent || '')); await settle(); await click('nav-back');
+  ok('戻したことも伝わる', (await text('contract-hp')).includes(`次の更新日 ${day()}`), await text('contract-hp'));
+});
 await step('larubot のサービス（LARUbot）：渡せなかった購入', async () => {
   await click('open-plans-bot'); let down = true;
   await ctx.route('**/api/laru/store/apple', (r) => (down ? r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }) : r.continue()));
