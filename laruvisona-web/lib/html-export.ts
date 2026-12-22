@@ -1,19 +1,21 @@
 import type { Block, Page, SEOSettings, SiteSettings } from '@/types/laruHP';
 import { autoDescription } from './auto-description';
 import { httpUrl, pickPublicBusinessInfo, publishedMetaComment } from './published-head';
-import { designCss } from '@/lib/site-design';
+import { DESIGN_PRESETS, designCss, normalizeDesign } from '@/lib/site-design';
+import { STUDIO_PALETTES } from '@/lib/studio-palettes';
 import { COMPOSITION_CSS } from '@/lib/composition-css';
 import { isDirection } from '@/lib/studio-direction';
 import { resolveColorRoles } from '@/lib/theme-roles';
 import { STYLE_DIRECTION_CSS, CALM_MOTION_CSS } from '@/lib/style-direction-css';
 import { isStarterSamplePhoto } from '@/lib/studio-image';
-import { pageSwitchJs } from '@/lib/page-switch';
+import { pageBox, pageMenu, pagePaths, pageSwitchJs } from '@/lib/page-switch';
+import { DARK, groundClass, hexRgb, inkOn, labelOn, LIGHT, readableTheme, readableTint, textOn, type ReadableTheme } from '@/lib/readable';
 import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeToken, safeCssColor } from '@/lib/safe-markup';
 
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
 // 起動時の再生成は REPUBLISH_ON_BOOT=1 を明示したときだけ。
-export const EXPORT_VERSION = 24;
+export const EXPORT_VERSION = 25;
 
 
 /**
@@ -45,7 +47,10 @@ function renderEditorialMark(value: unknown, index: number): string {
   return `<span class="lhp-editorial-mark lhp-editorial-mark-text">${escapeHtml(text)}</span>`;
 }
 
-function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string }): string {
+/** 用意した配色の「文字の色」。最初の画面にこの色が入っているのは、自分で選んだのではなく、組み方や配色を替えて残ったもの */
+const BUILT_IN_INKS = new Set([...DESIGN_PRESETS.map((p) => p.design.ink), ...STUDIO_PALETTES.map((p) => p.ink)].map((c) => c.toLowerCase()));
+
+function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme }): string {
   const d = block.data;
   const str = (key: string) => escapeHtml(String(d[key] ?? ''));
   /* 属性・style に入れる値。エスケープしてから出す。
@@ -59,6 +64,25 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   const js = (value: unknown) => jsonForScript(value);
   /* href / src。javascript: などは押した瞬間に動くので、形で弾く */
   const url = (key: string, fallback = '#') => escapeHtml(safeUrl(d[key], fallback));
+  // 選んだ色のボタンの上の、文字の色（配色に合わせる色＝CSS の変数のときは、書かずに既定の決まりに任せる。lib/readable.ts）
+  const btnInk = (color: string) => { const t = labelOn(color); return t ? `;color:${t}` : ''; };
+  /* サイト全体の配色（theme）での、実際の色。役割で持つ色（var(--lhp-d-…)）を、数値に直して比べる */
+  const theme = ctx?.theme;
+  const real = (color: string) => {
+    const m = /^var\(--lhp-d-(accent|on-accent|ink|bg|surface|line)\)$/.exec(color.trim());
+    return m && theme ? theme[m[1] === 'on-accent' ? 'onAccent' : (m[1] as 'accent' | 'ink' | 'bg' | 'surface' | 'line')] : color;
+  };
+  /* 地の色を選んだ節の印。役割の色は、配色の CSS の側で文字の色が決まる（designCss の groundCss）。濃い配色のサイトの中の明るい節は、濃い文字に戻す */
+  const ground = (color: string) => {
+    const v = color.trim();
+    if (v === 'var(--lhp-d-surface)') return theme && (theme.night || theme.deep) ? ' lhp-on-surface' : '';
+    return groundClass(v) || (theme?.night && hexRgb(v) ? ' lhp-light' : '');
+  };
+  /* 選んだ地と文字の組み合わせが読めなければ、読める色に。役割の色のまま読めるときは、役割のまま（配色を替えたら付いてくる） */
+  const inkFor = (groundColor: string, picked: string) => { const want = real(picked), best = textOn(real(groundColor) || theme?.bg || LIGHT, want); return best === want ? picked : best; };
+  /* 一覧の中の、何か書いてある行だけ（足しただけの空の行を、公開のページに出さない。2026-12-22） */
+  const filled = <T,>(key: string, keys: string[]): T[] => (Array.isArray(d[key]) ? (d[key] as unknown[]) : []).filter((x): x is T => !!x && typeof x === 'object'
+    && keys.some((k) => { const v = (x as Record<string, unknown>)[k]; return Array.isArray(v) ? v.some((y) => String(y ?? '').trim()) : v === true || !!String(v ?? '').trim(); }));
   /* style の値。区切り文字を含むものは既定値に落とす */
   const css = (key: string, fallback = '') => escapeHtml(safeCssValue(d[key], fallback));
 
@@ -160,6 +184,13 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
          保存されている組み方・写真・見本の印は変えない。描画のときだけ分ける。 */
       const safeStage = !!ctx?.styleDirection && isDirection(d.compositionStyle) && layout !== 'split'
         && (!raw('bgImage') || isStarterSamplePhoto(d));
+      /* 写真の上に文字を置く組み方（2026-12-22）：どんな写真でも読めるように、文字の下に膜をかぶせる。
+         文字の色が決まっていない・サイト全体の文字の色のまま（左右に分ける組み方で作り、あとで
+         「中央に文字」へ替えたとき）は、白にする。自分で暗い色を選んでいれば、その色のまま、膜を明るくする。 */
+      const over = layout !== 'split' && !!raw('bgImage') && !safeStage;
+      const picked = raw('textColor').trim();
+      const heroInk = over && (!picked || picked === 'var(--lhp-d-ink)' || picked.toLowerCase() === ctx?.theme?.ink.toLowerCase() || BUILT_IN_INKS.has(picked.toLowerCase())) ? LIGHT : picked;
+      const overClass = !over ? '' : ` lhp-hero-over${inkOn(heroInk) === LIGHT ? ' lhp-hero-over-pale' : ''}${/\/studio\/placeholders\//.test(raw('bgImage')) ? ' lhp-hero-over-sample' : ''}`;
       const imgCol = (layout === 'split' && raw('bgImage'))
         ? `<div class="lhp-hero-split-img">${heroPicture}${videoBox}</div>`
         : layout === 'split'
@@ -171,7 +202,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       // 写真の見せ場を、ブロックごとのCSS変数で渡す（PCとスマホで別）
       const posVars = (heroPos ? `--lhp-hero-pos:${heroPos};` : '') + (heroPosSp ? `--lhp-hero-pos-sp:${heroPosSp};` : '');
       return `
-<section data-lhp-anim class="lhp-hero lhp-hero-${layout}${d.heroLayout && layout !== 'split' ? ' lhp-hero-crafted' : ''}${safeStage ? ' lhp-hero-separated' : ''}"${abAttr} style="${posVars}${bgStyle};color:${raw('textColor')}">
+<section data-lhp-anim class="lhp-hero lhp-hero-${layout}${d.heroLayout && layout !== 'split' ? ' lhp-hero-crafted' : ''}${safeStage ? ' lhp-hero-separated' : ''}${overClass}${!raw('bgImage') && layout !== 'split' && inkOn(real(raw('bgColor'))) === DARK ? ' lhp-pale' : ''}"${abAttr} style="${posVars}${bgStyle};color:${over || safeStage ? heroInk : inkFor(raw('bgColor'), raw('textColor'))}">
   <div class="lhp-hero-inner" style="${heroInnerStyle}">
     <div class="lhp-hero-content">
       <h1>${headingHtml}</h1>
@@ -187,9 +218,10 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'heading': {
+      if (!rawValue('text').trim() && !rawValue('subtext').trim()) return '';
       const hFsMap: Record<string, string> = { sm: '0.875rem', base: '1rem', xl: '1.25rem', '2xl': '1.5rem', '3xl': '1.875rem', '4xl': '2.25rem' };
       const hFwMap: Record<string, string> = { normal: '400', semibold: '600', bold: '700', extrabold: '800', black: '900' };
-      const hStyle = `color:${raw('color') || '#111827'};font-size:${hFsMap[raw('fontSize')] || '1.875rem'};font-weight:${hFwMap[raw('fontWeight')] || '700'}`;
+      const hStyle = `color:${raw('color') ? inkFor('', raw('color')) : 'var(--lhp-text,#111827)'};font-size:${hFsMap[raw('fontSize')] || '1.875rem'};font-weight:${hFwMap[raw('fontWeight')] || '700'}`;
       return `
 <section data-lhp-anim class="lhp-section" style="text-align:${raw('align') || 'left'}">
   <h2 style="${hStyle}">${str('text')}</h2>
@@ -198,8 +230,9 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'paragraph': {
+      if (!rawValue('text').trim()) return '';
       const pFsMap: Record<string, string> = { sm: '0.875rem', base: '1rem', lg: '1.125rem', xl: '1.25rem' };
-      const pStyle = `color:${raw('color') || '#374151'};font-size:${pFsMap[raw('fontSize')] || '1rem'}`;
+      const pStyle = `color:${raw('color') ? inkFor('', raw('color')) : 'var(--lhp-text,#374151)'};font-size:${pFsMap[raw('fontSize')] || '1rem'}`;
       return `
 <section data-lhp-anim class="lhp-section lhp-text-block" style="text-align:${raw('align') || 'left'}">
   <p style="${pStyle}">${str('text')}</p>
@@ -213,22 +246,27 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   ${d['caption'] ? `<p class="lhp-img-caption">${str('caption')}</p>` : ''}
 </section>` : '';
 
-    case 'two-col':
+    case 'two-col': {
+      const cols = [1, 2].filter(n => rawValue(`col${n}Title`).trim() || rawValue(`col${n}Text`).trim());
+      if (!cols.length) return '';
       return `
 <section data-lhp-anim class="lhp-section">
-  <div class="lhp-two-col">
-    <div class="lhp-col"><h3>${str('col1Title')}</h3><p>${str('col1Text')}</p></div>
-    <div class="lhp-col"><h3>${str('col2Title')}</h3><p>${str('col2Text')}</p></div>
+  <div class="lhp-two-col"${cols.length < 2 ? ' style="grid-template-columns:1fr"' : ''}>
+    ${cols.map(n => `<div class="lhp-col"><h3>${str(`col${n}Title`)}</h3><p>${str(`col${n}Text`)}</p></div>`).join('\n    ')}
   </div>
 </section>`;
+    }
 
-    case 'three-col':
+    case 'three-col': {
+      const cols = [1, 2, 3].filter(n => rawValue(`col${n}Title`).trim() || rawValue(`col${n}Text`).trim());
+      if (!cols.length) return '';
       return `
 <section data-lhp-anim class="lhp-section">
-  <div class="lhp-three-col">
-    ${[1,2,3].map(n => `<div class="lhp-col lhp-col-card"><div class="lhp-col-icon">${renderEditorialMark(d[`col${n}Icon`], n)}</div><h3>${str(`col${n}Title`)}</h3><p>${str(`col${n}Text`)}</p></div>`).join('')}
+  <div class="${cols.length === 2 ? 'lhp-two-col' : 'lhp-three-col'}"${cols.length === 1 ? ' style="grid-template-columns:1fr"' : ''}>
+    ${cols.map(n => `<div class="lhp-col lhp-col-card"><div class="lhp-col-icon">${renderEditorialMark(d[`col${n}Icon`], n)}</div><h3>${str(`col${n}Title`)}</h3><p>${str(`col${n}Text`)}</p></div>`).join('')}
   </div>
 </section>`;
+    }
 
     case 'divider': {
       const label = raw('label');
@@ -238,15 +276,17 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'cta':
+      if (!raw('heading').trim() && !raw('subtext').trim() && !raw('buttonText').trim()) return '';   // まだ何も入れていない
       return `
-<section data-lhp-anim class="lhp-cta" style="background-color:${raw('bgColor')};color:${raw('textColor')}">
+<section data-lhp-anim class="lhp-cta${inkOn(real(raw('bgColor'))) === DARK ? ' lhp-pale' : ''}" style="background-color:${raw('bgColor')};color:${inkFor(raw('bgColor'), raw('textColor'))}">
   <h2>${str('heading')}</h2>
   <p>${str('subtext')}</p>
   <a href="${url('buttonLink')}" class="lhp-btn-cta">${str('buttonText')}</a>
 </section>`;
 
     case 'services': {
-      const items = (d['items'] as Array<{icon:string;title:string;description:string;price:string}>) ?? [];
+      const items = filled<{icon:string;title:string;description:string;price:string}>('items', ['title', 'description', 'price']);
+      if (!items.length) return '';
       const cols = d['columns'] === '2' ? 2 : 3;
       return `
 <section data-lhp-anim class="lhp-section">
@@ -265,23 +305,26 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'testimonials': {
-      const items = (d['items'] as Array<{name:string;age:string;rating:number;text:string}>) ?? [];
+      const items = filled<{name:string;age:string;rating:number;text:string}>('items', ['text', 'name']);
+      if (!items.length) return '';
+      const stars = (n: unknown) => Math.min(5, Math.max(0, Math.round(Number(n) || 0)));
       return `
 <section data-lhp-anim class="lhp-section lhp-testimonials-bg">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <div class="lhp-grid lhp-grid-3">
     ${items.map(t => `
     <div class="lhp-testimonial">
-      <div class="lhp-stars">${'★'.repeat(t.rating)}</div>
+      ${stars(t.rating) ? `<div class="lhp-stars" role="img" aria-label="5 段階中 ${stars(t.rating)}">${'★'.repeat(stars(t.rating))}</div>` : ''}
       <p>${escapeHtml(t.text)}</p>
-      <div class="lhp-testimonial-name">${escapeHtml(t.name)} <span>(${escapeHtml(t.age)})</span></div>
+      ${t.name || t.age ? `<div class="lhp-testimonial-name">${escapeHtml(t.name)}${t.age ? ` <span>(${escapeHtml(t.age)})</span>` : ''}</div>` : ''}
     </div>`).join('')}
   </div>
 </section>`;
     }
 
     case 'faq': {
-      const items = (d['items'] as Array<{q:string;a:string}>) ?? [];
+      const items = filled<{q:string;a:string}>('items', ['q', 'a']);
+      if (!items.length) return '';
       return `
 <section data-lhp-anim class="lhp-section">
   <h2 class="lhp-section-title">${str('heading')}</h2>
@@ -316,34 +359,37 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'tabs': {
-      const items = (d['items'] as Array<{ label: string; body: string }>) ?? [];
+      const items = filled<{ label: string; body: string }>('items', ['label', 'body']);
+      if (!items.length) return '';
       const heading = str('heading');
       return `
 <section data-lhp-anim class="lhp-section">
   ${heading ? `<h2 class="lhp-section-title">${heading}</h2>` : ''}
   <div class="lhp-tabs" style="max-width:720px;margin:0 auto">
-    <div role="tablist" style="display:flex;gap:8px;border-bottom:1px solid #e5e7eb;flex-wrap:wrap">
-      ${items.map((it, i) => `<button type="button" data-tab-btn
-        onclick="var w=this.closest('.lhp-tabs');w.querySelectorAll('[data-tab-btn]').forEach(function(b,j){b.style.borderBottomColor=j===${i}?'var(--lhp-accent,#2563eb)':'transparent';b.style.color=j===${i}?'var(--lhp-accent,#2563eb)':'#6b7280'});w.querySelectorAll('[data-tab-panel]').forEach(function(p,j){p.style.display=j===${i}?'block':'none'})"
-        style="padding:10px 16px;font-weight:bold;font-size:14px;border:none;background:none;cursor:pointer;border-bottom:2px solid ${i === 0 ? 'var(--lhp-accent,#2563eb)' : 'transparent'};color:${i === 0 ? 'var(--lhp-accent,#2563eb)' : '#6b7280'}">${escapeHtml(it.label)}</button>`).join('')}
+    <div role="tablist" style="display:flex;gap:8px;border-bottom:1px solid var(--lhp-rule,#e5e7eb);flex-wrap:wrap">
+      ${items.map((it, i) => `<button type="button" role="tab" aria-selected="${i === 0}" data-tab-btn
+        onclick="var w=this.closest('.lhp-tabs');w.querySelectorAll('[data-tab-btn]').forEach(function(b,j){b.setAttribute('aria-selected',j===${i});b.style.borderBottomColor=j===${i}?'var(--lhp-accent,#2563eb)':'transparent';b.style.color=j===${i}?'var(--lhp-accent-ink,#2563eb)':'var(--lhp-mute,#6b7280)'});w.querySelectorAll('[data-tab-panel]').forEach(function(p,j){p.style.display=j===${i}?'block':'none'})"
+        style="padding:10px 16px;font-weight:bold;font-size:14px;border:none;background:none;cursor:pointer;border-bottom:2px solid ${i === 0 ? 'var(--lhp-accent,#2563eb)' : 'transparent'};color:${i === 0 ? 'var(--lhp-accent-ink,#2563eb)' : 'var(--lhp-mute,#6b7280)'}">${escapeHtml(it.label)}</button>`).join('')}
     </div>
-    ${items.map((it, i) => `<div data-tab-panel style="display:${i === 0 ? 'block' : 'none'};padding:20px 4px;white-space:pre-wrap;color:#374151;line-height:1.7">${escapeHtml(it.body)}</div>`).join('')}
+    ${items.map((it, i) => `<div role="tabpanel" data-tab-panel style="display:${i === 0 ? 'block' : 'none'};padding:20px 4px;white-space:pre-wrap;color:var(--lhp-text,#374151);line-height:1.7">${escapeHtml(it.body)}</div>`).join('')}
   </div>
 </section>`;
     }
 
     case 'team': {
-      const items = (d['items'] as Array<{ photo: string; name: string; role: string; bio: string }>) ?? [];
+      const items = filled<{ photo: string; name: string; role: string; bio: string }>('items', ['name', 'role', 'bio', 'photo']);
+      if (!items.length) return '';
       return `
 <section data-lhp-anim class="lhp-section">
   <h2 class="lhp-section-title">${str('heading')}</h2>
   <div class="lhp-team-grid">
     ${items.map(m => `
     <div class="lhp-team-member">
-      <div class="lhp-team-photo">${m.photo ? `<img src="${escapeHtml(m.photo)}" alt="${escapeHtml(m.name)}" />` : ''}</div>
-      <p class="lhp-team-name">${escapeHtml(m.name)}</p>
-      <p class="lhp-team-role">${escapeHtml(m.role)}</p>
-      <p class="lhp-team-bio">${escapeHtml(m.bio)}</p>
+      ${m.photo ? `<div class="lhp-team-photo"><img src="${escapeHtml(m.photo)}" alt="${escapeHtml(m.name)}" /></div>`
+        : m.name ? `<div class="lhp-team-photo lhp-team-initial" aria-hidden="true">${escapeHtml(Array.from(String(m.name).trim())[0] ?? '')}</div>` : ''}
+      ${m.name ? `<p class="lhp-team-name">${escapeHtml(m.name)}</p>` : ''}
+      ${m.role ? `<p class="lhp-team-role">${escapeHtml(m.role)}</p>` : ''}
+      ${m.bio ? `<p class="lhp-team-bio">${escapeHtml(m.bio)}</p>` : ''}
     </div>`).join('')}
   </div>
 </section>`;
@@ -375,7 +421,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     case 'shop-grid': {
       const bid = block.id;
       return `
-<section data-lhp-anim class="lhp-section lhp-wide" id="lhp-shop-${bid}"${d['bgColor'] ? ` style="background:${css('bgColor')}"` : ''}>
+<section data-lhp-anim class="lhp-section lhp-wide${ground(raw('bgColor'))}" id="lhp-shop-${bid}"${d['bgColor'] ? ` style="background:${css('bgColor')}"` : ''}>
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   ${raw('subtext') ? `<p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>` : ''}
   <div id="lhp-shop-list-${bid}" style="max-width:960px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px">
@@ -412,10 +458,10 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     root.innerHTML=products.map(function(p){
       var hv=p.variants&&p.variants.length, vid=hv?chosen[p.id]:null, v=variant(p,vid);
       var pr=price(p,v), st=stock(p,v), inc=cart[keyOf(p.id,vid)]||0, sold=st<=0;
-      var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+p.id+'|'+o.id+'" '+(os?'disabled':'')+' style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid var(--lhp-d-accent,#0369a1)':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'color-mix(in srgb,var(--lhp-d-accent,#0369a1) 8%,#fff)':'#fff')+';color:'+(os?'#cbd5e1':sel?'var(--lhp-d-accent,#0369a1)':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
+      var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+p.id+'|'+o.id+'" '+(os?'disabled':'')+' style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid var(--lhp-d-accent,#0369a1)':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'color-mix(in srgb,var(--lhp-d-accent,#0369a1) 8%,#fff)':'#fff')+';color:'+(os?'#cbd5e1':sel?'var(--lhp-accent-ink,#0369a1)':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
       var img=(p.images&&p.images[0])?'<img src="'+esc(p.images[0])+'" alt="" style="width:100%;height:100%;object-fit:cover"/>':'<svg role="img" aria-label="商品画像" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#94a3b8" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>';
-      var ctrl=sold?'<button disabled style="width:100%;background:#e2e8f0;color:#94a3b8;border:none;border-radius:var(--lhp-btn-r);padding:12px;font-weight:700">売り切れ</button>':inc>0?'<div style="display:flex;align-items:center;justify-content:center;gap:14px"><button data-m="'+p.id+'" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:22px;text-align:center">'+inc+'</span><button data-p="'+p.id+'" style="'+QB+'">＋</button></div>':'<button data-add="'+p.id+'" style="width:100%;background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:12px;font-weight:700;cursor:pointer">カートに追加</button>';
-      return '<div style="background:#fff;border:1px solid var(--lhp-d-line,#e2e8f0);border-radius:var(--lhp-r);overflow:hidden;display:flex;flex-direction:column"><div style="height:150px;background:var(--lhp-d-surface,#f1f5f9);display:flex;align-items:center;justify-content:center;font-size:44px;overflow:hidden">'+img+'</div><div style="padding:16px;flex:1;display:flex;flex-direction:column">'+(p.category&&p.category!=='その他'?'<span style="font-size:11px;background:var(--lhp-d-surface,#f1f5f9);color:var(--lhp-d-ink,#0f172a);padding:2px 9px;border-radius:100px;font-weight:700;align-self:flex-start;margin-bottom:8px">'+esc(p.category)+'</span>':'')+'<h3 style="font-size:15px;font-weight:700;color:var(--lhp-d-ink,#0f172a);margin:0 0 6px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:12px;color:#475569;margin:0 0 12px;flex:1">'+esc(p.description)+'</p>':'<div style="flex:1"></div>')+vhtml+'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a)">'+yen(pr)+'</span>'+(st!==Infinity&&!sold?'<span style="font-size:12px;color:'+(st<=5?'#dc2626':'#64748b')+';font-weight:600">残り'+st+'件</span>':'')+'</div>'+ctrl+'</div></div>';
+      var ctrl=sold?'<button disabled style="width:100%;background:#e2e8f0;color:#475569;border:none;border-radius:var(--lhp-btn-r);padding:12px;font-weight:700">売り切れ</button>':inc>0?'<div style="display:flex;align-items:center;justify-content:center;gap:14px"><button data-m="'+p.id+'" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:22px;text-align:center">'+inc+'</span><button data-p="'+p.id+'" style="'+QB+'">＋</button></div>':'<button data-add="'+p.id+'" style="width:100%;background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:12px;font-weight:700;cursor:pointer">カートに追加</button>';
+      return '<div class="lhp-shop-card" style="border:1px solid var(--lhp-d-line,#e2e8f0);border-radius:var(--lhp-r);overflow:hidden;display:flex;flex-direction:column"><div style="height:150px;background:var(--lhp-d-surface,#f1f5f9);display:flex;align-items:center;justify-content:center;font-size:44px;overflow:hidden">'+img+'</div><div style="padding:16px;flex:1;display:flex;flex-direction:column">'+(p.category&&p.category!=='その他'?'<span style="font-size:11px;background:var(--lhp-d-surface,#f1f5f9);color:var(--lhp-d-ink,#0f172a);padding:2px 9px;border-radius:100px;font-weight:700;align-self:flex-start;margin-bottom:8px">'+esc(p.category)+'</span>':'')+'<h3 style="font-size:15px;font-weight:700;color:var(--lhp-d-ink,#0f172a);margin:0 0 6px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:12px;color:#475569;margin:0 0 12px;flex:1">'+esc(p.description)+'</p>':'<div style="flex:1"></div>')+vhtml+'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a)">'+yen(pr)+'</span>'+(st!==Infinity&&!sold?'<span style="font-size:12px;color:'+(st<=5?'#dc2626':'#64748b')+';font-weight:600">残り'+st+'件</span>':'')+'</div>'+ctrl+'</div></div>';
     }).join('');
     root.querySelectorAll('[data-v]').forEach(function(b){b.onclick=function(){var a=b.getAttribute('data-v').split('|');chosen[a[0]]=a[1];render();};});
     root.querySelectorAll('[data-add]').forEach(function(b){b.onclick=function(){addP(b.getAttribute('data-add'),1);};});
@@ -428,7 +474,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   function renderBar(){
     var it=items(),bar=document.getElementById('lhp-shopbar-${bid}');
     var tq=it.reduce(function(s,x){return s+x.q},0),tp=it.reduce(function(s,x){return s+x.unit*x.q},0);
-    if(!bar){bar=document.createElement('div');bar.id='lhp-shopbar-${bid}';bar.style.cssText='position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #e2e8f0;box-shadow:0 -2px 12px rgba(0,0,0,.08);padding:12px 24px;z-index:60;display:none';document.body.appendChild(bar);}
+    if(!bar){bar=document.createElement('div');bar.id='lhp-shopbar-${bid}';bar.className='lhp-shop-card';bar.style.cssText='position:fixed;left:0;right:0;bottom:0;border-top:1px solid #e2e8f0;box-shadow:0 -2px 12px rgba(0,0,0,.08);padding:12px 24px;z-index:60;display:none';document.body.appendChild(bar);}
     if(tq<=0){bar.style.display='none';return;}
     bar.style.display='block';
     bar.innerHTML='<div style="max-width:960px;margin:0 auto;display:flex;align-items:center;gap:16px;flex-wrap:wrap"><span style="font-weight:700;color:var(--lhp-d-ink,#0f172a)">カート '+tq+'点</span><span style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin-left:auto">'+yen(tp)+'</span>'+(PAYOFF?'<span style="font-size:13px;color:#b45309">ただいまオンラインでのお支払いを停止しています。ご注文はお問い合わせください。</span>':'<button id="lhp-co-${bid}" style="background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:12px 28px;font-weight:700;cursor:pointer">レジに進む</button>')+'</div>';
@@ -451,8 +497,8 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       */
       if (!pid) return '';
       return `
-<section data-lhp-anim class="lhp-section" id="lhp-item-${bid}" style="background:${raw('bgColor') || '#fff'}">
-  <div id="lhp-item-box-${bid}" style="max-width:480px;margin:0 auto"><p style="text-align:center;color:#94a3b8">読み込み中...</p></div>
+<section data-lhp-anim class="lhp-section${ground(raw('bgColor'))}" id="lhp-item-${bid}"${raw('bgColor') ? ` style="background:${raw('bgColor')}"` : ''}>
+  <div id="lhp-item-box-${bid}" style="max-width:480px;margin:0 auto"><p style="text-align:center;color:var(--lhp-mute,#64748b)">読み込み中...</p></div>
 </section>
 <script>
 (function(){
@@ -469,15 +515,15 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   fetch('/api/hp/shop/products?siteId='+encodeURIComponent(sid)).then(function(r){return r.json()}).then(function(d){
     if(typeof d.payments==='boolean')PAYOFF=!d.payments;
     var list=d.products||[];for(var i=0;i<list.length;i++)if(list[i].id===PID)p=list[i];
-    if(!p){box.innerHTML='<p style="text-align:center;color:#94a3b8">商品が見つかりません</p>';return;}
+    if(!p){box.innerHTML='<p style="text-align:center;color:var(--lhp-mute,#64748b)">商品が見つかりません</p>';return;}
     if(p.variants&&p.variants.length)vid=p.variants[0].id;
     render();
-  }).catch(function(){box.innerHTML='<p style="text-align:center;color:#94a3b8">読み込めませんでした</p>';});
+  }).catch(function(){box.innerHTML='<p style="text-align:center;color:var(--lhp-mute,#64748b)">読み込めませんでした</p>';});
   function render(){
     var v=variant(),pr=price(),st=stock(),sold=st<=0,hv=p.variants&&p.variants.length;
-    var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+o.id+'" '+(os?'disabled':'')+' style="font-size:13px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid var(--lhp-d-accent,#0369a1)':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'color-mix(in srgb,var(--lhp-d-accent,#0369a1) 8%,#fff)':'#fff')+';color:'+(os?'#cbd5e1':sel?'var(--lhp-d-accent,#0369a1)':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
+    var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+o.id+'" '+(os?'disabled':'')+' style="font-size:13px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid var(--lhp-d-accent,#0369a1)':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'color-mix(in srgb,var(--lhp-d-accent,#0369a1) 8%,#fff)':'#fff')+';color:'+(os?'#cbd5e1':sel?'var(--lhp-accent-ink,#0369a1)':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
     var img=(p.images&&p.images[0])?'<img src="'+esc(p.images[0])+'" alt="" style="width:100%;height:100%;object-fit:cover"/>':'<svg role="img" aria-label="商品画像" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#94a3b8" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>';
-    box.innerHTML='<div style="border:1px solid var(--lhp-d-line,#e2e8f0);border-radius:var(--lhp-r);overflow:hidden;background:#fff"><div style="height:200px;background:var(--lhp-d-surface,#f1f5f9);display:flex;align-items:center;justify-content:center;font-size:56px;overflow:hidden">'+img+'</div><div style="padding:24px"><h3 style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin:0 0 8px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:14px;color:#475569;margin:0 0 16px;line-height:1.6">'+esc(p.description)+'</p>':'')+vhtml+'<div style="font-size:28px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin-bottom:8px">'+yen(pr)+'</div>'+(st!==Infinity&&!sold?'<p style="font-size:13px;color:'+(st<=5?'#dc2626':'#64748b')+';margin:0 0 16px">残り'+st+'件</p>':'<div style="height:8px"></div>')+(sold?'<button disabled style="width:100%;background:#e2e8f0;color:#94a3b8;border:none;border-radius:var(--lhp-btn-r);padding:14px;font-weight:700">売り切れ</button>':PAYOFF?'<p style="margin:0;padding:12px;border-radius:12px;background:#fffbeb;color:#b45309;font-size:13px;text-align:center">ただいまオンラインでのお支払いを停止しています。ご注文はお問い合わせください。</p>':'<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><button id="qm-${bid}" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:24px;text-align:center">'+qty+'</span><button id="qp-${bid}" style="'+QB+'">＋</button></div><button id="buy-${bid}" style="width:100%;background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:14px;font-weight:700;cursor:pointer">'+esc(BUY)+'</button>')+'</div></div>';
+    box.innerHTML='<div class="lhp-shop-card" style="border:1px solid var(--lhp-d-line,#e2e8f0);border-radius:var(--lhp-r);overflow:hidden"><div style="height:200px;background:var(--lhp-d-surface,#f1f5f9);display:flex;align-items:center;justify-content:center;font-size:56px;overflow:hidden">'+img+'</div><div style="padding:24px"><h3 style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin:0 0 8px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:14px;color:#475569;margin:0 0 16px;line-height:1.6">'+esc(p.description)+'</p>':'')+vhtml+'<div style="font-size:28px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin-bottom:8px">'+yen(pr)+'</div>'+(st!==Infinity&&!sold?'<p style="font-size:13px;color:'+(st<=5?'#dc2626':'#64748b')+';margin:0 0 16px">残り'+st+'件</p>':'<div style="height:8px"></div>')+(sold?'<button disabled style="width:100%;background:#e2e8f0;color:#475569;border:none;border-radius:var(--lhp-btn-r);padding:14px;font-weight:700">売り切れ</button>':PAYOFF?'<p style="margin:0;padding:12px;border-radius:12px;background:#fffbeb;color:#b45309;font-size:13px;text-align:center">ただいまオンラインでのお支払いを停止しています。ご注文はお問い合わせください。</p>':'<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><button id="qm-${bid}" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:24px;text-align:center">'+qty+'</span><button id="qp-${bid}" style="'+QB+'">＋</button></div><button id="buy-${bid}" style="width:100%;background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:14px;font-weight:700;cursor:pointer">'+esc(BUY)+'</button>')+'</div></div>';
     box.querySelectorAll('[data-v]').forEach(function(b){b.onclick=function(){vid=b.getAttribute('data-v');qty=1;render();};});
     var qm=document.getElementById('qm-${bid}'),qp=document.getElementById('qp-${bid}'),buy=document.getElementById('buy-${bid}');
     if(qm)qm.onclick=function(){if(qty>1){qty--;render();}};
@@ -494,7 +540,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       const priceId = raw('priceId');
       const button = css('buttonColor', 'var(--lhp-d-accent,#0369a1)');
       return `
-<section data-lhp-anim class="lhp-section lhp-wide lhp-mg" id="lhp-mg-${bid}" style="background:${css('bgColor') || 'var(--lhp-d-surface,#f8fafc)'};--lhp-mg:${button}">
+<section data-lhp-anim class="lhp-section lhp-wide lhp-mg${ground(raw('bgColor'))}" id="lhp-mg-${bid}" style="background:${css('bgColor') || 'var(--lhp-d-surface,#f8fafc)'};--lhp-mg:${button};--lhp-mg-ink:${labelOn(raw('buttonColor')) ?? 'var(--lhp-d-on-accent,#fff)'}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <div class="lhp-mg-box">
     <!-- 本文（会員のみJSが取得して差し込む。ソースには出力しない） -->
@@ -616,7 +662,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
 
       if (d['multiStep']) {
         return `
-<section data-lhp-anim class="lhp-contact" id="contact" style="background-color:${raw('bgColor')}">
+<section data-lhp-anim class="lhp-contact${ground(raw('bgColor'))}" id="contact" style="background-color:${raw('bgColor')}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>
   <div class="lhp-mform" id="lhp-mform">
@@ -634,7 +680,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
           <input type="text" id="lhp-mf-name" placeholder="お名前 *" aria-label="お名前" required />
           <input type="email" id="lhp-mf-email" placeholder="メールアドレス *" aria-label="メールアドレス" required />
         </div>
-        <button type="button" onclick="lhpMNext(1)" style="background:${btnColor}" class="lhp-mform-btn">次へ →</button>
+        <button type="button" onclick="lhpMNext(1)" style="background:${btnColor}${btnInk(btnColor)}" class="lhp-mform-btn">次へ →</button>
       </div>
     </div>
     <div id="lhp-mstep-2" class="lhp-mstep" style="display:none">
@@ -645,7 +691,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
         <textarea id="lhp-mf-message" placeholder="メッセージ *" aria-label="メッセージ" rows="4" required></textarea>
         <div class="lhp-form-row">
           <button type="button" onclick="lhpMBack(2)" class="lhp-mform-btn lhp-mform-btn-back">← 戻る</button>
-          <button type="button" onclick="lhpMNext(2)" style="background:${btnColor}" class="lhp-mform-btn">確認画面へ →</button>
+          <button type="button" onclick="lhpMNext(2)" style="background:${btnColor}${btnInk(btnColor)}" class="lhp-mform-btn">確認画面へ →</button>
         </div>
       </div>
     </div>
@@ -655,7 +701,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       <div class="lhp-form">
         <div class="lhp-form-row">
           <button type="button" onclick="lhpMBack(3)" class="lhp-mform-btn lhp-mform-btn-back">← 戻る</button>
-          <button type="button" onclick="lhpMSubmit()" id="lhp-mbtn-submit" style="background:${btnColor}" class="lhp-mform-btn">${btnText}</button>
+          <button type="button" onclick="lhpMSubmit()" id="lhp-mbtn-submit" style="background:${btnColor}${btnInk(btnColor)}" class="lhp-mform-btn">${btnText}</button>
         </div>
         <p class="lhp-form-note" id="lhp-mnote"></p>
       </div>
@@ -724,7 +770,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       }
 
       return `
-<section data-lhp-anim class="lhp-contact" id="contact" style="background-color:${raw('bgColor')}">
+<section data-lhp-anim class="lhp-contact${ground(raw('bgColor'))}" id="contact" style="background-color:${raw('bgColor')}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>
   <form class="lhp-form" id="lhp-form-contact" novalidate>
@@ -747,7 +793,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     <label class="lhp-form-label" for="lhp-ctf-message">お問い合わせ内容<span class="lhp-req">必須</span></label>
     <textarea id="lhp-ctf-message" name="message" data-ct="message" placeholder="ご相談の内容をお書きください" rows="5" required aria-required="true"></textarea>
     <input type="text" name="_hp" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" aria-hidden="true" />
-    <button type="submit" id="lhp-btn-contact" style="background-color:${btnColor}">${btnText}</button>
+    <button type="submit" id="lhp-btn-contact" style="background-color:${btnColor}${btnInk(btnColor)}">${btnText}</button>
     <p class="lhp-form-note" id="lhp-note-contact"></p>
   </form>
 </section>
@@ -824,11 +870,12 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'hours': {
-      const schedule = (d['schedule'] as Array<{day:string;hours:string;closed:boolean}>) ?? [];
+      const schedule = filled<{day:string;hours:string;closed:boolean}>('schedule', ['hours', 'closed']);
+      if (!schedule.length && !rawValue('note').trim()) return '';
       return `
 <section data-lhp-anim class="lhp-section">
   <h2 class="lhp-section-title">${str('heading')}</h2>
-  <table class="lhp-hours">
+  ${schedule.length ? `<table class="lhp-hours">
     <tbody>
       ${schedule.map(row => `
       <tr class="${row.closed ? 'lhp-closed' : ''}">
@@ -836,7 +883,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
         <td>${row.closed ? '<span class="lhp-holiday">定休日</span>' : escapeHtml(row.hours)}</td>
       </tr>`).join('')}
     </tbody>
-  </table>
+  </table>` : ''}
   ${d['note'] ? `<p class="lhp-hours-note">${str('note')}</p>` : ''}
 </section>`;
     }
@@ -881,7 +928,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       return `
 <section data-lhp-anim class="lhp-section">
   ${d['heading'] ? `<h2 class="lhp-section-title">${str('heading')}</h2>` : ''}
-  <iframe src="${url('embedUrl', 'about:blank')}" class="lhp-map" style="height:${css('height', '400')}px" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+  <iframe src="${url('embedUrl', 'about:blank')}" class="lhp-map" style="height:${css('height', '400')}px" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade" title="${str('heading') || '地図'}"></iframe>
 </section>`;
 
     case 'countdown': {
@@ -927,7 +974,8 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
 
     case 'price-table': {
       type PricePlan = { name:string; price:string; period:string; description:string; features:string[]; highlighted:boolean; buttonText:string; buttonLink:string };
-      const plans = (d['plans'] as PricePlan[]) ?? [];
+      const plans = filled<PricePlan>('plans', ['name', 'price', 'description', 'features']);
+      if (!plans.length) return '';
       return `
 <section data-lhp-anim class="lhp-section">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
@@ -938,9 +986,9 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       ${p.highlighted ? '<div class="lhp-price-badge">おすすめ</div>' : ''}
       <div class="lhp-price-name">${escapeHtml(p.name)}</div>
       <div class="lhp-price-amount">${escapeHtml(p.price)}<span class="lhp-price-period">${escapeHtml(p.period)}</span></div>
-      <div class="lhp-price-desc">${escapeHtml(p.description)}</div>
+      ${p.description ? `<div class="lhp-price-desc">${escapeHtml(p.description)}</div>` : ''}
       <ul class="lhp-price-features">
-        ${(p.features||[]).map(f => `<li>✓ ${escapeHtml(f)}</li>`).join('')}
+        ${(p.features||[]).filter(f => String(f ?? '').trim()).map(f => `<li>✓ ${escapeHtml(f)}</li>`).join('')}
       </ul>
       <a href="${escapeHtml(p.buttonLink)}" class="lhp-price-btn" data-lhp-menu="${escapeHtml(p.name)}">${escapeHtml(p.buttonText)}</a>
     </div>`).join('')}
@@ -949,22 +997,23 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'booking': {
+      const sendText = str('buttonText') || 'この内容で予約を申し込む';
       if (raw('mode') === 'schedule') {
-        return `<section data-lhp-anim class="lhp-contact" id="booking" style="background-color:${raw('bgColor')}">
+        return `<section data-lhp-anim class="lhp-contact${ground(raw('bgColor'))}" id="booking" style="background-color:${raw('bgColor')}">
           <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
           <p class="lhp-section-sub" style="text-align:center">メニュー・担当者・空き時間を選んで予約できます。</p>
-          <div style="text-align:center"><a href="${escapeHtml(ctx?.bookingUrl || '#booking')}" class="lhp-sticky-cta-btn" style="display:inline-flex;min-height:48px;padding:14px 28px;border-radius:10px;background:${raw('buttonColor')};color:white;text-decoration:none">空き時間を見て予約する</a></div>
+          <div style="text-align:center"><a href="${escapeHtml(ctx?.bookingUrl || '#booking')}" class="lhp-sticky-cta-btn" style="display:inline-flex;min-height:48px;padding:14px 28px;border-radius:10px;background:${raw('buttonColor')};color:${labelOn(raw('buttonColor')) ?? 'var(--lhp-d-on-accent,#fff)'};text-decoration:none">空き時間を見て予約する</a></div>
         </section>`;
       }
       if ((raw('mode') || 'simple') === 'calendar') {
         // 同一ページに複数の予約ブロックがあっても衝突しないよう、IDはブロックごとに一意にする
         const bkid = block.id.replace(/[^a-zA-Z0-9_-]/g, '');
         return `
-<section data-lhp-anim class="lhp-contact" id="booking" style="background-color:${raw('bgColor')}">
+<section data-lhp-anim class="lhp-contact${ground(raw('bgColor'))}" id="booking" style="background-color:${raw('bgColor')}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>
   <div id="lhp-bk-${bkid}" style="max-width:560px;margin:0 auto">
-    <div id="lhp-bk-loading-${bkid}" style="text-align:center;color:#94a3b8;padding:24px">空き状況を読み込み中...</div>
+    <div id="lhp-bk-loading-${bkid}" style="text-align:center;color:var(--lhp-mute,#5b6472);padding:24px">空き状況を読み込み中...</div>
     <div id="lhp-bk-main-${bkid}" style="display:none">
       <div style="margin-bottom:16px">
         <label style="font-weight:700;font-size:.9rem;display:block;margin-bottom:8px">日付を選択</label>
@@ -983,11 +1032,11 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
         <input id="lhp-bk-email-${bkid}" type="email" placeholder="メールアドレス" required style="width:100%;margin-bottom:8px" />
         <input id="lhp-bk-hp-${bkid}" type="text" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" aria-hidden="true" />
         <p id="lhp-bk-prepay-${bkid}" style="font-size:.85rem;color:#7c3aed;margin:4px 0"></p>
-        <button id="lhp-bk-submit-${bkid}" type="button" style="background-color:${raw('buttonColor')};width:100%">${str('buttonText')}</button>
+        <button id="lhp-bk-submit-${bkid}" type="button" style="background-color:${raw('buttonColor')}${btnInk(raw('buttonColor'))};width:100%">${sendText}</button>
         <p class="lhp-form-note" id="lhp-bk-note-${bkid}"></p>
       </div>
     </div>
-    <div id="lhp-bk-empty-${bkid}" style="display:none;text-align:center;color:#94a3b8;padding:24px">現在予約可能な枠がありません</div>
+    <div id="lhp-bk-empty-${bkid}" style="display:none;text-align:center;color:var(--lhp-mute,#5b6472);padding:24px">現在予約可能な枠がありません</div>
     <div id="lhp-bk-success-${bkid}" style="display:none" class="lhp-form-success">ご予約を受け付けました。確認メールをお送りします。<br><a id="lhp-bk-gcal-${bkid}" href="#" target="_blank" rel="noopener" style="display:inline-block;margin-top:10px;font-size:.875rem;color:#1d4ed8;font-weight:700;text-decoration:underline">Googleカレンダーに追加</a></div>
   </div>
 </section>
@@ -1068,14 +1117,18 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
         }
         show('lhp-bk-main',false);show('lhp-bk-success',true);return;
       }
-      note.textContent=d.error||'予約に失敗しました';btn.disabled=false;btn.textContent='${str('buttonText')}';
-    }).catch(function(){note.textContent='予約に失敗しました';btn.disabled=false;btn.textContent='${str('buttonText')}';});
+      note.textContent=d.error||'予約に失敗しました';btn.disabled=false;btn.textContent='${sendText}';
+    }).catch(function(){note.textContent='予約に失敗しました';btn.disabled=false;btn.textContent='${sendText}';});
   });
 })();
 </script>`;
       }
+      // 選べるメニューが無いときは、空の選ぶ欄を出さない。選べる時間が無いときは、希望の時間を書いてもらう。
+      // どちらも初めは「選んでください」：前は 1 つ目が選ばれたままで、選んでいない人の予約にも「10:00」と付いていた（2026-12-22）
+      const words = (v: unknown) => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string' && !!x.trim());
+      const services = words(d['serviceTypes']), slots = words(d['timeSlots']);
       return `
-<section data-lhp-anim class="lhp-contact" id="booking" style="background-color:${raw('bgColor')}">
+<section data-lhp-anim class="lhp-contact${ground(raw('bgColor'))}" id="booking" style="background-color:${raw('bgColor')}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>
   <form class="lhp-form" id="lhp-form-booking">
@@ -1083,12 +1136,13 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
          siteId・name・email の3つを必須にしているので、画面の表示と
          input の required をそれに合わせている。 -->
     <p class="lhp-form-hint">「必須」の欄はご入力をお願いします。空き状況のご連絡は、いただいたメールアドレスへお送りします。</p>
-    <div style="margin-bottom:16px">
+    ${services.length ? `<div style="margin-bottom:16px">
       <label class="lhp-form-label" for="lhp-bkf-service">サービスを選択<span class="lhp-opt">任意</span></label>
       <select id="lhp-bkf-service" name="service" data-bk="service">
-        ${((d['serviceTypes'] as string[]) || []).map(s => `<option>${escapeHtml(s)}</option>`).join('')}
+        <option value="">選んでください</option>
+        ${services.map(s => `<option>${escapeHtml(s)}</option>`).join('')}
       </select>
-    </div>
+    </div>` : ''}
     <div class="lhp-form-row">
       <div>
         <label class="lhp-form-label" for="lhp-bkf-date">ご希望の日程<span class="lhp-opt">任意</span></label>
@@ -1096,9 +1150,10 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       </div>
       <div>
         <label class="lhp-form-label" for="lhp-bkf-time">ご希望の時間<span class="lhp-opt">任意</span></label>
-        <select id="lhp-bkf-time" name="time" data-bk="time">
-          ${((d['timeSlots'] as string[]) || []).map(t => `<option>${escapeHtml(t)}</option>`).join('')}
-        </select>
+        ${slots.length ? `<select id="lhp-bkf-time" name="time" data-bk="time">
+          <option value="">選んでください</option>
+          ${slots.map(t => `<option>${escapeHtml(t)}</option>`).join('')}
+        </select>` : `<input id="lhp-bkf-time" name="time" data-bk="time" type="text" maxlength="40" placeholder="例：14時ごろ" />`}
       </div>
     </div>
     <div class="lhp-form-row">
@@ -1116,7 +1171,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       <input id="lhp-bkf-email" name="email" data-bk="email" type="email" placeholder="example@example.com" autocomplete="email" inputmode="email" required aria-required="true" />
     </div>
     <input type="text" name="_hp" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" aria-hidden="true" />
-    <button type="submit" id="lhp-btn-booking" style="background-color:${raw('buttonColor')}">${str('buttonText')}</button>
+    <button type="submit" id="lhp-btn-booking" style="background-color:${raw('buttonColor')}${btnInk(raw('buttonColor'))}">${sendText}</button>
     <p class="lhp-form-note" id="lhp-note-booking"></p>
   </form>
 </section>
@@ -1124,7 +1179,7 @@ ${d['stickyCta'] ? `
 <!-- スマホで画面下に出しておく予約ボタン。ブロックの設定（stickyCta）で出し入れする。
      CSSだけの飾りではなく、実際に #booking へ入るリンク。 -->
 <div class="lhp-sticky-cta" role="complementary" aria-label="予約への近道">
-  <a href="#booking" class="lhp-sticky-cta-btn" style="background-color:${raw('buttonColor')}">${escapeHtml(String(d['stickyCtaText'] || d['buttonText'] || 'ご予約へ'))}</a>
+  <a href="#booking" class="lhp-sticky-cta-btn" style="background-color:${raw('buttonColor')}${btnInk(raw('buttonColor'))}">${escapeHtml(String(d['stickyCtaText'] || d['buttonText'] || 'ご予約へ'))}</a>
 </div>` : ''}
 <script>
 (function(){
@@ -1134,6 +1189,10 @@ ${d['stickyCta'] ? `
      f.name は「フォーム自身の name 属性」を返すので、入力欄は取れない
      （f.email / f.phone も同様に取れず、送信前に落ちていた）。 */
   function val(k){var el=f.querySelector('[data-bk="'+k+'"]');return el?el.value:'';}
+
+  /* 過ぎた日は選べないようにする */
+  var day=f.querySelector('[data-bk="date"]');
+  if(day){var now=new Date();day.min=now.getFullYear()+'-'+('0'+(now.getMonth()+1)).slice(-2)+'-'+('0'+now.getDate()).slice(-2);}
 
   /* 予約欄が画面に入っている間は、下の固定ボタンを隠す。
      同じ場所へ行くボタンが送信ボタンに重なると、押し間違えのもとになる。 */
@@ -1190,7 +1249,7 @@ ${d['stickyCta'] ? `
       var r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
         siteId:window.__LHPSID||'',type:'booking',abVariant:(function(){try{return sessionStorage.getItem('laru_ab_'+(window.__LHPSID||'x'))}catch(e){return null}})(),
         name:nm,email:em,phone:val('phone'),
-        message:val('service')+'\\n'+val('date')+' '+val('time')
+        message:[['メニュー',val('service')],['希望日',val('date')],['希望の時間',val('time')]].filter(function(x){return x[1];}).map(function(x){return x[0]+'：'+x[1];}).join('\\n')
       })});
       var d=await r.json();
       if(r.ok&&d.ok){f.innerHTML='<div class="lhp-form-success">予約リクエストを受け付けました。折り返しご連絡します。</div>';}
@@ -1257,11 +1316,11 @@ ${d['stickyCta'] ? `
         : `setTimeout(show,${Number(delay)*1000});`;
       return `
 <div id="lhp-popup-${popId}" style="display:none;position:fixed;inset:0;background:${raw('overlayColor')||'rgba(0,0,0,0.6)'};z-index:9990;align-items:center;justify-content:center;">
-  <div style="background:${raw('bgColor')};color:${raw('textColor')};max-width:480px;width:90%;border-radius:20px;padding:40px 32px;position:relative;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4)">
-    <button onclick="document.getElementById('lhp-popup-${popId}').style.display='none'" style="position:absolute;top:16px;right:16px;background:none;border:none;color:${raw('textColor')};font-size:1.25rem;cursor:pointer;opacity:.7">✕</button>
+  <div style="background:${raw('bgColor') || '#ffffff'};color:${inkFor(raw('bgColor') || '#ffffff', raw('textColor'))};max-width:480px;width:90%;border-radius:20px;padding:40px 32px;position:relative;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4)">
+    <button onclick="document.getElementById('lhp-popup-${popId}').style.display='none'" style="position:absolute;top:16px;right:16px;background:none;border:none;color:inherit;font-size:1.25rem;cursor:pointer;opacity:.8" aria-label="閉じる">✕</button>
     <h2 style="font-size:1.4rem;font-weight:900;margin-bottom:12px">${str('heading')}</h2>
     <p style="opacity:.85;margin-bottom:28px;line-height:1.6">${str('text')}</p>
-    <a href="${url('buttonLink')}" style="display:inline-block;background:${css('buttonColor', '#fff')};color:${css('buttonTextColor', '#111')};padding:14px 40px;border-radius:9999px;font-weight:700;text-decoration:none;font-size:1rem">${str('buttonText')}</a>
+    <a href="${url('buttonLink')}" style="display:inline-block;background:${css('buttonColor', '#fff')};color:${inkFor(css('buttonColor', '#fff'), css('buttonTextColor', '#111'))};padding:14px 40px;border-radius:9999px;font-weight:700;text-decoration:none;font-size:1rem">${str('buttonText')}</a>
   </div>
 </div>
 <script>
@@ -1279,12 +1338,12 @@ ${d['stickyCta'] ? `
       const bid = block.id.replace(/[^a-zA-Z0-9_-]/g, '') || 'nl';
       const label = str('buttonText') || '登録する';
       return `
-<section data-lhp-anim class="lhp-section lhp-wide lhp-newsletter" style="${d['bgColor'] ? `background:${css('bgColor')};` : ''}text-align:center">
+<section data-lhp-anim class="lhp-section lhp-wide lhp-newsletter${ground(raw('bgColor'))}" style="${d['bgColor'] ? `background:${css('bgColor')};` : ''}text-align:center">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   ${d['subtext'] ? `<p class="lhp-section-sub lhp-lines">${str('subtext')}</p>` : ''}
   <form class="lhp-nl-form" id="lhp-nl-${bid}">
     <input type="email" name="email" inputmode="email" autocomplete="email" aria-label="メールアドレス" placeholder="${str('placeholder') || 'メールアドレス'}" required />
-    <button type="submit"${d['buttonColor'] ? ` style="background-color:${css('buttonColor')}"` : ''}>${label}</button>
+    <button type="submit"${d['buttonColor'] ? ` style="background-color:${css('buttonColor')}${btnInk(raw('buttonColor'))}"` : ''}>${label}</button>
   </form>
   <p class="lhp-form-note" id="lhp-nl-note-${bid}" role="status">届いたメールの中のリンクから、いつでも止められます。</p>
 </section>
@@ -1314,7 +1373,7 @@ ${d['stickyCta'] ? `
       if (d['showTwitter'] !== false) buttons.push(`<a href="#" onclick="window.open('https://twitter.com/intent/tweet?url='+encodeURIComponent(${pageUrl})+'&text='+encodeURIComponent(${pageTitle}),'_blank');return false;" class="lhp-share-btn lhp-share-tw">X (Twitter)</a>`);
       if (d['showFacebook'] !== false) buttons.push(`<a href="#" onclick="window.open('https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(${pageUrl}),'_blank');return false;" class="lhp-share-btn lhp-share-fb">Facebook</a>`);
       return `
-<section data-lhp-anim class="lhp-section" style="background:${raw('bgColor') || '#ffffff'}">
+<section data-lhp-anim class="lhp-section${ground(raw('bgColor'))}"${raw('bgColor') ? ` style="background:${raw('bgColor')}"` : ''}>
   ${d['heading'] ? `<h3 class="lhp-section-title" style="margin-bottom:1.5rem">${str('heading')}</h3>` : ''}
   <div class="lhp-share-row">${buttons.join('')}</div>
 </section>`;
@@ -1327,7 +1386,7 @@ ${d['stickyCta'] ? `
   <div class="lhp-buy-card">
     ${d['label'] ? `<h3 class="lhp-buy-label">${str('label')}</h3>` : ''}
     ${d['description'] ? `<p class="lhp-buy-desc">${str('description')}</p>` : ''}
-    <button id="lhp-buy-${str('priceId')}" class="lhp-btn-primary" style="background:${raw('buttonColor') || '#1e3a8a'}" onclick="lhpBuy(this,'${str('priceId')}')">${str('buttonText') || '今すぐ購入'}</button>
+    <button id="lhp-buy-${str('priceId')}" class="lhp-btn-primary" style="background:${raw('buttonColor') || '#1e3a8a'}${btnInk(raw('buttonColor') || '#1e3a8a')}" onclick="lhpBuy(this,'${str('priceId')}')">${str('buttonText') || '今すぐ購入'}</button>
   </div>
 </section>
 <script>
@@ -1374,9 +1433,9 @@ async function lhpBuy(btn, priceId) {
       const inner = link
         ? `<a href="${link}" style="color:inherit;text-decoration:underline;font-weight:700">${str('text')}</a>`
         : `<span>${str('text')}</span>`;
-      return `<div id="lhp-anbar-${block.id}" style="background:${raw('bgColor')||'#1e40af'};color:${raw('textColor')||'#fff'};text-align:center;padding:10px 48px 10px 16px;font-size:.875rem;position:relative;z-index:100" data-lhp-anbar>
+      return `<div id="lhp-anbar-${block.id}" style="background:${raw('bgColor')||'#1e40af'};color:${inkFor(raw('bgColor') || '#1e40af', raw('textColor') || '#fff')};text-align:center;padding:10px 48px 10px 16px;font-size:.875rem;position:relative;z-index:100" data-lhp-anbar>
   ${inner}
-  ${(raw('closeable')||'true') !== 'false' ? `<button onclick="${closed}" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:inherit;font-size:1.25rem;cursor:pointer;opacity:.7;line-height:1">✕</button>` : ''}
+  ${(raw('closeable')||'true') !== 'false' ? `<button onclick="${closed}" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:inherit;font-size:1.25rem;cursor:pointer;opacity:.8;line-height:1" aria-label="閉じる">✕</button>` : ''}
 </div>
 <script>(function(){if(sessionStorage.getItem('lhp-anbar-${block.id}'))document.getElementById('lhp-anbar-${block.id}').style.display='none';})();</script>`;
     }
@@ -1434,9 +1493,20 @@ async function lhpBuy(btn, priceId) {
   }
 }
 
-function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; themeTokens?: boolean }): string {
+/**
+ * まだ入れていない見出し・説明・ボタンは、公開のページに出さない（空の見出しの線や、文字の無いボタンが残っていた）。2026-12-22
+ * 名前（id）の付いたもの＝あとから文字が入る所と、スクリプトの中には触らない
+ */
+function withoutBlanks(html: string): string {
+  return html.split(/(<script[\s\S]*?<\/script>)/).map((part) => (part.startsWith('<script') ? part : part
+    .replace(/<(h[1-4])(?![^>]*\sid=)[^>]*>\s*<\/\1>\s*/g, '')
+    .replace(/<p(?:\s+class="lhp-(?:section-sub|hero-sub)[^"]*"(?:\s+style="[^"]*")?)?>\s*<\/p>\s*/g, '')
+    .replace(/<a\s(?![^>]*\sid=)[^>]*class="lhp-(?:btn-primary|btn-cta|price-btn)"[^>]*>\s*<\/a>\s*/g, ''))).join('');
+}
+
+function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme }): string {
   // 色の役割（lib/theme-roles.ts）は、テーマの CSS 変数がある作品でだけ使う
-  const html = renderBlockInner(ctx?.themeTokens ? resolveColorRoles(block) : block, ctx);
+  const html = withoutBlanks(renderBlockInner(ctx?.theme ? resolveColorRoles(block) : block, ctx));
   if (!html) return '';
   const d = block.data;
 
@@ -1510,7 +1580,7 @@ const STYLE_EXTRAS: Record<string, string> = {
 .lhp-btn-primary:hover{animation:lhpPulse 2.8s ease-in-out infinite}
 /* subtle gradient overlay on hero */
 .lhp-hero{position:relative;overflow:hidden}
-.lhp-hero::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(0,0,0,.25) 0%,transparent 55%);pointer-events:none;z-index:0}
+.lhp-hero:not(.lhp-hero-split):not(.lhp-pale)::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(0,0,0,.25) 0%,transparent 55%);pointer-events:none;z-index:0}
 .lhp-hero-inner,.lhp-hero>*:not(.lhp-hero::before){position:relative;z-index:1}
 /* stagger sections */
 [data-lhp-anim]:nth-child(2){transition-delay:.08s}
@@ -1533,7 +1603,7 @@ const STYLE_EXTRAS: Record<string, string> = {
   bold: `
 /* bold: diagonal hero, animated gradient, 3D cards, glow CTA */
 .lhp-hero{clip-path:polygon(0 0,100% 0,100% 87%,0 100%);padding-bottom:130px!important;margin-bottom:-65px;position:relative;z-index:2;overflow:hidden}
-.lhp-hero::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,.1) 40%,rgba(255,255,255,.08) 100%);pointer-events:none;z-index:0;animation:lhpHeroShimmer 6s ease-in-out infinite}
+.lhp-hero:not(.lhp-hero-split):not(.lhp-pale)::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,.1) 40%,rgba(255,255,255,.08) 100%);pointer-events:none;z-index:0;animation:lhpHeroShimmer 6s ease-in-out infinite}
 .lhp-hero-inner{position:relative;z-index:1}
 @keyframes lhpHeroShimmer{0%,100%{opacity:1}50%{opacity:.75}}
 .lhp-card{transition:transform .3s cubic-bezier(.25,.8,.25,1),box-shadow .3s ease;transform-style:preserve-3d;will-change:transform}
@@ -1549,7 +1619,7 @@ const STYLE_EXTRAS: Record<string, string> = {
 /* 文字を写真の上に重ねるヒーローだけ、読みやすさのために暗く落とす。
    左右に分けるヒーローは写真が別の列にあり、文字は地色の上に乗るので、
    ここで暗くすると地色（明るい色を選んでいても）が灰色に濁る。 */
-.lhp-hero:not(.lhp-hero-split)::before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.3) 0%,rgba(0,0,0,.05) 100%);pointer-events:none;z-index:0}
+.lhp-hero:not(.lhp-hero-split):not(.lhp-pale)::before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.3) 0%,rgba(0,0,0,.05) 100%);pointer-events:none;z-index:0}
 .lhp-hero-inner{position:relative;z-index:1}
 .lhp-hero-inner::before{content:'';display:block;width:1px;height:48px;background:color-mix(in srgb, var(--lhp-d-ink, #fff) 45%, transparent);margin:0 auto 28px;opacity:0;transform:scaleY(0);transform-origin:top;transition:opacity .8s,transform .8s}
 .lhp-hero .lhp-visible .lhp-hero-inner::before,.lhp-hero .lhp-hero-inner::before{opacity:1;transform:scaleY(1)}
@@ -1563,7 +1633,7 @@ const STYLE_EXTRAS: Record<string, string> = {
   rounded: `
 /* rounded: bouncy cards, wave hero, CSS blobs, bouncing button */
 .lhp-hero{padding-bottom:100px!important;margin-bottom:-50px;position:relative;z-index:2;overflow:hidden}
-.lhp-hero::after{content:'';position:absolute;bottom:0;left:-2px;right:-2px;height:80px;background:#ffffff;clip-path:ellipse(52% 100% at 50% 100%)}
+.lhp-hero::after{content:'';position:absolute;bottom:0;left:-2px;right:-2px;height:80px;background:var(--lhp-d-bg,#ffffff);clip-path:ellipse(52% 100% at 50% 100%)}
 body::before{content:'';position:fixed;top:-25vh;left:-15vw;width:60vw;height:60vw;border-radius:50%;background:radial-gradient(circle,rgba(139,92,246,.07) 0%,transparent 65%);pointer-events:none;z-index:0;animation:lhpBlob 9s ease-in-out infinite;will-change:transform}
 body::after{content:'';position:fixed;bottom:-15vh;right:-15vw;width:50vw;height:50vw;border-radius:50%;background:radial-gradient(circle,rgba(236,72,153,.05) 0%,transparent 65%);pointer-events:none;z-index:0;animation:lhpBlob 11s ease-in-out infinite reverse;will-change:transform}
 @keyframes lhpBlob{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(24px,-18px) scale(1.06)}66%{transform:translate(-16px,12px) scale(.94)}}
@@ -1595,9 +1665,10 @@ img{max-width:100%;display:block}
 a{color:inherit;text-decoration:none}
 .lhp-navbar{position:sticky;top:0;z-index:100;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-bottom:1px solid #e5e7eb;box-shadow:0 1px 4px rgba(0,0,0,.06)}
 .lhp-navbar-inner{max-width:1100px;margin:0 auto;padding:0 24px;height:56px;display:flex;align-items:center;gap:24px}
-.lhp-navbar-brand{font-weight:700;font-size:.9375rem;background:none;border:none;cursor:pointer;padding:0;font-family:inherit;color:#111}
+.lhp-navbar-brand{font-weight:700;font-size:.9375rem;background:none;border:none;cursor:pointer;padding:0;font-family:inherit;color:#111;text-decoration:none}
 .lhp-nav-menu{list-style:none;display:flex;gap:4px;margin-left:auto}
-.lhp-nav-link{background:none;border:none;cursor:pointer;font-family:inherit;font-size:.875rem;padding:6px 14px;border-radius:9999px;color:#555;transition:all .2s;font-weight:500}
+.lhp-nav-link{background:none;border:none;cursor:pointer;font-family:inherit;font-size:.875rem;padding:6px 14px;border-radius:9999px;color:#555;transition:all .2s;font-weight:500;text-decoration:none}
+.lhp-nav-menu .lhp-nav-link{display:flex;align-items:center;box-sizing:border-box}
 .lhp-nav-link:hover{background:#f3f4f6;color:#111}
 .lhp-nav-active{background:#111!important;color:#fff!important}
 .lhp-nav-toggle{display:none;background:none;border:none;cursor:pointer;font-size:1.3rem;padding:4px 8px;margin-left:auto;color:#111}
@@ -1635,6 +1706,23 @@ a{color:inherit;text-decoration:none}
 .lhp-hero-crafted>.lhp-hero-inner{z-index:2}
 .lhp-hero-crafted::after{z-index:1;background:var(--lhp-d-bg,#fff);pointer-events:none}
 @media(max-width:768px){.lhp-hero-crafted{background-position:var(--lhp-hero-pos-sp,var(--lhp-hero-pos,center))!important}}
+/* 写真の上に文字：文字の下の膜（白い写真の上でも、文字との明るさの比が 4.5 以上） */
+.lhp-hero-over{background-position:var(--lhp-hero-pos,center)!important;isolation:isolate}
+@media(max-width:768px){.lhp-hero-over{background-position:var(--lhp-hero-pos-sp,var(--lhp-hero-pos,center))!important}}
+.lhp-hero-over::before{content:'';position:absolute;inset:0;height:auto;z-index:1;pointer-events:none;animation:none!important;background:radial-gradient(ellipse 78% 92% at 50% 50%,rgba(9,20,32,.66) 0%,rgba(9,20,32,.6) 55%,rgba(9,20,32,.34) 100%)!important}
+.lhp-hero-over.lhp-hero-left::before{background:linear-gradient(90deg,rgba(9,20,32,.7) 0%,rgba(9,20,32,.62) 52%,rgba(9,20,32,.2) 100%)!important}
+.lhp-hero-over.lhp-hero-over-pale::before{background:radial-gradient(ellipse 78% 92% at 50% 50%,rgba(255,255,255,.84) 0%,rgba(255,255,255,.78) 55%,rgba(255,255,255,.4) 100%)!important}
+.lhp-hero-over.lhp-hero-over-pale.lhp-hero-left::before{background:linear-gradient(90deg,rgba(255,255,255,.86) 0%,rgba(255,255,255,.8) 52%,rgba(255,255,255,.2) 100%)!important}
+.lhp-hero-over.lhp-hero-over-sample::before{background:rgba(9,20,32,.93)!important}
+.lhp-hero-over.lhp-hero-over-sample.lhp-hero-over-pale::before{background:rgba(255,255,255,.94)!important}
+@media(max-width:768px){
+  .lhp-hero-over::before,.lhp-hero-over.lhp-hero-left::before{background:linear-gradient(180deg,rgba(9,20,32,.6),rgba(9,20,32,.66))!important}
+  .lhp-hero-over.lhp-hero-over-pale::before,.lhp-hero-over.lhp-hero-over-pale.lhp-hero-left::before{background:rgba(255,255,255,.8)!important}
+}
+.lhp-hero-over>.lhp-hero-inner{z-index:2}
+.lhp-hero-over::after{z-index:1}
+.lhp-hero-over .lhp-hero-sub{opacity:1}
+.lhp-hero-over:not(.lhp-hero-over-pale):not([data-photo-fit="contain"]) :is(h1,.lhp-hero-sub){text-shadow:0 1px 16px rgba(9,20,32,.42)}
 /* 動きのあるヒーロー。写真が先、動画はあとから重なる */
 .lhp-hero-split-img{position:relative}
 .lhp-hero-media{position:absolute;inset:0;opacity:0;transition:opacity .9s ease;pointer-events:none}
@@ -1652,26 +1740,29 @@ a{color:inherit;text-decoration:none}
 /* 地の色を付ける節：色は画面の幅いっぱいに */
 .lhp-section.lhp-wide{max-width:none}
 .lhp-section-title{font-size:clamp(1.25rem,2.5vw,2rem);font-weight:var(--lhp-ttl-w);letter-spacing:var(--lhp-ttl-ls);text-transform:var(--lhp-ttl-tt);margin-bottom:12px;padding-bottom:12px;border-bottom:var(--lhp-ttl-dec,none)}
-.lhp-section-sub{color:#666;font-size:1rem;margin-bottom:40px}
-.lhp-text-block p{max-width:720px;margin:0 auto;color:#444;line-height:1.8;font-size:1rem}
+.lhp-section-sub{color:var(--lhp-mute,#666);font-size:1rem;margin-bottom:40px}
+.lhp-text-block p{max-width:720px;margin:0 auto;color:var(--lhp-text,#444);line-height:1.8;font-size:1rem}
+/* 中央にそろえた見出しの下の、1 行だけの文章は中央に（長い文章は、読み幅の中で左にそろう） */
+.lhp-section:is([style*="text-align:center"],[style*="text-align: center"])+.lhp-text-block p{width:fit-content}
 .lhp-img{width:100%;border-radius:var(--lhp-img-r);object-fit:cover}
-.lhp-img-caption{text-align:center;color:#888;font-size:.85rem;margin-top:8px}
+.lhp-img-caption{text-align:center;color:var(--lhp-mute,#6b7280);font-size:.85rem;margin-top:8px}
 .lhp-two-col,.lhp-three-col{display:grid;gap:24px}
 .lhp-two-col{grid-template-columns:repeat(2,1fr)}
 .lhp-three-col{grid-template-columns:repeat(3,1fr)}
 @media(max-width:768px){.lhp-two-col,.lhp-three-col{grid-template-columns:1fr}}
 .lhp-col{background:#f9fafb;border-radius:var(--lhp-r);padding:24px}
 .lhp-col h3{font-size:1.1rem;font-weight:700;margin-bottom:8px}
-.lhp-col p{color:#555;font-size:.9rem;white-space:pre-line}
+.lhp-col p{color:var(--lhp-mute,#555);font-size:.9rem;white-space:pre-line}
 .lhp-col-card{text-align:center}
 .lhp-col-icon{margin-bottom:18px}
 .lhp-divider{padding:16px 24px;max-width:1100px;margin:0 auto}
-.lhp-divider-label{display:flex;align-items:center;gap:16px;color:#888;font-size:.85rem}
-.lhp-divider-label::before,.lhp-divider-label::after{content:'';flex:1;height:1px;background:#e5e7eb}
+.lhp-divider-label{display:flex;align-items:center;gap:16px;color:var(--lhp-mute,#6b7280);font-size:.85rem}
+.lhp-divider-label::before,.lhp-divider-label::after{content:'';flex:1;height:1px;background:var(--lhp-rule,#e5e7eb)}
 .lhp-cta{padding:var(--lhp-cta-pd);text-align:center}
 .lhp-cta h2{font-size:clamp(1.25rem,2.5vw,2rem);font-weight:var(--lhp-ttl-w);letter-spacing:var(--lhp-ttl-ls);margin-bottom:12px}
 .lhp-cta p{opacity:.9;margin-bottom:32px;font-size:1rem}
 .lhp-btn-cta{display:inline-block;background:#fff;color:#111;padding:14px 48px;border-radius:var(--lhp-btn-r);font-weight:700;font-size:1rem}
+:where(.lhp-pale) :is(.lhp-btn-primary,.lhp-btn-cta){background:#111827;color:#fff}
 .lhp-grid{display:grid;gap:20px;margin-top:40px}
 .lhp-grid-2{grid-template-columns:repeat(2,1fr)}
 .lhp-grid-3{grid-template-columns:repeat(3,1fr)}
@@ -1679,37 +1770,39 @@ a{color:inherit;text-decoration:none}
 .lhp-card{border:var(--lhp-card-bd);border-radius:var(--lhp-r);padding:var(--lhp-card-pd);text-align:center;transition:box-shadow .2s;background:var(--lhp-card-bg,#fff)}
 .lhp-card:hover{box-shadow:var(--lhp-card-sh)}
 .lhp-card-icon{margin-bottom:18px}
-.lhp-editorial-mark{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:24px;padding:0 8px;border:1px solid color-mix(in srgb,var(--lhp-accent,#2563eb) 38%,transparent);border-radius:999px;color:var(--lhp-accent,#2563eb);font-size:.68rem;font-weight:800;letter-spacing:.12em;line-height:1}
+.lhp-editorial-mark{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:24px;padding:0 8px;border:1px solid color-mix(in srgb,var(--lhp-accent,#2563eb) 38%,transparent);border-radius:999px;color:var(--lhp-accent-ink,#2563eb);font-size:.68rem;font-weight:800;letter-spacing:.12em;line-height:1}
 .lhp-editorial-mark-text{letter-spacing:.04em}
 .lhp-card h3{font-size:1.1rem;font-weight:700;margin-bottom:8px}
-.lhp-card p{color:#555;font-size:.875rem;margin-bottom:12px}
+.lhp-card p{color:var(--lhp-mute,#555);font-size:.875rem;margin-bottom:12px}
 .lhp-price{background:#eff6ff;color:#1d4ed8;padding:4px 12px;border-radius:9999px;font-size:.875rem;font-weight:700}
 .lhp-testimonials-bg{background:#f9fafb;padding:var(--lhp-sec-pd)}
 .lhp-testimonials-bg .lhp-section-title{text-align:center}
 .lhp-testimonial{background:#fff;border-radius:var(--lhp-r);padding:24px;box-shadow:var(--lhp-testimonial-sh)}
 .lhp-stars{color:#f59e0b;font-size:1.1rem;margin-bottom:12px}
-.lhp-testimonial p{color:#444;font-size:.9rem;line-height:1.7;margin-bottom:12px}
-.lhp-testimonial-name{font-weight:700;font-size:.875rem;color:#111}
-.lhp-testimonial-name span{color:#888;font-weight:400}
+.lhp-testimonial p{color:var(--lhp-text,#444);font-size:.9rem;line-height:1.7;margin-bottom:12px}
+.lhp-testimonial-name{font-weight:700;font-size:.875rem;color:var(--lhp-text,#111)}
+.lhp-testimonial-name span{color:var(--lhp-mute,#6b7280);font-weight:400}
 .lhp-faq{max-width:720px;margin:32px auto 0}
 /* スタッフ紹介の丸写真。既定は96px（互換のため）。設定を持つサイトは
    designCss() 側で少し大きくする */
 .lhp-team-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:24px;max-width:880px;margin:0 auto}
 .lhp-team-member{text-align:center}
-.lhp-team-photo{width:96px;height:96px;margin:0 auto 12px;border-radius:50%;overflow:hidden;background:#f3f4f6}
+.lhp-team-photo{width:96px;height:96px;margin:0 auto 12px;border-radius:50%;overflow:hidden;background:var(--lhp-soft,#f3f4f6)}
 .lhp-team-photo img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
-.lhp-team-name{font-weight:bold;color:#1f2937;margin:0}
-.lhp-team-role{color:var(--lhp-accent,#2563eb);font-size:12px;margin:2px 0}
-.lhp-team-bio{color:#6b7280;font-size:12px;margin:0}
+/* 写真の無い人は、名前の 1 文字目（空の丸を出さない） */
+.lhp-team-initial{display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--lhp-accent-ink,#2563eb) 12%,var(--lhp-card,#fff));color:var(--lhp-accent-ink,#2563eb);font-size:2rem;font-weight:700}
+.lhp-team-name{font-weight:bold;color:var(--lhp-text,#1f2937);margin:0}
+.lhp-team-role{color:var(--lhp-accent-ink,#2563eb);font-size:12px;margin:2px 0}
+.lhp-team-bio{color:var(--lhp-mute,#6b7280);font-size:12px;margin:0}
 /* 予約ブロックの日付・時間ボタン。選択状態は inline style ではなくクラスで
    決める（customCss から上書きしやすくするため） */
 .lhp-bk-btn{background:#fff;color:#111;border:1px solid #d1d5db}
 .lhp-bk-btn.lhp-bk-sel{background:var(--lhp-accent,#2563eb);color:var(--lhp-on-accent,#fff);border-color:var(--lhp-accent,#2563eb)}
-.lhp-faq-item{border:1px solid #e5e7eb;border-radius:var(--lhp-r);margin-bottom:8px;overflow:hidden}
+.lhp-faq-item{border:1px solid var(--lhp-rule,#e5e7eb);border-radius:var(--lhp-r);margin-bottom:8px;overflow:hidden}
 .lhp-faq-q{padding:16px 20px;font-weight:700;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center}
-.lhp-faq-q::after{content:'+';font-size:1.25rem;color:#888}
+.lhp-faq-q::after{content:'+';font-size:1.25rem;color:var(--lhp-mute,#888)}
 details[open] .lhp-faq-q::after{content:'−'}
-.lhp-faq-a{padding:16px 20px;background:#f9fafb;color:#444;font-size:.9rem;border-top:1px solid #e5e7eb}
+.lhp-faq-a{padding:16px 20px;background:var(--lhp-soft,#f9fafb);color:var(--lhp-text,#444);font-size:.9rem;border-top:1px solid var(--lhp-rule,#e5e7eb)}
 .lhp-contact{padding:var(--lhp-cta-pd)}
 .lhp-form{max-width:560px;margin:40px auto 0}
 .lhp-form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
@@ -1719,18 +1812,18 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-form textarea{resize:vertical}
 .lhp-form button{width:100%;padding:14px;border:none;border-radius:var(--lhp-btn-r);color:#fff;font-size:1rem;font-weight:700;cursor:pointer;font-family:inherit;transition:opacity .2s}
 .lhp-form button:hover{opacity:.85}
-.lhp-form-note{font-size:.75rem;color:#9ca3af;text-align:center;margin-top:8px}
+.lhp-form-note{font-size:.75rem;color:var(--lhp-mute,#5b6472);text-align:center;margin-top:8px}
 .lhp-form-label{display:block;font-weight:700;font-size:.9rem;margin-bottom:8px}
 .lhp-req,.lhp-opt{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:3px;font-size:.7rem;font-weight:700;letter-spacing:.04em;vertical-align:middle;line-height:1.6}
 .lhp-req{background:#fdecec;color:#b02a2a}
 .lhp-opt{background:#f1f0ee;color:#6b645c}
-.lhp-form-hint{font-size:.82rem;line-height:1.8;color:#6b645c;margin:0 0 18px}
+.lhp-form-hint{font-size:.82rem;line-height:1.8;color:var(--lhp-mute,#6b645c);margin:0 0 18px}
 .lhp-hours{width:100%;max-width:400px;margin:24px auto 0;border-collapse:collapse}
-.lhp-hours th,.lhp-hours td{padding:10px 16px;border-bottom:1px solid #f3f4f6;text-align:left;font-size:.9rem}
-.lhp-hours th{width:4rem;font-weight:700;color:#374151}
-.lhp-closed th,.lhp-closed td{color:#9ca3af;background:#fafafa}
-.lhp-holiday{color:#ef4444;font-weight:600}
-.lhp-hours-note{text-align:center;color:#9ca3af;font-size:.8rem;margin-top:8px}
+.lhp-hours th,.lhp-hours td{padding:10px 16px;border-bottom:1px solid var(--lhp-rule,#f3f4f6);text-align:left;font-size:.9rem}
+.lhp-hours th{width:34%;min-width:5rem;font-weight:700;color:var(--lhp-text,#374151)}
+.lhp-closed th,.lhp-closed td{color:var(--lhp-mute,#6b7280);background:var(--lhp-soft-row,#fafafa)}
+.lhp-holiday{color:var(--lhp-warn,#dc2626);font-weight:600}
+.lhp-hours-note{text-align:center;color:var(--lhp-mute,#5b6472);font-size:.8rem;margin-top:8px}
 /* スマホで画面下に出しておく予約ボタン。
    指で押せる高さを確保し、iPhoneのホームバーぶんを避ける。
    PCでは出さない（本文のCTAで足りるため）。 */
@@ -1740,7 +1833,7 @@ details[open] .lhp-faq-q::after{content:'−'}
   /* 予約欄そのものを見ている間は引っ込める。同じ場所へ行くボタンが、
      送信ボタンに重なって押し間違えのもとになる。 */
   .lhp-sticky-cta-off{transform:translateY(130%);opacity:0;pointer-events:none}
-  .lhp-sticky-cta-btn{display:flex;align-items:center;justify-content:center;min-height:52px;width:100%;color:#fff;font-weight:700;text-decoration:none;border-radius:10px;letter-spacing:.04em}
+  .lhp-sticky-cta-btn{display:flex;align-items:center;justify-content:center;min-height:52px;width:100%;color:var(--lhp-on-accent,#fff);font-weight:700;text-decoration:none;border-radius:10px;letter-spacing:.04em}
   body:has(.lhp-sticky-cta){padding-bottom:78px}
   /* 最後のセクション自身の下余白（既定48px/56px）と、上のbodyの78pxが
      単純に足し算されると、最後だけ極端に空いてしまう。固定ボタンの分は
@@ -1780,21 +1873,21 @@ details[open] .lhp-faq-q::after{content:'−'}
 @media(max-width:768px){.lhp-price-grid{grid-template-columns:1fr}}
 .lhp-price-card{background:#fff;border:1px solid #e5e7eb;border-radius:var(--lhp-r);padding:28px;display:flex;flex-direction:column;position:relative}
 .lhp-price-featured{background:var(--lhp-accent,#2563eb);color:var(--lhp-on-accent,#fff);border-color:var(--lhp-accent,#2563eb);transform:scale(1.04);box-shadow:0 8px 40px rgba(0,0,0,.3)}
-.lhp-price-badge{font-size:.7rem;font-weight:900;letter-spacing:.15em;text-transform:uppercase;color:#93c5fd;margin-bottom:8px}
-.lhp-price-name{font-size:.9rem;font-weight:700;margin-bottom:4px;color:inherit;opacity:.7}
+.lhp-price-badge{font-size:.7rem;font-weight:900;letter-spacing:.15em;text-transform:uppercase;color:inherit;margin-bottom:8px}
+.lhp-price-name{font-size:.9rem;font-weight:700;margin-bottom:4px;color:inherit;opacity:.85}
 .lhp-price-amount{font-size:2.2rem;font-weight:900;margin-bottom:4px;line-height:1}
-.lhp-price-period{font-size:.9rem;font-weight:400;opacity:.6}
-.lhp-price-desc{font-size:.8rem;opacity:.6;margin-bottom:20px}
+.lhp-price-period{font-size:.9rem;font-weight:400;opacity:.8}
+.lhp-price-desc{font-size:.8rem;opacity:.8;margin-bottom:20px}
 .lhp-price-features{list-style:none;margin-bottom:24px;flex:1;display:flex;flex-direction:column;gap:8px}
 .lhp-price-features li{font-size:.85rem;display:flex;align-items:center;gap:8px}
 .lhp-price-btn{display:block;text-align:center;padding:12px;border-radius:12px;font-weight:700;font-size:.9rem;text-decoration:none;background:var(--lhp-accent,#2563eb);color:var(--lhp-on-accent,#fff);transition:opacity .2s}
-.lhp-price-featured .lhp-price-btn{background:#fff;color:var(--lhp-accent,#2563eb)}
+.lhp-price-featured .lhp-price-btn{background:#fff;color:var(--lhp-accent-ink,#2563eb)}
 .lhp-price-btn:hover{opacity:.85}
 .lhp-news{max-width:720px;margin:24px auto 0;border-top:1px solid var(--lhp-d-line,#e5e7eb)}
 .lhp-news-item{display:flex;align-items:baseline;gap:12px;padding:16px 4px;border-bottom:1px solid var(--lhp-d-line,#e5e7eb);transition:opacity .2s;flex-wrap:wrap;text-decoration:none;color:inherit}
 .lhp-news-item:hover{opacity:.7}
-.lhp-news-date{font-size:.8rem;color:#6b7280;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.02em;flex-shrink:0}
-.lhp-news-tag{font-size:.7rem;font-weight:700;background:color-mix(in srgb, var(--lhp-accent,#2563eb) 10%, #fff);color:var(--lhp-accent,#2563eb);padding:2px 10px;border-radius:9999px;white-space:nowrap;flex-shrink:0}
+.lhp-news-date{font-size:.8rem;color:var(--lhp-mute,#6b7280);white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.02em;flex-shrink:0}
+.lhp-news-tag{font-size:.7rem;font-weight:700;background:color-mix(in srgb, var(--lhp-accent-ink,#2563eb) 10%, var(--lhp-card,#fff));color:var(--lhp-accent-ink,#2563eb);padding:2px 10px;border-radius:9999px;white-space:nowrap;flex-shrink:0}
 .lhp-news-title{font-size:.95rem;font-weight:600;line-height:1.6;flex:1;min-width:220px}
 /* Instagram */
 .lhp-ig-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:960px;margin:24px auto 0}
@@ -1808,8 +1901,15 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-ig-follow{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 22px;border:1px solid var(--lhp-d-line,#d1d5db);border-radius:var(--lhp-btn-r);color:inherit;font-size:.9rem;font-weight:700;text-decoration:none;transition:opacity .2s}
 .lhp-ig-follow:hover{opacity:.7}
 @media(max-width:600px){.lhp-ig-4{grid-template-columns:1fr 1fr}}
-.lhp-section .lhp-empty{grid-column:1/-1;margin:0 auto;padding:24px 0;text-align:center;color:#6b7280;font-size:.9rem}
+.lhp-section .lhp-empty{grid-column:1/-1;margin:0 auto;padding:24px 0;text-align:center;color:var(--lhp-mute,#6b7280);font-size:.9rem}
+/* 地の色を選んだ節：その色の上で読める文字の色に（白い箱と、入力の欄の中は、そのまま。lib/readable.ts） */
+.lhp-dark{--lhp-text:#fff;--lhp-mute:rgba(255,255,255,.88);--lhp-rule:rgba(255,255,255,.24);--lhp-warn:#fecaca;--lhp-soft-row:rgba(255,255,255,.08)}
+.lhp-dark,.lhp-dark>.lhp-section-title,.lhp-dark .lhp-form-label,.lhp-dark label{color:#fff}
+.lhp-dark>.lhp-section-sub,.lhp-dark .lhp-form-hint,.lhp-dark .lhp-form-note.lhp-form-note,.lhp-dark .lhp-empty.lhp-empty{color:rgba(255,255,255,.88)}
+.lhp-dark [id^="lhp-bk-loading"],.lhp-dark [id^="lhp-bk-empty"],.lhp-dark [id^="lhp-bk-prepay"]{color:#fff!important}
+.lhp-tint>.lhp-section-sub,.lhp-tint .lhp-form-hint,.lhp-tint .lhp-form-note.lhp-form-note,.lhp-tint .lhp-empty.lhp-empty{color:#1f2937}
 .lhp-lines{white-space:pre-line}
+.lhp-shop-card{background:#fff;--lhp-text:initial;--lhp-mute:initial;--lhp-warn:initial}
 /* メールの登録 */
 .lhp-nl-form{display:flex;gap:10px;max-width:520px;margin:0 auto;text-align:left}
 .lhp-nl-form input{flex:1;min-width:0;height:52px;padding:0 18px;border:1px solid var(--lhp-d-line,#d1d5db);border-radius:var(--lhp-btn-r);background:#fff;color:#111;font:inherit;font-size:16px;outline:none}
@@ -1817,8 +1917,9 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-nl-form button{flex:none;height:52px;padding:0 28px;border:none;border-radius:var(--lhp-btn-r);background:var(--lhp-accent,#2563eb);color:var(--lhp-d-on-accent,#fff);font:inherit;font-size:.95rem;font-weight:700;cursor:pointer;transition:opacity .2s}
 .lhp-nl-form button:hover{opacity:.88}
 .lhp-nl-form button:disabled{opacity:.6;cursor:default}
-.lhp-section .lhp-form-note{color:#6b7280;font-size:.8rem}
-.lhp-section .lhp-form-note.lhp-form-error{color:#b91c1c}
+.lhp-section .lhp-form-note{color:var(--lhp-mute,#5b6472);font-size:.8rem}
+.lhp-section .lhp-form-note.lhp-form-error{color:var(--lhp-warn,#b91c1c)}
+.lhp-dark .lhp-form-note.lhp-form-error.lhp-form-error{color:#fecaca}
 @media(max-width:560px){.lhp-nl-form{flex-direction:column}.lhp-nl-form input,.lhp-nl-form button{flex:none;width:100%}}
 /* 会員限定 */
 .lhp-mg [hidden]{display:none!important}
@@ -1831,7 +1932,7 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-mg-tabs button[aria-pressed="true"]{background:#fff;color:#111827;box-shadow:0 1px 3px rgba(15,23,42,.14)}
 .lhp-mg-form{display:flex;flex-direction:column;gap:10px;position:relative}
 .lhp-mg-form input{width:100%;height:50px;padding:0 16px;border:1px solid var(--lhp-d-line,#d1d5db);border-radius:var(--lhp-r);background:#fff;color:#111;font:inherit;font-size:16px;outline:none;box-sizing:border-box}
-.lhp-mg-form button[type="submit"],.lhp-mg-main{width:100%;min-height:52px;border:none;border-radius:var(--lhp-btn-r);background:var(--lhp-mg,var(--lhp-d-accent,#0369a1));color:var(--lhp-d-on-accent,#fff);font:inherit;font-size:.95rem;font-weight:700;cursor:pointer}
+.lhp-mg-form button[type="submit"],.lhp-mg-main{width:100%;min-height:52px;border:none;border-radius:var(--lhp-btn-r);background:var(--lhp-mg,var(--lhp-d-accent,#0369a1));color:var(--lhp-mg-ink,#fff);font:inherit;font-size:.95rem;font-weight:700;cursor:pointer}
 .lhp-mg-form button[type="submit"]:disabled,.lhp-mg-main:disabled{opacity:.6;cursor:default}
 .lhp-mg .lhp-mg-note{margin:0;min-height:1.6em;font-size:.8rem;line-height:1.6;color:#475569}
 .lhp-mg .lhp-mg-note.ng{color:#b91c1c}
@@ -1851,29 +1952,29 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-buy-desc{font-size:.9rem;color:#6b7280;margin-bottom:24px}
 .lhp-mform{max-width:560px;margin:40px auto 0}
 .lhp-mform-steps{display:flex;align-items:center;margin-bottom:32px;gap:0}
-.lhp-mform-dot{width:32px;height:32px;border-radius:50%;background:#e5e7eb;color:#9ca3af;display:flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:700;flex-shrink:0;transition:all .3s}
+.lhp-mform-dot{width:32px;height:32px;border-radius:50%;background:#e5e7eb;color:#4b5563;display:flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:700;flex-shrink:0;transition:all .3s}
 .lhp-mform-dot.active{background:var(--lhp-accent,#2563eb);color:var(--lhp-on-accent,#fff)}
 .lhp-mform-line{flex:1;height:2px;background:#e5e7eb;transition:background .3s}
 .lhp-mform-line.active{background:var(--lhp-accent,#2563eb)}
-.lhp-mstep-label{font-size:.8rem;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.08em;margin-bottom:20px}
+.lhp-mstep-label{font-size:.8rem;font-weight:700;color:var(--lhp-mute,#5b6472);text-transform:uppercase;letter-spacing:.08em;margin-bottom:20px}
 .lhp-mform-btn{width:100%;padding:14px;border:none;border-radius:var(--lhp-btn-r);color:#fff;font-size:1rem;font-weight:700;cursor:pointer;font-family:inherit;transition:opacity .2s}
 .lhp-mform-btn:hover{opacity:.85}
 .lhp-mform-btn-back{background:#f3f4f6!important;color:#374151!important}
-.lhp-mform-confirm{background:#f9fafb;border-radius:12px;padding:20px;margin-bottom:20px}
+.lhp-mform-confirm{background:var(--lhp-soft,#f9fafb);border-radius:12px;padding:20px;margin-bottom:20px}
 .lhp-mconfirm-table{width:100%;border-collapse:collapse}
-.lhp-mconfirm-table th{width:8rem;text-align:left;font-size:.85rem;color:#6b7280;font-weight:600;padding:8px 0;border-bottom:1px solid #e5e7eb;vertical-align:top}
-.lhp-mconfirm-table td{font-size:.9rem;color:#111;padding:8px 0;border-bottom:1px solid #e5e7eb;white-space:pre-line}
+.lhp-mconfirm-table th{width:8rem;text-align:left;font-size:.85rem;color:var(--lhp-mute,#6b7280);font-weight:600;padding:8px 0;border-bottom:1px solid var(--lhp-rule,#e5e7eb);vertical-align:top}
+.lhp-mconfirm-table td{font-size:.9rem;color:var(--lhp-text,#111);padding:8px 0;border-bottom:1px solid var(--lhp-rule,#e5e7eb);white-space:pre-line}
 .lhp-reviews-summary{display:flex;align-items:center;gap:10px;margin-bottom:28px}
-.lhp-reviews-score{font-size:2.5rem;font-weight:900;color:#111;line-height:1}
+.lhp-reviews-score{font-size:2.5rem;font-weight:900;color:var(--lhp-text,#111);line-height:1}
 .lhp-reviews-stars{color:#f59e0b;font-size:1.3rem}
-.lhp-reviews-count{color:#9ca3af;font-size:.9rem}
+.lhp-reviews-count{color:var(--lhp-mute,#6b7280);font-size:.9rem}
 .lhp-reviews-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:8px}
 @media(max-width:768px){.lhp-reviews-grid{grid-template-columns:1fr}}
-.lhp-review-card{background:#f9fafb;border-radius:var(--lhp-r);padding:20px}
+.lhp-review-card{background:var(--lhp-soft,#f9fafb);border-radius:var(--lhp-r);padding:20px}
 .lhp-review-stars{color:#f59e0b;font-size:.95rem;margin-bottom:8px}
-.lhp-review-text{color:#444;font-size:.875rem;line-height:1.6;margin-bottom:12px}
-.lhp-review-author{font-size:.8rem;font-weight:700;color:#111}
-.lhp-review-author span{font-weight:400;color:#9ca3af;margin-left:6px}
+.lhp-review-text{color:var(--lhp-text,#444);font-size:.875rem;line-height:1.6;margin-bottom:12px}
+.lhp-review-author{font-size:.8rem;font-weight:700;color:var(--lhp-text,#111)}
+.lhp-review-author span{font-weight:400;color:var(--lhp-mute,#6b7280);margin-left:6px}
 @media(max-width:600px){.lhp-hide-mobile{display:none!important}}
 @media(min-width:601px){.lhp-hide-desktop{display:none!important}}
 @media(max-width:768px){
@@ -1977,26 +2078,18 @@ export function exportToHTML(
   const desc = effectiveSeo.description || autoDescription(firstPage.blocks || [], siteName);
   const multiPage = pages.length > 1;
 
-  // Per-page SEO data for dynamic title/description switching
-  const pageSeoMap = pages.reduce<Record<string, { title: string; desc: string }>>((acc, p) => {
-    acc[p.id] = {
-      title: escapeHtml(p.seo?.title || seo.title || siteName),
-      desc: escapeHtml(p.seo?.description || seo.description || autoDescription(p.blocks || [], siteName)),
-    };
-    return acc;
-  }, {});
+  // ページごとの題・説明・URL（公開のページは、配信のときに、開かれたページだけに切り分ける。lib/page-switch.ts）
+  const paths = pagePaths(pages);
+  const pageSeoMap = Object.fromEntries(pages.map((p, i) => [p.id, {
+    // ブラウザの題・meta の値にそのまま入れる文字（HTML としては読まれない）。逃がすのは jsonForScript だけ
+    title: p.seo?.title || seo.title || siteName,
+    desc: p.seo?.description || seo.description || autoDescription(p.blocks || [], siteName),
+    path: paths[i],
+  }]));
 
   // Navigation bar (multi-page only)
   const navBar = multiPage ? `
-<nav class="lhp-navbar" id="lhp-navbar">
-  <div class="lhp-navbar-inner">
-    <button class="lhp-navbar-brand" onclick="lhpPage(event,'${firstPage.id}')">${escapeHtml(siteName)}</button>
-    <button class="lhp-nav-toggle" aria-label="メニュー" onclick="document.getElementById('lhp-nav-menu').classList.toggle('lhp-nav-open')">☰</button>
-    <ul class="lhp-nav-menu" id="lhp-nav-menu">
-      ${pages.map(p => `<li><button class="lhp-nav-link" data-page="${p.id}" onclick="lhpPage(event,'${p.id}')">${escapeHtml(p.name)}</button></li>`).join('')}
-    </ul>
-  </div>
-</nav>
+${pageMenu(siteName, pages.map((p) => ({ id: p.id, name: p.name })))}
 <script>
 var LHP_SEO=${jsonForScript(pageSeoMap)};
 ${pageSwitchJs(firstPage.id)}
@@ -2007,12 +2100,13 @@ ${pageSwitchJs(firstPage.id)}
   const designStyle = settings.designStyle || 'modern';
   const accentColor = settings.accentColor || '#f59e0b';
   const heroLayout  = settings.heroLayout  || 'center';
+  const splitHero = heroLayout === 'split' || pages.some(p => p.blocks.some(b => b.type === 'hero' && b.data?.heroLayout === 'split'));
   const headerStyle = settings.headerStyle || 'transparent';
   const animLevel   = settings.animLevel   || 'full';
   // 見た目の案（lib/style-direction-plan.ts）を採用した作品だけが持つ設定。無い作品は従来どおり
   const styleDirection = isDirection(settings.styleDirection) ? settings.styleDirection : '';
   const calmMotion = settings.motionProfile === 'calm';
-  const themeTokens = !!settings.design;
+  const theme = settings.design ? readableTheme(normalizeDesign(settings.design)) : undefined;
 
   // Page sections
   /* 画像の遅延読み込み・非同期デコード（loading未指定の <img> だけ）。
@@ -2079,12 +2173,10 @@ ${pageSwitchJs(firstPage.id)}
   const pagesHtml = pages.map((page, idx) => {
     const abVariantFor = abVariantResolver(page);
     const blocksHtml = decoratePage(
-      page.blocks.map(b => renderBlock(b, { heroLayout, accentColor, abVariantFor, styleDirection, themeTokens, imagePriority: idx === 0, bookingUrl: businessInfo?.siteId ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'}/api/hp/scheduling/link?siteId=${encodeURIComponent(businessInfo.siteId)}` : undefined })).filter(Boolean).join('\n'),
+      page.blocks.map(b => renderBlock(b, { heroLayout, accentColor, abVariantFor, styleDirection, theme, imagePriority: idx === 0, bookingUrl: businessInfo?.siteId ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'}/api/hp/scheduling/link?siteId=${encodeURIComponent(businessInfo.siteId)}` : undefined })).filter(Boolean).join('\n'),
       idx === 0,
     );
-    return multiPage
-      ? `<div id="${page.id}" class="lhp-page"${idx > 0 ? ' hidden' : ''}>${blocksHtml}</div>`
-      : blocksHtml;
+    return multiPage ? pageBox(idx, page.id, blocksHtml) : blocksHtml;
   }).join('\n')
     // ファーストビュー（最初のブロック）はスクロールアニメ対象から外して即時表示（白紙時間対策）
     .replace('data-lhp-anim', 'data-lhp-instant data-lhp-anim');
@@ -2402,7 +2494,7 @@ ${clarityScript}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
 <link href="https://fonts.googleapis.com/css2?family=${font.url}&display=swap" rel="stylesheet">
-<style>:root{${DESIGN_STYLES[designStyle] ?? DESIGN_STYLES.modern};--lhp-accent:${safeCssColor(accentColor, '#f59e0b')};}${CSS}</style>
+<style>:root{${DESIGN_STYLES[designStyle] ?? DESIGN_STYLES.modern};--lhp-accent:${safeCssColor(accentColor, '#f59e0b')};--lhp-on-accent:${labelOn(accentColor) ?? '#fff'};--lhp-accent-ink:${readableTint(accentColor, '#f9fafb') ?? safeCssColor(accentColor, '#f59e0b')};}${CSS}</style>
 <style>${fontCss}
 ${animLevel === 'none' ? '[data-lhp-anim]{opacity:1!important;transform:none!important}' : `[data-lhp-anim]{opacity:0;transition-property:opacity,transform;transition-timing-function:ease;transition-duration:${animLevel === 'subtle' ? '.4s' : '.6s'};animation:lhp-auto-reveal .6s ease 1s forwards}
 html.lhp-js [data-lhp-anim]{animation:none}
@@ -2414,11 +2506,11 @@ html.lhp-js [data-lhp-anim]{animation:none}
 [data-lhp-anim="slide-right"]{transform:translateX(32px)}
 [data-lhp-anim="zoom"]{transform:scale(0.92)}
 [data-lhp-anim].lhp-visible{opacity:1;transform:none}`}
-${headerStyle === 'solid' ? '.lhp-nav{background:#1e293b!important;border-bottom:1px solid rgba(255,255,255,0.1)!important}' : ''}
-${headerStyle === 'colored' ? `.lhp-nav{background:var(--lhp-primary)!important}` : ''}
-${heroLayout === 'split' ? `/* 左右に分けるヒーロー。内側の幅を広げないと、写真が42%＝約300pxにしかならず、   1440pxの画面で切手のように小さく見える。写真を主役にできる幅にする。 */.lhp-hero-split .lhp-hero-inner{display:flex;flex-direction:row;align-items:center;gap:clamp(28px,4vw,56px);max-width:1180px;width:100%;margin:0 auto}.lhp-hero-split .lhp-hero-content{flex:1 1 38%;min-width:0}.lhp-hero-split-img{flex:1 1 62%;border-radius:4px;overflow:hidden;aspect-ratio:4/3}.lhp-hero-split-img img,.lhp-hero-split-img picture{width:100%;height:100%;display:block}.lhp-hero-split-img img{object-fit:cover;object-position:center}@media(max-width:768px){.lhp-hero-split .lhp-hero-inner{flex-direction:column;gap:24px}/* 16:9 は横長すぎて、店内写真だと椅子や鏡が切れる。4:3 で場の様子を残す。
+${headerStyle === 'solid' ? '.lhp-nav{background:#1e293b!important;color:#fff!important;border-bottom:1px solid rgba(255,255,255,0.1)!important}' : ''}
+${headerStyle === 'colored' ? `.lhp-nav{background:var(--lhp-accent)!important;color:var(--lhp-on-accent)!important}.lhp-nav .lhp-nav-cta{background:var(--lhp-on-accent);color:var(--lhp-accent-ink)}` : ''}
+${splitHero ? `/* 左右に分けるヒーロー。内側の幅を広げないと、写真が42%＝約300pxにしかならず、   1440pxの画面で切手のように小さく見える。写真を主役にできる幅にする。 */.lhp-hero-split .lhp-hero-inner{display:flex;flex-direction:row;align-items:center;gap:clamp(28px,4vw,56px);max-width:1180px;width:100%;margin:0 auto}.lhp-hero-split .lhp-hero-content{flex:1 1 38%;min-width:0}.lhp-hero-split-img{flex:1 1 62%;border-radius:4px;overflow:hidden;aspect-ratio:4/3}.lhp-hero-split-img img,.lhp-hero-split-img picture{width:100%;height:100%;display:block}.lhp-hero-split-img img{object-fit:cover;object-position:center}@media(max-width:768px){.lhp-hero-split .lhp-hero-inner{flex-direction:column;gap:24px}/* 16:9 は横長すぎて、店内写真だと椅子や鏡が切れる。4:3 で場の様子を残す。
    設定を持つサイトだけ、スマホでは縦長(3:4)に変えられるようCSS変数で受ける（既定は4:3のまま） */.lhp-hero-split-img{width:100%;flex:none;aspect-ratio:var(--lhp-hero-split-ar-sp,4/3)}.lhp-hero-split .lhp-hero-content{width:100%}}` : ''}
-${heroLayout === 'split' && settings.design ? `@media(max-width:768px){.lhp-hero-split-img{--lhp-hero-split-ar-sp:3/4}}` : ''}
+${splitHero && settings.design ? `@media(max-width:768px){.lhp-hero-split-img{--lhp-hero-split-ar-sp:3/4}}` : ''}
 ${STYLE_EXTRAS[designStyle] ?? ''}
 </style>
 ${settings.design ? `<style>${designCss(settings.design)}</style>` : ''}
@@ -2441,7 +2533,7 @@ ${animScript}
     </p>
     <div style="display:flex;gap:8px;flex-shrink:0">
       <button id="lhp-cookie-reject" style="padding:8px 16px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:transparent;color:#94a3b8;font-size:13px;cursor:pointer;font-family:inherit">拒否</button>
-      <button id="lhp-cookie-accept" style="padding:8px 20px;border-radius:8px;border:none;background:#3b82f6;color:#fff;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">同意する</button>
+      <button id="lhp-cookie-accept" style="padding:8px 20px;border-radius:8px;border:none;background:#fff;color:#111827;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">同意する</button>
     </div>
   </div>
 </div>

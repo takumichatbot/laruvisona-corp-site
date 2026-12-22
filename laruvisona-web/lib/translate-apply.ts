@@ -9,6 +9,8 @@
  * 触らない。壊すくらいなら、訳さないほうがよい。
  */
 
+import { mapPageSeo } from './page-switch';
+
 const ENTITIES: Record<string, string> = {
   '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ',
 };
@@ -84,7 +86,7 @@ export function applyTranslationToHtml(html: string, map: Record<string, string>
     }
     for (const i of run.at) { const hit = find(decode(parts[i])); if (hit) swap(i, hit); }
   }
-  return parts.join('');
+  return mapPageSeo(parts.join(''), find);   // ページを替えたときの、ブラウザの題と説明も
 }
 
 /** 対応している言語。翻訳の作成側（app/api/ai/translate）と同じ並びにする。 */

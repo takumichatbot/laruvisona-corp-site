@@ -12,6 +12,7 @@
  * ・番号を付けて小さく分け、いくつかを並べて頼む。番号で受け取るので、ずれない。抜けた番号だけ、もう一度頼む
  * ・時間に限りを付ける（アプリの通信は 60 秒で切れる）。間に合わなかった分は「まだ」として残し、次に押したときに続きを訳す
  */
+import { pageSeoTexts } from './page-switch';
 import { htmlTexts, normText } from './translate-apply';
 
 /** 訳さない項目（色・URL・番号・種類など。文章ではないもの） */
@@ -56,7 +57,7 @@ export type TranslateSource = { name?: unknown; seo_json?: unknown; blocks_json?
 /** 訳す文章を集める：名前・検索の題名と説明・公開中のページに出ている文・編集中のブロックの文の順。同じ文は 1 つにまとめる */
 export function collectTexts(site: TranslateSource): string[] {
   const seo = (site.seo_json && typeof site.seo_json === 'object' ? site.seo_json : {}) as { title?: unknown; description?: unknown };
-  const html = typeof site.published_html === 'string' ? htmlTexts(site.published_html).filter((t) => JAPANESE.test(t)) : [];
+  const html = typeof site.published_html === 'string' ? [...htmlTexts(site.published_html), ...pageSeoTexts(site.published_html)].filter((t) => JAPANESE.test(t)) : [];
   const all = [site.name, seo.title, seo.description].filter((x): x is string => typeof x === 'string').concat(html, textsInBlocks(site.blocks_json));
   const out = new Map<string, string>();
   let total = 0;

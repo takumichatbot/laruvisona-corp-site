@@ -57,13 +57,14 @@ export function resolveColorRoles(block: Block): Block {
   return { ...block, data };
 }
 
-/** 利用者が色を選び直した欄は、役割を外す（選んだ色を優先する） */
+/** 利用者が色を選び直した欄は、役割を外す（選んだ色を優先する）。picked：その色を自分で選んだ欄（残っている値と同じ色を選んだときも、役割を外す） */
 export function releaseEditedColorRoles(
   prev: Record<string, unknown>,
   next: Record<string, unknown>,
+  picked?: string,
 ): Record<string, unknown> {
   const roles = colorRolesOf(next);
-  const changed = (Object.keys(roles) as RoleKey[]).filter(k => next[k] !== prev[k]);
+  const changed = (Object.keys(roles) as RoleKey[]).filter(k => k === picked || next[k] !== prev[k]);
   if (!changed.length) return next;
   const kept = { ...roles };
   for (const k of changed) delete kept[k];

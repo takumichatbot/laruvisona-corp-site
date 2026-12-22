@@ -547,8 +547,10 @@ test('予約の必須項目が、実APIの必須項目と揃っている', () =>
 test('メニューと日時の区切りは、文字としての改行になる', () => {
   // 生成されたJSに出るのは \n（改行のエスケープ）。
   // \\n（バックスラッシュそのもの＋n）だと、受信側に「\n」という2文字が届く。
-  assert.ok(booking.includes("+'\\n'+"), '区切りが改行のエスケープになっていない');
-  assert.equal(booking.includes("+'\\\\n'+"), false, 'バックスラッシュがそのまま送られる形になっている');
+  assert.ok(booking.includes(".join('\\n')"), '区切りが改行のエスケープになっていない');
+  assert.equal(booking.includes(".join('\\\\n')"), false, 'バックスラッシュがそのまま送られる形になっている');
+  // 店に届く文は、何の欄かが分かる形で、入れた分だけ（前は「\n 」だけの本文や、裸の日付が届いていた）
+  assert.match(booking, /\[\['メニュー',val\('service'\)\],\['希望日',val\('date'\)\],\['希望の時間',val\('time'\)\]\]\.filter/);
 });
 
 const contactHtml = exportToHTML(
@@ -718,7 +720,13 @@ test('左右に分けるヒーローは、地色を暗く覆わない', () => {
     ] }] as never,
     seo, { ...settings, heroLayout: 'split' as const, designStyle: 'elegant' }, 'テスト店',
   );
-  assert.match(split, /\.lhp-hero:not\(\.lhp-hero-split\)::before\{[^}]*linear-gradient\(180deg,rgba\(0,0,0,\.3\)/);
+  assert.match(split, /\.lhp-hero:not\(\.lhp-hero-split\):not\(\.lhp-pale\)::before\{[^}]*linear-gradient\(180deg,rgba\(0,0,0,\.3\)/);
+  // ほかの見た目でも同じ（前は modern と bold だけ、明るい地が灰色に濁っていた）
+  for (const designStyle of ['modern', 'bold']) {
+    const html = exportToHTML([{ id: 'home', name: 'ホーム', path: '/', seo, blocks: [{ id: 'h', type: 'hero', data: { heading: '見出し', bgColor: '#faf7f2', textColor: '#3a2e25', bgImage: '/hero.jpg' } }] }] as never, seo, { ...settings, heroLayout: 'split' as const, designStyle } as never, 'テスト店');
+    assert.match(html, /\.lhp-hero:not\(\.lhp-hero-split\):not\(\.lhp-pale\)::before\{[^}]*linear-gradient\(135deg/, designStyle);
+    assert.doesNotMatch(html, /\n\.lhp-hero::before\{[^}]*linear-gradient/, designStyle);
+  }
   assert.equal(/[^)]\.lhp-hero::before\{content:'';position:absolute;inset:0;background:linear-gradient\(180deg,rgba\(0,0,0/.test(split), false,
     '分割ヒーローにも暗い覆いがかかっている');
 });
@@ -758,7 +766,7 @@ test('どの業種テンプレートも、これまでどおり組み上がる',
       assert.match(html, /<\/html>/, `${key}/${heroLayout}: HTMLが閉じていない`);
       // 文字を写真に重ねるヒーローでは、これまでどおり暗く落とす
       if (heroLayout !== 'split' && tpl.designStyle === 'elegant') {
-        assert.match(html, /\.lhp-hero:not\(\.lhp-hero-split\)::before/, `${key}: 覆いが消えている`);
+        assert.match(html, /\.lhp-hero:not\(\.lhp-hero-split\):not\(\.lhp-pale\)::before/, `${key}: 覆いが消えている`);
       }
       // 固定予約ボタンは、設定していないテンプレートには出ない
       assert.equal(/lhp-sticky-cta"/.test(html), false, `${key}/${heroLayout}: 設定していない固定ボタンが出ている`);
@@ -804,9 +812,9 @@ test('settings.design を持たない古いサイトは、スタッフ写真96px
   assert.match(split, /aspect-ratio:var\(--lhp-hero-split-ar-sp,4\/3\)/, '設定を持たない古いサイトの分割ヒーロー比率が変わっている');
 });
 
-test('生成HTMLの版数が24になっている', () => {
-  assert.equal(EXPORT_VERSION, 24);
-  assert.match(basic, /<!--lhpv:24-->$/);
+test('生成HTMLの版数が25になっている', () => {
+  assert.equal(EXPORT_VERSION, 25);
+  assert.match(basic, /<!--lhpv:25-->$/);
 });
 
 

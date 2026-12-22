@@ -262,7 +262,7 @@ export const INDUSTRY_TEMPLATES: Record<string, IndustryTemplate> = {
         serviceTypes: ['施設見学（無料）', '体験入会（無料）', 'パーソナルトレーニング体験', '入会相談'],
         timeSlots: ['10:00', '11:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'],
         buttonText: '体験予約をする',
-        buttonColor: '#ea580c',
+        buttonColor: '#c2410c',
         bgColor: '#fff7ed',
       }),
       contactBlock,
