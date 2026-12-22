@@ -259,7 +259,13 @@ await check('知らせ（会社で起きたこと）：端末の会社を控え�
   eq((await send('https://larubot.tokyo/events/activity', { ...act, type: 'voicemail' })).status, 202, '知らない種類は受けるだけ');
   eq((await send('https://larubot.tokyo/events/activity', { ...act, id: '../x' })).status, 400, '形の違う ID');
   // 会社から外れた（perm が null）：その人のその会社の控えを外す
+  // 外れた人が作ったサイトの「作った人」は、会社に残っている人へ（知らせの届け先が無くならないように。lib/hp-account/company-people.ts）
+  const left = (await svc('/sites', { method: 'POST', body: JSON.stringify({ name: '引き継ぐサイト', slug: `left-${RUN}`, company_public_id: CO, user_id: subFor(pushy.uid), blocks_json: [], settings_json: {} }) }))[0];
   eq((await send('https://larubot.tokyo/events/membership-changed', { cid: CO, sub: subFor(pushy.uid), perm: null })).status, 202, '会社から外れた知らせ');
+  const heir = (await svc(`/sites?id=eq.${left.id}&select=user_id`))[0].user_id;
+  assert(heir && heir !== subFor(pushy.uid), `引き継いだ人 ${heir}`);
+  eq((await svc(`/profiles?id=eq.${subFor(pushy.uid)}&select=larubot_company_public_id`))[0].larubot_company_public_id, null, '最後に使った会社の印');
+  await svc(`/sites?id=eq.${left.id}`, { method: 'DELETE' });
   eq((await svc(`/laruhp_push_companies?cid=eq.${CO}&user_id=eq.${subFor(pushy.uid)}&select=cid`)).length, 0, '控えを外した');
   await api('/api/app-push', { who: P.other, method: 'DELETE', body: { token: t2 } });
 });
