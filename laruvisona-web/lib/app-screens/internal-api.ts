@@ -74,6 +74,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/ai/review-reply', () => import('@/app/api/ai/review-reply/route')],
   ['/api/ai/section-proposal', () => import('@/app/api/ai/section-proposal/route')],
   ['/api/ai/scan-url', () => import('@/app/api/ai/scan-url/route')],
+  ['/api/ai/draft-fill', () => import('@/app/api/ai/draft-fill/route')],
   ['/api/instagram', () => import('@/app/api/instagram/route')],
   ['/api/google/places', () => import('@/app/api/google/places/route')],
   ['/api/google/reviews', () => import('@/app/api/google/reviews/route')],

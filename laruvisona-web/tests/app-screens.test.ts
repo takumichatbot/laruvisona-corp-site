@@ -174,7 +174,14 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   assert.deepEqual(sc.actions?.[0].open, { native: 'hp.editor', id: SITE });
   const notes = sc.blocks.filter((b) => b.type === 'note');
   assert.equal(notes.length, 2, 'アドバイスは 2 つまで');
-  assert.equal(notes[0].type === 'note' && notes[0].title, 'サイトを公開しましょう');
+  assert.equal(notes[0].type === 'note' && notes[0].title, '未読のお問い合わせが1件あります');
+  // まだ公開していないサイト：公開までにすること（済んだものには印）。最後は、いつも「公開する」
+  const steps = block(sc, 'steps')!;
+  assert.equal(sc.blocks[0], steps, 'いちばん上に出す');
+  assert.equal(steps.title, '公開までにすること');
+  assert.deepEqual(steps.items.map((i) => [i.title, i.done]), [['サイトの下書きを作る', true], ['例文を、お店の言葉にする', true], ['最初の画面の写真を替える', false], ['公開する', false]]);
+  assert.deepEqual(steps.items[2].action?.open, { native: 'hp.editor', id: SITE, focus: 'photo' });
+  assert.deepEqual(steps.items[3].action?.open, { screen: 'hp.publish', params: { site: SITE } });
   const stats = block(sc, 'stats');
   assert.deepEqual(stats?.items.map((i) => i.value), ['7', '1', '120']);
   assert.equal(block(sc, 'chart')?.series[0].values.join(','), '3,4');
@@ -193,6 +200,7 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   // 公開中のサイト
   const pub = await hpRegistry.screen('hp.home', envOf('member', () => undefined, { site: SITE2 }).env);
   assert.equal(pub.sub, '公開中・shop.example.jp');
+  assert.equal(block(pub, 'steps'), undefined, '公開したサイトには、手順を出さない');
   assert.deepEqual(pub.actions?.map((a) => a.label), ['編集する', 'ページとデザイン', 'プレビュー', 'サイトを見る']);
   assert.deepEqual(pub.actions?.[3].open, { url: 'https://shop.example.jp' });
   assert.ok(!allActions(pub).some((a) => a.label === '新しいサイトを作る'), 'サイトを作るのは管理者だけ');
@@ -204,6 +212,7 @@ test('ホーム：サイトが無い会社には、作る入口だけ（管理�
   assert.deepEqual(empty.blocks[0].type === 'note' && empty.blocks[0].action?.open, { native: 'hp.new-site', id: 'new' });
   const member = await hpRegistry.screen('hp.home', envOf('member', (c) => (c.path === '/api/sites' ? ok({ sites: [] }) : undefined)).env);
   assert.equal(member.blocks[0].type === 'note' && member.blocks[0].action, undefined);
+  assert.match(member.blocks[0].type === 'note' ? member.blocks[0].text : '', /会社の管理者です/);
   const free = await hpRegistry.screen('hp.home', envOf('admin', (c) => (c.path === '/api/sites' ? ok({ sites: [sites[0]] }) : undefined), {}, null).env);
   assert.ok(!allActions(free).some((a) => a.label === '新しいサイトを作る'));
 });
@@ -1181,7 +1190,7 @@ test('AI の会社へ送る操作には、どれも印（ai: true）がある（
       if (/e\.api\('POST', '\/api\/ai\//.test(body)) ops.add(m[1]);
     }
   }
-  assert.deepEqual([...ops].sort(), ['audit.ai', 'blog.generate', 'chatlogs.analyze', 'chatlogs.leads', 'contacts.summarize', 'edit.ai', 'import.read', 'settings.gmb.reply', 'translate.run'], '増えたら、下の印も確かめる');
+  assert.deepEqual([...ops].sort(), ['audit.ai', 'blog.generate', 'chatlogs.analyze', 'chatlogs.leads', 'contacts.summarize', 'edit.ai', 'fill.make', 'import.read', 'settings.gmb.reply', 'translate.run'], '増えたら、下の印も確かめる');
   const all = Object.values(src).join('\n');
   for (const op of ops) {
     const at = all.indexOf(`doPath('${op}'`);

@@ -812,9 +812,15 @@ test('settings.design を持たない古いサイトは、スタッフ写真96px
   assert.match(split, /aspect-ratio:var\(--lhp-hero-split-ar-sp,4\/3\)/, '設定を持たない古いサイトの分割ヒーロー比率が変わっている');
 });
 
-test('生成HTMLの版数が26になっている', () => {
-  assert.equal(EXPORT_VERSION, 26);
-  assert.match(basic, /<!--lhpv:26-->$/);
+test('生成HTMLの版数が27になっている', () => {
+  assert.equal(EXPORT_VERSION, 27);
+  assert.match(basic, /<!--lhpv:27-->$/);
+});
+
+test('最初の画面のボタン：文字が空なら、空のボタンを出さない', () => {
+  const page = (ctaText: string) => exportToHTML([{ id: 'home', name: 'ホーム', path: '/', seo, blocks: [{ id: 'h', type: 'hero', data: { heading: '見出し', subheading: 'サブ', ctaText, ctaLink: '#contact' } }] }] as never, seo, settings, 'テスト店');
+  assert.match(page('相談する'), /class="lhp-btn-primary">相談する<\/a>/);
+  assert.doesNotMatch(page(' '), /class="lhp-btn-primary"/);
 });
 
 
