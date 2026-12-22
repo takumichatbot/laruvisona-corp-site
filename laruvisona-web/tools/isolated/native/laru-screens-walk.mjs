@@ -69,15 +69,30 @@ for (const t of TABS.filter((x) => ['chat', 'call', 'seo'].includes(x))) {
   });
 }
 if (TABS.includes('hp')) await step('hp の画面', async () => {
-  const s0 = await toTab('hp'); await keep('hp'); const seen = new Set([s0.h1]);
-  for (let i = 0; i < s0.buttons; i++) {
-    if ((await look()).buttons <= i) break;
-    if ((await tryCmd('click', { sel: 'main button', n: i }))?.error) continue;
+  // 最初の画面のボタンを、文字で覚えて 1 つずつ押す（問い合わせを開くと案内が消えるなど、番号はずれることがある）
+  const s0 = await toTab('hp'); await keep('hp'); const seen = new Set([s0.h1]); const done = new Set();
+  for (let i = 0; i < 80; i++) {
+    const at = (await look()).labels.findIndex((x) => !done.has(x)); if (at < 0) break;
+    const label = (await look()).labels[at]; done.add(label);
+    if ((await tryCmd('click', { sel: 'main button', n: at }))?.error) { bad.push(`HP の「${label}」：押せない`); continue; }
     const s = await settle();
     if (s.preview) { await keep('hp-preview'); await click('[data-testid="preview-overlay"] button'); await settle(); continue; }
     if (s.sheet) { await keep(`hp-sheet-${i}`); await closeSheet(); continue; }
-    if (s.h1 !== s0.h1) { if (!seen.has(s.h1)) { seen.add(s.h1); await keep(`hp-${i}`); log(`  HP ${i} ${s.h1}`); if (s.rows) { await click('main button[data-testid="screen-row"]'); const r = await settle(); if (r.sheet || r.h1 !== s.h1) { await keep(`hp-${i}-row`); if (r.sheet) await closeSheet(); else await back(); } } } await back(); }
-    if ((await look()).h1 !== s0.h1) await toTab('hp');
+    if (s.h1 !== s0.h1 && !seen.has(s.h1)) {
+      seen.add(s.h1); await keep(`hp-${i}`); log(`  HP ${i} ${s.h1}`);
+      if (s.rows) { await click('main button[data-testid="screen-row"]'); const r = await settle(); if (r.sheet || r.h1 !== s.h1) { await keep(`hp-${i}-row`); if (r.sheet) await closeSheet(); else await back(); } }
+      // 切り替え（予約一覧・受付の設定 など）は、ほかの札も開いて、その 1 つめの行も見る
+      for (let t = 1; t < s.tabs; t++) {
+        if ((await tryCmd('click', { sel: '[data-testid="screen-tabs"] button', n: t }))?.error) break;
+        const s2 = await keep(`hp-${i}-tab-${t}`);
+        for (let k = 0; k < Math.min(s2.rows, 6); k++) {
+          if ((await tryCmd('click', { sel: 'main button[data-testid="screen-row"]', n: k }))?.error) break;
+          const r = await settle(); if (r.sheet || r.h1 !== s.h1) { await keep(`hp-${i}-tab-${t}-${k}`); if (r.sheet) await closeSheet(); else await back(); }
+        }
+      }
+    }
+    // 最初の画面へ：編集の画面のように下のタブが無い所は「戻る」で、ほかはタブで
+    for (let k = 0; k < 4; k++) { const e = await look(); if (e.h1 === s0.h1 && !e.back) break; if (e.back) await back(); else await toTab('hp'); }
   }
   return true;
 });

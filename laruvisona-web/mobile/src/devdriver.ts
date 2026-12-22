@@ -81,7 +81,7 @@ async function run(c: Cmd): Promise<unknown> {
         h1: q('h1')?.textContent ?? '', loading: all('main .note').some((n) => n.textContent === '読み込んでいます…'),
         sheet: !!q('.sheet'), preview: !!q('[data-testid="preview-overlay"]'), back: !!q('[data-testid="nav-back"]'),
         menu: all('[data-testid="menu-item"]').map((x) => x.getAttribute('data-screen')), rows: all('main [data-testid="screen-row"]').filter((x) => x.tagName === 'BUTTON').length,
-        buttons: all('main button').length, chars: text.length, y: Math.round(window.scrollY), wide: document.documentElement.scrollWidth > innerWidth, height: document.documentElement.scrollHeight, view: innerHeight,
+        buttons: all('main button').length, labels: all('main button').map((x) => (x.textContent ?? '').slice(0, 40)), tabs: all('[data-testid="screen-tabs"] button').length, chars: text.length, y: Math.round(window.scrollY), wide: document.documentElement.scrollWidth > innerWidth, height: document.documentElement.scrollHeight, view: innerHeight,
         bad: (text.match(/[^\n]*(読み込めません|読み取れません|つながりません|表示できません|エラー)[^\n]*/g) ?? []).slice(0, 3).map((x) => x.slice(0, 100)),
       };
     }
