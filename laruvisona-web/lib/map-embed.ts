@@ -6,3 +6,7 @@ export function mapEmbedUrl(place: string): string {
 export function mapPlaceOf(url: string): string | null {
   try { const u = new URL(url); return u.hostname === 'maps.google.com' && u.searchParams.get('output') === 'embed' ? u.searchParams.get('q') : null; } catch { return null; }
 }
+/** 印の付く場所を確かめるための、Google マップのページ（新しい画面で開く） */
+export function mapSearchUrl(place: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.trim().slice(0, 200))}`;
+}

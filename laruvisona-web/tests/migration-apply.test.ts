@@ -114,4 +114,7 @@ test('写真の一覧：ロゴ・ボタン・飾りは出さない・大きさ�
   const images = ['/wp/shop-1200x800.jpg', '/wp/shop-300x200.jpg', '/img/logo.png', '/img/btn_tel.jpg', '/img/icon-map.png', '/a.svg', '/works/roof.jpg', '/works/logos-shop.jpg', '/img/%E5%BA%97.jpg'].map((p) => ({ url: `https://example.com${p}`, alt: '' }));
   const got = photosFromPages([{ images } as never, { images: [{ url: 'https://example.com/works/roof.jpg', alt: '' }] } as never]).map((p) => p.url.replace('https://example.com', ''));
   assert.deepEqual(got, ['/wp/shop-1200x800.jpg', '/works/roof.jpg', '/img/%E5%BA%97.jpg']);
+  // 写真を作り直して配る口：道が同じでも、元の写真が違えば別の写真
+  const made = ['/_next/image?url=%2Flp%2Fshop.jpg&w=3840&q=75', '/_next/image?url=%2Flp%2Fshop.jpg&w=640&q=75', '/_next/image?url=%2Flp%2Froof.webp&w=3840&q=75', '/_next/image?url=%2Flogo.png&w=96&q=75', '/photo?id=3&w=800', '/photo?id=4&w=800', '/photo?id=4&w=200'].map((p) => ({ url: `https://example.com${p}`, alt: '' }));
+  assert.deepEqual(photosFromPages([{ images: made } as never]).map((p) => p.url.replace('https://example.com', '')), [made[0], made[2], made[4], made[5]].map((m) => m.url.replace('https://example.com', '')));
 });

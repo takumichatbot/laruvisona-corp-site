@@ -7,7 +7,7 @@ import { hpRegistry } from '../lib/app-screens/hp/index.ts';
 import { photoPlace } from '../lib/app-screens/hp/photo-source.ts';
 import { makeStarterSite } from '../lib/studio-start.ts';
 import { BLOCK_DEFS } from '../lib/studio-schema.ts';
-import { mapEmbedUrl } from '../lib/map-embed.ts';
+import { mapEmbedUrl, mapSearchUrl } from '../lib/map-embed.ts';
 import type { HpContext } from '../lib/hp-account/context.ts';
 
 // アプリ：いまのホームページから取り込む・写真の「ほかの選び方」・住所から地図（lib/app-screens/hp/import.ts・photo-source.ts・editor.ts）。2026-12-22
@@ -125,4 +125,10 @@ test('地図の節：住所を入れるだけで作れる（初めの値は、SE
   assert.ok((await failOf(hpRegistry.run('edit.block.map', 'POST', op(a.env, { place: '' })))).extra.fields?.place);
   const other = envOf('member', { pages, params: { page: 'p1', block: 'h' } });
   assert.equal((await failOf(hpRegistry.run('edit.block.map', 'POST', op(other.env, { place: '足立区' })))).status, 400);
+  // 印の場所を確かめるボタンは、住所から作った地図があるときだけ
+  const check = async (embedUrl: string) => (await hpRegistry.screen('hp.edit.block', envOf('member', { pages: [{ id: 'p1', name: 'トップ', path: '/', blocks: [{ id: 'm', type: 'map', data: { embedUrl } }] }], params: { page: 'p1', block: 'm' } }).env))
+    .blocks.flatMap((b) => (b.type === 'buttons' ? b.items : [])).find((x) => x.label.includes('確かめる'));
+  assert.deepEqual((await check(mapEmbedUrl('千住 1-2')))!.open, { url: mapSearchUrl('千住 1-2') });
+  assert.equal(await check(''), undefined);
+  assert.equal(await check('https://www.google.com/maps/embed?pb=!1m18'), undefined);
 });

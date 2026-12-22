@@ -18,7 +18,7 @@ import { editStudioBlock } from '@/lib/studio-image';
 import { colorRolesOf, ROLE_LABEL, type ColorRole, type RoleKey } from '@/lib/theme-roles';
 import { aiFields, applySectionProposal, type SectionProposal } from '@/lib/studio-ai';
 import { appOrigin } from '@/lib/public-site-url';
-import { mapEmbedUrl, mapPlaceOf } from '@/lib/map-embed';
+import { mapEmbedUrl, mapPlaceOf, mapSearchUrl } from '@/lib/map-embed';
 import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   AppFail, doPath, fieldError, notFound, oneLine, toScreen, vText,
@@ -313,8 +313,13 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     const ai = def && Object.keys(aiFields(block)).length ? await aiAvailable(e) : null;
     const items: Action[] = [];
     // 地図：住所を入れるだけで作れるようにする（埋め込みの URL は、パソコンの Google マップでないと取れない）
-    if (block.type === 'map') items.push({ label: '住所から地図を作る', style: 'primary', method: 'POST', path: doPath('edit.block.map', q), then: 'reload',
-      input: [{ key: 'place', label: '住所・場所の名前', type: 'text', required: true, max: 200, value: mapPlaceOf(str((block.data as Record<string, unknown>)?.embedUrl)) ?? placeOf(site), placeholder: '例：東京都足立区千住1-1-1', help: '番地まで入れると、正しい場所に印が付きます' }] });
+    if (block.type === 'map') {
+      const place = mapPlaceOf(str((block.data as Record<string, unknown>)?.embedUrl));
+      items.push({ label: '住所から地図を作る', style: 'primary', method: 'POST', path: doPath('edit.block.map', q), then: 'reload',
+        input: [{ key: 'place', label: '住所・場所の名前', type: 'text', required: true, max: 200, value: place ?? placeOf(site), placeholder: '例：東京都足立区千住1-1-1', help: '番地まで入れると、正しい場所に印が付きます' }] });
+      // プレビューでは地図が動かないので、公開の前に、印の場所を確かめられるようにする
+      if (place) items.push({ label: '印の場所を Google マップで確かめる', open: { url: mapSearchUrl(place) } });
+    }
     if (ai === true) items.push({ label: 'AI に文章の案を出してもらう', open: toScreen('hp.edit.ai', q) });
     // B 案を作る（A/B テスト）：この節の写しを B 案として、すぐ下に足す。同じ種類の B 案が、もうこのページにあれば出さない
     if (def && !isB(block) && !blocksOf(page).some((o) => o.type === block.type && isB(o))) {
