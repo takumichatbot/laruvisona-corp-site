@@ -33,6 +33,8 @@ type FieldBase = {
   key: string; label: string; help?: string; required?: boolean; readonly?: boolean;
   /** 同じまとまりの、ほかの項目が、その値のときだけ出す */
   show_if?: { key: string; in: string[] };
+  /** ふだんは触らない項目（行き先の URL・色・高さなど）。アプリは、フォームのいちばん下の「くわしい設定」にたたむ（知らない版のアプリでは、ふつうに出る。2026-12-22） */
+  fine?: boolean;
 };
 export type Field = FieldBase & (
   | { type: 'text'; value?: string; max?: number; placeholder?: string; input?: 'text' | 'tel' | 'email' | 'url' }

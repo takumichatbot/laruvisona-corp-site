@@ -11,6 +11,7 @@ import { listUrl } from '@/lib/hp-seo-content';
 import type { Metadata } from 'next';
 import PublishedSite from '@/components/PublishedSite';
 import { stripDuplicateHeadMeta, applyAbWinner } from '@/lib/published-html';
+import { replaceOldPageSwitch } from '@/lib/page-switch';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
 
@@ -205,7 +206,8 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   );
 
   // 旧ビルダーの「LARUbot」の節が焼き込んだ、押しても動かない「相談」のボタンも落とす（lib/html-export.ts。2026-12-22）
-  const withoutDeadChat = withoutBakedEmbeds.replace(/<!-- LARUbot widget -->\s*<script>[\s\S]*?<\/script>/g, '');
+  // ページの切り替えは、以前に公開した HTML でも、いまの形で動かす（まっ白になる・前のサイトへ戻れない不具合の直し。lib/page-switch.ts）
+  const withoutDeadChat = replaceOldPageSwitch(withoutBakedEmbeds.replace(/<!-- LARUbot widget -->\s*<script>[\s\S]*?<\/script>/g, ''));
 
   /*
     書き出し用の <head> に入っている身元のタグ（title・description・og:・

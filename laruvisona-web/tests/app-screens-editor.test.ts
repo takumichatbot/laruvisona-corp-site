@@ -317,3 +317,29 @@ test('中身をほかの画面で用意する節は、その画面へ進める�
   assert.deepEqual(fieldOf(sc, 'timeSlots')?.show_if, { key: 'mode', in: ['simple', 'calendar'] });
   assert.equal(fieldOf(sc, 'heading')?.show_if, undefined);
 });
+
+test('ボタンの行き先（2026-12-22）：何をするかを選ぶ（お問い合わせ・予約・ほかのページ・電話・URL）。# や tel: を手で書かなくてよい', async () => {
+  const contact = { id: 'b-con', type: 'contact', data: { heading: 'お問い合わせ' } };
+  const site = (link: string, more: Record<string, unknown> = {}) => ({ ...v1Site, settings_json: { businessInfo: { phone: '03-1234-5678' } }, blocks_json: { v: 2, pages: [
+    { id: 'page-main', name: 'トップページ', path: '/', blocks: [{ ...hero, data: { ...hero.data, ctaLink: link } }] }, { id: 'page-about', name: '会社案内', path: '/about', blocks: [contact] }] }, ...more });
+  const at = { page: 'page-main', block: 'b-hero' };
+  const show = async (link: string, perm: 'admin' | 'readonly' = 'admin') => { const sc = await screen('hp.edit.block', envOf(perm, site(link), at).env); return ['ctaLink__to', 'ctaLink__tel', 'ctaLink'].map((k) => fieldOf(sc, k)) as Array<Field & { value?: string | null; options?: Array<{ value: string; label: string }> }>; };
+  const [to, tel, url] = await show('#contact');
+  assert.equal(to.value, '#contact');
+  assert.deepEqual(to.options!.map((o) => o.value), ['#contact', '#page-about', 'tel', 'url'], '予約の節は無いので出さない・いまのページは出さない');
+  assert.equal(tel.value, '03-1234-5678'); assert.deepEqual(tel.show_if, { key: 'ctaLink__to', in: ['tel'] }); assert.equal(url.value, '');
+  assert.equal(to.fine, undefined, '「くわしい設定」にたたまない');
+  assert.deepEqual((await show('tel:0120-000-000')).map((f) => f.value), ['tel', '0120-000-000', '']);
+  assert.deepEqual((await show('https://line.me/x')).map((f) => f.value), ['url', '03-1234-5678', 'https://line.me/x']);
+  const old = await show('#services'); assert.equal(old[0].value, 'keep'); assert.match(old[0].options![0].label, /いまのまま（#services）/);
+  assert.equal((await show('#contact', 'readonly'))[0].readonly, true);
+  // 保存：選んだものを、公開のページの形に
+  const save = async (link: string, values: Record<string, unknown>) => { const a = envOf('admin', site(link), at); await run('edit.block.save', op(a.env, values)); return putBody(a.calls)?.blocks_json?.pages[0].blocks[0].data.ctaLink; };
+  assert.equal(await save('#contact', { ctaLink__to: 'tel', ctaLink__tel: '０３-1234-5678' }), 'tel:0312345678');
+  assert.equal(await save('#contact', { ctaLink__to: '#page-about' }), '#page-about');
+  assert.equal(await save('#contact', { ctaLink__to: 'url', ctaLink: 'https://example.com/a' }), 'https://example.com/a');
+  assert.equal(await save('#services', { ctaLink__to: 'keep', heading: '新しい見出し' }), '#services');
+  assert.equal(await save('#contact', { ctaLink: '#booking' }), '#booking', '以前の画面（行き先の文字をそのまま送る）でも保存できる');
+  assert.ok((await failOf(save('#contact', { ctaLink__to: 'tel', ctaLink__tel: 'なし' }))).extra.fields?.ctaLink__tel);
+  assert.ok((await failOf(save('#contact', { ctaLink__to: 'url', ctaLink: 'javascript:alert(1)' }))).extra.fields?.ctaLink);
+});
