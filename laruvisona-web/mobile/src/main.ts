@@ -152,6 +152,26 @@ let refreshAction: (() => unknown) | null = null;
 /** 開いたままの画面を新しくする。返すのは、次に読むまでの時間（ミリ秒） */
 type Poll = () => Promise<number>;
 let pollAction: Poll | null = null;
+/**
+ * 画面を替えたときの位置（新しい画面は頭・戻ったときは前の位置）。
+ * iOS の WebView は、送った位置から中身を替えると、頭へ戻す指示より前の位置を当て直すことがある（開いた画面が、下まで送られて出た。
+ * 2026-12-22・iOS 27.3 の全画面の写真で見つけた）。替えたあとの短いあいだは、指で触るまで、決めた位置に合わせ直す
+ */
+let placing = 0;
+function placeAt(y: number) {
+  const id = ++placing;
+  const until = performance.now() + 400;
+  window.scrollTo(0, y);
+  const again = () => {
+    if (id !== placing) return;
+    const want = Math.max(0, Math.min(y, document.documentElement.scrollHeight - window.innerHeight));
+    if (Math.abs(window.scrollY - want) > 1) window.scrollTo(0, want);
+    if (performance.now() < until) requestAnimationFrame(again);
+  };
+  requestAnimationFrame(again);
+}
+for (const ev of ['touchstart', 'wheel', 'keydown'] as const) window.addEventListener(ev, () => { placing++; }, { passive: true, capture: true });
+
 function page(o: PageOpts, ...body: Array<Node | null | false>) {
   currentTab = o.tab ?? null;
   backAction = o.back ?? null;
@@ -179,7 +199,7 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
     CONFIG.envLabel ? h('p', { class: 'env', text: `接続先：${CONFIG.envLabel}` }) : null,
   ].filter((n): n is HTMLElement => n !== null));
   if (o.keep) return;
-  window.scrollTo(0, 0);
+  placeAt(0);
   // 読み上げ（VoiceOver）の人にも、画面が替わったことが分かるように、見出しへ移る（押したボタンは、もう画面に無い）
   app.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
 }
@@ -277,7 +297,7 @@ function loginScreen(message = '') {
         h('button', { type: 'button', class: 'link muted', 'data-testid': 'login-policy', onClick: () => void openPage(appPolicy()) }, 'プライバシーポリシー'))),
     CONFIG.envLabel ? h('p', { class: 'env', text: `接続先：${CONFIG.envLabel}` }) : null,
   ].filter((n): n is HTMLElement => n !== null));
-  window.scrollTo(0, 0);
+  placeAt(0);
 }
 
 function resetScreen(prefill = '') {
@@ -1375,7 +1395,7 @@ function enter(t: Ticket, open: (back: Back) => unknown, reloadList: () => unkno
     app.className = kept.className;
     app.replaceChildren(...kept.nodes);
     currentTab = kept.tab; backAction = kept.back; refreshAction = kept.refresh; setPoll(kept.poll);
-    window.scrollTo(0, kept.y);
+    placeAt(kept.y);
   });
 }
 
@@ -1863,7 +1883,7 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
       notice ? note(notice, 'warn', 'chat-reply-conflict') : null,
       ...PARTS.map((x) => slots.get(x.name)!.el),
       reportLink(t, `chat:${d.id}`, again));
-    if (sent) window.scrollTo(0, document.documentElement.scrollHeight);
+    if (sent) placeAt(document.documentElement.scrollHeight);
   };
   /** 新しい発言を足す：最後の発言が見えていれば、返信の欄が同じ所に見えるように画面を送る。見えていなければ、知らせだけ出す */
   const showNew = (slot: HTMLElement, d: ConversationDetail) => {

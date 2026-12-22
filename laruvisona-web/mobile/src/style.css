@@ -103,6 +103,9 @@ input, textarea, select { width: 100%; font: inherit; font-size: 16px; padding: 
 /* 選ぶ欄（新しいサイトの業種など）：入力欄と同じ形にし、右に下向きの印を置く */
 select { appearance: none; -webkit-appearance: none; padding-right: 40px; background-image: linear-gradient(45deg, transparent 50%, var(--muted, #64748B) 50%), linear-gradient(135deg, var(--muted, #64748B) 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px, 6px 6px; background-repeat: no-repeat; }
 :root[data-theme="dark"] input, :root[data-theme="dark"] textarea, :root[data-theme="dark"] select { background-color: rgba(255, 255, 255, 0.06); }
+/* 日付・時刻の欄：iOS は OS の形のままだと幅 100% を聞かず、枠からはみ出す（2026-12-22・iOS 27.3）。形を外すと空のとき低くなるので、高さも決める */
+input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] { appearance: none; -webkit-appearance: none; display: block; min-width: 0; max-width: 100%; min-height: calc(1.6em + 26px); text-align: left; }
+input::-webkit-date-and-time-value { margin: 0; min-height: 1.6em; text-align: left; }
 input:focus, textarea:focus, select:focus { border-color: var(--accent-dot, #0284C7); box-shadow: 0 0 0 4px var(--accent-soft, rgba(2, 132, 199, 0.12)); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 
@@ -229,7 +232,7 @@ button.primary.danger { background: var(--danger); color: var(--danger-ink); }
 .tabbar button[data-tab="hp"][aria-current="page"] { background: var(--hp-soft); color: var(--hp); }
 .tabbar button[data-tab="seo"][aria-current="page"] { background: var(--seo-soft); color: var(--seo); }
 .with-tabs::after { content: ""; position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; height: calc(env(safe-area-inset-bottom) + 110px); pointer-events: none;
-  background: linear-gradient(180deg, transparent, var(--fade) 62%); }
+  background: linear-gradient(180deg, transparent, var(--fade) 48%, var(--bg) 70%); }
 
 /* ── ログイン ── */
 .login { min-height: 100vh; overflow: hidden; }
@@ -644,7 +647,8 @@ details.fold.chart-table[open] > summary { margin-bottom: 6px; }
 .chart-table th[scope="row"], .chart-table thead th:first-child { text-align: left; }
 
 /* 下から出る小さな画面（確かめ・入力・選ぶ） */
-html.sheet-open, html.sheet-open body { overflow: hidden; }
+/* 後ろの画面を動かさない。body にも付けると、見出し（sticky）が body に付いて送られてしまい、時計に重なる（2026-12-22） */
+html.sheet-open { overflow: hidden; }
 .sheet-backdrop { position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center; background: rgba(4, 8, 15, 0.45); animation: fade 0.16s ease-out; }
 .sheet { width: 100%; max-width: 640px; max-height: 88vh; overflow-y: auto; -webkit-overflow-scrolling: touch; outline: none;
   padding: 8px calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 20px) calc(env(safe-area-inset-left) + 20px);
