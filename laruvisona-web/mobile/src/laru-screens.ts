@@ -14,7 +14,6 @@
   ・HP の画面（サイトのホーム・問い合わせ・公開・設定など）は、HP のサーバーが同じ形で出す（2026-12-17）。
     呼んでよい口は /api/app/ の下だけ（Scope）。HP の記述だけ、外のページ（公開したサイトなど）を https の URL で指せる
 */
-import { sendsToAi } from './ai-consent';
 import { LaruAuthError, type HttpMethod, type HttpResult } from './laru-auth-core';
 import type { DataFail, DataResult } from './laru-data';
 
@@ -60,7 +59,8 @@ export type Field = FieldBase & (
   | { type: 'text'; value: string; max: number | null; placeholder: string | null; input: 'text' | 'tel' | 'email' | 'url' }
   | { type: 'textarea'; value: string; max: number | null; placeholder: string | null; lines: boolean; maxLines: number | null; suggest: Array<{ label: string; value: string }> }
   | { type: 'number'; value: number | null; min: number | null; max: number | null; step: number | null; unit: string | null }
-  | { type: 'toggle'; value: boolean }
+  /** ai：オンにして保存すると、内容を外部の AI の会社へ送り始める欄（larubot の 38 回目の 2-1。オンにする保存の前に、同意を確かめる） */
+  | { type: 'toggle'; value: boolean; ai?: true }
   | { type: 'select' | 'radio'; value: string | null; options: Option[] }
   | { type: 'multi'; value: string[]; options: Option[] }
   | { type: 'time' | 'date' | 'datetime'; value: string | null; min: string | null; max: string | null }
@@ -83,7 +83,7 @@ export type Confirm = { title: string | null; text: string; ok: string | null };
 export type Action = {
   id: string | null; label: string; style: 'primary' | 'secondary' | 'danger';
   confirm: Confirm | null;
-  /** 呼ぶ口（無ければ、行き先を開くだけ）。ai：内容を外部の AI の会社へ送る操作（同意があるときだけ行う。src/ai-consent.ts） */
+  /** 呼ぶ口（無ければ、行き先を開くだけ）。ai：内容を外部の AI の会社へ送る操作（記述の印のとおり。同意があるときだけ行う。src/ai-consent.ts） */
   call: { method: Method; path: string; body: Record<string, unknown>; ai?: true } | null;
   /** 押したときに聞く項目 */
   input: Field[];
@@ -293,7 +293,7 @@ export function parseAction(cid: Scope, v: unknown): Action | null {
     const path = appPath(cid, o.path);
     const method = String(o.method ?? 'POST').toUpperCase() as Method;
     if (!path || !METHODS.includes(method) || method === 'GET') return null;   // 呼べない口が書いてあるものは、出さない
-    call = { method, path, body: obj(o.body) ?? {}, ...(sendsToAi({ method, path, label, flag: o.ai }) ? { ai: true as const } : {}) };
+    call = { method, path, body: obj(o.body) ?? {}, ...(o.ai === true ? { ai: true as const } : {}) };
   }
   if (!call && !open) return null;
   return {
@@ -370,7 +370,7 @@ export function parseField(v: unknown, depth = 0): Field | null {
     case 'number':
       return { ...base, type, value: num(o.value), min: num(o.min), max: num(o.max), step: num(o.step), unit: str(o.unit, 12) };
     case 'toggle':
-      return { ...base, type, value: o.value === true };
+      return { ...base, type, value: o.value === true, ...(o.ai === true ? { ai: true as const } : {}) };
     case 'select':
     case 'radio': {
       const options = parseOptions(o.options);
@@ -647,6 +647,27 @@ export function changedBody(fields: Field[], values: Values): Values {
   return out;
 }
 
+/**
+ * AI へ送り始める欄（ai の印のある切り替え）を、この保存でオンにするか。was：いまの値（新しく作るときは null）。
+ * もともとオンのままの保存では聞かない（いまも、会社の設定のとおりに動いているため）
+ */
+export function startsAi(fields: Field[], values: Values, was: Values | null): boolean {
+  return fields.some((f) => {
+    if (f.readonly || !isShown(f, values)) return false;
+    const v = values[f.key], before = was?.[f.key];
+    if (f.type === 'toggle') return f.ai === true && v === true && before !== true;
+    if (f.type === 'group') return startsAi(f.fields, (obj(v) as Values | null) ?? {}, obj(before) as Values | null);
+    if (f.type === 'repeat') {
+      const old = Array.isArray(before) ? (before as Values[]) : [];
+      return (Array.isArray(v) ? (v as Values[]) : []).some((row, i) => {
+        const id = rowId(f.fields, row);
+        return startsAi(f.fields, row, (id === null ? old[i] : old.find((x) => rowId(f.fields, x) === id)) ?? null);
+      });
+    }
+    return false;
+  });
+}
+
 /** 変えたか（はじめの値と比べる。項目の並びが同じなら、文字にして比べられる） */
 export function isDirty(fields: Field[], values: Values): boolean {
   return JSON.stringify(bodyOf(fields, initialValues(fields))) !== JSON.stringify(bodyOf(fields, values));
@@ -698,7 +719,7 @@ export function parseBlock(cid: Scope, v: unknown): Block | null {
       const path = s ? appPath(cid, s.path) : null;
       const method = String(s?.method ?? 'PUT').toUpperCase() as Method;
       const submit = s && path && METHODS.includes(method) && method !== 'GET' ? { label: str(s.label, 30) ?? '保存する', method, path, confirm: parseConfirm(s.confirm),
-        ...(sendsToAi({ method, path, label: `${title ?? ''} ${str(s.label, 30) ?? ''}`, flag: s.ai }) ? { ai: true as const } : {}) } : null;
+        ...(s.ai === true ? { ai: true as const } : {}) } : null;
       return { type: 'form', title, id, help: str(o.help, 600), fields, unsaved: str(o.unsaved, 60), submit };
     }
     case 'list': {

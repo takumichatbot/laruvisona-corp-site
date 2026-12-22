@@ -8,6 +8,10 @@ const SITE = '11111111-1111-4111-8111-aaaaaaaaaaaa';
 test('受付一覧・編集は、サイト ID 付きの相対パスだけ開く', () => {
   assert.deepEqual(routeFromUrl(`/laruHP/contacts?site=${SITE}`), { kind: 'contacts', siteId: SITE });
   assert.deepEqual(routeFromUrl(`/laruHP/studio?siteId=${SITE}`), { kind: 'site', siteId: SITE });
+  // 会社の人みんなに届く HP の知らせには、会社の ID が付く（違う会社なら切り替えて開く。2026-12-22）。形の違う ID は捨てる
+  assert.deepEqual(routeFromUrl(`/laruHP/contacts?site=${SITE}&cid=cmp_a`), { kind: 'contacts', siteId: SITE, cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl(`/laruHP/booking?siteId=${SITE}&cid=cmp_a`), { kind: 'hpScreen', screen: 'hp.booking', siteId: SITE, cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl(`/laruHP/orders?siteId=${SITE}&cid=${encodeURIComponent('<x>')}`), { kind: 'hpScreen', screen: 'hp.orders', siteId: SITE });
 });
 
 test('外部 URL・独自のリンク・形の違うものは開かない（ホームへ）', () => {

@@ -7,14 +7,18 @@
   ・断られたときの error_description は、larubot が決めた日本語の文。そのまま画面に出す（無いときだけ、こちらの文）
   ・パスワードは larubot にだけ送り、端末に残さない
   ・更新トークンは安全な保存先にだけ置く。アクセストークンはメモリだけ（15 分。切れる 1 分前に更新）
-  ・更新は同時に 1 本だけ（larubot が更新トークンを毎回入れ替えるため。2 本目は 1 本目の結果を待つ）
+  ・更新は同時に 1 本だけ（larubot が更新トークンを毎回入れ替えるため。2 本目は 1 本目の結果を待つ。同じ頃に 401 になった読み込みも、1 回の更新を使う）
+  ・更新の答えが届かなかったら、すぐに、同じ（古い）更新トークンでもう 1 回だけ頼む。larubot は、入れ替えから 120 秒までは、すぐ前の
+    更新トークンを受け直す（38 回目の返事の 1-3）。過ぎると使い回しとみなされて、その端末のログインが取り消される
+  ・新しい更新トークンは、保存が終わってから使う
   ・更新が invalid_grant（取り消し・削除・期限切れ）ならログアウトの状態にする。通信の失敗ではログアウトにしない
 */
 export const LARU_CLIENT_ID = 'laru-hp-app';
 export const LARU_SESSION_KEY = 'app.laru.session';
 export const DELETE_CONFIRM_WORD = '削除します';
 
-export type HttpResult = { status: number; data: Record<string, unknown> | null };
+/** retryAfter：待つ秒数（429 の Retry-After ヘッダー。無ければ入らない） */
+export type HttpResult = { status: number; data: Record<string, unknown> | null; retryAfter?: number };
 /** larubot の口の呼び方。保存・実行（画面の記述の口。src/laru-screens.ts）は PUT・PATCH・DELETE も使う */
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type LaruHttp = (method: HttpMethod, path: string, o?: { json?: Record<string, unknown>; form?: Record<string, string>; bearer?: string }) => Promise<HttpResult>;
@@ -87,7 +91,7 @@ function errorOf(r: HttpResult, fallback: string): LaruAuthError {
   const code = typeof d.error === 'string' && d.error ? d.error : r.status === 429 ? 'rate_limited' : fallback;
   return new LaruAuthError(code, {
     description: typeof d.error_description === 'string' ? d.error_description.slice(0, 300) : '',
-    retryAfter: numOrNull(d.retry_after),
+    retryAfter: numOrNull(d.retry_after) ?? r.retryAfter ?? null,
     attemptsLeft: numOrNull(d.attempts_left),
     field: typeof d.field === 'string' ? d.field : null,
   });
@@ -105,6 +109,7 @@ function claimsOf(jwt: string): Record<string, unknown> {
 
 export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: () => number }) {
   const now = deps.now ?? Date.now;
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   let access: LaruAccess | null = null;
   let saved: Saved | null | undefined;
   let refreshing: Promise<LaruAccess | null> | null = null;
@@ -145,7 +150,9 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
     };
     // 前の人のログインに、別の人の更新トークンを重ねない（入れ替わったら前のものは捨てる）
     saved = { refresh, sub: next.sub, email: next.email, cid: next.cid };
-    await deps.store.set(LARU_SESSION_KEY, JSON.stringify(saved));
+    const row = JSON.stringify(saved);
+    try { await deps.store.set(LARU_SESSION_KEY, row); }
+    catch { await wait(300); await deps.store.set(LARU_SESSION_KEY, row); }   // 端末の保存は、まれに 1 回だけ失敗する。書けないままにすると、次に開いたときログインし直しになる
     access = next;
     return next;
   }
@@ -176,7 +183,11 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
       if (!s) { access = null; return null; }
       const form: Record<string, string> = { grant_type: 'refresh_token', refresh_token: s.refresh, client_id: LARU_CLIENT_ID };
       if (cid) form.cid = cid;
-      const r = await deps.http('POST', '/oauth/token', { form });
+      const send = () => deps.http('POST', '/oauth/token', { form });
+      // 答えが届かなかった（通信の失敗・時間切れ・サーバーの不調・読めない答え）：入れ替えだけが済んでいることがあるので、すぐに同じトークンでもう 1 回
+      const lost = (x: HttpResult | null) => !x || x.status >= 500 || (x.status === 200 && !(x.data?.access_token && x.data?.refresh_token));
+      const first = await send().catch((e) => { if (e instanceof LaruAuthError && e.code === 'network') return null; throw e; });
+      const r = lost(first) ? await send() : first!;
       if (r.status === 200) return adopt(r.data);
       if (r.data?.error === 'invalid_target') throw new LaruAuthError('invalid_target');
       if (r.data?.error === 'invalid_grant') { await clearLocal(); return null; }
@@ -206,9 +217,11 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
    */
   async function request(method: HttpMethod, path: string, json?: Record<string, unknown>): Promise<HttpResult> {
     const send = (token: string) => deps.http(method, path, { bearer: token, ...(json ? { json } : {}) });
-    const r = await send(await bearer());
+    const used = await bearer();
+    const r = await send(used);
     if (r.status !== 401) return r;
-    const a = await current(true);
+    // ほかの読み込みが、もう更新を済ませていれば、それを使う（同じ頃に 401 になった読み込みの数だけ、更新を送らない）
+    const a = access && access.token !== used && access.exp - 60_000 > now() ? access : await current(true);
     if (!a) throw new LaruAuthError('login_required');
     return send(a.token);
   }

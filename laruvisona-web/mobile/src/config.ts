@@ -14,7 +14,7 @@ export const CONFIG = {
   larubotBase: ((import.meta.env.VITE_LARUBOT_BASE as string) || '').replace(/\/$/, ''),
   /**
    * 新規登録で送る規約の版（larubot 側の 8 回目の 1-2：アプリで見せた larubot の利用規約・プライバシーポリシーの版の文字列）。
-   * larubot.tokyo/terms の最終改定日・/privacy の最終更新日（どちらも 2026-12-17。2026-12-22 に確かめた）。改定されたら直す（ストアへ出す前にも見る）
+   * larubot.tokyo/terms の最終改定日（2026-12-17）と /privacy の最終更新日（2026-12-22）の、新しいほう（larubot の 38 回目の 2-3）。改定されたら直す（ストアへ出す前にも見る）
    */
-  laruTermsVersion: (import.meta.env.VITE_LARU_TERMS_VERSION as string) || '2026-12-17',
+  laruTermsVersion: (import.meta.env.VITE_LARU_TERMS_VERSION as string) || '2026-12-22',
 };

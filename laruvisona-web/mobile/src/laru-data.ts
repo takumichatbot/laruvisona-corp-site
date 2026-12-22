@@ -23,11 +23,15 @@ export type LaruRequest = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: stri
 /** conflict：ほかの人の操作と重なった（409。返信：別の担当者が対応中）。画面は文を出して、読み直す */
 /** fields：入力がだめだった項目ごとの文（400 の fields。記事を直すときなど） */
 /** offline：サーバーに届かなかった（つながらない）。サーバーが断ったものとは分ける */
-export type DataFail = { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string; relogin?: true; conflict?: true; offline?: true; fields?: Record<string, string> };
+/** retryAfter：回数の上限に当たったとき（429）に、次に読むまで待つ秒数（larubot の 38 回目の 1-4） */
+export type DataFail = { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string; relogin?: true; conflict?: true; offline?: true; fields?: Record<string, string>; retryAfter?: number };
 export type DataResult<T> = { ok: true; value: T } | DataFail;
 export type Listing<T> = { items: T[]; next: string | null; counts: Record<string, number>; sample: boolean };
 
-/** larubot の対応の状態：open＝未対応・taken＝対応中（だれかが受け持っている）・done＝完了・none＝対応不要 */
+/**
+ * larubot の対応の状態：open＝未対応・taken＝対応中（だれかが受け持っている）・done＝完了・
+ * none＝対応不要（AI が通話の中で答え終えた電話など。未対応の数・一覧に入らない。handled も true。38 回目の 2-2）
+ */
 export type ReceptionStatus = 'open' | 'taken' | 'done' | 'none';
 export type Reception = {
   id: string; at: string | null; callerName: string | null;
@@ -52,6 +56,8 @@ export type ReceptionDetail = Reception & {
 export type Conversation = {
   id: string; at: string | null; startedAt: string | null; channel: string | null;
   visitorName: string | null; preview: string | null; open: boolean; unread: boolean;
+  /** この相手を止めている（これからの発言は、AI に渡らず・保存もされず・知らせも届かない。38 回目の 2-4） */
+  blocked: boolean;
 };
 /** by＝担当者の表示名（付くことがある）。image＝larubot に預かっている画像の URL（1 時間だけ有効。保存しない） */
 export type ChatMessage = { who: 'visitor' | 'ai' | 'staff'; text: string; at: string | null; by: string | null; image: string | null };
@@ -73,6 +79,8 @@ export type ConversationDetail = Conversation & {
    */
   ops: boolean; status: ChatStatus | null; statusLabel: string | null;
   assignee: (ChatPerson & { me: boolean }) | null; members: ChatPerson[]; memos: ChatMemo[];
+  /** 「この相手を止める」「もう一度受け付ける」を出してよいか・どこまで止まるかの説明（確かめの画面に、そのまま出す。38 回目の 2-4） */
+  canBlock: boolean; blockHelp: string | null;
 };
 export type CannedReply = { id: string; title: string; text: string };
 export type ArticleStatus = 'draft' | 'scheduled' | 'published';
@@ -137,14 +145,6 @@ export function parseReception(v: unknown): Reception | null {
   };
 }
 
-/**
- * AI が通話の中で答え終えていて、人の対応が要らない電話か（折り返しは要らない・題か折り返しの欄に「不要」「回答済み」とある）。
- * larubot は、だれも手を付けていない受付を、こういう電話も含めて open（未対応）で返す（2026-12-22 に、本物の会社で 148 件）。
- * 「対応が必要」に並べない・「回答済み」の札にするために見分ける
- */
-export const answeredByAi = (r: Pick<Reception, 'callback' | 'handled' | 'status' | 'title' | 'callbackLabel'>): boolean =>
-  !r.callback && !r.handled && r.status !== 'taken' && /不要|回答済み/.test(`${r.callbackLabel ?? ''} ${r.title ?? ''}`);
-
 const TALKER: Record<string, 'caller' | 'ai' | 'staff'> = { caller: 'caller', customer: 'caller', user: 'caller', ai: 'ai', assistant: 'ai', bot: 'ai', staff: 'staff', agent: 'staff', operator: 'staff' };
 export function parseReceptionDetail(v: unknown): ReceptionDetail | null {
   const base = parseReception(v);
@@ -187,6 +187,7 @@ export function parseConversation(v: unknown): Conversation | null {
     preview: str(first(o, 'preview', 'last_message'), 200),
     open: first(o, 'open', 'needs_human') === true,
     unread: o.unread === true,
+    blocked: o.blocked === true,
   };
 }
 
@@ -210,6 +211,7 @@ export function parseConversationDetail(v: unknown): ConversationDetail | null {
     ...base, messages, canReply: o.can_reply === true, sample: o.sample === true,
     canSendImage: typeof o.can_send_image === 'boolean' ? o.can_send_image : base.channel === 'web',
     ops: typeof o.can_operate === 'boolean' ? o.can_operate : status !== null, status, statusLabel: str(o.status_label, 30),
+    canBlock: o.can_block === true, blockHelp: str(o.block_help, 400),
     assignee: a && aid ? { id: aid, name: str(a.name, 60) ?? '', me: a.me === true } : null,
     members: (Array.isArray(o.members) ? o.members : []).flatMap(person).slice(0, 200),
     memos: (Array.isArray(o.memos) ? o.memos : []).flatMap((m) => {
@@ -304,7 +306,7 @@ export function createLaruData(request: LaruRequest) {
       return { ok: false, reason: 'error', message: desc || '入力を確かめてください。', ...(Object.keys(fields).length ? { fields } : {}) };
     }
     if (r.status === 401) return { ok: false, reason: 'error', message: 'もう一度ログインしてください。' };
-    if (r.status === 429) return { ok: false, reason: 'error', message: desc || '回数が多すぎます。少し待ってからお試しください。' };
+    if (r.status === 429) return { ok: false, reason: 'error', message: desc || '回数が多すぎます。少し待ってからお試しください。', ...(r.retryAfter ? { retryAfter: r.retryAfter } : {}) };
     if (r.status === 409) return { ok: false, reason: 'error', message: desc || 'ほかの方の操作と重なりました。読み直してから、もう一度お試しください。', conflict: true };
     return { ok: false, reason: 'error', message: desc || '読み込めませんでした。時間をおいて開き直してください。' };
   }
@@ -367,6 +369,13 @@ export function createLaruData(request: LaruRequest) {
     },
     release(cid: string, id: string) {
       return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/release`, {}, parseConversationDetail, 'gone');
+    },
+    /**
+     * 迷惑な相手を止める・もう一度受け付ける（undo）。答えは、操作したあとの会話の中身（38 回目の 2-4）。
+     * 止めると、その会話は完了になり、返信・担当・再開は 409（社内メモは書ける）。見本の会話では、見本の印に書くだけ
+     */
+    block(cid: string, id: string, undo = false) {
+      return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/block`, undo ? { undo: true } : {}, parseConversationDetail, 'gone');
     },
     /** 定型文の一覧（返信の欄に入れて使う。使えないプランの会社は 403＝denied） */
     canned(cid: string) {

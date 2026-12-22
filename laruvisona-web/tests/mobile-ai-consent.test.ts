@@ -1,18 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { AI_NOTICE, AI_NOTICE_VERSION, aiAnswerKey, readAnswer, sendsToAi, writeAnswer } from '../mobile/src/ai-consent.ts';
-import { hpScope, parseAction, parseBlock, pickTypes, setFileOrigins } from '../mobile/src/laru-screens.ts';
+import { AI_NOTICE, AI_NOTICE_VERSION, aiAnswerKey, opensAiPage, readAnswer, writeAnswer } from '../mobile/src/ai-consent.ts';
+import { hpScope, initialValues, parseAction, parseBlock, pickTypes, setFileOrigins, startsAi, type Values } from '../mobile/src/laru-screens.ts';
 import { cloneData, hasOwn } from '../mobile/src/polyfill.ts';
 
 // AI に送る内容の説明と同意（Apple の審査の決まり 5.1.2(i)）・ファイルの種類（動画を選べない）・古い iOS の穴うめ。2026-12-22
 const CID = 'cmp_a';
 setFileOrigins(['https://larubot.tokyo']);
 
-test('説明：4 つのサービスそれぞれに、送る内容と送り先（会社の名前）がある', () => {
+test('説明：4 つのサービスそれぞれに、送る内容と送り先（会社の名前）がある。中身は、larubot の 38 回目の 1-1 の表・ポリシーと同じ', () => {
   assert.deepEqual(AI_NOTICE.map((n) => n.tab), ['call', 'chat', 'seo', 'hp']);
   for (const n of AI_NOTICE) { assert.ok(n.data.length > 5, n.tab); assert.match(n.to, /OpenAI|Google（Gemini）|Anthropic（Claude）/); }
   assert.match(AI_NOTICE.find((n) => n.tab === 'hp')!.to, /Anthropic/);
+  const of = (tab: string) => AI_NOTICE.find((n) => n.tab === tab)!.data;
+  for (const part of ['通話の音声と文字', '留守番電話の音声', '電話番号', '会社の情報', 'お伝えすること']) assert.ok(of('call').includes(part), part);
+  for (const part of ['会話と画像', '商品', '名刺の写真', 'メールの内容', 'お客さま・案件の情報', '会社の情報']) assert.ok(of('chat').includes(part), part);
+  for (const part of ['キーワード', '記事の文', 'サイトの URL', 'お客さまが書いた質問']) assert.ok(of('seo').includes(part), part);
+  // 送る内容を変えたら、版も変える（前の説明への答えは使わず、もう一度聞く）
+  assert.notEqual(AI_NOTICE_VERSION, '2026-12-22');
 });
 
 test('答え：この版の説明への答えだけを使う。まだ・前の版・読めないものは、もう一度聞く。アカウントごとに分ける', () => {
@@ -24,53 +30,65 @@ test('答え：この版の説明への答えだけを使う。まだ・前の�
   assert.notEqual(aiAnswerKey('a'), aiAnswerKey('b'));
 });
 
-test('内容を AI の会社へ送る操作：印（ai）があれば従う。無ければ、口の道と名前で見分ける。設定の保存は、送る操作にしない', () => {
-  const app = (tail: string) => `/api/v1/companies/${CID}/app/${tail}`;
-  const yes: Array<[string, string, string]> = [
-    ['POST', 'seo/articles', 'つくる'], ['POST', 'seo/articles/bulk', 'この 2 本をつくる'], ['POST', 'seo/articles/strategy', 'この構成で記事をつくる'], ['POST', 'seo/articles/a1/rewrite', 'AI で書き直す'],
-    ['POST', 'seo/articles/sample-a3/internal-links', '内部リンクを AI で足す'], ['POST', 'seo/articles/a1/ai/image', ''], ['POST', 'seo/recon', '分析する'], ['PUT', 'seo/autopilot', '保存する'], ['POST', 'seo/keywords/mine', 'x'],
-    ['POST', 'seo/performance/growth', '伸ばし方の提案を読む'], ['POST', 'bot/crm/cards/scan', '読み取る'], ['POST', 'bot/crm/contacts/1/mail/draft', '下書き'], ['POST', 'bot/crm/mail/1/draft', '下書き'], ['POST', 'bot/aio/check', 'しらべる（30 秒ほど）'],
-    ['POST', 'call/voice/preview', '試聴を作る'], ['POST', 'bot/something/new', 'AI で要約する'],
-  ];
-  for (const [method, tail, label] of yes) assert.equal(sendsToAi({ method, path: app(tail), label }), true, `${method} ${tail}`);
-  const no: Array<[string, string, string]> = [
-    ['PUT', 'bot/design/agent', 'AI の動き方 保存する'], ['PUT', 'call/callbacks/ai-callback', 'AI の折り返し 保存する'], ['POST', 'seo/keywords/suggest', 'サジェストから足す'], ['POST', 'seo/articles/a1/unpublish', '下書きに戻す'],
-    ['PUT', 'seo/articles/a1/meta', '保存する'], ['POST', 'bot/crm/cards', '登録する'], ['DELETE', 'seo/articles/a1', 'AI の記事を消す'], ['POST', 'bookings', '予約を入れる'], ['POST', 'seo/articles/a1/wordpress', 'WordPress へ送る'],
-  ];
-  for (const [method, tail, label] of no) assert.equal(sendsToAi({ method, path: app(tail), label }), false, `${method} ${tail}`);
-  // 印は、道と名前より先
-  assert.equal(sendsToAi({ method: 'POST', path: app('seo/articles'), label: 'つくる', flag: false }), false);
-  assert.equal(sendsToAi({ method: 'PUT', path: app('bot/qa/1'), label: '保存する', flag: true }), true);
-});
-
-test('画面の記述：押せるもの・入力のまとまりに、AI の印が付く（HP の記述は、印のとおり）', () => {
-  const act = parseAction(CID, { label: '読み取る', method: 'POST', path: `/api/v1/companies/${CID}/app/bot/crm/cards/scan` });
-  assert.equal(act?.call?.ai, true);
-  assert.equal('ai' in (parseAction(CID, { label: '消す', method: 'POST', path: `/api/v1/companies/${CID}/app/bot/qa/bulk-delete` })?.call ?? {}), false, 'ふつうの操作には、印の欄を作らない');
+test('画面の記述：AI の会社へ送る操作は、印（ai: true）のとおり。無い・false は送らない（口の道や名前では見分けない）', () => {
+  const path = `/api/v1/companies/${CID}/app/bot/qa/1`;
+  const act = (o: Record<string, unknown>) => parseAction(CID, { label: '保存する', method: 'PUT', path, ...o })?.call;
+  assert.equal(act({ ai: true })?.ai, true);
+  for (const o of [{}, { ai: false }, { ai: 'true' }, { ai: 1 }]) assert.equal('ai' in (act(o) ?? {}), false, JSON.stringify(o));
+  assert.equal('ai' in (parseAction(CID, { label: 'AI で並べ替える', method: 'POST', path })?.call ?? {}), false, '名前に「AI」とあっても、印が無ければ送らない操作');
   const hp = hpScope(false);
   assert.equal(parseAction(hp, { label: 'リードスコア分析', method: 'POST', path: '/api/app/do/chatlogs.leads?site=s', ai: true })?.call?.ai, true);
-  const form = parseBlock(hp, { type: 'form', id: 'ai', fields: [{ key: 'prompt', label: 'どう直したいか', type: 'textarea' }], submit: { label: '案を出してもらう', method: 'POST', path: '/api/app/do/edit.ai?site=s', ai: true } });
-  assert.equal(form?.type === 'form' && form.submit?.ai, true);
-  const save = parseBlock(hp, { type: 'form', id: 'x', fields: [{ key: 'name', label: '名前', type: 'text' }], submit: { label: '保存する', method: 'PUT', path: '/api/app/do/site.name?site=s' } });
-  assert.equal(save?.type === 'form' && save.submit && 'ai' in save.submit, false);
+  const form = (submit: Record<string, unknown>) => parseBlock(hp, { type: 'form', id: 'x', title: 'AI の設定', fields: [{ key: 'name', label: '名前', type: 'text' }], submit: { label: '保存する', method: 'PUT', path: '/api/app/do/site.name?site=s', ...submit } });
+  const on = form({ ai: true }), off = form({});
+  assert.equal(on?.type === 'form' && on.submit?.ai, true);
+  assert.equal(off?.type === 'form' && !!off.submit && 'ai' in off.submit, false);
 });
 
-test('larubot の例（23〜35 回目）：「AI」と書いてある実行の操作は、ひとつ残らず、同意を先に確かめる操作になる', () => {
-  const dir = new URL('./fixtures/', import.meta.url);
-  const seen = new Set<string>();
-  const walk = (o: unknown, title: string) => {
-    if (Array.isArray(o)) return o.forEach((x) => walk(x, title));
-    if (!o || typeof o !== 'object') return;
-    const x = o as Record<string, unknown>;
-    if (typeof x.path === 'string' && x.path.includes('/app/') && typeof x.label === 'string') {
-      const path = x.path.replaceAll('{cid}', CID).replaceAll('{id}', 'a1');
-      const method = String(x.method ?? 'POST').toUpperCase();
-      if (method === 'POST' && /AI/.test(`${title} ${x.label}`)) { seen.add(x.label); assert.equal(sendsToAi({ method, path, label: `${title} ${x.label}`, flag: x.ai }), true, `${x.label}：${path}`); }
+test('HP のサーバーの記述：AI の会社へ送る操作には、どれも印が付いている（印だけで見分けるので、付け忘れると聞かずに送ってしまう）', () => {
+  // HP の画面が、AI のサーバーの口（/api/ai/*）を呼ぶ操作の名前。増やしたら、ここと画面の印の両方に足す
+  const dir = new URL('../lib/app-screens/hp/', import.meta.url);
+  if (!fs.existsSync(dir)) return;               // サーバーの側の枝に無い置き方のときは、確かめない
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
+    for (const line of fs.readFileSync(new URL(f, dir), 'utf8').split('\n')) {
+      if (/method: 'POST'/.test(line) && /label: '[^']*AI/.test(line)) assert.match(line, /ai: true/, `${f}：${line.trim().slice(0, 120)}`);
     }
-    for (const [k, v] of Object.entries(x)) walk(v, k === 'submit' && typeof x.title === 'string' ? x.title : '');
-  };
-  for (const f of fs.readdirSync(dir).filter((n) => n.startsWith('larubot-screens') && n.endsWith('.json'))) walk(JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8')), '');
-  assert.ok(seen.size >= 8, [...seen].join('・'));
+  }
+});
+
+test('AI へ送り始める欄（切り替え）：オンにする保存の前に聞く。もともとオン・オフにする・出していない欄では聞かない。新しく作るときは、オンなら聞く', () => {
+  const block = parseBlock(CID, { type: 'form', id: 'a', submit: { label: '保存する', method: 'PUT', path: `/api/v1/companies/${CID}/app/bot/crm/automation/1` },
+    fields: [
+      { key: 'name', label: '名前', type: 'text', value: 'x' },
+      { key: 'use_ai', label: 'AI が書く', type: 'toggle', value: false, ai: true },
+      { key: 'plain', label: 'ふつうの切り替え', type: 'toggle', value: false },
+      { key: 'more', label: 'くわしく', type: 'group', fields: [{ key: 'ai_call', label: 'AI の電話', type: 'toggle', value: true, ai: true, show_if: { key: 'mode', in: ['on'] } }, { key: 'mode', label: '動き', type: 'select', value: 'off', options: [{ value: 'on', label: 'する' }, { value: 'off', label: 'しない' }] }] },
+      { key: 'rows', label: '手順', type: 'repeat', fields: [{ key: 'ai', label: 'AI が書く', type: 'toggle', ai: true }], value: [{ id: 7, ai: true }, { id: 8, ai: false }] },
+    ] });
+  assert.ok(block?.type === 'form');
+  const fields = block.fields;
+  const was = initialValues(fields);
+  const now = (edit: (v: Values) => void) => { const v = initialValues(fields); edit(v); return v; };
+  assert.equal(startsAi(fields, now(() => undefined), was), false, '変えていない');
+  assert.equal(startsAi(fields, now((v) => { v.use_ai = true; }), was), true, 'オンにした');
+  assert.equal(startsAi(fields, now((v) => { v.plain = true; }), was), false, '印の無い切り替え');
+  assert.equal(startsAi(fields, now((v) => { (v.more as Values).mode = 'on'; }), was), false, 'もともとオンの欄が出てきただけ');
+  assert.equal(startsAi(fields, now((v) => { (v.rows as Values[])[1].ai = true; }), was), true, '行の中の欄');
+  assert.equal(startsAi(fields, now((v) => { (v.rows as Values[]).reverse(); }), was), false, '並べ替えただけ（行の印で、同じ行を見る）');
+  assert.equal(startsAi(fields, now((v) => { (v.rows as Values[]).push({ ai: true }); }), was), true, '足した行');
+  assert.equal(startsAi(fields, now((v) => { v.use_ai = true; }), null), true, '新しく作る');
+  assert.equal(startsAi(fields, now((v) => { v.rows = []; }), null), false, '新しく作る：オンの欄が無い（出していない欄は数えない）');
+  const view = fs.readFileSync(new URL('../mobile/src/screens-view.ts', import.meta.url), 'utf8');
+  assert.match(view, /submit\.ai \|\| startsAi\(b\.fields, values, submit\.method === 'POST' \? null : initialValues\(b\.fields\)\)/);
+  assert.match(view, /startsAi\(a\.input, values, call\.method === 'POST' \? null : initialValues\(a\.input\)\)/);
+});
+
+test('アプリの中で開く画面のうち、マイクの音声を AI の会社へ送るもの（AI と話して試す）は、開く前に聞く', () => {
+  for (const p of ['/in-app/call/try', '/in-app/call/try?cid=cmp_a', '/in-app/call/try/']) assert.equal(opensAiPage(p), true, p);
+  for (const p of ['/in-app/call/setup?cid=cmp_a', '/in-app/call/tryout', '/in-app/chat/setup']) assert.equal(opensAiPage(p), false, p);
+  const main = fs.readFileSync(new URL('../mobile/src/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /if \(ref\.kind === 'web'\) return void \(async \(\) => \{ if \(!opensAiPage\(ref\.path\) \|\| \(await ensureAi\(\)\)\)/);
+  // 記述の外の AI（記事の本文の書き直し・画像）は、いつも先に聞く
+  for (const name of ['aiRewrite', 'aiImage']) assert.match(main, new RegExp(`ensureAi\\(\\)\\)\\) return \\{ ok: false, message: AI_NOT_ALLOWED \\};\\s+const res = await laruData\\.${name}\\(`), name);
 });
 
 test('ファイルの種類：いつも書く。動画と「何でも」は外す（iOS の「ビデオを撮る」は、マイクの許可の文が無いと落ちる）', () => {

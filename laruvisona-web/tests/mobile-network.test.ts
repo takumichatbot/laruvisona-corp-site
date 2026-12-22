@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createLaruAuth, LARU_SESSION_KEY, LaruAuthError, type HttpResult } from '../mobile/src/laru-auth-core.ts';
-import { answeredByAi, createLaruData, parseReception } from '../mobile/src/laru-data.ts';
+import { createLaruData, parseReception } from '../mobile/src/laru-data.ts';
 import { createLaruScreens } from '../mobile/src/laru-screens.ts';
 
 // つながらないとき（圏外・電波が弱い・larubot が答えられない）：ログインを終わらせない・サーバーが断ったものと分ける。2026-12-22
@@ -71,14 +71,15 @@ test('読み直し：引いて更新・開き直しは、答えがそろうま�
   assert.match(main, /if \(!r\.ok && r\.reason === 'error'\) return force \? null : kept\?\.menu \?\? null;/, '読めなかったことを覚えると、つながってもメニューが出ない');
 });
 
-test('AI が通話の中で答え終えた電話（人の対応は不要）は、「対応が必要」に並べない。折り返しの要る電話・対応中・題だけの電話は、そのまま', () => {
-  const row = (o: Record<string, unknown>) => parseReception({ id: '1', status: 'open', status_label: '未対応', handled: false, callback: false, ...o })!;
-  assert.equal(answeredByAi(row({ title: '通話内で回答済み（担当者の対応は不要です）' })), true, 'larubot は、これも open（未対応）で返す');
-  assert.equal(answeredByAi(row({ title: '営業時間の確認', callback_label: '不要' })), true);
-  assert.equal(answeredByAi(row({ title: '外壁の塗り替えの見積もり', callback: true, callback_label: '折り返し希望' })), false);
-  assert.equal(answeredByAi(row({ title: '資料の送付のご希望' })), false);
-  assert.equal(answeredByAi(row({ title: '通話内で回答済み', status: 'taken' })), false, 'だれかが受け持っている');
-  assert.equal(answeredByAi(row({ title: '通話内で回答済み', status: 'done', handled: true })), false, '完了は、完了の札のまま');
+test('AI が通話の中で答え終えた電話は、larubot の状態（none＝対応不要・handled）だけで見る。題の文字では見分けない（担当者が「対応が要る」にした電話は open に戻る。38 回目の 2-2）', () => {
+  const none = parseReception({ id: '1', title: '通話内で回答済み（担当者の対応は不要です）', status: 'none', status_label: '対応不要', callback: false, handled: true })!;
+  assert.deepEqual([none.status, none.statusLabel, none.handled], ['none', '対応不要', true]);
+  const back = parseReception({ id: '1', title: '通話内で回答済み（担当者の対応は不要です）', status: 'open', status_label: '未対応', callback: false, handled: false })!;
+  assert.deepEqual([back.status, back.handled], ['open', false]);
+  const main = read('main.ts');
+  assert.doesNotMatch(main + read('laru-data.ts'), /answeredByAi|不要\|回答済み/, '題での見分けは外した');
+  assert.match(main, /const calls = d\.calls\?\.state === 'ok' \? d\.calls\.list\.items\.filter\(\(x\) => !x\.handled\) : \[\];/);
+  assert.match(main, /d\.status === 'none' \? '対応が要る' : d\.handled \? '未対応に戻す' : '対応済みにする'/);
 });
 
 test('iPhone：時計の所に OS の影を出さない・OS の部品（キーボードなど）の色を、アプリの「画面の色」にそろえる', () => {

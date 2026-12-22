@@ -10,7 +10,7 @@ import { h, icon } from './ui';
 import { renderArticleBody } from './article-view';
 import { closeAllSheets, confirmSheet, openSheet } from './sheet';
 import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type RichArticle, type Upload } from './screens-form';
-import { applyDraft, bodyOf, changedBody, initialValues, isDirty, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
+import { applyDraft, bodyOf, changedBody, initialValues, isDirty, startsAi, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
 import type { DataResult } from './laru-data';
 
 export type ScreenHost = {
@@ -142,6 +142,8 @@ function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>)
     ev.preventDefault();
     const errors = validate(a.input, values);
     if (Object.keys(errors).length) { showErrors(ui, errors).first?.scrollIntoView({ block: 'center' }); return; }
+    // AI へ送り始める欄をオンにした：送る前に、同意を確かめる（押したものそのものが送る操作なら、開く前に聞いてある）
+    if (startsAi(a.input, values, call.method === 'POST' ? null : initialValues(a.input)) && !(await aiAllowed(host))) return;
     // 送る前の確かめ（配信など、送ると取り消せないもの）：入力を書き終えてから聞く。やめたら、入力はそのまま（30 回目）
     if (a.confirm && !(await confirmSheet({ title: a.confirm.title ?? a.label, text: a.confirm.text, ok: a.confirm.ok ?? a.label, danger: a.style === 'danger' }))) return;
     if (!host.live()) return s.close();
@@ -235,7 +237,7 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
       (shown.first ?? status).scrollIntoView({ block: 'center' });
       return;
     }
-    if (submit.ai && !(await aiAllowed(host))) return;
+    if ((submit.ai || startsAi(b.fields, values, submit.method === 'POST' ? null : initialValues(b.fields))) && !(await aiAllowed(host))) return;
     // 送る前の確かめ（一斉に送る、など。入力の確かめを通ってから聞く）
     if (submit.confirm && !(await confirmSheet({ title: submit.confirm.title ?? submit.label, text: submit.confirm.text, ok: submit.confirm.ok ?? submit.label }))) return;
     if (!host.live()) return;

@@ -19,6 +19,12 @@ function parse(text: unknown): Record<string, unknown> | null {
   try { return JSON.parse(text) as Record<string, unknown>; } catch { return null; }
 }
 
+/** 429 の Retry-After（秒）。大文字・小文字は、端末によって違う */
+function retryAfterOf(status: number, header: (name: string) => string | null | undefined): { retryAfter?: number } {
+  if (status !== 429 && status !== 503) return {};
+  const n = Number(header('retry-after'));
+  return Number.isFinite(n) && n > 0 && n <= 3600 ? { retryAfter: Math.ceil(n) } : {};
+}
 const http: LaruHttp = async (method, path, o = {}) => {
   const url = `${CONFIG.larubotBase}${path}`;
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -33,11 +39,12 @@ const http: LaruHttp = async (method, path, o = {}) => {
       // larubot の 32 回目の 1-6）。記事の本文の AI（手直し 5〜20 秒・画像 10〜30 秒。35 回目の 5 章）も。待ち時間を 130 秒にする。ほかは 20 秒
       const long = method !== 'GET' && (/\/app\//.test(path) || /\/seo\/articles\/[^/]+\/ai\/(rewrite|image)$/.test(path));
       const r = await CapacitorHttp.request({ method, url, headers, data: o.json ?? o.form, responseType: 'text', connectTimeout: 15_000, readTimeout: long ? 130_000 : 20_000 });
-      return { status: r.status, data: parse(r.data) } satisfies HttpResult;
+      const headers2 = (r.headers ?? {}) as Record<string, string>;
+      return { status: r.status, data: parse(r.data), ...retryAfterOf(r.status, (name) => headers2[Object.keys(headers2).find((k) => k.toLowerCase() === name) ?? '']) } satisfies HttpResult;
     }
     const body = o.json ? JSON.stringify(o.json) : o.form ? new URLSearchParams(o.form).toString() : undefined;
     const r = await fetch(url, { method, headers, body, cache: 'no-store' });
-    return { status: r.status, data: parse(await r.text()) };
+    return { status: r.status, data: parse(await r.text()), ...retryAfterOf(r.status, (name) => r.headers.get(name)) };
   } catch {
     throw new LaruAuthError('network');
   }

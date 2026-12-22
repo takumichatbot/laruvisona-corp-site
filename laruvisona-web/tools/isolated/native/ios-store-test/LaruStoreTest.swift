@@ -113,6 +113,16 @@ final class LaruStoreTest: XCTestCase {
             try await until("ホーム", there("home-summary"), 60)
             check("ログイン（偽物の larubot）", true)
         }
+        // 契約の無い会社へ替えてから買う。はじめの会社（cmp_test）には、偽物の larubot が App Store の契約を持たせている。この端末の購入ではないので、
+        // アプリは「別の Apple ID で買ったもの」として、買う・替えるを止める（正しい動き）。会社は、起こす側が /__test/member で足しておく
+        await step("契約の無い会社へ替える") {
+            try await tap("account-top"); try await tap("company-cmp_st")
+            try await until("替えた会社のホーム", there("home-summary"), 60)
+            try await tap("account-top")
+            try await until("いまの会社", has("company-current", "購入の試しの会社"), 30)
+            try await tap("nav-back"); try await until("ホームへ戻る", there("home-summary"), 30)
+            check("契約の無い会社へ替えられる", true)
+        }
         await step("買う") {
             try await tap("account-top"); try await tap("open-plans")
             try await until("値段が出る", "document.querySelectorAll('[data-testid=\"plans-list-hp\"] .plan-price strong').length === 5")
