@@ -246,7 +246,8 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
     },
     async requestPasswordReset(email: string): Promise<void> {
       const r = await deps.http('POST', '/api/app/v1/auth/password/forgot', { json: { email: email.trim() } });
-      if (r.status === 429 || r.status === 400 || r.status >= 500) throw errorOf(r, 'server_error');
+      // 登録の無いメールアドレスでも、larubot は同じ答え（成功）を返す。成功のほかは「送れなかった」として出す（送れていないのに、次の画面へ進めない。2026-12-22）
+      if (r.status < 200 || r.status > 299) throw errorOf(r, 'server_error');
     },
     async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
       const r = await deps.http('POST', '/api/app/v1/auth/password/reset', { json: { email: email.trim(), code: code.trim(), password: newPassword } });

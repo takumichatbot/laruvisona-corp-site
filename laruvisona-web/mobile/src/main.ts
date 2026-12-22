@@ -47,7 +47,7 @@ import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './
 import { canOpenSettings, pushAfterLogin, pushBeforeLogout, pushDisable, pushEnable, pushStatus, onPushArrive, onPushTap } from './push';
 import { CONFIG } from './config';
 import { appStore } from './store';
-import { h, icon, logo, todayLabel, sameDay, hm } from './ui';
+import { h, icon, logo, passwordField, todayLabel, sameDay, hm } from './ui';
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
@@ -247,11 +247,12 @@ const note = (text: string, kind: 'info' | 'warn' | 'error' = 'info', testid?: s
 const tag = (text: string, kind: 'live' | 'muted' | 'accent' = 'accent') => h('span', { class: `pill ${kind}`, text });
 
 /* ── ログイン ── */
-function loginScreen(message = '') {
+function loginScreen(message = '', prefill = '') {
   begin();
   site = null; guest = false; currentTab = null;
-  const email = h('input', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true, id: 'email', 'aria-label': 'メールアドレス', placeholder: 'ご契約時のメールアドレス' });
-  const password = h('input', { type: 'password', autocomplete: 'current-password', required: true, id: 'password', 'aria-label': 'パスワード' });
+  const email = h('input', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true, id: 'email', 'aria-label': 'メールアドレス', placeholder: 'ご契約時のメールアドレス', value: prefill || undefined });
+  const pw = passwordField({ id: 'password', autocomplete: 'current-password', required: true, 'aria-label': 'パスワード' });
+  const password = pw.input;
   const error = h('p', { class: 'note error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary brand' }, 'ログイン');
   const form = h('form', { class: 'login-form',
@@ -270,7 +271,7 @@ function loginScreen(message = '') {
     },
   },
   h('label', { for: 'email', text: 'メールアドレス' }), email,
-  h('label', { for: 'password', text: 'パスワード' }), password,
+  h('label', { for: 'password', text: 'パスワード' }), pw.el,
   error, submit);
   // 昇っていく泡（飾り。動きを減らす設定では止まる）。位置は CSSOM で入れる（HTML の style 属性は使わない）
   const bubbles = h('div', { class: 'bubbles', 'aria-hidden': 'true' });
@@ -339,11 +340,24 @@ function afterLaruStep(step: LaruStep, email = '') {
   return void afterLogin();
 }
 
+/** メールに届いた確認コードの欄：数字だけ（空白や、全角の数字を貼っても読める）。wrong：数字でない文字を入れたとき（パスワードと取り違えている、など） */
+function codeInput(id: string, label: string, wrong?: (letters: boolean) => void): HTMLInputElement {
+  const el = h('input', { id, class: 'code', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: '123456', required: true, 'aria-label': label });
+  el.addEventListener('input', () => {
+    const v = el.value.normalize('NFKC');
+    const digits = v.replace(/[^0-9]/g, '').slice(0, 8);
+    // 取り違えの案内は、6 桁がそろうか、欄を空にするまで出しておく（文字のあとに数字を打っても消えない）
+    if (/[^0-9\s-]/.test(v)) wrong?.(true); else if (v === '' || digits.length >= 6) wrong?.(false);
+    if (el.value !== digits) el.value = digits;
+  });
+  return el;
+}
+
 /** 1 つの欄と送るボタンの画面（確認コードなど）。recovery：認証アプリのコードのほか、リカバリーコード（英字と記号）も受ける */
 function codeForm(o: { id: string; label: string; submitLabel: string; send: (code: string) => Promise<void>; recovery?: boolean }) {
   const code = (o.recovery
     ? h('input', { id: o.id, type: 'text', autocomplete: 'one-time-code', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', required: true, 'aria-label': o.label })
-    : h('input', { id: o.id, type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]*', maxlength: '8', required: true, 'aria-label': o.label })) as HTMLInputElement;
+    : codeInput(o.id, o.label)) as HTMLInputElement;
   const error = h('p', { class: 'note error', role: 'alert', 'data-testid': `${o.id}-error`, hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary brand' }, o.submitLabel);
   const form = h('form', { class: 'login-form',
@@ -379,7 +393,8 @@ function signupScreen() {
   const name = h('input', { id: 'su-name', type: 'text', autocomplete: 'name', maxlength: '100' }) as HTMLInputElement;
   const company = h('input', { id: 'su-company', type: 'text', autocomplete: 'organization', maxlength: '100', required: true }) as HTMLInputElement;
   const email = h('input', { id: 'su-email', type: 'email', autocomplete: 'username', inputmode: 'email', required: true }) as HTMLInputElement;
-  const password = h('input', { id: 'su-password', type: 'password', autocomplete: 'new-password', minlength: '8', required: true }) as HTMLInputElement;
+  const pw = passwordField({ id: 'su-password', autocomplete: 'new-password', minlength: '8', required: true });
+  const password = pw.input;
   const agree = h('input', { id: 'su-agree', type: 'checkbox', required: true }) as HTMLInputElement;
   const error = h('p', { class: 'note error', role: 'alert', 'data-testid': 'signup-error', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary brand' }, '確認コードを送る');
@@ -395,7 +410,7 @@ function signupScreen() {
   h('label', { for: 'su-name', text: 'お名前（任意）' }), name,
   h('label', { for: 'su-company', text: '会社名・屋号' }), company,
   h('label', { for: 'su-email', text: 'メールアドレス' }), email,
-  h('label', { for: 'su-password', text: 'パスワード（8 文字以上）' }), password,
+  h('label', { for: 'su-password', text: 'パスワード（8 文字以上）' }), pw.el,
   // larubot の利用規約・プライバシーポリシー（同意した版を terms_version で送る。larubot 側の 8 回目の 1-2）と、このアプリのプライバシーポリシー。
   // アプリの中のブラウザで開く（閉じると、入れた文字のまま戻る）
   h('div', { class: 'note info terms-links', 'data-testid': 'signup-terms' },
@@ -423,7 +438,7 @@ function laruResetScreen(prefill = '') {
   const email = h('input', { id: 'reset-email', type: 'email', autocomplete: 'username', inputmode: 'email', required: true, value: prefill }) as HTMLInputElement;
   const status = h('p', { class: 'note info', 'data-testid': 'reset-status', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary' }, '確認コードを送る');
-  const form = h('form', {
+  const form = h('form', { class: 'login-form',
     onSubmit: async (ev: Event) => {
       ev.preventDefault();
       submit.setAttribute('disabled', '');
@@ -438,26 +453,28 @@ function laruResetScreen(prefill = '') {
 
 function laruResetCodeScreen(email: string) {
   begin();
-  const code = h('input', { id: 'reset-code', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]*', maxlength: '8', required: true }) as HTMLInputElement;
-  const password = h('input', { id: 'reset-password', type: 'password', autocomplete: 'new-password', minlength: '8', required: true }) as HTMLInputElement;
+  // 確認コードと新しいパスワードを取り違えやすいので、見た目を変え、コードの欄に文字を入れたら、その場で書く（2026-12-22・オーナーの実機から）
+  const mix = h('p', { class: 'note warn', role: 'status', 'data-testid': 'reset-mix', hidden: true, text: 'ここは、メールに届いた数字を入れる所です。新しいパスワードは、下の欄に入れてください。' });
+  const code = codeInput('reset-code', '確認コード（メールに届いた 6 桁の数字）', (letters) => { mix.hidden = !letters; });
+  const pw = passwordField({ id: 'reset-password', autocomplete: 'new-password', minlength: '8', required: true });
   const error = h('p', { class: 'note error', role: 'alert', 'data-testid': 'reset-error', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary' }, 'パスワードを変える');
-  const form = h('form', {
+  const form = h('form', { class: 'login-form',
     onSubmit: async (ev: Event) => {
       ev.preventDefault();
-      submit.setAttribute('disabled', ''); error.hidden = true;
+      submit.setAttribute('disabled', ''); error.hidden = true; mix.hidden = true;
       try {
-        await laruAuth.resetPassword(email, code.value, password.value);
-        loginScreen('パスワードを変えました。新しいパスワードでログインしてください（ほかの端末のログインも終わっています）。');
+        await laruAuth.resetPassword(email, code.value, pw.input.value);
+        loginScreen('パスワードを変えました。新しいパスワードでログインしてください（ほかの端末のログインも終わっています）。', email);
       } catch (e) { submit.removeAttribute('disabled'); error.textContent = laruErrorText(e); error.hidden = false; }
     } },
-  h('label', { for: 'reset-code', text: '確認コード' }), code,
-  h('label', { for: 'reset-password', text: '新しいパスワード（8 文字以上）' }), password,
+  h('label', { for: 'reset-code', text: '1. 確認コード（メールに届いた 6 桁の数字）' }), code, mix,
+  h('label', { for: 'reset-password', text: '2. 新しいパスワード（8 文字以上）' }), pw.el,
   error, submit);
   screen({ title: 'パスワードの再設定', back: () => laruResetScreen(email) },
-    h('p', { class: 'lead', text: `このメールアドレスで登録があれば、${email} に確認コードを送りました。` }),
+    h('p', { class: 'lead', text: `${email} に確認コードを送りました（登録のあるメールアドレスのときだけ届きます）。届かないときは、迷惑メールのフォルダも見てください。` }),
     form,
-    h('button', { type: 'button', class: 'secondary', onClick: () => laruResetScreen(email) }, 'メールアドレスを入れ直す'));
+    h('button', { type: 'button', class: 'secondary', onClick: () => laruResetScreen(email) }, 'メールアドレスを入れ直す・もう一度送る'));
 }
 
 /** answered：AI に送ってよいかを、いま答えたところ（置けなかった端末でも、同じ画面を繰り返さない） */
@@ -3359,7 +3376,8 @@ async function laruDeleteScreen() {
     return;
   }
   if (!live(t)) return;
-  const password = h('input', { id: 'del-password', type: 'password', autocomplete: 'current-password', required: true }) as HTMLInputElement;
+  const pw = passwordField({ id: 'del-password', autocomplete: 'current-password', required: true });
+  const password = pw.input;
   const word = pv.confirmWord || DELETE_CONFIRM_WORD;
   const otp = h('input', { id: 'del-otp', type: 'text', autocomplete: 'one-time-code', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40' }) as HTMLInputElement;
   const confirm = h('input', { id: 'delete-confirm', type: 'text', autocomplete: 'off', placeholder: `「${word}」と入力` }) as HTMLInputElement;
@@ -3393,7 +3411,7 @@ async function laruDeleteScreen() {
     h('p', { class: 'lead', text: '次のものは、会計のために残ります（削除の対象外）。' }),
     h('ul', { 'data-testid': 'delete-retained' },
       h('li', { text: 'お支払いの記録（請求・領収の記録）。決済代行会社（Stripe）と当社の会計の記録に残ります' })),
-    h('label', { for: 'del-password', text: '本人の確認：パスワード' }), password,
+    h('label', { for: 'del-password', text: '本人の確認：パスワード' }), pw.el,
     ...(pv.requiresOtp ? [h('label', { for: 'del-otp', text: '二段階認証の確認コード（認証アプリのコードかリカバリーコード）' }), otp] : []),
     h('label', { for: 'delete-confirm', text: `確認：「${word}」と入力` }), confirm, final, progress,
     h('button', { type: 'button', class: 'secondary', onClick: accountScreen }, '戻る'));

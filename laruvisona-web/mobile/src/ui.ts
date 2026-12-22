@@ -36,6 +36,7 @@ const ICONS: Record<string, Array<[string, Record<string, string | number>]>> = 
   back: [['path', { d: 'm15 18-6-6 6-6' }]],
   edit: [['path', { d: 'M12 20h9' }], ['path', { d: 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z' }]],
   eye: [['path', { d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z' }], ['circle', { cx: 12, cy: 12, r: 3 }]],
+  eyeOff: [['path', { d: 'M9.9 5.2A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.9 3.8M6.2 6.6A16.5 16.5 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5-1.3' }], ['path', { d: 'M9.9 9.9a3 3 0 0 0 4.2 4.2' }], ['path', { d: 'm3 3 18 18' }]],
   mail: [['rect', { x: 3, y: 5, width: 18, height: 14, rx: 2.5 }], ['path', { d: 'm3.5 6.5 8.5 6.5 8.5-6.5' }]],
   user: [['circle', { cx: 12, cy: 8, r: 4 }], ['path', { d: 'M4 21a8 8 0 0 1 16 0' }]],
 };
@@ -43,6 +44,30 @@ export function icon(name: keyof typeof ICONS | string, size = 22): SVGElement {
   const parts = ICONS[name] ?? [];
   return s('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: 'icon' },
     ...parts.map(([tag, attrs]) => s(tag, attrs)));
+}
+
+/**
+ * パスワードの欄：右の目のマークを押すと、入れた文字が見える（もう一度押すと隠れる）。2026-12-22
+ * ・押しても、キーボードと文字の位置はそのまま
+ * ・送るときは隠した形に戻す（見えたまま次の画面へ進めない）
+ */
+export function passwordField(props: Record<string, unknown>): { el: HTMLDivElement; input: HTMLInputElement } {
+  const input = h('input', { autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', ...props, type: 'password' });
+  const eye = h('button', { type: 'button', class: 'pw-eye', 'aria-label': '入れた文字を見せる', 'data-testid': `${String(props.id)}-eye` });
+  const show = (on: boolean) => {
+    input.type = on ? 'text' : 'password';
+    eye.setAttribute('aria-pressed', String(on));
+    eye.replaceChildren(icon(on ? 'eyeOff' : 'eye', 22));
+  };
+  eye.addEventListener('pointerdown', (e) => e.preventDefault());
+  eye.addEventListener('click', () => {
+    const at = document.activeElement === input ? input.selectionStart : null;
+    show(input.type === 'password');
+    if (at !== null) requestAnimationFrame(() => { input.focus(); input.setSelectionRange(at, at); });
+  });
+  show(false);
+  queueMicrotask(() => input.form?.addEventListener('submit', () => show(false)));
+  return { el: h('div', { class: 'pw' }, input, eye), input };
 }
 
 /*

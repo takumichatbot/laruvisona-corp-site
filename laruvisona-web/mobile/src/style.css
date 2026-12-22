@@ -110,6 +110,15 @@ input[type="date"], input[type="time"], input[type="datetime-local"], input[type
 input::-webkit-date-and-time-value { margin: 0; min-height: 1.6em; text-align: left; }
 input:focus, textarea:focus, select:focus { border-color: var(--accent-dot, #0284C7); box-shadow: 0 0 0 4px var(--accent-soft, rgba(2, 132, 199, 0.12)); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
+/* パスワードの欄：右に、見せる・隠すの目のマーク */
+.pw { position: relative; }
+.pw input { padding-right: 52px; }
+.pw-eye { position: absolute; right: 3px; top: 50%; width: 46px; height: 44px; min-height: 44px; margin-top: -22px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); }
+.pw-eye[aria-pressed="true"] { color: var(--accent); }
+.pw-eye:active:not(:disabled) { transform: none; opacity: 0.6; }
+/* 確認コードの欄：メールに届いた数字だけ。パスワードの欄と見分けやすく、大きく、間を空けて出す */
+input.code { font-size: 22px; font-weight: 700; letter-spacing: 0.32em; text-align: center; font-variant-numeric: tabular-nums; padding-left: calc(14px + 0.32em); }
+input.code::placeholder { font-weight: 500; }
 
 button { font: inherit; min-height: 48px; border-radius: 14px; padding: 10px 16px; cursor: pointer; transition: transform 0.12s ease, opacity 0.12s ease; }
 button:active:not(:disabled) { transform: scale(0.98); }
