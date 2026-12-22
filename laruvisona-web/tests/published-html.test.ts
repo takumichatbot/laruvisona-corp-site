@@ -812,9 +812,9 @@ test('settings.design を持たない古いサイトは、スタッフ写真96px
   assert.match(split, /aspect-ratio:var\(--lhp-hero-split-ar-sp,4\/3\)/, '設定を持たない古いサイトの分割ヒーロー比率が変わっている');
 });
 
-test('生成HTMLの版数が25になっている', () => {
-  assert.equal(EXPORT_VERSION, 25);
-  assert.match(basic, /<!--lhpv:25-->$/);
+test('生成HTMLの版数が26になっている', () => {
+  assert.equal(EXPORT_VERSION, 26);
+  assert.match(basic, /<!--lhpv:26-->$/);
 });
 
 

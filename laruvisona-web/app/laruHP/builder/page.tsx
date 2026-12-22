@@ -4537,6 +4537,7 @@ function BuilderContent() {
     url: string;
     mobile: SpeedScore | null;
     desktop: SpeedScore | null;
+    weight?: { seconds: number; totalBytes: number; photos: { bytes: number }[] } | null;
   } | null>(null);
   const undoStack = useRef<SiteData[]>([]);
   const redoStack = useRef<SiteData[]>([]);
@@ -6848,17 +6849,23 @@ function BuilderContent() {
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setShowPageSpeed(false)}>
           <div className="bg-[#1e293b] border border-white/10 rounded-2xl p-6 w-full max-w-lg shadow-2xl" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <div className="font-bold text-white text-base flex items-center gap-2">速度 サイト速度チェック</div>
+              <div className="font-bold text-white text-base flex items-center gap-2">表示の速さ</div>
               <button onClick={() => setShowPageSpeed(false)} aria-label="速度チェックを閉じる" className="text-slate-400 hover:text-white text-xl leading-none focus:outline-none focus:ring-1 focus:ring-white/30 rounded">×</button>
             </div>
             {pageSpeedLoading ? (
               <div className="text-center py-10">
                 <div className="inline-block w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-3" />
-                <div className="text-slate-400 text-sm">PageSpeed Insights で計測中... (30秒ほどかかります)</div>
+                <div className="text-slate-400 text-sm">測っています...（30秒ほどかかります）</div>
               </div>
             ) : pageSpeedData ? (
               <>
-                <div className="text-slate-500 text-[11px] mb-4 truncate">{pageSpeedData.url}</div>
+                <div className="text-slate-400 text-[11px] mb-4 truncate">{pageSpeedData.url}</div>
+                {pageSpeedData.weight && (
+                  <p className="text-slate-200 text-sm leading-relaxed mb-4">
+                    スマホで最初の画面が出るまで 約 {pageSpeedData.weight.seconds}秒（電波が弱い所でのめやす）。ページの重さ {(pageSpeedData.weight.totalBytes / 1_000_000).toFixed(1)}MB。
+                    {pageSpeedData.weight.photos.some(x => x.bytes >= 500_000) && ' 重い写真があります。写真を入れ直すと、スマホ用の軽い写真も作られて、速くなります。'}
+                  </p>
+                )}
                 {(['mobile', 'desktop'] as const).map(device => {
                   const d = pageSpeedData[device];
                   if (!d) return null;
@@ -6866,9 +6873,9 @@ function BuilderContent() {
                   const scoreBg = (s: number) => s >= 90 ? 'bg-green-500/20' : s >= 50 ? 'bg-amber-500/20' : 'bg-red-500/20';
                   return (
                     <div key={device} className="mb-4">
-                      <div className="text-xs font-bold text-slate-400 mb-2">{device === 'mobile' ? 'スマホ モバイル' : 'デスクトップ デスクトップ'}</div>
+                      <div className="text-xs font-bold text-slate-400 mb-2">{device === 'mobile' ? 'Google の点数：スマホ' : 'Google の点数：パソコン'}</div>
                       <div className="grid grid-cols-4 gap-2">
-                        {([['performance', 'パフォーマンス'], ['accessibility', 'アクセシビリティ'], ['seo', 'SEO'], ['bestPractices', 'ベスプラ']] as [keyof typeof d, string][]).map(([key, label]) => (
+                        {([['performance', '速さ'], ['accessibility', '使いやすさ'], ['seo', 'SEO'], ['bestPractices', '作りの良さ']] as [keyof typeof d, string][]).map(([key, label]) => (
                           <div key={key} className={`${d[key] === null ? 'bg-white/5' : scoreBg(d[key])} rounded-xl p-2 text-center`}>
                             <div className={`text-2xl font-black ${d[key] === null ? 'text-slate-500' : scoreColor(d[key])}`}>{d[key] ?? '—'}</div>
                             <div className="text-[9px] text-slate-400 mt-0.5">{label}</div>
@@ -6878,10 +6885,10 @@ function BuilderContent() {
                     </div>
                   );
                 })}
-                <button onClick={handlePageSpeed} className="w-full bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-bold py-2 rounded-lg mt-1">再計測</button>
+                <button onClick={handlePageSpeed} className="w-full bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-bold py-2 rounded-lg mt-1">もう一度測る</button>
               </>
             ) : (
-              <div className="text-center py-8 text-slate-400 text-sm">計測に失敗しました。再度お試しください。</div>
+              <div className="text-center py-8 text-slate-400 text-sm">測れませんでした。時間をおいて、もう一度お試しください。</div>
             )}
           </div>
         </div>

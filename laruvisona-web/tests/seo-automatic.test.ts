@@ -33,6 +33,39 @@ test('自分で書いた説明文があれば、必ずそちらを使う', () =>
   assert.equal(meta, '自分で書いた説明文');
 });
 
+test('説明文が空なら、SEO設定の紹介文を使う（1 ページ目だけ）。見本の文は使わない', () => {
+  const blocks = (text: string) => [{ id: 'p', type: 'paragraph', data: { text } }] as unknown as Block[];
+  const meta = (html: string) => /<meta name="description" content="([^"]*)">/.exec(html)?.[1] ?? '';
+  const pages = [{ id: 'main', name: 'トップ', path: '/', blocks: blocks('本文から作られる文章です。'), seo }, { id: 'menu', name: 'メニュー', path: '/menu', blocks: blocks('カットとカラーの料金です。'), seo }];
+  const out = exportToHTML(pages, seo, { ...settings, businessInfo: { description: ' 国立駅から歩いて 3 分の、\n予約制のヘアサロンです。 ' } } as never, '結い庵');
+  assert.equal(meta(out), '国立駅から歩いて 3 分の、 予約制のヘアサロンです。');
+  assert.match(out, /カットとカラーの料金です/); assert.match(/var LHP_SEO=(.*);/.exec(out)?.[1] ?? '', /"menu":\{[^}]*カットとカラーの料金です/, 'ほかのページは、そのページの本文から');
+  assert.equal(meta(exportToHTML([{ ...pages[0], seo: { ...seo, title: '結い庵', description: '自分で書いた説明文' } }], seo, { ...settings, businessInfo: { description: '紹介文です。' } } as never, '結い庵')), '自分で書いた説明文');
+  assert.match(meta(exportToHTML([pages[0]], seo, { ...settings, businessInfo: { description: '紹介文を入力してください' } } as never, '結い庵')), /本文から作られる/);
+});
+
+test('構造化データ：営業時間は Google が読む形・電話は国番号つき・都道府県を分ける・schema.org に無い業種は正しい型に', async () => {
+  const { buildJsonLd, intlPhone } = await import('../lib/site-jsonld.ts');
+  const { SCHEMA_TYPES, schemaTypeOf } = await import('../lib/industry-schema.ts');
+  const ld = (bi: object, industry?: string) => JSON.parse(buildJsonLd('結い庵', 'https://yui.example', {}, bi as never, industry)) as Record<string, unknown>;
+  const a = ld({ type: 'SpaOrBeautyBusiness', phone: '042-000-1234', city: '東京都国立市', address: '中1-2-3', openingHours: ['Mo-We,Fr 10:00-19:00', 'Sa 18:00-02:00'] });
+  assert.equal(a['@type'], 'DaySpa'); assert.equal(a.telephone, '+81-42-000-1234');
+  assert.deepEqual(a.address, { '@type': 'PostalAddress', streetAddress: '中1-2-3', addressRegion: '東京都', addressLocality: '国立市', addressCountry: 'JP' });
+  assert.deepEqual(a.openingHoursSpecification, [
+    { '@type': 'OpeningHoursSpecification', dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Friday'], opens: '10:00', closes: '19:00' },
+    { '@type': 'OpeningHoursSpecification', dayOfWeek: ['Saturday'], opens: '18:00', closes: '02:00' },
+  ]);
+  assert.equal('openingHours' in a, false);
+  const odd = ld({ openingHours: ['Mo 09:00-10:00', '年末は休み'] }, 'beauty');
+  assert.deepEqual(odd.openingHours, ['Mo 09:00-10:00', '年末は休み'], '読めない行があるときは、以前のまま');
+  assert.equal(odd['@type'], 'BeautySalon');
+  assert.equal(schemaTypeOf('そんな型は無い', 'dental'), 'Dentist'); assert.equal(schemaTypeOf(undefined), 'LocalBusiness');
+  // 選び先は、重ならず、15 業種のどれを選んでいても、その型が選び先にある
+  assert.equal(new Set(SCHEMA_TYPES.map((t) => t.value)).size, SCHEMA_TYPES.length); assert.equal(new Set(SCHEMA_TYPES.map((t) => t.label)).size, SCHEMA_TYPES.length);
+  for (const t of Object.values(INDUSTRY_SCHEMA_TYPE)) assert.ok(SCHEMA_TYPES.some((x) => x.value === t), t);
+  assert.equal(intlPhone('（03）1234-5678'), '+81-3-1234-5678'); assert.equal(intlPhone('0120-000-000'), '+81-120-000-000'); assert.equal(intlPhone('+81 3 1234 5678'), '+81 3 1234 5678'); assert.equal(intlPhone('110'), '110');
+});
+
 test('説明文は文の途中で切らない', () => {
   const blocks = [{ id: 'p', type: 'paragraph', data: { text: 'あ'.repeat(60) + '。' + 'い'.repeat(80) + '。' } }] as unknown as Block[];
   const desc = autoDescription(blocks, '店');

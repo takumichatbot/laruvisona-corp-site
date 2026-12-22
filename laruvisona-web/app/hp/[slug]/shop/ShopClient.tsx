@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import { photoFor } from '@/lib/photo-sizes';
 
 export interface Variant {
   id: string;
@@ -129,7 +130,7 @@ export default function ShopClient({ products, siteId, shopUrl }: { products: Pr
               <div style={{ background: 'linear-gradient(135deg, #f0f9ff, #e0f2fe)', height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 52, overflow: 'hidden' }}>
                 {product.images?.[0]
                   // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src={product.images[0]} alt={product.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ? <img src={photoFor(product.images[0], 1000)} alt={product.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   : (categoryEmoji[product.category] ?? '📦')}
               </div>
               <div style={{ padding: '20px 20px 24px', flex: 1, display: 'flex', flexDirection: 'column' }}>

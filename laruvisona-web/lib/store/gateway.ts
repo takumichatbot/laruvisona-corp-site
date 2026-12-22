@@ -169,7 +169,11 @@ async function forwardSubscription(deps: GatewayDeps, row: SubRow, item: Catalog
       return null;
     }
     // LARU HP のプラン：試しの購入は、決めた会社（と手元の Xcode の試験）だけ
-    if (row.environment === 'sandbox' && !deps.sandboxCompanies.has(row.cid)) return 'sandbox_not_allowed';
+    if (row.environment === 'sandbox' && !deps.sandboxCompanies.has(row.cid)) {
+      // 審査の前に、持ち主が自分の会社で試すときのため：LARUHP_STORE_SANDBOX_CIDS に足す会社の番号を残す（人の名前・購入の中身は書かない）
+      console.info('[store] 試しの購入を受け取りました（この会社には反映しません）', row.cid, item.plan, row.store);
+      return 'sandbox_not_allowed';
+    }
     const status = companyPlanStatus(row.state);
     const before = (await companyPlanRow(deps.db, row.cid))?.row ?? null;
     const r = await applyStorePlan(deps.db, {

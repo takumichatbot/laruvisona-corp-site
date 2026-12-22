@@ -1,13 +1,15 @@
 /*
   HP：設定・外部連携・サイト診断・データの書き出し（Web の /laruHP/settings と、ダッシュボードの道具と同じ仕事）。2026-12-17
   ・設定：週次レポート（メールで受け取る）
-  ・外部連携：Instagram（アクセストークンで連携・解除）・Googleビジネスプロフィール（Place ID・口コミと評価）・AI口コミ返信文生成
-  ・サイト診断：表示の速さ（PageSpeed：スマホ・PC）と、AI のサイト診断
+  ・ほかのサービス：Instagram（アクセストークンで連携・解除）・Google のお店の口コミ（名前でさがして選ぶ・評価と口コミ・AI で返信の文）
+  ・サイト診断：表示の速さ（ページの重さと、Google の PageSpeed）と、AI のサイト診断
   ・データの書き出し：問い合わせ・メールの登録者・会員の CSV、サイト設定と問い合わせの JSON、ページの HTML。本人のメールアドレスへ添付で送る
   契約・LARU アカウント・アカウントの削除は、アプリのアカウントの画面にある（ここには置かない）。
   Google Search Console の連携は、hp.gsc（lib/app-screens/hp/gsc.ts。Google のログインはアプリの中のブラウザで、アプリの札を付けて）。
 */
 import type { SpeedScore } from '../../pagespeed';
+import { HEAVY, sizeText, type PageWeight } from '@/lib/page-weight';
+import { blockLabel } from '@/lib/studio-schema';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { csvOf, exportSender, type ExportFile } from '../export-mail';
 import { hasBlockType } from '@/lib/site-blocks';
@@ -16,8 +18,9 @@ import {
   AppFail, count, doPath, fieldError, invalid, longDate, oneLine, toScreen, tokyoYmd, vBool, vText,
   type Block, type Done, type Row, type Screen,
 } from '../wire';
-import { listSites, loadSite, planOf, siteSummary, type SiteRow } from './common';
+import { listSites, loadSite, planOf, siteSummary, sObj, sText, type SiteRow } from './common';
 import { contactsOf, STATUS_LABEL, statusOf } from './contacts';
+import { docOf, type Doc } from './editor';
 import { placeNote } from './place';
 
 type Profile = { business_name: string | null; gmb_place_id: string | null; instagram_username: string | null };
@@ -26,26 +29,28 @@ async function profileOf(e: Env): Promise<Profile> {
   return { business_name: d.business_name ?? null, gmb_place_id: d.gmb_place_id ?? null, instagram_username: d.instagram_username ?? null };
 }
 /** 行き先に付ける、いま見ているサイト（設定は人ごと・会社ごとだが、戻り先とサイト診断のために持ち回る） */
-const siteParam = (e: Env) => (e.params.site ? { site: e.params.site } : {});
+const siteParam = (e: Env): Record<string, string> => (e.params.site ? { site: e.params.site } : {});
+
+const GMB_TITLE = 'Google のお店の口コミ';
 
 /* ── 設定 ── */
 async function settingsScreen(e: Env): Promise<Screen> {
   const [digest, me, plan] = await Promise.all([e.api('GET', '/api/digest/settings'), profileOf(e), planOf(e).catch(() => null)]);
   const blocks: Block[] = [];
   blocks.push({
-    type: 'form', id: 'digest', title: '週次レポート', help: `直近7日間の訪問数と未読の問い合わせを、毎週1回メールでお知らせします。${plan?.plan === 'free' ? '有料プランの会社に届きます。' : ''}`,
+    type: 'form', id: 'digest', title: '1 週間のまとめのメール', help: `訪問の数と、まだ読んでいない問い合わせの数を、週に 1 回メールでお送りします。${plan?.plan === 'free' ? '有料のプランの会社に届きます。' : ''}`,
     fields: [{ key: 'enabled', label: 'メールで受け取る', type: 'toggle', value: digest.ok ? digest.data?.enabled !== false : true, readonly: !digest.ok }],
     ...(digest.ok ? { submit: { label: '保存する', method: 'PATCH' as const, path: doPath('settings.digest') } } : {}),
   });
-  if (!digest.ok) blocks.push({ type: 'note', tone: 'warn', text: '設定を取得できません' });
+  if (!digest.ok) blocks.push({ type: 'note', tone: 'warn', text: 'いまの設定を読み込めませんでした。時間をおいて、もう一度開いてください。' });
   const rows: Row[] = [
-    { id: 'instagram', title: 'Instagram連携', sub: me.instagram_username ? `@${me.instagram_username} と連携中` : '新しい投稿を、サイトに自動でならべる',
-      ...(me.instagram_username ? { badge: { text: '連携中', tone: 'soft' as const } } : {}), open: toScreen('hp.settings.instagram', siteParam(e)) },
-    { id: 'gmb', title: 'Googleビジネスプロフィール（GMB）連携', sub: me.gmb_place_id ? '口コミ・評価・AI口コミ返信文生成' : 'Google Place IDを入力すると、口コミ・評価を確認できます',
-      ...(me.gmb_place_id ? { badge: { text: '設定済み', tone: 'soft' as const } } : {}), open: toScreen('hp.settings.gmb', siteParam(e)) },
-    { id: 'gsc', title: 'Google Search Console 連携', sub: '検索での表示回数・クリック・よく検索された言葉', open: toScreen('hp.gsc', siteParam(e)) },
+    { id: 'instagram', title: 'Instagram', sub: me.instagram_username ? `@${me.instagram_username} の投稿を、サイトに出しています` : '新しい投稿を、サイトに自動でならべる',
+      ...(me.instagram_username ? { badge: { text: 'つながっています', tone: 'soft' as const } } : {}), open: toScreen('hp.settings.instagram', siteParam(e)) },
+    { id: 'gmb', title: GMB_TITLE, sub: me.gmb_place_id ? '評価・新しい口コミ・返信の文を AI で作る' : 'お店を選ぶと、評価と口コミを見られます',
+      ...(me.gmb_place_id ? { badge: { text: '選んであります', tone: 'soft' as const } } : {}), open: toScreen('hp.settings.gmb', siteParam(e)) },
+    { id: 'gsc', title: 'Google 検索での見つかり方', sub: '検索に出た回数・押された回数・よく検索された言葉（Search Console）', open: toScreen('hp.gsc', siteParam(e)) },
   ];
-  blocks.push({ type: 'list', id: 'integrations', title: '外部連携', items: rows });
+  blocks.push({ type: 'list', id: 'integrations', title: 'ほかのサービスとつなぐ', items: rows });
   blocks.push({ type: 'list', id: 'tools', title: '道具', items: [
     { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV、サイトのデータをメールで受け取る', open: toScreen('hp.export', siteParam(e)) },
   ] });
@@ -105,27 +110,41 @@ async function instagramScreen(e: Env): Promise<Screen> {
     blocks.push({ type: 'buttons', items: [{ label: '連携を解除する', style: 'danger', method: 'DELETE', path: doPath('settings.instagram.disconnect', siteParam(e)),
       confirm: { title: 'Instagram の連携を解除しますか？', text: 'サイトの「Instagram」の節に、投稿が出なくなります。もう一度つなぐと、また出ます。', ok: '解除する' } }] });
   }
-  return { screen: 'hp.settings.instagram', title: 'Instagram連携', blocks };
+  return { screen: 'hp.settings.instagram', title: 'Instagram', blocks };
 }
 
 /* ── Googleビジネスプロフィール ── */
 type Review = { author_name?: string; rating?: number; text?: string; relative_time_description?: string };
-async function gmbScreen(e: Env, o: { replies?: string[]; replyFor?: number; message?: string } = {}): Promise<Screen> {
+type Hit = { id: string; name: string; address: string };
+/** q：さがした言葉・hits：見つかったお店（選ぶと、その場で保存する） */
+async function gmbScreen(e: Env, o: { replies?: string[]; replyFor?: number; q?: string; hits?: Hit[] } = {}): Promise<Screen> {
   const write = canWrite(e.ctx);
   const me = await profileOf(e);
   const blocks: Block[] = [];
-  blocks.push({ type: 'text', text: 'Google Place IDを入力すると、口コミ・評価を確認できます。' });
-  blocks.push({
-    type: 'form', id: 'gmb',
-    fields: [{ key: 'gmb_place_id', label: 'Google Place ID', type: 'text', value: me.gmb_place_id ?? '', max: 200, placeholder: 'ChIJ…', readonly: !write,
-      help: 'Google マップでお店を検索し、Place ID Finder で調べた ID（ChIJ で始まる文字）を入れます。空にして保存すると、消えます。' }],
-    ...(write ? { submit: { label: '保存する', method: 'PATCH' as const, path: doPath('settings.gmb', siteParam(e)) } } : {}),
-  });
-  if (!me.gmb_place_id) return { screen: 'hp.settings.gmb', title: 'Googleビジネスプロフィール', blocks };
-  const r = await e.api('GET', `/api/google/reviews?placeId=${encodeURIComponent(me.gmb_place_id)}`);
+  const id = me.gmb_place_id ?? '';
+  const choosing = !id || e.params.change === '1' || !!o.hits;
+  if (choosing) {
+    if (!id) blocks.push({ type: 'text', text: 'Google マップに出ているお店の、評価と新しい口コミをここで見られます。返信の文の案も、AI が作ります。' });
+    if (!write) { blocks.push({ type: 'note', tone: 'info', text: 'お店を選べるのは、会社の管理者とメンバーです。' }); return { screen: 'hp.settings.gmb', title: GMB_TITLE, blocks }; }
+    // 初めの言葉：サイトの名前と、市区町村
+    const site = e.params.site ? (await listSites(e)).find((x) => x.id === e.params.site) : undefined;
+    const info = sObj(site?.settings_json, 'businessInfo');
+    const first = [sText(info, 'name') || site?.name || me.business_name || '', sText(info, 'city')].filter(Boolean).join(' ');
+    blocks.push({ type: 'form', id: 'find', fields: [{ key: 'q', label: 'お店の名前と、地域', type: 'text', value: o.q ?? first, required: true, max: 120, placeholder: '例：さくら珈琲店 世田谷区' }],
+      submit: { label: 'お店をさがす', method: 'POST', path: doPath('settings.gmb.find', siteParam(e)) } });
+    if (o.hits) {
+      blocks.push({ type: 'list', id: 'hits', title: '見つかったお店', empty: '見つかりませんでした。Google マップに出ている名前で、もう一度さがしてください。',
+        items: o.hits.map((h) => ({ id: h.id.slice(0, 64), title: h.name, sub: h.address || undefined,
+          press: { label: 'このお店にする', method: 'PATCH' as const, path: doPath('settings.gmb', { ...siteParam(e), place: h.id }), confirm: { title: 'このお店にしますか？', text: `${h.name}\n${h.address}`, ok: 'このお店にする' } } })) });
+    }
+    if (id) blocks.push({ type: 'buttons', items: [{ label: '口コミを出すのをやめる', style: 'danger', method: 'PATCH', path: doPath('settings.gmb', { ...siteParam(e), place: '-' }), confirm: { title: 'やめますか？', text: 'この画面に、評価と口コミが出なくなります。Google の口コミは、そのまま残ります。', ok: 'やめる' } }] });
+    return { screen: 'hp.settings.gmb', title: GMB_TITLE, blocks };
+  }
+  const again: Block[] = write ? [{ type: 'buttons', items: [{ label: 'お店を選び直す', open: toScreen('hp.settings.gmb', { ...siteParam(e), change: '1' }) }] }] : [];
+  const r = await e.api('GET', `/api/google/reviews?placeId=${encodeURIComponent(id)}`);
   if (!r.ok) {
-    blocks.push({ type: 'note', tone: 'warn', text: '口コミを読み込めませんでした。Place ID が合っているか、確かめてください。' });
-    return { screen: 'hp.settings.gmb', title: 'Googleビジネスプロフィール', blocks };
+    blocks.push({ type: 'note', tone: 'warn', text: r.status === 404 ? '選んだお店が、Google マップで見つかりませんでした。もう一度選んでください。' : '口コミを読み込めませんでした。時間をおいて、もう一度開いてください。' }, ...again);
+    return { screen: 'hp.settings.gmb', title: GMB_TITLE, blocks };
   }
   const reviews = (Array.isArray(r.data?.reviews) ? r.data.reviews as Review[] : []).filter((x) => x && typeof x === 'object');
   blocks.push({ type: 'stats', items: [
@@ -133,20 +152,21 @@ async function gmbScreen(e: Env, o: { replies?: string[]; replyFor?: number; mes
     { label: '口コミ', value: typeof r.data?.totalRatings === 'number' ? `${count(r.data.totalRatings)}件` : '—' },
   ] });
   if (o.replies?.length && o.replyFor !== undefined && reviews[o.replyFor]) {
-    blocks.push({ type: 'note', tone: 'ok', title: 'AI口コミ返信文生成', text: `「${oneLine(reviews[o.replyFor].text, 40) || `${reviews[o.replyFor].author_name ?? ''} さんの口コミ`}」への返信案です。コピーして活用してください。` });
-    o.replies.slice(0, 3).forEach((text, i) => blocks.push({ type: 'copy', label: `返信案 ${i + 1}`, text }));
+    blocks.push({ type: 'note', tone: 'ok', title: '返信の文の案', text: `「${oneLine(reviews[o.replyFor].text, 40) || `${reviews[o.replyFor].author_name ?? ''} さんの口コミ`}」への返信です。コピーして、Google のお店の画面で貼り付けます。` });
+    o.replies.slice(0, 3).forEach((text, i) => blocks.push({ type: 'copy', label: `案 ${i + 1}`, text }));
   }
   blocks.push({
     type: 'list', id: 'reviews', title: '新しい口コミ',
     items: reviews.map((v, i) => ({
       id: `review-${i}`, title: `${'★'.repeat(Math.max(0, Math.min(5, Math.round(v.rating ?? 0))))} ${v.author_name ?? ''}`.trim() || '口コミ',
       sub: [oneLine(v.text, 90) || '（コメントなし）', v.relative_time_description || null].filter(Boolean).join('・'),
-      ...(write ? { actions: [{ label: 'AI で返信案を作る', method: 'POST' as const, path: doPath('settings.gmb.reply', { ...siteParam(e), i: String(i) }), ai: true }] } : {}),
+      ...(write ? { actions: [{ label: 'AI で返信の文を作る', method: 'POST' as const, path: doPath('settings.gmb.reply', { ...siteParam(e), i: String(i) }), ai: true }] } : {}),
     })),
     empty: '口コミは、まだありません。',
   });
-  if (reviews.length && write) blocks.push({ type: 'note', tone: 'info', text: '口コミに対してAIが返信案を3パターン提案します。行の「…」から作れます。' });
-  return { screen: 'hp.settings.gmb', title: 'Googleビジネスプロフィール', blocks };
+  if (reviews.length && write) blocks.push({ type: 'note', tone: 'info', text: '口コミの「…」から、返信の文を 3 つ作れます。ここに出るのは、Google が返す多くて 5 件です。' });
+  blocks.push(...again);
+  return { screen: 'hp.settings.gmb', title: GMB_TITLE, blocks };
 }
 
 /* ── サイト診断 ── */
@@ -169,24 +189,53 @@ function auditBlocks(a: Audit): Block[] {
   }
   return out;
 }
-async function auditScreen(e: Env, o: { speed?: { mobile: SpeedScore | null; desktop: SpeedScore | null; url?: string }; speedNote?: string; audit?: Audit; auditNote?: string } = {}): Promise<Screen> {
+type Weight = PageWeight & { count: number };
+/** 重い写真が、どのページのどの節にあるか（押すと、その節を開いて入れ替えられる） */
+function placeOfPhoto(pages: Doc['pages'], url: string): { where: string; page: string; block: string } | null {
+  const name = url.replace(/-\d{3,4}\.webp$/, '.webp').replace(/([?&])w=\d+/, '$1');
+  for (const p of pages) for (const b of Array.isArray(p.blocks) ? p.blocks : []) {
+    if (JSON.stringify(b?.data ?? {}).replace(/([?&])w=\d+/g, '$1').includes(JSON.stringify(name).slice(1, -1))) return { where: `${pages.length > 1 ? `${p.name || 'ページ'}・` : ''}${blockLabel(b)}`, page: p.id, block: b.id };
+  }
+  return null;
+}
+async function weightBlocks(e: Env, w: Weight): Promise<Block[]> {
+  const fast = w.seconds <= 2.5, slow = w.seconds > 4;
+  const heavy = w.photos.filter((p) => p.bytes >= HEAVY).slice(0, 8);
+  const out: Block[] = [
+    { type: 'stats', title: 'スマホで開いたとき（電波が弱い所でのめやす）', items: [
+      { label: '最初の画面が出るまで', value: `約 ${w.seconds}秒` }, { label: 'ページの重さ', value: sizeText(w.totalBytes), hint: `写真 ${count(w.count)} 枚` }, { label: 'サーバーの返事', value: `${(Math.round(w.ms / 100) / 10).toFixed(1)}秒` },
+    ] },
+    { type: 'note', tone: fast ? 'ok' : slow ? 'warn' : 'info', text: fast ? '速く開けるページです。' : heavy.length ? `${slow ? '開くまでに時間がかかります。' : 'もう少し速くできます。'}下の写真を入れ直すと、スマホ用の軽い写真も作られて、速くなります。` : slow ? '開くまでに時間がかかります。最初の画面の写真や動画を減らすと、速くなります。' : 'まずまずの速さです。' },
+  ];
+  if (heavy.length) {
+    const { site } = await loadSite(e);
+    const pages = docOf(site).pages;
+    out.push({ type: 'list', id: 'heavy', title: '重い写真', items: heavy.map((p, i) => {
+      const at = placeOfPhoto(pages, p.url);
+      return { id: `photo-${i}`, title: at?.where ?? '写真', sub: `${sizeText(p.bytes)}${p.first ? '・最初から読む写真' : ''}`, ...(at ? { open: toScreen('hp.edit.block', { site: site.id, page: at.page, block: at.block }) } : {}) };
+    }) });
+  }
+  return out;
+}
+async function auditScreen(e: Env, o: { speed?: { mobile: SpeedScore | null; desktop: SpeedScore | null; url?: string }; weight?: Weight | null; speedNote?: string; audit?: Audit; auditNote?: string } = {}): Promise<Screen> {
   const site = await siteSummary(e);
   const write = canWrite(e.ctx);
   const blocks: Block[] = [];
-  blocks.push({ type: 'text', text: 'サイトの表示の速さ（Google の PageSpeed）と、AI のサイト診断を行います。どちらも、少し時間がかかります（30 秒〜1 分ほど）。' });
+  blocks.push({ type: 'text', text: 'ページの開く速さを測ることと、AI に直すとよい所を見つけてもらうことができます。どちらも、30 秒〜1 分ほどかかります。' });
   blocks.push({ type: 'buttons', items: [
     ...(site.published ? [{ label: '表示の速さを測る', method: 'POST' as const, path: doPath('audit.speed', { site: site.id }) }] : []),
     ...(write ? [{ label: 'AI のサイト診断', style: 'primary' as const, method: 'POST' as const, path: doPath('audit.ai', { site: site.id }), ai: true }] : []),
   ] });
   if (!site.published) blocks.push({ type: 'note', tone: 'info', text: '表示の速さは、公開中のサイトで測れます。', action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
   if (o.speedNote) blocks.push({ type: 'note', tone: 'warn', text: o.speedNote });
-  if (o.speed) {
+  if (o.weight) blocks.push(...await weightBlocks(e, o.weight));
+  if (o.speed && (o.speed.mobile || o.speed.desktop)) {
     const row = (label: string, s: SpeedScore | null): Block => (s
       ? { type: 'stats', title: label, items: [{ label: '速さ', value: mark(s.performance) }, { label: 'SEO', value: mark(s.seo) }, { label: '使いやすさ', value: mark(s.accessibility) }, { label: '作りの良さ', value: mark(s.bestPractices) }] }
       : { type: 'note', tone: 'warn', title: label, text: '測れませんでした。' });
-    blocks.push(row('スマホ（100 点満点）', o.speed.mobile), row('PC（100 点満点）', o.speed.desktop));
+    blocks.push(row('Google の点数：スマホ（100 点満点）', o.speed.mobile), row('Google の点数：パソコン（100 点満点）', o.speed.desktop));
     const m = o.speed.mobile?.performance;
-    if (typeof m === 'number') blocks.push({ type: 'note', tone: m >= 90 ? 'ok' : m >= 50 ? 'info' : 'warn', text: m >= 90 ? 'スマホの表示は速い状態です。' : m >= 50 ? 'スマホの表示は、まずまずです。写真を軽くすると、さらに速くなります。' : 'スマホの表示が遅めです。大きな写真を軽いものに替えると、速くなります。' });
+    if (typeof m === 'number' && !o.weight) blocks.push({ type: 'note', tone: m >= 90 ? 'ok' : m >= 50 ? 'info' : 'warn', text: m >= 90 ? 'スマホの表示は速い状態です。' : m >= 50 ? 'スマホの表示は、まずまずです。写真を軽くすると、さらに速くなります。' : 'スマホの表示が遅めです。大きな写真を軽いものに替えると、速くなります。' });
   }
   if (o.auditNote) blocks.push({ type: 'note', tone: 'warn', text: o.auditNote });
   if (o.audit) blocks.push(...auditBlocks(o.audit));
@@ -265,6 +314,9 @@ async function buildExport(e: OpEnv, kind: string, site: SiteRow | null): Promis
   throw fieldError('kind', '書き出すものを選んでください。');
 }
 
+/** Google のお店の ID の形 */
+const PLACE_ID = /^[A-Za-z0-9_-]{1,200}$/;
+
 /* ── 操作 ── */
 const ops: Module['ops'] = {
   'settings.digest': {
@@ -294,20 +346,33 @@ const ops: Module['ops'] = {
       return { message: '連携を解除しました。' };
     },
   },
+  'settings.gmb.find': {
+    method: 'POST',
+    async run(e): Promise<Done> {
+      const q = (vText(e.values, 'q') ?? '').trim();
+      if (q.length < 2) throw fieldError('q', 'お店の名前を入れてください。');
+      if (q.length > 120) throw fieldError('q', '120 字までです。');
+      const r = await e.api('GET', `/api/google/places?q=${encodeURIComponent(q)}`);
+      if (!r.ok) throw failFrom(r, 'いまは、さがせません。時間をおいて、もう一度お試しください。');
+      const hits = (Array.isArray(r.data?.places) ? r.data.places as Hit[] : []).filter((h) => h && PLACE_ID.test(h.id) && typeof h.name === 'string').map((h) => ({ id: h.id, name: oneLine(h.name, 80), address: oneLine(h.address, 120) }));
+      return { screen: await gmbScreen(e, { q, hits }) };
+    },
+  },
   'settings.gmb': {
     method: 'PATCH',
-    async run(e) {
-      const id = (vText(e.values, 'gmb_place_id') ?? '').trim();
-      if (id && !/^[A-Za-z0-9_-]{1,200}$/.test(id)) throw fieldError('gmb_place_id', 'Google のお店の ID を確認してください');
-      need(await e.api('PATCH', '/api/account/profile', { gmb_place_id: id }), '保存できませんでした');
-      return { message: id ? '保存しました。' : 'Place ID を消しました。' };
+    async run(e): Promise<Done> {
+      // place：さがして選んだお店（- は、やめる）。gmb_place_id：以前の画面で入れた ID
+      const id = e.params.place !== undefined ? (e.params.place === '-' ? '' : e.params.place) : (vText(e.values, 'gmb_place_id') ?? '').trim();
+      if (id && !PLACE_ID.test(id)) throw fieldError('gmb_place_id', 'お店を選び直してください。');
+      need(await e.api('PATCH', '/api/account/profile', { gmb_place_id: id }), '保存できませんでした。時間をおいて、もう一度お試しください。');
+      return { message: id ? 'このお店の口コミを出します。' : '口コミを出すのをやめました。', screen: await gmbScreen({ ...e, params: siteParam(e) }) };
     },
   },
   'settings.gmb.reply': {
     method: 'POST',
     async run(e): Promise<Done> {
       const me = await profileOf(e);
-      if (!me.gmb_place_id) throw invalid('先に、Google Place ID を保存してください。');
+      if (!me.gmb_place_id) throw invalid('先に、お店を選んでください。');
       const i = Number.parseInt(e.params.i ?? '', 10);
       const r = await e.api('GET', `/api/google/reviews?placeId=${encodeURIComponent(me.gmb_place_id)}`);
       const reviews = (r.ok && Array.isArray(r.data?.reviews) ? r.data.reviews : []) as Review[];
@@ -315,10 +380,10 @@ const ops: Module['ops'] = {
       if (!v) throw new AppFail(404, 'この口コミは、見つかりませんでした。読み込み直してください。');
       const businessName = me.business_name || (typeof r.data?.name === 'string' ? r.data.name : '') || 'お店';
       const a = await e.api('POST', '/api/ai/review-reply', { reviewText: v.text || '（コメントなし）', reviewerName: v.author_name ?? '', rating: Math.max(1, Math.min(5, Math.round(v.rating ?? 5))), businessName });
-      if (!a.ok) throw failFrom(a, '返信案を作れませんでした。時間をおいて、もう一度お試しください。');
+      if (!a.ok) throw failFrom(a, '返信の文を作れませんでした。時間をおいて、もう一度お試しください。');
       const replies = (Array.isArray(a.data?.replies) ? a.data.replies : []).filter((x: unknown): x is string => typeof x === 'string' && !!x.trim()).map((x: string) => x.trim().slice(0, 2000));
-      if (!replies.length) throw invalid('返信案を作れませんでした。');
-      return { message: '返信案を作りました。', screen: await gmbScreen(e, { replies, replyFor: i }) };
+      if (!replies.length) throw invalid('返信の文を作れませんでした。もう一度お試しください。');
+      return { message: '返信の文を作りました。', screen: await gmbScreen(e, { replies, replyFor: i }) };
     },
   },
   'audit.speed': {
@@ -327,7 +392,7 @@ const ops: Module['ops'] = {
       const site = await siteSummary(e);
       const r = await e.api('GET', `/api/sites/${site.id}/pagespeed`);
       if (!r.ok) return { screen: await auditScreen(e, { speedNote: r.status === 400 ? '表示の速さは、公開中のサイトで測れます。' : r.data?.busy === true ? 'Google の計測が混み合っています。少し時間をおいて、もう一度お試しください。' : '表示の速さを測れませんでした。時間をおいて、もう一度お試しください。' }) };
-      return { message: '測りました。', screen: await auditScreen(e, { speed: { mobile: r.data?.mobile ?? null, desktop: r.data?.desktop ?? null } }) };
+      return { message: '測りました。', screen: await auditScreen(e, { speed: { mobile: r.data?.mobile ?? null, desktop: r.data?.desktop ?? null }, weight: r.data?.weight && Array.isArray(r.data.weight.photos) ? r.data.weight as Weight : null }) };
     },
   },
   'audit.ai': {

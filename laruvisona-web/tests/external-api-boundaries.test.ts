@@ -8,7 +8,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 test('外部API呼び出しは有限時間で失敗を利用者へ返す', () => {
   for (const path of [
     '../lib/larubot-provision.ts',
-    '../app/api/google/reviews/route.ts',
+    '../lib/google-places.ts',
     '../lib/pagespeed.ts',
     '../app/api/instagram/route.ts',
   ]) {
@@ -29,7 +29,7 @@ test('Instagramの秘密入力を有限化し、保存エラーの内部詳細�
 
 test('PageSpeedは4つの項目を頼み、測れなかった分を0点と言わない。両方だめなら503', async () => {
   const route = read('../app/api/sites/[id]/pagespeed/route.ts');
-  assert.match(route, /!r\.mobile && !r\.desktop\) return NextResponse\.json\(\{ error: 'PageSpeed API unavailable'/);
+  assert.match(route, /!r\.mobile && !r\.desktop && !weight\) return NextResponse\.json\(\{ error: '表示の速さを測れませんでした'/);
   const asked: URL[] = [];
   const answer = (make: (u: URL) => { status: number; body?: unknown }) => (async (u: URL) => { asked.push(u); const r = make(u); return new Response(JSON.stringify(r.body ?? {}), { status: r.status }); }) as unknown as typeof fetch;
   const full = { lighthouseResult: { categories: { performance: { score: 0.42 }, accessibility: { score: 0.905 }, 'best-practices': { score: 1 }, seo: { score: null } } } };

@@ -33,9 +33,9 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean }): Array<
     { title: '集客', rows: [
       { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
       { id: 'seo', title: 'SEO設定', sub: '検索に出す店名・説明文・住所・営業時間', screen: 'hp.seo' },
-      { id: 'calendar', title: 'カレンダー', sub: '記事の公開日・予約投稿', screen: 'hp.calendar' },
+      { id: 'calendar', title: 'カレンダー', sub: '記事を公開する日・これから公開する記事', screen: 'hp.calendar' },
       { id: 'translate', title: '多言語翻訳', sub: '英語・中国語・韓国語のページを AI で作る', screen: 'hp.translate' },
-      { id: 'popups', title: 'ポップアップ', sub: '離脱・スクロール・時間で出す案内', screen: 'hp.popups' },
+      { id: 'popups', title: 'ポップアップ', sub: 'サイトを見ている人に出す、催しなどのお知らせ', screen: 'hp.popups' },
       { id: 'abtest', title: 'A/Bテスト', sub: '2 つの案を半分ずつ見せて、問い合わせが多い方を選ぶ', screen: 'hp.abtest' },
     ] },
     { title: '販売', rows: [
@@ -67,7 +67,7 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean }): Array<
       { id: 'agency', title: 'クライアント管理', sub: '預かっているサイトをまとめて見る・クライアントの情報・ブランド・管理画面のドメイン', screen: 'hp.agency', paid: 'whitelabel' },
     ] },
     { title: '設定', rows: [
-      { id: 'settings', title: '設定・外部連携', sub: '週次レポート・Instagram・Google のお店の口コミ', screen: 'hp.settings' },
+      { id: 'settings', title: '設定・ほかのサービス', sub: 'まとめのメール・Instagram・Google のお店の口コミ', screen: 'hp.settings' },
       { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV をメールで受け取る', screen: 'hp.export' },
     ] },
   ];
@@ -120,7 +120,7 @@ async function homeScreen(e: Env): Promise<Screen> {
       action: { label: '確認する', open: toScreen('hp.contacts', { site: site.id, follow: 'due' }) } });
   }
   if (site.published && contacts.total === 0) {
-    tips.push({ type: 'note', tone: 'info', title: 'CTAボタンのテキストを見直す', text: 'ボタンを押したあと何が起きるか分かる、具体的な文言になっているか確認しましょう。',
+    tips.push({ type: 'note', tone: 'info', title: 'ボタンの言葉を見直す', text: '「予約する」「見積もりをたのむ」のように、押したあとに何が起きるかが分かる言葉だと、押してもらいやすくなります。',
       action: { label: '編集する', open: { native: 'hp.editor', id: site.id } } });
   }
   blocks.push(...tips.slice(0, 2));
@@ -194,7 +194,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   blocks.push({ type: 'kv', rows: [
     { label: '状態', value: site.published ? '公開中' : '非公開', kind: 'badge' },
     ...(url ? [{ label: site.published ? 'URL' : '公開したときの URL', value: url, kind: (site.published ? 'url' : 'text') as 'url' | 'text' }] : []),
-    ...(site.updated_at ? [{ label: '最後に保存した日時', value: shortTime(site.updated_at) }] : []),
+    ...(site.updated_at ? [{ label: '最後の保存', value: shortTime(site.updated_at) }] : []),
   ] });
   blocks.push({ type: 'note', tone: blocking.length ? 'warn' : 'ok', title: '公開の準備',
     text: blocking.length === 0 ? '公開して困ることは見つかりませんでした。' : `このまま公開すると困ることが ${blocking.length} 件あります。` });
@@ -282,13 +282,15 @@ async function versionsScreen(e: Env): Promise<Screen> {
   return {
     screen: 'hp.versions', title: '保存の履歴', sub: '公開したときの内容を、20 件まで残しています。',
     blocks: [{
-      type: 'list', id: 'versions', empty: 'まだ保存履歴がありません',
+      type: 'list', id: 'versions', empty: '公開すると、そのときの内容がここに残ります。',
       items: versions.map((v) => {
-        const label = v.label?.trim() || longDate(v.created_at);
+        // 名前は、付けないと公開した日時の文字（2026/12/22 14:31:34）が入っている。日時を 2 回ならべない
+        const own = v.label?.trim() && !/^\d{4}[/-]\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?$/.test(v.label.trim()) ? v.label.trim() : '';
+        const label = own || `${shortTime(v.created_at)} に公開した内容`;
         return {
-          id: v.id, title: label, meta: shortTime(v.created_at),
+          id: v.id, title: label, ...(own ? { meta: shortTime(v.created_at) } : {}),
           ...(write ? { actions: [{ label: 'この内容に戻す', method: 'POST' as const, path: doPath('site.restore', { site: id, version: v.id }),
-            confirm: { title: `「${label}」の時点に復元しますか？`, text: '現在のコンテンツは上書きされます。', ok: '復元する' } }] } : {}),
+            confirm: { title: `「${label}」に戻しますか？`, text: 'いま編集している内容は、この内容に置き換わります。公開中のサイトは、公開し直すまで変わりません。', ok: '戻す' } }] } : {}),
         };
       }),
     }],
@@ -404,8 +406,8 @@ const ops: Module['ops'] = {
       const id = siteIdOf(e);
       const version = e.params.version;
       if (!isUuid(version)) throw invalid('履歴を確かめてください。');
-      need(await e.api('POST', `/api/sites/${id}/versions/${version}`), '復元できませんでした。もう一度お試しください。');
-      return { message: '復元しました。編集の画面で確認してください。' };
+      need(await e.api('POST', `/api/sites/${id}/versions/${version}`), '戻せませんでした。もう一度お試しください。');
+      return { message: '戻しました。編集の画面で確かめてください。' };
     },
   },
 };

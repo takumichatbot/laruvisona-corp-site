@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { measureSpeed } from '@/lib/pagespeed';
+import { measurePage } from '@/lib/page-weight';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -27,7 +28,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp';
   const targetUrl = `${appUrl}/hp/${site.slug}`;
-  const r = await measureSpeed(targetUrl, process.env.PAGESPEED_API_KEY || '');
-  if (!r.mobile && !r.desktop) return NextResponse.json({ error: 'PageSpeed API unavailable', busy: r.busy }, { status: 503 });
-  return NextResponse.json({ url: targetUrl, mobile: r.mobile, desktop: r.desktop });
+  // Google の点数と、こちらで測ったページの重さ（Google が混んでいて断られても、何を直せばよいかは言えるように）
+  const [r, weight] = await Promise.all([measureSpeed(targetUrl, process.env.PAGESPEED_API_KEY || ''), measurePage(targetUrl)]);
+  if (!r.mobile && !r.desktop && !weight) return NextResponse.json({ error: '表示の速さを測れませんでした', busy: r.busy }, { status: 503 });
+  return NextResponse.json({ url: targetUrl, mobile: r.mobile, desktop: r.desktop, busy: r.busy, weight: weight && { ...weight, count: weight.photos.length + weight.unknown, photos: weight.photos.slice(0, 12) } });
 }

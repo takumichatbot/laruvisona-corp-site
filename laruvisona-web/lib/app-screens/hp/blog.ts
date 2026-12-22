@@ -104,7 +104,7 @@ async function postScreen(e: Env): Promise<Screen> {
   if (p && content.length < SHORT && editable) blocks.push({ type: 'note', tone: 'warn', text: `本文が ${content.length} 字です。記事は300字以上あると、検索で見つけてもらいやすくなります。` });
   const fields: Field[] = [
     { key: 'title', label: 'タイトル', type: 'text', value: p?.title ?? '', required: true, max: 160, placeholder: '記事のタイトル', readonly: !editable,
-      help: '「地域名＋サービス名＋ベネフィット」形式が効果的です' },
+      help: '「地域の名前＋サービスの名前＋読むと分かること」の形だと、探している人に見つけてもらいやすくなります。' },
     { key: 'category', label: 'カテゴリ', type: 'text', value: p?.category ?? 'ブログ', max: 80, readonly: !editable },
     { key: 'published_at', label: '公開日', type: 'date', value: dateOf(p?.published_at) || tokyoYmd(e.now), readonly: !editable },
     { key: 'content', label: '本文', type: 'textarea', value: content, max: 100_000, placeholder: '記事の本文（省略可）', readonly: !editable },
@@ -226,7 +226,7 @@ const ops: Module['ops'] = {
       const keyword = (vText(e.values, 'keyword') ?? '').trim().replace(/[\r\n\t]+/g, ' ');
       if (keyword.length > 120) throw fieldError('keyword', '120 字までです。');
       const r = await e.api('POST', '/api/ai/blog-generate', { siteId: site.id, save: true, ...(keyword ? { keyword } : {}) });
-      if (r.status === 429 && r.data?.upgradeRequired) throw new AppFail(429, typeof r.data.error === 'string' ? r.data.error : '今月の生成上限に達しました', { code: 'limit_reached' });
+      if (r.status === 429 && r.data?.upgradeRequired) throw new AppFail(429, typeof r.data.error === 'string' ? r.data.error : '今月、AI で作れる記事の数を使いきりました。', { code: 'limit_reached' });
       const d = need(r, 'AI記事の生成に失敗しました');
       const id = d.postId;
       return { message: `「${oneLine(d.title, 30)}」を下書き保存しました`, ...(isUuid(id) ? { open: toScreen('hp.post', { site: site.id, id }) } : {}) };

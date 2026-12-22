@@ -1,5 +1,7 @@
 import type { Block, Page, SEOSettings, SiteSettings } from '@/types/laruHP';
 import { autoDescription } from './auto-description';
+import { isPlaceholderText } from './placeholder-text';
+import { photoFor, PHOTO_FOR_JS, srcsetOf } from './photo-sizes';
 import { httpUrl, pickPublicBusinessInfo, publishedMetaComment } from './published-head';
 import { DESIGN_PRESETS, designCss, normalizeDesign } from '@/lib/site-design';
 import { STUDIO_PALETTES } from '@/lib/studio-palettes';
@@ -15,7 +17,7 @@ import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeTo
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
 // 起動時の再生成は REPUBLISH_ON_BOOT=1 を明示したときだけ。
-export const EXPORT_VERSION = 25;
+export const EXPORT_VERSION = 26;
 
 
 /**
@@ -49,6 +51,9 @@ function renderEditorialMark(value: unknown, index: number): string {
 
 /** 用意した配色の「文字の色」。最初の画面にこの色が入っているのは、自分で選んだのではなく、組み方や配色を替えて残ったもの */
 const BUILT_IN_INKS = new Set([...DESIGN_PRESETS.map((p) => p.design.ink), ...STUDIO_PALETTES.map((p) => p.ink)].map((c) => c.toLowerCase()));
+
+/** 画面に合う大きさの版を選んでもらう（lib/photo-sizes.ts）。版が 1 つの写真では、何も付けない。sizes：画面の中での幅 */
+const sized = (src: unknown, sizes: string): string => { const set = srcsetOf(String(src ?? '')); return set ? ` srcset="${escapeHtml(set)}" sizes="${sizes}"` : ''; };
 
 function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme }): string {
   const d = block.data;
@@ -157,8 +162,11 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       const heroLoad = ctx?.imagePriority === false
         ? ' loading="lazy" decoding="async"'
         : ' loading="eager" fetchpriority="high" decoding="async"';
+      // 書き手が別の版（bgImageSources）を用意していないときは、置いた写真の小さい版をスマホに渡す
+      const heroSet = heroSources.length ? '' : srcsetOf(String(d['bgImage'] ?? ''));
       const heroImgTag = `<img class="lhp-hero-img" src="${url('bgImage', '')}" alt="${heroAlt}"`
         + (heroW ? ` width="${heroW}"` : '') + (heroH ? ` height="${heroH}"` : '')
+        + (heroSet ? ` srcset="${escapeHtml(heroSet)}"` : '')
         + ` sizes="${heroSizes}"${heroLoad}>`;
       const heroPicture = heroSources.length
         ? `<picture>${heroSources.map(sc => `<source${sc.type ? ` type="${escapeHtml(sc.type)}"` : ''}`
@@ -196,9 +204,12 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
         : layout === 'split'
           ? `<div class="lhp-hero-split-img" style="background:rgba(255,255,255,0.12)"></div>`
           : '';
+      // 地に敷く写真も、スマホでは小さい版にする（下の CSS の --lhp-bg-sp）
+      const bgSmall = photoFor(String(d['bgImage'] ?? ''), 1200);
+      const bgSp = bgSmall && bgSmall !== String(d['bgImage'] ?? '') ? `--lhp-bg-sp:url(${escapeHtml(bgSmall)});` : '';
       const bgStyle = layout === 'split'
         ? `background-color:${raw('bgColor') || '#1e293b'}`
-        : `background-color:${raw('bgColor')};${raw('bgImage') && !safeStage ? `background-image:url(${raw('bgImage')});background-size:cover;background-position:center;` : ''}`;
+        : `background-color:${raw('bgColor')};${raw('bgImage') && !safeStage ? `background-image:url(${raw('bgImage')});${bgSp}background-size:cover;background-position:center;` : ''}`;
       // 写真の見せ場を、ブロックごとのCSS変数で渡す（PCとスマホで別）
       const posVars = (heroPos ? `--lhp-hero-pos:${heroPos};` : '') + (heroPosSp ? `--lhp-hero-pos-sp:${heroPosSp};` : '');
       return `
@@ -210,7 +221,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       <a href="${url('ctaLink')}" class="lhp-btn-primary">${str('ctaText')}</a>
     </div>
     ${imgCol}
-    ${isDirection(d.compositionStyle) && layout !== 'split' && d.mobilePhotoFit === 'contain' && raw('bgImage') && !safeStage ? `<img class="lhp-adaptive-mobile-photo" src="${url('bgImage', '')}" alt="${heroAlt}"${heroLoad}>` : ''}
+    ${isDirection(d.compositionStyle) && layout !== 'split' && d.mobilePhotoFit === 'contain' && raw('bgImage') && !safeStage ? `<img class="lhp-adaptive-mobile-photo" src="${url('bgImage', '')}" alt="${heroAlt}"${sized(d['bgImage'], '100vw')}${heroLoad}>` : ''}
     ${safeStage && raw('bgImage') ? `<div class="lhp-hero-stage">${heroPicture}</div>` : ''}
   </div>
   ${isDirection(d.compositionStyle) && layout !== 'split' && !safeStage ? videoBox : ''}
@@ -245,7 +256,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     case 'image':
       return d['src'] ? `
 <section data-lhp-anim class="lhp-section">
-  <img src="${url('src', '')}" alt="${str('alt') || '画像'}" class="lhp-img" style="height:${css('height', 'auto')}px;object-fit:${css('objectFit', 'cover')}" loading="lazy" />
+  <img src="${url('src', '')}" alt="${str('alt') || '画像'}"${sized(d['src'], '(max-width:1100px) 100vw, 1100px')} class="lhp-img" style="height:${css('height', 'auto')}px;object-fit:${css('objectFit', 'cover')}" loading="lazy" />
   ${d['caption'] ? `<p class="lhp-img-caption">${str('caption')}</p>` : ''}
 </section>` : '';
 
@@ -350,8 +361,8 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
 <section data-lhp-anim class="lhp-section">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <div style="position:relative;max-width:640px;margin:0 auto;border-radius:var(--lhp-img-r);overflow:hidden;background:#eee;min-height:200px;user-select:none">
-    <img src="${escapeHtml(afterImage)}" alt="${afterLabel}" style="display:block;width:100%;height:auto" />
-    <img src="${escapeHtml(beforeImage)}" alt="${beforeLabel}" data-ba style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;clip-path:inset(0 50% 0 0)" />
+    <img src="${escapeHtml(afterImage)}" alt="${afterLabel}"${sized(afterImage, '(max-width:680px) 100vw, 640px')} style="display:block;width:100%;height:auto" />
+    <img src="${escapeHtml(beforeImage)}" alt="${beforeLabel}"${sized(beforeImage, '(max-width:680px) 100vw, 640px')} data-ba style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;clip-path:inset(0 50% 0 0)" />
     <span style="position:absolute;top:10px;left:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:bold;padding:4px 8px;border-radius:6px">${beforeLabel}</span>
     <span style="position:absolute;top:10px;right:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:bold;padding:4px 8px;border-radius:6px">${afterLabel}</span>
     <input type="range" min="0" max="100" value="50" aria-label="${beforeLabel}と${afterLabel}を見比べる"
@@ -388,7 +399,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   <div class="lhp-team-grid">
     ${items.map(m => `
     <div class="lhp-team-member">
-      ${m.photo ? `<div class="lhp-team-photo"><img src="${escapeHtml(m.photo)}" alt="${escapeHtml(m.name)}" /></div>`
+      ${m.photo ? `<div class="lhp-team-photo"><img src="${escapeHtml(photoFor(m.photo, 300))}" alt="${escapeHtml(m.name)}" /></div>`
         : m.name ? `<div class="lhp-team-photo lhp-team-initial" aria-hidden="true">${escapeHtml(Array.from(String(m.name).trim())[0] ?? '')}</div>` : ''}
       ${m.name ? `<p class="lhp-team-name">${escapeHtml(m.name)}</p>` : ''}
       ${m.role ? `<p class="lhp-team-role">${escapeHtml(m.role)}</p>` : ''}
@@ -408,7 +419,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
           return `<div style="${base};width:${el.w}%;font-size:${(el.size || 16) / 10}cqw;color:${el.color || '#111'};font-weight:${el.weight || 400};text-align:${el.align || 'left'};line-height:1.4">${escapeHtml(el.text || '')}</div>`;
         }
         if (el.type === 'image') {
-          return el.src ? `<img src="${escapeHtml(el.src)}" alt="" style="${base};width:${el.w}%;height:auto;border-radius:${el.radius || 0}px;object-fit:cover" />` : '';
+          return el.src ? `<img src="${escapeHtml(el.src)}" alt=""${sized(el.src, `${Math.max(1, Math.min(100, Number(el.w) || 100))}vw`)} style="${base};width:${el.w}%;height:auto;border-radius:${el.radius || 0}px;object-fit:cover" />` : '';
         }
         const href = /^(https?:\/\/|\/|#|mailto:)/i.test(el.link || '') ? (el.link as string) : '#';
         return `<a href="${escapeHtml(href)}" style="${base};display:inline-block;background:${el.bg || 'var(--lhp-accent,#2563eb)'};color:${el.color || 'var(--lhp-on-accent,#fff)'};font-size:${(el.size || 16) / 10}cqw;font-weight:700;padding:.6em 1.2em;border-radius:.6em;text-decoration:none;text-align:center">${escapeHtml(el.text || '')}</a>`;
@@ -439,6 +450,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   root.innerHTML='<p class="lhp-empty" style="grid-column:1/-1">商品を読み込んでいます…</p>';
   // 公開したときの値は初めの形だけ。商品を読んだときの答え（payments：今オンラインで買えるか）で決め直す（2026-12-17）
   var PAYOFF=${js(process.env.HP_SHOP_PAYMENTS_ENABLED !== '1')};
+  ${PHOTO_FOR_JS}
   var KEY='laru_cart_'+sid, QB='width:36px;height:36px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:18px;font-weight:700;cursor:pointer;color:var(--lhp-d-ink,#0f172a)';
   var products=[], chosen={}, cart={};
   try{cart=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
@@ -462,7 +474,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       var hv=p.variants&&p.variants.length, vid=hv?chosen[p.id]:null, v=variant(p,vid);
       var pr=price(p,v), st=stock(p,v), inc=cart[keyOf(p.id,vid)]||0, sold=st<=0;
       var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+p.id+'|'+o.id+'" '+(os?'disabled':'')+' style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid var(--lhp-d-accent,#0369a1)':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'color-mix(in srgb,var(--lhp-d-accent,#0369a1) 8%,#fff)':'#fff')+';color:'+(os?'#cbd5e1':sel?'var(--lhp-accent-ink,#0369a1)':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
-      var img=(p.images&&p.images[0])?'<img src="'+esc(p.images[0])+'" alt="" style="width:100%;height:100%;object-fit:cover"/>':'<svg role="img" aria-label="商品画像" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#94a3b8" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>';
+      var img=(p.images&&p.images[0])?'<img src="'+esc(lhpPhoto(p.images[0],1000))+'" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"/>':'<svg role="img" aria-label="商品画像" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#94a3b8" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>';
       var ctrl=sold?'<button disabled style="width:100%;background:#e2e8f0;color:#475569;border:none;border-radius:var(--lhp-btn-r);padding:12px;font-weight:700">売り切れ</button>':inc>0?'<div style="display:flex;align-items:center;justify-content:center;gap:14px"><button data-m="'+p.id+'" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:22px;text-align:center">'+inc+'</span><button data-p="'+p.id+'" style="'+QB+'">＋</button></div>':'<button data-add="'+p.id+'" style="width:100%;background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:12px;font-weight:700;cursor:pointer">カートに追加</button>';
       return '<div class="lhp-shop-card" style="border:1px solid var(--lhp-d-line,#e2e8f0);border-radius:var(--lhp-r);overflow:hidden;display:flex;flex-direction:column"><div style="height:150px;background:var(--lhp-d-surface,#f1f5f9);display:flex;align-items:center;justify-content:center;font-size:44px;overflow:hidden">'+img+'</div><div style="padding:16px;flex:1;display:flex;flex-direction:column">'+(p.category&&p.category!=='その他'?'<span style="font-size:11px;background:var(--lhp-d-surface,#f1f5f9);color:var(--lhp-d-ink,#0f172a);padding:2px 9px;border-radius:100px;font-weight:700;align-self:flex-start;margin-bottom:8px">'+esc(p.category)+'</span>':'')+'<h3 style="font-size:15px;font-weight:700;color:var(--lhp-d-ink,#0f172a);margin:0 0 6px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:12px;color:#475569;margin:0 0 12px;flex:1">'+esc(p.description)+'</p>':'<div style="flex:1"></div>')+vhtml+'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a)">'+yen(pr)+'</span>'+(st!==Infinity&&!sold?'<span style="font-size:12px;color:'+(st<=5?'#dc2626':'#64748b')+';font-weight:600">残り'+st+'件</span>':'')+'</div>'+ctrl+'</div></div>';
     }).join('');
@@ -508,6 +520,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   var sid=window.__LHPSID; if(!sid)return;
   var box=document.getElementById('lhp-item-box-${bid}'); if(!box)return;
   var PAYOFF=${js(process.env.HP_SHOP_PAYMENTS_ENABLED !== '1')};
+  ${PHOTO_FOR_JS}
   var PID=${js(pid)}, BUY=${js(rawValue('buyText') || '購入する')}, QB='width:40px;height:40px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:20px;font-weight:700;cursor:pointer;color:var(--lhp-d-ink,#0f172a)';
   var p=null,vid=null,qty=1;
   function yen(n){return '¥'+n.toLocaleString();}
@@ -525,7 +538,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   function render(){
     var v=variant(),pr=price(),st=stock(),sold=st<=0,hv=p.variants&&p.variants.length;
     var vhtml=hv?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px">'+p.variants.map(function(o){var os=(o.stock!==null&&o.stock!==undefined&&o.stock<=0),sel=vid===o.id;return '<button data-v="'+o.id+'" '+(os?'disabled':'')+' style="font-size:13px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:'+(os?'not-allowed':'pointer')+';border:'+(sel?'2px solid var(--lhp-d-accent,#0369a1)':'1px solid #cbd5e1')+';background:'+(os?'#f1f5f9':sel?'color-mix(in srgb,var(--lhp-d-accent,#0369a1) 8%,#fff)':'#fff')+';color:'+(os?'#cbd5e1':sel?'var(--lhp-accent-ink,#0369a1)':'#334155')+'">'+esc(o.name)+(o.priceDelta?'（'+(o.priceDelta>0?'+':'')+yen(o.priceDelta)+'）':'')+'</button>';}).join('')+'</div>':'';
-    var img=(p.images&&p.images[0])?'<img src="'+esc(p.images[0])+'" alt="" style="width:100%;height:100%;object-fit:cover"/>':'<svg role="img" aria-label="商品画像" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#94a3b8" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>';
+    var img=(p.images&&p.images[0])?'<img src="'+esc(lhpPhoto(p.images[0],1000))+'" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"/>':'<svg role="img" aria-label="商品画像" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#94a3b8" stroke-width="1.4"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>';
     box.innerHTML='<div class="lhp-shop-card" style="border:1px solid var(--lhp-d-line,#e2e8f0);border-radius:var(--lhp-r);overflow:hidden"><div style="height:200px;background:var(--lhp-d-surface,#f1f5f9);display:flex;align-items:center;justify-content:center;font-size:56px;overflow:hidden">'+img+'</div><div style="padding:24px"><h3 style="font-size:20px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin:0 0 8px">'+esc(p.name)+'</h3>'+(p.description?'<p style="font-size:14px;color:#475569;margin:0 0 16px;line-height:1.6">'+esc(p.description)+'</p>':'')+vhtml+'<div style="font-size:28px;font-weight:800;color:var(--lhp-d-ink,#0f172a);margin-bottom:8px">'+yen(pr)+'</div>'+(st!==Infinity&&!sold?'<p style="font-size:13px;color:'+(st<=5?'#dc2626':'#64748b')+';margin:0 0 16px">残り'+st+'件</p>':'<div style="height:8px"></div>')+(sold?'<button disabled style="width:100%;background:#e2e8f0;color:#475569;border:none;border-radius:var(--lhp-btn-r);padding:14px;font-weight:700">売り切れ</button>':PAYOFF?'<p style="margin:0;padding:12px;border-radius:12px;background:#fffbeb;color:#b45309;font-size:13px;text-align:center">ただいまオンラインでのお支払いを停止しています。ご注文はお問い合わせください。</p>':'<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><button id="qm-${bid}" style="'+QB+'">−</button><span style="font-weight:800;font-size:18px;min-width:24px;text-align:center">'+qty+'</span><button id="qp-${bid}" style="'+QB+'">＋</button></div><button id="buy-${bid}" style="width:100%;background:var(--lhp-d-accent,#0369a1);color:var(--lhp-d-on-accent,#fff);border:none;border-radius:var(--lhp-btn-r);padding:14px;font-weight:700;cursor:pointer">'+esc(BUY)+'</button>')+'</div></div>';
     box.querySelectorAll('[data-v]').forEach(function(b){b.onclick=function(){vid=b.getAttribute('data-v');qty=1;render();};});
     var qm=document.getElementById('qm-${bid}'),qp=document.getElementById('qp-${bid}'),buy=document.getElementById('buy-${bid}');
@@ -901,7 +914,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
 <section data-lhp-anim class="lhp-section">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <div class="lhp-gallery lhp-gallery-${cols}${d.galleryLayout === 'stack' ? ' lhp-gallery-stack' : ''}" id="${blockId}">
-    ${validImages.map((rawSrc, i) => { const src = escapeHtml(safeUrl(rawSrc, '')); return `<img src="${src}" alt="ギャラリー画像 ${i + 1}" class="lhp-gallery-img lhp-lb-trigger" data-lhp-lb-src="${src}" data-lhp-lb-group="${blockId}" data-lhp-lb-idx="${i}" loading="lazy" style="cursor:zoom-in" />`; }).join('')}
+    ${validImages.map((rawSrc, i) => { const src = escapeHtml(safeUrl(rawSrc, '')); return `<img src="${src}" alt="ギャラリー画像 ${i + 1}"${sized(rawSrc, d.galleryLayout === 'stack' ? '(max-width:800px) 100vw, 760px' : cols === 3 ? '(max-width:600px) 50vw, 370px' : '(max-width:600px) 50vw, 560px')} class="lhp-gallery-img lhp-lb-trigger" data-lhp-lb-src="${src}" data-lhp-lb-group="${blockId}" data-lhp-lb-idx="${i}" loading="lazy" style="cursor:zoom-in" />`; }).join('')}
   </div>
 </section>`;
     }
@@ -1698,6 +1711,7 @@ a{color:inherit;text-decoration:none}
   .lhp-nav-links .lhp-nav-link{text-align:left;width:100%;border-radius:8px;opacity:1}
   .lhp-nav-cta{margin:4px 0;text-align:center}
 }
+@media(max-width:767px){.lhp-hero[style*="--lhp-bg-sp"]{background-image:var(--lhp-bg-sp)!important}}
 .lhp-hero{min-height:var(--lhp-hero-h);display:flex;align-items:center;justify-content:var(--lhp-hero-jc,center);text-align:var(--lhp-hero-ta,center);padding:var(--lhp-hero-pd);position:relative;background-size:cover;background-position:center}
 .lhp-hero-inner{position:relative;z-index:1;max-width:720px;margin:0 auto;text-align:var(--lhp-hero-ta,center);width:100%}
 /* 写真の見せ場。パソコンとスマホで別に決められる */
@@ -2077,8 +2091,11 @@ export function exportToHTML(
   const firstPage = pages[0] ?? { blocks: [], seo: {} as SEOSettings };
   const effectiveSeo = firstPage.seo?.title ? firstPage.seo : seo;
   const title = effectiveSeo.title || siteName;
-  // 自分で書いた説明文を必ず優先する。空のときだけ本文から作る（空タグで公開しない）。
-  const desc = effectiveSeo.description || autoDescription(firstPage.blocks || [], siteName);
+  // 自分で書いた説明文を必ず優先する。空のときは、SEO設定の「紹介文」（1 ページ目だけ）、それも無ければ本文から作る（空タグで公開しない）。
+  // 2026-12-23まで、紹介文の欄は「検索結果に表示」と書いてあるのに、検索向けの説明（meta description）には使っていなかった
+  const bizIntro = (settings as { businessInfo?: { description?: unknown } }).businessInfo?.description;
+  const intro = typeof bizIntro === 'string' && !isPlaceholderText(bizIntro) ? bizIntro.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+  const desc = effectiveSeo.description || intro || autoDescription(firstPage.blocks || [], siteName);
   const multiPage = pages.length > 1;
 
   // ページごとの題・説明・URL（公開のページは、配信のときに、開かれたページだけに切り分ける。lib/page-switch.ts）
@@ -2086,7 +2103,7 @@ export function exportToHTML(
   const pageSeoMap = Object.fromEntries(pages.map((p, i) => [p.id, {
     // ブラウザの題・meta の値にそのまま入れる文字（HTML としては読まれない）。逃がすのは jsonForScript だけ
     title: p.seo?.title || seo.title || siteName,
-    desc: p.seo?.description || seo.description || autoDescription(p.blocks || [], siteName),
+    desc: p.seo?.description || seo.description || (i === 0 ? intro : '') || autoDescription(p.blocks || [], siteName),
     path: paths[i],
   }]));
 

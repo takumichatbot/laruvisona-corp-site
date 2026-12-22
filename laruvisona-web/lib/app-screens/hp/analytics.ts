@@ -48,28 +48,28 @@ async function analyticsScreen(e: Env): Promise<Screen> {
   const cvr = total > 0 ? ((inPeriod.length / total) * 100).toFixed(1) : '0.0';
   const blocks: Block[] = [];
   if (!site.published) {
-    blocks.push({ type: 'note', tone: 'warn', text: 'このサイトはまだ未公開です。公開するとアクセス解析データが蓄積されます。', action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
+    blocks.push({ type: 'note', tone: 'warn', text: 'このサイトは、まだ公開していません。公開すると、訪問の数を数えはじめます。', action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
   }
   blocks.push({ type: 'tabs', key: 'period', label: '期間', value: period, options: PERIODS.map((p) => ({ value: p, label: `${p}日間` })) });
   blocks.push({ type: 'stats', items: [
-    { label: `訪問数（${period}日）`, value: count(total), ...(change !== null ? { hint: `前の${period}日より ${change > 0 ? '+' : ''}${change}%` } : {}) },
+    { label: `訪問（${period}日）`, value: count(total), ...(change !== null ? { hint: `前の${period}日より ${change > 0 ? '+' : ''}${change}%` } : {}) },
     { label: '問い合わせ', value: count(inPeriod.length), hint: `累計 ${count(contacts.length)} 件` },
-    { label: '転換率（CVR）', value: `${cvr}%`, hint: `${count(total)} PV → ${count(inPeriod.length)}件` },
-    { label: '予約件数', value: count(bookings) },
+    { label: '問い合わせた割合', value: `${cvr}%`, hint: `訪問 ${count(total)} 回のうち` },
+    { label: '予約', value: count(bookings), hint: `問い合わせ ${count(inPeriod.length)} 件のうち` },
   ] });
   if (days.length && total > 0) {
     const b = bucket(days.map((d) => ({ date: d.date, views: Number(d.views) || 0 })), period);
-    blocks.push({ type: 'chart', title: '訪問数推移', kind: period === '7' ? 'bar' : 'line', unit: '回', labels: b.labels, series: [{ label: '訪問数', values: b.values }] });
+    blocks.push({ type: 'chart', title: period === '90' ? '週ごとの訪問' : '日ごとの訪問', kind: period === '7' ? 'bar' : 'line', unit: '回', labels: b.labels, series: [{ label: '訪問', values: b.values }] });
   }
   if (total === 0) blocks.push({ type: 'note', tone: 'info', text: `この ${period} 日の訪問は、まだありません。` });
-  blocks.push({ type: 'kv', title: '集客ファネル', rows: [
+  blocks.push({ type: 'kv', title: '訪問から予約まで', rows: [
     { label: 'サイト訪問', value: `${count(total)} 回` },
     { label: '問い合わせ', value: `${count(inPeriod.length)} 件（訪問の ${cvr}%）` },
-    { label: '予約転換', value: `${count(bookings)} 件（問い合わせの ${inPeriod.length > 0 ? Math.round((bookings / inPeriod.length) * 100) : 0}%）` },
+    { label: '予約', value: `${count(bookings)} 件（問い合わせの ${inPeriod.length > 0 ? Math.round((bookings / inPeriod.length) * 100) : 0}%）` },
   ] });
   const top = [...days].filter((d) => (Number(d.views) || 0) > 0).sort((x, y) => (Number(y.views) || 0) - (Number(x.views) || 0)).slice(0, 3);
   if (top.length) {
-    blocks.push({ type: 'kv', title: 'アクセスの多い日 TOP3', rows: top.map((d, i) => ({ label: `${i + 1} 位・${md(d.date)}`, value: `${count(Number(d.views) || 0)} 回` })) });
+    blocks.push({ type: 'kv', title: '訪問の多かった日', rows: top.map((d, i) => ({ label: `${i + 1} 位・${md(d.date)}`, value: `${count(Number(d.views) || 0)} 回` })) });
   }
   blocks.push({ type: 'kv', title: 'これまでの合計', rows: [{ label: '累計の訪問', value: `${count(site.view_count ?? 0)} 回` }] });
   return { screen: 'hp.analytics', title: 'アクセス', sub: site.name, blocks };

@@ -27,6 +27,7 @@ import {
   type Action, type Block, type Field, type Option, type Screen, type Values,
 } from '../wire';
 import { bareUrl, loadSite, publicUrl, sObj, sText, type SiteRow } from './common';
+import { linkFields, linkValue } from './link-field';
 import { photoPlace, type PhotoPlace } from './photo-source';
 import { isPlaceType } from './place';
 
@@ -205,47 +206,14 @@ function blockField(site: SiteRow, block: SiteBlock, f: FieldDef, ro: boolean): 
 }
 /** ふだんは触らない項目：動く背景・写真の見せ場・色・寄せ・高さ・埋め込みの URL・入力欄の薄い文字（アプリの編集の画面の「くわしい設定」と同じ考え方） */
 const FINE_FIELD = /(?:Url|Video|Webm|Position|PositionSp|Color)$|^(?:align|height|placeholder)$/;
-/*
-  ボタンの行き先（最初の画面・ひと押し）：「#contact」「tel:…」を手で書かなくてよいように、何をするかを選ぶ形にする。2026-12-22
-  選び先：お問い合わせ・予約の節（どのページにあってもよい。lib/page-switch.ts がそのページを開く）・ほかのページ・電話・URL。どれでもない今の値は「いまのまま」
-*/
+/** ボタンの行き先は、何をするかを選ぶ形にする（./link-field） */
 const LINK_FIELDS = new Set(['ctaLink', 'buttonLink']);
-const linkTo = (key: string) => `${key}__to`;
-const linkTel = (key: string) => `${key}__tel`;
-function linkFields(site: SiteRow, doc: Doc, page: Page, f: FieldDef, value: unknown, ro: boolean): Field[] {
-  const v = str(value).trim();
-  const has = (type: string) => doc.pages.some((p) => blocksOf(p).some((b) => b.type === type));
-  const options: Option[] = [];
-  for (const [to, name, type] of [['#contact', 'お問い合わせの欄へ動く', 'contact'], ['#booking', '予約の欄へ動く', 'booking']] as const) {
-    if (has(type) || v === to) options.push({ value: to, label: has(type) ? name : `${name}（この節が、まだありません）` });
-  }
-  if (doc.pages.length > 1) for (const p of doc.pages) if (p.id !== page.id || v === `#${p.id}`) options.push({ value: `#${p.id}`, label: `「${str(p.name) || '（名前なし）'}」のページを開く` });
-  options.push({ value: 'tel', label: '電話をかける' }, { value: 'url', label: 'ほかのホームページを開く（URL）' });
-  const to = /^tel:/i.test(v) ? 'tel' : /^https?:\/\//i.test(v) ? 'url' : options.some((o) => o.value === v) ? v : v ? 'keep' : null;
-  if (to === 'keep') options.unshift({ value: 'keep', label: `いまのまま（${v.slice(0, 40)}）` });
-  const base = ro ? { readonly: true } : {};
-  return [
-    { ...base, key: linkTo(f.key), label: 'ボタンを押したら', type: 'select', value: to, options },
-    { ...base, key: linkTel(f.key), label: 'かける電話番号', type: 'text', input: 'tel', max: 20, value: to === 'tel' ? v.replace(/^tel:/i, '') : sText(sObj(site.settings_json, 'businessInfo'), 'phone'), placeholder: '03-1234-5678', show_if: { key: linkTo(f.key), in: ['tel'] } },
-    { ...base, key: f.key, label: '開くページの URL', type: 'text', input: 'url', max: TEXT_MAX, value: to === 'url' ? v : '', placeholder: 'https://', show_if: { key: linkTo(f.key), in: ['url'] } },
-  ];
-}
-/** 選んだ行き先を、保存する形（#contact・tel:…・https://…）に戻す。選んでいない・「いまのまま」は、変えない。行き先の文字をそのまま送ってきたとき（以前の画面）は、そのまま */
 function linkValues(fields: FieldDef[], values: Values): Values {
   const out: Values = { ...values };
   for (const f of fields) {
-    const to = LINK_FIELDS.has(f.key) ? vText(values, linkTo(f.key)) : undefined;
-    if (to === undefined) continue;
-    delete out[f.key];
-    if (to === 'tel') {
-      const n = (vText(values, linkTel(f.key)) ?? '').normalize('NFKC').replace(/[^\d+]/g, '');
-      if (!/^\+?\d{9,15}$/.test(n)) throw fieldError(linkTel(f.key), '電話番号を入れてください。');
-      out[f.key] = `tel:${n}`;
-    } else if (to === 'url') {
-      const u = (vText(values, f.key) ?? '').trim();
-      if (!/^https?:\/\/\S+$/i.test(u)) throw fieldError(f.key, 'https:// から始まる URL を入れてください。');
-      out[f.key] = u;
-    } else if (/^#[\w-]{1,80}$/.test(to)) out[f.key] = to;
+    if (!LINK_FIELDS.has(f.key)) continue;
+    const v = linkValue(values, f.key);
+    if (v === undefined) delete out[f.key]; else out[f.key] = v;
   }
   return out;
 }
@@ -354,7 +322,7 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
   if (def) {
     blocks.push({
       type: 'form', id: 'block', help: def.purpose,
-      fields: def.fields.flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc, page, f, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [blockField(site, shown, f, !write)])),
+      fields: def.fields.flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc.pages, page, f.key, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [blockField(site, shown, f, !write)])),
       ...(write ? { submit: { label: '保存', method: 'PUT' as const, path: doPath('edit.block.save', q) } } : {}),
       ...(o.draft ? { unsaved: 'AI の案は、まだ保存していません。' } : {}),
     });

@@ -7,15 +7,14 @@ import type { HpContext } from '@/lib/hp-account/context';
 import { SITE_FETCH_HEADERS } from '@/lib/migration-fetch';
 import { BlockedUrlError, readCappedBytes, safeFetch } from '@/lib/safe-fetch';
 import { companyImageFolder, storageFrom } from '@/lib/storage';
+import { storePhoto } from '@/lib/photo-store';
 
 export async function storeSitePhoto(ctx: HpContext, bytes: Buffer, tag: string): Promise<{ url: string } | { error: string }> {
   try {
-    const webp = await sharp(bytes).rotate().resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toBuffer();
     const { scope } = ctx;
     const bucket = storageFrom(scope.mode === 'larubot' ? null : getAdminStorage(), IMAGE_BUCKET);
-    const path = `${scope.mode === 'larubot' ? companyImageFolder(scope.cid ?? '') : ctx.user.id}/${Date.now()}-${tag}.webp`;
-    const { error } = await bucket.upload(path, webp, { contentType: 'image/webp', upsert: false });
-    return error ? { error: error.message } : { url: bucket.getPublicUrl(path).data.publicUrl };
+    const stored = await storePhoto(bucket, `${scope.mode === 'larubot' ? companyImageFolder(scope.cid ?? '') : ctx.user.id}/${Date.now()}-${tag}`, bytes);
+    return 'error' in stored ? stored : { url: stored.url };
   } catch (e) { return { error: (e as Error)?.message ?? 'error' }; }
 }
 

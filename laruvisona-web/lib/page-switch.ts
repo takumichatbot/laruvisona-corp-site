@@ -83,7 +83,8 @@ const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>
 const decode = (t: string) => t.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => ENTITIES[m] ?? m);
 const percent = (t: string) => { try { return decodeURIComponent(t); } catch { return t; } };
 
-export type ServedPage = { html: string; id: string; path: string };
+/** link：# の後ろの名前（ページの id・場所の名前）→ 本物の URL。いま開いているページの中なら null（ポップアップのボタンのように、HTML に無いリンクのため） */
+export type ServedPage = { html: string; id: string; path: string; link: (to: string) => string | null };
 /**
  * 公開した HTML から、開かれたページだけの HTML を作る。
  * page：URL の後ろ（'' は最初のページ）・base：サイトの正規 URL・lang：訳したページの言葉（リンクにも引き継ぐ）
@@ -104,16 +105,16 @@ export function servePage(html: string, o: { page: string; base: string; lang?: 
     return id === start.id ? `<div id="${raw}" class="lhp-page">${body}` : '';
   });
   // ほかのページ・ほかのページの中の場所へのリンクを、本物の URL に
-  out = out.replace(/\shref="#([^"]+)"/g, (m, raw: string) => {
-    const to = percent(decode(raw));
-    if (byId.has(to)) return ` href="${escapeHtml(url(to))}"`;
+  const link = (to: string): string | null => {
+    if (byId.has(to)) return url(to);
     const at = owner.get(to);
-    return at && at !== start.id ? ` href="${escapeHtml(url(at))}#${raw}"` : m;
-  });
+    return at && at !== start.id ? `${url(at)}#${encodeURIComponent(to)}` : null;
+  };
+  out = out.replace(/\shref="#([^"]+)"/g, (m, raw: string) => { const u = link(percent(decode(raw))); return u ? ` href="${escapeHtml(u)}"` : m; });
   out = out.replace(/\sonclick="lhpPage\(event,this\)"/g, '')
     .replace(`<a class="lhp-nav-link" data-page="${escapeHtml(start.id)}"`, (m) => `${m.replace('lhp-nav-link', 'lhp-nav-link lhp-nav-active')} aria-current="page"`)
     .replace(/<script>\nvar LHP_SEO=[^\n]*\n[\s\S]*?<\/script>/, '');
-  return { html: out, id: start.id, path: start.path };
+  return { html: out, id: start.id, path: start.path, link };
 }
 
 /* ── 1 枚の中での切り替え（書き出したファイル・プレビュー・以前の形で公開した HTML）── */
