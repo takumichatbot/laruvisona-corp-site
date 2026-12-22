@@ -33,7 +33,7 @@ import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types
 import { supabase, currentAccount, currentCompanyNow, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall, usesLaru } from './auth';
 import { laruAuth } from './laru-auth';
 import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
-import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type ChatMemo, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
+import { answeredByAi, createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type ChatMemo, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
 import { renderArticleBody } from './article-view';
 import { createLaruScreens, hpScope, setFileOrigins, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
 import { leaveScreens, renderMenu, renderScreen, type Drafts, type ScreenHost } from './screens-view';
@@ -170,7 +170,7 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
         o.back ? h('button', { type: 'button', class: 'back-button', 'aria-label': '戻る', 'data-testid': 'nav-back', onClick: o.back }, icon('back', 24)) : null,
         h('div', { class: 'bar-title' },
           o.eyebrow ? h('span', { class: 'eyebrow', text: o.eyebrow }) : null,
-          h('h1', { text: o.title }))),
+          h('h1', { text: o.title, tabindex: '-1' }))),
       h('div', { class: 'bar-right' }, o.pill ?? null, right));
   app.replaceChildren(...[
     header,
@@ -178,7 +178,10 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
     o.tab ? tabBar(o.tab) : null,
     CONFIG.envLabel ? h('p', { class: 'env', text: `接続先：${CONFIG.envLabel}` }) : null,
   ].filter((n): n is HTMLElement => n !== null));
-  if (!o.keep) window.scrollTo(0, 0);
+  if (o.keep) return;
+  window.scrollTo(0, 0);
+  // 読み上げ（VoiceOver）の人にも、画面が替わったことが分かるように、見出しへ移る（押したボタンは、もう画面に無い）
+  app.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
 }
 /** タブの無い画面（編集・受付一覧・アカウントなど）。back：見出しの左の「戻る」の行き先（Android の戻る操作も同じ） */
 function screen(head: string | { title: string; back?: () => void }, ...body: Array<Node | null | false>) {
@@ -216,6 +219,7 @@ async function go(tab: TabId) {
   return introScreen(tab);
 }
 
+const LOADING = '読み込んでいます…';
 const note = (text: string, kind: 'info' | 'warn' | 'error' = 'info', testid?: string) =>
   h('p', { class: `note ${kind}`, role: kind === 'error' ? 'alert' : 'status', text, 'data-testid': testid });
 const tag = (text: string, kind: 'live' | 'muted' | 'accent' = 'accent') => h('span', { class: `pill ${kind}`, text });
@@ -662,7 +666,7 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
   const quiet = o?.quiet === true;   // 読み直し（引いて更新・開き直し）：いまの画面を出したまま読む
   const t = begin(quiet);
   site = null; guest = false;
-  if (!quiet) page({ title: 'ホーム', tab: 'home', home: true }, note('読み込んでいます…'));
+  if (!quiet) page({ title: 'ホーム', tab: 'home', home: true }, note(LOADING));
   try {
     const servicesP = companyServices();
     const laruP: Promise<HomeLaru> = Promise.all([
@@ -682,12 +686,15 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     if (!live(t)) return;
     const data: HomeData = { contacts: contactsRes ? contactsRes.contacts ?? [] : null, calls: ready?.[0] ?? null, chats: ready?.[1] ?? null, seo: ready?.[2] ?? null };
     take(t);
+    // いちばん上の名前：サイトの名前。サイトがまだ無ければ、会社の名前（はじめての 1 回だけ、larubot に聞いてから入れる）
+    const greet = h('h1', { class: 'greet-name', text: sites[0]?.name || companyName() || 'LARU', tabindex: '-1' });
+    if (!sites[0]?.name && !companyName()) void readCompanyName().then((name) => { if (name && live(t)) greet.textContent = name; });
     let summary = summaryCard(data);
     let todo = todoSection(data, t);
     page({ title: 'ホーム', tab: 'home', home: true, refresh: () => homeScreen({ quiet: true }), keep: quiet },
       h('div', { class: 'greet', 'data-testid': 'home' },
         h('span', { class: 'greet-date', text: todayLabel() }),
-        h('h1', { class: 'greet-name', text: sites[0]?.name || 'LARU' })),
+        greet),
       summary,
       todo,
       sites.length ? h('section', { class: 'section', 'aria-label': 'あなたのサイト' },
@@ -711,16 +718,19 @@ function todoSection(d: HomeData, t: Ticket): HTMLElement {
   const back = () => void homeScreen();
   const time = (v: string | null | undefined) => { const n = v ? Date.parse(v) : NaN; return Number.isNaN(n) ? 0 : n; };
   const unread = (d.contacts ?? []).filter((x) => x.read === false);
-  const calls = d.calls?.state === 'ok' ? d.calls.list.items.filter((x) => !x.handled) : [];
+  // AI が通話の中で答え終えた電話（人の対応は不要）は、larubot では「未対応」に数えられるが、ここには並べない
+  const open = d.calls?.state === 'ok' ? d.calls.list.items.filter((x) => !x.handled) : [];
+  const calls = open.filter((x) => !answeredByAi(x));
   const chats = d.chats?.state === 'ok' ? d.chats.list.items.filter((x) => x.open) : [];
   const todos: Array<{ at: number; el: () => HTMLElement }> = [
     ...unread.map((c) => ({ at: time(c.created_at), el: () => contactItem(c, back) })),
     ...calls.map((r) => ({ at: time(r.at), el: () => receptionItem(r, t, back) })),
     ...chats.map((c) => ({ at: time(c.at), el: () => conversationItem(c, t, back) })),
   ].sort((a, b) => b.at - a.at);
-  // 数は、larubot が数えた数（counts.open）があればそれを使う（一覧に載っていない古い分も含む）
+  // 数は、larubot が数えた数（counts.open）があればそれを使う（一覧に載っていない古い分も含む）。
+  // 対応の要らない電話が混じっているときは、その数は使わない（いくつが本当に対応の要るものか、分からないため）
   const total = unread.length
-    + (d.calls?.state === 'ok' ? Math.max(calls.length, d.calls.list.counts.open ?? 0) : 0)
+    + (d.calls?.state === 'ok' ? (calls.length === open.length ? Math.max(calls.length, d.calls.list.counts.open ?? 0) : calls.length) : 0)
     + (d.chats?.state === 'ok' ? Math.max(chats.length, d.chats.list.counts.open ?? 0) : 0);
   const SHOW = 5;
   const rest = total - Math.min(SHOW, todos.length);
@@ -825,7 +835,7 @@ function guestHome() {
   page({ title: 'ホーム', tab: 'home', home: true },
     h('div', { class: 'greet', 'data-testid': 'home-guest' },
       h('span', { class: 'greet-date', text: todayLabel() }),
-      h('h1', { class: 'greet-name', text: 'ようこそ' })),
+      h('h1', { class: 'greet-name', text: 'ようこそ', tabindex: '-1' })),
     h('p', { class: 'lead', text: 'LARU は、LaruVisona のサービスをまとめて使うアプリです。ご契約中の方は、ログインするとここにまとめて表示されます。' }),
     h('ul', { class: 'items' }, ...(['call', 'chat', 'hp', 'seo'] as ServiceId[]).map((id) => h('li', {},
       h('button', { type: 'button', class: `item svc-${id}`, onClick: () => void go(id) },
@@ -916,6 +926,14 @@ async function companyServices(): Promise<CompanyServices | null> {
     plansCache = { cid, at: Date.now(), services };
     return services;
   } catch { return null; }
+}
+/** いまの会社の名前（ホームのいちばん上）。会社ごとに覚えておく（アプリを閉じるまで） */
+const companyNames = new Map<string, string>();
+const companyName = () => companyNames.get(usesLaru() ? laruAuth.companyNow() ?? '' : '') ?? '';
+async function readCompanyName(): Promise<string> {
+  if (!usesLaru()) return '';
+  try { for (const c of await laruAuth.companies()) if (c.name.trim()) companyNames.set(c.cid, c.name.trim()); } catch { /* 読めなければ、いまのまま */ }
+  return companyName();
 }
 /** 契約が変わったかもしれないとき（購入・復元・会社の切り替え・ログイン・ログアウト）：覚えているプランを捨てる */
 function forgetPlans() { hpPlan = null; plansCache = null; menuCache = null; }
@@ -1128,7 +1146,7 @@ async function menuScreen(svc: LaruSvc, o: { quiet?: boolean; force?: boolean } 
   site = null;
   const again = () => menuScreen(svc, { quiet: true, force: true });
   const frame = (...body: Body) => page({ title: 'メニュー', eyebrow: svcLabel(svc), tab: svc, back: () => void go(svc), refresh: again, keep: o.quiet }, ...body);
-  if (!o.quiet) frame(note('読み込んでいます…'));
+  if (!o.quiet) frame(note(LOADING));
   const menu = await companyMenu(o.force);
   if (!live(t)) return;
   const groups = menuGroups(menu, svc);
@@ -1213,7 +1231,7 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
   };
   const src = screenSource(svc);
   if (!src) return failed(NO_COMPANY);
-  if (!o.quiet && !o.given) frame(o.title ?? '', note('読み込んでいます…'));
+  if (!o.quiet && !o.given) frame(o.title ?? '', note(LOADING));
   const r: DataResult<Screen> = o.given ? { ok: true, value: o.given } : await src.client.screen(src.scope, name, params);
   if (!live(t)) return;
   if (!r.ok) return failed(r);
@@ -1320,7 +1338,7 @@ function serviceFail(svc: LaruSvc, fail: DataFail, cid: string | null, services:
 async function openService<T>(svc: LaruSvc, t: Ticket, quiet: boolean, retry: () => unknown, load: (cid: string) => Promise<DataResult<Listing<T>>>):
   Promise<{ cid: string; services: CompanyServices | null; menu: Menu | null; list: Listing<T>; before: boolean } | null> {
   const sv = SERVICES[svc];
-  if (!quiet) page({ title: sv.product, eyebrow: sv.label, tab: svc }, note('読み込んでいます…'));
+  if (!quiet) page({ title: sv.product, eyebrow: sv.label, tab: svc }, note(LOADING));
   const cid = laruAuth.companyNow();
   if (!cid) { take(t); serviceFail(svc, NO_COMPANY, null, null, retry); return null; }
   const [services, menu] = await Promise.all([companyServices(), companyMenu()]);
@@ -1377,7 +1395,7 @@ function callSetupNote(call: CallPlan | null, hasMenu = false): HTMLElement | nu
 
 function receptionItem(r: Reception, t: Ticket, reloadList: () => unknown): HTMLElement {
   const who = r.callerName ? honor(r.callerName) : r.callerNumber || '番号の通知なし';
-  return h('button', { type: 'button', class: `item svc-call${r.handled ? '' : ' unread'}`, 'data-testid': 'reception-row', 'data-id': r.id, onClick: () => enter(t, (back) => receptionScreen(r.id, back), reloadList) },
+  return h('button', { type: 'button', class: `item two svc-call${r.handled || answeredByAi(r) ? '' : ' unread'}`, 'data-testid': 'reception-row', 'data-id': r.id, onClick: () => enter(t, (back) => receptionScreen(r.id, back), reloadList) },
     serviceChip('call'),
     h('span', { class: 'item-main' },
       h('span', { class: 'item-title', text: r.title || 'お電話の受付' }),
@@ -1388,6 +1406,7 @@ function receptionItem(r: Reception, t: Ticket, reloadList: () => unknown): HTML
 function receptionPill(r: Reception): HTMLElement {
   if (r.status === 'taken') return h('span', { class: 'pill-soft', text: r.statusLabel || '対応中' });
   if (r.handled) return h('span', { class: 'pill-quiet', text: r.statusLabel || '対応済み' });
+  if (answeredByAi(r)) return h('span', { class: 'pill-quiet', text: '回答済み' });   // AI が通話の中で答え終えた（人の対応は不要）
   return h('span', { class: 'pill-solid', text: r.callback ? '折り返し' : r.statusLabel || '未対応' });
 }
 
@@ -1432,7 +1451,7 @@ async function receptionScreen(id: string, back: Back, o: { quiet?: boolean; cha
   let changed = o.changed === true;              // 「対応済み」を変えたら、戻るときに一覧を読み直す
   const frame = (...body: Body) => page({ title: '受付票', eyebrow: '電話', tab: 'call', back: () => back(changed), refresh: () => receptionScreen(id, back, { quiet: true, changed }), keep: o.quiet }, ...body);
   const again = () => void receptionScreen(id, back, { changed });
-  if (!o.quiet) frame(note('読み込んでいます…'));
+  if (!o.quiet) frame(note(LOADING));
   const cid = laruAuth.companyNow();
   if (!cid) { take(t); return detailFail(NO_COMPANY, frame, again); }
   const r = await laruData.reception(cid, id);
@@ -1564,7 +1583,7 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
   let changed = false;                           // 返信・操作をしたら、戻るときに一覧を読み直す
   const again = () => void conversationScreen(id, back, onSeen);
   const failFrame = (...body: Body) => page({ title: '会話', eyebrow: 'チャット', tab: 'chat', back: () => back(changed), refresh: again }, ...body);
-  failFrame(note('読み込んでいます…'));
+  failFrame(note(LOADING));
   const cid = laruAuth.companyNow();
   if (!cid) return detailFail(NO_COMPANY, failFrame, again);
   const [r, perm] = await Promise.all([laruData.conversation(cid, id), permOf(cid)]);
@@ -1950,7 +1969,7 @@ async function articleScreen(id: string, back: Back, o: { quiet?: boolean; chang
   let changed = o.changed === true;             // 公開・直す・消すをしたら、戻るときに一覧を読み直す
   const frame = (...body: Body) => page({ title: '記事', eyebrow: 'SEO', tab: 'seo', back: () => back(changed), refresh: () => articleScreen(id, back, { quiet: true, changed }), keep: o.quiet }, ...body);
   const again = () => void articleScreen(id, back, { changed });
-  if (!o.quiet) frame(note('読み込んでいます…'));
+  if (!o.quiet) frame(note(LOADING));
   const cid = laruAuth.companyNow();
   if (!cid) { take(t); return detailFail(NO_COMPANY, frame, again); }
   const [r, menu] = await Promise.all([laruData.article(cid, id), companyMenu()]);
@@ -2102,7 +2121,7 @@ async function sitesListScreen(o: { quiet?: boolean } = {}) {
   const quiet = o?.quiet === true;   // 読み直し（引いて更新・開き直し）：いまの画面を出したまま読む
   const t = begin(quiet);
   site = null;
-  if (!quiet) page({ title: 'LARU HP', eyebrow: 'HP', tab: 'hp' }, note('読み込んでいます…'));
+  if (!quiet) page({ title: 'LARU HP', eyebrow: 'HP', tab: 'hp' }, note(LOADING));
   try {
     const [{ sites }, contactsRes] = await Promise.all([
       api('/api/sites') as Promise<{ sites: SiteRow[] }>,
@@ -2224,7 +2243,7 @@ function pagesFrom(raw: unknown): Page[] {
 async function openSite(id: string) {
   const t = begin();
   site = null;
-  screen({ title: 'サイト', back: () => void sitesScreen() }, note('読み込んでいます…'));
+  screen({ title: 'サイト', back: () => void sitesScreen() }, note(LOADING));
   try {
     const body = await api(`/api/sites/${encodeURIComponent(id)}`) as { site: Record<string, unknown>; content_version?: string };
     if (!live(t) || !t.who) return;
@@ -2751,7 +2770,7 @@ async function accountScreen() {
   const t = begin();
   site = null;
   // 読み込み中・読み込めないときも、ログアウトはできるようにしておく
-  screen({ title: 'アカウントと契約', back: () => void go('home') }, note('読み込んでいます…'),
+  screen({ title: 'アカウントと契約', back: () => void go('home') }, note(LOADING),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'logout', onClick: () => void logout() }, 'この端末からログアウトする'));
   if (usesLaru()) return laruAccountScreen(t);
   let st: Record<string, unknown>;
@@ -2963,7 +2982,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     ...SERVICE_ORDER.map((k) => h('button', { type: 'button', class: 'seg', 'data-testid': `plans-${k}`, 'aria-pressed': k === service ? 'true' : 'false',
       onClick: () => { if (k !== service) void plansScreen(k); } }, SERVICE_INFO[k].product)));
   const frame = (...body: Array<Node | null | false>) => page({ title: 'プランとお支払い', svc: info.tab, back: () => void go('home') }, switcher, ...body);
-  frame(note('読み込んでいます…'));
+  frame(note(LOADING));
   if (!usesLaru()) return frame(note('プランのお申し込みは、LARU アカウントでログインしたときに使えます。', 'info', 'plans-unavailable'), backHomeButton());
   const cidNow = laruAuth.companyNow();
   const [productsR, ownedR, statusR, servicesR] = await Promise.allSettled([
@@ -3267,6 +3286,15 @@ function handleError(e: unknown, retry: () => unknown, t?: Ticket, frame?: PageO
     account && !frame ? backButton() : null);
 }
 
+/** 思わぬ誤りで、「読み込んでいます…」のまま止まらないように：わけとやり直しを出す（中身が出ている画面では、何もしない） */
+function rescueStuck() {
+  const main = app.querySelector('main');
+  if (!main || ![...main.querySelectorAll('.note')].some((n) => n.textContent === LOADING)) return;
+  const again = refreshAction ?? (() => go(currentTab ?? 'home'));
+  handleError(new Error('うまく表示できませんでした。もう一度お試しください。'), again, undefined,
+    { title: app.querySelector('h1')?.textContent || 'LARU', tab: currentTab ?? undefined, back: backAction ?? undefined });
+}
+
 /**
  * いま出ている画面を読み直す（引いて更新・開き直したとき・通知が届いたとき）。プランも読み直す。
  * ・答えがそろうまで、いまの画面のまま使える（Ticket の base）。読めなければ、出ている画面を残して知らせる（stay）
@@ -3381,6 +3409,8 @@ async function start() {
     void Browser.close().catch(() => { /* もう閉じている */ });
     then?.();
   });
+  window.addEventListener('unhandledrejection', rescueStuck);
+  window.addEventListener('error', rescueStuck);
   pullToRefresh();
   startPolling();
   // 開いているときに通知が届いた：いまの会話・一覧を新しくする

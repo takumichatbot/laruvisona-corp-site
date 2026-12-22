@@ -137,6 +137,14 @@ export function parseReception(v: unknown): Reception | null {
   };
 }
 
+/**
+ * AI が通話の中で答え終えていて、人の対応が要らない電話か（折り返しは要らない・題か折り返しの欄に「不要」「回答済み」とある）。
+ * larubot は、だれも手を付けていない受付を、こういう電話も含めて open（未対応）で返す（2026-12-22 に、本物の会社で 148 件）。
+ * 「対応が必要」に並べない・「回答済み」の札にするために見分ける
+ */
+export const answeredByAi = (r: Pick<Reception, 'callback' | 'handled' | 'status' | 'title' | 'callbackLabel'>): boolean =>
+  !r.callback && !r.handled && r.status !== 'taken' && /不要|回答済み/.test(`${r.callbackLabel ?? ''} ${r.title ?? ''}`);
+
 const TALKER: Record<string, 'caller' | 'ai' | 'staff'> = { caller: 'caller', customer: 'caller', user: 'caller', ai: 'ai', assistant: 'ai', bot: 'ai', staff: 'staff', agent: 'staff', operator: 'staff' };
 export function parseReceptionDetail(v: unknown): ReceptionDetail | null {
   const base = parseReception(v);

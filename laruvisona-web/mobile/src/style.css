@@ -68,6 +68,7 @@ html, body { margin: 0; background: var(--bg); color: var(--ink);
   padding: calc(env(safe-area-inset-top) + 14px) calc(env(safe-area-inset-right) + 20px) 12px calc(env(safe-area-inset-left) + 20px);
   background: var(--bar-bg); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); }
 .bar-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+h1:focus { outline: none; }   /* 画面が替わったときに、読み上げのために移る先（見た目は変えない） */
 .bar h1 { font-size: 28px; line-height: 1.2; margin: 0; font-weight: 800; letter-spacing: 0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar.compact h1 { font-size: 20px; }
 .bar-right { display: flex; align-items: center; gap: 10px; flex: none; }
