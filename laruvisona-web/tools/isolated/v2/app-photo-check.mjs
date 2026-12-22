@@ -122,7 +122,7 @@ await check('節の画面：AI で写真を作る（できた写真が欄に入�
   await p.getByTestId('photo-make-text').fill('朝の光が入る、木の家のリビング'); await shot('9-ai'); await p.getByTestId('photo-make-ok').click();
   await p.waitForFunction(() => !document.querySelector('[data-testid="photo-make"]'), null, { timeout: 30000 }); await p.waitForTimeout(400);
   const src = await p.locator('.upload-preview img').first().getAttribute('src');
-  is(/-ai\.webp$/.test(src), `置いた写真の URL：${src}`);
+  is(/-ai(?:\.w\d+)?\.webp$/.test(src), `置いた写真の URL：${src}`);
   is((await fake()).pictures.at(-1).includes('16:9'), '横長で頼む');
   await shot('10-ai-done');
 });
@@ -138,7 +138,7 @@ await check('節の画面：いまのホームページの写真を取り込む�
   await p.getByTestId('photo-pick').nth(2).click(); await p.getByText('この写真は小さすぎます').waitFor();
   await p.getByTestId('photo-pick').nth(0).click();
   await p.waitForFunction(() => !document.querySelector('[data-testid="photo-site-sheet"]'), null, { timeout: 30000 }); await p.waitForTimeout(400);
-  is(/-site\.webp$/.test(await p.locator('.upload-preview img').last().getAttribute('src')), '取り込んだ写真が入る');
+  is(/-site(?:\.w\d+)?\.webp$/.test(await p.locator('.upload-preview img').last().getAttribute('src')), '取り込んだ写真が入る');
 });
 
 await check('地図の節：住所を入れるだけで作れる', async () => {
