@@ -7,7 +7,11 @@ export type PushPayload = { title: string; body: string; url: string; tag: strin
 /** 送る処理だけを差し替えられるようにする（検証では偽の送信器を使い、実際の通知サービスへは送らない） */
 export type PushSender = (subscription: unknown, body: string) => Promise<void>;
 
-export async function sendUserPush(userId: string, payload: PushPayload, db: SupabaseClient = createServiceClient(), sender?: PushSender) {
+export const sendUserPush = (userId: string, payload: PushPayload, db: SupabaseClient = createServiceClient(), sender?: PushSender) => sendUsersPush([userId], payload, db, sender);
+
+/** 何人かのブラウザへ（申し込んだブラウザだけ） */
+export async function sendUsersPush(userIds: string[], payload: PushPayload, db: SupabaseClient = createServiceClient(), sender?: PushSender) {
+  if (!userIds.length) return { sent: 0, failed: 0, unavailable: false };
   let send: PushSender;
   if (sender) send = sender;
   else {
@@ -17,7 +21,7 @@ export async function sendUserPush(userId: string, payload: PushPayload, db: Sup
     webpush.setVapidDetails(`mailto:${process.env.VAPID_EMAIL || 'info@laruvisona.jp'}`, publicKey, privateKey);
     send = async (subscription, body) => { await webpush.sendNotification(subscription as webpush.PushSubscription, body, { TTL: 3600, urgency: 'high' }); };
   }
-  const rows = await db.from('hp_push_subscriptions').select('id,subscription').eq('user_id', userId).is('disabled_at', null);
+  const rows = await db.from('hp_push_subscriptions').select('id,subscription').in('user_id', userIds).is('disabled_at', null);
   if (rows.error) return { sent: 0, failed: 0, unavailable: true };
   let sent = 0, failed = 0;
   for (const row of rows.data || []) {
@@ -28,7 +32,7 @@ export async function sendUserPush(userId: string, payload: PushPayload, db: Sup
       failed++;
       const status = (error as { statusCode?: number }).statusCode;
       if (status === 404 || status === 410) {
-        await db.from('hp_push_subscriptions').update({ disabled_at: new Date().toISOString() }).eq('id', row.id).eq('user_id', userId);
+        await db.from('hp_push_subscriptions').update({ disabled_at: new Date().toISOString() }).eq('id', row.id).in('user_id', userIds);
       }
     }
   }

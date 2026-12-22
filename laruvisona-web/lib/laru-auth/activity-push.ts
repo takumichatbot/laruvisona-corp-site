@@ -8,7 +8,7 @@
 // - 鍵（APNs・FCM）が無い OS へは送らない（lib/app-push.ts）
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendAppPushToTokens, type AppPushPayload, type AppPushSender, type PushTokenRow } from '@/lib/app-push';
-import { isPushKind, usersMuting } from '@/lib/app-push-prefs';
+import { isPushKind, usersMuting, type PushKind } from '@/lib/app-push-prefs';
 import { missingTable } from '@/lib/hp-account/company-brand';
 import type { ActivityType, LaruSecurityEvent } from './security-event';
 
@@ -32,16 +32,20 @@ export function activityPayload(e: Pick<ActivityEvent, 'type' | 'id' | 'cid'>): 
   return { title: n.title, body: n.body, url: `${n.path(e.id)}?cid=${encodeURIComponent(e.cid)}` };
 }
 
-/** その会社の、送ってよい端末（止めていないもの。その種類を設定で止めている人の端末は除く） */
-export async function activityTargets(db: SupabaseClient, e: Pick<ActivityEvent, 'cid' | 'audience'> & Partial<Pick<ActivityEvent, 'type'>>): Promise<PushTokenRow[] | { error: string }> {
-  if (Array.isArray(e.audience) && e.audience.length === 0) return [];
-  let q = db.from('laruhp_push_companies').select('token_id, user_id').eq('cid', e.cid);
-  if (Array.isArray(e.audience)) q = q.in('user_id', e.audience);
+/** その知らせを送ってよい端末 */
+export const activityTargets = (db: SupabaseClient, e: Pick<ActivityEvent, 'cid' | 'audience'> & Partial<Pick<ActivityEvent, 'type'>>): Promise<PushTokenRow[] | { error: string }> =>
+  // 設定で止められる種類だけ、止めている人を除く（mail_viewed のような安全の知らせは止められない）
+  companyTargets(db, e.cid, { users: Array.isArray(e.audience) ? e.audience : undefined, kind: e.type && isPushKind(e.type) ? e.type : undefined });
+
+/** その会社の、送ってよい端末（止めていないもの。その種類を設定で止めている人の端末は除く）。users を渡すと、その人の端末だけ。HP の知らせ（lib/site-notify.ts）も使う */
+export async function companyTargets(db: SupabaseClient, cid: string, o: { users?: string[]; kind?: PushKind } = {}): Promise<PushTokenRow[] | { error: string }> {
+  if (o.users && o.users.length === 0) return [];
+  let q = db.from('laruhp_push_companies').select('token_id, user_id').eq('cid', cid);
+  if (o.users) q = q.in('user_id', o.users);
   const { data, error } = await q.limit(2000);
   if (error) return { error: error.message };
   const pairs = (data ?? []).map((r) => ({ token: String((r as { token_id: unknown }).token_id), user: String((r as { user_id: unknown }).user_id) }));
-  // 設定で止められる種類だけ、止めている人を除く（mail_viewed のような安全の知らせは止められない）
-  const muting = e.type && isPushKind(e.type) ? await usersMuting(db, [...new Set(pairs.map((p) => p.user))], e.type) : new Set<string>();
+  const muting = o.kind ? await usersMuting(db, [...new Set(pairs.map((p) => p.user))], o.kind) : new Set<string>();
   const ids = [...new Set(pairs.filter((p) => !muting.has(p.user)).map((p) => p.token))];
   if (!ids.length) return [];
   const rows: PushTokenRow[] = [];

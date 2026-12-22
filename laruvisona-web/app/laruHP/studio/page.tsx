@@ -138,6 +138,16 @@ function toExportSettings(s: StudioSettings) {
   };
 }
 
+/**
+ * 保存で送る設定。LARUbot・LARU SEO の入切は、この画面に無いので送らない
+ * （契約したときにサーバーが入れた値・アプリで変えた値を、開いたままの画面が古い値へ戻さないように。2026-12-22）
+ */
+function toSavedSettings(s: StudioSettings) {
+  const { larubot: _bot, laruseo: _seo, ...rest } = toExportSettings(s);
+  void _bot; void _seo;
+  return rest;
+}
+
 /* ── プレビュー ─────────────────────────────────────────────────────────
    公開用のHTMLを iframe に流し込む。
 
@@ -999,8 +1009,8 @@ function StudioInner() {
       seo_json: s.pages[0]?.seo || EMPTY_SEO,
       /* 会社の情報は保存だけ（公開HTMLの書き出し toExportSettings には入れない）。以前のサイトは鍵ごと送らない */
       settings_json_patch: s.settings.businessFacts !== undefined
-        ? { ...toExportSettings(s.settings), businessFacts: normalizeBusinessFacts(s.settings.businessFacts) }
-        : toExportSettings(s.settings),
+        ? { ...toSavedSettings(s.settings), businessFacts: normalizeBusinessFacts(s.settings.businessFacts) }
+        : toSavedSettings(s.settings),
       // 本人が選んだ業種が保存済みと違うときだけ送る（不明・未選択のときは送らない）
       ...(siteId && INDUSTRY_CHOICES.some(c => c.value === intake.industry) && intake.industry !== serverIndustry.current
         ? { industry: intake.industry } : {}),

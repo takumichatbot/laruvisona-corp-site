@@ -1,4 +1,4 @@
-import { keepServerOwnedSettings } from '@/lib/laru-entitlement';
+import { keepServerOwnedSettings, laruEntitlement } from '@/lib/laru-entitlement';
 import { siteContentVersion } from '@/lib/site-version';
 import { NextResponse } from 'next/server';
 import { makeSiteSlug } from '@/lib/site-slug';
@@ -10,7 +10,8 @@ import { entitlementChange, syncSiteEntitlement } from '@/lib/hp-entitlement-syn
 import { readSiteCreate } from '@/lib/site-write-contract';
 import { refuseWhileDeleting } from '@/lib/account-deletion';
 import { hpContext } from '@/lib/hp-account/context';
-import { companyChangedRefusal, companyRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { companyChangedRefusal, companyRefusal, scopeCid, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { withCompanyIds } from '@/lib/hp-account/site-laru';
 import { createSiteArgs, readPlan } from '@/lib/hp-account/plan';
 
 // GET /api/sites — list user's sites（LARU アカウントでは、いま開いている会社のサイト）
@@ -31,7 +32,9 @@ export async function GET(req: Request) {
     .order('updated_at', { ascending: false });
 
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
-  return NextResponse.json({ sites: data });
+  // LARU アカウントの形では、LARUbot・LARU SEO の識別子に会社の ID を入れて返す（lib/hp-account/site-laru.ts）
+  const cid = scopeCid(ctx.scope);
+  return NextResponse.json({ sites: cid ? ((data ?? []) as unknown as Array<{ settings_json: unknown }>).map((s) => ({ ...s, settings_json: withCompanyIds(s.settings_json, cid) })) : data });
 }
 
 // POST /api/sites — create new site
@@ -82,8 +85,11 @@ export async function POST(req: Request) {
     p_industry: input.industry,
     p_blocks: input.blocks,
     p_seo: input.seo,
-    // 接続情報（public_id）は作成時に受け取らない。契約時の自動連携だけが書く（lib/laru-entitlement.ts）
-    p_settings: input.settings && typeof input.settings === 'object' ? keepServerOwnedSettings(null, input.settings as Record<string, unknown>) : input.settings,
+    // 接続情報（public_id）は作成時に受け取らない。契約時の自動連携だけが書く（lib/laru-entitlement.ts）。
+    // LARU アカウントの形で、LARUbot・LARU SEO の付いたプランの会社なら、初めから入れておく（あとで契約したときは lib/hp-account/company-sites.ts が入れる）
+    p_settings: input.settings && typeof input.settings === 'object'
+      ? { ...keepServerOwnedSettings(null, input.settings as Record<string, unknown>), ...(laru && laruEntitlement(plan, subStatus).bot ? { larubot: true } : {}), ...(laru && laruEntitlement(plan, subStatus).seo ? { laruseo: true } : {}) }
+      : input.settings,
   }));
   if (result.error || !result.data || typeof result.data !== 'object') {
     return NextResponse.json({ error: 'サイトを作成できませんでした' }, { status: 503 });

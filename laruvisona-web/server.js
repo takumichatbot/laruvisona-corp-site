@@ -265,9 +265,10 @@ app.prepare().then(() => {
   // 1 日 1 回（JST 4 時台）：知らせの取りこぼしの守り。順に 1 本ずつ動かし、答え（数だけ）をログに残す
   //   laru-companies … larubot で閉じた会社／store-reconcile … アプリ内課金の今の状態／subscription-sync … Stripe の契約の今の状態
   // 起動の 3 分あとに 1 回だけ、消す・直すをしない「見るだけ」で数を出す（本番で、答えの形が想定どおりかを確かめるため）
+  //   company-sites … LARU SEO を含む契約の会社の公開中のサイトを、記事の公開先として larubot に登録し直す
   //   mail-setup … メールの会社（Resend）が、届いた・開いたを知らせてくれる設定か。足す・直すのは LARUHP_RESEND_WEBHOOK_AUTO=1 のときだけ
   const MAIL_SETUP = `/api/cron/mail-setup${process.env.LARUHP_RESEND_WEBHOOK_AUTO === '1' ? '?apply=1' : ''}`;
-  const NIGHTLY = ['/api/cron/laru-companies', '/api/cron/store-reconcile', '/api/cron/subscription-sync', MAIL_SETUP];
+  const NIGHTLY = ['/api/cron/laru-companies', '/api/cron/store-reconcile', '/api/cron/subscription-sync', '/api/cron/company-sites', MAIL_SETUP];
   async function adminCron(pathname, body) {
     try {
       const r = await fetch(`http://127.0.0.1:${port}${pathname}`, {

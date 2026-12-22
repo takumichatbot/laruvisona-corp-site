@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
-import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { companyRefusal, scopeCid, siteOwner } from '@/lib/hp-account/scope';
+import { withCompanyIds } from '@/lib/hp-account/site-laru';
 import { fetchLarubotStatus, seoDisplayState, SEO_STATE_LABEL } from '@/lib/larubot-seo';
 
 /**
@@ -30,7 +31,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (error) return NextResponse.json({ error: '状態を確認できませんでした' }, { status: 503 });
   if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const settings = (site.settings_json ?? {}) as Record<string, unknown>;
+  const settings = withCompanyIds((site.settings_json ?? {}) as Record<string, unknown>, scopeCid(ctx.scope));
   const publicId = typeof settings.laruseoPublicId === 'string' ? settings.laruseoPublicId
     : typeof settings.larubotPublicId === 'string' ? settings.larubotPublicId : '';
   if (!publicId) {

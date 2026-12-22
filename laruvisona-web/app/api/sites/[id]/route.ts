@@ -7,7 +7,12 @@ import { syncPublicationTarget } from '@/lib/publication-target-sync';
 import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitlement-sync';
 import { siteContentVersion, readExpectedVersion, VERSION_CONFLICT_MESSAGE } from '@/lib/site-version';
 import { hpContext, type HpDb, type HpScope } from '@/lib/hp-account/context';
-import { companyChangedRefusal, companyRefusal, siteAdminRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { companyChangedRefusal, companyRefusal, scopeCid, siteAdminRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { withCompanyIds } from '@/lib/hp-account/site-laru';
+
+/** 画面へ返す形：LARU アカウントの形では、LARUbot・LARU SEO の識別子に会社の ID を入れる（保存では受け取らない。lib/laru-entitlement.ts） */
+const shown = <T extends { settings_json?: unknown }>(scope: HpScope, site: T): T =>
+  (scope.mode === 'larubot' && site && 'settings_json' in site ? { ...site, settings_json: withCompanyIds(site.settings_json, scopeCid(scope)) } : site);
 
 // GET /api/sites/[id]（LARU アカウントでは、いま開いている会社のサイト）
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -28,7 +33,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
   if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-  return NextResponse.json({ site: data, content_version: siteContentVersion(data) });
+  return NextResponse.json({ site: shown(ctx.scope, data), content_version: siteContentVersion(data) });
 }
 
 // PUT /api/sites/[id]
@@ -117,7 +122,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
   if (error) return NextResponse.json({ error: 'サイトを保存できませんでした' }, { status: 503 });
   if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-  return NextResponse.json({ site: data, content_version: siteContentVersion(data) });
+  return NextResponse.json({ site: shown(ctx.scope, data), content_version: siteContentVersion(data) });
 }
 
 /**
@@ -172,7 +177,7 @@ async function versionedUpdate(
       .select()
       .maybeSingle();
     if (error) return NextResponse.json({ error: 'サイトを保存できませんでした' }, { status: 503 });
-    if (data) return NextResponse.json({ site: data, content_version: siteContentVersion(data) });
+    if (data) return NextResponse.json({ site: shown(scope, data), content_version: siteContentVersion(data) });
   }
   return NextResponse.json({ error: VERSION_CONFLICT_MESSAGE, code: 'version_conflict' }, { status: 409 });
 }
@@ -216,7 +221,7 @@ async function mergeSettingsAndUpdate(
       .maybeSingle();
 
     if (error) return NextResponse.json({ error: 'サイトを保存できませんでした' }, { status: 503 });
-    if (data) return NextResponse.json({ site: data, content_version: siteContentVersion(data) });
+    if (data) return NextResponse.json({ site: shown(scope, data), content_version: siteContentVersion(data) });
     // 1件も当たらなかった = 間に別の更新が入った。読み直してやり直す
   }
   return NextResponse.json(
@@ -304,7 +309,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   if (error) return NextResponse.json({ error: 'URLを変更できませんでした' }, { status: 503 });
   if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-  return NextResponse.json({ site: data });
+  return NextResponse.json({ site: shown(ctx.scope, data) });
 }
 
 // DELETE /api/sites/[id]（LARU アカウントでは、サイトを消すのは会社の admin だけ。画面の会社が違えば 409）
@@ -327,7 +332,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   if (target) {
     // 持ち主の契約に LARU SEO があるか（今の形は人、LARU アカウントの形は会社の契約）
     const ownerSeo = (await laruEntitlementFor(ctx)).seo;
-    const retired = await syncPublicationTarget(target, 'retire', { event: 'site_deleted', ownerSeo, reason: 'site_deleted' });
+    const retired = await syncPublicationTarget({ ...target, settings_json: withCompanyIds(target.settings_json, scopeCid(ctx.scope)) }, 'retire', { event: 'site_deleted', ownerSeo, reason: 'site_deleted' });
     if (!retired.safeForRemoval) {
       return NextResponse.json({ error: '記事の公開先の切り替えができなかったため、削除を保留しました。少し時間をおいてもう一度お試しください', code: 'publication_target_pending' }, { status: 503 });
     }

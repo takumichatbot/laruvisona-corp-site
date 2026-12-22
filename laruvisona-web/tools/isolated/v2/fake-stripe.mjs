@@ -20,7 +20,9 @@ for (const [id, k] of Object.entries(KEYS)) {
 const COUPONS = { coupon_first: { id: 'coupon_first', object: 'coupon', percent_off: 100, amount_off: null, duration: 'once', valid: true } };
 
 let n = 0;
-const next = (p) => `${p}_${++n}`;
+// 番号は起動ごとに変える（立て直すと 1 に戻って、DB に残った前の回の顧客と同じ ID になるため）
+const boot = Date.now().toString(36);
+const next = (p) => `${p}_${boot}${++n}`;
 let state = { customers: {}, sessions: {}, subs: {}, portals: 0, calls: [], accounts: {}, intents: {} };
 
 /** Stripe の SDK が送る形（a[b][c]=v）を入れ子のオブジェクトに */
@@ -94,9 +96,12 @@ http.createServer(async (req, res) => {
   }
   const testSub = p.match(/^\/__test\/subscription\/([^/]+)$/);
   if (testSub && req.method === 'POST') {
+    const o = JSON.parse(raw || '{}');
+    // 無い定期購入は、顧客と印（metadata）が書いてあるときだけ作る（終わった契約の試験。mail-check.mjs）
+    if (!state.subs[testSub[1]] && o.customer && o.metadata) state.subs[testSub[1]] = subscriptionOf(testSub[1], o.customer, Object.keys(PRICES)[0], o.metadata);
     const sub = state.subs[testSub[1]];
     if (!sub) return send(res, 404, { error: 'no sub' });
-    Object.assign(sub, JSON.parse(raw || '{}'));
+    Object.assign(sub, o);
     return send(res, 200, sub);
   }
 

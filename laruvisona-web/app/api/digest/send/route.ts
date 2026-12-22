@@ -4,8 +4,58 @@ import { Resend } from 'resend';
 import {
   claimScheduledEmail, escapeEmailHtml, finishScheduledEmail, isoWeekKey, requireBearer,
 } from '@/lib/scheduled-email';
+import { accountMode } from '@/lib/hp-account/mode';
+import { companiesInUse } from '@/lib/hp-account/plan';
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp';
+
+/** 送る人と、その人に知らせるサイト。lookup：送る直前に読む（今の形は、宛先も名前もそのとき読む） */
+type Target = { id: string; lookup: () => Promise<{ email: string; name: string | null; sites: Array<{ id: string; published: boolean }> }> };
+type Service = ReturnType<typeof createServiceClient>;
+
+/** 今の形：契約中の人の、その人のサイト */
+async function ownerTargets(service: Service): Promise<Target[] | null> {
+  const r = await service.from('profiles').select('id').eq('subscription_status', 'active').eq('digest_enabled', true);
+  if (r.error) return null;
+  return (r.data || []).map((profile) => ({
+    id: profile.id as string,
+    lookup: async () => {
+      const [userResult, sitesResult] = await Promise.all([
+        service.auth.admin.getUserById(profile.id),
+        service.from('sites').select('id,published').eq('user_id', profile.id),
+      ]);
+      if (userResult.error || sitesResult.error) throw new Error('recipient data unavailable');
+      const user = userResult.data.user;
+      if (!user?.email) throw new Error('recipient email unavailable');
+      return { email: user.email, name: (user.user_metadata?.name as string | undefined) ?? null, sites: sitesResult.data || [] };
+    },
+  }));
+}
+
+/**
+ * LARU アカウントの形：有料の契約がある会社の、サイトの数字を、その会社を最後に使った人（設定で止めていない人）へ。
+ * 会社から外れた人の印は、larubot の知らせで外している（lib/hp-account/company-people.ts）
+ */
+async function companyTargets(service: Service): Promise<Target[] | null> {
+  const cids = await companiesInUse(service);
+  if (!cids) return null;
+  const out: Target[] = [];
+  for (let i = 0; i < cids.length; i += 100) {
+    const part = cids.slice(i, i + 100);
+    const [sites, people] = await Promise.all([
+      service.from('sites').select('id,published,company_public_id').in('company_public_id', part),
+      service.from('profiles').select('id,email,display_name,larubot_company_public_id').in('larubot_company_public_id', part).eq('digest_enabled', true).not('email', 'is', null),
+    ]);
+    if (sites.error || people.error) return null;
+    const byCompany = new Map<string, Array<{ id: string; published: boolean }>>();
+    for (const s of (sites.data ?? []) as Array<{ id: string; published: boolean; company_public_id: string }>) byCompany.set(s.company_public_id, [...(byCompany.get(s.company_public_id) ?? []), { id: s.id, published: s.published }]);
+    for (const p of (people.data ?? []) as Array<{ id: string; email: string; display_name: string | null; larubot_company_public_id: string }>) {
+      const mine = byCompany.get(p.larubot_company_public_id);
+      if (mine?.length) out.push({ id: p.id, lookup: async () => ({ email: p.email, name: p.display_name, sites: mine }) });
+    }
+  }
+  return out;
+}
 
 function buildDigestHtml(input: {
   userName: string; totalViews: number; viewChange: number; unreadContacts: number;
@@ -37,8 +87,8 @@ export async function POST(req: Request) {
   if (!process.env.RESEND_API_KEY) return NextResponse.json({ error: 'RESEND_API_KEY not set' }, { status: 503 });
 
   const service = createServiceClient();
-  const profilesResult = await service.from('profiles').select('id').eq('subscription_status', 'active').eq('digest_enabled', true);
-  if (profilesResult.error) return NextResponse.json({ error: 'profiles unavailable' }, { status: 503 });
+  const targets = await (accountMode() === 'larubot' ? companyTargets(service) : ownerTargets(service));
+  if (!targets) return NextResponse.json({ error: 'profiles unavailable' }, { status: 503 });
 
   const resend = new Resend(process.env.RESEND_API_KEY);
   const now = Date.now();
@@ -48,20 +98,13 @@ export async function POST(req: Request) {
   let sent = 0;
   const failed: string[] = [];
 
-  for (const profile of profilesResult.data || []) {
+  for (const profile of targets) {
     let claim: { delivery_id: string; claim_token: string } | undefined;
     try {
       claim = await claimScheduledEmail(service, profile.id, 'weekly_digest', key);
       if (!claim) continue;
 
-      const [userResult, sitesResult] = await Promise.all([
-        service.auth.admin.getUserById(profile.id),
-        service.from('sites').select('id,published').eq('user_id', profile.id),
-      ]);
-      if (userResult.error || sitesResult.error) throw new Error('recipient data unavailable');
-      const user = userResult.data.user;
-      if (!user?.email) throw new Error('recipient email unavailable');
-      const sites = sitesResult.data || [];
+      const { email, name, sites } = await profile.lookup();
       const siteIds = sites.map(site => site.id);
 
       let currentViews = 0;
@@ -79,9 +122,9 @@ export async function POST(req: Request) {
         unreadContacts = contactResult.count || 0;
       }
 
-      const userName = String(user.user_metadata?.name || user.email.split('@')[0]).slice(0, 80);
+      const userName = String(name || email.split('@')[0]).slice(0, 80);
       const response = await resend.emails.send({
-        from: 'LARU HP <noreply@laruvisona.jp>', to: user.email,
+        from: 'LARU HP <noreply@laruvisona.jp>', to: email,
         subject: `【LARU HP】今週のサイトレポート（訪問${currentViews}件）`,
         html: buildDigestHtml({
           userName, totalViews: currentViews, viewChange: currentViews - previousViews,
@@ -100,5 +143,5 @@ export async function POST(req: Request) {
       }
     }
   }
-  return NextResponse.json({ sent, failed, total: profilesResult.data?.length || 0 }, { status: failed.length ? 503 : 200 });
+  return NextResponse.json({ sent, failed, total: targets.length }, { status: failed.length ? 503 : 200 });
 }

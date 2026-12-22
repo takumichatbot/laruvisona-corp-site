@@ -829,16 +829,9 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'larubot':
-      return `<!-- LARUbot widget -->
-<script>
-(function(){
-  var s=document.createElement('div');
-  s.id='larubot-widget';
-  s.style='position:fixed;bottom:24px;${raw('position')==='bottom-left'?'left':'right'}:24px;z-index:9999;';
-  s.innerHTML='<div role="button" aria-label="チャットで相談する" tabindex="0" style="width:56px;height:56px;border-radius:50%;background:${raw('primaryColor')};color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;letter-spacing:.08em;cursor:pointer;box-shadow:0 4px 20px rgba(0,0,0,0.2);">相談</div>';
-  document.body.appendChild(s);
-})();
-</script>`;
+      // チャットの窓は、公開ページ（app/hp/[slug]/page.tsx）が契約と設定を見て付ける。ここでは何も出さない
+      // （以前は、押しても何も起きない「相談」の丸いボタンを出していた。2026-12-22）
+      return '';
 
     case 'video': {
       if (!d['url']) return '';

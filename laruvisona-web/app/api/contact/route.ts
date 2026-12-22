@@ -3,8 +3,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
 import { safeFetch } from '@/lib/safe-fetch';
 import { escapeContactHtml, parseContactSubmission, readContactBody, singleLine } from '@/lib/contact-contract';
-import { sendUserPush } from '@/lib/push-notification';
-import { sendAppPushToUser } from '@/lib/app-push';
+import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from '@/lib/site-notify';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { clientIp } from '@/lib/rate-limit';
 import { verifySharedSecret } from '@/lib/shared-secret';
@@ -180,7 +179,7 @@ export async function POST(req: Request) {
   // Get site + owner email
   const { data: site, error: siteError } = await supabase
     .from('sites')
-    .select('name, user_id, settings_json')
+    .select(notifySiteColumns() as '*')
     .eq('id', siteId)
     .eq('published', true)
     .single();
@@ -212,10 +211,9 @@ export async function POST(req: Request) {
   });
   if (sequenceError && sequenceError.code !== '42883') console.error('[Contact] sequence enrollment failed:', sequenceError.code || 'unknown');
 
-  // Get owner email from auth.users
-  const { data: userData } = await supabase.auth.admin.getUserById(site.user_id);
+  // 店主あてのメールの届け先（設定の届け先 → 作った人 → 会社の人。lib/site-notify.ts）
   const settings = site.settings_json as Record<string, unknown> | null;
-  const toEmail = (settings?.notifyEmail as string) || userData?.user?.email;
+  const toEmail = await siteNotifyEmail(supabase, site).catch((e: unknown) => { console.error('[Contact] owner address could not be read:', (e as Error)?.message); return null; });
 
   // Send email via Resend
   const apiKey = process.env.RESEND_API_KEY;
@@ -362,12 +360,12 @@ export async function POST(req: Request) {
     if (saved.error) console.error('[Contact] delivery ids not recorded:', contactRow.id, saved.error.message);
   }
 
-  const push = await sendUserPush(site.user_id, {
+  const push = await sendSiteWebPush(supabase, site, {
     title: `${site.name}に${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}`,
     body: '新しい受付内容を管理画面で確認してください。',
     url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}`,
     tag: `contact-${contactRow.id}`,
-  }, supabase);
+  });
   // メールとLINEは状態を残しているのに、プッシュだけ何も残していなかった。
   // 「スマホに出るはず」と思っている店主が、出ていないことに気づけない。
   if (push && push.sent === 0 && push.failed > 0) {
@@ -375,11 +373,11 @@ export async function POST(req: Request) {
   }
   // アプリ（iOS／Android）への通知。鍵（APNs・FCM）が無い OS へは送らない（lib/app-push.ts）。行き先はアプリが開ける形（mobile/src/routes.ts）。
   // 送れなくても受付そのものは止めない（メール・LINE・ブラウザの通知と同じ扱い）
-  const appPush = await sendAppPushToUser(site.user_id, {
+  const appPush = await sendSiteAppPush(supabase, site, {
     title: `${site.name}に${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}`,
     body: '新しい受付内容をアプリで確認してください。',
     url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}`,
-  }, supabase, undefined, type === 'booking' ? 'hp_booking' : 'hp_contact').catch((e: unknown) => ({ sent: 0, failed: 1, skipped: 0, error: (e as Error)?.message }));
+  }, type === 'booking' ? 'hp_booking' : 'hp_contact').catch((e: unknown) => ({ sent: 0, failed: 1, skipped: 0, error: (e as Error)?.message }));
   if (appPush.sent === 0 && appPush.failed > 0) {
     console.error('[Contact] app push notification failed for all devices:', contactRow.id, { failed: appPush.failed });
   }

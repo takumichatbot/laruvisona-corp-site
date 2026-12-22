@@ -124,7 +124,11 @@ test('Resend通知は署名本文を検証し、同じイベントを重複計�
   assert.match(route, /svix-id/);
   assert.match(route, /svix-timestamp/);
   assert.match(route, /svix-signature/);
-  assert.match(route, /onConflict: 'resend_email_id,event_type'/);
-  assert.match(route, /updated\?\.length !== 1/);
+  // 控える・数え直すのは、自分のサーバーの計測と同じ所（lib/newsletter-tracking.ts）。控えられなければ 500（Resend が送り直す）
+  assert.match(route, /recordNewsletterEvent\(service, /);
+  assert.match(route, /if \(failed\) return NextResponse\.json\(\{ error: [^\n]+status: 500/);
+  const lib = fs.readFileSync(new URL('../lib/newsletter-tracking.ts', import.meta.url), 'utf8');
+  assert.match(lib, /onConflict: 'resend_email_id,event_type', ignoreDuplicates: true/);
+  assert.match(lib, /done\.data\?\.length !== 1/);
   assert.doesNotMatch(route, /Simple presence check|if \(!signature\)/);
 });

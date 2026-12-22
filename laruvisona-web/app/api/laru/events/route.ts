@@ -3,7 +3,7 @@
 // 会社で起きたこと（events/activity：電話の受付・予約・担当者の呼び出し・フォーム・記事ができた。28 回目の 4 章）は、
 // 同じ知らせを 2 回出さないように控えてから 202 を返し、返したあとで、その会社をアプリで使った人の端末へ通知を出す
 // （lib/laru-auth/activity-push.ts。出せなくても送り直しは求めない。遅れた通知は出さないため）。
-// 会社から外れた・会社が消えた知らせでは、その会社の端末の控え（90 の 18）も外す。
+// 会社から外れた・会社が消えた知らせでは、その会社の端末の控え（90 の 18）も外す。外れた人・消えた人が作ったサイトの知らせの届け先は、会社に残っている人へ付け替える（lib/hp-account/company-people.ts）。
 //
 // - 新しい DB（LARUHP_PGRST_URL・LARUHP_PGRST_JWT_SECRET）と larubot のログイン（LARUBOT_ISSUER）が有効なときだけ動く。それまでは 404
 // - 受け取れたら 202（同じ jti の 2 回目も 202）。署名・iss・aud・形が合わないときは 400（RFC 8935 の err）
@@ -21,6 +21,7 @@ import {
 } from '@/lib/laru-auth/security-event';
 import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
 import { forgetPushCompany, notifyActivity } from '@/lib/laru-auth/activity-push';
+import { leaveCompany, personDeleted } from '@/lib/hp-account/company-people';
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -69,6 +70,12 @@ export async function POST(req: Request) {
       console.error('[laru/events] 端末の会社の控えを外せません', event.kind, r.error);
       return new Response(null, { status: 503 });
     }
+  }
+  const left = event.kind === 'membership-changed' && event.perm === null ? await leaveCompany(pushDb, event.cid, event.sub)
+    : event.kind === 'user-deleted' ? await personDeleted(pushDb, event.sub) : null;
+  if (left && 'error' in left) {
+    console.error('[laru/events] 外れた人のサイトの届け先を替えられません', event.kind, left.error);
+    return new Response(null, { status: 503 });
   }
   // 会社で起きたこと：返したあとで通知を出す（1 回目だけ）
   if (event.kind === 'activity' && !result?.duplicate) {

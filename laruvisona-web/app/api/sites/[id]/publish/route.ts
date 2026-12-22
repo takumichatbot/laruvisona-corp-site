@@ -14,7 +14,8 @@ import { siteContentVersion, readExpectedVersion } from '@/lib/site-version';
 import { readContactBody } from '@/lib/contact-contract';
 import { refuseWhileDeleting } from '@/lib/account-deletion';
 import { hpContext } from '@/lib/hp-account/context';
-import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { companyChangedRefusal, scopeCid, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { withCompanyIds } from '@/lib/hp-account/site-laru';
 import { laruEntitlementFor, readPlan } from '@/lib/hp-account/plan';
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -190,7 +191,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   */
   const ownerSeo = (await laruEntitlementFor(ctx)).seo;
   const seoTarget = await registerWhenReady(
-    { id: site.id, slug: updated.slug, custom_domain: site.custom_domain, settings_json: site.settings_json },
+    { id: site.id, slug: updated.slug, custom_domain: site.custom_domain, settings_json: withCompanyIds(site.settings_json, scopeCid(ctx.scope)) },
     { event: 'site_published', ownerSeo },
   );
 
@@ -227,7 +228,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   */
   if (owned.published) {
     const ownerSeo = (await laruEntitlementFor(ctx)).seo;
-    const stopped = await syncPublicationTarget(owned, 'deactivate', { event: 'site_unpublished', ownerSeo, reason: 'site_unpublished' });
+    const stopped = await syncPublicationTarget({ ...owned, settings_json: withCompanyIds(owned.settings_json, scopeCid(ctx.scope)) }, 'deactivate', { event: 'site_unpublished', ownerSeo, reason: 'site_unpublished' });
     if (!stopped.safeForRemoval) {
       return NextResponse.json({ error: '記事の公開先の切り替えができなかったため、非公開を保留しました。少し時間をおいてもう一度お試しください', code: 'publication_target_pending' }, { status: 503 });
     }

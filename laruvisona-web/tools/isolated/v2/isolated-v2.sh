@@ -207,6 +207,11 @@ api_start() {
     export LARUHP_ACCOUNTS=larubot LARUBOT_ISSUER="http://127.0.0.1:$LARUBOT_PORT"
     # Claude の偽物（tools/isolated/v2/fake-anthropic.mjs。先に立てておく）：LARUHP_V2_FAKE_ANTHROPIC=1 のときだけ。翻訳などを、本物の AI を呼ばずに通す
     if [ "${LARUHP_V2_FAKE_ANTHROPIC:-}" = 1 ]; then export ANTHROPIC_API_KEY=isolated-v2 ANTHROPIC_BASE_URL="http://127.0.0.1:${LARUHP_V2_ANTHROPIC_PORT:-9840}"; fi
+    # メールの会社の偽物（tools/isolated/v2/fake-resend.mjs。先に立てておく）：LARUHP_V2_FAKE_RESEND=1 のときだけ。メールは 1 通も外へ出ない
+    if [ "${LARUHP_V2_FAKE_RESEND:-}" = 1 ]; then export RESEND_API_KEY=re_isolated_v2 RESEND_BASE_URL="http://127.0.0.1:${LARUHP_V2_RESEND_PORT:-9850}"; unset RESEND_WEBHOOK_SECRET; fi
+    # 定期のメール（ステップ配信・週次レポート）の鍵。この置き場所の中だけで作る
+    [ -s "$STATE/retention-secret" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/retention-secret")
+    RETENTION_SECRET="$(cat "$STATE/retention-secret")"; export RETENTION_SECRET
     # Stripe は偽物（tools/isolated/v2/fake-stripe.mjs）。鍵は試しの形の作り物（lib/stripe.ts は sk_live では偽物へ向かない）
     [ -s "$STATE/stripe-webhook-secret" ] || (umask 077; node -e 'process.stdout.write("whsec_"+require("crypto").randomBytes(24).toString("hex"))' >"$STATE/stripe-webhook-secret")
     export STRIPE_SECRET_KEY=sk_test_isolated_v2 STRIPE_API_BASE="http://127.0.0.1:$STRIPE_PORT"

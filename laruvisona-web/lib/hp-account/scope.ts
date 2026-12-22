@@ -66,6 +66,8 @@ export function postPublishRefusal(scope: HpScope, input: { published?: boolean;
 }
 
 export type SiteOwner = ReturnType<typeof siteOwner>;
+/** いま開いている会社の ID（今の形では null） */
+export const scopeCid = (scope: HpScope): string | null => (scope.mode === 'larubot' ? scope.cid : null);
 
 /** サーバーの関数の「持ち主」の引数（今の形は p_owner＝人、新しい DB は p_company＝会社。supabase/newdb の 9-7） */
 export function ownerArg(scope: HpScope): { p_owner: string } | { p_company: string | null } {

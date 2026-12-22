@@ -11,12 +11,9 @@ import {
   readNewsletterBody,
   signNewsletterUnsubscribe,
 } from '@/lib/newsletter-contract';
+import { newsletterBodyHtml, newsletterSecret, openPixelHtml, signMailTrack } from '@/lib/newsletter-tracking';
 
 type Subscriber = { id: string; email: string; name: string | null; subscribed_at: string };
-
-function unsubscribeSecret() {
-  return process.env.NEWSLETTER_UNSUBSCRIBE_SECRET || process.env.ADMIN_SECRET || '';
-}
 
 export async function POST(req: Request) {
   const c = await hpContext();
@@ -37,7 +34,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'このサイトのニュースレター配信は一時停止中です' }, { status: 409 });
   }
   if (!process.env.RESEND_API_KEY) return NextResponse.json({ error: 'メール送信が設定されていません' }, { status: 503 });
-  const secret = unsubscribeSecret();
+  const secret = newsletterSecret();
   if (secret.length < 32) return NextResponse.json({ error: '配信停止機能が設定されていないため送信できません' }, { status: 503 });
 
   const service = ctx.service();
@@ -64,10 +61,9 @@ export async function POST(req: Request) {
   const resend = new Resend(process.env.RESEND_API_KEY);
   const counts = { A: 0, B: 0 };
   const failures = { A: 0, B: 0 };
-  const emailEvents: { campaign_id: string; resend_email_id: string; recipient_email: string; event_type: string }[] = [];
+  let trackingWarning = false;
   const safeSiteName = escapeNewsletterHtml(site.name);
   const fromName = site.name.replace(/[\r\n<>]/g, ' ').trim().slice(0, 100) || 'LARU HP';
-  const safeBody = escapeNewsletterHtml(input.body).replace(/\r?\n/g, '<br>');
   const appUrl = appUrlFallback();
 
   for (let index = 0; index < subscribers.length; index += 50) {
@@ -81,15 +77,18 @@ export async function POST(req: Request) {
         expiresAt: now + 366 * 86_400_000,
       }, secret);
       const unsubscribeUrl = `${appUrl}/api/newsletter/subscribe?token=${encodeURIComponent(token)}`;
+      // 開封とクリックを数える札（どの送信の・どの登録者か。lib/newsletter-tracking.ts）
+      const track = signMailTrack({ campaignId, subscriberId: subscriber.id }, secret);
       const result = await resend.emails.send({
         from: `${fromName} <noreply@laruvisona.jp>`,
         to: subscriber.email,
         subject: variant === 'B' ? input.subjectB : input.subject,
-        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:600px;margin:0 auto;padding:32px"><div>${safeBody}</div><hr style="margin:32px 0;border:none;border-top:1px solid #e5e7eb"><p style="color:#9ca3af;font-size:12px">${safeSiteName}から送信しています。<a href="${unsubscribeUrl}" style="color:#6b7280">配信を停止する</a></p></div>`,
+        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:600px;margin:0 auto;padding:32px"><div>${newsletterBodyHtml(input.body, { token: track, appUrl, secret })}</div><hr style="margin:32px 0;border:none;border-top:1px solid #e5e7eb"><p style="color:#9ca3af;font-size:12px">${safeSiteName}から送信しています。開封とリンクのクリックを集計しています。<a href="${unsubscribeUrl}" style="color:#6b7280">配信を停止する</a></p>${openPixelHtml(track, appUrl)}</div>`,
         headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
       }, { idempotencyKey: `newsletter-${input.requestId}-${subscriber.id}` });
       return { variant, campaignId, subscriber, result };
     }));
+    const emailEvents: { campaign_id: string; resend_email_id: string; recipient_email: string; event_type: string }[] = [];
     for (let i = 0; i < results.length; i++) {
       const result = results[i];
       const fallbackVariant = newsletterVariantFor(batch[i].email, input.requestId, Boolean(input.subjectB));
@@ -100,18 +99,17 @@ export async function POST(req: Request) {
         emailEvents.push({ campaign_id: item.campaignId, resend_email_id: emailId, recipient_email: item.subscriber.email, event_type: 'sent' });
       } else failures[fallbackVariant]++;
     }
+    // 送った控えは、まとまりごとにすぐ置く（送り終わる前に開いた人の開封も数えられるように）
+    if (emailEvents.length) {
+      const { error } = await service.from('newsletter_email_events').upsert(emailEvents, { onConflict: 'resend_email_id,event_type', ignoreDuplicates: true });
+      if (error) trackingWarning = true;
+    }
   }
 
-  let trackingWarning = false;
   for (const variant of variants) {
     const { error } = await service.from('newsletter_campaigns').update({ sent_count: counts[variant], failed_count: failures[variant] }).eq('id', campaignIds.get(variant)!);
     if (error) trackingWarning = true;
   }
-  if (emailEvents.length) {
-    const { error } = await service.from('newsletter_email_events').upsert(emailEvents, { onConflict: 'resend_email_id,event_type', ignoreDuplicates: true });
-    if (error) trackingWarning = true;
-  }
-
   const sent = counts.A + counts.B;
   const failed = failures.A + failures.B;
   return NextResponse.json({ ok: true, sent, failed, partial: failed > 0, groups: counts, trackingWarning, campaignIds: Object.fromEntries(campaignIds) });

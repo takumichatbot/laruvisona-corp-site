@@ -5,8 +5,9 @@ import { SERVER_OWNED_SETTING_KEYS } from './laru-entitlement';
  * サーバーの版（lib/site-version.ts の sha256）と、アプリ側の「この内容は自分が確かめたものか」の比較の両方で使う。
  * ブラウザでも動くように、ここでは暗号の部品を使わない。
  */
-// 中身（公開の見た目・編集内容）に関わらない設定は除く：連携の控え（サーバー所有）と、共有プレビューの鍵
-export const NON_CONTENT_SETTING_KEYS: ReadonlySet<string> = new Set<string>([...SERVER_OWNED_SETTING_KEYS, 'previewToken']);
+// 中身（公開の見た目・編集内容）に関わらない設定は除く：連携の控え（サーバー所有）と、共有プレビューの鍵。
+// LARUbot・LARU SEO の入切も除く（公開ページが配信のときに付ける。編集の途中で契約したときに、サーバーが入れることがあるため。2026-12-22）
+export const NON_CONTENT_SETTING_KEYS: ReadonlySet<string> = new Set<string>([...SERVER_OWNED_SETTING_KEYS, 'previewToken', 'larubot', 'laruseo', 'larubotOwn', 'laruseoOwn']);
 
 /** キーの順番に左右されない JSON（jsonb は保存時にキーを並べ替えるため） */
 export function canonicalJson(value: unknown): string {

@@ -326,7 +326,11 @@ async function loadOwnedSite(who: OwnerRef, siteId: string): Promise<OwnedSite |
     const owner = siteOwner(who.scope);
     const { data } = await who.service().from('sites')
       .select('id, slug, custom_domain, published, settings_json, user_id').eq('id', siteId).eq(owner.column, owner.value).maybeSingle();
-    return (data as OwnedSite | null) ?? null;
+    if (!data) return null;
+    // LARU アカウントの形では、LARU SEO の識別子は会社の ID（サイトの設定には控えない）
+    const { withCompanyIds } = await import('@/lib/hp-account/site-laru');
+    const site = data as OwnedSite;
+    return { ...site, settings_json: withCompanyIds(site.settings_json, who.scope.mode === 'larubot' ? who.scope.cid : null) };
   }
   const { createServiceClient } = await import('@/lib/supabase/server');
   const { data } = await createServiceClient().from('sites')

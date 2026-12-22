@@ -1044,3 +1044,36 @@ test('内容を外部の AI の会社へ送る操作には、印（ai）が付�
   assert.deepEqual((await marked('hp.audit', envOf('admin', answer, { site: SITE2 }).env)), [['表示の速さを測る', false], ['AI のサイト診断', true]]);
   assert.deepEqual((await marked('hp.contact', envOf('admin', answer, { site: SITE, id: C1 }).env)).filter(([, ai]) => ai), [['AI で要約する', true]]);
 });
+
+test('チャットと SEO の記事：プランに含まれるとき・この会社が使っているとき・使っていないとき。保存は、すぐに効く設定だけ', async () => {
+  const site = (o: Record<string, unknown> = {}) => fullSite({ published: true, slug: 'sakura', settings_json: { larubot: true, laruseo: true, ...o } });
+  const saved: unknown[] = [];
+  const env = (perm: 'admin' | 'readonly', plan: { plan: string; subscription_status: string } | null, s = site()) => envOf(perm, (c) => {
+    if (c.method === 'GET' && c.path === `/api/sites/${SITE}`) return ok({ site: s, content_version: 'v'.repeat(32) });
+    if (c.method === 'PUT' && c.path === `/api/sites/${SITE}`) { saved.push(c.body); return ok({ site: s }); }
+    return undefined;
+  }, { site: SITE }, plan).env;
+  const both = await hpRegistry.screen('hp.laru', env('admin', { plan: 'hp-bot-seo', subscription_status: 'active' }));
+  const form = block(both, 'form');
+  assert.deepEqual(form?.fields.map((f) => [f.key, (f as { value?: unknown }).value]), [['chat', true], ['articles', true]]);
+  assert.match(form?.fields[0].help ?? '', /プランに含まれています/);
+  assert.equal(form?.submit?.method, 'PATCH');
+  // larubot の口を読めないとき（分からないとき）は、この会社の物を出す入切を出す
+  const own = block(await hpRegistry.screen('hp.laru', env('admin', { plan: 'hp', subscription_status: 'active' })), 'form');
+  assert.deepEqual(own?.fields.map((f) => (f as { value?: unknown }).value), [false, false], '初めの印（larubot: true）だけでは「出している」にしない');
+  assert.match(own?.fields[0].help ?? '', /この会社の LARUbot/);
+  assert.equal(block(await hpRegistry.screen('hp.laru', env('readonly', { plan: 'hp-bot-seo', subscription_status: 'active' })), 'form')?.submit, undefined, '閲覧だけの人は変えられない');
+
+  await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp-bot-seo', subscription_status: 'active' }), { chat: false, articles: true }));
+  assert.deepEqual(saved.at(-1), { settings_json_patch: { larubot: false, larubotOwn: false, laruseo: true }, expected_version: 'v'.repeat(32) });
+  await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp', subscription_status: 'active' }), { chat: true, articles: false }));
+  assert.deepEqual((saved.at(-1) as { settings_json_patch: unknown }).settings_json_patch, { larubot: true, larubotOwn: true, laruseo: true, laruseoOwn: false }, '含まれるプランに替えたときは、ふつうに出る');
+  assert.equal((await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp', subscription_status: 'active' }), {}))).message, '変更はありません。');
+});
+
+test('LARU アカウントの形のメニュー：会話ログの代わりに「チャットと SEO の記事」。会話は「チャット」のタブにある', async () => {
+  const sc = await hpRegistry.screen('hp.home', envOf('admin', () => undefined, { site: SITE }).env);
+  const rows = sc.blocks.flatMap((b) => (b.type === 'list' ? b.items : []));
+  assert.ok(rows.some((r) => r.id === 'laru'));
+  assert.ok(!rows.some((r) => r.id === 'chatlogs'));
+});

@@ -11,11 +11,12 @@ import { domainModule } from './domain';
 import { editorModule } from './editor';
 import { growthModule } from './growth';
 import { gscModule } from './gsc';
+import { laruModule } from './laru';
 import { seoModule } from './seo';
 import { settingsModule } from './settings';
 import { shopModule } from './shop';
 import { siteModule } from './site';
 import { supportModule } from './support';
 
-export const hpModules = [siteModule, editorModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule, gscModule, abtestModule, agencyModule, supportModule];
+export const hpModules = [siteModule, editorModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule, gscModule, abtestModule, agencyModule, supportModule, laruModule];
 export const hpRegistry = createRegistry(hpModules);

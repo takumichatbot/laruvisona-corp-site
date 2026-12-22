@@ -222,7 +222,7 @@ async function composeScreen(e: Env): Promise<Screen> {
     { key: 'subject', label: '件名', type: 'text', value: '', required: true, max: 200, placeholder: 'メールの件名を入力...', readonly: !can },
     { key: 'ab', label: 'A/Bテスト版（件名を2パターン送信）', type: 'toggle', value: false, readonly: !can, help: '各購読者の約50%ずつにA/Bを振り分けて送信します' },
     { key: 'subjectB', label: '件名 B', type: 'text', value: '', max: 200, placeholder: 'Bパターンの件名...', show_if: { key: 'ab', in: ['true'] }, readonly: !can },
-    { key: 'body', label: '本文', type: 'textarea', value: '', required: true, max: 100_000, placeholder: 'メールの本文を入力... (改行はそのままHTMLに変換されます)', readonly: !can },
+    { key: 'body', label: '本文', type: 'textarea', value: '', required: true, max: 100_000, placeholder: 'メールの本文を入力... (改行はそのままHTMLに変換されます)', readonly: !can, help: 'URL（https://…）は、押せるリンクになります。押された数は「送信の結果」に出ます。' },
   ];
   blocks.push({
     type: 'form', id: 'compose', title: 'ニュースレター送信', fields, unsaved: 'まだ送信していません。',

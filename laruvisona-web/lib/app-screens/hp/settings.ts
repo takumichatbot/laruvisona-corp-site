@@ -14,7 +14,7 @@ import {
   AppFail, count, doPath, fieldError, invalid, longDate, oneLine, toScreen, tokyoYmd, vBool, vText,
   type Block, type Done, type Row, type Screen,
 } from '../wire';
-import { listSites, siteSummary, type SiteRow } from './common';
+import { listSites, planOf, siteSummary, type SiteRow } from './common';
 import { contactsOf, STATUS_LABEL, statusOf } from './contacts';
 
 type Profile = { business_name: string | null; gmb_place_id: string | null; instagram_username: string | null };
@@ -27,10 +27,10 @@ const siteParam = (e: Env) => (e.params.site ? { site: e.params.site } : {});
 
 /* ── 設定 ── */
 async function settingsScreen(e: Env): Promise<Screen> {
-  const [digest, me] = await Promise.all([e.api('GET', '/api/digest/settings'), profileOf(e)]);
+  const [digest, me, plan] = await Promise.all([e.api('GET', '/api/digest/settings'), profileOf(e), planOf(e).catch(() => null)]);
   const blocks: Block[] = [];
   blocks.push({
-    type: 'form', id: 'digest', title: '週次レポート', help: '直近7日間の訪問数と未読の問い合わせを、毎週1回メールでお知らせします。',
+    type: 'form', id: 'digest', title: '週次レポート', help: `直近7日間の訪問数と未読の問い合わせを、毎週1回メールでお知らせします。${plan?.plan === 'free' ? '有料プランの会社に届きます。' : ''}`,
     fields: [{ key: 'enabled', label: 'メールで受け取る', type: 'toggle', value: digest.ok ? digest.data?.enabled !== false : true, readonly: !digest.ok }],
     ...(digest.ok ? { submit: { label: '保存する', method: 'PATCH' as const, path: doPath('settings.digest') } } : {}),
   });

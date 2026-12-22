@@ -1,7 +1,6 @@
 import { createServiceClient } from '@/lib/supabase/server';
 import { canonicalBase, decodeSlug } from '@/lib/public-site-url';
-import { blogPublicId } from '@/lib/larubot-public-id';
-import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
+import { siteLaru, siteOwnerColumn } from '@/lib/hp-account/site-laru';
 import { listUrl, sitemapArticles } from '@/lib/hp-seo-content';
 
 // 顧客サイトと記事をDBから読むため、ビルド時に仮のslugで事前生成しない。
@@ -21,7 +20,7 @@ export async function GET(
 
   const { data: site } = await supabase
     .from('sites')
-    .select('id, slug, custom_domain, updated_at, settings_json, user_id')
+    .select(`id, slug, custom_domain, updated_at, settings_json, ${siteOwnerColumn()}` as '*')
     .eq('slug', slug)
     .eq('published', true)
     .single();
@@ -95,9 +94,9 @@ export async function GET(
     正規 URL がこのサイトの記事 URL と一致するものを載せる（LARU 側のサイトマップと二重にしない）。
     公開ページで記事を出す条件（持ち主の契約に LARU SEO・設定で切っていない・public_id）と同じ。
   */
-  const seoId = blogPublicId(settings as { laruseoPublicId?: string; larubotPublicId?: string });
-  if (seoId && settings.laruseo !== false && (await ownerLaruEntitlement(supabase, (site.user_id as string | null) ?? null)).seo) {
-    const articles = await sitemapArticles(seoId, loc);
+  const seo = await siteLaru(supabase, site);
+  if (seo.articles) {
+    const articles = await sitemapArticles(seo.blogId, loc);
     if (articles.length) {
       urls.push(`  <url>
     <loc>${listUrl(loc)}</loc>

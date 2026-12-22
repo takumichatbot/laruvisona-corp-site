@@ -5,6 +5,7 @@
 import { NextResponse } from 'next/server';
 import { requireBearer } from '@/lib/scheduled-email';
 import { forgetWebhookSecret, mailSetup } from '@/lib/mail-setup';
+import { newsletterSecret } from '@/lib/newsletter-tracking';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,8 @@ export async function POST(req: Request) {
   try {
     const r = await mailSetup({ apply });
     if (r.webhook === 'created' || r.webhook === 'updated') forgetWebhookSecret();
-    return NextResponse.json({ apply, ...r });
+    // newsletter：ニュースレターの配信停止・計測の鍵が足りる長さか（足りないと、送れない）
+    return NextResponse.json({ apply, newsletter: newsletterSecret().length >= 32, ...r });
   } catch (e) {
     console.error('[cron/mail-setup] 確かめられません:', e instanceof Error ? e.name : 'error');
     return NextResponse.json({ error: 'unavailable' }, { status: 503 });

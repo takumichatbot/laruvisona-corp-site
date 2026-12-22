@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import type Stripe from 'stripe';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { stripe } from '@/lib/stripe';
 import { hpContext, type HpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
@@ -25,6 +26,7 @@ import { hasServiceAccess } from '@/lib/subscription-access';
 import { hpServerClientFromEnv, type HpServerClient } from '@/lib/laru-auth/hp-server-client';
 import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
 import { companiesWithStripe, companyStripeRow, saveCompanyPlan, type CompanyStripeRow } from '@/lib/hp-account/plan';
+import { companyPlanChanged } from '@/lib/hp-account/company-sites';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = { from: (table: string) => any; rpc?: (fn: string, args: Record<string, unknown>) => any };
@@ -107,15 +109,19 @@ export async function applyCompanySubscription(
   };
   if (!(await saveCompanyPlan(deps.db as Parameters<typeof saveCompanyPlan>[0], cid, values, !!row))) return { ok: false, error: 'db' };
   // larubot への権利の連携（LARU HP のプランに付く LARUbot・LARU SEO）。送れなくても契約は写した（毎日の読み直しで送り直す）
-  if (!deps.larubot) return { ok: true, state: status, sent: false };
-  try {
-    const usable = hasServiceAccess(status) && !!plan;
-    await deps.larubot.entitlement(usable ? { cid, plan: plan!, state: 'active', eventAt } : { cid, state: 'cancelled', eventAt });
-    return { ok: true, state: status, sent: true };
-  } catch (e) {
-    console.error('[stripe-company] larubot へ権利を送れませんでした', { cid, reason: e instanceof Error ? e.message.slice(0, 80) : 'error' });
-    return { ok: true, state: status, sent: false };
+  let sent = false;
+  if (deps.larubot) {
+    try {
+      const usable = hasServiceAccess(status) && !!plan;
+      await deps.larubot.entitlement(usable ? { cid, plan: plan!, state: 'active', eventAt } : { cid, state: 'cancelled', eventAt });
+      sent = true;
+    } catch (e) {
+      console.error('[stripe-company] larubot へ権利を送れませんでした', { cid, reason: e instanceof Error ? e.message.slice(0, 80) : 'error' });
+    }
   }
+  // 公開ページの作り直し・記事の公開先・契約が終わったときの非公開（lib/hp-account/company-sites.ts）
+  await companyPlanChanged(deps.db as unknown as SupabaseClient, cid, { plan: row?.plan ?? null, status: row?.subscription_status ?? null }, { plan, status }, `stripe_${status}`);
+  return { ok: true, state: status, sent };
 }
 
 /* ── 申し込み・プランの変更 ── */

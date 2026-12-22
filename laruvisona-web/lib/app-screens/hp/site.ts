@@ -15,16 +15,19 @@ import {
 } from '../wire';
 import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sText, siteIdOf, type SiteRow } from './common';
 import { contactCounts } from './contacts';
+import { siteNotifyEmail } from '@/lib/site-notify';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 /* ── ホーム ── */
 type MenuRow = { id: string; title: string; sub?: string; screen: string; badge?: number; paid?: string };
 /** サイトのメニュー（Web の道しるべ lib/laruhp-nav.ts と同じ束ね方。アプリに入れた画面だけを出す） */
-function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string; rows: MenuRow[] }> {
+function menuGroups(site: SiteRow, o: { unread: number; laru: boolean }): Array<{ title: string; rows: MenuRow[] }> {
   return [
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
       { id: 'booking', title: '予約管理', sub: '予約の一覧・日時変更・営業時間・担当者・メニュー', screen: 'hp.booking' },
-      { id: 'chatlogs', title: '会話ログ', sub: 'サイトに置いた LARUbot の会話・AI分析', screen: 'hp.chatlogs' },
+      // LARU アカウントの形では、会話は「チャット」のタブ（larubot）にある
+      ...(o.laru ? [] : [{ id: 'chatlogs', title: '会話ログ', sub: 'サイトに置いた LARUbot の会話・AI分析', screen: 'hp.chatlogs' }]),
     ] },
     { title: '集客', rows: [
       { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
@@ -48,6 +51,7 @@ function menuGroups(site: SiteRow, o: { unread: number }): Array<{ title: string
     { title: 'サイト', rows: [
       { id: 'publish', title: '公開', sub: site.published ? '公開の準備・公開し直す・非公開にする' : '公開の準備・公開する', screen: 'hp.publish' },
       { id: 'site', title: 'サイトの設定', sub: '名前・URL・問い合わせの届け先・アクセス解析の測定 ID', screen: 'hp.site' },
+      { id: 'laru', title: 'チャットと SEO の記事', sub: 'サイトに、LARUbot のチャットの窓と LARU SEO の記事を出す', screen: 'hp.laru' },
       { id: 'domain', title: '独自ドメイン', sub: site.custom_domain ? site.custom_domain : 'お持ちのドメインを、公開の URL にする', screen: 'hp.domain' },
       { id: 'share', title: 'QR コード・共有', sub: 'お店に置く QR コード・URL のコピー', screen: 'hp.share' },
       { id: 'versions', title: '保存の履歴', sub: '前の内容に戻す', screen: 'hp.versions' },
@@ -128,7 +132,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });
   }
 
-  for (const g of menuGroups(site, { unread: contacts.unread })) {
+  for (const g of menuGroups(site, { unread: contacts.unread, laru: e.ctx.scope.mode === 'larubot' })) {
     const items: Row[] = g.rows.map((r) => {
       const locked = !!r.paid && !planHas(plan, r.paid);
       return {
@@ -166,12 +170,19 @@ function readinessOf(site: SiteRow, ownerEmail: string | null): ReadyItem[] {
   return checkPublishReadiness({ name: site.name, pages, notifyEmail: sText(site.settings_json, 'notifyEmail') || null, ownerEmail });
 }
 
+/** 「問い合わせの届け先」が空のときに届く人（公開の受付 app/api/contact と同じ決まり。lib/site-notify.ts）。読めない・居ないときは null */
+async function fallbackAddress(e: Env, site: SiteRow): Promise<string | null> {
+  if (e.ctx.scope.mode !== 'larubot') return e.ctx.user.email;
+  const row = site as SiteRow & { user_id?: string | null };
+  return siteNotifyEmail(e.ctx.service() as unknown as SupabaseClient, { id: site.id, name: site.name, user_id: row.user_id ?? null, company_public_id: e.ctx.scope.cid, settings_json: {} }).catch(() => null);
+}
+
 async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Screen> {
   const { site, version } = await loadSite(e);
   const plan = await planOf(e);
   const admin = isAdmin(e.ctx);
   const url = publicUrl(site);
-  const items = readinessOf(site, e.ctx.user.email);
+  const items = readinessOf(site, await fallbackAddress(e, site));
   const blocking = blockingItems(items);
   const must = items.filter((i) => i.level === 'must');
   const better = items.filter((i) => i.level === 'better');
@@ -225,6 +236,7 @@ async function siteScreen(e: Env): Promise<Screen> {
   const admin = isAdmin(e.ctx);
   const st = site.settings_json ?? {};
   const seo = (site.seo_json ?? {}) as Record<string, unknown>;
+  const fallback = await fallbackAddress(e, site);
   const blocks: Block[] = [];
   blocks.push({
     type: 'form', id: 'basic', title: 'サイト',
@@ -232,7 +244,7 @@ async function siteScreen(e: Env): Promise<Screen> {
       { key: 'name', label: 'サイト名', type: 'text', value: site.name, required: true, max: 120, readonly: !write },
       { key: 'description', label: '検索結果に出る説明文', type: 'textarea', value: sText(seo, 'description'), max: 200, readonly: !write, help: '110文字くらいまで。何の店で、どこにあるかを書きます' },
       { key: 'notifyEmail', label: '問い合わせの届け先（メール）', type: 'text', input: 'email', value: sText(st, 'notifyEmail'), max: 254, readonly: !write,
-        help: '空のときは、ログイン中のメールアドレスへ届きます。' },
+        help: fallback ? `問い合わせ・予約・注文のお知らせが届きます。空のときは ${fallback} へ届きます。` : '問い合わせ・予約・注文のお知らせが届きます。空のままだと、どこにも届きません。メールアドレスを入れてください。' },
       { key: 'gaTrackingId', label: 'アクセス解析の測定ID（任意）', type: 'text', value: sText(st, 'gaTrackingId'), max: 32, placeholder: 'G-XXXXXXXXXX', readonly: !write,
         help: 'Google アナリティクスの G- から始まるID。入れると公開したページの閲覧数が測れます' },
     ],

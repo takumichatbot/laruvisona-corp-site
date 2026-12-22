@@ -9,8 +9,10 @@
 // - 同じ会社の送りは 1 本ずつ（14 回目の 1 章）。この起動の中で会社ごとに順に流す（HP のサービスは 1 台）
 // - 渡せなかったときは send_error に残し、5 分ごと（1 日のあいだ）と、毎日の読み直し（/api/cron/store-reconcile）で送り直す
 // - 試しの購入（Sandbox）は、LARU HP のプランは LARUHP_STORE_SANDBOX_CIDS の会社だけに写す（larubot 側は larubot が印で決める）
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { storeApi, LarubotApiError, type HpServerClient, type StoreName } from '@/lib/laru-auth/hp-server-client';
 import { applyStorePlan, companyPlanRow } from '@/lib/hp-account/plan';
+import { companyPlanChanged } from '@/lib/hp-account/company-sites';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { productKey, type CatalogItem, type ConsumableItem } from './catalog';
 import { companyPlanStatus, isUsable, type StoreSnapshot, type StoreState } from './snapshot';
@@ -169,19 +171,26 @@ async function forwardSubscription(deps: GatewayDeps, row: SubRow, item: Catalog
     // LARU HP のプラン：試しの購入は、決めた会社（と手元の Xcode の試験）だけ
     if (row.environment === 'sandbox' && !deps.sandboxCompanies.has(row.cid)) return 'sandbox_not_allowed';
     const status = companyPlanStatus(row.state);
+    const before = (await companyPlanRow(deps.db, row.cid))?.row ?? null;
     const r = await applyStorePlan(deps.db, {
       cid: row.cid, plan: item.plan, status, periodEnd: row.period_end,
       billingSource: row.store === 'apple' ? 'app_store' : 'google_play', storeRef: row.store_ref,
     });
     if (r !== 'applied') return r;
-    // larubot への権利の連携（LARU HP のプランに付く LARUbot・LARU SEO）
+    // larubot への権利の連携（LARU HP のプランに付く LARUbot・LARU SEO）。送れなければ、あとで送り直す（send_error）
+    let failed: string | null = null;
     if (deps.larubot) {
       const usable = status === 'active' || status === 'trialing';
-      await deps.larubot.entitlement(usable
-        ? { cid: row.cid, plan: item.plan, state: 'active', eventAt: row.event_at }
-        : { cid: row.cid, state: 'cancelled', eventAt: row.event_at });
+      try {
+        await deps.larubot.entitlement(usable
+          ? { cid: row.cid, plan: item.plan, state: 'active', eventAt: row.event_at }
+          : { cid: row.cid, state: 'cancelled', eventAt: row.event_at });
+      } catch (e) { failed = sendError(e); }
     }
-    return null;
+    // 公開ページの作り直し・記事の公開先・契約が終わったときの非公開（lib/hp-account/company-sites.ts）。契約はもう写したので、送れなくても行う
+    await companyPlanChanged(deps.db as unknown as SupabaseClient, row.cid, { plan: before?.plan ?? null, status: before?.subscription_status ?? null }, { plan: item.plan, status }, `store_${row.state}`,
+      { keepPublished: row.environment !== 'production' });
+    return failed;
   } catch (e) {
     return sendError(e);
   }

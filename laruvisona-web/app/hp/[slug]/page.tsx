@@ -5,8 +5,8 @@ import { notFound } from 'next/navigation';
 import { headers } from 'next/headers';
 import { canonicalBase, isHostForSite, decodeSlug } from '@/lib/public-site-url';
 import { buildJsonLd, type BusinessInfo } from '@/lib/site-jsonld';
-import { chatPublicId, blogPublicId, withSeoArticleSlot, SEO_ARTICLE_TARGET } from '@/lib/larubot-public-id';
-import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
+import { withSeoArticleSlot, SEO_ARTICLE_TARGET } from '@/lib/larubot-public-id';
+import { siteLaru, siteOwnerColumn } from '@/lib/hp-account/site-laru';
 import { listUrl } from '@/lib/hp-seo-content';
 import type { Metadata } from 'next';
 import PublishedSite from '@/components/PublishedSite';
@@ -118,7 +118,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
 
   const { data: site } = await supabase
     .from('sites')
-    .select('id, published_html, name, settings_json, seo_json, blocks_json, slug, custom_domain, industry, user_id')
+    .select(`id, published_html, name, settings_json, seo_json, blocks_json, slug, custom_domain, industry, ${siteOwnerColumn()}` as '*')
     .eq('slug', slug)
     .eq('published', true)
     .single();
@@ -163,11 +163,8 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     識別子が残っていても、HP単体へ下げたらチャットを、SEOなしへ下げたら記事を出さない。
     識別子は消さない（再契約で同じテナントに戻す）。
   */
-  const laru = (chatPublicId(settings) || blogPublicId(settings))
-    ? await ownerLaruEntitlement(supabase, (site as { user_id?: string | null }).user_id ?? null)
-    : { bot: false, seo: false };
-  const chatId = !laru.bot || settings.larubot === false ? '' : chatPublicId(settings);
-  const blogId = !laru.seo || settings.laruseo === false ? '' : blogPublicId(settings);
+  // どの会社の物を・出してよいか（今の形は作った人の契約、LARU アカウントの形は会社の契約。lib/hp-account/site-laru.ts）
+  const { chatId, blogId, articles: hasArticlePages } = await siteLaru(supabase, site);
   const hasActivePopup = (settings.popups || []).some(p => p.enabled);
 
   // 署名鍵が用意できないときは、計測だけ諦める（顧客の公開サイトは出す）。
@@ -207,6 +204,9 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     '',
   );
 
+  // 旧ビルダーの「LARUbot」の節が焼き込んだ、押しても動かない「相談」のボタンも落とす（lib/html-export.ts。2026-12-22）
+  const withoutDeadChat = withoutBakedEmbeds.replace(/<!-- LARUbot widget -->\s*<script>[\s\S]*?<\/script>/g, '');
+
   /*
     書き出し用の <head> に入っている身元のタグ（title・description・og:・
     twitter:・canonical）を、配信のときだけ落とす。
@@ -214,7 +214,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     og:image と canonical が **食い違ったまま2つ** 名乗る状態になる。
     詳しい経緯は lib/published-html.ts。
   */
-  const deduped = stripDuplicateHeadMeta(withoutBakedEmbeds);
+  const deduped = stripDuplicateHeadMeta(withoutDeadChat);
 
   // A/Bテストで勝者を確定してあれば、その版だけを出す（lib/published-html.ts）
   const decided = applyAbWinner(deduped, (settings as Record<string, unknown>).abWinner);
@@ -223,7 +223,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
 
   // 記事一覧の置き場（LARU SEO を読むときだけ）。blog.js には data-target で渡す。
   // 記事一覧ページ（/articles）への通常のリンクも置く（サーバーの HTML から記事ページへたどれるように）
-  const withSlot = blogId ? withSeoArticleSlot(eagerHtml, listUrl(base)) : eagerHtml;
+  const withSlot = blogId ? withSeoArticleSlot(eagerHtml, hasArticlePages ? listUrl(base) : '') : eagerHtml;
 
   /*
     businessInfo が無くても出す。
@@ -276,5 +276,5 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
 // ISR: cache 1 hour, bust on publish via revalidateTag('site-${slug}')
 export const revalidate = 3600;
 
-/* 持ち主の契約の判定は lib/hp-owner-entitlement.ts（記事ページ・サイトマップと共通）。
+/* 契約の判定は lib/hp-account/site-laru.ts（記事ページ・サイトマップと共通）。
    読めなければ出さない（無料で出し続けるより、1時間だけ消えるほうを選ぶ）。 */

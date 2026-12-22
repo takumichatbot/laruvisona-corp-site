@@ -131,6 +131,27 @@ export function createSiteArgs(ctx: HpContext, limit: number, fields: Record<str
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PlanDb = { from: (table: string) => any };
 
+/** 公開ページなど、ログインの無い所から読む会社の契約（止めている会社は、契約なしと同じ）。読めなければ ok:false */
+export async function companyPlanForSite(db: PlanDb, cid: string): Promise<{ ok: true; plan: string | null; status: string | null } | { ok: false }> {
+  const { data, error } = await db.from('laruhp_company_plans').select('plan, subscription_status, is_suspended').eq('cid', cid).maybeSingle();
+  if (error) return { ok: false };
+  if (!data || data.is_suspended === true) return { ok: true, plan: null, status: null };
+  return { ok: true, plan: (data.plan as string | null) ?? null, status: (data.subscription_status as string | null) ?? null };
+}
+
+/** 使える契約（有料）がある会社。読めなければ null */
+export async function companiesInUse(db: PlanDb, limit = 5000): Promise<string[] | null> {
+  const { data, error } = await db.from('laruhp_company_plans').select('cid, plan, subscription_status, is_suspended').in('subscription_status', ['active', 'trialing']).limit(limit);
+  if (error) return null;
+  return ((data ?? []) as Array<{ cid: string; plan: string | null; is_suspended: boolean | null }>).filter((r) => !!r.plan && r.is_suspended !== true).map((r) => r.cid);
+}
+
+/** 契約をした人（Web の申し込み。アプリの購入・契約なし・読めないときは null） */
+export async function companyBillingSub(db: PlanDb, cid: string): Promise<string | null> {
+  const { data, error } = await db.from('laruhp_company_plans').select('billing_sub').eq('cid', cid).maybeSingle();
+  return error || typeof data?.billing_sub !== 'string' ? null : data.billing_sub;
+}
+
 /** その会社に HP の契約の行があるか（null は読めなかったとき）。運営の確かめ（server-check の send_cancelled）が、お客さまの権利を落とさないために使う */
 export async function companyHasPlan(db: PlanDb, cid: string): Promise<boolean | null> {
   const { data, error } = await db.from('laruhp_company_plans').select('cid').eq('cid', cid).maybeSingle();

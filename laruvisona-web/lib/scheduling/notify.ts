@@ -1,8 +1,7 @@
 import { Resend } from "resend";
 import { createServiceClient } from "@/lib/supabase/server";
 import { dateLabel } from "./config";
-import { sendUserPush } from "../push-notification";
-import { sendAppPushToUser } from "../app-push";
+import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from "../site-notify";
 /** Saved events retain the exact booking revision. Separate receipts avoid resending to a successful recipient. */
 export async function notifyAppointment(
   siteId: string,
@@ -25,13 +24,12 @@ export async function notifyAppointment(
   try {
     const { data: site } = await db
       .from("sites")
-      .select("name,user_id,settings_json")
+      .select(notifySiteColumns() as "*")
       .eq("id", siteId)
       .single();
     if (!site) return false;
-    const { data: user, error: userError } = await db.auth.admin.getUserById(site.user_id);
-    if (userError) return false;
-    const owner = site.settings_json?.notifyEmail || user?.user?.email;
+    // 店の届け先（設定の届け先 → 作った人 → 会社の人）。読めないときは例外 → 下の catch で、あとの送り直しに任せる
+    const owner = await siteNotifyEmail(db, site);
     const a = event.snapshot;
     const label =
       event.action === "created"
@@ -85,19 +83,19 @@ export async function notifyAppointment(
       .select("id");
     const completed = !marked.error && marked.data?.length === 1;
     if (completed) {
-      await sendUserPush(site.user_id, {
+      await sendSiteWebPush(db, site, {
         title: `${site.name} — ${label}`,
         body: `${dateLabel(a.starts_at)}の予約情報を管理画面で確認してください。`,
         url: `/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`,
         tag: `booking-${event.id}`,
-      }, db);
-      // アプリ（iOS／Android）にも知らせる（2026-12-17。それまでは問い合わせだけだった）。行き先はアプリの予約の画面（mobile/src/routes.ts）。
+      });
+      // アプリ（iOS／Android）にも知らせる（2026-12-17。それまでは問い合わせだけだった）。会社の人みんなの端末へ（2026-12-22）。行き先はアプリの予約の画面（mobile/src/routes.ts）。
       // 鍵（APNs・FCM）が無い OS へは送らない。送れなくても予約の知らせは済んだ扱いのまま（メール・ブラウザの通知と同じ）
-      await sendAppPushToUser(site.user_id, {
+      await sendSiteAppPush(db, site, {
         title: `${site.name} — ${label}`,
         body: `${dateLabel(a.starts_at)}の予約をアプリで確認してください。`,
         url: `/laruHP/booking?siteId=${encodeURIComponent(siteId)}`,
-      }, db as never, undefined, 'hp_booking').catch(() => undefined);
+      }, 'hp_booking').catch(() => undefined);
     }
     return completed;
   } catch {

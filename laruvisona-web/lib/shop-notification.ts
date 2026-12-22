@@ -2,8 +2,7 @@ import { Resend } from 'resend';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
 import { escapeContactHtml, singleLine } from './contact-contract';
-import { sendUserPush } from './push-notification';
-import { sendAppPushToUser } from './app-push';
+import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from './site-notify';
 
 type OrderItem = { name?: unknown; quantity?: unknown };
 
@@ -20,15 +19,11 @@ export async function deliverShopOrderNotification(
   if (order.notified_at) return true;
   if (Date.now() - Date.parse(order.created_at) > 23 * 3600000) return false;
 
-  const siteResult = await db.from('sites').select('name,user_id,settings_json').eq('id', order.site_id).single();
+  const siteResult = await db.from('sites').select(notifySiteColumns() as '*').eq('id', order.site_id).single();
   if (siteResult.error || !siteResult.data) return false;
   const site = siteResult.data;
-  const ownerResult = await db.auth.admin.getUserById(site.user_id);
-  if (ownerResult.error) return false;
-  const settings = (site.settings_json as Record<string, unknown>) || {};
-  const to = typeof settings.notifyEmail === 'string' && settings.notifyEmail.trim()
-    ? settings.notifyEmail.trim()
-    : ownerResult.data.user?.email;
+  // 店の届け先（設定の届け先 → 作った人 → 会社の人）
+  const to = await siteNotifyEmail(db, site).catch(() => null);
   if (!to) return false;
 
   const items = Array.isArray(order.items) ? order.items as OrderItem[] : [];
@@ -52,18 +47,18 @@ export async function deliverShopOrderNotification(
       .eq('id', order.id).is('notified_at', null).select('id');
     // 別の処理が先に同じ注文を完了していても成功として扱う。
     if (!saved.error && saved.data?.length === 1) {
-      await sendUserPush(site.user_id, {
+      await sendSiteWebPush(db, site, {
         title: `${site.name}に新しい注文`,
         body: `${items.length}種類・合計${Number(order.amount || 0).toLocaleString()}円の注文を確認してください。`,
         url: `/laruHP/orders?siteId=${encodeURIComponent(order.site_id)}`,
         tag: `order-${order.id}`,
-      }, db);
+      });
       // アプリ（iOS／Android）にも知らせる（2026-12-17）。行き先はアプリの注文の画面（mobile/src/routes.ts）。送れなくても注文の知らせは済んだ扱い
-      await sendAppPushToUser(site.user_id, {
+      await sendSiteAppPush(db, site, {
         title: `${site.name}に新しい注文`,
         body: `${items.length}種類・合計${Number(order.amount || 0).toLocaleString()}円の注文を、アプリで確認してください。`,
         url: `/laruHP/orders?siteId=${encodeURIComponent(order.site_id)}`,
-      }, db, undefined, 'hp_order').catch(() => undefined);
+      }, 'hp_order').catch(() => undefined);
       return true;
     }
     const current = await db.from('hp_orders').select('notified_at').eq('id', order.id).maybeSingle();
