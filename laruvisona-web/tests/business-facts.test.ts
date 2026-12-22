@@ -39,7 +39,7 @@ test('節に関係する情報だけを渡す（全部はまとめて渡さな�
 
 test('事業者情報（検索・SEO）は読むだけ。見本は出さない', () => {
   assert.deepEqual(publicContactFacts({ phone: '03-1234-5678', address: '足立区1-2-3', postalCode: '120-0001', openingHours: ['Mo-Fr 09:00-18:00'] }), [
-    { label: '電話', value: '03-1234-5678' }, { label: '住所', value: '〒120-0001 足立区1-2-3' }, { label: '営業時間', value: 'Mo-Fr 09:00-18:00' },
+    { label: '電話', value: '03-1234-5678' }, { label: '住所', value: '〒120-0001 足立区1-2-3' }, { label: '営業時間', value: '月〜金 9:00〜18:00' },
   ]);
   assert.deepEqual(publicContactFacts({ phone: '【例】03-0000-0000' }), []);
   assert.deepEqual(publicContactFacts(null), []);

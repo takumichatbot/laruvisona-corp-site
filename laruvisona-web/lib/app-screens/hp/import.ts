@@ -5,6 +5,7 @@
 */
 import { randomUUID } from 'node:crypto';
 import { applyImport, splitAddress, splitHours, type ImportFacts } from '@/lib/migration-apply';
+import { hoursFromRows } from '@/lib/opening-hours';
 import { siteStartUrl } from '@/lib/migration-fetch';
 import { normalizeDesign } from '@/lib/site-design';
 import type { Block as SiteBlock } from '@/types/laruHP';
@@ -115,13 +116,14 @@ const ops: Module['ops'] = {
       doc.pages[0] = { ...page, blocks: made.blocks };
       // 検索に出す店の情報（SEO設定）は、空の所だけを埋める
       const info = sObj(site.settings_json, 'businessInfo');
-      const fill: Record<string, string> = {};
+      const fill: Record<string, string | string[]> = {};
       if (!sText(info, 'phone') && facts.phone) fill.phone = facts.phone;
       if (!sText(info, 'address') && !sText(info, 'city') && facts.address) {
         const a = splitAddress(facts.address);
         Object.assign(fill, { address: a.address.slice(0, 160), ...(a.city ? { city: a.city.slice(0, 80) } : {}), ...(a.postalCode && !sText(info, 'postalCode') ? { postalCode: a.postalCode } : {}) });
       }
       if (!sText(info, 'description') && facts.description) fill.description = facts.description.slice(0, 160);
+      if (!(Array.isArray(info.openingHours) && info.openingHours.length)) { const h = hoursFromRows(facts.hours); if (h) fill.openingHours = h; }
       await saveDoc(e, site, version, doc, Object.keys(fill).length ? { businessInfo: { ...info, ...fill } } : undefined);
       return { message: saved(site, `サイトに入れました（${made.changed.join('・')}）`), back: true };
     },

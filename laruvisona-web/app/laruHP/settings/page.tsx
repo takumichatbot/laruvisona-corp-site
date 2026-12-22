@@ -100,7 +100,7 @@ export default function SettingsPage() {
       // 保存した Google のお店の ID と Instagram（トークンは画面に出さない。つないでいるかはユーザー名で分かる）
       if (profile) {
         const gmbSavedVal = profile.gmb_place_id ?? '';
-        if (gmbSavedVal) { setGmbPlaceId(gmbSavedVal); setGmbSaved(gmbSavedVal); }
+        if (gmbSavedVal) { setGmbPlaceId(gmbSavedVal); setGmbSaved(gmbSavedVal); void handleGmbPreview(gmbSavedVal); }
         const igUser = profile.instagram_username;
         if (igUser) {
           setIgConnected(true);
@@ -266,17 +266,42 @@ export default function SettingsPage() {
     setIgMsg('連携を解除しました');
   };
 
-  const handleGmbPreview = async () => {
-    if (!gmbPlaceId.trim()) return;
+  // Google のお店を、名前と地域でさがして選ぶ（2026-12-23まで、Place ID を自分で調べて貼り付けてもらっていた）
+  const [gmbQuery, setGmbQuery] = useState('');
+  const [gmbHits, setGmbHits] = useState<{ id: string; name: string; address: string }[] | null>(null);
+  const [gmbSearching, setGmbSearching] = useState(false);
+  const handleGmbSearch = async () => {
+    if (gmbQuery.trim().length < 2) return;
+    setGmbSearching(true); setGmbMsg('');
+    try {
+      const res = await fetch(`/api/google/places?q=${encodeURIComponent(gmbQuery.trim())}`);
+      const d = await res.json().catch(() => ({})) as { places?: { id: string; name: string; address: string }[]; error?: string };
+      if (!res.ok) { setGmbMsg(`エラー: ${d.error ?? 'さがせませんでした'}`); return; }
+      setGmbHits(d.places ?? []);
+    } catch { setGmbMsg('エラー: さがせませんでした。通信を確かめて、もう一度お試しください'); }
+    finally { setGmbSearching(false); }
+  };
+  const handleGmbPick = async (id: string) => {
+    setGmbSaving(true); setGmbMsg('');
+    try {
+      await sendJson('/api/account/profile', 'PATCH', { gmb_place_id: id });
+      setGmbPlaceId(id); setGmbSaved(id); setGmbHits(null);
+      await handleGmbPreview(id);
+    } catch (e) { setGmbMsg(`保存に失敗しました: ${(e as Error).message}`); }
+    setGmbSaving(false);
+  };
+
+  const handleGmbPreview = async (id = gmbPlaceId.trim()) => {
+    if (!id) return;
     setGmbPreviewLoading(true);
     setGmbMsg('');
     try {
-      const res = await fetch(`/api/google/reviews?placeId=${encodeURIComponent(gmbPlaceId.trim())}`);
+      const res = await fetch(`/api/google/reviews?placeId=${encodeURIComponent(id)}`);
       if (!res.ok) { const e = await res.json(); setGmbMsg(`エラー: ${e.error ?? '確認できませんでした'}`); return; }
       const d = await res.json();
       setGmbPreview({ name: d.name, rating: d.rating, totalRatings: d.totalRatings });
       setGmbReviews(d.reviews || []);
-    } catch { setGmbMsg('確認に失敗しました。Place IDを確認してください。'); }
+    } catch { setGmbMsg('エラー: 口コミを読み込めませんでした。通信を確かめて、もう一度お試しください'); }
     finally { setGmbPreviewLoading(false); }
   };
 
@@ -305,17 +330,6 @@ export default function SettingsPage() {
     } finally {
       setReviewReplyLoading(null);
     }
-  };
-
-  const handleGmbSave = async () => {
-    if (!gmbPlaceId.trim()) return;
-    setGmbSaving(true);
-    setGmbMsg('');
-    try {
-      await sendJson('/api/account/profile', 'PATCH', { gmb_place_id: gmbPlaceId.trim() });
-      setGmbSaved(gmbPlaceId.trim()); setGmbMsg('保存しました');
-    } catch (e) { setGmbMsg(`保存に失敗しました: ${(e as Error).message}`); }
-    setGmbSaving(false);
   };
 
   const inputCls = 'w-full bg-white border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-sky-500 transition-colors';
@@ -601,15 +615,16 @@ export default function SettingsPage() {
 
         {/* Google Search Console */}
         <section id="gsc" className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6">
-          <h2 className="font-bold text-sm mb-1 text-gray-900">Google Search Console 連携</h2>
-          <p className="text-gray-500 text-xs mb-3">サイトの検索クリック数・表示回数・平均順位をダッシュボードで確認できます。</p>
+          <h2 className="font-bold text-sm mb-1 text-gray-900">Google 検索での見つかり方（Search Console）</h2>
+          <p className="text-gray-500 text-xs mb-3">検索に出た回数・押された回数・よく検索された言葉を、ダッシュボードで見られます。</p>
           <details className="mb-4">
-            <summary className="text-xs text-sky-600 hover:text-sky-500 cursor-pointer font-semibold select-none">設定方法を見る ›</summary>
+            <summary className="text-xs text-sky-600 hover:text-sky-500 cursor-pointer font-semibold select-none">つなぎ方を見る ›</summary>
             <ol className="mt-2 ml-4 space-y-1.5 list-decimal text-xs text-gray-600">
-              <li><a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">Google Search Console</a> を開き、サイトを追加してください</li>
-              <li>「URLプレフィックス」を選択し、公開中のサイトURLを入力</li>
-              <li>所有権を確認（HTMLファイルのアップロード or メタタグ推奨）</li>
-              <li>確認完了後、下の「Googleアカウントで連携する」をクリック</li>
+              <li><a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">Google Search Console</a> を、Google のアカウントで開く</li>
+              <li>「URL プレフィックス」に、公開中のサイトの URL を入れて「続行」を押す</li>
+              <li>「HTML タグ」を開いて、出てきたタグをコピーし、<Link href="/laruHP/seo" className="text-sky-700 underline">SEO設定</Link>の「確認コード」に貼り付けて保存する</li>
+              <li>Search Console に戻って「確認」を押す</li>
+              <li>下のボタンで、Google とつなぐ</li>
             </ol>
           </details>
           {gscMsg && (
@@ -787,8 +802,8 @@ export default function SettingsPage() {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-green-700" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
             </div>
             <div>
-              <h2 className="font-bold text-sm text-gray-900">Googleビジネスプロフィール（GMB）連携</h2>
-              <p className="text-gray-500 text-xs mt-0.5">Google Place IDを入力すると、ダッシュボードで口コミ・評価を確認できます。</p>
+              <h2 className="font-bold text-sm text-gray-900">Google のお店の口コミ</h2>
+              <p className="text-gray-500 text-xs mt-0.5">Google マップに出ているお店を選ぶと、評価と新しい口コミをここで見られます。返信の文の案も、AI が作ります。</p>
             </div>
           </div>
 
@@ -803,64 +818,43 @@ export default function SettingsPage() {
                   ★ {gmbPreview.rating?.toFixed(1)} · {gmbPreview.totalRatings?.toLocaleString()}件の口コミ
                 </div>
               </div>
-              <span className="text-[10px] text-green-700 bg-green-100 px-2 py-0.5 rounded-full font-bold">連携済み</span>
+              <span className="text-[10px] text-green-700 bg-green-100 px-2 py-0.5 rounded-full font-bold">選んであります</span>
             </div>
           )}
 
           <div className="space-y-3">
             <div>
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Google Place ID</label>
-              <input
-                type="text"
-                value={gmbPlaceId}
-                onChange={e => setGmbPlaceId(e.target.value)}
-                placeholder="例: ChIJN1t_tDeuEmsRUsoyG83frY4"
-                className={inputCls}
-              />
-              <p className="text-[10px] text-gray-400 mt-1">
-                <a href="https://developers.google.com/maps/documentation/javascript/place-id" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">Place ID Finder</a>
-                でPlace IDを確認できます
-              </p>
-              <details className="mt-2">
-                <summary className="text-[10px] text-sky-600 hover:text-sky-500 cursor-pointer font-semibold select-none">Place IDの調べ方 ›</summary>
-                <ol className="mt-2 ml-3 space-y-1 list-decimal text-[10px] text-gray-500">
-                  <li>上のリンク「Place ID Finder」を開く</li>
-                  <li>検索ボックスに店舗名または住所を入力して選択</li>
-                  <li>地図上のピンをクリックすると「Place ID: ChIJ...」が表示される</li>
-                  <li>その文字列（ChIJ〜）をコピーして上のフォームに貼り付け</li>
-                </ol>
-              </details>
-            </div>
-
-            {gmbMsg && (
-              <p className={`text-xs font-semibold ${gmbMsg.startsWith('エラー') || gmbMsg.startsWith('保存に失敗') ? 'text-red-600' : 'text-green-600'}`}>
-                {gmbMsg}
-              </p>
-            )}
-
-            {gmbPreview && !gmbMsg.startsWith('エラー') && gmbPlaceId !== gmbSaved && (
-              <div className="bg-sky-50 border border-sky-100 rounded-xl px-4 py-3">
-                <div className="font-semibold text-sm text-gray-900">{gmbPreview.name}</div>
-                <div className="text-xs text-gray-500">★ {gmbPreview.rating?.toFixed(1)} · {gmbPreview.totalRatings?.toLocaleString()}件の口コミ</div>
+              <label htmlFor="gmb-q" className="text-xs font-semibold text-gray-600 mb-1.5 block">{gmbSaved ? '別のお店に変える：お店の名前と、地域' : 'お店の名前と、地域'}</label>
+              <div className="flex gap-2">
+                <input id="gmb-q" type="text" value={gmbQuery} onChange={e => setGmbQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void handleGmbSearch(); } }}
+                  placeholder="例：さくら珈琲店 世田谷区" className={inputCls} />
+                <button type="button" onClick={handleGmbSearch} disabled={gmbQuery.trim().length < 2 || gmbSearching}
+                  className="flex-shrink-0 text-sm bg-sky-700 hover:bg-sky-600 text-white font-bold px-5 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed">
+                  {gmbSearching ? 'さがしています...' : 'さがす'}
+                </button>
               </div>
-            )}
-
-            <div className="flex gap-2">
-              <button
-                onClick={handleGmbPreview}
-                disabled={!gmbPlaceId.trim() || gmbPreviewLoading}
-                className="flex-1 text-sm border border-gray-200 hover:border-sky-300 text-gray-700 py-2.5 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {gmbPreviewLoading ? '確認中...' : '確認する'}
-              </button>
-              <button
-                onClick={handleGmbSave}
-                disabled={!gmbPlaceId.trim() || gmbSaving || gmbPlaceId === gmbSaved}
-                className="flex-1 text-sm bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {gmbSaving ? '保存中...' : '保存'}
-              </button>
             </div>
+
+            {gmbMsg && <p className="text-xs font-semibold text-red-600" role="alert">{gmbMsg.replace(/^エラー: /, '')}</p>}
+            {gmbPreviewLoading && <p className="text-xs text-gray-500">読み込んでいます...</p>}
+
+            {gmbHits && (gmbHits.length ? (
+              <ul className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden">
+                {gmbHits.map(h => (
+                  <li key={h.id}>
+                    <button type="button" onClick={() => handleGmbPick(h.id)} disabled={gmbSaving} className="w-full text-left px-4 py-3 hover:bg-sky-50 disabled:opacity-50 transition-colors">
+                      <span className="block text-sm font-semibold text-gray-900">{h.name}</span>
+                      <span className="block text-xs text-gray-500 mt-0.5">{h.address}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-xs text-gray-500">見つかりませんでした。Google マップに出ている名前で、もう一度さがしてください。</p>)}
+
+            {gmbSaved && !gmbHits && (
+              <button type="button" onClick={async () => { setGmbSaving(true); try { await sendJson('/api/account/profile', 'PATCH', { gmb_place_id: '' }); setGmbSaved(''); setGmbPlaceId(''); setGmbPreview(null); setGmbReviews([]); } catch (e) { setGmbMsg((e as Error).message); } setGmbSaving(false); }}
+                disabled={gmbSaving} className="text-xs text-red-600 hover:underline disabled:opacity-50">口コミを出すのをやめる</button>
+            )}
           </div>
         </section>
 

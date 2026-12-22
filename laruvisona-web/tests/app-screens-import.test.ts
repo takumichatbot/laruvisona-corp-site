@@ -82,9 +82,9 @@ test('取り込む：1 回の保存で、ページの文と、検索に出す店
   assert.match(String(r.message), /最初の画面の文・商品・サービス・営業時間・住所・地図・電話番号/);
   const puts = a.calls.filter((c) => c.method === 'PUT');
   assert.equal(puts.length, 1);
-  const body = puts[0].body as { expected_version: string; blocks_json: { pages: Array<{ blocks: Array<{ type: string; data: Record<string, unknown> }> }> }; settings_json_patch: { businessInfo: Record<string, string> } };
+  const body = puts[0].body as { expected_version: string; blocks_json: { pages: Array<{ blocks: Array<{ type: string; data: Record<string, unknown> }> }> }; settings_json_patch: { businessInfo: Record<string, unknown> } };
   assert.equal(body.expected_version, 'v-1');
-  assert.deepEqual(body.settings_json_patch.businessInfo, { phone: '0120-000-000', priceRange: '¥¥', address: '千住1-2-3', city: '東京都足立区', postalCode: '120-0034', description: '創業 40 年の工務店です。' });
+  assert.deepEqual(body.settings_json_patch.businessInfo, { phone: '0120-000-000', priceRange: '¥¥', address: '千住1-2-3', city: '東京都足立区', postalCode: '120-0034', description: '創業 40 年の工務店です。', openingHours: ['Mo-Fr 09:00-18:00'] });
   const blocks = body.blocks_json.pages[0].blocks;
   assert.equal(blocks.find((b) => b.type === 'hero')!.data.heading, 'まちの工務店');
   assert.deepEqual((blocks.find((b) => b.type === 'services')!.data.items as Array<{ title: string }>).map((i) => i.title), ['屋根の点検']);

@@ -423,18 +423,18 @@ await check('SEO設定：ビジネス基本情報を保存（今ある値に重�
   eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
   const form = block(r.json, 'form');
   const saved = await press(form.submit, { who: P.member, values: { type: 'Restaurant', name: '', description: '駅前の自家焙煎の珈琲店です。朝 7 時から開けています。豆の量り売り・テイクアウトもできます。お子さま連れも歓迎です。', phone: '03-1234-5678', priceRange: '¥¥',
-    place: { postalCode: '150-0041', city: '東京都渋谷区', address: '神南1-2-3', latitude: '', longitude: '' }, openingHours: [{ hours: 'Mo-Fr 07:00-19:00' }], sameAs: [{ url: 'https://www.instagram.com/sakura' }] } });
+    place: { postalCode: '150-0041', city: '東京都渋谷区', address: '神南1-2-3' }, openingHours: [{ days: ['Mo', 'Tu', 'We', 'Th', 'Fr'], opens: '07:00', closes: '19:00' }], sameAs: [{ url: 'https://www.instagram.com/sakura' }] } });
   eq(saved.status, 200, `保存 ${saved.text.slice(0, 300)}`);
   const b = (await svc(`/sites?id=eq.${site.id}&select=settings_json`))[0].settings_json;
   eq(b.businessInfo.type, 'Restaurant', '業種');
   eq(b.businessInfo.city, '東京都渋谷区', '市区町村');
   eq(JSON.stringify(b.businessInfo.openingHours), JSON.stringify(['Mo-Fr 07:00-19:00']), '営業時間');
   eq(b.notifyEmail, 'shop@example.com', 'ほかの設定は、そのまま');
-  const bad = await press(form.submit, { who: P.member, values: { openingHours: [{ hours: '朝から晩まで' }] } });
+  const bad = await press(form.submit, { who: P.member, values: { openingHours: [{ days: [], opens: '09:00', closes: '18:00' }] } });
   eq(bad.status, 400, '営業時間の形');
-  assert(bad.json.fields?.['openingHours.0.hours'], '項目ごとの文');
+  assert(bad.json.fields?.['openingHours.0.days'], '項目ごとの文');
   const after = await screen('hp.seo', { site: site.id });
-  eq(block(after.json, 'steps').title, '5項目すべて設定済み', '設定の状況');
+  eq(block(after.json, 'steps').title, '5項目すべて入っています', '設定の状況');
   const off = blocksOf(after.json, 'note').find((x) => x.title === '検索結果に出す').action;
   eq(off.label, '検索に出さない', '切り替えの名前');
   eq((await press(off)).status, 200, '検索に出さない');
@@ -616,7 +616,7 @@ await check('ショップ：URL・入金先・配送先の設定・商品の追�
   const row = block(after.json, 'list', (b) => b.id === 'products').items[0];
   eq(row.meta, '¥1,500', '値段');
   eq(row.badge.text, '販売中', '札');
-  eq(row.sub, '在庫: 12件・挽き方 2種', '小さな文');
+  eq(row.sub, '在庫: 12件・挽き方 2つ', '小さな文');
   eq(row.open.params.id, pid, '商品の行き先');
   // 編集：選択肢の id は同じ名前から引き継ぐ。画像を付ける。id・登録日・販売中はそのまま
   const ef = block((await screen('hp.product', { ...S, id: pid })).json, 'form');
@@ -637,12 +637,12 @@ await check('ショップ：URL・入金先・配送先の設定・商品の追�
   const badImg = await press(ef.submit, { values: { ...base, image: 'http://img.example.com/a.jpg' } });
   assert(badImg.status === 400 && badImg.json.fields?.image, `http の画像 ${badImg.text.slice(0, 200)}`);
   // 停止 → 再開
-  const stop = row.actions.find((a) => a.label === '停止');
+  const stop = row.actions.find((a) => a.label === '販売を止める');
   eq((await press(stop, { who: P.member })).status, 200, '停止');
   eq((await products())[0].active, false, '停止の保存');
   const stopped = block((await screen('hp.shop', S)).json, 'list', (b) => b.id === 'products').items[0];
-  eq(stopped.badge.text, '停止中', '停止の札');
-  eq((await press(stopped.actions.find((a) => a.label === '販売再開'))).status, 200, '再開');
+  eq(stopped.badge.text, '止めています', '停止の札');
+  eq((await press(stopped.actions.find((a) => a.label === 'また販売する'))).status, 200, '再開');
   eq((await products())[0].active, true, '再開の保存');
   // readonly：読むだけ（追加・操作・保存が出ない。古い画面の操作は 403）
   const ro = await screen('hp.shop', S, P.readonly);
@@ -724,7 +724,7 @@ await check('ポイントカード：カード設定・発行（QR コードは�
   const S = { site: second.id };
   const r = await screen('hp.loyalty', S);
   eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
-  assert(blocksOf(r.json, 'note').some((b) => b.text.includes('カード設定')), '初めの知らせが無い');
+  assert(blocksOf(r.json, 'note').some((b) => b.text.includes('カードの内容')), '初めの知らせが無い');
   const config = block(r.json, 'form', (b) => b.id === 'config');
   eq(config.fields.find((f) => f.key === 'maxStamps').value, 10, '初めの必要スタンプ数');
   const bad = await press(config.submit, { values: { cardName: 'さくらカード', maxStamps: 99, reward: 'コーヒー 1 杯' } });
@@ -732,8 +732,9 @@ await check('ポイントカード：カード設定・発行（QR コードは�
   eq((await press(config.submit, { values: { cardName: 'さくらカード', maxStamps: 3, reward: 'コーヒー 1 杯' } })).status, 200, '設定の保存');
   const cfg = (await svc(`/sites?id=eq.${second.id}&select=settings_json`))[0].settings_json.loyalty_config;
   eq(cfg.maxStamps, 3, '保存した必要スタンプ数'); eq(cfg.cardName, 'さくらカード', '保存したカード名');
-  // 発行
-  const add = block(r.json, 'list', (b) => b.id === 'cards').add;
+  // 発行：特典を決めて保存するまでは、出さない
+  assert(!block(r.json, 'list', (b) => b.id === 'cards').add, '特典を決める前に、発行が出ている');
+  const add = block((await screen('hp.loyalty', S)).json, 'list', (b) => b.id === 'cards').add;
   eq(add.input.length, 2, '発行で聞く項目');
   const noName = await press(add, { values: { customerName: '' } });
   assert(noName.status === 400 && noName.json.fields?.customerName, `名前の断り ${noName.text.slice(0, 200)}`);
@@ -762,9 +763,9 @@ await check('ポイントカード：カード設定・発行（QR コードは�
   assert(s1.json.message.includes('1/3'), `1 つめの知らせ ${s1.json.message}`);
   await press(card.press);
   const s3 = await press(card.press);
-  assert(s3.json.message.includes('特典が付与されました') && s3.json.message.includes('コーヒー 1 杯'), `達成の知らせ ${s3.json.message}`);
+  assert(s3.json.message.includes('スタンプがたまりました') && s3.json.message.includes('コーヒー 1 杯'), `達成の知らせ ${s3.json.message}`);
   const full = block((await screen('hp.loyalty', S)).json, 'list', (b) => b.id === 'cards').items.find((x) => x.title === '山田 太郎');
-  eq(full.badge.text, '達成', '達成の札');
+  eq(full.badge.text, 'たまりました', '達成の札');
   assert(!full.press, '達成したカードに、スタンプが出ている');
   eq((await press(card.press)).status, 409, '達成したカードへのスタンプ');
   // readonly：読むだけ。ほかの会社・ほかのサイトのカードには押せない
@@ -825,14 +826,14 @@ await check('メール：登録者（有効・解除済み・さがす・解除�
   assert(hist[0].sub.includes('40件に送信・失敗 10件'), `履歴の小さな文 ${hist[0].sub}`);
   const result = await screen('hp.newsletter.campaign', { ...S, id: camp.id });
   eq(result.status, 200, '送信の結果');
-  assert(block(result.json, 'stats').items.map((x) => `${x.label}${x.value}`).join(' ') === '開封率50% クリック率10% 到達率80%', `率 ${JSON.stringify(block(result.json, 'stats').items)}`);
+  assert(block(result.json, 'stats').items.map((x) => `${x.label}${x.value}`).join(' ') === '開いた人50% リンクを押した人10% 届いた割合80%', `率 ${JSON.stringify(block(result.json, 'stats').items)}`);
   eq(actionOf(r.json, 'メールを書く').open.screen, 'hp.newsletter.compose', '書く入口');
   assert(!actionOf((await screen('hp.newsletter', S, P.member)).json, 'メールを書く'), 'member に「メールを書く」が出ている');
   // 登録者
   const subs = await screen('hp.newsletter', { ...S, view: 'subs' });
   const list = block(subs.json, 'list', (b) => b.id === 'subs');
   eq(list.items.length, 3, '有効だけ');
-  eq(list.filters[0].options.map((o) => o.label).join('/'), '有効 (3)/解除済み (1)/全て (4)', 'しぼり込みの数');
+  eq(list.filters[0].options.map((o) => o.label).join('/'), '届く人（3）/解除した人（1）/全員（4）', 'しぼり込みの数');
   eq(block((await screen('hp.newsletter', { ...S, view: 'subs', state: 'all', q: '解除' })).json, 'list', (b) => b.id === 'subs').items[0].badge.text, '解除済み', 'さがす');
   assert(!list.add, '非公開のサイトには、登録者の追加を出さない（公開の受付の口を使うため）');
   const off = list.items.find((x) => x.title === 'aki@example.com').actions[0];
@@ -842,8 +843,8 @@ await check('メール：登録者（有効・解除済み・さがす・解除�
   // 書く：セグメントの数・確かめ・送信のしるし
   const c = await screen('hp.newsletter.compose', S);
   const form = block(c.json, 'form');
-  eq(form.fields.find((f) => f.key === 'segment').options.map((o) => o.label).join('/'), '全員（2件）/新規（30日以内）（0件）/中期（30〜90日）（1件）/ベテラン（90日以上）（1件）', 'セグメントの数');
-  eq(form.submit.confirm.ok, '送信を確定する', '送る前の確かめ');
+  eq(form.fields.find((f) => f.key === 'segment').options.map((o) => o.label).join('/'), '全員（2件）/この 30 日に登録した人（0件）/登録から 30〜90 日の人（1件）/登録から 90 日より長い人（1件）', 'セグメントの数');
+  eq(form.submit.confirm.ok, '送る', '送る前の確かめ');
   assert(/[?&]rid=[0-9a-f-]{36}/.test(form.submit.path), '送信のしるしが無い');
   eq(form.fields.find((f) => f.key === 'subjectB').show_if.key, 'ab', '件名 B は、A/B のときだけ');
   assert(!block((await screen('hp.newsletter.compose', S, P.member)).json, 'form').submit, 'member に送信が出ている');
@@ -872,7 +873,7 @@ await check('メール：登録者（有効・解除済み・さがす・解除�
   await api(`/api/app/do/site.delete?site=${pub.id}`, { who: P.admin, method: 'DELETE', body: {} });
 });
 
-await check('シーケンス：作成（初めの 3 通）→ 有効 → 顧客を登録 → 保存 → 停止 → 削除。会員管理：一覧・さがす・削除は管理者だけ', async () => {
+await check('シーケンス：作成（初めの 2 通）→ 有効 → 顧客を登録 → 保存 → 停止 → 削除。会員管理：一覧・さがす・削除は管理者だけ', async () => {
   const S = { site: site.id };
   const r = await screen('hp.sequences', S);
   eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
@@ -880,12 +881,12 @@ await check('シーケンス：作成（初めの 3 通）→ 有効 → 顧客�
   eq(add.open.params.id, 'new', '作成の入口');
   const form = block((await screen('hp.sequence', { ...S, id: 'new' })).json, 'form');
   const steps = form.fields.find((f) => f.key === 'steps');
-  eq(steps.value.length, 3, '初めのメール 3 通');
-  eq(steps.value[1].delay, 24, '2 通目の間隔');
+  eq(steps.value.length, 2, '初めのメール 2 通');
+  eq(steps.value[1].delay, 72, '2 通目の間隔');
   const noName = await press(form.submit, { values: { name: '', trigger: 'manual', steps: steps.value } });
   assert(noName.status === 400 && noName.json.fields?.name, `名前の断り ${noName.text.slice(0, 200)}`);
   const badStep = await press(form.submit, { values: { name: 'x', trigger: 'manual', steps: [{ delay: 0, subject: '', body: 'b' }] } });
-  assert(badStep.status === 400 && /メール1の件名/.test(badStep.json.fields?.steps ?? ''), `件名の断り ${badStep.text.slice(0, 200)}`);
+  assert(badStep.status === 400 && /1 通目の件名/.test(badStep.json.fields?.steps ?? ''), `件名の断り ${badStep.text.slice(0, 200)}`);
   // 1 通目に時間が入っていても、即時にする
   const made = await press(form.submit, { who: P.member, values: { name: '問い合わせフォロー', trigger: 'manual', steps: [{ delay: 5, subject: 'ありがとうございます', body: '{{name}}様' }, { delay: 48, subject: 'その後いかがですか', body: '本文' }] } });
   eq(made.status, 200, `作成 ${made.text.slice(0, 200)}`);
@@ -894,23 +895,23 @@ await check('シーケンス：作成（初めの 3 通）→ 有効 → 顧客�
   eq(row.steps[0].delay, 0, '1 通目は即時'); eq(row.steps[1].delay, 48, '2 通目'); eq(row.active, false, '作ったときは停止中');
   // 有効にする → 顧客を登録
   const d = await screen('hp.sequence', { ...S, id });
-  assert(blocksOf(d.json, 'note').some((b) => b.text === '有効にすると顧客を選べます。') && !actionOf(d.json, 'この配信へ顧客を登録'), '停止中の画面');
-  eq((await press(actionOf(d.json, '有効にする'))).status, 200, '有効にする');
+  assert(blocksOf(d.json, 'note').some((b) => b.text.startsWith('「動かす」を押すと')) && !actionOf(d.json, 'お客さまを選んで送る'), '停止中の画面');
+  eq((await press(actionOf(d.json, '動かす'))).status, 200, '有効にする');
   const on = await screen('hp.sequence', { ...S, id });
-  const enroll = actionOf(on.json, 'この配信へ顧客を登録');
+  const enroll = actionOf(on.json, 'お客さまを選んで送る');
   assert(enroll?.input?.[0]?.options?.some((o) => o.value === c1.id), '登録できる顧客に、問い合わせの人が出ない');
   eq((await press(enroll, { values: { contact: c1.id } })).status, 200, '登録');
   const twice = await press(enroll, { values: { contact: c1.id } });
-  assert(twice.status === 400 && twice.json.fields?.contact === 'この顧客は登録済みです', `2 度目の登録 ${twice.text.slice(0, 200)}`);
+  assert(twice.status === 400 && twice.json.fields?.contact === 'この方には、もう送り始めています。', `2 度目の登録 ${twice.text.slice(0, 200)}`);
   eq((await press(enroll, { values: { contact: otherContact.id } })).status, 400, 'ほかの会社の問い合わせの人');
   const listed = block((await screen('hp.sequences', S)).json, 'list', (b) => b.id === 'sequences').items[0];
-  assert(listed.badge.text === '有効' && listed.sub.includes('手動で登録') && listed.sub.includes('即時 → 48時間後') && listed.sub.includes('登録中 1人'), `一覧の行 ${JSON.stringify(listed)}`);
+  assert(listed.badge.text === '動いています' && listed.sub.includes('自分で選んだ人に送る') && listed.sub.includes('すぐ → 2日後') && listed.sub.includes('送っている途中 1人'), `一覧の行 ${JSON.stringify(listed)}`);
   // 保存・停止・削除
   const ef = block(on.json, 'form');
   eq((await press(ef.submit, { values: { name: '問い合わせフォロー（改）', trigger: 'contact_form', steps: [{ delay: 0, subject: '件名', body: '本文' }] } })).status, 200, '保存');
   eq((await svc(`/hp_sequences?id=eq.${id}&select=name,trigger`))[0].trigger, 'contact_form', '保存した開始トリガー');
-  eq((await press(actionOf(on.json, '停止する'), { who: P.readonly })).status, 403, 'readonly の停止');
-  eq((await press(actionOf(on.json, '停止する'))).status, 200, '停止');
+  eq((await press(actionOf(on.json, '止める'), { who: P.readonly })).status, 403, 'readonly の停止');
+  eq((await press(actionOf(on.json, '止める'))).status, 200, '停止');
   assert(!block((await screen('hp.sequence', { ...S, id }, P.readonly)).json, 'form').submit, 'readonly に保存が出ている');
   eq((await screen('hp.sequence', { ...S, id }, P.other)).status, 404, 'ほかの会社');
   eq((await press(actionOf(on.json, '削除'))).status, 200, '削除');
@@ -942,7 +943,8 @@ await check('ポップアップ：作成（入力の確かめ）→ 編集 → �
   const add = block(r.json, 'list').add;
   eq(add.open.params.id, 'new', '作成の入口');
   const form = block((await screen('hp.popup', { ...S, id: 'new' })).json, 'form');
-  eq(form.fields.find((f) => f.key === 'title').value, '今なら無料相談実施中！', '初めのタイトル');
+  eq(form.fields.find((f) => f.key === 'title').value, '', '見本の文を入れておかない');
+  eq(form.fields.find((f) => f.key === 'buttonUrl__to').type, 'select', '行き先は選ぶ');
   eq(form.fields.find((f) => f.key === 'timerValue').show_if.in[0], 'timer', '秒は、タイマーのときだけ');
   const base = { title: '年末のご相談会', body: '12/28 まで受付中です。', buttonText: '予約する', buttonUrl: '#contact', trigger: 'scroll', scrollValue: 60, timerValue: 10, maxShows: 3, hideForDays: 7, bgColor: '#0c1a3a', textColor: '#ffffff' };
   const fieldOf = async (v) => Object.keys((await press(form.submit, { values: { ...base, ...v } })).json?.fields ?? {})[0];
@@ -967,12 +969,12 @@ await check('ポップアップ：作成（入力の確かめ）→ 編集 → �
   assert(edited.id === p.id && edited.createdAt === p.createdAt && edited.trigger === 'exit' && edited.triggerValue === 0 && edited.title.endsWith('（延長）'), `編集した中身 ${JSON.stringify(edited)}`);
   // 無効化 → 有効化 → 削除
   const row = block((await screen('hp.popups', S)).json, 'list').items[0];
-  eq(row.badge.text, '有効', '札');
-  eq(row.sub, '離脱意図（マウスが画面外）', '小さな文');
+  eq(row.badge.text, '出しています', '札');
+  eq(row.sub, 'ページを離れようとしたら出す（パソコンだけ）', '小さな文');
   eq((await press(row.actions[0])).status, 200, '無効化');
   eq((await stored()).popups[0].enabled, false, '無効の保存');
   const off = block((await screen('hp.popups', S)).json, 'list').items[0];
-  eq(off.actions[0].label, '有効化', '無効のときの操作');
+  eq(off.actions[0].label, '出す', '止めているときの操作');
   eq((await press(off.actions[0])).status, 200, '有効化');
   assert(!block((await screen('hp.popups', S, P.readonly)).json, 'list').add, 'readonly に作成が出ている');
   eq((await screen('hp.popups', S, P.other)).status, 404, 'ほかの会社');
@@ -985,7 +987,7 @@ await check('ヒートマップ（クリックの点・スクロール到達率�
   // ヒートマップ
   const empty = await screen('hp.heatmap', S);
   eq(empty.status, 200, `状態 ${empty.text.slice(0, 200)}`);
-  assert(blocksOf(empty.json, 'note').some((b) => b.title === 'データがまだありません'), '空の知らせ');
+  assert(blocksOf(empty.json, 'note').some((b) => b.title === 'まだ記録がありません'), '空の知らせ');
   const sid = () => crypto.randomUUID();
   const ev = (o) => svc('/heatmap_events', { method: 'POST', body: JSON.stringify({ site_id: site.id, path: '/', viewport_w: 400, viewport_h: 800, ...o }) });
   await ev({ event_type: 'click', x: 200, y: 400, session_id: sid() });
@@ -999,9 +1001,9 @@ await check('ヒートマップ（クリックの点・スクロール到達率�
   eq(block((await screen('hp.heatmap', { ...S, device: 'desktop' })).json, 'heat').points.length, 1, 'PC だけ');
   const scroll = await screen('hp.heatmap', { ...S, type: 'scroll' });
   const chart = block(scroll.json, 'chart');
-  eq(chart.labels.join('/'), '0%/25%/50%/75%/100%', '深さ');
+  eq(chart.labels.join('/'), '最初/25%/50%/75%/最後', '深さ');
   eq(chart.series[0].values.join('/'), '100/50/50/25/25', '到達率');
-  assert(blocksOf(scroll.json, 'note').some((b) => b.text.startsWith('まあまあ')), '読まれ方の知らせ');
+  assert(blocksOf(scroll.json, 'note').some((b) => b.text.startsWith('ページの半分まで読んだ人は 50%')), '読まれ方の知らせ');
   eq((await screen('hp.heatmap', S, P.other)).status, 404, 'ほかの会社');
 
   // カレンダー：下書きに公開日を設定（管理者）→ その日の 9 時（日本）→ 予約をやめる
@@ -1011,7 +1013,7 @@ await check('ヒートマップ（クリックの点・スクロール到達率�
   const cal = await screen('hp.calendar', S);
   eq(cal.status, 200, `カレンダー ${cal.text.slice(0, 200)}`);
   const d0 = block(cal.json, 'list', (b) => b.id === 'drafts').items.find((x) => x.id === postId);
-  assert(d0?.actions?.[0]?.label === '公開日を設定', `下書きの操作 ${JSON.stringify(d0?.actions)}`);
+  assert(d0?.actions?.[0]?.label === '公開する日を決める', `下書きの操作 ${JSON.stringify(d0?.actions)}`);
   assert(!block((await screen('hp.calendar', S, P.member)).json, 'list', (b) => b.id === 'drafts').items.find((x) => x.id === postId).actions, 'member に予約が出ている');
   const far = new Date(Date.now() + 40 * 86400_000).toISOString().slice(0, 10);
   eq((await press(d0.actions[0], { who: P.member, values: { date: far } })).status, 403, 'member の予約');
@@ -1039,7 +1041,7 @@ await check('ヒートマップ（クリックの点・スクロール到達率�
   assert(!JSON.stringify(logs.json).includes('別の会社'), 'ほかの会社の会話が出ている');
   const one = await screen('hp.chatlog', { ...S, id: conv.id });
   eq(block(one.json, 'talk').messages.map((m) => m.who).join('/'), 'them/ai/them', '会話の向き');
-  assert(actionOf(logs.json, 'AI分析（FAQ・課題抽出）') && !actionOf((await screen('hp.chatlogs', S, P.readonly)).json, 'AI分析（FAQ・課題抽出）'), 'AI分析は、書ける人だけ');
+  assert(actionOf(logs.json, 'よくある質問と困りごとを、AI でまとめる') && !actionOf((await screen('hp.chatlogs', S, P.readonly)).json, 'よくある質問と困りごとを、AI でまとめる'), 'AI分析は、書ける人だけ');
   eq((await screen('hp.chatlog', { ...S, id: conv.id }, P.other)).status, 404, 'ほかの会社');
 
   // 多言語翻訳：使えるプランには実行を出す。無料の会社には、プランへの入口
@@ -1047,7 +1049,7 @@ await check('ヒートマップ（クリックの点・スクロール到達率�
   eq(tr.status, 200, `翻訳 ${tr.text.slice(0, 200)}`);
   const locales = block(tr.json, 'list').items;
   eq(locales.map((x) => x.title).join('/'), '英語/中国語/韓国語', '言語');
-  eq(locales[0].press.label, 'AI翻訳を実行', '実行（行を押す）');
+  eq(locales[0].press.label, 'AI で訳す', '実行（行を押す）');
   assert(!block((await screen('hp.translate', S, P.readonly)).json, 'list').items[0].press, 'readonly に実行が出ている');
   const free = await screen('hp.translate', { site: otherSite.id }, P.other);
   assert(!block(free.json, 'list').items[0].press && actionsIn(free.json).some((a) => a.open?.plans === 'hp'), '無料の会社の画面');
@@ -1066,16 +1068,20 @@ await check('設定（週次レポート・Google のお店の ID・Instagram）
   await press(digest.submit, { values: { enabled: true } });
   const rows = block(r.json, 'list', (b) => b.id === 'integrations').items;
   eq(rows.map((x) => x.open.screen).join('/'), 'hp.settings.instagram/hp.settings.gmb/hp.gsc', '外部連携の行き先');
-  // Google のお店の ID
+  // Google のお店：名前でさがして選ぶ（手元では Google につながないので、さがせない知らせが出る。選んだお店の保存と、やめる所を見る）
   const gmb = await screen('hp.settings.gmb', S);
   const gf = block(gmb.json, 'form');
-  const bad = await press(gf.submit, { values: { gmb_place_id: 'ChIJ abc!' } });
-  assert(bad.status === 400 && bad.json.fields?.gmb_place_id, `ID の断り ${bad.text.slice(0, 200)}`);
-  eq((await press(gf.submit, { values: { gmb_place_id: 'ChIJtest_123-abc' } })).status, 200, 'ID を保存');
+  assert(gf.fields[0].key === 'q' && gf.fields[0].value.includes(site.name), `さがす言葉の初め ${JSON.stringify(gf.fields)}`);
+  const short = await press(gf.submit, { values: { q: 'x' } });
+  assert(short.status === 400 && short.json.fields?.q, `短い言葉の断り ${short.text.slice(0, 200)}`);
+  assert((await press(gf.submit, { values: { q: 'さくら珈琲店' } })).status >= 400, 'つながらないときの知らせ');
+  eq((await api(`/api/app/do/settings.gmb?site=${site.id}&place=ChIJ%20abc!`, { who: P.admin, method: 'PATCH', body: {} })).status, 400, '形の違う ID');
+  eq((await api(`/api/app/do/settings.gmb?site=${site.id}&place=ChIJtest_123-abc`, { who: P.admin, method: 'PATCH', body: {} })).status, 200, '選んだお店を保存');
   eq((await me()).gmb_place_id, 'ChIJtest_123-abc', '保存した ID');
   const withId = await screen('hp.settings.gmb', S);
-  eq(withId.status, 200, 'ID を入れたあとの画面（口コミが読めなくても、画面は出る）');
-  eq((await press(gf.submit, { values: { gmb_place_id: '' } })).status, 200, 'ID を消す');
+  eq(withId.status, 200, '選んだあとの画面（口コミが読めなくても、画面は出る）');
+  const stop = actionOf((await screen('hp.settings.gmb', { ...S, change: '1' })).json, '口コミを出すのをやめる');
+  eq((await press(stop)).status, 200, 'やめる');
   eq((await me()).gmb_place_id, null, '消えていない');
   // Instagram：つないでいない会社には、連携のまとまり（値は secret）
   const ig = await screen('hp.settings.instagram', S);
