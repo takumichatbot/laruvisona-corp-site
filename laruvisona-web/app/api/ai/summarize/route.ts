@@ -5,6 +5,7 @@ import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { readAiJson } from '@/lib/ai-access';
 import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
+import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
 
 export async function POST(req: Request) {
   const c = await hpContext();
@@ -22,14 +23,14 @@ export async function POST(req: Request) {
 
   const client = new Anthropic();
   const msg = await meteredAnthropic(c.ctx, client).messages.create({
-    model: 'claude-haiku-4-5-20251001',
-    max_tokens: 200,
+    model: CLAUDE_FAST,
+    max_tokens: 300,
     messages: [{
       role: 'user',
       content: `以下の問い合わせ内容を日本語で2〜3文に要約してください。重要な要望や懸念点を含めてください。\n\n${text}`,
     }],
   });
 
-  const summary = (msg.content[0] as { type: string; text: string }).text?.trim() || null;
+  const summary = claudeText(msg) || null;
   return NextResponse.json({ summary });
 }

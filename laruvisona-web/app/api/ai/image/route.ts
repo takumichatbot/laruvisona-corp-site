@@ -3,6 +3,8 @@ import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import { readAiJson } from '@/lib/ai-access';
+import { makePicture, type Aspect } from '@/lib/gemini';
+import { storeSitePhoto } from '@/lib/site-photo';
 
 export async function POST(req: Request) {
   const c = await hpContext();
@@ -18,33 +20,20 @@ export async function POST(req: Request) {
   if(!input.ok)return input.response;
   const { prompt } = input.data;
   if (typeof prompt!=='string'||!prompt.trim()||prompt.length>800) return NextResponse.json({ error: 'prompt required' }, { status: 400 });
-  const denied=await aiAccessRefusal(c.ctx,'image-generation',3);
+  const denied=await aiAccessRefusal(c.ctx,'image-generation',12);
   if(denied)return denied;
 
-  const safePrompt = `Professional business website hero image. ${prompt}. Photorealistic, high quality, wide format, no text, no watermark.`;
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        instances: [{ prompt: safePrompt }],
-        parameters: { sampleCount: 1, aspectRatio: '16:9' },
-      }),
-    }
-  );
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const msg = (err as { error?: { message?: string } }).error?.message || 'Image generation failed';
-    return NextResponse.json({ error: msg }, { status: 500 });
+  // 形：横長（サイトの上の大きな写真）が標準。節の写真には 4:3・1:1
+  const aspect: Aspect = input.data.aspect === '4:3' || input.data.aspect === '1:1' ? input.data.aspect : '16:9';
+  const made = await makePicture(`Professional business website photo. ${prompt.trim()}. Photorealistic, natural light, high quality, no text, no letters, no logo, no watermark.`, aspect, apiKey);
+  if (!made.ok) {
+    return NextResponse.json({ error: made.reason === 'refused' ? 'この内容では、写真を作れませんでした。言葉を変えて、もう一度お試しください。'
+      : made.reason === 'busy' ? 'AI が混み合っています。少し時間をおいて、もう一度お試しください。' : '写真を作れませんでした。時間をおいて、もう一度お試しください。' }, { status: made.reason === 'refused' ? 422 : 503 });
   }
-
-  const data = await res.json() as { predictions?: { bytesBase64Encoded: string; mimeType: string }[] };
-  const pred = data.predictions?.[0];
-  if (!pred) return NextResponse.json({ error: 'No image returned' }, { status: 500 });
-
-  const dataUrl = `data:${pred.mimeType};base64,${pred.bytesBase64Encoded}`;
-  return NextResponse.json({ url: dataUrl });
+  const stored = await storeSitePhoto(c.ctx, made.bytes, 'ai');
+  if ('error' in stored) {
+    console.error('[ai/image] 作った写真を置けませんでした', stored.error.slice(0, 160));
+    return NextResponse.json({ error: '作った写真を保存できませんでした。時間をおいて、もう一度お試しください。' }, { status: 503 });
+  }
+  return NextResponse.json({ url: stored.url });
 }

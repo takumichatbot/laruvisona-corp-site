@@ -299,9 +299,10 @@ app.prepare().then(() => {
     await adminCron('/api/cron/laru-companies?dry=1');
     await adminCron('/api/cron/subscription-sync', { dryRun: true });
     await adminCron(MAIL_SETUP);
-    await adminCron('/api/cron/config-check');   // どの機能が、設定の足りる形か（あるか・足りる長さかだけ。値は出さない）・写真の置き場所を使えるか
+    // どの機能が、設定の足りる形か（あるか・足りる長さかだけ。値は出さない）・写真の置き場所と AI のモデルを使えるか
+    await adminCron(`/api/cron/config-check${process.env.LARUHP_AI_DEEP_CHECK === '1' ? '?deep=1' : ''}`);
   }, 180000).unref();
-  // 写真の置き場所の見張り（6 時間ごと。使えなければ運営へメール。lib/storage-watch.ts）
+  // 写真の置き場所・AI のモデルの見張り（6 時間ごと。使えなければ運営へメール。lib/storage-watch.ts・lib/ai-watch.ts）
   setInterval(() => { if (!dev && process.env.ADMIN_SECRET) void adminCron('/api/cron/config-check'); }, 6 * 3600 * 1000).unref();
 
   // 30秒ごとに全接続へ ping。前回 pong が無ければ切断（死んだ接続を掃除）。

@@ -8,6 +8,7 @@ import { readAiJson } from '@/lib/ai-access';
 import { aiBlockSummary, safeAiEditResult } from '@/lib/ai-edit-actions';
 import type { Block } from '@/types/laruHP';
 import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
+import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
 
 function getAnthropic() {
   return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -61,13 +62,13 @@ actionsが不要な場合（質問への回答のみ）は空配列にしてく�
   try {
     const anthropic = getAnthropic();
     const result = await meteredAnthropic(c.ctx, anthropic).messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 1024,
+      model: CLAUDE_FAST,
+      max_tokens: 1500,
       system: systemPrompt,
       messages: [{ role: 'user', content: message }],
     });
 
-    const text = result.content[0].type === 'text' ? result.content[0].text : '';
+    const text = claudeText(result);
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return NextResponse.json({ reply: text, actions: [] });

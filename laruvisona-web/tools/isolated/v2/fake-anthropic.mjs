@@ -16,6 +16,7 @@ http.createServer(async (req, res) => {
   const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
   const raw = await read(req);
   if (req.url === '/__test') { if (req.method === 'POST') { plan = JSON.parse(raw || '{}'); calls = 0; } return send(200, { calls, plan }); }
+  if (req.method === 'GET' && req.url.startsWith('/v1/models/')) return send(200, { type: 'model', id: req.url.slice('/v1/models/'.length), display_name: '見本' });
   if (req.method !== 'POST' || !req.url.startsWith('/v1/messages')) return send(404, { type: 'error', error: { type: 'not_found_error', message: 'not found' } });
   calls++;
   if (plan.slow) await new Promise((r) => setTimeout(r, plan.slow));

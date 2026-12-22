@@ -6,6 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { readAiJson } from '@/lib/ai-access';
 import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 import { collectTexts, planTranslation, translateTexts, type SavedTranslation } from '@/lib/translate-site';
+import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
 
 const LOCALE_NAMES: Record<string, string> = {
   en: 'English',
@@ -54,8 +55,8 @@ export async function POST(req: Request) {
   // 1 回ずつは短く（分けて、いくつかを並べて頼む）。全体で 50 秒まで：アプリの通信は 60 秒で切れる
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 40_000, maxRetries: 1 });
   const ask = async (prompt: string) => {
-    const message = await meteredAnthropic(c.ctx, anthropic).messages.create({ model: 'claude-haiku-4-5-20251001', max_tokens: 8192, messages: [{ role: 'user', content: prompt }] });
-    return message.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
+    const message = await meteredAnthropic(c.ctx, anthropic).messages.create({ model: CLAUDE_FAST, max_tokens: 12000, messages: [{ role: 'user', content: prompt }] });
+    return claudeText(message);
   };
   let done: { map: Record<string, string>; rest: number };
   try {

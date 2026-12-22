@@ -6,6 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { safeErrorMessage, logError } from '@/lib/api-error';
 import { readAiJson } from '@/lib/ai-access';
 import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
+import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
 
 // POST /api/ai/site-audit
 // body: { siteId }
@@ -125,12 +126,12 @@ impactはhigh/medium/lowのいずれか。scoreは各カテゴリの現状スコ
   try {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
     const msg = await meteredAnthropic(c.ctx, anthropic).messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 2048,
+      model: CLAUDE_FAST,
+      max_tokens: 3000,
       messages: [{ role: 'user', content: prompt }],
     });
 
-    const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
+    const text = claudeText(msg);
     const match = text.match(/\{[\s\S]*\}/);
     if (!match) return NextResponse.json({ error: 'Parse failed' }, { status: 500 });
 

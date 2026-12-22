@@ -5,6 +5,7 @@ import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { claimBuilderUsage, readAiJson } from '@/lib/ai-access';
 import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
+import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
 
 interface LeadScore {
   conversationId: string;
@@ -90,12 +91,12 @@ estimatedValueは見込み売上金額（円）の推定。不明な場合はnul
 JSON以外は一切出力しないでください。`;
 
   const message = await meteredAnthropic(c.ctx, anthropic).messages.create({
-    model: 'claude-haiku-4-5-20251001',
-    max_tokens: 2048,
+    model: CLAUDE_FAST,
+    max_tokens: 3000,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const raw = (message.content[0] as { type: string; text: string }).text.trim();
+  const raw = claudeText(message);
   const jsonMatch = raw.match(/\[[\s\S]*\]/);
 
   let scores: LeadScore[] = [];

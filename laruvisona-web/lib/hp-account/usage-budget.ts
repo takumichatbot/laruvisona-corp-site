@@ -10,6 +10,9 @@
 import { NextResponse } from 'next/server';
 import { isAdminEmail } from '@/lib/adminAuth';
 import type { HpContext } from './context';
+import type Anthropic from '@anthropic-ai/sdk';
+import { createWithFallback } from '../ai-claude';
+import { GEMINI_IMAGE_YEN } from '../gemini';
 
 export const FREE_PLAN = 'free';
 
@@ -32,19 +35,24 @@ export const FREE_MONTHLY_UPLOADS = 100;
 /**
  * AI を呼ぶ機能の名前（1 時間あたりの回数の名前＝scope）と、使う前に足す決まった額（円）。
  * 0 は「使ったあとに実際の原価を足す」（Claude。route で meteredAnthropic を通す）。
- * 決まった額は、トークンの数が返らない・とても小さいもの（Imagen の画像 1 枚・短い判定）
+ * 決まった額は、トークンの数を数えないもの（Gemini の写真 1 枚・読み取り）と、とても小さいもの（短い判定）
  */
 export const AI_SCOPE_UPFRONT_YEN: Readonly<Record<string, number>> = {
   'site-copy': 0,
   'studio-section': 0,
   assistant: 0,
-  'image-generation': 7, // Imagen 4（1 枚 0.04 ドル）
+  'image-generation': GEMINI_IMAGE_YEN, // Gemini の写真（1 枚 0.034 ドルほど＋頼む文）
   'studio-design-intent': 1, // 短い判定（Haiku・出力 120 トークンまで）
   'studio-design-review': 1,
 };
 
-/** Claude の公開価格（ドル／100 万トークン。2026-12-16 に確かめた。知らないモデルは一番高いものとして数える） */
-const ANTHROPIC_USD_PER_MTOK: Readonly<Record<string, { in: number; out: number }>> = {
+/**
+ * Claude の公開価格（ドル／100 万トークン。2026-12-22 に確かめた：https://platform.claude.com/docs/en/about-claude/pricing）。知らないモデルは一番高いものとして数える。
+ * long：頼む文が 10 万トークンを超えたときの価格（Haiku 5.5 だけ）
+ */
+const ANTHROPIC_USD_PER_MTOK: Readonly<Record<string, { in: number; out: number; long?: { in: number; out: number } }>> = {
+  'claude-haiku-5-5': { in: 0.1, out: 0.5, long: { in: 0.5, out: 2.5 } },
+  'claude-sonnet-5-6': { in: 2, out: 10 },
   'claude-haiku-4-5': { in: 1, out: 5 },
   'claude-sonnet-4-6': { in: 3, out: 15 },
   'claude-opus-4-8': { in: 5, out: 25 },
@@ -62,8 +70,10 @@ export type AnthropicUsage = {
 /** 実際の原価（1/100 円・切り上げ）。キャッシュの書き込みは入力の 1.25 倍・読み込みは 0.1 倍 */
 export function anthropicCostSen(model: string | null | undefined, usage: AnthropicUsage | null | undefined): number {
   const key = Object.keys(ANTHROPIC_USD_PER_MTOK).find((k) => (model ?? '').startsWith(k));
-  const price = key ? ANTHROPIC_USD_PER_MTOK[key] : { in: 5, out: 25 };
   const n = (v: number | null | undefined) => (typeof v === 'number' && v > 0 ? v : 0);
+  const listed = key ? ANTHROPIC_USD_PER_MTOK[key] : { in: 5, out: 25 };
+  const asked = n(usage?.input_tokens) + n(usage?.cache_creation_input_tokens) + n(usage?.cache_read_input_tokens);
+  const price = 'long' in listed && listed.long && asked > 100_000 ? listed.long : listed;
   const inputEq = n(usage?.input_tokens) + n(usage?.cache_creation_input_tokens) * 1.25 + n(usage?.cache_read_input_tokens) * 0.1;
   const usd = (inputEq * price.in + n(usage?.output_tokens) * price.out) / 1_000_000;
   return Math.ceil(usd * JPY_PER_USD * SEN);
@@ -146,7 +156,8 @@ export function meteredAnthropic<C extends { messages: { create: CreateFn } }>(c
     get(target, prop, receiver) {
       if (prop !== 'create') return Reflect.get(target, prop, receiver);
       return async (...args: never[]) => {
-        const res = await (target.create as (...a: never[]) => Promise<unknown>).apply(target, args);
+        const create = (p: Anthropic.MessageCreateParamsNonStreaming, o?: Anthropic.RequestOptions) => (target.create as unknown as (...a: unknown[]) => Promise<Anthropic.Message>).apply(target, o === undefined ? [p] : [p, o]);
+        const res = await createWithFallback(create, args[0] as unknown as Anthropic.MessageCreateParamsNonStreaming, args[1] as unknown as Anthropic.RequestOptions | undefined);
         const r = res as { model?: string; usage?: AnthropicUsage } | null;
         const params = args[0] as unknown as { model?: string } | undefined;
         await addAiCost(ctx, anthropicCostSen(r?.model ?? params?.model, r?.usage));

@@ -1,8 +1,9 @@
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
+import { makePicture } from '@/lib/gemini';
 import { storageFrom } from '@/lib/storage';
 
-// Google Imagen 4.0 での画像生成＋Supabase Storage保存の共通ロジック。
+// Google の AI（lib/gemini.ts）での画像生成＋写真の置き場所への保存の共通ロジック（Imagen 4 は 2026-08-17 に終わったので、Gemini に替えた）。
 // 業種ライブラリの事前生成（/api/admin/generate-image-library）と、
 // ライブラリ未整備時のフォールバック生成（/api/ai/site-images）の両方から使う。
 
@@ -93,28 +94,12 @@ export async function generateImagenToStorage(
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) await sleep(attempt * 4000); // 4s, 8s のバックオフ
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 40000); // 40秒でタイムアウト
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ instances: [{ prompt }], parameters: { sampleCount: 1, aspectRatio } }),
-          signal: controller.signal,
-        },
-      );
-      // 429(レート制限)/5xx はリトライ、その他の4xxは即あきらめる
-      if (!res.ok) {
-        if (res.status === 429 || res.status >= 500) continue;
-        return null;
-      }
-      const data = await res.json() as { predictions?: { bytesBase64Encoded: string }[] };
-      const b64 = data.predictions?.[0]?.bytesBase64Encoded;
-      if (!b64) continue;
+      const made = await makePicture(prompt, aspectRatio, apiKey, { waitMs: 40_000 });
+      // 混み合っているとき（429・5xx・時間切れ）はやり直す。断られた・鍵の問題などは、あきらめる
+      if (!made.ok) { if (made.reason === 'busy') continue; return null; }
 
-      const webp = await sharp(Buffer.from(b64, 'base64'))
+      const webp = await sharp(made.bytes)
         .resize({ width: targetW, height: targetH, fit: 'cover' })
         .webp({ quality: 82 })
         .toBuffer();
@@ -124,9 +109,7 @@ export async function generateImagenToStorage(
       if (error) return null;
       return storageFrom(admin, 'site-images').getPublicUrl(storagePath).data.publicUrl;
     } catch {
-      // タイムアウト/ネットワーク: 次の試行へ
-    } finally {
-      clearTimeout(timeout);
+      // 画像の変換・保存の失敗: 次の試行へ
     }
   }
   return null;
