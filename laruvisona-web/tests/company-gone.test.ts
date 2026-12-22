@@ -92,6 +92,15 @@ test('写真の場所：会社ごと。空の会社では作らない。上げ�
   assert.doesNotMatch(route, /storageProvider/); assert.match(route, /companyImageFolder\(/);
 });
 
+test('写真：S3 に移したあとは、前の置き場所に残してある元の写真も消す。消せなければ、次の日にやり直す', async () => {
+  const now = fakeBucket(['company/c9/1.webp']), before = fakeBucket(['company/c9/1.webp', 'company/c2/1.webp']);
+  const s = fakeStripe([]);
+  const r = await cleanUpGoneCompany(memDb(tables()) as never, 'c9', { stripe: s.api as never, bucket: () => now.api as never, old: () => before.api as never });
+  assert.deepEqual([r.photos, r.left, now.left(), before.left()], [1, [], [], ['company/c2/1.webp']]);
+  const down = await cleanUpGoneCompany(memDb(tables()) as never, 'c9', { stripe: s.api as never, bucket: () => fakeBucket([]).api as never, old: () => fakeBucket([], { fail: true }).api as never });
+  assert.deepEqual(down.left, ['photos_old']);
+});
+
 test('写真の置き場所の確かめ：本当に置いて読む。1 回の失敗はやり直す。読めるが置けないときは、分けて言う', async () => {
   const mk = (o: { upFails?: number; list?: boolean }) => { let n = 0, body: Buffer | null = null; return {
     upload: async (_p: string, b: Buffer) => { if (n++ < (o.upFails ?? 0)) return { data: null, error: { message: 'Internal Server Error', status: 500 } }; body = b; return { data: { path: _p }, error: null }; },
@@ -112,11 +121,13 @@ test('写真の置き場所の見張り：使えれば静か。使えなけれ�
   const db = memDb({}) as never;
   assert.deepEqual(await watchStorage(db, env({ LARUHP_STORAGE: 'supabase' }), { bucket: () => good as never, connect: connect as never, waitMs: 1 }), { storage: 'ok', oldDb: 'ok' });
   assert.deepEqual(asked, ['https://abcdefghijklmnopqrst.supabase.co sites']);
-  assert.deepEqual(await watchStorage(db, env({ LARUHP_STORAGE: 's3' }), { bucket: () => good as never, connect: connect as never, waitMs: 1 }), { storage: 'ok', oldDb: 'not_used' });
+  // S3 に替えたあとも、前の写真の URL が残っているもののために、起こしておく。やめると決めたら off
+  assert.deepEqual(await watchStorage(db, env({ LARUHP_STORAGE: 's3' }), { bucket: () => good as never, connect: connect as never, waitMs: 1 }), { storage: 'ok', oldDb: 'ok' });
+  assert.deepEqual(await watchStorage(db, env({ LARUHP_STORAGE: 's3', LARUHP_OLD_STORAGE: 'off' }), { bucket: () => good as never, connect: connect as never, waitMs: 1 }), { storage: 'ok', oldDb: 'not_used' });
   const said: string[] = [], real = console.error; console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
   try {
     const down = { upload: async () => ({ data: null, error: { message: 'project paused', status: 540 } }), download: async () => ({ data: null, error: null }), list: async () => ({ data: null, error: { message: 'x' } }) };
-    assert.deepEqual(await watchStorage(db, env({ LARUHP_STORAGE: 's3' }), { bucket: () => down as never, waitMs: 1 }), { storage: 'error', oldDb: 'not_used' });
+    assert.deepEqual(await watchStorage(db, env({ LARUHP_STORAGE: 's3', LARUHP_OLD_STORAGE: 'off' }), { bucket: () => down as never, waitMs: 1 }), { storage: 'error', oldDb: 'not_used' });
   } finally { console.error = real; }
   assert.equal(said.length, 1); assert.match(said[0], /写真の置き場所 error upload: 540 project paused 知らせ=unavailable/);
 });

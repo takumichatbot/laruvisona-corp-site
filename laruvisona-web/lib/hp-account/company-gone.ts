@@ -13,7 +13,7 @@ import { stripe } from '@/lib/stripe';
 import { IMAGE_BUCKET, removeFolderImages } from '@/lib/account-deletion';
 import { readSubscriptionsForDeletion, scheduleBillingEnd, type StripeForDeletion } from '@/lib/account-deletion-billing';
 import { companyStripeRow, dropCompanyPlan } from '@/lib/hp-account/plan';
-import { companyImageFolder, storageFrom, type BucketApi } from '@/lib/storage';
+import { companyImageFolder, previousStorage, storageFrom, type BucketApi } from '@/lib/storage';
 
 type Db = Pick<SupabaseClient, 'from'>;
 export type GoneCleanup = {
@@ -24,7 +24,7 @@ export type GoneCleanup = {
   left: string[];
 };
 
-export async function cleanUpGoneCompany(db: Db, cid: string, deps: { stripe?: StripeForDeletion; bucket?: () => Pick<BucketApi, 'list' | 'remove'> } = {}): Promise<GoneCleanup> {
+export async function cleanUpGoneCompany(db: Db, cid: string, deps: { stripe?: StripeForDeletion; bucket?: () => Pick<BucketApi, 'list' | 'remove'>; old?: () => Pick<BucketApi, 'list' | 'remove'> | null } = {}): Promise<GoneCleanup> {
   const out: GoneCleanup = { photos: 0, contract: 'unknown', endsAt: null, left: [] };
 
   try {
@@ -35,6 +35,11 @@ export async function cleanUpGoneCompany(db: Db, cid: string, deps: { stripe?: S
     // 写真の置き場所を設定していないサーバーには、消す写真も無い
     if ((e as Error)?.message !== 'storage_not_configured') out.left.push('photos');
   }
+  // 置き場所を S3 に移す前の写真（元は残してある）も、同じように消す
+  try {
+    const old = (deps.old ?? (() => previousStorage(IMAGE_BUCKET)))();
+    if (old && !(await removeFolderImages(old, companyImageFolder(cid))).ok) out.left.push('photos_old');
+  } catch { out.left.push('photos_old'); }
 
   const plan = await companyStripeRow(db, cid);
   if (!plan.ok) out.left.push('contract');
