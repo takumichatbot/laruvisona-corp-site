@@ -370,11 +370,24 @@ def show_block(title, t):
         say('    | ' + ln)
 
 
+# 購入の知らせ（App Store Server Notifications）の宛先：アプリの項目の名前（宛先・版）
+NOTICE = {'production': ('subscriptionStatusUrl', 'subscriptionStatusUrlVersion'), 'sandbox': ('subscriptionStatusUrlForSandbox', 'subscriptionStatusUrlVersionForSandbox')}
+
+
 def show_app_info(app):
     """アプリの情報：名前・プライバシーポリシーの URL・種類・年齢の区分の答え（まだ答えていない項目も名前で出す）"""
     say('== アプリの情報')
     at = (call('GET', f'/v1/apps/{app}').get('data') or {}).get('attributes') or {}
     say(f"  主な言語 {at.get('primaryLocale')}・第三者の内容の権利 {at.get('contentRightsDeclaration') or '答えていない'}")
+    note = lambda x: f"{at.get(NOTICE[x][0]) or 'なし'}（{at.get(NOTICE[x][1]) or '版の指定なし'}）"
+    say(f"  購入の知らせの宛先（更新・解約・返金）：本番 {note('production')}・Sandbox {note('sandbox')}")
+    try:
+        av = call('GET', f'/v1/apps/{app}/appAvailabilityV2').get('data') or {}
+        ter = all_pages(f'/v2/appAvailabilities/{av["id"]}/territoryAvailabilities', {'limit': 200, 'include': 'territory'})[0] if av else []
+        on = sorted(((x.get('relationships') or {}).get('territory') or {}).get('data', {}).get('id') or '?' for x in ter if (x.get('attributes') or {}).get('available'))
+        say(f"  配る国：{len(on)}（{'・'.join(on[:8])}{'…' if len(on) > 8 else ''}）・新しい国にも配る {(av.get('attributes') or {}).get('availableInNewTerritories')}")
+    except ApiError as e:
+        say(f'  配る国：読めません（{e}）')
     infos, _ = all_pages(f'/v1/apps/{app}/appInfos', {'limit': 5})
     for inf in infos:
         ia = inf.get('attributes') or {}
@@ -465,6 +478,7 @@ def cmd_review_state(a):
 #    "listing": {"description": "ja/description.txt", "keywords": "ja/keywords.txt", "promotionalText": "ja/promotional.txt"},
 #    "reviewNotes": "review-notes.txt",
 #    "ageRating": {"messagingAndChat": true, "sharedLocation": false},
+#    "serverNotifications": {"production": "https://laruvisona.jp/…", "sandbox": "https://laruvisona.jp/…"},
 #    "screenshots": {"APP_IPHONE_67": "screenshots/67", "APP_IPHONE_61": "screenshots/61"}}
 #   パスは manifest のある場所から。審査用アカウントの名前・パスワードには触らない
 EDITABLE = {'PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY', 'READY_FOR_REVIEW'}
@@ -597,6 +611,26 @@ def cmd_apply(a):
                         say(f"  → 変えました（{'・'.join(change)}）")
                     except ApiError as e:
                         say(f'::error::年齢の区分を変えられません：{e}'); bad += 1
+
+    # 2c. 購入の知らせの宛先（定期購入の更新・解約・返金を、Apple がサーバーへ知らせる。V2 だけ）
+    notices = m.get('serverNotifications') or {}
+    if notices:
+        cur = (call('GET', f'/v1/apps/{app}').get('data') or {}).get('attributes') or {}
+        change = {}
+        for k, url in notices.items():
+            if k not in NOTICE or not str(url).startswith('https://laruvisona.jp/'):
+                say(f'::error::購入の知らせの宛先：{k} の書き方が違います'); bad += 1; continue
+            uk, vk = NOTICE[k]
+            same = cur.get(uk) == url and str(cur.get(vk) or '').upper() == 'V2'
+            say(f"購入の知らせの宛先 {k}：{cur.get(uk) or 'なし'}（{cur.get(vk) or '-'}） → {url}（V2）{'（変わりなし）' if same else ''}")
+            if not same:
+                change[uk], change[vk] = url, 'V2'
+        if change and not dry:
+            try:
+                call('PATCH', f'/v1/apps/{app}', body={'data': {'type': 'apps', 'id': app, 'attributes': change}})
+                say('  → 変えました')
+            except ApiError as e:
+                say(f'::error::購入の知らせの宛先を変えられません：{e}'); bad += 1
 
     # 3. 審査の方へのメモ（ほかの項目には触らない）
     if m.get('reviewNotes'):
