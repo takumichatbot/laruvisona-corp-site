@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { failText, plainWords } from '../mobile/src/plain-words.ts';
+import { LARGE, textScale } from '../mobile/src/text-size.ts';
 import { previewFrames, previewPage } from '../mobile/src/preview-html.ts';
 import { createLaruScreens, hpScope, parseScreen } from '../mobile/src/laru-screens.ts';
 import { exportToHTML } from '../lib/html-export.ts';
@@ -86,4 +87,14 @@ test('送ったあとの文：欄に出した文と同じことを、下にも�
   // 出し先の無い欄の文は、下に出す（同じ文なら 1 回だけ）
   assert.equal(failText(same, { hidden: same }, { first: null, rest: [same] }), same);
   assert.equal(failText(same, { text: same, other: '番号を入れてください。' }, { first: {}, rest: ['番号を入れてください。'] }), '入力を確かめてください。 番号を入れてください。');
+});
+
+test('文字の大きさ：iPhone の設定（本文の大きさ。標準 17px）に合わせて、0.9〜1.35 倍。読めない値は、そのまま', () => {
+  // iOS の本文の大きさ：xS 14・S 15・M 16・L 17（標準）・xL 19・xxL 21・xxxL 23・アクセシビリティ 28〜53
+  assert.deepEqual([14, 15, 16, 17, 19, 21, 23, 28, 53].map(textScale), [0.9, 0.9, 0.94, 1, 1.12, 1.24, 1.35, 1.35, 1.35]);
+  assert.deepEqual([NaN, 0, -1].map(textScale), [1, 1, 1]);
+  assert.ok(textScale(19) >= LARGE && textScale(17) < LARGE, '1 つ上の大きさから、並べ方も替える');
+  const css = fs.readFileSync(new URL('../mobile/src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\nhtml \{ -webkit-text-size-adjust: 100%; \}/);
+  assert.doesNotMatch(css, /html, body \{[^}]*text-size-adjust/, 'body に書くと、html に入れた値が届かない');
 });

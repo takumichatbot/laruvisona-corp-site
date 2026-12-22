@@ -47,6 +47,7 @@ await step('ログイン', async () => {
   await fill('#email', 'owner@example.com'); await fill('#password', 'Passw0rd-101'); await click('form.login-form button[type="submit"]');
   await H.answerAi(); await wait('[data-testid="home-summary"]', 60000);
   if (argv.dark) { await click('[data-testid="account-top"]'); await settle(); await click('[data-testid="theme-dark"]'); await click('[data-testid="nav-back"]'); }
+  log(`  文字の大きさ：${await cmd('attr', { sel: 'html', name: 'style' })}・${(await cmd('attr', { sel: 'html', name: 'data-text' })) ?? 'ふつう'}`);
   await keep('home'); return true;
 });
 for (const t of TABS.filter((x) => ['chat', 'call', 'seo'].includes(x))) {

@@ -54,6 +54,7 @@ import { deviceName, dropLogin, keepLogin, keepName, keepNow, keepWish, openLogi
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
+import { followTextSize } from './text-size';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
 import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, runningOnDevice, storeProducts } from './billing';
@@ -3769,6 +3770,7 @@ async function start() {
   const initial = new URLSearchParams(location.search).get('open');
   if (initial) pending = routeFromUrl(initial);
   await loadTheme();                       // 見た目（標準はホワイト）を、最初の画面より先に当てる
+  followTextSize();                        // 文字の大きさを、iPhone の設定に合わせる
   keepFocusedFieldVisible();               // キーボードで入力欄が隠れないように（iOS は欄の下が帯に隠れる・Android は送るのが遅い）
   App.addListener('backButton', () => {
     if (closeTopSheet()) return;             // 下から出る小さな画面（確かめ・入力）を先に閉じる
@@ -3783,6 +3785,7 @@ async function start() {
   let leftAt = 0;
   App.addListener('appStateChange', ({ isActive }) => {
     if (!isActive) { leftAt = Date.now(); if (site && dirty(site)) void keepDraft(site); return; }
+    followTextSize();                        // 設定で文字の大きさを変えて、戻ってきたとき
     const away = leftAt ? Date.now() - leftAt : 0;
     leftAt = 0;
     if (settingsOpened) { settingsOpened = false; return void refreshShown(true); }   // 通知の許可を直して戻ってきた：すぐ読み直す（画面の位置はそのまま）

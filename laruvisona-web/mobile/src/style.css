@@ -54,7 +54,9 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
-  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; font-feature-settings: "palt" 1; }
+  -webkit-tap-highlight-color: transparent; font-feature-settings: "palt" 1; }
+/* 文字の大きさは、iPhone の設定に合わせて src/text-size.ts が替える（body には書かない。書くと、html の値が届かない） */
+html { -webkit-text-size-adjust: 100%; }
 #app { position: relative; min-height: 100vh; isolation: isolate; }
 /* 上から差す光（水に光が入る）。サービスの色を少し混ぜる */
 #app::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -173,7 +175,8 @@ button.primary.danger { background: var(--danger); color: var(--danger-ink); }
 .item > .icon { color: var(--faint); flex: none; }
 .item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .item-title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 行の説明：1 行で切らずに、3 行まで（幅の狭い iPhone で、メニューの説明の終わりが読めなかった） */
+.item-meta { font-size: 12px; line-height: 1.5; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 .chip-icon { flex: none; width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
 
 .contacts .contact-row { align-items: center; padding: 12px 14px; gap: 12px; }
@@ -452,6 +455,16 @@ details.fold.fine[open] > summary { margin-bottom: 0; }
 .fields > details.fold.fine { margin-top: 0; }
 .fields > details.fold.fine > .field { margin-top: 14px; }
 .fields > details.fold.fine > summary + .field { margin-top: 6px; }
+
+/* iPhone で文字を大きくしている人（src/text-size.ts が data-text="large" を付ける）
+   ・見出しの帯と下のタブは、もとから大きい・場所が決まっているので、大きくしない（iOS の下のタブと同じ）
+   ・1 行で切っていた説明は、折り返して読めるように。ホームの 4 つの数字は 2 列に */
+.bar, .tabbar { -webkit-text-size-adjust: 100%; }
+:root[data-text="large"] :is(.item-title, .item-meta, .row .name, .contact-row .snippet, .sample-name) { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow-wrap: anywhere; }
+:root[data-text="large"] :is(.tile-sub, .stat-label, .repeat-title) { white-space: normal; }
+:root[data-text="large"] .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:root[data-text="large"] .timeline { grid-template-columns: 76px minmax(0, 1fr); }
+:root[data-text="large"] .tl-axis { padding-left: 76px; }
 
 /* 幅の狭い端末（320 の幅など）：見出し・まとめの枠・数字の枠の文字が切れないように詰める */
 @media (max-width: 350px) {
