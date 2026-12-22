@@ -4,17 +4,18 @@
     （写真を上げられない・公開中の写真が出ないことに、お客さまより先に気づくため。鍵や接続先は、メールにもログにも書かない）
   ・Supabase Storage を置き場所にしている間（S3 に移すまで）：Supabase の無料の枠は、データベースへの要求が 1 週間少ないと、置き場所ごと止まる
     （https://supabase.com/docs/guides/platform/free-project-pausing）。本番のデータベースは別の所へ移したので、ここで軽い読み取りをしておく
+    S3 に替えたあとも、前の写真の URL が残っているもの（書き出した HTML・送ったメールなど）のために続ける。やめるときは LARUHP_OLD_STORAGE=off
 */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { accountModeOrInvalid } from './hp-account/mode';
 import { tellOperator } from './ops-alert';
-import { probeStorage, storageFrom, storageProvider, type BucketApi } from './storage';
+import { probeStorage, storageFrom, type BucketApi } from './storage';
 
 export type StorageWatch = { storage: 'ok' | 'read_only' | 'error'; oldDb: 'ok' | 'error' | 'not_used' };
 
-/** 置き場所の Supabase のデータベースを、1 件だけ読む（数えるだけ。中身は読まない）。S3 のとき・今の形のときは何もしない */
+/** 前の置き場所の Supabase のデータベースを、1 件だけ読む（数えるだけ。中身は読まない）。今の形（Supabase が本番の DB）のときは何もしない */
 async function wakeSupabase(env: NodeJS.ProcessEnv, connect: (url: string, key: string) => Pick<SupabaseClient, 'from'>): Promise<StorageWatch['oldDb']> {
-  if (storageProvider(env) !== 'supabase' || accountModeOrInvalid(env) === 'supabase' || !env.NEXT_PUBLIC_SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return 'not_used';
+  if (env.LARUHP_OLD_STORAGE === 'off' || accountModeOrInvalid(env) === 'supabase' || !env.NEXT_PUBLIC_SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return 'not_used';
   try {
     const { error } = await connect(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY).from('sites').select('id', { count: 'exact', head: true });
     return error ? 'error' : 'ok';

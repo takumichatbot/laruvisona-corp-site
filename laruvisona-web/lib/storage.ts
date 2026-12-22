@@ -201,6 +201,12 @@ export function storageFrom(admin: SupabaseClient | null, bucket: BucketName, en
   return supabaseBucket(admin, bucket);
 }
 
+/** S3 に移したあとの、前の置き場所（Supabase）。元の写真は残してあるので、会社が消えたときは、こちらからも消す。無い・やめた（LARUHP_OLD_STORAGE=off）ときは null */
+export function previousStorage(bucket: BucketName, env: NodeJS.ProcessEnv = process.env): BucketApi | null {
+  if (storageProvider(env) !== 's3' || env.LARUHP_OLD_STORAGE === 'off' || !env.NEXT_PUBLIC_SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  return supabaseBucket(supabaseStorageAdmin({ ...env, LARUHP_STORAGE: 'supabase' }), bucket);
+}
+
 let storageAdmin: { key: string; client: SupabaseClient } | null = null;
 function supabaseStorageAdmin(env: NodeJS.ProcessEnv): SupabaseClient {
   if ((env.LARUHP_STORAGE || '').trim() !== 'supabase') throw new Error('storage_not_configured');
