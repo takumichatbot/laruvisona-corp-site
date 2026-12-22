@@ -263,6 +263,17 @@ button.primary.danger { background: var(--danger); color: var(--danger-ink); }
 .login-form label { margin-top: 12px; }
 .login-form .primary { margin-top: 18px; min-height: 54px; font-size: 16px; }
 .login-form .note { margin-top: 10px; }
+/* 「この iPhone に保存する」と、保存しているときの「Face ID でログイン」（2026-12-22） */
+.keep { margin-top: 14px; }
+.keep .toggle-row { min-height: 40px; }
+.keep .hint { margin-top: 2px; }
+.saved-login { display: flex; flex-direction: column; gap: 10px; }
+.saved-login[hidden], .login-form[hidden] { display: none; }
+.saved-login .primary { min-height: 54px; font-size: 16px; }
+.saved-as { margin: 0; text-align: center; font-size: 14px; color: var(--text-2); overflow-wrap: anywhere; }
+.saved-login .link { align-self: center; }
+.saved-row { display: flex; flex-direction: column; gap: 10px; }
+.saved-row h2 { margin-bottom: 0; }
 /* 同意などのチェック（LARU アカウントの新規登録・2026-12-15） */
 label.check { display: flex; align-items: center; gap: 10px; font-weight: 600; margin-top: 16px; }
 label.check input[type="checkbox"] { width: 22px; height: 22px; flex: none; margin: 0; padding: 0; box-shadow: none; accent-color: var(--accent-dot, #0284C7); }

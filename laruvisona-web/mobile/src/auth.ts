@@ -3,6 +3,7 @@ import { CONFIG } from './config';
 import { appStore, secureStore } from './store';
 import { laruAuth } from './laru-auth';
 import { LARU_SESSION_KEY, LaruAuthError } from './laru-auth-core';
+import { dropLogin } from './keep';
 
 /** LARU アカウント（larubot.tokyo）でログインするビルドか（src/config.ts の authMode） */
 export const usesLaru = () => CONFIG.authMode === 'laru';
@@ -35,6 +36,7 @@ export async function forgetSessionAfterReinstall(): Promise<boolean> {
       await secureStore.removeItem(`${SESSION_KEY}-code-verifier`).catch(() => undefined);
       await secureStore.removeItem(`${SESSION_KEY}-user`).catch(() => undefined);
       await secureStore.removeItem(LARU_SESSION_KEY).catch(() => undefined);
+      await dropLogin();   // 「この iPhone に保存する」の控え
     }
     await appStore.set(INSTALL_MARK, '1');
     return !updated;

@@ -83,6 +83,8 @@
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>「この iPhone に保存する」を選んだログインの情報を使うときに、ご本人かどうかを確かめるために使います。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>サイトに載せる写真、チャットの返信に付ける画像、商品・名刺の写真などを選ぶために使います。選んだ写真だけを読み込みます。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

@@ -117,13 +117,14 @@ test('iOS 15.0〜15.3 の穴うめ：hasOwn・写し（サイトの中身の形�
   assert.equal(/^import '([^']+)'/m.exec(main)?.[1], './polyfill');
 });
 
-test('iOS の許可の文：使い道のとおり（写真・カメラ・写真への保存）。マイク・動画の許可は求めない', () => {
+test('iOS の許可の文：使い道のとおり（写真・カメラ・写真への保存・Face ID）。マイク・動画の許可は求めない', () => {
   for (const f of ['Info.plist', 'Info-Debug.plist']) {
     const plist = fs.readFileSync(new URL(`../mobile/ios/App/App/${f}`, import.meta.url), 'utf8');
     const say = (key: string) => new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`).exec(plist)?.[1] ?? '';
     assert.match(say('NSCameraUsageDescription'), /チャットの返信.*名刺/);
     assert.match(say('NSPhotoLibraryUsageDescription'), /選んだ写真だけ/);
     assert.match(say('NSPhotoLibraryAddUsageDescription'), /写真に保存するとき/);
+    assert.match(say('NSFaceIDUsageDescription'), /「この iPhone に保存する」.*ご本人/);
     assert.equal(say('NSMicrophoneUsageDescription'), '');
   }
 });

@@ -48,12 +48,13 @@ import { canOpenSettings, pushAfterLogin, pushBeforeLogout, pushDisable, pushEna
 import { CONFIG } from './config';
 import { appStore } from './store';
 import { h, icon, logo, passwordField, todayLabel, sameDay, hm } from './ui';
+import { deviceName, dropLogin, keepLogin, keepName, keepNow, keepWish, openLogin, readKeep, sameMail } from './keep';
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
-import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, storeProducts } from './billing';
+import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, runningOnDevice, storeProducts } from './billing';
 import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
 import { isAppleTx, storeKind, type StoreTx } from './billing-native';
 
@@ -246,23 +247,51 @@ const note = (text: string, kind: 'info' | 'warn' | 'error' = 'info', testid?: s
   h('p', { class: `note ${kind}`, role: kind === 'error' ? 'alert' : 'status', text, 'data-testid': testid });
 const tag = (text: string, kind: 'live' | 'muted' | 'accent' = 'accent') => h('span', { class: `pill ${kind}`, text });
 
+/* ── 「この iPhone に保存する」（src/keep.ts）：次からは Face ID（Touch ID・パスコード）だけでログインする。2026-12-22 ── */
+/** パスワードの欄の下に置く切り替え。使えない端末（Android・パスコードの無い iPhone）では null */
+function keepSwitch(id: string): { el: HTMLElement; on: () => boolean } | null {
+  const k = usesLaru() ? keepNow() : null;
+  if (!k) return null;
+  const sw = h('button', { id, type: 'button', class: 'switch', role: 'switch', 'aria-checked': keepWish() ? 'true' : 'false', 'aria-labelledby': `${id}-label`, 'aria-describedby': `${id}-help`, 'data-testid': 'keep' },
+    h('span', { class: 'switch-knob', 'aria-hidden': 'true' }));
+  const on = () => sw.getAttribute('aria-checked') === 'true';
+  sw.addEventListener('click', () => sw.setAttribute('aria-checked', on() ? 'false' : 'true'));
+  const el = h('div', { class: 'keep' },
+    h('div', { class: 'toggle-row' }, h('span', { class: 'field-label', id: `${id}-label`, onClick: () => sw.click() }, `この ${deviceName()} に保存する`), sw),
+    h('p', { class: 'hint', id: `${id}-help`, text: `次からは、${keepName(k.kind)} だけでログインできます。${deviceName()} の中だけに保存します。` }));
+  return { el, on };
+}
+/** 確かめ終わったパスワードを、選んだとおりに置く・消す（ほかの人のログインでは、前の人の控えは消さない） */
+async function settleKeep(login: { email: string; password: string }, on: boolean | undefined): Promise<void> {
+  const k = keepNow();
+  if (!k || on === undefined) return;
+  if (on) { if (!(await keepLogin(login))) toast(`この ${deviceName()} には保存できませんでした。ログインはできています。`); }
+  else if (k.account && sameMail(k.account, login.email)) await dropLogin();
+}
+
 /* ── ログイン ── */
 function loginScreen(message = '', prefill = '') {
-  begin();
+  const t = begin();
   site = null; guest = false; currentTab = null;
   const email = h('input', { type: 'email', autocomplete: 'username', inputmode: 'email', required: true, id: 'email', 'aria-label': 'メールアドレス', placeholder: 'ご契約時のメールアドレス', value: prefill || undefined });
   const pw = passwordField({ id: 'password', autocomplete: 'current-password', required: true, 'aria-label': 'パスワード' });
   const password = pw.input;
   const error = h('p', { class: 'note error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary brand' }, 'ログイン');
+  const keepSlot = h('div', { class: 'keep-slot' });
+  let keep: ReturnType<typeof keepSwitch> = null;
   const form = h('form', { class: 'login-form',
     onSubmit: async (e: Event) => {
       e.preventDefault();
       submit.setAttribute('disabled', ''); error.hidden = true;
       if (usesLaru()) {
-        // LARU アカウント：パスワードは larubot にだけ送る（端末に残さない）。二要素の人は確認コードの画面へ
-        try { return void afterLaruStep(await laruAuth.signIn(email.value, password.value), email.value.trim()); }
-        catch (e2) { submit.removeAttribute('disabled'); error.textContent = laruErrorText(e2); error.hidden = false; return; }
+        // LARU アカウント：パスワードは larubot にだけ送る。端末に残すのは、「この iPhone に保存する」を選んだときだけ（Keychain）。二要素の人は確認コードの画面へ
+        const login = { email: email.value.trim(), password: password.value }, on = keep?.on();
+        try {
+          const step = await laruAuth.signIn(login.email, login.password);
+          await settleKeep(login, on);
+          return void afterLaruStep(step, login.email);
+        } catch (e2) { submit.removeAttribute('disabled'); error.textContent = laruErrorText(e2); error.hidden = false; return; }
       }
       const { error: err } = await supabase.auth.signInWithPassword({ email: email.value.trim(), password: password.value });
       submit.removeAttribute('disabled');
@@ -272,7 +301,46 @@ function loginScreen(message = '', prefill = '') {
   },
   h('label', { for: 'email', text: 'メールアドレス' }), email,
   h('label', { for: 'password', text: 'パスワード' }), pw.el,
-  error, submit);
+  keepSlot, error, submit);
+  // 保存しているとき：いちばん上に「Face ID でログイン」。メールアドレスとパスワードの欄は、選んだときだけ出す
+  const saved = h('section', { class: 'saved-login', 'aria-label': '保存したログイン', 'data-testid': 'saved-login', hidden: true });
+  const showForm = () => { saved.hidden = true; form.hidden = false; };
+  const drawKeep = () => {
+    const k = usesLaru() ? keepNow() : null;
+    const on = keep?.on();
+    keep = keepSwitch('keep');
+    if (keep && on !== undefined && on !== keep.on()) keep.el.querySelector<HTMLButtonElement>('.switch')?.click();   // 選んだ向きは、描き直しても残す
+    keepSlot.replaceChildren(...(keep ? [keep.el] : []));
+    if (!k?.account || (prefill && !sameMail(prefill, k.account))) return showForm();   // 別のアカウントのパスワードを決め直した直後は、その欄を出す
+    const note2 = h('p', { class: 'note error', role: 'alert', 'data-testid': 'saved-error', hidden: true });
+    const enter = h('button', { type: 'button', class: 'primary brand', 'data-testid': 'saved-open',
+      onClick: async () => {
+        if (enter.disabled) return;
+        enter.disabled = true; note2.hidden = true;
+        const say = (text: string) => { note2.textContent = text; note2.hidden = false; };
+        const got = await openLogin();
+        if (!live(t)) return;
+        if (got === 'gone') return loginScreen('保存したログインの情報は、もう残っていません。メールアドレスとパスワードでログインしてください。', k.account ?? '');
+        if (got === 'canceled') { enter.disabled = false; return; }
+        if (got === 'failed') { enter.disabled = false; return say(`${keepName(k.kind)} で確かめられませんでした。もう一度お試しになるか、メールアドレスとパスワードでログインしてください。`); }
+        try { afterLaruStep(await laruAuth.signIn(got.email, got.password), got.email); }
+        catch (e) {
+          if (!live(t)) return;
+          if (e instanceof LaruAuthError && e.code === 'invalid_credentials') {
+            await dropLogin(true);
+            return loginScreen('保存していたパスワードでは、ログインできませんでした。パスワードを変えたときは、新しいパスワードでログインしてください。', got.email);
+          }
+          enter.disabled = false; say(laruErrorText(e));
+        }
+      } }, `${keepName(k.kind)} でログイン`) as HTMLButtonElement;
+    saved.replaceChildren(enter,
+      h('p', { class: 'saved-as', 'data-testid': 'saved-as', text: k.account }), note2,
+      h('button', { type: 'button', class: 'link', 'data-testid': 'saved-other', onClick: () => { showForm(); email.focus(); } }, 'メールアドレスとパスワードでログイン'));
+    saved.hidden = false; form.hidden = true;
+  };
+  drawKeep();
+  // 端末の設定（パスコード・Face ID）が変わっていれば描き直す。書きかけの欄は、そのまま
+  if (usesLaru()) { const was = JSON.stringify(keepNow()); void readKeep().then((k) => { if (live(t) && JSON.stringify(k) !== was && !email.value && !password.value) drawKeep(); }); }
   // 昇っていく泡（飾り。動きを減らす設定では止まる）。位置は CSSOM で入れる（HTML の style 属性は使わない）
   const bubbles = h('div', { class: 'bubbles', 'aria-hidden': 'true' });
   for (const [left, size, dur, delay] of [[8, 6, 11, 0], [21, 10, 14, 2.5], [35, 5, 9, 5], [52, 8, 13, 1.2], [66, 4, 10, 6.5], [78, 9, 15, 3.4], [88, 5, 12, 8], [45, 3, 8, 4.2]]) {
@@ -289,12 +357,13 @@ function loginScreen(message = '', prefill = '') {
         h('h1', { class: 'login-logo' }, logo(76, { bob: true })),
         h('p', { class: 'login-tagline', text: '電話・チャット・HP・SEO を、ひとつに。' })),
       message ? note(message, 'warn', 'login-message') : null,
+      saved,
       form,
       h('div', { class: 'login-links' },
         // パスワードを忘れた・Google で登録した人：再設定のメールを、アプリの中から既存の API で頼む。
         // Web のページを開かない（Web のログイン画面から新規登録・料金の画面へ進めてしまうため）。ここで新しい登録や購入はさせない
         usesLaru() ? h('button', { type: 'button', class: 'link', 'data-testid': 'signup-open', onClick: () => signupScreen() }, '新規登録') : null,
-        h('button', { type: 'button', class: 'link', 'data-testid': 'reset-open', onClick: () => resetScreen(email.value) },
+        h('button', { type: 'button', class: 'link', 'data-testid': 'reset-open', onClick: () => resetScreen(email.value || keepNow()?.account || '') },
           usesLaru() ? 'パスワードを忘れた' : 'パスワードを忘れた・パスワードを設定していない'),
         h('button', { type: 'button', class: 'link muted', 'data-testid': 'guest-open', onClick: () => guestHome() }, 'ログインせずに見る'),
         h('button', { type: 'button', class: 'link muted', 'data-testid': 'login-policy', onClick: () => void openPage(appPolicy()) }, 'プライバシーポリシー'))),
@@ -395,6 +464,7 @@ function signupScreen() {
   const email = h('input', { id: 'su-email', type: 'email', autocomplete: 'username', inputmode: 'email', required: true }) as HTMLInputElement;
   const pw = passwordField({ id: 'su-password', autocomplete: 'new-password', minlength: '8', required: true });
   const password = pw.input;
+  const keep = keepSwitch('su-keep');
   const agree = h('input', { id: 'su-agree', type: 'checkbox', required: true }) as HTMLInputElement;
   const error = h('p', { class: 'note error', role: 'alert', 'data-testid': 'signup-error', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary brand' }, '確認コードを送る');
@@ -404,13 +474,18 @@ function signupScreen() {
       if (!agree.checked) { error.textContent = '利用規約とプライバシーポリシーへの同意が必要です'; error.hidden = false; return; }
       submit.setAttribute('disabled', ''); error.hidden = true;
       try {
-        afterLaruStep(await laruAuth.signUp({ email: email.value, password: password.value, name: name.value, companyName: company.value, termsVersion: CONFIG.laruTermsVersion }), email.value.trim());
+        const login = { email: email.value.trim(), password: password.value }, on = keep?.on();
+        const step = await laruAuth.signUp({ email: login.email, password: login.password, name: name.value, companyName: company.value, termsVersion: CONFIG.laruTermsVersion });
+        // 保存するのは、メールの確認が済んで、登録できてから
+        if (step.kind === 'email_code') return signupCodeScreen(step.session, login.email, () => settleKeep(login, on));
+        await settleKeep(login, on);
+        afterLaruStep(step, login.email);
       } catch (e2) { submit.removeAttribute('disabled'); error.textContent = laruErrorText(e2); error.hidden = false; }
     } },
   h('label', { for: 'su-name', text: 'お名前（任意）' }), name,
   h('label', { for: 'su-company', text: '会社名・屋号' }), company,
   h('label', { for: 'su-email', text: 'メールアドレス' }), email,
-  h('label', { for: 'su-password', text: 'パスワード（8 文字以上）' }), pw.el,
+  h('label', { for: 'su-password', text: 'パスワード（8 文字以上）' }), pw.el, keep?.el ?? null,
   // larubot の利用規約・プライバシーポリシー（同意した版を terms_version で送る。larubot 側の 8 回目の 1-2）と、このアプリのプライバシーポリシー。
   // アプリの中のブラウザで開く（閉じると、入れた文字のまま戻る）
   h('div', { class: 'note info terms-links', 'data-testid': 'signup-terms' },
@@ -425,11 +500,11 @@ function signupScreen() {
     h('button', { type: 'button', class: 'secondary', onClick: () => loginScreen() }, 'ログインに戻る'));
 }
 
-function signupCodeScreen(session: string, email: string) {
+function signupCodeScreen(session: string, email: string, done: () => Promise<void> = async () => {}) {
   begin();
   screen({ title: 'メールの確認', back: () => signupScreen() },
     h('p', { class: 'lead', text: `${email || '登録したメールアドレス'} に届いた 6 桁の確認コードを入れてください。` }),
-    codeForm({ id: 'su-code', label: '確認コード', submitLabel: '登録してはじめる', send: async (c) => afterLaruStep(await laruAuth.verifySignup(session, c)) }),
+    codeForm({ id: 'su-code', label: '確認コード', submitLabel: '登録してはじめる', send: async (c) => { const step = await laruAuth.verifySignup(session, c); await done(); afterLaruStep(step); } }),
     h('button', { type: 'button', class: 'secondary', onClick: () => signupScreen() }, 'やり直す'));
 }
 
@@ -464,8 +539,13 @@ function laruResetCodeScreen(email: string) {
       ev.preventDefault();
       submit.setAttribute('disabled', ''); error.hidden = true; mix.hidden = true;
       try {
-        await laruAuth.resetPassword(email, code.value, pw.input.value);
-        loginScreen('パスワードを変えました。新しいパスワードでログインしてください（ほかの端末のログインも終わっています）。', email);
+        const password = pw.input.value;
+        await laruAuth.resetPassword(email, code.value, password);
+        // この端末に保存している人：保存も、新しいパスワードに替える
+        const had = keepNow()?.account, kept = !!had && sameMail(had, email) && await keepLogin({ email, password });
+        loginScreen(kept
+          ? `パスワードを変えました。この ${deviceName()} に保存したパスワードも、新しいものに替えました（ほかの端末のログインは終わっています）。`
+          : 'パスワードを変えました。新しいパスワードでログインしてください（ほかの端末のログインも終わっています）。', email);
       } catch (e) { submit.removeAttribute('disabled'); error.textContent = laruErrorText(e); error.hidden = false; }
     } },
   h('label', { for: 'reset-code', text: '1. 確認コード（メールに届いた 6 桁の数字）' }), code, mix,
@@ -2994,10 +3074,21 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
       h('button', { type: 'button', class: 'link', 'data-testid': 'account-policy', onClick: () => void openPage(appPolicy()) }, 'プライバシーポリシー'),
       h('button', { type: 'button', class: 'link', onClick: () => void openPage(SERVICE_INFO.bot.terms) }, '利用規約（LARU CALL・LARUbot・LARU SEO）'),
       h('button', { type: 'button', class: 'link', onClick: () => void openPage(SERVICE_INFO.hp.terms) }, '利用規約（LARU HP）')),
+    ...savedLoginSection(),
     h('h2', { text: 'ログアウト' }),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'logout', onClick: () => void logout() }, 'この端末からログアウトする'),
     h('h2', { text: 'アカウントの削除' }),
     h('button', { type: 'button', class: 'secondary danger', 'data-testid': 'delete-start', onClick: () => void laruDeleteScreen() }, 'アカウントの削除へ進む'));
+}
+/** この端末に保存したログインの情報（保存しているときだけ） */
+function savedLoginSection(): HTMLElement[] {
+  const k = keepNow();
+  if (!k?.account) return [];
+  const box = h('div', { class: 'saved-row', 'data-testid': 'saved-row' },
+    h('h2', { text: `この ${deviceName()} に保存したログイン` }),
+    h('p', { class: 'hint', text: `${k.account}（ログアウトしたあとも、${keepName(k.kind)} だけでログインできます）` }),
+    h('button', { type: 'button', class: 'secondary', 'data-testid': 'saved-drop', onClick: async () => { await dropLogin(); box.remove(); toast('保存したログインの情報を消しました'); } }, '保存したログインの情報を消す'));
+  return [box];
 }
 /** その会社の、サービスの今の契約：[プランの名前（窓口）, これから（次の更新日・この日で終わる・上限）] */
 function contractLines(service: ServiceKey, st: Record<string, unknown> | null, services: CompanyServices | null): [string, string] {
@@ -3375,7 +3466,19 @@ async function laruDeleteScreen() {
     if (live(t)) screen({ title: 'アカウントの削除', back: () => void accountScreen() }, note(laruErrorText(e), 'error', 'delete-status'), h('button', { type: 'button', class: 'secondary', onClick: accountScreen }, '戻る'));
     return;
   }
+  // 続いているご契約：ストアの定期購入は、アカウントを削除しても止まらない（止められるのは、購入した本人のストアだけ）。先に知らせて、解約の画面へ行けるようにする。
+  // LARU HP の Web のご契約は、満了の日に自動で解約される（HP のサーバーが予約する。その日の見込みを出す）
+  const store = storeKind(), storeName = store === 'google' ? 'Google Play' : 'App Store';
+  const [running, st] = await Promise.all([runningOnDevice().catch(() => [] as string[]), api('/api/account/status').catch(() => null) as Promise<{ deletion?: DeletionInfo | null } | null>]);
   if (!live(t)) return;
+  const webNote = billingNoteBeforeDeletion(st?.deletion?.billing_continues, st?.deletion?.billing_ends_at, st?.deletion?.billing_reason);
+  const contracts = store || webNote ? [
+    h('p', { class: 'lead', text: 'ご契約について' }),
+    running.length ? note(`${storeName} で購入した次のプランは、アカウントを削除しても止まらず、毎月の請求が続きます。先に「サブスクリプションの管理」から解約してください：${running.join('、')}`, 'warn', 'delete-store')
+      : store ? note(`${storeName} で購入したプランは、アカウントを削除しても自動では解約されません。別の端末やアカウントで購入したものがあれば、先に、購入した方の端末で解約してください。`, 'info', 'delete-store') : null,
+    store ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'delete-manage', onClick: () => void openManage(t, undefined, toast, (text) => { toast(text); void laruDeleteScreen(); }) }, 'サブスクリプションの管理') : null,
+    webNote ? note(`LARU HP の Web のご契約：${webNote}`, 'warn', 'delete-billing') : null,
+  ] : [];
   const pw = passwordField({ id: 'del-password', autocomplete: 'current-password', required: true });
   const password = pw.input;
   const word = pv.confirmWord || DELETE_CONFIRM_WORD;
@@ -3392,7 +3495,8 @@ async function laruDeleteScreen() {
       try { await laruAuth.deleteAccount({ password: password.value, otp: otp.value, confirm: confirm.value }); }
       catch (e) { if (!live(t)) return; say(laruErrorText(e), 'error'); final.removeAttribute('disabled'); return; }
       await forgetAccountOnDevice(who);
-      loginScreen(`アカウントを削除しました。この端末に残っていた控え・通知の登録・ログインの情報も消しました。${pv.filesWithinDays ? `写真などのファイルは ${pv.filesWithinDays} 日以内に消えます。` : ''}`);
+      const still = running.length ? (store === 'google' ? 'Google Play の定期購入は、まだ続いています。Google Play の「定期購入」から解約してください。' : 'App Store のサブスクリプションは、まだ続いています。端末の「設定」のご自分の名前の中の「サブスクリプション」から解約してください。') : '';
+      loginScreen(`アカウントを削除しました。この端末に残っていた控え・通知の登録・ログインの情報も消しました。${pv.filesWithinDays ? `写真などのファイルは ${pv.filesWithinDays} 日以内に消えます。` : ''}${still}`);
     } }, 'アカウントを削除する');
   for (const el of [password, otp, confirm]) el.addEventListener('input', () => { if (ready()) final.removeAttribute('disabled'); else final.setAttribute('disabled', ''); });
   // 消えるもの・残るもの・消える時期は larubot の文（8 回目の 1-4）をそのまま出す。会社の名前と、この端末の控えはこちらで足す
@@ -3401,7 +3505,7 @@ async function laruDeleteScreen() {
     h('ul', { 'data-testid': 'delete-scope' },
       ...pv.deletes.map((text) => h('li', { text })),
       ...pv.owned.map((c) => h('li', { text: `あなたが持ち主の会社：${c.name}（会社ごと消えます）` })),
-      h('li', { text: 'この端末に残っている控え（未保存の変更）と通知の登録' })),
+      h('li', { text: 'この端末に残っている控え（未保存の変更）・通知の登録・保存したログインの情報' })),
     ...(pv.leaves.length || pv.member.length
       ? [h('ul', { 'data-testid': 'delete-leaves' },
         ...pv.leaves.map((text) => h('li', { text })),
@@ -3411,6 +3515,7 @@ async function laruDeleteScreen() {
     h('p', { class: 'lead', text: '次のものは、会計のために残ります（削除の対象外）。' }),
     h('ul', { 'data-testid': 'delete-retained' },
       h('li', { text: 'お支払いの記録（請求・領収の記録）。決済代行会社（Stripe）と当社の会計の記録に残ります' })),
+    ...contracts,
     h('label', { for: 'del-password', text: '本人の確認：パスワード' }), pw.el,
     ...(pv.requiresOtp ? [h('label', { for: 'del-otp', text: '二段階認証の確認コード（認証アプリのコードかリカバリーコード）' }), otp] : []),
     h('label', { for: 'delete-confirm', text: `確認：「${word}」と入力` }), confirm, final, progress,
@@ -3494,6 +3599,7 @@ async function forgetAccountOnDevice(who: string) {
     }
     await appStore.remove('laruhp.app.push.token').catch(() => undefined);   // サーバー側の登録は、利用者の削除で消えている（外部キー）
   } catch { /* 消せなくても、ログインの情報は次で消す */ }
+  await dropLogin();   // この端末に保存したメールアドレスとパスワード
   await signOutThisDevice();
   account = null;
 }
@@ -3653,7 +3759,8 @@ async function start() {
   }
   await forgetSessionAfterReinstall();     // 入れ直し：Keychain に残った前のログインへ戻らない（その後で、同じ入れ方のまま古い保存先にあれば移す）
   await migrateLegacySession();
-  if (!(await currentAccount())) return loginScreen();
+  const keepReady = usesLaru() ? readKeep() : null;   // この端末に保存したログイン（入れ直しで消したあとの状態を読む）
+  if (!(await currentAccount())) { await keepReady; return loginScreen(); }
   await afterLogin();
 }
 supabase.auth.onAuthStateChange((event) => {

@@ -50,6 +50,8 @@ must(exists('ios/App/App/PrivacyInfo.xcprivacy') && /NSPrivacyAccessedAPICategor
   && /\/\* PrivacyInfo\.xcprivacy in Resources \*\/,/.test(read('ios/App/App.xcodeproj/project.pbxproj')), 'iOS の PrivacyInfo.xcprivacy が無いか、UserDefaults（CA92.1）を書いていないか、アプリの Resources に入っていない');
 // iOS：パスワードの自動入力（larubot.tokyo の webcredentials。larubot 側の 8 回目の 1-8）
 must(/<string>webcredentials:larubot\.tokyo<\/string>/.test(read('ios/App/App/App.entitlements')), 'iOS の entitlements に webcredentials:larubot.tokyo がない（パスワードの自動入力）');
+// iOS：Face ID を使うわけ（「この iPhone に保存する」。無いと、使った瞬間にアプリが落ちる。2026-12-22）
+must(/<key>NSFaceIDUsageDescription<\/key>\s*<string>[^<]{10,}<\/string>/.test(plist), 'iOS の Info.plist に NSFaceIDUsageDescription（Face ID を使うわけ）がない');
 // iOS：App Store のアイコンは 1024×1024・透明なし（PNG の色の型 2＝RGB）
 const icon = fs.readFileSync(path.join(root, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png'));
 must(icon.readUInt32BE(16) === 1024 && icon.readUInt32BE(20) === 1024 && icon[25] === 2, 'iOS のアイコンが 1024×1024 の透明なし（RGB）でない');
@@ -76,9 +78,12 @@ if (process.argv.includes('--synced')) {
     must(!/startDevDriver|\/next\?session=|session\.inSecureStore/.test(body), `dist/assets/${p} に検証専用の操作口（devdriver）が入っている`);
     must(!body.includes('laru-store-sample-2026-12-16'), `dist/assets/${p} に手元の見本のストア（store-sample）が入っている`);
   }
+  for (const p of fs.readdirSync(path.join(root, 'dist/assets'))) must(!read(`dist/assets/${p}`).includes('laru-keep-sample-2026-12-22'), `dist/assets/${p} に手元の見本の保存先（keep の見本）が入っている`);
   must(!info.devDriver, 'dist の build-info に devDriver がある（release に検証専用の操作口を入れない）');
   // アプリ内課金（plugins/laru-store）が両 OS に入っている（2026-12-16）
   if (exists('ios/App/App/capacitor.config.json')) must((JSON.parse(read('ios/App/App/capacitor.config.json')).packageClassList || []).includes('LaruStorePlugin'), 'iOS に LaruStorePlugin（アプリ内課金）が入っていない');
+  // 「この iPhone に保存する」（plugins/laru-keep。いまは iOS だけ。2026-12-22）
+  if (exists('ios/App/App/capacitor.config.json')) must((JSON.parse(read('ios/App/App/capacitor.config.json')).packageClassList || []).includes('LaruKeepPlugin'), 'iOS に LaruKeepPlugin（この iPhone に保存する）が入っていない');
   if (exists('android/app/src/main/assets/capacitor.plugins.json')) must(/jp\.laruvisona\.larustore\.LaruStorePlugin/.test(read('android/app/src/main/assets/capacitor.plugins.json')), 'Android に LaruStorePlugin（アプリ内課金）が入っていない');
   for (const p of ['android/app/src/main/assets/capacitor.config.json', 'ios/App/App/capacitor.config.json']) {
     if (!exists(p)) { problems.push(`${p} がない（release で npx cap sync していない）`); continue; }

@@ -82,6 +82,11 @@ export function renewalOf(t: StoreTx | null | undefined): Renewal | null {
   const next = t.renewsTo && t.renewsTo !== t.productId ? itemByStoreId(t.renewsTo) : null;
   return { end: t.expiresDate ? new Date(t.expiresDate).toISOString() : null, on: t.willAutoRenew ?? null, next };
 }
+/** この端末のストアのアカウントで続いている定期購入（自動更新を止めたものは入れない）の名前。アカウントの削除の前に、先に解約してもらうために使う */
+export async function runningOnDevice(): Promise<string[]> {
+  return [...await ownedOnDevice()].filter(([, t]) => renewalOf(t)?.on !== false)
+    .map(([id]) => { const d = itemByStoreId(id); return d ? `${serviceProduct(d.service)}「${d.name}」` : id; });
+}
 const doneMessage = (d: ItemDef) => d.kind === 'extra'
   ? `${d.name}を追加しました。`
   : d.kind === 'option'
