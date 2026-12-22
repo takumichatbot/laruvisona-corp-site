@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { plainWords } from '../mobile/src/plain-words.ts';
+import { previewFrames } from '../mobile/src/preview-html.ts';
+import { createLaruScreens } from '../mobile/src/laru-screens.ts';
+import { exportToHTML } from '../lib/html-export.ts';
+import { mapEmbedUrl } from '../lib/map-embed.ts';
+
+// 画面に出る文の仕上げ（mobile/src/plain-words.ts・preview-html.ts）。2026-12-22
+
+const CID = '78f93116-9871-4e09-acc1-91756164dbba';
+const RAW = 'ON にできません: not_subscribed・voice_number・sip_live_ready・knowledge_qa';   // 2026-12-22 に本番の larubot が返した文
+
+test('断りの文の機械の名前は、何をすればよいか分かる言葉にする', () => {
+  assert.equal(plainWords(RAW), 'まだオンにできません。先に要るもの：LARU CALL のご契約・受付の電話番号（運営が用意します）・電話をつなぐ準備（運営が行います）・Q&A の登録（3 件以上）');
+  assert.equal(plainWords('ON にできません: reception_settings'), 'まだオンにできません。先に要るもの：受付設定（会社名など）');
+  assert.equal(plainWords('ON にできません: voice_number・nazo_no_junbi'), 'まだオンにできません。先に要るもの：受付の電話番号（運営が用意します）・ほかの準備');
+  // ふつうの文は、そのまま
+  for (const t of ['形式: jpg・png', '入力を確かめてください。', 'URL: https://example.com', '見本: abc', 'この曜日は選べません: 月・火', '']) assert.equal(plainWords(t), t);
+});
+
+test('画面の保存が断られたとき：文と項目の両方を直す', async () => {
+  const api = createLaruScreens(async () => ({ status: 400, data: { error: 'invalid_request', error_description: RAW, fields: { on: RAW } }, retryAfter: null }) as never);
+  const r = await api.run(CID, { method: 'PUT', path: `/api/v1/companies/${CID}/app/call/settings/service` }, { values: { on: true } });
+  assert.equal(r.ok, false);
+  const f = r as { message: string; fields?: Record<string, string> };
+  assert.doesNotMatch(f.message + f.fields!.on, /[a-z]+_[a-z]+/);
+  assert.match(f.fields!.on, /ご契約/);
+});
+
+test('プレビュー：地図と動画は、空の箱でなく、何が出る所かを書く（文字は逃がす）', () => {
+  const page = (blocks: unknown[]) => exportToHTML([{ id: 'p1', name: 'トップ', path: '/', blocks }] as never, {} as never, {} as never, '見本');
+  const html = previewFrames(page([
+    { id: 'm', type: 'map', data: { heading: '地図', embedUrl: mapEmbedUrl('足立区千住 1-2 <b>'), height: 300 } },
+    { id: 'v', type: 'video', data: { heading: '動画', url: 'https://youtu.be/abcdefghijk' } },
+    { id: 'w', type: 'video', data: { heading: '工場の中', url: 'https://example.com/a.mp4' } },
+    { id: 'g', type: 'map', data: { heading: '地図', embedUrl: 'https://www.google.com/maps/embed?pb=!1m18' } },
+  ]));
+  assert.doesNotMatch(html, /<iframe/i);
+  assert.match(html, /<div class="lhp-map" style="[^"]*height:300px[^"]*"><span>公開したページでは、ここに地図が出ます。（印の場所：足立区千住 1-2 &lt;b&gt;）<\/span><\/div>/);
+  assert.match(html, /<span>公開したページでは、ここに地図が出ます。<\/span>/);
+  assert.equal(html.match(/<span>公開したページでは、ここに動画が出ます。<\/span>/g)?.length, 2, 'YouTube と、動画のファイル');
+  assert.doesNotMatch(html, /<video/);
+  // 背景で動く動画・ほかの枠
+  assert.equal(previewFrames('<video src="a.mp4" autoplay muted loop></video>'), '<video src="a.mp4" autoplay muted loop></video>');
+  assert.match(previewFrames('<iframe src="https://example.com/x"></iframe>'), /ほかのページの中身/);
+});
+
+test('見本の記事には「AI で書き直す」を出さない・無料プランの公開は、プランの画面へ進める', () => {
+  const src = fs.readFileSync(new URL('../mobile/src/main.ts', import.meta.url), 'utf8');
+  assert.match(src, /const rewriteButton = d\.canEdit && canRewrite && !d\.sample \?/);
+  assert.match(src, /subscription_required'\) \{[\s\S]{0,700}plansScreen\('hp', null, '', \(\) => void openSite\(s\.id\)\)/);
+});

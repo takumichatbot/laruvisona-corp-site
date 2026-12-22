@@ -38,6 +38,7 @@ import { renderArticleBody } from './article-view';
 import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
 import { leaveScreens, renderMenu, renderScreen, searchableMenu, type Drafts, type ScreenHost } from './screens-view';
 import { photoPageOf, photoSourceSheet, sourcesFor, type PhotoTools } from './photo-source';
+import { previewFrames } from './preview-html';
 import type { Upload } from './screens-form';
 import { AI_NOTICE, aiAnswerKey, opensAiPage, readAnswer, writeAnswer, type AiAnswer } from './ai-consent';
 import { closeTopSheet, confirmSheet, openSheet, sheetOpen } from './sheet';
@@ -2720,7 +2721,7 @@ function showPreview(p: { id: string; name: string; pages: Page[]; meta: Meta; l
   } catch { return false; }
   closePreview();
   const frame = h('iframe', { sandbox: '', referrerpolicy: 'no-referrer', title: 'プレビュー', 'data-testid': 'preview-frame' });
-  frame.srcdoc = withAssetOrigin(html);
+  frame.srcdoc = withAssetOrigin(previewFrames(html));
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closePreview(); };
   const overlay = h('div', { class: 'preview', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'プレビュー', 'data-testid': 'preview-overlay' },
     h('div', { class: 'preview-bar' },
@@ -2752,8 +2753,12 @@ async function publish() {
     if (!isCurrentSite(s)) return;
     if (e instanceof ApiError && e.status === 401) return loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
     if (e instanceof ApiError && e.status === 403 && e.body.error === 'subscription_required') {
-      // 購入・料金への導線は出さない（初版の方針）。理由と、契約の確認先だけ
-      return flash('公開にはご契約が必要です。契約の内容は「アカウントと契約」で確認できます。');
+      flash('サイトの公開は、有料プランで使えます。作る・直す・プレビューは、このままお使いいただけます。');
+      if (!usesLaru()) return;                    // プランを売る画面が無い形（supabase のログイン）
+      if (await confirmSheet({ title: '公開は、有料プランで使えます', text: '作る・直す・プレビューは、このまま無料でお使いいただけます。プランは、このアプリの中で申し込めます。', ok: 'プランを見る', cancel: '閉じる' }) && isCurrentSite(s)) {
+        void leaveTo(() => plansScreen('hp', null, '', () => void openSite(s.id)));
+      }
+      return;
     }
     flash(e instanceof Error ? e.message : '公開できませんでした');
   } finally { if (isCurrentSite(s)) renderStatusOnly(); }
