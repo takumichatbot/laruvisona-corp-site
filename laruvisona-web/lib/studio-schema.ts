@@ -47,7 +47,7 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
   hero: {
     label: '最初の画面', purpose: '来た人が最初に見る場所。何の店かと、次にしてほしいことを置く',
     fields: [
-      { key: 'heading', label: '主なコピー', type: 'multiline', hint: '改行した位置で折り返します' },
+      { key: 'heading', label: 'いちばん大きく出すことば', type: 'multiline', hint: '改行した位置で折り返します' },
       { key: 'subheading', label: '店名・ひとこと', type: 'text' },
       { key: 'ctaText', label: 'ボタンの文字', type: 'text', placeholder: 'ご予約フォームへ' },
       { key: 'ctaLink', label: 'ボタンの行き先', type: 'text', placeholder: '#booking' },

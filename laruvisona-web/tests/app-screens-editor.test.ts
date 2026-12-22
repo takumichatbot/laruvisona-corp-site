@@ -204,7 +204,7 @@ test('AI の文章の案：見せるだけで保存しない。使うときは�
   const r = await run('edit.ai', op(env, { prompt: '親しみやすく' }));
   assert.ok(!calls.some((c) => c.method === 'PUT'), '案を出しただけでは保存しない');
   const kv = r.screen!.blocks.find((b) => b.type === 'kv') as Extract<Block, { type: 'kv' }>;
-  assert.deepEqual([kv.title, kv.rows[0].value, kv.rows[1].value], ['主なコピー', 'ようこそ、さくら珈琲店へ', 'ようこそ']);
+  assert.deepEqual([kv.title, kv.rows[0].value, kv.rows[1].value], ['いちばん大きく出すことば', 'ようこそ、さくら珈琲店へ', 'ようこそ']);
   const adopt = (r.screen!.blocks.find((b) => b.type === 'buttons') as Extract<Block, { type: 'buttons' }>).items[0];
   const { env: e2, calls: c2 } = envOf('admin', v1Site, { page: 'page-main', block: 'b-hero' });
   await run('edit.ai.adopt', op(e2, {}, adopt.body as Record<string, unknown>));

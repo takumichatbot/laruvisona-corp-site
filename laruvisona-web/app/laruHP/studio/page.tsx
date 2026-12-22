@@ -33,7 +33,9 @@ import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { readProfile } from '@/lib/hp-account/web-data';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { cleanIncomingText } from '@/lib/safe-markup';
-import { checkPublishReadiness, blockingItems, type ReadyItem } from '@/lib/publish-readiness';
+import { checkPublishReadiness, blockingItems, placeholderPlaces, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
+import { clearExamples } from '@/lib/draft-fill';
+import DraftFill from '@/components/studio/DraftFill';
 import { resolveTarget, targetPath, type FixTarget } from '@/lib/readiness-targets';
 import { guideFor } from '@/lib/field-guides';
 import { publishCompletion } from '@/lib/publish-result';
@@ -681,6 +683,9 @@ function StudioInner() {
   /** 保存されている「検索に出さない」設定（SEO設定画面で変える）。未保存のサイトは null */
   const [savedNoIndex, setSavedNoIndex] = useState<boolean | null>(null);
   const [businessInfo, setBusinessInfo] = useState<unknown>(null);
+  /** この画面で足した、検索に出す店の情報（次の保存でいっしょに送る） */
+  const infoPatch = useRef<Record<string, unknown> | null>(null);
+  const [filling, setFilling] = useState(false);
   const [assistTool, setAssistTool] = useState<'words' | 'reference' | 'director' | undefined>(undefined);
   const serverHadContent = useRef(false);
   /** 控えを戻す処理を1回だけにする */
@@ -1008,9 +1013,11 @@ function StudioInner() {
       blocks_json: { v: 2, pages: s.pages },
       seo_json: s.pages[0]?.seo || EMPTY_SEO,
       /* 会社の情報は保存だけ（公開HTMLの書き出し toExportSettings には入れない）。以前のサイトは鍵ごと送らない */
-      settings_json_patch: s.settings.businessFacts !== undefined
-        ? { ...toSavedSettings(s.settings), businessFacts: normalizeBusinessFacts(s.settings.businessFacts) }
-        : toSavedSettings(s.settings),
+      settings_json_patch: {
+        ...toSavedSettings(s.settings),
+        ...(s.settings.businessFacts !== undefined ? { businessFacts: normalizeBusinessFacts(s.settings.businessFacts) } : {}),
+        ...(infoPatch.current ? { businessInfo: infoPatch.current } : {}),
+      },
       // 本人が選んだ業種が保存済みと違うときだけ送る（不明・未選択のときは送らない）
       ...(siteId && INDUSTRY_CHOICES.some(c => c.value === intake.industry) && intake.industry !== serverIndustry.current
         ? { industry: intake.industry } : {}),
@@ -1033,6 +1040,7 @@ function StudioInner() {
         }
         const saved = await res.json().catch(() => ({}));
         if (typeof saved.content_version === 'string') serverVersion.current = saved.content_version;
+        infoPatch.current = null;
       } else {
         const { settings_json_patch, ...rest } = payload;
         const res = await fetch('/api/sites', {
@@ -1051,6 +1059,7 @@ function StudioInner() {
         }
         const createdBody = await res.json();
         const created = createdBody.site;
+        infoPatch.current = null;
         if (typeof createdBody.content_version === 'string') serverVersion.current = createdBody.content_version;
         id = created?.id ?? null;
         if (!id) throw new Error('保存先を確認できませんでした。サイト一覧を確認してください');
@@ -1180,6 +1189,28 @@ function StudioInner() {
        分かっている画面なので、どこへ届くかまで出す。 */
     ownerEmail: account?.email ?? undefined,
   }), [site.name, site.pages, site.settings.notifyEmail, account?.email]);
+
+  /* ── 例文の所を、まとめて文章にする・外す（lib/draft-fill.ts。アプリと同じ） ── */
+  const examples = useMemo(() => placeholderPlaces(site.pages), [site.pages]);
+  const closeFill = useCallback(() => setFilling(false), []);
+  const applyDraft = useCallback((next: { pages: Page[]; info: Record<string, string | string[]>; changed: string[] }) => {
+    breakGroup();   // 「取り消す」1 回で、入れる前に戻れるように
+    setSite(prev => ({ ...prev, pages: next.pages }));
+    if (Object.keys(next.info).length) {
+      const merged = { ...((businessInfo && typeof businessInfo === 'object' ? businessInfo : {}) as Record<string, unknown>), ...next.info };
+      infoPatch.current = merged; setBusinessInfo(merged);
+    }
+    setFilling(false);
+    setHistoryNote(`文章を入れました（${next.changed.slice(0, 4).join('・')}${next.changed.length > 4 ? ' ほか' : ''}）。保存すると残ります。`);
+  }, [businessInfo, setSite, breakGroup]);
+  const dropExamples = useCallback(() => {
+    if (!confirm(`例文のままの所を、サイトから外します。\n外す所：${examples.join('・')}\n\n「取り消す」で戻せます。`)) return;
+    const r = clearExamples(site.pages);
+    breakGroup();
+    setSite(prev => ({ ...prev, pages: r.pages }));
+    if (!r.pages[0]?.blocks.some(b => b.id === selectedId)) setSelectedId(r.pages[0]?.blocks[0]?.id ?? null);
+    setHistoryNote(`例文の所を外しました（${[...r.removed, ...r.touched].slice(0, 4).join('・')}）。「取り消す」で戻せます。`);
+  }, [examples, site.pages, setSite, selectedId, breakGroup]);
 
   /* ── 公開の準備 → 直す欄へ ──
      指摘を押すと、その節を選び、「内容」の欄を開いて、その項目まで進める。
@@ -1372,6 +1403,10 @@ function StudioInner() {
         <button className="se-compare-toggle" type="button" disabled={uploads>0||!accountResolved} onClick={comparisonBase?openComparison:keepComparison}>{comparisonBase?'案を見比べる':'いまの案を残す'}<span aria-hidden="true">◫</span></button>
         <button className="se-wide-toggle" type="button" aria-pressed={widePreview} onClick={()=>setWidePreview(v=>!v)}>{widePreview?'編集に戻る':'大きく見る'}<span aria-hidden="true">{widePreview?'↙':'↗'}</span></button>
       </div>
+      {/* スマホ：編集の欄は下のシートの中なので、例文の案内は完成像の上にも出す */}
+      {examples.length > 0 && !filling && (
+        <div className="df-strip" data-examples-strip><span>例文のままの所が、あと {examples.length} つあります</span><button type="button" onClick={() => setFilling(true)}>AI でまとめて作る</button></div>
+      )}
       {siteId && params.get('booking') === 'schedule' && <div className="se-booking-setup" role="region" aria-label="予約ボタンの設置">
         <div><strong>サイトから、空き時間の予約へ。</strong><p>{blocks.some(b => b.type === 'booking' && b.data.mode === 'schedule') ? '本格予約の欄があります。保存して公開すると、サイトに反映されます。' : blocks.some(b => b.type === 'booking') ? '今の予約欄を、担当者・設備の空きを選ぶ予約ボタンに切り替えます。取り消しで戻せます。' : '予約ボタンの節を追加します。保存・公開するまでは公開サイトに反映されません。'}</p></div>
         <button type="button" disabled={uploads > 0 || blocks.some(b => b.type === 'booking' && b.data.mode === 'schedule')} onClick={() => {
@@ -1418,6 +1453,13 @@ function StudioInner() {
             assist: selected && jump?.blockId === selected.id && Object.hasOwn(aiFields(selected), jump.path) ? () => setCraftTab('assistant') : null,
           }}>
           <div ref={settingsPane} className="se-settings-body flex-1 overflow-y-auto p-4">
+            {panel === 'block' && !fromReady && examples.length > 0 && (
+              <div className="df-banner" data-examples>
+                <b>例文のままの所が、あと {examples.length} つあります</b>
+                <span>{examples.join('・')}</span>
+                <button type="button" data-open-fill onClick={() => setFilling(true)}>AI で文章をまとめて作る</button>
+              </div>
+            )}
             {panel === 'block' && (
               selected && def ? (
                 <>
@@ -1503,12 +1545,20 @@ function StudioInner() {
                 jumpNote={jumpNote}
                 onPublish={publish}
                 onDirector={() => { setAssistTool('director'); setPanel('design'); }}
+                onFill={() => setFilling(true)}
+                onDropExamples={dropExamples}
               />
             )}
           </div>
           </JumpContext.Provider>
         </aside>
       </div>
+      {filling && (
+        <DraftFill
+          site={{ name: site.name, industry: intake.industry, industryLabel: INDUSTRY_CHOICES.find(c => c.value === intake.industry)?.label ?? '', pages: site.pages, facts: site.settings.businessFacts,
+            look: site.settings.design ? { surface: String(site.settings.design.surface), ink: String(site.settings.design.ink) } : undefined }}
+          businessInfo={businessInfo} onApply={applyDraft} onClose={closeFill} />
+      )}
       <nav className="se-mobile-tools" aria-label="編集の操作">
         <button type="button" aria-pressed={mobileTool==='preview'} onClick={()=>setMobileTool('preview')}>完成像</button>
         <button type="button" aria-pressed={mobileTool==='blocks'} onClick={()=>setMobileTool('blocks')}>ページの中身</button>
@@ -1740,7 +1790,10 @@ function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo }: {
 }
 
 /* ── 公開の準備 ── */
-function Ready({ items, siteId, published, savedSincePublish, saveState, publishing, note, planNeeded, publicUrl, noIndex, onOpenTarget, jumpNote, onPublish, onDirector }: {
+function Ready({ items, siteId, published, savedSincePublish, saveState, publishing, note, planNeeded, publicUrl, noIndex, onOpenTarget, jumpNote, onPublish, onDirector, onFill, onDropExamples }: {
+  /** 例文の所を、AI にまとめて文章にしてもらう・使わない所をまとめて外す */
+  onFill: () => void;
+  onDropExamples: () => void;
   /** 見た目の見直し（公開前の見直し）を開く。判定は同じ一覧を使う */
   onDirector?: () => void;
   items: ReadyItem[];
@@ -1771,8 +1824,11 @@ function Ready({ items, siteId, published, savedSincePublish, saveState, publish
         {i.ok ? '✓' : '!'}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-bold text-slate-800">{i.label}</div>
+        <div className="text-[13px] font-bold text-slate-800">{readyLabel(i)}</div>
         <div className="text-[11px] text-slate-500 leading-relaxed">{i.detail}</div>
+        {i.id === 'placeholder' && !i.ok && (
+          <div className="df-fix"><button type="button" data-ready-fill onClick={onFill}>AI で文章をまとめて作る</button><button type="button" data-ready-drop onClick={onDropExamples}>使わない所を外す</button></div>
+        )}
         {!i.ok && !!i.targets?.length && (
           /* 直す場所：節 → 項目 → 問題 → 操作。押すと、その欄を開く */
           <ul className="se-fix-list" aria-label={`${i.label}：直す場所 ${i.targets.length} か所`}>

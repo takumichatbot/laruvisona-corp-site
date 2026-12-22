@@ -4,8 +4,7 @@
   作っただけでは、サイトは変わらない。書けなかった所は例文のまま残り、「使わない所を外す」でまとめて外せる
 */
 import { randomUUID } from 'node:crypto';
-import { hoursFromRows } from '@/lib/opening-hours';
-import { splitAddress } from '@/lib/migration-apply';
+import { businessInfoFill } from '@/lib/business-info-fill';
 import { normalizeBusinessFacts } from '@/lib/business-facts';
 import { INDUSTRY_CHOICES } from '@/lib/studio-schema';
 import { normalizeDesign } from '@/lib/site-design';
@@ -49,8 +48,8 @@ async function fillScreen(e: Env): Promise<Screen> {
   if (!canWrite(e.ctx)) return { screen: 'hp.fill', title: TITLE, sub: site.name, blocks: [{ type: 'note', tone: 'info', text: '文章を作れるのは、会社の管理者とメンバーです。' }] };
   const plan = fillPlan(docOf(site).pages, site.name);
   if (planIsEmpty(plan)) return nothingLeft(site);
-  return { screen: 'hp.fill', title: TITLE, sub: site.name, blocks: [
-    { type: 'note', tone: 'info', title: '例文のままの所', text: `${plan.sections.join('・')}\n下の欄にお店のことを書くと、AI がこの場所の文章にします。見て、直してから入れられます。` },
+  return { screen: 'hp.fill', title: TITLE, sub: 'お店のことを書くと、AI が例文の所を文章にします。読んで、直してから入れられます。', blocks: [
+    { type: 'note', tone: 'info', title: '例文のままの所', text: plan.sections.join('・') },
     answersForm(site, known(site), false),
   ] };
 }
@@ -136,19 +135,6 @@ function inputFrom(plan: FillPlan, values: Values): FillInput {
   });
   const contact = groupOf(values, 'contact');
   return { heading: take(values, 'catch', 60, 'catch'), texts, lists, hours, address: take(contact, 'address', 200, 'contact.address'), phone: take(contact, 'phone', 40, 'contact.phone') };
-}
-
-/** 検索に出す店の情報（SEO設定）は、空の所だけを埋める（いまのホームページから取り込むときと同じ） */
-export function businessInfoFill(info: Record<string, unknown>, facts: { phone?: string; address?: string; description?: string; hours?: Array<{ day: string; hours: string }> }): Record<string, string | string[]> {
-  const fill: Record<string, string | string[]> = {};
-  if (!sText(info, 'phone') && facts.phone) fill.phone = facts.phone;
-  if (!sText(info, 'address') && !sText(info, 'city') && facts.address) {
-    const a = splitAddress(facts.address);
-    Object.assign(fill, { address: a.address.slice(0, 160), ...(a.city ? { city: a.city.slice(0, 80) } : {}), ...(a.postalCode && !sText(info, 'postalCode') ? { postalCode: a.postalCode } : {}) });
-  }
-  if (!sText(info, 'description') && facts.description) fill.description = facts.description.slice(0, 160);
-  if (!(Array.isArray(info.openingHours) && info.openingHours.length) && facts.hours?.length) { const h = hoursFromRows(facts.hours); if (h) fill.openingHours = h; }
-  return fill;
 }
 
 const ops: Module['ops'] = {

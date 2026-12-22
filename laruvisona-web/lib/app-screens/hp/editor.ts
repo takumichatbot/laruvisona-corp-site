@@ -108,8 +108,9 @@ function toField(f: FieldDef, value: unknown, ro: boolean, photo?: PhotoPlace): 
       if (f.ofStrings) {
         return { ...base, type: 'repeat', fields: [stringItem(f, ro ? undefined : photo)], value: rows.map((x, i) => ({ id: `i${i}`, value: str(x) })), add_label: isPhotoList(f) ? '写真を足す' : '足す', max: LIST_MAX };
       }
-      const item = f.item ?? [];
-      const first = item.find((x) => x.type === 'text');
+      // 1 件の見出しは、名前の欄（アイコンの文字ではなく）。アイコンは、めったに使わないので最後に
+      const item = [...(f.item ?? [])].sort((x, y) => Number(x.key === 'icon') - Number(y.key === 'icon'));
+      const first = item.find((x) => x.type === 'text' && x.key !== 'icon');
       return {
         ...base, type: 'repeat', fields: item.map((x) => toField(x, undefined, ro, photo)),
         value: rows.map((x, i) => {
