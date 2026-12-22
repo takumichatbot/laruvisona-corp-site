@@ -2,7 +2,7 @@
 
 GitHub Actions（.github/workflows/laru-ios-testflight.yml）の `ios/asc-apply` に push すると、`apply.json` のとおりに App Store Connect をそろえます（審査への提出はしません）。`ios/asc-status` では、何が変わるかだけを見ます。
 
-- `apply.json`：何をそろえるか（ビルド・掲載の文・審査のメモ・写真）
+- `apply.json`：何をそろえるか（ビルド・掲載の文・年齢の区分の答え・審査のメモ・写真）
 - `ja/description.txt`・`ja/keywords.txt`：掲載の文（ブランドの文言は変えない）
 - `review-notes.txt`：審査の方へのメモ（英語・4000 字まで）。審査用アカウントの名前とパスワードは、ここに書かない
 - `screenshots/67`（6.9 インチ 1320×2868）・`screenshots/61`（6.3 インチ 1206×2622）：`take-screenshots.mjs` で隔離環境の見本から撮る
@@ -16,6 +16,7 @@ GitHub Actions（.github/workflows/laru-ios-testflight.yml）の `ios/asc-apply`
 - **「App のプライバシー」の答え**：`ios/App/App/PrivacyInfo.xcprivacy` に並べた 10 種類（名前・メール・電話番号・写真・メッセージ・サポート・そのほかの内容・ユーザー ID・デバイス ID・購入の履歴）と同じにする。使い道は「App の機能」だけ・本人に結びつく・追跡なし
 - **報告の窓口（1.2）**：会話・受付・記事のいちばん下と、アカウントの「お問い合わせ・報告」（HP のサーバーの `hp.support`）
 - **写真に値段を書かない（2.3.7）**：プランの画面は撮らない
+- **年齢の区分**：`apply.json` の `ageRating`。会話の画面があるので「メッセージとチャット」は「はい」（区分は 4+ のまま）。2026-11-16 から増えた「位置情報の共有」「出会い」は「いいえ」。ほかの答えは「なし」のまま
 - **規約の版**：`src/config.ts` の `laruTermsVersion`（larubot.tokyo/terms・/privacy の日付）。ビルドの前に、いまの日付と同じかを見る
 
 ## 最後に審査へ出す手順（1 回で）
@@ -24,6 +25,6 @@ GitHub Actions（.github/workflows/laru-ios-testflight.yml）の `ios/asc-apply`
 2. 写真：隔離環境で `node store/take-screenshots.mjs` → 目で確かめてコミット
 3. 審査のメモ（`review-notes.txt`）を、larubot の審査用の会社の準備に合わせて直す（いまのメモは、larubot の出荷 346〜364 が本番に入った形＝見本の会話と見本の記事を操作できる・写真の返信・メモを直す消す、で書いてある。審査の前に、本番の審査用の会社で同じに動くかを確かめる）
 4. `ios/asc-apply` に push：`apply.json` のとおりに、ビルド（latest）・掲載の文・審査のメモ・写真をそろえる（`ios/asc-status` で先に何が変わるかを見る）
-5. App Store Connect の画面（オーナーのサインインが要る）：「App のプライバシー」を上の一覧とそろえる・年齢の区分に 2026-11-16 から増えた 2 つ（位置情報の共有・出会い）を「なし」で答える → 版 1.0 のページの「アプリ内課金とサブスクリプション」で、サブスクリプション 21 件と追加の件数 2 件を選ぶ → 「審査用に追加」→「審査へ提出」
+5. App Store Connect の画面（オーナーのサインインが要る）：「App のプライバシー」を上の一覧とそろえる → 版 1.0 のページの「アプリ内課金とサブスクリプション」で、サブスクリプション 21 件と追加の件数 2 件を選ぶ → 「審査用に追加」→「審査へ提出」
 6. 承認されたら、公開のしかたは手動（MANUAL）なので、「このバージョンをリリース」を押す
 

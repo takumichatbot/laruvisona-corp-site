@@ -464,6 +464,7 @@ def cmd_review_state(a):
 #   {"locale": "ja", "build": "latest" か "202612182024",
 #    "listing": {"description": "ja/description.txt", "keywords": "ja/keywords.txt", "promotionalText": "ja/promotional.txt"},
 #    "reviewNotes": "review-notes.txt",
+#    "ageRating": {"messagingAndChat": true, "sharedLocation": false},
 #    "screenshots": {"APP_IPHONE_67": "screenshots/67", "APP_IPHONE_61": "screenshots/61"}}
 #   パスは manifest のある場所から。審査用アカウントの名前・パスワードには触らない
 EDITABLE = {'PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY', 'READY_FOR_REVIEW'}
@@ -571,6 +572,31 @@ def cmd_apply(a):
                     say(f'  → 変えました（{"・".join(change)}）')
                 except ApiError as e:
                     say(f'::error::掲載の文を変えられません：{e}'); bad += 1
+
+    # 2b. 年齢の区分の答え（manifest に書いた項目だけを、いまの答えと違うときに変える）
+    ages = m.get('ageRating') or {}
+    if ages:
+        infos, _ = all_pages(f'/v1/apps/{app}/appInfos', {'limit': 5})
+        state = lambda x: (x.get('attributes') or {}).get('state') or (x.get('attributes') or {}).get('appStoreState')
+        inf = next((x for x in infos if state(x) in EDITABLE), None)
+        if not inf:
+            say('::error::年齢の区分：変えられる「アプリの情報」がありません'); bad += 1
+        else:
+            ard = call('GET', f'/v1/appInfos/{inf["id"]}/ageRatingDeclaration').get('data') or {}
+            cur = ard.get('attributes') or {}
+            unknown = [k for k in ages if k not in cur]
+            if not ard or unknown:
+                say(f"::error::年齢の区分：App Store Connect に無い項目です（{'・'.join(unknown) or '区分がまだ無い'}）"); bad += 1
+            else:
+                change = {k: x for k, x in ages.items() if cur.get(k) != x}
+                for k, x in ages.items():
+                    say(f"年齢の区分 {k}：{cur.get(k)} → {x}{'（変わりなし）' if k not in change else ''}")
+                if change and not dry:
+                    try:
+                        call('PATCH', f'/v1/ageRatingDeclarations/{ard["id"]}', body={'data': {'type': 'ageRatingDeclarations', 'id': ard['id'], 'attributes': change}})
+                        say(f"  → 変えました（{'・'.join(change)}）")
+                    except ApiError as e:
+                        say(f'::error::年齢の区分を変えられません：{e}'); bad += 1
 
     # 3. 審査の方へのメモ（ほかの項目には触らない）
     if m.get('reviewNotes'):
