@@ -847,7 +847,7 @@ export function createLaruScreens(request: ScreenRequest) {
       return await request(method, path, json);
     } catch (e) {
       if (e instanceof LaruAuthError && e.code === 'login_required') return { ok: false, reason: 'error', message: 'もう一度ログインしてください。', relogin: true };
-      return { ok: false, reason: 'error', message: '通信できませんでした。電波の良い所で、もう一度お試しください。' };
+      return { ok: false, reason: 'error', message: '通信できませんでした。電波の良い所で、もう一度お試しください。', offline: true };
     }
   }
   const isFail = (r: HttpResult | DataFail): r is DataFail => (r as DataFail).ok === false;

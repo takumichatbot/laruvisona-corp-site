@@ -13,7 +13,7 @@
   --shadow: 0 1px 2px rgba(16, 28, 38, 0.04), 0 14px 32px rgba(16, 28, 38, 0.07);
   --glow-2: rgba(186, 230, 253, 0.38);
   --bar-bg: rgba(244, 246, 248, 0.82);
-  --tab-bg: rgba(255, 255, 255, 0.8); --tab-line: rgba(16, 28, 38, 0.08); --tab-shadow: 0 12px 30px rgba(16, 28, 38, 0.14); --tab-ink: #5F6E80; --tab-home: rgba(16, 28, 38, 0.07);
+  --tab-bg: rgba(255, 255, 255, 0.92); --tab-line: rgba(16, 28, 38, 0.08); --tab-shadow: 0 12px 30px rgba(16, 28, 38, 0.14); --tab-ink: #5F6E80; --tab-home: rgba(16, 28, 38, 0.07);
   --fade: rgba(244, 246, 248, 0.94);
   --brand: #0369A1; --brand-ink: #FFFFFF;
   --danger: #B42318; --danger-ink: #FFFFFF;
@@ -33,7 +33,7 @@
   --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 20px 40px rgba(0, 0, 0, 0.35);
   --glow-2: rgba(186, 230, 253, 0.07);
   --bar-bg: rgba(5, 11, 20, 0.78);
-  --tab-bg: rgba(18, 28, 42, 0.72); --tab-line: rgba(255, 255, 255, 0.12); --tab-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); --tab-ink: #8EA0B5; --tab-home: rgba(255, 255, 255, 0.11);
+  --tab-bg: rgba(18, 28, 42, 0.9); --tab-line: rgba(255, 255, 255, 0.12); --tab-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); --tab-ink: #8EA0B5; --tab-home: rgba(255, 255, 255, 0.11);
   --fade: rgba(5, 11, 20, 0.92);
   --brand: #38BDF8; --brand-ink: #04101C;
   --danger: #F87171; --danger-ink: #1B0606;
@@ -350,6 +350,7 @@ details.fold > summary::-webkit-details-marker { display: none; }
 details.fold > summary::after { content: ""; width: 9px; height: 9px; margin: 0 4px 4px 0; border-right: 2px solid var(--faint); border-bottom: 2px solid var(--faint); transform: rotate(45deg); transition: transform 0.15s ease; }
 details.fold[open] > summary { margin-bottom: 12px; }
 details.fold[open] > summary::after { transform: rotate(-135deg); margin-bottom: -4px; }
+.slot { display: contents; }   /* 会話の画面の、差し替えられるまとまり（中身が無ければ、すき間も作らない） */
 .talk { display: flex; flex-direction: column; gap: 6px; }
 .talk-who { margin-top: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .talk-who:first-child { margin-top: 0; }
@@ -670,10 +671,10 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .report-link { align-self: center; font-size: 13px; }
 
 /* 画面の下に、少しのあいだ出る知らせ（保存しました、など） */
-.toast { position: fixed; z-index: 45; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 96px); transform: translateX(-50%); max-width: min(520px, calc(100vw - 40px));
-  padding: 10px 18px; border-radius: 999px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 700; line-height: 1.5; text-align: center;
+.toast { position: fixed; z-index: 45; left: 20px; right: 20px; bottom: calc(env(safe-area-inset-bottom) + 96px); width: fit-content; max-width: 520px; margin-inline: auto;
+  padding: 10px 18px; border-radius: 22px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 700; line-height: 1.5; text-align: center; text-wrap: balance;
   box-shadow: 0 10px 28px rgba(4, 8, 15, 0.28); pointer-events: none; animation: toast-in 0.2s ease-out; }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
 /* 下から出る小さな画面の色（body の下に置くので、サービスの色をここで受ける）・消す系のリンク・短い選び先・札の行 */
 .sheet-backdrop { --accent: var(--brand); --accent-dot: var(--home-dot); --accent-soft: var(--home-soft); --accent-ink: var(--brand-ink); }

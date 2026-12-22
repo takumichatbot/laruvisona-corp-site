@@ -78,6 +78,12 @@ export async function pushBeforeLogout(): Promise<void> {
   await withTimeout(api('/api/app-push', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }), 3000).catch(() => undefined);
 }
 
+/** 開いているときに通知が届いた（画面の上に出るのと同時に、いまの画面を新しくするため） */
+export function onPushArrive(cb: () => void) {
+  if (!native()) return;
+  void PushNotifications.addListener('pushNotificationReceived', () => cb());
+}
+
 /** 通知を押して開いたとき：行き先（相対パス）だけを渡す。どこへ開くかは routes.ts が決める */
 export function onPushTap(cb: (url: unknown) => void) {
   if (!native()) return;

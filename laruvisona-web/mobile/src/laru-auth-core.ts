@@ -344,7 +344,7 @@ export function laruErrorText(e: unknown): string {
     case 'confirm_mismatch':
     case 'confirm_required': return `確認のため「${DELETE_CONFIRM_WORD}」と入力してください`;
     case 'invalid_request': return '入力に足りないところがあります';
-    case 'network': return '通信できませんでした。電波の良い所で、もう一度お試しください';
+    case 'network': return '通信できませんでした。電波の良い所で、もう一度お試しください。';
     case 'login_required': return 'もう一度ログインしてください';
     default: return 'うまくいきませんでした。時間をおいてもう一度お試しください';
   }

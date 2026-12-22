@@ -2,7 +2,7 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import { CONFIG } from './config';
 import { appStore, secureStore } from './store';
 import { laruAuth } from './laru-auth';
-import { LARU_SESSION_KEY } from './laru-auth-core';
+import { LARU_SESSION_KEY, LaruAuthError } from './laru-auth-core';
 
 /** LARU アカウント（larubot.tokyo）でログインするビルドか（src/config.ts の authMode） */
 export const usesLaru = () => CONFIG.authMode === 'laru';
@@ -67,16 +67,24 @@ export function currentCompanyNow(): string | null {
   return usesLaru() ? laruAuth.companyNow() : null;
 }
 
-/** API に付けるトークン。LARU は切れる 1 分前に更新する（更新は同時に 1 本だけ） */
+/**
+ * API に付けるトークン。LARU は切れる 1 分前に更新する（更新は同時に 1 本だけ）。
+ * null は「ログインが終わっている」だけ。通信できない・larubot が答えられないときは投げる（つながらないだけで、ログアウトの扱いにしない）
+ */
 export async function bearerToken(): Promise<string | null> {
-  if (usesLaru()) { try { return await laruAuth.bearer(); } catch { return null; } }
+  if (usesLaru()) {
+    try { return await laruAuth.bearer(); } catch (e) {
+      if (e instanceof LaruAuthError && e.code === 'login_required') return null;
+      throw e;
+    }
+  }
   return (await currentSession())?.access_token ?? null;
 }
 
-/** 401 のときに 1 回だけ更新する。更新したあとが、呼び始めたときと別の人なら false（前の人の要求を次の人で通さない） */
+/** 401 のときに 1 回だけ更新する。更新したあとが、呼び始めたときと別の人なら false（前の人の要求を次の人で通さない）。通信できないときは投げる */
 export async function refreshFor(accountId: string): Promise<boolean> {
   if (usesLaru()) {
-    const a = await laruAuth.current(true).catch(() => null);
+    const a = await laruAuth.current(true);
     return !!a && a.sub === accountId;
   }
   const { data, error } = await supabase.auth.refreshSession();

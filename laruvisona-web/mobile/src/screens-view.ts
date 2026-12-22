@@ -469,19 +469,19 @@ function chartBlock(b: BlockOf<'chart'>): HTMLElement {
   const y = (v: number) => T + (H - T - B) * (1 - (v - bottom) / (top - bottom));
   const band = (W - L - R) / n;
   const x = (i: number) => L + band * (i + 0.5);
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart-svg', role: 'img', 'aria-label': `${b.title ?? 'グラフ'}（${b.series.map((x) => x.label).filter(Boolean).join('・') || '値'}。くわしい数字は、下の「表で見る」にあります）` });
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart-svg', role: 'group', 'aria-label': `${b.title ?? 'グラフ'}（${b.series.map((x) => x.label).filter(Boolean).join('・') || '値'}。くわしい数字は、下の「表で見る」にあります）` });
   // 目盛りの線（うすい実線）と、たての数字
   const ticks = bottom < 0 ? [bottom, 0, top] : [0, top / 2, top];
   for (const t of ticks) {
     svg.append(s('line', { x1: L, x2: W - R, y1: y(t), y2: y(t), class: t === 0 ? 'chart-base' : 'chart-grid' }),
-      s('text', { x: L - 6, y: y(t) + 3.5, class: 'chart-tick', 'text-anchor': 'end' }, shortNumber(t)));
+      s('text', { x: L - 6, y: y(t) + 3.5, class: 'chart-tick', 'aria-hidden': 'true', 'text-anchor': 'end' }, shortNumber(t)));
   }
   // よこの名前：重ならない数だけ（はじめ・終わりと、そのあいだ）
   const every = Math.max(1, Math.ceil(n / 6));
   b.labels.forEach((label, i) => {
     if (i % every !== 0 && i !== n - 1) return;
     if (i === n - 1 && (n - 1) % every !== 0 && (n - 1) % every < every / 2) return;
-    svg.append(s('text', { x: x(i), y: H - 6, class: 'chart-tick', 'text-anchor': 'middle' }, label));
+    svg.append(s('text', { x: x(i), y: H - 6, class: 'chart-tick', 'aria-hidden': 'true', 'text-anchor': 'middle' }, label));
   });
   const k = b.series.length;
   if (b.kind === 'bar') {
@@ -507,7 +507,7 @@ function chartBlock(b: BlockOf<'chart'>): HTMLElement {
       // 終わりの点（まわりに面の色の輪）と、その値（線が 2 本までのとき。多いと重なるので、凡例と表にまかせる）
       const last = ser.values.length - 1;
       svg.append(s('circle', { cx: x(last), cy: y(ser.values[last]), r: 4, class: `chart-dot series-${si + 1}` }));
-      if (k <= 2) svg.append(s('text', { x: x(last) - 8, y: y(ser.values[last]) - 8, class: 'chart-value', 'text-anchor': 'end' }, `${shortNumber(ser.values[last])}${unit}`));
+      if (k <= 2) svg.append(s('text', { x: x(last) - 8, y: y(ser.values[last]) - 8, class: 'chart-value', 'aria-hidden': 'true', 'text-anchor': 'end' }, `${shortNumber(ser.values[last])}${unit}`));
     });
   }
   // 押した所の値：よこの位置ごとに、全部の系列の値を出す（色の線を添える。値が先・名前があと）

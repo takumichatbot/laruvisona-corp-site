@@ -22,7 +22,8 @@ export type LaruRequest = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: stri
  */
 /** conflict：ほかの人の操作と重なった（409。返信：別の担当者が対応中）。画面は文を出して、読み直す */
 /** fields：入力がだめだった項目ごとの文（400 の fields。記事を直すときなど） */
-export type DataFail = { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string; relogin?: true; conflict?: true; fields?: Record<string, string> };
+/** offline：サーバーに届かなかった（つながらない）。サーバーが断ったものとは分ける */
+export type DataFail = { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string; relogin?: true; conflict?: true; offline?: true; fields?: Record<string, string> };
 export type DataResult<T> = { ok: true; value: T } | DataFail;
 export type Listing<T> = { items: T[]; next: string | null; counts: Record<string, number>; sample: boolean };
 
@@ -274,7 +275,7 @@ export function createLaruData(request: LaruRequest) {
       r = await request(method, path, json);
     } catch (e) {
       if (e instanceof LaruAuthError && e.code === 'login_required') return { ok: false, reason: 'error', message: 'もう一度ログインしてください。', relogin: true };
-      return { ok: false, reason: 'error', message: '通信できませんでした。電波の良い所で、もう一度お試しください。' };
+      return { ok: false, reason: 'error', message: '通信できませんでした。電波の良い所で、もう一度お試しください。', offline: true };
     }
     const desc = typeof r.data?.error_description === 'string' ? r.data.error_description.trim().slice(0, 300) : '';
     if ((r.status === 200 || r.status === 201) && r.data) {
