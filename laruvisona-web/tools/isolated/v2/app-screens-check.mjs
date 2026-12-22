@@ -118,7 +118,9 @@ await check('ホーム：サイトを選ばなければ、いちばん新しい�
   assert(!actionOf(r.json, 'サイトを見る'), '非公開なのに「サイトを見る」がある');
   const stats = block(r.json, 'stats');
   eq(stats.items.find((x) => x.label === '未読').value, '2', '未読の数');
-  assert(blocksOf(r.json, 'note').some((b) => b.title === 'サイトを公開しましょう'), '公開のアドバイスが無い');
+  const steps = block(r.json, 'steps');
+  eq(steps?.title, '公開までにすること', '公開までの手順');
+  eq(steps.items.at(-1).action.open.screen, 'hp.publish', '最後は公開');
   const menu = blocksOf(r.json, 'list').flatMap((b) => b.items);
   const contacts = menu.find((x) => x.id === 'contacts');
   eq(contacts.open.screen, 'hp.contacts', '問い合わせの行き先');
@@ -1190,6 +1192,60 @@ await check('ページとデザイン（2026-12-17）：ページを足す・節
   // ページを消す・ほかの会社のサイト
   eq((await press(actionOf((await screen('hp.edit.page', menu.open.params)).json, 'このページを消す'))).status, 200, 'ページを消す');
   eq((await screen('hp.edit', { site: otherSite.id })).status, 404, 'ほかの会社のサイト');
+});
+
+await check('AI で文章をまとめて作る（2026-12-23）：例文の場所 → 書いたことだけで文章に → 直してサイトに入れる → 残った例文を外す', async () => {
+  const ex = (t) => `【例】${t}`;
+  const blocks = [
+    { id: 'b-hero', type: 'hero', data: { heading: 'みなと整骨院', subheading: '横浜市中区', ctaText: 'ご予約フォームへ', ctaLink: '#booking', bgImage: '/studio/references/clinic-v1.webp', bgImageAlt: 'サンプル写真。公開前にご自身の写真へ差し替えてください。' } },
+    { id: 'b-h', type: 'heading', data: { text: 'こんなお悩みありませんか？' } },
+    { id: 'b-3', type: 'three-col', data: { col1Title: ex('肩・首のこり'), col1Text: ex('同じ姿勢が続く方に。'), col2Title: ex('腰の重さ'), col2Text: ex('立ち仕事の方に。'), col3Title: ex('姿勢のくせ'), col3Text: ex('見直したい方に。') } },
+    { id: 'b-s', type: 'services', data: { heading: '対応内容', columns: '3', items: [{ title: ex('全身'), description: ex('内容を書きます'), price: '' }, { title: ex('初回'), description: ex('流れを書きます'), price: '' }] } },
+    { id: 'b-t', type: 'tabs', data: { heading: 'ご相談からの流れ', items: [{ label: '1. ご相談', body: ex('お知らせください。') }, { label: '2. ご案内', body: ex('ご説明します。') }] } },
+    { id: 'b-o', type: 'hours', data: { heading: '営業時間', schedule: ['月', '火', '水', '木', '金', '土', '日'].map((day) => ({ day, hours: '', closed: false })), note: ex('定休日を書きます') } },
+    { id: 'b-m', type: 'map', data: { heading: 'アクセス', embedUrl: '', height: 400 } },
+    { id: 'b-b', type: 'booking', data: { heading: 'ご予約のご相談', mode: 'simple', timeSlots: ['10:00'], buttonText: '希望日時を送る' } },
+    { id: 'b-c', type: 'contact', data: { heading: 'お問い合わせ', fields: ['name', 'email', 'message'], buttonText: '送信する' } },
+  ];
+  const row = await mk(CO, P.admin.uid, 'みなと整骨院', { v: 2, pages: [{ id: 'page-main', name: 'トップページ', path: '/', blocks }] });
+  const home = await screen('hp.home', { site: row.id });
+  const steps = block(home.json, 'steps');
+  eq(steps.items[1].done, false, '例文が残っている');
+  eq(steps.items[1].action.open.screen, 'hp.fill', '行き先');
+  const sc = await screen('hp.fill', { site: row.id });
+  const form = block(sc.json, 'form', (b) => b.id === 'answers');
+  eq(form.fields.length, 6, '欄の数');
+  eq(form.submit.ai, true, 'AI の印');
+  const none = await press(form.submit, { values: { services: '' } });
+  eq(none.status, 400, '何も書いていない');
+  assert(none.json.fields?.services, '欄の下の文');
+  eq((await press(form.submit, { who: P.readonly, values: { services: 'x' } })).status, 403, '閲覧のみ');
+  const r = await press(form.submit, { values: { services: '肩・首の施術 40分 4,500円、腰の施術 60分 6,500円', strength: 'はじめから終わりまで同じ人が担当します', hours: '平日は10時から19時、土曜は17時まで。日曜と祝日は休み', place: '横浜市中区本町1-2-3。電話は 045-123-4567' } });
+  if (/AIの準備ができていません/.test(r.text)) { console.log('    （AI の鍵が無いので、文章を作る所は確かめていません。LARUHP_V2_FAKE_ANTHROPIC=1 で通せます）'); } else {
+    eq(r.status, 200, `作る ${r.text.slice(0, 300)}`);
+    const out = block(r.json.screen, 'form', (b) => b.id === 'fill');
+    const before = (await svc(`/sites?id=eq.${row.id}&select=blocks_json`))[0];
+    assert(JSON.stringify(before).includes('【例】肩・首のこり'), '作っただけでは、サイトは変わらない');
+    const values = Object.fromEntries(out.fields.map((f) => [f.key, f.type === 'group' ? Object.fromEntries(f.fields.map((x) => [x.key, x.value])) : f.value]));
+    const put = await press(out.submit, { values });
+    eq(put.status, 200, `入れる ${put.text.slice(0, 300)}`);
+    const after = (await svc(`/sites?id=eq.${row.id}&select=blocks_json,settings_json`))[0];
+    const list = after.blocks_json.pages[0].blocks;
+    same(list.find((b) => b.type === 'services').data.items.map((x) => [x.title, x.price]), [['肩・首の施術', '4,500円'], ['腰の施術', '6,500円']], 'サービス');
+    same(after.settings_json.businessInfo.openingHours, ['Mo-Fr 10:00-19:00', 'Sa 10:00-17:00'], '検索に出す営業時間');
+    assert(JSON.stringify(list).includes('ご相談からの流れ') && JSON.stringify(list).includes('【例】'), '書いていない所は、例文のまま');
+    const again = await press(out.submit, { values });
+    eq(again.status, 409, '読んだときから変わったサイトには入れない');
+  }
+  const pub = await screen('hp.publish', { site: row.id });
+  const cut = actionOf(pub.json, '使わない所を外す');
+  assert(cut?.confirm, '外す前に確かめる');
+  const gone = await press(cut);
+  eq(gone.status, 200, `外す ${gone.text.slice(0, 300)}`);
+  const last = (await svc(`/sites?id=eq.${row.id}&select=blocks_json`))[0];
+  assert(!JSON.stringify(last).includes('【例】'), '例文が残っている');
+  assert(!actionOf((await screen('hp.publish', { site: row.id })).json, '使わない所を外す'), '例文が無ければ出さない');
+  await svc(`/sites?id=eq.${row.id}`, { method: 'DELETE' });
 });
 
 await check('A/Bテスト（2026-12-17）：B 案を作る → 見た数と問い合わせ（見せた案つき）で結果と判断 → B 案に決める（A 案を消し、B 案をふつうの節に）', async () => {

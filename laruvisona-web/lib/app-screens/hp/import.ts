@@ -4,15 +4,15 @@
   読み取っただけでは、サイトは変わらない。公開は、いつもどおり「公開」から
 */
 import { randomUUID } from 'node:crypto';
-import { applyImport, splitAddress, splitHours, type ImportFacts } from '@/lib/migration-apply';
-import { hoursFromRows } from '@/lib/opening-hours';
+import { applyImport, splitHours, type ImportFacts } from '@/lib/migration-apply';
 import { siteStartUrl } from '@/lib/migration-fetch';
 import { normalizeDesign } from '@/lib/site-design';
 import type { Block as SiteBlock } from '@/types/laruHP';
 import { canWrite, failFrom, type Env, type Module, type OpEnv } from '../registry';
 import { AppFail, count, doPath, fieldError, vItems, vText, type Block, type Screen, type Values } from '../wire';
-import { loadSite, sObj, sText } from './common';
+import { loadSite, sObj } from './common';
 import { docOf, saveDoc, saved } from './editor';
+import { businessInfoFill } from './fill';
 
 const MAX = { catchphrase: 160, description: 500, phone: 40, address: 240, serviceName: 100, serviceText: 300, price: 80, day: 20, hours: 100 } as const;
 const MAX_SERVICES = 12;
@@ -116,14 +116,7 @@ const ops: Module['ops'] = {
       doc.pages[0] = { ...page, blocks: made.blocks };
       // 検索に出す店の情報（SEO設定）は、空の所だけを埋める
       const info = sObj(site.settings_json, 'businessInfo');
-      const fill: Record<string, string | string[]> = {};
-      if (!sText(info, 'phone') && facts.phone) fill.phone = facts.phone;
-      if (!sText(info, 'address') && !sText(info, 'city') && facts.address) {
-        const a = splitAddress(facts.address);
-        Object.assign(fill, { address: a.address.slice(0, 160), ...(a.city ? { city: a.city.slice(0, 80) } : {}), ...(a.postalCode && !sText(info, 'postalCode') ? { postalCode: a.postalCode } : {}) });
-      }
-      if (!sText(info, 'description') && facts.description) fill.description = facts.description.slice(0, 160);
-      if (!(Array.isArray(info.openingHours) && info.openingHours.length)) { const h = hoursFromRows(facts.hours); if (h) fill.openingHours = h; }
+      const fill = businessInfoFill(info, facts);
       await saveDoc(e, site, version, doc, Object.keys(fill).length ? { businessInfo: { ...info, ...fill } } : undefined);
       return { message: saved(site, `サイトに入れました（${made.changed.join('・')}）`), back: true };
     },

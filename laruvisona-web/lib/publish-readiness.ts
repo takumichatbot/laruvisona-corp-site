@@ -28,6 +28,8 @@ export interface ReadyItem {
   level: ReadyLevel;
   /** 何が確認できているか（短く） */
   label: string;
+  /** できていないときの言い方（「残っていない ！」だと、できたのか分かりにくい）。readyLabel で使い分ける */
+  todo?: string;
   /** いまの状態、または直し方 */
   detail: string;
   /** 直す場所（節・項目）。分かるものだけ（lib/readiness-targets.ts） */
@@ -66,6 +68,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     ok: !!input.name?.trim(),
     level: 'must',
     label: '店名が入っている',
+    todo: '店名を入れてください',
     detail: input.name?.trim() || '店名を入れてください',
   });
 
@@ -82,6 +85,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     ok: !hasPlaceholder,
     level: 'must',
     label: '例文のままの場所が残っていない',
+    todo: '例文のままの所が残っています',
     detail: hasPlaceholder
       ? `${where.length ? `残っている場所：${where.slice(0, 6).join('・')}${where.length > 6 ? ` ほか${where.length - 6}か所` : ''}。` : ''}「【例】」「入力してください」などを実際の内容・料金に直すか、不要な節を削除してください。`
       : '大丈夫です',
@@ -107,6 +111,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       ok: EMAIL_SHAPE.test(notify),
       level: 'must',
       label: '受け取ったお知らせの届け先が決まっている（送信は試していません）',
+      todo: 'お知らせの届け先を確かめてください',
       detail: EMAIL_SHAPE.test(notify)
         ? `${notify} へ届きます（メールアドレスの形は確認済み。実際に届くかまでは確認していません）`
         : `「${notify}」はメールアドレスの形になっていません`,
@@ -128,6 +133,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       ok: false,
       level: 'must',
       label: '受け取ったお知らせの届け先が決まっている（送信は試していません）',
+      todo: 'お知らせの届け先が決まっていません',
       detail: '届け先が決まっていません。専用の届け先か、アカウントのメールのどちらかを、正しいメール形式で用意してください',
     });
   } else {
@@ -156,6 +162,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       ok: badBuy.length === 0,
       level: 'must',
       label: '購入ボタンに価格が結びついている',
+      todo: '購入ボタンに、価格が結びついていません',
       detail: badBuy.length === 0
         ? '大丈夫です'
         : `${[...new Set(badBuy)].join('・')}の購入ボタンに価格IDがありません。このままだと公開ページに出ません`,
@@ -169,6 +176,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     ok: !!desc,
     level: 'better',
     label: '検索結果に出る説明文がある',
+    todo: '検索結果に出る説明文がありません',
     detail: desc ? `${desc.slice(0, 40)}…` : '「サイト全体」で入れられます',
   });
 
@@ -183,6 +191,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     ok: heroPhoto && !samplePhoto,
     level: 'better',
     label: '最初の画面に自分の写真が入っている',
+    todo: samplePhoto ? '最初の画面が、見本の写真のままです' : '最初の画面に、写真がありません',
     detail: samplePhoto
       ? '見本の写真のままです。「最初の画面」で、ご自身の仕事・お店の写真に差し替えてください'
       : heroPhoto ? '入っています' : '写真があると、来た人がすぐ雰囲気を掴めます',
@@ -197,6 +206,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       ok: false,
       level: 'better',
       label: 'ほかの場所の写真も自分の写真になっている',
+      todo: 'ほかの場所に、見本の写真が残っています',
       detail: `見本の写真が ${otherSamples.length} 枚残っています。ご自身の写真に差し替えるか、不要な写真は削除してください`,
     });
   }
@@ -206,6 +216,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     ok: hasForm,
     level: 'better',
     label: '連絡を受け取る欄がある',
+    todo: '連絡を受け取る欄がありません',
     detail: hasForm ? '予約または問い合わせの欄があります' : '予約か問い合わせの節を足してください',
   });
 
@@ -214,6 +225,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     ok: blocks.length >= 4,
     level: 'better',
     label: '中身がひととおり揃っている',
+    todo: '中身が、まだ少なめです',
     detail: `${blocks.length}個の節`,
   });
 
@@ -227,6 +239,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       ok: false,
       level: 'better',
       label: '予約の欄が重なっていない',
+      todo: '予約の欄が重なっています',
       detail: `${dupBooking.join('・')}に予約の欄が2つ以上あります。意図した配置でなければ1つ消してください`,
     });
   }
@@ -264,6 +277,9 @@ export function placeholderPlaces(pages: Page[]): string[] {
   }
   return [...new Set(names)];
 }
+
+/** 画面に出す見出し：できていれば「〜が入っている」、できていなければ「〜が残っています」 */
+export const readyLabel = (i: ReadyItem): string => (i.ok ? i.label : i.todo ?? i.label);
 
 /** 公開を止めるべき項目だけ */
 export function blockingItems(items: ReadyItem[]): ReadyItem[] {

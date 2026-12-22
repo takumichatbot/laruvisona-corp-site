@@ -19,7 +19,8 @@ export type NativeTarget = 'hp.editor' | 'hp.preview' | 'hp.new-site';
 /** 行き先 */
 export type Ref =
   | { screen: string; params?: Record<string, string> }
-  | { native: NativeTarget; id: string }
+  /** focus（hp.editor）：開いたときに出す所。photo＝最初の画面の写真・example＝例文が残っている最初の欄。知らない版のアプリは、いちばん上から出す */
+  | { native: NativeTarget; id: string; focus?: string }
   | { tel: string }
   | { plans: PlanService }
   /** 外のページ（公開したサイト・決済の手続きなど）。https だけ。アプリの中のブラウザで開く */

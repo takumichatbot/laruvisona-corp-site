@@ -2,7 +2,7 @@
   HP：サイトのホーム・公開・サイトの設定・保存の履歴・共有（Web のダッシュボードと制作スタジオの「公開の準備」と同じ仕事）。2026-12-17
   読み書きは、今ある API（/api/sites…）をそのまま使う。言葉は Web の画面と同じ。
 */
-import { blockingItems, checkPublishReadiness, type ReadyItem } from '@/lib/publish-readiness';
+import { blockingItems, checkPublishReadiness, placeholderPlaces, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { SITE_SLUG_RULE, isValidSiteSlug } from '@/lib/site-slug';
@@ -79,14 +79,39 @@ async function viewsOf(e: Env, site: string, days: 7 | 30 | 90): Promise<Array<{
   return Array.isArray(rows) ? rows.filter((x: unknown): x is { date: string; views: number } => !!x && typeof (x as { date?: unknown }).date === 'string').map((x: { date: string; views: number }) => ({ date: x.date, views: Number(x.views) || 0 })) : [];
 }
 
+/**
+ * 公開までの手順（例文を自分の言葉に → 写真 → 公開）。済んだものには印が付く。
+ * 中身（ページ）は一覧には入っていないので、公開していないサイトのときだけ読む
+ */
+async function firstSteps(e: Env, site: SiteRow): Promise<Block[]> {
+  const publish: Action = { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) };
+  const full = await loadSite({ ...e, params: { ...e.params, site: site.id } }).catch(() => null);
+  if (!full) return [{ type: 'note', tone: 'warn', title: 'サイトを公開しましょう', text: `「${site.name}」がまだ非公開です。公開すると、訪問者が見られる状態になりアクセスの記録も始まります。`, action: publish }];
+  const items = readinessOf(full.site, null);
+  const words = items.find((i) => i.id === 'placeholder');
+  const photo = items.find((i) => i.id === 'hero-photo');
+  const places = words && !words.ok ? placeholderPlaces(pagesOf(full.site)) : [];
+  const write = canWrite(e.ctx);
+  const steps: Extract<Block, { type: 'steps' }>['items'] = [
+    { title: 'サイトの下書きを作る', done: true },
+    { title: '例文を、お店の言葉にする', done: !!words?.ok, ...(words?.ok ? {} : { text: `例文のままの所：${places.slice(0, 5).join('・')}${places.length > 5 ? ' ほか' : ''}`,
+      ...(write ? { action: { label: 'AI で文章をまとめて作る', style: 'primary' as const, open: toScreen('hp.fill', { site: site.id }) } } : {}) }) },
+    { title: '最初の画面の写真を替える', done: !!photo?.ok, ...(photo?.ok ? {} : { text: photo?.detail.startsWith('見本') ? 'いまは、見本の写真です。' : 'まだ写真がありません。',
+      ...(write ? { action: { label: '写真を選ぶ', open: { native: 'hp.editor' as const, id: site.id, focus: 'photo' } } } : {}) }) },
+    { title: '公開する', done: false, text: '公開すると、だれでも見られるようになり、アクセスの記録も始まります。', action: publish },
+  ];
+  return [{ type: 'steps', title: '公開までにすること', items: steps }];
+}
+
 async function homeScreen(e: Env): Promise<Screen> {
   const sites = await listSites(e);
   const admin = isAdmin(e.ctx);
   if (!sites.length) {
     return {
       screen: 'hp.home', title: 'LARU HP',
-      blocks: [{ type: 'note', tone: 'info', text: 'まだサイトがありません。いくつかの質問に答えると、業種に合う構成でサイトの下書きを作れます。',
-        ...(admin ? { action: { label: 'サイトを作る', style: 'primary' as const, open: { native: 'hp.new-site' as const, id: 'new' } } } : {}) }],
+      blocks: [admin
+        ? { type: 'note', tone: 'info', text: 'まだサイトがありません。いくつかの質問に答えると、業種に合う構成でサイトの下書きを作れます。', action: { label: 'サイトを作る', style: 'primary', open: { native: 'hp.new-site', id: 'new' } } }
+        : { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作れるのは、会社の管理者です。' }],
     };
   }
   const site = (isUuid(e.params.site) ? sites.find((s) => s.id === e.params.site) : null) ?? sites[0];
@@ -105,12 +130,11 @@ async function homeScreen(e: Env): Promise<Screen> {
     ...(site.published && url ? [{ label: 'サイトを見る', open: { url } } satisfies Action] : []),
   ];
 
+  // まだ公開していないサイト：公開までに、次にすること（中身を読めないときは、公開の準備への入口だけ）
+  if (!site.published) blocks.push(...await firstSteps(e, site));
+
   // 今週のアドバイス（Web のダッシュボードと同じ出し分け・同じ文。上から 2 つ）
   const tips: Block[] = [];
-  if (!site.published) {
-    tips.push({ type: 'note', tone: 'warn', title: 'サイトを公開しましょう', text: `「${site.name}」がまだ非公開です。公開すると、訪問者が見られる状態になりアクセスの記録も始まります。`,
-      action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
-  }
   if (contacts.unread > 0) {
     tips.push({ type: 'note', tone: 'info', title: `未読のお問い合わせが${contacts.unread}件あります`, text: '内容と希望日時を確認し、対応状況を更新すると未対応のまま残るのを防げます。',
       action: { label: '確認する', open: toScreen('hp.contacts', { site: site.id }) } });
@@ -167,9 +191,9 @@ async function homeScreen(e: Env): Promise<Screen> {
 }
 
 /* ── 公開 ── */
+const pagesOf = (site: SiteRow): Page[] => pagesFromBlocksJson(site.blocks_json as never, (site.seo_json ?? undefined) as never) as unknown as Page[];
 function readinessOf(site: SiteRow, ownerEmail: string | null): ReadyItem[] {
-  const pages = pagesFromBlocksJson(site.blocks_json as never, (site.seo_json ?? undefined) as never) as unknown as Page[];
-  return checkPublishReadiness({ name: site.name, pages, notifyEmail: sText(site.settings_json, 'notifyEmail') || null, ownerEmail });
+  return checkPublishReadiness({ name: site.name, pages: pagesOf(site), notifyEmail: sText(site.settings_json, 'notifyEmail') || null, ownerEmail });
 }
 
 /** 「問い合わせの届け先」が空のときに届く人（公開の受付 app/api/contact と同じ決まり。lib/site-notify.ts）。読めない・居ないときは null */
@@ -198,13 +222,34 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   ] });
   blocks.push({ type: 'note', tone: blocking.length ? 'warn' : 'ok', title: '公開の準備',
     text: blocking.length === 0 ? '公開して困ることは見つかりませんでした。' : `このまま公開すると困ることが ${blocking.length} 件あります。` });
-  const stepOf = (i: ReadyItem) => ({
-    title: i.label,
-    text: i.ok ? i.detail : [i.detail, ...(i.targets ?? []).slice(0, 4).map((t) => `・${t.section} → ${t.fieldLabel}：${t.problem}`)].join('\n'),
-    done: i.ok,
-    ...(!i.ok ? { action: { label: '編集で直す', open: { native: 'hp.editor' as const, id: site.id } } } : {}),
-  });
+  const write = canWrite(e.ctx);
+  const editor = (focus?: string) => ({ native: 'hp.editor' as const, id: site.id, ...(focus ? { focus } : {}) });
+  const fixOf = (i: ReadyItem): Action | null => {
+    if (i.ok || !write) return null;
+    if (i.id === 'placeholder') return { label: 'AI で文章をまとめて作る', style: 'primary', open: toScreen('hp.fill', { site: site.id }) };
+    if (i.id === 'hero-photo') return { label: '写真を選ぶ', open: editor('photo') };
+    if (i.id === 'name' || i.id === 'notify' || i.id === 'description') return { label: 'サイトの設定で直す', open: toScreen('hp.site', { site: site.id }) };
+    if (i.id === 'form') return { label: '節を足す', open: toScreen('hp.edit', { site: site.id }) };
+    return { label: '編集で直す', open: editor() };
+  };
+  const stepOf = (i: ReadyItem) => {
+    const places = i.id === 'placeholder' && !i.ok ? placeholderPlaces(pagesOf(site)) : [];
+    // 例文・最初の写真は、節の名前だけで足りる（欄ごとの並びは出さない）。ほかの写真は、場所を並べる
+    const where = i.id === 'sample-photos' ? (i.targets ?? []).slice(0, 4).map((t) => `・${t.section} → ${t.fieldLabel}`) : [];
+    const text = places.length ? `残っている所：${places.slice(0, 6).join('・')}${places.length > 6 ? ` ほか ${places.length - 6} か所` : ''}` : [i.detail, ...where].join('\n');
+    const action = fixOf(i);
+    return { title: readyLabel(i), text, done: i.ok, ...(action ? { action } : {}) };
+  };
   if (must.length) blocks.push({ type: 'steps', marks: 'check', title: '直さないと、来た人に影響が出ること', items: must.map(stepOf) });
+  // 例文：自分で直す・使わない所をまとめて外す
+  if (write && must.some((i) => i.id === 'placeholder' && !i.ok)) {
+    const names = placeholderPlaces(pagesOf(site));
+    blocks.push({ type: 'buttons', title: '例文の、ほかの直し方', items: [
+      { label: '自分で直す', open: editor('example') },
+      { label: '使わない所を外す', method: 'POST', path: doPath('fill.clear', { site: site.id }), then: 'reload',
+        confirm: { title: '例文のままの所を、サイトから外しますか？', text: `外す所：${names.slice(0, 8).join('・')}${names.length > 8 ? ' ほか' : ''}\nあとから「ページとデザイン」の「節を足す」で、また足せます。`, ok: '外す' } },
+    ] });
+  }
   if (better.length) blocks.push({ type: 'steps', marks: 'check', title: '直したほうが良いこと', items: better.map(stepOf) });
 
   const acts: Action[] = [];

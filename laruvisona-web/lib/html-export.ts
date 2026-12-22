@@ -17,7 +17,7 @@ import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeTo
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
 // 起動時の再生成は REPUBLISH_ON_BOOT=1 を明示したときだけ。
-export const EXPORT_VERSION = 26;
+export const EXPORT_VERSION = 27;
 
 
 /**
@@ -218,7 +218,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     <div class="lhp-hero-content">
       <h1>${headingHtml}</h1>
       <p class="lhp-hero-sub">${str('subheading')}</p>
-      <a href="${url('ctaLink')}" class="lhp-btn-primary">${str('ctaText')}</a>
+      ${raw('ctaText').trim() ? `<a href="${url('ctaLink')}" class="lhp-btn-primary">${str('ctaText')}</a>` : ''}
     </div>
     ${imgCol}
     ${isDirection(d.compositionStyle) && layout !== 'split' && d.mobilePhotoFit === 'contain' && raw('bgImage') && !safeStage ? `<img class="lhp-adaptive-mobile-photo" src="${url('bgImage', '')}" alt="${heroAlt}"${sized(d['bgImage'], '100vw')}${heroLoad}>` : ''}
