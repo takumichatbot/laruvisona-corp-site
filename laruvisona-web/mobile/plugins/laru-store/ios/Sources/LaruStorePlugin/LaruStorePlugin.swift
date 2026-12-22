@@ -125,7 +125,9 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
                     call.resolve(["status": "unknown"])
                 }
             } catch {
-                call.reject(error.localizedDescription, "purchase_failed", error)
+                let why = LaruStorePlugin.reason(error)
+                if why.code == "cancelled" { call.resolve(["status": "cancelled"]); return }
+                call.reject(why.text, why.code, error)
             }
         }
     }
@@ -177,7 +179,7 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
                     call.resolve(["synced": false, "transactions": [Any]()])
                     return
                 }
-                call.reject(error.localizedDescription, "sync_failed", error)
+                call.reject(LaruStorePlugin.reason(error).text, "sync_failed", error)
                 return
             }
             var list: [VerificationResult<Transaction>] = []
@@ -200,6 +202,28 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject(error.localizedDescription, "manage_failed", error)
             }
         }
+    }
+
+    /* ── うまくいかなかったわけ ── */
+
+    /** App Store の誤りを、使う人に分かる文にする（番号だけの文は出さない） */
+    static func reason(_ error: Error) -> (code: String, text: String) {
+        if let e = error as? StoreKitError {
+            switch e {
+            case .userCancelled: return ("cancelled", "")
+            case .networkError: return ("network", "通信できませんでした。電波の良い所で、もう一度お試しください。")
+            case .notAvailableInStorefront: return ("storefront", "この Apple ID の国・地域では、購入できません。")
+            default: break
+            }
+        }
+        if let e = error as? Product.PurchaseError {
+            switch e {
+            case .productUnavailable: return ("unavailable", "この商品は、いま購入できません。")
+            case .purchaseNotAllowed: return ("not_allowed", "この端末では、購入が制限されています。端末の「設定」の「スクリーンタイム」などを確かめてください。")
+            default: break
+            }
+        }
+        return ("store", "App Store で問題が起きました。時間をおいて、もう一度お試しください。")
     }
 
     /* ── JS へ渡す形 ── */

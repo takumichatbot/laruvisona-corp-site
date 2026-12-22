@@ -91,6 +91,8 @@ h1:focus { outline: none; }   /* 画面が替わったときに、読み上げ�
 .body { position: relative; display: flex; flex-direction: column; gap: 14px; max-width: 640px; margin: 0 auto;
   padding: 6px calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 40px) calc(env(safe-area-inset-left) + 20px);
   animation: enter 0.22s ease-out; }
+/* 読み直し（いまの画面を出したまま）：出てくる動きを付けない（ちらつかない） */
+.body.still { animation: none; }
 .with-tabs .body { padding-bottom: calc(env(safe-area-inset-bottom) + 112px); }
 .lead { color: var(--text-2); margin: 0; font-size: 15px; line-height: 1.75; }
 h2 { font-size: 16px; margin: 10px 0 0; }
@@ -152,6 +154,7 @@ button.primary.danger { background: var(--danger); color: var(--danger-ink); }
 .row-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .row .icon { color: var(--faint); flex: none; }
 .name { font-weight: 700; } .meta { color: var(--muted); font-size: 13px; }
+.meta-lines { display: flex; flex-direction: column; min-width: 0; }
 .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .items { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }

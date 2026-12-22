@@ -196,7 +196,7 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
       h('div', { class: 'bar-right' }, o.pill ?? null, right));
   app.replaceChildren(...[
     header,
-    h('main', { class: 'body' }, ...body),
+    h('main', { class: o.keep ? 'body still' : 'body' }, ...body),
     o.tab ? tabBar(o.tab) : null,
     CONFIG.envLabel ? h('p', { class: 'env', text: `接続先：${CONFIG.envLabel}` }) : null,
   ].filter((n): n is HTMLElement => n !== null));
@@ -2898,7 +2898,7 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
       h('button', { type: 'button', class: 'row', 'data-testid': k === 'hp' ? 'open-plans' : `open-plans-${k}`, onClick: () => void plansScreen(k, null, '', () => void accountScreen()) },
         serviceChip(SERVICE_INFO[k].tab),
         h('span', { class: 'row-main' }, h('span', { class: 'name', text: SERVICE_INFO[k].product }),
-          h('span', { class: 'meta', 'data-testid': `contract-${k}`, text: contractText(k, st, services) })),
+          h('span', { class: 'meta-lines', 'data-testid': `contract-${k}` }, ...contractLines(k, st, services).filter(Boolean).map((text) => h('span', { class: 'meta', text })))),
         icon('chevron', 18))))),
     unpaid,
     companyGroups.length ? h('h2', { text: '会社の設定' }) : null,
@@ -2937,27 +2937,27 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
     h('h2', { text: 'アカウントの削除' }),
     h('button', { type: 'button', class: 'secondary danger', 'data-testid': 'delete-start', onClick: () => void laruDeleteScreen() }, 'アカウントの削除へ進む'));
 }
-/** アカウントの画面の「プランとお支払い」：サービスごとの、いまの契約 */
-function contractText(service: ServiceKey, st: Record<string, unknown> | null, services: CompanyServices | null): string {
-  const join = (name: string, ...rest: string[]) => { const x = rest.filter(Boolean).join('・'); return x ? `${name}（${x}）` : name; };
+/** その会社の、サービスの今の契約：[プランの名前（窓口）, これから（次の更新日・この日で終わる・上限）] */
+function contractLines(service: ServiceKey, st: Record<string, unknown> | null, services: CompanyServices | null): [string, string] {
+  const from = (name: string, src: string) => (src ? `${name}（${src}）` : name);
   if (service === 'hp') {
-    if (!st) return '読み込めませんでした';
+    if (!st) return ['読み込めませんでした', ''];
     const nameOf = (plan: unknown) => PLANS.find((d) => d.service === 'hp' && d.plan === plan)?.name;
     const status = (st.subscription_status as string | null) ?? '';
     const src = SOURCE_LABEL[(st.billing_source as string | null) ?? ''] ?? '';
     const name = nameOf(st.effective_plan);
-    if (name) return join(name, src, renewalText(serverRenewal('hp', st, services), true) || (PLAN_STATUS_LABEL[status] ?? ''));
+    if (name) return [from(name, src), renewalText(serverRenewal('hp', st, services), true)];
     const late = nameOf(st.plan);
-    if (late && (status === 'past_due' || status === 'unpaid')) return join(late, src, 'お支払いの確認待ち');
-    return '無料（サイト 1 つ・プレビューまで）';
+    if (late && (status === 'past_due' || status === 'unpaid')) return [from(late, src), 'お支払いの確認待ち'];
+    return ['無料（サイト 1 つ・プレビューまで）', ''];
   }
-  if (!services) return '読み込めませんでした';
+  if (!services) return ['読み込めませんでした', ''];
   const sp = services[service as 'bot' | 'seo' | 'call'] ?? null;
-  if (!inUse(sp)) return 'ご契約なし';
-  if (sp!.source === 'laru_hp') return 'LARU HP のプランに含まれています';
+  if (!inUse(sp)) return ['ご契約なし', ''];
+  if (sp!.source === 'laru_hp') return ['LARU HP のプランに含まれています', ''];
   const name = laruPlanName(service, sp!.plan);
   const src = sp!.plan === 'free' ? '' : LB_SOURCE[sp!.source ?? ''] ?? '';
-  return join(name || src || '—', name ? src : '', renewalText(serverRenewal(service, st, services), true), sp!.limit === 'reached' ? '上限に達しました' : '');
+  return [name ? from(name, src) : src || '—', [renewalText(serverRenewal(service, st, services), true), sp!.limit === 'reached' ? '上限に達しました' : ''].filter(Boolean).join('・')];
 }
 /** その会社の定期購入のこれから（サーバーの控え）。ストアの契約だけ（Web・個別のご契約の期日は、アプリでは出さない） */
 function serverRenewal(service: ServiceKey, st: Record<string, unknown> | null, services: CompanyServices | null): Renewal | null {
@@ -2975,7 +2975,6 @@ function serverRenewal(service: ServiceKey, st: Record<string, unknown> | null, 
   ・Web の料金・申込のページへのリンクは置かない（アプリの中ではアプリ内課金だけ）。年払いは案内しない
   ・自動更新の説明・利用規約・プライバシーポリシー・購入の復元・サブスクリプションの管理を、同じ画面に置く */
 const itemStoreId = (d: ItemDef) => (storeKind() === 'google' ? d.google : d.apple);
-const PLAN_STATUS_LABEL: Record<string, string> = { active: 'ご契約中', trialing: 'ご契約中', past_due: 'お支払いの確認待ち', unpaid: 'お支払いの確認待ち', canceled: '解約済み' };
 const SOURCE_LABEL: Record<string, string> = { app_store: 'App Store', google_play: 'Google Play', stripe: 'Web', manual: '個別のご契約' };
 const PAY_NOTE = {
   apple: '購入は、確定した時点で Apple ID に請求されます。サブスクリプションは 1 か月ごとに自動で更新されます。今の期間が終わる 24 時間前までに自動更新をオフにしない限り、終わる前の 24 時間以内に次の 1 か月分が請求されます。購入のあとは「サブスクリプションの管理」（App Store のアカウントの設定）から、いつでも管理・解約できます。解約しても、今の期間の終わりまでは使えます。',
@@ -3008,12 +3007,11 @@ function laruPlanName(service: ServiceKey, plan: string | null | undefined): str
 function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan): HTMLElement | null {
   if (!sp.plan && !sp.source) return null;
   const until = sp.store ? renewalText({ end: sp.store.period_end ?? null, on: sp.store.auto_renew ?? null, next: null }, true) : '';
-  const ends = until ? `・${until}` : '';
   // LARU HP のプランに含む分：プランの名前は LARU HP のもの（ここでは出さない）。無料は「無料プラン」だけ。名前の無い個別のご契約は、元だけ
   const name = sp.source === 'laru_hp' ? '' : laruPlanName(service, sp.plan);
   const src = sp.plan === 'free' ? '' : sp.source ? LB_SOURCE[sp.source] ?? '' : '';
-  const what = name && src ? `${name}（${src}${ends}）` : name || src || '—';
-  const notes: string[] = [`この会社の ${product}：${what}`];
+  const what = name && src ? `${name}（${src}）` : name || src || '—';
+  const notes: string[] = [`この会社の ${product}：${what}${until ? `。${until}` : ''}`];
   // Web でご契約のプラン：どこで手続きするかを、文で出す（リンクは置かない。larubot の 22 回目の返事の 4-5）
   if (sp.manage === 'web') notes.push('このプランは Web でのご契約です。アプリからは変更できません。変更・解約は、Web の管理画面（larubot.tokyo）でお手続きください。');
   const reached = sp.limit === 'reached' && service !== 'call';   // LARU CALL の上限は、別の知らせ（callStatusNote）で出す
@@ -3044,6 +3042,8 @@ function elsewhereLabel(service: ServiceKey, st: Record<string, unknown> | null,
   return sp.source === 'web' ? 'Web でご契約中' : sp.source === 'laru_hp' ? 'LARU HP のプランに含まれています' : sp.source === 'other' ? '個別にご契約中' : null;
 }
 
+/** プランの画面で知らせを出したときの、この端末の契約の様子（変わったら、裏での読み直しで知らせを消す） */
+let noteFor = '';
 /** この端末の購入のうち、いまの会社のものではないと分かったもの（会社＋取引の鍵）。アプリを閉じるまで覚える */
 const notThisCompany = new Set<string>();
 const ownKey = (cid: string | null, x: StoreTx) => `${cid ?? ''}:${isAppleTx(x) ? x.originalTransactionId : x.purchaseToken}`;
@@ -3082,9 +3082,18 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const isAdmin = perm === 'admin';
   const items: ItemDef[] = [...PLANS.filter((d) => d.service === service), ...(service === 'call' ? [...OPTIONS, ...EXTRAS] : [])];
   const ownedPlan = items.find((d) => d.kind === 'plan' && owned.has(itemStoreId(d))) ?? null;
+  // 裏での読み直し：出していた知らせ（「次の更新から変わります」など）は、契約の様子が変わっていなければ残す。変わっていたら、もう合わないので消す
+  const seen = [...owned].map(([id, x]) => { const n = renewalOf(x); return `${id}:${n?.on}:${n?.next?.apple ?? ''}`; }).sort().join('|');
+  if (quiet && message && seen !== noteFor) { message = ''; said = ''; }
+  if (!quiet) noteFor = seen;
   // この会社が持っている、その 1 つ（ストアの購入・larubot の答え：発信のオプションは services.call.outbound.plan）
   const foreign = (d: ItemDef): boolean => { const x = owned.get(itemStoreId(d)); return !!x && notThisCompany.has(ownKey(cidNow, x)); };
-  const holds = (d: ItemDef): boolean => d.kind !== 'extra' && ((owned.has(itemStoreId(d)) && !foreign(d))
+  // 会社のプランはストアの契約だが、この端末のアカウントで買ったものではない（ほかの管理者の Apple ID など）：変更・解約は、買ったアカウントでだけできる
+  const src = service === 'hp' ? (st?.billing_source as string | null | undefined) : svcPlan?.source;
+  const companyPlan = src === 'app_store' || src === 'google_play'
+    ? items.find((d) => d.kind === 'plan' && d.plan === (service === 'hp' ? st?.effective_plan : svcPlan?.plan)) ?? null : null;
+  const boughtElsewhere = !!companyPlan && (!ownedPlan || foreign(ownedPlan));
+  const holds = (d: ItemDef): boolean => d.kind !== 'extra' && ((owned.has(itemStoreId(d)) && !foreign(d)) || (boughtElsewhere && d === companyPlan)
     || (d.kind === 'option' && (!!callPlan?.options?.[d.option] || (!!d.group && callPlan?.outbound?.plan === d.option))));
   const swaps = (d: ItemDef): boolean => items.some((x) => sameSlot(d, x) && holds(x));
   // アプリでは買えないご契約（Web・個別のご契約・LARU HP のプランに含む分）：サーバーが断るので、押せない形にして、わけを名前に出す
@@ -3103,9 +3112,9 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     const mine = holds(d);
     // この端末の購入が別の会社のもの：同じ枠のものは買えない（買うと、その会社のプランが替わってしまう）
     const other = d.kind !== 'extra' && items.some((x) => (x === d || sameSlot(d, x)) && foreign(x));
-    const label = foreign(d) ? '別の会社でご契約中' : other ? `${storeAccount}は購入できません` : mine ? 'ご契約中' : elsewhere ? elsewhere : nextOf(d) ? '次の更新から変わります' : !p ? '今は購入できません' : d.kind === 'plan' && ownedPlan ? 'このプランに変更' : d.kind === 'option' && swaps(d) ? 'これに変更' : d.kind === 'option' ? '追加する' : '購入する';
+    const label = mine ? 'ご契約中' : foreign(d) ? '別の会社でご契約中' : other ? `${storeAccount}は購入できません` : elsewhere ? elsewhere : nextOf(d) ? '次の更新から変わります' : !p ? '今は購入できません' : d.kind === 'plan' && (ownedPlan || boughtElsewhere) ? 'このプランに変更' : d.kind === 'option' && swaps(d) ? 'これに変更' : d.kind === 'option' ? '追加する' : '購入する';
     return h('button', { type: 'button', class: mine || other ? 'secondary' : 'primary', 'data-testid': `buy-${d.service}-${itemKey(d)}`,
-      disabled: (mine || other || !!elsewhere || nextOf(d) || !p || !isAdmin || !store) || undefined,
+      disabled: (mine || other || !!elsewhere || nextOf(d) || !p || !isAdmin || !store || (boughtElsewhere && d.kind === 'plan')) || undefined,
       onClick: async (ev: Event) => {
         if (busy) return;
         busy = true; storeBusy = true;
@@ -3128,7 +3137,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     const r = own?.end ? own : kept;
     const text = renewalText(r);
     if (!text) return null;
-    return h('p', { class: 'small plan-renew', 'data-testid': `plan-renew-${itemKey(d)}`, text: r?.on === false ? `${text}。続けて使うときは、下の「サブスクリプションの管理」から戻せます。` : text });
+    return h('p', { class: 'small plan-renew', 'data-testid': `plan-renew-${itemKey(d)}`, text: r?.on === false && !boughtElsewhere ? `${text}。続けて使うときは、下の「サブスクリプションの管理」から戻せます。` : text });
   };
   // オプションの今の状態（larubot の答え。アプリの契約のときだけ）：残りの分数・上限
   const optionState = (key: string): HTMLElement | null => {
@@ -3165,10 +3174,12 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     const source = (st.billing_source as string | null) ?? null;
     const plan = (st.effective_plan as string | null) ?? null;
     const paid = !!plan && plan !== 'free' && PLANS.some((d) => d.service === 'hp' && d.plan === plan);
-    const text = contractText('hp', st, services);
+    const [name, next] = contractLines('hp', st, services);
+    const late = !paid && next !== '';
+    const text = `${name}${next ? `。${next}` : ''}`;
     current = paid
       ? note(`この会社の LARU HP：${text}${source === 'stripe' || source === 'manual' ? '。このプランはアプリからは変更できません。' : ''}`, 'info', 'plans-current')
-      : text.includes('お支払いの確認待ち')
+      : late
         ? note(`この会社の LARU HP：${text}。いまは無料プランの範囲で使えます。お支払い方法は、ご契約の窓口（App Store・Google Play・Web）で確かめてください。`, 'warn', 'plans-current')
         : note('この会社の LARU HP：無料プラン（サイト 1 つ・AI で作る・直す・プレビューまで。公開・独自ドメインは有料プランから）', 'info', 'plans-current');
   } else if (svcPlan && (svcPlan.plan || svcPlan.source)) {
@@ -3176,7 +3187,9 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   } else if (ownedPlan && !foreign(ownedPlan)) {
     current = note(`${storeAccount}ご契約中：${info.product} ${ownedPlan.name}`, 'info', 'plans-current');
   }
-  const foreignNote = items.some(foreign) ? note(otherCompanyMessage(info.product), 'warn', 'plans-other-company') : null;
+  const foreignNote = boughtElsewhere
+    ? (isAdmin ? note(`このプランは、${src === 'google_play' ? 'Google Play で' : store === 'apple' ? '別の Apple ID で' : 'App Store で'}ご購入いただいたものです。変更・解約は、購入した方の端末で行ってください。`, 'info', 'plans-bought-elsewhere') : null)
+    : items.some(foreign) ? note(otherCompanyMessage(info.product), 'warn', 'plans-other-company') : null;
   // LARU CALL：受付の残り・上限。基本プランが終わったのにオプションの定期購入が残っていれば、解約を案内する（18 回目の 3 章）
   const callNote = callPlan ? callStatusNote(callPlan) : null;
   const baseGone = service === 'call' && !!services && !(callPlan?.plan) && OPTIONS.some((o) => owned.has(itemStoreId(o)));

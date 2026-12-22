@@ -141,7 +141,8 @@ export async function buy(d: ItemDef): Promise<BuyOutcome> {
   try {
     r = await LaruStore.purchase({ productId, accountToken: token, oldPurchaseToken });
   } catch (e) {
-    return { ok: false, message: e instanceof Error && e.message ? `購入できませんでした（${e.message}）` : '購入できませんでした。' };
+    const why = e instanceof Error ? e.message : '';
+    return { ok: false, message: why.startsWith('購入') ? why : `購入できませんでした。${why}` };
   }
   if (r.status === 'cancelled') return { ok: false, cancelled: true, message: '' };
   if (r.status === 'pending') return { ok: true, message: 'お支払いの承認を待っています。承認されると、自動で反映されます。' };
@@ -196,7 +197,7 @@ export async function restore(): Promise<{ message: string; ok: boolean }> {
     const extra = (await LaruStore.unfinished()).transactions;
     for (const t of extra) if (!list.some((x) => sameTx(x, t))) list.push(t);
   } catch (e) {
-    return { ok: false, message: e instanceof Error && e.message ? `ストアと同期できませんでした（${e.message}）` : 'ストアと同期できませんでした。' };
+    return { ok: false, message: `ストアと同期できませんでした。${e instanceof Error ? e.message : ''}` };
   }
   const usable = list.filter((t) => (isAppleTx(t) ? !t.revoked : t.state === 'purchased'));
   if (usable.length === 0) return { ok: true, message: 'このアカウントで復元できる購入はありませんでした。' };
