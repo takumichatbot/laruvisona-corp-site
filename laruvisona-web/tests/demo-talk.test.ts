@@ -52,7 +52,7 @@ test('プライバシーポリシー: AI チャットとお試しで、何がど
   assert.match(p, /ブラウザのマイクの音声が、応答を作るためにAIの提供会社（OpenAI）へ送られます。/);
   assert.match(p, /このお試しの会話を、当社は録音・保存しません。/);
   assert.match(p, /https:\/\/larubot\.tokyo\/privacy/);
-  assert.match(p, /最終更新日: 2026年12月3日/);
+  assert.match(p, /最終更新日: 2026年12月22日/);
   const titles = Array.from(p.matchAll(/title: '(\d)\. /g)).map(m => Number(m[1]));
   assert.deepEqual(titles, [1, 2, 3, 4, 5, 6, 7, 8, 9], '番号が飛んでいない');
 });
@@ -66,4 +66,17 @@ test('既定の題・共有の絵は、会社トップの言葉（創造を、�
   assert.match(og, /\['LARU HP', 'LARUbot', 'LARU CALL', '受託開発'\]/);
   for (const f of [root, og]) assert.ok(!f.includes('「想像」'), '古い言い回しが残っている');
   assert.match(read('app/page.tsx'), /自社サービスLARU HP・LARUbot・LARU CALLを企画から運用まで/);
+});
+
+test('プライバシーポリシー：LARU アプリの章（集める情報・AI の会社へ送る内容と同意・預ける会社・消し方）。アプリの「AI に送る内容」と同じ送り先', () => {
+  const page = read('app/privacy/page.tsx');
+  assert.match(page, /id="laru-app"/);
+  for (const line of ['電話（LARU CALL）：通話の音声と文字、お客さまのお名前・電話番号・ご用件、会社の Q&A → OpenAI、Google（Gemini）', 'チャット（LARUbot）：お客さまとの会話と画像、登録した Q&A・資料、名刺の写真、メールの内容 → Google（Gemini）、OpenAI', 'SEO（LARU SEO）：キーワード、記事の文、会社の紹介 → Google（Gemini）、OpenAI', 'HP（LARU HP）：サイトの文、お問い合わせ・会話・口コミの内容 → Anthropic（Claude）']) assert.ok(page.includes(line), line);
+  assert.match(page, /同意をいただきます。同意は、アプリの「アカウントと契約」の「AI に送る内容」から、いつでも取り消せます/);
+  assert.match(page, /この方針と同じ水準で情報を守ることを求めます/);
+  assert.match(page, /「アカウントの削除へ進む」から、いつでもアカウントを削除できます/);
+  // LARU HP のポリシー：いまの預け先と、AI の機能の送り先
+  const hp = read('app/laruHP/privacy/page.tsx');
+  assert.match(hp, /7\. AIの機能について/); assert.match(hp, /Anthropic（Claude）へ送られます/); assert.match(hp, /Amazon Web Services：写真・ファイルの保管/);
+  assert.doesNotMatch(hp, /データはSupabase（PostgreSQL）に暗号化して保存されます/);
 });
