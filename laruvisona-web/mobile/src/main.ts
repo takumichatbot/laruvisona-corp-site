@@ -18,11 +18,10 @@ import './style.css';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
-import { BLOCK_DEFS, blockLabel, GOALS, INDUSTRY_CHOICES, type IntakeAnswers } from '@/lib/studio-schema';
+import { BLOCK_DEFS, blockLabel, GOALS, type IntakeAnswers } from '@/lib/studio-schema';
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
-import { DESIGN_PRESETS } from '@/lib/site-design';
 import { factsFromIntake, hasFacts, normalizeBusinessFacts } from '@/lib/business-facts';
-import { editStudioBlock } from '@/lib/studio-image';
+import { editStudioBlock, isStarterSamplePhoto } from '@/lib/studio-image';
 import { exportToHTML } from '@/lib/html-export';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import { siteContentMaterial } from '@/lib/site-content';
@@ -37,6 +36,7 @@ import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, t
 import { renderArticleBody } from './article-view';
 import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
 import { leaveScreens, renderMenu, renderScreen, searchableMenu, type Drafts, type ScreenHost } from './screens-view';
+import { choicePicker, examplePlaces, FIRST_SITE_STEPS, industryPicker, isExampleField, listParts, lookNote, lookPicker, sectionTitle, starterPreview } from './site-start';
 import { photoPageOf, photoSourceSheet, sourcesFor, type PhotoTools } from './photo-source';
 import { previewFrames, previewPage } from './preview-html';
 import type { Upload } from './screens-form';
@@ -74,6 +74,7 @@ type SiteState = {
   restored: boolean;
   draft: 'none' | 'pending' | 'kept' | 'failed';   // この端末の控えの状態
   draftSeq: number;
+  back: (() => void) | null;           // 開いた元の画面へ戻る（公開の準備など。無ければ、サイトのホームへ）
 };
 const dirty = (s: SiteState) => s.editRev !== s.savedRev;
 
@@ -813,6 +814,7 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
       api('/api/sites') as Promise<{ sites: SiteRow[] }>,
       // 受付は読めなくても、ホームは出す（サイトの一覧と、ほかのサービスの欄は出せる）
       (api('/api/contacts') as Promise<{ contacts: Contact[] }>).catch(() => null),
+      readStartHidden(),
     ]);
     if (!live(t)) return;
     // 読み直しのときは、larubot の分も少し待ってから出す（数字が「…」に戻って見えないように）
@@ -825,15 +827,21 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     if (!sites[0]?.name && !companyName()) void readCompanyName().then((name) => { if (name && live(t)) greet.textContent = name; });
     let summary = summaryCard(data);
     let todo = todoSection(data, t);
+    // はじめの案内：サイトがまだ無い会社ではいちばん上、あとは「対応が必要」の下に出す（消した会社では出さない）
+    const start = h('div', { class: 'start-slot', hidden: true });
+    const paintStart = (sv: CompanyServices | null) => { const el = startHidden ? null : startSection(sites, sv, t); start.replaceChildren(...(el ? [el] : [])); start.hidden = !el; };
+    if (usesLaru()) { paintStart(plansCache?.services ?? null); void servicesP.then((sv) => { if (live(t)) paintStart(sv); }); }
     page({ title: 'ホーム', tab: 'home', home: true, refresh: () => homeScreen({ quiet: true }), keep: quiet },
       h('div', { class: 'greet', 'data-testid': 'home' },
         h('span', { class: 'greet-date', text: todayLabel() }),
         greet),
+      sites.length ? null : start,
       summary,
       todo,
+      sites.length ? start : null,
       sites.length ? h('section', { class: 'section', 'aria-label': 'あなたのサイト' },
         h('h2', { class: 'section-title', text: 'あなたのサイト' }),
-        h('ul', { class: 'list', 'data-testid': 'home-sites' }, ...sites.map(siteRow))) : null,
+        h('ul', { class: 'list', 'data-testid': 'home-sites' }, ...sites.map((x) => siteRow(x, true)))) : null,
       usesLaru() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'home-plans', onClick: () => void plansScreen('hp') }, 'プランとお支払い') : null,
     );
     if (ready) return;
@@ -846,6 +854,42 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     }, () => undefined);
   } catch (e) { handleError(e, homeScreen, t, { title: 'ホーム', tab: 'home', home: true }); }
 }
+
+/** サイトのホームを、HP のタブで開く */
+function openSiteHome(id: string) { hpSite = id; void go('hp'); }
+
+/* ── はじめの案内 ──
+  新しい会社が、次に何をすればよいかを出す（ホームページを作る・公開する、AI の電話受付を試す）。済んだものは出さない。
+  「この案内を消す」で、その会社では出さない（この端末だけで覚える）
+*/
+const startKey = (cid: string) => `start-hidden:${cid}`;
+let startHidden = false;
+async function readStartHidden(): Promise<void> {
+  const cid = usesLaru() ? laruAuth.companyNow() : null;
+  startHidden = cid ? (await appStore.get(startKey(cid)).catch(() => null)) === '1' : false;
+}
+function startSection(sites: SiteRow[], services: CompanyServices | null, t: Ticket): HTMLElement | null {
+  if (services?.sample_company) return null;
+  const rows: HTMLElement[] = [];
+  const row = (svc: ServiceId, id: string, title: string, sub: string, press: () => unknown) => h('li', {},
+    h('button', { type: 'button', class: `item two svc-${svc}`, 'data-testid': `start-${id}`, onClick: () => void press() },
+      serviceChip(svc), h('span', { class: 'item-main' }, h('span', { class: 'item-title', text: title }), h('span', { class: 'item-meta', text: sub })), icon('chevron', 18)));
+  const waiting = sites.length === 1 && !sites[0].published ? sites[0] : null;
+  if (!sites.length) rows.push(row('hp', 'site', 'ホームページを作る', '質問に答えると、下書きができます。作る・直す・プレビューは無料です。', () => go('hp')));
+  else if (waiting) rows.push(row('hp', 'publish', 'ホームページを公開する', `「${waiting.name}」は、まだ公開していません。残りの手順を見る`, () => openSiteHome(waiting.id)));
+  if (services && !inUse(planOf(services, 'call'))) rows.push(row('call', 'call', 'AI の電話受付を試す', 'その場で AI と話して、受け付けの様子を確かめられます。', tryCall));
+  if (!rows.length) return null;
+  return h('section', { class: 'section', 'aria-label': 'はじめに', 'data-testid': 'home-start' },
+    h('div', { class: 'section-head' }, h('h2', { class: 'section-title', text: 'はじめに' }),
+      h('button', { type: 'button', class: 'link muted small', 'data-testid': 'start-hide', onClick: () => {
+        startHidden = true;
+        const cid = laruAuth.companyNow(); if (cid) void appStore.set(startKey(cid), '1').catch(() => undefined);
+        if (live(t)) document.querySelector<HTMLElement>('.start-slot')?.replaceChildren();
+      } }, 'この案内を消す')),
+    h('ul', { class: 'items' }, ...rows));
+}
+/** AI の電話受付のお試し（ブラウザで AI と話す。larubot.tokyo の画面） */
+async function tryCall() { if (await ensureAi()) void openPage(inApp('/in-app/call/try')); }
 
 /** 対応が必要なもの：HP の未読の受付・電話の未対応の受付・担当者待ちのチャットを、新しい順に */
 function todoSection(d: HomeData, t: Ticket): HTMLElement {
@@ -931,8 +975,9 @@ function summaryCard(d: HomeData): HTMLElement {
       svcTile('seo', d.seo, (l) => shown(l.counts.published), () => '公開済み')));
 }
 
-function siteRow(s: SiteRow): HTMLElement {
-  return h('li', {}, h('button', { type: 'button', class: 'row', onClick: () => openSite(s.id), 'data-site': s.id },
+/** home：ホームからは、そのサイトのホーム（状態・公開までの手順・メニュー）へ。HP のタブの控えの一覧からは、編集へ */
+function siteRow(s: SiteRow, home = false): HTMLElement {
+  return h('li', {}, h('button', { type: 'button', class: 'row', onClick: () => (home && usesLaru() ? openSiteHome(s.id) : openSite(s.id)), 'data-site': s.id },
     h('span', { class: 'row-main' }, h('span', { class: 'name', text: s.name }), h('span', { class: 'meta', text: s.published ? '公開中' : '未公開' })),
     icon('chevron', 18)));
 }
@@ -1367,16 +1412,18 @@ function screenSource(svc: ScreenSvc): { scope: Scope; client: typeof laruScreen
  * given：保存・実行のあとにサーバーが返した記述（読み直さずに、それを出す）。
  * root：タブの最初の画面として出す（戻るを出さない。HP のサイトのホーム）。onFail：読めなかったときの代わりの画面
  */
-async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, string>, back: Back, o: { quiet?: boolean; message?: string | null; given?: Screen; keep?: Drafts; title?: string; root?: boolean; plain?: boolean; onFail?: (f: DataFail) => unknown } = {}) {
+async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, string>, back: Back, o: { quiet?: boolean; message?: string | null; given?: Screen; keep?: Drafts; title?: string; root?: boolean; plain?: boolean; onFail?: (f: DataFail) => unknown; view?: (sc: Screen) => Body | null } = {}) {
   const t = begin(o.quiet);
   site = null;
+  // 操作の答えで、別の題の画面に替わるとき（読み取った内容・できた文章など）は、頭から見せる。同じ画面の出し直しは、位置を保つ
+  const moved = !!o.given && document.querySelector('h1')?.textContent !== o.given.title;
   let changed = false;                           // 何かを変えたら、戻るときに前の画面を読み直す
   const goBack: Back = (c = false) => back(changed || c);
-  const reload = (quiet: boolean, p: Record<string, string> = params, message: string | null = null, keep?: Drafts) => laruScreen(svc, name, p, goBack, { quiet, message, keep, title: o.title, root: o.root, plain: o.plain, onFail: o.onFail });
+  const reload = (quiet: boolean, p: Record<string, string> = params, message: string | null = null, keep?: Drafts) => laruScreen(svc, name, p, goBack, { quiet, message, keep, title: o.title, root: o.root, plain: o.plain, onFail: o.onFail, view: o.view });
   // plain：どのサービスのものでもない画面（お問い合わせ・報告）。下のタブと、サービスの名前を出さない
   const noTab = svc === 'account' || o.plain === true;
   const frame = (title: string, ...body: Body) => page({ title, eyebrow: o.plain ? undefined : svcLabel(svc), tab: noTab ? undefined : svc, svc: noTab ? 'home' : svc,
-    back: o.root ? undefined : () => void (async () => { if (await confirmLeave('back')) goBack(); })(), refresh: () => reload(true), keep: o.quiet }, ...body);
+    back: o.root ? undefined : () => void (async () => { if (await confirmLeave('back')) goBack(); })(), refresh: () => reload(true), keep: o.quiet && !moved }, ...body);
   const failed = (f: DataFail): unknown => {
     if (f.reason === 'error' && !f.relogin && stay(t)) return undefined;   // 読み直しが、通信やサーバーの不調で失敗：出ている画面を残す
     take(t);
@@ -1409,7 +1456,7 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
       for (const [k, v] of Object.entries(extra ?? {})) { if (v === null) delete p[k]; else p[k] = v; }
       void reload(true, p, message ?? null, keep);
     },
-    replace: (next, message, keep) => void laruScreen(svc, name, params, goBack, { quiet: true, message, given: next, keep, title: o.title, root: o.root, plain: o.plain, onFail: o.onFail }),
+    replace: (next, message, keep) => void laruScreen(svc, name, params, goBack, { quiet: true, message, given: next, keep, title: o.title, root: o.root, plain: o.plain, onFail: o.onFail, view: o.view }),
     leave: (kind) => confirmLeave(kind),
     back: (c, m) => { if (m) toast(m); if (o.root) void reload(true); else goBack(c); },
     // 同じ画面への行き先（カレンダーの日・サイトの切り替え・作ったものの編集へ）は、その場で読み直す。別の画面へは、重ねて開く
@@ -1421,7 +1468,7 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
       openRef(t, svc, ref, () => reload(true));
     },
   };
-  frame(r.value.title, ...renderScreen(r.value, host, null, o.keep));
+  frame(r.value.title, ...(o.view?.(r.value) ?? renderScreen(r.value, host, null, o.keep)));
   if (o.message) toast(o.message);   // 保存しました、など。画面の上には足さない（読んでいる位置が動くため）
 }
 
@@ -1444,9 +1491,10 @@ function openRef(t: Ticket, svc: ScreenSvc, ref: Ref, reloadSelf: () => unknown)
     if (!(await confirmLeave('move'))) return;
     // HP：サイトのホームへ（別のサイトへ切り替える・サイトを消したあと）。タブの最初の画面として開き直す
     if (svc === 'hp' && ref.kind === 'screen' && ref.screen === 'hp.home') { hpSite = ref.params.site ?? null; return void sitesScreen(); }
-    if (ref.kind === 'native' && ref.target === 'hp.editor') { hpSite = ref.id; return void openSite(ref.id); }
     if (ref.kind === 'native' && ref.target === 'hp.new-site') return void createSiteScreen();
     const child = (open: (back: Back) => unknown) => enter(t, (back) => open((c = false) => back(c || wasDirty)), reloadSelf);
+    // 編集の画面：戻ると、開いた元の画面（公開の準備など）を読み直す
+    if (ref.kind === 'native' && ref.target === 'hp.editor') { hpSite = ref.id; return child((back) => openSite(ref.id, { back: () => back(true), focus: ref.focus })); }
     if (ref.kind === 'screen') return child((back) => laruScreen(svc, ref.screen, ref.params, back));
     if (ref.target === 'call.reception') return child((back) => receptionScreen(ref.id, back));
     if (ref.target === 'chat.conversation') return child((back) => conversationScreen(ref.id, back));
@@ -1465,6 +1513,29 @@ function beforeNote(svc: LaruSvc): HTMLElement {
     h('button', { type: 'button', class: 'primary', 'data-testid': 'svc-plans-top', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, `${sv.product} のプランを見る`));
 }
 
+/**
+ * 使いはじめの案内（受付・会話・記事が、まだ 1 件も無いとき）：はじめに決めることを、順に出す。
+ * larubot のメニューにある・いまのプランで使える画面だけ（無ければ、案内ごと出さない）
+ */
+function firstUse(t: Ticket, svc: LaruSvc, menu: Menu | null, reload: () => unknown, items: Array<{ screen: string; title: string; sub: string } | { el: HTMLElement }>): HTMLElement | null {
+  const all = menuGroups(menu, svc).flatMap((g) => g.items);
+  const rows = items.flatMap((x) => {
+    if ('el' in x) return [x.el];
+    const it = all.find((i) => i.screen === x.screen && !i.locked);
+    return it ? [firstRow(`first-${x.screen}`, x.title, x.sub, () => openMenuItem(t, svc, it, reload))] : [];
+  });
+  if (!rows.some((el) => el.dataset.testid?.startsWith('first-'))) return null;
+  return h('section', { class: 'section', 'aria-label': 'はじめに', 'data-testid': 'svc-first' },
+    h('h2', { class: 'section-title', text: 'はじめに' }), h('ul', { class: 'items' }, ...rows.map((el) => h('li', {}, el))));
+}
+const firstRow = (testid: string, title: string, sub: string, press: () => unknown): HTMLElement =>
+  h('button', { type: 'button', class: 'item two', 'data-testid': testid, onClick: () => void press() },
+    h('span', { class: 'item-main' }, h('span', { class: 'item-title', text: title }), h('span', { class: 'item-meta', text: sub })), icon('chevron', 18));
+/** LARU HP のサイトがある会社：チャットの窓は、HP の画面の入切だけで出せる（タグを貼らなくてよい）。読めない・無いときは null */
+async function ownSite(): Promise<SiteRow | null> {
+  try { const { sites } = await api('/api/sites') as { sites: SiteRow[] }; return sites.find((x) => x.published) ?? sites[0] ?? null; } catch { return null; }
+}
+
 /** ご契約前の会社：紹介と、プランの画面への入口（LARU CALL は、AI の電話受付のお試しも） */
 function serviceBefore(svc: LaruSvc) {
   const sv = SERVICES[svc];
@@ -1473,7 +1544,7 @@ function serviceBefore(svc: LaruSvc) {
     h('div', { class: 'note info', 'data-testid': 'svc-before' },
       `この会社では、まだ ${sv.product} を使っていません。プランは、このアプリの中で申し込めます。`,
       h('button', { type: 'button', class: 'primary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, `${sv.product} のプランを見る`)),
-    svc === 'call' ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-try', onClick: () => void (async () => { if (await ensureAi()) void openPage(inApp('/in-app/call/try')); })() }, 'AI の電話受付を試す') : null);
+    svc === 'call' ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-try', onClick: () => void tryCall() }, 'AI の電話受付を試す') : null);
 }
 
 /** 一覧を出せなかったとき：わけ（見られない・いまは出せない・読めなかった）と、やり直し。契約と設定は下に残す */
@@ -1589,6 +1660,11 @@ async function callScreen(o: { state?: CallState; quiet?: boolean } = {}) {
     call?.limit === 'reached' ? callStatusNote(call, 'tab') : null,
     before ? null : callSetupNote(call, hasMenu),
     list.sample ? sampleLine() : null,
+    whole && !list.items.length && !before ? firstUse(t, 'call', menu, () => reload(false), [
+      { screen: 'call.onboarding', title: '電話の受け付けをはじめる', sub: '番号・受付の内容・つなぎ先を、順に決めます。' },
+      { screen: 'call.qa', title: 'AI に答えを教える', sub: 'よく聞かれることと、その答えを入れます。' },
+      { screen: 'call.routing', title: '人につなぐときの決まり', sub: 'だれに・いつ電話をつなぐかを決めます。' },
+    ]) : null,
     statRow(
       ['今日の受付', shown(list.counts.today ?? (whole ? list.items.filter((x) => sameDay(x.at)).length : undefined))],
       ['未対応', shown(list.counts.open ?? (whole ? list.items.filter((x) => !x.handled).length : undefined))],
@@ -1700,9 +1776,19 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   const row = (c: Conversation) => conversationItem(c, t, () => reload(false));
   const rows = h('ul', { class: 'items', 'data-testid': 'conversations' }, ...list.items.map((c) => h('li', {}, row(c))));
   const whole = state === 'all' && !list.next;
+  const fresh = whole && !list.items.length && !before;         // 会話が、まだ 1 件も無い
+  const mine = fresh && menuGroups(menu, 'chat').length ? await ownSite() : null;
+  if (!live(t)) return;
   page({ title: 'LARUbot', eyebrow: 'チャット', tab: 'chat', refresh: () => reload(true), keep: quiet, pill: menuGroups(menu, 'chat').length ? menuPill('chat') : before ? tag('ご契約前', 'muted') : null },
     before ? beforeNote('chat') : null,
     list.sample ? sampleLine() : null,
+    fresh ? firstUse(t, 'chat', menu, () => reload(false), [
+      { screen: 'bot.qa', title: 'AI に答えを教える', sub: 'よく聞かれることと、その答えを入れます。' },
+      { screen: 'bot.settings', title: 'あいさつと見た目を決める', sub: 'お客さまに見える、チャットの窓の設定です。' },
+      ...(mine ? [{ el: firstRow('first-hp.laru', 'ホームページにチャットを出す', `「${mine.name}」のサイトに、チャットの窓を出します。`,
+        () => enter(t, (back) => laruScreen('hp', 'hp.laru', { site: mine.id }, back, { title: 'チャットと SEO の記事' }), () => reload(false))) }] : []),
+      { screen: 'bot.install', title: mine ? 'ほかのホームページに置く' : 'ホームページにチャットを置く', sub: 'サイトに貼るタグと、置き方を見られます。' },
+    ]) : null,
     statRow(
       ['今日の会話', shown(list.counts.today ?? (whole ? list.items.filter((x) => sameDay(x.at)).length : undefined))],
       ['担当者待ち', shown(list.counts.open ?? (whole ? list.items.filter((x) => x.open).length : undefined))]),
@@ -2140,9 +2226,18 @@ async function seoScreen(o: { status?: ArticleFilter; quiet?: boolean } = {}) {
   const countOf = (s: ArticleStatus) => shown(list.counts[s] ?? (whole ? list.items.filter((x) => x.status === s).length : undefined));
   // 「公開の予定」は、いまの larubot には無い（いつも 0 件）。予定のある会社にだけ、数としぼり込みを出す
   const planned = (list.counts.scheduled ?? 0) > 0 || status === 'scheduled' || list.items.some((x) => x.status === 'scheduled');
+  const create = menuGroups(menu, 'seo').flatMap((g) => g.items).find((i) => i.screen === 'seo.create' && !i.locked);
+  const fresh = whole && !list.items.length && !before;         // 記事が、まだ 1 本も無い
   page({ title: 'LARU SEO', eyebrow: 'SEO', tab: 'seo', refresh: () => reload(true), keep: quiet, pill: menuGroups(menu, 'seo').length ? menuPill('seo') : before ? tag('ご契約前', 'muted') : null },
     before ? beforeNote('seo') : null,
     list.sample ? sampleLine() : null,
+    fresh ? firstUse(t, 'seo', menu, () => reload(false), [
+      { screen: 'seo.setup', title: '公開先をつなぐ', sub: '記事を出すサイトと、検索のデータをつなぎます。' },
+      { screen: 'seo.create', title: '記事をつくる', sub: 'キーワードを入れると、AI が下書きを書きます。' },
+      { screen: 'seo.keywords', title: 'キーワードを探す', sub: 'どんな言葉で検索されているかを調べます。' },
+    ]) : null,
+    // 毎日の仕事：記事をつくる（メニューを開かずに、ここから）
+    create && !fresh && !before ? h('button', { type: 'button', class: 'primary', 'data-testid': 'seo-create', onClick: () => openMenuItem(t, 'seo', create, () => seoScreen()) }, '記事をつくる') : null,
     planned
       ? statRow(['公開済み', countOf('published')], ['公開の予定', countOf('scheduled')], ['下書き', countOf('draft')])
       : statRow(['公開済み', countOf('published')], ['下書き', countOf('draft')]),
@@ -2307,7 +2402,20 @@ function articleEditScreen(cid: string, d: ArticleDetail, done: (saved: boolean)
  */
 async function sitesScreen(o: { quiet?: boolean } = {}) {
   return laruScreen('hp', 'hp.home', hpSite ? { site: hpSite } : {}, () => undefined,
-    { quiet: o?.quiet === true, title: 'LARU HP', root: true, onFail: () => sitesListScreen() });
+    { quiet: o?.quiet === true, title: 'LARU HP', root: true, onFail: () => sitesListScreen(), view: firstSiteBody });
+}
+/** サイトがまだ無い会社：紹介と、作る手順（サイトを作れる人のときだけ。作れない人・サイトのある会社では null＝記述のとおりに出す） */
+function firstSiteBody(sc: Screen): Body | null {
+  const only = sc.blocks.length === 1 ? sc.blocks[0] : null;
+  if (only?.type !== 'note' || only.action?.open?.kind !== 'native' || only.action.open.target !== 'hp.new-site') return null;
+  return [
+    ...introBody('hp').slice(0, 1),
+    h('section', { class: 'card', 'aria-label': 'サイトができるまで' }, h('h2', { class: 'card-title', text: 'サイトができるまで' }),
+      h('ol', { class: 'steps' }, ...FIRST_SITE_STEPS.map((label, i) => h('li', { class: 'step' },
+        h('span', { class: 'step-dot', 'aria-hidden': 'true' }), h('span', { class: 'step-no', text: String(i + 1).padStart(2, '0') }), h('span', { class: 'step-label', text: label }))))),
+    h('button', { type: 'button', class: 'primary brand', 'data-testid': 'site-new', onClick: () => createSiteScreen() }, 'サイトを作る'),
+    h('p', { class: 'hint', text: '作る・直す・プレビューは、無料で使えます。' }),
+  ];
 }
 async function sitesListScreen(o: { quiet?: boolean } = {}) {
   const quiet = o?.quiet === true;   // 読み直し（引いて更新・開き直し）：いまの画面を出したまま読む
@@ -2329,7 +2437,7 @@ async function sitesListScreen(o: { quiet?: boolean } = {}) {
         h('div', { class: 'section-head' },
           h('h2', { class: 'section-title', text: 'サイト' }),
           sites.length ? h('button', { type: 'button', class: 'link', 'data-testid': 'site-new', onClick: () => createSiteScreen() }, '新しいサイトを作る') : null),
-        sites.length ? h('ul', { class: 'list', 'data-testid': 'sites' }, ...sites.map(siteRow)) : null),
+        sites.length ? h('ul', { class: 'list', 'data-testid': 'sites' }, ...sites.map((x) => siteRow(x))) : null),
       sites.length ? null : h('div', { class: 'note info', 'data-testid': 'sites-empty' },
         'まだサイトがありません。いくつかの質問に答えると、業種に合う構成でサイトの下書きを作れます。',
         h('button', { type: 'button', class: 'primary brand', 'data-testid': 'site-new', onClick: () => createSiteScreen() }, 'サイトを作る')),
@@ -2350,40 +2458,56 @@ async function sitesListScreen(o: { quiet?: boolean } = {}) {
 function createSiteScreen() {
   const t = begin();
   site = null;
-  const pick = (id: string, options: Array<{ value: string; label: string }>, value: string) => {
-    const el = h('select', { id }, ...options.map((o) => h('option', { value: o.value, text: o.label }))) as HTMLSelectElement;
-    el.value = value;
-    return el;
-  };
-  const industry = pick('cs-industry', INDUSTRY_CHOICES, 'beauty');
-  const name = h('input', { id: 'cs-name', type: 'text', maxlength: '120', required: true, autocomplete: 'organization' }) as HTMLInputElement;
-  const area = h('input', { id: 'cs-area', type: 'text', maxlength: '80' }) as HTMLInputElement;
-  const description = h('input', { id: 'cs-description', type: 'text', maxlength: '110' }) as HTMLInputElement;
-  const from = h('input', { id: 'cs-from', type: 'text', maxlength: '2000', inputmode: 'url', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'https://example.com', 'aria-describedby': 'cs-from-note' }) as HTMLInputElement;
-  const goal = pick('cs-goal', GOALS.map((g) => ({ value: g.value, label: g.label })), exampleFor('beauty').goal);
-  const look = pick('cs-look', DESIGN_PRESETS.map((p) => ({ value: p.id, label: p.name })), 'refined');
-  const lookNote = h('p', { class: 'hint', 'data-testid': 'cs-look-note' });
+  const field = (id: string, max: string, more: Record<string, unknown> = {}) => h('input', { id, type: 'text', maxlength: max, ...more }) as HTMLInputElement;
+  // 店の名前：会社の名前を入れておく（ちがう名前の店なら、そのまま打ち替えられる）
+  const name = field('cs-name', '120', { autocomplete: 'organization', value: companyName() || undefined });
+  if (!companyName()) void readCompanyName().then((n) => { if (n && live(t) && !name.value) { name.value = n; paint(); } });
+  name.addEventListener('focus', () => { if (name.value && name.value === companyName()) window.setTimeout(() => name.select(), 0); });
+  const area = field('cs-area', '80');
+  const description = h('textarea', { id: 'cs-description', rows: 2, maxlength: '110' }) as HTMLTextAreaElement;
+  const from = field('cs-from', '2000', { inputmode: 'url', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'https://example.com', 'aria-describedby': 'cs-from-note' });
   let goalTouched = false;
+  const goal = choicePicker({ label: '来た人にしてほしいこと', testid: 'cs-goal', value: '', options: GOALS.map((g) => ({ value: g.value, label: g.label })), change: () => { goalTouched = true; paint(); } });
+  const industry = industryPicker((v) => { if (!goalTouched) goal.set(exampleFor(v).goal); error.hidden = true; hints(); paint(); });
+  const look = lookPicker('refined', (v) => { looks.textContent = lookNote(v); paint(); });
+  const looks = h('p', { class: 'hint', 'data-testid': 'cs-look-note', text: lookNote('refined') });
   const hints = () => {
-    const ex = exampleFor(industry.value);
+    const ex = exampleFor(industry.value() || 'beauty');
     name.placeholder = `例：${ex.name}`; area.placeholder = `例：${ex.area}`; description.placeholder = `例：${ex.description}`;
-    if (!goalTouched) goal.value = ex.goal;
-    lookNote.textContent = DESIGN_PRESETS.find((p) => p.id === look.value)?.note ?? '';
   };
-  industry.addEventListener('change', hints);
-  goal.addEventListener('change', () => { goalTouched = true; });
-  look.addEventListener('change', hints);
   hints();
+  const intakeNow = (): IntakeAnswers => ({ industry: industry.value(), name: name.value.trim(), area: area.value.trim(), audience: '', goal: (goal.value() || 'contact') as IntakeAnswers['goal'], description: description.value.trim() });
+  // できあがりの見本：業種を選ぶと出て、選ぶたび・書くたびに変わる（この端末の中だけで作る。押すと、大きく見られる）
+  const frame = h('iframe', { sandbox: '', referrerpolicy: 'no-referrer', title: 'できあがりの見本', tabindex: '-1', 'data-testid': 'cs-preview-frame' });
+  const sampleBox = h('div', { class: 'start-sample', hidden: true, 'data-testid': 'cs-preview' },
+    h('div', { class: 'start-phone' }, frame,
+      h('button', { type: 'button', class: 'start-open', 'aria-label': 'できあがりの見本を大きく見る', 'data-testid': 'cs-preview-open', onClick: () => {
+        const ex = exampleFor(industry.value()); const v = intakeNow();
+        const made = makeStarterSite({ ...v, name: v.name || ex.name, description: v.description || ex.description }, look.value());
+        showPreview({ id: '', name: made.name, pages: made.pages as unknown as Page[], meta: { seo: made.pages[0].seo as SEOSettings, settings: made.settings as unknown as SiteSettings, industry: v.industry }, label: 'できあがりの見本' });
+      } })),
+    h('p', { class: 'hint', text: 'できあがりの見本です。押すと、大きく見られます。写真と「例」の文は、作ったあとで替えられます。' }));
+  let painting = 0;
+  function paint() {
+    window.clearTimeout(painting);
+    painting = window.setTimeout(() => {
+      if (!live(t) || !industry.value()) return;
+      try { frame.srcdoc = withAssetOrigin(previewFrames(starterPreview(intakeNow(), look.value()))); sampleBox.hidden = false; } catch { sampleBox.hidden = true; }
+    }, 250);
+  }
+  for (const el of [name, area, description]) el.addEventListener('input', paint);
   const error = h('p', { class: 'note error', role: 'alert', 'data-testid': 'cs-error', hidden: true });
+  const fail = (text: string, at?: HTMLElement) => { error.textContent = text; error.hidden = false; at?.scrollIntoView({ block: 'center' }); };
   const submit = h('button', { type: 'submit', class: 'primary brand', 'data-testid': 'cs-submit' }, '下書きを作る');
   const form = h('form', {
+    class: 'start-form', novalidate: true,
     onSubmit: async (e: Event) => {
       e.preventDefault();
-      const label = name.value.trim();
-      if (!label) { error.textContent = 'お店・会社の名前を入れてください'; error.hidden = false; return; }
+      const intake = intakeNow();
+      if (!intake.industry) return fail('業種を選んでください。', industry.el);
+      if (!intake.name) return fail('お店・会社の名前を入れてください。', name);
       submit.setAttribute('disabled', ''); error.hidden = true;
-      const intake: IntakeAnswers = { industry: industry.value, name: label, area: area.value.trim(), audience: '', goal: goal.value as IntakeAnswers['goal'], description: description.value.trim() };
-      const made = makeStarterSite(intake, look.value);
+      const made = makeStarterSite(intake, look.value());
       const facts = factsFromIntake(intake);
       try {
         const body = await api('/api/sites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
@@ -2398,6 +2522,7 @@ function createSiteScreen() {
         if (!id) throw new Error('作ったサイトを確かめられませんでした。サイトの一覧を確認してください');
         hpPlan = null;
         hpSite = id;
+        toast('サイトの下書きができました。');
         // いまのホームページがあるとき：続けて、読み取る画面へ（読んだ内容は、確かめてからサイトに入れる）。戻ると、作ったサイトの編集へ
         const url = withScheme(from.value).trim();
         if (url) return void laruScreen('hp', 'hp.import', { site: id, url }, () => void openSite(id), { title: 'ホームページから取り込む' });
@@ -2407,24 +2532,23 @@ function createSiteScreen() {
         if (e2 instanceof ApiError && e2.status === 401) return handleError(e2, createSiteScreen, t);
         submit.removeAttribute('disabled');
         const m = e2 instanceof ApiError ? e2.body?.error : null;
-        error.textContent = typeof m === 'string' && m ? m : e2 instanceof Error ? e2.message : 'サイトを作れませんでした';
-        error.hidden = false;
+        fail(typeof m === 'string' && m ? m : e2 instanceof Error ? e2.message : 'サイトを作れませんでした。');
       }
     },
   },
-  h('label', { for: 'cs-industry', text: '業種' }), industry,
+  h('p', { class: 'pick-label', text: '業種' }), industry.el,
   h('label', { for: 'cs-name', text: 'お店・会社の名前' }), name,
   h('label', { for: 'cs-area', text: '地域（任意）' }), area,
   h('label', { for: 'cs-description', text: 'ひとこと（任意）' }), description,
-  h('label', { for: 'cs-goal', text: '来た人にしてほしいこと' }), goal,
-  h('label', { for: 'cs-look', text: '見せ方' }), look, lookNote,
+  h('p', { class: 'pick-label', text: '来た人にしてほしいこと' }), goal.el,
+  h('p', { class: 'pick-label', text: '見せ方' }), look.el, looks, sampleBox,
   h('label', { for: 'cs-from', text: 'いまのホームページの URL（あれば）' }), from,
   h('p', { class: 'hint', id: 'cs-from-note', text: '入れると、このあと、店の紹介・電話番号・住所・営業時間・サービスを読み取って、下書きに入れられます。' }),
   error, submit);
   page({ title: '新しいサイト', eyebrow: 'HP', tab: 'hp', back: () => void sitesScreen() },
     h('p', { class: 'lead', text: '質問に答えると、業種に合う構成でサイトの下書きを作ります。写真や文章は、あとから自由に直せます。' }),
     form,
-    h('button', { type: 'button', class: 'secondary', onClick: () => void sitesScreen() }, 'サイトのホームへ'));
+    h('button', { type: 'button', class: 'link muted', 'data-testid': 'cs-cancel', onClick: () => void sitesScreen() }, 'やめる'));
 }
 
 /* ── サイト（写真・文章・保存・プレビュー・公開） ── */
@@ -2438,16 +2562,17 @@ function pagesFrom(raw: unknown): Page[] {
     : [{ id: 'page-main', name: 'トップページ', path: '/', blocks: Array.isArray(r) ? r : [] }];
 }
 
-async function openSite(id: string) {
+async function openSite(id: string, o: { back?: (() => void) | null; focus?: string } = {}) {
   const t = begin();
   site = null;
-  screen({ title: 'サイト', back: () => void sitesScreen() }, note(LOADING));
+  const out = o.back ?? (() => void sitesScreen());
+  screen({ title: 'サイト', back: out }, note(LOADING));
   try {
     const body = await api(`/api/sites/${encodeURIComponent(id)}`) as { site: Record<string, unknown>; content_version?: string };
     if (!live(t) || !t.who) return;
     const s: SiteState = { id, owner: t.who, name: String(body.site.name || ''), published: !!body.site.published, pages: pagesFrom(body.site.blocks_json),
       version: body.content_version ?? null, meta: metaFrom(body.site), editRev: 0, savedRev: 0,
-      saving: false, failed: '', conflict: false, held: null, restored: false, draft: 'none', draftSeq: 0 };
+      saving: false, failed: '', conflict: false, held: null, restored: false, draft: 'none', draftSeq: 0, back: o.back ?? null };
     const stored = await readDraft(t.who, id);
     if (!live(t)) return;
     const mem = memoryDrafts.get(mkey(t.who, id)) ?? null;
@@ -2460,14 +2585,15 @@ async function openSite(id: string) {
     }
     site = s;
     renderSite();
+    if (o.focus) showPart(s, o.focus);
   } catch (e) {
     if (!live(t)) return;
-    if (e instanceof ApiError && e.status === 404) return screen({ title: 'サイト', back: () => void sitesScreen() }, note('このサイトは表示できません（このアカウントのサイトではないか、削除されています）。', 'error', 'site-denied'), backButton());
-    handleError(e, () => openSite(id), t, { title: 'サイトの編集', eyebrow: 'HP', tab: 'hp', back: () => void sitesScreen() });
+    if (e instanceof ApiError && e.status === 404) return screen({ title: 'サイト', back: out }, note('このサイトは表示できません（このアカウントのサイトではないか、削除されています）。', 'error', 'site-denied'), backButton());
+    handleError(e, () => openSite(id, o), t, { title: 'サイトの編集', eyebrow: 'HP', tab: 'hp', back: out });
   }
 }
 
-function backButton() { return h('button', { type: 'button', class: 'secondary', 'data-testid': 'back', onClick: () => void leaveTo(sitesScreen) }, 'サイトのホームへ'); }
+function backButton(s: SiteState | null = null) { return h('button', { type: 'button', class: 'secondary', 'data-testid': 'back', onClick: () => void leaveTo(s?.back ?? sitesScreen) }, s?.back ? '戻る' : 'サイトのホームへ'); }
 async function leaveTo(next: () => unknown) { if (await confirmLeave('move')) next(); }
 
 /** 今の編集を端末に控える。書けたか（kept／failed）を画面に出す。書けなくてもメモリには残す */
@@ -2481,12 +2607,15 @@ async function keepDraft(s: SiteState): Promise<boolean> {
   return ok;
 }
 
-function markEdited(s: SiteState) { s.editRev++; s.failed = ''; void keepDraft(s); if (isCurrentSite(s)) renderStatusOnly(); }
+function markEdited(s: SiteState) { s.editRev++; s.failed = ''; void keepDraft(s); if (isCurrentSite(s)) { renderStatusOnly(); paintExamplesSoon(s); } }
 
 function renderStatusOnly() {
   const el = document.querySelector('[data-testid="save-status"]');
   if (el && site) { el.textContent = statusText(site); el.setAttribute('data-dirty', dirty(site) ? '1' : '0'); el.setAttribute('data-draft', site.draft); }
   document.querySelector('[data-testid="publish"]')?.toggleAttribute('disabled', !site || !canPublish(site));
+  // 下に付いて来る「保存」：保存していない変更があるときだけ（長い画面の途中でも、すぐ保存できるように）
+  const bar = document.querySelector<HTMLElement>('[data-testid="save-bar"]');
+  if (bar && site) { bar.hidden = !dirty(site) && !site.saving; bar.querySelector('[data-testid="bar-save"]')?.toggleAttribute('disabled', site.saving); }
 }
 const canPublish = (s: SiteState) => !dirty(s) && !s.saving && !s.failed && !s.conflict;
 function statusText(s: SiteState) {
@@ -2513,13 +2642,20 @@ function renderSite() {
     const def = BLOCK_DEFS[block.type as string];
     if (!def) continue;
     const editable = def.fields.filter((f) => f.type === 'text' || f.type === 'multiline' || f.type === 'image');
-    if (!editable.length) continue;
-    const box = h('section', { class: 'block', 'data-block': block.id }, h('h2', { text: blockLabel(block) }));
+    const parts = listParts(block);        // サービス・流れ・質問・営業時間・写真の並び（中身は、その節の画面で直す）
+    if (!editable.length && !parts.length) continue;
+    // 節の名前：その節の見出し（「対応内容」など）。種類の名前（「商品・サービス」）は、小さく添える
+    const named = sectionTitle(page.blocks as unknown as Block[], page.blocks.indexOf(block), blockLabel(block));
+    const box = h('section', { class: 'block', 'data-block': block.id }, h('h2', {}, named.name, named.kind ? h('span', { class: 'block-kind', text: named.kind }) : null));
     const fine: Node[] = [];              // ふだんは触らない項目（行き先・動く背景・埋め込みの URL）。「くわしい設定」にたたむ
     const fineLabels: string[] = [];
     for (const f of editable) {
       const value = String(block.data?.[f.key] ?? '');
+      // 見本の写真の説明（「サンプル写真。公開前に…」）は、写真を替えると外れる印。欄には出さない
+      if (f.key === 'bgImageAlt' && isStarterSamplePhoto((block.data ?? {}) as Record<string, unknown>)) continue;
       if (f.type === 'image') {
+        const sample = !!value && f.key === 'bgImage' && isStarterSamplePhoto((block.data ?? {}) as Record<string, unknown>);
+        if (sample) box.append(h('p', { class: 'photo-sample' }, h('span', { class: 'tag example', text: '見本の写真' }), 'お店の写真に替えてください'));
         box.append(h('div', { class: 'photo' },
           value ? h('img', { src: absAsset(value), alt: '', loading: 'lazy' }) : h('span', { class: 'empty', text: '写真なし' }),
           h('div', { class: 'photo-tools' },
@@ -2532,13 +2668,20 @@ function renderSite() {
           ? h('textarea', { rows: 3, 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label })
           : h('input', { type: 'text', 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label });
         (input as HTMLInputElement).value = value;
+        // 例文のままの欄：印を付ける。欄に入ると全部が選ばれて、そのまま打ち替えられる。直すと印が消える
+        const tagEl = h('span', { class: 'tag example', 'data-testid': 'example-tag', hidden: !isExampleField(f.key, value) || undefined, text: '例文' });
+        const mark = () => { const on = isExampleField(f.key, (input as HTMLInputElement).value); tagEl.hidden = !on; input.classList.toggle('is-example', on); };
+        mark();
+        input.addEventListener('focus', () => { if (isExampleField(f.key, (input as HTMLInputElement).value)) window.setTimeout(() => (input as HTMLInputElement).select(), 0); });
         input.addEventListener('input', () => {
           const i = page.blocks.findIndex((b) => b.id === block.id);
           page.blocks[i] = editStudioBlock(page.blocks[i], f.key, (input as HTMLInputElement).value);
+          mark();
           markEdited(s);
         });
-        if (FINE_FIELD.test(f.key)) { fine.push(h('label', { text: f.label }), input); fineLabels.push(f.label); }
-        else box.append(h('label', { text: f.label }), input);
+        const label = h('label', {}, f.label, tagEl);
+        if (FINE_FIELD.test(f.key)) { fine.push(label, input); fineLabels.push(f.label); }
+        else box.append(label, input);
       }
     }
     if (fine.length) {
@@ -2548,10 +2691,11 @@ function renderSite() {
       fold.addEventListener('toggle', () => { if (fold.open) openFine.add(key); else openFine.delete(key); });
       box.append(fold);
     }
+    for (const part of parts) box.append(partRow(s, page, block, part, named.name));
     fields.push(box);
   }
   const status = h('p', { class: 'status', 'data-testid': 'save-status', 'data-dirty': dirty(s) ? '1' : '0', 'data-draft': s.draft, text: statusText(s) });
-  screen({ title: s.name, back: () => void leaveTo(sitesScreen) },
+  screen({ title: s.name, back: () => void leaveTo(s.back ?? sitesScreen) },
     s.conflict ? h('div', { class: 'note warn', role: 'alert', 'data-testid': 'conflict' },
       '別の画面や端末で、このサイトが更新されています。この画面の変更は消していません（上書きもしていません）。',
       h('button', { type: 'button', class: 'secondary', onClick: () => void reloadKeepingDraft(s) }, '最新の内容を読み込む')) : null,
@@ -2565,20 +2709,93 @@ function renderSite() {
       } }, 'この端末の内容で開く（上の項目は、この端末の内容になります）')) : null,
     s.restored ? note('前回保存できていなかった編集を、この端末から戻しました。まだ保存していません。', 'info', 'restored') : null,
     status,
+    examplesNote(s),
     lastPhoto && lastPhoto.site === s && !uploading ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'photo-retry', onClick: () => uploadPhoto() }, '写真をもう一度送る') : null,
     ...fields,
     h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'primary', 'data-testid': 'save', onClick: () => void save(), disabled: s.saving || undefined }, '保存'),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'preview', onClick: preview }, 'プレビュー'),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'publish', onClick: () => void publish(), disabled: !canPublish(s) || undefined }, s.published ? 'この内容で公開し直す' : '公開する'),
-      h('button', { type: 'button', class: 'link', onClick: () => void leaveTo(() => hpContacts(s.id, () => void openSite(s.id))) }, 'このサイトの問い合わせ'),
+      h('button', { type: 'button', class: 'link', onClick: () => void leaveTo(() => hpContacts(s.id, () => void openSite(s.id, { back: s.back }))) }, 'このサイトの問い合わせ'),
     ),
     h('p', { class: 'note info', 'data-testid': 'publish-note', hidden: true }),
     // ページ・節（足す・並べ替え・消す）・全部の項目・デザイン・AI の文案は、HP のサーバーが出す画面で（Web の制作スタジオと同じ項目。2026-12-17）
-    h('button', { type: 'button', class: 'secondary', 'data-testid': 'open-structure', onClick: () => void leaveTo(() => laruScreen('hp', 'hp.edit', { site: s.id }, () => void openSite(s.id), { title: 'ページとデザイン' })) }, 'ページ・節・デザインを直す'),
+    h('button', { type: 'button', class: 'secondary', 'data-testid': 'open-structure', onClick: () => void saveThen(s, 'ページとデザイン', () => laruScreen('hp', 'hp.edit', { site: s.id }, () => void openSite(s.id, { back: s.back }), { title: 'ページとデザイン' })) }, 'ページ・節・デザインを直す'),
     h('p', { class: 'hint', text: 'ここでは文章と写真をすぐ直せます。ページや節の追加・並べ替え、色や書体は「ページ・節・デザインを直す」から。' }),
-    backButton(),
+    backButton(s),
+    h('div', { class: 'save-bar', 'data-testid': 'save-bar', hidden: (!dirty(s) && !s.saving) || undefined },
+      h('span', { class: 'save-bar-text', text: 'まだ保存していません' }),
+      h('button', { type: 'button', class: 'secondary', onClick: preview }, 'プレビュー'),
+      h('button', { type: 'button', class: 'primary', 'data-testid': 'bar-save', disabled: s.saving || undefined, onClick: () => void save() }, '保存')),
   );
+}
+
+/** 節の中の並び（サービス・流れ・質問・営業時間・写真）の 1 行：押すと、その節の画面で中身を直せる */
+function partRow(s: SiteState, page: Page, block: Block, part: ReturnType<typeof listParts>[number], name: string): HTMLElement {
+  return h('button', { type: 'button', class: 'part-row', 'data-testid': 'part-row', 'data-part': `${block.id}:${part.key}`,
+    onClick: () => void saveThen(s, name, () => laruScreen('hp', 'hp.edit.block', { site: s.id, page: page.id, block: block.id }, () => void openSite(s.id, { back: s.back, focus: `block-${block.id}` }), { title: blockLabel(block) })) },
+    h('span', { class: 'part-main' },
+      h('span', { class: 'part-title' }, part.label, part.example ? h('span', { class: 'tag example', 'data-testid': 'example-tag', text: part.key === 'schedule' ? '未入力' : '例文' }) : null),
+      h('span', { class: 'part-sub', text: part.summary })),
+    icon('chevron', 18));
+}
+
+/**
+ * 保存していない変更を保存してから、サーバーの画面（節の中身・ページとデザイン・AI）へ進む。
+ * 保存しないまま進むと、先の画面で直した分と食い違って、この画面の変更が「前の版の控え」になってしまう
+ */
+async function saveThen(s: SiteState, to: string, next: () => unknown) {
+  if (s.saving) return;
+  if (dirty(s)) {
+    if (!(await confirmSheet({ title: '保存してから進みます', text: `いま直した内容を保存して、「${to}」を開きます。`, ok: '保存して進む', cancel: 'やめる' })) || !isCurrentSite(s)) return;
+    await save();
+    if (!isCurrentSite(s) || dirty(s) || s.failed || s.conflict) return;
+  }
+  next();
+}
+
+/* ── 例文（【例】など）が残っている所の案内 ── */
+function examplesNote(s: SiteState): HTMLElement {
+  const names = examplePlaces(s.pages as unknown as SitePage[]);
+  return h('div', { class: 'note info examples', 'data-testid': 'examples', hidden: !names.length || undefined },
+    h('strong', { class: 'note-title', text: `例文のままの所が、あと ${names.length} つあります` }),
+    names.join('・'),
+    h('div', { class: 'examples-actions' },
+      h('button', { type: 'button', class: 'primary', 'data-testid': 'examples-ai',
+        onClick: () => void saveThen(s, 'AI で文章をまとめて作る', () => laruScreen('hp', 'hp.fill', { site: s.id }, () => void openSite(s.id, { back: s.back }), { title: 'AI で文章をまとめて作る' })) }, 'AI で文章をまとめて作る'),
+      h('button', { type: 'button', class: 'secondary', 'data-testid': 'examples-next', onClick: () => nextExample() }, '次の例文へ')));
+}
+let examplesTimer = 0;
+function paintExamplesSoon(s: SiteState) {
+  window.clearTimeout(examplesTimer);
+  examplesTimer = window.setTimeout(() => { if (isCurrentSite(s)) document.querySelector('[data-testid="examples"]')?.replaceWith(examplesNote(s)); }, 400);
+}
+/** 画面の中の、次の例文の所へ（いちばん下まで来たら、いちばん上へ戻る） */
+function nextExample() {
+  const marks = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="example-tag"]')).filter((el) => !el.hidden && el.offsetParent !== null);
+  if (!marks.length) return;
+  const top = headerHeight() + 24;
+  goTo(marks.find((el) => el.getBoundingClientRect().top > top + 40) ?? marks[0]);
+}
+const headerHeight = () => document.querySelector<HTMLElement>('header.bar')?.offsetHeight ?? 0;
+/** その所を、見出しのすぐ下に出して、少しのあいだ色を付ける */
+function goTo(el: HTMLElement) {
+  const target = el.closest<HTMLElement>('.part-row, .photo-sample') ?? el.closest('label')?.nextElementSibling as HTMLElement | null ?? el;
+  const y = window.scrollY + (el.closest('label') ?? target).getBoundingClientRect().top - headerHeight() - 24;
+  placeAt(Math.max(0, y));
+  target.classList.remove('here');
+  void target.offsetWidth;                       // 続けて押したときも、色を付け直す
+  target.classList.add('here');
+}
+/** 編集の画面を開いたときに出す所：photo＝最初の画面の写真・example＝最初の例文・block-（節の id） */
+function showPart(s: SiteState, focus: string) {
+  if (!isCurrentSite(s)) return;
+  const find = (sel: string) => document.querySelector<HTMLElement>(sel);
+  if (focus === 'example') return void nextExample();
+  const box = focus === 'photo' ? find('.photo-sample') ?? find('.photo') : focus.startsWith('block-') ? find(`[data-block="${CSS.escape(focus.slice(6))}"]`) : null;
+  if (!box) return;
+  placeAt(Math.max(0, window.scrollY + box.getBoundingClientRect().top - headerHeight() - 16));
+  if (focus === 'photo') { box.classList.add('here'); }
 }
 
 /**
@@ -2605,7 +2822,7 @@ function heldDiffNote(s: SiteState): HTMLElement {
 
 async function reloadKeepingDraft(s: SiteState) {
   if (dirty(s)) await keepDraft(s);      // この画面の変更は控え（とメモリ）に残す。読み込んだあと、自動では戻さない（版が違うため）
-  if (isCurrentSite(s)) await openSite(s.id);
+  if (isCurrentSite(s)) await openSite(s.id, { back: s.back });
 }
 
 /** 保存できた：送った世代までを保存済みにする。送ったあとに足した編集は未保存のまま控えに残す */
@@ -2765,7 +2982,7 @@ async function publish() {
       flash('サイトの公開は、有料プランで使えます。作る・直す・プレビューは、このままお使いいただけます。');
       if (!usesLaru()) return;                    // プランを売る画面が無い形（supabase のログイン）
       if (await confirmSheet({ title: '公開は、有料プランで使えます', text: '作る・直す・プレビューは、このまま無料でお使いいただけます。プランは、このアプリの中で申し込めます。', ok: 'プランを見る', cancel: '閉じる' }) && isCurrentSite(s)) {
-        void leaveTo(() => plansScreen('hp', null, '', () => void openSite(s.id)));
+        void leaveTo(() => plansScreen('hp', null, '', () => void openSite(s.id, { back: s.back })));
       }
       return;
     }

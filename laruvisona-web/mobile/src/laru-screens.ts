@@ -27,7 +27,8 @@ export type NativeTarget = 'call.reception' | 'chat.conversation' | 'seo.article
 /** 行き先 */
 export type Ref =
   | { kind: 'screen'; screen: string; params: Record<string, string> }
-  | { kind: 'native'; target: NativeTarget; id: string }
+  /** focus（hp.editor）：開いたときに出す所（photo＝最初の画面の写真・example＝例文が残っている最初の欄。知らない言葉なら、いちばん上から） */
+  | { kind: 'native'; target: NativeTarget; id: string; focus?: string }
   | { kind: 'tel'; number: string }
   | { kind: 'plans'; service: PlanService }
   | { kind: 'web'; path: string }
@@ -276,7 +277,8 @@ export function parseRef(v: unknown, scope: Scope = ''): Ref | null {
   }
   if (typeof o.native === 'string') {
     const id = str(o.id, ID_MAX);
-    return NATIVE.includes(o.native as NativeTarget) && id ? { kind: 'native', target: o.native as NativeTarget, id } : null;
+    const focus = typeof o.focus === 'string' && /^[a-z][a-z0-9_-]{0,39}$/i.test(o.focus) ? o.focus : null;
+    return NATIVE.includes(o.native as NativeTarget) && id ? { kind: 'native', target: o.native as NativeTarget, id, ...(focus ? { focus } : {}) } : null;
   }
   if (o.tel !== undefined) { const n = dialable(o.tel); return n ? { kind: 'tel', number: n } : null; }
   if (typeof o.plans === 'string') return PLAN_SERVICES.includes(o.plans as PlanService) ? { kind: 'plans', service: o.plans as PlanService } : null;

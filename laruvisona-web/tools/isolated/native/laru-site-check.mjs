@@ -26,6 +26,16 @@ await fetch(`${LARUBOT}/__test/reset`, { method: 'POST' });
 const TXT1 = `会社のサイトを、アプリから保存した文章（${Date.now() % 100000}）`;
 const TXT2 = 'メンバーが保存した文章';
 const site = (id) => `[data-site="${id}"]`;
+/** ホームのサイト → サイトのホーム → 編集の画面 */
+const openEditor = async (id) => {
+  await click(site(id));
+  for (let i = 0; i < 40; i++) {
+    const at = ((await cmd('look')).labels ?? []).findIndex((x) => x.startsWith('編集する'));
+    if (at >= 0) return cmd('click', { sel: 'main button', n: at });
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error('サイトのホームに「編集する」が出ない');
+};
 const FIELD = '[data-field="b-about:text"]';
 
 await dev.install();
@@ -44,7 +54,7 @@ await step('ログインすると、いまの会社（見本の会社）のサ�
 await shot('01-home');
 
 await step('保存：本文を変えて保存できる（admin。画面の会社を付けて送る）', async () => {
-  await click(site(SITE_A));
+  await openEditor(SITE_A);
   await wait('[data-testid="save-status"]', 30000);
   await fill(FIELD, TXT1);
   await click('[data-testid="save"]');
@@ -55,7 +65,7 @@ await step('保存：本文を変えて保存できる（admin。画面の会社
 await step('起動し直しても、保存した本文が出る（サーバーに保存されている）', async () => {
   await relaunch();
   await wait(site(SITE_A), 30000);
-  await click(site(SITE_A));
+  await openEditor(SITE_A);
   await wait(FIELD, 30000);
   const v = await cmd('value', { sel: FIELD });
   return v === TXT1 || `本文が違う：${v}`;
@@ -78,7 +88,7 @@ await step('会社を切り替えると、その会社（見本の会社B・メ�
 });
 
 await step('member：保存はできるが、公開は「管理者だけ」と断られる', async () => {
-  await click(site(SITE_B));
+  await openEditor(SITE_B);
   await wait('[data-testid="save-status"]', 30000);
   await fill(FIELD, TXT2);
   await click('[data-testid="save"]');

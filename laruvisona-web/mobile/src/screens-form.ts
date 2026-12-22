@@ -137,11 +137,13 @@ function localInput(iso: string | null): string {
 }
 
 /** perLine：1 行に 1 つの欄。max は 1 行の長さの上限なので、字数は数えず、長すぎる行があるときだけ知らせる */
-function counter(max: number | null, lines: number | null, read: () => string, perLine = false): { el: HTMLElement | null; update: () => void } {
+/** quiet：上限に近づくまでは数を出さない（1 行の欄・上限の大きい欄。いつも出すと、画面が数字だらけになる） */
+function counter(max: number | null, lines: number | null, read: () => string, perLine = false, quiet = false): { el: HTMLElement | null; update: () => void } {
   if (max === null && lines === null) return { el: null, update: () => undefined };
   const el = h('span', { class: 'counter', 'aria-hidden': 'true' });
   const update = () => {
     const v = read();
+    el.hidden = quiet && max !== null && Array.from(v).length < max * 0.7;
     const parts: string[] = [];
     let over = false;
     if (max !== null && !perLine) { const n = Array.from(v).length; parts.push(`${n} / ${max} 字`); over = over || n > max; }
@@ -185,7 +187,7 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
 
     switch (f.type) {
       case 'text': {
-        const c = counter(f.max, null, () => String(values[f.key] ?? ''));
+        const c = counter(f.max, null, () => String(values[f.key] ?? ''), false, true);
         const input = h('input', { id, type: f.input === 'text' ? 'text' : f.input, value: String(values[f.key] ?? ''), placeholder: f.placeholder ?? undefined,
           inputmode: f.input === 'tel' ? 'tel' : f.input === 'email' ? 'email' : f.input === 'url' ? 'url' : undefined,
           autocomplete: 'off', autocapitalize: f.input === 'text' ? undefined : 'off', spellcheck: f.input === 'text' ? undefined : 'false',
@@ -197,10 +199,11 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         break;
       }
       case 'textarea': {
-        const c = counter(f.max, f.lines ? f.maxLines : null, () => String(values[f.key] ?? ''), f.lines);
+        const c = counter(f.max, f.lines ? f.maxLines : null, () => String(values[f.key] ?? ''), f.lines, !f.lines && (f.max ?? 0) > 500);
         const area = h('textarea', { id, placeholder: f.placeholder ?? undefined, readonly: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined });
         area.value = String(values[f.key] ?? '');
-        const grow = () => { area.rows = Math.min(14, Math.max(f.lines ? 3 : 2, area.value.split('\n').length + (f.lines ? 1 : 0), Math.ceil(area.value.length / 26))); };
+        // まだ空のときは、薄く出している書き方の例が、最後まで読める高さにする
+        const grow = () => { area.rows = Math.min(14, Math.max(f.lines ? 3 : 2, area.value ? 0 : Math.min(4, Math.ceil((f.placeholder?.length ?? 0) / 19)), area.value.split('\n').length + (f.lines ? 1 : 0), Math.ceil(area.value.length / 26))); };
         grow();
         area.addEventListener('input', () => { values[f.key] = area.value; c.update(); grow(); syncAll(); ui.changed(path); });
         wrap.append(h('div', { class: 'field-head' }, label(id), c.el), area);

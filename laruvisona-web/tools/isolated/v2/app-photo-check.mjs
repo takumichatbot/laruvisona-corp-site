@@ -48,7 +48,7 @@ await p.click('nav.tabbar button[data-tab="home"]'); await settle(); await p.cli
 await check('新しいサイト：いまのホームページの URL を入れると、作ったあとに読み取る画面へ続く', async () => {
   await p.locator('main button', { hasText: '新しいサイトを作る' }).first().click().catch(() => row('サイトを作る').click());
   await p.locator('#cs-name').waitFor();
-  await p.locator('#cs-industry').selectOption('construction'); await p.fill('#cs-name', 'あおば工務店'); await p.fill('#cs-from', 'aoba.fake-shop.example');
+  await p.click('[data-testid="cs-industry"] [data-value="construction"]'); await p.fill('#cs-name', 'あおば工務店'); await p.fill('#cs-from', 'aoba.fake-shop.example');
   await shot('1-new-site', { fullPage: true });
   await p.getByTestId('cs-submit').click();
   await p.getByText('ホームページの URL').first().waitFor(); await settle();
