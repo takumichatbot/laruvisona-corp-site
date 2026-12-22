@@ -10,6 +10,27 @@ class LaruViewController: CAPBridgeViewController {
             for effect in [scroll.topEdgeEffect, scroll.bottomEdgeEffect, scroll.leftEdgeEffect, scroll.rightEdgeEffect] { effect.isHidden = true }
         }
     }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        keepClearOfWindowControls()
+    }
+
+    /// iPad で開いたとき（iPhone 用のアプリなので、窓の中に出る）：左上の窓の操作（3 つの点）が見出しの「戻る」に、
+    /// 右下の「大きくする」「回す」の丸いボタンが下のタブに重なる。その分だけ安全領域を広げて、画面の側（env(safe-area-inset-…)）へ伝える。
+    /// iPhone・iOS 25 までの iPad（ボタンはアプリの外に出る）・Mac では何もしない（2026-12-22）
+    private func keepClearOfWindowControls() {
+        guard #available(iOS 26.0, *), let window = view.window,
+              UIDevice.current.model.hasPrefix("iPad"), UIDevice.current.userInterfaceIdiom == .phone, !ProcessInfo.processInfo.isiOSAppOnMac else { return }
+        let base = window.safeAreaInsets                                                   // 窓の値で比べる（自分で広げた分を、もう一度足さない）
+        let clear = window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical))         // 窓の角（窓の操作）を避けた値
+        let extra = UIEdgeInsets(top: max(0, clear.top - base.top), left: 0,
+                                 bottom: max(0, LaruViewController.compatButtonsHeight - base.bottom), right: 0)
+        if additionalSafeAreaInsets != extra { additionalSafeAreaInsets = extra }
+    }
+
+    /// 右下の丸いボタンの上の端まで（窓の下から）。OS から値を取る方法が無いので、iPadOS 27.3 の写真で測った値
+    private static let compatButtonsHeight: CGFloat = 68
 }
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
