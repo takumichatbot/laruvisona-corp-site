@@ -605,7 +605,7 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
                   canRemove ? removeButton(i) : null),
                 inner[i].el);
             }),
-            items.length ? null : h('p', { class: 'hint', text: 'まだありません。' }),
+            items.length ? null : h('p', { class: 'hint', text: f.empty ?? 'まだありません。' }),
             canAdd ? h('button', { type: 'button', class: f.compact ? 'link repeat-add' : 'secondary', 'data-testid': 'repeat-add',
               onClick: () => { const now = asItems(values[f.key]); now.push(blankItem(rep)); values[f.key] = now; paint(); ui.changed(path); box.querySelector<HTMLElement>(':scope > .repeat-item:last-of-type input, :scope > .repeat-item:last-of-type textarea')?.focus(); } },
               `＋ ${f.addLabel ?? (word ? `${word}を足す` : '足す')}`) : null));

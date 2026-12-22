@@ -79,7 +79,7 @@ export type Field = FieldBase & (
    * compact：1 件を 1 行に並べる（時間帯の「開始・終了」など、短い項目が 2〜3 個のとき）。
    * sortable：並べ替え（上へ・下へ）を出すか。並びに意味の無いもの（部署など）は false（larubot の 24 回目の返事）。既定は true
    */
-  | { type: 'repeat'; fields: Field[]; items: Values[]; itemLabel: string | null; addLabel: string | null; min: number; max: number | null; compact: boolean; sortable: boolean }
+  | { type: 'repeat'; fields: Field[]; items: Values[]; itemLabel: string | null; addLabel: string | null; min: number; max: number | null; compact: boolean; sortable: boolean; empty: string | null }
 );
 
 /** 押す前の確かめ（小さな画面で聞く） */
@@ -420,7 +420,9 @@ export function parseField(v: unknown, depth = 0): Field | null {
       const items = arr(o.value).flatMap((x) => { const it = obj(x); return it ? [fillItem(fields, it)] : []; }).slice(0, 200);
       // add_label：頭の「＋」は、アプリが付ける（書いてあっても、無くても、同じに出す）
       return { ...base, type, fields, items, itemLabel: str(o.item_label, 40), addLabel: str(typeof o.add_label === 'string' ? o.add_label.replace(/^[\s+＋]+/, '') : null, 40), min: count(o.min) ?? 0, max: count(o.max), sortable: o.sortable !== false,
-        compact: o.compact === true && fields.length <= 3 && fields.every((x) => x.type !== 'group' && x.type !== 'repeat' && x.type !== 'textarea' && x.type !== 'richtext') };
+        compact: o.compact === true && fields.length <= 3 && fields.every((x) => x.type !== 'group' && x.type !== 'repeat' && x.type !== 'textarea' && x.type !== 'richtext'),
+        // 1 件も無いときの文（営業時間の「お休み」など）
+        empty: str(o.empty, 60) };
     }
     default:
       return null;

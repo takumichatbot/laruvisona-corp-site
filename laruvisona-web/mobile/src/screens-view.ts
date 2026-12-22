@@ -732,8 +732,10 @@ function blockEl(b: Block, host: ScreenHost, ctx: Ctx, n: number): HTMLElement |
     case 'steps':
       return titled(b.title, 'steps-block', h(b.marks === 'check' ? 'ul' : 'ol', { class: `todo-steps${b.marks === 'check' ? ' checks' : ''}`, 'data-testid': 'screen-steps' }, ...b.items.map((it, i) => h('li', { class: `todo-step${it.done ? ' done' : ''}` },
         h('span', { class: 'todo-mark', 'aria-hidden': 'true', text: it.done ? '✓' : b.marks === 'check' ? '!' : String(i + 1) }),
-        h('span', { class: 'todo-main' }, h('span', { class: 'todo-title' }, it.title, h('span', { class: 'visually-hidden', text: it.done ? '（済み）' : '（まだ）' })), it.text ? h('span', { class: 'todo-text', text: it.text }) : null),
-        it.action ? actionButton(it.action, host, { cls: it.action.style === 'primary' ? 'primary small' : 'secondary small' }) : null))));
+        // 文と押すもの：横に並べると文が細くなるときは、押すものを文の下へ送る
+        h('div', { class: 'todo-body' },
+          h('span', { class: 'todo-main' }, h('span', { class: 'todo-title' }, it.title, h('span', { class: 'visually-hidden', text: it.done ? '（済み）' : '（まだ）' })), it.text ? h('span', { class: 'todo-text', text: it.text }) : null),
+          it.action ? actionButton(it.action, host, { cls: it.action.style === 'primary' ? 'primary small' : 'secondary small' }) : null)))));
     case 'calendar':
       return calendarBlock(b, host);
     case 'buttons':
