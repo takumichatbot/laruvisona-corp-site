@@ -161,6 +161,7 @@ async function translateScreen(e: Env, o: { locale?: string; sample?: Sample; co
     const run: Action | undefined = write && allowed ? {
       label: info ? '再翻訳' : 'AI翻訳を実行', method: 'POST', path: doPath('translate.run', { site: site.id, locale: l.code }),
       confirm: { title: `${l.label}へ翻訳しますか？`, text: 'サイトの文章を、AI が翻訳します。1〜2 分かかることがあります。終わるまで、この画面のままお待ちください。', ok: info ? '再翻訳' : 'AI翻訳を実行' },
+      ai: true,
     } : undefined;
     return {
       id: l.code, title: l.label,
@@ -298,8 +299,8 @@ async function chatlogsScreen(e: Env, o: { analysis?: Analysis | null; analysisN
   ] });
   if (write && list.length) {
     blocks.push({ type: 'buttons', items: [
-      { label: 'AI分析（FAQ・課題抽出）', method: 'POST', path: doPath('chatlogs.analyze', { site: site.id }) },
-      { label: 'リードスコア分析', method: 'POST', path: doPath('chatlogs.leads', { site: site.id }) },
+      { label: 'AI分析（FAQ・課題抽出）', method: 'POST', path: doPath('chatlogs.analyze', { site: site.id }), ai: true },
+      { label: 'リードスコア分析', method: 'POST', path: doPath('chatlogs.leads', { site: site.id }), ai: true },
     ] });
   }
   if (o.analysisNote) blocks.push({ type: 'note', tone: 'warn', text: o.analysisNote });

@@ -56,6 +56,8 @@ export type Action = {
   input?: Field[];
   open?: Ref;
   then?: 'reload' | 'back';
+  /** 内容を外部の AI の会社へ送る操作。アプリは、押した人が「AI に送る内容」に同意しているかを、先に確かめる（2026-12-22） */
+  ai?: boolean;
 };
 
 export type Badge = { text: string; tone?: 'solid' | 'soft' | 'line' };
@@ -71,7 +73,7 @@ export type Block = BlockBase & (
   | { type: 'kv'; rows: Array<{ label: string; value: string; kind?: KvKind }> }
   /** submit.confirm：送る前の確かめ（一斉に送る、など。入力の確かめを通ってから、小さな画面で聞く） */
   /** unsaved：入力を変えたときに出す文（書かなければ「保存していない変更があります。」） */
-  | { type: 'form'; id: string; help?: string; fields: Field[]; unsaved?: string; submit?: { label?: string; method: Method; path: string; confirm?: Action['confirm'] } }
+  | { type: 'form'; id: string; help?: string; fields: Field[]; unsaved?: string; submit?: { label?: string; method: Method; path: string; confirm?: Action['confirm']; ai?: boolean } }
   | { type: 'list'; id: string; items: Row[]; next?: string | null; counts?: Record<string, number>; filters?: Filter[];
       search?: { key: string; placeholder?: string; value?: string }; empty?: string; add?: Action; bulk?: Action[] }
   | { type: 'text'; text: string }

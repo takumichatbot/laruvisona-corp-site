@@ -53,7 +53,7 @@ async function listScreen(e: Env): Promise<Screen> {
   const top: Action[] = [];
   if (write) top.push({ label: '新規投稿', style: 'primary', open: toScreen('hp.post', { site: site.id, id: 'new' }) });
   if (write && aiPlan) {
-    top.push({ label: 'AI記事生成', method: 'POST', path: doPath('blog.generate', { site: site.id }),
+    top.push({ label: 'AI記事生成', method: 'POST', path: doPath('blog.generate', { site: site.id }), ai: true,
       input: [{ key: 'keyword', label: 'ねらうキーワード（任意）', type: 'text', max: 120, placeholder: '例：渋谷 美容室 髪質改善', help: '空のままなら、サイトの内容から AI が決めます。下書きとして保存します（公開はしません）。' }] });
   }
   if (top.length) blocks.push({ type: 'buttons', items: top });

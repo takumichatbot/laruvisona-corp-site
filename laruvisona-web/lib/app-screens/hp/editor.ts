@@ -323,7 +323,7 @@ async function aiScreen(e: Env): Promise<Screen> {
         { key: 'facts', label: '使う情報（公開してよい事実）', type: 'textarea', max: 800, placeholder: '例：駅から徒歩3分。土日も営業。女性スタッフのみ',
           help: '書いた事実だけを使います。書いていない数字・資格・実績は書きません。' },
       ],
-      submit: { label: '案を出してもらう', method: 'POST', path: doPath('edit.ai', { site: site.id, page: page.id, block: block.id }) },
+      submit: { label: '案を出してもらう', method: 'POST', path: doPath('edit.ai', { site: site.id, page: page.id, block: block.id }), ai: true },
     }],
   };
 }

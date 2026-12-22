@@ -186,7 +186,7 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
     });
   }
   if (c.phone) reply.push({ label: '電話をかける', open: { tel: c.phone } });
-  if (write && (c.message ?? '').trim().length >= 10) reply.push({ label: 'AI で要約する', method: 'POST', path: doPath('contacts.summarize', { site, id: c.id }) });
+  if (write && (c.message ?? '').trim().length >= 10) reply.push({ label: 'AI で要約する', method: 'POST', path: doPath('contacts.summarize', { site, id: c.id }), ai: true });
   if (reply.length) blocks.push({ type: 'buttons', items: reply });
   if (write) {
     blocks.push({

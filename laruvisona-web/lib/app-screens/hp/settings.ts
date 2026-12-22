@@ -116,7 +116,7 @@ async function gmbScreen(e: Env, o: { replies?: string[]; replyFor?: number; mes
     items: reviews.map((v, i) => ({
       id: `review-${i}`, title: `${'★'.repeat(Math.max(0, Math.min(5, Math.round(v.rating ?? 0))))} ${v.author_name ?? ''}`.trim() || '口コミ',
       sub: [oneLine(v.text, 90) || '（コメントなし）', v.relative_time_description || null].filter(Boolean).join('・'),
-      ...(write ? { actions: [{ label: 'AI で返信案を作る', method: 'POST' as const, path: doPath('settings.gmb.reply', { ...siteParam(e), i: String(i) }) }] } : {}),
+      ...(write ? { actions: [{ label: 'AI で返信案を作る', method: 'POST' as const, path: doPath('settings.gmb.reply', { ...siteParam(e), i: String(i) }), ai: true }] } : {}),
     })),
     empty: '口コミは、まだありません。',
   });
@@ -151,7 +151,7 @@ async function auditScreen(e: Env, o: { speed?: { mobile: Speed | null; desktop:
   blocks.push({ type: 'text', text: 'サイトの表示の速さ（Google の PageSpeed）と、AI のサイト診断を行います。どちらも、少し時間がかかります（30 秒〜1 分ほど）。' });
   blocks.push({ type: 'buttons', items: [
     ...(site.published ? [{ label: '表示の速さを測る', method: 'POST' as const, path: doPath('audit.speed', { site: site.id }) }] : []),
-    ...(write ? [{ label: 'AI のサイト診断', style: 'primary' as const, method: 'POST' as const, path: doPath('audit.ai', { site: site.id }) }] : []),
+    ...(write ? [{ label: 'AI のサイト診断', style: 'primary' as const, method: 'POST' as const, path: doPath('audit.ai', { site: site.id }), ai: true }] : []),
   ] });
   if (!site.published) blocks.push({ type: 'note', tone: 'info', text: '表示の速さは、公開中のサイトで測れます。', action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
   if (o.speedNote) blocks.push({ type: 'note', tone: 'warn', text: o.speedNote });

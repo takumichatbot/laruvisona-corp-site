@@ -6,6 +6,7 @@ import { AppFail, doPath, longDate, oneLine, shortTime, toScreen, tokyoYmd, type
 import { hpRegistry } from '../lib/app-screens/hp/index.ts';
 import { screensVersion } from '../lib/app-screens/serve.ts';
 import { csvOf, setExportSender, type ExportMail } from '../lib/app-screens/export-mail.ts';
+import { setSupportSender, type SupportMail } from '../lib/app-screens/support-mail.ts';
 import { bucket } from '../lib/app-screens/hp/analytics.ts';
 import { deliveryWarning } from '../lib/app-screens/hp/contacts.ts';
 import type { HpContext } from '../lib/hp-account/context.ts';
@@ -62,6 +63,8 @@ const op = (env: Env, values: Record<string, unknown> = {}, ids: string[] = []):
 const block = <T extends Block['type']>(sc: Screen, type: T, pick: (b: Extract<Block, { type: T }>) => boolean = () => true) =>
   sc.blocks.find((b): b is Extract<Block, { type: T }> => b.type === type && pick(b as Extract<Block, { type: T }>));
 const allActions = (sc: Screen) => [...(sc.actions ?? []), ...sc.blocks.flatMap((b) => (b.type === 'buttons' ? b.items : b.type === 'note' && b.action ? [b.action] : []))];
+/** 回数の数え上げ（claimPublicRate）が答える値だけを決めた、にせの DB */
+const withRate = (env: Env, allowed: boolean | null = true): Env => ({ ...env, ctx: { ...env.ctx, service: () => ({ rpc: async () => ({ data: allowed, error: null }) }) as never } });
 const failOf = async (p: Promise<unknown>): Promise<AppFail> => { try { await p; } catch (e) { assert.ok(e instanceof AppFail, String(e)); return e; } throw new Error('断られなかった'); };
 
 test('道の組み立て：保存・実行の口は /api/app/do/ の下。空の値は付けない', () => {
@@ -908,7 +911,6 @@ test('設定と道具：週次レポート・Instagram・Google のお店と AI 
     if (c.method !== 'GET') return ok({ ok: true });
     return undefined;
   };
-  const withRate = (env: Env, allowed: boolean | null = true): Env => ({ ...env, ctx: { ...env.ctx, service: () => ({ rpc: async () => ({ data: allowed, error: null }) }) as never } });
 
   // 設定：週次レポートと、外部連携の入口
   const st = await hpRegistry.screen('hp.settings', envOf('admin', answer({ ig: { connected: true, media: [] } }), { site: SITE }).env);
@@ -980,4 +982,65 @@ test('設定と道具：週次レポート・Instagram・Google のお店と AI 
     setExportSender(async () => ({ ok: false, reason: 'not_configured' }));
     assert.equal((await failOf(hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'contacts', site: SITE })))).description, 'メール送信が設定されていません');
   } finally { setExportSender(null); }
+});
+
+test('お問い合わせ・報告：だれでも（閲覧のみ・サイトの無い会社でも）送れる。宛先は会社・返信先は本人。対象の番号は決めた形だけ', async () => {
+  const answer = (c: Call) => (c.path === '/api/sites' ? ok({ sites: [] }) : undefined);
+  const e = envOf('readonly', answer, { about: 'ai', ref: 'chat:123' });
+  const sc = await hpRegistry.screen('hp.support', e.env);
+  assert.equal(e.calls.length, 0, 'サイトは読まない');
+  const form = block(sc, 'form');
+  const kind = form?.fields.find((f) => f.key === 'kind');
+  assert.equal(kind?.type === 'radio' && kind.value, 'ai', '「報告する」から来たときは、選んだ形で開く');
+  assert.ok(sc.blocks.some((b) => b.type === 'note' && /チャットの会話（番号 123）/.test(b.text)));
+  assert.equal(form?.submit?.path, '/api/app/do/support.send?ref=chat%3A123');
+  assert.match(form?.help ?? '', /owner@example\.com へメール/);
+  // 変な対象・知らない種類は、使わない
+  const odd = await hpRegistry.screen('hp.support', envOf('admin', answer, { about: 'x', ref: 'chat:<b>1</b>' }).env);
+  assert.equal(odd.blocks.some((b) => b.type === 'note'), false);
+  assert.equal(block(odd, 'form')?.submit?.path, '/api/app/do/support.send');
+
+  const sent: SupportMail[] = [];
+  setSupportSender(async (m) => { sent.push(m); return { ok: true }; });
+  try {
+    const run = (values: Record<string, unknown>, allowed: boolean | null = true) => hpRegistry.run('support.send', 'POST', op(allowed === null ? e.env : withRate(e.env, allowed), values));
+    const done = await run({ kind: 'ai', text: '  料金が間違っています  ' });
+    assert.deepEqual([done.back, done.message], [true, '送りました。お返事は、メールでお送りします。']);
+    assert.equal(sent[0].replyTo, 'owner@example.com');
+    assert.equal(sent[0].subject, '【LARU アプリ】AI が作った内容を報告する');
+    assert.match(sent[0].text, /対象：チャットの会話（番号 123）\n会社：cmp_a\n送った人：owner@example\.com/);
+    assert.match(sent[0].text, /――――――――\n料金が間違っています\n――――――――/);
+    assert.deepEqual(Object.keys((await failOf(run({ text: 'a' }))).extra.fields ?? {}), ['kind']);
+    assert.deepEqual(Object.keys((await failOf(run({ kind: 'ai', text: '   ' }))).extra.fields ?? {}), ['text']);
+    assert.deepEqual(Object.keys((await failOf(run({ kind: 'ai', text: 'あ'.repeat(3001) }))).extra.fields ?? {}), ['text']);
+    assert.equal((await failOf(run({ kind: 'ai', text: 'a' }, false))).status, 429);
+    assert.equal((await failOf(run({ kind: 'ai', text: 'a' }, null))).status, 503, '数えられないときは送らない');
+    assert.equal(sent.length, 1, '断ったときは、送っていない');
+    setSupportSender(async () => ({ ok: false, reason: 'failed' }));
+    assert.equal((await failOf(run({ kind: 'other', text: 'a' }))).status, 503);
+  } finally { setSupportSender(null); }
+});
+
+test('内容を外部の AI の会社へ送る操作には、印（ai）が付いている（アプリが、同意を先に確かめる）。ほかの操作には付いていない', async () => {
+  const marked = async (name: string, env: Env) => {
+    const sc = await hpRegistry.screen(name, env);
+    const out: Array<[string, boolean]> = [];
+    for (const b of sc.blocks) {
+      if (b.type === 'form' && b.submit) out.push([b.submit.label ?? '', b.submit.ai === true]);
+      for (const a of b.type === 'buttons' ? b.items : b.type === 'list' ? b.items.flatMap((r) => [...(r.actions ?? []), ...(r.press ? [r.press] : [])]) : []) if (a.path) out.push([a.label, a.ai === true]);
+    }
+    return out;
+  };
+  const answer = (c: Call): ApiResult | undefined => {
+    if (c.path === `/api/sites/${SITE}`) return ok({ site: { ...sites[0], settings_json: {} } });
+    if (c.path.startsWith('/api/larubot/conversations')) return ok({ conversations: [{ id: C1, messages: [{ role: 'user', content: '料金は？' }], updated_at: '2026-12-17T01:00:00Z' }] });
+    if (/^\/api\/sites\/[^/]+\/posts/.test(c.path)) return ok({ posts: [] });
+    return undefined;
+  };
+  const params = { site: SITE };
+  assert.deepEqual((await marked('hp.translate', envOf('admin', answer, params).env)).map(([, ai]) => ai), [true, true, true]);
+  assert.deepEqual(await marked('hp.chatlogs', envOf('admin', answer, params).env), [['AI分析（FAQ・課題抽出）', true], ['リードスコア分析', true]]);
+  assert.deepEqual((await marked('hp.blog', envOf('admin', answer, params).env)).filter(([l]) => l === 'AI記事生成'), [['AI記事生成', true]]);
+  assert.deepEqual((await marked('hp.audit', envOf('admin', answer, { site: SITE2 }).env)), [['表示の速さを測る', false], ['AI のサイト診断', true]]);
+  assert.deepEqual((await marked('hp.contact', envOf('admin', answer, { site: SITE, id: C1 }).env)).filter(([, ai]) => ai), [['AI で要約する', true]]);
 });
