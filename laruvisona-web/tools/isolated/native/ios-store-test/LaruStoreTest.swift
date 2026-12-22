@@ -145,7 +145,12 @@ final class LaruStoreTest: XCTestCase {
         await step("自動更新を止める・戻す") {
             guard let tx = await owned()[base + "hp.hp_bot.monthly"] else { throw Fail("持っているプランが無い") }
             try session.disableAutoRenewForTransaction(identifier: UInt(tx.id))
-            try await tap("nav-back"); try await tap("open-plans"); try await until("止めた様子", has("plan-renew-hp-bot", "で終わります"), 40)
+            // 開いたままの画面が、自分で変わる（plugins/laru-store の renewal）。変わらなければ、開き直して見る
+            var byItself = true
+            do { try await until("開いたまま変わる", has("plan-renew-hp-bot", "で終わります"), 15) } catch { byItself = false }
+            check("自動更新を止めると、開いている画面が自分で変わる", byItself)
+            if !byItself { try await tap("nav-back"); try await tap("open-plans") }
+            try await until("止めた様子", has("plan-renew-hp-bot", "で終わります"), 40)
             let card = await text("plan-renew-hp-bot"); check("使える最後の日と、戻し方", card.hasPrefix("\(day(tx.expirationDate))で終わります（自動更新はオフ）"), card)
             await shot("cancelled")
             try await tap("nav-back"); try await until("アカウントの一覧にも出る", has("contract-hp", "で終わります"), 40)

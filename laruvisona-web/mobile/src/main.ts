@@ -3054,12 +3054,13 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const quiet = t.base !== undefined;   // 引いて更新・戻ってきたときの読み直し：いまの画面を出したまま読む
   site = null;
   const again = (text = '') => plansScreen(service, null, text, back);
+  let said = message;                    // いま出している知らせ（買いました、など）。裏での読み直しでは残し、引いて更新したら消す
   const info = SERVICE_INFO[service];
   const store = storeKind();
   const switcher = h('div', { class: 'segmented svc-switch', role: 'group', 'aria-label': 'サービス' },
     ...SERVICE_ORDER.map((k) => h('button', { type: 'button', class: 'seg', 'data-testid': `plans-${k}`, 'aria-pressed': k === service ? 'true' : 'false',
       onClick: () => { if (k !== service) void plansScreen(k, null, '', back); } }, SERVICE_INFO[k].product)));
-  const frame = (...body: Array<Node | null | false>) => page({ title: 'プランとお支払い', svc: info.tab, back, refresh: () => again(), keep: quiet }, switcher, ...body);
+  const frame = (...body: Array<Node | null | false>) => page({ title: 'プランとお支払い', svc: info.tab, back, refresh: () => again(behind?.silent ? said : ''), keep: quiet }, switcher, ...body);
   if (!quiet) frame(note(LOADING));
   if (!usesLaru()) { take(t); return frame(note('プランのお申し込みは、LARU アカウントでログインしたときに使えます。', 'info', 'plans-unavailable'), backHomeButton()); }
   const cidNow = laruAuth.companyNow();
@@ -3089,7 +3090,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const elsewhere = elsewhereLabel(service, st, svcPlan);
 
   const msg = h('p', { class: `note ${message ? 'info' : 'info'}`, role: 'status', 'data-testid': 'plans-note', text: message, hidden: !message || undefined });
-  const show = (text: string, kind: 'info' | 'warn' | 'error' = 'info') => { msg.className = `note ${kind}`; msg.textContent = text; msg.hidden = !text; if (text) msg.scrollIntoView({ block: 'nearest' }); };
+  const show = (text: string, kind: 'info' | 'warn' | 'error' = 'info') => { said = text; msg.className = `note ${kind}`; msg.textContent = text; msg.hidden = !text; if (text) msg.scrollIntoView({ block: 'nearest' }); };
   let busy = false;
   const storeAccount = store === 'google' ? 'この Google アカウントで' : 'この Apple ID で';
   // 次の更新で替わる先（この端末で、下のプランへの変更を済ませているとき）
@@ -3240,7 +3241,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'plans-manage', disabled: !store || undefined,
         onClick: () => void openManage(t, ownedPlan ? itemStoreId(ownedPlan) : undefined, (text) => show(text, 'warn'), (text) => void again(text)) }, 'サブスクリプションの管理')),
     backHomeButton());
-  void settleOwned(t, items, owned, cidNow, { st, services }, service, again);
+  if (!message) void settleOwned(t, items, owned, cidNow, { st, services }, service, again);   // 買った・復元したすぐあとは、反映を待つあいだなので渡し直さない
 }
 /**
  * この端末の購入が、いまの会社の契約に出ていないとき（まだ渡せていない・別の会社のもの・自動更新の印が古い）：もう一度 HP のサーバーへ渡す。
@@ -3568,7 +3569,7 @@ async function start() {
         if (!account) { pendingIntent = item; return; }
         void leaveTo(() => plansScreen(item.service, itemStoreId(item)));
       },
-      onDelivered: () => { forgetPlans(); },
+      onDelivered: () => { forgetPlans(); void refreshShown(true); },   // 契約が変わった：いまの画面も、出したまま読み直す（手続きの途中・入力の途中では読み直さない）
     });
   }
   await forgetSessionAfterReinstall();     // 入れ直し：Keychain に残った前のログインへ戻らない（その後で、同じ入れ方のまま古い保存先にあれば移す）

@@ -33,6 +33,8 @@ interface LaruStorePlugin {
   sync(): Promise<{ synced: boolean; transactions: StoreTx[] }>;
   manage(o?: { productId?: string }): Promise<void>;
   addListener(event: 'transaction', fn: (tx: AppleTx) => void): Promise<PluginListenerHandle>;
+  /** 定期購入の様子が変わった（自動更新を止めた・戻した・次の商品が替わった）。iPhone だけ */
+  addListener(event: 'renewal', fn: (tx: AppleTx) => void): Promise<PluginListenerHandle>;
   addListener(event: 'purchase', fn: (p: GooglePurchase) => void): Promise<PluginListenerHandle>;
   addListener(event: 'purchaseIntent', fn: (o: { productId: string }) => void): Promise<PluginListenerHandle>;
 }

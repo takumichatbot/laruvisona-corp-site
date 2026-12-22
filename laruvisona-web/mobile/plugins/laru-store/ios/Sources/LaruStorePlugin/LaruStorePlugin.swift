@@ -8,8 +8,8 @@ import UIKit
   - 買うときは、HP のサーバーが返した会社×人の札（account_token）を appAccountToken に付ける
   - 取引は、HP のサーバーが受け取ったあとに finish する（JS が finish を呼ぶまで終えない）。
     受け取れなかった取引は、次に開いたときに unfinished から送り直す
-  - Transaction.updates（更新・ほかの端末での購入・保留が通った等）と、App Store の画面からの購入の意思（PurchaseIntent）は、
-    出来事として JS へ渡す（JS が受け取るまで残す）
+  - Transaction.updates（更新・ほかの端末での購入・保留が通った等）・定期購入の様子の変化（自動更新を止めた・戻した等）・
+    App Store の画面からの購入の意思（PurchaseIntent）は、出来事として JS へ渡す（JS が受け取るまで残す）
 */
 @objc(LaruStorePlugin)
 public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
@@ -27,6 +27,7 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private var updates: Task<Void, Never>?
     private var intents: Task<Void, Never>?
+    private var statuses: Task<Void, Never>?
     private let cache = ProductCache()
 
     override public func load() {
@@ -34,6 +35,13 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
             for await result in Transaction.updates {
                 let list = await LaruStorePlugin.describeAll([result])
                 if let one = list.first { self?.emit("transaction", one) }
+            }
+        }
+        // 自動更新を止めた・戻した・プランを替えた（アプリの中の管理の画面・端末の「設定」・App Store のどこで変えても届く）
+        statuses = Task.detached(priority: .background) { [weak self] in
+            for await status in Product.SubscriptionInfo.Status.updates {
+                let list = await LaruStorePlugin.describeAll([status.transaction])
+                if let one = list.first { self?.emit("renewal", one) }
             }
         }
         if #available(iOS 16.4, *) {
@@ -48,6 +56,7 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
     deinit {
         updates?.cancel()
         intents?.cancel()
+        statuses?.cancel()
     }
 
     private func emit(_ event: String, _ data: [String: Any]) {

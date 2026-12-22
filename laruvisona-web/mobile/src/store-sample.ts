@@ -27,7 +27,8 @@ const handle: PluginListenerHandle = { remove: async () => undefined };
   この形を受けるのは隔離環境の HP のサーバーだけ（LARU_STORE_ALLOW_XCODE=1 かつ本番でない）
 */
 type Sub = { productId: string; original: string; accountToken: string; start: number; expires: number; willAutoRenew: boolean; renewsTo: string; finished: boolean };
-type Live = { subs: Sub[]; manage?: (subs: Sub[]) => void; delay?: number };
+/** on：アプリが付けた受け口（renewal など）。試験から呼ぶと、端末の「設定」で止めた、などを起こせる。tx：いまの取引の形 */
+type Live = { subs: Sub[]; manage?: (subs: Sub[]) => void; delay?: number; on?: Record<string, (x: unknown) => void>; tx?: (x: Sub) => unknown };
 const live = (): Live | null => (globalThis as { __laruStore?: Live }).__laruStore ?? null;
 const b64 = (o: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const jws = (o: unknown) => `${b64({ alg: 'ES256', x5c: ['xcode'] })}.${b64(o)}.c2ln`;
@@ -72,6 +73,6 @@ export function sampleStore() {
     async entitlements() { return { transactions: (live()?.subs ?? []).map(asTx) }; },
     async sync() { return { synced: true, transactions: (live()?.subs ?? []).map(asTx) }; },
     async manage() { const s = live(); s?.manage?.(s.subs); },
-    async addListener() { return handle; },
+    async addListener(event: string, fn: (x: unknown) => void) { const s = live(); if (s) { (s.on ??= {})[event] = fn; s.tx = asTx; } return handle; },
   };
 }

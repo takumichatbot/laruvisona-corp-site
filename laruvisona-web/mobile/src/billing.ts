@@ -246,7 +246,7 @@ export async function manageSubscriptions(productId?: string): Promise<string> {
 
 /**
  * ストアからの出来事（1 回だけ付ける）：
- * ・更新・ほかの端末での購入・保留が通った取引 → HP のサーバーへ渡す
+ * ・更新・ほかの端末での購入・保留が通った取引・自動更新の変化（止めた・戻した・次の商品が替わった）→ HP のサーバーへ渡す
  * ・App Store の画面からの購入の意思（PurchaseIntent）→ onIntent でプランの画面を開く（アプリの中で会社を確かめてから買う）
  */
 let listening = false;
@@ -255,6 +255,7 @@ export function listenStore(o: { onIntent: (item: ItemDef | null) => void; onDel
   listening = true;
   const handle = async (t: StoreTx) => { if ((await deliver(t)).done) o.onDelivered(); };
   void LaruStore.addListener('transaction', (t) => { void handle(t); });
+  void LaruStore.addListener('renewal', (t) => { void handle(t); });
   void LaruStore.addListener('purchase', (p: GooglePurchase) => { void handle(p); });
   void LaruStore.addListener('purchaseIntent', ({ productId }) => o.onIntent(itemByStoreId(productId)));
 }
