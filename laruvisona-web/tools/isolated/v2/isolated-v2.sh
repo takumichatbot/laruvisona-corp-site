@@ -209,6 +209,9 @@ api_start() {
     if [ "${LARUHP_V2_FAKE_ANTHROPIC:-}" = 1 ]; then export ANTHROPIC_API_KEY=isolated-v2 ANTHROPIC_BASE_URL="http://127.0.0.1:${LARUHP_V2_ANTHROPIC_PORT:-9840}"; fi
     # メールの会社の偽物（tools/isolated/v2/fake-resend.mjs。先に立てておく）：LARUHP_V2_FAKE_RESEND=1 のときだけ。メールは 1 通も外へ出ない
     if [ "${LARUHP_V2_FAKE_RESEND:-}" = 1 ]; then export RESEND_API_KEY=re_isolated_v2 RESEND_BASE_URL="http://127.0.0.1:${LARUHP_V2_RESEND_PORT:-9850}"; unset RESEND_WEBHOOK_SECRET; fi
+    # 写真素材・Gemini・お客さまの前のホームページの偽物（tools/isolated/v2/fake-web.mjs。先に立てておく）：LARUHP_V2_FAKE_WEB=1 のときだけ
+    unset UNSPLASH_ACCESS_KEY
+    if [ "${LARUHP_V2_FAKE_WEB:-}" = 1 ]; then export GEMINI_API_KEY=isolated-v2 UNSPLASH_ACCESS_KEY=isolated-v2 LARUHP_V2_FAKE_WEB LARUHP_V2_WEB_PORT="${LARUHP_V2_WEB_PORT:-9860}"; fi
     # 定期のメール（ステップ配信・週次レポート）の鍵。この置き場所の中だけで作る
     [ -s "$STATE/retention-secret" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/retention-secret")
     RETENTION_SECRET="$(cat "$STATE/retention-secret")"; export RETENTION_SECRET

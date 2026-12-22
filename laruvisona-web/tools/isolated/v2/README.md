@@ -11,6 +11,7 @@
 | PostgREST | v12.2.3。**内部トークン（HS256・aud＝laru-hp-internal）だけ**を受け付ける。トークンの無い要求は 401 | 本物 |
 | larubot のログイン | `fake-larubot.mjs`：ES256 の公開鍵（JWKS）と案内（openid-configuration）を出すだけ。試験のトークンは手元のコマンドで作る | **代わり** |
 | HP サービスのトークンの受け渡し | `token-bridge.mjs`：larubot のトークンを JWKS で確かめ、内部トークン（60 秒）を作る | **見本**（HP サービスに入れる前の形） |
+| 写真素材・Gemini・お客さまの前のホームページ | `fake-web.mjs`（9860）：`LARUHP_V2_FAKE_WEB=1` で api-start したときだけ、`no-external-fetch.cjs` がここへ向ける。写真の「ほかの選び方」と取り込みを `app-photo-check.mjs` で通す | **代わり** |
 | 画像の置き場 | `s3-stub.mjs`：S3 の形（署名 v4・入れ物ごとの鍵・公開と非公開・期限つき URL） | **代わり**（CDN・版の管理・マルチパートは無し） |
 
 待ち受けは 127.0.0.1 だけ（PostgreSQL :55442・PostgREST :55443・偽物の larubot :9810・S3 の代わり :9820）。

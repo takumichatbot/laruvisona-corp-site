@@ -5,6 +5,7 @@
 */
 import { randomUUID } from 'node:crypto';
 import { applyImport, splitAddress, splitHours, type ImportFacts } from '@/lib/migration-apply';
+import { siteStartUrl } from '@/lib/migration-fetch';
 import { normalizeDesign } from '@/lib/site-design';
 import type { Block as SiteBlock } from '@/types/laruHP';
 import { canWrite, failFrom, type Env, type Module, type OpEnv } from '../registry';
@@ -28,7 +29,7 @@ const SCAN_ERROR: Record<string, string> = {
 };
 
 const urlForm = (site: string, url: string): Block => ({
-  type: 'form', id: 'url', title: 'いまのホームページ',
+  type: 'form', id: 'url', title: 'いまのホームページ', unsaved: 'まだ読み取っていません。',
   help: '公開されている文章から、店の紹介・電話番号・住所・営業時間・サービスを読み取ります。元のホームページは変わりません。ご自分のホームページだけを入れてください。',
   fields: [{ key: 'url', label: 'ホームページの URL', type: 'text', input: 'url', value: url, required: true, max: 2000, placeholder: 'https://example.com' }],
   submit: { label: '読み取る', method: 'POST', path: doPath('import.read', { site }), ai: true },
@@ -38,7 +39,7 @@ async function importScreen(e: Env): Promise<Screen> {
   const { site } = await loadSite(e);
   if (!canWrite(e.ctx)) return { screen: 'hp.import', title: 'ホームページから取り込む', sub: site.name, blocks: [{ type: 'note', tone: 'info', text: '取り込めるのは、会社の管理者とメンバーです。' }] };
   return { screen: 'hp.import', title: 'ホームページから取り込む', sub: site.name, blocks: [
-    urlForm(site.id, (e.params.url ?? '').slice(0, 2000)),
+    urlForm(site.id, siteStartUrl(e.params.url) ?? ''),
     { type: 'note', tone: 'info', text: `読み取った内容は、次の画面で確かめて、直してからサイトに入れられます。${(e.ver ?? 1) >= 3 ? '写真は、写真の欄の「ほかの選び方」から取り込めます。' : ''}` },
   ] };
 }
@@ -66,7 +67,7 @@ const ops: Module['ops'] = {
       const hours = (Array.isArray(x.hours) ? x.hours : []).slice(0, MAX_HOURS).map((v) => s(v, 120)).filter(Boolean).map((v, i) => ({ id: `h${i}`, ...splitHours(v) }));
       const facts = { catchphrase: s(x.catchphrase, MAX.catchphrase), description: s(x.description, MAX.description), phone: s(x.phone, MAX.phone), address: s(x.address, MAX.address) };
       if (!Object.values(facts).some(Boolean) && !services.length && !hours.length) throw fieldError('url', '入れられる情報が見つかりませんでした。');
-      return { screen: { screen: 'hp.import', title: '読み取った内容', sub: site.name, blocks: [
+      return { message: '読み取りました。まだサイトには入れていません。', screen: { screen: 'hp.import', title: '読み取った内容', sub: site.name, blocks: [
         { type: 'note', tone: 'info', text: `${count(Number(sum.pageCount) || 1)} ページを読みました。まだサイトには入れていません。違う所を直してから、下のボタンを押してください。空にした項目は、いまのサイトのままになります。` },
         {
           type: 'form', id: 'facts', unsaved: 'まだサイトに入れていません。',

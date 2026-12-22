@@ -677,7 +677,7 @@ const ops: Module['ops'] = {
       const keys = proposal ? Object.keys(proposal.changes ?? {}) : [];
       const next = proposal && keys.length ? applySectionProposal(block, proposal, keys) : null;
       if (!proposal || !next) {
-        return { screen: { screen: 'hp.edit.ai', title: 'AI の案', sub: blockLabel(block), blocks: [
+        return { message: '案は出ませんでした。', screen: { screen: 'hp.edit.ai', title: 'AI の案', sub: blockLabel(block), blocks: [
           { type: 'note', tone: 'warn', text: missing.length ? `案を出すには、次の情報が要ります：${missing.join('・')}` : '今回は、直せる案が出ませんでした。書き方を変えて、もう一度お試しください。' },
         ] } };
       }
@@ -688,7 +688,7 @@ const ops: Module['ops'] = {
         if (!sub) return f?.label ?? k;
         return `${f?.label ?? top}（${Number(i) + 1} 件目）の${f?.item?.find((x) => x.key === sub)?.label ?? sub}`;
       };
-      return { screen: { screen: 'hp.edit.ai', title: 'AI の案', sub: blockLabel(block), blocks: [
+      return { message: '案ができました。まだ保存していません。', screen: { screen: 'hp.edit.ai', title: 'AI の案', sub: blockLabel(block), blocks: [
         { type: 'note', tone: 'info', text: 'まだ保存していません。よければ「この案を使う」を押してください（変わる所だけ並べています）。' },
         ...keys.map((k): Block => ({ type: 'kv', title: label(k), rows: [{ label: '案', value: proposal.changes[k] }, ...(proposal.before[k] ? [{ label: 'いま', value: proposal.before[k] }] : [])] })),
         ...(missing.length ? [{ type: 'note' as const, tone: 'info' as const, text: `もっと良くするには：${missing.join('・')}` }] : []),
