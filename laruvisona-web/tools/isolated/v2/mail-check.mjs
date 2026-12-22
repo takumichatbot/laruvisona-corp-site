@@ -1,0 +1,293 @@
+#!/usr/bin/env node
+/*
+  隔離環境 v2：LARU HP が出すメールを、本物の HP のサーバーで全部通す（2026-12-22）。メールは偽物の Resend（:9850）に届くだけで、1 通も外へ出ない。
+    node tools/isolated/v2/fake-resend.mjs &            … 先に立てる
+    LARUHP_V2_FAKE_RESEND=1 isolated-v2.sh api-start     … HP のサーバーを、偽物の Resend 向きで立てる
+    node tools/isolated/v2/mail-check.mjs --state <v2 の置き場所>
+  確かめること：問い合わせ（店・お客さま）と届いた／戻ってきたの知らせ・CRM の返信・予約（確定・リマインダー）・注文・ニュースレター（リンク・開封・クリック・配信停止）・
+  ステップ配信・公開のお知らせ・会員のパスワード再設定・データの書き出し・お問い合わせ・週次レポート・契約が終わったとき・Resend の設定の確かめ
+*/
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { mintToken, subFor } from './fake-larubot.mjs';
+import { mintInternalToken } from './token-bridge.mjs';
+
+const argv = process.argv.slice(2);
+const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
+const STATE = opt('state', process.env.LARUHP_ISOLATED_V2_STATE);
+const API = opt('api', 'http://127.0.0.1:3330'); const PGRST = opt('pgrst', 'http://127.0.0.1:55443');
+const LARUBOT = opt('larubot', 'http://127.0.0.1:9810'); const RESEND = opt('resend', 'http://127.0.0.1:9850');
+const OUT = opt('out', '');
+for (const u of [API, PGRST, LARUBOT, RESEND]) if (new URL(u).hostname !== '127.0.0.1') throw new Error('手元（127.0.0.1）だけ');
+const read = (f) => fs.readFileSync(path.join(STATE, f), 'utf8').trim();
+const SECRET = read('internal-jwt-secret'), ADMIN = read('admin-secret'), CRON = read('retention-secret');
+
+let okCount = 0; const failures = [];
+async function check(name, fn) { try { await fn(); okCount++; console.log(`OK｜${name}`); } catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); } }
+const assert = (c, m) => { if (!c) throw new Error(m); };
+const eq = (a, b, what) => assert(JSON.stringify(a) === JSON.stringify(b), `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
+const RUN = crypto.randomBytes(3).toString('hex');
+const CO = `cmp_mail_${RUN}`;
+const UID = 700_000 + crypto.randomInt(100_000) * 2;   // 週次レポートは人ごと・週ごとに 1 通なので、毎回ちがう人にする
+const P = { admin: { uid: UID, cid: CO, perm: 'admin' }, staff: { uid: UID + 1, cid: CO, perm: 'member' } };
+const mailOf = (who) => `u${who.uid}@example.com`;
+const token = (who) => mintToken(STATE, { lbUid: who.uid, email: mailOf(who), cid: who.cid, perm: who.perm, port: Number(new URL(LARUBOT).port) });
+async function svc(p, init = {}) {
+  const r = await fetch(`${PGRST}${p}`, { ...init, headers: { Authorization: `Bearer ${mintInternalToken({ role: 'service_role' }, SECRET)}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers || {}) } });
+  const t = await r.text(); if (!r.ok) throw new Error(`PostgREST ${p} ${r.status} ${t.slice(0, 200)}`); return t ? JSON.parse(t) : null;
+}
+const row = (p, b) => svc(p, { method: 'POST', body: JSON.stringify(b) }).then((r) => r[0]);
+async function api(p, { who, method = 'GET', body, headers = {}, app = false } = {}) {
+  const h = { ...headers }; if (app) h['X-LARUHP-Client'] = 'app; screens=2';
+  if (who) h.Authorization = `Bearer ${token(who)}`; if (who && method !== 'GET') h['x-laru-cid'] = who.cid;
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  const r = await fetch(p.startsWith('http') ? p : `${API}${p}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
+  const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch { /* HTML など */ }
+  return { status: r.status, json, text, headers: r.headers };
+}
+const cron = (p, key = ADMIN, body) => api(p, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body });
+const inbox = async () => (await (await fetch(`${RESEND}/__test`)).json()).mails;
+const clear = () => fetch(`${RESEND}/__test`, { method: 'DELETE' });
+const event = (id, type) => fetch(`${RESEND}/__test/event`, { method: 'POST', body: JSON.stringify({ id, type }) }).then((r) => r.json());
+const to = (list, addr) => list.filter((m) => m.to.includes(addr));
+const kept = [];
+const keep = (name, m) => { if (m) kept.push([name, m]); return m; };
+const hrefs = (html) => [...html.matchAll(/<a href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1].replaceAll('&amp;', '&'), m[2]]);
+const press = (a, who, values = {}) => api(a.path, { who, method: a.method, app: true, body: { ...(a.body ?? {}), values } });
+const formOf = (sc, id) => (sc.json?.blocks ?? []).find((b) => b.type === 'form' && (!id || b.id === id));
+
+// ── 見本の会社：管理者（作った人）と担当者。有料のプラン・公開中のサイト ──
+await clear();
+await cron('/api/cron/mail-setup?apply=1');   // 受け口を動かしておく（前の回が途中で終わると、止まったままのことがある）
+await fetch(`${LARUBOT}/__test/hp/company`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cid: CO }) });
+for (const who of Object.values(P)) await svc('/rpc/laruhp_ensure_profile', { method: 'POST', body: JSON.stringify({ p_id: subFor(who.uid), p_larubot_user_id: who.uid, p_email: mailOf(who), p_company_public_id: CO }) });
+await svc('/laruhp_company_plans', { method: 'POST', body: JSON.stringify({ cid: CO, plan: 'hp-bot-seo', subscription_status: 'active', billing_sub: subFor(P.admin.uid) }) });
+const block = (type, data) => ({ id: crypto.randomUUID(), type, data });
+const made = await svc('/rpc/laruhp_create_site', { method: 'POST', body: JSON.stringify({ p_company: CO, p_user: subFor(P.admin.uid), p_limit: 5, p_name: 'さくら珈琲店', p_slug: `mail-${RUN}`, p_industry: 'cafe',
+  p_blocks: { v: 2, pages: [{ id: 'p', name: 'トップページ', path: '/', blocks: [block('hero', { title: 'さくら珈琲店', subtitle: '駅前の珈琲店' }), block('contact', { heading: 'お問い合わせ', fields: ['name', 'email', 'message'] })] }] },
+  p_seo: { title: 'さくら珈琲店', description: '駅前の珈琲店' }, p_settings: { larubot: true, laruseo: true } }) });
+const SITE = made.site.id;
+
+await check('公開：はじめての公開で、公開した人へ URL のお知らせが届く。公開し直しでは送らない', async () => {
+  const p = await api(`/api/sites/${SITE}/publish`, { who: P.admin, method: 'POST', body: {} });
+  eq(p.status, 200, `公開 ${p.text.slice(0, 200)}`);
+  const m = to(await inbox(), mailOf(P.admin));
+  eq(m.length, 1, '通数'); keep('公開のお知らせ', m[0]);
+  assert(m[0].html.includes(`/hp/mail-${RUN}`), 'URL が無い');
+  await api(`/api/sites/${SITE}/publish`, { who: P.admin, method: 'POST', body: {} });
+  eq(to(await inbox(), mailOf(P.admin)).length, 1, '公開し直しのあと');
+});
+
+const page = async () => (await fetch(`${API}/hp/mail-${RUN}`)).text();
+await check('公開サイト：LARUbot・LARU SEO の付いたプランの会社なら、会社の ID でチャットの窓と記事の一覧が出る', async () => {
+  const html = await page();
+  assert(html.includes('https://larubot.tokyo/static/embed.js') && html.includes(`data-public-id="${CO}"`), 'チャットの窓が無い');
+  assert(html.includes('https://larubot.tokyo/embed/blog.js') && html.includes(`data-id="${CO}"`), '記事の一覧が無い');
+  assert(html.includes('id="laru-seo-articles"'), '記事の置き場が無い');   // 一覧へのリンクは https の URL のときだけ付く（手元は http。tests/hp-seo-articles.test.ts）
+});
+await check('アプリの「チャットと SEO の記事」：切ると、公開し直さなくても消える・入れると出る。プランに無い会社は、自分の物を出すと決めたときだけ', async () => {
+  const sc = await api(`/api/app/screens/hp.laru?site=${SITE}`, { who: P.admin, app: true });
+  eq(formOf(sc)?.fields.map((f) => f.value), [true, true], `入切 ${sc.text.slice(0, 200)}`);
+  const off = await press(formOf(sc).submit, P.admin, { chat: false, articles: false });
+  eq(off.status, 200, off.text.slice(0, 200));
+  let html = await page(); assert(!html.includes('embed.js') && !html.includes('blog.js'), '切っても出ている');
+  await press(formOf(sc).submit, P.admin, { chat: true, articles: true });
+  html = await page(); assert(html.includes('embed.js') && html.includes('blog.js'), '入れても出ない');
+  await svc(`/laruhp_company_plans?cid=eq.${CO}`, { method: 'PATCH', body: JSON.stringify({ plan: 'hp' }) });
+  html = await page(); assert(!html.includes('embed.js') && !html.includes('blog.js'), 'プランに無いのに出ている');
+  const own = await api(`/api/app/screens/hp.laru?site=${SITE}`, { who: P.admin, app: true });
+  if (formOf(own)) {   // この会社が LARUbot を使っているか分からない（偽物の larubot に契約が無ければ、案内だけ）
+    await press(formOf(own).submit, P.admin, { chat: true });
+    html = await page(); assert(html.includes('embed.js') && !html.includes('blog.js'), '自分の LARUbot を出せない');
+    await press(formOf(own).submit, P.admin, { chat: false });
+  } else {
+    assert((own.json?.blocks ?? []).some((b) => b.type === 'note' && b.action?.open?.plans), 'プランの案内が無い');
+  }
+  await svc(`/laruhp_company_plans?cid=eq.${CO}`, { method: 'PATCH', body: JSON.stringify({ plan: 'hp-bot-seo' }) });
+});
+
+await check('サイトを作る：LARUbot・LARU SEO の付いたプランの会社なら、初めから入っている（アプリ・制作スタジオは「切」で送ってくる）', async () => {
+  const make = async () => { const r = await api('/api/sites', { who: P.admin, method: 'POST', body: { name: `新しい店 ${crypto.randomBytes(2).toString('hex')}`, industry: 'cafe', blocks_json: { v: 2, pages: [] }, seo_json: {}, settings_json: { larubot: false, laruseo: false } } }); assert(r.status < 300, r.text.slice(0, 200)); const s = r.json.site.settings_json; await api(`/api/sites/${r.json.site.id}`, { who: P.admin, method: 'DELETE' }); return [s.larubot, s.laruseo]; };
+  eq(await make(), [true, true], 'hp-bot-seo');
+});
+
+let contactId = null;
+await check('問い合わせ：店（作った人）とお客さまに 1 通ずつ。届いた・戻ってきたの知らせが、問い合わせの画面に出る', async () => {
+  await clear();
+  const r = await api('/api/contact', { method: 'POST', body: { siteId: SITE, name: '山田 花子', email: 'hanako@example.net', phone: '090-0000-0001', message: '席の予約はできますか？', type: 'contact' } });
+  eq([r.status, r.json?.notified], [200, true], `送信 ${r.text.slice(0, 200)}`);
+  const list = await inbox(); eq(list.length, 2, '通数');
+  const shop = keep('店への通知', to(list, mailOf(P.admin))[0]), guest = keep('お客さまへの自動返信', to(list, 'hanako@example.net')[0]);
+  assert(shop?.subject.includes('山田 花子') && [shop.reply_to].flat()[0] === 'hanako@example.net', `店への通知 ${shop?.subject} ${shop?.reply_to}`);
+  assert(guest?.subject.includes('受付完了'), `自動返信 ${guest?.subject}`);
+  contactId = (await svc(`/contacts?site_id=eq.${SITE}&select=id,extra_fields`))[0].id;
+  eq((await event(shop.id, 'email.delivered')).status, 200, '届いたの知らせ');
+  eq((await event(guest.id, 'email.bounced')).status, 200, '戻ってきたの知らせ');
+  const x = (await svc(`/contacts?id=eq.${contactId}&select=extra_fields`))[0].extra_fields;
+  eq([x.owner_email_status, x.customer_email_status], ['delivered', 'bounced'], '控え');
+  eq((await fetch(`${RESEND}/__test/event`, { method: 'POST', body: JSON.stringify({ id: shop.id, type: 'email.bounced', badSecret: true }) }).then((v) => v.json())).status, 401, '署名の違う知らせ');
+  const sc = await api(`/api/app/screens/hp.contact?site=${SITE}&id=${contactId}`, { who: P.admin, app: true });
+  assert(/戻|届かな/.test(sc.text), `画面に出ない ${sc.text.slice(0, 300)}`);
+});
+await check('問い合わせの届け先：設定した届け先が先。作った人が会社から居なくなったら、残っている人へ', async () => {
+  const set = async (v) => { const s = (await svc(`/sites?id=eq.${SITE}&select=settings_json`))[0].settings_json; await svc(`/sites?id=eq.${SITE}`, { method: 'PATCH', body: JSON.stringify({ settings_json: { ...s, notifyEmail: v } }) }); };
+  const send = async () => { await clear(); const r = await api('/api/contact', { method: 'POST', body: { siteId: SITE, name: '佐藤', email: 'sato@example.net', message: 'テスト' } }); return [r.status, (await inbox()).filter((m) => m.subject.includes('お問い合わせ】')).map((m) => m.to[0])]; };
+  await set('shop@example.net'); eq(await send(), [200, ['shop@example.net']], '設定した届け先');
+  await set(''); eq(await send(), [200, [mailOf(P.admin)]], '作った人');
+  await svc(`/sites?id=eq.${SITE}`, { method: 'PATCH', body: JSON.stringify({ user_id: null }) }); await svc(`/laruhp_company_plans?cid=eq.${CO}`, { method: 'PATCH', body: JSON.stringify({ billing_sub: subFor(P.staff.uid) }) });
+  eq(await send(), [200, [mailOf(P.staff)]], '作った人が居ないとき');
+  await svc(`/sites?id=eq.${SITE}`, { method: 'PATCH', body: JSON.stringify({ user_id: subFor(P.admin.uid) }) });
+});
+await check('CRM の返信：お客さまへ届き、返信先は送った人', async () => {
+  await clear();
+  const r = await api('/api/crm/reply', { who: P.staff, method: 'POST', body: { contactId, message: 'お席をご用意できます。\n<b>12/24</b> 18:00 でお待ちしています。' } });
+  eq(r.status, 200, r.text.slice(0, 200));
+  const m = keep('CRM の返信', to(await inbox(), 'hanako@example.net')[0]);
+  assert([m?.reply_to].flat()[0] === mailOf(P.staff) && m.html.includes('&lt;b&gt;12/24&lt;/b&gt;'), `返信 ${m?.reply_to}`);
+});
+
+await check('ニュースレター：リンクは押せる形・配信停止は出さない人に送らない。開封とクリックを自分で数え、結果の画面に出る', async () => {
+  await clear();
+  const subs = [];
+  for (const [email, name] of [['aki@example.net', '秋山'], ['haru@example.net', null], ['gone@example.net', '解除の人']]) subs.push(await row('/newsletter_subscribers', { site_id: SITE, email, name, subscribed_at: new Date(Date.now() - 3 * 86400_000).toISOString(), ...(email.startsWith('gone') ? { unsubscribed_at: new Date().toISOString() } : {}) }));
+  const compose = await api(`/api/app/screens/hp.newsletter.compose?site=${SITE}`, { who: P.admin, app: true });
+  const sent = await press(formOf(compose).submit, P.admin, { segment: 'all', subject: '12 月のお知らせ', ab: false, body: '今月のおすすめです。\n詳しくは https://example.com/menu?m=12&t=a をご覧ください。\n<script>alert(1)</script>' });
+  eq(sent.status, 200, sent.text.slice(0, 300));
+  const list = await inbox(); eq(list.map((m) => m.to[0]).sort(), ['aki@example.net', 'haru@example.net'], '届いた人');
+  const m = keep('ニュースレター', to(list, 'aki@example.net')[0]);
+  assert(!m.html.includes('<script>') && m.html.includes('&lt;script&gt;'), '入力した HTML がそのまま入っている');
+  const link = hrefs(m.html).find((x) => x[1].startsWith('https://example.com/menu'));
+  assert(link && new URL(link[0]).pathname.startsWith('/api/newsletter/click/'), `リンク ${JSON.stringify(link)}`);
+  const pixel = /<img src="([^"]+\/api\/newsletter\/open\/[^"]+)"/.exec(m.html)?.[1];
+  assert(pixel, '開封の画像が無い'); assert(m.headers?.['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click', '配信停止のヘッダー');
+  const counts = async () => { const c = (await svc(`/newsletter_campaigns?site_id=eq.${SITE}&select=open_count,click_count,sent_count`))[0]; return [c.sent_count, c.open_count, c.click_count]; };
+  eq(await counts(), [2, 0, 0], '送った直後');
+  await fetch(pixel, { method: 'HEAD' }); eq(await counts(), [2, 0, 0], '確かめだけ（HEAD）は数えない');
+  const img = await fetch(pixel); eq([img.status, img.headers.get('content-type'), /no-store/.test(img.headers.get('cache-control'))], [200, 'image/gif', true], '画像');
+  await fetch(pixel); eq(await counts(), [2, 1, 0], '同じ人の 2 回目は数えない');
+  const go = await api(link[0]); eq([go.status, go.headers.get('location')], [302, 'https://example.com/menu?m=12&t=a'], 'リンクの行き先');
+  eq(await counts(), [2, 1, 1], 'クリック');
+  const bad = new URL(link[0]); bad.searchParams.set('u', 'https://evil.example/'); const no = await api(bad.href);
+  eq([no.status, no.headers.get('location')], [400, null], '書き換えた行き先');
+  const other = to(list, 'haru@example.net')[0]; await api(hrefs(other.html).find((x) => x[1].startsWith('https://example.com/'))[0]);
+  eq(await counts(), [2, 2, 2], '画像を出さない人のクリックは、開封にも数える');
+  eq((await event(m.id, 'email.opened')).status, 200, 'Resend からの開封の知らせ'); eq(await counts(), [2, 2, 2], '重ねて数えない');
+  const home = await api(`/api/app/screens/hp.newsletter?site=${SITE}`, { who: P.admin, app: true });
+  assert(home.text.includes('開封 100%'), `一覧 ${home.text.slice(0, 300)}`);
+  const stop = hrefs(m.html).find((x) => x[1] === '配信を停止する')[0];
+  assert((await api(stop)).text.includes('配信を停止しました'), '配信停止');
+  assert((await svc(`/newsletter_subscribers?id=eq.${subs[0].id}&select=unsubscribed_at`))[0].unsubscribed_at, '配信停止の保存');
+});
+
+await check('ステップ配信：問い合わせのあと、1 通目がすぐに届く。2 回動かしても 1 通', async () => {
+  await clear();
+  const mk = await api('/api/sequences', { who: P.admin, method: 'POST', body: { siteId: SITE, name: 'お礼', trigger: 'contact_form', steps: [{ delay: 0, subject: 'お問い合わせありがとうございます', body: '{{name}}様\n\nありがとうございます。' }, { delay: 24, subject: '確認のご連絡', body: 'いかがでしょうか。' }] } });
+  assert([200, 201].includes(mk.status), `作成 ${mk.status} ${mk.text.slice(0, 200)}`);
+  const on = await api(`/api/sequences?siteId=${SITE}&sequenceId=${mk.json.sequence.id}`, { who: P.admin, method: 'PATCH', body: { active: true } });
+  eq(on.status, 200, `有効に ${on.text.slice(0, 200)}`);
+  await api('/api/contact', { method: 'POST', body: { siteId: SITE, name: '高橋', email: 'takahashi@example.net', message: 'はじめまして' } });
+  await clear();
+  const r = await cron('/api/sequences/execute', CRON); eq([r.status, r.json?.sent, r.json?.failed], [200, 1, 0], r.text.slice(0, 200));
+  await cron('/api/sequences/execute', CRON);
+  const m = to(await inbox(), 'takahashi@example.net'); eq(m.length, 1, '通数'); keep('ステップ配信', m[0]);
+  assert(m[0].html.includes('高橋様'), '名前が入っていない');
+  eq((await cron('/api/sequences/execute', 'x')).status, 401, '鍵の違う呼び出し');
+});
+
+await check('予約：確定のお知らせが、店とお客さまへ。前の日のリマインダーが、お客さまへ 1 通', async () => {
+  await clear();
+  const week = () => Array.from({ length: 7 }, () => [{ start: 0, end: 1440 }]);
+  const config = { enabled: true, paymentMode: 'onsite', weekly: week(), daysOff: [], staff: [{ id: 'st1', name: '担当', weekly: week(), daysOff: [] }], resources: [], services: [{ id: 'sv1', name: 'カット', duration: 60, buffer: 0, price: 5000, staffIds: ['st1'], resourceIds: [] }], step: 60, leadMinutes: 0, advanceDays: 30, cancelHours: 0 };
+  const save = await api(`/api/sites/${SITE}/schedule`, { who: P.admin, method: 'PUT', body: { config, version: 0 } }); eq(save.status, 200, save.text.slice(0, 200));
+  // リマインダーは 24 時間前と 2 時間前。いまから 23 時間ほど先の枠を取る
+  const at = Date.now() + 23 * 3600_000; const day = new Date(at + 9 * 3600_000).toISOString().slice(0, 10);
+  const slots = (await api(`/api/hp/scheduling?siteId=${SITE}&day=${day}&serviceId=sv1&staffId=st1`)).json?.slots ?? [];
+  const slot = slots.map((s) => s.startsAt).filter((s) => Date.parse(s) <= at).at(-1) ?? slots[0]?.startsAt; assert(slot, '空き枠が無い');
+  const r = await api('/api/hp/scheduling', { method: 'POST', body: { action: 'reserve', siteId: SITE, clientKey: crypto.randomUUID(), token: crypto.randomBytes(32).toString('hex'), name: '予約 太郎', email: 'yoyaku@example.net', phone: '', serviceId: 'sv1', staffId: 'st1', startsAt: slot, configVersion: save.json.version } });
+  assert([200, 201].includes(r.status), `予約 ${r.status} ${r.text.slice(0, 200)}`);
+  await cron('/api/cron/booking-notifications');
+  let list = await inbox();
+  const shop = keep('予約の確定（店）', to(list, mailOf(P.admin))[0]), guest = keep('予約の確定（お客さま）', to(list, 'yoyaku@example.net')[0]);
+  assert(shop?.subject.includes('予約確定') && guest?.subject.includes('予約確定'), `届いた題 ${list.map((m) => m.subject)}`);
+  await clear(); const c = await cron('/api/cron/booking-reminders'); eq(c.status, 200, c.text.slice(0, 200));
+  await cron('/api/cron/booking-reminders');
+  list = to(await inbox(), 'yoyaku@example.net'); eq(list.length, 1, `リマインダーの通数（${c.text.slice(0, 120)}）`); keep('予約のリマインダー', list[0]);
+});
+
+await check('注文：店へ 1 通。送れなかった分は、5 分ごとの処理が送る', async () => {
+  await clear();
+  await row('/hp_orders', { site_id: SITE, stripe_session_id: `cs_test_${RUN}`, customer_email: 'buyer@example.net', amount: 3200, items: [{ name: 'コーヒー豆 200g', quantity: 2 }], status: 'paid', next_notification_at: new Date(Date.now() - 1000).toISOString() });
+  const r = await cron('/api/cron/shop-notifications'); assert(r.status === 200 && r.json?.sent >= 1, r.text.slice(0, 200));
+  const m = to(await inbox(), mailOf(P.admin)); eq(m.length, 1, '通数'); keep('注文のお知らせ', m[0]);
+  assert(m[0].html.includes('コーヒー豆 200g × 2') && m[0].html.includes('¥3,200'), '中身');
+});
+
+await check('会員：パスワードの再設定のメール。居ない人には送らず、同じ答えを返す', async () => {
+  await clear();
+  await row('/hp_members', { site_id: SITE, email: 'member@example.net', password_hash: 'x'.repeat(60), name: '会員の人' });
+  const a = await api('/api/hp/members/request-reset', { method: 'POST', body: { siteId: SITE, email: 'member@example.net' } });
+  const b = await api('/api/hp/members/request-reset', { method: 'POST', body: { siteId: SITE, email: 'nobody@example.net' } });
+  eq([a.status, a.text, b.status, b.text], [200, '{"ok":true}', 200, '{"ok":true}'], '答え');
+  const list = await inbox(); eq(list.map((m) => m.to[0]), ['member@example.net'], '届いた人'); keep('会員のパスワード再設定', list[0]);
+  assert(/\/hp\/member-reset\?site=/.test(list[0].html), '再設定のリンク');
+});
+
+await check('アプリから：お問い合わせ・報告は会社へ・返信先は送った人。データの書き出しは、本人へ添付で', async () => {
+  await clear();
+  const sc = await api('/api/app/screens/hp.support', { who: P.staff, app: true });
+  const f = formOf(sc); const kind = f.fields.find((x) => x.key === 'kind').options[0].value;
+  eq((await press(f.submit, P.staff, { kind, text: '使い方を教えてください。' })).status, 200, 'お問い合わせ');
+  let list = await inbox(); eq(list.length, 1, '通数'); keep('お問い合わせ・報告', list[0]);
+  eq([list[0].reply_to].flat()[0], mailOf(P.staff), '返信先'); assert(list[0].text.includes('使い方を教えてください。'), '本文');
+  await clear();
+  const ex = await api(`/api/app/screens/hp.export?site=${SITE}`, { who: P.admin, app: true });
+  const run = await press(formOf(ex, 'export').submit, P.admin, { kind: 'contacts' }); eq(run.status, 200, run.text.slice(0, 200));
+  list = await inbox(); eq([list.length, list[0]?.to[0], list[0]?.attachments?.length], [1, mailOf(P.admin), 1], '書き出しのメール'); keep('データの書き出し', list[0]);
+});
+
+await check('週次レポート：有料の会社の、止めていない人へ 1 通ずつ。同じ週は 2 通送らない。無料・ほかの会社の人には送らない', async () => {
+  await clear();
+  await svc('/daily_views', { method: 'POST', body: JSON.stringify([{ site_id: SITE, date: new Date(Date.now() - 86400_000).toISOString().slice(0, 10), views: 42 }]) });
+  eq((await api('/api/digest/settings', { who: P.staff, method: 'PATCH', body: { enabled: false } })).status, 200, '担当者は止める');
+  const r = await cron('/api/digest/send', CRON); eq(r.status, 200, r.text.slice(0, 300));
+  const mine = (list) => list.filter((m) => m.to[0] === mailOf(P.admin) || m.to[0] === mailOf(P.staff));
+  let list = mine(await inbox()); eq(list.map((m) => m.to[0]), [mailOf(P.admin)], '届いた人'); keep('週次レポート', list[0]);
+  assert(list[0].subject.includes('訪問42件') && list[0].html.includes('>42<'), `題 ${list[0].subject}`);
+  await cron('/api/digest/send', CRON); list = mine(await inbox()); eq(list.length, 1, '同じ週の 2 回目');
+});
+
+await check('契約が終わったら：サイトを非公開にして、会社の人へ 1 通（アプリ内課金の期限切れ）。もう一度契約すれば、同じ内容で公開できる', async () => {
+  await clear();
+  // Stripe の知らせの代わりに、毎日の読み直しと同じ道で「終わった」を写す（偽物の Stripe の契約）
+  const before = await svc(`/sites?id=eq.${SITE}&select=published,blocks_json`); eq(before[0].published, true, '終わる前');
+  const r = await fetch(`${API}/api/stripe/webhook`, { method: 'POST', body: '{}' }); assert(r.status >= 400, '署名の無い知らせは受けない');
+  await svc(`/laruhp_company_plans?cid=eq.${CO}`, { method: 'PATCH', body: JSON.stringify({ stripe_customer_id: `cus_${RUN}`, stripe_subscription_id: `sub_${RUN}`, billing_source: 'stripe' }) });
+  const STRIPE = opt('stripe', 'http://127.0.0.1:9830');
+  await fetch(`${STRIPE}/__test/subscription/sub_${RUN}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'canceled', customer: `cus_${RUN}`, metadata: { cid: CO, plan: 'hp-bot-seo', billing: 'monthly' } }) });
+  // ほかの確かめが残した会社の契約は、偽物の Stripe に無くて失敗に数えられることがある（503）。見るのは、この会社だけ
+  const sync = await cron('/api/cron/subscription-sync', ADMIN, {}); assert([200, 503].includes(sync.status) && sync.json?.companies > 0, `読み直し ${sync.status} ${sync.text.slice(0, 200)}`);
+  for (let i = 0; i < 20 && (await svc(`/sites?id=eq.${SITE}&select=published`))[0].published; i++) await new Promise((v) => setTimeout(v, 300));
+  const plan = (await svc(`/laruhp_company_plans?cid=eq.${CO}&select=subscription_status`))[0]; eq(plan.subscription_status, 'canceled', '契約');
+  const now = await svc(`/sites?id=eq.${SITE}&select=published,published_html,blocks_json`);
+  eq([now[0].published, now[0].published_html, JSON.stringify(now[0].blocks_json) === JSON.stringify(before[0].blocks_json)], [false, null, true], 'サイト');
+  await new Promise((v) => setTimeout(v, 600));
+  const mine = new Set([mailOf(P.admin), mailOf(P.staff)]);
+  const m = (await inbox()).filter((x) => mine.has(x.to[0]) && x.subject.includes('サイトを非公開にしました')); eq(m.length, 1, `通数 ${(await inbox()).map((x) => x.subject)}`); keep('契約が終わったとき', m[0]);
+  eq((await fetch(`${API}/hp/mail-${RUN}`)).status, 404, '公開の URL');
+  await svc(`/laruhp_company_plans?cid=eq.${CO}`, { method: 'PATCH', body: JSON.stringify({ subscription_status: 'active' }) });
+  eq((await api(`/api/sites/${SITE}/publish`, { who: P.admin, method: 'POST', body: {} })).status, 200, 'もう一度公開');
+});
+
+await check('Resend の設定の確かめ：読むだけ・止まっている受け口は、直すと言ったときだけ直す', async () => {
+  const state = async () => (await (await fetch(`${RESEND}/__test`)).json()).hooks[0].status;
+  await fetch(`${RESEND}/webhooks/wh_1`, { method: 'PATCH', headers: { Authorization: 'Bearer re_x' }, body: JSON.stringify({ status: 'disabled' }) });
+  const dry = await cron('/api/cron/mail-setup'); eq([dry.status, dry.json?.webhook, dry.json?.newsletter, await state()], [200, 'disabled', true, 'disabled'], '読むだけ');
+  const fix = await cron('/api/cron/mail-setup?apply=1'); eq([fix.json?.webhook, await state()], ['updated', 'enabled'], '直す');
+});
+
+// 見本の契約を残さない（毎日の読み直しの確かめが、次の回で数えないように）
+await svc(`/laruhp_company_plans?cid=like.cmp_mail_*`, { method: 'DELETE' });
+if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, 'mails.json'), JSON.stringify(kept.map(([name, m]) => ({ name, from: m.from, to: m.to, subject: m.subject, html: m.html, text: m.text })), null, 1)); }
+console.log(failures.length ? `\n${okCount} 件 OK・${failures.length} 件 NG：${failures.join('／')}` : `\nすべて OK（${okCount} 件・見たメール ${kept.length} 通）`);
+process.exit(failures.length ? 1 : 0);

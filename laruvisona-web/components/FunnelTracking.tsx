@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { webAccountsMode } from '@/lib/hp-account/web-client';
 import { carryParams, readTouch, rememberTouch, signupMetadata } from '@/lib/acquisition';
 import { trackOnce } from '@/lib/funnel';
 import { isLaruHpHost } from '@/lib/laruhp-host';
@@ -21,6 +22,8 @@ import { isLaruHpHost } from '@/lib/laruhp-host';
 const SIGNUP_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 async function recordSignupOnce() {
+  // LARU アカウントの形：登録は LARU アカウント（larubot.tokyo）で数える（HP の画面では数えない）
+  if (webAccountsMode() === 'larubot') return;
   const supabase = createClient();
   const { data: { session } } = await supabase.auth.getSession();
   const user = session?.user;

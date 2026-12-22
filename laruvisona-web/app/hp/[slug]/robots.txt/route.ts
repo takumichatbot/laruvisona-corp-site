@@ -1,15 +1,11 @@
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { canonicalBase, siteUrl, decodeSlug } from '@/lib/public-site-url';
 
 // 顧客ごとの公開設定をDBから読むため、要求時に生成する。
 export const dynamic = 'force-dynamic';
 
 function getAdminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
+  return createServiceClient();
 }
 
 export async function GET(

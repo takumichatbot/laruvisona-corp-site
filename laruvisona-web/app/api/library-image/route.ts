@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { IMAGE_INDUSTRIES, getAdminStorage } from '@/lib/imagen';
+import { storageFrom } from '@/lib/storage';
 
 // Public delivery for assets already prepared by an authenticated administrator.
 // A missing file stays missing: an unauthenticated GET must never incur AI cost.
@@ -19,10 +20,10 @@ export async function GET(req: Request) {
 
   const path = `library/${industry}/${kind}/${n}.webp`;
   const admin = getAdminStorage();
-  const pub = admin.storage.from('site-images').getPublicUrl(path).data.publicUrl;
+  const pub = storageFrom(admin, 'site-images').getPublicUrl(path).data.publicUrl;
   const redirect = () => NextResponse.redirect(pub, { status: 302, headers: { 'Cache-Control': 'public, max-age=86400' } });
 
-  const { data: files } = await admin.storage.from('site-images').list(`library/${industry}/${kind}`);
+  const { data: files } = await storageFrom(admin, 'site-images').list(`library/${industry}/${kind}`);
   if ((files || []).some(f => f.name === `${n}.webp`)) return redirect();
 
   return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'public, max-age=300' } });

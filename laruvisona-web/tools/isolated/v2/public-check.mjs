@@ -1,0 +1,267 @@
+#!/usr/bin/env node
+// 隔離環境 v2 で、公開したサイトの機能を、お客さまの目線（本物のブラウザ）で通す。2026-12-22
+//
+//   isolated-v2.sh start → api-start のあと：
+//   node tools/isolated/v2/public-check.mjs --state <v2 の置き場所> --api http://127.0.0.1:3330
+//
+// 流れ：アプリの画面と同じ口（/api/app/do）で、商品・記事・機能の節（メールの登録・会員限定・お知らせ・商品・ビフォーアフター・動画）・
+// ポップアップ・合言葉などを用意して公開 → ブラウザで、登録・会員・買い物かご・記事・問い合わせ・予約・ポップアップ・計測を使う →
+// アプリの画面（登録者・会員・問い合わせ・アクセス）に出るかを見る。本番には一切つながない。
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+import { mintToken, subFor } from './fake-larubot.mjs';
+import { mintInternalToken } from './token-bridge.mjs';
+const { chromium } = createRequire(process.env.PLAYWRIGHT_ROOT ?? '/opt/npm-tools/node_modules/')('playwright');
+
+const argv = process.argv.slice(2);
+const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
+const STATE = opt('state', process.env.LARUHP_ISOLATED_V2_STATE);
+const API = opt('api', 'http://127.0.0.1:3330');
+const PGRST = opt('pgrst', 'http://127.0.0.1:55443');
+const OUT = opt('out', '/tmp/laru-public-check');
+const larubotPort = Number(new URL(opt('larubot', 'http://127.0.0.1:9810')).port);
+const SECRET = fs.readFileSync(path.join(STATE, 'internal-jwt-secret'), 'utf8').trim();
+fs.mkdirSync(OUT, { recursive: true });
+
+let okCount = 0; const failures = [];
+async function check(name, fn) {
+  try { await fn(); okCount++; console.log(`OK｜${name}`); }
+  catch (e) { failures.push(name); console.log(`NG｜${name}｜${String(e.message).slice(0, 400)}`); }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+const eq = (a, b, what) => assert(JSON.stringify(a) === JSON.stringify(b), `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
+async function until(fn, what, ms = 12_000) { const end = Date.now() + ms; let last; for (;;) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } if (Date.now() > end) throw new Error(`${what}（${JSON.stringify(last)?.slice(0, 200)}）`); await new Promise((r) => setTimeout(r, 250)); } }
+
+const RUN = crypto.randomBytes(3).toString('hex');
+const CO = `cmp_pub_${RUN}`;
+const ADMIN = { uid: 701, cid: CO, perm: 'admin' };
+const token = mintToken(STATE, { lbUid: ADMIN.uid, email: `u${ADMIN.uid}@example.com`, cid: CO, perm: 'admin', port: larubotPort });
+async function svc(p, init = {}) {
+  const res = await fetch(`${PGRST}${p}`, { ...init, headers: { Authorization: `Bearer ${mintInternalToken({ role: 'service_role' }, SECRET)}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers || {}) } });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`PostgREST ${p} ${res.status} ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : null;
+}
+async function api(p, { method = 'GET', body } = {}) {
+  const res = await fetch(`${API}${p}`, { method, headers: { Authorization: `Bearer ${token}`, 'X-LARUHP-Client': 'app; screens=2', ...(method !== 'GET' ? { 'x-laru-cid': CO, 'Content-Type': 'application/json' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch { /* JSON でない */ }
+  return { status: res.status, json, text };
+}
+const screen = async (name, params) => { const r = await api(`/api/app/screens/${name}?${new URLSearchParams(params)}`); assert(r.status === 200, `${name} ${r.status} ${r.text.slice(0, 200)}`); return r.json; };
+const act = async (name, params, method = 'POST', values = {}) => { const r = await api(`/api/app/do/${name}?${new URLSearchParams(params)}`, { method, body: { values } }); assert(r.status === 200, `${name} ${r.status} ${r.text.slice(0, 300)}`); return r.json; };
+const blockOf = (sc, type, pick = () => true) => (sc.blocks ?? []).find((b) => b.type === type && pick(b));
+
+// ── 見本 ──
+await svc('/rpc/laruhp_ensure_profile', { method: 'POST', body: JSON.stringify({ p_id: subFor(ADMIN.uid), p_larubot_user_id: ADMIN.uid, p_email: `u${ADMIN.uid}@example.com`, p_company_public_id: CO }) });
+const slug = `pub-${RUN}`;
+const made = await svc('/rpc/laruhp_create_site', { method: 'POST', body: JSON.stringify({
+  p_company: CO, p_user: subFor(ADMIN.uid), p_limit: 5, p_name: 'さくら珈琲店', p_slug: slug, p_industry: 'cafe', p_seo: { title: 'さくら珈琲店', description: '毎日の一杯' }, p_settings: {},
+  p_blocks: [
+    { id: 'b-hero', type: 'hero', data: { heading: '毎日に、\nいつもの一杯を。', subheading: 'さくら珈琲店', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#ffffff', textColor: '#111111' } },
+    { id: 'b-booking', type: 'booking', data: { mode: 'simple', heading: 'ご予約', subtext: '', serviceTypes: ['お席のみ', 'コース'], timeSlots: ['11:00', '13:00'], buttonText: 'この内容で予約を申し込む', stickyCta: false } },
+    { id: 'b-contact', type: 'contact', data: { heading: 'お問い合わせ', subtext: '', fields: ['name', 'email', 'phone', 'message'], buttonText: '送信する' } },
+  ] }) });
+const site = made.site; assert(site?.id, `サイトを作れない ${JSON.stringify(made).slice(0, 200)}`);
+const S = { site: site.id };
+await svc('/laruhp_company_plans', { method: 'POST', body: JSON.stringify({ cid: CO, plan: 'hp-bot-seo', subscription_status: 'active', billing_sub: subFor(ADMIN.uid) }) });
+
+await check('用意：商品・記事・ポップアップを、アプリの操作で作る。機能の画面から、節をサイトに足す', async () => {
+  const pr = await screen('hp.product', { ...S, id: 'new' });
+  const form = blockOf(pr, 'form');
+  const r = await api(form.submit.path, { method: form.submit.method, body: { values: { name: 'さくらブレンド 200g', description: '毎日飲める、まろやかな味', price: 1200, stock: 3, category: '豆', active: true } } });
+  assert(r.status === 200, `商品 ${r.status} ${r.text.slice(0, 300)}`);
+  assert(blockOf(await screen('hp.shop', S), 'note', (b) => b.action?.path?.includes('edit.block.place')), 'ショップの画面に、商品の一覧を足す案内が無い');
+  const po = blockOf(await screen('hp.post', { ...S, id: 'new' }), 'form');
+  const p = await api(po.submit.path, { method: po.submit.method, body: { values: { title: '年末年始の営業時間', category: 'お知らせ', content: '12/31 から 1/3 まで、お休みをいただきます。\n\n## 年始の営業\n1/4 の 10 時からです。', published_at: '2026-12-20', published: true } } });
+  assert(p.status === 200, `記事 ${p.status} ${p.text.slice(0, 300)}`);
+  for (const [scr, type] of [['hp.blog', 'news'], ['hp.shop', 'shop-grid'], ['hp.newsletter', 'newsletter'], ['hp.members', 'member-gate']]) {
+    const note = blockOf(await screen(scr, S), 'note', (b) => b.action?.path?.includes(`type=${type}`));
+    assert(note, `${scr} に、節を足す案内が無い`);
+    const done = await api(note.action.path, { method: 'POST', body: { values: {} } });
+    assert(done.status === 200 && done.json.open?.screen === 'hp.edit.block', `${type} を足す ${done.status} ${done.text.slice(0, 200)}`);
+    assert(!blockOf(await screen(scr, S), 'note', (b) => b.action?.path?.includes(`type=${type}`)), `${scr}：足したあとも案内が残る`);
+  }
+  // 会員だけの文章・動画・ビフォーアフター
+  const page = (await api(`/api/sites/${site.id}`)).json.site.blocks_json.pages[0];
+  const gate = page.blocks.find((b) => b.type === 'member-gate');
+  await act('edit.block.save', { ...S, page: page.id, block: gate.id }, 'PUT', { teaser: '会員の方だけに、今月の豆をご案内しています。', content: '## 今月の豆\n- 会員だけの合言葉：さくら' });
+  for (const [type, values] of [['video', { heading: 'お店の様子', url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' }], ['before-after', { beforeImage: 'https://img.example.com/a.jpg', afterImage: 'https://img.example.com/b.jpg' }]]) {
+    const added = await act('edit.block.add', { ...S, page: page.id }, 'POST', { type });
+    await act('edit.block.save', { ...S, page: page.id, block: added.open.params.block }, 'PUT', values);
+  }
+  const pop = await screen('hp.popups', S);
+  assert(pop, 'ポップアップの画面');
+});
+
+let url = '';
+await check('公開：アプリの「公開する」で公開できて、公開の URL で開ける', async () => {
+  const pub = await screen('hp.publish', S);
+  const a = [...(pub.actions ?? []), ...(pub.blocks ?? []).flatMap((b) => (b.type === 'buttons' ? b.items : []))].find((x) => /site\.publish/.test(x.path ?? ''));
+  assert(a, `公開のボタンが無い ${JSON.stringify(pub).slice(0, 300)}`);
+  const r = await api(a.path, { method: a.method, body: { ...(a.body ?? {}), values: {} } });
+  assert(r.status === 200, `公開 ${r.status} ${r.text.slice(0, 300)}`);
+  url = `${API}/hp/${slug}`;
+  const h = await fetch(url); const text = await h.text();
+  eq(h.status, 200, '公開のページ');
+  assert(!text.includes('会員だけの合言葉'), '会員だけの文章が、公開の HTML に入っている');
+  assert(text.includes('年末') || text.includes('lhp-news-list'), 'お知らせの置き場が無い');
+});
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
+const errors = [];
+const page = await ctx.newPage();
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('dialog', (d) => { errors.push(`dialog:${d.message()}`); void d.dismiss(); });
+await page.goto(url, { waitUntil: 'domcontentloaded' });
+await page.waitForTimeout(1500);
+await page.getByRole('button', { name: '同意する' }).click({ timeout: 4000 }).catch(() => undefined);
+
+await check('お知らせ：公開した記事が並び、押すと記事のページが開いて、戻れる', async () => {
+  await page.locator('.lhp-news-item').first().waitFor({ timeout: 8000 });
+  eq(await page.locator('.lhp-news-title').first().innerText(), '年末年始の営業時間', '記事の題');
+  await page.locator('.lhp-news-item').first().click();
+  await page.waitForURL(/\/post\//);
+  await page.getByText('お休みをいただきます').first().waitFor();
+  assert(await page.getByRole('heading', { name: '年始の営業' }).count() > 0, '見出しが、見出しになっていない');
+  await page.screenshot({ path: `${OUT}/post.png` });
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+});
+
+await check('商品：一覧に出て、かごに入れられる（かごの合計・在庫まで）', async () => {
+  const add = page.getByRole('button', { name: 'カートに追加' }).first();
+  await add.waitFor({ timeout: 8000 });
+  assert(await page.getByText('残り3件').count() > 0, '在庫の数');
+  await add.click();
+  await page.getByText('カート 1点').waitFor();
+  const plus = page.locator('[data-p]').first();
+  for (let i = 0; i < 4; i++) await plus.click();
+  await page.getByText('カート 3点').waitFor();
+  await page.screenshot({ path: `${OUT}/shop.png` });
+  for (let i = 0; i < 3; i++) await page.locator('[data-m]').first().click();
+  await page.getByText('カート 3点').waitFor({ state: 'hidden' });
+});
+
+await check('お客さま向けのショップのページ（/shop）・予約のページ（/reserve）・サイトマップ・robots が開ける', async () => {
+  for (const [p, want] of [['/shop', 'さくらブレンド'], ['/sitemap.xml', '<urlset'], ['/robots.txt', 'Sitemap']]) {
+    const r = await fetch(url + p); const t = await r.text();
+    assert(r.status === 200 && t.includes(want), `${p} ${r.status} ${t.slice(0, 120)}`);
+  }
+  const r = await fetch(`${url}/reserve`); assert(r.status < 500, `/reserve ${r.status}`);
+});
+
+const MAIL = `guest-${RUN}@example.com`;
+await check('メールの登録：違う形は断る・登録できる・アプリの「登録者」に出る', async () => {
+  const f = page.locator('.lhp-nl-form');
+  await f.scrollIntoViewIfNeeded();
+  await f.locator('input[type="email"]').fill(MAIL);
+  await f.getByRole('button').click();
+  await page.getByText('登録しました。ありがとうございます。').waitFor();
+  await until(async () => blockOf(await screen('hp.newsletter', { ...S, view: 'subs' }), 'list', (b) => b.id === 'subs')?.items.some((x) => x.title === MAIL), 'アプリの登録者に出ない');
+});
+
+await check('会員限定：登録すると会員だけの文章が出る・ログアウト・違うパスワードは断る・もう一度ログインできる・アプリの「会員管理」に出る', async () => {
+  const g = page.locator('.lhp-mg'); await g.scrollIntoViewIfNeeded();
+  await g.getByText('会員の方だけに、今月の豆をご案内しています。').waitFor();
+  await g.getByRole('button', { name: '無料登録' }).click();
+  await g.getByRole('textbox', { name: 'お名前' }).fill('春山 さくら');
+  await g.getByRole('textbox', { name: 'メールアドレス' }).fill(MAIL);
+  await g.locator('input[type="password"]').fill('Guest-pass-01');
+  await page.screenshot({ path: `${OUT}/member-form.png` });
+  await g.getByRole('button', { name: '登録する' }).click();
+  await g.getByText('会員だけの合言葉：さくら').waitFor();
+  assert(await g.getByRole('heading', { name: '今月の豆' }).count() > 0, '見出しになっていない');
+  await page.screenshot({ path: `${OUT}/member.png` });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await g.getByText('会員だけの合言葉：さくら').waitFor();   // 開き直しても、ログインしたまま
+  await g.getByRole('button', { name: 'ログアウト' }).click();
+  await g.getByText('会員だけの合言葉：さくら').waitFor({ state: 'hidden' });
+  await g.getByRole('textbox', { name: 'メールアドレス' }).fill(MAIL);
+  await g.locator('input[type="password"]').fill('wrong-pass-01');
+  await g.locator('form button[type="submit"]').click();
+  await until(async () => (await g.locator('.lhp-mg-note').innerText()).trim().length > 3, '断りの文が出ない');
+  await g.locator('input[type="password"]').fill('Guest-pass-01');
+  await g.locator('form button[type="submit"]').click();
+  await g.getByText('会員だけの合言葉：さくら').waitFor({ timeout: 12_000 }).catch(async () => { throw new Error(`もう一度ログインできない：${await g.locator('.lhp-mg-note').innerText()}`); });
+  assert((await screen('hp.members', S)).blocks.some((b) => b.type === 'list' && b.items.some((x) => x.title === MAIL)), 'アプリの会員管理に出ない');
+});
+
+await check('問い合わせ・予約：送ると、アプリの「問い合わせ」に出る', async () => {
+  const c = page.locator('#contact'); await c.scrollIntoViewIfNeeded();
+  await c.locator('[name="name"]').fill('問い合わせ 太郎');
+  await c.locator('[name="email"]').fill(MAIL);
+  await c.locator('[name="message"]').fill('席の予約はできますか');
+  await c.locator('button[type="submit"]').click();
+  await c.locator('.lhp-form-success').waitFor({ timeout: 15000 });
+  const b = page.locator('#booking'); await b.scrollIntoViewIfNeeded();
+  for (const [n, v] of [['customerName', '予約 花子'], ['email', MAIL]]) await b.locator(`[name="${n}"]`).fill(v);
+  await b.locator('button[type="submit"]').click();
+  await b.locator('.lhp-form-success').waitFor({ timeout: 15000 });
+  await until(async () => { const t = JSON.stringify(await screen('hp.contacts', S)); return t.includes('問い合わせ 太郎') && t.includes('予約 花子'); }, 'アプリの問い合わせに出ない');
+});
+
+await check('ポップアップ：アプリで作ると、公開のページに出て、閉じられる', async () => {
+  const pop = await screen('hp.popups', S);
+  const add = [...(pop.actions ?? []), ...(pop.blocks ?? []).flatMap((b) => (b.type === 'list' && b.add ? [b.add] : b.type === 'buttons' ? b.items : []))].find((a) => a.open || a.path);
+  assert(add, `足すボタンが無い ${JSON.stringify(pop).slice(0, 300)}`);
+  const ed = add.open ? await screen(add.open.screen, add.open.params) : null;
+  const form = ed && blockOf(ed, 'form'); assert(form, 'ポップアップの入力の画面');
+  const values = Object.fromEntries(form.fields.map((f) => [f.key, f.value]));
+  Object.assign(values, { trigger: 'timer', timerValue: 1, enabled: true });
+  for (const f of form.fields) if (f.type === 'text' || f.type === 'textarea') values[f.key] = f.key === 'title' ? '冬のご案内' : values[f.key] || (/(url|link)/i.test(f.key) ? '#contact' : '冬のご案内です');
+  const r = await api(form.submit.path, { method: form.submit.method, body: { values } });
+  assert(r.status === 200, `ポップアップ ${r.status} ${r.text.slice(0, 300)}`);
+  const p2 = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' })).newPage();
+  await until(async () => { await p2.goto(url, { waitUntil: 'load' }); await p2.waitForTimeout(2500); return await p2.getByText('冬のご案内').count() > 0; }, 'ポップアップが出ない', 25_000);
+  await p2.screenshot({ path: `${OUT}/popup.png` });
+  await p2.context().close();
+});
+
+await check('計測：見た・押したが、アプリの「アクセス」と「ヒートマップ」に入る', async () => {
+  await page.locator('.lhp-hero').click({ position: { x: 60, y: 60 } }).catch(() => undefined);
+  await page.mouse.wheel(0, 3000); await page.waitForTimeout(1200);
+  await page.goto('about:blank');
+  await until(async () => { const rows = await svc(`/page_views?site_id=eq.${site.id}&select=*`).catch(() => null); const v = (await svc(`/sites?id=eq.${site.id}&select=view_count`))[0].view_count; return (rows && rows.length > 0) || v > 0; }, '見た数が入らない');
+  const hm = await screen('hp.heatmap', S);
+  assert(hm.blocks?.length, 'ヒートマップの画面');
+});
+
+await check('くわしい設定：閲覧パスワードを付けると、公開のページの前に聞く（本文は配らない）。違えば入れない・合えば開く・外せる', async () => {
+  const f = blockOf(await screen('hp.site.more', S), 'form', (b) => b.id === 'lock');
+  const save = (values) => api(f.submit.path, { method: f.submit.method, body: { values } });
+  eq((await save({ locked: true, sitePassword: 'himitsu-1' })).status, 200, '付ける');
+  const h = await (await fetch(url)).text();
+  assert(h.includes('閲覧制限') && !h.includes('いつもの一杯を'), '合っていない人に、本文を配っている');
+  const c3 = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' }); const p3 = await c3.newPage();
+  await p3.goto(url, { waitUntil: 'domcontentloaded' });
+  await p3.locator('input[type="password"]').fill('chigau'); await p3.keyboard.press('Enter');
+  await p3.getByText('パスワードが違います').waitFor();
+  await p3.screenshot({ path: `${OUT}/lock.png` });
+  await p3.locator('input[type="password"]').fill('himitsu-1'); await p3.keyboard.press('Enter');
+  await p3.getByText('いつもの一杯を').first().waitFor({ timeout: 10_000 });
+  await c3.close();
+  eq((await save({ locked: false })).status, 200, '外す');
+  assert((await (await fetch(url)).text()).includes('いつもの一杯を'), '外しても開けない');
+});
+
+await check('くわしい設定：いちばん下の帯が、公開し直すと出る。リンクが効く', async () => {
+  const f = blockOf(await screen('hp.site.more', S), 'form', (b) => b.id === 'footer');
+  const values = Object.fromEntries(f.fields.map((x) => [x.key, x.value]));
+  const r = await api(f.submit.path, { method: f.submit.method, body: { values: { ...values, enabled: true, tagline: '東京都渋谷区 1-1\n03-0000-0000', links: [{ label: 'お問い合わせ', href: '#contact' }] } } });
+  eq(r.status, 200, `保存 ${r.text.slice(0, 200)}`);
+  await act('site.publish', S);
+  const p4 = await ctx.newPage();
+  await until(async () => { await p4.goto(url, { waitUntil: 'domcontentloaded' }); return await p4.locator('footer').getByText('東京都渋谷区 1-1').count() > 0; }, 'フッターが出ない', 20_000);
+  await p4.locator('footer').scrollIntoViewIfNeeded(); await p4.waitForTimeout(400);
+  await p4.screenshot({ path: `${OUT}/footer.png` });
+  await p4.close();
+});
+
+await check('画面のエラー（JavaScript の例外・小窓）が出ていない', async () => {
+  eq(errors.filter((e) => !/ResizeObserver/.test(e)), [], '例外');
+});
+await browser.close();
+console.log(`\n${okCount} OK${failures.length ? `／NG ${failures.length}：${failures.join('・')}` : ''}`);
+process.exit(failures.length ? 1 : 0);

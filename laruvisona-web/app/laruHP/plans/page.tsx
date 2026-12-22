@@ -4,7 +4,7 @@ import { useState, useEffect, Suspense, createContext, useContext } from 'react'
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
-import { createClient } from '@/lib/supabase/client';
+import { readProfile } from '@/lib/hp-account/web-data';
 import { trackBeginCheckout } from '@/lib/funnel';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import PublicFooter from '@/components/laruhp/PublicFooter';
@@ -271,10 +271,8 @@ export default function PlansPage() {
   useEffect(() => {
     (async () => {
       try {
-        const supabase = createClient();
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
-        const { data } = await supabase.from('profiles').select('plan, subscription_status').eq('id', user.id).single();
+        // ログインしていないときは 401（読めない）で、そのまま購入の導線を出す
+        const data = await readProfile().catch(() => null);
         if (data) {
           // trialing も契約中として扱う。ここを active 限定にすると、
           // 試用中の人に「未契約」の画面を出して二重契約へ誘導してしまう。

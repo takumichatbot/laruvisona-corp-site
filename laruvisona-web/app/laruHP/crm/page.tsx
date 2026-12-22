@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { readContacts, readSites, sendJson } from '@/lib/hp-account/web-data';
 import AppShell from '@/components/laruhp/AppShell';
 
 type CRMStatus = '未対応' | '対応中' | '成約' | 'NG';
@@ -95,13 +96,14 @@ export default function CRMPage() {
   const load = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { window.location.href = '/laruHP/auth/login?redirectTo=/laruHP/crm'; return; }
-    const siteIds = (await supabase.from('sites').select('id').eq('user_id', user.id)).data?.map(s => s.id) ?? [];
-    const [{ data: sData }, { data: cData }] = await Promise.all([
-      supabase.from('sites').select('id, name').eq('user_id', user.id),
-      supabase.from('contacts').select('*').in('site_id', siteIds).order('created_at', { ascending: false }),
+    // サイトと問い合わせは API から（LARU アカウントの形では、いま開いている会社のサイトのもの）。新しい順に 1,000 件まで
+    const [sData, cData] = await Promise.all([
+      readSites().catch(() => []),
+      readContacts<Contact>({ limit: 1000 }).catch(() => null),
     ]);
-    setSites(sData ?? []);
-    setContacts(cData ?? []);
+    setSites(sData.map(s => ({ id: s.id, name: s.name })));
+    if (cData) setContacts(cData);
+    else setSaveError('問い合わせを読み込めませんでした。時間をおいて読み込み直してください。');
     setLoading(false);
   }, [supabase]);
 
@@ -127,9 +129,11 @@ export default function CRMPage() {
   const updateExtra = async (contactId: string, patch: Record<string, string | null>) => {
     const c = contacts.find(x => x.id === contactId);
     if (!c) return;
-    const newExtra = { ...(c.extra_fields || {}), ...patch };
+    let newExtra: Record<string, unknown> = { ...(c.extra_fields || {}), ...patch };
     // 失敗したまま画面だけ動かすと、リロードで全部戻る。保存できたときだけ反映する。
-    const { error } = await supabase.from('contacts').update({ extra_fields: newExtra }).eq('id', contactId);
+    // 送った項目だけをサーバーで重ねる（ほかの画面で付いた項目を消さない）
+    const error = await sendJson<{ extra_fields?: Record<string, unknown> }>('/api/contacts', 'PATCH', { id: contactId, extra_patch: patch })
+      .then((r) => { if (r.extra_fields) newExtra = r.extra_fields; return null; }, (e: Error) => e);
     if (error) { setSaveError('保存できませんでした。通信状況を確かめて、もう一度お試しください。'); return; }
     setSaveError('');
     setContacts(prev => prev.map(x => x.id === contactId ? { ...x, extra_fields: newExtra as Record<string, string> } : x));

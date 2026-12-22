@@ -2,6 +2,7 @@ import './app-shell.css';
 import type { Metadata, Viewport } from 'next';
 import { jsonForScript } from '@/lib/safe-markup';
 import PwaInit from '@/components/PwaInit';
+import LaruWebWrites from '@/components/laruhp/LaruWebWrites';
 import { PLANS, TERMS } from '@/lib/laruhp-facts';
 import { LARUHP_OG_IMAGE } from '@/lib/laruhp-seo';
 import { COMPANY_PHONE } from '@/lib/company-contact';
@@ -94,6 +95,7 @@ export default function LaruHPLayout({ children }: { children: React.ReactNode }
           描画をブロックする外部CSSとWebフォントを全ページで読んでいただけだった。 */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
       <PwaInit />
+      <LaruWebWrites />
       {children}
     </>
   );

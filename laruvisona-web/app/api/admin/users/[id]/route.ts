@@ -11,6 +11,8 @@ import { claimPublicRate } from '@/lib/public-rate-limit';
 import { provisionLarubotOnPlan } from '@/lib/larubot-provision';
 import { alertLarubotFailure } from '@/lib/larubot-alert';
 import { afterBillingChange, beforeBillingChange } from '@/lib/publication-target-sync';
+import { accountModeOrInvalid } from '@/lib/hp-account/mode';
+import { laruOperator, saveOperatorNotes } from '@/lib/hp-account/operator';
 
 const PLAN_LABEL: Record<string, string> = {
   hp: `HP単体 (¥${MONTHLY.hp.toLocaleString('ja-JP')}/月)`,
@@ -36,7 +38,27 @@ const PLAN_PRICE_MAP: Record<string, string | undefined> = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/**
+ * LARU アカウントの形：id は会社（cid）。運営のメモだけを変える。
+ * 契約の変更・解約は Stripe の画面（Web の契約）か各ストア（アプリの契約）、会社の削除は larubot で行う（ここからはしない）
+ */
+async function laruPatch(req: Request, cid: string) {
+  const op = await laruOperator(req);
+  if (!op.ok) return NextResponse.json({ error: op.status === 403 ? 'Forbidden' : '読み込めませんでした' }, { status: op.status });
+  if (!/^[A-Za-z0-9_:-]{1,200}$/.test(cid)) return NextResponse.json({ error: '会社が見つかりません' }, { status: 404 });
+  let body: Record<string, unknown>;
+  try { body = await readContactBody(req, 16_000); } catch { return NextResponse.json({ error: '入力を確認してください' }, { status: 400 }); }
+  if (Object.keys(body).length !== 1 || typeof body.admin_notes !== 'string') {
+    return NextResponse.json({ error: 'LARU アカウントの会社で変えられるのは、運営のメモだけです（契約は Stripe・各ストア、会社は larubot の画面で）', code: 'notes_only' }, { status: 400 });
+  }
+  if (body.admin_notes.length > 2000) return NextResponse.json({ error: 'メモは 2000 字までです' }, { status: 400 });
+  const r = await saveOperatorNotes(op.db, cid, body.admin_notes);
+  if (!r.ok) return NextResponse.json({ error: r.code === 'notes_not_ready' ? 'メモの保存を準備しています。少し時間をおいてから、もう一度お試しください' : 'メモを保存できませんでした', ...(r.code ? { code: r.code } : {}) }, { status: 503 });
+  return NextResponse.json({ ok: true });
+}
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (accountModeOrInvalid() === 'larubot') return laruPatch(req, (await params).id);
   const supabase = await createClient();
   if (!await isAdmin(supabase)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

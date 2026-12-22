@@ -6,6 +6,8 @@ export type ContactSubmission = {
   message: string;
   type: 'contact' | 'booking';
   extraFields: Record<string, string>;
+  /** サイトの A/B テストで、この訪問者に見せた案（公開のページが送る。lib/ab-test.ts） */
+  abVariant: 'a' | 'b' | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -41,7 +43,8 @@ export function parseContactSubmission(input: unknown): ContactSubmission {
       extraFields[key] = text(value, '追加項目', 1000);
     }
   }
-  return { siteId: v.siteId, name, email, phone, message, type, extraFields };
+  const abVariant = v.abVariant === 'a' || v.abVariant === 'b' ? v.abVariant : null;
+  return { siteId: v.siteId, name, email, phone, message, type, extraFields, abVariant };
 }
 
 export function validContactId(value: unknown): value is string {
@@ -49,7 +52,7 @@ export function validContactId(value: unknown): value is string {
 }
 
 type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
-export function parseContactUpdate(input: unknown): { id: string; updates: Record<string, unknown> } {
+export function parseContactUpdate(input: unknown): { id: string; updates: Record<string, unknown>; extraPatch?: Record<string, string | null> | null } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('入力を確認してください');
   const v = input as Record<string, unknown>;
   if (!validContactId(v.id)) throw Error('問い合わせを確認してください');
@@ -72,9 +75,25 @@ export function parseContactUpdate(input: unknown): { id: string; updates: Recor
     else if (typeof v.crm_followup_at === 'string' && v.crm_followup_at.length <= 40 && Number.isFinite(Date.parse(v.crm_followup_at))) updates.crm_followup_at = v.crm_followup_at;
     else throw Error('フォロー日時を確認してください');
   }
-  if (!Object.keys(updates).length) throw Error('変更内容がありません');
-  return { id: v.id, updates };
+  // CRM の画面が extra_fields に置いている項目（対応状態・メモ・フォロー日・最後の返信）。送った項目だけを重ねる
+  let extraPatch: Record<string, string | null> | null = null;
+  if (v.extra_patch !== undefined) {
+    if (!v.extra_patch || typeof v.extra_patch !== 'object' || Array.isArray(v.extra_patch)) throw Error('入力を確認してください');
+    extraPatch = {};
+    for (const [key, value] of Object.entries(v.extra_patch as Record<string, unknown>)) {
+      const limit = EXTRA_PATCH_KEYS[key];
+      if (!limit) throw Error('変更できない項目が含まれています');
+      if (value === null || value === '') { extraPatch[key] = null; continue; }
+      extraPatch[key] = text(value, 'CRM の項目', limit);
+    }
+    if (!Object.keys(extraPatch).length) extraPatch = null;
+  }
+  if (!Object.keys(updates).length && !extraPatch) throw Error('変更内容がありません');
+  return extraPatch ? { id: v.id, updates, extraPatch } : { id: v.id, updates };
 }
+
+/** extra_patch で受ける項目と、文字数の上限 */
+const EXTRA_PATCH_KEYS: Record<string, number> = { crm_status: 40, crm_note: 10000, followup_at: 40, last_replied_at: 40 };
 
 export function escapeContactHtml(value: unknown): string {
   return String(value ?? '')

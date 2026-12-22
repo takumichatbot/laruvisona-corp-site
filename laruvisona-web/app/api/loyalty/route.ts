@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { hpContext, hpServiceDb, type HpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, companyRefusal, ownerArg, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { appUrlFallback } from '@/lib/site-origin';
 import {
   loyaltyTokenHash,
@@ -19,12 +20,20 @@ function databaseError() {
   return reply({ error: '処理を完了できませんでした。時間をおいてもう一度お試しください' }, 500);
 }
 
+// ログイン（今の形は Supabase、LARU アカウントの形は larubot のトークン）。スタンプカードは、見るのは会社の人、変えるのは admin と member
+async function signedIn(req: Request, write: boolean): Promise<{ ctx: HpContext } | { response: Response }> {
+  const c = await hpContext();
+  if (!c.ok) return { response: c.response.status === 401 ? reply({ error: 'ログインしてください' }, 401) : c.response };
+  const refused = write ? (siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope)) : companyRefusal(c.ctx.scope);
+  return refused ? { response: refused } : { ctx: c.ctx };
+}
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const siteId = searchParams.get('siteId');
   const cardId = searchParams.get('cardId');
   const token = searchParams.get('token');
-  const service = createServiceClient();
+  const service = hpServiceDb();
 
   if (cardId) {
     if (!validLoyaltyCardId(cardId) || !validLoyaltyToken(token)) return reply({ error: 'カードが見つかりません' }, 404);
@@ -42,11 +51,11 @@ export async function GET(req: Request) {
   }
 
   if (!siteId || !validLoyaltyCardId(siteId)) return reply({ error: 'サイトを確認してください' }, 400);
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return reply({ error: 'ログインしてください' }, 401);
-  const { data: site, error: siteError } = await supabase
-    .from('sites').select('id, name, settings_json').eq('id', siteId).eq('user_id', user.id).single();
+  const a = await signedIn(req, false);
+  if ('response' in a) return a.response;
+  const owner = siteOwner(a.ctx.scope);
+  const { data: site, error: siteError } = await a.ctx.db
+    .from('sites').select('id, name, settings_json').eq('id', siteId).eq(owner.column, owner.value).single();
   if (siteError || !site) return reply({ error: 'サイトが見つかりません' }, 404);
   const { data: cards, error: cardsError } = await service
     .from('loyalty_cards')
@@ -58,9 +67,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return reply({ error: 'ログインしてください' }, 401);
+  const a = await signedIn(req, true);
+  if ('response' in a) return a.response;
+  const owner = siteOwner(a.ctx.scope);
 
   let command;
   try {
@@ -69,15 +78,15 @@ export async function POST(req: Request) {
     return reply({ error: error instanceof Error ? error.message : '入力を確認してください' }, 400);
   }
 
-  const { data: site, error: siteError } = await supabase
-    .from('sites').select('id, settings_json').eq('id', command.siteId).eq('user_id', user.id).single();
+  const { data: site, error: siteError } = await a.ctx.db
+    .from('sites').select('id, settings_json').eq('id', command.siteId).eq(owner.column, owner.value).single();
   if (siteError || !site) return reply({ error: 'サイトが見つかりません' }, 404);
-  const service = createServiceClient();
+  const service = a.ctx.service();
 
   if (command.action === 'configure') {
     const { data, error } = await service.rpc('laruhp_loyalty_configure', {
       p_site: command.siteId,
-      p_owner: user.id,
+      ...ownerArg(a.ctx.scope),
       p_config: { maxStamps: command.maxStamps, reward: command.reward, cardName: command.cardName },
     });
     if (error || !(data as { ok?: boolean } | null)?.ok) return databaseError();
@@ -112,12 +121,11 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   const cardId = new URL(req.url).searchParams.get('cardId');
   if (!validLoyaltyCardId(cardId)) return reply({ error: 'カードを確認してください' }, 400);
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return reply({ error: 'ログインしてください' }, 401);
-  const { data, error } = await createServiceClient().rpc('laruhp_loyalty_add_stamp', {
+  const a = await signedIn(req, true);
+  if ('response' in a) return a.response;
+  const { data, error } = await a.ctx.service().rpc('laruhp_loyalty_add_stamp', {
     p_card: cardId,
-    p_owner: user.id,
+    ...ownerArg(a.ctx.scope),
   });
   const result = data as { ok?: boolean; stamps?: number; maxStamps?: number; completed?: boolean; reward?: string | null } | null;
   if (error?.message?.includes('card_not_found')) return reply({ error: 'カードが見つかりません' }, 404);

@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+/*
+  アプリ：プランとお支払い（アプリ内課金）を、画面から通しで。買う・上のプランへ・下のプランへ（次の更新から）・自動更新を止める・戻す・
+  渡せなかった購入の反映・別の会社の購入・アカウントの画面の契約の一覧。ストアは手元の見本（mobile/src/store-sample.ts の「動く見本」）
+  隔離環境 v2（isolated-v2.sh の start・api-start）と、アプリの debug-local のビルド（VITE_STORE_SAMPLE=1。mobile/dist を http://127.0.0.1:4180/ に置く）で動かす。2026-12-22
+    node tools/isolated/v2/app-plans-check.mjs
+  本番にも本物のストアにもつながない。写真は OUT（既定：一時フォルダの laru-app-check）に置く。
+*/
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const L = 'http://127.0.0.1:9810';
+const OUT = path.join(process.env.OUT || path.join(os.tmpdir(), 'laru-app-check'), 'plans') + path.sep; fs.mkdirSync(OUT, { recursive: true });
+const post = (p, b) => fetch(L + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+const fails = []; const ok = (name, cond, extra = '') => { console.log((cond ? 'OK  ' : 'NG  ') + name + (cond ? '' : '　' + String(extra).slice(0, 300).replace(/\n/g, ' '))); if (!cond) fails.push(name); };
+const RUN = Date.now().toString(36);
+const A = `cmp_pa_${RUN}`, B = `cmp_pb_${RUN}`;
+await post('/__test/reset', {});
+await post('/__test/member', { cid: A, name: '試しの会社A', lbUid: 101, perm: 'admin' });
+await post('/__test/member', { cid: B, name: '試しの会社B', lbUid: 101, perm: 'admin' });
+
+const b = await chromium.launch({ args: ['--disable-web-security'] });
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', isMobile: true, hasTouch: true });
+const p = await ctx.newPage(); p.setDefaultTimeout(15000);
+const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+await p.addInitScript(() => { window.__laruStore = { subs: [] }; });
+let n = 0; const look = async (name) => p.screenshot({ path: `${OUT}${String(++n).padStart(2, '0')}-${name}.png`, fullPage: true });
+const settle = async () => { await p.waitForFunction(() => !document.querySelector('main')?.textContent.includes('読み込んでいます…'), null, { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(350); };
+const text = (id) => p.locator(`[data-testid="${id}"]`).innerText({ timeout: 4000 }).catch(() => '');
+const has = (id) => p.locator(`[data-testid="${id}"]`).count().then((c) => c > 0);
+const click = async (id) => { await p.locator(`[data-testid="${id}"]`).click(); await settle(); };
+const step = async (name, fn) => { try { await fn(); } catch (e) { ok(name, false, String(e.message).split('\n')[0]); await look(`NG-${n}`).catch(() => {}); } };
+const account = async () => { if (!await has('account-top')) await p.click('[data-testid="nav-back"]'); await settle(); await click('account-top'); };
+const switchTo = async (cid) => { await account(); await click(`company-${cid}`); await p.waitForSelector('[data-testid="account-top"]'); await settle(); };
+const day = (add = 30) => { const d = new Date(Date.now() + add * 86_400_000); const f = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(d); const g = (t) => f.find((x) => x.type === t).value; return `${g('year')}年${g('month')}月${g('day')}日`; };
+
+await p.goto('http://127.0.0.1:4180/', { waitUntil: 'domcontentloaded' }); await p.waitForSelector('#email');
+await p.fill('#email', 'owner@example.com'); await p.fill('#password', 'Passw0rd-101'); await p.click('form.login-form button[type="submit"]');
+await p.waitForSelector('[data-testid="ai-first"]', { timeout: 60000 }); await p.click('[data-testid="ai-yes"]'); await p.waitForSelector('[data-testid="account-top"]', { timeout: 60000 }); await settle();
+
+await step('アカウントの画面', async () => {
+  await switchTo(A); await account(); await look('account-free');
+  ok('契約の一覧は 4 つのサービス（タブと同じ順）', (await p.locator('[data-testid="contracts"] .name').allInnerTexts()).join('／') === 'LARU CALL／LARUbot／LARU HP／LARU SEO', await text('contracts'));
+  ok('契約が無いとき', await text('contract-hp') === '無料（サイト 1 つ・プレビューまで）' && await text('contract-call') === 'ご契約なし', await text('contracts'));
+  ok('いまの会社に印・ほかの会社は押せる', /試しの会社A[\s\S]*開いています/.test(await text(`company-${A}`)) && !/開いています/.test(await text(`company-${B}`)), await text('company-list'));
+  await click('open-plans-seo'); ok('SEO の行は、LARU SEO のプランを開く', await p.locator('[data-testid="plans-seo"][aria-pressed="true"]').count() === 1);
+  await click('nav-back'); ok('戻ると、アカウントの画面', await has('contracts'));
+});
+await step('LARU HP を買う', async () => {
+  await click('open-plans'); await look('plans-free'); await click('buy-hp-hp'); await p.waitForSelector('[data-testid="plan-renew-hp"]'); await settle(); await look('plans-bought');
+  ok('買った知らせ', /ご契約を受け付けました/.test(await text('plans-note')), await text('plans-note'));
+  ok('次の更新日が出る', await text('plan-renew-hp') === `次の更新日 ${day()}`, `${await text('plan-renew-hp')} / ${day()}`);
+  ok('この会社の契約', (await text('plans-current')).includes(`（App Store）。次の更新日 ${day()}`), await text('plans-current'));
+  await click('nav-back'); ok('アカウントの一覧にも出る', (await text('contract-hp')).split('\n').join('|') === `HP単体（App Store）|次の更新日 ${day()}`, await text('contract-hp'));
+});
+await step('上のプランへ（すぐ替わる）', async () => {
+  await click('open-plans'); await click('buy-hp-hp-bot'); await p.waitForSelector('[data-testid="plan-renew-hp-bot"]'); await settle();
+  ok('上のプランに替わった', await text('plan-renew-hp-bot') === `次の更新日 ${day()}` && await text('buy-hp-hp-bot') === 'ご契約中', await text('plans-current'));
+});
+await step('下のプランへ（次の更新から）', async () => {
+  await click('buy-hp-lite'); await p.waitForFunction(() => /更新から/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || '')); await settle(); await look('plans-downgrade');
+  ok('いつから替わるかの知らせ', (await text('plans-note')).startsWith(`${day()}の更新から「`), await text('plans-note'));
+  ok('いまのプランのカードにも出る', (await text('plan-renew-hp-bot')).startsWith(`${day()}の更新から「`), await text('plan-renew-hp-bot'));
+  const emit = (on, next) => p.evaluate(([o, n]) => { const s = window.__laruStore; s.subs[0].willAutoRenew = o; s.subs[0].renewsTo = n ?? s.subs[0].productId; s.on.renewal(s.tx(s.subs[0])); }, [on, next]);
+  const lite = await p.evaluate(() => window.__laruStore.subs[0].renewsTo);
+  await emit(true, lite); await p.waitForTimeout(900); ok('同じ様子の知らせが届いても、出していた知らせは残る', /更新から「/.test(await text('plans-note')), await text('plans-note'));
+  await emit(false); await p.waitForFunction(() => /で終わります/.test(document.querySelector('[data-testid="plan-renew-hp-bot"]')?.textContent || ''));
+  ok('様子が変わったら、もう合わない知らせは消える', await text('plans-note') === '', await text('plans-note'));
+  await emit(true, lite); await p.waitForFunction(() => /更新から「/.test(document.querySelector('[data-testid="plan-renew-hp-bot"]')?.textContent || ''));
+  ok('次になるプランの札とボタン', /次の更新から/.test(await text('plan-hp-lite')) && await text('buy-hp-lite') === '次の更新から変わります', await text('plan-hp-lite'));
+});
+await step('自動更新を止める・戻す', async () => {
+  await p.evaluate(() => { window.__laruStore.manage = (subs) => { subs[0].willAutoRenew = false; subs[0].renewsTo = subs[0].productId; }; });
+  await click('plans-manage'); await p.waitForFunction(() => /で終わります/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || '')); await settle(); await look('plans-cancelled');
+  ok('止めた知らせ', (await text('plans-note')).includes(`${day()}で終わります（自動更新はオフ）`), await text('plans-note'));
+  ok('カードに、最後の日と戻し方', /で終わります（自動更新はオフ）。続けて使うときは/.test(await text('plan-renew-hp-bot')), await text('plan-renew-hp-bot'));
+  await click('nav-back'); ok('アカウントの一覧にも出る', (await text('contract-hp')).endsWith(`${day()}で終わります`), await text('contract-hp')); await look('account-cancelled');
+  await p.evaluate(() => { window.__laruStore.manage = (subs) => { subs[0].willAutoRenew = true; }; });
+  await click('account-manage'); await p.waitForFunction(() => /次の更新日/.test(document.querySelector('[data-testid="contract-hp"]')?.textContent || '')); await settle();
+  ok('アカウントの画面からも戻せる', (await text('contract-hp')).includes(`次の更新日 ${day()}`), await text('contract-hp'));
+  await p.evaluate(() => { window.__laruStore.manage = null; });
+});
+await step('端末の「設定」で止めた（アプリの外での変化）', async () => {
+  await click('open-plans');
+  await p.evaluate(() => { const s = window.__laruStore; s.subs[0].willAutoRenew = false; s.on.renewal(s.tx(s.subs[0])); });
+  await p.waitForFunction(() => /で終わります/.test(document.querySelector('[data-testid="plan-renew-hp-bot"]')?.textContent || ''));
+  ok('開いている画面が、自分で変わる', (await text('plan-renew-hp-bot')).startsWith(`${day()}で終わります`), await text('plan-renew-hp-bot'));
+  await p.evaluate(() => { const s = window.__laruStore; s.subs[0].willAutoRenew = true; s.on.renewal(s.tx(s.subs[0])); });
+  await p.waitForFunction(() => /次の更新日/.test(document.querySelector('[data-testid="plan-renew-hp-bot"]')?.textContent || '')); await settle(); await click('nav-back');
+  ok('戻したことも伝わる', (await text('contract-hp')).includes(`次の更新日 ${day()}`), await text('contract-hp'));
+});
+await step('larubot のサービス（LARUbot）：渡せなかった購入', async () => {
+  await click('open-plans-bot'); let down = true;
+  await ctx.route('**/api/laru/store/apple', (r) => (down ? r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }) : r.continue()));
+  await click('buy-bot-starter'); await p.waitForFunction(() => /購入は完了しています/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || ''));
+  ok('届かなかったわけと、次にすること', /反映に時間がかかっています/.test(await text('plans-note')), await text('plans-note'));
+  down = false; await click('nav-back'); await click('open-plans-bot'); await p.waitForFunction(() => /反映しました/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || ''));
+  await settle(); await look('plans-bot-settled');
+  ok('開き直すと、自分で反映する', /この端末の購入を、この会社に反映しました/.test(await text('plans-note')), await text('plans-note'));
+  ok('LARUbot の今の契約', (await text('plans-current')).includes(`Starter（App Store）。次の更新日 ${day()}`), await text('plans-current'));
+});
+await step('別の会社：同じ Apple ID の購入', async () => {
+  await switchTo(B); await account(); ok('会社 B には契約が無い', await text('contract-hp') === '無料（サイト 1 つ・プレビューまで）', await text('contract-hp'));
+  await click('open-plans'); await p.waitForSelector('[data-testid="plans-other-company"]'); await settle(); await look('plans-other-company');
+  ok('別の会社の契約だと出る', /別の会社で LARU HP をご契約中です/.test(await text('plans-other-company')), await text('plans-other-company'));
+  ok('その会社のプランを替えてしまうボタンは押せない', await p.locator('[data-testid="plans-list-hp"] button.primary:not([disabled])').count() === 0 && /購入できません/.test(await text('buy-hp-lite')), await text('plans-list-hp'));
+  ok('会社 A の購入は、そのまま', await p.evaluate(() => window.__laruStore.subs.filter((x) => x.productId.includes('.hp.')).length) === 1);
+  await click('plans-seo'); ok('契約していないサービスは買える', await p.locator('[data-testid="plans-list-seo"] button.primary:not([disabled])').count() > 0, await text('plans-list-seo'));
+});
+await step('ほかの管理者の Apple ID で買ったプラン', async () => {
+  await switchTo('cmp_test'); await account();
+  await click('open-plans-seo'); await p.waitForSelector('[data-testid="plans-bought-elsewhere"]'); await settle(); await look('plans-bought-elsewhere');
+  ok('契約中の札と、次の更新日が出る', await text('buy-seo-starter') === 'ご契約中' && /次の更新日/.test(await text('plan-renew-starter')), await text('plan-seo-starter'));
+  ok('変えられないわけが出て、ほかのプランは押せない', /別の Apple ID/.test(await text('plans-bought-elsewhere')) && await p.locator('[data-testid="plans-list-seo"] button:not([disabled])').count() === 0, await text('plans-bought-elsewhere'));
+  await click('nav-back');
+});
+await step('引いて更新（アカウント）', async () => {
+  const cdp = await ctx.newCDPSession(p); const s = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 180, y }] });
+  let reads = 0; p.on('request', (r) => { if (r.url().endsWith('/api/account/status')) reads++; });
+  await p.evaluate(() => window.scrollTo(0, 0)); await s('touchStart', 200); for (let y = 210; y <= 420; y += 10) await s('touchMove', y); await s('touchEnd', 420); await p.waitForTimeout(1500); await cdp.detach();
+  ok('読み直した・画面はそのまま', reads > 0 && await has('contracts'), `${reads}`);
+});
+ok('画面の誤りが無い', errs.length === 0, [...new Set(errs)].join(' / '));
+await b.close();
+console.log(fails.length ? `${fails.length} 件 NG` : 'すべて OK');
+process.exit(fails.length ? 1 : 0);

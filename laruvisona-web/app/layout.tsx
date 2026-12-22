@@ -13,23 +13,29 @@ import { organizationLd, websiteLd } from '@/lib/organization-ld';
 // ブランドを見せる画面は components/BrandFonts.tsx を置いて読み込む。
 // 置かない画面は app/globals.css の既定（端末フォント）のまま。
 
+// 2026-12-03: 既定の題・説明を、会社トップの言葉（創造を、実装する。）に合わせた。
+// 以前は古い言い回しのままで、自分の題を持たないページと共有カードにだけ残っていた。
+const SITE_TITLE = '株式会社LaruVisona | 創造を、実装する。';
+const SITE_DESCRIPTION =
+  '自社サービス LARU HP・LARUbot・LARU CALL を企画から運用まで自社で行う会社です。その経験で、Web制作・AI・業務システム・サービス開発の受託も請けています。';
+
 export const metadata = {
   metadataBase: new URL('https://laruvisona.jp'),
-  title: 'LaruVisona | 「想像」を「実装」する',
-  description: 'AIとモダンWeb技術を駆使するテクノロジーパートナー',
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
   openGraph: {
-    title: 'LaruVisona | 「想像」を「実装」する',
-    description: 'AIとモダンWeb技術を駆使するテクノロジーパートナー',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
     // url は持たせない。openGraph を書き忘れたページが、トップの URL を名乗ってしまう（2026-10-06）
     siteName: 'LaruVisona',
-    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'LaruVisona | 「想像」を「実装」する' }],
+    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: SITE_TITLE }],
     locale: 'ja_JP',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'LaruVisona | 「想像」を「実装」する',
-    description: 'AIとモダンWeb技術を駆使するテクノロジーパートナー',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
     images: ['/opengraph-image'],
   },
 };

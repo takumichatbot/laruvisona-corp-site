@@ -48,7 +48,8 @@ test('ショップ・会員・フォーム・予約・チャットの既定表�
   assert.doesNotMatch(html, pictographs);
   assert.match(html, /商品画像/);
   assert.match(html, /会員限定/);
-  assert.match(html, /チャットで相談する/);
+  // チャットの窓は、公開ページ（app/hp/[slug]/page.tsx）が契約を見て付ける。押しても動かない丸いボタンは出さない（2026-12-22）
+  assert.doesNotMatch(html, /larubot-widget|チャットで相談する/);
   assert.match(html, /送信が完了しました/);
 });
 
@@ -56,5 +57,5 @@ test('購入完了表示も文体をそろえ、公開HTMLの版を更新する'
   const published = readFileSync(new URL('../components/PublishedSite.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(published, pictographs);
   assert.match(published, /ご購入ありがとうございます。確認メールをお送りしました。/);
-  assert.equal(EXPORT_VERSION, 22);
+  assert.equal(EXPORT_VERSION, 23);
 });

@@ -1,6 +1,16 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
+import { hpContext } from "@/lib/hp-account/context";
+import { accountModeOrInvalid } from "@/lib/hp-account/mode";
+import {
+  companyChangedRefusal,
+  companyRefusal,
+  ownerArg,
+  siteAdminRefusal,
+  siteOwner,
+  siteWriteRefusal,
+} from "@/lib/hp-account/scope";
 import { uuidPattern, tokenPattern } from "./config";
 export const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -72,25 +82,65 @@ export function fail(error: { code?: string; message?: string } | null) {
     503,
   );
 }
-export async function owner(siteId: string) {
+/**
+ * 予約の管理（お店の人）の「だれが・どのサイトを」。
+ *
+ * 今の形（Supabase）では、サイトを作った人。LARU アカウントの形では、いま開いている会社の人（サイトは会社のもの）。
+ * どちらも hpContext() で確かめる（アプリは Authorization: Bearer、Web はログインのセッション）。
+ *   need なし   … 読む（会社の人ならだれでも。閲覧のみの人も）
+ *   need "write" … 予約の設定の保存・予約の変更とキャンセル（admin と member）
+ *   need "admin" … お金の受け取り口をつなぐ（admin だけ）
+ * 書き込みのときは、画面を描いたときの会社が今の会社と違えば断る（req を渡す）。
+ * ownerArg：DB の関数の「持ち主」の引数（今の形は p_owner＝人、LARU アカウントの形は p_company＝会社）。
+ */
+export async function owner(
+  siteId: string,
+  o: { need?: "write" | "admin"; req?: Request } = {},
+) {
   if (!uuidPattern.test(siteId))
     return { response: reply({ error: "サイトが見つかりません" }, 404) };
-  const userDb = await createClient();
-  const {
-    data: { user },
-  } = await userDb.auth.getUser();
-  if (!user) return { response: reply({ error: "ログインしてください" }, 401) };
-  const { data: site, error } = await userDb
+  const c = await hpContext();
+  if (!c.ok)
+    return {
+      response:
+        c.response.status === 401
+          ? reply({ error: "ログインしてください" }, 401)
+          : c.response,
+    };
+  const { ctx } = c;
+  const refused =
+    (o.need === "admin"
+      ? siteAdminRefusal(ctx.scope)
+      : o.need === "write"
+        ? siteWriteRefusal(ctx.scope)
+        : companyRefusal(ctx.scope)) ??
+    (o.need && o.req ? companyChangedRefusal(o.req, ctx.scope) : null);
+  if (refused) return { response: refused };
+  const own = siteOwner(ctx.scope);
+  const { data: site, error } = await ctx.db
     .from("sites")
     .select("id,name,slug,custom_domain,published")
     .eq("id", siteId)
-    .eq("user_id", user.id)
+    .eq(own.column, own.value)
     .maybeSingle();
-  if (error)
-    return { response: fail(error) };
+  if (error) return { response: fail(error) };
   if (!site)
     return { response: reply({ error: "サイトが見つかりません" }, 404) };
-  return { db: createServiceClient(), user, site };
+  return {
+    db: createServiceClient(),
+    user: ctx.user,
+    site: site as { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean },
+    ctx,
+    ownerArg: ownerArg(ctx.scope),
+    laru: ctx.scope.mode === "larubot",
+  };
+}
+/**
+ * お客さま（予約した人）の操作で、DB の関数に渡す「持ち主なし」の引数。
+ * 関数の引数の名前が、今の形（p_owner）と LARU アカウントの形（p_company）で違うため。
+ */
+export function noOwnerArg(): { p_owner: null } | { p_company: null } {
+  return accountModeOrInvalid() === "larubot" ? { p_company: null } : { p_owner: null };
 }
 export function managementToken(req: Request) {
   const token = req.headers.get("authorization")?.replace(/^Bearer /, "") || "";

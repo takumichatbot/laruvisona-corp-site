@@ -7,7 +7,10 @@
 // 所有者の確認は、書き込みの前に必ず利用者のセッション側で行う
 // （service role は RLS を素通りするため、ここを飛ばすと他人のサイトを触れる）。
 
+import { adminDomainHolder } from '@/lib/hp-account/company-brand';
 import { createClient, createServiceClient } from '@/lib/supabase/server';
+import type { HpContext, HpDb } from '@/lib/hp-account/context';
+import { siteOwner } from '@/lib/hp-account/scope';
 import type {
   DomainStore, DomainRecord, OwnedSite, ApplyCheckInput, ApplyCheckResult, QueueEntry,
 } from '@/lib/domain-service';
@@ -31,9 +34,16 @@ export function isDomainMigrationMissing(error: unknown): boolean {
   return code === '42P01' || code === 'PGRST205';
 }
 
-export async function createDomainStore(): Promise<DomainStore> {
-  const user = await createClient();
-  const admin = createServiceClient();
+/**
+ * ctx（lib/hp-account/context.ts）を渡すと、その DB と持ち主で動く（つなぎ替え・2026-12-15）：
+ *   今の形 … 利用者の Supabase・service role、持ち主は作った人（user_id）
+ *   LARU アカウントの形 … 新しい DB（RLS は会社）・その service role、持ち主は会社（company_public_id）。getOwnedSite の userId は使わない
+ * 渡さないときは、これまでどおり Supabase（http の確かめなどの呼び出し）。
+ */
+export async function createDomainStore(ctx?: HpContext): Promise<DomainStore> {
+  const user = (ctx ? ctx.db : await createClient()) as unknown as HpDb;
+  const admin = (ctx ? ctx.service() : createServiceClient()) as unknown as HpDb;
+  const ownerOf = (userId: string) => (ctx ? siteOwner(ctx.scope) : { column: 'user_id' as const, value: userId });
 
   async function rpc(name: string, args: Record<string, unknown>): Promise<{ data: Rpc | null; error: string | null }> {
     const { data, error } = await admin.rpc(name, args);
@@ -43,11 +53,12 @@ export async function createDomainStore(): Promise<DomainStore> {
 
   return {
     async getOwnedSite(siteId, userId): Promise<OwnedSite | null> {
+      const owner = ownerOf(userId);
       const { data, error } = await user
         .from('sites')
         .select('id, custom_domain')
         .eq('id', siteId)
-        .eq('user_id', userId)
+        .eq(owner.column, owner.value)
         .maybeSingle();
       if (error) throw new DomainStoreReadError((error as { code?: string }).code);
       return (data as OwnedSite | null) ?? null;
@@ -214,16 +225,12 @@ export async function createDomainStore(): Promise<DomainStore> {
     },
 
     async isAgencyAdminHost(host) {
-      // 代理店の管理画面ドメインは profiles 側で登録される別経路。
-      // 候補として登録できてしまうと、そのまま外部解除まで進める。
-      // service role で見る（他人の profiles 行なので利用者からは読めない）。
-      const { data, error } = await admin
-        .from('profiles')
-        .select('id')
-        .eq('agency_admin_domain', host)
-        .limit(1);
-      if (error) throw new DomainStoreReadError((error as { code?: string }).code);
-      return Array.isArray(data) && data.length > 0;
+      // 代理店の管理画面ドメインは profiles 側（LARU アカウントの形は会社の代理店の設定。lib/hp-account/company-brand.ts）で
+      // 登録される別経路。候補として登録できてしまうと、そのまま外部解除まで進める。
+      // service role で見る（他人・ほかの会社の行なので利用者からは読めない）。
+      const held = await adminDomainHolder(admin, ctx?.scope.mode === 'larubot' ? 'larubot' : 'supabase', host);
+      if (held === undefined) throw new DomainStoreReadError('agency_admin_domain');
+      return held !== null;
     },
   };
 }

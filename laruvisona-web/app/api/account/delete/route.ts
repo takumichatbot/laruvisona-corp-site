@@ -4,8 +4,16 @@ import { createClient as createAdmin } from '@supabase/supabase-js';
 import { stripe } from '@/lib/stripe';
 import { manualContractBlock, recordDeletion, removeUserImages, removeUserSites, startDeletion, userAlreadyGone } from '@/lib/account-deletion';
 import { readSubscriptionsForDeletion, scheduleBillingEnd, type StripeForDeletion } from '@/lib/account-deletion-billing';
+import { currentAccountMode } from '@/lib/hp-account/context';
 
 export async function DELETE() {
+  // LARU アカウントの形：アカウントの削除は LARU アカウントの画面（larubot.tokyo）で行う。
+  // 消えたら larubot の知らせ（user-deleted・company-deleted）で、HP の人と会社のデータを消す（lib/laru-auth/security-event.ts）
+  const m = currentAccountMode();
+  if (!m.ok) return m.response;
+  if (m.mode === 'larubot') {
+    return NextResponse.json({ error: 'アカウントの削除は、LARU アカウントの画面（larubot.tokyo）で行ってください', code: 'use_laru_account' }, { status: 410 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

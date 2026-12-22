@@ -50,10 +50,12 @@ test('設置タグを出す側が、補い合う規則を通っている', () =>
     読むので、識別子が入った次の表示から効く（公開し直す必要が無い）。
     この検査もそちらへ移す。
   */
-  const page = code('app/hp/[slug]/page.tsx');
-  assert.match(page, /chatPublicId\(settings\)/, '補い合う規則を使っていない');
-  assert.match(page, /blogPublicId\(settings\)/, '補い合う規則を使っていない');
-  assert.match(page, /settings\.laruseo === false \? '' :/, '入切を見ていない');
+  // 2026-12-22：判定は lib/hp-account/site-laru.ts へ（記事のページ・サイトマップと同じ物を使う）
+  assert.match(code('app/hp/[slug]/page.tsx'), /await siteLaru\(supabase, site\)/, '共通の判定を使っていない');
+  const rule = code('lib/hp-account/site-laru.ts');
+  assert.match(rule, /chatPublicId\(settings\)/, '補い合う規則を使っていない');
+  assert.match(rule, /blogPublicId\(settings\)/, '補い合う規則を使っていない');
+  assert.match(rule, /settings\.laruseo !== false/, '入切を見ていない');
 
   // 公開HTML側からは出さない（出すと二重になる）
   const exporter = code('lib/html-export.ts');

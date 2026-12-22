@@ -48,6 +48,7 @@ const DEFAULT_FORM = {
   category: 'その他',
   variantLabel: '',
   variants: [] as VariantForm[],
+  image: '',
 };
 
 const CATEGORIES = ['その他', 'サービス', '商品', 'デジタルコンテンツ', 'コース・講座', 'チケット'];
@@ -65,6 +66,9 @@ export default function ShopPage() {
   const [msgType, setMsgType] = useState<'success' | 'error'>('success');
   const [form, setForm] = useState(DEFAULT_FORM);
   const [showForm, setShowForm] = useState(false);
+  // 編集中の商品（null は新しい商品）。2026-12-17：アプリと同じく、Web でも商品の中身と画像を直せる
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [collectShipping, setCollectShipping] = useState(false);
   const [payments, setPayments] = useState<PaymentStatus | null>(null);
@@ -102,7 +106,8 @@ export default function ShopPage() {
     try {
       const [res, paymentRes] = await Promise.all([
         fetch(`/api/products?siteId=${siteId}`),
-        fetch(`/api/sites/${siteId}/shop/payments`, { cache: 'no-store' }),
+        // 口座の登録（Stripe）から戻ったとき（?connect=returned）は、控えを使わずに読み直す
+        fetch(`/api/sites/${siteId}/shop/payments${typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('connect') === 'returned' ? '?fresh=1' : ''}`, { cache: 'no-store' }),
       ]);
       if (!res.ok) throw new Error('products fetch failed');
       const d = await res.json();
@@ -145,33 +150,84 @@ export default function ShopPage() {
     }
   };
 
-  const handleCreate = async () => {
+  const openNew = () => {
+    setEditingId(null);
+    setForm(DEFAULT_FORM);
+    setShowForm(true);
+  };
+  const openEdit = (p: Product) => {
+    setEditingId(p.id);
+    setForm({
+      name: p.name,
+      description: p.description || '',
+      price: p.price,
+      stock: p.stock ?? '',
+      category: p.category || 'その他',
+      variantLabel: p.variantLabel || '',
+      variants: (p.variants || []).map(v => ({ id: v.id, name: v.name, priceDelta: v.priceDelta || '', stock: v.stock ?? '' })),
+      image: p.images?.[0] || '',
+    });
+    setShowForm(true);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const closeForm = () => {
+    setShowForm(false);
+    setEditingId(null);
+    setForm(DEFAULT_FORM);
+  };
+
+  // 商品の画像：端末から選んで置く（/api/images/upload。10MB まで）。置いた URL だけを商品に持つ
+  const uploadImage = async (file: File | undefined) => {
+    if (!file) return;
+    if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name)) { showMsg('JPEG・PNG・WebP・GIF・AVIFの写真を選んでください', 'error'); return; }
+    if (file.size > 10 * 1024 * 1024) { showMsg('写真は10MB以下で選んでください', 'error'); return; }
+    setUploading(true);
+    try {
+      const data = new FormData();
+      data.append('file', file);
+      const res = await fetch('/api/images/upload', { method: 'POST', body: data });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || typeof (d as { url?: unknown }).url !== 'string') throw new Error((d as { error?: string }).error || '写真を置けませんでした');
+      setForm(f => ({ ...f, image: (d as { url: string }).url }));
+    } catch (e) {
+      showMsg((e as Error).message || '写真を置けませんでした', 'error');
+    }
+    setUploading(false);
+  };
+
+  const handleSave = async () => {
     if (!selectedSite || !form.name || form.price <= 0) return;
     setSaving(true);
+    const product = {
+      name: form.name,
+      description: form.description,
+      price: form.price,
+      stock: form.stock === '' ? null : Number(form.stock),
+      category: form.category,
+      variantLabel: form.variantLabel,
+      variants: form.variants.map(v => ({ id: v.id, name: v.name, priceDelta: Number(v.priceDelta) || 0, stock: v.stock === '' ? null : Number(v.stock) })),
+    };
     try {
-      const res = await fetch('/api/products', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          siteId: selectedSite.id,
-          name: form.name,
-          description: form.description,
-          price: form.price,
-          stock: form.stock === '' ? null : Number(form.stock),
-          category: form.category,
-          variantLabel: form.variantLabel,
-          variants: form.variants.map(v => ({ id: v.id, name: v.name, priceDelta: Number(v.priceDelta) || 0, stock: v.stock === '' ? null : Number(v.stock) })),
-        }),
-      });
+      const res = editingId
+        ? await fetch(`/api/products?productId=${editingId}&siteId=${selectedSite.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ product, image: form.image || null }),
+          })
+        : await fetch('/api/products', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ siteId: selectedSite.id, ...product, ...(form.image ? { image: form.image } : {}) }),
+          });
       if (res.ok) {
         const d = await res.json();
-        setProducts(prev => [d.product, ...prev]);
-        setForm(DEFAULT_FORM);
-        setShowForm(false);
-        showMsg('商品を追加しました');
+        if (editingId) setProducts(prev => prev.map(p => (p.id === editingId ? { ...p, ...d.product } : p)));
+        else setProducts(prev => [d.product, ...prev]);
+        closeForm();
+        showMsg(editingId ? '商品を保存しました' : '商品を追加しました');
       } else {
         const d = await res.json().catch(() => ({}));
-        showMsg((d as { error?: string }).error || '商品の追加に失敗しました', 'error');
+        showMsg((d as { error?: string }).error || (editingId ? '商品の保存に失敗しました' : '商品の追加に失敗しました'), 'error');
       }
     } catch {
       showMsg('ネットワークエラーが発生しました', 'error');
@@ -334,7 +390,7 @@ export default function ShopPage() {
         {/* Add product button / form */}
         {!showForm ? (
           <button
-            onClick={() => setShowForm(true)}
+            onClick={openNew}
             className="w-full bg-sky-600 hover:bg-sky-500 text-white font-bold py-3 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -343,8 +399,8 @@ export default function ShopPage() {
         ) : (
           <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 space-y-4">
             <div className="flex items-center justify-between mb-2">
-              <h2 className="font-bold text-sm text-gray-900">新しい商品を追加</h2>
-              <button onClick={() => setShowForm(false)} aria-label="フォームを閉じる" className="text-gray-400 hover:text-gray-600 p-1 rounded transition-colors">
+              <h2 className="font-bold text-sm text-gray-900">{editingId ? '商品を編集' : '新しい商品を追加'}</h2>
+              <button onClick={closeForm} aria-label="フォームを閉じる" className="text-gray-400 hover:text-gray-600 p-1 rounded transition-colors">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>
@@ -374,6 +430,24 @@ export default function ShopPage() {
               </div>
             </div>
 
+            {/* 商品の画像（任意。1 枚） */}
+            <div>
+              <span className="text-xs font-semibold text-gray-600 mb-1.5 block">画像（省略可）</span>
+              <div className="flex items-center gap-3">
+                <div className="w-16 h-16 rounded-xl border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center flex-shrink-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 置いた写真の URL をそのまま見せる */}
+                  {form.image ? <img src={form.image} alt="商品の画像" className="w-full h-full object-cover" /> : <ShoppingBag aria-hidden="true" className="h-6 w-6 text-gray-300" />}
+                </div>
+                <label className={`text-xs font-bold px-3 py-2 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 cursor-pointer ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
+                  {uploading ? '置いています...' : form.image ? '画像を替える' : '画像を選ぶ'}
+                  <input type="file" accept="image/*" className="hidden" onChange={e => { void uploadImage(e.target.files?.[0]); e.target.value = ''; }} />
+                </label>
+                {form.image && !uploading && (
+                  <button type="button" onClick={() => setForm(f => ({ ...f, image: '' }))} className="text-xs text-gray-500 hover:text-red-600 font-semibold">外す</button>
+                )}
+              </div>
+            </div>
+
             {/* バリエーション（サイズ/色など。任意） */}
             <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
               <label className="text-xs font-semibold text-gray-600 mb-1.5 block">バリエーション名（任意・例：サイズ／カラー）</label>
@@ -397,15 +471,15 @@ export default function ShopPage() {
             {msg && <p className={`text-xs font-semibold ${msgType === 'success' ? 'text-green-600' : 'text-red-600'}`}>{msg}</p>}
 
             <div className="flex gap-3">
-              <button onClick={() => setShowForm(false)} className="flex-1 border border-gray-200 text-gray-600 font-bold py-2.5 rounded-xl text-sm hover:bg-gray-50 transition-colors">
+              <button onClick={closeForm} className="flex-1 border border-gray-200 text-gray-600 font-bold py-2.5 rounded-xl text-sm hover:bg-gray-50 transition-colors">
                 キャンセル
               </button>
               <button
-                onClick={handleCreate}
-                disabled={saving || !form.name || form.price <= 0}
+                onClick={handleSave}
+                disabled={saving || uploading || !form.name || form.price <= 0}
                 className="flex-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
               >
-                {saving ? '保存中...' : '商品を追加'}
+                {saving ? '保存中...' : editingId ? '変更を保存' : '商品を追加'}
               </button>
             </div>
           </section>
@@ -425,9 +499,12 @@ export default function ShopPage() {
             <div className="space-y-3">
               {products.map(product => (
                 <div key={product.id} className={`border rounded-2xl p-4 transition-colors ${product.active ? 'border-gray-200' : 'border-gray-100 opacity-60'}`}>
-                  <div className="flex items-start gap-3">
-                    <div className="w-12 h-12 bg-sky-50 border border-sky-100 rounded-xl flex items-center justify-center flex-shrink-0">
-                      {product.category === 'サービス' ? (
+                  <div className="flex flex-wrap sm:flex-nowrap items-start gap-3">
+                    <div className="w-12 h-12 bg-sky-50 border border-sky-100 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
+                      {product.images?.[0] ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- 置いた写真の URL をそのまま見せる
+                        <img src={product.images[0]} alt="" className="w-full h-full object-cover" />
+                      ) : product.category === 'サービス' ? (
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0284c7" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                       ) : product.category === 'コース・講座' ? (
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0284c7" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
@@ -445,7 +522,7 @@ export default function ShopPage() {
                         </span>
                       </div>
                       {product.description && <p className="text-xs text-gray-500 mb-1.5 line-clamp-1">{product.description}</p>}
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <span className="text-base font-bold text-sky-700">¥{product.price.toLocaleString()}</span>
                         <span className="text-xs text-gray-400">
                           {product.stock === null ? '在庫: 無制限' : `在庫: ${product.stock}件`}
@@ -453,7 +530,13 @@ export default function ShopPage() {
                         <span className="text-xs text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">{product.category}</span>
                       </div>
                     </div>
-                    <div className="flex gap-1.5 flex-shrink-0">
+                    <div className="flex gap-1.5 flex-shrink-0 w-full sm:w-auto justify-end">
+                      <button
+                        onClick={() => openEdit(product)}
+                        className="text-[10px] px-2.5 py-1.5 rounded-lg border border-sky-200 text-sky-700 font-bold hover:bg-sky-50 transition-all"
+                      >
+                        編集
+                      </button>
                       <button
                         onClick={() => handleToggle(product)}
                         className={`text-[10px] px-2.5 py-1.5 rounded-lg border font-bold transition-all ${product.active ? 'border-gray-200 text-gray-500 hover:border-amber-200 hover:text-amber-700' : 'border-green-200 text-green-700 hover:bg-green-50'}`}

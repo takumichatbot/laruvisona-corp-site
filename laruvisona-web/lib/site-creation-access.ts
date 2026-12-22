@@ -47,7 +47,8 @@ export function siteCreationAccess(
     .map(value => value.trim().toLowerCase()).filter(Boolean);
   // Same trusted allowlist as the existing publish route. Does not change billing records.
   const admin = !!email && admins.includes(email.trim().toLowerCase());
-  const subscribed = !!(plan && (!status || hasServiceAccess(status)));
+  // free（LARU アカウントの形の無料。lib/hp-account/plan.ts）は契約ではない（作れるのは FREE_SITE_LIMIT まで）
+  const subscribed = !!(plan && plan !== 'free' && (!status || hasServiceAccess(status)));
   return {
     /** 契約している（または管理者）か。上限と、画面に出す言葉が変わる。 */
     paying: admin || subscribed,

@@ -8,6 +8,8 @@ import { alertLarubotFailure } from '@/lib/larubot-alert';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { readContactBody } from '@/lib/contact-contract';
 import { afterBillingChange, beforeBillingChange } from '@/lib/publication-target-sync';
+import { accountModeOrInvalid } from '@/lib/hp-account/mode';
+import { laruUpgrade } from '@/lib/hp-account/stripe-company';
 
 const PLAN_PRICE_MAP: Record<string, string | undefined> = {
   hp: process.env.STRIPE_PRICE_ID,
@@ -18,6 +20,10 @@ const PLAN_PRICE_MAP: Record<string, string | undefined> = {
 };
 
 export async function POST(req: Request) {
+  // LARU アカウントの形：契約は会社ごと（lib/hp-account/stripe-company.ts）。人の profiles には書かない
+  const accountModeNow = accountModeOrInvalid();
+  if (accountModeNow === 'invalid') return NextResponse.json({ error: 'account_config_invalid' }, { status: 503 });
+  if (accountModeNow === 'larubot') return laruUpgrade(req);
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

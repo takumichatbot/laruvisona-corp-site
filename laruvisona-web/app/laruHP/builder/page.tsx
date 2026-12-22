@@ -7,6 +7,8 @@ import { getTemplateForIndustry, applyTemplateData } from '@/lib/templates';
 import { starterTemplate } from '@/lib/starter-template';
 import { exportToHTML } from '@/lib/html-export';
 import { createClient } from '@/lib/supabase/client';
+import type { SpeedScore } from '@/lib/pagespeed';
+import { readProfile } from '@/lib/hp-account/web-data';
 import { hasFeature } from '@/lib/plan-limits';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { checkPublishReadiness, blockingItems, adviceItems, type ReadyItem } from '@/lib/publish-readiness';
@@ -4533,8 +4535,8 @@ function BuilderContent() {
   const [pageSpeedLoading, setPageSpeedLoading] = useState(false);
   const [pageSpeedData, setPageSpeedData] = useState<{
     url: string;
-    mobile: { performance: number; accessibility: number; seo: number; bestPractices: number } | null;
-    desktop: { performance: number; accessibility: number; seo: number; bestPractices: number } | null;
+    mobile: SpeedScore | null;
+    desktop: SpeedScore | null;
   } | null>(null);
   const undoStack = useRef<SiteData[]>([]);
   const redoStack = useRef<SiteData[]>([]);
@@ -4576,13 +4578,11 @@ function BuilderContent() {
         setSubscriptionStatus('active');
         return;
       }
-      supabase.from('profiles').select('plan, subscription_status, brand_logo_url').eq('id', user.id).single().then(({ data }: { data: { plan: string | null; subscription_status: string; brand_logo_url?: string | null } | null }) => {
-        if (data) {
-          setUserPlan(data.plan);
-          setSubscriptionStatus(data.subscription_status || 'inactive');
-          if (data.brand_logo_url) setBrandLogoUrl(data.brand_logo_url);
-        }
-      });
+      readProfile().then((data) => {
+        setUserPlan(data.plan);
+        setSubscriptionStatus(data.subscription_status || 'inactive');
+        if (data.brand_logo_url) setBrandLogoUrl(data.brand_logo_url);
+      }).catch(() => { /* 読めないときは未契約の扱いのまま（公開の前にサーバーが確かめる） */ });
     });
   }, []);
 
@@ -4604,12 +4604,11 @@ function BuilderContent() {
       tries += 1;
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
-      const { data } = await supabase.from('profiles')
-        .select('plan, subscription_status').eq('id', user.id).single();
+      const data = await readProfile().catch(() => null);
       if (!alive) return;
       if (data && hasServiceAccess(data.subscription_status)) {
         setUserPlan(data.plan);
-        setSubscriptionStatus(data.subscription_status);
+        setSubscriptionStatus(data.subscription_status ?? 'inactive');
         setShowPlanModal(false);
         setBuilderToast('ご契約ありがとうございます。「公開」を押すと公開できます');
         setTimeout(() => { if (alive) setBuilderToast(''); }, 6000);
@@ -6870,8 +6869,8 @@ function BuilderContent() {
                       <div className="text-xs font-bold text-slate-400 mb-2">{device === 'mobile' ? 'スマホ モバイル' : 'デスクトップ デスクトップ'}</div>
                       <div className="grid grid-cols-4 gap-2">
                         {([['performance', 'パフォーマンス'], ['accessibility', 'アクセシビリティ'], ['seo', 'SEO'], ['bestPractices', 'ベスプラ']] as [keyof typeof d, string][]).map(([key, label]) => (
-                          <div key={key} className={`${scoreBg(d[key])} rounded-xl p-2 text-center`}>
-                            <div className={`text-2xl font-black ${scoreColor(d[key])}`}>{d[key]}</div>
+                          <div key={key} className={`${d[key] === null ? 'bg-white/5' : scoreBg(d[key])} rounded-xl p-2 text-center`}>
+                            <div className={`text-2xl font-black ${d[key] === null ? 'text-slate-500' : scoreColor(d[key])}`}>{d[key] ?? '—'}</div>
                             <div className="text-[9px] text-slate-400 mt-0.5">{label}</div>
                           </div>
                         ))}

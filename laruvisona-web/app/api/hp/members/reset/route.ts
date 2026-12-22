@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { verifyResetToken, hashPassword, signMemberToken, passwordFingerprint } from '@/lib/member-auth';
 import { clientIp } from '@/lib/rate-limit';
 import { claimPublicRate } from '@/lib/public-rate-limit';
@@ -8,7 +8,7 @@ import { parseHpMemberReset, readHpMemberBody } from '@/lib/hp-member-contract';
 export const dynamic = 'force-dynamic';
 
 function admin() {
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { autoRefreshToken: false, persistSession: false } });
+  return createServiceClient();
 }
 
 export async function POST(req: Request) {

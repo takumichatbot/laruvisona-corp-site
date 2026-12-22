@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import {
   getAdminStorage,
 } from '@/lib/imagen';
-import { readAiJson, requireAiAccess } from '@/lib/ai-access';
+import { readAiJson } from '@/lib/ai-access';
+import { storageFrom } from '@/lib/storage';
 
 // AI生成HP用の画像を返す。
 // 基本は事前生成した「業種ライブラリ」(library/<industry>/hero|gallery) からランダムに選ぶだけ
@@ -24,11 +27,11 @@ function pickRandom<T>(arr: T[], n: number): T[] {
 
 async function pickFromLibrary(industry: string): Promise<{ heroImage: string | null; galleryImages: string[] }> {
   const admin = getAdminStorage();
-  const pub = (path: string) => admin.storage.from('site-images').getPublicUrl(path).data.publicUrl;
+  const pub = (path: string) => storageFrom(admin, 'site-images').getPublicUrl(path).data.publicUrl;
 
   const [{ data: heroFiles }, { data: galFiles }] = await Promise.all([
-    admin.storage.from('site-images').list(`library/${industry}/hero`),
-    admin.storage.from('site-images').list(`library/${industry}/gallery`),
+    storageFrom(admin, 'site-images').list(`library/${industry}/hero`),
+    storageFrom(admin, 'site-images').list(`library/${industry}/gallery`),
   ]);
 
   const heroList = (heroFiles || []).filter(f => f.name.endsWith('.webp'));
@@ -45,10 +48,12 @@ async function pickFromLibrary(industry: string): Promise<{ heroImage: string | 
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const denied=await requireAiAccess(supabase,user.id,'asset-library',60);
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  // AI は作る・直すための機能。LARU アカウントでは admin と member だけ（閲覧のみは 403、画面の会社が違えば 409）
+  const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
+  if (refused) return refused;
+  const denied=await aiAccessRefusal(c.ctx,'asset-library',60);
   if(denied)return denied;
   const parsed=await readAiJson(req,64_000);
   if(!parsed.ok)return parsed.response;

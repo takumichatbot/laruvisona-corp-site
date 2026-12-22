@@ -39,7 +39,8 @@ export function parseHpMemberSignup(value: unknown) {
 
 export function parseHpMemberLogin(value: unknown) {
   const item = record(value);
-  if (Object.keys(item).some(key => !['siteId', 'email', 'password'].includes(key))) throw Error('入力を確認してください');
+  // name・_hp：公開済みのページの「会員限定」は、ログインでも名前の欄を送ってくる。断ると、いちど出た会員がもう入れない（2026-12-22 まで、そうなっていた）
+  if (Object.keys(item).some(key => !['siteId', 'email', 'password', 'name', '_hp'].includes(key))) throw Error('入力を確認してください');
   return { siteId: hpMemberSiteId(item.siteId), email: hpMemberEmail(item.email), password: typeof item.password === 'string' && item.password.length <= 128 ? item.password : '' };
 }
 

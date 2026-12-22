@@ -22,6 +22,18 @@ export function renderConfig(): RenderConfig | null {
   return { apiKey, serviceId };
 }
 
+/**
+ * お客さまの独自ドメインを DNS で向ける先（xxxx.onrender.com）。
+ * 人が決めた名前（RENDER_SERVICE_SLUG）→ Render が自分で入れる名前（RENDER_EXTERNAL_HOSTNAME）→ サービスの ID、の順。
+ * 前は 1 つ目が無いと ID で作っていた（srv-….onrender.com は、向けてもつながらないことがある）。2026-12-22
+ */
+export function renderTarget(env: Record<string, string | undefined> = process.env): string {
+  if (env.RENDER_SERVICE_SLUG) return `${env.RENDER_SERVICE_SLUG}.onrender.com`;
+  const host = (env.RENDER_EXTERNAL_HOSTNAME ?? '').trim().toLowerCase();
+  if (/^[a-z0-9-]+\.onrender\.com$/.test(host)) return host;
+  return env.RENDER_SERVICE_ID ? `${env.RENDER_SERVICE_ID}.onrender.com` : '';
+}
+
 export type RegisterResult =
   | { ok: true; domainId: string | null; alreadyExisted: boolean }
   | { ok: false; code: 'conflict_other_account' | 'rate_limited' | 'unreachable' | 'error'; message: string };

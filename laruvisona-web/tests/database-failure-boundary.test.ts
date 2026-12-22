@@ -20,11 +20,12 @@ test('予約とショップはDB障害を不存在や決済準備中へ変換し
 
 test('サイト作成・複製・プレビュー発行・外部診断も読取障害と競合を成功にしない', () => {
   const sites = read('app/api/sites/route.ts');
-  assert.match(sites, /profileError \|\| !profile[\s\S]*status: 503/);
+  // 契約の控えは readPlan（今の形は profiles を .single() と同じ扱い：requireProfile）。読めなければ 503
+  assert.match(sites, /readPlan\(ctx, 'plan, subscription_status', \{ requireProfile: true \}\)[\s\S]*!contract\.ok\)[\s\S]*status: 503/);
   assert.doesNotMatch(sites, /error: error\.message/);
   const duplicate = read('app/api/sites/[id]/duplicate/route.ts');
   assert.match(duplicate, /originalError[\s\S]*status: 503/);
-  assert.match(duplicate, /profileError \|\| !profile[\s\S]*status: 503/);
+  assert.match(duplicate, /readPlan\(ctx, 'plan,subscription_status', \{ requireProfile: true \}\)[\s\S]*!contract\.ok\) return NextResponse\.json\(\{ error: 'ご契約を確認できませんでした' \}, \{ status: 503 \}\)/);
   const preview = read('app/api/sites/[id]/preview-token/route.ts');
   assert.match(preview, /for \(let attempt = 0; attempt < 4; attempt\+\+\)/);
   assert.match(preview, /\.eq\('updated_at', site\.updated_at\)[\s\S]*\.select\('id'\)/);
@@ -37,7 +38,8 @@ test('サイト作成・複製・プレビュー発行・外部診断も読取�
 
 test('公開と外部連携はDB障害を未契約・未接続へ変換せず、完了後の補助保存を区別する', () => {
   const publish = read('app/api/sites/[id]/publish/route.ts');
-  assert.match(publish, /profileError[\s\S]*status: 503/);
+  // 契約の控えは lib/hp-account/plan.ts の readPlan で読む（今の形は profiles。行が無いときも 503 のまま：requireProfile）
+  assert.match(publish, /readPlan\(ctx, 'subscription_status', \{ requireProfile: true \}\)[\s\S]*!contract\.ok\) return NextResponse\.json\(\{ error: '契約を確認できませんでした' \}, \{ status: 503 \}\)/);
   assert.match(publish, /fetchError && fetchError\.code !== 'PGRST116'[\s\S]*status: 503/);
   assert.match(publish, /versionSaved: !versionResult\.error/);
   assert.match(publish, /ownedError[\s\S]*status: 503/);
@@ -66,7 +68,8 @@ test('運用画面と破壊的操作はDB障害を権限不足・不存在・空
     'app/api/larubot/conversations/route.ts',
   ];
   for (const path of paths) {
-    assert.match(read(path), /(?:site|profile)Error[\s\S]*status: 503/, path);
+    // 代理店のロゴは、契約を読めないとき（agencyAllowed が null）に 503（2026-12-17。lib/hp-account/company-brand.ts）
+    assert.match(read(path), /(?:(?:site|profile)Error|allowed === null\))[\s\S]*status: 503/, path);
   }
   const restore = read('app/api/sites/[id]/versions/[versionId]/route.ts');
   assert.match(restore, /\.select\('id'\);[\s\S]*restored\?\.length !== 1/);

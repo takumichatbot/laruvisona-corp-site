@@ -9,9 +9,13 @@ import { readContactBody } from '@/lib/contact-contract';
 import { validOrderId } from '@/lib/order-contract';
 import { getStripe } from '@/lib/stripe';
 import { stripeConnectAvailable } from '@/lib/scheduling/payments';
+import { accountModeOrInvalid } from '@/lib/hp-account/mode';
+import { companyMerchant } from '@/lib/hp-account/company-merchant';
 
 // POST /api/shop/checkout — カート（複数商品・数量）対応の Stripe Checkout
 // 公開エンドポイント（公開ショップから購入）。単品(productId)も後方互換で受け付ける。
+// 入金先：今の形は、サイトの持ち主（人）の口座（hp_payment_accounts）。
+//        LARU アカウントの形は、サイトの会社（sites.company_public_id）の口座（larubot が持つ。lib/hp-account/company-merchant.ts）
 interface VariantRow { id: string; name: string; priceDelta: number; stock?: number | null }
 interface ProductRow {
   id: string; name: string; description: string; price: number;
@@ -63,15 +67,29 @@ export async function POST(req: Request) {
   if (process.env.HP_SHOP_PAYMENTS_ENABLED !== '1' || !stripeConnectAvailable()) {
     return NextResponse.json({ error: 'オンライン決済は現在準備中です' }, { status: 503 });
   }
-  const { data: site, error: siteError } = await service.from('sites').select('name, user_id, settings_json, slug, custom_domain').eq('id', siteId).eq('published', true).maybeSingle();
+  const laru = accountModeOrInvalid() === 'larubot';
+  const { data: site, error: siteError } = await service.from('sites')
+    .select(laru ? 'name, company_public_id, settings_json, slug, custom_domain' : 'name, user_id, settings_json, slug, custom_domain')
+    .eq('id', siteId).eq('published', true).maybeSingle<{ name: string; user_id?: string; company_public_id?: string; settings_json: unknown; slug: string | null; custom_domain: string | null }>();
   if (siteError) return NextResponse.json({ error: 'ショップを確認できません' }, { status: 503 });
   if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-  const { data: merchant, error: merchantError } = await service.from('hp_payment_accounts')
-    .select('account_id,livemode,charges_enabled,payouts_enabled')
-    .eq('user_id', site.user_id).maybeSingle();
-  const live = process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') === true;
-  if (merchantError || !merchant?.account_id || !merchant.charges_enabled || !merchant.payouts_enabled || merchant.livemode !== live) {
-    return NextResponse.json({ error: 'このショップの入金先が準備できていません' }, { status: 503 });
+  let merchant: { account_id: string };
+  if (laru) {
+    // 会社の口座（larubot）。読めないときは、買わせない（どこへ入金されるか分からないため）
+    let m;
+    try { m = site.company_public_id ? await companyMerchant(site.company_public_id) : null; }
+    catch { return NextResponse.json({ error: '入金先を確認できません。時間をおいてお試しください' }, { status: 503 }); }
+    if (!m?.ready || !m.accountId) return NextResponse.json({ error: 'このショップの入金先が準備できていません' }, { status: 503 });
+    merchant = { account_id: m.accountId };
+  } else {
+    const { data: owned, error: merchantError } = await service.from('hp_payment_accounts')
+      .select('account_id,livemode,charges_enabled,payouts_enabled')
+      .eq('user_id', site.user_id).maybeSingle();
+    const live = process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') === true;
+    if (merchantError || !owned?.account_id || !owned.charges_enabled || !owned.payouts_enabled || owned.livemode !== live) {
+      return NextResponse.json({ error: 'このショップの入金先が準備できていません' }, { status: 503 });
+    }
+    merchant = { account_id: owned.account_id };
   }
 
   const shopSettings = (site.settings_json as Record<string, unknown>) || {};

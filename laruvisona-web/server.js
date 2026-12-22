@@ -17,6 +17,11 @@ if (!BRIDGE_SECRET) {
 }
 const SUB_FILE = path.join('/tmp', 'bridge_push_sub.json');
 
+// 定期の処理（自動のメール・週次レポート・予約の前日の知らせ）が、自分の API を呼ぶための合言葉。このプロセスの中だけで使う。
+// 環境変数の入れ忘れで、これらが丸ごと止まらないように、無ければ起動のたびに作る（値はログに出さない）。
+const RETENTION_FROM_ENV = !!process.env.RETENTION_SECRET;
+if (!RETENTION_FROM_ENV) process.env.RETENTION_SECRET = require('crypto').randomBytes(32).toString('hex');
+
 if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
   webpush.setVapidDetails(
     'mailto:' + (process.env.VAPID_EMAIL || 'admin@laruvisona.jp'),
@@ -247,6 +252,60 @@ app.prepare().then(() => {
   }
   setTimeout(retryHpEntitlements,105000).unref();
   setInterval(retryHpEntitlements,5*60000).unref();
+
+  // アプリ内課金：正本（larubot・会社の契約）へ渡せなかった購入だけを送り直す。買った直後に反映されない時間を短くする
+  let storeRetryRunning = false;
+  async function retryStorePurchases() {
+    if (dev || !process.env.ADMIN_SECRET || storeRetryRunning) return;
+    storeRetryRunning = true;
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/api/cron/store-reconcile?unsent=1`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.ADMIN_SECRET}` }, signal: AbortSignal.timeout(55000) });
+      if (!r.ok && r.status !== 404) console.warn('[store-reconcile] retry incomplete:', r.status);
+    } catch { console.warn('[store-reconcile] retry unavailable'); }
+    finally { storeRetryRunning = false; }
+  }
+  setTimeout(retryStorePurchases, 120000).unref();
+  setInterval(retryStorePurchases, 5 * 60000).unref();
+
+  // 1 日 1 回（JST 4 時台）：知らせの取りこぼしの守り。順に 1 本ずつ動かし、答え（数だけ）をログに残す
+  //   laru-companies … larubot で閉じた会社／store-reconcile … アプリ内課金の今の状態／subscription-sync … Stripe の契約の今の状態
+  // 起動の 3 分あとに 1 回だけ、消す・直すをしない「見るだけ」で数を出す（本番で、答えの形が想定どおりかを確かめるため）
+  //   company-sites … LARU SEO を含む契約の会社の公開中のサイトを、記事の公開先として larubot に登録し直す
+  //   mail-setup … メールの会社（Resend）が、届いた・開いたを知らせてくれる設定か。足す・直すのは LARUHP_RESEND_WEBHOOK_AUTO=1 のときだけ
+  const MAIL_SETUP = `/api/cron/mail-setup${process.env.LARUHP_RESEND_WEBHOOK_AUTO === '1' ? '?apply=1' : ''}`;
+  //   instagram-tokens … サイトに出す Instagram の鍵をのばす（60 日で切れる）
+  const NIGHTLY = ['/api/cron/laru-companies', '/api/cron/store-reconcile', '/api/cron/subscription-sync', '/api/cron/company-sites', '/api/cron/instagram-tokens', MAIL_SETUP];
+  async function adminCron(pathname, body) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}${pathname}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${process.env.ADMIN_SECRET}`, 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10 * 60000),
+      });
+      console.log(`[nightly] ${pathname} ${r.status} ${(await r.text()).slice(0, 1500)}`);
+    } catch (e) { console.warn(`[nightly] ${pathname} error:`, e?.message); }
+  }
+  let nightlyKey = '';
+  async function maybeNightly() {
+    if (dev || !process.env.ADMIN_SECRET) return;
+    const jst = new Date(Date.now() + 9 * 3600 * 1000);
+    const key = jst.toISOString().slice(0, 10);
+    if (jst.getUTCHours() !== 4 || nightlyKey === key) return;
+    nightlyKey = key;
+    for (const p of NIGHTLY) await adminCron(p);
+  }
+  setInterval(maybeNightly, 20 * 60000).unref();
+  setTimeout(async () => {
+    if (dev || !process.env.ADMIN_SECRET) return;
+    await adminCron('/api/cron/laru-companies?dry=1');
+    await adminCron('/api/cron/subscription-sync', { dryRun: true });
+    await adminCron(MAIL_SETUP);
+    // どの機能が、設定の足りる形か（あるか・足りる長さかだけ。値は出さない）・写真の置き場所と AI のモデルを使えるか
+    await adminCron(`/api/cron/config-check${process.env.LARUHP_AI_DEEP_CHECK === '1' ? '?deep=1' : ''}`);
+    // 写真の置き場所を移すとき（Supabase → AWS S3）：今あるものを写す。終わったら LARUHP_STORAGE_COPY を外す（lib/storage-move.ts）
+    if (process.env.LARUHP_STORAGE_COPY === '1') await adminCron('/api/cron/storage-copy');
+  }, 180000).unref();
+  // 写真の置き場所・AI のモデルの見張り（6 時間ごと。使えなければ運営へメール。lib/storage-watch.ts・lib/ai-watch.ts）
+  setInterval(() => { if (!dev && process.env.ADMIN_SECRET) void adminCron('/api/cron/config-check'); }, 6 * 3600 * 1000).unref();
 
   // 30秒ごとに全接続へ ping。前回 pong が無ければ切断（死んだ接続を掃除）。
   // 猶予は最大60秒なので Cloudflare 経由の pong 遅延では誤切断しない。

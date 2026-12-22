@@ -21,6 +21,13 @@ export function findBlock(blocksJson: unknown, blockId: string, type: string): B
   return found;
 }
 
+/** 指定 type のブロックが、どこかのページにあるか。 */
+export function hasBlockType(blocksJson: unknown, type: string): boolean {
+  let found = false;
+  walk(blocksJson, b => { if (b.type === type) found = true; });
+  return found;
+}
+
 /**
  * 指定 type のブロックに設定されている Stripe Price ID を集める。
  * クライアントから渡された priceId を「このサイトのオーナーが設定した値か」で

@@ -274,6 +274,81 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
       },
     ],
   },
+  news: {
+    label: 'お知らせ・記事の一覧', purpose: 'ブログで公開した記事を、新しい順にならべる',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'limit', label: 'ならべる数', type: 'select', options: [{ value: '3', label: '3件' }, { value: '5', label: '5件' }, { value: '10', label: '10件' }, { value: '0', label: 'すべて（20件まで）' }] },
+    ],
+  },
+  'shop-grid': {
+    label: 'ショップの商品', purpose: 'ショップに登録した商品をならべて、その場で買えるようにする',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '補足', type: 'multiline' },
+      { key: 'bgColor', label: '地の色', type: 'color' },
+    ],
+  },
+  newsletter: {
+    label: 'メールの登録', purpose: 'お知らせのメールを受け取りたい人の、メールアドレスを集める',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '案内文', type: 'multiline', hint: 'どんなメールが、どのくらい届くかを書くと、登録しやすくなります' },
+      { key: 'placeholder', label: '入力欄の中の薄い文字', type: 'text', placeholder: 'メールアドレス' },
+      { key: 'buttonText', label: 'ボタンの文字', type: 'text' },
+      { key: 'bgColor', label: '地の色', type: 'color' },
+      { key: 'buttonColor', label: 'ボタンの色', type: 'color' },
+    ],
+  },
+  'member-gate': {
+    label: '会員限定', purpose: '登録してログインした人だけが読める文章を置く',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'teaser', label: 'ログインの前に見せる文', type: 'multiline' },
+      { key: 'content', label: '会員だけが読める文章', type: 'multiline', hint: '公開したページの中には入りません。ログインした人にだけ届きます。行の頭に「# 」で見出し、「- 」で箇条書きになります' },
+      { key: 'bgColor', label: '地の色', type: 'color' },
+      { key: 'buttonColor', label: 'ボタンの色', type: 'color' },
+    ],
+  },
+  video: {
+    label: '動画', purpose: '店内や仕事の様子を、動画で見せる',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'url', label: '動画の URL', type: 'text', placeholder: 'https://www.youtube.com/watch?v=…', hint: 'YouTube・Vimeo の動画の URL を貼り付けます（ショート動画も使えます）' },
+      { key: 'aspectRatio', label: '形', type: 'select', options: [{ value: '16/9', label: 'よこ長（ふつうの動画）' }, { value: '9/16', label: 'たて長（ショート動画）' }, { value: '1/1', label: '正方形' }, { value: '4/3', label: 'よこ長（4:3）' }] },
+    ],
+  },
+  'before-after': {
+    label: 'ビフォーアフター', purpose: '施工・施術の前と後を、つまみを動かして見比べてもらう',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'beforeImage', label: '前の写真', type: 'image', hint: '前と後の両方の写真を入れると、公開したページに出ます。同じ向き・同じ大きさの写真が向いています' },
+      { key: 'beforeLabel', label: '前の写真に付ける文字', type: 'text', placeholder: 'ビフォー' },
+      { key: 'afterImage', label: '後の写真', type: 'image' },
+      { key: 'afterLabel', label: '後の写真に付ける文字', type: 'text', placeholder: 'アフター' },
+    ],
+  },
+  instagram: {
+    label: 'Instagram', purpose: 'Instagram の最新の投稿を、自動でならべる',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'username', label: 'ユーザー名', type: 'text', placeholder: 'yourshop', hint: '@ のあとの文字。フォローのボタンに使います' },
+      { key: 'photos', label: '写真（自分で選ぶとき）', type: 'list', ofStrings: true, hint: '設定の「Instagram連携」が済んでいれば、空のままで最新の投稿が出ます。連携しないときは、ここに写真を入れてください' },
+      { key: 'columns', label: '横に並べる数', type: 'select', options: [{ value: '3', label: '3枚' }, { value: '4', label: '4枚' }] },
+    ],
+  },
+};
+
+/** 文字だけの並びのうち、写真の URL の並び（写真を選ぶ欄にする） */
+export const isPhotoList = (f: FieldDef): boolean => f.ofStrings === true && (f.key === 'images' || f.key === 'photos');
+
+/** 中身を、ほかの画面で用意する節：編集の画面に出す案内（web：Web の画面、app：アプリの画面の名前） */
+export const BLOCK_GUIDES: Record<string, { text: string; label: string; web: string; app: string }> = {
+  news: { text: '記事は「ブログ」で書きます。公開した記事が、ここに新しい順にならびます。', label: 'ブログを開く', web: '/laruHP/blog', app: 'hp.blog' },
+  'shop-grid': { text: '商品の名前・写真・値段・在庫は「ショップ」で決めます。', label: 'ショップを開く', web: '/laruHP/shop', app: 'hp.shop' },
+  newsletter: { text: '登録した人の一覧と、メールの一斉送信は「メール」にあります。', label: 'メールを開く', web: '/laruHP/newsletter', app: 'hp.newsletter' },
+  'member-gate': { text: '登録した会員の一覧は「会員管理」にあります。', label: '会員管理を開く', web: '/laruHP/members', app: 'hp.members' },
+  instagram: { text: '最新の投稿を自動で出すには、設定の「Instagram連携」をしてください。', label: 'Instagram連携を開く', web: '/laruHP/settings#instagram', app: 'hp.settings.instagram' },
 };
 
 /** 一覧に出す名前。定義が無いブロックでも、それらしい名前を返す */
@@ -291,7 +366,7 @@ export function blockSummary(block: Block): string {
     const v = d[k];
     if (typeof v === 'string' && v.trim()) return v.replace(/\s+/g, ' ').slice(0, 24);
   }
-  const items = d.items ?? d.plans ?? d.images ?? d.schedule;
+  const items = d.items ?? d.plans ?? d.images ?? d.photos ?? d.schedule;
   if (Array.isArray(items)) return `${items.length}件`;
   return '';
 }
@@ -351,13 +426,47 @@ export function orderForGoal(blocks: Block[], goal: IntakeAnswers['goal']): Bloc
       nav: 0, hero: 1, heading: 2, paragraph: 3, 'price-table': 5, services: 5,
       tabs: 6, team: 7, gallery: 8, testimonials: 9, faq: 10, hours: 11,
       booking: 12, 'two-col': 13, map: 14, contact: 15, cta: 16,
+      'shop-grid': 5, 'before-after': 8, video: 8, news: 9.5, 'member-gate': 11.5, instagram: 14.5, newsletter: 15.5,
     };
     let w = base[b.type] ?? 12;
     if (goal === 'booking' && b.type === 'booking') w = 4.5;
     if (goal === 'contact' && b.type === 'contact') w = 4.5;
     if (goal === 'visit' && (b.type === 'hours' || b.type === 'map')) w = 4.5;
-    if (goal === 'buy' && (b.type === 'price-table' || b.type === 'services')) w = 3.5;
+    if (goal === 'buy' && (b.type === 'price-table' || b.type === 'services' || b.type === 'shop-grid')) w = 3.5;
     return w;
   };
   return sortSections(blocks, weight);
+}
+
+/** 節を足したときの初めの中身（Web の制作スタジオとアプリで同じ。2026-12-17 にスタジオの画面から移した）。
+    色は、サイト全体の配色に合わせておく（colorRoles：lib/theme-roles.ts）。数値の色は、配色の設定が無い作品のときに使う */
+export function defaultBlockData(type: string): Record<string, unknown> {
+  const base: Record<string, Record<string, unknown>> = {
+    hero: { heading: '', subheading: '', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#ffffff', textColor: '#111111' },
+    heading: { text: '見出し', subtext: '', align: 'center' },
+    paragraph: { text: '', align: 'left' },
+    image: { src: '', alt: '', height: 320 },
+    gallery: { heading: '写真', images: [], columns: '2' },
+    'price-table': { heading: 'メニューと料金', subtext: '', plans: [] },
+    team: { heading: '担当する人', items: [] },
+    faq: { heading: 'よくある質問', items: [] },
+    hours: { heading: '営業時間', schedule: [], note: '' },
+    booking: { mode: 'simple', heading: 'ご予約', subtext: '', serviceTypes: [], timeSlots: ['10:00', '11:00', '13:00'], buttonText: 'この内容で予約を申し込む', buttonColor: '#2563eb', bgColor: '#f8fafc', stickyCta: true, stickyCtaText: 'ご予約へ', colorRoles: { buttonColor: 'accent', bgColor: 'surface' } },
+    contact: { heading: 'お問い合わせ', subtext: '', fields: ['name', 'email', 'phone', 'message'], buttonText: '送信する', buttonColor: '#2563eb', bgColor: '#ffffff', colorRoles: { buttonColor: 'accent', bgColor: 'bg' } },
+    'two-col': { col1Title: '', col1Text: '', col2Title: '', col2Text: '' },
+    map: { heading: '地図', embedUrl: '', height: 320 },
+    cta: { heading: '', subtext: '', buttonText: '', buttonLink: '#contact', bgColor: '#111827' },
+    tabs: { heading: '', items: [] },
+    services: {heading:'商品・サービス',items:[]},
+    testimonials: {heading:'お客様の声',items:[]},
+    'three-col': {col1Title:'',col1Text:'',col2Title:'',col2Text:'',col3Title:'',col3Text:''},
+    news: { heading: 'お知らせ', limit: '5' },
+    'shop-grid': { heading: 'ショップ', subtext: '', bgColor: '#ffffff', colorRoles: { bgColor: 'bg' } },
+    newsletter: { heading: 'お知らせのメール', subtext: '新しいメニューやお休みのお知らせを、メールでお届けします。', placeholder: 'メールアドレス', buttonText: '登録する', bgColor: '#f8fafc', buttonColor: '#2563eb', colorRoles: { buttonColor: 'accent', bgColor: 'surface' } },
+    'member-gate': { heading: '会員限定', teaser: 'この続きは、会員の方だけが読めます。登録は無料です。', content: '', bgColor: '#f8fafc', buttonColor: '#2563eb', colorRoles: { buttonColor: 'accent', bgColor: 'surface' } },
+    video: { heading: '', url: '', aspectRatio: '16/9' },
+    'before-after': { heading: 'ビフォーアフター', beforeImage: '', beforeLabel: 'ビフォー', afterImage: '', afterLabel: 'アフター' },
+    instagram: { heading: 'Instagram', username: '', photos: [], columns: '3' },
+  };
+  return base[type] ?? {};
 }

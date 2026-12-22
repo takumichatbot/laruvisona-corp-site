@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
 import { signResetToken } from '@/lib/member-auth';
 import { clientIp } from '@/lib/rate-limit';
@@ -10,7 +10,7 @@ import { singleLine } from '@/lib/contact-contract';
 export const dynamic = 'force-dynamic';
 
 function admin() {
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { autoRefreshToken: false, persistSession: false } });
+  return createServiceClient();
 }
 
 export async function POST(req: Request) {

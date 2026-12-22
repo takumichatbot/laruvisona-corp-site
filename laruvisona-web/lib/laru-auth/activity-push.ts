@@ -1,0 +1,79 @@
+// larubot の知らせ（会社で起きたこと・events/activity）を、その会社の人のアプリへ出す（larubot.tokyo 側の 28 回目の 4 章。2026-12-18）。
+//
+// - 送り先：その会社を、そのアプリで使った人の端末（90 の 18：laruhp_push_companies。アプリが会社を切り替えるたびに控える）。
+//   audience が人（sub）の並びなら、その人の端末だけ（電話は、受付を見られる人だけ。larubot が決める）。'all' は、控えのある全員
+// - 文：名前・電話番号・メール・用件は入れない（知らせにも入っていない）。開く先は、アプリの routes.ts が受け付ける相対パスだけ
+//   （/laru/… ?cid=…。アプリは、いまの会社と違えば切り替えてから開く）
+// - 起きてから 30 分より古い知らせは出さない（larubot も送らない決まり。受け口が止まっていたときに、遅れた通知を出さないため）
+// - 鍵（APNs・FCM）が無い OS へは送らない（lib/app-push.ts）
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { sendAppPushToTokens, type AppPushPayload, type AppPushSender, type PushTokenRow } from '@/lib/app-push';
+import { isPushKind, usersMuting, type PushKind } from '@/lib/app-push-prefs';
+import { missingTable } from '@/lib/hp-account/company-brand';
+import type { ActivityType, LaruSecurityEvent } from './security-event';
+
+export type ActivityEvent = Extract<LaruSecurityEvent, { kind: 'activity' }>;
+export const ACTIVITY_MAX_AGE_MS = 30 * 60 * 1000;
+
+const NOTICE: Record<ActivityType, { title: string; body: string; path: (id: string) => string }> = {
+  reception: { title: 'LARU CALL', body: '電話の受付が 1 件あります。', path: (id) => `/laru/call/receptions/${id}` },
+  // 予約 1 件（larubot の 31 回目の 1-3：id＝予約台帳の番号 → アプリは call.booking を開く）。id が無ければ予約表
+  booking: { title: 'LARU CALL', body: '新しい予約が入りました。', path: (id) => (id ? `/laru/call/bookings/${encodeURIComponent(id)}` : '/laru/call/bookings') },
+  needs_human: { title: 'LARUbot', body: 'チャットで、担当者を待っているお客さまがいます。', path: (id) => `/laru/chat/conversations/${id}` },
+  // フォームの受付 1 件（31 回目の 1-3：id＝受付番号 → アプリは bot.crm.form_receipt を開く）。id が無ければチャットのタブ
+  form: { title: 'LARUbot', body: 'Web フォームの受付が 1 件あります。', path: (id) => (id ? `/laru/chat/forms/${encodeURIComponent(id)}` : '/laru/chat') },
+  article_ready: { title: 'LARU SEO', body: '記事ができました。', path: (id) => `/laru/seo/articles/${id}` },
+  // 見た人の名前・理由・件名は入れない（ロック画面に出るため）。開く先は「あなたのメールが見られた記録」（id は使わない。35 回目の 6 章）
+  mail_viewed: { title: 'あなた宛てのメールが閲覧されました', body: '管理者が監査モードで、あなた宛てのメールを開きました。', path: () => '/laru/account/mail-access' },
+};
+
+export function activityPayload(e: Pick<ActivityEvent, 'type' | 'id' | 'cid'>): AppPushPayload {
+  const n = NOTICE[e.type];
+  return { title: n.title, body: n.body, url: `${n.path(e.id)}?cid=${encodeURIComponent(e.cid)}` };
+}
+
+/** その知らせを送ってよい端末 */
+export const activityTargets = (db: SupabaseClient, e: Pick<ActivityEvent, 'cid' | 'audience'> & Partial<Pick<ActivityEvent, 'type'>>): Promise<PushTokenRow[] | { error: string }> =>
+  // 設定で止められる種類だけ、止めている人を除く（mail_viewed のような安全の知らせは止められない）
+  companyTargets(db, e.cid, { users: Array.isArray(e.audience) ? e.audience : undefined, kind: e.type && isPushKind(e.type) ? e.type : undefined });
+
+/** その会社の、送ってよい端末（止めていないもの。その種類を設定で止めている人の端末は除く）。users を渡すと、その人の端末だけ。HP の知らせ（lib/site-notify.ts）も使う */
+export async function companyTargets(db: SupabaseClient, cid: string, o: { users?: string[]; kind?: PushKind } = {}): Promise<PushTokenRow[] | { error: string }> {
+  if (o.users && o.users.length === 0) return [];
+  let q = db.from('laruhp_push_companies').select('token_id, user_id').eq('cid', cid);
+  if (o.users) q = q.in('user_id', o.users);
+  const { data, error } = await q.limit(2000);
+  if (error) return { error: error.message };
+  const pairs = (data ?? []).map((r) => ({ token: String((r as { token_id: unknown }).token_id), user: String((r as { user_id: unknown }).user_id) }));
+  const muting = o.kind ? await usersMuting(db, [...new Set(pairs.map((p) => p.user))], o.kind) : new Set<string>();
+  const ids = [...new Set(pairs.filter((p) => !muting.has(p.user)).map((p) => p.token))];
+  if (!ids.length) return [];
+  const rows: PushTokenRow[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data: t, error: te } = await db.from('hp_app_push_tokens').select('id, token, platform').in('id', ids.slice(i, i + 200)).is('disabled_at', null);
+    if (te) return { error: te.message };
+    rows.push(...((t ?? []) as PushTokenRow[]));
+  }
+  return rows;
+}
+
+export async function notifyActivity(db: SupabaseClient, e: ActivityEvent, o: { now?: number; sender?: AppPushSender } = {}) {
+  const now = o.now ?? Date.now();
+  if (now - e.toe * 1000 > ACTIVITY_MAX_AGE_MS) return { stale: true as const };
+  const targets = await activityTargets(db, e);
+  if (!Array.isArray(targets)) return { error: targets.error };
+  if (!targets.length) return { sent: 0, failed: 0, skipped: 0 };
+  return sendAppPushToTokens(targets, activityPayload(e), db, o.sender);
+}
+
+/**
+ * 会社から外れた・会社が消えた：その会社の端末の控えを外す（以後、その会社の知らせを出さない）。
+ * 表がまだ無い DB（90 の 18 を当てる前）では、外すものも無いので済んだ扱い（知らせの受け取りを 503 で止めない）
+ */
+export async function forgetPushCompany(db: SupabaseClient, o: { cid: string; sub?: string }) {
+  let q = db.from('laruhp_push_companies').delete().eq('cid', o.cid);
+  if (o.sub) q = q.eq('user_id', o.sub);
+  const { error } = await q;
+  if (error && !missingTable((error as { code?: string }).code)) return { error: error.message };
+  return { ok: true as const };
+}

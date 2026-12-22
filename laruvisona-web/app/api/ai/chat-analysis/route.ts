@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { safeErrorMessage, logError } from '@/lib/api-error';
-import { claimBuilderUsage, readAiJson, requireAiAccess } from '@/lib/ai-access';
+import { claimBuilderUsage, readAiJson } from '@/lib/ai-access';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
+import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
 
 // POST /api/ai/chat-analysis
 // Analyzes LARUbot conversation history to extract FAQs and pain points
@@ -17,31 +21,34 @@ interface ChatAnalysis {
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const denied=await requireAiAccess(supabase,user.id,'assistant',30);
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  // AI は作る・直すための機能。LARU アカウントでは admin と member だけ（閲覧のみは 403、画面の会社が違えば 409）
+  const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(c.ctx.scope);
+  const denied=await aiAccessRefusal(c.ctx,'assistant',30);
   if(denied)return denied;
   const parsed=await readAiJson(req,64_000);
   if(!parsed.ok)return parsed.response;
 
-  const featureLimit=await claimBuilderUsage(supabase,'chat-analysis',5);
+  const featureLimit=await claimBuilderUsage(c.ctx.db,'chat-analysis',5);
   if(featureLimit)return featureLimit;
 
   const { siteId } = parsed.data as { siteId: string };
   if (!siteId) return NextResponse.json({ error: 'siteId required' }, { status: 400 });
 
   // Verify ownership
-  const { data: site } = await supabase
+  const { data: site } = await c.ctx.db
     .from('sites')
     .select('id, name, industry')
     .eq('id', siteId)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .single();
 
   if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
 
-  const service = await createServiceClient();
+  const service = c.ctx.service();
 
   // Fetch last 30 days of conversations
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -111,13 +118,13 @@ faqs: 上位5件、painPoints: 上位3件、popularTopics: 上位5件。`;
 
   try {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-    const msg = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 2048,
+    const msg = await meteredAnthropic(c.ctx, anthropic).messages.create({
+      model: CLAUDE_FAST,
+      max_tokens: 3000,
       messages: [{ role: 'user', content: prompt }],
     });
 
-    const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
+    const text = claudeText(msg);
     const match = text.match(/\{[\s\S]*\}/);
     if (!match) return NextResponse.json({ error: 'Parse failed' }, { status: 500 });
 
@@ -128,9 +135,9 @@ faqs: 上位5件、painPoints: 上位3件、popularTopics: 上位5件。`;
     };
 
     // Cache result
-    const { data: existingSettings } = await supabase.from('sites').select('settings_json').eq('id', siteId).single();
+    const { data: existingSettings } = await c.ctx.db.from('sites').select('settings_json').eq('id', siteId).single();
     const settings = (existingSettings?.settings_json as Record<string, unknown>) || {};
-    await supabase.from('sites').update({
+    await c.ctx.db.from('sites').update({
       settings_json: { ...settings, chat_analysis: analysis, chat_analysis_at: new Date().toISOString() },
     }).eq('id', siteId);
 

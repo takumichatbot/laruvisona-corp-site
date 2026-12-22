@@ -1,19 +1,25 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { logError } from '@/lib/api-error';
-import { readAiJson, requireAiAccess } from '@/lib/ai-access';
+import { readAiJson } from '@/lib/ai-access';
 import { aiBlockSummary, safeAiEditResult } from '@/lib/ai-edit-actions';
 import type { Block } from '@/types/laruHP';
+import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
+import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
 
 function getAnthropic() {
   return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  // AI は作る・直すための機能。LARU アカウントでは admin と member だけ（閲覧のみは 403、画面の会社が違えば 409）
+  const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
+  if (refused) return refused;
   const input=await readAiJson(req,64000);
   if(!input.ok)return input.response;
   const {message,blocks,selectedBlockId,siteName,industry}=input.data;
@@ -26,7 +32,7 @@ export async function POST(req: Request) {
     typeof block.type==='string'&&!!block.data&&typeof block.data==='object'&&!Array.isArray(block.data)
   );
   if(safeBlocks.length!==blocks.length)return NextResponse.json({error:'入力を確認してください。'},{status:400});
-  const denied=await requireAiAccess(supabase,user.id,'assistant',30);
+  const denied=await aiAccessRefusal(c.ctx,'assistant',30);
   if(denied)return denied;
   const blockSummary=aiBlockSummary(safeBlocks);
 
@@ -55,14 +61,14 @@ actionsが不要な場合（質問への回答のみ）は空配列にしてく�
 
   try {
     const anthropic = getAnthropic();
-    const result = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 1024,
+    const result = await meteredAnthropic(c.ctx, anthropic).messages.create({
+      model: CLAUDE_FAST,
+      max_tokens: 1500,
       system: systemPrompt,
       messages: [{ role: 'user', content: message }],
     });
 
-    const text = result.content[0].type === 'text' ? result.content[0].text : '';
+    const text = claudeText(result);
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return NextResponse.json({ reply: text, actions: [] });

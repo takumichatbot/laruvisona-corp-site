@@ -77,7 +77,12 @@
   background: linear-gradient(140deg, #0ea5e9, #0369a1);
   font-weight: 900; font-size: 15px; color: #fff;
 }
-.shell-brand-name { font-size: 15px; font-weight: 800; }
+.shell-brand-name { font-size: 15px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+/* 代理店のロゴ（濃い面でも見えるよう、白い台に載せる） */
+.shell-brand-logo {
+  height: 28px; width: auto; max-width: 120px; object-fit: contain;
+  background: #fff; border-radius: 7px; padding: 2px 6px;
+}
 .shell-brand-name b { font-weight: 300; }
 
 .shell-side-close {

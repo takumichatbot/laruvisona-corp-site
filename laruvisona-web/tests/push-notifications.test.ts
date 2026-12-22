@@ -52,7 +52,8 @@ test('Service Workerはログイン後のHTML・RSC・APIを端末キャッシ�
 test('問い合わせ・予約・注文の実イベントから端末通知を送る', () => {
   for (const path of ['../app/api/contact/route.ts','../lib/scheduling/notify.ts','../lib/shop-notification.ts']) {
     const source = readFileSync(new URL(path, import.meta.url), 'utf8');
-    assert.match(source, /sendUserPush\(/);
+    // 送る人（作った人・会社の人みんな）は lib/site-notify.ts が決める
+    assert.match(source, /sendSiteWebPush\(/);
   }
   const contact = readFileSync(new URL('../app/api/contact/route.ts', import.meta.url), 'utf8');
   const booking = readFileSync(new URL('../lib/scheduling/notify.ts', import.meta.url), 'utf8');

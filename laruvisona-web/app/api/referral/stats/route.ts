@@ -1,6 +1,6 @@
 import { MONTHLY } from '@/lib/laruhp-facts';
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
 
 // GET /api/referral/stats
 // Returns referral stats for the authenticated user.
@@ -15,22 +15,23 @@ const PLAN_PRICES: Record<string, number> = {
 };
 
 export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const user = c.ctx.user;
 
   const referralCode = user.id.slice(0, 8);
   const referralUrl = `${APP_URL}/laruHP/r/${referralCode}`;
 
   // Find profiles that were referred by this user
-  const service = await createServiceClient();
+  // 紹介は人ごと（profiles.referred_by）。今の形は Supabase、LARU アカウントの形は新しい DB
+  const service = c.ctx.service();
   const { data: referrals } = await service
     .from('profiles')
     .select('id, plan, subscription_status, created_at')
     .eq('referred_by', user.id)
     .order('created_at', { ascending: false });
 
-  const list = (referrals || []).map(r => ({
+  const list = ((referrals || []) as { id: string; plan: string | null; subscription_status: string | null; created_at: string }[]).map(r => ({
     id: r.id.slice(0, 8),
     plan: r.plan,
     status: r.subscription_status,

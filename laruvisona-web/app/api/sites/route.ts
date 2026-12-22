@@ -1,50 +1,65 @@
-import { keepServerOwnedSettings } from '@/lib/laru-entitlement';
+import { keepServerOwnedSettings, laruEntitlement } from '@/lib/laru-entitlement';
 import { siteContentVersion } from '@/lib/site-version';
 import { NextResponse } from 'next/server';
 import { makeSiteSlug } from '@/lib/site-slug';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/server';
 import { siteCreationAccess } from '@/lib/site-creation-access';
 import { isSeoPlan, initialSeoKeywords, startLarubotAutopilot } from '@/lib/larubot-seo';
 import { alertLarubotFailure } from '@/lib/larubot-alert';
 import { entitlementChange, syncSiteEntitlement } from '@/lib/hp-entitlement-sync';
 import { readSiteCreate } from '@/lib/site-write-contract';
 import { refuseWhileDeleting } from '@/lib/account-deletion';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, companyRefusal, scopeCid, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { withCompanyIds } from '@/lib/hp-account/site-laru';
+import { createSiteArgs, readPlan } from '@/lib/hp-account/plan';
 
-// GET /api/sites — list user's sites
-export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+// GET /api/sites — list user's sites（LARU アカウントでは、いま開いている会社のサイト）
+// ?include=data で、サイトごとの控え（data：予約の枠など）も返す（予約・代理店の画面）
+export async function GET(req: Request) {
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const noCompany = companyRefusal(ctx.scope);
+  if (noCompany) return noCompany;
 
-  const { data, error } = await supabase
+  const owner = siteOwner(ctx.scope);
+  const withData = new URL(req.url).searchParams.get('include') === 'data';
+  const { data, error } = await ctx.db
     .from('sites')
-    .select('id, name, slug, industry, published, created_at, updated_at, view_count, custom_domain, settings_json')
-    .eq('user_id', user.id)
+    .select(`id, name, slug, industry, published, created_at, updated_at, view_count, custom_domain, settings_json${withData ? ', data' : ''}`)
+    .eq(owner.column, owner.value)
     .order('updated_at', { ascending: false });
 
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
-  return NextResponse.json({ sites: data });
+  // LARU アカウントの形では、LARUbot・LARU SEO の識別子に会社の ID を入れて返す（lib/hp-account/site-laru.ts）
+  const cid = scopeCid(ctx.scope);
+  return NextResponse.json({ sites: cid ? ((data ?? []) as unknown as Array<{ settings_json: unknown }>).map((s) => ({ ...s, settings_json: withCompanyIds(s.settings_json, cid) })) : data });
 }
 
 // POST /api/sites — create new site
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const user = ctx.user;
+  const laru = ctx.scope.mode === 'larubot';
+  // LARU アカウント：サイトを増やすのは会社の admin だけ（上限・契約は会社ごと）
+  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  if (refused) return refused;
   // アカウントの削除中は作らない（作ったサイトが、外部の後始末をせずに消えるのを防ぐ。lib/account-deletion.ts）
-  const deleting = await refuseWhileDeleting(createServiceClient(), user.id, 'サイトを作成');
-  if (deleting) return deleting;
+  // LARU アカウントの削除は larubot が行う（会社の削除の知らせ。新しい DB は削除の途中の会社にサイトを作らない）
+  if (!laru) {
+    const deleting = await refuseWhileDeleting(createServiceClient(), user.id, 'サイトを作成');
+    if (deleting) return deleting;
+  }
 
-  // Plan limit check
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('plan, subscription_status')
-    .eq('id', user.id)
-    .single();
-
-  if (profileError || !profile) {
+  // Plan limit check（今の形は人の profiles、LARU アカウントの形は会社の契約）
+  const contract = await readPlan(ctx, 'plan, subscription_status', { requireProfile: true });
+  if (!contract.ok) {
     return NextResponse.json({ error: 'ご契約を確認できませんでした' }, { status: 503 });
   }
+  const profile = contract.row;
 
   const plan = profile?.plan as string | null;
   const subStatus = profile?.subscription_status as string | null;
@@ -52,7 +67,7 @@ export async function POST(req: Request) {
   // 契約が無くても作れる。止めるのは公開のとき（publish が別に見ている）。
   // 以前ここで 403 を返していたので、登録した直後の人は
   // 4つの質問に答えて「保存」を押した瞬間に行き止まりだった。
-  const access = siteCreationAccess(user.email, plan, subStatus,
+  const access = siteCreationAccess(user.email ?? undefined, plan, subStatus,
     [process.env.ADMIN_EMAIL, process.env.NEXT_PUBLIC_ADMIN_EMAIL]);
 
   let input;
@@ -64,17 +79,18 @@ export async function POST(req: Request) {
   // 「生まれた時点で、直す側では通らない値」ができる。実際そうなっていた。
   const slug = makeSiteSlug(input.name);
 
-  const result = await createServiceClient().rpc('laruhp_create_site', {
-    p_user: user.id,
-    p_limit: access.limit,
+  const result = await ctx.service().rpc('laruhp_create_site', createSiteArgs(ctx, access.limit, {
     p_name: input.name,
     p_slug: slug,
     p_industry: input.industry,
     p_blocks: input.blocks,
     p_seo: input.seo,
-    // 接続情報（public_id）は作成時に受け取らない。契約時の自動連携だけが書く（lib/laru-entitlement.ts）
-    p_settings: input.settings && typeof input.settings === 'object' ? keepServerOwnedSettings(null, input.settings as Record<string, unknown>) : input.settings,
-  });
+    // 接続情報（public_id）は作成時に受け取らない。契約時の自動連携だけが書く（lib/laru-entitlement.ts）。
+    // LARU アカウントの形で、LARUbot・LARU SEO の付いたプランの会社なら、初めから入れておく（あとで契約したときは lib/hp-account/company-sites.ts が入れる）
+    p_settings: input.settings && typeof input.settings === 'object'
+      ? { ...keepServerOwnedSettings(null, input.settings as Record<string, unknown>), ...(laru && laruEntitlement(plan, subStatus).bot ? { larubot: true } : {}), ...(laru && laruEntitlement(plan, subStatus).seo ? { laruseo: true } : {}) }
+      : input.settings,
+  }));
   if (result.error || !result.data || typeof result.data !== 'object') {
     return NextResponse.json({ error: 'サイトを作成できませんでした' }, { status: 503 });
   }
@@ -104,7 +120,9 @@ export async function POST(req: Request) {
     ただし**黙らない。**
   */
   const created = outcome.site as { id?: string };
-  if (created.id) {
+  // 契約のときに預かった LARUbot / LARU SEO の識別子（profiles の預かり）は今の形だけ。
+  // LARU アカウントの形では、会社が larubot の会社そのもの（つなぎ替えのあとの契約の流れで決める）
+  if (created.id && !laru) {
     try {
       const svc = createServiceClient();
       const held = await svc.from('profiles')

@@ -21,7 +21,6 @@ export type NavIconName =
   | 'calendar'
   | 'shop'
   | 'orders'
-  | 'payments'
   | 'loyalty'
   | 'crm'
   | 'newsletter'
@@ -83,11 +82,12 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    // 2026-12-17：「旧決済リンク」は道しるべから外した（オーナーの判断）。以前の Stripe の決済リンクを止めるための画面で、
+    // LARU アカウントの形では一覧の口（/api/stripe/payment-link）が使えない。新しい販売は、ショップで行う。画面そのものは残してある
     title: '販売', caption: '売る・受け取る',
     items: [
       { href: '/laruHP/shop', label: 'ショップ', icon: 'shop' },
       { href: '/laruHP/orders', label: '注文管理', icon: 'orders' },
-      { href: '/laruHP/payments', label: '旧決済リンク', icon: 'payments' },
       { href: '/laruHP/loyalty', label: 'ポイントカード', icon: 'loyalty' },
     ],
   },
@@ -129,7 +129,6 @@ export const NAV_ICON_PATHS: Record<NavIconName, string> = {
   "calendar": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\" ry=\"2\"/><line x1=\"16\" y1=\"2\" x2=\"16\" y2=\"6\"/><line x1=\"8\" y1=\"2\" x2=\"8\" y2=\"6\"/><line x1=\"3\" y1=\"10\" x2=\"21\" y2=\"10\"/>",
   "shop": "<path d=\"M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z\"/><line x1=\"3\" y1=\"6\" x2=\"21\" y2=\"6\"/><path d=\"M16 10a4 4 0 0 1-8 0\"/>",
   "orders": "<path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><rect x=\"8\" y=\"2\" width=\"8\" height=\"4\" rx=\"1\"/><path d=\"M9 14l2 2 4-4\"/>",
-  "payments": "<rect x=\"1\" y=\"4\" width=\"22\" height=\"16\" rx=\"2\" ry=\"2\"/><line x1=\"1\" y1=\"10\" x2=\"23\" y2=\"10\"/>",
   "loyalty": "<polygon points=\"12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2\"/>",
   "crm": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18M9 21V9\"/>",
   "newsletter": "<path d=\"M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z\"/><polyline points=\"22,6 12,13 2,6\"/>",

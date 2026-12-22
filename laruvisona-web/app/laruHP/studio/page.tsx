@@ -23,13 +23,14 @@ import { canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft'
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
 import { StudioIntake, StudioMood } from '@/components/studio/StudioStart';
 import {
-  DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, type SiteDesign,
+  DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, SITE_FONTS, type SiteDesign,
 } from '@/lib/site-design';
 import {
-  BLOCK_DEFS, INDUSTRY_CHOICES, blockLabel,
+  BLOCK_DEFS, BLOCK_GUIDES, INDUSTRY_CHOICES, blockLabel, defaultBlockData, isPhotoList,
   type FieldDef, type IntakeAnswers,
 } from '@/lib/studio-schema';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
+import { readProfile } from '@/lib/hp-account/web-data';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { cleanIncomingText } from '@/lib/safe-markup';
 import { checkPublishReadiness, blockingItems, type ReadyItem } from '@/lib/publish-readiness';
@@ -108,14 +109,6 @@ type SaveState =
   | { kind: 'saving' }
   | { kind: 'failed'; message: string };
 
-const FONTS = [
-  { value: 'noto', label: 'すっきり（ゴシック）' },
-  { value: 'mincho', label: '落ち着き（明朝）' },
-  { value: 'rounded', label: 'やわらかい（丸ゴシック）' },
-  { value: 'zen', label: 'はっきり（太めのゴシック）' },
-  { value: 'biz', label: '読みやすさ優先' },
-  { value: 'kaisei', label: '和の趣き' },
-];
 
 /** 見た目の設定を、公開HTMLが受け取る形にそろえる */
 function toExportSettings(s: StudioSettings) {
@@ -143,6 +136,16 @@ function toExportSettings(s: StudioSettings) {
     styleDirection: s.styleDirection || '',
     motionProfile: s.motionProfile || '',
   };
+}
+
+/**
+ * 保存で送る設定。LARUbot・LARU SEO の入切は、この画面に無いので送らない
+ * （契約したときにサーバーが入れた値・アプリで変えた値を、開いたままの画面が古い値へ戻さないように。2026-12-22）
+ */
+function toSavedSettings(s: StudioSettings) {
+  const { larubot: _bot, laruseo: _seo, ...rest } = toExportSettings(s);
+  void _bot; void _seo;
+  return rest;
 }
 
 /* ── プレビュー ─────────────────────────────────────────────────────────
@@ -320,7 +323,7 @@ function Field({ def, value, onChange, path = def.key }: {
           <div className="space-y-2">
             {arr.map((v, i) => (
               <div key={i} className="flex gap-2 flex-wrap" data-field-path={`${path}.${i}`}>
-                {def.key==='images' ? <div className="min-w-0 flex-1"><ImageField label={`写真 ${i+1}`} value={v} onChange={url=>onChange(arr.map((x,j)=>j===i?url:x))}/></div> : <input className={inputCls} aria-label={`${def.label} ${i+1}`} value={String(v ?? '')}
+                {isPhotoList(def) ? <div className="min-w-0 flex-1"><ImageField label={`写真 ${i+1}`} value={v} onChange={url=>onChange(arr.map((x,j)=>j===i?url:x))}/></div> : <input className={inputCls} aria-label={`${def.label} ${i+1}`} value={String(v ?? '')}
                   onChange={e => onChange(arr.map((x, j) => j === i ? e.target.value : x))} />}
                 <button type="button" disabled={uploadState.pending} className="px-2 text-slate-400 hover:text-red-600"
                   onClick={() => onChange(arr.filter((_, j) => j !== i))}>削除</button>
@@ -973,8 +976,7 @@ function StudioInner() {
       const supabase = createBrowserSupabase();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user || !alive) return;
-      const { data } = await supabase.from('profiles')
-        .select('subscription_status').eq('id', user.id).single();
+      const data = await readProfile().catch(() => null);
       if (!alive) return;
       if (data && hasServiceAccess(data.subscription_status)) {
         setPlanNeeded(false);
@@ -1007,8 +1009,8 @@ function StudioInner() {
       seo_json: s.pages[0]?.seo || EMPTY_SEO,
       /* 会社の情報は保存だけ（公開HTMLの書き出し toExportSettings には入れない）。以前のサイトは鍵ごと送らない */
       settings_json_patch: s.settings.businessFacts !== undefined
-        ? { ...toExportSettings(s.settings), businessFacts: normalizeBusinessFacts(s.settings.businessFacts) }
-        : toExportSettings(s.settings),
+        ? { ...toSavedSettings(s.settings), businessFacts: normalizeBusinessFacts(s.settings.businessFacts) }
+        : toSavedSettings(s.settings),
       // 本人が選んだ業種が保存済みと違うときだけ送る（不明・未選択のときは送らない）
       ...(siteId && INDUSTRY_CHOICES.some(c => c.value === intake.industry) && intake.industry !== serverIndustry.current
         ? { industry: intake.industry } : {}),
@@ -1271,7 +1273,7 @@ function StudioInner() {
   const def = selected ? BLOCK_DEFS[selected.type] : null;
 
   return (
-    <ImageUploadContext.Provider value={{pending:uploads>0,report:reportUpload}}><div className="se-editor h-screen flex flex-col bg-slate-100 text-slate-900" data-mobile-tool={mobileTool} data-wide-preview={widePreview} data-sheet-expanded={sheetExpanded} onBlurCapture={breakGroup}>
+    <ImageUploadContext.Provider value={{pending:uploads>0,report:reportUpload,industry:intake.industry}}><div className="se-editor h-screen flex flex-col bg-slate-100 text-slate-900" data-mobile-tool={mobileTool} data-wide-preview={widePreview} data-sheet-expanded={sheetExpanded} onBlurCapture={breakGroup}>
       {/* 上の帯 */}
       <header className="se-editor-header flex items-center gap-3 px-4 h-14 bg-white border-b border-slate-200 flex-shrink-0">
         {/* 未保存のまま離れると、その場では消えたように見える。予約管理へのリンクと同じように止める。 */}
@@ -1387,7 +1389,7 @@ function StudioInner() {
           <BlockList blocks={blocks} selectedId={selectedId} onChange={updateBlocks} onSelect={id=>{setCraftTab('content');setSelectedId(id);setPanel('block');setMobileTool('settings');}} />
           <AddBlock onAdd={type => {
             const id = `b-${Math.random().toString(36).slice(2, 9)}`;
-            updateBlocks([...blocks, { id, type: type as Block['type'], data: defaultDataFor(type) }]);
+            updateBlocks([...blocks, { id, type: type as Block['type'], data: defaultBlockData(type) }]);
             setSelectedId(id);
             setPanel('block');
             setMobileTool('settings');
@@ -1432,6 +1434,7 @@ function StudioInner() {
                   {craftTab==='appearance'&&<SectionCraft block={selected} globalMotion={site.settings.animLevel} globalLayout={site.settings.heroLayout} ink={site.settings.design?.ink||'#263248'} onChange={(key,value)=>updateBlockData(selected.id,key,value)}/>}
                   {craftTab==='assistant'&&<SectionAssistant key={`${selected.id}:${jump?.blockId===selected.id?jump.path:""}`} block={selected} siteId={siteId} focusPath={jump?.blockId===selected.id?jump.path:''} onApply={adoptProposal} savedFacts={factsForSection(normalizeBusinessFacts(site.settings.businessFacts),selected,site.name)}/>}
                   {selected.type === 'booking' && <div className="se-booking-note"><p>{selected.data.mode === 'schedule' ? 'メニュー・担当者・営業時間は予約管理で設定します。表示するボタンは「空き時間を見て予約する」です。' : '空き枠・担当者・設備を管理する場合は、予約モードを「本格予約」に変更してください。'}</p>{siteId ? <Link href={`/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`} onClick={e => { if (saveState.kind !== 'clean') { e.preventDefault(); setHistoryNote('変更を保存してから予約管理へ戻ってください。'); } }}>このサイトの予約設定を開く</Link> : <p>一度サイトを保存すると、予約管理を開けます。</p>}</div>}
+                  {craftTab==='content' && BLOCK_GUIDES[selected.type] && <div className="se-booking-note"><p>{BLOCK_GUIDES[selected.type].text}</p><Link href={BLOCK_GUIDES[selected.type].web} onClick={e => { if (saveState.kind !== 'clean' && !confirm('保存していない変更があります。保存せずに移動しますか？')) e.preventDefault(); }}>{BLOCK_GUIDES[selected.type].label}</Link></div>}
                   {craftTab==='content'&&def.fields.filter(f => selected.type !== 'booking' || selected.data.mode !== 'schedule' || !['serviceTypes','timeSlots','buttonText','subtext','stickyCta','stickyCtaText'].includes(f.key)).map(f => (
                     <div key={`${selected.id}:${f.key}`} data-field-key={f.key} data-field-path={f.key} className={fieldFocus===f.key?'se-focused-field':''}>{f.key==='heroVideo'&&<div className="se-motion-heading"><Film size={18}/><div><strong>写真に、空気の動きを。</strong><p>背景動画を重ねられます。写真は代替表示として残ります。</p></div></div>}<Field def={f}
                       value={(selected.data as Record<string, unknown>)[f.key]}
@@ -1547,31 +1550,6 @@ function AddBlock({ onAdd }: { onAdd: (type: string) => void }) {
     </div>
   );
 }
-
-function defaultDataFor(type: string): Record<string, unknown> {
-  const base: Record<string, Record<string, unknown>> = {
-    hero: { heading: '', subheading: '', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#ffffff', textColor: '#111111' },
-    heading: { text: '見出し', subtext: '', align: 'center' },
-    paragraph: { text: '', align: 'left' },
-    image: { src: '', alt: '', height: 320 },
-    gallery: { heading: '写真', images: [], columns: '2' },
-    'price-table': { heading: 'メニューと料金', subtext: '', plans: [] },
-    team: { heading: '担当する人', items: [] },
-    faq: { heading: 'よくある質問', items: [] },
-    hours: { heading: '営業時間', schedule: [], note: '' },
-    booking: { mode: 'simple', heading: 'ご予約', subtext: '', serviceTypes: [], timeSlots: ['10:00', '11:00', '13:00'], buttonText: 'この内容で予約を申し込む', buttonColor: '#2563eb', bgColor: '#f8fafc', stickyCta: true, stickyCtaText: 'ご予約へ' },
-    contact: { heading: 'お問い合わせ', subtext: '', fields: ['name', 'email', 'phone', 'message'], buttonText: '送信する', buttonColor: '#2563eb', bgColor: '#ffffff' },
-    'two-col': { col1Title: '', col1Text: '', col2Title: '', col2Text: '' },
-    map: { heading: '地図', embedUrl: '', height: 320 },
-    cta: { heading: '', subtext: '', buttonText: '', buttonLink: '#contact', bgColor: '#111827' },
-    tabs: { heading: '', items: [] },
-    services: {heading:'商品・サービス',items:[]},
-    testimonials: {heading:'お客様の声',items:[]},
-    'three-col': {col1Title:'',col1Text:'',col2Title:'',col2Text:'',col3Title:'',col3Text:''},
-  };
-  return base[type] ?? {};
-}
-
 
 /** 色・文字・余白・形。「サイト全体の設定」を使っている作品にだけ出す */
 function DesignFields({ d, setDesign }: { d: SiteDesign; setDesign: (patch: Partial<SiteDesign>) => void }) {
@@ -1720,7 +1698,7 @@ function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo }: {
       <Row label="書体">
         <select className={inputCls} value={site.settings.fontFamily}
           onChange={e => setSite(prev => ({ ...prev, settings: { ...prev.settings, fontFamily: e.target.value } }))}>
-          {FONTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+          {SITE_FONTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
         </select>
       </Row>
 

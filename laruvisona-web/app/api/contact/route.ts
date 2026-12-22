@@ -1,20 +1,15 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
-import { safeFetch } from '@/lib/safe-fetch';
+import { lineChannelOf, postWebhook, pushLine } from '@/lib/contact-channels';
 import { escapeContactHtml, parseContactSubmission, readContactBody, singleLine } from '@/lib/contact-contract';
-import { sendUserPush } from '@/lib/push-notification';
-import { sendAppPushToUser } from '@/lib/app-push';
+import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from '@/lib/site-notify';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { clientIp } from '@/lib/rate-limit';
 import { verifySharedSecret } from '@/lib/shared-secret';
 
 function getAdminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
+  return createServiceClient();
 }
 
 function buildEmailHtml({
@@ -162,7 +157,7 @@ export async function POST(req: Request) {
     落としたことは記録に残す（誰かが試しているなら、それは知りたい）。
   */
   const RESERVED_EXTRA_KEYS = ['slot_id', 'prepaid'];
-  const extraFields = { ...submission.extraFields };
+  const extraFields: Record<string, string> = { ...submission.extraFields };
   if (!internal) {
     const taken = RESERVED_EXTRA_KEYS.filter(k => k in extraFields);
     for (const k of taken) delete extraFields[k];
@@ -170,6 +165,9 @@ export async function POST(req: Request) {
       console.error('[Contact] reserved extra fields dropped from public submission:', siteId, taken.join(','));
     }
   }
+  // A/B テストの成果（2026-12-17）：見せた案は決まった項目でだけ受ける（追加項目の名前では受けない）。lib/ab-test.ts
+  delete extraFields.ab_variant;
+  if (submission.abVariant) extraFields.ab_variant = submission.abVariant;
 
   const supabase = getAdminClient();
   if (!internal) {
@@ -181,7 +179,7 @@ export async function POST(req: Request) {
   // Get site + owner email
   const { data: site, error: siteError } = await supabase
     .from('sites')
-    .select('name, user_id, settings_json')
+    .select(notifySiteColumns() as '*')
     .eq('id', siteId)
     .eq('published', true)
     .single();
@@ -213,10 +211,9 @@ export async function POST(req: Request) {
   });
   if (sequenceError && sequenceError.code !== '42883') console.error('[Contact] sequence enrollment failed:', sequenceError.code || 'unknown');
 
-  // Get owner email from auth.users
-  const { data: userData } = await supabase.auth.admin.getUserById(site.user_id);
+  // 店主あてのメールの届け先（設定の届け先 → 作った人 → 会社の人。lib/site-notify.ts）
   const settings = site.settings_json as Record<string, unknown> | null;
-  const toEmail = (settings?.notifyEmail as string) || userData?.user?.email;
+  const toEmail = await siteNotifyEmail(supabase, site).catch((e: unknown) => { console.error('[Contact] owner address could not be read:', (e as Error)?.message); return null; });
 
   // Send email via Resend
   const apiKey = process.env.RESEND_API_KEY;
@@ -274,8 +271,7 @@ export async function POST(req: Request) {
 </html>`;
 
   // LINE Messaging API: lineNotifyToken に「チャネルアクセストークン\n送信先ID」を保持
-  const lineRaw = (settings?.lineNotifyToken as string) || '';
-  const [lineChannelToken, lineTarget] = lineRaw.split('\n').map(s => s.trim());
+  const line = lineChannelOf(settings?.lineNotifyToken);
   const webhookUrl = (settings?.webhookUrl as string) || '';
   const lineMessage = `【${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}】${site.name}\nお名前: ${name}\nメール: ${email}${phone ? `\nTEL: ${phone}` : ''}${message ? `\nメッセージ: ${message.slice(0, 200)}` : ''}`;
 
@@ -301,18 +297,7 @@ export async function POST(req: Request) {
       html: autoReplyHtml,
     }).then(result => ({ ok: !result.error, id: result.data?.id ?? null, channel: 'customer_email' as const }))
       .catch(() => ({ ok: false, id: null, channel: 'customer_email' as const })),
-    ...(lineChannelToken && lineTarget ? [
-      fetch('https://api.line.me/v2/bot/message/push', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${lineChannelToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ to: lineTarget, messages: [{ type: 'text', text: lineMessage }] }),
-        signal: AbortSignal.timeout(8_000),
-      }).then(result => ({ ok: result.ok, id: null, channel: 'line' as const }))
-        .catch(() => ({ ok: false, id: null, channel: 'line' as const })),
-    ] : []),
+    ...(line ? [pushLine(line, lineMessage).then(result => ({ ok: result.ok, id: null, channel: 'line' as const }))] : []),
   ]);
 
   // `accepted` は「メール配信の会社が受け付けた」という意味しかない。
@@ -328,7 +313,7 @@ export async function POST(req: Request) {
     notification_at: deliveryAt,
     owner_email_status: deliveryState.owner_email || 'not_configured',
     customer_email_status: deliveryState.customer_email || 'not_configured',
-    line_status: deliveryState.line || (lineChannelToken && lineTarget ? 'failed' : 'not_configured'),
+    line_status: deliveryState.line || (line ? 'failed' : 'not_configured'),
     ...deliveryIds,
   };
   if (deliveryState.owner_email !== 'accepted') {
@@ -339,23 +324,11 @@ export async function POST(req: Request) {
   // Fire webhook and record delivery result in contact's extra_fields
   if (webhookUrl && contactRow?.id) {
     const webhookAt = new Date().toISOString();
-    try {
-      // Webhook先はテナントが自由に入れられるので、内部ネットワークへ
-      // 飛ばされないよう safeFetch を通す。
-      const whRes = await safeFetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: type || 'contact', siteName: site.name, name, email, phone: phone || null, message: message || null, extraFields: extraFields || null }),
-      }, { timeoutMs: 8000, maxRedirects: 2 });
-      const whStatus = whRes.ok ? 'success' : 'failed';
-      await supabase.from('contacts').update({
-        extra_fields: { ...notificationFields, webhook_status: whStatus, webhook_at: webhookAt, webhook_code: String(whRes.status) },
-      }).eq('id', contactRow.id);
-    } catch {
-      await supabase.from('contacts').update({
-        extra_fields: { ...notificationFields, webhook_status: 'failed', webhook_at: webhookAt, webhook_code: 'error' },
-      }).eq('id', contactRow.id);
-    }
+    // Webhook先はテナントが自由に入れられるので、内部ネットワークへ飛ばされないよう safeFetch を通す（lib/contact-channels.ts）
+    const wh = await postWebhook(webhookUrl, { type: type || 'contact', siteName: site.name, name, email, phone: phone || null, message: message || null, extraFields: extraFields || null });
+    await supabase.from('contacts').update({
+      extra_fields: { ...notificationFields, webhook_status: wh.ok ? 'success' : 'failed', webhook_at: webhookAt, webhook_code: wh.code },
+    }).eq('id', contactRow.id);
   } else {
     const saved = await supabase.from('contacts').update({ extra_fields: notificationFields }).eq('id', contactRow.id);
     // ここに配信IDを残せないと、あとから来る webhook（届いた／戻ってきた）が
@@ -363,12 +336,12 @@ export async function POST(req: Request) {
     if (saved.error) console.error('[Contact] delivery ids not recorded:', contactRow.id, saved.error.message);
   }
 
-  const push = await sendUserPush(site.user_id, {
+  const push = await sendSiteWebPush(supabase, site, {
     title: `${site.name}に${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}`,
     body: '新しい受付内容を管理画面で確認してください。',
     url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}`,
     tag: `contact-${contactRow.id}`,
-  }, supabase);
+  });
   // メールとLINEは状態を残しているのに、プッシュだけ何も残していなかった。
   // 「スマホに出るはず」と思っている店主が、出ていないことに気づけない。
   if (push && push.sent === 0 && push.failed > 0) {
@@ -376,11 +349,11 @@ export async function POST(req: Request) {
   }
   // アプリ（iOS／Android）への通知。鍵（APNs・FCM）が無い OS へは送らない（lib/app-push.ts）。行き先はアプリが開ける形（mobile/src/routes.ts）。
   // 送れなくても受付そのものは止めない（メール・LINE・ブラウザの通知と同じ扱い）
-  const appPush = await sendAppPushToUser(site.user_id, {
+  const appPush = await sendSiteAppPush(supabase, site, {
     title: `${site.name}に${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}`,
     body: '新しい受付内容をアプリで確認してください。',
     url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}`,
-  }, supabase).catch((e: unknown) => ({ sent: 0, failed: 1, skipped: 0, error: (e as Error)?.message }));
+  }, type === 'booking' ? 'hp_booking' : 'hp_contact').catch((e: unknown) => ({ sent: 0, failed: 1, skipped: 0, error: (e as Error)?.message }));
   if (appPush.sent === 0 && appPush.failed > 0) {
     console.error('[Contact] app push notification failed for all devices:', contactRow.id, { failed: appPush.failed });
   }

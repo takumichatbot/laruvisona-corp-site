@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
+import { storageFrom } from '@/lib/storage';
 
 export async function POST(req: Request) {
   if (!await isAdminRequest(req)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -32,10 +33,10 @@ export async function POST(req: Request) {
   }
   const path = `ai-commands/${Date.now()}-${randomUUID()}.webp`;
   const service = await createServiceClient();
-  const { error } = await service.storage
-    .from('ai-command-images')
+  const { error } = await storageFrom(service, 'ai-command-images')
     .upload(path, image, { contentType: 'image/webp', upsert: false });
   if (error) return NextResponse.json({ error: safeErrorMessage(error, '処理できませんでした') }, { status: 500 });
-  const { data: { publicUrl } } = service.storage.from('ai-command-images').getPublicUrl(path);
-  return NextResponse.json({ url: publicUrl });
+  // 今は公開の URL。S3 に替えたあとは非公開で、期限つきの URL（7 日）になる（lib/storage.ts）
+  const url = await storageFrom(service, 'ai-command-images').urlFor(path);
+  return NextResponse.json({ url });
 }

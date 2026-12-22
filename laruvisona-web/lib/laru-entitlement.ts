@@ -76,7 +76,9 @@ export function planChangeNotes(from: string | null | undefined, to: string): st
  * 編集画面からの保存では変えさせない（他の人の public_id を入れて、
  * 別のテナントのチャットや記事を自分のサイトに出せてしまうため）。
  */
-export const SERVER_OWNED_SETTING_KEYS = ['larubotPublicId', 'laruseoPublicId', 'larubotRegisteredPlan', 'larubotPublicationRecovery', 'larubotEntitlement'] as const;
+export const SERVER_OWNED_SETTING_KEYS = ['larubotPublicId', 'laruseoPublicId', 'larubotRegisteredPlan', 'larubotPublicationRecovery', 'larubotEntitlement',
+  // どの人がつないだ Instagram を出すか（lib/instagram-feed.ts。ほかの人の Instagram を、自分のサイトに出せないように）
+  'instagramLink'] as const;
 
 /** 送られてきた設定のうち、接続情報だけは保存済みの値に戻す。 */
 export function keepServerOwnedSettings(

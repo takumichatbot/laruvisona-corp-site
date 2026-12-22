@@ -29,6 +29,45 @@ const IGNORED_TABLES = new Set([
   'ai_commands',    // 同上（社内の操作ログ）
 ]);
 
+/**
+ * 新しい DB（supabase/newdb。LARU アカウントの形）にだけある表。今の本番（Supabase）には無いので写しにも無い。
+ * LARU アカウントの形のときだけ読む所（lib/hp-account）からしか触らないこと。newdb_schema.sql にあることを確かめる。
+ */
+const NEWDB_ONLY_TABLES = new Map([
+  ['laruhp_company_plans', 'lib/hp-account/plan.ts'],
+  ['laruhp_web_sessions', 'lib/hp-account/web-login.ts'],
+  ['laruhp_security_events', 'app/api/laru/server-check/route.ts'],
+  ['laruhp_usage_budget', 'lib/hp-account/usage-budget.ts'],
+  ['laruhp_store_accounts', 'lib/store/gateway.ts'],
+  ['laruhp_store_subscriptions', 'lib/store/gateway.ts'],
+  ['laruhp_store_credits', 'lib/store/gateway.ts'],
+  ['hp_company_payment_accounts', 'lib/hp-account/company-merchant.ts'],
+  ['laruhp_company_brand', 'lib/hp-account/company-brand.ts'],
+  ['laruhp_company_admin_notes', 'lib/hp-account/operator.ts'],
+  ['laruhp_deleted_companies', 'lib/hp-account/operator.ts'],
+  // 90 の 18：端末ごとに、アプリで使っている会社（larubot の知らせの送り先）
+  ['laruhp_push_companies', 'lib/laru-auth/activity-push.ts'],
+  ['laruhp_push_prefs', 'lib/app-push-prefs.ts'],
+]);
+/** 会社が消えたときの片付け：上の表のうち、会社ごとの控えを「消すだけ」のために触る（消えた会社の一覧は読む） */
+const GONE_FILE = 'lib/hp-account/company-gone.ts';
+const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
+/**
+ * LARU アカウントの形のときだけ動き、新しい DB にしかつながないファイル（今の本番の写しではなく newdb_schema.sql と突き合わせる）。
+ * lib/db/laru-service-client.ts … 持ち主のメール（profiles.email。新しい DB で足した列）を読む
+ * app/api/laru/server-check/route.ts … 新しい DB に届くかを、larubot からの知らせの控えの件数で見る
+ * app/api/cron/laru-companies/route.ts … 消えた会社の確かめ（サイトの会社＝sites.company_public_id。新しい DB で足した列）
+ */
+// lib/hp-account/legacy-transfer.ts・app/api/laru/legacy/route.ts … 運営の引き継ぎ。列を名指しで読むのは新しい DB だけ（Supabase の側は select('*')）
+const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru/server-check/route.ts', 'app/api/cron/laru-companies/route.ts',
+  'lib/hp-account/legacy-transfer.ts', 'app/api/laru/legacy/route.ts', 'lib/hp-account/operator.ts',
+  // 会社の人・会社のサイト（LARU アカウントの形だけ）。週次レポートは、今の形の読み取り（profiles の契約・作った人のサイト）の列も新しい DB にある
+  'lib/hp-account/company-people.ts', 'lib/hp-account/company-sites.ts', 'app/api/cron/company-sites/route.ts', 'app/api/digest/send/route.ts']);
+const newdbColumns = (table: string) => {
+  const m = newdbSchema.match(new RegExp(`CREATE TABLE public\\.${table} \\(([\\s\\S]*?)\\n\\);`));
+  return m ? [...m[1].matchAll(/^\s{4}([a-z_0-9]+) /gm)].map((x) => x[1]) : [];
+};
+
 function sourceFiles(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(new URL(dir, root), { withFileTypes: true })) {
     const next = path.posix.join(dir, entry.name);
@@ -44,13 +83,25 @@ function sourceFiles(dir: string, found: string[] = []): string[] {
 
 const files = [...sourceFiles('app'), ...sourceFiles('lib'), ...sourceFiles('components')];
 
+test('新しい DB にだけある表は、newdb_schema.sql にあり、決めた所からしか触らない', () => {
+  for (const [table, onlyIn] of NEWDB_ONLY_TABLES) {
+    assert.ok(newdbSchema.includes(`CREATE TABLE public.${table} (`), `${table} が newdb_schema.sql に無い`);
+    for (const file of files) {
+      const src = fs.readFileSync(new URL(file, root), 'utf8');
+      if (!src.includes(`.from('${table}')`) || file === onlyIn) continue;
+      assert.equal(file, GONE_FILE, `${table} を ${file} から触っている`);
+      if (table !== 'laruhp_deleted_companies') assert.equal(src.split(`.from('${table}')`).length, src.split(`.from('${table}').delete()`).length, `${file} は ${table} を消すだけ`);
+    }
+  }
+});
+
 test('コードが触っている表が、DBに実在する', () => {
   const missing = new Map<string, string>();
   for (const file of files) {
     const src = fs.readFileSync(new URL(file, root), 'utf8');
     for (const m of src.matchAll(/\.from\('([a-z_]+)'\)/g)) {
       const table = m[1];
-      if (IGNORED_TABLES.has(table)) continue;
+      if (IGNORED_TABLES.has(table) || NEWDB_ONLY_TABLES.has(table)) continue;
       // auth スキーマや storage は対象外
       if (table.startsWith('auth_') || table === 'objects') continue;
       if (!snapshot.tables[table] && !missing.has(table)) missing.set(table, file);
@@ -69,11 +120,14 @@ test('select している列が、DBに実在する', () => {
       const [, table, gap, columns] = m;
       // 同じ Promise.all の中で別の .from(...) を挟んでいる場合は、対応が取れないので飛ばす
       if (gap.includes("from('")) continue;
-      if (IGNORED_TABLES.has(table)) continue;
-      const known = snapshot.tables[table];
+      if (IGNORED_TABLES.has(table) || NEWDB_ONLY_TABLES.has(table)) continue;
+      const known = NEWDB_ONLY_FILES.has(file) ? newdbColumns(table) : snapshot.tables[table];
       if (!known) continue; // 表そのものの不足は上のテストで出る
       for (const raw of columns.split(',')) {
-        const column = raw.trim().split(':')[0].trim();
+        // PostgREST の書き方：別名:列（別名は前）・列::型・列->>キー（JSON の中）。見るのは列の名前だけ
+        let column = raw.trim().replace(/::[a-z_]+$/i, '');
+        if (column.includes(':')) column = column.slice(column.lastIndexOf(':') + 1);
+        column = column.split('->')[0].trim();
         if (!column || column === '*' || column.includes('(') || column.includes('!')) continue;
         if (!known.includes(column)) problems.push(`${file}: ${table}.${column}`);
       }

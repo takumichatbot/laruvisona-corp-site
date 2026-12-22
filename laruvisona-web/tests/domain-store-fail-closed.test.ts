@@ -10,7 +10,8 @@ test('独自ドメインの読み取り障害は不存在・空一覧・未使�
   assert.match(store, /getOwnedSite[\s\S]*if \(error\) throw new DomainStoreReadError/);
   assert.match(store, /listDomains[\s\S]*if \(error\) throw new DomainStoreReadError/);
   assert.match(store, /getDomain[\s\S]*if \(error\) throw new DomainStoreReadError/);
-  assert.match(store, /isAgencyAdminHost[\s\S]*if \(error\) throw new DomainStoreReadError/);
+  // 2026-12-17：代理店の管理ドメインは lib/hp-account/company-brand.ts の adminDomainHolder で読む（読めないときは undefined）
+  assert.match(store, /isAgencyAdminHost[\s\S]*if \(held === undefined\) throw new DomainStoreReadError/);
 });
 
 test('未適用の表だけを移行待ちとして扱う', () => {

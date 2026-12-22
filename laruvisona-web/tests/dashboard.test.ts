@@ -13,9 +13,11 @@ import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../app/laruHP/dashboard/DashboardClient.tsx', import.meta.url), 'utf8');
 
 // 帯にあった21機能。1つでも欠けたら気づけるように列挙で固定する。
+// 2026-12-17：「旧決済リンク」（/laruHP/payments）を外して 20 にした（オーナーの判断）。以前の Stripe の決済リンクを止めるための画面で、
+// LARU アカウントの形では一覧の口が使えず、開いても何もできない。新しい販売はショップ（/laruHP/shop）で行う。画面そのものは残してある。
 const FEATURES = [
   '/laruHP/contacts', '/laruHP/crm', '/laruHP/booking/schedule', '/laruHP/newsletter', '/laruHP/blog',
-  '/laruHP/larubot-logs', '/laruHP/agency', '/laruHP/calendar', '/laruHP/payments', '/laruHP/popups',
+  '/laruHP/larubot-logs', '/laruHP/agency', '/laruHP/calendar', '/laruHP/popups',
   '/laruHP/loyalty', '/laruHP/studio', '/laruHP/shop', '/laruHP/orders', '/laruHP/members',
   '/laruHP/translate', '/laruHP/analytics', '/laruHP/sequences', '/laruHP/seo', '/laruHP/ab-test',
   '/laruHP/heatmap',
@@ -29,10 +31,12 @@ const nav = readFileSync(new URL('../lib/laruhp-nav.ts', import.meta.url), 'utf8
 const shell = readFileSync(new URL('../components/laruhp/AppShell.tsx', import.meta.url), 'utf8');
 const shellCss = readFileSync(new URL('../app/laruHP/app-shell.css', import.meta.url), 'utf8');
 
-test('機能が1つも欠けていない（21個すべて残っている）', () => {
+test('機能が1つも欠けていない（20個すべて残っている）', () => {
+  assert.equal(FEATURES.length, 20);
   for (const href of FEATURES) {
     assert.ok(nav.includes(`'${href}'`), `${href} が道しるべから消えている`);
   }
+  assert.ok(!nav.includes(`'/laruHP/payments'`), '旧決済リンクは、道しるべに出さない（2026-12-17）');
 });
 
 test('仕事の流れで束ねてある（ただの一列ではない）', () => {

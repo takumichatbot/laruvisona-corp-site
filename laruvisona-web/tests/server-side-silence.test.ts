@@ -17,7 +17,8 @@ test('翻訳は、保存できたときだけ「できました」と答える',
   // 店主はお金と時間を使って翻訳する。保存に失敗すると、翌日には無い。
   // 画面側は成功前提で手元の控えを先に書き換えるので、リロードするまで気づけない。
   const src = read('app/api/ai/translate/route.ts');
-  assert.match(src, /const saved = await supabase\.from\('sites'\)\.update/);
+  // 2026-12-15 つなぎ替え：DB は hpContext の利用者の DB（今の形は Supabase、LARU アカウントの形は新しい DB）
+  assert.match(src, /const saved = await c\.ctx\.db\.from\('sites'\)\.update/);
   assert.match(src, /if \(saved\.error\) \{/);
   assert.match(src, /status: 503/);
 });

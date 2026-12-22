@@ -1,16 +1,18 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteOwner, siteWriteRefusal, type SiteOwner } from '@/lib/hp-account/scope';
+import type { HpDb } from '@/lib/hp-account/context';
 
-type Supabase = Awaited<ReturnType<typeof createClient>>;
+type Supabase = HpDb;
 
-async function changePreviewToken(supabase: Supabase, id: string, userId: string, mode: 'issue' | 'revoke') {
+async function changePreviewToken(supabase: Supabase, id: string, owner: SiteOwner, mode: 'issue' | 'revoke') {
   const token = mode === 'issue' ? crypto.randomUUID() : null;
   for (let attempt = 0; attempt < 4; attempt++) {
     const { data: site, error: siteError } = await supabase
       .from('sites')
       .select('id, settings_json, updated_at')
       .eq('id', id)
-      .eq('user_id', userId)
+      .eq(owner.column, owner.value)
       .single();
     if (siteError && siteError.code !== 'PGRST116') {
       return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
@@ -24,7 +26,7 @@ async function changePreviewToken(supabase: Supabase, id: string, userId: string
       .from('sites')
       .update({ settings_json: settings })
       .eq('id', id)
-      .eq('user_id', userId)
+      .eq(owner.column, owner.value)
       .eq('updated_at', site.updated_at)
       .select('id');
     if (updateError) return NextResponse.json({ error: 'プレビュー設定を保存できませんでした' }, { status: 503 });
@@ -35,18 +37,20 @@ async function changePreviewToken(supabase: Supabase, id: string, userId: string
 
 // POST /api/sites/[id]/preview-token — generate or refresh a preview token
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  return changePreviewToken(supabase, (await params).id, user.id, 'issue');
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = siteWriteRefusal(ctx.scope) ?? companyChangedRefusal(_req, ctx.scope);
+  if (refused) return refused;
+  return changePreviewToken(ctx.db, (await params).id, siteOwner(ctx.scope), 'issue');
 }
 
 // DELETE /api/sites/[id]/preview-token — revoke token
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  return changePreviewToken(supabase, (await params).id, user.id, 'revoke');
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = siteWriteRefusal(ctx.scope) ?? companyChangedRefusal(_req, ctx.scope);
+  if (refused) return refused;
+  return changePreviewToken(ctx.db, (await params).id, siteOwner(ctx.scope), 'revoke');
 }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/laruhp/AppShell';
+import LaruOperator, { type LaruCompany, type LaruStats } from './LaruOperator';
 
 interface UserFeatures { builder: boolean; publish: boolean; ai: boolean; }
 
@@ -93,6 +94,8 @@ export default function AdminPage() {
   const [pinError, setPinError] = useState('');
   const [pinVerified, setPinVerified] = useState(false);
   const [pinLoading, setPinLoading] = useState(false);
+  // LARU アカウントの形：会社ごとの画面（./LaruOperator.tsx）。2026-12-17
+  const [laru, setLaru] = useState<{ stats: LaruStats; companies: LaruCompany[] } | null>(null);
   const router = useRouter();
 
   const loadData = async () => {
@@ -100,9 +103,16 @@ export default function AdminPage() {
       fetch('/api/admin/stats'),
       fetch('/api/admin/users'),
     ]);
-    if (statsRes.status === 403) { setPinVerified(false); setLoading(false); return; }
+    if (statsRes.status === 403) { setPinVerified(false); setLoading(false); setPinLoading(false); return; }
     const statsData = await statsRes.json();
     const usersData = await usersRes.json();
+    if (usersData?.mode === 'larubot') {
+      if (!statsRes.ok || !usersRes.ok) { setPinError(statsData?.error || usersData?.error || '読み込めませんでした'); setPinVerified(false); setLoading(false); setPinLoading(false); return; }
+      setLaru({ stats: statsData, companies: usersData.companies ?? [] });
+      setLoading(false);
+      setPinVerified(true);
+      return;
+    }
     setStats(statsData);
     setUsers(usersData.users || []);
     setLoading(false);
@@ -249,6 +259,8 @@ export default function AdminPage() {
       </div>
     );
   }
+
+  if (laru) return <LaruOperator stats={laru.stats} companies={laru.companies} />;
 
   return (
     <AppShell title="運営ダッシュボード" lead="契約と稼働の全体像。自社用の画面です。" actions={<span className="text-xs bg-red-50 text-red-600 border border-red-200 px-2.5 py-1 rounded-full font-bold">ADMIN</span>}>

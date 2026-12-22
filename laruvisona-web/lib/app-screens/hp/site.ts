@@ -1,0 +1,416 @@
+/*
+  HP：サイトのホーム・公開・サイトの設定・保存の履歴・共有（Web のダッシュボードと制作スタジオの「公開の準備」と同じ仕事）。2026-12-17
+  読み書きは、今ある API（/api/sites…）をそのまま使う。言葉は Web の画面と同じ。
+*/
+import { blockingItems, checkPublishReadiness, type ReadyItem } from '@/lib/publish-readiness';
+import { getSiteLimit } from '@/lib/plan-limits';
+import { hasServiceAccess } from '@/lib/subscription-access';
+import { SITE_SLUG_RULE, isValidSiteSlug } from '@/lib/site-slug';
+import { pagesFromBlocksJson } from '@/lib/site-export';
+import type { Page } from '@/types/laruHP';
+import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
+import {
+  AppFail, count, doPath, fieldError, invalid, isUuid, longDate, notFound, shortTime, toScreen, vText,
+  type Action, type Block, type Row, type Screen,
+} from '../wire';
+import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sText, siteIdOf, type SiteRow } from './common';
+import { MORE_ROW, moreLink } from './site-more';
+import { contactCounts } from './contacts';
+import { siteNotifyEmail } from '@/lib/site-notify';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+/* ── ホーム ── */
+type MenuRow = { id: string; title: string; sub?: string; screen: string; badge?: number; paid?: string };
+/** サイトのメニュー（Web の道しるべ lib/laruhp-nav.ts と同じ束ね方。アプリに入れた画面だけを出す） */
+function menuGroups(site: SiteRow, o: { unread: number; laru: boolean }): Array<{ title: string; rows: MenuRow[] }> {
+  return [
+    { title: '応対', rows: [
+      { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
+      { id: 'booking', title: '予約管理', sub: '予約の一覧・日時変更・営業時間・担当者・メニュー', screen: 'hp.booking' },
+      // LARU アカウントの形では、会話は「チャット」のタブ（larubot）にある
+      ...(o.laru ? [] : [{ id: 'chatlogs', title: '会話ログ', sub: 'サイトに置いた LARUbot の会話・AI分析', screen: 'hp.chatlogs' }]),
+    ] },
+    { title: '集客', rows: [
+      { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
+      { id: 'seo', title: 'SEO設定', sub: '検索に出す店名・説明文・住所・営業時間', screen: 'hp.seo' },
+      { id: 'calendar', title: 'カレンダー', sub: '記事の公開日・予約投稿', screen: 'hp.calendar' },
+      { id: 'translate', title: '多言語翻訳', sub: '英語・中国語・韓国語のページを AI で作る', screen: 'hp.translate' },
+      { id: 'popups', title: 'ポップアップ', sub: '離脱・スクロール・時間で出す案内', screen: 'hp.popups' },
+      { id: 'abtest', title: 'A/Bテスト', sub: '2 つの案を半分ずつ見せて、問い合わせが多い方を選ぶ', screen: 'hp.abtest' },
+    ] },
+    { title: '販売', rows: [
+      { id: 'shop', title: 'ショップ', sub: '商品の登録・販売の停止と再開・売上の入金先', screen: 'hp.shop' },
+      { id: 'orders', title: '注文管理', sub: '注文の一覧・発送済と完了への変更・返金', screen: 'hp.orders' },
+      { id: 'loyalty', title: 'ポイントカード', sub: 'スタンプカードの発行・スタンプを押す', screen: 'hp.loyalty' },
+    ] },
+    { title: '顧客', rows: [
+      { id: 'crm', title: 'CRM', sub: '未対応・対応中・成約の段階・今月の成約率・フォローアップ', screen: 'hp.crm' },
+      { id: 'newsletter', title: 'メール', sub: '登録者への一斉送信・開封率・配信の停止', screen: 'hp.newsletter' },
+      { id: 'sequences', title: 'シーケンス', sub: '問い合わせ・予約のあとに、自動で送るメール', screen: 'hp.sequences' },
+      { id: 'members', title: '会員管理', sub: '会員限定ページの会員', screen: 'hp.members' },
+    ] },
+    { title: 'サイト', rows: [
+      { id: 'publish', title: '公開', sub: site.published ? '公開の準備・公開し直す・非公開にする' : '公開の準備・公開する', screen: 'hp.publish' },
+      { id: 'site', title: 'サイトの設定', sub: '名前・URL・問い合わせの届け先・アクセス解析の測定 ID', screen: 'hp.site' },
+      MORE_ROW,
+      { id: 'laru', title: 'チャットと SEO の記事', sub: 'サイトに、LARUbot のチャットの窓と LARU SEO の記事を出す', screen: 'hp.laru' },
+      { id: 'domain', title: '独自ドメイン', sub: site.custom_domain ? site.custom_domain : 'お持ちのドメインを、公開の URL にする', screen: 'hp.domain' },
+      { id: 'share', title: 'QR コード・共有', sub: 'お店に置く QR コード・URL のコピー', screen: 'hp.share' },
+      { id: 'versions', title: '保存の履歴', sub: '前の内容に戻す', screen: 'hp.versions' },
+    ] },
+    { title: '分析', rows: [
+      { id: 'analytics', title: 'アクセス', sub: '日ごとの訪問数', screen: 'hp.analytics' },
+      { id: 'heatmap', title: 'ヒートマップ', sub: '押された所・どこまで読まれたか', screen: 'hp.heatmap' },
+      { id: 'audit', title: 'サイト診断', sub: '表示の速さ・AI による改善の提案', screen: 'hp.audit' },
+    ] },
+    { title: '代理店', rows: [
+      { id: 'agency', title: 'クライアント管理', sub: '預かっているサイトをまとめて見る・クライアントの情報・ブランド・管理画面のドメイン', screen: 'hp.agency', paid: 'whitelabel' },
+    ] },
+    { title: '設定', rows: [
+      { id: 'settings', title: '設定・外部連携', sub: '週次レポート・Instagram・Google のお店の口コミ', screen: 'hp.settings' },
+      { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV をメールで受け取る', screen: 'hp.export' },
+    ] },
+  ];
+}
+
+async function viewsOf(e: Env, site: string, days: 7 | 30 | 90): Promise<Array<{ date: string; views: number }>> {
+  const r = await e.api('GET', `/api/sites/analytics?days=${days}`);
+  const rows = r.ok && r.data?.data ? r.data.data[site] : null;
+  return Array.isArray(rows) ? rows.filter((x: unknown): x is { date: string; views: number } => !!x && typeof (x as { date?: unknown }).date === 'string').map((x: { date: string; views: number }) => ({ date: x.date, views: Number(x.views) || 0 })) : [];
+}
+
+async function homeScreen(e: Env): Promise<Screen> {
+  const sites = await listSites(e);
+  const admin = isAdmin(e.ctx);
+  if (!sites.length) {
+    return {
+      screen: 'hp.home', title: 'LARU HP',
+      blocks: [{ type: 'note', tone: 'info', text: 'まだサイトがありません。いくつかの質問に答えると、業種に合う構成でサイトの下書きを作れます。',
+        ...(admin ? { action: { label: 'サイトを作る', style: 'primary' as const, open: { native: 'hp.new-site' as const, id: 'new' } } } : {}) }],
+    };
+  }
+  const site = (isUuid(e.params.site) ? sites.find((s) => s.id === e.params.site) : null) ?? sites[0];
+  const [contacts, views, plan] = await Promise.all([
+    contactCounts({ ...e, params: { ...e.params, site: site.id } }, site.id).catch(() => ({ total: 0, unread: 0, due: 0 })),
+    viewsOf(e, site.id, 7).catch(() => []),
+    planOf(e),
+  ]);
+  const url = publicUrl(site);
+  const week = views.reduce((n, v) => n + v.views, 0);
+  const blocks: Block[] = [];
+  const actions: Action[] = [
+    { label: '編集する', style: 'primary', open: { native: 'hp.editor', id: site.id } },
+    { label: 'ページとデザイン', open: toScreen('hp.edit', { site: site.id }) },
+    { label: 'プレビュー', open: { native: 'hp.preview', id: site.id } },
+    ...(site.published && url ? [{ label: 'サイトを見る', open: { url } } satisfies Action] : []),
+  ];
+
+  // 今週のアドバイス（Web のダッシュボードと同じ出し分け・同じ文。上から 2 つ）
+  const tips: Block[] = [];
+  if (!site.published) {
+    tips.push({ type: 'note', tone: 'warn', title: 'サイトを公開しましょう', text: `「${site.name}」がまだ非公開です。公開すると、訪問者が見られる状態になりアクセスの記録も始まります。`,
+      action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
+  }
+  if (contacts.unread > 0) {
+    tips.push({ type: 'note', tone: 'info', title: `未読のお問い合わせが${contacts.unread}件あります`, text: '内容と希望日時を確認し、対応状況を更新すると未対応のまま残るのを防げます。',
+      action: { label: '確認する', open: toScreen('hp.contacts', { site: site.id }) } });
+  }
+  if (contacts.due > 0) {
+    tips.push({ type: 'note', tone: 'warn', title: `フォローの期限が来ている問い合わせが${contacts.due}件あります`, text: '期限を過ぎた問い合わせを確認し、対応状況を更新しましょう。',
+      action: { label: '確認する', open: toScreen('hp.contacts', { site: site.id, follow: 'due' }) } });
+  }
+  if (site.published && contacts.total === 0) {
+    tips.push({ type: 'note', tone: 'info', title: 'CTAボタンのテキストを見直す', text: 'ボタンを押したあと何が起きるか分かる、具体的な文言になっているか確認しましょう。',
+      action: { label: '編集する', open: { native: 'hp.editor', id: site.id } } });
+  }
+  blocks.push(...tips.slice(0, 2));
+
+  blocks.push({ type: 'stats', items: [
+    { label: '訪問（7日）', value: count(week) },
+    { label: '未読', value: count(contacts.unread), hint: '問い合わせ' },
+    { label: '累計の訪問', value: count(site.view_count ?? 0) },
+  ] });
+  if (views.length && week > 0) {
+    blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });
+  }
+
+  for (const g of menuGroups(site, { unread: contacts.unread, laru: e.ctx.scope.mode === 'larubot' })) {
+    const items: Row[] = g.rows.map((r) => {
+      const locked = !!r.paid && !planHas(plan, r.paid);
+      return {
+        id: r.id, title: r.title, sub: locked ? (r.paid === 'whitelabel' ? 'エージェンシープランで使えます' : '有料プランで使えます') : r.sub,
+        ...(locked ? { badge: { text: 'プラン', tone: 'line' as const } } : r.badge ? { badge: { text: String(r.badge), tone: 'solid' as const } } : {}),
+        open: locked ? { plans: 'hp' as const } : toScreen(r.screen, { site: site.id }),
+      };
+    });
+    blocks.push({ type: 'list', id: `menu-${g.rows[0].id}`, title: g.title, items });
+  }
+
+  // ほかのサイト・新しいサイト
+  const others = sites.filter((s) => s.id !== site.id);
+  const limit = getSiteLimit(plan.plan);
+  if (others.length) {
+    blocks.push({ type: 'list', id: 'sites', title: 'ほかのサイト', items: others.map((s) => ({
+      id: s.id, title: s.name, sub: publicUrl(s) ? bareUrl(publicUrl(s)!) : undefined,
+      badge: { text: s.published ? '公開中' : '非公開', tone: s.published ? 'soft' : 'line' },
+      open: toScreen('hp.home', { site: s.id }),
+    })) });
+  }
+  if (admin && sites.length < limit) {
+    blocks.push({ type: 'buttons', items: [{ label: '新しいサイトを作る', open: { native: 'hp.new-site', id: 'new' } }] });
+  }
+  return {
+    screen: 'hp.home', title: site.name,
+    sub: site.published && url ? `公開中・${bareUrl(url)}` : '非公開（まだ、だれにも見えていません）',
+    blocks, actions,
+  };
+}
+
+/* ── 公開 ── */
+function readinessOf(site: SiteRow, ownerEmail: string | null): ReadyItem[] {
+  const pages = pagesFromBlocksJson(site.blocks_json as never, (site.seo_json ?? undefined) as never) as unknown as Page[];
+  return checkPublishReadiness({ name: site.name, pages, notifyEmail: sText(site.settings_json, 'notifyEmail') || null, ownerEmail });
+}
+
+/** 「問い合わせの届け先」が空のときに届く人（公開の受付 app/api/contact と同じ決まり。lib/site-notify.ts）。読めない・居ないときは null */
+async function fallbackAddress(e: Env, site: SiteRow): Promise<string | null> {
+  if (e.ctx.scope.mode !== 'larubot') return e.ctx.user.email;
+  const row = site as SiteRow & { user_id?: string | null };
+  return siteNotifyEmail(e.ctx.service() as unknown as SupabaseClient, { id: site.id, name: site.name, user_id: row.user_id ?? null, company_public_id: e.ctx.scope.cid, settings_json: {} }).catch(() => null);
+}
+
+async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Screen> {
+  const { site, version } = await loadSite(e);
+  const plan = await planOf(e);
+  const admin = isAdmin(e.ctx);
+  const url = publicUrl(site);
+  const items = readinessOf(site, await fallbackAddress(e, site));
+  const blocking = blockingItems(items);
+  const must = items.filter((i) => i.level === 'must');
+  const better = items.filter((i) => i.level === 'better');
+  const canPublish = planHas(plan, 'publish') && hasServiceAccess(plan.status);
+  const blocks: Block[] = [];
+  if (o.message) blocks.push({ type: 'note', tone: 'ok', text: o.message });
+  blocks.push({ type: 'kv', rows: [
+    { label: '状態', value: site.published ? '公開中' : '非公開', kind: 'badge' },
+    ...(url ? [{ label: site.published ? 'URL' : '公開したときの URL', value: url, kind: (site.published ? 'url' : 'text') as 'url' | 'text' }] : []),
+    ...(site.updated_at ? [{ label: '最後に保存した日時', value: shortTime(site.updated_at) }] : []),
+  ] });
+  blocks.push({ type: 'note', tone: blocking.length ? 'warn' : 'ok', title: '公開の準備',
+    text: blocking.length === 0 ? '公開して困ることは見つかりませんでした。' : `このまま公開すると困ることが ${blocking.length} 件あります。` });
+  const stepOf = (i: ReadyItem) => ({
+    title: i.label,
+    text: i.ok ? i.detail : [i.detail, ...(i.targets ?? []).slice(0, 4).map((t) => `・${t.section} → ${t.fieldLabel}：${t.problem}`)].join('\n'),
+    done: i.ok,
+    ...(!i.ok ? { action: { label: '編集で直す', open: { native: 'hp.editor' as const, id: site.id } } } : {}),
+  });
+  if (must.length) blocks.push({ type: 'steps', marks: 'check', title: '直さないと、来た人に影響が出ること', items: must.map(stepOf) });
+  if (better.length) blocks.push({ type: 'steps', marks: 'check', title: '直したほうが良いこと', items: better.map(stepOf) });
+
+  const acts: Action[] = [];
+  if (!canPublish) {
+    blocks.push({ type: 'note', tone: 'info', text: 'サイトの公開は、有料プランで使えます。作る・直す・プレビューは、このままお使いいただけます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
+  } else if (!admin) {
+    blocks.push({ type: 'note', tone: 'info', text: '公開・非公開は、会社の管理者だけができます。' });
+  } else {
+    acts.push({
+      label: site.published ? 'この内容で公開し直す' : '公開する', style: 'primary', method: 'POST', path: doPath('site.publish', { site: site.id, version }),
+      ...(blocking.length ? { confirm: { title: 'このまま公開しますか？', text: `直さないと来た人に影響が出ることが ${blocking.length} 件あります。あとからでも直せます。`, ok: '公開する' } } : {}),
+    });
+    if (site.published) {
+      const views = site.view_count ?? 0;
+      acts.push({ label: '非公開にする', style: 'danger', method: 'POST', path: doPath('site.unpublish', { site: site.id }),
+        confirm: { title: '本当に非公開にしますか？', ok: '非公開にする',
+          text: views > 0 ? `このサイトはこれまでに ${count(views)} 回アクセスされています。非公開にすると Google の評価が失われることがあります。` : '非公開にすると Google に認識されなくなります。' } });
+    }
+  }
+  blocks.push({ type: 'buttons', items: [
+    { label: 'プレビュー', open: { native: 'hp.preview', id: site.id } },
+    ...(site.published && url ? [{ label: 'サイトを見る', open: { url } } satisfies Action] : []),
+  ] });
+  return { screen: 'hp.publish', title: '公開', sub: site.name, blocks, actions: acts };
+}
+
+/* ── サイトの設定 ── */
+async function siteScreen(e: Env): Promise<Screen> {
+  const { site } = await loadSite(e);
+  const write = canWrite(e.ctx);
+  const admin = isAdmin(e.ctx);
+  const st = site.settings_json ?? {};
+  const seo = (site.seo_json ?? {}) as Record<string, unknown>;
+  const fallback = await fallbackAddress(e, site);
+  const blocks: Block[] = [];
+  blocks.push({
+    type: 'form', id: 'basic', title: 'サイト',
+    fields: [
+      { key: 'name', label: 'サイト名', type: 'text', value: site.name, required: true, max: 120, readonly: !write },
+      { key: 'description', label: '検索結果に出る説明文', type: 'textarea', value: sText(seo, 'description'), max: 200, readonly: !write, help: '110文字くらいまで。何の店で、どこにあるかを書きます' },
+      { key: 'notifyEmail', label: '問い合わせの届け先（メール）', type: 'text', input: 'email', value: sText(st, 'notifyEmail'), max: 254, readonly: !write,
+        help: fallback ? `問い合わせ・予約・注文のお知らせが届きます。空のときは ${fallback} へ届きます。` : '問い合わせ・予約・注文のお知らせが届きます。空のままだと、どこにも届きません。メールアドレスを入れてください。' },
+      { key: 'gaTrackingId', label: 'アクセス解析の測定ID（任意）', type: 'text', value: sText(st, 'gaTrackingId'), max: 32, placeholder: 'G-XXXXXXXXXX', readonly: !write,
+        help: 'Google アナリティクスの G- から始まるID。入れると公開したページの閲覧数が測れます' },
+    ],
+    ...(write ? { submit: { label: '保存する', method: 'PUT' as const, path: doPath('site.update', { site: site.id }) } } : {}),
+  });
+  blocks.push({
+    type: 'form', id: 'slug', title: '公開の URL',
+    help: site.custom_domain ? `独自ドメイン（${site.custom_domain}）をお使いです。下の URL は、独自ドメインを外したときに使われます。` : undefined,
+    fields: [
+      { key: 'slug', label: 'URL の末尾', type: 'text', value: site.slug ?? '', required: true, max: 60, readonly: !admin,
+        help: `${SITE_SLUG_RULE}。変えると、前の URL では開けなくなります（配った QR コード・名刺の URL も変わります）。` },
+    ],
+    ...(admin ? { submit: { label: 'URL を変える', method: 'PATCH' as const, path: doPath('site.slug', { site: site.id }) } } : {}),
+  });
+  const acts: Action[] = [];
+  if (admin) {
+    acts.push({ label: 'このサイトを複製する', method: 'POST', path: doPath('site.duplicate', { site: site.id }), then: 'back',
+      confirm: { title: 'サイトを複製しますか？', text: '同じ内容の、非公開のサイトをもう 1 つ作ります。', ok: '複製する' } });
+    acts.push({ label: 'このサイトを削除する', style: 'danger', method: 'DELETE', path: doPath('site.delete', { site: site.id }), then: 'back',
+      confirm: { title: `「${site.name}」を削除しますか？`, text: '削除すると、サイトの内容・問い合わせ・履歴は元に戻せません。公開中のサイトは、見られなくなります。', ok: '削除する' } });
+  }
+  blocks.push({ type: 'list', id: 'more', items: [{ id: MORE_ROW.id, title: MORE_ROW.title, sub: MORE_ROW.sub, open: moreLink(site.id) }] });
+  if (acts.length) blocks.push({ type: 'buttons', title: 'サイトの複製・削除', items: acts });
+  return { screen: 'hp.site', title: 'サイトの設定', sub: site.name, blocks };
+}
+
+/* ── 保存の履歴 ── */
+async function versionsScreen(e: Env): Promise<Screen> {
+  const id = siteIdOf(e);
+  const d = need(await e.api('GET', `/api/sites/${id}/versions`), '履歴を読み込めませんでした。');
+  const versions = (Array.isArray(d.versions) ? d.versions : []) as Array<{ id: string; label: string | null; created_at: string | null }>;
+  const write = canWrite(e.ctx);
+  return {
+    screen: 'hp.versions', title: '保存の履歴', sub: '公開したときの内容を、20 件まで残しています。',
+    blocks: [{
+      type: 'list', id: 'versions', empty: 'まだ保存履歴がありません',
+      items: versions.map((v) => {
+        const label = v.label?.trim() || longDate(v.created_at);
+        return {
+          id: v.id, title: label, meta: shortTime(v.created_at),
+          ...(write ? { actions: [{ label: 'この内容に戻す', method: 'POST' as const, path: doPath('site.restore', { site: id, version: v.id }),
+            confirm: { title: `「${label}」の時点に復元しますか？`, text: '現在のコンテンツは上書きされます。', ok: '復元する' } }] } : {}),
+        };
+      }),
+    }],
+  };
+}
+
+/* ── QR コード・共有 ── */
+async function shareScreen(e: Env): Promise<Screen> {
+  const id = siteIdOf(e);
+  const site = (await listSites(e)).find((s) => s.id === id);
+  if (!site) throw notFound('サイトが見つかりませんでした。');
+  const url = publicUrl(site);
+  if (!url) return { screen: 'hp.share', title: 'QR コード・共有', blocks: [{ type: 'note', tone: 'info', text: 'URL がまだ決まっていません。' }] };
+  const blocks: Block[] = [];
+  if (!site.published) blocks.push({ type: 'note', tone: 'warn', text: 'このサイトは、まだ非公開です。公開すると、下の URL と QR コードで開けるようになります。', action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: id }) } });
+  blocks.push({ type: 'qr', title: 'QR コード', text: url, caption: 'お店のレジ・名刺・チラシに置くと、スマートフォンで読み取ってサイトを開けます。' });
+  blocks.push({ type: 'copy', title: 'URL', label: 'サイトの URL', text: url });
+  if (site.published) blocks.push({ type: 'buttons', items: [{ label: 'サイトを見る', open: { url } }] });
+  return { screen: 'hp.share', title: 'QR コード・共有', sub: site.name, blocks };
+}
+
+/* ── 操作 ── */
+const VERSION = /^[0-9a-f]{32}$/;
+const ops: Module['ops'] = {
+  'site.publish': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const id = siteIdOf(e);
+      const body = VERSION.test(e.params.version ?? '') ? { expected_version: e.params.version } : {};
+      const r = await e.api('POST', `/api/sites/${id}/publish`, body);
+      if (r.status === 403 && r.data?.error === 'subscription_required') throw new AppFail(403, 'サイトの公開は、有料プランで使えます。プランは、アカウントの画面から申し込めます。', { code: 'subscription_required' });
+      const d = need(r, 'サイトを公開できませんでした。');
+      const warning = typeof d.warning === 'string' ? d.warning : '';
+      return { screen: await publishScreen(e, { message: warning || '公開しました。' }), message: '公開しました。' };
+    },
+  },
+  'site.unpublish': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const id = siteIdOf(e);
+      need(await e.api('DELETE', `/api/sites/${id}/publish`), 'サイトを非公開にできませんでした');
+      return { screen: await publishScreen(e), message: '非公開にしました。' };
+    },
+  },
+  'site.update': {
+    method: 'PUT',
+    async run(e: OpEnv) {
+      const { site, version } = await loadSite(e);
+      const put: Record<string, unknown> = {};
+      const name = vText(e.values, 'name');
+      if (name !== undefined) {
+        const n = name.trim();
+        if (!n) throw fieldError('name', 'サイト名を入れてください。');
+        if (n.length > 120) throw fieldError('name', '120 字までです。');
+        if (n !== site.name) put.name = n;
+      }
+      const description = vText(e.values, 'description');
+      if (description !== undefined && description.trim() !== sText(site.seo_json as Record<string, unknown> | null, 'description')) {
+        put.seo_json = { ...(site.seo_json ?? {}), description: description.trim().slice(0, 200) };
+      }
+      const patch: Record<string, unknown> = {};
+      const notify = vText(e.values, 'notifyEmail');
+      if (notify !== undefined) {
+        const v = notify.trim();
+        if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw fieldError('notifyEmail', 'メールアドレスの形で入れてください。');
+        if (v !== sText(site.settings_json, 'notifyEmail')) patch.notifyEmail = v;
+      }
+      const ga = vText(e.values, 'gaTrackingId');
+      if (ga !== undefined) {
+        const v = ga.trim().slice(0, 32);
+        if (v && !/^G-[A-Z0-9]{4,20}$/i.test(v)) throw fieldError('gaTrackingId', 'G- から始まる測定 ID を入れてください。');
+        if (v !== sText(site.settings_json, 'gaTrackingId')) patch.gaTrackingId = v;
+      }
+      if (Object.keys(patch).length) put.settings_json_patch = patch;
+      if (!Object.keys(put).length) return { message: '変更はありません。' };
+      if (version) put.expected_version = version;
+      need(await e.api('PUT', `/api/sites/${site.id}`, put), 'サイトを保存できませんでした');
+      return { message: site.published ? '保存しました。公開中のサイトへ反映するには、公開し直してください。' : '保存しました。' };
+    },
+  },
+  'site.slug': {
+    method: 'PATCH',
+    async run(e: OpEnv) {
+      const id = siteIdOf(e);
+      const slug = (vText(e.values, 'slug') ?? '').trim().toLowerCase();
+      if (!isValidSiteSlug(slug)) throw fieldError('slug', `URLは${SITE_SLUG_RULE}`);
+      const r = await e.api('PATCH', `/api/sites/${id}`, { slug });
+      if (r.status === 409 || r.status === 400) throw fieldError('slug', typeof r.data?.error === 'string' ? r.data.error : 'この URL は使えません。');
+      need(r, 'URLを変更できませんでした');
+      return { message: 'URL を変えました。' };
+    },
+  },
+  'site.duplicate': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const id = siteIdOf(e);
+      const d = need(await e.api('POST', `/api/sites/${id}/duplicate`), 'サイトを複製できませんでした。');
+      const made = d.site && isUuid(d.site.id) ? d.site.id as string : null;
+      return { message: '複製しました。', ...(made ? { open: toScreen('hp.home', { site: made }) } : {}) };
+    },
+  },
+  'site.delete': {
+    method: 'DELETE',
+    async run(e: OpEnv) {
+      const id = siteIdOf(e);
+      need(await e.api('DELETE', `/api/sites/${id}`), 'サイトを削除できませんでした');
+      return { message: 'サイトを削除しました。', open: toScreen('hp.home') };
+    },
+  },
+  'site.restore': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const id = siteIdOf(e);
+      const version = e.params.version;
+      if (!isUuid(version)) throw invalid('履歴を確かめてください。');
+      need(await e.api('POST', `/api/sites/${id}/versions/${version}`), '復元できませんでした。もう一度お試しください。');
+      return { message: '復元しました。編集の画面で確認してください。' };
+    },
+  },
+};
+
+export const siteModule: Module = {
+  screens: { 'hp.home': homeScreen, 'hp.publish': (e) => publishScreen(e), 'hp.site': siteScreen, 'hp.versions': versionsScreen, 'hp.share': shareScreen },
+  ops,
+};

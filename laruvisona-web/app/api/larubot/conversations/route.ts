@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
+import { hpContext, hpServiceDb } from '@/lib/hp-account/context';
+import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { readRequestText } from '@/lib/contact-contract';
 import { verifySharedSecret } from '@/lib/shared-secret';
 
@@ -39,7 +40,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'site_id and messages required' }, { status: 400 });
   }
 
-  const service = createServiceClient();
+  // 今の形は Supabase、LARU アカウントの形は新しい DB（サイトがある方へ書く）
+  const service = hpServiceDb();
   const site = await service.from('sites').select('id').eq('id', body.site_id).maybeSingle();
   if (site.error) return NextResponse.json({ error: 'site lookup failed' }, { status: 503 });
   if (!site.data) return NextResponse.json({ error: 'site not found' }, { status: 404 });
@@ -58,37 +60,50 @@ export async function POST(req: Request) {
 }
 
 // GET — fetch conversations for a site (authenticated by user session)
+// LARU アカウントの形：会社のサイト（会社の人はだれでも読める。閲覧のみの人は viewer と表示）。site_members は使わない
 export async function GET(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const noCompany = companyRefusal(ctx.scope);
+  if (noCompany) return noCompany;
+  const user = ctx.user;
+  const owner = siteOwner(ctx.scope);
+  const service = ctx.service();
 
   const { searchParams } = new URL(req.url);
   const siteId = searchParams.get('siteId');
   if (!siteId) {
-    const service = await createServiceClient();
+    if (ctx.scope.mode === 'larubot') {
+      const { data: sites, error } = await service.from('sites').select('id, name').eq(owner.column, owner.value);
+      if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 500 });
+      const access = ctx.scope.perm === 'readonly' ? 'viewer' as const : 'owner' as const;
+      return NextResponse.json({ sites: ((sites || []) as { id: string; name: string }[]).map(site => ({ ...site, access })) });
+    }
     const [{ data: owned, error: ownedError }, { data: memberships, error: memberError }] = await Promise.all([
       service.from('sites').select('id, name').eq('user_id', user.id),
       service.from('site_members').select('site_id').eq('user_id', user.id).eq('status', 'active'),
     ]);
     if (ownedError || memberError) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 500 });
-    const memberIds = [...new Set((memberships || []).map(item => item.site_id as string))];
+    const ownedSites = (owned || []) as { id: string; name: string }[];
+    const memberIds = [...new Set(((memberships || []) as { site_id: string }[]).map(item => item.site_id))];
     const { data: shared, error: sharedError } = memberIds.length
       ? await service.from('sites').select('id, name').in('id', memberIds)
       : { data: [], error: null };
     if (sharedError) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 500 });
     return NextResponse.json({ sites: [
-      ...(owned || []).map(site => ({ ...site, access: 'owner' as const })),
-      ...(shared || []).filter(site => !(owned || []).some(item => item.id === site.id)).map(site => ({ ...site, access: 'viewer' as const })),
+      ...ownedSites.map(site => ({ ...site, access: 'owner' as const })),
+      ...((shared || []) as { id: string; name: string }[]).filter(site => !ownedSites.some(item => item.id === site.id)).map(site => ({ ...site, access: 'viewer' as const })),
     ] });
   }
 
   // Verify site ownership (or membership)
-  const { data: site, error: siteError } = await supabase.from('sites').select('id').eq('id', siteId).eq('user_id', user.id).single();
+  const { data: site, error: siteError } = await ctx.db.from('sites').select('id').eq('id', siteId).eq(owner.column, owner.value).single();
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   if (!site) {
+    // LARU アカウントの形では、会社のサイトでなければ読めない
+    if (ctx.scope.mode === 'larubot') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     // Check membership
-    const service = await createServiceClient();
     const { data: member, error: memberError } = await service
       .from('site_members')
       .select('id')
@@ -100,7 +115,6 @@ export async function GET(req: Request) {
     if (!member) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const service = await createServiceClient();
   const { data: conversations, error: conversationsError } = await service
     .from('larubot_conversations')
     .select('id, session_id, messages, summary, created_at, updated_at')

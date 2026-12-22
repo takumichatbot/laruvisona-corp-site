@@ -1,9 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { serverKey } from './server-key';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function signingSecret(){
-  const value=process.env.ANALYTICS_SIGNING_SECRET||process.env.SUPABASE_SERVICE_ROLE_KEY||'';
-  if(value.length<32)throw new Error('analytics_unavailable');
+  const value=serverKey('analytics',[process.env.ANALYTICS_SIGNING_SECRET,process.env.SUPABASE_SERVICE_ROLE_KEY]);
+  if(!value)throw new Error('analytics_unavailable');
   return value;
 }
 export function signAnalyticsSite(slug:string){return createHmac('sha256',signingSecret()).update(`laruhp-analytics:v1:${slug}`).digest('hex');}

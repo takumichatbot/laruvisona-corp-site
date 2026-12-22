@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { MotionProvider, useMotion } from "@/components/company/motion";
 import WaterScene from "./WaterScene";
+import DemoTalk from "@/components/company/DemoTalk";
 import "./company.css";
 import { COMPANY_PHONE } from '@/lib/company-contact';
 
@@ -337,6 +338,14 @@ function Products({
             {p.link}
             <Arrow />
           </a>
+          {/* LARU CALL のタブにだけ出す、下の「話してみる」段への道（2026-12-03）。
+              段が出ているあいだだけ見せる（company.css の .lv-demo-jump）。デモがオフなら、この行も出ない。 */}
+          {p.id === "call" && (
+            <a href="#lv-demo" className="lv-text-link lv-demo-jump">
+              このAIと、いま話してみる
+              <span aria-hidden="true">↓</span>
+            </a>
+          )}
         </div>
       </div>
       {/* 目的から選ぶ（2026-10-20）。HP・Webでの相談・電話受付の違いと、どの契約で使うかを一度に読む。
@@ -838,6 +847,9 @@ function Experience() {
           ))}
         </div>
         <Products index={product} setIndex={setProduct} />
+        {/* 2026-12-03: LARU CALL の受付の AI と、その場で話してみる段。
+            公開のデモがオフのあいだは出ない（components/company/DemoTalk.tsx）。 */}
+        <DemoTalk />
         <Users />
         <Concepts />
         <Services />

@@ -1,17 +1,22 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { keepServerOwnedSettings } from '@/lib/laru-entitlement';
 
 // POST /api/sites/[id]/versions/[versionId] → restore
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string; versionId: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = siteWriteRefusal(ctx.scope) ?? companyChangedRefusal(_req, ctx.scope);
+  if (refused) return refused;
+  const supabase = ctx.db;
+  const owner = siteOwner(ctx.scope);
 
   const { id, versionId } = await params;
 
   // Verify site ownership
-  const { data: site, error: siteError } = await supabase.from('sites').select('id, settings_json').eq('id', id).eq('user_id', user.id).single();
+  const { data: site, error: siteError } = await supabase.from('sites').select('id, settings_json').eq('id', id).eq(owner.column, owner.value).single();
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
@@ -38,7 +43,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
         : version.settings_json,
     })
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .select('id');
 
   if (error || restored?.length !== 1) return NextResponse.json({ error: '履歴を復元できませんでした' }, { status: 503 });

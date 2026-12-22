@@ -1,7 +1,6 @@
 import { createServiceClient } from '@/lib/supabase/server';
 import { canonicalBase, decodeSlug, isHostForSite } from '@/lib/public-site-url';
-import { blogPublicId } from '@/lib/larubot-public-id';
-import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
+import { siteLaru, siteOwnerColumn } from '@/lib/hp-account/site-laru';
 import { loadPublishedPresentation } from '@/lib/published-presentation';
 import { normalizeDesign, type SiteDesign } from '@/lib/site-design';
 
@@ -27,23 +26,21 @@ export async function loadArticleSite(rawSlug: string, host: string | null): Pro
   const supabase = createServiceClient();
   const { data: site } = await supabase
     .from('sites')
-    .select('id, name, slug, custom_domain, published, published_html, blocks_json, seo_json, settings_json, industry, user_id')
+    .select(`id, name, slug, custom_domain, published, published_html, blocks_json, seo_json, settings_json, industry, ${siteOwnerColumn()}` as '*')
     .eq('slug', slug)
     .eq('published', true)
     .maybeSingle();
   if (!site || !site.published_html) return null;
   if (!isHostForSite(site, host)) return null;
   const settings = (site.settings_json ?? {}) as Record<string, unknown>;
-  const publicId = blogPublicId(settings as { laruseoPublicId?: string; larubotPublicId?: string });
-  if (!publicId || settings.laruseo === false) return null;
-  const laru = await ownerLaruEntitlement(supabase, (site.user_id as string | null) ?? null);
-  if (!laru.seo) return null;
+  const laru = await siteLaru(supabase, site);
+  if (!laru.articles) return null;
   const pub = await loadPublishedPresentation(supabase, site);
   return {
     id: String(site.id),
     slug: String(site.slug),
     base: canonicalBase(site),
-    publicId,
+    publicId: laru.blogId,
     siteName: pub.siteName || String(site.name || ''),
     noIndex: settings.noIndex === true,
     design: settings.design ? normalizeDesign(settings.design) : null,

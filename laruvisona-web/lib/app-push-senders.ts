@@ -8,7 +8,7 @@ import type { AppPushPayload, AppPushSender } from '@/lib/app-push';
     Android … FCM HTTP v1（サービスアカウントの鍵で OAuth のトークンを取り、fcm.googleapis.com へ送る）
   鍵の値はログ・応答に出さない（出すのは状態の番号と理由の短い文字だけ）。
   環境変数（Render の Environment に置く。値は本人が置く）：
-    APNS_KEY_ID・APNS_TEAM_ID・APNS_PRIVATE_KEY（.p8 の中身。改行は \n でもよい）・APNS_BUNDLE_ID（既定 jp.laruvisona.laru）
+    APNS_KEY_ID・APNS_TEAM_ID・APNS_PRIVATE_KEY（.p8 の中身。改行は \n でもよい）・APNS_BUNDLE_ID（既定 jp.laruvisona.laru。LARU アプリの Bundle ID。2026-12-18 に laruhp から変えた）
     APNS_ENV（production 既定。Xcode から直接入れた開発版の端末は development）
     FCM_SERVICE_ACCOUNT_JSON（Firebase のサービスアカウントの JSON。そのまま、または base64）
   試験だけ：APNS_HOST・FCM_API_BASE・FCM_TOKEN_URL で、手元（127.0.0.1・localhost）の替え玉へ向けられる（手元以外は受け付けない）。

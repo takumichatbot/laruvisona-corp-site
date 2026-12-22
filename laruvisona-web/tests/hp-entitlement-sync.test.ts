@@ -260,7 +260,7 @@ test('つなぎ込み（ソース）：event_at の出どころ・register に�
   assert.match(read('server.js'), /\/api\/cron\/hp-entitlement-retry/);
   const lib = read('lib/hp-entitlement-sync.ts');
   assert.ok(!/stripe\.|price_|quota|generate/i.test(lib.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), '権利の同期は Stripe・料金・枠・記事に触らない');
-  assert.match(read('lib/laru-entitlement.ts'), /'larubotEntitlement'\] as const/);
+  assert.match(read('lib/laru-entitlement.ts'), /SERVER_OWNED_SETTING_KEYS = \[[^\]]*'larubotEntitlement'/);
   assert.match(read('app/api/sites/[id]/versions/[versionId]/route.ts'), /keepServerOwnedSettings\(site\.settings_json/);
 });
 

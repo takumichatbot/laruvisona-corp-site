@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { readContacts, readSites, sendJson } from '@/lib/hp-account/web-data';
 import { Globe2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/laruhp/AppShell';
@@ -64,10 +65,10 @@ export default function BookingPage() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { router.replace('/laruHP/auth/login?redirectTo=/laruHP/booking'); return; }
-      const { data, error } = await supabase.from('sites').select('id, name, data').eq('user_id', user.id);
-      if (error) { setLoadError(error.message); return; }
-      setSites(data ?? []);
-      if (data && data.length > 0 && !siteId) setSiteId(data[0].id);
+      // サイトと予約の枠（data）は /api/sites（LARU アカウントの形では、いま開いている会社のサイト）
+      const data: Site[] = (await readSites(true)).map((s) => ({ id: s.id, name: s.name, data: (s.data ?? {}) as Site['data'] }));
+      setSites(data);
+      if (data.length > 0 && !siteId) setSiteId(data[0].id);
     } catch (e) {
       setLoadError((e as Error)?.message || '読み込みに失敗しました');
     } finally {
@@ -81,16 +82,19 @@ export default function BookingPage() {
     if (!siteId) return;
     const site = sites.find(s => s.id === siteId);
     setConfig(site?.data?.bookingConfig ?? DEFAULT_CONFIG);
-    supabase.from('contacts').select('*').eq('site_id', siteId).eq('type', 'booking').order('created_at', { ascending: false })
-      .then(({ data }) => setBookings(data ?? []));
-  }, [siteId, sites, supabase]);
+    readContacts<Booking>({ siteId, type: 'booking', limit: 1000 })
+      .then(setBookings)
+      .catch(() => setLoadError('予約を読み込めませんでした。時間をおいて読み込み直してください。'));
+  }, [siteId, sites]);
 
   const save = async (cfg: BookingConfig) => {
     if (!siteId) return;
     setSaving(true);
     const site = sites.find(s => s.id === siteId);
-    const newData = { ...(site?.data ?? {}), bookingConfig: cfg };
-    const { error } = await supabase.from('sites').update({ data: newData }).eq('id', siteId);
+    let newData: Site['data'] = { ...(site?.data ?? {}), bookingConfig: cfg };
+    // 予約の枠だけをサーバーで置き換える（data のほかの項目は、サーバーにある値のまま）
+    const error = await sendJson<{ data?: Site['data'] }>(`/api/sites/${siteId}`, 'PATCH', { booking_config: cfg })
+      .then((r) => { if (r.data) newData = r.data; return null; }, (e: Error) => e);
     if (error) {
       // 保存できていないのに、枠が増えたように見せない
       setSaveError('予約枠を保存できませんでした。通信状況を確かめて、もう一度お試しください。');

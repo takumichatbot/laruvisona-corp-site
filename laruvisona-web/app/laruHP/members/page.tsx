@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { getJson, readSites } from '@/lib/hp-account/web-data';
 import { Users, X } from 'lucide-react';
 import AppShell from '@/components/laruhp/AppShell';
 
@@ -35,9 +36,10 @@ export default function MembersPage() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { router.push('/laruHP/auth/login?redirectTo=/laruHP/members'); return; }
-      const { data } = await supabase.from('sites').select('id, name').eq('user_id', user.id);
-      setSites(data ?? []);
-      if (data && data.length > 0) setSiteId(prev => prev || data[0].id);
+      // サイトは /api/sites（LARU アカウントの形では、いま開いている会社のサイト）
+      const data = (await readSites()).map(s => ({ id: s.id, name: s.name }));
+      setSites(data);
+      if (data.length > 0) setSiteId(prev => prev || data[0].id);
     } catch (e) { setErr((e as Error)?.message || '読み込み失敗'); }
     finally { setLoaded(true); }
   }, [router, supabase]);
@@ -46,9 +48,9 @@ export default function MembersPage() {
 
   const loadMembers = useCallback(() => {
     if (!siteId) return;
-    supabase.from('hp_members').select('id,email,name,plan,status,created_at').eq('site_id', siteId).order('created_at', { ascending: false })
-      .then(({ data, error }) => { if (error) setErr(error.message); else setMembers((data as Member[]) ?? []); });
-  }, [siteId, supabase]);
+    getJson<{ members?: Member[] }>(`/api/hp/members/manage?siteId=${encodeURIComponent(siteId)}`)
+      .then((r) => setMembers(r.members ?? []), (e: Error) => setErr(e.message));
+  }, [siteId]);
   useEffect(() => { loadMembers(); }, [loadMembers]);
 
   const remove = async (id: string) => {

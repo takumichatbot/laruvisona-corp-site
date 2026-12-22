@@ -4,6 +4,8 @@ import { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { webAccountsMode } from '@/lib/hp-account/web-client';
+import { LaruLoginForm } from '../login/LoginClient';
 import { safeLaruHpRedirect } from '@/lib/auth-redirect';
 import { MONTHLY, TERMS } from '@/lib/laruhp-facts';
 import { LARUHP_ORIGIN } from '@/lib/laruhp-host';
@@ -217,9 +219,10 @@ function SignupForm() {
 }
 
 export default function SignupClient() {
+  // LARU アカウントの形：アカウントは LARU アカウント（larubot.tokyo）で作る。ログインと同じ入口
   return (
     <Suspense>
-      <SignupForm />
+      {webAccountsMode() === 'larubot' ? <LaruLoginForm /> : <SignupForm />}
     </Suspense>
   );
 }

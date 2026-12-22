@@ -8,6 +8,8 @@ import { commitShopCheckout } from '@/lib/shop-webhook';
 import { readRequestText } from '@/lib/contact-contract';
 import { syncShopRefund } from '@/lib/shop-refunds';
 import { configuredStripeMode, eventMatchesConfiguredMode } from '@/lib/stripe-mode';
+import { accountModeOrInvalid } from '@/lib/hp-account/mode';
+import { markCompanyMerchant } from '@/lib/hp-account/company-merchant';
 export const dynamic='force-dynamic';
 export async function POST(req:Request){
  const secret=process.env.STRIPE_CONNECT_WEBHOOK_SECRET;
@@ -31,7 +33,10 @@ export async function POST(req:Request){
  const accountUpdate=merchantAccountEvent(e);
  if(accountUpdate){
   const saved=await db.from('hp_payment_accounts').update({charges_enabled:accountUpdate.charges_enabled,payouts_enabled:accountUpdate.payouts_enabled,updated_at:new Date().toISOString()}).eq('account_id',accountUpdate.accountId);
-  return saved.error?reply({error:'Database unavailable'},503):reply({received:true});
+  if(saved.error)return reply({error:'Database unavailable'},503);
+  // LARU アカウントの形：会社の口座（予約の事前決済の入金先）の控えも書き換える（表は新しい DB にだけある）
+  if(accountModeOrInvalid()==='larubot'&&!(await markCompanyMerchant(db,accountUpdate)))return reply({error:'Database unavailable'},503);
+  return reply({received:true});
  }
  if(e.type==='checkout.session.completed'){
   const session=e.data.object as Stripe.Checkout.Session;

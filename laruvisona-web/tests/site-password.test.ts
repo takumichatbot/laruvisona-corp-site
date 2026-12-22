@@ -116,8 +116,15 @@ test('入口の画面も、間違いの画面も、キャッシュに残さな�
 test('引けないときに、関係ないサイトまで閉じない', () => {
   // 照会に失敗したことを理由に、パスワードを設定していないお店のサイトを
   // 閉じてしまうほうが害が大きい。
+  // 2026-12-17：読み先を lib/proxy-rest.ts に寄せた（LARU アカウントの形では新しい DB）。
+  // 読めないとき proxyRestGet は null（tests/proxy-rest.test.ts）、sitePasswordFor は配列でなければ null（＝止めない）
   const proxy = read('proxy.ts');
   const at = proxy.indexOf('async function sitePasswordFor');
   const fn = proxy.slice(at, proxy.indexOf('async function sitePasswordGate'));
-  assert.match(fn, /\} catch \{[\s\S]{0,200}return null;/);
+  assert.match(fn, /proxyRestGet\(/);
+  assert.match(fn, /Array\.isArray\(d\) \? d\[0\] : null/);
+  assert.match(fn, /if \(typeof password !== 'string' \|\| !password\) return null;/);
+  const rest = read('lib/proxy-rest.ts');
+  assert.match(rest, /if \(!r\.ok\) return null;/);
+  assert.match(rest, /\} catch \{[\s\S]{0,40}return null;/);
 });

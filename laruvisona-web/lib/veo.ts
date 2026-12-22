@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { getGeminiKey, getAdminStorage } from '@/lib/imagen';
 import { HERO_VIDEO_PATH, buildHeroVideoPrompt, buildShowcaseVideoPrompt, videoStoragePath } from '@/lib/veo-prompt';
+import { storageFrom } from '@/lib/storage';
 
 // Google Veo 3.1 での短尺ループ動画の生成＋Supabase Storage保存。
 //
@@ -168,10 +169,10 @@ export async function generateVeoToStorage(opts: {
 
     const admin = getAdminStorage();
     const path = opts.storagePathOverride || videoStoragePath(opts.industry);
-    const { error } = await admin.storage.from('site-images')
+    const { error } = await storageFrom(admin, 'site-images')
       .upload(path, mp4, { contentType: 'video/mp4', upsert: true });
     if (error) return { url: null, reason: 'storage_upload_failed' };
-    return { url: admin.storage.from('site-images').getPublicUrl(path).data.publicUrl, usedSeed, usedResolution };
+    return { url: storageFrom(admin, 'site-images').getPublicUrl(path).data.publicUrl, usedSeed, usedResolution };
   } catch {
     return { url: null, reason: 'download_error' };
   }

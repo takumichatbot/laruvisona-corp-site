@@ -1,0 +1,563 @@
+/*
+  HP：顧客（Web の /laruHP/crm・/laruHP/newsletter・/laruHP/sequences・/laruHP/members と同じ仕事）。2026-12-17
+  ・CRM：今月の数字（問い合わせ・成約・成約率・フォローアップ）と、段階ごと（未対応・対応中・成約）の一覧。段階を進める。1 件は「問い合わせ」の画面で開く
+  ・メール：登録者（有効・解除済み）・一斉送信（送信セグメント・A/Bテスト・送る前の確かめ）・送信履歴（開封率・クリック率・到達率）・配信の一時停止と再開
+  ・シーケンス：一覧・作成と編集（開始トリガー・メールステップ）・有効と停止・顧客を登録・削除
+  ・会員管理：一覧（有料・無料）・削除（管理者だけ）
+  読み書きは、今ある API をそのまま使う。言葉は Web の画面と同じ。一斉送信は、公開と同じく会社の管理者だけ（API が止める。画面には、できる人にだけ出す）。
+*/
+import { randomUUID } from 'node:crypto';
+import { getSequenceLimit } from '@/lib/plan-limits';
+import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
+import {
+  count, doPath, fieldError, invalid, isUuid, longDate, notFound, oneLine, shortTime, tokyoYmd, toScreen, vBool, vItems, vText,
+  type Action, type Block, type Field, type Row, type Screen,
+} from '../wire';
+import { loadSite, planOf, siteIdOf, siteSummary } from './common';
+import { placeNote } from './place';
+import { contactsOf, overdue, statusOf, type Contact, type CrmStatus } from './contacts';
+
+const PAGE = 50;
+const pct = (n: number, of: number) => (of > 0 ? `${Math.round((n / of) * 100)}%` : '—');
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/* ── CRM ── */
+/** Web の CRM の言葉（問い合わせの画面の 新規・対応中・完了 と同じ値） */
+const STAGES: Array<{ value: CrmStatus; label: string }> = [{ value: 'new', label: '未対応' }, { value: 'in_progress', label: '対応中' }, { value: 'done', label: '成約' }];
+const stageLabel = (s: CrmStatus) => STAGES.find((x) => x.value === s)?.label ?? '失注';
+
+async function crmScreen(e: Env): Promise<Screen> {
+  const site = await siteSummary(e);
+  const all = await contactsOf(e, site.id);
+  const write = canWrite(e.ctx);
+  const stage = STAGES.find((s) => s.value === e.params.stage)?.value ?? 'new';
+  const month = tokyoYmd(e.now).slice(0, 7);
+  const today = tokyoYmd(e.now);
+  const thisMonth = all.filter((c) => c.created_at && tokyoYmd(new Date(c.created_at)).slice(0, 7) === month);
+  const won = thisMonth.filter((c) => statusOf(c) === 'done').length;
+  const due = all.filter((c) => overdue(c, e.now));
+  const dueToday = all.filter((c) => !overdue(c, e.now) && c.crm_followup_at && tokyoYmd(new Date(c.crm_followup_at)) === today && statusOf(c) !== 'done' && statusOf(c) !== 'lost');
+  const by = (s: CrmStatus) => all.filter((c) => statusOf(c) === s);
+  const shown = by(stage);
+  const from = Math.max(0, Number.parseInt(e.params.before ?? '0', 10) || 0);
+  const blocks: Block[] = [];
+  blocks.push({ type: 'stats', items: [
+    { label: '今月の問い合わせ', value: `${count(thisMonth.length)}件` },
+    { label: '今月の成約', value: `${count(won)}件` },
+    { label: '成約率', value: thisMonth.length ? pct(won, thisMonth.length) : '0%' },
+    { label: 'フォローアップ', value: `${count(due.length + dueToday.length)}件`, hint: due.length ? `期限超過 ${due.length}件` : dueToday.length ? `本日期限 ${dueToday.length}件` : undefined },
+  ] });
+  blocks.push({ type: 'tabs', key: 'stage', value: stage, options: STAGES.map((s) => ({ value: s.value, label: `${s.label}（${by(s.value).length}）` })) });
+  const move = (c: Contact, to: CrmStatus): Action => ({
+    label: `${stageLabel(to)}にする`, method: 'POST', path: doPath('crm.move', { site: site.id, id: c.id, to }),
+    ...(to === 'done' ? { confirm: { title: '成約にしますか？', text: 'ステータスを「成約」に変更します。後からでも変更できます。', ok: '成約にする' } } : {}),
+  });
+  const items: Row[] = shown.slice(from, from + PAGE).map((c) => {
+    const late = overdue(c, e.now);
+    const soon = !late && !!c.crm_followup_at && tokyoYmd(new Date(c.crm_followup_at)) === today;
+    return {
+      id: c.id, title: c.name || '（お名前なし）',
+      sub: oneLine(c.message, 60) || undefined,
+      meta: shortTime(c.created_at),
+      ...(late ? { badge: { text: '期限超過', tone: 'solid' as const } } : soon ? { badge: { text: '本日', tone: 'soft' as const } } : c.crm_followup_at ? { badge: { text: `フォロー ${shortTime(c.crm_followup_at).split(' ')[0]}`, tone: 'line' as const } } : {}),
+      unread: c.read === false,
+      open: toScreen('hp.contact', { site: site.id, id: c.id }),
+      ...(write ? { actions: STAGES.filter((s) => s.value !== stage).map((s) => move(c, s.value)) } : {}),
+    };
+  });
+  blocks.push({
+    type: 'list', id: 'crm', items,
+    next: from + PAGE < shown.length ? String(from + PAGE) : null,
+    empty: all.length ? `「${stageLabel(stage)}」の問い合わせは、ありません。` : '問い合わせがありません',
+  });
+  blocks.push({ type: 'note', tone: 'info', text: '行を開くと、内容・メール返信・社内メモ・フォローアップ日を扱えます。' });
+  return { screen: 'hp.crm', title: 'CRM', sub: site.name, blocks };
+}
+
+/* ── メール（ニュースレター） ── */
+type Subscriber = { id: string; email: string; name: string | null; subscribed_at: string; unsubscribed_at: string | null };
+type Campaign = { id: string; subject: string; variant: string | null; sent_count: number | null; failed_count: number | null; open_count: number | null; click_count: number | null; created_at: string };
+const SEGMENTS: Array<{ value: string; label: string; in: (ageMs: number) => boolean }> = [
+  { value: 'all', label: '全員', in: () => true },
+  { value: 'new', label: '新規（30日以内）', in: (a) => a >= 0 && a <= 30 * 86_400_000 },
+  { value: 'mid', label: '中期（30〜90日）', in: (a) => a > 30 * 86_400_000 && a <= 90 * 86_400_000 },
+  { value: 'veteran', label: 'ベテラン（90日以上）', in: (a) => a > 90 * 86_400_000 },
+];
+
+async function subscribersOf(e: Env, site: string): Promise<Subscriber[]> {
+  const r = await e.api('GET', `/api/newsletter/${site}/subscribers`);
+  if (r.status === 404) throw notFound('サイトが見つかりませんでした。');
+  const d = need(r, '登録者を読み込めませんでした');
+  return Array.isArray(d.subscribers) ? d.subscribers as Subscriber[] : [];
+}
+async function campaignsOf(e: Env, site: string): Promise<Campaign[]> {
+  const r = await e.api('GET', `/api/newsletter/campaigns?siteId=${site}`);
+  if (r.status === 403 || r.status === 404) throw notFound('サイトが見つかりませんでした。');
+  const d = need(r, '送信履歴を読み込めませんでした');
+  return Array.isArray(d.campaigns) ? d.campaigns as Campaign[] : [];
+}
+async function pausedOf(e: Env, site: string): Promise<boolean> {
+  const r = await e.api('GET', `/api/newsletter/settings?siteId=${site}`);
+  return need(r, '配信設定を読み込めませんでした').paused === true;
+}
+const campaignTitle = (c: Campaign, ab: boolean) => `${c.subject || '（件名なし）'}${ab && c.variant ? `（${c.variant}）` : ''}`;
+
+async function newsletterScreen(e: Env): Promise<Screen> {
+  const { site } = await loadSite(e);
+  const view = e.params.view === 'subs' ? 'subs' : 'home';
+  const write = canWrite(e.ctx);
+  const admin = isAdmin(e.ctx);
+  const blocks: Block[] = [];
+  const subs = await subscribersOf(e, site.id);
+  const active = subs.filter((s) => !s.unsubscribed_at);
+  blocks.push({ type: 'tabs', key: 'view', value: view, options: [{ value: 'home', label: '送信・履歴' }, { value: 'subs', label: `登録者（${active.length}）` }] });
+  blocks.push(...placeNote(e, site, 'newsletter'));
+
+  if (view === 'subs') {
+    const state = e.params.state === 'unsub' || e.params.state === 'all' ? e.params.state : 'active';
+    const q = (e.params.q ?? '').trim().toLowerCase();
+    const shown = subs
+      .filter((s) => state === 'all' || (state === 'active') === !s.unsubscribed_at)
+      .filter((s) => !q || `${s.email} ${s.name ?? ''}`.toLowerCase().includes(q));
+    const from = Math.max(0, Number.parseInt(e.params.before ?? '0', 10) || 0);
+    const items: Row[] = shown.slice(from, from + PAGE).map((s) => ({
+      id: s.id, title: s.email,
+      sub: [s.name || null, `登録 ${longDate(s.subscribed_at)}`].filter(Boolean).join('・'),
+      badge: s.unsubscribed_at ? { text: '解除済み', tone: 'line' as const } : { text: '有効', tone: 'soft' as const },
+      ...(write && !s.unsubscribed_at ? { actions: [{ label: '解除する', style: 'danger' as const, method: 'DELETE' as const, path: doPath('newsletter.unsubscribe', { site: site.id, id: s.id }),
+        confirm: { title: '配信を解除しますか？', text: `${s.email} への配信を止めます。解除したあとは、ここから元に戻せません（本人がもう一度登録すると、再開します）。`, ok: '解除する' } }] } : {}),
+    }));
+    blocks.push({
+      type: 'list', id: 'subs', items,
+      next: from + PAGE < shown.length ? String(from + PAGE) : null,
+      filters: [{ key: 'state', label: 'ステータス', value: state, options: [
+        { value: 'active', label: `有効 (${active.length})` }, { value: 'unsub', label: `解除済み (${subs.length - active.length})` }, { value: 'all', label: `全て (${subs.length})` }] }],
+      search: { key: 'q', placeholder: 'メールアドレス・お名前', value: e.params.q ?? '' },
+      empty: subs.length ? '条件に合う登録者は、いません。' : '登録者は、まだいません。サイトの「メールの登録」から登録した人が、ここにならびます。',
+      ...(write && site.published ? { add: {
+        label: '登録者を追加', method: 'POST' as const, path: doPath('newsletter.subscribe', { site: site.id }),
+        input: [
+          { key: 'email', label: 'メールアドレス', type: 'text' as const, input: 'email' as const, required: true, max: 254, placeholder: 'name@example.com', help: '配信を希望した方だけを追加してください。' },
+          { key: 'name', label: 'お名前', type: 'text' as const, max: 100 },
+        ],
+      } } : {}),
+    });
+    return { screen: 'hp.newsletter', title: 'メール', sub: site.name, blocks };
+  }
+
+  const [campaigns, paused] = await Promise.all([campaignsOf(e, site.id), pausedOf(e, site.id)]);
+  if (paused) {
+    blocks.push({ type: 'note', tone: 'warn', text: '配信が一時停止中です。',
+      ...(write ? { action: { label: '配信を再開する', method: 'POST' as const, path: doPath('newsletter.pause', { site: site.id, to: 'off' }) } } : {}) });
+  }
+  blocks.push({ type: 'stats', items: [
+    { label: '有効な登録者', value: count(active.length) },
+    { label: '解除済み', value: count(subs.length - active.length) },
+  ] });
+  const top: Action[] = [];
+  if (admin && !paused) top.push({ label: 'メールを書く', style: 'primary', open: toScreen('hp.newsletter.compose', { site: site.id }) });
+  if (write && !paused) {
+    top.push({ label: '配信を一時停止する', method: 'POST', path: doPath('newsletter.pause', { site: site.id, to: 'on' }),
+      confirm: { title: '本当に一時停止しますか？', text: '再開するまで、このサイトからニュースレターを送れなくなります。', ok: '停止する' } });
+  }
+  if (top.length) blocks.push({ type: 'buttons', items: top });
+  if (!admin) blocks.push({ type: 'note', tone: 'info', text: 'お客さまへ一斉に送るのは、会社の管理者だけができます。' });
+  // 同じ送信の A・B は、件名に（A）（B）を付けて並べる
+  const sameTime = new Map<string, number>();
+  for (const c of campaigns) sameTime.set(c.created_at.slice(0, 16), (sameTime.get(c.created_at.slice(0, 16)) ?? 0) + 1);
+  blocks.push({
+    type: 'list', id: 'campaigns', title: '送信履歴',
+    items: campaigns.map((c) => ({
+      id: c.id, title: campaignTitle(c, (sameTime.get(c.created_at.slice(0, 16)) ?? 0) > 1),
+      sub: `${shortTime(c.created_at)}・${count(c.sent_count ?? 0)}件に送信${c.failed_count ? `・失敗 ${count(c.failed_count)}件` : ''}`,
+      meta: `開封 ${pct(c.open_count ?? 0, c.sent_count ?? 0)}`,
+      open: toScreen('hp.newsletter.campaign', { site: site.id, id: c.id }),
+    })),
+    empty: 'まだメールを送信していません。送信後に開封率・クリック率がここに表示されます',
+  });
+  return { screen: 'hp.newsletter', title: 'メール', sub: site.name, blocks };
+}
+
+async function campaignScreen(e: Env): Promise<Screen> {
+  const site = await siteSummary(e);
+  if (!isUuid(e.params.id)) throw notFound('この送信は、見つかりませんでした。');
+  const c = (await campaignsOf(e, site.id)).find((x) => x.id === e.params.id);
+  if (!c) throw notFound('この送信は、見つかりませんでした。');
+  const sent = c.sent_count ?? 0;
+  const failed = c.failed_count ?? 0;
+  return {
+    screen: 'hp.newsletter.campaign', title: '送信の結果', sub: shortTime(c.created_at),
+    blocks: [
+      { type: 'kv', rows: [
+        { label: '件名', value: c.subject || '（件名なし）' },
+        ...(c.variant && c.variant !== 'A' ? [{ label: 'A/Bテスト', value: `${c.variant} 案` }] : []),
+        { label: '送信日時', value: c.created_at, kind: 'datetime' as const },
+        { label: '送信', value: `${count(sent)}件${failed ? `（失敗 ${count(failed)}件）` : ''}` },
+      ] },
+      { type: 'stats', items: [
+        { label: '開封率', value: pct(c.open_count ?? 0, sent), hint: `${count(c.open_count ?? 0)}件` },
+        { label: 'クリック率', value: pct(c.click_count ?? 0, sent), hint: `${count(c.click_count ?? 0)}件` },
+        { label: '到達率', value: pct(sent, sent + failed) },
+      ] },
+      { type: 'note', tone: 'info', text: '開封とクリックは、送ったあと少しずつ増えます。開封は、メールの画像を表示した人だけを数えます。' },
+    ],
+  };
+}
+
+async function composeScreen(e: Env): Promise<Screen> {
+  const site = await siteSummary(e);
+  const admin = isAdmin(e.ctx);
+  const [subs, paused] = await Promise.all([subscribersOf(e, site.id), pausedOf(e, site.id)]);
+  const active = subs.filter((s) => !s.unsubscribed_at);
+  const now = e.now.getTime();
+  const countIn = (seg: typeof SEGMENTS[number]) => active.filter((s) => seg.in(now - Date.parse(s.subscribed_at))).length;
+  const blocks: Block[] = [];
+  if (!admin) blocks.push({ type: 'note', tone: 'info', text: 'お客さまへ一斉に送るのは、会社の管理者だけができます。' });
+  if (paused) blocks.push({ type: 'note', tone: 'warn', text: 'このサイトのニュースレター配信は一時停止中です' });
+  if (!active.length) blocks.push({ type: 'note', tone: 'info', text: '登録者は、まだいません。サイトの「メールの登録」から登録した人が、ここにならびます。' });
+  // 送る前の確かめが出せるアプリ（画面の記述の版 2 から）にだけ、送信を出す。古いアプリでは、押すとそのまま送られてしまうため
+  const fresh = (e.ver ?? 1) >= 2;
+  if (!fresh) blocks.push({ type: 'note', tone: 'warn', text: 'この画面から送るには、アプリを最新の版に更新してください。' });
+  const can = admin && !paused && active.length > 0 && fresh;
+  const fields: Field[] = [
+    { key: 'segment', label: '送信セグメント', type: 'select', value: 'all', required: true, options: SEGMENTS.map((s) => ({ value: s.value, label: `${s.label}（${countIn(s)}件）` })), readonly: !can },
+    { key: 'subject', label: '件名', type: 'text', value: '', required: true, max: 200, placeholder: 'メールの件名を入力...', readonly: !can },
+    { key: 'ab', label: 'A/Bテスト版（件名を2パターン送信）', type: 'toggle', value: false, readonly: !can, help: '各購読者の約50%ずつにA/Bを振り分けて送信します' },
+    { key: 'subjectB', label: '件名 B', type: 'text', value: '', max: 200, placeholder: 'Bパターンの件名...', show_if: { key: 'ab', in: ['true'] }, readonly: !can },
+    { key: 'body', label: '本文', type: 'textarea', value: '', required: true, max: 100_000, placeholder: 'メールの本文を入力... (改行はそのままHTMLに変換されます)', readonly: !can, help: 'URL（https://…）は、押せるリンクになります。押された数は「送信の結果」に出ます。' },
+  ];
+  blocks.push({
+    type: 'form', id: 'compose', title: 'ニュースレター送信', fields, unsaved: 'まだ送信していません。',
+    // rid：この画面の送信のしるし。通信が切れて押し直しても、同じ人に 2 通届かない（API が同じしるしを 1 回として扱う）
+    ...(can ? { submit: { label: '送信内容を確認する', method: 'POST' as const, path: doPath('newsletter.send', { site: site.id, rid: randomUUID() }),
+      confirm: { title: '送信内容の確認', text: '選んだ送信セグメントの登録者に、このメールを送ります。送信後は取り消しできません。内容をご確認ください。', ok: '送信を確定する' } } } : {}),
+  });
+  blocks.push({ type: 'note', tone: 'info', text: 'メールの下には、配信停止のリンクが自動で付きます。' });
+  return { screen: 'hp.newsletter.compose', title: 'メールを書く', sub: site.name, blocks };
+}
+
+/* ── シーケンス（ステップ配信） ── */
+type Step = { delay: number; subject: string; body: string };
+type Sequence = { id: string; name: string; trigger: string; steps: Step[]; active: boolean; enrolledCount: number; sentCount: number; lastSentAt: string | null; createdAt: string };
+const TRIGGERS = [{ value: 'contact_form', label: '問い合わせフォーム送信時' }, { value: 'booking', label: '予約完了時' }, { value: 'manual', label: '手動で登録' }];
+const triggerLabel = (t: string) => TRIGGERS.find((x) => x.value === t)?.label ?? t;
+const SEQ_ID = /^[A-Za-z0-9_-]{1,80}$/;
+/** Web の画面の初めの値と同じ */
+const DEFAULT_STEPS: Step[] = [
+  { delay: 0, subject: 'お問い合わせありがとうございます', body: '{{name}}様\n\nこの度はお問い合わせいただき、ありがとうございます。\n内容を確認の上、担当者よりご連絡いたします。\n\n引き続きよろしくお願いいたします。' },
+  { delay: 24, subject: '確認のご連絡', body: '{{name}}様\n\n昨日はお問い合わせいただき、ありがとうございました。\nその後いかがでしょうか？\n\nご不明な点がございましたら、お気軽にご連絡ください。' },
+  { delay: 72, subject: '特別なご案内', body: '{{name}}様\n\n先日はお問い合わせいただき、ありがとうございました。\nこの機会に、特別なご案内をお送りします...' },
+];
+const delayText = (h: number) => (h === 0 ? '即時' : `${h}時間後`);
+
+async function sequencesOf(e: Env, site: string): Promise<Sequence[]> {
+  const r = await e.api('GET', `/api/sequences?siteId=${site}`);
+  if (r.status === 404) throw notFound('サイトが見つかりませんでした。');
+  const d = need(r, 'シーケンスの読み込みに失敗しました');
+  return Array.isArray(d.sequences) ? d.sequences as Sequence[] : [];
+}
+async function sequenceOf(e: Env, site: string): Promise<Sequence> {
+  if (!SEQ_ID.test(e.params.id ?? '')) throw notFound('このシーケンスは、見つかりませんでした。');
+  const s = (await sequencesOf(e, site)).find((x) => x.id === e.params.id);
+  if (!s) throw notFound('このシーケンスは、見つかりませんでした（消されたか、別のサイトのものです）。');
+  return s;
+}
+
+async function sequencesScreen(e: Env): Promise<Screen> {
+  const site = await siteSummary(e);
+  const [list, plan] = await Promise.all([sequencesOf(e, site.id), planOf(e)]);
+  const write = canWrite(e.ctx);
+  const limit = getSequenceLimit(plan.plan);
+  const blocks: Block[] = [];
+  if (limit === 0) blocks.push({ type: 'note', tone: 'info', text: 'メールシーケンスは Lite 以上のプランでご利用いただけます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
+  else if (list.length >= limit) blocks.push({ type: 'note', tone: 'info', text: `このプランで作成できるメールシーケンスは${limit}件までです。` });
+  blocks.push({
+    type: 'list', id: 'sequences', title: 'シーケンス一覧',
+    items: list.map((s) => ({
+      id: s.id, title: s.name,
+      sub: [triggerLabel(s.trigger), s.steps.map((x) => delayText(x.delay)).join(' → '), `登録中 ${count(s.enrolledCount)}人`].join('・'),
+      meta: s.sentCount ? `送信 ${count(s.sentCount)}通` : undefined,
+      badge: s.active ? { text: '有効', tone: 'soft' as const } : { text: '停止中', tone: 'line' as const },
+      open: toScreen('hp.sequence', { site: site.id, id: s.id }),
+    })),
+    empty: 'まだシーケンスがありません。問い合わせや予約後の自動フォローアップを設定しましょう',
+    ...(write && limit > 0 && list.length < limit ? { add: { label: 'メールシーケンスを作成', open: toScreen('hp.sequence', { site: site.id, id: 'new' }) } } : {}),
+  });
+  blocks.push({
+    type: 'text', title: 'シーケンスの動作',
+    text: ['問い合わせ・予約では、開始条件が一致する最初の有効な配信へ自動登録されます', '{{name}} は顧客名に自動置換されます', '手動登録では、有効にした配信から顧客を選んで開始できます', '一時的な送信失敗は間隔を空けて最大5回まで再試行します'].map((s) => `・${s}`).join('\n'),
+  });
+  return { screen: 'hp.sequences', title: 'シーケンス', sub: site.name, blocks };
+}
+
+async function sequenceScreen(e: Env): Promise<Screen> {
+  const site = await siteSummary(e);
+  const creating = e.params.id === 'new';
+  const s = creating ? null : await sequenceOf(e, site.id);
+  const write = canWrite(e.ctx);
+  const blocks: Block[] = [];
+  if (s) {
+    blocks.push({ type: 'kv', rows: [
+      { label: '状態', value: s.active ? '有効' : '停止中', kind: 'badge' },
+      { label: '登録中', value: `${count(s.enrolledCount)}人` },
+      { label: '送信済み', value: `${count(s.sentCount)}通` },
+      ...(s.lastSentAt ? [{ label: '最後の送信', value: s.lastSentAt, kind: 'datetime' as const }] : []),
+    ] });
+    if (s.sentCount === 0) {
+      blocks.push(s.active && s.enrolledCount > 0
+        ? { type: 'note', tone: 'warn', text: 'まだ1通も送信されていません。30分ほど経っても変わらない場合はご連絡ください。' }
+        : { type: 'note', tone: 'info', text: '送信の実績はまだありません。' });
+    }
+    if (write) {
+      const acts: Action[] = [{ label: s.active ? '停止する' : '有効にする', style: s.active ? 'secondary' : 'primary', method: 'POST', path: doPath('sequences.active', { site: site.id, id: s.id, to: s.active ? 'off' : 'on' }) }];
+      if (s.active) {
+        const people = (await contactsOf(e, site.id)).filter((c) => c.email && EMAIL.test(c.email)).slice(0, 100);
+        if (people.length) {
+          acts.push({ label: 'この配信へ顧客を登録', method: 'POST', path: doPath('sequences.enroll', { site: site.id, id: s.id }),
+            input: [{ key: 'contact', label: '顧客を選ぶ', type: 'select', required: true, value: null,
+              options: people.map((c) => ({ value: c.id, label: `${c.name || '（お名前なし）'}（${c.email}）`.slice(0, 80) })) }] });
+        }
+      }
+      blocks.push({ type: 'buttons', items: acts });
+      if (!s.active) blocks.push({ type: 'note', tone: 'info', text: '有効にすると顧客を選べます。' });
+    }
+  }
+  const steps = s?.steps ?? DEFAULT_STEPS;
+  blocks.push({
+    type: 'form', id: 'sequence', title: creating ? 'メールシーケンスを作成' : '内容',
+    fields: [
+      { key: 'name', label: 'シーケンス名', type: 'text', value: s?.name ?? '', required: true, max: 100, placeholder: '問い合わせフォロー', readonly: !write },
+      { key: 'trigger', label: '開始トリガー', type: 'select', value: s?.trigger ?? 'contact_form', required: true, options: TRIGGERS, readonly: !write },
+      { key: 'steps', label: 'メールステップ', type: 'repeat', item_label: 'メール', add_label: 'ステップを追加', min: 1, max: 20, readonly: !write,
+        help: '1 通目は、トリガー発生後すぐ（即時）に送ります。2 通目からは、前のメールからの時間を入れます（例: 24）。本文の {{name}} は顧客名に置き換わります。',
+        value: steps.map((x) => ({ delay: x.delay, subject: x.subject, body: x.body })),
+        fields: [
+          { key: 'delay', label: '前のメールから（時間）', type: 'number', min: 0, max: 8760, step: 1, unit: '時間', help: '1 通目は、入れなくても即時に送ります。' },
+          { key: 'subject', label: '件名', type: 'text', required: true, max: 200 },
+          { key: 'body', label: '本文', type: 'textarea', required: true, max: 50_000, placeholder: 'メール本文。{{name}}で顧客名が入ります' },
+        ] },
+    ],
+    ...(write ? { submit: creating
+      ? { label: 'シーケンスを作成', method: 'POST' as const, path: doPath('sequences.create', { site: site.id }) }
+      : { label: '保存する', method: 'PATCH' as const, path: doPath('sequences.update', { site: site.id, id: s!.id }) } } : {}),
+  });
+  if (s && write) {
+    blocks.push({ type: 'buttons', items: [{ label: '削除', style: 'danger', method: 'DELETE', path: doPath('sequences.delete', { site: site.id, id: s.id }), then: 'back',
+      confirm: { title: 'シーケンスを削除しますか？', text: `「${oneLine(s.name, 40)}」を削除します。登録中の顧客への配信も止まります。`, ok: '削除する' } }] });
+  }
+  return { screen: 'hp.sequence', title: creating ? 'メールシーケンスを作成' : s!.name, sub: s ? triggerLabel(s.trigger) : undefined, blocks };
+}
+
+function sequenceBody(e: OpEnv): { name: string; trigger: string; steps: Step[] } {
+  const name = (vText(e.values, 'name') ?? '').trim();
+  if (!name) throw fieldError('name', 'シーケンス名を入れてください。');
+  if (name.length > 100) throw fieldError('name', '100 字までです。');
+  const trigger = vText(e.values, 'trigger') ?? 'contact_form';
+  if (!TRIGGERS.some((t) => t.value === trigger)) throw fieldError('trigger', '開始条件を確認してください');
+  const rows = vItems(e.values, 'steps') ?? [];
+  if (rows.length < 1 || rows.length > 20) throw fieldError('steps', 'メールステップは、1〜20 通にしてください。');
+  const steps = rows.map((row, i) => {
+    const subject = (typeof row.subject === 'string' ? row.subject : '').trim();
+    const body = (typeof row.body === 'string' ? row.body : '').trim();
+    if (!subject || subject.length > 200) throw fieldError('steps', `メール${i + 1}の件名を確認してください`);
+    if (!body || body.length > 50_000) throw fieldError('steps', `メール${i + 1}の本文を確認してください`);
+    // 1 通目は、いつも即時
+    const raw = i === 0 ? 0 : row.delay === null || row.delay === undefined || row.delay === '' ? NaN : row.delay;
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw > 8760) throw fieldError('steps', `メール${i + 1}の送信間隔（時間）を確認してください`);
+    return { delay: raw, subject, body };
+  });
+  return { name, trigger, steps };
+}
+
+/* ── 会員管理 ── */
+type Member = { id: string; email: string; name: string | null; plan: string | null; status: string | null; created_at: string | null };
+const paid = (m: Member) => !!m.plan && m.plan !== 'free';
+
+async function membersOf(e: Env, site: string): Promise<Member[]> {
+  const r = await e.api('GET', `/api/hp/members/manage?siteId=${site}`);
+  if (r.status === 403 || r.status === 404) throw notFound('サイトが見つかりませんでした。');
+  const d = need(r, '会員を読み込めませんでした');
+  return Array.isArray(d.members) ? d.members as Member[] : [];
+}
+async function membersScreen(e: Env): Promise<Screen> {
+  const { site } = await loadSite(e);
+  const members = await membersOf(e, site.id);
+  const admin = isAdmin(e.ctx);
+  const q = (e.params.q ?? '').trim().toLowerCase();
+  const shown = members.filter((m) => !q || `${m.email} ${m.name ?? ''}`.toLowerCase().includes(q));
+  const from = Math.max(0, Number.parseInt(e.params.before ?? '0', 10) || 0);
+  const blocks: Block[] = [];
+  blocks.push({ type: 'stats', items: [{ label: '会員数', value: count(members.length) }, { label: '有料会員', value: count(members.filter(paid).length) }] });
+  blocks.push(...placeNote(e, site, 'member-gate'));
+  blocks.push({
+    type: 'list', id: 'members',
+    items: shown.slice(from, from + PAGE).map((m) => ({
+      id: m.id, title: m.email,
+      sub: [m.name || null, m.created_at ? `登録 ${longDate(m.created_at)}` : null].filter(Boolean).join('・') || undefined,
+      badge: paid(m) ? { text: '有料', tone: 'soft' as const } : { text: '無料', tone: 'line' as const },
+      ...(admin ? { actions: [{ label: '削除する', style: 'danger' as const, method: 'DELETE' as const, path: doPath('members.delete', { site: site.id, id: m.id }),
+        confirm: { title: 'この会員を削除しますか？', text: `${m.email} を削除します。会員限定のページに入れなくなります。元に戻せません。`, ok: '削除する' } }] } : {}),
+    })),
+    next: from + PAGE < shown.length ? String(from + PAGE) : null,
+    search: { key: 'q', placeholder: 'メール・名前', value: e.params.q ?? '' },
+    empty: members.length ? '条件に合う会員は、いません。' : '会員は、まだいません。サイトの「会員限定」から登録した人が、ここにならびます。',
+  });
+  if (members.length >= 1000) blocks.push({ type: 'note', tone: 'info', text: '新しい 1000 人までを出しています。' });
+  return { screen: 'hp.members', title: '会員管理', sub: site.name, blocks };
+}
+
+/* ── 操作 ── */
+const ops: Module['ops'] = {
+  'crm.move': {
+    method: 'POST',
+    async run(e) {
+      const site = siteIdOf(e);
+      if (!isUuid(e.params.id)) throw notFound('この問い合わせは、見つかりませんでした。');
+      const c = (await contactsOf(e, site)).find((x) => x.id === e.params.id);
+      if (!c) throw notFound('この問い合わせは、見つかりませんでした（消されたか、別のサイトのものです）。');
+      const to = STAGES.find((s) => s.value === e.params.to)?.value;
+      if (!to) throw invalid('対応状態を確かめてください。');
+      need(await e.api('PATCH', '/api/contacts', { id: c.id, crm_status: to }), '保存できませんでした。通信状況を確かめて、もう一度お試しください。');
+      return { message: to === 'done' ? `${c.name || 'この問い合わせ'} を「成約」にしました。` : `「${stageLabel(to)}」にしました。` };
+    },
+  },
+  'newsletter.pause': {
+    method: 'POST',
+    async run(e) {
+      const site = await siteSummary(e);
+      if (e.params.to !== 'on' && e.params.to !== 'off') throw invalid('配信の状態を確かめてください。');
+      const paused = e.params.to === 'on';
+      need(await e.api('POST', '/api/newsletter/settings', { siteId: site.id, paused }), paused ? '配信を停止できませんでした' : '配信を再開できませんでした');
+      return { message: paused ? '配信を一時停止しました。' : '配信を再開しました。' };
+    },
+  },
+  'newsletter.unsubscribe': {
+    method: 'DELETE',
+    async run(e) {
+      const site = await siteSummary(e);
+      if (!isUuid(e.params.id)) throw notFound('この登録者は、見つかりませんでした。');
+      const s = (await subscribersOf(e, site.id)).find((x) => x.id === e.params.id);
+      if (!s) throw notFound('この登録者は、見つかりませんでした。');
+      if (s.unsubscribed_at) return { message: 'この登録者は、解除済みです。' };
+      need(await e.api('DELETE', `/api/newsletter/${site.id}/subscribers`, { email: s.email }), '配信を解除できませんでした。対象は有効のままです');
+      return { message: '配信を解除しました。' };
+    },
+  },
+  'newsletter.subscribe': {
+    method: 'POST',
+    async run(e) {
+      const site = await siteSummary(e);
+      const email = (vText(e.values, 'email') ?? '').trim().toLowerCase();
+      if (!EMAIL.test(email) || email.length > 254) throw fieldError('email', 'メールアドレスを確認してください');
+      const name = (vText(e.values, 'name') ?? '').trim();
+      if (name.length > 100) throw fieldError('name', '100 字までです。');
+      const r = await e.api('POST', '/api/newsletter/subscribe', { siteId: site.id, email, name });
+      if (r.status === 404) throw invalid('登録者を追加できるのは、公開中のサイトだけです。');
+      need(r, '登録者を追加できませんでした');
+      return { message: `${email} を追加しました。` };
+    },
+  },
+  'newsletter.send': {
+    method: 'POST',
+    async run(e) {
+      const site = await siteSummary(e);
+      if ((e.ver ?? 1) < 2) throw invalid('この画面から送るには、アプリを最新の版に更新してください。');
+      if (!isUuid(e.params.rid)) throw invalid('画面を読み込み直してから、もう一度お試しください。');
+      const subject = (vText(e.values, 'subject') ?? '').trim();
+      if (!subject) throw fieldError('subject', '件名を入れてください。');
+      if (subject.length > 200) throw fieldError('subject', '200 字までです。');
+      const body = (vText(e.values, 'body') ?? '').trim();
+      if (!body) throw fieldError('body', '本文を入れてください。');
+      if (body.length > 100_000) throw fieldError('body', '100000 字までです。');
+      const segment = vText(e.values, 'segment') ?? 'all';
+      if (!SEGMENTS.some((s) => s.value === segment)) throw fieldError('segment', '送信対象を確認してください');
+      const ab = vBool(e.values, 'ab') === true;
+      const subjectB = ab ? (vText(e.values, 'subjectB') ?? '').trim() : '';
+      if (ab && !subjectB) throw fieldError('subjectB', 'A/Bテストでは、件名 B も入れてください。');
+      if (subjectB.length > 200) throw fieldError('subjectB', '200 字までです。');
+      const r = await e.api('POST', '/api/newsletter/send', { siteId: site.id, requestId: e.params.rid, subject, body, segment, ...(subjectB ? { subjectB } : {}) });
+      if (!r.ok) throw failFrom(r, '送信できませんでした');
+      const d = r.data ?? {};
+      const sent = Number(d.sent) || 0;
+      const failed = Number(d.failed) || 0;
+      // 送ったあとは、前の画面（メール）へ戻る
+      if (!sent && !failed) return { message: '送信対象の登録者が、いませんでした（0件）。', back: true };
+      const groups = subjectB ? `（A ${Number(d.groups?.A) || 0}件・B ${Number(d.groups?.B) || 0}件）` : '';
+      return { message: `${count(sent)}件に送信しました${groups}${failed ? `・${count(failed)}件は送れませんでした` : ''}`, back: true };
+    },
+  },
+  'sequences.create': {
+    method: 'POST',
+    async run(e) {
+      const site = await siteSummary(e);
+      const b = sequenceBody(e);
+      const r = await e.api('POST', '/api/sequences', { siteId: site.id, ...b });
+      if (!r.ok) throw failFrom(r, 'シーケンスの作成に失敗しました');
+      const id = r.data?.sequence?.id;
+      return { message: 'シーケンスを作成しました', ...(typeof id === 'string' && SEQ_ID.test(id) ? { open: toScreen('hp.sequence', { site: site.id, id }) } : {}) };
+    },
+  },
+  'sequences.update': {
+    method: 'PATCH',
+    async run(e) {
+      const site = siteIdOf(e);
+      const s = await sequenceOf(e, site);
+      need(await e.api('PATCH', `/api/sequences?siteId=${site}&sequenceId=${encodeURIComponent(s.id)}`, sequenceBody(e)), '更新に失敗しました');
+      return { message: '保存しました。' };
+    },
+  },
+  'sequences.active': {
+    method: 'POST',
+    async run(e) {
+      const site = siteIdOf(e);
+      const s = await sequenceOf(e, site);
+      if (e.params.to !== 'on' && e.params.to !== 'off') throw invalid('配信の状態を確かめてください。');
+      const active = e.params.to === 'on';
+      need(await e.api('PATCH', `/api/sequences?siteId=${site}&sequenceId=${encodeURIComponent(s.id)}`, { active }), '更新に失敗しました');
+      return { message: active ? '有効にしました。' : '停止しました。' };
+    },
+  },
+  'sequences.enroll': {
+    method: 'POST',
+    async run(e) {
+      const site = siteIdOf(e);
+      const s = await sequenceOf(e, site);
+      const contact = vText(e.values, 'contact') ?? '';
+      if (!isUuid(contact)) throw fieldError('contact', '顧客を選んでください。');
+      // このサイトの問い合わせの人か
+      if (!(await contactsOf(e, site)).some((c) => c.id === contact)) throw fieldError('contact', '顧客を確認してください');
+      const r = await e.api('POST', '/api/sequences/enroll', { siteId: site, sequenceId: s.id, contactId: contact });
+      if (r.status === 409) throw fieldError('contact', 'この顧客は登録済みです');
+      need(r, '登録できませんでした');
+      return { message: '顧客をステップ配信へ登録しました' };
+    },
+  },
+  'sequences.delete': {
+    method: 'DELETE',
+    async run(e) {
+      const site = siteIdOf(e);
+      const s = await sequenceOf(e, site);
+      need(await e.api('DELETE', `/api/sequences?siteId=${site}&sequenceId=${encodeURIComponent(s.id)}`), '削除に失敗しました');
+      return { message: '削除しました。' };
+    },
+  },
+  'members.delete': {
+    method: 'DELETE',
+    async run(e) {
+      const site = await siteSummary(e);
+      if (!isUuid(e.params.id)) throw notFound('会員が見つかりません');
+      const m = (await membersOf(e, site.id)).find((x) => x.id === e.params.id);
+      if (!m) throw notFound('会員が見つかりません');
+      need(await e.api('DELETE', `/api/hp/members/manage?siteId=${site.id}&memberId=${m.id}`), '会員を削除できませんでした');
+      return { message: `${m.email} を削除しました。` };
+    },
+  },
+};
+
+export const customersModule: Module = {
+  screens: {
+    'hp.crm': crmScreen, 'hp.newsletter': newsletterScreen, 'hp.newsletter.campaign': campaignScreen, 'hp.newsletter.compose': composeScreen,
+    'hp.sequences': sequencesScreen, 'hp.sequence': sequenceScreen, 'hp.members': membersScreen,
+  },
+  ops,
+};

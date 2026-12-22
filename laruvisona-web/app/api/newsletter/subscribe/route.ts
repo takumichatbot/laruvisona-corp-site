@@ -2,12 +2,11 @@ import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { logError } from '@/lib/api-error';
 import { parseNewsletterSubscription, readNewsletterBody, verifyNewsletterUnsubscribe } from '@/lib/newsletter-contract';
+import { newsletterSecret } from '@/lib/newsletter-tracking';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { clientIp } from '@/lib/rate-limit';
 
-function secret() {
-  return process.env.NEWSLETTER_UNSUBSCRIBE_SECRET || process.env.ADMIN_SECRET || '';
-}
+const secret = () => newsletterSecret();
 
 export async function POST(req: Request) {
   const oneClickToken = new URL(req.url).searchParams.get('token');

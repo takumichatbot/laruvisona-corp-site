@@ -1,28 +1,36 @@
 import { NextResponse } from 'next/server';
-import { createClient, createServiceClient } from '@/lib/supabase/server';
 import { siteCreationAccess } from '@/lib/site-creation-access';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { createSiteArgs, readPlan } from '@/lib/hp-account/plan';
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const user = ctx.user;
+  // LARU アカウント：サイトを増やすのは会社の admin だけ（上限・契約は会社ごと）
+  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(_req, ctx.scope);
+  if (refused) return refused;
+  const owner = siteOwner(ctx.scope);
 
   const { id } = await params;
 
-  const { data: original, error: originalError } = await supabase
+  const { data: original, error: originalError } = await ctx.db
     .from('sites')
     .select('*')
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .single();
 
   if (originalError && originalError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   if (!original) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const { data: profile, error: profileError } = await supabase.from('profiles')
-    .select('plan,subscription_status').eq('id', user.id).single();
-  if (profileError || !profile) return NextResponse.json({ error: 'ご契約を確認できませんでした' }, { status: 503 });
-  const access = siteCreationAccess(user.email, profile?.plan ?? null, profile?.subscription_status ?? null,
+  // 契約（今の形は人の profiles、LARU アカウントの形は会社の契約。上限もそれで決まる）
+  const contract = await readPlan(ctx, 'plan,subscription_status', { requireProfile: true });
+  if (!contract.ok) return NextResponse.json({ error: 'ご契約を確認できませんでした' }, { status: 503 });
+  const profile = contract.row;
+  const access = siteCreationAccess(user.email ?? undefined, profile?.plan ?? null, profile?.subscription_status ?? null,
     [process.env.ADMIN_EMAIL, process.env.NEXT_PUBLIC_ADMIN_EMAIL]);
   // 複製も、止めるのは数だけ。契約の有無で門前払いはしない（作成と同じ）。
 
@@ -30,11 +38,11 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const slug = `${slugBase}-copy-${Date.now().toString(36)}`;
   const copyName = `${String(original.name || 'サイト').slice(0, 114)} (コピー)`;
 
-  const result = await createServiceClient().rpc('laruhp_create_site', {
-    p_user: user.id, p_limit: access.limit, p_name: copyName, p_slug: slug,
+  const result = await ctx.service().rpc('laruhp_create_site', createSiteArgs(ctx, access.limit, {
+    p_name: copyName, p_slug: slug,
     p_industry: typeof original.industry === 'string' ? original.industry.slice(0, 80) : null, p_blocks: original.blocks_json,
     p_seo: original.seo_json, p_settings: original.settings_json,
-  });
+  }));
   if (result.error || !result.data || typeof result.data !== 'object') {
     return NextResponse.json({ error: 'サイトを複製できませんでした' }, { status: 503 });
   }

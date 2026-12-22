@@ -1,0 +1,105 @@
+// larubot.tokyo からの知らせ（会社の削除・所属の変更・利用者の削除・会社で起きたこと）の受け口（RFC 8935 の形）。
+// larubot.tokyo 側の 6 回目の返事（2026-12-15）の 2-1。決まりは lib/laru-auth/security-event.ts と SQL の laruhp_security_event。
+// 会社で起きたこと（events/activity：電話の受付・予約・担当者の呼び出し・フォーム・記事ができた。28 回目の 4 章）は、
+// 同じ知らせを 2 回出さないように控えてから 202 を返し、返したあとで、その会社をアプリで使った人の端末へ通知を出す
+// （lib/laru-auth/activity-push.ts。出せなくても送り直しは求めない。遅れた通知は出さないため）。
+// 会社から外れた・会社が消えた知らせでは、その会社の端末の控え（90 の 18）も外す。外れた人・消えた人が作ったサイトの知らせの届け先は、会社に残っている人へ付け替える（lib/hp-account/company-people.ts）。
+//
+// - 新しい DB（LARUHP_PGRST_URL・LARUHP_PGRST_JWT_SECRET）と larubot のログイン（LARUBOT_ISSUER）が有効なときだけ動く。それまでは 404
+// - 受け取れたら 202（同じ jti の 2 回目も 202）。署名・iss・aud・形が合わないときは 400（RFC 8935 の err）
+// - 記録できないとき・larubot の鍵が読めないときは 503（larubot が間をあけて送り直す）
+// - 会社の削除：サイトの行は SQL がその場で消す（独自ドメインは domain_release_queue）。写真・HP の Web の契約・会社ごとの控えは、
+//   202 を返したあとで片付ける（lib/hp-account/company-gone.ts。できなかった分は、毎日の /api/cron/laru-companies がやり直す）
+import { after, NextResponse } from 'next/server';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { larubotConfigFromEnv, larubotKeysFromEnv } from '@/lib/laru-auth/larubot-token';
+import {
+  SECURITY_EVENT_CONTENT_TYPE,
+  createSecurityEventVerifier,
+  securityEventErrorCode,
+  securityEventRpcArgs,
+} from '@/lib/laru-auth/security-event';
+import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
+import { forgetPushCompany, notifyActivity } from '@/lib/laru-auth/activity-push';
+import { leaveCompany, personDeleted } from '@/lib/hp-account/company-people';
+import { cleanUpGoneCompany, goneLine } from '@/lib/hp-account/company-gone';
+
+const MAX_BODY_BYTES = 16 * 1024;
+
+function reject(err: string, description: string) {
+  return NextResponse.json({ err, description }, { status: 400 });
+}
+
+export async function POST(req: Request) {
+  const larubot = larubotConfigFromEnv();
+  const keys = larubotKeysFromEnv();
+  const db = postgrestConfigFromEnv();
+  if (!larubot || !keys || !db) return new Response(null, { status: 404 });
+
+  const type = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (type !== SECURITY_EVENT_CONTENT_TYPE) return reject('invalid_request', 'Content-Type は application/secevent+jwt にしてください');
+  if (Number(req.headers.get('content-length') || 0) > MAX_BODY_BYTES) return reject('invalid_request', '本文が大きすぎます');
+  const token = (await req.text()).trim();
+  if (!token || Buffer.byteLength(token) > MAX_BODY_BYTES) return reject('invalid_request', '本文がありません（か、大きすぎます）');
+
+  let event;
+  try {
+    event = await createSecurityEventVerifier({ issuer: larubot.issuer, audience: larubot.audience, keys })(token);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'set_invalid';
+    if (message === 'jwks_unavailable') return new Response(null, { status: 503 });
+    return reject(securityEventErrorCode(message), message);
+  }
+
+  const service = serviceDb(db);
+  const { data, error } = await service.rpc('laruhp_security_event', securityEventRpcArgs(event));
+  if (error) {
+    console.error('[laru/events] 記録できません', event.kind, error.message);
+    return new Response(null, { status: 503 });
+  }
+  const result = data as { duplicate?: boolean; sites?: unknown[] } | null;
+  if (!result?.duplicate) console.info('[laru/events] 受け取りました', event.kind, event.kind === 'activity' ? event.type : `sites=${Array.isArray(result?.sites) ? result.sites.length : 0}`);
+
+  // 会社から外れた（役割が無い）・会社が消えた：その会社の通知を、その人（会社）の端末へ出さない。
+  // 2 回目の知らせ（同じ jti）でも外す（1 回目で外せずに 503 を返したとき、送り直しで外れるように）
+  const pushDb = service as unknown as SupabaseClient;
+  const forget = event.kind === 'membership-changed' && event.perm === null ? { cid: event.cid, sub: event.sub }
+    : event.kind === 'company-deleted' ? { cid: event.cid } : null;
+  if (forget) {
+    const r = await forgetPushCompany(pushDb, forget);
+    if ('error' in r) {
+      console.error('[laru/events] 端末の会社の控えを外せません', event.kind, r.error);
+      return new Response(null, { status: 503 });
+    }
+  }
+  const left = event.kind === 'membership-changed' && event.perm === null ? await leaveCompany(pushDb, event.cid, event.sub)
+    : event.kind === 'user-deleted' ? await personDeleted(pushDb, event.sub) : null;
+  if (left && 'error' in left) {
+    console.error('[laru/events] 外れた人のサイトの届け先を替えられません', event.kind, left.error);
+    return new Response(null, { status: 503 });
+  }
+  // 会社が消えた：写真・Web の契約・会社ごとの控えを片付ける（何度しても同じなので、送り直しでも行う）
+  if (event.kind === 'company-deleted') {
+    const { cid } = event;
+    after(async () => {
+      try {
+        const r = await cleanUpGoneCompany(pushDb, cid);
+        (r.left.length ? console.error : console.info)('[laru/events] 消えた会社の片付け', goneLine(r));
+      } catch (e) { console.error('[laru/events] 消えた会社を片付けられません', (e as Error)?.message?.slice(0, 120)); }
+    });
+  }
+  // 会社で起きたこと：返したあとで通知を出す（1 回目だけ）
+  if (event.kind === 'activity' && !result?.duplicate) {
+    after(async () => {
+      try {
+        const r = await notifyActivity(pushDb, event);
+        if ('error' in r) console.error('[laru/events] 通知の送り先を読めません', event.type, r.error);
+        else if ('stale' in r) console.info('[laru/events] 古い知らせなので通知しません', event.type);
+        else console.info('[laru/events] 通知', event.type, `sent=${r.sent} failed=${r.failed} skipped=${r.skipped}${'unavailable' in r ? ' 鍵なし' : ''}`);
+      } catch (e) {
+        console.error('[laru/events] 通知できません', event.type, (e as Error)?.message?.slice(0, 120));
+      }
+    });
+  }
+  return new Response(null, { status: 202 });
+}

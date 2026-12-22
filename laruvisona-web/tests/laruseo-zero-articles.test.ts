@@ -94,12 +94,14 @@ test('設置タグを出すのは、配信するページだけ', () => {
 
 test('配信するページの判定が、書き出し側と同じ規則になっている', () => {
   const page = read('app/hp/[slug]/page.tsx');
+  assert.match(page, /await siteLaru\(supabase, site\)/, '共通の判定（lib/hp-account/site-laru.ts）を使っていない');
+  const rule = read('lib/hp-account/site-laru.ts');
   // 片方が空なら、もう片方から補う
-  assert.match(page, /chatPublicId\(settings\)/, '補う規則を使っていない');
-  assert.match(page, /blogPublicId\(settings\)/, '補う規則を使っていない');
+  assert.match(rule, /chatPublicId\(settings\)/, '補う規則を使っていない');
+  assert.match(rule, /blogPublicId\(settings\)/, '補う規則を使っていない');
   // 入切を見る（切にしても出し続けていた）
-  assert.match(page, /settings\.larubot === false \? '' :/);
-  assert.match(page, /settings\.laruseo === false \? '' :/);
+  assert.match(rule, /settings\.larubot !== false/);
+  assert.match(rule, /settings\.laruseo !== false/);
   // 生の値を直に見る古い形が残っていないこと
   assert.doesNotMatch(page, /\{laruseoPublicId && \(/, '古い判定が残っている');
 });

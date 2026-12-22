@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { verifyDomain } from '@/lib/domain-service';
 import { statusLabel, dnsInstructions, DNS_SUPPORT_NOTES } from '@/lib/domain';
-import { buildDeps, requireUser, expectedTargets } from '../route';
+import { buildDeps, domainContext, expectedTargets } from '../route';
 import { readContactBody } from '@/lib/contact-contract';
 import { afterDomainChange } from '@/lib/publication-target-sync';
 
@@ -11,14 +11,15 @@ import { afterDomainChange } from '@/lib/publication-target-sync';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = await domainContext(req, true);
+  if (auth.response) return auth.response;
+  const user = auth.ctx.user;
 
   const { id } = await params;
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 10_000); } catch { return NextResponse.json({ error: '入力を確認してください' }, { status: 400 }); }
   if (Object.keys(body).some(key => key !== 'host')) return NextResponse.json({ error: '入力を確認してください' }, { status: 400 });
-  const deps = await buildDeps();
+  const deps = await buildDeps(auth.ctx);
 
   let res;
   try {
@@ -32,7 +33,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
   // 主な公開URLに切り替わったら、新しい base で記事ページが 200 になってから LARU SEO の公開先を更新する
-  if (res.switched) await afterDomainChange(user.id, id, 'domain_primary_set');
+  if (res.switched) await afterDomainChange(auth.ctx, id, 'domain_primary_set');
 
   let row;
   try { row = await deps.store.getDomain(id, res.host); }

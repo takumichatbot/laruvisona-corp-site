@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, ClipboardCopy, CreditCard, ExternalLink, Link2Off, ShoppingBag } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { webAccountsMode } from '@/lib/hp-account/web-client';
 import AppShell from '@/components/laruhp/AppShell';
 
 interface PaymentLink {
@@ -49,6 +50,8 @@ export default function LegacyPaymentsPage() {
   const loadLinks = useCallback(async (siteId: string) => {
     if (!siteId) { setLinks([]); return; }
     setMessage('');
+    // LARU アカウントの形では、以前の決済リンクの口（Supabase のログインだけ）は使えない。以前のリンクも無いので、呼ばずに「ありません」と出す
+    if (webAccountsMode() === 'larubot') { setLinks([]); return; }
     const response = await fetch(`/api/stripe/payment-link?siteId=${encodeURIComponent(siteId)}`, { cache: 'no-store' });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) { setLinks([]); setMessage(body.error || '旧決済リンクを読み込めませんでした'); return; }

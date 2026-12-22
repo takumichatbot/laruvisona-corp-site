@@ -3,8 +3,14 @@ import { createClient } from '@/lib/supabase/server';
 import { stripe } from '@/lib/stripe';
 import { billingAppOrigin } from '@/lib/billing-url';
 import { billingPortalMode } from '@/lib/billing-portal-mode';
+import { accountModeOrInvalid } from '@/lib/hp-account/mode';
+import { laruPortal } from '@/lib/hp-account/stripe-company';
 
-export async function POST() {
+export async function POST(req: Request) {
+  // LARU アカウントの形：契約は会社ごと（lib/hp-account/stripe-company.ts）。人の profiles には書かない
+  const accountModeNow = accountModeOrInvalid();
+  if (accountModeNow === 'invalid') return NextResponse.json({ error: 'account_config_invalid' }, { status: 503 });
+  if (accountModeNow === 'larubot') return laruPortal(req);
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

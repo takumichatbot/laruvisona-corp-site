@@ -1,4 +1,4 @@
-import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { createServiceClient } from '@/lib/supabase/server';
 import { jsonForScript } from '@/lib/safe-markup';
 import { notFound } from 'next/navigation';
 import { headers } from 'next/headers';
@@ -8,11 +8,7 @@ import ShopClient from './ShopClient';
 import { loadPublishedPresentation } from '@/lib/published-presentation';
 
 function getServiceClient() {
-  return createServiceClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } },
-  );
+  return createServiceClient();
 }
 
 interface Props {

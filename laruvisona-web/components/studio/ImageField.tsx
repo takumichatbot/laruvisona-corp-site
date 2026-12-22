@@ -3,7 +3,8 @@
 /* eslint-disable @next/next/no-img-element */
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Upload, ImagePlus, Check, LoaderCircle, Sparkles } from "lucide-react";
-export const ImageUploadContext = createContext({
+import { PhotoPicker } from "./PhotoPicker";
+export const ImageUploadContext = createContext<{ pending: boolean; report: (active: boolean) => void; industry?: string }>({
   pending: false,
   report: (_active: boolean) => {
     void _active;
@@ -31,7 +32,7 @@ export function ImageField({
     [done, setDone] = useState(false);
   /* AIで写真を作る。案内ページで「AIによる文章と画像の生成」と書いているのに、
      画像生成は旧エディタにしか無く、制作スタジオからは届かなかった。
-     作った画像はアップロードし直してURLで持つ（サイトのデータにbase64を入れない）。 */
+     作った写真は、サーバーが写真の置き場所に置いて、URL で返す（サイトのデータに base64 を入れない）。 */
   const [wish, setWish] = useState("");
   const [making, setMaking] = useState(false);
   useEffect(() => () => request.current?.abort(), []);
@@ -105,16 +106,12 @@ export function ImageField({
         throw Error(
           res.status === 401
             ? "写真を作るにはログインしてください。"
-            : res.status === 429
-              ? "今日の生成回数の上限に達しました。時間をおいてお試しください。"
-              : result.error || "写真を作れませんでした。",
+            : result.error || "写真を作れませんでした。",
         );
       const url = String(result.url || "");
-      if (!url.startsWith("data:image/")) throw Error("写真を受け取れませんでした。");
-      const blob = await (await fetch(url)).blob();
-      await upload(
-        new File([blob], `ai-${Date.now()}.png`, { type: blob.type || "image/png" }),
-      );
+      if (!/^https?:\/\//.test(url)) throw Error("写真を受け取れませんでした。");
+      onChangeRef.current(url);
+      setDone(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "写真を作れませんでした。");
     } finally {
@@ -196,9 +193,11 @@ export function ImageField({
           {making ? "作っています…" : "この内容で作る"}
         </button>
         <p className="se-image-note">
-          作った写真は、そのまま差し替わります。人物や店名は写せないので、実物の写真が用意できたら差し替えてください。
+          作った写真は、そのまま差し替わります。1 枚に 10〜30 秒かかります。料理・商品・人・仕上がりは、実物の写真を使ってください。
         </p>
       </details>
+      <PhotoPicker mode="stock" industry={uploadState.industry} disabled={busy || making || uploadState.pending} onPick={(url) => { setError(""); onChangeRef.current(url); setDone(true); }} />
+      <PhotoPicker mode="site" disabled={busy || making || uploadState.pending} onPick={(url) => { setError(""); onChangeRef.current(url); setDone(true); }} />
       <details>
         <summary>画像のURLを使う</summary>
         <label className="se-image-url">

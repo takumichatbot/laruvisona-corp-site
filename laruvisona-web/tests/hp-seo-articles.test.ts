@@ -176,7 +176,8 @@ test('公開ページの記事の置き場に、記事一覧への通常のリ�
   assert.ok(!withSeoArticleSlot('<footer></footer>', 'javascript:alert(1)').includes('javascript:'));
   const page = readFileSync(new URL('../app/hp/[slug]/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /embed\/blog\.js/, '既存の blog.js は残す');
-  assert.match(page, /withSeoArticleSlot\(eagerHtml, listUrl\(base\)\)/);
+  // 記事のページ（/articles）が出るときだけリンクを置く（LARU HP の契約に LARU SEO が含まれるとき。lib/hp-account/site-laru.ts）
+  assert.match(page, /withSeoArticleSlot\(eagerHtml, hasArticlePages \? listUrl\(base\) : ''\)/);
 });
 
 test('HP 側に記事の生成・下書き・枠・プランの判定を持たない。秘密の鍵を使わない', () => {

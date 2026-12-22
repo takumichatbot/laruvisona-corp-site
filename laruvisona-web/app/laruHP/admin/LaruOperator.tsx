@@ -1,0 +1,180 @@
+'use client';
+/*
+  運営ダッシュボード：LARU アカウントの形（会社ごと）。2026-12-17
+  中身は /api/admin/stats・/api/admin/users（lib/hp-account/operator.ts）。変えられるのは運営のメモだけ。
+  契約の変更・解約は Stripe の画面（Web の契約）か各ストア（アプリの契約）、会社の削除は larubot で行う。
+*/
+import { useState } from 'react';
+import Link from 'next/link';
+import AppShell from '@/components/laruhp/AppShell';
+import { MONTHLY } from '@/lib/laruhp-facts';
+
+export interface LaruCompany {
+  cid: string; plan: string | null; status: string; billing: 'stripe' | 'app_store' | 'google_play' | 'manual' | null;
+  stripeCustomer: string | null; hasStripeSubscription: boolean; contractStartsAt: string | null; contractEndsAt: string | null;
+  suspended: boolean; deleted: boolean; sites: { total: number; published: number; names: string[] }; lastActivity: string | null;
+  members: Array<{ email: string; lastLoginAt: string | null }>; notes: string; churnRisk: number;
+}
+export interface LaruStats {
+  companies: number; paid: number; pastDue: number; suspended: number; deleted: number; sites: number; published: number;
+  byBilling: Record<'stripe' | 'app_store' | 'google_play' | 'manual', number>; planBreakdown: Record<string, number>; churnRisk: number;
+  mrr: number; stripe?: { ok: boolean; reason?: string; unverified?: { id: string; plan: string | null; reason: string }[] };
+}
+
+const STATUS_LABEL: Record<string, string> = { active: '有効', trialing: '試用中', past_due: '支払いの遅れ', canceled: '解約済み', inactive: '契約なし' };
+const STATUS_CLASS: Record<string, string> = {
+  active: 'bg-emerald-50 text-emerald-700 border-emerald-200', trialing: 'bg-sky-50 text-sky-700 border-sky-200',
+  past_due: 'bg-red-50 text-red-700 border-red-200', canceled: 'bg-gray-100 text-gray-500 border-gray-200', inactive: 'bg-gray-50 text-gray-500 border-gray-200',
+};
+const BILLING_LABEL: Record<string, string> = { stripe: 'Web（Stripe）', app_store: 'App Store', google_play: 'Google Play', manual: '手動' };
+const PLAN_LABEL: Record<string, string> = { hp: 'HP', lite: 'Lite', 'hp-bot': 'HP+Bot', 'hp-bot-seo': 'HP+Bot+SEO', agency: 'エージェンシー', free: '無料' };
+const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric' }) : '—');
+
+export default function LaruOperator({ stats, companies: initial }: { stats: LaruStats; companies: LaruCompany[] }) {
+  const [companies, setCompanies] = useState(initial);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | 'paid' | 'past_due' | 'risk' | 'free'>('all');
+  const [notesFor, setNotesFor] = useState<string | null>(null);
+  const [notesText, setNotesText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const paid = (c: LaruCompany) => (c.status === 'active' || c.status === 'trialing') && !!c.plan && c.plan !== 'free';
+  const q = search.trim().toLowerCase();
+  const shown = companies.filter((c) => {
+    if (filter === 'paid' && !paid(c)) return false;
+    if (filter === 'free' && paid(c)) return false;
+    if (filter === 'past_due' && c.status !== 'past_due') return false;
+    if (filter === 'risk' && c.churnRisk < 40) return false;
+    return !q || c.cid.toLowerCase().includes(q) || c.members.some((m) => m.email.toLowerCase().includes(q)) || c.sites.names.some((n) => n.toLowerCase().includes(q));
+  });
+
+  const saveNotes = async (cid: string) => {
+    setSaving(true); setError('');
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(cid)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ admin_notes: notesText }) });
+      if (!res.ok) { const d = await res.json().catch(() => ({})) as { error?: string }; setError(d.error || `保存できませんでした（${res.status}）`); return; }
+      setCompanies((prev) => prev.map((c) => (c.cid === cid ? { ...c, notes: notesText } : c)));
+      setNotesFor(null);
+    } catch { setError('保存できませんでした。通信を確かめて、もう一度お試しください'); }
+    finally { setSaving(false); }
+  };
+
+  const tiles = [
+    { label: '会社', value: stats.companies.toLocaleString(), tone: 'text-gray-900' },
+    { label: '有料の契約', value: stats.paid.toLocaleString(), tone: 'text-emerald-600' },
+    { label: '支払いの遅れ', value: stats.pastDue.toLocaleString(), tone: 'text-red-600' },
+    { label: 'サイト', value: stats.sites.toLocaleString(), tone: 'text-sky-600' },
+    { label: '公開中', value: stats.published.toLocaleString(), tone: 'text-cyan-600' },
+    { label: '月の売上（Web・Stripe で確認）', value: stats.stripe && !stats.stripe.ok ? '確認できません' : `¥${stats.mrr.toLocaleString()}`, tone: 'text-emerald-600' },
+  ];
+
+  return (
+    <AppShell title="運営ダッシュボード" lead="会社ごとの契約と稼働（LARU アカウント）。自社用の画面です。"
+      actions={<span className="text-xs bg-red-50 text-red-600 border border-red-200 px-2.5 py-1 rounded-full font-bold">ADMIN</span>}>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10" data-testid="laru-operator">
+        {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
+        {stats.stripe && !stats.stripe.ok && (
+          <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            Stripe に問い合わせできませんでした（{stats.stripe.reason}）。<strong>Web の売上は確認できていません。</strong>
+          </div>
+        )}
+        {stats.stripe?.ok && (stats.stripe.unverified?.length ?? 0) > 0 && (
+          <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            DB では Web の契約中なのに、<strong>Stripe に課金中の契約が無い会社が {stats.stripe.unverified!.length} 社</strong>あります（{stats.stripe.unverified!.map((u) => u.id).slice(0, 5).join('・')}）。この分は売上に入れていません。
+          </div>
+        )}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
+          {tiles.map((t) => (
+            <div key={t.label} className="bg-white border border-gray-200 rounded-2xl p-4 text-center">
+              <div className={`text-xl sm:text-2xl font-black ${t.tone}`}>{t.value}</div>
+              <div className="text-gray-500 text-[11px] mt-1">{t.label}</div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
+          {(['stripe', 'app_store', 'google_play', 'manual'] as const).map((b) => (
+            <div key={b} className="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between">
+              <span className="text-gray-500 text-xs">{BILLING_LABEL[b]}</span>
+              <span className="text-lg font-bold text-gray-900">{stats.byBilling[b] ?? 0}社</span>
+            </div>
+          ))}
+        </div>
+        <p className="text-[11px] text-gray-500 mb-4">アプリの契約（App Store・Google Play）の金額は、各ストアの画面で確かめます。</p>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-8">
+          {(['hp', 'lite', 'hp-bot', 'hp-bot-seo', 'agency'] as const).map((p) => (
+            <div key={p} className="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between">
+              <span className="text-gray-500 text-xs">{PLAN_LABEL[p]}{p === 'hp' ? `（¥${MONTHLY.hp.toLocaleString('ja-JP')}）` : ''}</span>
+              <span className="text-lg font-bold text-gray-900">{stats.planBreakdown[p] ?? 0}社</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3 mb-4">
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="会社の ID・メール・サイト名でさがす"
+            className="flex-1 min-w-0 bg-white border border-gray-300 rounded-xl px-4 py-2.5 text-sm text-gray-900" aria-label="会社をさがす" />
+          <div className="flex gap-1 bg-gray-50 border border-gray-200 rounded-xl p-1 overflow-x-auto">
+            {([['all', 'すべて'], ['paid', '有料'], ['free', '無料・契約なし'], ['past_due', '支払いの遅れ'], ['risk', `解約のおそれ（${stats.churnRisk}）`]] as const).map(([k, label]) => (
+              <button key={k} onClick={() => setFilter(k)} className={`text-xs px-3 py-1.5 rounded-lg whitespace-nowrap ${filter === k ? 'bg-white text-gray-900 shadow-sm font-bold' : 'text-gray-500'}`}>{label}</button>
+            ))}
+          </div>
+        </div>
+        <p className="text-xs text-gray-400 mb-3">{shown.length} 社</p>
+
+        <div className="space-y-3">
+          {shown.map((c) => (
+            <div key={c.cid} data-testid="operator-company" className={`bg-white border border-gray-200 rounded-2xl p-4 ${c.deleted ? 'opacity-50' : ''}`}>
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div className="min-w-0">
+                  <div className="font-mono text-xs text-gray-500 break-all">{c.cid}</div>
+                  <div className="text-sm font-bold text-gray-900 mt-0.5 break-words">{c.sites.names.join('・') || 'サイトなし'}</div>
+                  <div className="text-xs text-gray-500 mt-1 break-all">{c.members.length ? c.members.map((m) => m.email).slice(0, 3).join('・') : 'HP を使った人はまだいません'}</div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${STATUS_CLASS[c.status] ?? STATUS_CLASS.inactive}`}>{STATUS_LABEL[c.status] ?? c.status}</span>
+                  {c.plan && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border border-gray-200 text-gray-700">{PLAN_LABEL[c.plan] ?? c.plan}</span>}
+                  {c.billing && <span className="text-[11px] px-2 py-0.5 rounded-full border border-gray-200 text-gray-500">{BILLING_LABEL[c.billing]}</span>}
+                  {c.suspended && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-600">停止中</span>}
+                  {c.deleted && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border border-gray-300 text-gray-500">削除済み</span>}
+                  {c.churnRisk >= 40 && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-700">解約のおそれ</span>}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 text-xs text-gray-600">
+                <div>サイト {c.sites.total}（公開 {c.sites.published}）</div>
+                <div>最後の動き {day(c.lastActivity)}</div>
+                <div>契約の開始 {day(c.contractStartsAt)}</div>
+                <div>最低期間の終わり {day(c.contractEndsAt)}</div>
+              </div>
+              <div className="flex items-center gap-3 mt-3 flex-wrap">
+                {c.stripeCustomer && (
+                  <a href={`https://dashboard.stripe.com/customers/${encodeURIComponent(c.stripeCustomer)}`} target="_blank" rel="noopener noreferrer"
+                    className="text-xs text-sky-700 underline underline-offset-2">Stripe の顧客を開く</a>
+                )}
+                {notesFor === c.cid ? (
+                  <div className="w-full">
+                    <textarea value={notesText} onChange={(e) => setNotesText(e.target.value)} rows={3} maxLength={2000}
+                      className="w-full bg-gray-50 border border-gray-300 rounded-xl px-3 py-2 text-sm text-gray-900" aria-label="運営のメモ" />
+                    <div className="flex gap-2 mt-2">
+                      <button onClick={() => saveNotes(c.cid)} disabled={saving} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-sky-600 text-white disabled:opacity-50">{saving ? '保存中…' : 'メモを保存'}</button>
+                      <button onClick={() => setNotesFor(null)} className="text-xs px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600">やめる</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button onClick={() => { setNotesFor(c.cid); setNotesText(c.notes); }} className="text-xs text-gray-600 border border-gray-200 rounded-lg px-3 py-1.5">
+                    {c.notes ? `メモ：${c.notes.slice(0, 40)}${c.notes.length > 40 ? '…' : ''}` : 'メモを書く'}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          {!shown.length && <p className="text-center text-sm text-gray-500 py-10">条件に合う会社はありません。</p>}
+        </div>
+        <p className="text-[11px] text-gray-400 mt-6 leading-relaxed">
+          契約の変更・解約は、Web の契約は Stripe の画面、アプリの契約は App Store・Google Play で行います。会社とメンバーは larubot.tokyo の画面で管理します。
+        </p>
+        {/* 今の形（Supabase）のお客さまのサイトを、LARU アカウントの会社へ引き継ぐ（運営の LARU アカウントでログインしているときだけ使える） */}
+        <Link href="/laruHP/legacy" className="inline-block mt-3 text-xs font-bold text-sky-700 underline underline-offset-2">今までのお客さまのサイトを、LARU アカウントの会社へ引き継ぐ →</Link>
+      </main>
+    </AppShell>
+  );
+}

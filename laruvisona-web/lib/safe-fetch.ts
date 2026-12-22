@@ -244,9 +244,9 @@ export async function safeFetch(
   throw new BlockedUrlError('too_many_redirects', 'リダイレクトが多すぎます');
 }
 
-/** レスポンス本文を上限バイト数まで読む。超えたぶんは捨てる。 */
-export async function readCapped(res: Response, maxBytes = 1_000_000): Promise<string> {
-  if (!res.body) return '';
+/** レスポンス本文を上限バイト数まで読む（文字にしない）。超えたぶんは捨てる。 */
+export async function readCappedBytes(res: Response, maxBytes = 1_000_000): Promise<Buffer> {
+  if (!res.body) return Buffer.alloc(0);
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -265,5 +265,10 @@ export async function readCapped(res: Response, maxBytes = 1_000_000): Promise<s
   } finally {
     try { await reader.cancel(); } catch { /* noop */ }
   }
-  return Buffer.concat(chunks.map(c => Buffer.from(c))).toString('utf8');
+  return Buffer.concat(chunks.map(c => Buffer.from(c)));
+}
+
+/** レスポンス本文を上限バイト数まで読んで、UTF-8 の文字にする。 */
+export async function readCapped(res: Response, maxBytes = 1_000_000): Promise<string> {
+  return (await readCappedBytes(res, maxBytes)).toString('utf8');
 }

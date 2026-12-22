@@ -71,7 +71,7 @@ export default function TranslatePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ siteId: selectedSite.id, targetLocale: locale }),
       });
-      const d = await res.json() as { textCount?: number; sample?: Array<{ src: string; dst: string }>; error?: string };
+      const d = await res.json() as { textCount?: number; rest?: number; sample?: Array<{ src: string; dst: string }>; error?: string };
       if (res.ok && d.sample) {
         setResults(prev => ({
           ...prev,
@@ -91,14 +91,16 @@ export default function TranslatePage() {
                   map: {},
                   translatedAt: new Date().toISOString(),
                   textCount: d.textCount,
+                  rest: d.rest ?? 0,
                 },
               },
             },
           };
         });
         setMsgType('success');
-        setMsg(`${LOCALES.find(l => l.code === locale)?.label}への翻訳が完了しました（${d.textCount}件）`);
-        setTimeout(() => setMsg(''), 4000);
+        const label = LOCALES.find(l => l.code === locale)?.label;
+        setMsg(d.rest ? `${label}へ${d.textCount}件を翻訳しました。残りの${d.rest}件は、もう一度押すと続けて翻訳します。` : `${label}への翻訳が完了しました（${d.textCount}件）`);
+        setTimeout(() => setMsg(''), d.rest ? 9000 : 4000);
       } else {
         setMsgType('error');
         setMsg(d.error || '翻訳に失敗しました');

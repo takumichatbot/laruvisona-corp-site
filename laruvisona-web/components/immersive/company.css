@@ -1955,3 +1955,158 @@
     justify-self: start;
   }
 }
+
+/* ── LARU CALL の受付の AI と話してみる段（2026-12-03・components/company/DemoTalk.tsx）──
+   公開のデモがオフのあいだは hidden のまま（窓の側が外したときだけ出る）。
+   製品の段（紙の色）と導入先の段（少し濃い紙）のあいだに置くので、紙の色でつなぐ。 */
+.lv-demo {
+  background: #f6f9f9;
+  color: var(--lv-ink);
+  padding: 88px 7% 96px;
+}
+.lv-demo[hidden] {
+  display: none;
+}
+.lv-demo-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 520px);
+  gap: clamp(32px, 6vw, 96px);
+  align-items: center;
+}
+.lv-demo-copy h2 {
+  font-size: clamp(30px, 3.2vw, 50px);
+  font-weight: 550;
+  letter-spacing: -0.055em;
+  line-height: 1.47;
+  margin-bottom: 26px;
+}
+.lv-demo-copy h2 > span {
+  color: #607985;
+}
+.lv-demo-copy p {
+  font-size: 14px;
+  line-height: 2.1;
+  letter-spacing: 0.02em;
+  color: #3f5560;
+  max-width: 34em;
+}
+.lv-demo-copy ul {
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.lv-demo-copy li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.9;
+  color: #536a76;
+}
+.lv-demo-copy li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.85em;
+  width: 9px;
+  border-top: 1px solid #6985926b;
+}
+.lv-demo-copy .lv-text-link {
+  margin-top: 30px;
+  min-width: 210px;
+}
+.lv-demo-window {
+  justify-self: end;
+  width: 100%;
+  max-width: 520px;
+}
+/* 窓の中身（.ldt）は larubot.tokyo のスクリプトが描く。色と角だけ、このサイトの組み方に合わせる
+   （角は立てる・ボタンは墨の色）。向こうの指定（.ldt .ldt-◯◯）より強い形（.lv-demo-window .ldt .ldt-◯◯）で上書きする。
+   このサイトは .lv-experience p の余白を 0 にしているので、窓の中の行間もここで決める。 */
+.lv-demo-window .ldt {
+  --ldt-bg: #fdfefe;
+  --ldt-ink: #101c26;
+  --ldt-sub: #536a76;
+  --ldt-line: #b9c7cc;
+  --ldt-brand: #132d3b;
+  --ldt-brand-ink: #eaf6f9;
+  --ldt-soft: #e9f0f1;
+  --ldt-pulse: rgba(19, 45, 59, 0.3);
+  max-width: none;
+  border-radius: 3px;
+  padding: 28px 26px;
+  box-shadow: 0 18px 50px #0f25331a;
+}
+.lv-demo-window .ldt .ldt-head {
+  margin: 0 0 18px;
+}
+.lv-demo-window .ldt .ldt-title {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.lv-demo-window .ldt .ldt-lead {
+  margin: 5px 0 0;
+}
+.lv-demo-window .ldt .ldt-btn {
+  border-radius: 2px;
+  min-height: 56px;
+  letter-spacing: 0.04em;
+  font-size: 14px;
+}
+.lv-demo-window .ldt .ldt-note {
+  margin: 13px 0 0;
+  line-height: 1.8;
+}
+.lv-demo-window .ldt .ldt-state {
+  margin: 15px 0 0;
+}
+.lv-demo-window .ldt .ldt-log li {
+  border-radius: 3px;
+}
+.lv-demo-window .ldt .ldt-cta {
+  color: #132d3b;
+}
+/* 製品のタブ（LARU CALL）から、この段へ下りる道。段が出ているあいだだけ見せる。
+   :has() が使えないブラウザでは出ない（道が無いだけで、段そのものは見える）。 */
+.lv-demo-jump {
+  display: none;
+}
+.lv-experience:has(.lv-demo:not([hidden])) .lv-product-copy .lv-demo-jump {
+  display: inline-flex;
+  margin-top: 6px;
+  min-width: 210px;
+  color: #2c5565;
+}
+.lv-demo-jump span {
+  font-size: 18px;
+  font-weight: 300;
+}
+@media (min-width: 1500px) {
+  .lv-demo {
+    padding-left: max(7%, calc((100vw - 1400px) / 2));
+    padding-right: max(7%, calc((100vw - 1400px) / 2));
+  }
+}
+@media (max-width: 900px) {
+  .lv-demo {
+    padding: 60px 25px 66px;
+  }
+  .lv-demo-body {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .lv-demo-window {
+    justify-self: stretch;
+    max-width: none;
+  }
+  .lv-demo-window .ldt {
+    padding: 22px 18px;
+  }
+}
+@media (max-width: 480px) {
+  .lv-demo {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+}

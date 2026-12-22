@@ -56,11 +56,15 @@ test('P0-09 認可開始時に state をユーザーIDにしない', () => {
   assert.ok(/sameSite:\s*'lax'/.test(initiate), 'Google からの戻りで Cookie が届かない設定になっている');
 });
 
-test('P0-09 コールバックは state を照合し、書き込み先はセッションから取る', () => {
+test('P0-09 コールバックは state を照合し、書き込み先はセッション（アプリから始めたときは、署名を確かめた札）から取る', () => {
   assert.ok(/oauthStateMatches\(/.test(callback), 'state を照合していない');
-  assert.ok(/auth\.getUser\(\)/.test(callback), 'ログインセッションを確認していない');
-  assert.ok(/\.eq\(\s*'id'\s*,\s*user\.id\s*\)/.test(callback), '書き込み先がセッションのユーザーになっていない');
+  // 2026-12-15 つなぎ替え：ログインの確かめは hpContext（今の形は Supabase の getUser、LARU アカウントの形は larubot のログイン）
+  assert.ok(/const c = await hpContext\(\);\n\s*if \(!c\.ok\) return fail\('not_signed_in'\);\n\s*writer = \{ userId: c\.ctx\.user\.id,/.test(callback), 'ログインセッションを確認していない');
+  // 2026-12-17 アプリから：HP のサーバーが署名した札（lib/hp-account/browser-ticket.ts。人・用途・期限）だけを信用する
+  assert.ok(/const t = readTicket\(ticket, 'gsc'\);\n\s*if \(!t\) return fail\('ticket'\);\n\s*writer = \{ userId: t\.userId,/.test(callback), 'アプリの札の署名を確かめていない');
+  assert.ok(/\.eq\(\s*'id'\s*,\s*writer\.userId\s*\)/.test(callback), '書き込み先がセッションか札の人になっていない');
   assert.ok(!/\.eq\(\s*'id'\s*,\s*state\s*\)/.test(callback), 'state を書き込み先に使っている');
+  assert.ok(!/searchParams\.get\('ticket'\)/.test(callback), 'コールバックで URL の札を読んでいる（札は Cookie で持ち回る）');
 });
 
 test('P0-09 state Cookie は短命で、成否にかかわらず破棄される', () => {

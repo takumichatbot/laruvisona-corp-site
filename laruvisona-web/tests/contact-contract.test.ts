@@ -22,6 +22,7 @@ test('問い合わせ契約は値を整形し、余分な型を通さない', ()
   assert.deepEqual(parseContactSubmission(valid), {
     ...valid,
     email: 'user@example.com',
+    abVariant: null,   // A/B テストで見せた案（送られなければ null。2026-12-17）
   });
   assert.throws(() => parseContactSubmission({ ...valid, type: 'admin' }));
   assert.throws(() => parseContactSubmission({ ...valid, extraFields: { x: { nested: true } } }));
@@ -74,6 +75,12 @@ test('問い合わせ管理の更新は許可した値と上限だけを受け�
   assert.throws(() => parseContactUpdate({ id, crm_status: 'deleted' }));
   assert.throws(() => parseContactUpdate({ id, crm_tags: Array(21).fill('x') }));
   assert.throws(() => parseContactUpdate({ id }));
+  // CRM の画面の項目（extra_fields）：決めた項目だけ・空は消す・上限
+  assert.deepEqual(parseContactUpdate({ id, extra_patch: { crm_note: ' メモ ', followup_at: '' } }), { id, updates: {}, extraPatch: { crm_note: 'メモ', followup_at: null } });
+  assert.throws(() => parseContactUpdate({ id, extra_patch: { secret: 'x' } }));
+  assert.throws(() => parseContactUpdate({ id, extra_patch: { crm_status: 'x'.repeat(41) } }));
+  assert.throws(() => parseContactUpdate({ id, extra_patch: [] }));
+  assert.throws(() => parseContactUpdate({ id, extra_patch: {} }));
 });
 
 test('一括更新も問い合わせIDを本文へ入れ、失敗分を成功表示しない', () => {

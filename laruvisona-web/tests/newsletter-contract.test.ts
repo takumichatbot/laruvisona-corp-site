@@ -105,7 +105,9 @@ test('ニュースレター表と権限をSQLから再現できる', () => {
 
 test('配信停止は端末だけでなくサイト設定へ保存し、送信APIでも強制する', () => {
   const settings = fs.readFileSync(new URL('../app/api/newsletter/settings/route.ts', import.meta.url), 'utf8');
-  assert.match(settings, /eq\('user_id', user\.id\)/);
+  // 本人（会社）の絞り込みは siteOwner（今の形は user_id、LARU アカウントの形は company_public_id。2026-12-15 つなぎ替え）
+  assert.match(settings, /\.eq\(owner\.column, owner\.value\)/);
+  assert.match(settings, /\.\.\.ownerArg\(auth\.ctx\.scope\)/);
   assert.match(settings, /rpc\('laruhp_newsletter_set_paused'/);
   const send = fs.readFileSync(new URL('../app/api/newsletter/send/route.ts', import.meta.url), 'utf8');
   assert.match(send, /newsletter_paused === true/);
@@ -122,7 +124,11 @@ test('Resend通知は署名本文を検証し、同じイベントを重複計�
   assert.match(route, /svix-id/);
   assert.match(route, /svix-timestamp/);
   assert.match(route, /svix-signature/);
-  assert.match(route, /onConflict: 'resend_email_id,event_type'/);
-  assert.match(route, /updated\?\.length !== 1/);
+  // 控える・数え直すのは、自分のサーバーの計測と同じ所（lib/newsletter-tracking.ts）。控えられなければ 500（Resend が送り直す）
+  assert.match(route, /recordNewsletterEvent\(service, /);
+  assert.match(route, /if \(failed\) return NextResponse\.json\(\{ error: [^\n]+status: 500/);
+  const lib = fs.readFileSync(new URL('../lib/newsletter-tracking.ts', import.meta.url), 'utf8');
+  assert.match(lib, /onConflict: 'resend_email_id,event_type', ignoreDuplicates: true/);
+  assert.match(lib, /done\.data\?\.length !== 1/);
   assert.doesNotMatch(route, /Simple presence check|if \(!signature\)/);
 });

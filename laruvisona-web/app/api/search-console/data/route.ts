@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient,createServiceClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
 import { googleAccessToken,searchConsoleSites } from '@/lib/search-console';
 
 type GscRow={keys:string[];clicks:number;impressions:number;ctr:number;position:number};
@@ -8,8 +8,8 @@ async function jsonRows(response:Response){
   if(!body||body.rows!==undefined&&!Array.isArray(body.rows))throw new Error('google_malformed');return (body.rows||[]) as GscRow[];
 }
 export async function GET(){
-  const auth=await createClient();const {data:{user}}=await auth.auth.getUser();if(!user)return NextResponse.json({error:'Unauthorized'},{status:401});
-  const service=createServiceClient();const profile=await service.from('profiles').select('google_refresh_token,search_console_site_url').eq('id',user.id).single();
+  const c=await hpContext();if(!c.ok)return c.response;const user=c.ctx.user;
+  const service=c.ctx.service();const profile=await service.from('profiles').select('google_refresh_token,search_console_site_url').eq('id',user.id).single();
   if(profile.error)return NextResponse.json({error:'Could not load connection'},{status:503});if(!profile.data?.google_refresh_token)return NextResponse.json({connected:false});
   const access=await googleAccessToken(profile.data.google_refresh_token);
   if(!access.ok){

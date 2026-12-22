@@ -3,8 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type PublicRateResult = 'allowed' | 'limited' | 'unavailable';
 
+// db は rpc が呼べるもの（今の形は Supabase、LARU アカウントの形は新しい DB の PostgREST。どちらも同じ書き方）
 export async function claimPublicRate(
-  db: SupabaseClient,
+  db: Pick<SupabaseClient, 'rpc'> | { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> },
   scope: string,
   identity: string,
   limit: number,

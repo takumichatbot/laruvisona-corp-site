@@ -46,8 +46,9 @@ test('日本語の屋号でも壊れないファイル名を作る', () => {
 
 test('書き出しの入口が存在し、本人のサイトだけを返す', () => {
   const route = code('app/api/sites/[id]/export-html/route.ts');
-  assert.match(route, /auth\.getUser\(\)/);
-  assert.match(route, /\.eq\('user_id', user\.id\)/, '他人のサイトを書き出せてはいけない');
+  // ログインと本人（会社）の絞り込みは lib/hp-account（2026-12-15 つなぎ替え）
+  assert.match(route, /await hpContext\(\)/);
+  assert.match(route, /\.eq\(owner\.column, owner\.value\)/, '他人のサイトを書き出せてはいけない');
   assert.match(route, /Content-Disposition/);
   assert.match(route, /portableSettings/);
   // 契約状態で止めない。解約後も自分の文章を取り出せること。

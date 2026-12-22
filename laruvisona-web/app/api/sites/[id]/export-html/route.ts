@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { hpContext } from '@/lib/hp-account/context';
+import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { exportToHTML } from '@/lib/html-export';
 import { exportFileName, pagesFromBlocksJson, portableSettings } from '@/lib/site-export';
 import type { Block, Page, SEOSettings, SiteSettings } from '@/types/laruHP';
@@ -9,9 +10,13 @@ import type { Block, Page, SEOSettings, SiteSettings } from '@/types/laruHP';
 // 契約状態では止めない。書いた文章と写真はお客さまのものなので、
 // 解約したあと・支払いが止まったあとでも取り出せる必要がある。
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const { ctx } = c;
+  const refused = companyRefusal(ctx.scope);
+  if (refused) return refused;
+  const supabase = ctx.db;
+  const owner = siteOwner(ctx.scope);
 
   const { id } = await params;
 
@@ -19,7 +24,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     .from('sites')
     .select('id, name, blocks_json, seo_json, settings_json')
     .eq('id', id)
-    .eq('user_id', user.id)
+    .eq(owner.column, owner.value)
     .single();
 
   if (error && error.code !== 'PGRST116') {
