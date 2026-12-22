@@ -12,6 +12,7 @@
 // - 署名の方式は ES256 だけ（none や HS256 への差し替えを受け付けない）
 // - kid が JWKS にある鍵で、署名が合う
 // - JWKS は Cache-Control（max-age）に従って持つ。知らない kid が来たら 1 回だけ取り直す（取り直しは 1 分に 1 回まで）
+// - 期限が来て取り直せないとき（larubot の入れ替え中など）は、前に取れた鍵で確かめ続ける（最後に取れてから 1 日まで。取り直しは 1 分ごと）
 // - sub と lb_uid の食い違いは止める
 import type crypto from 'node:crypto';
 import { decodeJwt, isUuid, uuidv5, verifyES256, type JwtParts } from './jwt';
@@ -56,6 +57,9 @@ export const SKEW_SECONDS = 60;
 const DEFAULT_CACHE_MS = 5 * 60_000; // Cache-Control に max-age が無いとき
 const MAX_CACHE_MS = 24 * 60 * 60_000;
 export const FORCED_REFRESH_MIN_MS = 60_000;
+export const STALE_KEYS_MAX_MS = 24 * 60 * 60_000; // 取り直せないあいだ、前の鍵を使ってよい長さ（最後に取れたときから）
+const STALE_RETRY_MS = 60_000;
+const JWKS_TIMEOUT_MS = 10_000;
 
 type Jwk = crypto.JsonWebKey & { kid?: string; use?: string; alg?: string };
 
@@ -76,6 +80,7 @@ export function createLarubotKeys(config: LarubotKeysConfig): LarubotSignatureVe
   let keys: Jwk[] = [];
   let fetchedAt = 0;
   let cacheMs = 0;
+  let loadedAt = -Infinity;   // 最後に取れたとき
   let lastForced = -Infinity;
 
   async function refresh(force: boolean) {
@@ -84,12 +89,19 @@ export function createLarubotKeys(config: LarubotKeysConfig): LarubotSignatureVe
     // 知らない kid が来ても、取り直しは 1 分に 1 回まで（偽のトークンで larubot を叩かせない）
     if (force && t - lastForced < FORCED_REFRESH_MIN_MS) return;
     if (force) lastForced = t;
-    const res = await fetchImpl(config.jwksUrl, { headers: { accept: 'application/json' } });
-    if (!res.ok) throw new Error('jwks_unavailable');
-    const body = (await res.json()) as { keys?: Jwk[] };
-    keys = Array.isArray(body.keys) ? body.keys : [];
-    fetchedAt = t;
-    cacheMs = jwksCacheMs(res.headers.get('cache-control'));
+    try {
+      const res = await fetchImpl(config.jwksUrl, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) });
+      if (!res.ok) throw new Error('jwks_unavailable');
+      const body = (await res.json()) as { keys?: Jwk[] };
+      keys = Array.isArray(body.keys) ? body.keys : [];
+      fetchedAt = loadedAt = t;
+      cacheMs = jwksCacheMs(res.headers.get('cache-control'));
+    } catch (e) {
+      // 知らない kid の取り直し（force）は、そのまま失敗にする（鍵が替わっているかもしれないため）
+      if (force || !keys.length || t - loadedAt > STALE_KEYS_MAX_MS) throw e;
+      fetchedAt = t;
+      cacheMs = STALE_RETRY_MS;
+    }
   }
 
   return async function verifySignature(token: string): Promise<JwtParts> {

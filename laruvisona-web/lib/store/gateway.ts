@@ -7,7 +7,7 @@
 //     LARU HP のプラン … 会社の契約の表（lib/hp-account/plan.ts の applyStorePlan）＋ larubot への権利の連携
 //     LARUbot・LARU SEO・LARU CALL … larubot の口（/api/hp/v1/store/subscriptions・credits）
 // - 同じ会社の送りは 1 本ずつ（14 回目の 1 章）。この起動の中で会社ごとに順に流す（HP のサービスは 1 台）
-// - 渡せなかったときは send_error に残し、毎日の読み直し（/api/cron/store-reconcile）で送り直す
+// - 渡せなかったときは send_error に残し、5 分ごと（1 日のあいだ）と、毎日の読み直し（/api/cron/store-reconcile）で送り直す
 // - 試しの購入（Sandbox）は、LARU HP のプランは LARUHP_STORE_SANDBOX_CIDS の会社だけに写す（larubot 側は larubot が印で決める）
 import { storeApi, LarubotApiError, type HpServerClient, type StoreName } from '@/lib/laru-auth/hp-server-client';
 import { applyStorePlan, companyPlanRow } from '@/lib/hp-account/plan';
@@ -279,21 +279,34 @@ export async function applyCredits(deps: GatewayDeps, input: {
   });
 }
 
+/** まだ渡せていない定期購入 */
+export async function unsentSubscriptions(db: Db, limit = 500): Promise<SubRow[]> {
+  const { data, error } = await db.from('laruhp_store_subscriptions').select('*').not('send_error', 'is', null).limit(limit);
+  if (error) throw new Error('store_db');
+  return (data ?? []) as SubRow[];
+}
+
 /** 毎日の読み直しで見る定期購入（使える・支払いのやり直し・保留中・まだ渡せていない） */
 export async function liveSubscriptions(db: Db, limit = 500): Promise<SubRow[]> {
   const live = await db.from('laruhp_store_subscriptions').select('*').in('state', ['trial', 'active', 'grace', 'billing_retry', 'pending']).limit(limit);
-  const failed = await db.from('laruhp_store_subscriptions').select('*').not('send_error', 'is', null).limit(limit);
-  if (live.error || failed.error) throw new Error('store_db');
+  if (live.error) throw new Error('store_db');
   const seen = new Map<string, SubRow>();
-  for (const r of [...(live.data ?? []), ...(failed.data ?? [])] as SubRow[]) seen.set(r.store_ref, r);
+  for (const r of [...((live.data ?? []) as SubRow[]), ...await unsentSubscriptions(db, limit)]) seen.set(r.store_ref, r);
   return [...seen.values()];
+}
+
+/** 送り直しても変わらない理由（決めた会社でない試しの購入・閉じた会社・Web でご契約中） */
+const NO_RETRY = new Set(['sandbox_not_allowed', 'company_gone', 'web_active', 'store_active']);
+/** 5 分ごとの送り直しの相手か：あとで通る見込みのある理由で、出来事から 1 日のあいだだけ（そのあとは、毎日の読み直しに任せる） */
+export function retryableNow(row: { send_error?: string | null; event_at: string }, at = Date.now()): boolean {
+  return !!row.send_error && !NO_RETRY.has(row.send_error) && at - Date.parse(row.event_at) < 24 * 60 * 60_000;
 }
 
 /** まだ渡せていない追加の件数（毎日の読み直しで送り直す） */
 export async function unsentCredits(db: Db, limit = 500) {
   const { data, error } = await db.from('laruhp_store_credits').select('*').not('send_error', 'is', null).limit(limit);
   if (error) throw new Error('store_db');
-  return (data ?? []) as Array<{ store_ref: string; store: StoreName; cid: string; sub: string | null; product: string; quantity: number; state: 'purchased' | 'revoked'; environment: SubRow['environment']; source_id: string; event_at: string }>;
+  return (data ?? []) as Array<{ store_ref: string; store: StoreName; cid: string; sub: string | null; product: string; quantity: number; state: 'purchased' | 'revoked'; environment: SubRow['environment']; source_id: string; event_at: string; send_error?: string | null }>;
 }
 
 /** 控えの定期購入（Google の購入トークンなどから、返金の知らせを控えに当てるとき） */

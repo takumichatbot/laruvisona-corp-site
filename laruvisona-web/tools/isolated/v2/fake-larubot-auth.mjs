@@ -487,6 +487,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       }
       if (route === 'GET /__test/app-data/replies') return [200, { replies: appData.replies() }];
       if (route === 'GET /__test/app-data/ai') return [200, { calls: appData.aiCalls() }];
+      if (route === 'POST /__test/app-data/reception') return [appData.addReception(JSON.parse(rawBody || '{}')) ? 200 : 404, {}];
       if (route === 'POST /__test/app-data/message') return [appData.addMessage(JSON.parse(rawBody || '{}')) ? 200 : 404, {}];
       if (route === 'POST /__test/app-data') { try { return [200, { flags: appData.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
       if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); appScreens.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }

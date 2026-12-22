@@ -97,6 +97,7 @@ async function post(url: string, form: Record<string, string>, deps: Deps): Prom
     headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
     body: new URLSearchParams(form),
     cache: 'no-store',
+    signal: AbortSignal.timeout(15_000),   // larubot が答えないときに、こちらの画面・購入の受け取りまで待たせ続けない
   });
   let body: Record<string, unknown> | null = null;
   try {

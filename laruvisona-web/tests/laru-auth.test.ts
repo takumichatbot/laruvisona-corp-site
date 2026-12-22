@@ -185,3 +185,35 @@ test('新しい DB への読み書き：送るたびに新しい内部トーク�
   assert.throws(() => userDb({ sub, cid: 'cmp_a' }, cfg), /internal_perm_invalid/);
   assert.equal(postgrestConfigFromEnv({} as NodeJS.ProcessEnv), null);
 });
+
+test('JWKS：期限が来て取り直せないとき（larubot の入れ替え中）は、前の鍵で確かめ続ける。1 日を過ぎたら止める。知らない鍵は通さない', async () => {
+  const k1 = keyPair('k1'); const k2 = keyPair('k2');
+  let clock = Date.parse('2026-12-22T05:00:00Z'); let up = true; let n = 0; const signals: boolean[] = [];
+  const fetchImpl = (async (_u: string, init?: RequestInit) => {
+    n++; signals.push(init?.signal instanceof AbortSignal);
+    if (!up) throw new TypeError('fetch failed');
+    return new Response(JSON.stringify({ keys: [k1.jwk] }), { status: 200, headers: { 'cache-control': 'max-age=300' } });
+  }) as unknown as typeof fetch;
+  const verify = createLarubotVerifier({ issuer: LARUBOT_ISSUER, audience: HP_AUDIENCE, jwksUrl: 'x', fetchImpl, now: () => clock });
+  const token = (key = k1) => { const t = Math.floor(clock / 1000); return signES256({ iss: LARUBOT_ISSUER, aud: AUD, sub: larubotSub(7), lb_uid: 7, cid: 'cmp_a', perm: 'admin', iat: t, exp: t + 900 }, key.privateKey, key.jwk.kid, 'at+jwt'); };
+  assert.equal((await verify(token())).lbUid, 7);
+  assert.equal(n, 1);
+  up = false; clock += 301_000;
+  assert.equal((await verify(token())).lbUid, 7, '取り直せなくても、前の鍵で通る');
+  assert.equal(n, 2);
+  assert.equal((await verify(token())).lbUid, 7);
+  assert.equal(n, 2, '取り直しは 1 分ごと（続けて叩かない）');
+  clock += 61_000;
+  await verify(token());
+  assert.equal(n, 3);
+  await assert.rejects(verify(token(k2)), /fetch failed/, '知らない鍵は、取り直せなければ通さない');
+  clock += 24 * 3600_000;
+  await assert.rejects(verify(token()), /fetch failed/, '1 日を過ぎたら、前の鍵では通さない');
+  up = true;
+  assert.equal((await verify(token())).lbUid, 7, 'つながれば戻る');
+  assert.ok(signals.every(Boolean), '待つ長さに上限がある');
+  // 初めから取れないときは、通さない
+  up = false;
+  const fresh = createLarubotVerifier({ issuer: LARUBOT_ISSUER, audience: HP_AUDIENCE, jwksUrl: 'x', fetchImpl, now: () => clock });
+  await assert.rejects(fresh(token()), /fetch failed/);
+});

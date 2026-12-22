@@ -67,6 +67,9 @@ export function parsePayments(r: Record<string, unknown>, cid: string): Payments
   return { cid, state, account: state === 'none' ? null : account, chargesEnabled: r.charges_enabled === true, canContinue: r.can_continue === true };
 }
 
+/** larubot が答えないときに待つ長さ。アプリの通信は 60 秒で切れるので、その前に終える（購入は send_error に残して送り直す） */
+const LARUBOT_TIMEOUT_MS = 15_000;
+
 export function createHpServerClient(config: { issuer: string; key: HpKey; clientId?: string; fetchImpl?: typeof fetch; now?: () => number }) {
   const ep = larubotEndpoints(config.issuer);
   const fetchImpl = config.fetchImpl ?? fetch;
@@ -96,6 +99,7 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
         headers: { authorization: `Bearer ${await token(attempt > 0)}`, accept: 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
         cache: 'no-store',
+        signal: AbortSignal.timeout(LARUBOT_TIMEOUT_MS),
       });
       if (res.ok) {
         const r = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -269,6 +273,7 @@ export async function connectLink(
     headers: { authorization: `Bearer ${userAccessToken}`, 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ return_to: returnTo }),
     cache: 'no-store',
+    signal: AbortSignal.timeout(LARUBOT_TIMEOUT_MS),
   });
   if (!res.ok) throw await larubotApiError(res);
   const r = (await res.json().catch(() => null)) as { url?: unknown; expires_at?: unknown } | null;

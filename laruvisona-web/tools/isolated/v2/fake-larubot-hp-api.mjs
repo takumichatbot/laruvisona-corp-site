@@ -9,7 +9,7 @@
 //   POST /api/hp/v1/store/eligibility           hp.store.write {cid, sub, product, store} → {allowed, reason, error_description}（14〜16 回目）
 //   POST /api/hp/v1/store/subscriptions         hp.store.write → {cid, applied, reason, entitlement:{service, plan, source}}
 //   POST /api/hp/v1/store/credits               hp.store.write → {cid, applied, reason, credits:{added, left}}
-// 試験の口（本物には無い）：POST /__test/hp/company {cid, closed}・POST /__test/hp/payments {cid, …}・GET /__test/hp/state
+// 試験の口（本物には無い）：POST /__test/hp/company {cid, closed}・POST /__test/hp/payments {cid, …}・POST /__test/hp/store-down {down}（ストアの口だけ 503）・GET /__test/hp/state
 // サーバーの札（client_credentials）は fake-larubot-auth.mjs のトークンの URL が issueServerToken で出す（5 分）
 import crypto from 'node:crypto';
 import { decode } from './jwt.mjs';
@@ -38,6 +38,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
   const links = new Map();    // 口座をつなぐリンク → { cid, returnTo, exp, used }
   let calls = [];             // 呼ばれた口の記録（/__test/hp/state）
   let store = [];             // ストアの口に届いた本文（/__test/hp/state の store）
+  let storeDown = false;      // /__test/hp/store-down：ストアの口だけ 503（larubot の入れ替え中のつもり）
   const storeSeen = new Map(); // store_ref → { at, state }
   const callPlans = new Set(); // アプリの LARU CALL の基本プランが使える会社（オプションの確かめ・18 回目の 3 章）
   let issued = 0;             // 出したサーバーの札の数（札の口を何回呼ばれたか）
@@ -84,6 +85,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
   const STORE_PRODUCT = /^(?:jp\.laruvisona\.laru\.)?(bot|seo|call|call_option)\.([a-z_]+)\.monthly$/;
   function storeCall(kind, body) {
     const { cid } = body;
+    if (storeDown && kind !== 'eligibility') return fail(503, 'temporarily_unavailable');
     if (typeof cid !== 'string' || !cid) return fail(400, 'invalid_request');
     if (kind === 'eligibility') {
       if (!exists(cid)) return [200, { allowed: false, reason: 'company_gone', error_description: '会社が見つかりません（偽物の文）' }];
@@ -198,6 +200,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
         payments.set(body.cid, { state: body.state, account: body.state === 'none' ? null : `acct_fake_${crypto.randomBytes(6).toString('hex')}`, charges_enabled: body.charges_enabled === true, can_continue: body.can_continue === true });
         return [200, { ok: true }];
       }
+      if (route === 'POST /__test/hp/store-down') { storeDown = body.down === true; return [200, { ok: true, down: storeDown }]; }
       if (route === 'GET /__test/hp/state') return [200, { calls, store, server_tokens: issued, entitlements: Object.fromEntries(ents), payments: Object.fromEntries([...payments].map(([k, v]) => [k, { state: v.state, can_continue: v.can_continue }])) }];
       return null;
     },

@@ -4,13 +4,14 @@
 //     Google … Play Developer API（GOOGLE_PLAY_SERVICE_ACCOUNT_JSON）
 //     Apple  … App Store Server API（APPLE_IAP_KEY_ID・APPLE_IAP_ISSUER_ID・APPLE_IAP_PRIVATE_KEY）。無ければ、渡せていないものを送り直すだけ
 // - 渡せていない追加の件数（LARU CALL）も送り直す
+// - ?unsent=1：渡せなかった分だけを、控えのまま送り直す（ストアへは聞かない）。server.js が 5 分ごとに呼ぶ（買った直後の、反映されない時間を短くする）
 import { NextResponse } from 'next/server';
 import { AppStoreServerAPIClient, Environment } from '@apple/app-store-server-library';
 import { requireBearer } from '@/lib/scheduled-email';
 import { appleConfigFromEnv, appleSnapshot, verifyAppleTransaction } from '@/lib/store/apple';
 import { getGoogleSubscription, googleConfigFromEnv, googleSnapshot } from '@/lib/store/google';
 import { byAppleProductId, byGoogleProduct, CONSUMABLES } from '@/lib/store/catalog';
-import { applyCredits, applySubscription, liveSubscriptions, unsentCredits } from '@/lib/store/gateway';
+import { applyCredits, applySubscription, liveSubscriptions, retryableNow, unsentCredits, unsentSubscriptions } from '@/lib/store/gateway';
 import type { StoreSnapshot } from '@/lib/store/snapshot';
 import { gatewayDepsFromEnv, notFound } from '@/lib/store/server';
 
@@ -33,13 +34,16 @@ export async function POST(req: Request) {
   const deps = gatewayDepsFromEnv();
   if (!deps) return notFound();
   const google = googleConfigFromEnv();
+  const unsentOnly = new URL(req.url).searchParams.get('unsent') === '1';
   const counts = { checked: 0, refreshed: 0, resent: 0, failed: 0, credits_resent: 0 };
   try {
-    for (const row of await liveSubscriptions(deps.db)) {
+    for (const row of unsentOnly ? (await unsentSubscriptions(deps.db)).filter((r) => retryableNow(r)) : await liveSubscriptions(deps.db)) {
       counts.checked++;
       try {
         let snap: StoreSnapshot | null = null;
-        if (row.store === 'google' && google) {
+        if (unsentOnly) {
+          // 控えのまま送り直す（下の send_error の分）
+        } else if (row.store === 'google' && google) {
           snap = googleSnapshot(await getGoogleSubscription(google, row.source_id), row.source_id, { at: Date.now() });
         } else if (row.store === 'apple' && row.environment !== 'xcode') {
           const api = appleApi(row.environment);
@@ -62,7 +66,7 @@ export async function POST(req: Request) {
         console.error('[cron/store-reconcile] 読み直せません:', row.store, e instanceof Error ? e.message : e);
       }
     }
-    for (const c of await unsentCredits(deps.db)) {
+    for (const c of (await unsentCredits(deps.db)).filter((x) => !unsentOnly || retryableNow(x))) {
       const item = CONSUMABLES.find((x) => x.larubotProduct === c.product);
       if (!item) continue;
       const r = await applyCredits(deps, {

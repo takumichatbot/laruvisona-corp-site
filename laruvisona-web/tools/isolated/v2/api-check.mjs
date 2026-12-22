@@ -629,6 +629,9 @@ await check('消えた会社の確かめ（/api/cron/laru-companies・1 日 1 �
   const known = new Set([...rows.map((x) => x.company_public_id), ...plans.map((x) => x.cid)]);
   for (const cid of known) if (cid !== goneCo) await fake('/__test/hp/company', { method: 'POST', body: JSON.stringify({ cid }) });
   const secret = fs.readFileSync(path.join(STATE, 'admin-secret'), 'utf8').trim();
+  const dry = await (await fetch(`${API}/api/cron/laru-companies?dry=1`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } })).json();
+  eq(JSON.stringify([dry.dry, dry.gone]), JSON.stringify([true, 1]), `数えるだけ ${JSON.stringify(dry)}`);
+  eq((await svc(`/sites?id=eq.${goneSite.id}&select=id`)).length, 1, '数えるだけのときは消えない');
   const res = await fetch(`${API}/api/cron/laru-companies`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } });
   const j = await res.json();
   eq(res.status, 200, `状態 ${JSON.stringify(j)}`);
@@ -735,6 +738,20 @@ await check('アプリ内課金（Xcode の試験の取引）：買う前の確�
   const rj = await rec.json();
   eq(rec.status, 200, `読み直し ${JSON.stringify(rj)}`);
   eq(rj.failed, 0, '読み直しの失敗');
+
+  // 7. larubot が止まっているあいだの購入：受け取りは済ませて（アプリは終えてよい）、5 分ごとの送り直し（?unsent=1）で届く
+  const retry = async () => (await fetch(`${API}/api/cron/store-reconcile?unsent=1`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } })).json();
+  eq((await retry()).checked, 0, '渡せなかったものが無いときは、何もしない');
+  await fake('/__test/hp/store-down', { method: 'POST', body: JSON.stringify({ down: true }) });
+  const late = await submit(buyer, jws(tx({ productId: 'jp.laruvisona.laru.bot.professional.monthly', transactionId: `late-${RUN}`, originalTransactionId: `late-${RUN}`, appAccountToken: acct })));
+  eq(JSON.stringify([late.status, late.json?.kind, late.json?.sent, !!late.json?.error]), JSON.stringify([200, 'subscription', false, true]), `止まっているあいだの購入 ${late.text.slice(0, 160)}`);
+  const still = await retry();
+  eq(JSON.stringify([still.resent, still.failed]), JSON.stringify([1, 1]), `まだ止まっている ${JSON.stringify(still)}`);
+  await fake('/__test/hp/store-down', { method: 'POST', body: JSON.stringify({ down: false }) });
+  const sentLate = await retry();
+  eq(JSON.stringify([sentLate.resent, sentLate.failed]), JSON.stringify([1, 0]), `戻ったあとの送り直し ${JSON.stringify(sentLate)}`);
+  eq((await storeCalls()).some((c) => c.kind === 'subscriptions' && c.cid === IAP && c.product === 'bot.professional.monthly' && c.state === 'active'), true, 'larubot に届いた');
+  eq((await retry()).checked, 0, '届いたあとは、もう送らない');
 });
 
 await check('Web の申し込み（Stripe・会社ごと）：admin だけ・申し込みの中身（会社・プラン・初月無料）・知らせで会社の契約へ・larubot へ権利・アプリでは買えない・プランの変更は確認してから・お支払いの管理・解約・アプリで契約中の会社は Web で申し込めない・署名の違う知らせ', async () => {

@@ -4,7 +4,9 @@
 // 知らせの company-deleted を受けたときと同じに扱う（知らせの取りこぼしの守り）。あわせて古い控えを消す（laruhp_security_events_prune）。
 // - 定期の処理から ADMIN_SECRET の Bearer で呼ぶ（ほかの定期の処理と同じ）
 // - larubot（LARUBOT_ISSUER）・HP の鍵・新しい DB のどれかが無ければ 404
-// - 守り：消えたと言われた会社が多すぎる（3 社より多く、かつ半分より多い）ときは、何も消さずに止める（larubot 側の誤りでサイトを失わない）
+// - 守り：消えたと言われた会社が多すぎる（3 社より多く、かつ半分より多い）ときは、何も消さずに止める（larubot 側の誤りでサイトを失わない）。
+//   消す前に、その会社だけをもう一度 larubot に確かめる（一時の誤りで消さない）
+// - ?dry=1：数えるだけ（何も消さない・控えも掃除しない）。server.js が起動のあとに 1 回だけ呼び、数をログに残す
 import { NextResponse } from 'next/server';
 import { requireBearer } from '@/lib/scheduled-email';
 import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
@@ -20,6 +22,7 @@ export async function POST(req: Request) {
   const client = hpServerClientFromEnv();
   if (!cfg || !client) return new Response(null, { status: 404 });
   const db = serviceDb(cfg);
+  const dry = new URL(req.url).searchParams.get('dry') === '1';
 
   // HP が持っている会社（どれも larubot のトークン・知らせから受け取った cid。試しのデータは本番の DB に置かない）
   const cids = new Set<string>();
@@ -42,7 +45,11 @@ export async function POST(req: Request) {
   let gone: string[] = [];
   if (cids.size) {
     try {
-      gone = await client.companiesGone([...cids]);
+      gone = (await client.companiesGone([...cids])).filter((c) => cids.has(c));
+      if (gone.length && !dry && !(gone.length > 3 && gone.length * 2 > cids.size)) {
+        const again = new Set(await client.companiesGone(gone));
+        gone = gone.filter((c) => again.has(c));
+      }
     } catch (e) {
       const code = e instanceof LarubotApiError ? e.code : 'network';
       console.error('[cron/laru-companies] larubot に確かめられません', code);
@@ -54,9 +61,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'too_many_gone', checked: cids.size, gone: gone.length }, { status: 409 });
   }
 
+  if (dry) return NextResponse.json({ dry: true, checked: cids.size, gone: gone.length });
+
   const day = new Date().toISOString().slice(0, 10);
   let deleted = 0;
-  for (const cid of gone.filter((c) => cids.has(c))) {
+  for (const cid of gone) {
     const { data, error } = await db.rpc('laruhp_security_event', {
       p_jti: `companies-status:${cid}:${day}`, p_kind: 'company-deleted', p_toe: new Date().toISOString(),
       p_cid: cid, p_sub: null, p_perm: null, p_payload: { source: 'companies-status' },

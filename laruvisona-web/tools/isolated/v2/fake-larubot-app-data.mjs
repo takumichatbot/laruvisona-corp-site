@@ -204,6 +204,13 @@ export function createAppData({ now = Date.now } = {}) {
     aiCalls: () => aiCalls.slice(),
     replies: () => replies.slice(-20),
     setFlags(next) { flags = { ...flags, ...next }; return flags; },
+    /** 受付を 1 件足す（いちばん新しい所に。POST /__test/app-data/reception）。例：AI が通話の中で答え終えた電話（callback: false・callbackLabel: '不要'） */
+    addReception({ cid, ...r }) {
+      const d = of(cid);
+      if (!d) return false;
+      d.receptions.unshift({ id: `t${d.receptions.length + 1}`, min: 1, name: null, number: null, title: null, callback: false, handled: false, sec: 40, fields: [], transcript: null, ...r });
+      return true;
+    },
     /** 会話に、外から発言を足す（開いたままの会話に、お客さまの新しい発言が来たときの試験。POST /__test/app-data/message） */
     addMessage({ cid, id, who = 'visitor', text, status }) {
       const c = of(cid)?.conversations.find((x) => x.id === id);
