@@ -35,6 +35,6 @@ const texts = (h) => h.replace(/<(script|style|textarea)[\s\S]*?<\/\1>/gi, '').s
 const en = await page('?lang=en'); const left = texts(en).filter((x) => !x.includes('[English]'));
 ok(`公開ページ（?lang=en）で、日本語の文が残らない（${texts(await page('')).length} 文）`, texts(en).length > 0 && left.length === 0, left.slice(0, 6).join(' / '));
 ok('題名も訳に替わる', /<title>\[English\]/.test(en), (/<title>[^<]*/.exec(en) ?? [''])[0]);
-await post(A, { drop: '2' }); const m2 = await run(); console.log('   ', m2, JSON.stringify(await (await fetch(A)).json())); ok('もう一度押す（全部そろっている）：訳し直す。1 つ抜けても、頼み直してそろう', /翻訳が完了しました/.test(m2), m2);
+await post(A, { drop: '2' }); const m2 = await run(); console.log('   ', m2, JSON.stringify(await (await fetch(A)).json())); ok('もう一度押す（全部そろっている）：訳し直す。1 つ抜けても、頼み直してそろう', /英語に訳しました/.test(m2), m2);
 await post(A, { fail: 1 }); await row().click(); await p.click('[data-testid="confirm-ok"]'); await p.waitForTimeout(6000); const bad = await p.locator('body').innerText(); ok('AI に断られたら、わけが出る（前の訳は残る）', /接続に失敗しました|できませんでした/.test(bad) && /lang=en/.test(bad), bad.slice(0, 400)); await p.screenshot({ path: `${OUT}3.png` });
 await b.close(); console.log(fails.length ? `${fails.length} 件 NG` : 'すべて OK'); process.exit(fails.length ? 1 : 0);
