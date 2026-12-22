@@ -68,13 +68,25 @@ function laruhpTarget(mode: string, env: Record<string, string>): Plugin {
   };
 }
 
+/**
+ * 文字の大きさ（src/text-size.ts）：style.css の px の文字の大きさに、率（--text-k）を掛ける。
+ * iOS の -webkit-text-size-adjust は、親の大きさを受け継ぐ文字（ボタンなど）に 2 回掛かって大きくなりすぎる（2026-12-23 にシミュレーターで確認）ので、使わない。
+ * 1 つずつ書くと、足した所で忘れるので、組み立てのときにまとめて置き換える。em・受け継ぐ文字は、親の大きさについてくる
+ */
+export function scaleText(css: string): string {
+  const k = (n: string) => `calc(${n}px * var(--text-k, 1))`;
+  return css.replace(/font-size:\s*([\d.]+)px/g, (_m, n: string) => `font-size: ${k(n)}`)
+    .replace(/(font:\s*(?:[a-z\d]+\s+)*)([\d.]+)px(?=\s*\/)/g, (_m, head: string, n: string) => `${head}${k(n)}`);
+}
+const textScalePlugin = (): Plugin => ({ name: 'laruhp-text-scale', enforce: 'pre', transform(code, id) { return id.endsWith('/src/style.css') ? { code: scaleText(code), map: null } : null; } });
+
 export default defineConfig(({ mode, command }) => {
   const env = { ...loadEnv(mode, __dirname, 'VITE_'), ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('VITE_'))) } as Record<string, string>;
   return {
     root: __dirname,
     base: './',
     resolve: { alias: { '@': path.resolve(__dirname, '..') } },
-    plugins: command === 'build' ? [laruhpTarget(mode, env)] : [],
+    plugins: [textScalePlugin(), ...(command === 'build' ? [laruhpTarget(mode, env)] : [])],
     // Android の通知の登録は、Firebase の設定（android/app/google-services.json）を入れてビルドしたときだけ行う（2026-12-02。無いと登録で落ちることがある）
     define: { 'import.meta.env.VITE_ANDROID_FCM': JSON.stringify(fs.existsSync(path.resolve(__dirname, 'android/app/google-services.json')) ? '1' : '') },
     server: { port: 5173, strictPort: true, host: '127.0.0.1' },

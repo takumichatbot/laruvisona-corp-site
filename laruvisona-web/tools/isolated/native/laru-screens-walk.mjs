@@ -39,7 +39,8 @@ const closeSheet = async () => { if ((await look()).sheet) { await cmd('escape')
 const sure = async () => { if (await cmd('count', { sel: '[data-testid="confirm-ok"]' })) { await click('[data-testid="confirm-ok"]'); await sleep(200); } };
 const back = async () => { await closeSheet(); if ((await look()).back) { await click('[data-testid="nav-back"]'); await sleep(150); await sure(); } return settle(); };
 const toTab = async (t) => { await click(`nav.tabbar button[data-tab="${t}"]`); await sleep(150); await sure(); return settle(); };
-const toMenu = async (t) => { await toTab(t); await click('[data-testid="svc-menu-top"]'); return settle(); };
+// 見出しの「メニュー」は、larubot のメニューを読み終えてから出る
+const toMenu = async (t) => { await toTab(t); await wait('[data-testid="svc-menu-top"]', 15000); await click('[data-testid="svc-menu-top"]'); return settle(); };
 
 await dev.install(); await dev.launch();
 await step('起動', async () => { await waitConnected(120000); await wait('#email'); return true; });

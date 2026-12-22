@@ -55,7 +55,7 @@
 html, body { margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent; font-feature-settings: "palt" 1; }
-/* 文字の大きさは、iPhone の設定に合わせて src/text-size.ts が替える（body には書かない。書くと、html の値が届かない） */
+/* 文字の大きさは、iPhone の設定に合わせて src/text-size.ts が替える（--text-k）。ここに px で書いた文字の大きさには、組み立てのときに --text-k が掛かる（vite.config.ts） */
 html { -webkit-text-size-adjust: 100%; }
 #app { position: relative; min-height: 100vh; isolation: isolate; }
 /* 上から差す光（水に光が入る）。サービスの色を少し混ぜる */
@@ -363,7 +363,7 @@ ul[data-testid="delete-scope"], ul[data-testid="delete-retained"] { margin: 0; p
 .stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .stat { display: flex; flex-direction: column; gap: 1px; padding: 12px 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
 .stat { min-width: 0; }
-.stat-num { font-size: var(--stat-size, 26px); line-height: 1.15; font-weight: 800; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.stat-num { font-size: calc(var(--stat-size, 26px) * var(--text-k, 1)); line-height: 1.15; font-weight: 800; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .stat-label { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .segmented.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .segmented.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -459,7 +459,7 @@ details.fold.fine[open] > summary { margin-bottom: 0; }
 /* iPhone で文字を大きくしている人（src/text-size.ts が data-text="large" を付ける）
    ・見出しの帯と下のタブは、もとから大きい・場所が決まっているので、大きくしない（iOS の下のタブと同じ）
    ・1 行で切っていた説明は、折り返して読めるように。ホームの 4 つの数字は 2 列に */
-.bar, .tabbar { -webkit-text-size-adjust: 100%; }
+.bar, .tabbar { --text-k: 1; }
 :root[data-text="large"] :is(.item-title, .item-meta, .row .name, .contact-row .snippet, .sample-name) { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow-wrap: anywhere; }
 :root[data-text="large"] :is(.tile-sub, .stat-label, .repeat-title) { white-space: normal; }
 :root[data-text="large"] .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

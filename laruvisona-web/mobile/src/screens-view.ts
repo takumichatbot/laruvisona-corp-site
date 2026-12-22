@@ -793,6 +793,7 @@ function fitStats(box: HTMLElement, tries = 3): void {
     if (!box.isConnected) { if (tries > 0) fitStats(box, tries - 1); return; }
     const ctx = document.createElement('canvas').getContext('2d');
     if (!ctx) return;
+    const k = Number(getComputedStyle(box).getPropertyValue('--text-k')) || 1;   // 文字の大きさの設定（src/text-size.ts）。あとで掛かる分を、先に引いておく
     let size = 26;
     for (const n of box.querySelectorAll<HTMLElement>('.stat-num')) {
       const room = n.clientWidth;
@@ -803,7 +804,7 @@ function fitStats(box: HTMLElement, tries = 3): void {
       const w = ctx.measureText(text).width;
       const unit = n.querySelector<HTMLElement>('.stat-unit');
       const uw = unit ? unit.getBoundingClientRect().width + 3 : 0;
-      if (w > 0) size = Math.min(size, Math.floor((26 * (room - uw - 1)) / w));
+      if (w > 0) size = Math.min(size, Math.floor((26 * (room - uw - 1)) / w / k));
     }
     size = Math.max(13, size);
     if (size < 26) box.style.setProperty('--stat-size', `${size}px`);

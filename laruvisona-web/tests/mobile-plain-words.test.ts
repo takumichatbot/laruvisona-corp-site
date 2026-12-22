@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { failText, plainWords } from '../mobile/src/plain-words.ts';
 import { LARGE, textScale } from '../mobile/src/text-size.ts';
+import { scaleText } from '../mobile/vite.config.ts';
 import { previewFrames, previewPage } from '../mobile/src/preview-html.ts';
 import { createLaruScreens, hpScope, parseScreen } from '../mobile/src/laru-screens.ts';
 import { exportToHTML } from '../lib/html-export.ts';
@@ -95,6 +96,11 @@ test('文字の大きさ：iPhone の設定（本文の大きさ。標準 17px�
   assert.deepEqual([NaN, 0, -1].map(textScale), [1, 1, 1]);
   assert.ok(textScale(19) >= LARGE && textScale(17) < LARGE, '1 つ上の大きさから、並べ方も替える');
   const css = fs.readFileSync(new URL('../mobile/src/style.css', import.meta.url), 'utf8');
-  assert.match(css, /\nhtml \{ -webkit-text-size-adjust: 100%; \}/);
-  assert.doesNotMatch(css, /html, body \{[^}]*text-size-adjust/, 'body に書くと、html に入れた値が届かない');
+  assert.match(css, /\n\.bar, \.tabbar \{ --text-k: 1; \}/, '見出しの帯と下のタブは、大きくしない');
+  // 組み立てのとき、px の文字の大きさの全部に、率が掛かる（書き忘れが無いように）
+  const built = scaleText(css);
+  assert.equal((built.match(/font-size: calc\([\d.]+px \* var\(--text-k, 1\)\)/g) ?? []).length, (css.match(/font-size:\s*[\d.]+px/g) ?? []).length);
+  assert.deepEqual(built.split('\n').filter((l) => /font(?:-size)?:[^;{}]*\d+px/.test(l.replace(/calc\((?:[\d.]+px|var\(--stat-size, 26px\)) \* var\(--text-k, 1\)\)/g, ''))), [], '率の掛かっていない px の文字が残らない');
+  assert.match(built, /font: calc\(16px \* var\(--text-k, 1\)\)\/1\.6 -apple-system/);
+  assert.match(built, /\.article-body code \{ font-size: 0\.92em; \}/, 'em の文字は、親についてくる');
 });
