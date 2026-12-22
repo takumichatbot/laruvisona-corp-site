@@ -108,7 +108,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 button { font: inherit; min-height: 48px; border-radius: 14px; padding: 10px 16px; cursor: pointer; transition: transform 0.12s ease, opacity 0.12s ease; }
 button:active:not(:disabled) { transform: scale(0.98); }
 button.primary { width: 100%; background: var(--accent); color: var(--accent-ink); border: 1px solid transparent; font-weight: 700; }
-button.primary.brand { background: linear-gradient(140deg, #0EA5E9, #7DD3FC); color: #04101C; box-shadow: 0 12px 26px rgba(14, 165, 233, 0.28); }
+button.primary.brand { justify-content: center; background: linear-gradient(140deg, #0EA5E9, #7DD3FC); color: #04101C; box-shadow: 0 12px 26px rgba(14, 165, 233, 0.28); }
 button.secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line-2); font-weight: 700; box-shadow: var(--shadow-sm); }
 :root[data-theme="dark"] button.secondary { background: rgba(255, 255, 255, 0.06); }
 button.ghost { background: transparent; border: 0; color: var(--muted); font-size: 14px; }
@@ -250,6 +250,9 @@ label.check input[type="checkbox"] { width: 22px; height: 22px; flex: none; marg
 .company-list { display: grid; gap: 8px; }
 .login-links { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .login-links .link { text-align: center; }
+/* 新規登録：規約とポリシーの行（押せる行を、詰めて縦に並べる） */
+.terms-links { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding-top: 4px; padding-bottom: 4px; }
+.note.terms-links .link { margin-top: 0; min-height: 40px; }
 .bubbles { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .bubble { position: absolute; bottom: -20px; border-radius: 50%; background: linear-gradient(200deg, #BAE6FD, #0EA5E9); opacity: 0; animation: rise 12s linear infinite; }
 .mark-rise { animation: bob 3.2s ease-in-out infinite; transform-box: fill-box; }
@@ -650,8 +653,21 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .sheet-body, .sheet-form { display: flex; flex-direction: column; gap: 12px; }
 .sheet-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 .sheet-actions button { width: 100%; }
+/* 長い説明の小さな画面：答えるボタンを、いつも下に見せておく */
+.sheet-actions.stay { position: sticky; bottom: calc(-1 * (env(safe-area-inset-bottom) + 20px)); margin: 0 -20px calc(-1 * (env(safe-area-inset-bottom) + 20px)); padding: 12px 20px calc(env(safe-area-inset-bottom) + 20px); background: var(--sheet-bg); border-top: 1px solid var(--line); }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rise-in { from { transform: translateY(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+
+/* AI に送る内容の説明（サービスごとに、送る内容と送り先） */
+.ai-notice { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+.ai-notice-item { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.ai-notice-item:last-child { border-bottom: 0; }
+.ai-notice-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ai-notice-name { font-size: 15px; font-weight: 800; line-height: 1.5; }
+.ai-notice-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: 13.5px; line-height: 1.65; }
+.ai-notice-kv dt { color: var(--muted); white-space: nowrap; } .ai-notice-kv dd { margin: 0; overflow-wrap: anywhere; } .ai-notice-kv .to { font-weight: 700; }
+.sheet .ai-notice { box-shadow: none; }
+.report-link { align-self: center; font-size: 13px; }
 
 /* 画面の下に、少しのあいだ出る知らせ（保存しました、など） */
 .toast { position: fixed; z-index: 45; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 96px); transform: translateX(-50%); max-width: min(520px, calc(100vw - 40px));
@@ -709,3 +725,17 @@ button.link.kv-link { min-height: 0; padding: 0; text-align: left; overflow-wrap
 .repeat-item.compact .field-error { grid-row: 2; }
 .repeat.compact > .repeat-add { align-self: flex-start; min-height: 40px; padding: 6px 2px; }
 .repeat.compact > .hint { margin: 0; }
+
+/*
+  color-mix() が無い iOS（15.0〜16.1）の代わりの色。無いと、枠が文字の色の太い線になる・地の色が消える。
+  サービスごとの色を混ぜられないので、決まった薄い色を使う
+*/
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  #app::before, :root[data-theme="dark"] #app::before { background: radial-gradient(90% 40% at 88% -8%, rgba(14, 165, 233, 0.14), transparent 70%), radial-gradient(70% 30% at -10% 8%, var(--glow-2), transparent 70%); }
+  .pill { border: 1px solid var(--line-2); }
+  .item.unread { border-color: var(--accent-dot); }
+  .track, .track.pending, .segmented { background: var(--surface-3); }
+  .sample { border: 1px dashed var(--line-2); background: var(--surface); }
+  .pull-ring { border: 2px solid var(--line-2); border-top-color: var(--brand); }
+  .pull.ready .pull-ring { border-color: var(--brand); border-right-color: var(--line-2); }
+}

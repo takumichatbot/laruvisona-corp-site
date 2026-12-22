@@ -131,6 +131,15 @@ export async function createHarness(argv, name) {
     try { const v = await fn(); check(label, v !== false, v); }
     catch (e) { check(label, false, e.message); await shot(`fail-${results.length}`); }
   }
+  /** ログインのあと、この端末で初めてのアカウントに聞く「AI に送る内容」（mobile/src/ai-consent.ts）へ答える。出なければ、そのまま */
+  async function answerAi(yes = true) {
+    for (let i = 0; i < 60; i++) {
+      if (await cmd('count', { sel: '[data-testid="ai-first"]' })) return cmd('click', { sel: `[data-testid="${yes ? 'ai-yes' : 'ai-no'}"]` });
+      if (await cmd('count', { sel: '[data-testid="account-top"]' })) return undefined;
+      await sleep(500);
+    }
+    return undefined;
+  }
   async function relaunch() { await dev.terminate(); await sleep(800); await dev.launch(); await waitConnected(); }
   async function finish() {
     if (PLATFORM === 'web') check('ブラウザ：画面のエラーがない', pageErrors.length === 0, pageErrors.slice(0, 5));
@@ -144,7 +153,7 @@ export async function createHarness(argv, name) {
   }
 
   return {
-    PLATFORM, OUT, log, check, step, shot, relaunch, finish, cmd, tryCmd, waitConnected, dev,
+    PLATFORM, OUT, log, check, step, shot, relaunch, finish, cmd, tryCmd, waitConnected, dev, answerAi,
     wait: (sel, ms = 20000) => cmd('wait', { sel, ms }, ms + 5000),
     waitText: (sel, value, ms = 20000) => cmd('waitText', { sel, value, ms }, ms + 5000),
     fill: (sel, value) => cmd('fill', { sel, value }),

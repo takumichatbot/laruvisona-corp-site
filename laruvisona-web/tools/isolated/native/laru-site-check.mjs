@@ -36,6 +36,7 @@ await step('ログインすると、いまの会社（見本の会社）のサ�
   await wait('#email', 30000);
   await fill('#email', 'owner@example.com'); await fill('#password', 'Passw0rd-101');
   await click('form.login-form button[type="submit"]');
+  await H.answerAi();
   await wait('[data-testid="home"]', 30000);
   await wait(site(SITE_A), 30000);
   return (await cmd('count', { sel: site(SITE_B) })) === 0;

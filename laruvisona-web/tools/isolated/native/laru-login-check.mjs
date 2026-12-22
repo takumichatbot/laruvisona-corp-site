@@ -37,6 +37,13 @@ async function login(email, password) {
 }
 await step('ログイン：メールとパスワードで入れる（ネイティブの HTTP で larubot へ・PKCE）', async () => {
   await login('owner@example.com', 'Passw0rd-101');
+  return cmd('laruSession.inSecureStore').then(() => true);
+});
+await step('はじめのログイン：ホームより先に「AI に送る内容」（送る内容・送り先・同意）を聞く', async () => {
+  await wait('[data-testid="ai-first"]', 30000);
+  await waitText('[data-testid="ai-notice"]', 'Anthropic（Claude）');
+  await shot('01b-ai-notice');
+  await H.answerAi();
   await wait('[data-testid="account-top"]', 30000);
   return cmd('laruSession.inSecureStore');
 });
@@ -70,6 +77,7 @@ await step('二要素：確認コードの画面を通ってログインする',
   await shot('03-otp');
   await fill('#otp', '123456');
   await click('#otp-error ~ button[type="submit"], form.login-form button[type="submit"]');
+  await H.answerAi(false);
   await wait('[data-testid="account-top"]', 30000);
   await click('[data-testid="account-top"]');
   await wait('[data-testid="logout"]');
@@ -101,6 +109,7 @@ await step('新規登録：メールの確認コードのあと、アカウン�
   await wait('#su-code', 30000);
   await fill('#su-code', await mailCode('new@example.com'));
   await click('form.login-form button[type="submit"]');
+  await H.answerAi();
   await wait('[data-testid="account-top"]', 30000);
   await click('[data-testid="account-top"]');
   return waitText('[data-testid="company-current"]', '新しい会社');

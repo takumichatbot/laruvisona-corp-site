@@ -3,8 +3,9 @@
 //     VITE_AUTH_MODE=laru VITE_LARUBOT_BASE=http://127.0.0.1:9810 VITE_API_BASE=http://127.0.0.1:3330 VITE_SUPABASE_URL=http://127.0.0.1:3330 \
 //       VITE_SUPABASE_ANON_KEY=laru-shots VITE_STORE_SAMPLE=1 npx vite build --mode debug-local
 //     python3 -m http.server 4180 --bind 127.0.0.1 --directory dist
-//   使い方（mobile で）：node store/take-screenshots.mjs [出す場所]  → 67（6.9 インチ 1320×2868）・61（6.3 インチ 1206×2622）に 9 枚ずつ
+//   使い方（mobile で）：node store/take-screenshots.mjs [出す場所]  → 67（6.9 インチ 1320×2868）・61（6.3 インチ 1206×2622）に 8 枚ずつ
 //   写真は見本の会社・見本の人だけ（実在の会社・人・電話番号は出さない）。PNG（色の数を減らして小さくする）
+//   料金の画面は入れない（審査の決まり 2.3.7：写真に値段を書かない。2026-12-22 に外した）
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,6 +57,9 @@ for (const size of SIZES) {
   await p.fill('#email', 'owner@example.com');
   await p.fill('#password', 'Passw0rd-101');
   await p.click('form.login-form button[type="submit"]');
+  // ログインのあと、はじめに「AI に送る内容」を聞く（src/ai-consent.ts）。写真には入れない
+  await p.waitForSelector('[data-testid="ai-first"]', { timeout: 60000 });
+  await p.click('[data-testid="ai-yes"]');
   await p.waitForSelector('[data-testid="home-summary"]', { timeout: 60000 });
   await p.waitForTimeout(1500);
   await shot('home');
@@ -94,12 +98,6 @@ for (const size of SIZES) {
   await p.waitForSelector('[data-testid="article"]', { timeout: 30000 });
   await shot('seo-article');
   await back();
-
-  await tab('home');
-  await p.click('[data-testid="home-plans"]');
-  await p.waitForFunction(() => /¥[\d,]+/.test(document.body.innerText), null, { timeout: 30000 });
-  await p.evaluate(() => window.scrollTo(0, 0));
-  await shot('plans');
 
   if (errors.length) throw new Error('画面の誤り：' + errors.join(' / '));
   await ctx.close();

@@ -9,7 +9,7 @@
 import { h } from './ui';
 import { renderArticleBody, safeHref } from './article-view';
 import { openSheet } from './sheet';
-import { blankItem, isShown, lineCount, longLine, rowHead, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
+import { blankItem, isShown, lineCount, longLine, pickTypes, rowHead, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
 
 /** 預ける。kind: 'file'：資料（PDF・Word・Excel・CSV など。larubot の 32 回目の 1-1）。無ければ画像だけ */
 export type Upload = (file: File, kind?: 'file') => Promise<{ ok: true; fileId: string; url: string | null } | { ok: false; message: string }>;
@@ -379,7 +379,7 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         // 繰り返しの中の写真（HP：ファイルの印が写真の URL そのもの）。保存してある写真は、その URL で見せる
         else if (isImage && typeof start === 'string' && /^https:\/\//.test(start)) paint(start, null);
         else paint(null, typeof start === 'string' ? '選んだファイル（まだ保存していません）' : null);
-        const pick = h('input', { id, type: 'file', class: 'visually-hidden', accept: f.accept ?? (isImage ? 'image/*' : undefined), disabled: f.readonly || undefined });
+        const pick = h('input', { id, type: 'file', class: 'visually-hidden', accept: pickTypes(f.accept, isImage), disabled: f.readonly || undefined });
         const clear = h('button', { type: 'button', class: 'link danger', hidden: !values[f.key] || undefined, 'data-testid': 'upload-clear', onClick: () => { pick.value = ''; paint(null, null); clear.hidden = true; set(null); } }, '外す');
         pick.addEventListener('change', async () => {
           const file = pick.files?.[0];
@@ -413,7 +413,7 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           }));
           list.hidden = !ids().length;
         };
-        const pick = h('input', { id, type: 'file', class: 'visually-hidden', multiple: f.max === 1 ? undefined : true, accept: f.accept ?? undefined, disabled: f.readonly || undefined }) as HTMLInputElement;
+        const pick = h('input', { id, type: 'file', class: 'visually-hidden', multiple: f.max === 1 ? undefined : true, accept: pickTypes(f.accept, false), disabled: f.readonly || undefined }) as HTMLInputElement;
         const pickLabel = h('label', { class: 'upload-pick', for: id, role: 'button', 'data-testid': 'files-pick' }, 'ファイルを選ぶ');
         const syncPick = () => { const full = f.max !== null && ids().length >= f.max; pickLabel.hidden = full || f.readonly; };
         pick.addEventListener('change', async () => {

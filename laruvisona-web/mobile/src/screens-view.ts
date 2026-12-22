@@ -18,6 +18,8 @@ export type ScreenHost = {
   open(ref: Ref, message?: string | null): void;
   /** 口を呼ぶ（保存・実行） */
   run(call: { method: Method; path: string }, json: Record<string, unknown>): Promise<RunResult>;
+  /** 内容を外部の AI の会社へ送る操作（ai の印）の前に：同意があるか。無ければ、その場で聞く（src/ai-consent.ts） */
+  allowAi?(): Promise<boolean>;
   /** この画面を読み直す。params：足す・消す値（さがす・しぼり込み・月。null は消す）。keep：出し直した画面へ戻す、保存していない入力 */
   reload(params?: Record<string, string | null>, message?: string | null, keep?: Drafts): void;
   /** 一覧の続き（その一覧の名前と、続きの印） */
@@ -121,6 +123,9 @@ function busyButton(btn: HTMLElement | null | undefined): () => void {
   return () => { clearTimeout(timer); btn.textContent = label; btn.removeAttribute('disabled'); btn.removeAttribute('aria-busy'); };
 }
 
+/** 内容を外部の AI の会社へ送ってよいか（同意していなければ聞く）。画面が替わっていたら、進まない */
+const aiAllowed = async (host: ScreenHost): Promise<boolean> => (!host.allowAi || (await host.allowAi())) && host.live();
+
 /** 押したときに聞く項目があるもの：小さな画面で聞いて、そのまま送る（だめな所は、その場で出す） */
 function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>): void {
   if (!a.call) return;
@@ -153,6 +158,7 @@ function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>)
 }
 
 async function press(a: Action, host: ScreenHost, extra: Record<string, unknown> = {}, busy?: HTMLElement) {
+  if (a.call?.ai && !(await aiAllowed(host))) return;
   if (a.input.length && a.call) return inputSheet(a, host, extra);
   if (a.confirm && !(await confirmSheet({ title: a.confirm.title ?? a.label, text: a.confirm.text, ok: a.confirm.ok ?? a.label, danger: a.style === 'danger' }))) return;
   if (!host.live()) return;
@@ -229,6 +235,7 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
       (shown.first ?? status).scrollIntoView({ block: 'center' });
       return;
     }
+    if (submit.ai && !(await aiAllowed(host))) return;
     // 送る前の確かめ（一斉に送る、など。入力の確かめを通ってから聞く）
     if (submit.confirm && !(await confirmSheet({ title: submit.confirm.title ?? submit.label, text: submit.confirm.text, ok: submit.confirm.ok ?? submit.label }))) return;
     if (!host.live()) return;

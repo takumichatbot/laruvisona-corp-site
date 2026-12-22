@@ -3,7 +3,7 @@ LARU is the business app of LaruVisona, K.K. (Japan). One LARU account covers fo
 Demo account: the user name above is the administrator of a demo company. Items marked "見本" are samples (not real people or phone numbers). Actions on samples (replies, notes, publishing a sample article) only change the sample and are never sent to anyone.
 
 How to review:
-1. Sign in. Home shows today's numbers and the items that need attention.
+1. Sign in. At the first sign-in on a device, the app asks for permission to send data to third-party AI companies ("AI に送る内容"). For each service it lists what is sent and who receives it (OpenAI, Google Gemini, Anthropic Claude). "同意して続ける" = agree, "今は同意しない" = not now. Without permission, everything except the AI actions works, and each AI action asks again before anything is sent. The permission can be reviewed or withdrawn at any time: round account button (top right) > "AI に送る内容". After that, Home shows today's numbers and the items that need attention.
 2. 電話 (LARU CALL): calls answered by the AI. Open a call to see the reception slip, the AI summary and the transcript. "対応済みにする" marks it as handled. "メニュー" lists the phone settings (reception hours, greeting, questions, Q&A, voice, transfers).
 3. チャット (LARUbot): conversations with website visitors. In a conversation, staff can take it over from the AI ("自分が受け持つ"), assign it, leave notes (edit or delete them later), mark it as done, hand it back to the AI and reply (with saved replies, "定型文"; a photo can be attached in website chats). "メニュー" lists the bot settings and the customer tools (customers, deals, calendar, bookings, email, broadcasts, forms, integrations).
 4. HP (LARU HP): create a site ("サイトを作る"), edit the text and photos ("編集する"), change pages and design ("ページとデザイン") and preview it. Publishing needs a LARU HP plan.
@@ -11,6 +11,8 @@ How to review:
 6. Notifications: tap the round account button at the top right. In "通知", turn on "この端末で通知を受け取る", allow notifications, then tap "試しに通知を送る".
 7. In-app purchases: Home > "プランとお支払い". Each service has monthly auto-renewable subscriptions. The LARU CALL options (AI Team, Smart Transfer, follow-up call, AI sales call Lite / Standard / Pro) need a LARU CALL plan. "+10" and "+50" call credits are consumables. "購入を復元" restores purchases. A purchase applies to the company of the signed-in account. There are no purchase links that lead outside the app.
 8. For a service without a plan, its tab shows a short note and a button to the in-app plans.
-9. Account deletion: tap the round account button at the top right > "アカウントの削除へ進む".
+9. Reporting: AI output and abusive messages can be reported inside the app ("AI の内容・迷惑な相手を報告する" at the bottom of a conversation, a call or an article, or account button > "お問い合わせ・報告"). Unwanted phone numbers can be blocked in the phone settings ("着信拒否").
+10. Account deletion: tap the round account button at the top right > "アカウントの削除へ進む".
+11. Privacy policy: https://laruvisona.jp/privacy#laru-app (also linked from the sign-in screen and the account screen).
 
 Contact: please use the contact information above.

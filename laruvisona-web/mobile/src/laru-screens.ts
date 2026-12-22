@@ -14,6 +14,7 @@
   ・HP の画面（サイトのホーム・問い合わせ・公開・設定など）は、HP のサーバーが同じ形で出す（2026-12-17）。
     呼んでよい口は /api/app/ の下だけ（Scope）。HP の記述だけ、外のページ（公開したサイトなど）を https の URL で指せる
 */
+import { sendsToAi } from './ai-consent';
 import { LaruAuthError, type HttpMethod, type HttpResult } from './laru-auth-core';
 import type { DataFail, DataResult } from './laru-data';
 
@@ -82,8 +83,8 @@ export type Confirm = { title: string | null; text: string; ok: string | null };
 export type Action = {
   id: string | null; label: string; style: 'primary' | 'secondary' | 'danger';
   confirm: Confirm | null;
-  /** 呼ぶ口（無ければ、行き先を開くだけ） */
-  call: { method: Method; path: string; body: Record<string, unknown> } | null;
+  /** 呼ぶ口（無ければ、行き先を開くだけ）。ai：内容を外部の AI の会社へ送る操作（同意があるときだけ行う。src/ai-consent.ts） */
+  call: { method: Method; path: string; body: Record<string, unknown>; ai?: true } | null;
   /** 押したときに聞く項目 */
   input: Field[];
   open: Ref | null;
@@ -108,7 +109,7 @@ export type Block = BlockBase & (
   | { type: 'stats'; items: Array<{ label: string; value: string; hint: string | null }> }
   | { type: 'kv'; rows: Array<{ label: string; value: string; kind: KvKind }> }
   /** unsaved：入力を変えたときに出す文（書いていなければ「保存していない変更があります。」。送るまとまりでは「まだ送信していません。」など） */
-  | { type: 'form'; id: string; help: string | null; fields: Field[]; unsaved: string | null; submit: { label: string; method: Method; path: string; confirm: Confirm | null } | null }
+  | { type: 'form'; id: string; help: string | null; fields: Field[]; unsaved: string | null; submit: { label: string; method: Method; path: string; confirm: Confirm | null; ai?: true } | null }
   | { type: 'list'; id: string; items: Row[]; next: string | null; counts: Record<string, number>; filters: Filter[];
       search: { key: string; placeholder: string | null; value: string } | null; empty: string | null; add: Action | null; bulk: Action[] }
   | { type: 'text'; text: string }
@@ -292,7 +293,7 @@ export function parseAction(cid: Scope, v: unknown): Action | null {
     const path = appPath(cid, o.path);
     const method = String(o.method ?? 'POST').toUpperCase() as Method;
     if (!path || !METHODS.includes(method) || method === 'GET') return null;   // 呼べない口が書いてあるものは、出さない
-    call = { method, path, body: obj(o.body) ?? {} };
+    call = { method, path, body: obj(o.body) ?? {}, ...(sendsToAi({ method, path, label, flag: o.ai }) ? { ai: true as const } : {}) };
   }
   if (!call && !open) return null;
   return {
@@ -308,6 +309,17 @@ export function parseAction(cid: Scope, v: unknown): Action | null {
 const actions = (cid: Scope, v: unknown, max: number): Action[] => arr(v).flatMap((x) => { const a = parseAction(cid, x); return a ? [a] : []; }).slice(0, max);
 
 /* ── 入力の項目 ── */
+/** 資料の欄で、選べるものの種類が書いていないとき（larubot が受け取る種類と同じ） */
+const FILE_TYPES = 'image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation';
+/**
+ * 端末の選ぶ画面に渡す、ファイルの種類。いつも書く（書かないと、iOS は「写真またはビデオを撮る」を出し、マイクの許可の文が無いアプリは、
+ * ビデオを撮ろうとしたところで落ちる）。動画はどの画面も受け取らないので、動画と「何でも」は外す
+ */
+export function pickTypes(accept: string | null, image: boolean): string {
+  const kept = (accept ?? '').split(',').map((x) => x.trim())
+    .filter((x) => x && x !== '*' && x !== '*/*' && !/^video\//i.test(x) && !/^\.(mp4|m4v|mov|avi|webm|mkv|3gp)$/i.test(x));
+  return kept.length ? kept.join(',') : image ? 'image/*' : FILE_TYPES;
+}
 function parseOptions(v: unknown): Option[] {
   return arr(v).flatMap((x) => {
     const o = obj(x);
@@ -685,7 +697,8 @@ export function parseBlock(cid: Scope, v: unknown): Block | null {
       const s = obj(o.submit);
       const path = s ? appPath(cid, s.path) : null;
       const method = String(s?.method ?? 'PUT').toUpperCase() as Method;
-      const submit = s && path && METHODS.includes(method) && method !== 'GET' ? { label: str(s.label, 30) ?? '保存する', method, path, confirm: parseConfirm(s.confirm) } : null;
+      const submit = s && path && METHODS.includes(method) && method !== 'GET' ? { label: str(s.label, 30) ?? '保存する', method, path, confirm: parseConfirm(s.confirm),
+        ...(sendsToAi({ method, path, label: `${title ?? ''} ${str(s.label, 30) ?? ''}`, flag: s.ai }) ? { ai: true as const } : {}) } : null;
       return { type: 'form', title, id, help: str(o.help, 600), fields, unsaved: str(o.unsaved, 60), submit };
     }
     case 'list': {

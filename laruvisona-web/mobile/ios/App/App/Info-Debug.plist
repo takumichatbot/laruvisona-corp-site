@@ -84,11 +84,11 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>サイトに載せる写真を選ぶために使います。選んだ写真だけを読み込みます。</string>
+	<string>サイトに載せる写真、チャットの返信に付ける画像、商品・名刺の写真などを選ぶために使います。選んだ写真だけを読み込みます。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>この操作では写真を保存しません。</string>
+	<string>QR コードなどの画像を、写真に保存するときに使います（「画像を保存」を選んだときだけ）。</string>
 	<key>NSCameraUsageDescription</key>
-	<string>サイトに載せる写真を、その場で撮るときに使います（写真を選ぶ画面で「写真を撮る」を選んだときだけ）。</string>
+	<string>サイトに載せる写真、チャットの返信に付ける画像、商品・名刺の写真などを、その場で撮るときに使います（「写真を撮る」を選んだときだけ）。</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

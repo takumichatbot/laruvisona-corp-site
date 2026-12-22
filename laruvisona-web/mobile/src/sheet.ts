@@ -14,6 +14,7 @@ export type Sheet = { el: HTMLElement; body: HTMLElement; close: () => void; clo
 
 export function openSheet(o: { title: string; text?: string | null; testid?: string }, ...body: Array<Node | null | false>): Sheet {
   const last = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  document.querySelector('.toast')?.remove();   // 出たままの知らせ（受け持ちました、など）が、答えるボタンに重ならないように
   let done!: () => void;
   const closed = new Promise<void>((r) => { done = r; });
   const inner = h('div', { class: 'sheet-body' }, ...body);

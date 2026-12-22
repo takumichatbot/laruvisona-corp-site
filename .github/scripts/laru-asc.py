@@ -370,9 +370,34 @@ def show_block(title, t):
         say('    | ' + ln)
 
 
+def show_app_info(app):
+    """アプリの情報：名前・プライバシーポリシーの URL・種類・年齢の区分の答え（まだ答えていない項目も名前で出す）"""
+    say('== アプリの情報')
+    at = (call('GET', f'/v1/apps/{app}').get('data') or {}).get('attributes') or {}
+    say(f"  主な言語 {at.get('primaryLocale')}・第三者の内容の権利 {at.get('contentRightsDeclaration') or '答えていない'}")
+    infos, _ = all_pages(f'/v1/apps/{app}/appInfos', {'limit': 5})
+    for inf in infos:
+        ia = inf.get('attributes') or {}
+        say(f"  情報の版 {inf['id'][:8]}…：{ia.get('state') or ia.get('appStoreState')}・年齢の区分 {ia.get('appStoreAgeRating') or 'まだ'}")
+        for l in all_pages(f'/v1/appInfos/{inf["id"]}/appInfoLocalizations', {'limit': 50})[0]:
+            la = l.get('attributes') or {}
+            say(f"    {la.get('locale')}：名前「{la.get('name')}」・副題「{la.get('subtitle') or ''}」・プライバシーポリシー {la.get('privacyPolicyUrl') or 'なし'}")
+        for k in ('primaryCategory', 'secondaryCategory'):
+            c = call('GET', f'/v1/appInfos/{inf["id"]}/{k}').get('data') or {}
+            say(f"    {'主な種類' if k == 'primaryCategory' else '2 つ目の種類'}：{c.get('id') or 'なし'}")
+        ra = (call('GET', f'/v1/appInfos/{inf["id"]}/ageRatingDeclaration').get('data') or {}).get('attributes') or {}
+        said = {k: v for k, v in sorted(ra.items()) if v is not None}
+        say('    年齢の区分の答え：' + ('・'.join(f'{k}={v}' for k, v in said.items() if v not in (False, 'NONE')) or '（「なし」以外の答えは無い）'))
+        say(f"      「なし」の答え {sum(1 for v in said.values() if v in (False, 'NONE'))} 件・まだ答えていない項目：" + ('・'.join(k for k, v in sorted(ra.items()) if v is None) or 'なし'))
+
+
 def cmd_review_state(a):
     """審査に出す前の様子を読むだけ（何も変えない）。審査用アカウントの名前・パスワード、連絡先の中身は出さない"""
     app = app_id()
+    try:
+        show_app_info(app)
+    except ApiError as e:
+        say(f'  読めません：{e}')
     say('== App Store の版')
     vers, _ = all_pages(f'/v1/apps/{app}/appStoreVersions', {'filter[platform]': 'IOS', 'limit': 10})
     for v in vers[:3]:
