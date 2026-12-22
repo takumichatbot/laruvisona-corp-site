@@ -26,7 +26,7 @@ await p.click('nav.tabbar button[data-tab="hp"]'); await settle();
 await p.locator('main button', { hasText: '多言語翻訳' }).first().click(); await settle(); await p.screenshot({ path: `${OUT}1.png` });
 const row = () => p.locator('main button', { hasText: 'English' }).first();
 const run = async () => { await row().click(); await p.click('[data-testid="confirm-ok"]'); await p.waitForSelector('[data-testid="toast"]', { timeout: 60000 }); const t = await p.locator('[data-testid="toast"]').innerText(); await settle(); return t; };
-const t0 = Date.now(); const m1 = await run(); console.log('   ', m1, `${Date.now() - t0}ms`, JSON.stringify(await (await fetch(A)).json())); ok('英語へ翻訳できる', /翻訳が完了しました（\d+件）/.test(m1), m1);
+const t0 = Date.now(); const m1 = await run(); console.log('   ', m1, `${Date.now() - t0}ms`, JSON.stringify(await (await fetch(A)).json())); ok('英語へ翻訳できる', /英語に訳しました（\d+件）/.test(m1), m1);
 await p.screenshot({ path: `${OUT}2.png`, fullPage: true }); const body = await p.locator('main').innerText(); ok('翻訳のあとの見本と、言語別の URL が出る', /\[English\]/.test(body) && /lang=en/.test(body), body.slice(0, 300));
 const url = (/https?:\/\/\S+lang=en/.exec(body) ?? [])[0] ?? ''; console.log('    URL', url);
 // 公開ページ（独自ドメインの Host で、手元の HP サービスから読む）
