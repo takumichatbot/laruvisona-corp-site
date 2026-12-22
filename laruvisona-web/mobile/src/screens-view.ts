@@ -12,6 +12,7 @@ import { closeAllSheets, confirmSheet, openSheet } from './sheet';
 import { findMenu, SEARCH_FROM } from './menu-search';
 import type { PhotoTools } from './photo-source';
 import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type RichArticle, type Upload } from './screens-form';
+import { failText } from './plain-words';
 import { applyDraft, bodyOf, changedBody, initialValues, isDirty, startsAi, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
 import type { DataResult } from './laru-data';
 
@@ -158,8 +159,9 @@ function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>)
     idle();
     if (r.ok) { s.close(); return after(host, a, r, 'できました。'); }
     if (r.relogin) { s.close(); return host.relogin(); }
-    const rest = r.fields ? showErrors(ui, r.fields).rest : [];
-    status.textContent = [r.message, ...rest].filter(Boolean).join(' '); status.hidden = false;
+    const shown = r.fields ? showErrors(ui, r.fields) : { first: null, rest: [] as string[] };
+    status.textContent = failText(r.message, r.fields, shown); status.hidden = false;
+    shown.first?.scrollIntoView({ block: 'center' });
   });
 }
 
@@ -257,7 +259,7 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
     if (r.ok) return after(host, { then: 'reload' }, r, submit.method === 'PUT' || submit.method === 'PATCH' ? '保存しました。' : r.value.screen ? null : 'できました。', values);
     if (r.relogin) return host.relogin();
     const shown = r.fields ? showErrors(ui, r.fields) : { first: null, rest: [] as string[] };
-    status.textContent = [r.message, ...shown.rest].filter(Boolean).join(' '); status.hidden = false;
+    status.textContent = failText(r.message, r.fields, shown); status.hidden = false;
     (shown.first ?? status).scrollIntoView({ block: 'center' });
   });
   return form;

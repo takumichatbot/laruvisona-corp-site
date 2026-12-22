@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { plainWords } from '../mobile/src/plain-words.ts';
+import { failText, plainWords } from '../mobile/src/plain-words.ts';
 import { previewFrames, previewPage } from '../mobile/src/preview-html.ts';
 import { createLaruScreens, hpScope, parseScreen } from '../mobile/src/laru-screens.ts';
 import { exportToHTML } from '../lib/html-export.ts';
@@ -47,9 +47,9 @@ test('プレビュー：地図と動画は、空の箱でなく、何が出る�
   assert.match(previewFrames('<iframe src="https://example.com/x"></iframe>'), /ほかのページの中身/);
 });
 
-test('見本の記事には「AI で書き直す」を出さない・無料プランの公開は、プランの画面へ進める', () => {
+test('「AI で書き直す」は、見本の記事にも出す（larubot の出荷 381 から開ける）・無料プランの公開は、プランの画面へ進める', () => {
   const src = fs.readFileSync(new URL('../mobile/src/main.ts', import.meta.url), 'utf8');
-  assert.match(src, /const rewriteButton = d\.canEdit && canRewrite && !d\.sample \?/);
+  assert.match(src, /const rewriteButton = d\.canEdit && canRewrite \? h\(/);
   assert.match(src, /subscription_required'\) \{[\s\S]{0,700}plansScreen\('hp', null, '', \(\) => void openSite\(s\.id\)\)/);
 });
 
@@ -76,4 +76,14 @@ test('プレビュー：ページがいくつもあるサイトは、選んだ�
   assert.match(previewPage(html, 1), /<a class="lhp-nav-link lhp-nav-active" data-page="p2"/);
   assert.equal(previewPage(html, 9), html, '無いページは、そのまま');
   assert.match(previewFrames(html), /a\[href\]:not\(\[href\^="#"\]\)\{pointer-events:none\}/);
+});
+
+test('送ったあとの文：欄に出した文と同じことを、下にもう一度は書かない', () => {
+  const same = '文章は、100 字から 20,000 字までで入れてください。';
+  assert.equal(failText(same, { text: same }, { first: {}, rest: [] }), '入力を確かめてください。');
+  assert.equal(failText('確かめてください。', { text: same }, { first: {}, rest: [] }), '確かめてください。');
+  assert.equal(failText('できませんでした。', undefined, { first: null, rest: [] }), 'できませんでした。');
+  // 出し先の無い欄の文は、下に出す（同じ文なら 1 回だけ）
+  assert.equal(failText(same, { hidden: same }, { first: null, rest: [same] }), same);
+  assert.equal(failText(same, { text: same, other: '番号を入れてください。' }, { first: {}, rest: ['番号を入れてください。'] }), '入力を確かめてください。 番号を入れてください。');
 });

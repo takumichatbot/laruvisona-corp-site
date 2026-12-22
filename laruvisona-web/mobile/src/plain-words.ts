@@ -24,3 +24,9 @@ export function plainWords(text: string): string {
   const head = m[1].trim().replace(/^ON にできません$/, 'まだオンにできません');
   return `${head}。先に要るもの：${known.join('・')}`;
 }
+
+/** 送ったあとの、まとまりの下の文。欄に出した文と同じことを、もう一度は書かない（1 つだけ違うとき、サーバーは同じ文を両方に入れて返す） */
+export function failText(message: string, fields: Record<string, string> | undefined, shown: { first: unknown; rest: string[] }): string {
+  const same = !!shown.first && Object.values(fields ?? {}).includes(message);
+  return [same ? '入力を確かめてください。' : message, ...shown.rest.filter((x) => x !== message || same)].filter(Boolean).join(' ');
+}
