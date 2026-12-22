@@ -13,7 +13,9 @@ test('外部API呼び出しは有限時間で失敗を利用者へ返す', () =>
   ]) {
     assert.match(read(path), /AbortSignal\.timeout\(/, path);
   }
-  assert.match(read('../app/api/contact/route.ts'), /api\.line\.me[\s\S]+AbortSignal\.timeout\(8_000\)/);
+  // LINE への知らせは lib/contact-channels.ts（問い合わせの受け口と、試しの送信の両方が使う）
+  assert.match(read('../lib/contact-channels.ts'), /api\.line\.me[\s\S]+AbortSignal\.timeout\(8_000\)/);
+  assert.match(read('../app/api/contact/route.ts'), /pushLine\(line, lineMessage\)/);
 });
 
 test('Instagramの秘密入力を有限化し、保存エラーの内部詳細を返さない', () => {

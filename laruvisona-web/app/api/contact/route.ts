@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
-import { safeFetch } from '@/lib/safe-fetch';
+import { lineChannelOf, postWebhook, pushLine } from '@/lib/contact-channels';
 import { escapeContactHtml, parseContactSubmission, readContactBody, singleLine } from '@/lib/contact-contract';
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from '@/lib/site-notify';
 import { claimPublicRate } from '@/lib/public-rate-limit';
@@ -271,8 +271,7 @@ export async function POST(req: Request) {
 </html>`;
 
   // LINE Messaging API: lineNotifyToken に「チャネルアクセストークン\n送信先ID」を保持
-  const lineRaw = (settings?.lineNotifyToken as string) || '';
-  const [lineChannelToken, lineTarget] = lineRaw.split('\n').map(s => s.trim());
+  const line = lineChannelOf(settings?.lineNotifyToken);
   const webhookUrl = (settings?.webhookUrl as string) || '';
   const lineMessage = `【${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}】${site.name}\nお名前: ${name}\nメール: ${email}${phone ? `\nTEL: ${phone}` : ''}${message ? `\nメッセージ: ${message.slice(0, 200)}` : ''}`;
 
@@ -298,18 +297,7 @@ export async function POST(req: Request) {
       html: autoReplyHtml,
     }).then(result => ({ ok: !result.error, id: result.data?.id ?? null, channel: 'customer_email' as const }))
       .catch(() => ({ ok: false, id: null, channel: 'customer_email' as const })),
-    ...(lineChannelToken && lineTarget ? [
-      fetch('https://api.line.me/v2/bot/message/push', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${lineChannelToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ to: lineTarget, messages: [{ type: 'text', text: lineMessage }] }),
-        signal: AbortSignal.timeout(8_000),
-      }).then(result => ({ ok: result.ok, id: null, channel: 'line' as const }))
-        .catch(() => ({ ok: false, id: null, channel: 'line' as const })),
-    ] : []),
+    ...(line ? [pushLine(line, lineMessage).then(result => ({ ok: result.ok, id: null, channel: 'line' as const }))] : []),
   ]);
 
   // `accepted` は「メール配信の会社が受け付けた」という意味しかない。
@@ -325,7 +313,7 @@ export async function POST(req: Request) {
     notification_at: deliveryAt,
     owner_email_status: deliveryState.owner_email || 'not_configured',
     customer_email_status: deliveryState.customer_email || 'not_configured',
-    line_status: deliveryState.line || (lineChannelToken && lineTarget ? 'failed' : 'not_configured'),
+    line_status: deliveryState.line || (line ? 'failed' : 'not_configured'),
     ...deliveryIds,
   };
   if (deliveryState.owner_email !== 'accepted') {
@@ -336,23 +324,11 @@ export async function POST(req: Request) {
   // Fire webhook and record delivery result in contact's extra_fields
   if (webhookUrl && contactRow?.id) {
     const webhookAt = new Date().toISOString();
-    try {
-      // Webhook先はテナントが自由に入れられるので、内部ネットワークへ
-      // 飛ばされないよう safeFetch を通す。
-      const whRes = await safeFetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: type || 'contact', siteName: site.name, name, email, phone: phone || null, message: message || null, extraFields: extraFields || null }),
-      }, { timeoutMs: 8000, maxRedirects: 2 });
-      const whStatus = whRes.ok ? 'success' : 'failed';
-      await supabase.from('contacts').update({
-        extra_fields: { ...notificationFields, webhook_status: whStatus, webhook_at: webhookAt, webhook_code: String(whRes.status) },
-      }).eq('id', contactRow.id);
-    } catch {
-      await supabase.from('contacts').update({
-        extra_fields: { ...notificationFields, webhook_status: 'failed', webhook_at: webhookAt, webhook_code: 'error' },
-      }).eq('id', contactRow.id);
-    }
+    // Webhook先はテナントが自由に入れられるので、内部ネットワークへ飛ばされないよう safeFetch を通す（lib/contact-channels.ts）
+    const wh = await postWebhook(webhookUrl, { type: type || 'contact', siteName: site.name, name, email, phone: phone || null, message: message || null, extraFields: extraFields || null });
+    await supabase.from('contacts').update({
+      extra_fields: { ...notificationFields, webhook_status: wh.ok ? 'success' : 'failed', webhook_at: webhookAt, webhook_code: wh.code },
+    }).eq('id', contactRow.id);
   } else {
     const saved = await supabase.from('contacts').update({ extra_fields: notificationFields }).eq('id', contactRow.id);
     // ここに配信IDを残せないと、あとから来る webhook（届いた／戻ってきた）が

@@ -89,8 +89,11 @@ test('scan-url は素のfetchを使っていない', () => {
 });
 
 test('お問い合わせWebhookも素のfetchを使っていない', () => {
-  const src = read('app/api/contact/route.ts');
-  assert.match(src, /from '@\/lib\/safe-fetch'/);
-  assert.match(src, /await safeFetch\(webhookUrl/);
-  assert.equal(/await fetch\(webhookUrl/.test(src), false);
+  // 送る所は lib/contact-channels.ts（問い合わせの受け口と、試しの送信の両方が使う。2026-12-22）
+  assert.match(read('app/api/contact/route.ts'), /await postWebhook\(webhookUrl/);
+  const src = read('lib/contact-channels.ts');
+  assert.match(src, /from '\.\/safe-fetch'/);
+  assert.match(src, /await safeFetch\(url, \{ method: 'POST'/);
+  assert.equal(/await fetch\(url/.test(src), false);
+  for (const p of ['app/api/contact/route.ts', 'app/api/sites/[id]/notify-test/route.ts']) assert.equal(/await fetch\(/.test(read(p)), false, p);
 });

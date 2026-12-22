@@ -228,19 +228,35 @@ await check('計測：見た・押したが、アプリの「アクセス」と�
   assert(hm.blocks?.length, 'ヒートマップの画面');
 });
 
-await check('合言葉：付けると、公開のページの前に聞く。合っていれば開く', async () => {
-  const st = await screen('hp.site', S);
-  const f = (st.blocks ?? []).filter((b) => b.type === 'form').find((b) => b.fields.some((x) => /password/i.test(x.key)));
-  if (!f) { console.log('　（合言葉の欄は、アプリのサイトの設定に無い。Web の設定の口で確かめる）'); }
-  const r = await api(`/api/sites/${site.id}/password`, { method: 'PUT', body: { password: 'himitsu-1' } });
-  if (r.status === 404 || r.status === 405) { console.log(`　（合言葉の口が無い：${r.status}）`); return; }
-  assert(r.status === 200, `合言葉 ${r.status} ${r.text.slice(0, 200)}`);
-  const c3 = await browser.newContext({ locale: 'ja-JP' }); const p3 = await c3.newPage();
-  await until(async () => { await p3.goto(url, { waitUntil: 'domcontentloaded' }); return await p3.locator('input[type="password"]').count() > 0 && !(await p3.getByText('いつもの一杯を').count()); }, '合言葉を聞かれない', 20_000);
-  await p3.locator('input[type="password"]').first().fill('himitsu-1');
-  await p3.keyboard.press('Enter');
+await check('くわしい設定：閲覧パスワードを付けると、公開のページの前に聞く（本文は配らない）。違えば入れない・合えば開く・外せる', async () => {
+  const f = blockOf(await screen('hp.site.more', S), 'form', (b) => b.id === 'lock');
+  const save = (values) => api(f.submit.path, { method: f.submit.method, body: { values } });
+  eq((await save({ locked: true, sitePassword: 'himitsu-1' })).status, 200, '付ける');
+  const h = await (await fetch(url)).text();
+  assert(h.includes('閲覧制限') && !h.includes('いつもの一杯を'), '合っていない人に、本文を配っている');
+  const c3 = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' }); const p3 = await c3.newPage();
+  await p3.goto(url, { waitUntil: 'domcontentloaded' });
+  await p3.locator('input[type="password"]').fill('chigau'); await p3.keyboard.press('Enter');
+  await p3.getByText('パスワードが違います').waitFor();
+  await p3.screenshot({ path: `${OUT}/lock.png` });
+  await p3.locator('input[type="password"]').fill('himitsu-1'); await p3.keyboard.press('Enter');
   await p3.getByText('いつもの一杯を').first().waitFor({ timeout: 10_000 });
   await c3.close();
+  eq((await save({ locked: false })).status, 200, '外す');
+  assert((await (await fetch(url)).text()).includes('いつもの一杯を'), '外しても開けない');
+});
+
+await check('くわしい設定：いちばん下の帯が、公開し直すと出る。リンクが効く', async () => {
+  const f = blockOf(await screen('hp.site.more', S), 'form', (b) => b.id === 'footer');
+  const values = Object.fromEntries(f.fields.map((x) => [x.key, x.value]));
+  const r = await api(f.submit.path, { method: f.submit.method, body: { values: { ...values, enabled: true, tagline: '東京都渋谷区 1-1\n03-0000-0000', links: [{ label: 'お問い合わせ', href: '#contact' }] } } });
+  eq(r.status, 200, `保存 ${r.text.slice(0, 200)}`);
+  await act('site.publish', S);
+  const p4 = await ctx.newPage();
+  await until(async () => { await p4.goto(url, { waitUntil: 'domcontentloaded' }); return await p4.locator('footer').getByText('東京都渋谷区 1-1').count() > 0; }, 'フッターが出ない', 20_000);
+  await p4.locator('footer').scrollIntoViewIfNeeded(); await p4.waitForTimeout(400);
+  await p4.screenshot({ path: `${OUT}/footer.png` });
+  await p4.close();
 });
 
 await check('画面のエラー（JavaScript の例外・小窓）が出ていない', async () => {

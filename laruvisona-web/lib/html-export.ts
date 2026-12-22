@@ -1836,6 +1836,7 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-mg .lhp-mg-note.ng{color:#b91c1c}
 .lhp-mg-link{border:none;background:none;padding:6px;color:#475569;font:inherit;font-size:.8rem;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .lhp-mg-body{text-align:left}
+.lhp-mg-body>:first-child{margin-top:0}
 .lhp-mg-foot{display:flex;justify-content:space-between;align-items:center;margin-top:20px;padding-top:12px;border-top:1px solid var(--lhp-d-line,#e2e8f0)}
 .lhp-form-success{text-align:center;padding:40px 24px;color:#16a34a;font-weight:700;font-size:1.1rem;background:#f0fdf4;border-radius:12px;border:1px solid #bbf7d0}
 .lhp-share-row{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
@@ -2585,18 +2586,18 @@ ${gaEventScript}
     });
   });
 })();</script>
-${settings.globalFooter?.enabled ? `<footer style="background:${settings.globalFooter.bgColor};color:${settings.globalFooter.textColor}">
-<div style="max-width:1100px;margin:0 auto;padding:40px 32px">
-<div style="display:flex;flex-wrap:wrap;gap:32px;margin-bottom:24px">
-<div style="flex:1;min-width:180px">
-<div style="font-weight:900;font-size:1.1rem;color:#fff;margin-bottom:4px">${escapeHtml(settings.globalFooter.logo)}</div>
-${settings.globalFooter.tagline ? `<div style="font-size:.875rem;opacity:.6">${escapeHtml(settings.globalFooter.tagline)}</div>` : ''}
+${settings.globalFooter?.enabled ? `<footer style="background:${safeCssColor(settings.globalFooter.bgColor, '#111827')};color:${safeCssColor(settings.globalFooter.textColor, '#e5e7eb')}">
+<div style="max-width:1100px;margin:0 auto;padding:40px 24px">
+<div style="display:flex;flex-wrap:wrap;gap:24px 40px;margin-bottom:24px">
+<div style="flex:1;min-width:200px">
+<div style="font-weight:700;font-size:1.05rem;margin-bottom:4px">${escapeHtml(settings.globalFooter.logo || siteName)}</div>
+${settings.globalFooter.tagline ? `<div style="font-size:.875rem;opacity:.7;white-space:pre-line;line-height:1.8">${escapeHtml(settings.globalFooter.tagline)}</div>` : ''}
 </div>
-${settings.globalFooter.links.length > 0 ? `<div style="display:flex;flex-wrap:wrap;gap:16px 24px;align-items:start">
-${settings.globalFooter.links.map(l => `<a href="${escapeHtml(l.href)}" style="color:inherit;opacity:.7;font-size:.875rem;text-decoration:none">${escapeHtml(l.label)}</a>`).join('')}
-</div>` : ''}
+${settings.globalFooter.links?.length ? `<nav aria-label="フッター" style="display:flex;flex-wrap:wrap;gap:12px 24px;align-items:start">
+${settings.globalFooter.links.filter(l => l?.label).map(l => `<a href="${escapeHtml(safeUrl(l.href, '#'))}" style="color:inherit;opacity:.8;font-size:.875rem;text-decoration:none">${escapeHtml(l.label)}</a>`).join('')}
+</nav>` : ''}
 </div>
-<div style="border-top:1px solid rgba(255,255,255,.1);padding-top:16px;font-size:.75rem;opacity:.5">${escapeHtml(settings.globalFooter.copyright)}</div>
+${settings.globalFooter.copyright ? `<div style="border-top:1px solid color-mix(in srgb,currentColor 16%,transparent);padding-top:16px;font-size:.75rem;opacity:.6">${escapeHtml(settings.globalFooter.copyright)}</div>` : ''}
 </div>
 </footer>` : ''}
 </body>

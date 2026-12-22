@@ -14,6 +14,7 @@ import {
   type Action, type Block, type Row, type Screen,
 } from '../wire';
 import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sText, siteIdOf, type SiteRow } from './common';
+import { MORE_ROW, moreLink } from './site-more';
 import { contactCounts } from './contacts';
 import { siteNotifyEmail } from '@/lib/site-notify';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -51,6 +52,7 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean }): Array<
     { title: 'サイト', rows: [
       { id: 'publish', title: '公開', sub: site.published ? '公開の準備・公開し直す・非公開にする' : '公開の準備・公開する', screen: 'hp.publish' },
       { id: 'site', title: 'サイトの設定', sub: '名前・URL・問い合わせの届け先・アクセス解析の測定 ID', screen: 'hp.site' },
+      MORE_ROW,
       { id: 'laru', title: 'チャットと SEO の記事', sub: 'サイトに、LARUbot のチャットの窓と LARU SEO の記事を出す', screen: 'hp.laru' },
       { id: 'domain', title: '独自ドメイン', sub: site.custom_domain ? site.custom_domain : 'お持ちのドメインを、公開の URL にする', screen: 'hp.domain' },
       { id: 'share', title: 'QR コード・共有', sub: 'お店に置く QR コード・URL のコピー', screen: 'hp.share' },
@@ -266,6 +268,7 @@ async function siteScreen(e: Env): Promise<Screen> {
     acts.push({ label: 'このサイトを削除する', style: 'danger', method: 'DELETE', path: doPath('site.delete', { site: site.id }), then: 'back',
       confirm: { title: `「${site.name}」を削除しますか？`, text: '削除すると、サイトの内容・問い合わせ・履歴は元に戻せません。公開中のサイトは、見られなくなります。', ok: '削除する' } });
   }
+  blocks.push({ type: 'list', id: 'more', items: [{ id: MORE_ROW.id, title: MORE_ROW.title, sub: MORE_ROW.sub, open: moreLink(site.id) }] });
   if (acts.length) blocks.push({ type: 'buttons', title: 'サイトの複製・削除', items: acts });
   return { screen: 'hp.site', title: 'サイトの設定', sub: site.name, blocks };
 }
