@@ -51,7 +51,7 @@ export type Field = FieldBase & (
   | { type: 'richtext'; value?: string; max?: number }
   | { type: 'group'; fields: Field[] }
   /** compact：1 件を 1 行に並べる（時間帯の「開始・終了」など、短い項目が 2〜3 個のとき） */
-  | { type: 'repeat'; fields: Field[]; value?: Array<Record<string, unknown>>; item_label?: string; add_label?: string; min?: number; max?: number; compact?: boolean }
+  | { type: 'repeat'; fields: Field[]; value?: Array<Record<string, unknown>>; item_label?: string; add_label?: string; min?: number; max?: number; compact?: boolean; empty?: string }
 );
 
 export type Action = {
@@ -89,7 +89,8 @@ export type Block = BlockBase & (
   | { type: 'chart'; kind: 'bar' | 'line'; labels: string[]; series: Array<{ label: string; values: number[] }>; unit?: string }
   /** marks：number＝順に進める手順（既定）、check＝確かめの一覧（済み ✓・まだ ！） */
   | { type: 'steps'; marks?: 'number' | 'check'; items: Array<{ title: string; text?: string; done: boolean; action?: Action }> }
-  | { type: 'calendar'; month: string; days: Array<{ date: string; state?: string; count?: number; label?: string }>; open?: Ref }
+  // today・value：今日と、選んでいる日（日本の日付）。min より前は押せない
+  | { type: 'calendar'; month: string; today?: string; value?: string; min?: string; days: Array<{ date: string; state?: string; count?: number; label?: string }>; open?: Ref }
   | { type: 'image'; url: string; alt?: string }
   /** 押せるものの並び（画面の途中に置く） */
   | { type: 'buttons'; items: Action[] }

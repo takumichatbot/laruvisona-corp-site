@@ -95,7 +95,7 @@ async function domainScreen(e: Env, o: { message?: string; tone?: 'ok' | 'info' 
     blocks.push({ type: 'note', tone: 'info', text: '独自ドメインの追加・確認・解除は、会社の管理者だけができます。' });
   }
   blocks.push({ type: 'text', title: 'まだドメインを持っていないとき', text: `${DOMAIN_BILLING_NOTE}\n${DOMAIN_OWNERSHIP_NOTE}` });
-  if (data.notes?.length) blocks.push({ type: 'text', title: 'DNS の設定について', text: data.notes.map((n) => `・${n}`).join('\n') });
+  if (data.notes?.length && data.domains.some((d) => NEEDS_DNS.has(d.status))) blocks.push({ type: 'text', title: 'DNS の設定について', text: data.notes.map((n) => `・${n}`).join('\n') });
   return {
     screen: 'hp.domain', title: '独自ドメイン',
     sub: 'お持ちのドメインを、このサイトの公開URLにします。無くても、標準の URL で公開できます。',

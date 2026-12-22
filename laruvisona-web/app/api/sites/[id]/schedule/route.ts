@@ -5,13 +5,23 @@ import { notifyAppointment } from "@/lib/scheduling/notify";
 import { owner, readBody, reply, fail } from "@/lib/scheduling/server";
 import {
   parseSchedule,
-  defaultSchedule,
+  firstSchedule,
   uuidPattern,
   validDay,
   jstDay,
 } from "@/lib/scheduling/config";
+import { ownFacts } from "@/lib/site-own-facts";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
+/** サイトの営業時間：検索向けの情報（SEO設定）に入っていればそれを、無ければ「営業時間」の節を読む */
+function siteHours(row: { blocks_json?: unknown; settings_json?: unknown } | null): string[] {
+  const info = (row?.settings_json as { businessInfo?: { openingHours?: unknown } } | null)?.businessInfo?.openingHours;
+  const set = Array.isArray(info) ? info.filter((x): x is string => typeof x === "string") : [];
+  if (set.length) return set;
+  const blocks = row?.blocks_json;
+  const pages = Array.isArray(blocks) ? [{ blocks }] : (blocks as { pages?: Array<{ blocks?: unknown }> } | null)?.pages;
+  return ownFacts(Array.isArray(pages) ? pages : []).hours;
+}
 export async function GET(req: Request, { params }: Context) {
   const { id } = await params;
   const auth = await owner(id);
@@ -71,9 +81,16 @@ export async function GET(req: Request, { params }: Context) {
     }
     month = { month: monthParam, days };
   }
+  // まだ何も決めていないとき：サイトに書いてある営業時間を、初めの値にする（同じことを 2 回入れなくてよいように）
+  let first: ReturnType<typeof firstSchedule> | null = null;
+  if (!calendar.data?.config) {
+    const own = await auth.db.from("sites").select("blocks_json,settings_json").eq("id", id).maybeSingle();
+    first = firstSchedule(own.error ? [] : siteHours(own.data));
+  }
   return reply({
     site: auth.site,
-    config: calendar.data?.config || defaultSchedule(),
+    config: calendar.data?.config || first?.config,
+    ...(first?.hoursFromSite ? { hoursFromSite: true } : {}),
     version: calendar.data?.version || 0,
     appointments: appointments.data,
     events: events.data,

@@ -6,7 +6,7 @@
   読み書きは、今ある API（/api/sites/[id]/schedule・schedule/slots・schedule/payments）をそのまま使う。言葉は Web の画面と同じ。
   時刻は、すべて日本の時刻（お店の時刻）。
 */
-import { WEEKDAYS, clock, defaultWeekly, jstDay, validDay, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
+import { WEEKDAYS, clock, defaultWeekly, followHours, jstDay, validDay, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
 import { bookingPublicUrl, installScheduleBlock } from '@/lib/scheduling/setup';
 import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { randomUUID } from 'node:crypto';
@@ -27,7 +27,7 @@ type Appointment = {
 type BookingEvent = { id: string; appointment_id: string; revision: number; action: string; created_at: string; notified: boolean | null };
 type Loaded = {
   site: { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean };
-  config: ScheduleConfig; version: number; appointments: Appointment[]; events: BookingEvent[]; month?: { month: string; days: Record<string, number> };
+  config: ScheduleConfig; version: number; hoursFromSite?: boolean; appointments: Appointment[]; events: BookingEvent[]; month?: { month: string; days: Record<string, number> };
 };
 
 const ID = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -94,11 +94,11 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
         ...(!d.config.enabled && write ? { action: { label: '受付の設定へ', open: toTab('settings') } } : {}) });
     }
     const counts = d.month?.days ?? {};
-    // カレンダー：日ごとの予約の数。休業日は「休」
+    // カレンダー：日ごとの予約の数。お休みの日（曜日のお休み・日を決めた休み）は「休」。入っている予約を見られるように、押せる
     const cells = new Map<string, { date: string; count?: number; state?: string; label?: string }>();
     for (const [date, n] of Object.entries(counts)) cells.set(date, { date, count: n });
-    for (const date of d.config.daysOff) if (date.startsWith(month)) cells.set(date, { ...(cells.get(date) ?? { date }), state: 'off', label: '休' });
-    blocks.push({ type: 'calendar', month, open: toScreen('hp.booking', { site, tab: 'agenda' }), days: Array.from(cells.values()) });
+    if (d.version > 0) for (const date of closedDays(d.config, month)) { const c = cells.get(date); cells.set(date, c?.count ? { ...c, state: 'closed' } : { date, state: 'closed', label: '休' }); }
+    blocks.push({ type: 'calendar', month, today, value: day, open: toScreen('hp.booking', { site, tab: 'agenda' }), days: Array.from(cells.values()) });
     const items: Row[] = d.appointments.map((a) => ({
       id: a.id, title: `${a.name} 様`,
       sub: [`${hm(a.starts_at)}〜${hm(a.ends_at)}`, a.service_name, `${count(a.price)}円`].join('・'),
@@ -208,7 +208,7 @@ async function moveScreen(e: Env): Promise<Screen> {
   const slots = (Array.isArray(r.data?.slots) ? r.data.slots : []) as Array<{ startsAt: string }>;
   const blocks: Block[] = [
     { type: 'kv', rows: [{ label: 'いまの日時', value: `${dayLabel(jstDay(new Date(a.starts_at)))} ${hm(a.starts_at)}〜${hm(a.ends_at)}` }, { label: 'メニュー', value: a.service_name }, { label: '担当者', value: a.staff_name }] },
-    { type: 'calendar', title: '変更先の日付', month, days: [], open: toScreen('hp.appointment.move', { site, id: a.id, from, ...(staff ? { staff } : {}) }) },
+    { type: 'calendar', title: '変更先の日付', month, today: jstDay(e.now), min: jstDay(e.now), value: day, days: closedDays(d.config, month).map((date) => ({ date, state: 'closed', label: '休' })), open: toScreen('hp.appointment.move', { site, id: a.id, from, ...(staff ? { staff } : {}) }) },
     {
       type: 'list', id: 'slots', title: `${dayLabel(day)}の空き時間`,
       filters: people.length > 1 ? [{ key: 'staff', label: '担当者', value: staff, options: [{ value: '', label: '指名なし' }, ...people.map((p) => ({ value: p.id, label: p.name }))] }] : [],
@@ -232,9 +232,9 @@ const minutesOf = (v: unknown, end = false): number | null => {
   return end && n === 0 ? 1440 : n;                // 終了 00:00 は、翌日 0 時
 };
 /** 曜日ごとの時間帯の入力（7 つのくり返し。1 日 4 つまで） */
-function weeklyFields(weekly: Weekly, ro: boolean): Field[] {
+function weeklyFields(weekly: Weekly, ro: boolean, empty: string): Field[] {
   return WEEKDAYS.map((w, i) => ({
-    key: `d${i}`, label: `${w}曜`, type: 'repeat' as const, readonly: ro, item_label: '時間帯', add_label: '時間帯を追加', max: 4, compact: true,
+    key: `d${i}`, label: `${w}曜`, type: 'repeat' as const, readonly: ro, item_label: '時間帯', add_label: '時間帯を追加', max: 4, compact: true, empty,
     value: (weekly[i] ?? []).map((h) => ({ start: timeOf(h.start), end: timeOf(h.end) })),
     fields: [
       { key: 'start', label: '開始', type: 'time' as const, required: true, readonly: ro },
@@ -256,6 +256,38 @@ function readWeekly(v: Values, prefix = ''): Weekly {
     return out;
   });
 }
+const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0];
+/** お店の営業時間を変える。同じ時間のままの担当者も、そろえる（そろえたら true） */
+function setShopHours(c: ScheduleConfig, weekly: Weekly): boolean {
+  const staff = followHours(c.staff, c.weekly, weekly);
+  const followed = staff.some((p, i) => p !== c.staff[i]);
+  c.staff = staff;
+  c.weekly = weekly;
+  return followed;
+}
+/** 曜日をまとめて入れる：同じ時間の曜日を、1 つずつ入れなくてよいように */
+function fillAction(site: string, weekly: Weekly, person?: string): Action {
+  const open = MONDAY_FIRST.filter((i) => (weekly[i] ?? []).length);
+  const sample = open.length ? weekly[open[0]] : [{ start: 540, end: 1080 }];
+  const rest = sample.length === 2 ? { from: timeOf(sample[0].end), to: timeOf(sample[1].start) } : { from: '', to: '' };
+  return {
+    label: '曜日をまとめて入れる', method: 'POST', path: doPath('booking.hours.fill', { site, ...(person ? { id: person } : {}) }),
+    input: [
+      { key: 'days', label: '曜日', type: 'multi', required: true, value: (open.length ? open : [1, 2, 3, 4, 5]).map(String), options: MONDAY_FIRST.map((i) => ({ value: String(i), label: WEEKDAYS[i] })), help: '選ばなかった曜日は、いまのままです。' },
+      { key: 'start', label: '始まり', type: 'time', required: true, value: timeOf(sample[0].start) },
+      { key: 'end', label: '終わり', type: 'time', required: true, value: timeOf(sample[sample.length - 1].end) },
+      { key: 'restStart', label: '昼休みの始まり（無ければ、空のまま）', type: 'time', value: rest.from },
+      { key: 'restEnd', label: '昼休みの終わり', type: 'time', value: rest.to },
+    ],
+  };
+}
+/** その月の、お休みの日（曜日のお休みと、日を決めた休み） */
+function closedDays(c: ScheduleConfig, month: string): string[] {
+  const [y, m] = month.split('-').map(Number);
+  const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)
+    .filter((date, i) => c.daysOff.includes(date) || !(c.weekly[new Date(Date.UTC(y, m - 1, i + 1)).getUTCDay()] ?? []).length);
+}
 const daysOffField = (days: string[], ro: boolean, label: string): Field => ({
   key: 'daysOff', label, type: 'repeat', readonly: ro, item_label: 'お休みの日', add_label: 'お休みの日を足す', max: 366, compact: true,
   value: days.map((day) => ({ day })), fields: [{ key: 'day', label: '日付', type: 'date', required: true, readonly: ro }],
@@ -274,9 +306,10 @@ async function hoursScreen(e: Env): Promise<Screen> {
   const ro = !canWrite(e.ctx);
   return {
     screen: 'hp.booking.hours', title: '営業時間', sub: '予約を受け付ける時間です。昼休みがある日は、時間帯を 2 つに分けます。終わりを 00:00 にすると、夜の 12 時までになります。',
-    blocks: [{
+    blocks: [...(d.hoursFromSite && !ro ? [{ type: 'note' as const, tone: 'info' as const, text: 'サイトに書いてある営業時間を、入れてあります。合っていれば、そのまま保存してください。' }] : []),
+      ...(ro ? [] : [{ type: 'buttons' as const, items: [fillAction(d.site.id, d.config.weekly)] }]), {
       type: 'form', id: 'hours', help: '時間帯を入れていない曜日は、お休みになります。',
-      fields: [...weeklyFields(d.config.weekly, ro), daysOffField(d.config.daysOff, ro, '日を決めた休み（年末年始・臨時休業など）')],
+      fields: [...weeklyFields(d.config.weekly, ro, 'お休み'), daysOffField(d.config.daysOff, ro, '日を決めた休み（年末年始・臨時休業など）')],
       ...(ro ? {} : { submit: { label: '設定を保存', method: 'PUT' as const, path: doPath('booking.hours', { site: d.site.id }) } }),
     }],
   };
@@ -306,11 +339,11 @@ async function personScreen(e: Env): Promise<Screen> {
   if (!creating && !p) throw notFound('この担当者は、見つかりませんでした。');
   const ro = !canWrite(e.ctx);
   const site = d.site.id;
-  const blocks: Block[] = [{
+  const blocks: Block[] = [...(p && !ro ? [{ type: 'buttons' as const, items: [fillAction(site, p.weekly, p.id)] }] : []), {
     type: 'form', id: 'person',
     fields: [
       { key: 'name', label: '名前（お客さまに見えます）', type: 'text', value: p?.name ?? '', required: true, max: 80, readonly: ro, placeholder: '例：山田' },
-      { key: 'weekly', label: '勤務時間', type: 'group', readonly: ro, fields: weeklyFields(p?.weekly ?? d.config.weekly ?? defaultWeekly(), ro), help: '時間帯を入れていない曜日は、勤務なしになります。' },
+      { key: 'weekly', label: '勤務時間', type: 'group', readonly: ro, fields: weeklyFields(p?.weekly ?? d.config.weekly ?? defaultWeekly(), ro, '勤務なし'), help: '時間帯を入れていない曜日は、勤務なしになります。' },
       daysOffField(p?.daysOff ?? [], ro, 'お休みの日'),
     ],
     ...(ro ? {} : { submit: { label: creating ? '担当者を追加' : '設定を保存', method: 'PUT' as const, path: doPath('booking.person', { site, id: creating ? 'new' : p!.id }) } }),
@@ -503,8 +536,38 @@ const ops: Module['ops'] = {
     async run(e: OpEnv) {
       const weekly = readWeekly(e.values);
       const daysOff = readDaysOff(e.values);
-      await saveConfig(e, (c) => { c.weekly = weekly; c.daysOff = daysOff; });
-      return { message: SAVED };
+      let followed = false;
+      await saveConfig(e, (c) => { followed = setShopHours(c, weekly); c.daysOff = daysOff; });
+      return { message: followed ? `${SAVED}担当者の勤務時間も、同じ時間にしました。` : SAVED };
+    },
+  },
+  // 曜日をまとめて入れる（お店の営業時間。id があれば、その担当者の勤務時間）
+  'booking.hours.fill': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const v = e.values;
+      const days = Array.from(new Set((vList(v, 'days') ?? []).map(Number))).filter((i) => Number.isInteger(i) && i >= 0 && i <= 6);
+      if (!days.length) throw fieldError('days', '曜日を選んでください。');
+      const start = minutesOf(v.start), end = minutesOf(v.end, true), restStart = minutesOf(v.restStart), restEnd = minutesOf(v.restEnd);
+      if (start === null) throw fieldError('start', '始まりの時刻を入れてください。');
+      if (end === null) throw fieldError('end', '終わりの時刻を入れてください。');
+      if (start >= end) throw fieldError('end', '終わりの時刻は、始まりの時刻より後にしてください。');
+      if (restStart !== null && restEnd === null) throw fieldError('restEnd', '昼休みの終わりの時刻を入れてください。');
+      if (restStart === null && restEnd !== null) throw fieldError('restStart', '昼休みの始まりの時刻を入れてください。');
+      if (restStart !== null && restEnd !== null && !(start < restStart && restStart < restEnd && restEnd < end)) throw fieldError('restStart', '昼休みは、始まりと終わりの間の時刻にしてください。');
+      const one = () => (restStart !== null && restEnd !== null ? [{ start, end: restStart }, { start: restEnd, end }] : [{ start, end }]);
+      const put = (w: Weekly): Weekly => w.map((h, i) => (days.includes(i) ? one() : h));
+      const person = e.params.id;
+      let followed = false;
+      await saveConfig(e, (c) => {
+        if (!person) { followed = setShopHours(c, put(c.weekly)); return; }
+        const p = c.staff.find((x) => x.id === person);
+        if (!p) throw notFound('この担当者は、見つかりませんでした。');
+        p.weekly = put(p.weekly);
+      });
+      const label = MONDAY_FIRST.filter((i) => days.includes(i)).map((i) => WEEKDAYS[i]).join('・');
+      const text = `${label}を ${timeOf(start)}〜${end === 1440 ? '24:00' : timeOf(end)} にしました。`;
+      return { message: followed ? `${text}担当者の勤務時間も、同じ時間にしました。` : text, screen: await (person ? personScreen(e) : hoursScreen(e)) };
     },
   },
   'booking.person': {

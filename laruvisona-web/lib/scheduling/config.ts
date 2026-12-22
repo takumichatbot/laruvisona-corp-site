@@ -1,3 +1,4 @@
+import { DAY_CODES, parseHours } from "../opening-hours";
 /** All business times are explicit Japan Standard Time; browser time zone never changes a booking. */
 export type Hours = { start: number; end: number }[];
 export type Weekly = Hours[]; // Sunday = 0. Multiple intervals allow a lunch break.
@@ -64,6 +65,47 @@ export function defaultSchedule(): ScheduleConfig {
     advanceDays: 60,
     cancelHours: 24,
   };
+}
+const copyWeekly = (w: Weekly): Weekly => w.map((day) => day.map((h) => ({ ...h })));
+/**
+ * サイトの営業時間（「Mo-Fr 09:00-18:00」の並び）を、予約の週の時間帯にする。1 つも読めなければ null。
+ * 夜中の 0 時を過ぎる分は、24:00 まで。重なる時間帯は 1 つにつなぐ。
+ */
+export function weeklyFromHours(list: string[]): Weekly | null {
+  const out: Weekly = Array.from({ length: 7 }, () => []);
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  for (const text of list) {
+    const h = parseHours(text);
+    if (!h) continue;
+    const start = minutes(h.opens), close = minutes(h.closes);
+    for (const d of h.days) out[(DAY_CODES.indexOf(d) + 1) % 7].push({ start, end: close > start ? close : 1440 });
+  }
+  const tidy = out.map((day) => {
+    const merged: Hours = [];
+    for (const h of [...day].sort((a, b) => a.start - b.start)) {
+      const last = merged.at(-1);
+      if (last && h.start <= last.end) last.end = Math.max(last.end, h.end); else merged.push({ ...h });
+    }
+    return merged.slice(0, 4);
+  });
+  return tidy.some((d) => d.length) ? tidy : null;
+}
+/** はじめて予約の設定を開くとき：サイトに営業時間があれば、お店と担当者の初めの時間にする */
+export function firstSchedule(hours: string[]): { config: ScheduleConfig; hoursFromSite: boolean } {
+  const config = defaultSchedule();
+  const weekly = weeklyFromHours(hours);
+  if (weekly) { config.weekly = weekly; config.staff = config.staff.map((p) => ({ ...p, weekly: copyWeekly(weekly) })); }
+  return { config, hoursFromSite: !!weekly };
+}
+/**
+ * お店の営業時間を変えたとき、前の営業時間と同じ勤務時間のままの担当者も、新しい時間にそろえる。
+ * 予約できるのは「営業時間と勤務時間の両方に入っている時間」だけなので、そろえないと、営業時間を延ばしても前の時間で受付が終わる。
+ * 勤務時間を別に決めてある担当者は、変えない。
+ */
+export function followHours(staff: Person[], before: Weekly, after: Weekly): Person[] {
+  const was = JSON.stringify(before);
+  if (was === JSON.stringify(after)) return staff;
+  return staff.map((p) => (JSON.stringify(p.weekly) === was ? { ...p, weekly: copyWeekly(after) } : p));
 }
 const idPattern = /^[a-zA-Z0-9_-]{1,64}$/;
 export const uuidPattern =

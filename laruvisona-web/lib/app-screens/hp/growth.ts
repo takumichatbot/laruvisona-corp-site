@@ -250,7 +250,7 @@ async function calendarScreen(e: Env): Promise<Screen> {
   for (const p of posts) { const d = dayOf(p); if (d) byDay.set(d, [...(byDay.get(d) ?? []), p]); }
   const blocks: Block[] = [];
   blocks.push({
-    type: 'calendar', month, open: toScreen('hp.calendar', { site: site.id }),
+    type: 'calendar', month, today, ...(day ? { value: day } : {}), open: toScreen('hp.calendar', { site: site.id }),
     days: Array.from(byDay.entries()).filter(([d]) => d.startsWith(month)).map(([date, list]) => ({ date, count: list.length, ...(list.every((p) => !p.published) ? { state: 'planned', label: '予約' } : {}) })),
   });
   const row = (p: Post): Row => ({

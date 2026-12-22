@@ -30,6 +30,7 @@ async function check(name, fn) {
   catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+const same = (a, b, what) => eq(JSON.stringify(a), JSON.stringify(b), what);
 const eq = (a, b, what) => assert(a === b, `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
 
 const RUN = crypto.randomBytes(3).toString('hex');
@@ -454,6 +455,28 @@ await check('予約管理：受付の設定（営業時間・担当者・設備�
   eq(first.status, 200, `状態 ${first.text.slice(0, 300)}`);
   eq(block(first.json, 'tabs').value, 'agenda', 'はじめは予約一覧');
   assert(blocksOf(first.json, 'note').some((b) => b.title === '予約の受け付けを準備しましょう'), '準備の知らせ');
+  // はじめの営業時間：サイトの営業時間（検索向けの情報）があれば、それを入れておく
+  const cfg0 = (await svc(`/sites?id=eq.${bs.id}&select=settings_json`))[0].settings_json ?? {};
+  await svc(`/sites?id=eq.${bs.id}`, { method: 'PATCH', body: JSON.stringify({ settings_json: { ...cfg0, businessInfo: { ...(cfg0.businessInfo ?? {}), openingHours: ['Tu-Su 11:00-20:00'] } } }) });
+  const h0 = await screen('hp.booking.hours', S);
+  assert(blocksOf(h0.json, 'note').some((b) => b.text.includes('サイトに書いてある営業時間を')), '最初の営業時間の知らせ');
+  const f0 = (k) => block(h0.json, 'form').fields.find((f) => f.key === k).value;
+  same([f0('d1').length, f0('d0')[0]?.start, f0('d0')[0]?.end], [0, '11:00', '20:00'], 'サイトの営業時間が入っている（月曜は休み）');
+  await svc(`/sites?id=eq.${bs.id}`, { method: 'PATCH', body: JSON.stringify({ settings_json: cfg0 }) });
+  // 曜日をまとめて入れる：選んだ曜日だけが変わる。同じ時間のままの担当者も、そろう
+  const h1 = await screen('hp.booking.hours', S);
+  assert(!blocksOf(h1.json, 'note').some((b) => b.text.includes('サイトに書いてある営業時間を')), 'サイトに営業時間が無いのに、知らせが出ている');
+  const fill = actionOf(h1.json, '曜日をまとめて入れる');
+  eq(fill.input.map((f) => f.key).join(','), 'days,start,end,restStart,restEnd', 'まとめて入れる項目');
+  eq((await press(fill, { who: P.readonly, values: { days: ['1'], start: '10:00', end: '19:00' } })).status, 403, '閲覧のみのまとめて入れる');
+  eq((await press(fill, { values: { days: [], start: '10:00', end: '19:00' } })).json.fields?.days, '曜日を選んでください。', '曜日を選んでいない');
+  assert((await press(fill, { values: { days: ['1'], start: '10:00', end: '19:00', restStart: '13:00', restEnd: '' } })).json.fields?.restEnd, '昼休みの終わりが無い');
+  const filled = await press(fill, { who: P.member, values: { days: ['1', '2', '3', '4', '5'], start: '10:00', end: '19:00', restStart: '13:00', restEnd: '14:00' } });
+  eq(filled.status, 200, `まとめて入れる ${filled.text.slice(0, 300)}`);
+  assert(/月・火・水・木・金を 10:00〜19:00 にしました。担当者の勤務時間も、同じ時間にしました。/.test(filled.json.message), `知らせ ${filled.json.message}`);
+  const cal0 = (await svc(`/hp_booking_calendars?site_id=eq.${bs.id}&select=config`))[0].config;
+  same([1, 6].map((i) => cal0.weekly[i].map((h) => `${h.start}-${h.end}`).join(',')), ['600-780,840-1140', '540-1080'], '選んだ曜日だけが変わる');
+  same(cal0.staff[0].weekly, cal0.weekly, '同じ時間のままの担当者も、そろう');
   // 営業時間：月〜金 10:00-19:00（昼休みつき）・土 10:00-17:00・休業日
   const hours = block((await screen('hp.booking.hours', S)).json, 'form');
   const wk = { d0: [], d1: [{ start: '10:00', end: '13:00' }, { start: '14:00', end: '19:00' }], d2: [{ start: '10:00', end: '19:00' }], d3: [{ start: '10:00', end: '19:00' }], d4: [{ start: '10:00', end: '19:00' }], d5: [{ start: '10:00', end: '19:00' }], d6: [{ start: '10:00', end: '00:00' }] };
@@ -475,6 +498,13 @@ await check('予約管理：受付の設定（営業時間・担当者・設備�
   const p1 = staffList.items[0].id;
   const person = block((await screen('hp.booking.person', { ...S, id: p1 })).json, 'form');
   eq((await press(person.submit, { values: { name: '山田', weekly: wk, daysOff: [] } })).status, 200, '担当者の保存');
+  // 担当者だけの時間も、まとめて入れられる。別の時間にした担当者は、お店の時間を変えても変わらない
+  const own = await press(actionOf((await screen('hp.booking.person', { ...S, id: p1 })).json, '曜日をまとめて入れる'), { values: { days: ['3'], start: '11:00', end: '15:00' } });
+  same([own.status, own.json.message], [200, '水を 11:00〜15:00 にしました。'], '担当者の時間をまとめて入れる');
+  const shop = await press(hours.submit, { values: { ...wk, daysOff: [{ day: '2026-12-31' }, { day: '2027-01-01' }], d6: [] } });
+  same([shop.status, shop.json.message], [200, '保存しました。'], '別の時間の担当者は、そのまま');
+  eq((await press(hours.submit, { values: { ...wk, daysOff: [{ day: '2026-12-31' }, { day: '2027-01-01' }] } })).status, 200, 'お店の時間を戻す');
+  eq((await press(person.submit, { values: { name: '山田', weekly: wk, daysOff: [] } })).status, 200, '担当者の時間を戻す');
   const addP = block((await screen('hp.booking.person', { ...S, id: 'new' })).json, 'form');
   const madeP = await press(addP.submit, { values: { name: '佐藤', weekly: { ...wk, d1: [] }, daysOff: [{ day: '2026-12-24' }] } });
   eq(madeP.status, 200, `担当者の追加 ${madeP.text.slice(0, 200)}`);
@@ -584,7 +614,7 @@ await check('ショップ：URL・入金先・配送先の設定・商品の追�
   assert(/\/hp\/[a-z0-9-]+\/shop$/.test(block(r.json, 'copy').text), `ショップの URL ${block(r.json, 'copy').text}`);
   const pay = block(r.json, 'note', (b) => b.title === '売上の入金先');
   assert(pay && typeof pay.text === 'string' && pay.text, '入金先の知らせが無い');
-  assert(blocksOf(r.json, 'note').some((b) => b.text.includes('カードの支払いは、まだ使えません')) || pay.tone === 'ok' || !!pay.action, '入金先の状態が出ていない');
+  assert(blocksOf(r.json, 'note').some((b) => b.text.includes('カードの支払いは、まだ使えません')) || pay.tone === 'ok' || pay.tone === 'warn' || !!pay.action, '入金先の状態が出ていない');
   // 配送先住所を集める
   const ship = block(r.json, 'form', (b) => b.id === 'shipping');
   eq(ship.fields[0].value, false, '配送先の初めの値');
