@@ -204,6 +204,14 @@ export function createAppData({ now = Date.now } = {}) {
     aiCalls: () => aiCalls.slice(),
     replies: () => replies.slice(-20),
     setFlags(next) { flags = { ...flags, ...next }; return flags; },
+    /** 会話に、外から発言を足す（開いたままの会話に、お客さまの新しい発言が来たときの試験。POST /__test/app-data/message） */
+    addMessage({ cid, id, who = 'visitor', text, status }) {
+      const c = of(cid)?.conversations.find((x) => x.id === id);
+      if (!c) return false;
+      if (text) { c.messages.push([who, text, 0]); c.min = 0; if (who === 'visitor') c.unread = true; }
+      if (status) { c.status = status; c.open = ['waiting', 'staff', 'customer'].includes(status); }
+      return true;
+    },
     getFlags() { return flags; },
     /**
      * who：{ permOf(cid) → その会社での権限（admin・member・readonly）。会社に入っていなければ null }

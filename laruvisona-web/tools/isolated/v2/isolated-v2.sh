@@ -205,6 +205,8 @@ api_start() {
     unset STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_AI_API_KEY \
       VAPID_PRIVATE_KEY TWILIO_AUTH_TOKEN SENTRY_AUTH_TOKEN LARUBOT_API_URL LARU_HP_API_SECRET ADMIN_SECRET
     export LARUHP_ACCOUNTS=larubot LARUBOT_ISSUER="http://127.0.0.1:$LARUBOT_PORT"
+    # Claude の偽物（tools/isolated/v2/fake-anthropic.mjs。先に立てておく）：LARUHP_V2_FAKE_ANTHROPIC=1 のときだけ。翻訳などを、本物の AI を呼ばずに通す
+    if [ "${LARUHP_V2_FAKE_ANTHROPIC:-}" = 1 ]; then export ANTHROPIC_API_KEY=isolated-v2 ANTHROPIC_BASE_URL="http://127.0.0.1:${LARUHP_V2_ANTHROPIC_PORT:-9840}"; fi
     # Stripe は偽物（tools/isolated/v2/fake-stripe.mjs）。鍵は試しの形の作り物（lib/stripe.ts は sk_live では偽物へ向かない）
     [ -s "$STATE/stripe-webhook-secret" ] || (umask 077; node -e 'process.stdout.write("whsec_"+require("crypto").randomBytes(24).toString("hex"))' >"$STATE/stripe-webhook-secret")
     export STRIPE_SECRET_KEY=sk_test_isolated_v2 STRIPE_API_BASE="http://127.0.0.1:$STRIPE_PORT"

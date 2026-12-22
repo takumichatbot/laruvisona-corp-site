@@ -157,10 +157,11 @@ async function translateScreen(e: Env, o: { locale?: string; sample?: Sample; co
     blocks.push({ type: 'kv', title: `翻訳サンプル（${label}${o.count ? `・全 ${count(o.count)}件` : ''}）`, rows: o.sample.slice(0, 6).map((x) => ({ label: oneLine(x.src, 40), value: oneLine(x.dst, 200) })) });
   }
   const items: Row[] = LOCALES.map((l) => {
-    const info = done[l.code] && typeof done[l.code] === 'object' ? done[l.code] as { translatedAt?: string; textCount?: number } : null;
+    const info = done[l.code] && typeof done[l.code] === 'object' ? done[l.code] as { translatedAt?: string; textCount?: number; rest?: number } : null;
+    const rest = Number(info?.rest) || 0;
     const run: Action | undefined = write && allowed ? {
-      label: info ? '再翻訳' : 'AI翻訳を実行', method: 'POST', path: doPath('translate.run', { site: site.id, locale: l.code }),
-      confirm: { title: `${l.label}へ翻訳しますか？`, text: 'サイトの文章を、AI が翻訳します。1〜2 分かかることがあります。終わるまで、この画面のままお待ちください。', ok: info ? '再翻訳' : 'AI翻訳を実行' },
+      label: rest ? '続きを翻訳' : info ? '再翻訳' : 'AI翻訳を実行', method: 'POST', path: doPath('translate.run', { site: site.id, locale: l.code }),
+      confirm: { title: `${l.label}へ翻訳しますか？`, text: 'サイトの文章を、AI が翻訳します。1 分ほどかかることがあります。終わるまで、この画面のままお待ちください。', ok: rest ? '続きを翻訳' : info ? '再翻訳' : 'AI翻訳を実行' },
       ai: true,
     } : undefined;
     return {
@@ -168,7 +169,7 @@ async function translateScreen(e: Env, o: { locale?: string; sample?: Sample; co
       sub: [l.desc, info?.translatedAt ? `最終翻訳: ${longDate(info.translatedAt)}` : null].filter(Boolean).join('・'),
       ...(info ? { badge: { text: `翻訳済み ${count(info.textCount ?? 0)}件`, tone: 'soft' as const } } : {}),
       // 行を押すと、確かめてから翻訳を始める
-      ...(run ? { press: run, meta: info ? '再翻訳' : '翻訳する' } : {}),
+      ...(run ? { press: run, meta: rest ? `残り ${count(rest)}件` : info ? '再翻訳' : '翻訳する' } : {}),
     };
   });
   blocks.push({ type: 'list', id: 'locales', items });
@@ -405,7 +406,9 @@ const ops: Module['ops'] = {
       if (!r.ok) throw failFrom(r, '翻訳に失敗しました');
       const sample = Array.isArray(r.data?.sample) ? (r.data.sample as Sample).filter((x) => x && typeof x.src === 'string' && typeof x.dst === 'string') : [];
       const n = Number(r.data?.textCount) || 0;
-      return { message: `${locale.label}への翻訳が完了しました（${count(n)}件）`, screen: await translateScreen(e, { locale: locale.code, sample, count: n }) };
+      const rest = Number(r.data?.rest) || 0;     // 時間に間に合わなかった分（次に押すと、続きを訳す）
+      return { message: rest ? `${locale.label}へ ${count(n)}件を翻訳しました。残りの ${count(rest)}件は、もう一度押すと続けて翻訳します。` : `${locale.label}への翻訳が完了しました（${count(n)}件）`,
+        screen: await translateScreen(e, { locale: locale.code, sample, count: n }) };
     },
   },
   'calendar.schedule': {

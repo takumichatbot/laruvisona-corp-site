@@ -12,7 +12,7 @@ import type { Metadata } from 'next';
 import PublishedSite from '@/components/PublishedSite';
 import { stripDuplicateHeadMeta, applyAbWinner } from '@/lib/published-html';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
-import { applyTranslationToHtml, isTranslationLocale, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
+import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
 
 // 注: 以前ここで revalidateTag を再エクスポートしていたが、
 // Next.js のページは決められた export しか持てないため、
@@ -80,8 +80,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     : undefined;
 
   const metadata: Metadata = {
-    title: translated?.map?.[pub.title] || pub.title,
-    description: (pub.description && translated?.map?.[pub.description]) || pub.description,
+    title: translateOne(translated?.map, pub.title) || pub.title,
+    description: translateOne(translated?.map, pub.description) || pub.description,
     alternates: {
       canonical: translated && isTranslationLocale(lang) ? `${canonical}?lang=${lang}` : canonical,
       ...(languages ? { languages } : {}),

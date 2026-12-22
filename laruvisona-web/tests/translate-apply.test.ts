@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { applyTranslationToHtml, translationFor, isTranslationLocale } from '../lib/translate-apply';
+import { collectTexts } from '../lib/translate-site';
 
 const code = (p: string) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
@@ -56,8 +57,8 @@ test('公開ページが ?lang= を読んで翻訳をあてる', () => {
 });
 
 test('翻訳のもとになる文章を、いまのブロック構造から集める', () => {
-  const api = code('app/api/ai/translate/route.ts');
-  assert.match(api, /pages/, 'v2（pages）の保存形式を見ていないと、集まる文章が空になる');
-  assert.match(api, /data/);
-  assert.doesNotMatch(api, /block\.props \|\| \{\}/, '存在しない props を読んでいた頃の実装に戻っている');
+  // 集め方は lib/translate-site.ts（中身は translate-site.test.ts で、本物の形のデータで確かめる）
+  assert.match(code('app/api/ai/translate/route.ts'), /collectTexts\(site\)/);
+  const v2 = { v: 2, pages: [{ blocks: [{ data: { items: [{ title: '料金のご案内' }] } }] }, { blocks: [{ data: { text: '日本語だけの文' } }] }] };
+  assert.deepEqual(collectTexts({ blocks_json: v2 }), ['料金のご案内', '日本語だけの文'], '日本語だけの文が落ちると、翻訳しても公開ページが変わらない');
 });

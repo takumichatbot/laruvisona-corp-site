@@ -21,33 +21,68 @@ function encode(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-export function applyTranslationToHtml(html: string, map: Record<string, string> | null | undefined): string {
-  if (!html || !map) return html;
-  const entries = Object.keys(map).length;
-  if (!entries) return html;
+/** 比べるときの形：空白と改行の違いを無くす（保存した文章・書き出した HTML・対応表で、改行と空白の形が違うため） */
+export const normText = (s: string): string => s.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
 
+const BR = /^<\s*br\b[^>]*>$/i;
+type Run = { at: number[]; text: string };
+
+/**
+ * HTML を、タグと文字の節に分け、表示される文のまとまりを拾う。<br> だけで分かれた節は 1 つの文とみなす（改行のある見出し）。
+ * スクリプト・スタイル・入力の欄の中と、タグの中（属性）は拾わない
+ */
+function textRuns(html: string): { parts: string[]; runs: Run[] } {
   const parts = html.split(/(<[^>]*>)/);
+  const runs: Run[] = [];
   let skip = 0;
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (!part) continue;
+  let now: Run | null = null;
+  parts.forEach((part, i) => {
+    if (!part) return;
     if (part[0] === '<') {
-      const open = /^<\s*(script|style|textarea)\b/i.exec(part);
-      const close = /^<\s*\/\s*(script|style|textarea)\b/i.exec(part);
-      if (open) skip++;
-      else if (close && skip > 0) skip--;
+      if (BR.test(part)) return;                     // 文の途中の改行
+      now = null;
+      if (/^<\s*(script|style|textarea)\b/i.test(part)) skip++;
+      else if (/^<\s*\/\s*(script|style|textarea)\b/i.test(part) && skip > 0) skip--;
+      return;
+    }
+    if (skip > 0 || !part.trim()) return;
+    const text = decode(part).trim();
+    if (!text) return;
+    if (now) { now.at.push(i); now.text += `\n${text}`; } else { now = { at: [i], text }; runs.push(now); }
+  });
+  return { parts, runs };
+}
+
+/** 公開中の HTML に出ている文（訳すもとになる。applyTranslationToHtml が差し替える単位と同じ） */
+export const htmlTexts = (html: string): string[] => textRuns(html).runs.map((r) => r.text);
+
+/** 対応表から 1 つ引く（空白と改行の違いは見ない） */
+function finder(map: Record<string, string>): (text: string) => string | null {
+  const index = new Map(Object.entries(map).map(([k, v]) => [normText(k), v]));
+  return (text) => { const v = index.get(normText(text)); return typeof v === 'string' && v ? v : null; };
+}
+export const translateOne = (map: Record<string, string> | null | undefined, text: string | null | undefined): string | null => (map && text ? finder(map)(text) : null);
+
+export function applyTranslationToHtml(html: string, map: Record<string, string> | null | undefined): string {
+  if (!html || !map || !Object.keys(map).length) return html;
+  const find = finder(map);
+  const { parts, runs } = textRuns(html);
+  const swap = (i: number, hit: string) => {
+    const raw = parts[i];
+    const lead = /^\s*/.exec(raw)![0]; const tail = /\s*$/.exec(raw)![0];
+    parts[i] = lead + encode(hit) + tail;
+  };
+  for (const run of runs) {
+    const whole = find(run.text);
+    if (whole && run.at.length === 1) { swap(run.at[0], whole); continue; }
+    if (whole) {
+      // <br> で分かれた文：はじめの節に全部を入れ（訳の改行は <br>）、残りの節と、あいだの <br> を消す
+      const [first, last] = [run.at[0], run.at[run.at.length - 1]];
+      for (let i = first + 1; i <= last; i++) parts[i] = '';
+      parts[first] = encode(whole).replace(/\n/g, '<br>');
       continue;
     }
-    if (skip > 0) continue;
-
-    const raw = decode(part);
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const hit = map[trimmed];
-    if (!hit) continue;
-    const lead = raw.slice(0, raw.indexOf(trimmed));
-    const tail = raw.slice(raw.indexOf(trimmed) + trimmed.length);
-    parts[i] = lead + encode(hit) + tail;
+    for (const i of run.at) { const hit = find(decode(parts[i])); if (hit) swap(i, hit); }
   }
   return parts.join('');
 }
@@ -63,7 +98,7 @@ export function isTranslationLocale(value: unknown): value is string {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(TRANSLATION_LOCALES, value);
 }
 
-export type StoredTranslation = { map?: Record<string, string>; translatedAt?: string; textCount?: number };
+export type StoredTranslation = { v?: number; map?: Record<string, string>; translatedAt?: string; textCount?: number; rest?: number };
 
 /** settings_json.translations から、その言語の対応表を取り出す。無ければ null。 */
 export function translationFor(
