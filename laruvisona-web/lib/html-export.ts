@@ -82,7 +82,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   const inkFor = (groundColor: string, picked: string) => { const want = real(picked), best = textOn(real(groundColor) || theme?.bg || LIGHT, want); return best === want ? picked : best; };
   /* 一覧の中の、何か書いてある行だけ（足しただけの空の行を、公開のページに出さない。2026-12-22） */
   const filled = <T,>(key: string, keys: string[]): T[] => (Array.isArray(d[key]) ? (d[key] as unknown[]) : []).filter((x): x is T => !!x && typeof x === 'object'
-    && keys.some((k) => { const v = (x as Record<string, unknown>)[k]; return Array.isArray(v) ? v.some((y) => String(y ?? '').trim()) : v === true || !!String(v ?? '').trim(); }));
+    && keys.some((k) => { const v = (x as Record<string, unknown>)[k]; return Array.isArray(v) ? v.some((y) => String(y ?? '').trim()) : typeof v === 'boolean' ? v : !!String(v ?? '').trim(); }));
   /* style の値。区切り文字を含むものは既定値に落とす */
   const css = (key: string, fallback = '') => escapeHtml(safeCssValue(d[key], fallback));
 
@@ -222,9 +222,12 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       const hFsMap: Record<string, string> = { sm: '0.875rem', base: '1rem', xl: '1.25rem', '2xl': '1.5rem', '3xl': '1.875rem', '4xl': '2.25rem' };
       const hFwMap: Record<string, string> = { normal: '400', semibold: '600', bold: '700', extrabold: '800', black: '900' };
       const hStyle = `color:${raw('color') ? inkFor('', raw('color')) : 'var(--lhp-text,#111827)'};font-size:${hFsMap[raw('fontSize')] || '1.875rem'};font-weight:${hFwMap[raw('fontWeight')] || '700'}`;
+      // サイト全体の設定がある作品で、大きさ・太さを選んでいない見出しは、ほかの節の見出しと同じ見た目に（この節だけ大きくなっていた。2026-12-22）
+      const plain = !!theme && !raw('fontSize') && !raw('fontWeight');
+      const h2 = plain ? `<h2 class="lhp-section-title" style="text-align:${raw('align') || 'left'}${raw('color') ? `;color:${inkFor('', raw('color'))}` : ''}">` : `<h2 style="${hStyle}">`;
       return `
 <section data-lhp-anim class="lhp-section" style="text-align:${raw('align') || 'left'}">
-  <h2 style="${hStyle}">${str('text')}</h2>
+  ${h2}${str('text')}</h2>
   ${d['subtext'] ? `<p class="lhp-section-sub">${str('subtext')}</p>` : ''}
 </section>`;
     }

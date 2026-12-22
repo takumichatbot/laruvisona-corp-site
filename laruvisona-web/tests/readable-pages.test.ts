@@ -54,7 +54,10 @@ test('配色：地を濃くすると、札・表・メニューの帯も、読�
 
 test('見出し・本文の色を選んでいて、ページの地の上で読めないときは、読める色に', () => {
   const dark = { design: { ...base, bg: '#14161a', ink: '#f3f4f6' } };
-  assert.match(page([block('heading', { text: '私たち', color: '#111827' })], dark), /<h2 style="color:#ffffff;/);
+  assert.match(page([block('heading', { text: '私たち', color: '#111827' })], dark), /<h2 class="lhp-section-title" style="text-align:center;color:#ffffff">/);
+  // サイト全体の設定がある作品：大きさを選んでいない見出しは、ほかの節の見出しと同じ見た目に。選んだら、その大きさ
+  assert.match(page([block('heading', { text: '私たち' })], dark), /<h2 class="lhp-section-title" style="text-align:center">/);
+  assert.match(page([block('heading', { text: '私たち', fontSize: '4xl' })], dark), /<h2 style="color:var\(--lhp-text,#111827\);font-size:2\.25rem;/);
   assert.match(page([block('heading', { text: '私たち', color: '#c2410c' })], {}), /<h2 style="color:#c2410c;/, '読める色は、選んだまま');
   assert.match(page([block('paragraph', { text: '本文' })], dark), /<p style="color:var\(--lhp-text,#374151\);/);
 });
@@ -70,7 +73,7 @@ test('書きかけの節は出さない：足しただけの節・空の行・�
   assert.equal((cols.match(/lhp-col-card/g) ?? []).length, 2);
   assert.match(cols, /class="lhp-two-col"/, '2 つなら、2 列に並べる（空いた 1 列を残さない）');
   assert.match(body(page([block('two-col', { col1Title: 'アクセス', col1Text: '駅から 5 分' })])), /<div class="lhp-two-col" style="grid-template-columns:1fr">/);
-  const hours = body(page([block('hours', { schedule: [{ day: '月', hours: '10:00〜19:00' }, { day: '火', hours: '' }, { day: '水', hours: '', closed: true }], note: '' })]));
+  const hours = body(page([block('hours', { schedule: [{ day: '月', hours: '10:00〜19:00' }, { day: '火', hours: '', closed: false }, { day: '水', hours: '', closed: true }], note: '' })]));
   assert.deepEqual([...hours.matchAll(/<th>(.)<\/th>/g)].map((m) => m[1]), ['月', '水']);
   assert.match(body(page([block('hours', { schedule: [{ day: '月', hours: '' }], note: '祝日はお休みです' })])), /祝日はお休みです/);
   const team = body(page([block('team', { items: [{ name: '青葉 太郎', role: '代表', bio: '', photo: '' }, { name: '', role: '', bio: '', photo: '' }] })]));
