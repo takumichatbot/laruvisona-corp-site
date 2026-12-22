@@ -301,6 +301,8 @@ app.prepare().then(() => {
     await adminCron(MAIL_SETUP);
     // どの機能が、設定の足りる形か（あるか・足りる長さかだけ。値は出さない）・写真の置き場所と AI のモデルを使えるか
     await adminCron(`/api/cron/config-check${process.env.LARUHP_AI_DEEP_CHECK === '1' ? '?deep=1' : ''}`);
+    // 写真の置き場所を移すとき（Supabase → AWS S3）：今あるものを写す。終わったら LARUHP_STORAGE_COPY を外す（lib/storage-move.ts）
+    if (process.env.LARUHP_STORAGE_COPY === '1') await adminCron('/api/cron/storage-copy');
   }, 180000).unref();
   // 写真の置き場所・AI のモデルの見張り（6 時間ごと。使えなければ運営へメール。lib/storage-watch.ts・lib/ai-watch.ts）
   setInterval(() => { if (!dev && process.env.ADMIN_SECRET) void adminCron('/api/cron/config-check'); }, 6 * 3600 * 1000).unref();

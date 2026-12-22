@@ -122,7 +122,8 @@ function s3Bucket(bucket: BucketName, cfg: S3Config): BucketApi {
       try {
         await s3.send(new PutObjectCommand({
           Bucket: cfg.bucket, Key: safeKey(bucket, path), Body: await toBytes(body),
-          ContentType: opts.contentType, CacheControl: opts.cacheControl ? `max-age=${opts.cacheControl}` : undefined,
+          // 何も言わないと、ブラウザが毎回取りに来る。写真は名前が時刻なので中身は変わらない（業種の見本だけ、同じ名前で作り直すことがある）
+          ContentType: opts.contentType, CacheControl: `max-age=${opts.cacheControl ?? '86400'}`,
           // upsert しないときは、同じ場所に既にあれば失敗させる（Supabase と同じ動き）
           ...(opts.upsert ? {} : { IfNoneMatch: '*' }),
         }));
