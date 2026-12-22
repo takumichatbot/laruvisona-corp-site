@@ -13,6 +13,7 @@
   ・断られたときの error_description は、larubot が決めた日本語の文。そのまま画面に出す
 */
 import { LaruAuthError, type HttpResult } from './laru-auth-core';
+import { plainWords } from './plain-words';
 
 export type LaruRequest = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, json?: Record<string, unknown>) => Promise<HttpResult>;
 
@@ -291,7 +292,7 @@ export function createLaruData(request: LaruRequest) {
       if (e instanceof LaruAuthError && e.code === 'login_required') return { ok: false, reason: 'error', message: 'もう一度ログインしてください。', relogin: true };
       return { ok: false, reason: 'error', message: '通信できませんでした。電波の良い所で、もう一度お試しください。', offline: true };
     }
-    const desc = typeof r.data?.error_description === 'string' ? r.data.error_description.trim().slice(0, 300) : '';
+    const desc = typeof r.data?.error_description === 'string' ? plainWords(r.data.error_description.trim().slice(0, 300)) : '';
     if ((r.status === 200 || r.status === 201) && r.data) {
       const v = pick(r.data);
       return v !== null ? { ok: true, value: v } : { ok: false, reason: 'error', message: '読み取れませんでした。時間をおいて開き直してください。' };
@@ -306,7 +307,7 @@ export function createLaruData(request: LaruRequest) {
     if (r.status === 400 || r.status === 422) {
       const f = obj(r.data?.fields);
       const fields: Record<string, string> = {};
-      if (f) for (const [k, v] of Object.entries(f)) { const t = str(v, 200); if (t && /^[a-z][a-z0-9_]{0,39}$/.test(k)) fields[k] = t; }
+      if (f) for (const [k, v] of Object.entries(f)) { const t = str(v, 200); if (t && /^[a-z][a-z0-9_]{0,39}$/.test(k)) fields[k] = plainWords(t); }
       return { ok: false, reason: 'error', message: desc || '入力を確かめてください。', ...(Object.keys(fields).length ? { fields } : {}) };
     }
     if (r.status === 401) return { ok: false, reason: 'error', message: 'もう一度ログインしてください。' };

@@ -16,6 +16,7 @@
 */
 import { LaruAuthError, type HttpMethod, type HttpResult } from './laru-auth-core';
 import type { DataFail, DataResult } from './laru-data';
+import { plainWords } from './plain-words';
 
 export type Method = HttpMethod;
 export type ScreenRequest = (method: Method, path: string, json?: Record<string, unknown>) => Promise<HttpResult>;
@@ -861,7 +862,7 @@ export function parseMenu(v: unknown): Menu | null {
 export function createLaruScreens(request: ScreenRequest) {
   const base = (cid: Scope) => (rootOf(cid) ?? '/').replace(/\/$/, '');
   const fail = (r: HttpResult, missing: 'unavailable' | 'gone'): FormFail => {
-    const desc = typeof r.data?.error_description === 'string' ? r.data.error_description.trim().slice(0, 300) : '';
+    const desc = typeof r.data?.error_description === 'string' ? plainWords(r.data.error_description.trim().slice(0, 300)) : '';
     if (r.status === 404 || r.status === 405 || r.status === 501) {
       return missing === 'unavailable' ? { ok: false, reason: 'unavailable', message: desc } : { ok: false, reason: 'error', message: desc || '見つかりませんでした（消されたか、見られなくなっています）。' };
     }
@@ -871,7 +872,7 @@ export function createLaruScreens(request: ScreenRequest) {
     if (r.status === 400 || r.status === 409 || r.status === 422) {
       const f = obj(r.data?.fields);
       const fields: Record<string, string> = {};
-      if (f) for (const [k, m] of Object.entries(f).slice(0, 100)) { const s = str(m, 200); if (s && /^[A-Za-z0-9_.-]{1,120}$/.test(k)) fields[k] = s; }
+      if (f) for (const [k, m] of Object.entries(f).slice(0, 100)) { const s = str(m, 200); if (s && /^[A-Za-z0-9_.-]{1,120}$/.test(k)) fields[k] = plainWords(s); }
       return { ok: false, reason: 'error', message: desc || (Object.keys(fields).length ? '入力を確かめてください。' : 'できませんでした。もう一度お試しください。'), ...(Object.keys(fields).length ? { fields } : {}) };
     }
     return { ok: false, reason: 'error', message: desc || '読み込めませんでした。時間をおいて開き直してください。' };

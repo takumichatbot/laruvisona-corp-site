@@ -2196,7 +2196,8 @@ async function articleScreen(id: string, back: Back, o: { quiet?: boolean; chang
         if (saved) { changed = true; void articleScreen(id, back, { changed: true, message: '記事を直しました。' }); }
         else render(d);
       }) }, '記事を直す') : null;
-    const rewriteButton = d.canEdit && canRewrite ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-rewrite',
+    // 見本の記事（審査用の会社）は、書き直す画面が無い（2026-12-22 に本番で確認：「その記事は見つかりませんでした。」）。直す画面の「AI で直す」は、見本でも開ける
+    const rewriteButton = d.canEdit && canRewrite && !d.sample ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-rewrite',
       onClick: () => void enter(t, (b) => laruScreen('seo', 'seo.rewrite.item', { id: d.id }, (c = false) => b(c)), () => void articleScreen(id, back, { changed: true })) }, 'AI で書き直す') : null;
     const toolsButton = hasTools ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'article-tools',
       onClick: () => void enter(t, (b) => laruScreen('seo', 'seo.article.tools', { id: d.id }, (c = false) => b(c)), () => void articleScreen(id, back, { changed: true })) }, '記事の道具') : null;
