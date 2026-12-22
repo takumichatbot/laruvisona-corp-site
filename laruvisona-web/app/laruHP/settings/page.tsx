@@ -1014,6 +1014,9 @@ export default function SettingsPage() {
           <section className="bg-red-50 border border-red-200 rounded-2xl p-6" data-testid="laru-account-delete">
             <h2 className="font-bold text-sm text-red-600 mb-1">アカウントの削除</h2>
             <p className="text-gray-600 text-xs mb-4">LARU アカウントの削除は、LARU アカウントの画面で行います。会社のサイトは会社のものなので、会社を閉じたときに消えます。</p>
+            {deletionInfo?.billing_continues && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4" data-testid="delete-billing">LARU HP のご契約：{billingNoteBeforeDeletion(true, deletionInfo.billing_ends_at, deletionInfo.billing_reason)}</p>
+            )}
             <a href={LARU_ACCOUNT_URL} target="_blank" rel="noopener noreferrer" className="inline-block text-sm font-bold text-red-600 underline">LARU アカウントの画面を開く</a>
           </section>
         )}

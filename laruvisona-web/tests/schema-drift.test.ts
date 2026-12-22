@@ -49,6 +49,8 @@ const NEWDB_ONLY_TABLES = new Map([
   ['laruhp_push_companies', 'lib/laru-auth/activity-push.ts'],
   ['laruhp_push_prefs', 'lib/app-push-prefs.ts'],
 ]);
+/** 会社が消えたときの片付け：上の表のうち、会社ごとの控えを「消すだけ」のために触る（消えた会社の一覧は読む） */
+const GONE_FILE = 'lib/hp-account/company-gone.ts';
 const newdbSchema = fs.readFileSync(new URL('supabase/newdb/newdb_schema.sql', root), 'utf8');
 /**
  * LARU アカウントの形のときだけ動き、新しい DB にしかつながないファイル（今の本番の写しではなく newdb_schema.sql と突き合わせる）。
@@ -86,7 +88,9 @@ test('新しい DB にだけある表は、newdb_schema.sql にあり、決め�
     assert.ok(newdbSchema.includes(`CREATE TABLE public.${table} (`), `${table} が newdb_schema.sql に無い`);
     for (const file of files) {
       const src = fs.readFileSync(new URL(file, root), 'utf8');
-      if (src.includes(`.from('${table}')`)) assert.equal(file, onlyIn, `${table} を ${file} から触っている`);
+      if (!src.includes(`.from('${table}')`) || file === onlyIn) continue;
+      assert.equal(file, GONE_FILE, `${table} を ${file} から触っている`);
+      if (table !== 'laruhp_deleted_companies') assert.equal(src.split(`.from('${table}')`).length, src.split(`.from('${table}').delete()`).length, `${file} は ${table} を消すだけ`);
     }
   }
 });

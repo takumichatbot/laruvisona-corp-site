@@ -53,7 +53,9 @@ export async function GET() {
       billed_by_card: billedByCard,
       cancelable_from: cancelableFrom,
       company: { cid: ctx.scope.cid, perm: ctx.scope.perm },
-      deletion: null,
+      // 会社を削除しても、LARU HP の Web の契約（Stripe）の請求が続くか・いつまでか（見込み）。会社が消えた知らせで、満了の日に解約する予約をする（lib/hp-account/company-gone.ts）
+      deletion: (paid?.billing_source ?? 'stripe') === 'stripe' && billing.continues
+        ? { billing_continues: true, billing_ends_at: billing.endsAt, billing_reason: billing.reason } : null,
     });
   }
   // 手動の契約（方針は未決。lib/account-deletion.ts の DELETION_POLICY。今は止めない）

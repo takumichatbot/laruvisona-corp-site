@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 // 隔離環境 v2 の S3 の代わり（署名 v4 を確かめる）を、この試験の中で動かす
 import { init, serve } from '../tools/isolated/v2/s3-stub.mjs';
-import { storageFrom, storageProvider, isStorageObjectUrl } from '../lib/storage.ts';
+import { probeStorage, storageFrom, storageProvider, isStorageObjectUrl } from '../lib/storage.ts';
 
 let server: Server;
 let env: NodeJS.ProcessEnv;
@@ -64,6 +64,8 @@ test('LARU アカウントの形：Supabase Storage は LARUHP_STORAGE=supabase 
 
 test('S3：site-images は置けて、署名なしの公開の URL で読める', async () => {
   const s = storageFrom(null, 'site-images', env);
+  assert.deepEqual(await probeStorage(s, 1), { state: 'ok', why: '' }, '置き場所の確かめ（置いて読む）');
+  assert.deepEqual(await probeStorage(s, 1), { state: 'ok', why: '' }, '同じ場所に、何度でも');
   const up = await s.upload('user-1/写真 1.webp', Buffer.from('公開の写真'), { contentType: 'image/webp' });
   assert.equal(up.error, null);
   const url = s.getPublicUrl('user-1/写真 1.webp').data.publicUrl;

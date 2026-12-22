@@ -8,8 +8,8 @@
 // - 新しい DB（LARUHP_PGRST_URL・LARUHP_PGRST_JWT_SECRET）と larubot のログイン（LARUBOT_ISSUER）が有効なときだけ動く。それまでは 404
 // - 受け取れたら 202（同じ jti の 2 回目も 202）。署名・iss・aud・形が合わないときは 400（RFC 8935 の err）
 // - 記録できないとき・larubot の鍵が読めないときは 503（larubot が間をあけて送り直す）
-// - 会社の削除で消すのは DB の行まで（SQL がその場で消す）。外にあるもの（独自ドメイン・画像・HP の契約）の片付けは、
-//   HP サービスのつなぎ替えのときに足す（supabase/newdb/README.md の「残っていること」）
+// - 会社の削除：サイトの行は SQL がその場で消す（独自ドメインは domain_release_queue）。写真・HP の Web の契約・会社ごとの控えは、
+//   202 を返したあとで片付ける（lib/hp-account/company-gone.ts。できなかった分は、毎日の /api/cron/laru-companies がやり直す）
 import { after, NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { larubotConfigFromEnv, larubotKeysFromEnv } from '@/lib/laru-auth/larubot-token';
@@ -22,6 +22,7 @@ import {
 import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
 import { forgetPushCompany, notifyActivity } from '@/lib/laru-auth/activity-push';
 import { leaveCompany, personDeleted } from '@/lib/hp-account/company-people';
+import { cleanUpGoneCompany, goneLine } from '@/lib/hp-account/company-gone';
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -76,6 +77,16 @@ export async function POST(req: Request) {
   if (left && 'error' in left) {
     console.error('[laru/events] 外れた人のサイトの届け先を替えられません', event.kind, left.error);
     return new Response(null, { status: 503 });
+  }
+  // 会社が消えた：写真・Web の契約・会社ごとの控えを片付ける（何度しても同じなので、送り直しでも行う）
+  if (event.kind === 'company-deleted') {
+    const { cid } = event;
+    after(async () => {
+      try {
+        const r = await cleanUpGoneCompany(pushDb, cid);
+        (r.left.length ? console.error : console.info)('[laru/events] 消えた会社の片付け', goneLine(r));
+      } catch (e) { console.error('[laru/events] 消えた会社を片付けられません', (e as Error)?.message?.slice(0, 120)); }
+    });
   }
   // 会社で起きたこと：返したあとで通知を出す（1 回目だけ）
   if (event.kind === 'activity' && !result?.duplicate) {

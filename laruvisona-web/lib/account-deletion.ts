@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { ownerLaruEntitlement } from '@/lib/hp-owner-entitlement';
 import { syncPublicationTarget } from '@/lib/publication-target-sync';
 import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitlement-sync';
-import { storageFrom } from '@/lib/storage';
+import { storageFrom, type BucketApi } from '@/lib/storage';
 
 /*
   アカウント削除（2026-12-02）。必要な表（supabase/account_deletion.sql）は、2026-12-02 に本番へ適用した。
@@ -157,17 +157,16 @@ export async function removeUserSites(service: SupabaseClient, userId: string): 
 
 /* ── 3・5. 写真 ── */
 /**
- * site-images/{userId}/ の直下を、無くなるまで消す（アップロードは直下にだけ置く：app/api/images/upload）。
+ * site-images の、その場所（人の {userId}/・会社の company/{cid}/）の直下を、無くなるまで消す（アップロードは直下にだけ置く：app/api/images/upload）。
  * 何度呼んでも同じ結果になる。途中で失敗したら、それまでに消した数と ok: false を返す（続きは次の呼び出しで消す）。
  * 消す指示が 1 件も消さなかったとき（同じ削除を 2 回押して、もう一方が先に消した等）は、読み直して確かめる。2 回続いたら失敗とする。
  */
-export async function removeUserImages(admin: SupabaseClient, userId: string): Promise<{ ok: boolean; removed: number }> {
-  const bucket = storageFrom(admin, IMAGE_BUCKET);
+export async function removeFolderImages(bucket: Pick<BucketApi, 'list' | 'remove'>, folder: string): Promise<{ ok: boolean; removed: number }> {
   let removed = 0, stalled = 0;
   for (let round = 0; round < 50; round++) {
-    const listed = await bucket.list(userId, { limit: 1000, offset: 0 });
+    const listed = await bucket.list(folder, { limit: 1000, offset: 0 });
     if (listed.error) return { ok: false, removed };
-    const files = (listed.data || []).filter((o) => o.id !== null).map((o) => `${userId}/${o.name}`);
+    const files = (listed.data || []).filter((o) => o.id !== null).map((o) => `${folder}/${o.name}`);
     if (files.length === 0) return { ok: true, removed };
     const gone = await bucket.remove(files);
     if (gone.error || !gone.data) return { ok: false, removed };
@@ -180,6 +179,7 @@ export async function removeUserImages(admin: SupabaseClient, userId: string): P
   }
   return { ok: false, removed };
 }
+export const removeUserImages = (admin: SupabaseClient, userId: string) => removeFolderImages(storageFrom(admin, IMAGE_BUCKET), userId);
 
 /* ── 削除したあとに届く、契約（Stripe）の知らせ ──
    削除した人の契約は、請求の満了の日まで Stripe に残る（lib/account-deletion-billing.ts）。

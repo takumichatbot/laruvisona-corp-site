@@ -270,6 +270,29 @@ await check('知らせ（会社で起きたこと）：端末の会社を控え�
   await api('/api/app-push', { who: P.other, method: 'DELETE', body: { token: t2 } });
 });
 
+// 会社が消えた知らせ（署名つき）：サイトのほかに、写真・会社ごとの控えも片付ける（lib/hp-account/company-gone.ts。202 を返したあと）
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const photoOf = async (who) => {
+  const f = new FormData(); f.append('file', new Blob([PNG], { type: 'image/png' }), 'a.png');
+  const r = await api('/api/images/upload', { who, method: 'POST', raw: f });
+  eq(r.status, 200, `写真を置く ${r.text.slice(0, 120)}`);
+  return r.json.url;
+};
+const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { if (await fn()) return true; if (Date.now() > end) return false; await new Promise((r) => setTimeout(r, 300)); } };
+await check('会社が消えた知らせ（署名つき）：サイトといっしょに、写真・会社ごとの控えも消える。ほかの会社の写真は残る', async () => {
+  const goneCo = `cmp_del_${RUN}`, boss = { uid: 506, cid: goneCo, perm: 'admin' };
+  const s1 = await mk(goneCo, 506, '消す会社のサイト');
+  const mine = await photoOf(boss), other = await photoOf(P.member);
+  await svc('/laruhp_company_brand', { method: 'POST', body: JSON.stringify({ cid: goneCo }) });
+  eq((await svc(`/laruhp_usage_budget?cid=eq.${goneCo}&select=cid`)).length > 0, true, '利用量の控え');
+  const set = mintSecurityEvent(STATE, { port: larubotPort, type: 'https://larubot.tokyo/events/company-deleted', body: { cid: goneCo } });
+  eq((await api('/api/laru/events', { method: 'POST', raw: set, headers: { 'Content-Type': 'application/secevent+jwt' } })).status, 202, '知らせ');
+  eq((await svc(`/sites?id=eq.${s1.id}&select=id`)).length, 0, 'サイト');
+  assert(await until(async () => (await fetch(mine)).status === 404), '写真が残っている');
+  assert(await until(async () => (await svc(`/laruhp_company_brand?cid=eq.${goneCo}&select=cid`)).length === 0 && (await svc(`/laruhp_usage_budget?cid=eq.${goneCo}&select=cid`)).length === 0), '会社ごとの控えが残っている');
+  eq((await fetch(other)).status, 200, 'ほかの会社の写真');
+});
+
 // 通知を試す（自分の端末へ 1 通。隔離環境には APNs・FCM の鍵が無いので 503。続けて押すと 429）
 await check('通知を試す：ログインなしは 401・送り手が無いと 503・続けて押すと 429', async () => {
   eq((await api('/api/app-push/test', { method: 'POST', body: {} })).status, 401, 'ログインなし');
@@ -629,6 +652,7 @@ await check('消えた会社の確かめ（/api/cron/laru-companies・1 日 1 �
   const goneCo = `cmp_gone_${RUN}`;
   const goneSite = await mk(goneCo, 501, '消える会社のサイト');
   const keepSite = await mk(CO, 501, '残る会社のサイト');
+  const gonePhoto = await photoOf({ uid: 501, cid: goneCo, perm: 'admin' });
   // この DB にある、ほかの会社（前の回の分も）は larubot に有ることにする
   const rows = await svc('/sites?select=company_public_id');
   const plans = await svc('/laruhp_company_plans?select=cid');
@@ -645,6 +669,8 @@ await check('消えた会社の確かめ（/api/cron/laru-companies・1 日 1 �
   eq(j.deleted, 1, 'deleted');
   eq((await svc(`/sites?id=eq.${goneSite.id}&select=id`)).length, 0, '消える会社のサイト');
   eq((await svc(`/sites?id=eq.${keepSite.id}&select=id`)).length, 1, '有る会社のサイト');
+  eq((await fetch(gonePhoto)).status, 404, '消えた会社の写真');
+  eq([j.cleaned?.left, j.cleaned?.companies > 0].join(), '0,true', `片付けの残り ${JSON.stringify(j.cleaned)}`);
   const again = await (await fetch(`${API}/api/cron/laru-companies`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } })).json();
   eq(again.deleted, 0, '2 回目（同じ日）は何もしない');
 });

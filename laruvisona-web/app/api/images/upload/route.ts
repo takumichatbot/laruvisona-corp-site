@@ -5,7 +5,7 @@ import { claimBuilderUsage } from '@/lib/ai-access';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
 import { IMAGE_BUCKET, refuseWhileDeleting } from '@/lib/account-deletion';
-import { storageFrom, storageProvider } from '@/lib/storage';
+import { companyImageFolder, storageFrom, type BucketApi } from '@/lib/storage';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { builderAccessRefusal, freeUploadRefusal } from '@/lib/hp-account/plan';
@@ -23,11 +23,14 @@ export async function POST(req: Request) {
   const { ctx } = c;
   const user = ctx.user;
   const laru = ctx.scope.mode === 'larubot';
-  // LARU アカウント：写真を置くのはサイトの編集（admin と member）。置き場所は S3（Supabase の Storage は使わない）
+  // LARU アカウント：写真を置くのはサイトの編集（admin と member）。置き場所は、サーバーの設定（LARUHP_STORAGE）で決めた所だけ（lib/storage.ts の storageFrom）
   const refused = laru ? (siteWriteRefusal(ctx.scope) ?? companyRefusal(ctx.scope)) : null;
   if (refused) return refused;
-  if (laru && storageProvider() !== 's3') {
-    console.error('[images/upload] LARU アカウントの形なのに、画像の置き場所が S3 ではありません（LARUHP_STORAGE）');
+  const admin = laru ? null : getAdminStorage();
+  let bucket: BucketApi;
+  try { bucket = storageFrom(admin, IMAGE_BUCKET); }
+  catch (e) {
+    console.error('[images/upload] 写真の置き場所の設定がありません（LARUHP_STORAGE）', (e as Error)?.message);
     return NextResponse.json({ error: '写真を置けません。少し時間をおいてもう一度お試しください' }, { status: 503 });
   }
   const denied = await builderAccessRefusal(ctx);
@@ -103,14 +106,13 @@ export async function POST(req: Request) {
   }
 
   // 置き場所：今の形は人ごと（user.id/）、LARU アカウントの形は会社ごと（company/<cid>/。会社の削除で片付ける単位）
-  const folder = ctx.scope.mode === 'larubot' ? `company/${(ctx.scope.cid ?? '').replace(/[^A-Za-z0-9_-]/g, '_')}` : user.id;
+  const folder = ctx.scope.mode === 'larubot' ? companyImageFolder(ctx.scope.cid ?? '') : user.id;
   const path = `${folder}/${Date.now()}.${uploadExt}`;
-  const admin = laru ? null : getAdminStorage();
 
-  const { error } = await storageFrom(admin, 'site-images')
-    .upload(path, buffer, { contentType, upsert: false });
+  const { error } = await bucket.upload(path, buffer, { contentType, upsert: false });
 
   if (error) {
+    console.error('[images/upload] 写真を置けませんでした', error.message);
     return NextResponse.json({ error: safeErrorMessage(error, '処理できませんでした') }, { status: 500 });
   }
 
@@ -118,13 +120,12 @@ export async function POST(req: Request) {
   // 削除の片付け（写真の削除・最後の片付け）と入れ違いになって、写真だけが残るのを防ぐ（lib/account-deletion.ts）
   const late = admin ? await refuseWhileDeleting(admin, user.id, '写真を追加') : null;
   if (late) {
-    const undo = await storageFrom(admin, IMAGE_BUCKET).remove([path]);
+    const undo = await bucket.remove([path]);
     if (undo.error || !undo.data?.length) console.error('[account-delete] 削除中に置かれた写真を消せませんでした（運用で片付ける）', path);
     return late;
   }
 
-  const { data: { publicUrl } } = storageFrom(admin, 'site-images')
-    .getPublicUrl(path);
+  const { data: { publicUrl } } = bucket.getPublicUrl(path);
 
   return NextResponse.json({ url: publicUrl });
 }

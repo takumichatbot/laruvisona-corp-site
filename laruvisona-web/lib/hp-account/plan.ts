@@ -239,6 +239,12 @@ export async function saveCompanyPlan(db: PlanDb, cid: string, values: Record<st
   return !r.error && (r.data as unknown[] | null)?.length === 1;
 }
 
+/** 消えた会社の契約の行を消す（請求が残っていないと分かったあと。lib/hp-account/company-gone.ts） */
+export async function dropCompanyPlan(db: PlanDb, cid: string): Promise<boolean> {
+  const { error } = await db.from('laruhp_company_plans').delete().eq('cid', cid);
+  return !error;
+}
+
 /** Stripe の契約がある会社（毎日の読み直し） */
 export async function companiesWithStripe(db: PlanDb, limit = 2000): Promise<Array<{ cid: string; subscription_status: string | null; stripe_subscription_id: string }> | null> {
   const { data, error } = await db.from('laruhp_company_plans').select('cid, subscription_status, stripe_subscription_id').not('stripe_subscription_id', 'is', null).limit(limit);

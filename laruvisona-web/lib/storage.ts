@@ -39,6 +39,13 @@ export interface BucketApi {
   urlFor(path: string): Promise<string>;
 }
 
+/** 会社（LARU アカウント）の写真を置く場所。会社が消えたときは、ここをまとめて消す（lib/hp-account/company-gone.ts） */
+export function companyImageFolder(cid: string): string {
+  const safe = cid.replace(/[^A-Za-z0-9_-]/g, '_');
+  if (!/[A-Za-z0-9]/.test(safe)) throw new Error('storage_company_invalid');
+  return `company/${safe}`;
+}
+
 export const storageProvider = (env: NodeJS.ProcessEnv = process.env) => (env.LARUHP_STORAGE === 's3' ? 's3' : 'supabase');
 
 // ── Supabase（今の形） ─────────────────────────────────────────────────────────
@@ -225,4 +232,26 @@ export function isStorageObjectUrl(value: string, bucket: BucketName, env: NodeJ
   } catch {
     return false;
   }
+}
+
+/**
+ * 写真の置き場所を、本当に使えるか（鍵が古い・容量がいっぱい・止まっている、などは、設定を見ただけでは分からない）。
+ * いちばん小さい WebP を、いつも同じ場所（health/check.webp）に上書きして、読み返すだけ。1 回失敗しても、間をあけてもう一度だけ試す。
+ * ok：置けて読める・read_only：読めるが置けない・error：読めもしない
+ */
+const PROBE_PATH = 'health/check.webp';
+const PROBE_WEBP = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
+export async function probeStorage(bucket: Pick<BucketApi, 'upload' | 'download' | 'list'>, waitMs = 2000): Promise<{ state: 'ok' | 'read_only' | 'error'; why: string }> {
+  const say = (e: StorageError) => { const x = e as { message?: string; status?: number; statusCode?: string } | null; return `${x?.status ?? x?.statusCode ?? ''} ${x?.message ?? ''}`.trim().slice(0, 200); };
+  let why = '';
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((r) => setTimeout(r, waitMs));
+    const up = await bucket.upload(PROBE_PATH, PROBE_WEBP, { contentType: 'image/webp', upsert: true });
+    if (up.error) { why = `upload: ${say(up.error)}`; continue; }
+    const back = await bucket.download(PROBE_PATH);
+    if (back.data && back.data.size === PROBE_WEBP.length) return { state: 'ok', why: '' };
+    why = `download: ${back.error ? say(back.error) : `size ${back.data?.size ?? 0}`}`;
+  }
+  const seen = await bucket.list('library', { limit: 1 });
+  return { state: seen.error ? 'error' : 'read_only', why };
 }
