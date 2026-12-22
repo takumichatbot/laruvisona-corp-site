@@ -90,6 +90,8 @@ async function run(c: Cmd): Promise<unknown> {
     case 'reload': setTimeout(() => location.reload(), 50); return true;
     // 端末の保存領域：名前だけ・有無だけを返す（中身のトークンは返さない）
     case 'prefs.keys': return (await Preferences.keys()).keys;
+    // 通知を「受け取る」にした端末のつもりにする（OS の許可の窓は、ここからは押せないため）。書けるのは、この印だけ
+    case 'prefs.pushOptIn': await Preferences.set({ key: `laruhp.app.push.optin:${c.value ?? ''}`, value: '1' }); return true;
     case 'prefs.draftText': {
       // 控えに残った本文（検証用。下書きの中身は秘密ではない）
       const raw = (await Preferences.get({ key: c.key ?? '' })).value;

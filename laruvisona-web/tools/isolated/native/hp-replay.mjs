@@ -8,6 +8,7 @@
     node hp-replay.mjs replay --port 3341 --file replay.json                                                        … 控えた答えを返す
 
   同じ要求（方法・パス・問い合わせ・中身）に答えが 2 つ以上あるときは、控えた順に返し、最後の 1 つをくり返す。
+  控えの鍵の終わりを「#*」にすると、中身がどれでもその答えを返す（端末トークンの登録など、毎回違う中身の要求。手で足す）。
   写真（S3 の代わり）は /__s3/ の下に置き換える。ログインのトークンは控えない（要求の見出しは一切残さない）
 */
 import http from 'node:http';
@@ -41,7 +42,7 @@ http.createServer((req, res) => {
     if (req.url === '/__replay/missing') { res.writeHead(200, { ...cors(req), 'content-type': 'application/json' }); return res.end(JSON.stringify([...missing])); }
     const key = keyOf(req.method, req.url, body);
     if (mode === 'replay') {
-      const list = store[key];
+      const list = store[key] ?? store[key.replace(/#.*$/, '#*')];   // 「#*」：中身がどれでも同じ答え（端末トークンの登録など）
       if (!list) { missing.set(key, (missing.get(key) ?? 0) + 1); res.writeHead(503, { ...cors(req), 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'not_recorded' })); }
       const i = Math.min(at.get(key) ?? 0, list.length - 1); at.set(key, i + 1);
       const r = list[i]; res.writeHead(r.status, { ...cors(req), 'content-type': r.type }); return res.end(r.b64 ? Buffer.from(r.b64, 'base64') : r.text);

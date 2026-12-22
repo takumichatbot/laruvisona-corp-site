@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ITEMS, OPTIONS, SALES_CALL_NOTE, itemByStoreId, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
+import { ITEMS, OPTIONS, SALES_CALL_NOTE, SERVICE_ORDER, itemByStoreId, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
 
 // アプリ内課金の商品の一覧（アプリ側）。ID は HP のサーバー（lib/store/catalog.ts）・ストアに作った商品と同じ形
 test('営業電話（AI）の 3 段：ID はサーバー・larubot と同じ形。フォローコールと同じ「発信」のまとまり', () => {
@@ -43,4 +43,19 @@ test('同時に 1 つしか持てない間柄：同じサービスのプラン�
   assert.equal(new Set(ITEMS.map((d) => d.google)).size, ITEMS.length);
   const options: OptionDef[] = OPTIONS;
   assert.ok(options.every((o) => o.rule && o.lead));
+});
+
+test('定期購入のこれから：止めた・次の更新で替わる・次の更新日を、1 行で言い分ける（分からないときは、今の期間の終わりだけ）', () => {
+  const end = '2027-01-22T03:00:00Z';
+  const lite = itemByStoreId('hp_lite')!;
+  assert.equal(renewalText({ end, on: true, next: null }), '次の更新日 2027年1月22日');
+  assert.equal(renewalText({ end, on: false, next: null }), '2027年1月22日で終わります（自動更新はオフ）');
+  assert.equal(renewalText({ end, on: false, next: null }, true), '2027年1月22日で終わります');
+  assert.equal(renewalText({ end, on: true, next: lite }), '2027年1月22日の更新から「Lite」に変わります');
+  assert.equal(renewalText({ end, on: false, next: lite }), '2027年1月22日で終わります（自動更新はオフ）', '止めたあとは、次のプランを言わない');
+  assert.equal(renewalText({ end, on: null, next: null }), '2027年1月22日まで', '更新するかが分からないとき（古い答え）に、終わるとは言わない');
+  assert.equal(renewalText({ end: null, on: true, next: null }), '');
+  assert.equal(renewalText({ end: 'x', on: true, next: null }), '');
+  assert.equal(renewalText(null), '');
+  assert.deepEqual(SERVICE_ORDER, ['call', 'bot', 'hp', 'seo'], '並びは、下のタブ（電話・チャット・HP・SEO）と同じ');
 });

@@ -22,7 +22,8 @@ export const SERVICE_INFO: Record<ServiceKey, { product: string; tab: 'hp' | 'ch
   seo: { product: 'LARU SEO', tab: 'seo', terms: 'https://larubot.tokyo/terms', privacy: 'https://larubot.tokyo/privacy' },
   call: { product: 'LARU CALL', tab: 'call', terms: 'https://larubot.tokyo/terms', privacy: 'https://larubot.tokyo/privacy' },
 };
-export const SERVICE_ORDER: ServiceKey[] = ['hp', 'bot', 'seo', 'call'];
+/** 画面に並べる順（下のタブと同じ：電話・チャット・HP・SEO） */
+export const SERVICE_ORDER: ServiceKey[] = ['call', 'bot', 'hp', 'seo'];
 
 const plan = (service: ServiceKey, id: string, planName: string, name: string, lead: string): PlanDef => ({
   kind: 'plan', service, plan: planName, name, lead,
@@ -121,4 +122,21 @@ export function itemByStoreId(id: string): ItemDef | null {
 /** 画面の印（data-testid）などに使う、サービスの中の名前 */
 export function itemKey(d: ItemDef): string {
   return d.kind === 'plan' ? d.plan : d.kind === 'option' ? d.option : d.id;
+}
+
+/* ── 定期購入のこれから（次の更新日・止めたときの最後の日・次の更新で替わるプラン） ── */
+/** end：今の期間の終わり・on：自動更新が入っているか（分からなければ null）・next：次の更新でなる別の商品 */
+export type Renewal = { end: string | null; on: boolean | null; next: ItemDef | null };
+export const jpDate = (iso: string | null | undefined): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+};
+/** 1 行の文にする：止めた・次の更新で替わる・次の更新日。分からないときは、今の期間の終わりだけ。short：（ ）の中に入れるとき */
+export function renewalText(r: Renewal | null, short = false): string {
+  const day = jpDate(r?.end);
+  if (!r || !day) return '';
+  if (r.on === false) return `${day}で終わります${short ? '' : '（自動更新はオフ）'}`;
+  if (r.next) return `${day}の更新から「${r.next.name}」に変わります`;
+  return r.on ? `次の更新日 ${day}` : `${day}まで`;
 }

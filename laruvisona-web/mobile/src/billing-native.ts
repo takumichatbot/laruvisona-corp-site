@@ -13,6 +13,8 @@ export type StoreProduct = {
 export type AppleTx = {
   jws: string; transactionId: string; originalTransactionId: string; productId: string; productType: string;
   purchaseDate?: number; accountToken?: string; expiresDate?: number; revoked?: boolean; upgraded?: boolean; verified: boolean;
+  /** 定期購入の更新の情報（App Store が署名した形・自動更新が入っているか・次の更新でなる商品）。読めないときは無い */
+  renewalJws?: string; willAutoRenew?: boolean; renewsTo?: string;
 };
 /** Google Play の購入（purchaseToken を HP のサーバーへ渡し、サーバーが Google に読み直す） */
 export type GooglePurchase = {

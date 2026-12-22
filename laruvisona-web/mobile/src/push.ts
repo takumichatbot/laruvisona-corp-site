@@ -33,26 +33,48 @@ async function serverCanSend(): Promise<boolean> {
   try { return (await api('/api/app-push'))[platform()] === true; } catch { return false; }
 }
 
-/** reason：browser＝ブラウザ（アプリではない）・not_ready＝サーバーがこの OS へまだ送れない（画面は通知の欄を出さない） */
-export async function pushStatus(accountId: string): Promise<{ supported: boolean; enabled: boolean; reason: 'browser' | 'not_ready' | null }> {
-  if (!native() || !accountId) return { supported: false, enabled: false, reason: 'browser' };
-  if (!(await serverCanSend())) return { supported: false, enabled: false, reason: 'not_ready' };
-  return { supported: true, enabled: (await appStore.get(OPT(accountId)).catch(() => null)) === '1', reason: null };
+/**
+ * reason：browser＝ブラウザ（アプリではない）・not_ready＝サーバーがこの OS へまだ送れない（画面は通知の欄を出さない）
+ * blocked：端末の「設定」で、このアプリの通知が止められている（アプリからは、もう許可を求められない。設定を開いて直してもらう）
+ */
+export async function pushStatus(accountId: string): Promise<{ supported: boolean; enabled: boolean; blocked: boolean; reason: 'browser' | 'not_ready' | null }> {
+  if (!native() || !accountId) return { supported: false, enabled: false, blocked: false, reason: 'browser' };
+  if (!(await serverCanSend())) return { supported: false, enabled: false, blocked: false, reason: 'not_ready' };
+  const [opt, blocked] = await Promise.all([appStore.get(OPT(accountId)).catch(() => null), pushBlocked()]);
+  return { supported: true, enabled: opt === '1' && !blocked, blocked, reason: null };
 }
+export async function pushBlocked(): Promise<boolean> {
+  return (await PushNotifications.checkPermissions().catch(() => null))?.receive === 'denied';
+}
+/** 端末の「設定」の、このアプリの所を開く（iPhone だけ。Android は、言葉で案内する） */
+export const canOpenSettings = () => Capacitor.getPlatform() === 'ios';
 
-export async function pushEnable(accountId: string): Promise<{ ok: boolean; message: string }> {
+export async function pushEnable(accountId: string): Promise<{ ok: boolean; message: string; blocked?: boolean }> {
   if (!native() || !accountId) return { ok: false, message: 'この画面では通知を使えません。' };
   if (!(await serverCanSend())) return { ok: false, message: 'この端末への通知は、まだ使えません。' };
   const perm = await PushNotifications.requestPermissions().catch(() => ({ receive: 'denied' as const }));
-  if (perm.receive !== 'granted') return { ok: false, message: '通知が許可されていません。端末の「設定」から、このアプリの通知を許可できます。' };
+  if (perm.receive !== 'granted') return { ok: false, blocked: true, message: '' };   // わけと直し方は、画面が出す（設定を開くボタンと一緒に）
   try {
     const token = await obtainToken();
     await api('/api/app-push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, platform: platform() }) });
     await appStore.set(TOKEN, token);
     await appStore.set(OPT(accountId), '1');
-    return { ok: true, message: 'この端末で、受付の通知を受け取ります。' };
+    return { ok: true, message: 'この端末で、通知を受け取ります。' };
   } catch {
     return { ok: false, message: '通知の登録ができませんでした（受け取る設定にはなっていません）。時間をおいてもう一度お試しください。' };
+  }
+}
+
+/** この端末で受け取るのをやめる。サーバーの結び付きを外せたときだけ、やめたことにする（外せないのに「届きません」と言わない） */
+export async function pushDisable(accountId: string): Promise<{ ok: boolean; message: string }> {
+  if (!native() || !accountId) return { ok: false, message: 'この画面では通知を使えません。' };
+  try {
+    const token = await appStore.get(TOKEN);
+    if (token) await api('/api/app-push', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    await appStore.remove(OPT(accountId));
+    return { ok: true, message: 'この端末では、通知を受け取りません。' };
+  } catch {
+    return { ok: false, message: '通知を止められませんでした。電波の良い所で、もう一度お試しください。' };
   }
 }
 

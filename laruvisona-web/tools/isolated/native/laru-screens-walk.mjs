@@ -4,8 +4,9 @@
   larubot は偽物（隔離環境 v2 の fake-larubot.mjs）、HP の API は控えた答え（hp-replay.mjs）。本番には一切つながない。
   HP は、タブの最初の画面のボタンを上から順に押して回る（控えた答えなので、何も変わらない）。
 
-    node laru-screens-walk.mjs --platform ios --udid <UDID> --app <App.app> --out <結果> --larubot http://127.0.0.1:9841 [--tag iphone] [--tabs chat,call,seo,hp,account] [--dark] [--brief]
+    node laru-screens-walk.mjs --platform ios --udid <UDID> --app <App.app> --out <結果> --larubot http://127.0.0.1:9841 [--tag iphone] [--tabs chat,call,seo,hp,account] [--dark] [--brief] [--push]
     node laru-screens-walk.mjs --platform web --url http://127.0.0.1:4180/ --out <結果> --larubot http://127.0.0.1:9810   … ブラウザで（HP の答えを控えるとき・流れの確かめ）
+  --push：通知を受け取る端末のつもりで、アカウントの画面の通知の欄を見る
   --brief：上の写真だけ（下まで送った写真を撮らない）
   --jump 15：下まで送った所から次の画面を開く・戻るを 15 回くり返して、開いた画面が頭から出るかだけを見る（--tabs none と一緒に）
 */
@@ -80,8 +81,20 @@ if (TABS.includes('hp')) await step('hp の画面', async () => {
 });
 if (TABS.includes('account')) await step('アカウントの画面', async () => {
   await toTab('home'); await click('[data-testid="account-top"]'); let s = await keep('account');
+  // 通知の欄（--push：この端末で受け取るにしてあるつもりで、種類ごとの切り替えまで見る）
+  if (argv.push) {
+    const who = (await cmd('prefs.keys')).map((k) => /^laruhp\.app\.ai[^:]*:(.+)$/.exec(k)?.[1]).find(Boolean);
+    if (who) { await cmd('prefs.pushOptIn', { value: who }); await toTab('home'); await click('[data-testid="account-top"]'); s = await settle(); }
+    for (const id of ['push-enable', 'push-kind-hp_order']) if (await cmd('count', { sel: `[data-testid="${id}"]` })) { await cmd('scrollTo', { sel: `[data-testid="${id}"]` }); await shoot(`account-${id}`); } else bad.push(`通知の欄に ${id} が無い`);
+    await cmd('click', { sel: '[data-testid="push-kind-hp_order"]' }); await sleep(600);
+    if (await cmd('attr', { sel: '[data-testid="push-kind-hp_order"]', name: 'aria-checked' }) !== 'false') bad.push('通知の種類を切り替えられない');
+    await shoot('account-push-muted');
+  }
   for (const name of s.menu) { await click(`[data-testid="menu-item"][data-screen="${name}"]`); await keep(name); await back(); }
-  if (await cmd('count', { sel: '[data-testid="open-plans"]' })) { await click('[data-testid="open-plans"]'); await keep('plans'); }
+  for (const id of ['open-plans', 'open-plans-call', 'open-plans-bot', 'open-plans-seo']) {
+    await click(`[data-testid="${id}"]`); await keep(id); await back();
+    if (!await cmd('count', { sel: '[data-testid="contracts"]' })) bad.push(`${id}：戻っても、アカウントの画面にならない`);
+  }
   return true;
 });
 if (argv.jump) await step(`下まで送った所から開いても、頭から出る（${argv.jump} 回）`, async () => {

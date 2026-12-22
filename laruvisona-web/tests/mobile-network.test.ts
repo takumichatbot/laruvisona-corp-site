@@ -61,7 +61,12 @@ test('読み直し：引いて更新・開き直しは、答えがそろうま�
     assert.ok(at > 0, name);
     assert.match(main.slice(at, at + 900), /const t = begin\((o\.)?quiet\);/, `${name}：読み直しの間、いまの画面のボタンが効かなくなる`);
   }
-  assert.match(main, /const inTheMiddle = \(\) => screenDirty \|\| sheetOpen\(\)/);
+  // ストアの手続きの途中（storeBusy）も、読み直さない（結果の知らせを出す画面が、途中で替わらない）
+  assert.match(main, /const inTheMiddle = \(\) => storeBusy \|\| screenDirty \|\| sheetOpen\(\)/);
+  for (const name of ['accountScreen', 'plansScreen']) {
+    const at = main.indexOf(`async function ${name}(`);
+    assert.ok(at > 0 && /const t = begin\(true\);\s+const quiet = t\.base !== undefined;/.test(main.slice(at, at + 420)), `${name}：読み直しの間、いまの画面のボタンが効かなくなる`);
+  }
   assert.match(main, /if \(!run \|\| !account \|\| inTheMiddle\(\)\) return;/, '入力の途中の文が、読み直しで消える');
   assert.match(main, /if \(!r\.ok && r\.reason === 'error'\) return force \? null : kept\?\.menu \?\? null;/, '読めなかったことを覚えると、つながってもメニューが出ない');
 });

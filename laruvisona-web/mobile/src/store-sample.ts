@@ -1,7 +1,7 @@
 /*
   手元の見本のストア（2026-12-16）。debug-local で VITE_STORE_SAMPLE=1 のビルドだけで使う（billing-native.ts）。
   App Store Connect の審査用のスクリーンショット（アプリ内課金の画面）を、ブラウザで撮るため。値段は App Store に登録した日本の値段と同じ。
-  購入・復元はしない（押しても「見本」と答えるだけ）。release には入らない（scripts/check-release.mjs が「STORE_SAMPLE_MARK」で確かめる）
+  ふだんは購入・復元をしない（押しても、何も起きない）。release には入らない（scripts/check-release.mjs が「STORE_SAMPLE_MARK」で確かめる）
 */
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { StoreProduct } from './billing-native';
@@ -21,6 +21,26 @@ const YEN: Record<string, number> = {
 const keyOf = (id: string) => id.replace(/^jp\.laruvisona\.laru\./, '').replace(/\.monthly$/, '');
 const handle: PluginListenerHandle = { remove: async () => undefined };
 
+/*
+  動く見本：試験のページが window.__laruStore = { subs: [] } を置いたときだけ、買う・替える・止める・復元するが動く
+  （tools/isolated/v2/app-plans-check.mjs）。取引は、Xcode の StoreKit の試験と同じ「Xcode」の環境の形で作る。
+  この形を受けるのは隔離環境の HP のサーバーだけ（LARU_STORE_ALLOW_XCODE=1 かつ本番でない）
+*/
+type Sub = { productId: string; original: string; accountToken: string; start: number; expires: number; willAutoRenew: boolean; renewsTo: string; finished: boolean };
+type Live = { subs: Sub[]; manage?: (subs: Sub[]) => void; delay?: number };
+const live = (): Live | null => (globalThis as { __laruStore?: Live }).__laruStore ?? null;
+const b64 = (o: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const jws = (o: unknown) => `${b64({ alg: 'ES256', x5c: ['xcode'] })}.${b64(o)}.c2ln`;
+/** 同時に 1 つだけのまとまり（App Store の定期購入のグループと同じ分け方） */
+const groupOf = (id: string) => { const [svc, item] = keyOf(id).split('.'); return svc !== 'call_option' ? svc : /^(followcall|sales_call)/.test(item) ? 'outbound' : item; };
+const asTx = (x: Sub) => ({
+  jws: jws({ bundleId: 'jp.laruvisona.laru', environment: 'Xcode', type: 'Auto-Renewable Subscription', productId: x.productId, transactionId: x.original, originalTransactionId: x.original,
+    purchaseDate: x.start, originalPurchaseDate: x.start, expiresDate: x.expires, signedDate: Date.now(), quantity: 1, inAppOwnershipType: 'PURCHASED', appAccountToken: x.accountToken }),
+  renewalJws: jws({ originalTransactionId: x.original, productId: x.productId, autoRenewProductId: x.renewsTo, autoRenewStatus: x.willAutoRenew ? 1 : 0, environment: 'Xcode', signedDate: Date.now() }),
+  transactionId: x.original, originalTransactionId: x.original, productId: x.productId, productType: 'Auto-Renewable Subscription', purchaseDate: x.start, accountToken: x.accountToken,
+  expiresDate: x.expires, willAutoRenew: x.willAutoRenew, renewsTo: x.renewsTo, verified: true,
+});
+
 export function sampleStore() {
   return {
     async products(o: { ids: string[] }): Promise<{ products: StoreProduct[] }> {
@@ -31,12 +51,27 @@ export function sampleStore() {
         })),
       };
     },
-    async purchase() { return { status: 'cancelled' as const }; },
-    async finish() { return { finished: true }; },
-    async unfinished() { return { transactions: [] }; },
-    async entitlements() { return { transactions: [] }; },
-    async sync() { return { synced: true, transactions: [] }; },
-    async manage() { /* 見本 */ },
+    async purchase(o: { productId: string; accountToken: string }) {
+      const s = live();
+      if (!s) return { status: 'cancelled' as const };
+      if (s.delay) await new Promise((r) => setTimeout(r, s.delay));
+      const same = s.subs.find((x) => groupOf(x.productId) === groupOf(o.productId));
+      if (same) {
+        // 高いプランへはすぐ・安いプランへは次の更新から（App Store と同じ）
+        if (YEN[keyOf(o.productId)] >= YEN[keyOf(same.productId)]) same.productId = o.productId;
+        same.renewsTo = o.productId; same.willAutoRenew = true; same.finished = false;
+        return { status: 'purchased' as const, ...asTx(same) };
+      }
+      const start = Date.now();
+      const x: Sub = { productId: o.productId, original: `sample-${start}-${Math.floor(Math.random() * 1e6)}`, accountToken: o.accountToken, start, expires: start + 30 * 86_400_000, willAutoRenew: true, renewsTo: o.productId, finished: false };
+      s.subs.push(x);
+      return { status: 'purchased' as const, ...asTx(x) };
+    },
+    async finish(o: { transactionId: string }) { const x = live()?.subs.find((v) => v.original === o.transactionId); if (x) x.finished = true; return { finished: true }; },
+    async unfinished() { return { transactions: (live()?.subs ?? []).filter((x) => !x.finished).map(asTx) }; },
+    async entitlements() { return { transactions: (live()?.subs ?? []).map(asTx) }; },
+    async sync() { return { synced: true, transactions: (live()?.subs ?? []).map(asTx) }; },
+    async manage() { const s = live(); s?.manage?.(s.subs); },
     async addListener() { return handle; },
   };
 }

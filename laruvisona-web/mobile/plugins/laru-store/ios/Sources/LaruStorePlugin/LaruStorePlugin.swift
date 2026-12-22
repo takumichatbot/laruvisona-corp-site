@@ -32,7 +32,8 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
     override public func load() {
         updates = Task.detached(priority: .background) { [weak self] in
             for await result in Transaction.updates {
-                self?.emit("transaction", LaruStorePlugin.describe(result))
+                let list = await LaruStorePlugin.describeAll([result])
+                if let one = list.first { self?.emit("transaction", one) }
             }
         }
         if #available(iOS 16.4, *) {
@@ -104,7 +105,7 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
                 }
                 switch result {
                 case .success(let verification):
-                    var o = LaruStorePlugin.describe(verification)
+                    var o = await LaruStorePlugin.describeAll([verification]).first ?? LaruStorePlugin.describe(verification)
                     o["status"] = "purchased"
                     call.resolve(o)
                 case .userCancelled:
@@ -142,22 +143,18 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
     /** まだ終えていない取引（HP のサーバーへ送り直す分） */
     @objc func unfinished(_ call: CAPPluginCall) {
         Task {
-            var out: [[String: Any]] = []
-            for await result in Transaction.unfinished {
-                out.append(LaruStorePlugin.describe(result))
-            }
-            call.resolve(["transactions": out])
+            var list: [VerificationResult<Transaction>] = []
+            for await result in Transaction.unfinished { list.append(result) }
+            call.resolve(["transactions": await LaruStorePlugin.describeAll(list)])
         }
     }
 
     /** この Apple ID で今使える定期購入 */
     @objc func entitlements(_ call: CAPPluginCall) {
         Task {
-            var out: [[String: Any]] = []
-            for await result in Transaction.currentEntitlements {
-                out.append(LaruStorePlugin.describe(result))
-            }
-            call.resolve(["transactions": out])
+            var list: [VerificationResult<Transaction>] = []
+            for await result in Transaction.currentEntitlements { list.append(result) }
+            call.resolve(["transactions": await LaruStorePlugin.describeAll(list)])
         }
     }
 
@@ -174,11 +171,9 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject(error.localizedDescription, "sync_failed", error)
                 return
             }
-            var out: [[String: Any]] = []
-            for await result in Transaction.currentEntitlements {
-                out.append(LaruStorePlugin.describe(result))
-            }
-            call.resolve(["synced": true, "transactions": out])
+            var list: [VerificationResult<Transaction>] = []
+            for await result in Transaction.currentEntitlements { list.append(result) }
+            call.resolve(["synced": true, "transactions": await LaruStorePlugin.describeAll(list)])
         }
     }
 
@@ -199,6 +194,33 @@ public class LaruStorePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /* ── JS へ渡す形 ── */
+
+    /**
+     取引に、定期購入の更新の情報を足す：自動更新が入っているか・次の更新でどの商品になるか。
+     App Store が署名した形（renewalJws）も渡す（HP のサーバーが、取引と一緒に確かめる）。読めないときは、取引だけ
+     */
+    static func describeAll(_ list: [VerificationResult<Transaction>]) async -> [[String: Any]] {
+        var groups: [String: [Product.SubscriptionInfo.Status]] = [:]
+        var out: [[String: Any]] = []
+        for result in list {
+            var o = describe(result)
+            let tx = result.unsafePayloadValue
+            if tx.productType == .autoRenewable, let group = tx.subscriptionGroupID {
+                if groups[group] == nil {
+                    groups[group] = (try? await Product.SubscriptionInfo.status(for: group)) ?? []
+                }
+                let mine = groups[group]?.first { $0.transaction.unsafePayloadValue.originalID == tx.originalID }
+                if let renewal = mine?.renewalInfo {
+                    let info = renewal.unsafePayloadValue
+                    o["renewalJws"] = renewal.jwsRepresentation
+                    o["willAutoRenew"] = info.willAutoRenew
+                    if let next = info.autoRenewPreference { o["renewsTo"] = next }
+                }
+            }
+            out.append(o)
+        }
+        return out
+    }
 
     static func describe(_ result: VerificationResult<Transaction>) -> [String: Any] {
         let tx = result.unsafePayloadValue

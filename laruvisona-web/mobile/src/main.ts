@@ -44,7 +44,7 @@ import { laruErrorText, LaruAuthError, DELETE_CONFIRM_WORD, type LaruStep } from
 import { api, ApiError, setRenderedCompany } from './api';
 import { routeFromUrl, type AppRoute } from './routes';
 import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './drafts';
-import { pushAfterLogin, pushBeforeLogout, pushEnable, pushStatus, onPushArrive, onPushTap } from './push';
+import { canOpenSettings, pushAfterLogin, pushBeforeLogout, pushDisable, pushEnable, pushStatus, onPushArrive, onPushTap } from './push';
 import { CONFIG } from './config';
 import { appStore } from './store';
 import { h, icon, logo, todayLabel, sameDay, hm } from './ui';
@@ -53,9 +53,9 @@ import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
-import { buy, deliverPending, listenStore, manageSubscriptions, ownedOnDevice, restore, storeProducts } from './billing';
-import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, sameSlot, type ItemDef, type ServiceKey } from './billing-catalog';
-import { storeKind } from './billing-native';
+import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, storeProducts } from './billing';
+import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
+import { isAppleTx, storeKind, type StoreTx } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
 type Meta = { seo: SEOSettings; settings: SiteSettings; industry?: string; slug?: string };
@@ -110,8 +110,10 @@ function begin(quiet = false): Ticket {
   openNow(t.g);
   return t;
 }
+/** ストアの手続きの途中（購入・復元・管理の画面）。終わるまで、画面を読み直さない（結果の知らせを出す画面を残す） */
+let storeBusy = false;
 /** 入力の途中：読み直すと消えるもの（保存していない変更・下から出る小さな画面・文字を打っている欄・プレビュー）がある */
-const inTheMiddle = () => screenDirty || sheetOpen() || !!document.querySelector('[data-testid="preview-overlay"]') || !!document.activeElement?.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"]), select, [contenteditable="true"]');
+const inTheMiddle = () => storeBusy || screenDirty || sheetOpen() || !!document.querySelector('[data-testid="preview-overlay"]') || !!document.activeElement?.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"]), select, [contenteditable="true"]');
 const live = (t: Ticket) => (account?.id ?? null) === t.who && (t.g === nav || (t.base !== undefined && t.base === nav && !inTheMiddle()));
 /** 読み直しの答えがそろった：ここで、出ていた画面からこの画面に替える（ふつうに開いた画面では、何もしない） */
 function take(t: Ticket) {
@@ -880,7 +882,7 @@ async function introScreen(id: ServiceId) {
     account
       ? h('div', { class: 'note info', 'data-testid': 'intro-status' },
         `${sv.product} の設定と毎日の確認は、larubot.tokyo の管理画面で行えます（同じ LARU アカウントでログインできます）。ご契約とプランの変更は、このアプリの「プランとお支払い」からもできます。`,
-        usesLaru() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'intro-plans', onClick: () => void plansScreen(TAB_SERVICE[id]) }, `${sv.product} のプランを見る`) : null)
+        usesLaru() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'intro-plans', onClick: () => void plansScreen(TAB_SERVICE[id], null, '', () => void go(id)) }, `${sv.product} のプランを見る`) : null)
       : h('div', { class: 'note info', 'data-testid': 'intro-status' },
         `ログインすると、ご契約中の ${sv.product} の情報がここに表示されます。`,
         h('button', { type: 'button', class: 'secondary', onClick: () => loginScreen() }, 'ログインする')),
@@ -1067,7 +1069,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
       outButton, outHint,
       sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, sp) : null,
       call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null,
-      h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc]) }, 'プランとお支払い'));
+      h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, 'プランとお支払い'));
   }
   return h('section', { class: 'section', 'aria-label': title, 'data-testid': 'svc-footer' },
     h('h2', { class: 'section-title', text: title }),
@@ -1079,7 +1081,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
     svc !== 'call' && hasSetupScreen(sp) ? h('p', { class: 'hint', text: 'larubot.tokyo の画面が開きます（はじめての時は、LARU アカウントでログインします）。' }) : null,
     sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, sp) : null,
     call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null,
-    h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc]) }, 'プランとお支払い'));
+    h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, 'プランとお支払い'));
 }
 
 /** 設定の画面を閉じたあと：プランと一覧を読み直す（番号の準備・受付のオンとオフが変わっているかもしれない） */
@@ -1156,7 +1158,7 @@ function toast(text: string) {
 function lockedSheet(svc: ScreenSvc, item: MenuItem) {
   const s = openSheet({ title: item.title, text: item.locked?.reason ?? 'いまのプランでは使えません。', testid: 'locked-sheet' },
     h('div', { class: 'sheet-actions' },
-      h('button', { type: 'button', class: 'primary', 'data-testid': 'locked-plans', onClick: () => { s.close(); void leaveTo(() => plansScreen(svc === 'account' ? 'hp' : TAB_SERVICE[svc])); } }, 'プランを見る'),
+      h('button', { type: 'button', class: 'primary', 'data-testid': 'locked-plans', onClick: () => { s.close(); void leaveTo(() => (svc === 'account' ? plansScreen('hp', null, '', () => void accountScreen()) : plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)))); } }, 'プランを見る'),
       h('button', { type: 'button', class: 'secondary', onClick: () => s.close() }, 'とじる')));
 }
 
@@ -1293,7 +1295,7 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
 /** 画面の記述の中の行き先を開く。reloadSelf：先の画面で何かを変えて戻ったとき、いまの画面を読み直す */
 function openRef(t: Ticket, svc: ScreenSvc, ref: Ref, reloadSelf: () => unknown) {
   if (ref.kind === 'tel') { location.href = `tel:${ref.number}`; return; }
-  if (ref.kind === 'plans') return void leaveTo(() => plansScreen(ref.service));
+  if (ref.kind === 'plans') return void leaveTo(() => plansScreen(ref.service, null, '', () => void reloadSelf()));
   if (ref.kind === 'web') return void openInApp(ref.path, () => void reloadSelf());
   // LINE の公式の URL（larubot の記述）：アプリの外で開く（LINE のアプリが入っていれば LINE が開く）
   if (ref.kind === 'url' && ref.external) return openExternal(ref.url);
@@ -1326,7 +1328,7 @@ function beforeNote(svc: LaruSvc): HTMLElement {
   const sv = SERVICES[svc];
   return h('div', { class: 'note info', 'data-testid': 'svc-before' },
     `この会社では、まだ ${sv.product} を使っていません。プランは、このアプリの中で申し込めます。`,
-    h('button', { type: 'button', class: 'primary', 'data-testid': 'svc-plans-top', onClick: () => void plansScreen(TAB_SERVICE[svc]) }, `${sv.product} のプランを見る`));
+    h('button', { type: 'button', class: 'primary', 'data-testid': 'svc-plans-top', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, `${sv.product} のプランを見る`));
 }
 
 /** ご契約前の会社：紹介と、プランの画面への入口（LARU CALL は、AI の電話受付のお試しも） */
@@ -1336,7 +1338,7 @@ function serviceBefore(svc: LaruSvc) {
     ...introBody(svc),
     h('div', { class: 'note info', 'data-testid': 'svc-before' },
       `この会社では、まだ ${sv.product} を使っていません。プランは、このアプリの中で申し込めます。`,
-      h('button', { type: 'button', class: 'primary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc]) }, `${sv.product} のプランを見る`)),
+      h('button', { type: 'button', class: 'primary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, `${sv.product} のプランを見る`)),
     svc === 'call' ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-try', onClick: () => void (async () => { if (await ensureAi()) void openPage(inApp('/in-app/call/try')); })() }, 'AI の電話受付を試す') : null);
 }
 
@@ -2700,30 +2702,50 @@ function hpScreenFromNotice(screen: 'hp.booking' | 'hp.orders', siteId: string) 
  * 切り替えたら、すぐに保存する（保存できなければ元に戻して、わけを出す）。HP のサーバーが選べない形のときは出さない
  */
 type PushKindRow = { kind: string; service: string; label: string };
+type PushPrefs = { kinds: PushKindRow[]; muted: Set<string> };
 /**
  * アカウントの画面の「通知」の欄。サーバーがこの OS へまだ送れない（鍵が無い）ときは、欄ごと出さない（押しても届かない申し込みを見せない）。
  * オンにしたら、その場で「試しに通知を送る」と、種類ごとの受け取り（prefs：LARU アカウントの形だけ）を出す
  */
-function pushSectionOf(t: Ticket, push: Awaited<ReturnType<typeof pushStatus>>, prefs: boolean): HTMLElement[] {
+function pushSectionOf(t: Ticket, push: Awaited<ReturnType<typeof pushStatus>>, prefs: PushPrefs | null): HTMLElement[] {
   if (push.reason === 'not_ready') return [];
   const msg = h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true });
   if (!push.supported) return [h('h2', { text: '通知' }), note('この画面（ブラウザ）では、アプリの通知は使えません。', 'info'), msg];
   const testSlot = h('div', { class: 'push-test-slot' });
   const prefsSlot = h('div', { class: 'push-prefs-slot' });
-  const fill = () => { testSlot.replaceChildren(pushTestButton(t)); if (prefs) prefsSlot.replaceChildren(pushPrefsBox(t)); };
-  const enable = h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-enable', disabled: push.enabled || undefined },
-    push.enabled ? 'この端末で通知を受け取っています' : 'この端末で通知を受け取る') as HTMLButtonElement;
-  enable.addEventListener('click', async () => {
-    enable.disabled = true;
-    const r = await pushEnable(account?.id ?? '');
+  const fill = (on: boolean) => { testSlot.replaceChildren(...(on ? [pushTestButton(t)] : [])); prefsSlot.replaceChildren(...(on && prefs ? [pushPrefsBox(t, prefs)] : [])); };
+  // 端末の「設定」で止められているとき：アプリからは、もう許可を求められない。設定を開いて、戻ってきたら読み直す
+  const blocked = h('div', { class: 'push-blocked', 'data-testid': 'push-blocked', hidden: !push.blocked || undefined },
+    note('端末の「設定」で、LARU の通知が止められています。受け取るには、「設定」の「通知」で「通知を許可」をオンにしてください。', 'warn'),
+    canOpenSettings() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-settings', onClick: () => { settingsOpened = true; location.href = 'app-settings:'; } }, '端末の設定を開く') : null);
+  // この端末で受け取るか（端末ごと）。押したら、その場で許可を求める・結び付きを外す
+  const device = switchRow({ id: 'push-device', label: 'この端末で通知を受け取る', on: push.enabled, testid: 'push-enable', toggle: async (sw, on) => {
+    sw.disabled = true;
+    const r: { ok: boolean; message: string; blocked?: boolean } = on ? await pushEnable(account?.id ?? '') : await pushDisable(account?.id ?? '');
     if (!live(t)) return;
-    flashIn('push-note', r.message);
-    if (!r.ok) { enable.disabled = false; return; }
-    enable.textContent = 'この端末で通知を受け取っています';
-    fill();
+    sw.disabled = false;
+    const now = r.ok ? on : !on;
+    sw.setAttribute('aria-checked', now ? 'true' : 'false');
+    msg.textContent = r.message; msg.hidden = !r.message;
+    blocked.hidden = !r.blocked;
+    fill(now);
+  } });
+  fill(push.enabled);
+  return [h('h2', { text: '通知' }), h('ul', { class: 'list' }, device), blocked, testSlot, msg, prefsSlot];
+}
+/** 端末の「設定」を開いた：戻ってきたら、通知の欄を読み直す */
+let settingsOpened = false;
+
+/** 一覧の中の切り替え（名前は左・切り替えは右の端）。アプリのほかの切り替えと同じ形（role=switch のボタン）。名前を押しても切り替わる */
+function switchRow(o: { id: string; label: string; on: boolean; testid: string; toggle: (sw: HTMLButtonElement, on: boolean) => unknown }): HTMLElement {
+  const sw = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': o.on ? 'true' : 'false', 'aria-labelledby': `${o.id}-label`, 'data-testid': o.testid },
+    h('span', { class: 'switch-knob', 'aria-hidden': 'true' })) as HTMLButtonElement;
+  sw.addEventListener('click', () => {
+    const on = sw.getAttribute('aria-checked') !== 'true';
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    void o.toggle(sw, on);
   });
-  if (push.enabled) fill();
-  return [h('h2', { text: '通知' }), enable, testSlot, msg, prefsSlot];
+  return h('li', {}, h('div', { class: 'toggle-row' }, h('span', { class: 'field-label', id: `${o.id}-label`, onClick: () => { if (!sw.disabled) sw.click(); } }, o.label), sw));
 }
 
 /** 通知を試す：自分の端末へ 1 通だけ送る（POST /api/app-push/test）。届けば、この端末で受け取れている */
@@ -2741,40 +2763,30 @@ function pushTestButton(t: Ticket): HTMLElement {
   return btn;
 }
 
-function pushPrefsBox(t: Ticket): HTMLElement {
-  const box = h('div', { class: 'push-prefs', 'data-testid': 'push-prefs', hidden: true });
+/** 種類ごとの受け取りを読む。選べない形のとき・読めないときは null（欄を出さない） */
+async function readPushPrefs(): Promise<PushPrefs | null> {
+  try {
+    const r = await api('/api/app-push/prefs') as { available?: boolean; kinds?: PushKindRow[]; muted?: string[] };
+    return r.available === true && Array.isArray(r.kinds) ? { kinds: r.kinds, muted: new Set((r.muted ?? []).filter((k) => typeof k === 'string')) } : null;
+  } catch { return null; }
+}
+function pushPrefsBox(t: Ticket, prefs: PushPrefs): HTMLElement {
   const status = h('p', { class: 'note warn', role: 'status', 'data-testid': 'push-prefs-status', hidden: true });
-  void (async () => {
-    let r: { available?: boolean; kinds?: PushKindRow[]; muted?: string[] };
-    try { r = await api('/api/app-push/prefs') as typeof r; } catch { return; }
-    if (!live(t) || r.available !== true || !Array.isArray(r.kinds)) return;
-    let muted = new Set((r.muted ?? []).filter((k) => typeof k === 'string'));
-    // 切り替え（電話の受付・予約…）。アプリのほかの切り替えと同じ形（role=switch のボタン）。名前を押しても切り替わる
-    const save = async (sw: HTMLButtonElement, kind: string) => {
-      const on = sw.getAttribute('aria-checked') !== 'true';
-      const next = new Set(muted);
-      if (on) next.delete(kind); else next.add(kind);
-      sw.setAttribute('aria-checked', on ? 'true' : 'false');
-      sw.disabled = true; status.hidden = true;
-      try {
-        const res = await api('/api/app-push/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ muted: [...next] }) }) as { muted?: string[] };
-        muted = new Set(res.muted ?? [...next]);
-      } catch {
-        sw.setAttribute('aria-checked', muted.has(kind) ? 'false' : 'true');
-        status.textContent = '通知の設定を保存できませんでした。電波の良い所で、もう一度お試しください。'; status.hidden = false;
-      } finally { if (live(t)) sw.disabled = false; }
-    };
-    box.append(h('p', { class: 'small muted', text: '受け取る知らせを選べます（どの会社の知らせにも、同じ設定が使われます）。' }),
-      h('ul', { class: 'list' }, ...r.kinds.map((k) => {
-        const labelId = `push-kind-${k.kind}-label`;
-        const sw = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': muted.has(k.kind) ? 'false' : 'true', 'aria-labelledby': labelId, 'data-testid': `push-kind-${k.kind}` },
-          h('span', { class: 'switch-knob', 'aria-hidden': 'true' })) as HTMLButtonElement;
-        sw.addEventListener('click', () => void save(sw, k.kind));
-        return h('li', { class: 'row' }, h('div', { class: 'toggle-row' }, h('span', { class: 'field-label', id: labelId, onClick: () => { if (!sw.disabled) sw.click(); } }, k.label), sw));
-      })), status);
-    box.hidden = false;
-  })();
-  return box;
+  const save = async (sw: HTMLButtonElement, kind: string, on: boolean) => {
+    const next = new Set(prefs.muted);
+    if (on) next.delete(kind); else next.add(kind);
+    sw.disabled = true; status.hidden = true;
+    try {
+      const res = await api('/api/app-push/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ muted: [...next] }) }) as { muted?: string[] };
+      prefs.muted = new Set(res.muted ?? [...next]);
+    } catch {
+      sw.setAttribute('aria-checked', prefs.muted.has(kind) ? 'false' : 'true');
+      status.textContent = '通知の設定を保存できませんでした。電波の良い所で、もう一度お試しください。'; status.hidden = false;
+    } finally { if (live(t)) sw.disabled = false; }
+  };
+  return h('div', { class: 'push-prefs', 'data-testid': 'push-prefs' },
+    h('p', { class: 'hint', text: '受け取る知らせを選べます（どの会社の知らせにも、同じ設定が使われます）。' }),
+    h('ul', { class: 'list' }, ...prefs.kinds.map((k) => switchRow({ id: `push-kind-${k.kind}`, label: k.label, on: !prefs.muted.has(k.kind), testid: `push-kind-${k.kind}`, toggle: (sw, on) => save(sw, k.kind, on) }))), status);
 }
 
 /* ── アカウントと契約（購入・アップグレード・外部の申込への導線は置かない） ──
@@ -2787,12 +2799,13 @@ const STATUS_LABEL: Record<string, string> = { active: 'ご契約中', trialing:
 const ymd = (iso: string | null | undefined) => { if (!iso) return ''; const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; };
 
 async function accountScreen() {
-  const t = begin();
+  const t = begin(true);
+  const quiet = t.base !== undefined;   // 引いて更新・端末の設定から戻ってきたとき：いまの画面を出したまま読む
   site = null;
   // 読み込み中・読み込めないときも、ログアウトはできるようにしておく
-  screen({ title: 'アカウントと契約', back: () => void go('home') }, note(LOADING),
+  if (!quiet) screen({ title: 'アカウントと契約', back: () => void go('home') }, note(LOADING),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'logout', onClick: () => void logout() }, 'この端末からログアウトする'));
-  if (usesLaru()) return laruAccountScreen(t);
+  if (usesLaru()) return laruAccountScreen(t, quiet);
   let st: Record<string, unknown>;
   try { st = await api('/api/account/status'); } catch (e) { handleError(e, accountScreen, t, { title: 'アカウントと契約', self: true, back: () => void go('home') }); return; }
   if (!live(t)) return;
@@ -2810,7 +2823,7 @@ async function accountScreen() {
       : null;
   const push = await pushStatus(account?.id ?? '');
   if (!live(t)) return;
-  const pushSection = pushSectionOf(t, push, false);
+  const pushSection = pushSectionOf(t, push, null);
   // 見た目：標準はホワイト。この端末にだけ残す
   const themeChoice = (value: ThemePref, label: string) => h('button', { type: 'button', class: 'seg', 'data-testid': `theme-${value}`, 'aria-pressed': themePref() === value ? 'true' : 'false',
     onClick: async () => { await setTheme(value); if (live(t)) document.querySelectorAll<HTMLElement>('.seg[data-testid^="theme-"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.testid === `theme-${value}` ? 'true' : 'false')); } }, label);
@@ -2835,33 +2848,33 @@ async function accountScreen() {
   契約の表示は、HP のつなぎ替え（HP の API が LARU アカウントを受ける）のあとに足す */
 const PERM_LABEL: Record<string, string> = { admin: '管理者', member: 'メンバー', readonly: '閲覧のみ' };
 
-async function laruAccountScreen(t: Ticket) {
+async function laruAccountScreen(t: Ticket, quiet: boolean) {
   let companies: Awaited<ReturnType<typeof laruAuth.companies>> = [];
   let loadError = '';
-  // 契約は会社ごと（HP の API が、いま開いている会社の契約を返す。読めなくても、会社の切り替え・ログアウト・削除はできるようにする）
+  // 契約は会社ごと（LARU HP は HP の API・ほかの 3 つは larubot）。読めなくても、会社の切り替え・ログアウト・削除はできるようにする
   const statusP = api('/api/account/status').then((v) => v as Record<string, unknown>, () => null);
+  const servicesP = companyServices();
+  const pushP = pushStatus(account?.id ?? '');
+  const menuP = companyMenu();
+  const prefsP = readPushPrefs();
+  const aiP = aiAnswerNow(account?.id ?? '');
   try { companies = await laruAuth.companies(); }
   catch (e) {
     if (!live(t)) return;
     if (e instanceof LaruAuthError && e.code === 'login_required') return loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
+    if (quiet && stay(t)) return;
     loadError = laruErrorText(e);
   }
-  const st = await statusP;
-  const push = await pushStatus(account?.id ?? '');
-  const companyGroups = menuGroups(await companyMenu(), 'account');   // 会社の設定（チーム・セキュリティなど。larubot がメニューを出している会社だけ）
+  const [st, services, push] = [await statusP, await servicesP, await pushP];
+  const companyGroups = menuGroups(await menuP, 'account');   // 会社の設定（チーム・セキュリティなど。larubot がメニューを出している会社だけ）
+  const [prefs, ai] = [await prefsP, await aiP];
   if (!live(t)) return;
-  const status = st ? ((st.subscription_status as string | null) ?? null) : undefined;
+  const status = (st?.subscription_status as string | null | undefined) ?? null;
   const cancelableFrom = st ? ymd(st.cancelable_from as string | null) : '';
-  const why = status === undefined
-    ? note('契約の状態を読み込めませんでした。時間をおいて開き直してください。', 'warn', 'why-unavailable')
-    : !status || ['canceled', 'inactive', 'incomplete_expired'].includes(status)
-      ? note('この会社は無料プランです（サイト 1 つ・AI で作る・直す・プレビューまで。公開・独自ドメインは有料プランから）。有料プランは下の「プランとお支払い」から申し込めます。', 'info', 'why-unavailable')
-      : status === 'past_due' || status === 'unpaid'
-        ? note('お支払いが確認できていないため、公開できないことがあります。お支払い方法は、ご契約の窓口（App Store・Google Play・Web）で確かめてください。', 'warn', 'why-unavailable')
-        : null;
-  const pushSection = pushSectionOf(t, push, true);
-  const ai = await aiAnswerNow(account?.id ?? '');
-  if (!live(t)) return;
+  const unpaid = status === 'past_due' || status === 'unpaid'
+    ? note('LARU HP のお支払いが確認できていないため、公開できないことがあります。お支払い方法は、ご契約の窓口（App Store・Google Play・Web）で確かめてください。', 'warn', 'why-unavailable')
+    : null;
+  const pushSection = pushSectionOf(t, push, prefs);
   const current = companies.find((c) => c.current);
   const companyNote = h('p', { class: 'note info', 'data-testid': 'company-note', hidden: true });
   const switchTo = async (cid: string) => {
@@ -2874,23 +2887,29 @@ async function laruAccountScreen(t: Ticket) {
   };
   const themeChoice = (value: ThemePref, label: string) => h('button', { type: 'button', class: 'seg', 'data-testid': `theme-${value}`, 'aria-pressed': themePref() === value ? 'true' : 'false',
     onClick: async () => { await setTheme(value); if (live(t)) document.querySelectorAll<HTMLElement>('.seg[data-testid^="theme-"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.testid === `theme-${value}` ? 'true' : 'false')); } }, label);
-  screen({ title: 'アカウントと契約', back: () => void go('home') },
+  take(t);
+  page({ title: 'アカウントと契約', self: true, back: () => void go('home'), refresh: () => accountScreen(), keep: quiet },
     h('dl', { class: 'kv', 'data-testid': 'contract' },
       h('dt', { text: 'ログイン中' }), h('dd', { text: account?.email ?? '' }),
-      h('dt', { text: '会社' }), h('dd', { 'data-testid': 'company-current', text: current ? `${current.name}（${PERM_LABEL[current.perm] ?? current.perm}）` : '—' }),
-      h('dt', { text: 'この会社の契約' }), h('dd', { 'data-testid': 'contract-status', text: status === undefined ? '—' : status ? (STATUS_LABEL[status] ?? status) : 'ご契約なし' }),
-      st?.contract_ends_at ? h('dt', { text: '今の期間の終わり' }) : null, st?.contract_ends_at ? h('dd', { text: ymd(st.contract_ends_at as string) }) : null),
-    why,
+      h('dt', { text: '会社' }), h('dd', { 'data-testid': 'company-current', text: current ? `${current.name}（${PERM_LABEL[current.perm] ?? current.perm}）` : '—' })),
     loadError ? note(loadError, 'error', 'company-error') : null,
     h('h2', { text: 'プランとお支払い' }),
-    h('button', { type: 'button', class: 'primary', 'data-testid': 'open-plans', onClick: () => void plansScreen('hp') }, 'プランとお支払い（LARU HP・LARUbot・LARU SEO・LARU CALL）'),
+    h('ul', { class: 'list', 'data-testid': 'contracts' }, ...SERVICE_ORDER.map((k) => h('li', {},
+      h('button', { type: 'button', class: 'row', 'data-testid': k === 'hp' ? 'open-plans' : `open-plans-${k}`, onClick: () => void plansScreen(k, null, '', () => void accountScreen()) },
+        serviceChip(SERVICE_INFO[k].tab),
+        h('span', { class: 'row-main' }, h('span', { class: 'name', text: SERVICE_INFO[k].product }),
+          h('span', { class: 'meta', 'data-testid': `contract-${k}`, text: contractText(k, st, services) })),
+        icon('chevron', 18))))),
+    unpaid,
     companyGroups.length ? h('h2', { text: '会社の設定' }) : null,
     // まとまりが 1 つだけのとき（「会社」）は、その見出しを出さない（上の「会社の設定」と重なるため）
     ...(companyGroups.length ? renderMenu(companyGroups.length === 1 ? [{ ...companyGroups[0], title: null }] : companyGroups, (item) => openMenuItem(t, 'account', item, () => accountScreen())) : []),
     companies.length > 1 ? h('h2', { text: '会社の切り替え' }) : null,
-    companies.length > 1 ? h('div', { class: 'company-list', 'data-testid': 'company-list' },
-      ...companies.map((c) => h('button', { type: 'button', class: c.current ? 'seg' : 'secondary', 'data-testid': `company-${c.cid}`, 'aria-pressed': c.current ? 'true' : 'false', disabled: c.current || undefined,
-        onClick: () => void switchTo(c.cid) }, `${c.name}（${PERM_LABEL[c.perm] ?? c.perm}）`))) : null,
+    companies.length > 1 ? h('ul', { class: 'list', 'data-testid': 'company-list' },
+      ...companies.map((c) => h('li', {}, h('button', { type: 'button', class: 'row', 'data-testid': `company-${c.cid}`, 'aria-current': c.current ? 'true' : undefined,
+        onClick: () => { if (!c.current) void switchTo(c.cid); } },
+      h('span', { class: 'row-main' }, h('span', { class: 'name', text: c.name }), h('span', { class: 'meta', text: PERM_LABEL[c.perm] ?? c.perm })),
+      c.current ? tag('開いています', 'live') : icon('chevron', 18))))) : null,
     companyNote,
     h('h2', { text: '表示' }),
     h('div', { class: 'segmented', role: 'group', 'aria-label': '画面の色' },
@@ -2902,7 +2921,9 @@ async function laruAccountScreen(t: Ticket) {
     h('h2', { text: '解約' }),
     cancelableFrom
       ? note(`最低利用期間中のため、${cancelableFrom}から解約できます（利用規約）。`, 'info', 'cancel-info')
-      : note('アプリで購入したプランは、「プランとお支払い」の「サブスクリプションの管理」から解約できます（今の期間の終わりまで使えます）。Web でのご契約の解約は、Web 版のダッシュボードで会社の管理者が行うか、メール（info@laruvisona.jp）で承ります（利用規約）。', 'info', 'cancel-info'),
+      : note('アプリで購入したプランは、下の「サブスクリプションの管理」から解約できます（今の期間の終わりまで使えます）。Web でのご契約の解約は、Web 版のダッシュボードで会社の管理者が行うか、メール（info@laruvisona.jp）で承ります（利用規約）。', 'info', 'cancel-info'),
+    storeKind() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'account-manage',
+      onClick: () => void openManage(t, undefined, toast, (text) => { toast(text); void accountScreen(); }) }, 'サブスクリプションの管理') : null,
     h('button', { type: 'button', class: 'link', 'data-testid': 'support', onClick: () => void supportScreen({ about: 'billing' }, () => void accountScreen()) }, '解約について問い合わせる'),
     h('h2', { text: 'お問い合わせ' }),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'support-open', onClick: () => void supportScreen({}, () => void accountScreen()) }, 'お問い合わせ・報告'),
@@ -2914,8 +2935,38 @@ async function laruAccountScreen(t: Ticket) {
     h('h2', { text: 'ログアウト' }),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'logout', onClick: () => void logout() }, 'この端末からログアウトする'),
     h('h2', { text: 'アカウントの削除' }),
-    h('button', { type: 'button', class: 'secondary danger', 'data-testid': 'delete-start', onClick: () => void laruDeleteScreen() }, 'アカウントの削除へ進む'),
-    backButton());
+    h('button', { type: 'button', class: 'secondary danger', 'data-testid': 'delete-start', onClick: () => void laruDeleteScreen() }, 'アカウントの削除へ進む'));
+}
+/** アカウントの画面の「プランとお支払い」：サービスごとの、いまの契約 */
+function contractText(service: ServiceKey, st: Record<string, unknown> | null, services: CompanyServices | null): string {
+  const join = (name: string, ...rest: string[]) => { const x = rest.filter(Boolean).join('・'); return x ? `${name}（${x}）` : name; };
+  if (service === 'hp') {
+    if (!st) return '読み込めませんでした';
+    const nameOf = (plan: unknown) => PLANS.find((d) => d.service === 'hp' && d.plan === plan)?.name;
+    const status = (st.subscription_status as string | null) ?? '';
+    const src = SOURCE_LABEL[(st.billing_source as string | null) ?? ''] ?? '';
+    const name = nameOf(st.effective_plan);
+    if (name) return join(name, src, renewalText(serverRenewal('hp', st, services), true) || (PLAN_STATUS_LABEL[status] ?? ''));
+    const late = nameOf(st.plan);
+    if (late && (status === 'past_due' || status === 'unpaid')) return join(late, src, 'お支払いの確認待ち');
+    return '無料（サイト 1 つ・プレビューまで）';
+  }
+  if (!services) return '読み込めませんでした';
+  const sp = services[service as 'bot' | 'seo' | 'call'] ?? null;
+  if (!inUse(sp)) return 'ご契約なし';
+  if (sp!.source === 'laru_hp') return 'LARU HP のプランに含まれています';
+  const name = laruPlanName(service, sp!.plan);
+  const src = sp!.plan === 'free' ? '' : LB_SOURCE[sp!.source ?? ''] ?? '';
+  return join(name || src || '—', name ? src : '', renewalText(serverRenewal(service, st, services), true), sp!.limit === 'reached' ? '上限に達しました' : '');
+}
+/** その会社の定期購入のこれから（サーバーの控え）。ストアの契約だけ（Web・個別のご契約の期日は、アプリでは出さない） */
+function serverRenewal(service: ServiceKey, st: Record<string, unknown> | null, services: CompanyServices | null): Renewal | null {
+  if (service === 'hp') {
+    if (st?.billing_source !== 'app_store' && st?.billing_source !== 'google_play') return null;
+    return { end: (st.contract_ends_at as string | null) ?? null, on: (st.auto_renew as boolean | null | undefined) ?? null, next: null };
+  }
+  const store = services?.[service as 'bot' | 'seo' | 'call']?.store;
+  return store ? { end: store.period_end ?? null, on: store.auto_renew ?? null, next: null } : null;
 }
 
 /* ── プランとお支払い（アプリ内課金。LARU アカウントだけ）。2026-12-16 ──
@@ -2956,7 +3007,8 @@ function laruPlanName(service: ServiceKey, plan: string | null | undefined): str
 /** この会社の、そのサービスの今の契約（larubot の答えから） */
 function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan): HTMLElement | null {
   if (!sp.plan && !sp.source) return null;
-  const ends = sp.store?.period_end ? `・${ymd(sp.store.period_end)}まで` : '';
+  const until = sp.store ? renewalText({ end: sp.store.period_end ?? null, on: sp.store.auto_renew ?? null, next: null }, true) : '';
+  const ends = until ? `・${until}` : '';
   // LARU HP のプランに含む分：プランの名前は LARU HP のもの（ここでは出さない）。無料は「無料プラン」だけ。名前の無い個別のご契約は、元だけ
   const name = sp.source === 'laru_hp' ? '' : laruPlanName(service, sp.plan);
   const src = sp.plan === 'free' ? '' : sp.source ? LB_SOURCE[sp.source] ?? '' : '';
@@ -2992,24 +3044,31 @@ function elsewhereLabel(service: ServiceKey, st: Record<string, unknown> | null,
   return sp.source === 'web' ? 'Web でご契約中' : sp.source === 'laru_hp' ? 'LARU HP のプランに含まれています' : sp.source === 'other' ? '個別にご契約中' : null;
 }
 
-async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = null, message = '') {
-  const t = begin();
-  site = null;
+/** この端末の購入のうち、いまの会社のものではないと分かったもの（会社＋取引の鍵）。アプリを閉じるまで覚える */
+const notThisCompany = new Set<string>();
+const ownKey = (cid: string | null, x: StoreTx) => `${cid ?? ''}:${isAppleTx(x) ? x.originalTransactionId : x.purchaseToken}`;
+
+async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = null, message = '', back: () => void = () => void go('home')): Promise<void> {
   if (!account) return loginScreen();
+  const t = begin(true);
+  const quiet = t.base !== undefined;   // 引いて更新・戻ってきたときの読み直し：いまの画面を出したまま読む
+  site = null;
+  const again = (text = '') => plansScreen(service, null, text, back);
   const info = SERVICE_INFO[service];
   const store = storeKind();
   const switcher = h('div', { class: 'segmented svc-switch', role: 'group', 'aria-label': 'サービス' },
     ...SERVICE_ORDER.map((k) => h('button', { type: 'button', class: 'seg', 'data-testid': `plans-${k}`, 'aria-pressed': k === service ? 'true' : 'false',
-      onClick: () => { if (k !== service) void plansScreen(k); } }, SERVICE_INFO[k].product)));
-  const frame = (...body: Array<Node | null | false>) => page({ title: 'プランとお支払い', svc: info.tab, back: () => void go('home') }, switcher, ...body);
-  frame(note(LOADING));
-  if (!usesLaru()) return frame(note('プランのお申し込みは、LARU アカウントでログインしたときに使えます。', 'info', 'plans-unavailable'), backHomeButton());
+      onClick: () => { if (k !== service) void plansScreen(k, null, '', back); } }, SERVICE_INFO[k].product)));
+  const frame = (...body: Array<Node | null | false>) => page({ title: 'プランとお支払い', svc: info.tab, back, refresh: () => again(), keep: quiet }, switcher, ...body);
+  if (!quiet) frame(note(LOADING));
+  if (!usesLaru()) { take(t); return frame(note('プランのお申し込みは、LARU アカウントでログインしたときに使えます。', 'info', 'plans-unavailable'), backHomeButton()); }
   const cidNow = laruAuth.companyNow();
   const [productsR, ownedR, statusR, servicesR] = await Promise.allSettled([
     storeProducts(), ownedOnDevice(), api('/api/account/status'),
     service !== 'hp' && cidNow ? laruAuth.companyPlans(cidNow) : Promise.resolve(null as CompanyServices | null),
   ]);
   if (!live(t)) return;
+  if (quiet && statusR.status === 'rejected' && stay(t)) return;
   const services: CompanyServices | null = servicesR.status === 'fulfilled' ? servicesR.value : null;
   if (services && cidNow) plansCache = { cid: cidNow, at: Date.now(), services };   // タブ・ホームも、いま読んだプランを使う
   const svcPlan: ServicePlan | null = service === 'hp' ? null : (services?.[service as 'bot' | 'seo' | 'call'] ?? null);
@@ -3022,7 +3081,8 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const items: ItemDef[] = [...PLANS.filter((d) => d.service === service), ...(service === 'call' ? [...OPTIONS, ...EXTRAS] : [])];
   const ownedPlan = items.find((d) => d.kind === 'plan' && owned.has(itemStoreId(d))) ?? null;
   // この会社が持っている、その 1 つ（ストアの購入・larubot の答え：発信のオプションは services.call.outbound.plan）
-  const holds = (d: ItemDef): boolean => d.kind !== 'extra' && (owned.has(itemStoreId(d))
+  const foreign = (d: ItemDef): boolean => { const x = owned.get(itemStoreId(d)); return !!x && notThisCompany.has(ownKey(cidNow, x)); };
+  const holds = (d: ItemDef): boolean => d.kind !== 'extra' && ((owned.has(itemStoreId(d)) && !foreign(d))
     || (d.kind === 'option' && (!!callPlan?.options?.[d.option] || (!!d.group && callPlan?.outbound?.plan === d.option))));
   const swaps = (d: ItemDef): boolean => items.some((x) => sameSlot(d, x) && holds(x));
   // アプリでは買えないご契約（Web・個別のご契約・LARU HP のプランに含む分）：サーバーが断るので、押せない形にして、わけを名前に出す
@@ -3031,27 +3091,41 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const msg = h('p', { class: `note ${message ? 'info' : 'info'}`, role: 'status', 'data-testid': 'plans-note', text: message, hidden: !message || undefined });
   const show = (text: string, kind: 'info' | 'warn' | 'error' = 'info') => { msg.className = `note ${kind}`; msg.textContent = text; msg.hidden = !text; if (text) msg.scrollIntoView({ block: 'nearest' }); };
   let busy = false;
+  const storeAccount = store === 'google' ? 'この Google アカウントで' : 'この Apple ID で';
+  // 次の更新で替わる先（この端末で、下のプランへの変更を済ませているとき）
+  const nextOf = (d: ItemDef): boolean => items.some((x) => x !== d && renewalOf(owned.get(itemStoreId(x)))?.next === d);
   const buyButton = (d: ItemDef) => {
     const id = itemStoreId(d);
     const p = products.get(id);
     // ご契約中：この端末のストアで買ったもの。オプションは、larubot の答え（ほかの管理者・Web でのご契約）も見る（押しても買えないため）
     const mine = holds(d);
-    const label = mine ? 'ご契約中' : elsewhere ? elsewhere : !p ? '今は購入できません' : d.kind === 'plan' && ownedPlan ? 'このプランに変更' : d.kind === 'option' && swaps(d) ? 'これに変更' : d.kind === 'option' ? '追加する' : '購入する';
-    return h('button', { type: 'button', class: mine ? 'secondary' : 'primary', 'data-testid': `buy-${d.service}-${itemKey(d)}`,
-      disabled: (mine || !!elsewhere || !p || !isAdmin || !store) || undefined,
+    // この端末の購入が別の会社のもの：同じ枠のものは買えない（買うと、その会社のプランが替わってしまう）
+    const other = d.kind !== 'extra' && items.some((x) => (x === d || sameSlot(d, x)) && foreign(x));
+    const label = foreign(d) ? '別の会社でご契約中' : other ? `${storeAccount}は購入できません` : mine ? 'ご契約中' : elsewhere ? elsewhere : nextOf(d) ? '次の更新から変わります' : !p ? '今は購入できません' : d.kind === 'plan' && ownedPlan ? 'このプランに変更' : d.kind === 'option' && swaps(d) ? 'これに変更' : d.kind === 'option' ? '追加する' : '購入する';
+    return h('button', { type: 'button', class: mine || other ? 'secondary' : 'primary', 'data-testid': `buy-${d.service}-${itemKey(d)}`,
+      disabled: (mine || other || !!elsewhere || nextOf(d) || !p || !isAdmin || !store) || undefined,
       onClick: async (ev: Event) => {
         if (busy) return;
-        busy = true;
+        busy = true; storeBusy = true;
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;
         show('購入の手続きをしています…');
-        const r = await buy(d);
-        busy = false;
+        const r = await buy(d).finally(() => { busy = false; storeBusy = false; });
         if (!live(t)) return;
-        if (r.ok) { forgetPlans(); void plansScreen(service, null, r.message); return; }
+        if (r.ok) { forgetPlans(); void again(r.message); return; }
         btn.disabled = false;
         show(r.message, r.cancelled ? 'info' : 'warn');
       } }, label);
+  };
+  // 定期購入のこれから：この端末の購入の答え（いちばん新しい）、無ければサーバーの控え
+  const renewLine = (d: ItemDef): HTMLElement | null => {
+    if (!holds(d)) return null;
+    const own = renewalOf(owned.get(itemStoreId(d)));
+    const kept = d.kind === 'plan' ? serverRenewal(service, st, services) : (() => { const x = callPlan?.options?.[d.kind === 'option' ? d.option : '']?.store; return x ? { end: x.period_end ?? null, on: x.auto_renew ?? null, next: null } : null; })();
+    const r = own?.end ? own : kept;
+    const text = renewalText(r);
+    if (!text) return null;
+    return h('p', { class: 'small plan-renew', 'data-testid': `plan-renew-${itemKey(d)}`, text: r?.on === false ? `${text}。続けて使うときは、下の「サブスクリプションの管理」から戻せます。` : text });
   };
   // オプションの今の状態（larubot の答え。アプリの契約のときだけ）：残りの分数・上限
   const optionState = (key: string): HTMLElement | null => {
@@ -3069,8 +3143,8 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     const p = products.get(id);
     return h('section', { class: `card plan-card${focusId === id ? ' focus' : ''}`, 'data-testid': `plan-${d.service}-${itemKey(d)}` },
       h('div', { class: 'card-head' },
-        h('h2', { class: 'card-title', text: `${info.product} ${d.name}` }),
-        holds(d) ? tag('ご契約中', 'live') : d.kind === 'option' && d.recommend ? tag('おすすめ', 'accent') : null),
+        h('h2', { class: 'card-title' }, h('span', { class: 'plan-of', text: info.product }), h('span', { text: d.name })),
+        holds(d) ? tag('ご契約中', 'live') : nextOf(d) ? tag('次の更新から', 'accent') : d.kind === 'option' && d.recommend ? tag('おすすめ', 'accent') : null),
       h('p', { class: 'plan-lead', text: d.lead }),
       d.kind === 'option' ? h('p', { class: 'small plan-rule', text: d.rule }) : null,
       d.kind === 'option' ? optionState(d.option) : null,
@@ -3078,24 +3152,28 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
       h('p', { class: 'plan-price' },
         h('strong', { text: p ? p.displayPrice : '—' }),
         h('span', { text: d.kind === 'extra' ? '（1 回のお支払い）' : ' ／ 月（自動更新）' })),
+      renewLine(d),
       buyButton(d));
   };
 
   // この会社・このアカウントの今の状態
   let current: HTMLElement | null = null;
   if (service === 'hp' && st) {
-    const plan = (st.effective_plan as string | null) ?? null;
-    const status = (st.subscription_status as string | null) ?? null;
     const source = (st.billing_source as string | null) ?? null;
-    const name = PLANS.find((d) => d.service === 'hp' && d.plan === plan)?.name;
-    current = plan && plan !== 'free' && name
-      ? note(`この会社の LARU HP：${name}（${SOURCE_LABEL[source ?? ''] ?? '—'}・${PLAN_STATUS_LABEL[status ?? ''] ?? status ?? '—'}）${source === 'stripe' || source === 'manual' ? '。このプランはアプリからは変更できません。' : ''}`, 'info', 'plans-current')
-      : note('この会社の LARU HP：無料プラン（サイト 1 つ・AI で作る・直す・プレビューまで。公開・独自ドメインは有料プランから）', 'info', 'plans-current');
+    const plan = (st.effective_plan as string | null) ?? null;
+    const paid = !!plan && plan !== 'free' && PLANS.some((d) => d.service === 'hp' && d.plan === plan);
+    const text = contractText('hp', st, services);
+    current = paid
+      ? note(`この会社の LARU HP：${text}${source === 'stripe' || source === 'manual' ? '。このプランはアプリからは変更できません。' : ''}`, 'info', 'plans-current')
+      : text.includes('お支払いの確認待ち')
+        ? note(`この会社の LARU HP：${text}。いまは無料プランの範囲で使えます。お支払い方法は、ご契約の窓口（App Store・Google Play・Web）で確かめてください。`, 'warn', 'plans-current')
+        : note('この会社の LARU HP：無料プラン（サイト 1 つ・AI で作る・直す・プレビューまで。公開・独自ドメインは有料プランから）', 'info', 'plans-current');
   } else if (svcPlan && (svcPlan.plan || svcPlan.source)) {
     current = laruServiceNote(service, info.product, svcPlan);
-  } else if (ownedPlan) {
-    current = note(`この${store === 'google' ? ' Google アカウント' : ' Apple ID'}でご契約中：${info.product} ${ownedPlan.name}`, 'info', 'plans-current');
+  } else if (ownedPlan && !foreign(ownedPlan)) {
+    current = note(`${storeAccount}ご契約中：${info.product} ${ownedPlan.name}`, 'info', 'plans-current');
   }
+  const foreignNote = items.some(foreign) ? note(otherCompanyMessage(info.product), 'warn', 'plans-other-company') : null;
   // LARU CALL：受付の残り・上限。基本プランが終わったのにオプションの定期購入が残っていれば、解約を案内する（18 回目の 3 章）
   const callNote = callPlan ? callStatusNote(callPlan) : null;
   const baseGone = service === 'call' && !!services && !(callPlan?.plan) && OPTIONS.some((o) => owned.has(itemStoreId(o)));
@@ -3115,9 +3193,11 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const options = items.filter((d) => d.kind === 'option' && !d.group);
   const outbound = items.filter((d) => d.kind === 'option' && d.group === 'outbound');
   const extras = items.filter((d) => d.kind === 'extra');
+  take(t);
   frame(
     msg,
     current,
+    foreignNote,
     callNote,
     optionsOrphan,
     warn,
@@ -3148,18 +3228,61 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'plans-restore', disabled: !store || undefined,
         onClick: async (ev: Event) => {
           const btn = ev.currentTarget as HTMLButtonElement;
-          btn.disabled = true;
+          btn.disabled = true; storeBusy = true;
           show('ストアと同期しています…');
-          const r = await restore();
+          const r = await restore().finally(() => { storeBusy = false; });
           btn.disabled = false;
           if (!live(t)) return;
           forgetPlans();
-          if (r.ok && r.message) return void plansScreen(service, null, r.message);
+          if (r.ok && r.message) return void again(r.message);
           show(r.message, r.ok ? 'info' : 'warn');
         } }, '購入を復元'),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'plans-manage', disabled: !store || undefined,
-        onClick: () => void manageSubscriptions(ownedPlan ? itemStoreId(ownedPlan) : undefined).catch(() => show('管理の画面を開けませんでした。', 'warn')) }, 'サブスクリプションの管理')),
+        onClick: () => void openManage(t, ownedPlan ? itemStoreId(ownedPlan) : undefined, (text) => show(text, 'warn'), (text) => void again(text)) }, 'サブスクリプションの管理')),
     backHomeButton());
+  void settleOwned(t, items, owned, cidNow, { st, services }, service, again);
+}
+/**
+ * この端末の購入が、いまの会社の契約に出ていないとき（まだ渡せていない・別の会社のもの・自動更新の印が古い）：もう一度 HP のサーバーへ渡す。
+ * 受け取れたら画面を読み直し、別の会社のものと分かったら、そう出す。同じ購入について、この画面から渡し直すのは 1 回だけ
+ */
+const settled = new Set<string>();
+async function settleOwned(t: Ticket, items: ItemDef[], owned: Map<string, StoreTx>, cid: string | null, now: { st: Record<string, unknown> | null; services: CompanyServices | null }, service: ServiceKey, again: (text?: string) => unknown) {
+  if (!cid || (service === 'hp' ? !now.st : !now.services)) return;
+  let changed = false, taken = false;
+  for (const d of items) {
+    const x = d.kind === 'extra' ? undefined : owned.get(itemStoreId(d));
+    if (!x || d.kind === 'extra') continue;
+    const call = now.services?.call;
+    const has = d.kind === 'option' ? !!call?.options?.[d.option] || call?.outbound?.plan === d.option
+      : service === 'hp' ? now.st?.effective_plan === d.plan : now.services?.[service as 'bot' | 'seo' | 'call']?.plan === d.plan;
+    const on = d.kind === 'plan' ? serverRenewal(service, now.st, now.services)?.on ?? null : null;
+    const mine = renewalOf(x)?.on ?? null;
+    if (has && (on === null || mine === null || on === mine)) continue;
+    const key = `${ownKey(cid, x)}:${d.kind === 'plan' ? d.plan : d.option}:${mine}`;
+    if (settled.has(key)) continue;
+    settled.add(key);
+    const got = await deliver(x);
+    if (got.done) { changed = true; if (!has) taken = true; }
+    else if (got.other) { notThisCompany.add(ownKey(cid, x)); changed = true; }
+    else settled.delete(key);   // 通信の不調など：次に開いたときに、もう一度
+  }
+  if (!changed) return;
+  forgetPlans();
+  if (live(t)) void again(taken ? 'この端末の購入を、この会社に反映しました。' : '');
+}
+/** 「サブスクリプションの管理」を開く。閉じたあと、止めた・戻した・替えたことがあれば、画面を読み直して知らせる */
+async function openManage(t: Ticket, productId: string | undefined, fail: (text: string) => void, again: (text: string) => void) {
+  if (storeBusy) return;
+  storeBusy = true;
+  try {
+    const text = await manageSubscriptions(productId);
+    if (!text) return;
+    forgetPlans();
+    storeBusy = false;
+    if (live(t)) again(text); else toast(text);
+  } catch { if (live(t)) fail('管理の画面を開けませんでした。もう一度お試しください。'); }
+  finally { storeBusy = false; }
 }
 function backHomeButton() { return h('button', { type: 'button', class: 'link muted', 'data-testid': 'plans-back', onClick: () => void go('home') }, 'ホームへ'); }
 
@@ -3414,6 +3537,7 @@ async function start() {
     if (!isActive) { leftAt = Date.now(); if (site && dirty(site)) void keepDraft(site); return; }
     const away = leftAt ? Date.now() - leftAt : 0;
     leftAt = 0;
+    if (settingsOpened) { settingsOpened = false; return void refreshShown(true); }   // 通知の許可を直して戻ってきた：すぐ読み直す（画面の位置はそのまま）
     if (pollAction) return void pollNow();
     if (away > 60_000 && nearTop()) void refreshShown(true);
   });
