@@ -45,7 +45,7 @@ const blocksOf = (p: Page): SiteBlock[] => (Array.isArray(p.blocks) ? p.blocks :
 /** A/B テストの B 案（lib/ab-test.ts と同じ印） */
 const isB = (b: SiteBlock) => (b?.data as Record<string, unknown> | undefined)?.abVariant === 'b';
 
-const CONFLICT = 'ほかの画面か端末で、このサイトが更新されています。画面を読み込み直してから、もう一度お試しください（この変更は保存していません）。';
+export const CONFLICT = 'ほかの画面か端末で、このサイトが更新されています。画面を読み込み直してから、もう一度お試しください（この変更は保存していません）。';
 /** settings：同じ保存で変える設定（settings_json の、書いた鍵だけ） */
 export async function saveDoc(e: Env, site: SiteRow, version: string | null, doc: Doc, settings?: Record<string, unknown>): Promise<void> {
   const r = await e.api('PUT', `/api/sites/${site.id}`, { blocks_json: { ...doc.rest, v: 2, pages: doc.pages }, ...(settings ? { settings_json_patch: settings } : {}), ...(version ? { expected_version: version } : {}) });

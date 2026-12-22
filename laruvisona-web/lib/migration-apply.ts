@@ -40,7 +40,7 @@ export function splitAddress(raw: string): { postalCode: string; city: string; a
   return { postalCode: p ? `${p[1]}-${p[2]}` : '', city: m ? m[1].replace(/\s+/g, '') : '', address: (m ? m[2] : t).trim() };
 }
 
-const priceParts = (price: string): { price: string; period: string } => {
+export const priceParts = (price: string): { price: string; period: string } => {
   const m = /^[¥￥]?\s*([\d,，.]+)\s*(円(?:.{0,12})?)?$/.exec(price.trim());
   return m ? { price: m[1].replace(/，/g, ','), period: m[2] ?? '円' } : { price: price.trim(), period: '' };
 };
