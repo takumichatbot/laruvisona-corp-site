@@ -93,17 +93,17 @@ await check('口座がまだ（登録の途中）：事前決済にできない�
   const s = await api(`/api/sites/${SITE}/schedule/payments?fresh=1`, { who: P.admin });
   eq([s.status, s.json?.available, s.json?.connected, s.json?.ready, s.json?.company, s.json?.can_connect], [200, true, true, false, true, true], '入金先の状態');
   const r = await save('prepay');
-  eq([r.status, r.json?.error], [409, 'Stripeの入金先を接続し、決済可能な状態にしてから事前決済を選んでください'], '事前決済の保存');
+  eq([r.status, r.json?.error], [409, '先に、売上の入金先（Stripe の口座）の準備を済ませてください。済むと、予約のときの支払いを選べます。'], '事前決済の保存');
   const sc = await api(`/api/app/screens/hp.booking.rules?site=${SITE}`, { who: P.admin, app: true });
   eq(sc.status, 200, 'アプリの画面');
-  const note = (sc.json?.blocks ?? []).find((b) => b.type === 'note' && b.title === '予約時の支払いの入金先');
-  eq([note?.text, note?.action?.label, note?.action?.path], ['Stripe側の本人確認または入金設定を完了してください。', 'Stripeの設定を続ける', `/api/app/do/booking.connect?site=${SITE}`], 'アプリの入金先の案内');
+  const note = (sc.json?.blocks ?? []).find((b) => b.type === 'note' && b.title === '売上の入金先');
+  eq([note?.text, note?.action?.label, note?.action?.path], ['Stripe での登録が、まだ終わっていません。続きを済ませると、カードの支払いを受け付けられます。', 'Stripe の登録を続ける', `/api/app/do/booking.connect?site=${SITE}`], 'アプリの入金先の案内');
   const mode = (sc.json?.blocks ?? []).find((b) => b.type === 'form')?.fields?.find((f) => f.key === 'paymentMode');
   eq([mode?.readonly, mode?.options?.map((o) => o.value)], [true, ['onsite']], 'アプリのお支払い方法（まだ選べない）');
   const ms = await api(`/api/app/screens/hp.booking.rules?site=${SITE}`, { who: P.member, app: true });
-  const mnote = (ms.json?.blocks ?? []).find((b) => b.type === 'note' && b.title === '予約時の支払いの入金先');
+  const mnote = (ms.json?.blocks ?? []).find((b) => b.type === 'note' && b.title === '売上の入金先');
   assert(mnote && !mnote.action, 'メンバーには、つなぐボタンを出さない');
-  assert((ms.json?.blocks ?? []).some((b) => b.type === 'note' && b.text === '入金先の接続は、会社の管理者だけができます。'), 'メンバーへの案内');
+  assert((ms.json?.blocks ?? []).some((b) => b.type === 'note' && b.text === '口座をつなげるのは、会社の管理者だけです。'), 'メンバーへの案内');
 });
 
 let account = null;
@@ -119,8 +119,8 @@ await check('口座が使える状態：事前決済にできる。控え（DB �
   eq([m.livemode, m.charges_enabled, m.payouts_enabled], [false, true, true], '控えの状態');
   const sc = await api(`/api/app/screens/hp.booking.rules?site=${SITE}`, { who: P.admin, app: true });
   const mode = (sc.json?.blocks ?? []).find((b) => b.type === 'form')?.fields?.find((f) => f.key === 'paymentMode');
-  eq([mode?.value, mode?.readonly, mode?.options?.map((o) => o.value), mode?.help], ['prepay', false, ['onsite', 'prepay'], 'Stripeへの入金先を確認済みです。無料メニューは決済なしで確定します。'], 'アプリのお支払い方法');
-  assert(!(sc.json?.blocks ?? []).some((b) => b.title === '予約時の支払いの入金先'), '使えるときは、つなぐ案内を出さない');
+  eq([mode?.value, mode?.readonly, mode?.options?.map((o) => o.value), mode?.help], ['prepay', false, ['onsite', 'prepay'], '予約のときに、カードで支払ってもらえます。無料のメニューは、支払いなしで予約が決まります。'], 'アプリのお支払い方法');
+  assert(!(sc.json?.blocks ?? []).some((b) => b.title === '売上の入金先'), '使えるときは、つなぐ案内を出さない');
 });
 
 const guest = { token: crypto.randomBytes(32).toString('hex'), clientKey: crypto.randomUUID() };

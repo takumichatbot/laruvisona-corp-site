@@ -189,7 +189,7 @@ export default function ShopClient({ products, siteId, shopUrl }: { products: Pr
             </button>
             <span style={{ fontSize: 20, fontWeight: 800, color: '#0369a1', marginLeft: 'auto' }}>¥{totalPrice.toLocaleString()}</span>
             <button onClick={checkout} disabled={loading} style={{ background: loading ? '#94a3b8' : '#0f172a', color: '#fff', border: 'none', borderRadius: 12, padding: '12px 28px', fontWeight: 700, fontSize: 14, cursor: loading ? 'not-allowed' : 'pointer' }}>
-              {loading ? '処理中...' : 'レジに進む（Stripe決済）'}
+              {loading ? '処理中...' : 'レジに進む'}
             </button>
           </div>
           {error && <p style={{ color: '#dc2626', fontSize: 12, textAlign: 'center', margin: '8px 0 0' }}>{error}</p>}

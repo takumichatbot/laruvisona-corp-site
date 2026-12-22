@@ -342,12 +342,12 @@ await check('独自ドメイン：追加 → DNS のレコード（名前と値�
   const after = made.json.screen;
   assert(blocksOf(after, 'note').some((b) => b.text.includes(`${host} を追加しました`)), '追加の知らせ');
   const kv = block(after, 'kv', (b) => b.title === host);
-  eq(kv.rows[0].value, '所有確認待ち', '状態');
+  eq(kv.rows[0].value, '持ち主の確認待ち', '状態');
   const copies = blocksOf(after, 'copy');
   assert(copies.some((c) => c.label === '名前' && c.text.startsWith('_laruhp-challenge.')), 'TXT の名前');
   assert(copies.some((c) => c.label === '値' && c.text.startsWith('laruhp-site-verification=')), 'TXT の値');
   // 配信先（CNAME・A）：値が決まっているものだけ出す（この環境では、CNAME の先が決まっていないことがある）
-  assert(blocksOf(after, 'copy').filter((c) => /配信先/.test(c.title ?? '')).length >= 1, '配信先（CNAME・A）');
+  assert(blocksOf(after, 'copy').filter((c) => /サイトの場所/.test(c.title ?? '')).length >= 1, 'サイトの場所（CNAME・A）');
   eq((await svc(`/sites?id=eq.${second.id}&select=custom_domain`))[0].custom_domain ?? null, null, '追加しただけでは、公開の URL は変わらない');
   const m = await screen('hp.domain', { site: second.id }, P.member);
   assert(!blocksOf(m.json, 'buttons').length && !block(m.json, 'form'), 'member に押せるものが出ている');
@@ -453,7 +453,7 @@ await check('予約管理：受付の設定（営業時間・担当者・設備�
   const first = await screen('hp.booking', S);
   eq(first.status, 200, `状態 ${first.text.slice(0, 300)}`);
   eq(block(first.json, 'tabs').value, 'agenda', 'はじめは予約一覧');
-  assert(blocksOf(first.json, 'note').some((b) => b.title === '予約受付を準備しましょう'), '準備の知らせ');
+  assert(blocksOf(first.json, 'note').some((b) => b.title === '予約の受け付けを準備しましょう'), '準備の知らせ');
   // 営業時間：月〜金 10:00-19:00（昼休みつき）・土 10:00-17:00・休業日
   const hours = block((await screen('hp.booking.hours', S)).json, 'form');
   const wk = { d0: [], d1: [{ start: '10:00', end: '13:00' }, { start: '14:00', end: '19:00' }], d2: [{ start: '10:00', end: '19:00' }], d3: [{ start: '10:00', end: '19:00' }], d4: [{ start: '10:00', end: '19:00' }], d5: [{ start: '10:00', end: '19:00' }], d6: [{ start: '10:00', end: '00:00' }] };
@@ -507,7 +507,7 @@ await check('予約管理：受付の設定（営業時間・担当者・設備�
   // 設置・共有：予約欄を置く → 公開 → URL と QR
   const share = await screen('hp.booking', { ...S, tab: 'share' });
   const install = block(share.json, 'steps').items[1].action;
-  eq(install.label, '予約欄を置く', '設置の押せるもの');
+  eq(install.label, '予約の欄を置く', '設置の押せるもの');
   const placed = await press(install);
   eq(placed.status, 200, `設置 ${placed.text.slice(0, 300)}`);
   const blocksNow = (await svc(`/sites?id=eq.${bs.id}&select=blocks_json`))[0].blocks_json;
@@ -555,7 +555,7 @@ await check('予約管理：受付の設定（営業時間・担当者・設備�
   eq((await press(target.press, { who: P.readonly })).status, 403, '閲覧のみの日時変更');
   const moved = await press(target.press, { who: P.member });
   eq(moved.status, 200, `変更 ${moved.text.slice(0, 300)}`);
-  eq(moved.json.message, '予約日時を変更しました', '知らせ');
+  eq(moved.json.message, '日時を変えました。', '知らせ');
   eq(new Date((await svc(`/hp_appointments?id=eq.${apId}&select=starts_at`))[0].starts_at).toISOString(), new Date(target.id).toISOString(), '変わった日時');
   // キャンセル
   const day2 = jst(new Date(target.id));
@@ -584,7 +584,7 @@ await check('ショップ：URL・入金先・配送先の設定・商品の追�
   assert(/\/hp\/[a-z0-9-]+\/shop$/.test(block(r.json, 'copy').text), `ショップの URL ${block(r.json, 'copy').text}`);
   const pay = block(r.json, 'note', (b) => b.title === '売上の入金先');
   assert(pay && typeof pay.text === 'string' && pay.text, '入金先の知らせが無い');
-  assert(blocksOf(r.json, 'note').some((b) => b.text.includes('オンライン決済の有効化前です')) || pay.tone === 'ok' || !!pay.action, '入金先の状態が出ていない');
+  assert(blocksOf(r.json, 'note').some((b) => b.text.includes('カードの支払いは、まだ使えません')) || pay.tone === 'ok' || !!pay.action, '入金先の状態が出ていない');
   // 配送先住所を集める
   const ship = block(r.json, 'form', (b) => b.id === 'shipping');
   eq(ship.fields[0].value, false, '配送先の初めの値');

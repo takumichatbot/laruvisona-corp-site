@@ -38,6 +38,6 @@ test('所有確認のTXTは、消さないよう断ってある', () => {
   // 接続後に消されると、あとで確認が落ちる。既存のSPFを上書きされるのも困る。
   const rows = dnsInstructions('example.com', 'tok', { expectedTarget: 'x', expectedApexIp: '1.2.3.4' });
   const txt = rows.find(r => r.type === 'TXT')!;
-  assert.match(txt.note!, /接続後も残して/);
-  assert.match(txt.note!, /消さずに追加/);
+  assert.match(txt.note!, /つながったあとも残して/);
+  assert.match(txt.note!, /消さずに、足します/);
 });

@@ -412,7 +412,7 @@ export default function PublicBooking({
               <button className={`${s.button} ${s.wide}`} disabled={busy} onClick={async()=>{
                 setBusy(true);setError("");
                 try { const d=await request(base,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+manage.token},body:JSON.stringify({siteId,id:manage.id,action:"checkout"})}); if(d.url)location.assign(d.url); else { const r=await request(base,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+manage.token},body:JSON.stringify({siteId,id:manage.id,action:"payment-refresh"})}); setAppointment(r.appointment!); } } catch(e){setError((e as Error).message)} finally{setBusy(false)}
-              }}>Stripeで支払う</button>
+              }}>カードで支払う</button>
               <button className={`${s.secondary} ${s.wide}`} style={{marginTop:12}} disabled={busy} onClick={async()=>{
                 if(!confirm("支払い待ちを取り消して、この時間を空き枠に戻しますか？"))return;
                 setBusy(true);try{const d=await request(base,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+manage.token},body:JSON.stringify({siteId,id:manage.id,action:"payment-cancel"})});setAppointment(d.appointment!);sessionStorage.removeItem(storageKey)}catch(e){setError((e as Error).message)}finally{setBusy(false)}
@@ -627,7 +627,7 @@ export default function PublicBooking({
                 <dd>
                   {(appointment?.price ?? service?.price ?? 0).toLocaleString()}
                   円<br />
-                  <small>{config.paymentMode === "prepay" && (service?.price||0)>0 ? "予約時にStripeでお支払い" : "来店時のお支払い"}</small>
+                  <small>{config.paymentMode === "prepay" && (service?.price||0)>0 ? "予約のときに、カードでお支払い" : "来店のときにお支払い"}</small>
                 </dd>
               </dl>
               <p className={s.small}>

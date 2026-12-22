@@ -519,7 +519,7 @@ export async function releaseDomain(
     if (!opId) {
       await deps.store.markReleaseFailed(args.siteId, host, epoch, '解除処理の識別子を取得できませんでした');
       return { ok: true, host, released: false, status: 'release_pending',
-        message: '配信は停止しました。外部側の解除はあとで再試行できます' };
+        message: 'このドメインでは、もうサイトは開きません。片付けが 1 つ残っているので、あとで「もう一度解除する」を押してください。' };
     }
 
     // 1. 削除するIDをこの解除処理に固定する。
@@ -531,7 +531,7 @@ export async function releaseDomain(
       if (!found.ok) {
         await deps.store.markReleaseFailed(args.siteId, host, epoch, found.message);
         return { ok: true, host, released: false, status: 'release_pending',
-          message: `配信は停止しました。外部側の解除に失敗したため、あとで再試行できます（${found.message}）` };
+          message: `このドメインでは、もうサイトは開きません。片付けが終わらなかったので、あとで「もう一度解除する」を押してください（${found.message}）` };
       }
       if (found.domainId) {
         const pinned = await deps.store.pinReleaseTarget(args.siteId, host, epoch, opId, found.domainId);
@@ -551,7 +551,7 @@ export async function releaseDomain(
         );
         return {
           ok: true, host, released: false, status: 'release_pending',
-          message: '配信は停止しました。外部登録の結果が確認できないため、あとで再確認します',
+          message: 'このドメインでは、もうサイトは開きません。片付けが終わったかを確かめられなかったので、あとで「もう一度解除する」を押してください。',
         };
       }
       else {
@@ -577,7 +577,7 @@ export async function releaseDomain(
           host,
           released: false,
           status: 'release_pending',
-          message: `配信は停止しました。外部側の解除に失敗したため、あとで再試行できます（${res.message}）`,
+          message: `このドメインでは、もうサイトは開きません。片付けが終わらなかったので、あとで「もう一度解除する」を押してください（${res.message}）`,
         };
       }
     }
@@ -593,7 +593,7 @@ export async function releaseDomain(
       host,
       released: false,
       status: 'release_pending',
-      message: '配信は停止しました。外部側の解除は設定が戻ってから行います',
+      message: 'このドメインでは、もうサイトは開きません。片付けは、こちらの準備ができてから行います。',
     };
   }
 

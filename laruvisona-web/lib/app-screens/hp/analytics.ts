@@ -63,7 +63,7 @@ async function analyticsScreen(e: Env): Promise<Screen> {
   }
   if (total === 0) blocks.push({ type: 'note', tone: 'info', text: `この ${period} 日の訪問は、まだありません。` });
   blocks.push({ type: 'kv', title: '訪問から予約まで', rows: [
-    { label: 'サイト訪問', value: `${count(total)} 回` },
+    { label: '訪問', value: `${count(total)} 回` },
     { label: '問い合わせ', value: `${count(inPeriod.length)} 件（訪問の ${cvr}%）` },
     { label: '予約', value: `${count(bookings)} 件（問い合わせの ${inPeriod.length > 0 ? Math.round((bookings / inPeriod.length) * 100) : 0}%）` },
   ] });

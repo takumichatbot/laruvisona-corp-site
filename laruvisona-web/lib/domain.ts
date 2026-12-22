@@ -307,22 +307,22 @@ export function deriveStatus(input: StatusInput): DomainStatus {
 export function statusLabel(status: DomainStatus): { label: string; next: string } {
   switch (status) {
     case 'pending_ownership':
-      return { label: '所有確認待ち', next: 'TXTレコードを追加してから「確認する」を押してください。' };
+      return { label: '持ち主の確認待ち', next: '下の「持ち主の確認」の 1 行を、ドメインの会社の DNS の設定に足してから、「確認する」を押してください。' };
     case 'pending_dns':
-      return { label: 'DNS設定待ち', next: 'CNAME（またはAレコード）を追加してから「確認する」を押してください。' };
+      return { label: 'DNS の設定待ち', next: '下の「サイトの場所」の 1 行を、ドメインの会社の DNS の設定に足してから、「確認する」を押してください。' };
     case 'ssl_pending':
-      return { label: 'SSL準備中', next: '証明書の発行を待っています。数分〜数十分かかります。' };
+      return { label: '仕上げの準備中', next: '安全な通信（https）の準備をしています。数分〜数十分かかります。' };
     case 'connected':
-      // 「接続確認済み」と「主な公開URL」は別。ここでは配信ポインタの話をしない。
-      return { label: '接続確認済み', next: 'このドメインでアクセスできます。主な公開URLにするかは下で選べます。' };
+      // 「つながりました」と「主な公開URL」は別。ここでは配信ポインタの話をしない。
+      return { label: 'つながりました', next: 'このドメインでサイトを開けます。主な公開URLにするかは、下で選べます。' };
     case 'failed':
-      return { label: '失敗', next: '設定を確認して、もう一度お試しください。' };
+      return { label: 'つながっていません', next: '足した内容が合っているかを確かめて、もう一度「確認する」を押してください。' };
     case 'legacy':
-      return { label: '要再確認', next: '以前からの設定で配信中です。新しい確認手順での再確認をお願いします。' };
+      return { label: 'もう一度確認', next: 'いまも、このドメインでサイトを開けます。確認のしかたが新しくなったので、もう一度「確認する」を押してください。' };
     case 'release_pending':
-      return { label: '解除待ち', next: '配信は停止しました。外部側の解除が残っています。「解除を再試行」を押してください。' };
+      return { label: '解除の途中', next: 'このドメインでは、もうサイトは開きません。片付けが 1 つ残っています。「もう一度解除する」を押してください。' };
     case 'alias':
-      return { label: '転送設定', next: 'このドメインは主な公開URLへ転送されます。転送元として使えます。' };
+      return { label: '自動で移動', next: 'このドメインを開くと、主な公開URLへ自動で移ります。' };
   }
 }
 
@@ -336,6 +336,8 @@ export interface DnsInstruction {
   recommended?: boolean;
   /** 「どちらか一方でよい」ことを示すグループ名 */
   group?: string;
+  /** 名前の欄の言い添え（ドメインが最初から付いている会社では、手前だけを入れる） */
+  nameHint?: string;
   note?: string;
 }
 
@@ -366,51 +368,77 @@ export function looksLikeApex(host: string): boolean {
   return labels.length === 2;
 }
 
+/**
+ * DNS の設定をする単位（ドメインの会社で買った名前。www.example.co.jp なら example.co.jp）。
+ * 推測なので、案内の言い添えにだけ使う。
+ */
+export function zoneOf(host: string): string {
+  const suf = MULTI_LABEL_SUFFIXES.find((s) => host.endsWith(`.${s}`));
+  return host.split('.').slice(-(suf ? suf.split('.').length + 1 : 2)).join('.');
+}
+
+/** 多くの会社の画面は、名前の欄に「.example.com」が最初から付いている。全部を入れると二重になり、いつまでも確認が通らない */
+function nameHint(name: string, zone: string): string {
+  const head = name === zone ? '' : name.endsWith(`.${zone}`) ? name.slice(0, -(zone.length + 1)) : null;
+  if (head === null) return '';
+  return head
+    ? `名前の欄に「.${zone}」が最初から付いている会社では、「${head}」だけを入れます。`
+    : `名前の欄に「.${zone}」が最初から付いている会社では、空のまま（または @）にします。`;
+}
+
 export function dnsInstructions(
   host: string,
   token: string,
   opts: { expectedTarget: string; expectedApexIp: string },
 ): DnsInstruction[] {
   const apex = looksLikeApex(host);
+  const zone = zoneOf(host);
   const rows: DnsInstruction[] = [
     {
-      purpose: '所有の確認',
+      purpose: '持ち主の確認',
       type: 'TXT',
       name: challengeRecordName(host),
       value: challengeRecordValue(token),
-      note: 'このレコードは接続後も残してください。既存のTXT（SPFなど）は消さずに追加します。TXTは同じ名前に複数登録できます。',
+      nameHint: nameHint(challengeRecordName(host), zone),
+      note: 'この 1 行は、つながったあとも残してください。もう入っている TXT は消さずに、足します（同じ名前の TXT が 2 つあっても大丈夫です）。',
     },
   ];
 
-  // 配信先は A か CNAME のどちらか一方。どちらが正しいかは顧客のDNSゾーン次第
-  // なので、こちらで決め打ちにせず両方を出し、可能性が高いほうを勧める。
-  rows.push({
-    purpose: '配信先',
-    group: 'delivery',
-    type: 'CNAME',
-    name: host,
-    value: opts.expectedTarget,
-    recommended: !apex,
-    note: 'このホストがサブドメイン（ゾーンの途中）の場合はこちら。',
-  });
-  rows.push({
-    purpose: '配信先',
-    group: 'delivery',
-    type: 'A',
-    name: host,
-    value: opts.expectedApexIp,
-    recommended: apex,
-    note: 'このホストがDNSゾーンの頂点（@ / ルートドメイン）の場合はこちら。ALIAS/ANAMEが使えるDNSなら、CNAMEと同じ値でも構いません。',
-  });
+  // サイトの場所は A か CNAME のどちらか一方。どちらが正しいかは顧客のDNSゾーン次第
+  // なので、こちらで決め打ちにせず両方を出し、可能性が高いほうを先に出す。
+  const where: DnsInstruction[] = [
+    {
+      purpose: 'サイトの場所',
+      group: 'delivery',
+      type: 'CNAME',
+      name: host,
+      value: opts.expectedTarget,
+      recommended: !apex,
+      nameHint: nameHint(host, zone),
+      note: '「www.」や「shop.」などが前に付くドメインは、こちらです。',
+    },
+    {
+      purpose: 'サイトの場所',
+      group: 'delivery',
+      type: 'A',
+      name: host,
+      value: opts.expectedApexIp,
+      recommended: apex,
+      nameHint: nameHint(host, zone),
+      note: '前に何も付かないドメイン（example.com の形）は、こちらです。',
+    },
+  ];
+  rows.push(...(apex ? where.reverse() : where));
 
   return rows;
 }
 
 /** 画面と説明に出す、現時点の対応範囲 */
 export const DNS_SUPPORT_NOTES = [
-  'MXレコード（メール）や他サービスの確認用TXTは消さずに残してください。',
-  'Cloudflareのプロキシ（オレンジ色の雲）を有効にしたままでも接続できます。公開DNSからはレコードが見えませんが、実際にHTTPSで到達できるかで確認します。',
-  'DNSの反映には数分〜最大48時間かかることがあります。',
+  'もう入っている MX（メールの設定）や TXT は、消さずに残してください。消すと、メールが届かなくなることがあります。',
+  '同じ名前の A や CNAME がもう入っているときは、それを上の内容に書き替えます（2 つあると、つながらないことがあります）。',
+  '足した内容が行き渡るまで、数分〜最大 48 時間かかることがあります。「確認する」で通らないときは、時間をおいて、もう一度押してください。',
+  'Cloudflare をお使いのときは、オレンジ色の雲（プロキシ）を付けたままでもつながります。',
 ];
 
 /**

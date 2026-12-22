@@ -14,6 +14,7 @@ import {
 } from "@/lib/scheduling/config";
 import BookingShare from "./BookingShare";
 import { bookingPublicUrl } from "@/lib/scheduling/setup";
+import { PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, payoutText } from "@/lib/payout-words";
 import type { Appointment } from "./PublicBooking";
 import s from "./scheduling.module.css";
 type Site = {
@@ -275,7 +276,7 @@ export default function ScheduleManager() {
     }
     const result = new URL(window.location.href).searchParams.get("paymentConnect");
     if (result) {
-      setMessage(result === "connected" ? "Stripeの入金設定が完了しました。" : result === "requirements" ? "Stripe側に未完了の項目があります。「Stripeの設定を続ける」から完了してください。" : "Stripeとの接続を完了できませんでした");
+      setMessage(result === "connected" ? "売上を受け取る準備ができました。" : result === "requirements" ? `Stripe での登録が、まだ終わっていません。「${PAYOUT_RESUME}」から進めてください。` : "Stripe の口座をつなげませんでした。もう一度お試しください。");
       const url = new URL(window.location.href); url.searchParams.delete("paymentConnect"); window.history.replaceState(null,"",url);
     }
     return () => { active=false; };
@@ -493,7 +494,7 @@ export default function ScheduleManager() {
             </section>
           ) : migration ? (
             <section className={s.card}>
-              <h2>本格予約の公開準備中です</h2>
+              <h2>オンライン予約は、いま準備中です</h2>
               <p>
                 これまでの予約は、以前の固定枠・リクエスト画面で確認できます。
               </p>
@@ -674,9 +675,9 @@ export default function ScheduleManager() {
                 )}
               </section>
               <aside className={s.card}>
-                <h2>{config.enabled ? "予約受付中" : "予約受付を停止中"}</h2>
+                <h2>{config.enabled ? "予約を受け付けています" : "予約の受け付けを止めています"}</h2>
                 <p className={s.small}>
-                  受付停止中も、入っている予約の確認・キャンセルはできます。
+                  {config.enabled ? "お客さまは、サイトの予約ページから予約できます。" : "新しい予約は入りません。もう入っている予約は、ここで見たり、キャンセルしたりできます。"}
                 </p>
                 <button
                   className={s.secondary}
@@ -693,11 +694,11 @@ export default function ScheduleManager() {
                       ? "予約が入りました"
                       : e.action === "cancel"
                         ? "キャンセルがありました"
-                        : "日時が変更されました"}
+                        : "日時が変わりました"}
                     {!e.notified && (
                       <>
                         <br />
-                        <span>メール通知は未確認</span>
+                        <span>お知らせのメールを、まだ送れていません</span>
                         <button
                           className={s.secondary}
                           onClick={async () => {
@@ -719,8 +720,8 @@ export default function ScheduleManager() {
                               );
                               setMessage(
                                 d.notified
-                                  ? "通知メールを送信しました"
-                                  : "通知できませんでした。通知先・メール設定を確認してください。受付から23時間以上経過した通知は自動再送しません。",
+                                  ? "メールを送りました。"
+                                  : "メールを送れませんでした。サイトの設定で、届け先のメールアドレスを確かめてください（23 時間より前のお知らせは、送り直せません）。",
                               );
                               await load(siteId, day, false);
                             } catch (err) {
@@ -730,7 +731,7 @@ export default function ScheduleManager() {
                             }
                           }}
                         >
-                          通知を再送
+                          メールを送り直す
                         </button>
                       </>
                     )}
@@ -749,7 +750,7 @@ export default function ScheduleManager() {
                 <section className={s.card} hidden={guided && guideStep !== 0}>
                   <h2>営業時間</h2>
                   <p className={s.small}>
-                    日本時間で設定します。昼休みは時間帯を分けてください。終了00:00は翌日0時です。
+                    予約を受け付ける時間です。昼休みがある日は、時間帯を 2 つに分けます。終わりを 00:00 にすると、夜の 12 時までになります。
                   </p>
                   <HoursEditor
                     value={config.weekly}
@@ -765,12 +766,12 @@ export default function ScheduleManager() {
                 <section className={s.card} hidden={guided && guideStep !== 1}>
                   <h2>担当者</h2>
                   <p className={s.small}>
-                    営業時間と勤務時間が重なる時間だけ予約できます。
+                    お店の営業時間と、担当者の勤務時間の、両方に入っている時間だけ予約できます。
                   </p>
                   {config.staff.map((p, i) => (
                     <div key={p.id} className={i ? s.section : undefined}>
                       <label className={s.field}>
-                        表示名
+                        名前（お客さまに見えます）
                         <input
                           value={p.name}
                           maxLength={80}
@@ -931,10 +932,10 @@ export default function ScheduleManager() {
                           (key) => (
                             <label className={s.field} key={key}>
                               {key === "duration"
-                                ? "所要時間（分）"
+                                ? "かかる時間（分）"
                                 : key === "buffer"
-                                  ? "後片付け・準備（分）"
-                                  : "来店時の料金（円）"}
+                                  ? "終わったあとの、片付けと準備（分）"
+                                  : "料金（円）"}
                               <input
                                 type="number"
                                 min={key === "duration" ? 5 : 0}
@@ -992,7 +993,7 @@ export default function ScheduleManager() {
                         ))}
                       </div>
                       <p className={s.small}>
-                        使用する設備候補（選んだ中から空いている1つを確保。未選択なら設備不要）
+                        使う部屋・設備（選んだ中から、空いている 1 つを使います。使わないメニューは、選ばなくて大丈夫です）
                       </p>
                       <div className={s.chips}>
                         {config.resources.map((x) => (
@@ -1077,19 +1078,19 @@ export default function ScheduleManager() {
                       画面から分からず、案内と食い違って見える。欄は出して状態を書く。 */}
                   <fieldset className={s.card}>
                     <legend><strong>お支払い方法</strong></legend>
-                    <label className={s.check}><input type="radio" name="paymentMode" value="onsite" checked={(config.paymentMode||"onsite")==="onsite"} onChange={()=>patch({paymentMode:"onsite"})}/>来店時に支払う</label>
-                    <label className={s.check}><input type="radio" name="paymentMode" value="prepay" checked={config.paymentMode==="prepay"} disabled={!payments?.available || !payments?.ready} onChange={()=>patch({paymentMode:"prepay"})}/>予約時にStripeで支払う</label>
-                    {!payments?.available ? <p className={s.small}>事前決済は順次提供の準備中です（いまは来店時払いでご利用いただけます）。</p> : payments.ready ? <p className={s.small}>Stripeへの入金先を確認済みです。無料メニューは決済なしで確定します。</p> : <div><p className={s.small}>{payments.connected ? "Stripe側の本人確認または入金設定を完了してください。" : "売上を受け取るStripe口座を接続してください。"}</p><button type="button" className={s.secondary} disabled={busy} onClick={connectStripe}>{payments.connected ? "Stripeの設定を続ける" : "Stripeを接続する"}</button></div>}
+                    <label className={s.check}><input type="radio" name="paymentMode" value="onsite" checked={(config.paymentMode||"onsite")==="onsite"} onChange={()=>patch({paymentMode:"onsite"})}/>来店のときに支払う</label>
+                    <label className={s.check}><input type="radio" name="paymentMode" value="prepay" checked={config.paymentMode==="prepay"} disabled={!payments?.available || !payments?.ready} onChange={()=>patch({paymentMode:"prepay"})}/>予約のときに、カードで支払う</label>
+                    {!payments?.available ? <p className={s.small}>{PAYOUT_BOOKING_CLOSED}</p> : payments.ready ? <p className={s.small}>{PAYOUT_BOOKING_READY}</p> : <div><p className={s.small}>{payoutText(payments.connected ? "pending" : "none")}</p><button type="button" className={s.secondary} disabled={busy} onClick={connectStripe}>{payments.connected ? PAYOUT_RESUME : PAYOUT_CONNECT}</button></div>}
                   </fieldset>
                   <label className={s.field}>
-                    開始時刻の間隔
+                    選べる時刻の間隔
                     <select
                       value={config.step}
                       onChange={(e) => patch({ step: Number(e.target.value) })}
                     >
                       {[5, 10, 15, 20, 30, 60].map((n) => (
                         <option value={n} key={n}>
-                          {n}分
+                          {n}分ごと
                         </option>
                       ))}
                     </select>
@@ -1101,7 +1102,7 @@ export default function ScheduleManager() {
                           ? "何分前まで予約できるか"
                           : key === "advanceDays"
                             ? "何日先まで予約できるか"
-                            : "何時間前まで変更・キャンセルできるか"}
+                            : "お客さまが、何時間前まで変更・キャンセルできるか"}
                         <input
                           type="number"
                           min={key === "advanceDays" ? 1 : 0}
@@ -1122,7 +1123,7 @@ export default function ScheduleManager() {
                   )}
                 </div>
                 <p className={s.small}>
-                  {config.paymentMode === "prepay" ? "有料メニューはStripeでの支払い完了後に確定します。キャンセル時は返金状態を確認してから枠を解放します。" : "予約は即時確定・来店時のお支払いです。"} 設定変更で既存の予約は変更されません。今後の予約がある担当者・設備・メニューは削除できません。
+                  {config.paymentMode === "prepay" ? "有料のメニューは、支払いが済むと予約が決まります。キャンセルのときは、返金が済んでから、その時間をまた予約できるようになります。" : "予約は、その場で決まります。お支払いは、来店のときです。"}設定を変えても、もう入っている予約は変わりません。これからの予約がある担当者・設備・メニューは、削除できません。
                 </p>
                 <button
                   className={`${s.button} ${s.wide}`}

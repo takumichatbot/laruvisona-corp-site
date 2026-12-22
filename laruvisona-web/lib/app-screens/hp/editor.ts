@@ -24,7 +24,7 @@ import { PAGE_PATH, pagePaths, RESERVED_PAGE_PATHS } from '@/lib/page-switch';
 import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   AppFail, doPath, fieldError, notFound, oneLine, toScreen, vText,
-  type Action, type Block, type Field, type Option, type Screen, type Values,
+  type Action, type Block, type Field, type Screen, type Values,
 } from '../wire';
 import { bareUrl, loadSite, publicUrl, sObj, sText, type SiteRow } from './common';
 import { linkFields, linkValue } from './link-field';

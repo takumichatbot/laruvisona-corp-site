@@ -248,11 +248,11 @@ test('DNS手順に、種類・名前・値がそろっている', () => {
 test('配信先はAとCNAMEの両方を出し、可能性が高いほうを勧める', () => {
   const opts = { expectedTarget: 'svc.onrender.com', expectedApexIp: '216.24.57.1' };
 
-  const apex = dnsInstructions('example.com', 't', opts).filter(r => r.purpose === '配信先');
+  const apex = dnsInstructions('example.com', 't', opts).filter(r => r.purpose === 'サイトの場所');
   assert.equal(apex.length, 2, 'どちらか一方しか出していない');
   assert.equal(apex.find(r => r.recommended)?.type, 'A');
 
-  const sub = dnsInstructions('www.example.com', 't', opts).filter(r => r.purpose === '配信先');
+  const sub = dnsInstructions('www.example.com', 't', opts).filter(r => r.purpose === 'サイトの場所');
   const rec = sub.find(r => r.recommended);
   assert.equal(rec?.type, 'CNAME');
   assert.equal(rec?.value, 'svc.onrender.com');
@@ -267,7 +267,7 @@ test('co.jp などをサブドメインと誤認しない', () => {
   assert.equal(looksLikeApex('example.co.uk'), true);
 
   const opts = { expectedTarget: 'svc.onrender.com', expectedApexIp: '216.24.57.1' };
-  const rows = dnsInstructions('example.co.jp', 't', opts).filter(r => r.purpose === '配信先');
+  const rows = dnsInstructions('example.co.jp', 't', opts).filter(r => r.purpose === 'サイトの場所');
   assert.equal(rows.find(r => r.recommended)?.type, 'A');
 });
 

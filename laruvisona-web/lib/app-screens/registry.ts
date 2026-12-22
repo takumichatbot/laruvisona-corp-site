@@ -73,13 +73,19 @@ const FALLBACK: Record<number, string> = {
   413: '大きすぎます。小さくしてから、もう一度お試しください。',
   429: '回数が多すぎます。少し待ってからお試しください。',
 };
+/** 断りの文を、言い切る形にそろえる。こちらの都合の失敗（5xx・つながらない）で、次にすることが書いていなければ足す */
+function sentence(text: string, retry: boolean): string {
+  const t = text.trim();
+  const s = /[。！？!?]$/.test(t) ? t : `${t}。`;
+  return retry && !/もう一度|時間をおいて|しばらく|お問い合わせ|ください/.test(s) ? `${s}時間をおいて、もう一度お試しください。` : s;
+}
 /** 今ある API がだめだったとき：その API の日本語の文（error・message）を、そのまま断りの文にする */
 export function failFrom(r: ApiResult, fallback?: string): AppFail {
   const d = r.data && typeof r.data === 'object' ? r.data as Record<string, unknown> : {};
   const said = [d.error, d.message].find((x): x is string => typeof x === 'string' && hasJapanese(x));
   const status = ([400, 401, 403, 404, 409, 413, 429] as const).find((s) => s === r.status) ?? (r.status === 405 ? 404 : r.status === 402 ? 403 : r.status === 422 ? 400 : 503);
-  const text = said ?? fallback ?? FALLBACK[r.status] ?? 'いまは、できませんでした。時間をおいて、もう一度お試しください。';
-  return new AppFail(status, text.slice(0, 300), typeof d.code === 'string' ? { code: d.code } : {});
+  const text = said ?? fallback ?? FALLBACK[r.status] ?? 'いまは、できませんでした。';
+  return new AppFail(status, sentence(text, r.status >= 500 || r.status === 0).slice(0, 300), typeof d.code === 'string' ? { code: d.code } : {});
 }
 /** だめなら断りを投げ、よければ中身を返す */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

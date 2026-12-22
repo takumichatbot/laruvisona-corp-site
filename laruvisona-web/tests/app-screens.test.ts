@@ -152,11 +152,13 @@ test('登録：名前で引く。方法の違う操作・知らない名前は�
 test('今ある API の断りを、アプリへの断りに直す：日本語の文はそのまま・英語の文は決まった文に', () => {
   const a = failFrom(no(403, { error: 'この会社では閲覧のみの権限です。保存・変更はできません', code: 'perm_readonly' }));
   assert.equal(a.status, 403);
-  assert.equal(a.description, 'この会社では閲覧のみの権限です。保存・変更はできません');
+  assert.equal(a.description, 'この会社では閲覧のみの権限です。保存・変更はできません。');
   assert.equal(a.extra.code, 'perm_readonly');
   assert.equal(failFrom(no(404, { error: 'Site not found' })).description, '見つかりませんでした（消されたか、見られなくなっています）。');
   assert.equal(failFrom(no(404, { error: 'Not found' }), 'サイトが見つかりませんでした。').description, 'サイトが見つかりませんでした。');
   assert.equal(failFrom(no(500, { error: 'boom' })).status, 503, '知らない失敗は 503');
+  assert.equal(failFrom(no(500, { error: 'boom' }), '商品を読み込めませんでした').description, '商品を読み込めませんでした。時間をおいて、もう一度お試しください。', 'こちらの都合の失敗には、次にすることを足す');
+  assert.equal(failFrom(no(409, { error: 'もう使われています' })).description, 'もう使われています。', '言い切る形にそろえる');
   assert.equal(failFrom(no(428, { error: 'version_required', message: 'この画面は古い版です。' })).description, 'この画面は古い版です。');
   assert.equal(failFrom(no(402, {})).status, 403);
   assert.throws(() => need(no(409, { error: '会社が切り替わっています。', code: 'company_changed' })), (e) => e instanceof AppFail && e.status === 409 && e.extra.code === 'company_changed');
@@ -283,7 +285,7 @@ test('問い合わせの保存：送られた項目だけを、今ある API へ
   assert.ok((await failOf(hpRegistry.run('contacts.update', 'PATCH', op(a.env, { crm_followup_at: 'いつか' })))).extra.fields?.crm_followup_at);
   assert.equal((await failOf(hpRegistry.run('contacts.update', 'PATCH', op(a.env, {})))).status, 400, '変更なし');
   // 今ある API が断ったら、その文のまま断る
-  const ro = envOf('readonly', (c) => (c.method === 'PATCH' ? no(403, { error: 'この会社では閲覧のみの権限です。保存・変更はできません', code: 'perm_readonly' }) : undefined), { site: SITE, id: C1 });
+  const ro = envOf('readonly', (c) => (c.method === 'PATCH' ? no(403, { error: 'この会社では閲覧のみの権限です。保存・変更はできません。', code: 'perm_readonly' }) : undefined), { site: SITE, id: C1 });
   const f = await failOf(hpRegistry.run('contacts.update', 'PATCH', op(ro.env, { crm_note: 'x' })));
   assert.equal(f.status, 403);
   assert.match(f.description, /閲覧のみ/);
@@ -587,15 +589,15 @@ test('ブログ：一覧の札と操作（管理者だけ）・新規と編集�
 
 test('独自ドメイン：状態ごとの知らせと押せるもの。DNS のレコードは、名前と値を別々にコピーできる形で出す', async () => {
   const rec = [
-    { purpose: '所有の確認', type: 'TXT', name: '_laruhp-challenge.www.example.jp', value: 'laruhp-site-verification=abc', note: 'このレコードは接続後も残してください。' },
-    { purpose: '配信先', group: 'delivery', type: 'CNAME', name: 'www.example.jp', value: 'laruhp.onrender.com', recommended: true },
-    { purpose: '配信先', group: 'delivery', type: 'A', name: 'www.example.jp', value: '216.24.57.1', recommended: false },
+    { purpose: '持ち主の確認', type: 'TXT', name: '_laruhp-challenge.www.example.jp', value: 'laruhp-site-verification=abc', note: 'このレコードは接続後も残してください。' },
+    { purpose: 'サイトの場所', group: 'delivery', type: 'CNAME', name: 'www.example.jp', value: 'laruhp.onrender.com', recommended: true },
+    { purpose: 'サイトの場所', group: 'delivery', type: 'A', name: 'www.example.jp', value: '216.24.57.1', recommended: false },
   ];
   const domains = [
-    { host: 'www.example.jp', status: 'pending_ownership', label: '所有確認待ち', next: 'TXTレコードを追加してから「確認する」を押してください。', isPrimary: false, canBePrimary: false, forwardsTo: null, lastError: 'TXT が見つかりません', lastCheckedAt: '2026-12-17T01:00:00Z', records: rec },
-    { host: 'shop.example.jp', status: 'connected', label: '接続確認済み', next: 'このドメインでアクセスできます。', isPrimary: true, canBePrimary: false, forwardsTo: null, lastError: null, lastCheckedAt: null, records: rec },
-    { host: 'old.example.jp', status: 'connected', label: '接続確認済み', next: '', isPrimary: false, canBePrimary: true, forwardsTo: 'shop.example.jp', lastError: null, lastCheckedAt: null, records: rec },
-    { host: 'gone.example.jp', status: 'release_pending', label: '解除待ち', next: '配信は停止しました。', isPrimary: false, canBePrimary: false, forwardsTo: null, lastError: null, lastCheckedAt: null, records: [] },
+    { host: 'www.example.jp', status: 'pending_ownership', label: '持ち主の確認待ち', next: '下の「持ち主の確認」の 1 行を足してから、「確認する」を押してください。', isPrimary: false, canBePrimary: false, forwardsTo: null, lastError: 'TXT が見つかりません', lastCheckedAt: '2026-12-17T01:00:00Z', records: rec },
+    { host: 'shop.example.jp', status: 'connected', label: 'つながりました', next: 'このドメインでアクセスできます。', isPrimary: true, canBePrimary: false, forwardsTo: null, lastError: null, lastCheckedAt: null, records: rec },
+    { host: 'old.example.jp', status: 'connected', label: 'つながりました', next: '', isPrimary: false, canBePrimary: true, forwardsTo: 'shop.example.jp', lastError: null, lastCheckedAt: null, records: rec },
+    { host: 'gone.example.jp', status: 'release_pending', label: '解除の途中', next: 'このドメインでは、もうサイトは開きません。', isPrimary: false, canBePrimary: false, forwardsTo: null, lastError: null, lastCheckedAt: null, records: [] },
   ];
   const answer = (c: Call) => (c.method === 'GET' && c.path === `/api/sites/${SITE2}/domain` ? ok({ liveDomain: 'shop.example.jp', domains, notes: ['DNSの反映には数分〜最大48時間かかることがあります。'] }) : undefined);
   const sc = await hpRegistry.screen('hp.domain', envOf('admin', answer, { site: SITE2 }).env);
@@ -603,12 +605,12 @@ test('独自ドメイン：状態ごとの知らせと押せるもの。DNS の�
   const copies = sc.blocks.filter((b) => b.type === 'copy');
   assert.equal(copies.length, 6, '手順が要るドメイン（1 つ）の、3 つのレコードの名前と値');
   assert.deepEqual(copies.slice(0, 2).map((b) => b.type === 'copy' && [b.label, b.text]), [['名前', '_laruhp-challenge.www.example.jp'], ['値', 'laruhp-site-verification=abc']]);
-  assert.match(copies[2].title ?? '', /配信先（種類: CNAME）← こちらの可能性が高い/);
-  assert.match(copies[4].title ?? '', /どちらか一方でかまいません/);
+  assert.match(copies[2].title ?? '', /^サイトの場所（種類：CNAME）$/);
+  assert.match(copies[4].title ?? '', /上の 1 行を足せないときは、代わりにこちら（種類：A）/);
   const groups = sc.blocks.filter((b) => b.type === 'buttons').map((b) => (b.type === 'buttons' ? b.items.map((x) => x.label) : []));
-  assert.deepEqual(groups, [['確認する', '解除'], ['確認する', '解除'], ['確認する', '主な公開URLにする', '解除'], ['解除を再試行']]);
+  assert.deepEqual(groups, [['確認する', '解除'], ['確認する', '解除'], ['確認する', '主な公開URLにする', '解除'], ['もう一度解除する']]);
   assert.ok(sc.blocks.some((b) => b.type === 'note' && b.tone === 'ok' && /このドメインでサイトを公開しています/.test(b.text)));
-  assert.ok(sc.blocks.some((b) => b.type === 'note' && /shop.example.jp に自動で切り替わります/.test(b.text)));
+  assert.ok(sc.blocks.some((b) => b.type === 'note' && /shop.example.jp に自動で移ります/.test(b.text)));
   assert.ok(sc.blocks.some((b) => b.type === 'note' && /前回の確認: TXT が見つかりません/.test(b.text)));
   assert.ok(block(sc, 'form', (b) => b.id === 'add')?.submit);
   assert.ok(!JSON.stringify(sc).includes('muumuu') && !JSON.stringify(sc).includes('onamae.com'), 'ドメインを買う所へのリンクは置かない');
@@ -619,7 +621,7 @@ test('独自ドメイン：状態ごとの知らせと押せるもの。DNS の�
   assert.equal(block(free, 'form'), undefined);
   assert.deepEqual(allActions(free).find((x) => x.label === 'プランを見る')?.open, { plans: 'hp' });
 
-  const a = envOf('admin', (c) => (c.method === 'PUT' ? ok({ ok: true, host: 'new.example.jp' }) : c.method === 'POST' ? ok({ host: 'www.example.jp', status: 'connected', label: '接続確認済み', next: 'このドメインでアクセスできます。', switched: true }) : c.method === 'DELETE' ? ok({ ok: true, released: false, message: null }) : answer(c)), { site: SITE2, host: 'WWW.Example.jp' });
+  const a = envOf('admin', (c) => (c.method === 'PUT' ? ok({ ok: true, host: 'new.example.jp' }) : c.method === 'POST' ? ok({ host: 'www.example.jp', status: 'connected', label: 'つながりました', next: 'このドメインでアクセスできます。', switched: true }) : c.method === 'DELETE' ? ok({ ok: true, released: false, message: null }) : answer(c)), { site: SITE2, host: 'WWW.Example.jp' });
   const added = await hpRegistry.run('domain.add', 'PUT', op(a.env, { customDomain: ' https://New.example.jp/path ' }));
   assert.deepEqual(a.calls.find((c) => c.method === 'PUT')?.body, { customDomain: 'New.example.jp' }, '貼り付けた URL から、ドメインだけを取り出す（確かめは、今ある API）');
   assert.ok(added.screen?.blocks.some((b) => b.type === 'note' && /new.example.jp を追加しました/.test(b.text)));
@@ -628,7 +630,7 @@ test('独自ドメイン：状態ごとの知らせと押せるもの。DNS の�
   assert.ok(verified.screen?.blocks.some((b) => b.type === 'note' && /独自ドメインでの公開に切り替えました/.test(b.text)));
   const released = await hpRegistry.run('domain.release', 'DELETE', op(a.env));
   assert.equal(a.calls.find((c) => c.method === 'DELETE')?.path, `/api/sites/${SITE2}/domain?host=www.example.jp`);
-  assert.ok(released.screen?.blocks.some((b) => b.type === 'note' && /外部側の解除が残っています/.test(b.text)));
+  assert.ok(released.screen?.blocks.some((b) => b.type === 'note' && /片付けが 1 つ残っています/.test(b.text)));
   assert.equal((await failOf(hpRegistry.run('domain.verify', 'POST', op({ ...a.env, params: { site: SITE2, host: 'not a host' } })))).status, 400);
   const taken = envOf('admin', (c) => (c.method === 'PUT' ? no(409, { error: 'このドメインは、すでに使われています' }) : answer(c)), { site: SITE2 });
   assert.deepEqual((await failOf(hpRegistry.run('domain.add', 'PUT', op(taken.env, { customDomain: 'x.example.jp' })))).extra.fields, { customDomain: 'このドメインは、すでに使われています' });
@@ -647,9 +649,9 @@ test('ショップ：入金先の状態ごとの知らせ（LARU アカウント
   const sc = await hpRegistry.screen('hp.shop', envOf('admin', answer({ state: 'none', charges_enabled: false, can_continue: true, can_connect: true }), { site: SITE2 }).env);
   assert.equal(block(sc, 'copy')?.text.endsWith('/hp/sakura-2/shop'), true);
   const pay = block(sc, 'note', (b) => b.title === '売上の入金先');
-  assert.match(pay?.text ?? '', /売上を受け取るStripe口座を接続してください/);
-  assert.equal(pay?.action?.label, 'Stripeを接続する');
-  assert.ok(sc.blocks.some((b) => b.type === 'note' && /オンライン決済の有効化前です/.test(b.text)), 'サーバーが受け付けられないときは、そう書く');
+  assert.match(pay?.text ?? '', /決済の会社 Stripe（ストライプ）の口座をつなぎます/);
+  assert.equal(pay?.action?.label, 'Stripe の口座をつなぐ');
+  assert.ok(sc.blocks.some((b) => b.type === 'note' && /カードの支払いは、まだ使えません/.test(b.text)), 'サーバーが受け付けられないときは、そう書く');
   const list = block(sc, 'list', (b) => b.id === 'products');
   assert.deepEqual(list?.items.map((r) => [r.title, r.meta, r.badge?.text, r.sub]), [['コーヒー豆 200g', '¥1,500', '販売中', '在庫: 12件・挽き方 2つ']]);
   assert.deepEqual(list?.items[0].actions?.map((a) => a.label), ['販売を止める', '削除']);
@@ -661,11 +663,11 @@ test('ショップ：入金先の状態ごとの知らせ（LARU アカウント
     const n = block(s, 'note', (b) => b.title === '売上の入金先');
     return [n?.tone, n?.action?.label ?? null, n?.text.slice(0, 12)];
   };
-  assert.deepEqual(await text({ state: 'pending', can_continue: true, can_connect: true }), ['info', 'Stripeの設定を続ける', 'Stripe側の本人確認']);
-  assert.deepEqual(await text({ state: 'restricted', can_continue: false, can_connect: true }), ['info', null, 'Stripe側の本人確認']);
-  assert.deepEqual(await text({ state: 'ready', can_continue: false, can_connect: true }), ['ok', null, 'Stripeへの入金先を']);
-  assert.deepEqual(await text({ state: 'none', can_continue: true, can_connect: false }, 'member'), ['info', null, '販売を始める前に、売上を']);
-  assert.deepEqual(await text(null), ['warn', null, '入金先の状態を確認できま']);
+  assert.deepEqual(await text({ state: 'pending', can_continue: true, can_connect: true }), ['info', 'Stripe の登録を続ける', 'Stripe での登録が']);
+  assert.deepEqual(await text({ state: 'restricted', can_continue: false, can_connect: true }), ['info', null, 'Stripe の確認が終']);
+  assert.deepEqual(await text({ state: 'ready', can_continue: false, can_connect: true }), ['ok', null, '売上を受け取る準備ができ']);
+  assert.deepEqual(await text({ state: 'none', can_continue: true, can_connect: false }, 'member'), ['info', null, 'カードの支払いを受け取る']);
+  assert.deepEqual(await text(null), ['warn', null, '売上の入金先を読み込めま']);
   // readonly には、変える操作を出さない
   const ro = await hpRegistry.screen('hp.shop', envOf('readonly', answer({ state: 'none', can_connect: false }), { site: SITE2 }).env);
   assert.equal(block(ro, 'list', (b) => b.id === 'products')?.add, undefined);

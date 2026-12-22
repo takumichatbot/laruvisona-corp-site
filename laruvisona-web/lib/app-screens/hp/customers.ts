@@ -268,10 +268,10 @@ async function sequencesScreen(e: Env): Promise<Screen> {
   const write = canWrite(e.ctx);
   const limit = getSequenceLimit(plan.plan);
   const blocks: Block[] = [];
-  if (limit === 0) blocks.push({ type: 'note', tone: 'info', text: '自動で送るメール（シーケンス）は、Lite 以上のプランで使えます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
+  if (limit === 0) blocks.push({ type: 'note', tone: 'info', text: '自動で送るメールは、Lite 以上のプランで使えます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
   else if (list.length >= limit) blocks.push({ type: 'note', tone: 'info', text: `いまのプランで作れるのは、${limit} 件までです。` });
   blocks.push({
-    type: 'list', id: 'sequences', title: '自動で送るメール',
+    type: 'list', id: 'sequences', title: '作ったメール',
     items: list.map((s) => ({
       id: s.id, title: s.name,
       sub: [triggerLabel(s.trigger), s.steps.map((x) => delayText(x.delay)).join(' → '), `送っている途中 ${count(s.enrolledCount)}人`].join('・'),
@@ -286,7 +286,7 @@ async function sequencesScreen(e: Env): Promise<Screen> {
     type: 'text', title: 'しくみ',
     text: ['問い合わせか予約が入ると、決めた順にメールを送ります', '同じきっかけのものが 2 つ動いているときは、上のものだけを送ります', '「自分で選んだ人に送る」は、開いてお客さまを選ぶと送り始めます', 'うまく送れなかったときは、時間をおいて 5 回まで送り直します'].map((s) => `・${s}`).join('\n'),
   });
-  return { screen: 'hp.sequences', title: 'シーケンス', sub: site.name, blocks };
+  return { screen: 'hp.sequences', title: '自動で送るメール', sub: site.name, blocks };
 }
 
 async function sequenceScreen(e: Env): Promise<Screen> {
@@ -331,7 +331,7 @@ async function sequenceScreen(e: Env): Promise<Screen> {
         help: '1 通目は、すぐに送ります。2 通目からは、前のメールの何時間後かを入れます（1 日後は 24、3 日後は 72）。文の中の {{name}} は、お客さまのお名前に置き換わります。',
         value: steps.map((x) => ({ delay: x.delay, subject: x.subject, body: x.body })),
         fields: [
-          { key: 'delay', label: '前のメールから（時間）', type: 'number', min: 0, max: 8760, step: 1, unit: '時間', help: '1 通目は、入れなくても大丈夫です。' },
+          { key: 'delay', label: '前のメールの何時間後か（2 通目から）', type: 'number', min: 0, max: 8760, step: 1, unit: '時間' },
           { key: 'subject', label: '件名', type: 'text', required: true, max: 200 },
           { key: 'body', label: '本文', type: 'textarea', required: true, max: 50_000, placeholder: '{{name}}様' },
         ] },
@@ -362,7 +362,7 @@ function sequenceBody(e: OpEnv): { name: string; trigger: string; steps: Step[] 
     if (!body || body.length > 50_000) throw fieldError('steps', `${i + 1} 通目の本文を確かめてください。`);
     // 1 通目は、いつも即時
     const raw = i === 0 ? 0 : row.delay === null || row.delay === undefined || row.delay === '' ? NaN : row.delay;
-    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw > 8760) throw fieldError('steps', `${i + 1} 通目の「前のメールから（時間）」を入れてください。`);
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw > 8760) throw fieldError('steps', `${i + 1} 通目を、前のメールの何時間後に送るかを入れてください。`);
     return { delay: raw, subject, body };
   });
   return { name, trigger, steps };

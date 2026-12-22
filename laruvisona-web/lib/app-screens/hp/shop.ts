@@ -7,6 +7,7 @@
   売上の入金先は、LARU アカウントでは会社の決済の口座（/api/laru/payments）、今の形ではその人の口座（/api/sites/[id]/shop/payments）。
 */
 import { siteLink } from '@/lib/public-site-url';
+import { PAYOUT_ADMIN_ONLY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_SHOP_CLOSED, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import type { ApiResult } from '../internal-api';
 import {
@@ -55,17 +56,15 @@ export async function paymentsOf(e: Env, site: string): Promise<Pay> {
   const state = r.data?.ready === true ? 'ready' : r.data?.connected === true ? 'pending' : 'none';
   return { state, canConnect: available && isAdmin(e.ctx) && state !== 'ready', available };
 }
-function paymentsBlock(pay: Pay, site: string): Block[] {
-  const text = pay.state === 'ready' ? 'Stripeへの入金先を確認済みです。売上は店舗のStripe口座へ直接入ります。'
-    : pay.state === 'pending' ? 'Stripe側の本人確認または入金設定を完了してください。'
-    : pay.state === 'none' ? '販売を始める前に、売上を受け取るStripe口座を接続してください。'
-    : '入金先の状態を確認できませんでした';
+function paymentsBlock(pay: Pay, site: string, admin: boolean): Block[] {
+  // 管理者なのに続けるボタンが無い「途中」は、Stripe の確認を待っている間
+  const text = payoutText(pay.state, pay.canConnect || !admin);
   const action: Action | undefined = pay.canConnect
-    ? { label: pay.state === 'pending' ? 'Stripeの設定を続ける' : 'Stripeを接続する', method: 'POST', path: doPath('shop.connect', { site }) }
+    ? { label: pay.state === 'pending' ? PAYOUT_RESUME : PAYOUT_CONNECT, method: 'POST', path: doPath('shop.connect', { site }) }
     : undefined;
-  const blocks: Block[] = [{ type: 'note', title: '売上の入金先', tone: pay.state === 'ready' ? 'ok' : pay.state === 'unknown' ? 'warn' : 'info', text, ...(action ? { action } : {}) }];
-  if (pay.state !== 'ready' && pay.state !== 'unknown' && !pay.canConnect) blocks.push({ type: 'note', tone: 'info', text: '入金先の接続は、会社の管理者だけができます。' });
-  if (!pay.available) blocks.push({ type: 'note', tone: 'info', text: 'オンライン決済の有効化前です。商品は準備できますが、まだ購入受付は始まりません。' });
+  const blocks: Block[] = [{ type: 'note', title: PAYOUT_TITLE, tone: pay.state === 'ready' ? 'ok' : pay.state === 'unknown' ? 'warn' : 'info', text, ...(action ? { action } : {}) }];
+  if (pay.state !== 'ready' && pay.state !== 'unknown' && !admin) blocks.push({ type: 'note', tone: 'info', text: PAYOUT_ADMIN_ONLY });
+  if (!pay.available) blocks.push({ type: 'note', tone: 'info', text: PAYOUT_SHOP_CLOSED });
   return blocks;
 }
 
@@ -91,7 +90,7 @@ async function shopScreen(e: Env): Promise<Screen> {
         action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
     }
   }
-  blocks.push(...paymentsBlock(pay, site.id));
+  blocks.push(...paymentsBlock(pay, site.id, isAdmin(e.ctx)));
   if (products.length) blocks.push(...placeNote(e, site, 'shop-grid'));
   blocks.push({
     type: 'form', id: 'shipping',
@@ -427,7 +426,7 @@ const ops: Module['ops'] = {
       const site = await siteSummary(e);
       const r = e.ctx.scope.mode === 'larubot' ? await e.api('POST', '/api/laru/payments/connect', {}) : await e.api('POST', `/api/sites/${site.id}/shop/payments`, {});
       const url = r.ok && typeof r.data?.url === 'string' ? r.data.url as string : '';
-      if (!/^https:\/\//.test(url)) throw failFrom(r.ok ? { status: 503, ok: false, data: {} } : r, 'Stripeを開けませんでした');
+      if (!/^https:\/\//.test(url)) throw failFrom(r.ok ? { status: 503, ok: false, data: {} } : r, 'Stripe を開けませんでした。時間をおいて、もう一度お試しください。');
       return { open: { url } };
     },
   },

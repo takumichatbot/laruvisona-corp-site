@@ -79,7 +79,7 @@ test('クライアント 1 つ：情報の保存（admin・member）・閲覧の
   await assert.rejects(hpRegistry.screen('hp.agency.client', envOf((m, p) => (p === '/api/agency' ? ok(agency()) : undefined), 'admin', { site: '33333333-3333-4333-8333-333333333333' }).env),
     (e: unknown) => e instanceof AppFail && e.status === 404);
   const bad = envOf((m) => (m === 'PATCH' ? no(400, { error: 'メールアドレスを確認してください' }) : undefined), 'admin', { site: S1 });
-  await assert.rejects(hpRegistry.run('agency.client', 'PATCH', op(bad.env, { clientEmail: 'x' })), (e: unknown) => e instanceof AppFail && e.message === 'メールアドレスを確認してください');
+  await assert.rejects(hpRegistry.run('agency.client', 'PATCH', op(bad.env, { clientEmail: 'x' })), (e: unknown) => e instanceof AppFail && e.message === 'メールアドレスを確認してください。');
 });
 
 test('ブランドと管理画面のドメイン：admin だけ保存・空は消す・DNS の向け先・準備中の表は保存しない', async () => {
