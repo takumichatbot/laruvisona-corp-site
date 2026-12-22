@@ -8,6 +8,7 @@
 */
 import { WEEKDAYS, clock, defaultWeekly, jstDay, validDay, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
 import { bookingPublicUrl, installScheduleBlock } from '@/lib/scheduling/setup';
+import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { randomUUID } from 'node:crypto';
 import type { Block as SiteBlock } from '@/types/laruHP';
 import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
@@ -45,7 +46,7 @@ const PAY: Record<string, string> = { paid: '支払い済み', refunded: '返金
 
 /** 今ある API の断り：設定の準備ができていない（表がまだ無い）ときは、その文で断る */
 function refuse(r: ApiResult, fallback: string): never {
-  if (r.status === 503 && r.data?.migrationPending) throw new AppFail(503, '本格予約の公開準備中です。', { code: 'migration_pending' });
+  if (r.status === 503 && r.data?.migrationPending) throw new AppFail(503, 'オンライン予約は、いま準備中です。時間をおいて、もう一度お試しください。', { code: 'migration_pending' });
   throw failFrom(r, fallback);
 }
 async function load(e: Env, o: { day?: string; month?: string } = {}): Promise<Loaded> {
@@ -55,7 +56,7 @@ async function load(e: Env, o: { day?: string; month?: string } = {}): Promise<L
   if (o.month) q.set('month', o.month);
   const r = await e.api('GET', `/api/sites/${site}/schedule${q.size ? `?${q}` : ''}`);
   if (r.status === 404) throw notFound('サイトが見つかりませんでした。');
-  if (!r.ok) refuse(r, '予約を読み込めませんでした。');
+  if (!r.ok) refuse(r, '予約を読み込めませんでした。時間をおいて、もう一度お試しください。');
   return r.data as Loaded;
 }
 /** 設定を読み、変えて、保存する（版つき。別の画面で変わっていたら、今ある API が断る） */
@@ -64,7 +65,7 @@ async function saveConfig(e: Env, change: (c: ScheduleConfig) => ScheduleConfig 
   const config: ScheduleConfig = structuredClone(d.config);
   const next = change(config) ?? config;
   const r = await e.api('PUT', `/api/sites/${d.site.id}/schedule`, { config: next, version: d.version });
-  if (!r.ok) refuse(r, '予約設定を保存できませんでした。');
+  if (!r.ok) refuse(r, '保存できませんでした。時間をおいて、もう一度お試しください。');
   return { ...d, config: r.data.config as ScheduleConfig, version: Number(r.data.version) };
 }
 
@@ -85,11 +86,11 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
 
   if (tab === 'agenda') {
     if (d.version === 0) {
-      blocks.push({ type: 'note', tone: 'info', title: '予約受付を準備しましょう', text: '営業時間・担当者・設備・メニュー・受付ルールを決めると、サイトで予約を受け付けられます。',
+      blocks.push({ type: 'note', tone: 'info', title: '予約の受け付けを準備しましょう', text: '営業時間・担当者・メニューなどを決めると、サイトで予約を受け付けられます。',
         ...(write ? { action: { label: '受付の設定へ', style: 'primary' as const, open: toTab('settings') } } : {}) });
     } else {
-      blocks.push({ type: 'note', tone: d.config.enabled ? 'ok' : 'warn', title: d.config.enabled ? '予約受付中' : '予約受付を停止中',
-        text: d.config.enabled ? 'サイトの予約ページで、予約を受け付けています。' : '受付停止中も、入っている予約の確認・キャンセルはできます。',
+      blocks.push({ type: 'note', tone: d.config.enabled ? 'ok' : 'warn', title: d.config.enabled ? '予約を受け付けています' : '予約の受け付けを止めています',
+        text: d.config.enabled ? 'お客さまは、サイトの予約ページから予約できます。' : '新しい予約は入りません。もう入っている予約は、ここで見たり、キャンセルしたりできます。',
         ...(!d.config.enabled && write ? { action: { label: '受付の設定へ', open: toTab('settings') } } : {}) });
     }
     const counts = d.month?.days ?? {};
@@ -109,22 +110,22 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     if (d.events.length) {
       blocks.push({ type: 'list', id: 'events', title: '最近の変更', items: d.events.slice(0, 10).map((ev) => ({
         id: ev.id,
-        title: ev.action === 'created' ? '予約が入りました' : ev.action === 'cancel' ? 'キャンセルがありました' : '日時が変更されました',
+        title: ev.action === 'created' ? '予約が入りました' : ev.action === 'cancel' ? 'キャンセルがありました' : '日時が変わりました',
         // 通知メールを送れたと確かめられていないものには、再送を出す（Web の画面と同じ）
-        ...(ev.notified ? {} : { sub: 'メール通知は未確認' }),
+        ...(ev.notified ? {} : { sub: 'お知らせのメールを、まだ送れていません' }),
         meta: shortTime(ev.created_at),
-        ...(!ev.notified && write ? { actions: [{ label: '通知を再送', method: 'POST' as const, path: doPath('booking.renotify', { site, id: ev.appointment_id, revision: ev.revision }) }] } : {}),
+        ...(!ev.notified && write ? { actions: [{ label: 'メールを送り直す', method: 'POST' as const, path: doPath('booking.renotify', { site, id: ev.appointment_id, revision: ev.revision }) }] } : {}),
       })) });
     }
   } else if (tab === 'settings') {
     const c = d.config;
     const openDays = c.weekly.map((h, i) => (h.length ? WEEKDAYS[i] : '')).filter(Boolean).join('');
-    blocks.push({ type: 'note', tone: c.enabled ? 'ok' : 'info', title: c.enabled ? '予約受付中' : d.version === 0 ? '予約受付を準備しましょう' : '予約受付を停止中',
-      text: d.version === 0 ? '上から順に決めて、最後に「受付ルール」でオンライン予約を受け付けるようにします。' : '設定変更で既存の予約は変更されません。今後の予約がある担当者・設備・メニューは削除できません。' });
+    blocks.push({ type: 'note', tone: c.enabled ? 'ok' : 'info', title: c.enabled ? '予約を受け付けています' : d.version === 0 ? '予約の受け付けを準備しましょう' : '予約の受け付けを止めています',
+      text: d.version === 0 ? '上から順に決めて、最後に「受付ルール」でオンライン予約を受け付けるようにします。' : '設定を変えても、もう入っている予約は変わりません。これからの予約がある担当者・設備・メニューは、削除できません。' });
     blocks.push({ type: 'list', id: 'settings', items: [
-      { id: 'hours', title: '営業時間', sub: openDays ? `${openDays}・休業日 ${c.daysOff.length} 日` : 'まだ決めていません', open: toScreen('hp.booking.hours', { site }) },
+      { id: 'hours', title: '営業時間', sub: openDays ? `${openDays}${c.daysOff.length ? `・日を決めた休み ${c.daysOff.length} 日` : ''}` : 'まだ決めていません', open: toScreen('hp.booking.hours', { site }) },
       { id: 'staff', title: '担当者', sub: c.staff.length ? c.staff.map((x) => x.name).join('・') : 'まだいません', badge: { text: String(c.staff.length), tone: 'line' }, open: toScreen('hp.booking.staff', { site }) },
-      { id: 'resources', title: '部屋・設備', sub: c.resources.length ? c.resources.map((x) => x.name).join('・') : '施術ベッドや相談室など（無くてもかまいません）', badge: { text: String(c.resources.length), tone: 'line' }, open: toScreen('hp.booking.resources', { site }) },
+      { id: 'resources', title: '部屋・設備', sub: c.resources.length ? c.resources.map((x) => x.name).join('・') : '施術ベッドや相談室など（無くても大丈夫です）', badge: { text: String(c.resources.length), tone: 'line' }, open: toScreen('hp.booking.resources', { site }) },
       { id: 'services', title: 'メニュー', sub: c.services.length ? c.services.map((x) => x.name).join('・') : 'まだありません', badge: { text: String(c.services.length), tone: 'line' }, open: toScreen('hp.booking.services', { site }) },
       { id: 'rules', title: '受付ルール', sub: `${c.enabled ? '受付中' : '停止中'}・${c.step}分ごと・${c.advanceDays}日先まで`, open: toScreen('hp.booking.rules', { site }) },
     ] });
@@ -136,21 +137,21 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     const pages = (full.blocks_json && !Array.isArray(full.blocks_json) ? (full.blocks_json as { pages?: Array<{ blocks?: SiteBlock[] }> }).pages ?? [] : [{ blocks: (full.blocks_json as SiteBlock[] | null) ?? [] }]);
     const placed = pages.some((p) => (p.blocks ?? []).some((b) => b.type === 'booking' && (b.data as { mode?: string } | undefined)?.mode === 'schedule'));
     blocks.push({ type: 'steps', title: '予約を受け付ける準備', items: [
-      { title: '受付の設定を保存', done: d.version > 0, text: d.version > 0 ? '保存した設定があります。' : '営業時間・担当者・メニューを決めて保存します。',
+      { title: '受付の設定を決める', done: d.version > 0, text: d.version > 0 ? '設定してあります。' : '営業時間・担当者・メニューを決めて保存します。',
         ...(d.version === 0 && write ? { action: { label: '受付の設定へ', open: toTab('settings') } } : {}) },
-      { title: '予約ボタンを置いて、サイトを公開', done: placed && d.site.published,
-        text: [placed ? 'サイトに予約欄があります。' : 'サイトに予約欄を置きます。', d.site.published ? 'サイトは公開済みです。予約ボタンの反映は公開ページで確認してください。' : 'サイトはまだ非公開です。'].join(''),
-        ...(!placed && write ? { action: { label: '予約欄を置く', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.install', { site }) } }
+      { title: '予約の欄を置いて、サイトを公開する', done: placed && d.site.published,
+        text: [placed ? 'サイトに、予約の欄があります。' : 'サイトの最後に、予約の欄を足します。', !d.site.published ? 'サイトは、まだ公開していません。' : placed ? '公開したサイトに予約の欄が出ているか、確かめてください。' : '足したあと、公開し直すとサイトに出ます。'].join(''),
+        ...(!placed && write ? { action: { label: '予約の欄を置く', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.install', { site }) } }
           : !d.site.published || placed ? { action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site }) } } : {}) },
-      { title: 'オンライン受付を開始', done: d.config.enabled, text: d.config.enabled ? '受付する設定が保存されています。' : '「受付ルール」で、オンライン予約を受け付けるようにします。',
+      { title: '受け付けを始める', done: d.config.enabled, text: d.config.enabled ? '予約を受け付ける設定になっています。' : '「受付ルール」で、「オンライン予約を受け付ける」をオンにします。',
         ...(!d.config.enabled && write ? { action: { label: '受付ルールへ', open: toScreen('hp.booking.rules', { site }) } } : {}) },
     ] });
     if (!ready) {
-      blocks.push({ type: 'note', tone: 'info', title: 'URL・QRでご案内', text: '公開と受付開始が済むと、配布用URLとQRコードを使えます。' });
+      blocks.push({ type: 'note', tone: 'info', title: 'お客さまへのご案内', text: '上の準備が済むと、ここに予約ページの URL と QR コードが出ます。' });
     } else {
-      blocks.push({ type: 'copy', title: 'URL・QRでご案内', label: 'お客様向けの予約URL', text: url });
-      blocks.push({ type: 'qr', text: url, caption: '店頭の案内やSNSに使えます。配布前にスマホで読み取り、正しい店舗の予約ページが開くことを確認してください。' });
-      if (/^https?:\/\//.test(url)) blocks.push({ type: 'buttons', items: [{ label: '予約ページを確認', open: { url } }] });
+      blocks.push({ type: 'copy', title: 'お客さまへのご案内', label: '予約ページの URL', text: url });
+      blocks.push({ type: 'qr', text: url, caption: 'お店の案内や SNS に使えます。配る前に、一度スマホで読み取って、お店の予約ページが開くかを確かめてください。' });
+      if (/^https?:\/\//.test(url)) blocks.push({ type: 'buttons', items: [{ label: '予約ページを開く', open: { url } }] });
     }
   }
   return { screen: 'hp.booking', title: '予約管理', sub: d.site.name, blocks };
@@ -248,21 +249,21 @@ function readWeekly(v: Values, prefix = ''): Weekly {
       const start = minutesOf(it.start), end = minutesOf(it.end, true);
       if (start === null) throw fieldError(`${prefix}d${i}.${j}.start`, '開始の時刻を入れてください。');
       if (end === null) throw fieldError(`${prefix}d${i}.${j}.end`, '終了の時刻を入れてください。');
-      if (start >= end) throw fieldError(`${prefix}d${i}.${j}.end`, '終了時刻は開始時刻より後にしてください');
+      if (start >= end) throw fieldError(`${prefix}d${i}.${j}.end`, '終わりの時刻は、始まりの時刻より後にしてください。');
       return { start, end };
     }).sort((x, y) => x.start - y.start);
     if (out.some((h, j) => j > 0 && h.start < out[j - 1].end)) throw fieldError(`${prefix}d${i}`, `${w}曜の時間帯が重なっています。`);
     return out;
   });
 }
-const daysOffField = (days: string[], ro: boolean): Field => ({
-  key: 'daysOff', label: '休業日・お休み', type: 'repeat', readonly: ro, item_label: 'お休みの日', add_label: 'お休みの日を足す', max: 366, compact: true,
+const daysOffField = (days: string[], ro: boolean, label: string): Field => ({
+  key: 'daysOff', label, type: 'repeat', readonly: ro, item_label: 'お休みの日', add_label: 'お休みの日を足す', max: 366, compact: true,
   value: days.map((day) => ({ day })), fields: [{ key: 'day', label: '日付', type: 'date', required: true, readonly: ro }],
 });
 function readDaysOff(v: Values): string[] {
   const out: string[] = [];
   (vItems(v, 'daysOff') ?? []).forEach((it, i) => {
-    if (!validDay(it.day)) throw fieldError(`daysOff.${i}.day`, '休業日を正しく入力してください');
+    if (!validDay(it.day)) throw fieldError(`daysOff.${i}.day`, '日付を入れてください。');
     out.push(it.day as string);
   });
   return Array.from(new Set(out)).sort();
@@ -272,10 +273,10 @@ async function hoursScreen(e: Env): Promise<Screen> {
   const d = await load(e);
   const ro = !canWrite(e.ctx);
   return {
-    screen: 'hp.booking.hours', title: '営業時間', sub: '日本時間で設定します。昼休みは時間帯を分けてください。終了00:00は翌日0時です。',
+    screen: 'hp.booking.hours', title: '営業時間', sub: '予約を受け付ける時間です。昼休みがある日は、時間帯を 2 つに分けます。終わりを 00:00 にすると、夜の 12 時までになります。',
     blocks: [{
-      type: 'form', id: 'hours', help: '時間帯の無い曜日は、休業日になります。',
-      fields: [...weeklyFields(d.config.weekly, ro), daysOffField(d.config.daysOff, ro)],
+      type: 'form', id: 'hours', help: '時間帯を入れていない曜日は、お休みになります。',
+      fields: [...weeklyFields(d.config.weekly, ro), daysOffField(d.config.daysOff, ro, '日を決めた休み（年末年始・臨時休業など）')],
       ...(ro ? {} : { submit: { label: '設定を保存', method: 'PUT' as const, path: doPath('booking.hours', { site: d.site.id }) } }),
     }],
   };
@@ -286,9 +287,9 @@ async function staffScreen(e: Env): Promise<Screen> {
   const write = canWrite(e.ctx);
   const site = d.site.id;
   return {
-    screen: 'hp.booking.staff', title: '担当者', sub: '営業時間と勤務時間が重なる時間だけ予約できます。',
+    screen: 'hp.booking.staff', title: '担当者', sub: 'お店の営業時間と、担当者の勤務時間の、両方に入っている時間だけ予約できます。',
     blocks: [{
-      type: 'list', id: 'staff', empty: '担当者がいません。',
+      type: 'list', id: 'staff', empty: 'まだ担当者がいません。1 人のお店は、ご自分を登録します。',
       items: d.config.staff.map((p) => ({
         id: p.id, title: p.name || '未入力',
         sub: `${p.weekly.map((h, i) => (h.length ? WEEKDAYS[i] : '')).filter(Boolean).join('') || '勤務なし'}${p.daysOff.length ? `・お休み ${p.daysOff.length} 日` : ''}`,
@@ -308,9 +309,9 @@ async function personScreen(e: Env): Promise<Screen> {
   const blocks: Block[] = [{
     type: 'form', id: 'person',
     fields: [
-      { key: 'name', label: '表示名', type: 'text', value: p?.name ?? '', required: true, max: 80, readonly: ro, placeholder: `担当者${d.config.staff.length + 1}` },
-      { key: 'weekly', label: '勤務時間', type: 'group', readonly: ro, fields: weeklyFields(p?.weekly ?? d.config.weekly ?? defaultWeekly(), ro), help: '時間帯の無い曜日は、勤務なしです。' },
-      daysOffField(p?.daysOff ?? [], ro),
+      { key: 'name', label: '名前（お客さまに見えます）', type: 'text', value: p?.name ?? '', required: true, max: 80, readonly: ro, placeholder: '例：山田' },
+      { key: 'weekly', label: '勤務時間', type: 'group', readonly: ro, fields: weeklyFields(p?.weekly ?? d.config.weekly ?? defaultWeekly(), ro), help: '時間帯を入れていない曜日は、勤務なしになります。' },
+      daysOffField(p?.daysOff ?? [], ro, 'お休みの日'),
     ],
     ...(ro ? {} : { submit: { label: creating ? '担当者を追加' : '設定を保存', method: 'PUT' as const, path: doPath('booking.person', { site, id: creating ? 'new' : p!.id }) } }),
   }];
@@ -325,11 +326,11 @@ async function resourcesScreen(e: Env): Promise<Screen> {
   const d = await load(e);
   const write = canWrite(e.ctx);
   const site = d.site.id;
-  const nameField = (value = ''): Field => ({ key: 'name', label: '設備名', type: 'text', value, required: true, max: 80, placeholder: '例：施術ベッド 1・相談室' });
+  const nameField = (value = ''): Field => ({ key: 'name', label: '部屋・設備の名前', type: 'text', value, required: true, max: 80, placeholder: '例：施術ベッド 1・相談室' });
   return {
-    screen: 'hp.booking.resources', title: '部屋・設備', sub: '施術ベッドや相談室など、同時に使えないものを1つずつ登録します。',
+    screen: 'hp.booking.resources', title: '部屋・設備', sub: '施術ベッドや相談室など、1 組ずつ使うものを登録します。同じ時間に、2 組の予約が重ならないようにします。',
     blocks: [{
-      type: 'list', id: 'resources', empty: '部屋・設備は、まだありません（無くても、予約は受け付けられます）。',
+      type: 'list', id: 'resources', empty: 'まだありません（無くても、予約は受け付けられます）。',
       items: d.config.resources.map((r) => ({
         id: r.id, title: r.name || '未入力',
         ...(write ? { actions: [
@@ -350,7 +351,7 @@ async function servicesScreen(e: Env): Promise<Screen> {
   return {
     screen: 'hp.booking.services', title: 'メニュー', sub: 'お客さまが予約のときに選ぶメニューです。',
     blocks: [{
-      type: 'list', id: 'services', empty: 'メニューがありません。',
+      type: 'list', id: 'services', empty: 'まだメニューがありません。',
       items: d.config.services.map((s) => ({
         id: s.id, title: s.name || '未入力', sub: `${s.duration}分${s.buffer ? `＋準備 ${s.buffer}分` : ''}・${count(s.price)}円`,
         meta: `担当 ${s.staffIds.length} 人`, open: toScreen('hp.booking.service', { site, id: s.id }),
@@ -372,12 +373,12 @@ async function serviceScreen(e: Env): Promise<Screen> {
     type: 'form', id: 'service',
     fields: [
       { key: 'name', label: 'メニュー名', type: 'text', value: s?.name ?? '', required: true, max: 80, readonly: ro, placeholder: '例：カット・カウンセリング' },
-      { key: 'duration', label: '所要時間（分）', type: 'number', value: s?.duration ?? 60, min: 5, max: 480, step: 5, unit: '分', required: true, readonly: ro },
-      { key: 'buffer', label: '後片付け・準備（分）', type: 'number', value: s?.buffer ?? 15, min: 0, max: 180, step: 5, unit: '分', required: true, readonly: ro },
-      { key: 'price', label: '来店時の料金（円）', type: 'number', value: s?.price ?? 0, min: 0, max: 10_000_000, unit: '円', required: true, readonly: ro },
-      { key: 'staffIds', label: '対応できる担当者（1人以上）', type: 'multi', required: true, readonly: ro, value: s?.staffIds ?? d.config.staff.slice(0, 1).map((p) => p.id), options: d.config.staff.map((p) => ({ value: p.id, label: p.name || '未入力' })) },
-      ...(d.config.resources.length ? [{ key: 'resourceIds', label: '使用する設備候補', type: 'multi' as const, readonly: ro, value: s?.resourceIds ?? [], options: d.config.resources.map((r) => ({ value: r.id, label: r.name || '未入力' })),
-        help: '選んだ中から空いている1つを確保。未選択なら設備不要' }] : []),
+      { key: 'duration', label: 'かかる時間', type: 'number', value: s?.duration ?? 60, min: 5, max: 480, step: 5, unit: '分', required: true, readonly: ro },
+      { key: 'buffer', label: '終わったあとの、片付けと準備の時間', type: 'number', value: s?.buffer ?? 15, min: 0, max: 180, step: 5, unit: '分', required: true, readonly: ro, help: 'この間は、次の予約が入りません。' },
+      { key: 'price', label: '料金', type: 'number', value: s?.price ?? 0, min: 0, max: 10_000_000, unit: '円', required: true, readonly: ro, help: '無料のメニューは 0 にします。' },
+      { key: 'staffIds', label: '対応できる担当者（1 人以上）', type: 'multi', required: true, readonly: ro, value: s?.staffIds ?? d.config.staff.slice(0, 1).map((p) => p.id), options: d.config.staff.map((p) => ({ value: p.id, label: p.name || '未入力' })) },
+      ...(d.config.resources.length ? [{ key: 'resourceIds', label: '使う部屋・設備', type: 'multi' as const, readonly: ro, value: s?.resourceIds ?? [], options: d.config.resources.map((r) => ({ value: r.id, label: r.name || '未入力' })),
+        help: '選んだ中から、空いている 1 つを使います。使わないメニューは、選ばなくて大丈夫です。' }] : []),
     ],
     ...(ro ? {} : { submit: { label: creating ? 'メニューを追加' : '設定を保存', method: 'PUT' as const, path: doPath('booking.service', { site, id: creating ? 'new' : s!.id }) } }),
   });
@@ -396,32 +397,34 @@ async function rulesScreen(e: Env): Promise<Screen> {
   const available = pay.ok && pay.data?.available === true;
   const prepay = available && pay.data?.ready === true;
   const connected = pay.data?.connected === true;
-  // 入金先の言葉は Web の画面と同じ。LARU アカウントの形では、入金先は会社の口座（ショップと同じ）。つなぐのは会社の管理者だけ
-  const payHelp = prepay ? 'Stripeへの入金先を確認済みです。無料メニューは決済なしで確定します。'
-    : !pay.ok ? '入金先の状態を確認できませんでした'
-    : !available ? '事前決済は順次提供の準備中です（いまは来店時払いでご利用いただけます）。'
-    : connected ? 'Stripe側の本人確認または入金設定を完了してください。' : '売上を受け取るStripe口座を接続してください。';
-  const canConnect = available && !prepay && !ro && (e.ctx.scope.mode === 'larubot' ? pay.data?.can_connect === true : isAdmin(e.ctx));
+  const admin = isAdmin(e.ctx);
+  // LARU アカウントの形では、入金先は会社の口座（ショップと同じ）。つなぐのは会社の管理者だけ
+  const canConnect = available && !prepay && !ro && (e.ctx.scope.mode === 'larubot' ? pay.data?.can_connect === true : admin);
+  // 入金先の言葉は Web の画面と同じ（lib/payout-words.ts）
+  const payHelp = prepay ? PAYOUT_BOOKING_READY
+    : !pay.ok ? payoutText('unknown')
+    : !available ? PAYOUT_BOOKING_CLOSED
+    : payoutText(connected ? 'pending' : 'none', canConnect || !admin);
   const blocks: Block[] = [];
-  if (!c.staff.length || !c.services.length) blocks.push({ type: 'note', tone: 'warn', text: '受付にはメニューと担当者が必要です' });
+  if (!c.staff.length || !c.services.length) blocks.push({ type: 'note', tone: 'warn', text: '予約を受け付けるには、メニューと担当者が要ります。先に、その 2 つを登録してください。' });
   if (available && !prepay) {
-    blocks.push({ type: 'note', title: '予約時の支払いの入金先', tone: 'info', text: payHelp,
-      ...(canConnect ? { action: { label: connected ? 'Stripeの設定を続ける' : 'Stripeを接続する', method: 'POST' as const, path: doPath('booking.connect', { site: d.site.id }) } } : {}) });
-    if (!canConnect && !ro) blocks.push({ type: 'note', tone: 'info', text: '入金先の接続は、会社の管理者だけができます。' });
+    blocks.push({ type: 'note', title: PAYOUT_TITLE, tone: 'info', text: payHelp,
+      ...(canConnect ? { action: { label: connected ? PAYOUT_RESUME : PAYOUT_CONNECT, method: 'POST' as const, path: doPath('booking.connect', { site: d.site.id }) } } : {}) });
+    if (!admin && !ro) blocks.push({ type: 'note', tone: 'info', text: PAYOUT_ADMIN_ONLY });
   }
   blocks.push({
     type: 'form', id: 'rules',
     fields: [
       { key: 'enabled', label: 'オンライン予約を受け付ける', type: 'toggle', value: c.enabled, readonly: ro },
       { key: 'paymentMode', label: 'お支払い方法', type: 'radio', value: prepay ? c.paymentMode ?? 'onsite' : 'onsite', readonly: ro || !prepay,
-        options: [{ value: 'onsite', label: '来店時に支払う' }, ...(prepay ? [{ value: 'prepay', label: '予約時にStripeで支払う' }] : [])],
-        help: payHelp },
-      { key: 'step', label: '開始時刻の間隔', type: 'select', value: String(c.step), required: true, readonly: ro, options: STEPS.map((n) => ({ value: String(n), label: `${n}分` })) },
+        options: [{ value: 'onsite', label: '来店のときに支払う' }, ...(prepay ? [{ value: 'prepay', label: '予約のときに、カードで支払う' }] : [])],
+        help: available && !prepay ? '上の「売上の入金先」の準備が済むと、予約のときの支払いも選べます。' : payHelp },
+      { key: 'step', label: '選べる時刻の間隔', type: 'select', value: String(c.step), required: true, readonly: ro, options: STEPS.map((n) => ({ value: String(n), label: `${n}分ごと` })), help: '30分ごとなら、お客さまは 10:00・10:30・11:00 のように選べます。' },
       { key: 'leadMinutes', label: '何分前まで予約できるか', type: 'number', value: c.leadMinutes, min: 0, max: 10080, unit: '分', required: true, readonly: ro },
       { key: 'advanceDays', label: '何日先まで予約できるか', type: 'number', value: c.advanceDays, min: 1, max: 180, unit: '日', required: true, readonly: ro },
-      { key: 'cancelHours', label: '何時間前まで変更・キャンセルできるか', type: 'number', value: c.cancelHours, min: 0, max: 168, unit: '時間', required: true, readonly: ro },
+      { key: 'cancelHours', label: 'お客さまが、何時間前まで変更・キャンセルできるか', type: 'number', value: c.cancelHours, min: 0, max: 168, unit: '時間', required: true, readonly: ro },
     ],
-    help: (c.paymentMode === 'prepay' && prepay ? '有料メニューはStripeでの支払い完了後に確定します。キャンセル時は返金状態を確認してから枠を解放します。' : '予約は即時確定・来店時のお支払いです。') + ' 設定変更で既存の予約は変更されません。',
+    help: (c.paymentMode === 'prepay' && prepay ? '有料のメニューは、支払いが済むと予約が決まります。キャンセルのときは、返金が済んでから、その時間をまた予約できるようになります。' : '予約は、その場で決まります。お支払いは、来店のときです。') + '設定を変えても、もう入っている予約は変わりません。',
     ...(ro ? {} : { submit: { label: '設定を保存', method: 'PUT' as const, path: doPath('booking.rules', { site: d.site.id }) } }),
   });
   blocks.push({ type: 'buttons', items: [{ label: 'サイトへの設置へ進む', open: toScreen('hp.booking', { site: d.site.id, tab: 'share' }) }] });
@@ -436,11 +439,11 @@ const int = (v: Values, key: string, min: number, max: number, label: string): n
 };
 const nameOf = (v: Values): string => {
   const name = (vText(v, 'name') ?? '').trim();
-  if (!name) throw fieldError('name', '名前を入力してください（80文字以内）');
+  if (!name) throw fieldError('name', '名前を入れてください。');
   if (name.length > 80) throw fieldError('name', '80 字までです。');
   return name;
 };
-const SAVED = '予約設定を保存しました';
+const SAVED = '保存しました。';
 
 const ops: Module['ops'] = {
   'booking.cancel': {
@@ -457,11 +460,11 @@ const ops: Module['ops'] = {
     async run(e: OpEnv) {
       const { d, a } = await appointmentOf(e);
       const to = e.params.to;
-      if (!to || !Number.isFinite(Date.parse(to))) throw invalid('日時を確認してください');
+      if (!to || !Number.isFinite(Date.parse(to))) throw invalid('日時を選び直してください。');
       const staff = e.params.staff && ID.test(e.params.staff) ? e.params.staff : '';
       const r = await e.api('PATCH', `/api/sites/${d.site.id}/schedule`, { id: a.id, revision: a.revision, action: 'reschedule', startsAt: new Date(to).toISOString(), staffId: staff });
-      if (!r.ok) refuse(r, '日時を変更できませんでした。');
-      return { message: '予約日時を変更しました' };
+      if (!r.ok) refuse(r, '日時を変えられませんでした。時間をおいて、もう一度お試しください。');
+      return { message: '日時を変えました。' };
     },
   },
   'booking.renotify': {
@@ -469,11 +472,11 @@ const ops: Module['ops'] = {
     async run(e: OpEnv) {
       const site = siteIdOf(e);
       const revision = Number(e.params.revision);
-      if (!isUuid(e.params.id) || !Number.isInteger(revision)) throw invalid('通知を確認してください');
+      if (!isUuid(e.params.id) || !Number.isInteger(revision)) throw invalid('このお知らせは、見つかりませんでした。画面を読み込み直してください。');
       const r = await e.api('PATCH', `/api/sites/${site}/schedule`, { action: 'retry-notification', id: e.params.id, revision });
-      if (!r.ok) refuse(r, '通知を再送できませんでした。');
-      if (r.data?.notified !== true) throw invalid('通知できませんでした。通知先・メール設定を確認してください。受付から23時間以上経過した通知は自動再送しません。');
-      return { message: '通知メールを送信しました' };
+      if (!r.ok) refuse(r, 'メールを送れませんでした。時間をおいて、もう一度お試しください。');
+      if (r.data?.notified !== true) throw invalid('メールを送れませんでした。サイトの設定で、届け先のメールアドレスを確かめてください（23 時間より前のお知らせは、送り直せません）。');
+      return { message: 'メールを送りました。' };
     },
   },
   'booking.rules': {
@@ -484,13 +487,13 @@ const ops: Module['ops'] = {
         const enabled = vBool(v, 'enabled');
         if (enabled !== undefined) c.enabled = enabled;
         const mode = vText(v, 'paymentMode');
-        if (mode !== undefined) { if (mode !== 'onsite' && mode !== 'prepay') throw fieldError('paymentMode', 'お支払い方法を選び直してください'); c.paymentMode = mode; }
+        if (mode !== undefined) { if (mode !== 'onsite' && mode !== 'prepay') throw fieldError('paymentMode', 'お支払い方法を選び直してください。'); c.paymentMode = mode; }
         const step = vText(v, 'step');
-        if (step !== undefined) { if (!STEPS.includes(Number(step))) throw fieldError('step', '予約間隔が正しくありません'); c.step = Number(step); }
+        if (step !== undefined) { if (!STEPS.includes(Number(step))) throw fieldError('step', '時刻の間隔を選び直してください。'); c.step = Number(step); }
         if ('leadMinutes' in v) c.leadMinutes = int(v, 'leadMinutes', 0, 10080, '分');
         if ('advanceDays' in v) c.advanceDays = int(v, 'advanceDays', 1, 180, '日数');
         if ('cancelHours' in v) c.cancelHours = int(v, 'cancelHours', 0, 168, '時間');
-        if (c.enabled && (!c.staff.length || !c.services.length)) throw fieldError('enabled', '受付にはメニューと担当者が必要です');
+        if (c.enabled && (!c.staff.length || !c.services.length)) throw fieldError('enabled', '予約を受け付けるには、メニューと担当者が要ります。先に、その 2 つを登録してください。');
       });
       return { message: SAVED };
     },
@@ -594,8 +597,8 @@ const ops: Module['ops'] = {
         const resourceIds = (vList(v, 'resourceIds') ?? cur?.resourceIds ?? []).filter((x) => c.resources.some((r) => r.id === x));
         const next: Service = {
           id: cur?.id ?? (id = randomUUID()), name,
-          duration: 'duration' in v ? int(v, 'duration', 5, 480, '所要時間') : cur?.duration ?? 60,
-          buffer: 'buffer' in v ? int(v, 'buffer', 0, 180, '後片付け・準備') : cur?.buffer ?? 15,
+          duration: 'duration' in v ? int(v, 'duration', 5, 480, 'かかる時間') : cur?.duration ?? 60,
+          buffer: 'buffer' in v ? int(v, 'buffer', 0, 180, '片付けと準備の時間') : cur?.buffer ?? 15,
           price: 'price' in v ? int(v, 'price', 0, 10_000_000, '料金') : cur?.price ?? 0,
           staffIds: Array.from(new Set(staffIds)), resourceIds: Array.from(new Set(resourceIds)),
         };
@@ -625,7 +628,7 @@ const ops: Module['ops'] = {
       const site = siteIdOf(e);
       const r = e.ctx.scope.mode === 'larubot' ? await e.api('POST', '/api/laru/payments/connect', {}) : await e.api('POST', `/api/sites/${site}/schedule/payments`, {});
       const url = r.ok && typeof r.data?.url === 'string' ? r.data.url as string : '';
-      if (!/^https:\/\//.test(url)) throw failFrom(r.ok ? { status: 503, ok: false, data: {} } : r, 'Stripeを開けませんでした');
+      if (!/^https:\/\//.test(url)) throw failFrom(r.ok ? { status: 503, ok: false, data: {} } : r, 'Stripe を開けませんでした。時間をおいて、もう一度お試しください。');
       return { open: { url } };
     },
   },
@@ -638,8 +641,8 @@ const ops: Module['ops'] = {
       const blocks_json = Array.isArray(raw) || !raw
         ? installScheduleBlock((raw as SiteBlock[] | null) ?? [], id)
         : { ...raw, pages: raw.pages.map((p, i) => (i === 0 ? { ...p, blocks: installScheduleBlock(p.blocks ?? [], id) } : p)) };
-      need(await e.api('PUT', `/api/sites/${site.id}`, { blocks_json, ...(version ? { expected_version: version } : {}) }), '予約欄を置けませんでした。');
-      return { message: site.published ? '予約欄を置きました。公開し直すと、サイトに出ます。' : '予約欄を置きました。サイトを公開すると、予約を受け付けられます。',
+      need(await e.api('PUT', `/api/sites/${site.id}`, { blocks_json, ...(version ? { expected_version: version } : {}) }), '予約の欄を置けませんでした。時間をおいて、もう一度お試しください。');
+      return { message: site.published ? '予約の欄を置きました。公開し直すと、サイトに出ます。' : '予約の欄を置きました。サイトを公開すると、予約を受け付けられます。',
         screen: await bookingScreen({ ...e, params: { ...e.params, tab: 'share' } }) };
     },
   },

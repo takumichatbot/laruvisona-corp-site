@@ -12,6 +12,7 @@ import type { Metadata } from 'next';
 import PublishedSite from '@/components/PublishedSite';
 import { stripDuplicateHeadMeta, applyAbWinner } from '@/lib/published-html';
 import { publicPages, replaceOldPageSwitch, servePage } from '@/lib/page-switch';
+import { verificationCode } from '@/lib/google-verification';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
 
@@ -55,6 +56,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const pub = await loadPublishedPresentation(supabase, data);
   const settings = (data.settings_json ?? {}) as {
     noIndex?: boolean;
+    googleSiteVerification?: unknown;
     translations?: Record<string, { map?: Record<string, string> }>;
   };
   /*
@@ -86,7 +88,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       ])
     : undefined;
 
+  const google = verificationCode(settings.googleSiteVerification);
   const metadata: Metadata = {
+    ...(google ? { verification: { google } } : {}),
     title: translateOne(translated?.map, title) || title,
     description: translateOne(translated?.map, description) || description,
     alternates: {
@@ -145,7 +149,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     laruseo?: boolean;
     gaTrackingId?: string;
     clarityId?: string;
-    popups?: Array<{ enabled: boolean }>;
+    popups?: Array<{ enabled: boolean; buttonUrl?: unknown }>;
     businessInfo?: BusinessInfo;
   };
   const { gaTrackingId, clarityId } = settings;
@@ -250,6 +254,13 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   const pub = await loadPublishedPresentation(supabase, site as SiteRow);
   const jsonLdStr = buildJsonLd(pub.siteName, base, { description: pub.description }, pub.businessInfo as BusinessInfo, site.industry);
 
+  // ポップアップのボタンの行き先が、ほかのページ（の中の場所）にあるときの、本物の URL
+  const popupLinks = Object.fromEntries((hasActivePopup && served ? settings.popups ?? [] : []).flatMap((p) => {
+    const to = p.enabled && typeof p.buttonUrl === 'string' && p.buttonUrl.startsWith('#') ? p.buttonUrl : '';
+    const url = to ? served!.link(to.slice(1)) : null;
+    return url ? [[to, url]] : [];
+  }));
+
   return (
     <>
       <PublishedSite html={withSlot} style={{ minHeight: '100vh' }} />
@@ -280,7 +291,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
       )}
       {/* Popup */}
       {hasActivePopup && (
-        <script src={`/api/popup?slug=${slug}`} defer />
+        <script src={`/api/popup?slug=${slug}`} data-links={jsonForScript(popupLinks)} defer />
       )}
     </>
   );

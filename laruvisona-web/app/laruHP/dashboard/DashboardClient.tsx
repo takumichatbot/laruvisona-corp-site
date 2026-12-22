@@ -692,7 +692,7 @@ export default function DashboardPage() {
   const [abWinnerLoading, setAbWinnerLoading] = useState<string | null>(null);
   const [qrSite, setQrSite] = useState<{ url: string; name: string } | null>(null);
   // PageSpeed
-  const [pagespeedData, setPagespeedData] = useState<Record<string, { performance: number | null; seo: number | null } | null>>({});
+  const [pagespeedData, setPagespeedData] = useState<Record<string, { performance: number | null; seo: number | null; weight?: { seconds: number; totalBytes: number; photos: { bytes: number }[] } | null } | null>>({});
   const [pagespeedLoading, setPagespeedLoading] = useState<string | null>(null);
   // Snapshots
   const [snapshotPanels, setSnapshotPanels] = useState<Record<string, boolean>>({});
@@ -808,7 +808,8 @@ export default function DashboardPage() {
     try {
       const res = await fetch(`/api/sites/${siteId}/pagespeed`);
       const d = await res.json();
-      setPagespeedData(prev => ({ ...prev, [siteId]: d.mobile ?? null }));
+      // Google が混んでいて点数が無いときも、こちらで測ったページの重さは出す
+      setPagespeedData(prev => ({ ...prev, [siteId]: d.mobile || d.weight ? { performance: d.mobile?.performance ?? null, seo: d.mobile?.seo ?? null, weight: d.weight ?? null } : null }));
     } catch {
       setPagespeedData(prev => ({ ...prev, [siteId]: null }));
     }
@@ -2015,12 +2016,13 @@ export default function DashboardPage() {
                         >
                           <div className="flex items-center gap-1.5 text-[11px] text-gray-600">
                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                            PageSpeed スコア
+                            表示の速さ
                           </div>
                           {pagespeedLoading === site.id ? (
                             <svg className="animate-spin text-gray-400" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
                           ) : pagespeedData[site.id] ? (
                             <div className="flex items-center gap-2">
+                              {pagespeedData[site.id]!.weight && <span className="text-[10px] text-gray-600 font-bold">約 {pagespeedData[site.id]!.weight!.seconds}秒</span>}
                               <span className={`text-[10px] font-bold ${(pagespeedData[site.id]!.performance ?? 0) >= 90 ? 'text-green-600' : (pagespeedData[site.id]!.performance ?? 0) >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
                                 {pagespeedData[site.id]!.performance ?? '—'}
                               </span>
@@ -2030,10 +2032,16 @@ export default function DashboardPage() {
                             <span className="text-[10px] text-gray-400">計測する</span>
                           )}
                         </button>
-                        {pagespeedData[site.id] && (
+                        {pagespeedData[site.id]?.weight && (
+                          <p className="px-3 py-2 border-t border-gray-100 text-[11px] text-gray-600 leading-relaxed">
+                            スマホで最初の画面が出るまで 約 {pagespeedData[site.id]!.weight!.seconds}秒（電波が弱い所でのめやす）。ページの重さ {(pagespeedData[site.id]!.weight!.totalBytes / 1_000_000).toFixed(1)}MB。
+                            {pagespeedData[site.id]!.weight!.photos.some(x => x.bytes >= 500_000) && '重い写真があります。写真を入れ直すと、スマホ用の軽い写真も作られて、速くなります。'}
+                          </p>
+                        )}
+                        {pagespeedData[site.id] && (pagespeedData[site.id]!.performance !== null || pagespeedData[site.id]!.seo !== null) && (
                           <div className="px-3 py-2 border-t border-gray-100 flex gap-3">
                             {[
-                              { label: 'パフォーマンス', val: pagespeedData[site.id]!.performance },
+                              { label: '速さ（Google の点数）', val: pagespeedData[site.id]!.performance },
                               { label: 'SEO', val: pagespeedData[site.id]!.seo },
                             ].filter((x): x is { label: string; val: number } => x.val !== null).map(({ label, val }) => (
                               <div key={label} className="flex-1 text-center">

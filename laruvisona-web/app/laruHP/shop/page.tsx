@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import AppShell from '@/components/laruhp/AppShell';
+import { PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_SHOP_CLOSED, payoutText } from '@/lib/payout-words';
 
 interface Variant {
   id: string;
@@ -343,7 +344,7 @@ export default function ShopPage() {
             {!selectedSite.published && (
               <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 flex items-start gap-1.5">
                 <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
-                <span>このサイトはまだ未公開のため、上記URLは404になります。ダッシュボードから「公開する」を実行するとアクセスできるようになります。</span>
+                <span>このサイトは、まだ公開していません。公開すると、上の URL でショップを開けるようになります。</span>
               </p>
             )}
           </div>
@@ -355,21 +356,17 @@ export default function ShopPage() {
               <div className="flex-1">
                 <h2 className="font-bold text-sm text-gray-900">売上の入金先</h2>
                 <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                  {payments?.ready
-                    ? 'Stripeへの入金先を確認済みです。売上は店舗のStripe口座へ直接入ります。'
-                    : payments?.connected
-                      ? 'Stripe側の本人確認または入金設定を完了してください。'
-                      : '販売を始める前に、売上を受け取るStripe口座を接続してください。'}
+                  {payoutText(payments?.ready ? 'ready' : payments?.connected ? 'pending' : 'none')}
                 </p>
               </div>
               {!payments?.ready && (
                 <button type="button" onClick={connectStripe} disabled={connecting || !payments?.available}
                   className="rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
-                  {connecting ? 'Stripeを開いています' : payments?.connected ? 'Stripeの設定を続ける' : 'Stripeを接続する'}
+                  {connecting ? 'Stripe を開いています' : payments?.connected ? PAYOUT_RESUME : PAYOUT_CONNECT}
                 </button>
               )}
             </div>
-            {!payments?.available && <p className="mt-2 text-xs text-amber-700">オンライン決済の有効化前です。商品は準備できますが、まだ購入受付は始まりません。</p>}
+            {!payments?.available && <p className="mt-2 text-xs text-amber-700">{PAYOUT_SHOP_CLOSED}</p>}
           </section>
         )}
 

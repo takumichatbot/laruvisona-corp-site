@@ -21,6 +21,7 @@ interface DnsRecord {
   value: string;
   recommended?: boolean;
   group?: string;
+  nameHint?: string;
   note?: string;
 }
 
@@ -131,10 +132,10 @@ export default function DomainSettings() {
       });
       const d = await res.json() as { error?: string; host?: string };
       if (!res.ok) {
-        setMsg(p => ({ ...p, [site.id]: { text: d.error || '登録に失敗しました', type: 'error' } }));
+        setMsg(p => ({ ...p, [site.id]: { text: d.error || 'ドメインを追加できませんでした。時間をおいて、もう一度お試しください。', type: 'error' } }));
       } else {
         setInput(p => ({ ...p, [site.id]: '' }));
-        setMsg(p => ({ ...p, [site.id]: { text: `${d.host} を追加しました。下のDNSレコードを設定してから「確認する」を押してください。`, type: 'success' } }));
+        setMsg(p => ({ ...p, [site.id]: { text: `${d.host} を追加しました。次は、下の内容をドメインの会社の画面で足してください。終わったら「確認する」を押します。`, type: 'success' } }));
         await refreshSite(site.id, site.name);
       }
     } finally {
@@ -191,7 +192,7 @@ export default function DomainSettings() {
       setMsg(p => ({
         ...p,
         [site.id]: res.ok
-          ? { text: `${host} を主な公開URLにしました。もう一方のドメインは、このURLへ自動で転送されます（解除しなくてかまいません）。`, type: 'success' }
+          ? { text: `${host} を主な公開URLにしました。前の公開URLを開いた人は、このURLへ自動で移ります（前のドメインは、解除しなくて大丈夫です）。`, type: 'success' }
           : { text: d.error || '切り替えに失敗しました', type: 'error' },
       }));
       await refreshSite(site.id, site.name);
@@ -211,7 +212,7 @@ export default function DomainSettings() {
           ? { text: d.error || '解除に失敗しました', type: 'error' }
           : d.released
             ? { text: `${host} を解除しました`, type: 'success' }
-            : { text: d.message || `${host} の配信は停止しましたが、外部側の解除が残っています`, type: 'info' },
+            : { text: d.message || `${host} では、もうサイトは開きません。片付けが 1 つ残っています。`, type: 'info' },
       }));
       await refreshSite(site.id, site.name);
     } finally {
@@ -241,7 +242,7 @@ export default function DomainSettings() {
             {/* 「入力すると表示します」と書いてあったが、実際には「追加」を押すまで出ない。
                 所有確認のTXTに入れる値はサーバーが発行するので、押す前には出しようがない。
                 入力しても何も起きず、壊れていると思われていた。手順どおりに書き直す。 */}
-            移管は不要です。下の欄にドメインを入れて「追加」を押すと、そのドメイン専用のDNS設定を表示します。
+            下の欄にドメインを入れて「追加」を押すと、そのドメイン専用のDNS設定を表示します。ドメインは、いまの会社のままで大丈夫です（移す必要はありません）。
           </p>
         </div>
         <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
@@ -321,12 +322,12 @@ export default function DomainSettings() {
                     </p>
                   ) : d.forwardsTo ? (
                     <p className="text-[11px] text-slate-600">
-                      このドメインで開いても、<span className="font-mono">{d.forwardsTo}</span> に自動で切り替わります。
-                      ページの下層やチラシのQRコードもそのまま使えます。
+                      このドメインで開くと、<span className="font-mono">{d.forwardsTo}</span> に自動で移ります。
+                      前に配った URL や QR コードも、そのまま使えます。
                     </p>
                   ) : d.status === 'failed' || d.status === 'release_pending' ? (
                     <p className="text-[11px] text-red-600 font-semibold">
-                      まだこのドメインでは公開できていません。下の手順をご確認ください。
+                      まだ、このドメインではサイトを開けません。下の内容を確かめてください。
                     </p>
                   ) : (
                     <p className="text-[11px] text-amber-700 font-semibold">
@@ -348,7 +349,7 @@ export default function DomainSettings() {
 
                   {d.status !== 'connected' && d.status !== 'alias' && d.records.length > 0 && (
                     <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-2">
-                      <p className="text-[11px] font-bold text-gray-700">お使いのDNSに、次のレコードを追加してください</p>
+                      <p className="text-[11px] font-bold text-gray-700">ドメインの会社の「DNS 設定」の画面で、次の内容を足してください</p>
                       <ul className="space-y-2.5">
                         {d.records.map((r, i) => (
                           <li key={`${r.type}:${r.name}`} className="bg-white border border-gray-200 rounded-lg p-3 space-y-2">
@@ -357,7 +358,7 @@ export default function DomainSettings() {
                               <span className="ml-2 font-mono font-normal text-gray-500">種類: {r.type}</span>
                               {r.group && (
                                 <span className={`ml-2 font-normal ${r.recommended ? 'text-sky-700' : 'text-gray-400'}`}>
-                                  {r.recommended ? '← こちらの可能性が高い' : '（どちらか一方でかまいません）'}
+                                  {r.recommended ? '← まず、こちらを足します' : '（上を足せないときに、代わりに足します）'}
                                 </span>
                               )}
                             </p>
@@ -377,14 +378,13 @@ export default function DomainSettings() {
                                 </button>
                               </div>
                             ))}
+                            {r.nameHint && <p className="text-[11px] leading-5 text-gray-600">{r.nameHint}</p>}
+                            {r.note && <p className="text-[11px] leading-5 text-gray-500">{r.note}</p>}
                           </li>
                         ))}
                       </ul>
-                      {d.records.filter(r => r.note).map(r => (
-                        <p key={r.name} className="text-[10px] text-gray-500">{r.note}</p>
-                      ))}
                       {site.notes.map(n => (
-                        <p key={n} className="text-[10px] text-gray-500">{n}</p>
+                        <p key={n} className="text-[11px] leading-5 text-gray-500">・{n}</p>
                       ))}
                     </div>
                   )}
@@ -398,7 +398,7 @@ export default function DomainSettings() {
                     >
                       {busy === `${site.id}:${d.host}`
                         ? '確認中…'
-                        : d.status === 'release_pending' ? '解除を再試行' : '確認する'}
+                        : d.status === 'release_pending' ? 'もう一度解除する' : '確認する'}
                     </button>
                     {d.canBePrimary && (
                       <button

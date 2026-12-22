@@ -101,7 +101,7 @@ export async function PUT(req: Request, { params }: Context) {
       const status = auth.laru
         ? (scope.mode === "larubot" && scope.cid ? await syncCompanyMerchant(auth.db, scope.cid, { fresh: true }) : { ready: false })
         : await merchantStatus(auth.user.id);
-      if (!status.ready) return reply({error:"Stripeの入金先を接続し、決済可能な状態にしてから事前決済を選んでください"},409);
+      if (!status.ready) return reply({error:"先に、売上の入金先（Stripe の口座）の準備を済ませてください。済むと、予約のときの支払いを選べます。"},409);
     }
     catch { return reply({error:"Stripeの接続状態を確認できませんでした"},503); }
   }

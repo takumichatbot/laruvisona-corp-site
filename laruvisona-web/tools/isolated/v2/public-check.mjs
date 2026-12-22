@@ -292,6 +292,61 @@ await check('ページを足したサイト：ページごとの URL（題・正
   await p5.close();
 });
 
+await check('ポップアップのボタン：同じページの欄なら閉じて動く・ほかのページにある欄なら、そのページを開く', async () => {
+  const open = async (at) => { const p = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', reducedMotion: 'reduce' })).newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(at, { waitUntil: 'load' }); await p.waitForSelector('#laruhp-popup-overlay a', { timeout: 15_000 }); return p; };
+  const top = await open(url);
+  await top.locator('#laruhp-popup-overlay a').click(); await top.waitForTimeout(600);
+  eq(await top.locator('#laruhp-popup-overlay').count(), 0, '押したのに、窓が閉じない');
+  assert(top.url().endsWith('#contact') && await top.evaluate(() => Math.abs(document.getElementById('contact').getBoundingClientRect().top) < 200), `お問い合わせの所まで動かない ${top.url()}`);
+  await top.context().close();
+  const about = await open(`${url}/about`);
+  eq(await about.evaluate(() => !!document.getElementById('contact')), false, '（準備）このページには、お問い合わせが無い');
+  await about.locator('#laruhp-popup-overlay a').click(); await about.waitForURL(`${url}#contact`);
+  await about.context().close();
+});
+
+await check('持ち主の確認コード：アプリで貼り付けると、公開のページの head にすぐ入る', async () => {
+  const code = 'AbCd_1234567890-efGHijklmnopqrstuvwxyz1234';
+  await act('gsc.verify', S, 'PATCH', { code: `<meta name="google-site-verification" content="${code}" />` });
+  const html = await (await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Google-Site-Verification/1.0)' } })).text();
+  const head = html.slice(0, html.indexOf('</head>'));
+  assert(head.includes(`name="google-site-verification" content="${code}"`), `head に無い ${head.match(/<meta[^>]*verification[^>]*>/)?.[0] ?? ''}`);
+  await act('gsc.verify', S, 'PATCH', { code: '' });
+  assert(!(await (await fetch(url)).text()).includes('google-site-verification'), '消えていない');
+});
+
+await check('お店の情報：曜日と時刻で入れた営業時間が、公開し直すと Google の読む形で入る', async () => {
+  await act('seo.update', S, 'PATCH', { description: '駅前で豆を焼いている、小さな珈琲店です。', phone: '03-1234-5678', place: { postalCode: '154-0004', city: '東京都世田谷区', address: '太子堂1-1-1' }, openingHours: [{ days: ['Tu', 'We', 'Th', 'Fr', 'Sa'], opens: '10:00', closes: '19:00' }] });
+  await act('site.publish', S);
+  await until(async () => (await (await fetch(url)).text()).includes('OpeningHoursSpecification'), '営業時間が入らない', 20_000);
+  const html = await (await fetch(url)).text();
+  const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])).find((x) => x.openingHoursSpecification);
+  eq(ld.openingHoursSpecification, [{ '@type': 'OpeningHoursSpecification', dayOfWeek: ['Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], opens: '10:00', closes: '19:00' }], '営業時間');
+  eq([ld.telephone, ld.address.addressRegion, ld.address.addressLocality], ['+81-3-1234-5678', '東京都', '世田谷区'], '電話と住所');
+});
+
+await check('写真：置くと小さい版もでき、公開のページは、スマホに小さい版・パソコンに大きい版を渡す。表示の速さは、Google に断られても測れる', async () => {
+  const sharp = createRequire(path.join(process.cwd(), 'package.json'))('sharp');
+  const noise = crypto.randomBytes(600 * 400 * 3);
+  const jpg = await sharp(noise, { raw: { width: 600, height: 400, channels: 3 } }).resize(3000, 2000).jpeg({ quality: 90 }).toBuffer();
+  const form = new FormData(); form.append('file', new Blob([jpg], { type: 'image/jpeg' }), 'tennai.jpg');
+  const up = await fetch(`${API}/api/images/upload`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'X-LARUHP-Client': 'app; screens=3', 'x-laru-cid': CO }, body: form });
+  const photo = (await up.json()).url; assert(up.status === 200 && /\.w2000\.webp$/.test(photo), `置けない ${up.status} ${photo}`);
+  const size = async (u) => Number((await fetch(u, { method: 'HEAD' })).headers.get('content-length')) || (await (await fetch(u)).arrayBuffer()).byteLength;
+  const [full, mid, small] = [await size(photo), await size(photo.replace('.webp', '-1320.webp')), await size(photo.replace('.webp', '-640.webp'))];
+  assert(full > mid && mid > small && small > 0, `大きさ ${full}/${mid}/${small}`); console.log(`    2000px ${Math.round(full / 1000)}KB → 1320px ${Math.round(mid / 1000)}KB → 640px ${Math.round(small / 1000)}KB`);
+  const doc = (await api(`/api/sites/${site.id}`)).json.site.blocks_json; const top = doc.pages[0]; const hero = top.blocks.find((b) => b.type === 'hero');
+  // 手元の置き場所は http なので、節の画面（https の写真だけを受ける）は通さずに入れる
+  Object.assign(hero.data, { bgImage: photo, heroLayout: 'center' }); await svc(`/sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ blocks_json: doc }) });
+  await act('site.publish', S); await until(async () => (await (await fetch(url)).text()).includes('--lhp-bg-sp'), '公開のページに、小さい版が入らない', 20_000);
+  const asked = async (viewport, scale) => { const p = await (await browser.newContext({ viewport, deviceScaleFactor: scale, locale: 'ja-JP', reducedMotion: 'reduce' })).newPage(); const got = []; p.on('request', (r) => { if (r.url().includes(photo.split('/').pop().replace('.webp', ''))) got.push(r.url().split('.').slice(-2)[0]); }); await p.goto(url, { waitUntil: 'networkidle' }); await p.context().close(); return [...new Set(got)]; };
+  eq(await asked({ width: 390, height: 844 }, 3), ['w2000-1320'], 'スマホが読んだ版');
+  eq(await asked({ width: 1440, height: 900 }, 1), ['w2000'], 'パソコンが読んだ版');
+  const w = (await api(`/api/sites/${site.id}/pagespeed`)).json?.weight;
+  // 手元の置き場所（127.0.0.1）の大きさは、安全のための決まり（lib/safe-fetch）で読めないので「分からない写真」に入る。数え方は tests/page-weight.test.ts
+  assert(w && w.seconds > 0 && w.count >= 1 && w.unknown === w.count, `測り方 ${JSON.stringify(w).slice(0, 300)}`);
+});
+
 await check('以前の形で公開した HTML（ページの URL を持たない）：ボタンで画面が消えない・メニュー・戻る', async () => {
   const { published_html: now, blocks_json: doc } = (await svc(`/sites?id=eq.${site.id}&select=published_html,blocks_json`))[0]; const [top, about] = doc.pages;
   const OLD = `function lhpPage(e,id){\n  if(e)e.preventDefault();\n  document.querySelectorAll('.lhp-page').forEach(function(el){el.hidden=true;});\n  var pg=document.getElementById(id);if(pg)pg.hidden=false;\n  window.history.pushState({},'','#'+id);\n}\nwindow.addEventListener('DOMContentLoaded',function(){\n  var hash=window.location.hash.slice(1);\n  var startId=hash||'${top.id}';\n  lhpPage(null,startId);\n});\nwindow.addEventListener('popstate',function(){\n  var hash=window.location.hash.slice(1)||'${top.id}';\n  lhpPage(null,hash);\n});`;

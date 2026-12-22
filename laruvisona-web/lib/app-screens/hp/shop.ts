@@ -7,6 +7,7 @@
   売上の入金先は、LARU アカウントでは会社の決済の口座（/api/laru/payments）、今の形ではその人の口座（/api/sites/[id]/shop/payments）。
 */
 import { siteLink } from '@/lib/public-site-url';
+import { PAYOUT_ADMIN_ONLY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_SHOP_CLOSED, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import type { ApiResult } from '../internal-api';
 import {
@@ -55,17 +56,15 @@ export async function paymentsOf(e: Env, site: string): Promise<Pay> {
   const state = r.data?.ready === true ? 'ready' : r.data?.connected === true ? 'pending' : 'none';
   return { state, canConnect: available && isAdmin(e.ctx) && state !== 'ready', available };
 }
-function paymentsBlock(pay: Pay, site: string): Block[] {
-  const text = pay.state === 'ready' ? 'Stripeへの入金先を確認済みです。売上は店舗のStripe口座へ直接入ります。'
-    : pay.state === 'pending' ? 'Stripe側の本人確認または入金設定を完了してください。'
-    : pay.state === 'none' ? '販売を始める前に、売上を受け取るStripe口座を接続してください。'
-    : '入金先の状態を確認できませんでした';
+function paymentsBlock(pay: Pay, site: string, admin: boolean): Block[] {
+  // 管理者なのに続けるボタンが無い「途中」は、Stripe の確認を待っている間
+  const text = payoutText(pay.state, pay.canConnect || !admin);
   const action: Action | undefined = pay.canConnect
-    ? { label: pay.state === 'pending' ? 'Stripeの設定を続ける' : 'Stripeを接続する', method: 'POST', path: doPath('shop.connect', { site }) }
+    ? { label: pay.state === 'pending' ? PAYOUT_RESUME : PAYOUT_CONNECT, method: 'POST', path: doPath('shop.connect', { site }) }
     : undefined;
-  const blocks: Block[] = [{ type: 'note', title: '売上の入金先', tone: pay.state === 'ready' ? 'ok' : pay.state === 'unknown' ? 'warn' : 'info', text, ...(action ? { action } : {}) }];
-  if (pay.state !== 'ready' && pay.state !== 'unknown' && !pay.canConnect) blocks.push({ type: 'note', tone: 'info', text: '入金先の接続は、会社の管理者だけができます。' });
-  if (!pay.available) blocks.push({ type: 'note', tone: 'info', text: 'オンライン決済の有効化前です。商品は準備できますが、まだ購入受付は始まりません。' });
+  const blocks: Block[] = [{ type: 'note', title: PAYOUT_TITLE, tone: pay.state === 'ready' ? 'ok' : pay.state === 'unknown' ? 'warn' : 'info', text, ...(action ? { action } : {}) }];
+  if (pay.state !== 'ready' && pay.state !== 'unknown' && !admin) blocks.push({ type: 'note', tone: 'info', text: PAYOUT_ADMIN_ONLY });
+  if (!pay.available) blocks.push({ type: 'note', tone: 'info', text: PAYOUT_SHOP_CLOSED });
   return blocks;
 }
 
@@ -84,46 +83,46 @@ async function shopScreen(e: Env): Promise<Screen> {
   const blocks: Block[] = [];
   const url = shopUrl(site);
   if (url) {
-    blocks.push({ type: 'copy', label: 'お客様向けショップURL', text: url });
+    blocks.push({ type: 'copy', label: 'ショップの URL（お客さま向け）', text: url });
     if (site.published) blocks.push({ type: 'buttons', items: [{ label: 'ショップを見る', open: { url } }, { label: '注文管理', open: toScreen('hp.orders', { site: site.id }) }] });
     else {
-      blocks.push({ type: 'note', tone: 'warn', text: 'このサイトはまだ未公開のため、上記URLは404になります。「公開する」を実行するとアクセスできるようになります。',
+      blocks.push({ type: 'note', tone: 'warn', text: 'このサイトは、まだ公開していません。公開すると、上の URL でショップを開けるようになります。',
         action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
     }
   }
-  blocks.push(...paymentsBlock(pay, site.id));
+  blocks.push(...paymentsBlock(pay, site.id, isAdmin(e.ctx)));
   if (products.length) blocks.push(...placeNote(e, site, 'shop-grid'));
   blocks.push({
     type: 'form', id: 'shipping',
-    fields: [{ key: 'collectShipping', label: '配送先住所を集める', type: 'toggle', value: collectShipping, readonly: !write,
-      help: '物理商品を発送する場合はオン。決済時にお客様の住所・電話を収集し、注文管理に表示します（サービス・デジタル商品はオフのままでOK）。クーポン入力欄は常に有効です。' }],
-    ...(write ? { submit: { label: '設定を保存', method: 'PATCH' as const, path: doPath('shop.settings', { site: site.id }) } } : {}),
+    fields: [{ key: 'collectShipping', label: '商品の送り先をうかがう', type: 'toggle', value: collectShipping, readonly: !write,
+      help: '商品を発送するときは、オンにします。お支払いのときに、お客さまの住所と電話番号をうかがい、注文の画面に出します。来店やオンラインのサービスだけなら、オフのままで大丈夫です。' }],
+    ...(write ? { submit: { label: '保存する', method: 'PATCH' as const, path: doPath('shop.settings', { site: site.id }) } } : {}),
   });
   const items: Row[] = products.map((p) => {
     const acts: Action[] = [];
     if (write) {
-      acts.push({ label: p.active ? '停止' : '販売再開', method: 'POST', path: doPath('shop.active', { site: site.id, id: p.id, to: p.active ? 'off' : 'on' }) });
+      acts.push({ label: p.active ? '販売を止める' : 'また販売する', method: 'POST', path: doPath('shop.active', { site: site.id, id: p.id, to: p.active ? 'off' : 'on' }) });
       acts.push({ label: '削除', style: 'danger', method: 'DELETE', path: doPath('shop.delete', { site: site.id, id: p.id }),
         confirm: { title: '商品を削除しますか？', text: `「${oneLine(p.name, 40)}」を削除します。元に戻せません。`, ok: '削除する' } });
     }
     return {
       id: p.id, title: p.name || '（名前なし）',
       // 小さな文は 1 行に収める（在庫と選択肢。カテゴリは、開いた先で見える）
-      sub: [stockText(p.stock), p.variants?.length ? `${p.variantLabel || 'オプション'} ${p.variants.length}種` : null].filter(Boolean).join('・'),
+      sub: [stockText(p.stock), p.variants?.length ? `${p.variantLabel || '種類'} ${p.variants.length}つ` : null].filter(Boolean).join('・'),
       meta: yen(p.price),
-      badge: p.active ? { text: '販売中', tone: 'soft' as const } : { text: '停止中', tone: 'line' as const },
+      badge: p.active ? { text: '販売中', tone: 'soft' as const } : { text: '止めています', tone: 'line' as const },
       open: toScreen('hp.product', { site: site.id, id: p.id }),
       ...(acts.length ? { actions: acts } : {}),
     };
   });
   blocks.push({
     type: 'list', id: 'products', title: `商品・サービス（${products.length}）`, items,
-    empty: 'まだ商品がありません。「商品・サービスを追加」から登録してください',
-    ...(write ? { add: { label: '商品・サービスを追加', open: toScreen('hp.product', { site: site.id, id: 'new' }) } } : {}),
+    empty: 'まだ商品がありません。商品のほかに、チケットやコースも売れます。',
+    ...(write ? { add: { label: '商品・サービスを足す', open: toScreen('hp.product', { site: site.id, id: 'new' }) } } : {}),
   });
   blocks.push({
     type: 'text', title: 'ショップの使い方',
-    text: ['商品を登録すると、お客様向けショップページが自動生成されます', 'お客様はStripe決済で安全にオンライン購入できます', 'ショップURLをサイトのボタンに設定するか、SNSでシェアしましょう', '在庫数を設定すると売り切れになった商品は自動で非表示になります'].map((s) => `・${s}`).join('\n'),
+    text: ['商品を登録すると、お客さま向けのショップのページができます', 'お客さまは、カードなどで支払えます（決済の会社 Stripe の画面）', 'ショップの URL は、サイトのボタンや SNS から案内できます', '在庫の数を入れておくと、売り切れた商品はショップに出なくなります', '割引のコードは、お支払いの画面で使えます（コードは Stripe で作ります）'].map((s) => `・${s}`).join('\n'),
   });
   return { screen: 'hp.shop', title: 'ショップ', sub: site.name, blocks };
 }
@@ -141,26 +140,26 @@ async function productScreen(e: Env): Promise<Screen> {
   const image = p?.images?.[0] ?? null;
   const fields: Field[] = [
     { key: 'name', label: '商品名', type: 'text', value: p?.name ?? '', required: true, max: 120, placeholder: '例：カットカラーセット', readonly: !write },
-    { key: 'description', label: '説明', type: 'textarea', value: p?.description ?? '', max: 5000, placeholder: '商品・サービスの説明を入力...', readonly: !write },
+    { key: 'description', label: '説明', type: 'textarea', value: p?.description ?? '', max: 5000, placeholder: '例：髪質に合わせて、薬剤を選びます。', readonly: !write },
     { key: 'price', label: '価格（円）', type: 'number', value: p?.price ?? null, min: 50, max: 99_999_999, step: 1, unit: '円', required: true, readonly: !write },
-    { key: 'stock', label: '在庫数（空=無制限）', type: 'number', value: p?.stock ?? null, min: 0, max: 1_000_000, step: 1, readonly: !write },
+    { key: 'stock', label: '在庫の数（空なら、数えません）', type: 'number', value: p?.stock ?? null, min: 0, max: 1_000_000, step: 1, readonly: !write },
     { key: 'category', label: 'カテゴリ', type: 'select', value: p && CATEGORIES.includes(p.category) ? p.category : 'その他', options: CATEGORIES.map((c) => ({ value: c, label: c })), readonly: !write },
-    { key: 'image', label: '画像（省略可）', type: 'image', file_id: image, url: image && /^https:\/\//.test(image) ? image : null, accept: 'image/*', max_mb: 10, readonly: !write, ...(write ? productPhoto() : {}),
+    { key: 'image', label: '写真（なくても大丈夫）', type: 'image', file_id: image, url: image && /^https:\/\//.test(image) ? image : null, accept: 'image/*', max_mb: 10, readonly: !write, ...(write ? productPhoto() : {}),
       help: 'ショップのページと、決済の画面に出ます。' },
-    { key: 'variantLabel', label: 'バリエーション名（任意・例：サイズ／カラー）', type: 'text', value: p?.variantLabel ?? '', max: 40, placeholder: '例：サイズ', readonly: !write },
-    { key: 'variants', label: '選択肢', type: 'repeat', item_label: '選択肢', add_label: '選択肢を追加', max: 50, readonly: !write,
-      help: '±円＝基本価格との差額（例：+500）。在庫は選択肢ごとに管理（空=無制限）。バリエーションありの商品は購入時に選択が必須になります。',
+    { key: 'variantLabel', label: 'お客さまに選んでもらうこと（サイズ・色など）', type: 'text', value: p?.variantLabel ?? '', max: 40, placeholder: '例：サイズ', readonly: !write, help: 'ないときは、空のままで大丈夫です。' },
+    { key: 'variants', label: '選ぶもの', type: 'repeat', item_label: '選ぶもの', add_label: '選ぶものを足す', max: 50, readonly: !write,
+      help: 'S・M・L のように、1 つずつ足します。値段が違うものは、上の価格との差を入れます（500 円高いなら 500、500 円安いなら -500）。',
       value: (p?.variants ?? []).map((v) => ({ name: v.name, priceDelta: v.priceDelta, stock: v.stock })),
       fields: [
-        { key: 'name', label: '選択肢名', type: 'text', max: 80, placeholder: '選択肢名（例：M）', required: true },
-        { key: 'priceDelta', label: '±円', type: 'number', min: -99_999_998, max: 99_999_999, step: 1, unit: '円' },
-        { key: 'stock', label: '在庫', type: 'number', min: 0, max: 1_000_000, step: 1 },
+        { key: 'name', label: '名前', type: 'text', max: 80, placeholder: '例：M', required: true },
+        { key: 'priceDelta', label: '価格との差', type: 'number', min: -99_999_998, max: 99_999_999, step: 1, unit: '円' },
+        { key: 'stock', label: '在庫の数（空なら、数えません）', type: 'number', min: 0, max: 1_000_000, step: 1 },
       ] },
   ];
   const blocks: Block[] = [{
     type: 'form', id: 'product', fields,
     ...(write ? { submit: creating
-      ? { label: '商品を追加', method: 'POST' as const, path: doPath('shop.add', { site: site.id }) }
+      ? { label: '商品を足す', method: 'POST' as const, path: doPath('shop.add', { site: site.id }) }
       : { label: '保存する', method: 'PATCH' as const, path: doPath('shop.update', { site: site.id, id: p!.id }) } } : {}),
   }];
   if (p && write) {
@@ -170,7 +169,7 @@ async function productScreen(e: Env): Promise<Screen> {
         confirm: { title: '商品を削除しますか？', text: `「${oneLine(p.name, 40)}」を削除します。元に戻せません。`, ok: '削除する' } },
     ] });
   }
-  return { screen: 'hp.product', title: creating ? '新しい商品を追加' : '商品の編集', sub: p ? (p.active ? '販売中' : '停止中') : undefined, blocks };
+  return { screen: 'hp.product', title: creating ? '商品を足す' : '商品を直す', sub: p ? (p.active ? '販売中' : '販売を止めています') : undefined, blocks };
 }
 
 /** 入力の値を、今ある API の形にする。選択肢の id は、同じ名前の今の選択肢から引き継ぐ */
@@ -183,25 +182,25 @@ function productBody(e: OpEnv, cur: Product | null): { product: Record<string, u
   const price = vNum(e.values, 'price');
   if (typeof price !== 'number' || !Number.isInteger(price) || price < 50 || price > 99_999_999) throw fieldError('price', '価格は、50円以上の整数で入れてください。');
   const stock = vNum(e.values, 'stock');
-  if (stock !== undefined && stock !== null && (!Number.isInteger(stock) || stock < 0 || stock > 1_000_000)) throw fieldError('stock', '在庫数は、0 以上の整数で入れてください（空＝無制限）。');
+  if (stock !== undefined && stock !== null && (!Number.isInteger(stock) || stock < 0 || stock > 1_000_000)) throw fieldError('stock', '在庫の数は、0 以上の整数で入れてください（数えないときは空）。');
   const category = vText(e.values, 'category') ?? cur?.category ?? 'その他';
   const variantLabel = (vText(e.values, 'variantLabel') ?? '').trim();
   if (variantLabel.length > 40) throw fieldError('variantLabel', '40 字までです。');
   const rows = vItems(e.values, 'variants') ?? [];
-  if (rows.length > 50) throw fieldError('variants', '選択肢は 50 個までです。');
+  if (rows.length > 50) throw fieldError('variants', '選ぶものは 50 個までです。');
   const used = new Set<string>();
   const variants = rows.map((row, i) => {
     const vn = (typeof row.name === 'string' ? row.name : '').trim();
-    if (!vn || vn.length > 80) throw fieldError('variants', `${i + 1} 番目の選択肢の名前を確かめてください（80 字まで）。`);
+    if (!vn || vn.length > 80) throw fieldError('variants', `${i + 1} 番目の、選ぶものの名前を確かめてください（80 字まで）。`);
     const delta = row.priceDelta === null || row.priceDelta === undefined || row.priceDelta === '' ? 0 : row.priceDelta;
-    if (typeof delta !== 'number' || !Number.isInteger(delta) || price + delta < 50) throw fieldError('variants', `「${oneLine(vn, 20)}」の ±円 を確かめてください（合わせて 50円以上）。`);
+    if (typeof delta !== 'number' || !Number.isInteger(delta) || price + delta < 50) throw fieldError('variants', `「${oneLine(vn, 20)}」の「価格との差」を確かめてください（合わせて 50 円以上）。`);
     const vs = row.stock === null || row.stock === undefined || row.stock === '' ? null : row.stock;
     if (vs !== null && (typeof vs !== 'number' || !Number.isInteger(vs) || vs < 0 || vs > 1_000_000)) throw fieldError('variants', `「${oneLine(vn, 20)}」の在庫を確かめてください。`);
     const same = (cur?.variants ?? []).find((v) => v.name === vn && !used.has(v.id));
     if (same) used.add(same.id);
     return { ...(same ? { id: same.id } : {}), name: vn, priceDelta: delta, stock: vs };
   });
-  if (variants.length && !variantLabel) throw fieldError('variantLabel', '選択肢があるときは、バリエーション名を入れてください（例：サイズ）。');
+  if (variants.length && !variantLabel) throw fieldError('variantLabel', '何を選んでもらうかを入れてください（例：サイズ）。');
   let image: string | null | undefined;
   if ('image' in e.values) {
     const v = e.values.image;
@@ -278,7 +277,7 @@ async function ordersScreen(e: Env): Promise<Screen> {
   blocks.push({
     type: 'list', id: 'orders', items,
     filters: [{ key: 'status', label: '状態', value: status, options: [{ value: '', label: 'すべて' }, { value: 'todo', label: '対応が必要' }, { value: 'shipped', label: '発送済' }, { value: 'done', label: '完了' }, { value: 'refund', label: '返金・キャンセル' }] }],
-    empty: orders.length ? '条件に合う注文は、ありません。' : 'まだ注文はありません。ショップで購入が入るとここに表示されます',
+    empty: orders.length ? '条件に合う注文は、ありません。' : 'まだ注文はありません。ショップで買われると、ここにならびます。',
   });
   return { screen: 'hp.orders', title: '注文管理', sub: site.name, blocks };
 }
@@ -321,7 +320,7 @@ async function orderScreen(e: Env): Promise<Screen> {
   if (admin && REFUNDABLE.has(o.status)) {
     const checking = o.status === 'refund_pending' || o.status === 'refund_review';
     acts.push({ label: checking ? '返金状態を確認' : '全額返金', style: 'danger', method: 'POST', path: doPath('orders.refund', { site, id: o.id }),
-      confirm: { title: '全額返金しますか？', text: 'Stripeへ全額返金を依頼します。発送済み商品の在庫は自動では戻りません。', ok: '全額返金する' } });
+      confirm: { title: '全額返金しますか？', text: 'お客さまへ、支払いの全額をお返しします。取り消せません。発送した商品の在庫の数は、自動では戻りません。', ok: '全額返金する' } });
   }
   if (acts.length) blocks.push({ type: 'buttons', items: acts });
   if (!admin && REFUNDABLE.has(o.status)) blocks.push({ type: 'note', tone: 'info', text: '返金は、会社の管理者だけができます。' });
@@ -331,8 +330,8 @@ async function orderScreen(e: Env): Promise<Screen> {
 /* ── ポイントカード ── */
 type Card = { id: string; customer_name: string; customer_phone: string | null; stamps: number; max_stamps: number; reward: string | null; created_at: string | null; last_stamped_at: string | null };
 type LoyaltyConfig = { maxStamps: number; reward: string; cardName: string };
-/** Web の画面の初めの値と同じ */
-const LOYALTY_DEFAULT: LoyaltyConfig = { maxStamps: 10, reward: '次回10%オフ', cardName: 'スタンプカード' };
+/** 初めの値。特典は、お店の約束になるので、こちらで決めておかない（入れてもらう） */
+const LOYALTY_DEFAULT: LoyaltyConfig = { maxStamps: 10, reward: '', cardName: 'スタンプカード' };
 
 async function loyaltyOf(e: Env, site: string): Promise<{ cards: Card[]; config: LoyaltyConfig; saved: boolean }> {
   const r = await e.api('GET', `/api/loyalty?siteId=${site}`);
@@ -355,8 +354,8 @@ async function loyaltyScreen(e: Env): Promise<Screen> {
   const q = (e.params.q ?? '').trim().toLowerCase();
   const shown = cards.filter((c) => !q || `${c.customer_name} ${c.customer_phone ?? ''}`.toLowerCase().includes(q));
   const blocks: Block[] = [];
-  if (!saved && write) blocks.push({ type: 'note', tone: 'info', text: 'はじめに「カード設定」を保存してください。保存した内容で、これから発行するカードが作られます。' });
-  if (cards.length) blocks.push({ type: 'stats', items: [{ label: '発行したカード', value: count(cards.length) }, { label: '達成', value: count(cards.filter(done).length) }] });
+  if (!saved && write) blocks.push({ type: 'note', tone: 'info', text: 'はじめに、下の「カードの内容」を決めて保存してください。保存すると、カードを発行できるようになります。' });
+  if (cards.length) blocks.push({ type: 'stats', items: [{ label: '発行したカード', value: count(cards.length) }, { label: 'たまった人', value: count(cards.filter(done).length) }] });
   const items: Row[] = shown.map((c) => {
     const full = done(c);
     const stamp: Action | undefined = write && !full ? {
@@ -367,15 +366,15 @@ async function loyaltyScreen(e: Env): Promise<Screen> {
       id: c.id, title: c.customer_name,
       sub: [c.customer_phone || null, c.last_stamped_at ? `最後のスタンプ ${shortTime(c.last_stamped_at)}` : c.created_at ? `発行 ${shortTime(c.created_at)}` : null].filter(Boolean).join('・') || undefined,
       meta: `${c.stamps}/${c.max_stamps}`,
-      ...(full ? { badge: { text: '達成', tone: 'solid' as const } } : {}),
+      ...(full ? { badge: { text: 'たまりました', tone: 'solid' as const } } : {}),
       ...(stamp ? { press: stamp } : {}),
     };
   });
   blocks.push({
     type: 'list', id: 'cards', title: `発行したカード（${cards.length}）`, items,
-    search: { key: 'q', placeholder: '名前・電話で検索', value: e.params.q ?? '' },
-    empty: cards.length ? '条件に合うカードは、ありません。' : 'まだカードが発行されていません。「カードを発行する」から登録してください',
-    ...(write ? { add: {
+    search: { key: 'q', placeholder: 'お名前・電話番号', value: e.params.q ?? '' },
+    empty: cards.length ? '条件に合うカードは、ありません。' : 'まだカードを発行していません。',
+    ...(write && saved ? { add: {
       label: 'カードを発行する', method: 'POST' as const, path: doPath('loyalty.issue', { site: site.id }),
       input: [
         { key: 'customerName', label: 'お名前', type: 'text' as const, required: true, max: 100, placeholder: '山田 太郎' },
@@ -385,13 +384,13 @@ async function loyaltyScreen(e: Env): Promise<Screen> {
   });
   if (write && items.some((r) => r.press)) blocks.push({ type: 'note', tone: 'info', text: 'カードの行を押すと、スタンプを 1 つ押せます。' });
   blocks.push({
-    type: 'form', id: 'config', title: 'カード設定', help: 'スタンプカードの基本設定を行います',
+    type: 'form', id: 'config', title: 'カードの内容', help: '変えた内容は、これから発行するカードに使います。もう発行したカードは、変わりません。',
     fields: [
-      { key: 'cardName', label: 'カード名', type: 'text', value: config.cardName, required: true, max: 80, placeholder: 'スタンプカード', readonly: !write },
-      { key: 'maxStamps', label: '必要スタンプ数', type: 'number', value: config.maxStamps, min: 1, max: 50, step: 1, required: true, readonly: !write },
-      { key: 'reward', label: '達成時の特典', type: 'text', value: config.reward, required: true, max: 200, placeholder: '次回10%オフ・無料サービスなど', readonly: !write },
+      { key: 'cardName', label: 'カードの名前', type: 'text', value: config.cardName, required: true, max: 80, placeholder: 'スタンプカード', readonly: !write },
+      { key: 'maxStamps', label: 'スタンプがいくつたまったら特典か', type: 'number', value: config.maxStamps, min: 1, max: 50, step: 1, required: true, readonly: !write },
+      { key: 'reward', label: 'たまったときの特典', type: 'text', value: config.reward, required: true, max: 200, placeholder: '例：次のご来店で 10% 引き', readonly: !write },
     ],
-    ...(write ? { submit: { label: '設定を保存', method: 'POST' as const, path: doPath('loyalty.configure', { site: site.id }) } } : {}),
+    ...(write ? { submit: { label: '保存する', method: 'POST' as const, path: doPath('loyalty.configure', { site: site.id }) } } : {}),
   });
   return { screen: 'hp.loyalty', title: 'ポイントカード', sub: site.name, blocks };
 }
@@ -418,7 +417,7 @@ const ops: Module['ops'] = {
       const v = vBool(e.values, 'collectShipping');
       if (v === undefined) throw invalid('変更内容がありません。');
       need(await e.api('PATCH', `/api/sites/${site.id}`, { settings_patch: { shopCollectShipping: v } }), '設定の保存に失敗しました');
-      return { message: '設定を保存しました' };
+      return { message: '保存しました。' };
     },
   },
   'shop.connect': {
@@ -427,7 +426,7 @@ const ops: Module['ops'] = {
       const site = await siteSummary(e);
       const r = e.ctx.scope.mode === 'larubot' ? await e.api('POST', '/api/laru/payments/connect', {}) : await e.api('POST', `/api/sites/${site.id}/shop/payments`, {});
       const url = r.ok && typeof r.data?.url === 'string' ? r.data.url as string : '';
-      if (!/^https:\/\//.test(url)) throw failFrom(r.ok ? { status: 503, ok: false, data: {} } : r, 'Stripeを開けませんでした');
+      if (!/^https:\/\//.test(url)) throw failFrom(r.ok ? { status: 503, ok: false, data: {} } : r, 'Stripe を開けませんでした。時間をおいて、もう一度お試しください。');
       return { open: { url } };
     },
   },
@@ -437,9 +436,9 @@ const ops: Module['ops'] = {
       const site = await siteSummary(e);
       const b = productBody(e, null);
       const r = await e.api('POST', '/api/products', { siteId: site.id, ...b.product, ...(b.image ? { image: b.image } : {}) });
-      if (!r.ok) refuseProduct(r, '商品の追加に失敗しました');
+      if (!r.ok) refuseProduct(r, '商品を足せませんでした。時間をおいて、もう一度お試しください。');
       // 追加のあとは、ショップの一覧へ戻る（続けて、次の商品を足せる）
-      return { message: '商品を追加しました', back: true };
+      return { message: '商品を足しました。', back: true };
     },
   },
   'shop.update': {
@@ -479,7 +478,7 @@ const ops: Module['ops'] = {
       const site = siteIdOf(e);
       const o = await orderOf(e, site);
       const to = e.params.to;
-      if (to !== 'shipped' && to !== 'completed') throw invalid('変更先の状態を確認してください');
+      if (to !== 'shipped' && to !== 'completed') throw invalid('変える先の状態を確かめてください。');
       need(await e.api('PATCH', '/api/orders', { id: o.id, status: to }), '注文状態を変更できませんでした');
       return { message: to === 'shipped' ? '発送済にしました。' : '完了にしました。' };
     },
@@ -499,15 +498,15 @@ const ops: Module['ops'] = {
     async run(e) {
       const site = await siteSummary(e);
       const cardName = (vText(e.values, 'cardName') ?? '').trim();
-      if (!cardName) throw fieldError('cardName', 'カード名を入れてください。');
+      if (!cardName) throw fieldError('cardName', 'カードの名前を入れてください。');
       if (cardName.length > 80) throw fieldError('cardName', '80 字までです。');
       const maxStamps = vNum(e.values, 'maxStamps');
-      if (typeof maxStamps !== 'number' || !Number.isInteger(maxStamps) || maxStamps < 1 || maxStamps > 50) throw fieldError('maxStamps', '必要ポイント数は1〜50で入力してください');
+      if (typeof maxStamps !== 'number' || !Number.isInteger(maxStamps) || maxStamps < 1 || maxStamps > 50) throw fieldError('maxStamps', 'スタンプの数は、1〜50 で入れてください。');
       const reward = (vText(e.values, 'reward') ?? '').trim();
-      if (!reward) throw fieldError('reward', '達成時の特典を入れてください。');
+      if (!reward) throw fieldError('reward', 'たまったときの特典を入れてください。');
       if (reward.length > 200) throw fieldError('reward', '200 字までです。');
-      need(await e.api('POST', '/api/loyalty', { action: 'configure', siteId: site.id, maxStamps, reward, cardName }), '設定を保存できませんでした');
-      return { message: '設定を保存しました' };
+      need(await e.api('POST', '/api/loyalty', { action: 'configure', siteId: site.id, maxStamps, reward, cardName }), '保存できませんでした。時間をおいて、もう一度お試しください。');
+      return { message: '保存しました。' };
     },
   },
   'loyalty.issue': {
@@ -521,8 +520,8 @@ const ops: Module['ops'] = {
       if (customerPhone.length > 40) throw fieldError('customerPhone', '40 字までです。');
       const d = need(await e.api('POST', '/api/loyalty', { action: 'issue', siteId: site.id, customerName, customerPhone }), 'カードを発行できませんでした');
       const url = typeof d.cardUrl === 'string' ? d.cardUrl as string : '';
-      if (!/^https?:\/\//.test(url)) return { message: 'カードは発行されました。一覧を再読み込みしてください' };
-      return { message: 'カードを発行しました', screen: issuedScreen(site.id, customerName, url) };
+      if (!/^https?:\/\//.test(url)) return { message: 'カードを発行しました。画面を読み込み直してください。' };
+      return { message: 'カードを発行しました。', screen: issuedScreen(site.id, customerName, url) };
     },
   },
   'loyalty.stamp': {
@@ -533,9 +532,9 @@ const ops: Module['ops'] = {
       // このサイトのカードか（別のサイトのカードには押さない）
       const card = (await loyaltyOf(e, site.id)).cards.find((c) => c.id === e.params.id);
       if (!card) throw notFound('カードが見つかりません');
-      if (done(card)) throw new AppFail(409, 'このカードは、もう達成しています。');
-      const d = need(await e.api('PATCH', `/api/loyalty?cardId=${card.id}`, {}), 'ポイントを追加できませんでした');
-      return { message: d.completed ? `特典が付与されました${d.reward ? `：${oneLine(d.reward, 40)}` : ''}` : `スタンプを押しました（${d.stamps}/${d.maxStamps}枚）` };
+      if (done(card)) throw new AppFail(409, 'このカードは、もうたまっています。');
+      const d = need(await e.api('PATCH', `/api/loyalty?cardId=${card.id}`, {}), 'スタンプを押せませんでした。時間をおいて、もう一度お試しください。');
+      return { message: d.completed ? `スタンプがたまりました${d.reward ? `。特典：${oneLine(d.reward, 40)}` : '。'}` : `スタンプを押しました（${d.stamps}/${d.maxStamps}枚）` };
     },
   },
 };

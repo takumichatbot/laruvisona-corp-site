@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { createServiceClient } from '@/lib/supabase/server';
 import { renderMarkdown, plainExcerpt } from '@/lib/markdown';
+import { srcsetOf } from '@/lib/photo-sizes';
 import { canonicalBase, siteLink, siteUrl, isHostForSite, decodeSlug } from '@/lib/public-site-url';
 import { loadPublishedPresentation } from '@/lib/published-presentation';
 
@@ -151,6 +152,8 @@ export default async function SitePostPage(
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={post.image_url}
+            srcSet={srcsetOf(post.image_url) || undefined}
+            sizes="(max-width: 800px) 100vw, 768px"
             alt=""
             className="mt-6 w-full rounded-2xl border border-slate-200"
             loading="lazy"

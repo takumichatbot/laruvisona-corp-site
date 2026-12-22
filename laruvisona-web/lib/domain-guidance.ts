@@ -27,7 +27,7 @@ export const DOMAIN_REGISTRARS = [
 export const HAS_SPONSORED_DOMAIN_LINK = DOMAIN_REGISTRARS.some(item => item.sponsored);
 
 export const DOMAIN_BILLING_NOTE =
-  'ドメインの取得・更新費はLARU HPの月額料金に含まれません。登録事業者へ別途支払います。';
+  'ドメインを買う費用と、毎年の更新の費用は、LARU HPの月額料金に含まれません。ドメインの会社へ、別にお支払いください。';
 
 export const DOMAIN_OWNERSHIP_NOTE =
-  'ドメインはお客様自身、またはお客様の事業者名義のアカウントで取得してください。更新通知を受け取れるメールアドレスを登録します。';
+  'ドメインは、ご自分かお店の名義で買ってください。更新のお知らせが届くメールアドレスを登録しておくと、切れる前に気づけます。';

@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import { createClient as createAdminClient, type SupabaseClient } from '@supabase/supabase-js';
-import sharp from 'sharp';
 import { claimBuilderUsage } from '@/lib/ai-access';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
 import { IMAGE_BUCKET, refuseWhileDeleting } from '@/lib/account-deletion';
 import { companyImageFolder, storageFrom, type BucketApi } from '@/lib/storage';
+import { storePhoto, type StoredPhoto } from '@/lib/photo-store';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { builderAccessRefusal, freeUploadRefusal } from '@/lib/hp-account/plan';
@@ -83,49 +83,36 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'ファイルの形式が正しくありません' }, { status: 400 });
   }
 
-  let buffer: Buffer;
-  let contentType: string;
-  let uploadExt: string;
-
-  if (ext === 'gif') {
-    // Keep GIFs as-is (animation)
-    buffer = input;
-    contentType = 'image/gif';
-    uploadExt = 'gif';
-  } else {
-    // Convert to WebP with quality 85, fit inside 2000×2000px (prevents memory explosion from tall images)
-    // rotate()：写真の向き（EXIF Orientation）を画素に反映してから縮める。WebP にすると向きの情報は残らないため、
-    // これが無いと、スマホで縦に撮った写真が横向きで保存されていた（2026-11-08）
-    buffer = await sharp(input)
-      .rotate()
-      .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 85 })
-      .toBuffer();
-    contentType = 'image/webp';
-    uploadExt = 'webp';
-  }
-
   // 置き場所：今の形は人ごと（user.id/）、LARU アカウントの形は会社ごと（company/<cid>/。会社の削除で片付ける単位）
   const folder = ctx.scope.mode === 'larubot' ? companyImageFolder(ctx.scope.cid ?? '') : user.id;
-  const path = `${folder}/${Date.now()}.${uploadExt}`;
-
-  const { error } = await bucket.upload(path, buffer, { contentType, upsert: false });
-
-  if (error) {
-    console.error('[images/upload] 写真を置けませんでした', error.message);
-    return NextResponse.json({ error: safeErrorMessage(error, '処理できませんでした') }, { status: 500 });
+  const stem = `${folder}/${Date.now()}`;
+  let stored: StoredPhoto | { error: string };
+  if (ext === 'gif') {
+    // GIF は、動きが止まらないように、そのまま置く
+    const path = `${stem}.gif`;
+    const r = await bucket.upload(path, input, { contentType: 'image/gif', upsert: false });
+    stored = r.error ? { error: r.error.message } : { url: bucket.getPublicUrl(path).data.publicUrl, paths: [path] };
+  } else {
+    // 長い辺 2000px までの WebP と、スマホ用の小さい版（lib/photo-store.ts）
+    try { stored = await storePhoto(bucket, stem, input); }
+    catch (e) {
+      console.error('[images/upload] 写真を読めませんでした', (e as Error)?.message);
+      return NextResponse.json({ error: 'この写真は読み込めませんでした。別の写真でお試しください' }, { status: 400 });
+    }
+  }
+  if ('error' in stored) {
+    console.error('[images/upload] 写真を置けませんでした', stored.error);
+    return NextResponse.json({ error: safeErrorMessage(stored, '処理できませんでした') }, { status: 500 });
   }
 
   // 置いている間に削除が始まっていた（または終わっていた）ら、置いた写真を消して断る。
   // 削除の片付け（写真の削除・最後の片付け）と入れ違いになって、写真だけが残るのを防ぐ（lib/account-deletion.ts）
   const late = admin ? await refuseWhileDeleting(admin, user.id, '写真を追加') : null;
   if (late) {
-    const undo = await bucket.remove([path]);
-    if (undo.error || !undo.data?.length) console.error('[account-delete] 削除中に置かれた写真を消せませんでした（運用で片付ける）', path);
+    const undo = await bucket.remove(stored.paths);
+    if (undo.error || !undo.data?.length) console.error('[account-delete] 削除中に置かれた写真を消せませんでした（運用で片付ける）', stored.paths[0]);
     return late;
   }
 
-  const { data: { publicUrl } } = bucket.getPublicUrl(path);
-
-  return NextResponse.json({ url: publicUrl });
+  return NextResponse.json({ url: stored.url });
 }

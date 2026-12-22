@@ -29,15 +29,24 @@ interface Site {
 }
 
 const TRIGGER_LABELS: Record<string, string> = {
-  exit: '離脱意図（マウスが画面外）',
-  scroll: 'スクロール到達',
-  timer: '表示後の秒数',
+  timer: '開いてから、少したったとき',
+  scroll: '読み進めたとき',
+  exit: 'ページを離れようとしたとき（パソコンだけ）',
 };
+const TRIGGER_HELP: Record<string, string> = {
+  timer: 'ページを開いて、決めた秒数がたつと出ます。',
+  scroll: 'ページの、決めた所まで読み進めると出ます。',
+  exit: 'マウスが画面の上の外へ動くと出ます。スマホでは出ません。',
+};
+const triggerText = (p: { trigger: string; triggerValue: number }) => p.trigger === 'timer' ? `開いてから ${p.triggerValue} 秒で出す` : p.trigger === 'scroll' ? `ページの ${p.triggerValue}% まで読んだら出す` : 'ページを離れようとしたら出す（パソコンだけ）';
+/** ボタンの行き先の選び方（#contact や tel: を、手で書かなくてよいように） */
+const linkKind = (url: string) => url === '#contact' || url === '#booking' ? url : /^tel:/i.test(url) ? 'tel' : 'url';
 
 const DEFAULT_POPUP: Omit<PopupConfig, 'id' | 'createdAt' | 'enabled'> = {
-  title: '今なら無料相談実施中！',
-  body: 'お気軽にご連絡ください。専門スタッフが丁寧にご対応します。',
-  buttonText: '無料で相談する',
+  // 文は入れておかない（見本の文のまま、していない催しを知らせてしまわないように）
+  title: '',
+  body: '',
+  buttonText: 'お問い合わせ',
   buttonUrl: '#contact',
   trigger: 'timer',
   triggerValue: 10,
@@ -200,7 +209,7 @@ export default function PopupsPage() {
           <div className="flex items-center justify-between mb-4 pb-4 border-b border-gray-100">
             <div>
               <h2 className="font-bold text-sm text-gray-900">新しいポップアップを作成</h2>
-              <p className="text-xs text-gray-500 mt-0.5">Exit Intent / スクロール / タイマーで表示</p>
+              <p className="text-xs text-gray-500 mt-0.5">サイトを見ている人に、キャンペーンや相談会のお知らせを出せます。</p>
             </div>
             {popups.length > 0 && (
               <button
@@ -233,8 +242,8 @@ export default function PopupsPage() {
                   className="w-full max-w-sm rounded-2xl p-6 shadow-2xl"
                   style={{ backgroundColor: form.bgColor, color: form.textColor }}
                 >
-                  <div className="font-bold text-lg mb-2">{form.title || 'タイトル'}</div>
-                  <div className="text-sm opacity-80 mb-4">{form.body || '本文テキスト'}</div>
+                  <div className="font-bold text-lg mb-2">{form.title || '見出し'}</div>
+                  <div className="text-sm opacity-90 mb-4">{form.body || '文章'}</div>
                   <button
                     className="w-full py-2.5 rounded-xl font-bold text-sm"
                     style={{ backgroundColor: form.textColor, color: form.bgColor }}
@@ -249,10 +258,10 @@ export default function PopupsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex items-center gap-1.5 mb-1.5">
-                    <label className="text-xs font-semibold text-gray-600">トリガー</label>
+                    <label className="text-xs font-semibold text-gray-600">いつ出すか</label>
                     <span
                       className="w-4 h-4 rounded-full bg-gray-200 text-gray-500 text-[9px] font-bold flex items-center justify-center cursor-help flex-shrink-0"
-                      title={form.trigger === 'exit' ? '離脱検知: マウスがウィンドウ上部に移動したとき表示します' : form.trigger === 'scroll' ? 'スクロール到達: 設定した割合ページをスクロールしたとき表示します' : 'タイマー: ページを開いてから指定秒数後に表示します'}
+                      title={TRIGGER_HELP[form.trigger]}
                     >?</span>
                   </div>
                   <select
@@ -267,8 +276,7 @@ export default function PopupsPage() {
                 </div>
                 <div>
                   <label htmlFor="popup-triggerValue" className="text-xs font-semibold text-gray-600 mb-1.5 block">
-                    {form.trigger === 'timer' ? '表示まで' : form.trigger === 'scroll' ? 'スクロール率' : '設定なし'}
-                    {form.trigger === 'exit' && <span className="ml-1 text-[10px] text-sky-600 font-normal">※ PC専用。モバイルは非対応</span>}
+                    {form.trigger === 'timer' ? '開いてから何秒後に出すか' : form.trigger === 'scroll' ? 'どこまで読んだら出すか' : '決めることはありません'}
                   </label>
                   <div className="relative">
                     <input
@@ -279,9 +287,9 @@ export default function PopupsPage() {
                         const v = parseInt(e.target.value) || 0;
                         setForm(f => ({ ...f, triggerValue: v }));
                         if (form.trigger === 'scroll') {
-                          setTriggerInlineError(v < 1 || v > 100 ? 'スクロール率は1〜100%で入力してください' : '');
+                          setTriggerInlineError(v < 1 || v > 100 ? '1〜100 の整数で入れてください' : '');
                         } else if (form.trigger === 'timer') {
-                          setTriggerInlineError(v < 1 || v > 120 ? 'タイマーは1〜120秒で入力してください' : '');
+                          setTriggerInlineError(v < 1 || v > 120 ? '1〜120 の整数で入れてください' : '');
                         } else {
                           setTriggerInlineError('');
                         }
@@ -304,26 +312,38 @@ export default function PopupsPage() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">タイトル</label>
-                <input type="text" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} className={inputCls} placeholder="今なら無料相談実施中！" />
+                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">見出し</label>
+                <input type="text" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} className={inputCls} placeholder="例：年末のご相談会" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">本文</label>
-                <textarea value={form.body} onChange={e => setForm(f => ({ ...f, body: e.target.value }))} className={inputCls + ' h-20 resize-none'} placeholder="最大500文字。改行やHTMLタグは使用できません。" />
+                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">文章</label>
+                <textarea value={form.body} onChange={e => setForm(f => ({ ...f, body: e.target.value }))} className={inputCls + ' h-20 resize-none'} placeholder="例：12月28日まで、住まいのご相談会をしています。お気軽にどうぞ。（500字まで）" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">ボタンテキスト</label>
+                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">ボタンの文字</label>
                   <input type="text" value={form.buttonText} onChange={e => setForm(f => ({ ...f, buttonText: e.target.value }))} className={inputCls} />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">リンク先</label>
-                  <input type="text" value={form.buttonUrl} onChange={e => setForm(f => ({ ...f, buttonUrl: e.target.value }))} className={inputCls} placeholder="#contact" />
+                  <label htmlFor="popup-link" className="text-xs font-semibold text-gray-600 mb-1.5 block">ボタンを押したら</label>
+                  <select id="popup-link" value={linkKind(form.buttonUrl)} className={inputCls}
+                    onChange={e => { const k = e.target.value; setForm(f => ({ ...f, buttonUrl: k === 'tel' ? 'tel:' : k === 'url' ? '' : k })); }}>
+                    <option value="#contact">お問い合わせの欄へ動く</option>
+                    <option value="#booking">予約の欄へ動く</option>
+                    <option value="tel">電話をかける</option>
+                    <option value="url">ほかのページを開く（URL）</option>
+                  </select>
+                  {linkKind(form.buttonUrl) === 'tel' && (
+                    <input type="tel" aria-label="かける電話番号" value={form.buttonUrl.replace(/^tel:/i, '')} onChange={e => setForm(f => ({ ...f, buttonUrl: `tel:${e.target.value.replace(/[^\d+-]/g, '')}` }))} className={inputCls + ' mt-2'} placeholder="03-1234-5678" />
+                  )}
+                  {linkKind(form.buttonUrl) === 'url' && (
+                    <input type="text" aria-label="開くページの URL" value={form.buttonUrl} onChange={e => setForm(f => ({ ...f, buttonUrl: e.target.value }))} className={inputCls + ' mt-2'} placeholder="https://" />
+                  )}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">最大表示回数（0=無制限）</label>
+                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">同じ人に出す回数（0 は、何度でも）</label>
                   <input
                     type="number"
                     value={form.maxShows ?? 0}
@@ -333,7 +353,7 @@ export default function PopupsPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">非表示期間（日）</label>
+                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">一度出したあと、出さない日数</label>
                   <input
                     type="number"
                     value={form.hideForDays ?? 7}
@@ -346,14 +366,14 @@ export default function PopupsPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="popup-bgColor" className="text-xs font-semibold text-gray-600 mb-1.5 block">背景色</label>
+                  <label htmlFor="popup-bgColor" className="text-xs font-semibold text-gray-600 mb-1.5 block">地の色</label>
                   <div className="flex gap-2 items-center">
                     <input id="popup-bgColor" type="color" value={form.bgColor} onChange={e => setForm(f => ({ ...f, bgColor: e.target.value }))} className="h-10 w-16 rounded-lg border border-gray-200 cursor-pointer" aria-label="背景色を選択" />
                     <span className="text-xs text-gray-500 font-mono">{form.bgColor}</span>
                   </div>
                 </div>
                 <div>
-                  <label htmlFor="popup-textColor" className="text-xs font-semibold text-gray-600 mb-1.5 block">テキスト色</label>
+                  <label htmlFor="popup-textColor" className="text-xs font-semibold text-gray-600 mb-1.5 block">文字の色</label>
                   <div className="flex gap-2 items-center">
                     <input id="popup-textColor" type="color" value={form.textColor} onChange={e => setForm(f => ({ ...f, textColor: e.target.value }))} className="h-10 w-16 rounded-lg border border-gray-200 cursor-pointer" aria-label="テキスト色を選択" />
                     <span className="text-xs text-gray-500 font-mono">{form.textColor}</span>
@@ -368,7 +388,7 @@ export default function PopupsPage() {
                 disabled={saving || !form.title}
                 className="w-full bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
               >
-                {saving ? '保存中...' : 'ポップアップを追加'}
+                {saving ? '保存しています...' : 'ポップアップを作る'}
               </button>
             </div>
           )}
@@ -376,7 +396,7 @@ export default function PopupsPage() {
 
         {/* List */}
         <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6">
-          <h2 className="font-bold text-sm text-gray-900 mb-4">設定済みポップアップ ({popups.length}件)</h2>
+          <h2 className="font-bold text-sm text-gray-900 mb-4">ポップアップ（{popups.length}）</h2>
 
           {/* Trigger breakdown */}
           {popups.length >= 2 && (() => {
@@ -395,7 +415,7 @@ export default function PopupsPage() {
                     <div className="w-full bg-gray-200 rounded-full h-1 mt-1 overflow-hidden">
                       <div className="bg-sky-500 h-1 rounded-full" style={{ width: `${(b.count / total) * 100}%` }} />
                     </div>
-                    <p className="text-[9px] text-gray-400 mt-0.5">有効 {b.enabled}/{b.count}</p>
+                    <p className="text-[10px] text-gray-500 mt-0.5">出しているもの {b.enabled}/{b.count}</p>
                   </div>
                 ))}
               </div>
@@ -415,12 +435,12 @@ export default function PopupsPage() {
                     <div className="flex items-center gap-2 mb-1">
                       <span className="font-semibold text-sm text-gray-900 truncate">{popup.title}</span>
                       <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold flex-shrink-0 ${popup.enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
-                        {popup.enabled ? '有効' : '無効'}
+                        {popup.enabled ? '出しています' : '止めています'}
                       </span>
                     </div>
                     <div className="text-xs text-gray-500 mb-1.5 truncate">{popup.body}</div>
                     <div className="flex items-center gap-3 text-[10px] text-gray-400">
-                      <span>{TRIGGER_LABELS[popup.trigger]}{popup.trigger !== 'exit' ? ` (${popup.triggerValue}${popup.trigger === 'timer' ? '秒' : '%'})` : ''}</span>
+                      <span>{triggerText(popup)}</span>
                       <span>→ {popup.buttonText}</span>
                     </div>
                   </div>
@@ -429,7 +449,7 @@ export default function PopupsPage() {
                       onClick={() => handleToggle(popup.id)}
                       className={`text-[10px] px-2 py-1 rounded-lg border font-bold transition-all ${popup.enabled ? 'border-gray-200 text-gray-500 hover:border-amber-200 hover:text-amber-700' : 'border-green-200 text-green-700 hover:bg-green-50'}`}
                     >
-                      {popup.enabled ? '無効化' : '有効化'}
+                      {popup.enabled ? '止める' : '出す'}
                     </button>
                     <button
                       onClick={() => handleDelete(popup.id)}
@@ -448,9 +468,9 @@ export default function PopupsPage() {
         {/* Published behavior */}
         {selectedSite?.slug && (
           <section className="bg-indigo-50 border border-indigo-200 rounded-2xl p-5">
-            <h3 className="font-bold text-sm text-indigo-900 mb-2">公開サイトへの反映</h3>
+            <h3 className="font-bold text-sm text-indigo-900 mb-2">いつ出るか</h3>
             <p className="text-xs text-indigo-700 leading-relaxed">
-              有効にしたポップアップは、次にサイトを公開した時点から自動で表示されます。埋め込みコードの操作は必要ありません。
+              作ったとき・「出す」にしたときに、公開中のサイトにすぐ出ます。公開し直す必要はありません。同じ人には、1 回の訪問で 1 つだけ出ます。
             </p>
           </section>
         )}

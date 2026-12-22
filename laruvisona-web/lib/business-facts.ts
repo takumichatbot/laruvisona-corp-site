@@ -1,4 +1,5 @@
 import { isPlaceholderText } from '@/lib/placeholder-text';
+import { hoursLine } from '@/lib/opening-hours';
 import type { Block } from '@/types/laruHP';
 
 /**
@@ -64,7 +65,7 @@ export function publicContactFacts(bi: unknown): { label: string; value: string 
   if (!bi || typeof bi !== 'object') return [];
   const b = bi as Record<string, unknown>;
   const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  const hours = Array.isArray(b.openingHours) ? (b.openingHours as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()).join('、') : '';
+  const hours = Array.isArray(b.openingHours) ? (b.openingHours as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()).map(hoursLine).join('、') : '';
   return [
     { label: '電話', value: s(b.phone) },
     { label: '住所', value: [s(b.postalCode) && `〒${s(b.postalCode)}`, s(b.address)].filter(Boolean).join(' ') },
