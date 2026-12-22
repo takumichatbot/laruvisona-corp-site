@@ -84,7 +84,9 @@ export async function createHarness(argv, name) {
     // Playwright は、この置き場所の外（NODE_PATH・全体に入れた物）にもあるので require で探す
     const { chromium } = createRequire(import.meta.url)('playwright');
     const browser = await chromium.launch();
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    // --width 320 --text 1.35：小さい iPhone（拡大表示の SE）・大きい文字のつもりで見る
+    const context = await browser.newContext({ viewport: { width: Number(argv.width ?? 390), height: 844 }, deviceScaleFactor: 1 });
+    if (argv.text) await context.addInitScript((k) => { document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.setProperty('--text-k', String(k)); if (k >= 1.1) document.documentElement.dataset.text = 'large'; }); }, Number(argv.text));
     if (argv.larubot) {
       const appOrigin = new URL(argv.url).origin;
       const cors = { 'access-control-allow-origin': appOrigin, 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS', vary: 'Origin' };

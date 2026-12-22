@@ -808,7 +808,7 @@ function fitStats(box: HTMLElement, tries = 3): void {
       const uw = unit ? unit.getBoundingClientRect().width + 3 : 0;
       if (w > 0) size = Math.min(size, Math.floor((26 * (room - uw - 1)) / w / k));
     }
-    size = Math.max(13, size);
+    size = Math.max(13 / k, size);   // 掛けたあとで 13px を下回らない所まで
     if (size < 26) box.style.setProperty('--stat-size', `${size}px`);
     else box.style.removeProperty('--stat-size');
   });

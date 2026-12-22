@@ -54,7 +54,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
-  -webkit-tap-highlight-color: transparent; font-feature-settings: "palt" 1; }
+  -webkit-tap-highlight-color: transparent; font-feature-settings: "palt" 1;
+  overflow-wrap: break-word; }   /* 長い英数字（URL・ドメイン）で、画面が横に伸びないように */
 /* 文字の大きさは、iPhone の設定に合わせて src/text-size.ts が替える（--text-k）。ここに px で書いた文字の大きさには、組み立てのときに --text-k が掛かる（vite.config.ts） */
 html { -webkit-text-size-adjust: 100%; }
 #app { position: relative; min-height: 100vh; isolation: isolate; }
@@ -308,11 +309,14 @@ label.check input[type="checkbox"] { width: 22px; height: 22px; flex: none; marg
 /* 名前の列は、長くても幅の 45% まで（値の列がつぶれて、金額や日付が途中で折れないように） */
 .kv { display: grid; grid-template-columns: fit-content(45%) 1fr; gap: 6px 14px; margin: 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-sm); }
 .kv dt { color: var(--muted); font-size: 14px; } .kv dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+/* 長い札（「確認待ち（DNS の反映を待っています）」など）は折り返す。折り返さないと、左の名前がつぶれ、大きな文字では画面からはみ出す */
+.kv .pill-soft { display: inline-block; white-space: normal; border-radius: 12px; overflow-wrap: anywhere; }
 ul[data-testid="delete-scope"], ul[data-testid="delete-retained"] { margin: 0; padding-left: 20px; color: var(--text-2); }
 
 /* プレビュー（公開と同じ書き出しを、スクリプトなしの iframe で重ねて見せる） */
 .preview { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--bg);
   padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+.preview-bar button { flex: none; white-space: nowrap; }
 .preview-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .preview-limit { margin: 0; padding: 6px 14px; font-size: 12px; color: var(--muted); }
 .preview-pages { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 4px 14px 10px; scrollbar-width: none; }
@@ -638,7 +642,7 @@ div.item.row-open { cursor: default; }
 .todo-mark { flex: none; width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; border: 2px solid var(--line-2); font-size: 13px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
 .todo-step.done .todo-mark { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
 .todo-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
-.todo-main { flex: 1 1 13em; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.todo-main { flex: 1 1 13em; min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
 .todo-title { font-size: 15px; font-weight: 600; line-height: 1.45; }
 .todo-step.done .todo-title { color: var(--muted); }
 .todo-text { font-size: 12.5px; line-height: 1.55; color: var(--muted); }
@@ -797,6 +801,8 @@ button.link.kv-link { min-height: 0; padding: 0; text-align: left; overflow-wrap
 .repeat.compact { display: flex; flex-direction: column; gap: 8px; }
 .repeat-item.compact { display: flex; align-items: flex-end; gap: 10px; padding: 10px 12px; }
 .repeat-item.compact > .fields { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+/* 大きな文字で、横に並ぶと時刻が切れるときは、縦に並べる */
+:root[data-text="large"] .repeat-item.compact > .fields { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(5em, 1fr)); }
 .repeat-item.compact .field { gap: 4px; }
 .repeat-item.compact .field-label { font-size: 12px; }
 .repeat-item.compact .field-label .required { display: none; }
