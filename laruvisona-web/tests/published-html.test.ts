@@ -814,7 +814,13 @@ test('settings.design を持たない古いサイトは、スタッフ写真96px
 
 test('生成HTMLの版数が27になっている', () => {
   assert.equal(EXPORT_VERSION, 27);
-  assert.match(basic, /<!--lhpv:26-->$/);
+  assert.match(basic, /<!--lhpv:27-->$/);
+});
+
+test('最初の画面のボタン：文字が空なら、空のボタンを出さない', () => {
+  const page = (ctaText: string) => exportToHTML([{ id: 'home', name: 'ホーム', path: '/', seo, blocks: [{ id: 'h', type: 'hero', data: { heading: '見出し', subheading: 'サブ', ctaText, ctaLink: '#contact' } }] }] as never, seo, settings, 'テスト店');
+  assert.match(page('相談する'), /class="lhp-btn-primary">相談する<\/a>/);
+  assert.doesNotMatch(page(' '), /class="lhp-btn-primary"/);
 });
 
 

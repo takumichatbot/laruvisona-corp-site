@@ -74,7 +74,7 @@ test('作ってもらう：1 つも書いていないときは欄の下に出す
   const items = groups[1].fields[0] as Extract<Field, { type: 'repeat' }>;
   assert.deepEqual(items.value, [{ id: 'r0', name: '肩・首の施術', description: '肩と首まわりをみます。', price: '4,500円' }]);
   assert.equal(new URL(`https://x${f.submit!.path}`).searchParams.get('v'), 'v-1', '読んだときの版を付ける');
-  assert.match(JSON.stringify(r.screen!.blocks), /ご相談からの流れ.*次のことを書き足すと、文章にできます：申し込みから当日までの流れ/s);
+  assert.match(JSON.stringify(r.screen!.blocks), /ご相談からの流れ[\s\S]*次のことを書き足すと、文章にできます：申し込みから当日までの流れ/);
   assert.match(JSON.stringify(r.screen!.blocks[0]), /外しました（2 か所）/);
   assert.equal(field(form(r.screen!, 'answers'), 'services').value, '肩・首の施術 40 分 4,500 円', '書き足して作り直せるように、答えを残す');
 });
