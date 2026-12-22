@@ -692,7 +692,7 @@ export default function DashboardPage() {
   const [abWinnerLoading, setAbWinnerLoading] = useState<string | null>(null);
   const [qrSite, setQrSite] = useState<{ url: string; name: string } | null>(null);
   // PageSpeed
-  const [pagespeedData, setPagespeedData] = useState<Record<string, { performance: number; seo: number } | null>>({});
+  const [pagespeedData, setPagespeedData] = useState<Record<string, { performance: number | null; seo: number | null } | null>>({});
   const [pagespeedLoading, setPagespeedLoading] = useState<string | null>(null);
   // Snapshots
   const [snapshotPanels, setSnapshotPanels] = useState<Record<string, boolean>>({});
@@ -2021,10 +2021,10 @@ export default function DashboardPage() {
                             <svg className="animate-spin text-gray-400" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
                           ) : pagespeedData[site.id] ? (
                             <div className="flex items-center gap-2">
-                              <span className={`text-[10px] font-bold ${pagespeedData[site.id]!.performance >= 90 ? 'text-green-600' : pagespeedData[site.id]!.performance >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
-                                {pagespeedData[site.id]!.performance}
+                              <span className={`text-[10px] font-bold ${(pagespeedData[site.id]!.performance ?? 0) >= 90 ? 'text-green-600' : (pagespeedData[site.id]!.performance ?? 0) >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
+                                {pagespeedData[site.id]!.performance ?? '—'}
                               </span>
-                              <span className="text-[10px] text-sky-600 font-bold">SEO {pagespeedData[site.id]!.seo}</span>
+                              <span className="text-[10px] text-sky-600 font-bold">SEO {pagespeedData[site.id]!.seo ?? '—'}</span>
                             </div>
                           ) : (
                             <span className="text-[10px] text-gray-400">計測する</span>
@@ -2035,7 +2035,7 @@ export default function DashboardPage() {
                             {[
                               { label: 'パフォーマンス', val: pagespeedData[site.id]!.performance },
                               { label: 'SEO', val: pagespeedData[site.id]!.seo },
-                            ].map(({ label, val }) => (
+                            ].filter((x): x is { label: string; val: number } => x.val !== null).map(({ label, val }) => (
                               <div key={label} className="flex-1 text-center">
                                 <div className={`text-lg font-black ${val >= 90 ? 'text-green-600' : val >= 50 ? 'text-amber-500' : 'text-red-500'}`}>{val}</div>
                                 <div className="text-[9px] text-gray-400">{label}</div>

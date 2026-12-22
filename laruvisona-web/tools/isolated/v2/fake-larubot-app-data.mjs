@@ -176,7 +176,7 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
   const receptionFull = (r, canHandle, sample, cid) => ({ ...receptionRow(r), cid, sample, caller_number: sample ? mask(r.number) : r.number, callback_number: sample ? null : r.number,
     summary: r.summary ?? null, fields: r.fields.map(([label, value]) => ({ label, value })),
     transcript: r.transcript ? r.transcript.map(([who, text]) => ({ who, text })) : null,
-    can_handle: canHandle && statusOf(r) !== 'none' });
+    can_handle: canHandle && statusOf(r) !== 'none', can_reopen: canHandle && statusOf(r) === 'none' });   // can_reopen：39 回目の 2 章
   const lastVisitor = (c) => [...c.messages].reverse().find((m) => m[0] === 'visitor')?.[1] ?? null;
   const firstVisitor = (c) => c.messages.find((m) => m[0] === 'visitor')?.[1] ?? null;
   const conversationRow = (c, sample) => ({ id: c.id, at: ago(c.min), started_at: ago(c.startMin), channel: c.channel, visitor_name: c.name, preview: (sample ? firstVisitor(c) : lastVisitor(c))?.slice(0, 80) ?? null, open: c.open, unread: c.unread, blocked: c.blocked === true });
@@ -280,7 +280,8 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
         if (action === 'handled' && method === 'POST') {
           if (!write) return fail(403, 'forbidden', 'この受付を対応済みにする権限がありません。');
           if (typeof body.handled !== 'boolean') return fail(400, 'invalid_request', 'handled は true か false で送ってください。');
-          if (r.none) return fail(409, 'conflict', 'この受付は、対応の記録が要らない受付です。');
+          if (r.none && body.handled) return fail(409, 'conflict', 'この受付は、対応の記録が要らない受付です。');
+          r.none = false;   // 「対応が要る」：一度戻すと、もう自動では「対応不要」にならない（39 回目の 2 章）
           if (r.takenBy && body.handled) return fail(409, 'conflict', `${r.takenBy}さんが対応中です。`);
           r.handled = body.handled; r.by = body.handled ? (sample ? '見本の担当者' : '見本 太郎') : null; r.handledAt = body.handled ? new Date(now()).toISOString() : null;
           return [200, receptionFull(r, write, sample, cid)];

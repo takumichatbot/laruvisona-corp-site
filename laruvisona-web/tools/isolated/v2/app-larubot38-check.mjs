@@ -114,6 +114,13 @@ await step('AI が答え終えた電話', async () => {
   const row = p.locator('[data-testid="reception-row"][data-id="sample-2"]'); ok('一覧の札は「対応不要」', (await row.innerText()).includes('対応不要') || (await row.locator('.pill-quiet').count()) === 0, await row.innerText()); await row.click(); await p.waitForSelector('[data-testid="reception"]'); await settle(); await look('none');
   ok('受付票の札も「対応不要」', (await text('reception')).includes('対応不要'), await text('reception')); await p.click('[data-testid="nav-back"]'); await settle();
   await p.click('nav.tabbar button[data-tab="home"]'); await settle(); ok('ホームの「対応が必要」に並ばない', !(await text('home-todo')).includes('営業時間の確認'));
+  await p.click('nav.tabbar button[data-tab="call"]'); await settle(); await p.locator('[data-testid="reception-row"][data-id="sample-2"]').click(); await p.waitForSelector('[data-testid="reception"]'); await settle();
+  // 39 回目の 2 章：can_reopen のとき、未対応に戻せる
+  const again = p.locator('[data-testid="reception-handle"]'); ok('対応不要の電話に「対応が要る（未対応にする）」', (await again.count()) === 1 && (await again.innerText()) === '対応が要る（未対応にする）', await again.innerText().catch(() => '（無い）'));
+  await again.click(); await p.waitForSelector('[data-testid="reception-note"]:not([hidden])'); await settle(); await look('reopened');
+  ok('押すと未対応になり、ふつうの「対応済みにする」に替わる', (await text('reception')).includes('未対応') && (await again.innerText()) === '対応済みにする', `${await text('reception')}／${await again.innerText()}`);
+  await p.click('[data-testid="nav-back"]'); await settle();
+  ok('戻った一覧でも、未対応', !(await p.locator('[data-testid="reception-row"][data-id="sample-2"]').innerText()).includes('対応不要'), await p.locator('[data-testid="reception-row"][data-id="sample-2"]').innerText());
 });
 
 await step('更新の答えが届かない', async () => {

@@ -7,6 +7,7 @@
   契約・LARU アカウント・アカウントの削除は、アプリのアカウントの画面にある（ここには置かない）。
   Google Search Console の連携は、hp.gsc（lib/app-screens/hp/gsc.ts。Google のログインはアプリの中のブラウザで、アプリの札を付けて）。
 */
+import type { SpeedScore } from '../../pagespeed';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { csvOf, exportSender, type ExportFile } from '../export-mail';
 import { hasBlockType } from '@/lib/site-blocks';
@@ -149,7 +150,7 @@ async function gmbScreen(e: Env, o: { replies?: string[]; replyFor?: number; mes
 }
 
 /* ── サイト診断 ── */
-type Speed = { performance: number; accessibility: number; seo: number; bestPractices: number };
+const mark = (v: number | null | undefined) => (typeof v === 'number' ? `${v}` : '—');
 type Audit = { score?: number; summary?: string; items?: Array<{ category?: string; issue?: string; suggestion?: string; impact?: string; score?: number }> };
 const IMPACT: Record<string, string> = { high: '効果：大', medium: '効果：中', low: '効果：小' };
 function auditBlocks(a: Audit): Block[] {
@@ -168,7 +169,7 @@ function auditBlocks(a: Audit): Block[] {
   }
   return out;
 }
-async function auditScreen(e: Env, o: { speed?: { mobile: Speed | null; desktop: Speed | null; url?: string }; speedNote?: string; audit?: Audit; auditNote?: string } = {}): Promise<Screen> {
+async function auditScreen(e: Env, o: { speed?: { mobile: SpeedScore | null; desktop: SpeedScore | null; url?: string }; speedNote?: string; audit?: Audit; auditNote?: string } = {}): Promise<Screen> {
   const site = await siteSummary(e);
   const write = canWrite(e.ctx);
   const blocks: Block[] = [];
@@ -180,8 +181,8 @@ async function auditScreen(e: Env, o: { speed?: { mobile: Speed | null; desktop:
   if (!site.published) blocks.push({ type: 'note', tone: 'info', text: '表示の速さは、公開中のサイトで測れます。', action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
   if (o.speedNote) blocks.push({ type: 'note', tone: 'warn', text: o.speedNote });
   if (o.speed) {
-    const row = (label: string, s: Speed | null): Block => (s
-      ? { type: 'stats', title: label, items: [{ label: '速さ', value: `${s.performance}` }, { label: 'SEO', value: `${s.seo}` }, { label: '使いやすさ', value: `${s.accessibility}` }, { label: '作りの良さ', value: `${s.bestPractices}` }] }
+    const row = (label: string, s: SpeedScore | null): Block => (s
+      ? { type: 'stats', title: label, items: [{ label: '速さ', value: mark(s.performance) }, { label: 'SEO', value: mark(s.seo) }, { label: '使いやすさ', value: mark(s.accessibility) }, { label: '作りの良さ', value: mark(s.bestPractices) }] }
       : { type: 'note', tone: 'warn', title: label, text: '測れませんでした。' });
     blocks.push(row('スマホ（100 点満点）', o.speed.mobile), row('PC（100 点満点）', o.speed.desktop));
     const m = o.speed.mobile?.performance;
@@ -325,7 +326,7 @@ const ops: Module['ops'] = {
     async run(e) {
       const site = await siteSummary(e);
       const r = await e.api('GET', `/api/sites/${site.id}/pagespeed`);
-      if (!r.ok) return { screen: await auditScreen(e, { speedNote: r.status === 400 ? '表示の速さは、公開中のサイトで測れます。' : '表示の速さを測れませんでした。時間をおいて、もう一度お試しください。' }) };
+      if (!r.ok) return { screen: await auditScreen(e, { speedNote: r.status === 400 ? '表示の速さは、公開中のサイトで測れます。' : r.data?.busy === true ? 'Google の計測が混み合っています。少し時間をおいて、もう一度お試しください。' : '表示の速さを測れませんでした。時間をおいて、もう一度お試しください。' }) };
       return { message: '測りました。', screen: await auditScreen(e, { speed: { mobile: r.data?.mobile ?? null, desktop: r.data?.desktop ?? null } }) };
     },
   },
