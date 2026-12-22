@@ -84,7 +84,7 @@ if (TABS.includes('account')) await step('アカウントの画面', async () =>
   // 通知の欄（--push：この端末で受け取るにしてあるつもりで、種類ごとの切り替えまで見る）
   if (argv.push) {
     const who = (await cmd('prefs.keys')).map((k) => /^laruhp\.app\.ai[^:]*:(.+)$/.exec(k)?.[1]).find(Boolean);
-    if (who) { await cmd('prefs.pushOptIn', { value: who }); await toTab('home'); await click('[data-testid="account-top"]'); s = await settle(); }
+    if (who) { await cmd('prefs.pushOptIn', { value: who }); await back(); await click('[data-testid="account-top"]'); s = await settle(); }
     for (const id of ['push-enable', 'push-kind-hp_order']) if (await cmd('count', { sel: `[data-testid="${id}"]` })) { await cmd('scrollTo', { sel: `[data-testid="${id}"]` }); await shoot(`account-${id}`); } else bad.push(`通知の欄に ${id} が無い`);
     await cmd('click', { sel: '[data-testid="push-kind-hp_order"]' }); await sleep(600);
     if (await cmd('attr', { sel: '[data-testid="push-kind-hp_order"]', name: 'aria-checked' }) !== 'false') bad.push('通知の種類を切り替えられない');
