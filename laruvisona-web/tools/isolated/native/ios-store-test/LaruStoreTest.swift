@@ -1,3 +1,4 @@
+import Security
 import StoreKit
 import StoreKitTest
 import UIKit
@@ -10,19 +11,20 @@ import XCTest
     追加の件数・承認待ち・買えなかったとき・返金を、本物の StoreKit 2 の部品（plugins/laru-store）を通して確かめる
   ・ストアは Xcode の手元の試験（SKTestSession と Laru.storekit）。本物の App Store・お金は、いっさい動かない
   ・ログインは偽物の larubot（127.0.0.1:9810）、HP のサーバーは控えた答えと替え玉（hp-replay.mjs の --store）
+  ・はじめに「この iPhone に保存する」（plugins/laru-keep：Keychain）も通す（testKeep）。シミュレーターでは、Face ID・パスコードの確かめは出ないことがある（本物の確かめは、実機で見る）
   ・この部品は、検証用の作業コピーにだけ足す（add-target.mjs）。ストアに出すアプリには入らない
 */
 final class LaruStoreTest: XCTestCase {
     private struct Fail: Error, CustomStringConvertible { let description: String; init(_ s: String) { description = s } }
-    private var lines: [String] = []
+    private static var lines: [String] = []
+    private static var shots = 0
     private var ng = 0
-    private var shots = 0
     private let out = ProcessInfo.processInfo.environment["LARU_OUT"].map { URL(fileURLWithPath: $0) }
 
     private func log(_ s: String) {
         print("LARUTEST \(s)")
-        lines.append(s)
-        if let out { try? (lines.joined(separator: "\n") + "\n").write(to: out.appendingPathComponent("store-test.log"), atomically: true, encoding: .utf8) }
+        Self.lines.append(s)
+        if let out { try? (Self.lines.joined(separator: "\n") + "\n").write(to: out.appendingPathComponent("store-test.log"), atomically: true, encoding: .utf8) }
     }
     private func check(_ name: String, _ ok: Bool, _ extra: String = "") {
         log("\(ok ? "OK  " : "NG  ") \(name)\(ok ? "" : "　\(extra)")")
@@ -53,9 +55,9 @@ final class LaruStoreTest: XCTestCase {
     }
     @MainActor private func shot(_ name: String) async {
         guard let out, let v = try? await web() else { return }
-        shots += 1
+        Self.shots += 1
         if let image = try? await v.takeSnapshot(configuration: nil), let png = image.pngData() {
-            try? png.write(to: out.appendingPathComponent(String(format: "store-%02d-%@.png", shots, name)))
+            try? png.write(to: out.appendingPathComponent(String(format: "store-%02d-%@.png", Self.shots, name)))
         }
     }
     @MainActor private func until(_ what: String, _ condition: String, _ seconds: Double = 20) async throws {
@@ -77,6 +79,58 @@ final class LaruStoreTest: XCTestCase {
     }
     @MainActor private func step(_ name: String, _ body: @MainActor () async throws -> Void) async {
         do { try await body() } catch { check(name, false, String(describing: error)) }
+    }
+
+    @MainActor private func signIn() async throws {
+        try await until("ログインの画面", "document.querySelector('#email')", 60)
+        _ = try await js("""
+        const fill = (s, v) => { const e = document.querySelector(s); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); };
+        fill('#email', 'owner@example.com'); fill('#password', 'Passw0rd-101'); document.querySelector('form.login-form button[type="submit"]').click(); return true
+        """)
+        try await passConsent()
+    }
+    /// 初めてのログインで出る「AI に送る内容」に答えて、ホームへ（2 回目からは出ない）
+    @MainActor private func passConsent() async throws {
+        try await until("ホームか、AI の同意", "\(there("ai-yes")) || \(there("home-summary"))", 60)
+        if ((try? await js("return !!(\(there("ai-yes")))")) as? Bool) == true { try await tap("ai-yes") }
+        try await until("ホーム", there("home-summary"), 60)
+    }
+    @MainActor private func native(_ method: String, _ options: String = "{}") async -> String {
+        ((try? await js("try { return JSON.stringify(await window.Capacitor.nativePromise('LaruKeep', '\(method)', \(options)) ?? null) } catch (e) { return 'ERR ' + (e?.code ?? '') + ' ' + (e?.message ?? '') + ' ' + JSON.stringify(e?.data ?? null) }")) as? String) ?? "(答えなし)"
+    }
+
+    /* ── 「この iPhone に保存する」（plugins/laru-keep）。2026-12-22 ── */
+    @MainActor func testKeep() async throws {
+        await step("プラグイン：置く・読む・消す") {
+            try await until("ログインの画面", "document.querySelector('#email')", 60)
+            let info = await native("info"); log("     端末の答え：\(info)")
+            check("使える端末と答える", info.contains("\"available\":true"), info)
+            let bad = await native("save", "{ account: '', secret: 'x' }"); check("空のものは置かない", bad.hasPrefix("ERR INVALID"), bad)
+            let none = await native("read", "{ reason: '試し' }"); check("何も無いとき", none.hasPrefix("ERR NOT_FOUND"), none)
+            let saved = await native("save", "{ account: 'a@example.com', secret: '日本語-Pass✓-1' }"); check("置ける", !saved.hasPrefix("ERR"), saved)
+            let again = await native("save", "{ account: 'b@example.com', secret: '2 つ目' }"); check("置き直せる（1 組だけ）", !again.hasPrefix("ERR"), again)
+            // 中身は読まずに、置き方だけを見る（この端末だけ・同期しない・本人の確かめつき）
+            var found: CFTypeRef?
+            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "jp.laruvisona.laru.saved-login", kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+            let st = SecItemCopyMatching(q as CFDictionary, &found); let rows = (found as? [[String: Any]]) ?? []
+            check("Keychain に 1 つだけ・本人の確かめつき・同期しない", st == errSecSuccess && rows.count == 1 && rows.first?[kSecAttrAccessControl as String] != nil && (rows.first?[kSecAttrSynchronizable as String] as? Bool ?? false) == false, "\(st) \(rows.count) \(rows.first?.keys.sorted().joined(separator: ",") ?? "")")
+            let got = await native("read", "{ reason: '試し' }"); check("読める（あとから置いた方）", got.contains("b@example.com") && got.contains("2 つ目"), got)
+            let gone = await native("remove"); check("消せる", !gone.hasPrefix("ERR"), gone)
+            let after = await native("read", "{ reason: '試し' }"); check("消したあと", after.hasPrefix("ERR NOT_FOUND"), after)
+        }
+        await step("画面：保存してログイン → ログアウト → 保存した情報だけでログイン") {
+            _ = try? await js("setTimeout(() => location.reload(), 50); return true"); try await Task.sleep(nanoseconds: 2_000_000_000)
+            try await until("切り替え", there("keep"), 30); await shot("keep-off")
+            check("初めは切ってある", ((try? await js("return \(there("keep")).getAttribute('aria-checked')")) as? String) == "false")
+            try await tap("keep"); try await signIn()
+            try await tap("account-top"); try await until("保存した印", there("saved-row"), 30); let row = await text("saved-row"); log("     アカウントの画面：\(row.replacingOccurrences(of: "\n", with: " / "))")
+            try await tap("logout"); try await until("保存したログイン", "\(there("saved-open")) && !\(there("saved-login")).hidden", 30); await shot("keep-saved")
+            let label = await text("saved-open"); check("ボタンの名前", label.hasSuffix("でログイン"), label)
+            try await tap("saved-open"); try await passConsent(); check("保存した情報だけでログインできる", true); await shot("keep-home")
+            try await tap("account-top"); try await tap("saved-drop"); try await until("印が消える", "!\(there("saved-row"))", 20)
+            let after = await native("read", "{ reason: '試し' }"); check("アカウントの画面から消すと、Keychain からも消える", after.hasPrefix("ERR NOT_FOUND"), after)
+            try await tap("logout"); try await until("いつもの欄", "document.querySelector('#password')?.offsetParent", 30); check("消したあとは、いつもの欄", true)
+        }
     }
 
     /* ── ストア（手元の試験） ── */
@@ -103,16 +157,7 @@ final class LaruStoreTest: XCTestCase {
         session.clearTransactions()
         let base = "jp.laruvisona.laru."
 
-        await step("ログイン") {
-            try await until("ログインの画面", "document.querySelector('#email')", 60)
-            _ = try await js("""
-            const fill = (s, v) => { const e = document.querySelector(s); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); };
-            fill('#email', 'owner@example.com'); fill('#password', 'Passw0rd-101'); document.querySelector('form.login-form button[type="submit"]').click(); return true
-            """)
-            try await tap("ai-yes")
-            try await until("ホーム", there("home-summary"), 60)
-            check("ログイン（偽物の larubot）", true)
-        }
+        await step("ログイン") { try await signIn(); check("ログイン（偽物の larubot）", true) }
         // 契約の無い会社へ替えてから買う。はじめの会社（cmp_test）には、偽物の larubot が App Store の契約を持たせている。この端末の購入ではないので、
         // アプリは「別の Apple ID で買ったもの」として、買う・替えるを止める（正しい動き）。会社は、起こす側が /__test/member で足しておく
         await step("契約の無い会社へ替える") {
