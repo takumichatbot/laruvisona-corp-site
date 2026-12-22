@@ -79,7 +79,7 @@ test('AI が通話の中で答え終えた電話は、larubot の状態（none�
   const main = read('main.ts');
   assert.doesNotMatch(main + read('laru-data.ts'), /answeredByAi|不要\|回答済み/, '題での見分けは外した');
   assert.match(main, /const calls = d\.calls\?\.state === 'ok' \? d\.calls\.list\.items\.filter\(\(x\) => !x\.handled\) : \[\];/);
-  assert.match(main, /d\.status === 'none' \? '対応が要る' : d\.handled \? '未対応に戻す' : '対応済みにする'/);
+  assert.match(main, /d\.status === 'none' \? '対応が要る（未対応にする）' : d\.handled \? '未対応に戻す' : '対応済みにする'/);
 });
 
 test('iPhone：時計の所に OS の影を出さない・OS の部品（キーボードなど）の色を、アプリの「画面の色」にそろえる', () => {

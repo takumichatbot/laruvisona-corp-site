@@ -51,7 +51,10 @@ export type ReceptionDetail = Reception & {
   transcript: Array<{ who: 'caller' | 'ai' | 'staff'; text: string }> | null;
   /** 折り返し先の番号（そのまま）。無ければ null */
   callbackNumber: string | null;
-  canHandle: boolean; sample: boolean;
+  canHandle: boolean;
+  /** 「対応不要」の電話を、担当者が未対応に戻せるか（can_reopen。39 回目の 2 章。閲覧だけの人は false）。戻すのは handled: false。一度戻すと、もう自動では対応不要にならない */
+  canReopen: boolean;
+  sample: boolean;
 };
 export type Conversation = {
   id: string; at: string | null; startedAt: string | null; channel: string | null;
@@ -170,6 +173,7 @@ export function parseReceptionDetail(v: unknown): ReceptionDetail | null {
     transcript: transcript && transcript.length ? transcript : null,
     callbackNumber: str(o.callback_number, 40),
     canHandle: o.can_handle === true,
+    canReopen: o.can_reopen === true,
     sample: o.sample === true,
   };
 }

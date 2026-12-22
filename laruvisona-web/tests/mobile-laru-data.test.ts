@@ -191,6 +191,11 @@ test('larubot の 21 回目の返事の答えの例（出荷 330・審査用の�
   assert.ok(d.value.summary.startsWith('見本 太郎 様からのお電話です。'));
   const d2 = await serve('A2b_call_reception_sample-2').reception('c', 'sample-2');
   assert.ok(d2.ok && d2.value.status === 'none' && d2.value.handled && !d2.value.canHandle && d2.value.statusLabel === '対応不要');
+  // 「対応不要」を未対応に戻せるか（can_reopen。39 回目の 2 章）。欄が無い・true でないときは、戻せない扱い
+  assert.equal(d2.value.canReopen, false);
+  assert.deepEqual([true, false, 'true', undefined].map((v) => parseReceptionDetail({ id: '1', status: 'none', handled: true, can_reopen: v })?.canReopen), [true, false, false, false]);
+  const main39 = fs.readFileSync(new URL('../mobile/src/main.ts', import.meta.url), 'utf8');
+  assert.match(main39, /d\.status === 'none' \? d\.canReopen : d\.canHandle/);
   // 電話：対応済みにする・戻す・できない受付（409）
   const h1 = await serve('A3_call_reception_handled_true').setHandled('c', 'sample-1', true);
   assert.ok(h1.ok && h1.value.handled && h1.value.status === 'done' && h1.value.handledBy === '見本の担当者' && h1.value.handledAt === '2026-12-16T17:50:25.000Z');

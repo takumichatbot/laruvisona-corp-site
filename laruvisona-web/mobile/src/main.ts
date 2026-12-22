@@ -1594,7 +1594,8 @@ async function receptionScreen(id: string, back: Back, o: { quiet?: boolean; cha
     const number = dialable(d.callbackNumber) ? d.callbackNumber : d.callerNumber;
     const dial = dialable(number);
     const status = h('p', { class: 'note info', role: 'status', 'data-testid': 'reception-note', text: message, hidden: !message || undefined });
-    const toggle = d.canHandle ? h('button', { type: 'button', class: d.handled ? 'secondary' : 'primary', 'data-testid': 'reception-handle',
+    // 「対応不要」の電話は、can_reopen のときだけ「対応が要る（未対応にする）」を出す（larubot の 39 回目の 2 章。Web の「対応が要る」と同じ）
+    const toggle = (d.status === 'none' ? d.canReopen : d.canHandle) ? h('button', { type: 'button', class: d.handled ? 'secondary' : 'primary', 'data-testid': 'reception-handle',
       onClick: async (ev: Event) => {
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;
@@ -1604,7 +1605,7 @@ async function receptionScreen(id: string, back: Back, o: { quiet?: boolean; cha
         if (res.relogin) return loginScreen(SESSION_OVER);
         btn.disabled = false;
         status.className = 'note warn'; status.textContent = res.message; status.hidden = false;
-      } }, d.status === 'none' ? '対応が要る' : d.handled ? '未対応に戻す' : '対応済みにする') : null;   // 対応不要：Web の「対応が要る」と同じ
+      } }, d.status === 'none' ? '対応が要る（未対応にする）' : d.handled ? '未対応に戻す' : '対応済みにする') : null;
     // 受付票の項目（larubot の並びのまま）。無ければ、お名前と電話番号だけ
     const fields = d.fields.length ? d.fields : [
       ...(d.callerName ? [{ label: 'お名前', value: honor(d.callerName) }] : []),
