@@ -13,7 +13,7 @@ import { secureStore } from './store';
 import { SESSION_KEY } from './auth';
 import { LARU_SESSION_KEY } from './laru-auth-core';
 
-type Cmd = { id: string; op: string; sel?: string; value?: string; key?: string; name?: string; ms?: number; path?: string };
+type Cmd = { id: string; op: string; sel?: string; n?: number; value?: string; key?: string; name?: string; ms?: number; path?: string };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const q = (sel: string) => document.querySelector(sel) as HTMLElement | null;
 function must(sel: string) { const el = q(sel); if (!el) throw new Error(`no element: ${sel}`); return el; }
@@ -37,7 +37,11 @@ async function run(c: Cmd): Promise<unknown> {
   switch (c.op) {
     case 'ping': return { platform: Capacitor.getPlatform(), href: location.href, title: q('h1')?.textContent ?? '' };
     case 'fill': fill(must(sel), c.value ?? ''); return true;
-    case 'click': must(sel).click(); return true;
+    case 'click': {
+      const el = c.n ? (document.querySelectorAll(sel)[c.n] as HTMLElement | undefined) : must(sel);   // n：何番目か（0 から。書かなければ最初の 1 つ）
+      if (!el) throw new Error(`no element: ${sel}[${c.n}]`);
+      el.click(); return true;
+    }
     case 'text': return q(sel)?.textContent ?? null;
     case 'value': return (q(sel) as HTMLInputElement | null)?.value ?? null;
     case 'attr': return q(sel)?.getAttribute(c.name ?? '') ?? null;
@@ -67,6 +71,20 @@ async function run(c: Cmd): Promise<unknown> {
     case 'active': { const a = document.activeElement as HTMLElement | null; return a ? { tag: a.tagName, field: a.getAttribute('data-field'), id: a.id } : null; }
     case 'scrollTo': must(sel).scrollIntoView({ block: 'center' }); return true;
     case 'blur': (document.activeElement as HTMLElement | null)?.blur(); return true;
+    case 'scrollEnd': window.scrollTo(0, document.documentElement.scrollHeight); return true;
+    case 'escape': document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true;
+    // 画面を全部回る確かめ（tools/isolated/native/laru-screens-walk.mjs）用：今の画面の様子をまとめて返す
+    case 'look': {
+      const all = (s2: string) => Array.from(document.querySelectorAll<HTMLElement>(s2));
+      const text = q('main')?.innerText ?? '';
+      return {
+        h1: q('h1')?.textContent ?? '', loading: all('main .note').some((n) => n.textContent === '読み込んでいます…'),
+        sheet: !!q('.sheet'), preview: !!q('[data-testid="preview-overlay"]'), back: !!q('[data-testid="nav-back"]'),
+        menu: all('[data-testid="menu-item"]').map((x) => x.getAttribute('data-screen')), rows: all('main [data-testid="screen-row"]').filter((x) => x.tagName === 'BUTTON').length,
+        buttons: all('main button').length, chars: text.length, wide: document.documentElement.scrollWidth > innerWidth, height: document.documentElement.scrollHeight, view: innerHeight,
+        bad: (text.match(/[^\n]*(読み込めません|読み取れません|つながりません|表示できません|エラー)[^\n]*/g) ?? []).slice(0, 3).map((x) => x.slice(0, 100)),
+      };
+    }
     case 'hidden': return q(sel)?.hidden ?? null;
     case 'nav': location.href = c.path ?? './'; return true;
     case 'reload': setTimeout(() => location.reload(), 50); return true;

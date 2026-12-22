@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+/*
+  メニューから開ける画面を全部開いて、写真を撮る（2026-12-22）。本物の iOS の部品（WebKit・安全領域・キーボードの上のバー）で見るための通し。
+  larubot は偽物（隔離環境 v2 の fake-larubot.mjs）、HP の API は控えた答え（hp-replay.mjs）。本番には一切つながない。
+  HP は、タブの最初の画面のボタンを上から順に押して回る（控えた答えなので、何も変わらない）。
+
+    node laru-screens-walk.mjs --platform ios --udid <UDID> --app <App.app> --out <結果> --larubot http://127.0.0.1:9841 [--tag iphone] [--tabs chat,call,seo,hp,account] [--dark] [--brief]
+    node laru-screens-walk.mjs --platform web --url http://127.0.0.1:4180/ --out <結果> --larubot http://127.0.0.1:9810   … ブラウザで（HP の答えを控えるとき・流れの確かめ）
+  --brief：上の写真だけ（下まで送った写真を撮らない）
+*/
+import { createHarness, parseArgs, sleep } from './laru-harness.mjs';
+
+const argv = parseArgs();
+const LARUBOT = argv.larubot || 'http://127.0.0.1:9810'; const tag = argv.tag || argv.platform; const TABS = (argv.tabs || 'chat,call,seo,hp,account').split(',');
+const H = await createHarness(argv, 'laru-screens');
+const { step, wait, fill, cmd, tryCmd, waitConnected, dev, log, check } = H;
+const larubot = (p, b) => fetch(`${LARUBOT}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b ?? {}) }).then((r) => r.json());
+await larubot('/__test/reset'); await larubot('/__test/app-data', { reply: true, chatOps: true, sampleCompany: false, articleEdit: true, publish: true }); await larubot('/__test/app-screens', { enabled: true, examples: 'reply32' });
+
+let n = 0; const wide = []; const bad = [];
+const look = () => cmd('look');
+const KNOWN = /予約台帳につながりません/;   // larubot の例の中に、わざと入っている「つながらない」の文
+const settle = async () => { await sleep(250); for (let i = 0; i < 60; i++) { const s = await look(); if (!s.loading) { await sleep(150); return s; } await sleep(200); } return look(); };
+const shoot = async (name) => { await sleep(argv.platform === 'web' ? 60 : 300); await dev.shot(`${tag}-${String(++n).padStart(3, '0')}-${name.replace(/[^\w.-]+/g, '_')}`); };
+/** 今の画面を撮る（長い画面は、下まで送ったところも） */
+async function keep(name) {
+  const s = await settle();
+  if (s.wide) wide.push(name);
+  const b = s.bad.filter((x) => !KNOWN.test(x)); if (b.length) bad.push(`${name}：${b[0]}`);
+  await shoot(name);
+  if (!argv.brief && !s.sheet && s.height > s.view + 60) { await cmd('scrollEnd'); await shoot(`${name}-end`); }
+  return s;
+}
+const click = (sel, i) => cmd('click', i ? { sel, n: i } : { sel });
+const closeSheet = async () => { if ((await look()).sheet) { await cmd('escape'); await sleep(300); } };
+const sure = async () => { if (await cmd('count', { sel: '[data-testid="confirm-ok"]' })) { await click('[data-testid="confirm-ok"]'); await sleep(200); } };
+const back = async () => { await closeSheet(); if ((await look()).back) { await click('[data-testid="nav-back"]'); await sleep(150); await sure(); } return settle(); };
+const toTab = async (t) => { await click(`nav.tabbar button[data-tab="${t}"]`); await sleep(150); await sure(); return settle(); };
+const toMenu = async (t) => { await toTab(t); await click('[data-testid="svc-menu-top"]'); return settle(); };
+
+await dev.install(); await dev.launch();
+await step('起動', async () => { await waitConnected(120000); await wait('#email'); return true; });
+await step('ログイン', async () => {
+  await fill('#email', 'owner@example.com'); await fill('#password', 'Passw0rd-101'); await click('form.login-form button[type="submit"]');
+  await H.answerAi(); await wait('[data-testid="home-summary"]', 60000);
+  if (argv.dark) { await click('[data-testid="account-top"]'); await settle(); await click('[data-testid="theme-dark"]'); await click('[data-testid="nav-back"]'); }
+  await keep('home'); return true;
+});
+for (const t of TABS.filter((x) => ['chat', 'call', 'seo'].includes(x))) {
+  await step(`${t} の画面`, async () => {
+    await toTab(t); await keep(t);
+    const first = { chat: '[data-testid="conversation-row"]', call: '[data-testid="reception-row"]', seo: '[data-testid="article-row"]' }[t];
+    if (await cmd('count', { sel: first })) { await click(first); await keep(`${t}-first`); await back(); }
+    let s = await toMenu(t); await keep(`${t}-menu`);
+    for (const name of s.menu) {
+      const r = await tryCmd('click', { sel: `[data-testid="menu-item"][data-screen="${name}"]` }); if (r?.error) { bad.push(`${name}：開けない（${r.error}）`); await toMenu(t); continue; }
+      s = await keep(name);
+      if (s.sheet) await closeSheet();
+      else if (s.rows) { await click('main button[data-testid="screen-row"]'); const r2 = await settle(); if (r2.sheet || r2.h1 !== s.h1) { await keep(`${name}-row`); if (r2.sheet) await closeSheet(); else await back(); } }
+      for (let i = 0; i < 4 && !(await look()).menu.length; i++) await back();
+      if (!(await look()).menu.length) await toMenu(t);
+    }
+    return true;
+  });
+}
+if (TABS.includes('hp')) await step('hp の画面', async () => {
+  const s0 = await toTab('hp'); await keep('hp'); const seen = new Set([s0.h1]);
+  for (let i = 0; i < s0.buttons; i++) {
+    if ((await look()).buttons <= i) break;
+    if ((await tryCmd('click', { sel: 'main button', n: i }))?.error) continue;
+    const s = await settle();
+    if (s.preview) { await keep('hp-preview'); await click('[data-testid="preview-overlay"] button'); await settle(); continue; }
+    if (s.sheet) { await keep(`hp-sheet-${i}`); await closeSheet(); continue; }
+    if (s.h1 !== s0.h1) { if (!seen.has(s.h1)) { seen.add(s.h1); await keep(`hp-${i}`); log(`  HP ${i} ${s.h1}`); if (s.rows) { await click('main button[data-testid="screen-row"]'); const r = await settle(); if (r.sheet || r.h1 !== s.h1) { await keep(`hp-${i}-row`); if (r.sheet) await closeSheet(); else await back(); } } } await back(); }
+    if ((await look()).h1 !== s0.h1) await toTab('hp');
+  }
+  return true;
+});
+if (TABS.includes('account')) await step('アカウントの画面', async () => {
+  await toTab('home'); await click('[data-testid="account-top"]'); let s = await keep('account');
+  for (const name of s.menu) { await click(`[data-testid="menu-item"][data-screen="${name}"]`); await keep(name); await back(); }
+  if (await cmd('count', { sel: '[data-testid="open-plans"]' })) { await click('[data-testid="open-plans"]'); await keep('plans'); }
+  return true;
+});
+check('横にはみ出す画面が無い', wide.length === 0, wide);
+check('読めない・エラーの言葉が無い', bad.length === 0, bad);
+log(`写真 ${n} 枚`);
+await H.finish();

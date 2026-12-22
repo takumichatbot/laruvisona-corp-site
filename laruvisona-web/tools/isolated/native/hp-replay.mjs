@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+/*
+  HP の API の答えを控えて、あとで同じように返す道具（2026-12-22）。Mac のシミュレーターには HP のサーバー（PostgreSQL など）が無いので、
+  隔離環境で画面を全部回ったときの答えを控えておき、Mac ではそれを返して、本物の iOS の部品で画面を見る（laru-screens-walk.mjs）。
+  本番には一切つながない（つなぐ先は 127.0.0.1 だけ）。
+
+    node hp-replay.mjs record --port 3341 --to http://127.0.0.1:3330 --s3 http://127.0.0.1:9820 --file replay.json   … 通しながら控える（Ctrl-C か /__replay/save で書き出す）
+    node hp-replay.mjs replay --port 3341 --file replay.json                                                        … 控えた答えを返す
+
+  同じ要求（方法・パス・問い合わせ・中身）に答えが 2 つ以上あるときは、控えた順に返し、最後の 1 つをくり返す。
+  写真（S3 の代わり）は /__s3/ の下に置き換える。ログインのトークンは控えない（要求の見出しは一切残さない）
+*/
+import http from 'node:http';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+
+const mode = process.argv[2];
+const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
+const PORT = Number(arg('port', '3341')); const FILE = arg('file', 'replay.json');
+const TO = arg('to', 'http://127.0.0.1:3330'); const S3 = arg('s3', 'http://127.0.0.1:9820');
+if (!['record', 'replay'].includes(mode)) { console.error('record か replay を指定'); process.exit(1); }
+for (const u of [TO, S3]) if (new URL(u).hostname !== '127.0.0.1') { console.error('つなぐ先は 127.0.0.1 だけ'); process.exit(1); }
+const SELF = `http://127.0.0.1:${PORT}`;
+/** 要求の名前：問い合わせは並べ替え、中身は印だけ（中身そのものは残さない） */
+const keyOf = (method, url, body) => {
+  const u = new URL(url, SELF); u.searchParams.sort();
+  const h = body.length ? `#${crypto.createHash('sha1').update(body).digest('hex').slice(0, 12)}` : '';
+  return `${method} ${u.pathname}${u.search}${h}`;
+};
+const store = mode === 'replay' ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {};
+const at = new Map(); const missing = new Map();
+const save = () => { fs.writeFileSync(FILE, JSON.stringify(store)); console.log(`控えました：${Object.keys(store).length} 種・${fs.statSync(FILE).size} バイト`); };
+const cors = (req) => ({ 'access-control-allow-origin': req.headers.origin ?? '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': req.headers['access-control-request-headers'] ?? '*', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', vary: 'Origin' });
+const text = (type) => /json|text|javascript|xml|svg/.test(type);
+
+http.createServer((req, res) => {
+  const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', async () => {
+    const body = Buffer.concat(chunks);
+    if (req.method === 'OPTIONS') { res.writeHead(204, cors(req)); return res.end(); }
+    if (req.url === '/__replay/save') { save(); res.writeHead(200, cors(req)); return res.end('ok'); }
+    if (req.url === '/__replay/missing') { res.writeHead(200, { ...cors(req), 'content-type': 'application/json' }); return res.end(JSON.stringify([...missing])); }
+    const key = keyOf(req.method, req.url, body);
+    if (mode === 'replay') {
+      const list = store[key];
+      if (!list) { missing.set(key, (missing.get(key) ?? 0) + 1); res.writeHead(503, { ...cors(req), 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'not_recorded' })); }
+      const i = Math.min(at.get(key) ?? 0, list.length - 1); at.set(key, i + 1);
+      const r = list[i]; res.writeHead(r.status, { ...cors(req), 'content-type': r.type }); return res.end(r.b64 ? Buffer.from(r.b64, 'base64') : r.text);
+    }
+    try {
+      const s3 = req.url.startsWith('/__s3/');
+      const target = s3 ? S3 + req.url.slice('/__s3'.length) : TO + req.url;
+      const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !['host', 'connection', 'content-length', 'accept-encoding'].includes(k)));
+      const r = await fetch(target, { method: req.method, headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body, redirect: 'manual' });
+      const type = r.headers.get('content-type') ?? 'application/octet-stream';
+      const buf = Buffer.from(await r.arrayBuffer());
+      const rec = { status: r.status, type };
+      if (text(type)) rec.text = buf.toString('utf8').replaceAll(`${S3}/`, `${SELF}/__s3/`); else rec.b64 = buf.toString('base64');
+      const list = (store[key] ??= []); const same = (a) => a && a.status === rec.status && a.text === rec.text && a.b64 === rec.b64;
+      if (!same(list.at(-1))) list.push(rec);
+      res.writeHead(rec.status, { ...cors(req), 'content-type': type }); res.end(rec.b64 ? buf : rec.text);
+    } catch (e) { res.writeHead(502, cors(req)); res.end(String(e.message)); }
+  });
+}).listen(PORT, '127.0.0.1', () => console.log(`${mode}：${SELF}${mode === 'replay' ? `（${Object.keys(store).length} 種）` : ` → ${TO}`}`));
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (mode === 'record') save(); process.exit(0); });
