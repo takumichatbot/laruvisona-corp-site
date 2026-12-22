@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { serverKey } from './server-key';
 
 /**
  * 公開サイトの閲覧パスワード。
@@ -30,8 +31,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 const SEP = '::pw::';
 
 function secret(): string {
-  const value = process.env.ANALYTICS_SIGNING_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-  if (value.length < 32) throw new Error('site_password_unavailable');
+  const value = serverKey('analytics', [process.env.ANALYTICS_SIGNING_SECRET, process.env.SUPABASE_SERVICE_ROLE_KEY]);
+  if (!value) throw new Error('site_password_unavailable');
   return value;
 }
 

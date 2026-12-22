@@ -17,6 +17,7 @@ import { larubotSub } from './token-bridge.mjs';
 import { createHpApi } from './fake-larubot-hp-api.mjs';
 import { createAppData } from './fake-larubot-app-data.mjs';
 import { createAppScreens } from './fake-larubot-app-screens.mjs';
+import { markAi } from './fake-larubot-ai-marks.mjs';
 
 export const FAKE_TOTP = '123456';
 export const FAKE_RECOVERY = 'abcd-efgh-2345';
@@ -28,7 +29,7 @@ const SCOPE = 'openid email offline_access';
 const CODE_TTL = 60_000;
 const SESSION_TTL = 10 * 60_000;
 const ACCESS_TTL = 900;
-const GRACE_MS = 30_000;
+const GRACE_MS = 120_000;   // larubot.tokyo 側の 38 回目の 1-3：入れ替えから 120 秒まで
 const SLIDING_MS = 30 * 24 * 3600_000;
 const ABSOLUTE_MS = 180 * 24 * 3600_000;
 const MAX_FAILS = 5;
@@ -64,6 +65,9 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, fetchImpl = fetch }) {
   let db = SEED();
   let offsetMs = 0;
+  let loseToken = 0;                // この回数だけ、トークンの入れ替えを済ませたのに答えを返さない（/__test/oauth/lose）
+  let onlyTokens = null;            // いまより前に出したアクセストークンを、期限切れとして断る（/__test/oauth/lose の expire）
+  const tokenCalls = [];            // トークンの口に届いた頼み（/__test/oauth/log）
   const now = () => Date.now() + offsetMs;
   const codes = new Map();     // authorization_code → { lbUid, cid, challenge, exp, used }
   const sessions = new Map();  // auth_session → { kind, lbUid?, email?, signup?, challenge, code?, exp, used, tries }
@@ -267,6 +271,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
     // ここから下は、その人のアクセストークンで呼ぶ
     let who;
     try { who = await verifyAccess(bearer); } catch { return fail(401, 'invalid_token'); }
+    if (onlyTokens && !onlyTokens.has(bearer)) return fail(401, 'invalid_token');
     const u = db.users.find((x) => x.lbUid === who.lbUid);
     if (!u) return fail(401, 'invalid_token');
     if (route === 'GET /api/v1/me/companies') {
@@ -311,7 +316,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
     const [method] = route.split(' ');
     const ctx = { permOf: (cid) => memberOf(u.lbUid, cid)?.perm ?? null };
     const viaScreens = appScreens.handle(method, url.pathname, url.searchParams, body, ctx);
-    if (viaScreens) return viaScreens;
+    if (viaScreens) return Array.isArray(viaScreens) ? [viaScreens[0], markAi(viaScreens[1])] : viaScreens instanceof Promise ? viaScreens.then((x) => (Array.isArray(x) ? [x[0], markAi(x[1])] : x)) : viaScreens;
     const viaData = appData.handle(method, url.pathname, url.searchParams, body, ctx);
     if (viaData) return viaData;
     return [404, { error: 'not_found' }];
@@ -467,7 +472,15 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       const url = new URL(req.url, issuer);
       const route = `${req.method} ${url.pathname}`;
       const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1] || '';
-      if (route === 'POST /oauth/token') return token(new URLSearchParams(rawBody));
+      if (route === 'POST /oauth/token') {
+        const answer = await token(new URLSearchParams(rawBody));
+        tokenCalls.push({ grant: new URLSearchParams(rawBody).get('grant_type'), status: answer[0] });
+        if (onlyTokens && answer[0] === 200) onlyTokens.add(answer[1].access_token);
+        if (loseToken > 0 && answer[0] === 200) { loseToken -= 1; return { drop: true }; }   // 入れ替えは済んだのに、答えが届かない
+        return answer;
+      }
+      if (route === 'POST /__test/oauth/lose') { const o = JSON.parse(rawBody || '{}'); loseToken = Number(o.times || 0); if (o.expire) onlyTokens = new Set(); tokenCalls.length = 0; return [200, { ok: true }]; }
+      if (route === 'GET /__test/oauth/log') return [200, { calls: tokenCalls.slice(-50) }];
       if (route === 'POST /oauth/revoke') return revoke(new URLSearchParams(rawBody));
       if (route === 'GET /oauth/authorize') return authorizeGet(url);
       if (route === 'POST /oauth/authorize') return authorizePost(new URLSearchParams(rawBody));
@@ -497,7 +510,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         db.members = [...db.members.filter((m) => !(m.cid === b.cid && m.lbUid === b.lbUid)), { cid: b.cid, lbUid: b.lbUid, perm: b.perm || 'admin' }];
         return [200, { ok: true }];
       }
-      if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); appScreens.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; return [200, { ok: true }]; }
+      if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); appScreens.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
         if (req.method !== 'GET' && req.method !== 'HEAD') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }

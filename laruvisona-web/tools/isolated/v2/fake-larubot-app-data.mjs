@@ -115,8 +115,9 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
+  // rate：会話の中身の読み取りを、この回数だけ 429（Retry-After: 9）で断る（38 回目の 1-4）
   // chatOps：会話の担当者向けの操作（larubot の 27 回目の G-2：受け持つ・担当を変える・メモ・完了と再開・AI に戻す・定型文）を出す
-  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false });
+  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false, rate: 0 });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   const replies = [];               // 届いた返信（試験で、送られた形を確かめる。GET /__test/app-data/replies）
   const aiCalls = [];               // 記事の本文の AI に届いた頼み（35 回目の 5 章。GET /__test/app-data/ai）
@@ -178,7 +179,9 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
     can_handle: canHandle && statusOf(r) !== 'none' });
   const lastVisitor = (c) => [...c.messages].reverse().find((m) => m[0] === 'visitor')?.[1] ?? null;
   const firstVisitor = (c) => c.messages.find((m) => m[0] === 'visitor')?.[1] ?? null;
-  const conversationRow = (c, sample) => ({ id: c.id, at: ago(c.min), started_at: ago(c.startMin), channel: c.channel, visitor_name: c.name, preview: (sample ? firstVisitor(c) : lastVisitor(c))?.slice(0, 80) ?? null, open: c.open, unread: c.unread });
+  const conversationRow = (c, sample) => ({ id: c.id, at: ago(c.min), started_at: ago(c.startMin), channel: c.channel, visitor_name: c.name, preview: (sample ? firstVisitor(c) : lastVisitor(c))?.slice(0, 80) ?? null, open: c.open, unread: c.unread, blocked: c.blocked === true });
+  // 38 回目の 2-4：この相手を止める。どこまで止まるかの説明（確かめの画面に、そのまま出る）
+  const BLOCK_HELP = '止めると、これからの発言は AI に渡らず、保存もされず、お知らせも届きません。会話は完了になります（これまでの記録は残ります）。';
   // G-2（flags.chatOps）：担当にできる人は 2 人。アプリを使っている本人は「1」（見本 太郎）とみなす
   const MEMBERS = [{ id: '1', name: '見本 太郎' }, { id: '2', name: '見本 花子' }];
   const CHAT_LABEL = { ai: 'AIが対応中', waiting: '未担当', staff: '対応中', customer: 'お客様の返信待ち', done: '完了' };
@@ -194,7 +197,8 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
       // 31 回目の 1-4：メモの id と、直す（書いた本人）・消す（本人か会社の管理者）の印。アプリを使っている本人は「見本 太郎」
       memos: (c.memos ?? []).slice(-20).map((x) => ({ ...x, can_edit: x.by === '見本 太郎', can_delete: x.by === '見本 太郎' || ctxPerm === 'admin' })),
       // 34 回目の 1 章（出荷 364）：操作できるか（LARU OS が動いていない会社＝flags.operateOff は false）と、画像を付けられるか（返信できる web の会話だけ）
-      ...((reply) => ({ can_reply: reply, can_operate: !flags.operateOff, can_send_image: reply && c.channel === 'web' }))(canReply && flags.reply && !flags.operateOff && status !== 'done' && (!a || a.id === '1')) };
+      ...((reply) => ({ can_reply: reply, can_operate: !flags.operateOff, can_send_image: reply && c.channel === 'web' }))(canReply && flags.reply && !flags.operateOff && status !== 'done' && !c.blocked && (!a || a.id === '1')),
+      can_block: canReply && !flags.operateOff, block_help: BLOCK_HELP };
   };
   // SEO：状態は published と draft だけ。公開した時刻・公開の予定は持っていない（いつも null）
   const articleRow = (a) => ({ id: a.id, title: a.title, status: a.status, keyword: a.keyword, created_at: ago(a.crtMin ?? a.updMin + 60), updated_at: ago(a.updMin),
@@ -227,6 +231,7 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
     addMessage({ cid, id, who = 'visitor', text, status }) {
       const c = of(cid)?.conversations.find((x) => x.id === id);
       if (!c) return false;
+      if (c.blocked && who === 'visitor') return true;   // 止めている相手の発言は、残らない
       if (text) { c.messages.push([who, text, 0]); c.min = 0; if (who === 'visitor') c.unread = true; }
       if (status) { c.status = status; c.open = ['waiting', 'staff', 'customer'].includes(status); }
       return true;
@@ -237,7 +242,7 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
      * 答え：[status, json]。この部品の道でなければ null
      */
     handle(method, pathname, query, body, who) {
-      const m = /^\/api\/v1\/companies\/([^/]+)\/(plans|call\/receptions|chat\/conversations|chat\/canned|seo\/articles)(?:\/([^/]+))?(?:\/(handled|messages|publish|read|claim|memo|resolve|release|ai))?(?:\/([^/]+))?$/.exec(pathname);
+      const m = /^\/api\/v1\/companies\/([^/]+)\/(plans|call\/receptions|chat\/conversations|chat\/canned|seo\/articles)(?:\/([^/]+))?(?:\/(handled|messages|publish|read|claim|memo|resolve|release|block|ai))?(?:\/([^/]+))?$/.exec(pathname);
       if (!m) return null;
       const cid = decodeURIComponent(m[1]);
       const [, , kind, rawId, action, rawMemo] = m;
@@ -296,7 +301,10 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
         }
         const c = d.conversations.find((x) => x.id === id);
         if (!c) return fail(404, 'not_found', 'その会話はありません。');
-        if (!action && method === 'GET') return [200, conversationFull(c, write, sample, cid)];   // アプリで読んでも、既読にはしない
+        if (!action && method === 'GET') {
+          if (flags.rate > 0) { flags.rate -= 1; return { status: 429, headers: { 'content-type': 'application/json; charset=utf-8', 'retry-after': '9', 'access-control-expose-headers': 'Retry-After' }, text: JSON.stringify({ error: 'rate_limited', error_description: '読み込みの回数が多いため、少しお待ちください。' }) }; }
+          return [200, conversationFull(c, write, sample, cid)];   // アプリで読んでも、既読にはしない
+        }
         // 既読にする（G-1。返信と同じときに出る口）。答えは、その会話のまだ読んでいない数
         if (action === 'read' && method === 'POST') {
           if (!flags.reply) return [404, { error: 'not_found' }];
@@ -322,6 +330,16 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
           }
           return [200, conversationFull(c, write, sample, cid)];
         }
+        // 38 回目の 2-4：止める（{}）・もう一度受け付ける（{"undo": true}）。止めている間は、返信・担当・再開・もう一度止めるは 409（社内メモは書ける）
+        if (action === 'block' && method === 'POST') {
+          if (!flags.chatOps) return [404, { error: 'not_found' }];
+          if (!write) return fail(403, 'forbidden', 'この会話を操作する権限がありません。');
+          if (body?.undo === true) { c.blocked = false; return [200, conversationFull(c, write, sample, cid)]; }
+          if (c.blocked) return fail(409, 'conflict', 'この相手は、もう止めてあります。');
+          c.blocked = true; c.status = 'done'; c.open = false;
+          return [200, conversationFull(c, write, sample, cid)];
+        }
+        if (c.blocked && ['claim', 'resolve', 'release', 'messages'].includes(action)) return fail(409, 'conflict', 'この相手は止めています。もう一度受け付けてから、操作してください。');
         if (['claim', 'memo', 'resolve', 'release'].includes(action) && method === 'POST') {
           if (!flags.chatOps) return [404, { error: 'not_found' }];
           // 見本の会話（審査用の会社）も同じ決まりで動く（見本の印に書くだけ・31 回目の 1-4）

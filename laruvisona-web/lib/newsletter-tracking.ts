@@ -5,6 +5,7 @@
 // - 札に入れるのは「どの送信の・どの登録者か」だけ（メールアドレスは入れない）。行き先の URL にも署名し、書き換えた先へは送らない
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { escapeNewsletterHtml } from './newsletter-contract';
+import { serverKey } from './server-key';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export type MailTrack = { campaignId: string; subscriberId: string };
@@ -88,4 +89,5 @@ export async function recordFromTrack(db: Db, track: MailTrack, types: Array<'op
   return true;
 }
 
-export const newsletterSecret = (env: Record<string, string | undefined> = process.env) => env.NEWSLETTER_UNSUBSCRIBE_SECRET || env.ADMIN_SECRET || '';
+/** 配信停止・計測の署名の鍵（32 文字以上。無ければ ''＝送れない） */
+export const newsletterSecret = (env: Record<string, string | undefined> = process.env) => serverKey('newsletter', [env.NEWSLETTER_UNSUBSCRIBE_SECRET, env.ADMIN_SECRET], env);

@@ -133,7 +133,10 @@ test('送るとき：本文・画像・配信停止を入れ、控えはまと�
     assert.match(src, /no-store/, name); assert.match(src, /export (async )?function HEAD/, name);
   }
   assert.match(click, /verifyMailLink\(token, url, q\.get\('s'\), secret\)/);
-  assert.equal(newsletterSecret({ ADMIN_SECRET: 'a' }), 'a');
-  assert.equal(newsletterSecret({ ADMIN_SECRET: 'a', NEWSLETTER_UNSUBSCRIBE_SECRET: 'n' }), 'n');
-  assert.equal(newsletterSecret({}), '');
+  const own = 'n'.repeat(32), admin = 'a'.repeat(32), db = 'd'.repeat(40);
+  assert.equal(newsletterSecret({ ADMIN_SECRET: admin, NEWSLETTER_UNSUBSCRIBE_SECRET: own }), own, '専用の鍵が先');
+  assert.equal(newsletterSecret({ ADMIN_SECRET: admin }), admin, '前から使っていた鍵は、そのまま（送ったメールの配信停止のリンクを無効にしない）');
+  const made = newsletterSecret({ ADMIN_SECRET: 'short', LARUHP_PGRST_JWT_SECRET: db });
+  assert.ok(made.length >= 32 && made !== db, '鍵が短い・無いときは、サーバーの強い鍵から作る（本番で送れない形になっていた。2026-12-22）');
+  assert.equal(newsletterSecret({ ADMIN_SECRET: 'short' }), '', 'どれも無ければ送らない');
 });

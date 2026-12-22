@@ -136,6 +136,7 @@ export function serve(state, port) {
     const raw = Buffer.concat(chunks).toString('utf8');
     try {
       const r = await auth.handle(req, raw);
+      if (r?.drop) return req.socket.destroy();   // 答えが届かない（通信が切れた）ときの試し
       if (r && !Array.isArray(r)) { res.writeHead(r.status, r.headers); return res.end(r.text); } // 画面・戻し（Web のログイン）
       if (r) return send(r[0], r[1], 'no-store');
     } catch (e) {

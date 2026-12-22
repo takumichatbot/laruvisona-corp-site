@@ -138,6 +138,33 @@ test('セッション：larubot が invalid_grant（取り消し・期限切れ�
   assert.deepEqual(await webAccessToken(s.cookie, s.deps), { ok: false, status: 401, code: 'session_missing' });
 });
 
+test('セッション：更新の答えが届かなかったら、すぐに、同じ更新トークンでもう 1 回だけ頼む（larubot は 120 秒まで受け直す）', async () => {
+  for (const lost of [new TypeError('fetch failed'), new DOMException('timeout', 'TimeoutError'), new OAuthError('server_error', 502), new OAuthError('invalid_response', 200)]) {
+    const s = await setup({ accessLeftMs: 0 });
+    let first = true;
+    s.setNext(async () => { if (first) { first = false; throw lost; } return { accessToken: jwt({ cid: 'cmp_a', n: 5 }), expiresIn: 900, refreshToken: 'rt-5', idToken: null, scope: null }; });
+    const r = await webAccessToken(s.cookie, s.deps);
+    assert.ok(r.ok && r.refreshed, String(lost));
+    assert.deepEqual(s.calls.map((c) => c.rt), ['rt-1', 'rt-1'], '2 回目も、古いほうの更新トークン');
+    assert.equal(unseal(keys, [...s.rows.values()][0].refresh_enc, 'refresh'), 'rt-5');
+  }
+  // 断られた（取り消し・入っていない会社）ときは、頼み直さない
+  const s = await setup({ accessLeftMs: 0 });
+  s.setNext(async () => { throw new OAuthError('invalid_target', 400); });
+  assert.deepEqual(await webAccessToken(s.cookie, s.deps, { switchTo: 'cmp_x' }), { ok: false, status: 403, code: 'not_member' });
+  assert.equal(s.calls.length, 1);
+});
+
+test('セッション：新しい更新トークンの控えに 1 回失敗しても、書き直す', async () => {
+  const s = await setup({ accessLeftMs: 0 });
+  const save = s.deps.store.save;
+  let fails = 1;
+  s.deps.store.save = async (id, patch) => { if (fails-- > 0) throw new Error('db'); return save(id, patch); };
+  const r = await webAccessToken(s.cookie, s.deps);
+  assert.ok(r.ok);
+  assert.equal(unseal(keys, [...s.rows.values()][0].refresh_enc, 'refresh'), 'rt-2');
+});
+
 test('会社の切り替え：まだ使えるトークンでも cid を付けて更新する。入っていない会社は 403（セッションは残る）', async () => {
   const s = await setup();
   const r = await webAccessToken(s.cookie, s.deps, { switchTo: 'cmp_b' });

@@ -17,6 +17,11 @@ if (!BRIDGE_SECRET) {
 }
 const SUB_FILE = path.join('/tmp', 'bridge_push_sub.json');
 
+// 定期の処理（自動のメール・週次レポート・予約の前日の知らせ）が、自分の API を呼ぶための合言葉。このプロセスの中だけで使う。
+// 環境変数の入れ忘れで、これらが丸ごと止まらないように、無ければ起動のたびに作る（値はログに出さない）。
+const RETENTION_FROM_ENV = !!process.env.RETENTION_SECRET;
+if (!RETENTION_FROM_ENV) process.env.RETENTION_SECRET = require('crypto').randomBytes(32).toString('hex');
+
 if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
   webpush.setVapidDetails(
     'mailto:' + (process.env.VAPID_EMAIL || 'admin@laruvisona.jp'),
@@ -275,7 +280,7 @@ app.prepare().then(() => {
         method: 'POST', headers: { Authorization: `Bearer ${process.env.ADMIN_SECRET}`, 'Content-Type': 'application/json' },
         body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10 * 60000),
       });
-      console.log(`[nightly] ${pathname} ${r.status} ${(await r.text()).slice(0, 300)}`);
+      console.log(`[nightly] ${pathname} ${r.status} ${(await r.text()).slice(0, 1500)}`);
     } catch (e) { console.warn(`[nightly] ${pathname} error:`, e?.message); }
   }
   let nightlyKey = '';
@@ -293,6 +298,7 @@ app.prepare().then(() => {
     await adminCron('/api/cron/laru-companies?dry=1');
     await adminCron('/api/cron/subscription-sync', { dryRun: true });
     await adminCron(MAIL_SETUP);
+    await adminCron('/api/cron/config-check');   // どの機能が、設定の足りる形か（あるか・足りる長さかだけ。値は出さない）
   }, 180000).unref();
 
   // 30秒ごとに全接続へ ping。前回 pong が無ければ切断（死んだ接続を掃除）。

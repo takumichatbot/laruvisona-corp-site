@@ -7,7 +7,7 @@ import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { agencyAllowed, parseBrandPatch, readBrand, writeBrand } from '@/lib/hp-account/company-brand';
 import { readContactBody } from '@/lib/contact-contract';
-import { renderConfig } from '@/lib/render-domains';
+import { renderConfig, renderTarget } from '@/lib/render-domains';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +73,7 @@ export async function GET() {
     // 管理画面の独自ドメインをつなげるか（Render の API の設定がある）と、DNS に向ける先
     domainAvailable: !!renderConfig(),
     // サイトの独自ドメインの画面（/api/sites/[id]/domain）と同じ向け先。以前の画面は NEXT_PUBLIC_RENDER_SLUG（本番に無い）を見て your-app と出していた
-    cnameTarget: process.env.RENDER_SERVICE_SLUG ? `${process.env.RENDER_SERVICE_SLUG}.onrender.com` : '',
+    cnameTarget: renderTarget(),
     sites,
   });
 }

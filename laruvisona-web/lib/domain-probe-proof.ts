@@ -7,16 +7,17 @@
 // 確認される側（＝このサービス）が共有鍵でしか作れない応答署名を返す形にした。
 // 鍵を持たないサーバーは応答を作れない。
 //
-// 鍵は DOMAIN_PROBE_SECRET。未設定なら到達確認は「できない」を返し、
+// 鍵は DOMAIN_PROBE_SECRET（無ければ、サーバーの強い鍵から用途を分けて作る。lib/server-key.ts）。どちらも無ければ到達確認は「できない」を返し、
 // 接続済みの判断は Render 側の確認に委ねる（lib/domain.ts の deriveStatus）。
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { serverKey } from './server-key';
 
 const CHALLENGE_TTL_MS = 120_000;
 
 export function probeSecret(): string | null {
   const s = process.env.DOMAIN_PROBE_SECRET;
-  return s && s.length >= 16 ? s : null;
+  return s && s.length >= 16 ? s : serverKey('domain-probe', []) || null;
 }
 
 function sign(secret: string, payload: string): string {

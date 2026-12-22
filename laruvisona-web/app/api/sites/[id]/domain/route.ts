@@ -7,6 +7,7 @@ import { isAdminEmail } from '@/lib/adminAuth';
 import { createDomainStore, isDomainMigrationMissing } from '@/lib/domain-store-supabase';
 import { dnsPort, renderPort, probePort } from '@/lib/domain-ports';
 import { addDomain, releaseDomain, type Deps, type DomainRecord } from '@/lib/domain-service';
+import { renderTarget } from '@/lib/render-domains';
 import {
   dnsInstructions, statusLabel, forwardTargetFor, DNS_SUPPORT_NOTES, type DomainStatus,
 } from '@/lib/domain';
@@ -19,9 +20,8 @@ import { beforePrimaryDomainRelease } from '@/lib/publication-target-sync';
 export const dynamic = 'force-dynamic';
 
 export function expectedTargets() {
-  const slug = process.env.RENDER_SERVICE_SLUG || process.env.RENDER_SERVICE_ID || '';
   return {
-    expectedTarget: slug ? `${slug}.onrender.com` : '',
+    expectedTarget: renderTarget(),
     expectedApexIp: process.env.RENDER_APEX_IP || '216.24.57.1',
   };
 }

@@ -80,7 +80,7 @@ export type TokenSet = {
 
 // 名乗り方：key があれば private_key_jwt（Web・サーバー同士）、無ければ公開クライアント（client_id だけ）
 export type ClientAuth = { clientId: string; key?: HpKey };
-type Deps = { fetchImpl?: typeof fetch; now?: () => number };
+type Deps = { fetchImpl?: typeof fetch; now?: () => number; timeoutMs?: number };
 
 function authForm(ep: LarubotEndpoints, auth: ClientAuth, now: number): Record<string, string> {
   if (!auth.key) return { client_id: auth.clientId };
@@ -97,7 +97,7 @@ async function post(url: string, form: Record<string, string>, deps: Deps): Prom
     headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
     body: new URLSearchParams(form),
     cache: 'no-store',
-    signal: AbortSignal.timeout(15_000),   // larubot が答えないときに、こちらの画面・購入の受け取りまで待たせ続けない
+    signal: AbortSignal.timeout(deps.timeoutMs ?? 15_000),   // larubot が答えないときに、こちらの画面・購入の受け取りまで待たせ続けない
   });
   let body: Record<string, unknown> | null = null;
   try {
@@ -141,7 +141,8 @@ export async function refreshTokens(
 ): Promise<TokenSet> {
   const form: Record<string, string> = { grant_type: 'refresh_token', refresh_token: p.refreshToken, ...authForm(ep, auth, (deps.now ?? Date.now)()) };
   if (p.cid) form.cid = p.cid;
-  return tokenSet(await post(ep.token, form, deps), { refresh: true });
+  // 10 秒で切り上げる（切れたら、呼ぶ側がすぐに、同じ更新トークンでもう 1 回頼む。入れ替えから 120 秒までは受け直してもらえる）
+  return tokenSet(await post(ep.token, form, { timeoutMs: 10_000, ...deps }), { refresh: true });
 }
 
 // 取り消し（RFC 7009）。更新トークンを送ると、その系列がすべて取り消される（2-4）

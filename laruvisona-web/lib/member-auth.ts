@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import { serverKey } from './server-key';
 
 // 顧客サイトの会員機能用トークン。
 // 運用系（Bridge relay = lib/bridge-jwt.ts / server.js）とは鍵・issuer・audience・用途を
@@ -11,16 +12,16 @@ const TYP_SESSION = 'member';
 const TYP_RESET = 'member-reset';
 
 /**
- * 会員用の署名鍵。専用の鍵が無いときは、サーバーの鍵（ADMIN_SECRET）から用途を分けて作る
+ * 会員用の署名鍵。専用の鍵が無いときは、サーバーの強い鍵から用途を分けて作る（lib/server-key.ts）
  * （専用の鍵の入れ忘れで、会員のログイン・パスワードの再設定が丸ごと 500 になっていた：隔離の確かめ・2026-12-22）。
  * どれも無ければ、既知の値は使わず例外にする。
  */
 function secret(): string {
   const s = process.env.MEMBER_JWT_SECRET || process.env.JWT_SECRET || '';
   if (s) return s;
-  const base = process.env.ADMIN_SECRET || '';
-  if (base.length < 16) throw new Error('MEMBER_JWT_SECRET（または JWT_SECRET・ADMIN_SECRET）が未設定です');
-  return crypto.createHmac('sha256', base).update('laruvisona-members:v1').digest('base64url');
+  const made = serverKey('members', []);
+  if (!made) throw new Error('MEMBER_JWT_SECRET（または JWT_SECRET）が未設定です');
+  return made;
 }
 
 const VERIFY_OPTS: jwt.VerifyOptions = {

@@ -1077,3 +1077,25 @@ test('LARU アカウントの形のメニュー：会話ログの代わりに「
   assert.ok(rows.some((r) => r.id === 'laru'));
   assert.ok(!rows.some((r) => r.id === 'chatlogs'));
 });
+
+test('AI の会社へ送る操作には、どれも印（ai: true）がある（アプリは印だけで同意を確かめる。付け忘れると、聞かずに送ってしまう。2026-12-22）', async () => {
+  const fsp = await import('node:fs');
+  const dir = new URL('../lib/app-screens/hp/', import.meta.url);
+  const src = Object.fromEntries(fsp.readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => [f, fsp.readFileSync(new URL(f, dir), 'utf8')]));
+  // AI のサーバーの口を呼ぶ操作（op）を、実装から集める
+  const ops = new Set<string>();
+  for (const s of Object.values(src)) {
+    for (const m of s.matchAll(/^\s*'([a-z]+(?:\.[a-z]+)+)':/gim)) {
+      const next = s.slice(m.index! + m[0].length).search(/^\s{2,4}'[a-z]+(?:\.[a-z]+)+':/im);
+      const body = s.slice(m.index!, next < 0 ? undefined : m.index! + m[0].length + next);
+      if (/e\.api\('POST', '\/api\/ai\//.test(body)) ops.add(m[1]);
+    }
+  }
+  assert.deepEqual([...ops].sort(), ['audit.ai', 'blog.generate', 'chatlogs.analyze', 'chatlogs.leads', 'contacts.summarize', 'edit.ai', 'settings.gmb.reply', 'translate.run'], '増えたら、下の印も確かめる');
+  const all = Object.values(src).join('\n');
+  for (const op of ops) {
+    const at = all.indexOf(`doPath('${op}'`);
+    assert.ok(at > 0, op);
+    assert.match(all.slice(at, at + 420), /ai: true/, op);
+  }
+});

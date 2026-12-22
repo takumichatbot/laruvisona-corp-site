@@ -14,7 +14,8 @@ export const SESSION_ABSOLUTE_MS = 180 * 24 * 3600_000; // larubot の更新ト�
 export const COOKIE_MAX_AGE_S = 30 * 24 * 3600;         // 使っている間は延ばす（larubot の更新トークンの「使わないと切れる」と同じ）
 export const TX_MAX_AGE_S = 600;
 export const ACCESS_MARGIN_MS = 60_000;
-export const LEASE_MS = 15_000;
+/** 更新の番を持てる時間。1 回 10 秒 × 2 回（答えが届かなければ、すぐもう 1 回）より長く：途中で、ほかの要求が 2 本目を送らないように */
+export const LEASE_MS = 25_000;
 const WAIT_MS = 8_000;
 
 export function cookieNames(secure: boolean) {
@@ -107,6 +108,13 @@ export type WebAccessDeps = {
   sleep?: (ms: number) => Promise<void>;
 };
 
+/**
+ * 更新の答えが届かなかったか（通信の失敗・時間切れ・読めない答え・larubot の 5xx）。このときだけ、すぐに、同じ更新トークンでもう 1 回頼む。
+ * larubot は、入れ替えから 120 秒までは、すぐ前の更新トークンを受け直す（larubot の 38 回目の返事の 1-3）。
+ * これをしないと、入れ替えだけが済んで答えが届かなかったときに、次の更新で使い回しとみなされて、ログインし直しになる
+ */
+const lostAnswer = (e: unknown) => !(e instanceof OAuthError) || e.status >= 500 || (e.status === 200 && e.code === 'invalid_response');
+
 /** cookie の値から、いま使えるアクセストークンを出す。要れば更新する（同時に 1 本だけ）。switchTo を渡すと会社を切り替える */
 export async function webAccessToken(cookie: string, deps: WebAccessDeps, opts: { switchTo?: string } = {}): Promise<WebAccess> {
   const now = deps.now ?? Date.now;
@@ -137,8 +145,9 @@ export async function webAccessToken(cookie: string, deps: WebAccessDeps, opts: 
       const rt = unseal(deps.keys, leased.refresh_enc, 'refresh');
       if (!rt) { await deps.store.remove(id).catch(() => undefined); return { ok: false, status: 401, code: 'session_expired' }; }
       let t: TokenSet;
-      try { t = await deps.refresh(rt, opts.switchTo); }
-      catch (e) {
+      try {
+        t = await deps.refresh(rt, opts.switchTo).catch((e) => { if (lostAnswer(e)) return deps.refresh(rt, opts.switchTo); throw e; });
+      } catch (e) {
         if (e instanceof OAuthError && e.code === 'invalid_grant') { await deps.store.remove(id).catch(() => undefined); return { ok: false, status: 401, code: 'session_expired' }; }
         await deps.store.release(id).catch(() => undefined);
         if (e instanceof OAuthError && e.code === 'invalid_target') return { ok: false, status: 403, code: 'not_member' };
@@ -158,7 +167,7 @@ export async function webAccessToken(cookie: string, deps: WebAccessDeps, opts: 
         refreshed_at: new Date(now()).toISOString(),
         refreshing_until: null,
       };
-      try { await deps.store.save(id, patch); }
+      try { await deps.store.save(id, patch).catch(async () => { await sleep(300); await deps.store.save(id, patch); }); }
       catch {
         // 新しい更新トークンを控えられなかった（次の更新でログインし直しになる）。この要求には、取れたアクセストークンを使う
         console.error('[hp-account] Web のセッションに新しいトークンを書けませんでした');
