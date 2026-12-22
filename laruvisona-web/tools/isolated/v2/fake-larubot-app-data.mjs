@@ -132,7 +132,7 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
   const fail = (status, error, error_description) => [status, { error, error_description }];
   const days = (n) => new Date(now() + n * 86_400_000).toISOString();
 
-  /** その会社のプランの状態（見本）。cmp_test：全部をアプリで契約中。cmp_b：LARUbot の無料だけ。ほか：何も無い */
+  /** その会社のプランの状態（見本）。cmp_test：全部をアプリで契約中。cmp_b・新しい会社：LARUbot の無料だけ */
   // アプリ内課金で買ったもの（HP のサーバーがストアの口へ送った分）を、いまの契約に重ねる
   function plans(cid) {
     const out = seededPlans(cid);
@@ -159,7 +159,8 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
       };
     }
     if (cid === 'cmp_b') return { bot: { plan: 'free', source: 'free', manage: 'none', limit: 'ok' }, seo: { plan: null, source: null, manage: 'none', limit: 'ok' }, call: { plan: null, source: null, manage: 'none', limit: 'ok', in_app: true, setup: null } };
-    return { bot: { plan: null, source: null }, seo: { plan: null, source: null }, call: { plan: null, source: null, setup: 'none' } };
+    // 新規登録したばかりの会社：LARUbot は無料プランから始まる（larubot の free）。ほかは契約なし
+    return { bot: { plan: 'free', source: 'free', manage: 'none', limit: 'ok' }, seo: { plan: null, source: null }, call: { plan: null, source: null, setup: 'none' } };
   }
 
   // 電話：状態（open＝未対応・taken＝対応中・done＝完了・none＝対応不要）。一覧の番号はマスクした形、中身はそのまま
