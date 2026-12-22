@@ -11,6 +11,8 @@
 // 互換性: settings.design が無いサイトは、これまでどおり何も足さない。
 // 既存のサイトの見え方は変わらない。
 
+import { readableTheme, readableTint, type GroundInk } from './readable';
+
 export type SpaceScale = 'tight' | 'normal' | 'roomy' | 'airy';
 export type ButtonShape = 'square' | 'soft' | 'pill';
 export type PhotoRatio = '1:1' | '4:5' | '3:4' | '4:3' | '16:9';
@@ -154,7 +156,7 @@ export function normalizeDesign(raw: unknown): SiteDesign {
  * 顧客が細かく上書きしたい場合はこれまでどおり書ける。
  */
 export function designCss(raw: unknown): string {
-  const d = normalizeDesign(raw);
+  const d = readableTheme(normalizeDesign(raw));   // 読めない組み合わせだけ、読める色に（保存してある色は変えない）
   const pad = SPACE_PAD[d.space];
   const teamPhotoPx = (d.space === 'roomy' || d.space === 'airy') ? 148 : 120;
   const bodyPx = (16 * d.bodyScale).toFixed(2);
@@ -168,6 +170,7 @@ export function designCss(raw: unknown): string {
   --lhp-d-on-accent:${d.onAccent};
   --lhp-d-surface:${d.surface};
   --lhp-d-line:${d.line};
+  --lhp-text:${d.ink};
   --lhp-d-r:${d.radius}px;
   --lhp-d-btn-r:${BUTTON_RADIUS[d.buttonShape]};
   --lhp-d-read:${d.readWidth}em;
@@ -177,6 +180,8 @@ export function designCss(raw: unknown): string {
   --lhp-img-r:${d.radius}px;
   --lhp-btn-r:${BUTTON_RADIUS[d.buttonShape]};
   --lhp-accent:${d.accent};
+  --lhp-on-accent:${d.onAccent};
+  --lhp-accent-ink:${d.night ? d.onBg.accent : readableTint(d.accent, d.deep ? d.bg : d.surface) ?? d.accent};
 }
 body{color:var(--lhp-d-ink);background:var(--lhp-d-bg)}
 
@@ -197,7 +202,7 @@ body{color:var(--lhp-d-ink);background:var(--lhp-d-bg)}
 /* 見出し */
 .lhp-section-title{
   font-size:clamp(${(20 * d.headingScale).toFixed(1)}px,${(3 * d.headingScale).toFixed(2)}vw,${(28 * d.headingScale).toFixed(1)}px);
-  letter-spacing:${d.headingTracking}em;font-weight:${d.headingWeight};color:var(--lhp-d-ink);
+  letter-spacing:${d.headingTracking}em;font-weight:${d.headingWeight};color:var(--lhp-text,var(--lhp-d-ink));
   margin-bottom:.9em;border-bottom:none;padding-bottom:0;
 }
 ${d.titleRule === 'short' ? `/* 飾り線は、見出しの寄せに合わせる。中央寄せの見出しには inline style が付く */
@@ -233,14 +238,17 @@ ${d.titleRule === 'underline' ? `.lhp-section-title{border-bottom:1px solid var(
 /* おすすめの札。地色を薄い面にするので、文字色は本文と同じに戻す。
    既定のスタイルは濃い地を前提に白文字を当てており、そのままだと読めない */
 .lhp-price-featured{background:var(--lhp-d-surface);border-color:var(--lhp-d-accent)}
-.lhp-price-featured,.lhp-price-featured *{color:var(--lhp-d-ink)}
+.lhp-price-featured,.lhp-price-featured *{color:var(--lhp-text,var(--lhp-d-ink))}
 /* 既定CSSは「おすすめの札は差し色の地」を前提に、中のボタンを白地にしている
    （.lhp-price-featured .lhp-price-btn{background:#fff}）。
    サイト全体の設定を使うと札の地は surface（明るい面）になるので、
    白地のままだと白い文字が白いボタンに乗って消える。
    札の中でも、ほかのボタンと同じ「差し色の地＋その上の文字色」にそろえる。 */
 .lhp-price-featured .lhp-price-btn{background:var(--lhp-d-accent);color:var(--lhp-d-on-accent)}
-.lhp-price-badge,.lhp-price-featured .lhp-price-badge{background:var(--lhp-d-accent);color:var(--lhp-d-on-accent);letter-spacing:.08em}
+.lhp-price-badge,.lhp-price-featured .lhp-price-badge{background:var(--lhp-d-accent);color:var(--lhp-d-on-accent);letter-spacing:.08em;align-self:flex-start;padding:4px 12px;border-radius:999px;line-height:1.5}
+/* 値段の札・お客様の声の地も、配色に合わせる（既定は青みの灰色） */
+.lhp-price{background:var(--lhp-d-surface);color:var(--lhp-accent-ink)}
+.lhp-testimonials-bg{background:var(--lhp-d-surface)}
 .lhp-faq-item{border:none;border-bottom:1px solid var(--lhp-d-line);border-radius:0}
 .lhp-faq-q{min-height:56px}
 .lhp-hours th,.lhp-hours td{border-bottom:1px solid var(--lhp-d-line)}
@@ -260,7 +268,35 @@ ${d.titleRule === 'underline' ? `.lhp-section-title{border-bottom:1px solid var(
 .lhp-form input,.lhp-form select,.lhp-form textarea{
   min-height:52px;font-size:16px;border-radius:var(--lhp-d-r);border:1px solid var(--lhp-d-line);
 }
-`.trim();
+${groundCss(d)}`.trim();
+}
+
+/**
+ * 濃い地・濃い面を選んだサイトだけに出す CSS（明るい配色のサイトには、何も出さない）。
+ * もとの CSS は「白い札・灰色の文字」が前提なので、濃い地のままだと、見出しも説明も読めなかった。2026-12-22
+ */
+function groundCss(d: ReturnType<typeof readableTheme<SiteDesign>>): string {
+  if (!d.night && !d.deep) return '';
+  const vars = (g: GroundInk) => `color:${g.text};--lhp-text:${g.text};--lhp-mute:${g.mute};--lhp-accent-ink:${g.accent};--lhp-rule:${g.line};--lhp-warn:${g.warn};--lhp-soft-row:${g.row}`;
+  // 白い箱の中：もとの色（濃い文字・灰色の説明）に戻す
+  const paper = `color:#1f2937;--lhp-text:#1f2937;--lhp-mute:#4b5563;--lhp-accent-ink:${readableTint(d.accent, '#ffffff') ?? d.accent};--lhp-rule:#e5e7eb;--lhp-warn:#b91c1c;--lhp-soft-row:#fafafa`;
+  const face = '.lhp-col,.lhp-testimonials-bg,.lhp-price-card.lhp-price-featured,.lhp-price,.lhp-on-surface';
+  return `
+/* 濃い色の配色：地と面のそれぞれで、読める文字の色に */
+${d.night ? `:root{${vars(d.onBg)};--lhp-card:${d.surface};--lhp-soft:${d.surface}}
+.lhp-card,.lhp-price-card,.lhp-testimonial{background:${d.surface}!important;border-color:${d.onSurface.line}!important}
+.lhp-price-card.lhp-price-featured{border-color:${d.accent}!important}
+.lhp-card,.lhp-price-card,.lhp-testimonial,.lhp-faq-a,.lhp-review-card,.lhp-mform-confirm,${face}{${vars(d.onSurface)}}
+.lhp-navbar{background:${d.bg};border-color:${d.onBg.line};color:${d.onBg.text}}
+.lhp-navbar :is(.lhp-navbar-brand,.lhp-nav-toggle){color:${d.onBg.text}}
+.lhp-navbar .lhp-nav-link{color:${d.onBg.mute}}
+.lhp-navbar .lhp-nav-link:hover{background:${d.surface};color:${d.onSurface.text}}
+.lhp-navbar .lhp-nav-link.lhp-nav-active{background:${d.accent}!important;color:${d.onAccent}!important}
+@media(max-width:600px){.lhp-navbar .lhp-nav-menu{background:${d.bg};border-color:${d.onBg.line}}}` : `${face}{${vars(d.onSurface)}}
+.lhp-testimonial{background:#fff!important;${paper}}`}
+.lhp-mg-card,.lhp-buy-card,.lhp-light{${paper}}
+.lhp-shop-card,.lhp-mg-card,.lhp-buy-card{${paper};--lhp-d-ink:#1f2937;--lhp-d-surface:#f1f5f9;--lhp-d-line:#e2e8f0}
+`;
 }
 
 /* ── 雰囲気の見本 ─────────────────────────────────────────────────────
@@ -300,7 +336,7 @@ export const DESIGN_PRESETS: DesignPreset[] = [
     fontFamily: 'rounded',
     design: {
       ...DEFAULT_DESIGN,
-      ink: '#3b332c', bg: '#fffdf9', accent: '#c98b4b', onAccent: '#ffffff',
+      ink: '#3b332c', bg: '#fffdf9', accent: '#9a6430', onAccent: '#ffffff',   // 白い文字が読める濃さに（2026-12-22。前は #c98b4b で 2.9:1）
       surface: '#fbf4ea', line: '#ece0d2',
       bodyLeading: 1.95, bodyTracking: 0.02, headingWeight: 700, headingTracking: 0.02,
       space: 'normal', radius: 20, buttonShape: 'pill', readWidth: 32, photoRatio: '4:5',

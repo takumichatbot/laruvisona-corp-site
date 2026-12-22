@@ -2,6 +2,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { canonicalBase, decodeSlug } from '@/lib/public-site-url';
 import { siteLaru, siteOwnerColumn } from '@/lib/hp-account/site-laru';
 import { listUrl, sitemapArticles } from '@/lib/hp-seo-content';
+import { publicPages } from '@/lib/page-switch';
 
 // 顧客サイトと記事をDBから読むため、ビルド時に仮のslugで事前生成しない。
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,7 @@ export async function GET(
 
   const { data: site } = await supabase
     .from('sites')
-    .select(`id, slug, custom_domain, updated_at, settings_json, ${siteOwnerColumn()}` as '*')
+    .select(`id, slug, custom_domain, updated_at, settings_json, published_html, ${siteOwnerColumn()}` as '*')
     .eq('slug', slug)
     .eq('published', true)
     .single();
@@ -60,6 +61,16 @@ export async function GET(
     <priority>1.0</priority>
   </url>`,
   ];
+
+  // ページがいくつもあるサイト：公開した HTML に入っている、2 ページ目から先の URL（下書きのページは載せない）
+  for (const p of publicPages(String((site as { published_html?: string | null }).published_html ?? '')).filter((x) => x.path !== '/')) {
+    urls.push(`  <url>
+    <loc>${loc}${p.path}</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>`);
+  }
 
   if (hasShop) {
     urls.push(`  <url>

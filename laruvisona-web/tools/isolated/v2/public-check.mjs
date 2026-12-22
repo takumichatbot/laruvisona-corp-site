@@ -259,9 +259,11 @@ await check('くわしい設定：いちばん下の帯が、公開し直すと�
   await p4.close();
 });
 
-await check('ページを足したサイト：ボタンの行き先（ほかのページ・お問い合わせ・電話）・メニュー・戻るボタン。以前の形で公開した HTML でも同じ', async () => {
+await check('ページを足したサイト：ページごとの URL（題・正規 URL・サイトマップ・無いページは 404）・ボタンの行き先・戻るボタン', async () => {
   await act('edit.page.add', S, 'POST', { name: '会社案内', path: 'about' });
-  let doc = (await api(`/api/sites/${site.id}`)).json.site.blocks_json;
+  const bad = await api(`/api/app/do/edit.page.add?${new URLSearchParams(S)}`, { method: 'POST', body: { values: { name: 'お店', path: 'shop' } } });
+  assert(bad.status === 400 && bad.json.fields?.path, `ショップと同じ URL は断る ${bad.text.slice(0, 200)}`);
+  const doc = (await api(`/api/sites/${site.id}`)).json.site.blocks_json;
   const [top, about] = doc.pages; const hero = top.blocks.find((b) => b.type === 'hero');
   const added = await act('edit.block.add', { ...S, page: about.id }, 'POST', { type: 'cta' }); const cta = added.open.params.block;
   // 選び先は、この会社のサイトにあるものだけ
@@ -269,28 +271,44 @@ await check('ページを足したサイト：ボタンの行き先（ほかの�
   eq(f.options.map((o) => o.value), ['#contact', '#booking', `#${top.id}`, 'tel', 'url'], '選び先');
   await act('edit.block.save', { ...S, page: about.id, block: cta }, 'PUT', { heading: 'ご相談ください', buttonText: '相談する', buttonLink__to: '#contact' });
   await act('edit.block.save', { ...S, page: top.id, block: hero.id }, 'PUT', { ctaText: '会社案内を見る', ctaLink__to: `#${about.id}` });
+  await act('edit.page.save', { ...S, page: about.id }, 'PUT', { seoTitle: '会社案内 & 地図｜さくら珈琲店', seoDescription: '会社の説明です' });
   await act('site.publish', S);
-  const walk = async (p, name) => {
-    const on = () => p.evaluate(() => ({ page: [...document.querySelectorAll('.lhp-page')].filter((x) => !x.hidden).map((x) => x.id), y: Math.round(document.getElementById('contact').getBoundingClientRect().top), bar: document.getElementById('lhp-navbar').offsetHeight }));
-    const at = async (id, what) => { await until(async () => JSON.stringify((await on()).page) === JSON.stringify([id]), `${name}：${what} ${JSON.stringify(await on())}`, 4000); };
-    await p.goto('about:blank'); await p.goto(url, { waitUntil: 'load' }); await at(top.id, '開いたとき');
-    await p.goBack(); eq(p.url(), 'about:blank', `${name}：戻るボタン 1 回で、前のページへ`);
-    await p.goto(url, { waitUntil: 'load' });
-    await p.locator('.lhp-btn-primary:visible').first().click(); await at(about.id, 'ボタンで、会社案内のページへ');
-    await p.locator('.lhp-btn-cta:visible').first().click(); await at(top.id, 'ボタンで、トップのお問い合わせへ');
-    await until(async () => { const s = await on(); return Math.abs(s.y - s.bar) < 80; }, `${name}：お問い合わせの所まで動かない`, 5000);
-    await p.goBack(); await at(about.id, '戻る');
-    await p.goto(`${url}#contact`, { waitUntil: 'load' }); await p.reload({ waitUntil: 'load' }); await at(top.id, '#contact つきの URL');
-  };
-  const p5 = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', reducedMotion: 'reduce' })).newPage(); p5.on('pageerror', (e) => errors.push(e.message));
   await until(async () => (await (await fetch(url)).text()).includes('lhp-navbar'), '公開のページに、メニューが出ない', 20_000);
-  await walk(p5, 'いまの形'); await p5.screenshot({ path: `${OUT}/pages.png` });
-  // 以前の形（2026-12-22 まで）で公開した HTML に戻して、配信で直るか
+  const p5 = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', reducedMotion: 'reduce' })).newPage(); p5.on('pageerror', (e) => errors.push(e.message));
+  const near = () => p5.evaluate(() => { const c = document.getElementById('contact'); return c ? Math.abs(c.getBoundingClientRect().top) : 9999; });
+  await p5.goto('about:blank'); await p5.goto(url, { waitUntil: 'load' });
+  eq(await p5.evaluate(() => [...document.querySelectorAll('.lhp-page')].map((x) => [x.id, x.hidden])), [[top.id, false]], '開いたページだけが入っている');
+  await p5.locator('.lhp-nav-toggle').first().click(); eq(await p5.locator('.lhp-nav-menu .lhp-nav-link').allInnerTexts(), [top.name, '会社案内'], 'メニュー'); await p5.screenshot({ path: `${OUT}/pages-menu.png` });
+  await p5.locator('.lhp-nav-menu .lhp-nav-link', { hasText: '会社案内' }).click(); await p5.waitForURL(`${url}/about`);
+  eq(await p5.title(), '会社案内 & 地図｜さくら珈琲店', '題');
+  eq(await p5.evaluate(() => [document.querySelector('link[rel=canonical]')?.href, document.querySelector('meta[name=description]')?.content, document.querySelectorAll('meta[property="og:image"]').length]), [`${url}/about`, '会社の説明です', 1], '正規 URL・説明・カードの絵');
+  await p5.screenshot({ path: `${OUT}/pages-about.png` });
+  await p5.locator('.lhp-btn-cta:visible').first().click(); await p5.waitForURL(`${url}#contact`);
+  await until(async () => (await near()) < 140, `お問い合わせの所まで動かない（${await near()}）`, 6000);
+  await p5.goBack(); eq(p5.url(), `${url}/about`, '戻る'); await p5.goBack(); eq(p5.url(), url, 'もう一度戻る'); await p5.goBack(); eq(p5.url(), 'about:blank', '前のサイトへ帰れる');
+  await p5.goto(url, { waitUntil: 'load' }); await p5.locator('.lhp-btn-primary:visible').first().click(); await p5.waitForURL(`${url}/about`);
+  eq([(await fetch(`${url}/about`)).status, (await fetch(`${url}/ABOUT`)).status, (await fetch(`${url}/nai`)).status, (await fetch(`${url}/shop`)).status], [200, 200, 404, 200], '開ける・無いページは 404・ショップは今までどおり');
+  const map = await (await fetch(`${url}/sitemap.xml`)).text(); assert(map.includes(`<loc>${url}/about</loc>`), 'サイトマップに、2 ページ目が無い');
+  await p5.close();
+});
+
+await check('以前の形で公開した HTML（ページの URL を持たない）：ボタンで画面が消えない・メニュー・戻る', async () => {
+  const { published_html: now, blocks_json: doc } = (await svc(`/sites?id=eq.${site.id}&select=published_html,blocks_json`))[0]; const [top, about] = doc.pages;
   const OLD = `function lhpPage(e,id){\n  if(e)e.preventDefault();\n  document.querySelectorAll('.lhp-page').forEach(function(el){el.hidden=true;});\n  var pg=document.getElementById(id);if(pg)pg.hidden=false;\n  window.history.pushState({},'','#'+id);\n}\nwindow.addEventListener('DOMContentLoaded',function(){\n  var hash=window.location.hash.slice(1);\n  var startId=hash||'${top.id}';\n  lhpPage(null,startId);\n});\nwindow.addEventListener('popstate',function(){\n  var hash=window.location.hash.slice(1)||'${top.id}';\n  lhpPage(null,hash);\n});`;
-  const row = (await svc(`/sites?id=eq.${site.id}&select=published_html`))[0].published_html; const a = row.indexOf('var LHP_FIRST='), z = row.indexOf("window.addEventListener('hashchange',lhpHash);") + "window.addEventListener('hashchange',lhpHash);".length;
+  const a = now.indexOf('var LHP_FIRST='), end = "window.addEventListener('hashchange',lhpHash);", z = now.indexOf(end) + end.length;
   assert(a > 0 && z > a, '公開の HTML に、いまの切り替えが無い');
-  await svc(`/sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ published_html: row.slice(0, a) + OLD + row.slice(z) }) });
-  await walk(p5, '以前の形'); await p5.close();
+  const before = (now.slice(0, a) + OLD + now.slice(z)).replace(/<!--\/?lhp-page:\d+-->/g, '').replace(/,"path":"[^"]*"/g, '')
+    .replace(/<a class="(lhp-nav[^"]*)" data-page="([^"]*)" href="[^"]*" onclick="lhpPage\(event,this\)">([^<]*)<\/a>/g, (_m, c, id, t) => `<button class="${c}" data-page="${id}" onclick="lhpPage(event,'${id}')">${t}</button>`);
+  await svc(`/sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ published_html: before }) });
+  const p = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', reducedMotion: 'reduce' })).newPage(); p.on('pageerror', (e) => errors.push(e.message));
+  const on = () => p.evaluate(() => [...document.querySelectorAll('.lhp-page')].filter((x) => !x.hidden).map((x) => x.id));
+  const at = (id, what) => until(async () => JSON.stringify(await on()) === JSON.stringify([id]), `${what}`, 4000);
+  await p.goto('about:blank'); await p.goto(url, { waitUntil: 'load' }); await at(top.id, '開いたとき'); await p.goBack(); eq(p.url(), 'about:blank', '戻るボタン 1 回で、前のページへ');
+  await p.goto(url, { waitUntil: 'load' }); await p.locator('.lhp-btn-primary:visible').first().click(); await at(about.id, 'ボタンで、会社案内のページへ');
+  await p.locator('.lhp-btn-cta:visible').first().click(); await at(top.id, 'ボタンで、トップのお問い合わせへ（画面が消えない）'); await p.goBack(); await at(about.id, '戻る');
+  await p.goto('about:blank'); await p.goto(`${url}#${about.id}`, { waitUntil: 'load' }); await at(about.id, '# つきの URL で、2 ページ目を開く');
+  eq((await fetch(`${url}/about`)).status, 404, 'ページの URL は、公開し直してから');
+  await svc(`/sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ published_html: now }) }); await p.close();
 });
 
 await check('画面のエラー（JavaScript の例外・小窓）が出ていない', async () => {

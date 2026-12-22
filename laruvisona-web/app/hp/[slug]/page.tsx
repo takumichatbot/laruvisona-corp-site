@@ -11,7 +11,7 @@ import { listUrl } from '@/lib/hp-seo-content';
 import type { Metadata } from 'next';
 import PublishedSite from '@/components/PublishedSite';
 import { stripDuplicateHeadMeta, applyAbWinner } from '@/lib/published-html';
-import { replaceOldPageSwitch } from '@/lib/page-switch';
+import { publicPages, replaceOldPageSwitch, servePage } from '@/lib/page-switch';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
 
@@ -25,13 +25,14 @@ function getServiceClient() {
 }
 
 interface Props {
-  params: Promise<{ slug: string }>;
+  /* page：ページがいくつもあるサイトの、2 ページ目から先（/hp/<slug>/menu。app/hp/[slug]/[page]/page.tsx が、この部品をそのまま使う） */
+  params: Promise<{ slug: string; page?: string }>;
   /* ?lang=en のように言語を指定して開ける。保存してある翻訳をあてる。 */
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
-  const { slug: rawSlug } = await params;
+  const { slug: rawSlug, page: pageName = '' } = await params;
   const query = (await searchParams) ?? {};
   const lang = Array.isArray(query.lang) ? query.lang[0] : query.lang;
   const slug = decodeSlug(rawSlug);
@@ -67,9 +68,14 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   // 同じサイトがパス形式・サブドメイン形式・独自ドメイン形式で開ける。
   // 開かれたホストに合わせて、そのサイトの正規URLを1つに決める。
   // 正規URLは保存された公開先の方針から一意に決める（入口のホストで変えない）
-  const canonical = canonicalBase(data as { slug?: string | null; custom_domain?: string | null });
-  const ogTitle = pub.ogTitle;
-  const ogDesc = pub.ogDescription;
+  const top = canonicalBase(data as { slug?: string | null; custom_domain?: string | null });
+  // 2 ページ目から先：題・説明・正規URLは、そのページのもの（公開した HTML に入っている値。lib/page-switch.ts）
+  const own = pageName ? publicPages(String(data.published_html ?? '')).find((x) => x.path === `/${pageName.toLowerCase()}`) : undefined;
+  if (pageName && !own) return { title: 'Not Found' };
+  const canonical = own ? `${top}${own.path}` : top;
+  const title = own?.title || pub.title, description = own?.desc || pub.description;
+  const ogTitle = own?.title || pub.ogTitle;
+  const ogDesc = own?.desc || pub.ogDescription;
 
   // 用意してある言語を検索側へ伝える。翻訳済みのページは、その言語のURLを正規とする。
   const locales = Object.keys((settings.translations ?? {})).filter(isTranslationLocale);
@@ -81,8 +87,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     : undefined;
 
   const metadata: Metadata = {
-    title: translateOne(translated?.map, pub.title) || pub.title,
-    description: translateOne(translated?.map, pub.description) || pub.description,
+    title: translateOne(translated?.map, title) || title,
+    description: translateOne(translated?.map, description) || description,
     alternates: {
       canonical: translated && isTranslationLocale(lang) ? `${canonical}?lang=${lang}` : canonical,
       ...(languages ? { languages } : {}),
@@ -96,7 +102,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       url: canonical,
       type: 'website',
       // If ogImage is explicitly set in builder, use it; otherwise opengraph-image.tsx handles it
-      ...(ogImage ? { images: [{ url: ogImage, width: 1200, height: 630, alt: ogTitle }] } : {}),
+      // （2 ページ目から先は、自動生成のカードがそのままでは付かないので、サイトのカードの URL を書く）
+      ...(ogImage ? { images: [{ url: ogImage, width: 1200, height: 630, alt: ogTitle }] } : own ? { images: [{ url: `${top}/opengraph-image`, width: 1200, height: 630, alt: ogTitle }] } : {}),
     },
     twitter: {
       card: 'summary_large_image',
@@ -111,7 +118,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 
 export default async function PublishedSitePage({ params, searchParams }: Props) {
-  const { slug: rawSlug } = await params;
+  const { slug: rawSlug, page: pageName = '' } = await params;
   const query = (await searchParams) ?? {};
   const langParam = Array.isArray(query.lang) ? query.lang[0] : query.lang;
   const slug = decodeSlug(rawSlug);
@@ -187,9 +194,13 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   const translation = isTranslationLocale(langParam)
     ? translationFor(site.settings_json as Record<string, unknown>, langParam)
     : null;
-  const localizedHtml = translation
+  const wholeHtml = translation
     ? applyTranslationToHtml(site.published_html, translation.map)
     : site.published_html;
+  // ページがいくつもあるサイト：開かれたページだけを残して、ほかのページへは本物の URL でつなぐ（lib/page-switch.ts）
+  const served = servePage(wholeHtml, { page: pageName, base, lang: translation ? langParam : null });
+  if (served === 'none' || (pageName && !served)) notFound();
+  const localizedHtml: string = served ? served.html : wholeHtml;
 
   // Ensure the first <img> in the page is eager-loaded (improves LCP)
   /*

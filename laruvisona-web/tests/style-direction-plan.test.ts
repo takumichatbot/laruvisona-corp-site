@@ -14,6 +14,13 @@ const PH = '/studio/placeholders/construction.webp';
 function site() {
   const s = makeStarterSite(intake, 'calm');
   s.pages[0].blocks = s.pages[0].blocks.map(b => b.type === 'gallery' ? { ...b, data: { ...b.data, images: [PH, PH, PH] } } : b);
+  // 色が数値だけで入っている作品（2026-12-22 より前に作ったもの）として見る。今のはじめのサイトは、色を役割で持つ（tests/studio-start-colors.test.ts）
+  s.pages[0].blocks = s.pages[0].blocks.map(b => {
+    const data = { ...b.data } as Record<string, unknown>;
+    delete data.colorRoles;
+    if (b.type === 'contact') Object.assign(data, { buttonColor: '#1e3a8a', bgColor: '#f8fafc' });
+    return { ...b, data };
+  });
   const second: Page = { id: 'page-2', name: '会社案内', path: '/about', seo: s.pages[0].seo!, blocks: [{ id: 'p2', type: 'paragraph', data: { text: '2ページ目の本文', align: 'center' } }] };
   return { ...s, pages: [...s.pages, second], settings: { ...s.settings, notifyEmail: 'owner@example.com', customCss: '.x{color:red}', gaTrackingId: 'G-TEST', larubot: true } };
 }

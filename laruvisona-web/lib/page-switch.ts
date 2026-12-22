@@ -1,19 +1,123 @@
 /*
-  ページがいくつもあるサイトの、ページの切り替え（公開した HTML の中で動くスクリプト）。2026-12-22
+  ページがいくつもあるサイトの、ページの分け方。2026-12-22
 
-  以前の形には、2 つの不具合があった（最初の版から。2026-12-22 に手元のブラウザで確かめた）：
+  1. 公開のページ（/hp/<slug>・独自ドメイン）：ページごとに本物の URL を持つ（/menu など）。
+     公開した HTML（published_html）には全部のページが入っているので、配信のときに、開かれたページだけを残して、
+     ほかのページへの # リンクを本物の URL に替える（servePage）。題・説明・正規 URL・サイトマップもページごと。
+     アプリの「ページの URL」は、前から「公開の URL の後ろに付きます」と書いていたが、どこも使っておらず、開けなかった
+  2. 書き出した HTML（1 枚のファイル）と、制作スタジオのプレビュー：1 枚の中で、# の後ろでページを切り替える（pageSwitchJs）
+  3. 以前の形で公開した HTML（ページの URL を持たない）：2 と同じ切り替えで動かす（replaceOldPageSwitch）
+
+  以前の切り替えには、2 つの不具合があった（最初の版から。手元のブラウザで確かめた）：
   ・「お問い合わせ（#contact）」のように、ページの中の場所へ行くボタンを押すと、画面がまっ白になる
     （# の後ろを、いつもページの名前として扱い、全部のページを隠していた）
-  ・開いたときと戻るときに、そのたび履歴を足していたので、戻るボタンで前のサイトへ帰れない
-  いまの形：
-  ・# の後ろがページの中の場所なら、その場所のあるページを開いて、そこまで動かす。無い場所なら、いまのページのまま
-  ・履歴を足すのは、メニューでページを替えたときだけ
-
-  公開済みの HTML（published_html）にも以前の形が残っているので、配信のときに差し替える（replaceOldPageSwitch。lib/published-html.ts の決まりと同じく、元の行は書き換えない）
+  ・開いたときと戻るときに、そのたび履歴を足していたので、戻るボタンで前のサイトへ帰れない（1 枚のファイルで開いたとき）
 */
-import { jsonForScript } from './safe-markup';
+import { escapeHtml, jsonForScript } from './safe-markup';
 
-/** ページの見出し・説明（LHP_SEO）のあとに置くスクリプトの中身 */
+/* ── ページの URL ── */
+export const PAGE_PATH = /^\/[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+/** 公開のサイトが、ほかのことに使っている URL（app/hp/[slug]/ の下・proxy.ts がそのまま通す所） */
+export const RESERVED_PAGE_PATHS: ReadonlySet<string> = new Set(['/articles', '/post', '/reserve', '/shop', '/opengraph-image', '/api', '/hp', '/laruhp']);
+
+/** 各ページの、公開の URL の後ろに付く所（最初のページは /）。使えない名前・重なる名前のページは /page-2 の形にする */
+export function pagePaths(pages: Array<{ path?: unknown }>): string[] {
+  const own = pages.map((p) => String(p?.path ?? '').trim().toLowerCase().replace(/\/+$/, ''));
+  const used = new Set<string>(['/']);
+  return own.map((path, i) => {
+    if (!i) return '/';
+    let use = PAGE_PATH.test(path) && !RESERVED_PAGE_PATHS.has(path) && !used.has(path) ? path : '';
+    for (let n = i + 1; !use; n++) if (!used.has(`/page-${n}`) && !own.includes(`/page-${n}`)) use = `/page-${n}`;
+    used.add(use);
+    return use;
+  });
+}
+
+/* ── ページごとの題・説明・URL（公開した HTML の中の LHP_SEO）── */
+type PageSeo = { title?: string; desc?: string; path?: string };
+const SEO = /var LHP_SEO=(\{[^\n]*\});\n/;
+export function readPageSeo(html: string): Record<string, PageSeo> | null {
+  const m = SEO.exec(html);
+  if (!m) return null;
+  try { const v = JSON.parse(m[1]) as unknown; return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, PageSeo> : null; } catch { return null; }
+}
+/** 題と説明を 1 つずつ替える（null：そのまま） */
+export function mapPageSeo(html: string, change: (text: string) => string | null): string {
+  const seo = readPageSeo(html);
+  if (!seo) return html;
+  const one = (t: string | undefined) => (typeof t === 'string' && t ? change(t) ?? t : t);
+  const next = Object.fromEntries(Object.entries(seo).map(([id, x]) => [id, { ...x, title: one(x?.title), desc: one(x?.desc) }]));
+  return html.replace(SEO, () => `var LHP_SEO=${jsonForScript(next)};\n`);
+}
+/** 公開した HTML に入っている、ページごとの題と説明（訳すもとにする） */
+export function pageSeoTexts(html: string): string[] {
+  return Object.values(readPageSeo(html) ?? {}).flatMap((x) => [x?.title, x?.desc]).filter((t): t is string => typeof t === 'string' && !!t);
+}
+/** 公開した HTML の、最初のページのほかのページの URL（サイトマップ・題を決めるとき）。ページの URL を持たない HTML は空 */
+export function publicPages(html: string): Array<{ id: string; path: string; title: string; desc: string }> {
+  const seo = readPageSeo(html);
+  if (!seo) return [];
+  const all = Object.entries(seo).map(([id, x]) => ({ id, path: typeof x?.path === 'string' ? x.path : '', title: x?.title ?? '', desc: x?.desc ?? '' }));
+  return all.every((x) => x.path) ? all : [];
+}
+
+/* ── 書き出すときの、ページの入れ物（配信のときに、ページごとに切り分けられるように印を付ける）── */
+export const pageBox = (index: number, id: string, html: string): string =>
+  `<!--lhp-page:${index}--><div id="${escapeHtml(id)}" class="lhp-page"${index > 0 ? ' hidden' : ''}>${html}</div><!--/lhp-page:${index}-->`;
+const BOX = /<!--lhp-page:(\d+)--><div id="([^"]*)" class="lhp-page"(?: hidden)?>([\s\S]*?)<!--\/lhp-page:\1-->/g;
+/** メニュー（いくつもページがあるとき）。書き出したファイルでも動くように、行き先は # で書く */
+export function pageMenu(siteName: string, pages: Array<{ id: string; name: string }>): string {
+  const link = (cls: string, id: string, text: string) => `<a class="${cls}" data-page="${escapeHtml(id)}" href="#${escapeHtml(encodeURIComponent(id))}" onclick="lhpPage(event,this)">${escapeHtml(text)}</a>`;
+  return `<nav class="lhp-navbar" id="lhp-navbar">
+  <div class="lhp-navbar-inner">
+    ${link('lhp-navbar-brand', pages[0].id, siteName)}
+    <button class="lhp-nav-toggle" aria-label="メニュー" onclick="document.getElementById('lhp-nav-menu').classList.toggle('lhp-nav-open')">☰</button>
+    <ul class="lhp-nav-menu" id="lhp-nav-menu">
+      ${pages.map((p) => `<li>${link('lhp-nav-link', p.id, p.name)}</li>`).join('')}
+    </ul>
+  </div>
+</nav>`;
+}
+
+const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+const decode = (t: string) => t.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => ENTITIES[m] ?? m);
+const percent = (t: string) => { try { return decodeURIComponent(t); } catch { return t; } };
+
+export type ServedPage = { html: string; id: string; path: string };
+/**
+ * 公開した HTML から、開かれたページだけの HTML を作る。
+ * page：URL の後ろ（'' は最初のページ）・base：サイトの正規 URL・lang：訳したページの言葉（リンクにも引き継ぐ）
+ * null：ページごとの URL を持たない HTML（ページが 1 つ・以前の形）。'none'：そのページは無い
+ */
+export function servePage(html: string, o: { page: string; base: string; lang?: string | null }): ServedPage | 'none' | null {
+  const pages = publicPages(html);
+  if (!pages.length || !html.includes('<!--lhp-page:0-->')) return null;
+  const start = pages.find((x) => x.path === (o.page ? `/${o.page.toLowerCase()}` : '/'));
+  if (!start) return 'none';
+  const byId = new Map(pages.map((x) => [x.id, x]));
+  const url = (id: string) => `${o.base.replace(/\/$/, '')}${byId.get(id)!.path === '/' ? '' : byId.get(id)!.path}${o.lang ? `?lang=${encodeURIComponent(o.lang)}` : ''}`;
+  // 場所の名前（お問い合わせ・予約など）→ それがあるページ。同じ名前が、開いたページにもあれば、そちら
+  const owner = new Map<string, string>();
+  let out = html.replace(BOX, (_m, _n: string, raw: string, body: string) => {
+    const id = decode(raw);
+    for (const a of body.matchAll(/\sid="([^"]+)"/g)) if (id === start.id || !owner.has(decode(a[1]))) owner.set(decode(a[1]), id);
+    return id === start.id ? `<div id="${raw}" class="lhp-page">${body}` : '';
+  });
+  // ほかのページ・ほかのページの中の場所へのリンクを、本物の URL に
+  out = out.replace(/\shref="#([^"]+)"/g, (m, raw: string) => {
+    const to = percent(decode(raw));
+    if (byId.has(to)) return ` href="${escapeHtml(url(to))}"`;
+    const at = owner.get(to);
+    return at && at !== start.id ? ` href="${escapeHtml(url(at))}#${raw}"` : m;
+  });
+  out = out.replace(/\sonclick="lhpPage\(event,this\)"/g, '')
+    .replace(`<a class="lhp-nav-link" data-page="${escapeHtml(start.id)}"`, (m) => `${m.replace('lhp-nav-link', 'lhp-nav-link lhp-nav-active')} aria-current="page"`)
+    .replace(/<script>\nvar LHP_SEO=[^\n]*\n[\s\S]*?<\/script>/, '');
+  return { html: out, id: start.id, path: start.path };
+}
+
+/* ── 1 枚の中での切り替え（書き出したファイル・プレビュー・以前の形で公開した HTML）── */
+/** ページの題・説明（LHP_SEO）のあとに置くスクリプトの中身 */
 export function pageSwitchJs(firstId: string): string {
   return `var LHP_FIRST=${jsonForScript(firstId)},LHP_ON=false;
 function lhpShow(id){
@@ -33,48 +137,24 @@ function lhpShow(id){
   var bar=document.getElementById('lhp-navbar');
   window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+window.pageYOffset-(bar?bar.offsetHeight:0)));
 }
-function lhpPage(e,id){
+function lhpPage(e,to){
   if(e)e.preventDefault();
-  if(window.location.hash.slice(1)!==id)window.history.pushState({},'','#'+id);
+  var id=typeof to==='string'?to:to.getAttribute('data-page');
+  if(lhpId()!==id)window.history.pushState({},'','#'+encodeURIComponent(id));
   lhpShow(id);
 }
-function lhpHash(){
+function lhpId(){
   var id=window.location.hash.slice(1);
-  try{id=decodeURIComponent(id);}catch(e){}
-  lhpShow(id);
+  try{return decodeURIComponent(id);}catch(e){return id;}
 }
-window.addEventListener('DOMContentLoaded',lhpHash);
+function lhpHash(){lhpShow(lhpId());}
+if(document.readyState==='loading')window.addEventListener('DOMContentLoaded',lhpHash);else lhpHash();
 window.addEventListener('popstate',lhpHash);
 window.addEventListener('hashchange',lhpHash);`;
 }
 
 const OLD = /function lhpPage\(e,id\)\{\n {2}if\(e\)e\.preventDefault\(\);\n {2}document\.querySelectorAll\('\.lhp-page'\)[\s\S]*?var startId=hash\|\|'([^']{1,80})';[\s\S]*?window\.addEventListener\('popstate',function\(\)\{[\s\S]*?\n\}\);/;
-
-/* ── ページごとの題と説明（LHP_SEO）。ページを替えたときに、ブラウザの題がこれに替わる ── */
-type PageSeo = Record<string, { title?: string; desc?: string }>;
-const SEO = /var LHP_SEO=(\{[^\n]*\});\n/;
-function readSeo(html: string): PageSeo | null {
-  const m = SEO.exec(html);
-  if (!m) return null;
-  try { const v = JSON.parse(m[1]) as unknown; return v && typeof v === 'object' && !Array.isArray(v) ? v as PageSeo : null; } catch { return null; }
-}
-/** 題と説明を 1 つずつ替える（null：そのまま） */
-export function mapPageSeo(html: string, change: (text: string) => string | null): string {
-  const seo = readSeo(html);
-  if (!seo) return html;
-  const one = (t: string | undefined) => (typeof t === 'string' && t ? change(t) ?? t : t);
-  const next = Object.fromEntries(Object.entries(seo).map(([id, x]) => [id, { title: one(x?.title), desc: one(x?.desc) }]));
-  return html.replace(SEO, () => `var LHP_SEO=${jsonForScript(next)};\n`);
-}
-/** 公開の HTML に入っている、ページごとの題と説明（訳すもとにする） */
-export function pageSeoTexts(html: string): string[] {
-  return Object.values(readSeo(html) ?? {}).flatMap((x) => [x?.title, x?.desc]).filter((t): t is string => typeof t === 'string' && !!t);
-}
-
-const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
-const decode = (t: string) => t.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => ENTITIES[m] ?? m);
-
-/** 公開済みの HTML の、以前の切り替えを、いまの形に差し替える（ページが 1 つのサイト・いまの形の HTML は、そのまま） */
+/** 以前の形で公開した HTML の切り替えを、いまの形に差し替える（ページが 1 つのサイト・いまの形の HTML は、そのまま） */
 export function replaceOldPageSwitch(html: string): string {
   const s = String(html ?? '');
   if (!s.includes('function lhpPage(e,id){')) return s;

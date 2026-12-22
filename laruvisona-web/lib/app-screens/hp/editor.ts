@@ -13,18 +13,20 @@ import { randomUUID } from 'node:crypto';
 import type { Block as SiteBlock, Page } from '@/types/laruHP';
 import { BLOCK_DEFS, BLOCK_GUIDES, blockLabel, blockSummary, defaultBlockData, isPhotoList, type FieldDef } from '@/lib/studio-schema';
 import { DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, SITE_FONTS, type SiteDesign } from '@/lib/site-design';
+import { readableTheme } from '@/lib/readable';
 import { STUDIO_PALETTES } from '@/lib/studio-palettes';
 import { editStudioBlock } from '@/lib/studio-image';
 import { colorRolesOf, ROLE_LABEL, type ColorRole, type RoleKey } from '@/lib/theme-roles';
 import { aiFields, applySectionProposal, type SectionProposal } from '@/lib/studio-ai';
 import { appOrigin } from '@/lib/public-site-url';
 import { mapEmbedUrl, mapPlaceOf, mapSearchUrl } from '@/lib/map-embed';
+import { PAGE_PATH, pagePaths, RESERVED_PAGE_PATHS } from '@/lib/page-switch';
 import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   AppFail, doPath, fieldError, notFound, oneLine, toScreen, vText,
   type Action, type Block, type Field, type Option, type Screen, type Values,
 } from '../wire';
-import { loadSite, sObj, sText, type SiteRow } from './common';
+import { bareUrl, loadSite, publicUrl, sObj, sText, type SiteRow } from './common';
 import { photoPlace, type PhotoPlace } from './photo-source';
 import { isPlaceType } from './place';
 
@@ -264,7 +266,7 @@ async function editScreen(e: Env): Promise<Screen> {
     {
       type: 'list', id: 'pages', title: 'ページ',
       items: doc.pages.map((p, i) => ({
-        id: p.id, title: str(p.name) || '（名前なし）', sub: `${str(p.path) || '/'}・節 ${blocksOf(p).length}`,
+        id: p.id, title: str(p.name) || '（名前なし）', sub: `${pagePaths(doc.pages)[i]}・節 ${blocksOf(p).length}`,
         open: toScreen('hp.edit.page', { site: site.id, page: p.id }),
         ...(write && n > 1 ? { actions: [
           ...(i > 0 ? [{ label: '上へ', method: 'POST' as const, path: doPath('edit.page.move', { site: site.id, page: p.id, dir: 'up' }), then: 'reload' as const }] : []),
@@ -274,7 +276,7 @@ async function editScreen(e: Env): Promise<Screen> {
       ...(write ? { add: { label: 'ページを足す', method: 'POST' as const, path: doPath('edit.page.add', { site: site.id }), then: 'reload' as const,
         input: [
           { key: 'name', label: 'ページの名前', type: 'text', required: true, max: 40, placeholder: '例：メニュー' },
-          { key: 'path', label: 'ページの URL（英数字とハイフン）', type: 'text', required: true, max: 40, placeholder: '例：menu', help: '公開の URL の後ろに付きます（/menu）' },
+          { key: 'path', label: 'ページの URL（英数字とハイフン）', type: 'text', required: true, max: 40, placeholder: '例：menu', help: '公開の URL の後ろに付きます（例：https://…/menu）' },
         ] } } : {}),
     },
     { type: 'list', id: 'design', title: 'サイト全体', items: [
@@ -291,6 +293,7 @@ async function pageScreen(e: Env): Promise<Screen> {
   const { page, index } = pageOf(doc, e);
   const write = canWrite(e.ctx);
   const list = blocksOf(page);
+  const path = pagePaths(doc.pages)[index];
   const q = { site: site.id, page: page.id };
   const blocks: Block[] = [
     {
@@ -312,8 +315,8 @@ async function pageScreen(e: Env): Promise<Screen> {
       type: 'form', id: 'page', title: 'このページの設定',
       fields: [
         { key: 'name', label: 'ページの名前', type: 'text', value: str(page.name), required: true, max: 40, readonly: !write },
-        { key: 'path', label: 'ページの URL', type: 'text', value: str(page.path) || '/', max: 41, readonly: !write || index === 0,
-          help: index === 0 ? '最初のページの URL は / のままです。' : '英数字とハイフン（例：/menu）' },
+        { key: 'path', label: 'ページの URL', type: 'text', value: path, max: 41, readonly: !write || index === 0,
+          help: index === 0 ? '最初のページは、サイトの URL のままで開きます。' : `英数字とハイフン（例：/menu）。公開すると ${bareUrl(`${publicUrl(site) ?? ''}${path}`)} で開けます。${site.published ? '変えて公開し直すと、前の URL では開けなくなります。' : ''}` },
         { key: 'seoTitle', label: '検索結果に出す題（このページ）', type: 'text', value: str(page.seo?.title), max: 70, readonly: !write },
         { key: 'seoDescription', label: '検索結果に出す説明（このページ）', type: 'textarea', value: str(page.seo?.description), max: 200, readonly: !write },
       ],
@@ -456,12 +459,13 @@ async function designScreen(e: Env): Promise<Screen> {
   fields.push({ key: 'fontFamily', label: '書体', type: 'select', value: SITE_FONTS.some((f) => f.value === s.fontFamily) ? String(s.fontFamily) : '', readonly: ro,
     options: [...(SITE_FONTS.some((f) => f.value === s.fontFamily) ? [] : [{ value: '', label: '標準（いまのまま）' }]), ...SITE_FONTS.map((f) => ({ value: f.value, label: f.label }))] });
   if (d) {
-    for (const [key, label, help] of COLORS) fields.push({ key, label, type: 'color', value: String(d[key]), readonly: ro, ...(help ? { help } : {}) });
-    for (const [key, label, min, max, step] of NUMBERS) fields.push({ key, label, type: 'number', value: Number(d[key]), min, max, step, readonly: ro });
-    fields.push({ key: 'space', label: '節と節のあいだ', type: 'select', value: d.space, readonly: ro, options: [...SELECTS.space] });
-    fields.push({ key: 'buttonShape', label: 'ボタンの形', type: 'select', value: d.buttonShape, readonly: ro, options: [...SELECTS.buttonShape] });
-    fields.push({ key: 'titleRule', label: '見出しの飾り線', type: 'select', value: d.titleRule, readonly: ro, options: [...SELECTS.titleRule] });
-    fields.push({ key: 'photoRatio', label: '写真の比率', type: 'select', value: d.photoRatio, readonly: ro, help: '並べた写真の切り取り方', options: [...SELECTS.photoRatio] });
+    // ふだんは、雰囲気・色の組み合わせ・差し色だけで足りる。1 つずつの色・大きさ・形は「くわしい設定」に（fine）
+    for (const [key, label, help] of COLORS) fields.push({ key, label, type: 'color', value: String(d[key]), readonly: ro, ...(help ? { help } : {}), ...(key === 'accent' ? {} : { fine: true }) });
+    for (const [key, label, min, max, step] of NUMBERS) fields.push({ key, label, type: 'number', value: Number(d[key]), min, max, step, readonly: ro, fine: true });
+    fields.push({ key: 'space', label: '節と節のあいだ', type: 'select', value: d.space, readonly: ro, options: [...SELECTS.space], fine: true });
+    fields.push({ key: 'buttonShape', label: 'ボタンの形', type: 'select', value: d.buttonShape, readonly: ro, options: [...SELECTS.buttonShape], fine: true });
+    fields.push({ key: 'titleRule', label: '見出しの飾り線', type: 'select', value: d.titleRule, readonly: ro, options: [...SELECTS.titleRule], fine: true });
+    fields.push({ key: 'photoRatio', label: '写真の比率', type: 'select', value: d.photoRatio, readonly: ro, help: '並べた写真の切り取り方', options: [...SELECTS.photoRatio], fine: true });
   }
   fields.push({ key: 'heroLayout', label: '最初の画面の組み方', type: 'select', value: typeof s.heroLayout === 'string' ? s.heroLayout : 'center', readonly: ro, options: [...SELECTS.heroLayout] });
   fields.push({ key: 'animLevel', label: '動き', type: 'select', value: typeof s.animLevel === 'string' ? s.animLevel : 'subtle', readonly: ro, help: '読みづらいと感じたら「なし」にしてください', options: [...SELECTS.animLevel] });
@@ -488,11 +492,12 @@ function beforeTail(list: SiteBlock[]): number {
   if (at < list.length && list[at - 1]?.type === 'heading') at--;
   return at === 0 ? list.length : at;
 }
-const PATH = /^\/[a-z0-9][a-z0-9-]{0,39}$/;
+/** ページの URL（公開のページは、サイトの URL の後ろにこれを付けて開ける。lib/page-switch.ts） */
 function pagePath(raw: string, doc: Doc, self: string | null): string {
-  const p = `/${raw.trim().toLowerCase().replace(/^\/+/, '')}`;
-  if (!PATH.test(p)) throw fieldError('path', '英数字とハイフンで入れてください（例：menu）。');
-  if (doc.pages.some((x) => x.id !== self && str(x.path) === p)) throw fieldError('path', 'この URL のページは、もうあります。');
+  const p = `/${raw.trim().toLowerCase().replace(/^\/+|\/+$/g, '')}`;
+  if (!PAGE_PATH.test(p)) throw fieldError('path', '英数字とハイフンで入れてください（例：menu）。');
+  if (RESERVED_PAGE_PATHS.has(p)) throw fieldError('path', 'この名前は、ショップや予約などのページで使っています。ほかの名前にしてください。');
+  if (pagePaths(doc.pages).some((x, i) => doc.pages[i].id !== self && x === p)) throw fieldError('path', 'この URL のページは、もうあります。');
   return p;
 }
 function pageName(v: string | undefined): string {
@@ -822,6 +827,8 @@ const ops: Module['ops'] = {
           const design = normalizeDesign(next);
           if (JSON.stringify(design) !== JSON.stringify(cur)) patch.design = design;
           if (design.accent !== cur.accent) patch.accentColor = design.accent;
+          // 文字と地の色が近いと読めないので、公開のページでは読める濃さにして出す（lib/readable.ts）。保存する色は選んだまま。そのことを伝える
+          if (patch.design && readableTheme(design).ink.toLowerCase() !== design.ink.toLowerCase()) message = `${message}。文字の色が地の色と近いので、ページでは読める色にして出します`;
         }
         if (font && font !== s.fontFamily) patch.fontFamily = font;
       }

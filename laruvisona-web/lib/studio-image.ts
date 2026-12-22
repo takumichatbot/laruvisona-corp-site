@@ -25,7 +25,7 @@ export function editStudioBlock(
   value: unknown,
 ): Block {
   // 色を選び直した欄は、テーマの色への追従（lib/theme-roles.ts）を外す
-  const data = releaseEditedColorRoles(block.data, { ...block.data, [key]: value });
+  const data = releaseEditedColorRoles(block.data, { ...block.data, [key]: value }, key);
   if (
     block.type === "hero" &&
     key === "bgImage" &&

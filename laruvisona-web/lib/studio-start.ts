@@ -4,6 +4,7 @@ import { orderForGoal, type IntakeAnswers } from "@/lib/studio-schema";
 import type { Block, Page, SEOSettings } from "@/types/laruHP";
 import { composeIndustry } from '@/lib/studio-blueprints';
 import { starterTemplate } from '@/lib/starter-template';
+import type { ColorRole, RoleKey } from '@/lib/theme-roles';
 
 /*
  * 見本写真は「こんな写真を入れる場所」と分かれば十分。
@@ -167,6 +168,14 @@ const EMPTY: SEOSettings = {
   ogImage: "",
 };
 
+/** はじめのサイトの、節ごとの色の役割（地の色・文字の色・ボタンの色を、サイト全体の配色のどれに合わせるか） */
+const STARTER_ROLES: Partial<Record<Block["type"], Partial<Record<RoleKey, ColorRole>>>> = {
+  hero: { bgColor: "bg", textColor: "ink" },
+  booking: { bgColor: "surface", buttonColor: "accent" },
+  contact: { bgColor: "bg", buttonColor: "accent" },
+  cta: { bgColor: "surface", textColor: "ink" },
+};
+
 /** 選ぶ前の完成像と、選んだ後の編集内容は同じデータから作る。AIの生成処理ではない。 */
 export function makeStarterSite(intake: IntakeAnswers, presetId: string) {
   const preset =
@@ -206,6 +215,10 @@ export function makeStarterSite(intake: IntakeAnswers, presetId: string) {
       data: {
         heading: "ご予約のご相談",
         subtext: "希望日時をお送りください。確認後にご連絡します。",
+        // 時間とボタンの文字（前は無く、選ぶ欄が空・ボタンの文字が空のまま公開されていた。2026-12-22）
+        mode: "simple",
+        timeSlots: ["10:00", "11:00", "13:00", "14:00", "15:00", "16:00", "17:00"],
+        buttonText: "希望日時を送る",
         bgColor: preset.design.bg,
         buttonColor: preset.design.accent,
       },
@@ -326,6 +339,12 @@ export function makeStarterSite(intake: IntakeAnswers, presetId: string) {
         b.data = { ...b.data, subtext: `${String(b.data.subtext || "")}お電話（${phone}）でも承ります。` };
   }
   blocks = composeIndustry(orderForGoal(blocks, intake.goal), intake.industry, { area: intake.area });
+  // 節ごとの色も、選んだデザインに合わせる（2026-12-22）。ひな形に書いてある色のままだと、
+  // 茶色の店のサイトに、桃色の地・紺のボタン・黒のボタンが混ざっていた。役割で持つので、あとで配色を替えても付いてくる（lib/theme-roles.ts）
+  blocks = blocks.map((b) => {
+    const roles = STARTER_ROLES[b.type];
+    return roles ? { ...b, data: { ...b.data, ...Object.fromEntries(Object.entries(roles).map(([key, role]) => [key, preset.design[role]])), colorRoles: { ...roles } } } : b;
+  });
   const seo = {
     ...EMPTY,
     title: [intake.name, intake.area].filter(Boolean).join(" | "),

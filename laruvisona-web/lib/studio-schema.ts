@@ -442,7 +442,7 @@ export function orderForGoal(blocks: Block[], goal: IntakeAnswers['goal']): Bloc
     色は、サイト全体の配色に合わせておく（colorRoles：lib/theme-roles.ts）。数値の色は、配色の設定が無い作品のときに使う */
 export function defaultBlockData(type: string): Record<string, unknown> {
   const base: Record<string, Record<string, unknown>> = {
-    hero: { heading: '', subheading: '', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#ffffff', textColor: '#111111' },
+    hero: { heading: '', subheading: '', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#ffffff', textColor: '#111111', colorRoles: { bgColor: 'bg', textColor: 'ink' } },
     heading: { text: '見出し', subtext: '', align: 'center' },
     paragraph: { text: '', align: 'left' },
     image: { src: '', alt: '', height: 320 },
@@ -455,7 +455,7 @@ export function defaultBlockData(type: string): Record<string, unknown> {
     contact: { heading: 'お問い合わせ', subtext: '', fields: ['name', 'email', 'phone', 'message'], buttonText: '送信する', buttonColor: '#2563eb', bgColor: '#ffffff', colorRoles: { buttonColor: 'accent', bgColor: 'bg' } },
     'two-col': { col1Title: '', col1Text: '', col2Title: '', col2Text: '' },
     map: { heading: '地図', embedUrl: '', height: 320 },
-    cta: { heading: '', subtext: '', buttonText: '', buttonLink: '#contact', bgColor: '#111827' },
+    cta: { heading: '', subtext: '', buttonText: '', buttonLink: '#contact', bgColor: '#111827', colorRoles: { bgColor: 'surface', textColor: 'ink' } },
     tabs: { heading: '', items: [] },
     services: {heading:'商品・サービス',items:[]},
     testimonials: {heading:'お客様の声',items:[]},

@@ -192,6 +192,10 @@ test('デザイン：見本を選ぶと見本の見た目に・色の組み合�
   assert.equal((await failOf(run('edit.design.save', op(envOf('admin', withDesign, {}).env, { radius: 99 })))).extra.fields?.radius, '0〜32 の数で入れてください。');
   assert.equal((await failOf(run('edit.design.save', op(envOf('admin', withDesign, {}).env, { accent: 'blue' })))).extra.fields?.accent, '色を選び直してください。');
   assert.equal((await run('edit.design.save', op(envOf('admin', withDesign, {}).env, { heroLayout: 'center' }))).message, '変更はありません。');
+  // 地だけを濃くした：保存する色は選んだまま。読める色にして出すことを伝える
+  const near = envOf('admin', withDesign, {});
+  const r5 = await run('edit.design.save', op(near.env, { bg: '#1e293b' }));
+  assert.match(String(r5.message), /^保存しました。文字の色が地の色と近いので、ページでは読める色にして出します。/);
 });
 
 test('AI の文章の案：見せるだけで保存しない。使うときは、案を出したときの文章と同じときだけ（変わっていれば 409）', async () => {
