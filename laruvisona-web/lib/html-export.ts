@@ -7,12 +7,13 @@ import { isDirection } from '@/lib/studio-direction';
 import { resolveColorRoles } from '@/lib/theme-roles';
 import { STYLE_DIRECTION_CSS, CALM_MOTION_CSS } from '@/lib/style-direction-css';
 import { isStarterSamplePhoto } from '@/lib/studio-image';
+import { pageSwitchJs } from '@/lib/page-switch';
 import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeToken, safeCssColor } from '@/lib/safe-markup';
 
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
 // 起動時の再生成は REPUBLISH_ON_BOOT=1 を明示したときだけ。
-export const EXPORT_VERSION = 23;
+export const EXPORT_VERSION = 24;
 
 
 /**
@@ -1998,31 +1999,7 @@ export function exportToHTML(
 </nav>
 <script>
 var LHP_SEO=${jsonForScript(pageSeoMap)};
-function lhpPage(e,id){
-  if(e)e.preventDefault();
-  document.querySelectorAll('.lhp-page').forEach(function(el){el.hidden=true;});
-  var pg=document.getElementById(id);if(pg)pg.hidden=false;
-  document.querySelectorAll('.lhp-nav-link').forEach(function(a){a.classList.remove('lhp-nav-active');});
-  var lnk=document.querySelector('[data-page="'+id+'"]');if(lnk)lnk.classList.add('lhp-nav-active');
-  document.getElementById('lhp-nav-menu').classList.remove('lhp-nav-open');
-  window.scrollTo(0,0);
-  window.history.pushState({},'','#'+id);
-  var s=LHP_SEO[id];
-  if(s){
-    document.title=s.title;
-    var m=document.querySelector('meta[name="description"]');
-    if(m)m.setAttribute('content',s.desc);
-  }
-}
-window.addEventListener('DOMContentLoaded',function(){
-  var hash=window.location.hash.slice(1);
-  var startId=hash||'${firstPage.id}';
-  lhpPage(null,startId);
-});
-window.addEventListener('popstate',function(){
-  var hash=window.location.hash.slice(1)||'${firstPage.id}';
-  lhpPage(null,hash);
-});
+${pageSwitchJs(firstPage.id)}
 </script>` : '';
 
   // デザイン設定（pagesHtml より前に宣言が必要 — renderBlock に渡すため。

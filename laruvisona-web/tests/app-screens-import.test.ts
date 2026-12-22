@@ -119,6 +119,9 @@ test('地図の節：住所を入れるだけで作れる（初めの値は、SE
   const sc = await hpRegistry.screen('hp.edit.block', a.env);
   const act = sc.blocks.flatMap((b) => (b.type === 'buttons' ? b.items : [])).find((x) => x.label === '住所から地図を作る')!;
   assert.equal((act.input![0] as { value?: string }).value, '東京都足立区千住1-2-3');
+  // 住所から作るボタンは、項目より上。埋め込みの URL と高さは「くわしい設定」にたたむ
+  assert.deepEqual(sc.blocks.slice(0, 3).map((b) => b.type), ['kv', 'buttons', 'form']);
+  assert.deepEqual(form(sc, 'block').fields.map((f) => [f.key, f.fine === true]), [['heading', false], ['embedUrl', true], ['height', true]]);
   await hpRegistry.run('edit.block.map', 'POST', op(a.env, { place: ' 足立区千住 1-2-3 ' }));
   const put = a.calls.find((c) => c.method === 'PUT')!.body as { blocks_json: { pages: Array<{ blocks: Array<{ data: { embedUrl?: string } }> }> } };
   assert.equal(put.blocks_json.pages[0].blocks[0].data.embedUrl, mapEmbedUrl('足立区千住 1-2-3'));

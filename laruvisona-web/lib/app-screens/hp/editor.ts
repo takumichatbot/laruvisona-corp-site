@@ -22,7 +22,7 @@ import { mapEmbedUrl, mapPlaceOf, mapSearchUrl } from '@/lib/map-embed';
 import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   AppFail, doPath, fieldError, notFound, oneLine, toScreen, vText,
-  type Action, type Block, type Field, type Screen, type Values,
+  type Action, type Block, type Field, type Option, type Screen, type Values,
 } from '../wire';
 import { loadSite, sObj, sText, type SiteRow } from './common';
 import { photoPlace, type PhotoPlace } from './photo-source';
@@ -199,8 +199,55 @@ function blockField(site: SiteRow, block: SiteBlock, f: FieldDef, ro: boolean): 
   const data = (block.data ?? {}) as Record<string, unknown>;
   const theme = f.type === 'color' ? themeColor(site, block, f.key) : null;
   const field = toField(theme ? { ...f, hint: `いまは、サイト全体の「${ROLE_LABEL[theme.role]}」に合わせています。ここで選ぶと、この節だけの色になります` } : f, theme ? theme.color : data[f.key], ro, photoPlace(block.type, site.industry));
-  return block.type === 'booking' && SIMPLE_BOOKING.has(f.key) ? { ...field, show_if: { key: 'mode', in: ['simple', 'calendar'] } } : field;
+  return { ...field, ...(block.type === 'booking' && SIMPLE_BOOKING.has(f.key) ? { show_if: { key: 'mode', in: ['simple', 'calendar'] } } : {}), ...(FINE_FIELD.test(f.key) ? { fine: true } : {}) };
 }
+/** ふだんは触らない項目：動く背景・写真の見せ場・色・寄せ・高さ・埋め込みの URL・入力欄の薄い文字（アプリの編集の画面の「くわしい設定」と同じ考え方） */
+const FINE_FIELD = /(?:Url|Video|Webm|Position|PositionSp|Color)$|^(?:align|height|placeholder)$/;
+/*
+  ボタンの行き先（最初の画面・ひと押し）：「#contact」「tel:…」を手で書かなくてよいように、何をするかを選ぶ形にする。2026-12-22
+  選び先：お問い合わせ・予約の節（どのページにあってもよい。lib/page-switch.ts がそのページを開く）・ほかのページ・電話・URL。どれでもない今の値は「いまのまま」
+*/
+const LINK_FIELDS = new Set(['ctaLink', 'buttonLink']);
+const linkTo = (key: string) => `${key}__to`;
+const linkTel = (key: string) => `${key}__tel`;
+function linkFields(site: SiteRow, doc: Doc, page: Page, f: FieldDef, value: unknown, ro: boolean): Field[] {
+  const v = str(value).trim();
+  const has = (type: string) => doc.pages.some((p) => blocksOf(p).some((b) => b.type === type));
+  const options: Option[] = [];
+  for (const [to, name, type] of [['#contact', 'お問い合わせの欄へ動く', 'contact'], ['#booking', '予約の欄へ動く', 'booking']] as const) {
+    if (has(type) || v === to) options.push({ value: to, label: has(type) ? name : `${name}（この節が、まだありません）` });
+  }
+  if (doc.pages.length > 1) for (const p of doc.pages) if (p.id !== page.id || v === `#${p.id}`) options.push({ value: `#${p.id}`, label: `「${str(p.name) || '（名前なし）'}」のページを開く` });
+  options.push({ value: 'tel', label: '電話をかける' }, { value: 'url', label: 'ほかのホームページを開く（URL）' });
+  const to = /^tel:/i.test(v) ? 'tel' : /^https?:\/\//i.test(v) ? 'url' : options.some((o) => o.value === v) ? v : v ? 'keep' : null;
+  if (to === 'keep') options.unshift({ value: 'keep', label: `いまのまま（${v.slice(0, 40)}）` });
+  const base = ro ? { readonly: true } : {};
+  return [
+    { ...base, key: linkTo(f.key), label: 'ボタンを押したら', type: 'select', value: to, options },
+    { ...base, key: linkTel(f.key), label: 'かける電話番号', type: 'text', input: 'tel', max: 20, value: to === 'tel' ? v.replace(/^tel:/i, '') : sText(sObj(site.settings_json, 'businessInfo'), 'phone'), placeholder: '03-1234-5678', show_if: { key: linkTo(f.key), in: ['tel'] } },
+    { ...base, key: f.key, label: '開くページの URL', type: 'text', input: 'url', max: TEXT_MAX, value: to === 'url' ? v : '', placeholder: 'https://', show_if: { key: linkTo(f.key), in: ['url'] } },
+  ];
+}
+/** 選んだ行き先を、保存する形（#contact・tel:…・https://…）に戻す。選んでいない・「いまのまま」は、変えない。行き先の文字をそのまま送ってきたとき（以前の画面）は、そのまま */
+function linkValues(fields: FieldDef[], values: Values): Values {
+  const out: Values = { ...values };
+  for (const f of fields) {
+    const to = LINK_FIELDS.has(f.key) ? vText(values, linkTo(f.key)) : undefined;
+    if (to === undefined) continue;
+    delete out[f.key];
+    if (to === 'tel') {
+      const n = (vText(values, linkTel(f.key)) ?? '').normalize('NFKC').replace(/[^\d+]/g, '');
+      if (!/^\+?\d{9,15}$/.test(n)) throw fieldError(linkTel(f.key), '電話番号を入れてください。');
+      out[f.key] = `tel:${n}`;
+    } else if (to === 'url') {
+      const u = (vText(values, f.key) ?? '').trim();
+      if (!/^https?:\/\/\S+$/i.test(u)) throw fieldError(f.key, 'https:// から始まる URL を入れてください。');
+      out[f.key] = u;
+    } else if (/^#[\w-]{1,80}$/.test(to)) out[f.key] = to;
+  }
+  return out;
+}
+
 /** 予約の節で、「本格予約」のときは使わない項目（公開のページも、ボタンだけを出す） */
 const SIMPLE_BOOKING = new Set(['serviceTypes', 'timeSlots', 'buttonText', 'subtext', 'stickyCta', 'stickyCtaText']);
 
@@ -290,10 +337,21 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
   const def = BLOCK_DEFS[block.type];
   const q = { site: site.id, page: page.id, block: block.id };
   const blocks: Block[] = [...(o.note ?? [])];
+  // 地図：住所を入れるだけで作れるようにする（埋め込みの URL は、パソコンの Google マップでないと取れない）。いちばん上に置く
+  if (block.type === 'map') {
+    const url = str((block.data as Record<string, unknown>)?.embedUrl);
+    const place = mapPlaceOf(url);
+    blocks.push({ type: 'kv', rows: [{ label: '印の場所', value: place ?? (url ? 'Google マップで取った地図' : 'まだありません（住所を入れると、地図ができます）') }] });
+    const make: Action[] = write ? [{ label: '住所から地図を作る', style: 'primary', method: 'POST', path: doPath('edit.block.map', q), then: 'reload',
+      input: [{ key: 'place', label: '住所・場所の名前', type: 'text', required: true, max: 200, value: place ?? placeOf(site), placeholder: '例：東京都足立区千住1-1-1', help: '番地まで入れると、正しい場所に印が付きます' }] }] : [];
+    // プレビューでは地図が動かないので、公開の前に、印の場所を確かめられるようにする
+    if (place) make.push({ label: 'Google マップで場所を確かめる', open: { url: mapSearchUrl(place) } });
+    if (make.length) blocks.push({ type: 'buttons', items: make });
+  }
   if (def) {
     blocks.push({
       type: 'form', id: 'block', help: def.purpose,
-      fields: def.fields.map((f) => blockField(site, shown, f, !write)),
+      fields: def.fields.flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc, page, f, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [blockField(site, shown, f, !write)])),
       ...(write ? { submit: { label: '保存', method: 'PUT' as const, path: doPath('edit.block.save', q) } } : {}),
       ...(o.draft ? { unsaved: 'AI の案は、まだ保存していません。' } : {}),
     });
@@ -312,14 +370,6 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     const n = blocksOf(page).length;
     const ai = def && Object.keys(aiFields(block)).length ? await aiAvailable(e) : null;
     const items: Action[] = [];
-    // 地図：住所を入れるだけで作れるようにする（埋め込みの URL は、パソコンの Google マップでないと取れない）
-    if (block.type === 'map') {
-      const place = mapPlaceOf(str((block.data as Record<string, unknown>)?.embedUrl));
-      items.push({ label: '住所から地図を作る', style: 'primary', method: 'POST', path: doPath('edit.block.map', q), then: 'reload',
-        input: [{ key: 'place', label: '住所・場所の名前', type: 'text', required: true, max: 200, value: place ?? placeOf(site), placeholder: '例：東京都足立区千住1-1-1', help: '番地まで入れると、正しい場所に印が付きます' }] });
-      // プレビューでは地図が動かないので、公開の前に、印の場所を確かめられるようにする
-      if (place) items.push({ label: '印の場所を Google マップで確かめる', open: { url: mapSearchUrl(place) } });
-    }
     if (ai === true) items.push({ label: 'AI に文章の案を出してもらう', open: toScreen('hp.edit.ai', q) });
     // B 案を作る（A/B テスト）：この節の写しを B 案として、すぐ下に足す。同じ種類の B 案が、もうこのページにあれば出さない
     if (def && !isB(block) && !blocksOf(page).some((o) => o.type === block.type && isB(o))) {
@@ -566,10 +616,11 @@ const ops: Module['ops'] = {
       if (!def) throw new AppFail(400, 'この節は、ここでは直せません。');
       // 1 項目ずつ、Web の制作スタジオと同じ決まりで直す（lib/studio-image.ts：選び直した色は配色から外す・替えた写真の、前の写真の控えを外す）
       let next = { ...block, data: { ...(block.data ?? {}) } } as SiteBlock;
+      const values = linkValues(def.fields, e.values);
       for (const f of def.fields) {
-        if (!Object.hasOwn(e.values, f.key)) continue;
+        if (!Object.hasOwn(values, f.key)) continue;
         const before = (next.data as Record<string, unknown>)[f.key];
-        const value = parseValue(f, e.values[f.key], f.key, before);
+        const value = parseValue(f, values[f.key], f.key, before);
         if (f.type === 'color' && value === themeColor(site, block, f.key)?.color) continue;   // 配色に合わせている色を、そのまま送ってきた
         if (JSON.stringify(value) !== JSON.stringify(before)) next = editStudioBlock(next, f.key, value);
       }
