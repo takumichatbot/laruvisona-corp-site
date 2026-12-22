@@ -28,6 +28,18 @@ function attr(tag: string, name: string): string {
   return decodeEntities(match?.[1] ?? match?.[2] ?? match?.[3] ?? '');
 }
 
+/** srcset の中で、いちばん大きい写真の URL */
+function widest(srcset: string): string {
+  let best = '', size = 0;
+  for (const part of srcset.split(/,\s+|,(?=https?:|\/)/)) {
+    const m = /^(\S+)(?:\s+([\d.]+)([wx]))?$/.exec(part.trim());
+    if (!m || m[1].startsWith('data:')) continue;
+    const n = m[2] ? Number(m[2]) * (m[3] === 'x' ? 1000 : 1) : 1;
+    if (n > size) { best = m[1]; size = n; }
+  }
+  return best;
+}
+
 export type MigrationImage = { url: string; alt: string };
 export type MigrationPage = {
   url: string;
@@ -37,6 +49,10 @@ export type MigrationPage = {
   canonical: string;
   heading: string;
   text: string;
+  /** ページのいちばん下（電話番号・住所・営業時間は、ここにだけ書いてあることが多い） */
+  footer: string;
+  /** 検索向けの構造化データ（JSON-LD）。店名・電話・住所・営業時間が、正しい形で入っていることがある */
+  ld: string;
   images: MigrationImage[];
   links: string[];
 };
@@ -55,6 +71,8 @@ export function inspectMigrationHtml(html: string, pageUrl: string): MigrationPa
     .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
     .replace(/<noscript\b[\s\S]*?<\/noscript>/gi, ' ');
+  const ld = [...html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1].replace(/\s+/g, ' ').trim()).join(' ').slice(0, 2500);
+  const footer = plain([...withoutCode.matchAll(/<footer\b[^>]*>([\s\S]*?)<\/footer>/gi)].map((m) => m[1]).join(' ')).slice(-1000);
   const title = plain(withoutCode.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '');
   const heading = plain(withoutCode.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? '');
   let description = '';
@@ -82,16 +100,24 @@ export function inspectMigrationHtml(html: string, pageUrl: string): MigrationPa
   }
   const images: MigrationImage[] = [];
   const seenImages = new Set<string>();
-  for (const tag of withoutCode.match(/<img\b[^>]*>/gi) ?? []) {
-    const src = attr(tag, 'src') || attr(tag, 'data-src');
-    if (!src) continue;
+  const addImage = (src: string, alt: string) => {
+    if (!src || images.length >= 30) return;
     try {
       const target = new URL(src, base);
-      if (!['http:', 'https:'].includes(target.protocol) || seenImages.has(target.toString())) continue;
+      if (!['http:', 'https:'].includes(target.protocol) || seenImages.has(target.toString())) return;
       seenImages.add(target.toString());
-      images.push({ url: target.toString(), alt: plain(attr(tag, 'alt')).slice(0, 200) });
-      if (images.length >= 30) break;
+      images.push({ url: target.toString(), alt: plain(alt).slice(0, 200) });
     } catch { /* malformed source */ }
+  };
+  for (const tag of withoutCode.match(/<img\b[^>]*>/gi) ?? []) {
+    // 大きい写真から：srcset のいちばん大きいもの → あとから読む写真（data-src など）→ src。見えない大きさのもの（計測の 1px など）は数えない
+    if (['width', 'height'].some((k) => { const n = Number(attr(tag, k)); return attr(tag, k) !== '' && n > 0 && n < 40; })) continue;
+    addImage(widest(attr(tag, 'srcset') || attr(tag, 'data-srcset')) || attr(tag, 'data-src') || attr(tag, 'data-lazy-src') || attr(tag, 'data-original') || attr(tag, 'src'), attr(tag, 'alt'));
+  }
+  // 背景に敷いた写真（style="background-image:url(…)"）
+  for (const m of withoutCode.matchAll(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    const u = /background(?:-image)?\s*:[^;]*url\(\s*['"]?([^'")]+)['"]?\s*\)/i.exec(decodeEntities(m[1] ?? m[2] ?? ''))?.[1];
+    if (u) addImage(u, '');
   }
   const text = plain(withoutCode
     .replace(/<nav\b[\s\S]*?<\/nav>/gi, ' ')
@@ -99,7 +125,7 @@ export function inspectMigrationHtml(html: string, pageUrl: string): MigrationPa
     .replace(/<head\b[\s\S]*?<\/head>/gi, ' ')).slice(0, 5000);
   return {
     url: base.toString(), path: base.pathname || '/', title, description,
-    canonical, heading, text, images, links: [...links],
+    canonical, heading, text, footer, ld, images, links: [...links],
   };
 }
 

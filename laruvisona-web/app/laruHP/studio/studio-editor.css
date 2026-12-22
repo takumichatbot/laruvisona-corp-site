@@ -188,6 +188,20 @@
   color: #1e293b;
   background: white;
 }
+.se-photo-ask { display: flex; gap: 6px; margin-top: 6px; }
+.se-photo-ask input { flex: 1; min-width: 0; border: 1px solid #dce2ed; border-radius: 6px; padding: 9px; color: #1e293b; background: white; font-size: 12px; }
+.se-photo-ask button, .se-photo-more { border: 1px solid #0369a1; border-radius: 6px; padding: 8px 12px; background: #fff; color: #0369a1; font-size: 12px; font-weight: 700; }
+.se-photo-ask button:disabled { opacity: 0.5; }
+.se-photo-words { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.se-photo-words button { border: 1px solid #dce2ed; border-radius: 999px; padding: 4px 10px; background: #fff; color: #475569; font-size: 11px; }
+.se-photo-words button[aria-pressed="true"] { border-color: #0369a1; color: #0369a1; font-weight: 700; }
+.se-photo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; padding: 0; list-style: none; }
+.se-photo-grid button { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #eef2f7; }
+.se-photo-grid img { width: 100%; height: 100%; object-fit: cover; }
+.se-photo-grid a, .se-photo-grid li > span { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: #64748b; }
+.se-photo-busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(255 255 255 / 70%); }
+.se-photo-more { margin-bottom: 6px; }
+.se-image-note a { text-decoration: underline; }
 .se-image-error {
   font-size: 12px;
   line-height: 1.6;

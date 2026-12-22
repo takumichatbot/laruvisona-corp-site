@@ -7,6 +7,7 @@
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import { doPath, fieldError, toScreen, vGroup, vItems, vText, type Block, type Screen } from '../wire';
 import { loadSite, sBool, sObj, sText, type SiteRow } from './common';
+import { widePhoto } from './photo-source';
 
 export const SCHEMA_TYPES = [
   { value: 'LocalBusiness', label: '一般（ローカルビジネス）' },
@@ -79,7 +80,7 @@ async function seoScreen(e: Env, o: { saved?: boolean; message?: string } = {}):
       { key: 'name', label: '店舗・事業所名', type: 'text', value: info.name, max: 120, placeholder: site.name || '例：鈴木カフェ', readonly: ro, help: '空のときは、サイト名を使います。' },
       { key: 'description', label: '説明文（検索結果に表示）', type: 'textarea', value: info.description, required: true, max: 160, readonly: ro, placeholder: '地域密着の○○サービスを提供しています...',
         help: '80 文字から 160 文字まで。150〜160 文字が、検索結果にいちばんよく収まります。' },
-      { key: 'ogImage', label: 'OGP画像（SNSシェア時のサムネイル）', type: 'image', file_id: info.ogImage || null, url: /^https:\/\//.test(info.ogImage) ? info.ogImage : null, accept: 'image/*', max_mb: 10, readonly: ro },
+      { key: 'ogImage', label: 'OGP画像（SNSシェア時のサムネイル）', type: 'image', file_id: info.ogImage || null, url: /^https:\/\//.test(info.ogImage) ? info.ogImage : null, accept: 'image/*', max_mb: 10, readonly: ro, ...(ro ? {} : widePhoto(site.industry)) },
       { key: 'phone', label: '電話番号', type: 'text', input: 'tel', value: info.phone, max: 40, placeholder: '03-1234-5678', readonly: ro },
       { key: 'priceRange', label: '価格帯', type: 'radio', value: PRICE_RANGES.includes(info.priceRange) ? info.priceRange : '¥¥', options: PRICE_RANGES.map((p) => ({ value: p, label: p })), readonly: ro },
       { key: 'place', label: '住所・所在地', type: 'group', readonly: ro, fields: [

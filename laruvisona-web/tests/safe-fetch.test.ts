@@ -81,11 +81,15 @@ test('公開IPリテラルはDNSなしで通る', async () => {
   assert.equal(shape.port, 443);
 });
 
-test('scan-url は素のfetchを使っていない', () => {
-  const src = read('app/api/ai/scan-url/route.ts');
-  assert.match(src, /from '@\/lib\/safe-fetch'/);
-  assert.equal(/await fetch\(/.test(src), false, 'safeFetch を経由すること');
-  assert.match(src, /BlockedUrlError/);
+test('いまのホームページの読み取り（scan-url・from-site・写真の取り込み）は素のfetchを使っていない', () => {
+  // 読む所は lib/migration-fetch.ts（文章と写真の両方が使う）と lib/site-photo.ts（写真 1 枚）。2026-12-22
+  for (const p of ['lib/migration-fetch.ts', 'lib/site-photo.ts']) {
+    const src = read(p);
+    assert.match(src, /from '@\/lib\/safe-fetch'/, p);
+    assert.match(src, /await safeFetch\(url, /, p);
+    assert.match(src, /BlockedUrlError/, p);
+  }
+  for (const p of ['lib/migration-fetch.ts', 'lib/site-photo.ts', 'app/api/ai/scan-url/route.ts', 'app/api/images/from-site/route.ts']) assert.equal(/await fetch\(/.test(read(p)), false, `${p}：safeFetch を経由すること`);
 });
 
 test('お問い合わせWebhookも素のfetchを使っていない', () => {

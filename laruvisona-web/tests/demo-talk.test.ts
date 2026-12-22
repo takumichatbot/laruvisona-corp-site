@@ -71,7 +71,7 @@ test('既定の題・共有の絵は、会社トップの言葉（創造を、�
 test('プライバシーポリシー：LARU アプリの章（集める情報・AI の会社へ送る内容と同意・預ける会社・消し方）。アプリの「AI に送る内容」と同じ送り先', () => {
   const page = read('app/privacy/page.tsx');
   assert.match(page, /id="laru-app"/);
-  for (const line of ['電話（LARU CALL）：通話の音声と文字（留守番電話の音声を含みます）、お客さまのお名前・電話番号・ご用件、会社の Q&A と会社の情報、AI からかける電話で担当者が入れた「お伝えすること」 → OpenAI、Google（Gemini）', 'チャット（LARUbot）：お客さまとの会話と画像、登録した Q&A・資料・商品、名刺の写真、メールの内容、お客さま・案件の情報（お名前・会社名・対応の記録）、会社の情報 → Google（Gemini）、OpenAI', 'SEO（LARU SEO）：キーワード、記事の文、会社の紹介、調べるサイトの URL と公開されている中身、ホームページのチャットでお客さまが書いた質問（キーワードを拾うとき） → Google（Gemini）、OpenAI', 'HP（LARU HP）：サイトの文、お問い合わせ・会話・口コミの内容 → Anthropic（Claude）']) assert.ok(page.includes(line), line);
+  for (const line of ['電話（LARU CALL）：通話の音声と文字（留守番電話の音声を含みます）、お客さまのお名前・電話番号・ご用件、会社の Q&A と会社の情報、AI からかける電話で担当者が入れた「お伝えすること」 → OpenAI、Google（Gemini）', 'チャット（LARUbot）：お客さまとの会話と画像、登録した Q&A・資料・商品、名刺の写真、メールの内容、お客さま・案件の情報（お名前・会社名・対応の記録）、会社の情報 → Google（Gemini）、OpenAI', 'SEO（LARU SEO）：キーワード、記事の文、会社の紹介、調べるサイトの URL と公開されている中身、ホームページのチャットでお客さまが書いた質問（キーワードを拾うとき） → Google（Gemini）、OpenAI', 'HP（LARU HP）：サイトの文、お問い合わせ・会話・口コミの内容 → Anthropic（Claude）／AI で写真を作るときの説明の文、取り込むホームページの URL と公開されている中身 → Google（Gemini）']) assert.ok(page.includes(line), line);
   assert.match(page, /同意をいただきます。同意は、アプリの「アカウントと契約」の「AI に送る内容」から、いつでも取り消せます/);
   assert.match(page, /この方針と同じ水準で情報を守ることを求めます/);
   assert.match(page, /「アカウントの削除へ進む」から、いつでもアカウントを削除できます/);

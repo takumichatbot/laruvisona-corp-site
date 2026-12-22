@@ -1273,7 +1273,7 @@ function StudioInner() {
   const def = selected ? BLOCK_DEFS[selected.type] : null;
 
   return (
-    <ImageUploadContext.Provider value={{pending:uploads>0,report:reportUpload}}><div className="se-editor h-screen flex flex-col bg-slate-100 text-slate-900" data-mobile-tool={mobileTool} data-wide-preview={widePreview} data-sheet-expanded={sheetExpanded} onBlurCapture={breakGroup}>
+    <ImageUploadContext.Provider value={{pending:uploads>0,report:reportUpload,industry:intake.industry}}><div className="se-editor h-screen flex flex-col bg-slate-100 text-slate-900" data-mobile-tool={mobileTool} data-wide-preview={widePreview} data-sheet-expanded={sheetExpanded} onBlurCapture={breakGroup}>
       {/* 上の帯 */}
       <header className="se-editor-header flex items-center gap-3 px-4 h-14 bg-white border-b border-slate-200 flex-shrink-0">
         {/* 未保存のまま離れると、その場では消えたように見える。予約管理へのリンクと同じように止める。 */}

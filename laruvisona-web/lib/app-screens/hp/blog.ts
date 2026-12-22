@@ -12,6 +12,7 @@ import {
 } from '../wire';
 import { loadSite, planOf, siteIdOf, siteSummary } from './common';
 import { placeNote } from './place';
+import { widePhoto } from './photo-source';
 
 type Post = {
   id: string; site_id: string; title: string; content: string | null; category: string | null; image_url: string | null;
@@ -107,7 +108,7 @@ async function postScreen(e: Env): Promise<Screen> {
     { key: 'category', label: 'カテゴリ', type: 'text', value: p?.category ?? 'ブログ', max: 80, readonly: !editable },
     { key: 'published_at', label: '公開日', type: 'date', value: dateOf(p?.published_at) || tokyoYmd(e.now), readonly: !editable },
     { key: 'content', label: '本文', type: 'textarea', value: content, max: 100_000, placeholder: '記事の本文（省略可）', readonly: !editable },
-    { key: 'image_url', label: '画像（省略可）', type: 'image', file_id: p?.image_url ?? null, url: p?.image_url && /^https:\/\//.test(p.image_url) ? p.image_url : null, accept: 'image/*', max_mb: 10, readonly: !editable },
+    { key: 'image_url', label: '画像（省略可）', type: 'image', file_id: p?.image_url ?? null, url: p?.image_url && /^https:\/\//.test(p.image_url) ? p.image_url : null, accept: 'image/*', max_mb: 10, readonly: !editable, ...(editable ? widePhoto(null) : {}) },
     { key: 'published', label: '公開する', type: 'toggle', value: p?.published === true, readonly: !editable || !admin,
       help: admin ? 'オンにして保存すると、サイトのお知らせに出ます。' : '公開するのは、会社の管理者だけができます（下書きとして保存できます）。' },
   ];

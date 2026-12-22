@@ -18,17 +18,19 @@ import { editStudioBlock } from '@/lib/studio-image';
 import { colorRolesOf, ROLE_LABEL, type ColorRole, type RoleKey } from '@/lib/theme-roles';
 import { aiFields, applySectionProposal, type SectionProposal } from '@/lib/studio-ai';
 import { appOrigin } from '@/lib/public-site-url';
+import { mapEmbedUrl, mapPlaceOf } from '@/lib/map-embed';
 import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   AppFail, doPath, fieldError, notFound, oneLine, toScreen, vText,
   type Action, type Block, type Field, type Screen, type Values,
 } from '../wire';
-import { loadSite, type SiteRow } from './common';
+import { loadSite, sObj, sText, type SiteRow } from './common';
+import { photoPlace, type PhotoPlace } from './photo-source';
 import { isPlaceType } from './place';
 
 /* ── サイトの中身（ページの並び）。1 ページの古い形（配列）は、アプリの編集と同じく「トップページ」1 枚として扱い、保存は v2 ── */
-type Doc = { pages: Page[]; rest: Record<string, unknown> };
-function docOf(site: SiteRow): Doc {
+export type Doc = { pages: Page[]; rest: Record<string, unknown> };
+export function docOf(site: SiteRow): Doc {
   const raw = site.blocks_json as unknown;
   if (raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray((raw as { pages?: unknown }).pages)) {
     const { pages, ...rest } = structuredClone(raw) as { pages: Page[] } & Record<string, unknown>;
@@ -41,12 +43,13 @@ const blocksOf = (p: Page): SiteBlock[] => (Array.isArray(p.blocks) ? p.blocks :
 const isB = (b: SiteBlock) => (b?.data as Record<string, unknown> | undefined)?.abVariant === 'b';
 
 const CONFLICT = 'ほかの画面か端末で、このサイトが更新されています。画面を読み込み直してから、もう一度お試しください（この変更は保存していません）。';
-async function saveDoc(e: Env, site: SiteRow, version: string | null, doc: Doc): Promise<void> {
-  const r = await e.api('PUT', `/api/sites/${site.id}`, { blocks_json: { ...doc.rest, v: 2, pages: doc.pages }, ...(version ? { expected_version: version } : {}) });
+/** settings：同じ保存で変える設定（settings_json の、書いた鍵だけ） */
+export async function saveDoc(e: Env, site: SiteRow, version: string | null, doc: Doc, settings?: Record<string, unknown>): Promise<void> {
+  const r = await e.api('PUT', `/api/sites/${site.id}`, { blocks_json: { ...doc.rest, v: 2, pages: doc.pages }, ...(settings ? { settings_json_patch: settings } : {}), ...(version ? { expected_version: version } : {}) });
   if (r.status === 409 && r.data?.code === 'version_conflict') throw new AppFail(409, CONFLICT, { code: 'version_conflict' });
   need(r, 'サイトを保存できませんでした');
 }
-const saved = (site: SiteRow, what = '保存しました') => (site.published ? `${what}。公開中のサイトへ反映するには、公開し直してください。` : `${what}。`);
+export const saved = (site: SiteRow, what = '保存しました') => (site.published ? `${what}。公開中のサイトへ反映するには、公開し直してください。` : `${what}。`);
 
 function pageOf(doc: Doc, e: Env): { page: Page; index: number } {
   const index = doc.pages.findIndex((p) => p && p.id === e.params.page);
@@ -76,17 +79,17 @@ function viewUrl(u: string): string | null {
   return null;
 }
 /** 文字だけの並び（写真の並び・選べる時間など）の 1 件の項目 */
-const stringItem = (f: FieldDef): Field => (isPhotoList(f)
-  ? { key: 'value', label: '写真', type: 'image', accept: 'image/*', max_mb: 10 }
+const stringItem = (f: FieldDef, photo?: PhotoPlace): Field => (isPhotoList(f)
+  ? { key: 'value', label: '写真', type: 'image', accept: 'image/*', max_mb: 10, ...(photo ?? {}) }
   : { key: 'value', label: f.label, type: 'text', max: 200 });
 
-function toField(f: FieldDef, value: unknown, ro: boolean): Field {
+function toField(f: FieldDef, value: unknown, ro: boolean, photo?: PhotoPlace): Field {
   const base = { key: f.key, label: f.label, ...(f.hint ? { help: f.hint } : {}), ...(ro ? { readonly: true } : {}) };
   switch (f.type) {
     case 'text': return { ...base, type: 'text', value: str(value), max: TEXT_MAX, ...(f.placeholder ? { placeholder: f.placeholder } : {}) };
     case 'multiline': return { ...base, type: 'textarea', value: str(value), max: LONG_MAX, ...(f.placeholder ? { placeholder: f.placeholder } : {}) };
     case 'color': return { ...base, type: 'color', value: HEX.test(str(value)) ? str(value) : null };
-    case 'image': { const u = str(value); return { ...base, type: 'image', file_id: u || null, url: u ? viewUrl(u) : null, accept: 'image/*', max_mb: 10 }; }
+    case 'image': { const u = str(value); return { ...base, type: 'image', file_id: u || null, url: u ? viewUrl(u) : null, accept: 'image/*', max_mb: 10, ...(photo && !ro ? photo : {}) }; }
     case 'select': {
       const options = (f.options ?? []).map((o) => ({ value: o.value, label: o.label }));
       const v = str(value);
@@ -100,12 +103,12 @@ function toField(f: FieldDef, value: unknown, ro: boolean): Field {
     case 'list': {
       const rows = Array.isArray(value) ? value : [];
       if (f.ofStrings) {
-        return { ...base, type: 'repeat', fields: [stringItem(f)], value: rows.map((x, i) => ({ id: `i${i}`, value: str(x) })), add_label: isPhotoList(f) ? '写真を足す' : '足す', max: LIST_MAX };
+        return { ...base, type: 'repeat', fields: [stringItem(f, ro ? undefined : photo)], value: rows.map((x, i) => ({ id: `i${i}`, value: str(x) })), add_label: isPhotoList(f) ? '写真を足す' : '足す', max: LIST_MAX };
       }
       const item = f.item ?? [];
       const first = item.find((x) => x.type === 'text');
       return {
-        ...base, type: 'repeat', fields: item.map((x) => toField(x, undefined, ro)),
+        ...base, type: 'repeat', fields: item.map((x) => toField(x, undefined, ro, photo)),
         value: rows.map((x, i) => {
           const o = x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : {};
           return { id: `i${i}`, ...Object.fromEntries(item.map((d) => [d.key, rowValue(d, o[d.key])])) };
@@ -195,7 +198,7 @@ function themeColor(site: SiteRow, block: SiteBlock, key: string): { role: Color
 function blockField(site: SiteRow, block: SiteBlock, f: FieldDef, ro: boolean): Field {
   const data = (block.data ?? {}) as Record<string, unknown>;
   const theme = f.type === 'color' ? themeColor(site, block, f.key) : null;
-  const field = toField(theme ? { ...f, hint: `いまは、サイト全体の「${ROLE_LABEL[theme.role]}」に合わせています。ここで選ぶと、この節だけの色になります` } : f, theme ? theme.color : data[f.key], ro);
+  const field = toField(theme ? { ...f, hint: `いまは、サイト全体の「${ROLE_LABEL[theme.role]}」に合わせています。ここで選ぶと、この節だけの色になります` } : f, theme ? theme.color : data[f.key], ro, photoPlace(block.type, site.industry));
   return block.type === 'booking' && SIMPLE_BOOKING.has(f.key) ? { ...field, show_if: { key: 'mode', in: ['simple', 'calendar'] } } : field;
 }
 /** 予約の節で、「本格予約」のときは使わない項目（公開のページも、ボタンだけを出す） */
@@ -229,6 +232,7 @@ async function editScreen(e: Env): Promise<Screen> {
     },
     { type: 'list', id: 'design', title: 'サイト全体', items: [
       { id: 'design', title: 'デザイン', sub: '雰囲気・色・書体・文字の大きさ・余白・ボタンの形', open: toScreen('hp.edit.design', { site: site.id }) },
+      ...(write ? [{ id: 'import', title: 'いまのホームページから取り込む', sub: 'URL を入れると、店の紹介・電話・住所・営業時間・サービスを読み取って入れます', open: toScreen('hp.import', { site: site.id }) }] : []),
     ] },
   ];
   return { screen: 'hp.edit', title: 'ページとデザイン', sub: site.name, blocks };
@@ -308,6 +312,9 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     const n = blocksOf(page).length;
     const ai = def && Object.keys(aiFields(block)).length ? await aiAvailable(e) : null;
     const items: Action[] = [];
+    // 地図：住所を入れるだけで作れるようにする（埋め込みの URL は、パソコンの Google マップでないと取れない）
+    if (block.type === 'map') items.push({ label: '住所から地図を作る', style: 'primary', method: 'POST', path: doPath('edit.block.map', q), then: 'reload',
+      input: [{ key: 'place', label: '住所・場所の名前', type: 'text', required: true, max: 200, value: mapPlaceOf(str((block.data as Record<string, unknown>)?.embedUrl)) ?? placeOf(site), placeholder: '例：東京都足立区千住1-1-1', help: '番地まで入れると、正しい場所に印が付きます' }] });
     if (ai === true) items.push({ label: 'AI に文章の案を出してもらう', open: toScreen('hp.edit.ai', q) });
     // B 案を作る（A/B テスト）：この節の写しを B 案として、すぐ下に足す。同じ種類の B 案が、もうこのページにあれば出さない
     if (def && !isB(block) && !blocksOf(page).some((o) => o.type === block.type && isB(o))) {
@@ -323,6 +330,12 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     if (ai === false) blocks.push({ type: 'note', tone: 'info', text: 'AI の文章の案は、制作のできるご契約で使えます（いまは手で直せます）。' });
   }
   return { screen: 'hp.edit.block', title: isB(block) ? `${blockLabel(block)}（B 案）` : blockLabel(block), sub: str(page.name), blocks };
+}
+
+/** SEO設定に入れてある住所（地図の初めの値） */
+function placeOf(site: SiteRow): string {
+  const info = sObj(site.settings_json, 'businessInfo');
+  return `${sText(info, 'city')}${sText(info, 'address')}`.slice(0, 200);
 }
 
 /** AI の文章の案が使えるか（null：この画面では聞けなかった） */
@@ -560,6 +573,25 @@ const ops: Module['ops'] = {
       doc.pages[pi] = { ...page, blocks };
       await saveDoc(e, site, version, doc);
       return { message: saved(site) };
+    },
+  },
+  'edit.block.map': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      needWrite(e);
+      const place = (vText(e.values, 'place') ?? '').replace(/\s+/g, ' ').trim();
+      if (!place) throw fieldError('place', '住所か、場所の名前を入れてください。');
+      if (place.length > 200) throw fieldError('place', '200 字までです。');
+      const { site, version } = await loadSite(e);
+      const doc = docOf(site);
+      const { page, index: pi } = pageOf(doc, e);
+      const { block, index } = blockOf(page, e);
+      if (block.type !== 'map') throw new AppFail(400, 'この節には、地図を入れられません。');
+      const blocks = [...blocksOf(page)];
+      blocks[index] = { ...block, data: { ...(block.data ?? {}), embedUrl: mapEmbedUrl(place) } } as SiteBlock;
+      doc.pages[pi] = { ...page, blocks };
+      await saveDoc(e, site, version, doc);
+      return { message: saved(site, '地図を作りました') };
     },
   },
   'edit.block.move': {

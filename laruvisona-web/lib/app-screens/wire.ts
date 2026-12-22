@@ -25,6 +25,9 @@ export type Ref =
   /** 外のページ（公開したサイト・決済の手続きなど）。https だけ。アプリの中のブラウザで開く */
   | { url: string };
 
+/** 写真の、端末のほかの選び方。stock：写真素材（Unsplash）、ai：AI で作る、site：いまのホームページから取り込む。2026-12-22 */
+export type PhotoSource = 'stock' | 'ai' | 'site';
+export type PhotoAspect = '16:9' | '4:3' | '1:1';
 export type Option = { value: string; label: string; help?: string };
 type FieldBase = {
   key: string; label: string; help?: string; required?: boolean; readonly?: boolean;
@@ -41,7 +44,8 @@ export type Field = FieldBase & (
   | { type: 'time' | 'date' | 'datetime'; value?: string | null; min?: string; max?: string }
   | { type: 'color'; value?: string | null }
   | { type: 'secret'; set?: boolean; placeholder?: string }
-  | { type: 'image' | 'file'; file_id?: string | null; url?: string | null; accept?: string; max_mb?: number }
+  /** sources：端末の写真のほかに選べる所（image だけ。アプリの「ほかの選び方」）。industry：写真素材で初めに出す言葉を決める業種、aspect：AI で作る写真の形 */
+  | { type: 'image' | 'file'; file_id?: string | null; url?: string | null; accept?: string; max_mb?: number; sources?: PhotoSource[]; industry?: string; aspect?: PhotoAspect }
   | { type: 'richtext'; value?: string; max?: number }
   | { type: 'group'; fields: Field[] }
   /** compact：1 件を 1 行に並べる（時間帯の「開始・終了」など、短い項目が 2〜3 個のとき） */

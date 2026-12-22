@@ -1,48 +1,32 @@
+// 写真素材（Unsplash）。GET：さがす（?q=言葉&page=1&industry=業種。言葉が無ければ、その業種の言葉でさがす）。POST：選んで使ったことを知らせる
+// 決まり・さがす言葉の扱いは lib/stock-photos.ts
 import { NextResponse } from 'next/server';
+import { readAiJson } from '@/lib/ai-access';
 import { hpContext } from '@/lib/hp-account/context';
+import { STOCK_HOME, searchStock, stockUsed, stockWords } from '@/lib/stock-photos';
 
 export async function GET(req: Request) {
   const c = await hpContext();
   if (!c.ok) return c.response;
-
   const { searchParams } = new URL(req.url);
-  const query = searchParams.get('q') || 'business';
-  const page = searchParams.get('page') || '1';
-
-  const accessKey = process.env.UNSPLASH_ACCESS_KEY;
-  if (!accessKey) {
-    // Fallback: return curated placeholder photos by topic
-    const fallback = [
-      'https://images.unsplash.com/photo-1497366216548-37526070297c?w=800&q=80',
-      'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800&q=80',
-      'https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=800&q=80',
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&q=80',
-      'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=800&q=80',
-      'https://images.unsplash.com/photo-1519389950473-47ba0277781c?w=800&q=80',
-      'https://images.unsplash.com/photo-1542744173-8e7e53415bb0?w=800&q=80',
-      'https://images.unsplash.com/photo-1557804506-669a67965ba0?w=800&q=80',
-      'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=800&q=80',
-      'https://images.unsplash.com/photo-1515378791036-0648a3ef77b2?w=800&q=80',
-      'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=800&q=80',
-      'https://images.unsplash.com/photo-1600880292203-757bb62b4baf?w=800&q=80',
-    ].map((url, i) => ({ id: String(i), url, thumb: url.replace('w=800', 'w=400'), alt: `Photo ${i + 1}`, credit: 'Unsplash' }));
-    return NextResponse.json({ photos: fallback });
+  const words = stockWords(searchParams.get('industry'));
+  const query = (searchParams.get('q') ?? '').trim().slice(0, 80) || words[0];
+  const page = Math.min(50, Math.max(1, Math.trunc(Number(searchParams.get('page'))) || 1));
+  const r = await searchStock({ q: query, page }, process.env.UNSPLASH_ACCESS_KEY);
+  if (!r.ok) {
+    const error = r.reason === 'off' ? '写真素材は、いまご利用いただけません。お手持ちの写真をお使いください。'
+      : r.reason === 'busy' ? '写真素材が混み合っています。しばらくしてから、もう一度お試しください。'
+        : '写真素材を読み込めませんでした。時間をおいて、もう一度お試しください。';
+    return NextResponse.json({ error, photos: [] }, { status: r.reason === 'busy' ? 429 : 503 });
   }
+  return NextResponse.json({ query, words, photos: r.photos, more: r.more, home: STOCK_HOME });
+}
 
-  const res = await fetch(
-    `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=20&page=${page}&orientation=landscape`,
-    { headers: { Authorization: `Client-ID ${accessKey}` }, next: { revalidate: 300 } },
-  );
-  if (!res.ok) return NextResponse.json({ error: 'Unsplash API error' }, { status: 502 });
-  const data = await res.json();
-
-  const photos = (data.results || []).map((p: { id: string; urls: { regular: string; thumb: string }; alt_description: string; user: { name: string } }) => ({
-    id: p.id,
-    url: p.urls.regular,
-    thumb: p.urls.thumb,
-    alt: p.alt_description || query,
-    credit: p.user.name,
-  }));
-
-  return NextResponse.json({ photos });
+export async function POST(req: Request) {
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const body = await readAiJson(req, 2_000);
+  if (!body.ok) return body.response;
+  // 数えられなくても、写真は使える（画面には何も出さない）
+  return NextResponse.json({ ok: await stockUsed(body.data.track, process.env.UNSPLASH_ACCESS_KEY) });
 }

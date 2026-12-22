@@ -1106,7 +1106,7 @@ test('AI の会社へ送る操作には、どれも印（ai: true）がある（
       if (/e\.api\('POST', '\/api\/ai\//.test(body)) ops.add(m[1]);
     }
   }
-  assert.deepEqual([...ops].sort(), ['audit.ai', 'blog.generate', 'chatlogs.analyze', 'chatlogs.leads', 'contacts.summarize', 'edit.ai', 'settings.gmb.reply', 'translate.run'], '増えたら、下の印も確かめる');
+  assert.deepEqual([...ops].sort(), ['audit.ai', 'blog.generate', 'chatlogs.analyze', 'chatlogs.leads', 'contacts.summarize', 'edit.ai', 'import.read', 'settings.gmb.reply', 'translate.run'], '増えたら、下の印も確かめる');
   const all = Object.values(src).join('\n');
   for (const op of ops) {
     const at = all.indexOf(`doPath('${op}'`);

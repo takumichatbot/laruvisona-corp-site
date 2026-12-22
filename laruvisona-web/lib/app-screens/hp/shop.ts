@@ -15,6 +15,7 @@ import {
 } from '../wire';
 import { loadSite, siteIdOf, siteSummary, type SiteRow } from './common';
 import { placeNote } from './place';
+import { productPhoto } from './photo-source';
 
 /* ── 商品 ── */
 type Variant = { id: string; name: string; priceDelta: number; stock: number | null };
@@ -144,7 +145,7 @@ async function productScreen(e: Env): Promise<Screen> {
     { key: 'price', label: '価格（円）', type: 'number', value: p?.price ?? null, min: 50, max: 99_999_999, step: 1, unit: '円', required: true, readonly: !write },
     { key: 'stock', label: '在庫数（空=無制限）', type: 'number', value: p?.stock ?? null, min: 0, max: 1_000_000, step: 1, readonly: !write },
     { key: 'category', label: 'カテゴリ', type: 'select', value: p && CATEGORIES.includes(p.category) ? p.category : 'その他', options: CATEGORIES.map((c) => ({ value: c, label: c })), readonly: !write },
-    { key: 'image', label: '画像（省略可）', type: 'image', file_id: image, url: image && /^https:\/\//.test(image) ? image : null, accept: 'image/*', max_mb: 10, readonly: !write,
+    { key: 'image', label: '画像（省略可）', type: 'image', file_id: image, url: image && /^https:\/\//.test(image) ? image : null, accept: 'image/*', max_mb: 10, readonly: !write, ...(write ? productPhoto() : {}),
       help: 'ショップのページと、決済の画面に出ます。' },
     { key: 'variantLabel', label: 'バリエーション名（任意・例：サイズ／カラー）', type: 'text', value: p?.variantLabel ?? '', max: 40, placeholder: '例：サイズ', readonly: !write },
     { key: 'variants', label: '選択肢', type: 'repeat', item_label: '選択肢', add_label: '選択肢を追加', max: 50, readonly: !write,
