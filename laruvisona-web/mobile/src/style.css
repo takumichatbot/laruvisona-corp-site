@@ -312,6 +312,9 @@ ul[data-testid="delete-scope"], ul[data-testid="delete-retained"] { margin: 0; p
   padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .preview-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .preview-limit { margin: 0; padding: 6px 14px; font-size: 12px; color: var(--muted); }
+.preview-pages { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 4px 14px 10px; scrollbar-width: none; }
+.preview-pages::-webkit-scrollbar { display: none; }
+.preview-pages .chip { flex: none; white-space: nowrap; }
 .preview iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 
 .env { position: fixed; z-index: 30; right: 8px; top: calc(env(safe-area-inset-top) + 2px); font-size: 10px; color: var(--faint); margin: 0; pointer-events: none; }

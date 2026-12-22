@@ -11,9 +11,23 @@ const attr = (attrs: string, name: string) => unescape(new RegExp(`\\s${name}="(
 
 const VIDEO = /^https:\/\/(?:www\.youtube(?:-nocookie)?\.com\/embed\/|player\.vimeo\.com\/video\/)/;
 
+/**
+ * ページがいくつもあるサイトで、見るページだけを出す（プレビューの枠はスクリプトを動かさないので、メニューを押しても替わらない）。
+ * ページの入れ物の印は lib/page-switch.ts の pageBox
+ */
+export function previewPage(html: string, index: number): string {
+  let at = -1;
+  const out = html.replace(/(<!--lhp-page:(\d+)--><div id="[^"]*" class="lhp-page")(?: hidden)?>/g, (_m, head: string, n: string) => { if (Number(n) === index) at = index; return `${head}${Number(n) === index ? '' : ' hidden'}>`; });
+  if (at < 0) return html;
+  let k = -1;
+  return out.replace(/<a class="lhp-nav-link"/g, (m) => (++k === index ? '<a class="lhp-nav-link lhp-nav-active"' : m));
+}
+
 export function previewFrames(input: string): string {
   // スクリプトで中身が入る節（商品・Instagram など）の「公開したページでは…」の文が、1 マスの幅に縮まないように
-  const html = input.replace('</head>', '<style>noscript{grid-column:1/-1}</style></head>');
+  // ふわっと出る動きは、スクリプトが無いと 1 秒待ってから出るので、初めから見せる。
+  // 電話・ほかのホームページへのリンクは、枠の中では開けない（押すと枠がまっ白になる）ので、押せない形に。同じページの中の場所（#contact など）へは動く
+  const html = input.replace('</head>', '<style>noscript{grid-column:1/-1}a[href]:not([href^="#"]){pointer-events:none}[data-lhp-anim]{opacity:1!important;transform:none!important;animation:none!important}</style></head>');
   // 枠に入れたページ（地図・動画）と、操作のできる動画のファイル（controls。背景で動く動画は、そのまま）
   return html.replace(/<iframe\b([^>]*)>\s*<\/iframe>|<video\b([^>]*\scontrols\b[^>]*)>\s*<\/video>/gi, (_m, frame?: string, video?: string) => {
     const attrs = frame ?? video ?? '';

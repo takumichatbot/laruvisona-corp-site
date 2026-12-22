@@ -38,7 +38,7 @@ import { renderArticleBody } from './article-view';
 import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
 import { leaveScreens, renderMenu, renderScreen, searchableMenu, type Drafts, type ScreenHost } from './screens-view';
 import { photoPageOf, photoSourceSheet, sourcesFor, type PhotoTools } from './photo-source';
-import { previewFrames } from './preview-html';
+import { previewFrames, previewPage } from './preview-html';
 import type { Upload } from './screens-form';
 import { AI_NOTICE, aiAnswerKey, opensAiPage, readAnswer, writeAnswer, type AiAnswer } from './ai-consent';
 import { closeTopSheet, confirmSheet, openSheet, sheetOpen } from './sheet';
@@ -2714,21 +2714,29 @@ async function previewSaved(id: string) {
   } finally { previewLoading = false; }
 }
 function showPreview(p: { id: string; name: string; pages: Page[]; meta: Meta; label: string }): boolean {
-  let html: string;
+  let html: string, names: string[];
   try {
     const pages = pagesFromBlocksJson({ v: 2, pages: p.pages as unknown as SitePage[] }, p.meta.seo);
+    names = pages.map((x, i) => String(x.name ?? '').trim() || `ページ ${i + 1}`);
     html = exportToHTML(pages, p.meta.seo, p.meta.settings, p.name || '店名', { name: p.name, industry: p.meta.industry, siteId: p.id, slug: p.meta.slug });
   } catch { return false; }
   closePreview();
   const frame = h('iframe', { sandbox: '', referrerpolicy: 'no-referrer', title: 'プレビュー', 'data-testid': 'preview-frame' });
-  frame.srcdoc = withAssetOrigin(previewFrames(html));
+  // ページがいくつもあるサイトは、見るページを上のボタンで選ぶ
+  const tabs = names.length < 2 ? null : h('div', { class: 'preview-pages', role: 'group', 'aria-label': '見るページ', 'data-testid': 'preview-pages' },
+    ...names.map((name, i) => h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', 'data-testid': `preview-page-${i}`, onClick: () => show(i) }, name)));
+  const show = (i: number) => {
+    frame.srcdoc = withAssetOrigin(previewFrames(names.length < 2 ? html : previewPage(html, i)));
+    tabs?.querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', k === i ? 'true' : 'false'));
+  };
+  show(0);
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closePreview(); };
-  const overlay = h('div', { class: 'preview', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'プレビュー', 'data-testid': 'preview-overlay' },
+  const overlay = h('div', { class: 'preview svc-hp', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'プレビュー', 'data-testid': 'preview-overlay' },
     h('div', { class: 'preview-bar' },
       h('span', { text: p.label }),
       h('button', { type: 'button', class: 'ghost', 'data-testid': 'preview-close', onClick: closePreview }, '閉じる')),
     h('p', { class: 'preview-limit', 'data-testid': 'preview-limit', text: '見た目の確認用です。タブの切り替えなど動きのある部分は、ここでは動きません（公開後の Web でご確認ください）。' }),
-    frame);
+    tabs, frame);
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);
   previewClose = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };

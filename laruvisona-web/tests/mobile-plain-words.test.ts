@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { plainWords } from '../mobile/src/plain-words.ts';
-import { previewFrames } from '../mobile/src/preview-html.ts';
+import { previewFrames, previewPage } from '../mobile/src/preview-html.ts';
 import { createLaruScreens, hpScope, parseScreen } from '../mobile/src/laru-screens.ts';
 import { exportToHTML } from '../lib/html-export.ts';
 import { mapEmbedUrl } from '../lib/map-embed.ts';
@@ -63,4 +63,17 @@ test('「くわしい設定」にたたむ印（fine）：いちばん外の項�
   assert.equal(f.fields[3].fields![0].fine, undefined);
   const src = fs.readFileSync(new URL('../mobile/src/screens-form.ts', import.meta.url), 'utf8');
   assert.match(src, /closest\('details'\)\?\.setAttribute\('open', ''\)/, 'たたんだ中の項目がだめなときは、開いて見せる');
+});
+
+test('プレビュー：ページがいくつもあるサイトは、選んだページだけを出す。枠の中で開けないリンクは押せない形に', () => {
+  const html = exportToHTML([
+    { id: 'p1', name: 'トップ', path: '/', blocks: [{ id: 'a', type: 'heading', data: { text: '表の顔' } }] },
+    { id: 'p2', name: '会社案内', path: '/about', blocks: [{ id: 'b', type: 'heading', data: { text: '会社のこと' } }] },
+  ] as never, { title: '見本' } as never, {} as never, '見本の店', { siteId: 'x', slug: 'x' } as never);
+  const shown = (s: string) => [...s.matchAll(/<div id="([^"]+)" class="lhp-page">/g)].map((m) => m[1]);
+  assert.deepEqual(shown(previewPage(html, 0)), ['p1']);
+  assert.deepEqual(shown(previewPage(html, 1)), ['p2']);
+  assert.match(previewPage(html, 1), /<a class="lhp-nav-link lhp-nav-active" data-page="p2"/);
+  assert.equal(previewPage(html, 9), html, '無いページは、そのまま');
+  assert.match(previewFrames(html), /a\[href\]:not\(\[href\^="#"\]\)\{pointer-events:none\}/);
 });

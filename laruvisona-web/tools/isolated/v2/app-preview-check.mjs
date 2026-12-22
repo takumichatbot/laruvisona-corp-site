@@ -66,6 +66,27 @@ await check('保存してある内容のプレビュー：新しい節・地図�
   await p.getByTestId('preview-close').click();
 });
 
+await check('ページがいくつもあるサイト：見るページを上のボタンで選べる。枠の中のリンクで、まっ白にならない', async () => {
+  const now = (await api(`/api/sites/${siteId}`)).data;
+  const pages = [{ id: 'p1', name: 'トップページ', path: '/', blocks: [at('hero', { heading: '毎日の暮らしを、ていねいに', ctaText: '電話する', ctaLink: 'tel:0312345678', bgColor: '#ffffff', textColor: '#111111' })] }, { id: 'p2', name: '会社案内', path: '/about', blocks: [at('heading', { text: '会社のこと' }), at('contact', { heading: 'お問い合わせ', fields: ['name', 'email'], buttonText: '送信する' })] }];
+  const put = await api(`/api/sites/${siteId}`, 'PUT', { blocks_json: { v: 2, pages }, expected_version: now.content_version });
+  is(put.status === 200, `ページを足せない：${JSON.stringify(put).slice(0, 200)}`);
+  await p.locator('main button', { hasText: 'プレビュー' }).first().click();
+  await p.getByTestId('preview-overlay').waitFor();
+  const f = () => p.frameLocator('[data-testid="preview-frame"]');
+  await f().locator('h1', { hasText: '毎日の暮らし' }).waitFor();
+  is((await p.getByTestId('preview-pages').innerText()).replace(/\s+/g, '|') === 'トップページ|会社案内', 'ページのボタンが並ぶ');
+  is(!(await f().locator('text=会社のこと').isVisible()), '最初は、トップだけ');
+  await f().locator('a.lhp-btn-primary').click({ force: true, timeout: 3000 }).catch(() => {});
+  is(await f().locator('h1').isVisible(), '電話のボタンを押しても、プレビューは残る');
+  await p.getByTestId('preview-page-1').click();
+  await f().locator('text=会社のこと').waitFor();
+  is(!(await f().locator('h1').isVisible()), '選んだページだけ');
+  is((await p.getByTestId('preview-page-1').getAttribute('aria-pressed')) === 'true', '選んだボタンに印');
+  await p.waitForTimeout(400); await p.screenshot({ path: `${OUT}/2-pages.png` });
+  await p.getByTestId('preview-close').click();
+});
+
 await check('画面の誤りが無い', async () => { is(!errors.length, errors.join(' / ')); });
 await api(`/api/sites/${siteId}`, 'DELETE');
 await b.close();
