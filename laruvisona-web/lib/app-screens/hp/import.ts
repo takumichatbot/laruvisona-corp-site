@@ -4,6 +4,7 @@
   読み取っただけでは、サイトは変わらない。公開は、いつもどおり「公開」から
 */
 import { randomUUID } from 'node:crypto';
+import { businessInfoFill } from '@/lib/business-info-fill';
 import { applyImport, splitHours, type ImportFacts } from '@/lib/migration-apply';
 import { siteStartUrl } from '@/lib/migration-fetch';
 import { normalizeDesign } from '@/lib/site-design';
@@ -12,7 +13,6 @@ import { canWrite, failFrom, type Env, type Module, type OpEnv } from '../regist
 import { AppFail, count, doPath, fieldError, vItems, vText, type Block, type Screen, type Values } from '../wire';
 import { loadSite, sObj } from './common';
 import { docOf, saveDoc, saved } from './editor';
-import { businessInfoFill } from './fill';
 
 const MAX = { catchphrase: 160, description: 500, phone: 40, address: 240, serviceName: 100, serviceText: 300, price: 80, day: 20, hours: 100 } as const;
 const MAX_SERVICES = 12;
