@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { plainWords } from '../mobile/src/plain-words.ts';
 import { previewFrames } from '../mobile/src/preview-html.ts';
-import { createLaruScreens } from '../mobile/src/laru-screens.ts';
+import { createLaruScreens, hpScope, parseScreen } from '../mobile/src/laru-screens.ts';
 import { exportToHTML } from '../lib/html-export.ts';
 import { mapEmbedUrl } from '../lib/map-embed.ts';
 
@@ -51,4 +51,16 @@ test('見本の記事には「AI で書き直す」を出さない・無料プ�
   const src = fs.readFileSync(new URL('../mobile/src/main.ts', import.meta.url), 'utf8');
   assert.match(src, /const rewriteButton = d\.canEdit && canRewrite && !d\.sample \?/);
   assert.match(src, /subscription_required'\) \{[\s\S]{0,700}plansScreen\('hp', null, '', \(\) => void openSite\(s\.id\)\)/);
+});
+
+test('「くわしい設定」にたたむ印（fine）：いちばん外の項目だけ・書いていない項目には付けない', () => {
+  const s = parseScreen(hpScope(), { screen: 'hp.edit.block', title: '地図', blocks: [{ type: 'form', id: 'block', fields: [
+    { key: 'heading', label: '見出し', type: 'text' }, { key: 'embedUrl', label: '地図の埋め込みURL', type: 'text', fine: true }, { key: 'height', label: '高さ', type: 'number', fine: 'yes' },
+    { key: 'items', label: '一覧', type: 'repeat', fields: [{ key: 'icon', label: 'アイコン', type: 'text', fine: true }] },
+  ], submit: { method: 'PUT', path: '/api/app/do/edit.block.save' } }] });
+  const f = s!.blocks[0] as unknown as { fields: Array<{ key: string; fine?: true; fields?: Array<{ fine?: true }> }> };
+  assert.deepEqual(f.fields.map((x) => [x.key, x.fine === true]), [['heading', false], ['embedUrl', true], ['height', false], ['items', false]]);
+  assert.equal(f.fields[3].fields![0].fine, undefined);
+  const src = fs.readFileSync(new URL('../mobile/src/screens-form.ts', import.meta.url), 'utf8');
+  assert.match(src, /closest\('details'\)\?\.setAttribute\('open', ''\)/, 'たたんだ中の項目がだめなときは、開いて見せる');
 });

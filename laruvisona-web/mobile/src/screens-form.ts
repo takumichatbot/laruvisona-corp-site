@@ -158,10 +158,14 @@ function optionList(options: Option[], pick: (o: Option) => HTMLElement, cls: st
   return h('div', { class: cls, role, 'aria-labelledby': labelledby }, ...options.map(pick));
 }
 
+/** 開いたままにした「くわしい設定」（保存して画面を出し直しても、開いておく）。鍵は、項目の並び */
+const openFine = new Set<string>();
+
 /** 項目のまとまりを組み立てる。values：このまとまりの値の入れ物。prefix：だめな所の鍵の前置き（「group.」「repeat.0.」） */
 export function buildFields(fields: Field[], values: Values, prefix: string, ui: FormUi): Built {
   const syncs: Array<() => void> = [];
   const root = h('div', { class: 'fields' });
+  const fine: Array<{ label: string; el: HTMLElement }> = [];   // 「くわしい設定」にたたむ項目
   const syncAll = () => { for (const s of syncs) s(); };
 
   for (const f of fields) {
@@ -617,8 +621,17 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
     }
     if (help) wrap.append(help);
     wrap.append(...tail, error);
-    root.append(wrap);
+    if (f.fine) fine.push({ label: f.label.replace(/（.*?）/g, ''), el: wrap }); else root.append(wrap);
     syncs.push(() => { wrap.hidden = !isShown(f, values); childSync?.(); });
+  }
+  if (fine.length) {
+    const names = [...new Set(fine.map((x) => x.label).filter(Boolean))];
+    const fold = h('details', { class: 'fold fine', 'data-testid': 'fine' }, h('summary', { text: `くわしい設定（${names.slice(0, 4).join('・')}${names.length > 4 ? ' など' : ''}）` }), ...fine.map((x) => x.el)) as HTMLDetailsElement;
+    const key = fields.map((f) => f.key).join(',');
+    if (openFine.has(key)) fold.open = true;
+    fold.addEventListener('toggle', () => { if (fold.open) openFine.add(key); else openFine.delete(key); });
+    root.append(fold);
+    syncs.push(() => { fold.hidden = fine.every((x) => x.el.hidden); });
   }
   syncAll();
   return { el: root, sync: syncAll };
@@ -634,6 +647,7 @@ export function showErrors(ui: FormUi, errors: Record<string, string>): { first:
     // 出し先が無い・隠れている項目（show_if で出していない）の文は、まとまりの下へ回す（出し先そのものは、ふだん隠してあるので、親から見る）
     if (!el || !el.isConnected || el.parentElement?.closest('[hidden]')) { rest.push(message); continue; }
     el.textContent = message; el.hidden = false;
+    el.closest('details')?.setAttribute('open', '');   // たたんだ「くわしい設定」の中なら、開いて見せる
     first = first ?? el;
   }
   return { first, rest };

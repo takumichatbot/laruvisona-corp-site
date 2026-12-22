@@ -55,6 +55,8 @@ type FieldBase = {
   key: string; label: string; help: string | null; required: boolean; readonly: boolean;
   /** ほかの項目（同じまとまりの中）が、その値のときだけ出す */
   showIf: { key: string; in: string[] } | null;
+  /** ふだんは触らない項目（行き先の URL・色・高さなど）。フォームのいちばん下の「くわしい設定」にたたむ（HP の節の画面から。2026-12-22） */
+  fine?: true;
 };
 export type Field = FieldBase & (
   | { type: 'text'; value: string; max: number | null; placeholder: string | null; input: 'text' | 'tel' | 'email' | 'url' }
@@ -367,6 +369,7 @@ export function parseField(v: unknown, depth = 0): Field | null {
     required: o.required === true,
     readonly: o.readonly === true,
     showIf: si && typeof si.key === 'string' && KEY.test(si.key) && showIn.length ? { key: si.key, in: showIn } : null,
+    ...(depth === 0 && o.fine === true ? { fine: true as const } : {}),
   };
   const max = count(o.max);
   switch (type) {

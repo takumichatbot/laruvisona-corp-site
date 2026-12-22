@@ -446,6 +446,9 @@ details.fold[open] > summary::after { transform: rotate(-135deg); margin-bottom:
 details.fold.fine { margin-top: 12px; }
 details.fold.fine > summary { min-height: 36px; font-size: 13px; font-weight: 700; color: var(--muted); }
 details.fold.fine[open] > summary { margin-bottom: 0; }
+.fields > details.fold.fine { margin-top: 0; }
+.fields > details.fold.fine > .field { margin-top: 14px; }
+.fields > details.fold.fine > summary + .field { margin-top: 6px; }
 
 /* 幅の狭い端末（320 の幅など）：見出し・まとめの枠・数字の枠の文字が切れないように詰める */
 @media (max-width: 350px) {
