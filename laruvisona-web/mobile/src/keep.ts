@@ -94,8 +94,8 @@ export async function openLogin(): Promise<KeptLogin | 'canceled' | 'failed' | '
   }
 }
 
-/** 画面に出す呼び名（Apple の決めた名前で書く） */
-export const keepName = (kind: KeepKind): string => ({ face: 'Face ID', touch: 'Touch ID', other: '生体認証', passcode: 'パスコード' })[kind];
+/** 画面に出す呼び名（Apple の決めた名前で書く。英字のあとには、日本語との間に空きを入れる：「Face ID で」「パスコードで」） */
+export const keepName = (kind: KeepKind): string => ({ face: 'Face ID ', touch: 'Touch ID ', other: '生体認証', passcode: 'パスコード' })[kind];
 export const deviceName = (): string => (/iPad/.test(navigator.userAgent) ? 'iPad' : 'iPhone');
 /** 同じ人のメールアドレスか（大文字・小文字と、前後の空白は見ない） */
 export const sameMail = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();

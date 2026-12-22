@@ -19,6 +19,13 @@ final class LaruStoreTest: XCTestCase {
     private static var lines: [String] = []
     private static var shots = 0
     private var ng = 0
+    /// 手元のストアは、アプリがストアに触る前に始める（あとから始めると、アプリの側は Apple の試しの環境のままになる）
+    private static var store: SKTestSession?
+    override class func setUp() {
+        super.setUp()
+        store = try? SKTestSession(configurationFileNamed: "Laru")
+        store?.resetToDefaultState(); store?.disableDialogs = true; store?.clearTransactions()
+    }
     private let out = ProcessInfo.processInfo.environment["LARU_OUT"].map { URL(fileURLWithPath: $0) }
 
     private func log(_ s: String) {
@@ -151,10 +158,7 @@ final class LaruStoreTest: XCTestCase {
     }
 
     @MainActor func testPurchases() async throws {
-        let session = try SKTestSession(configurationFileNamed: "Laru")
-        session.resetToDefaultState()
-        session.disableDialogs = true
-        session.clearTransactions()
+        let session = try XCTUnwrap(Self.store)
         let base = "jp.laruvisona.laru."
 
         await step("ログイン") { try await signIn(); check("ログイン（偽物の larubot）", true) }

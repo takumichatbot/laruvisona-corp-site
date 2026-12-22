@@ -258,7 +258,7 @@ function keepSwitch(id: string): { el: HTMLElement; on: () => boolean } | null {
   sw.addEventListener('click', () => sw.setAttribute('aria-checked', on() ? 'false' : 'true'));
   const el = h('div', { class: 'keep' },
     h('div', { class: 'toggle-row' }, h('span', { class: 'field-label', id: `${id}-label`, onClick: () => sw.click() }, `この ${deviceName()} に保存する`), sw),
-    h('p', { class: 'hint', id: `${id}-help`, text: `次からは、${keepName(k.kind)} だけでログインできます。${deviceName()} の中だけに保存します。` }));
+    h('p', { class: 'hint', id: `${id}-help`, text: `次からは、${keepName(k.kind)}だけでログインできます。${deviceName()} の中だけに保存します。` }));
   return { el, on };
 }
 /** 確かめ終わったパスワードを、選んだとおりに置く・消す（ほかの人のログインでは、前の人の控えは消さない） */
@@ -322,7 +322,7 @@ function loginScreen(message = '', prefill = '') {
         if (!live(t)) return;
         if (got === 'gone') return loginScreen('保存したログインの情報は、もう残っていません。メールアドレスとパスワードでログインしてください。', k.account ?? '');
         if (got === 'canceled') { enter.disabled = false; return; }
-        if (got === 'failed') { enter.disabled = false; return say(`${keepName(k.kind)} で確かめられませんでした。もう一度お試しになるか、メールアドレスとパスワードでログインしてください。`); }
+        if (got === 'failed') { enter.disabled = false; return say(`${keepName(k.kind)}で確かめられませんでした。もう一度お試しになるか、メールアドレスとパスワードでログインしてください。`); }
         try { afterLaruStep(await laruAuth.signIn(got.email, got.password), got.email); }
         catch (e) {
           if (!live(t)) return;
@@ -332,7 +332,7 @@ function loginScreen(message = '', prefill = '') {
           }
           enter.disabled = false; say(laruErrorText(e));
         }
-      } }, `${keepName(k.kind)} でログイン`) as HTMLButtonElement;
+      } }, `${keepName(k.kind)}でログイン`) as HTMLButtonElement;
     saved.replaceChildren(enter,
       h('p', { class: 'saved-as', 'data-testid': 'saved-as', text: k.account }), note2,
       h('button', { type: 'button', class: 'link', 'data-testid': 'saved-other', onClick: () => { showForm(); email.focus(); } }, 'メールアドレスとパスワードでログイン'));
@@ -3086,7 +3086,7 @@ function savedLoginSection(): HTMLElement[] {
   if (!k?.account) return [];
   const box = h('div', { class: 'saved-row', 'data-testid': 'saved-row' },
     h('h2', { text: `この ${deviceName()} に保存したログイン` }),
-    h('p', { class: 'hint', text: `${k.account}（ログアウトしたあとも、${keepName(k.kind)} だけでログインできます）` }),
+    h('p', { class: 'hint', text: `${k.account}（ログアウトしたあとも、${keepName(k.kind)}だけでログインできます）` }),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'saved-drop', onClick: async () => { await dropLogin(); box.remove(); toast('保存したログインの情報を消しました'); } }, '保存したログインの情報を消す'));
   return [box];
 }
