@@ -12,7 +12,7 @@ How to review:
 7. In-app purchases: Home > "プランとお支払い", or the round account button > "プランとお支払い" (one row per service). Each service has monthly auto-renewable subscriptions. The LARU CALL options (AI Team, Smart Transfer, follow-up call, AI sales call Lite / Standard / Pro) need a LARU CALL plan. "+10" and "+50" call credits are consumables. "購入を復元" restores purchases. "サブスクリプションの管理" (on the plans screen and the account screen) opens the App Store sheet to cancel or change a subscription; the plans screen then shows the next renewal date or the last day. A purchase applies to the company of the signed-in account. There are no purchase links that lead outside the app.
 8. For a service without a plan, its tab shows a short note and a button to the in-app plans.
 9. Reporting and blocking: AI output and abusive messages can be reported inside the app ("AI の内容・迷惑な相手を報告する" at the bottom of a conversation, a call or an article, or account button > "お問い合わせ・報告"). An abusive chat visitor can be blocked in the conversation ("…" > "この相手を止める", undo with "もう一度受け付ける"), and unwanted phone numbers in the phone settings ("着信拒否").
-10. Account deletion: tap the round account button at the top right > "アカウントの削除へ進む".
+10. Account deletion: tap the round account button at the top right > "アカウントの削除へ進む". The screen first explains that App Store subscriptions are not cancelled by it and opens the subscription sheet.
 11. Privacy policy: https://laruvisona.jp/privacy#laru-app (also linked from the sign-in screen and the account screen).
 
 Contact: please use the contact information above.
