@@ -1825,7 +1825,7 @@ function Ready({ items, siteId, published, savedSincePublish, saveState, publish
       </span>
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-bold text-slate-800">{readyLabel(i)}</div>
-        <div className="text-[11px] text-slate-500 leading-relaxed">{i.detail}</div>
+        <div className="text-[11px] text-slate-500 leading-relaxed">{i.detail}{i.id === 'description' && !i.ok ? '「サイト全体」で入れられます。' : ''}</div>
         {i.id === 'placeholder' && !i.ok && (
           <div className="df-fix"><button type="button" data-ready-fill onClick={onFill}>AI で文章をまとめて作る</button><button type="button" data-ready-drop onClick={onDropExamples}>使わない所を外す</button></div>
         )}

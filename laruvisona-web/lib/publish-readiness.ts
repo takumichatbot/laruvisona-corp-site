@@ -49,6 +49,8 @@ export interface ReadyInput {
   ownerEmail?: string | null;
 }
 
+/** 届くかどうかは、送ってみないと分からない（ここではアドレスの形しか見ていない）ので、確かめ方を書く */
+const TRY = '公開したら、ご自分で 1 通送って、届くか確かめてください。';
 /** 素朴なメール形式チェック。RFCの厳密な検査はしない。実APIも形式は検査していない。 */
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -101,7 +103,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       id: 'notify',
       ok: true,
       level: 'must',
-      label: '受け取ったお知らせの届け先が決まっている（送信は試していません）',
+      label: 'お知らせの届け先が決まっている',
       detail: '連絡を受け取る欄がないので、届け先は要りません',
     });
   } else if (notify) {
@@ -110,10 +112,10 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       id: 'notify',
       ok: EMAIL_SHAPE.test(notify),
       level: 'must',
-      label: '受け取ったお知らせの届け先が決まっている（送信は試していません）',
+      label: 'お知らせの届け先が決まっている',
       todo: 'お知らせの届け先を確かめてください',
       detail: EMAIL_SHAPE.test(notify)
-        ? `${notify} へ届きます（メールアドレスの形は確認済み。実際に届くかまでは確認していません）`
+        ? `${notify} へ届きます。${TRY}`
         : `「${notify}」はメールアドレスの形になっていません`,
     });
   } else if (ownerGiven && owner && EMAIL_SHAPE.test(owner)) {
@@ -123,8 +125,8 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       id: 'notify',
       ok: true,
       level: 'must',
-      label: '受け取ったお知らせの届け先が決まっている（送信は試していません）',
-      detail: `専用の届け先は未指定。アカウントのメール（${owner}）へ届きます（実際に届くかまでは確認していません）`,
+      label: 'お知らせの届け先が決まっている',
+      detail: `アカウントのメール（${owner}）へ届きます。${TRY}`,
     });
   } else if (ownerGiven) {
     // 所有者のメールを確認できたが、空または形式が不正 → 実APIも送り先が無く400になる
@@ -132,9 +134,9 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       id: 'notify',
       ok: false,
       level: 'must',
-      label: '受け取ったお知らせの届け先が決まっている（送信は試していません）',
+      label: 'お知らせの届け先が決まっている',
       todo: 'お知らせの届け先が決まっていません',
-      detail: '届け先が決まっていません。専用の届け先か、アカウントのメールのどちらかを、正しいメール形式で用意してください',
+      detail: '問い合わせや予約の知らせを受け取る、メールアドレスを入れてください。',
     });
   } else {
     // この画面ではアカウントのメールを確認できない。実APIは所有者メールへ送るはずだが、断言はしない
@@ -142,8 +144,8 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       id: 'notify',
       ok: true,
       level: 'must',
-      label: '受け取ったお知らせの届け先が決まっている（送信は試していません）',
-      detail: '専用の届け先は未指定。アカウントのメールが使われます（この画面ではアカウントのメールを確認できません）',
+      label: 'お知らせの届け先が決まっている',
+      detail: `アカウントのメールが使われます。${TRY}`,
     });
   }
 
@@ -165,7 +167,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       todo: '購入ボタンに、価格が結びついていません',
       detail: badBuy.length === 0
         ? '大丈夫です'
-        : `${[...new Set(badBuy)].join('・')}の購入ボタンに価格IDがありません。このままだと公開ページに出ません`,
+        : `${[...new Set(badBuy)].join('・')}の購入ボタンに、価格が選ばれていません。このままだと、公開したページに出ません`,
     });
   }
 
@@ -177,7 +179,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     level: 'better',
     label: '検索結果に出る説明文がある',
     todo: '検索結果に出る説明文がありません',
-    detail: desc ? `${desc.slice(0, 40)}…` : '「サイト全体」で入れられます',
+    detail: desc ? `${desc.slice(0, 40)}…` : '検索結果で、店名の下に出る文です。入れないときは、ページの中の文から自動で作ります。',
   });
 
   const hero = blocks.find(b => b.type === 'hero');
@@ -226,7 +228,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     level: 'better',
     label: '中身がひととおり揃っている',
     todo: '中身が、まだ少なめです',
-    detail: `${blocks.length}個の節`,
+    detail: `いま、節が ${blocks.length} つあります。`,
   });
 
   // 予約ブロックが同じページに2つ以上あると、どちらに入力したのか分からなくなる
@@ -240,7 +242,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       level: 'better',
       label: '予約の欄が重なっていない',
       todo: '予約の欄が重なっています',
-      detail: `${dupBooking.join('・')}に予約の欄が2つ以上あります。意図した配置でなければ1つ消してください`,
+      detail: `${dupBooking.map((n) => `「${n}」`).join('')}に、予約の欄が 2 つ以上あります。わざとでなければ、1 つ消してください`,
     });
   }
 
