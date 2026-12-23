@@ -32,9 +32,11 @@ import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types
 import { supabase, currentAccount, currentCompanyNow, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall, usesLaru } from './auth';
 import { laruAuth } from './laru-auth';
 import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
-import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type ChatMemo, type Conversation, type ConversationDetail, type DataFail, type DataResult, type Listing, type Reception, type ReceptionDetail } from './laru-data';
+import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type ChatMemo, type Conversation, type ConversationDetail, type DataFail, type DataResult, type FormReceipt, type Listing, type Reception, type ReceptionDetail } from './laru-data';
 import { renderArticleBody } from './article-view';
 import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
+import { bookScreen, FORMS_SCREEN, freshKeys, readFormBook, readSeen, seenKey, writeSeen, type FormBook } from './form-receipts';
+import { findPlaces, isMenuList, type Findable } from './menu-search';
 import { leaveScreens, renderMenu, renderScreen, searchableMenu, type Drafts, type ScreenHost } from './screens-view';
 import { choicePicker, examplePlaces, exampleText, FIRST_SITE_STEPS, industryPicker, isExampleField, listParts, lookNote, lookPicker, sectionTitle, starterPreview } from './site-start';
 import { photoPageOf, photoSourceSheet, sourcesFor, type PhotoTools } from './photo-source';
@@ -53,7 +55,7 @@ import { h, icon, logo, passwordField, todayLabel, sameDay, hm } from './ui';
 import { deviceName, dropLogin, keepLogin, keepName, keepNow, keepWish, openLogin, readKeep, sameMail } from './keep';
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
-import { keepFocusedFieldVisible } from './keyboard';
+import { headerBottom, keepFocusedFieldVisible } from './keyboard';
 import { followTextSize } from './text-size';
 import { enterKeys } from './enter-key';
 import { growing, oneLine, refitAreas } from './grow';
@@ -193,7 +195,7 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
   const header = o.home
     ? h('header', { class: 'bar home-bar' },
       h('div', { class: 'brand' }, logo(26)),
-      right)
+      h('div', { class: 'bar-right' }, account && usesLaru() ? findButton() : null, right))
     : h('header', { class: `bar${o.tab && !o.back ? '' : ' compact'}` },
       h('div', { class: 'bar-left' },
         o.back ? h('button', { type: 'button', class: 'back-button', 'aria-label': '戻る', 'data-testid': 'nav-back', onClick: o.back }, icon('back', 24)) : null,
@@ -227,6 +229,9 @@ function topAction(): HTMLElement | null {
   if (guest) return h('button', { type: 'button', class: 'pill-button', 'data-testid': 'guest-login', onClick: () => loginScreen() }, 'ログイン');
   return null;
 }
+
+/** ホームの右上：全部のサービスの画面からさがす */
+const findButton = () => h('button', { type: 'button', class: 'icon-button', 'aria-label': 'さがす', 'data-testid': 'find-open', onClick: () => void leaveTo(() => findScreen()) }, icon('search', 22));
 
 function tabBar(active: TabId): HTMLElement {
   return h('nav', { class: 'tabbar', 'aria-label': 'サービスの切り替え' },
@@ -785,7 +790,8 @@ type Contact = { id: string; site_id: string; name?: string | null; message?: st
 /** ホームに出す larubot のサービスの状態。ok＝中身あり・none＝ご契約前・unknown＝読めなかった（タブで確かめる）。null は読み込み中 */
 type HomeSvc<T> = { state: 'ok'; list: Listing<T> } | { state: 'none' } | { state: 'unknown' };
 type HomeLaru = [HomeSvc<Reception>, HomeSvc<Conversation>, HomeSvc<Article>];
-type HomeData = { contacts: Contact[] | null; calls: HomeSvc<Reception> | null; chats: HomeSvc<Conversation> | null; seo: HomeSvc<Article> | null };
+/** forms：フォームの受付（使っていない・読めないときは null。undefined は読み込み中） */
+type HomeData = { contacts: Contact[] | null; calls: HomeSvc<Reception> | null; chats: HomeSvc<Conversation> | null; seo: HomeSvc<Article> | null; forms: FormsNow | null | undefined };
 
 async function homeService<T>(svc: LaruSvc, services: CompanyServices | null, load: (cid: string) => Promise<DataResult<Listing<T>>>): Promise<HomeSvc<T>> {
   const cid = usesLaru() ? laruAuth.companyNow() : null;
@@ -797,6 +803,14 @@ async function homeService<T>(svc: LaruSvc, services: CompanyServices | null, lo
   noteAvailability(cid, svc, r);
   if (r.ok) return { state: 'ok', list: r.value };
   return services && !inUse(planOf(services, svc)) ? { state: 'none' } : { state: 'unknown' };   // 見本が出なかった審査用の会社は「ご契約前」
+}
+
+/** フォームの受付：larubot のメニューに「Web フォーム」がある会社だけ読む */
+async function homeForms(services: CompanyServices | null, state: ListState = 'all'): Promise<FormsNow | null> {
+  const cid = usesLaru() ? laruAuth.companyNow() : null;
+  if (!cid || (services && !inUse(planOf(services, 'chat')) && !services.sample_company) || !hasForms(await companyMenu())) return null;
+  const r = await readForms(cid, { state });
+  return r.ok ? r.value : null;
 }
 
 async function homeScreen(o: { quiet?: boolean } = {}) {
@@ -814,6 +828,7 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
       servicesP.then((sv) => homeService('seo', sv, (cid) => laruData.articles(cid, { limit: 1 }))),   // 数（counts）だけを使う
     ]);
     laruP.catch(() => undefined);
+    const formsP = usesLaru() ? servicesP.then((sv) => homeForms(sv)).catch(() => null) : Promise.resolve(null);
     const [{ sites }, contactsRes] = await Promise.all([
       api('/api/sites') as Promise<{ sites: SiteRow[] }>,
       // 受付は読めなくても、ホームは出す（サイトの一覧と、ほかのサービスの欄は出せる）
@@ -822,9 +837,9 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     ]);
     if (!live(t)) return;
     // 読み直しのときは、larubot の分も少し待ってから出す（数字が「…」に戻って見えないように）
-    const ready = quiet ? await Promise.race([laruP, new Promise<null>((r) => setTimeout(() => r(null), 3000))]).catch(() => null) : null;
+    const ready = quiet ? await Promise.race([Promise.all([laruP, formsP]), new Promise<null>((r) => setTimeout(() => r(null), 3000))]).catch(() => null) : null;
     if (!live(t)) return;
-    const data: HomeData = { contacts: contactsRes ? contactsRes.contacts ?? [] : null, calls: ready?.[0] ?? null, chats: ready?.[1] ?? null, seo: ready?.[2] ?? null };
+    let data: HomeData = { contacts: contactsRes ? contactsRes.contacts ?? [] : null, calls: ready?.[0][0] ?? null, chats: ready?.[0][1] ?? null, seo: ready?.[0][2] ?? null, forms: ready ? ready[1] : usesLaru() ? undefined : null };
     take(t);
     // いちばん上の名前：サイトの名前。サイトがまだ無ければ、会社の名前（はじめての 1 回だけ、larubot に聞いてから入れる）
     const greet = h('h1', { class: 'greet-name', text: sites[0]?.name || companyName() || 'LARU', tabindex: '-1' });
@@ -857,13 +872,15 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
       usesLaru() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'home-plans', onClick: () => void plansScreen('hp') }, 'プランとお支払い') : null,
     );
     if (ready) return;
-    // larubot の分（電話・チャット・SEO）が届いたら、まとめと「対応が必要」だけを差し替える（画面の位置は動かさない）
+    // larubot の分（電話・チャット・SEO・フォームの受付）が届いたら、まとめと「対応が必要」だけを差し替える（画面の位置は動かさない）
+    const paintTodo = () => { const t2 = todoSection(data, t); todo.replaceWith(t2); todo = t2; };
     void laruP.then(([calls, chats, seo]) => {
       if (!live(t)) return;
-      const next: HomeData = { ...data, calls, chats, seo };
-      const s2 = summaryCard(next); summary.replaceWith(s2); summary = s2;
-      const t2 = todoSection(next, t); todo.replaceWith(t2); todo = t2;
+      data = { ...data, calls, chats, seo };
+      const s2 = summaryCard(data); summary.replaceWith(s2); summary = s2;
+      paintTodo();
     }, () => undefined);
+    void formsP.then((forms) => { if (live(t)) { data = { ...data, forms }; paintTodo(); } });
   } catch (e) { handleError(e, homeScreen, t, { title: 'ホーム', tab: 'home', home: true }); }
 }
 
@@ -903,34 +920,158 @@ function startSection(sites: SiteRow[], services: CompanyServices | null, t: Tic
 /** AI の電話受付のお試し（ブラウザで AI と話す。larubot.tokyo の画面） */
 async function tryCall() { if (await ensureAi()) void openPage(inApp('/in-app/call/try')); }
 
-/** 対応が必要なもの：HP の未読の受付・電話の未対応の受付・担当者待ちのチャットを、新しい順に */
-function todoSection(d: HomeData, t: Ticket): HTMLElement {
-  const back = () => void homeScreen();
+/** 対応が必要なもの：HP の未読の受付・電話の未対応の受付・担当者待ちのチャット・フォームの受付を、新しい順に。back：先の画面で何かを変えて戻ったとき */
+function todoItems(d: HomeData, t: Ticket, back: () => void): { items: HTMLElement[]; total: number } {
   const time = (v: string | null | undefined) => { const n = v ? Date.parse(v) : NaN; return Number.isNaN(n) ? 0 : n; };
   const unread = (d.contacts ?? []).filter((x) => x.read === false);
   // 完了と「対応不要」（AI が通話の中で答え終えた電話など）は、larubot が handled で返す（38 回目の 2-2）
   const calls = d.calls?.state === 'ok' ? d.calls.list.items.filter((x) => !x.handled) : [];
   const chats = d.chats?.state === 'ok' ? d.chats.list.items.filter((x) => x.open) : [];
+  const forms = d.forms?.kind === 'list' ? d.forms.list.items.filter((x) => x.handled === false) : [];
+  const fresh = d.forms?.kind === 'book' && d.forms.fresh.size ? d.forms : null;   // 時刻は届かないので、まとめて 1 行を、いちばん上に
   const todos: Array<{ at: number; el: () => HTMLElement }> = [
+    ...(fresh ? [{ at: Infinity, el: () => formsNewItem(fresh, t, back) }] : []),
     ...unread.map((c) => ({ at: time(c.created_at), el: () => contactItem(c, back) })),
     ...calls.map((r) => ({ at: time(r.at), el: () => receptionItem(r, t, back) })),
     ...chats.map((c) => ({ at: time(c.at), el: () => conversationItem(c, t, back) })),
+    ...forms.map((x) => ({ at: time(x.at), el: () => formItem(x, t, back) })),
   ].sort((a, b) => b.at - a.at);
   // 数は、larubot が数えた数（counts.open）があればそれを使う（一覧に載っていない古い分も含む）
   const total = unread.length
     + (d.calls?.state === 'ok' ? Math.max(calls.length, d.calls.list.counts.open ?? 0) : 0)
-    + (d.chats?.state === 'ok' ? Math.max(chats.length, d.chats.list.counts.open ?? 0) : 0);
+    + (d.chats?.state === 'ok' ? Math.max(chats.length, d.chats.list.counts.open ?? 0) : 0)
+    + (fresh ? 1 : d.forms?.kind === 'list' ? formsWaiting(d.forms) : 0);
+  return { items: todos.map((x) => x.el()), total };
+}
+const CONTACTS_FAILED = 'HP の受付を読み込めませんでした。HP のタブで確認できます。';
+function todoSection(d: HomeData, t: Ticket): HTMLElement {
   const SHOW = 5;
-  const rest = total - Math.min(SHOW, todos.length);
-  const loading = usesLaru() && (d.calls === null || d.chats === null);
+  const { items, total } = todoItems(d, t, () => void homeScreen());
+  const rest = total - Math.min(SHOW, items.length);
+  const loading = usesLaru() && (d.calls === null || d.chats === null || d.forms === undefined);
   return h('section', { class: 'section', 'aria-label': '対応が必要', 'data-testid': 'home-todo-section' },
     h('div', { class: 'section-head' },
       h('h2', { class: 'section-title', text: '対応が必要' }),
-      rest > 0 ? h('span', { class: 'section-count', 'data-testid': 'home-todo-rest', text: `ほか ${rest} 件` }) : null),
-    d.contacts === null ? note('HP の受付を読み込めませんでした。HP のタブで確認できます。', 'warn') : null,
-    todos.length
-      ? h('ul', { class: 'items', 'data-testid': 'home-todo' }, ...todos.slice(0, SHOW).map((x) => h('li', {}, x.el())))
+      rest > 0 ? h('button', { type: 'button', class: 'link small', 'data-testid': 'home-todo-rest', onClick: () => enter(t, (back) => todoScreen(back), () => homeScreen()) }, `ほか ${rest} 件を見る`) : null),
+    d.contacts === null ? note(CONTACTS_FAILED, 'warn') : null,
+    items.length
+      ? h('ul', { class: 'items', 'data-testid': 'home-todo' }, ...items.slice(0, SHOW).map((el) => h('li', {}, el)))
       : d.contacts === null ? null : h('p', { class: 'empty-line', 'data-testid': 'home-todo-empty', text: loading ? '確かめています…' : '対応が必要なものはありません。' }));
+}
+/** 対応が必要なものを、全部見る（ホームの「ほか N 件を見る」）。電話・チャット・フォームは、未対応のものだけを読み直す */
+async function todoScreen(back: Back, o: { quiet?: boolean; changed?: boolean } = {}): Promise<void> {
+  const t = begin(o.quiet);
+  site = null;
+  const again = (changed: boolean) => todoScreen(back, { quiet: true, changed: changed || o.changed === true });
+  const frame = (...body: Body) => page({ title: '対応が必要', tab: 'home', back: () => back(o.changed === true), refresh: () => again(false), keep: o.quiet }, ...body);
+  if (!o.quiet) frame(note(LOADING));
+  const sv = await companyServices();
+  const [contactsRes, calls, chats, forms] = await Promise.all([
+    (api('/api/contacts') as Promise<{ contacts: Contact[] }>).catch(() => null),
+    // 電話：未対応と、だれかが対応中のもの（まだ終わっていない）。ホームの数え方と同じ
+    homeService('call', sv, async (cid) => {
+      const [open, taken] = await Promise.all([laruData.receptions(cid, { state: 'open' }), laruData.receptions(cid, { state: 'taken' })]);
+      return open.ok && taken.ok ? { ok: true, value: { ...open.value, items: [...open.value.items, ...taken.value.items.filter((x) => !open.value.items.some((y) => y.id === x.id))] } } : open;
+    }),
+    homeService('chat', sv, (cid) => laruData.conversations(cid, { state: 'open' })),
+    homeForms(sv, 'open').catch(() => null),
+  ]);
+  if (!live(t)) return;
+  if (!contactsRes && calls.state === 'unknown' && chats.state === 'unknown' && stay(t)) return;   // 読み直せなかった：出ている一覧を残す
+  take(t);
+  const d: HomeData = { contacts: contactsRes ? contactsRes.contacts ?? [] : null, calls, chats, seo: null, forms };
+  const { items } = todoItems(d, t, () => void again(true));
+  // 1 回で読みきれない分：それぞれの一覧へ（未対応でしぼって開く）
+  const more = [
+    calls.state === 'ok' && calls.list.next ? firstRow('todo-more-call', '電話の未対応を、すべて見る', `全部で ${shown(calls.list.counts.open)} 件`, () => callScreen({ state: 'open' })) : null,
+    chats.state === 'ok' && chats.list.next ? firstRow('todo-more-chat', '担当者待ちの会話を、すべて見る', `全部で ${shown(chats.list.counts.open)} 件`, () => chatScreen({ state: 'open' })) : null,
+    forms?.kind === 'list' && forms.list.next ? firstRow('todo-more-forms', 'フォームの受付を、すべて見る', `未対応 ${shown(forms.list.counts.open)} 件`, () => enter(t, (b) => formReceiptsScreen(b, { state: 'open' }), () => again(true))) : null,
+  ].filter((x): x is HTMLElement => !!x);
+  frame(
+    d.contacts === null ? note(CONTACTS_FAILED, 'warn') : null,
+    [calls, chats].some((x) => x.state === 'unknown') ? note('電話かチャットの分を、読み込めませんでした。それぞれのタブで確認できます。', 'warn') : null,
+    items.length ? h('ul', { class: 'items', 'data-testid': 'todo-all' }, ...items.map((el) => h('li', {}, el)))
+      : h('p', { class: 'empty-line', 'data-testid': 'todo-empty', text: '対応が必要なものはありません。' }),
+    more.length ? h('ul', { class: 'items' }, ...more.map((el) => h('li', {}, el))) : null);
+}
+
+/* ── さがす（ホームの右上の虫めがね）：電話・チャット・HP・SEO・アカウントの全部の画面から、ふだんの言葉で見つける。2026-12-23 ──
+  ・画面が 100 近くあり、「どこにあるか分からない」が起きる（オーナーの試用：サイトの削除・フォームの受付）。入れた言葉で、行き先をじかに出す
+  ・何も入れていないときは、サービスごとにたたんだ全部の一覧（どこに何があるかの目次）
+  ・larubot のメニュー（app/menu）と、HP のサイトのホームのメニュー（hp.home）から作る。さがす言葉は、外へ送らない
+*/
+type Place = Findable & { svc: TabId; group: string | null; locked?: boolean; open: () => void };
+const PLACE_NAMES: Record<TabId, string> = { call: '電話', chat: 'チャット', hp: 'HP', seo: 'SEO', home: '会社とアカウント' };
+/** アカウントの画面を開いて、その見出しの所まで送る */
+async function accountAt(heading: string) {
+  await accountScreen();
+  const el = Array.from(document.querySelectorAll<HTMLElement>('main h2')).find((x) => x.textContent === heading);
+  if (el) placeAt(window.scrollY + el.getBoundingClientRect().top - headerBottom() - 12);
+}
+async function findScreen(q = ''): Promise<void> {
+  const t = begin();
+  site = null;
+  let places: Place[] | null = null;
+  const input = h('input', { type: 'search', class: 'input menu-search', placeholder: 'やりたいことを入れる（例：営業時間・削除）', 'aria-label': 'さがす', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', 'data-testid': 'find-input', value: q });
+  const out = h('div', { class: 'menu-found', role: 'status', 'data-testid': 'find-found' }, note(LOADING));
+  const again = () => findScreen(input.value);
+  const row = (x: Place, chip: boolean) => h('li', {}, h('button', { type: 'button', class: `row menu-row${x.locked ? ' locked' : ''}`, 'data-testid': 'find-row', 'data-screen': x.screen, onClick: x.open },
+    chip ? (x.svc === 'home' ? h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('user', 20)) : serviceChip(x.svc)) : null,
+    h('span', { class: 'row-main' }, h('span', { class: 'name', text: x.title }), h('span', { class: 'meta', text: [chip ? PLACE_NAMES[x.svc] : null, x.sub].filter(Boolean).join('・') })),
+    x.locked ? h('span', { class: 'pill-quiet', text: 'プラン' }) : null, icon('chevron', 18)));
+  const paint = () => {
+    if (!places) return;
+    const words = input.value.trim();
+    if (!words) {
+      return out.replaceChildren(...(['call', 'chat', 'hp', 'seo', 'home'] as TabId[]).flatMap((svc) => {
+        const list = places!.filter((x) => x.svc === svc);
+        return list.length ? [h('details', { class: 'card fold find-shelf', 'data-testid': `find-${svc}` },
+          h('summary', {}, h('span', { class: 'find-head' }, svc === 'home' ? h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('user', 20)) : serviceChip(svc), h('span', { text: PLACE_NAMES[svc] }), h('span', { class: 'section-sub', text: `${list.length}` }))),
+          h('ul', { class: 'list flat' }, ...list.map((x) => row(x, false))))] : [];
+      }));
+    }
+    const found = findPlaces(places, words);
+    out.replaceChildren(found.length ? h('ul', { class: 'list' }, ...found.slice(0, 40).map((x) => row(x, true)))
+      : h('p', { class: 'empty-line', 'data-testid': 'find-none', text: '見つかりませんでした。ほかの言葉でお試しください。' }),
+      ...(found.length ? [] : [h('button', { type: 'button', class: 'secondary', 'data-testid': 'find-support', onClick: () => enter(t, (b) => supportScreen({}, b), again) }, 'お問い合わせ・報告')]));
+  };
+  input.addEventListener('input', paint);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  page({ title: 'さがす', tab: 'home', back: () => void homeScreen(), refresh: again }, input, out);
+  if (!q) input.focus({ preventScroll: true });
+  const [menu, hp] = await Promise.all([companyMenu(), hpScreens.screen(HP_SCOPE, 'hp.home', hpSite ? { site: hpSite } : {}).catch(() => null)]);
+  if (!live(t)) return;
+  const into = (open: (back: Back) => unknown) => () => enter(t, open, again);
+  const app = (svc: TabId, screen: string, title: string, sub: string, words: string, open: () => void): Place => ({ svc, screen, title, sub, words, group: null, open });
+  const laru = (['call', 'chat', 'seo', 'account'] as MenuSvc[]).flatMap((svc) => menuGroups(menu, svc).flatMap((g) => g.items.map((it): Place => ({
+    svc: svc === 'account' ? 'home' : svc, screen: it.screen, title: it.title, sub: it.sub, group: g.title, locked: !!it.locked, open: () => openMenuItem(t, svc, it, again) }))));
+  const home = hp?.ok ? hp.value : null;
+  const hpId = home?.blocks.flatMap((b) => (isMenuList(b) ? b.items : [])).map((r) => (r.open?.kind === 'screen' ? r.open.params.site : undefined)).find(Boolean) ?? null;
+  const hpRows = (home?.blocks ?? []).filter(isMenuList).flatMap((b) => b.items.map((r): Place => ({
+    svc: 'hp', screen: r.open?.kind === 'screen' ? r.open.screen : `hp.${r.id}`, title: r.title, sub: r.sub, group: b.title, locked: r.open?.kind === 'plans', open: () => { if (r.open) openRef(t, 'hp', r.open, again); } })));
+  const plans = (k: ServiceKey) => into((back) => plansScreen(k, null, '', () => back()));
+  places = [
+    app('call', 'app.call', '電話の受付', '届いた電話の一覧・折り返し・対応済みにする', '着信 履歴 用件 電話', () => void go('call')),
+    app('chat', 'app.chat', 'チャットの会話', 'お客さまとの会話・返信', '返事 履歴 担当者 メッセージ', () => void go('chat')),
+    ...(hasForms(menu) ? [app('chat', 'app.forms', 'フォームの受付', 'Web フォームに届いた問い合わせ', 'お問い合わせ 受付 届いた 返信', into((back) => formReceiptsScreen(back)))] : []),
+    ...(hpId ? [
+      app('hp', 'app.editor', 'サイトを編集する', '文章と写真を直す', '直す 変える 書き換え 写真 画像 文字 ホームページ', into((back) => { hpSite = hpId; return openSite(hpId, { back: () => back(true) }); })),
+      app('hp', 'hp.edit', 'ページとデザイン', 'ページと節の追加・並べ替え・色と文字', '色 フォント 書体 テーマ 節 ページ 追加 並べ替え デザイン 見た目', into((back) => laruScreen('hp', 'hp.edit', { site: hpId }, back))),
+      app('hp', 'app.preview', 'プレビュー', '公開する前の見た目を確かめる', '確認 見る 表示', () => void previewSaved(hpId)),
+    ] : []),
+    app('hp', 'app.sites', 'サイトのホーム', 'サイトの状態・公開までの手順・ほかのサイトへの切り替え', '新しいサイト 作る 切り替え ホームページ', () => void go('hp')),
+    app('seo', 'app.seo', '記事の一覧', '下書き・公開した記事', '記事 ブログ 公開', () => void go('seo')),
+    app('home', 'app.todo', '対応が必要なもの', '電話・チャット・フォーム・HP の、まだ対応していないもの', '未対応 未読 やること 受付', into((back) => todoScreen(back))),
+    ...(['call', 'bot', 'hp', 'seo'] as ServiceKey[]).map((k) => app('home', `app.plans.${k}`, `${SERVICE_INFO[k].product} のプランとお支払い`, '料金・申し込み・変更・解約・購入の復元', '値段 月額 課金 サブスク カード 契約 やめる アップグレード', plans(k))),
+    ...laru, ...hpRows,
+    app('home', 'app.push', '通知', 'この端末で受け取る知らせを選ぶ', 'お知らせ プッシュ 音 届かない 知らせ', () => void leaveTo(() => accountAt('通知'))),
+    app('home', 'app.theme', '画面の色', 'ホワイト・ダーク・端末に合わせる', '表示 暗い 黒 白 テーマ', () => void leaveTo(() => accountAt('表示'))),
+    app('home', 'app.ai', 'AI に送る内容', '外部の AI の会社へ送ってよいか', '同意 プライバシー 個人情報', () => void leaveTo(() => aiSettingScreen())),
+    app('home', 'app.support', 'お問い合わせ・報告', '使い方・困ったこと・AI の内容の報告', 'ヘルプ サポート 質問 不具合 連絡', into((back) => supportScreen({}, back))),
+    app('home', 'app.logout', 'ログアウト', 'この端末だけ', '', () => void leaveTo(() => accountAt('ログアウト'))),
+    app('home', 'app.delete', 'アカウントの削除', 'LARU アカウントを消す', '退会 やめる 消す 消したい', () => void leaveTo(() => accountAt('アカウントの削除'))),
+  ];
+  paint();
 }
 
 /** 時刻の位置（8 時〜20 時を 0〜100）。範囲の外は端に寄せる */
@@ -1125,7 +1266,7 @@ async function readCompanyName(): Promise<string> {
   return companyName();
 }
 /** 契約が変わったかもしれないとき（購入・復元・会社の切り替え・ログイン・ログアウト）：覚えているプランを捨てる */
-function forgetPlans() { hpPlan = null; plansCache = null; menuCache = null; }
+function forgetPlans() { hpPlan = null; plansCache = null; menuCache = null; formsKept = null; }
 
 /** 「口が無い（404）」と分かった会社・サービス。ホームからは 10 分呼ばない（タブを開けば確かめ直す） */
 const svcMissing = new Map<string, number>();
@@ -1349,6 +1490,8 @@ async function menuScreen(svc: LaruSvc, o: { quiet?: boolean; force?: boolean } 
 }
 function openMenuItem(t: Ticket, svc: ScreenSvc, item: MenuItem, reloadList: () => unknown) {
   if (item.locked) return lockedSheet(svc, item);
+  // フォームの受付（larubot がメニューに足したとき）：アプリの専用の画面で出す
+  if (svc === 'chat' && item.screen === 'bot.crm.form_receipts') return enter(t, (back) => formReceiptsScreen(back), reloadList);
   enter(t, (back) => laruScreen(svc, item.screen, {}, back, { title: item.title }), reloadList);
 }
 
@@ -1434,7 +1577,8 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
   const reload = (quiet: boolean, p: Record<string, string> = params, message: string | null = null, keep?: Drafts) => laruScreen(svc, name, p, goBack, { quiet, message, keep, title: o.title, root: o.root, plain: o.plain, onFail: o.onFail, view: o.view });
   // plain：どのサービスのものでもない画面（お問い合わせ・報告）。下のタブと、サービスの名前を出さない
   const noTab = svc === 'account' || o.plain === true;
-  const frame = (title: string, ...body: Body) => page({ title, eyebrow: o.plain ? undefined : svcLabel(svc), tab: noTab ? undefined : svc, svc: noTab ? 'home' : svc,
+  let pill: HTMLElement | null = null;           // 見出しの右（HP のサイトのホーム：下のメニューまで送る。電話・チャット・SEO の「メニュー」と同じ所に置く）
+  const frame = (title: string, ...body: Body) => page({ title, eyebrow: o.plain ? undefined : svcLabel(svc), tab: noTab ? undefined : svc, svc: noTab ? 'home' : svc, pill,
     back: o.root ? undefined : () => void (async () => { if (await confirmLeave('back')) goBack(); })(), refresh: () => reload(true), keep: o.quiet && !moved }, ...body);
   const failed = (f: DataFail): unknown => {
     if (f.reason === 'error' && !f.relogin && stay(t)) return undefined;   // 読み直しが、通信やサーバーの不調で失敗：出ている画面を残す
@@ -1484,8 +1628,15 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
       openRef(t, svc, ref, () => reload(true));
     },
   };
+  if (o.root && r.value.blocks.some(isMenuList)) pill = h('button', { type: 'button', class: 'pill-button', 'data-testid': 'hp-menu-top', onClick: toMenuLists }, 'メニュー');
   frame(r.value.title, ...(o.view?.(r.value) ?? renderScreen(r.value, host, null, o.keep)));
   if (o.message) toast(o.message);   // 保存しました、など。画面の上には足さない（読んでいる位置が動くため）
+}
+
+/** 画面の途中にあるメニューの一覧（「さがす」の欄）まで送る */
+function toMenuLists() {
+  const el = document.querySelector<HTMLElement>('main [data-testid="menu-search"], main [data-list^="menu-"]');
+  if (el) window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - headerBottom() - 12, behavior: 'smooth' });
 }
 
 /** 画面の記述の中の行き先を開く。reloadSelf：先の画面で何かを変えて戻ったとき、いまの画面を読み直す */
@@ -1512,6 +1663,8 @@ function openRef(t: Ticket, svc: ScreenSvc, ref: Ref, reloadSelf: () => unknown)
     // 編集の画面：戻ると、開いた元の画面（公開の準備など）を読み直す
     if (ref.kind === 'native' && ref.target === 'hp.editor') { hpSite = ref.id; return child((back) => openSite(ref.id, { back: () => back(true), focus: ref.focus })); }
     if (ref.kind === 'screen') return child((back) => laruScreen(svc, ref.screen, ref.params, back));
+    // HP の画面から、電話・チャット・SEO の画面へ（フォームの受付は、アプリの専用の画面で出す）
+    if (ref.kind === 'laru') return child((back) => (ref.service === 'chat' && ref.screen === FORMS_SCREEN ? formReceiptsScreen(back) : laruScreen(ref.service, ref.screen, ref.params, back)));
     if (ref.target === 'call.reception') return child((back) => receptionScreen(ref.id, back));
     if (ref.target === 'chat.conversation') return child((back) => conversationScreen(ref.id, back));
     return child((back) => articleScreen(ref.id, back));
@@ -1780,6 +1933,133 @@ function conversationItem(c: Conversation, t: Ticket, reloadList: () => unknown)
   return row;
 }
 
+/* ── フォームの受付（LARUbot の Web フォームから届いた問い合わせ。読み方は src/form-receipts.ts）。2026-12-23 ──
+  チャットの画面のいちばん上・ホームの「対応が必要」・HP の「問い合わせ」から開く。larubot のメニューに「Web フォーム」がある会社だけ
+*/
+/** list：larubot の一覧の口から。book：画面の記述から（fresh：この端末でまだ見ていない受付） */
+type FormsNow = { kind: 'list'; list: Listing<FormReceipt> } | { kind: 'book'; book: FormBook; fresh: Set<string> };
+let formsKept: { cid: string; at: number; value: FormsNow } | null = null;
+/** 一覧の口が無かった会社（30 分は、画面の記述から読む。larubot が口を出したあとに気づけるように、ずっとは覚えない） */
+const formsNoList = new Map<string, number>();
+const hasForms = (menu: Menu | null) => menuGroups(menu, 'chat').some((g) => g.items.some((it) => (it.screen === FORMS_SCREEN || it.screen === 'bot.crm.form_receipts') && !it.locked));
+/** kept：少し前に読んだものがあれば、それでよい（ホーム → チャットと続けて開いたとき） */
+async function readForms(cid: string, o: { state?: ListState; kept?: boolean } = {}): Promise<DataResult<FormsNow>> {
+  const state = o.state ?? 'all';
+  if (o.kept && formsKept?.cid === cid && Date.now() - formsKept.at < 20_000) return { ok: true, value: formsKept.value };
+  const keep = (value: FormsNow): DataResult<FormsNow> => { if (state === 'all' || value.kind === 'book') formsKept = { cid, at: Date.now(), value }; return { ok: true, value }; };
+  if (Date.now() - (formsNoList.get(cid) ?? 0) > 30 * 60_000) {
+    const r = await laruData.formReceipts(cid, { state });
+    if (r.ok) return keep({ kind: 'list', list: r.value });
+    if (r.reason !== 'unavailable') return r;
+    formsNoList.set(cid, Date.now());
+  }
+  const r = await readFormBook(laruScreens, cid);
+  if (!r.ok) return r;
+  const seen = readSeen(await appStore.get(seenKey(cid)).catch(() => null));
+  // この端末ではじめて読んだとき：いまある分は見たものとして控える（これから届く分だけを「新着」と数える）
+  if (!seen && !r.value.sample) await appStore.set(seenKey(cid), writeSeen(r.value, null)).catch(() => undefined);
+  return keep({ kind: 'book', book: r.value, fresh: freshKeys(r.value, seen) });
+}
+/** まだ手を付けていない数（一覧の口：未対応の数・画面の記述：この端末でまだ見ていない数） */
+const formsWaiting = (f: FormsNow): number => (f.kind === 'book' ? f.fresh.size : Math.max(f.list.counts.open ?? 0, f.list.items.filter((x) => x.handled === false).length));
+const formsMark = (f: FormsNow) => (f.kind === 'book' ? '新着' : '未対応');
+
+/** チャットの画面の上の行：フォームの受付へ。数は、あとから届いたら入れる（行の高さは変わらない） */
+function formsRow(t: Ticket, menu: Menu | null, reload: () => unknown): HTMLElement | null {
+  const cid = laruAuth.companyNow();
+  if (!cid || !hasForms(menu)) return null;
+  const count = h('span', { class: 'pill-solid', hidden: true, 'data-testid': 'forms-count' });
+  const arrow = icon('chevron', 18);
+  const row = h('button', { type: 'button', class: 'item two svc-chat', 'data-testid': 'forms-open', onClick: () => enter(t, (back) => formReceiptsScreen(back), reload) },
+    h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('form', 20)),
+    h('span', { class: 'item-main' }, h('span', { class: 'item-title', text: 'フォームの受付' }), h('span', { class: 'item-meta', text: 'Web フォームに届いた問い合わせ' })),
+    count, arrow);
+  void readForms(cid, { kept: true }).then((r) => {
+    const n = r.ok ? formsWaiting(r.value) : 0;
+    if (!r.ok || !n || !live(t)) return;
+    count.textContent = `${formsMark(r.value)} ${n}`; count.hidden = false; arrow.remove(); row.classList.add('unread');
+  }, () => undefined);
+  return h('ul', { class: 'items' }, h('li', {}, row));
+}
+/** 受付 1 件の行（一覧の口があるとき）。押すと、larubot の受付の画面 */
+function formItem(x: FormReceipt, t: Ticket, reload: () => unknown): HTMLElement {
+  const waiting = x.handled === false;
+  return h('button', { type: 'button', class: `item two svc-chat${waiting ? ' unread' : ''}`, 'data-testid': 'form-receipt', 'data-id': x.id,
+    onClick: () => enter(t, (back) => laruScreen('chat', 'bot.crm.form_receipt', { id: x.id }, back, { title: 'フォームの受付' }), reload) },
+    h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('form', 20)),
+    h('span', { class: 'item-main' },
+      h('span', { class: 'item-title', text: x.preview || 'フォームの受付' }),
+      h('span', { class: 'item-meta', text: [x.name ? honor(x.name) : null, x.form ? `フォーム「${x.form}」` : 'フォーム', when(x.at)].filter(Boolean).join('・') })),
+    waiting ? h('span', { class: 'pill-solid', text: '未対応' }) : icon('chevron', 18));
+}
+/** ホームの行（画面の記述から読んだとき）：新しい受付が何件あるか。押すと、フォームの受付 */
+function formsNewItem(f: Extract<FormsNow, { kind: 'book' }>, t: Ticket, reload: () => unknown): HTMLElement {
+  const newest = f.book.forms.flatMap((x) => x.rows.filter((r) => f.fresh.has(`${x.id}/${r.id}`)).map((r) => ({ form: x.title, r })))[0];
+  return h('button', { type: 'button', class: 'item two svc-chat unread', 'data-testid': 'forms-new', onClick: () => enter(t, (back) => formReceiptsScreen(back), reload) },
+    h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('form', 20)),
+    h('span', { class: 'item-main' },
+      h('span', { class: 'item-title', text: `フォームに、新しい受付が ${f.fresh.size} 件` }),
+      newest ? h('span', { class: 'item-meta', text: [newest.r.title, newest.r.meta].filter(Boolean).join('・') }) : null),
+    h('span', { class: 'pill-solid', text: '新着' }));
+}
+/** フォームの受付の画面 */
+async function formReceiptsScreen(back: Back, o: { state?: ListState; quiet?: boolean; changed?: boolean } = {}): Promise<void> {
+  const state: ListState = o.state === 'open' ? 'open' : 'all';
+  const t = begin(o.quiet);
+  site = null;
+  let changed = o.changed === true;              // 見た・対応した：戻ったとき、前の画面の数を読み直す
+  const again = (quiet: boolean, next: ListState = state) => formReceiptsScreen(back, { state: next, quiet, changed });
+  const frame = (...body: Body) => page({ title: 'フォームの受付', eyebrow: 'チャット', tab: 'chat', back: () => back(changed), refresh: () => again(true), keep: o.quiet }, ...body);
+  if (!o.quiet) frame(note(LOADING));
+  const cid = laruAuth.companyNow();
+  const [r, own] = await Promise.all([cid ? readForms(cid, { state }) : NO_COMPANY, ownSite()]);
+  if (!live(t)) return;
+  if (!r.ok && r.reason === 'error' && !r.relogin && stay(t)) return;
+  take(t);
+  if (!r.ok || !cid) return detailFail(r.ok ? NO_COMPANY : r, frame, () => void again(false));
+  const now = r.value;
+  const open = (name: string, params: Record<string, string>, title: string, svc: ScreenSvc = 'chat') => () => enter(t, (b) => laruScreen(svc, name, params, b, { title }), () => again(true));
+  // 下の入口：フォームそのもの（URL・項目・自動返信）と、LARU HP のサイトのフォームに届いた分（別の所にあるので、迷わないように）
+  const manage = open(FORMS_SCREEN, {}, 'Web フォーム');
+  const more = (made = true) => (made || own ? h('section', { class: 'section', 'aria-label': made ? '設定・ほかの受付' : 'ほかの受付' }, h('h2', { class: 'section-title', text: made ? '設定・ほかの受付' : 'ほかの受付' }), h('ul', { class: 'items' },
+    made ? h('li', {}, firstRow('forms-manage', 'フォームを作る・直す', 'フォームの URL・項目・自動返信・見た目', manage)) : null,
+    own ? h('li', {}, firstRow('forms-hp', 'ホームページの問い合わせ', `「${own.name}」のサイトのフォームに届いた分`, open('hp.contacts', { site: own.id }, '問い合わせ', 'hp'))) : null)) : null);
+  if (now.kind === 'list') {
+    const { list } = now;
+    const row = (x: FormReceipt) => formItem(x, t, () => { changed = true; void again(true); });
+    const rows = h('ul', { class: 'items', 'data-testid': 'form-receipts' }, ...list.items.map((x) => h('li', {}, row(x))));
+    const known = list.counts.open !== undefined;   // 対応したかどうかを、larubot が持っている
+    return frame(list.sample ? sampleLine() : null,
+      known ? statRow(['今日の受付', shown(list.counts.today)], ['未対応', shown(list.counts.open)]) : null,
+      known ? filterBar('受付のしぼり込み', [['all', 'すべて'], ['open', '未対応']], state, (v) => { rows.classList.add('dim'); void again(true, v as ListState); }) : null,
+      list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'form-receipts-empty', text: state === 'open' ? '未対応の受付はありません。' : FORMS_NONE }),
+      moreRow(t, rows, list.next, (cursor) => laruData.formReceipts(cid, { state, before: cursor }), row),
+      more());
+  }
+  // 見た：この端末の「新着」を消す（次に届いた分から、また数える）
+  if (now.fresh.size) { changed = true; formsKept = { cid, at: Date.now(), value: { ...now, fresh: new Set() } }; }
+  if (!now.book.sample) void appStore.get(seenKey(cid)).catch(() => null).then((raw) => appStore.set(seenKey(cid), writeSeen(now.book, readSeen(raw)))).catch(() => undefined);
+  const { book } = now;
+  const host: ScreenHost = {
+    params: {}, partial: true, live: () => live(t), relogin: () => loginScreen(SESSION_OVER), dirty: () => undefined, changed: () => { changed = true; },
+    upload: async () => ({ ok: false, message: 'ここでは、ファイルを足せません。' }),
+    run: (call, json) => laruScreens.run(cid, call, json),
+    allowAi: ensureAi,
+    more: async () => ({ ok: false, reason: 'error', message: '' }),
+    reload: (_p, m) => { if (m) toast(m); void again(true); },
+    replace: (_s, m) => { changed = true; if (m) toast(m); void again(true); },   // 行の操作のあと：いちばん新しい一覧を読み直す
+    leave: async () => true,
+    back: (_c, m) => { changed = true; if (m) toast(m); void again(true); },
+    open: (ref, m) => { if (m) toast(m); openRef(t, 'chat', ref, () => { changed = true; void again(true); }); },
+  };
+  frame(...(book.forms.length ? renderScreen(bookScreen(book, now.fresh), host, null)
+    : [h('p', { class: 'empty-line', 'data-testid': 'form-receipts-empty', text: 'Web フォームは、まだありません。フォームを作って、URL をホームページや SNS に貼ると、届いた問い合わせがここに並びます。' }),
+      h('button', { type: 'button', class: 'primary', 'data-testid': 'forms-first', onClick: manage }, 'フォームを作る')]),
+    book.rest > 0 ? h('p', { class: 'hint', text: `ほかに ${book.rest} 個のフォームがあります。「フォームを作る・直す」から選ぶと、受付を見られます。` }) : null,
+    more(book.forms.length > 0));
+}
+const FORMS_NONE = '受付はまだありません。フォームの URL をホームページや SNS に貼ると、届いた問い合わせがここに並びます。';
+
 async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   const state: ListState = o.state === 'open' ? 'open' : 'all';
   const quiet = o.quiet === true;
@@ -1808,6 +2088,7 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
     statRow(
       ['今日の会話', shown(list.counts.today ?? (whole ? list.items.filter((x) => sameDay(x.at)).length : undefined))],
       ['担当者待ち', shown(list.counts.open ?? (whole ? list.items.filter((x) => x.open).length : undefined))]),
+    formsRow(t, menu, () => reload(false)),
     filterBar('会話のしぼり込み', [['all', 'すべて'], ['open', '担当者待ち']], state, (v) => { rows.classList.add('dim'); void reload(true, v as ListState); }),
     list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'conversations-empty', text: state === 'open' ? '担当者待ちの会話はありません。' : '会話はまだありません。お客さまがチャットで話しかけると、ここに並びます。' }),
     moreRow(t, rows, list.next, (cursor) => laruData.conversations(cid, { state, before: cursor }), row),

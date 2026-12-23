@@ -38,6 +38,8 @@ const ICONS: Record<string, Array<[string, Record<string, string | number>]>> = 
   eye: [['path', { d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z' }], ['circle', { cx: 12, cy: 12, r: 3 }]],
   eyeOff: [['path', { d: 'M9.9 5.2A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.9 3.8M6.2 6.6A16.5 16.5 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5-1.3' }], ['path', { d: 'M9.9 9.9a3 3 0 0 0 4.2 4.2' }], ['path', { d: 'm3 3 18 18' }]],
   mail: [['rect', { x: 3, y: 5, width: 18, height: 14, rx: 2.5 }], ['path', { d: 'm3.5 6.5 8.5 6.5 8.5-6.5' }]],
+  form: [['rect', { x: 4, y: 3.5, width: 16, height: 17, rx: 2.5 }], ['path', { d: 'M8 8.5h8M8 12.5h8M8 16.5h4.5' }]],
+  search: [['circle', { cx: 11, cy: 11, r: 6.5 }], ['path', { d: 'm16 16 4.5 4.5' }]],
   user: [['circle', { cx: 12, cy: 8, r: 4 }], ['path', { d: 'M4 21a8 8 0 0 1 16 0' }]],
 };
 export function icon(name: keyof typeof ICONS | string, size = 22): SVGElement {

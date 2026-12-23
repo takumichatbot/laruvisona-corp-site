@@ -34,11 +34,16 @@ export type Ref =
   | { kind: 'web'; path: string }
   /** external：アプリの外で開く（LINE の公式の URL。LINE のアプリが入っていれば LINE が開く。larubot の 31 回目の 8 章） */
   | { kind: 'url'; url: string; external?: boolean }
+  /** HP の画面から、同じ会社の電話・チャット・SEO の画面（larubot の画面の記述）を開く（HP の記述だけ。版 4 から） */
+  | { kind: 'laru'; service: LaruService; screen: string; params: Record<string, string> }
   /**
    * ファイルを開く（larubot の 32 回目の 1-3）：署名つきの URL（1 時間）。札のヘッダーは付けずに受け取り、アプリの中のブラウザで見せる（PDF・画像・CSV の
    * プレビューと共有）。name・type はファイルの名前と形（無いこともある）。信じる宛先（setFileOrigins）の URL だけ
    */
   | { kind: 'file'; url: string; name: string | null; type: string | null };
+
+export type LaruService = 'call' | 'chat' | 'seo';
+const LARU_SERVICES: readonly LaruService[] = ['call', 'chat', 'seo'];
 
 /**
  * 呼んでよい場所。文字のときは larubot の会社（cid）：/api/v1/companies/{cid}/app/ の下。
@@ -159,8 +164,8 @@ export type RunResult = { ok: true; value: Done } | FormFail;
  * サーバーは、新しい形を古い版のアプリへ出さないために使う。形を足したら、数を上げる
  */
 export const SCREENS_CLIENT = 'app; screens=2';
-/** HP のサーバーへ知らせる版。3：写真の欄の「ほかの選び方」（sources） */
-export const HP_SCREENS_CLIENT = 'app; screens=3';
+/** HP のサーバーへ知らせる版。3：写真の欄の「ほかの選び方」（sources）。4：電話・チャット・SEO の画面への行き先（laru） */
+export const HP_SCREENS_CLIENT = 'app; screens=4';
 
 /** 写真の、端末のほかの選び方（出す順） */
 export type PhotoSource = 'stock' | 'ai' | 'site';
@@ -250,6 +255,13 @@ const lineUrl = (v: string): string | null => {
 /* ── 行き先・押せるもの ── */
 const NATIVE: readonly NativeTarget[] = ['call.reception', 'chat.conversation', 'seo.article', 'hp.editor', 'hp.preview', 'hp.new-site'];
 const PLAN_SERVICES: readonly PlanService[] = ['call', 'bot', 'seo', 'hp'];
+/** 行き先の値（20 個まで。文字と数だけ） */
+function refParams(v: unknown): Record<string, string> {
+  const params: Record<string, string> = {};
+  const p = obj(v);
+  if (p) for (const [k, val] of Object.entries(p).slice(0, 20)) { const s = str(val, ID_MAX); if (KEY.test(k) && s !== null) params[k] = s; }
+  return params;
+}
 export function parseRef(v: unknown, scope: Scope = ''): Ref | null {
   const o = obj(v);
   if (!o) return null;
@@ -268,12 +280,11 @@ export function parseRef(v: unknown, scope: Scope = ''): Ref | null {
       return ok && !u.username && !u.password ? { kind: 'url', url: u.toString() } : null;
     } catch { return null; }
   }
-  if (typeof o.screen === 'string') {
-    if (!SCREEN.test(o.screen)) return null;
-    const params: Record<string, string> = {};
-    const p = obj(o.params);
-    if (p) for (const [k, val] of Object.entries(p).slice(0, 20)) { const s = str(val, ID_MAX); if (KEY.test(k) && s !== null) params[k] = s; }
-    return { kind: 'screen', screen: o.screen, params };
+  if (typeof o.screen === 'string') return SCREEN.test(o.screen) ? { kind: 'screen', screen: o.screen, params: refParams(o.params) } : null;
+  if (o.laru !== undefined) {
+    const l = typeof scope === 'string' ? null : obj(o.laru);
+    if (!l || typeof l.screen !== 'string' || !SCREEN.test(l.screen) || !LARU_SERVICES.includes(l.service as LaruService)) return null;
+    return { kind: 'laru', service: l.service as LaruService, screen: l.screen, params: refParams(l.params) };
   }
   if (typeof o.native === 'string') {
     const id = str(o.id, ID_MAX);

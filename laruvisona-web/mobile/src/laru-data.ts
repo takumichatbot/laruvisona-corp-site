@@ -87,6 +87,11 @@ export type ConversationDetail = Conversation & {
   canBlock: boolean; blockHelp: string | null;
 };
 export type CannedReply = { id: string; title: string; text: string };
+/**
+ * フォームの受付（LARUbot の Web フォームから届いた問い合わせ）の一覧の 1 件。口は larubot へのお願い（019）。
+ * handled：対応済みか（larubot が分からないときは null＝未対応の印を出さない）。preview：中身の書き出し
+ */
+export type FormReceipt = { id: string; at: string | null; form: string | null; name: string | null; preview: string | null; handled: boolean | null; unread: boolean };
 export type ArticleStatus = 'draft' | 'scheduled' | 'published';
 /** 記事を直すときに送る項目（直すものだけ） */
 export type ArticlePatch = { title?: string; description?: string; keyword?: string; body_html?: string };
@@ -229,6 +234,21 @@ export function parseConversationDetail(v: unknown): ConversationDetail | null {
 const CHAT_STATUS = ['ai', 'waiting', 'staff', 'customer', 'done'] as const;
 
 const STATUS: Record<string, ArticleStatus> = { draft: 'draft', scheduled: 'scheduled', published: 'published', wp_synced: 'published' };
+export function parseFormReceipt(v: unknown): FormReceipt | null {
+  const o = obj(v);
+  const id = o ? str(o.id, ID_MAX) : null;
+  if (!o || !id) return null;
+  return {
+    id,
+    at: iso(first(o, 'at', 'received_at', 'created_at')),
+    form: str(first(o, 'form', 'form_title'), 100),
+    name: str(first(o, 'name', 'visitor_name'), 80),
+    preview: str(first(o, 'preview', 'summary', 'message'), 200),
+    handled: typeof o.handled === 'boolean' ? o.handled : null,
+    unread: o.unread === true,
+  };
+}
+
 export function parseArticle(v: unknown): Article | null {
   const o = obj(v);
   const id = o ? str(o.id, ID_MAX) : null;
@@ -381,6 +401,11 @@ export function createLaruData(request: LaruRequest) {
      */
     block(cid: string, id: string, undo = false) {
       return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/block`, undo ? { undo: true } : {}, parseConversationDetail, 'gone');
+    },
+    /** フォームの受付の一覧（すべてのフォームの分を、新しい順に）。口がまだ無い間は unavailable（画面の記述から読む。src/form-receipts.ts） */
+    formReceipts(cid: string, o: { state?: 'all' | 'open'; before?: string | null; limit?: number } = {}) {
+      return call('GET', `${base(cid)}/chat/form_receipts${query({ limit: o.limit ?? 30, state: o.state ?? 'all', before: o.before })}`, undefined,
+        (d) => parseListing(d, parseFormReceipt), 'unavailable');
     },
     /** 定型文の一覧（返信の欄に入れて使う。使えないプランの会社は 403＝denied） */
     canned(cid: string) {

@@ -17,6 +17,7 @@ import { larubotSub } from './token-bridge.mjs';
 import { createHpApi } from './fake-larubot-hp-api.mjs';
 import { createAppData } from './fake-larubot-app-data.mjs';
 import { createAppScreens } from './fake-larubot-app-screens.mjs';
+import { createForms } from './fake-larubot-forms.mjs';
 import { markAi } from './fake-larubot-ai-marks.mjs';
 
 export const FAKE_TOTP = '123456';
@@ -84,6 +85,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   const appData = createAppData({ now, bought: (cid) => hpApi.bought(cid) });
   // アプリが読む「画面の記述」（設定・一覧・道具の画面。fake-larubot-app-screens.mjs。/__test/app-screens で出す・出さないを切り替える）
   const appScreens = createAppScreens();
+  // LARUbot の Web フォームと、届いた受付（/__test/forms で出す。fake-larubot-forms.mjs）
+  const forms = createForms({ now });
 
   const userByEmail = (email) => db.users.find((u) => u.email === String(email || '').trim().toLowerCase());
   const membership = (lbUid) => db.members.filter((m) => m.lbUid === lbUid);
@@ -315,6 +318,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
     // 会社ごとの口（プランの状態・電話・チャット・SEO）。その会社のメンバーだけ
     const [method] = route.split(' ');
     const ctx = { permOf: (cid) => memberOf(u.lbUid, cid)?.perm ?? null };
+    const viaForms = forms.handle(method, url.pathname, url.searchParams, body, ctx);
+    if (viaForms) return viaForms;
     const viaScreens = appScreens.handle(method, url.pathname, url.searchParams, body, ctx);
     if (viaScreens) return Array.isArray(viaScreens) ? [viaScreens[0], markAi(viaScreens[1])] : viaScreens instanceof Promise ? viaScreens.then((x) => (Array.isArray(x) ? [x[0], markAi(x[1])] : x)) : viaScreens;
     const viaData = appData.handle(method, url.pathname, url.searchParams, body, ctx);
@@ -492,6 +497,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         if (h) return h;
       }
       if (route === 'POST /__test/app-screens') { try { return [200, { flags: appScreens.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
+      if (route === 'POST /__test/forms') { try { return [200, { flags: forms.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
+      if (route === 'GET /__test/forms/calls') return [200, { calls: forms.calls() }];
       if (route === 'GET /__test/app-screens30/log') return [200, { calls: appScreens.log30() }];
       if (route === 'GET /__test/app-screens-replay/log') return [200, { calls: appScreens.logReplay(), screens: appScreens.replayScreens(url.searchParams.get('cid') || '') }];
       // 見積書・CSV・名刺の画像などのファイル（32 回目：Authorization なしで開く・1 時間だけの URL）。偽物は中身の見本を返す
@@ -510,7 +517,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         db.members = [...db.members.filter((m) => !(m.cid === b.cid && m.lbUid === b.lbUid)), { cid: b.cid, lbUid: b.lbUid, perm: b.perm || 'admin' }];
         return [200, { ok: true }];
       }
-      if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); appScreens.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
+      if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); appScreens.reset(); forms.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
         if (req.method !== 'GET' && req.method !== 'HEAD') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }

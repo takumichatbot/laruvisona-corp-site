@@ -9,7 +9,8 @@
 const EDITABLE = 'textarea, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"]):not([type="range"])';
 const GAP = 8;   // 欄と、見出しの帯・キーボードの間に空ける分（CSS px）
 
-function headerBottom(): number {
+/** 上の見出しの帯の、下の端（画面の上から） */
+export function headerBottom(): number {
   const bar = document.querySelector('header.bar');
   return bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
 }

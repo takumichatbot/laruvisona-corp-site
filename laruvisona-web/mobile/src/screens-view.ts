@@ -10,7 +10,8 @@ import { enterKeys } from './enter-key';
 import { h, icon } from './ui';
 import { renderArticleBody } from './article-view';
 import { closeAllSheets, confirmSheet, openSheet } from './sheet';
-import { findMenu, SEARCH_FROM } from './menu-search';
+import { findMenu, findRows, isMenuList, SEARCH_FROM } from './menu-search';
+import { headerBottom } from './keyboard';
 import type { PhotoTools } from './photo-source';
 import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type RichArticle, type Upload } from './screens-form';
 import { failText } from './plain-words';
@@ -778,7 +779,14 @@ export function renderScreen(sc: Screen, host: ScreenHost, message: string | nul
   const main = sc.actions.filter((a) => a.style !== 'danger');
   const danger = sc.actions.filter((a) => a.style === 'danger');
   if (main.length) out.push(h('div', { class: 'screen-actions', 'data-testid': 'screen-actions' }, ...actionRows(main, host)));
-  sc.blocks.forEach((b, i) => { const el = blockEl(b, host, ctx, i); if (el) out.push(el); });
+  // メニューの一覧（HP のサイトのホーム）が長いとき：メニューの上に「さがす」を付ける
+  const menuRows = sc.blocks.filter(isMenuList).reduce((n, b) => n + b.items.length, 0);
+  const menu = menuRows > SEARCH_FROM ? listSearch() : null;
+  sc.blocks.forEach((b, i) => {
+    const el = blockEl(b, host, ctx, i);
+    if (!el) return;
+    if (menu && isMenuList(b)) { if (!menu.box.childElementCount) out.push(...menu.nodes); menu.add(b, el); } else out.push(el);
+  });
   if (!sc.blocks.length) out.push(h('p', { class: 'empty-line', text: 'この画面には、まだ何もありません。' }));
   if (danger.length) out.push(h('div', { class: 'danger-zone screen-actions', 'data-testid': 'screen-actions-danger' }, ...actionRows(danger, host)));
   if (ctx.forms.some((f) => f())) host.dirty(true);     // 持ち越した入力がある
@@ -815,15 +823,44 @@ function fitStats(box: HTMLElement, tries = 3): void {
   });
 }
 
+/** 「さがす」の欄と、見つからないときの文。find：入れるたびに呼ぶ（1 つでも当たったら true を返す） */
+function searchField(example: string, find: (query: string) => boolean): { input: HTMLInputElement; none: HTMLElement } {
+  const none = h('p', { class: 'empty-line', role: 'status', hidden: true, 'data-testid': 'menu-none', text: '見つかりませんでした。ほかの言葉でお試しください。' });
+  const input = h('input', { type: 'search', class: 'input menu-search', placeholder: `さがす（例：${example}）`, 'aria-label': 'メニューをさがす', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', 'data-testid': 'menu-search' });
+  input.addEventListener('input', () => { none.hidden = find(input.value); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  return { input, none };
+}
 /** メニュー。項目が多いとき（12 より多い）は、上に「さがす」欄を出す（src/menu-search.ts） */
 export function searchableMenu(groups: Menu['services'][number]['groups'], open: (item: MenuItem) => void): Node[] {
   if (groups.reduce((n, g) => n + g.items.length, 0) <= SEARCH_FROM) return renderMenu(groups, open);
   const box = h('div', { class: 'menu-found', 'data-testid': 'menu-list' }, ...renderMenu(groups, open));
-  const none = h('p', { class: 'empty-line', role: 'status', hidden: true, 'data-testid': 'menu-none', text: '見つかりませんでした。ほかの言葉でお試しください。' });
-  const input = h('input', { type: 'search', class: 'input menu-search', placeholder: 'さがす（例：営業時間・LINE）', 'aria-label': 'メニューをさがす', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', 'data-testid': 'menu-search' });
-  input.addEventListener('input', () => { const found = findMenu(groups, input.value); box.replaceChildren(...renderMenu(found, open)); none.hidden = found.length > 0; });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  const { input, none } = searchField('営業時間・LINE', (q) => { const found = findMenu(groups, q); box.replaceChildren(...renderMenu(found, open)); return found.length > 0; });
   return [input, box, none];
+}
+/**
+ * HP のサイトのホームのメニュー：画面の途中にある一覧を、その場でしぼる（行は作り直さず、当たらない行とまとまりを隠す）。
+ * 欄は画面の途中にあるので、さわったら画面の上へ寄せる（結果が、キーボードの下に隠れない）。さがしている間は、一覧の高さを保つ（寄せた位置が動かない）
+ */
+function listSearch(): { nodes: Node[]; box: HTMLElement; add(b: BlockOf<'list'>, el: HTMLElement): void } {
+  const lists: Array<{ b: BlockOf<'list'>; el: HTMLElement }> = [];
+  const box = h('div', { class: 'menu-found', 'data-testid': 'menu-lists' });
+  const { input, none } = searchField('削除・営業時間・写真', (q) => {
+    if (!box.style.minHeight) box.style.minHeight = `${Math.round(box.getBoundingClientRect().height)}px`;
+    let any = false;
+    for (const { b, el } of lists) {
+      const on = findRows(b, q);
+      el.querySelectorAll<HTMLElement>('[data-testid="screen-list"] > li').forEach((li, i) => { li.hidden = !on[i]; });
+      el.hidden = !on.some(Boolean);
+      if (!el.hidden) any = true;
+    }
+    if (!q.trim()) box.style.minHeight = '';
+    return any;
+  });
+  input.addEventListener('focus', () => window.setTimeout(() => {   // キーボードが出てから
+    if (document.activeElement === input) window.scrollBy({ top: input.getBoundingClientRect().top - headerBottom() - 12, behavior: 'smooth' });
+  }, 380));
+  return { nodes: [input, none, box], box, add: (b, el) => { lists.push({ b, el }); box.append(el); } };
 }
 export function renderMenu(groups: Menu['services'][number]['groups'], open: (item: MenuItem) => void): Node[] {
   return groups.map((g) => h('section', { class: 'section menu-group', 'data-testid': 'menu-group' },

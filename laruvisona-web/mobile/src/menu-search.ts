@@ -1,8 +1,9 @@
 /*
-  メニューの「さがす」：項目の多いメニュー（チャットは 31 個）から、ふだんの言葉で見つける。2026-12-22
+  メニューの「さがす」：項目の多いメニュー（チャットは 31 個・HP は 27 個）から、ふだんの言葉で見つける。2026-12-22
   名前・説明・まとまりの名前に加えて、下の表の言葉でも当たる（「インスタ」→ 外部連携、「営業時間」→ 受付設定・予約の設定 など）。端末の中だけでさがす
+  HP：サイトのホームの下のメニュー（一覧 menu-…）に付ける（オーナーの試用：サイトを消す所が見つからなかった。2026-12-23）
 */
-import type { Menu } from './laru-screens';
+import type { Block, Menu } from './laru-screens';
 
 type Groups = Menu['services'][number]['groups'];
 /** これより多いメニューにだけ、「さがす」欄を出す */
@@ -18,16 +19,46 @@ const WORDS: Record<string, string> = {
   'bot.ec_legal': '特商法 返品 送料', 'bot.install': 'コード 貼る 埋め込み ホームページ wordpress', 'bot.maplink': '地図 グーグル 口コミ', 'bot.integrations': 'ライン line インスタ instagram slack カレンダー グーグル 連携 つなぐ メール gmail',
   'bot.logs': '履歴', 'bot.analytics': '数字 件数 グラフ', 'bot.reports': '数字 週 月', 'bot.aio': 'chatgpt', 'bot.push': 'ライン line 一斉 お知らせ 送る', 'bot.webhooks': '連携 エラー',
   'bot.crm.followups': 'やること 期限', 'bot.crm.contacts': 'お客さま お客様 名簿 連絡先', 'bot.crm.card': '写真 登録', 'bot.crm.deals': '商談 見積 売上', 'bot.crm.calendar': '予定 スケジュール', 'bot.crm.mailbox': 'gmail',
-  'bot.crm.mails': '送信', 'bot.crm.visits': '予約', 'bot.crm.automation': '自動 ステップ メール', 'bot.crm.forms': '問い合わせ', 'bot.crm.visitors': 'アクセス 会社', 'bot.crm.exports': 'ダウンロード 取り込み', 'bot.crm.settings': '項目 段階',
+  'bot.crm.mails': '送信', 'bot.crm.visits': '予約', 'bot.crm.automation': '自動 ステップ メール', 'bot.crm.forms': '問い合わせ 受付 届いた', 'bot.crm.visitors': 'アクセス 会社', 'bot.crm.exports': 'ダウンロード 取り込み', 'bot.crm.settings': '項目 段階',
+  'hp.contacts': 'お問い合わせ 受付 届いた 返信 フォーム', 'hp.booking': '枠 定休日 休み 営業時間 メニュー 担当者 カレンダー', 'hp.chatlogs': '履歴 チャット',
+  'hp.blog': '記事 お知らせ ニュース 書く', 'hp.seo': '検索 google グーグル 説明 住所 電話番号 営業時間 店名', 'hp.calendar': '予定 記事 予約', 'hp.translate': '英語 中国語 韓国語 外国語', 'hp.popups': 'お知らせ キャンペーン バナー', 'hp.abtest': 'くらべる 比較 テスト',
+  'hp.shop': '商品 在庫 値段 通販 売る ec 決済', 'hp.orders': '発送 返金 売上 キャンセル', 'hp.loyalty': 'スタンプ 来店',
+  'hp.crm': 'お客さま お客様 顧客 段階 商談', 'hp.newsletter': 'メルマガ 一斉 配信 送る', 'hp.sequences': '自動 ステップ お礼 シーケンス', 'hp.members': '会員 ログイン 限定',
+  'hp.publish': '公開 非公開 やめる 止める 出す', 'hp.site': '名前 url 設定 届け先 メール 通知 アナリティクス ga4', 'hp.site.more': '計測 タグ ファビコン くわしい 設定', 'hp.laru': 'チャット ボット 記事 seo larubot',
+  'hp.domain': 'url アドレス ドメイン', 'hp.share': 'qr url コピー 印刷 チラシ', 'hp.versions': '戻す 元に戻す 前の 復元 バックアップ', 'hp.site.manage': '消す 消したい 削除 コピー 複製 もう 1 つ やめる 解約',
+  'hp.analytics': '数字 訪問 件数 グラフ pv', 'hp.heatmap': 'クリック 押された', 'hp.audit': '速さ 点数 改善 提案', 'hp.agency': 'クライアント 代理店 ブランド',
+  'hp.settings': 'instagram インスタ google グーグル 口コミ サーチコンソール レポート 連携 設定', 'hp.export': 'ダウンロード csv データ',
 };
 /** 全角・半角、大文字・小文字、カタカナ・ひらがなの違いを無くす */
 const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s・（）()「」]/g, '');
 
+/** words：この項目だけの、ほかの呼び名（アプリの中の画面。larubot・HP の画面は上の表） */
+export type Findable = { title: string; sub: string | null; screen: string; words?: string };
+/** さがす言葉に当たるか（入れた言葉の全部を含む項目） */
+const hit = (words: string[], it: Findable, group: string | null) => { const text = plain(`${it.title} ${it.sub ?? ''} ${group ?? ''} ${it.words ?? WORDS[it.screen] ?? ''}`); return words.every((w) => text.includes(w)); };
+/** 全部のサービスから、まとめてさがす（ホームの虫めがね）。題に当たるものを先に出す */
+export function findPlaces<T extends Findable & { group: string | null }>(all: T[], query: string): T[] {
+  const words = wordsOf(query);
+  if (!words.length) return [];
+  const found = all.filter((x) => hit(words, x, x.group));
+  const top = (x: T) => words.every((w) => plain(x.title).includes(w));
+  return [...found.filter(top), ...found.filter((x) => !top(x))];
+}
+const wordsOf = (query: string) => query.split(/[\s\u3000]+/).map(plain).filter(Boolean);
 export function findMenu(groups: Groups, query: string): Groups {
-  const words = query.split(/[\s\u3000]+/).map(plain).filter(Boolean);
+  const words = wordsOf(query);
   if (!words.length) return groups;
   return groups.flatMap((g) => {
-    const items = g.items.filter((it) => { const text = plain(`${it.title} ${it.sub ?? ''} ${g.title ?? ''} ${WORDS[it.screen] ?? ''}`); return words.every((w) => text.includes(w)); });
+    const items = g.items.filter((it) => hit(words, it, g.title));
     return items.length ? [{ ...g, items }] : [];
   });
+}
+
+/** HP のサイトのホームの下のメニュー（画面の記述の一覧 menu-…）か */
+export const isMenuList = (b: Block): b is ListBlock => b.type === 'list' && /^menu-/.test(b.id);
+type ListBlock = Extract<Block, { type: 'list' }>;
+/** 一覧のどの行を見せるか（行の並びのまま）。何も入れていなければ、全部 */
+export function findRows(b: ListBlock, query: string): boolean[] {
+  const words = wordsOf(query);
+  return b.items.map((r) => !words.length || hit(words, { title: r.title, sub: r.sub, screen: r.open?.kind === 'screen' ? r.open.screen : `hp.${r.id}` }, b.title));   // プランで使えない行は、行き先がプランなので、行の名前から
 }
