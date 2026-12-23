@@ -3443,7 +3443,7 @@ async function pickPhoto(blockId: string, key: string) {
 
 /** 写真素材・AI・いまのホームページから（端末の写真のほかの選び方）。選んだ写真は、もう置き場所にあるので、送り直さない */
 function otherPhoto(s: SiteState, block: Block, key: string, label: string) {
-  photoSourceSheet({ label, sources: sourcesFor(block.type), industry: s.meta.industry ?? null, aspect: block.type === 'hero' ? '16:9' : '4:3', tools: hpPhotos, live: () => isCurrentSite(s),
+  photoSourceSheet({ label, sources: sourcesFor(block.type), industry: s.meta.industry ?? null, aspect: block.type === 'hero' || block.type === 'slides' ? '16:9' : '4:3', tools: hpPhotos, live: () => isCurrentSite(s),
     done: (url) => {
       const blocks = s.pages[0].blocks;
       const i = blocks.findIndex((b) => b.id === block.id);

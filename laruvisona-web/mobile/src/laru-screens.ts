@@ -167,8 +167,11 @@ export type RunResult = { ok: true; value: Done } | FormFail;
  * サーバーは、新しい形を古い版のアプリへ出さないために使う。形を足したら、数を上げる
  */
 export const SCREENS_CLIENT = 'app; screens=2';
-/** HP のサーバーへ知らせる版。3：写真の欄の「ほかの選び方」（sources）。4：電話・チャット・SEO の画面への行き先（laru） */
-export const HP_SCREENS_CLIENT = 'app; screens=4';
+/**
+ * HP のサーバーへ知らせる版。3：写真の欄の「ほかの選び方」（sources）。4：電話・チャット・SEO の画面への行き先（laru）。
+ * 5：スライド・写真つきカード・ご利用の流れ・会社概要の節を、プレビューに描ける（サーバーは、5 からのアプリにだけ「節を足す」に出す。2026-12-23）
+ */
+export const HP_SCREENS_CLIENT = 'app; screens=5';
 
 /** 写真の、端末のほかの選び方（出す順） */
 export type PhotoSource = 'stock' | 'ai' | 'site';

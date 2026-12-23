@@ -17,7 +17,7 @@ test('写真の欄：記述の sources だけを出す（知らない名前・�
   assert.equal(fieldOf({ key: 'bgImage', label: '写真', type: 'image', sources: ['stock'], industry: 'beauty' })?.industry, 'beauty');
   assert.deepEqual(fieldOf({ key: 'bgImage', label: '写真', type: 'image' })?.sources, []);
   assert.deepEqual(fieldOf({ key: 'doc', label: '資料', type: 'file', sources: ['stock'] })?.sources, []);
-  assert.deepEqual([SCREENS_CLIENT, HP_SCREENS_CLIENT], ['app; screens=2', 'app; screens=4'], 'larubot へ知らせる版は変えない');
+  assert.deepEqual([SCREENS_CLIENT, HP_SCREENS_CLIENT], ['app; screens=2', 'app; screens=5'], 'larubot へ知らせる版は変えない（HP は 5：スライド・写真つきカード・ご利用の流れ・会社概要を描ける）');
   assert.match(read('mobile/src/api.ts'), /'X-LARUHP-Client', HP_SCREENS_CLIENT/);
 });
 
@@ -25,6 +25,9 @@ test('アプリの編集の画面：人・施術の前後には、写真素材�
   assert.deepEqual(sourcesFor('hero'), ['stock', 'ai', 'site']);
   assert.deepEqual(sourcesFor('team'), ['site']);
   assert.deepEqual(sourcesFor('before-after'), ['site']);
+  // 2026-12-23 に足した節：写真つきカード（メニュー・事例・商品）は本物の写真だけ。スライドは、写真素材と AI も使える
+  assert.deepEqual([sourcesFor('cards'), sourcesFor('slides')], [['site'], ['stock', 'ai', 'site']]);
+  assert.match(read('mobile/src/main.ts'), /aspect: block\.type === 'hero' \|\| block\.type === 'slides' \? '16:9' : '4:3'/);
 });
 
 test('写真の一覧の答え：URL でないもの・決まりに合わないリンクは使わない', () => {

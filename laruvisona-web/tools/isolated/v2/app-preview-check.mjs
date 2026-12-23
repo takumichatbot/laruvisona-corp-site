@@ -40,6 +40,11 @@ const blocks = [
   at('video', { heading: '仕事の様子', url: 'https://youtu.be/abcdefghijk', aspectRatio: '16/9' }),
   at('before-after', { heading: 'ビフォーアフター', beforeImage: '/studio/placeholders/construction.webp', beforeLabel: 'ビフォー', afterImage: '/studio/placeholders/beauty.webp', afterLabel: 'アフター' }),
   at('instagram', { heading: 'Instagram', username: 'aoba', photos: [], columns: '3' }),
+  // 2026-12-23 に足した節（アプリの中の部品で描く）
+  at('slides', { heading: '施工の様子', ratio: '16/9', autoplay: '5', items: [{ photo: '/studio/placeholders/construction.webp', alt: '外壁', title: '外壁の塗り替え', text: '3 回塗りで仕上げます', link: '' }, { photo: '/studio/placeholders/beauty.webp', alt: '', title: '', text: '', link: '' }] }),
+  at('cards', { heading: 'メニュー', subtext: '', columns: '2', items: [{ photo: '/studio/placeholders/construction.webp', title: '屋根工事', text: '葺き替えと修理', linkText: '', link: '#contact' }] }),
+  at('steps', { heading: 'ご利用の流れ', subtext: '', items: [{ title: '現地調査', text: '面積を測ります' }, { title: 'お引き渡し', text: '' }] }),
+  at('info-table', { heading: '会社概要', items: [{ label: '所在地', value: '東京都足立区千住 1-1-1' }, { label: '電話番号', value: '03-0000-0000' }, { label: '代表者', value: '' }] }),
   at('map', { heading: '地図', embedUrl: `https://maps.google.com/maps?q=${encodeURIComponent('東京都足立区千住1-1-1')}&z=16&hl=ja&output=embed`, height: 320 }),
   at('contact', { heading: 'お問い合わせ', subtext: '', fields: ['name', 'email', 'message'], buttonText: '送信する', buttonColor: '#2563eb', bgColor: '#ffffff' }),
 ];
@@ -55,8 +60,11 @@ await check('保存してある内容のプレビュー：新しい節・地図�
   const f = p.frameLocator('[data-testid="preview-frame"]');
   await f.locator('h1').first().waitFor();
   const text = (await f.locator('body').innerText()).replace(/\s+/g, ' ');
-  for (const w of ['記事が新しい順に並びます', 'ショップの商品が並びます', '登録する', '会員の方だけが読めます', '公開したページでは、ここに動画が出ます。', 'ビフォー', 'Instagram の新しい投稿がならびます', '公開したページでは、ここに地図が出ます。（印の場所：東京都足立区千住1-1-1）', 'お問い合わせ']) is(text.includes(w), `「${w}」が無い：${text.slice(0, 900)}`);
+  for (const w of ['記事が新しい順に並びます', 'ショップの商品が並びます', '登録する', '会員の方だけが読めます', '公開したページでは、ここに動画が出ます。', 'ビフォー', 'Instagram の新しい投稿がならびます', '公開したページでは、ここに地図が出ます。（印の場所：東京都足立区千住1-1-1）', 'お問い合わせ', '外壁の塗り替え', '屋根工事', '現地調査', '東京都足立区千住 1-1-1']) is(text.includes(w), `「${w}」が無い：${text.slice(0, 900)}`);
   is(!text.includes('ひみつの文章'), '会員だけの文章は出さない');
+  // 足した 4 つの節：スライドは 2 枚・カードのリンク・流れの番号・会社概要は内容のある行だけ（電話番号は押せる形）
+  is(await f.locator('.lhp-slide').count() === 2 && await f.locator('.lhp-pcard-link').count() === 1 && await f.locator('.lhp-step-n').count() === 2, '足した節（スライド・カード・流れ）が、プレビューに出ていない');
+  is(await f.locator('.lhp-info tr').count() === 2 && await f.locator('.lhp-info a').getAttribute('href') === 'tel:0300000000', '会社概要の表');
   const over = await f.locator('body').evaluate((x) => x.ownerDocument.documentElement.scrollWidth - x.ownerDocument.documentElement.clientWidth);
   is(over <= 0, `よこにはみ出す（${over}px）`);
   const h = await f.locator('body').evaluate((x) => x.ownerDocument.documentElement.scrollHeight);

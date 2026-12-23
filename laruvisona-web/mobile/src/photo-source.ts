@@ -43,7 +43,7 @@ export function photoPageOf(body: Record<string, unknown>): PhotoPage {
 }
 
 /** この版のアプリの編集の画面（サイトの文章と写真）で出すもの。人・施術の前後は、本物の写真でないとだますことになるので、写真素材と AI を出さない（HP のサーバーの lib/app-screens/hp/photo-source.ts と同じ決まり） */
-export const sourcesFor = (blockType: string): PhotoSource[] => (['team', 'before-after', 'testimonials'].includes(blockType) ? ['site'] : ['stock', 'ai', 'site']);
+export const sourcesFor = (blockType: string): PhotoSource[] => (['team', 'before-after', 'testimonials', 'cards'].includes(blockType) ? ['site'] : ['stock', 'ai', 'site']);
 
 const CHOICES: Record<PhotoSource, { title: string; sub: string }> = {
   stock: { title: '写真素材から選ぶ', sub: 'プロが撮った写真を、無料でサイトに使えます' },
