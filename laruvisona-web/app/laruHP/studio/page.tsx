@@ -33,7 +33,7 @@ import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { readProfile } from '@/lib/hp-account/web-data';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { cleanIncomingText } from '@/lib/safe-markup';
-import { checkPublishReadiness, blockingItems, placeholderPlaces, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
+import { checkPublishReadiness, blockingItems, placeholderPlaces, placesText, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
 import { clearExamples } from '@/lib/draft-fill';
 import DraftFill from '@/components/studio/DraftFill';
 import { resolveTarget, targetPath, type FixTarget } from '@/lib/readiness-targets';
@@ -1204,7 +1204,7 @@ function StudioInner() {
     setHistoryNote(`文章を入れました（${next.changed.slice(0, 4).join('・')}${next.changed.length > 4 ? ' ほか' : ''}）。保存すると残ります。`);
   }, [businessInfo, setSite, breakGroup]);
   const dropExamples = useCallback(() => {
-    if (!confirm(`例文のままの所を、サイトから外します。\n外す所：${examples.join('・')}\n\n「取り消す」で戻せます。`)) return;
+    if (!confirm(`例文のままの所を、サイトから外します。\n外す所：${placesText(examples, 20)}\n\n「取り消す」で戻せます。`)) return;
     const r = clearExamples(site.pages);
     breakGroup();
     setSite(prev => ({ ...prev, pages: r.pages }));
@@ -1456,7 +1456,7 @@ function StudioInner() {
             {panel === 'block' && !fromReady && examples.length > 0 && (
               <div className="df-banner" data-examples>
                 <b>例文のままの所が、あと {examples.length} つあります</b>
-                <span>{examples.join('・')}</span>
+                <span>{placesText(examples, 20)}</span>
                 <button type="button" data-open-fill onClick={() => setFilling(true)}>AI で文章をまとめて作る</button>
               </div>
             )}

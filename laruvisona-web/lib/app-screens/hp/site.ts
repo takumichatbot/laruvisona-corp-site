@@ -2,7 +2,7 @@
   HP：サイトのホーム・公開・サイトの設定・保存の履歴・共有（Web のダッシュボードと制作スタジオの「公開の準備」と同じ仕事）。2026-12-17
   読み書きは、今ある API（/api/sites…）をそのまま使う。言葉は Web の画面と同じ。
 */
-import { blockingItems, checkPublishReadiness, placeholderPlaces, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
+import { blockingItems, checkPublishReadiness, placeholderPlaces, placesText, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { SITE_SLUG_RULE, isValidSiteSlug } from '@/lib/site-slug';
@@ -94,7 +94,7 @@ async function firstSteps(e: Env, site: SiteRow): Promise<Block[]> {
   const write = canWrite(e.ctx);
   const steps: Extract<Block, { type: 'steps' }>['items'] = [
     { title: 'サイトの下書きを作る', done: true },
-    { title: '例文を、お店の言葉にする', done: !!words?.ok, ...(words?.ok ? {} : { text: `例文のままの所：${places.slice(0, 5).join('・')}${places.length > 5 ? ' ほか' : ''}`,
+    { title: '例文を、お店の言葉にする', done: !!words?.ok, ...(words?.ok ? {} : { text: `例文のままの所：${placesText(places, 5)}`,
       ...(write ? { action: { label: 'AI で文章をまとめて作る', style: 'primary' as const, open: toScreen('hp.fill', { site: site.id }) } } : {}) }) },
     { title: '最初の画面の写真を替える', done: !!photo?.ok, ...(photo?.ok ? {} : { text: photo?.detail.startsWith('見本') ? 'いまは、見本の写真です。' : 'まだ写真がありません。',
       ...(write ? { action: { label: '写真を選ぶ', open: { native: 'hp.editor' as const, id: site.id, focus: 'photo' } } } : {}) }) },
@@ -236,7 +236,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     const places = i.id === 'placeholder' && !i.ok ? placeholderPlaces(pagesOf(site)) : [];
     // 例文・最初の写真は、節の名前だけで足りる（欄ごとの並びは出さない）。ほかの写真は、場所を並べる
     const where = i.id === 'sample-photos' ? (i.targets ?? []).slice(0, 4).map((t) => `・${t.section} → ${t.fieldLabel}`) : [];
-    const text = places.length ? `残っている所：${places.slice(0, 6).join('・')}${places.length > 6 ? ` ほか ${places.length - 6} か所` : ''}` : [i.detail, ...where].join('\n');
+    const text = places.length ? `残っている所：${placesText(places)}` : [i.detail, ...where].join('\n');
     const action = fixOf(i);
     return { title: readyLabel(i), text, done: i.ok, ...(action ? { action } : {}) };
   };
@@ -247,7 +247,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     blocks.push({ type: 'buttons', title: '例文の、ほかの直し方', items: [
       { label: '自分で直す', open: editor('example') },
       { label: '使わない所を外す', method: 'POST', path: doPath('fill.clear', { site: site.id }), then: 'reload',
-        confirm: { title: '例文のままの所を、サイトから外しますか？', text: `外す所：${names.slice(0, 8).join('・')}${names.length > 8 ? ' ほか' : ''}\nあとから「ページとデザイン」の「節を足す」で、また足せます。`, ok: '外す' } },
+        confirm: { title: '例文のままの所を、サイトから外しますか？', text: `外す所：${placesText(names, 8)}\nあとから「ページとデザイン」の「節を足す」で、また足せます。`, ok: '外す' } },
     ] });
   }
   if (better.length) blocks.push({ type: 'steps', marks: 'check', title: '直したほうが良いこと', items: better.map(stepOf) });
