@@ -147,6 +147,40 @@ await step('全部の画面からさがす', async () => {
   await tab2home(); await p.getByTestId('find-open').click(); await settle(); await input.fill('ぬるぽ'); ok('見つからないときは、問い合わせへの入口', await has('find-none') && await has('find-support')); await back();
 });
 
+console.log('— 一覧の口：まだ開いていない受付・中身を見られない受付・受付を見られない人（larubot の 42 回目の 2）');
+await step('未読・権限', async () => {
+  await forms({ list: true, add: { form: '1', name: '見本 四郎', text: '定休日を教えてください。' } });
+  await forms({ add: { form: '1', name: '見本 五郎', text: 'この人には見せない受付です。', hidden: true } });
+  await forms({ add: { form: '2', name: '見本 六郎', text: '半月より前の受付です。', unknown: true } });
+  await p.reload(); await p.getByTestId('home-summary').waitFor(); await settle();
+  await tab('chat'); await p.getByTestId('forms-open').click(); await settle();
+  for (let i = 0; i < 4 && await has('list-more'); i++) { await p.getByTestId('list-more').click(); await settle(); }
+  await shot('22-unread-locked');
+  const row = (word) => p.locator('[data-testid="form-receipt"]', { hasText: word }).first();
+  const old = row('半月より前の受付です');
+  ok('対応したかが分からない受付（handled が null）には「未対応」を付けない', await old.count() === 1 && !/未対応/.test(await old.innerText()), await old.innerText().catch(() => 'なし'));
+  ok('まだ開いていない受付には、題の前に点が付く', await old.getAttribute('data-unread') === '1' && await old.locator('.unread-dot').count() === 1);
+  const locked = p.locator('[data-testid="form-receipt"][data-locked="1"]');
+  const lockedText = await locked.first().innerText().catch(() => '');
+  ok('中身を見られない受付：行は出るが、名前と中身は出さない', await locked.count() === 1 && /権限のある人だけが見られます/.test(lockedText) && !/見本 五郎|見せない受付/.test(await text('form-receipts')), lockedText);
+  await locked.first().click({ force: true }).catch(() => undefined); await p.waitForTimeout(500);
+  ok('押しても開かない', await title() === 'フォームの受付', await title());
+  const fresh = row('定休日を教えてください');
+  ok('新しく届いた受付は、未対応で、点が付く', /未対応/.test(await fresh.innerText()) && await fresh.getAttribute('data-unread') === '1', await fresh.innerText().catch(() => 'なし'));
+  await fresh.click(); await settle(); ok('開くと、中身が見える', /定休日を教えてください/.test(await p.locator('main').innerText())); await back();
+  for (let i = 0; i < 4 && await has('list-more'); i++) { await p.getByTestId('list-more').click(); await settle(); }
+  ok('開いて戻ると、点が消える（未対応の印は残る）', await row('定休日を教えてください').getAttribute('data-unread') === null && /未対応/.test(await row('定休日を教えてください').innerText()));
+  await back();
+  // 受付を見られない人（403）：チャットの行・ホーム・さがす のどこにも出さない
+  await forms({ denied: true }); await p.reload(); await p.getByTestId('home-summary').waitFor(); await settle();
+  ok('見られない人：ホームに、フォームの受付を出さない', await p.locator('[data-testid="form-receipt"]').count() === 0 && !(await has('forms-new')));
+  await tab('chat'); await p.waitForTimeout(800); await shot('23-denied');
+  ok('見られない人：チャットの画面に「フォームの受付」の行を出さない', !(await has('forms-open')) && await has('conversations'));
+  await tab('home'); await p.getByTestId('find-open').click(); await settle(); await p.getByTestId('find-input').fill('フォームの受付'); await p.waitForTimeout(300);
+  ok('見られない人：さがしても「フォームの受付」は出ない', !(await p.locator('[data-testid="find-found"] > ul [data-testid="find-row"] .name').allInnerTexts()).includes('フォームの受付'));
+  await back(); await forms({ denied: false });
+});
+
 console.log('— フォームがまだ無い会社');
 await step('フォームが無い', async () => {
   await forms({ list: false, empty: true }); await p.reload(); await p.getByTestId('home-summary').waitFor(); await settle();

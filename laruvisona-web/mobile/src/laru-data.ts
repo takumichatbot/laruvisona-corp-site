@@ -89,9 +89,11 @@ export type ConversationDetail = Conversation & {
 export type CannedReply = { id: string; title: string; text: string };
 /**
  * フォームの受付（LARUbot の Web フォームから届いた問い合わせ）の一覧の 1 件。口は larubot へのお願い（019）。
- * handled：対応済みか（larubot が分からないときは null＝未対応の印を出さない）。preview：中身の書き出し
+ * handled：対応済みか（larubot が分からないときは null＝未対応の印を出さない。案件が消された・CRM が無い・14 日より前）。preview：中身の書き出し
+ * unread：この人が、まだ開いていない（受付の画面 bot.crm.form_receipt を開くと、larubot の側で既読になる）
+ * canView：この人が中身を見られるか（false のとき、name と preview は届かない。行は出すが、開けない）。42 回目の 2
  */
-export type FormReceipt = { id: string; at: string | null; form: string | null; name: string | null; preview: string | null; handled: boolean | null; unread: boolean };
+export type FormReceipt = { id: string; at: string | null; form: string | null; name: string | null; preview: string | null; handled: boolean | null; unread: boolean; canView: boolean };
 export type ArticleStatus = 'draft' | 'scheduled' | 'published';
 /** 記事を直すときに送る項目（直すものだけ） */
 export type ArticlePatch = { title?: string; description?: string; keyword?: string; body_html?: string };
@@ -246,6 +248,7 @@ export function parseFormReceipt(v: unknown): FormReceipt | null {
     preview: str(first(o, 'preview', 'summary', 'message'), 200),
     handled: typeof o.handled === 'boolean' ? o.handled : null,
     unread: o.unread === true,
+    canView: o.can_view !== false,
   };
 }
 
@@ -402,7 +405,10 @@ export function createLaruData(request: LaruRequest) {
     block(cid: string, id: string, undo = false) {
       return call('POST', `${base(cid)}/chat/conversations/${encodeURIComponent(id)}/block`, undo ? { undo: true } : {}, parseConversationDetail, 'gone');
     },
-    /** フォームの受付の一覧（すべてのフォームの分を、新しい順に）。口がまだ無い間は unavailable（画面の記述から読む。src/form-receipts.ts） */
+    /**
+     * フォームの受付の一覧（すべてのフォームの分を、新しい順に）。larubot の出荷 383（2026-12-23）から本物の口がある。
+     * 口が無い larubot（404）は unavailable（画面の記述から読む。src/form-receipts.ts）。受付を見られない人は 403＝denied（行を出さない）
+     */
     formReceipts(cid: string, o: { state?: 'all' | 'open'; before?: string | null; limit?: number } = {}) {
       return call('GET', `${base(cid)}/chat/form_receipts${query({ limit: o.limit ?? 30, state: o.state ?? 'all', before: o.before })}`, undefined,
         (d) => parseListing(d, parseFormReceipt), 'unavailable');

@@ -3,8 +3,11 @@
 
   ・画面の記述：bot.crm.forms（フォームの一覧）・bot.crm.form（1 つのフォーム。32 回目の例の画面に、受付の一覧を入れる）・
     bot.crm.form_receipt（受付 1 件）・bot.crm.deal（その受付でできた案件）
-  ・一覧の口：GET /api/v1/companies/{cid}/chat/form_receipts（larubot へのお願い 019 の案。list: true のときだけ出す。既定は 404＝いまの本番）
-  ・/__test/forms（POST）：{ on, list, empty, add: { form, name, text }, reset }。on の既定は false（ほかの例の画面を、そのまま出す）
+  ・一覧の口：GET /api/v1/companies/{cid}/chat/form_receipts（larubot の出荷 383・42 回目の 2 の形。list: true のときだけ出す。既定は 404＝口が無い larubot）
+      items[]：id・at・form・name・preview・handled（true／false／null＝分からない）・unread（この人がまだ開いていない）・can_view（false なら name と preview は null）
+      denied: true のときは 403（受付を見られない人）
+  ・/__test/forms（POST）：{ on, list, empty, denied, add: { form, name, text, hidden（中身を見られない受付）, unknown（対応したかが分からない受付） }, reset }。
+    on の既定は false（ほかの例の画面を、そのまま出す）
   ・どれも実在しない見本（名前・電話番号・本文）
 */
 import fs from 'node:fs';
@@ -17,9 +20,10 @@ export function createForms({ now = () => Date.now(), examplesPath = EXAMPLES } 
   let formScreen = null;
   try { formScreen = JSON.stringify(JSON.parse(fs.readFileSync(examplesPath, 'utf8')).ship354[0].response.body.screen); } catch { formScreen = null; }
   const seed = () => ({
-    flags: { on: false, list: false, empty: false },
+    flags: { on: false, list: false, empty: false, denied: false },
     seq: 3,
     calls: [],
+    read: new Set(['F0002', 'F0001']),   // この人が開いた受付（bot.crm.form_receipt を開くと入る）
     forms: [{ id: '1', title: 'お問い合わせ' }, { id: '2', title: '見積もりのご依頼' }],
     receipts: [
       { id: 'F0003', form: '1', at: now() - 40 * 60_000, name: '見本 太郎', tel: '090-0000-0011', text: '外壁の塗り替えを考えています。現地を見てもらえますか。', handled: false },
@@ -49,7 +53,8 @@ export function createForms({ now = () => Date.now(), examplesPath = EXAMPLES } 
     },
     'bot.crm.form_receipt': (q) => {
       const r = db.receipts.find((x) => x.id === q.get('id'));
-      if (!r) return null;
+      if (!r || r.hidden) return null;
+      db.read.add(r.id);   // 開いたら既読（読んだ、と別に送る口は無い）
       return { screen: 'bot.crm.form_receipt', title: 'フォームの受付', sample: false, sub: `受付番号 ${r.id}`,
         blocks: [{ type: 'kv', rows: [{ label: 'お名前', value: r.name }, { label: '電話番号', value: r.tel, kind: 'tel' }, { label: 'フォーム', value: titleOf(r.form) }, { label: '受けた日時', value: short(r.at) }] },
           { type: 'text', text: r.text }],
@@ -65,8 +70,8 @@ export function createForms({ now = () => Date.now(), examplesPath = EXAMPLES } 
   return {
     setFlags(o) {
       if (o.reset) db = seed();
-      for (const k of ['on', 'list', 'empty']) if (typeof o[k] === 'boolean') db.flags[k] = o[k];
-      if (o.add) { db.seq += 1; db.receipts.unshift({ id: `F${String(db.seq).padStart(4, '0')}`, form: o.add.form ?? '1', at: now(), name: o.add.name ?? '見本 三郎', tel: '090-0000-0099', text: o.add.text ?? '新しい問い合わせです。', handled: false }); }
+      for (const k of ['on', 'list', 'empty', 'denied']) if (typeof o[k] === 'boolean') db.flags[k] = o[k];
+      if (o.add) { db.seq += 1; db.receipts.unshift({ id: `F${String(db.seq).padStart(4, '0')}`, form: o.add.form ?? '1', at: now(), name: o.add.name ?? '見本 三郎', tel: '090-0000-0099', text: o.add.text ?? '新しい問い合わせです。', handled: o.add.unknown ? null : false, hidden: o.add.hidden === true }); }
       return db.flags;
     },
     calls: () => db.calls,
@@ -79,13 +84,16 @@ export function createForms({ now = () => Date.now(), examplesPath = EXAMPLES } 
       if (rest === 'chat/form_receipts' && method === 'GET') {
         db.calls.push(`${rest}?${query}`);
         if (!db.flags.list) return [404, { error: 'not_found' }];
+        if (db.flags.denied) return [403, { error: 'forbidden', error_description: 'フォームの受付を見る権限がありません。' }];
         const all = db.flags.empty ? [] : db.receipts;
-        const rows = query.get('state') === 'open' ? all.filter((r) => !r.handled) : all;
+        // 未対応に数えるのは、handled が false のものだけ（分からない＝null は数えない）
+        const rows = query.get('state') === 'open' ? all.filter((r) => r.handled === false) : all;
         const from = Number(query.get('before') ?? 0) || 0;
         const limit = Math.min(Number(query.get('limit') ?? 30) || 30, 2);   // 続きを確かめるため、1 回 2 件
         const items = rows.slice(from, from + limit);
-        return [200, { cid: CID, sample: false, counts: { today: all.filter((r) => today(r.at)).length, open: all.filter((r) => !r.handled).length },
-          items: items.map((r) => ({ id: r.id, at: new Date(r.at).toISOString(), form: titleOf(r.form), name: r.name, preview: r.text, handled: r.handled, unread: !r.handled })), next: from + limit < rows.length ? String(from + limit) : null }];
+        return [200, { cid: CID, sample: false, counts: { today: all.filter((r) => today(r.at)).length, open: all.filter((r) => r.handled === false).length },
+          items: items.map((r) => ({ id: r.id, at: new Date(r.at).toISOString(), form: titleOf(r.form), name: r.hidden ? null : r.name, preview: r.hidden ? null : r.text,
+            handled: r.handled, unread: !db.read.has(r.id), can_view: !r.hidden })), next: from + limit < rows.length ? String(from + limit) : null }];
       }
       const sm = /^app\/screens\/([a-z._]+)$/.exec(rest);
       if (sm && method === 'GET' && screens[sm[1]]) {

@@ -35,8 +35,15 @@ test('一覧の口：形・しぼり込み・続き。口が無い（404）は u
   assert.ok(r.ok);
   assert.equal(seen[0], '/api/v1/companies/cmp_a/chat/form_receipts?limit=30&state=open&before=abc');
   assert.deepEqual([r.value.items.length, r.value.counts, r.value.next], [2, { today: 1, open: 2 }, 'x1']);
-  assert.deepEqual(r.value.items[0], { id: 'F1', at: '2026-12-23T06:01:00.000Z', form: 'お問い合わせ', name: '見本 太郎', preview: '外壁の相談', handled: false, unread: true });
+  assert.deepEqual(r.value.items[0], { id: 'F1', at: '2026-12-23T06:01:00.000Z', form: 'お問い合わせ', name: '見本 太郎', preview: '外壁の相談', handled: false, unread: true, canView: true });
   assert.equal(parseFormReceipt({ id: 'F3' })?.handled, null, '対応したかどうかが届かないときは、未対応と決めない');
+  // larubot の本物の口（出荷 383・42 回目の 2）：名前と書き出しは null のことがある・handled は null（分からない）のことがある・can_view が false なら中身は届かない
+  assert.deepEqual(parseFormReceipt({ id: 'F4', at: '2026-12-01T00:00:00Z', form: 'お問い合わせ', name: null, preview: null, handled: null, unread: false, can_view: false }),
+    { id: 'F4', at: '2026-12-01T00:00:00.000Z', form: 'お問い合わせ', name: null, preview: null, handled: null, unread: false, canView: false });
+  assert.equal(parseFormReceipt({ id: 'sample-f1', handled: false, unread: true })?.canView, true, 'can_view が届かないとき（前の形）は、見られるものとして扱う');
+  // 受付を見られない人は 403：unavailable（口が無い）とは分ける（画面の記述から読み直さない。行を出さない）
+  const denied = await createLaruData(async () => ({ status: 403, data: { error: 'forbidden' } })).formReceipts(CID);
+  assert.deepEqual([denied.ok, !denied.ok && denied.reason], [false, 'denied']);
   const none = await createLaruData(async () => ({ status: 404, data: { error: 'not_found' } })).formReceipts(CID);
   assert.ok(!none.ok && none.reason === 'unavailable');
 });

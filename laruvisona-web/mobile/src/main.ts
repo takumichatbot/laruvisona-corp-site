@@ -1984,7 +1984,11 @@ type FormsNow = { kind: 'list'; list: Listing<FormReceipt> } | { kind: 'book'; b
 let formsKept: { cid: string; at: number; value: FormsNow } | null = null;
 /** 一覧の口が無かった会社（30 分は、画面の記述から読む。larubot が口を出したあとに気づけるように、ずっとは覚えない） */
 const formsNoList = new Map<string, number>();
-const hasForms = (menu: Menu | null) => menuGroups(menu, 'chat').some((g) => g.items.some((it) => (it.screen === FORMS_SCREEN || it.screen === 'bot.crm.form_receipts') && !it.locked));
+/** 受付を見られない人（一覧の口が 403）：その会社では「フォームの受付」の行を出さない（30 分。権限が変わったあとに気づけるように、ずっとは覚えない）。42 回目の 2 */
+const formsDenied = new Map<string, number>();
+const formsHidden = (cid: string | null) => !!cid && Date.now() - (formsDenied.get(cid) ?? 0) < 30 * 60_000;
+const hasForms = (menu: Menu | null) => !formsHidden(laruAuth.companyNow())
+  && menuGroups(menu, 'chat').some((g) => g.items.some((it) => (it.screen === FORMS_SCREEN || it.screen === 'bot.crm.form_receipts') && !it.locked));
 /** kept：少し前に読んだものがあれば、それでよい（ホーム → チャットと続けて開いたとき） */
 async function readForms(cid: string, o: { state?: ListState; kept?: boolean } = {}): Promise<DataResult<FormsNow>> {
   const state = o.state ?? 'all';
@@ -1992,7 +1996,8 @@ async function readForms(cid: string, o: { state?: ListState; kept?: boolean } =
   const keep = (value: FormsNow): DataResult<FormsNow> => { if (state === 'all' || value.kind === 'book') formsKept = { cid, at: Date.now(), value }; return { ok: true, value }; };
   if (Date.now() - (formsNoList.get(cid) ?? 0) > 30 * 60_000) {
     const r = await laruData.formReceipts(cid, { state });
-    if (r.ok) return keep({ kind: 'list', list: r.value });
+    if (r.ok) { formsDenied.delete(cid); return keep({ kind: 'list', list: r.value }); }
+    if (r.reason === 'denied') formsDenied.set(cid, Date.now());
     if (r.reason !== 'unavailable') return r;
     formsNoList.set(cid, Date.now());
   }
@@ -2017,23 +2022,43 @@ function formsRow(t: Ticket, menu: Menu | null, fresh: boolean, reload: () => un
     h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('form', 20)),
     h('span', { class: 'item-main' }, h('span', { class: 'item-title', text: 'フォームの受付' }), h('span', { class: 'item-meta', text: 'Web フォームに届いた問い合わせ' })),
     count, arrow);
+  const list = h('ul', { class: 'items' }, h('li', {}, row));
   void readForms(cid, { kept: !fresh }).then((r) => {
+    // 受付を見られない人（403）：行ごと消す（押しても、何も見られないため）
+    if (!r.ok && r.reason === 'denied') { list.remove(); return; }
     const n = r.ok ? formsWaiting(r.value) : 0;
     if (!r.ok || !n || !live(t)) return;
     count.textContent = `${formsMark(r.value)} ${n}`; count.hidden = false; arrow.remove(); row.classList.add('unread');
   }, () => undefined);
-  return h('ul', { class: 'items' }, h('li', {}, row));
+  return list;
 }
 /** 受付 1 件の行（一覧の口があるとき）。押すと、larubot の受付の画面 */
 function formItem(x: FormReceipt, t: Ticket, reload: () => unknown): HTMLElement {
+  // 枠と印で目立たせるのは「未対応」。この人がまだ開いていない受付には、題の前に小さな点を付ける（開くと、larubot の側で既読になる。会話の一覧と同じ）
   const waiting = x.handled === false;
-  return h('button', { type: 'button', class: `item two svc-chat${waiting ? ' unread' : ''}`, 'data-testid': 'form-receipt', 'data-id': x.id,
-    onClick: () => enter(t, (back) => laruScreen('chat', 'bot.crm.form_receipt', { id: x.id }, back, { title: 'フォームの受付' }), reload) },
-    h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('form', 20)),
+  const dot = x.unread ? h('span', { class: 'unread-dot', role: 'img', 'aria-label': '未読' }) : null;
+  const meta = [x.name ? honor(x.name) : null, x.form ? `フォーム「${x.form}」` : 'フォーム', when(x.at)].filter(Boolean).join('・');
+  const cls = `item two svc-chat${waiting ? ' unread' : ''}`;
+  const chip = h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('form', 20));
+  // 中身を見られない人（larubot が、名前と書き出しを返さない）：届いたことは分かるように行は出すが、開けない
+  if (!x.canView) {
+    return h('div', { class: cls, 'data-testid': 'form-receipt', 'data-id': x.id, 'data-locked': '1', 'data-unread': dot ? '1' : undefined },
+      chip,
+      h('span', { class: 'item-main' },
+        h('span', { class: 'item-title' }, dot, 'フォームの受付'),
+        h('span', { class: 'item-meta', text: `${meta}・中身は、権限のある人だけが見られます` })),
+      waiting ? h('span', { class: 'pill-solid', text: '未対応' }) : null);
+  }
+  // 受付の画面が開けたら（larubot の側で既読になる）、この行の点だけを消す。何も変えずに戻ったときは、一覧を読み直さないため（会話の一覧と同じ）
+  const seen = () => { dot?.remove(); row.removeAttribute('data-unread'); return null; };
+  const row: HTMLElement = h('button', { type: 'button', class: cls, 'data-testid': 'form-receipt', 'data-id': x.id, 'data-unread': dot ? '1' : undefined,
+    onClick: () => enter(t, (back) => laruScreen('chat', 'bot.crm.form_receipt', { id: x.id }, back, { title: 'フォームの受付', view: dot ? seen : undefined }), reload) },
+    chip,
     h('span', { class: 'item-main' },
-      h('span', { class: 'item-title', text: x.preview || 'フォームの受付' }),
-      h('span', { class: 'item-meta', text: [x.name ? honor(x.name) : null, x.form ? `フォーム「${x.form}」` : 'フォーム', when(x.at)].filter(Boolean).join('・') })),
+      h('span', { class: 'item-title' }, dot, x.preview || 'フォームの受付'),
+      h('span', { class: 'item-meta', text: meta })),
     waiting ? h('span', { class: 'pill-solid', text: '未対応' }) : icon('chevron', 18));
+  return row;
 }
 /** ホームの行（画面の記述から読んだとき）：新しい受付が何件あるか。押すと、フォームの受付 */
 function formsNewItem(f: Extract<FormsNow, { kind: 'book' }>, t: Ticket, reload: () => unknown): HTMLElement {
