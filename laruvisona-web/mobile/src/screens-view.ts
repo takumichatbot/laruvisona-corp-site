@@ -684,7 +684,8 @@ function blockEl(b: Block, host: ScreenHost, ctx: Ctx, n: number): HTMLElement |
       const unitOf = (it: { hint: string | null }) => (it.hint && /^[^\s\d.,%+-]{1,2}$/.test(it.hint) ? it.hint : null);
       const box = h('div', { class: `stats${b.items.length > 3 ? ' wrap' : ''}`, 'data-testid': 'screen-stats' }, ...b.items.map((it) => {
         const unit = unitOf(it);
-        return h('div', { class: 'stat' },
+        const open = it.open;
+        return h(open ? 'button' : 'div', { class: 'stat', ...(open ? { type: 'button', 'data-testid': 'stat-open', onClick: () => host.open(open) } : {}) },
           h('span', { class: 'stat-num' }, it.value, unit ? h('span', { class: 'stat-unit', text: unit }) : null),
           h('span', { class: 'stat-label', text: it.label }), it.hint && !unit ? h('span', { class: 'stat-hint', text: it.hint }) : null);
       }));

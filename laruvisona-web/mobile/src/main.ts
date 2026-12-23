@@ -1330,8 +1330,9 @@ function filterBar(label: string, options: Array<[value: string, text: string]>,
         pick(value);
       } }, text)));
 }
-function statRow(...cells: Array<[label: string, value: string]>): HTMLElement {
-  return h('div', { class: 'stats', 'data-testid': 'stats' }, ...cells.map(([label, value]) => h('div', { class: 'stat' },
+/** 上の数。press：数を押したとき（その数の一覧にしぼる） */
+function statRow(...cells: Array<[label: string, value: string, press?: (() => unknown) | null]>): HTMLElement {
+  return h('div', { class: 'stats', 'data-testid': 'stats' }, ...cells.map(([label, value, press]) => h(press ? 'button' : 'div', { class: 'stat', ...(press ? { type: 'button', onClick: () => void press() } : {}) },
     h('span', { class: 'stat-num', text: value }), h('span', { class: 'stat-label', text: label }))));
 }
 /** 「さらに読み込む」：続きを、いまの一覧の下に足す */
@@ -1857,6 +1858,7 @@ async function callScreen(o: { state?: CallState; quiet?: boolean } = {}) {
   const hasMenu = menuGroups(menu, 'call').length > 0;
   const row = (r: Reception) => receptionItem(r, t, () => reload(false));
   const rows = h('ul', { class: 'items', 'data-testid': 'receptions' }, ...list.items.map((r) => h('li', {}, row(r))));
+  const only = (v: CallState) => { if (v === state) return; rows.classList.add('dim'); void reload(true, v); };   // しぼり込み（上の数を押しても同じ）
   const whole = state === 'all' && !list.next;   // 一覧が全部そろっているときだけ、数えて補う
   const taken = list.counts.taken !== undefined;  // 対応中を数える larubot（31 回目）だけ、しぼり込みに「対応中」を出す
   page({ title: 'LARU CALL', eyebrow: '電話', tab: 'call', refresh: () => reload(true), keep: quiet,
@@ -1873,10 +1875,9 @@ async function callScreen(o: { state?: CallState; quiet?: boolean } = {}) {
     ]) : null,
     statRow(
       ['今日の受付', shown(list.counts.today ?? (whole ? list.items.filter((x) => sameDay(x.at)).length : undefined))],
-      ['未対応', shown(list.counts.open ?? (whole ? list.items.filter((x) => !x.handled).length : undefined))],
-      ...(taken ? [['対応中', shown(list.counts.taken)] as [string, string]] : [])),
-    filterBar('受付のしぼり込み', taken ? [['all', 'すべて'], ['open', '未対応'], ['taken', '対応中']] : [['all', 'すべて'], ['open', '未対応']], state,
-      (v) => { rows.classList.add('dim'); void reload(true, v as CallState); }),
+      ['未対応', shown(list.counts.open ?? (whole ? list.items.filter((x) => !x.handled).length : undefined)), () => only('open')],
+      ...(taken ? [['対応中', shown(list.counts.taken), () => only('taken')] as [string, string, () => void]] : [])),
+    filterBar('受付のしぼり込み', taken ? [['all', 'すべて'], ['open', '未対応'], ['taken', '対応中']] : [['all', 'すべて'], ['open', '未対応']], state, (v) => only(v as CallState)),
     list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'receptions-empty', text: state === 'open' ? '未対応の受付はありません。' : state === 'taken' ? '対応中の受付はありません。' : '受付はまだありません。お電話があると、ここに並びます。' }),
     moreRow(t, rows, list.next, (cursor) => laruData.receptions(cid, { state, before: cursor }), row),
     serviceFooter('call', cid, services, before, menu));
@@ -2066,9 +2067,10 @@ async function formReceiptsScreen(back: Back, o: { state?: ListState; quiet?: bo
     const row = (x: FormReceipt) => formItem(x, t, () => { changed = true; void again(true); });
     const rows = h('ul', { class: 'items', 'data-testid': 'form-receipts' }, ...list.items.map((x) => h('li', {}, row(x))));
     const known = list.counts.open !== undefined;   // 対応したかどうかを、larubot が持っている
+    const only = (v: ListState) => { if (v === state) return; rows.classList.add('dim'); void again(true, v); };
     return frame(list.sample ? sampleLine() : null,
-      known ? statRow(['今日の受付', shown(list.counts.today)], ['未対応', shown(list.counts.open)]) : null,
-      known ? filterBar('受付のしぼり込み', [['all', 'すべて'], ['open', '未対応']], state, (v) => { rows.classList.add('dim'); void again(true, v as ListState); }) : null,
+      known ? statRow(['今日の受付', shown(list.counts.today)], ['未対応', shown(list.counts.open), () => only('open')]) : null,
+      known ? filterBar('受付のしぼり込み', [['all', 'すべて'], ['open', '未対応']], state, (v) => only(v as ListState)) : null,
       list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'form-receipts-empty', text: state === 'open' ? '未対応の受付はありません。' : FORMS_NONE }),
       moreRow(t, rows, list.next, (cursor) => laruData.formReceipts(cid, { state, before: cursor }), row),
       more());
@@ -2109,6 +2111,7 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   const { cid, services, menu, list, before } = got;
   const row = (c: Conversation) => conversationItem(c, t, () => reload(false));
   const rows = h('ul', { class: 'items', 'data-testid': 'conversations' }, ...list.items.map((c) => h('li', {}, row(c))));
+  const only = (v: ListState) => { if (v === state) return; rows.classList.add('dim'); void reload(true, v); };   // しぼり込み（上の数を押しても同じ）
   const whole = state === 'all' && !list.next;
   const fresh = whole && !list.items.length && !before;         // 会話が、まだ 1 件も無い
   const mine = fresh && menuGroups(menu, 'chat').length ? await ownSite() : null;
@@ -2125,9 +2128,9 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
     ]) : null,
     statRow(
       ['今日の会話', shown(list.counts.today ?? (whole ? list.items.filter((x) => sameDay(x.at)).length : undefined))],
-      ['担当者待ち', shown(list.counts.open ?? (whole ? list.items.filter((x) => x.open).length : undefined))]),
+      ['担当者待ち', shown(list.counts.open ?? (whole ? list.items.filter((x) => x.open).length : undefined)), () => only('open')]),
     formsRow(t, menu, quiet, () => reload(false)),
-    filterBar('会話のしぼり込み', [['all', 'すべて'], ['open', '担当者待ち']], state, (v) => { rows.classList.add('dim'); void reload(true, v as ListState); }),
+    filterBar('会話のしぼり込み', [['all', 'すべて'], ['open', '担当者待ち']], state, (v) => only(v as ListState)),
     list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'conversations-empty', text: state === 'open' ? '担当者待ちの会話はありません。' : '会話はまだありません。お客さまがチャットで話しかけると、ここに並びます。' }),
     moreRow(t, rows, list.next, (cursor) => laruData.conversations(cid, { state, before: cursor }), row),
     serviceFooter('chat', cid, services, before, menu));
@@ -2557,6 +2560,7 @@ async function seoScreen(o: { status?: ArticleFilter; quiet?: boolean } = {}) {
   const { cid, services, menu, list, before } = got;
   const row = (a: Article) => articleItem(a, t, () => reload(false));
   const rows = h('ul', { class: 'items', 'data-testid': 'articles' }, ...list.items.map((a) => h('li', {}, row(a))));
+  const only = (v: ArticleFilter) => { if (v === status) return; rows.classList.add('dim'); void reload(true, v); };   // しぼり込み（上の数を押しても同じ）
   const whole = status === 'all' && !list.next;
   const countOf = (s: ArticleStatus) => shown(list.counts[s] ?? (whole ? list.items.filter((x) => x.status === s).length : undefined));
   // 「公開の予定」は、いまの larubot には無い（いつも 0 件）。予定のある会社にだけ、数としぼり込みを出す
@@ -2574,11 +2578,11 @@ async function seoScreen(o: { status?: ArticleFilter; quiet?: boolean } = {}) {
     // 毎日の仕事：記事をつくる（メニューを開かずに、ここから）
     create && !fresh && !before ? h('button', { type: 'button', class: 'primary', 'data-testid': 'seo-create', onClick: () => openMenuItem(t, 'seo', create, () => seoScreen()) }, '記事をつくる') : null,
     planned
-      ? statRow(['公開済み', countOf('published')], ['公開の予定', countOf('scheduled')], ['下書き', countOf('draft')])
-      : statRow(['公開済み', countOf('published')], ['下書き', countOf('draft')]),
+      ? statRow(['公開済み', countOf('published'), () => only('published')], ['公開の予定', countOf('scheduled'), () => only('scheduled')], ['下書き', countOf('draft'), () => only('draft')])
+      : statRow(['公開済み', countOf('published'), () => only('published')], ['下書き', countOf('draft'), () => only('draft')]),
     list.counts.this_month !== undefined ? h('p', { class: 'hint', 'data-testid': 'seo-month', text: `今月つくった記事：${list.counts.this_month} 本` }) : null,
     filterBar('記事のしぼり込み', planned ? [['all', 'すべて'], ['published', '公開済み'], ['scheduled', '予定'], ['draft', '下書き']] : [['all', 'すべて'], ['published', '公開済み'], ['draft', '下書き']],
-      status, (v) => { rows.classList.add('dim'); void reload(true, v as ArticleFilter); }),
+      status, (v) => only(v as ArticleFilter)),
     list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'articles-empty', text: ARTICLES_EMPTY[status] }),
     moreRow(t, rows, list.next, (cursor) => laruData.articles(cid, { status, before: cursor }), row),
     serviceFooter('seo', cid, services, before, menu));

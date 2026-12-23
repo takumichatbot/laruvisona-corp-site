@@ -116,7 +116,8 @@ export type TalkMessage = { who: 'them' | 'ai' | 'staff'; text: string; at: stri
 type BlockBase = { title: string | null };
 export type Block = BlockBase & (
   | { type: 'note'; tone: Tone; text: string; action: Action | null }
-  | { type: 'stats'; items: Array<{ label: string; value: string; hint: string | null }> }
+  /** open：数を押したときの行き先（その数の一覧・しぼり込み。無ければ、ただの数） */
+  | { type: 'stats'; items: Array<{ label: string; value: string; hint: string | null; open?: Ref }> }
   | { type: 'kv'; rows: Array<{ label: string; value: string; kind: KvKind }> }
   /** unsaved：入力を変えたときに出す文（書いていなければ「保存していない変更があります。」。送るまとまりでは「まだ送信していません。」など） */
   | { type: 'form'; id: string; help: string | null; fields: Field[]; unsaved: string | null; submit: { label: string; method: Method; path: string; confirm: Confirm | null; ai?: true } | null }
@@ -736,7 +737,7 @@ export function parseBlock(cid: Scope, v: unknown): Block | null {
       return t ? { type: 'note', title, tone: oneOf(o.tone, ['info', 'warn', 'ok'] as const, 'info'), text: t, action: parseAction(cid, o.action) } : null;
     }
     case 'stats': {
-      const items = arr(o.items).flatMap((x) => { const s = obj(x); const label = s ? str(s.label, 30) : null; const value = s ? str(s.value, 20) : null; return s && label && value !== null ? [{ label, value, hint: str(s.hint, 60) }] : []; }).slice(0, 8);
+      const items = arr(o.items).flatMap((x) => { const s = obj(x); const label = s ? str(s.label, 30) : null; const value = s ? str(s.value, 20) : null; const open = s ? parseRef(s.open, cid) : null; return s && label && value !== null ? [{ label, value, hint: str(s.hint, 60), ...(open ? { open } : {}) }] : []; }).slice(0, 8);
       return items.length ? { type: 'stats', title, items } : null;
     }
     case 'kv': {
