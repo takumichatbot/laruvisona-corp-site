@@ -111,6 +111,30 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
       },
     ],
   },
+  // スライド・写真つきカード・ご利用の流れ・会社概要の表（2026-12-23：ひと通りの部品をそろえる。オーナーの問い）
+  slides: {
+    label: 'スライド', purpose: '写真を 1 枚ずつ大きく見せて、横に切り替える',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      {
+        key: 'items', label: '写真', type: 'list',
+        itemDefault: { photo: '', alt: '', title: '', text: '', link: '' },
+        item: [
+          { key: 'photo', label: '写真', type: 'image' },
+          { key: 'alt', label: '写真の説明', type: 'text', hint: '目の見えない方の読み上げと、写真が出ないときに使います' },
+          { key: 'title', label: '写真に重ねる見出し', type: 'text' },
+          { key: 'text', label: '写真に重ねるひとこと', type: 'text' },
+          { key: 'link', label: '押したときの行き先', type: 'text', placeholder: '#booking' },
+        ],
+      },
+      { key: 'ratio', label: '写真の形', type: 'select', options: [{ value: '16/9', label: 'よこ長（ワイド）' }, { value: '4/3', label: 'よこ長（ふつう）' }, { value: '1/1', label: '正方形' }] },
+      {
+        key: 'autoplay', label: '自動で切り替える', type: 'select',
+        options: [{ value: '5', label: '5 秒ごと' }, { value: '8', label: 'ゆっくり（8 秒ごと）' }, { value: '0', label: '自動では切り替えない' }],
+        hint: '見ている人は、止める・進めるを自分で選べます。端末が「動きを減らす」設定のときは、自動では動きません',
+      },
+    ],
+  },
   'price-table': {
     label: 'メニューと料金', purpose: 'いくらで何をしてもらえるか',
     fields: [
@@ -176,6 +200,20 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
       { key: 'note', label: '注意書き', type: 'multiline' },
     ],
   },
+  'info-table': {
+    label: '会社概要・店舗情報', purpose: '所在地・連絡先・代表者などを、表にまとめる',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      {
+        key: 'items', label: '項目', type: 'list',
+        itemDefault: { label: '', value: '' },
+        item: [
+          { key: 'label', label: '項目の名前', type: 'text', placeholder: '所在地' },
+          { key: 'value', label: '内容', type: 'multiline', hint: '空のままの項目は、公開したページに出ません。電話番号・メールアドレス・URL は、押せる形になります' },
+        ],
+      },
+    ],
+  },
   booking: {
     label: '予約', purpose: '来てほしい日時を受け取る',
     fields: [
@@ -205,6 +243,40 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
         {key:'description',label:'説明',type:'multiline'},{key:'price',label:'料金',type:'text'}
       ]}
     ]
+  },
+  cards: {
+    label: '写真つきカード', purpose: 'メニュー・事例・商品を、写真と短い説明でならべる',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '補足', type: 'text' },
+      { key: 'columns', label: '横に並べる数', type: 'select', options: [{ value: '2', label: '2列' }, { value: '3', label: '3列' }, { value: '4', label: '4列' }] },
+      {
+        key: 'items', label: 'カード', type: 'list',
+        itemDefault: { photo: '', title: '', text: '', linkText: '', link: '' },
+        item: [
+          { key: 'photo', label: '写真', type: 'image' },
+          { key: 'title', label: '名前', type: 'text' },
+          { key: 'text', label: '説明', type: 'multiline' },
+          { key: 'linkText', label: 'リンクの文字', type: 'text', placeholder: 'くわしく見る' },
+          { key: 'link', label: 'リンクの行き先', type: 'text', placeholder: '#contact', hint: '空のときは、リンクを出しません' },
+        ],
+      },
+    ],
+  },
+  steps: {
+    label: 'ご利用の流れ', purpose: '申し込みから終わりまでの順番を、番号を付けて見せる',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '補足', type: 'text' },
+      {
+        key: 'items', label: '手順', type: 'list',
+        itemDefault: { title: '', text: '' },
+        item: [
+          { key: 'title', label: 'すること', type: 'text', placeholder: 'お問い合わせ' },
+          { key: 'text', label: '説明', type: 'multiline' },
+        ],
+      },
+    ],
   },
   testimonials: {
     label:'お客様の声',purpose:'掲載許可を得た、実際のお客様の声を紹介する。見本はそのまま公開しない',
@@ -427,6 +499,7 @@ export function orderForGoal(blocks: Block[], goal: IntakeAnswers['goal']): Bloc
       tabs: 6, team: 7, gallery: 8, testimonials: 9, faq: 10, hours: 11,
       booking: 12, 'two-col': 13, map: 14, contact: 15, cta: 16,
       'shop-grid': 5, 'before-after': 8, video: 8, news: 9.5, 'member-gate': 11.5, instagram: 14.5, newsletter: 15.5,
+      cards: 5, steps: 6.5, slides: 8, 'info-table': 13.5,
     };
     let w = base[b.type] ?? 12;
     if (goal === 'booking' && b.type === 'booking') w = 4.5;
@@ -467,6 +540,11 @@ export function defaultBlockData(type: string): Record<string, unknown> {
     video: { heading: '', url: '', aspectRatio: '16/9' },
     'before-after': { heading: 'ビフォーアフター', beforeImage: '', beforeLabel: 'ビフォー', afterImage: '', afterLabel: 'アフター' },
     instagram: { heading: 'Instagram', username: '', photos: [], columns: '3' },
+    slides: { heading: '', items: [], ratio: '16/9', autoplay: '5' },
+    cards: { heading: '', subtext: '', columns: '3', items: [] },
+    steps: { heading: 'ご利用の流れ', subtext: '', items: [] },
+    // 項目の名前だけ先に置く（内容を入れた項目だけが、公開したページに出る）
+    'info-table': { heading: '会社概要', items: ['会社名', '所在地', '電話番号', '代表者', '設立', '事業内容'].map((label) => ({ label, value: '' })) },
   };
   return base[type] ?? {};
 }

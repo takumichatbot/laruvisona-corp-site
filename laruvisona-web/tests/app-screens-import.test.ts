@@ -110,7 +110,9 @@ test('写真のほかの選び方：人・前後・売る商品には、写真�
   assert.deepEqual(team.fields.find((f) => f.key === 'photo')!.sources, ['site']);
   // 写真の欄を持つ節が増えたら、ここで決め忘れに気づく
   const withPhoto = Object.entries(BLOCK_DEFS).filter(([, d]) => JSON.stringify(d.fields).match(/"type":"image"|"key":"(?:images|photos)"/)).map(([t]) => t).sort();
-  assert.deepEqual(withPhoto, ['before-after', 'gallery', 'hero', 'image', 'instagram', 'team']);
+  assert.deepEqual(withPhoto, ['before-after', 'cards', 'gallery', 'hero', 'image', 'instagram', 'slides', 'team']);
+  // 2026-12-23 に足した節：スライドは横長で、写真素材と AI も使える。写真つきカード（メニュー・事例・商品）は、本物の写真だけ
+  assert.deepEqual([photoPlace('slides', null), photoPlace('cards', 'beauty')], [{ sources: ['stock', 'ai', 'site'], aspect: '16:9' }, { sources: ['site'], aspect: '4:3', industry: 'beauty' }]);
 });
 
 test('地図の節：住所を入れるだけで作れる（初めの値は、SEO設定の住所か、いまの地図の場所）', async () => {

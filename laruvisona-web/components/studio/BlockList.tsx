@@ -30,6 +30,10 @@ import {
   Film,
   SquareSplitHorizontal,
   Camera,
+  GalleryHorizontal,
+  LayoutGrid,
+  ListOrdered,
+  Table2,
 } from 'lucide-react';
 import type { Block } from '@/types/laruHP';
 import { blockLabel, blockSummary } from '@/lib/studio-schema';
@@ -59,6 +63,10 @@ const icons: Record<string, typeof Layers3> = {
   video: Film,
   'before-after': SquareSplitHorizontal,
   instagram: Camera,
+  slides: GalleryHorizontal,
+  cards: LayoutGrid,
+  steps: ListOrdered,
+  'info-table': Table2,
 };
 export function BlockIcon({ type }: { type: string }) {
   const Icon = icons[type] || Layers3;

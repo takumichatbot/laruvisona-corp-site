@@ -20,7 +20,7 @@ test('足せる節は、どれも初めの中身があり、足した直後で�
     const data = defaultBlockData(type);
     assert.ok(Object.keys(data).length > 0, `${type}：初めの中身が無い`);
     // 項目にある色・文字・並びは、初めの中身にも置いてある（あとから足した項目の、入れ忘れを見つける）
-    if (['news', 'shop-grid', 'newsletter', 'member-gate', 'video', 'before-after', 'instagram'].includes(type)) {
+    if (['news', 'shop-grid', 'newsletter', 'member-gate', 'video', 'before-after', 'instagram', 'slides', 'cards', 'steps', 'info-table'].includes(type)) {
       assert.deepEqual(BLOCK_DEFS[type].fields.map((f) => f.key).filter((k) => !(k in data)), [], type);
     }
     assert.match(html([b(type)]), /<\/html>/, type);

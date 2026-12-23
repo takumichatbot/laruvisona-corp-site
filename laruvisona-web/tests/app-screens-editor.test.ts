@@ -347,3 +347,55 @@ test('ボタンの行き先（2026-12-22）：何をするかを選ぶ（お問�
   assert.ok((await failOf(save('#contact', { ctaLink__to: 'tel', ctaLink__tel: 'なし' }))).extra.fields?.ctaLink__tel);
   assert.ok((await failOf(save('#contact', { ctaLink__to: 'url', ctaLink: 'javascript:alert(1)' }))).extra.fields?.ctaLink);
 });
+
+// 新しい節を描けるアプリ（screens=5 から）
+const newer = <T extends { env: Env }>(x: T): T => { x.env.ver = 5; return x; };
+
+test('新しい節を描けない版のアプリ（screens=4 まで）：「節を足す」に出さない。Web で足してあった節は直せて、プレビューのことをひとこと添える', async () => {
+  const page = await screen('hp.edit.page', envOf('admin', v1Site, { page: 'page-main' }).env);
+  const options = ((page.blocks.find((b) => b.type === 'list' && b.id === 'blocks') as Extract<Block, { type: 'list' }>).add!.input![0] as { options: Array<{ value: string }> }).options.map((o) => o.value);
+  assert.deepEqual(['slides', 'cards', 'steps', 'info-table'].filter((t) => options.includes(t)), []);
+  assert.equal(options.length, 25, '今までの節は、そのまま');
+  assert.equal((await failOf(run('edit.block.add', op(envOf('admin', v1Site, { page: 'page-main' }).env, { type: 'slides' })))).extra.fields?.type, 'この節を足すには、アプリを最新の版に更新してください。');
+  const steps = { id: 'b-steps', type: 'steps', data: { heading: 'ご利用の流れ', subtext: '', items: [{ title: 'お問い合わせ', text: '' }] } };
+  const site = { ...v1Site, blocks_json: [hero, steps] };
+  const old = await screen('hp.edit.block', envOf('admin', site, { page: 'page-main', block: 'b-steps' }).env);
+  assert.equal(old.blocks[0].type === 'note' && old.blocks[0].text, 'この節は、公開したページには出ます。このアプリのプレビューに出すには、アプリを最新の版に更新してください。');
+  assert.ok(fieldOf(old, 'items'), '中身は直せる');
+  const a = envOf('admin', site, { page: 'page-main', block: 'b-steps' });
+  await run('edit.block.save', op(a.env, { heading: '流れ' }));
+  assert.equal(putBody(a.calls).blocks_json!.pages[0].blocks[1].data.heading, '流れ');
+  const now = await screen('hp.edit.block', newer(envOf('admin', site, { page: 'page-main', block: 'b-steps' })).env);
+  assert.ok(!now.blocks.some((x) => x.type === 'note' && /アプリを最新の版に更新/.test(x.text)), '描ける版には、添えない');
+});
+
+test('2026-12-23 に足した節（スライド・写真つきカード・ご利用の流れ・会社概要）も、アプリの「節を足す」から足して、中身を直せる', async () => {
+  const page = await screen('hp.edit.page', newer(envOf('admin', v1Site, { page: 'page-main' })).env);
+  const options = ((page.blocks.find((b) => b.type === 'list' && b.id === 'blocks') as Extract<Block, { type: 'list' }>).add!.input![0] as { options: Array<{ value: string; label: string; help?: string }> }).options;
+  for (const [value, label] of [['slides', 'スライド'], ['cards', '写真つきカード'], ['steps', 'ご利用の流れ'], ['info-table', '会社概要・店舗情報']]) assert.equal(options.find((o) => o.value === value)?.label, label);
+  assert.equal(options.find((o) => o.value === 'slides')?.help, '写真を 1 枚ずつ大きく見せて、横に切り替える');
+  // 足す：会社概要は、項目の名前を先に置いてある
+  const a = newer(envOf('admin', v1Site, { page: 'page-main' }));
+  const r = await run('edit.block.add', op(a.env, { type: 'info-table' }));
+  const added = putBody(a.calls).blocks_json!.pages[0].blocks[3];
+  assert.deepEqual([added.type, added.data.heading, (added.data.items as Array<{ label: string }>).map((x) => x.label).join('・')], ['info-table', '会社概要', '会社名・所在地・電話番号・代表者・設立・事業内容']);
+  assert.match(String(r.message), /「会社概要・店舗情報」を足しました/);
+  // 節の画面：カードの 1 件は、写真・名前・説明・リンク。写真は、本物の写真だけ（写真素材と AI を出さない）
+  const cards = { id: 'b-cards', type: 'cards', data: { heading: 'メニュー', subtext: '', columns: '3', items: [{ photo: 'https://img.example/a.webp', title: '外壁塗装', text: '80 万円から', linkText: '', link: '#contact' }] } };
+  const slides = { id: 'b-slides', type: 'slides', data: { heading: '', ratio: '16/9', autoplay: '5', items: [] } };
+  const site = { ...v1Site, blocks_json: [hero, cards, slides] };
+  const sc = await screen('hp.edit.block', envOf('admin', site, { page: 'page-main', block: 'b-cards' }).env);
+  assert.equal(sc.title, '写真つきカード');
+  const items = fieldOf(sc, 'items') as Extract<Field, { type: 'repeat' }>;
+  assert.deepEqual(items.fields.map((f) => [f.key, f.type]), [['photo', 'image'], ['title', 'text'], ['text', 'textarea'], ['linkText', 'text'], ['link', 'text']]);
+  assert.deepEqual((items.fields[0] as { sources?: string[] }).sources, ['site']);
+  const sl = fieldOf(await screen('hp.edit.block', envOf('admin', site, { page: 'page-main', block: 'b-slides' }).env), 'items') as Extract<Field, { type: 'repeat' }>;
+  assert.deepEqual([(sl.fields[0] as { sources?: string[]; aspect?: string }).sources, (sl.fields[0] as { aspect?: string }).aspect], [['stock', 'ai', 'site'], '16:9']);
+  // 直す：列の数を替えて、行を足す。動く行き先は断る
+  const b = envOf('admin', site, { page: 'page-main', block: 'b-cards' });
+  await run('edit.block.save', op(b.env, { columns: '4', items: [{ id: 'i0', photo: 'https://img.example/a.webp', title: '外壁塗装', text: '80 万円から', linkText: '料金を見る', link: '#contact' }, { photo: '', title: '屋根工事', text: '', linkText: '', link: '' }] }));
+  const saved = putBody(b.calls).blocks_json!.pages[0].blocks[1].data as { columns: string; items: Array<{ title: string; linkText: string }> };
+  assert.deepEqual([saved.columns, saved.items.map((x) => `${x.title}/${x.linkText}`)], ['4', ['外壁塗装/料金を見る', '屋根工事/']]);
+  const bad = await failOf(run('edit.block.save', op(envOf('admin', site, { page: 'page-main', block: 'b-slides' }).env, { items: [{ photo: 'javascript:alert(1)', alt: '', title: '', text: '', link: '' }] })));
+  assert.equal(bad.status, 400);
+});

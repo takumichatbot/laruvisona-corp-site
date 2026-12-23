@@ -20,6 +20,10 @@ const LIST_TEXT: Record<string, Record<string, string[]>> = {
   tabs: { items: ['label', 'body'] },
   faq: { items: ['q', 'a'] },
   'price-table': { plans: ['name', 'description'] },
+  // 2026-12-23 に足した節。会社概要の表（info-table）は、所在地・設立などの事実なので、AI には書かせない
+  slides: { items: ['title', 'text'] },
+  cards: { items: ['title', 'text'] },
+  steps: { items: ['title', 'text'] },
 };
 const MAX_TEXT = 2000;
 const MAX_ITEMS = 12;

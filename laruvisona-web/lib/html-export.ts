@@ -13,6 +13,7 @@ import { isStarterSamplePhoto } from '@/lib/studio-image';
 import { pageBox, pageMenu, pagePaths, pageSwitchJs } from '@/lib/page-switch';
 import { DARK, groundClass, hexRgb, inkOn, labelOn, LIGHT, readableTheme, readableTint, textOn, type ReadableTheme } from '@/lib/readable';
 import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeToken, safeCssColor } from '@/lib/safe-markup';
+import { PARTS_CSS, SLIDES_JS, renderCards, renderInfoTable, renderSlides, renderSteps } from '@/lib/html-parts';
 
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
@@ -918,6 +919,12 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   </div>
 </section>`;
     }
+
+    // スライド・写真つきカード・ご利用の流れ・会社概要の表（lib/html-parts.ts。2026-12-23）
+    case 'slides': return renderSlides(block.id, d);
+    case 'cards': return renderCards(d);
+    case 'steps': return renderSteps(d);
+    case 'info-table': return renderInfoTable(d);
 
     case 'larubot':
       // チャットの窓は、公開ページ（app/hp/[slug]/page.tsx）が契約と設定を見て付ける。ここでは何も出さない
@@ -1864,6 +1871,7 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-gallery-3{grid-template-columns:repeat(3,1fr)}
 .lhp-gallery-img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--lhp-img-r)}
 @media(max-width:600px){.lhp-gallery-2,.lhp-gallery-3{grid-template-columns:1fr 1fr}}
+${PARTS_CSS}
 #lhp-lb{display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9999;align-items:center;justify-content:center}
 #lhp-lb.lhp-lb-open{display:flex}
 #lhp-lb-img{max-width:90vw;max-height:85vh;object-fit:contain;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,.5)}
@@ -2675,6 +2683,7 @@ ${gaEventScript}
     });
   });
 })();</script>
+${pagesHtml.includes('data-lhp-slides') ? `<script>${SLIDES_JS}</script>` : ''}
 ${settings.globalFooter?.enabled ? `<footer style="background:${safeCssColor(settings.globalFooter.bgColor, '#111827')};color:${safeCssColor(settings.globalFooter.textColor, '#e5e7eb')}">
 <div style="max-width:1100px;margin:0 auto;padding:40px 24px">
 <div style="display:flex;flex-wrap:wrap;gap:24px 40px;margin-bottom:24px">

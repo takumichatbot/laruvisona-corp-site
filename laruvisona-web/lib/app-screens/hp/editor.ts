@@ -278,7 +278,7 @@ async function pageScreen(e: Env): Promise<Screen> {
       // 節を足す：種類を選んで足し、足した節の画面を開く（戻るとこのページ）
       ...(write ? { add: { label: '節を足す', method: 'POST' as const, path: doPath('edit.block.add', q),
         input: [{ key: 'type', label: '足す節（いちばん下に足します）', type: 'select' as const, required: true, value: null,
-          options: Object.entries(BLOCK_DEFS).map(([type, d]) => ({ value: type, label: d.label, help: d.purpose })) }] } } : {}),
+          options: Object.entries(BLOCK_DEFS).filter(([type]) => drawsNewParts(e) || !NEW_PARTS.has(type)).map(([type, d]) => ({ value: type, label: d.label, help: d.purpose })) }] } } : {}),
     },
     {
       type: 'form', id: 'page', title: 'このページの設定',
@@ -298,6 +298,15 @@ async function pageScreen(e: Env): Promise<Screen> {
   }
   return { screen: 'hp.edit.page', title: str(page.name) || 'ページ', sub: site.name, blocks };
 }
+
+/**
+ * 2026-12-23 に足した節（スライド・写真つきカード・ご利用の流れ・会社概要）。
+ * アプリのプレビューは、アプリの中に入っている部品で描く。この 4 つを描けるのは、screens=5 からのアプリ（それより前の版では、プレビューに出ない）。
+ * 前の版のアプリには、「節を足す」に出さない（足したのにプレビューに出ない、とならないように）。Web で足してあった節は、直せるようにして、ひとこと添える。
+ */
+const NEW_PARTS = new Set(['slides', 'cards', 'steps', 'info-table']);
+const NEW_PARTS_VER = 5;
+const drawsNewParts = (e: Env): boolean => (e.ver ?? 1) >= NEW_PARTS_VER;
 
 async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}): Promise<Screen> {
   const { site } = await loadSite(e);
@@ -333,6 +342,9 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     if (guide) blocks.push({ type: 'note', tone: 'info', text: guide.text, action: { label: guide.label, open: toScreen(guide.app, { site: site.id }) } });
   } else {
     blocks.push({ type: 'note', tone: 'info', text: 'この節の中身は、パソコンの「これまでの編集画面」で直せます。ここでは、並べ替えと削除ができます。' });
+  }
+  if (NEW_PARTS.has(block.type) && !drawsNewParts(e)) {
+    blocks.unshift({ type: 'note', tone: 'info', text: 'この節は、公開したページには出ます。このアプリのプレビューに出すには、アプリを最新の版に更新してください。' });
   }
   if (isB(block)) {
     blocks.unshift({ type: 'note', tone: 'info', text: 'この節は B 案です。公開すると、同じ種類の A 案の代わりに、訪問者の半分に出ます。どちらが良いかは「A/Bテスト」の画面で比べて決められます。',
@@ -544,6 +556,7 @@ const ops: Module['ops'] = {
       needWrite(e);
       const type = vText(e.values, 'type') ?? e.params.type ?? '';
       if (!Object.hasOwn(BLOCK_DEFS, type)) throw fieldError('type', '足す節を選んでください。');
+      if (NEW_PARTS.has(type) && !drawsNewParts(e)) throw fieldError('type', 'この節を足すには、アプリを最新の版に更新してください。');
       const { site, version } = await loadSite(e);
       const doc = docOf(site);
       const { page, index } = pageOf(doc, e);

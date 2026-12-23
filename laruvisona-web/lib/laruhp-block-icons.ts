@@ -70,6 +70,11 @@ export const BLOCK_ICON_PATHS: Record<string, string> = {
   'stripe-buy': '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M2.5 10h19"/><path d="M6 14.5h4"/>',
   'google-reviews': '<path d="m12 3.5 2.6 5.3 5.9.85-4.25 4.15 1 5.8L12 16.85 6.75 19.6l1-5.8L3.5 9.65l5.9-.85Z"/>',
   instagram: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17" cy="7" r="1"/>',
+  // ── 2026-12-23 に足した節 ──
+  slides: '<rect x="5.5" y="5" width="13" height="11" rx="2"/><path d="M2.5 7.5v6M21.5 7.5v6"/><path d="M9 19.5h.01M12 19.5h.01M15 19.5h.01"/>',
+  cards: '<rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/><path d="M3 11h8M13 11h8"/><path d="M5.5 14.5h3M15.5 14.5h3"/>',
+  steps: '<circle cx="6" cy="6.5" r="2.5"/><circle cx="6" cy="17.5" r="2.5"/><path d="M6 9v6"/><path d="M12 6.5h8M12 17.5h8"/>',
+  'info-table': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9.5 4v16"/>',
 };
 
 /** 一覧に無い部品でも、穴を開けない。 */

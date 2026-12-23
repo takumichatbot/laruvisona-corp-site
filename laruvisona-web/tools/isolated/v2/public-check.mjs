@@ -45,7 +45,7 @@ async function svc(p, init = {}) {
   return text ? JSON.parse(text) : null;
 }
 async function api(p, { method = 'GET', body } = {}) {
-  const res = await fetch(`${API}${p}`, { method, headers: { Authorization: `Bearer ${token}`, 'X-LARUHP-Client': 'app; screens=2', ...(method !== 'GET' ? { 'x-laru-cid': CO, 'Content-Type': 'application/json' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(`${API}${p}`, { method, headers: { Authorization: `Bearer ${token}`, 'X-LARUHP-Client': 'app; screens=5', ...(method !== 'GET' ? { 'x-laru-cid': CO, 'Content-Type': 'application/json' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch { /* JSON でない */ }
   return { status: res.status, json, text };
 }
@@ -87,7 +87,14 @@ await check('用意：商品・記事・ポップアップを、アプリの操�
   const page = (await api(`/api/sites/${site.id}`)).json.site.blocks_json.pages[0];
   const gate = page.blocks.find((b) => b.type === 'member-gate');
   await act('edit.block.save', { ...S, page: page.id, block: gate.id }, 'PUT', { teaser: '会員の方だけに、今月の豆をご案内しています。', content: '## 今月の豆\n- 会員だけの合言葉：さくら' });
-  for (const [type, values] of [['video', { heading: 'お店の様子', url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' }], ['before-after', { beforeImage: 'https://img.example.com/a.jpg', afterImage: 'https://img.example.com/b.jpg' }]]) {
+  // 2026-12-23 に足した部品：スライド・写真つきカード・ご利用の流れ・会社概要（内容の無い項目は、公開のページに出ない）
+  const parts = [
+    ['slides', { heading: '店内の様子', items: [{ photo: 'https://img.example.com/s1.jpg', alt: '店内', title: 'カウンター', text: '', link: '' }, { photo: 'https://img.example.com/s2.jpg', alt: '', title: '', text: '', link: '' }, { photo: '', alt: '', title: '写真の無い行', text: '', link: '' }] }],
+    ['cards', { heading: 'メニュー', columns: '2', items: [{ photo: '', title: 'ブレンド', text: '深煎りです', linkText: '', link: '#contact' }] }],
+    ['steps', { items: [{ title: 'ご来店', text: '' }, { title: 'ご注文', text: 'カウンターでどうぞ' }] }],
+    ['info-table', { items: [{ label: '店名', value: 'さくら珈琲店' }, { label: '電話番号', value: '03-0000-0000' }, { label: '代表者', value: '' }] }],
+  ];
+  for (const [type, values] of [['video', { heading: 'お店の様子', url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' }], ['before-after', { beforeImage: 'https://img.example.com/a.jpg', afterImage: 'https://img.example.com/b.jpg' }], ...parts]) {
     const added = await act('edit.block.add', { ...S, page: page.id }, 'POST', { type });
     await act('edit.block.save', { ...S, page: page.id, block: added.open.params.block }, 'PUT', values);
   }
@@ -128,6 +135,21 @@ await check('お知らせ：公開した記事が並び、押すと記事のペ�
   assert(await page.getByRole('heading', { name: '年始の営業' }).count() > 0, '見出しが、見出しになっていない');
   await page.screenshot({ path: `${OUT}/post.png` });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
+});
+
+await check('足した部品：スライド・写真つきカード・ご利用の流れ・会社概要が、公開のページに出る。スライドは、下の点で送れる', async () => {
+  eq(await page.locator('.lhp-slide').count(), 2, 'スライドの枚数（写真の無い行は出さない）');
+  await page.locator('[data-lhp-dot]').nth(1).click();
+  await page.waitForTimeout(900);
+  eq(await page.locator('[data-lhp-track]').evaluate((t) => Math.round(t.scrollLeft / t.clientWidth)), 1, '点を押したあとの位置');
+  eq(await page.locator('[data-lhp-dot]').nth(1).getAttribute('aria-current'), 'true', '2 つ目の点の印');
+  eq(await page.locator('.lhp-pcard', { hasText: 'ブレンド' }).locator('a.lhp-pcard-link').getAttribute('href'), '#contact', 'カードのリンク');
+  eq(await page.locator('.lhp-step').count(), 2, '流れの数');
+  eq(await page.locator('.lhp-info tr').count(), 2, '会社概要の行（内容のある項目だけ）');
+  eq(await page.locator('.lhp-info a').getAttribute('href'), 'tel:0300000000', '電話番号は、押せる形');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, '横にはみ出していない');
+  await page.locator('.lhp-slides').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/parts.png` });
 });
 
 await check('商品：一覧に出て、かごに入れられる（かごの合計・在庫まで）', async () => {

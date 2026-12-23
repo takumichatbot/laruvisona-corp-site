@@ -6,10 +6,11 @@ import type { PhotoAspect, PhotoSource } from '../wire';
 
 export type PhotoPlace = { sources: PhotoSource[]; aspect: PhotoAspect; industry?: string };
 const ALL: PhotoSource[] = ['stock', 'ai', 'site'];
-const REAL_ONLY = new Set(['team', 'before-after', 'testimonials', 'shop-grid', 'shop-item']);
+// cards（写真つきカード）：メニュー・事例・商品を見せる所。よその写真を、自分の店のものとして出さない
+const REAL_ONLY = new Set(['team', 'before-after', 'testimonials', 'shop-grid', 'shop-item', 'cards']);
 
 export function photoPlace(blockType: string, industry: string | null | undefined): PhotoPlace {
-  const aspect: PhotoAspect = blockType === 'hero' ? '16:9' : blockType === 'instagram' ? '1:1' : '4:3';
+  const aspect: PhotoAspect = blockType === 'hero' || blockType === 'slides' ? '16:9' : blockType === 'instagram' ? '1:1' : '4:3';
   return { sources: REAL_ONLY.has(blockType) ? ['site'] : ALL, aspect, ...(industry ? { industry } : {}) };
 }
 /** 記事の画像・SNS に出す画像（横長） */
