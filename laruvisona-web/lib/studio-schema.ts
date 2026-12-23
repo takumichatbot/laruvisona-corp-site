@@ -201,7 +201,7 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
       {key:'heading',label:'見出し',type:'text'}, {key:'subtext',label:'補足',type:'text'},
       {key:'columns',label:'横に並べる数',type:'select',options:[{value:'2',label:'2列'},{value:'3',label:'3列'}]},
       {key:'items',label:'商品・サービスの一覧',type:'list',itemDefault:{icon:'',title:'商品名を入力してください',description:'',price:''},item:[
-        {key:'icon',label:'アイコン（文字）',type:'text'},{key:'title',label:'名前',type:'text'},
+        {key:'icon',label:'番号の代わりの文字（任意）',type:'text',placeholder:'空のときは 01・02 の番号'},{key:'title',label:'名前',type:'text'},
         {key:'description',label:'説明',type:'multiline'},{key:'price',label:'料金',type:'text'}
       ]}
     ]
