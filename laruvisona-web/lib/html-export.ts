@@ -1527,6 +1527,23 @@ function withoutBlanks(html: string): string {
     .replace(/<a\s(?![^>]*\sid=)[^>]*class="lhp-(?:btn-primary|btn-cta|price-btn)"[^>]*>\s*<\/a>\s*/g, ''))).join('');
 }
 
+/*
+  ページの題（h1）。2026-12-23
+  h1 を出すのは「最初の画面」の節だけだったので、その節の無いページ（会社案内・メニューなど、あとから足したページ）には題が無かった。
+  公開のサイトは、ページごとに本物の URL を持つ（lib/page-switch.ts）。検索では、ページごとに題が 1 つあるのがよい。
+  題の無いページでは、最初に出てくる節の見出し（h2）を h1 にする。見た目は変えない：節の見出しの見た目は、class（lhp-section-title）と
+  style で決めていて、札（h1・h2）では決めていない。札で見た目を決めている見出し（ひと押し・カウントダウンなど）は、そのままにする。
+*/
+const TITLE_H2 = /^<h2( class="lhp-section-title"[^>]*| style="color:[^";]+;font-size:[^";]+;font-weight:[^";]+")>([\s\S]*?)<\/h2>/;
+export function withPageTitle(html: string): string {
+  if (/<h1[\s>]/.test(html)) return html;
+  const at = html.indexOf('<h2');
+  if (at < 0) return html;
+  const m = TITLE_H2.exec(html.slice(at));
+  if (!m) return html;
+  return `${html.slice(0, at)}<h1${m[1]}>${m[2]}</h1>${html.slice(at + m[0].length)}`;
+}
+
 function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean }): string {
   // 色の役割（lib/theme-roles.ts）は、テーマの CSS 変数がある作品でだけ使う
   const html = withoutBlanks(renderBlockInner(ctx?.theme ? resolveColorRoles(block) : block, ctx));
@@ -2200,12 +2217,13 @@ ${pageSwitchJs(firstPage.id)}
 
   const pagesHtml = pages.map((page, idx) => {
     const abVariantFor = abVariantResolver(page);
-    // ページの題（h1）は「最初の画面」の節が持つ。その節が無いページで、いちばん上がスライドなら、スライドが持つ（lib/html-parts.ts の renderSlides）
+    // ページの題（h1）は「最初の画面」の節が持つ。その節が無いページで、いちばん上がスライドなら、スライドが持つ（lib/html-parts.ts の renderSlides）。
+    // どちらでもないページは、最初に出てくる節の見出しを題にする（withPageTitle）
     const noHero = !page.blocks.some((x) => x.type === 'hero');
-    const blocksHtml = decoratePage(
+    const blocksHtml = withPageTitle(decoratePage(
       page.blocks.map((b, at) => renderBlock(b, { heroLayout, accentColor, abVariantFor, styleDirection, theme, pageTitle: noHero && at === 0, imagePriority: idx === 0, bookingUrl: businessInfo?.siteId ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'}/api/hp/scheduling/link?siteId=${encodeURIComponent(businessInfo.siteId)}` : undefined })).filter(Boolean).join('\n'),
       idx === 0,
-    );
+    ));
     return multiPage ? pageBox(idx, page.id, blocksHtml) : blocksHtml;
   }).join('\n')
     // ファーストビュー（最初のブロック）はスクロールアニメ対象から外して即時表示（白紙時間対策）

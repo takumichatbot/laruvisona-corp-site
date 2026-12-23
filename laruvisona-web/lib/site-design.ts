@@ -224,8 +224,8 @@ ${d.titleRule === 'underline' ? `.lhp-section-title{border-bottom:1px solid var(
 .lhp-section{padding-top:var(--lhp-d-pad);padding-bottom:var(--lhp-d-pad)}
 .lhp-contact,.lhp-cta,.lhp-testimonials-bg{padding-top:var(--lhp-d-pad);padding-bottom:var(--lhp-d-pad)}
 /* 見出しだけの節は、次の節と余白が二重になる */
-.lhp-section:has(> h2:only-child){padding-bottom:0}
-.lhp-section:has(> h2:only-child) + .lhp-section{padding-top:clamp(20px,2.4vw,28px)}
+.lhp-section:has(> :is(h1,h2):only-child){padding-bottom:0}
+.lhp-section:has(> :is(h1,h2):only-child) + .lhp-section{padding-top:clamp(20px,2.4vw,28px)}
 
 /* ボタン */
 .lhp-btn-primary,.lhp-btn-cta,.lhp-price-btn,.lhp-form button{

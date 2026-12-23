@@ -111,7 +111,11 @@ test('ページの題（h1）：「最初の画面」の無いページで、い
   assert.equal(h1(withHero).length, 1);
   assert.match(h1(withHero)[0] ?? '', /さくら住まい工房/);
   assert.match(withHero, /<p class="lhp-slide-title">板橋区の外壁塗装<\/p>/);
-  assert.deepEqual(h1(html([b('heading', { text: 'ごあいさつ' }), slides()])), []);
+  // いちばん上でないスライドは題を持たない（そのページでは、最初に出てくる節の見出しが題になる：tests/page-title.test.ts）
+  const second = html([b('heading', { text: 'ごあいさつ' }), slides()]);
+  assert.equal(h1(second).length, 1);
+  assert.match(h1(second)[0] ?? '', /ごあいさつ/);
+  assert.match(second, /<p class="lhp-slide-title">板橋区の外壁塗装<\/p>/);
   // p でも h1 でも同じ見た目：字の間は、見出しと同じに決めてある（本文の字の間を、p だけが受けないように）
   assert.match(PARTS_CSS, /\.lhp-slide-cap \.lhp-slide-title\{[^}]*letter-spacing:var\(--lhp-ttl-ls,normal\);text-wrap:balance\}/);
   for (const preset of DESIGN_PRESETS) assert.ok(designCss(preset.design).includes(`.lhp-slide-cap .lhp-slide-title{letter-spacing:${preset.design.headingTracking}em}`), preset.name);
@@ -155,7 +159,8 @@ test('写真つきカード：何か入っている行だけ。行き先があ�
 
 test('ご利用の流れ：番号を付けて、順番のある並びとして出す', () => {
   const sec = section(html([b('steps', { subtext: '完成まで', items: [{ title: 'お問い合わせ', text: 'フォームかお電話で' }, { title: '', text: '説明だけ' }, { title: '', text: '' }, { title: '<b>工事</b>', text: '' }] })]));
-  assert.match(sec, /<h2 class="lhp-section-title" style="text-align:center">ご利用の流れ<\/h2>\s*<p class="lhp-section-sub" style="text-align:center">完成まで<\/p>\s*<ol class="lhp-steps" role="list">/);
+  // この見本のページには「最初の画面」が無いので、最初の見出しがページの題（h1）になる（tests/page-title.test.ts）
+  assert.match(sec, /<h1 class="lhp-section-title" style="text-align:center">ご利用の流れ<\/h1>\s*<p class="lhp-section-sub" style="text-align:center">完成まで<\/p>\s*<ol class="lhp-steps" role="list">/);
   assert.equal((sec.match(/<li class="lhp-step">/g) ?? []).length, 3);
   assert.match(sec, /<span class="lhp-step-n" aria-hidden="true">1<\/span>\s*<div class="lhp-step-body">\s*<h3><span class="lhp-sr">1\. <\/span>お問い合わせ<\/h3>\s*<p>フォームかお電話で<\/p>/);
   assert.match(sec, /aria-hidden="true">3<\/span>\s*<div class="lhp-step-body">\s*<h3><span class="lhp-sr">3\. <\/span>&lt;b&gt;工事&lt;\/b&gt;<\/h3>/, '空の行を飛ばして、番号を詰める');

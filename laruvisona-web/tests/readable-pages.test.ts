@@ -54,11 +54,11 @@ test('配色：地を濃くすると、札・表・メニューの帯も、読�
 
 test('見出し・本文の色を選んでいて、ページの地の上で読めないときは、読める色に', () => {
   const dark = { design: { ...base, bg: '#14161a', ink: '#f3f4f6' } };
-  assert.match(page([block('heading', { text: '私たち', color: '#111827' })], dark), /<h2 class="lhp-section-title" style="text-align:center;color:#ffffff">/);
+  assert.match(page([block('heading', { text: '私たち', color: '#111827' })], dark), /<h1 class="lhp-section-title" style="text-align:center;color:#ffffff">/);   // 「最初の画面」の無いページでは、最初の見出しがページの題（h1）になる
   // サイト全体の設定がある作品：大きさを選んでいない見出しは、ほかの節の見出しと同じ見た目に。選んだら、その大きさ
-  assert.match(page([block('heading', { text: '私たち' })], dark), /<h2 class="lhp-section-title" style="text-align:center">/);
-  assert.match(page([block('heading', { text: '私たち', fontSize: '4xl' })], dark), /<h2 style="color:var\(--lhp-text,#111827\);font-size:2\.25rem;/);
-  assert.match(page([block('heading', { text: '私たち', color: '#c2410c' })], {}), /<h2 style="color:#c2410c;/, '読める色は、選んだまま');
+  assert.match(page([block('heading', { text: '私たち' })], dark), /<h1 class="lhp-section-title" style="text-align:center">/);
+  assert.match(page([block('heading', { text: '私たち', fontSize: '4xl' })], dark), /<h1 style="color:var\(--lhp-text,#111827\);font-size:2\.25rem;/);
+  assert.match(page([block('heading', { text: '私たち', color: '#c2410c' })], {}), /<h1 style="color:#c2410c;/, '読める色は、選んだまま');
   assert.match(page([block('paragraph', { text: '本文' })], dark), /<p style="color:var\(--lhp-text,#374151\);/);
 });
 
