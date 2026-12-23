@@ -1,7 +1,8 @@
 {
   "locale": "ja",
+  "version": "1.0.1",
   "build": "latest",
-  "listing": { "description": "ja/description.txt", "keywords": "ja/keywords.txt" },
+  "listing": { "description": "ja/description.txt", "keywords": "ja/keywords.txt", "whatsNew": "ja/whats-new.txt" },
   "ageRating": { "messagingAndChat": true, "sharedLocation": false, "datingAndRelationships": false },
   "serverNotifications": {
     "production": "https://laruvisona.jp/api/store/apple/notifications",

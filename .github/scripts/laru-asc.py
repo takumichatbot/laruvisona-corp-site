@@ -482,7 +482,9 @@ def cmd_review_state(a):
 #    "screenshots": {"APP_IPHONE_67": "screenshots/67", "APP_IPHONE_61": "screenshots/61"}}
 #   パスは manifest のある場所から。審査用アカウントの名前・パスワードには触らない
 EDITABLE = {'PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY', 'READY_FOR_REVIEW'}
-LIMITS = {'description': 4000, 'keywords': 100, 'promotionalText': 170}
+LIMITS = {'description': 4000, 'keywords': 100, 'promotionalText': 170, 'whatsNew': 4000}
+# もう配信している版（この状態のときだけ、次の版を作れる）
+DELIVERED = {'READY_FOR_DISTRIBUTION', 'READY_FOR_SALE'}
 
 
 def upload_put(op, data):
@@ -533,7 +535,25 @@ def cmd_apply(a):
     vat = v.get('attributes') or {}
     vstate = vat.get('appVersionState') or vat.get('appStoreState')
     say(f"版 {vat.get('versionString')}（{vstate}）")
-    if vstate not in EDITABLE:
+    # manifest に版（version）があり、いまの版が配信中なら、次の版を作る（公開は手動のまま。掲載の文・写真・審査の情報は、前の版から引き継がれる）
+    want_v = m.get('version')
+    made = False
+    if want_v and vat.get('versionString') != want_v:
+        if vstate not in DELIVERED:
+            say(f"::error::版 {want_v} は、まだ作れません（いまの版 {vat.get('versionString')} が {vstate}）"); return 1
+        say(f'新しい版：{want_v} を作る（公開のしかた：手動）')
+        if not dry:
+            r = call('POST', '/v1/appStoreVersions', body={'data': {'type': 'appStoreVersions',
+                'attributes': {'platform': 'IOS', 'versionString': want_v, 'releaseType': 'MANUAL', **({'copyright': vat['copyright']} if vat.get('copyright') else {})},
+                'relationships': {'app': {'data': {'type': 'apps', 'id': app}}}}})
+            v = r.get('data') or {}
+            vat = v.get('attributes') or {}
+            vstate = vat.get('appVersionState') or vat.get('appStoreState')
+            say(f"  → 作りました（{vat.get('versionString')}・{vstate}）")
+        else:
+            vat = {**vat, 'versionString': want_v}   # 見るだけのとき：文と写真は、いまの版との違いを出す
+        made = True
+    if vstate not in EDITABLE and not (dry and made):
         say(f'::error::いまの版の状態（{vstate}）では、掲載の情報を変えられません'); return 1
     bad = 0
     locale = m.get('locale') or 'ja'
