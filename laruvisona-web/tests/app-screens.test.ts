@@ -1257,6 +1257,19 @@ test('問い合わせの一覧：LARUbot の Web フォームの分がどこに�
   assert.deepEqual(n4!.action?.open, { laru: { service: 'chat', screen: 'bot.crm.forms' } });
 });
 
+test('上の数を押すと、その数の一覧へ：サイトのホーム・問い合わせ（ほかの条件でしぼっている間は、数と合わなくなるので押せない）', async () => {
+  const contacts = [{ id: 'c1', site_id: SITE, name: '田中', message: '見積もり', created_at: '2026-12-20T01:00:00Z', read: false, crm_status: 'new', type: 'contact' }, { id: 'c2', site_id: SITE, name: '鈴木', message: '予約', created_at: '2026-12-19T01:00:00Z', read: true, crm_status: 'in_progress', type: 'contact' }];
+  const stats = async (screen: string, params: Record<string, string>) => {
+    const { env } = envOf('admin', (c) => (c.path.startsWith('/api/contacts') ? ok({ contacts }) : undefined), { site: SITE, ...params });
+    const b = (await hpRegistry.screen(screen, env)).blocks.find((x) => x.type === 'stats');
+    return b?.type === 'stats' ? Object.fromEntries(b.items.map((i) => [i.label, i.open ?? null])) : {};
+  };
+  assert.deepEqual(await stats('hp.home', {}), { '訪問（7日）': { screen: 'hp.analytics', params: { site: SITE } }, 未読: { screen: 'hp.contacts', params: { site: SITE } }, 累計の訪問: { screen: 'hp.analytics', params: { site: SITE } } });
+  assert.deepEqual(await stats('hp.contacts', {}), { 未読: null, 新規: { screen: 'hp.contacts', params: { site: SITE, status: 'new' } }, 対応中: { screen: 'hp.contacts', params: { site: SITE, status: 'in_progress' } }, フォロー期限: null });
+  assert.equal((await stats('hp.contacts', { status: 'new' })).対応中 !== null, true, '状態どうしは、押し替えられる');
+  assert.deepEqual(await stats('hp.contacts', { q: '田中' }), { 未読: null, 新規: null, 対応中: null, フォロー期限: null });
+});
+
 test('AI の会社へ送る操作には、どれも印（ai: true）がある（アプリは印だけで同意を確かめる。付け忘れると、聞かずに送ってしまう。2026-12-22）', async () => {
   const fsp = await import('node:fs');
   const dir = new URL('../lib/app-screens/hp/', import.meta.url);
