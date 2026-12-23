@@ -33,6 +33,8 @@ export function renderSlides(blockId: string, d: Data): string {
   const ratio = pick(d.ratio, ['16/9', '4/3', '1/1'] as const, '16/9');
   const secs = pick(d.autoplay, ['5', '8', '0'] as const, '5');
   const many = items.length > 1;
+  // 画面の幅いっぱいに出す（ページのいちばん上に置いて、大きく見せる使い方）
+  const wide = d.wide === true;
   const id = `sl-${blockId.replace(/[^a-z0-9]/gi, '')}`;
   const name = escapeHtml(text(d.heading) || 'スライド');
   const slide = (it: (typeof items)[number], i: number): string => {
@@ -41,12 +43,12 @@ export function renderSlides(blockId: string, d: Data): string {
       : '';
     // 2 枚目からは、近づいてから読み込む。1 枚目の読み込み方は、ページを組み立てる側が決める（html-export.ts の decoratePage：
     // 最初のページの 1 枚目の写真だけを優先し、ほかは後回しにする。ここで loading を書くと、その決まりから外れる）
-    const img = `<img src="${escapeHtml(it.src)}" alt="${escapeHtml(it.alt || it.title)}"${sized(it.src, '(max-width:1000px) 100vw, 960px')}${i ? ' loading="lazy" decoding="async"' : ''} style="aspect-ratio:${ratio}">`;
+    const img = `<img src="${escapeHtml(it.src)}" alt="${escapeHtml(it.alt || it.title)}"${sized(it.src, wide ? '100vw' : '(max-width:1000px) 100vw, 960px')}${i ? ' loading="lazy" decoding="async"' : ''} style="aspect-ratio:${ratio}">`;
     const inner = it.href ? `<a href="${escapeHtml(it.href)}">${img}${cap}</a>` : `${img}${cap}`;
     return `<div class="lhp-slide" role="group" aria-roledescription="スライド" aria-label="${i + 1} / ${items.length}">${inner}</div>`;
   };
   return `
-<section data-lhp-anim class="lhp-section">
+<section data-lhp-anim class="lhp-section${wide ? ` lhp-wide lhp-slides-wide${text(d.heading) ? '' : ' lhp-slides-flush'}` : ''}">
   ${heading(d)}
   <div class="lhp-slides" id="${id}" data-lhp-slides${many && secs !== '0' ? ` data-auto="${secs}"` : ''} role="region" aria-roledescription="カルーセル" aria-label="${name}">
     <div class="lhp-slides-view">
@@ -172,9 +174,22 @@ export const PARTS_CSS = `
 .lhp-slides-dots [data-lhp-dot]::before{content:'';position:absolute;inset:10px;border-radius:50%;background:var(--lhp-mute,#6b7280);opacity:.38}
 .lhp-slides-dots [data-lhp-dot][aria-current="true"]::before{inset:8px;background:var(--lhp-accent-ink,#2563eb);opacity:1}
 .lhp-slides-pause{min-height:28px;margin-left:8px;padding:2px 12px;border:1px solid var(--lhp-rule,#d1d5db);border-radius:999px;background:none;color:var(--lhp-mute,#4b5563);font-size:.75rem;cursor:pointer}
+/* 画面の幅いっぱい：左右の余白と角の丸みを外す。パソコンの大きい画面では、高さを画面に収める（写真は、枠に合わせて切り取る） */
+.lhp-section.lhp-slides-wide{padding-left:0;padding-right:0}
+/* 見出しの無いとき：上の余白を取らない（ページのいちばん上に置くと、メニューのすぐ下から写真になる） */
+.lhp-section.lhp-slides-flush{padding-top:0}
+.lhp-slides-wide .lhp-slide-cap .lhp-slide-title{font-size:clamp(1.15rem,2.8vw,2.1rem)}
+.lhp-slides-wide .lhp-slide-cap .lhp-slide-text{font-size:clamp(.9375rem,1.4vw,1.125rem)}
+.lhp-slides-wide>.lhp-section-title{margin-bottom:20px}
+.lhp-slides-wide .lhp-slides{max-width:none;margin-top:0}
+.lhp-slides-wide .lhp-slides-track{border-radius:0}
+.lhp-slides-wide .lhp-slide img{max-height:min(78vh,720px)}
+.lhp-slides-wide .lhp-slide-cap{padding:72px max(28px,calc((100vw - 1100px)/2 + 24px)) 28px}
+.lhp-slides-wide .lhp-slides-prev{left:max(12px,calc((100vw - 1260px)/2))}
+.lhp-slides-wide .lhp-slides-next{right:max(12px,calc((100vw - 1260px)/2))}
 @media(max-width:640px){
   /* スマホ：写真が小さいので、文字は写真の下に置く。左右のボタンは出さない（指で送る・下の点で選ぶ） */
-  .lhp-slide-cap{position:static;padding:12px 14px 14px;background:#111827}
+  .lhp-slide-cap,.lhp-slides-wide .lhp-slide-cap{position:static;padding:12px 14px 14px;background:#111827}
   .lhp-slides-btn{display:none}
 }
 /* 写真つきカード */

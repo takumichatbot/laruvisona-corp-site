@@ -128,6 +128,7 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
         ],
       },
       { key: 'ratio', label: '写真の形', type: 'select', options: [{ value: '16/9', label: 'よこ長（ワイド）' }, { value: '4/3', label: 'よこ長（ふつう）' }, { value: '1/1', label: '正方形' }] },
+      { key: 'wide', label: '画面の幅いっぱいに出す', type: 'toggle', hint: 'ページのいちばん上に置くと、最初の画面の写真を切り替えるような見せ方になります' },
       {
         key: 'autoplay', label: '自動で切り替える', type: 'select',
         options: [{ value: '5', label: '5 秒ごと' }, { value: '8', label: 'ゆっくり（8 秒ごと）' }, { value: '0', label: '自動では切り替えない' }],
@@ -540,7 +541,7 @@ export function defaultBlockData(type: string): Record<string, unknown> {
     video: { heading: '', url: '', aspectRatio: '16/9' },
     'before-after': { heading: 'ビフォーアフター', beforeImage: '', beforeLabel: 'ビフォー', afterImage: '', afterLabel: 'アフター' },
     instagram: { heading: 'Instagram', username: '', photos: [], columns: '3' },
-    slides: { heading: '', items: [], ratio: '16/9', autoplay: '5' },
+    slides: { heading: '', items: [], ratio: '16/9', wide: false, autoplay: '5' },
     cards: { heading: '', subtext: '', columns: '3', items: [] },
     steps: { heading: 'ご利用の流れ', subtext: '', items: [] },
     // 項目の名前だけ先に置く（内容を入れた項目だけが、公開したページに出る）
