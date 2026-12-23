@@ -5,6 +5,8 @@ import { getArticle, listArticles, isValidSlug } from '@/lib/laruseo-articles';
 import { jsonForScript } from '@/lib/safe-markup';
 import { BlogHeader, BlogFooter, formatDate } from '../chrome';
 import '../article.css';
+import '../laru-article.css';
+import '../laru-article-hp.css';
 
 /**
  * 記事1本のページ。
@@ -50,7 +52,7 @@ export async function generateMetadata(
       locale: 'ja_JP',
       ...(article.publishedAt ? { publishedTime: article.publishedAt } : {}),
       ...(article.updatedAt ? { modifiedTime: article.updatedAt } : {}),
-      ...(article.thumbnailUrl ? { images: [{ url: article.thumbnailUrl }] } : {}),
+      ...(article.leadImageUrl ?? article.thumbnailUrl ? { images: [{ url: (article.leadImageUrl ?? article.thumbnailUrl)! }] } : {}),
     },
   };
 }
@@ -71,7 +73,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     mainEntityOfPage: { '@type': 'WebPage', '@id': url },
     url,
     ...(article.description ? { description: article.description } : {}),
-    ...(article.thumbnailUrl ? { image: article.thumbnailUrl } : {}),
+    ...(article.leadImageUrl ?? article.thumbnailUrl ? { image: article.leadImageUrl ?? article.thumbnailUrl } : {}),
     ...(article.publishedAt ? { datePublished: article.publishedAt } : {}),
     ...(article.updatedAt ? { dateModified: article.updatedAt } : {}),
     author: { '@type': 'Organization', name: '株式会社LaruVisona', url: BASE },
@@ -112,12 +114,13 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             </div>
           </header>
 
-          {article.thumbnailUrl && (
+          {/* 上の絵（縮小版・横 480px）は、本文が絵から始まらない記事だけ。始まる記事は、本文の先頭の絵（大きい方）が 1 回だけ出る。
+              縮小版は、引き伸ばさない（ぼやけるため） */}
+          {article.thumbnailUrl && !article.leadImageUrl && (
             <img
               src={article.thumbnailUrl}
               alt=""
-              className="mb-10 w-full rounded-2xl border border-white/10 object-cover"
-              loading="lazy"
+              className="mb-10 mx-auto block w-full max-w-[480px] rounded-2xl border border-white/10 object-cover"
               decoding="async"
             />
           )}

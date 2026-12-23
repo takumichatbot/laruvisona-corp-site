@@ -9,6 +9,7 @@
 import { escapeHtml, jsonForScript } from '@/lib/safe-markup';
 import type { SiteDesign } from '@/lib/site-design';
 import { articleUrl, listUrl, type ContentArticle, type ContentItem } from '@/lib/hp-seo-content';
+import { LARU_ARTICLE_CSS_MIN } from '@/lib/laru-article-css';
 
 export interface PageSite {
   base: string;
@@ -41,13 +42,15 @@ a{color:var(--accent)}a:focus-visible{outline:2px solid var(--accent);outline-of
 .crumb li+li:before{content:'›';margin-right:8px}.crumb a{color:inherit;display:inline-flex;align-items:center;min-height:32px}
 h1{font-size:clamp(24px,5.4vw,36px);line-height:1.4;margin:12px 0 0;letter-spacing:.01em}
 .meta{margin:12px 0 0;font-size:13px;opacity:.7}.meta time+time:before{content:'・'}
-.thumb{display:block;width:100%;height:auto;margin:24px 0 0;border-radius:14px;border:1px solid var(--line);aspect-ratio:16/9;object-fit:cover;background:var(--surface)}
+.thumb{display:block;width:100%;max-width:480px;height:auto;margin:24px auto 0;border-radius:14px;border:1px solid var(--line);aspect-ratio:16/9;object-fit:cover;background:var(--surface)}
 .body{margin:32px 0 0;font-size:16px}.body h2{font-size:1.35em;line-height:1.5;margin:2.2em 0 .6em;padding-bottom:.3em;border-bottom:1px solid var(--line)}
-.body h3{font-size:1.15em;margin:1.8em 0 .5em}.body p,.body ul,.body ol,.body blockquote,.body pre,.body figure{margin:0 0 1.2em}
+.body h3{font-size:1.15em;margin:1.8em 0 .5em}.body h4,.body h5,.body h6{font-size:1em;margin:1.6em 0 .5em}.body p,.body ul,.body ol,.body blockquote,.body pre,.body figure{margin:0 0 1.2em}
 .body img{max-width:100%;height:auto;border-radius:8px}.body pre{overflow-x:auto;background:var(--surface);padding:12px;border-radius:8px}
 .body table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:0 0 1.2em;font-size:15px}
 .body th,.body td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;min-width:6em}
 .body blockquote{border-left:3px solid var(--line);padding-left:14px;opacity:.85}
+.body{--laru-accent:var(--accent);--laru-ink:var(--ink);--laru-sub:var(--ink);--laru-surface:var(--bg);--laru-soft:var(--surface);--laru-line:var(--line);--laru-head:var(--ink);--laru-head-ink:var(--bg)}
+.body blockquote.laru-note{opacity:1}
 .more{margin:56px 0 0;padding:28px 0 0;border-top:1px solid var(--line)}.more h2{font-size:18px;margin:0 0 8px}
 .more ul{list-style:none;padding:0;margin:0}.more p a{display:inline-flex;align-items:center;min-height:44px}.more li a{display:flex;align-items:center;min-height:44px;padding:6px 0;line-height:1.6}
 .list{list-style:none;padding:0;margin:28px 0 0;display:grid;gap:28px}
@@ -61,7 +64,7 @@ h1{font-size:clamp(24px,5.4vw,36px);line-height:1.4;margin:12px 0 0;letter-spaci
 @media(min-width:720px){.list{grid-template-columns:1fr 1fr}}`;
 }
 
-function head(o: { title: string; description: string; canonical: string | null; index: boolean; og: { type: string; url: string; image?: string | null; siteName: string; published?: string | null; modified?: string | null }; ld: unknown[]; site: PageSite; extra?: string }) {
+function head(o: { title: string; description: string; canonical: string | null; index: boolean; og: { type: string; url: string; image?: string | null; siteName: string; published?: string | null; modified?: string | null }; ld: unknown[]; site: PageSite; extra?: string; parts?: boolean }) {
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${e(o.title)}</title>
 <meta name="description" content="${e(o.description)}">
@@ -71,7 +74,7 @@ ${o.canonical ? `<link rel="canonical" href="${e(o.canonical)}">` : ''}${o.extra
 ${o.og.published ? `<meta property="article:published_time" content="${e(o.og.published)}">` : ''}${o.og.modified ? `<meta property="article:modified_time" content="${e(o.og.modified)}">` : ''}
 <meta name="twitter:card" content="${o.og.image ? 'summary_large_image' : 'summary'}">
 <script type="application/ld+json">${jsonForScript(o.ld)}</script>
-<style>${css(o.site)}</style></head>`;
+<style>${css(o.site)}${o.parts ? LARU_ARTICLE_CSS_MIN : ''}</style></head>`;
 }
 
 const topBar = (site: PageSite) => `<header class="top"><div class="w"><a href="${e(site.base)}">${e(site.siteName)}</a></div></header>`;
@@ -96,7 +99,7 @@ export function articlePageHtml(input: { site: PageSite; article: ContentArticle
       '@context': 'https://schema.org', '@type': 'Article',
       headline: clip(article.title, 110),
       description,
-      ...(article.thumbnailUrl ? { image: [article.thumbnailUrl] } : {}),
+      ...(article.leadImageUrl ?? article.thumbnailUrl ? { image: [article.leadImageUrl ?? article.thumbnailUrl] } : {}),
       ...(article.publishedAt ? { datePublished: article.publishedAt } : {}),
       ...(article.updatedAt ? { dateModified: article.updatedAt } : {}),
       author: { '@type': 'Organization', name: article.author || site.siteName, url: site.base },
@@ -108,12 +111,12 @@ export function articlePageHtml(input: { site: PageSite; article: ContentArticle
     breadcrumbLd(site, { name: article.title, url: canonical || own }),
   ];
   const related = input.related.filter((x) => x.slug !== article.slug).slice(0, 5);
-  return `${head({ title: `${article.title} | ${site.siteName}`, description, canonical, index, site, ld, og: { type: 'article', url: canonical || own, image: article.thumbnailUrl, siteName: site.siteName, published: article.publishedAt, modified: article.updatedAt } })}
+  return `${head({ title: `${article.title} | ${site.siteName}`, description, canonical, index, site, ld, parts: true, og: { type: 'article', url: canonical || own, image: article.leadImageUrl ?? article.thumbnailUrl, siteName: site.siteName, published: article.publishedAt, modified: article.updatedAt } })}
 <body>${topBar(site)}<main class="w">
 <nav class="crumb" aria-label="現在地"><ol><li><a href="${e(site.base)}">トップ</a></li><li><a href="${e(listUrl(site.base))}">コラム</a></li><li aria-current="page">${e(clip(article.title, 40))}</li></ol></nav>
 <article><h1>${e(article.title)}</h1>
 <p class="meta">${article.publishedAt ? `<time datetime="${e(article.publishedAt)}">公開 ${e(jaDate(article.publishedAt))}</time>` : ''}${article.updatedAt && jaDate(article.updatedAt) !== jaDate(article.publishedAt) ? `<time datetime="${e(article.updatedAt)}">更新 ${e(jaDate(article.updatedAt))}</time>` : ''}</p>
-${article.thumbnailUrl ? `<img class="thumb" src="${e(article.thumbnailUrl)}" alt="" width="1200" height="675" fetchpriority="high" decoding="async">` : ''}
+${article.thumbnailUrl && !article.leadImageUrl ? `<img class="thumb" src="${e(article.thumbnailUrl)}" alt="" width="480" height="270" fetchpriority="high" decoding="async">` : ''}
 <div class="body">${article.html}</div></article>
 <section class="more" aria-label="ほかの記事">${related.length ? `<h2>ほかの記事</h2><ul>${related.map((x) => `<li><a href="${e(articleUrl(site.base, x.slug))}">${e(x.title)}</a></li>`).join('')}</ul>` : ''}<p><a href="${e(listUrl(site.base))}">記事の一覧へ</a></p></section>
 ${footer(site)}</main></body></html>`;

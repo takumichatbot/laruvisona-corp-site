@@ -1,0 +1,110 @@
+/*
+ * LARU SEO の記事の部品（カード・手順・表・よくある質問・目次・囲み）の見た目。
+ * larubot.tokyo の https://larubot.tokyo/static/css/laru-article.css を写したもの（2026-12-23・larubot 側の「Web のお願い 01」の 2-4）。
+ * 中身は書き換えない：色は、記事の入れ物で変数（--laru-…）を上書きして合わせる（会社のブログは app/blog/article.css・顧客サイトの記事は lib/hp-article-html.ts）。
+ * 顧客サイトの記事のページは、同じ中身を lib/laru-article-css.ts から読む（2 つが同じことは tests/article-markup.test.ts が確かめる）。
+ * larubot 側が直したら、写し直す（Mac の「LARU_104_記事の部品の見た目を取る.command」）。
+ */
+/* 記事の部品の見た目（2026-12-23・出荷 384）。class を付ける決まりは app/services/article_parts.py。
+   ・どの表示先でも同じ 1 枚で出せるように、色は変数にしてある。表示先は、記事の入れ物（または :root）で変数を上書きすれば、自分の色になる。
+       --laru-accent（目立たせる色）・--laru-ink（文字）・--laru-sub（弱い文字）・--laru-surface（カードの地）・--laru-soft（うすい地）・
+       --laru-line（線）・--laru-head（表の見出しの地）・--laru-head-ink（表の見出しの文字）・--laru-radius（角の丸み）
+   ・表示先の「.article-body ul」などの指定に負けないように、どの指定にも [class] を足して強さを上げている（!important は使わない）。
+   ・class を知らない表示先では、ふつうの段落・箇条書き・表として出る（タグは増やしていない）。 */
+:root {
+    --laru-accent: #0284c7; --laru-ink: #0f172a; --laru-sub: #475569; --laru-surface: #ffffff; --laru-soft: #f1f5f9;
+    --laru-line: #e2e8f0; --laru-head: #0f172a; --laru-head-ink: #ffffff; --laru-radius: .875rem;
+}
+
+/* 結論の囲み（最初の段落） */
+p.laru-lead[class] { margin: 1.5rem 0; padding: 1rem 1.125rem; border-left: 4px solid var(--laru-accent); border-radius: 0 var(--laru-radius) var(--laru-radius) 0;
+                     background: var(--laru-soft); color: var(--laru-ink); font-weight: 600; line-height: 1.9; }
+
+/* 目次（当社の側のページだけ） */
+nav.laru-toc[class] { margin: 1.75rem 0; padding: 1rem 1.125rem; border: 1px solid var(--laru-line); border-radius: var(--laru-radius);
+                      background: var(--laru-surface); }
+nav.laru-toc[class] > .laru-toc-title { margin: 0 0 .5rem; font-size: .8125rem; font-weight: 800; letter-spacing: .12em; color: var(--laru-sub); line-height: 1.5; }
+nav.laru-toc[class] > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .125rem; }
+nav.laru-toc[class] > ul > li { margin: 0; padding: 0; }
+nav.laru-toc[class] > ul > li::before, nav.laru-toc[class] > ul > li::marker { content: none; }
+nav.laru-toc[class] > ul > li > a { display: block; padding: .4375rem .25rem; border-bottom: 1px dashed var(--laru-line); color: var(--laru-ink);
+                                    font-size: .9375em; font-weight: 600; line-height: 1.6; text-decoration: none; }
+nav.laru-toc[class] > ul > li:last-child > a { border-bottom: 0; }
+nav.laru-toc[class] > ul > li > a:hover { color: var(--laru-accent); text-decoration: underline; text-underline-offset: 3px; }
+.laru-h[class] { scroll-margin-top: 5.5rem; }
+
+/* カードの並び（太字の見出しで始まる箇条書き） */
+ul.laru-cards[class] { list-style: none; margin: 1.5rem 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+ul.laru-cards[class] > li { margin: 0; padding: 1rem 1.125rem; border: 1px solid var(--laru-line); border-radius: var(--laru-radius);
+                            background: var(--laru-surface); color: var(--laru-sub); line-height: 1.8; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+ul.laru-cards[class] > li::before, ul.laru-cards[class] > li::marker { content: none; }
+ul.laru-cards[class] > li > strong:first-child, ul.laru-cards[class] > li > b:first-child {
+    display: block; margin: 0 0 .375rem; padding-left: .625rem; border-left: 3px solid var(--laru-accent); color: var(--laru-ink);
+    font-size: 1.0625em; font-weight: 800; line-height: 1.5; }
+
+/* 手順（番号の並び） */
+ol.laru-steps[class] { list-style: none; counter-reset: laru-step; margin: 1.5rem 0; padding: 0; }
+ol.laru-steps[class] > li { counter-increment: laru-step; position: relative; margin: 0; padding: .125rem 0 1.25rem 3rem; line-height: 1.8; }
+ol.laru-steps[class] > li::marker { content: none; }
+ol.laru-steps[class] > li::before { content: counter(laru-step); position: absolute; left: 0; top: 0; width: 2rem; height: 2rem; border-radius: 999px;
+                                    background: var(--laru-accent); color: #fff; font-size: .875rem; font-weight: 800; line-height: 2rem; text-align: center; }
+ol.laru-steps[class] > li::after { content: ""; position: absolute; left: calc(1rem - 1px); top: 2.375rem; bottom: .375rem; width: 2px; background: var(--laru-line); }
+ol.laru-steps[class] > li:last-child { padding-bottom: 0; }
+ol.laru-steps[class] > li:last-child::after { content: none; }
+
+/* 表（横に長いときは、表だけが横に動く。行の見出しは左に残る） */
+table.laru-table[class] { display: block; width: max-content; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 1.5rem 0;
+                          border: 1px solid var(--laru-line); border-radius: var(--laru-radius); border-collapse: separate; border-spacing: 0;
+                          background: var(--laru-surface); font-size: .9375em; line-height: 1.7; }
+table.laru-table[class] th, table.laru-table[class] td { min-width: 10rem; padding: .75rem .875rem; border: 0; border-bottom: 1px solid var(--laru-line);
+                                                         color: var(--laru-sub); text-align: left; vertical-align: top; }
+table.laru-table[class] tr > :first-child { min-width: 6.5rem; }
+table.laru-table[class] thead th { background: var(--laru-head); color: var(--laru-head-ink); font-weight: 700; white-space: nowrap; }
+table.laru-table[class] tbody tr:nth-child(even) > td { background: var(--laru-soft); }
+table.laru-table[class] tbody tr > :first-child { position: sticky; left: 0; background: var(--laru-surface); color: var(--laru-ink); font-weight: 700;
+                                                  box-shadow: 1px 0 0 var(--laru-line); }
+table.laru-table[class] tbody tr:nth-child(even) > :first-child { background: var(--laru-soft); }
+table.laru-table[class] tbody tr:last-child > * { border-bottom: 0; }
+table.laru-table[class] caption { padding: .625rem .875rem; color: var(--laru-sub); font-size: .875em; text-align: left; }
+
+/* よくある質問（class だけのとき＝よその表示先・埋め込み） */
+h3.laru-q[class] { margin: 1rem 0 0; padding: .875rem 1rem; border: 1px solid var(--laru-line); border-radius: var(--laru-radius) var(--laru-radius) 0 0;
+                   background: var(--laru-soft); color: var(--laru-ink); font-size: 1.0625em; font-weight: 800; line-height: 1.6; }
+.laru-a[class] { margin: 0; padding: .875rem 1rem 0; border: 1px solid var(--laru-line); border-top: 0; border-bottom: 0; background: var(--laru-surface);
+                 color: var(--laru-sub); line-height: 1.9; }
+.laru-a-end[class] { padding-bottom: .875rem; border-bottom: 1px solid var(--laru-line); border-radius: 0 0 var(--laru-radius) var(--laru-radius); }
+
+/* よくある質問（当社の側のページ＝開け閉めできる。JavaScript は使わない） */
+details.laru-faq[class] { margin: .75rem 0; border: 1px solid var(--laru-line); border-radius: var(--laru-radius); background: var(--laru-surface); }
+details.laru-faq[class] > summary { position: relative; display: block; padding: .875rem 3rem .875rem 1rem; background: var(--laru-soft); cursor: pointer; list-style: none;
+                                    border-radius: calc(var(--laru-radius) - 1px); }
+details.laru-faq[class][open] > summary { border-radius: calc(var(--laru-radius) - 1px) calc(var(--laru-radius) - 1px) 0 0; }
+details.laru-faq[class] > summary::-webkit-details-marker { display: none; }
+details.laru-faq[class] > summary::after { content: ""; position: absolute; right: 1.125rem; top: 50%; width: .5625rem; height: .5625rem; margin-top: -.4375rem;
+                                           border-right: 2px solid var(--laru-sub); border-bottom: 2px solid var(--laru-sub); transform: rotate(45deg); transition: transform .2s; }
+details.laru-faq[class][open] > summary::after { margin-top: -.125rem; transform: rotate(-135deg); }
+details.laru-faq[class] > summary:focus-visible { outline: 3px solid var(--laru-accent); outline-offset: -3px; }
+details.laru-faq[class] > summary > h3.laru-q[class] { display: block; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 1.0625em; }
+details.laru-faq[class] > .laru-a[class] { border: 0; border-radius: 0; padding: .875rem 1rem 0; }
+details.laru-faq[class] > .laru-a-end[class] { padding-bottom: 1rem; }
+
+/* 囲みの注意書き（引用） */
+blockquote.laru-note[class] { margin: 1.5rem 0; padding: 1rem 1.125rem; border: 1px solid var(--laru-line); border-left: 4px solid var(--laru-accent);
+                              border-radius: 0 var(--laru-radius) var(--laru-radius) 0; background: var(--laru-surface); color: var(--laru-sub);
+                              font-style: normal; line-height: 1.9; quotes: none; }
+blockquote.laru-note[class] > :first-child { margin-top: 0; }
+blockquote.laru-note[class] > :last-child { margin-bottom: 0; }
+blockquote.laru-note[class] p::before, blockquote.laru-note[class] p::after { content: none; }
+
+@media (min-width: 640px) {
+    ul.laru-cards[class] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    ul.laru-cards[class] > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    nav.laru-toc[class] { padding: 1.25rem 1.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+    details.laru-faq[class] > summary::after { transition: none; }
+}
+@media print {
+    details.laru-faq[class] > summary::after { content: none; }
+    table.laru-table[class] { display: table; width: 100%; overflow: visible; }
+}
