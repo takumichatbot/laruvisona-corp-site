@@ -4,6 +4,7 @@
 // 札の無い購入（App Store の画面で買われた定期購入）は、開いている会社の管理者の会社へ付ける。
 // 定期購入は状態を、消耗型（LARU CALL の追加の件数）は件数を渡す。アプリは答えを見てから finish する
 import { NextResponse } from 'next/server';
+import { isAdminAlias } from '@/lib/adminAuth';
 import { hpContext } from '@/lib/hp-account/context';
 import { appleConfigFromEnv, appleSnapshot, StoreVerificationError, verifyAppleTransaction } from '@/lib/store/apple';
 import { byAppleProductId, consumableByAppleId } from '@/lib/store/catalog';
@@ -11,11 +12,12 @@ import { accountByToken, applyCredits, applySubscription, claimAccount } from '@
 import { bad, gatewayDepsFromEnv, notFound, readJson } from '@/lib/store/server';
 
 export async function POST(req: Request) {
-  const deps = gatewayDepsFromEnv();
-  if (!deps) return notFound();
+  const base = gatewayDepsFromEnv();
+  if (!base) return notFound();
   const c = await hpContext();
   if (!c.ok) return c.response;
   if (c.ctx.scope.mode !== 'larubot') return notFound();
+  const deps = { ...base, ownerTest: isAdminAlias(c.ctx.user.email) };   // 運営の試し用のアカウントの、TestFlight の購入
   const body = await readJson(req, 32_000);
   if (typeof body?.transaction !== 'string') return bad('invalid_request');
   try {

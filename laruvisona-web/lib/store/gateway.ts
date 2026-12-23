@@ -8,7 +8,8 @@
 //     LARUbot・LARU SEO・LARU CALL … larubot の口（/api/hp/v1/store/subscriptions・credits）
 // - 同じ会社の送りは 1 本ずつ（14 回目の 1 章）。この起動の中で会社ごとに順に流す（HP のサービスは 1 台）
 // - 渡せなかったときは send_error に残し、5 分ごと（1 日のあいだ）と、毎日の読み直し（/api/cron/store-reconcile）で送り直す
-// - 試しの購入（Sandbox）は、LARU HP のプランは LARUHP_STORE_SANDBOX_CIDS の会社だけに写す（larubot 側は larubot が印で決める）
+// - 試しの購入（Sandbox）は、LARU HP のプランは LARUHP_STORE_SANDBOX_CIDS の会社と、運営の試し用のアカウント（「+」付きのアドレス）が買ったものだけに写す。
+//   一度写した定期購入は、そのあとの更新・終わりも写す（終わりが写らないと、試しのプランが残るため）。larubot 側は larubot が印で決める
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { storeApi, LarubotApiError, type HpServerClient, type StoreName } from '@/lib/laru-auth/hp-server-client';
 import { applyStorePlan, companyPlanRow } from '@/lib/hp-account/plan';
@@ -28,6 +29,8 @@ export type GatewayDeps = {
   larubot: HpServerClient | null;
   /** LARU HP のプランを Sandbox の購入で写してよい会社 */
   sandboxCompanies: ReadonlySet<string>;
+  /** 運営の試し用のアカウント（lib/adminAuth.ts の isAdminAlias）が、いまアプリで買ったもの */
+  ownerTest?: boolean;
 };
 
 export function sandboxCompaniesFromEnv(env: NodeJS.ProcessEnv = process.env): Set<string> {
@@ -142,9 +145,12 @@ type SubRow = {
   store_ref: string; store: StoreName; cid: string; sub: string | null; owner: 'hp' | 'larubot'; product: string;
   store_product: string; source_id: string; state: StoreState; period_end: string | null; auto_renew: boolean;
   environment: 'production' | 'sandbox' | 'xcode'; event_at: string;
-  /** 控えから読んだときだけ：正本へ渡せなかった理由 */
+  /** 控えから読んだときだけ：正本へ渡せなかった理由・渡せた時刻 */
   send_error?: string | null;
+  sent_at?: string | null;
 };
+/** 試しの購入で、もう会社に写してあるもの（続きも写してよい） */
+const testApplied = (r: SubRow | null): boolean => !!r && r.environment === 'sandbox' && !!r.sent_at && !r.send_error;
 
 export type ApplyResult =
   | { ok: true; storeRef: string; cid: string; state: StoreState; periodEnd: string | null; stale: boolean; sent: boolean; error: string | null }
@@ -157,7 +163,7 @@ function sendError(e: unknown): string {
   return e instanceof Error ? e.message.slice(0, 120) : 'error';
 }
 
-async function forwardSubscription(deps: GatewayDeps, row: SubRow, item: CatalogItem): Promise<string | null> {
+async function forwardSubscription(deps: GatewayDeps, row: SubRow, item: CatalogItem, known = false): Promise<string | null> {
   try {
     if (row.owner === 'larubot') {
       if (!deps.larubot) return 'larubot_not_configured';
@@ -168,8 +174,8 @@ async function forwardSubscription(deps: GatewayDeps, row: SubRow, item: Catalog
       });
       return null;
     }
-    // LARU HP のプラン：試しの購入は、決めた会社（と手元の Xcode の試験）だけ
-    if (row.environment === 'sandbox' && !deps.sandboxCompanies.has(row.cid)) {
+    // LARU HP のプラン：試しの購入は、決めた会社・運営の試し用のアカウント・もう写してあるもの（と手元の Xcode の試験）だけ
+    if (row.environment === 'sandbox' && !deps.sandboxCompanies.has(row.cid) && !deps.ownerTest && !known) {
       // 審査の前に、持ち主が自分の会社で試すときのため：LARUHP_STORE_SANDBOX_CIDS に足す会社の番号を残す（人の名前・購入の中身は書かない）
       console.info('[store] 試しの購入を受け取りました（この会社には反映しません）', row.cid, item.plan, row.store);
       return 'sandbox_not_allowed';
@@ -266,7 +272,7 @@ export async function applySubscription(deps: GatewayDeps, input: {
         if (old.owner === 'larubot') await markSent(deps.db, 'laruhp_store_subscriptions', oldRef, await forwardSubscription(deps, ended, item));
       }
     }
-    const error = await forwardSubscription(deps, row, item);
+    const error = await forwardSubscription(deps, row, item, testApplied(existing));
     await markSent(deps.db, 'laruhp_store_subscriptions', storeRef, error);
     return { ok: true as const, storeRef, cid, state: row.state, periodEnd: row.period_end, stale: false, sent: !error, error };
   });
