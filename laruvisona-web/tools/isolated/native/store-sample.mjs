@@ -33,7 +33,9 @@ const up = await api('/api/images/upload', { method: 'POST', body: form });
 const url = up.url ?? up.publicUrl; if (!url) throw new Error(`写真を置けませんでした ${JSON.stringify(up).slice(0, 200)}`);
 // サイト（見本の人の持ち物。版を気にせず、DB で直に直す）
 const row = (await svc(`/sites?id=eq.${site.id}&select=blocks_json`))[0];
-const clean = (v) => (typeof v === 'string' ? v.replaceAll('【例】', '') : Array.isArray(v) ? v.map(clean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
+/** 例文の印を外す。「ここに書きます」のように、書き方を教える文は、書き終わった文に替える（残ると、編集の画面に「例文のままの所」と出る） */
+const DONE = { '工事内容によって異なります。目安を載せられる場合はここに書きます': '工事の内容によって変わります。見積もりのときに、目安をお伝えします。' };
+const clean = (v) => (typeof v === 'string' ? DONE[v.replaceAll('【例】', '')] ?? v.replaceAll('【例】', '') : Array.isArray(v) ? v.map(clean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
 const doc = clean(row.blocks_json); const blocks = Array.isArray(doc) ? doc : doc.pages[0].blocks;
 const hero = blocks.find((b) => b.type === 'hero');
 Object.assign(hero.data, { heading: '暮らしを聞く。\nそこから、つくる。', subheading: '暮らしの話からはじめる、住まいづくり。', ctaText: '相談する', bgImage: url, bgImageAlt: '庭と水面のある、平屋の住まい' });

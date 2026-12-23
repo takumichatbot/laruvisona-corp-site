@@ -58,10 +58,10 @@ html, body { margin: 0; background: var(--bg); color: var(--ink);
   overflow-wrap: break-word; }   /* 長い英数字（URL・ドメイン）で、画面が横に伸びないように */
 /* 文字の大きさは、iPhone の設定に合わせて src/text-size.ts が替える（--text-k）。ここに px で書いた文字の大きさには、組み立てのときに --text-k が掛かる（vite.config.ts） */
 html { -webkit-text-size-adjust: 100%; }
-/* 行の折り返し：最後の 1 字だけを次の行に落とさない・小さい「ょ」や「ー」で行を始めない。ボタンは、2 行になるなら長さをそろえる
-   （見出しや文まで長さをそろえると、日本語では言葉の途中で折れやすくなるので、しない）。
-   知らない端末は読み飛ばすだけ。1 行に収める所（white-space: nowrap）を変えないよう、text-wrap ではなく text-wrap-style で書く */
-body { line-break: strict; text-wrap-style: pretty; }
+/* 行の折り返し：小さい「ょ」や「ー」で行を始めない。ボタンの名前は、2 行になるなら長さをそろえる（最後の 1 字だけが次の行に落ちない）。
+   文には使わない：iOS の pretty・balance は行を早めに切るので、日本語では言葉の途中で折れやすくなる（シミュレーターで見比べた）。
+   1 行に収める所（white-space: nowrap）を変えないよう、text-wrap ではなく text-wrap-style で書く */
+body { line-break: strict; }
 button:is(.primary, .secondary) { text-wrap-style: balance; }
 #app { position: relative; min-height: 100vh; isolation: isolate; }
 /* 上から差す光（水に光が入る）。サービスの色を少し混ぜる */
