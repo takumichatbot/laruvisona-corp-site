@@ -139,6 +139,9 @@ await step('全部の画面からさがす', async () => {
   await input.fill('問い合わせ'); n = await names(); ok('「問い合わせ」で、HP の問い合わせとフォームの受付', n.includes('問い合わせ') && n.includes('フォームの受付'), JSON.stringify(n));
   await p.locator('[data-testid="find-row"]', { hasText: 'フォームの受付' }).first().click(); await settle(); ok('そのまま開ける', await title() === 'フォームの受付'); await back();
   ok('戻ると、さがした言葉と結果が残っている', await title() === 'さがす' && await input.inputValue() === '問い合わせ' && (await names()).length === n.length);
+  await input.fill('祝日'); n = await names(); ok('larubot が足した言葉（words）でも見つかる', n.includes('受付設定'), JSON.stringify(n));
+  await input.fill('ical'); n = await names(); ok('メニューに無い画面（search）も、さがすと出る', JSON.stringify(n) === JSON.stringify(['予定を足す']), JSON.stringify(n));
+  await p.locator('[data-testid="find-row"]').first().click(); await settle(); ok('押すと開ける', await title() !== 'さがす' && await has('nav-back'), await title()); await back();
   await input.fill('アカウントの削除'); await p.locator('[data-testid="find-row"]').first().click(); await settle(); const y = await p.evaluate(() => Array.from(document.querySelectorAll('main h2')).find((h) => h.textContent === 'アカウントの削除')?.getBoundingClientRect().top ?? -1);
   ok('アカウントの画面は、その所まで送られる', await title() === 'アカウントと契約' && y > 0 && y < 844, String(y)); await shot('17-account');
   await tab2home(); await p.getByTestId('find-open').click(); await settle(); await input.fill('ぬるぽ'); ok('見つからないときは、問い合わせへの入口', await has('find-none') && await has('find-support')); await back();

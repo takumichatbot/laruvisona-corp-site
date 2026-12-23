@@ -1014,7 +1014,8 @@ async function todoScreen(back: Back, o: { quiet?: boolean; changed?: boolean } 
   ・何も入れていないときは、サービスごとにたたんだ全部の一覧（どこに何があるかの目次）
   ・larubot のメニュー（app/menu）と、HP のサイトのホームのメニュー（hp.home）から作る。さがす言葉は、外へ送らない
 */
-type Place = Findable & { svc: TabId; group: string | null; locked?: boolean; open: () => void };
+/** only：さがしたときだけ出す（larubot のメニューに並べていない画面） */
+type Place = Findable & { svc: TabId; group: string | null; locked?: boolean; only?: boolean; open: () => void };
 const PLACE_NAMES: Record<TabId, string> = { call: '電話', chat: 'チャット', hp: 'HP', seo: 'SEO', home: '会社とアカウント' };
 /** アカウントの画面を開いて、その見出しの所まで送る */
 async function accountAt(heading: string) {
@@ -1038,7 +1039,7 @@ async function findScreen(q = ''): Promise<void> {
     const words = input.value.trim();
     if (!words) {
       return out.replaceChildren(...(['call', 'chat', 'hp', 'seo', 'home'] as TabId[]).flatMap((svc) => {
-        const list = places!.filter((x) => x.svc === svc);
+        const list = places!.filter((x) => x.svc === svc && !x.only);
         return list.length ? [h('details', { class: 'card fold find-shelf', 'data-testid': `find-${svc}` },
           h('summary', {}, h('span', { class: 'find-head' }, svc === 'home' ? h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('user', 20)) : serviceChip(svc), h('span', { text: PLACE_NAMES[svc] }), h('span', { class: 'section-sub', text: `${list.length}` }))),
           h('ul', { class: 'list flat' }, ...list.map((x) => row(x, false))))] : [];
@@ -1057,8 +1058,11 @@ async function findScreen(q = ''): Promise<void> {
   if (!live(t)) return;
   const into = (open: (back: Back) => unknown) => () => enter(t, open, again);
   const app = (svc: TabId, screen: string, title: string, sub: string, words: string | undefined, open: () => void): Place => ({ svc, screen, title, sub, words, group: null, open });
-  const laru = (['call', 'chat', 'seo', 'account'] as MenuSvc[]).flatMap((svc) => menuGroups(menu, svc).flatMap((g) => g.items.map((it): Place => ({
-    svc: svc === 'account' ? 'home' : svc, screen: it.screen, title: it.title, sub: it.sub, group: g.title, locked: !!it.locked, open: () => openMenuItem(t, svc, it, again) }))));
+  const placeOf = (svc: MenuSvc, it: MenuItem, group: string | null, only = false): Place => ({
+    svc: svc === 'account' ? 'home' : svc, screen: it.screen, title: it.title, sub: it.sub, words: it.words, group, locked: !!it.locked, only, open: () => openMenuItem(t, svc, it, again) });
+  const laru = (['call', 'chat', 'seo', 'account'] as MenuSvc[]).flatMap((svc) => [
+    ...menuGroups(menu, svc).flatMap((g) => g.items.map((it) => placeOf(svc, it, g.title))),
+    ...(menu?.search ?? []).filter((x) => x.service === MENU_SERVICE[svc]).map((x) => placeOf(svc, x.item, null, true))]);
   const home = hp?.ok ? hp.value : null;
   const hpId = home?.blocks.flatMap((b) => (isMenuList(b) ? b.items : [])).map((r) => (r.open?.kind === 'screen' ? r.open.params.site : undefined)).find(Boolean) ?? null;
   const hpRows = (home?.blocks ?? []).filter(isMenuList).flatMap((b) => b.items.map((r): Place => ({
@@ -1510,7 +1514,8 @@ async function menuScreen(svc: LaruSvc, o: { quiet?: boolean; force?: boolean } 
     return frame(note('いまは、メニューを表示できません。時間をおいて、もう一度開いてください。', 'info', 'menu-unavailable'),
       h('button', { type: 'button', class: 'primary', 'data-testid': 'menu-retry', onClick: () => void again() }, 'もう一度読み込む'));
   }
-  frame(...searchableMenu(groups, (item) => openMenuItem(t, svc, item, () => menuScreen(svc, { quiet: true }))));
+  const extra = (menu?.search ?? []).filter((x) => x.service === MENU_SERVICE[svc]).map((x) => x.item);   // メニューに無い画面（さがしたときだけ）
+  frame(...searchableMenu(groups, (item) => openMenuItem(t, svc, item, () => menuScreen(svc, { quiet: true })), extra));
 }
 function openMenuItem(t: Ticket, svc: ScreenSvc, item: MenuItem, reloadList: () => unknown) {
   if (item.locked) return lockedSheet(svc, item);

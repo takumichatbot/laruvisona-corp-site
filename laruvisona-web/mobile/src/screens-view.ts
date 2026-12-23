@@ -833,10 +833,10 @@ function searchField(example: string, find: (query: string) => boolean): { input
   return { input, none };
 }
 /** メニュー。項目が多いとき（12 より多い）は、上に「さがす」欄を出す（src/menu-search.ts） */
-export function searchableMenu(groups: Menu['services'][number]['groups'], open: (item: MenuItem) => void): Node[] {
-  if (groups.reduce((n, g) => n + g.items.length, 0) <= SEARCH_FROM) return renderMenu(groups, open);
+export function searchableMenu(groups: Menu['services'][number]['groups'], open: (item: MenuItem) => void, extra: MenuItem[] = []): Node[] {
+  if (groups.reduce((n, g) => n + g.items.length, 0) <= SEARCH_FROM && !extra.length) return renderMenu(groups, open);
   const box = h('div', { class: 'menu-found', 'data-testid': 'menu-list' }, ...renderMenu(groups, open));
-  const { input, none } = searchField('営業時間・LINE', (q) => { const found = findMenu(groups, q); box.replaceChildren(...renderMenu(found, open)); return found.length > 0; });
+  const { input, none } = searchField('営業時間・LINE', (q) => { const found = findMenu(groups, q, extra); box.replaceChildren(...renderMenu(found, open)); return found.length > 0; });
   return [input, box, none];
 }
 /**

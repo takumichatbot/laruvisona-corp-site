@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { createLaruData, parseFormReceipt } from '../mobile/src/laru-data.ts';
-import { createLaruScreens, hpScope, parseRef, parseScreen, type Screen } from '../mobile/src/laru-screens.ts';
+import { createLaruScreens, hpScope, parseMenu, parseRef, parseScreen, type Screen } from '../mobile/src/laru-screens.ts';
 import { bookScreen, freshKeys, readFormBook, readSeen, writeSeen, FORMS_MAX } from '../mobile/src/form-receipts.ts';
-import { findPlaces, findRows, isMenuList } from '../mobile/src/menu-search.ts';
+import { findMenu, findPlaces, findRows, isMenuList } from '../mobile/src/menu-search.ts';
 
 const CID = 'cmp_a';
 const HP = hpScope(false);
@@ -111,4 +111,20 @@ test('全部のサービスからさがす：題 → 説明 → 言いかえの�
   assert.deepEqual(findPlaces(all, '問い合わせ').map((x) => x.title), ['問い合わせ', 'サイトの設定', 'フォームの受付']);
   assert.deepEqual(findPlaces(all, 'プッシュ').map((x) => x.title), ['通知']);
   assert.deepEqual(findPlaces(all, ' '), []);
+});
+
+test('larubot の 41 回目：メニューの words と search も探す。search は、さがしたときだけ・メニューにある画面は二重に出さない', () => {
+  // 41 回目の 3 章の例（そのまま）と、変な形のもの
+  const m = parseMenu({ services: [{ service: 'call', groups: [{ title: '受付', items: [{ screen: 'call.settings', title: '受付設定', sub: '営業時間・お休み・挨拶・伺うこと', words: '営業時間 定休日 休み 祝日 挨拶' }] }] }],
+    search: [{ service: 'call', screen: 'call.block', title: '着信拒否', sub: '設定の一覧の中', words: '迷惑電話 ブロック 非通知 出ない番号' }, { service: 'call', screen: 'call.settings', title: '受付設定（二重）' },
+      { service: 'hp', screen: 'hp.x', title: '知らないサービス' }, { service: 'bot', screen: '../x', title: '変な名前' }, { service: 'bot', screen: 'bot.crm.contact.new', title: '顧客の登録' }, null] })!;
+  assert.deepEqual(m.search?.map((x) => [x.service, x.item.screen]), [['call', 'call.block'], ['bot', 'bot.crm.contact.new']]);
+  assert.equal(m.services[0].groups[0].items[0].words, '営業時間 定休日 休み 祝日 挨拶');
+  const call = m.services[0].groups; const extra = m.search!.filter((x) => x.service === 'call').map((x) => x.item);
+  const names = (q: string) => findMenu(call, q, extra).flatMap((g) => g.items.map((i) => `${g.title}:${i.title}`));
+  assert.deepEqual(names('祝日'), ['受付:受付設定'], 'words だけにある言葉でも見つかる');
+  assert.deepEqual(names('非通知'), ['ほかの画面:着信拒否']);
+  assert.deepEqual(names('ブロック　迷惑'), ['ほかの画面:着信拒否'], '全部の言葉が入っている行だけ');
+  assert.deepEqual(names(''), ['受付:受付設定'], '何も入れないときは、メニューに無い画面を出さない');
+  assert.equal(parseMenu({ services: [] })?.search, undefined);
 });

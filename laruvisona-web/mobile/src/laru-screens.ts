@@ -151,8 +151,10 @@ export type FieldOf<T extends Field['type']> = HasType<Field, T>;
 
 export type Screen = { screen: string; title: string; sub: string | null; sample: boolean; blocks: Block[]; actions: Action[] };
 export type MenuService = 'call' | 'bot' | 'seo' | 'account';
-export type MenuItem = { screen: string; title: string; sub: string | null; badge: number | null; locked: { reason: string } | null };
-export type Menu = { sampleCompany: boolean; services: Array<{ service: MenuService; groups: Array<{ title: string | null; items: MenuItem[] }> }> };
+/** words：さがすための言葉（画面には出さない。空白で区切った文字列。larubot の 41 回目の 3 章） */
+export type MenuItem = { screen: string; title: string; sub: string | null; badge: number | null; locked: { reason: string } | null; words?: string };
+/** search：メニューには並べていない画面（着信拒否・顧客の登録など）。さがしたときだけ出す（41 回目の 3 章） */
+export type Menu = { sampleCompany: boolean; services: Array<{ service: MenuService; groups: Array<{ title: string | null; items: MenuItem[] }> }>; search?: Array<{ service: MenuService; item: MenuItem }> };
 /** 保存・実行の答え */
 /** back：終わったら、前の画面へ戻る（送信・追加のあとに、一覧へ戻る） */
 export type Done = { message: string | null; screen: Screen | null; open: Ref | null; back: boolean };
@@ -851,6 +853,14 @@ export function parseScreen(cid: Scope, v: unknown): Screen | null {
 }
 
 const MENU_SERVICES: readonly MenuService[] = ['call', 'bot', 'seo', 'account'];
+function parseMenuItem(v: unknown): MenuItem | null {
+  const it = obj(v);
+  const title = it ? str(it.title, 60) : null;
+  if (!it || !title || typeof it.screen !== 'string' || !SCREEN.test(it.screen)) return null;
+  const locked = obj(it.locked);
+  const words = str(it.words, 600);
+  return { screen: it.screen, title, sub: str(it.sub, 120), badge: count(it.badge), locked: locked ? { reason: str(locked.reason, 200) ?? 'いまのプランでは使えません。' } : null, ...(words ? { words } : {}) };
+}
 export function parseMenu(v: unknown): Menu | null {
   const o = obj(v);
   if (!o || !Array.isArray(o.services)) return null;
@@ -863,18 +873,21 @@ export function parseMenu(v: unknown): Menu | null {
     const groups = arr(s.groups).flatMap((g) => {
       const gg = obj(g);
       if (!gg) return [];
-      const items = arr(gg.items).flatMap((i) => {
-        const it = obj(i);
-        const title = it ? str(it.title, 60) : null;
-        if (!it || !title || typeof it.screen !== 'string' || !SCREEN.test(it.screen)) return [];
-        const locked = obj(it.locked);
-        return [{ screen: it.screen, title, sub: str(it.sub, 120), badge: count(it.badge), locked: locked ? { reason: str(locked.reason, 200) ?? 'いまのプランでは使えません。' } : null }];
-      }).slice(0, 40);
+      const items = arr(gg.items).flatMap((i) => { const it = parseMenuItem(i); return it ? [it] : []; }).slice(0, 40);
       return items.length ? [{ title: str(gg.title, 40), items }] : [];
     }).slice(0, 12);
     return [{ service, groups }];
   });
-  return { sampleCompany: o.sample_company === true, services };
+  // メニューにもある画面は、二重に出さない
+  const listed = new Set(services.flatMap((s) => s.groups.flatMap((g) => g.items.map((i) => i.screen))));
+  const search = arr(o.search).flatMap((x) => {
+    const service = String(obj(x)?.service ?? '') as MenuService;
+    const item = MENU_SERVICES.includes(service) ? parseMenuItem(x) : null;
+    if (!item || listed.has(item.screen)) return [];
+    listed.add(item.screen);
+    return [{ service, item }];
+  }).slice(0, 100);
+  return { sampleCompany: o.sample_company === true, services, ...(search.length ? { search } : {}) };
 }
 
 /* ── 通信 ── */

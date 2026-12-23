@@ -3,7 +3,7 @@
   名前・説明・まとまりの名前に加えて、下の表の言葉でも当たる（「インスタ」→ 外部連携、「営業時間」→ 受付設定・予約の設定 など）。端末の中だけでさがす
   HP：サイトのホームの下のメニュー（一覧 menu-…）に付ける（オーナーの試用：サイトを消す所が見つからなかった。2026-12-23）
 */
-import type { Block, Menu } from './laru-screens';
+import type { Block, Menu, MenuItem } from './laru-screens';
 
 type Groups = Menu['services'][number]['groups'];
 /** これより多いメニューにだけ、「さがす」欄を出す */
@@ -37,10 +37,10 @@ const WORDS: Record<string, string> = {
 /** 全角・半角、大文字・小文字、カタカナ・ひらがなの違いを無くす */
 const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s・（）()「」]/g, '');
 
-/** words：この項目だけの、ほかの呼び名（アプリの中の画面。larubot・HP の画面は上の表） */
+/** words：この項目の、ほかの呼び名（アプリの中の画面・larubot のメニューの words）。上の表の言葉も、合わせて見る */
 export type Findable = { title: string; sub: string | null; screen: string; words?: string };
 /** さがす言葉に当たるか（入れた言葉の全部を含む項目） */
-const hit = (words: string[], it: Findable, group: string | null) => { const text = plain(`${it.title} ${it.sub ?? ''} ${group ?? ''} ${it.words ?? WORDS[it.screen] ?? ''}`); return words.every((w) => text.includes(w)); };
+const hit = (words: string[], it: Findable, group: string | null) => { const text = plain(`${it.title} ${it.sub ?? ''} ${group ?? ''} ${it.words ?? ''} ${WORDS[it.screen] ?? ''}`); return words.every((w) => text.includes(w)); };
 /** 全部のサービスから、まとめてさがす（ホームの虫めがね）。題に当たるもの → 説明に当たるもの → 言いかえの表だけで当たるもの、の順 */
 export function findPlaces<T extends Findable & { group: string | null }>(all: T[], query: string): T[] {
   const words = wordsOf(query);
@@ -50,13 +50,15 @@ export function findPlaces<T extends Findable & { group: string | null }>(all: T
   return all.filter((x) => hit(words, x, x.group)).map((x) => ({ x, r: rank(x) })).sort((p, q) => p.r - q.r).map(({ x }) => x);
 }
 const wordsOf = (query: string) => query.split(/[\s\u3000]+/).map(plain).filter(Boolean);
-export function findMenu(groups: Groups, query: string): Groups {
+/** extra：メニューには並べていない画面（さがしたときだけ、いちばん下のまとまりに出す） */
+export function findMenu(groups: Groups, query: string, extra: MenuItem[] = []): Groups {
   const words = wordsOf(query);
   if (!words.length) return groups;
-  return groups.flatMap((g) => {
+  const more = extra.filter((it) => hit(words, it, null));
+  return [...groups.flatMap((g) => {
     const items = g.items.filter((it) => hit(words, it, g.title));
     return items.length ? [{ ...g, items }] : [];
-  });
+  }), ...(more.length ? [{ title: 'ほかの画面', items: more }] : [])];
 }
 
 /** HP のサイトのホームの下のメニュー（画面の記述の一覧 menu-…）か */
