@@ -6,7 +6,7 @@
 //   node tools/isolated/v2/blog-article-check.mjs --api http://127.0.0.1:3330
 //
 // 見るもの：札が文字で出ていない・記事の部品の class が残っている・よくある質問と目次・上の絵（縮小版）を 2 回並べない・
-// 部品の見た目（larubot の laru-article.css の写しと、HP 側の直し）が、ページの CSS に入っている。本番には一切つながない。
+// 部品の見た目（larubot の laru-article.css の写し。開け閉めの箱の答えの地・箇条書きの余白の直しも入っている）が、ページの CSS に入っている。本番には一切つながない。
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
 const API = opt('api', 'http://127.0.0.1:3330');
@@ -72,15 +72,17 @@ await check('直す前の本文の形（題の h1・入れ物の div）が届い
   assert(all.length === 1 && all[0].src === `${IMG}/old.webp`, `記事の絵 ${JSON.stringify(all.map((i) => i.src))}`);
 });
 
-await check('部品の見た目：larubot の写しと HP 側の直しが、ページの CSS に入っている。色は、このページの暗い地の色', async () => {
+await check('部品の見た目：larubot の写し（答えの地・箇条書きの余白の直しも）が、ページの CSS に入っている。色は、このページの暗い地の色', async () => {
   const links = [...first.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
   assert(links.length > 0, 'CSS の読み込みが無い');
   let css = '';
   for (const href of links) css += await fetch(new URL(href, API)).then((r) => r.text()).catch(() => '');
   const flat = css.replace(/\s+/g, '');
-  for (const sel of ['ul.laru-cards[class]', 'ol.laru-steps[class]', 'table.laru-table[class]', 'details.laru-faq[class]', 'nav.laru-toc[class]', 'details.laru-faq[class][class]>.laru-a[class]']) assert(flat.includes(sel.replace(/\s+/g, '')), `CSS に ${sel} が無い`);
+  for (const sel of ['ul.laru-cards[class]', 'ol.laru-steps[class]', 'table.laru-table[class]', 'details.laru-faq[class]', 'nav.laru-toc[class]', 'ul.laru-a[class]:not(.laru-cards),ol.laru-a[class]:not(.laru-steps){padding-left:2.5rem']) assert(flat.includes(sel.replace(/\s+/g, '')), `CSS に ${sel} が無い`);
   assert(/--laru-accent:\s*#38bdf8/.test(css) && /--laru-surface:\s*#0f172a/.test(css), '記事の入れ物で、色の変数を上書きしていない');
-  assert(css.indexOf('details.laru-faq[class][class]') > css.indexOf('ul.laru-cards[class]'), 'HP 側の直しが、写しより前に読み込まれている');
+  // 組み立ての道具が、transparent を none や #0000 に書き直すことがある（同じ意味）
+  assert(/details\.laru-faq\[class\]>\.laru-a\[class\]\{[^}]*background:(?:transparent|none|#0000)/.test(flat), '開け閉めの箱の答えの地が、透けていない');
+  assert(!flat.includes('[class][class]'), 'HP 側の上書き（写しより強い指定）が残っている');
 });
 
 console.log(`\n${okCount} OK / ${failures.length} NG`);

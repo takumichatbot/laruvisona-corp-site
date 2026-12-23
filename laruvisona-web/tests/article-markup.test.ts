@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ARTICLE_TAGS, sanitizeArticleHtml, sanitizeRichText } from '../lib/safe-markup';
 import { dropTitleHeading, enhanceArticleHtml, leadImage } from '../lib/article-parts';
-import { LARU_ARTICLE_CSS, LARU_ARTICLE_CSS_MIN, LARU_ARTICLE_HP_CSS } from '../lib/laru-article-css';
+import { LARU_ARTICLE_CSS, LARU_ARTICLE_CSS_MIN } from '../lib/laru-article-css';
 import { parseArticle } from '../lib/hp-seo-content';
 import { articlePageHtml } from '../lib/hp-article-html';
 
@@ -125,10 +125,14 @@ test('見た目：larubot の laru-article.css の写しは 1 つの中身（会
     assert.ok(LARU_ARTICLE_CSS.includes(sel), sel);
   }
   assert.ok(LARU_ARTICLE_CSS_MIN.length < LARU_ARTICLE_CSS.length * 0.85 && !LARU_ARTICLE_CSS_MIN.includes('/*'));
-  // HP 側で足す直し（写しには手を入れない）：写しのあとに読み込む。写しの指定より強い
-  assert.equal(read('app/blog/laru-article-hp.css'), LARU_ARTICLE_HP_CSS, 'app/blog/laru-article-hp.css と lib/laru-article-css.ts の中身が違う');
-  assert.ok(LARU_ARTICLE_CSS_MIN.endsWith('details.laru-faq[class][class]>.laru-a[class]{background: transparent;}ul.laru-a[class][class],ol.laru-a[class][class],details.laru-faq[class][class]>ul.laru-a[class],details.laru-faq[class][class]>ol.laru-a[class]{padding-left: 2.5rem;}'));
-  assert.match(read('app/blog/[slug]/page.tsx'), /import '\.\.\/laru-article\.css';\nimport '\.\.\/laru-article-hp\.css';/);
+  // HP 側で足していた 2 つの直し（開け閉めの箱の答えの地・箇条書きの左の余白）は、larubot 側の写しに入った（出荷 387・12/23 写し直し）。
+  // HP 側の上書きは外した：答えがカード・手順のときの余白（:not(.laru-cards)）を、強い指定で潰さないため
+  assert.ok(LARU_ARTICLE_CSS.includes('details.laru-faq[class] > .laru-a[class] { border: 0; border-radius: 0; padding: .875rem 1rem 0; background: transparent; }'));
+  assert.ok(LARU_ARTICLE_CSS.includes('ul.laru-a[class]:not(.laru-cards), ol.laru-a[class]:not(.laru-steps) { padding-left: 2.5rem; }'));
+  assert.ok(LARU_ARTICLE_CSS.includes('details.laru-faq[class] > ul.laru-a[class]:not(.laru-cards), details.laru-faq[class] > ol.laru-a[class]:not(.laru-steps) { padding-left: 2.5rem; }'));
+  assert.equal(fs.existsSync(new URL('../app/blog/laru-article-hp.css', import.meta.url)), false, 'HP 側の上書きのファイルは、もう無い');
+  assert.doesNotMatch(read('app/blog/[slug]/page.tsx'), /laru-article-hp/);
+  assert.doesNotMatch(LARU_ARTICLE_CSS_MIN, /\[class\]\[class\]/, '写しより強い指定を、HP 側で足していない');
   assert.ok(LARU_ARTICLE_CSS_MIN.includes('ul.laru-cards[class]>li{') && LARU_ARTICLE_CSS_MIN.includes('calc(1rem - 1px)'), '詰めても、計算の式は壊さない');
   assert.ok(!/<\/style/i.test(LARU_ARTICLE_CSS), '<style> の外へ出る文字が無い');
   // 会社のブログ：読み込んで、暗い地の色に合わせる
