@@ -39,7 +39,8 @@ await step('受付が届いた：チャットの画面・ホーム', async () =>
   await cmd('click', { sel: 'main [data-testid="screen-row"]', n: 0 }); await settle(); await shot('receipt'); return true;
 });
 await step('HP のメニューの「さがす」', async () => {
-  await tab('hp'); await shot('hp'); await click('[data-testid="hp-menu-top"]'); await sleep(1200); await shot('hp-menu');
+  await tab('hp'); await shot('hp'); await click('[data-testid="title-pick"]'); await sleep(900); await shot('hp-sites'); await click('[data-testid="site-sheet"] [aria-current="true"]'); await sleep(500);
+  await click('[data-testid="hp-menu-top"]'); await sleep(1200); await shot('hp-menu');
   await fill('[data-testid="menu-search"]', '消したい'); await sleep(900); await shot('hp-search'); await cmd('blur'); await sleep(500); await row('サイトの複製・削除'); await must('サイトの複製・削除'); await shot('hp-manage'); return true;
 });
 await step('対応が必要なものを全部見る', async () => { for (const title of ['雨どいの修理の相談', '見積書の再送のお願い']) await larubot('/__test/app-data/reception', { cid: 'cmp_test', title }); await tab('home'); await click('[data-testid="home-todo-rest"]'); await settle(); await must('対応が必要'); await shot('todo'); return true; });
