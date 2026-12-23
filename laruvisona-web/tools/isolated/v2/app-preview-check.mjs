@@ -89,10 +89,12 @@ await check('ページがいくつもあるサイト：見るページを上の�
   is((await p.getByTestId('preview-pages').innerText()).replace(/\s+/g, '|') === 'トップページ|会社案内', 'ページのボタンが並ぶ');
   is(!(await f().locator('text=会社のこと').isVisible()), '最初は、トップだけ');
   await f().locator('a.lhp-btn-primary').click({ force: true, timeout: 3000 }).catch(() => {});
-  is(await f().locator('h1').isVisible(), '電話のボタンを押しても、プレビューは残る');
+  is(await f().locator('.lhp-hero h1').isVisible(), '電話のボタンを押しても、プレビューは残る');
   await p.getByTestId('preview-page-1').click();
   await f().locator('text=会社のこと').waitFor();
-  is(!(await f().locator('h1').isVisible()), '選んだページだけ');
+  is(!(await f().locator('.lhp-hero h1').isVisible()), '選んだページだけ');
+  // 「最初の画面」の無いページは、最初の節の見出しがページの題（h1）になる（見た目は変わらない）
+  is((await f().locator('h1:visible').allInnerTexts()).join('|') === '会社のこと', `ページの題：${(await f().locator('h1:visible').allInnerTexts()).join('|')}`);
   is((await p.getByTestId('preview-page-1').getAttribute('aria-pressed')) === 'true', '選んだボタンに印');
   await p.waitForTimeout(400); await p.screenshot({ path: `${OUT}/2-pages.png` });
   await p.getByTestId('preview-close').click();
