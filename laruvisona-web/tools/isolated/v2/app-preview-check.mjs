@@ -49,7 +49,7 @@ is(siteId, `サイトを作れない：${JSON.stringify(made).slice(0, 300)}`);
 
 await p.click('nav.tabbar button[data-tab="home"]'); await settle(); await p.click('nav.tabbar button[data-tab="hp"]'); await settle();
 await check('保存してある内容のプレビュー：新しい節・地図・動画に、何が出る所かが書いてある', async () => {
-  if (!(await p.locator('main').innerText()).includes(NAME)) { await p.locator('main button', { hasText: NAME }).first().click(); await settle(); }
+  if (!(await p.locator('h1').innerText()).includes(NAME)) { await p.locator('main button', { hasText: NAME }).first().click(); await settle(); }
   await p.locator('main button', { hasText: 'プレビュー' }).first().click();
   await p.getByTestId('preview-overlay').waitFor();
   const f = p.frameLocator('[data-testid="preview-frame"]');

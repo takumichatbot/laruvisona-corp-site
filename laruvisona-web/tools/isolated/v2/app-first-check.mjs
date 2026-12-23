@@ -18,6 +18,7 @@ const check = async (name, fn) => { try { await fn(); good++; console.log(`OK｜
 const is = (c, m) => { if (!c) throw new Error(m); };
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`); };
 await post(`${L}/__test/reset`, {}); await post(`${L}/__test/app-data`, { sampleCompany: false }); await post(`${L}/__test/app-screens`, { enabled: true, examples: 'reply30' });
+await fetch('http://127.0.0.1:9840/__test', { method: 'POST', body: '{}' });   // 偽物の AI：前の確かめの「断る」などを戻す
 const b = await chromium.launch({ args: ['--disable-web-security'] });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ja-JP', isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
 const p = await ctx.newPage(); p.setDefaultTimeout(15000);

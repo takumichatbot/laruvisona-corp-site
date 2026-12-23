@@ -52,7 +52,7 @@ test('プレビュー：地図と動画は、空の箱でなく、何が出る�
 test('「AI で書き直す」は、見本の記事にも出す（larubot の出荷 381 から開ける）・無料プランの公開は、プランの画面へ進める', () => {
   const src = fs.readFileSync(new URL('../mobile/src/main.ts', import.meta.url), 'utf8');
   assert.match(src, /const rewriteButton = d\.canEdit && canRewrite \? h\(/);
-  assert.match(src, /subscription_required'\) \{[\s\S]{0,700}plansScreen\('hp', null, '', \(\) => void openSite\(s\.id\)\)/);
+  assert.match(src, /subscription_required'\) \{[\s\S]{0,700}plansScreen\('hp', null, '', \(\) => void openSite\(s\.id, \{ back: s\.back \}\)\)/);
 });
 
 test('「くわしい設定」にたたむ印（fine）：いちばん外の項目だけ・書いていない項目には付けない', () => {
