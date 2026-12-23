@@ -9,7 +9,7 @@
 import { h } from './ui';
 import { renderArticleBody, safeHref } from './article-view';
 import { aiSheet } from './ai-sheet';
-import { growing } from './grow';
+import { growing, oneLine } from './grow';
 import { openSheet } from './sheet';
 import { photoSourceSheet, type PhotoTools } from './photo-source';
 import { blankItem, isShown, lineCount, longLine, pickTypes, rowHead, withScheme, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
@@ -189,10 +189,11 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
     switch (f.type) {
       case 'text': {
         const c = counter(f.max, null, () => String(values[f.key] ?? ''), false, true);
-        const input = h('input', { id, type: f.input === 'text' ? 'text' : f.input, value: String(values[f.key] ?? ''), placeholder: f.placeholder ?? undefined,
-          inputmode: f.input === 'tel' ? 'tel' : f.input === 'email' ? 'email' : f.input === 'url' ? 'url' : undefined,
-          autocomplete: 'off', autocapitalize: f.input === 'text' ? undefined : 'off', spellcheck: f.input === 'text' ? undefined : 'false',
-          readonly: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined });
+        const both = { id, placeholder: f.placeholder ?? undefined, autocomplete: 'off', readonly: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined };
+        // ふつうの文字の欄：長いときは下へ伸びる（住所・検索に出す題名など、右に隠れる分を無くす）。電話・メール・URL は、専用のキーボードの 1 行の欄
+        const input = f.input === 'text' ? oneLine(h('textarea', both) as HTMLTextAreaElement)
+          : h('input', { ...both, type: f.input, inputmode: f.input === 'tel' ? 'tel' : f.input === 'email' ? 'email' : f.input === 'url' ? 'url' : undefined, autocapitalize: 'off', spellcheck: 'false' }) as HTMLInputElement;
+        input.value = String(values[f.key] ?? '');
         input.addEventListener('input', () => { values[f.key] = input.value; c.update(); syncAll(); ui.changed(path); });
         // URL の欄：「example.com」だけを入れたら、欄を離れるときに https:// を付ける
         if (f.input === 'url') input.addEventListener('change', () => { const v = withScheme(input.value); if (v !== input.value) { input.value = v; input.dispatchEvent(new Event('input')); } });

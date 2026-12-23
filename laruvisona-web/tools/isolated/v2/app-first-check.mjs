@@ -79,7 +79,7 @@ await check('AI でまとめて作る：書いたことだけで文章ができ�
   await p.locator('[data-form="answers"] [data-testid="form-submit"]').click(); await p.waitForSelector('[data-form="fill"]', { timeout: 60000 }); await p.waitForTimeout(700);
   eq(await p.locator('h1').innerText(), 'できた文章', '題'); is(await p.evaluate(() => scrollY) < 5, '頭から見せる'); await p.screenshot({ path: `${OUT}/6-result.png` });
   is((await p.locator('main').innerText()).includes('ご相談からの流れ'), '書けなかった所を知らせる');
-  await p.locator('[data-form="fill"] input[type="text"]').first().fill('肩と首の重さに');
+  await p.locator('[data-form="fill"] textarea.one-line').first().fill('肩と首の重さに');
   await p.locator('[data-form="fill"] [data-testid="form-submit"]').click(); await id('save-status').waitFor({ timeout: 30000 }); await settle();
   is(/あと 1 つ/.test(await id('examples').innerText()), await id('examples').innerText());
   is(/肩・首の施術・腰の施術/.test((await p.locator('[data-testid="part-row"]').allInnerTexts()).join('\n')), 'サービスが入れ替わった'); await p.screenshot({ path: `${OUT}/7-after.png` });

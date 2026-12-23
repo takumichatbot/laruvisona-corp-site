@@ -55,11 +55,12 @@ import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } fr
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
 import { followTextSize } from './text-size';
-import { growing, refitAreas } from './grow';
+import { enterKeys } from './enter-key';
+import { growing, oneLine, refitAreas } from './grow';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
 import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, runningOnDevice, storeProducts } from './billing';
-import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
+import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
 import { isAppleTx, storeKind, type StoreTx } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
@@ -285,7 +286,7 @@ function loginScreen(message = '', prefill = '') {
   const submit = h('button', { type: 'submit', class: 'primary brand' }, 'ログイン');
   const keepSlot = h('div', { class: 'keep-slot' });
   let keep: ReturnType<typeof keepSwitch> = null;
-  const form = h('form', { class: 'login-form',
+  const form = enterKeys(h('form', { class: 'login-form',
     onSubmit: async (e: Event) => {
       e.preventDefault();
       submit.setAttribute('disabled', ''); error.hidden = true;
@@ -306,7 +307,7 @@ function loginScreen(message = '', prefill = '') {
   },
   h('label', { for: 'email', text: 'メールアドレス' }), email,
   h('label', { for: 'password', text: 'パスワード' }), pw.el,
-  keepSlot, error, submit);
+  keepSlot, error, submit), 'submit');
   // 保存しているとき：いちばん上に「Face ID でログイン」。メールアドレスとパスワードの欄は、選んだときだけ出す
   const saved = h('section', { class: 'saved-login', 'aria-label': '保存したログイン', 'data-testid': 'saved-login', hidden: true });
   const showForm = () => { saved.hidden = true; form.hidden = false; };
@@ -473,7 +474,7 @@ function signupScreen() {
   const agree = h('input', { id: 'su-agree', type: 'checkbox', required: true }) as HTMLInputElement;
   const error = h('p', { class: 'note error', role: 'alert', 'data-testid': 'signup-error', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary brand' }, '確認コードを送る');
-  const form = h('form', { class: 'login-form',
+  const form = enterKeys(h('form', { class: 'login-form',
     onSubmit: async (e: Event) => {
       e.preventDefault();
       if (!agree.checked) { error.textContent = '利用規約とプライバシーポリシーへの同意が必要です'; error.hidden = false; return; }
@@ -498,7 +499,7 @@ function signupScreen() {
     h('button', { type: 'button', class: 'link', 'data-testid': 'signup-privacy', onClick: () => void openPage(`${CONFIG.larubotBase}/privacy`) }, 'LARU アカウントのプライバシーポリシー'),
     h('button', { type: 'button', class: 'link', 'data-testid': 'signup-app-privacy', onClick: () => void openPage(appPolicy()) }, 'LARU アプリのプライバシーポリシー')),
   h('label', { class: 'check', for: 'su-agree' }, agree, ' 利用規約とプライバシーポリシーに同意します'),
-  error, submit);
+  error, submit), 'submit');
   screen({ title: '新規登録', back: () => loginScreen() },
     h('p', { class: 'lead', text: 'LARU アカウントを作ります。メールに届く確認コードで、メールアドレスを確かめます。' }),
     form,
@@ -539,7 +540,7 @@ function laruResetCodeScreen(email: string) {
   const pw = passwordField({ id: 'reset-password', autocomplete: 'new-password', minlength: '8', required: true });
   const error = h('p', { class: 'note error', role: 'alert', 'data-testid': 'reset-error', hidden: true });
   const submit = h('button', { type: 'submit', class: 'primary' }, 'パスワードを変える');
-  const form = h('form', { class: 'login-form',
+  const form = enterKeys(h('form', { class: 'login-form',
     onSubmit: async (ev: Event) => {
       ev.preventDefault();
       submit.setAttribute('disabled', ''); error.hidden = true; mix.hidden = true;
@@ -555,7 +556,7 @@ function laruResetCodeScreen(email: string) {
     } },
   h('label', { for: 'reset-code', text: '1. 確認コード（メールに届いた 6 桁の数字）' }), code, mix,
   h('label', { for: 'reset-password', text: '2. 新しいパスワード（8 文字以上）' }), pw.el,
-  error, submit);
+  error, submit), 'submit');
   screen({ title: 'パスワードの再設定', back: () => laruResetScreen(email) },
     h('p', { class: 'lead', text: `${email} に確認コードを送りました（登録のあるメールアドレスのときだけ届きます）。届かないときは、迷惑メールのフォルダも見てください。` }),
     form,
@@ -2477,7 +2478,7 @@ function createSiteScreen() {
   // 店の名前：会社の名前を入れておく（ちがう名前の店なら、そのまま打ち替えられる）
   const name = field('cs-name', '120', { autocomplete: 'organization', value: companyName() || undefined });
   if (!companyName()) void readCompanyName().then((n) => { if (n && live(t) && !name.value) { name.value = n; paint(); } });
-  name.addEventListener('focus', () => { if (name.value && name.value === companyName()) window.setTimeout(() => name.select(), 0); });
+  name.addEventListener('focus', () => { if (name.value && name.value === companyName()) selectSoon(name); });
   const area = field('cs-area', '80');
   const description = growing(h('textarea', { id: 'cs-description', rows: 2, maxlength: '110' }) as HTMLTextAreaElement);
   const from = field('cs-from', '2000', { inputmode: 'url', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'https://example.com', 'aria-describedby': 'cs-from-note' });
@@ -2514,7 +2515,7 @@ function createSiteScreen() {
   const error = h('p', { class: 'note error', role: 'alert', 'data-testid': 'cs-error', hidden: true });
   const fail = (text: string, at?: HTMLElement) => { error.textContent = text; error.hidden = false; at?.scrollIntoView({ block: 'center' }); };
   const submit = h('button', { type: 'submit', class: 'primary brand', 'data-testid': 'cs-submit' }, '下書きを作る');
-  const form = h('form', {
+  const form = enterKeys(h('form', {
     class: 'start-form', novalidate: true,
     onSubmit: async (e: Event) => {
       e.preventDefault();
@@ -2559,7 +2560,7 @@ function createSiteScreen() {
   h('p', { class: 'pick-label', text: '見せ方' }), look.el, looks, sampleBox,
   h('label', { for: 'cs-from', text: 'いまのホームページの URL（あれば）' }), from,
   h('p', { class: 'hint', id: 'cs-from-note', text: '入れると、このあと、店の紹介・電話番号・住所・営業時間・サービスを読み取って、下書きに入れられます。' }),
-  error, submit);
+  error, submit));
   page({ title: '新しいサイト', eyebrow: 'HP', tab: 'hp', back: () => void sitesScreen() },
     h('p', { class: 'lead', text: '質問に答えると、業種に合う構成でサイトの下書きを作ります。写真や文章は、あとから自由に直せます。' }),
     form,
@@ -2644,6 +2645,9 @@ function statusText(s: SiteState) {
   return '保存済み';
 }
 
+/** 欄に入ったすぐあとに、全部を選ぶ（そのまま打ち替えられる）。もう次の欄へ移っていたら、何もしない（選ぶと、欄が戻ってしまう） */
+const selectSoon = (el: HTMLInputElement | HTMLTextAreaElement) => { window.setTimeout(() => { if (document.activeElement === el) el.select(); }, 0); };
+
 /** 編集の画面で「くわしい設定」にたたむ項目（ボタンの行き先・動く背景の動画・地図の埋め込みの URL）。開いたままにした所は覚えておく */
 const FINE_FIELD = /(Link|Url|Video|Webm)$/;
 const openFine = new Set<string>();
@@ -2661,7 +2665,7 @@ function renderSite() {
     if (!editable.length && !parts.length) continue;
     // 節の名前：その節の見出し（「対応内容」など）。種類の名前（「商品・サービス」）は、小さく添える
     const named = sectionTitle(page.blocks as unknown as Block[], page.blocks.indexOf(block), blockLabel(block));
-    const box = h('section', { class: 'block', 'data-block': block.id }, h('h2', {}, named.name, named.kind ? h('span', { class: 'block-kind', text: named.kind }) : null));
+    const box = enterKeys(h('section', { class: 'block', 'data-block': block.id }, h('h2', {}, named.name, named.kind ? h('span', { class: 'block-kind', text: named.kind }) : null)));
     const fine: Node[] = [];              // ふだんは触らない項目（行き先・動く背景・埋め込みの URL）。「くわしい設定」にたたむ
     const fineLabels: string[] = [];
     for (const f of editable) {
@@ -2681,13 +2685,15 @@ function renderSite() {
       } else {
         const input = f.type === 'multiline'
           ? growing(h('textarea', { rows: 2, 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label }) as HTMLTextAreaElement)
-          : h('input', { type: 'text', 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label });
+          // 1 行の欄も、長いときは下へ伸ばす（ひとこと・補足が右に隠れて、最後まで読めなかった）。URL は 1 行のまま
+          : FINE_FIELD.test(f.key) ? h('input', { type: 'text', 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label })
+          : oneLine(h('textarea', { 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label }) as HTMLTextAreaElement);
         (input as HTMLInputElement).value = value;
         // 例文のままの欄：印を付ける。欄に入ると全部が選ばれて、そのまま打ち替えられる。直すと印が消える
         const tagEl = h('span', { class: 'tag example', 'data-testid': 'example-tag', hidden: !isExampleField(f.key, value) || undefined, text: '例文' });
         const mark = () => { const on = isExampleField(f.key, (input as HTMLInputElement).value); tagEl.hidden = !on; input.classList.toggle('is-example', on); };
         mark();
-        input.addEventListener('focus', () => { if (isExampleField(f.key, (input as HTMLInputElement).value)) window.setTimeout(() => (input as HTMLInputElement).select(), 0); });
+        input.addEventListener('focus', () => { if (isExampleField(f.key, (input as HTMLInputElement).value)) selectSoon(input as HTMLInputElement); });
         input.addEventListener('input', () => {
           const i = page.blocks.findIndex((b) => b.id === block.id);
           page.blocks[i] = editStudioBlock(page.blocks[i], f.key, (input as HTMLInputElement).value);
@@ -3356,7 +3362,7 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
   const status = (st?.subscription_status as string | null | undefined) ?? null;
   const cancelableFrom = st ? ymd(st.cancelable_from as string | null) : '';
   const unpaid = status === 'past_due' || status === 'unpaid'
-    ? note('LARU HP のお支払いが確認できていないため、公開できないことがあります。お支払い方法は、ご契約の窓口（App Store・Google Play・Web）で確かめてください。', 'warn', 'why-unavailable')
+    ? note(`LARU HP のお支払いが確認できていないため、公開できないことがあります。${payWhere(st?.billing_source)}`, 'warn', 'why-unavailable')
     : null;
   const pushSection = pushSectionOf(t, push, prefs);
   const current = companies.find((c) => c.current);
@@ -3700,7 +3706,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     current = paid
       ? note(`この会社の LARU HP：${text}${source === 'stripe' || source === 'manual' ? '。このプランはアプリからは変更できません。' : ''}`, 'info', 'plans-current')
       : late
-        ? note(`この会社の LARU HP：${text}。いまは無料プランの範囲で使えます。お支払い方法は、ご契約の窓口（App Store・Google Play・Web）で確かめてください。`, 'warn', 'plans-current')
+        ? note(`この会社の LARU HP：${text}。いまは無料プランの範囲で使えます。${payWhere(source)}`, 'warn', 'plans-current')
         : note('この会社の LARU HP：無料プラン（サイト 1 つ・AI で作る・直す・プレビューまで。公開・独自ドメインは有料プランから）', 'info', 'plans-current');
   } else if (svcPlan && (svcPlan.plan || svcPlan.source)) {
     current = laruServiceNote(service, info.product, svcPlan);

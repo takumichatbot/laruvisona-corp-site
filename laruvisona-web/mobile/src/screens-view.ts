@@ -6,6 +6,7 @@
   ・グラフ：棒は細く（24px まで）・上の角だけ丸く・となりとの間は 2px。線は 2px。色は決めた順に 4 つまで（色覚の違いでも見分けられる並び。
     明るい・暗い、それぞれの面で確かめた値）。文字は文字の色。2 本以上のときは凡例を出し、どのグラフにも「表で見る」を付ける
 */
+import { enterKeys } from './enter-key';
 import { h, icon } from './ui';
 import { renderArticleBody } from './article-view';
 import { closeAllSheets, confirmSheet, openSheet } from './sheet';
@@ -140,8 +141,8 @@ function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>)
   const built = buildFields(a.input, values, '', ui);
   const status = h('p', { class: 'note warn', role: 'alert', hidden: true, 'data-testid': 'sheet-status' });
   const ok = h('button', { type: 'submit', class: `primary${a.style === 'danger' ? ' danger' : ''}`, 'data-testid': 'sheet-submit' }, a.label);
-  const form = h('form', { class: 'sheet-form', novalidate: 'true' }, built.el, status,
-    h('div', { class: 'sheet-actions' }, ok, h('button', { type: 'button', class: 'secondary', 'data-testid': 'sheet-cancel', onClick: () => s.close() }, 'やめる')));
+  const form = enterKeys(h('form', { class: 'sheet-form', novalidate: 'true' }, built.el, status,
+    h('div', { class: 'sheet-actions' }, ok, h('button', { type: 'button', class: 'secondary', 'data-testid': 'sheet-cancel', onClick: () => s.close() }, 'やめる'))));
   const s = openSheet({ title: a.label, testid: 'input-sheet' }, form);
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -229,10 +230,10 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
   const built = buildFields(b.fields, values, '', ui);
   const submit = b.submit;
   const save = submit ? h('button', { type: 'submit', class: 'primary', 'data-testid': 'form-submit' }, submit.label) : null;
-  const form = h('form', { class: 'screen-form card', novalidate: 'true', 'data-form': b.id, 'data-testid': 'screen-form' },
+  const form = enterKeys(h('form', { class: 'screen-form card', novalidate: 'true', 'data-form': b.id, 'data-testid': 'screen-form' },
     b.title ? h('h2', { class: 'card-title', text: b.title }) : null,
     b.help ? h('p', { class: 'hint', text: b.help }) : null,
-    built.el, status, unsaved, save);
+    built.el, status, unsaved, save));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!submit || !save) return;

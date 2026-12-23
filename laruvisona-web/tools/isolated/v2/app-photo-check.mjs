@@ -66,7 +66,7 @@ await check('読み取る：AI へ送る前に聞く → 古い文字（Shift_JI
   const said = (await fake()).reads[0];
   is(said.includes('TEL 03-1234-5678') && said.includes('屋根と外壁'), `古い文字のページと、下の部分が読めている：${said.slice(0, 300)}`);
   await shot('3-import-facts', { fullPage: true });
-  await p.locator('[data-form="facts"] textarea').first().fill('足立区の、まちの工務店。');
+  await p.locator('[data-form="facts"] textarea:not(.one-line)').first().fill('足立区の、まちの工務店。');
   await p.locator('[data-form="facts"] [data-testid="form-submit"]').click();
   await p.getByTestId('confirm-ok').click();
   is(/サイトに入れました/.test(await toast()), '入れた知らせ');
@@ -149,7 +149,7 @@ await check('地図の節：住所を入れるだけで作れる', async () => {
   await p.locator('.sheet').getByTestId('pick').click(); await p.locator('[data-testid="pick-option"][data-value="map"]').click();
   await p.getByTestId('sheet-submit').click(); await settle();
   await p.locator('main button', { hasText: '住所から地図を作る' }).first().click(); await p.waitForTimeout(300);
-  eq(await p.locator('.sheet input').first().inputValue(), '東京都足立区千住1-2-3', '取り込んだ住所が、初めから入っている');
+  eq(await p.locator('.sheet :is(input, textarea)').first().inputValue(), '東京都足立区千住1-2-3', '取り込んだ住所が、初めから入っている');
   await shot('12-map');
   await p.getByTestId('sheet-submit').click(); await settle();
   const map = (await api(`/api/sites/${siteId}`)).site.blocks_json.pages[0].blocks.find((x) => x.type === 'map').data;

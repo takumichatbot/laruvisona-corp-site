@@ -50,6 +50,26 @@ export function growing(area: HTMLTextAreaElement, maxRows = MAX_ROWS): HTMLText
   return area;
 }
 
+/**
+ * 1 行の欄（見出し・ひとこと・住所など）。長いときだけ、下へ伸びる。改行は入らない
+ * （ふつうの 1 行の欄だと、幅を超えた分が右に隠れて、最後まで読めない）。return を押したときの動きは enter-key.ts
+ */
+export function oneLine(area: HTMLTextAreaElement): HTMLTextAreaElement {
+  area.rows = 1;
+  area.classList.add('one-line');
+  area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) e.preventDefault(); });
+  // 貼り付け・音声入力で入った改行は、空白にする
+  area.addEventListener('input', (e) => {
+    if ((e as InputEvent).isComposing || !/[\r\n]/.test(area.value)) return;
+    const at = area.selectionStart;
+    area.value = joinLines(area.value);
+    area.setSelectionRange(at, at);
+  });
+  return growing(area, 6);
+}
+/** 何行かの文を、1 行に（行と行のあいだは空白。最後の改行は消す） */
+export const joinLines = (text: string): string => text.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ').replace(/ +$/, '');
+
 /** 文字の大きさが変わったとき（幅は同じでも、行の数と高さが変わる） */
 export function refitAreas(): void {
   document.querySelectorAll('textarea').forEach((a) => { if (limits.has(a)) fitArea(a); });

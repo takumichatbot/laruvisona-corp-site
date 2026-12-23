@@ -16,7 +16,7 @@ test('アプリの、文章を打つ欄は、ぜんぶ中身に合わせて伸�
   for (const f of ['main.ts', 'ai-sheet.ts', 'screens-form.ts']) {
     const src = readFileSync(new URL(`../mobile/src/${f}`, import.meta.url), 'utf8');
     const areas = src.match(/h\('textarea'/g)?.length ?? 0;
-    const grown = (src.match(/growing\(h\('textarea'/g)?.length ?? 0) + (src.match(/growing\(area\);/g)?.length ?? 0);
+    const grown = (src.match(/(?:growing|oneLine)\(h\('textarea'/g)?.length ?? 0) + (src.match(/growing\(area\);/g)?.length ?? 0);
     assert.ok(areas > 0, `${f} に欄がある`);
     assert.equal(grown, areas, `${f}：伸びない欄が残っていないか`);
   }

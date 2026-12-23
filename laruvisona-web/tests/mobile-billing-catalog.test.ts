@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ITEMS, OPTIONS, SALES_CALL_NOTE, SERVICE_ORDER, itemByStoreId, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
+import { ITEMS, OPTIONS, SALES_CALL_NOTE, SERVICE_ORDER, itemByStoreId, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
 
 // アプリ内課金の商品の一覧（アプリ側）。ID は HP のサーバー（lib/store/catalog.ts）・ストアに作った商品と同じ形
 test('営業電話（AI）の 3 段：ID はサーバー・larubot と同じ形。フォローコールと同じ「発信」のまとまり', () => {
@@ -58,4 +58,12 @@ test('定期購入のこれから：止めた・次の更新で替わる・次�
   assert.equal(renewalText({ end: 'x', on: true, next: null }), '');
   assert.equal(renewalText(null), '');
   assert.deepEqual(SERVICE_ORDER, ['call', 'bot', 'hp', 'seo'], '並びは、下のタブ（電話・チャット・HP・SEO）と同じ');
+});
+
+test('お支払いが確かめられないとき：その会社の契約の窓口だけを書く（ほかのストアの名前は出さない）', () => {
+  assert.match(payWhere('app_store'), /App Store/);
+  assert.match(payWhere('google_play'), /Google Play/);
+  assert.match(payWhere('stripe'), /会社の管理者が Web 版のダッシュボード/);
+  for (const s of ['app_store', 'stripe', 'manual', null, undefined]) assert.doesNotMatch(payWhere(s), /Google|Android/, String(s));
+  for (const s of ['google_play', 'stripe', 'manual', null]) assert.doesNotMatch(payWhere(s), /App Store|iPhone/, String(s));
 });

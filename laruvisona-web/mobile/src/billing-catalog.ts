@@ -140,3 +140,14 @@ export function renewalText(r: Renewal | null, short = false): string {
   if (r.next) return `${day}の更新から「${r.next.name}」に変わります`;
   return r.on ? `次の更新日 ${day}` : `${day}まで`;
 }
+
+/**
+ * お支払いが確かめられないとき、どこを見ればよいか。その会社の契約の窓口だけを書く
+ * （窓口の候補を並べると、どれを見ればよいか分からない。iPhone の画面に、ほかのストアの名前も出さない）
+ */
+export function payWhere(source: unknown): string {
+  if (source === 'app_store') return 'App Store のお支払い方法を、購入した方が確かめてください（下の「サブスクリプションの管理」から開けます）。';
+  if (source === 'google_play') return 'Google Play のお支払い方法を、購入した方が確かめてください（下の「サブスクリプションの管理」から開けます）。';
+  if (source === 'stripe') return 'お支払い方法は、会社の管理者が Web 版のダッシュボードで確かめてください。';
+  return 'お支払い方法を確かめてください。分からないときは「お問い合わせ・報告」からお知らせください。';
+}
