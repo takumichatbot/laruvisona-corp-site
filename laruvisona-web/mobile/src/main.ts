@@ -2969,7 +2969,7 @@ function showPreview(p: { id: string; name: string; pages: Page[]; meta: Meta; l
     h('div', { class: 'preview-bar' },
       h('span', { text: p.label }),
       h('button', { type: 'button', class: 'ghost', 'data-testid': 'preview-close', onClick: closePreview }, '閉じる')),
-    h('p', { class: 'preview-limit', 'data-testid': 'preview-limit', text: '見た目の確認用です。フォームの送信・予約・購入は、公開したページで動きます。' }),
+    h('p', { class: 'preview-limit', 'data-testid': 'preview-limit', text: '見た目の確認用です。送信・予約・購入は、公開したページで動きます。' }),
     tabs, frame);
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);
