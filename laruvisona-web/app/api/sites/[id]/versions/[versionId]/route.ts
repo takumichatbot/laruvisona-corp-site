@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
-import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { companyChangedRefusal, scopeCid, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { syncArticleTargetLater } from '@/lib/hp-account/article-target';
 import { keepServerOwnedSettings } from '@/lib/laru-entitlement';
 
 // POST /api/sites/[id]/versions/[versionId] → restore
@@ -47,6 +48,8 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     .select('id');
 
   if (error || restored?.length !== 1) return NextResponse.json({ error: '履歴を復元できませんでした' }, { status: 503 });
+  // 記事の入切・「検索に出さない」が変わることがあるので、LARU SEO の記事の公開先を合わせ直す
+  if (ctx.mode === 'larubot') await syncArticleTargetLater(ctx.service(), scopeCid(ctx.scope), 'version_restored');
 
   return NextResponse.json({ ok: true });
 }

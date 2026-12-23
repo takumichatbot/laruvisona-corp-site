@@ -129,10 +129,14 @@ test('順番（ソース）：公開は DB 更新のあと・非公開/削除/�
   assert.ok(pub.indexOf('.update({ published: true, published_html: html })') < pub.indexOf('registerWhenReady('), '公開を終えてから register');
   const del = pub.slice(pub.indexOf('export async function DELETE'));
   assert.ok(del.indexOf("syncPublicationTarget(owned, 'deactivate'") < del.indexOf('.update({ published: false, published_html: null })'), '非公開の前に deactivate');
-  assert.match(del, /if \(!stopped\.safeForRemoval\)[\s\S]*status: 503/);
+  assert.match(del, /if \(!safe\)[\s\S]*status: 503/);
+  // LARU アカウントの形（lib/hp-account/article-target.ts）：公開のあとで合わせる・しまう前に移すか止める
+  assert.ok(pub.indexOf('.update({ published: true, published_html: html })') < pub.indexOf("syncArticleTargetLater(service, scopeCid(ctx.scope), 'site_published')"));
+  assert.ok(del.indexOf('releaseArticleTarget(') < del.indexOf('.update({ published: false, published_html: null })'));
   const site = src('app/api/sites/[id]/route.ts');
   const sd = site.slice(site.indexOf('export async function DELETE'));
   assert.ok(sd.indexOf("'retire'") < sd.indexOf('.delete()'), '削除の前に retire');
+  assert.ok(sd.indexOf("releaseArticleTarget(ctx.service(), scopeCid(ctx.scope) ?? '', id, 'site_deleted'") < sd.indexOf('.delete()'));
   const wh = src('app/api/stripe/webhook/route.ts');
   const dl = wh.slice(wh.indexOf("case 'customer.subscription.deleted'"));
   assert.ok(dl.indexOf('beforeCancel(') < dl.indexOf('unpublishSitesOfUser('), '解約で非公開にする前に retire');
@@ -144,6 +148,7 @@ test('順番（ソース）：公開は DB 更新のあと・非公開/削除/�
   assert.ok(upg.indexOf('beforeBillingChange(') < upg.indexOf('stripe.subscriptions.update('), 'Stripe に触る前に deactivate');
   const dom = src('app/api/sites/[id]/domain/route.ts');
   assert.ok(dom.indexOf('beforePrimaryDomainRelease(') < dom.indexOf('releaseDomain(deps'), '主ドメインを外す前に base を移す');
+  assert.ok(dom.indexOf('moveBaseBeforeDomainRelease(') < dom.indexOf('releaseDomain(deps'));
   const cron = src('app/api/cron/subscription-sync/route.ts');
   assert.ok(cron.indexOf("beforeCancel(db, profile.id, profile.plan, 'subscription_sync_canceled')") < cron.indexOf('const unpublished = await unpublishSitesOfUser(db, profile.id);'));
 });

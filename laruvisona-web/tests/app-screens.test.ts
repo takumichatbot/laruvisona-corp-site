@@ -1232,10 +1232,64 @@ test('チャットと SEO の記事：プランに含まれるとき・この会
   assert.equal(block(await hpRegistry.screen('hp.laru', env('readonly', { plan: 'hp-bot-seo', subscription_status: 'active' })), 'form')?.submit, undefined, '閲覧だけの人は変えられない');
 
   await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp-bot-seo', subscription_status: 'active' }), { chat: false, articles: true }));
-  assert.deepEqual(saved.at(-1), { settings_json_patch: { larubot: false, larubotOwn: false, laruseo: true }, expected_version: 'v'.repeat(32) });
+  // 変えた入切だけを書く：触っていない「切」を、切ると決めたことにしない（あとで LARU SEO が付いたときに、記事が出るように。lib/hp-account/article-target.ts）
+  assert.deepEqual(saved.at(-1), { settings_json_patch: { larubot: false, larubotOwn: false }, expected_version: 'v'.repeat(32) });
   await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp', subscription_status: 'active' }), { chat: true, articles: false }));
-  assert.deepEqual((saved.at(-1) as { settings_json_patch: unknown }).settings_json_patch, { larubot: true, larubotOwn: true, laruseo: true, laruseoOwn: false }, '含まれるプランに替えたときは、ふつうに出る');
+  assert.deepEqual((saved.at(-1) as { settings_json_patch: unknown }).settings_json_patch, { larubot: true, larubotOwn: true }, '含まれるプランに替えたときは、ふつうに出る');
+  const before = saved.length;
   assert.equal((await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp', subscription_status: 'active' }), {}))).message, '変更はありません。');
+  assert.equal((await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp', subscription_status: 'active' }), { chat: false, articles: false }))).message, '変更はありません。', '同じ値で保存を押しても、書かない');
+  assert.equal(saved.length, before);
+  // 自分で出す・切る（プランに含まれない会社）：決めたことを書く
+  await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp', subscription_status: 'active' }), { articles: true }));
+  assert.deepEqual((saved.at(-1) as { settings_json_patch: unknown }).settings_json_patch, { laruseo: true, laruseoOwn: true });
+  await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp', subscription_status: 'active' }, site({ laruseoOwn: true })), { articles: false }));
+  assert.deepEqual((saved.at(-1) as { settings_json_patch: unknown }).settings_json_patch, { laruseo: true, laruseoOwn: false });
+  await hpRegistry.run('site.laru', 'PATCH', op(env('admin', { plan: 'hp-bot-seo', subscription_status: 'active' }), { articles: false }));
+  assert.deepEqual((saved.at(-1) as { settings_json_patch: unknown }).settings_json_patch, { laruseo: false, laruseoOwn: false });
+});
+
+test('チャットと SEO の記事：記事を、いまどのサイトのページとして公開しているか。サイトが 2 つ以上の会社は、管理者がここで替えられる', async () => {
+  const mark = { laruseoTarget: { base: 'https://laruvisona.jp/hp/sakura', redirects: true, seo: true, at: '2026-12-23T00:00:00Z' } };
+  const row = (id: string, name: string, slug: string, set: Record<string, unknown>, published = true) => fullSite({ id, name, slug, published, settings_json: { larubot: true, laruseo: true, ...set } });
+  const posted: string[] = [];
+  /** holder：記事の公開先のサイト。open：いま開いているサイトの設定 */
+  const env = (perm: 'admin' | 'member', holder: string | null, open: Record<string, unknown> = {}, published = true) => {
+    const list = [row(SITE, 'さくら珈琲店', 'sakura', holder === SITE ? { ...open, ...mark } : open, published), row(SITE2, '2 号店', 'sakura-2', holder === SITE2 ? mark : {})];
+    return envOf(perm, (c) => {
+      if (c.method === 'GET' && c.path === '/api/sites') return ok({ sites: list });
+      if (c.method === 'GET' && c.path === `/api/sites/${SITE}`) return ok({ site: list[0], content_version: 'v'.repeat(32) });
+      if (c.method === 'POST' && c.path === `/api/sites/${SITE}/article-target`) { posted.push(c.path); return ok({ ok: true, redirects: true }); }
+      return undefined;
+    }, { site: SITE }, { plan: 'hp-bot-seo', subscription_status: 'active' }).env;
+  };
+  const notes = (sc: Screen) => sc.blocks.flatMap((b) => (b.type === 'note' ? [b.text] : []));
+  const swap = (sc: Screen) => allActions(sc).find((a) => a.label === 'このサイトに替える');
+  // まだどのサイトでも公開していない（LARU SEO がまだ、など）：何も足さない
+  const none = await hpRegistry.screen('hp.laru', env('admin', null));
+  assert.ok(!notes(none).some((t) => /ページとして公開/.test(t)) && !swap(none));
+  // このサイトで公開している
+  const here = await hpRegistry.screen('hp.laru', env('admin', SITE));
+  assert.ok(notes(here).includes('LARU SEO の記事は、このサイトのページとして公開しています。'));
+  assert.deepEqual(here.blocks.find((b) => b.type === 'note' && /このサイトのページとして/.test(b.text)), { type: 'note', tone: 'ok', text: 'LARU SEO の記事は、このサイトのページとして公開しています。', action: { label: '記事の一覧を見る', open: { url: 'https://laruvisona.jp/hp/sakura/articles' } } });
+  assert.equal(swap(here), undefined);
+  // ほかのサイトで公開している：どのサイトかを出し、替えるボタン（確かめつき）
+  const other = await hpRegistry.screen('hp.laru', env('admin', SITE2));
+  assert.ok(notes(other).some((t) => t.startsWith('LARU SEO の記事は、いま「2 号店」のページとして公開しています')));
+  const b = swap(other)!;
+  assert.deepEqual([b.method, b.path], ['POST', `/api/app/do/site.article-target?site=${SITE}`]);
+  assert.match((b.confirm as { text: string }).text, /「さくら珈琲店」のページとして公開します。「2 号店」の記事の URL を開いた人は、新しい URL へ自動で送られます/);
+  // 管理者でない人・選べないサイトには、ボタンを出さず、わけを書く
+  const member = await hpRegistry.screen('hp.laru', env('member', SITE2));
+  assert.ok(!swap(member) && notes(member).some((t) => /替えられるのは、会社の管理者です/.test(t)));
+  const hidden = await hpRegistry.screen('hp.laru', env('admin', SITE2, { noIndex: true }));
+  assert.ok(!swap(hidden) && notes(hidden).some((t) => /「検索結果に出さない」にしているサイトは、記事の公開先に選べません/.test(t)));
+  const draft = await hpRegistry.screen('hp.laru', env('admin', SITE2, {}, false));
+  assert.ok(!swap(draft) && notes(draft).some((t) => /まだ非公開です。公開すると、記事の公開先に選べます/.test(t)));
+  // 押す
+  const done = await hpRegistry.run('site.article-target', 'POST', op(env('admin', SITE2)));
+  assert.deepEqual([posted, done.message], [[`/api/sites/${SITE}/article-target`], '記事を公開するサイトを替えました。']);
+  assert.equal(done.screen?.screen, 'hp.laru');
 });
 
 test('LARU アカウントの形のメニュー：会話ログの代わりに「チャットと SEO の記事」。会話は「チャット」のタブにある', async () => {

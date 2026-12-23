@@ -78,3 +78,17 @@ tools/isolated/v2/isolated-v2.sh seed-app             # アプリの通しの見
 - HP サービス（Next の API）のつなぎ替えの残り（Web のログイン・残りの API・画面から Supabase を直接呼んでいる所）。v1 の試験（アプリ・削除・請求・同時に動いたとき）は、つなぎ替えたあとに、この環境に向けて流す。
 - larubot 側と決めた値（5 回目の返事・2026-12-15）：iss は `https://larubot.tokyo`（JWKS は `/.well-known/jwks.json`）・aud は `["larubot","laru-hp"]`（HP は `laru-hp` を見る）・sub は UUID v5（名前空間 `9d9abc40-c05f-49df-b5d1-252edc9e8e23`・名前「`user:`＋利用者 ID の 10 進」）・`email_verified`・`cid` と `perm`（admin・member・readonly）・アクセストークン 15 分・更新トークン 30 日（使うたびに入れ替え）・時計のずれ 60 秒・JWKS は Cache-Control に従い、知らない kid の取り直しは 1 分に 1 回まで。`lib/laru-auth` と `token-bridge.mjs` に入れた。偽物の larubot の iss だけは手元のアドレス。
 - amr の中身は未確認（偽物は otp）。
+
+## LARU SEO の記事の公開先（会社で 1 つのサイト）
+
+`article-target-check.mjs` は、公開 → 偽物の larubot への登録（会社の ID）→ LARU SEO が付く → larubot の記事の URL から HP の記事のページへ（行ったり来たりしない）→
+サイトを替える・非公開・記事を切る・larubot が落ちている・削除・1 日 1 回の合わせ直しまでを通す（決まりは `lib/hp-account/article-target.ts`）。
+
+- HP を `LARUHP_V2_ARTICLES=1` で立てる（`isolated-v2.sh api-start`）。偽物の larubot（`fake-larubot-seo.mjs`）へ登録し、記事を読む。
+  公開の住所は、本番と同じ形（`https://hp.test`）になる。ほかの確かめは、この印なしで立てた HP で回す（公開の住所が `http://127.0.0.1:3330` の前提のため）
+- 偽物の larubot の試験の口：`POST /__test/seo {cid, seo}`・`{down}`・`GET /__test/seo?cid=`
+
+```
+LARUHP_V2_ARTICLES=1 bash tools/isolated/v2/isolated-v2.sh api-start
+node tools/isolated/v2/article-target-check.mjs --state <v2 の置き場所>
+```

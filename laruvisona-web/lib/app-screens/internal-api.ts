@@ -31,6 +31,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/sites/[id]/pagespeed', () => import('@/app/api/sites/[id]/pagespeed/route')],
   ['/api/sites/[id]/export-html', () => import('@/app/api/sites/[id]/export-html/route')],
   ['/api/sites/[id]/seo-status', () => import('@/app/api/sites/[id]/seo-status/route')],
+  ['/api/sites/[id]/article-target', () => import('@/app/api/sites/[id]/article-target/route')],
   ['/api/sites/[id]/posts', () => import('@/app/api/sites/[id]/posts/route')],
   ['/api/sites/[id]/members', () => import('@/app/api/sites/[id]/members/route')],
   ['/api/sites/[id]/schedule', () => import('@/app/api/sites/[id]/schedule/route')],

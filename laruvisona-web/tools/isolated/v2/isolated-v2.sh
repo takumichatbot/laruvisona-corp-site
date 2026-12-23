@@ -253,6 +253,14 @@ api_start() {
     # Supabase は使わない（誰も待ち受けていない番号）
     export NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:9" NEXT_PUBLIC_SUPABASE_ANON_KEY=v2-unused SUPABASE_SERVICE_ROLE_KEY=v2-unused
     export NEXT_PUBLIC_APP_URL="http://127.0.0.1:$API_PORT" NEXT_TELEMETRY_DISABLED=1
+    # LARU SEO の記事の公開先（tools/isolated/v2/article-target-check.mjs）：LARUHP_V2_ARTICLES=1 のときだけ。
+    # 偽物の larubot（fake-larubot-seo.mjs）へ登録し、記事を読む。公開の住所は、本番と同じ形（https）にする：記事の正規の住所は https しか受け取らないため。
+    # サイトが開けるかの確かめだけ、手元のサーバーへ向ける（HP_ARTICLES_READY_ORIGIN）。鍵は、この置き場所の中だけで作る
+    if [ "${LARUHP_V2_ARTICLES:-}" = 1 ]; then
+      [ -s "$STATE/laru-hp-api-secret" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/laru-hp-api-secret")
+      LARU_HP_API_SECRET="$(cat "$STATE/laru-hp-api-secret")"; export LARU_HP_API_SECRET
+      export LARUBOT_API_URL="http://127.0.0.1:$LARUBOT_PORT" HP_ARTICLES_READY_ORIGIN="http://127.0.0.1:$API_PORT" NEXT_PUBLIC_APP_URL="https://hp.test"
+    fi
     # 運営（/api/laru/server-check などの運営だけの API）。見本の人 u509 だけ（ほかの確かめでは使わない）
     export ADMIN_EMAIL=u509@example.com NEXT_PUBLIC_ADMIN_EMAIL=u509@example.com
     # アプリ（iOS シミュレーターは 127.0.0.1、Android エミュレーターは 10.0.2.2 で Mac に届く）とブラウザでの確かめ（:4180）から受ける

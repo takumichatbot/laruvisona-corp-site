@@ -4,15 +4,36 @@ import { readSitePatch, readSiteUpdate } from '@/lib/site-write-contract';
 import { isValidSiteSlug, SITE_SLUG_RULE } from '@/lib/site-slug';
 import { laruEntitlementFor } from '@/lib/hp-account/plan';
 import { syncPublicationTarget } from '@/lib/publication-target-sync';
+import { releaseArticleTarget, settingsEffect, syncArticleTargetLater, targetHold, TARGET_SETTING_KEYS } from '@/lib/hp-account/article-target';
 import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitlement-sync';
 import { siteContentVersion, readExpectedVersion, VERSION_CONFLICT_MESSAGE } from '@/lib/site-version';
-import { hpContext, type HpDb, type HpScope } from '@/lib/hp-account/context';
+import { hpContext, type HpContext, type HpDb, type HpScope } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, scopeCid, siteAdminRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { withCompanyIds } from '@/lib/hp-account/site-laru';
 
 /** 画面へ返す形：LARU アカウントの形では、LARUbot・LARU SEO の識別子に会社の ID を入れる（保存では受け取らない。lib/laru-entitlement.ts） */
 const shown = <T extends { settings_json?: unknown }>(scope: HpScope, site: T): T =>
   (scope.mode === 'larubot' && site && 'settings_json' in site ? { ...site, settings_json: withCompanyIds(site.settings_json, scopeCid(scope)) } : site);
+
+/**
+ * 設定の保存で、LARU SEO の記事の公開先にできなくなる（記事を切った・検索に出さない・閲覧パスワードを付けた）なら、保存の前に公開先を移すか止める。
+ * できるようになる・保存できなかったときは、保存のあとで合わせ直す（lib/hp-account/article-target.ts。LARU アカウントの形だけ）
+ */
+async function saveSettings(ctx: HpContext, id: string, incoming: Record<string, unknown>, whole: boolean, save: () => Promise<Response>): Promise<Response> {
+  const cid = scopeCid(ctx.scope);
+  if (ctx.mode !== 'larubot' || !cid || (!whole && !TARGET_SETTING_KEYS.some((k) => k in incoming))) return save();
+  const db = ctx.service();
+  const { data: site } = await db.from('sites').select('id, published, settings_json').eq('id', id).eq('company_public_id', cid).maybeSingle();
+  const saved = (site?.settings_json ?? {}) as Record<string, unknown>;
+  const effect = site ? await settingsEffect(db, cid, site as { id: string; published: boolean }, saved, whole ? incoming : { ...saved, ...incoming }) : 'same';
+  if (effect === 'off' && !(await releaseArticleTarget(db, cid, id, 'seo_disabled', 'settings_changed'))) {
+    return NextResponse.json({ error: targetHold('保存'), code: 'publication_target_pending' }, { status: 503 });
+  }
+  const res = await save();
+  // 保存できなかったとき（ほかの画面で変わっていた、など）は、設定は前のまま：このサイトへ戻す
+  if (effect !== 'same') await syncArticleTargetLater(db, cid, 'settings_changed', res.ok || effect !== 'off' ? {} : { prefer: id });
+  return res;
+}
 
 // GET /api/sites/[id]（LARU アカウントでは、いま開いている会社のサイト）
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -90,13 +111,15 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({ error: 'settings_json はオブジェクトで送ってください' }, { status: 400 });
   }
   // 画面が読んだ版を送ってきたときは、版を確かめて書く（食い違えば 409。黙って上書きしない）
+  const patchIn = settings_json_patch as Record<string, unknown> | undefined;
+  const wholeIn = settings_json as Record<string, unknown> | undefined;
   if (expected) {
-    return versionedUpdate(ctx.db, id, ctx.scope, update, expected,
-      settings_json_patch as Record<string, unknown> | undefined, settings_json as Record<string, unknown> | undefined);
+    const save = () => versionedUpdate(ctx.db, id, ctx.scope, update, expected, patchIn, wholeIn);
+    return patchIn || wholeIn ? saveSettings(ctx, id, (patchIn ?? wholeIn)!, !patchIn, save) : save();
   }
 
   if (settings_json_patch !== undefined) {
-    return mergeSettingsAndUpdate(ctx.db, id, ctx.scope, update, settings_json_patch as Record<string, unknown>);
+    return saveSettings(ctx, id, patchIn!, false, () => mergeSettingsAndUpdate(ctx.db, id, ctx.scope, update, patchIn!));
   }
 
   if (settings_json !== undefined) {
@@ -112,17 +135,20 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       current.settings_json as Record<string, unknown> | null, settings_json as Record<string, unknown>);
   }
 
-  const { data, error } = await ctx.db
-    .from('sites')
-    .update(update)
-    .eq('id', id)
-    .eq(owner.column, owner.value)
-    .select()
-    .maybeSingle();
+  const save = async () => {
+    const { data, error } = await ctx.db
+      .from('sites')
+      .update(update)
+      .eq('id', id)
+      .eq(owner.column, owner.value)
+      .select()
+      .maybeSingle();
 
-  if (error) return NextResponse.json({ error: 'サイトを保存できませんでした' }, { status: 503 });
-  if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-  return NextResponse.json({ site: shown(ctx.scope, data), content_version: siteContentVersion(data) });
+    if (error) return NextResponse.json({ error: 'サイトを保存できませんでした' }, { status: 503 });
+    if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    return NextResponse.json({ site: shown(ctx.scope, data), content_version: siteContentVersion(data) });
+  };
+  return wholeIn ? saveSettings(ctx, id, wholeIn, true, save) : save();
 }
 
 /**
@@ -250,7 +276,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // PUT の settings_json_patch と同じ扱い（間に入った更新を上書きしない）
     const refused = siteWriteRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
     if (refused) return refused;
-    return mergeSettingsAndUpdate(ctx.db, id, ctx.scope, {}, body.settings_patch as Record<string, unknown>);
+    const patch = body.settings_patch as Record<string, unknown>;
+    return saveSettings(ctx, id, patch, false, () => mergeSettingsAndUpdate(ctx.db, id, ctx.scope, {}, patch));
   }
 
   // booking_config：予約の枠（sites.data.bookingConfig）だけを置き換える。ほかの控え（data の中の別の項目）は触らない。
@@ -309,6 +336,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   if (error) return NextResponse.json({ error: 'URLを変更できませんでした' }, { status: 503 });
   if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  // LARU SEO の記事の公開先も、新しい URL に替える
+  if (ctx.mode === 'larubot' && data.published) await syncArticleTargetLater(ctx.service(), scopeCid(ctx.scope), 'slug_changed');
   return NextResponse.json({ site: shown(ctx.scope, data) });
 }
 
@@ -330,12 +359,11 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     .from('sites').select('id, user_id, slug, custom_domain, settings_json').eq('id', id).eq(owner.column, owner.value).maybeSingle();
   if (targetError) return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   if (target) {
-    // 持ち主の契約に LARU SEO があるか（今の形は人、LARU アカウントの形は会社の契約）
-    const ownerSeo = (await laruEntitlementFor(ctx)).seo;
-    const retired = await syncPublicationTarget({ ...target, settings_json: withCompanyIds(target.settings_json, scopeCid(ctx.scope)) }, 'retire', { event: 'site_deleted', ownerSeo, reason: 'site_deleted' });
-    if (!retired.safeForRemoval) {
-      return NextResponse.json({ error: '記事の公開先の切り替えができなかったため、削除を保留しました。少し時間をおいてもう一度お試しください', code: 'publication_target_pending' }, { status: 503 });
-    }
+    // LARU アカウントの形では、会社にほかの公開中のサイトがあれば、記事はそちらへ移す（lib/hp-account/article-target.ts）
+    const safe = ctx.mode === 'larubot'
+      ? await releaseArticleTarget(ctx.service(), scopeCid(ctx.scope) ?? '', id, 'site_deleted', 'site_deleted')
+      : (await syncPublicationTarget(target, 'retire', { event: 'site_deleted', ownerSeo: (await laruEntitlementFor(ctx)).seo, reason: 'site_deleted' })).safeForRemoval;
+    if (!safe) return NextResponse.json({ error: targetHold('削除'), code: 'publication_target_pending' }, { status: 503 });
     /*
       LARUbot へ site_deleted（HP 由来の Bot・SEO をゼロに。データ・public_id は残る）。削除後は控えを置けないので、その場で送る。
       届かなかった（5xx・通信エラー）ときだけ削除を保留。同じ会社を使う別のサイトが残るなら送らない（会社ごと止めない）。

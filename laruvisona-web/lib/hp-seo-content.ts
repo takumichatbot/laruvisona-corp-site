@@ -45,10 +45,10 @@ export interface ContentArticle extends ContentItem {
   isPrimaryTarget: boolean;
 }
 export type ListResult =
-  | { ok: true; items: ContentItem[]; hasNext: boolean; total: number; page: number; publication: Publication }
+  | { ok: true; items: ContentItem[]; hasNext: boolean; total: number; page: number; publication: Publication; cached: boolean }
   | { ok: false; reason: 'not_found' | 'unavailable' };
 export type ArticleResult =
-  | { kind: 'ok'; article: ContentArticle; publication: Publication }
+  | { kind: 'ok'; article: ContentArticle; publication: Publication; cached: boolean }
   | { kind: 'not_found' }
   | { kind: 'moved'; slug: string }
   | { kind: 'gone' }
@@ -122,15 +122,21 @@ const memo = new Map<string, Cached>();
 const FRESH_MS = Number.isFinite(Number(process.env.HP_SEO_CONTENT_FRESH_MS)) && process.env.HP_SEO_CONTENT_FRESH_MS !== undefined ? Number(process.env.HP_SEO_CONTENT_FRESH_MS) : 300_000;
 const MAX_ENTRIES = 500;
 const TIMEOUT_MS = 6000;
-type Fetched = { status: number; json: unknown } | null;
+type Fetched = { status: number; json: unknown; cached?: boolean } | null;
 
 /** テスト用：手元の控えを空にする */
 export function clearContentCache(): void { memo.clear(); }
+/** その会社の記事の控えを捨てる（HP が公開先を替えた・止めた直後。次の表示で、いまの答えを取る） */
+export function forgetContent(publicId: string): void {
+  const head = `${base()}/api/seo/content/${encodeURIComponent(publicId)}`;
+  for (const url of Array.from(memo.keys())) if (url === head || url.startsWith(`${head}?`) || url.startsWith(`${head}/`)) memo.delete(url);
+}
 
-async function getJson(path: string): Promise<Fetched> {
+/** fresh：手元の控えを使わず、確かめ直しの印（ETag）も付けずに、いまの答えを取る（公開先が替わったばかりかもしれないとき） */
+async function getJson(path: string, fresh = false): Promise<Fetched> {
   const url = `${base()}${path}`;
-  const hit = memo.get(url);
-  if (hit && Date.now() - hit.at < FRESH_MS) return { status: 200, json: hit.json };
+  const hit = fresh ? undefined : memo.get(url);
+  if (hit && Date.now() - hit.at < FRESH_MS) return { status: 200, json: hit.json, cached: true };
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (hit?.etag) headers['If-None-Match'] = hit.etag;
   else if (hit?.lastModified) headers['If-Modified-Since'] = hit.lastModified;
@@ -154,11 +160,11 @@ async function getJson(path: string): Promise<Fetched> {
   }
 }
 
-export async function listContent(publicId: string, opts: { page?: number; limit?: number } = {}): Promise<ListResult> {
+export async function listContent(publicId: string, opts: { page?: number; limit?: number; fresh?: boolean } = {}): Promise<ListResult> {
   if (!isPublicId(publicId)) return { ok: false, reason: 'not_found' };
   const limit = Math.min(100, Math.max(1, Math.trunc(opts.limit ?? 20)));
   const page = Math.min(1000, Math.max(1, Math.trunc(opts.page ?? 1)));
-  const r = await getJson(`/api/seo/content/${encodeURIComponent(publicId)}?page=${page}&limit=${limit}`);
+  const r = await getJson(`/api/seo/content/${encodeURIComponent(publicId)}?page=${page}&limit=${limit}`, opts.fresh);
   if (r && (r.status === 404 || r.status === 410)) return { ok: false, reason: 'not_found' };
   if (!r || r.status !== 200 || !r.json || typeof r.json !== 'object') return { ok: false, reason: 'unavailable' };
   const j = r.json as Record<string, unknown>;
@@ -170,12 +176,13 @@ export async function listContent(publicId: string, opts: { page?: number; limit
     total: typeof j.total === 'number' && j.total >= 0 ? Math.trunc(j.total) : items.length,
     page,
     publication: parsePublication(j.publication),
+    cached: r.cached === true,
   };
 }
 
-export async function getContent(publicId: string, slug: string): Promise<ArticleResult> {
+export async function getContent(publicId: string, slug: string, opts: { fresh?: boolean } = {}): Promise<ArticleResult> {
   if (!isPublicId(publicId) || !isValidSlug(slug)) return { kind: 'not_found' };
-  const r = await getJson(`/api/seo/content/${encodeURIComponent(publicId)}/${encodeURIComponent(slug)}`);
+  const r = await getJson(`/api/seo/content/${encodeURIComponent(publicId)}/${encodeURIComponent(slug)}`, opts.fresh);
   if (!r) return { kind: 'unavailable' };
   const err = r.json && typeof r.json === 'object' ? (r.json as Record<string, unknown>).error : undefined;
   if (r.status === 410 || err === 'gone') return { kind: 'gone' };
@@ -187,7 +194,7 @@ export async function getContent(publicId: string, slug: string): Promise<Articl
   if (r.status !== 200) return { kind: 'unavailable' };
   const article = parseArticle(r.json);
   if (!article) return { kind: 'unavailable' };
-  return { kind: 'ok', article, publication: parsePublication((r.json as Record<string, unknown>).publication) };
+  return { kind: 'ok', article, publication: parsePublication((r.json as Record<string, unknown>).publication), cached: r.cached === true };
 }
 
 /** slug の変更を、最後の行き先まで辿る（転送を重ねない）。辿れなければ null */
@@ -203,7 +210,8 @@ export async function resolveMoved(publicId: string, slug: string, maxHops = 3):
 }
 
 /* ── 正規の公開先と index の判定（純粋関数） ── */
-const trimBase = (s: string | null) => (s || '').replace(/\/+$/, '').toLowerCase();
+/** 比べるための形：最後の / を取り、日本語の URL は百分率記法でも同じとみなす */
+const trimBase = (s: string | null) => { const t = (s || '').replace(/\/+$/, ''); try { return decodeURI(t).toLowerCase(); } catch { return t.toLowerCase(); } };
 
 export type TargetState = 'here' | 'elsewhere' | 'unregistered';
 /**
@@ -217,6 +225,13 @@ export function targetState(publication: Publication, siteBase: string): TargetS
   return trimBase(publication.canonicalBase) === trimBase(siteBase) && publication.articlePath === HP_ARTICLE_PATH ? 'here' : 'elsewhere';
 }
 
+/**
+ * このサイトの、いまの正規の住所。独自ドメインをつないだ・外した直後は、LARU SEO の登録がまだ前の住所のことがある。
+ * 前の住所（会社のドメインの /hp/<slug>）でもこのサイトは開けるので、登録がどちらかなら、その住所で出す（切り替わるまでのあいだ、記事を消さない）
+ */
+export const registeredBase = (publication: Publication, bases: string[]): string =>
+  bases.find((b) => trimBase(b) === trimBase(publication.canonicalBase)) ?? bases[0];
+
 export const articleUrl = (siteBase: string, slug: string) => siteUrl(siteBase, `${HP_ARTICLE_DIR}/${slug}`);
 export const listUrl = (siteBase: string, page = 1) => siteUrl(siteBase, page > 1 ? `${HP_ARTICLE_DIR}?page=${page}` : HP_ARTICLE_DIR);
 
@@ -224,7 +239,7 @@ export const listUrl = (siteBase: string, page = 1) => siteUrl(siteBase, page > 
 export function articleIndexing(input: { state: TargetState; siteNoIndex: boolean; siteBase: string; article: Pick<ContentArticle, 'slug' | 'indexable' | 'isPrimaryTarget' | 'canonicalUrl'> }) {
   const { state, siteNoIndex, siteBase, article } = input;
   const own = articleUrl(siteBase, article.slug);
-  const index = state === 'here' && !siteNoIndex && article.indexable && article.isPrimaryTarget && article.canonicalUrl === own;
+  const index = state === 'here' && !siteNoIndex && article.indexable && article.isPrimaryTarget && trimBase(article.canonicalUrl) === trimBase(own);
   return { index, canonical: article.canonicalUrl, own };
 }
 
@@ -236,7 +251,7 @@ export async function sitemapArticles(publicId: string, siteBase: string, maxPag
     if (!r.ok || targetState(r.publication, siteBase) !== 'here') return out;
     for (const item of r.items) {
       const own = articleUrl(siteBase, item.slug);
-      if (item.canonicalUrl === own) out.push({ loc: own, lastmod: item.updatedAt ?? item.publishedAt });
+      if (trimBase(item.canonicalUrl) === trimBase(own)) out.push({ loc: own, lastmod: item.updatedAt ?? item.publishedAt });
     }
     if (!r.hasNext) break;
   }

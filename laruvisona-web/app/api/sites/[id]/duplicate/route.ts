@@ -3,6 +3,7 @@ import { siteCreationAccess } from '@/lib/site-creation-access';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { createSiteArgs, readPlan } from '@/lib/hp-account/plan';
+import { keepServerOwnedSettings } from '@/lib/laru-entitlement';
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const c = await hpContext();
@@ -41,7 +42,8 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const result = await ctx.service().rpc('laruhp_create_site', createSiteArgs(ctx, access.limit, {
     p_name: copyName, p_slug: slug,
     p_industry: typeof original.industry === 'string' ? original.industry.slice(0, 80) : null, p_blocks: original.blocks_json,
-    p_seo: original.seo_json, p_settings: original.settings_json,
+    // LARU アカウントの形：サーバーだけが書く印（記事の公開先・つないだ Instagram など）は、元のサイトのもの。写さない
+    p_seo: original.seo_json, p_settings: ctx.mode === 'larubot' ? keepServerOwnedSettings(null, (original.settings_json ?? {}) as Record<string, unknown>) : original.settings_json,
   }));
   if (result.error || !result.data || typeof result.data !== 'object') {
     return NextResponse.json({ error: 'サイトを複製できませんでした' }, { status: 503 });

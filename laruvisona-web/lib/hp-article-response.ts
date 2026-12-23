@@ -20,6 +20,7 @@ export function htmlResponse(req: Request, html: string, status = 200, extra: Re
   return new Response(req.method === 'HEAD' ? null : html, { status: 200, headers });
 }
 
-export function redirectResponse(to: string): Response {
-  return new Response(null, { status: 301, headers: { Location: to, 'Cache-Control': 'public, max-age=0, s-maxage=300' } });
+/** cache：公開先が替わったための転送は no-store（あとで公開先が戻ったとき、途中に残った古い転送で行ったり来たりにならないように） */
+export function redirectResponse(to: string, cache = 'public, max-age=0, s-maxage=300'): Response {
+  return new Response(null, { status: 301, headers: { Location: to, 'Cache-Control': cache } });
 }

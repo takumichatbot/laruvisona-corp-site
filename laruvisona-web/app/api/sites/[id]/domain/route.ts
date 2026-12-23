@@ -13,6 +13,8 @@ import {
 } from '@/lib/domain';
 import { readContactBody } from '@/lib/contact-contract';
 import { beforePrimaryDomainRelease } from '@/lib/publication-target-sync';
+import { moveBaseBeforeDomainRelease, syncArticleTargetLater, targetHold } from '@/lib/hp-account/article-target';
+import { scopeCid } from '@/lib/hp-account/scope';
 
 // 独自ドメインの一覧・追加・解除。処理の本体は lib/domain-service.ts にある。
 // このファイルは認証と入出力の変換だけを行う。
@@ -175,13 +177,15 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const deps = await buildDeps(auth.ctx);
 
   // 主な公開URLを外すときは、外したあとの base へ LARU SEO の公開先を先に移す（移せなければ解除を保留）
-  if (!(await beforePrimaryDomainRelease(auth.ctx, id, host))) {
-    return NextResponse.json({ error: '記事の公開先の切り替えができなかったため、解除を保留しました。少し時間をおいてもう一度お試しください', code: 'publication_target_pending' }, { status: 503 });
-  }
+  const company = auth.ctx.mode === 'larubot' ? scopeCid(auth.ctx.scope) ?? '' : null;
+  const moved = company === null ? await beforePrimaryDomainRelease(auth.ctx, id, host) : await moveBaseBeforeDomainRelease(auth.ctx.service(), company, id, host);
+  if (!moved) return NextResponse.json({ error: targetHold('解除'), code: 'publication_target_pending' }, { status: 503 });
   let res;
   try { res = await releaseDomain(deps, { siteId: id, userId: user.id, host }); }
   catch { return NextResponse.json({ error: '独自ドメイン設定を確認できません' }, { status: 503 }); }
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
+  // 解除したあと（途中で止まったときも）、いまの公開 URL に合わせる
+  if (company) await syncArticleTargetLater(auth.ctx.service(), company, 'domain_released');
 
   return NextResponse.json({
     ok: true,

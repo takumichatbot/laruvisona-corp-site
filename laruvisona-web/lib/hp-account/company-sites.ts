@@ -2,9 +2,8 @@
 //
 // - 公開ページの作り置きを捨てる（LARUbot・LARU SEO を出すかが、すぐに変わるように）
 // - LARUbot・LARU SEO が付いた：会社のサイトの入切を入れる（アプリの「チャットと SEO の記事」で、いつでも切れる）
-// - LARU SEO が付いた：公開中のサイトの記事ページが 200 を返すのを確かめてから、記事の正規の公開先として larubot に登録する
-// - LARU SEO が外れた：公開先を止める（記事ページが 404 になったあと、larubot の側から送られ続けないように）
-// - 契約が終わった（解約・期限切れ）：案内のとおり、公開中のサイトを非公開にして、会社の人へメールで知らせる。
+// - LARU SEO が付いた・外れた：記事の公開先の登録と、サイトの印を合わせ直す（記事の正規の住所そのものは、larubot が自分で替える・戻す。lib/hp-account/article-target.ts）
+// - 契約が終わった（解約・期限切れ）：記事の公開先をしまってから、案内のとおり、公開中のサイトを非公開にして、会社の人へメールで知らせる。
 //   中身は消さない（もう一度契約して「公開する」を押せば、同じ内容で戻る）
 // - お支払いの遅れ（past_due）では、何も止めない（ストア・カードの請求のやり直しを待つ）
 //
@@ -18,15 +17,14 @@ import { laruEntitlement } from '@/lib/laru-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { siteLink } from '@/lib/public-site-url';
 import { escapeEmailHtml } from '@/lib/scheduled-email';
-import { reactivateWhenReady, syncPublicationTarget, type PtDeps } from '@/lib/publication-target-sync';
+import { releaseArticleTarget, syncArticleTarget, type TargetDeps } from './article-target';
 import { contactPerson } from './company-people';
-import { withCompanyIds } from './site-laru';
 
 export type PlanState = { plan: string | null; status: string | null };
 type CompanySite = { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean; settings_json: unknown; updated_at?: string | null };
 export type EndedMail = { to: string; sites: Array<{ name: string; url: string }>; key: string };
-export type CompanySiteDeps = PtDeps & {
-  revalidate?: (path: string) => void; mail?: (m: EndedMail) => Promise<boolean>;
+export type CompanySiteDeps = TargetDeps & {
+  mail?: (m: EndedMail) => Promise<boolean>;
   /** 試しの購入（Sandbox。審査・TestFlight では 1 時間ほどで期限が切れる）：契約が終わっても、サイトは公開のままにする */
   keepPublished?: boolean;
 };
@@ -70,13 +68,10 @@ export async function syncCompanySites(db: SupabaseClient, cid: string, before: 
   const sites = (read.data ?? []) as CompanySite[];
   did.sites = sites.length;
   const live = sites.filter((s) => s.published);
-  const target = (s: CompanySite) => ({ id: s.id, slug: s.slug, custom_domain: s.custom_domain, settings_json: withCompanyIds(s.settings_json, cid) });
+  if (seo(before) !== seo(now)) did.seo = seo(now) ? 'on' : 'off';
 
-  if (seo(before) && !seo(now)) {
-    did.seo = 'off';
-    for (const s of live) await syncPublicationTarget(target(s), ended ? 'retire' : 'deactivate', { event, ownerSeo: true, reason: ended ? 'plan_cancelled' : 'seo_disabled' }, deps);
-  }
   if (ended && live.length && !deps.keepPublished) {
+    for (const s of live) await releaseArticleTarget(db, cid, s.id, 'plan_cancelled', event, { ...deps, whole: true });
     const gone = await db.from('sites').update({ published: false, published_html: null }).eq('company_public_id', cid).eq('published', true).select('id');
     if (gone.error) console.error('[company-sites] 契約の終わったサイトを非公開にできません:', cid, plain(gone.error));
     else did.unpublished = gone.data?.length ?? 0;
@@ -86,10 +81,7 @@ export async function syncCompanySites(db: SupabaseClient, cid: string, before: 
   const revalidate = deps.revalidate ?? ((path: string) => revalidatePath(path));
   for (const s of sites) if (s.slug) { try { revalidate(`/hp/${s.slug}`); } catch (e) { console.error('[company-sites] 公開ページを作り直せません:', s.id, plain(e)); } }
 
-  if (!seo(before) && seo(now)) {
-    did.seo = 'on';
-    for (const s of live) await reactivateWhenReady(target(s), { event, ownerSeo: true }, deps);
-  }
+  if (did.seo !== 'same' && live.length && !did.unpublished) await syncArticleTarget(db, cid, event, deps);
   if (did.unpublished) {
     try {
       const who = await contactPerson(db, cid);

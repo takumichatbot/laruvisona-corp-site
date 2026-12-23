@@ -10,12 +10,12 @@ import { canonicalBase } from '@/lib/public-site-url';
 import { sitePublishedEmail } from '@/lib/site-published-email';
 import { Resend } from 'resend';
 import { registerWhenReady, syncPublicationTarget } from '@/lib/publication-target-sync';
+import { releaseArticleTarget, syncArticleTargetLater, targetHold } from '@/lib/hp-account/article-target';
 import { siteContentVersion, readExpectedVersion } from '@/lib/site-version';
 import { readContactBody } from '@/lib/contact-contract';
 import { refuseWhileDeleting } from '@/lib/account-deletion';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, scopeCid, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
-import { withCompanyIds } from '@/lib/hp-account/site-laru';
 import { laruEntitlementFor, readPlan } from '@/lib/hp-account/plan';
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -188,16 +188,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   /*
     LARU SEO の記事の正規の公開先（Publication Target）。公開を終え、記事ページが 200 を返すのを確かめてから登録する
     （lib/publication-target-sync.ts）。登録できなくても公開は止めない（登録前は LARU 側が正規のまま＝安全）。
+    LARU アカウントの形では、会社で 1 つのサイトに決めて、答えを返したあとで登録する（lib/hp-account/article-target.ts）。
   */
-  const ownerSeo = (await laruEntitlementFor(ctx)).seo;
-  const seoTarget = await registerWhenReady(
-    { id: site.id, slug: updated.slug, custom_domain: site.custom_domain, settings_json: withCompanyIds(site.settings_json, scopeCid(ctx.scope)) },
-    { event: 'site_published', ownerSeo },
-  );
+  let seoPublication = 'later';
+  if (ctx.mode === 'larubot') await syncArticleTargetLater(service, scopeCid(ctx.scope), 'site_published');
+  else {
+    const ownerSeo = (await laruEntitlementFor(ctx)).seo;
+    const seoTarget = await registerWhenReady(
+      { id: site.id, slug: updated.slug, custom_domain: site.custom_domain, settings_json: site.settings_json },
+      { event: 'site_published', ownerSeo },
+    );
+    seoPublication = seoTarget.kind === 'skipped' ? `skipped:${seoTarget.reason}` : seoTarget.kind;
+  }
 
   return NextResponse.json({
     success: true,
-    seoPublication: seoTarget.kind === 'skipped' ? `skipped:${seoTarget.reason}` : seoTarget.kind,
+    seoPublication,
     versionSaved: !versionResult.error,
     ...versionResult.error ? { warning: '公開は完了しましたが、版履歴を保存できませんでした' } : {},
     slug: updated.slug,
@@ -227,11 +233,11 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     止められなかったら非公開を保留する（LARU 側の旧入口が 404 の記事ページへ 301 し続ける時間を作らない）。
   */
   if (owned.published) {
-    const ownerSeo = (await laruEntitlementFor(ctx)).seo;
-    const stopped = await syncPublicationTarget({ ...owned, settings_json: withCompanyIds(owned.settings_json, scopeCid(ctx.scope)) }, 'deactivate', { event: 'site_unpublished', ownerSeo, reason: 'site_unpublished' });
-    if (!stopped.safeForRemoval) {
-      return NextResponse.json({ error: '記事の公開先の切り替えができなかったため、非公開を保留しました。少し時間をおいてもう一度お試しください', code: 'publication_target_pending' }, { status: 503 });
-    }
+    // LARU アカウントの形では、会社にほかの公開中のサイトがあれば、記事はそちらへ移す
+    const safe = ctx.mode === 'larubot'
+      ? await releaseArticleTarget(ctx.service(), scopeCid(ctx.scope) ?? '', id, 'site_unpublished', 'site_unpublished')
+      : (await syncPublicationTarget(owned, 'deactivate', { event: 'site_unpublished', ownerSeo: (await laruEntitlementFor(ctx)).seo, reason: 'site_unpublished' })).safeForRemoval;
+    if (!safe) return NextResponse.json({ error: targetHold('非公開'), code: 'publication_target_pending' }, { status: 503 });
   }
 
   const { data: unpublished, error } = await ctx.service()

@@ -77,6 +77,8 @@ export function planChangeNotes(from: string | null | undefined, to: string): st
  * 別のテナントのチャットや記事を自分のサイトに出せてしまうため）。
  */
 export const SERVER_OWNED_SETTING_KEYS = ['larubotPublicId', 'laruseoPublicId', 'larubotRegisteredPlan', 'larubotPublicationRecovery', 'larubotEntitlement',
+  // LARU SEO の記事の公開先として larubot に登録したサイトの印（lib/hp-account/article-target.ts）
+  'laruseoTarget',
   // どの人がつないだ Instagram を出すか（lib/instagram-feed.ts。ほかの人の Instagram を、自分のサイトに出せないように）
   'instagramLink'] as const;
 

@@ -14,6 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { storeApi, LarubotApiError, type HpServerClient, type StoreName } from '@/lib/laru-auth/hp-server-client';
 import { applyStorePlan, companyPlanRow } from '@/lib/hp-account/plan';
 import { companyPlanChanged } from '@/lib/hp-account/company-sites';
+import { syncArticleTargetLater } from '@/lib/hp-account/article-target';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { productKey, type CatalogItem, type ConsumableItem } from './catalog';
 import { companyPlanStatus, isUsable, type StoreSnapshot, type StoreState } from './snapshot';
@@ -172,6 +173,8 @@ async function forwardSubscription(deps: GatewayDeps, row: SubRow, item: Catalog
         periodEnd: isUsable(row.state) ? row.period_end : null, autoRenew: row.auto_renew, eventAt: row.event_at,
         storeRef: row.store_ref, environment: larubotEnv(row.environment),
       });
+      // LARU SEO を買った：公開中のサイトに、記事の一覧（コラム）をすぐに出す（lib/hp-account/article-target.ts）
+      if (item.service === 'seo') await syncArticleTargetLater(deps.db, row.cid, `seo_${row.state}`);
       return null;
     }
     // LARU HP のプラン：試しの購入は、決めた会社・運営の試し用のアカウント・もう写してあるもの（と手元の Xcode の試験）だけ
