@@ -53,7 +53,10 @@ function serverMessage(e: unknown, fallback: string): string {
 }
 
 /** sent：larubot・会社の契約まで届いたか（false は、受け取っただけ。サーバーがあとで送り直す） */
-type Delivered = { done: true; kind: string; sent: boolean } | { done: false; message: string; other?: boolean };
+type Delivered = { done: true; kind: string; sent: boolean; test: boolean } | { done: false; message: string; other?: boolean };
+/** TestFlight などの試しの購入で、この会社には写さないもの（料金はかからない）。「反映まで少しかかる」と言うと、ずっと待たせてしまう */
+const isTestOnly = (r: Record<string, unknown>): boolean => r.error === 'sandbox_not_allowed';
+const TEST_ONLY = '試しの購入なので、この会社には反映されません（料金はかかりません）。';
 /** この Apple ID・Google アカウントの定期購入が、別の会社のものだったとき（1 つのアカウントで持てるのは、サービスごとに 1 つ） */
 export const otherCompanyMessage = (product: string): string => (storeKind() === 'google'
   ? `この Google アカウントでは、別の会社で ${product} をご契約中です。1 つの Google アカウントで契約できるのは、サービスごとに 1 社です。この会社では、別の Google アカウントでお申し込みください。`
@@ -66,11 +69,11 @@ export async function deliver(t: StoreTx): Promise<Delivered> {
       // 更新の情報（自動更新が入っているか）も、あれば一緒に渡す
       const r = await api('/api/laru/store/apple', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transaction: t.jws, ...(t.renewalJws ? { renewal: t.renewalJws } : {}) }) });
       await LaruStore.finish({ transactionId: t.transactionId }).catch(() => undefined);
-      return { done: true, kind: String(r.kind ?? ''), sent: r.sent !== false };
+      return { done: true, kind: String(r.kind ?? ''), sent: r.sent !== false, test: isTestOnly(r) };
     }
     if (t.state !== 'purchased') return { done: false, message: 'お支払いの承認を待っています。承認されると、自動で反映されます。' };
     const r = await api('/api/laru/store/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ product_id: t.productId, purchase_token: t.purchaseToken }) });
-    return { done: true, kind: String(r.kind ?? ''), sent: r.sent !== false };
+    return { done: true, kind: String(r.kind ?? ''), sent: r.sent !== false, test: isTestOnly(r) };
   } catch (e) {
     return { done: false, other: e instanceof ApiError && e.status === 409, message: serverMessage(e, '購入は完了しています。反映に時間がかかっています。少し待ってから「購入を復元」を押してください。') };
   }
@@ -126,7 +129,7 @@ export async function buy(d: ItemDef): Promise<BuyOutcome> {
     // この会社にはストアのご契約が無いのに、このアカウントには同じ枠の定期購入がある：別の会社のものか、まだ反映されていない購入。
     // このまま買うと、その会社のプランが替わってしまうので、買わない（この会社のものなら、いま反映する）
     const got = await deliver(cur);
-    if (got.done) return { ok: true, message: 'この端末にあった購入を、この会社に反映しました。プランを替えるときは、もう一度お選びください。' };
+    if (got.done) return { ok: true, message: got.test ? TEST_ONLY : 'この端末にあった購入を、この会社に反映しました。プランを替えるときは、もう一度お選びください。' };
     return { ok: false, message: got.other ? otherCompanyMessage(serviceProduct(d.service)) : got.message };
   }
   if (intent.reason === 'change_in_store') {
@@ -155,12 +158,14 @@ export async function buy(d: ItemDef): Promise<BuyOutcome> {
   if (r.status === 'owned') return { ok: false, message: 'このアカウントで、すでに購入済みです。「購入を復元」を押してください。' };
   if (r.status !== 'purchased') return { ok: false, message: '購入の結果を確かめられませんでした。「購入を復元」を押してください。' };
   const txs: StoreTx[] = store === 'apple' ? [r as AppleTx] : (r.purchases ?? []);
-  let firstError = '';
+  let firstError = '', testOnly = false;
   for (const t of txs) {
     const got = await deliver(t);
     if (!got.done && !firstError) firstError = got.message;
+    if (got.done && got.test) testOnly = true;
   }
   if (firstError) return { ok: false, message: firstError };
+  if (testOnly) return { ok: true, message: TEST_ONLY };
   // 安いプランへの変更は、次の更新日から（App Store は、それまで今のプランのまま）
   const later = store === 'apple' && d.kind !== 'extra' ? await waitingChange(d, r as AppleTx) : null;
   return { ok: true, message: later ?? doneMessage(d), started: !later };
@@ -207,13 +212,15 @@ export async function restore(): Promise<{ message: string; ok: boolean }> {
   }
   const usable = list.filter((t) => (isAppleTx(t) ? !t.revoked : t.state === 'purchased'));
   if (usable.length === 0) return { ok: true, message: 'このアカウントで復元できる購入はありませんでした。' };
-  let done = 0;
+  let done = 0, testOnly = false;
   let firstError = '';
   for (const t of usable) {
     const got = await deliver(t);
-    if (got.done) done++;
+    if (got.done && got.test) testOnly = true;
+    else if (got.done) done++;
     else if (!firstError) firstError = got.message;
   }
+  if (testOnly && !done && !firstError) return { ok: true, message: TEST_ONLY };
   return firstError
     ? { ok: false, message: done ? `${done} 件を復元しました。${firstError}` : firstError }
     : { ok: true, message: `${done} 件の購入を復元しました。` };

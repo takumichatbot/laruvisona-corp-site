@@ -105,6 +105,14 @@ await step('larubot のサービス（LARUbot）：渡せなかった購入', as
   ok('開き直すと、自分で反映する', /この端末の購入を、この会社に反映しました/.test(await text('plans-note')), await text('plans-note'));
   ok('LARUbot の今の契約', (await text('plans-current')).includes(`Starter（App Store）。次の更新日 ${day()}`), await text('plans-current'));
 });
+await step('TestFlight の試しの購入を、larubot が受けない会社：待たせずに、反映されないと言う', async () => {
+  await click('nav-back'); await click('open-plans-seo'); let test = true;
+  await ctx.route('**/api/laru/store/apple', (r) => (test ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'subscription', state: 'active', period_end: null, sent: false, error: 'sandbox_not_allowed' }) }) : r.fallback()));
+  await click('buy-seo-starter'); await p.waitForFunction(() => /試しの購入/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || ''));
+  ok('反映されないことと、料金がかからないこと', /この会社には反映されません（料金はかかりません）/.test(await text('plans-note')), await text('plans-note'));
+  ok('買ったあとの案内（使えるようになった）は出さない', !await has('plans-next'), '');
+  test = false; await p.evaluate(() => { window.__laruStore.subs = window.__laruStore.subs.filter((x) => !x.productId.includes('.seo.')); }); await click('nav-back');
+});
 await step('別の会社：同じ Apple ID の購入', async () => {
   await switchTo(B); await account(); ok('会社 B には契約が無い', await text('contract-hp') === '無料（サイト 1 つ・プレビューまで）', await text('contract-hp'));
   await click('open-plans'); await p.waitForSelector('[data-testid="plans-other-company"]'); await settle(); await look('plans-other-company');
