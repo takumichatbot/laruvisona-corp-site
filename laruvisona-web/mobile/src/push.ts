@@ -14,6 +14,12 @@ import { appStore } from './store';
 const OPT = (accountId: string) => `laruhp.app.push.optin:${accountId}`;
 const TOKEN = 'laruhp.app.push.token';
 const native = () => Capacitor.isNativePlatform();
+/**
+ * 手元の見本（ブラウザで、画面の流れだけを確かめるとき）。debug-local で VITE_STORE_SAMPLE=1 のビルドに、window.__laruPush があるときだけ使う。
+ * release には入らない（MODE で分けているので、ビルドのときに消える）
+ */
+type PushSample = { enabled?: boolean; blocked?: boolean; allow?: boolean };
+const sample = (): PushSample | null => (import.meta.env.MODE === 'debug-local' && import.meta.env.VITE_STORE_SAMPLE === '1' ? (window as unknown as { __laruPush?: PushSample }).__laruPush ?? null : null);
 const platform = () => (Capacitor.getPlatform() === 'ios' ? 'ios' : 'android');
 
 function obtainToken(timeoutMs = 15000): Promise<string> {
@@ -38,6 +44,7 @@ async function serverCanSend(): Promise<boolean> {
  * blocked：端末の「設定」で、このアプリの通知が止められている（アプリからは、もう許可を求められない。設定を開いて直してもらう）
  */
 export async function pushStatus(accountId: string): Promise<{ supported: boolean; enabled: boolean; blocked: boolean; reason: 'browser' | 'not_ready' | null }> {
+  const s = sample(); if (s && accountId) return { supported: true, enabled: !!s.enabled, blocked: !!s.blocked, reason: null };
   if (!native() || !accountId) return { supported: false, enabled: false, blocked: false, reason: 'browser' };
   if (!(await serverCanSend())) return { supported: false, enabled: false, blocked: false, reason: 'not_ready' };
   const [opt, blocked] = await Promise.all([appStore.get(OPT(accountId)).catch(() => null), pushBlocked()]);
@@ -50,6 +57,7 @@ export async function pushBlocked(): Promise<boolean> {
 export const canOpenSettings = () => Capacitor.getPlatform() === 'ios';
 
 export async function pushEnable(accountId: string): Promise<{ ok: boolean; message: string; blocked?: boolean }> {
+  const s = sample(); if (s && accountId) { s.enabled = !!s.allow; s.blocked = !s.allow; return s.allow ? { ok: true, message: 'この端末で、通知を受け取ります。' } : { ok: false, blocked: true, message: '' }; }
   if (!native() || !accountId) return { ok: false, message: 'この画面では通知を使えません。' };
   if (!(await serverCanSend())) return { ok: false, message: 'この端末への通知は、まだ使えません。' };
   const perm = await PushNotifications.requestPermissions().catch(() => ({ receive: 'denied' as const }));

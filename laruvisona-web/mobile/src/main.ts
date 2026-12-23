@@ -26,7 +26,7 @@ import { exportToHTML } from '@/lib/html-export';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import { siteContentMaterial } from '@/lib/site-content';
 import { billingNoteAfterDeletion, billingNoteBeforeDeletion } from '@/lib/account-deletion-copy';
-import { hpProduct, laruEntitlement } from '@/lib/laru-entitlement';
+import { hpProduct, isBotPlan, isSeoPlan, laruEntitlement } from '@/lib/laru-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types/laruHP';
 import { supabase, currentAccount, currentCompanyNow, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall, usesLaru } from './auth';
@@ -248,7 +248,7 @@ async function go(tab: TabId) {
 }
 
 const LOADING = '読み込んでいます…';
-const note = (text: string, kind: 'info' | 'warn' | 'error' = 'info', testid?: string) =>
+const note = (text: string, kind: 'info' | 'warn' | 'error' | 'ok' = 'info', testid?: string) =>
   h('p', { class: `note ${kind}`, role: kind === 'error' ? 'alert' : 'status', text, 'data-testid': testid });
 const tag = (text: string, kind: 'live' | 'muted' | 'accent' = 'accent') => h('span', { class: `pill ${kind}`, text });
 
@@ -805,6 +805,8 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
   if (!quiet) page({ title: 'ホーム', tab: 'home', home: true }, note(LOADING));
   try {
     const servicesP = companyServices();
+    let canOffer = false;                                      // 通知を受け取りませんか（出してよいか）
+    const offerP = canOfferPush().then((v) => { canOffer = v; return v; }, () => false);
     const laruP: Promise<HomeLaru> = Promise.all([
       servicesP.then((sv) => homeService('call', sv, (cid) => laruData.receptions(cid))),
       servicesP.then((sv) => homeService('chat', sv, (cid) => laruData.conversations(cid))),
@@ -832,12 +834,20 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     const start = h('div', { class: 'start-slot', hidden: true });
     const paintStart = (sv: CompanyServices | null) => { const el = startHidden ? null : startSection(sites, sv, t); start.replaceChildren(...(el ? [el] : [])); start.hidden = !el; };
     if (usesLaru()) { paintStart(plansCache?.services ?? null); void servicesP.then((sv) => { if (live(t)) paintStart(sv); }); }
+    const offer = h('div', { class: 'offer-slot', hidden: true });
+    const paintOffer = (sv: CompanyServices | null) => {
+      if (!canOffer || offer.childElementCount || !(sites.some((x) => x.published) || (data.contacts?.length ?? 0) > 0 || (['call', 'chat', 'seo'] as const).some((k) => { const p = planOf(sv, k); return !!p?.plan && p.plan !== 'free'; }))) return;
+      offer.replaceChildren(pushOfferCard(t)); offer.hidden = false;
+    };
+    if (canOffer) paintOffer(plansCache?.services ?? null);
+    void Promise.all([servicesP.catch(() => null), offerP]).then(([sv]) => { if (live(t)) paintOffer(sv); });
     page({ title: 'ホーム', tab: 'home', home: true, refresh: () => homeScreen({ quiet: true }), keep: quiet },
       h('div', { class: 'greet', 'data-testid': 'home' },
         h('span', { class: 'greet-date', text: todayLabel() }),
         greet),
       sites.length ? null : start,
       summary,
+      offer,
       todo,
       sites.length ? start : null,
       sites.length ? h('section', { class: 'section', 'aria-label': 'あなたのサイト' },
@@ -1449,7 +1459,11 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
     changed: () => { changed = true; },
     upload: src.upload,
     ...(svc === 'hp' ? { photos: hpPhotos } : {}),
-    run: (call, json) => src.client.run(src.scope, call, json),
+    run: async (call, json) => {
+      const done = await src.client.run(src.scope, call, json);
+      if (svc === 'hp' && done.ok && /\/site\.publish(?:\?|$)/.test(call.path)) offerPushAfterPublish(t);
+      return done;
+    },
     allowAi: ensureAi,
     more: (listId, before) => src.client.screen(src.scope, name, { ...params, list: listId, before }),
     reload: (extra, message, keep) => {
@@ -2725,7 +2739,7 @@ function renderSite() {
     h('p', { class: 'hint', text: 'ここでは文章と写真をすぐ直せます。ページや節の追加・並べ替え、色や書体は「ページ・節・デザインを直す」から。' }),
     backButton(s),
     h('div', { class: 'save-bar', 'data-testid': 'save-bar', hidden: (!dirty(s) && !s.saving) || undefined },
-      h('span', { class: 'save-bar-text', text: 'まだ保存していません' }),
+      h('span', { class: 'save-bar-text' }, 'まだ', h('wbr'), '保存して', h('wbr'), 'いません'),
       h('button', { type: 'button', class: 'secondary', onClick: preview }, 'プレビュー'),
       h('button', { type: 'button', class: 'primary', 'data-testid': 'bar-save', disabled: s.saving || undefined, onClick: () => void save() }, '保存')),
   );
@@ -3139,9 +3153,7 @@ function pushSectionOf(t: Ticket, push: Awaited<ReturnType<typeof pushStatus>>, 
   const prefsSlot = h('div', { class: 'push-prefs-slot' });
   const fill = (on: boolean) => { testSlot.replaceChildren(...(on ? [pushTestButton(t)] : [])); prefsSlot.replaceChildren(...(on && prefs ? [pushPrefsBox(t, prefs)] : [])); };
   // 端末の「設定」で止められているとき：アプリからは、もう許可を求められない。設定を開いて、戻ってきたら読み直す
-  const blocked = h('div', { class: 'push-blocked', 'data-testid': 'push-blocked', hidden: !push.blocked || undefined },
-    note('端末の「設定」で、LARU の通知が止められています。受け取るには、「設定」の「通知」で「通知を許可」をオンにしてください。', 'warn'),
-    canOpenSettings() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-settings', onClick: () => { settingsOpened = true; location.href = 'app-settings:'; } }, '端末の設定を開く') : null);
+  const blocked = pushBlockedBox(push.blocked);
   // この端末で受け取るか（端末ごと）。押したら、その場で許可を求める・結び付きを外す
   const device = switchRow({ id: 'push-device', label: 'この端末で通知を受け取る', on: push.enabled, testid: 'push-enable', toggle: async (sw, on) => {
     sw.disabled = true;
@@ -3159,6 +3171,54 @@ function pushSectionOf(t: Ticket, push: Awaited<ReturnType<typeof pushStatus>>, 
 }
 /** 端末の「設定」を開いた：戻ってきたら、通知の欄を読み直す */
 let settingsOpened = false;
+const pushBlockedBox = (on: boolean) => h('div', { class: 'push-blocked', 'data-testid': 'push-blocked', hidden: !on || undefined },
+  note('端末の「設定」で、LARU の通知が止められています。受け取るには、「設定」の「通知」で「通知を許可」をオンにしてください。', 'warn'),
+  canOpenSettings() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-settings', onClick: () => { settingsOpened = true; location.href = 'app-settings:'; } }, '端末の設定を開く') : null);
+
+/* ── 通知を受け取りませんか（2026-12-23）──
+  受け取る切り替えは、右上のアカウントの画面にしか無く、はじめての人は気づけなかった。知らせが届く用事（公開したサイト・使っている電話やチャット・対応待ち）が
+  できたら、ホームとサイトの公開のあとに、1 回だけ聞く。「今はしない」・端末の許可で断ったときは、この端末のこの人には、もう出さない（アカウントの画面からは、いつでも変えられる）
+*/
+const offerKey = () => `push-offer-done:${account?.id ?? ''}`;
+const offerDone = () => void appStore.set(offerKey(), '1').catch(() => undefined);
+async function canOfferPush(): Promise<boolean> {
+  if (!account?.id || (await appStore.get(offerKey()).catch(() => '1')) === '1') return false;
+  const s = await pushStatus(account.id).catch(() => null);
+  return !!s && s.supported && !s.enabled && !s.blocked;
+}
+/** 「通知をオンにする」「今はしない」。オンにしたら、その場で 1 通試せる。close：しまう */
+function pushOfferActions(t: Ticket, close: () => void): HTMLElement {
+  const box = h('div', { class: 'push-offer-actions' });
+  const msg = h('p', { class: 'note warn', role: 'status', 'data-testid': 'push-offer-note', hidden: true });
+  const later = h('button', { type: 'button', class: 'link muted', 'data-testid': 'push-offer-later', onClick: () => { offerDone(); close(); } }, '今はしない') as HTMLButtonElement;
+  const on = h('button', { type: 'button', class: 'primary', 'data-testid': 'push-offer-on' }, '通知をオンにする') as HTMLButtonElement;
+  on.addEventListener('click', async () => {
+    on.disabled = true; later.hidden = true; msg.hidden = true;
+    const r = await pushEnable(account?.id ?? '');
+    if (r.ok || r.blocked) offerDone();
+    if (!live(t)) return;
+    if (r.ok) return box.replaceChildren(note(r.message, 'ok', 'push-offer-done'), pushTestButton(t), h('p', { class: 'note info', 'data-testid': 'push-note', hidden: true }));
+    if (r.blocked) return box.replaceChildren(pushBlockedBox(true));
+    on.disabled = false; later.hidden = false; msg.textContent = r.message; msg.hidden = !r.message;
+  });
+  box.append(msg, on, later);
+  return box;
+}
+const pushOfferText = () => `電話・チャット・問い合わせ・予約が来たら、${/Android/.test(navigator.userAgent) ? 'この端末' : `この ${deviceName()} `}に知らせます。どの知らせを受け取るかは、あとから選べます。`;
+/** ホームに出す形 */
+function pushOfferCard(t: Ticket): HTMLElement {
+  const card = h('section', { class: 'card push-offer', 'aria-label': '通知', 'data-testid': 'push-offer' }, h('h2', { class: 'card-title', text: '通知を受け取る' }), h('p', { class: 'small', text: pushOfferText() }));
+  card.append(pushOfferActions(t, () => card.remove()));
+  return card;
+}
+/** サイトを公開したあと：公開の画面が出てから、下から出す */
+function offerPushAfterPublish(t: Ticket) {
+  void canOfferPush().then((can) => { if (can) window.setTimeout(() => {
+    if (sheetOpen() || document.querySelector('h1')?.textContent !== '公開' || (account?.id ?? null) !== t.who) return;
+    const now: Ticket = { g: nav, who: t.who };
+    const s = openSheet({ title: '問い合わせが来たら、知らせますか？', text: pushOfferText(), testid: 'push-offer-sheet' }, pushOfferActions(now, () => s.close()));
+  }, 900); });
+}
 
 /** 一覧の中の切り替え（名前は左・切り替えは右の端）。アプリのほかの切り替えと同じ形（role=switch のボタン）。名前を押しても切り替わる */
 function switchRow(o: { id: string; label: string; on: boolean; testid: string; toggle: (sw: HTMLButtonElement, on: boolean) => unknown }): HTMLElement {
@@ -3483,19 +3543,42 @@ let noteFor = '';
 const notThisCompany = new Set<string>();
 const ownKey = (cid: string | null, x: StoreTx) => `${cid ?? ''}:${isAppleTx(x) ? x.originalTransactionId : x.purchaseToken}`;
 
-async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = null, message = '', back: () => void = () => void go('home')): Promise<void> {
+/**
+ * 買ったばかりのプランで、次にすること（2026-12-23）。買ったのに、どこから始めればよいか分からないまま終わらないように。
+ * LARU HP は、まだ公開していないサイトの公開（サイトが無ければ、作る所から）。AI のチャット・記事が付くプランなら、それも
+ */
+async function nextSteps(d: ItemDef): Promise<HTMLElement | null> {
+  if (d.kind !== 'plan') return null;
+  const rows: HTMLElement[] = [];
+  const tab = (id: LaruSvc, title: string, sub: string) => rows.push(firstRow(`next-${id}`, title, sub, () => go(id)));
+  if (d.service === 'hp') {
+    const sites = await api('/api/sites').then((r) => (r as { sites?: SiteRow[] }).sites ?? [], () => null);
+    const draft = sites?.find((x) => !x.published);
+    if (sites && !sites.length) rows.push(firstRow('next-site', 'ホームページを作る', '質問に答えると、下書きができます。', () => createSiteScreen()));
+    else if (draft) rows.push(firstRow('next-publish', `「${draft.name}」を公開する`, '公開の準備を確かめて、そのまま公開できます。', () => laruScreen('hp', 'hp.publish', { site: draft.id }, () => void go('hp'), { title: '公開' })));
+    else rows.push(firstRow('next-hp', 'ホームページの画面へ', '使えるようになった機能が、並んでいます。', () => go('hp')));
+    if (isBotPlan(d.plan)) tab('chat', 'AI に答えを教える', 'ホームページのチャットが、お客さまの質問に答えます。');
+    if (isSeoPlan(d.plan)) tab('seo', '記事をつくる', 'キーワードを入れると、AI が下書きを書きます。');
+  } else if (d.service === 'call') tab('call', '電話の受け付けをはじめる', '番号・受付の内容・つなぎ先を、順に決めます。');
+  else if (d.service === 'bot') tab('chat', 'AI に答えを教える', 'よく聞かれることと、その答えを入れます。');
+  else tab('seo', '記事をつくる', 'キーワードを入れると、AI が下書きを書きます。');
+  return h('section', { class: 'section', 'aria-label': '次にすること', 'data-testid': 'plans-next' },
+    h('h2', { class: 'section-title', text: '次にすること' }), h('ul', { class: 'items' }, ...rows.map((el) => h('li', {}, el))));
+}
+
+async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = null, message = '', back: () => void = () => void go('home'), bought: ItemDef | null = null): Promise<void> {
   if (!account) return loginScreen();
   const t = begin(true);
   const quiet = t.base !== undefined;   // 引いて更新・戻ってきたときの読み直し：いまの画面を出したまま読む
   site = null;
-  const again = (text = '') => plansScreen(service, null, text, back);
+  const again = (text = '', d: ItemDef | null = null) => plansScreen(service, null, text, back, d);
   let said = message;                    // いま出している知らせ（買いました、など）。裏での読み直しでは残し、引いて更新したら消す
   const info = SERVICE_INFO[service];
   const store = storeKind();
   const switcher = h('div', { class: 'segmented svc-switch', role: 'group', 'aria-label': 'サービス' },
     ...SERVICE_ORDER.map((k) => h('button', { type: 'button', class: 'seg', 'data-testid': `plans-${k}`, 'aria-pressed': k === service ? 'true' : 'false',
       onClick: () => { if (k !== service) void plansScreen(k, null, '', back); } }, SERVICE_INFO[k].product)));
-  const frame = (...body: Array<Node | null | false>) => page({ title: 'プランとお支払い', svc: info.tab, back, refresh: () => again(behind?.silent ? said : ''), keep: quiet }, switcher, ...body);
+  const frame = (...body: Array<Node | null | false>) => page({ title: 'プランとお支払い', svc: info.tab, back, refresh: () => again(behind?.silent ? said : '', behind?.silent && said ? bought : null), keep: quiet }, switcher, ...body);
   if (!quiet) frame(note(LOADING));
   if (!usesLaru()) { take(t); return frame(note('プランのお申し込みは、LARU アカウントでログインしたときに使えます。', 'info', 'plans-unavailable'), backHomeButton()); }
   const cidNow = laruAuth.companyNow();
@@ -3519,7 +3602,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const ownedPlan = items.find((d) => d.kind === 'plan' && owned.has(itemStoreId(d))) ?? null;
   // 裏での読み直し：出していた知らせ（「次の更新から変わります」など）は、契約の様子が変わっていなければ残す。変わっていたら、もう合わないので消す
   const seen = [...owned].map(([id, x]) => { const n = renewalOf(x); return `${id}:${n?.on}:${n?.next?.apple ?? ''}`; }).sort().join('|');
-  if (quiet && message && seen !== noteFor) { message = ''; said = ''; }
+  if (quiet && message && seen !== noteFor) { message = ''; said = ''; bought = null; }
   if (!quiet) noteFor = seen;
   // この会社が持っている、その 1 つ（ストアの購入・larubot の答え：発信のオプションは services.call.outbound.plan）
   const foreign = (d: ItemDef): boolean => { const x = owned.get(itemStoreId(d)); return !!x && notThisCompany.has(ownKey(cidNow, x)); };
@@ -3534,7 +3617,9 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   // アプリでは買えないご契約（Web・個別のご契約・LARU HP のプランに含む分）：サーバーが断るので、押せない形にして、わけを名前に出す
   const elsewhere = elsewhereLabel(service, st, svcPlan);
 
-  const msg = h('p', { class: `note ${message ? 'info' : 'info'}`, role: 'status', 'data-testid': 'plans-note', text: message, hidden: !message || undefined });
+  const nextCard = bought ? await nextSteps(bought) : null;
+  if (!live(t)) return;
+  const msg = h('p', { class: `note ${bought ? 'ok' : 'info'}`, role: 'status', 'data-testid': 'plans-note', text: message, hidden: !message || undefined });
   const show = (text: string, kind: 'info' | 'warn' | 'error' = 'info', look = true) => { said = text; msg.className = `note ${kind}`; msg.textContent = text; msg.hidden = !text; if (text && look) msg.scrollIntoView({ block: 'nearest' }); };
   let busy = false;
   const storeAccount = store === 'google' ? 'この Google アカウントで' : 'この Apple ID で';
@@ -3559,7 +3644,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
         const r = await buy(d).finally(() => { busy = false; storeBusy = false; });
         if (r.ok) forgetPlans();
         if (!live(t)) { if (r.message) toast(r.message); return; }   // 待っているあいだに別の画面へ移った：買えたかどうかは、必ず知らせる
-        if (r.ok) return void again(r.message);
+        if (r.ok) return void again(r.message, r.started ? d : null);
         btn.disabled = false;
         show(r.message, r.cancelled ? 'info' : 'warn');
       } }, label);
@@ -3647,6 +3732,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   take(t);
   frame(
     msg,
+    nextCard,
     current,
     foreignNote,
     callNote,

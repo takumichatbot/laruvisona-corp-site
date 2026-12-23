@@ -53,14 +53,18 @@ await step('LARU HP を買う', async () => {
   ok('買った知らせ', /ご契約を受け付けました/.test(await text('plans-note')), await text('plans-note'));
   ok('次の更新日が出る', await text('plan-renew-hp') === `次の更新日 ${day()}`, `${await text('plan-renew-hp')} / ${day()}`);
   ok('この会社の契約', (await text('plans-current')).includes(`（App Store）。次の更新日 ${day()}`), await text('plans-current'));
-  await click('nav-back'); ok('アカウントの一覧にも出る', (await text('contract-hp')).split('\n').join('|') === `HP単体（App Store）|次の更新日 ${day()}`, await text('contract-hp'));
+  ok('次にすること：まだサイトが無いので、作る所から', await has('plans-next') && await has('next-site') && !await has('next-chat'), await text('plans-next'));
+  await click('next-site'); ok('そのまま、サイトを作る画面へ', (await p.locator('h1').innerText()) === '新しいサイト', await p.locator('h1').innerText());
+  await account(); ok('アカウントの一覧にも出る', (await text('contract-hp')).split('\n').join('|') === `HP単体（App Store）|次の更新日 ${day()}`, await text('contract-hp'));
 });
 await step('上のプランへ（すぐ替わる）', async () => {
   await click('open-plans'); await click('buy-hp-hp-bot'); await p.waitForSelector('[data-testid="plan-renew-hp-bot"]'); await settle();
+  ok('チャットの付くプラン：次にすることに、チャットも出る', await has('next-chat') && !await has('next-seo'), await text('plans-next'));
   ok('上のプランに替わった', await text('plan-renew-hp-bot') === `次の更新日 ${day()}` && await text('buy-hp-hp-bot') === 'ご契約中', await text('plans-current'));
 });
 await step('下のプランへ（次の更新から）', async () => {
   await click('buy-hp-lite'); await p.waitForFunction(() => /更新から/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || '')); await settle(); await look('plans-downgrade');
+  ok('次の更新から替わるときは、「次にすること」は出さない', !await has('plans-next'), await text('plans-next'));
   ok('いつから替わるかの知らせ', (await text('plans-note')).startsWith(`${day()}の更新から「`), await text('plans-note'));
   ok('いまのプランのカードにも出る', (await text('plan-renew-hp-bot')).startsWith(`${day()}の更新から「`), await text('plan-renew-hp-bot'));
   const emit = (on, next) => p.evaluate(([o, n]) => { const s = window.__laruStore; s.subs[0].willAutoRenew = o; s.subs[0].renewsTo = n ?? s.subs[0].productId; s.on.renewal(s.tx(s.subs[0])); }, [on, next]);

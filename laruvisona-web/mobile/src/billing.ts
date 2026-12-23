@@ -11,7 +11,8 @@ import { EXTRAS, OPTIONS, PLANS, itemByStoreId, jpDate, renewalText, sameSlot, t
   4. プランの変更は、最初に買ったストアのアカウント（Apple ID・Google アカウント）でだけ行う（別のアカウントで買うと二重の請求になるため）
 */
 export type StoreMap = Map<string, StoreProduct>;
-export type BuyOutcome = { ok: true; message: string } | { ok: false; message: string; cancelled?: boolean };
+/** started：プランが、いまから使えるようになった（承認待ち・次の更新から・前の購入の反映ではない） */
+export type BuyOutcome = { ok: true; message: string; started?: boolean } | { ok: false; message: string; cancelled?: boolean };
 
 const storeIdOf = (d: ItemDef): string => (storeKind() === 'apple' ? d.apple : d.google);
 
@@ -162,7 +163,7 @@ export async function buy(d: ItemDef): Promise<BuyOutcome> {
   if (firstError) return { ok: false, message: firstError };
   // 安いプランへの変更は、次の更新日から（App Store は、それまで今のプランのまま）
   const later = store === 'apple' && d.kind !== 'extra' ? await waitingChange(d, r as AppleTx) : null;
-  return { ok: true, message: later ?? doneMessage(d) };
+  return { ok: true, message: later ?? doneMessage(d), started: !later };
 }
 /** 買った商品が「次の更新から」になったとき（App Store の、下のプランへの変更）の知らせ。すぐ替わったときは null */
 async function waitingChange(d: ItemDef, got: AppleTx): Promise<string | null> {
