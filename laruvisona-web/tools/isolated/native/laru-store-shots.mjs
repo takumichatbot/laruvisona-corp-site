@@ -24,7 +24,10 @@ const row = async (label) => { const at = (await cmd('look')).labels.findIndex((
 await dev.install(); await dev.launch();
 await step('ログイン', async () => {
   await waitConnected(120000); await wait('#email'); await fill('#email', 'owner@example.com'); await fill('#password', 'Passw0rd-101'); await click('form.login-form button[type="submit"]');
-  await H.answerAi(); await wait('[data-testid="home-summary"]', 60000); await shot('home'); return true;
+  await H.answerAi(); await wait('[data-testid="home-summary"]', 60000); await settle();
+  // 「通知を受け取る」の案内は、しまってから撮る（一度しまうと、もう出ない）
+  if (await cmd('count', { sel: '[data-testid="push-offer-later"]' })) { await click('[data-testid="push-offer-later"]'); await sleep(300); }
+  await shot('home'); return true;
 });
 await step('電話', async () => { await tab('call'); await wait('[data-testid="reception-row"]'); await shot('call'); await click('[data-testid="reception-row"]'); await wait('[data-testid="reception-summary"]'); await shot('call-reception'); await back(); return true; });
 await step('チャット', async () => { await tab('chat'); await wait('[data-testid="conversation-row"]'); await click('[data-testid="conversation-row"]'); await wait('[data-testid="chat-ops"]'); await shot('chat'); await back(); return true; });
