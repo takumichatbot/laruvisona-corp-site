@@ -13,10 +13,11 @@ import {
   AppFail, count, doPath, fieldError, invalid, isUuid, notFound, shortTime, toScreen, vText,
   type Action, type Block, type Row, type Screen,
 } from '../wire';
-import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sText, siteIdOf, type SiteRow } from './common';
+import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sBool, sText, siteIdOf, type SiteRow } from './common';
 import { MORE_ROW, moreLink } from './site-more';
 import { contactCounts } from './contacts';
 import { siteNotifyEmail } from '@/lib/site-notify';
+import { verificationCode } from '@/lib/google-verification';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /* ── ホーム ── */
@@ -103,6 +104,32 @@ async function firstSteps(e: Env, site: SiteRow): Promise<Block[]> {
   return [{ type: 'steps', title: '公開までにすること', items: steps }];
 }
 
+/**
+ * 公開したばかりのサイト：次にすること（自分で 1 通送って確かめる・URL を知らせる・Google に見つけてもらう）。2026-12-23
+ * 公開した日は控えていないので、まだあまり見られていない・問い合わせもほとんど無いあいだだけ出す（50 回見られるか、問い合わせが 3 件になったら出さない）
+ */
+const AFTER_VIEWS = 50, AFTER_CONTACTS = 3;
+const justPublished = (site: SiteRow, total: number) => !!site.published && !!publicUrl(site) && (site.view_count ?? 0) < AFTER_VIEWS && total < AFTER_CONTACTS;
+/** site：中身（ページ）まで読んだもの。total：これまでの問い合わせの数 */
+async function afterSteps(e: Env, site: SiteRow, total: number): Promise<Block[]> {
+  const url = publicUrl(site);
+  if (!url || !justPublished(site, total)) return [];
+  const hasForm = pagesOf(site).some((p) => (p.blocks ?? []).some((b) => b.type === 'contact' || b.type === 'booking'));
+  const to = sText(site.settings_json, 'notifyEmail') || await fallbackAddress(e, site);
+  const registered = !!verificationCode(site.settings_json?.googleSiteVerification);
+  const see: Action = { label: 'サイトを見る', open: { url } };
+  const items: Extract<Block, { type: 'steps' }>['items'] = [
+    hasForm
+      ? { title: '自分で 1 通送って、届くか確かめる', text: `公開したサイトを開いて、お問い合わせか予約を 1 通送ってみてください。${to ? `知らせは ${to} へ届きます。` : ''}`, done: total > 0, ...(total > 0 ? {} : { action: see }) }
+      : { title: '公開したサイトを見てみる', text: '写真や文字の大きさを、スマートフォンで確かめてください。', done: false, action: see },
+    { title: 'お店の人やお客さまに知らせる', text: 'URL は、そのまま送れます。QR コードは、レジや名刺に使えます。', done: false, action: { label: 'URL と QR コード', open: toScreen('hp.share', { site: site.id }) } },
+    sBool(site.settings_json, 'noIndex')
+      ? { title: '検索結果に出す', text: 'いまは、検索結果に出ない設定です。集客に使うときは「検索に出す」に替えてください。', done: false, action: { label: '検索の設定を見る', open: toScreen('hp.seo', { site: site.id }) } }
+      : { title: 'Google に見つけてもらう', text: '検索に出るまで、数日から数週間かかることがあります。Google に登録すると、見つけてもらいやすくなります。', done: registered, ...(registered ? {} : { action: { label: '登録のしかたを見る', open: toScreen('hp.gsc', { site: site.id }) } }) },
+  ];
+  return [{ type: 'steps', title: '公開したら、次にすること', items }];
+}
+
 async function homeScreen(e: Env): Promise<Screen> {
   const sites = await listSites(e);
   const admin = isAdmin(e.ctx);
@@ -132,6 +159,10 @@ async function homeScreen(e: Env): Promise<Screen> {
 
   // まだ公開していないサイト：公開までに、次にすること（中身を読めないときは、公開の準備への入口だけ）
   if (!site.published) blocks.push(...await firstSteps(e, site));
+  // 公開したばかりのサイト：公開したら、次にすること
+  const after = justPublished(site, contacts.total)
+    ? await loadSite({ ...e, params: { ...e.params, site: site.id } }).then((full) => afterSteps(e, full.site, contacts.total), () => []) : [];
+  blocks.push(...after);
 
   // 今週のアドバイス（Web のダッシュボードと同じ出し分け・同じ文。上から 2 つ）
   const tips: Block[] = [];
@@ -143,7 +174,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     tips.push({ type: 'note', tone: 'warn', title: `フォローの期限が来ている問い合わせが${contacts.due}件あります`, text: '期限を過ぎた問い合わせを確認し、対応状況を更新しましょう。',
       action: { label: '確認する', open: toScreen('hp.contacts', { site: site.id, follow: 'due' }) } });
   }
-  if (site.published && contacts.total === 0) {
+  if (site.published && contacts.total === 0 && !after.length) {
     tips.push({ type: 'note', tone: 'info', title: 'ボタンの言葉を見直す', text: '「予約する」「見積もりをたのむ」のように、押したあとに何が起きるかが分かる言葉だと、押してもらいやすくなります。',
       action: { label: '編集する', open: { native: 'hp.editor', id: site.id } } });
   }
@@ -220,6 +251,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     ...(url ? [{ label: site.published ? 'URL' : '公開したときの URL', value: url, kind: (site.published ? 'url' : 'text') as 'url' | 'text' }] : []),
     ...(site.updated_at ? [{ label: '最後の保存', value: shortTime(site.updated_at) }] : []),
   ] });
+  if (justPublished(site, 0)) blocks.push(...await afterSteps(e, site, (await contactCounts(e, site.id).catch(() => ({ total: AFTER_CONTACTS }))).total));
   blocks.push({ type: 'note', tone: blocking.length ? 'warn' : 'ok', title: '公開の準備',
     text: blocking.length === 0 ? '公開して困ることは見つかりませんでした。' : `このまま公開すると困ることが ${blocking.length} 件あります。` });
   const write = canWrite(e.ctx);
