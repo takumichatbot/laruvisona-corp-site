@@ -95,6 +95,15 @@ await step('HP の問い合わせから', async () => {
   const link = p.locator('main button', { hasText: 'フォームの受付を見る' }); await link.scrollIntoViewIfNeeded(); await shot('10-hp-contacts');
   await link.click(); await settle(); ok('LARUbot のフォームの受付へ行ける', await title() === 'フォームの受付'); await back(); ok('戻ると、HP の問い合わせ', await title() === '問い合わせ', await title()); await back();
 });
+await step('上の数を押すと、その分だけにしぼる', async () => {
+  const stat = (label) => p.locator('main button.stat', { hasText: label }).first();
+  await tab('chat'); await stat('担当者待ち').click(); await settle(); ok('チャット：担当者待ちだけ', await p.getByTestId('filter-open').getAttribute('aria-pressed') === 'true' && await p.getByTestId('conversation-row').count() === 1);
+  await tab('call'); await stat('未対応').click(); await settle(); ok('電話：未対応だけ', await p.getByTestId('filter-open').getAttribute('aria-pressed') === 'true');
+  await tab('seo'); await stat('下書き').click(); await settle(); ok('SEO：下書きだけ', await p.getByTestId('filter-draft').getAttribute('aria-pressed') === 'true');
+  await tab('hp'); await stat('未読').click(); await settle(); ok('HP：未読から、問い合わせへ', await title() === '問い合わせ', await title());
+  await stat('新規').click(); await settle(); ok('問い合わせ：新規だけ', await p.locator('main .chip[aria-pressed="true"]', { hasText: '新規' }).count() === 1); await shot('21-new'); await back();
+  await stat('累計の訪問').click(); await settle(); ok('HP：訪問から、アクセスへ', await title() === 'アクセス', await title()); await back();
+});
 await step('HP のメニューの「さがす」', async () => {
   await p.getByTestId('hp-menu-top').click(); await p.waitForTimeout(900); const top = await p.getByTestId('menu-search').boundingBox();
   ok('見出しの「メニュー」で、下のメニューまで送られる', !!top && top.y > 60 && top.y < 200, JSON.stringify(top)); await shot('18-hp-menu');

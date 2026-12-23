@@ -152,7 +152,7 @@ jobs:
             > "$RUNNER_TEMP/upload.log" 2>&1 \
             || { grep -E 'error|Error|ITMS' "$RUNNER_TEMP/upload.log" | sort -u | tail -40; tail -40 "$RUNNER_TEMP/upload.log"; exit 1; }
           grep -E 'Upload succeeded|Uploaded|EXPORT SUCCEEDED|ITMS' "$RUNNER_TEMP/upload.log" | sort -u | tail -5
-          echo "TestFlight へ上げました：1.0（${BUILDNO}）・$(git rev-parse --short HEAD)"
+          echo "TestFlight へ上げました：${BUILDNO}・$(git rev-parse --short HEAD)"
 
       - name: 後片付け（この回に作った開発用の証明書を取り消す）
         if: always() && env.ASC_KEY_PATH != ''
