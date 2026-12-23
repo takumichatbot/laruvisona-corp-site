@@ -41,6 +41,14 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
   await p.locator('#estimate').scrollIntoViewIfNeeded();
   await p.waitForTimeout(1200);
 
+  await check('料金の一覧：金額と、大きさで金額がどう変わるかが、試算と同じ数字で書いてある', async () => {
+    const cards = (await p.locator('#services').innerText()).replace(/\s+/g, ' ');
+    for (const t of ['¥120,000〜', '¥40,000〜', '直す所 1か所ごとの金額です', '原因調査のみは ¥25,000', '¥250,000〜', '6ページ目からは、1ページ ¥50,000〜', '¥400,000〜', '2画面まで。 3画面目からは、1画面 ¥200,000〜', '¥1,200,000〜', '6画面まで。 7画面目からは、1画面 ¥200,000〜', 'まずは1画面・2週間 ¥200,000〜', '月額 ¥25,000〜']) is(cards.includes(t), `一覧に「${t}」が無い`);
+    for (const old of ['¥150,000', '¥300,000', '¥500,000', '¥1,500,000', '¥30,000']) is(!cards.includes(old), `前の金額「${old}」が残っている`);
+    await p.locator('#services').scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+    await p.screenshot({ path: `${OUT}/${name === 'スマホ' ? 'sp' : 'pc'}-0-cards.png`, fullPage: false });
+  });
+
   await check('初めは、ふつうのフォーム（引数なし）。試算の説明に、いつ送られるかが書いてある', async () => {
     const src = await frame().getAttribute('src');
     is(/^https:\/\/larubot\.tokyo\/f\/[A-Za-z0-9_-]+$/.test(src), `フォームの URL：${src}`);
@@ -52,11 +60,14 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
   await check('相談のボタン：選んだ内容が、フォームの「お問い合わせ内容」に入る形で開き直す。問い合わせ欄へ移る', async () => {
     await p.locator('input[name="estimate-kind"]').nth(2).check({ force: true });   // ホームページを作りたい・作り直したい
     for (let i = 0; i < 3; i++) await p.locator('button[aria-label="1 つ増やす"]').click();   // 5 → 8 ページ
-    is((await p.locator('#estimate-result').innerText()).includes('押すと、選んだ内容を下のお問い合わせフォームに入れます。'), 'ボタンの下の説明');
+    const result = await p.locator('#estimate-result').innerText();
+    is(result.includes('押すと、選んだ内容を下のお問い合わせフォームに入れます。'), 'ボタンの下の説明');
+    // 大きさで金額を足す（2026-12-24）：5 ページまで ¥250,000、6 ページ目から 1 ページ ¥50,000
+    is(/¥400,000〜/.test(result) && result.includes('6 ページ目から 1 ページ ¥50,000 × 3 ページ'), `8 ページの目安と、その出どころ：${result.replace(/\s+/g, ' ').slice(0, 300)}`);
     const before = formLoads.length;
     await press();
     firstText = await message();
-    is(firstText && firstText.startsWith('【試算の内容】laruvisona.jp/services\n') && firstText.includes('ページの数：8 ページ') && /目安：¥300,000〜（税別）/.test(firstText), `入る文：${firstText}`);
+    is(firstText && firstText.startsWith('【試算の内容】laruvisona.jp/services\n') && firstText.includes('ページの数：8 ページ') && /目安：¥400,000〜（税別）/.test(firstText), `入る文：${firstText}`);
     is(Array.from(firstText).length <= 500, '500 字まで');
     eq(formLoads.length, before + 1, 'フォームを開き直すのは 1 回');
     is(new URL(formLoads.at(-1)).searchParams.get('laru_message') === firstText, '開いた URL の引数');

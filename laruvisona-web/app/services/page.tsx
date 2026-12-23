@@ -38,10 +38,12 @@ export const metadata: Metadata = {
 
 // サービスと料金。金額はすべて「〜」で幅を持たせた参考価格（確定金額ではない）。
 // 金額と名前は lib/dev-prices.ts から（下の見積もりの試算と同じ表。ここに数字を直に書かない）。
+// size：大きさで金額がどう変わるか（2026-12-24。下の試算が足す金額と同じことを、ここにも書く。試算にだけ出る数字を作らない）。
 const SERVICES: {
   no: string;
   title: string;
   price: string;
+  size?: string;
   note?: string;
   desc: string;
   points: string[];
@@ -65,6 +67,7 @@ const SERVICES: {
     no: P.repair.no,
     title: P.repair.title,
     price: `${yen(P.repair.from)}〜`,
+    size: '直す所 1か所ごとの金額です',
     note: `原因調査のみは ${yen(P.repair.investigate)}（修理に進む場合は調査費を差し引きます）`,
     desc: 'フォームが送れない、メールが届かない、表示が崩れる。原因を調べて直します。小さな困りごとでも構いません。',
     points: [
@@ -78,6 +81,7 @@ const SERVICES: {
     no: P.homepage.no,
     title: P.homepage.title,
     price: `${yen(P.homepage.from)}〜`,
+    size: `${P.homepage.pages + 1}ページ目からは、1ページ ${yen(P.homepage.perPage)}〜`,
     note: `${P.homepage.pages}ページ程度／公開作業まで。既存サイトの改修は内容によりこれ以下でも承ります`,
     desc: '企業・店舗の顔になるホームページを、新規でも作り直しでも。今のサイトを活かした部分改修もできます。',
     points: [
@@ -91,6 +95,7 @@ const SERVICES: {
     no: P.system.no,
     title: P.system.title,
     price: `${yen(P.system.from)}〜`,
+    size: `${P.system.screens}画面まで。\n${P.system.screens + 1}画面目からは、1画面 ${yen(P.system.perScreen)}〜`,
     note: 'まずは1画面・2週間から。動くものを見てから広げられます',
     desc: '見積・受注・案件の進捗・請求・日報。紙やエクセルで回している仕事を、画面の上で回るようにします。',
     points: [
@@ -104,6 +109,7 @@ const SERVICES: {
     no: P.webservice.no,
     title: P.webservice.title,
     price: `${yen(P.webservice.from)}〜`,
+    size: `${P.webservice.screens}画面まで。\n${P.webservice.screens + 1}画面目からは、1画面 ${yen(P.webservice.perScreen)}〜`,
     note: `まずは1画面・2週間 ${yen(P.webservice.firstScreen)}〜 から。既存サイトへの決済追加のみなら、これより小さく収まることもあります`,
     desc: '新しいサービスを、企画の整理から開発・公開・運用まで。クレジットカード決済を含むサービスの実績があります。',
     points: [
@@ -440,6 +446,8 @@ export default function ServicesPage() {
                     </div>
                     <div className="sm:text-right">
                       <div className="text-2xl font-bold text-blue-300 whitespace-nowrap">{s.price}</div>
+                      {/* 大きさで金額がどう変わるか（下の試算と同じ決まり） */}
+                      {s.size && <div className="mt-1 whitespace-pre-line text-xs leading-relaxed text-slate-400">{s.size}</div>}
                     </div>
                   </div>
                   <p className="text-slate-300 text-sm leading-relaxed mb-4">{s.desc}</p>
