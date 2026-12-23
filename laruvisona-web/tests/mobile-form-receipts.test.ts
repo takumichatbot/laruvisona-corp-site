@@ -104,9 +104,9 @@ test('HP のメニューの「さがす」：ふだんの言葉・プランで�
   assert.deepEqual(names('  '), ['公開', 'サイトの設定', 'サイトの複製・削除', '独自ドメイン']);
 });
 
-test('全部のサービスからさがす：題に当たるものを先に・空なら出さない', () => {
-  const all = [{ title: 'サイトの設定', sub: '問い合わせの届け先', screen: 'hp.site', group: 'サイト' }, { title: '問い合わせ', sub: null, screen: 'hp.contacts', group: '応対' }, { title: '通知', sub: null, screen: 'app.push', group: null, words: 'お知らせ プッシュ' }];
-  assert.deepEqual(findPlaces(all, '問い合わせ').map((x) => x.title), ['問い合わせ', 'サイトの設定']);
+test('全部のサービスからさがす：題 → 説明 → 言いかえの順・空なら出さない', () => {
+  const all = [{ title: 'フォームの受付', sub: '届いたもの', screen: 'app.forms', group: null, words: '問い合わせ' }, { title: 'サイトの設定', sub: '問い合わせの届け先', screen: 'hp.site', group: 'サイト' }, { title: '問い合わせ', sub: null, screen: 'hp.contacts', group: '応対' }, { title: '通知', sub: null, screen: 'app.push', group: null, words: 'お知らせ プッシュ' }];
+  assert.deepEqual(findPlaces(all, '問い合わせ').map((x) => x.title), ['問い合わせ', 'サイトの設定', 'フォームの受付']);
   assert.deepEqual(findPlaces(all, 'プッシュ').map((x) => x.title), ['通知']);
   assert.deepEqual(findPlaces(all, ' '), []);
 });

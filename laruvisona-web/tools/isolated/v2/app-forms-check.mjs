@@ -132,6 +132,11 @@ await step('フォームが無い', async () => {
   await tab('chat'); await p.getByTestId('forms-open').click(); await settle(); await shot('13-none');
   ok('作り方への入口が出る', /まだありません/.test(await text('form-receipts-empty')) && await has('forms-first'));
 });
+console.log('— パスワードを変える');
+await step('アカウントの画面から', async () => {
+  await p.getByTestId('account-top').click(); await settle(); await p.getByTestId('password-change').click(); await p.getByTestId('confirm-ok').waitFor(); await shot('19-password');
+  await p.getByTestId('confirm-ok').click(); await p.waitForSelector('#reset-email'); ok('決め直しの画面に、メールアドレスが入っている', await title() === 'パスワードの再設定' && await p.inputValue('#reset-email') === 'owner@example.com', await title());
+});
 ok('画面の誤りが無い', errs.length === 0, [...new Set(errs)].join(' / '));
 await b.close(); await post('/__test/reset');
 console.log(fails.length ? `${fails.length} 件 NG` : 'すべて OK');

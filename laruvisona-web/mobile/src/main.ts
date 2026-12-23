@@ -733,6 +733,17 @@ function reportLink(t: Ticket, ref: string, reload: () => unknown): HTMLElement 
   return h('button', { type: 'button', class: 'link muted report-link', 'data-testid': 'report', onClick: () => openReport(t, ref, reload) }, 'AI の内容・迷惑な相手を報告する');
 }
 
+/**
+ * パスワードを変える（アカウントの画面・さがす）。決め直すと、どの端末のログインも終わるので、先にこの端末からログアウトして、決め直しの画面へ進む
+ * （前は、ログアウトして「パスワードを忘れた」を探すしかなかった。2026-12-23）
+ */
+async function changePassword() {
+  const mail = account?.email ?? '';
+  if (!(await confirmSheet({ title: 'パスワードを変えますか？', text: `${mail || '登録したメールアドレス'} に届く数字を入れて、新しいパスワードを決めます。先に、この端末からログアウトします。変えると、ほかの端末のログインも終わります。`, ok: '進む', cancel: 'やめる' }))) return;
+  await logout();
+  if (!account) laruResetScreen(mail);
+}
+
 let loggingOut = false;
 async function logout() {
   if (loggingOut || !(await confirmLeave('logout'))) return;
@@ -1042,7 +1053,7 @@ async function findScreen(q = ''): Promise<void> {
   const [menu, hp] = await Promise.all([companyMenu(), hpScreens.screen(HP_SCOPE, 'hp.home', hpSite ? { site: hpSite } : {}).catch(() => null)]);
   if (!live(t)) return;
   const into = (open: (back: Back) => unknown) => () => enter(t, open, again);
-  const app = (svc: TabId, screen: string, title: string, sub: string, words: string, open: () => void): Place => ({ svc, screen, title, sub, words, group: null, open });
+  const app = (svc: TabId, screen: string, title: string, sub: string, words: string | undefined, open: () => void): Place => ({ svc, screen, title, sub, words, group: null, open });
   const laru = (['call', 'chat', 'seo', 'account'] as MenuSvc[]).flatMap((svc) => menuGroups(menu, svc).flatMap((g) => g.items.map((it): Place => ({
     svc: svc === 'account' ? 'home' : svc, screen: it.screen, title: it.title, sub: it.sub, group: g.title, locked: !!it.locked, open: () => openMenuItem(t, svc, it, again) }))));
   const home = hp?.ok ? hp.value : null;
@@ -1055,19 +1066,28 @@ async function findScreen(q = ''): Promise<void> {
     app('chat', 'app.chat', 'チャットの会話', 'お客さまとの会話・返信', '返事 履歴 担当者 メッセージ', () => void go('chat')),
     ...(hasForms(menu) ? [app('chat', 'app.forms', 'フォームの受付', 'Web フォームに届いた問い合わせ', 'お問い合わせ 受付 届いた 返信', into((back) => formReceiptsScreen(back)))] : []),
     ...(hpId ? [
-      app('hp', 'app.editor', 'サイトを編集する', '文章と写真を直す', '直す 変える 書き換え 写真 画像 文字 ホームページ', into((back) => { hpSite = hpId; return openSite(hpId, { back: () => back(true) }); })),
-      app('hp', 'hp.edit', 'ページとデザイン', 'ページと節の追加・並べ替え・色と文字', '色 フォント 書体 テーマ 節 ページ 追加 並べ替え デザイン 見た目', into((back) => laruScreen('hp', 'hp.edit', { site: hpId }, back))),
+      app('hp', 'app.editor', 'サイトを編集する', '文章と写真を直す', '直す 変える 書き換え 写真 画像 文字 ホームページ 電話番号 住所', into((back) => { hpSite = hpId; return openSite(hpId, { back: () => back(true) }); })),
+      app('hp', 'hp.edit', 'ページとデザイン', 'ページと節の追加・並べ替え・色と文字', undefined, into((back) => laruScreen('hp', 'hp.edit', { site: hpId }, back))),
       app('hp', 'app.preview', 'プレビュー', '公開する前の見た目を確かめる', '確認 見る 表示', () => void previewSaved(hpId)),
     ] : []),
     app('hp', 'app.sites', 'サイトのホーム', 'サイトの状態・公開までの手順・ほかのサイトへの切り替え', '新しいサイト 作る 切り替え ホームページ', () => void go('hp')),
     app('seo', 'app.seo', '記事の一覧', '下書き・公開した記事', '記事 ブログ 公開', () => void go('seo')),
     app('home', 'app.todo', '対応が必要なもの', '電話・チャット・フォーム・HP の、まだ対応していないもの', '未対応 未読 やること 受付', into((back) => todoScreen(back))),
-    ...(['call', 'bot', 'hp', 'seo'] as ServiceKey[]).map((k) => app('home', `app.plans.${k}`, `${SERVICE_INFO[k].product} のプランとお支払い`, '料金・申し込み・変更・解約・購入の復元', '値段 月額 課金 サブスク カード 契約 やめる アップグレード', plans(k))),
+    ...(['call', 'bot', 'hp', 'seo'] as ServiceKey[]).map((k) => app('home', `app.plans.${k}`, `${SERVICE_INFO[k].product} のプランとお支払い`, '料金・申し込み・変更・解約・購入の復元',
+      `値段 月額 課金 サブスク カード 契約 やめる アップグレード 請求書 領収書${k === 'call' ? ' 営業電話 発信 オプション' : ''}`, plans(k))),
     ...laru, ...hpRows,
+    app('home', 'app.account', 'アカウントと契約', 'ログイン中のメールアドレス・会社の切り替え・契約の一覧', '設定 会社名 プロフィール', () => void leaveTo(() => accountScreen())),
+    app('home', 'app.password', 'パスワードを変える', 'メールに届く数字で、新しく決める', '忘れた ログイン セキュリティ', () => void changePassword()),
+    ...(keepNow()?.account ? [app('home', 'app.keep', `この ${deviceName()} に保存したログイン`, 'Face ID などでのログインの情報を消す', 'face id 顔 指紋 自動ログイン パスワード', () => void leaveTo(() => accountAt(`この ${deviceName()} に保存したログイン`)))] : []),
     app('home', 'app.push', '通知', 'この端末で受け取る知らせを選ぶ', 'お知らせ プッシュ 音 届かない 知らせ', () => void leaveTo(() => accountAt('通知'))),
-    app('home', 'app.theme', '画面の色', 'ホワイト・ダーク・端末に合わせる', '表示 暗い 黒 白 テーマ', () => void leaveTo(() => accountAt('表示'))),
+    app('home', 'app.theme', '画面の色', 'ホワイト・ダーク・端末に合わせる', '表示 暗い 黒 白 テーマ ダークモード 夜', () => void leaveTo(() => accountAt('表示'))),
+    app('home', 'app.text', '文字の大きさ', 'iPhone の設定に合わせて変わる', '小さい 大きい 読みにくい 見えない', () => {
+      const s = openSheet({ title: '文字の大きさ', text: '端末の「設定」→「画面表示と明るさ」→「テキストサイズを変更」で大きくすると、このアプリの文字も大きくなります。', testid: 'text-sheet' },
+        h('div', { class: 'sheet-actions' }, h('button', { type: 'button', class: 'primary', onClick: () => s.close() }, 'とじる')));
+    }),
     app('home', 'app.ai', 'AI に送る内容', '外部の AI の会社へ送ってよいか', '同意 プライバシー 個人情報', () => void leaveTo(() => aiSettingScreen())),
     app('home', 'app.support', 'お問い合わせ・報告', '使い方・困ったこと・AI の内容の報告', 'ヘルプ サポート 質問 不具合 連絡', into((back) => supportScreen({}, back))),
+    app('home', 'app.legal', '利用規約・プライバシーポリシー', '4 つのサービスとアプリ', '規約 個人情報 特商法', () => void leaveTo(() => accountAt('規約とプライバシー'))),
     app('home', 'app.logout', 'ログアウト', 'この端末だけ', '', () => void leaveTo(() => accountAt('ログアウト'))),
     app('home', 'app.delete', 'アカウントの削除', 'LARU アカウントを消す', '退会 やめる 消す 消したい', () => void leaveTo(() => accountAt('アカウントの削除'))),
   ];
@@ -3704,6 +3724,8 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
       h('button', { type: 'button', class: 'link', onClick: () => void openPage(SERVICE_INFO.bot.terms) }, '利用規約（LARU CALL・LARUbot・LARU SEO）'),
       h('button', { type: 'button', class: 'link', onClick: () => void openPage(SERVICE_INFO.hp.terms) }, '利用規約（LARU HP）')),
     ...savedLoginSection(),
+    h('h2', { text: 'パスワード' }),
+    h('button', { type: 'button', class: 'secondary', 'data-testid': 'password-change', onClick: () => void changePassword() }, 'パスワードを変える'),
     h('h2', { text: 'ログアウト' }),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'logout', onClick: () => void logout() }, 'この端末からログアウトする'),
     h('h2', { text: 'アカウントの削除' }),
