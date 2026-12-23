@@ -1140,18 +1140,29 @@ await check('設定（週次レポート・Google のお店の ID・Instagram）
 });
 
 await check('サイトの複製・削除（管理者）', async () => {
-  const r = await screen('hp.site', { site: second.id });
+  // 入口は、HP の一覧・「サイトの設定」・「ほかのサービス」の 3 か所
+  for (const name of ['hp.home', 'hp.site', 'hp.settings']) assert((await screen(name, { site: second.id })).json.blocks.some((b) => b.type === 'list' && b.items.some((x) => x.open?.screen === 'hp.site.manage')), `${name} からの入口`);
+  const r = await screen('hp.site.manage', { site: second.id });
   const dup = actionOf(r.json, 'このサイトを複製する');
   const made = await press(dup);
   eq(made.status, 200, `複製 ${made.text.slice(0, 200)}`);
   const copyId = made.json.open?.params?.site;
   assert(copyId && copyId !== second.id, '複製したサイトの行き先が無い');
-  const del = actionOf((await screen('hp.site', { site: copyId })).json, 'このサイトを削除する');
+  const del = actionOf((await screen('hp.site.manage', { site: copyId })).json, 'このサイトを削除する');
   eq((await press(del, { who: P.member })).status, 403, 'member の削除');
   const gone = await press(del);
   eq(gone.status, 200, `削除 ${gone.text.slice(0, 200)}`);
   eq(gone.json.open.screen, 'hp.home', '削除のあとの行き先');
   eq((await svc(`/sites?id=eq.${copyId}&select=id`)).length, 0, '消えていない');
+  // 問い合わせの届いたサイト：「削除」と打ってから。問い合わせも一緒に消える
+  const again = (await press(actionOf((await screen('hp.site.manage', { site: second.id })).json, 'このサイトを複製する'))).json.open.params.site;
+  await svc('/contacts', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: again, name: '消す確かめ', email: 'gone@example.com', message: 'x', type: 'contact' }) });
+  const typed = actionOf((await screen('hp.site.manage', { site: again })).json, 'このサイトを削除する');
+  eq(typed.input?.[0]?.key, 'word', '打ってから');
+  eq((await press(typed, { values: { word: 'はい' } })).status, 400, '違う言葉');
+  eq((await svc(`/sites?id=eq.${again}&select=id`)).length, 1, 'まだ残っている');
+  const done = await press(typed, { values: { word: '削除' } }); eq(done.status, 200, `削除 ${done.text.slice(0, 200)}`);
+  eq((await svc(`/sites?id=eq.${again}&select=id`)).length, 0, 'サイトが消えた'); eq((await svc(`/contacts?site_id=eq.${again}&select=id`)).length, 0, '問い合わせも消えた');
 });
 
 await check('ページとデザイン（2026-12-17）：ページを足す・節を足して直す（繰り返しの項目）・並べ替え・消す・デザイン（見本）。閲覧のみは直せない・ほかの会社のサイトは開けない', async () => {

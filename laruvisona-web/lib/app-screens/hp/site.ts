@@ -11,7 +11,7 @@ import type { Page } from '@/types/laruHP';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   AppFail, count, doPath, fieldError, invalid, isUuid, notFound, shortTime, toScreen, vText,
-  type Action, type Block, type Row, type Screen,
+  type Action, type Block, type Done, type Row, type Screen,
 } from '../wire';
 import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sBool, sText, siteIdOf, type SiteRow } from './common';
 import { MORE_ROW, moreLink } from './site-more';
@@ -20,10 +20,13 @@ import { siteNotifyEmail } from '@/lib/site-notify';
 import { verificationCode } from '@/lib/google-verification';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+/** サイトの複製・削除への入口（メニュー・「サイトの設定」・「ほかのサービス」の 3 か所から行ける。消したい人は「設定」を探すため） */
+export const MANAGE_ROW = { id: 'manage', title: 'サイトの複製・削除', sub: '同じ内容でもう 1 つ作る・このサイトを消す', screen: 'hp.site.manage' };
+
 /* ── ホーム ── */
 type MenuRow = { id: string; title: string; sub?: string; screen: string; badge?: number; paid?: string };
 /** サイトのメニュー（Web の道しるべ lib/laruhp-nav.ts と同じ束ね方。アプリに入れた画面だけを出す） */
-function menuGroups(site: SiteRow, o: { unread: number; laru: boolean }): Array<{ title: string; rows: MenuRow[] }> {
+function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean }): Array<{ title: string; rows: MenuRow[] }> {
   return [
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
@@ -58,6 +61,7 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean }): Array<
       { id: 'domain', title: '独自ドメイン', sub: site.custom_domain ? site.custom_domain : 'お持ちのドメインを、公開の URL にする', screen: 'hp.domain' },
       { id: 'share', title: 'QR コード・共有', sub: 'お店に置く QR コード・URL のコピー', screen: 'hp.share' },
       { id: 'versions', title: '保存の履歴', sub: '前の内容に戻す', screen: 'hp.versions' },
+      ...(o.admin ? [MANAGE_ROW] : []),
     ] },
     { title: '分析', rows: [
       { id: 'analytics', title: 'アクセス', sub: '日ごとの訪問数', screen: 'hp.analytics' },
@@ -67,8 +71,8 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean }): Array<
     { title: '代理店', rows: [
       { id: 'agency', title: 'クライアント管理', sub: '預かっているサイトをまとめて見る・クライアントの情報・ブランド・管理画面のドメイン', screen: 'hp.agency', paid: 'whitelabel' },
     ] },
-    { title: '設定', rows: [
-      { id: 'settings', title: '設定・ほかのサービス', sub: 'まとめのメール・Instagram・Google のお店の口コミ', screen: 'hp.settings' },
+    { title: 'つなぐ・受け取る', rows: [
+      { id: 'settings', title: 'ほかのサービス・まとめのメール', sub: 'Instagram・Google のお店の口コミ・検索での見つかり方', screen: 'hp.settings' },
       { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV をメールで受け取る', screen: 'hp.export' },
     ] },
   ];
@@ -189,7 +193,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });
   }
 
-  for (const g of menuGroups(site, { unread: contacts.unread, laru: e.ctx.scope.mode === 'larubot' })) {
+  for (const g of menuGroups(site, { unread: contacts.unread, laru: e.ctx.scope.mode === 'larubot', admin })) {
     const items: Row[] = g.rows.map((r) => {
       const locked = !!r.paid && !planHas(plan, r.paid);
       return {
@@ -338,16 +342,41 @@ async function siteScreen(e: Env): Promise<Screen> {
     ],
     ...(admin ? { submit: { label: 'URL を変える', method: 'PATCH' as const, path: doPath('site.slug', { site: site.id }) } } : {}),
   });
-  const acts: Action[] = [];
-  if (admin) {
-    acts.push({ label: 'このサイトを複製する', method: 'POST', path: doPath('site.duplicate', { site: site.id }), then: 'back',
-      confirm: { title: 'サイトを複製しますか？', text: '同じ内容の、非公開のサイトをもう 1 つ作ります。', ok: '複製する' } });
-    acts.push({ label: 'このサイトを削除する', style: 'danger', method: 'DELETE', path: doPath('site.delete', { site: site.id }), then: 'back',
-      confirm: { title: `「${site.name}」を削除しますか？`, text: '削除すると、サイトの内容・問い合わせ・履歴は元に戻せません。公開中のサイトは、見られなくなります。', ok: '削除する' } });
-  }
-  blocks.push({ type: 'list', id: 'more', items: [{ id: MORE_ROW.id, title: MORE_ROW.title, sub: MORE_ROW.sub, open: moreLink(site.id) }] });
-  if (acts.length) blocks.push({ type: 'buttons', title: 'サイトの複製・削除', items: acts });
+  blocks.push({ type: 'list', id: 'more', items: [
+    { id: MORE_ROW.id, title: MORE_ROW.title, sub: MORE_ROW.sub, open: moreLink(site.id) },
+    ...(admin ? [{ id: MANAGE_ROW.id, title: MANAGE_ROW.title, sub: MANAGE_ROW.sub, open: toScreen(MANAGE_ROW.screen, { site: site.id }) }] : []),
+  ] });
   return { screen: 'hp.site', title: 'サイトの設定', sub: site.name, blocks };
+}
+
+/* ── サイトの複製・削除（2026-12-23） ── */
+const DELETE_WORD = '削除';
+/** 消すと戻せないので、公開中のサイトと、問い合わせの届いたサイトでは、「削除」と打ってから消す */
+const needsWord = (site: SiteRow, contacts: number) => !!site.published || contacts > 0;
+async function manageScreen(e: Env): Promise<Screen> {
+  const { site } = await loadSite(e);
+  const screen = { screen: 'hp.site.manage', title: 'サイトの複製・削除', sub: site.name };
+  if (!isAdmin(e.ctx)) return { ...screen, blocks: [{ type: 'note', tone: 'info', text: 'サイトの複製・削除は、会社の管理者だけができます。' }] };
+  const contacts = await contactCounts(e, site.id).then((x) => x.total, () => 0);
+  const blocks: Block[] = [
+    { type: 'text', title: '複製する', text: '同じ内容の、非公開のサイトをもう 1 つ作ります。' },
+    { type: 'buttons', items: [{ label: 'このサイトを複製する', method: 'POST', path: doPath('site.duplicate', { site: site.id }), then: 'back',
+      confirm: { title: 'サイトを複製しますか？', text: '同じ内容の、非公開のサイトをもう 1 つ作ります。', ok: '複製する' } }] },
+    { type: 'text', title: '削除する', text: 'サイトの内容と、このサイトに届いた問い合わせ・予約・注文・登録者・会員・ブログ・保存の履歴が消えます。元に戻せません。LARU HP のご契約は、そのまま続きます。' },
+  ];
+  // 独自ドメインをつないだまま消すと、そのドメインを、あとでほかのサイトにつなげなくなることがある
+  if (site.custom_domain) {
+    blocks.push({ type: 'note', tone: 'warn', text: `独自ドメイン（${site.custom_domain}）をつないでいます。先に外してから、削除してください。`, action: { label: '独自ドメインを外す', open: toScreen('hp.domain', { site: site.id }) } });
+    return { ...screen, blocks };
+  }
+  if (site.published) blocks.push({ type: 'note', tone: 'warn', text: '公開中です。削除すると、その場で見られなくなります（名刺や QR コードの URL も開けなくなります）。しばらく止めるだけなら、「非公開にする」で足ります。', action: { label: '非公開にする画面へ', open: toScreen('hp.publish', { site: site.id }) } });
+  if (contacts > 0) blocks.push({ type: 'note', tone: 'info', text: `問い合わせが ${count(contacts)} 件あります。残したいときは、先に「データの書き出し」で受け取ってください。`, action: { label: 'データの書き出し', open: toScreen('hp.export', { site: site.id }) } });
+  const confirm = { title: `「${site.name}」を削除しますか？`, text: '元に戻せません。', ok: '削除する' };
+  blocks.push({ type: 'buttons', items: [needsWord(site, contacts)
+    ? { label: 'このサイトを削除する', style: 'danger', method: 'POST', path: doPath('site.remove', { site: site.id }), confirm,
+      input: [{ key: 'word', label: `確かめのため、「${DELETE_WORD}」と入れてください`, type: 'text', required: true, max: 20 }] }
+    : { label: 'このサイトを削除する', style: 'danger', method: 'DELETE', path: doPath('site.delete', { site: site.id }), confirm }] });
+  return { ...screen, blocks };
 }
 
 /* ── 保存の履歴 ── */
@@ -390,6 +419,12 @@ async function shareScreen(e: Env): Promise<Screen> {
 }
 
 /* ── 操作 ── */
+async function removeSite(e: OpEnv): Promise<Done> {
+  const { site } = await loadSite(e);
+  if (site.custom_domain) throw invalid(`独自ドメイン（${site.custom_domain}）をつないでいます。先に外してから、削除してください。`);
+  need(await e.api('DELETE', `/api/sites/${site.id}`), 'サイトを削除できませんでした');
+  return { message: 'サイトを削除しました。', open: toScreen('hp.home') };
+}
 const VERSION = /^[0-9a-f]{32}$/;
 const ops: Module['ops'] = {
   'site.publish': {
@@ -471,10 +506,15 @@ const ops: Module['ops'] = {
   },
   'site.delete': {
     method: 'DELETE',
+    run: (e: OpEnv) => removeSite(e),
+  },
+  /** 公開中・問い合わせのあるサイト：「削除」と打ってもらってから */
+  'site.remove': {
+    method: 'POST',
     async run(e: OpEnv) {
-      const id = siteIdOf(e);
-      need(await e.api('DELETE', `/api/sites/${id}`), 'サイトを削除できませんでした');
-      return { message: 'サイトを削除しました。', open: toScreen('hp.home') };
+      const word = (vText(e.values, 'word') ?? '').replace(/[\s「」『』"'。.]/g, '');
+      if (word !== DELETE_WORD) throw fieldError('word', `「${DELETE_WORD}」と入れてください。`);
+      return removeSite(e);
     },
   },
   'site.restore': {
@@ -490,6 +530,6 @@ const ops: Module['ops'] = {
 };
 
 export const siteModule: Module = {
-  screens: { 'hp.home': homeScreen, 'hp.publish': (e) => publishScreen(e), 'hp.site': siteScreen, 'hp.versions': versionsScreen, 'hp.share': shareScreen },
+  screens: { 'hp.home': homeScreen, 'hp.publish': (e) => publishScreen(e), 'hp.site': siteScreen, 'hp.site.manage': manageScreen, 'hp.versions': versionsScreen, 'hp.share': shareScreen },
   ops,
 };

@@ -410,10 +410,11 @@ test('サイトの設定：変えた項目だけを保存する。URL は決ま�
   const basic = block(sc, 'form', (b) => b.id === 'basic')!;
   assert.deepEqual(basic.fields.map((f) => f.key), ['name', 'description', 'notifyEmail', 'gaTrackingId']);
   assert.equal(basic.fields[1].type === 'textarea' && basic.fields[1].value, '駅前の珈琲店');
-  assert.deepEqual(allActions(sc).map((a) => a.label), ['このサイトを複製する', 'このサイトを削除する']);
+  assert.deepEqual(block(sc, 'list', (b) => b.id === 'more')?.items.map((r) => r.title), ['くわしい設定', 'サイトの複製・削除']);
   const member = await hpRegistry.screen('hp.site', envOf('member', answer, { site: SITE }).env);
   assert.equal(block(member, 'form', (b) => b.id === 'slug')?.submit, undefined);
   assert.deepEqual(allActions(member), []);
+  assert.deepEqual(block(member, 'list', (b) => b.id === 'more')?.items.map((r) => r.title), ['くわしい設定'], '複製・削除の入口は、管理者だけ');
   const ro = await hpRegistry.screen('hp.site', envOf('readonly', answer, { site: SITE }).env);
   assert.ok(block(ro, 'form', (b) => b.id === 'basic')?.fields.every((f) => f.readonly), '閲覧のみの人は、読むだけ');
 
@@ -434,6 +435,45 @@ test('サイトの設定：変えた項目だけを保存する。URL は決ま�
   for (const bad of ['ab', 'さくら', 'a--b', '-abc', 'abc-', 'a b c']) assert.ok((await failOf(hpRegistry.run('site.slug', 'PATCH', op(a.env, { slug: bad })))).extra.fields?.slug, bad);
   const taken = envOf('admin', (c) => (c.method === 'PATCH' ? no(409, { error: 'このURLは既に使われています' }) : answer(c)), { site: SITE });
   assert.deepEqual((await failOf(hpRegistry.run('site.slug', 'PATCH', op(taken.env, { slug: 'sakura-2' })))).extra.fields, { slug: 'このURLは既に使われています' });
+});
+
+test('サイトの複製・削除：HP の一覧と「ほかのサービス」からも行ける。消えるものを書いてから聞く。公開中・問い合わせのあるサイトは「削除」と打ってから', async () => {
+  const contact = { id: C1, site_id: SITE, name: '山田', email: 'y@example.com', message: 'こんにちは', type: 'contact', read: true, created_at: '2026-12-20T00:00:00Z' };
+  const answer = (site: ReturnType<typeof fullSite>, contacts: unknown[] = []) => (c: Call) => (c.method === 'GET' && c.path === `/api/sites/${SITE}` ? ok({ site }) : c.path.startsWith('/api/contacts') ? ok({ contacts }) : c.method === 'DELETE' ? ok({ success: true }) : c.path === '/api/account/profile' || c.path === '/api/digest/settings' ? ok({}) : undefined);
+  const MANAGE = { screen: 'hp.site.manage', params: { site: SITE } };
+  // 入口：HP の一覧（管理者だけ）・「ほかのサービス・まとめのメール」
+  const rows = (sc: Awaited<ReturnType<typeof hpRegistry.screen>>) => sc.blocks.flatMap((b) => (b.type === 'list' ? b.items : []));
+  const home = await hpRegistry.screen('hp.home', envOf('admin', answer(fullSite()), { site: SITE }).env);
+  assert.deepEqual(rows(home).find((r) => r.title === 'サイトの複製・削除')?.open, MANAGE);
+  assert.ok(!rows(await hpRegistry.screen('hp.home', envOf('member', answer(fullSite()), { site: SITE }).env)).some((r) => r.title === 'サイトの複製・削除'));
+  const settings = await hpRegistry.screen('hp.settings', envOf('admin', answer(fullSite()), { site: SITE }).env);
+  assert.deepEqual(rows(settings).slice(-2).map((r) => r.title), ['サイトの設定', 'サイトの複製・削除'], '「設定」で探す人のために');
+
+  // 下書きのまま・問い合わせなし：確かめるだけで消せる
+  const draft = envOf('admin', answer(fullSite()), { site: SITE });
+  const sc = await hpRegistry.screen('hp.site.manage', draft.env);
+  assert.deepEqual(allActions(sc).map((a) => [a.label, a.method, a.input?.length ?? 0]), [['このサイトを複製する', 'POST', 0], ['このサイトを削除する', 'DELETE', 0]]);
+  assert.match(sc.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(''), /問い合わせ・予約・注文・登録者・会員・ブログ.*元に戻せません。LARU HP のご契約は、そのまま続きます。/);
+  assert.deepEqual((await hpRegistry.run('site.delete', 'DELETE', op(draft.env))).open, { screen: 'hp.home' });
+  assert.equal(draft.calls.at(-1)?.path, `/api/sites/${SITE}`);
+
+  // 公開中・問い合わせあり：打ってから
+  const live = envOf('admin', answer(fullSite({ published: true }), [contact]), { site: SITE });
+  const lsc = await hpRegistry.screen('hp.site.manage', live.env);
+  assert.deepEqual(allActions(lsc).map((a) => a.label), ['このサイトを複製する', '非公開にする画面へ', 'データの書き出し', 'このサイトを削除する']);
+  const del = allActions(lsc).at(-1)!;
+  assert.deepEqual([del.method, del.input?.map((f) => f.key), del.style], ['POST', ['word'], 'danger']);
+  for (const word of ['', 'はい', 'delete']) assert.ok((await failOf(hpRegistry.run('site.remove', 'POST', op(live.env, { word })))).extra.fields?.word, word);
+  assert.ok(!live.calls.some((c) => c.method === 'DELETE'), 'まだ消していない');
+  await hpRegistry.run('site.remove', 'POST', op(live.env, { word: ' 「削除」 ' }));
+  assert.equal(live.calls.filter((c) => c.method === 'DELETE').length, 1);
+
+  // 独自ドメインをつないでいる：先に外す（ボタンを出さない・口でも断る）
+  const dom = envOf('admin', answer(fullSite({ published: true, custom_domain: 'shop.example.jp' })), { site: SITE });
+  assert.deepEqual(allActions(await hpRegistry.screen('hp.site.manage', dom.env)).map((a) => a.label), ['このサイトを複製する', '独自ドメインを外す']);
+  assert.match((await failOf(hpRegistry.run('site.delete', 'DELETE', op(dom.env)))).description, /先に外してから/);
+  // メンバー：わけだけ
+  assert.deepEqual(allActions(await hpRegistry.screen('hp.site.manage', envOf('member', answer(fullSite()), { site: SITE }).env)), []);
 });
 
 test('履歴・共有・複製と削除のあとの行き先', async () => {
@@ -1203,6 +1243,18 @@ test('LARU アカウントの形のメニュー：会話ログの代わりに「
   const rows = sc.blocks.flatMap((b) => (b.type === 'list' ? b.items : []));
   assert.ok(rows.some((r) => r.id === 'laru'));
   assert.ok(!rows.some((r) => r.id === 'chatlogs'));
+});
+
+test('問い合わせの一覧：LARUbot の Web フォームの分がどこにあるかを書く。前のアプリには道順の文だけ・新しいアプリ（版 4）には開くボタン', async () => {
+  const noteOf = async (ver?: number) => {
+    const env = { ...envOf('readonly', (c) => (c.path.startsWith('/api/contacts') ? ok({ contacts: [] }) : undefined), { site: SITE }).env, ...(ver ? { ver } : {}) };
+    const b = (await hpRegistry.screen('hp.contacts', env)).blocks.at(-1)!;
+    return b.type === 'note' ? b : null;
+  };
+  for (const ver of [undefined, 3]) { const n = await noteOf(ver); assert.match(n!.text, /「チャット」→「メニュー」→「Web フォーム」/); assert.equal(n!.action, undefined); }
+  const n4 = await noteOf(4);
+  assert.doesNotMatch(n4!.text, /メニュー/);
+  assert.deepEqual(n4!.action?.open, { laru: { service: 'chat', screen: 'bot.crm.forms' } });
 });
 
 test('AI の会社へ送る操作には、どれも印（ai: true）がある（アプリは印だけで同意を確かめる。付け忘れると、聞かずに送ってしまう。2026-12-22）', async () => {
