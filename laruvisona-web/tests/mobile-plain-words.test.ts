@@ -47,6 +47,8 @@ test('プレビュー：地図と動画は、空の箱でなく、何が出る�
   // 背景で動く動画・ほかの枠
   assert.equal(previewFrames('<video src="a.mp4" autoplay muted loop></video>'), '<video src="a.mp4" autoplay muted loop></video>');
   assert.match(previewFrames('<iframe src="https://example.com/x"></iframe>'), /ほかのページの中身/);
+  // スクリプトは枠の中で動かないので、外してから入れる。中身・見た目の決まり（style）は残す
+  assert.equal(previewFrames('<head><style>p{color:red}</style><script type="application/ld+json">{"a":1}</script></head><p>本文</p><script>go()</script>').replace(/<style>noscript[\s\S]*?<\/style>/, ''), '<head><style>p{color:red}</style></head><p>本文</p>');
 });
 
 test('「AI で書き直す」は、見本の記事にも出す（larubot の出荷 381 から開ける）・無料プランの公開は、プランの画面へ進める', () => {
@@ -103,4 +105,27 @@ test('文字の大きさ：iPhone の設定（本文の大きさ。標準 17px�
   assert.deepEqual(built.split('\n').filter((l) => /font(?:-size)?:[^;{}]*\d+px/.test(l.replace(/calc\((?:[\d.]+px|var\(--stat-size, 26px\)) \* var\(--text-k, 1\)\)/g, ''))), [], '率の掛かっていない px の文字が残らない');
   assert.match(built, /font: calc\(16px \* var\(--text-k, 1\)\)\/1\.6 -apple-system/);
   assert.match(built, /\.article-body code \{ font-size: 0\.92em; \}/, 'em の文字は、親についてくる');
+});
+
+test('プレビュー：タブ・「☰」のメニュー・カウントダウンは、スクリプト無しでも動く形に。押したときの動きの書き込みは残さない', () => {
+  const page = (blocks: unknown[]) => exportToHTML([{ id: 'p1', name: 'トップ', path: '/', blocks }, { id: 'p2', name: '会社案内', path: '/about', blocks: [] }] as never, {} as never, {} as never, '見本の店', { siteId: 'x', slug: 'x' } as never);
+  const now = new Date('2026-12-23T00:00:00Z').getTime();
+  const html = previewFrames(page([
+    { id: 't1', type: 'tabs', data: { heading: 'ご案内', items: [{ label: 'はじめての方', body: '保険証をお持ちください' }, { label: '2 回目から', body: 'そのままどうぞ' }, { label: 'お子さま', body: '一緒にどうぞ' }] } },
+    { id: 't2', type: 'tabs', data: { items: [{ label: '平日', body: '10 時から' }, { label: '土日', body: '9 時から' }] } },
+    { id: 'c1', type: 'countdown', data: { heading: '開店まで', targetDate: '2026-12-25T03:04:05Z' } },
+    { id: 'n1', type: 'nav', data: { logo: '見本', links: [{ label: '料金', href: '#price' }] } },
+  ]), now);
+  assert.doesNotMatch(html, /<script|\son[a-z]+="/i);
+  assert.equal(html.match(/<input type="radio" name="pv-tab-0"/g)?.length, 3);
+  assert.equal(html.match(/<input type="radio" name="pv-tab-1"/g)?.length, 2);
+  assert.equal(html.match(/<input type="radio"[^>]* checked>/g)?.length, 2, '初めは、それぞれの 1 つ目');
+  assert.match(html, /<label for="pv-tab-0-1" style="[^"]*">2 回目から<\/label>/);
+  assert.match(html, /保険証をお持ちください/); assert.match(html, /そのままどうぞ/);
+  assert.match(html, /input:nth-of-type\(3\):checked~\[data-tab-panel\]:nth-of-type\(4\)\{display:block!important\}/);
+  assert.equal(html.match(/<input type="checkbox" class="pv-nav" id="pv-nav-\d"><label class="lhp-nav-toggle"/g)?.length, 2, 'ページのメニューと、メニューの節');
+  assert.match(html, /id="cd-d-c1">02</); assert.match(html, /id="cd-h-c1">03</); assert.match(html, /id="cd-m-c1">04</); assert.match(html, /id="cd-s-c1">05</);
+  // 日付が無い・過ぎたカウントダウンは 00 のまま
+  assert.match(previewFrames(page([{ id: 'c2', type: 'countdown', data: { heading: '終わった催し', targetDate: '2020-01-01' } }]), now), /id="cd-d-c2">00</);
+  assert.match(previewFrames(page([{ id: 'c3', type: 'countdown', data: { heading: '日付なし' } }]), now), /id="cd-d-c3">00</);
 });

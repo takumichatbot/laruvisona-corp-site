@@ -87,6 +87,30 @@ await check('ページがいくつもあるサイト：見るページを上の�
   await p.getByTestId('preview-close').click();
 });
 
+await check('タブと「☰」のメニューは、プレビューの中でも押すと替わる・開く。カウントダウンは残りの日数が出る', async () => {
+  const now = (await api(`/api/sites/${siteId}`)).data;
+  const soon = new Date(Date.now() + 5 * 86400000 + 3600000).toISOString();
+  const pages = [{ id: 'p1', name: 'トップページ', path: '/', blocks: [at('hero', { heading: '毎日の暮らしを、ていねいに', bgColor: '#ffffff', textColor: '#111111' }), at('tabs', { heading: 'ご案内', items: [{ label: 'はじめての方', body: '保険証をお持ちください' }, { label: '2 回目から', body: 'そのままどうぞ' }] }), at('countdown', { heading: '開店まで', subtext: '', targetDate: soon, bgColor: '#0f172a', textColor: '#ffffff' })] }, { id: 'p2', name: '会社案内', path: '/about', blocks: [at('heading', { text: '会社のこと' })] }];
+  const put = await api(`/api/sites/${siteId}`, 'PUT', { blocks_json: { v: 2, pages }, expected_version: now.content_version });
+  is(put.status === 200, `中身を替えられない：${JSON.stringify(put).slice(0, 200)}`);
+  await p.locator('main button', { hasText: 'プレビュー' }).first().click();
+  await p.getByTestId('preview-overlay').waitFor();
+  const f = p.frameLocator('[data-testid="preview-frame"]');
+  await f.locator('text=保険証をお持ちください').waitFor();
+  is(!(await f.locator('text=そのままどうぞ').isVisible()), '初めは、1 つ目だけ');
+  await f.locator('label', { hasText: '2 回目から' }).click();
+  is(await f.locator('text=そのままどうぞ').isVisible(), '押したタブの中身が出る');
+  is(!(await f.locator('text=保険証をお持ちください').isVisible()), '前のタブは、しまう');
+  is((await f.locator('.lhp-countdown-timer .lhp-cdt-n').first().innerText()) === '05', `残りの日数：${await f.locator('.lhp-countdown-timer').innerText()}`);
+  is(!(await f.locator('.lhp-nav-menu').isVisible()), 'メニューは、しまってある');
+  await f.locator('label.lhp-nav-toggle').click();
+  is(await f.locator('.lhp-nav-menu').isVisible(), '☰ で開く');
+  await p.screenshot({ path: `${OUT}/3-menu.png` });
+  await f.locator('label.lhp-nav-toggle').click();
+  is(!(await f.locator('.lhp-nav-menu').isVisible()), 'もう一度で閉じる');
+  await p.getByTestId('preview-close').click();
+});
+
 await check('画面の誤りが無い', async () => { is(!errors.length, errors.join(' / ')); });
 await api(`/api/sites/${siteId}`, 'DELETE');
 await b.close();

@@ -304,7 +304,7 @@ await step('プレビュー', async () => {
   const hasText = await cmd('attrIncludes', { sel: '[data-testid="preview-frame"]', name: 'srcdoc', value: TXT1 });
   const limit = await cmd('text', { sel: '[data-testid="preview-limit"]' });
   await sleep(1500); await dev.shot('05-preview');
-  check('プレビュー：スクリプトなしの iframe（sandbox=""）に保存した内容を出し、初版の制限を表示する', sandbox === '' && hasText && /動きのある部分/.test(limit || ''), { sandbox, hasText, limit });
+  check('プレビュー：スクリプトなしの iframe（sandbox=""）に保存した内容を出し、初版の制限を表示する', sandbox === '' && hasText && /公開したページで動きます/.test(limit || ''), { sandbox, hasText, limit });
   if (PLATFORM === 'android') { await dev.back(); await cmd('waitGone', { sel: '[data-testid="preview-overlay"]', ms: 5000 }, 10000).catch(() => {}); check('戻るボタン（Android）：プレビューを閉じる', (await cmd('count', { sel: '[data-testid="preview-overlay"]' })) === 0 && (await cmd('count', { sel: '[data-testid="save-status"]' })) === 1); }
   else { await cmd('click', { sel: '[data-testid="preview-close"]' }); await cmd('waitGone', { sel: '[data-testid="preview-overlay"]' }); }
 });

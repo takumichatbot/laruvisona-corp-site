@@ -2905,7 +2905,8 @@ function withAssetOrigin(html: string): string {
   プレビュー：いま画面にある内容を、公開と同じ書き出し（lib/html-export.ts）で作って、この画面の上に重ねて見せる。
   ・iframe は sandbox=""（スクリプトを動かさない・出どころを持たない）。利用者が入れた文字や埋め込みが、
     この画面のネイティブ機能（写真・通知・保存領域）に届かないようにする。
-  ・初版の制限：スクリプトで動く部分（タブの切り替え・スライド等）は動かない。静的な見た目の確認だけ（画面にもそう出す）。
+  ・スクリプトは動かさないので、タブ・「☰」のメニュー・カウントダウンは、CSS だけで動く形に直して入れる（preview-html.ts）。
+    フォームの送信・予約・購入は動かない（画面にもそう出す）
 */
 let previewClose: (() => void) | null = null;
 function closePreview() { previewClose?.(); previewClose = null; document.querySelectorAll('[data-testid="preview-overlay"]').forEach((e) => e.remove()); }
@@ -2954,7 +2955,7 @@ function showPreview(p: { id: string; name: string; pages: Page[]; meta: Meta; l
     h('div', { class: 'preview-bar' },
       h('span', { text: p.label }),
       h('button', { type: 'button', class: 'ghost', 'data-testid': 'preview-close', onClick: closePreview }, '閉じる')),
-    h('p', { class: 'preview-limit', 'data-testid': 'preview-limit', text: '見た目の確認用です。タブの切り替えなど動きのある部分は、ここでは動きません（公開後の Web でご確認ください）。' }),
+    h('p', { class: 'preview-limit', 'data-testid': 'preview-limit', text: '見た目の確認用です。フォームの送信・予約・購入は、公開したページで動きます。' }),
     tabs, frame);
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);

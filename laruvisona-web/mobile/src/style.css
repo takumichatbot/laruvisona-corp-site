@@ -868,6 +868,7 @@ button.link.kv-link { min-height: 0; padding: 0; text-align: left; overflow-wrap
   .item.unread { border-color: var(--accent-dot); }
   .track, .track.pending, .segmented { background: var(--surface-3); }
   .sample { border: 1px dashed var(--line-2); background: var(--surface); }
+  .save-bar { background: var(--bg); }
   .pull-ring { border: 2px solid var(--line-2); border-top-color: var(--brand); }
   .pull.ready .pull-ring { border-color: var(--brand); border-right-color: var(--line-2); }
 }

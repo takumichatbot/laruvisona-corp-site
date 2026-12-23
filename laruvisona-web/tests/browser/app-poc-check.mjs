@@ -87,8 +87,8 @@ try {
   // 書き出しのスクリプトは、動けば <html> に lhp-js を付ける。付いていなければ動いていない
   const htmlClass = (await fr.locator('html').getAttribute('class')) || '';
   const hasScripts = (await fr.locator('script').count()) > 0;
-  check('プレビューの中のスクリプトは動かない（書き出しにスクリプトはあるが、lhp-js が付かない）', hasScripts && !htmlClass.includes('lhp-js'), { htmlClass, hasScripts, blockedScripts });
-  check('プレビューに「動きのある部分は動かない（見た目の確認用）」と出す（初版の制限）', (await p.locator('[data-testid="preview-limit"]').textContent() || '').includes('動きのある部分'));
+  check('プレビューの中のスクリプトは動かない（先に外してある・lhp-js も付かない）', !hasScripts && !htmlClass.includes('lhp-js'), { htmlClass, hasScripts, blockedScripts });
+  check('プレビューに「見た目の確認用（送信・予約・購入は、公開したページで）」と出す', (await p.locator('[data-testid="preview-limit"]').textContent() || '').includes('公開したページで動きます'));
   await p.click('[data-testid="preview-close"]');
   check('プレビューを閉じると編集に戻る', await p.locator('[data-testid="preview-overlay"]').count() === 0 && await p.locator('[data-testid="save-status"]').count() === 1);
 

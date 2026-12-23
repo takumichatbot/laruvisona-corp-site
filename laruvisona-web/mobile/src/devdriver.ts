@@ -45,6 +45,7 @@ async function run(c: Cmd): Promise<unknown> {
     case 'text': return q(sel)?.textContent ?? null;
     case 'value': return (q(sel) as HTMLInputElement | null)?.value ?? null;
     case 'attr': return q(sel)?.getAttribute(c.name ?? '') ?? null;
+    case 'attrAt': return document.querySelectorAll(sel)[c.n ?? 0]?.getAttribute(c.name ?? '') ?? null;
     case 'attrIncludes': return (q(sel)?.getAttribute(c.name ?? '') ?? '').includes(c.value ?? '');
     case 'count': return document.querySelectorAll(sel).length;
     case 'disabled': return (q(sel) as HTMLButtonElement | null)?.disabled ?? null;
@@ -71,6 +72,7 @@ async function run(c: Cmd): Promise<unknown> {
     case 'active': { const a = document.activeElement as HTMLElement | null; return a ? { tag: a.tagName, field: a.getAttribute('data-field'), id: a.id } : null; }
     case 'scrollTo': must(sel).scrollIntoView({ block: 'center' }); return true;
     case 'blur': (document.activeElement as HTMLElement | null)?.blur(); return true;
+    case 'scrollY': window.scrollTo(0, c.n ?? 0); return true;
     case 'scrollEnd': window.scrollTo(0, document.documentElement.scrollHeight); return true;
     case 'escape': document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true;
     // 画面を全部回る確かめ（tools/isolated/native/laru-screens-walk.mjs）用：今の画面の様子をまとめて返す
