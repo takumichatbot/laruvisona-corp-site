@@ -25,6 +25,7 @@
  */
 
 import { cleanIncomingText, escapeHtml, sanitizeArticleHtml } from '@/lib/safe-markup';
+import { dropTitleHeading, enhanceArticleHtml, leadImage } from '@/lib/article-parts';
 
 /** 一覧に出す1件。本文は入らない。 */
 export interface ArticleSummary {
@@ -39,6 +40,8 @@ export interface ArticleSummary {
 /** 記事1本。`html` は除菌済み。 */
 export interface Article extends ArticleSummary {
   html: string;
+  /** 本文が絵から始まるとき、その絵（大きい方）。このときは、ページの上の絵（縮小版）を出さない（同じ絵が 2 回並ぶため） */
+  leadImageUrl: string | null;
 }
 
 export interface ArticleList {
@@ -152,7 +155,8 @@ export async function getArticle(slug: string): Promise<Article | null> {
   const id = laruseoPublicId();
   if (!id || !isValidSlug(slug)) return null;
 
-  const json = await getJson(`/api/seo/public_article_data/${encodeURIComponent(id)}/${encodeURIComponent(slug)}`);
+  // parts=1：記事の部品（カード・手順・表・よくある質問）の class（laru-…）を付けてもらう（larubot 側の「Web のお願い 01」の 2-2）
+  const json = await getJson(`/api/seo/public_article_data/${encodeURIComponent(id)}/${encodeURIComponent(slug)}?parts=1`);
   const row = json?.article;
   if (!row || typeof row !== 'object') return null;
 
@@ -167,9 +171,12 @@ export async function getArticle(slug: string): Promise<Article | null> {
   // こちらに markdown の解釈器を持ち込むと、向こうが形式を変えた日に
   // 記法がそのまま画面に出る。素の文字として出し、段落だけ作る。
   const format = text(r.content_format, 20).toLowerCase();
-  const html = format && format !== 'html'
+  const plain = !!format && format !== 'html';
+  const clean = plain
     ? raw.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
-    : sanitizeArticleHtml(raw);
+    : sanitizeArticleHtml(dropTitleHeading(raw, summary.title));
+  // 本文が絵から始まるか：larubot の lead_image_url（42 回目の 5）と、こちらで見た本文の先頭の、どちらかで分かれば
+  const leadImageUrl = plain ? null : imageUrl(r.lead_image_url) ?? leadImage(clean);
 
-  return { ...summary, html };
+  return { ...summary, html: plain ? clean : enhanceArticleHtml(clean), leadImageUrl };
 }

@@ -5,6 +5,9 @@ import LarubotContactForm from '@/components/LarubotContactForm';
 import { jsonForScript } from '@/lib/safe-markup';
 import { serviceOffersLd, breadcrumbLd } from '@/lib/organization-ld';
 import { COMPANY_PHONE } from '@/lib/company-contact';
+import { DEV_PRICES as P, yen } from '@/lib/dev-prices';
+import DevEstimate from '@/components/company/DevEstimate';
+import EstimateCarry from '@/components/company/EstimateCarry';
 
 /*
   検索結果で「何を頼めるか」が題と説明で読めるようにする（2026-10-06）。
@@ -34,6 +37,7 @@ export const metadata: Metadata = {
 };
 
 // サービスと料金。金額はすべて「〜」で幅を持たせた参考価格（確定金額ではない）。
+// 金額と名前は lib/dev-prices.ts から（下の見積もりの試算と同じ表。ここに数字を直に書かない）。
 const SERVICES: {
   no: string;
   title: string;
@@ -44,9 +48,9 @@ const SERVICES: {
   highlight?: boolean;
 }[] = [
   {
-    no: '01',
-    title: 'AIシステム 安全点検',
-    price: '¥150,000〜',
+    no: P.audit.no,
+    title: P.audit.title,
+    price: `${yen(P.audit.from)}〜`,
     note: '期間 1〜2週間／報告書でお渡しします。修正作業は別途お見積もり',
     desc: '社内で作ったAIツールやシステムを点検し、危ない箇所と直し方を報告書でお渡しします。',
     points: [
@@ -58,10 +62,10 @@ const SERVICES: {
     highlight: true,
   },
   {
-    no: '02',
-    title: 'サイト・システムの修理',
-    price: '¥50,000〜',
-    note: '原因調査のみは ¥30,000（修理に進む場合は調査費を差し引きます）',
+    no: P.repair.no,
+    title: P.repair.title,
+    price: `${yen(P.repair.from)}〜`,
+    note: `原因調査のみは ${yen(P.repair.investigate)}（修理に進む場合は調査費を差し引きます）`,
     desc: 'フォームが送れない、メールが届かない、表示が崩れる。原因を調べて直します。小さな困りごとでも構いません。',
     points: [
       'まず原因を特定してご報告',
@@ -71,10 +75,10 @@ const SERVICES: {
     ],
   },
   {
-    no: '03',
-    title: 'ホームページ制作・改修',
-    price: '¥300,000〜',
-    note: '5ページ程度／公開作業まで。既存サイトの改修は内容によりこれ以下でも承ります',
+    no: P.homepage.no,
+    title: P.homepage.title,
+    price: `${yen(P.homepage.from)}〜`,
+    note: `${P.homepage.pages}ページ程度／公開作業まで。既存サイトの改修は内容によりこれ以下でも承ります`,
     desc: '企業・店舗の顔になるホームページを、新規でも作り直しでも。今のサイトを活かした部分改修もできます。',
     points: [
       '新規制作と、既存サイトの作り直しの両方',
@@ -84,9 +88,9 @@ const SERVICES: {
     ],
   },
   {
-    no: '04',
-    title: '業務の仕組みづくり',
-    price: '¥500,000〜',
+    no: P.system.no,
+    title: P.system.title,
+    price: `${yen(P.system.from)}〜`,
     note: 'まずは1画面・2週間から。動くものを見てから広げられます',
     desc: '見積・受注・案件の進捗・請求・日報。紙やエクセルで回している仕事を、画面の上で回るようにします。',
     points: [
@@ -97,10 +101,10 @@ const SERVICES: {
     ],
   },
   {
-    no: '05',
-    title: 'Webサービスの開発',
-    price: '¥1,500,000〜',
-    note: 'まずは1画面・2週間 ¥250,000〜 から。既存サイトへの決済追加のみなら、これより小さく収まることもあります',
+    no: P.webservice.no,
+    title: P.webservice.title,
+    price: `${yen(P.webservice.from)}〜`,
+    note: `まずは1画面・2週間 ${yen(P.webservice.firstScreen)}〜 から。既存サイトへの決済追加のみなら、これより小さく収まることもあります`,
     desc: '新しいサービスを、企画の整理から開発・公開・運用まで。クレジットカード決済を含むサービスの実績があります。',
     points: [
       '構想の整理からご一緒に',
@@ -110,9 +114,9 @@ const SERVICES: {
     ],
   },
   {
-    no: '06',
-    title: '保守・運用',
-    price: '月額 ¥30,000〜',
+    no: P.care.no,
+    title: P.care.title,
+    price: `月額 ${yen(P.care.monthly)}〜`,
     note: '納品物には標準でお付けしています（ご不要であれば外せます）',
     desc: '公開して終わりにしません。動き続けるところまでを、ひとつの仕事と考えています。',
     points: [
@@ -412,6 +416,9 @@ export default function ServicesPage() {
               <p className="text-slate-400 text-sm mt-4">
                 料金はいずれも目安です（すべて税別）。内容を伺ったうえで、正式なお見積もりをお出しします。
               </p>
+              <a href="#estimate" className="mt-3 inline-block text-sm font-bold text-blue-300 underline underline-offset-4">
+                うちの場合の目安を、その場で出す ↓
+              </a>
             </div>
 
             <div className="grid md:grid-cols-2 gap-5">
@@ -451,8 +458,13 @@ export default function ServicesPage() {
               ))}
             </div>
 
+            {/* 見積もりの試算。上の料金（同じ表）から目安を出す。連絡先は聞かず、どこにも送らない（2026-12-23） */}
+            <div id="estimate" className="mt-10 scroll-mt-24">
+              <DevEstimate />
+            </div>
+
             {/* 受託でなく、月額の自社サービスで済む相談の行き先。専門のページを主役にして、ここでは同じ説明を繰り返さない */}
-            <div className="mt-10 rounded-2xl border border-white/10 p-6 md:p-8">
+            <div id="monthly" className="mt-10 scroll-mt-24 rounded-2xl border border-white/10 p-6 md:p-8">
               <h3 className="text-lg font-bold">月額の自社サービスで済むご相談</h3>
               <p className="text-slate-400 text-sm leading-relaxed mt-2">
                 次の用途は、作り込まずに使える自社サービスがあります。内容と料金は、それぞれの専用ページにまとめています。
@@ -626,6 +638,8 @@ export default function ServicesPage() {
                 内容を確認のうえ、通常2営業日以内にご返信いたします。
               </p>
             </div>
+            {/* 試算で「この内容で相談する」を押したとき、選んだ内容をここに出す（フォームへ貼り付けてもらう） */}
+            <EstimateCarry mail="info@laruvisona.jp" />
             <div className="bg-white border border-white/10 rounded-2xl md:rounded-3xl overflow-hidden">
               <LarubotContactForm />
             </div>

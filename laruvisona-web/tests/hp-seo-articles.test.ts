@@ -106,7 +106,8 @@ function mockFetch(routes: Record<string, Reply | ((h: Headers) => Reply)>) {
     const url = String(input);
     const headers = new Headers(init?.headers);
     calls.push({ url, headers });
-    const key = Object.keys(routes).find((k) => url.endsWith(k));
+    // 記事 1 本は ?parts=1 を付けて読む（記事の部品の class を付けてもらう）
+    const key = Object.keys(routes).find((k) => url.replace(/\?parts=1$/, '').endsWith(k));
     const r = key ? routes[key] : { status: 404, body: { error: 'not_found' } };
     const reply = typeof r === 'function' ? r(headers) : r;
     return new Response(reply.status === 304 ? null : JSON.stringify(reply.body), { status: reply.status, headers: reply.headers });

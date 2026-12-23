@@ -15,6 +15,7 @@
  *   ・取った応答は 5 分だけ手元に置き、それを過ぎたら ETag / Last-Modified で確かめ直す（304 なら中身を使い回す）
  */
 import { cleanIncomingText, sanitizeArticleHtml } from '@/lib/safe-markup';
+import { dropTitleHeading, enhanceArticleHtml, leadImage } from '@/lib/article-parts';
 import { isValidSlug } from '@/lib/laruseo-articles';
 import { siteUrl } from '@/lib/public-site-url';
 
@@ -39,6 +40,8 @@ export interface ContentItem {
 }
 export interface ContentArticle extends ContentItem {
   html: string;
+  /** 本文が絵から始まるとき、その絵（大きい方）。このときは、ページの上の絵（縮小版）を出さない */
+  leadImageUrl: string | null;
   author: string;
   status: string;
   indexable: boolean;
@@ -103,11 +106,12 @@ export function parseArticle(raw: unknown): ContentArticle | null {
   const item = parseItem(raw);
   if (!item) return null;
   const r = raw as Record<string, unknown>;
-  const html = typeof r.content_html === 'string' ? sanitizeArticleHtml(r.content_html) : '';
-  if (!html.trim()) return null;
+  const clean = typeof r.content_html === 'string' ? sanitizeArticleHtml(dropTitleHeading(r.content_html, item.title)) : '';
+  if (!clean.trim()) return null;
   return {
     ...item,
-    html,
+    html: enhanceArticleHtml(clean),
+    leadImageUrl: https(r.lead_image_url) ?? leadImage(clean),
     author: text(r.author, 120),
     status: text(r.status, 30),
     indexable: r.indexable === true,
@@ -182,7 +186,8 @@ export async function listContent(publicId: string, opts: { page?: number; limit
 
 export async function getContent(publicId: string, slug: string, opts: { fresh?: boolean } = {}): Promise<ArticleResult> {
   if (!isPublicId(publicId) || !isValidSlug(slug)) return { kind: 'not_found' };
-  const r = await getJson(`/api/seo/content/${encodeURIComponent(publicId)}/${encodeURIComponent(slug)}`, opts.fresh);
+  // parts=1：記事の部品（カード・手順・表・よくある質問）の class（laru-…）を付けてもらう（larubot 側の「Web のお願い 01」の 2-2）
+  const r = await getJson(`/api/seo/content/${encodeURIComponent(publicId)}/${encodeURIComponent(slug)}?parts=1`, opts.fresh);
   if (!r) return { kind: 'unavailable' };
   const err = r.json && typeof r.json === 'object' ? (r.json as Record<string, unknown>).error : undefined;
   if (r.status === 410 || err === 'gone') return { kind: 'gone' };

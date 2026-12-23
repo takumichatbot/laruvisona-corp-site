@@ -495,7 +495,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       if (route === 'GET /oauth/logout') return logoutGet(url);
       if (route === 'GET /__test/codes') return [200, { code: mail.get(String(url.searchParams.get('email') || '').toLowerCase()) ?? null }];
       if (route === 'POST /__test/clock') { offsetMs += Number(JSON.parse(rawBody || '{}').advance_ms || 0); return [200, { offset_ms: offsetMs }]; }
-      if (/^\/(api\/hp\/seo\/|api\/seo\/content\/|blog\/|__test\/seo$)/.test(url.pathname)) {
+      if (/^\/(api\/hp\/seo\/|api\/seo\/content\/|api\/seo\/public\/|api\/seo\/public_article_data\/|blog\/|__test\/seo$)/.test(url.pathname)) {
         const s = seo.handle(req, url, rawBody);
         if (s) return s;
       }

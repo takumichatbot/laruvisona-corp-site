@@ -8,6 +8,8 @@
 //   GET  /api/hp/seo/publication-target?cid=…   いまの登録の様子
 //   GET  /api/seo/content/{cid}?page=&limit=    記事の一覧（publication：正規の公開先）
 //   GET  /api/seo/content/{cid}/{slug}          記事 1 本（canonical_url・is_primary_target・indexable）
+//        ?parts=1 を付けると、本文の札に、記事の部品の class（laru-…）が付く。1 本目は、本文が絵から始まる（lead_image_url）
+//   GET  /api/seo/public/{id}/articles・/api/seo/public_article_data/{id}/{slug}   会社のブログが読む口（鍵なし。3 本目は、直す前の本文の形）
 //   GET  /blog/{cid}/{slug}                     larubot の側の記事のページ。正規の公開先が HP のサイトなら、そこへ 301
 // LARU SEO が付いたら、登録してあるサイトが正規の公開先になる。外れたら larubot の側へ戻る（HP は送り直さなくてよい）。
 // 試験の口（本物には無い）：
@@ -15,9 +17,30 @@
 //   GET  /__test/seo?cid=…  → { seo, registration, calls（公開先の口に届いた本文と、鍵が合っていたか） }
 const ARTICLE_PATH = '/articles/{slug}';
 const OWN = 'https://larubot.test';   // larubot の側の記事の住所（偽物。HP は https の住所だけを受け取る）
+// 記事の部品（2026-12-23・larubot 側の「Web のお願い 01」の 2）：?parts=1 を付けて読むと、本文の札に class（laru-…）が付く。付けなければ、今までどおり。
+// 1 本目は、本文が絵から始まる（lead_image_url）。thumbnail_url は、その絵の縮小版（横 480px）
+const IMG = 'https://img.larubot.test';
+const LEAD = `<p><img src="${IMG}/first.webp" alt="外壁を塗り替えた家"></p>`;
+const PARTS = (on) => {
+  const c = (name) => (on ? ` class="${name}"` : '');
+  return `${LEAD}<p${c('laru-lead')}>外壁塗装は、築 10 年がひとつの目安です。</p>`
+    + `<h2>塗り替えの時期</h2><p>築 10 年がひとつの目安です。</p>`
+    + `<ul${c('laru-cards')}><li><strong>足場の費用：</strong>全体の 2 割ほどです。</li><li><strong>塗料の費用：</strong>種類で変わります。</li></ul>`
+    + `<h2>工事の流れ</h2><ol${c('laru-steps')}><li>現地を見ます。</li><li>見積もりを出します。</li></ol>`
+    + `<h2>塗料の比較</h2><table${c('laru-table')}><thead><tr><th>塗料</th><th>耐用年数</th></tr></thead><tbody><tr><td>シリコン</td><td>10〜13 年</td></tr></tbody></table>`
+    + `<blockquote${c('laru-note')}><p>築 10 年を過ぎたら、点検を受けると安心です。</p></blockquote>`
+    + `<h2>よくある質問</h2><h3${c('laru-q')}>Q1. 工事は何日かかりますか？</h3><p${c('laru-a laru-a-end')}>10〜14 日ほどです。</p>`;
+};
 const ARTICLES = [
-  { id: 9101, slug: 'first-article', title: 'はじめての外壁塗装で知っておきたいこと', meta_description: '外壁塗装の時期と費用の目安をまとめました。', content_html: '<h2>塗り替えの時期</h2><p>築 10 年がひとつの目安です。</p>', published_at: '2026-12-20T01:00:00.000000', updated_at: '2026-12-21T01:00:00.000000' },
+  { id: 9101, slug: 'first-article', title: 'はじめての外壁塗装で知っておきたいこと', meta_description: '外壁塗装の時期と費用の目安をまとめました。', content_html: PARTS(false), parts_html: PARTS(true), thumbnail_url: `${IMG}/first_thumb.webp`, lead_image_url: `${IMG}/first.webp`, published_at: '2026-12-20T01:00:00.000000', updated_at: '2026-12-21T01:00:00.000000' },
   { id: 9102, slug: 'second-article', title: '屋根の点検は、いつ頼むとよいか', meta_description: '台風の前後に見ておきたい場所。', content_html: '<h2>見る場所</h2><p>棟とといを見ます。</p>', published_at: '2026-12-18T01:00:00.000000', updated_at: '2026-12-18T01:00:00.000000' },
+];
+// 会社のブログ（laruvisona.jp/blog）が読む口の記事。3 本目は、larubot 側が直す前の本文の形（題の h1・入れ物の div）：HP の側で、札が文字にならないことを確かめる
+const BLOG = [
+  ...ARTICLES,
+  { id: 9103, slug: 'old-shape', title: '入れ物の札が入った、前の形の記事', meta_description: '直す前の本文の形。', thumbnail_url: `${IMG}/old_thumb.webp`,
+    content_html: `<h1>入れ物の札が入った、前の形の記事</h1> <div><img src="${IMG}/old.webp" alt="前の形"></div><div class="article-content" style="color:red"><p>本文の 1 段落目です。</p><section><p>入れ物の中の段落です。</p></section></div>`,
+    published_at: '2026-12-10T01:00:00.000000', updated_at: '2026-12-10T01:00:00.000000' },
 ];
 
 // secret：HP の鍵（LARU_HP_API_SECRET）を読む関数。空なら、どの呼び出しも 401
@@ -33,7 +56,10 @@ export function createSeo({ secret }) {
     ? { target_type: 'laruhp', canonical_base: c.reg.canonical_base, article_path: ARTICLE_PATH, canonical_policy: 'single_primary' }
     : { target_type: 'internal_blog', canonical_base: OWN, article_path: '/blog/{slug}', canonical_policy: 'single_primary' });
   const urlOf = (cid, c, slug) => (canonical(c) ? `${c.reg.canonical_base}/articles/${slug}` : `${OWN}/blog/${cid}/${slug}`);
-  const item = (cid, c, a) => ({ id: a.id, slug: a.slug, title: a.title, meta_description: a.meta_description, thumbnail_url: null, published_at: a.published_at, updated_at: a.updated_at, canonical_url: urlOf(cid, c, a.slug) });
+  const item = (cid, c, a) => ({ id: a.id, slug: a.slug, title: a.title, meta_description: a.meta_description, thumbnail_url: a.thumbnail_url ?? null, published_at: a.published_at, updated_at: a.updated_at, canonical_url: urlOf(cid, c, a.slug) });
+
+  // ?parts=1 のときだけ、部品の class を付けた本文を返す（付ける前の形しか持たない記事は、そのまま）
+  const bodyOf = (a, url) => (url.searchParams.get('parts') === '1' && a.parts_html ? a.parts_html : a.content_html);
 
   function target(body) {
     if (typeof body.cid !== 'string' || !body.cid) return refuse(body.public_id ? 409 : 400, body.public_id ? 'cid_required' : 'invalid_request');
@@ -112,7 +138,18 @@ export function createSeo({ secret }) {
         // ETag は記事だけで決まる（公開先が替わっても同じ）：確かめ直しの印を付けて聞くと、前の答えのまま 304 になる
         const etag = `"a${a.id}"`;
         if (req.headers['if-none-match'] === etag) return { status: 304, headers: { etag }, text: '' };
-        return json(200, { ...item(cid, c, a), content_html: a.content_html, author: '', status: 'published', indexable: true, is_primary_target: canonical(c), publication: publication(c) }, { 'cache-control': 'public, max-age=300', etag });
+        return json(200, { ...item(cid, c, a), content_html: bodyOf(a, url), lead_image_url: a.lead_image_url ?? '', author: '', status: 'published', indexable: true, is_primary_target: canonical(c), publication: publication(c) }, { 'cache-control': 'public, max-age=300', etag });
+      }
+      // 会社のブログが読む口（鍵なし）。一覧と、記事 1 本
+      const list = /^\/api\/seo\/public\/([^/]+)\/articles$/.exec(url.pathname);
+      if (list && req.method === 'GET') {
+        return json(200, { success: true, articles: BLOG.map((x) => ({ slug: x.slug, title: x.title, meta_description: x.meta_description, thumbnail_url: x.thumbnail_url ?? null, published_date: x.published_at, updated_at: x.updated_at })), has_more: false });
+      }
+      const one = /^\/api\/seo\/public_article_data\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+      if (one && req.method === 'GET') {
+        const x = BLOG.find((y) => y.slug === decodeURIComponent(one[2]));
+        if (!x) return json(404, { success: false, error: 'not_found' });
+        return json(200, { success: true, article: { slug: x.slug, title: x.title, meta_description: x.meta_description, thumbnail_url: x.thumbnail_url ?? null, lead_image_url: x.lead_image_url ?? '', published_date: x.published_at, updated_at: x.updated_at, content: bodyOf(x, url), content_format: 'html' } });
       }
       const blog = /^\/blog\/([^/]+)\/([^/]+)$/.exec(url.pathname);
       if (blog && req.method === 'GET') {

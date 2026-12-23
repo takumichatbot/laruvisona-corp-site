@@ -119,6 +119,11 @@ await check('larubot で LARU SEO が付いた：larubot の記事の URL は HP
   eq(end.hops, [`301 ${LARUBOT}/blog/${CO}/first-article`, `200 ${A.base}/articles/first-article`], 'たどった道');
   assert(end.text.includes('<h1>はじめての外壁塗装で知っておきたいこと</h1>') && end.text.includes('築 10 年がひとつの目安です'), '記事の本文が HTML に入っていない');
   assert(end.text.includes(`<link rel="canonical" href="${A.base}/articles/first-article">`), `canonical がこのサイトの記事の住所でない ${end.text.match(/<link rel="canonical"[^>]*>/)?.[0]}`);
+  // 記事の部品（2026-12-23）：class つきで読み、札は文字にしない。本文が絵から始まる記事は、上の絵（縮小版）を出さない。部品の見た目は、ページの中に入れる
+  assert(end.text.includes('<ul class="laru-cards">') && end.text.includes('<details class="laru-faq"><summary><h3 class="laru-q">') && end.text.includes('<nav class="laru-toc" aria-label="目次">'), '記事の部品（カード・よくある質問・目次）が、本文に無い');
+  assert(!/&lt;\/?(?:h1|h2|div|p|ul)\b/.test(end.text), `本文に、札が文字で出ている ${end.text.match(/&lt;[^&]{0,40}/)?.[0]}`);
+  assert(!end.text.includes('class="thumb"') && !end.text.includes('first_thumb.webp') && end.text.includes('<meta property="og:image" content="https://img.larubot.test/first.webp">'), '本文が絵から始まるのに、上の絵（縮小版）を出している／SNS の絵が縮小版');
+  assert(end.text.includes('ul.laru-cards[class]>li{') && end.text.includes('.body{--laru-accent:var(--accent);'), '記事の部品の見た目（CSS）が、ページに入っていない');
   assert(/<meta name="robots" content="index,follow/.test(end.text), `検索に出す印が無い ${end.text.match(/<meta name="robots"[^>]*>/)?.[0]}`);
   const list = await page(`/hp/${A.slug}/articles`);
   const listHtml = await list.text();

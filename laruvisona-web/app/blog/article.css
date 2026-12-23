@@ -11,6 +11,10 @@
   font-size: 16px;
   line-height: 1.95;
   word-break: break-word;
+  /* 記事の部品（laru-article.css）の色を、このページの暗い地に合わせる */
+  --laru-accent: #38bdf8; --laru-ink: #f8fafc; --laru-sub: #cbd5e1;
+  --laru-surface: #0f172a; --laru-soft: #1e293b; --laru-line: #334155;
+  --laru-head: #020617; --laru-head-ink: #f8fafc; --laru-radius: .875rem;
 }
 
 .article-body > :first-child { margin-top: 0; }
@@ -41,6 +45,15 @@
   font-size: 16px;
   font-weight: 700;
 }
+.article-body h5, .article-body h6 {
+  margin: 1.4em 0 0.5em;
+  color: #e2e8f0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.article-body mark { background: rgba(56, 189, 248, 0.25); color: #fff; padding: 0 0.2em; border-radius: 3px; }
+.article-body del, .article-body s { color: #94a3b8; }
+.article-body caption { padding: 0.5em 0; color: #94a3b8; font-size: 13px; text-align: left; }
 
 .article-body a { color: #38bdf8; text-decoration: underline; text-underline-offset: 3px; }
 .article-body a:hover { color: #7dd3fc; }
