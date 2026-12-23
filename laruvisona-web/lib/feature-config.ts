@@ -44,5 +44,7 @@ export function featureConfig(env: Env = process.env): Record<string, boolean> {
     seoTargets: all('LARU_HP_API_SECRET'),
     appStoreId: all('APPLE_APP_APPLE_ID'),
     storeSandbox: all('LARUHP_STORE_SANDBOX_CIDS'),
+    // 運営のアドレスが決まっているか（「+」付きの別名のアカウントは、TestFlight の試しの購入をそのまま写す。lib/adminAuth.ts の isAdminAlias）
+    ownerTest: any('ADMIN_EMAIL', 'NEXT_PUBLIC_ADMIN_EMAIL'),
   };
 }

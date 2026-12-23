@@ -60,3 +60,13 @@ export function isAdminEmail(email: string | null | undefined): boolean {
   const actual = (email || '').trim().toLowerCase();
   return !!actual && allowed.includes(actual);
 }
+
+/**
+ * 運営の試し用のアカウントか：運営のアドレスの「+」付きの別名（name+test@… の形）。
+ * 「+」付きのアドレスへのメールは name@… に届くので、登録のときの確認コードを受け取れるのは、運営だけ。
+ * 権利は何も増やさない（TestFlight の試しの購入を、その会社に写してよいかだけに使う。lib/store/gateway.ts）
+ */
+export function isAdminAlias(email: string | null | undefined): boolean {
+  const m = /^([^@+]+)\+[^@]+@([^@]+)$/.exec((email || '').trim());
+  return !!m && isAdminEmail(`${m[1]}@${m[2]}`);
+}

@@ -3,6 +3,7 @@
 // Play Developer API で読み直し（lib/store/google.ts）、札（obfuscatedExternalAccountId）から会社を引いて、正本へ渡す。
 // 定期購入は確認（acknowledge）、消耗型（LARU CALL の追加の件数）は larubot に足せたあとに消費（consume）する
 import { NextResponse } from 'next/server';
+import { isAdminAlias } from '@/lib/adminAuth';
 import { hpContext } from '@/lib/hp-account/context';
 import {
   acknowledgeGoogleSubscription, consumeGoogleProduct, getGoogleProductPurchase, getGoogleSubscription, googleConfigFromEnv, googleSnapshot,
@@ -13,12 +14,13 @@ import { accountByToken, applyCredits, applySubscription, claimAccount } from '@
 import { bad, gatewayDepsFromEnv, notFound, readJson } from '@/lib/store/server';
 
 export async function POST(req: Request) {
-  const deps = gatewayDepsFromEnv();
+  const base = gatewayDepsFromEnv();
   const cfg = googleConfigFromEnv();
-  if (!deps || !cfg) return notFound();
+  if (!base || !cfg) return notFound();
   const c = await hpContext();
   if (!c.ok) return c.response;
   if (c.ctx.scope.mode !== 'larubot') return notFound();
+  const deps = { ...base, ownerTest: isAdminAlias(c.ctx.user.email) };   // 運営の試し用のアカウントの、試しの購入
   const body = await readJson(req, 8_000);
   const productId = body?.product_id;
   const token = body?.purchase_token;
