@@ -49,7 +49,8 @@ export default function DevEstimate() {
     </div>
   );
 
-  // 問い合わせ欄へ、選んだ内容を渡す（同じページの中だけ）。移るのは、リンク（#contact）に任せる
+  // 問い合わせ欄へ、選んだ内容を渡す。受け取るのは、試算の箱（EstimateCarry）と、下のフォーム（LarubotContactForm：
+  // 「お問い合わせ内容」にこの文を入れた形で開き直す＝ここで初めて、選んだ内容が larubot.tokyo へ渡る）。移るのは、リンク（#contact）に任せる
   const consult = () => {
     try { window.dispatchEvent(new CustomEvent(ESTIMATE_EVENT, { detail: inquiryText(a) })); } catch { /* 渡せなくても、問い合わせ欄へは移れる */ }
   };
@@ -61,7 +62,7 @@ export default function DevEstimate() {
     <div className="rounded-2xl border border-blue-500/25 bg-gradient-to-br from-blue-900/20 to-[#0f172a] p-6 md:p-8">
       <h3 className="text-xl font-bold md:text-2xl">うちの場合、いくら？</h3>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
-        いくつか選ぶと、上の料金から目安を出します。連絡先の入力は要りません。選んだ内容が、どこかへ送られることもありません。
+        いくつか選ぶと、上の料金から目安を出します。連絡先の入力は要りません。選んだ内容は、「この内容で相談する」を押すまで、どこにも送られません。
       </p>
 
       <div className="mt-7 lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
@@ -197,6 +198,7 @@ export default function DevEstimate() {
               <a href="#contact" onClick={consult} className="mt-4 block w-full rounded-xl bg-white px-6 py-3.5 text-center text-sm font-bold text-black transition-all hover:bg-blue-50">
                 {ESTIMATE_BUTTON}
               </a>
+              <p className="mt-2 text-center text-[11px] leading-relaxed text-slate-500">押すと、選んだ内容を下のお問い合わせフォームに入れます。フォームを送信するまで、ご相談にはなりません。</p>
             </>
           )}
         </aside>

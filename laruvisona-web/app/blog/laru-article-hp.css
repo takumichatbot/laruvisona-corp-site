@@ -1,7 +1,0 @@
-/* LARU SEO の記事の部品：HP 側で足す直し（larubot.tokyo の写し laru-article.css には手を入れない。2026-12-23）。
-   larubot 側の同じ場所が直ったら、ここは消してよい（同じ指定になるだけで、害は無い）。 */
-/* 開け閉めする質問の箱：答えの地（四角）が、箱の下の角の丸みを隠して、線が欠けて見えていた。箱の地が同じ色なので、答えの地は透かす */
-details.laru-faq[class][class] > .laru-a[class] { background: transparent; }
-/* 答えが箇条書きのとき、行頭の点が箱の線に重なっていた。点の分だけ左をあける */
-ul.laru-a[class][class], ol.laru-a[class][class],
-details.laru-faq[class][class] > ul.laru-a[class], details.laru-faq[class][class] > ol.laru-a[class] { padding-left: 2.5rem; }

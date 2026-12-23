@@ -4,6 +4,8 @@
  * 中身は書き換えない：色は、記事の入れ物で変数（--laru-…）を上書きして合わせる（会社のブログは app/blog/article.css・顧客サイトの記事は lib/hp-article-html.ts）。
  * 顧客サイトの記事のページは、同じ中身を lib/laru-article-css.ts から読む（2 つが同じことは tests/article-markup.test.ts が確かめる）。
  * larubot 側が直したら、写し直す（Mac の「LARU_104_記事の部品の見た目を取る.command」）。
+ * 写し直し：2026-12-23 23 時（larubot 側の出荷 387：開け閉めの箱の答えの地を透かす・答えが箇条書きのときの左の余白。
+ *   HP 側で足していた直し laru-article-hp.css は、同じ中身が入ったので外した）。
  */
 /* 記事の部品の見た目（2026-12-23・出荷 384）。class を付ける決まりは app/services/article_parts.py。
    ・どの表示先でも同じ 1 枚で出せるように、色は変数にしてある。表示先は、記事の入れ物（または :root）で変数を上書きすれば、自分の色になる。
@@ -73,6 +75,11 @@ h3.laru-q[class] { margin: 1rem 0 0; padding: .875rem 1rem; border: 1px solid va
 .laru-a[class] { margin: 0; padding: .875rem 1rem 0; border: 1px solid var(--laru-line); border-top: 0; border-bottom: 0; background: var(--laru-surface);
                  color: var(--laru-sub); line-height: 1.9; }
 .laru-a-end[class] { padding-bottom: .875rem; border-bottom: 1px solid var(--laru-line); border-radius: 0 0 var(--laru-radius) var(--laru-radius); }
+/* 答えが箇条書きのとき: 行頭の点が箱の線に重ならないように、左を広げる（出荷 387・HP 側の 021 で気づいてもらった）。
+   答えがカード・手順のときは、箱の中の余白だけを保つ（カード・手順の指定が余白を 0 にするため）。 */
+ul.laru-a[class]:not(.laru-cards), ol.laru-a[class]:not(.laru-steps) { padding-left: 2.5rem; }
+ul.laru-a.laru-cards[class], ol.laru-a.laru-steps[class] { margin: 0; padding: .875rem 1rem 0; }
+ul.laru-a.laru-a-end.laru-cards[class], ol.laru-a.laru-a-end.laru-steps[class] { padding-bottom: .875rem; }
 
 /* よくある質問（当社の側のページ＝開け閉めできる。JavaScript は使わない） */
 details.laru-faq[class] { margin: .75rem 0; border: 1px solid var(--laru-line); border-radius: var(--laru-radius); background: var(--laru-surface); }
@@ -85,7 +92,9 @@ details.laru-faq[class] > summary::after { content: ""; position: absolute; righ
 details.laru-faq[class][open] > summary::after { margin-top: -.125rem; transform: rotate(-135deg); }
 details.laru-faq[class] > summary:focus-visible { outline: 3px solid var(--laru-accent); outline-offset: -3px; }
 details.laru-faq[class] > summary > h3.laru-q[class] { display: block; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 1.0625em; }
-details.laru-faq[class] > .laru-a[class] { border: 0; border-radius: 0; padding: .875rem 1rem 0; }
+/* ⚠️ 答えの地は透かす（出荷 387）: 四角い地が、箱の下の角の丸みを隠して、線が欠けて見えていた（HP 側の 021 で気づいてもらった）。 */
+details.laru-faq[class] > .laru-a[class] { border: 0; border-radius: 0; padding: .875rem 1rem 0; background: transparent; }
+details.laru-faq[class] > ul.laru-a[class]:not(.laru-cards), details.laru-faq[class] > ol.laru-a[class]:not(.laru-steps) { padding-left: 2.5rem; }
 details.laru-faq[class] > .laru-a-end[class] { padding-bottom: 1rem; }
 
 /* 囲みの注意書き（引用） */

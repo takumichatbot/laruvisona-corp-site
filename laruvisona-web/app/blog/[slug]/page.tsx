@@ -6,7 +6,6 @@ import { jsonForScript } from '@/lib/safe-markup';
 import { BlogHeader, BlogFooter, formatDate } from '../chrome';
 import '../article.css';
 import '../laru-article.css';
-import '../laru-article-hp.css';
 
 /**
  * 記事1本のページ。

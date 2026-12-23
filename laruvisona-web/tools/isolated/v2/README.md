@@ -98,7 +98,7 @@ node tools/isolated/v2/article-target-check.mjs --state <v2 の置き場所>
 `blog-article-check.mjs` は、会社のブログ（`/blog`）の記事のページを、同じ立て方の HP で開いて確かめる（2026-12-23。決まりは `lib/safe-markup.ts`・`lib/article-parts.ts`）。
 
 - 札が文字で出ない（知らない札は外して中身を出す・題と同じ見出しは外す）／記事の部品の class（`laru-…`）が残る／よくある質問は開け閉めできる形・目次／
-  本文が絵から始まる記事は上の絵（縮小版）を出さない／部品の見た目（larubot の `laru-article.css` の写しと HP 側の直し）がページの CSS に入っている
+  本文が絵から始まる記事は上の絵（縮小版）を出さない／部品の見た目（larubot の `laru-article.css` の写し）がページの CSS に入っている
 - 偽物の larubot は、`?parts=1` のときだけ class を付けて返す。1 本目は本文が絵から始まり、3 本目（`old-shape`）は直す前の本文の形（題の h1・入れ物の div）
 - 顧客サイトの記事のページ（`/hp/<slug>/articles/<記事>`）の同じ決まりは、`article-target-check.mjs` の 2 つ目の確かめに入っている
 
