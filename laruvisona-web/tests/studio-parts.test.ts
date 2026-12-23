@@ -95,6 +95,28 @@ test('スライド：画面の幅いっぱいに出せる（ページのいち�
   assert.match(PARTS_CSS, /\.lhp-slides-wide \.lhp-slide img\{max-height:min\(78vh,720px\)\}/, '大きい画面でも、高さは画面に収める');
 });
 
+test('ページの題（h1）：「最初の画面」の無いページで、いちばん上がスライドなら、スライドが題を持つ（1 ページに 1 つ）', () => {
+  const h1 = (out: string) => (out.slice(out.indexOf('<body')).match(/<h1\b[^>]*>[\s\S]*?<\/h1>/g) ?? []);
+  const slides = (data: Record<string, unknown> = {}) => b('slides', { items: [{ photo: P, title: '板橋区の外壁塗装' }, { photo: P, title: '屋根工事' }], ...data });
+  // 1 枚目に重ねる見出しが、題になる。2 枚目からは、ふつうの文のまま
+  const top = html([slides({ wide: true }), b('heading', { text: 'ごあいさつ' })]);
+  assert.deepEqual(h1(top), ['<h1 class="lhp-slide-title">板橋区の外壁塗装</h1>']);
+  assert.match(top, /<p class="lhp-slide-title">屋根工事<\/p>/);
+  // 1 枚目に見出しが無ければ、節の見出しが題になる
+  assert.deepEqual(h1(html([slides({ heading: '施工の様子', items: [{ photo: P }, { photo: P, title: '屋根工事' }] })])), ['<h1 class="lhp-section-title" style="text-align:center">施工の様子</h1>']);
+  // どちらも無ければ、題は作らない（空の h1 を出さない）
+  assert.deepEqual(h1(html([slides({ items: [{ photo: P }] })])), []);
+  // 「最初の画面」があるページ・いちばん上でないスライドは、今までどおり
+  const withHero = html([slides(), b('hero', { heading: 'さくら住まい工房' })]);
+  assert.equal(h1(withHero).length, 1);
+  assert.match(h1(withHero)[0] ?? '', /さくら住まい工房/);
+  assert.match(withHero, /<p class="lhp-slide-title">板橋区の外壁塗装<\/p>/);
+  assert.deepEqual(h1(html([b('heading', { text: 'ごあいさつ' }), slides()])), []);
+  // p でも h1 でも同じ見た目：字の間は、見出しと同じに決めてある（本文の字の間を、p だけが受けないように）
+  assert.match(PARTS_CSS, /\.lhp-slide-cap \.lhp-slide-title\{[^}]*letter-spacing:var\(--lhp-ttl-ls,normal\);text-wrap:balance\}/);
+  for (const preset of DESIGN_PRESETS) assert.ok(designCss(preset.design).includes(`.lhp-slide-cap .lhp-slide-title{letter-spacing:${preset.design.headingTracking}em}`), preset.name);
+});
+
 test('スライドの動き：止められる・動きを減らす設定と編集画面では動かさない・見えていないときは送らない', () => {
   for (const part of ["prefers-reduced-motion: reduce", "location.protocol==='about:'", 'IntersectionObserver', 'document.hidden', "'pointerenter','focusin','touchstart'", "e.key!=='ArrowRight'&&e.key!=='ArrowLeft'"]) assert.ok(SLIDES_JS.includes(part), part);
   assert.match(SLIDES_JS, /var auto=secs>0&&!reduce&&!preview;/);

@@ -56,7 +56,7 @@ const BUILT_IN_INKS = new Set([...DESIGN_PRESETS.map((p) => p.design.ink), ...ST
 /** 画面に合う大きさの版を選んでもらう（lib/photo-sizes.ts）。版が 1 つの写真では、何も付けない。sizes：画面の中での幅 */
 const sized = (src: unknown, sizes: string): string => { const set = srcsetOf(String(src ?? '')); return set ? ` srcset="${escapeHtml(set)}" sizes="${sizes}"` : ''; };
 
-function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme }): string {
+function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean }): string {
   const d = block.data;
   const str = (key: string) => escapeHtml(String(d[key] ?? ''));
   /* 属性・style に入れる値。エスケープしてから出す。
@@ -921,7 +921,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     // スライド・写真つきカード・ご利用の流れ・会社概要の表（lib/html-parts.ts。2026-12-23）
-    case 'slides': return renderSlides(block.id, d);
+    case 'slides': return renderSlides(block.id, d, ctx?.pageTitle === true);
     case 'cards': return renderCards(d);
     case 'steps': return renderSteps(d);
     case 'info-table': return renderInfoTable(d);
@@ -1527,7 +1527,7 @@ function withoutBlanks(html: string): string {
     .replace(/<a\s(?![^>]*\sid=)[^>]*class="lhp-(?:btn-primary|btn-cta|price-btn)"[^>]*>\s*<\/a>\s*/g, ''))).join('');
 }
 
-function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme }): string {
+function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean }): string {
   // 色の役割（lib/theme-roles.ts）は、テーマの CSS 変数がある作品でだけ使う
   const html = withoutBlanks(renderBlockInner(ctx?.theme ? resolveColorRoles(block) : block, ctx));
   if (!html) return '';
@@ -2200,8 +2200,10 @@ ${pageSwitchJs(firstPage.id)}
 
   const pagesHtml = pages.map((page, idx) => {
     const abVariantFor = abVariantResolver(page);
+    // ページの題（h1）は「最初の画面」の節が持つ。その節が無いページで、いちばん上がスライドなら、スライドが持つ（lib/html-parts.ts の renderSlides）
+    const noHero = !page.blocks.some((x) => x.type === 'hero');
     const blocksHtml = decoratePage(
-      page.blocks.map(b => renderBlock(b, { heroLayout, accentColor, abVariantFor, styleDirection, theme, imagePriority: idx === 0, bookingUrl: businessInfo?.siteId ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'}/api/hp/scheduling/link?siteId=${encodeURIComponent(businessInfo.siteId)}` : undefined })).filter(Boolean).join('\n'),
+      page.blocks.map((b, at) => renderBlock(b, { heroLayout, accentColor, abVariantFor, styleDirection, theme, pageTitle: noHero && at === 0, imagePriority: idx === 0, bookingUrl: businessInfo?.siteId ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'}/api/hp/scheduling/link?siteId=${encodeURIComponent(businessInfo.siteId)}` : undefined })).filter(Boolean).join('\n'),
       idx === 0,
     );
     return multiPage ? pageBox(idx, page.id, blocksHtml) : blocksHtml;
