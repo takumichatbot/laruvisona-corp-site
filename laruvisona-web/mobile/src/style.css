@@ -79,6 +79,12 @@ button:is(.primary, .secondary) { text-wrap-style: balance; }
 h1:focus { outline: none; }   /* 画面が替わったときに、読み上げのために移る先（見た目は変えない） */
 .bar h1 { font-size: 28px; line-height: 1.2; margin: 0; font-weight: 800; letter-spacing: 0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar.compact h1 { font-size: 20px; }
+/* サイトの名前（HP のホーム）：少し小さくして 2 行まで。サイトが 2 つ以上あれば、押して切り替える */
+.bar h1.long { font-size: 21px; line-height: 1.28; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.bar h1.long.pickable { display: block; overflow: visible; }
+.title-pick { display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 0; padding: 6px 0; margin: -6px 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.title-pick > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.title-pick > .icon { flex: none; transform: rotate(90deg); color: var(--muted); }
 .bar-right { display: flex; align-items: center; gap: 10px; flex: none; }
 .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: var(--accent); }
 .home-bar { align-items: center; }

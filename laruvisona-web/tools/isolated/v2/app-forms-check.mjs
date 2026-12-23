@@ -109,6 +109,15 @@ await step('HP のメニューの「さがす」', async () => {
   await box.fill('消したい'); await p.locator('[data-testid="menu-lists"] [data-testid="screen-row"]:visible').first().click(); await settle(); ok('そのまま開ける', await title() === 'サイトの複製・削除', await title()); await shot('12-manage');
 });
 
+await step('サイトが 2 つ以上ある会社：題を押して切り替える', async () => {
+  await tab('hp'); const first = (await title()).trim(); ok('題に、切り替えの印', await has('title-pick')); await p.getByTestId('title-pick').click(); await p.getByTestId('site-sheet').waitFor(); await p.waitForTimeout(400); await shot('20-sites');
+  const other = (await p.getByTestId('site-pick').first().locator('.name').innerText()).trim();
+  ok('いまのサイトと、ほかのサイトが並ぶ', (await text('site-sheet')).includes(first) && /開いています/.test(await text('site-sheet')) && other !== first, await text('site-sheet'));
+  await p.getByTestId('site-pick').first().click(); await settle(); ok('選んだサイトを開く', (await title()).trim() === other, await title());
+  await tab('home'); await tab('hp'); ok('タブを替えて戻っても、選んだサイトのまま', (await title()).trim() === other);
+  await p.getByTestId('title-pick').click(); await p.getByTestId('site-pick').filter({ hasText: first }).click(); await settle(); ok('同じ所から、元のサイトへ戻せる', (await title()).trim() === first, await title());
+});
+
 console.log('— ホームの「さがす」');
 await step('全部の画面からさがす', async () => {
   await tab('home'); await p.getByTestId('find-open').click(); await settle(); await shot('14-find');

@@ -63,7 +63,9 @@ test('画面の記述から読む：多いとき・一部が読めないとき�
   const bad = await readFormBook(server({ 'bot.crm.forms': list(['1']) }).client, CID);
   assert.ok(!bad.ok, '1 つも読めないときは、失敗として出す');
   const none = await readFormBook(server({ 'bot.crm.forms': list([]) }).client, CID);
-  assert.ok(none.ok && none.value.forms.length === 0);
+  assert.ok(none.ok && none.value.forms.length === 0 && none.value.rest === 0);
+  const other = await readFormBook(server({ 'bot.crm.forms': { screen: 'bot.crm.forms', title: 'Web フォーム', blocks: [{ type: 'list', id: 'forms', items: [{ id: '1', title: 'お問い合わせ', open: { screen: 'bot.crm.form_detail', params: { id: '1' } } }] }] } }).client, CID);
+  assert.ok(other.ok && other.value.forms.length === 0 && other.value.rest === 1, '行き先の形が変わっても、「フォームが無い」とは言わない');
 });
 
 test('新着：この端末でまだ見ていない受付だけ。はじめて・見本では数えない。控えるのは番号だけ', async () => {

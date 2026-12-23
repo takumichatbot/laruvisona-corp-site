@@ -23,17 +23,20 @@ const SEEN_MAX = 300;
 type ScreenRef = Extract<Ref, { kind: 'screen' }>;
 /** フォーム 1 つと、その受付（新しい順）。read：受付まで読めたか */
 export type FormShelf = { id: string; title: string; ref: ScreenRef; rows: Row[]; read: boolean };
-/** rest：受付まで読まなかったフォームの数 */
+/** rest：受付まで読まなかったフォームの数（forms が空で rest があるときは、一覧の形を読めなかった） */
 export type FormBook = { sample: boolean; forms: FormShelf[]; rest: number };
 type Reader = { screen(scope: Scope, name: string, params: Record<string, string>): Promise<DataResult<Screen>> };
 
 export async function readFormBook(client: Reader, cid: string, max = FORMS_MAX): Promise<DataResult<FormBook>> {
   const top = await client.screen(cid, FORMS_SCREEN, {});
   if (!top.ok) return top;
-  const all = listsOf(top.value).flatMap((b) => b.items).flatMap((r) => {
+  const rows = listsOf(top.value).flatMap((b) => b.items);
+  const all = rows.flatMap((r) => {
     const ref = r.open?.kind === 'screen' && r.open.screen === FORM_SCREEN ? r.open : null;
     return ref ? [{ id: ref.params.id ?? r.id, title: r.title, ref }] : [];
   });
+  // 行はあるのに、フォームの画面への行き先が読めない（larubot の形が変わったとき）：「まだ無い」とは言わず、フォームの一覧から見てもらう
+  if (!all.length && rows.length) return { ok: true, value: { sample: top.value.sample, forms: [], rest: rows.length } };
   const forms = all.slice(0, max);
   const got = await Promise.all(forms.map((f) => client.screen(cid, FORM_SCREEN, f.ref.params)));
   // ログインが終わっていた・1 つも読めなかった：その失敗を返す（一部だけなら、読めた分を出す）

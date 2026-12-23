@@ -34,7 +34,7 @@ import { laruAuth } from './laru-auth';
 import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
 import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type ChatMemo, type Conversation, type ConversationDetail, type DataFail, type DataResult, type FormReceipt, type Listing, type Reception, type ReceptionDetail } from './laru-data';
 import { renderArticleBody } from './article-view';
-import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
+import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type MenuItem, type MenuService, type Ref, type Row, type Scope, type Screen, type ScreenRequest } from './laru-screens';
 import { bookScreen, FORMS_SCREEN, freshKeys, readFormBook, readSeen, seenKey, writeSeen, type FormBook } from './form-receipts';
 import { findPlaces, isMenuList, type Findable } from './menu-search';
 import { leaveScreens, renderMenu, renderScreen, searchableMenu, type Drafts, type ScreenHost } from './screens-view';
@@ -154,6 +154,8 @@ type PageOpts = {
   home?: boolean;                      // ホーム：見出しの代わりにマークと LARU を出す（h1 は本文に置く）
   self?: boolean;                      // アカウントの画面：右上のアカウントの印を出さない
   back?: () => void;                   // 見出しの左に「戻る」を出す（Android の戻る操作も同じ動き）
+  long?: boolean;                      // 題が利用者の付けた名前（サイトの名前）：少し小さくして、2 行まで出す
+  pick?: (() => void) | null;          // 題を押すと切り替えられる（HP のサイトのホーム：ほかのサイトへ）。題の右に、下向きの印を付ける
   refresh?: () => unknown;             // 読み直し（引いて更新・開き直したとき・つながったとき）
   poll?: Poll;                         // 開いたままでも新しくする（会話の中身。startPolling）
   keep?: boolean;                      // 画面の位置を保つ（読み直しのとき）
@@ -201,7 +203,8 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
         o.back ? h('button', { type: 'button', class: 'back-button', 'aria-label': '戻る', 'data-testid': 'nav-back', onClick: o.back }, icon('back', 24)) : null,
         h('div', { class: 'bar-title' },
           o.eyebrow ? h('span', { class: 'eyebrow', text: o.eyebrow }) : null,
-          h('h1', { text: o.title, tabindex: '-1' }))),
+          o.pick ? h('h1', { tabindex: '-1', class: 'long pickable' }, h('button', { type: 'button', class: 'title-pick', 'aria-haspopup': 'dialog', 'data-testid': 'title-pick', onClick: o.pick }, h('span', { text: o.title }), icon('chevron', 18)))
+            : h('h1', { text: o.title, tabindex: '-1', class: o.long ? 'long' : undefined }))),
       h('div', { class: 'bar-right' }, o.pill ?? null, right));
   app.replaceChildren(...[
     header,
@@ -1597,8 +1600,9 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
   const reload = (quiet: boolean, p: Record<string, string> = params, message: string | null = null, keep?: Drafts) => laruScreen(svc, name, p, goBack, { quiet, message, keep, title: o.title, root: o.root, plain: o.plain, onFail: o.onFail, view: o.view });
   // plain：どのサービスのものでもない画面（お問い合わせ・報告）。下のタブと、サービスの名前を出さない
   const noTab = svc === 'account' || o.plain === true;
+  let pick: (() => void) | null = null;          // 題を押すと、ほかのサイトへ切り替える（サイトが 2 つ以上あるとき）
   let pill: HTMLElement | null = null;           // 見出しの右（HP のサイトのホーム：下のメニューまで送る。電話・チャット・SEO の「メニュー」と同じ所に置く）
-  const frame = (title: string, ...body: Body) => page({ title, eyebrow: o.plain ? undefined : svcLabel(svc), tab: noTab ? undefined : svc, svc: noTab ? 'home' : svc, pill,
+  const frame = (title: string, ...body: Body) => page({ title, eyebrow: o.plain ? undefined : svcLabel(svc), tab: noTab ? undefined : svc, svc: noTab ? 'home' : svc, pill, pick, long: o.root,
     back: o.root ? undefined : () => void (async () => { if (await confirmLeave('back')) goBack(); })(), refresh: () => reload(true), keep: o.quiet && !moved }, ...body);
   const failed = (f: DataFail): unknown => {
     if (f.reason === 'error' && !f.relogin && stay(t)) return undefined;   // 読み直しが、通信やサーバーの不調で失敗：出ている画面を残す
@@ -1648,11 +1652,24 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
       openRef(t, svc, ref, () => reload(true));
     },
   };
+  const others = o.root ? r.value.blocks.find((b) => b.type === 'list' && b.id === 'sites') : null;
+  if (others?.type === 'list' && others.items.length) pick = () => siteSheet(t, r.value, others.items);
   if (o.root && r.value.blocks.some(isMenuList)) pill = h('button', { type: 'button', class: 'pill-button', 'data-testid': 'hp-menu-top', onClick: toMenuLists }, 'メニュー');
   frame(r.value.title, ...(o.view?.(r.value) ?? renderScreen(r.value, host, null, o.keep)));
   if (o.message) toast(o.message);   // 保存しました、など。画面の上には足さない（読んでいる位置が動くため）
 }
 
+/** サイトを切り替える（HP の題を押したとき）：いまのサイトと、ほかのサイト。作れる人には「新しいサイトを作る」も */
+function siteSheet(t: Ticket, sc: Screen, others: Row[]) {
+  const live2 = (x: Row) => (x.badge ? h('span', { class: x.badge.tone === 'soft' ? 'pill-soft' : 'pill-quiet', text: x.badge.text }) : null);
+  const add = sc.blocks.some((b) => b.type === 'buttons' && b.items.some((a) => a.open?.kind === 'native' && a.open.target === 'hp.new-site'));
+  const s = openSheet({ title: 'サイトを切り替える', testid: 'site-sheet' },
+    h('ul', { class: 'list' },
+      h('li', {}, h('button', { type: 'button', class: 'row', 'aria-current': 'true', onClick: () => s.close() }, h('span', { class: 'row-main' }, h('span', { class: 'name', text: sc.title })), tag('開いています', 'live'))),
+      ...others.map((x) => h('li', {}, h('button', { type: 'button', class: 'row', 'data-testid': 'site-pick', 'data-id': x.id, onClick: () => { s.close(); if (x.open) openRef(t, 'hp', x.open, () => undefined); } },
+        h('span', { class: 'row-main' }, h('span', { class: 'name', text: x.title }), x.sub ? h('span', { class: 'meta', text: x.sub }) : null), live2(x), icon('chevron', 18))))),
+    add ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'site-sheet-new', onClick: () => { s.close(); void leaveTo(() => createSiteScreen()); } }, '新しいサイトを作る') : null);
+}
 /** 画面の途中にあるメニューの一覧（「さがす」の欄）まで送る */
 function toMenuLists() {
   const el = document.querySelector<HTMLElement>('main [data-testid="menu-search"], main [data-list^="menu-"]');
@@ -2073,9 +2090,10 @@ async function formReceiptsScreen(back: Back, o: { state?: ListState; quiet?: bo
     open: (ref, m) => { if (m) toast(m); openRef(t, 'chat', ref, () => { changed = true; void again(true); }); },
   };
   frame(...(book.forms.length ? renderScreen(bookScreen(book, now.fresh), host, null)
+    : book.rest > 0 ? [h('p', { class: 'lead', 'data-testid': 'form-receipts-pick', text: 'フォームを選ぶと、届いた受付を見られます。' }), h('button', { type: 'button', class: 'primary', 'data-testid': 'forms-first', onClick: manage }, 'フォームを選ぶ')]
     : [h('p', { class: 'empty-line', 'data-testid': 'form-receipts-empty', text: 'Web フォームは、まだありません。フォームを作って、URL をホームページや SNS に貼ると、届いた問い合わせがここに並びます。' }),
       h('button', { type: 'button', class: 'primary', 'data-testid': 'forms-first', onClick: manage }, 'フォームを作る')]),
-    book.rest > 0 ? h('p', { class: 'hint', text: `ほかに ${book.rest} 個のフォームがあります。「フォームを作る・直す」から選ぶと、受付を見られます。` }) : null,
+    book.rest > 0 && book.forms.length ? h('p', { class: 'hint', text: `ほかに ${book.rest} 個のフォームがあります。「フォームを作る・直す」から選ぶと、受付を見られます。` }) : null,
     more(book.forms.length > 0));
 }
 const FORMS_NONE = '受付はまだありません。フォームの URL をホームページや SNS に貼ると、届いた問い合わせがここに並びます。';
