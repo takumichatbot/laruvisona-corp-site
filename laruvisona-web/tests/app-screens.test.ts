@@ -200,7 +200,16 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   // 公開中のサイト
   const pub = await hpRegistry.screen('hp.home', envOf('member', () => undefined, { site: SITE2 }).env);
   assert.equal(pub.sub, '公開中・shop.example.jp');
-  assert.equal(block(pub, 'steps'), undefined, '公開したサイトには、手順を出さない');
+  // 公開したばかり（まだあまり見られていない・問い合わせもほとんど無い）：公開したら、次にすること。落ち着いたら出さない
+  const next = block(pub, 'steps')!;
+  assert.equal(next.title, '公開したら、次にすること');
+  assert.equal(pub.blocks[0], next, 'いちばん上に出す');
+  assert.deepEqual(next.items.map((i) => i.action?.label), ['サイトを見る', 'URL と QR コード', '登録のしかたを見る']);
+  assert.deepEqual(next.items[1].action?.open, { screen: 'hp.share', params: { site: SITE2 } });
+  assert.deepEqual(next.items[2].action?.open, { screen: 'hp.gsc', params: { site: SITE2 } });
+  assert.ok(!pub.blocks.some((b) => b.type === 'note' && b.title === 'ボタンの言葉を見直す'), '言葉の見直しは、見てもらってから');
+  const seen = await hpRegistry.screen('hp.home', envOf('member', (c) => (c.path === '/api/sites' ? ok({ sites: sites.map((s) => ({ ...s, view_count: 50 })) }) : undefined), { site: SITE2 }).env);
+  assert.equal(block(seen, 'steps'), undefined, '50 回見られたら、出さない');
   assert.deepEqual(pub.actions?.map((a) => a.label), ['編集する', 'ページとデザイン', 'プレビュー', 'サイトを見る']);
   assert.deepEqual(pub.actions?.[3].open, { url: 'https://shop.example.jp' });
   assert.ok(!allActions(pub).some((a) => a.label === '新しいサイトを作る'), 'サイトを作るのは管理者だけ');
@@ -330,6 +339,25 @@ test('通知メールの知らせ：届かなかった・未設定・送れな�
 });
 
 const fullSite = (o: Record<string, unknown> = {}) => ({ ...sites[0], blocks_json: { v: 2, pages: [{ id: 'p', name: 'トップページ', path: '/', blocks: [] }] }, seo_json: { title: '', description: '駅前の珈琲店' }, ...o });
+
+test('公開したら、次にすること：フォームの有無・届いた数・検索の設定に合わせる。公開の画面にも出す', async () => {
+  const page = (type: string) => ({ v: 2, pages: [{ id: 'p', name: 'トップページ', path: '/', blocks: [{ id: 'b', type, data: {} }] }] });
+  const show = async (o: Record<string, unknown>, got: unknown[] = []) => {
+    const sc = await hpRegistry.screen('hp.publish', envOf('admin', (c) => (c.method === 'GET' && c.path === `/api/sites/${SITE}` ? ok({ site: fullSite({ published: true, view_count: 3, settings_json: { notifyEmail: 'shop@example.com' }, ...o }), content_version: 'a'.repeat(32) })
+      : c.method === 'GET' && c.path.startsWith('/api/contacts') ? ok({ contacts: got }) : undefined), { site: SITE }).env);
+    return sc.blocks.find((b) => b.type === 'steps' && b.title === '公開したら、次にすること') as Extract<Block, { type: 'steps' }> | undefined;
+  };
+  const fresh = (await show({ blocks_json: page('contact') }))!;
+  assert.deepEqual(fresh.items.map((i) => [i.title, i.done]), [['自分で 1 通送って、届くか確かめる', false], ['お店の人やお客さまに知らせる', false], ['Google に見つけてもらう', false]]);
+  assert.match(fresh.items[0].text ?? '', /shop@example\.com へ届きます/);
+  const tried = (await show({ blocks_json: page('booking') }, [contacts[0]]))!;
+  assert.equal(tried.items[0].done, true, '1 通届いたら、済み'); assert.equal(tried.items[0].action, undefined);
+  assert.equal((await show({ blocks_json: page('heading') }))!.items[0].title, '公開したサイトを見てみる', '送る欄が無いサイト');
+  assert.equal((await show({ settings_json: { noIndex: true } }))!.items[2].title, '検索結果に出す', '検索に出さない設定のサイト');
+  assert.equal((await show({ settings_json: { googleSiteVerification: 'abcdefghij_klmnopqrstuvwxyz0123456789ABCDEF' } }))!.items[2].done, true, '確認コードを入れてあれば、済み');
+  assert.equal(await show({ view_count: 50 }), undefined, 'もう見られているサイトには出さない');
+  assert.equal(await show({}, [contacts[0], contacts[1], { ...contacts[1], id: C1 }]), undefined, '問い合わせが 3 件来たら出さない');
+});
 
 test('公開：準備の確かめ・公開できる人とプラン。公開のあとは、その画面を返す', async () => {
   const answer = (site: Record<string, unknown>) => (c: Call) => (c.method === 'GET' && c.path === `/api/sites/${SITE}` ? ok({ site, content_version: 'a'.repeat(32) }) : undefined);

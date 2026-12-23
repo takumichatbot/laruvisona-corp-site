@@ -49,7 +49,7 @@ test('専用の届け先が空でも、所有者のメールがあれば不合�
   assert.equal(item.level, 'must');
   assert.match(item.detail, /owner@example\.com/);
   // 送信を試していないことが分かる書き方であること
-  assert.match(item.detail + item.label, /試していません/);
+  assert.match(item.detail, /1 通送って、届くか確かめて/, '届くことまでは断言しない。確かめ方を書く');
 });
 
 test('専用の届け先が空、所有者のメールも不明な画面では、断言せず案内だけ出す', () => {
@@ -62,7 +62,8 @@ test('専用の届け先が空、所有者のメールも不明な画面では�
   const item = notifyItem(items);
   assert.equal(item.ok, true);
   assert.match(item.detail, /アカウントのメールが使われます/);
-  assert.match(item.detail, /確認できません/);
+  assert.match(item.detail, /届くか確かめて/);
+  assert.doesNotMatch(item.detail, /@/);
   // 「受信できます」のような断言をしていないこと
   assert.ok(!item.detail.includes('受信できます'));
 });
@@ -76,7 +77,8 @@ test('専用の届け先が空、所有者のメールも無い/不正なら mus
   }));
   assert.equal(noOwner.ok, false);
   assert.equal(noOwner.level, 'must');
-  assert.match(noOwner.detail, /届け先が決まっていません/);
+  assert.equal(noOwner.todo, 'お知らせの届け先が決まっていません');
+  assert.match(noOwner.detail, /メールアドレスを入れてください/);
 
   const badOwner = notifyItem(checkPublishReadiness({
     name: '店',
