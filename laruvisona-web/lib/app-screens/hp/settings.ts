@@ -22,6 +22,7 @@ import { listSites, loadSite, planOf, siteSummary, sObj, sText, type SiteRow } f
 import { contactsOf, STATUS_LABEL, statusOf } from './contacts';
 import { docOf, type Doc } from './editor';
 import { placeNote } from './place';
+import { MANAGE_ROW } from './site';
 
 type Profile = { business_name: string | null; gmb_place_id: string | null; instagram_username: string | null };
 async function profileOf(e: Env): Promise<Profile> {
@@ -54,8 +55,14 @@ async function settingsScreen(e: Env): Promise<Screen> {
   blocks.push({ type: 'list', id: 'tools', title: '道具', items: [
     { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV、サイトのデータをメールで受け取る', open: toScreen('hp.export', siteParam(e)) },
   ] });
+  if (e.params.site) {
+    blocks.push({ type: 'list', id: 'site', title: 'このサイトの設定', items: [
+      { id: 'site', title: 'サイトの設定', sub: '名前・URL・問い合わせの届け先', open: toScreen('hp.site', siteParam(e)) },
+      ...(isAdmin(e.ctx) ? [{ id: MANAGE_ROW.id, title: MANAGE_ROW.title, sub: MANAGE_ROW.sub, open: toScreen(MANAGE_ROW.screen, siteParam(e)) }] : []),
+    ] });
+  }
   blocks.push({ type: 'note', tone: 'info', text: 'ご契約・LARU アカウント・アカウントの削除は、アプリの右上のアカウントの画面で行えます。' });
-  return { screen: 'hp.settings', title: '設定', blocks };
+  return { screen: 'hp.settings', title: 'ほかのサービス・まとめのメール', blocks };
 }
 
 /* ── Instagram ── */

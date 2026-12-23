@@ -24,7 +24,9 @@ export type Ref =
   | { tel: string }
   | { plans: PlanService }
   /** 外のページ（公開したサイト・決済の手続きなど）。https だけ。アプリの中のブラウザで開く */
-  | { url: string };
+  | { url: string }
+  /** 電話・チャット・SEO の画面（larubot が出す記述）。画面の記述の版 4 から（前のアプリでは、この行き先の付いたボタンは出ない） */
+  | { laru: { service: 'call' | 'chat' | 'seo'; screen: string; params?: Record<string, string> } };
 
 /** 写真の、端末のほかの選び方。stock：写真素材（Unsplash）、ai：AI で作る、site：いまのホームページから取り込む。2026-12-22 */
 export type PhotoSource = 'stock' | 'ai' | 'site';

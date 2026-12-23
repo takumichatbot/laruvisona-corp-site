@@ -132,6 +132,12 @@ async function listScreen(e: Env): Promise<Screen> {
     empty: all.length ? '条件に合う問い合わせは、ありません。' : 'まだ問い合わせはありません。サイトのフォームから届くと、ここに並びます。',
     bulk,
   });
+  // LARUbot で作った Web フォームの分は、ここには入らない（どこにあるか分からず、届いていないように見えていた。2026-12-23）
+  if (e.ctx.scope.mode === 'larubot') {
+    const link = (e.ver ?? 1) >= 4;
+    blocks.push({ type: 'note', tone: 'info', text: `LARUbot の「Web フォーム」に届いた問い合わせは、「チャット」の方にあります${link ? '。' : '（「チャット」→「メニュー」→「Web フォーム」→ フォームを選ぶ）。'}`,
+      ...(link ? { action: { label: 'フォームの受付を見る', open: { laru: { service: 'chat' as const, screen: 'bot.crm.forms' } } } } : {}) });
+  }
   return { screen: 'hp.contacts', title: '問い合わせ', blocks };
 }
 
