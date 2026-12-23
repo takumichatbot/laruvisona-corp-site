@@ -1023,7 +1023,7 @@ async function findScreen(q = ''): Promise<void> {
   const t = begin();
   site = null;
   let places: Place[] | null = null;
-  const input = h('input', { type: 'search', class: 'input menu-search', placeholder: 'やりたいことを入れる（例：営業時間・削除）', 'aria-label': 'さがす', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', 'data-testid': 'find-input', value: q });
+  const input = h('input', { type: 'search', class: 'input menu-search', placeholder: '例：営業時間・削除・料金', 'aria-label': 'さがす', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', 'data-testid': 'find-input', value: q });
   const out = h('div', { class: 'menu-found', role: 'status', 'data-testid': 'find-found' }, note(LOADING));
   const again = () => findScreen(input.value);
   const row = (x: Place, chip: boolean) => h('li', {}, h('button', { type: 'button', class: `row menu-row${x.locked ? ' locked' : ''}`, 'data-testid': 'find-row', 'data-screen': x.screen, onClick: x.open },
