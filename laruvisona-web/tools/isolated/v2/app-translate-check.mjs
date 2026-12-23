@@ -31,7 +31,8 @@ await p.screenshot({ path: `${OUT}2.png`, fullPage: true }); const body = await 
 const url = (/https?:\/\/\S+lang=en/.exec(body) ?? [])[0] ?? ''; console.log('    URL', url);
 // 公開ページ（独自ドメインの Host で、手元の HP サービスから読む）
 const page = (query) => new Promise((done, bad) => { http.get({ host: '127.0.0.1', port: new URL(HP).port, path: `/${query}`, headers: { Host: new URL(url).host } }, (r) => { let t = ''; r.on('data', (d) => { t += d; }); r.on('end', () => done(t)); }).on('error', bad); });
-const texts = (h) => h.replace(/<(script|style|textarea)[\s\S]*?<\/\1>/gi, '').split(/<[^>]*>/).map((x) => x.trim()).filter((x) => /[ぁ-んァ-ヶ一-龠]/.test(x));
+// 文の中の改行（<br>）では切らない（訳は、1 つの文としてまとめて付く）
+const texts = (h) => h.replace(/<(script|style|textarea)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>/gi, ' ').split(/<[^>]*>/).map((x) => x.trim()).filter((x) => /[ぁ-んァ-ヶ一-龠]/.test(x));
 const en = await page('?lang=en'); const left = texts(en).filter((x) => !x.includes('[English]'));
 ok(`公開ページ（?lang=en）で、日本語の文が残らない（${texts(await page('')).length} 文）`, texts(en).length > 0 && left.length === 0, left.slice(0, 6).join(' / '));
 ok('題名も訳に替わる', /<title>\[English\]/.test(en), (/<title>[^<]*/.exec(en) ?? [''])[0]);
