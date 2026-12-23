@@ -45,7 +45,7 @@ async function svc(p, init = {}) {
   return text ? JSON.parse(text) : null;
 }
 async function api(p, { method = 'GET', body } = {}) {
-  const res = await fetch(`${API}${p}`, { method, headers: { Authorization: `Bearer ${token}`, 'X-LARUHP-Client': 'app; screens=2', ...(method !== 'GET' ? { 'x-laru-cid': CO, 'Content-Type': 'application/json' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(`${API}${p}`, { method, headers: { Authorization: `Bearer ${token}`, 'X-LARUHP-Client': 'app; screens=5', ...(method !== 'GET' ? { 'x-laru-cid': CO, 'Content-Type': 'application/json' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch { /* JSON でない */ }
   return { status: res.status, json, text };
 }

@@ -348,13 +348,34 @@ test('ボタンの行き先（2026-12-22）：何をするかを選ぶ（お問�
   assert.ok((await failOf(save('#contact', { ctaLink__to: 'url', ctaLink: 'javascript:alert(1)' }))).extra.fields?.ctaLink);
 });
 
-test('2026-12-23 に足した節（スライド・写真つきカード・ご利用の流れ・会社概要）も、アプリの「節を足す」から足して、中身を直せる', async () => {
+// 新しい節を描けるアプリ（screens=5 から）
+const newer = <T extends { env: Env }>(x: T): T => { x.env.ver = 5; return x; };
+
+test('新しい節を描けない版のアプリ（screens=4 まで）：「節を足す」に出さない。Web で足してあった節は直せて、プレビューのことをひとこと添える', async () => {
   const page = await screen('hp.edit.page', envOf('admin', v1Site, { page: 'page-main' }).env);
+  const options = ((page.blocks.find((b) => b.type === 'list' && b.id === 'blocks') as Extract<Block, { type: 'list' }>).add!.input![0] as { options: Array<{ value: string }> }).options.map((o) => o.value);
+  assert.deepEqual(['slides', 'cards', 'steps', 'info-table'].filter((t) => options.includes(t)), []);
+  assert.equal(options.length, 25, '今までの節は、そのまま');
+  assert.equal((await failOf(run('edit.block.add', op(envOf('admin', v1Site, { page: 'page-main' }).env, { type: 'slides' })))).extra.fields?.type, 'この節を足すには、アプリを最新の版に更新してください。');
+  const steps = { id: 'b-steps', type: 'steps', data: { heading: 'ご利用の流れ', subtext: '', items: [{ title: 'お問い合わせ', text: '' }] } };
+  const site = { ...v1Site, blocks_json: [hero, steps] };
+  const old = await screen('hp.edit.block', envOf('admin', site, { page: 'page-main', block: 'b-steps' }).env);
+  assert.equal(old.blocks[0].type === 'note' && old.blocks[0].text, 'この節は、公開したページには出ます。このアプリのプレビューに出すには、アプリを最新の版に更新してください。');
+  assert.ok(fieldOf(old, 'items'), '中身は直せる');
+  const a = envOf('admin', site, { page: 'page-main', block: 'b-steps' });
+  await run('edit.block.save', op(a.env, { heading: '流れ' }));
+  assert.equal(putBody(a.calls).blocks_json!.pages[0].blocks[1].data.heading, '流れ');
+  const now = await screen('hp.edit.block', newer(envOf('admin', site, { page: 'page-main', block: 'b-steps' })).env);
+  assert.ok(!now.blocks.some((x) => x.type === 'note' && /アプリを最新の版に更新/.test(x.text)), '描ける版には、添えない');
+});
+
+test('2026-12-23 に足した節（スライド・写真つきカード・ご利用の流れ・会社概要）も、アプリの「節を足す」から足して、中身を直せる', async () => {
+  const page = await screen('hp.edit.page', newer(envOf('admin', v1Site, { page: 'page-main' })).env);
   const options = ((page.blocks.find((b) => b.type === 'list' && b.id === 'blocks') as Extract<Block, { type: 'list' }>).add!.input![0] as { options: Array<{ value: string; label: string; help?: string }> }).options;
   for (const [value, label] of [['slides', 'スライド'], ['cards', '写真つきカード'], ['steps', 'ご利用の流れ'], ['info-table', '会社概要・店舗情報']]) assert.equal(options.find((o) => o.value === value)?.label, label);
   assert.equal(options.find((o) => o.value === 'slides')?.help, '写真を 1 枚ずつ大きく見せて、横に切り替える');
   // 足す：会社概要は、項目の名前を先に置いてある
-  const a = envOf('admin', v1Site, { page: 'page-main' });
+  const a = newer(envOf('admin', v1Site, { page: 'page-main' }));
   const r = await run('edit.block.add', op(a.env, { type: 'info-table' }));
   const added = putBody(a.calls).blocks_json!.pages[0].blocks[3];
   assert.deepEqual([added.type, added.data.heading, (added.data.items as Array<{ label: string }>).map((x) => x.label).join('・')], ['info-table', '会社概要', '会社名・所在地・電話番号・代表者・設立・事業内容']);
