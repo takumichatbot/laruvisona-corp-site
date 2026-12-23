@@ -64,5 +64,8 @@ export async function siteLaru(db: any, site: LaruSite): Promise<SiteLaru> {
   const on = laruForSettings(settings, row.ok ? laruEntitlement(row.plan, row.status) : { bot: false, seo: false });
   // 公開先として登録してあるサイトは、切ったあと・契約が外れたあとも、出してよいかを larubot に聞く（届いた人を、いまの住所へ送るため）
   const mark = markOf(settings);
-  return { chatId: on.chat ? cid : '', blogId: on.blog ? cid : '', articles: on.blog && mark?.redirects === true, articleId: on.blog || mark ? cid : '' };
+  // 一覧のページへのつなぎ：登録してあるサイトは、正規の公開先がこのサイトのとき。まだ登録していないサイトは、今までどおり、プランに LARU SEO が含まれるとき
+  // （公開先がほかのサイトなら、一覧のページがそのサイトへ送る）
+  const plan = row.ok && laruEntitlement(row.plan, row.status).seo;
+  return { chatId: on.chat ? cid : '', blogId: on.blog ? cid : '', articles: on.blog && (mark ? mark.redirects === true : plan), articleId: on.blog || mark ? cid : '' };
 }
