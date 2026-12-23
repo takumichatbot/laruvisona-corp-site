@@ -36,7 +36,7 @@ import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, t
 import { renderArticleBody } from './article-view';
 import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type MenuItem, type MenuService, type Ref, type Scope, type Screen, type ScreenRequest } from './laru-screens';
 import { leaveScreens, renderMenu, renderScreen, searchableMenu, type Drafts, type ScreenHost } from './screens-view';
-import { choicePicker, examplePlaces, FIRST_SITE_STEPS, industryPicker, isExampleField, listParts, lookNote, lookPicker, sectionTitle, starterPreview } from './site-start';
+import { choicePicker, examplePlaces, exampleText, FIRST_SITE_STEPS, industryPicker, isExampleField, listParts, lookNote, lookPicker, sectionTitle, starterPreview } from './site-start';
 import { photoPageOf, photoSourceSheet, sourcesFor, type PhotoTools } from './photo-source';
 import { previewFrames, previewPage } from './preview-html';
 import type { Upload } from './screens-form';
@@ -55,6 +55,7 @@ import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } fr
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { keepFocusedFieldVisible } from './keyboard';
 import { followTextSize } from './text-size';
+import { growing, refitAreas } from './grow';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
 import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, runningOnDevice, storeProducts } from './billing';
@@ -1924,7 +1925,7 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
         fail(await operate(b, () => laruData.release(cid, id), 'AI の対応に戻しました。'));
       })()) : null,
       btn('メモを残す', 'chat-memo', () => {
-        const area = h('textarea', { rows: 4, maxlength: '4000', 'aria-label': '社内メモ', placeholder: '例：折り返しは夕方希望', 'data-testid': 'chat-memo-text' }) as HTMLTextAreaElement;
+        const area = growing(h('textarea', { rows: 4, maxlength: '4000', 'aria-label': '社内メモ', placeholder: '例：折り返しは夕方希望', 'data-testid': 'chat-memo-text' }) as HTMLTextAreaElement);
         const err = h('p', { class: 'note warn', role: 'alert', hidden: true });
         const ok = h('button', { type: 'submit', class: 'primary', 'data-testid': 'chat-memo-save' }, '残す') as HTMLButtonElement;
         const form = h('form', { class: 'sheet-form', novalidate: 'true' }, area, err,
@@ -1949,7 +1950,7 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
   const editMemo = (m: ChatMemo) => {
     if (!m.id) return;
     const memoId = m.id;
-    const area = h('textarea', { rows: 4, maxlength: '4000', 'aria-label': '社内メモ', 'data-testid': 'chat-memo-edit-text' }) as HTMLTextAreaElement;
+    const area = growing(h('textarea', { rows: 4, maxlength: '4000', 'aria-label': '社内メモ', 'data-testid': 'chat-memo-edit-text' }) as HTMLTextAreaElement);
     area.value = m.text;
     const err = h('p', { class: 'note warn', role: 'alert', hidden: true });
     const ok = h('button', { type: 'submit', class: 'primary', 'data-testid': 'chat-memo-edit-save' }, '直す') as HTMLButtonElement;
@@ -2017,7 +2018,7 @@ async function conversationScreen(id: string, back: Back, onSeen?: () => void) {
   /** 返信の欄（larubot が「できる」と答えた会話だけ） */
   const replyBox = (d: ConversationDetail): HTMLElement | null => {
     if (!d.canReply) return null;
-    const input = h('textarea', { id: 'chat-reply-text', rows: 2, maxlength: '4000', 'aria-label': '返信', placeholder: '担当者として返信する' }) as HTMLTextAreaElement;
+    const input = growing(h('textarea', { id: 'chat-reply-text', rows: 2, maxlength: '4000', 'aria-label': '返信', placeholder: '担当者として返信する' }) as HTMLTextAreaElement, 7);
     input.value = replyDrafts.get(draftKey) ?? '';
     input.addEventListener('input', () => keepReply(input.value));
     const error = h('p', { class: 'note warn', role: 'alert', 'data-testid': 'chat-reply-error', hidden: true });
@@ -2464,7 +2465,7 @@ function createSiteScreen() {
   if (!companyName()) void readCompanyName().then((n) => { if (n && live(t) && !name.value) { name.value = n; paint(); } });
   name.addEventListener('focus', () => { if (name.value && name.value === companyName()) window.setTimeout(() => name.select(), 0); });
   const area = field('cs-area', '80');
-  const description = h('textarea', { id: 'cs-description', rows: 2, maxlength: '110' }) as HTMLTextAreaElement;
+  const description = growing(h('textarea', { id: 'cs-description', rows: 2, maxlength: '110' }) as HTMLTextAreaElement);
   const from = field('cs-from', '2000', { inputmode: 'url', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'https://example.com', 'aria-describedby': 'cs-from-note' });
   let goalTouched = false;
   const goal = choicePicker({ label: '来た人にしてほしいこと', testid: 'cs-goal', value: '', options: GOALS.map((g) => ({ value: g.value, label: g.label })), change: () => { goalTouched = true; paint(); } });
@@ -2665,7 +2666,7 @@ function renderSite() {
               onClick: () => otherPhoto(s, block, f.key, f.label) }, 'ほかの選び方'))));
       } else {
         const input = f.type === 'multiline'
-          ? h('textarea', { rows: 3, 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label })
+          ? growing(h('textarea', { rows: 2, 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label }) as HTMLTextAreaElement)
           : h('input', { type: 'text', 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label });
         (input as HTMLInputElement).value = value;
         // 例文のままの欄：印を付ける。欄に入ると全部が選ばれて、そのまま打ち替えられる。直すと印が消える
@@ -2759,7 +2760,7 @@ function examplesNote(s: SiteState): HTMLElement {
   const names = examplePlaces(s.pages as unknown as SitePage[]);
   return h('div', { class: 'note info examples', 'data-testid': 'examples', hidden: !names.length || undefined },
     h('strong', { class: 'note-title', text: `例文のままの所が、あと ${names.length} つあります` }),
-    names.join('・'),
+    exampleText(names),
     h('div', { class: 'examples-actions' },
       h('button', { type: 'button', class: 'primary', 'data-testid': 'examples-ai',
         onClick: () => void saveThen(s, 'AI で文章をまとめて作る', () => laruScreen('hp', 'hp.fill', { site: s.id }, () => void openSite(s.id, { back: s.back }), { title: 'AI で文章をまとめて作る' })) }, 'AI で文章をまとめて作る'),
@@ -4002,7 +4003,7 @@ async function start() {
   let leftAt = 0;
   App.addListener('appStateChange', ({ isActive }) => {
     if (!isActive) { leftAt = Date.now(); if (site && dirty(site)) void keepDraft(site); return; }
-    followTextSize();                        // 設定で文字の大きさを変えて、戻ってきたとき
+    followTextSize(); refitAreas();          // 設定で文字の大きさを変えて、戻ってきたとき
     const away = leftAt ? Date.now() - leftAt : 0;
     leftAt = 0;
     if (settingsOpened) { settingsOpened = false; return void refreshShown(true); }   // 通知の許可を直して戻ってきた：すぐ読み直す（画面の位置はそのまま）

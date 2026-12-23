@@ -1,3 +1,4 @@
+import { growing } from './grow';
 import { openSheet } from './sheet';
 import { h } from './ui';
 
@@ -7,7 +8,7 @@ import { h } from './ui';
  */
 export function aiSheet(o: { title: string; text: string; label: string; placeholder: string; max: number; ok: string; testid: string;
   run: (v: string) => Promise<{ ok: true } | { ok: false; message: string; fields?: Record<string, string> }> }) {
-  const area = h('textarea', { class: 'input', rows: '3', maxlength: String(o.max), placeholder: o.placeholder, 'aria-label': o.label, 'data-testid': `${o.testid}-text` }) as HTMLTextAreaElement;
+  const area = growing(h('textarea', { class: 'input', rows: '3', maxlength: String(o.max), placeholder: o.placeholder, 'aria-label': o.label, 'data-testid': `${o.testid}-text` }) as HTMLTextAreaElement, 8);
   const status = h('p', { class: 'note warn', role: 'status', hidden: true, 'data-testid': `${o.testid}-status` });
   const ok = h('button', { type: 'button', class: 'primary', 'data-testid': `${o.testid}-ok` }, o.ok) as HTMLButtonElement;
   const s = openSheet({ title: o.title, text: o.text, testid: o.testid },

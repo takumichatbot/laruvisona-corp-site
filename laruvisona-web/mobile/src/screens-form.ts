@@ -9,6 +9,7 @@
 import { h } from './ui';
 import { renderArticleBody, safeHref } from './article-view';
 import { aiSheet } from './ai-sheet';
+import { growing } from './grow';
 import { openSheet } from './sheet';
 import { photoSourceSheet, type PhotoTools } from './photo-source';
 import { blankItem, isShown, lineCount, longLine, pickTypes, rowHead, withScheme, type Field, type FieldOf, type Option, type Value, type Values } from './laru-screens';
@@ -202,10 +203,11 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         const c = counter(f.max, f.lines ? f.maxLines : null, () => String(values[f.key] ?? ''), f.lines, !f.lines && (f.max ?? 0) > 500);
         const area = h('textarea', { id, placeholder: f.placeholder ?? undefined, readonly: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined });
         area.value = String(values[f.key] ?? '');
-        // まだ空のときは、薄く出している書き方の例が、最後まで読める高さにする
-        const grow = () => { area.rows = Math.min(14, Math.max(f.lines ? 3 : 2, area.value ? 0 : Math.min(4, Math.ceil((f.placeholder?.length ?? 0) / 19)), area.value.split('\n').length + (f.lines ? 1 : 0), Math.ceil(area.value.length / 26))); };
-        grow();
-        area.addEventListener('input', () => { values[f.key] = area.value; c.update(); grow(); syncAll(); ui.changed(path); });
+        // いちばん低い高さ。まだ空のときは、薄く出している書き方の例が、最後まで読める高さにする
+        const lowest = () => { area.rows = Math.max(f.lines ? 3 : 2, area.value ? 0 : Math.min(4, Math.ceil((f.placeholder?.length ?? 0) / 19))); };
+        lowest();
+        area.addEventListener('input', () => { values[f.key] = area.value; c.update(); lowest(); syncAll(); ui.changed(path); });
+        growing(area);
         wrap.append(h('div', { class: 'field-head' }, label(id), c.el), area);
         if (f.suggest.length && !f.readonly) {
           tail.push(h('div', { class: 'suggest', role: 'group', 'aria-label': `${f.label}に足す` }, ...f.suggest.map((s) => h('button', { type: 'button', class: 'chip add', 'data-testid': 'suggest',
@@ -604,8 +606,9 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
               titles.push(title);
               return h('div', { class: 'repeat-item', 'data-testid': 'repeat-item' },
                 h('div', { class: 'repeat-head' }, title,
-                  canMove ? h('span', { class: 'repeat-move' }, moveButton(i, -1), moveButton(i, 1)) : null,
-                  canRemove ? removeButton(i) : null),
+                  canMove || canRemove ? h('span', { class: 'repeat-tools' },
+                    canMove ? h('span', { class: 'repeat-move' }, moveButton(i, -1), moveButton(i, 1)) : null,
+                    canRemove ? removeButton(i) : null) : null),
                 inner[i].el);
             }),
             items.length ? null : h('p', { class: 'hint', text: f.empty ?? 'まだありません。' }),

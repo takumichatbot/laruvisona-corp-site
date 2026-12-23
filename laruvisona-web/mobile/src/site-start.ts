@@ -7,7 +7,7 @@
 import { BLOCK_DEFS, INDUSTRY_CHOICES, isPhotoList, type FieldDef } from '@/lib/studio-schema';
 import { DESIGN_PRESETS } from '@/lib/site-design';
 import { hasPlaceholderText, isPlaceholderText } from '@/lib/placeholder-text';
-import { placeholderPlaces } from '@/lib/publish-readiness';
+import { placeholderPlaces, placesText } from '@/lib/publish-readiness';
 import { sectionName } from '@/lib/readiness-targets';
 import { exportToHTML } from '@/lib/html-export';
 import { exampleFor, makeStarterSite } from '@/lib/studio-start';
@@ -105,3 +105,5 @@ export function listParts(block: Block): ListPart[] {
 export const isExampleField = (key: string, value: unknown): boolean => !/^(?:alt|bgImageAlt)$/.test(key) && isPlaceholderText(value);
 /** 例文のままの所（節の名前。公開の準備・AI の画面と同じ数え方） */
 export const examplePlaces = (pages: Page[]): string[] => placeholderPlaces(pages);
+/** その場所の名前を並べた文（「対応内容」「営業時間」 ほか 2 か所） */
+export const exampleText = (names: string[]): string => placesText(names, 8);
