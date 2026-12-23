@@ -73,13 +73,17 @@ await check('写真つきカード：カードを足して、名前・説明・�
   is(await frame().locator('.lhp-pcard-link').first().innerText().then((t) => t.includes('くわしく見る')), 'リンクの文字（空なら「くわしく見る」）');
 });
 
-await check('スライド：写真を足す欄（写真・説明・重ねる文字・行き先）と、写真の形・自動の切り替えを選べる', async () => {
+await check('スライド：写真を足す欄（写真・説明・重ねる文字・行き先）と、写真の形・幅いっぱい・自動の切り替えを選べる', async () => {
   await add('スライド');
   await more();
   for (const key of ['photo', 'alt', 'title', 'text', 'link']) is(await p.locator(`[data-field-path="items.0.${key}"]`).count() === 1, `スライドの 1 件に ${key} の欄が無い`);
   const selects = await p.locator('select').evaluateAll((xs) => xs.map((x) => [...x.options].map((o) => o.textContent).join('｜')));
   is(selects.some((t) => t.includes('よこ長（ワイド）') && t.includes('正方形')), `写真の形：${selects.join(' ／ ')}`);
   is(selects.some((t) => t.includes('5 秒ごと') && t.includes('自動では切り替えない')), '自動の切り替え');
+  // 画面の幅いっぱいに出す：切り替えと、使いどころの説明。入れて保存すると、中身に入る（下の「保存すると」で見る）
+  const wide = p.locator('[data-field-path="wide"]');
+  is((await wide.innerText()).includes('画面の幅いっぱいに出す') && (await wide.innerText()).includes('ページのいちばん上に置くと'), `幅いっぱいの切り替え：${await wide.innerText()}`);
+  await wide.locator('input[type="checkbox"]').check();
   await p.screenshot({ path: `${OUT}/2-slides-fields.png` });
 });
 
@@ -91,6 +95,7 @@ await check('保存すると、サイトの中身に 4 つの節が入ってい�
   const types = JSON.stringify(site.blocks_json).match(/"type":"(slides|cards|steps|info-table)"/g) ?? [];
   is(types.length === 4, `入っている節：${types.join(',')}`);
   is(JSON.stringify(site.blocks_json).includes('現地調査とお見積もり') && JSON.stringify(site.blocks_json).includes('東京都板橋区見本町 1-2-3'), '中身');
+  is(JSON.stringify(site.blocks_json).includes('"wide":true'), 'スライドの「画面の幅いっぱいに出す」が保存されていない');
   await p.screenshot({ path: `${OUT}/3-saved.png` });
 });
 if (id) await p.evaluate(async (i) => { await fetch(`/api/sites/${i}`, { method: 'DELETE' }); }, id);

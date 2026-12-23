@@ -20,12 +20,16 @@ const rows = <T extends Record<string, unknown>>(d: Data, key: string): T[] =>
   (Array.isArray(d[key]) ? (d[key] as unknown[]) : []).filter((x): x is T => !!x && typeof x === 'object' && !Array.isArray(x));
 /** 画面に合う大きさの版を選んでもらう（lib/photo-sizes.ts）。版が 1 つの写真では、何も付けない */
 const sized = (src: string, sizes: string): string => { const set = srcsetOf(src); return set ? ` srcset="${escapeHtml(set)}" sizes="${sizes}"` : ''; };
-const heading = (d: Data): string => { const h = text(d.heading); return h ? `<h2 class="lhp-section-title" style="text-align:center">${escapeHtml(h)}</h2>` : ''; };
+const heading = (d: Data, tag: 'h1' | 'h2' = 'h2'): string => { const h = text(d.heading); return h ? `<${tag} class="lhp-section-title" style="text-align:center">${escapeHtml(h)}</${tag}>` : ''; };
 const subtext = (d: Data): string => { const s = text(d.subtext); return s ? `<p class="lhp-section-sub" style="text-align:center">${escapeHtml(s)}</p>` : ''; };
 const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(String(v) as T) ? (String(v) as T) : fallback);
 
 /* ── スライド ── */
-export function renderSlides(blockId: string, d: Data): string {
+/**
+ * pageTitle：このスライドが、ページの題（h1）を持つ役のとき。「最初の画面」の節が無いページの、いちばん上に置いたスライド。
+ * 1 枚目に重ねる見出しがあれば、それを h1 にする。無ければ、節の見出しを h1 にする（見た目は、どちらも変わらない）。
+ */
+export function renderSlides(blockId: string, d: Data, pageTitle = false): string {
   const items = rows<{ photo?: unknown; alt?: unknown; title?: unknown; text?: unknown; link?: unknown }>(d, 'items')
     .map((it) => ({ src: safeUrl(text(it.photo), ''), alt: text(it.alt), title: text(it.title), text: text(it.text), href: safeUrl(text(it.link), '') }))
     .filter((it) => it.src);
@@ -37,9 +41,12 @@ export function renderSlides(blockId: string, d: Data): string {
   const wide = d.wide === true;
   const id = `sl-${blockId.replace(/[^a-z0-9]/gi, '')}`;
   const name = escapeHtml(text(d.heading) || 'スライド');
+  // ページの題にするのは、1 枚目に重ねる見出し。無ければ、節の見出し
+  const titleOnSlide = pageTitle && !!items[0].title;
   const slide = (it: (typeof items)[number], i: number): string => {
+    const tag = titleOnSlide && i === 0 ? 'h1' : 'p';
     const cap = it.title || it.text
-      ? `<div class="lhp-slide-cap">${it.title ? `<p class="lhp-slide-title">${escapeHtml(it.title)}</p>` : ''}${it.text ? `<p class="lhp-slide-text">${escapeHtml(it.text)}</p>` : ''}</div>`
+      ? `<div class="lhp-slide-cap">${it.title ? `<${tag} class="lhp-slide-title">${escapeHtml(it.title)}</${tag}>` : ''}${it.text ? `<p class="lhp-slide-text">${escapeHtml(it.text)}</p>` : ''}</div>`
       : '';
     // 2 枚目からは、近づいてから読み込む。1 枚目の読み込み方は、ページを組み立てる側が決める（html-export.ts の decoratePage：
     // 最初のページの 1 枚目の写真だけを優先し、ほかは後回しにする。ここで loading を書くと、その決まりから外れる）
@@ -49,7 +56,7 @@ export function renderSlides(blockId: string, d: Data): string {
   };
   return `
 <section data-lhp-anim class="lhp-section${wide ? ` lhp-wide lhp-slides-wide${text(d.heading) ? '' : ' lhp-slides-flush'}` : ''}">
-  ${heading(d)}
+  ${heading(d, pageTitle && !titleOnSlide ? 'h1' : 'h2')}
   <div class="lhp-slides" id="${id}" data-lhp-slides${many && secs !== '0' ? ` data-auto="${secs}"` : ''} role="region" aria-roledescription="カルーセル" aria-label="${name}">
     <div class="lhp-slides-view">
       <div class="lhp-slides-track" data-lhp-track${many ? ' tabindex="0"' : ''}>
@@ -162,7 +169,8 @@ export const PARTS_CSS = `
 .lhp-slide>a{display:block;color:inherit;text-decoration:none}
 .lhp-slide img{display:block;width:100%;height:auto;object-fit:cover;background:var(--lhp-soft,#f3f4f6)}
 .lhp-slide-cap{position:absolute;left:0;right:0;bottom:0;padding:56px 28px 22px;background:linear-gradient(to top,rgba(0,0,0,.74),rgba(0,0,0,0));text-align:left}
-.lhp-slide-cap .lhp-slide-title{margin:0;color:#fff;font-weight:700;font-size:clamp(1.05rem,2.2vw,1.5rem);line-height:1.5}
+/* 字の間は、見出しと同じに（p でも h1 でも同じ見た目にする。ページの題を持つときは h1 になる） */
+.lhp-slide-cap .lhp-slide-title{margin:0;color:#fff;font-weight:700;font-size:clamp(1.05rem,2.2vw,1.5rem);line-height:1.5;letter-spacing:var(--lhp-ttl-ls,normal);text-wrap:balance}
 .lhp-slide-cap .lhp-slide-text{margin:4px 0 0;color:rgba(255,255,255,.94);font-size:.9375rem;line-height:1.7;max-width:none}
 .lhp-slides-btn{position:absolute;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0 0 3px;border:none;border-radius:50%;background:rgba(0,0,0,.52);color:#fff;font-size:26px;line-height:1;cursor:pointer}
 .lhp-slides-btn:hover{background:rgba(0,0,0,.72)}

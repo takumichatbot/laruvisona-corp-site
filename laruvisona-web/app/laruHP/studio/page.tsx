@@ -310,10 +310,14 @@ function Field({ def, value, onChange, path = def.key }: {
   const uploadState=useContext(ImageUploadContext);
   if (def.type === 'toggle') {
     return (
-      <label className="flex items-center gap-2 mb-4 cursor-pointer">
-        <input type="checkbox" checked={!!value} onChange={e => onChange(e.target.checked)} className="w-4 h-4 accent-sky-600" />
-        <span className="text-[13px] font-bold text-slate-700">{def.label}</span>
-      </label>
+      <div className="mb-4">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" checked={!!value} onChange={e => onChange(e.target.checked)} className="w-4 h-4 accent-sky-600" />
+          <span className="text-[13px] font-bold text-slate-700">{def.label}</span>
+        </label>
+        {/* 切り替えにも、使いどころの説明を出す（スライドの「画面の幅いっぱいに出す」など） */}
+        {def.hint && <p className="text-[11px] text-slate-500 mt-1">{def.hint}</p>}
+      </div>
     );
   }
   if (def.type === 'list') {
