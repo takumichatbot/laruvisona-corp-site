@@ -32,7 +32,7 @@ function draftFill(q) {
     catch: q.want?.catch ? ['肩の重さを、動きから見直す', '毎日の姿勢から、整える', '話すことから、はじめる'] : [],
     texts, lists: Object.fromEntries((q.lists ?? []).map((l) => [l.id, l.kind === 'faq' ? (of(/よく聞かれる/) ? [{ q: 'お支払いの方法は？', a: `${of(/よく聞かれる/).split('。')[0]}。` }] : []) : services])),
     hours: hours ? { rows: [{ day: '月〜金', hours: '10:00〜19:00' }, { day: '土', hours: '10:00〜17:00' }, { day: '日・祝', hours: '休み' }], note: '' } : { rows: [], note: '' },
-    address: /[都道府県市区町村].*\d/.exec(place)?.[0]?.split(/[。\n]/)[0] ?? '', phone: /0\d{1,4}-\d{1,4}-\d{3,4}/.exec(said.map(([, v]) => v).join(' '))?.[0] ?? '',
+    address: /[^\s、。]*[都道府県市区町村].*\d/.exec(place)?.[0]?.split(/[。\n]/)[0] ?? '', phone: /0\d{1,4}-\d{1,4}-\d{3,4}/.exec(said.map(([, v]) => v).join(' '))?.[0] ?? '',
     missing: flow ? [] : ['申し込みから当日までの流れ'],
   };
 }

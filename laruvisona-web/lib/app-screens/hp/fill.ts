@@ -12,6 +12,7 @@ import {
   FILL_KEYS, FILL_LABEL, FILL_MAX, applyFill, clearExamples, fillExample, fillPlan, planIsEmpty, readAnswers,
   type FillAnswers, type FillInput, type FillPlan, type FillQa, type FillResult, type FillRow,
 } from '@/lib/draft-fill';
+import { placesText } from '@/lib/publish-readiness';
 import { canWrite, failFrom, type Env, type Module, type OpEnv } from '../registry';
 import { AppFail, doPath, fieldError, toScreen, vItems, vText, type Block, type Field, type Screen, type Values } from '../wire';
 import { loadSite, sObj, sText, type SiteRow } from './common';
@@ -30,7 +31,7 @@ function known(site: SiteRow): FillAnswers {
 }
 const answersForm = (site: SiteRow, answers: FillAnswers, again: boolean): Block => ({
   type: 'form', id: 'answers', ...(again ? { title: '書き足して、もう一度作る' } : {}), unsaved: 'まだ文章を作っていません。',
-  help: '分かる所だけで大丈夫です。キーボードのマイクを押すと、話して入れられます。書いた内容だけを使い、書いていない料金・資格・実績などは足しません。できるまで 30 秒ほどかかります。',
+  help: '分かる所だけで大丈夫です。キーボードのマイクを押すと、話して入れられます。書いた内容だけを使い、書いていない料金・資格・実績などは足しません。ふつう 10〜30 秒でできます。',
   fields: FILL_KEYS.map((k) => ({ key: k, label: FILL_LABEL[k], type: 'textarea' as const, value: answers[k] ?? '', max: FILL_MAX[k], placeholder: fillExample(k, site.industry) })),
   submit: { label: again ? 'もう一度作る' : '文章を作ってもらう', method: 'POST', path: doPath('fill.make', { site: site.id }), ai: true },
 });
@@ -49,7 +50,7 @@ async function fillScreen(e: Env): Promise<Screen> {
   const plan = fillPlan(docOf(site).pages, site.name);
   if (planIsEmpty(plan)) return nothingLeft(site);
   return { screen: 'hp.fill', title: TITLE, sub: 'お店のことを書くと、AI が例文の所を文章にします。読んで、直してから入れられます。', blocks: [
-    { type: 'note', tone: 'info', title: '例文のままの所', text: plan.sections.join('・') },
+    { type: 'note', tone: 'info', title: '例文のままの所', text: placesText(plan.sections, 20) },
     answersForm(site, known(site), false),
   ] };
 }
@@ -105,7 +106,7 @@ function resultScreen(site: SiteRow, version: string | null, plan: FillPlan, r: 
     },
   ];
   if (left.length || r.missing.length) {
-    blocks.push({ type: 'note', tone: 'info', title: 'まだ例文のままの所', text: [left.length ? left.join('・') : '', r.missing.length ? `次のことを書き足すと、文章にできます：${r.missing.join('・')}` : ''].filter(Boolean).join('\n') });
+    blocks.push({ type: 'note', tone: 'info', title: 'まだ例文のままの所', text: [left.length ? placesText(left, 20) : '', r.missing.length ? `次のことを書き足すと、文章にできます：${r.missing.join('、')}` : ''].filter(Boolean).join('\n') });
   }
   blocks.push(answersForm(site, answers, true));
   return { screen: 'hp.fill', title: 'できた文章', sub: site.name, blocks };

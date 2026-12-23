@@ -47,7 +47,7 @@ const withAi = (perm: 'admin' | 'member' | 'readonly' = 'member', over: Partial<
 
 test('書く画面：例文の場所と、6 つの欄（書き方の例つき）。もう分かっていることは入れておく。送るのは AI の印つき', async () => {
   const sc = await hpRegistry.screen('hp.fill', envOf('member').env);
-  assert.match(JSON.stringify(sc.blocks[0]), /こんなお悩みありませんか？・対応内容・ご相談からの流れ・営業時間/);
+  assert.match(JSON.stringify(sc.blocks[0]), /「こんなお悩みありませんか？」「対応内容」「ご相談からの流れ」「営業時間」/);
   const f = form(sc, 'answers');
   assert.equal(f.fields.length, 6);
   assert.equal(f.submit?.ai, true);
@@ -116,7 +116,7 @@ test('公開の準備：例文が残っているときは、AI で作る・自�
   const must = sc.blocks.find((b) => b.type === 'steps' && b.marks === 'check') as Extract<Block, { type: 'steps' }>;
   const words = must.items.find((i) => i.title === '例文のままの所が残っています')!;
   assert.deepEqual(words.action?.open, { screen: 'hp.fill', params: { site: SITE } });
-  assert.match(words.text ?? '', /^残っている所：こんなお悩みありませんか？/);
+  assert.match(words.text ?? '', /^残っている所：「こんなお悩みありませんか？」/);
   const more = sc.blocks.find((b) => b.type === 'buttons' && b.title === '例文の、ほかの直し方') as Extract<Block, { type: 'buttons' }>;
   assert.deepEqual(more.items.map((a: Action) => a.label), ['自分で直す', '使わない所を外す']);
   assert.deepEqual(more.items[0].open, { native: 'hp.editor', id: SITE, focus: 'example' });

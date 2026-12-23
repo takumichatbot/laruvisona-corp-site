@@ -87,7 +87,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     label: '例文のままの場所が残っていない',
     todo: '例文のままの所が残っています',
     detail: hasPlaceholder
-      ? `${where.length ? `残っている場所：${where.slice(0, 6).join('・')}${where.length > 6 ? ` ほか${where.length - 6}か所` : ''}。` : ''}「【例】」「入力してください」などを実際の内容・料金に直すか、不要な節を削除してください。`
+      ? `${where.length ? `残っている場所：${placesText(where)}。` : ''}「【例】」「入力してください」などを実際の内容・料金に直すか、不要な節を削除してください。`
       : '大丈夫です',
   });
 
@@ -272,11 +272,13 @@ export function placeholderPlaces(pages: Page[]): string[] {
         hit = hasPlaceholderText(isStarterSamplePhoto(data) ? rest : { ...rest, bgImageAlt });
         name = BLOCK_DEFS.hero?.label || '最初の画面';
       }
-      if (hit) names.push(multi ? `${page.name}の${name}` : name);
+      if (hit) names.push(multi && name !== page.name ? `${name}（${page.name}）` : name);
     });
   }
   return [...new Set(names)];
 }
+/** 場所の名前を並べる。節の名前には「・」や「？」が入る（商品・サービス、お困りですか？）ので、1 つずつ「」で囲む */
+export const placesText = (names: string[], max = 6): string => `${names.slice(0, max).map((n) => `「${n}」`).join('')}${names.length > max ? ` ほか ${names.length - max} か所` : ''}`;
 
 /** 画面に出す見出し：できていれば「〜が入っている」、できていなければ「〜が残っています」 */
 export const readyLabel = (i: ReadyItem): string => (i.ok ? i.label : i.todo ?? i.label);

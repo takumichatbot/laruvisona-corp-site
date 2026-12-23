@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeStarterSite, phoneHref, STARTER_EXAMPLES } from '../lib/studio-start';
 import { INDUSTRY_TEMPLATES } from '../lib/templates';
-import { checkPublishReadiness, placeholderPlaces } from '../lib/publish-readiness';
+import { checkPublishReadiness, placeholderPlaces, placesText } from '../lib/publish-readiness';
 import { orderForGoal } from '../lib/studio-schema';
 import { exportToHTML } from '../lib/html-export';
 import type { Block } from '../types/laruHP';
@@ -144,6 +144,12 @@ test('公開の準備：例文が残る節を名前で示す。見本写真は�
   assert.ok(!places.some(p => p.includes('写真')), '写真は必須側に出さない');
   const ready = checkPublishReadiness(s);
   assert.match(ready.find(i => i.id === 'placeholder')!.detail, /残っている場所：.*私たちの強み/);
+  // ページが 2 枚以上のときは、どのページかを後ろに付ける（節の名前とページの名前が同じなら、1 度だけ）
+  const more = [...s.pages, { id: 'menu', name: 'メニュー', slug: '/menu', blocks: [{ id: 'm1', type: 'heading', data: { text: 'メニュー', level: '1' } }, { id: 'm2', type: 'paragraph', data: { text: '【例】季節の品を書きます' } }, { id: 'm3', type: 'services', data: { heading: '商品・サービス', items: [{ title: '【例】品名' }] } }] }] as typeof s.pages;
+  const two = placeholderPlaces(more);
+  assert.ok(two.includes('私たちの強み（トップページ）'), two.join('/'));
+  assert.ok(two.includes('メニュー') && two.includes('商品・サービス（メニュー）'), two.join('/'));
+  assert.equal(placesText(['商品・サービス', 'お困りですか？', '流れ'], 2), '「商品・サービス」「お困りですか？」 ほか 1 か所');
   const photo = ready.find(i => i.id === 'hero-photo')!;
   assert.equal(photo.level, 'better');
   assert.equal(photo.ok, false);

@@ -7,6 +7,7 @@ import {
   type FillAnswers, type FillInput, type FillPlan, type FillQa, type FillResult, type FillRow,
 } from '@/lib/draft-fill';
 import { businessInfoFill } from '@/lib/business-info-fill';
+import { placesText } from '@/lib/publish-readiness';
 import './draft-fill.css';
 
 /**
@@ -98,7 +99,7 @@ export default function DraftFill({ site, businessInfo, onApply, onClose }: Prop
         {planIsEmpty(plan) ? <p className="df-lead">例文のままの所はありません。文章は、節を選ぶといつでも直せます。</p> : !result ? (
           <>
             <p className="df-lead">お店のことを書くと、AI が例文の所を文章にします。読んで、直してから入れられます。書いた内容だけを使い、書いていない料金・資格・実績などは足しません。</p>
-            <p className="df-places"><b>例文のままの所</b>{plan.sections.join('・')}</p>
+            <p className="df-places"><b>例文のままの所</b>{placesText(plan.sections, 20)}</p>
             {FILL_KEYS.map((k) => (
               <label key={k} className="df-field"><span>{FILL_LABEL[k]}</span>
                 <textarea rows={k === 'services' ? 3 : 2} maxLength={FILL_MAX[k]} value={answers[k] ?? ''} placeholder={fillExample(k, site.industry)} disabled={busy} data-answer={k}
@@ -108,7 +109,7 @@ export default function DraftFill({ site, businessInfo, onApply, onClose }: Prop
             {error && <p className="df-error" role="alert">{error}</p>}
             <div className="df-actions">
               <button type="button" className="df-main" disabled={busy} onClick={() => void make()} data-fill-make>
-                {busy ? <><LoaderCircle size={16} className="se-spin" />文章を作っています（30 秒ほど）…</> : '文章を作ってもらう'}
+                {busy ? <><LoaderCircle size={16} className="se-spin" />文章を作っています（10〜30 秒）…</> : '文章を作ってもらう'}
               </button>
               <small>分かる所だけで大丈夫です。</small>
             </div>
@@ -180,7 +181,7 @@ export default function DraftFill({ site, businessInfo, onApply, onClose }: Prop
               </fieldset>
             )}
             {(left.length > 0 || result.missing.length > 0) && (
-              <p className="df-places"><b>まだ例文のままの所</b>{left.join('・')}{result.missing.length > 0 && <><br />次のことを書き足すと、文章にできます：{result.missing.join('・')}</>}</p>
+              <p className="df-places"><b>まだ例文のままの所</b>{placesText(left, 20)}{result.missing.length > 0 && <><br />次のことを書き足すと、文章にできます：{result.missing.join('、')}</>}</p>
             )}
             {error && <p className="df-error" role="alert">{error}</p>}
             <div className="df-actions">
