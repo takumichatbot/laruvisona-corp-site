@@ -567,9 +567,9 @@ details.fold.fine[open] > summary { margin-bottom: 0; }
 .counter { flex: none; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .counter.over { color: var(--error-ink); font-weight: 700; }
 .field.readonly input, .field.readonly textarea { background: var(--surface-3); color: var(--text-2); }
-textarea { resize: none; line-height: 1.6; }
+textarea { display: block; resize: none; line-height: 1.6; }
 /* 1 行の欄（長いときだけ下へ伸びる）。高さが決まるまでの一瞬も、1 行分にしておく */
-textarea.one-line { display: block; overflow: hidden; }
+textarea.one-line { overflow: hidden; }
 .with-unit { display: flex; align-items: center; gap: 8px; }
 .with-unit input { flex: 1; min-width: 0; }
 .unit { flex: none; font-size: 14px; color: var(--muted); }
