@@ -23,6 +23,7 @@
 
   運営の会社（会社のサイト・LARU HP の案内サイトに出している LARUbot の ID）は登録しない：
   その記事は会社のサイトのブログで公開している。HP のサイトを公開先にすると、同じ記事が 2 か所で「正規」になってしまう
+  審査用の見本の会社（LARUHP_STORE_SANDBOX_CIDS）も登録しない：審査の人の前で、サイトの動きを今までと変えない（記事の一覧は、今までどおり出る）
 */
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
@@ -220,9 +221,9 @@ async function register(db: Db, cid: string, all: Company, site: TargetSite, eve
 /** 運営の会社（記事は会社のサイトのブログで公開している） */
 export const operatorCompany = (cid: string | null | undefined): boolean => !!cid && (PT_EXCLUDED_PUBLIC_IDS.has(cid)
   || [process.env.NEXT_PUBLIC_LARUBOT_PUBLIC_ID, process.env.NEXT_PUBLIC_LARUHP_BOT_PUBLIC_ID].some((v) => !!v && v.trim() === cid));
-const usable = (cid: string) => PUBLIC_ID_PATTERN.test(cid) && !operatorCompany(cid);
-/** 審査・試しの会社（LARUHP_STORE_SANDBOX_CIDS）。だれかが公開した・買った・選んだときにだけ合わせる（見ているだけの人の前で、サイトの見え方を変えない） */
-export const trialCompany = (cid: string): boolean => (process.env.LARUHP_STORE_SANDBOX_CIDS ?? '').split(',').some((v) => v.trim() === cid);
+/** 審査用の見本の会社（LARUHP_STORE_SANDBOX_CIDS） */
+export const trialCompany = (cid: string | null | undefined): boolean => !!cid && (process.env.LARUHP_STORE_SANDBOX_CIDS ?? '').split(',').some((v) => v.trim() === cid);
+const usable = (cid: string) => PUBLIC_ID_PATTERN.test(cid) && !operatorCompany(cid) && !trialCompany(cid);
 /** 鍵の無い HP からは登録もできない＝送られて来る記事は無い */
 const configured = () => !!process.env.LARU_HP_API_SECRET;
 
@@ -327,7 +328,7 @@ export const targetHold = (what: string) => `記事の公開先の切り替え�
  */
 const noticed = new Map<string, number>();
 export async function syncArticleTargetSoon(db: Db, cid: string | null | undefined, event: string, deps: { prefer?: string | null; seenHere?: boolean } = {}): Promise<void> {
-  if (!cid || !usable(cid) || !configured() || trialCompany(cid)) return;
+  if (!cid || !usable(cid) || !configured()) return;
   const t = Date.now();
   if (t - (noticed.get(cid) ?? 0) < 60_000) return;
   if (noticed.size > 2000) noticed.clear();

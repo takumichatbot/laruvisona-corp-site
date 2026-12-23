@@ -177,7 +177,7 @@ test('登録：新しいサイトに印を書けなかったら、前のサイ�
   assert.deepEqual([markOf(settings(db, 'a')), markOf(settings(db, 'c'))?.base], [null, base('c')]);
 }));
 
-test('運営の会社は登録しない（記事は会社のサイトのブログで公開している。2 か所で正規にしない）。鍵の無い HP も、何も送らない', () => withEnv(env, async () => {
+test('運営の会社・審査用の見本の会社は登録しない。鍵の無い HP も、何も送らない', () => withEnv(env, async () => {
   assert.equal(operatorCompany('operator-co'), true);
   assert.equal(operatorCompany('f509753a-e62f-46e1-927e-d721dd934d1f'), true);
   assert.equal(operatorCompany(CID), false);
@@ -186,11 +186,20 @@ test('運営の会社は登録しない（記事は会社のサイトのブロ�
   assert.equal(await releaseArticleTarget(db, 'operator-co', 'a', 'site_deleted', 'x', l.deps), true);
   assert.equal(await moveBaseBeforeDomainRelease(db, 'operator-co', 'a', 'shop.example.jp', l.deps), true);
   assert.equal(l.calls.length + l.pages.length + db.log.length, 0);
+  // 審査用の見本の会社：審査の人の前で、サイトの動きを今までと変えない（公開しても・消しても、何も送らない）
+  await withEnv({ LARUHP_STORE_SANDBOX_CIDS: 'cmp-x, cmp-review' }, async () => {
+    const d3 = seed([site('a', 1, { settings_json: mark('a') })], 'hp-bot-seo', 'cmp-review');
+    assert.equal((await syncArticleTarget(d3, 'cmp-review', 'site_published', l.deps)).kind, 'none');
+    assert.equal(await releaseArticleTarget(d3, 'cmp-review', 'a', 'site_unpublished', 'x', l.deps), true);
+    assert.deepEqual(await companiesWithTargets(d3), []);
+    assert.equal((await syncArticleTarget(seed([site('a', 1)], 'hp', 'cmp-other'), 'cmp-other', 'site_published', l.deps)).kind, 'done', 'ほかの会社は、ふつうに登録する');
+    assert.equal(l.calls.length, 1);
+  });
   await withEnv({ LARU_HP_API_SECRET: undefined }, async () => {
     const d2 = seed([site('a', 1, { settings_json: mark('a') })]);
     assert.equal((await syncArticleTarget(d2, CID, 'x', l.deps)).kind, 'not_configured');
     assert.equal(await releaseArticleTarget(d2, CID, 'a', 'site_unpublished', 'x', l.deps), true);
-    assert.equal(l.calls.length, 0);
+    assert.equal(l.calls.length, 1, '鍵が無ければ、何も送らない');
   });
 }));
 
@@ -322,15 +331,6 @@ test('気づいたときの合わせ直し：記事のページで larubot の�
     assert.equal(l3.calls.length, 0);
     await noteSeoInUse(db3, 'cmp-n3', [{ published: true, settings_json: {} }]);
     assert.equal(l3.calls.length, 1);
-    // 審査・試しの会社：開いただけ・見ただけでは変えない（公開した・買った・選んだときにだけ合わせる）
-    await withEnv({ LARUHP_STORE_SANDBOX_CIDS: 'cmp-x, cmp-n4' }, async () => {
-      const l4 = larubot(); globalThis.fetch = l4.deps.fetch;
-      const db4 = seed([site('a', 1)], 'hp', 'cmp-n4');
-      await noteSeoInUse(db4, 'cmp-n4', [{ published: true, settings_json: {} }]);
-      await noteArticleTarget(db4, 'cmp-n4', { id: 'a', settings_json: {} }, true);
-      assert.equal(l4.calls.length, 0);
-      assert.equal((await syncArticleTarget(db4, 'cmp-n4', 'site_published', l4.deps)).kind, 'done', '公開したときは、ほかの会社と同じ');
-    });
   } finally { globalThis.fetch = real; }
 }));
 

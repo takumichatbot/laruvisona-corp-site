@@ -2,11 +2,11 @@
 // ふだんは、公開したとき・契約や設定が変わったとき・独自ドメインを変えたときに合わせている（lib/hp-account/article-target.ts）。
 // そのとき larubot が答えなかった・サイトのページがまだ 200 でなかった分と、larubot の側で LARU SEO が付いた・外れた分を、ここで拾う（同じ登録を何度しても、変わらない）
 // - 定期の処理から ADMIN_SECRET の Bearer で呼ぶ。LARU アカウントの形だけ（今の形は 404）
-// - 審査・試しの会社（LARUHP_STORE_SANDBOX_CIDS）は、だれかが公開したときにだけ合わせる（審査の途中で、サイトの見え方を変えない）
+// - 運営の会社・審査用の見本の会社は、登録しない（companiesWithTargets が除く）
 import { NextResponse } from 'next/server';
 import { requireBearer } from '@/lib/scheduled-email';
 import { accountModeOrInvalid } from '@/lib/hp-account/mode';
-import { companiesWithTargets, syncArticleTarget, trialCompany } from '@/lib/hp-account/article-target';
+import { companiesWithTargets, syncArticleTarget } from '@/lib/hp-account/article-target';
 import { createServiceClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -17,9 +17,8 @@ export async function POST(req: Request) {
   const db = createServiceClient();
   const cids = await companiesWithTargets(db);
   if (!cids) return NextResponse.json({ error: 'db_unavailable' }, { status: 503 });
-  const n: Record<string, number> = { companies: cids.length, trial: 0, done: 0, redirects: 0, none: 0, not_ready: 0, failed: 0 };
+  const n: Record<string, number> = { companies: cids.length, done: 0, redirects: 0, none: 0, not_ready: 0, failed: 0 };
   for (const cid of cids) {
-    if (trialCompany(cid)) { n.trial++; continue; }
     const r = await syncArticleTarget(db, cid, 'nightly');
     n[r.kind] = (n[r.kind] ?? 0) + 1;
     if (r.redirects) n.redirects++;

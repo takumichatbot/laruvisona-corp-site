@@ -28,13 +28,16 @@ function db(rows: Record<string, Row | 'error'>) {
 test('LARU アカウントの形：会社の契約に含まれれば、会社の ID で出す（設定に識別子が無くても）', () => withEnv(LARU, async () => {
   const site = { user_id: 'u1', company_public_id: CID, settings_json: { larubot: true } };
   const d = db({ laruhp_company_plans: { plan: 'hp-bot-seo', subscription_status: 'active' }, profiles: { plan: null, subscription_status: 'inactive' } });
-  // 記事の一覧（コラム）は出す。記事のページへつなぐのは、記事の正規の公開先がこのサイトと分かってから（印。lib/hp-account/article-target.ts）
-  assert.deepEqual(await siteLaru(d, site), { chatId: CID, blogId: CID, articles: false, articleId: CID });
+  // まだ公開先として登録していないサイト：今までどおり（プランに LARU SEO が含まれれば、記事の一覧のページへもつなぐ）
+  assert.deepEqual(await siteLaru(d, site), { chatId: CID, blogId: CID, articles: true, articleId: CID });
   assert.deepEqual(d.asked, [`laruhp_company_plans.cid=${CID}`], '作った人の契約（profiles）は見ない');
   assert.deepEqual(await siteLaru(db({ laruhp_company_plans: { plan: 'lite', subscription_status: 'trialing' } }), site), { chatId: CID, blogId: '', articles: false, articleId: '' });
   const mark = (redirects: boolean) => ({ laruseoTarget: { base: 'https://laruvisona.jp/hp/sakura', redirects, seo: redirects, at: '2026-12-23T00:00:00Z' } });
   const plan = (p: string) => db({ laruhp_company_plans: { plan: p, subscription_status: 'active' } });
+  // 登録してあるサイト（印。lib/hp-account/article-target.ts）：記事のページへつなぐのは、正規の公開先がこのサイトのとき
   assert.deepEqual(await siteLaru(plan('hp-bot-seo'), { ...site, settings_json: { ...mark(true) } }), { chatId: CID, blogId: CID, articles: true, articleId: CID });
+  assert.deepEqual(await siteLaru(plan('hp-bot-seo'), { ...site, settings_json: { ...mark(false) } }), { chatId: CID, blogId: CID, articles: false, articleId: CID });
+  assert.deepEqual(await siteLaru(plan('hp'), { ...site, settings_json: { laruseoOwn: true } }), { chatId: '', blogId: CID, articles: false, articleId: CID }, 'プランに無い会社は、登録が済むまでつながない');
   // プランに LARU SEO が無くても、この会社の記事を出すと決めていて、公開先がこのサイトなら、同じ
   assert.deepEqual(await siteLaru(plan('hp'), { ...site, settings_json: { laruseoOwn: true, ...mark(true) } }), { chatId: '', blogId: CID, articles: true, articleId: CID });
   assert.deepEqual(await siteLaru(plan('hp'), { ...site, settings_json: { laruseoOwn: true, ...mark(false) } }), { chatId: '', blogId: CID, articles: false, articleId: CID });
