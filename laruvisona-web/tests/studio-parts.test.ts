@@ -84,6 +84,17 @@ test('スライド：1 枚だけ・自動で切り替えない・決めていな
   assert.match(section(html([b('slides', { autoplay: '8', items: [{ photo: P }, { photo: P }] })])), /data-auto="8"/);
 });
 
+test('スライド：画面の幅いっぱいに出せる（ページのいちばん上に置いて、大きく見せる）。見出しが無ければ、上の余白を取らない', () => {
+  const wide = section(html([b('slides', { wide: true, items: [{ photo: P, title: 'ようこそ' }, { photo: P }] })]));
+  assert.match(wide, /^<section[^>]*class="lhp-section lhp-wide lhp-slides-wide lhp-slides-flush"/);
+  assert.match(wide, /sizes="100vw"/, '写真は、画面の幅に合う大きさの版を選ぶ');
+  assert.match(section(html([b('slides', { wide: true, heading: '施工の様子', items: [{ photo: P }] })])), /class="lhp-section lhp-wide lhp-slides-wide"/, '見出しがあるときは、ふつうの余白');
+  assert.match(section(html([b('slides', { wide: 'true', items: [{ photo: P }] })])), /class="lhp-section"/, '切り替えは、入れたときだけ（文字の true では入れない）');
+  assert.equal(defaultBlockData('slides').wide, false);
+  assert.match(PARTS_CSS, /\.lhp-section\.lhp-slides-flush\{padding-top:0\}/);
+  assert.match(PARTS_CSS, /\.lhp-slides-wide \.lhp-slide img\{max-height:min\(78vh,720px\)\}/, '大きい画面でも、高さは画面に収める');
+});
+
 test('スライドの動き：止められる・動きを減らす設定と編集画面では動かさない・見えていないときは送らない', () => {
   for (const part of ["prefers-reduced-motion: reduce", "location.protocol==='about:'", 'IntersectionObserver', 'document.hidden', "'pointerenter','focusin','touchstart'", "e.key!=='ArrowRight'&&e.key!=='ArrowLeft'"]) assert.ok(SLIDES_JS.includes(part), part);
   assert.match(SLIDES_JS, /var auto=secs>0&&!reduce&&!preview;/);
