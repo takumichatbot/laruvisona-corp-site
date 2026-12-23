@@ -2001,8 +2001,8 @@ async function readForms(cid: string, o: { state?: ListState; kept?: boolean } =
 const formsWaiting = (f: FormsNow): number => (f.kind === 'book' ? f.fresh.size : Math.max(f.list.counts.open ?? 0, f.list.items.filter((x) => x.handled === false).length));
 const formsMark = (f: FormsNow) => (f.kind === 'book' ? '新着' : '未対応');
 
-/** チャットの画面の上の行：フォームの受付へ。数は、あとから届いたら入れる（行の高さは変わらない） */
-function formsRow(t: Ticket, menu: Menu | null, reload: () => unknown): HTMLElement | null {
+/** チャットの画面の上の行：フォームの受付へ。数は、あとから届いたら入れる（行の高さは変わらない）。fresh：引いて更新・知らせが届いたときは、控えを使わずに読む */
+function formsRow(t: Ticket, menu: Menu | null, fresh: boolean, reload: () => unknown): HTMLElement | null {
   const cid = laruAuth.companyNow();
   if (!cid || !hasForms(menu)) return null;
   const count = h('span', { class: 'pill-solid', hidden: true, 'data-testid': 'forms-count' });
@@ -2011,7 +2011,7 @@ function formsRow(t: Ticket, menu: Menu | null, reload: () => unknown): HTMLElem
     h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon('form', 20)),
     h('span', { class: 'item-main' }, h('span', { class: 'item-title', text: 'フォームの受付' }), h('span', { class: 'item-meta', text: 'Web フォームに届いた問い合わせ' })),
     count, arrow);
-  void readForms(cid, { kept: true }).then((r) => {
+  void readForms(cid, { kept: !fresh }).then((r) => {
     const n = r.ok ? formsWaiting(r.value) : 0;
     if (!r.ok || !n || !live(t)) return;
     count.textContent = `${formsMark(r.value)} ${n}`; count.hidden = false; arrow.remove(); row.classList.add('unread');
@@ -2126,7 +2126,7 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
     statRow(
       ['今日の会話', shown(list.counts.today ?? (whole ? list.items.filter((x) => sameDay(x.at)).length : undefined))],
       ['担当者待ち', shown(list.counts.open ?? (whole ? list.items.filter((x) => x.open).length : undefined))]),
-    formsRow(t, menu, () => reload(false)),
+    formsRow(t, menu, quiet, () => reload(false)),
     filterBar('会話のしぼり込み', [['all', 'すべて'], ['open', '担当者待ち']], state, (v) => { rows.classList.add('dim'); void reload(true, v as ListState); }),
     list.items.length || list.next ? rows : h('p', { class: 'empty-line', 'data-testid': 'conversations-empty', text: state === 'open' ? '担当者待ちの会話はありません。' : '会話はまだありません。お客さまがチャットで話しかけると、ここに並びます。' }),
     moreRow(t, rows, list.next, (cursor) => laruData.conversations(cid, { state, before: cursor }), row),
