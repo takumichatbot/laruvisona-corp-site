@@ -185,9 +185,9 @@ async function homeScreen(e: Env): Promise<Screen> {
   blocks.push(...tips.slice(0, 2));
 
   blocks.push({ type: 'stats', items: [
-    { label: '訪問（7日）', value: count(week) },
-    { label: '未読', value: count(contacts.unread), hint: '問い合わせ' },
-    { label: '累計の訪問', value: count(site.view_count ?? 0) },
+    { label: '訪問（7日）', value: count(week), open: toScreen('hp.analytics', { site: site.id }) },
+    { label: '未読', value: count(contacts.unread), hint: '問い合わせ', open: toScreen('hp.contacts', { site: site.id }) },
+    { label: '累計の訪問', value: count(site.view_count ?? 0), open: toScreen('hp.analytics', { site: site.id }) },
   ] });
   if (views.length && week > 0) {
     blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });

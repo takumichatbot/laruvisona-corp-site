@@ -110,13 +110,15 @@ async function listScreen(e: Env): Promise<Screen> {
   })) : [];
   const unread = all.filter((c) => c.read === false).length;
   const due = all.filter((c) => overdue(c, e.now)).length;
+  // 上の数を押したとき：その数の分だけにしぼる（ほかの条件でしぼっている間は、数と一覧が合わなくなるので、押せない数にする）
+  const only = (p: { status?: string; follow?: string }) => (q || type || (p.status && follow) || (p.follow && status) ? {} : { open: toScreen('hp.contacts', { site, ...p }) });
   const blocks: Block[] = [];
   if (all.length) {
     blocks.push({ type: 'stats', items: [
       { label: '未読', value: String(unread) },
-      { label: '新規', value: String(all.filter((c) => statusOf(c) === 'new').length) },
-      { label: '対応中', value: String(all.filter((c) => statusOf(c) === 'in_progress').length) },
-      { label: 'フォロー期限', value: String(due) },
+      { label: '新規', value: String(all.filter((c) => statusOf(c) === 'new').length), ...only({ status: 'new' }) },
+      { label: '対応中', value: String(all.filter((c) => statusOf(c) === 'in_progress').length), ...only({ status: 'in_progress' }) },
+      { label: 'フォロー期限', value: String(due), ...(due ? only({ follow: 'due' }) : {}) },
     ] });
   }
   blocks.push({

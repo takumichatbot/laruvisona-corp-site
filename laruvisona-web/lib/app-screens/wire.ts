@@ -78,7 +78,8 @@ export type KvKind = 'text' | 'tel' | 'email' | 'url' | 'date' | 'datetime' | 'b
 type BlockBase = { title?: string };
 export type Block = BlockBase & (
   | { type: 'note'; tone?: 'info' | 'warn' | 'ok'; text: string; action?: Action }
-  | { type: 'stats'; items: Array<{ label: string; value: string; hint?: string }> }
+  /** open：数を押したときの行き先（その数の一覧。読まないアプリでは、ただの数のまま） */
+  | { type: 'stats'; items: Array<{ label: string; value: string; hint?: string; open?: Ref }> }
   | { type: 'kv'; rows: Array<{ label: string; value: string; kind?: KvKind }> }
   /** submit.confirm：送る前の確かめ（一斉に送る、など。入力の確かめを通ってから、小さな画面で聞く） */
   /** unsaved：入力を変えたときに出す文（書かなければ「保存していない変更があります。」） */
