@@ -181,6 +181,8 @@ await check('ニュースレター：リンクは押せる形・配信停止は�
 });
 
 await check('ステップ配信：問い合わせのあと、1 通目がすぐに届く。2 回動かしても 1 通', async () => {
+  // ほかの確かめが残した分を、先に送り終えておく（数を、この会社の分だけにする）
+  for (let i = 0; i < 10 && ((await cron('/api/sequences/execute', CRON)).json?.claimed ?? 0) > 0; i++);
   await clear();
   const mk = await api('/api/sequences', { who: P.admin, method: 'POST', body: { siteId: SITE, name: 'お礼', trigger: 'contact_form', steps: [{ delay: 0, subject: 'お問い合わせありがとうございます', body: '{{name}}様\n\nありがとうございます。' }, { delay: 24, subject: '確認のご連絡', body: 'いかがでしょうか。' }] } });
   assert([200, 201].includes(mk.status), `作成 ${mk.status} ${mk.text.slice(0, 200)}`);
@@ -216,6 +218,8 @@ await check('予約：確定のお知らせが、店とお客さまへ。前の�
 });
 
 await check('注文：店へ 1 通。送れなかった分は、5 分ごとの処理が送る', async () => {
+  // ほかの確かめ（ショップの決済など）が残した注文を、先に送り終えておく（1 回に 20 件・古い順なので、残っていると、この注文が次の回になる）
+  for (let i = 0; i < 10 && ((await cron('/api/cron/shop-notifications')).json?.claimed ?? 0) >= 20; i++);
   await clear();
   await row('/hp_orders', { site_id: SITE, stripe_session_id: `cs_test_${RUN}`, customer_email: 'buyer@example.net', amount: 3200, items: [{ name: 'コーヒー豆 200g', quantity: 2 }], status: 'paid', next_notification_at: new Date(Date.now() - 1000).toISOString() });
   const r = await cron('/api/cron/shop-notifications'); assert(r.status === 200 && r.json?.sent >= 1, r.text.slice(0, 200));
