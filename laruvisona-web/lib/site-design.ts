@@ -186,11 +186,11 @@ export function designCss(raw: unknown): string {
 body{color:var(--lhp-d-ink);background:var(--lhp-d-bg)}
 
 /* 本文。和文は行を広めに取らないと、面として読みにくい */
-.lhp-section p,.lhp-faq-a,.lhp-price-desc,.lhp-col p,.lhp-section-sub,.lhp-hours-note,.lhp-price-features li,.lhp-testimonial p,.lhp-card p{
+.lhp-section p,.lhp-faq-a,.lhp-price-desc,.lhp-col p,.lhp-section-sub,.lhp-hours-note,.lhp-price-features li,.lhp-testimonial p,.lhp-card p,.lhp-info th,.lhp-info td{
   font-size:${bodyPx}px;line-height:${d.bodyLeading};letter-spacing:${d.bodyTracking}em;
 }
 @media(max-width:640px){
-  .lhp-section p,.lhp-faq-a,.lhp-col p,.lhp-price-features li,.lhp-testimonial p,.lhp-card p{font-size:${bodyPxSp}px;line-height:${Math.max(1.5, d.bodyLeading - 0.1).toFixed(2)}}
+  .lhp-section p,.lhp-faq-a,.lhp-col p,.lhp-price-features li,.lhp-testimonial p,.lhp-card p,.lhp-info th,.lhp-info td{font-size:${bodyPxSp}px;line-height:${Math.max(1.5, d.bodyLeading - 0.1).toFixed(2)}}
 }
 /* 一行が長くなりすぎないように読み幅で止める */
 .lhp-section > p,.lhp-section-sub,.lhp-hours-note{max-width:var(--lhp-d-read);margin-left:auto;margin-right:auto}
@@ -252,6 +252,9 @@ ${d.titleRule === 'underline' ? `.lhp-section-title{border-bottom:1px solid var(
 .lhp-faq-item{border:none;border-bottom:1px solid var(--lhp-d-line);border-radius:0}
 .lhp-faq-q{min-height:56px}
 .lhp-hours th,.lhp-hours td{border-bottom:1px solid var(--lhp-d-line)}
+/* 会社概要の表・ご利用の流れの線も、配色の線の色に（濃い配色のときは、その地で読める線の色＝--lhp-rule が先に効く） */
+.lhp-info,.lhp-info th,.lhp-info td{border-color:var(--lhp-rule,var(--lhp-d-line))}
+.lhp-step:not(:last-child)::before{background:var(--lhp-rule,var(--lhp-d-line))}
 .lhp-col{background:var(--lhp-d-surface);border-radius:var(--lhp-d-r)}
 
 /* 写真 */

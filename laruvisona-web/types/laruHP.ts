@@ -8,6 +8,7 @@ export type BlockType =
   | 'share' | 'stripe-buy'
   | 'google-reviews'
   | 'announcement-bar' | 'instagram'
+  | 'slides' | 'cards' | 'steps' | 'info-table'
   | 'before-after' | 'tabs' | 'team' | 'free'
   | 'shop-grid' | 'shop-item' | 'member-gate';
 
