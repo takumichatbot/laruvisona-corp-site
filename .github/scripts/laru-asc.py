@@ -140,6 +140,11 @@ def call(method, path, params=None, body=None, ok=(200, 201, 204)):
                 return json.loads(t) if t else {}
         except urllib.error.HTTPError as e:
             t = e.read()
+            # 401：鍵も札も正しいのに、Apple 側が一時的に断ることがある（2026-12-23：処理を 19 分待ったあとに 1 回出て、確かめが止まった）。
+            # 札を作り直して、もう一度。鍵がほんとうに違うときは、作り直しても 401 のままなので、4 回目でそのまま知らせる
+            if e.code == 401 and attempt < 3:
+                _tok.update(v=None, at=0)
+                time.sleep(5 * (attempt + 1)); continue
             if e.code in (429, 500, 502, 503, 504) and attempt < 3:
                 time.sleep(5 * (attempt + 1)); continue
             try:
