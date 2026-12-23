@@ -35,7 +35,7 @@ export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: stri
       is: (k: string, v: unknown) => { where.push((r) => (r[k] ?? null) === v); return q; },
       gte: (k: string, v: string) => { where.push((r) => String(r[k]) >= v); return q; },
       lt: (k: string, v: string) => { where.push((r) => String(r[k]) < v); return q; },
-      not: (k: string, _op: string, v: unknown) => { where.push((r) => (r[k] ?? null) !== v); return q; },
+      not: (k: string, _op: string, v: unknown) => { where.push((r) => (valueAt(r, k) ?? null) !== v); return q; },
       contains: (k: string, v: unknown[]) => { where.push((r) => Array.isArray(r[k]) && v.every((x) => (r[k] as unknown[]).includes(x))); return q; },
       order: (key: string, oo?: { ascending?: boolean }) => { order = { key, asc: oo?.ascending !== false }; return q; },
       limit: (n: number) => { max = n; return q; },

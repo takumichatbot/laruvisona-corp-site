@@ -4,6 +4,8 @@ import { statusLabel, dnsInstructions, DNS_SUPPORT_NOTES } from '@/lib/domain';
 import { buildDeps, domainContext, expectedTargets } from '../route';
 import { readContactBody } from '@/lib/contact-contract';
 import { afterDomainChange } from '@/lib/publication-target-sync';
+import { syncArticleTargetLater, syncArticleTargetSoon } from '@/lib/hp-account/article-target';
+import { scopeCid } from '@/lib/hp-account/scope';
 
 // POST /api/sites/[id]/domain/verify — 所有確認 → 外部登録 → 到達確認
 // 判定と副作用の順序は lib/domain-service.ts の verifyDomain にある。
@@ -33,7 +35,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
   // 主な公開URLに切り替わったら、新しい base で記事ページが 200 になってから LARU SEO の公開先を更新する
-  if (res.switched) await afterDomainChange(auth.ctx, id, 'domain_primary_set');
+  // （LARU アカウントの形では、確かめるたびにも合わせる：切り替えた直後は証明書がまだで、登録できていないことがあるため。続けて押しても 1 分に 1 回）
+  if (auth.ctx.mode !== 'larubot') { if (res.switched) await afterDomainChange(auth.ctx, id, 'domain_primary_set'); }
+  else if (res.switched) await syncArticleTargetLater(auth.ctx.service(), scopeCid(auth.ctx.scope), 'domain_primary_set');
+  else await syncArticleTargetSoon(auth.ctx.service(), scopeCid(auth.ctx.scope), 'domain_checked');
 
   let row;
   try { row = await deps.store.getDomain(id, res.host); }

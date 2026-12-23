@@ -3,6 +3,8 @@ import { setPrimaryDomain } from '@/lib/domain-service';
 import { buildDeps, domainContext } from '../route';
 import { readContactBody } from '@/lib/contact-contract';
 import { afterDomainChange } from '@/lib/publication-target-sync';
+import { syncArticleTargetLater } from '@/lib/hp-account/article-target';
+import { scopeCid } from '@/lib/hp-account/scope';
 
 // POST /api/sites/[id]/domain/primary — 確認済みのドメインを「主な公開URL」にする。
 //
@@ -36,6 +38,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
   // 新しい主な公開URLで記事ページが 200 になってから、LARU SEO の公開先を同じ hp_site_id のまま更新する
-  await afterDomainChange(auth.ctx, id, 'domain_primary_changed');
+  if (auth.ctx.mode === 'larubot') await syncArticleTargetLater(auth.ctx.service(), scopeCid(auth.ctx.scope), 'domain_primary_changed');
+  else await afterDomainChange(auth.ctx, id, 'domain_primary_changed');
   return NextResponse.json({ ok: true, host: res.host });
 }

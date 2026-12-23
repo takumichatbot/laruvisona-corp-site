@@ -103,11 +103,12 @@ export async function GET(
   /*
     LARU SEO の記事（/articles/<slug>）。このサイトが LARU SEO に登録された正規の公開先のときだけ、
     正規 URL がこのサイトの記事 URL と一致するものを載せる（LARU 側のサイトマップと二重にしない）。
-    公開ページで記事を出す条件（持ち主の契約に LARU SEO・設定で切っていない・public_id）と同じ。
+    今の形は、持ち主の契約に LARU SEO・設定で切っていない・public_id（記事のページと同じ判定）。
+    LARU アカウントの形は、このサイトが正規の公開先と分かっているときだけ（印。分かっていないサイトで、サイトマップのたびに larubot へ聞かない）。
   */
   const seo = await siteLaru(supabase, site);
-  if (seo.articles) {
-    const articles = await sitemapArticles(seo.blogId, loc);
+  if (seo.articles && seo.articleId) {
+    const articles = await sitemapArticles(seo.articleId, loc);
     if (articles.length) {
       urls.push(`  <url>
     <loc>${listUrl(loc)}</loc>

@@ -28,15 +28,24 @@ function db(rows: Record<string, Row | 'error'>) {
 test('LARU アカウントの形：会社の契約に含まれれば、会社の ID で出す（設定に識別子が無くても）', () => withEnv(LARU, async () => {
   const site = { user_id: 'u1', company_public_id: CID, settings_json: { larubot: true } };
   const d = db({ laruhp_company_plans: { plan: 'hp-bot-seo', subscription_status: 'active' }, profiles: { plan: null, subscription_status: 'inactive' } });
-  assert.deepEqual(await siteLaru(d, site), { chatId: CID, blogId: CID, articles: true });
+  // 記事の一覧（コラム）は出す。記事のページへつなぐのは、記事の正規の公開先がこのサイトと分かってから（印。lib/hp-account/article-target.ts）
+  assert.deepEqual(await siteLaru(d, site), { chatId: CID, blogId: CID, articles: false, articleId: CID });
   assert.deepEqual(d.asked, [`laruhp_company_plans.cid=${CID}`], '作った人の契約（profiles）は見ない');
-  assert.deepEqual(await siteLaru(db({ laruhp_company_plans: { plan: 'lite', subscription_status: 'trialing' } }), site), { chatId: CID, blogId: '', articles: false });
+  assert.deepEqual(await siteLaru(db({ laruhp_company_plans: { plan: 'lite', subscription_status: 'trialing' } }), site), { chatId: CID, blogId: '', articles: false, articleId: '' });
+  const mark = (redirects: boolean) => ({ laruseoTarget: { base: 'https://laruvisona.jp/hp/sakura', redirects, seo: redirects, at: '2026-12-23T00:00:00Z' } });
+  const plan = (p: string) => db({ laruhp_company_plans: { plan: p, subscription_status: 'active' } });
+  assert.deepEqual(await siteLaru(plan('hp-bot-seo'), { ...site, settings_json: { ...mark(true) } }), { chatId: CID, blogId: CID, articles: true, articleId: CID });
+  // プランに LARU SEO が無くても、この会社の記事を出すと決めていて、公開先がこのサイトなら、同じ
+  assert.deepEqual(await siteLaru(plan('hp'), { ...site, settings_json: { laruseoOwn: true, ...mark(true) } }), { chatId: '', blogId: CID, articles: true, articleId: CID });
+  assert.deepEqual(await siteLaru(plan('hp'), { ...site, settings_json: { laruseoOwn: true, ...mark(false) } }), { chatId: '', blogId: CID, articles: false, articleId: CID });
+  // 一覧を切っても、公開先として登録してある間は、記事のページを出してよいかを larubot に聞く（届いた人を 404 にしない）
+  assert.deepEqual(await siteLaru(plan('hp'), { ...site, settings_json: { laruseoOwn: false, ...mark(true) } }), { chatId: '', blogId: '', articles: false, articleId: CID });
   assert.equal(siteOwnerColumn(), 'company_public_id');
 }));
 
 test('LARU アカウントの形：含まれない・契約なし・止めている・読めないときは出さない。ほかの会社の識別子は使わない', () => withEnv(LARU, async () => {
   const site = { company_public_id: CID, settings_json: { larubotPublicId: 'someone-else', laruseoPublicId: 'someone-else' } };
-  const none = { chatId: '', blogId: '', articles: false };
+  const none = { chatId: '', blogId: '', articles: false, articleId: '' };
   for (const row of [{ plan: 'hp', subscription_status: 'active' }, null, { plan: 'hp-bot-seo', subscription_status: 'canceled' }, { plan: 'hp-bot-seo', subscription_status: 'active', is_suspended: true }, 'error'] as const) {
     assert.deepEqual(await siteLaru(db({ laruhp_company_plans: row }), site), none, JSON.stringify(row));
   }
@@ -44,20 +53,20 @@ test('LARU アカウントの形：含まれない・契約なし・止めてい
   assert.deepEqual(await siteLaru(db({ laruhp_company_plans: { plan: 'hp-bot', subscription_status: 'active' } }), { company_public_id: null, settings_json: {} }), none);
 }));
 
-test('入切：切った物は出さない。プランに含まれなくても、会社が「自分の物を出す」と決めたら出す（記事の実ページは、含まれるときだけ）', () => {
+test('入切：切った物は出さない。プランに含まれなくても、会社が「自分の物を出す」と決めたら出す', () => {
   const both = { bot: true, seo: true }, no = { bot: false, seo: false };
-  assert.deepEqual(laruForSettings({}, both), { chat: true, blog: true, articles: true });
-  assert.deepEqual(laruForSettings({ larubot: false, laruseo: false }, both), { chat: false, blog: false, articles: false });
-  assert.deepEqual(laruForSettings({ larubot: true, laruseo: true }, no), { chat: false, blog: false, articles: false }, '初めから入っている印（larubot: true）だけでは出さない');
-  assert.deepEqual(laruForSettings({ larubotOwn: true, laruseoOwn: true }, no), { chat: true, blog: true, articles: false });
+  assert.deepEqual(laruForSettings({}, both), { chat: true, blog: true });
+  assert.deepEqual(laruForSettings({ larubot: false, laruseo: false }, both), { chat: false, blog: false });
+  assert.deepEqual(laruForSettings({ larubot: true, laruseo: true }, no), { chat: false, blog: false }, '初めから入っている印（larubot: true）だけでは出さない');
+  assert.deepEqual(laruForSettings({ larubotOwn: true, laruseoOwn: true }, no), { chat: true, blog: true });
 });
 
 test('今の形：設定の識別子と、作った人の契約で決める（今までどおり）', () => withEnv({ LARUHP_ACCOUNTS: 'supabase' }, async () => {
   const site = { user_id: 'u1', settings_json: { larubotPublicId: 'pub_1' } };
-  assert.deepEqual(await siteLaru(db({ profiles: { plan: 'hp-bot-seo', subscription_status: 'active' } }), site), { chatId: 'pub_1', blogId: 'pub_1', articles: true });
-  assert.deepEqual(await siteLaru(db({ profiles: { plan: 'hp-bot', subscription_status: 'active' } }), { ...site, settings_json: { larubotPublicId: 'pub_1', larubot: false } }), { chatId: '', blogId: '', articles: false });
+  assert.deepEqual(await siteLaru(db({ profiles: { plan: 'hp-bot-seo', subscription_status: 'active' } }), site), { chatId: 'pub_1', blogId: 'pub_1', articles: true, articleId: 'pub_1' });
+  assert.deepEqual(await siteLaru(db({ profiles: { plan: 'hp-bot', subscription_status: 'active' } }), { ...site, settings_json: { larubotPublicId: 'pub_1', larubot: false } }), { chatId: '', blogId: '', articles: false, articleId: '' });
   const d = db({});
-  assert.deepEqual(await siteLaru(d, { user_id: 'u1', settings_json: {} }), { chatId: '', blogId: '', articles: false });
+  assert.deepEqual(await siteLaru(d, { user_id: 'u1', settings_json: {} }), { chatId: '', blogId: '', articles: false, articleId: '' });
   assert.deepEqual(d.asked, [], '識別子が無ければ、契約を読まない');
   assert.equal(siteOwnerColumn(), 'user_id');
 }));

@@ -124,7 +124,9 @@ export function serve(state, port) {
     paymentsReturn: `${webOrigin}/api/laru/payments/return`,
     paymentsReturnApp: `${webOrigin}/api/laru/payments/return/app`,
   };
-  const auth = createAuthServer({ issuer, loadKeys: () => loadKeys(state), verifyAccess, web });
+  // HP の鍵（LARU_HP_API_SECRET。isolated-v2.sh が LARUHP_V2_ARTICLES=1 のときに、この置き場所の中に作る）。無ければ、公開先の口は 401
+  const hpSecret = () => { try { return fs.readFileSync(path.join(state, 'laru-hp-api-secret'), 'utf8').trim(); } catch { return ''; } };
+  const auth = createAuthServer({ issuer, loadKeys: () => loadKeys(state), verifyAccess, web, hpSecret });
   const server = http.createServer(async (req, res) => {
     const send = (code, body, cache = 'max-age=300') => {
       if (body === null) { res.writeHead(code, { 'cache-control': 'no-store' }); return res.end(); }

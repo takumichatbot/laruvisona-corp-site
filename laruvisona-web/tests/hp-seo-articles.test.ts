@@ -186,3 +186,69 @@ test('HP 側に記事の生成・下書き・枠・プランの判定を持た�
     assert.ok(!/LARU_HP_API_SECRET|x-laru-secret|publication-target|draft|quota|generate/i.test(src.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')), f);
   }
 });
+
+/* ── 記事の公開先が替わったとき（2026-12-23。LARU アカウントの形では、1 つの会社で 1 つのサイト。lib/hp-account/article-target.ts） ── */
+test('いまの答えを取る：手元の控えも、確かめ直しの印（ETag）も使わない。HP が公開先を替えたら、その会社の控えを捨てる', async () => {
+  clearContentCache();
+  const { forgetContent } = await import('../lib/hp-seo-content');
+  let pub: unknown = PUB_INTERNAL;
+  const calls = mockFetch({
+    '/pid9/s1': () => ({ status: 200, body: { ...DETAIL, slug: 's1', publication: pub }, headers: { etag: '"v1"' } }),
+    '/pid9?page=1&limit=20': () => ({ status: 200, body: { items: [ITEM], has_next: false, total: 1, publication: pub } }),
+    '/pid10/s1': { status: 200, body: { ...DETAIL, slug: 's1', publication: PUB_INTERNAL } },
+  });
+  const first = await getContent('pid9', 's1');
+  assert.deepEqual([first.kind, first.kind === 'ok' && first.cached], ['ok', false]);
+  const again = await getContent('pid9', 's1');
+  assert.deepEqual([again.kind === 'ok' && again.cached, calls.length], [true, 1], '5 分は手元の控え');
+  // larubot の側で、公開先がこのサイトに替わった（LARU SEO が付いた）。控えはまだ前のまま
+  pub = PUB_HERE;
+  const fresh = await getContent('pid9', 's1', { fresh: true });
+  assert.equal(fresh.kind === 'ok' && fresh.publication.targetType, 'laruhp');
+  assert.deepEqual([calls.length, calls[1].headers.get('if-none-match')], [2, null], '同じ ETag のまま公開先だけが替わっていても、取り直せる');
+  const after = await getContent('pid9', 's1');
+  assert.deepEqual([after.kind === 'ok' && after.cached, after.kind === 'ok' && after.publication.targetType, calls.length], [true, 'laruhp', 2], '取り直した答えを、次から使う');
+  // 一覧も同じ
+  const list = await listContent('pid9');
+  assert.equal(list.ok && list.cached, false);
+  pub = PUB_INTERNAL;
+  assert.equal((await listContent('pid9')).ok && ((await listContent('pid9')) as { publication: { targetType: string } }).publication.targetType, 'laruhp');
+  const listNow = await listContent('pid9', { fresh: true });
+  assert.equal(listNow.ok && listNow.publication.targetType, 'internal_blog');
+  // HP が公開先を替えた・止めた：その会社の控えだけを捨てる
+  await getContent('pid10', 's1');
+  const before = calls.length;
+  forgetContent('pid9');
+  await getContent('pid9', 's1'); await listContent('pid9'); await getContent('pid10', 's1');
+  assert.equal(calls.length, before + 2, 'ほかの会社の控えは残す');
+  clearContentCache();
+});
+
+test('登録されている住所で出す：独自ドメインをつないだ・外した直後は、前の住所のまま。日本語の URL は、百分率記法でも同じ', async () => {
+  const { registeredBase } = await import('../lib/hp-seo-content');
+  const custom = 'https://midori-dental.jp', path = 'https://laruvisona.jp/hp/midori';
+  const at = (b: string) => parsePublication({ ...PUB_HERE, canonical_base: b });
+  assert.equal(registeredBase(at(custom), [custom, path]), custom);
+  assert.equal(registeredBase(at(path), [custom, path]), path, 'まだ前の住所で登録されている：その住所で出す（記事を消さない）');
+  assert.equal(registeredBase(at('https://other.example'), [custom, path]), custom, 'どちらでもなければ、いまの正規の住所で比べる（よそのサイト）');
+  assert.equal(registeredBase(parsePublication(PUB_INTERNAL), [custom]), custom);
+  const ja = 'https://laruvisona.jp/hp/のぞみ整体院-mtxas3cy';
+  assert.equal(targetState(at(encodeURI(ja)), ja), 'here');
+  assert.equal(targetState(at(ja), encodeURI(ja)), 'here');
+  const art = { slug: 's1', indexable: true, isPrimaryTarget: true, canonicalUrl: `${encodeURI(ja)}/articles/s1` };
+  assert.equal(articleIndexing({ state: 'here', siteNoIndex: false, siteBase: ja, article: art }).index, true);
+});
+
+test('記事のページ（ソース）：よそへ送るのは、いまの答えで決める。公開先が替わったための転送は、途中に残さない', () => {
+  const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  const one = src('app/hp/[slug]/articles/[articleSlug]/route.ts');
+  assert.match(one, /if \(r\.kind === 'ok' && r\.cached && away\(r\)\) r = await getContent\(site\.publicId, articleSlug, \{ fresh: true \}\);/, '古い控えで送り返すと、larubot と行ったり来たりになる');
+  assert.match(one, /redirectResponse\(to, 'no-store'\)/);
+  assert.match(one, /state === 'unregistered' && !site\.wanted/, '出すと決めていないサイトでは、正規でない記事を出さない');
+  const list = src('app/hp/[slug]/articles/route.ts');
+  assert.match(list, /if \(list\.ok && list\.cached && away\(list\)\) list = await listContent\(site\.publicId, \{ page, limit: PER_PAGE, fresh: true \}\);/);
+  // 今の形（人の契約）では、今までどおり：よそが正規なら 404・送らない
+  const siteSrc = src('lib/hp-article-site.ts');
+  assert.match(siteSrc, /forwards: company,/);
+  assert.match(siteSrc, /const company = accountModeOrInvalid\(\) === 'larubot';/);
+});

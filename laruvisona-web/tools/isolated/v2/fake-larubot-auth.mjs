@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import { decode, signES256, verifyES256 } from './jwt.mjs';
 import { larubotSub } from './token-bridge.mjs';
 import { createHpApi } from './fake-larubot-hp-api.mjs';
+import { createSeo } from './fake-larubot-seo.mjs';
 import { createAppData } from './fake-larubot-app-data.mjs';
 import { createAppScreens } from './fake-larubot-app-screens.mjs';
 import { createForms } from './fake-larubot-forms.mjs';
@@ -63,7 +64,7 @@ const sameStr = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.f
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // web：{ redirectUris: [...], postLogoutUris: [...], jwksUrl }（HP サービスの公開鍵の URL）。無ければ Web のログインは使えない
-export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, fetchImpl = fetch }) {
+export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, fetchImpl = fetch, hpSecret = () => '' }) {
   let db = SEED();
   let offsetMs = 0;
   let loseToken = 0;                // この回数だけ、トークンの入れ替えを済ませたのに答えを返さない（/__test/oauth/lose）
@@ -81,6 +82,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   const hashOf = (t) => crypto.createHash('sha256').update(t).digest('base64url');
   // サーバー同士の API と口座をつなぐ口（fake-larubot-hp-api.mjs）
   const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now });
+  // LARU SEO の記事の公開先と、記事を読む口（fake-larubot-seo.mjs。HP の鍵 x-laru-secret で確かめる）
+  const seo = createSeo({ secret: hpSecret });
   // アプリが読む「プランの状態」と、電話・チャット・SEO の中身（fake-larubot-app-data.mjs。見本）
   const appData = createAppData({ now, bought: (cid) => hpApi.bought(cid) });
   // アプリが読む「画面の記述」（設定・一覧・道具の画面。fake-larubot-app-screens.mjs。/__test/app-screens で出す・出さないを切り替える）
@@ -492,6 +495,10 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       if (route === 'GET /oauth/logout') return logoutGet(url);
       if (route === 'GET /__test/codes') return [200, { code: mail.get(String(url.searchParams.get('email') || '').toLowerCase()) ?? null }];
       if (route === 'POST /__test/clock') { offsetMs += Number(JSON.parse(rawBody || '{}').advance_ms || 0); return [200, { offset_ms: offsetMs }]; }
+      if (/^\/(api\/hp\/seo\/|api\/seo\/content\/|blog\/|__test\/seo$)/.test(url.pathname)) {
+        const s = seo.handle(req, url, rawBody);
+        if (s) return s;
+      }
       if (/^\/(api\/hp\/|api\/v1\/payments\/|__stripe\/|__test\/hp\/)/.test(url.pathname)) {
         const h = await hpApi.handle(req, url, rawBody, bearer);
         if (h) return h;
@@ -517,7 +524,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         db.members = [...db.members.filter((m) => !(m.cid === b.cid && m.lbUid === b.lbUid)), { cid: b.cid, lbUid: b.lbUid, perm: b.perm || 'admin' }];
         return [200, { ok: true }];
       }
-      if (route === 'POST /__test/reset') { hpApi.reset(); appData.reset(); appScreens.reset(); forms.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
+      if (route === 'POST /__test/reset') { hpApi.reset(); seo.reset(); appData.reset(); appScreens.reset(); forms.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
         if (req.method !== 'GET' && req.method !== 'HEAD') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }
