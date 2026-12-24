@@ -23,7 +23,7 @@ function envOf(perm: 'admin' | 'member' | 'readonly', o: { settings?: Record<str
   const api: InternalApi = async (method, path, body) => {
     const c = { method, path, body: body as Record<string, unknown> }; calls.push(c);
     const a = o.answer?.(c); if (a) return a;
-    if (method === 'GET' && path === `/api/sites/${SITE}`) return ok({ site, content_version: o.version ?? 'v-1' });
+    if (method === 'GET' && path.split('?')[0] === `/api/sites/${SITE}`) return ok({ site, content_version: o.version ?? 'v-1' });
     if (method === 'GET' && path === '/api/sites') return ok({ sites: [{ id: SITE, name: NAME, slug: 'minato', published: false }] });
     if (method === 'PUT' && path === `/api/sites/${SITE}`) return ok({ site, content_version: 'v-2' });
     return { status: 404, ok: false, data: { error: 'Not found' } };

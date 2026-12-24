@@ -55,9 +55,10 @@ function envOf(perm: 'admin' | 'member' | 'readonly', answer: (c: Call) => ApiRe
     if (a) return a;
     if (method === 'GET' && path === '/api/sites') return ok({ sites });
     // サイト 1 つ（中身ごと）。機能の節は、もう全部ある（無いときの案内は、下の「節を足す」の試験で見る）
-    const one = method === 'GET' ? /^\/api\/sites\/([0-9a-f-]{36})$/.exec(path) : null;
+    // ?changes=1：公開中のサイトで、保存した内容が公開したときと違うか（ここでは「確かめられない」＝ null。違うときの画面は、下の試験で答えを決める）
+    const one = method === 'GET' ? /^\/api\/sites\/([0-9a-f-]{36})(\?changes=1)?$/.exec(path) : null;
     const mine = one && sites.find((x) => x.id === one[1]);
-    if (mine) return ok({ site: { ...mine, blocks_json: PLACED }, content_version: 'v-1' });
+    if (mine) return ok({ site: { ...mine, blocks_json: PLACED }, content_version: 'v-1', ...(one[2] ? { unpublished_changes: null } : {}) });
     if (method === 'GET' && path.startsWith('/api/contacts')) return ok({ contacts });
     if (method === 'GET' && path.startsWith('/api/sites/analytics')) return ok({ data: { [SITE]: [], [SITE2]: [] }, days: [] });
     return no(404, { error: 'Not found' });
@@ -170,16 +171,18 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   const sc = await hpRegistry.screen('hp.home', env);
   assert.equal(sc.title, 'さくら珈琲店');
   assert.match(sc.sub ?? '', /非公開/);
-  // まだ公開していないサイト：いちばん上は「公開する」（公開の準備の画面へ）。「サイトを見る」は出さない
-  assert.deepEqual(sc.actions?.map((a) => [a.label, a.style]), [['公開する', 'primary'], ['編集する', 'secondary'], ['プレビュー', 'secondary'], ['ページとデザイン', undefined]]);
-  assert.deepEqual(sc.actions?.[0].open, { screen: 'hp.publish', params: { site: SITE } });
-  assert.deepEqual(sc.actions?.[1].open, { native: 'hp.editor', id: SITE });
+  // まだ公開していないサイト：いちばん上は「公開する」（公開の準備の画面へ）。すぐ下に、編集・プレビュー・ページとデザイン。「サイトを見る」は出さない
+  assert.deepEqual(sc.actions?.map((a) => [a.label, a.style, a.open]), [['公開する', 'primary', { screen: 'hp.publish', params: { site: SITE } }]]);
+  const under = sc.blocks[0];
+  assert.deepEqual(under.type === 'buttons' && under.items.map((a) => [a.label, a.style]), [['編集する', 'secondary'], ['プレビュー', 'secondary'], ['ページとデザイン', 'secondary']]);
+  assert.deepEqual(under.type === 'buttons' && under.items[0].open, { native: 'hp.editor', id: SITE });
+  assert.ok((sc.actions?.length ?? 0) <= 4 && under.type === 'buttons' && under.items.length <= 6, 'アプリが出せる数まで');
   const notes = sc.blocks.filter((b) => b.type === 'note');
   assert.equal(notes.length, 2, 'アドバイスは 2 つまで');
   assert.equal(notes[0].type === 'note' && notes[0].title, '未読のお問い合わせが1件あります');
   // まだ公開していないサイト：公開までにすること（済んだものには印）。最後は、いつも「公開する」
   const steps = block(sc, 'steps')!;
-  assert.equal(sc.blocks[1], steps, 'ご契約の行のすぐ下に出す');
+  assert.equal(sc.blocks[2], steps, 'ボタンとご契約の行のすぐ下に出す');
   assert.equal(steps.title, '公開までにすること');
   assert.deepEqual(steps.items.map((i) => [i.title, i.done]), [['サイトの下書きを作る', true], ['例文を、お店の言葉にする', true], ['最初の画面の写真を替える', false], ['公開する', false]]);
   assert.deepEqual(steps.items[2].action?.open, { native: 'hp.editor', id: SITE, focus: 'photo' });
@@ -205,23 +208,61 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   // 公開したばかり（まだあまり見られていない・問い合わせもほとんど無い）：公開したら、次にすること。落ち着いたら出さない
   const next = block(pub, 'steps')!;
   assert.equal(next.title, '公開したら、次にすること');
-  assert.equal(pub.blocks[1], next, 'ご契約の行のすぐ下に出す');
+  assert.equal(pub.blocks[2], next, 'ボタンとご契約の行のすぐ下に出す');
   assert.deepEqual(next.items.map((i) => i.action?.label), ['サイトを見る', 'URL と QR コード', '登録のしかたを見る']);
   assert.deepEqual(next.items[1].action?.open, { screen: 'hp.share', params: { site: SITE2 } });
   assert.deepEqual(next.items[2].action?.open, { screen: 'hp.gsc', params: { site: SITE2 } });
   assert.ok(!pub.blocks.some((b) => b.type === 'note' && b.title === 'ボタンの言葉を見直す'), '言葉の見直しは、見てもらってから');
   const seen = await hpRegistry.screen('hp.home', envOf('member', (c) => (c.path === '/api/sites' ? ok({ sites: sites.map((s) => ({ ...s, view_count: 50 })) }) : undefined), { site: SITE2 }).env);
   assert.equal(block(seen, 'steps'), undefined, '50 回見られたら、出さない');
-  // 公開中のサイト：いちばん上は「編集する」。すぐ下に「サイトを見る」と「公開し直す」
-  assert.deepEqual(pub.actions?.map((a) => [a.label, a.style]), [['編集する', 'primary'], ['サイトを見る', 'secondary'], ['公開し直す', 'secondary'], ['ページとデザイン', 'secondary'], ['プレビュー', 'secondary']]);
-  assert.deepEqual(pub.actions?.[1].open, { url: 'https://shop.example.jp' });
-  assert.deepEqual(pub.actions?.[2].open, { screen: 'hp.publish', params: { site: SITE2 } });
+  // 公開中のサイト：いちばん上は「編集する」。すぐ下に「サイトを見る」と「公開し直す」、「ページとデザイン」と「プレビュー」
+  assert.deepEqual(pub.actions?.map((a) => [a.label, a.style]), [['編集する', 'primary']]);
+  const pubUnder = pub.blocks[0];
+  assert.deepEqual(pubUnder.type === 'buttons' && pubUnder.items.map((a) => [a.label, a.style]), [['サイトを見る', 'secondary'], ['公開し直す', 'secondary'], ['ページとデザイン', 'secondary'], ['プレビュー', 'secondary']]);
+  assert.deepEqual(pubUnder.type === 'buttons' && [pubUnder.items[0].open, pubUnder.items[1].open], [{ url: 'https://shop.example.jp' }, { screen: 'hp.publish', params: { site: SITE2 } }]);
   // ご契約中の会社：いちばん上に、いまのプランと、プランの画面への入口（1 行）。「有料プランで使えます」の知らせは出さない
   const planRow = block(pub, 'list', (b) => b.id === 'plan')!;
-  assert.equal(pub.blocks[0], planRow);
+  assert.equal(pub.blocks[1], planRow, 'ボタンのすぐ下');
   assert.deepEqual(planRow.items.map((r) => [r.title, r.sub, r.open]), [['プラン：HP + Bot + SEO', '変更・解約・購入の復元', { plans: 'hp' }]]);
   assert.ok(!pub.blocks.some((b) => b.type === 'note' && b.title === '公開は、有料プランで使えます'));
   assert.ok(!allActions(pub).some((a) => a.label === '新しいサイトを作る'), 'サイトを作るのは管理者だけ');
+});
+
+test('ホーム：公開中のサイトで、保存した変更がまだ公開されていないときは、いちばん上で知らせる（確かめられたときだけ）', async () => {
+  // GET /api/sites/[id]?changes=1 の unpublished_changes：true＝違う・false＝同じ・null＝分からない（lib/unpublished-changes.ts）
+  const home = (changes: boolean | null | 'fail', site = SITE2) => {
+    const x = envOf('admin', (c) => {
+      if (c.method !== 'GET' || c.path !== `/api/sites/${site}?changes=1`) return undefined;
+      return changes === 'fail' ? no(503, { error: 'サイトを読み込めませんでした' }) : ok({ site: { ...sites.find((y) => y.id === site)!, blocks_json: PLACED }, content_version: 'v-1', unpublished_changes: changes });
+    }, { site });
+    return hpRegistry.screen('hp.home', x.env).then((sc) => ({ sc, calls: x.calls }));
+  };
+  const noteOf = (sc: Screen) => sc.blocks.find((b) => b.type === 'note' && b.title === '保存した変更が、まだ公開されていません');
+  const under = (sc: Screen) => { const b = block(sc, 'buttons'); return b ? b.items.map((a) => a.label) : []; };
+
+  const pending = await home(true);
+  assert.equal(pending.sc.blocks[0], noteOf(pending.sc), 'いちばん上（ボタンのまとまりより前）');
+  const n = pending.sc.blocks[0];
+  assert.deepEqual(n.type === 'note' && [n.tone, n.text, n.action?.label, n.action?.style, n.action?.open], ['warn', '公開中のサイトは、前に公開したときの内容のままです。', '公開し直す', 'primary', { screen: 'hp.publish', params: { site: SITE2 } }]);
+  assert.deepEqual(under(pending.sc), ['サイトを見る', 'ページとデザイン', 'プレビュー'], '同じ「公開し直す」を、2 つ並べない');
+  assert.equal(allActions(pending.sc).filter((a) => a.label === '公開し直す').length, 1);
+  assert.deepEqual(pending.sc.actions?.map((a) => a.label), ['編集する'], 'いちばん上のボタンは、変えない');
+  assert.equal(pending.sc.sub, '公開中・shop.example.jp');
+  assert.equal(pending.calls.filter((c) => c.path.startsWith(`/api/sites/${SITE2}`)).length, 1, '中身を読むのは 1 回（公開したばかりの手順も、同じ読みを使う）');
+  assert.ok(block(pending.sc, 'steps'), '公開したばかりの手順は、そのまま出る');
+
+  for (const answer of [false, null, 'fail'] as const) {
+    const x = await home(answer);
+    assert.equal(noteOf(x.sc), undefined, `知らせを出さない：${answer}`);
+    assert.deepEqual(under(x.sc), ['サイトを見る', '公開し直す', 'ページとデザイン', 'プレビュー']);
+    assert.equal(x.sc.blocks[0].type, 'buttons');
+  }
+  // 読めなかったとき：画面は出す（知らせと、公開したばかりの手順が出ないだけ）
+  assert.equal(block((await home('fail')).sc, 'steps'), undefined);
+  // まだ公開していないサイト：中身を読みに行かない（知らせも出さない）
+  const draft = await home(true, SITE);
+  assert.equal(noteOf(draft.sc), undefined);
+  assert.ok(!draft.calls.some((c) => c.path === `/api/sites/${SITE}?changes=1`));
 });
 
 test('ホーム：サイトが無い会社には、作る入口だけ（管理者）。無料の会社は、サイトは 1 つまで', async () => {
@@ -234,9 +275,10 @@ test('ホーム：サイトが無い会社には、作る入口だけ（管理�
   const free = await hpRegistry.screen('hp.home', envOf('admin', (c) => (c.path === '/api/sites' ? ok({ sites: [sites[0]] }) : undefined), {}, null).env);
   assert.ok(!allActions(free).some((a) => a.label === '新しいサイトを作る'));
   // 無料の会社：いちばん上で「公開は、有料プランで使えます」と知らせて、プランの画面へ。ご契約の行にも印
-  const top = free.blocks[0];
+  const top = free.blocks[1];
+  assert.equal(free.blocks[0].type, 'buttons');
   assert.deepEqual(top.type === 'note' && [top.title, top.action?.label, top.action?.style, top.action?.open], ['公開は、有料プランで使えます', 'プランを見る', 'primary', { plans: 'hp' }]);
-  assert.equal(free.blocks[1].type, 'steps', '知らせのすぐ下に、公開までにすること');
+  assert.equal(free.blocks[2].type, 'steps', '知らせのすぐ下に、公開までにすること');
   assert.equal(block(free, 'list', (b) => b.id === 'plan'), undefined, '無料の会社には、知らせだけ（入口を 2 つ並べない）');
 });
 
@@ -357,7 +399,7 @@ const fullSite = (o: Record<string, unknown> = {}) => ({ ...sites[0], blocks_jso
 test('公開したら、次にすること：フォームの有無・届いた数・検索の設定に合わせる。公開の画面にも出す', async () => {
   const page = (type: string) => ({ v: 2, pages: [{ id: 'p', name: 'トップページ', path: '/', blocks: [{ id: 'b', type, data: {} }] }] });
   const show = async (o: Record<string, unknown>, got: unknown[] = []) => {
-    const sc = await hpRegistry.screen('hp.publish', envOf('admin', (c) => (c.method === 'GET' && c.path === `/api/sites/${SITE}` ? ok({ site: fullSite({ published: true, view_count: 3, settings_json: { notifyEmail: 'shop@example.com' }, ...o }), content_version: 'a'.repeat(32) })
+    const sc = await hpRegistry.screen('hp.publish', envOf('admin', (c) => (c.method === 'GET' && c.path.split('?')[0] === `/api/sites/${SITE}` ? ok({ site: fullSite({ published: true, view_count: 3, settings_json: { notifyEmail: 'shop@example.com' }, ...o }), content_version: 'a'.repeat(32) })
       : c.method === 'GET' && c.path.startsWith('/api/contacts') ? ok({ contacts: got }) : undefined), { site: SITE }).env);
     return sc.blocks.find((b) => b.type === 'steps' && b.title === '公開したら、次にすること') as Extract<Block, { type: 'steps' }> | undefined;
   };
@@ -374,9 +416,14 @@ test('公開したら、次にすること：フォームの有無・届いた�
 });
 
 test('公開：準備の確かめ・公開できる人とプラン。公開のあとは、その画面を返す', async () => {
-  const answer = (site: Record<string, unknown>) => (c: Call) => (c.method === 'GET' && c.path === `/api/sites/${SITE}` ? ok({ site, content_version: 'a'.repeat(32) }) : undefined);
-  const sc = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite()), { site: SITE }).env);
+  // changes：公開中のサイトで、保存した内容が公開したときと違うか（GET /api/sites/[id]?changes=1 の unpublished_changes）
+  const answer = (site: Record<string, unknown>, changes?: boolean | null) => (c: Call) => (c.method === 'GET' && c.path.split('?')[0] === `/api/sites/${SITE}`
+    ? ok({ site, content_version: 'a'.repeat(32), ...(changes !== undefined && c.path.endsWith('?changes=1') ? { unpublished_changes: changes } : {}) }) : undefined);
+  const first = envOf('admin', answer(fullSite()), { site: SITE });
+  const sc = await hpRegistry.screen('hp.publish', first.env);
+  assert.equal(first.calls.find((c) => c.path.startsWith(`/api/sites/${SITE}`))?.path, `/api/sites/${SITE}?changes=1`, '公開の画面は、保存した変更がまだ出ていないかも確かめる');
   assert.equal(block(sc, 'kv')?.rows[0].value, '非公開');
+  assert.ok(!block(sc, 'kv')?.rows.some((r) => r.label === '公開中の内容'), '公開していないサイトには出さない');
   assert.ok(sc.blocks.filter((b) => b.type === 'steps').every((b) => b.type === 'steps' && b.marks === 'check'));
   const pub = sc.actions?.find((a) => a.label === '公開する');
   assert.equal(pub?.path, `/api/app/do/site.publish?site=${SITE}&version=${'a'.repeat(32)}`);
@@ -390,6 +437,21 @@ test('公開：準備の確かめ・公開できる人とプラン。公開の�
   const live = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite({ published: true })), { site: SITE }).env);
   assert.deepEqual(live.actions?.map((a) => a.label), ['この内容で公開し直す', '非公開にする']);
   assert.match(String((live.actions?.[1].confirm as { text: string }).text), /120 回アクセス/);
+  // 保存した変更が、まだ公開されていない（2026-12-25）：確かめられたときだけ、いちばん上で知らせる。分からないときは、何も出さない
+  const changesRow = (x: Screen) => block(x, 'kv')?.rows.find((r) => r.label === '公開中の内容')?.value;
+  const changesNote = (x: Screen) => x.blocks.find((b) => b.type === 'note' && b.title === '保存した変更が、まだ公開されていません');
+  assert.equal(changesRow(live), undefined); assert.equal(changesNote(live), undefined);
+  const pending = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite({ published: true }), true), { site: SITE }).env);
+  assert.equal(pending.blocks[0], changesNote(pending), 'いちばん上');
+  assert.deepEqual(pending.blocks[0].type === 'note' && [pending.blocks[0].tone, pending.blocks[0].text], ['warn', '公開中のサイトは、前に公開したときの内容のままです。']);
+  assert.equal(changesRow(pending), '保存した変更が、まだ出ていません');
+  const same = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite({ published: true }), false), { site: SITE }).env);
+  assert.equal(changesRow(same), '保存した内容と同じです'); assert.equal(changesNote(same), undefined);
+  const unknown = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite({ published: true }), null), { site: SITE }).env);
+  assert.equal(changesRow(unknown), undefined); assert.equal(changesNote(unknown), undefined);
+  // 公開していないサイト：答えが付いて来ても、出さない
+  const draftOnly = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite(), true), { site: SITE }).env);
+  assert.equal(changesRow(draftOnly), undefined); assert.equal(changesNote(draftOnly), undefined);
 
   const member = await hpRegistry.screen('hp.publish', envOf('member', answer(fullSite()), { site: SITE }).env);
   assert.deepEqual(member.actions, []);

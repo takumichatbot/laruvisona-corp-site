@@ -10,6 +10,7 @@ import { siteContentVersion, readExpectedVersion, VERSION_CONFLICT_MESSAGE } fro
 import { hpContext, type HpContext, type HpDb, type HpScope } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, scopeCid, siteAdminRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { withCompanyIds } from '@/lib/hp-account/site-laru';
+import { readUnpublishedChanges } from '@/lib/unpublished-changes';
 
 /** 画面へ返す形：LARU アカウントの形では、LARUbot・LARU SEO の識別子に会社の ID を入れる（保存では受け取らない。lib/laru-entitlement.ts） */
 const shown = <T extends { settings_json?: unknown }>(scope: HpScope, site: T): T =>
@@ -36,7 +37,7 @@ async function saveSettings(ctx: HpContext, id: string, incoming: Record<string,
 }
 
 // GET /api/sites/[id]（LARU アカウントでは、いま開いている会社のサイト）
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const c = await hpContext();
   if (!c.ok) return c.response;
   const { ctx } = c;
@@ -54,7 +55,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
   if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-  return NextResponse.json({ site: shown(ctx.scope, data), content_version: siteContentVersion(data) });
+  // ?changes=1：公開中のサイトで、保存した内容が、公開したときの内容と違うか（アプリの「保存した変更が、まだ公開されていません」）。
+  // 版を 1 つ読んで書き出すので、頼まれたときだけ確かめる。確かめられないときは null（lib/unpublished-changes.ts）
+  const wantsChanges = new URL(req.url).searchParams.get('changes') === '1';
+  return NextResponse.json({
+    site: shown(ctx.scope, data), content_version: siteContentVersion(data),
+    ...(wantsChanges ? { unpublished_changes: await readUnpublishedChanges(ctx.db, data) } : {}),
+  });
 }
 
 // PUT /api/sites/[id]
