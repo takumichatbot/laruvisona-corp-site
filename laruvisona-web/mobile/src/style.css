@@ -318,6 +318,26 @@ label.check input[type="checkbox"] { width: 22px; height: 22px; flex: none; marg
 .photo .empty { flex: none; width: 96px; height: 72px; display: grid; place-items: center; background: var(--surface-3); border-radius: 12px; font-size: 12px; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
 .actions .primary { margin-top: 0; }
+/* 編集の画面の「公開する」：保存のすぐ下に、幅いっぱい。保存（塗り）とは違う見た目で、ほかのボタンより目立たせる */
+/* 編集の画面の右上：いつも見える「公開」。まだ公開していないサイトは色を付ける。公開中は、緑の点と「公開中」 */
+.pill-button.go { border-color: transparent; background: var(--accent, var(--brand)); color: var(--accent-ink, #fff); }
+.pill-button.live { display: inline-flex; align-items: center; gap: 6px; }
+.pill-button.live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #12B76A; flex: none; }
+.actions .publish-wide { flex: 1 1 100%; width: 100%; border: 1.5px solid var(--accent, var(--brand)); color: var(--accent, var(--brand)); background: var(--accent-soft, var(--surface)); }
+.actions .publish-wide:disabled { border-color: var(--line-2); color: var(--muted); background: var(--surface); }
+/* ホームの「プランとお支払い」：1 行だけの一覧 */
+.plans-entry .row .name { font-weight: 700; }
+.plans-entry .row .meta { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.plans-now-item { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* タブの上の、いまのプランの行（細い 1 行） */
+.plan-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 8px 14px; border-radius: 14px;
+  border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 700; box-shadow: var(--shadow-sm); text-align: left; }
+.plan-line-now { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.plan-line-label { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); }
+.plan-line-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-line-go { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 600; color: var(--accent, var(--brand)); }
+.plan-line-go .icon { color: inherit; }
+:root[data-theme="dark"] .plan-line { background: rgba(255, 255, 255, 0.06); }
 .start-slot[hidden], .offer-slot[hidden] { display: none; }
 .push-offer .small { margin: 6px 0 0; }
 .push-offer-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }

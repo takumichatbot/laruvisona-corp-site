@@ -79,6 +79,7 @@ type SiteState = {
   draft: 'none' | 'pending' | 'kept' | 'failed';   // この端末の控えの状態
   draftSeq: number;
   back: (() => void) | null;           // 開いた元の画面へ戻る（公開の準備など。無ければ、サイトのホームへ）
+  unpublished?: boolean;               // 公開中のサイトで、この画面で保存した変更が、まだ公開されていない（公開し直すまで、訪問者には出ない）
 };
 const dirty = (s: SiteState) => s.editRev !== s.savedRev;
 
@@ -218,9 +219,9 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
   app.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
 }
 /** タブの無い画面（編集・受付一覧・アカウントなど）。back：見出しの左の「戻る」の行き先（Android の戻る操作も同じ） */
-function screen(head: string | { title: string; back?: () => void }, ...body: Array<Node | null | false>) {
-  const o = typeof head === 'string' ? { title: head } : head;
-  page({ title: o.title, back: o.back, self: o.title === 'アカウントと契約' }, ...body);
+function screen(head: string | { title: string; back?: () => void; pill?: HTMLElement | null }, ...body: Array<Node | null | false>) {
+  const o: { title: string; back?: () => void; pill?: HTMLElement | null } = typeof head === 'string' ? { title: head } : head;
+  page({ title: o.title, back: o.back, pill: o.pill ?? null, self: o.title === 'アカウントと契約' }, ...body);
 }
 
 /** 見出しの右：ログイン中はアカウント、ログインしていなければ「ログイン」 */
@@ -864,6 +865,14 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     const start = h('div', { class: 'start-slot', hidden: true });
     const paintStart = (sv: CompanyServices | null) => { const el = startHidden ? null : startSection(sites, sv, t); start.replaceChildren(...(el ? [el] : [])); start.hidden = !el; };
     if (usesLaru()) { paintStart(plansCache?.services ?? null); void servicesP.then((sv) => { if (live(t)) paintStart(sv); }); }
+    // プランの入口：まとめのすぐ下（2026-12-25・オーナーの実機のテスト：プランを、登録や変更をしてもらえる分かりやすい所に）。
+    // いまのご契約は、読めたら 2 行目に出す（読めないときは、入口の言葉のまま）
+    const plansNow = h('span', { class: 'meta', 'data-testid': 'home-plans-now', text: '料金・申し込み・変更・解約' });
+    const plansEntry = usesLaru() ? h('ul', { class: 'list plans-entry' }, h('li', {},
+      h('button', { type: 'button', class: 'row', 'data-testid': 'home-plans', onClick: () => void plansScreen('hp') },
+        h('span', { class: 'row-main' }, h('span', { class: 'name', text: 'プランとお支払い' }), plansNow), icon('chevron', 18)))) : null;
+    // サービスごとに 1 かたまり（名前の途中では折り返さない）
+    if (plansEntry) void servicesP.catch(() => null).then((sv) => plansSummary(sv)).then((items) => { if (items.length && live(t)) plansNow.replaceChildren(...items.map((text) => h('span', { class: 'plans-now-item', text }))); }, () => undefined);
     const offer = h('div', { class: 'offer-slot', hidden: true });
     const paintOffer = (sv: CompanyServices | null) => {
       if (!canOffer || offer.childElementCount || !(sites.some((x) => x.published) || (data.contacts?.length ?? 0) > 0 || (['call', 'chat', 'seo'] as const).some((k) => { const p = planOf(sv, k); return !!p?.plan && p.plan !== 'free'; }))) return;
@@ -877,13 +886,13 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
         greet),
       sites.length ? null : start,
       summary,
+      plansEntry,
       offer,
       todo,
       sites.length ? start : null,
       sites.length ? h('section', { class: 'section', 'aria-label': 'あなたのサイト' },
         h('h2', { class: 'section-title', text: 'あなたのサイト' }),
         h('ul', { class: 'list', 'data-testid': 'home-sites' }, ...sites.map((x) => siteRow(x, true)))) : null,
-      usesLaru() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'home-plans', onClick: () => void plansScreen('hp') }, 'プランとお支払い') : null,
     );
     if (ready) return;
     // larubot の分（電話・チャット・SEO・フォームの受付）が届いたら、まとめと「対応が必要」だけを差し替える（画面の位置は動かさない）
@@ -1385,6 +1394,39 @@ function addTalk(box: HTMLElement, lines: TalkLine[], from: number) {
 /** 発言が、出ているものと同じか（画像の URL は読むたびに変わるので、あるか無いかだけを見る） */
 const talkKey = (l: TalkLine) => [l.side, l.who, l.text, l.at ? hm(l.at) : '', l.image ? 'image' : ''].join('\u0000');
 
+/** いまのご契約のまとめ（ホームの「プランとお支払い」の 2 行目）。有料のものだけ、サービスごとに並べる。無ければ、無料であることを書く。読めなければ空 */
+async function plansSummary(services: CompanyServices | null): Promise<string[]> {
+  const parts: string[] = [];
+  let hp = '';
+  try {
+    if (!hpPlan) {
+      const st = await api('/api/account/status') as Record<string, unknown>;
+      hpPlan = { plan: (st.plan as string | null) ?? null, status: (st.subscription_status as string | null) ?? null };
+    }
+    // 名前は、プランの画面・「アカウントと契約」と同じ呼び名（billing-catalog の PLANS）
+    const name = PLANS.find((d) => d.service === 'hp' && d.plan === hpPlan?.plan)?.name;
+    if (name && (hpPlan.status === 'active' || hpPlan.status === 'trialing')) hp = `HP：${name}`;
+  } catch { if (!services) return []; }
+  // 並びと呼び名は、下のタブと同じ（電話・チャット・HP・SEO）
+  for (const [k, label] of [['call', '電話'], ['bot', 'チャット'], ['hp', 'HP'], ['seo', 'SEO']] as const) {
+    if (k === 'hp') { if (hp) parts.push(hp); continue; }
+    const sp = services?.[k] ?? null;
+    if (!inUse(sp) || !sp!.plan || sp!.plan === 'free' || sp!.source === 'laru_hp') continue;
+    parts.push(`${label}：${laruPlanName(k, sp!.plan)}`);
+  }
+  return parts.length ? parts : ['いまは無料プランです。料金と申し込みはこちら'];
+}
+
+/** タブの上：いまのプランと、プランの画面への入口（ご契約中の会社。2026-12-25・オーナーの希望：プランを、もっと分かりやすい所に） */
+function planLine(svc: LaruSvc, services: CompanyServices | null): HTMLElement | null {
+  const sp = planOf(services, svc);
+  if (!usesLaru() || !inUse(sp)) return null;
+  const name = sp!.source === 'laru_hp' ? 'LARU HP のプランに含む' : laruPlanName(TAB_SERVICE[svc], sp!.plan) || 'ご契約中';
+  return h('button', { type: 'button', class: 'plan-line', 'data-testid': 'svc-plan-top', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) },
+    h('span', { class: 'plan-line-now' }, h('span', { class: 'plan-line-label', text: 'プラン' }), h('span', { class: 'plan-line-name', text: name })),
+    h('span', { class: 'plan-line-go' }, '変更・お支払い', icon('chevron', 16)));
+}
+
 /** タブの下：設定（LARU CALL）と、この会社の今のプラン */
 function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | null, before = false, menu: Menu | null = null): HTMLElement {
   const sv = SERVICES[svc];
@@ -1869,7 +1911,7 @@ async function callScreen(o: { state?: CallState; quiet?: boolean } = {}) {
   page({ title: 'LARU CALL', eyebrow: '電話', tab: 'call', refresh: () => reload(true), keep: quiet,
     // メニューは、出ていれば契約前でも出す（契約前にこの一覧が出るのは、見本の会社だけ。ご契約前であることは、すぐ下の知らせに書いてある）
     pill: hasMenu ? menuPill('call') : before ? tag('ご契約前', 'muted') : h('button', { type: 'button', class: 'pill-button', 'data-testid': 'call-setup-top', onClick: () => void openCallSetup(cid) }, '設定') },
-    before ? beforeNote('call') : null,
+    before ? beforeNote('call') : planLine('call', services),
     call?.limit === 'reached' ? callStatusNote(call, 'tab') : null,
     before ? null : callSetupNote(call, hasMenu),
     list.sample ? sampleLine() : null,
@@ -2147,7 +2189,7 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   const mine = fresh && menuGroups(menu, 'chat').length ? await ownSite() : null;
   if (!live(t)) return;
   page({ title: 'LARUbot', eyebrow: 'チャット', tab: 'chat', refresh: () => reload(true), keep: quiet, pill: menuGroups(menu, 'chat').length ? menuPill('chat') : before ? tag('ご契約前', 'muted') : null },
-    before ? beforeNote('chat') : null,
+    before ? beforeNote('chat') : planLine('chat', services),
     list.sample ? sampleLine() : null,
     fresh ? firstUse(t, 'chat', menu, () => reload(false), [
       { screen: 'bot.qa', title: 'AI に答えを教える', sub: 'よく聞かれることと、その答えを入れます。' },
@@ -2598,7 +2640,7 @@ async function seoScreen(o: { status?: ArticleFilter; quiet?: boolean } = {}) {
   const create = menuGroups(menu, 'seo').flatMap((g) => g.items).find((i) => i.screen === 'seo.create' && !i.locked);
   const fresh = whole && !list.items.length && !before;         // 記事が、まだ 1 本も無い
   page({ title: 'LARU SEO', eyebrow: 'SEO', tab: 'seo', refresh: () => reload(true), keep: quiet, pill: menuGroups(menu, 'seo').length ? menuPill('seo') : before ? tag('ご契約前', 'muted') : null },
-    before ? beforeNote('seo') : null,
+    before ? beforeNote('seo') : planLine('seo', services),
     list.sample ? sampleLine() : null,
     fresh ? firstUse(t, 'seo', menu, () => reload(false), [
       { screen: 'seo.setup', title: '公開先をつなぐ', sub: '記事を出すサイトと、検索のデータをつなぎます。' },
@@ -2937,11 +2979,13 @@ async function openSite(id: string, o: { back?: (() => void) | null; focus?: str
   const out = o.back ?? (() => void sitesScreen());
   screen({ title: 'サイト', back: out }, note(LOADING));
   try {
-    const body = await api(`/api/sites/${encodeURIComponent(id)}`) as { site: Record<string, unknown>; content_version?: string };
+    // changes=1：公開中のサイトで、保存した内容が、公開したときの内容と違うか（違えば、右上を「公開し直す」にする。前のサーバーは答えない＝知らせない）
+    const body = await api(`/api/sites/${encodeURIComponent(id)}?changes=1`) as { site: Record<string, unknown>; content_version?: string; unpublished_changes?: boolean | null };
     if (!live(t) || !t.who) return;
     const s: SiteState = { id, owner: t.who, name: String(body.site.name || ''), published: !!body.site.published, pages: pagesFrom(body.site.blocks_json),
       version: body.content_version ?? null, meta: metaFrom(body.site), editRev: 0, savedRev: 0,
-      saving: false, failed: '', conflict: false, held: null, restored: false, draft: 'none', draftSeq: 0, back: o.back ?? null };
+      saving: false, failed: '', conflict: false, held: null, restored: false, draft: 'none', draftSeq: 0, back: o.back ?? null,
+      unpublished: !!body.site.published && body.unpublished_changes === true };
     const stored = await readDraft(t.who, id);
     if (!live(t)) return;
     const mem = memoryDrafts.get(mkey(t.who, id)) ?? null;
@@ -3069,7 +3113,7 @@ function renderSite() {
     fields.push(box);
   }
   const status = h('p', { class: 'status', 'data-testid': 'save-status', 'data-dirty': dirty(s) ? '1' : '0', 'data-draft': s.draft, text: statusText(s) });
-  screen({ title: s.name, back: () => void leaveTo(s.back ?? sitesScreen) },
+  screen({ title: s.name, back: () => void leaveTo(s.back ?? sitesScreen), pill: publishTop(s) },
     s.conflict ? h('div', { class: 'note warn', role: 'alert', 'data-testid': 'conflict' },
       '別の画面や端末で、このサイトが更新されています。この画面の変更は消していません（上書きもしていません）。',
       h('button', { type: 'button', class: 'secondary', onClick: () => void reloadKeepingDraft(s) }, '最新の内容を読み込む')) : null,
@@ -3088,8 +3132,9 @@ function renderSite() {
     ...fields,
     h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'primary', 'data-testid': 'save', onClick: () => void save(), disabled: s.saving || undefined }, '保存'),
+      // 公開は、「保存」のすぐ下に、幅いっぱいで（2026-12-25・オーナーの実機のテスト：公開が見つけにくい）
+      h('button', { type: 'button', class: 'secondary publish-wide', 'data-testid': 'publish', onClick: () => void publish(), disabled: !canPublish(s) || undefined }, s.published ? 'この内容で公開し直す' : '公開する'),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'preview', onClick: preview }, 'プレビュー'),
-      h('button', { type: 'button', class: 'secondary', 'data-testid': 'publish', onClick: () => void publish(), disabled: !canPublish(s) || undefined }, s.published ? 'この内容で公開し直す' : '公開する'),
       h('button', { type: 'button', class: 'link', onClick: () => void leaveTo(() => hpContacts(s.id, () => void openSite(s.id, { back: s.back }))) }, 'このサイトの問い合わせ'),
     ),
     h('p', { class: 'note info', 'data-testid': 'publish-note', hidden: true }),
@@ -3112,6 +3157,29 @@ function partRow(s: SiteState, page: Page, block: Block, part: ReturnType<typeof
       h('span', { class: 'part-title' }, part.label, part.example ? h('span', { class: 'tag example', 'data-testid': 'example-tag', text: part.key === 'schedule' ? '未入力' : '例文' }) : null),
       h('span', { class: 'part-sub', text: part.summary })),
     icon('chevron', 18));
+}
+
+/**
+ * 編集の画面の右上：いつも見える「公開」（2026-12-25・オーナーの実機のテスト：公開が、長い画面のいちばん下にしか無く、見つけにくい）。
+ * 押すと、公開の画面（状態・URL・公開の準備・公開のボタン）を開く。保存していない変更は、先に保存する。
+ * まだ公開していないサイトは「公開する」（色を付ける）、公開中のサイトは「公開中」（押すと、公開し直す・非公開にする・URL）。
+ * 別の端末と食い違っているあいだは出さない（確かめていない内容を、公開の画面から出さない）
+ */
+function publishTop(s: SiteState): HTMLElement | null {
+  if (s.conflict) return null;
+  // 公開中のサイトで、保存した変更がまだ出ていないあいだは「公開し直す」（色を付けて、次にすることを見せる）
+  const label = !s.published ? '公開する' : s.unpublished ? '公開し直す' : '公開中';
+  return h('button', { type: 'button', class: label === '公開中' ? 'pill-button live' : 'pill-button go', 'data-testid': 'publish-top', 'aria-label': `${label}（公開の画面を開く）`,
+    onClick: () => void saveThen(s, '公開', () => laruScreen('hp', 'hp.publish', { site: s.id }, () => void openSite(s.id, { back: s.back }), { title: '公開' })) },
+    label);
+}
+/** 公開したあと：右上の札と、下のボタンの名前を、公開中のものに替える（画面は作り直さない。読んでいる位置を動かさない） */
+function paintPublished(s: SiteState) {
+  const top = document.querySelector('[data-testid="publish-top"]');
+  const fresh = publishTop(s);
+  if (top && fresh) top.replaceWith(fresh);
+  const wide = document.querySelector('[data-testid="publish"]');
+  if (wide) wide.textContent = s.published ? 'この内容で公開し直す' : '公開する';
 }
 
 /**
@@ -3235,17 +3303,21 @@ async function save() {
   const s = site;
   if (!s || s.saving) return;
   const rev = s.editRev;
+  const had = dirty(s);
   const sentPages = structuredClone(s.pages);
+  // 公開中のサイト：保存しただけでは、訪問者には出ない（公開したときの内容のまま）。右上を「公開し直す」に替えて知らせる
+  const savedOnLive = () => { if (had && s.published) { s.unpublished = true; if (isCurrentSite(s)) paintPublished(s); } };
   s.saving = true; s.failed = ''; renderStatusOnly();
   try {
     const sent = JSON.stringify({ blocks_json: { v: 2, pages: sentPages }, ...(s.version ? { expected_version: s.version } : {}) });
     const body = await api(`/api/sites/${encodeURIComponent(s.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: sent });
     await adoptSaved(s, rev, (body.content_version as string) ?? null, body.site as Record<string, unknown> | undefined);
-    // 押した手ごたえ：変更が無いときも「保存済み」の表示は変わらないため、少しのあいだ知らせを出す
-    if (isCurrentSite(s)) toast('保存しました。');
+    savedOnLive();
+    // 押した手ごたえ：変更が無いときも「保存済み」の表示は変わらないため、少しのあいだ知らせを出す（言葉は、サーバーの画面の保存と同じ）
+    if (isCurrentSite(s)) toast(s.published && s.unpublished ? '保存しました。公開中のサイトへ反映するには、公開し直してください。' : '保存しました。');
   } catch (e) {
     // 食い違い・通信断・期限切れのどれでも、画面の編集と端末の控えは残す。自動で送り直さない
-    if (e instanceof ApiError && e.status === 409 && e.body.request_already_applied === true && await resolveReplay(s, sentPages, rev)) return;
+    if (e instanceof ApiError && e.status === 409 && e.body.request_already_applied === true && await resolveReplay(s, sentPages, rev)) { savedOnLive(); return; }
     if (e instanceof ApiError && e.status === 409) s.conflict = true;
     s.failed = e instanceof ApiError && e.status === 401 ? 'ログインの期限が切れました' : e instanceof Error ? e.message : '保存できませんでした';
     if (dirty(s)) await keepDraft(s);
@@ -3346,9 +3418,10 @@ async function publish() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(s.version ? { expected_version: s.version } : {}),
     });
-    s.published = true;
+    const first = !s.published;
+    s.published = true; s.unpublished = false;
     if (typeof body.content_version === 'string') s.version = body.content_version;
-    if (isCurrentSite(s)) flash('公開しました。');
+    if (isCurrentSite(s)) { paintPublished(s); flash(first ? '公開しました。URL は、右上の「公開中」から見られます。' : '公開しました。'); }
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) { s.conflict = true; if (isCurrentSite(s)) { renderSite(); flash(e.message); } return; }
     if (!isCurrentSite(s)) return;

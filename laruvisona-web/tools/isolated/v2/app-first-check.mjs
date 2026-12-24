@@ -98,7 +98,7 @@ await check('公開の準備：手順から進める。使わない例文をま�
   await button('写真を選ぶ').click(); await id('save-status').waitFor(); await settle(); is(await id('examples').isHidden(), '例文は残っていない');
   is(await p.locator('.photo-sample').evaluate((el) => { const r = el.getBoundingClientRect(); return r.top > 0 && r.top < innerHeight / 2; }), '写真の所が開く');
   await id('nav-back').click(); await settle(); eq(await p.locator('h1').innerText(), '公開', '戻ると、公開の準備');
-  is((await p.locator('main').innerText()).includes('サイトの公開は、有料プランで使えます'), 'プランへの入口');
+  is((await p.locator('main').innerText()).includes('公開は、有料プランで使えます'), 'プランへの入口（いちばん上の知らせ）');
 });
 await check('ホーム：つぎは「公開する」。案内は消せて、開き直しても出ない', async () => {
   await p.click('nav.tabbar button[data-tab="home"]'); await id('start-publish').waitFor(); await id('start-hide').click(); is(await id('home-start').count() === 0, '消えた');
