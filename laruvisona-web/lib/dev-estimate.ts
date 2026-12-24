@@ -7,7 +7,9 @@
   ・小さく始める道（原因調査のみ・まずは 1 画面・月額の自社サービス）を、金額より先に見せる
   ・連携する外部サービスとデータの移行は、金額に足さない。「金額が上がる要素」として並べる（正式なお見積もりで項目ごとに出す）
   ・保守・運用は、一度の費用に足さず、月額の行として別に出す
-  ・大きさで金額を足す決まり（★）は、オーナーの OK が出るまで入れない（SIZE_ADDS_ON）。入れるまでは、大きさを結果の行に書くだけ
+  ・大きさで金額を足す（2026-12-24 オーナーの決定）：修理は 1 か所ごと／ホームページは 6 ページ目から 1 ページごと／
+    業務の仕組みづくりは 3 画面目から・Webサービスは 7 画面目から 1 画面ごと。足す金額も lib/dev-prices.ts にあり、料金の一覧にも同じことを書いてある。
+    点検と保守は、対象の数で金額を足さない（「金額が上がる要素」に並べる）
 */
 import { DEV_PRICES as P, yen } from './dev-prices';
 
@@ -26,18 +28,6 @@ export interface Answers {
   care: boolean;
 }
 
-/**
- * ★ 大きさで金額を足す決まり（larubot 側の提案）。オーナーの OK が出たら SIZE_ADDS_ON を true にする。
- * 修理：1 か所ごと／ホームページ：6 ページ目から 1 ページごと／業務の仕組み：3 画面目から 1 画面ごと／Webサービス：7 画面目から 1 画面ごと
- */
-export const SIZE_ADDS_ON: boolean = false;
-export const SIZE_ADDS = {
-  repairPerPlace: 50_000,
-  homepagePerPage: 60_000,
-  systemPerScreen: 250_000, systemIncluded: 2,
-  webservicePerScreen: 250_000, webserviceIncluded: 6,
-} as const;
-
 /** 1 つ目の質問（何をしたいか）。言葉は、ページの「対応できること」と同じ言い方 */
 export const KINDS: { key: Kind; ask: string; title: string }[] = [
   { key: 'audit', ask: '社内で作ったAIツール・システムを、点検してほしい', title: P.audit.title },
@@ -54,8 +44,8 @@ export const SIZES: Record<Kind, { label: string; unit: string; start: number; m
   audit: { label: '点検する対象（ツール・システム）の数', unit: 'つ', start: 1, max: 10, included: 1 },
   repair: { label: '直したい所の数', unit: 'か所', start: 1, max: 10, included: 1 },
   homepage: { label: 'ページの数', unit: 'ページ', start: P.homepage.pages, max: 40, included: P.homepage.pages },
-  system: { label: '画面の数', unit: '画面', start: 1, max: 20, included: 1 },
-  webservice: { label: '画面の数', unit: '画面', start: 1, max: 30, included: 1 },
+  system: { label: '画面の数', unit: '画面', start: 1, max: 20, included: P.system.screens },
+  webservice: { label: '画面の数', unit: '画面', start: 1, max: 30, included: P.webservice.screens },
   care: { label: '見てほしい対象（サイト・システム）の数', unit: 'つ', start: 1, max: 10, included: 1 },
   unsure: null,
 };
@@ -104,8 +94,7 @@ const clampSize = (kind: Kind, size: number): number => {
 export const from = (amount: number): string => `${yen(amount)}〜（税別・目安）`;
 export const perMonth = (amount: number): string => `月額 ${yen(amount)}〜（税別・目安）`;
 
-/** adds：大きさで金額を足すか（★）。決めていないあいだは false（SIZE_ADDS_ON）。試験からだけ、true を渡して確かめる */
-export function estimate(a: Answers, adds: boolean = SIZE_ADDS_ON): Estimate | null {
+export function estimate(a: Answers): Estimate | null {
   const kind = a.kind;
   if (!kind) return null;
   const size = clampSize(kind, a.size);
@@ -132,25 +121,23 @@ export function estimate(a: Answers, adds: boolean = SIZE_ADDS_ON): Estimate | n
     over(`点検する対象の数（${size} つ）`);
   } else if (kind === 'repair') {
     first = { text: `まず原因だけを調べることもできます。原因調査のみは ${yen(P.repair.investigate)}（税別）で、修理に進む場合は調査費を差し引きます。` };
-    amount = adds ? SIZE_ADDS.repairPerPlace * size : P.repair.from;
-    basis.push(adds && size > 1 ? `${P.repair.title} ${yen(SIZE_ADDS.repairPerPlace)}〜 × ${size} か所` : `${P.repair.title} ${yen(P.repair.from)}〜`);
-    if (!adds) over(`直す所の数（${size} か所）`);
+    // 直す所 1 か所ごとの金額
+    amount = P.repair.from * size;
+    basis.push(size > 1 ? `${P.repair.title} ${yen(P.repair.from)}〜 × ${size} か所` : `${P.repair.title} ${yen(P.repair.from)}〜`);
   } else if (kind === 'homepage') {
     first = { text: '自分で更新していく形でよければ、月額の自社サービス LARU HP で足りることがあります。', href: 'https://laruhp.com/', label: 'LARU HP（laruhp.com）を見る' };
     const extra = Math.max(0, size - P.homepage.pages);
-    amount = P.homepage.from + (adds ? SIZE_ADDS.homepagePerPage * extra : 0);
+    amount = P.homepage.from + P.homepage.perPage * extra;
     basis.push(`${P.homepage.title} ${yen(P.homepage.from)}〜（${P.homepage.pages}ページ程度／公開作業まで）`);
-    if (adds && extra) basis.push(`${P.homepage.pages + 1} ページ目から 1 ページ ${yen(SIZE_ADDS.homepagePerPage)} × ${extra} ページ`);
-    else over(`ページの数が ${P.homepage.pages} ページを超える分（いまの選び方：${size} ページ）`);
+    if (extra) basis.push(`${P.homepage.pages + 1} ページ目から 1 ページ ${yen(P.homepage.perPage)} × ${extra} ページ`);
     notes.push('既存サイトの改修は、内容によりこの金額より小さく収まることもあります。');
   } else if (kind === 'system') {
     if (size > 1) first = { text: 'まずは 1 画面・2 週間から始めて、動くものを見てから広げられます。' };
-    const extra = Math.max(0, size - SIZE_ADDS.systemIncluded);
-    amount = P.system.from + (adds ? SIZE_ADDS.systemPerScreen * extra : 0);
-    basis.push(`${P.system.title} ${yen(P.system.from)}〜（まずは1画面・2週間から）`);
+    const extra = Math.max(0, size - P.system.screens);
+    amount = P.system.from + P.system.perScreen * extra;
+    basis.push(`${P.system.title} ${yen(P.system.from)}〜（まずは1画面・2週間から。${P.system.screens}画面まで）`);
     if (size <= 1) notes.push('期間は 2 週間からが目安です。動くものを見てから広げられます。');
-    if (adds && extra) basis.push(`${SIZE_ADDS.systemIncluded + 1} 画面目から 1 画面 ${yen(SIZE_ADDS.systemPerScreen)} × ${extra} 画面`);
-    else if (!adds) over(`画面の数（${size} 画面）`);
+    if (extra) basis.push(`${P.system.screens + 1} 画面目から 1 画面 ${yen(P.system.perScreen)} × ${extra} 画面`);
   } else if (kind === 'webservice') {
     if (size <= 1) {
       amount = P.webservice.firstScreen;
@@ -158,11 +145,10 @@ export function estimate(a: Answers, adds: boolean = SIZE_ADDS_ON): Estimate | n
       notes.push(`サービス全体を作るときの目安は ${yen(P.webservice.from)}〜（税別）です。動くものを見てから広げられます。`);
     } else {
       first = { text: `まずは 1 画面・2 週間 ${yen(P.webservice.firstScreen)}〜（税別）から始めて、動くものを見てから広げることもできます。` };
-      const extra = Math.max(0, size - SIZE_ADDS.webserviceIncluded);
-      amount = P.webservice.from + (adds ? SIZE_ADDS.webservicePerScreen * extra : 0);
-      basis.push(`${P.webservice.title} ${yen(P.webservice.from)}〜`);
-      if (adds && extra) basis.push(`${SIZE_ADDS.webserviceIncluded + 1} 画面目から 1 画面 ${yen(SIZE_ADDS.webservicePerScreen)} × ${extra} 画面`);
-      else if (!adds) factors.push(`画面の数（${size} 画面）`);
+      const extra = Math.max(0, size - P.webservice.screens);
+      amount = P.webservice.from + P.webservice.perScreen * extra;
+      basis.push(`${P.webservice.title} ${yen(P.webservice.from)}〜（${P.webservice.screens}画面まで）`);
+      if (extra) basis.push(`${P.webservice.screens + 1} 画面目から 1 画面 ${yen(P.webservice.perScreen)} × ${extra} 画面`);
     }
     notes.push('既存サイトへの決済追加のみなら、サービス全体の目安より小さく収まることもあります。');
   } else if (kind === 'care') {

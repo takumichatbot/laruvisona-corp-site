@@ -170,14 +170,16 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   const sc = await hpRegistry.screen('hp.home', env);
   assert.equal(sc.title, 'さくら珈琲店');
   assert.match(sc.sub ?? '', /非公開/);
-  assert.deepEqual(sc.actions?.map((a) => a.label), ['編集する', 'ページとデザイン', 'プレビュー'], '非公開のサイトに「サイトを見る」は出さない');
-  assert.deepEqual(sc.actions?.[0].open, { native: 'hp.editor', id: SITE });
+  // まだ公開していないサイト：いちばん上は「公開する」（公開の準備の画面へ）。「サイトを見る」は出さない
+  assert.deepEqual(sc.actions?.map((a) => [a.label, a.style]), [['公開する', 'primary'], ['編集する', 'secondary'], ['プレビュー', 'secondary'], ['ページとデザイン', undefined]]);
+  assert.deepEqual(sc.actions?.[0].open, { screen: 'hp.publish', params: { site: SITE } });
+  assert.deepEqual(sc.actions?.[1].open, { native: 'hp.editor', id: SITE });
   const notes = sc.blocks.filter((b) => b.type === 'note');
   assert.equal(notes.length, 2, 'アドバイスは 2 つまで');
   assert.equal(notes[0].type === 'note' && notes[0].title, '未読のお問い合わせが1件あります');
   // まだ公開していないサイト：公開までにすること（済んだものには印）。最後は、いつも「公開する」
   const steps = block(sc, 'steps')!;
-  assert.equal(sc.blocks[0], steps, 'いちばん上に出す');
+  assert.equal(sc.blocks[1], steps, 'ご契約の行のすぐ下に出す');
   assert.equal(steps.title, '公開までにすること');
   assert.deepEqual(steps.items.map((i) => [i.title, i.done]), [['サイトの下書きを作る', true], ['例文を、お店の言葉にする', true], ['最初の画面の写真を替える', false], ['公開する', false]]);
   assert.deepEqual(steps.items[2].action?.open, { native: 'hp.editor', id: SITE, focus: 'photo' });
@@ -203,15 +205,22 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   // 公開したばかり（まだあまり見られていない・問い合わせもほとんど無い）：公開したら、次にすること。落ち着いたら出さない
   const next = block(pub, 'steps')!;
   assert.equal(next.title, '公開したら、次にすること');
-  assert.equal(pub.blocks[0], next, 'いちばん上に出す');
+  assert.equal(pub.blocks[1], next, 'ご契約の行のすぐ下に出す');
   assert.deepEqual(next.items.map((i) => i.action?.label), ['サイトを見る', 'URL と QR コード', '登録のしかたを見る']);
   assert.deepEqual(next.items[1].action?.open, { screen: 'hp.share', params: { site: SITE2 } });
   assert.deepEqual(next.items[2].action?.open, { screen: 'hp.gsc', params: { site: SITE2 } });
   assert.ok(!pub.blocks.some((b) => b.type === 'note' && b.title === 'ボタンの言葉を見直す'), '言葉の見直しは、見てもらってから');
   const seen = await hpRegistry.screen('hp.home', envOf('member', (c) => (c.path === '/api/sites' ? ok({ sites: sites.map((s) => ({ ...s, view_count: 50 })) }) : undefined), { site: SITE2 }).env);
   assert.equal(block(seen, 'steps'), undefined, '50 回見られたら、出さない');
-  assert.deepEqual(pub.actions?.map((a) => a.label), ['編集する', 'ページとデザイン', 'プレビュー', 'サイトを見る']);
-  assert.deepEqual(pub.actions?.[3].open, { url: 'https://shop.example.jp' });
+  // 公開中のサイト：いちばん上は「編集する」。すぐ下に「サイトを見る」と「公開し直す」
+  assert.deepEqual(pub.actions?.map((a) => [a.label, a.style]), [['編集する', 'primary'], ['サイトを見る', 'secondary'], ['公開し直す', 'secondary'], ['ページとデザイン', 'secondary'], ['プレビュー', 'secondary']]);
+  assert.deepEqual(pub.actions?.[1].open, { url: 'https://shop.example.jp' });
+  assert.deepEqual(pub.actions?.[2].open, { screen: 'hp.publish', params: { site: SITE2 } });
+  // ご契約中の会社：いちばん上に、いまのプランと、プランの画面への入口（1 行）。「有料プランで使えます」の知らせは出さない
+  const planRow = block(pub, 'list', (b) => b.id === 'plan')!;
+  assert.equal(pub.blocks[0], planRow);
+  assert.deepEqual(planRow.items.map((r) => [r.title, r.sub, r.open]), [['プラン：HP + Bot + SEO', '変更・解約・購入の復元', { plans: 'hp' }]]);
+  assert.ok(!pub.blocks.some((b) => b.type === 'note' && b.title === '公開は、有料プランで使えます'));
   assert.ok(!allActions(pub).some((a) => a.label === '新しいサイトを作る'), 'サイトを作るのは管理者だけ');
 });
 
@@ -224,6 +233,11 @@ test('ホーム：サイトが無い会社には、作る入口だけ（管理�
   assert.match(member.blocks[0].type === 'note' ? member.blocks[0].text : '', /会社の管理者です/);
   const free = await hpRegistry.screen('hp.home', envOf('admin', (c) => (c.path === '/api/sites' ? ok({ sites: [sites[0]] }) : undefined), {}, null).env);
   assert.ok(!allActions(free).some((a) => a.label === '新しいサイトを作る'));
+  // 無料の会社：いちばん上で「公開は、有料プランで使えます」と知らせて、プランの画面へ。ご契約の行にも印
+  const top = free.blocks[0];
+  assert.deepEqual(top.type === 'note' && [top.title, top.action?.label, top.action?.style, top.action?.open], ['公開は、有料プランで使えます', 'プランを見る', 'primary', { plans: 'hp' }]);
+  assert.equal(free.blocks[1].type, 'steps', '知らせのすぐ下に、公開までにすること');
+  assert.equal(block(free, 'list', (b) => b.id === 'plan'), undefined, '無料の会社には、知らせだけ（入口を 2 つ並べない）');
 });
 
 test('問い合わせの一覧：未読・札・さがす・しぼり込み・続き。まとめての操作は、書ける人にだけ', async () => {
@@ -383,6 +397,9 @@ test('公開：準備の確かめ・公開できる人とプラン。公開の�
   const free = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite()), { site: SITE }, null).env);
   assert.deepEqual(free.actions, []);
   assert.deepEqual(free.blocks.find((b) => b.type === 'note' && b.action)?.type === 'note' && allActions(free).find((a) => a.label === 'プランを見る')?.open, { plans: 'hp' });
+  // 公開できないプラン：いちばん上で知らせる（下まで読まないと分からない、をやめた。2026-12-25）。入口は 1 つだけ
+  assert.deepEqual(free.blocks[0].type === 'note' && [free.blocks[0].title, free.blocks[0].action?.style], ['公開は、有料プランで使えます', 'primary']);
+  assert.equal(allActions(free).filter((a) => a.label === 'プランを見る').length, 1);
 
   // 公開する：版を付けて呼ぶ。契約が無いと断られたら、プランの言葉で断る
   let published = false;
