@@ -295,7 +295,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     ...(url ? [{ label: site.published ? 'URL' : '公開したときの URL', value: url, kind: (site.published ? 'url' : 'text') as 'url' | 'text' }] : []),
     ...(site.updated_at ? [{ label: '最後の保存', value: shortTime(site.updated_at) }] : []),
     // 確かめられたときだけ出す（分からないときは、行ごと出さない）
-    ...(site.published && changes !== null ? [{ label: '公開中の内容', value: changes ? '保存した変更が、まだ出ていません' : '保存した内容と同じです' }] : []),
+    ...(site.published && changes !== null ? [{ label: '公開中の内容', value: changes ? '未公開の変更があります' : '保存した内容と同じです' }] : []),
   ] });
   if (justPublished(site, 0)) blocks.push(...await afterSteps(e, site, (await contactCounts(e, site.id).catch(() => ({ total: AFTER_CONTACTS }))).total));
   blocks.push({ type: 'note', tone: blocking.length ? 'warn' : 'ok', title: '公開の準備',

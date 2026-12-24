@@ -444,7 +444,7 @@ test('公開：準備の確かめ・公開できる人とプラン。公開の�
   const pending = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite({ published: true }), true), { site: SITE }).env);
   assert.equal(pending.blocks[0], changesNote(pending), 'いちばん上');
   assert.deepEqual(pending.blocks[0].type === 'note' && [pending.blocks[0].tone, pending.blocks[0].text], ['warn', '公開中のサイトは、前に公開したときの内容のままです。']);
-  assert.equal(changesRow(pending), '保存した変更が、まだ出ていません');
+  assert.equal(changesRow(pending), '未公開の変更があります');
   const same = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite({ published: true }), false), { site: SITE }).env);
   assert.equal(changesRow(same), '保存した内容と同じです'); assert.equal(changesNote(same), undefined);
   const unknown = await hpRegistry.screen('hp.publish', envOf('admin', answer(fullSite({ published: true }), null), { site: SITE }).env);
