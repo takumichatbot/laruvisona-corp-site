@@ -2,13 +2,25 @@
   "name": "laru-keep",
   "version": "0.1.0",
   "private": true,
-  "description": "LARU アプリの「この iPhone に保存する」（ログインの控えを Keychain に置き、Face ID・Touch ID・パスコードで本人を確かめてから取り出す）。このリポジトリの中だけで使う Capacitor のプラグイン。いまは iOS だけ",
+  "description": "LARU アプリの「この iPhone に保存する」「この端末に保存する」（ログインの控えを、iOS は Keychain、Android は Keystore で守って置き、Face ID・指紋・画面ロックなどで本人を確かめてから取り出す）。このリポジトリの中だけで使う Capacitor のプラグイン",
   "main": "index.js",
   "module": "index.js",
   "types": "index.d.ts",
-  "files": ["ios/Sources", "Package.swift", "index.js", "index.d.ts"],
+  "files": [
+    "android/src/main/",
+    "android/build.gradle",
+    "ios/Sources",
+    "Package.swift",
+    "index.js",
+    "index.d.ts"
+  ],
   "capacitor": {
-    "ios": { "src": "ios" }
+    "ios": {
+      "src": "ios"
+    },
+    "android": {
+      "src": "android"
+    }
   },
   "peerDependencies": {
     "@capacitor/core": ">=8.0.0"

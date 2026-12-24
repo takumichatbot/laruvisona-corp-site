@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { isAndroid } from './device';
 import { secureStore } from './store';
 
 /*
@@ -7,7 +8,9 @@ import { secureStore } from './store';
   ・使う人が「保存する」を選んだときだけ。パスワードを larubot が確かめ終わってから置く（まちがえたものは置かない）
   ・合わなくなった控え（ほかの端末でパスワードを変えたなど）は、ログインできなかったときに消す
   ・保存しているメールアドレスは、本人を確かめなくても読める所（secureStore）に置く（ログインの画面に「だれで入るか」を出すため）
-  ・Android と、確かめのためのブラウザでは使えない（ボタンもスイッチも出さない）
+  ・Android（2026-12-25）：「この端末に保存する」。置き場所は Android Keystore で守った控え（plugins/laru-keep/android）。取り出すときは、
+    指紋・顔などの生体認証（Android 11 からは、画面ロックの PIN・パターン・パスワードでもよい）で本人を確かめる
+  ・確かめのためのブラウザでは使えない（ボタンもスイッチも出さない）
 */
 export type KeepKind = 'face' | 'touch' | 'other' | 'passcode';
 /** 使える端末のとき：何で本人を確かめるか・いま保存しているメールアドレス（無ければ null） */
@@ -41,7 +44,7 @@ function samplePlugin(): LaruKeepPlugin {
   };
 }
 const LaruKeep: LaruKeepPlugin = SAMPLE ? samplePlugin() : registerPlugin<LaruKeepPlugin>('LaruKeep');
-const usable = () => SAMPLE || Capacitor.getPlatform() === 'ios';
+const usable = () => SAMPLE || Capacitor.getPlatform() === 'ios' || Capacitor.getPlatform() === 'android';
 
 let state: KeepState | null = null;
 /** 合わなくなって消した控えの持ち主は、また保存したい人とみなす（スイッチを入れた形で出す） */
@@ -94,8 +97,10 @@ export async function openLogin(): Promise<KeptLogin | 'canceled' | 'failed' | '
   }
 }
 
-/** 画面に出す呼び名（Apple の決めた名前で書く。英字のあとには、日本語との間に空きを入れる：「Face ID で」「パスコードで」） */
-export const keepName = (kind: KeepKind): string => ({ face: 'Face ID ', touch: 'Touch ID ', other: '生体認証', passcode: 'パスコード' })[kind];
-export const deviceName = (): string => (/iPad/.test(navigator.userAgent) ? 'iPad' : 'iPhone');
+/**
+ * 画面に出す呼び名（Apple の決めた名前で書く。英字のあとには、日本語との間に空きを入れる：「Face ID で」「パスコードで」）。
+ * Android：指紋・顔は「生体認証」、PIN・パターン・パスワードは「画面ロック」
+ */
+export const keepName = (kind: KeepKind): string => ({ face: 'Face ID ', touch: 'Touch ID ', other: '生体認証', passcode: isAndroid() ? '画面ロック' : 'パスコード' })[kind];
 /** 同じ人のメールアドレスか（大文字・小文字と、前後の空白は見ない） */
 export const sameMail = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();

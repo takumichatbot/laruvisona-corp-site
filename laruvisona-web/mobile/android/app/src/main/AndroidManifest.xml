@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- バックアップ・機種変更の引っ越しには、端末の中のデータを入れない（ログインの控えは、この端末の鍵でしか開けない。新しい端末ではログインし直す）。
+         allowBackup：Android 11 まで。dataExtractionRules：Android 12 から（res/xml/data_extraction_rules.xml） -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        tools:targetApi="31"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

@@ -53,7 +53,33 @@
 
 ## iPhone 版との違い（アプリの中）
 
-- 「この iPhone に保存」（Face ID でログイン）：`plugins/laru-keep` は iOS だけ。Android は、指紋・顔（BiometricPrompt）で同じことができるように作る。
-- 通知の「設定を開く」：iOS だけ（`push.ts` の `canOpenSettings`）。Android は言葉で案内している。
-- 料金の画面の言葉（Google Play・Google アカウント）は、出し分けが入っている。「iPhone の設定に合わせて変わる」（文字の大きさ）は直す。
+2026-12-25 に、下の 4 つを Android にも入れた（**書いただけ。Mac のビルドとエミュレーターでは、まだ確かめていない**）。
+
+- 「この端末に保存する」（iPhone の「この iPhone に保存」と同じ）：`plugins/laru-keep/android`。
+  ログインの控えを、Android Keystore の鍵（使うたびに本人の確かめが要る）で包んで置く。取り出すときは、指紋・顔（強い生体認証）。
+  Android 11 からは、画面ロック（PIN・パターン・パスワード）でもよい。置くときは、確かめを出さない（公開鍵で包む）。
+  画面の言葉は「生体認証でログイン」「画面ロックでログイン」、端末は「この端末」（`src/device.ts`・`src/keep.ts`）。
+- 文字の大きさ：端末の「フォントサイズ」を聞いて、iPhone と同じ仕組み（`--text-k`・0.9〜1.35 倍）で合わせる
+  （`LaruDevicePlugin.textScale`・`src/text-size.ts` の `scaleToK`）。WebView が自分で行う拡大は切った（`MainActivity` の `setTextZoom(100)`）。
+- 通知の「端末の設定を開く」：このアプリの通知の設定を開く（`LaruDevicePlugin.openNotificationSettings`）。
+- バックアップ：端末の中のデータは、バックアップにも機種変更の引っ越しにも入れない（`allowBackup="false"`・`res/xml/data_extraction_rules.xml`）。
+
+そのほか：
+
+- 料金の画面の言葉（Google Play・Google アカウント）は、出し分けが入っている。
 - 値段：App Store の日本の値段と同じ（税込の円）。Google Play は細かい値段も付けられるが、2 つのストアでそろえる。
+
+### Mac のエミュレーターで確かめること（上の 4 つ）
+
+1. ビルドが通る（`scripts/android-release.sh`、または debug の `./gradlew assembleDebug`）。`androidx.biometric:biometric:1.1.0` を取りに行く。
+2. この端末に保存する
+   - 指紋を登録したエミュレーター（設定 → セキュリティ → 指紋。確かめは `adb -e emu finger touch 1`）：
+     スイッチを入れてログイン → ログアウト →「生体認証でログイン」→ 指紋で入れる。やめる（キャンセル）と、ログインの画面のまま。
+   - 画面ロック（PIN）だけの端末（Android 11 以上）：「画面ロックでログイン」→ PIN で入れる。
+   - 画面ロックの無い端末：スイッチもボタンも出ない。
+   - 保存したあとで画面ロックを外す・指紋を登録し直す →「もう無い」として片付けて、メールアドレスとパスワードの欄に戻る。
+   - `adb logcat` に、メールアドレス・パスワードが出ていないこと。
+3. 文字の大きさ：`adb shell settings put system font_scale 1.3`（戻すときは 1.0）。本文が大きくなり、上の帯と下のタブは崩れない。
+   1.0 のとき、これまでと同じ大きさで出る（WebView の拡大を切ったので、ここが変わっていないか）。
+4. 通知：通知を止めた状態で、アカウントの画面の「端末の設定を開く」→ このアプリの通知の設定が開く。戻ると、状態が読み直される。
+5. バックアップ：`adb shell bmgr backupnow jp.laruvisona.laru` が、対象外（または空）と答える。

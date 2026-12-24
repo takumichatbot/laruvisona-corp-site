@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  端末の中のデータ（ログインの控え・保存したログイン・編集の控え・設定）を、バックアップにも、機種変更の引っ越しにも入れない（Android 12 から）。2026-12-25
+  ・中身は Android Keystore の鍵で包んである。鍵は端末から出ないので、別の端末へ移っても開けない（壊れた控えだけが残る）
+  ・新しい端末では、ログインし直す。サイトや設定は、サーバーにある
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>

@@ -52,11 +52,12 @@ import { canOpenSettings, pushAfterLogin, pushBeforeLogout, pushDisable, pushEna
 import { CONFIG } from './config';
 import { appStore } from './store';
 import { h, icon, logo, passwordField, todayLabel, sameDay, hm } from './ui';
-import { deviceName, dropLogin, keepLogin, keepName, keepNow, keepWish, openLogin, readKeep, sameMail } from './keep';
+import { dropLogin, keepLogin, keepName, keepNow, keepWish, openLogin, readKeep, sameMail } from './keep';
+import { androidTextScale, deviceWord, isAndroid, openNotificationSettings, thisDevice } from './device';
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { headerBottom, keepFocusedFieldVisible } from './keyboard';
-import { followTextSize } from './text-size';
+import { applyTextScale, followTextSize, scaleToK } from './text-size';
 import { enterKeys } from './enter-key';
 import { growing, oneLine, refitAreas } from './grow';
 import { Browser } from '@capacitor/browser';
@@ -224,6 +225,12 @@ function screen(head: string | { title: string; back?: () => void; pill?: HTMLEl
   page({ title: o.title, back: o.back, pill: o.pill ?? null, self: o.title === 'アカウントと契約' }, ...body);
 }
 
+/** 文字の大きさを、端末の設定に合わせる。iOS：本文の大きさを測る（text-size.ts）。Android：端末の「フォントサイズ」を聞く（WebView の拡大は切ってある） */
+function followDeviceText() {
+  if (!isAndroid()) return followTextSize();
+  void androidTextScale().then((scale) => { if (scale !== null) applyTextScale(scaleToK(scale)); });
+}
+
 /** 見出しの右：ログイン中はアカウント、ログインしていなければ「ログイン」 */
 function topAction(): HTMLElement | null {
   if (account) {
@@ -272,15 +279,15 @@ function keepSwitch(id: string): { el: HTMLElement; on: () => boolean } | null {
   const on = () => sw.getAttribute('aria-checked') === 'true';
   sw.addEventListener('click', () => sw.setAttribute('aria-checked', on() ? 'false' : 'true'));
   const el = h('div', { class: 'keep' },
-    h('div', { class: 'toggle-row' }, h('span', { class: 'field-label', id: `${id}-label`, onClick: () => sw.click() }, `この ${deviceName()} に保存する`), sw),
-    h('p', { class: 'hint', id: `${id}-help`, text: `次からは、${keepName(k.kind)}だけでログインできます。${deviceName()} の中だけに保存します。` }));
+    h('div', { class: 'toggle-row' }, h('span', { class: 'field-label', id: `${id}-label`, onClick: () => sw.click() }, `${thisDevice()}に保存する`), sw),
+    h('p', { class: 'hint', id: `${id}-help`, text: `次からは、${keepName(k.kind)}だけでログインできます。${deviceWord()}の中だけに保存します。` }));
   return { el, on };
 }
 /** 確かめ終わったパスワードを、選んだとおりに置く・消す（ほかの人のログインでは、前の人の控えは消さない） */
 async function settleKeep(login: { email: string; password: string }, on: boolean | undefined): Promise<void> {
   const k = keepNow();
   if (!k || on === undefined) return;
-  if (on) { if (!(await keepLogin(login))) toast(`この ${deviceName()} には保存できませんでした。ログインはできています。`); }
+  if (on) { if (!(await keepLogin(login))) toast(`${thisDevice()}には保存できませんでした。ログインはできています。`); }
   else if (k.account && sameMail(k.account, login.email)) await dropLogin();
 }
 
@@ -559,7 +566,7 @@ function laruResetCodeScreen(email: string) {
         // この端末に保存している人：保存も、新しいパスワードに替える
         const had = keepNow()?.account, kept = !!had && sameMail(had, email) && await keepLogin({ email, password });
         loginScreen(kept
-          ? `パスワードを変えました。この ${deviceName()} に保存したパスワードも、新しいものに替えました（ほかの端末のログインは終わっています）。`
+          ? `パスワードを変えました。${thisDevice()}に保存したパスワードも、新しいものに替えました（ほかの端末のログインは終わっています）。`
           : 'パスワードを変えました。新しいパスワードでログインしてください（ほかの端末のログインも終わっています）。', email);
       } catch (e) { submit.removeAttribute('disabled'); error.textContent = laruErrorText(e); error.hidden = false; }
     } },
@@ -1094,11 +1101,13 @@ async function findScreen(q = ''): Promise<void> {
     ...laru, ...hpRows,
     app('home', 'app.account', 'アカウントと契約', 'ログイン中のメールアドレス・会社の切り替え・契約の一覧', '設定 会社名 プロフィール', () => void leaveTo(() => accountScreen())),
     app('home', 'app.password', 'パスワードを変える', 'メールに届く数字で、新しく決める', '忘れた ログイン セキュリティ', () => void changePassword()),
-    ...(keepNow()?.account ? [app('home', 'app.keep', `この ${deviceName()} に保存したログイン`, 'Face ID などでのログインの情報を消す', 'face id 顔 指紋 自動ログイン パスワード', () => void leaveTo(() => accountAt(`この ${deviceName()} に保存したログイン`)))] : []),
+    ...(keepNow()?.account ? [app('home', 'app.keep', `${thisDevice()}に保存したログイン`, `${keepName(keepNow()!.kind)}などでのログインの情報を消す`, 'face id 顔 指紋 生体認証 画面ロック 自動ログイン パスワード', () => void leaveTo(() => accountAt(`${thisDevice()}に保存したログイン`)))] : []),
     app('home', 'app.push', '通知', 'この端末で受け取る知らせを選ぶ', 'お知らせ プッシュ 音 届かない 知らせ', () => void leaveTo(() => accountAt('通知'))),
     app('home', 'app.theme', '画面の色', 'ホワイト・ダーク・端末に合わせる', '表示 暗い 黒 白 テーマ ダークモード 夜', () => void leaveTo(() => accountAt('表示'))),
-    app('home', 'app.text', '文字の大きさ', 'iPhone の設定に合わせて変わる', '小さい 大きい 読みにくい 見えない', () => {
-      const s = openSheet({ title: '文字の大きさ', text: '端末の「設定」→「画面表示と明るさ」→「テキストサイズを変更」で大きくすると、このアプリの文字も大きくなります。', testid: 'text-sheet' },
+    app('home', 'app.text', '文字の大きさ', `${deviceWord()}の設定に合わせて変わる`, '小さい 大きい 読みにくい 見えない フォント', () => {
+      const s = openSheet({ title: '文字の大きさ', text: isAndroid()
+        ? '端末の「設定」→「ディスプレイ」→「フォントサイズ」（機種によって、名前が少し違います）で大きくすると、このアプリの文字も大きくなります。'
+        : '端末の「設定」→「画面表示と明るさ」→「テキストサイズを変更」で大きくすると、このアプリの文字も大きくなります。', testid: 'text-sheet' },
         h('div', { class: 'sheet-actions' }, h('button', { type: 'button', class: 'primary', onClick: () => s.close() }, 'とじる')));
     }),
     app('home', 'app.ai', 'AI に送る内容', '外部の AI の会社へ送ってよいか', '同意 プライバシー 個人情報', () => void leaveTo(() => aiSettingScreen())),
@@ -3605,7 +3614,7 @@ function pushSectionOf(t: Ticket, push: Awaited<ReturnType<typeof pushStatus>>, 
 let settingsOpened = false;
 const pushBlockedBox = (on: boolean) => h('div', { class: 'push-blocked', 'data-testid': 'push-blocked', hidden: !on || undefined },
   note('端末の「設定」で、LARU の通知が止められています。受け取るには、「設定」の「通知」で「通知を許可」をオンにしてください。', 'warn'),
-  canOpenSettings() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-settings', onClick: () => { settingsOpened = true; location.href = 'app-settings:'; } }, '端末の設定を開く') : null);
+  canOpenSettings() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'push-settings', onClick: () => { settingsOpened = true; void openNotificationSettings(); } }, '端末の設定を開く') : null);
 
 /* ── 通知を受け取りませんか（2026-12-23）──
   受け取る切り替えは、右上のアカウントの画面にしか無く、はじめての人は気づけなかった。知らせが届く用事（公開したサイト・使っている電話やチャット・対応待ち）が
@@ -3636,7 +3645,7 @@ function pushOfferActions(t: Ticket, close: () => void): HTMLElement {
   box.append(msg, on, later);
   return box;
 }
-const pushOfferText = () => `電話・チャット・問い合わせ・予約が来たら、${/Android/.test(navigator.userAgent) ? 'この端末' : `この ${deviceName()} `}に知らせます。どの知らせを受け取るかは、あとから選べます。`;
+const pushOfferText = () => `電話・チャット・問い合わせ・予約が来たら、${/Android/.test(navigator.userAgent) ? 'この端末' : thisDevice()}に知らせます。どの知らせを受け取るかは、あとから選べます。`;
 /** ホームに出す形 */
 function pushOfferCard(t: Ticket): HTMLElement {
   const card = h('section', { class: 'card push-offer', 'aria-label': '通知', 'data-testid': 'push-offer' }, h('h2', { class: 'card-title', text: '通知を受け取る' }), h('p', { class: 'small', text: pushOfferText() }));
@@ -3861,7 +3870,7 @@ function savedLoginSection(): HTMLElement[] {
   const k = keepNow();
   if (!k?.account) return [];
   const box = h('div', { class: 'saved-row', 'data-testid': 'saved-row' },
-    h('h2', { text: `この ${deviceName()} に保存したログイン` }),
+    h('h2', { text: `${thisDevice()}に保存したログイン` }),
     h('p', { class: 'hint', text: `${k.account}（ログアウトしたあとも、${keepName(k.kind)}だけでログインできます）` }),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'saved-drop', onClick: async () => { await dropLogin(); box.remove(); toast('保存したログインの情報を消しました'); } }, '保存したログインの情報を消す'));
   return [box];
@@ -4509,7 +4518,7 @@ async function start() {
   const initial = new URLSearchParams(location.search).get('open');
   if (initial) pending = routeFromUrl(initial);
   await loadTheme();                       // 見た目（標準はホワイト）を、最初の画面より先に当てる
-  followTextSize();                        // 文字の大きさを、iPhone の設定に合わせる
+  followDeviceText();                      // 文字の大きさを、端末の設定に合わせる
   keepFocusedFieldVisible();               // キーボードで入力欄が隠れないように（iOS は欄の下が帯に隠れる・Android は送るのが遅い）
   App.addListener('backButton', () => {
     if (closeTopSheet()) return;             // 下から出る小さな画面（確かめ・入力）を先に閉じる
@@ -4524,7 +4533,7 @@ async function start() {
   let leftAt = 0;
   App.addListener('appStateChange', ({ isActive }) => {
     if (!isActive) { leftAt = Date.now(); if (site && dirty(site)) void keepDraft(site); return; }
-    followTextSize(); refitAreas();          // 設定で文字の大きさを変えて、戻ってきたとき
+    followDeviceText(); refitAreas();        // 設定で文字の大きさを変えて、戻ってきたとき
     const away = leftAt ? Date.now() - leftAt : 0;
     leftAt = 0;
     if (settingsOpened) { settingsOpened = false; return void refreshShown(true); }   // 通知の許可を直して戻ってきた：すぐ読み直す（画面の位置はそのまま）

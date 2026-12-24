@@ -54,7 +54,7 @@ export async function pushBlocked(): Promise<boolean> {
   return (await PushNotifications.checkPermissions().catch(() => null))?.receive === 'denied';
 }
 /** 端末の「設定」の、このアプリの所を開く（iPhone だけ。Android は、言葉で案内する） */
-export const canOpenSettings = () => Capacitor.getPlatform() === 'ios';
+export const canOpenSettings = () => Capacitor.getPlatform() === 'ios' || Capacitor.getPlatform() === 'android';
 
 export async function pushEnable(accountId: string): Promise<{ ok: boolean; message: string; blocked?: boolean }> {
   const s = sample(); if (s && accountId) { s.enabled = !!s.allow; s.blocked = !s.allow; return s.allow ? { ok: true, message: 'この端末で、通知を受け取ります。' } : { ok: false, blocked: true, message: '' }; }

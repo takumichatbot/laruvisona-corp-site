@@ -23,5 +23,8 @@ project(':capacitor-push-notifications').projectDir = new File('../node_modules/
 include ':capacitor-status-bar'
 project(':capacitor-status-bar').projectDir = new File('../node_modules/@capacitor/status-bar/android')
 
+include ':laru-keep'
+project(':laru-keep').projectDir = new File('../plugins/laru-keep/android')
+
 include ':laru-store'
 project(':laru-store').projectDir = new File('../plugins/laru-store/android')
