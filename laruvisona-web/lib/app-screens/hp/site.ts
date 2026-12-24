@@ -23,6 +23,20 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 /** サイトの複製・削除への入口（メニュー・「サイトの設定」・「ほかのサービス」の 3 か所から行ける。消したい人は「設定」を探すため） */
 export const MANAGE_ROW = { id: 'manage', title: 'サイトの複製・削除', sub: '同じ内容でもう 1 つ作る・このサイトを消す', screen: 'hp.site.manage' };
 
+/** 公開できないプラン（無料）の会社への知らせ。ホームと「公開」の画面の、いちばん上に出す（2026-12-25） */
+const planNote = (): Block => ({
+  type: 'note', tone: 'info', title: '公開は、有料プランで使えます',
+  text: '作る・直す・プレビューは、このまま無料でお使いいただけます。',
+  action: { label: 'プランを見る', style: 'primary', open: { plans: 'hp' } },
+});
+/** LARU HP のプランの名前（アプリのプランの画面と同じ呼び名。mobile/src/billing-catalog.ts） */
+const HP_PLAN_NAMES: Record<string, string> = { hp: 'HP単体', lite: 'Lite', 'hp-bot': 'HP + Bot', 'hp-bot-seo': 'HP + Bot + SEO', agency: 'エージェンシー' };
+export const hpPlanName = (plan: string | null): string => (plan && HP_PLAN_NAMES[plan]) || 'ご契約中';
+/** ご契約中の会社：いまのプランと、プランの画面への入口（1 行。変更・解約・購入の復元は、プランの画面で） */
+const planRow = (plan: string | null): Block => ({
+  type: 'list', id: 'plan', items: [{ id: 'plan', title: `プラン：${hpPlanName(plan)}`, sub: '変更・解約・購入の復元', open: { plans: 'hp' } }],
+});
+
 /* ── ホーム ── */
 type MenuRow = { id: string; title: string; sub?: string; screen: string; badge?: number; paid?: string };
 /** サイトのメニュー（Web の道しるべ lib/laruhp-nav.ts と同じ束ね方。アプリに入れた画面だけを出す） */
@@ -154,12 +168,35 @@ async function homeScreen(e: Env): Promise<Screen> {
   const url = publicUrl(site);
   const week = views.reduce((n, v) => n + v.views, 0);
   const blocks: Block[] = [];
-  const actions: Action[] = [
-    { label: '編集する', style: 'primary', open: { native: 'hp.editor', id: site.id } },
-    { label: 'ページとデザイン', open: toScreen('hp.edit', { site: site.id }) },
-    { label: 'プレビュー', open: { native: 'hp.preview', id: site.id } },
-    ...(site.published && url ? [{ label: 'サイトを見る', open: { url } } satisfies Action] : []),
-  ];
+  /*
+    上のボタン（2026-12-25・オーナーの希望：公開を、もっと目立つ分かりやすい所に）。
+    ・まだ公開していないサイト：いちばん上に「公開する」（公開の準備の画面へ。足りない所と、公開のボタンがある）
+    ・公開中のサイト：いちばん上は「編集する」。そのすぐ下に「サイトを見る」と「公開し直す」
+    短い名前のボタンは style を secondary と書くと、アプリが 2 つずつ横に並べる（縦に長くしない）
+  */
+  const publishRef = toScreen('hp.publish', { site: site.id });
+  const edit = { native: 'hp.editor' as const, id: site.id };
+  const preview = { native: 'hp.preview' as const, id: site.id };
+  const design = toScreen('hp.edit', { site: site.id });
+  const actions: Action[] = site.published
+    ? [
+      { label: '編集する', style: 'primary', open: edit },
+      ...(url ? [{ label: 'サイトを見る', style: 'secondary', open: { url } } satisfies Action] : []),
+      { label: '公開し直す', style: 'secondary', open: publishRef },
+      { label: 'ページとデザイン', style: 'secondary', open: design },
+      { label: 'プレビュー', style: 'secondary', open: preview },
+    ]
+    : [
+      { label: '公開する', style: 'primary', open: publishRef },
+      { label: '編集する', style: 'secondary', open: edit },
+      { label: 'プレビュー', style: 'secondary', open: preview },
+      { label: 'ページとデザイン', open: design },
+    ];
+  // ご契約（LARU アカウントの形）：いつも、ボタンのすぐ下（いちばん上）に置く。
+  // 公開できないプラン（無料）の会社には「公開は、有料プランで使えます」と知らせ、ご契約中の会社には、いまのプランと、変える入口を出す
+  const laru = e.ctx.scope.mode === 'larubot';
+  const canPublish = planHas(plan, 'publish') && hasServiceAccess(plan.status);
+  if (laru) blocks.push(canPublish ? planRow(plan.plan) : planNote());
 
   // まだ公開していないサイト：公開までに、次にすること（中身を読めないときは、公開の準備への入口だけ）
   if (!site.published) blocks.push(...await firstSteps(e, site));
@@ -193,7 +230,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });
   }
 
-  for (const g of menuGroups(site, { unread: contacts.unread, laru: e.ctx.scope.mode === 'larubot', admin })) {
+  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin })) {
     const items: Row[] = g.rows.map((r) => {
       const locked = !!r.paid && !planHas(plan, r.paid);
       return {
@@ -250,6 +287,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   const canPublish = planHas(plan, 'publish') && hasServiceAccess(plan.status);
   const blocks: Block[] = [];
   if (o.message) blocks.push({ type: 'note', tone: 'ok', text: o.message });
+  if (!canPublish) blocks.push(planNote());
   blocks.push({ type: 'kv', rows: [
     { label: '状態', value: site.published ? '公開中' : '非公開', kind: 'badge' },
     ...(url ? [{ label: site.published ? 'URL' : '公開したときの URL', value: url, kind: (site.published ? 'url' : 'text') as 'url' | 'text' }] : []),
@@ -290,7 +328,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
 
   const acts: Action[] = [];
   if (!canPublish) {
-    blocks.push({ type: 'note', tone: 'info', text: 'サイトの公開は、有料プランで使えます。作る・直す・プレビューは、このままお使いいただけます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
+    // 上の知らせ（planNote）に入口がある。ここには、もう出さない
   } else if (!admin) {
     blocks.push({ type: 'note', tone: 'info', text: '公開・非公開は、会社の管理者だけができます。' });
   } else {

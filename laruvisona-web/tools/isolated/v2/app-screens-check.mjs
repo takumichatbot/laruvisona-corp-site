@@ -116,6 +116,10 @@ await check('ホーム：サイトを選ばなければ、いちばん新しい�
   eq(actionOf(r.json, '編集する')?.open?.native, 'hp.editor', '編集');
   eq(actionOf(r.json, '編集する')?.open?.id, site.id, '編集のサイト');
   assert(!actionOf(r.json, 'サイトを見る'), '非公開なのに「サイトを見る」がある');
+  // 公開とプランは、いちばん上の分かりやすい所に（2026-12-25）
+  eq(r.json.actions[0].label, '公開する', 'まだ公開していないサイトは、いちばん上が「公開する」');
+  eq(r.json.actions[0].open.screen, 'hp.publish', '「公開する」の行き先');
+  assert(['note', 'list'].includes(r.json.blocks[0].type) && JSON.stringify(r.json.blocks[0]).includes('"plans":"hp"'), `いちばん上のまとまりに、プランの入口が無い：${JSON.stringify(r.json.blocks[0]).slice(0, 160)}`);
   const stats = block(r.json, 'stats');
   eq(stats.items.find((x) => x.label === '未読').value, '2', '未読の数');
   const steps = block(r.json, 'steps');
