@@ -119,7 +119,9 @@ await check('ホーム：サイトを選ばなければ、いちばん新しい�
   // 公開とプランは、いちばん上の分かりやすい所に（2026-12-25）
   eq(r.json.actions[0].label, '公開する', 'まだ公開していないサイトは、いちばん上が「公開する」');
   eq(r.json.actions[0].open.screen, 'hp.publish', '「公開する」の行き先');
-  assert(['note', 'list'].includes(r.json.blocks[0].type) && JSON.stringify(r.json.blocks[0]).includes('"plans":"hp"'), `いちばん上のまとまりに、プランの入口が無い：${JSON.stringify(r.json.blocks[0]).slice(0, 160)}`);
+  eq(r.json.actions.length, 1, '画面のボタンは 1 つ（残りは、すぐ下のまとまり。アプリは画面のボタンを 4 つまでしか出さない）');
+  eq(r.json.blocks[0].type, 'buttons', 'すぐ下に、ボタンのまとまり');
+  assert(['note', 'list'].includes(r.json.blocks[1].type) && JSON.stringify(r.json.blocks[1]).includes('"plans":"hp"'), `ボタンのすぐ下に、プランの入口が無い：${JSON.stringify(r.json.blocks[1]).slice(0, 160)}`);
   const stats = block(r.json, 'stats');
   eq(stats.items.find((x) => x.label === '未読').value, '2', '未読の数');
   const steps = block(r.json, 'steps');
@@ -290,9 +292,88 @@ await check('公開：準備の確かめ → 公開 → URL・「サイトを見
   const versions = await screen('hp.versions', { site: site.id });
   eq(versions.status, 200, '履歴');
   assert(block(versions.json, 'list').items.length >= 1, '公開したときの履歴が無い');
+
+  // 保存した変更が、まだ公開されていない（2026-12-25）：公開した直後は「同じ」。文を直して保存すると知らせが出て、公開し直すと消える
+  const rowOf = (sc) => block(sc, 'kv').rows.find((x) => x.label === '公開中の内容')?.value;
+  const noteOf = (sc) => blocksOf(sc, 'note').find((b) => b.title === '保存した変更が、まだ公開されていません');
+  eq(rowOf(after), '保存した内容と同じです', '公開した直後の、公開の画面');
+  assert(!noteOf(home.json), '公開した直後なのに、ホームに知らせがある');
+  assert(actionsIn(home.json).filter((a) => a.label === '公開し直す').length === 1, 'ホームの「公開し直す」');
+  const got = await api(`/api/sites/${site.id}?changes=1`, { who: P.admin });
+  eq(got.json.unpublished_changes, false, 'API：公開した直後');
+  assert(!('unpublished_changes' in (await api(`/api/sites/${site.id}`, { who: P.admin })).json), '頼まれていないのに、確かめている');
+
   const un = actionOf(after, '非公開にする');
   eq((await press(un)).status, 200, '非公開');
   eq((await svc(`/sites?id=eq.${site.id}&select=published`))[0].published, false, '非公開の状態');
+  eq((await api(`/api/sites/${site.id}?changes=1`, { who: P.admin })).json.unpublished_changes, null, 'API：公開していないサイト');
+});
+
+await check('公開：保存した変更が、まだ公開されていないときは知らせる。元に戻す・公開し直すと消える。ページに出ない設定では出さない', async () => {
+  // ほかの確かめの中身を変えないように、使い捨てのサイトで通す（終わったら消す）
+  const tmp = await mk(CO, P.admin.uid, `変更の確かめ ${RUN}`, [{ id: 'h1', type: 'hero', data: { heading: '最初の見出し', subheading: 'ひとこと' } }, { id: 't1', type: 'paragraph', data: { text: '最初の文' } }]);
+  const rowOf = (sc) => block(sc, 'kv').rows.find((x) => x.label === '公開中の内容')?.value;
+  const noteOf = (sc) => blocksOf(sc, 'note').find((b) => b.title === '保存した変更が、まだ公開されていません');
+  const changes = async (who = P.admin) => (await api(`/api/sites/${tmp.id}?changes=1`, { who })).json;
+  const save = async (blocks) => {
+    const now = await changes();
+    const r = await api(`/api/sites/${tmp.id}`, { who: P.admin, method: 'PUT', body: { blocks_json: blocks, expected_version: now.content_version } });
+    eq(r.status, 200, `保存 ${r.text.slice(0, 200)}`);
+  };
+  try {
+    eq((await changes()).unpublished_changes, null, 'まだ公開していないサイト');
+    const first = await press(actionOf((await screen('hp.publish', { site: tmp.id })).json, '公開する'));
+    eq(first.status, 200, `公開 ${first.text.slice(0, 200)}`);
+    const original = (await changes()).site.blocks_json;
+    const edited = (text) => { const d = structuredClone(original); const pages = Array.isArray(d) ? [{ blocks: d }] : d.pages; pages[0].blocks.find((b) => b.id === 't1').data.text = text; return d; };
+
+    // 文を直して保存 → 知らせる（ホームのいちばん上・公開の画面）
+    await save(edited('公開のあとで直した文'));
+    eq((await changes(P.readonly)).unpublished_changes, true, 'API：保存のあと（見るだけの人にも分かる）');
+    const home = await screen('hp.home', { site: tmp.id });
+    eq(home.json.blocks[0].title, '保存した変更が、まだ公開されていません', 'ホームのいちばん上');
+    eq(home.json.blocks[0].tone, 'warn', '知らせの色');
+    eq(home.json.blocks[0].action?.open?.screen, 'hp.publish', '知らせのボタンの行き先');
+    eq(actionsIn(home.json).filter((a) => a.label === '公開し直す').length, 1, '「公開し直す」は 1 つだけ');
+    const pub = await screen('hp.publish', { site: tmp.id });
+    eq(rowOf(pub.json), '保存した変更が、まだ出ていません', '公開の画面の行');
+    assert(noteOf(pub.json), '公開の画面に、知らせが無い');
+    // 公開のページは、まだ前のまま
+    const slug = (await svc(`/sites?id=eq.${tmp.id}&select=slug,published_html`))[0];
+    assert(slug.published_html.includes('最初の文') && !slug.published_html.includes('公開のあとで直した文'), '公開HTML が、保存だけで変わっている');
+
+    // 元の文に戻して保存 → 公開し直さなくても、知らせは消える（公開中の内容と同じになった）
+    await save(original);
+    eq((await changes()).unpublished_changes, false, 'API：元に戻したあと');
+    assert(!noteOf((await screen('hp.home', { site: tmp.id })).json), '元に戻したのに、ホームに知らせが残っている');
+
+    // もう一度直して、公開し直す → 消える
+    await save(edited('もう一度直した文'));
+    const pub2 = await screen('hp.publish', { site: tmp.id });
+    assert(noteOf(pub2.json), '2 回目の知らせが無い');
+    const again = await press(actionOf(pub2.json, 'この内容で公開し直す'));
+    eq(again.status, 200, `公開し直す ${again.text.slice(0, 200)}`);
+    eq(rowOf(again.json.screen), '保存した内容と同じです', '公開し直したあとの行');
+    assert(!noteOf(again.json.screen), '公開し直したのに、知らせが残っている');
+    const home3 = await screen('hp.home', { site: tmp.id });
+    assert(!noteOf(home3.json), '公開し直したのに、ホームに知らせが残っている');
+    eq(actionsIn(home3.json).filter((a) => a.label === '公開し直す').length, 1, 'ふだんの「公開し直す」');
+    assert((await svc(`/sites?id=eq.${tmp.id}&select=published_html`))[0].published_html.includes('もう一度直した文'), '公開し直した内容が、公開HTML に無い');
+
+    // 公開のページに出ない設定（問い合わせの届け先）だけを変えても、知らせは出ない
+    const st = await api(`/api/sites/${tmp.id}`, { who: P.admin, method: 'PUT', body: { settings_json_patch: { notifyEmail: `changes-${RUN}@example.com` } } });
+    eq(st.status, 200, `設定の保存 ${st.text.slice(0, 200)}`);
+    eq((await changes()).unpublished_changes, false, 'API：届け先だけを変えたあと');
+    // 色を変える（文は同じ）→ 知らせる
+    const color = await api(`/api/sites/${tmp.id}`, { who: P.admin, method: 'PUT', body: { settings_json_patch: { primaryColor: '#b91c1c' } } });
+    eq(color.status, 200, `色の保存 ${color.text.slice(0, 200)}`);
+    eq((await changes()).unpublished_changes, true, 'API：色だけを変えたあと');
+    // ほかの会社の人には、サイトごと見えない
+    eq((await api(`/api/sites/${tmp.id}?changes=1`, { who: P.other })).status, 404, 'ほかの会社');
+  } finally {
+    await svc(`/site_versions?site_id=eq.${tmp.id}`, { method: 'DELETE' }).catch(() => null);
+    await svc(`/sites?id=eq.${tmp.id}`, { method: 'DELETE' });
+  }
 });
 
 await check('公開：有料の契約が無い会社には、公開を出さずに、プランへの入口を出す', async () => {

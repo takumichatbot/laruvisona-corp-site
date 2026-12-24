@@ -33,6 +33,9 @@ const planNote = (): Block => ({
 const HP_PLAN_NAMES: Record<string, string> = { hp: 'HP単体', lite: 'Lite', 'hp-bot': 'HP + Bot', 'hp-bot-seo': 'HP + Bot + SEO', agency: 'エージェンシー' };
 export const hpPlanName = (plan: string | null): string => (plan && HP_PLAN_NAMES[plan]) || 'ご契約中';
 /** ご契約中の会社：いまのプランと、プランの画面への入口（1 行。変更・解約・購入の復元は、プランの画面で） */
+/** 公開中のサイトで、保存した内容が、公開したときの内容と違う（公開し直すまで、訪問者には出ない）。確かめられたときだけ出す（lib/unpublished-changes.ts） */
+const CHANGES_TITLE = '保存した変更が、まだ公開されていません';
+const CHANGES_TEXT = '公開中のサイトは、前に公開したときの内容のままです。';
 const planRow = (plan: string | null): Block => ({
   type: 'list', id: 'plan', items: [{ id: 'plan', title: `プラン：${hpPlanName(plan)}`, sub: '変更・解約・購入の復元', open: { plans: 'hp' } }],
 });
@@ -160,11 +163,14 @@ async function homeScreen(e: Env): Promise<Screen> {
     };
   }
   const site = (isUuid(e.params.site) ? sites.find((s) => s.id === e.params.site) : null) ?? sites[0];
-  const [contacts, views, plan] = await Promise.all([
+  const [contacts, views, plan, full] = await Promise.all([
     contactCounts({ ...e, params: { ...e.params, site: site.id } }, site.id).catch(() => ({ total: 0, unread: 0, due: 0 })),
     viewsOf(e, site.id, 7).catch(() => []),
     planOf(e),
+    // 公開中のサイト：中身ごと読んで、保存した変更がまだ出ていないかを確かめる（読めなければ、知らせを出さないだけ）
+    site.published ? loadSite({ ...e, params: { ...e.params, site: site.id } }, { changes: true }).catch(() => null) : null,
   ]);
+  const changed = full?.changes === true;
   const url = publicUrl(site);
   const week = views.reduce((n, v) => n + v.views, 0);
   const blocks: Block[] = [];
@@ -172,26 +178,21 @@ async function homeScreen(e: Env): Promise<Screen> {
     上のボタン（2026-12-25・オーナーの希望：公開を、もっと目立つ分かりやすい所に）。
     ・まだ公開していないサイト：いちばん上に「公開する」（公開の準備の画面へ。足りない所と、公開のボタンがある）
     ・公開中のサイト：いちばん上は「編集する」。そのすぐ下に「サイトを見る」と「公開し直す」
-    短い名前のボタンは style を secondary と書くと、アプリが 2 つずつ横に並べる（縦に長くしない）
+    いちばん上の 1 つだけを画面のボタン（actions）にして、残りはすぐ下のボタンのまとまりに入れる
+    （アプリは、画面のボタンを 4 つまでしか出さない。まとまりは 6 つまで。短い名前を secondary と書くと、2 つずつ横に並ぶ）
   */
   const publishRef = toScreen('hp.publish', { site: site.id });
   const edit = { native: 'hp.editor' as const, id: site.id };
-  const preview = { native: 'hp.preview' as const, id: site.id };
-  const design = toScreen('hp.edit', { site: site.id });
+  const preview: Action = { label: 'プレビュー', style: 'secondary', open: { native: 'hp.preview', id: site.id } };
+  const design: Action = { label: 'ページとデザイン', style: 'secondary', open: toScreen('hp.edit', { site: site.id }) };
   const actions: Action[] = site.published
-    ? [
-      { label: '編集する', style: 'primary', open: edit },
-      ...(url ? [{ label: 'サイトを見る', style: 'secondary', open: { url } } satisfies Action] : []),
-      { label: '公開し直す', style: 'secondary', open: publishRef },
-      { label: 'ページとデザイン', style: 'secondary', open: design },
-      { label: 'プレビュー', style: 'secondary', open: preview },
-    ]
-    : [
-      { label: '公開する', style: 'primary', open: publishRef },
-      { label: '編集する', style: 'secondary', open: edit },
-      { label: 'プレビュー', style: 'secondary', open: preview },
-      { label: 'ページとデザイン', open: design },
-    ];
+    ? [{ label: '編集する', style: 'primary', open: edit }]
+    : [{ label: '公開する', style: 'primary', open: publishRef }];
+  // 保存した変更が、まだ公開されていない：いちばん上で知らせて、「公開し直す」を目立たせる（下のまとまりからは外す。同じボタンを 2 つ並べない）
+  if (changed) blocks.push({ type: 'note', tone: 'warn', title: CHANGES_TITLE, text: CHANGES_TEXT, action: { label: '公開し直す', style: 'primary', open: publishRef } });
+  blocks.push({ type: 'buttons', items: site.published
+    ? [...(url ? [{ label: 'サイトを見る', style: 'secondary', open: { url } } satisfies Action] : []), ...(changed ? [] : [{ label: '公開し直す', style: 'secondary', open: publishRef } satisfies Action]), design, preview]
+    : [{ label: '編集する', style: 'secondary', open: edit }, preview, design] });
   // ご契約（LARU アカウントの形）：いつも、ボタンのすぐ下（いちばん上）に置く。
   // 公開できないプラン（無料）の会社には「公開は、有料プランで使えます」と知らせ、ご契約中の会社には、いまのプランと、変える入口を出す
   const laru = e.ctx.scope.mode === 'larubot';
@@ -201,8 +202,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   // まだ公開していないサイト：公開までに、次にすること（中身を読めないときは、公開の準備への入口だけ）
   if (!site.published) blocks.push(...await firstSteps(e, site));
   // 公開したばかりのサイト：公開したら、次にすること
-  const after = justPublished(site, contacts.total)
-    ? await loadSite({ ...e, params: { ...e.params, site: site.id } }).then((full) => afterSteps(e, full.site, contacts.total), () => []) : [];
+  const after = full && justPublished(site, contacts.total) ? await afterSteps(e, full.site, contacts.total).catch(() => []) : [];
   blocks.push(...after);
 
   // 今週のアドバイス（Web のダッシュボードと同じ出し分け・同じ文。上から 2 つ）
@@ -276,7 +276,7 @@ async function fallbackAddress(e: Env, site: SiteRow): Promise<string | null> {
 }
 
 async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Screen> {
-  const { site, version } = await loadSite(e);
+  const { site, version, changes } = await loadSite(e, { changes: true });
   const plan = await planOf(e);
   const admin = isAdmin(e.ctx);
   const url = publicUrl(site);
@@ -288,10 +288,14 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   const blocks: Block[] = [];
   if (o.message) blocks.push({ type: 'note', tone: 'ok', text: o.message });
   if (!canPublish) blocks.push(planNote());
+  // 公開中のサイトで、保存した変更がまだ出ていない：いちばん上で知らせる（すぐ上の「この内容で公開し直す」で出る）
+  if (site.published && changes === true) blocks.push({ type: 'note', tone: 'warn', title: CHANGES_TITLE, text: CHANGES_TEXT });
   blocks.push({ type: 'kv', rows: [
     { label: '状態', value: site.published ? '公開中' : '非公開', kind: 'badge' },
     ...(url ? [{ label: site.published ? 'URL' : '公開したときの URL', value: url, kind: (site.published ? 'url' : 'text') as 'url' | 'text' }] : []),
     ...(site.updated_at ? [{ label: '最後の保存', value: shortTime(site.updated_at) }] : []),
+    // 確かめられたときだけ出す（分からないときは、行ごと出さない）
+    ...(site.published && changes !== null ? [{ label: '公開中の内容', value: changes ? '保存した変更が、まだ出ていません' : '保存した内容と同じです' }] : []),
   ] });
   if (justPublished(site, 0)) blocks.push(...await afterSteps(e, site, (await contactCounts(e, site.id).catch(() => ({ total: AFTER_CONTACTS }))).total));
   blocks.push({ type: 'note', tone: blocking.length ? 'warn' : 'ok', title: '公開の準備',

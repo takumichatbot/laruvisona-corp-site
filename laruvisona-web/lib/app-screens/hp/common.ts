@@ -28,14 +28,17 @@ export async function listSites(e: Env): Promise<SiteRow[]> {
   return Array.isArray(d.sites) ? d.sites as SiteRow[] : [];
 }
 
-/** サイト 1 つ（中身ごと）。この会社のサイトでなければ「見つかりません」 */
-export async function loadSite(e: Env): Promise<{ site: SiteRow; version: string | null }> {
+/**
+ * サイト 1 つ（中身ごと）。この会社のサイトでなければ「見つかりません」。
+ * changes：公開中のサイトで、保存した内容が、公開したときの内容と違うかも確かめる（true＝違う・false＝同じ・null＝分からない。lib/unpublished-changes.ts）
+ */
+export async function loadSite(e: Env, o: { changes?: boolean } = {}): Promise<{ site: SiteRow; version: string | null; changes: boolean | null }> {
   const id = siteIdOf(e);
-  const r = await e.api('GET', `/api/sites/${id}`);
+  const r = await e.api('GET', `/api/sites/${id}${o.changes ? '?changes=1' : ''}`);
   if (r.status === 404) throw notFound('サイトが見つかりませんでした。');
   const d = need(r, 'サイトを読み込めませんでした。');
   if (!d.site) throw notFound('サイトが見つかりませんでした。');
-  return { site: d.site as SiteRow, version: typeof d.content_version === 'string' ? d.content_version : null };
+  return { site: d.site as SiteRow, version: typeof d.content_version === 'string' ? d.content_version : null, changes: typeof d.unpublished_changes === 'boolean' ? d.unpublished_changes : null };
 }
 
 /** 一覧の中から、そのサイトだけ（中身は読まない。名前・公開の状態・URL が要るとき） */
