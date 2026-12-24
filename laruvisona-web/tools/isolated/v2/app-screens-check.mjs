@@ -336,7 +336,7 @@ await check('公開：保存した変更が、まだ公開されていないと�
     eq(home.json.blocks[0].action?.open?.screen, 'hp.publish', '知らせのボタンの行き先');
     eq(actionsIn(home.json).filter((a) => a.label === '公開し直す').length, 1, '「公開し直す」は 1 つだけ');
     const pub = await screen('hp.publish', { site: tmp.id });
-    eq(rowOf(pub.json), '保存した変更が、まだ出ていません', '公開の画面の行');
+    eq(rowOf(pub.json), '未公開の変更があります', '公開の画面の行');
     assert(noteOf(pub.json), '公開の画面に、知らせが無い');
     // 公開のページは、まだ前のまま
     const slug = (await svc(`/sites?id=eq.${tmp.id}&select=slug,published_html`))[0];

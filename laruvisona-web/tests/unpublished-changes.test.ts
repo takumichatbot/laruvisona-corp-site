@@ -42,6 +42,21 @@ test('公開のページに出ない設定だけを変えた（問い合わせ�
   assert.equal(unpublishedChanges({ ...site('見出しA', { st }), published_html: publish('見出しA') }, version('見出しA')), false);
 });
 
+test('公開のあとで仕組みが書く印（LARU SEO の公開先・プレビューの鍵など。lib/site-content.ts の NON_CONTENT_SETTING_KEYS）→ 違わない', async () => {
+  // 公開のすぐあとに、記事の公開先の印（laruseoTarget・laruseoOwn）が設定に書かれる（lib/hp-account/article-target.ts）。
+  // これで「まだ公開されていません」と出ると、何も直していない人に出てしまう
+  const { NON_CONTENT_SETTING_KEYS } = await import('../lib/site-content');
+  const marked = { ...(settings() as unknown as Record<string, unknown>) };
+  for (const k of NON_CONTENT_SETTING_KEYS) {
+    marked[k] = k.endsWith('Own') ? true : k === 'larubot' || k === 'laruseo' ? false : k === 'previewToken' ? 'tok_abcdefghijklmnop'
+      : k.endsWith('PublicId') || k.endsWith('Plan') ? 'cmp_abc123' : { site: 's1', at: '2026-12-25T00:00:00Z', seo: true, redirects: true };
+  }
+  const st = marked as unknown as SiteSettings;
+  assert.ok(NON_CONTENT_SETTING_KEYS.has('laruseoTarget') && NON_CONTENT_SETTING_KEYS.has('laruseoOwn'), '試験の前提：印の名前');
+  assert.equal(publish('見出しA', st), publish('見出しA'), '試験の前提：印は、書き出しに出ない');
+  assert.equal(unpublishedChanges({ ...site('見出しA', { st }), published_html: publish('見出しA') }, version('見出しA')), false);
+});
+
 test('書き出しの仕組みが新しくなっただけ（公開HTML は前の形・下書きは版と同じ）→ 違わない', () => {
   const old = publish('見出しA').replace('</body>', '<!-- 前の書き出し --></body>');
   assert.equal(unpublishedChanges({ ...site('見出しA'), published_html: old }, version('見出しA')), false);
