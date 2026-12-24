@@ -1,0 +1,81 @@
+# 試験用の替え玉（Google Play Developer API の形だけ）。手元の確かめ専用
+import base64, json, re, subprocess, sys, tempfile, os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs
+PUB = sys.argv[2]
+S = {'subs': {}, 'ones': {}, 'edits': {}, 'log': []}
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def out(self, code, obj=None):
+        b = json.dumps(obj if obj is not None else {}).encode()
+        self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+    def body(self):
+        n = int(self.headers.get('Content-Length') or 0); return self.rfile.read(n) if n else b''
+    def handle_any(self, method):
+        u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}; p = u.path; raw = self.body()
+        S['log'].append(f'{method} {p} {json.dumps(q, ensure_ascii=False)}')
+        if p == '/token':
+            f = parse_qs(raw.decode()); a = f['assertion'][0]; h, c, s = a.split('.')
+            pad = lambda x: x + '=' * (-len(x) % 4)
+            sig = base64.urlsafe_b64decode(pad(s))
+            with tempfile.NamedTemporaryFile(delete=False) as t: t.write(sig); sp = t.name
+            ok = subprocess.run(['openssl', 'dgst', '-sha256', '-verify', PUB, '-signature', sp], input=f'{h}.{c}'.encode(), capture_output=True).returncode == 0
+            os.remove(sp)
+            claim = json.loads(base64.urlsafe_b64decode(pad(c)))
+            if not ok or claim.get('scope') != 'https://www.googleapis.com/auth/androidpublisher': return self.out(401, {'error': 'bad_jwt'})
+            return self.out(200, {'access_token': 'fake-token', 'expires_in': 3600})
+        if self.headers.get('Authorization') != 'Bearer fake-token': return self.out(401, {'error': 'no token'})
+        m = re.match(r'^(/upload)?/androidpublisher/v3/applications/jp\.laruvisona\.laru(/.*)?$', p)
+        if not m: return self.out(404, {'error': 'path'})
+        up, rest = m.group(1), m.group(2) or ''
+        j = json.loads(raw) if raw and not up else {}
+        if rest == '/subscriptions' and method == 'GET': return self.out(200, {'subscriptions': list(S['subs'].values())})
+        if rest == '/subscriptions' and method == 'POST':
+            if q.get('regionsVersion.version') != '2022/02' or q.get('productId') != j.get('productId'): return self.out(400, {'error': 'query'})
+            bp = j['basePlans'][0]
+            assert bp['autoRenewingBasePlanType']['billingPeriodDuration'] == 'P1M' and bp['regionalConfigs'][0]['price']['currencyCode'] == 'JPY' and 'otherRegionsConfig' not in bp
+            for b in j['basePlans']: b['state'] = 'DRAFT'
+            S['subs'][j['productId']] = j; return self.out(200, j)
+        mm = re.match(r'^/subscriptions/([a-z0-9_.]+)/basePlans/([a-z0-9-]+):activate$', rest)
+        if mm and method == 'POST':
+            for b in S['subs'][mm.group(1)]['basePlans']:
+                if b['basePlanId'] == mm.group(2): b['state'] = 'ACTIVE'
+            return self.out(200, S['subs'][mm.group(1)])
+        if rest == '/oneTimeProducts' and method == 'GET': return self.out(200, {'oneTimeProducts': list(S['ones'].values())})
+        mm = re.match(r'^/onetimeproducts/([a-z0-9_.]+)$', rest)
+        if mm and method == 'PATCH':
+            if q.get('allowMissing') != 'true' or not q.get('updateMask') or q.get('regionsVersion.version') != '2022/02': return self.out(400, {'error': 'query'})
+            for o in j['purchaseOptions']: o['state'] = 'DRAFT'
+            S['ones'][mm.group(1)] = j; return self.out(200, j)
+        mm = re.match(r'^/oneTimeProducts/([a-z0-9_.]+)/purchaseOptions:batchUpdateStates$', rest)
+        if mm and method == 'POST':
+            r = j['requests'][0]['activatePurchaseOptionRequest']
+            for o in S['ones'][r['productId']]['purchaseOptions']:
+                if o['purchaseOptionId'] == r['purchaseOptionId']: o['state'] = 'ACTIVE'
+            return self.out(200, {'oneTimeProducts': [S['ones'][r['productId']]]})
+        if rest == '/edits' and method == 'POST':
+            eid = f"e{len(S['edits']) + 1}"; S['edits'][eid] = {'tracks': {}}; return self.out(200, {'id': eid})
+        mm = re.match(r'^/edits/(e\d+)(.*)$', rest)
+        if mm and mm.group(1) in S['edits']:
+            eid, tail = mm.group(1), mm.group(2)
+            if up and tail == '/bundles' and method == 'POST':
+                if q.get('uploadType') != 'media' or self.headers.get('Content-Type') != 'application/octet-stream' or not raw: return self.out(400, {'error': 'upload'})
+                return self.out(200, {'versionCode': 515712, 'sha256': 'x'})
+            if tail == '/tracks' and method == 'GET': return self.out(200, {'tracks': [{'track': 'production'}, {'track': TRACK, 'releases': S.get('rel', [])}]})
+            mt = re.match(r'^/tracks/([a-z:]+)$', tail)
+            if mt and method == 'PUT':
+                if mt.group(1) != TRACK: return self.out(404, {'error': 'track'})
+                S['edits'][eid]['tracks'][mt.group(1)] = j; return self.out(200, j)
+            if tail == ':commit' and method == 'POST':
+                for t in S['edits'][eid]['tracks'].values(): S['rel'] = t['releases']
+                return self.out(200, {'id': eid})
+            if tail == '' and method == 'DELETE': return self.out(204)
+        if rest == '/__log': return self.out(200, {'log': S['log']})
+        return self.out(404, {'error': f'{method} {rest}'})
+    def do_GET(self): self.handle_any('GET')
+    def do_POST(self): self.handle_any('POST')
+    def do_PUT(self): self.handle_any('PUT')
+    def do_PATCH(self): self.handle_any('PATCH')
+    def do_DELETE(self): self.handle_any('DELETE')
+TRACK = sys.argv[3] if len(sys.argv) > 3 else 'internal'
+HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()

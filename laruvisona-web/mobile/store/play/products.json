@@ -1,0 +1,36 @@
+{
+  "_": "Google Play に作る商品（2026-12-25）。ID は lib/store/catalog.ts・mobile/src/billing-catalog.ts と同じ。値段は App Store の日本の値段と同じ（税込の円・mobile/src/store-sample.ts）。配るのは日本だけ。名前は App Store の表示名と同じ。tests/play-products.test.ts が、3 つの食い違いを見つける",
+  "packageName": "jp.laruvisona.laru",
+  "language": "ja-JP",
+  "region": "JP",
+  "currency": "JPY",
+  "basePlanId": "monthly",
+  "billingPeriod": "P1M",
+  "subscriptions": [
+    { "productId": "hp_hp", "yen": 2180, "title": "LARU HP HP単体", "description": "ホームページを作って公開する" },
+    { "productId": "hp_lite", "yen": 3280, "title": "LARU HP Lite", "description": "ホームページに、小さくAIを足してみる" },
+    { "productId": "hp_hp_bot", "yen": 5480, "title": "LARU HP HP + Bot", "description": "ホームページに、問い合わせ対応のAIを足す" },
+    { "productId": "hp_hp_bot_seo", "yen": 10800, "title": "LARU HP HP + Bot + SEO", "description": "さらに、検索から人を集める記事も自動で書く" },
+    { "productId": "hp_agency", "yen": 21800, "title": "LARU HP エージェンシー", "description": "複数のクライアントサイトを、1つのアカウントで持つ" },
+    { "productId": "bot_starter", "yen": 5500, "title": "LARUbot Starter", "description": "まず問い合わせ対応を自動化したい方に。" },
+    { "productId": "bot_professional", "yen": 27400, "title": "LARUbot Professional", "description": "アプリ化＋チャット内決済で売上に直結。" },
+    { "productId": "bot_laru_cloud", "yen": 55000, "title": "LARUbot LARU Cloud", "description": "顧客管理から案件化・自動フォローまで。" },
+    { "productId": "seo_lite", "yen": 5500, "title": "LARU SEO Lite", "description": "月5記事まで" },
+    { "productId": "seo_starter", "yen": 9900, "title": "LARU SEO Starter", "description": "月10記事まで" },
+    { "productId": "seo_pro", "yen": 24800, "title": "LARU SEO Pro", "description": "月30記事 + AutoPilot付" },
+    { "productId": "seo_premium", "yen": 39800, "title": "LARU SEO Premium", "description": "月60記事まで" },
+    { "productId": "call_entry", "yen": 6580, "title": "LARU CALL Entry", "description": "受付 50 件まで含む・同時 1 通話" },
+    { "productId": "call_standard", "yen": 12980, "title": "LARU CALL Standard", "description": "受付 130 件まで含む・同時 2 通話" },
+    { "productId": "call_pro", "yen": 27400, "title": "LARU CALL Pro", "description": "受付 300 件まで含む・同時 3 通話" },
+    { "productId": "call_option_smart_transfer", "yen": 3280, "title": "LARU CALL Smart Transfer", "description": "担当者へおつなぎ（期間ごとに 30 分まで）" },
+    { "productId": "call_option_ai_team", "yen": 5480, "title": "LARU CALL AI Team", "description": "受付・予約・営業・見積・サポートの AI が、仕事を引き継ぎます" },
+    { "productId": "call_option_followcall", "yen": 5480, "title": "LARU CALL フォローコール", "description": "AI が御社の名前でおかけします（期間ごとに 60 分まで）" },
+    { "productId": "call_option_sales_call_lite", "yen": 10800, "title": "LARU CALL 営業電話（AI）Lite", "description": "期間ごとに 100 分まで。新しいご案内は 1 日 20 本まで" },
+    { "productId": "call_option_sales_call", "yen": 21800, "title": "LARU CALL 営業電話（AI）Standard", "description": "期間ごとに 250 分まで。新しいご案内は 1 日 40 本まで" },
+    { "productId": "call_option_sales_call_pro", "yen": 43800, "title": "LARU CALL 営業電話（AI）Pro", "description": "期間ごとに 600 分まで。新しいご案内は 1 日 80 本まで" }
+  ],
+  "oneTime": [
+    { "productId": "call_extra_10", "yen": 880, "title": "LARU CALL 追加 10 件", "description": "LARU CALL の受付件数を 10 件追加します" },
+    { "productId": "call_extra_50", "yen": 4400, "title": "LARU CALL 追加 50 件", "description": "LARU CALL の受付件数を 50 件追加します" }
+  ]
+}

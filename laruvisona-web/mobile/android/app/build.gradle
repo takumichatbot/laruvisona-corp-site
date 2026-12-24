@@ -1,5 +1,16 @@
 apply plugin: 'com.android.application'
 
+// Google Play へ出すビルド（2026-12-25）：署名の鍵と版の番号は、リポジトリに置かずに、ビルドのときに渡す。
+//   ./gradlew bundleRelease -PlaruSigningFile=<鍵の場所と合言葉を書いたファイル> -PlaruVersionCode=<番号>
+// ・laruSigningFile は、この Mac の ~/.laru-release/android/upload.properties（mobile/scripts/android-keystore.sh が作る。中身は出さない）
+// ・渡さないとき（手元の確かめの assembleDebug など）は、署名なしの release と、番号 1 のまま
+def laruSigning = new Properties()
+def laruSigningFile = project.findProperty('laruSigningFile')
+if (laruSigningFile && file(laruSigningFile).exists()) {
+    file(laruSigningFile).withInputStream { laruSigning.load(it) }
+}
+def laruVersionCode = (project.findProperty('laruVersionCode') ?: '1').toString().toInteger()
+
 android {
     namespace = "jp.laruvisona.laru"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,7 +18,7 @@ android {
         applicationId "jp.laruvisona.laru"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
+        versionCode laruVersionCode
         versionName "1.0.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -16,10 +27,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (laruSigning.getProperty('storeFile')) {
+                storeFile file(laruSigning.getProperty('storeFile'))
+                storePassword laruSigning.getProperty('storePassword')
+                keyAlias laruSigning.getProperty('keyAlias')
+                keyPassword laruSigning.getProperty('keyPassword')
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (laruSigning.getProperty('storeFile')) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }
