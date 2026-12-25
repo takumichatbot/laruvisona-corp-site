@@ -80,10 +80,22 @@ export async function pushDisable(accountId: string): Promise<{ ok: boolean; mes
     const token = await appStore.get(TOKEN);
     if (token) await api('/api/app-push', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
     await appStore.remove(OPT(accountId));
+    // Android（FCM）：端末の登録そのものも消す（オンにするまで、また作らない）。次にオンにしたときは、新しい登録になる
+    if (platform() === 'android') { await PushNotifications.unregister().catch(() => undefined); await appStore.remove(TOKEN).catch(() => undefined); }
     return { ok: true, message: 'この端末では、通知を受け取りません。' };
   } catch {
     return { ok: false, message: '通知を止められませんでした。電波の良い所で、もう一度お試しください。' };
   }
+}
+
+/**
+ * Android：通知のチャンネル（端末の「設定」に出る名前と、鳴り方・出方）。アプリの起動のたびに呼ぶ（同じ id なら、利用者が変えた設定はそのまま）。
+ * id は AndroidManifest.xml の default_notification_channel_id と同じ。Firebase の設定の無いビルド・iPhone・ブラウザでは何もしない
+ */
+export const PUSH_CHANNEL = { id: 'laru_default', name: 'お知らせ', description: '電話の受付・チャット・予約・お問い合わせなどのお知らせ', importance: 4 } as const;
+export async function pushChannel(): Promise<void> {
+  if (!native() || Capacitor.getPlatform() !== 'android' || import.meta.env.VITE_ANDROID_FCM !== '1') return;
+  await PushNotifications.createChannel({ ...PUSH_CHANNEL }).catch(() => undefined);
 }
 
 /** ログインのあと：選んだ人なら結び付け直す。選んでいない人なら、この端末に残る前の人の結び付きを外す */

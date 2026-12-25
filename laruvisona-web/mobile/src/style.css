@@ -269,6 +269,10 @@ button.primary.danger { background: var(--danger); color: var(--danger-ink); }
 .login { min-height: 100vh; overflow: hidden; }
 .login::before { background: radial-gradient(75% 45% at 50% -6%, rgba(14, 165, 233, 0.22), transparent 72%), radial-gradient(60% 35% at 50% 112%, rgba(186, 230, 253, 0.5), transparent 70%) !important; }
 :root[data-theme="dark"] .login::before { background: radial-gradient(70% 45% at 50% -5%, rgba(14, 165, 233, 0.35), transparent 72%), radial-gradient(60% 35% at 50% 110%, rgba(14, 165, 233, 0.12), transparent 70%) !important; }
+/* ログインの画面には上の帯（見出し）が無い。キーボードが出て画面が送られると、文字が時計や電池の下へ潜って重なって見える
+   （Android の大きい文字で見つけた＝2026-12-25）。上の余白の所だけ、下をぼかす。何も潜っていないときは、見た目は変わらない */
+.login::after { content: ""; position: fixed; z-index: 3; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); pointer-events: none;
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
 .login-body { position: relative; z-index: 1; min-height: 100vh; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px;
   padding: calc(env(safe-area-inset-top) + 24px) calc(env(safe-area-inset-right) + 28px) calc(env(safe-area-inset-bottom) + 28px) calc(env(safe-area-inset-left) + 28px); }
 .login-hero { flex: 1; min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }

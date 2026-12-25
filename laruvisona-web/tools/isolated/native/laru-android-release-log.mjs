@@ -83,15 +83,20 @@ try {
   log(`ログインを押したあとの文：${said ? said.slice(0, 60) : '（読めません）'}`);
 
   const cat = adb('logcat', '-d').split('\n');
-  const withPass = cat.filter((l) => l.includes(PASS));
-  const withMail = cat.filter((l) => l.includes(MAIL));
+  const tagOf = (l) => (l.match(/ [VDIWEF] ([^:]+?)\s*:/) ?? ['', '?'])[1].trim();
+  // この道具が打った文字（adb shell input text …）は、端末の adb の係（adbd）が、命令として記録する。アプリが書いたものではないので、分けて数える
+  const own = (l) => tagOf(l) === 'adbd';
+  const allPass = cat.filter((l) => l.includes(PASS)), allMail = cat.filter((l) => l.includes(MAIL));
+  const withPass = allPass.filter((l) => !own(l)), withMail = allMail.filter((l) => !own(l));
+  log(`この道具の打ち込みを adbd が記録した行（アプリの記録ではない）：パスワード ${allPass.length - withPass.length}・メールアドレス ${allMail.length - withMail.length}`);
   const cap = cat.filter((l) => / [VDIWE] Capacitor[^:]*:/.test(l));
   const fatal = cat.filter((l) => /FATAL EXCEPTION/.test(l) || (/E AndroidRuntime/.test(l) && l.includes(BUNDLE)));
   // 記録の行そのものは、パスワードの入った行だけ伏せて残す
   fs.writeFileSync(path.join(OUT, 'release-logcat-capacitor.txt'), cap.map((l) => l.split(PASS).join('＊＊＊')).join('\n'));
   log(`記録の行：${cat.length}・パスワードの入った行：${withPass.length}・メールアドレスの入った行：${withMail.length}・Capacitor の行：${cap.length}・落ちた記録：${fatal.length}`);
   for (const l of cap.slice(0, 6)) log(`  Capacitor の行：${l.replace(/^\S+\s+\S+\s+\d+\s+\d+\s+/, '').split(PASS).join('＊＊＊').slice(0, 160)}`);
-  for (const l of withMail.slice(0, 3)) log(`  メールアドレスの行の出どころ：${(l.match(/ [VDIWE] ([^:]+):/) ?? ['', '?'])[1].trim()}`);
+  for (const l of withPass.slice(0, 5)) log(`  パスワードの行の出どころ：${tagOf(l)}`);
+  for (const l of withMail.slice(0, 5)) log(`  メールアドレスの行の出どころ：${tagOf(l)}`);
   if (!said) log('ログインを押したあとの文が読めないので、パスワードがネイティブまで渡ったかを言い切れません');
   bad = withPass.length === 0 && withMail.length === 0 && fatal.length === 0 && !!said ? 0 : 1;
   log(bad ? 'NG：release の記録を見直してください' : 'OK：release の apk は、記録にメールアドレスもパスワードも書かない');

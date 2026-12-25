@@ -6,6 +6,7 @@
 
     node hp-replay.mjs record --port 3341 --to http://127.0.0.1:3330 --s3 http://127.0.0.1:9820 --file replay.json   … 通しながら控える（Ctrl-C か /__replay/save で書き出す）
     node hp-replay.mjs replay --port 3341 --file replay.json                                                        … 控えた答えを返す
+    … --push <ファイル>                                                                                             を足すと、通知の登録の口（/api/app-push）に替え玉が答え、端末の登録をそのファイルに置く（Android の通知の確かめ）
 
     … --store --store-file store.json                                                                                を足すと、アプリ内課金の口だけは替え玉が答える（hp-store-standin.mjs）
     … --as http://10.0.2.2:3341                                                                                      を足すと、答えの中の自分のアドレス（写真の URL）を、その書き方で返す
@@ -39,6 +40,19 @@ const keyOf = (method, url, body) => {
 const store = mode === 'replay' ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {};
 const at = new Map(); const missing = new Map();
 const storeIn = mode === 'replay' && process.argv.includes('--store') ? createStoreStandIn({ file: arg('store-file', ''), base: JSON.parse(store['GET /api/account/status']?.[0]?.text ?? '{}') }) : null;
+// 通知の登録の口の替え玉（--push <控えのファイル>）：Android の通知（FCM）をエミュレーターで確かめるとき、端末の登録（トークン）を受け取って、ファイルに置く。
+// 本物の /api/app-push と同じ形で答える（GET：送れる OS・POST：登録・DELETE：登録を外す）。控えは、試験の中でだけ使う（エミュレーターの登録）
+const PUSH_FILE = mode === 'replay' ? arg('push', '') : '';
+const pushIn = PUSH_FILE ? (method, pathname, raw) => {
+  if (pathname !== '/api/app-push') return null;
+  const json = (o, status = 200) => ({ status, type: 'application/json', text: JSON.stringify(o) });
+  if (method === 'GET') return json({ ios: true, android: true });
+  let b = {}; try { b = JSON.parse(raw || '{}'); } catch { return json({ error: 'Invalid token' }, 400); }
+  if (typeof b.token !== 'string' || b.token.length < 20 || b.token.length > 4096) return json({ error: 'Invalid token' }, 400);
+  if (method === 'POST') { if (b.platform !== 'ios' && b.platform !== 'android') return json({ error: 'Invalid token' }, 400); fs.writeFileSync(PUSH_FILE, JSON.stringify({ token: b.token, platform: b.platform, at: new Date().toISOString() })); console.log(`通知の登録を受け取りました（${b.platform}）`); return json({ ok: true }); }
+  if (method === 'DELETE') { fs.writeFileSync(PUSH_FILE, JSON.stringify({ token: null, removed: b.token, at: new Date().toISOString() })); console.log('通知の登録を外しました'); return json({ ok: true }); }
+  return null;
+} : null;
 const save = () => { fs.writeFileSync(FILE, JSON.stringify(store)); console.log(`控えました：${Object.keys(store).length} 種・${fs.statSync(FILE).size} バイト`); };
 const cors = (req) => ({ 'access-control-allow-origin': req.headers.origin ?? '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': req.headers['access-control-request-headers'] ?? '*', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', vary: 'Origin' });
 const text = (type) => /json|text|javascript|xml|svg/.test(type);
@@ -51,7 +65,7 @@ http.createServer((req, res) => {
     if (req.url === '/__replay/missing') { res.writeHead(200, { ...cors(req), 'content-type': 'application/json' }); return res.end(JSON.stringify([...missing])); }
     const key = keyOf(req.method, req.url, body);
     if (mode === 'replay') {
-      const own = storeIn?.handle(req.method, new URL(req.url, SELF).pathname, body.toString('utf8'));
+      const own = pushIn?.(req.method, new URL(req.url, SELF).pathname, body.toString('utf8')) ?? storeIn?.handle(req.method, new URL(req.url, SELF).pathname, body.toString('utf8'));
       if (own) { res.writeHead(own.status, { ...cors(req), 'content-type': own.type }); return res.end(own.text); }
       const list = store[key] ?? store[key.replace(/#.*$/, '#*')];   // 「#*」：中身がどれでも同じ答え（端末トークンの登録など）
       if (!list) { missing.set(key, (missing.get(key) ?? 0) + 1); res.writeHead(503, { ...cors(req), 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'not_recorded' })); }

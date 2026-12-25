@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知の小さなアイコン（ステータスバー・通知の左上）。Android は、ここを白 1 色の形として描く。
+     LARU のマーク（点の L と、昇っていく 3 つの点。10 個・並びはロゴの決まりどおり）を、24dp の中に高さ 20dp で置いたもの。
+     点の場所は scripts/make-app-icons.mjs の DOTS と同じ。色は AndroidManifest.xml の default_notification_color（ロゴの青） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="1122" android:viewportHeight="1122">
+    <group android:translateX="124.5" android:translateY="116.5">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M218,850a62,62 0 1,0 124,0a62,62 0 1,0 -124,0zM218,700a62,62 0 1,0 124,0a62,62 0 1,0 -124,0zM218,550a62,62 0 1,0 124,0a62,62 0 1,0 -124,0zM218,400a62,62 0 1,0 124,0a62,62 0 1,0 -124,0zM218,250a62,62 0 1,0 124,0a62,62 0 1,0 -124,0zM368,850a62,62 0 1,0 124,0a62,62 0 1,0 -124,0zM518,850a62,62 0 1,0 124,0a62,62 0 1,0 -124,0zM382.5,137.5a40,40 0 1,0 80,0a40,40 0 1,0 -80,0zM516.5,55a26,26 0 1,0 52,0a26,26 0 1,0 -52,0zM625,-8a15,15 0 1,0 30,0a15,15 0 1,0 -30,0z" />
+    </group>
+</vector>

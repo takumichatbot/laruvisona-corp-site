@@ -20,6 +20,17 @@
             android:name="asset_statements"
             android:resource="@string/asset_statements" />
 
+        <!-- 通知（Firebase Cloud Messaging）。
+             ・利用者が通知をオンにするまで、端末の登録（トークン）を作らない（オンにしたとき、プラグインの register() が有効にする。オフにすると消す）。
+               計測（アナリティクス）は入れていないが、念のため切っておく
+             ・小さなアイコン・色・チャンネル：決めておかないと、アイコンが灰色の四角に、チャンネルの名前が「その他」になる。
+               チャンネル laru_default（名前「お知らせ」）は、アプリの起動のときに作る（src/push.ts の pushChannel） -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_laru" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/laru_notification" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="laru_default" />
+
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"

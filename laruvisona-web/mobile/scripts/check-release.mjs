@@ -31,6 +31,11 @@ must(/<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/.test(plist), 'iOS �
 must(/<key>CFBundleURLSchemes<\/key>\s*<array>\s*<string>jp\.laruvisona\.laru<\/string>/.test(plist), 'iOS の Info.plist に URL スキーム jp.laruvisona.laru がない（決済の登録から戻れない）');
 must(/<data android:scheme="jp\.laruvisona\.laru" android:host="payments" android:path="\/return" \/>/.test(mainManifest), 'Android の AndroidManifest.xml に jp.laruvisona.laru://payments/return の口がない');
 must(/<data android:scheme="jp\.laruvisona\.laru" android:host="browser" android:path="\/return" \/>/.test(mainManifest), 'Android の AndroidManifest.xml に jp.laruvisona.laru://browser/return の口がない（Google の連携から戻れない）');
+// 通知（FCM）：利用者が通知をオンにするまで、端末の登録を作らない（データ セーフティの申告＝通知をオンにしたときだけ、と合わせる）。アイコン・色・チャンネルも決めてある
+must(/android:name="firebase_messaging_auto_init_enabled" android:value="false"/.test(mainManifest), 'Android の AndroidManifest.xml で、FCM の自動の登録（firebase_messaging_auto_init_enabled）が false になっていない');
+must(/android:name="firebase_analytics_collection_enabled" android:value="false"/.test(mainManifest), 'Android の AndroidManifest.xml で、計測（firebase_analytics_collection_enabled）が false になっていない');
+must(/default_notification_icon" android:resource="@drawable\/ic_stat_laru"/.test(mainManifest) && fs.existsSync(path.join(root, 'android/app/src/main/res/drawable/ic_stat_laru.xml')), 'Android の通知の小さなアイコン（ic_stat_laru）が決まっていない');
+must(/default_notification_channel_id" android:value="laru_default"/.test(mainManifest) && /id: 'laru_default'/.test(read('src/push.ts')), 'Android の通知のチャンネル（laru_default）が、マニフェストとアプリで合っていない');
 const pbx = read('ios/App/App.xcodeproj/project.pbxproj');
 const rel = pbx.slice(pbx.indexOf('/* Release */ = {', pbx.indexOf('504EC3181FED79650016851F')), pbx.indexOf('name = Release;', pbx.indexOf('504EC3181FED79650016851F /* Release */ = {')));
 must(/INFOPLIST_FILE = App\/Info\.plist;/.test(rel), 'iOS の Release 構成が App/Info.plist を使っていない');

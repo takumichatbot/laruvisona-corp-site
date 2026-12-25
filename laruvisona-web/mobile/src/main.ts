@@ -48,7 +48,7 @@ import { laruErrorText, LaruAuthError, DELETE_CONFIRM_WORD, type LaruStep } from
 import { api, ApiError, setRenderedCompany } from './api';
 import { routeFromUrl, type AppRoute } from './routes';
 import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './drafts';
-import { canOpenSettings, pushAfterLogin, pushBeforeLogout, pushDisable, pushEnable, pushStatus, onPushArrive, onPushTap } from './push';
+import { canOpenSettings, pushAfterLogin, pushBeforeLogout, pushDisable, pushEnable, pushStatus, onPushArrive, onPushTap, pushChannel } from './push';
 import { CONFIG } from './config';
 import { appStore } from './store';
 import { h, icon, logo, passwordField, todayLabel, sameDay, hm } from './ui';
@@ -4556,6 +4556,7 @@ async function start() {
   window.addEventListener('error', rescueStuck);
   pullToRefresh();
   startPolling();
+  void pushChannel();                      // Android：通知のチャンネル（「お知らせ」）を用意する
   // 開いているときに通知が届いた：いまの会話・一覧を新しくする
   onPushArrive(() => { if (pollAction) void pollNow(); else if (nearTop()) void refreshShown(true); });
   onPushTap((url) => { const r = routeFromUrl(url); if (r.kind === 'home') return; pending = r; if (account) void afterLogin(); });
