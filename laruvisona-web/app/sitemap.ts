@@ -78,6 +78,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/contact`, lastModified: now, changeFrequency: 'yearly', priority: 0.6 },
     { url: `${base}/terms`, lastModified: now, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${base}/privacy`, lastModified: now, changeFrequency: 'yearly', priority: 0.2 },
+    { url: `${base}/account-deletion`, lastModified: now, changeFrequency: 'yearly', priority: 0.1 },
 
     // 顧客の公開サイト。会社の項目のあと。
     ...customerSites.map(site => ({
