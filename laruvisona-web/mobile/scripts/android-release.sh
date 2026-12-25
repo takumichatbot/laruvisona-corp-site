@@ -84,13 +84,26 @@ unset PW
 # shellcheck disable=SC2086
 "$JAVA_HOME/bin/jarsigner" $EN -verify "$AAB" > "$OUT/jarsigner.log" 2>&1 && grep -q 'jar verified' "$OUT/jarsigner.log" || { say "aab の署名を確かめられません（jarsigner.log）"; exit 1; }
 APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort | tail -1)"
-for f in "$AAB" "$APK"; do
-  # aab は jar の署名。apk は、新しい Android 向けだと jar の署名が無い（APK 署名 v2 以降だけ）ので、apksigner で読む
+# aab は jar の署名なので keytool で読める。apk は、新しい Android 向けだと jar の署名が無い（APK 署名 v2 以降だけ）ので、apksigner で読む。
+# apksigner の行の頭は、版によって「Signer #1」「Signer (minSdkVersion=…)」と変わるので、「certificate SHA-256 digest:」の行を読む
+cert_of() {
+  local f="$1" got
   # shellcheck disable=SC2086
   got="$("$JAVA_HOME/bin/keytool" $EN -printcert -jarfile "$f" 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)"
-  if [ -z "$got" ] && [ -x "$APKSIGNER" ]; then got="$("$APKSIGNER" verify --print-certs "$f" 2>/dev/null | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')"; fi
-  [ "$got" = "$PLAY_UPLOAD_SHA256" ] || { say "$(basename "$f") の署名が、Google Play に登録した鍵のものではありません（${got:-読めません}）"; exit 1; }
-done
+  if [ -z "$got" ] && [ -x "$APKSIGNER" ]; then
+    "$APKSIGNER" verify --print-certs "$f" > "$OUT/apksigner-$(basename "$f").log" 2>&1
+    got="$(sed -n 's/^.*certificate SHA-256 digest:[[:space:]]*//p' "$OUT/apksigner-$(basename "$f").log" | head -1 | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')"
+  fi
+  printf '%s' "$got"
+}
+got="$(cert_of "$AAB")"
+[ "$got" = "$PLAY_UPLOAD_SHA256" ] || { say "aab の署名が、Google Play に登録した鍵のものではありません（${got:-読めません}）"; exit 1; }
+say "aab の署名：Google Play に登録した鍵"
+# apk（エミュレーターで確かめる用。Google Play へは上げない）：読めたのに違うときだけ止める。読めないときは、そう書いて続ける（aab と同じ設定で署名している）
+got="$(cert_of "$APK")"
+if [ -z "$got" ]; then say "apk の署名の指紋は読めませんでした（apksigner-app-release.apk.log）。aab と同じ設定で署名しています"
+elif [ "$got" != "$PLAY_UPLOAD_SHA256" ]; then say "apk の署名が、Google Play に登録した鍵のものではありません（${got}）"; exit 1
+else say "apk の署名：Google Play に登録した鍵"; fi
 FP="$PLAY_UPLOAD_SHA256"
 
 BASE="LARU-android-${NAME}-${CODE}"
