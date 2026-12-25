@@ -66,6 +66,15 @@ class H(BaseHTTPRequestHandler):
             for o in S['ones'][r['productId']]['purchaseOptions']:
                 if o['purchaseOptionId'] == r['purchaseOptionId']: o['state'] = 'ACTIVE'
             return self.out(200, {'oneTimeProducts': [S['ones'][r['productId']]]})
+        # 購入の口（サーバーが使う）。権限が無いときは 401（本物と同じ文）。でたらめのトークンには「無い」と答える
+        if rest.startswith('/purchases/'):
+            if 'purchases' in DENY: return self.out(401, PERM)
+            if rest == '/purchases/voidedpurchases' and method == 'GET': return self.out(200, {})
+            if re.match(r'^/purchases/subscriptionsv2/tokens/[A-Za-z0-9._:-]+$', rest) and method == 'GET':
+                return self.out(400, {'error': {'code': 400, 'message': 'Invalid Value', 'errors': [{'message': 'Invalid Value', 'domain': 'global', 'reason': 'invalid'}]}})
+            if re.match(r'^/purchases/products/[a-z0-9_.]+/tokens/[A-Za-z0-9._:-]+$', rest) and method == 'GET':
+                return self.out(404, {'error': {'code': 404, 'message': 'The purchase token was not found.', 'errors': [{'reason': 'purchaseTokenNotFound'}]}})
+        if rest == '/edits' and method == 'POST' and 'edits' in DENY: return self.out(403, PERM)
         if rest == '/edits' and method == 'POST':
             eid = f"e{len(S['edits']) + 1}"; S['edits'][eid] = {'tracks': {}, 'listing': json.loads(json.dumps(S['listing']))}; return self.out(200, {'id': eid})
         mm = re.match(r'^/edits/(e\d+)(.*)$', rest)
@@ -109,4 +118,7 @@ class H(BaseHTTPRequestHandler):
     def do_DELETE(self): self.handle_any('DELETE')
 TRACK = sys.argv[3] if len(sys.argv) > 3 else 'internal'
 MAX_YEN = int(os.environ.get('FAKE_PLAY_MAX_YEN') or 0)
+# 権限が無いまね：FAKE_PLAY_DENY=purchases（購入の口）・edits（掲載・リリースの口）。コンマで並べる
+DENY = set(filter(None, (os.environ.get('FAKE_PLAY_DENY') or '').split(',')))
+PERM = {'error': {'code': 401, 'message': 'The current user has insufficient permissions to perform the requested operation.', 'errors': [{'reason': 'permissionDenied'}]}}
 HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()

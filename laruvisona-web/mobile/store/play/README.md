@@ -10,8 +10,11 @@
   内部テストに 1.0（番号 263491851・12/15）と、**1.0.1（番号 263592308・12/25 23:14 に内部テストへ公開。コミット bcad296＝通知つき・行き先の門入り）**。
   お支払いプロファイル（銀行口座）は登録ずみ。掲載の文（下書き）・申告は 12/25 に入れた（下）。
   **商品は 12/25 にそろえた：定期購入 21・1 回きり 2 が、どれも有効（ACTIVE）・決めた値段どおり**（`laru-play.py status`）。
-  まだ：テスター（内部テストのメールの一覧・ライセンス テスター。いまは 0 人なので、だれにも配られていない）・掲載の絵・購入の知らせ（RTDN）・
-  サーバーの鍵（Render）。263592151（12/25 22:46 に下書きで上げた分）は、行き先の門が入る前のもの。使わない
+  **12/25 23:46 に、サーバーの鍵を Render に入れた**（`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`・`FCM_SERVICE_ACCOUNT_JSON`。本番は 23:51 から）。
+  **12/26 00:15 に、購入の知らせ（RTDN）がつながった**（下の節）。**00:17 に、掲載の文と絵を下書きの掲載に入れた**（`laru-play.py listing --apply`。
+  Play Console の表示は「審査のために送信する準備ができました」。審査へは送っていない）。
+  まだ：テスター（内部テストのメールの一覧・ライセンス テスター。いまは 0 人なので、だれにも配られていない）・テスト購入の通し・審査への提出。
+  263592151（12/25 22:46 に下書きで上げた分）は、行き先の門が入る前のもの。使わない
 - **アップロード鍵は、12/15 に作ったものを使う**：`~/Documents/LARUVisona/機密/LARU_android_upload_key.p12`（別名 laru-upload）。合言葉は Mac の
   キーチェーン（項目名「LARU Android upload key」）。証明書の指紋（SHA-256）は `C4:C5:D7:AB:…:A8:DC`（`android-release.sh` に全部）。
   Google Play は、この鍵の署名しか受け付けない。**新しい鍵は作らない**（12/25 に、これを知らずに `~/.laru-release/android/` に別の鍵を作って
@@ -27,10 +30,15 @@
     無くしたら、Firebase のコンソール → プロジェクトの設定 → マイアプリ から落とし直す）。`android-release.sh` が、ビルドの前に `android/app/` へ置く
   - 有効にした API：Google Play Android Developer API
   - サービスアカウント `laru-server@laruvisona-laru.iam.gserviceaccount.com`（役割：Firebase Cloud Messaging API 管理者）。
-    Play Console の「ユーザーと権限」に招待ずみ。LARU に付けた権限：アプリ情報の閲覧・売上データの表示・注文と定期購入の管理・
-    テスト版トラックとしてのアプリのリリース・ストアでの表示の管理（商品を作り終えたら、最後の 1 つは外してよい）。
+    Play Console の「ユーザーと権限」に招待ずみ。**LARU に付けている権限は、サーバーに要る分だけ（12/26 00:20 から）**：
+    アプリ情報の閲覧・アプリの品質情報の閲覧（自動で付く）・売上データの表示・注文と定期購入の管理。
+    同じ鍵が本番のサーバーにも入っているので、商品・掲載・リリースを変えられる権限は、ふだんは付けない。
+    **API で商品・掲載・aab を変えるとき**：Play Console →「ユーザーと権限」→ このサービスアカウント →「アプリの権限」→ LARU の「権限を管理」で、
+    「ストアでの表示の管理」（商品・掲載）・「テスト版トラックとしてのアプリのリリース」（aab）・公開前は「未公開のアプリの編集、削除」も足す →
+    道具を流す → 同じ画面で外す → `laru-play.py access` で、サーバーの口に届くことを確かめる。
+    （12/25 23:03〜12/26 00:20 は、商品 23 個・aab・掲載を入れるために、この 3 つを付けていた）
     **鍵（JSON）は 1 つ**（12/25 22:23 に作った。期限なし）：Mac の `~/Documents/LARUVisona/機密/LARU_google_service_account.json`。
-    Play（`laru-play.py` は `LARU_PLAY_SA` で渡す）と FCM（`--key`）の両方に、この 1 つを使う。Render へは、まだ入れていない
+    Play（`laru-play.py` は `LARU_PLAY_SA` で渡す）と FCM（`--key`）の両方に、この 1 つを使う。Render にも、同じ鍵が入っている（12/25 23:46）
   - **鍵を作り直すとき**：組織（laruvisona.jp）には、Google が新しい組織へ最初から入れる決まり `iam.managed.disableServiceAccountKeyCreation`
     （サービスアカウントの鍵を作れない）がかかっている。12/25 は、オーナーに聞いたうえで、①組織の IAM で info@ に「組織ポリシー管理者」を付ける
     ②「組織のポリシー」で、プロジェクト LARU だけ「親のポリシーをオーバーライド → 適用オフ」③鍵を作る ④「親のポリシーを継承する」に戻す
@@ -54,12 +62,13 @@
 |---|---|
 | release の aab・apk を作る | `mobile/scripts/android-release.sh <結果のフォルダ>` |
 | Play Console を API で読む・商品を作る・aab を上げる・掲載の文と絵をそろえる | `mobile/scripts/laru-play.py status｜products｜upload｜listing` |
+| 鍵が、サーバーの使う口（購入の読み取り）に届くかを確かめる（読むだけ） | `mobile/scripts/laru-play.py access` |
 | 商品の一覧（ID・値段・名前） | `mobile/store/play/products.json`（`tests/play-products.test.ts` が食い違いを見つける） |
 | 掲載の文 | `mobile/store/play/ja-JP/`（title 30 字・short-description 80 字・full-description 4000 字まで） |
 | 道具の確かめ（替え玉） | `tools/isolated/play/play-check.sh` |
 | エミュレーターでの通し | `tools/isolated/native/run-native.sh`・`run-laru-native.sh`（android） |
 
-## 掲載の絵（2026-12-25 に作った。Play Console へは、まだ入れていない）
+## 掲載の絵（2026-12-25 に作った。12/26 00:17 に、文と一緒に Play Console の下書きの掲載へ入れた）
 
 - `graphics/phone/01〜08.png`：スマートフォンの写真（1080×1920・9:16・透明なし）。見出しは、App Store の写真と同じ言葉
 - `graphics/feature-graphic.png`：フィーチャー グラフィック（1024×500）。ロゴと「電話・チャット・HP・SEO を、ひとつに。」と、4 つのサービスの名前だけ
@@ -71,6 +80,31 @@
   写真は 2〜8 枚・各辺 320〜3840px・長い辺は短い辺の 2.3 倍まで。おすすめに出るには 1080px 以上を 4 枚以上。
   順位・値段・「無料」・誘う言葉（いますぐ入手 など）・端末の絵は入れない。見出しは絵の 2 割まで。`tests/play-products.test.ts` が大きさを見る
 - タブレットの写真は、まだ作っていない（無くても公開できる）
+
+## 購入の知らせ（RTDN。2026-12-26 00:15 につながった）
+
+Google Play → Pub/Sub のトピック → push の登録 → `https://laruvisona.jp/api/store/google/rtdn`（`app/api/store/google/rtdn/route.ts`）。
+
+| もの | 値 |
+|---|---|
+| トピック | `projects/laruvisona-laru/topics/play-rtdn`（書き込めるのは `google-play-developer-notifications@system.gserviceaccount.com`＝Pub/Sub パブリッシャー） |
+| 登録（サブスクリプション） | `play-rtdn-push`：push・宛先 `https://laruvisona.jp/api/store/google/rtdn`・認証あり（サービスアカウント `laru-server@…`・オーディエンスは宛先と同じ）・やり直しは指数バックオフ（10〜600 秒）・応答の期限 30 秒・保持 7 日・有効期限なし |
+| 札を作る許し | Pub/Sub の係（`service-1043443116639@gcp-sa-pubsub.iam.gserviceaccount.com`）に、**`laru-server` のサービスアカウントに対してだけ**「サービス アカウント トークン作成者」（プロジェクト全体には付けていない） |
+| Render | `GOOGLE_PLAY_RTDN_AUDIENCE=https://laruvisona.jp/api/store/google/rtdn`・`GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT=laru-server@laruvisona-laru.iam.gserviceaccount.com` |
+| Play Console | 「収益化のセットアップ」→ リアルタイムの通知を有効にする・通知の内容「定期購入と取り消し済みの購入のみ」・トピック名は上のとおり |
+
+- 通知の内容を「定期購入と取り消し済みの購入のみ」にしているわけ：サーバーが読むのは、定期購入の知らせと、返金・取り消し（1 回きりの商品の分も入る）だけ。
+  1 回きりの商品を買ったときは、アプリが買った直後にサーバーへ届ける（知らせには頼らない）。
+- 確かめ（12/26 00:15:03 に Play Console の「テスト通知を送信」）：2 秒後に、本番の `/api/store/google/rtdn` に POST が届いて 200
+  （Render の記録。送り手の札＝`aud` と `email` が合わなければ 401、Render の鍵や設定が無ければ 404 になる口）。
+- Pub/Sub は、請求先（カード）が無くても使えた（無料の枠の中）。
+- **組織の決まり「共有先のドメインを制限」（`iam.allowedPolicyMemberDomains`。許可は自分の組織 C02ouqtxx だけ）**のため、Google の送り手
+  （`…@system.gserviceaccount.com`）は、そのままではトピックに足せない。12/25 は、オーナーに聞いたうえで、①組織の IAM で info@ に
+  「組織ポリシー管理者」を付ける ②「組織のポリシー」で、プロジェクト LARU だけ「親のポリシーをオーバーライド → 交換 → すべて許可」
+  ③トピックに送り手を足す・Pub/Sub の係に上の許しを付ける ④「親のポリシーを継承する」に戻す ⑤役割を外す、の順で行った
+  （役割は 23:55 ごろ〜00:13、決まりを外していたのは 23:58 ごろ〜00:13 の 15 分ほど）。いまは、決まりも役割も元のまま。
+  付けた許しは、決まりを戻しても残る（決まりは、あとから足す分にだけ効く）。
+- トピックや登録を作り直すときは、同じ手順が要る。オーナーに、そのつど聞く。
 
 ## データ セーフティの答え（Play Console の「アプリのコンテンツ」に 12/25 に入れた）
 
@@ -114,6 +148,7 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
 5. `laru-play.py products --apply` で、定期購入 21・1 回きり 2 を作る（課金の部品が入った aab が上がったあとでないと作れない）。
 6. 購入の知らせ（RTDN）：Pub/Sub のトピックと push の登録（宛先 `https://laruvisona.jp/api/store/google/rtdn`・OIDC つき）。
    Render に `GOOGLE_PLAY_RTDN_AUDIENCE`・`GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT`。Play Console の「収益化のセットアップ」にトピックを入れる。
+   **→ 12/26 00:15 に済んだ（上の「購入の知らせ」の節）。** 4・5・7 も済んでいる。残りは 8〜10
 7. 通知：Firebase に Android アプリを足して `android/app/google-services.json` を置く（あれば `VITE_ANDROID_FCM=1` のビルドになる）。
    サーバーは `FCM_SERVICE_ACCOUNT_JSON`（`lib/app-push-senders.ts`）。そろうと config-check の `appPushAndroid` が ready になる。
 8. 内部テスト：ライセンス テスターで購入（お金はかからない）→ 反映 → 解約までを通す。
@@ -214,9 +249,9 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
   画面の警告は 3 つ：テスターがまだいない／難読化解除ファイルが無い（難読化していない）／ネイティブのデバッグ シンボルが無い（AndroidX の部品の .so）。
   リリース名「1.0.1 (263592308)」・リリースノート（ja-JP）「通知（お知らせ）に対応しました。公開とプランの画面を、分かりやすくしました。」
   **未公開のアプリ（まだ製品版に出していない）では、商品を作るのに「ストアでの表示の管理」だけでは足りなかった**（403）。
-  サービスアカウントに「未公開のアプリの編集、削除」を足すと通った（12/25 23:03 に足した。掲載の絵を API で入れ終えたら、
-  この 2 つと「テスト版トラックとしてのアプリのリリース」を外して、サーバーに要る「売上データの表示」「注文と定期購入の管理」だけにする。
-  Render に鍵を入れるのは、そのあと）。
+  サービスアカウントに「未公開のアプリの編集、削除」を足すと通った（12/25 23:03 に足した）。
+  **12/26 00:20 に、この 2 つと「テスト版トラックとしてのアプリのリリース」を外した**（掲載の文と絵を API で入れ終えたので）。
+  残したのは、サーバーに要る「売上データの表示」「注文と定期購入の管理」と、読み取りだけ。
 
 ### Mac のエミュレーターで確かめること（上の 4 つ）
 

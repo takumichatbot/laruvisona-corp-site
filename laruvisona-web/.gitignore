@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Python の作り置き（道具を動かすとできる。入れない）
+__pycache__/
+*.pyc

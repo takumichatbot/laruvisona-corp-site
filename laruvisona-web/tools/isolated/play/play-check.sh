@@ -59,6 +59,28 @@ for _ in $(seq 1 30); do (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && brea
 lie="$(LARU_PLAY_RETRY_WAIT=0.05 run products --apply; echo "rc=$?")"
 is "作れていたのに答えだけ 503：「もう作られていました」として、有効にするところへ進む" 'grep -q "もう作られていました" <<<"$lie" && grep -q "rc=0" <<<"$lie" && [ "$(run status | grep -c ACTIVE)" = 23 ]'
 kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
+# 鍵の権限（access）：サーバーが使う口に届くか。読むだけ（買い物の口は、GET しか呼ばない）
+python3 "$HERE/fake-play.py" "$PORT" "$W/pub.pem" internal > "$W/fake-access.log" 2>&1 & FAKE=$!
+for _ in $(seq 1 30); do (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 0.2; done
+acc="$(run access; echo "rc=$?")"
+is "権限：全部あるとき、3 つの口に届く（終わりの番号は 0）" 'grep -q "返金・取り消しの一覧：届く（200" <<<"$acc" && grep -q "定期購入の読み取り：届く（でたらめのトークンなので 400：invalid" <<<"$acc" && grep -q "1 回きりの商品の読み取り：届く（でたらめのトークンなので 404：purchaseTokenNotFound" <<<"$acc" && grep -q "そろっています（サーバーが使う口に、届きます）" <<<"$acc" && grep -q "rc=0" <<<"$acc"'
+calls="$(curl -s -H 'Authorization: Bearer fake-token' "http://127.0.0.1:$PORT/androidpublisher/v3/applications/jp.laruvisona.laru/__log")"
+is "権限：購入の口は読むだけ（POST・PUT・PATCH・DELETE を出さない。消費・確認・返金の口は呼ばない）" 'python3 -c "
+import json,sys
+log=json.load(sys.stdin)[\"log\"]
+p=[l for l in log if \"/purchases/\" in l]
+sys.exit(0 if len(p)==3 and all(l.startswith(\"GET \") for l in p) and not any(\":consume\" in l or \":acknowledge\" in l or \":refund\" in l or \":revoke\" in l or \":cancel\" in l for l in log) else 1)" <<<"$calls"'
+kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
+FAKE_PLAY_DENY=edits python3 "$HERE/fake-play.py" "$PORT" "$W/pub.pem" internal > "$W/fake-access2.log" 2>&1 & FAKE=$!
+for _ in $(seq 1 30); do (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 0.2; done
+acc2="$(run access; echo "rc=$?")"
+is "権限：掲載・リリースの口が無くても、よしとする（サーバーは使わない）" 'grep -q "掲載・リリースの口：開けない（403）" <<<"$acc2" && grep -q "そろっています" <<<"$acc2" && grep -q "rc=0" <<<"$acc2"'
+kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
+FAKE_PLAY_DENY=purchases python3 "$HERE/fake-play.py" "$PORT" "$W/pub.pem" internal > "$W/fake-access3.log" 2>&1 & FAKE=$!
+for _ in $(seq 1 30); do (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 0.2; done
+acc3="$(run access; echo "rc=$?")"
+is "権限：購入の口の権限が無いとき、3 つとも「届かない」（終わりの番号は 1）" '[ "$(grep -c "届かない（401：permissionDenied" <<<"$acc3")" = 3 ] && grep -q "届かない口：3" <<<"$acc3" && grep -q "rc=1" <<<"$acc3"'
+kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
 # 止まる場合（終わりの番号が 0 でないので、出た文を受けてから見る）
 far="$(LARU_PLAY_SA="$W/sa.json" LARU_PLAY_API=https://example.com python3 "$P" status 2>&1 || true)"
 is "手元以外の替え玉は断る" 'grep -q "手元（127.0.0.1）にしか向けられません" <<<"$far"'

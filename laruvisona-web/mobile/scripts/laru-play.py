@@ -5,6 +5,7 @@
   python3 mobile/scripts/laru-play.py products [--apply]          … store/play/products.json の商品を作る（--apply が無ければ、何をするかを出すだけ）
   python3 mobile/scripts/laru-play.py upload <aab> [--track internal] [--status draft|completed] [--notes <ファイル>] [--apply]
   python3 mobile/scripts/laru-play.py listing [--apply]           … 掲載の文（store/play/ja-JP）と絵（store/play/graphics）を、Play Console にそろえる
+  python3 mobile/scripts/laru-play.py access                      … この鍵で、サーバーが使う口（購入の読み取り）に届くかを確かめる（読むだけ。買い物は起きない）
 
 決まり：
 ・鍵（サービスアカウントの JSON）は、この Mac の ~/.laru-release/android/play-service-account.json（LARU_PLAY_SA で替えられる）。中身は出さない
@@ -15,6 +16,10 @@
 ・1 回きりの商品（LARU CALL の追加の件数）：買う選び方（buy）を 1 つ。消費するかどうかは、買ったあとにサーバーが決める（lib/store/google.ts の consume）
 ・掲載（listing）：文は題・短い説明・長い説明。絵はアイコン（512×512）・フィーチャー グラフィック（1024×500）・スマートフォンの写真（2〜8 枚）。
   いま入っているものと同じなら、何もしない（絵は SHA-256 で比べる）。入れるのは下書きの掲載で、審査へ送るわけではない
+・鍵の権限（access）：本番のサーバー（Render）にも同じ鍵が入っているので、ふだんは、サーバーが要る分だけにしておく
+  （Play Console の「売上データの表示」「注文と定期購入の管理」と、読み取り）。商品・掲載・aab を API で変えるときだけ、
+  「ストアでの表示の管理」「テスト版トラックとしてのアプリのリリース」（公開前のアプリは「未公開のアプリの編集、削除」も）を足して、終わったら外す。
+  access は、権限を外したあとに、サーバーの口がまだ使えるかを見るためのもの
 ・試験：LARU_PLAY_API・LARU_PLAY_TOKEN_URL を 127.0.0.1 の替え玉に向けられる（手元以外は受け付けない）
 """
 import base64, glob, hashlib, json, os, struct, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
@@ -50,6 +55,7 @@ class ApiError(Exception):
     def __init__(self, status, text):
         super().__init__(f'{status} {text[:400]}')
         self.status = status
+        self.text = text
 
 
 def b64(raw):
@@ -227,6 +233,66 @@ def cmd_status(cfg):
         call('DELETE', f"{app_path(cfg)}/edits/{edit['id']}")
     except ApiError as e:
         say(f'  読めません（{e}）')
+
+
+def why(e):
+    """Google の断りの文から、短いわけだけを取り出す（中身をそのまま長く出さない）"""
+    try:
+        err = json.loads(e.text).get('error') or {}
+    except (ValueError, AttributeError):
+        return ''
+    if not isinstance(err, dict):
+        return str(err)[:80]
+    reason = next((x.get('reason') for x in err.get('errors') or [] if isinstance(x, dict) and x.get('reason')), None)
+    return ' / '.join(str(v)[:120] for v in (reason or err.get('status'), err.get('message')) if v)
+
+
+# でたらめの購入トークン（lib/store/google.ts が通す形。本物と重なることはない）
+PROBE_TOKEN = 'laru-access-check.' + 'a' * 46
+
+
+def cmd_access(cfg):
+    """この鍵で、サーバー（lib/store/google.ts）が使う口に届くかを見る。読むだけで、買い物・返金・消費は起きない。
+    1. 返金・取り消しの一覧（voidedpurchases）：トークンが要らないので、200 なら「売上データの表示」があると言い切れる
+    2. 定期購入・1 回きりの商品の読み取り：でたらめのトークンで呼ぶ。権限があれば、Google は「そのトークンは無い」（400・404・410）と答える。
+       401・403 は、権限が足りない
+    3. 掲載・リリースの口（edits）：使えるかどうかを出すだけ（サーバーは使わない。使えなくてよい）
+    返り値：届かない口の数"""
+    app = app_path(cfg)
+    say(f"== 鍵の権限：{cfg['packageName']}（読むだけ）")
+    bad = 0
+    try:
+        call('GET', app + '/purchases/voidedpurchases', query={'maxResults': '1'})
+        say('  返金・取り消しの一覧：届く（200）')
+    except ApiError as e:
+        bad += 1
+        say(f'  返金・取り消しの一覧：届かない（{e.status}：{why(e)}）')
+    one = (cfg.get('oneTime') or [{}])[0].get('productId') or 'unknown'
+    for label, path in (
+        ('定期購入の読み取り', f'{app}/purchases/subscriptionsv2/tokens/{PROBE_TOKEN}'),
+        ('1 回きりの商品の読み取り', f'{app}/purchases/products/{urllib.parse.quote(one)}/tokens/{PROBE_TOKEN}'),
+    ):
+        try:
+            call('GET', path)
+            bad += 1
+            say(f'  {label}：でたらめのトークンなのに、購入が返ってきました（おかしい）')
+        except ApiError as e:
+            if e.status in (400, 404, 410):
+                say(f'  {label}：届く（でたらめのトークンなので {e.status}：{why(e)}）')
+            else:
+                bad += 1
+                say(f'  {label}：届かない（{e.status}：{why(e)}）')
+    try:
+        edit = call('POST', app + '/edits', body={})
+        try:
+            call('DELETE', f"{app}/edits/{edit['id']}")
+        except ApiError:
+            pass
+        say('  （参考）掲載・リリースの口：開ける（読むだけなら、これでよい。書けるかどうかは、権限による）')
+    except ApiError as e:
+        say(f'  （参考）掲載・リリースの口：開けない（{e.status}）。サーバーは使わないので、これでよい')
+    say('そろっています（サーバーが使う口に、届きます）' if not bad else f'届かない口：{bad}（Play Console の「ユーザーと権限」で、このサービスアカウントの権限を確かめてください）')
+    return bad
 
 
 def cmd_products(cfg, apply):
@@ -436,6 +502,9 @@ def main(argv):
                 return 1
         elif cmd == 'listing':
             cmd_listing(cfg, apply)
+        elif cmd == 'access':
+            if cmd_access(cfg):
+                return 1
         elif cmd == 'upload':
             files = [a for a in rest if a.endswith('.aab')]
             if len(files) != 1:
