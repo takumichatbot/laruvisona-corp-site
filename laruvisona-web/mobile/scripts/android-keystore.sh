@@ -39,7 +39,7 @@ else
 fi
 
 # 証明書の指紋（公開してよい値。Google Play と、パスワードの自動入力の assetlinks.json で使う）
-FP="$(KSPASS="$(sed -n 's/^storePassword=//p' "$PROPS")" "$KEYTOOL" -list -v -keystore "$KS" -alias "$ALIAS" -storepass:env KSPASS 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)"
+FP="$(KSPASS="$(sed -n 's/^storePassword=//p' "$PROPS")" "$KEYTOOL" -J-Duser.language=en -J-Duser.country=US -list -v -keystore "$KS" -alias "$ALIAS" -storepass:env KSPASS 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)"
 [ -n "$FP" ] || { say "証明書の指紋を読めません"; exit 1; }
 printf '%s\n' "$FP" > "$OUT/android-upload-sha256.txt"
 say "アップロード用の証明書の指紋（SHA-256）：$FP"

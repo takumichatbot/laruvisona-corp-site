@@ -66,8 +66,11 @@ APK="$M/android/app/build/outputs/apk/release/app-release.apk"
 [ -f "$APK" ] || { say "apk が見つかりません（署名なしの名前で出ていないか、gradle.log を見る）"; exit 1; }
 
 # 署名を確かめる（証明書の指紋は公開してよい値）
-"$JAVA_HOME/bin/jarsigner" -verify "$AAB" > "$OUT/jarsigner.log" 2>&1 && grep -q 'jar verified' "$OUT/jarsigner.log" || { say "aab の署名を確かめられません（jarsigner.log）"; exit 1; }
-FP="$(KSPASS="$(sed -n 's/^storePassword=//p' "$SIGN")" "$JAVA_HOME/bin/keytool" -list -v -keystore "$(sed -n 's/^storeFile=//p' "$SIGN")" -alias "$(sed -n 's/^keyAlias=//p' "$SIGN")" -storepass:env KSPASS 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)"
+# Java の道具は、Mac の言葉（日本語）で答える（「jarが検証されました。」）。答えを読むので、英語で答えさせる（2026-12-25：日本語の Mac で、ここで止まった）
+EN="-J-Duser.language=en -J-Duser.country=US"
+# shellcheck disable=SC2086
+"$JAVA_HOME/bin/jarsigner" $EN -verify "$AAB" > "$OUT/jarsigner.log" 2>&1 && grep -q 'jar verified' "$OUT/jarsigner.log" || { say "aab の署名を確かめられません（jarsigner.log）"; exit 1; }
+FP="$(KSPASS="$(sed -n 's/^storePassword=//p' "$SIGN")" "$JAVA_HOME/bin/keytool" $EN -list -v -keystore "$(sed -n 's/^storeFile=//p' "$SIGN")" -alias "$(sed -n 's/^keyAlias=//p' "$SIGN")" -storepass:env KSPASS 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)"
 
 BASE="LARU-android-${NAME}-${CODE}"
 cp "$AAB" "$OUT/$BASE.aab" && cp "$APK" "$OUT/$BASE.apk" || { say "できたものを写せません"; exit 1; }
