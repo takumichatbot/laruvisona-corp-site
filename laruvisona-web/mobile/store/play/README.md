@@ -51,7 +51,7 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
 - 第三者との共有：なし（委託先・AI の会社は、当社の代わりに処理する会社。プライバシーポリシーの「情報を預ける会社」）。
 - 通信は暗号化している：はい。削除を頼める：はい（アプリの中と、Web のページ）。
 - アカウントの削除の URL：`https://laruvisona.jp/account-deletion`
-  （**まだ本番に無い。** 手元のブランチ `wip/account-deletion`・1cdf19b に案がある。オーナーの確認のあとで入れる。
+  （オーナーの確認ずみ・2026-12-25。サーバー cb39618 に入れた。**本番へは、次の反映で出る。Play Console に入れる前に、本番で開けることを確かめる。**
   Google Play は、アプリを使わずに削除を頼める Web のページを求める＝Play Console ヘルプ「Understanding Google Play's app account deletion requirements」）
 - プライバシーポリシーの URL：`https://laruvisona.jp/privacy`（LARU アプリの章は `#laru-app`）
 
