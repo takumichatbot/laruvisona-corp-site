@@ -74,6 +74,43 @@ async function promptShown(ms = 8000) {
   return '';
 }
 const promptGone = async (ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (focus().includes(BUNDLE)) return true; await sleep(400); } return false; };
+/** 本人の確かめの画面を「戻る」でやめる。PIN を入れる画面では、1 回目の「戻る」はキーボードを閉じるだけのことがある（Android のふつうの動き）。
+    消えるまで、3 回まで押す。押した回数を返す（消えなければ 0） */
+async function cancelPrompt() { for (let n = 1; n <= 3; n++) { key(4); if (await promptGone(2500)) return n; } return 0; }
+
+/** ログインの画面で、保存した控えのボタンが上に出ているときは、メールアドレスとパスワードの欄を出す */
+async function showFields() {
+  if (await cmd('count', { sel: '[data-testid="saved-other"]' }) && !(await cmd('hidden', { sel: '[data-testid="saved-login"]' }))) { await click('[data-testid="saved-other"]'); await sleep(400); }
+}
+/** 入力の欄を指で押して、キーボードが出たあとも欄が見えているかを測る（結果は { ok, … }）。
+    押す前に、画面の動き（なめらかに送る動き）が止まるのを待つ。外れたら、場所を測り直して 1 回だけ押し直す。
+    キーボードが出てから、欄が見える所へ動くまでに間があるので、0.5 秒ごとに測って、落ち着いた所で止める（8 秒まで） */
+async function keyboardOver(sel, shotName) {
+  const id = sel.replace(/^#/, '');
+  await cmd('scrollTo', { sel });
+  let before = await cmd('rect', { sel });
+  for (let i = 0; i < 12; i++) { await sleep(250); const r = await cmd('rect', { sel }); const same = Math.abs(r.top - before.top) < 0.5; before = r; if (same) break; }
+  const wv = ui().find((n) => n.cls === 'android.webkit.WebView' && n.box);
+  if (!wv) { note('WebView の場所が読めません'); return { ok: false }; }
+  const tapAt = (r) => shell(`input tap ${Math.round(wv.box.x1 + ((r.left + r.right) / 2) * r.dpr)} ${Math.round(wv.box.y1 + ((r.top + r.bottom) / 2) * r.dpr)}`);
+  let taps = 0, act = null;
+  while (taps < 2) { tapAt(taps ? await cmd('rect', { sel }) : before); taps++; await sleep(700); act = await cmd('active'); if (act?.id === id) break; }
+  const full = Math.min(before.innerHeight, before.vvHeight ?? before.innerHeight);
+  let after = before; const trail = [];
+  for (let i = 0; i < 16; i++) {
+    await sleep(500); after = await cmd('rect', { sel });
+    const vis = Math.min(after.innerHeight, after.vvHeight ?? after.innerHeight);
+    trail.push(`${Math.round(after.innerHeight)}/${Math.round(after.vvHeight ?? 0)}/${Math.round(after.bottom)}`);
+    if (vis < full - 150 && after.bottom <= vis + 1 && after.top >= 0) break;
+  }
+  act = await cmd('active');
+  const ime = (shell('dumpsys input_method').match(/mInputShown=\w+|mImeWindowVis=\w+|isInputViewShown=\w+/g) ?? []).join(' ');
+  const visible = Math.min(after.innerHeight, after.vvHeight ?? after.innerHeight);
+  note(`押した回数 ${taps}・0.5 秒ごとの「高さ／見える高さ／欄の下」：${trail.join(' → ')}`);
+  note(`前 高さ ${before.innerHeight}／見える高さ ${before.vvHeight}・あと 高さ ${after.innerHeight}／見える高さ ${after.vvHeight}・欄 ${Math.round(after.top)}〜${Math.round(after.bottom)}・${ime}・いまの欄 ${JSON.stringify(act)}`);
+  await dev.shot(shotName);
+  return { ok: act?.id === id && visible < full - 150 && after.bottom <= visible + 1 && after.top >= 0, taps, focused: act?.id === id, shrunk: visible < full - 150, top: Math.round(after.top), bottom: Math.round(after.bottom), visible: Math.round(visible) };
+}
 
 /* ── 通し ── */
 await larubot('/__test/reset'); await larubot('/__test/app-data', { reply: true, chatOps: true, sampleCompany: false, articleEdit: true, publish: true }); await larubot('/__test/app-screens', { enabled: true, examples: 'reply32' });
@@ -122,12 +159,12 @@ if (!locked0) {
     const f = await promptShown(); note(`確かめの画面：${f}`);
     if (!f) return false;
     await sleep(700); await dev.shot('a04-prompt');
-    key(4); const gone = await promptGone();
+    const backs = await cancelPrompt(); const gone = backs > 0;
     // 確かめの窓が消えてから、アプリに答えが届いてボタンが戻るまで、少し間がある（遅い端末で 1 秒ほど）。戻るまで待つ
     let dis = true; for (let i = 0; i < 16 && dis !== false; i++) { await sleep(500); dis = await cmd('disabled', { sel: '[data-testid="saved-open"]' }); }
     const err = await cmd('hidden', { sel: '[data-testid="saved-error"]' });
     if (err !== true) note(`出た文：${await cmd('text', { sel: '[data-testid="saved-error"]' })}`);
-    note(`窓が消えた ${gone}・ボタン ${dis === false ? '押せる' : '押せないまま'}・エラーの文 ${err === true ? 'なし' : 'あり'}・いま前にいる ${inApp()}`);
+    note(`「戻る」${backs} 回で、窓が消えた ${gone}・ボタン ${dis === false ? '押せる' : '押せないまま'}・エラーの文 ${err === true ? 'なし' : 'あり'}・いま前にいる ${inApp()}`);
     return err === true && dis === false && (await cmd('count', { sel: '#email' })) === 1;
   });
   await step('取り出す：PIN で本人を確かめると、ログインできる', async () => {
@@ -204,8 +241,10 @@ if (!locked0) {
     await step('指紋のある端末：確かめの画面で戻ると、ログインの画面のまま', async () => {
       await logout(); await click('[data-testid="saved-open"]');
       const f = await promptShown(); if (!f) return false;
-      await sleep(700); key(4); await promptGone(); await sleep(600);
-      return (await cmd('hidden', { sel: '[data-testid="saved-error"]' })) === true && (await cmd('disabled', { sel: '[data-testid="saved-open"]' })) === false;
+      await sleep(700); const backs = await cancelPrompt();
+      let dis = true; for (let i = 0; i < 16 && dis !== false; i++) { await sleep(500); dis = await cmd('disabled', { sel: '[data-testid="saved-open"]' }); }
+      note(`「戻る」${backs} 回・ボタン ${dis === false ? '押せる' : '押せないまま'}`);
+      return backs > 0 && (await cmd('hidden', { sel: '[data-testid="saved-error"]' })) === true && dis === false;
     });
   }
 }
@@ -219,16 +258,26 @@ await step('ログイン（保存しない）', async () => {
   return true;
 });
 await step('文字の大きさ：端末を 1.3 倍にすると、本文が大きくなる（帯とタブは崩れない）', async () => {
-  key(3); await sleep(1000); shell('settings put system font_scale 1.3'); await sleep(1500); await dev.launch(); await sleep(2500);
-  await waitConnected(60000); await wait('[data-testid="home-summary"]', 60000);
-  const d = await cmd('device.info'); note(JSON.stringify(d));
-  await shot('a10-text-large-home');
-  await click('nav.tabbar button[data-tab="hp"]'); await sleep(1500); await shot('a10-text-large-hp');
-  const s = await cmd('look');
-  key(3); await sleep(1000); shell('settings put system font_scale 1.0'); await sleep(1500); await dev.launch(); await sleep(2500);
-  await waitConnected(60000); await wait('[data-testid="home-summary"]', 60000).catch(() => {});
+  let d = null, s = null, kb = null;
+  try {
+    key(3); await sleep(1000); shell('settings put system font_scale 1.3'); await sleep(1500); await dev.launch(); await sleep(2500);
+    await waitConnected(60000); await wait('[data-testid="home-summary"]', 60000);
+    d = await cmd('device.info'); note(JSON.stringify(d));
+    await shot('a10-text-large-home');
+    await click('nav.tabbar button[data-tab="hp"]'); await sleep(1500); await shot('a10-text-large-hp');
+    s = await cmd('look');
+    // 大きい文字のログインの画面（1 画面に入りきらない）でも、キーボードで入力の欄が隠れない
+    await logout(); await toLogin(); await showFields();
+    kb = await keyboardOver('#password', 'a10-text-large-keyboard'); key(4); await sleep(800);
+    await login({ keep: false });
+  } finally {
+    // 途中で止まっても、端末の設定は戻す（あとの確かめを 1.3 倍のまま進めない）
+    key(3); await sleep(1000); shell('settings put system font_scale 1.0'); await sleep(1500); await dev.launch(); await sleep(2500);
+    await waitConnected(60000); await wait('[data-testid="home-summary"], #email', 60000).catch(() => {});
+  }
   const back = await cmd('device.info');
-  return Math.abs(d.textScale - 1.3) < 0.01 && Number(d.textK) === 1.3 && d.large === 'large' && !s.wide && Number(back.textK) === 1;
+  if (!kb?.ok) note(`大きい文字でのキーボード：${JSON.stringify(kb)}`);
+  return Math.abs(d.textScale - 1.3) < 0.01 && Number(d.textK) === 1.3 && d.large === 'large' && !s.wide && Number(back.textK) === 1 && kb?.ok === true;
 });
 await step('通知の設定を開く：このアプリの通知の設定の画面が開き、戻るとアプリに戻る', async () => {
   await cmd('device.notificationSettings'); await sleep(2000);
@@ -255,31 +304,10 @@ await step('戻るボタン：タブからホームへ・重ねた画面を閉�
   return home1 && home2 && away && !v?.error && still;
 });
 await step('キーボード：入力の欄を押すとキーボードが出て、欄は隠れない', async () => {
-  await logout(); await toLogin();
-  if (await cmd('count', { sel: '[data-testid="saved-other"]' }) && !(await cmd('hidden', { sel: '[data-testid="saved-login"]' }))) await click('[data-testid="saved-other"]');
-  await cmd('scrollTo', { sel: '#password' }); await sleep(400);
-  const before = await cmd('rect', { sel: '#password' });
-  const wv = ui().find((n) => n.cls === 'android.webkit.WebView' && n.box);
-  if (!wv) { note('WebView の場所が読めません'); return false; }
-  const x = wv.box.x1 + ((before.left + before.right) / 2) * before.dpr, y = wv.box.y1 + ((before.top + before.bottom) / 2) * before.dpr;
-  shell(`input tap ${Math.round(x)} ${Math.round(y)}`);
-  // キーボードが出てから、欄が見える所へ動くまでに間がある。0.5 秒ごとに測って、落ち着いた所（欄が見える高さの中に入った所）で止める。入らなければ 8 秒で止める
-  let after = before; const trail = [];
-  for (let i = 0; i < 16; i++) {
-    await sleep(500); after = await cmd('rect', { sel: '#password' });
-    const vis = Math.min(after.innerHeight, after.vvHeight ?? after.innerHeight);
-    trail.push(`${Math.round(after.innerHeight)}/${Math.round(after.vvHeight ?? 0)}/${Math.round(after.bottom)}`);
-    if (vis < Math.min(before.innerHeight, before.vvHeight ?? before.innerHeight) - 150 && after.bottom <= vis + 1 && after.top >= 0) break;
-  }
-  note(`0.5 秒ごとの「高さ／見える高さ／欄の下」：${trail.join(' → ')}`);
-  const act = await cmd('active');
-  const ime = (shell('dumpsys input_method').match(/mInputShown=\w+|mImeWindowVis=\w+|isInputViewShown=\w+/g) ?? []).join(' ');
-  note(`前 高さ ${before.innerHeight}／見える高さ ${before.vvHeight}・あと 高さ ${after.innerHeight}／見える高さ ${after.vvHeight}・欄の下 ${Math.round(after.bottom)}・${ime}・いまの欄 ${JSON.stringify(act)}`);
-  await dev.shot('a12-keyboard');
-  const visible = Math.min(after.innerHeight, after.vvHeight ?? after.innerHeight);
-  const shrunk = visible < Math.min(before.innerHeight, before.vvHeight ?? before.innerHeight) - 150;
+  await logout(); await toLogin(); await showFields();
+  const r = await keyboardOver('#password', 'a12-keyboard');
   key(4); await sleep(800);
-  return act?.id === 'password' && shrunk && after.bottom <= visible + 1 && after.top >= 0;
+  return r.ok;
 });
 await step('バックアップ：このアプリのデータは、バックアップに入れない', async () => {
   const flags = shell(`dumpsys package ${BUNDLE}`).match(/ flags=\[[^\]]*\]/)?.[0] ?? '';
@@ -293,9 +321,12 @@ await step('外のページを開く：「サイトを見る」でブラウザ�
   await click('nav.tabbar button[data-tab="hp"]'); await sleep(1500);
   let at = -1; for (let i = 0; i < 20 && at < 0; i++) { at = (await cmd('look')).labels.findIndex((x) => /^サイトを見る/.test(x)); if (at < 0) await sleep(500); }
   if (at < 0) { note('「サイトを見る」が見つかりません（公開していない見本）'); return false; }
-  await cmd('click', { sel: 'main button', n: at }); await sleep(3500);
-  const t = top(); note(`開いたもの：${t.slice(0, 110)}`);
-  const away = !t.includes(BUNDLE);
+  await cmd('click', { sel: 'main button', n: at });
+  // ブラウザが前に出るまで待つ（はじめて起動するブラウザは、5 秒以上かかることがある。アプリの中の受け渡しの画面 BrowserControllerActivity は、まだアプリ）
+  let t = ''; let waited = 0;
+  for (; waited < 30; waited++) { await sleep(500); t = top(); if (t && !t.includes(BUNDLE)) break; }
+  note(`開いたもの（${(waited + 1) / 2} 秒）：${t.slice(0, 110)}`);
+  const away = !t.includes(BUNDLE); await sleep(1200);
   await dev.shot('a13-site-open');
   for (let k = 0; k < 4 && !inApp(); k++) { key(4); await sleep(1300); }
   const cameBack = inApp(); if (!cameBack) { await dev.launch(); await sleep(1500); }

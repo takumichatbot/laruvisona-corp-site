@@ -62,7 +62,8 @@ captures/
 .cxx/
 
 # Google Services (e.g. APIs or Firebase)
-# google-services.json
+# Firebase の設定（API キーが入っている）。リポジトリには入れない。Mac の ~/.laru-release/android/ から、ビルドの前に置く（scripts/android-release.sh）
+google-services.json
 
 # Freeline
 freeline.py

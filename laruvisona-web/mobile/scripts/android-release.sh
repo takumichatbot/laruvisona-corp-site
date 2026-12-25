@@ -11,7 +11,9 @@
 #   合言葉は Mac のキーチェーン（項目名「LARU Android upload key」）から読む。表示しない・ファイルに書かない。
 #   Google Play は、登録した鍵の署名しか受け付けない。新しい鍵は作らない（指紋が違えば、ここで止める）
 # ・版の番号（versionCode）は日時（日本時間の yy＋年内の日＋時分。例 263491851）。12/15 に上げた 263491851 と同じ決め方で、いつも前より大きくなる
-# ・google-services.json（Firebase）が android/app にあれば、通知を使えるビルドになる（無ければ、通知の欄を出さないビルド）
+# ・google-services.json（Firebase の設定）があれば、通知を使えるビルドになる（無ければ、通知の欄を出さないビルド）。
+#   リポジトリには入れない（API キーが入っているため）。この Mac の ~/.laru-release/android/google-services.json にあれば、ビルドの前に android/app へ置く
+#   （Firebase のプロジェクト laruvisona-laru・Android アプリ jp.laruvisona.laru。無くしても、Firebase のコンソールから落とし直せる）
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 M="$(cd "$HERE/.." && pwd)"
@@ -54,6 +56,18 @@ fi
 IFS=$'\t' read -r SB_URL SB_KEY < <(cd "$M" && node scripts/public-endpoints.mjs 2>> "$LOG") || true
 [ -n "${SB_URL:-}" ] && [ -n "${SB_KEY:-}" ] || { say "本番の Web から、Supabase の公開の接続先を 1 組に決められません"; exit 1; }
 say "接続先：LARU アカウント ${LARUBOT_ORIGIN}・API ${API_ORIGIN}・Supabase ${SB_URL}"
+
+# Firebase の設定（通知）：決まった場所にあれば、画面を作る前に置く（画面のビルドが、このファイルの有無で通知の登録を入れるかを決める）
+GS="${LARU_GOOGLE_SERVICES:-$HOME/.laru-release/android/google-services.json}"
+if [ -f "$GS" ]; then
+  python3 - "$GS" <<'PY' || { say "google-services.json が、このアプリ（jp.laruvisona.laru）のものではありません（${GS}）"; exit 1; }
+import json, sys
+d = json.load(open(sys.argv[1]))
+ok = any(c.get('client_info', {}).get('android_client_info', {}).get('package_name') == 'jp.laruvisona.laru' for c in d.get('client', []))
+sys.exit(0 if ok and d.get('project_info', {}).get('project_id') else 1)
+PY
+  cp "$GS" "$M/android/app/google-services.json"
+fi
 
 # 同梱の画面（release・LARU アカウント）を作って同期
 (cd "$M" && VITE_AUTH_MODE=laru VITE_LARUBOT_BASE="$LARUBOT_ORIGIN" VITE_API_BASE="$API_ORIGIN" VITE_SUPABASE_URL="$SB_URL" VITE_SUPABASE_ANON_KEY="$SB_KEY" \

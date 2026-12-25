@@ -33,6 +33,11 @@ export async function createHarness(argv, name) {
 
   /* ── 操作口 ── */
   const queue = []; const waiters = new Map(); let parked = null; let lastPoll = 0; let seq = 0;
+  // アプリの画面（WebView）が作り直されると、アプリ側の session が変わる（Android：文字の大きさを変えたあとの起動し直しなど）。
+  // 前の画面の問い合わせが少しのあいだ残ることがあり、そこへ命令を渡すと、答えが返らない（2026-12-25 の 3 回目の通しで「操作口の応答がない: click」）。
+  // いちばん新しい session にだけ渡す。前の session に渡したまま答えの無い命令は、新しい session が来たら渡し直す
+  const sessions = new Set(); let current = null; let inflight = null;
+  const give = (res, c, session) => { inflight = { c, session }; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(c)); };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
@@ -41,17 +46,26 @@ export async function createHarness(argv, name) {
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     if (req.method === 'GET' && u.pathname === '/next') {
       if (u.searchParams.get('platform') !== PLATFORM) { setTimeout(() => { try { res.writeHead(204); res.end(); } catch { /* 閉じた */ } }, 5000); return; }
+      const session = u.searchParams.get('session') || '';
+      if (!sessions.has(session)) {
+        sessions.add(session); current = session;
+        if (parked) { try { parked.writeHead(204); parked.end(); } catch { /* もう閉じている */ } parked = null; }
+        if (inflight && inflight.session !== session && waiters.has(inflight.c.id)) { log(`  （操作口：画面が作り直されたので、答えの無かった ${inflight.c.op} を渡し直します）`); queue.unshift(inflight.c); }
+        inflight = null;
+      }
+      // 前の画面からの問い合わせ：命令は渡さない（少し待たせて、空で返す）
+      if (session !== current) { setTimeout(() => { try { res.writeHead(204); res.end(); } catch { /* 閉じた */ } }, 5000); return; }
       lastPoll = Date.now();
-      if (queue.length) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(queue.shift())); }
+      if (queue.length) return give(res, queue.shift(), session);
       if (parked) { try { parked.writeHead(204); parked.end(); } catch { /* もう閉じている */ } }
-      parked = res;
+      parked = res; res.laruSession = session;
       const t = setTimeout(() => { if (parked === res) { parked = null; res.writeHead(204); res.end(); } }, 15000);
       res.on('close', () => { clearTimeout(t); if (parked === res) parked = null; });
       return;
     }
     if (req.method === 'POST' && u.pathname === '/result') {
       let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
-        try { const r = JSON.parse(body); const w = waiters.get(r.id); if (w) { waiters.delete(r.id); w(r); } } catch { /* 捨てる */ }
+        try { const r = JSON.parse(body); if (inflight?.c.id === r.id) inflight = null; const w = waiters.get(r.id); if (w) { waiters.delete(r.id); w(r); } } catch { /* 捨てる */ }
         res.writeHead(204); res.end();
       });
       return;
@@ -59,7 +73,7 @@ export async function createHarness(argv, name) {
     res.writeHead(404); res.end();
   });
   await new Promise((r) => server.listen(5559, '127.0.0.1', r));
-  function send(c) { if (parked) { const p = parked; parked = null; p.writeHead(200, { 'content-type': 'application/json' }); p.end(JSON.stringify(c)); } else queue.push(c); }
+  function send(c) { if (parked) { const p = parked; parked = null; give(p, c, p.laruSession); } else queue.push(c); }
   function cmd(op, extra = {}, timeoutMs = 30000) {
     const id = String(++seq);
     const p = new Promise((resolve, reject) => {
