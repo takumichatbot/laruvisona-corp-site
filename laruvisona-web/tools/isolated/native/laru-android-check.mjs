@@ -122,9 +122,12 @@ if (!locked0) {
     const f = await promptShown(); note(`確かめの画面：${f}`);
     if (!f) return false;
     await sleep(700); await dev.shot('a04-prompt');
-    key(4); await promptGone();
-    await sleep(600);
-    const err = await cmd('hidden', { sel: '[data-testid="saved-error"]' }); const dis = await cmd('disabled', { sel: '[data-testid="saved-open"]' });
+    key(4); const gone = await promptGone();
+    // 確かめの窓が消えてから、アプリに答えが届いてボタンが戻るまで、少し間がある（遅い端末で 1 秒ほど）。戻るまで待つ
+    let dis = true; for (let i = 0; i < 16 && dis !== false; i++) { await sleep(500); dis = await cmd('disabled', { sel: '[data-testid="saved-open"]' }); }
+    const err = await cmd('hidden', { sel: '[data-testid="saved-error"]' });
+    if (err !== true) note(`出た文：${await cmd('text', { sel: '[data-testid="saved-error"]' })}`);
+    note(`窓が消えた ${gone}・ボタン ${dis === false ? '押せる' : '押せないまま'}・エラーの文 ${err === true ? 'なし' : 'あり'}・いま前にいる ${inApp()}`);
     return err === true && dis === false && (await cmd('count', { sel: '#email' })) === 1;
   });
   await step('取り出す：PIN で本人を確かめると、ログインできる', async () => {
@@ -259,8 +262,17 @@ await step('キーボード：入力の欄を押すとキーボードが出て�
   const wv = ui().find((n) => n.cls === 'android.webkit.WebView' && n.box);
   if (!wv) { note('WebView の場所が読めません'); return false; }
   const x = wv.box.x1 + ((before.left + before.right) / 2) * before.dpr, y = wv.box.y1 + ((before.top + before.bottom) / 2) * before.dpr;
-  shell(`input tap ${Math.round(x)} ${Math.round(y)}`); await sleep(2500);
-  const after = await cmd('rect', { sel: '#password' }); const act = await cmd('active');
+  shell(`input tap ${Math.round(x)} ${Math.round(y)}`);
+  // キーボードが出てから、欄が見える所へ動くまでに間がある。0.5 秒ごとに測って、落ち着いた所（欄が見える高さの中に入った所）で止める。入らなければ 8 秒で止める
+  let after = before; const trail = [];
+  for (let i = 0; i < 16; i++) {
+    await sleep(500); after = await cmd('rect', { sel: '#password' });
+    const vis = Math.min(after.innerHeight, after.vvHeight ?? after.innerHeight);
+    trail.push(`${Math.round(after.innerHeight)}/${Math.round(after.vvHeight ?? 0)}/${Math.round(after.bottom)}`);
+    if (vis < Math.min(before.innerHeight, before.vvHeight ?? before.innerHeight) - 150 && after.bottom <= vis + 1 && after.top >= 0) break;
+  }
+  note(`0.5 秒ごとの「高さ／見える高さ／欄の下」：${trail.join(' → ')}`);
+  const act = await cmd('active');
   const ime = (shell('dumpsys input_method').match(/mInputShown=\w+|mImeWindowVis=\w+|isInputViewShown=\w+/g) ?? []).join(' ');
   note(`前 高さ ${before.innerHeight}／見える高さ ${before.vvHeight}・あと 高さ ${after.innerHeight}／見える高さ ${after.vvHeight}・欄の下 ${Math.round(after.bottom)}・${ime}・いまの欄 ${JSON.stringify(act)}`);
   await dev.shot('a12-keyboard');
@@ -297,8 +309,9 @@ await step('記録（logcat）：パスワードが出るのは、Capacitor の 
   const fatal = lines.filter((l) => /FATAL EXCEPTION/.test(l) || (/AndroidRuntime/.test(l) && l.includes(BUNDLE)));
   if (fatal.length) note(`落ちた記録：${fatal.slice(0, 3).join(' ／ ').slice(0, 300)}`);
   const withPass = lines.filter((l) => l.includes(PASS));
-  // Capacitor は、debug のビルドでだけ、プラグインへ渡した中身（methodData）を記録に書く。release は capacitor.config.ts で止めてある（check-release が見る）
-  const debugOnly = withPass.filter((l) => /\b[VD] Capacitor(\/[A-Za-z]+)?\s*:/.test(l));
+  // Capacitor は、debug のビルドでだけ、プラグインへ渡した中身（methodData）と、画面の console（Capacitor/Console）を記録に書く。
+  // release は capacitor.config.ts の loggingBehavior none で止めてある（check-release が見る）。release の apk で 0 行になることは、別に測る
+  const debugOnly = withPass.filter((l) => / [VDIWE] Capacitor(\/[A-Za-z]+)?\s*:/.test(l));
   const others = withPass.filter((l) => !debugOnly.includes(l));
   note(`パスワードの入った行：${withPass.length}（Capacitor の debug の記録 ${debugOnly.length}・ほか ${others.length}）`);
   if (others.length) note(`ほかの行の出どころ：${[...new Set(others.map((l) => (l.match(/ [VDIWE] ([^:]+):/) ?? ['', '?'])[1].trim()))].join('・').slice(0, 200)}`);
