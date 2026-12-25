@@ -49,6 +49,7 @@ import { api, ApiError, setRenderedCompany } from './api';
 import { routeFromUrl, type AppRoute } from './routes';
 import { readDraft, writeDraft, clearDraftUpTo, decide, type AppDraft } from './drafts';
 import { canOpenSettings, pushAfterLogin, pushBeforeLogout, pushDisable, pushEnable, pushStatus, onPushArrive, onPushTap, pushChannel } from './push';
+import { entryGate } from './entry-gate';
 import { CONFIG } from './config';
 import { appStore } from './store';
 import { h, icon, logo, passwordField, todayLabel, sameDay, hm } from './ui';
@@ -86,7 +87,7 @@ const dirty = (s: SiteState) => s.editRev !== s.savedRev;
 
 const app = document.getElementById('app')!;
 let account: { id: string; email: string } | null = null;
-let pending: AppRoute | null = null;   // ログイン前に通知から開いた行き先（ログイン後に戻す）
+const entry = entryGate<AppRoute>((r) => (r.kind === 'tab' ? `tab:${r.tab}` : r.kind));   // 通知から開いた行き先（ログインの前・起動の途中に来ても、1 回だけ開く。entry-gate.ts）
 let pendingIntent: ItemDef | null = null;   // ログイン前に App Store の画面から選ばれた商品（ログイン後にプランの画面を開く）
 let site: SiteState | null = null;
 let nav = 0;                           // いま出ている画面の世代
@@ -579,8 +580,14 @@ function laruResetCodeScreen(email: string) {
     h('button', { type: 'button', class: 'secondary', onClick: () => laruResetScreen(email) }, 'メールアドレスを入れ直す・もう一度送る'));
 }
 
-/** answered：AI に送ってよいかを、いま答えたところ（置けなかった端末でも、同じ画面を繰り返さない） */
+/**
+ * ログインのあとの流れ。answered：AI に送ってよいかを、いま答えたところ（置けなかった端末でも、同じ画面を繰り返さない）。
+ * 門（entry）を通す：走っている間に通知から行き先が来たら、この流れが終わるのを待ってもらう（2 本同時に走って、ホームで上書きしないように）
+ */
 async function afterLogin(answered = false) {
+  return entry.enter(async () => { await afterLoginNow(answered); });
+}
+async function afterLoginNow(answered: boolean) {
   const who = await currentAccount();
   if (!who) return loginScreen();
   account = { id: who.id, email: who.email };
@@ -594,7 +601,7 @@ async function afterLogin(answered = false) {
   // アプリ内課金：まだ HP のサーバーへ渡せていない取引を送り直す（反映されたら契約を読み直す）
   if (usesLaru()) void deliverPending().then((n) => { if (n) forgetPlans(); });
   if (pendingIntent && usesLaru()) { const it = pendingIntent; pendingIntent = null; return plansScreen(it.service, itemStoreId(it)); }
-  const next = pending; pending = null;
+  const next = entry.take();
   if (next && (next.kind === 'contacts' || next.kind === 'hpScreen' || next.kind === 'site')) return hpNotice(next);
   if (next && next.kind === 'tab' && !next.cid) return go(next.tab);
   if (next && (next.kind === 'tab' || next.kind === 'laru' || next.kind === 'laruScreen')) return laruNotice(next);
@@ -4516,7 +4523,7 @@ async function start() {
   setFileOrigins([CONFIG.larubotBase]);       // ファイルを開く URL は、larubot のオリジンのものだけ（32 回目の 1-3）
   // 通知から開かれた場合の行き先（許可した形だけ）
   const initial = new URLSearchParams(location.search).get('open');
-  if (initial) pending = routeFromUrl(initial);
+  if (initial) entry.put(routeFromUrl(initial));
   await loadTheme();                       // 見た目（標準はホワイト）を、最初の画面より先に当てる
   followDeviceText();                      // 文字の大きさを、端末の設定に合わせる
   keepFocusedFieldVisible();               // キーボードで入力欄が隠れないように（iOS は欄の下が帯に隠れる・Android は送るのが遅い）
@@ -4559,7 +4566,8 @@ async function start() {
   void pushChannel();                      // Android：通知のチャンネル（「お知らせ」）を用意する
   // 開いているときに通知が届いた：いまの会話・一覧を新しくする
   onPushArrive(() => { if (pollAction) void pollNow(); else if (nearTop()) void refreshShown(true); });
-  onPushTap((url) => { const r = routeFromUrl(url); if (r.kind === 'home') return; pending = r; if (account) void afterLogin(); });
+  // 通知を押して開いた：行き先を門へ渡す（ログインの前なら控えるだけ・起動の途中なら終わるのを待つ・使っている途中ならすぐ開く）
+  onPushTap((url) => { const r = routeFromUrl(url); if (r.kind === 'home') return; void entry.arrive(r, () => !!account, () => afterLogin()); });
   // アプリ内課金：更新・保留が通った取引は HP のサーバーへ。App Store の画面からの購入の意思は、プランの画面で会社を確かめてから買う
   if (usesLaru()) {
     listenStore({
@@ -4589,5 +4597,5 @@ void start();
 // 手元の検証専用の操作口（src/devdriver.ts）。--mode debug-local で VITE_DEVDRIVER を渡したときだけ。
 // MODE はビルド時に定数になるので、release のビルドではこの分岐と部品ごと消える（scripts/check-release.mjs が確かめる）
 if (import.meta.env.MODE === 'debug-local' && import.meta.env.VITE_DEVDRIVER) {
-  void import('./devdriver').then((m) => m.startDevDriver(String(import.meta.env.VITE_DEVDRIVER)));
+  void import('./devdriver').then((m) => m.startDevDriver(String(import.meta.env.VITE_DEVDRIVER), { entryTrace: () => entry.trace() }));
 }

@@ -34,6 +34,10 @@ function fill(el: HTMLElement, value: string) {
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+/** main.ts から渡す、読み取り専用の口（操作口のためだけ。release には入らない） */
+type Hooks = { entryTrace?: () => string[] };
+let hooks: Hooks = {};
+
 async function run(c: Cmd): Promise<unknown> {
   const sel = c.sel ?? '';
   switch (c.op) {
@@ -110,11 +114,14 @@ async function run(c: Cmd): Promise<unknown> {
     case 'device.info': return { android: isAndroid(), thisDevice: thisDevice(), textScale: isAndroid() ? await androidTextScale() : null, textK: document.documentElement.style.getPropertyValue('--text-k') || null, large: document.documentElement.dataset.text ?? null };
     case 'device.notificationSettings': await openNotificationSettings(); return true;
     case 'keep.state': return readKeep();
+    // 通知から開いた行き先の門（entry-gate.ts）で、何がどの順に起きたか（行き先は種類だけ）
+    case 'entry.trace': return hooks.entryTrace?.() ?? [];
     default: throw new Error(`unknown op: ${c.op}`);
   }
 }
 
-export function startDevDriver(base: string) {
+export function startDevDriver(base: string, h: Hooks = {}) {
+  hooks = h;
   const session = Math.random().toString(36).slice(2, 10);
   const loop = async () => {
     for (;;) {
