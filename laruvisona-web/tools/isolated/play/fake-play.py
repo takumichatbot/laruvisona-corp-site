@@ -3,7 +3,8 @@ import base64, json, re, subprocess, sys, tempfile, os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 PUB = sys.argv[2]
-S = {'subs': {}, 'ones': {}, 'edits': {}, 'log': [], 'flaky': int(os.environ.get('FAKE_PLAY_FLAKY') or 0), 'lie': False}
+S = {'subs': {}, 'ones': {}, 'edits': {}, 'log': [], 'flaky': int(os.environ.get('FAKE_PLAY_FLAKY') or 0), 'lie': False,
+     'listing': {'text': None, 'images': {'icon': [], 'featureGraphic': [], 'phoneScreenshots': []}}}
 FLAKY_AFTER = os.environ.get('FAKE_PLAY_FLAKY_AFTER') == '1'
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -66,7 +67,7 @@ class H(BaseHTTPRequestHandler):
                 if o['purchaseOptionId'] == r['purchaseOptionId']: o['state'] = 'ACTIVE'
             return self.out(200, {'oneTimeProducts': [S['ones'][r['productId']]]})
         if rest == '/edits' and method == 'POST':
-            eid = f"e{len(S['edits']) + 1}"; S['edits'][eid] = {'tracks': {}}; return self.out(200, {'id': eid})
+            eid = f"e{len(S['edits']) + 1}"; S['edits'][eid] = {'tracks': {}, 'listing': json.loads(json.dumps(S['listing']))}; return self.out(200, {'id': eid})
         mm = re.match(r'^/edits/(e\d+)(.*)$', rest)
         if mm and mm.group(1) in S['edits']:
             eid, tail = mm.group(1), mm.group(2)
@@ -78,11 +79,28 @@ class H(BaseHTTPRequestHandler):
             if mt and method == 'PUT':
                 if mt.group(1) != TRACK: return self.out(404, {'error': 'track'})
                 S['edits'][eid]['tracks'][mt.group(1)] = j; return self.out(200, j)
+            # 掲載の文と絵（編集の中で替えて、commit で確定する）
+            ml = re.match(r'^/listings/([A-Za-z-]+)(?:/(icon|featureGraphic|phoneScreenshots))?$', tail)
+            if ml:
+                L = S['edits'][eid]['listing']; kind = ml.group(2)
+                if ml.group(1) != 'ja-JP': return self.out(404, {'error': 'language'})
+                if not kind and method == 'GET': return self.out(200, L['text']) if L['text'] else self.out(404, {'error': 'no listing'})
+                if not kind and method == 'PUT':
+                    if j.get('language') != 'ja-JP' or len(j.get('title', '')) > 30 or len(j.get('shortDescription', '')) > 80: return self.out(400, {'error': 'listing'})
+                    L['text'] = j; return self.out(200, j)
+                if kind and method == 'GET': return self.out(200, {'images': [{'id': str(i), 'sha256': h} for i, h in enumerate(L['images'][kind])]})
+                if kind and method == 'DELETE': L['images'][kind] = []; return self.out(200, {'deleted': []})
+                if kind and up and method == 'POST':
+                    if q.get('uploadType') != 'media' or self.headers.get('Content-Type') != 'image/png' or raw[:8] != b'\x89PNG\r\n\x1a\n': return self.out(400, {'error': 'image'})
+                    import hashlib
+                    h = hashlib.sha256(raw).hexdigest(); L['images'][kind].append(h); return self.out(200, {'image': {'id': str(len(L['images'][kind])), 'sha256': h}})
             if tail == ':commit' and method == 'POST':
                 for t in S['edits'][eid]['tracks'].values(): S['rel'] = t['releases']
+                S['listing'] = S['edits'][eid]['listing']; S['commits'] = S.get('commits', 0) + 1
                 return self.out(200, {'id': eid})
             if tail == '' and method == 'DELETE': return self.out(204)
         if rest == '/__log': return self.out(200, {'log': S['log']})
+        if rest == '/__listing': return self.out(200, {'title': (S['listing']['text'] or {}).get('title'), 'images': {k: len(v) for k, v in S['listing']['images'].items()}, 'commits': S.get('commits', 0)})
         return self.out(404, {'error': f'{method} {rest}'})
     def do_GET(self): self.handle_any('GET')
     def do_POST(self): self.handle_any('POST')

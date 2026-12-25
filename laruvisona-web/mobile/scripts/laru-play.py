@@ -4,6 +4,7 @@
   python3 mobile/scripts/laru-play.py status                     … 商品・トラックの今の様子（読むだけ）
   python3 mobile/scripts/laru-play.py products [--apply]          … store/play/products.json の商品を作る（--apply が無ければ、何をするかを出すだけ）
   python3 mobile/scripts/laru-play.py upload <aab> [--track internal] [--status draft|completed] [--notes <ファイル>] [--apply]
+  python3 mobile/scripts/laru-play.py listing [--apply]           … 掲載の文（store/play/ja-JP）と絵（store/play/graphics）を、Play Console にそろえる
 
 決まり：
 ・鍵（サービスアカウントの JSON）は、この Mac の ~/.laru-release/android/play-service-account.json（LARU_PLAY_SA で替えられる）。中身は出さない
@@ -12,9 +13,11 @@
   商品も、課金の部品が入った aab が上がったあとに作れる
 ・定期購入：商品ごとに基本プラン monthly（P1M・特典なし）。日本だけ・円（税込）。基本プランは、作ったあと有効にする（作っただけでは下書き）
 ・1 回きりの商品（LARU CALL の追加の件数）：買う選び方（buy）を 1 つ。消費するかどうかは、買ったあとにサーバーが決める（lib/store/google.ts の consume）
+・掲載（listing）：文は題・短い説明・長い説明。絵はアイコン（512×512）・フィーチャー グラフィック（1024×500）・スマートフォンの写真（2〜8 枚）。
+  いま入っているものと同じなら、何もしない（絵は SHA-256 で比べる）。入れるのは下書きの掲載で、審査へ送るわけではない
 ・試験：LARU_PLAY_API・LARU_PLAY_TOKEN_URL を 127.0.0.1 の替え玉に向けられる（手元以外は受け付けない）
 """
-import base64, json, os, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import base64, glob, hashlib, json, os, struct, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PRODUCTS = os.path.join(HERE, '..', 'store', 'play', 'products.json')
@@ -309,6 +312,114 @@ def cmd_upload(cfg, aab, track, status, notes, apply):
     say(f'  トラック {track} に置きました（{status}）')
 
 
+STORE = os.path.join(HERE, '..', 'store', 'play')
+TEXT_LIMIT = {'title': 30, 'shortDescription': 80, 'fullDescription': 4000}
+TEXT_FILE = {'title': 'title.txt', 'shortDescription': 'short-description.txt', 'fullDescription': 'full-description.txt'}
+TEXT_NAME = {'title': '題', 'shortDescription': '短い説明', 'fullDescription': '長い説明'}
+IMAGE_NAME = {'icon': 'アイコン', 'featureGraphic': 'フィーチャー グラフィック', 'phoneScreenshots': 'スマートフォンの写真'}
+
+
+def png_size(path):
+    with open(path, 'rb') as f:
+        head = f.read(24)
+    if head[:8] != b'\x89PNG\r\n\x1a\n':
+        sys.exit(f'PNG ではありません：{os.path.basename(path)}')
+    return struct.unpack('>II', head[16:24])
+
+
+def local_listing(cfg):
+    """手元の掲載の文と絵。形が Google Play の決まりに合わなければ、ここで止める（上げてから断られないように）"""
+    text = {}
+    for k, name in TEXT_FILE.items():
+        with open(os.path.join(STORE, cfg['language'], name), encoding='utf-8') as f:
+            text[k] = f.read().strip()
+        if not text[k] or len(text[k]) > TEXT_LIMIT[k]:
+            sys.exit(f'{TEXT_NAME[k]}が、空か、長すぎます（{len(text[k])} 字・{TEXT_LIMIT[k]} 字まで）')
+    images = {
+        'icon': [os.path.join(STORE, 'graphics', 'icon-512.png')],
+        'featureGraphic': [os.path.join(STORE, 'graphics', 'feature-graphic.png')],
+        'phoneScreenshots': sorted(glob.glob(os.path.join(STORE, 'graphics', 'phone', '*.png'))),
+    }
+    if png_size(images['icon'][0]) != (512, 512):
+        sys.exit('アイコンは 512×512 にしてください')
+    if png_size(images['featureGraphic'][0]) != (1024, 500):
+        sys.exit('フィーチャー グラフィックは 1024×500 にしてください')
+    shots = images['phoneScreenshots']
+    if not 2 <= len(shots) <= 8:
+        sys.exit(f'スマートフォンの写真は 2〜8 枚にしてください（いま {len(shots)} 枚）')
+    for f in shots:
+        w, h = png_size(f)
+        if not (320 <= w <= 3840 and 320 <= h <= 3840 and max(w, h) <= 2 * min(w, h)) or os.path.getsize(f) > 8 * 1024 * 1024:
+            sys.exit(f'写真の大きさが、決まり（各辺 320〜3840・長い辺は短い辺の 2 倍まで・8MB まで）に合いません：{os.path.basename(f)}（{w}×{h}）')
+    return text, images
+
+
+def sha256_of(path):
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def cmd_listing(cfg, apply):
+    lang = cfg['language']
+    text, images = local_listing(cfg)
+    eid = call('POST', app_path(cfg) + '/edits', body={})['id']
+    base = f"{app_path(cfg)}/edits/{eid}/listings/{lang}"
+    changed = False
+    try:
+        try:
+            cur = call('GET', base)
+        except ApiError as e:
+            if e.status != 404:
+                raise
+            cur = {}
+        norm = lambda v: (v or '').replace('\r\n', '\n').strip()
+        diff = [k for k in TEXT_FILE if norm(cur.get(k)) != text[k]]
+        if diff:
+            changed = True
+            say(f"掲載の文（{lang}）：入れる（{'・'.join(TEXT_NAME[k] for k in diff)}）")
+            if apply:
+                call('PUT', base, body={'language': lang, **text})
+        else:
+            say(f'掲載の文（{lang}）：そろっています')
+        for kind, files in images.items():
+            try:
+                have = [i.get('sha256') for i in call('GET', f'{base}/{kind}').get('images') or []]
+            except ApiError as e:
+                if e.status != 404:
+                    raise
+                have = []
+            want = [sha256_of(f) for f in files]
+            if have == want:
+                say(f'{IMAGE_NAME[kind]}：そろっています（{len(want)} 枚）')
+                continue
+            changed = True
+            say(f'{IMAGE_NAME[kind]}：入れ替える（いま {len(have)} 枚 → {len(want)} 枚）')
+            if apply:
+                if have:
+                    call('DELETE', f'{base}/{kind}')
+                for f in files:
+                    with open(f, 'rb') as fh:
+                        call('POST', f'/upload{base}/{kind}', raw=fh.read(), query={'uploadType': 'media'}, content_type='image/png', timeout=300, retry=False)
+        if apply and changed:
+            try:
+                call('POST', f"{app_path(cfg)}/edits/{eid}:commit")
+            except ApiError as e:
+                # 審査を通ったあとのアプリでは、「審査へ送らずに保存する」と言い添えないと、掲載の変更を保存できないことがある
+                if 'changesNotSentForReview' not in str(e):
+                    raise
+                call('POST', f"{app_path(cfg)}/edits/{eid}:commit", query={'changesNotSentForReview': 'true'})
+            eid = None
+            say('入れました（下書きの掲載です。審査へは送っていません）')
+        else:
+            say('そろっています（することはありません）' if not changed else '（--apply で行います）')
+    finally:
+        if eid:
+            try:
+                call('DELETE', f"{app_path(cfg)}/edits/{eid}")
+            except ApiError:
+                pass
+
+
 def main(argv):
     if not argv or argv[0] in ('-h', '--help'):
         say(__doc__)
@@ -323,6 +434,8 @@ def main(argv):
         elif cmd == 'products':
             if cmd_products(cfg, apply):
                 return 1
+        elif cmd == 'listing':
+            cmd_listing(cfg, apply)
         elif cmd == 'upload':
             files = [a for a in rest if a.endswith('.aab')]
             if len(files) != 1:

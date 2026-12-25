@@ -53,7 +53,7 @@
 | もの | 場所 |
 |---|---|
 | release の aab・apk を作る | `mobile/scripts/android-release.sh <結果のフォルダ>` |
-| Play Console を API で読む・商品を作る・aab を上げる | `mobile/scripts/laru-play.py status｜products｜upload` |
+| Play Console を API で読む・商品を作る・aab を上げる・掲載の文と絵をそろえる | `mobile/scripts/laru-play.py status｜products｜upload｜listing` |
 | 商品の一覧（ID・値段・名前） | `mobile/store/play/products.json`（`tests/play-products.test.ts` が食い違いを見つける） |
 | 掲載の文 | `mobile/store/play/ja-JP/`（title 30 字・short-description 80 字・full-description 4000 字まで） |
 | 道具の確かめ（替え玉） | `tools/isolated/play/play-check.sh` |

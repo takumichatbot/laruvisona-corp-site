@@ -30,6 +30,16 @@ for TRACK in internal qa; do
   is "[$TRACK] 上げる：下書きで、内部テストのトラックへ" 'run upload "$W/t.aab" --apply | grep -q "トラック '"$TRACK"' に置きました（draft）" && run status | grep -q "'"$TRACK"': 515712（draft：515712）"'
   kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
 done
+# 掲載の文と絵（下書きの掲載にそろえる。同じなら何もしない）
+python3 "$HERE/fake-play.py" "$PORT" "$W/pub.pem" internal > "$W/fake-listing.log" 2>&1 & FAKE=$!
+for _ in $(seq 1 30); do (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 0.2; done
+seen() { curl -s -H 'Authorization: Bearer fake-token' "http://127.0.0.1:$PORT/androidpublisher/v3/applications/jp.laruvisona.laru/__listing"; }
+plan="$(run listing)"
+is "掲載：予定だけでは入れない（文 3 つ・アイコン・フィーチャー・写真 8 枚を入れる予定）" 'grep -q "掲載の文（ja-JP）：入れる（題・短い説明・長い説明）" <<<"$plan" && grep -q "スマートフォンの写真：入れ替える（いま 0 枚 → 8 枚）" <<<"$plan" && grep -q -- "--apply で行います" <<<"$plan" && seen | grep -q "\"commits\": 0"'
+done1="$(run listing --apply)"
+is "掲載：入れる（題・アイコン 1・フィーチャー 1・写真 8。確定は 1 回）" 'grep -q "入れました" <<<"$done1" && seen | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d[\"title\"]==\"LARU - AI電話・チャットボット・HP・SEO\" and d[\"images\"]=={\"icon\":1,\"featureGraphic\":1,\"phoneScreenshots\":8} and d[\"commits\"]==1 else 1)"'
+is "掲載：もう一度は、何もしない（確定もしない）" 'run listing --apply | grep -q "そろっています（することはありません）" && seen | grep -q "\"commits\": 1"'
+kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
 # 1 つだけ断られる場合（値段の上限を超えた商品）：残りは作る。終わりの番号は 0 でない
 FAKE_PLAY_MAX_YEN=48000 python3 "$HERE/fake-play.py" "$PORT" "$W/pub.pem" internal > "$W/fake-max.log" 2>&1 & FAKE=$!
 for _ in $(seq 1 30); do (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 0.2; done
