@@ -65,6 +65,20 @@ if (mode === 'fake') {
   const A1 = (text) => ({ slug: 'a1', title: '記事 1', html: `<p>${text}</p>`, updated: '2026-12-25T10:00:00Z' });
   const A2 = { slug: 'a2', title: '記事 2', html: '<p>BODY-A2</p>', updated: '2026-12-25T11:00:00Z' };
 
+  // ── 別の通し（--scenario builddown）：組み立て（next build）のときに larubot が落ちていた。
+  //    配備は止まらない（組み立ての間は、投げない）。ブログは「いま読み込めません」で出て、戻ったら、知らせ（または 10 分）で直る
+  if (arg('scenario', 'full') === 'builddown') {
+    let list = await page('/blog'); let map = await page('/sitemap.xml'); const home = await page('/');
+    check('組み立てのときに落ちていた：組み立ては通り、サイトは動く（トップは 200）', home.status === 200, { home: home.status });
+    check('組み立てのときに落ちていた：/blog は「いま読み込めません」（200・検索に出さない）で出る。サイトマップは、記事なしで出る', list.status === 200 && list.text.includes('記事をいま読み込めませんでした') && /noindex/.test(list.text) && map.status === 200 && map.text.includes('<urlset') && !map.text.includes('/blog/'), { list: list.status, notice: list.text.includes('記事をいま読み込めませんでした'), noindex: /noindex/.test(list.text), map: map.status });
+    await set({ articles: [A1('NEW-1')], down: false });
+    const code = await notify({ cid: CID, service: 'seo', slug: 'a1' }); await settle();
+    list = await page('/blog'); const one = await page('/blog/a1'); map = await page('/sitemap.xml');
+    check('戻ったあと、知らせで直る：一覧・記事のページ・サイトマップ', code === 202 && list.text.includes('記事 1') && !/noindex/.test(list.text) && one.status === 200 && one.text.includes('NEW-1') && map.text.includes('/blog/a1'), { code, list: list.text.includes('記事 1'), noindex: /noindex/.test(list.text), one: one.status, map: map.text.includes('/blog/a1') });
+    console.log(`== ブログの作り直し（組み立てのときに落ちていた）：OK ${ok}／FAIL ${ng}`);
+    process.exit(ng ? 1 : 0);
+  }
+
   // はじめの形（組み立てのときに読んだ記事と同じ）
   await set({ articles: [A1('OLD-1')], down: false });
   let list = await page('/blog'); let one = await page('/blog/a1'); let map = await page('/sitemap.xml');

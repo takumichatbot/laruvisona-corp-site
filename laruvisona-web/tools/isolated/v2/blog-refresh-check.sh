@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 会社のサイトのブログの「作り直し」を、本番と同じ組み立て（next build ＋ server.js）で確かめる。2026-12-25
-#   LARUHP_ISOLATED_V2_STATE=<置き場> tools/isolated/v2/blog-refresh-check.sh [--no-build]
+#   LARUHP_ISOLATED_V2_STATE=<置き場> tools/isolated/v2/blog-refresh-check.sh [--no-build｜--build-down]
+#   --build-down：組み立て（next build）のあいだ、記事の口を落としておく。配備が止まらないこと・戻ったら直ることを見る（別の通し）
 # 先に、隔離環境 v2 の土台（PG・PostgREST・偽物の larubot）を立てておく：isolated-v2.sh start
 # ・開発サーバー（next dev）は、作り置き（ISR）の動きが本番と違うので、この確かめには使えない
 # ・組み立ては .next に書く（開発サーバーの .next/dev とは別）。--no-build：前に組み立てたものをそのまま使う
@@ -42,6 +43,11 @@ env_common() {
   export NODE_OPTIONS="--require $HERE/no-external-fetch.cjs"
 }
 
+SCENARIO=full
+if [ "${1:-}" = "--build-down" ]; then
+  SCENARIO=builddown
+  curl -fs -X POST "http://127.0.0.1:$FAKE_PORT/__set" -d '{"articles":[],"down":true}' >/dev/null || { echo "記事の口の替え玉を落とせません"; exit 1; }
+fi
 if [ "${1:-}" != "--no-build" ]; then
   say "組み立てています（next build。数分）"
   # 読み取りの作り置き（.next/cache/fetch-cache）は、組み立てをまたいで残る。前の確かめの記事が焼き付くと、はじめの形が合わなくなるので、消してから組み立てる
@@ -64,6 +70,6 @@ for _ in $(seq 1 120); do up "http://127.0.0.1:$HP_PORT/api/health" && break; sl
 up "http://127.0.0.1:$HP_PORT/api/health" || { tail -20 "$LOG/blog-server.log"; echo "HP が起動しません（$LOG/blog-server.log）"; exit 1; }
 
 say "確かめています"
-node "$HERE/blog-refresh-check.mjs" run --hp "http://127.0.0.1:$HP_PORT" --fake "http://127.0.0.1:$FAKE_PORT" --state "$STATE" --cid "$CID"; rc=$?
+node "$HERE/blog-refresh-check.mjs" run --hp "http://127.0.0.1:$HP_PORT" --fake "http://127.0.0.1:$FAKE_PORT" --state "$STATE" --cid "$CID" --scenario "$SCENARIO"; rc=$?
 echo "-- HP の記録（知らせ・作り直し）"; grep -E "laru/events|blog" "$LOG/blog-server.log" | tail -14 | cut -c1-220
 exit "$rc"
