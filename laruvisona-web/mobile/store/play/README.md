@@ -6,11 +6,19 @@
 
 - アプリ ID は `jp.laruvisona.laru`（iPhone 版と同じ値。ストアに出すと変えられない）。配るのは日本だけ。
 - ビルドは Mac で行う（Android Studio の Java と `~/Library/Android/sdk`。クラウドの作業場からは Gradle・Google の倉庫に届かない）。
-- 鍵と合言葉は Mac の `~/.laru-release/android/` にだけ置く。リポジトリ・チャット・記録に出さない。
+- **Play Console は 12/15 から使っている**：開発者アカウント＝株式会社LaruVisona（組織・本人確認ずみ・info@laruvisona.jp）。アプリ LARU を作り、
+  内部テストに 1.0（番号 263491851）を 1 回上げてある。掲載情報・申告・定期購入・お支払い情報は、まだ（12/25 に確かめた）。
+- **アップロード鍵は、12/15 に作ったものを使う**：`~/Documents/LARUVisona/機密/LARU_android_upload_key.p12`（別名 laru-upload）。合言葉は Mac の
+  キーチェーン（項目名「LARU Android upload key」）。証明書の指紋（SHA-256）は `C4:C5:D7:AB:…:A8:DC`（`android-release.sh` に全部）。
+  Google Play は、この鍵の署名しか受け付けない。**新しい鍵は作らない**（12/25 に、これを知らずに `~/.laru-release/android/` に別の鍵を作って
+  しまった。Play には登録していないので使えない。`_使わない_20261225` へ寄せた）。
+- 版の番号（versionCode）は、日本時間の「yy＋年内の日＋時分」（例 263491851）。前に上げた番号より大きくないと、上げられない。
+- アプリ署名の鍵（Google が持つ。お客さまの端末に届く署名）の指紋：`0A:A9:0F:73:30:92:A8:53:BC:09:5A:42:2B:95:11:3A:11:C4:A4:B2:32:2D:A3:3F:FA:B2:57:60:69:63:47:B0`
+  （Play Console の「アプリの署名」。larubot 側の `assetlinks.json` に要るのは、これ）。
+- 鍵・合言葉・サービスアカウントの JSON は、リポジトリ・チャット・記録に出さない。
 
 | もの | 場所 |
 |---|---|
-| 署名の鍵（アップロード用）を作る | `mobile/scripts/android-keystore.sh <結果のフォルダ>` |
 | release の aab・apk を作る | `mobile/scripts/android-release.sh <結果のフォルダ>` |
 | Play Console を API で読む・商品を作る・aab を上げる | `mobile/scripts/laru-play.py status｜products｜upload` |
 | 商品の一覧（ID・値段・名前） | `mobile/store/play/products.json`（`tests/play-products.test.ts` が食い違いを見つける） |

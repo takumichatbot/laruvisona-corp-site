@@ -122,6 +122,9 @@ export async function createHarness(argv, name) {
       launch: () => sh(ADB, ['-s', argv.serial, 'shell', 'am', 'start', '-W', '-n', `${BUNDLE}/.MainActivity`]),
       terminate: () => shOk(ADB, ['-s', argv.serial, 'shell', 'am', 'force-stop', BUNDLE]),
       shot: (n) => { const r = spawnSync(ADB, ['-s', argv.serial, 'exec-out', 'screencap', '-p'], { maxBuffer: 64 * 1024 * 1024 }); if (r.status === 0) fs.writeFileSync(path.join(OUT, `${n}.png`), r.stdout); },
+      // ほかのアプリ（ブラウザなど）が前に出ていないか。出ていると、WebView は止まり、写真にもそのアプリが写る
+      front: () => { const r = spawnSync(ADB, ['-s', argv.serial, 'shell', 'dumpsys', 'activity', 'activities'], { encoding: 'utf8', timeout: 20000, maxBuffer: 64 * 1024 * 1024 }); const m = (r.stdout || '').match(/(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:]?\s*ActivityRecord\{[^}]*\}/); return !m || m[0].includes(BUNDLE); },
+      back: () => shOk(ADB, ['-s', argv.serial, 'shell', 'input', 'keyevent', '4']),
     };
   } else {
     throw new Error('--platform は ios・android・web のどれか');

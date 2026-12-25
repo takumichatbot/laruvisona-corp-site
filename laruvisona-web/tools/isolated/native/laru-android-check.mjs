@@ -274,11 +274,35 @@ await step('バックアップ：このアプリのデータは、バックア�
   const out = shell(`bmgr backupnow ${BUNDLE}`); note(`${flags.trim()}／${out.replace(/\s+/g, ' ').slice(0, 200)}`);
   return !/ALLOW_BACKUP/.test(flags) && !/with result: Success/i.test(out);
 });
-await step('記録（logcat）に、パスワードが出ていない', async () => {
-  const logc = adb('logcat', '-d'); fs.writeFileSync(path.join(OUT, 'logcat-tail.txt'), logc.split('\n').filter((l) => /laruvisona|Capacitor|LaruKeep|LaruDevice|AndroidRuntime|FATAL/.test(l)).slice(-400).join('\n'));
-  const fatal = logc.split('\n').filter((l) => /FATAL EXCEPTION/.test(l) || (/AndroidRuntime/.test(l) && l.includes(BUNDLE)));
+await step('外のページを開く：「サイトを見る」でブラウザが開き、戻るとアプリに戻って続けられる', async () => {
+  await relaunch();
+  for (let i = 0; i < 40; i++) { if (await cmd('count', { sel: '#email, [data-testid="home-summary"]' })) break; await sleep(500); }
+  if (await cmd('count', { sel: '#email' })) await login({ keep: false });
+  await click('nav.tabbar button[data-tab="hp"]'); await sleep(1500);
+  let at = -1; for (let i = 0; i < 20 && at < 0; i++) { at = (await cmd('look')).labels.findIndex((x) => /^サイトを見る/.test(x)); if (at < 0) await sleep(500); }
+  if (at < 0) { note('「サイトを見る」が見つかりません（公開していない見本）'); return false; }
+  await cmd('click', { sel: 'main button', n: at }); await sleep(3500);
+  const t = top(); note(`開いたもの：${t.slice(0, 110)}`);
+  const away = !t.includes(BUNDLE);
+  await dev.shot('a13-site-open');
+  for (let k = 0; k < 4 && !inApp(); k++) { key(4); await sleep(1300); }
+  const cameBack = inApp(); if (!cameBack) { await dev.launch(); await sleep(1500); }
+  const alive = !(await tryCmd('ping', {}, 10000))?.error;
+  const h1 = (await cmd('look')).h1; await shot('a13-site-back');
+  return away && cameBack && alive && !!h1;
+});
+await step('記録（logcat）：パスワードが出るのは、Capacitor の debug の記録（release では出さない）だけ', async () => {
+  const lines = adb('logcat', '-d').split('\n');
+  fs.writeFileSync(path.join(OUT, 'logcat-tail.txt'), lines.filter((l) => /laruvisona|Capacitor|LaruKeep|LaruDevice|AndroidRuntime|FATAL/.test(l)).slice(-400).join('\n'));
+  const fatal = lines.filter((l) => /FATAL EXCEPTION/.test(l) || (/AndroidRuntime/.test(l) && l.includes(BUNDLE)));
   if (fatal.length) note(`落ちた記録：${fatal.slice(0, 3).join(' ／ ').slice(0, 300)}`);
-  return !logc.includes(PASS) && fatal.length === 0;
+  const withPass = lines.filter((l) => l.includes(PASS));
+  // Capacitor は、debug のビルドでだけ、プラグインへ渡した中身（methodData）を記録に書く。release は capacitor.config.ts で止めてある（check-release が見る）
+  const debugOnly = withPass.filter((l) => /\b[VD] Capacitor(\/[A-Za-z]+)?\s*:/.test(l));
+  const others = withPass.filter((l) => !debugOnly.includes(l));
+  note(`パスワードの入った行：${withPass.length}（Capacitor の debug の記録 ${debugOnly.length}・ほか ${others.length}）`);
+  if (others.length) note(`ほかの行の出どころ：${[...new Set(others.map((l) => (l.match(/ [VDIWE] ([^:]+):/) ?? ['', '?'])[1].trim()))].join('・').slice(0, 200)}`);
+  return others.length === 0 && fatal.length === 0;
 });
 shell('settings put system font_scale 1.0');
 await H.finish();

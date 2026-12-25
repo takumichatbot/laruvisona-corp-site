@@ -7,8 +7,10 @@
 #   android-release.json         … 版・番号・ファイルの指紋・証明書の指紋
 # 決まり：
 # ・接続先は本番（LARU アカウント＝larubot.tokyo、API＝laruvisona.jp）。Supabase の公開の接続先は、本番の Web から読む（iOS の流れと同じ）
-# ・署名の鍵は ~/.laru-release/android/upload.properties（android-keystore.sh が作る）。中身は出さない
-# ・版の番号（versionCode）は、2026-01-01 00:00（日本時間）からの分。いつも前より大きくなる（Google Play の決まり：同じ番号は上げられない）
+# ・署名の鍵は、Google Play に登録してあるアップロード鍵（2026-12-15 に作った ~/Documents/LARUVisona/機密/LARU_android_upload_key.p12）。
+#   合言葉は Mac のキーチェーン（項目名「LARU Android upload key」）から読む。表示しない・ファイルに書かない。
+#   Google Play は、登録した鍵の署名しか受け付けない。新しい鍵は作らない（指紋が違えば、ここで止める）
+# ・版の番号（versionCode）は日時（日本時間の yy＋年内の日＋時分。例 263491851）。12/15 に上げた 263491851 と同じ決め方で、いつも前より大きくなる
 # ・google-services.json（Firebase）が android/app にあれば、通知を使えるビルドになる（無ければ、通知の欄を出さないビルド）
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,7 +18,12 @@ M="$(cd "$HERE/.." && pwd)"
 OUT="${1:?結果のフォルダを指定}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 LOG="$OUT/android-release.log"
 say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$LOG"; }
-SIGN="${LARU_ANDROID_SIGNING:-$HOME/.laru-release/android/upload.properties}"
+KS="${LARU_ANDROID_KEYSTORE:-$HOME/Documents/LARUVisona/機密/LARU_android_upload_key.p12}"; ALIAS=laru-upload
+KC_SVC="LARU Android upload key"
+# Google Play に登録してあるアップロード鍵の証明書の指紋（Play Console の「アプリの署名」に上げた 12/15 の aab と同じ。公開してよい値）
+PLAY_UPLOAD_SHA256="C4:C5:D7:AB:A5:CB:2E:9C:FB:26:D6:D6:23:7E:A1:CC:14:1C:84:BE:A1:78:CE:C9:94:CF:5D:60:C0:C7:A8:DC"
+# いままでに Google Play へ上げた、いちばん大きい番号（これより大きくないと、上げられない）
+PLAY_LAST_CODE=263491851
 export LARUBOT_ORIGIN="${LARUBOT_ORIGIN:-https://larubot.tokyo}" API_ORIGIN="${API_ORIGIN:-https://laruvisona.jp}"
 
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
@@ -26,7 +33,14 @@ if [ -z "${JAVA_HOME:-}" ] && [ -d "/Applications/Android Studio.app/Contents/jb
   export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 fi
 [ -n "${JAVA_HOME:-}" ] || { say "Java が見つかりません（Android Studio の Java を使います）"; exit 1; }
-[ -f "$SIGN" ] || { say "署名の鍵の控えがありません（先に android-keystore.sh）：$SIGN"; exit 1; }
+# Java の道具は、Mac の言葉（日本語）で答える。答えを読むので、英語で答えさせる
+EN="-J-Duser.language=en -J-Duser.country=US"
+[ -f "$KS" ] || { say "Google Play に登録したアップロード鍵が見つかりません：$KS"; exit 1; }
+PW="$(security find-generic-password -s "$KC_SVC" -a "$ALIAS" -w 2>/dev/null)" || { say "キーチェーンから、鍵の合言葉（${KC_SVC}）を読めません"; exit 1; }
+# shellcheck disable=SC2086
+FP="$(LARU_PW="$PW" "$JAVA_HOME/bin/keytool" $EN -list -v -keystore "$KS" -storetype PKCS12 -alias "$ALIAS" -storepass:env LARU_PW 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)"
+[ "$FP" = "$PLAY_UPLOAD_SHA256" ] || { unset PW; say "鍵の指紋が、Google Play に登録したものと違います（${FP:-読めません}）。このままでは上げられないので、止めます"; exit 1; }
+say "アップロード鍵：$(basename "$KS")（Google Play に登録したものと同じ指紋）"
 
 # 部品（package-lock が変わったときだけ）
 sum="$(cksum < "$M/package-lock.json")"
@@ -53,24 +67,31 @@ say "通知（Firebase の設定）：$FCM"
 
 # 版と番号
 NAME="$(sed -n 's/^[[:space:]]*versionName "\(.*\)"$/\1/p' "$M/android/app/build.gradle" | head -1)"
-CODE="${LARU_ANDROID_VERSION_CODE:-$(( ( $(date +%s) - 1767193200 ) / 60 ))}"
-[ -n "$NAME" ] && [ "$CODE" -gt 1 ] 2>/dev/null || { say "版（${NAME}）か番号（${CODE}）を決められません"; exit 1; }
+CODE="${LARU_ANDROID_VERSION_CODE:-$(TZ=Asia/Tokyo date +%y%j%H%M)}"
+[ -n "$NAME" ] && [ "$CODE" -gt "$PLAY_LAST_CODE" ] 2>/dev/null && [ "$CODE" -lt 2100000000 ] || { unset PW; say "版（${NAME}）か番号（${CODE}）を決められません（番号は ${PLAY_LAST_CODE} より大きく）"; exit 1; }
 say "版 ${NAME}・番号 ${CODE}"
 
 say "ビルド中（初回は Gradle と依存の取得を含む）"
-(cd "$M/android" && ./gradlew --no-daemon clean bundleRelease assembleRelease -PlaruSigningFile="$SIGN" -PlaruVersionCode="$CODE") > "$OUT/gradle.log" 2>&1 \
-  || { say "ビルドに失敗（gradle.log の最後）"; grep -iE "error|failed|licen[cs]e|what went wrong" -A3 "$OUT/gradle.log" | tail -30 >> "$LOG"; tail -5 "$OUT/gradle.log" >> "$LOG"; exit 1; }
+(cd "$M/android" && LARU_ANDROID_STORE_PASSWORD="$PW" ./gradlew --no-daemon clean bundleRelease assembleRelease -PlaruStoreFile="$KS" -PlaruKeyAlias="$ALIAS" -PlaruVersionCode="$CODE") > "$OUT/gradle.log" 2>&1 \
+  || { unset PW; say "ビルドに失敗（gradle.log の最後）"; grep -iE "error|failed|licen[cs]e|what went wrong" -A3 "$OUT/gradle.log" | tail -30 >> "$LOG"; tail -5 "$OUT/gradle.log" >> "$LOG"; exit 1; }
 AAB="$M/android/app/build/outputs/bundle/release/app-release.aab"
 APK="$M/android/app/build/outputs/apk/release/app-release.apk"
 [ -f "$AAB" ] || { say "aab が見つかりません"; exit 1; }
 [ -f "$APK" ] || { say "apk が見つかりません（署名なしの名前で出ていないか、gradle.log を見る）"; exit 1; }
 
-# 署名を確かめる（証明書の指紋は公開してよい値）
-# Java の道具は、Mac の言葉（日本語）で答える（「jarが検証されました。」）。答えを読むので、英語で答えさせる（2026-12-25：日本語の Mac で、ここで止まった）
-EN="-J-Duser.language=en -J-Duser.country=US"
+unset PW
+# 署名を確かめる：できた aab と apk の証明書の指紋が、Google Play に登録したものと同じこと（証明書の指紋は公開してよい値）
 # shellcheck disable=SC2086
 "$JAVA_HOME/bin/jarsigner" $EN -verify "$AAB" > "$OUT/jarsigner.log" 2>&1 && grep -q 'jar verified' "$OUT/jarsigner.log" || { say "aab の署名を確かめられません（jarsigner.log）"; exit 1; }
-FP="$(KSPASS="$(sed -n 's/^storePassword=//p' "$SIGN")" "$JAVA_HOME/bin/keytool" $EN -list -v -keystore "$(sed -n 's/^storeFile=//p' "$SIGN")" -alias "$(sed -n 's/^keyAlias=//p' "$SIGN")" -storepass:env KSPASS 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)"
+APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort | tail -1)"
+for f in "$AAB" "$APK"; do
+  # aab は jar の署名。apk は、新しい Android 向けだと jar の署名が無い（APK 署名 v2 以降だけ）ので、apksigner で読む
+  # shellcheck disable=SC2086
+  got="$("$JAVA_HOME/bin/keytool" $EN -printcert -jarfile "$f" 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1)"
+  if [ -z "$got" ] && [ -x "$APKSIGNER" ]; then got="$("$APKSIGNER" verify --print-certs "$f" 2>/dev/null | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')"; fi
+  [ "$got" = "$PLAY_UPLOAD_SHA256" ] || { say "$(basename "$f") の署名が、Google Play に登録した鍵のものではありません（${got:-読めません}）"; exit 1; }
+done
+FP="$PLAY_UPLOAD_SHA256"
 
 BASE="LARU-android-${NAME}-${CODE}"
 cp "$AAB" "$OUT/$BASE.aab" && cp "$APK" "$OUT/$BASE.apk" || { say "できたものを写せません"; exit 1; }

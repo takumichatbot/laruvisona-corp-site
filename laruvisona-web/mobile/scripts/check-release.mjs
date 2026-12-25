@@ -85,12 +85,16 @@ if (process.argv.includes('--synced')) {
   // 「この iPhone に保存する」（plugins/laru-keep。いまは iOS だけ。2026-12-22）
   if (exists('ios/App/App/capacitor.config.json')) must((JSON.parse(read('ios/App/App/capacitor.config.json')).packageClassList || []).includes('LaruKeepPlugin'), 'iOS に LaruKeepPlugin（この iPhone に保存する）が入っていない');
   if (exists('android/app/src/main/assets/capacitor.plugins.json')) must(/jp\.laruvisona\.larustore\.LaruStorePlugin/.test(read('android/app/src/main/assets/capacitor.plugins.json')), 'Android に LaruStorePlugin（アプリ内課金）が入っていない');
+  // 「この端末に保存する」（plugins/laru-keep/android。2026-12-25）
+  if (exists('android/app/src/main/assets/capacitor.plugins.json')) must(/jp\.laruvisona\.larukeep\.LaruKeepPlugin/.test(read('android/app/src/main/assets/capacitor.plugins.json')), 'Android に LaruKeepPlugin（この端末に保存する）が入っていない');
   for (const p of ['android/app/src/main/assets/capacitor.config.json', 'ios/App/App/capacitor.config.json']) {
     if (!exists(p)) { problems.push(`${p} がない（release で npx cap sync していない）`); continue; }
     const c = JSON.parse(read(p));
     must(c.appId === APP_ID, `${p} の appId が ${APP_ID} でない（${c.appId}）`);
     must(!c.server?.url && !c.server?.allowNavigation && !c.server?.cleartext, `${p} に server.url / allowNavigation / cleartext がある`);
     must(!c.android?.allowMixedContent, `${p} に android.allowMixedContent がある（debug-local のまま同期した）`);
+    // Capacitor の記録には、プラグインへ渡した中身（ログインのパスワードも）が書かれる。release では出さない（capacitor.config.ts）
+    must(c.loggingBehavior === 'none', `${p} の loggingBehavior が none でない（${c.loggingBehavior ?? '無い'}）`);
   }
 }
 

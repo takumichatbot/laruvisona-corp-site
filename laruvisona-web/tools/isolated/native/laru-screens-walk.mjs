@@ -23,7 +23,8 @@ let n = 0; const wide = []; const bad = []; const low = [];
 const look = () => cmd('look');
 const KNOWN = /予約台帳につながりません/;   // larubot の例の中に、わざと入っている「つながらない」の文
 const settle = async () => { await sleep(250); for (let i = 0; i < 60; i++) { const s = await look(); if (!s.loading) { await sleep(150); return s; } await sleep(200); } return look(); };
-const shoot = async (name) => { await sleep(argv.platform === 'web' ? 60 : 300); await dev.shot(`${tag}-${String(++n).padStart(3, '0')}-${name.replace(/[^\w.-]+/g, '_')}`); };
+// エミュレーターは描くのが遅い（入りの動きの途中が写る）ので、Android は長めに待つ
+const shoot = async (name) => { await sleep(argv.platform === 'web' ? 60 : argv.platform === 'android' ? 700 : 300); await dev.shot(`${tag}-${String(++n).padStart(3, '0')}-${name.replace(/[^\w.-]+/g, '_')}`); };
 /** 今の画面を撮る（長い画面は、下まで送ったところも） */
 async function keep(name) {
   const s = await settle();
@@ -74,7 +75,11 @@ if (TABS.includes('hp')) await step('hp の画面', async () => {
   for (let i = 0; i < 80; i++) {
     const at = (await look()).labels.findIndex((x) => !done.has(x)); if (at < 0) break;
     const label = (await look()).labels[at]; done.add(label);
+    // 外のブラウザを開くボタンは、ここでは押さない（本物の端末では、アプリが裏に回って WebView が止まる。開いて戻る確かめは laru-android-check.mjs）
+    if (argv.platform !== 'web' && /^サイトを見る/.test(label)) { log(`  HP ${at} 「${label}」は押さない（外のブラウザが開く）`); continue; }
     if ((await tryCmd('click', { sel: 'main button', n: at }))?.error) { bad.push(`HP の「${label}」：押せない`); continue; }
+    // それでも、ほかのアプリが前に出たら（Android）、戻るボタンで戻してから続ける
+    if (dev.front && !dev.front()) { log(`  HP ${at} 「${label}」：ほかのアプリが前に出た（戻します）`); for (let k = 0; k < 3 && !dev.front(); k++) { dev.back(); await sleep(1200); } if (!dev.front()) await dev.launch(); await sleep(800); }
     const s = await settle();
     if (s.preview) { await keep('hp-preview'); await click('[data-testid="preview-overlay"] button'); await settle(); continue; }
     if (s.sheet) { await keep(`hp-sheet-${i}`); await closeSheet(); continue; }

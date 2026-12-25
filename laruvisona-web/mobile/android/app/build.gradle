@@ -1,14 +1,14 @@
 apply plugin: 'com.android.application'
 
-// Google Play へ出すビルド（2026-12-25）：署名の鍵と版の番号は、リポジトリに置かずに、ビルドのときに渡す。
-//   ./gradlew bundleRelease -PlaruSigningFile=<鍵の場所と合言葉を書いたファイル> -PlaruVersionCode=<番号>
-// ・laruSigningFile は、この Mac の ~/.laru-release/android/upload.properties（mobile/scripts/android-keystore.sh が作る。中身は出さない）
+// Google Play へ出すビルド：署名の鍵と版の番号は、リポジトリに置かずに、ビルドのときに渡す（mobile/scripts/android-release.sh）。
+//   LARU_ANDROID_STORE_PASSWORD=… ./gradlew bundleRelease -PlaruStoreFile=<鍵のファイル> -PlaruKeyAlias=<別名> -PlaruVersionCode=<番号>
+// ・鍵は、Google Play に登録してあるアップロード鍵（2026-12-15 に作ったもの。この Mac の書類フォルダの中）。
+//   合言葉は Mac のキーチェーンから読んで、環境変数でだけ渡す（コマンドの行にもファイルにも残さない）
 // ・渡さないとき（手元の確かめの assembleDebug など）は、署名なしの release と、番号 1 のまま
-def laruSigning = new Properties()
-def laruSigningFile = project.findProperty('laruSigningFile')
-if (laruSigningFile && file(laruSigningFile).exists()) {
-    file(laruSigningFile).withInputStream { laruSigning.load(it) }
-}
+def laruStoreFile = project.findProperty('laruStoreFile')
+def laruKeyAlias = (project.findProperty('laruKeyAlias') ?: 'laru-upload').toString()
+def laruStorePassword = System.getenv('LARU_ANDROID_STORE_PASSWORD')
+def laruSigned = laruStoreFile && laruStorePassword && file(laruStoreFile).exists()
 def laruVersionCode = (project.findProperty('laruVersionCode') ?: '1').toString().toInteger()
 
 android {
@@ -29,11 +29,11 @@ android {
     }
     signingConfigs {
         release {
-            if (laruSigning.getProperty('storeFile')) {
-                storeFile file(laruSigning.getProperty('storeFile'))
-                storePassword laruSigning.getProperty('storePassword')
-                keyAlias laruSigning.getProperty('keyAlias')
-                keyPassword laruSigning.getProperty('keyPassword')
+            if (laruSigned) {
+                storeFile file(laruStoreFile)
+                storePassword laruStorePassword
+                keyAlias laruKeyAlias
+                keyPassword laruStorePassword
             }
         }
     }
@@ -41,7 +41,7 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            if (laruSigning.getProperty('storeFile')) {
+            if (laruSigned) {
                 signingConfig signingConfigs.release
             }
         }

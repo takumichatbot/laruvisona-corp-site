@@ -19,6 +19,9 @@ const config: CapacitorConfig = {
   appId: 'jp.laruvisona.laru',
   appName: 'LARU',
   webDir: 'dist',
+  // Capacitor の記録（プラグインへ渡した中身＝ログインのメールアドレスやパスワードも書かれる）は、release では出さない。
+  // 何も書かなくても、デバッグできないビルドでは出ない（既定の 'debug'）が、ここで決めておく。2026-12-25：Android の確かめで、debug のビルドの記録に出るのを見た
+  loggingBehavior: target === 'release' ? 'none' : 'debug',
   server: { androidScheme: 'https' },
   ios: { contentInset: 'never' },
   android: target === 'debug-local' ? { allowMixedContent: true } : {},
