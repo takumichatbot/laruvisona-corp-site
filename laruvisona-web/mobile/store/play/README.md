@@ -26,7 +26,13 @@
   - サービスアカウント `laru-server@laruvisona-laru.iam.gserviceaccount.com`（役割：Firebase Cloud Messaging API 管理者）。
     Play Console の「ユーザーと権限」に招待ずみ。LARU に付けた権限：アプリ情報の閲覧・売上データの表示・注文と定期購入の管理・
     テスト版トラックとしてのアプリのリリース・ストアでの表示の管理（商品を作り終えたら、最後の 1 つは外してよい）。
-    鍵（JSON）は、まだ作っていない（Chrome で Google の本人確認が要る。オーナーの操作待ち）
+    **鍵（JSON）は 1 つ**（12/25 22:23 に作った。期限なし）：Mac の `~/Documents/LARUVisona/機密/LARU_google_service_account.json`。
+    Play（`laru-play.py` は `LARU_PLAY_SA` で渡す）と FCM（`--key`）の両方に、この 1 つを使う。Render へは、まだ入れていない
+  - **鍵を作り直すとき**：組織（laruvisona.jp）には、Google が新しい組織へ最初から入れる決まり `iam.managed.disableServiceAccountKeyCreation`
+    （サービスアカウントの鍵を作れない）がかかっている。12/25 は、オーナーに聞いたうえで、①組織の IAM で info@ に「組織ポリシー管理者」を付ける
+    ②「組織のポリシー」で、プロジェクト LARU だけ「親のポリシーをオーバーライド → 適用オフ」③鍵を作る ④「親のポリシーを継承する」に戻す
+    ⑤役割を外す、の順で行った（外していたのは 22:23〜22:27 の 4 分ほど）。いまは、決まりも役割も元のまま。鍵のページは、Google の本人確認
+    （パスキー）を通したブラウザでしか開けない。ダウンロードは Mac の Chrome で行う（Claude の中のブラウザは、保存の窓に答えられない）
 - **Play Console の申告（12/25 に入れた。どれも保存だけで、審査へは送っていない）**：
   - ストアの設定：カテゴリ「ビジネス」・連絡先 info@laruvisona.jp・https://laruvisona.jp
   - プライバシー ポリシー https://laruvisona.jp/privacy・広告なし・広告 ID を使わない・行政アプリでない・金融取引機能なし・健康の機能なし・事業者として出す
@@ -100,7 +106,8 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
 3. Play Console（オーナーのサインイン）：アプリを作る・掲載の文と写真・データセーフティ・対象年齢・審査用のログイン情報・配る国＝日本。
    **最初の 1 回の aab は、画面から内部テストへ上げる**（API は、1 つ上がっているアプリにしか使えない）。
 4. Google Cloud：サービスアカウント（Play Developer API）を作り、Play Console の「ユーザーと権限」に招く。
-   鍵（JSON）は Mac の `~/.laru-release/android/play-service-account.json` と、Render の `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` に置く。
+   鍵（JSON）は Mac の `~/Documents/LARUVisona/機密/LARU_google_service_account.json`（道具へは `LARU_PLAY_SA` で渡す）と、
+   Render の `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`・`FCM_SERVICE_ACCOUNT_JSON`（同じ鍵）に置く。
 5. `laru-play.py products --apply` で、定期購入 21・1 回きり 2 を作る（課金の部品が入った aab が上がったあとでないと作れない）。
 6. 購入の知らせ（RTDN）：Pub/Sub のトピックと push の登録（宛先 `https://laruvisona.jp/api/store/google/rtdn`・OIDC つき）。
    Render に `GOOGLE_PLAY_RTDN_AUDIENCE`・`GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT`。Play Console の「収益化のセットアップ」にトピックを入れる。
@@ -123,8 +130,13 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
 - aab を上げる：`POST …/edits` → `POST /upload/…/edits/{id}/bundles?uploadType=media` → `PUT …/edits/{id}/tracks/{track}` → `POST …/edits/{id}:commit`。
   内部テストのトラックの名前は、説明書では `qa`（これまでの道具では `internal`）。`laru-play.py` は、アプリにあるほうを使う。
 - 掲載の文・写真・データセーフティにも API がある（`edits.listings`・`edits.images`・`applications.dataSafety`）。まだ使っていない。
-- **まだ本物で確かめていないこと**：`regionsVersion.version` の値（道具の初めの値は `2022/02`。合わなければ API が断る）、
-  1 回きりの商品の URL の大文字・小文字、内部テストのトラックの名前。最初に `status` を流して確かめる。
+- **本物で確かめたこと（12/25 22:27・`status`）**：鍵で読める（招待から 2 時間ほど）。商品は 0・トラックは `production`・`beta`・`alpha`・`internal`
+  （内部テストの名前は `internal`。263491851 が completed）。1 回きりの商品の一覧は `/oneTimeProducts`（大文字まじり）で読めた。
+- 説明書で確かめ直したこと（12/25）：作る・直すは `PATCH …/onetimeproducts/{productId}`（小文字）、一覧・状態は `…/oneTimeProducts…`（大文字まじり）。
+  `regionsVersion` は、定期購入を作るときも、1 回きりの商品を直すときも必須。名前（title）は 55 字まで・説明は 200 字まで。
+  定期購入の `listings[]` には、アプリの既定の言葉（ja-JP）が要る。買う選び方は、buyOption か rentOption のどちらか 1 つ。
+- **まだ本物で確かめていないこと**：`regionsVersion.version` の値（道具の初めの値は `2022/02`。Google のヘルプには、いまは値が書かれていない。
+  合わなければ API が断るので、そのときは `LARU_PLAY_REGIONS_VERSION` で渡す）、商品を作る・有効にする・aab を上げる（`--apply`）。
 
 ## iPhone 版との違い（アプリの中）
 
@@ -167,8 +179,13 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
   adbd（道具の打ち込み）の 1 行ずつだけ。**アプリが書いた行は 0**。落ちた記録 0。
   通知（本物の FCM。Firebase のコンソールの「テスト メッセージを送信」から、エミュレーターの登録へ 1 通）：オンにする前は登録を作らない／
   オンにすると許可の窓が出て、登録（142 文字）がサーバーへ届く／裏にいるときに届いて、チャンネル laru_default・アイコン・色（#0EA5E9）で出る／
-  押すと、行き先（`/laru/call`＝電話のタブ）が開く。まだ：開いているとき・止まっているとき・オフにしたあと（サーバーと同じ送り方で送るには、
-  サービスアカウントの鍵が要る。鍵ができたら `laru-android-push.mjs --key` で通す）。
+  押すと、行き先（`/laru/call`＝電話のタブ）が開く。
+- 6 回目（`-gpu host`・97a1313・鍵あり＝サーバーと同じ送り方 `lib/app-push-senders.ts` で、本物の FCM へ）：通知 10／10。
+  開いているときに届いて出る／裏にいるときに出る／押すと電話のタブ／オフにすると、サーバーの結び付きが外れ、端末の登録も消える
+  （古い登録へ送ると、FCM が「もう無い（unregistered）」と答え、通知は出ない）／落ちた記録 0。
+  **「止まっているとき」は、この回は確かめられていない**：裏へ回した直後の `am kill` では、端末がプロセスを終わらせず、裏にいるときと同じ場面になった
+  （通知は出て、押すとチャットのタブが開いた）。道具を直した：`am kill` で終わらなければ `am stop-app`（設定の「実行中のアプリ」の「停止」と同じ。
+  強制停止ではない）で終わらせ、プロセスが無いのを見てから送る。終わらせられなければ、通ったことにしない。次の回で見る。
 
 ### Mac のエミュレーターで確かめること（上の 4 つ）
 

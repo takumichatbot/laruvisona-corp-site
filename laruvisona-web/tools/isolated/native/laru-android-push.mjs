@@ -167,9 +167,21 @@ if (ready) {
     return inApp() && alive && /LARU CALL/.test(h1);
   });
   if (KEY) {
-    await step('止まっているとき（裏で終了された）：通知が出て、押すと起動して行き先が開く', async () => {
-      clearAll(); key(3); await sleep(1200); shell(`am kill ${BUNDLE}`); await sleep(1500);
-      const before = pidOf(); note(`アプリのプロセス：${before ? 'まだ動いている（端末が終了させなかった）' : '止まっている'}`);
+    await step('止まっているとき（アプリのプロセスが無い）：通知が出て、押すと起動して行き先が開く', async () => {
+      clearAll(); key(3); await sleep(2500);
+      // 裏で終わらせる。裏へ回した直後は、端末が「まだ使うかもしれない」と見て am kill では終わらせないことがある（6 回目）。
+      // そのときは am stop-app：設定の「実行中のアプリ」の「停止」と同じ止め方（Android 14 から）。強制停止（force-stop）ではないので、通知は届くはず。
+      // force-stop は使わない（強制停止したアプリには、開き直すまで FCM が届かない。ふつうの人の「アプリを閉じた」とは違う）
+      let how = '';
+      for (const c of ['am kill', 'am stop-app']) {
+        if (!pidOf()) break;
+        shell(`${c} ${BUNDLE}`);
+        for (let i = 0; i < 8 && pidOf(); i++) await sleep(500);
+        if (!pidOf()) how = c;
+      }
+      const stopped = !pidOf(); note(`アプリのプロセス：${stopped ? `止まっている（${how || 'はじめから無い'}）` : 'まだ動いている（端末が終了させなかった）'}`);
+      // 止められなかったら、この場面は確かめられていない。通ったことにしない
+      if (!stopped) return false;
       const r = send('LARU の確かめ（止まっているとき）', 'チャットで担当者が呼ばれました', '/laru/chat'); note(`送った答え：${r}`);
       if (r !== 'sent') return false;
       const p = await waitPosted('止まっているとき', 40000); note(`出た通知：${JSON.stringify(p)}`);
