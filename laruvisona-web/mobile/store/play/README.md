@@ -37,6 +37,8 @@
     「ストアでの表示の管理」（商品・掲載）・「テスト版トラックとしてのアプリのリリース」（aab）・公開前は「未公開のアプリの編集、削除」も足す →
     道具を流す → 同じ画面で外す → `laru-play.py access` で、サーバーの口に届くことを確かめる。
     （12/25 23:03〜12/26 00:20 は、商品 23 個・aab・掲載を入れるために、この 3 つを付けていた）
+    減らしたあとの確かめ（12/26 00:26・`access`）：返金・取り消しの一覧 200／定期購入・1 回きりの商品の読み取りは、でたらめのトークンに 400（Invalid Value）
+    ＝届いている。`status`（商品 23 個・トラック）も、読み取りの権限だけで読めた。本物の購入での確かめは、テスト購入のときに行う
     **鍵（JSON）は 1 つ**（12/25 22:23 に作った。期限なし）：Mac の `~/Documents/LARUVisona/機密/LARU_google_service_account.json`。
     Play（`laru-play.py` は `LARU_PLAY_SA` で渡す）と FCM（`--key`）の両方に、この 1 つを使う。Render にも、同じ鍵が入っている（12/25 23:46）
   - **鍵を作り直すとき**：組織（laruvisona.jp）には、Google が新しい組織へ最初から入れる決まり `iam.managed.disableServiceAccountKeyCreation`
