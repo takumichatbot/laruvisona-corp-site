@@ -21,7 +21,7 @@ const read = (path: string) => fs.readFileSync(new URL(`../${path}`, import.meta
 process.env.NEXT_PUBLIC_LARUBOT_PUBLIC_ID = '501609c7-23e3-4d03-be1f-f9699dd2842e';
 process.env.LARUBOT_API_URL = 'https://larubot.example';
 
-const { listArticles, getArticle, isValidSlug } = await import('../lib/laruseo-articles');
+const { listArticles, getArticle, isValidSlug, readArticle, keepStaleWhenUnreachable, LaruseoUnreachableError, listArticlePage, listAllArticles, ARTICLE_PAGE_SIZE } = await import('../lib/laruseo-articles');
 
 const real = globalThis.fetch;
 /** 次の1回の fetch をこの応答に差し替える。URLも覚えておく。 */
@@ -153,6 +153,171 @@ test('本文が空の記事は、ページを作らない', async () => {
   assert.equal(await getArticle('post-1'), null);
 });
 
+test('「無い」と「届かない」を分ける（届かないときに、ある記事を 404 として作り置かないため）', async () => {
+  // 2026-12-25：本番と同じ組み立てで、larubot が落ちている間の作り直しが、記事を 404・一覧を空（noindex）にして作り置くことを確かめた
+  stub(() => ({ status: 404, body: null }));
+  assert.deepEqual(await readArticle('post-1'), { kind: 'missing' });
+  for (const status of [500, 502, 503, 429]) {
+    stub(() => ({ status, body: null }));
+    assert.deepEqual(await readArticle('post-1'), { kind: 'unreachable' }, String(status));
+  }
+  stub(() => Promise.reject(new Error('timeout')));
+  assert.deepEqual(await readArticle('post-1'), { kind: 'unreachable' });
+  stub(() => ({ body: 'こわれた答え' }));
+  assert.deepEqual(await readArticle('post-1'), { kind: 'unreachable' }, '読めない答えは、無いとは言い切れない');
+  stub(() => ({ body: { success: false } }));
+  assert.deepEqual(await readArticle('post-1'), { kind: 'missing' }, '向こうが、記事は無いと答えた');
+  stub(() => article('<p>本文</p>'));
+  const ok = await readArticle('post-1');
+  assert.equal(ok.kind, 'ok');
+  // 形の合わない slug は、取りに行かずに「無い」
+  const seen = stub(() => ({ body: {} }));
+  assert.deepEqual(await readArticle('../../admin'), { kind: 'missing' });
+  assert.equal(seen.length, 0);
+});
+
+test('届かないとき：本番のサーバーでは投げて、前に作れたページを残す。組み立て・開発・試験では投げない', () => {
+  assert.throws(() => keepStaleWhenUnreachable(true, { NODE_ENV: 'production' }), LaruseoUnreachableError);
+  assert.throws(() => keepStaleWhenUnreachable(true, { NODE_ENV: 'production', NEXT_PHASE: 'phase-production-server' }), LaruseoUnreachableError);
+  // 組み立てのとき（next build）：larubot が落ちている日に、配備そのものを止めない
+  assert.doesNotThrow(() => keepStaleWhenUnreachable(true, { NODE_ENV: 'production', NEXT_PHASE: 'phase-production-build' }));
+  assert.doesNotThrow(() => keepStaleWhenUnreachable(true, { NODE_ENV: 'development' }));
+  assert.doesNotThrow(() => keepStaleWhenUnreachable(true, {}));
+  assert.doesNotThrow(() => keepStaleWhenUnreachable(false, { NODE_ENV: 'production' }));
+});
+
+test('ページ：一覧・記事・サイトマップは、届かないときに前のものを残す', () => {
+  const list = fs.readFileSync(new URL('../app/blog/list.tsx', import.meta.url), 'utf8');
+  const first = fs.readFileSync(new URL('../app/blog/page.tsx', import.meta.url), 'utf8');
+  const later = fs.readFileSync(new URL('../app/blog/page/[n]/page.tsx', import.meta.url), 'utf8');
+  const one = fs.readFileSync(new URL('../app/blog/[slug]/page.tsx', import.meta.url), 'utf8');
+  const map = fs.readFileSync(new URL('../app/sitemap.ts', import.meta.url), 'utf8');
+  // 一覧：読む所は 1 つ（loadBlogPage）。そこで、届かない・次のページを確かめられなかった、のどちらでも前のページを残す
+  assert.match(list, /keepStaleWhenUnreachable\(data\.reason === 'unreachable' \|\| data\.nextUnknown\)/);
+  for (const [name, src] of [['1 ページ目', first], ['2 ページ目から', later]] as const) {
+    assert.match(src, /await loadBlogPage\(/, name);
+    assert.doesNotMatch(src, /listArticlePage\(|listArticles\(/, `${name}：じかに読まない（届かないときの扱いが抜ける）`);
+  }
+  assert.match(one, /keepStaleWhenUnreachable\(r\.kind === 'unreachable'\)/);
+  assert.doesNotMatch(one, /await getArticle\(/, '記事のページは、ある・無い・届かないを分けて読む（readArticle）');
+  assert.match(map, /keepStaleWhenUnreachable\(reason === 'unreachable' \|\| !complete\)/);
+});
+
+/* ── 一覧のページ送り ────────────────────────────── */
+
+/** 一覧の口の替え玉：total 本の記事を、1 回に cap 件まで（larubot と同じく、頼んだ数が多くても cap まで） */
+function listStub(total: number, o: { cap?: number; hasMore?: 'right' | 'never'; failPage?: number } = {}) {
+  const cap = o.cap ?? 24;
+  return stub((url) => {
+    const u = new URL(url);
+    const limit = Math.min(cap, Number(u.searchParams.get('limit')));
+    const page = Number(u.searchParams.get('page'));
+    if (o.failPage === page) return { status: 503, body: null };
+    const from = (page - 1) * limit;
+    const rows = Array.from({ length: Math.max(0, Math.min(limit, total - from)) }, (_, i) => ({ slug: `post-${from + i + 1}`, title: `記事 ${from + i + 1}` }));
+    return { body: { success: true, articles: rows, has_more: o.hasMore === 'never' ? false : from + rows.length < total } };
+  });
+}
+
+test('一覧は、どこでも 24 件ずつ読む（larubot の一覧の口は、頼んだ数が多くても 24 件まで）', async () => {
+  assert.equal(ARTICLE_PAGE_SIZE, 24);
+  const seen = listStub(30);
+  const p1 = await listArticlePage(1);
+  assert.match(seen[0], /articles\?limit=24&page=1$/);
+  assert.equal(p1.articles.length, 24);
+  assert.deepEqual([p1.page, p1.hasNext, p1.nextUnknown, p1.ok], [1, true, false, true]);
+  assert.equal(seen.length, 1, '続きがあると分かっているときは、次のページを覗かない');
+  const p2 = await listArticlePage(2);
+  assert.equal(p2.articles.length, 6);
+  assert.equal(p2.articles[0].slug, 'post-25');
+  assert.deepEqual([p2.page, p2.hasNext, p2.nextUnknown], [2, false, false]);
+  // 最後のページより先：0 件（ページ側で 404 にする）
+  const p3 = await listArticlePage(3);
+  assert.deepEqual([p3.ok, p3.articles.length, p3.hasNext], [true, 0, false]);
+});
+
+test('「続きがある」が偽でも、ページが満杯なら、次のページを 1 回だけ覗く', async () => {
+  // 向こうの「続きがある」が当てにならなくても、前の記事への道を失わない
+  let seen = listStub(30, { hasMore: 'never' });
+  const p1 = await listArticlePage(1);
+  assert.equal(p1.hasNext, true);
+  assert.equal(seen.length, 2);
+  assert.match(seen[1], /limit=24&page=2$/);
+  // ちょうど 24 本：覗いて、無いと分かる
+  seen = listStub(24);
+  const exact = await listArticlePage(1);
+  assert.deepEqual([exact.articles.length, exact.hasNext, exact.nextUnknown], [24, false, false]);
+  assert.equal(seen.length, 2);
+  // 満杯でないなら、覗かない
+  seen = listStub(5);
+  assert.equal((await listArticlePage(1)).hasNext, false);
+  assert.equal(seen.length, 1);
+  // 覗いた先に届かなかった：分からない、と返す（本番では、前に作れたページを残す）
+  listStub(30, { hasMore: 'never', failPage: 2 });
+  const unknown = await listArticlePage(1);
+  assert.deepEqual([unknown.ok, unknown.articles.length, unknown.hasNext, unknown.nextUnknown], [true, 24, false, true]);
+  // そのページ自体に届かなかった
+  listStub(30, { failPage: 1 });
+  const down = await listArticlePage(1);
+  assert.deepEqual([down.ok, down.reason, down.hasNext, down.nextUnknown], [false, 'unreachable', false, false]);
+});
+
+test('サイトマップ用：公開している記事の全部を、ページを順に読んで集める', async () => {
+  let seen = listStub(53);
+  let all = await listAllArticles();
+  assert.deepEqual([all.ok, all.complete, all.articles.length], [true, true, 53]);
+  assert.equal(seen.length, 3);
+  assert.equal(all.articles[52].slug, 'post-53');
+  // 「続きがある」が偽でも、満杯のあいだは読み進める（空のページで止まる）
+  seen = listStub(48, { hasMore: 'never' });
+  all = await listAllArticles();
+  assert.deepEqual([all.complete, all.articles.length], [true, 48]);
+  assert.equal(seen.length, 3, '2 ページとも満杯なので、3 ページ目（0 件）まで読んで止まる');
+  // 0 本
+  listStub(0);
+  all = await listAllArticles();
+  assert.deepEqual([all.ok, all.complete, all.articles.length], [true, true, 0]);
+  // 1 ページ目から届かない：0 件・届かない
+  listStub(53, { failPage: 1 });
+  all = await listAllArticles();
+  assert.deepEqual([all.ok, all.reason, all.complete, all.articles.length], [false, 'unreachable', false, 0]);
+  // 途中から届かない：読めた分だけ・終わっていない（本番では、前に作れたサイトマップを残す）
+  listStub(53, { failPage: 2 });
+  all = await listAllArticles();
+  assert.deepEqual([all.ok, all.complete, all.articles.length], [true, false, 24]);
+});
+
+test('サイトマップ用：読んでいる間に記事が増えて、同じ記事が次のページにも出たら、1 回だけ数える', async () => {
+  // 1 ページ目を読んだあとに新しい記事が 1 本出ると、全体が 1 つ後ろへずれて、24 本目が 2 ページ目の頭にも出る
+  let shifted = false;
+  stub((url) => {
+    const page = Number(new URL(url).searchParams.get('page'));
+    const total = shifted ? 31 : 30;
+    const offset = shifted ? 1 : 0;   // ずれたあとは、番号が 1 つ後ろへ
+    const from = (page - 1) * 24;
+    const rows = Array.from({ length: Math.max(0, Math.min(24, total - from)) }, (_, i) => ({ slug: `post-${from + i + 1 - offset}`, title: `記事 ${from + i + 1 - offset}` }));
+    if (page === 1) shifted = true;
+    return { body: { success: true, articles: rows, has_more: from + rows.length < total } };
+  });
+  const all = await listAllArticles();
+  const slugs = all.articles.map((a) => a.slug);
+  assert.equal(new Set(slugs).size, slugs.length, '同じ slug を 2 回載せない');
+  assert.equal(slugs.length, 30);
+});
+
+test('ページ送り：2 ページ目からの URL・1 ページ目へ戻す・無いページ', () => {
+  const list = fs.readFileSync(new URL('../app/blog/list.tsx', import.meta.url), 'utf8');
+  const later = fs.readFileSync(new URL('../app/blog/page/[n]/page.tsx', import.meta.url), 'utf8');
+  assert.match(list, /page > 1 \? `\/blog\/page\/\$\{page\}` : '\/blog'/, '1 ページ目の URL は /blog だけ');
+  assert.match(list, /rel="prev"/); assert.match(list, /rel="next"/);
+  assert.match(list, /\{\(page > 1 \|\| hasNext\) && \(/, '続きが無い 1 ページ目には、ページ送りを出さない');
+  assert.match(list, /alternates: \{ canonical: url \}/, 'ページごとに、自分の URL を正規にする');
+  assert.match(later, /if \(n === 1\) permanentRedirect\('\/blog'\)/, '/blog/page/1 は /blog へ');
+  assert.match(later, /\^\[1-9\]\\d\{0,2\}\$/, '頭に 0 の付く数・小数・文字は、無いページ');
+  assert.match(later, /if \(data\.articles\.length === 0 && data\.reason !== 'unreachable'\) notFound\(\)/, '最後のページより先は 404');
+  assert.match(later, /generateStaticParams\(\): \{ n: string \}\[\] \{\s+return \[\];/, '組み立てのときは作らず、開かれたときに作る');
+});
+
 test('経路を抜ける slug では、そもそも取りに行かない', async () => {
   const seen = stub(() => ({ body: {} }));
   assert.equal(await getArticle('../../admin'), null);
@@ -162,14 +327,15 @@ test('経路を抜ける slug では、そもそも取りに行かない', async
 /* ── ページ側 ─────────────────────────────────── */
 
 test('/blog は向こうの script 札をやめ、サーバー側で記事を取る', () => {
-  const page = read('app/blog/page.tsx');
-  assert.match(page, /await listArticles\(/);
+  // 一覧の中身は list.tsx（1 ページ目と、2 ページ目からで同じもの）
+  const page = read('app/blog/page.tsx') + read('app/blog/list.tsx');
+  assert.match(page, /await listArticlePage\(/);
   assert.doesNotMatch(page, /LaruSeoBlog|blog\.js/, 'ブラウザで描くと、こちらのHTMLに文字が載らない');
   assert.ok(!fs.existsSync(new URL('../components/LaruSeoBlog.tsx', import.meta.url)));
 });
 
 test('記事が0件のあいだは、検索側へ出さない', () => {
-  const page = read('app/blog/page.tsx');
+  const page = read('app/blog/list.tsx');
   assert.match(page, /robots: empty \? \{ index: false, follow: true \} : undefined/);
   assert.match(page, /記事はまだありません/);
   assert.match(page, /reason === 'unreachable'/, '0件と、取れなかったを書き分ける');

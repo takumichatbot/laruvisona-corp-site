@@ -108,3 +108,21 @@ test('会社の取り違え：画面を描いたときの会社とトークン�
   assert.equal(companyMismatch(null, 'cmp_a'), true, '画面の会社が送られてこない');
   assert.equal(companyMismatch('cmp_a', null), true, '会社なしのトークン');
 });
+
+test('知らせ：会社の記事が変わった（content-changed）を読む。知らないサービスは控えるだけ・形の合わない slug は断る', async () => {
+  const { verify, set } = setup();
+  const one = await verify(set({ [LARU_EVENT.contentChanged]: { cid: 'cmp_a', service: 'seo', slug: 'website-production-cost-itabashi-2026' } }));
+  assert.deepEqual(one.kind === 'content-changed' && [one.cid, one.service, one.slug], ['cmp_a', 'seo', 'website-production-cost-itabashi-2026']);
+  const all = await verify(set({ [LARU_EVENT.contentChanged]: { cid: 'cmp_a', service: 'seo' } }));
+  assert.equal(all.kind === 'content-changed' && all.slug, null, 'slug が無ければ、その会社の記事のどれか（一覧ごと）');
+  const other = await verify(set({ [LARU_EVENT.contentChanged]: { cid: 'cmp_a', service: 'hp', slug: 'x' } }));
+  assert.equal(other.kind, 'unknown', 'あとから足されたサービスは、受け取って控えるだけ（送り直しを繰り返させない）');
+  for (const slug of ['../admin', 'a/b', 'a b', '', 5]) {
+    await rejects(verify(set({ [LARU_EVENT.contentChanged]: { cid: 'cmp_a', service: 'seo', slug } })), 'set_slug_invalid');
+  }
+  await rejects(verify(set({ [LARU_EVENT.contentChanged]: { service: 'seo', slug: 'x' } })), 'set_cid_invalid');
+  // 控えには、種類だけ（会社・記事は残さない）
+  const args = securityEventRpcArgs(one);
+  assert.deepEqual([args.p_kind, args.p_cid, args.p_sub, args.p_payload], ['unknown', null, null, { type: `${LARU_EVENT.contentChanged}#seo` }]);
+});
+

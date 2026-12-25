@@ -115,49 +115,145 @@ function toSummary(row: unknown): ArticleSummary | null {
 /** 向こうが遅い日に、こちらのページを道連れにしない。 */
 const TIMEOUT_MS = 6000;
 
-async function getJson(path: string): Promise<Record<string, unknown> | null> {
+/**
+ * 記事の読み取りの控え（10 分）に付ける札。larubot から「記事が変わった」と知らせが来たら、この札で控えを古いものにして、
+ * その記事のページ・一覧・サイトマップを、次に開かれたときに作り直す（lib/blog-refresh.ts）。
+ * 札の付いた読み取りを使って作ったページにも、同じ札が付く（Next の決まり）
+ */
+export const ARTICLE_LIST_TAG = 'laruseo-list';
+export const articleTag = (slug: string): string => `laruseo-article:${slug}`;
+
+/**
+ * 読み取りの結果。「無い」（向こうが 404 などで、無いと答えた）と「届かない」（時間切れ・落ちている・答えが壊れている）を分ける。
+ * 分けないと、向こうが少し落ちただけで、ある記事のページを「無い（404）」として 10 分作り置いてしまう（2026-12-25 に、本番と同じ組み立てで確かめた）
+ */
+type Fetched = { kind: 'ok'; json: Record<string, unknown> } | { kind: 'missing' } | { kind: 'unreachable' };
+async function getJson(path: string, tags: string[]): Promise<Fetched> {
   try {
     const res = await fetch(`${base()}${path}`, {
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { Accept: 'application/json' },
       // 毎回取りに行くと、向こうの都合でこちらの表示が揺れる。10分置く。
-      next: { revalidate: 600 },
+      next: { revalidate: 600, tags },
     });
-    if (!res.ok) return null;
+    // 「無い」と言い切れるのは、向こうが、頼み方に対して無いと答えたときだけ。5xx・429 などは「届かない」
+    if (!res.ok) return res.status === 404 || res.status === 410 || res.status === 400 ? { kind: 'missing' } : { kind: 'unreachable' };
     const json = await res.json().catch(() => null);
-    return json && typeof json === 'object' ? json as Record<string, unknown> : null;
+    return json && typeof json === 'object' ? { kind: 'ok', json: json as Record<string, unknown> } : { kind: 'unreachable' };
   } catch {
     // 時間切れ・名前が引けない・向こうが落ちている。
-    // ここで投げるとページ全体が 500 になる。
-    // 呼ぶ側が「いま出せません」を出せるよう null を返す。
-    return null;
+    // ここでは投げない。呼ぶ側が、場面に合わせて決める（keepStaleWhenUnreachable）。
+    return { kind: 'unreachable' };
   }
+}
+
+/**
+ * 作り置きのページ（/blog・/blog/[slug]・サイトマップ）を作り直している途中で、larubot に届かなかったら、投げる。
+ * Next は、作り直しが失敗すると、前に作れたページを出し続けて、次の機会にやり直す。投げずに「無い」「0 件」として返すと、
+ * その結果（404・「いま読み込めません」・noindex・記事の無いサイトマップ）が、次の作り直しまで作り置かれる。
+ * 投げるのは、本番のサーバーだけ。組み立てのとき（next build）は投げない（larubot が落ちている日に、配備そのものを止めない）。
+ * 開発サーバー・試験でも投げない（「いま読み込めません」の画面を、そのまま見られるように）
+ */
+export class LaruseoUnreachableError extends Error {
+  constructor() { super('larubot の記事の口に届きません（前に作ったページを出し続けます）'); this.name = 'LaruseoUnreachableError'; }
+}
+export function keepStaleWhenUnreachable(unreachable: boolean, env: { NODE_ENV?: string; NEXT_PHASE?: string } = process.env): void {
+  if (unreachable && env.NODE_ENV === 'production' && env.NEXT_PHASE !== 'phase-production-build') throw new LaruseoUnreachableError();
+}
+
+/**
+ * 一覧の 1 ページの件数。**どこでも、この数で読む。**
+ * larubot の一覧の口は、1 回に 24 件までしか返さない（limit=50 と頼んでも 24 件）。2026-12-25 に本番で確かめた：
+ * 会社のブログの一覧もサイトマップも、新しい 24 件だけで、それより前の記事（ページは開ける）が、どこからも辿れなくなっていた。
+ * 頼む数を向こうの上限に合わせておけば、「続きがあるか」の数え方が、こちらと向こうでずれない
+ */
+export const ARTICLE_PAGE_SIZE = 24;
+/** 一覧を何ページまで読むか（24 × 40 = 960 本）。向こうの答えがおかしいときに、読み続けないための歯止め */
+const MAX_LIST_PAGES = 40;
+
+/** 一覧を 1 回読む。raw は、向こうが返した行の数（形の合わない行を落とす前。ページが満杯かどうかを見るため） */
+async function fetchList(limit: number, page: number): Promise<{ list: ArticleList; raw: number }> {
+  const id = laruseoPublicId();
+  if (!id) return { list: { articles: [], hasMore: false, ok: false, reason: 'unconfigured' }, raw: 0 };
+
+  const got = await getJson(`/api/seo/public/${encodeURIComponent(id)}/articles?limit=${limit}&page=${page}`, [ARTICLE_LIST_TAG]);
+  // 一覧の口が「無い」と答えるのは、設置 ID が違うときなど。記事を出せないのは同じなので、「届かない」と同じ扱いにする
+  if (got.kind !== 'ok') return { list: { articles: [], hasMore: false, ok: false, reason: 'unreachable' }, raw: 0 };
+  const json = got.json;
+
+  const rows = Array.isArray(json.articles) ? json.articles : [];
+  const articles = rows.map(toSummary).filter((a): a is ArticleSummary => !!a);
+  return { list: { articles, hasMore: json.has_more === true, ok: true, reason: null }, raw: rows.length };
 }
 
 /** 記事の一覧。取れなければ ok:false（「0件」と区別する）。 */
 export async function listArticles(options: { limit?: number; page?: number } = {}): Promise<ArticleList> {
-  const id = laruseoPublicId();
-  if (!id) return { articles: [], hasMore: false, ok: false, reason: 'unconfigured' };
-
   const limit = Math.min(50, Math.max(1, Math.trunc(options.limit ?? 12)));
   const page = Math.min(500, Math.max(1, Math.trunc(options.page ?? 1)));
-
-  const json = await getJson(`/api/seo/public/${encodeURIComponent(id)}/articles?limit=${limit}&page=${page}`);
-  if (!json) return { articles: [], hasMore: false, ok: false, reason: 'unreachable' };
-
-  const rows = Array.isArray(json.articles) ? json.articles : [];
-  const articles = rows.map(toSummary).filter((a): a is ArticleSummary => !!a);
-  return { articles, hasMore: json.has_more === true, ok: true, reason: null };
+  return (await fetchList(limit, page)).list;
 }
 
-/** 記事1本。無ければ null。 */
+/** 一覧の 1 ページ（会社のブログの /blog・/blog/page/N）。 */
+export interface ArticlePage extends ArticleList {
+  page: number;
+  /** 次のページ（もっと前の記事）があるか */
+  hasNext: boolean;
+  /** 次のページがあるかを、確かめられなかった（向こうに届かなかった）。本番では、前に作れたページを残す（keepStaleWhenUnreachable） */
+  nextUnknown: boolean;
+}
+
+/**
+ * 一覧の 1 ページと、次のページがあるかどうか。
+ * 「続きがある」（has_more）が真なら、ある。偽でも、ページが満杯で返ってきたときは、次のページを 1 回だけ覗く
+ * （has_more の数え方に頼り切らない。覗くのは、件数がちょうど 24 の倍数のときだけなので、ふだんは増えない）
+ */
+export async function listArticlePage(page: number): Promise<ArticlePage> {
+  const n = Math.min(500, Math.max(1, Math.trunc(page)));
+  const { list, raw } = await fetchList(ARTICLE_PAGE_SIZE, n);
+  if (!list.ok) return { ...list, page: n, hasNext: false, nextUnknown: false };
+  if (list.hasMore) return { ...list, page: n, hasNext: true, nextUnknown: false };
+  if (raw < ARTICLE_PAGE_SIZE) return { ...list, page: n, hasNext: false, nextUnknown: false };
+  const next = await fetchList(ARTICLE_PAGE_SIZE, n + 1);
+  return { ...list, page: n, hasNext: next.list.ok && next.list.articles.length > 0, nextUnknown: !next.list.ok };
+}
+
+/**
+ * 公開している記事の全部（サイトマップ用）。ページを順に読む。
+ * complete が偽：途中のページで届かなかった（そこまでの分だけ返す）。本番では、前に作れたサイトマップを残す
+ */
+export async function listAllArticles(): Promise<{ articles: ArticleSummary[]; ok: boolean; reason: ArticleList['reason']; complete: boolean }> {
+  const all: ArticleSummary[] = [];
+  const seen = new Set<string>();
+  for (let page = 1; page <= MAX_LIST_PAGES; page++) {
+    const { list, raw } = await fetchList(ARTICLE_PAGE_SIZE, page);
+    if (!list.ok) return page === 1 ? { articles: [], ok: false, reason: list.reason, complete: false } : { articles: all, ok: true, reason: null, complete: false };
+    // 読んでいる間に新しい記事が出ると、1 件ずつ後ろへずれて、同じ記事が次のページにも出る。同じ slug は 1 回だけ
+    for (const a of list.articles) if (!seen.has(a.slug)) { seen.add(a.slug); all.push(a); }
+    if (raw === 0 || (!list.hasMore && raw < ARTICLE_PAGE_SIZE)) break;
+  }
+  return { articles: all, ok: true, reason: null, complete: true };
+}
+
+/** 記事1本。無ければ null（届かないときも null。分けて知りたいときは readArticle）。 */
 export async function getArticle(slug: string): Promise<Article | null> {
+  const r = await readArticle(slug);
+  return r.kind === 'ok' ? r.article : null;
+}
+
+/** 記事1本を、「ある・無い・届かない」に分けて返す。ページは、届かないときに前のものを残すために使う（keepStaleWhenUnreachable） */
+export async function readArticle(slug: string): Promise<{ kind: 'ok'; article: Article } | { kind: 'missing' } | { kind: 'unreachable' }> {
   const id = laruseoPublicId();
-  if (!id || !isValidSlug(slug)) return null;
+  if (!id || !isValidSlug(slug)) return { kind: 'missing' };
 
   // parts=1：記事の部品（カード・手順・表・よくある質問）の class（laru-…）を付けてもらう（larubot 側の「Web のお願い 01」の 2-2）
-  const json = await getJson(`/api/seo/public_article_data/${encodeURIComponent(id)}/${encodeURIComponent(slug)}?parts=1`);
-  const row = json?.article;
+  const got = await getJson(`/api/seo/public_article_data/${encodeURIComponent(id)}/${encodeURIComponent(slug)}?parts=1`, [articleTag(slug)]);
+  if (got.kind !== 'ok') return got;
+  const article = shapeArticle(got.json, slug);
+  return article ? { kind: 'ok', article } : { kind: 'missing' };
+}
+
+function shapeArticle(json: Record<string, unknown>, slug: string): Article | null {
+  const row = json.article;
   if (!row || typeof row !== 'object') return null;
 
   const r = row as Record<string, unknown>;

@@ -1,7 +1,7 @@
 import { MetadataRoute } from 'next';
 import { TROUBLES } from '@/lib/trouble-data';
 import { WORKS } from '@/lib/works-data';
-import { listArticles } from '@/lib/laruseo-articles';
+import { keepStaleWhenUnreachable, listAllArticles } from '@/lib/laruseo-articles';
 import { listPublishedPathSites, sitemapUrlForSlug } from '@/lib/published-sites-index';
 
 /*
@@ -17,7 +17,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // ブログは記事があるときだけ載せる。
   // 取りに行けなかった日も 0件で返るので、結果としてその日は載らない。
-  const { articles } = await listArticles({ limit: 50 });
+  // 公開している記事の全部（一覧のページを順に読む。1 ページ目の 24 件だけだと、それより前の記事が載らない）
+  const { articles, reason, complete } = await listAllArticles();
+  // 作り直しの途中で larubot に届かなかったら、前に作れたサイトマップを出し続ける（記事の URL を、その間だけ落とさない）。
+  // 組み立てのときは投げない：1 ページ目から届かなければ 0 件、途中からなら、読めた分だけで進む（10 分後に作り直す）
+  keepStaleWhenUnreachable(reason === 'unreachable' || !complete);
 
   /*
     顧客が公開したサイト。ここに載せるまで、検索側から辿る道が無かった。
