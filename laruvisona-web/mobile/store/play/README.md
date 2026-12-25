@@ -137,6 +137,8 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
   定期購入の `listings[]` には、アプリの既定の言葉（ja-JP）が要る。買う選び方は、buyOption か rentOption のどちらか 1 つ。
 - **まだ本物で確かめていないこと**：`regionsVersion.version` の値（道具の初めの値は `2022/02`。Google のヘルプには、いまは値が書かれていない。
   合わなければ API が断るので、そのときは `LARU_PLAY_REGIONS_VERSION` で渡す）、商品を作る・有効にする・aab を上げる（`--apply`）。
+  日本の円の値段の上限も、まだ分かっていない（Google の国ごとの表は、画面でしか読めなかった）。いちばん高い商品は LARUbot LARU Cloud の ¥55,000。
+  上限を超えていれば、その商品だけ断られる（`products` は、1 つ断られても残りを続けて、できなかった商品を最後に出す）。
 
 ## iPhone 版との違い（アプリの中）
 

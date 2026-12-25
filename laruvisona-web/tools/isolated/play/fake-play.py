@@ -32,6 +32,9 @@ class H(BaseHTTPRequestHandler):
         if rest == '/subscriptions' and method == 'GET': return self.out(200, {'subscriptions': list(S['subs'].values())})
         if rest == '/subscriptions' and method == 'POST':
             if q.get('regionsVersion.version') != '2022/02' or q.get('productId') != j.get('productId'): return self.out(400, {'error': 'query'})
+            # 値段の上限：本物は、国ごとの上限を超えると断る。替え玉は FAKE_PLAY_MAX_YEN（あれば）を上限にする
+            if MAX_YEN and any(int(rc.get('price', {}).get('units') or 0) > MAX_YEN for bp in j.get('basePlans', []) for rc in bp.get('regionalConfigs', [])):
+                return self.out(400, {'error': {'code': 400, 'message': 'Price is out of the allowed range for JP'}})
             bp = j['basePlans'][0]
             assert bp['autoRenewingBasePlanType']['billingPeriodDuration'] == 'P1M' and bp['regionalConfigs'][0]['price']['currencyCode'] == 'JPY' and 'otherRegionsConfig' not in bp
             for b in j['basePlans']: b['state'] = 'DRAFT'
@@ -78,4 +81,5 @@ class H(BaseHTTPRequestHandler):
     def do_PATCH(self): self.handle_any('PATCH')
     def do_DELETE(self): self.handle_any('DELETE')
 TRACK = sys.argv[3] if len(sys.argv) > 3 else 'internal'
+MAX_YEN = int(os.environ.get('FAKE_PLAY_MAX_YEN') or 0)
 HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()

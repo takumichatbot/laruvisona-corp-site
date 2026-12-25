@@ -4,7 +4,7 @@
 # 本物の Google にはつながない。鍵は、この確かめのためだけに作って、終わったら消す。
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; APP="$(cd "$HERE/../../.." && pwd)"
-P="$APP/mobile/scripts/laru-play.py"; PORT="${PLAY_CHECK_PORT:-9871}"
+P="$APP/mobile/scripts/laru-play.py"; PORT="${PLAY_CHECK_PORT:-9873}"
 W="$(mktemp -d)"; ok=0; ng=0
 is() { if eval "$2"; then ok=$((ok+1)); echo "OK  $1"; else ng=$((ng+1)); echo "NG  $1"; fi; }
 cleanup() { [ -n "${FAKE:-}" ] && kill "$FAKE" 2>/dev/null; rm -rf "$W"; }
@@ -30,6 +30,13 @@ for TRACK in internal qa; do
   is "[$TRACK] 上げる：下書きで、内部テストのトラックへ" 'run upload "$W/t.aab" --apply | grep -q "トラック '"$TRACK"' に置きました（draft）" && run status | grep -q "'"$TRACK"': 515712（draft：515712）"'
   kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
 done
+# 1 つだけ断られる場合（値段の上限を超えた商品）：残りは作る。終わりの番号は 0 でない
+FAKE_PLAY_MAX_YEN=48000 python3 "$HERE/fake-play.py" "$PORT" "$W/pub.pem" internal > "$W/fake-max.log" 2>&1 & FAKE=$!
+for _ in $(seq 1 30); do (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 0.2; done
+part="$(run products --apply; echo "rc=$?")"
+is "1 つ断られても、残りは作る（終わりの番号は 1）" 'grep -q "できなかった商品：1（bot_laru_cloud）" <<<"$part" && grep -q "失敗：bot_laru_cloud：400" <<<"$part" && grep -q "rc=1" <<<"$part" && [ "$(run status | grep -c ACTIVE)" = 22 ]'
+is "断られた商品は、無いまま（もう一度流すと、その 1 つだけをやり直す）" 'run status | grep -q "bot_laru_cloud .*なし" && run products | grep -q "2 件を行う予定です"'
+kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
 # 止まる場合（終わりの番号が 0 でないので、出た文を受けてから見る）
 far="$(LARU_PLAY_SA="$W/sa.json" LARU_PLAY_API=https://example.com python3 "$P" status 2>&1 || true)"
 is "手元以外の替え玉は断る" 'grep -q "手元（127.0.0.1）にしか向けられません" <<<"$far"'

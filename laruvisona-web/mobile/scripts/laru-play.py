@@ -215,44 +215,56 @@ def cmd_status(cfg):
 
 
 def cmd_products(cfg, apply):
+    """商品をそろえる。1 つがうまくいかなくても、ほかの商品は続ける（値段の上限などで 1 つだけ断られたときに、残りを止めない）。返り値：できなかった数"""
     subs, ones = existing(cfg)
     rv = {'regionsVersion.version': REGIONS_VERSION}
-    todo = 0
+    todo, failed = 0, []
     for p in cfg['subscriptions']:
         s = subs.get(p['productId'])
         st, yen = sub_state(cfg, s) if s else ('なし', None)
-        if not s:
-            todo += 1
-            say(f"作る：{p['productId']}（{p['title']}・¥{p['yen']:,}／月）")
-            if apply:
-                call('POST', app_path(cfg) + '/subscriptions', body=subscription_body(cfg, p), query={'productId': p['productId'], **rv})
-            st = 'DRAFT'
-        elif yen != p['yen']:
-            say(f"⚠️ 値段が違います：{p['productId']} いま ¥{yen}・決めた値段 ¥{p['yen']:,}（この道具では値段を変えません。Play Console で確かめてください）")
-        if st == 'DRAFT' or (s and st == 'INACTIVE'):
-            todo += 1
-            say(f"有効にする：{p['productId']} の基本プラン {cfg['basePlanId']}")
-            if apply:
-                call('POST', f"{app_path(cfg)}/subscriptions/{p['productId']}/basePlans/{cfg['basePlanId']}:activate", body={})
+        try:
+            if not s:
+                todo += 1
+                say(f"作る：{p['productId']}（{p['title']}・¥{p['yen']:,}／月）")
+                if apply:
+                    call('POST', app_path(cfg) + '/subscriptions', body=subscription_body(cfg, p), query={'productId': p['productId'], **rv})
+                st = 'DRAFT'
+            elif yen != p['yen']:
+                say(f"⚠️ 値段が違います：{p['productId']} いま ¥{yen}・決めた値段 ¥{p['yen']:,}（この道具では値段を変えません。Play Console で確かめてください）")
+            if st == 'DRAFT' or (s and st == 'INACTIVE'):
+                todo += 1
+                say(f"有効にする：{p['productId']} の基本プラン {cfg['basePlanId']}")
+                if apply:
+                    call('POST', f"{app_path(cfg)}/subscriptions/{p['productId']}/basePlans/{cfg['basePlanId']}:activate", body={})
+        except ApiError as e:
+            failed.append(p['productId'])
+            say(f"  失敗：{p['productId']}：{e}")
     for p in cfg['oneTime']:
         o = ones.get(p['productId'])
         st, yen = one_state(cfg, o) if o else ('なし', None)
-        if not o:
-            todo += 1
-            say(f"作る：{p['productId']}（{p['title']}・¥{p['yen']:,}）")
-            if apply:
-                call('PATCH', f"{app_path(cfg)}/onetimeproducts/{p['productId']}", body=one_time_body(cfg, p),
-                     query={'updateMask': 'listings,purchaseOptions', 'allowMissing': 'true', **rv})
-            st = 'DRAFT'
-        elif yen != p['yen']:
-            say(f"⚠️ 値段が違います：{p['productId']} いま ¥{yen}・決めた値段 ¥{p['yen']:,}（この道具では値段を変えません）")
-        if st in ('DRAFT', 'INACTIVE'):
-            todo += 1
-            say(f"有効にする：{p['productId']} の買う選び方 buy")
-            if apply:
-                call('POST', f"{app_path(cfg)}/oneTimeProducts/{p['productId']}/purchaseOptions:batchUpdateStates",
-                     body={'requests': [{'activatePurchaseOptionRequest': {'packageName': cfg['packageName'], 'productId': p['productId'], 'purchaseOptionId': 'buy'}}]})
+        try:
+            if not o:
+                todo += 1
+                say(f"作る：{p['productId']}（{p['title']}・¥{p['yen']:,}）")
+                if apply:
+                    call('PATCH', f"{app_path(cfg)}/onetimeproducts/{p['productId']}", body=one_time_body(cfg, p),
+                         query={'updateMask': 'listings,purchaseOptions', 'allowMissing': 'true', **rv})
+                st = 'DRAFT'
+            elif yen != p['yen']:
+                say(f"⚠️ 値段が違います：{p['productId']} いま ¥{yen}・決めた値段 ¥{p['yen']:,}（この道具では値段を変えません）")
+            if st in ('DRAFT', 'INACTIVE'):
+                todo += 1
+                say(f"有効にする：{p['productId']} の買う選び方 buy")
+                if apply:
+                    call('POST', f"{app_path(cfg)}/oneTimeProducts/{p['productId']}/purchaseOptions:batchUpdateStates",
+                         body={'requests': [{'activatePurchaseOptionRequest': {'packageName': cfg['packageName'], 'productId': p['productId'], 'purchaseOptionId': 'buy'}}]})
+        except ApiError as e:
+            failed.append(p['productId'])
+            say(f"  失敗：{p['productId']}：{e}")
     say('そろっています（することはありません）' if not todo else (f'{todo} 件を行いました' if apply else f'{todo} 件を行う予定です（--apply で行います）'))
+    if failed:
+        say(f"できなかった商品：{len(failed)}（{'・'.join(failed)}）。上の「失敗」の行に、Google の答えがあります")
+    return len(failed)
 
 
 def cmd_upload(cfg, aab, track, status, notes, apply):
@@ -292,7 +304,8 @@ def main(argv):
         if cmd == 'status':
             cmd_status(cfg)
         elif cmd == 'products':
-            cmd_products(cfg, apply)
+            if cmd_products(cfg, apply):
+                return 1
         elif cmd == 'upload':
             files = [a for a in rest if a.endswith('.aab')]
             if len(files) != 1:
