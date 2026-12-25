@@ -122,6 +122,12 @@ export default function PrivacyPage() {
               <div key={s.title}>
                 <h3 className="text-lg font-bold text-white mb-3">{s.title}</h3>
                 <p className="text-slate-400 text-sm leading-relaxed whitespace-pre-line">{s.content}</p>
+                {/* アプリを使わずに削除を頼む道（Google Play の決まり）。くわしい手順は /account-deletion */}
+                {s.title === '保存する期間と、消し方' && (
+                  <p className="text-slate-400 text-sm leading-relaxed mt-3">
+                    アカウントの削除を頼む手順は、<Link href="/account-deletion" className="text-blue-400 hover:text-blue-300">アカウントの削除（LARU アプリ）</Link>にまとめています。アプリを消したあとでも、メールでご依頼いただけます。
+                  </p>
+                )}
               </div>
             ))}
           </div>
