@@ -8,6 +8,8 @@
     node hp-replay.mjs replay --port 3341 --file replay.json                                                        … 控えた答えを返す
 
     … --store --store-file store.json                                                                                を足すと、アプリ内課金の口だけは替え玉が答える（hp-store-standin.mjs）
+    … --as http://10.0.2.2:3341                                                                                      を足すと、答えの中の自分のアドレス（写真の URL）を、その書き方で返す
+                                                                                                                     （Android エミュレーターから見た Mac は 10.0.2.2。待ち受けは 127.0.0.1 のまま）
 
   同じ要求（方法・パス・問い合わせ・中身）に答えが 2 つ以上あるときは、控えた順に返し、最後の 1 つをくり返す。
   控えの鍵の終わりを「#*」にすると、中身がどれでもその答えを返す（端末トークンの登録など、毎回違う中身の要求。手で足す）。
@@ -25,6 +27,9 @@ const TO = arg('to', 'http://127.0.0.1:3330'); const S3 = arg('s3', 'http://127.
 if (!['record', 'replay'].includes(mode)) { console.error('record か replay を指定'); process.exit(1); }
 for (const u of [TO, S3]) if (new URL(u).hostname !== '127.0.0.1') { console.error('つなぐ先は 127.0.0.1 だけ'); process.exit(1); }
 const SELF = `http://127.0.0.1:${PORT}`;
+// アプリから見た、この道具のアドレス（Android エミュレーターは 10.0.2.2）。手元の機械を指すものだけ
+const AS = arg('as', SELF);
+if (!['127.0.0.1', '10.0.2.2', 'localhost'].includes(new URL(AS).hostname)) { console.error('--as は、手元の機械を指すアドレスだけ（127.0.0.1・10.0.2.2・localhost）'); process.exit(1); }
 /** 要求の名前：問い合わせは並べ替え、中身は印だけ（中身そのものは残さない） */
 const keyOf = (method, url, body) => {
   const u = new URL(url, SELF); u.searchParams.sort();
@@ -51,7 +56,7 @@ http.createServer((req, res) => {
       const list = store[key] ?? store[key.replace(/#.*$/, '#*')];   // 「#*」：中身がどれでも同じ答え（端末トークンの登録など）
       if (!list) { missing.set(key, (missing.get(key) ?? 0) + 1); res.writeHead(503, { ...cors(req), 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'not_recorded' })); }
       const i = Math.min(at.get(key) ?? 0, list.length - 1); at.set(key, i + 1);
-      const r = list[i]; res.writeHead(r.status, { ...cors(req), 'content-type': r.type }); return res.end(r.b64 ? Buffer.from(r.b64, 'base64') : r.text);
+      const r = list[i]; res.writeHead(r.status, { ...cors(req), 'content-type': r.type }); return res.end(r.b64 ? Buffer.from(r.b64, 'base64') : AS === SELF ? r.text : r.text.replaceAll(`${SELF}/`, `${AS}/`));
     }
     try {
       const s3 = req.url.startsWith('/__s3/');

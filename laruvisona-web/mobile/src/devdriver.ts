@@ -12,6 +12,8 @@ import { Capacitor } from '@capacitor/core';
 import { secureStore } from './store';
 import { SESSION_KEY } from './auth';
 import { LARU_SESSION_KEY } from './laru-auth-core';
+import { androidTextScale, isAndroid, openNotificationSettings, thisDevice } from './device';
+import { readKeep } from './keep';
 
 type Cmd = { id: string; op: string; sel?: string; n?: number; value?: string; key?: string; name?: string; ms?: number; path?: string };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -103,6 +105,11 @@ async function run(c: Cmd): Promise<unknown> {
     }
     case 'session.inSecureStore': return !!(await secureStore.getItem(SESSION_KEY));
     case 'laruSession.inSecureStore': return !!(await secureStore.getItem(LARU_SESSION_KEY));
+    // 端末の部品（Android の plugins/laru-keep・LaruDevicePlugin など）を、本物の端末で確かめる口（tools/isolated/native/laru-android-check.mjs）。
+    // 返すのは、種類・倍率・保存しているメールアドレスだけ（パスワードは返さない・読まない）
+    case 'device.info': return { android: isAndroid(), thisDevice: thisDevice(), textScale: isAndroid() ? await androidTextScale() : null, textK: document.documentElement.style.getPropertyValue('--text-k') || null, large: document.documentElement.dataset.text ?? null };
+    case 'device.notificationSettings': await openNotificationSettings(); return true;
+    case 'keep.state': return readKeep();
     default: throw new Error(`unknown op: ${c.op}`);
   }
 }

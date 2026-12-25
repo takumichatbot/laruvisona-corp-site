@@ -83,6 +83,7 @@ if (TABS.includes('hp')) await step('hp の画面', async () => {
       if (s.rows) { await click('main button[data-testid="screen-row"]'); const r = await settle(); if (r.sheet || r.h1 !== s.h1) { await keep(`hp-${i}-row`); if (r.sheet) await closeSheet(); else await back(); } }
       // 切り替え（予約一覧・受付の設定 など）は、ほかの札も開いて、その 1 つめの行も見る
       for (let t = 1; t < s.tabs; t++) {
+        await cmd('scrollY', { n: 0 });   // 切り替えは画面の上にある。使う人と同じく、上へ戻してから押す（下まで送ったままだと、その場で切り替わるので「頭から出ない」と数えてしまう）
         if ((await tryCmd('click', { sel: '[data-testid="screen-tabs"] button', n: t }))?.error) break;
         const s2 = await keep(`hp-${i}-tab-${t}`);
         for (let k = 0; k < Math.min(s2.rows, 6); k++) {

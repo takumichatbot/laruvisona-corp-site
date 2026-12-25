@@ -51,7 +51,7 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
 - 第三者との共有：なし（委託先・AI の会社は、当社の代わりに処理する会社。プライバシーポリシーの「情報を預ける会社」）。
 - 通信は暗号化している：はい。削除を頼める：はい（アプリの中と、Web のページ）。
 - アカウントの削除の URL：`https://laruvisona.jp/account-deletion`
-  （オーナーの確認ずみ・2026-12-25。サーバー cb39618 に入れた。**本番へは、次の反映で出る。Play Console に入れる前に、本番で開けることを確かめる。**
+  （オーナーの確認ずみ・2026-12-25。サーバー cb39618。**本番に出した（12/25 18:52）。本番で開けること・プライバシーポリシーからのリンク・サイトマップを確かめた。**
   Google Play は、アプリを使わずに削除を頼める Web のページを求める＝Play Console ヘルプ「Understanding Google Play's app account deletion requirements」）
 - プライバシーポリシーの URL：`https://laruvisona.jp/privacy`（LARU アプリの章は `#laru-app`）
 
@@ -90,7 +90,7 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
 
 ## iPhone 版との違い（アプリの中）
 
-2026-12-25 に、下の 4 つを Android にも入れた（**書いただけ。Mac のビルドとエミュレーターでは、まだ確かめていない**）。
+2026-12-25 に、下の 4 つを Android にも入れた（**Mac の release ビルドは通った＝12/25・aab 516653。エミュレーターでの確かめは `tools/isolated/native/laru-android-check.mjs`**）。
 
 - 「この端末に保存する」（iPhone の「この iPhone に保存」と同じ）：`plugins/laru-keep/android`。
   ログインの控えを、Android Keystore の鍵（使うたびに本人の確かめが要る）で包んで置く。取り出すときは、指紋・顔（強い生体認証）。
@@ -107,6 +107,12 @@ iOS の「App のプライバシー」（`ios/App/App/PrivacyInfo.xcprivacy` の
 - 値段：App Store の日本の値段と同じ（税込の円）。Google Play は細かい値段も付けられるが、2 つのストアでそろえる。
 
 ### Mac のエミュレーターで確かめること（上の 4 つ）
+
+道具：`tools/isolated/native/laru-android-check.mjs`（debug-local の apk・偽物の larubot・控えた HP の答え。エミュレーターは `-read-only`）。
+画面ロック（PIN）は adb（`locksettings`）で付け外しする。指紋は、設定の画面を adb で進めて登録できたときだけ確かめる。
+全部の画面の写真は `laru-screens-walk.mjs --platform android`（控えは `hp-replay.mjs replay --as http://10.0.2.2:3341`）。
+この Mac の AVD：Pixel_10（Android 17・API 37・Play ストアつき・16KB ページ）。開発者アカウントは組織用（D-U-N-S は取得ずみ）で作る。
+
 
 1. ビルドが通る（`scripts/android-release.sh`、または debug の `./gradlew assembleDebug`）。`androidx.biometric:biometric:1.1.0` を取りに行く。
 2. この端末に保存する
