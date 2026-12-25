@@ -102,7 +102,8 @@ await step('チャンネル：「お知らせ」（laru_default）ができて�
   const d = shell(`dumpsys notification | grep -A 12 "mId='laru_default'" | head -30`);
   const name = (d.match(/mName=([^,\n]+)/) ?? ['', ''])[1]; const imp = (d.match(/mImportance=(\d)/) ?? ['', ''])[1];
   note(`チャンネル：名前「${name}」・大事さ ${imp}`);
-  return name.trim() === 'お知らせ' && imp === '4';
+  // 端末の記録（dumpsys）は、チャンネルの名前を頭の 3 文字だけにして出す（「お知ら...」）。頭が合っていればよい
+  return name.trim().replace(/\.{3}$/, '') === 'お知らせ'.slice(0, name.trim().replace(/\.{3}$/, '').length) && name.trim().length >= 3 && imp === '4';
 });
 await step('オンにする前：端末の登録を、まだ作っていない（サーバーへも送っていない）', async () => {
   const line = adb('logcat', '-d').split('\n').filter((l) => /FirebaseMessaging|FirebaseInstanceId|Firebase-Installations|FA-SVC|FirebaseApp/.test(l)).slice(-6);
