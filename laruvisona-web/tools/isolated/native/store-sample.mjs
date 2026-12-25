@@ -40,6 +40,9 @@ const doc = clean(row.blocks_json); const blocks = Array.isArray(doc) ? doc : do
 const hero = blocks.find((b) => b.type === 'hero');
 Object.assign(hero.data, { heading: '暮らしを聞く。\nそこから、つくる。', subheading: '暮らしの話からはじめる、住まいづくり。', ctaText: '相談する', bgImage: url, bgImageAlt: '庭と水面のある、平屋の住まい' });
 await svc(`/sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ blocks_json: doc }) });
+// 公開し直す（2026-12-25）：DB で直に直したので、公開中のページ（公開したときの写し）にも入れる。
+// 入れないと、アプリの「HP」の画面に「保存した変更が、まだ公開されていません」と出て、写真に写る
+await api(`/api/sites/${site.id}/publish`, { method: 'POST', body: JSON.stringify({}) });
 // 予約の受付
 const jst = (d) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
 const day = (n) => jst(new Date(Date.now() + n * 86_400_000));

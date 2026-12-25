@@ -43,3 +43,26 @@ test('Google Play の商品：ID・名前・説明が、Google Play の決まり
     assert.ok(Number.isInteger(p.yen) && p.yen >= 100, `${p.productId} の値段`);
   }
 });
+
+test('Google Play の掲載の絵：決まった大きさ・透明なし・枚数（Play Console ヘルプの決まり。2026-12-25 に確かめた）', () => {
+  const dir = new URL('../mobile/store/play/graphics/', import.meta.url);
+  // PNG の頭（IHDR）：幅・高さ・色の形（2＝RGB＝透明なし・6＝RGBA）
+  const head = (name: string) => { const b = fs.readFileSync(new URL(name, dir)); assert.equal(b.subarray(1, 4).toString('latin1'), 'PNG', name); return { w: b.readUInt32BE(16), h: b.readUInt32BE(20), depth: b[24], color: b[25], bytes: b.length }; };
+  const phones = fs.readdirSync(new URL('phone/', dir)).filter((f) => f.endsWith('.png')).sort();
+  assert.ok(phones.length >= 4 && phones.length <= 8, `写真は 2〜8 枚（おすすめに出るには 4 枚以上）：${phones.length}`);
+  for (const f of phones) {
+    const p = head(`phone/${f}`);
+    assert.deepEqual([p.w, p.h, p.depth, p.color], [1080, 1920, 8, 2], `${f}：1080×1920（9:16）・24 ビット・透明なし`);
+    assert.ok(Math.max(p.w, p.h) <= 2.3 * Math.min(p.w, p.h) && p.bytes <= 8 * 1024 * 1024, `${f}：長い辺は短い辺の 2.3 倍まで・8MB まで`);
+  }
+  const feature = head('feature-graphic.png');
+  assert.deepEqual([feature.w, feature.h, feature.depth, feature.color], [1024, 500, 8, 2], 'フィーチャー グラフィック：1024×500・透明なし');
+  const icon = head('icon-512.png');
+  assert.deepEqual([icon.w, icon.h, icon.depth, icon.color], [512, 512, 8, 6], 'アイコン：512×512・32 ビット');
+  assert.ok(icon.bytes <= 1024 * 1024, 'アイコン：1024KB まで');
+  // 見出しは、App Store の写真と同じ言葉（勝手に変えない）。値段・順位・誘う言葉は入れない
+  const ios = fs.readFileSync(new URL('../mobile/store/compose-screenshots.mjs', import.meta.url), 'utf8'), play = fs.readFileSync(new URL('../mobile/store/play/compose-play.mjs', import.meta.url), 'utf8');
+  const titles = (src: string) => [...src.matchAll(/title: \[([^\]]+)\]/g)].map((m) => m[1]);
+  assert.deepEqual(titles(play), titles(ios));
+  assert.doesNotMatch(titles(play).join(''), /円|¥|無料|No\.?\s*1|ランキング|いますぐ|今すぐ|ダウンロード/);
+});

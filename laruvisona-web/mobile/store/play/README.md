@@ -18,6 +18,19 @@
 | 道具の確かめ（替え玉） | `tools/isolated/play/play-check.sh` |
 | エミュレーターでの通し | `tools/isolated/native/run-native.sh`・`run-laru-native.sh`（android） |
 
+## 掲載の絵（2026-12-25 に作った。Play Console へは、まだ入れていない）
+
+- `graphics/phone/01〜08.png`：スマートフォンの写真（1080×1920・9:16・透明なし）。見出しは、App Store の写真と同じ言葉
+- `graphics/feature-graphic.png`：フィーチャー グラフィック（1024×500）。ロゴと「電話・チャット・HP・SEO を、ひとつに。」と、4 つのサービスの名前だけ
+- `graphics/icon-512.png`：アイコン（iOS と同じ絵）
+- 作り直す：`node store/play/compose-play.mjs`。中の画面（`screens/*.webp`）は、見本の会社で撮ったもの：
+  隔離環境で `tools/isolated/native/store-sample.mjs`（見本を整える）→ アプリを、S3 の代わり（127.0.0.1:9820）の写真が出る形で組み立てて
+  （`VITE_SUPABASE_URL=http://127.0.0.1:9820`）、縦 760 の画面で、ホーム → 電話 → 受付票 → 会話 → HP → 編集 → プレビュー → 予約管理 → SEO → 記事の順に撮る
+- 決まり（Play Console ヘルプ「Add preview assets to showcase your app」。2026-12-25 に確かめた）：
+  写真は 2〜8 枚・各辺 320〜3840px・長い辺は短い辺の 2.3 倍まで。おすすめに出るには 1080px 以上を 4 枚以上。
+  順位・値段・「無料」・誘う言葉（いますぐ入手 など）・端末の絵は入れない。見出しは絵の 2 割まで。`tests/play-products.test.ts` が大きさを見る
+- タブレットの写真は、まだ作っていない（無くても公開できる）
+
 ## 進める順番
 
 1. エミュレーターで、今のアプリが動くかを確かめる（11 月の通しから 1 か月分の変更が入っている）。
