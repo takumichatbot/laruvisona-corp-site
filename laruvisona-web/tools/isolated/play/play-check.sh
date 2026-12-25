@@ -37,6 +37,18 @@ part="$(run products --apply; echo "rc=$?")"
 is "1 つ断られても、残りは作る（終わりの番号は 1）" 'grep -q "できなかった商品：1（bot_laru_cloud）" <<<"$part" && grep -q "失敗：bot_laru_cloud：400" <<<"$part" && grep -q "rc=1" <<<"$part" && [ "$(run status | grep -c ACTIVE)" = 22 ]'
 is "断られた商品は、無いまま（もう一度流すと、その 1 つだけをやり直す）" 'run status | grep -q "bot_laru_cloud .*なし" && run products | grep -q "2 件を行う予定です"'
 kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
+# Google の側の一時的な不調（503）：間をあけてやり直して、全部そろえる
+FAKE_PLAY_FLAKY=2 python3 "$HERE/fake-play.py" "$PORT" "$W/pub.pem" internal > "$W/fake-flaky.log" 2>&1 & FAKE=$!
+for _ in $(seq 1 30); do (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 0.2; done
+flaky="$(LARU_PLAY_RETRY_WAIT=0.05 run products --apply; echo "rc=$?")"
+is "503 が 2 回返っても、やり直して全部そろえる" 'grep -q "やり直します" <<<"$flaky" && grep -q "46 件を行いました" <<<"$flaky" && grep -q "rc=0" <<<"$flaky" && [ "$(run status | grep -c ACTIVE)" = 23 ]'
+kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
+# 作れていたのに、答えだけ 503 だった：やり直すと「もうある」と言われる。そのまま有効にするところへ進む
+FAKE_PLAY_FLAKY=1 FAKE_PLAY_FLAKY_AFTER=1 python3 "$HERE/fake-play.py" "$PORT" "$W/pub.pem" internal > "$W/fake-lie.log" 2>&1 & FAKE=$!
+for _ in $(seq 1 30); do (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 0.2; done
+lie="$(LARU_PLAY_RETRY_WAIT=0.05 run products --apply; echo "rc=$?")"
+is "作れていたのに答えだけ 503：「もう作られていました」として、有効にするところへ進む" 'grep -q "もう作られていました" <<<"$lie" && grep -q "rc=0" <<<"$lie" && [ "$(run status | grep -c ACTIVE)" = 23 ]'
+kill "$FAKE" 2>/dev/null; wait "$FAKE" 2>/dev/null; FAKE=
 # 止まる場合（終わりの番号が 0 でないので、出た文を受けてから見る）
 far="$(LARU_PLAY_SA="$W/sa.json" LARU_PLAY_API=https://example.com python3 "$P" status 2>&1 || true)"
 is "手元以外の替え玉は断る" 'grep -q "手元（127.0.0.1）にしか向けられません" <<<"$far"'

@@ -3,10 +3,13 @@ import base64, json, re, subprocess, sys, tempfile, os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 PUB = sys.argv[2]
-S = {'subs': {}, 'ones': {}, 'edits': {}, 'log': []}
+S = {'subs': {}, 'ones': {}, 'edits': {}, 'log': [], 'flaky': int(os.environ.get('FAKE_PLAY_FLAKY') or 0), 'lie': False}
+FLAKY_AFTER = os.environ.get('FAKE_PLAY_FLAKY_AFTER') == '1'
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def out(self, code, obj=None):
+        if S['lie']:   # 中の仕事は済ませたが、答えだけ 503（本物でも起きる：やり直すと「もうある」と言われる）
+            S['lie'] = False; code, obj = 503, {'error': {'code': 503, 'message': 'The service is currently unavailable.', 'status': 'UNAVAILABLE'}}
         b = json.dumps(obj if obj is not None else {}).encode()
         self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
     def body(self):
@@ -25,6 +28,11 @@ class H(BaseHTTPRequestHandler):
             if not ok or claim.get('scope') != 'https://www.googleapis.com/auth/androidpublisher': return self.out(401, {'error': 'bad_jwt'})
             return self.out(200, {'access_token': 'fake-token', 'expires_in': 3600})
         if self.headers.get('Authorization') != 'Bearer fake-token': return self.out(401, {'error': 'no token'})
+        # 一時的な不調のまね：FAKE_PLAY_FLAKY（数）回だけ、書き込みに 503 を返す。FAKE_PLAY_FLAKY_AFTER：その前に、作るところまでは通してしまう（答えだけ 503）
+        if method != 'GET' and S['flaky'] > 0 and not self.path.startswith('/token'):
+            S['flaky'] -= 1
+            if not FLAKY_AFTER: return self.out(503, {'error': {'code': 503, 'message': 'The service is currently unavailable.', 'status': 'UNAVAILABLE'}})
+            S['lie'] = True
         m = re.match(r'^(/upload)?/androidpublisher/v3/applications/jp\.laruvisona\.laru(/.*)?$', p)
         if not m: return self.out(404, {'error': 'path'})
         up, rest = m.group(1), m.group(2) or ''
@@ -35,6 +43,7 @@ class H(BaseHTTPRequestHandler):
             # 値段の上限：本物は、国ごとの上限を超えると断る。替え玉は FAKE_PLAY_MAX_YEN（あれば）を上限にする
             if MAX_YEN and any(int(rc.get('price', {}).get('units') or 0) > MAX_YEN for bp in j.get('basePlans', []) for rc in bp.get('regionalConfigs', [])):
                 return self.out(400, {'error': {'code': 400, 'message': 'Price is out of the allowed range for JP'}})
+            if j.get('productId') in S['subs']: return self.out(409, {'error': {'code': 409, 'message': 'The subscription already exists.', 'status': 'ALREADY_EXISTS'}})
             bp = j['basePlans'][0]
             assert bp['autoRenewingBasePlanType']['billingPeriodDuration'] == 'P1M' and bp['regionalConfigs'][0]['price']['currencyCode'] == 'JPY' and 'otherRegionsConfig' not in bp
             for b in j['basePlans']: b['state'] = 'DRAFT'

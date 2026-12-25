@@ -22,6 +22,8 @@ SA_PATH = os.environ.get('LARU_PLAY_SA') or os.path.expanduser('~/.laru-release/
 SCOPE = 'https://www.googleapis.com/auth/androidpublisher'
 # 地域の版（Play が対応する国の一覧の版）。Google のヘルプ（answer/10532353）の値。合わないと API が断るので、そのときはここを直す
 REGIONS_VERSION = os.environ.get('LARU_PLAY_REGIONS_VERSION', '2022/02')
+# やり直しの前に待つ秒数（1 回目。2 回目は 2 倍、3 回目は 4 倍）。試験では短くする
+RETRY_WAIT = float(os.environ.get('LARU_PLAY_RETRY_WAIT', '2'))
 
 
 def local_only(v, default):
@@ -89,19 +91,29 @@ def token():
     return _tok['value']
 
 
-def call(method, path, body=None, query=None, raw=None, content_type=None, timeout=120):
-    """path は /androidpublisher/v3/... か /upload/androidpublisher/v3/...。返り値は JSON（空なら {}）"""
+def call(method, path, body=None, query=None, raw=None, content_type=None, timeout=120, retry=True):
+    """path は /androidpublisher/v3/... か /upload/androidpublisher/v3/...。返り値は JSON（空なら {}）。
+    Google の側の一時的な不調（500・502・503・504）と、頼みすぎ（429）は、間をあけて 3 回までやり直す
+    （12/25 に、商品 23 個のうち 2 個が 503 で断られた）。retry=False：やり直さない（aab のアップロード。2 回届くと困るもの）"""
     url = API + path + ('?' + urllib.parse.urlencode(query) if query else '')
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header('Authorization', 'Bearer ' + token())
-    if data is not None:
-        req.add_header('Content-Type', content_type or 'application/json')
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            text = r.read().decode('utf-8', 'replace')
-    except urllib.error.HTTPError as e:
-        raise ApiError(e.code, e.read().decode('utf-8', 'replace')) from None
+    tries = 4 if retry else 1
+    for attempt in range(tries):
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header('Authorization', 'Bearer ' + token())
+        if data is not None:
+            req.add_header('Content-Type', content_type or 'application/json')
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                text = r.read().decode('utf-8', 'replace')
+            break
+        except urllib.error.HTTPError as e:
+            err = e.read().decode('utf-8', 'replace')
+            if e.code in (429, 500, 502, 503, 504) and attempt + 1 < tries:
+                say(f'  （Google が {e.code} を返しました。少し待って、やり直します）')
+                time.sleep(RETRY_WAIT * (2 ** attempt))
+                continue
+            raise ApiError(e.code, err) from None
     return json.loads(text) if text.strip() else {}
 
 
@@ -227,7 +239,12 @@ def cmd_products(cfg, apply):
                 todo += 1
                 say(f"作る：{p['productId']}（{p['title']}・¥{p['yen']:,}／月）")
                 if apply:
-                    call('POST', app_path(cfg) + '/subscriptions', body=subscription_body(cfg, p), query={'productId': p['productId'], **rv})
+                    try:
+                        call('POST', app_path(cfg) + '/subscriptions', body=subscription_body(cfg, p), query={'productId': p['productId'], **rv})
+                    except ApiError as e:
+                        if e.status != 409:   # 409：もうある（前の回が、答えだけ 503 で、実は作れていた）。有効にするところへ進む
+                            raise
+                        say('  （もう作られていました）')
                 st = 'DRAFT'
             elif yen != p['yen']:
                 say(f"⚠️ 値段が違います：{p['productId']} いま ¥{yen}・決めた値段 ¥{p['yen']:,}（この道具では値段を変えません。Play Console で確かめてください）")
@@ -280,7 +297,7 @@ def cmd_upload(cfg, aab, track, status, notes, apply):
     if track == 'internal' and 'internal' not in names and 'qa' in names:
         track = 'qa'
     with open(aab, 'rb') as f:
-        up = call('POST', f"/upload{app_path(cfg)}/edits/{eid}/bundles", raw=f.read(), query={'uploadType': 'media'}, content_type='application/octet-stream', timeout=600)
+        up = call('POST', f"/upload{app_path(cfg)}/edits/{eid}/bundles", raw=f.read(), query={'uploadType': 'media'}, content_type='application/octet-stream', timeout=600, retry=False)
     code = str(up.get('versionCode'))
     say(f'  受け取られました：番号 {code}')
     release = {'name': f"{code}", 'versionCodes': [code], 'status': status}
