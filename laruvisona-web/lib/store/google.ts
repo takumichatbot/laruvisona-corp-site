@@ -99,6 +99,39 @@ export async function acknowledgeGoogleSubscription(cfg: GoogleConfig, productId
   });
 }
 
+/** あとで通る見込みのある断り（重なり・混雑・Google 側の一時の不調）。400 などは、やり直しても変わらない */
+const ACK_RETRY = /^google_api_(409|429|5\d\d)$/;
+
+/**
+ * 確認（acknowledge）を、重なっても通るように行う。
+ * 同じ購入について、Google からの知らせ（RTDN）の口とアプリからの受け渡しの口が、同時に走ることがある。
+ * 2026-12-26 のテスト購入：2 つが同じ秒に届き、知らせの口は 200、その 0.02 秒あとにアプリからの口が 400 を返した
+ * （買えていて、会社にも反映できていたのに、アプリには「反映に時間がかかっています」と出た）。
+ * どちらの口も、確認の前に「確認がまだ」と読むので、2 つ目の確認が Google に断られた、と読んでいる
+ * （そのとき断りの中身を記録していなかったので、Google の答えそのものは分からない。いまは下で記録する）。
+ * 断られたら読み直し、もう確認ずみなら、それでよしとする。確認がまだで、あとで通る見込みのある断りなら、少し待ってもう 1 回だけ試す。
+ * それでも確認できないときだけ、失敗にする（アプリ・Pub/Sub が、あとでやり直す）
+ */
+export async function confirmGoogleSubscription(
+  cfg: GoogleConfig, productId: string, purchaseToken: string, opts: { waitMs?: number } = {},
+): Promise<'acknowledged' | 'already'> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await acknowledgeGoogleSubscription(cfg, productId, purchaseToken);
+      return 'acknowledged';
+    } catch (e) {
+      if (!(e instanceof StoreVerificationError)) throw e;
+      const again = await getGoogleSubscription(cfg, purchaseToken).catch(() => null);
+      if (again?.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED') {
+        console.info('[store/google] 確認は、もう済んでいました（断り：' + e.code + '）');
+        return 'already';
+      }
+      if (!again || attempt > 0 || !ACK_RETRY.test(e.code)) throw e;
+      await new Promise((r) => setTimeout(r, opts.waitMs ?? 300));
+    }
+  }
+}
+
 export function googleState(sub: SubscriptionPurchaseV2, item: LineItem | undefined, at: number, revoked = false): StoreState {
   if (revoked) return 'revoked';
   const expiry = item?.expiryTime ? Date.parse(item.expiryTime) : NaN;
