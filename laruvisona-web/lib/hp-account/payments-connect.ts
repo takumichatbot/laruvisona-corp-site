@@ -9,6 +9,7 @@ import type { HpContext } from '@/lib/hp-account/context';
 import { larubotConfigFromEnv } from '@/lib/laru-auth/larubot-token';
 import { larubotEndpoints } from '@/lib/laru-auth/oauth-client';
 import { LarubotApiError, connectLink, forgetPayments, paymentsReturnTo } from '@/lib/laru-auth/hp-server-client';
+import { webTokenForClient } from './web-login';
 
 const NO_STORE = { 'cache-control': 'no-store' };
 
@@ -21,8 +22,15 @@ export async function openPaymentsConnect(req: Request, ctx: HpContext): Promise
   const larubot = larubotConfigFromEnv();
   const t = ctx.larubotToken;
   if (!larubot || !t || ctx.scope.mode !== 'larubot' || !ctx.scope.cid) return NextResponse.json({ error: 'not_configured' }, { status: 503, headers: NO_STORE });
+  // Web で、エージェンシーの会社のままクライアントの会社を開いているとき：larubot は札の会社に口座をつなぐので、その会社の札を取ってから呼ぶ
+  let token = t.value;
+  if (ctx.scope.viaAgency) {
+    const own = ctx.scope.agency && t.via === 'web' ? await webTokenForClient(ctx.scope.cid, ctx.scope.agency) : null;
+    if (!own) return NextResponse.json({ error: 'この会社の入金先の登録を開けませんでした。少し時間をおいてもう一度お試しください', code: 'client_token' }, { status: 503, headers: NO_STORE });
+    token = own;
+  }
   try {
-    const link = await connectLink(larubotEndpoints(larubot.issuer), t.value, paymentsReturnTo(appOrigin(req), t.via));
+    const link = await connectLink(larubotEndpoints(larubot.issuer), token, paymentsReturnTo(appOrigin(req), t.via));
     forgetPayments(ctx.scope.cid); // 戻ってきたら読み直す
     return NextResponse.json({ url: link.url, expires_at: link.expiresAt }, { headers: NO_STORE });
   } catch (e) {

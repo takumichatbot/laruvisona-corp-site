@@ -19,6 +19,7 @@ test('管理ダッシュボードは端末依存の絵文字を操作や状態�
 
 test('公開・警告・通知の状態は文字だけに依存しない', () => {
   assert.match(source, /publishToast\.type === 'warn' \? <IcAlert \/> : <IcCheck \/>/);
-  assert.match(source, /soundEnabled \? <IcBell \/> : <IcBellOff \/>/);
+  assert.match(source, /soundEnabled \? <IcSound \/> : <IcSoundOff \/>/, '通知音は、端末の通知（ベル）と区別のつく絵');
+  assert.match(source, /pushEnabled \? <IcBell \/> : <IcBellOff \/>/);
   assert.match(source, /<DashboardIcon name="publish"/);
 });

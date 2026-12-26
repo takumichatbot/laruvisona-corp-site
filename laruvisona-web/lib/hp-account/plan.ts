@@ -45,6 +45,13 @@ export function planForUse(row: PlanRow | null): PlanRow {
 export async function readPlan(ctx: HpContext, columns: string = PLAN_COLUMNS, opts: { requireProfile?: boolean; forUse?: boolean } = {}): Promise<{ ok: true; row: PlanRow | null } | { ok: false }> {
   if (ctx.scope.mode === 'larubot') {
     if (!ctx.scope.cid) return { ok: true, row: null };
+    // クライアントの会社：契約は、いつもエージェンシーの会社のもの（請求の情報は渡さない。使えるかどうかだけ）
+    if (ctx.scope.agency) {
+      const a = await agencyPlanFor(ctx.service(), ctx.scope.agency);
+      if (!a) return { ok: false };
+      const row: PlanRow | null = a.plan ? { plan: a.plan, subscription_status: a.status } : null;
+      return { ok: true, row: opts.forUse ? planForUse(row) : row };
+    }
     const { data, error } = await ctx.db.from('laruhp_company_plans').select(columns).eq('cid', ctx.scope.cid).maybeSingle();
     if (error) return { ok: false };
     const row = (data as unknown as PlanRow | null) ?? null;
@@ -131,19 +138,99 @@ export function createSiteArgs(ctx: HpContext, limit: number, fields: Record<str
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PlanDb = { from: (table: string) => any };
 
-/** 公開ページなど、ログインの無い所から読む会社の契約（止めている会社は、契約なしと同じ）。読めなければ ok:false */
-export async function companyPlanForSite(db: PlanDb, cid: string): Promise<{ ok: true; plan: string | null; status: string | null } | { ok: false }> {
-  const { data, error } = await db.from('laruhp_company_plans').select('plan, subscription_status, is_suspended').eq('cid', cid).maybeSingle();
+/** 公開ページなど、ログインの無い所から読む会社の契約（止めている会社は、契約なしと同じ）。クライアントの会社は、エージェンシーの会社の契約。読めなければ ok:false */
+export async function companyPlanForSite(db: PlanDb, cid: string): Promise<{ ok: true; plan: string | null; status: string | null; client?: ClientLink } | { ok: false }> {
+  const { data, error } = await db.from('laruhp_company_plans').select('plan, subscription_status, is_suspended, features').eq('cid', cid).maybeSingle();
   if (error) return { ok: false };
   if (!data || data.is_suspended === true) return { ok: true, plan: null, status: null };
+  const client = linkOf(cid, data.features);
+  if (client) {
+    const a = await agencyPlanFor(db, client.agency);
+    return a ? { ok: true, plan: a.plan, status: a.status, client } : { ok: false };
+  }
   return { ok: true, plan: (data.plan as string | null) ?? null, status: (data.subscription_status as string | null) ?? null };
 }
 
-/** 使える契約（有料）がある会社。読めなければ null */
-export async function companiesInUse(db: PlanDb, limit = 5000): Promise<string[] | null> {
-  const { data, error } = await db.from('laruhp_company_plans').select('cid, plan, subscription_status, is_suspended').in('subscription_status', ['active', 'trialing']).limit(limit);
+/* ── クライアントの会社（エージェンシーの会社が、お客さまごとに作る larubot の会社。2026-12-27・larubot の「Web の返事 10」の 2 章） ──
+  ・会社そのものと、名前・使っている／やめているの正本は larubot（/api/hp/v1/companies/{エージェンシーの cid}/clients）。ここには、その控えだけを置く
+  ・置き場所は、その会社の行の features（client_of・client_ref・client_name・client_state）。その行の契約の列（plan など）は使わない：
+    契約は、読むたびにエージェンシーの会社の行を見る（写しが古くなって、止まるはずの物が動き続ける・その反対、が起きないように）
+  ・エージェンシーの会社の契約が、エージェンシーのプランでないときは「契約なし」（larubot の決まりと同じ）
+*/
+export type ClientState = 'active' | 'stopped';
+export type ClientLink = {
+  /** クライアントの会社 */ cid: string;
+  /** エージェンシーの会社 */ agency: string;
+  name: string;
+  /** larubot へ「作る」を頼んだときの、HP の側の番号（同じ番号なら、larubot は同じ会社を返す） */
+  ref: string;
+  state: ClientState;
+};
+const linkText = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+function linkOf(cid: string, features: unknown): ClientLink | null {
+  const f = (features && typeof features === 'object' && !Array.isArray(features) ? features : {}) as Record<string, unknown>;
+  const agency = linkText(f.client_of, 200);
+  if (!agency || agency === cid) return null;
+  return { cid, agency, name: linkText(f.client_name, 100), ref: linkText(f.client_ref, 64), state: f.client_state === 'stopped' ? 'stopped' : 'active' };
+}
+/** エージェンシーの会社の契約のうち、クライアントの会社に効く分（エージェンシーのプランのときだけ）。読めなければ null */
+async function agencyPlanFor(db: PlanDb, agency: string): Promise<{ plan: string | null; status: string | null } | null> {
+  const { data, error } = await db.from('laruhp_company_plans').select('plan, subscription_status, is_suspended').eq('cid', agency).maybeSingle();
   if (error) return null;
-  return ((data ?? []) as Array<{ cid: string; plan: string | null; is_suspended: boolean | null }>).filter((r) => !!r.plan && r.is_suspended !== true).map((r) => r.cid);
+  if (!data || data.is_suspended === true || data.plan !== 'agency') return { plan: null, status: null };
+  return { plan: 'agency', status: (data.subscription_status as string | null) ?? null };
+}
+
+/** クライアントの会社なら、その控え。ふつうの会社は link:null。読めなければ ok:false */
+export async function clientLink(db: PlanDb, cid: string): Promise<{ ok: true; link: ClientLink | null } | { ok: false }> {
+  const { data, error } = await db.from('laruhp_company_plans').select('features').eq('cid', cid).maybeSingle();
+  if (error) return { ok: false };
+  return { ok: true, link: data ? linkOf(cid, data.features) : null };
+}
+
+/** エージェンシーの会社の、クライアントの会社の控え（名前の順）。読めなければ null */
+export async function clientLinksOf(db: PlanDb, agency: string): Promise<ClientLink[] | null> {
+  const out: ClientLink[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('laruhp_company_plans').select('cid, features').eq('features->>client_of', agency).order('cid').range(from, from + 999);
+    if (error) return null;
+    const rows = (data ?? []) as Array<{ cid: string; features: unknown }>;
+    for (const r of rows) { const l = linkOf(r.cid, r.features); if (l) out.push(l); }
+    if (rows.length < 1000) break;
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'ja') || a.cid.localeCompare(b.cid));
+}
+
+/** 控えを書く（行が無ければ作る。契約の列には触らない）。ほかのエージェンシーの会社の控えは、書き替えない */
+export async function saveClientLink(db: PlanDb, link: ClientLink): Promise<boolean> {
+  const cur = await db.from('laruhp_company_plans').select('features').eq('cid', link.cid).maybeSingle();
+  if (cur.error) return false;
+  const before = cur.data ? linkOf(link.cid, cur.data.features) : null;
+  if (before && before.agency !== link.agency) return false;
+  if (before && before.name === link.name && before.ref === link.ref && before.state === link.state) return true;
+  const kept = (cur.data?.features && typeof cur.data.features === 'object' && !Array.isArray(cur.data.features) ? cur.data.features : { ai: true, builder: true, publish: true }) as Record<string, unknown>;
+  const features = { ...kept, client_of: link.agency, client_ref: link.ref, client_name: link.name, client_state: link.state };
+  const r = cur.data
+    ? await db.from('laruhp_company_plans').update({ features }).eq('cid', link.cid).select('cid')
+    : await db.from('laruhp_company_plans').insert({ cid: link.cid, features }).select('cid');
+  return !r.error && (r.data as unknown[] | null)?.length === 1;
+}
+
+/** 使える契約（有料）がある会社と、その契約で使えるクライアントの会社（clients：クライアントの会社 → エージェンシーの会社）。読めなければ null */
+export async function companiesInUse(db: PlanDb, limit = 5000): Promise<{ cids: string[]; clients: Map<string, string> } | null> {
+  const [own, linked] = await Promise.all([
+    db.from('laruhp_company_plans').select('cid, plan, subscription_status, is_suspended').in('subscription_status', ['active', 'trialing']).limit(limit),
+    db.from('laruhp_company_plans').select('cid, features, is_suspended').not('features->>client_of', 'is', null).limit(limit),
+  ]);
+  if (own.error || linked.error) return null;
+  const usable = ((own.data ?? []) as Array<{ cid: string; plan: string | null; is_suspended: boolean | null }>).filter((r) => !!r.plan && r.is_suspended !== true);
+  const agencies = new Set(usable.filter((r) => r.plan === 'agency').map((r) => r.cid));
+  const clients = new Map<string, string>();
+  for (const r of (linked.data ?? []) as Array<{ cid: string; features: unknown; is_suspended: boolean | null }>) {
+    const l = r.is_suspended === true ? null : linkOf(r.cid, r.features);
+    if (l && agencies.has(l.agency)) clients.set(l.cid, l.agency);
+  }
+  return { cids: [...new Set([...usable.map((r) => r.cid), ...clients.keys()])], clients };
 }
 
 /** 契約をした人（Web の申し込み。アプリの購入・契約なし・読めないときは null） */
@@ -171,7 +258,9 @@ export async function planCompanies(db: PlanDb, pageSize = 1000): Promise<string
 }
 
 /** 運営の画面（lib/hp-account/operator.ts）：会社の契約の行をまとめて読む（service_role）。読めなければ throw */
-export const OPERATOR_PLAN_COLUMNS = 'cid, plan, subscription_status, billing_source, stripe_customer_id, stripe_subscription_id, contract_starts_at, contract_ends_at, is_suspended, created_at';
+export const OPERATOR_PLAN_COLUMNS = 'cid, plan, subscription_status, billing_source, stripe_customer_id, stripe_subscription_id, contract_starts_at, contract_ends_at, is_suspended, created_at, features';
+/** 運営の一覧の行：どのエージェンシーの会社の、クライアントの会社か（ふつうの会社は null） */
+export const operatorClientOf = (row: Record<string, unknown>): ClientLink | null => linkOf(String(row.cid ?? ''), row.features);
 export async function operatorPlanRows(db: PlanDb, limit = 5000): Promise<Array<Record<string, unknown>>> {
   const { data, error } = await db.from('laruhp_company_plans').select(OPERATOR_PLAN_COLUMNS).limit(limit);
   if (error) throw new Error(`operator_read:${(error as { code?: string }).code ?? 'unknown'}`);

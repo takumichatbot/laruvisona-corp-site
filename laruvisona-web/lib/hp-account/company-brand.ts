@@ -5,6 +5,7 @@
     読むのは会社の人、変えるのは会社の admin だけ（呼ぶ側の API が決める）。書き込みは HP のサーバー（service_role）
   ・表がまだ無い（本番の DB に 16 を当てる前）ときは、空として読み（ready:false）、書くと 503
   ・使えるのはエージェンシーのプランの会社（と運営）。ほかのプランでは読むだけ空にする（画面はプランの案内を出す）
+  ・エージェンシーの「クライアントの会社」を開いているとき（担当者の方も）：エージェンシーの会社のブランドを出す。変えるのは、エージェンシーの会社からだけ
 */
 import { isAdminEmail } from '@/lib/adminAuth';
 import { readPlan } from './plan';
@@ -26,8 +27,9 @@ const PROFILE_OF: Record<keyof AgencyBrand, string> = {
 
 export const missingTable = (code?: string | null) => code === 'PGRST205' || code === '42P01';
 
-/** エージェンシーのプランか（運営の確かめたメールも通す）。読めないときは null */
+/** エージェンシーのプランか（運営の確かめたメールも通す）。クライアントの会社では使えない（その会社の下に、会社は作れない）。読めないときは null */
 export async function agencyAllowed(ctx: HpContext): Promise<boolean | null> {
+  if (ctx.scope.mode === 'larubot' && ctx.scope.agency) return false;
   if (isAdminEmail(ctx.user.email)) return true;
   const r = await readPlan(ctx, 'plan, subscription_status', { forUse: true });
   if (!r.ok) return null;
@@ -40,9 +42,11 @@ type Read = { ok: true; brand: AgencyBrand; ready: boolean } | { ok: false };
 export async function readBrand(ctx: HpContext): Promise<Read> {
   if (ctx.scope.mode === 'larubot') {
     if (!ctx.scope.cid) return { ok: true, brand: EMPTY_BRAND, ready: true };
-    const { data, error } = await ctx.service().from('laruhp_company_brand').select(BRAND_COLUMNS).eq('cid', ctx.scope.cid).maybeSingle();
+    const { data, error } = await ctx.service().from('laruhp_company_brand').select(BRAND_COLUMNS).eq('cid', ctx.scope.agency ?? ctx.scope.cid).maybeSingle();
     if (error) return missingTable(error.code) ? { ok: true, brand: EMPTY_BRAND, ready: false } : { ok: false };
-    return { ok: true, brand: { ...EMPTY_BRAND, ...((data as Partial<AgencyBrand> | null) ?? {}) }, ready: true };
+    const brand = { ...EMPTY_BRAND, ...((data as Partial<AgencyBrand> | null) ?? {}) };
+    // 管理画面の独自ドメインは、エージェンシーの会社の人の入口。クライアントの会社には出さない
+    return { ok: true, brand: ctx.scope.agency ? { ...brand, admin_domain: null } : brand, ready: true };
   }
   const { data, error } = await ctx.db.from('profiles').select(PROFILE_COLUMNS).eq('id', ctx.user.id).maybeSingle();
   if (error) return { ok: false };
@@ -86,6 +90,7 @@ const notReady: Write = { ok: false, status: 503, error: '代理店の設定の�
 export async function writeBrand(ctx: HpContext, patch: Partial<AgencyBrand>): Promise<Write> {
   if (ctx.scope.mode === 'larubot') {
     if (!ctx.scope.cid) return { ok: false, status: 403, error: '会社が選ばれていません', code: 'company_required' };
+    if (ctx.scope.agency) return { ok: false, status: 403, error: 'ブランドは、エージェンシーの会社の画面で変えられます', code: 'agency_client' };
     const { error } = await ctx.service().from('laruhp_company_brand')
       .upsert({ cid: ctx.scope.cid, ...patch }, { onConflict: 'cid' });
     if (error) {

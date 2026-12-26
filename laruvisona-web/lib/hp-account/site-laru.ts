@@ -62,6 +62,8 @@ export async function siteLaru(db: any, site: LaruSite): Promise<SiteLaru> {
   const row = await companyPlanForSite(db, cid);
   if (!row.ok) console.error('[hp] 会社の契約を読めないため、LARUbot / LARU SEO を出しません:', cid);
   const on = laruForSettings(settings, row.ok ? laruEntitlement(row.plan, row.status) : { bot: false, seo: false });
+  // エージェンシーが「やめる」にしたクライアントの会社：チャットは止まっている（larubot の決まり）。答えない窓を出さない。記事は残って読める
+  if (row.ok && row.client?.state === 'stopped') on.chat = false;
   // 公開先として登録してあるサイトは、切ったあと・契約が外れたあとも、出してよいかを larubot に聞く（届いた人を、いまの住所へ送るため）
   const mark = markOf(settings);
   // 一覧のページへのつなぎ：登録してあるサイトは、正規の公開先がこのサイトのとき。まだ登録していないサイトは、今までどおり、プランに LARU SEO が含まれるとき

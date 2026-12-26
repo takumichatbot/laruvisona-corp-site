@@ -8,7 +8,7 @@ import {
   isCurrent, currentLabel,
   type NavItem, type NavIconName,
 } from '@/lib/laruhp-nav';
-import { readWebSession, webAccountsMode } from '@/lib/hp-account/web-client';
+import { clientHref, readWebSession, webAccountsMode, type WebSession } from '@/lib/hp-account/web-client';
 
 /**
  * ログイン後の画面の骨組み。
@@ -62,6 +62,7 @@ function NavLink({
       onClick={onNavigate}
       aria-current={current ? 'page' : undefined}
       className={`shell-nav-link${current ? ' is-current' : ''}`}
+      data-tour={item.badge === 'contacts' ? 'contacts' : undefined}
     >
       <NavIcon name={item.icon} />
       <span className="shell-nav-label">{item.label}</span>
@@ -74,7 +75,9 @@ function NavLink({
   );
 }
 
-function NavBody({ unread, onNavigate }: { unread: number; onNavigate?: () => void }) {
+/** クライアントの会社を開いているときに、道しるべに出さないもの（クライアント管理は、エージェンシーの会社の画面） */
+const AGENCY_ONLY = '/laruHP/agency';
+function NavBody({ unread, onNavigate, client }: { unread: number; onNavigate?: () => void; client: boolean }) {
   const pathname = usePathname() || '';
   return (
     <>
@@ -91,7 +94,7 @@ function NavBody({ unread, onNavigate }: { unread: number; onNavigate?: () => vo
             <span>{group.title}</span>
             <small>{group.caption}</small>
           </p>
-          {group.items.map(item => (
+          {group.items.filter(item => !client || item.href !== AGENCY_ONLY).map(item => (
             <NavLink key={item.href} item={item} unread={unread}
               current={isCurrent(pathname, item.href)} onNavigate={onNavigate} />
           ))}
@@ -137,7 +140,14 @@ export default function AppShell({
   const [open, setOpen] = useState(false);
   const heading = title || currentLabel(pathname) || 'LARU HP';
   // LARU アカウントの形：画面を開いたときの会社を覚える（書き換えに付ける会社。lib/hp-account/web-client.ts）。2026-12-17
-  useEffect(() => { if (webAccountsMode() === 'larubot') void readWebSession(); }, []);
+  // エージェンシーのクライアントの会社を開いていれば、その名前を出す（2026-12-27）
+  const [client, setClient] = useState<WebSession['client'] | null>(null);
+  useEffect(() => {
+    if (webAccountsMode() !== 'larubot') return;
+    let alive = true;
+    void readWebSession().then((s) => { if (alive) setClient(s.client ?? null); });
+    return () => { alive = false; };
+  }, []);
   const [brand, setBrand] = useState<ShellBrand>(null);
   useEffect(() => {
     let alive = true;
@@ -183,10 +193,11 @@ export default function AppShell({
         </div>
 
         <nav className="shell-nav" aria-label="管理画面">
-          <NavBody unread={unreadContacts} onNavigate={() => setOpen(false)} />
+          <NavBody unread={unreadContacts} onNavigate={() => setOpen(false)} client={!!client} />
         </nav>
 
         <div className="shell-side-foot">
+          {client?.name && <p className="shell-side-email" title={client.name} data-testid="shell-company">{client.name}</p>}
           {email && <p className="shell-side-email" title={email}>{email}</p>}
           {/* ログアウトは上段の操作に置いてある。
               ここに form を置くと /laruHP/auth/logout へ飛ぶが、その経路は存在しない。 */}
@@ -194,6 +205,14 @@ export default function AppShell({
       </aside>
 
       <div className="shell-main">
+        {/* エージェンシーの会社の人が、クライアントの会社を開いている：どの会社かと、戻る道をいつも出す */}
+        {client?.acting && (
+          <div className="shell-client" data-testid="client-strip">
+            <p><b>{client.name || 'クライアントの会社'}</b> を開いています</p>
+            {/* 会社を替えるので、画面の中の移動ではなく、ページごと開き直す */}
+            <a href={clientHref('/laruHP/agency', null)} data-testid="client-back">代理店の画面に戻る</a>
+          </div>
+        )}
         <header className="shell-top">
           <button
             type="button" className="shell-menu" aria-label="メニューを開く"

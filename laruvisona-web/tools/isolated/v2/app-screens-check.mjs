@@ -859,7 +859,7 @@ await check('ポイントカード：カード設定・発行（QR コードは�
   eq(issued.status, 200, `発行 ${issued.text.slice(0, 200)}`);
   eq(issued.json.screen.screen, 'hp.loyalty.card', '発行のあとの画面');
   const qr = block(issued.json.screen, 'qr');
-  assert(/\/laruHP\/loyalty\/card\/[0-9a-f-]{36}\?token=/.test(qr.text), `QR の中身 ${qr.text.slice(0, 80)}`);
+  assert(/\/hp\/card\/[0-9a-f-]{36}\?token=/.test(qr.text), `QR の中身 ${qr.text.slice(0, 80)}`);
   eq(block(issued.json.screen, 'copy').text, qr.text, 'コピーの URL');
   await press(add, { values: { customerName: '佐々木 次郎' } });
   // 一覧・さがす
@@ -871,7 +871,7 @@ await check('ポイントカード：カード設定・発行（QR コードは�
   eq(block((await screen('hp.loyalty', { ...S, q: '090-1111' })).json, 'list', (b) => b.id === 'cards').items.length, 1, '電話でさがす');
   eq(block((await screen('hp.loyalty', { ...S, q: 'いない人' })).json, 'list', (b) => b.id === 'cards').items.length, 0, '見つからない');
   // 公開のカード（お客様が QR で開く）が読める
-  const pub = await fetch(qr.text.replace(/^https?:\/\/[^/]+/, API).replace('/laruHP/loyalty/card/', '/api/loyalty?cardId=').replace('?token=', '&token='));
+  const pub = await fetch(qr.text.replace(/^https?:\/\/[^/]+/, API).replace('/hp/card/', '/api/loyalty?cardId=').replace('?token=', '&token='));
   eq(pub.status, 200, 'お客様のカード');
   eq((await pub.json()).card.card_name, 'さくらカード', 'カード名');
   // スタンプ：3 つで達成
@@ -883,12 +883,28 @@ await check('ポイントカード：カード設定・発行（QR コードは�
   assert(s3.json.message.includes('スタンプがたまりました') && s3.json.message.includes('コーヒー 1 杯'), `達成の知らせ ${s3.json.message}`);
   const full = block((await screen('hp.loyalty', S)).json, 'list', (b) => b.id === 'cards').items.find((x) => x.title === '山田 太郎');
   eq(full.badge.text, 'たまりました', '達成の札');
-  assert(!full.press, '達成したカードに、スタンプが出ている');
+  eq(full.press.label, '特典を渡した', '達成したカードを押したとき');
   eq((await press(card.press)).status, 409, '達成したカードへのスタンプ');
+  // お客さまのカードのページ（管理画面の外）：名前・数・達成。前の URL は移る。鍵が違えば見えない
+  const pageOf = async (u) => { const x = await fetch(u.replace(/^https?:\/\/[^/]+/, API)); return { status: x.status, url: x.url, text: await x.text() }; };
+  const mine = await pageOf(qr.text);
+  assert(mine.text.includes('山田 太郎') && mine.text.includes('スタンプがたまりました') && !mine.text.includes('laruhp-manifest') && !mine.text.includes('googletagmanager'), 'お客さまのカードのページ');
+  assert((await pageOf(qr.text.replace('/hp/card/', '/laruHP/loyalty/card/'))).url.includes('/hp/card/'), '前の URL から移る');
+  assert((await pageOf(qr.text.replace(/token=.{5}/, 'token=xxxxx'))).text.includes('カードが見つかりません'), '鍵が違うとき');
+  // 発行したあとの操作：1 つ取り消す → 押し直す → 特典を渡した（0 から・いまの内容で）→ 直す → QR の出し直し → 消す
+  const row = async () => block((await screen('hp.loyalty', S)).json, 'list', (b) => b.id === 'cards').items.find((x) => x.id === card.id);
+  const act = async (label, o = {}) => { const r2 = await row(); return press(label === 'press' ? r2.press : r2.actions.find((x) => x.label === label), { who: P.member, ...o }); };
+  eq((await act('スタンプを 1 つ取り消す')).status, 200, '取り消し'); eq((await row()).meta, '2/3', '取り消したあと'); eq((await row()).press.label, 'スタンプ', '達成でなくなる');
+  await act('press'); eq((await press(config.submit, { values: { cardName: 'さくらカード', maxStamps: 5, reward: 'ケーキ' } })).status, 200, '内容を変える'); eq((await row()).meta, '3/3', 'もう発行したカードは変わらない');
+  const gave = await act('press'); eq(gave.status, 200, `特典を渡した ${gave.text.slice(0, 200)}`); eq((await row()).meta, '0/5', '0 から、いまの内容で'); assert((await pageOf(qr.text)).text.includes('ケーキ'), 'お客さまのカードも、次の特典になる');
+  eq((await act('お名前・電話番号を直す', { values: { customerName: '山田 太朗', customerPhone: '090-3333-4444' } })).status, 200, '直す'); eq((await row()).title, '山田 太朗', '直したあと');
+  const re = await act('QR コードを出し直す'); const qr2 = block(re.json.screen, 'qr'); assert(qr2.text !== qr.text && (await pageOf(qr2.text)).text.includes('山田 太朗') && (await pageOf(qr.text)).text.includes('カードが見つかりません'), '新しい QR だけが開ける');
+  const gone = (await row()).actions.find((x) => x.label === 'カードを消す'); eq((await press(gone, { who: P.readonly })).status, 403, 'readonly は消せない'); eq((await press(gone, { who: P.other })).status, 404, 'ほかの会社は消せない');
+  eq((await press(gone, { who: P.member })).status, 200, '消す'); assert(!(await row()) && (await pageOf(qr2.text)).text.includes('カードが見つかりません'), '消したあと');
   // readonly：読むだけ。ほかの会社・ほかのサイトのカードには押せない
   const ro = await screen('hp.loyalty', S, P.readonly);
   const roList = block(ro.json, 'list', (b) => b.id === 'cards');
-  assert(!roList.add && roList.items.every((x) => !x.press) && !block(ro.json, 'form', (b) => b.id === 'config').submit, 'readonly に、変える操作が出ている');
+  assert(!roList.add && roList.items.every((x) => !x.press && !x.actions?.length) && !block(ro.json, 'form', (b) => b.id === 'config').submit, 'readonly に、変える操作が出ている');
   const other = l.items.find((x) => x.title === '佐々木 次郎');
   eq((await press(other.press, { who: P.readonly })).status, 403, 'readonly のスタンプ');
   eq((await press(other.press, { who: P.other })).status, 404, 'ほかの会社のスタンプ');

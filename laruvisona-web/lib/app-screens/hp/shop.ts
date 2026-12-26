@@ -2,7 +2,7 @@
   HP：ショップ・注文管理・ポイントカード（Web の /laruHP/shop・/laruHP/orders・/laruHP/loyalty と同じ仕事）。2026-12-17
   ・ショップ：お客様向けのショップの URL・売上の入金先（Stripe）・配送先住所を集める・商品の一覧（販売中／停止中）・追加・編集・削除
   ・注文管理：一覧（状態・金額）→ 1 件（商品・購入者・配送先）・状態の変更（発送済・完了）・全額返金（管理者だけ）
-  ・ポイントカード：カード設定・カードの発行（QR コードは発行のときに 1 度だけ出る）・スタンプ
+  ・ポイントカード：カード設定・カードの発行（QR コードは発行のときに 1 度だけ出る。なくした方には出し直す）・スタンプ・1 つ取り消す・特典を渡して 0 から・直す・消す（lib/loyalty-cards.ts。2026-12-27）
   読み書きは、今ある API（/api/products・/api/orders・/api/orders/refund・/api/loyalty・/api/sites/[id]）をそのまま使う。言葉は Web の画面と同じ。
   売上の入金先は、LARU アカウントでは会社の決済の口座（/api/laru/payments）、今の形ではその人の口座（/api/sites/[id]/shop/payments）。
 */
@@ -348,6 +348,26 @@ async function loyaltyOf(e: Env, site: string): Promise<{ cards: Card[]; config:
   return { cards: Array.isArray(d.cards) ? d.cards as Card[] : [], config, saved: !!c };
 }
 const done = (c: Card) => c.stamps >= c.max_stamps;
+const cardFields = (name: string, phone: string): Field[] => [
+  { key: 'customerName', label: 'お名前', type: 'text', value: name, required: true, max: 100, placeholder: '山田 太郎' },
+  { key: 'customerPhone', label: '電話番号（任意）', type: 'text', input: 'tel', value: phone, max: 40, placeholder: '090-0000-0000' },
+];
+/** 入れてもらったお名前と電話番号（発行・直すで共通） */
+function cardPerson(e: OpEnv): { customerName: string; customerPhone: string } {
+  const customerName = (vText(e.values, 'customerName') ?? '').trim();
+  if (!customerName) throw fieldError('customerName', 'お名前を入れてください。');
+  if (customerName.length > 100) throw fieldError('customerName', '100 字までです。');
+  const customerPhone = (vText(e.values, 'customerPhone') ?? '').trim();
+  if (customerPhone.length > 40) throw fieldError('customerPhone', '40 字までです。');
+  return { customerName, customerPhone };
+}
+/** このサイトのカードか（別のサイトのカードには触らない） */
+async function cardOf(e: Env): Promise<{ site: string; card: Card }> {
+  const site = (await siteSummary(e)).id;
+  const card = isUuid(e.params.id) ? (await loyaltyOf(e, site)).cards.find((c) => c.id === e.params.id) : undefined;
+  if (!card) throw notFound('カードが見つかりません');
+  return { site, card };
+}
 
 async function loyaltyScreen(e: Env): Promise<Screen> {
   const site = await siteSummary(e);
@@ -360,16 +380,27 @@ async function loyaltyScreen(e: Env): Promise<Screen> {
   if (cards.length) blocks.push({ type: 'stats', items: [{ label: '発行したカード', value: count(cards.length) }, { label: 'たまった人', value: count(cards.filter(done).length) }] });
   const items: Row[] = shown.map((c) => {
     const full = done(c);
-    const stamp: Action | undefined = write && !full ? {
-      label: 'スタンプ', method: 'PATCH', path: doPath('loyalty.stamp', { site: site.id, id: c.id }),
+    const at = { site: site.id, id: c.id };
+    // 行を押す：たまっていなければスタンプ、たまっていれば「特典を渡した」（0 に戻して、次の回を始める）
+    const press: Action | undefined = !write ? undefined : full ? {
+      label: '特典を渡した', method: 'PATCH', path: doPath('loyalty.redeem', at),
+      confirm: { title: '特典を渡しましたか？', text: `${c.customer_name} さんの特典は「${oneLine(c.reward ?? '', 60)}」です。渡したら、スタンプを 0 に戻します。次の回は、いまの「カードの内容」（${config.maxStamps} 個で「${oneLine(config.reward, 40)}」）で始まります。`, ok: '渡した' },
+    } : {
+      label: 'スタンプ', method: 'PATCH', path: doPath('loyalty.stamp', at),
       confirm: { title: 'スタンプを押しますか？', text: `${c.customer_name} さん：${c.stamps}/${c.max_stamps}枚 → ${c.stamps + 1}/${c.max_stamps}枚`, ok: 'スタンプを押す' },
-    } : undefined;
+    };
+    const more: Action[] = !write ? [] : [
+      ...(c.stamps > 0 ? [{ label: 'スタンプを 1 つ取り消す', method: 'PATCH' as const, path: doPath('loyalty.undo', at), confirm: { title: 'スタンプを 1 つ取り消しますか？', text: `${c.customer_name} さん：${c.stamps}/${c.max_stamps}枚 → ${c.stamps - 1}/${c.max_stamps}枚`, ok: '取り消す' } }] : []),
+      { label: 'お名前・電話番号を直す', method: 'PATCH', path: doPath('loyalty.edit', at), input: cardFields(c.customer_name, c.customer_phone ?? '') },
+      { label: 'QR コードを出し直す', method: 'POST', path: doPath('loyalty.reissue', at), confirm: { title: 'QR コードを出し直しますか？', text: `${c.customer_name} さんのカードの、新しい QR コードと URL を出します。スタンプの数は、そのままです。前の QR コードは、使えなくなります。`, ok: '出し直す' } },
+      { label: 'カードを消す', style: 'danger', method: 'DELETE', path: doPath('loyalty.delete', at), confirm: { title: 'このカードを消しますか？', text: `${c.customer_name} さんのお名前・電話番号・スタンプ（${c.stamps} 個）を消します。元に戻せません。`, ok: '消す' } },
+    ];
     return {
       id: c.id, title: c.customer_name,
       sub: [c.customer_phone || null, c.last_stamped_at ? `最後のスタンプ ${shortTime(c.last_stamped_at)}` : c.created_at ? `発行 ${shortTime(c.created_at)}` : null].filter(Boolean).join('・') || undefined,
       meta: `${c.stamps}/${c.max_stamps}`,
       ...(full ? { badge: { text: 'たまりました', tone: 'solid' as const } } : {}),
-      ...(stamp ? { press: stamp } : {}),
+      ...(press ? { press } : {}), ...(more.length ? { actions: more } : {}),
     };
   });
   blocks.push({
@@ -378,13 +409,12 @@ async function loyaltyScreen(e: Env): Promise<Screen> {
     empty: cards.length ? '条件に合うカードは、ありません。' : 'まだカードを発行していません。',
     ...(write && saved ? { add: {
       label: 'カードを発行する', method: 'POST' as const, path: doPath('loyalty.issue', { site: site.id }),
-      input: [
-        { key: 'customerName', label: 'お名前', type: 'text' as const, required: true, max: 100, placeholder: '山田 太郎' },
-        { key: 'customerPhone', label: '電話番号（任意）', type: 'text' as const, input: 'tel' as const, max: 40, placeholder: '090-0000-0000' },
-      ],
+      input: cardFields('', ''),
     } } : {}),
   });
-  if (write && items.some((r) => r.press)) blocks.push({ type: 'note', tone: 'info', text: 'カードの行を押すと、スタンプを 1 つ押せます。' });
+  if (write && items.length) blocks.push({ type: 'note', tone: 'info', text: 'カードの行を押すと、スタンプを 1 つ押せます。たまったカードは、押すと「特典を渡した」にできます。取り消し・QR コードの出し直しは、右の「…」から。' });
+  // 1 度に出すのは、新しい 100 枚まで（アプリの並びの上限）
+  if (shown.length > 100) blocks.push({ type: 'note', tone: 'info', text: '新しい 100 枚を出しています。ほかのカードは、お名前か電話番号でさがせます。' });
   blocks.push({
     type: 'form', id: 'config', title: 'カードの内容', help: '変えた内容は、これから発行するカードに使います。もう発行したカードは、変わりません。',
     fields: [
@@ -398,9 +428,9 @@ async function loyaltyScreen(e: Env): Promise<Screen> {
 }
 
 /** 発行したあとの画面：お客様に渡す QR コード（カードの URL は、発行のときにだけ分かる） */
-function issuedScreen(site: string, name: string, url: string): Screen {
+function issuedScreen(site: string, name: string, url: string, title = 'カードを発行しました'): Screen {
   return {
-    screen: 'hp.loyalty.card', title: 'カードを発行しました', sub: `${name} さん`,
+    screen: 'hp.loyalty.card', title, sub: `${name} さん`,
     blocks: [
       { type: 'note', tone: 'warn', text: 'この QR コードと URL は、この画面でだけ出ます。お客様に読み取ってもらうか、保存・共有してお渡しください。' },
       { type: 'qr', text: url, caption: `${name} さんのカード` },
@@ -518,11 +548,7 @@ const ops: Module['ops'] = {
     method: 'POST',
     async run(e) {
       const site = await siteSummary(e);
-      const customerName = (vText(e.values, 'customerName') ?? '').trim();
-      if (!customerName) throw fieldError('customerName', 'お名前を入れてください。');
-      if (customerName.length > 100) throw fieldError('customerName', '100 字までです。');
-      const customerPhone = (vText(e.values, 'customerPhone') ?? '').trim();
-      if (customerPhone.length > 40) throw fieldError('customerPhone', '40 字までです。');
+      const { customerName, customerPhone } = cardPerson(e);
       const d = need(await e.api('POST', '/api/loyalty', { action: 'issue', siteId: site.id, customerName, customerPhone }), 'カードを発行できませんでした');
       const url = typeof d.cardUrl === 'string' ? d.cardUrl as string : '';
       if (!/^https?:\/\//.test(url)) return { message: 'カードを発行しました。画面を読み込み直してください。' };
@@ -532,14 +558,51 @@ const ops: Module['ops'] = {
   'loyalty.stamp': {
     method: 'PATCH',
     async run(e) {
-      const site = await siteSummary(e);
-      if (!isUuid(e.params.id)) throw notFound('カードが見つかりません');
-      // このサイトのカードか（別のサイトのカードには押さない）
-      const card = (await loyaltyOf(e, site.id)).cards.find((c) => c.id === e.params.id);
-      if (!card) throw notFound('カードが見つかりません');
+      const { card } = await cardOf(e);
       if (done(card)) throw new AppFail(409, 'このカードは、もうたまっています。');
       const d = need(await e.api('PATCH', `/api/loyalty?cardId=${card.id}`, {}), 'スタンプを押せませんでした。時間をおいて、もう一度お試しください。');
       return { message: d.completed ? `スタンプがたまりました${d.reward ? `。特典：${oneLine(d.reward, 40)}` : '。'}` : `スタンプを押しました（${d.stamps}/${d.maxStamps}枚）` };
+    },
+  },
+  'loyalty.undo': {
+    method: 'PATCH',
+    async run(e) {
+      const { card } = await cardOf(e);
+      const d = need(await e.api('PATCH', `/api/loyalty?cardId=${card.id}`, { action: 'undo' }), '取り消せませんでした。時間をおいて、もう一度お試しください。');
+      return { message: `スタンプを 1 つ取り消しました（${d.stamps}/${d.maxStamps}枚）` };
+    },
+  },
+  'loyalty.redeem': {
+    method: 'PATCH',
+    async run(e) {
+      const { card } = await cardOf(e);
+      need(await e.api('PATCH', `/api/loyalty?cardId=${card.id}`, { action: 'redeem' }), '記録できませんでした。時間をおいて、もう一度お試しください。');
+      return { message: `${oneLine(card.customer_name, 30)} さんのカードを、0 に戻しました。` };
+    },
+  },
+  'loyalty.edit': {
+    method: 'PATCH',
+    async run(e) {
+      const { card } = await cardOf(e);
+      need(await e.api('PATCH', `/api/loyalty?cardId=${card.id}`, { action: 'edit', ...cardPerson(e) }), '直せませんでした。時間をおいて、もう一度お試しください。');
+      return { message: '直しました。' };
+    },
+  },
+  'loyalty.reissue': {
+    method: 'POST',
+    async run(e) {
+      const { site, card } = await cardOf(e);
+      const d = need(await e.api('PATCH', `/api/loyalty?cardId=${card.id}`, { action: 'reissue' }), 'QR コードを出し直せませんでした。時間をおいて、もう一度お試しください。');
+      const url = typeof d.cardUrl === 'string' ? d.cardUrl as string : '';
+      return { message: 'QR コードを出し直しました。', screen: issuedScreen(site, card.customer_name, url, '新しい QR コード') };
+    },
+  },
+  'loyalty.delete': {
+    method: 'DELETE',
+    async run(e) {
+      const { card } = await cardOf(e);
+      need(await e.api('DELETE', `/api/loyalty?cardId=${card.id}`), '消せませんでした。時間をおいて、もう一度お試しください。');
+      return { message: 'カードを消しました。' };
     },
   },
 };

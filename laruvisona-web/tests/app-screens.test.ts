@@ -905,7 +905,9 @@ test('注文管理：札・しぼり込み・次の状態だけを出す・返�
   // ポイントカード
   const l = await hpRegistry.screen('hp.loyalty', envOf('admin', answer, { site: SITE }).env);
   const rows = block(l, 'list', (b) => b.id === 'cards')?.items ?? [];
-  assert.deepEqual(rows.map((r) => [r.title, r.meta, r.badge?.text ?? null, !!r.press]), [['山田 太郎', '2/3', null, true], ['達成の人', '3/3', 'たまりました', false]]);
+  assert.deepEqual(rows.map((r) => [r.title, r.meta, r.badge?.text ?? null, !!r.press]), [['山田 太郎', '2/3', null, true], ['達成の人', '3/3', 'たまりました', true]]);
+  assert.deepEqual(rows.map((r) => [r.press?.label, (r.actions ?? []).map((x) => x.label)]), [['スタンプ', ['スタンプを 1 つ取り消す', 'お名前・電話番号を直す', 'QR コードを出し直す', 'カードを消す']], ['特典を渡した', ['スタンプを 1 つ取り消す', 'お名前・電話番号を直す', 'QR コードを出し直す', 'カードを消す']]]);
+  assert.deepEqual((block(await hpRegistry.screen('hp.loyalty', envOf('readonly', answer, { site: SITE }).env), 'list', (b) => b.id === 'cards')?.items ?? []).map((r) => [!!r.press, r.actions]), [[false, undefined], [false, undefined]], '見るだけの人には、操作を出さない');
   assert.match(typeof rows[0].press?.confirm === 'object' ? rows[0].press.confirm.text : '', /2\/3枚 → 3\/3枚/);
   assert.ok(l.blocks.some((b) => b.type === 'note' && /はじめに、下の「カードの内容」を決めて/.test(b.text)), '設定がまだのとき');
   assert.equal(block(l, 'list', (b) => b.id === 'cards')?.add, undefined, '特典を決めるまで、カードは発行できない');
@@ -919,6 +921,14 @@ test('注文管理：札・しぼり込み・次の状態だけを出す・返�
   assert.equal((await failOf(hpRegistry.run('loyalty.stamp', 'PATCH', op({ ...b.env, params: { site: SITE, id: O2 } })))).status, 409, '達成したカード');
   assert.equal((await failOf(hpRegistry.run('loyalty.stamp', 'PATCH', op({ ...b.env, params: { site: SITE, id: C2 } })))).status, 404, 'このサイトに無いカード');
   assert.deepEqual(Object.keys((await failOf(hpRegistry.run('loyalty.configure', 'POST', op(b.env, { cardName: 'x', maxStamps: 0, reward: 'y' })))).extra.fields ?? {}), ['maxStamps']);
+  // 発行したあとの操作（2026-12-27）：このサイトのカードだけに、決まった操作だけを送る
+  const sent = async (name: string, method: 'PATCH' | 'POST' | 'DELETE', values: Record<string, unknown> = {}) => { const c = envOf('member', (x) => (x.method === 'GET' ? answer(x) : ok({ ok: true, stamps: 1, maxStamps: 3, cardUrl: 'https://laruvisona.jp/hp/card/x?token=t' })), { site: SITE, id: K1 }); const r = await hpRegistry.run(name, method, op(c.env, values)); const w = c.calls.find((x) => x.method !== 'GET'); return [w?.method, w?.path, w?.body, r.screen?.title ?? r.message]; };
+  assert.deepEqual(await sent('loyalty.undo', 'PATCH'), ['PATCH', `/api/loyalty?cardId=${K1}`, { action: 'undo' }, 'スタンプを 1 つ取り消しました（1/3枚）']);
+  assert.deepEqual(await sent('loyalty.redeem', 'PATCH'), ['PATCH', `/api/loyalty?cardId=${K1}`, { action: 'redeem' }, '山田 太郎 さんのカードを、0 に戻しました。']);
+  assert.deepEqual(await sent('loyalty.edit', 'PATCH', { customerName: ' 山本 ', customerPhone: '' }), ['PATCH', `/api/loyalty?cardId=${K1}`, { action: 'edit', customerName: '山本', customerPhone: '' }, '直しました。']);
+  assert.deepEqual(await sent('loyalty.reissue', 'POST'), ['PATCH', `/api/loyalty?cardId=${K1}`, { action: 'reissue' }, '新しい QR コード']);
+  assert.deepEqual((await sent('loyalty.delete', 'DELETE')).slice(0, 2), ['DELETE', `/api/loyalty?cardId=${K1}`]);
+  for (const name of ['loyalty.undo', 'loyalty.redeem'] as const) assert.equal((await failOf(hpRegistry.run(name, 'PATCH', op({ ...b.env, params: { site: SITE, id: C2 } })))).status, 404, `${name}：このサイトに無いカード`);
 });
 
 test('顧客：CRM の数字と段階・メールの送信（しるし・A/B・戻る）・シーケンスの 1 通目は即時・会員の削除は管理者だけ', async () => {

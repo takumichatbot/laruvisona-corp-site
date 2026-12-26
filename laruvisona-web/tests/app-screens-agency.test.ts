@@ -67,7 +67,7 @@ test('クライアント 1 つ：情報の保存（admin・member）・閲覧の
   assert.ok(form.submit, 'member は保存できる');
   const reach = sc.blocks.find((b) => b.type === 'kv' && b.title === 'クライアントへの連絡') as Extract<Block, { type: 'kv' }>;
   assert.deepEqual(reach.rows.map((r) => r.kind), ['email', 'tel']);
-  assert.ok(sc.blocks.some((b) => b.type === 'note' && /チャットは会社ごとの契約/.test(b.text)));
+  assert.ok(sc.blocks.some((b) => b.type === 'note' && b.title === '会社を分ける' && /チャットの答え・会話・記事・担当者が、このクライアントだけのもの/.test(b.text)), 'まだ分けていないサイトには、分けると何が変わるかを書く');
   const r = await hpRegistry.run('agency.client', 'PATCH', op({ ...env, params: { site: S1 } }, { clientName: '山田商店（本店）', clientEmail: 'y@example.com', clientPhone: '', clientNote: 'メモ' }));
   assert.equal(r.message, 'クライアントの情報を保存しました。');
   assert.deepEqual(calls.find((c) => c.m === 'PATCH'), { m: 'PATCH', p: `/api/agency/clients/${S1}`, b: { clientName: '山田商店（本店）', clientEmail: 'y@example.com', clientPhone: '', clientNote: 'メモ' } });
@@ -100,4 +100,119 @@ test('ブランドと管理画面のドメイン：admin だけ保存・空は�
   const notReady = await hpRegistry.screen('hp.agency.brand', envOf((m, p) => (p === '/api/agency' ? ok(agency({ brandReady: false })) : undefined)).env);
   assert.equal((notReady.blocks[0] as Extract<Block, { type: 'note' }>).tone, 'warn');
   assert.ok((notReady.blocks.filter((b) => b.type === 'form') as Array<Extract<Block, { type: 'form' }>>).every((f) => !f.submit));
+});
+
+/* ── クライアントの会社（larubot の「Web の返事 10」の 2 章・2026-12-27） ── */
+const S3 = '33333333-3333-4333-8333-333333333333';
+const company = (cid: string, name: string, o: Record<string, unknown> = {}) => ({ cid, name, state: 'active', members: 1, ai_replies: 120, articles: 2, created_at: '2026-12-20T00:00:00Z', stopped_at: null, sites: 1, unread: 0, ...o });
+const withClients = (o: Record<string, unknown> = {}) => agency({
+  self: 'cmp_a', clientsLive: true, canAddClients: true, clientLimit: 999,
+  usage: { ai_replies: { used: 1450, included: 2000, left: 550, resets_on: '2027-01-01' }, articles: { used: 3, included: 5, left: 2, resets_on: '2027-01-01' } },
+  clients: [company('cl_2', '山田商店', { state: 'stopped', stopped_at: '2026-12-26T00:00:00Z', sites: 0 }), company('cl_1', '見本設備', { unread: 2 })],
+  inbox: [{ id: 'k1', site_id: S3, company: 'cl_1', name: '見本 花子', type: 'contact', created_at: '2026-12-26T03:00:00Z' }, { id: 'k2', site_id: S1, company: 'cmp_a', name: '', type: 'booking', created_at: '2026-12-25T03:00:00Z' }],
+  sites: [
+    site(S1, { company: 'cmp_a', published: true, view_count: 120, client: { name: '山田商店', email: '', phone: '', note: '' }, contacts: { total: 5, unread: 1 } }),
+    site(S3, { company: 'cl_1', published: true, name: '見本設備のサイト', contacts: { total: 3, unread: 2 } }),
+  ],
+  ...o,
+});
+type List = Extract<Block, { type: 'list' }>;
+type Buttons = Extract<Block, { type: 'buttons' }>;
+const listOf = (sc: { blocks: Block[] }, id: string) => sc.blocks.find((b) => b.type === 'list' && b.id === id) as List | undefined;
+const buttonsOf = (sc: { blocks: Block[] }) => sc.blocks.filter((b): b is Buttons => b.type === 'buttons').flatMap((b) => b.items);
+const answer = (d: unknown) => (m: string, p: string) => (p === '/api/agency' ? ok(d) : undefined);
+const v6 = (e: { env: Env }) => ({ ...e.env, ver: 6 });
+
+test('クライアントの会社：一覧は会社が先（やめた会社は下）・今月の数・まだ見ていない問い合わせは会社を切り替えて開く・分けていないサイトだけを下に', async () => {
+  const sc = await hpRegistry.screen('hp.agency', v6(envOf(answer(withClients()))));
+  assert.deepEqual((sc.blocks[0] as Extract<Block, { type: 'stats' }>).items.map((i) => [i.label, i.value, i.hint ?? '']),
+    [['クライアントの会社', '1', ''], ['未読の問い合わせ', '3', ''], ['AI の返事', '1,450', '今月・2,000 回まで'], ['記事', '3', '今月・5 本まで']]);
+  assert.deepEqual(sc.blocks.filter((b): b is List => b.type === 'list').map((b) => b.id), ['inbox', 'companies', 'clients']);
+  const inbox = listOf(sc, 'inbox')!;
+  assert.deepEqual(inbox.items.map((r) => [r.title, r.sub, r.open]), [
+    ['見本 花子', '問い合わせ・見本設備・見本設備のサイト', { company: 'cl_1', then: { screen: 'hp.contact', params: { site: S3, id: 'k1' } } }],
+    ['名前なし', '予約・サイト1', { screen: 'hp.contact', params: { site: S1, id: 'k2' } }],
+  ], '自分の会社のものは、切り替えずに開く');
+  const companies = listOf(sc, 'companies')!;
+  assert.deepEqual(companies.items.map((r) => [r.title, r.sub, r.badge?.text ?? null, r.unread ?? false]), [
+    ['見本設備', 'サイト 1・AI の返事 120・記事 2・未読 2', null, true], ['山田商店', 'やめています（内容は残っています）', 'やめています', false]]);
+  assert.equal((companies.add as { method?: string }).method, 'POST');
+  assert.match(String((companies.add as { body?: { requestId?: string } }).body?.requestId), /^[0-9a-f-]{36}$/, '押し直しても二重に作らないための番号');
+  assert.deepEqual(listOf(sc, 'clients')!.items.map((r) => r.id), [S1]);
+  assert.equal(listOf(sc, 'clients')!.title, 'まだ分けていないサイト');
+
+  // 前の版のアプリ：切り替えられないので、会社の画面を開いて、切り替え方を読んでもらう
+  const old = await hpRegistry.screen('hp.agency', envOf(answer(withClients())).env);
+  assert.deepEqual(listOf(old, 'inbox')!.items[0].open, { screen: 'hp.agency.company', params: { cid: 'cl_1' } });
+  // 分けたサイトだけになったら、下の一覧は出さない。閲覧の人には「追加」を出さない
+  const all = await hpRegistry.screen('hp.agency', v6(envOf(answer(withClients({ canEdit: false, sites: [site(S3, { company: 'cl_1' })], inbox: [] })), 'member')));
+  assert.equal(listOf(all, 'clients'), undefined);
+  assert.equal(listOf(all, 'companies')!.add, undefined);
+  // まだ 1 社も分けていない：今までどおりサイトが先。larubot に聞けないとき
+  const none = await hpRegistry.screen('hp.agency', v6(envOf(answer(withClients({ clients: [], inbox: [] })))));
+  assert.deepEqual(none.blocks.filter((b): b is List => b.type === 'list').map((b) => [b.id, b.title]), [['clients', 'クライアントのサイト'], ['companies', 'クライアントの会社']]);
+  const down = await hpRegistry.screen('hp.agency', v6(envOf(answer(withClients({ clientsLive: false, usage: { ai_replies: null, articles: null }, clients: [company('cl_1', '見本設備', { members: null, ai_replies: null, articles: null })] })))));
+  assert.ok(down.blocks.some((b) => b.type === 'note' && /今月の数/.test(b.text)));
+  assert.equal(listOf(down, 'companies')!.items[0].sub, 'サイト 1');
+});
+
+test('クライアントの会社 1 つ：開く（切り替え）・担当者の招待・サイト・名前・やめる／また使う。前の版には、切り替え方と larubot の画面', async () => {
+  const sc = await hpRegistry.screen('hp.agency.company', { ...v6(envOf(answer(withClients()))), params: { cid: 'cl_1' } });
+  assert.deepEqual(buttonsOf(sc).map((b) => [b.label, b.open ?? b.path]), [
+    ['この会社を開く', { company: 'cl_1' }],
+    ['担当者を招待', { company: 'cl_1', then: { laru: { service: 'account', screen: 'account.team' } } }],
+    ['この会社をやめる', '/api/app/do/agency.company.state?cid=cl_1'],
+  ]);
+  assert.ok(buttonsOf(sc)[2].confirm, 'やめる前に確かめる');
+  assert.deepEqual(listOf(sc, 'sites')!.items.map((r) => r.id), [S3]);
+  const old = await hpRegistry.screen('hp.agency.company', { ...envOf(answer(withClients())).env, params: { cid: 'cl_1' } });
+  assert.ok(old.blocks.some((b) => b.type === 'note' && b.title === 'この会社を開くには'));
+  assert.deepEqual(buttonsOf(old)[0].open, { url: 'https://larubot.tokyo/settings/team?laru_co=cl_1' });
+  const stopped = await hpRegistry.screen('hp.agency.company', { ...v6(envOf(answer(withClients()))), params: { cid: 'cl_2' } });
+  assert.deepEqual(buttonsOf(stopped).map((b) => b.label), ['この会社を開く', 'また使う'], 'やめた会社も、開いて見られる');
+  const ro = await hpRegistry.screen('hp.agency.company', { ...v6(envOf(answer(withClients({ canEdit: false })), 'member')), params: { cid: 'cl_1' } });
+  assert.deepEqual(buttonsOf(ro).map((b) => b.label), ['この会社を開く']);
+  assert.equal(ro.blocks.some((b) => b.type === 'form'), false);
+  await assert.rejects(hpRegistry.screen('hp.agency.company', { ...v6(envOf(answer(withClients()))), params: { cid: 'cl_x' } }), (e: unknown) => e instanceof AppFail && e.status === 404);
+});
+
+test('クライアントのサイト：分けたサイトは会社を切り替えて開く・ほかの会社へ移す。まだのサイトは「会社を分ける」', async () => {
+  const sc = await hpRegistry.screen('hp.agency.client', { ...v6(envOf(answer(withClients()))), params: { site: S3 } });
+  assert.deepEqual(buttonsOf(sc).map((b) => [b.label, b.open ?? b.path]), [
+    ['このサイトのホーム', { company: 'cl_1', then: { screen: 'hp.home', params: { site: S3 } } }],
+    ['問い合わせ', { company: 'cl_1', then: { screen: 'hp.contacts', params: { site: S3 } } }],
+    ['編集する', { company: 'cl_1', then: { native: 'hp.editor', id: S3 } }],
+    ['サイトを見る', { url: 'https://laruvisona.jp/hp/s3' }],
+    ['ほかの会社へ移す', `/api/app/do/agency.site.move?site=${S3}`],
+  ]);
+  const move = buttonsOf(sc).at(-1)!.input![0] as { options: Array<{ value: string }> };
+  assert.deepEqual(move.options.map((o) => o.value), ['self'], 'やめた会社へは移せない');
+  const own = await hpRegistry.screen('hp.agency.client', { ...v6(envOf(answer(withClients()))), params: { site: S1 } });
+  assert.deepEqual(buttonsOf(own).map((b) => b.label), ['このサイトのホーム', '問い合わせ', '編集する', 'サイトを見る', '会社を分ける', '今ある会社へ移す']);
+  assert.deepEqual(buttonsOf(own)[0].open, { screen: 'hp.home', params: { site: S1 } });
+  assert.equal((buttonsOf(own)[4].input![0] as { value: string }).value, '山田商店', '会社の名前は、クライアントの名前から');
+  const old = await hpRegistry.screen('hp.agency.client', { ...envOf(answer(withClients())).env, params: { site: S3 } });
+  assert.ok(old.blocks.some((b) => b.type === 'note' && b.title === 'このサイトを開くには' && /見本設備/.test(b.text)));
+});
+
+test('クライアントの会社の操作：名前が空なら、その欄に。作る・分ける・名前・やめる・移すは、それぞれの API へ', async () => {
+  const made = (m: string, p: string) => (m === 'GET' ? undefined : ok({ ok: true, client: { cid: 'cl_new', name: '新しい会社', state: 'active' } }));
+  const t = envOf(made, 'admin', { site: S1, cid: 'cl_1' });
+  await assert.rejects(hpRegistry.run('agency.company.add', 'POST', op(t.env, { name: '  ' })), (e: unknown) => e instanceof AppFail && e.status === 400 && !!e.extra.fields?.name);
+  const add = await hpRegistry.run('agency.company.add', 'POST', { ...op(t.env, { name: '新しい会社' }), body: { requestId: S2 } });
+  assert.deepEqual(add.open, { screen: 'hp.agency.company', params: { cid: 'cl_new' } });
+  await hpRegistry.run('agency.company.split', 'POST', op(t.env, { name: '新しい会社' }));
+  await hpRegistry.run('agency.company.rename', 'PATCH', op(t.env, { name: '見本設備 株式会社' }));
+  await hpRegistry.run('agency.company.state', 'PATCH', { ...op(t.env), body: { state: 'stopped' } });
+  await hpRegistry.run('agency.site.move', 'PUT', op(t.env, { company: 'cl_1' }));
+  await hpRegistry.run('agency.site.move', 'PUT', op(t.env, { company: 'self' }));
+  await assert.rejects(hpRegistry.run('agency.site.move', 'PUT', op(t.env, { company: null })), (e: unknown) => e instanceof AppFail && !!e.extra.fields?.company);
+  assert.deepEqual(t.calls.map((c) => [c.m, c.p, c.b]), [
+    ['POST', '/api/agency/companies', { name: '新しい会社', requestId: S2 }],
+    ['POST', '/api/agency/companies', { name: '新しい会社', siteId: S1 }],
+    ['PATCH', '/api/agency/companies/cl_1', { name: '見本設備 株式会社' }],
+    ['PATCH', '/api/agency/companies/cl_1', { state: 'stopped' }],
+    ['PUT', `/api/agency/sites/${S1}`, { company: 'cl_1' }],
+    ['PUT', `/api/agency/sites/${S1}`, { company: null }],
+  ]);
 });

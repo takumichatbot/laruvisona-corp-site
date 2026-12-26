@@ -111,7 +111,7 @@ function seedCompany(cid, flags) {
   return { receptions, conversations, articles };
 }
 
-export function createAppData({ now = Date.now, bought = () => [], fee = () => null, number = () => null } = {}) {
+export function createAppData({ now = Date.now, bought = () => [], fee = () => null, number = () => null, clientOf = () => null } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
@@ -137,6 +137,13 @@ export function createAppData({ now = Date.now, bought = () => [], fee = () => n
   // usage：今月のチャットの AI の返事も付ける（?usage=1。「Web の返事 08」の 3 章）
   const AI_REPLIES = { free: 100, starter: 500, professional: 3000, laru_cloud: 8000 };
   function plans(cid, usage = false) {
+    // クライアントの会社（「Web の返事 10」の 2-2）：チャットと記事は、エージェンシーの契約で使える（manage は none）。電話は、エージェンシーの会社だけ
+    const agency = clientOf(cid);
+    if (agency) {
+      const on = agency.state === 'active';
+      return { bot: { plan: on ? 'lite' : 'free', source: on ? 'laru_hp' : 'free', manage: 'none', limit: 'ok', ...(usage ? { ai_replies: on ? { used: 1450, included: 2000, left: 550, level: 'ok', resets_on: '2027-01-01', own: 120 } : null } : {}) },
+        seo: on ? { plan: 'laru_hp', source: 'laru_hp', manage: 'none', limit: 'ok' } : { plan: null, source: null, manage: 'none', limit: 'ok' }, call: { plan: null, source: null, manage: 'none', limit: 'ok', in_app: true, setup: null } };
+    }
     const out = seededPlans(cid);
     for (const x of bought(cid)) {
       if (!['trial', 'active', 'grace'].includes(x.state)) continue;
@@ -261,7 +268,7 @@ export function createAppData({ now = Date.now, bought = () => [], fee = () => n
       const perm = who.permOf(cid);
       if (!perm) return fail(403, 'forbidden', 'この会社のメンバーではありません。');
       ctxPerm = perm;
-      if (kind === 'plans') return method === 'GET' && !id ? [200, { cid, sample_company: isSample(cid), services: plans(cid, query.get('usage') === '1') }] : [404, { error: 'not_found' }];
+      if (kind === 'plans') return method === 'GET' && !id ? [200, { cid, sample_company: isSample(cid), ...(clientOf(cid) ? { agency: clientOf(cid) } : {}), services: plans(cid, query.get('usage') === '1') }] : [404, { error: 'not_found' }];
       const svc = kind.split('/')[0];
       if (flags.missing.includes(svc)) return [404, { error: 'not_found' }];
       const p = plans(cid)[svc === 'chat' ? 'bot' : svc];

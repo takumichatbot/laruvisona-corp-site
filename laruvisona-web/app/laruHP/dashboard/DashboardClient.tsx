@@ -19,7 +19,7 @@ import { AI_REPLIES_PER_MONTH, ANNUAL, MONTHLY, TERMS, OS_BY_BOT, SUITE_LINKS } 
 import { chatPublicId } from '@/lib/larubot-public-id';
 import { hpProduct, planChangeNotes, HP_SEO_ARTICLES_PER_MONTH } from '@/lib/laru-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
-import { isValidSiteSlug, isAutoSiteSlug, cleanSiteSlugInput, SITE_SLUG_RULE } from '@/lib/site-slug';
+import { siteSlugProblem, isAutoSiteSlug, cleanSiteSlugInput } from '@/lib/site-slug';
 
 interface SiteSettings {
   larubot?: boolean;
@@ -51,6 +51,8 @@ interface Profile {
   agency_brand_name?: string | null;
   agency_logo_url?: string | null;
   agency_accent?: string | null;
+  /** エージェンシーのクライアントの会社（契約は、エージェンシーの会社のもの） */
+  client_company?: { staff?: boolean | null } | null;
 }
 
 const INDUSTRY_LABEL: Record<string, string> = {
@@ -134,6 +136,12 @@ function IcBell() {
 }
 function IcBellOff() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 18H3s3-2 3-9a6 6 0 0 1 .28-1.82"/><path d="M9.1 3.26A6 6 0 0 1 18 9c0 2.04.25 3.62.62 4.83"/><path d="M2 2l20 20"/></svg>;
+}
+function IcSound() {
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>;
+}
+function IcSoundOff() {
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></svg>;
 }
 function IcReport() {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h8"/></svg>;
@@ -370,6 +378,7 @@ export default function DashboardPage() {
         business_name: p.business_name, subscription_status: p.subscription_status ?? 'inactive', plan: p.plan,
         contract_ends_at: p.contract_ends_at, stripe_customer_id: null,
         agency_brand_name: p.agency?.brand_name ?? null, agency_logo_url: p.agency?.logo_url ?? null, agency_accent: p.agency?.accent ?? null,
+        client_company: p.client_company ?? null,
       }));
       profileP.catch(() => {});
 
@@ -394,7 +403,7 @@ export default function DashboardPage() {
       const loadedSites: Site[] = sitesData.sites || [];
       setSites(loadedSites);
       // Re-show onboarding tour after 7 days if user has unpublished sites
-      if (loadedSites.some(s => !s.published)) {
+      if (loadedSites.some(s => !s.published) && !profileData?.client_company) {
         const tourVal = typeof window !== 'undefined' ? localStorage.getItem('laruhp_tour_done') : null;
         if (tourVal) {
           const storedTime = new Date(tourVal).getTime();
@@ -592,7 +601,8 @@ export default function DashboardPage() {
 
   const handleSaveSlug = async (siteId: string) => {
     // 決まりは lib/site-slug.ts。受け口と同じものを使う。
-    if (!isValidSiteSlug(slugInput)) { setSlugError(SITE_SLUG_RULE); return; }
+    const problem = siteSlugProblem(slugInput);
+    if (problem) { setSlugError(problem); return; }
     setSavingSlug(true);
     setSlugError('');
     try {
@@ -940,11 +950,15 @@ export default function DashboardPage() {
   // お客様に見せる契約内容（運営アカウントは確認用に全部付き）
   const contracted = hasServiceAccess(effectiveStatus) ? hpProduct(isAdmin ? 'agency' : rawPlan) : null;
   const status = STATUS_MAP[effectiveStatus];
+  // クライアントの会社：契約とお支払いは、エージェンシーの会社のもの。ここでは、お支払い・契約の案内を出さない
+  const clientCompany = !!profile?.client_company;
+  // その会社だけに招待された担当者：サイトを増やすのは、預かっている代理店の人（増やすボタンを出さない。API も断る）
+  const clientStaff = profile?.client_company?.staff === true;
   const planSiteLimit = getSiteLimit(isAdmin ? 'agency' : rawPlan);
 
       const unread = contacts.filter(c => !c.read).length;
-      const isPastDue = profile?.subscription_status === 'past_due';
-      const isCanceled = profile?.subscription_status === 'canceled';
+      const isPastDue = !clientCompany && profile?.subscription_status === 'past_due';
+      const isCanceled = !clientCompany && profile?.subscription_status === 'canceled';
       // contract_ends_at は「いまの請求期間の終わり」で、支払うたびに翌月へ動く。
       // つまり契約中の人は毎月かならず、更新日の2週間前から
       // 「契約終了まであと◯日です」という嘘の警告を見ることになっていた。
@@ -974,9 +988,9 @@ export default function DashboardPage() {
         title={soundEnabled ? '通知音: ON（クリックでOFF）' : '通知音: OFF（クリックでON）'}
         aria-label={soundEnabled ? '通知音を切る' : '通知音を入れる'}
         aria-pressed={soundEnabled}
-        className={`text-sm p-2.5 rounded-lg border transition-all min-w-[40px] min-h-[40px] flex items-center justify-center ${soundEnabled ? 'border-sky-200 text-sky-600 bg-sky-50' : 'border-gray-200 text-gray-400 hover:text-gray-600'}`}
+        className={`text-sm p-2.5 rounded-lg border transition-all min-w-[40px] min-h-[40px] hidden sm:flex items-center justify-center ${soundEnabled ? 'border-sky-200 text-sky-600 bg-sky-50' : 'border-gray-200 text-gray-400 hover:text-gray-600'}`}
       >
-        {soundEnabled ? <IcBell /> : <IcBellOff />}
+        {soundEnabled ? <IcSound /> : <IcSoundOff />}
       </button>
       <button
         onClick={togglePush}
@@ -1204,7 +1218,7 @@ export default function DashboardPage() {
             <button onClick={() => setPaymentBanner(null)} className="text-gray-400 hover:text-gray-900 flex-shrink-0 text-lg leading-none">×</button>
           </div>
         )}
-        {effectiveStatus === 'past_due' && (
+        {effectiveStatus === 'past_due' && !clientCompany && (
           <div className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3.5 mb-6">
             <div className="w-7 h-7 rounded-full bg-red-100 flex items-center justify-center flex-shrink-0 text-red-600 mt-0.5">
               <IcAlert />
@@ -1256,7 +1270,7 @@ export default function DashboardPage() {
             { label: 'サイトを作成', done: sites.length > 0, href: '/laruHP/studio' },
             { label: 'サイトを公開', done: sites.some(s => s.published),
               href: firstSite ? `/laruHP/studio?siteId=${firstSite}&step=edit` : '/laruHP/studio' },
-            { label: 'プランを契約', done: effectiveStatus === 'active', href: '/laruHP/plans' },
+            ...(clientCompany ? [] : [{ label: 'プランを契約', done: effectiveStatus === 'active', href: '/laruHP/plans' }]),
             { label: '独自ドメインを設定', done: sites.some(s => s.custom_domain), href: '/laruHP/domains' },
             { label: '問い合わせを受け取る', done: contacts.length > 0, href: '/laruHP/contacts' },
           ];
@@ -1512,7 +1526,7 @@ export default function DashboardPage() {
                 );
               })()}
             </div>
-            <button
+            {!clientStaff && <button
               data-tour="new-site"
               onClick={handleNewSite}
               disabled={creatingSite}
@@ -1527,7 +1541,7 @@ export default function DashboardPage() {
                   {sites.length}/{planSiteLimit}
                 </span>
               )}
-            </button>
+            </button>}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-5 gap-y-4">
           </div>
@@ -1557,6 +1571,10 @@ export default function DashboardPage() {
                 </div>
               </div>
             ))}
+          </div>
+        ) : sites.length === 0 && clientStaff ? (
+          <div className="py-12 border border-gray-200 border-dashed rounded-2xl text-center px-6 bg-white">
+            <p className="text-gray-700 text-sm leading-relaxed">まだサイトがありません。サイトを作るのは、サイトを預かっている代理店の方です。できあがると、ここに出ます。</p>
           </div>
         ) : sites.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 sm:py-20 border border-gray-200 border-dashed rounded-2xl text-center px-6 bg-white">
@@ -2265,7 +2283,7 @@ export default function DashboardPage() {
                             {publishing === site.id ? '処理中...' : '公開する'}
                           </button>
                         )}
-                        <button
+                        {!clientStaff && <button
                           onClick={() => handleDuplicate(site.id)}
                           disabled={duplicating === site.id}
                           title="複製"
@@ -2273,7 +2291,7 @@ export default function DashboardPage() {
                           className="flex items-center justify-center text-[11px] text-gray-400 hover:text-gray-600 border border-gray-200 hover:border-gray-300 py-2 px-3 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {duplicating === site.id ? '...' : <IcDuplicate />}
-                        </button>
+                        </button>}
                         {deleteConfirmSiteId === site.id ? (
                           <div className="flex items-center gap-1">
                             <button
@@ -2303,7 +2321,7 @@ export default function DashboardPage() {
             })}
 
             {/* New site card */}
-            <button
+            {!clientStaff && <button
               onClick={handleNewSite}
               disabled={creatingSite}
               aria-busy={creatingSite}
@@ -2315,7 +2333,7 @@ export default function DashboardPage() {
               <span className="text-gray-400 group-hover:text-sky-600 text-xs font-medium transition-colors">
                 {creatingSite ? '作成中…' : '新しいサイトを作成'}
               </span>
-            </button>
+            </button>}
           </div>
         )}
 
@@ -2325,6 +2343,16 @@ export default function DashboardPage() {
         </div>
 
         {/* ── Subscription Card ── */}
+        {clientCompany ? (
+        <div className="bg-white border border-gray-200 shadow-sm rounded-xl p-5 mb-8" data-testid="client-plan-card">
+          <h2 className="text-sm font-semibold text-gray-900 mb-1.5">ご契約</h2>
+          <p className="text-xs text-gray-600 leading-relaxed">
+            {contracted
+              ? 'この会社は、エージェンシー（代理店）のご契約で使えます。AIチャットと LARU SEO の記事も含まれます。'
+              : 'エージェンシー（代理店）のご契約が、いまは使えない状態です。サイトの内容は残っています。代理店の方にご確認ください。'}
+          </p>
+        </div>
+        ) : (
         <div className="bg-white border border-gray-200 shadow-sm rounded-xl p-5 mb-8">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
@@ -2401,9 +2429,10 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+        )}
 
         {/* ── Referral ── */}
-        {effectiveStatus === 'active' && userId && (() => {
+        {effectiveStatus === 'active' && userId && !clientCompany && (() => {
           const refCode = userId.slice(0, 8);
           const refUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://laruvisona.jp'}/laruHP/r/${refCode}`;
           return (
@@ -2416,7 +2445,7 @@ export default function DashboardPage() {
                 <input
                   readOnly
                   value={refUrl}
-                  className="flex-1 sm:w-60 bg-white border border-indigo-200 rounded-lg px-3 py-1.5 text-xs text-gray-700 outline-none select-all"
+                  className="flex-1 min-w-0 sm:w-60 bg-white border border-indigo-200 rounded-lg px-3 py-1.5 text-xs text-gray-700 outline-none select-all"
                   onClick={e => (e.target as HTMLInputElement).select()}
                 />
                 <button

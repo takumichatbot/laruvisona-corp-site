@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { makeSiteSlug, isValidSiteSlug, isAutoSiteSlug, cleanSiteSlugInput } from '../lib/site-slug';
+import { makeSiteSlug, isValidSiteSlug, isAutoSiteSlug, cleanSiteSlugInput, RESERVED_SITE_SLUGS, siteSlugProblem } from '../lib/site-slug';
 
 /**
  * 公開URLに入る文字列の検査。
@@ -110,4 +110,12 @@ test('自動で付いた値は、画面で「決めてください」と出す',
   // 指で触る画面には hover が無い。鉛筆だけに頼らない。
   const auto = card.slice(card.indexOf('URLを決める') - 600, card.indexOf('URLを決める') + 200);
   assert.doesNotMatch(auto, /opacity-0 group-hover/);
+});
+
+test('/hp の下で別のページが使っている名前は、サイトの URL に選べない', () => {
+  // app/hp/ にフォルダを足したら、ここが止まる（同じ名前のサイトの、下のページが開けなくなるため）
+  const folders = fs.readdirSync(new URL('../app/hp', import.meta.url), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('[')).map((d) => d.name);
+  assert.deepEqual(folders.filter((x) => !RESERVED_SITE_SLUGS.has(x)), []);
+  for (const x of [...folders, 'www', 'mail']) assert.equal(isValidSiteSlug(x), false, x);
+  assert.match(siteSlugProblem('card') ?? '', /システムで使っている名前/); assert.match(siteSlugProblem('あ') ?? '', /3〜60文字/); assert.equal(siteSlugProblem('sakura-hair'), null);
 });

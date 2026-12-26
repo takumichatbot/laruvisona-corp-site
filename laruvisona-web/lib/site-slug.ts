@@ -33,12 +33,25 @@ export const SITE_SLUG_MAX = 60;
 /** 画面にも受け口にも、同じ文言を出す。 */
 export const SITE_SLUG_RULE = '3〜60文字・英数字とハイフン（先頭末尾・連続ハイフン不可）';
 
+/**
+ * 選べない名前：/hp/<名前>/… の下で、別のページが使っているもの（app/hp/ の下のフォルダ。tests/site-slug.test.ts が見張る）と、
+ * サブドメインの形（<名前>.laruvisona.jp）で会社やメールの宛先とまぎれるもの
+ */
+export const RESERVED_SITE_SLUGS: ReadonlySet<string> = new Set([
+  'by-domain', 'card', 'member-reset', 'post', 'preview',
+  'admin', 'api', 'app', 'blog', 'help', 'laru', 'larubot', 'laruhp', 'laruvisona', 'mail', 'smtp', 'status', 'support', 'www',
+]);
+
 export function isValidSiteSlug(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   if (value.length < SITE_SLUG_MIN || value.length > SITE_SLUG_MAX) return false;
-  if (value.includes('--')) return false;
+  if (value.includes('--') || RESERVED_SITE_SLUGS.has(value)) return false;
   return SITE_SLUG_RE.test(value);
 }
+
+/** 使えないわけ。使えるなら null（画面にも受け口にも、同じ文を出す） */
+export const siteSlugProblem = (value: unknown): string | null =>
+  isValidSiteSlug(value) ? null : RESERVED_SITE_SLUGS.has(String(value)) ? `「${String(value)}」は、システムで使っている名前なので選べません` : `URLは${SITE_SLUG_RULE}`;
 
 /** 打っている最中に、使えない文字を落とす。画面の入力欄で使う。 */
 export function cleanSiteSlugInput(value: string): string {

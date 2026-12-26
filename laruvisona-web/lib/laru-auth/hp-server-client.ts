@@ -10,6 +10,7 @@
 //     POST /api/hp/v1/store/eligibility           アプリ内課金：買えるかの確かめ              hp.store.write（14〜16 回目の返事）
 //     POST /api/hp/v1/store/subscriptions         アプリ内課金：定期購入の状態の反映          hp.store.write
 //     POST /api/hp/v1/store/credits               アプリ内課金：LARU CALL の追加の件数        hp.store.write
+//     GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  エージェンシーのクライアントの会社  hp.clients.write（「Web の返事 10」の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
 import { hpKeysFromEnv, type HpKey } from './hp-keys';
 import { larubotConfigFromEnv } from './larubot-token';
@@ -44,6 +45,54 @@ export class LarubotApiError extends OAuthError {
   }
 }
 
+/* ── エージェンシーのクライアントの会社（larubot の「Web の返事 10」の 2-1・2026-12-27） ── */
+export const CLIENTS_SCOPE = 'hp.clients.write';
+export type RemoteClient = {
+  cid: string; name: string; ref: string; state: 'active' | 'stopped';
+  createdAt: string | null; stoppedAt: string | null;
+  /** その会社だけに入れた担当者の数（招待中は数えない） */
+  members: number;
+  /** その会社の、今月の AI の返事と記事の数 */
+  usage: { aiReplies: number; articles: number };
+};
+export type ClientsMeter = { used: number; included: number | null; left: number | null; resetsOn: string | null };
+export type RemoteClients = {
+  /** エージェンシーのプランが有効か。false のあいだは、作る・また使うができない */
+  available: boolean; limit: number; count: number;
+  /** エージェンシーの会社と、全部のクライアントの会社を合わせた今月の数 */
+  usage: { aiReplies: ClientsMeter | null; articles: ClientsMeter | null };
+  clients: RemoteClient[];
+};
+const CLIENT_CID = /^[A-Za-z0-9_:.-]{1,200}$/;
+const numOr = (v: unknown, or: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : or);
+const objOf = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
+export function parseClient(v: unknown): RemoteClient | null {
+  const o = objOf(v);
+  if (typeof o.cid !== 'string' || !CLIENT_CID.test(o.cid)) return null;
+  const u = objOf(o.usage);
+  const s = (x: unknown) => (typeof x === 'string' && x ? x : null);
+  return {
+    cid: o.cid, name: (s(o.name) ?? '').slice(0, 100), ref: (s(o.ref) ?? '').slice(0, 64), state: o.state === 'stopped' ? 'stopped' : 'active',
+    createdAt: s(o.created_at), stoppedAt: s(o.stopped_at), members: numOr(o.members, 0),
+    usage: { aiReplies: numOr(u.ai_replies, 0), articles: numOr(u.articles, 0) },
+  };
+}
+export function parseClients(r: Record<string, unknown>): RemoteClients {
+  if (!Array.isArray(r.clients)) throw new LarubotApiError('invalid_response', 200);
+  const clients = r.clients.map(parseClient).filter((c): c is RemoteClient => !!c);
+  const meter = (v: unknown): ClientsMeter | null => {
+    const o = objOf(v);
+    if (typeof o.used !== 'number') return null;
+    const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+    return { used: o.used, included: n(o.included), left: n(o.left), resetsOn: typeof o.resets_on === 'string' ? o.resets_on : null };
+  };
+  const u = objOf(r.usage);
+  return {
+    available: r.available === true, limit: numOr(r.limit, 999), count: numOr(r.count, clients.filter((c) => c.state === 'active').length),
+    usage: { aiReplies: meter(u.ai_replies), articles: meter(u.articles) }, clients,
+  };
+}
+
 const STATUS_BATCH = 500;
 const STATES: PaymentsStateName[] = ['none', 'pending', 'ready', 'restricted'];
 const REASONS = ['applied', 'stale', 'duplicate'] as const;
@@ -75,31 +124,37 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
   const fetchImpl = config.fetchImpl ?? fetch;
   const now = config.now ?? Date.now;
   const auth = { clientId: config.clientId ?? HP_SERVER_CLIENT_ID, key: config.key };
-  let cached: { token: string; exp: number } | null = null;
-  let inflight: Promise<string> | null = null;
+  /**
+   * 札は scope ごとに控える。クライアントの会社の scope（hp.clients.write）は、ふだんの札とは別に取る：
+   * 使うのはエージェンシーの画面だけで、larubot の側でその scope が使えないときに、ほかの口（権利・ストア・公開先）まで止めないため
+   */
+  const held = new Map<string, { cached: { token: string; exp: number } | null; inflight: Promise<string> | null }>();
+  const slot = (scope: string) => { let h = held.get(scope); if (!h) { h = { cached: null, inflight: null }; held.set(scope, h); } return h; };
 
-  async function token(force = false): Promise<string> {
-    if (!force && cached && cached.exp - 30_000 > now()) return cached.token;
-    if (inflight) return inflight;
-    inflight = clientCredentials(ep, auth, HP_SERVER_SCOPE, { fetchImpl, now })
+  async function token(force = false, scope = HP_SERVER_SCOPE): Promise<string> {
+    const h = slot(scope);
+    if (!force && h.cached && h.cached.exp - 30_000 > now()) return h.cached.token;
+    if (h.inflight) return h.inflight;
+    h.inflight = clientCredentials(ep, auth, scope, { fetchImpl, now })
       .then((t) => {
-        cached = { token: t.accessToken, exp: now() + t.expiresIn * 1000 };
+        h.cached = { token: t.accessToken, exp: now() + t.expiresIn * 1000 };
         return t.accessToken;
       })
       .finally(() => {
-        inflight = null;
+        h.inflight = null;
       });
-    return inflight;
+    return h.inflight;
   }
 
-  async function call(path: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<Record<string, unknown>> {
+  async function call(path: string, init: { method: 'GET' | 'POST' | 'PATCH'; body?: unknown }, o: { scope?: string; timeout?: number } = {}): Promise<Record<string, unknown>> {
+    const scope = o.scope ?? HP_SERVER_SCOPE;
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await fetchImpl(`${ep.hpApi}${path}`, {
         method: init.method,
-        headers: { authorization: `Bearer ${await token(attempt > 0)}`, accept: 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+        headers: { authorization: `Bearer ${await token(attempt > 0, scope)}`, accept: 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
         cache: 'no-store',
-        signal: AbortSignal.timeout(LARUBOT_TIMEOUT_MS),
+        signal: AbortSignal.timeout(o.timeout ?? LARUBOT_TIMEOUT_MS),
       });
       if (res.ok) {
         const r = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -107,11 +162,13 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
         return r;
       }
       const err = await larubotApiError(res);
-      if (res.status === 401 && attempt === 0) { cached = null; continue; } // 札が取り消された・切れた：1 回だけ取り直す
+      if (res.status === 401 && attempt === 0) { slot(scope).cached = null; continue; } // 札が取り消された・切れた：1 回だけ取り直す
       throw err;
     }
     throw new LarubotApiError('invalid_token', 401);
   }
+  const clientsPath = (agency: string, client?: string) => `/companies/${encodeURIComponent(agency)}/clients${client ? `/${encodeURIComponent(client)}` : ''}`;
+  const oneClient = (r: Record<string, unknown>): RemoteClient => { const c = parseClient(r); if (!c) throw new LarubotApiError('invalid_response', 200); return c; };
 
   return {
     /**
@@ -120,7 +177,19 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
      */
     async freshToken(): Promise<{ expiresIn: number }> {
       await token(true);
-      return { expiresIn: Math.max(0, Math.round(((cached?.exp ?? now()) - now()) / 1000)) };
+      return { expiresIn: Math.max(0, Math.round(((slot(HP_SERVER_SCOPE).cached?.exp ?? now()) - now()) / 1000)) };
+    },
+    /** エージェンシーのクライアントの会社（「Web の返事 10」の 2-1）。画面で待っているので、読むのは短く待つ */
+    async clients(agency: string): Promise<RemoteClients> {
+      return parseClients(await call(clientsPath(agency), { method: 'GET' }, { scope: CLIENTS_SCOPE, timeout: 6_000 }));
+    },
+    /** 作る。同じ ref でもう一度送っても、二重にはできない（larubot が、前に作った会社を返す）。sub は操作した人（エージェンシーの会社の管理者だけ） */
+    async createClient(agency: string, q: { sub: string; name: string; ref: string }): Promise<RemoteClient> {
+      return oneClient(await call(clientsPath(agency), { method: 'POST', body: { sub: q.sub, name: q.name, ref: q.ref } }, { scope: CLIENTS_SCOPE }));
+    },
+    /** 名前を直す・やめる（stopped）・また使う（active） */
+    async changeClient(agency: string, client: string, q: { sub: string; name?: string; state?: 'active' | 'stopped' }): Promise<RemoteClient> {
+      return oneClient(await call(clientsPath(agency, client), { method: 'PATCH', body: { sub: q.sub, ...(q.name !== undefined ? { name: q.name } : {}), ...(q.state ? { state: q.state } : {}) } }, { scope: CLIENTS_SCOPE }));
     },
     /** 消えた（閉じた・larubot に無い）会社の cid を、送った順で返す。500 件ずつ送る */
     async companiesGone(cids: string[]): Promise<string[]> {

@@ -25,8 +25,15 @@ export type Ref =
   | { plans: PlanService }
   /** 外のページ（公開したサイト・決済の手続きなど）。https だけ。アプリの中のブラウザで開く */
   | { url: string }
-  /** 電話・チャット・SEO の画面（larubot が出す記述）。画面の記述の版 4 から（前のアプリでは、この行き先の付いたボタンは出ない） */
-  | { laru: { service: 'call' | 'chat' | 'seo'; screen: string; params?: Record<string, string> } };
+  /** 電話・チャット・SEO の画面（larubot が出す記述）。画面の記述の版 4 から（前のアプリでは、この行き先の付いたボタンは出ない）。account（会社の設定・チーム）は版 6 から */
+  | { laru: { service: 'call' | 'chat' | 'seo' | 'account'; screen: string; params?: Record<string, string> } }
+  /**
+   * ほかの会社に切り替えてから開く（エージェンシーのクライアントの会社。2026-12-27）。then が無ければ、その会社のホーム。画面の記述の版 6 から（COMPANY_VER）。
+   * アプリは larubot の札を切り替える：電話・チャット・SEO のタブも、その会社のものになる
+   */
+  | { company: string; then?: Exclude<Ref, { company: string }> };
+/** 行き先に「会社を切り替えて開く」を使える版 */
+export const COMPANY_VER = 6;
 
 /** 写真の、端末のほかの選び方。stock：写真素材（Unsplash）、ai：AI で作る、site：いまのホームページから取り込む。2026-12-22 */
 export type PhotoSource = 'stock' | 'ai' | 'site';

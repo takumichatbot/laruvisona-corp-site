@@ -13,6 +13,8 @@ import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, scopeCid, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { withCompanyIds } from '@/lib/hp-account/site-laru';
 import { createSiteArgs, readPlan } from '@/lib/hp-account/plan';
+import { familySiteRoom, staffAddRefusal } from '@/lib/hp-account/client-companies';
+import { withoutClientMemo } from '@/lib/agency-client';
 
 // GET /api/sites — list user's sites（LARU アカウントでは、いま開いている会社のサイト）
 // ?include=data で、サイトごとの控え（data：予約の枠など）も返す（予約・代理店の画面）
@@ -34,7 +36,7 @@ export async function GET(req: Request) {
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
   // LARU アカウントの形では、LARUbot・LARU SEO の識別子に会社の ID を入れて返す（lib/hp-account/site-laru.ts）
   const cid = scopeCid(ctx.scope);
-  return NextResponse.json({ sites: cid ? ((data ?? []) as unknown as Array<{ settings_json: unknown }>).map((s) => ({ ...s, settings_json: withCompanyIds(s.settings_json, cid) })) : data });
+  return NextResponse.json({ sites: cid ? ((data ?? []) as unknown as Array<{ settings_json: unknown }>).map((s) => withoutClientMemo({ ...s, settings_json: withCompanyIds(s.settings_json, cid) }, ctx.scope)) : data });
 }
 
 // POST /api/sites — create new site
@@ -45,7 +47,7 @@ export async function POST(req: Request) {
   const user = ctx.user;
   const laru = ctx.scope.mode === 'larubot';
   // LARU アカウント：サイトを増やすのは会社の admin だけ（上限・契約は会社ごと）
-  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope) ?? await staffAddRefusal(ctx);
   if (refused) return refused;
   // アカウントの削除中は作らない（作ったサイトが、外部の後始末をせずに消えるのを防ぐ。lib/account-deletion.ts）
   // LARU アカウントの削除は larubot が行う（会社の削除の知らせ。新しい DB は削除の途中の会社にサイトを作らない）
@@ -79,7 +81,12 @@ export async function POST(req: Request) {
   // 「生まれた時点で、直す側では通らない値」ができる。実際そうなっていた。
   const slug = makeSiteSlug(input.name);
 
-  const result = await ctx.service().rpc('laruhp_create_site', createSiteArgs(ctx, access.limit, {
+  // エージェンシー：上限は、エージェンシーの会社とクライアントの会社を合わせた数で見る
+  const room = await familySiteRoom(ctx, access.limit);
+  if (!room) return NextResponse.json({ error: 'サイトの数を確認できませんでした' }, { status: 503 });
+  if (room.full) return NextResponse.json({ error: `サイトは、クライアントの会社の分も合わせて ${access.limit} 件まで作成できます。`, code: 'site_limit', limit: access.limit, current: room.count, free: false }, { status: 403 });
+
+  const result = await ctx.service().rpc('laruhp_create_site', createSiteArgs(ctx, room.limit, {
     p_name: input.name,
     p_slug: slug,
     p_industry: input.industry,

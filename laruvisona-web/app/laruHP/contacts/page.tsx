@@ -81,6 +81,13 @@ const EXTRA_VALUE: Record<string, string> = {
   skipped: '送信対象外',
 };
 
+/** 追加の項目の値。時刻は、読める形にする（ISO の文字のまま出ていた） */
+const extraText = (key: string, value: unknown): string => {
+  const v = String(value);
+  if (key.endsWith('_at') && !Number.isNaN(Date.parse(v))) return new Date(v).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return EXTRA_VALUE[v] ?? v;
+};
+
 function deliveryWarning(extra: Record<string, string> | null | undefined): string {
   if (!extra) return '';
   const keys = ['owner_email_status', 'customer_email_status'];
@@ -739,7 +746,7 @@ export default function ContactsPage() {
                     {shownExtra(selected.extra_fields).map(([k, v]) => (
                       <div key={k} className="flex gap-2">
                         <span className="text-gray-500 w-24 flex-shrink-0">{EXTRA_LABEL[k] || k}</span>
-                        <span className="text-gray-700">{EXTRA_VALUE[String(v)] || String(v)}</span>
+                        <span className="text-gray-700">{extraText(k, v)}</span>
                       </div>
                     ))}
                   </div>

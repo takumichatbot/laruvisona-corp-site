@@ -62,10 +62,25 @@ export function parseLoyaltyCommand(input: unknown): LoyaltyConfigInput | Loyalt
   throw Error('操作を確認してください');
 }
 
-export async function readLoyaltyBody(req: Request, maxBytes = 20_000): Promise<Record<string, unknown>> {
+/** 発行したあとの 1 枚への操作。stamp：押す・undo：1 つ取り消す・redeem：特典を渡して 0 から・reissue：QR コードを出し直す・edit：お名前と電話番号を直す */
+export type LoyaltyCardCommand = { action: 'stamp' } | { action: 'undo' } | { action: 'redeem' } | { action: 'reissue' } | { action: 'edit'; customerName: string; customerPhone: string };
+
+export function parseCardCommand(input: unknown): LoyaltyCardCommand {
+  const value = (input && typeof input === 'object' && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+  const action = value.action ?? 'stamp';   // 前の画面は、本文なしで「押す」を送る
+  if (action === 'stamp') return { action };
+  if (action === 'undo' || action === 'redeem' || action === 'reissue') return { action };
+  if (action === 'edit') return { action, customerName: text(value.customerName, 'お名前', 100), customerPhone: text(value.customerPhone, '電話番号', 40, false) };
+  throw Error('操作を確認してください');
+}
+
+/** 本文の無い PATCH（「スタンプ」は本文なしで送る）も受ける。空の本文は、中身の無い流れとして届くことがあるので、読んでから決める */
+export const readCardBody = (req: Request): Promise<Record<string, unknown>> => readLoyaltyBody(req, 20_000, true);
+
+export async function readLoyaltyBody(req: Request, maxBytes = 20_000, mayBeEmpty = false): Promise<Record<string, unknown>> {
   if (Number(req.headers.get('content-length')) > maxBytes) throw Error('入力が長すぎます');
   const reader = req.body?.getReader();
-  if (!reader) throw Error('入力を確認してください');
+  if (!reader) { if (mayBeEmpty) return {}; throw Error('入力を確認してください'); }
   const decoder = new TextDecoder();
   let json = '';
   let bytes = 0;
@@ -80,7 +95,9 @@ export async function readLoyaltyBody(req: Request, maxBytes = 20_000): Promise<
     json += decoder.decode(value, { stream: true });
   }
   json += decoder.decode();
-  const parsed = JSON.parse(json);
+  if (mayBeEmpty && !json.trim()) return {};
+  let parsed: unknown;
+  try { parsed = JSON.parse(json); } catch { throw Error('入力を確認してください'); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error('入力を確認してください');
   return parsed as Record<string, unknown>;
 }

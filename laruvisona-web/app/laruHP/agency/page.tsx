@@ -2,14 +2,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { LARU_ACCOUNT_URL } from '@/lib/hp-account/web-client';
 import AppShell from '@/components/laruhp/AppShell';
+import AgencyClients, { type AgencyClientsData } from './AgencyClients';
+import { clientHref } from '@/lib/hp-account/web-client';
 
 /*
   エージェンシー管理（代理店）。2026-12-17：中身はサーバーの /api/agency から読む（今の形も LARU アカウントの形も同じ画面）。
   ・LARU アカウントの形では、ブランド・管理画面の独自ドメインは会社ごと（会社の admin が変える）。クライアントの情報は admin と member
-  ・LARUbot（チャット）：今の形はサイトごとにクライアントのアカウントを作れる。LARU アカウントの形では、チャットは会社ごとの契約なので、
-    クライアント専用のチャットは、LARU アカウントでクライアントの会社を作って使う（その案内を出す）
+  ・LARUbot（チャット）：今の形はサイトごとにクライアントのアカウントを作れる。LARU アカウントの形では、クライアントごとに会社を分ける
+    （2026-12-27。中身は AgencyClients.tsx。会社・サイト・未読の問い合わせ・今月の数）
 */
 type LarubotPlan = 'lite' | 'starter' | 'pro' | 'laru-cloud';
 
@@ -31,9 +32,11 @@ interface Site {
   client: { name: string; email: string; phone: string; note: string };
   larubot: { on: boolean; plan: string | null; public_id: string | null };
   contacts: { total: number; unread: number };
+  /** LARU アカウントの形：どの会社のサイトか */
+  company?: string;
 }
 interface Brand { brand_name: string | null; logo_url: string | null; accent: string | null; builder_logo_url: string | null; admin_domain: string | null }
-interface AgencyData {
+interface AgencyData extends AgencyClientsData {
   allowed: true; mode: 'supabase' | 'larubot'; canEdit: boolean; canEditClients: boolean;
   brand: Brand; brandReady: boolean; domainAvailable: boolean; cnameTarget: string; sites: Site[];
 }
@@ -219,12 +222,13 @@ export default function AgencyPage() {
   }
 
   const canEdit = data?.canEdit ?? false;
+  const openAs = (site: Site, path: string) => (site.company && data?.self && site.company !== data.self ? clientHref(path, site.company) : path);
   const brandLocked = !canEdit || data?.brandReady === false;
 
   return (
     <AppShell
       title="エージェンシー管理"
-      lead="預かっているお客様のサイトを、まとめて見ます。"
+      lead="預かっているお客様の会社とサイトを、まとめて見ます。"
       actions={canEdit ? (
         <Link href="/laruHP/studio"
           className="text-sm px-3 sm:px-4 py-2 bg-sky-600 text-white hover:bg-sky-500 rounded-lg font-bold transition-all whitespace-nowrap">
@@ -245,6 +249,14 @@ export default function AgencyPage() {
           <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 px-4 py-3 text-sm flex items-center justify-between gap-3">
             <span>{loadError}</span>
             <button onClick={() => { setLoading(true); load(); }} className="text-xs font-bold underline">もう一度読む</button>
+          </div>
+        )}
+
+        {/* LARU アカウントの形：クライアントの会社・サイト・未読の問い合わせ */}
+        {laru && data && (
+          <div className="mb-10">
+            <AgencyClients data={data} sites={sites} reload={load} canEdit={canEdit}
+              onDetail={(site) => { setSelected(site); setEditForm({ clientName: site.client.name, clientEmail: site.client.email, clientPhone: site.client.phone, clientNote: site.client.note }); setEditMode(false); setClientError(''); }} />
           </div>
         )}
 
@@ -310,6 +322,8 @@ export default function AgencyPage() {
           </div>
         )}
 
+        {/* 今の形（Supabase）：サイトの数字と一覧。LARU アカウントの形は、上の AgencyClients */}
+        {!laru && <>
         {/* Summary stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           {[
@@ -441,35 +455,8 @@ export default function AgencyPage() {
             })}
           </div>
         )}
+        </>}
       </div>
-
-      {/* LARUbot：LARU アカウントの形では、チャットは会社ごとの契約（クライアントの会社を作って使う） */}
-      {larubotTarget && laru && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setLarubotTarget(null)}>
-          <div className="bg-white border border-gray-200 rounded-2xl p-6 w-full max-w-md shadow-2xl" onClick={e => e.stopPropagation()} data-testid="agency-larubot-laru">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-bold text-gray-900">LARUbot（チャット）</h2>
-              <button onClick={() => setLarubotTarget(null)} aria-label="閉じる" className="text-gray-500 hover:text-gray-900 text-xl">×</button>
-            </div>
-            <p className="text-gray-600 text-sm leading-relaxed mb-3">
-              LARU アカウントでは、チャット（LARUbot）は会社ごとの契約です。この会社のチャットは、LARU アプリの「チャット」から設定します（エージェンシープランには LARUbot Lite が含まれます）。
-            </p>
-            <p className="text-gray-600 text-sm leading-relaxed mb-5">
-              {larubotTarget.client.name || larubotTarget.name} 専用のチャットを置くときは、LARU アカウントの画面でクライアントの会社を作り、その会社で LARUbot を契約してください。
-            </p>
-            <div className="flex gap-2">
-              <a href={LARU_ACCOUNT_URL} target="_blank" rel="noopener noreferrer"
-                className="flex-1 text-center bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 rounded-xl text-sm transition-all">
-                LARU アカウントの画面へ
-              </a>
-              <button onClick={() => setLarubotTarget(null)}
-                className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-900 py-2.5 rounded-xl text-sm transition-all">
-                閉じる
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* LARUbot plan modal（今の形） */}
       {larubotTarget && !laru && (
@@ -616,14 +603,15 @@ export default function AgencyPage() {
 
             {!editMode && (
               <div className="border-t border-gray-200 pt-4 flex gap-2 flex-wrap">
-                <Link href={`/laruHP/studio?siteId=${selected.id}`}
+                {/* クライアントの会社のサイトは、その会社として開く（会社が替わるので、ページごと開き直す） */}
+                <a href={openAs(selected, `/laruHP/studio?siteId=${selected.id}`)}
                   className="flex-1 text-center bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition-all">
                   サイトを編集
-                </Link>
-                <Link href={`/laruHP/contacts?site=${selected.id}`}
+                </a>
+                <a href={openAs(selected, `/laruHP/contacts?site=${selected.id}`)}
                   className="flex-1 text-center bg-gray-100 hover:bg-gray-200 text-gray-900 py-2.5 rounded-xl text-sm transition-all">
                   問い合わせ確認
-                </Link>
+                </a>
               </div>
             )}
           </div>

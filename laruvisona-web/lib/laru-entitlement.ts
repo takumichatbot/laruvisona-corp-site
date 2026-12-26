@@ -67,6 +67,7 @@ export function planChangeNotes(from: string | null | undefined, to: string): st
   if (b.seo && !a?.seo) lines.push(`LARU SEO の記事（月${HP_SEO_ARTICLES_PER_MONTH}本まで）が公開サイトの「コラム」に自動で表示されます。`);
   if (a?.bot && !b.bot) lines.push('プラン変更後、公開サイトのAIチャットは表示されなくなります。設定データは保持されます。');
   if (a?.seo && !b.seo) lines.push('LARU SEO の新しい記事生成とサイト上の記事表示は対象外になります。既存データは保持されます。');
+  if (from === 'agency' && to !== 'agency') lines.push('クライアントの会社のチャットは止まり、クライアントの会社のサイトは非公開になります。内容は残り、エージェンシーに戻すと、また公開できます。');
   lines.push('サイトは作り直しません。料金の差額は日割りで次回の請求に反映されます。');
   return lines;
 }
