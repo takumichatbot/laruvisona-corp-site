@@ -346,6 +346,7 @@ label.check input[type="checkbox"] { width: 22px; height: 22px; flex: none; marg
 /* ホームの「プランとお支払い」：1 行だけの一覧 */
 .plans-entry .row .name { font-weight: 700; }
 .plans-entry .row .meta { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.plans-entry .row .meta.waiting { color: var(--accent); font-weight: 700; }
 .plans-now-item { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* タブの上の、いまのプランの行（細い 1 行） */
 .plan-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 8px 14px; border-radius: 14px;

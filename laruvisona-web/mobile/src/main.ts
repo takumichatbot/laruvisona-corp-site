@@ -121,6 +121,7 @@ function openNow(g: number) {
 function begin(quiet = false): Ticket {
   const t: Ticket = { g: ++navSeq, who: account?.id ?? null };
   if (quiet && behind) { t.base = nav; t.silent = behind.silent; behind.ticket = t; behind = null; return t; }
+  if (!quiet) dropOldToast();
   openNow(t.g);
   return t;
 }
@@ -827,8 +828,8 @@ async function confirmLeave(kind: keyof typeof LEAVE): Promise<boolean> {
 */
 type SiteRow = { id: string; name: string; published: boolean };
 type Contact = { id: string; site_id: string; name?: string | null; message?: string | null; created_at?: string | null; read?: boolean | null };
-/** ホームに出す larubot のサービスの状態。ok＝中身あり・none＝ご契約前・unknown＝読めなかった（タブで確かめる）。null は読み込み中 */
-type HomeSvc<T> = { state: 'ok'; list: Listing<T> } | { state: 'none' } | { state: 'unknown' };
+/** ホームに出す larubot のサービスの状態。ok＝中身あり・none＝ご契約前（client：クライアントの会社では使えないもの）・unknown＝読めなかった（タブで確かめる）。null は読み込み中 */
+type HomeSvc<T> = { state: 'ok'; list: Listing<T> } | { state: 'none'; client?: boolean } | { state: 'unknown' };
 type HomeLaru = [HomeSvc<Reception>, HomeSvc<Conversation>, HomeSvc<Article>];
 /** forms：フォームの受付（使っていない・読めないときは null。undefined は読み込み中） */
 type HomeData = { contacts: Contact[] | null; calls: HomeSvc<Reception> | null; chats: HomeSvc<Conversation> | null; seo: HomeSvc<Article> | null; forms: FormsNow | null | undefined };
@@ -837,7 +838,7 @@ async function homeService<T>(svc: LaruSvc, services: CompanyServices | null, lo
   const cid = usesLaru() ? laruAuth.companyNow() : null;
   if (!cid) return { state: 'unknown' };
   // ご契約前は呼ばない。審査用の会社（sample_company）は、契約が無くても口が見本を返すので、呼ぶ
-  if (services && !inUse(planOf(services, svc)) && !services.sample_company) return { state: 'none' };
+  if (services && !inUse(planOf(services, svc)) && !services.sample_company) return { state: 'none', client: !!services.agency };
   if (recentlyMissing(cid, svc)) return { state: 'unknown' };   // 口が無かった会社は、しばらく呼ばない（タブを開けば確かめ直す）
   const r = await load(cid);
   noteAvailability(cid, svc, r);
@@ -881,9 +882,11 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     if (!live(t)) return;
     let data: HomeData = { contacts: contactsRes ? contactsRes.contacts ?? [] : null, calls: ready?.[0][0] ?? null, chats: ready?.[0][1] ?? null, seo: ready?.[0][2] ?? null, forms: ready ? ready[1] : usesLaru() ? undefined : null };
     take(t);
-    // いちばん上の名前：サイトの名前。サイトがまだ無ければ、会社の名前（はじめての 1 回だけ、larubot に聞いてから入れる）
-    const greet = h('h1', { class: 'greet-name', text: sites[0]?.name || companyName() || 'LARU', tabindex: '-1' });
-    if (!sites[0]?.name && !companyName()) void readCompanyName().then((name) => { if (name && live(t)) greet.textContent = name; });
+    // いちばん上の名前：サイトが 1 つの会社では、その名前。まだ無い・いくつもある・代理店の会社では、会社の名前（はじめての 1 回だけ、larubot に聞いてから入れる）
+    const siteName = () => (sites.length === 1 && !agencyHere() ? sites[0].name : '');
+    const greet = h('h1', { class: 'greet-name', text: siteName() || companyName() || sites[0]?.name || 'LARU', tabindex: '-1' });
+    const paintGreet = async () => { const name = siteName() || companyName() || await readCompanyName(); if (name && live(t)) greet.textContent = name; };
+    void paintGreet();
     let summary = summaryCard(data);
     let todo = todoSection(data, t);
     // はじめの案内：サイトがまだ無い会社ではいちばん上、あとは「対応が必要」の下に出す（消した会社では出さない）
@@ -894,8 +897,18 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     // いまのご契約は、読めたら 2 行目に出す（読めないときは、入口の言葉のまま）
     const plansNow = h('span', { class: 'meta', 'data-testid': 'home-plans-now', text: '料金・申し込み・変更・解約' });
     // エージェンシーの会社：毎日使うクライアント管理へ、ホームからも行ける（契約を読めてから出す）
-    const agencyEntry = h('li', { hidden: true }, h('button', { type: 'button', class: 'row', 'data-testid': 'home-agency', onClick: () => void laruScreen('hp', 'hp.agency', {}, () => void go('home'), { title: 'クライアント管理' }) },
-      h('span', { class: 'row-main' }, h('span', { class: 'name', text: 'クライアント管理' }), h('span', { class: 'meta', text: 'クライアントの会社とサイト・未読の問い合わせ' })), icon('chevron', 18)));
+    const agencyNow = h('span', { class: 'meta', 'data-testid': 'home-agency-now', text: 'クライアントの会社とサイト・未読の問い合わせ' });
+    const agencyEntry = h('li', { hidden: !agencyHere() }, h('button', { type: 'button', class: 'row', 'data-testid': 'home-agency', onClick: () => void laruScreen('hp', 'hp.agency', {}, () => void go('home'), { title: 'クライアント管理' }) },
+      h('span', { class: 'row-main' }, h('span', { class: 'name', text: 'クライアント管理' }), agencyNow), icon('chevron', 18)));
+    const paintAgency = async () => {
+      agencyEntry.hidden = !(hpPlan?.plan === 'agency' && (hpPlan.status === 'active' || hpPlan.status === 'trialing'));
+      if (agencyEntry.hidden) return;
+      void paintGreet(); paintStart(plansCache?.services ?? null);
+      // クライアントの会社に、まだ見ていない問い合わせがあれば、ここで分かる（下のまとめと「対応が必要」は、いま開いている会社の分だけのため）
+      const a = await api('/api/agency') as { clients?: Array<{ unread?: number }> };
+      const waiting = (Array.isArray(a.clients) ? a.clients : []).map((c) => Number(c.unread) || 0).filter((n) => n > 0);
+      if (waiting.length && live(t)) { agencyNow.textContent = `クライアントの未読 ${waiting.reduce((x, y) => x + y, 0)} 件（${waiting.length} 社）`; agencyNow.classList.add('waiting', 'svc-hp'); }
+    };
     const plansEntry = usesLaru() ? h('ul', { class: 'list plans-entry' }, agencyEntry, h('li', {},
       h('button', { type: 'button', class: 'row', 'data-testid': 'home-plans', onClick: () => void plansScreen('hp') },
         h('span', { class: 'row-main' }, h('span', { class: 'name', text: 'プランとお支払い' }), plansNow), icon('chevron', 18)))) : null;
@@ -903,8 +916,8 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     if (plansEntry) void servicesP.catch(() => null).then((sv) => plansSummary(sv)).then((items) => {
       if (!live(t)) return;
       if (items.length) plansNow.replaceChildren(...items.map((text) => h('span', { class: 'plans-now-item', text })));
-      agencyEntry.hidden = !(hpPlan?.plan === 'agency' && (hpPlan.status === 'active' || hpPlan.status === 'trialing'));
-    }, () => undefined);
+      return paintAgency();
+    }).catch(() => undefined);
     const offer = h('div', { class: 'offer-slot', hidden: true });
     const paintOffer = (sv: CompanyServices | null) => {
       if (!canOffer || offer.childElementCount || !(sites.some((x) => x.published) || (data.contacts?.length ?? 0) > 0 || (['call', 'chat', 'seo'] as const).some((k) => { const p = planOf(sv, k); return !!p?.plan && p.plan !== 'free'; }))) return;
@@ -986,7 +999,7 @@ function startSection(sites: SiteRow[], services: CompanyServices | null, t: Tic
       serviceChip(svc), h('span', { class: 'item-main' }, h('span', { class: 'item-title', text: title }), h('span', { class: 'item-meta', text: sub })), icon('chevron', 18)));
   const waiting = sites.length === 1 && !sites[0].published ? sites[0] : null;
   const staff = !!services?.agency && !clientNow();   // クライアントの会社だけの担当者：サイトを作るのは、代理店の人
-  if (!sites.length && !staff) rows.push(row('hp', 'site', 'ホームページを作る', '質問に答えると、下書きができます。作る・直す・プレビューは無料です。', () => go('hp')));
+  if (!sites.length && !staff && !agencyHere()) rows.push(row('hp', 'site', 'ホームページを作る', '質問に答えると、下書きができます。作る・直す・プレビューは無料です。', () => go('hp')));
   if (waiting) rows.push(row('hp', 'publish', 'ホームページを公開する', `「${waiting.name}」は、まだ公開していません。残りの手順を見る`, () => openSiteHome(waiting.id)));
   if (services && !services.agency && !inUse(planOf(services, 'call'))) rows.push(row('call', 'call', 'AI の電話受付を試す', 'その場で AI と話して、受け付けの様子を確かめられます。', tryCall));
   if (!rows.length) return null;
@@ -1202,8 +1215,8 @@ function summaryCard(d: HomeData): HTMLElement {
   const svcTile = <T>(id: ServiceId, s: HomeSvc<T> | null, num: (l: Listing<T>) => string, sub: (l: Listing<T>) => string) =>
     s === null ? tile(id, '…', '読み込み中', false)
       : s.state === 'ok' ? tile(id, num(s.list), sub(s.list), true)
-        : tile(id, '—', s.state === 'none' ? 'ご契約前' : '開く', false);
-  const hint = (s: HomeSvc<unknown> | null) => (s?.state === 'none' ? 'ご契約前' : '');
+        : tile(id, '—', hint(s) || '開く', false);
+  const hint = (s: HomeSvc<unknown> | null) => (s?.state === 'none' ? (s.client ? '対象外' : 'ご契約前') : '');
   const today = (d.contacts ?? []).filter((c) => sameDay(c.created_at));
   const unread = (d.contacts ?? []).filter((c) => c.read === false).length;
   const callToday = d.calls?.state === 'ok' ? d.calls.list.items.filter((x) => sameDay(x.at)) : null;
@@ -1220,7 +1233,7 @@ function summaryCard(d: HomeData): HTMLElement {
     h('div', { class: 'tl-axis', 'aria-hidden': 'true' }, h('span', { text: '8:00' }), h('span', { text: '12:00' }), h('span', { text: '16:00' }), h('span', { text: '20:00' })),
     h('div', { class: 'tiles' },
       svcTile('call', d.calls, (l) => String(l.counts.today ?? l.items.filter((x) => sameDay(x.at)).length), (l) => `未対応 ${l.counts.open ?? l.items.filter((x) => !x.handled).length}`),
-      svcTile('chat', d.chats, (l) => String(l.counts.today ?? l.items.filter((x) => sameDay(x.at)).length), (l) => `対応待ち ${l.counts.open ?? l.items.filter((x) => x.open).length}`),
+      svcTile('chat', d.chats, (l) => String(l.counts.today ?? l.items.filter((x) => sameDay(x.at)).length), (l) => `未対応 ${l.counts.open ?? l.items.filter((x) => x.open).length}`),
       d.contacts ? tile('hp', String(today.length), `未読 ${unread}`, true) : tile('hp', '—', '読めません', false),
       svcTile('seo', d.seo, (l) => shown(l.counts.published), () => '公開済み')));
 }
@@ -1374,6 +1387,8 @@ async function readCompanyName(): Promise<string> {
   ・契約は代理店の会社のもの。クライアントの会社では、買う・変えるの案内を出さない */
 let companiesKept: { who: string; list: LaruCompany[] } | null = null;
 let companiesReading: Promise<LaruCompany[]> | null = null;
+/** いま開いているのが、代理店の会社か（エージェンシーのプランか、クライアントの会社がある）。手元の控えで分かる分だけ */
+const agencyHere = () => usesLaru() && (hpPlan?.plan === 'agency' || !!companiesKept?.list.some((c) => !!c.parent && c.parent === laruAuth.companyNow()));
 function keepCompanies(list: LaruCompany[]) {
   companiesKept = { who: account?.id ?? '', list };
   for (const c of list) if (c.name.trim()) companyNames.set(c.cid, c.name.trim());
@@ -1646,8 +1661,12 @@ const svcLabel = (svc: ScreenSvc) => (svc === 'account' ? '会社' : SERVICES[sv
 
 /** 画面の下に、少しのあいだ出る知らせ（保存しました、など）。画面の位置は動かさない */
 let toastTimer = 0;
+let toastAt = 0;
+/** ほかの画面へ進んだら、前の画面の知らせは消す（いまの操作と一緒に出したものは残す） */
+const dropOldToast = () => { if (Date.now() - toastAt > 1200) document.querySelector('.toast')?.remove(); };
 function toast(text: string) {
   document.querySelector('.toast')?.remove();
+  toastAt = Date.now();
   const el = h('div', { class: 'toast', role: 'status', 'data-testid': 'toast', text });
   document.body.append(el);
   window.clearTimeout(toastTimer);
