@@ -1,4 +1,4 @@
-import { MONTHLY, ANNUAL, ANNUAL_TOTAL, TERMS } from './laruhp-facts';
+import { AI_REPLIES_PER_MONTH, MONTHLY, ANNUAL, ANNUAL_TOTAL, TERMS } from './laruhp-facts';
 
 /**
  * よくある質問を、1問1ページにしたもの。
@@ -309,7 +309,8 @@ export const FAQ_PAGES: FaqPage[] = [
         body: [
           '1つのアカウントから、クライアントごとのサイトを作り、公開し、更新できます。クライアントを追加するたびに契約を増やす必要はありません。',
           `料金は月額${yen(MONTHLY.agency)}円（税別）、年払いなら年${yen(ANNUAL_TOTAL.agency)}円（月${yen(ANNUAL.agency)}円換算）です。`,
-          'エージェンシープランは全機能込みです。ホームページ、チャット応対（LARUbot Lite）、記事の自動生成（LARUSEO）を、クライアントごとに使い分けられます。',
+          'エージェンシープランは全機能込みです。ホームページ、チャット応対（LARUbot Lite）、記事の自動生成（LARUSEO）を使えます。',
+          `チャットのAIの返事は、全部のサイトを合わせて月${yen(AI_REPLIES_PER_MONTH.agency)}回までです。AIに教える答えは、いまは全部のサイトで共通です。クライアント専用の答えにするときは、そのクライアントの会社をLARUアカウントで作り、LARUbotを別にご契約いただきます。`,
         ],
       },
       {
