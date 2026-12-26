@@ -1,208 +1,218 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import QRCode from 'qrcode';
+import BrandFonts from '@/components/BrandFonts';
 import CompanyFooter from '@/components/company/CompanyFooter';
-import { APP_SERVICES, LARU_APP, type AppService } from '@/lib/laru-app';
+import Day from '@/components/laru-app/Day';
+import { Reveal, StickyCta } from '@/components/laru-app/Effects';
+import Hero from '@/components/laru-app/Hero';
+import TryPhone from '@/components/laru-app/TryPhone';
+import '@/components/laru-app/laru-app.css';
+import { APP_COMMON, APP_SERVICES, CALL_EXTRAS, LARU_APP, yen } from '@/lib/laru-app';
 import { companyShareMeta } from '@/lib/company-og';
 import { breadcrumbLd } from '@/lib/organization-ld';
 import { jsonForScript } from '@/lib/safe-markup';
 
 /*
   LARU アプリの紹介ページ（2026-12-26）。SNS・名刺・メールから案内する先。QR もこのページへ向ける（ストアの URL が変わっても刷り直さない）。
-  ストアのボタンは、公開された日に lib/laru-app.ts の released を true にすると出る。それまでは「審査中」とだけ書く。
-  文は、ストアの説明文・各サービスの公開ページと同じ言葉を先に置き、アプリでできることだけを足す（できないことは書かない）
+  オーナーの答え：「アプリの公開と同じ日に出していいよ。超最高なページにしてね」（12/26）。
+  ストアのボタンは、公開された日に lib/laru-app.ts の released を true にすると出る。それまでは「審査中」。
+  文：各サービスのひとことは、公開ページ・ストアの説明文と同じ。ほかは、アプリでできることだけを書く（できないこと・確かめていない数字は書かない）
 */
+const ICON = '/laru-app/icon-192.png';
 const TITLE = 'アプリ「LARU」｜電話・チャット・HP・SEO を、ひとつに。 | 株式会社LaruVisona';
-const DESCRIPTION = '電話のAI受付（LARU CALL）、AIチャット（LARUbot）、ホームページ（LARU HP）、SEO（LARU SEO）を、1つのアプリで。お店や会社に届く電話・チャット・問い合わせを、スマートフォンで受けて、そのまま返せます。iPhone・Android 対応。';
+const DESCRIPTION = '出られない電話にはAIが出て、サイトの質問にはAIが答える。お店や会社に届く電話・チャット・問い合わせを、スマートフォンで受けて、そのまま返せるアプリです。ホームページづくりと、SEOの記事も。アプリは無料。';
+
+const SHARE = companyShareMeta('/app', TITLE, DESCRIPTION);
+const OG = 'https://laruvisona.jp/laru-app/og.jpg';   // tools/laru-app-page/og.mjs で、いちばん上の場面から作る
 
 export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: LARU_APP.url },
-  ...companyShareMeta('/app', TITLE, DESCRIPTION),
+  openGraph: { ...SHARE.openGraph, images: [{ url: OG, width: 1200, height: 630, alt: 'LARU（ラル）電話・チャット・HP・SEO を、ひとつに。' }] },
+  twitter: { ...SHARE.twitter, images: [OG] },
   // iPhone の Safari の上に出る、App Store への帯（公開してから）
   ...(LARU_APP.ios.released ? { itunes: { appId: LARU_APP.ios.appId } } : {}),
 };
 
-const yen = (n: number) => `¥${n.toLocaleString('ja-JP')}`;
-
-const STEPS = [
-  { title: 'アプリを入れる', body: 'iPhone は App Store、Android は Google Play から。アプリは無料です。' },
-  { title: 'LARU アカウントを作る', body: 'メールアドレスとパスワードで、アプリの中で作れます。もうお持ちの方は、そのままログインしてください。' },
-  { title: '使いたいものから始める', body: 'ホームページとチャットは、無料の範囲から。電話と SEO は、使うときに申し込めます。' },
-];
-
-const FAQ: Array<{ q: string; a: React.ReactNode }> = [
-  { q: 'Web で契約しているサービスも、アプリで使えますか。', a: '使えます。同じ LARU アカウントでログインすると、いまのご契約のまま使えます。' },
-  { q: 'スタッフと一緒に使えますか。', a: '使えます。会社にスタッフを招待すると、電話やチャットの担当を分けられます。' },
-  { q: '解約は、いつでもできますか。', a: 'アプリの中で申し込んだプランは、購入したストアの「サブスクリプション」から、いつでも自動更新を止められます。止めても、その期間の終わりまでは使えます。' },
-  { q: 'アカウントを消したいときは。', a: <>アプリの「アカウントと設定」から消せます。アプリが手元に無いときは、<Link href="/account-deletion" className="underline underline-offset-4">アカウントの削除のページ</Link>からご依頼ください。</> },
-];
-
-function Phone({ src, alt, className = '', eager = false }: { src: string; alt: string; className?: string; eager?: boolean }) {
-  return (
-    <div className={`overflow-hidden rounded-[2.1rem] border-[6px] border-slate-900 bg-slate-900 shadow-[0_24px_60px_-18px_rgba(3,105,161,0.45)] ${className}`}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={alt} width={620} height={1348} loading={eager ? 'eager' : 'lazy'} decoding="async" className="block h-auto w-full rounded-[1.7rem]" />
-    </div>
-  );
+/** 検索・AI の要約のための、アプリの事実（評価や件数は書かない） */
+function appLd() {
+  const out = [LARU_APP.ios.released ? 'iOS' : '', LARU_APP.android.released ? 'Android' : ''].filter(Boolean);
+  return {
+    '@context': 'https://schema.org', '@type': 'MobileApplication', name: 'LARU', alternateName: 'ラル', url: LARU_APP.url, description: DESCRIPTION, inLanguage: 'ja',
+    applicationCategory: 'BusinessApplication', operatingSystem: out.join(', ') || 'iOS, Android', image: `https://laruvisona.jp${ICON}`,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'JPY' }, publisher: { '@type': 'Organization', name: '株式会社LaruVisona', url: 'https://laruvisona.jp' },
+    ...(out.length ? { downloadUrl: [LARU_APP.ios, LARU_APP.android].filter((s) => s.released).map((s) => s.url) } : {}),
+  };
 }
+
+const NB = ({ x }: { x: string[] }) => <>{x.map((t) => <span key={t} className="la-nb">{t}</span>)}</>;
 
 function StoreButtons() {
-  const stores = [
-    { key: 'ios', name: 'App Store', note: 'iPhone', ...LARU_APP.ios },
-    { key: 'android', name: 'Google Play', note: 'Android', ...LARU_APP.android },
-  ];
+  const stores = [{ key: 'ios', name: 'App Store', note: 'iPhone', ...LARU_APP.ios }, { key: 'android', name: 'Google Play', note: 'Android', ...LARU_APP.android }];
+  const wait = stores.filter((s) => !s.released);
   return (
-    <div className="flex flex-wrap gap-3">
-      {stores.map((s) => (s.released ? (
-        <a key={s.key} href={s.url} className="inline-flex min-h-[56px] min-w-[190px] flex-col justify-center rounded-2xl bg-slate-900 px-6 text-white transition-colors hover:bg-slate-700">
-          <span className="text-[11px] text-slate-300">{s.note} の方</span>
-          <span className="text-base font-bold">{s.name} で入手</span>
-        </a>
-      ) : (
-        <div key={s.key} className="inline-flex min-h-[56px] min-w-[190px] flex-col justify-center rounded-2xl border border-slate-300 bg-white/70 px-6 text-slate-600">
-          <span className="text-[11px]">{s.note} の方</span>
-          <span className="text-base font-bold text-slate-700">{s.name}：審査中</span>
-        </div>
-      )))}
-    </div>
+    <>
+      <div className="la-stores">
+        {stores.map((s) => (s.released
+          ? <a key={s.key} className="la-store" data-on="1" href={s.url}><small>{s.note} の方</small><b>{s.name} で入手</b></a>
+          : <div key={s.key} className="la-store" data-on="0"><small>{s.note}・審査中</small><b>{s.name}</b></div>))}
+      </div>
+      {wait.length ? <p className="la-stores-note">{wait.length === 2 ? 'ストアの審査が終わりしだい、ここから入手できるようになります。' : `${wait[0].name} は審査中です。終わりしだい、ここから入手できるようになります。`}</p> : null}
+    </>
   );
 }
 
-function ServiceRow({ s, flip }: { s: AppService; flip: boolean }) {
-  return (
-    <section aria-labelledby={`svc-${s.key}`} className="grid items-center gap-8 md:grid-cols-2 md:gap-14">
-      <div className={flip ? 'md:order-2' : ''}>
-        <p className="mb-4 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-bold" style={{ background: s.soft, color: s.color }}>
-          <span className="h-2 w-2 rounded-full" style={{ background: s.color }} aria-hidden="true" />
-          {s.label}（{s.product}）
-        </p>
-        <h2 id={`svc-${s.key}`} className="mb-4 text-2xl font-black leading-snug tracking-tight text-slate-900 md:text-[2rem]">{s.heading.map((x) => <span key={x} className="inline-block">{x}</span>)}</h2>
-        {s.body.map((b) => <p key={b} className="mb-3 text-[15px] leading-loose text-slate-600">{b}</p>)}
-        <a href={s.more} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-[44px] items-center text-sm font-bold underline-offset-4 hover:underline" style={{ color: s.color }}>
-          {s.product} をくわしく見る →
-        </a>
-      </div>
-      {/* 写真は上の半分だけ見せる（下は次の行にすべり込む）。色は、サービスごとの色 */}
-      <div className={`relative h-[380px] overflow-hidden rounded-[2rem] md:h-[440px] ${flip ? 'md:order-1' : ''}`} style={{ background: `linear-gradient(160deg, ${s.soft}, #F8FAFC)` }}>
-        <Phone src={s.shot.src} alt={s.shot.alt} className="absolute left-1/2 top-10 w-[250px] -translate-x-1/2 md:w-[285px]" />
-      </div>
-    </section>
-  );
-}
+const TRUST: Array<{ t: string[]; d: string }> = [
+  { t: ['ロック画面に、', 'お客さまの名前や', '用件は出ません。'], d: '知らせは「電話の受付が 1 件あります。」のような、短い文だけ。中身は、アプリを開いてから読めます。' },
+  { t: ['AI に送る内容は、', '確かめてから', '選べます。'], d: 'どの会社の AI に、何を送るのか。はじめに見てから、同意するかを決められます。あとからでも変えられます。' },
+  { t: ['スタッフごとに、', 'できることを', '分けられます。'], d: '管理者・メンバー・閲覧のみ。招待も、役割の変更も、外すのも、アプリの中で。' },
+  { t: ['ログインは、', '顔や指紋で。'], d: 'この端末に保存すると、次からは Face ID や指紋で開けます。二要素認証も使えます。' },
+];
+const START = [
+  { t: 'アプリを入れる', d: 'iPhone は App Store、Android は Google Play から。アプリは無料です。' },
+  { t: 'LARU アカウントを作る', d: 'メールアドレスとパスワードで、アプリの中で作れます。もうお持ちの方は、そのままログイン。' },
+  { t: '使いたいものから始める', d: 'チャットと HP は、無料の範囲から。電話と SEO は、使うときにプランを選びます。' },
+];
+const FAQ: Array<{ q: string; a: React.ReactNode }> = [
+  { q: 'いまの電話番号のまま、使えますか。', a: <>使えます。いまの番号から、LARU CALL の受付用の番号へ転送します。転送の設定は電話会社で行い、転送の通話料は、ご契約中の電話会社からの請求になります。回線によって設定が違うので、導入のときに確かめます。</> },
+  { q: '無料で、どこまで使えますか。', a: <>LARUbot は、AI の返事が月 100 回まで。LARU HP は、サイトを 1 つ作って、プレビューするところまでです。LARU CALL と LARU SEO は、有料のプランからになります。</> },
+  { q: 'Web で契約しているサービスも、アプリで使えますか。', a: <>使えます。同じ LARU アカウントでログインすると、いまのご契約のまま使えます。</> },
+  { q: 'パソコンでも使えますか。', a: <>使えます。同じ LARU アカウントで、パソコンのブラウザの管理画面も開けます。アプリで直したことは、そのまま管理画面にも出ます。</> },
+  { q: 'スタッフと一緒に使えますか。', a: <>使えます。会社にスタッフを招待すると、電話やチャットの担当を分けられます。知らせも、それぞれのスマートフォンに届きます。</> },
+  { q: '解約は、いつでもできますか。', a: <>アプリの中で申し込んだプランは、購入したストアの「サブスクリプション」から、いつでも自動更新を止められます。止めても、その期間の終わりまでは使えます。</> },
+  { q: '使える機種は。', a: <>iPhone は {LARU_APP.ios.os}、Android は {LARU_APP.android.os}です。</> },
+  { q: 'アカウントを消したいときは。', a: <>アプリの「アカウントと契約」から消せます。アプリが手元に無いときは、<Link href="/account-deletion">アカウントの削除のページ</Link>からご依頼ください。</> },
+];
+/** LARU の L（ロゴと同じ 10 個の点。x・y・半径） */
+const DROPS: Array<[number, number, number]> = [[50.8, 181.3, 50.8], [50.8, 304.3, 50.8], [50.8, 427.3, 50.8], [50.8, 550.3, 50.8], [50.8, 673.4, 50.8], [50.8, 796.4, 50.8], [173.9, 796.4, 50.8], [296.9, 796.4, 50.8], [167.7, 89, 32.8], [266.1, 21.4, 21.4]];
 
 export default async function LaruAppPage() {
-  const qr = await QRCode.toString(LARU_APP.url, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#0B1220', light: '#0000' } });
+  const qr = await QRCode.toString(LARU_APP.url, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#04202f', light: '#0000' } });
   return (
-    <div className="min-h-screen bg-white text-slate-900">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(breadcrumbLd([{ name: 'ホーム', path: '/' }, { name: 'アプリ「LARU」', path: '/app' }])) }} />
+    <div className="la">
+      <BrandFonts />
+      <Reveal />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript([breadcrumbLd([{ name: 'ホーム', path: '/' }, { name: 'アプリ「LARU」', path: '/app' }]), appLd()]) }} />
 
-      <div className="relative overflow-hidden bg-[linear-gradient(180deg,#DDF1FE_0%,#EFF8FF_55%,#FFFFFF_100%)]">
-        {/* 水に差す光（LARU のロゴと同じ考え） */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-40 left-[8%] h-[150%] w-28 rotate-[24deg] bg-white/50" />
-          <div className="absolute -top-40 left-[46%] h-[150%] w-16 rotate-[24deg] bg-white/45" />
-          <div className="absolute -top-40 left-[78%] h-[150%] w-40 rotate-[24deg] bg-white/50" />
-        </div>
-
-        <header className="relative mx-auto flex max-w-6xl items-center justify-between px-5 py-5 md:px-8">
-          <Link href="/" className="text-[13px] font-bold text-slate-600 hover:text-slate-900">株式会社LaruVisona</Link>
-          <Link href="/contact" className="inline-flex min-h-[44px] items-center rounded-full border border-slate-300 bg-white/70 px-5 text-[13px] font-bold text-slate-700 hover:bg-white">お問い合わせ</Link>
-        </header>
-
-        <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-6 md:grid-cols-[1.05fr_0.95fr] md:px-8 md:pb-24 md:pt-10">
-          <div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/laru-app/laru-logo.svg" alt="LARU" width={187} height={60} className="mb-8 h-[52px] w-auto md:h-[60px]" />
-            <h1 className="mb-6 text-[2rem] font-black leading-tight tracking-tight md:text-5xl md:leading-[1.2]">
-              <span className="inline-block">電話・チャット・</span><span className="inline-block">HP・SEO を、</span><span className="inline-block">ひとつに。</span>
-            </h1>
-            <p className="mb-8 max-w-xl text-[15px] leading-loose text-slate-600 md:text-base md:leading-loose">
-              出られなかった電話も、サイトのチャットも、ホームページの問い合わせも。お店や会社に届くものを、スマートフォンで受けて、そのまま返せるアプリです。
-            </p>
-            <StoreButtons />
-            {!(LARU_APP.ios.released && LARU_APP.android.released) && (
-              <p className="mt-4 text-[13px] text-slate-500">ストアの審査が終わりしだい、ここから入手できるようになります。</p>
-            )}
-          </div>
-          <div className="relative mx-auto flex w-full max-w-[460px] justify-center">
-            <Phone src="/laru-app/home.webp" alt="LARU アプリのホームの画面。今日の電話・チャット・HP・SEO のまとめと、対応が必要なものが並んでいる" className="relative z-10 w-[230px] md:w-[270px]" eager />
-            <Phone src="/laru-app/hp-edit.webp" alt="LARU アプリのホームページの編集の画面" className="-ml-16 mt-16 hidden w-[210px] sm:block md:w-[240px]" eager />
-          </div>
-        </div>
-      </div>
+      <header className="la-top"><div className="la-wrap la-top-in">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <Link href="/app" className="la-top-logo"><img src="/laru-app/laru-logo-dark.svg" alt="LARU" width={94} height={30} /></Link>
+        <nav className="la-top-nav" aria-label="このページの案内"><a href="#day">使いどころ</a><a href="#try">さわってみる</a><a href="#price">料金</a><a href="#faq">よくある質問</a><a href="#get" className="la-top-cta">アプリを入手</a></nav>
+      </div></header>
 
       <main>
-        <div className="mx-auto grid max-w-6xl gap-20 px-5 py-16 md:gap-28 md:px-8 md:py-24">
-          {APP_SERVICES.map((s, i) => <ServiceRow key={s.key} s={s} flip={i % 2 === 1} />)}
-        </div>
+        <Hero icon={ICON}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <div className="la-id"><img src={ICON} alt="" width={58} height={58} /><div><b>LARU（ラル）</b><span>お店と会社のための、スマートフォンアプリ</span></div></div>
+          <h1 id="la-title"><span className="la-nb">電話・チャット・</span><span className="la-nb">HP・SEO を、</span><span className="la-nb la-one">ひとつに。</span></h1>
+          <p className="la-hero-lead">出られなかった電話も、サイトのチャットも、ホームページの問い合わせも。お店や会社に届くものを、スマートフォンで受けて、そのまま返せるアプリです。</p>
+          <div className="la-hero-get"><StoreButtons /></div>
+        </Hero>
 
-        <section aria-labelledby="start" className="bg-slate-50 px-5 py-16 md:px-8 md:py-20">
-          <div className="mx-auto max-w-6xl">
-            <h2 id="start" className="mb-10 text-2xl font-black tracking-tight md:text-3xl">はじめ方</h2>
-            <ol className="m-0 grid list-none gap-5 p-0 md:grid-cols-3">
-              {STEPS.map((x, i) => (
-                <li key={x.title} className="rounded-3xl border border-slate-200 bg-white p-7">
-                  <span className="mb-4 inline-flex h-9 w-9 items-center justify-center rounded-full bg-sky-100 text-sm font-black text-sky-800">{i + 1}</span>
-                  <h3 className="mb-2 text-lg font-bold">{x.title}</h3>
-                  <p className="text-sm leading-relaxed text-slate-600">{x.body}</p>
-                </li>
-              ))}
-            </ol>
+        {/* 水の底から、光のほうへ */}
+        <section className="la-rise" aria-label="LARU ができること">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/laru-app/caustics.webp" alt="" width={1100} height={672} loading="lazy" decoding="async" />
+          <div className="la-wrap">
+            <div className="la-say la-say-1 la-rv">
+              <h2><NB x={['手が離せないときに', '限って、', '電話は鳴る。']} /></h2>
+              <p>接客中。作業中。移動中。出られなかった電話も、気づけなかった問い合わせも、そのままにすれば、そこで終わってしまいます。</p>
+            </div>
+            <div className="la-say la-say-2 la-rv">
+              <h2><NB x={['だから、', 'AI が先に受けて、', 'あなたの手元に', '届けます。']} /></h2>
+              <p>用件を聞いて、まとめて、知らせるところまで。あなたは、手が空いたときに返すだけです。</p>
+            </div>
           </div>
         </section>
 
-        <section aria-labelledby="price" className="px-5 py-16 md:px-8 md:py-20">
-          <div className="mx-auto max-w-4xl">
-            <h2 id="price" className="mb-3 text-2xl font-black tracking-tight md:text-3xl">料金</h2>
-            <p className="mb-8 text-sm leading-relaxed text-slate-600">アプリの中で申し込むときの月額（税込）です。使うサービスだけ申し込めます。</p>
-            <ul className="m-0 list-none divide-y divide-slate-200 overflow-hidden rounded-3xl border border-slate-200 p-0">
+        <section id="day" className="la-day la-light" aria-labelledby="la-day-h">
+          <div className="la-wrap">
+            <div className="la-head la-rv"><h2 id="la-day-h"><NB x={['ある日の、', 'さくら住まい工房。']} /></h2><p>工務店の 1 日で、アプリの使いどころを見てみます。<small>会社とお客さまは架空です。画面は本物のアプリで、中身は見本です。</small></p></div>
+            <Day />
+          </div>
+        </section>
+
+        <section id="try" className="la-trybox la-light" aria-labelledby="la-try-h">
+          <div className="la-wrap">
+            <div className="la-head la-head-c la-rv"><h2 id="la-try-h"><NB x={['入れる前に、', 'さわってみてください。']} /></h2><p>本物のアプリの画面です。押すと、本物と同じように進みます。</p></div>
+            <TryPhone />
+          </div>
+        </section>
+
+        <section id="all" className="la-all la-light" aria-labelledby="la-all-h">
+          <div className="la-wrap">
+            <div className="la-head la-rv"><h2 id="la-all-h"><NB x={['設定も、毎日の仕事も、', '解約も。', 'アプリの中で。']} /></h2><p>はじめから終わりまで、スマートフォンだけで済みます。</p></div>
+            <div className="la-cols">
               {APP_SERVICES.map((s) => (
-                <li key={s.key} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 bg-white px-6 py-5">
-                  <div className="min-w-[180px]">
-                    <p className="flex items-center gap-2 font-bold"><span className="h-2 w-2 rounded-full" style={{ background: s.color }} aria-hidden="true" />{s.product}</p>
-                    <p className="mt-1 text-[13px] text-slate-500">{s.free ? `無料の範囲：${s.free}` : '有料プランから'}</p>
-                  </div>
-                  <p className="text-slate-600"><span className="text-xl font-black text-slate-900">{yen(s.from)}</span><span className="ml-1 text-sm">〜 / 月</span></p>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-4 text-[13px] leading-relaxed text-slate-500">プランは1か月ごとに自動で更新されます。最新の価格とプランの中身は、アプリの「プランとお支払い」に表示されます。</p>
-          </div>
-        </section>
-
-        <section aria-labelledby="faq" className="bg-slate-50 px-5 py-16 md:px-8 md:py-20">
-          <div className="mx-auto max-w-4xl">
-            <h2 id="faq" className="mb-8 text-2xl font-black tracking-tight md:text-3xl">よくあるご質問</h2>
-            <dl className="m-0 grid gap-4">
-              {FAQ.map((x) => (
-                <div key={x.q} className="rounded-3xl border border-slate-200 bg-white px-6 py-5">
-                  <dt className="mb-2 font-bold">{x.q}</dt>
-                  <dd className="m-0 text-sm leading-relaxed text-slate-600">{x.a}</dd>
+                <div key={s.key} className="la-col la-rv" style={{ '--c': s.color, '--s': s.soft } as React.CSSProperties}>
+                  <h3><b>{s.label}</b><span>{s.product}</span></h3>
+                  <ul>{s.can.map((x) => <li key={x}>{x}</li>)}</ul>
                 </div>
               ))}
-            </dl>
+            </div>
+            <div className="la-common la-rv"><h3>どのサービスでも</h3><ul>{APP_COMMON.map((x) => <li key={x}>{x}</li>)}</ul></div>
           </div>
         </section>
 
-        <section aria-label="アプリを入手する" className="px-5 py-16 md:px-8 md:py-20">
-          <div className="mx-auto flex max-w-4xl flex-col items-start gap-8 rounded-[2rem] bg-[linear-gradient(135deg,#DDF1FE,#F0F9FF)] p-8 md:flex-row md:items-center md:justify-between md:p-12">
-            <div>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/laru-app/icon-192.png" alt="" width={64} height={64} loading="lazy" className="mb-5 h-16 w-16 rounded-2xl" />
-              <p className="mb-6 text-xl font-black leading-snug md:text-2xl">届いた電話も、問い合わせも、<br />手元のアプリで。</p>
-              <StoreButtons />
+        <section id="price" className="la-price la-light" aria-labelledby="la-price-h">
+          <div className="la-wrap">
+            <div className="la-head la-rv"><h2 id="la-price-h"><NB x={['使うものだけ、', '月ごとに。']} /></h2><p>アプリは無料です。チャットと HP は、無料の範囲から始められます。</p></div>
+            <div className="la-plans">
+              {APP_SERVICES.map((s) => (
+                <details key={s.key} className="la-plan la-rv" style={{ '--c': s.color, '--s': s.soft } as React.CSSProperties}>
+                  <summary>
+                    <span className="la-plan-name"><b>{s.label}</b>{s.product}</span>
+                    <span className="la-plan-free">{s.free ? <><i>無料</i>{s.free}</> : '有料のプランから'}</span>
+                    <span className="la-plan-from"><b>{yen(s.plans[0].yen)}</b>〜／月</span>
+                    <span className="la-plan-open" aria-hidden="true" />
+                  </summary>
+                  <ul>
+                    {s.free ? <li><b>無料</b><span>{s.free}</span><em>¥0</em></li> : null}
+                    {s.plans.map((p) => <li key={p.id}><b>{p.name}</b><span>{p.what}</span><em>{yen(p.yen)}<small>／月</small></em></li>)}
+                    {s.key === 'call' ? CALL_EXTRAS.map((x) => <li key={x.id}><b>追加 {x.calls} 件</b><span>受付の件数を足す（1 回ごとのお支払い）</span><em>{yen(x.yen)}</em></li>) : null}
+                  </ul>
+                  {s.key === 'call' ? <p>含む件数に達すると、次のお電話から留守番電話でお受けします。超えた分の請求はありません。</p> : null}
+                  {s.key === 'hp' ? <p>Lite・HP + Bot・HP + Bot + SEO には、LARUbot のチャットが付いています（別に申し込む必要はありません）。</p> : null}
+                </details>
+              ))}
             </div>
-            <div className="hidden shrink-0 text-center md:block">
-              <div className="rounded-3xl bg-white p-5 shadow-sm"><div className="h-32 w-32 [&>svg]:h-full [&>svg]:w-full" role="img" aria-label="このページを開く QR コード" dangerouslySetInnerHTML={{ __html: qr }} /></div>
-              <p className="mt-3 text-[13px] text-slate-600">スマートフォンで読み取る</p>
+            <p className="la-fine">アプリの中で申し込むときの月額（税込）です。1 か月ごとに自動で更新され、いつでも止められます。最新の価格は、アプリの「プランとお支払い」に出ます。</p>
+          </div>
+        </section>
+
+        <section className="la-trust" aria-labelledby="la-trust-h">
+          <div className="la-wrap">
+            <div className="la-head la-rv"><h2 id="la-trust-h"><NB x={['お客さまのことを、', 'たいせつに扱うために。']} /></h2></div>
+            <ul className="la-trusts">{TRUST.map((x) => <li key={x.d} className="la-rv"><h3><NB x={x.t} /></h3><p>{x.d}</p></li>)}</ul>
+          </div>
+        </section>
+
+        <section id="faq" className="la-faq la-light" aria-labelledby="la-faq-h">
+          <div className="la-wrap la-faq-in">
+            <div className="la-head la-rv"><h2 id="la-faq-h">よくある質問</h2><p><span className="la-nb">ほかに気になることは、</span><span className="la-nb"><Link href="/contact">お問い合わせ</Link>か、右下のチャットへ。</span></p></div>
+            <div className="la-qs">{FAQ.map((x) => <details key={x.q} className="la-rv"><summary>{x.q}<span aria-hidden="true" /></summary><p>{x.a}</p></details>)}</div>
+          </div>
+        </section>
+
+        <section id="get" className="la-get" aria-labelledby="la-get-h">
+          <div className="la-beams" aria-hidden="true"><i /><i /><i /><i /></div>
+          <div className="la-wrap">
+            <ol className="la-start la-rv">{START.map((x, i) => <li key={x.t}><i>{i + 1}</i><h3>{x.t}</h3><p>{x.d}</p></li>)}</ol>
+            <div className="la-get-in">
+              <div className="la-mark-l la-rv" aria-hidden="true">{DROPS.map(([x, y, r], i) => <i key={i} style={{ '--x': `${(x / 347.7) * 100}%`, '--y': `${(y / 847.2) * 100}%`, '--r': `${((r * 2) / 347.7) * 100}%`, '--n': i } as React.CSSProperties} />)}</div>
+              <div className="la-get-text la-rv">
+                <h2 id="la-get-h"><NB x={['届いた電話も、', '問い合わせも、', '手元のアプリで。']} /></h2>
+                <StoreButtons />
+              </div>
+              <figure className="la-qr la-rv"><div role="img" aria-label="このページを開く QR コード" dangerouslySetInnerHTML={{ __html: qr }} /><figcaption>スマートフォンで読み取る</figcaption></figure>
             </div>
           </div>
         </section>
       </main>
-
       <CompanyFooter />
+      <StickyCta icon={ICON} />
     </div>
   );
 }
