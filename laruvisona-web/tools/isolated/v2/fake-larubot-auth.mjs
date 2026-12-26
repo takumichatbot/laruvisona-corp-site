@@ -85,9 +85,9 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   // LARU SEO の記事の公開先と、記事を読む口（fake-larubot-seo.mjs。HP の鍵 x-laru-secret で確かめる）
   const seo = createSeo({ secret: hpSecret });
   // アプリが読む「プランの状態」と、電話・チャット・SEO の中身（fake-larubot-app-data.mjs。見本）
-  const appData = createAppData({ now, bought: (cid) => hpApi.bought(cid), fee: (cid) => hpApi.fee(cid) });
+  const appData = createAppData({ now, bought: (cid) => hpApi.bought(cid), fee: (cid) => hpApi.fee(cid), number: (cid) => hpApi.number(cid) });
   // アプリが読む「画面の記述」（設定・一覧・道具の画面。fake-larubot-app-screens.mjs。/__test/app-screens で出す・出さないを切り替える）
-  const appScreens = createAppScreens();
+  const appScreens = createAppScreens({ number: (cid) => hpApi.number(cid), chooseNumber: (cid, value) => hpApi.chooseNumber(cid, value) });
   // LARUbot の Web フォームと、届いた受付（/__test/forms で出す。fake-larubot-forms.mjs）
   const forms = createForms({ now });
 

@@ -25,7 +25,7 @@ KC_SVC="LARU Android upload key"
 # Google Play に登録してあるアップロード鍵の証明書の指紋（Play Console の「アプリの署名」に上げた 12/15 の aab と同じ。公開してよい値）
 PLAY_UPLOAD_SHA256="C4:C5:D7:AB:A5:CB:2E:9C:FB:26:D6:D6:23:7E:A1:CC:14:1C:84:BE:A1:78:CE:C9:94:CF:5D:60:C0:C7:A8:DC"
 # いままでに Google Play へ上げた、いちばん大きい番号（これより大きくないと、上げられない）
-PLAY_LAST_CODE=263491851
+PLAY_LAST_CODE=263592308
 export LARUBOT_ORIGIN="${LARUBOT_ORIGIN:-https://larubot.tokyo}" API_ORIGIN="${API_ORIGIN:-https://laruvisona.jp}"
 
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"

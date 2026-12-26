@@ -106,7 +106,7 @@ export async function runningOnDevice(): Promise<string[]> {
     .map(([id]) => { const d = itemByStoreId(id); return d ? `${serviceProduct(d.service)}「${d.name}」` : id; });
 }
 const doneMessage = (d: ItemDef) => d === NUMBER_FEE
-  ? '番号の用意代のお支払いを受け付けました。番号の用意を始めます。用意ができたら、メールでお知らせします。'
+  ? '番号の用意代のお支払いを受け付けました。番号の用意を始めます（ふつうは数分）。用意ができたら、メールと通知でお知らせします。'
   : d.kind === 'extra'
   ? `${d.name}を追加しました。`
   : d.kind === 'option'

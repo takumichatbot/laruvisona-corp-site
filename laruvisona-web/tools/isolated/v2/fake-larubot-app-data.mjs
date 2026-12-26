@@ -111,7 +111,7 @@ function seedCompany(cid, flags) {
   return { receptions, conversations, articles };
 }
 
-export function createAppData({ now = Date.now, bought = () => [], fee = () => null } = {}) {
+export function createAppData({ now = Date.now, bought = () => [], fee = () => null, number = () => null } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
@@ -145,7 +145,7 @@ export function createAppData({ now = Date.now, bought = () => [], fee = () => n
       if (x.service === 'call_option') out.call = { ...out.call, options: { ...(out.call.options ?? {}), [x.plan]: mine } };
       else out[x.service] = { ...out[x.service], ...mine };
     }
-    if (fee(cid)) out.call = { ...out.call, number_fee: fee(cid) };
+    if (fee(cid)) out.call = { ...out.call, number_fee: fee(cid), ...(number(cid) ? { number_choice: number(cid) } : {}) };
     if (usage && out.bot?.plan) {
       const included = AI_REPLIES[out.bot.plan] ?? null, used = out.bot.limit === 'reached' ? included : flags.aiUsed;
       const d = new Date(now() + 9 * 3600_000);

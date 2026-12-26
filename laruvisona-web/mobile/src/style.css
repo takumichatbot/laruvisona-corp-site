@@ -436,6 +436,8 @@ ul[data-testid="delete-scope"], ul[data-testid="delete-retained"] { margin: 0; p
 .plan-card.focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow); }
 .plan-lead { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
 .plan-rule { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+/* カードの中の行（番号を選ぶ）：カードに重ねて浮かせず、うすい地で */
+.plan-card .item { margin: 2px 0; background: var(--surface-2); border-color: transparent; box-shadow: none; border-radius: 14px; }
 /* 営業電話（AI）の 3 段に共通の文（カードより控えめに。太字は「個人の方への勧誘には使えません。」） */
 .plan-group-note { display: flex; flex-direction: column; gap: 6px; background: var(--surface-2); box-shadow: none; }
 .plan-group-note p { margin: 0; color: var(--ink-2, var(--ink)); font-size: 14px; line-height: 1.7; }

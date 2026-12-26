@@ -43,6 +43,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
   const bought = new Map();    // cid → Map(store_ref → ストアの口に届いた、いちばん新しい状態)
   const callPlans = new Set(); // アプリの LARU CALL の基本プランが使える会社（オプションの確かめ・18 回目の 3 章）
   const fees = new Map();      // cid → 'due'｜'paid'（LARU CALL の番号の用意代。/__test/hp/number-fee で「かかる会社」にする。028 の 1 章）
+  const numbers = new Map();   // cid → 払う前に選んだ受付の番号（画面 call.number。「Web の返事 09」の 1 章）
   let issued = 0;             // 出したサーバーの札の数（札の口を何回呼ばれたか）
 
   const exists = (cid) => typeof cid === 'string' && !closed.has(cid) && (extra.has(cid) || companies().some((c) => c.cid === cid));
@@ -158,7 +159,9 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     bought: (cid) => [...(bought.get(cid)?.values() ?? [])],
     /** LARU CALL の番号の用意代（due・paid・null） */
     fee: (cid) => fees.get(cid) ?? null,
-    reset() { bought.clear(); tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); fees.clear(); },
+    number: (cid) => numbers.get(cid) ?? null,
+    chooseNumber: (cid, value) => { if (value) numbers.set(cid, value); else numbers.delete(cid); },
+    reset() { bought.clear(); tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); fees.clear(); numbers.clear(); },
     async handle(req, url, rawBody, bearer) {
       const route = `${req.method} ${url.pathname}`;
       let body = {};

@@ -150,7 +150,7 @@ await step('下の方の商品：買えなかったわけは、押したボタ�
 await step('LARU CALL の番号の用意代', async () => {
   await fetch(L + '/__test/hp/number-fee', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid: A, state: 'due' }) });
   await click('open-plans-call'); await p.waitForSelector('[data-testid="plans-number-fee-note"]'); await settle(); await look('plans-call-fee-before');
-  ok('申し込む前に、用意代と、いつ払うかが分かる', /月額のほかに、番号の用意代 ¥1,100 が 1 回だけかかります/.test(await text('plans-number-fee-note')) && /この画面でお支払いいただきます/.test(await text('plans-number-fee-note')), await text('plans-number-fee-note'));
+  ok('申し込む前に、用意代と、いつ払うかが分かる', /お申し込みのときに 1 回だけ、月額のほかに、番号の用意代 ¥1,100 がかかります/.test(await text('plans-number-fee-note')) && /またかかります/.test(await text('plans-number-fee-note')) && /この画面でお支払いいただきます/.test(await text('plans-number-fee-note')), await text('plans-number-fee-note'));
   for (const k of ['entry', 'standard', 'pro']) ok(`${k} のカードにも、値段の下に出る`, await text(`plan-fee-${k}`) === '＋ はじめの 1 回だけ、番号の用意代 ¥1,100', await text(`plan-fee-${k}`));
   ok('用意代だけを先には買えない（一覧に並ばない）', !await has('buy-call-number_setup'));
   let asked = null; p.on('request', (r) => { if (r.url().endsWith('/api/laru/store/intent')) asked = JSON.parse(r.postData() || '{}'); });
@@ -164,12 +164,25 @@ await step('LARU CALL の番号の用意代', async () => {
   await p.click('nav.tabbar button[data-tab="call"]'); await p.waitForSelector('[data-testid="call-setup-note"]'); await settle(); await look('call-tab-fee-due');
   ok('電話のタブ：番号の用意が始まっていないことと、払う入口', /番号の用意が、まだ始まっていません/.test(await text('call-setup-note')) && await has('call-number-fee'), await text('call-setup-note'));
   await click('call-number-fee'); await p.waitForSelector('[data-testid="plans-number-fee"]'); await settle();
+  // 払う前に、番号を選ぶ（任意。larubot の「Web の返事 09」の 1 章の call.number）：払うボタンより上に入口・選ばずに戻ると元の画面・選ぶと、その番号が出る
+  const above = await p.evaluate(() => { const y = (id) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().top ?? -1; return y('plans-pick-number') > 0 && y('plans-pick-number') < y('buy-call-number_setup'); });
+  ok('番号を選ぶ入口が、払うボタンより上にある・選ばなくてもよいと分かる', above && /番号を選ぶ（任意）/.test(await text('plans-pick-number')) && /選ばなければ、自動で決まります/.test(await text('plans-pick-number')), await text('plans-pick-number'));
+  await post('/__test/app-screens', { enabled: true, examples: 'reply30' });
+  await click('plans-pick-number'); await p.waitForFunction(() => document.querySelector('h1')?.textContent === '受付の電話番号'); await settle(); await look('call-number');
+  await click('nav-back'); ok('選ばずに戻る：用意代の画面のまま', await has('plans-number-fee') && await text('buy-call-number_setup') === '支払う' && /選ばなければ/.test(await text('plans-pick-number')), await text('plans-number-fee'));
+  await click('plans-pick-number'); await p.waitForFunction(() => document.querySelector('h1')?.textContent === '受付の電話番号');
+  await p.locator('form[data-form="find"] input').fill('1188'); await p.locator('form[data-form="find"] [data-testid="form-submit"]').click();
+  await p.waitForFunction(() => /-1188/.test(document.querySelector('[data-testid="screen-row"]')?.textContent || '')); await settle(); await look('call-number-found');
+  const wanted = (await p.locator('[data-testid="screen-row"] .item-title').first().innerText()).trim();
+  await p.locator('[data-testid="screen-row"]').first().click(); await p.locator('[data-testid="row-action"]', { hasText: 'この番号にする' }).click(); await p.waitForSelector('[data-testid="plans-number-fee"]'); await settle(); await look('plans-call-fee-chosen');
+  ok('選ぶと、用意代の画面に、その番号が出る', (await text('plans-pick-number')).includes(`選んだ番号：${wanted}`), `${wanted} / ${await text('plans-pick-number')}`);
+  await post('/__test/app-screens', { enabled: false });
   await click('buy-call-number_setup'); await p.waitForFunction(() => /番号の用意を始めます/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || '')); await settle(); await look('plans-call-fee-paid');
-  ok('払ったあとの知らせ', /番号の用意代のお支払いを受け付けました。番号の用意を始めます。用意ができたら、メールでお知らせします。/.test(await text('plans-note')), await text('plans-note'));
+  ok('払ったあとの知らせ', /番号の用意代のお支払いを受け付けました。番号の用意を始めます（ふつうは数分）。用意ができたら、メールと通知でお知らせします。/.test(await text('plans-note')), await text('plans-note'));
   ok('払ったら、用意代のカードは消える・買ったプランはそのまま', !await has('plans-number-fee') && await text('buy-call-entry') === 'ご契約中', await text('plans-current'));
   ok('受け取った購入は、終えてある（二重に払わない）', await p.evaluate(() => (window.__laruStore.goods ?? []).length) === 0);
   await click('nav-back'); await p.waitForSelector('[data-testid="call-setup-note"]').catch(() => {}); await settle(); await look('call-tab-fee-paid');
-  ok('電話のタブ：番号を用意している', /受付の番号を用意しています。用意ができたら、メールでお知らせします。/.test(await text('call-setup-note')) && !await has('call-number-fee'), await text('call-setup-note'));
+  ok('電話のタブ：番号を用意している', /受付の番号を用意しています（ふつうは数分）。用意ができたら、メールと通知でお知らせします。/.test(await text('call-setup-note')) && !await has('call-number-fee'), await text('call-setup-note'));
   await fetch(L + '/__test/hp/number-fee', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid: A, state: null }) });
   await p.evaluate(() => { window.__laruStore.subs = window.__laruStore.subs.filter((x) => !x.productId.includes('.call.')); });
   await account();

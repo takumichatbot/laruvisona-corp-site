@@ -34,9 +34,9 @@ const plan = (service: ServiceKey, id: string, planName: string, name: string, l
 
 /*
   チャットの AI の返事の、会社ごとの月の回数（larubot の「Web の返事 06」2026-12-26 の 1 章。HP の料金ページと同じ数字）。
-  HP + Bot・HP + Bot + SEO に付くのは、LARUbot の Starter と同じもの。エージェンシーは、larubot に確かめてから書く
+  HP + Bot・HP + Bot + SEO に付くのは、LARUbot の Starter と同じもの。エージェンシーは、会社の全部のサイトを合わせた回数（「Web の返事 09」の 2 章）
 */
-const aiReplies = (n: number, chat = false) => `${chat ? 'チャットの ' : ''}AI の返事は、1 か月 ${n.toLocaleString('en-US')} 回まで。`;
+const aiReplies = (n: number, chat = false, of = '') => `${chat ? 'チャットの ' : ''}AI の返事は、1 か月 ${n.toLocaleString('en-US')} 回まで${of ? `（${of}）` : ''}。`;
 /** LARUbot の無料プランの分（「この会社の LARUbot：無料プラン」のあとに付ける） */
 export const FREE_BOT_NOTE = '（AI の返事は 1 か月 100 回まで）';
 /** 回数に達したあとのこと（LARUbot と LARU HP のプランの一覧の下に、1 回だけ出す） */
@@ -48,7 +48,7 @@ export const PLANS: PlanDef[] = [
   plan('hp', 'lite', 'lite', 'Lite', 'ホームページに、小さくAIを足してみる', aiReplies(200, true)),
   plan('hp', 'hp_bot', 'hp-bot', 'HP + Bot', 'ホームページに、問い合わせ対応のAIを足す', aiReplies(500, true)),
   plan('hp', 'hp_bot_seo', 'hp-bot-seo', 'HP + Bot + SEO', 'さらに、検索から人を集める記事も自動で書く', aiReplies(500, true)),
-  plan('hp', 'agency', 'agency', 'エージェンシー', '複数のクライアントサイトを、1つのアカウントで持つ'),
+  plan('hp', 'agency', 'agency', 'エージェンシー', '複数のクライアントサイトを、1つのアカウントで持つ', aiReplies(2000, true, '全部のサイトの合計')),
   plan('bot', 'starter', 'starter', 'Starter', 'まず問い合わせ対応を自動化したい方に。', aiReplies(500)),
   plan('bot', 'professional', 'professional', 'Professional', 'アプリ化＋チャット内決済で売上に直結。', aiReplies(3000)),
   plan('bot', 'laru_cloud', 'laru_cloud', 'LARU Cloud', '顧客管理から案件化・自動フォローまで。', aiReplies(8000)),
@@ -69,17 +69,18 @@ export const EXTRAS: ExtraDef[] = [10, 50].map((calls) => ({
 }));
 
 /**
- * LARU CALL の番号の用意代（はじめの 1 回だけ。2026-12-26・オーナーの決定：Web と同じ金額を、アプリでも取る）。
+ * LARU CALL の番号の用意代（お申し込みのときの 1 回だけ。2026-12-26・オーナーの決定：Web と同じ金額を、アプリでも取る）。
+ * 解約から 7 日のうちに戻った会社は、前の番号のまま使えるので、かからない。7 日たつと番号を手放すので、そのあとの申し込みでは、もう 1 回かかる（Web と同じ。「Web の返事 09」の 1 章）。
  * 追加の件数の一覧には並べない。larubot が「この会社は、まだ払っていない」と答えたとき（services.call.number_fee が due）だけ、プランの画面に出す
  */
 export const NUMBER_FEE: ExtraDef = {
   kind: 'extra', service: 'call', id: 'number_setup', name: '番号の用意代', calls: 0,
-  lead: 'お電話の受付に使う番号を用意する費用です。はじめの 1 回だけです。',
-  rule: 'お支払いのあとに、番号の用意を始めます。用意ができたら、メールでお知らせします。',
+  lead: 'お電話の受付に使う番号を用意する費用です。お申し込みのときの 1 回だけです。',
+  rule: 'お支払いのあとに、番号の用意を始めます（ふつうは数分）。用意ができたら、メールと通知でお知らせします。',
   apple: 'jp.laruvisona.laru.call.number_setup', google: 'call_number_setup',
 };
 /** アプリで LARU CALL を申し込む前に、いっしょに出す文（値段はストアから） */
-export const numberFeeNote = (price: string) => `はじめてのお申し込みでは、月額のほかに、番号の用意代 ${price} が 1 回だけかかります。お電話の受付に使う番号を用意する費用です。プランのお申し込みのすぐあとに、この画面でお支払いいただきます。`;
+export const numberFeeNote = (price: string) => `お申し込みのときに 1 回だけ、月額のほかに、番号の用意代 ${price} がかかります。お電話の受付に使う番号を用意する費用です。プランのお申し込みのすぐあとに、この画面でお支払いいただきます。解約から 7 日を過ぎると番号を手放すため、そのあともう一度お申し込みになるときは、またかかります。`;
 
 /*
   LARU CALL のオプション（月払い・自動更新）。名前と説明は larubot の管理画面のプランの画面・LARU CALL のページと同じ。

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, ITEMS, NUMBER_FEE, OPTIONS, PLANS, SALES_CALL_NOTE, SERVICE_ORDER, googleReason, itemByStoreId, numberFeeNote, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
 import { NUMBER_FEE as SERVER_FEE } from '../lib/store/catalog.ts';
+import { AI_REPLIES_PER_MONTH } from '../lib/laruhp-facts.ts';
 
 // アプリ内課金の商品の一覧（アプリ側）。ID は HP のサーバー（lib/store/catalog.ts）・ストアに作った商品と同じ形
 test('営業電話（AI）の 3 段：ID はサーバー・larubot と同じ形。フォローコールと同じ「発信」のまとまり', () => {
@@ -51,7 +52,10 @@ test('LARU CALL の番号の用意代：サーバーの表と同じ ID。追加�
   assert.ok(!EXTRAS.includes(NUMBER_FEE)); assert.equal(itemByStoreId('call_number_setup'), NUMBER_FEE); assert.equal(itemByStoreId('jp.laruvisona.laru.call.number_setup'), NUMBER_FEE);
   assert.equal(sameSlot(NUMBER_FEE, itemByStoreId('call_entry')!), false, 'プランとは別の、1 回だけの購入');
   // 申し込む前に、値段・1 回だけ・いつ払うかを知らせる（値段はストアから。ここには書かない）
-  assert.match(numberFeeNote('¥1,100'), /月額のほかに、番号の用意代 ¥1,100 が 1 回だけかかります。.*プランのお申し込みのすぐあとに、この画面でお支払いいただきます。/);
+  assert.match(numberFeeNote('¥1,100'), /お申し込みのときに 1 回だけ、月額のほかに、番号の用意代 ¥1,100 がかかります。.*プランのお申し込みのすぐあとに、この画面でお支払いいただきます。/);
+  // 解約して 7 日たつと番号を手放すので、そのあとの申し込みでは、もう 1 回かかる（larubot の「Web の返事 09」の 1 章。Web と同じ）
+  assert.match(numberFeeNote('¥1,100'), /解約から 7 日を過ぎると番号を手放すため、そのあともう一度お申し込みになるときは、またかかります。$/);
+  assert.match(NUMBER_FEE.rule ?? '', /ふつうは数分/);
   assert.doesNotMatch(`${NUMBER_FEE.lead}${NUMBER_FEE.rule}`, /円|¥|1,?100/);
 });
 
@@ -94,6 +98,8 @@ test('チャットの AI の返事の月の回数：買う前に、プランの�
   assert.deepEqual(['starter', 'professional', 'laru_cloud'].map((p) => rule('bot', p)), ['AI の返事は、1 か月 500 回まで。', 'AI の返事は、1 か月 3,000 回まで。', 'AI の返事は、1 か月 8,000 回まで。']);
   assert.equal(rule('hp', 'lite'), 'チャットの AI の返事は、1 か月 200 回まで。');
   for (const p of ['hp-bot', 'hp-bot-seo']) assert.equal(rule('hp', p), 'チャットの AI の返事は、1 か月 500 回まで。', 'HP + Bot に付くのは Starter と同じもの');
+  assert.equal(rule('hp', 'agency'), 'チャットの AI の返事は、1 か月 2,000 回まで（全部のサイトの合計）。', '「Web の返事 09」の 2 章');
+  assert.deepEqual([200, 500, 500, 2000], [AI_REPLIES_PER_MONTH.lite, AI_REPLIES_PER_MONTH.hpBot, AI_REPLIES_PER_MONTH.hpBotSeo, AI_REPLIES_PER_MONTH.agency], '料金ページと同じ数字');
   assert.equal(rule('hp', 'hp'), undefined, 'チャットの付かないプランには書かない');
   for (const d of PLANS.filter((x) => x.service === 'seo' || x.service === 'call')) assert.equal(d.rule, undefined);
   assert.equal(FREE_BOT_NOTE, '（AI の返事は 1 か月 100 回まで）', '無料プランの分も、いまの契約の行で分かる');

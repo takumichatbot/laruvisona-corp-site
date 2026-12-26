@@ -42,8 +42,10 @@ export type ServicePlan = {
 export type AiReplies = { used: number; included: number; left: number; level: 'ok' | 'warn' | 'reached' | string; resets_on: string };
 export type CallPlan = ServicePlan & {
   in_app?: boolean; setup?: 'ready' | 'preparing' | 'none' | null;
-  /** 番号の用意代（はじめの 1 回だけ）：due＝まだ払っていない・paid＝払った（番号の用意を待っている）・無い／null＝かからない */
+  /** 番号の用意代（お申し込みのときの 1 回だけ）：due＝まだ払っていない・paid＝払った（番号の用意を待っている）・無い／null＝かからない */
   number_fee?: 'due' | 'paid' | null;
+  /** 払う前に選んだ受付の番号（出す形のまま。例「050-1234-5678」）。選んでいない・larubot が返さないうちは、無い／null */
+  number_choice?: string | null;
   calls?: { included: number; used: number; credits: number; left: number; period_end?: string } | null;
   options?: Record<string, ServicePlan & { label?: string; minutes?: { included: number; used: number; left: number; period_end?: string } | null }> | null;
   /**

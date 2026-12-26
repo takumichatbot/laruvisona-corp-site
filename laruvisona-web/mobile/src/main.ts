@@ -1915,13 +1915,13 @@ function detailFail(fail: DataFail, frame: (...body: Body) => void, again: () =>
 function callSetupNote(call: CallPlan | null, hasMenu = false): HTMLElement | null {
   // 番号の用意代がまだ：払うまで、番号の用意は始まらない（電話がまだ受けられないわけと、することを、いちばんに）
   if (call?.plan && call.number_fee === 'due') {
-    const el = note('受付の番号の用意が、まだ始まっていません。番号の用意代（はじめの 1 回だけ）をお支払いいただくと、用意を始めます。', 'warn', 'call-setup-note');
+    const el = note('受付の番号の用意が、まだ始まっていません。番号の用意代をお支払いいただくと、用意を始めます。お支払いの前に、好きな番号も選べます。', 'warn', 'call-setup-note');
     el.append(h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-number-fee', onClick: () => void plansScreen('call', itemStoreId(NUMBER_FEE), '', () => void go('call')) }, '番号の用意代を支払う'));
     return el;
   }
   if (!call || !call.setup || call.setup === 'ready') return null;
   if (call.number_fee === 'paid') {
-    return note(`受付の番号を用意しています。用意ができたら、メールでお知らせします。そのあいだに、受付の内容を${hasMenu ? '右上の「メニュー」' : '下の「LARU CALL の設定」'}から決められます。`, 'info', 'call-setup-note');
+    return note(`受付の番号を用意しています（ふつうは数分）。用意ができたら、メールと通知でお知らせします。そのあいだに、受付の内容を${hasMenu ? '右上の「メニュー」' : '下の「LARU CALL の設定」'}から決められます。`, 'info', 'call-setup-note');
   }
   return note(call.setup === 'preparing'
     ? 'LARU CALL の準備を進めています。準備ができると、ここにお電話の受付が並びます。'
@@ -4114,7 +4114,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const swaps = (d: ItemDef): boolean => items.some((x) => sameSlot(d, x) && holds(x));
   // アプリでは買えないご契約（Web・個別のご契約・LARU HP のプランに含む分）：サーバーが断るので、押せない形にして、わけを名前に出す
   const elsewhere = elsewhereLabel(service, st, svcPlan);
-  // LARU CALL の番号の用意代（はじめの 1 回だけ）。larubot が「まだ払っていない」と答えた会社だけ
+  // LARU CALL の番号の用意代（お申し込みのときの 1 回だけ）。larubot が「まだ払っていない」と答えた会社だけ
   // ahead＝これから申し込む（月額といっしょに知らせる）・now＝基本プランは済んでいて、あとは用意代だけ
   const feePrice = products.get(itemStoreId(NUMBER_FEE))?.displayPrice ?? '';
   const feeDue = callPlan?.number_fee === 'due';
@@ -4181,6 +4181,12 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     if (o.minutes) return h('p', { class: 'small plan-rule', 'data-testid': `plan-option-left-${key}`, text: `残り ${o.minutes.left} 分（${o.minutes.included} 分のうち）${o.minutes.period_end ? `・${ymd(o.minutes.period_end)}まで` : ''}` });
     return null;
   };
+  // 番号を選ぶ（任意）：払うと番号の用意が自動で始まるので、選ぶ入口は、払うボタンより上に置く（larubot の「Web の返事 09」の 1 章。画面は larubot の call.number）
+  const choice = (callPlan?.number_choice ?? '').trim().slice(0, 20);
+  const pickNumber = (d: ItemDef) => (d === NUMBER_FEE && isAdmin
+    ? firstRow('plans-pick-number', '番号を選ぶ（任意）', choice ? `選んだ番号：${choice}` : '好きな数字で探せます。選ばなければ、自動で決まります。',
+      () => enter(t, (b) => laruScreen('call', 'call.number', {}, b, { title: '受付の番号' }), () => again(said)))
+    : null);
   const card = (d: ItemDef) => {
     const id = itemStoreId(d);
     const p = products.get(id);
@@ -4192,6 +4198,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
       d.rule ? h('p', { class: 'small plan-rule', 'data-testid': `plan-rule-${itemKey(d)}`, text: d.rule }) : null,
       d.kind === 'option' ? optionState(d.option) : null,
       d.kind === 'option' && d.link ? h('button', { type: 'button', class: 'link small', 'data-testid': `plan-link-${d.option}`, onClick: () => void openPage(d.link!.url) }, d.link.label) : null,
+      pickNumber(d),
       h('p', { class: 'plan-price' },
         h('strong', { text: p ? p.displayPrice : '—' }),
         h('span', { text: d.kind === 'extra' ? '（1 回のお支払い）' : ' ／ 月（自動更新）' })),
@@ -4240,7 +4247,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   // 番号の用意代：これから申し込む会社には、プランの上で先に知らせる。基本プランが済んだ会社には、いちばん上に「あと 1 つ」として出す
   const feeNote = !feeAhead || !products.size ? null
     : feePrice ? note(numberFeeNote(feePrice), 'info', 'plans-number-fee-note')
-      : note('番号の用意代（はじめの 1 回だけ）の値段を、ストアから読み込めませんでした。時間をおいて、画面を開き直してください。', 'warn', 'plans-number-fee-note');
+      : note('番号の用意代（お申し込みのときの 1 回だけ）の値段を、ストアから読み込めませんでした。時間をおいて、画面を開き直してください。', 'warn', 'plans-number-fee-note');
   const feeCard = feeNow ? h('section', { class: 'section', 'aria-label': '番号の用意代', 'data-testid': 'plans-number-fee' },
     h('h2', { class: 'section-title', text: 'あと 1 つ、番号の用意代のお支払い' }), card(NUMBER_FEE)) : null;
   const plans = items.filter((d) => d.kind === 'plan');
