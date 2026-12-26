@@ -216,3 +216,31 @@ test('月の上限の知らせ（ai_limit・call_limit。「Web の返事 07」�
   const to = await activityTargets(db, { cid: 'cmp_a', audience: [A], type: 'ai_limit' });
   assert.deepEqual(Array.isArray(to) && to.map((r) => r.id), ['t1']);
 });
+
+test('チャットの知らせ 3 つ（chat_message・visit_request・booking_change。「Web の返事 08」の 4 章）：文に名前・中身は入れない。来店のご希望は、古い版のアプリではチャットのタブが開く', async () => {
+  const { verify, set } = setup();
+  const cases: Array<[Record<string, unknown>, string, string]> = [
+    [{ type: 'chat_message', id: 'c_d2ViLXNhbXBsZQ' }, '担当中のチャットに、お客さまから新しいメッセージがあります。', '/laru/chat/conversations/c_d2ViLXNhbXBsZQ?cid=cmp_a'],
+    [{ type: 'visit_request', id: '41' }, 'チャットで、来店のご希望が入りました。', '/laru/chat?cid=cmp_a&open=visit&id=41'],
+    [{ type: 'booking_change', id: 42 }, 'チャットで、予約の変更・取り消しのご希望がありました。', '/laru/chat?cid=cmp_a&open=visit&id=42'],
+  ];
+  for (const [body, text, url] of cases) {
+    const e = await verify(set({ cid: 'cmp_a', service: 'chat', audience: [A], ...body }));
+    assert.equal(e.kind, 'activity', JSON.stringify(body));
+    if (e.kind !== 'activity') continue;
+    assert.deepEqual(activityPayload(e), { title: 'LARUbot', body: text, url });
+    assert.deepEqual(securityEventRpcArgs(e).p_payload, { type: `${LARU_EVENT.activity}#${String(body.type)}` });
+    assert.equal((await verify(set({ cid: 'cmp_a', service: 'call', audience: [A], ...body }))).kind, 'unknown', 'サービスの組み合わせが違うものは、控えるだけ');
+  }
+  // 設定の種類は増やさない：会話は「担当者の呼び出し」、来店のご希望・予約の変更は「予約」と一緒に止まる
+  const ids = async (muted: string[], type: ActivityEvent['type']) => {
+    const to = await activityTargets(world([{ user_id: A, muted }]).db, { cid: 'cmp_a', audience: [A], type });
+    return Array.isArray(to) && to.map((r) => r.id);
+  };
+  assert.deepEqual(await ids(['needs_human'], 'chat_message'), []); assert.deepEqual(await ids(['booking'], 'chat_message'), ['t1']);
+  for (const type of ['visit_request', 'booking_change'] as const) { assert.deepEqual(await ids(['booking'], type), []); assert.deepEqual(await ids(['needs_human'], type), ['t1']); }
+});
+
+test('予約の知らせ：電話・チャット・ホームページのどれで入っても同じ形なので、題に電話のサービス名を出さない', () => {
+  assert.deepEqual(activityPayload({ type: 'booking', id: '55', cid: 'cmp_a' }), { title: '予約', body: '新しい予約が入りました。', url: '/laru/call/bookings/55?cid=cmp_a' });
+});

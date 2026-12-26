@@ -15,12 +15,16 @@ import type { ActivityType, LaruSecurityEvent } from './security-event';
 export type ActivityEvent = Extract<LaruSecurityEvent, { kind: 'activity' }>;
 export const ACTIVITY_MAX_AGE_MS = 30 * 60 * 1000;
 
-/** open：そのタブの中の、開く画面。知らない版のアプリは、この印を読まずにタブを開く（2026-12-26） */
-type Notice = { title: string; body: string | ((id: string) => string); path: (id: string) => string; open?: 'plans' };
+/**
+ * open：そのタブの中の、開く画面（plans＝プランとお支払い・visit＝来店のご希望 1 件。visit は id も付ける）。知らない版のアプリは、この印を読まずにタブを開く（2026-12-26）
+ * mute：設定の「種類ごとの受け取り」で、どの種類と一緒に止めるか（設定に種類を増やさないもの）
+ */
+type Notice = { title: string; body: string | ((id: string) => string); path: (id: string) => string; open?: 'plans' | 'visit'; mute?: PushKind };
 const NOTICE: Record<ActivityType, Notice> = {
   reception: { title: 'LARU CALL', body: '電話の受付が 1 件あります。', path: (id) => `/laru/call/receptions/${id}` },
   // 予約 1 件（larubot の 31 回目の 1-3：id＝予約台帳の番号 → アプリは call.booking を開く）。id が無ければ予約表
-  booking: { title: 'LARU CALL', body: '新しい予約が入りました。', path: (id) => (id ? `/laru/call/bookings/${encodeURIComponent(id)}` : '/laru/call/bookings') },
+  // チャット・ホームページで入った予約も、同じ形で届く（「Web の返事 08」の 4 章）ので、題は電話のサービス名にしない
+  booking: { title: '予約', body: '新しい予約が入りました。', path: (id) => (id ? `/laru/call/bookings/${encodeURIComponent(id)}` : '/laru/call/bookings') },
   needs_human: { title: 'LARUbot', body: 'チャットで、担当者を待っているお客さまがいます。', path: (id) => `/laru/chat/conversations/${id}` },
   // フォームの受付 1 件（31 回目の 1-3：id＝受付番号 → アプリは bot.crm.form_receipt を開く）。id が無ければチャットのタブ
   form: { title: 'LARUbot', body: 'Web フォームの受付が 1 件あります。', path: (id) => (id ? `/laru/chat/forms/${encodeURIComponent(id)}` : '/laru/chat') },
@@ -33,17 +37,21 @@ const NOTICE: Record<ActivityType, Notice> = {
     body: (id) => (id === '100' ? '今月の AI の返事が、上限に達しました。来月 1 日まで、チャットは担当者の対応待ちに入ります。' : '今月の AI の返事が、上限の 8 割に達しました。') },
   call_limit: { title: 'LARU CALL', path: () => '/laru/call', open: 'plans',
     body: (id) => (id === '100' ? '電話の受付が、含む件数に達しました。次のお電話から、留守番電話でお受けします。' : '電話の受付が、含む件数の 8 割に達しました。') },
+  // 「Web の返事 08」の 4 章の 3 つ。お客さまの名前・書いた中身は入れない（ロック画面に出るため）
+  chat_message: { title: 'LARUbot', body: '担当中のチャットに、お客さまから新しいメッセージがあります。', path: (id) => `/laru/chat/conversations/${id}`, mute: 'needs_human' },
+  visit_request: { title: 'LARUbot', body: 'チャットで、来店のご希望が入りました。', path: () => '/laru/chat', open: 'visit', mute: 'booking' },
+  booking_change: { title: 'LARUbot', body: 'チャットで、予約の変更・取り消しのご希望がありました。', path: () => '/laru/chat', open: 'visit', mute: 'booking' },
 };
 
 export function activityPayload(e: Pick<ActivityEvent, 'type' | 'id' | 'cid'>): AppPushPayload {
   const n = NOTICE[e.type];
-  return { title: n.title, body: typeof n.body === 'string' ? n.body : n.body(e.id), url: `${n.path(e.id)}?cid=${encodeURIComponent(e.cid)}${n.open ? `&open=${n.open}` : ''}` };
+  return { title: n.title, body: typeof n.body === 'string' ? n.body : n.body(e.id), url: `${n.path(e.id)}?cid=${encodeURIComponent(e.cid)}${n.open ? `&open=${n.open}` : ''}${n.open === 'visit' ? `&id=${encodeURIComponent(e.id)}` : ''}` };
 }
 
 /** その知らせを送ってよい端末 */
 export const activityTargets = (db: SupabaseClient, e: Pick<ActivityEvent, 'cid' | 'audience'> & Partial<Pick<ActivityEvent, 'type'>>): Promise<PushTokenRow[] | { error: string }> =>
   // 設定で止められる種類だけ、止めている人を除く（mail_viewed のような安全の知らせは止められない）
-  companyTargets(db, e.cid, { users: Array.isArray(e.audience) ? e.audience : undefined, kind: e.type && isPushKind(e.type) ? e.type : undefined });
+  companyTargets(db, e.cid, { users: Array.isArray(e.audience) ? e.audience : undefined, kind: e.type && isPushKind(e.type) ? e.type : e.type ? NOTICE[e.type]?.mute : undefined });
 
 /** その会社の、送ってよい端末（止めていないもの。その種類を設定で止めている人の端末は除く）。users を渡すと、その人の端末だけ。HP の知らせ（lib/site-notify.ts）も使う */
 export async function companyTargets(db: SupabaseClient, cid: string, o: { users?: string[]; kind?: PushKind } = {}): Promise<PushTokenRow[] | { error: string }> {
