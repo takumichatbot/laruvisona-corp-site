@@ -64,7 +64,7 @@ import { growing, oneLine, refitAreas } from './grow';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
 import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, runningOnDevice, storeProducts } from './billing';
-import { AI_REPLY_NOTE, EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
+import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
 import { isAppleTx, storeKind, type StoreTx } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
@@ -3956,7 +3956,8 @@ function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan):
   const name = sp.source === 'laru_hp' ? '' : laruPlanName(service, sp.plan);
   const src = sp.plan === 'free' ? '' : sp.source ? LB_SOURCE[sp.source] ?? '' : '';
   const what = name && src ? `${name}（${src}）` : name || src || '—';
-  const notes: string[] = [`この会社の ${product}：${what}${until ? `。${until}` : ''}`];
+  const free = service === 'bot' && sp.plan === 'free' ? FREE_BOT_NOTE : '';
+  const notes: string[] = [`この会社の ${product}：${what}${free}${until ? `。${until}` : ''}`];
   // Web でご契約のプラン：どこで手続きするかを、文で出す（リンクは置かない。larubot の 22 回目の返事の 4-5）
   if (sp.manage === 'web') notes.push('このプランは Web でのご契約です。アプリからは変更できません。変更・解約は、Web の管理画面（larubot.tokyo）でお手続きください。');
   const reached = sp.limit === 'reached' && service !== 'call';   // LARU CALL の上限は、別の知らせ（callStatusNote）で出す

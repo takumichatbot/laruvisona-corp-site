@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_REPLY_NOTE, ITEMS, OPTIONS, PLANS, SALES_CALL_NOTE, SERVICE_ORDER, googleReason, itemByStoreId, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
+import { AI_REPLY_NOTE, FREE_BOT_NOTE, ITEMS, OPTIONS, PLANS, SALES_CALL_NOTE, SERVICE_ORDER, googleReason, itemByStoreId, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
 
 // アプリ内課金の商品の一覧（アプリ側）。ID は HP のサーバー（lib/store/catalog.ts）・ストアに作った商品と同じ形
 test('営業電話（AI）の 3 段：ID はサーバー・larubot と同じ形。フォローコールと同じ「発信」のまとまり', () => {
@@ -86,5 +86,6 @@ test('チャットの AI の返事の月の回数：買う前に、プランの�
   for (const p of ['hp-bot', 'hp-bot-seo']) assert.equal(rule('hp', p), 'チャットの AI の返事は、1 か月 500 回まで。', 'HP + Bot に付くのは Starter と同じもの');
   assert.equal(rule('hp', 'hp'), undefined, 'チャットの付かないプランには書かない');
   for (const d of PLANS.filter((x) => x.service === 'seo' || x.service === 'call')) assert.equal(d.rule, undefined);
+  assert.equal(FREE_BOT_NOTE, '（AI の返事は 1 か月 100 回まで）', '無料プランの分も、いまの契約の行で分かる');
   assert.match(AI_REPLY_NOTE, /翌月 1 日まで AI の返事を休みます。お問い合わせはそのまま届き/, '達したあとに起きることも書く');
 });

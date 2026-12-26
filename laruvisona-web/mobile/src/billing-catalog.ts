@@ -37,6 +37,8 @@ const plan = (service: ServiceKey, id: string, planName: string, name: string, l
   HP + Bot・HP + Bot + SEO に付くのは、LARUbot の Starter と同じもの。エージェンシーは、larubot に確かめてから書く
 */
 const aiReplies = (n: number, chat = false) => `${chat ? 'チャットの ' : ''}AI の返事は、1 か月 ${n.toLocaleString('en-US')} 回まで。`;
+/** LARUbot の無料プランの分（「この会社の LARUbot：無料プラン」のあとに付ける） */
+export const FREE_BOT_NOTE = '（AI の返事は 1 か月 100 回まで）';
 /** 回数に達したあとのこと（LARUbot と LARU HP のプランの一覧の下に、1 回だけ出す） */
 export const AI_REPLY_NOTE = 'AI の返事が月の回数に達すると、翌月 1 日まで AI の返事を休みます。お問い合わせはそのまま届き、アプリから返信できます。';
 
