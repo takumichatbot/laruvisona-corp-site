@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, Check, ArrowLeft } from "lucide-react";
+import { CalendarDays, Check } from "lucide-react";
 import {
   dateLabel,
   jstDay,
   tokenPattern,
   uuidPattern,
+  priceText,
   type Service,
 } from "@/lib/scheduling/config";
 import s from "./scheduling.module.css";
@@ -39,10 +40,19 @@ type Result = {
   notified?: boolean;
   config?: Config;
   slots?: { startsAt: string; endsAt: string }[];
+  /** 空きの無い日に付く、次に空いている日（無ければ null） */
+  nextDay?: string | null;
   appointment?: Appointment;
   url?: string | null;
   error?: string;
 };
+const dayText = (day: string) =>
+  new Date(day + "T00:00:00+09:00").toLocaleDateString("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  });
 async function request(url: string, options?: RequestInit): Promise<Result> {
   const r = await fetch(url, { ...options, cache: "no-store" });
   const d = await r.json();
@@ -59,15 +69,21 @@ async function request(url: string, options?: RequestInit): Promise<Result> {
   }
   return d;
 }
-export default function PublicBooking({
-  siteId,
-  name,
-  home,
-}: {
-  siteId: string;
-  name: string;
-  home: string;
-}) {
+/** 押す前の確かめ。ページの中で聞く（アプリの中のブラウザでは、端末の確かめの小窓が出ないことがある） */
+function Ask({ label, question, className, disabled, onYes }: { label: string; question: string; className: string; disabled: boolean; onYes: () => void }) {
+  const [open, setOpen] = useState(false);
+  if (!open) return <button type="button" className={className} disabled={disabled} onClick={() => setOpen(true)}>{label}</button>;
+  return (
+    <div role="group" aria-label={question} className={s.notice} style={{ margin: 0, flexBasis: "100%" }}>
+      <p style={{ margin: "0 0 12px" }}>{question}</p>
+      <div className={s.row}>
+        <button type="button" className={`${s.secondary} ${s.danger}`} disabled={disabled} onClick={() => { setOpen(false); onYes(); }}>{label}</button>
+        <button type="button" className={s.secondary} onClick={() => setOpen(false)}>やめる</button>
+      </div>
+    </div>
+  );
+}
+export default function PublicBooking({ siteId }: { siteId: string }) {
   const [config, setConfig] = useState<Config | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
@@ -75,6 +91,7 @@ export default function PublicBooking({
   const [serviceId, setServiceId] = useState(""),
     [staffId, setStaffId] = useState(""),
     [day, setDay] = useState(jstDay()),
+    [nextDay, setNextDay] = useState<string | null>(null),
     [slots, setSlots] = useState<{ startsAt: string; endsAt: string }[]>([]),
     [selected, setSelected] = useState("");
   const [uncertain, setUncertain] = useState(false),
@@ -95,6 +112,8 @@ export default function PublicBooking({
   const base = "/api/hp/scheduling",
     storageKey = "laruhp-booking-pending:" + siteId;
   const pending = useRef(false);
+  // 日付を自分で選んだか。選ぶ前は、いちばん早く空いている日から見せる（今日に空きが無いと、空きの無い日から始まっていた）
+  const picked = useRef(false);
   useEffect(() => {
     let active = true;
     const hash = new URLSearchParams(location.hash.slice(1));
@@ -149,6 +168,7 @@ export default function PublicBooking({
               setServiceId(f.serviceId);
               setStaffId(f.staffId);
               setSelected(f.startsAt);
+              picked.current = true;
               setDay(jstDay(new Date(f.startsAt)));
             }
           }
@@ -186,6 +206,12 @@ export default function PublicBooking({
       active = false;
     };
   }, [siteId, storageKey]);
+  // もう開いているページで、メールの確認リンクを開いたとき（# から後だけが変わり、読み直されない）も、その予約を出す
+  useEffect(() => {
+    const again = () => { if (location.hash.includes("booking=")) location.reload(); };
+    addEventListener("hashchange", again);
+    return () => removeEventListener("hashchange", again);
+  }, []);
   useEffect(() => {
     if (!config || !serviceId || uncertain || (appointment && !changing))
       return;
@@ -193,21 +219,31 @@ export default function PublicBooking({
     const seq = ++sequence.current;
     setSelected("");
     setSlots([]);
+    setNextDay(null);
     setSlotLoading(true);
     setError("");
+    let moving = false;
     const q = new URLSearchParams({ siteId, day, serviceId, staffId });
     if (manage) q.set("appointmentId", manage.id);
     request(base + "?" + q, {
       headers: manage ? { Authorization: "Bearer " + manage.token } : undefined,
     })
       .then((d) => {
-        if (active && seq === sequence.current) setSlots(d.slots || []);
+        if (!active || seq !== sequence.current) return;
+        const found = d.slots || [];
+        if (!found.length && d.nextDay && !picked.current) {
+          moving = true;
+          setDay(d.nextDay);
+          return;
+        }
+        setSlots(found);
+        setNextDay(found.length ? null : d.nextDay || null);
       })
       .catch((e) => {
         if (active) setError(e.message);
       })
       .finally(() => {
-        if (active) setSlotLoading(false);
+        if (active && !moving) setSlotLoading(false);
       });
     return () => {
       active = false;
@@ -224,6 +260,9 @@ export default function PublicBooking({
     uncertain,
   ]);
   const service = config?.services.find((x) => x.id === serviceId);
+  const price = appointment?.price ?? service?.price ?? 0;
+  /** もう終わった予約（取り消した・支払いの期限が切れた）。返金の確かめが残っている間は、まだ終わっていない */
+  const over = !!appointment && ["canceled", "expired"].includes(appointment.status) && !["refund_pending", "review"].includes(appointment.payment_status || "");
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (sent.current || !selected) return;
@@ -336,8 +375,7 @@ export default function PublicBooking({
     if (
       !manage ||
       !appointment ||
-      busy ||
-      !confirm("この予約をキャンセルしますか？")
+      busy
     )
       return;
     setBusy(true);
@@ -364,19 +402,15 @@ export default function PublicBooking({
     }
   }
   return (
-    <main className={s.shell}>
+    <main className={`${s.shell} ${s.public}`}>
       <div className={s.container}>
         <header className={s.header}>
           <div>
-            <p className={s.eyebrow}>{name}</p>
             <h1 className={s.title}>ご予約</h1>
-            <p className={s.intro}>
+            {(!appointment || changing) && <p className={s.intro}>
               メニューと空き時間を選んで、ご予約いただけます。
-            </p>
+            </p>}
           </div>
-          <a href={home} className={s.link}>
-            <ArrowLeft size={14} /> サイトに戻る
-          </a>
         </header>
         {error && (
           <div role="alert" className={`${s.notice} ${s.error}`}>
@@ -404,19 +438,20 @@ export default function PublicBooking({
               {appointment.service_name} ／ {appointment.staff_name}
             </p>
             <p>{appointment.name} 様</p>
-            <p className={s.small}>
-              料金 {appointment.price.toLocaleString()}円・
-              {appointment.payment_status === "paid" ? "お支払い済みです。" : appointment.payment_status === "refund_pending" ? "返金を確認しています。予約枠は確認完了まで保持します。" : appointment.payment_status === "refunded" ? "返金が完了しました。" : appointment.payment_status === "review" ? "返金状況をお店で確認しています。" : appointment.status === "pending_payment" ? "お支払い完了後に予約が確定します。" : "お支払いはご来店時です。"}
-            </p>
+            {/* 取り消した予約は、支払いか返金があったときだけ、お金のことを書く */}
+            {!(over && !["paid", "refunded"].includes(appointment.payment_status || "")) && <p className={s.small}>
+              料金 {priceText(appointment.price)}
+              {appointment.price > 0 && "・"}
+              {!(appointment.price > 0) ? "" : appointment.payment_status === "paid" ? "お支払い済みです。" : appointment.payment_status === "refund_pending" ? "返金を確認しています。予約枠は確認完了まで保持します。" : appointment.payment_status === "refunded" ? "返金が完了しました。" : appointment.payment_status === "review" ? "返金状況をお店で確認しています。" : appointment.status === "pending_payment" ? "お支払い完了後に予約が確定します。" : "お支払いはご来店時です。"}
+            </p>}
             {appointment.status === "pending_payment" && appointment.payment_status !== "review" && manage && <div className={s.section}>
               <button className={`${s.button} ${s.wide}`} disabled={busy} onClick={async()=>{
                 setBusy(true);setError("");
                 try { const d=await request(base,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+manage.token},body:JSON.stringify({siteId,id:manage.id,action:"checkout"})}); if(d.url)location.assign(d.url); else { const r=await request(base,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+manage.token},body:JSON.stringify({siteId,id:manage.id,action:"payment-refresh"})}); setAppointment(r.appointment!); } } catch(e){setError((e as Error).message)} finally{setBusy(false)}
               }}>カードで支払う</button>
-              <button className={`${s.secondary} ${s.wide}`} style={{marginTop:12}} disabled={busy} onClick={async()=>{
-                if(!confirm("支払い待ちを取り消して、この時間を空き枠に戻しますか？"))return;
+              <div style={{marginTop:12}}><Ask label="支払い待ちを取り消す" question="支払い待ちを取り消して、この時間を空き枠に戻しますか？" className={`${s.secondary} ${s.wide}`} disabled={busy} onYes={async()=>{
                 setBusy(true);try{const d=await request(base,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+manage.token},body:JSON.stringify({siteId,id:manage.id,action:"payment-cancel"})});setAppointment(d.appointment!);sessionStorage.removeItem(storageKey)}catch(e){setError((e as Error).message)}finally{setBusy(false)}
-              }}>支払い待ちを取り消す</button>
+              }}/></div>
               <p className={s.small}>支払い画面を閉じた場合も、ここから同じ決済を再開できます。二重には作成しません。</p>
             </div>}
             {notifyFailed && (
@@ -424,8 +459,13 @@ export default function PublicBooking({
                 予約は確定しましたが、確認メールの送信は確認できていません。この確認リンクを必ず保存してください。
               </p>
             )}
+            {over ? (
+              <button className={s.button} style={{ marginTop: 20 }} onClick={() => location.assign(location.pathname)}>
+                別の日時で予約する
+              </button>
+            ) : (<>
             <div className={s.notice}>
-              このページが予約の確認・変更画面です。確認リンクを保存してください。リンクを知っている方は予約を変更できるため、他の方へ共有しないでください。
+              予約の確認・日時の変更・キャンセルは、このページと、お送りするメールのリンクからできます。リンクを知っている方は予約を変更できるため、他の方へ共有しないでください。
             </div>
             <button
               className={s.secondary}
@@ -450,25 +490,27 @@ export default function PublicBooking({
                   onClick={() => {
                     setServiceId(appointment.service_id);
                     setStaffId(appointment.staff_id);
+                    picked.current = true;
                     setDay(jstDay(new Date(appointment.starts_at)));
                     setChanging(true);
                   }}
                 >
                   日時を変更する
                 </button>
-                <button
+                <Ask
+                  label="キャンセルする"
+                  question="この予約をキャンセルしますか？"
                   className={`${s.secondary} ${s.danger}`}
                   disabled={busy}
-                  onClick={cancel}
-                >
-                  キャンセルする
-                </button>
+                  onYes={cancel}
+                />
               </div>
             )}
             <p className={s.small}>
               オンライン変更・キャンセルは開始{config?.cancelHours ?? 24}
               時間前まで。期限後はお店へ直接ご連絡ください。
             </p>
+            </>)}
           </section>
         ) : config ? (
           <form onSubmit={submit} className={s.grid}>
@@ -496,7 +538,7 @@ export default function PublicBooking({
                           <strong>{x.name}</strong>
                           <small>{x.duration}分</small>
                         </span>
-                        <span>{x.price.toLocaleString()}円</span>
+                        <span>{priceText(x.price)}</span>
                       </button>
                     ))}
                 </div>
@@ -532,7 +574,9 @@ export default function PublicBooking({
                     )}
                     disabled={busy || uncertain}
                     onChange={(e) => {
-                      if (e.target.value) setDay(e.target.value);
+                      if (!e.target.value) return;
+                      picked.current = true;
+                      setDay(e.target.value);
                     }}
                   />
                 </label>
@@ -559,11 +603,26 @@ export default function PublicBooking({
                       ))}
                     </div>
                   ) : (
-                    <p className={s.empty}>
-                      この日の空き枠はありません。
-                      <br />
-                      別の日付・担当者をお選びください。
-                    </p>
+                    <div className={s.empty}>
+                      <p>
+                        この日の空き枠はありません。
+                        {!nextDay && (
+                          <>
+                            <br />
+                            別の日付・担当者をお選びください。
+                          </>
+                        )}
+                      </p>
+                      {nextDay && (
+                        <button
+                          type="button"
+                          className={s.secondary}
+                          onClick={() => setDay(nextDay)}
+                        >
+                          次に空いている日：{dayText(nextDay)}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               </section>
@@ -625,14 +684,13 @@ export default function PublicBooking({
                 </dd>
                 <dt>料金</dt>
                 <dd>
-                  {(appointment?.price ?? service?.price ?? 0).toLocaleString()}
-                  円<br />
-                  <small>{config.paymentMode === "prepay" && (service?.price||0)>0 ? "予約のときに、カードでお支払い" : "来店のときにお支払い"}</small>
+                  {priceText(price)}
+                  {price > 0 && <><br /><small>{config.paymentMode === "prepay" ? "予約のときに、カードでお支払い" : "来店のときにお支払い"}</small></>}
                 </dd>
               </dl>
               <p className={s.small}>
                 変更・キャンセルは開始{config.cancelHours}
-                時間前まで。設備は必要に応じて自動で確保されます。
+                時間前まで。
               </p>
               <button
                 className={`${s.button} ${s.wide}`}

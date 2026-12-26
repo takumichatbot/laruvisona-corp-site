@@ -2,12 +2,15 @@ import { notFound } from 'next/navigation';
 import { jsonForScript } from '@/lib/safe-markup';
 import { headers } from 'next/headers';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { createServiceClient } from '@/lib/supabase/server';
 import { renderMarkdown, plainExcerpt } from '@/lib/markdown';
 import { srcsetOf } from '@/lib/photo-sizes';
-import { canonicalBase, siteLink, siteUrl, isHostForSite, decodeSlug } from '@/lib/public-site-url';
-import { loadPublishedPresentation } from '@/lib/published-presentation';
+import { canonicalBase, siteLink, siteUrl, isHostForSite } from '@/lib/public-site-url';
+import { loadPublicSite } from '@/lib/public-site';
+import { publicLook } from '@/lib/public-look';
+import SiteFrame from '@/components/SiteFrame';
+import SiteExtras from '@/components/SiteExtras';
+import s from '@/components/site-frame.module.css';
 
 // 顧客サイトの記事ページ。
 //
@@ -28,69 +31,55 @@ interface PostRow {
   published_at: string;
 }
 
-interface SiteRow {
-  id: string;
-  name: string;
-  slug: string | null;
-  custom_domain: string | null;
-  published: boolean;
-  published_html: string | null;
-  blocks_json: unknown;
-  seo_json: unknown;
-  settings_json: unknown;
-  industry: string | null;
-}
-
 /** slug のサイトに属する、公開済みの記事だけを返す */
 async function getSitePost(slug: string, postId: string) {
-  const supabase = createServiceClient();
-
-  const { data: site } = await supabase
-    .from('sites')
-    .select('id, name, slug, custom_domain, published, published_html, blocks_json, seo_json, settings_json, industry')
-    .eq('slug', slug)
-    .eq('published', true)
-    .single<SiteRow>();
-  if (!site) return null;
-
-  const { data: post } = await supabase
+  // サイト名・色・アイコンは、親サイトを公開した時点のもの（lib/public-site.ts）。記事の題名・本文は記事の公開に従う
+  const d = await loadPublicSite(slug);
+  if (!d) return null;
+  const { data: post } = await createServiceClient()
     .from('news_posts')
     .select('id, site_id, title, content, category, image_url, published, published_at')
     .eq('id', postId)
-    .eq('site_id', site.id)      // ← 別サイトの記事IDでは引けない
+    .eq('site_id', d.site.id)      // ← 別サイトの記事IDでは引けない
     .eq('published', true)
     .single<PostRow>();
-  if (!post) return null;
-
-  /* 記事ページに出すサイト名は、親サイトを公開した時点の名前（lib/published-presentation.ts）。
-     下書きで変えたサイト名は、親サイトを公開するまで出さない。記事の題名・本文は記事の公開に従う。 */
-  const siteName = (await loadPublishedPresentation(supabase, site)).siteName;
-  return { post, site, siteName };
+  return post ? { post, site: d.site, siteName: d.name, icons: d.icons } : null;
 }
+
+/** ほかの記事（新しい順に 5 つ）。読めなければ、出さない */
+async function otherPosts(siteId: string, postId: string): Promise<Array<{ id: string; title: string; published_at: string }>> {
+  const { data } = await createServiceClient().from('news_posts').select('id, title, published_at')
+    .eq('site_id', siteId).eq('published', true).neq('id', postId).order('published_at', { ascending: false }).limit(5);
+  return data ?? [];
+}
+const jaDate = (iso: string) => new Date(iso).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric' });
 
 export async function generateMetadata(
   { params }: { params: Promise<{ slug: string; postId: string }> },
 ): Promise<Metadata> {
-  const { slug: rawSlug, postId } = await params;
-  const slug = decodeSlug(rawSlug);
+  const { slug, postId } = await params;
   const data = await getSitePost(slug, postId);
   if (!data) return { title: '記事が見つかりません', robots: { index: false, follow: false } };
 
-  const { post, site, siteName } = data;
+  const { post, site, siteName, icons } = data;
   const canonical = siteUrl(canonicalBase(site), `post/${post.id}`);
   const description = plainExcerpt(post.content, 120);
 
   return {
     title: `${post.title}${siteName ? ` | ${siteName}` : ''}`,
     description,
+    icons,
     alternates: { canonical },
     openGraph: {
       title: post.title,
       description,
       url: canonical,
       type: 'article',
+      siteName,
+      locale: 'ja_JP',
       publishedTime: post.published_at,
-      images: post.image_url ? [post.image_url] : [],
+      // 記事に写真が無いときは、サイトのカード（店名の入った画像）
+      images: post.image_url ? [post.image_url] : [siteUrl(canonicalBase(site), 'opengraph-image')],
     },
   };
 }
@@ -98,8 +87,7 @@ export async function generateMetadata(
 export default async function SitePostPage(
   { params }: { params: Promise<{ slug: string; postId: string }> },
 ) {
-  const { slug: rawSlug, postId } = await params;
-  const slug = decodeSlug(rawSlug);
+  const { slug, postId } = await params;
   const data = await getSitePost(slug, postId);
   if (!data) notFound();
 
@@ -127,54 +115,49 @@ export default async function SitePostPage(
     mainEntityOfPage: { '@type': 'WebPage', '@id': canonical },
   };
 
+  const others = await otherPosts(site.id, post.id);
+
   return (
-    <main className="min-h-screen bg-white text-slate-900">
+    <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
-      <article className="mx-auto max-w-3xl px-5 py-10 md:py-16">
-        <Link
-          href={backHref}
-          className="inline-flex items-center min-h-[44px] text-sm text-sky-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
-        >
-          ← {siteName} のトップへ
-        </Link>
-
-        {post.category && (
-          <p className="mt-6 text-xs font-bold tracking-wide text-sky-700">{post.category}</p>
-        )}
-        <h1 className="mt-2 text-[26px] md:text-4xl font-bold leading-[1.35]">{post.title}</h1>
-        <p className="mt-3 text-sm text-slate-500">
-          <time dateTime={post.published_at}>
-            {new Date(post.published_at).toLocaleDateString('ja-JP')}
-          </time>
-        </p>
-
-        {post.image_url && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={post.image_url}
-            srcSet={srcsetOf(post.image_url) || undefined}
-            sizes="(max-width: 800px) 100vw, 768px"
-            alt=""
-            className="mt-6 w-full rounded-2xl border border-slate-200"
-            loading="lazy"
-            decoding="async"
-          />
-        )}
-
-        <div
-          className="mt-8 prose prose-slate max-w-none"
-          dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content || '') }}
-        />
-
-        <div className="mt-12 border-t border-slate-200 pt-6">
-          <Link
-            href={backHref}
-            className="inline-flex items-center min-h-[44px] text-sm text-sky-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
-          >
-            ← {siteName} のトップへ
-          </Link>
-        </div>
-      </article>
-    </main>
+      <SiteFrame look={publicLook(site.published_html)} siteName={siteName} home={backHref}>
+        <main>
+          <article className={s.post}>
+            {post.category && <p className={s.category}>{post.category}</p>}
+            <h1>{post.title}</h1>
+            <p className={s.date}><time dateTime={post.published_at}>{jaDate(post.published_at)}</time></p>
+            {post.image_url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={post.image_url}
+                srcSet={srcsetOf(post.image_url) || undefined}
+                sizes="(max-width: 800px) 100vw, 736px"
+                alt=""
+                className={s.photo}
+                fetchPriority="high"
+                decoding="async"
+              />
+            )}
+            <div className={s.body} dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content || '') }} />
+            {others.length > 0 && (
+              <nav className={s.more} aria-label="ほかの記事">
+                <h2>ほかの記事</h2>
+                <ul>
+                  {others.map((x) => (
+                    <li key={x.id}>
+                      <a href={siteUrl(base, `post/${x.id}`)}>
+                        <time dateTime={x.published_at}>{jaDate(x.published_at)}</time>
+                        <span>{x.title}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+          </article>
+        </main>
+      </SiteFrame>
+      <SiteExtras site={site} path={`/post/${post.id}`} />
+    </>
   );
 }

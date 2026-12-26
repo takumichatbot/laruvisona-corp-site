@@ -4,10 +4,12 @@
     頼んでいなかったため、SEO・使いやすさ・作りの良さが、いつも 0 点と出ていた。4 つとも頼む
   ・測るのに 20〜40 秒かかるので、スマホと PC を同時に、55 秒まで待つ（前は 20 秒で切っていた）
   ・片方・一部だけ測れなかったときは、その分を null にする（0 点と言わない）
-  ・鍵（PAGESPEED_API_KEY）が無いと、みんなで分ける枠になり、混んでいると断られる（429）
+  ・鍵が要る。鍵なしの枠は 0 になっている（2026-12-27 に確かめた：429・quota_limit_value 0）。専用の鍵（PAGESPEED_API_KEY）が無ければ、
+    お店さがしの鍵（GOOGLE_PLACES_API_KEY）で聞く（同じ Google のプロジェクトで、この API を有効にし、鍵の制限にも足してある）
 */
 const API = 'https://www.googleapis.com/pagespeedonline/v5/runPagespeed';
 const CATEGORIES = ['performance', 'accessibility', 'best-practices', 'seo'];
+export const speedKey = (env: Record<string, string | undefined> = process.env): string => env.PAGESPEED_API_KEY || env.GOOGLE_PLACES_API_KEY || '';
 export type SpeedScore = { performance: number | null; accessibility: number | null; seo: number | null; bestPractices: number | null };
 export type SpeedResult = { mobile: SpeedScore | null; desktop: SpeedScore | null; busy: boolean };
 

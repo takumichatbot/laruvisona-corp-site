@@ -1,3 +1,4 @@
+import { mailFrom } from '@/lib/mail-from';
 import { requireBearer } from '@/lib/scheduled-email';
 import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
     let ok=false;let reason='delivery_failed';
     try{
       const response=await resend.emails.send({
-        from:'LARU HP <noreply@laruvisona.jp>',to:row.customer_email,
+        from:mailFrom(row.site_name),to:row.customer_email,
         ...legacyBookingReminderMessage(row),
       },{idempotencyKey:`hp-legacy-booking-reminder-${row.reservation_id}`});
       ok=!response.error;reason=response.error?.message||reason;

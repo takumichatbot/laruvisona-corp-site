@@ -46,13 +46,15 @@ function fnBody(src: string, name: string): string {
 }
 
 test('お客様への返信は、固まらない', () => {
-  const crm = read('app/laruHP/crm/page.tsx');
-  const fn = fnBody(crm, 'sendReply');
-  assert.match(fn, /\} finally \{\s*setSendingReply\(false\);\s*\}/, '固まる道が残っている');
+  // 問い合わせの画面と CRM の画面で、同じ部品を使う
+  for (const page of ['app/laruHP/crm/page.tsx', 'app/laruHP/contacts/page.tsx']) assert.match(read(page), /<ContactReplies key=\{selected\.id\}/, page);
+  const fn = fnBody(read('components/ContactReplies.tsx'), 'send');
+  assert.match(fn, /\} finally \{\s*setBusy\(false\);\s*\}/, '固まる道が残っている');
   assert.match(fn, /res\.json\(\)\.catch\(/, 'JSON以外の応答で落ちる');
   // 送れていないときに、書いた文面まで消さないこと
   const catchAt = fn.indexOf('} catch {');
-  assert.doesNotMatch(fn.slice(catchAt, catchAt + 260), /setReplyText\(''\)/, '失敗したのに文面を消している');
+  assert.ok(catchAt > 0);
+  assert.doesNotMatch(fn.slice(catchAt), /setText\(''\)/, '失敗したのに文面を消している');
 });
 
 test('連携の解除は、確かめてから「解除しました」と出す', () => {
@@ -107,7 +109,7 @@ test('押したあとの状態は、finally で必ず戻す', () => {
   // catch の中だけで戻すと、途中の return で抜けたときに固まる。
   for (const [file, setters] of [
     ['app/laruHP/admin/page.tsx', ['setSaving(null)', 'setPlanChanging(null)', 'setCanceling(null)']],
-    ['app/laruHP/crm/page.tsx', ['setSendingReply(false)']],
+    ['components/ContactReplies.tsx', ['setBusy(false)']],
   ] as [string, string[]][]) {
     const src = read(file);
     for (const setter of setters) {

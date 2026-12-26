@@ -1,0 +1,42 @@
+/*
+  お店からお客さまへのメール・お店へのお知らせのメールの、共通の形（予約・ショップの注文）。2026-12-27
+  文字だけの版と、HTML の版を、同じ中身から作る。色は付けすぎない（どのお店の名前で届いても、おかしくないように）
+*/
+import { escapeContactHtml as esc, singleLine } from './contact-contract';
+import { siteLink, type PublicSite } from './public-site-url';
+
+export type Mail = { subject: string; text: string; html: string };
+export type ShopRow = PublicSite & { id: string; name: string; settings_json?: unknown };
+/** お店の名前・サイト・連絡先（連絡先は「SEO設定」の、お店の情報） */
+export type ShopFacts = { id: string; name: string; home: string; phone: string; address: string };
+export function shopFacts(site: ShopRow): ShopFacts {
+  const st = (site.settings_json && typeof site.settings_json === 'object' ? site.settings_json : {}) as { businessInfo?: Record<string, unknown> };
+  const info = (k: string) => (typeof st.businessInfo?.[k] === 'string' ? singleLine(st.businessInfo[k] as string).slice(0, 200) : '');
+  return { id: site.id, name: singleLine(site.name) || 'お店', home: siteLink(site), phone: info('phone'), address: `${info('city')}${info('address')}` };
+}
+/** お客さまあてのメールの終わり：お店の名前と連絡先 */
+export const shopFoot = (s: ShopFacts): string[] => [s.name, ...(s.phone ? [`電話：${s.phone}`] : []), ...(s.address ? [`住所：${s.address}`] : []), s.home, 'このメールは自動でお送りしています。返信はできません。'];
+export const contactLine = (s: ShopFacts): string => (s.phone ? `お店（${s.phone}）へ直接ご連絡ください` : 'お店へ直接ご連絡ください');
+
+export type MailParts = { head: string; lead: string[]; rows: Array<[string, string]>; button?: { label: string; url: string }; after?: string[]; foot: string[] };
+export function buildMail(subject: string, p: MailParts): Mail {
+  const rows = p.rows.filter(([, v]) => v);
+  const text = [
+    ...p.lead, '', ...rows.map(([k, v]) => (v.includes('\n') ? `${k}：\n${v}` : `${k}：${v}`)),
+    ...(p.button ? ['', `▼ ${p.button.label}`, p.button.url] : []),
+    ...(p.after?.length ? ['', ...p.after] : []), '', '――――――――――', ...p.foot,
+  ].join('\n');
+  const br = (t: string) => esc(t).replace(/\n/g, '<br>');
+  const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f5f6;color:#1f2937;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Yu Gothic UI','Segoe UI',sans-serif">
+<div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:28px 26px">
+<p style="margin:0 0 18px;font-size:13px;font-weight:700;color:#4b5563">${esc(p.head)}</p>
+${p.lead.map((t) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.8">${br(t)}</p>`).join('')}
+<table style="width:100%;border-collapse:collapse;margin:18px 0;font-size:14px;line-height:1.7">${rows.map(([k, v]) => `<tr><td style="padding:9px 12px 9px 0;border-top:1px solid #eceef0;color:#6b7280;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:9px 0;border-top:1px solid #eceef0;word-break:break-word">${br(v)}</td></tr>`).join('')}</table>
+${p.button ? `<p style="margin:22px 0;text-align:center"><a href="${esc(p.button.url)}" style="display:inline-block;background:#1f2937;color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:14px 26px;border-radius:10px">${esc(p.button.label)}</a></p>` : ''}
+${(p.after ?? []).map((t) => `<p style="margin:0 0 8px;font-size:13px;line-height:1.7;color:#4b5563">${br(t)}</p>`).join('')}
+</div>
+<div style="max-width:560px;margin:14px auto 0;padding:0 26px;font-size:12px;line-height:1.8;color:#6b7280">${p.foot.map((t) => esc(t)).join('<br>')}</div>
+</body></html>`;
+  return { subject: singleLine(subject).slice(0, 200), text, html };
+}

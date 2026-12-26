@@ -59,7 +59,8 @@ export type Field = FieldBase & (
 
 export type Action = {
   id?: string; label: string; style?: 'primary' | 'secondary' | 'danger';
-  confirm?: string | { title?: string; text: string; ok?: string };
+  /** show：フォームを送る前の確かめに、入れた内容を出す項目の key（ラベルと値。知らない版のアプリでは、文だけ。2026-12-27） */
+  confirm?: string | { title?: string; text: string; ok?: string; show?: string[] };
   method?: Method; path?: string; body?: Record<string, unknown>;
   /** 押したときに聞く項目（答えは values で届く） */
   input?: Field[];
@@ -84,7 +85,8 @@ export type Block = BlockBase & (
   /** submit.confirm：送る前の確かめ（一斉に送る、など。入力の確かめを通ってから、小さな画面で聞く） */
   /** unsaved：入力を変えたときに出す文（書かなければ「保存していない変更があります。」） */
   | { type: 'form'; id: string; help?: string; fields: Field[]; unsaved?: string; submit?: { label?: string; method: Method; path: string; confirm?: Action['confirm']; ai?: boolean } }
-  | { type: 'list'; id: string; items: Row[]; next?: string | null; counts?: Record<string, number>; filters?: Filter[];
+  /** look 'grid'：空き時間のように、題だけの行を小さな札で並べる（知らない前の版のアプリは、いつもの縦の並び） */
+  | { type: 'list'; look?: 'grid'; id: string; items: Row[]; next?: string | null; counts?: Record<string, number>; filters?: Filter[];
       search?: { key: string; placeholder?: string; value?: string }; empty?: string; add?: Action; bulk?: Action[] }
   | { type: 'text'; text: string }
   | { type: 'html'; html: string }

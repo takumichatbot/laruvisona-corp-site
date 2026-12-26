@@ -9,7 +9,7 @@ type Env = Record<string, string | undefined>;
 const MIN = 32;
 
 /** own：専用の鍵の候補（前から順に、足りる長さのものを使う）。どれも使えないときは '' */
-export function serverKey(purpose: 'newsletter' | 'members' | 'analytics' | 'domain-probe', own: Array<string | undefined>, env: Env = process.env): string {
+export function serverKey(purpose: 'newsletter' | 'members' | 'analytics' | 'domain-probe' | 'booking', own: Array<string | undefined>, env: Env = process.env): string {
   const mine = own.find((v) => (v ?? '').length >= MIN);
   if (mine) return mine;
   const base = env.LARUHP_PGRST_JWT_SECRET ?? '';

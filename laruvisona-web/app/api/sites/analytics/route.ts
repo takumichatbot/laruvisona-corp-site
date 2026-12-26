@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { jstDay } from '@/lib/scheduling/config';
 
 // Returns daily views for all user's sites
 // Query params: ?days=7 (default) | 30 | all
@@ -21,9 +22,7 @@ export async function GET(req: Request) {
   const days: string[] = [];
   if (daysCount) {
     for (let i = daysCount - 1; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      days.push(d.toISOString().split('T')[0]);
+      days.push(jstDay(new Date(Date.now() - i * 86_400_000)));   // 日本の日付（数える側＝app/api/pageview と同じ）
     }
   }
 

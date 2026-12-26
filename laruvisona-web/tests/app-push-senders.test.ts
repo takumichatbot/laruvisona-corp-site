@@ -185,7 +185,7 @@ test('受付（/api/contact）は、ブラウザの通知のあとにアプリ�
   const src = readFileSync(new URL('../app/api/contact/route.ts', import.meta.url), 'utf8');
   // だれの端末へ（今の形は作った人・LARU アカウントの形は会社の人みんな）は lib/site-notify.ts（tests/site-notify.test.ts）
   assert.ok(src.indexOf('sendSiteWebPush(') > 0 && src.indexOf('sendSiteWebPush(') < src.indexOf('sendSiteAppPush('));
-  assert.match(src, /url: `\/laruHP\/contacts\?site=\$\{encodeURIComponent\(siteId\)\}`/);
+  assert.equal(src.match(/url: `\/laruHP\/contacts\?site=\$\{encodeURIComponent\(siteId\)\}&id=\$\{contactRow\.id\}`/g)?.length, 2, 'その 1 件を開く（id を知らない前の版は、一覧を開く）');
   assert.deepEqual(routeFromUrl('/laruHP/contacts?site=11111111-1111-4111-8111-aaaaaaaaaaaa'), { kind: 'contacts', siteId: '11111111-1111-4111-8111-aaaaaaaaaaaa' });
 });
 
@@ -193,8 +193,9 @@ test('予約（lib/scheduling/notify.ts）と注文（lib/shop-notification.ts�
   const { readFileSync } = await import('node:fs');
   const notify = readFileSync(new URL('../lib/scheduling/notify.ts', import.meta.url), 'utf8');
   assert.ok(notify.indexOf('sendSiteWebPush(') > 0 && notify.indexOf('sendSiteWebPush(') < notify.indexOf('sendSiteAppPush('));
-  assert.match(notify, /url: `\/laruHP\/booking\?siteId=\$\{encodeURIComponent\(siteId\)\}`/);
+  // その予約の 1 件を開く（date・id を知らない前の版は、予約の一覧を開く）
+  assert.match(notify, /url: `\/laruHP\/booking\?siteId=\$\{encodeURIComponent\(siteId\)\}&date=\$\{day\}&id=\$\{a\.id\}`/);
   const shop = readFileSync(new URL('../lib/shop-notification.ts', import.meta.url), 'utf8');
   assert.ok(shop.indexOf('sendSiteWebPush(') > 0 && shop.indexOf('sendSiteWebPush(') < shop.indexOf('sendSiteAppPush('));
-  assert.match(shop, /sendSiteAppPush\(db, site, \{[\s\S]*url: `\/laruHP\/orders\?siteId=\$\{encodeURIComponent\(order\.site_id\)\}`/);
+  assert.match(shop, /sendSiteAppPush\(db, site, \{[\s\S]*url: `\/laruHP\/orders\?siteId=\$\{encodeURIComponent\(order\.site_id\)\}&id=\$\{order\.id\}`/);
 });

@@ -7,6 +7,7 @@ import { readContactBody } from '@/lib/contact-contract';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { getStripe } from '@/lib/stripe';
 import { refundShopOrder } from '@/lib/shop-refunds';
+import { sendBuyerMail } from '@/lib/shop-notification';
 
 export async function POST(req:Request){
   const c=await hpContext();
@@ -27,7 +28,12 @@ export async function POST(req:Request){
   if(found.error)return NextResponse.json({error:'注文情報を確認できませんでした'},{status:503});
   if(!found.data)return NextResponse.json({error:'注文が見つかりません'},{status:404});
   // 返金の処理は from・rpc だけを使う（新しい DB の PostgREST でも同じ書き方）
-  try{return NextResponse.json({order:await refundShopOrder(found.data,db as unknown as SupabaseClient,getStripe())});}
+  try{
+    const order=await refundShopOrder(found.data,db as unknown as SupabaseClient,getStripe());
+    // 返金が済んだら、買った人へ知らせる（Stripe からの知らせで済んだときは、syncShopRefund の側で）
+    const mailed=order.status==='refunded'?await sendBuyerMail(db as unknown as SupabaseClient,id,'refunded'):undefined;
+    return NextResponse.json({order,...(mailed===undefined?{}:{mailed})});
+  }
   catch(error){
     const message=(error as Error).message;
     if(message==='refund_state')return NextResponse.json({error:'この注文は返金できない状態です'},{status:409});

@@ -54,6 +54,7 @@ const DUPLICATE_TAGS: RegExp[] = [
   /<script\b[^>]*\bsrc\s*=\s*["']https:\/\/www\.googletagmanager\.com\/gtag\/js[^"']*["'][^>]*><\/script>\s*/gi,
   /<script\b[^>]*>[^<]*gtag\('config'[^<]*<\/script>\s*/gi,
   /<script\b[^>]*>[^<]*clarity\.ms\/tag[^<]*<\/script>\s*/gi,
+  /<script\b[^>]*\bdata-lhp-analytics\b[^>]*>[\s\S]*?<\/script>\s*/gi,
 ];
 
 /**

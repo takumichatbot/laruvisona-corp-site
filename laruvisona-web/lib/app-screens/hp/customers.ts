@@ -204,14 +204,17 @@ async function campaignScreen(e: Env): Promise<Screen> {
   };
 }
 
-async function composeScreen(e: Env): Promise<Screen> {
+type Draft = { segment: string; subject: string; ab: boolean; subjectB: string; body: string };
+async function composeScreen(e: Env, o: { draft?: Draft; note?: string } = {}): Promise<Screen> {
   const site = await siteSummary(e);
   const admin = isAdmin(e.ctx);
   const [subs, paused] = await Promise.all([subscribersOf(e, site.id), pausedOf(e, site.id)]);
   const active = subs.filter((s) => !s.unsubscribed_at);
   const now = e.now.getTime();
+  const v = o.draft ?? { segment: 'all', subject: '', ab: false, subjectB: '', body: '' };
   const countIn = (seg: typeof SEGMENTS[number]) => active.filter((s) => seg.in(now - Date.parse(s.subscribed_at))).length;
   const blocks: Block[] = [];
+  if (o.note) blocks.push({ type: 'note', tone: 'ok', text: o.note });
   if (!admin) blocks.push({ type: 'note', tone: 'info', text: 'お客さまへ一斉に送るのは、会社の管理者だけができます。' });
   if (paused) blocks.push({ type: 'note', tone: 'warn', text: 'このサイトからのメールは、いま止めています。「メール」の画面から再開できます。' });
   if (!active.length) blocks.push({ type: 'note', tone: 'info', text: '登録者は、まだいません。サイトの「メールの登録」から登録した人が、ここにならびます。' });
@@ -220,17 +223,18 @@ async function composeScreen(e: Env): Promise<Screen> {
   if (!fresh) blocks.push({ type: 'note', tone: 'warn', text: 'この画面から送るには、アプリを最新の版に更新してください。' });
   const can = admin && !paused && active.length > 0 && fresh;
   const fields: Field[] = [
-    { key: 'segment', label: '送る相手', type: 'select', value: 'all', required: true, options: SEGMENTS.map((s) => ({ value: s.value, label: `${s.label}（${countIn(s)}件）` })), readonly: !can },
-    { key: 'subject', label: '件名', type: 'text', value: '', required: true, max: 200, placeholder: '例：年末年始の営業について', readonly: !can },
-    { key: 'ab', label: '件名を 2 つ用意して、比べる', type: 'toggle', value: false, readonly: !can, help: '半分ずつの方に、別の件名で送ります。どちらが多く開かれたかを、あとで見られます。' },
-    { key: 'subjectB', label: 'もう 1 つの件名', type: 'text', value: '', max: 200, placeholder: '例：12/29〜1/3 はお休みです', show_if: { key: 'ab', in: ['true'] }, readonly: !can },
-    { key: 'body', label: '本文', type: 'textarea', value: '', required: true, max: 100_000, placeholder: 'いつもありがとうございます。', readonly: !can, help: 'URL（https://…）は、押せるリンクになります。押された数は「送信の結果」に出ます。' },
+    { key: 'segment', label: '送る相手', type: 'select', value: v.segment, required: true, options: [...SEGMENTS.map((s) => ({ value: s.value, label: `${s.label}（${countIn(s)}件）` })), { value: 'me', label: '自分だけ（送る前の確かめ）' }], readonly: !can,
+      help: '送る前に「自分だけ」で 1 通送ると、届いたときの見え方を確かめられます。' },
+    { key: 'subject', label: '件名', type: 'text', value: v.subject, required: true, max: 200, placeholder: '例：年末年始の営業について', readonly: !can },
+    { key: 'ab', label: '件名を 2 つ用意して、比べる', type: 'toggle', value: v.ab, readonly: !can, help: '半分ずつの方に、別の件名で送ります。どちらが多く開かれたかを、あとで見られます。' },
+    { key: 'subjectB', label: 'もう 1 つの件名', type: 'text', value: v.subjectB, max: 200, placeholder: '例：12/29〜1/3 はお休みです', show_if: { key: 'ab', in: ['true'] }, readonly: !can },
+    { key: 'body', label: '本文', type: 'textarea', value: v.body, required: true, max: 100_000, placeholder: 'いつもありがとうございます。', readonly: !can, help: 'URL（https://…）は、押せるリンクになります。押された数は「送信の結果」に出ます。' },
   ];
   blocks.push({
     type: 'form', id: 'compose', title: 'お知らせのメール', fields, unsaved: 'まだ送信していません。',
     // rid：この画面の送信のしるし。通信が切れて押し直しても、同じ人に 2 通届かない（API が同じしるしを 1 回として扱う）
     ...(can ? { submit: { label: '送信内容を確認する', method: 'POST' as const, path: doPath('newsletter.send', { site: site.id, rid: randomUUID() }),
-      confirm: { title: '送信内容の確認', text: '選んだ相手に、このメールを送ります。送ったあとは、取り消せません。', ok: '送る' } } } : {}),
+      confirm: { title: '送信内容の確認', text: '選んだ相手に、このメールを送ります。送ったあとは、取り消せません。', ok: '送る', show: ['segment', 'subject', 'subjectB', 'body'] } } } : {}),
   });
   blocks.push({ type: 'note', tone: 'info', text: 'メールの下には、配信停止のリンクが自動で付きます。' });
   return { screen: 'hp.newsletter.compose', title: 'メールを書く', sub: site.name, blocks };
@@ -469,11 +473,18 @@ const ops: Module['ops'] = {
       if (!body) throw fieldError('body', '本文を入れてください。');
       if (body.length > 100_000) throw fieldError('body', '100000 字までです。');
       const segment = vText(e.values, 'segment') ?? 'all';
-      if (!SEGMENTS.some((s) => s.value === segment)) throw fieldError('segment', '送る相手を選んでください。');
+      if (segment !== 'me' && !SEGMENTS.some((s) => s.value === segment)) throw fieldError('segment', '送る相手を選んでください。');
       const ab = vBool(e.values, 'ab') === true;
       const subjectB = ab ? (vText(e.values, 'subjectB') ?? '').trim() : '';
       if (ab && !subjectB) throw fieldError('subjectB', 'もう 1 つの件名も入れてください。');
       if (subjectB.length > 200) throw fieldError('subjectB', '200 字までです。');
+      // 自分だけに 1 通：書いた内容を残したまま、同じ画面に戻る（送る相手は「全員」に戻す）
+      if (segment === 'me') {
+        const t = await e.api('POST', '/api/newsletter/send', { siteId: site.id, requestId: e.params.rid, subject, body, test: true });
+        if (!t.ok) throw failFrom(t, '確かめのメールを送れませんでした。時間をおいて、もう一度お試しください。');
+        const note = `${t.data?.to ?? 'ご自分のメールアドレス'} に、確かめのメールを送りました。登録した方には、まだ送っていません。`;
+        return { message: '自分だけに送りました。', screen: await composeScreen(e, { draft: { segment: 'all', subject, ab, subjectB, body }, note }) };
+      }
       const r = await e.api('POST', '/api/newsletter/send', { siteId: site.id, requestId: e.params.rid, subject, body, segment, ...(subjectB ? { subjectB } : {}) });
       if (!r.ok) throw failFrom(r, '送れませんでした。時間をおいて、もう一度お試しください。');
       const d = r.data ?? {};

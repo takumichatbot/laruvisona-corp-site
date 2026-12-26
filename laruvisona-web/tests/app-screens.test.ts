@@ -322,11 +322,12 @@ test('問い合わせの 1 件：開くと既読にする（書ける人だけ�
   const patch = calls.find((c) => c.method === 'PATCH');
   assert.deepEqual(patch?.body, { id: C1, read: true });
   assert.deepEqual(patch?.opts, { ownCompany: true });
-  assert.deepEqual(sc.blocks.map((b) => b.type), ['note', 'kv', 'text', 'buttons', 'form', 'buttons']);
+  assert.deepEqual(sc.blocks.map((b) => b.type), ['note', 'kv', 'text', 'buttons', 'form', 'kv', 'buttons'], '通知が届いたかの記録は、最後の方に出す');
   assert.match(sc.blocks[0].type === 'note' ? sc.blocks[0].text : '', /メール配信が未設定/);
   const kv = block(sc, 'kv')!;
-  assert.deepEqual(kv.rows.map((r) => r.label), ['お名前', 'メールアドレス', '電話番号', '種類', '受付', 'お店への通知メール'], '控えの番号は出さない');
-  assert.equal(kv.rows.at(-1)?.value, '未設定のため送信していません');
+  assert.deepEqual(kv.rows.map((r) => r.label), ['お名前', 'メールアドレス', '電話番号', '種類', '受付']);
+  const facts = sc.blocks[5].type === 'kv' ? sc.blocks[5] : null;
+  assert.deepEqual([facts?.title, facts?.rows.map((r) => [r.label, r.value])], ['通知の記録', [['お店への通知メール', '未設定のため送信していません']]], '控えの番号は出さない');
   const reply = sc.blocks[3].type === 'buttons' ? sc.blocks[3].items : [];
   assert.deepEqual(reply.map((a) => a.label), ['メールで返信する', '電話をかける', 'AI で要約する']);
   assert.equal(reply[0].input?.[0].type, 'textarea');
@@ -338,7 +339,7 @@ test('問い合わせの 1 件：開くと既読にする（書ける人だけ�
   const ro = envOf('readonly', () => undefined, { site: SITE, id: C1 });
   const view = await hpRegistry.screen('hp.contact', ro.env);
   assert.ok(!ro.calls.some((c) => c.method === 'PATCH'), '閲覧のみの人では、既読にしない');
-  assert.deepEqual(view.blocks.map((b) => b.type), ['note', 'kv', 'text', 'buttons'], '入力・削除は出さない');
+  assert.deepEqual(view.blocks.map((b) => b.type), ['note', 'kv', 'text', 'buttons', 'kv'], '入力・削除は出さない');
   assert.deepEqual(view.blocks[3].type === 'buttons' && view.blocks[3].items.map((a) => a.label), ['電話をかける']);
   assert.ok(block(view, 'kv')?.rows.some((r) => r.label === '対応状態'), '変えられない人には、対応状態を表で出す');
 
@@ -366,11 +367,13 @@ test('問い合わせの保存：送られた項目だけを、今ある API へ
   assert.match(f.description, /閲覧のみ/);
 });
 
-test('問い合わせ：返信（新規は対応中へ）・まとめて状態を変える（このサイトのものだけ）・削除', async () => {
+test('問い合わせ：返信・まとめて状態を変える（このサイトのものだけ）・削除', async () => {
   const a = envOf('admin', (c) => (c.method === 'POST' && c.path === '/api/crm/reply' ? ok({ ok: true }) : c.method === 'PATCH' || c.method === 'DELETE' ? ok({ ok: true }) : undefined), { site: SITE, id: C1 });
-  assert.deepEqual(await hpRegistry.run('contacts.reply', 'POST', op(a.env, { message: ' ありがとうございます。 ' })), { message: '返信を送りました。' });
+  const replied = await hpRegistry.run('contacts.reply', 'POST', op(a.env, { message: ' ありがとうございます。 ' }));
+  assert.deepEqual([replied.message, replied.screen?.screen], ['返信を送りました。', 'hp.contact']);
   assert.deepEqual(a.calls.find((c) => c.path === '/api/crm/reply')?.body, { contactId: C1, message: 'ありがとうございます。' });
-  assert.deepEqual(a.calls.at(-1)?.body, { id: C1, crm_status: 'in_progress' }, '新規の問い合わせは、返信したら対応中にする');
+  // 送った中身の控えと「対応中」への変更は、返信の API がする（Web と同じ）
+  assert.ok(!a.calls.some((c) => c.method === 'PATCH' && (c.body as { crm_status?: string })?.crm_status));
   assert.ok((await failOf(hpRegistry.run('contacts.reply', 'POST', op(a.env, { message: '  ' })))).extra.fields?.message);
   const limited = envOf('admin', (c) => (c.path === '/api/crm/reply' ? no(429, { error: '送信回数が上限に達しました。時間をおいてお試しください' }) : undefined), { site: SITE, id: C1 });
   assert.equal((await failOf(hpRegistry.run('contacts.reply', 'POST', op(limited.env, { message: 'こんにちは' })))).status, 429);
@@ -610,7 +613,7 @@ test('SEO設定：お店の情報は、今ある値に重ねて保存する（�
   const answer = (c: Call) => (c.method === 'GET' && c.path === `/api/sites/${SITE}` ? ok({ site, content_version: 'd'.repeat(32) }) : c.method === 'PATCH' || c.method === 'POST' ? ok({ site }) : undefined);
   const sc = await hpRegistry.screen('hp.seo', envOf('member', answer, { site: SITE }).env);
   const form = block(sc, 'form')!;
-  assert.deepEqual(form.fields.map((f) => f.key), ['type', 'name', 'description', 'phone', 'place', 'openingHours', 'ogImage', 'sameAs', 'priceRange', 'geo']);
+  assert.deepEqual(form.fields.map((f) => f.key), ['type', 'name', 'description', 'phone', 'place', 'openingHours', 'ogImage', 'icon', 'sameAs', 'priceRange', 'geo']);
   assert.deepEqual(form.fields.filter((f) => f.fine).map((f) => f.key), ['priceRange', 'geo'], 'ふだん要らない項目は、たたむ');
   assert.equal(form.fields[0].type === 'select' && form.fields[0].value, 'Restaurant');
   const hours = form.fields.find((f) => f.key === 'openingHours');
@@ -632,7 +635,7 @@ test('SEO設定：お店の情報は、今ある値に重ねて保存する（�
   }));
   assert.deepEqual(a.calls.filter((c) => c.method === 'PATCH').at(-1)?.body, { settings_patch: { businessInfo: {
     type: 'Restaurant', name: 'さくら珈琲店', description: '駅前の自家焙煎の珈琲店です。', phone: '03-0000-0000', openingHours: ['Mo-Fr 09:00-18:00', 'Sa,Su 18:00-02:00'], sameAs: ['https://www.instagram.com/sakura'], extra: 'そのまま',
-    address: '', city: '東京都渋谷区', postalCode: '', priceRange: '¥¥', latitude: '35.658100', longitude: '', ogImage: '',
+    address: '', city: '東京都渋谷区', postalCode: '', priceRange: '¥¥', latitude: '35.658100', longitude: '', ogImage: '', icon: '',
   } } });
   assert.equal(done.message, '保存しました。');
   assert.ok(done.screen?.blocks.some((b) => b.type === 'note' && /公開し直すと、Google に伝わります/.test(b.text) && !b.action), '公開し直すボタンは、管理者にだけ');
@@ -955,9 +958,16 @@ test('顧客：CRM の数字と段階・メールの送信（しるし・A/B・�
   // メール：書く画面（セグメントの数・確かめ・しるし）。送信は、API の形で渡して、前の画面へ戻る
   const compose = await hpRegistry.screen('hp.newsletter.compose', envOf('admin', answer, { site: SITE }).env);
   const form = block(compose, 'form');
-  assert.deepEqual((form?.fields[0] as { options: Array<{ label: string }> }).options.map((o) => o.label), ['全員（2件）', 'この 30 日に登録した人（1件）', '登録から 30〜90 日の人（0件）', '登録から 90 日より長い人（1件）']);
+  assert.deepEqual((form?.fields[0] as { options: Array<{ label: string }> }).options.map((o) => o.label), ['全員（2件）', 'この 30 日に登録した人（1件）', '登録から 30〜90 日の人（0件）', '登録から 90 日より長い人（1件）', '自分だけ（送る前の確かめ）']);
   assert.match(form?.submit?.path ?? '', /^\/api\/app\/do\/newsletter\.send\?site=[0-9a-f-]+&rid=[0-9a-f-]{36}$/);
   assert.equal(typeof form?.submit?.confirm === 'object' && form.submit.confirm.title, '送信内容の確認');
+  assert.deepEqual(typeof form?.submit?.confirm === 'object' && form.submit.confirm.show, ['segment', 'subject', 'subjectB', 'body'], '送る前に、相手と中身を出す');
+  // 自分だけに 1 通：登録者には送らず、書いた内容を残して同じ画面へ
+  const me = envOf('admin', (c: Call) => (c.path === '/api/newsletter/send' ? ok({ ok: true, test: true, to: 'me@example.com' }) : answer(c)), { site: SITE, rid: RID });
+  const tried = await hpRegistry.run('newsletter.send', 'POST', op(me.env, { segment: 'me', subject: '件名', body: '本文です' }));
+  assert.equal((me.calls.find((c) => c.method === 'POST')?.body as { test?: boolean }).test, true);
+  assert.deepEqual([tried.back, block(tried.screen!, 'form')?.fields.map((f) => (f as { value?: unknown }).value)], [undefined, ['all', '件名', false, '', '本文です']]);
+  assert.ok(tried.screen!.blocks.some((b) => b.type === 'note' && /me@example\.com に、確かめのメール/.test(b.text)));
   assert.equal(block(await hpRegistry.screen('hp.newsletter.compose', envOf('member', answer, { site: SITE }).env), 'form')?.submit, undefined);
   // 古いアプリ（送る前の確かめを出せない）には、送信を出さない・送らせない
   const old = { ...envOf('admin', answer, { site: SITE, rid: RID }).env, ver: 1 };

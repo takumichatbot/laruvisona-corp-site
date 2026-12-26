@@ -291,9 +291,10 @@ export async function proxy(request: NextRequest) {
     !isSystemHost &&
     !pathname.startsWith('/_next') &&
     !pathname.startsWith('/api') &&
-    !isLegacyPostLink &&
-    pathname !== '/favicon.ico'
+    !isLegacyPostLink
   ) {
+    // /favicon.ico（リンクの無いところから、ブラウザや道具が決まって読みに来る）は、そのサイトのアイコンを返す（会社のアイコンを出さない）
+    const sitePath = pathname === '/' ? '' : pathname === '/favicon.ico' ? '/site-icon.png' : pathname;
     // サブドメイン: <slug>.MAIN_HOST → /hp/<slug>（robots.txt/sitemap.xml等のサブパスもそのまま透過）
     // ワイルドカードDNS（*.MAIN_HOST → Render）を設定して初めて到達するホスト名なのでDB照会不要
     const sub = MAIN_HOST && hostname.endsWith(`.${MAIN_HOST}`)
@@ -303,7 +304,7 @@ export async function proxy(request: NextRequest) {
       const gated = await sitePasswordGate(request, sub);
       if (gated) return gated;
       const url = request.nextUrl.clone();
-      url.pathname = `/hp/${sub}${pathname === '/' ? '' : pathname}`;
+      url.pathname = `/hp/${sub}${sitePath}`;
       return NextResponse.rewrite(url);
     }
 
@@ -339,7 +340,7 @@ export async function proxy(request: NextRequest) {
       const gated = await sitePasswordGate(request, slug);
       if (gated) return gated;
       const url = request.nextUrl.clone();
-      url.pathname = `/hp/${slug}${pathname === '/' ? '' : pathname}`;
+      url.pathname = `/hp/${slug}${sitePath}`;
       return NextResponse.rewrite(url);
     }
   }
@@ -398,5 +399,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon\\.ico).*)'],
+  matcher: ['/((?!_next/static|_next/image).*)'],
 };

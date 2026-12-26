@@ -36,6 +36,8 @@ interface BusinessInfo {
   longitude: string;
   sameAs: string[];
   ogImage?: string;
+  /** サイトのアイコン（ブラウザのタブ・検索の結果。lib/site-icon.ts） */
+  icon?: string;
 }
 
 /** 選んでいないときは、何も伝えない（2026-12-23まで、選ばなくても「¥¥」を入れていた） */
@@ -66,6 +68,7 @@ const DEFAULT_FORM: BusinessInfo = {
   longitude: '',
   sameAs: ['', '', ''],
   ogImage: '',
+  icon: '',
 };
 
 export default function SeoPage() {
@@ -278,7 +281,7 @@ export default function SeoPage() {
   const hoursOut = hours.filter(r => r.days.length && r.opens && r.closes && r.opens !== r.closes).map(formatHours);
 
   // リンクを送ったときに出る写真：端末から選んで置く（/api/images/upload。10MB まで）
-  const uploadImage = async (file: File | undefined) => {
+  const uploadImage = async (file: File | undefined, key: 'ogImage' | 'icon' = 'ogImage') => {
     if (!file) return;
     if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name)) { showMsg('JPEG・PNG・WebP・GIF・AVIFの写真を選んでください', 'error'); return; }
     if (file.size > 10 * 1024 * 1024) { showMsg('写真は10MB以下で選んでください', 'error'); return; }
@@ -289,7 +292,7 @@ export default function SeoPage() {
       const res = await fetch('/api/images/upload', { method: 'POST', body: data });
       const d = await res.json().catch(() => ({})) as { url?: unknown; error?: string };
       if (!res.ok || typeof d.url !== 'string') throw new Error(d.error || '写真を置けませんでした');
-      setField('ogImage', d.url);
+      setField(key, d.url);
     } catch (e) {
       showMsg((e as Error).message || '写真を置けませんでした', 'error');
     }
@@ -467,6 +470,21 @@ export default function SeoPage() {
                     {form.ogImage && !uploading && <button type="button" onClick={() => setField('ogImage', '')} className="text-xs text-red-600 px-2 py-2 hover:underline">外す</button>}
                   </div>
                   <p className="text-[11px] text-gray-500 mt-1">横長（1200×630 くらい）の写真が合います。空のときは、店名の入った画像を自動で作ります。</p>
+                </div>
+
+                {/* サイトのアイコン */}
+                <div>
+                  <p className="text-xs font-semibold text-gray-600 mb-1.5">サイトのアイコン</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {form.icon && <img src={form.icon} alt="" className="h-10 w-10 rounded-lg border border-gray-200 object-cover" />}
+                    <label className={`text-xs font-bold px-3 py-2 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 cursor-pointer ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
+                      {uploading ? '置いています...' : form.icon ? '画像を替える' : '画像を選ぶ'}
+                      <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" className="sr-only" disabled={uploading}
+                        onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void uploadImage(f, 'icon'); }} />
+                    </label>
+                    {form.icon && !uploading && <button type="button" onClick={() => setField('icon', '')} className="text-xs text-red-600 px-2 py-2 hover:underline">外す</button>}
+                  </div>
+                  <p className="text-[11px] text-gray-500 mt-1">ブラウザのタブや、検索の結果に出る小さな絵です。正方形に切って使います。空のときは、店名の最初の文字で自動で作ります。</p>
                 </div>
 
                 {/* X・LINE での見え方 */}

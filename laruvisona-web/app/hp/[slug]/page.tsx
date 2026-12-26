@@ -1,5 +1,6 @@
 import { createServiceClient } from '@/lib/supabase/server';
-import { jsonForScript, safeToken } from '@/lib/safe-markup';
+import { jsonForScript } from '@/lib/safe-markup';
+import { analyticsJs, cookieNotice, hasAnalytics, privacyLinkOf, siteAnalytics, withoutCookieNotice } from '@/lib/site-analytics';
 import { analyticsTrackingScript,signAnalyticsSite } from '@/lib/analytics-contract';
 import { notFound } from 'next/navigation';
 import { headers } from 'next/headers';
@@ -13,6 +14,7 @@ import PublishedSite from '@/components/PublishedSite';
 import { stripDuplicateHeadMeta, applyAbWinner } from '@/lib/published-html';
 import { publicPages, replaceOldPageSwitch, servePage } from '@/lib/page-switch';
 import { verificationCode } from '@/lib/google-verification';
+import { iconFacts, siteIcons } from '@/lib/site-icon';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
 
@@ -45,7 +47,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     .eq('published', true)
     .single();
 
-  if (!data) return { title: 'Not Found' };
+  if (!data) return { title: 'ページが見つかりません' };
 
   /*
     「保存」は下書き、「公開」は外部への反映。title・description・og:・twitter: は、
@@ -73,7 +75,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const top = canonicalBase(data as { slug?: string | null; custom_domain?: string | null });
   // 2 ページ目から先：題・説明・正規URLは、そのページのもの（公開した HTML に入っている値。lib/page-switch.ts）
   const own = pageName ? publicPages(String(data.published_html ?? '')).find((x) => x.path === `/${pageName.toLowerCase()}`) : undefined;
-  if (pageName && !own) return { title: 'Not Found' };
+  if (pageName && !own) return { title: 'ページが見つかりません' };
   const canonical = own ? `${top}${own.path}` : top;
   const title = own?.title || pub.title, description = own?.desc || pub.description;
   const ogTitle = own?.title || pub.ogTitle;
@@ -91,6 +93,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const google = verificationCode(settings.googleSiteVerification);
   const metadata: Metadata = {
     ...(google ? { verification: { google } } : {}),
+    icons: siteIcons(data, iconFacts({ siteName: pub.siteName, publishedHtml: data.published_html, businessInfo: pub.businessInfo })),
     title: translateOne(translated?.map, title) || title,
     description: translateOne(translated?.map, description) || description,
     alternates: {
@@ -105,6 +108,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       description: ogDesc,
       url: canonical,
       type: 'website',
+      siteName: pub.siteName,
+      locale: 'ja_JP',
       // If ogImage is explicitly set in builder, use it; otherwise opengraph-image.tsx handles it
       // （2 ページ目から先は、自動生成のカードがそのままでは付かないので、サイトのカードの URL を書く）
       ...(ogImage ? { images: [{ url: ogImage, width: 1200, height: 630, alt: ogTitle }] } : own ? { images: [{ url: `${top}/opengraph-image`, width: 1200, height: 630, alt: ogTitle }] } : {}),
@@ -147,12 +152,10 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     laruseoPublicId?: string;
     larubot?: boolean;
     laruseo?: boolean;
-    gaTrackingId?: string;
-    clarityId?: string;
     popups?: Array<{ enabled: boolean; buttonUrl?: unknown }>;
     businessInfo?: BusinessInfo;
   };
-  const { gaTrackingId, clarityId } = settings;
+  const analytics = siteAnalytics(settings);
   /*
     チャットとブログの設置タグは、**ここだけが出す。**
 
@@ -231,7 +234,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     og:image と canonical が **食い違ったまま2つ** 名乗る状態になる。
     詳しい経緯は lib/published-html.ts。
   */
-  const deduped = stripDuplicateHeadMeta(withoutDeadChat);
+  const deduped = withoutCookieNotice(stripDuplicateHeadMeta(withoutDeadChat));
 
   // A/Bテストで勝者を確定してあれば、その版だけを出す（lib/published-html.ts）
   const decided = applyAbWinner(deduped, (settings as Record<string, unknown>).abWinner);
@@ -267,15 +270,9 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
       {jsonLdStr && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdStr }} />
       )}
-      {gaTrackingId && (
-        <>
-          <script async src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(safeToken(gaTrackingId))}`} />
-          <script dangerouslySetInnerHTML={{ __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${jsonForScript(safeToken(gaTrackingId))})` }} />
-        </>
-      )}
-      {clarityId && (
-        <script dangerouslySetInnerHTML={{ __html: `(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)})(window,document,"clarity","script",${jsonForScript(safeToken(clarityId))})` }} />
-      )}
+      {/* お店が自分で入れた計測と、その Cookie のお知らせ（計測が無ければ出さない・「拒否」で本当に止まる。lib/site-analytics.ts） */}
+      {hasAnalytics(analytics) && <script dangerouslySetInnerHTML={{ __html: analyticsJs(analytics) }} />}
+      {hasAnalytics(analytics) && <div suppressHydrationWarning dangerouslySetInnerHTML={{ __html: cookieNotice(analytics, privacyLinkOf(settings)) }} />}
       {chatId && (
         <script src="https://larubot.tokyo/static/embed.js" data-public-id={chatId} defer />
       )}

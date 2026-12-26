@@ -10,10 +10,13 @@ import {
   followHours,
   jstDay,
   dateLabel,
+  validDay,
+  priceText,
   type ScheduleConfig,
   type Weekly,
 } from "@/lib/scheduling/config";
 import BookingShare from "./BookingShare";
+import ShopEntry, { type ShopBlock } from "./ShopEntry";
 import { bookingPublicUrl } from "@/lib/scheduling/setup";
 import { PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, payoutText } from "@/lib/payout-words";
 import type { Appointment } from "./PublicBooking";
@@ -188,6 +191,7 @@ export default function ScheduleManager() {
     [version, setVersion] = useState(0),
     [day, setDay] = useState(jstDay()),
     [appointments, setAppointments] = useState<Appointment[]>([]),
+    [blocks, setBlocks] = useState<ShopBlock[]>([]),
     [events, setEvents] = useState<Event[]>([]);
   const [guided, setGuided] = useState(false);
   const [guideStep, setGuideStep] = useState(0);
@@ -230,6 +234,7 @@ export default function ScheduleManager() {
           setDirty(false);
         }
         setAppointments(d.appointments || []);
+        setBlocks(d.blocks || []);
         setEvents(d.events || []);
         setMigration(false);
       } catch (e) {
@@ -251,6 +256,9 @@ export default function ScheduleManager() {
         if (!active) return;
         setSites(d.sites || []);
         const requested = new URL(window.location.href).searchParams.get("siteId");
+        // 知らせのメール・通知から開いたとき：その予約の日を出す
+        const date = new URL(window.location.href).searchParams.get("date");
+        if (validDay(date)) { setDay(date); dayRef.current = date; }
         if (requested && !d.sites?.some((x: Site) => x.id === requested)) {
           setError("指定したサイトは見つかりません。サイト一覧から開き直してください。");
           setAccessFailed(true); setLoaded(true); return;
@@ -561,17 +569,17 @@ export default function ScheduleManager() {
                           {a.status === "canceled" ? "キャンセル" : a.status === "expired" ? "期限切れ" : a.status === "pending_payment" ? "支払い待ち" : "確定"}
                         </span>
                         <p>
-                          {a.service_name}・{a.price.toLocaleString()}円<br />
+                          {a.service_name}・{priceText(a.price)}<br />
                           {a.staff_name}
                           {a.resource_name ? " ／ " + a.resource_name : ""}
                         </p>
                         {a.payment_status && a.payment_status !== "onsite" && <p>決済：{a.payment_status === "paid" ? "支払い済み" : a.payment_status === "refunded" ? "返金済み" : a.payment_status === "refund_pending" ? "返金処理中" : a.payment_status === "review" ? "Stripeで要確認" : "支払い待ち"}</p>}
                         <p>
-                          <a href={"mailto:" + a.email}>{a.email}</a>
+                          {a.email && <a href={"mailto:" + a.email}>{a.email}</a>}
                           {a.phone && (
                             <>
-                              {" "}
-                              ／ <a href={"tel:" + a.phone}>{a.phone}</a>
+                              {a.email ? " ／ " : ""}
+                              <a href={"tel:" + a.phone}>{a.phone}</a>
                             </>
                           )}
                         </p>
@@ -602,6 +610,32 @@ export default function ScheduleManager() {
                       </div>
                     </article>
                   ))
+                )}
+                {version > 0 && (
+                  <ShopEntry
+                    key={siteId}
+                    day={day}
+                    config={config}
+                    blocks={blocks}
+                    busy={busy}
+                    call={async (init, query = "") => {
+                      setBusy(true);
+                      setError("");
+                      setMessage("");
+                      try {
+                        return await api(`/api/sites/${siteId}/schedule${query}`, init);
+                      } catch (e) {
+                        setError((e as Error).message);
+                        return null;
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    onDone={(text) => {
+                      setMessage(text);
+                      void load(siteId, day, false);
+                    }}
+                  />
                 )}
                 {edit && (
                   <section
@@ -705,9 +739,11 @@ export default function ScheduleManager() {
                     <br />
                     {e.action === "created"
                       ? "予約が入りました"
-                      : e.action === "cancel"
-                        ? "キャンセルがありました"
-                        : "日時が変わりました"}
+                      : e.action === "entered"
+                        ? "お店で予約を入れました"
+                        : e.action === "cancel" || e.action === "refund"
+                          ? "キャンセルがありました"
+                          : "日時が変わりました"}
                     {!e.notified && (
                       <>
                         <br />

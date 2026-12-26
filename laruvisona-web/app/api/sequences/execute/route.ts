@@ -1,3 +1,4 @@
+import { mailFrom } from '@/lib/mail-from';
 import { requireBearer } from '@/lib/scheduled-email';
 import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
@@ -32,12 +33,11 @@ export async function POST(req: Request) {
       continue;
     }
     const siteName = escapeSequenceHtml(claim.site_name);
-    const fromName = claim.site_name.replace(/[\r\n<>]/g, ' ').trim().slice(0, 100) || 'LARU HP';
     let providerId: string | null = null;
     let failure = '';
     try {
       const result = await resend.emails.send({
-        from: `${fromName} <noreply@laruvisona.jp>`, to: claim.email,
+        from: mailFrom(claim.site_name), to: claim.email,
         subject: step.subject.replace(/[\r\n]/g, ' ').trim().slice(0, 200),
         html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:600px;margin:0 auto;padding:32px"><p style="font-size:12px;font-weight:700;color:#0369a1">${siteName}</p><div style="font-size:14px;color:#374151;line-height:1.8">${renderSequenceBody(step.body, claim.contact_name)}</div><hr style="margin:28px 0;border:0;border-top:1px solid #e5e7eb"><p style="font-size:11px;color:#9ca3af">${siteName}から送信しています</p></div>`,
       }, { idempotencyKey: `sequence-${claim.enrollment_id}-${claim.step_index}` });

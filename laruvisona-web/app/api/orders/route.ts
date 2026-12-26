@@ -3,6 +3,8 @@ import { hpContext, type HpDb } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, siteOwner, siteWriteRefusal, type SiteOwner } from '@/lib/hp-account/scope';
 import { canMoveOrder, isOrderStatus, parseOrderUpdate, validOrderId } from '@/lib/order-contract';
 import { readContactBody } from '@/lib/contact-contract';
+import { sendBuyerMail } from '@/lib/shop-notification';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 const databaseError = () => NextResponse.json(
   { error: '注文情報を確認できませんでした', code: 'database_error' },
@@ -64,7 +66,7 @@ export async function PATCH(req: Request) {
 
   const { data: order, error: readError } = await supabase
     .from('hp_orders')
-    .select('id,site_id,status')
+    .select('id,site_id,status,note')
     .eq('id', update.id)
     .in('site_id', owned.ids)
     .maybeSingle();
@@ -76,7 +78,7 @@ export async function PATCH(req: Request) {
 
   const { data: changed, error: updateError } = await supabase
     .from('hp_orders')
-    .update({ status: update.status })
+    .update({ status: update.status, ...(update.tracking ? { note: [order.note, `発送：${update.tracking}`].filter(Boolean).join('\n') } : {}) })
     .eq('id', update.id)
     .eq('site_id', order.site_id)
     .eq('status', order.status)
@@ -85,5 +87,7 @@ export async function PATCH(req: Request) {
   if (!changed || changed.length !== 1) {
     return NextResponse.json({ error: '別の画面で変更されました。読み直してください' }, { status: 409 });
   }
-  return NextResponse.json({ order: changed[0] });
+  // 発送したことを、買った人へ知らせる（お店の名前で。送れなくても、状態は変わっている）
+  const mailed = update.status === 'shipped' ? await sendBuyerMail(ctx.service() as unknown as SupabaseClient, update.id, 'shipped', update.tracking) : undefined;
+  return NextResponse.json({ order: changed[0], ...(mailed === undefined ? {} : { mailed }) });
 }

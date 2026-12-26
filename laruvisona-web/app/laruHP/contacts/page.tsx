@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarClock, Clock3, Inbox, Mail, Sparkles } from 'lucide-react';
 import AppShell from '@/components/laruhp/AppShell';
+import ContactReplies from '@/components/ContactReplies';
 
 type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
 
@@ -64,8 +65,6 @@ const EXTRA_LABEL: Record<string, string> = {
   customer_email_status: 'お客さまへの自動返信',
   line_status: 'LINE通知',
   notification_at: '通知を試みた時刻',
-  owner_email_id: 'お店への通知メールの控え番号',
-  customer_email_id: '自動返信の控え番号',
 };
 const EXTRA_VALUE: Record<string, string> = {
   // 2026-09-17: 「送信しました」としか出していなかった。
@@ -97,6 +96,11 @@ function deliveryWarning(extra: Record<string, string> | null | undefined): stri
     : 'この問い合わせの通知メールを送れませんでした。この画面には残っているので、ここから返信してください。';
 }
 
+/** 画面に出す追加の項目（控え番号・CRM の値・送った返信の控えは、ここには出さない） */
+const HIDDEN_EXTRA = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'ab_variant']);
+const shownExtra = (extra: Record<string, unknown> | null | undefined) =>
+  Object.entries(extra ?? {}).filter(([k, v]) => !k.startsWith('webhook') && !HIDDEN_EXTRA.has(k) && v !== null && v !== '' && typeof v !== 'object');
+
 export default function ContactsPage() {
   const searchParams = useSearchParams();
   const listRef = useRef<HTMLDivElement>(null);
@@ -108,6 +112,7 @@ export default function ContactsPage() {
   const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') ?? '');
   const [searchQ, setSearchQ] = useState(() => searchParams.get('q') ?? '');
   const [showOverdueOnly, setShowOverdueOnly] = useState(() => searchParams.get('overdue') === '1');
+  const [wantedId] = useState(() => searchParams.get('id'));
   const [showSiteBreakdown, setShowSiteBreakdown] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Contact | null>(null);
@@ -146,6 +151,21 @@ export default function ContactsPage() {
     router.replace(qs ? `?${qs}` : '?', { scroll: false });
   }, [siteFilter, typeFilter, statusFilter, searchQ, showOverdueOnly, router]);
 
+  const openDetail = useCallback(async (c: Contact) => {
+    setSelected(c);
+    setAiSummary(null);
+    setEditStatus((c.crm_status as CrmStatus) || 'new');
+    setEditTags(c.crm_tags || []);
+    setEditNote(c.crm_note || '');
+    setEditFollowup(c.crm_followup_at ? c.crm_followup_at.slice(0, 10) : '');
+    setSaveMsg('');
+    setSaveFailed(false);
+    if (!c.read) {
+      const res = await fetch('/api/contacts', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, read: true }) });
+      if (res.ok) setContacts(prev => prev.map(x => x.id === c.id ? { ...x, read: true } : x));
+    }
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
@@ -157,6 +177,9 @@ export default function ContactsPage() {
         const { sites: s } = await sRes.json();
         setContacts(c || []);
         setSites(s || []);
+        // 知らせから来たとき（&id=）は、その 1 件を開いておく
+        const one = ((c || []) as Contact[]).find(x => x.id === wantedId);
+        if (one) void openDetail(one);
       } catch {
         setActionError('問い合わせを読み込めませんでした。時間をおいて再読み込みしてください');
       } finally {
@@ -196,21 +219,6 @@ export default function ContactsPage() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [replyTemplates, setNewNoteEntry]);
-
-  const openDetail = useCallback(async (c: Contact) => {
-    setSelected(c);
-    setAiSummary(null);
-    setEditStatus((c.crm_status as CrmStatus) || 'new');
-    setEditTags(c.crm_tags || []);
-    setEditNote(c.crm_note || '');
-    setEditFollowup(c.crm_followup_at ? c.crm_followup_at.slice(0, 10) : '');
-    setSaveMsg('');
-    setSaveFailed(false);
-    if (!c.read) {
-      const res = await fetch('/api/contacts', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, read: true }) });
-      if (res.ok) setContacts(prev => prev.map(x => x.id === c.id ? { ...x, read: true } : x));
-    }
-  }, []);
 
   const saveCrm = async () => {
     if (!selected) return;
@@ -726,9 +734,9 @@ export default function ContactsPage() {
                 )}
 
                 {/* Extra fields (from booking etc.) */}
-                {selected.extra_fields && Object.keys(selected.extra_fields).filter(k => !k.startsWith('webhook')).length > 0 && (
+                {shownExtra(selected.extra_fields).length > 0 && (
                   <div className="mt-3 bg-gray-50 rounded-lg p-3 text-xs space-y-1.5">
-                    {Object.entries(selected.extra_fields).filter(([k]) => !k.startsWith('webhook')).map(([k, v]) => (
+                    {shownExtra(selected.extra_fields).map(([k, v]) => (
                       <div key={k} className="flex gap-2">
                         <span className="text-gray-500 w-24 flex-shrink-0">{EXTRA_LABEL[k] || k}</span>
                         <span className="text-gray-700">{EXTRA_VALUE[String(v)] || String(v)}</span>
@@ -896,13 +904,25 @@ export default function ContactsPage() {
                 </div>
               </div>
 
+              {/* 返信：この画面から送る。送った返信は、ここに残る */}
+              <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-3">
+                <h3 className="text-xs font-bold text-gray-500">メールで返信する</h3>
+                <ContactReplies key={selected.id} contact={selected} templates={replyTemplates}
+                  onSent={(d) => {
+                    const next = { ...(d.extra_fields ? { extra_fields: d.extra_fields as Record<string, string> } : {}), ...(d.crm_status ? { crm_status: d.crm_status as CrmStatus } : {}), read: true };
+                    setContacts(prev => prev.map(c => (c.id === selected.id ? { ...c, ...next } : c)));
+                    setSelected(c => (c && c.id === selected.id ? { ...c, ...next } : c));
+                    if (d.crm_status) setEditStatus(d.crm_status as CrmStatus);
+                  }} />
+              </div>
+
               {/* Actions */}
               <div className="flex items-center gap-3">
                 <a
                   href={`mailto:${selected.email}?subject=${encodeURIComponent(`Re: ${selected.name}様の${selected.type === 'booking' ? 'ご予約' : 'お問い合わせ'}について`)}&body=${encodeURIComponent(`${selected.name} 様\n\n${replyTemplates[0]?.body || 'お問い合わせいただきありがとうございます。'}\n\n---\n元のメッセージ:\n${selected.message || ''}`)}`}
-                  className="flex-1 flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"
-                  title="メールクライアントで返信">
-                  <Mail size={15} aria-hidden="true" />返信する
+                  className="flex-1 flex items-center justify-center gap-2 border border-gray-200 text-gray-600 hover:bg-gray-50 text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"
+                  title="メールソフトで返信（この画面には残りません）">
+                  <Mail size={15} aria-hidden="true" />メールソフトで返信
                 </a>
                 <button
                   onClick={() => navigator.clipboard.writeText(selected.email)}

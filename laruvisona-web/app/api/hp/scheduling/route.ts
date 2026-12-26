@@ -21,6 +21,7 @@ import {
   managementToken,
   noOwnerArg,
 } from "@/lib/scheduling/server";
+import { nextOpenDay } from "@/lib/scheduling/open-day";
 export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams,
@@ -70,8 +71,8 @@ export async function GET(req: Request) {
   let ignore = null;
   if (q.get("appointmentId")) {
     const id = q.get("appointmentId")!,
-      token = managementToken(req);
-    if (!uuidPattern.test(id) || !token)
+      token = uuidPattern.test(id) ? await managementToken(db, siteId, id, req) : null;
+    if (!token)
       return reply({ error: "確認リンクを開き直してください" }, 404);
     const checked = await db.rpc("hp_schedule_change", {
       p_site: siteId,
@@ -95,7 +96,12 @@ export async function GET(req: Request) {
   });
   if (slots.error) return fail(slots.error);
   const seen = new Set<string>();
+  // 空きの無い日：次に空いている日を、一緒に返す（lib/scheduling/open-day.ts）
+  const nextDay = (slots.data || []).length
+    ? undefined
+    : await nextOpenDay(db, siteId, config, { serviceId: service, staffId: q.get("staffId") || "", from: day, ignore });
   return reply({
+    ...(nextDay !== undefined ? { nextDay } : {}),
     slots: (slots.data || [])
       .filter((s: { starts_at: string }) => {
         if (seen.has(s.starts_at)) return false;
@@ -181,8 +187,8 @@ export async function POST(req: Request) {
     return reply({ appointment: result.data, notified });
   }
   if (["checkout","payment-refresh","payment-cancel"].includes(String(b.action))) {
-    const token=managementToken(req);
-    if(typeof b.id!=="string"||!uuidPattern.test(b.id)||!token)return reply({error:"予約確認リンクを開き直してください"},404);
+    const token=typeof b.id==="string"&&uuidPattern.test(b.id)?await managementToken(db,b.siteId,b.id,req):null;
+    if(typeof b.id!=="string"||!token)return reply({error:"予約確認リンクを開き直してください"},404);
     const found=await db.rpc("hp_schedule_change",{p_site:b.siteId,p_id:b.id,p_token_hash:token,...noOwnerArg(),p_action:"lookup",p_start:null,p_staff:null,p_revision:null});
     if(found.error)return fail(found.error);
     try {
@@ -204,7 +210,7 @@ export async function POST(req: Request) {
     !uuidPattern.test(b.id)
   )
     return reply({ error: "予約を確認してください" }, 400);
-  const token = managementToken(req);
+  const token = await managementToken(db, b.siteId, b.id, req);
   if (!token)
     return reply({ error: "予約確認リンクを開き直してください" }, 404);
   if (

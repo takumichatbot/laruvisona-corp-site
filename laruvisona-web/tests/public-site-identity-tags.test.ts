@@ -85,7 +85,7 @@ test('<body> が無い断片でも落ちない', () => {
 
 test('配信ページが、実際にこれを通してから差し込んでいる', () => {
   const page = readFileSync('app/hp/[slug]/page.tsx', 'utf8');
-  assert.match(page, /^\s*const deduped = stripDuplicateHeadMeta\(withoutDeadChat\);$/m,
+  assert.match(page, /^\s*const deduped = withoutCookieNotice\(stripDuplicateHeadMeta\(withoutDeadChat\)\);$/m,
     '配信ページで stripDuplicateHeadMeta を通していない');
   // 重複除去 → A/B確定 → 差し込み。途中で元の文書に戻っていないこと。
   assert.match(page, /const decided = applyAbWinner\(deduped,/,
@@ -173,8 +173,10 @@ test('本文側の gtag(\'event\') は落とさない（フォーム・CTA・ス
 });
 
 test('配信ページ側が計測タグを出している（落とした分の受け皿がある）', () => {
-  const page = readFileSync('app/hp/[slug]/page.tsx', 'utf8');
-  assert.match(page, /googletagmanager\.com\/gtag\/js/, '配信ページが gtag を出していない');
-  assert.match(page, /gtag\('config',/, "配信ページが gtag('config') を出していない");
-  assert.match(page, /clarity\.ms\/tag/, '配信ページが Clarity を出していない');
+  // 計測とその Cookie のお知らせは lib/site-analytics.ts（動きは tests/site-analytics.test.ts）。記事とショップのページも同じ部品
+  for (const f of ['app/hp/[slug]/page.tsx', 'components/SiteExtras.tsx']) {
+    const page = readFileSync(f, 'utf8');
+    assert.match(page, /hasAnalytics\(analytics\) && <script dangerouslySetInnerHTML=\{\{ __html: analyticsJs\(analytics\) \}\} \/>/, `${f} が計測を出していない`);
+    assert.match(page, /cookieNotice\(analytics, privacyLinkOf\(/, `${f} が Cookie のお知らせを出していない`);
+  }
 });

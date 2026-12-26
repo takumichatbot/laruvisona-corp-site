@@ -31,7 +31,7 @@ const read = (p: string) => bareSource(fs.readFileSync(new URL(`../${p}`, import
 
 test('公開フォームからは、枠を押さえる鍵を送れない', () => {
   const src = read('app/api/contact/route.ts');
-  assert.match(src, /const RESERVED_EXTRA_KEYS = \['slot_id', 'prepaid'\];/, '押さえる鍵を決めていない');
+  assert.match(src, /const RESERVED_EXTRA_KEYS = \['slot_id', 'prepaid', 'replies', 'last_replied_at'\];/, '押さえる鍵を決めていない');
   assert.match(src, /if \(!internal\) \{[\s\S]{0,260}delete extraFields\[k\]/, '公開からの送信で落としていない');
 });
 

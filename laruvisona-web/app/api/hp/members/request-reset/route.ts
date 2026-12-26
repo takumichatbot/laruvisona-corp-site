@@ -1,3 +1,4 @@
+import { mailFrom } from '@/lib/mail-from';
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
     try {
       const resend = new Resend(process.env.RESEND_API_KEY);
       const result = await resend.emails.send({
-        from: `${singleLine(site?.name || 'LARU HP')} <noreply@laruvisona.jp>`,
+        from: mailFrom(site?.name),
         to: emailNorm,
         subject: `【${singleLine(site?.name || 'サイト')}】パスワード再設定`,
         html: `<div style="font-family:-apple-system,sans-serif;max-width:480px;margin:0 auto;padding:24px">

@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { isLaruHpHost } from '@/lib/laruhp-host';
+import { isOwnPage } from '@/lib/own-pages';
 
 /**
  * LARUbot AIチャットボットのランチャーを全ページに読み込むコンポーネント。
@@ -43,6 +44,8 @@ export default function LarubotWidget() {
     // laruhp.com は外向けの販売・案内サイトなのでLARUbotを使う。
     const path = window.location.pathname;
     if (!laruHpHost && (path.startsWith('/laruHP') || path.startsWith('/hp') || path.endsWith('/reserve'))) return;
+    // 独自ドメイン・サブドメインの顧客サイト（道は「/」に見える）にも、会社のチャットは出さない（2026-12-27。lib/own-pages.ts）
+    if (!isOwnPage(path, window.location.hostname)) return;
 
     // 二重ロード防止
     if (document.getElementById('larubot-embed-script')) return;

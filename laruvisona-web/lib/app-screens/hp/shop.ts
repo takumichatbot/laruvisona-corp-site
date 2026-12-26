@@ -314,7 +314,9 @@ async function orderScreen(e: Env): Promise<Screen> {
   if (write) {
     for (const to of NEXT[o.status] ?? []) {
       acts.push({ label: to === 'shipped' ? '発送済にする' : '完了にする', style: to === 'shipped' ? 'primary' : 'secondary', method: 'PATCH', path: doPath('orders.status', { site, id: o.id, to }),
-        ...(to === 'completed' ? { confirm: { title: 'この注文を完了にしますか？', text: '完了にすると、状態は戻せません。', ok: '完了にする' } } : {}) });
+        ...(to === 'completed' ? { confirm: { title: 'この注文を完了にしますか？', text: '完了にすると、状態は戻せません。', ok: '完了にする' } }
+          // 発送のお知らせは、お店の名前のメールで買った人へ届く（lib/shop-mail.ts）
+          : { input: [{ key: 'tracking', label: '配送会社と、追跡番号（分かれば）', type: 'text' as const, max: 200, placeholder: '例：ヤマト運輸 1234-5678-9012', help: o.customer_email ? 'お客さまへ、発送のお知らせをメールで送ります。ここに入れた内容も書きます。' : 'メールアドレスの無い注文です。お客さまへの連絡は、お店からしてください。' }] }) });
     }
   }
   if (admin && REFUNDABLE.has(o.status)) {
@@ -479,8 +481,11 @@ const ops: Module['ops'] = {
       const o = await orderOf(e, site);
       const to = e.params.to;
       if (to !== 'shipped' && to !== 'completed') throw invalid('変える先の状態を確かめてください。');
-      need(await e.api('PATCH', '/api/orders', { id: o.id, status: to }), '注文状態を変更できませんでした');
-      return { message: to === 'shipped' ? '発送済にしました。' : '完了にしました。' };
+      const tracking = (vText(e.values, 'tracking') ?? '').trim();
+      if (tracking.length > 200) throw fieldError('tracking', '200 字までです。');
+      const d = need(await e.api('PATCH', '/api/orders', { id: o.id, status: to, ...(tracking ? { tracking } : {}) }), '注文状態を変更できませんでした');
+      if (to === 'completed') return { message: '完了にしました。' };
+      return { message: `発送済にしました。${d.mailed === true ? 'お客さまへ、発送のお知らせを送りました。' : o.customer_email ? 'お客さまへのお知らせのメールは、送れませんでした。' : ''}` };
     },
   },
   'orders.refund': {
@@ -490,7 +495,7 @@ const ops: Module['ops'] = {
       const o = await orderOf(e, site);
       const d = need(await e.api('POST', '/api/orders/refund', { id: o.id }), '返金を開始できませんでした');
       const status = typeof d.order?.status === 'string' ? d.order.status as string : '';
-      return { message: status === 'refunded' ? '返金しました。' : `返金の状態：${ORDER_LABEL[status] ?? '確認中'}` };
+      return { message: status === 'refunded' ? `返金しました。${d.mailed === true ? 'お客さまへ、お知らせのメールを送りました。' : ''}` : `返金の状態：${ORDER_LABEL[status] ?? '確認中'}` };
     },
   },
   'loyalty.configure': {

@@ -5,6 +5,7 @@ import { lineChannelOf, postWebhook, pushLine } from '@/lib/contact-channels';
 import { escapeContactHtml, parseContactSubmission, readContactBody, singleLine } from '@/lib/contact-contract';
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from '@/lib/site-notify';
 import { claimPublicRate } from '@/lib/public-rate-limit';
+import { mailFrom } from '@/lib/mail-from';
 import { clientIp } from '@/lib/rate-limit';
 import { verifySharedSecret } from '@/lib/shared-secret';
 
@@ -156,7 +157,8 @@ export async function POST(req: Request) {
     そのときは x-internal-secret が付く。公開からの送信では、この鍵を落とす。
     落としたことは記録に残す（誰かが試しているなら、それは知りたい）。
   */
-  const RESERVED_EXTRA_KEYS = ['slot_id', 'prepaid'];
+  // replies・last_replied_at は、お店が送った返信の控え（lib/contact-replies.ts）。これも外からは名乗らせない
+  const RESERVED_EXTRA_KEYS = ['slot_id', 'prepaid', 'replies', 'last_replied_at'];
   const extraFields: Record<string, string> = { ...submission.extraFields };
   if (!internal) {
     const taken = RESERVED_EXTRA_KEYS.filter(k => k in extraFields);
@@ -288,8 +290,9 @@ export async function POST(req: Request) {
       html,
     }).then(result => ({ ok: !result.error, id: result.data?.id ?? null, channel: 'owner_email' as const }))
       .catch(() => ({ ok: false, id: null, channel: 'owner_email' as const }))] : []),
+    // お客さまには、お店の名前で届く（前は「LARU HP」の名前で届き、どこからのメールか分からなかった。2026-12-27）
     resend.emails.send({
-      from: 'LARU HP <noreply@laruvisona.jp>',
+      from: mailFrom(site.name),
       to: email,
       subject: type === 'booking'
         ? `【受付完了】ご予約リクエストを承りました — ${site.name}`
@@ -339,7 +342,7 @@ export async function POST(req: Request) {
   const push = await sendSiteWebPush(supabase, site, {
     title: `${site.name}に${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}`,
     body: '新しい受付内容を管理画面で確認してください。',
-    url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}`,
+    url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}&id=${contactRow.id}`,
     tag: `contact-${contactRow.id}`,
   });
   // メールとLINEは状態を残しているのに、プッシュだけ何も残していなかった。
@@ -352,7 +355,7 @@ export async function POST(req: Request) {
   const appPush = await sendSiteAppPush(supabase, site, {
     title: `${site.name}に${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}`,
     body: '新しい受付内容をアプリで確認してください。',
-    url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}`,
+    url: `/laruHP/contacts?site=${encodeURIComponent(siteId)}&id=${contactRow.id}`,
   }, type === 'booking' ? 'hp_booking' : 'hp_contact').catch((e: unknown) => ({ sent: 0, failed: 1, skipped: 0, error: (e as Error)?.message }));
   if (appPush.sent === 0 && appPush.failed > 0) {
     console.error('[Contact] app push notification failed for all devices:', contactRow.id, { failed: appPush.failed });

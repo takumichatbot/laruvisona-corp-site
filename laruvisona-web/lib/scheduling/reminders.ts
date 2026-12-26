@@ -7,30 +7,12 @@ export type BookingReminder = {
   starts_at:string; site_name:string;
 };
 
+/* 本格予約のお知らせの文は lib/scheduling/mail.ts（reminderBookingMail）。ここに残っているのは、以前の固定枠の予約の分 */
+
 export type LegacyBookingReminder = {
   reservation_id:string; claim_token:string; site_id:string; customer_name:string;
   customer_email:string; service_name:string; starts_at:string; site_name:string;
 };
-
-export function bookingReminderMessage(row:BookingReminder){
-  const timing=row.kind==='24h'?'明日':'まもなく';
-  const siteName=row.site_name.replace(/[\r\n\u0000-\u001f\u007f]+/g,' ').trim();
-  return {
-    subject:`【${timing}のご予約】${siteName}`,
-    text:[
-      `${row.customer_name} 様`,
-      '',
-      `${siteName}のご予約が${timing}となりました。`,
-      `日時: ${dateLabel(row.starts_at)}`,
-      `メニュー: ${row.service_name}`,
-      `担当: ${row.staff_name}`,
-      `予約番号: ${row.appointment_id}`,
-      '',
-      '変更・キャンセルは予約完了時にお渡しした確認リンクから行えます。',
-      'リンクが分からない場合は、お店へ直接お問い合わせください。',
-    ].join('\n'),
-  };
-}
 
 export function legacyBookingReminderMessage(row:LegacyBookingReminder){
   const siteName=row.site_name.replace(/[\r\n\u0000-\u001f\u007f]+/g,' ').trim();

@@ -11,6 +11,7 @@ import {
   jstDay,
 } from "@/lib/scheduling/config";
 import { ownFacts } from "@/lib/site-own-facts";
+import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 /** サイトの営業時間：検索向けの情報（SEO設定）に入っていればそれを、無ければ「営業時間」の節を読む */
@@ -26,7 +27,17 @@ export async function GET(req: Request, { params }: Context) {
   const { id } = await params;
   const auth = await owner(id);
   if (auth.response) return auth.response;
-  const day = new URL(req.url).searchParams.get("day") || jstDay();
+  const query = new URL(req.url).searchParams;
+  let day = query.get("day") || jstDay();
+  // ?appointment=<予約の番号>：その予約の日を読む（知らせから 1 件を開くとき。日時が変わっていても見つかるように）
+  const one = query.get("appointment");
+  if (one !== null) {
+    if (!uuidPattern.test(one)) return reply({ error: "予約が見つかりません" }, 404);
+    const found = await auth.db.from("hp_appointments").select("starts_at").eq("site_id", id).eq("id", one).maybeSingle();
+    if (found.error) return fail(found.error);
+    if (!found.data) return reply({ error: "予約が見つかりません" }, 404);
+    day = jstDay(new Date(found.data.starts_at));
+  }
   if (!validDay(day)) return reply({ error: "日付を確認してください" }, 400);
   const from = new Date(day + "T00:00:00+09:00"),
     to = new Date(from.getTime() + 86400000);
@@ -39,7 +50,7 @@ export async function GET(req: Request, { params }: Context) {
     auth.db
       .from("hp_appointments")
       .select(
-        "id,service_id,service_name,staff_id,staff_name,resource_id,resource_name,starts_at,ends_at,price,name,email,phone,status,revision,payment_status,hold_until",
+        "id,service_id,service_name,staff_id,staff_name,resource_id,resource_name,starts_at,ends_at,price,name,email,phone,status,revision,payment_status,hold_until,request_hash",
       )
       .eq("site_id", id)
       .gte("starts_at", from.toISOString())
@@ -92,7 +103,11 @@ export async function GET(req: Request, { params }: Context) {
     config: calendar.data?.config || first?.config,
     ...(first?.hoursFromSite ? { hoursFromSite: true } : {}),
     version: calendar.data?.version || 0,
-    appointments: appointments.data,
+    day,
+    // request_hash は、受け付けない時間をまとめるためだけに読む（画面には渡さない）
+    appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined })),
+    // お店の人が決めた「受け付けない時間」（lib/scheduling/shop-booking.ts）
+    blocks: blockRows(appointments.data || []),
     events: events.data,
     ...(month ? { month } : {}),
   });
@@ -130,6 +145,50 @@ export async function PUT(req: Request, { params }: Context) {
   });
   if (result.error) return fail(result.error);
   return reply({ config, version: result.data.version });
+}
+/** お店の人が入れる予約（action: create）と、受け付けない時間（action: block） */
+export async function POST(req: Request, { params }: Context) {
+  const { id } = await params;
+  const auth = await owner(id, { need: "write", req });
+  if (auth.response) return auth.response;
+  let b;
+  try {
+    b = await readBody(req);
+  } catch {
+    return reply({ error: "入力を確認してください" }, 400);
+  }
+  const calendar = await auth.db.from("hp_booking_calendars").select("config").eq("site_id", id).maybeSingle();
+  if (calendar.error) return fail(calendar.error);
+  let config;
+  try {
+    config = parseSchedule(calendar.data?.config);
+  } catch {
+    return reply({ error: "先に、「受付の設定」で、担当者とメニューを決めてください。" }, 409);
+  }
+  const t = (key: string) => (typeof b[key] === "string" ? (b[key] as string) : "");
+  if (b.action === "block") {
+    const r = await createBlock(auth.db, id, config, { staffId: t("staffId"), startsAt: t("startsAt"), endsAt: t("endsAt"), note: t("note") });
+    return "error" in r ? reply({ error: r.error, field: r.field }, r.status) : reply(r);
+  }
+  if (b.action !== "create") return reply({ error: "入力を確認してください" }, 400);
+  const r = await createShopBooking(auth.db, id, config, {
+    serviceId: t("serviceId"), staffId: t("staffId"), startsAt: t("startsAt"), name: t("name"), phone: t("phone"), email: t("email"),
+    ...(typeof b.duration === "number" ? { duration: b.duration } : {}),
+  });
+  if ("error" in r) return reply({ error: r.error, field: r.field }, r.status);
+  // メールアドレスを入れたときだけ、お客さまへ確認のメールを送る（お店への知らせは出さない）
+  const notified = await notifyAppointment(id, r.appointment.id, r.appointment.revision);
+  return reply({ ...r, notified });
+}
+/** 受け付けない時間を消す（?block=…） */
+export async function DELETE(req: Request, { params }: Context) {
+  const { id } = await params;
+  const auth = await owner(id, { need: "write", req });
+  if (auth.response) return auth.response;
+  const block = new URL(req.url).searchParams.get("block") || "";
+  if (!uuidPattern.test(block)) return reply({ error: "消すものを確認してください" }, 400);
+  const r = await removeBlock(auth.db, id, block);
+  return r === true ? reply({ ok: true }) : reply({ error: r.error }, r.status);
 }
 export async function PATCH(req: Request, { params }: Context) {
   const { id } = await params;

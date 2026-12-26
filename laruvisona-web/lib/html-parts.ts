@@ -14,6 +14,12 @@
 import { escapeHtml, safeUrl } from '@/lib/safe-markup';
 import { srcsetOf } from './photo-sizes';
 
+/**
+ * うまくいかなかったわけを、押したボタンのすぐ下に出す（公開ページのスクリプトの中で使う）。text が空なら消す。
+ * ブラウザの小窓（alert）は、アプリの中のブラウザでは出ないことがあるので使わない（2026-12-27）
+ */
+export const SAY_FOR_JS = `function lhpSay(after,text){if(!after)return;var n=after.nextElementSibling;if(!n||n.className!=='lhp-say'){if(!text)return;n=document.createElement('p');n.className='lhp-say';n.setAttribute('role','alert');after.insertAdjacentElement('afterend',n);}n.textContent=text||'';n.hidden=!text;}`;
+
 type Data = Record<string, unknown>;
 const text = (v: unknown): string => String(v ?? '').trim();
 const rows = <T extends Record<string, unknown>>(d: Data, key: string): T[] =>
