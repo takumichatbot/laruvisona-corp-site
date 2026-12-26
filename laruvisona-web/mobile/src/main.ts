@@ -3731,7 +3731,7 @@ function pushPrefsBox(t: Ticket, prefs: PushPrefs): HTMLElement {
   return h('div', { class: 'push-prefs', 'data-testid': 'push-prefs' },
     h('p', { class: 'hint', text: '受け取る知らせを選べます（どの会社の知らせにも、同じ設定が使われます）。' }),
     h('ul', { class: 'list' }, ...prefs.kinds.map((k) => switchRow({ id: `push-kind-${k.kind}`, label: k.label, on: !prefs.muted.has(k.kind), testid: `push-kind-${k.kind}`, toggle: (sw, on) => save(sw, k.kind, on) }))),
-    h('p', { class: 'hint', 'data-testid': 'push-always', text: '月の上限の知らせと、あなた宛てのメールが見られた知らせは、この設定に関係なく届きます。' }), status);
+    h('p', { class: 'hint', 'data-testid': 'push-always', text: '月の上限と、LARU CALL の番号の用意の知らせ、あなた宛てのメールが見られた知らせは、この設定に関係なく届きます。' }), status);
 }
 
 /* ── アカウントと契約（購入・アップグレード・外部の申込への導線は置かない） ──
