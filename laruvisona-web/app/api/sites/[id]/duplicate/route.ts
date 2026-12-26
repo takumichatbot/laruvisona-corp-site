@@ -3,6 +3,7 @@ import { siteCreationAccess } from '@/lib/site-creation-access';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { createSiteArgs, readPlan } from '@/lib/hp-account/plan';
+import { familySiteRoom, staffAddRefusal } from '@/lib/hp-account/client-companies';
 import { keepServerOwnedSettings } from '@/lib/laru-entitlement';
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -11,7 +12,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const { ctx } = c;
   const user = ctx.user;
   // LARU アカウント：サイトを増やすのは会社の admin だけ（上限・契約は会社ごと）
-  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(_req, ctx.scope);
+  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(_req, ctx.scope) ?? await staffAddRefusal(ctx, 'サイトを複製する');
   if (refused) return refused;
   const owner = siteOwner(ctx.scope);
 
@@ -39,7 +40,12 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const slug = `${slugBase}-copy-${Date.now().toString(36)}`;
   const copyName = `${String(original.name || 'サイト').slice(0, 114)} (コピー)`;
 
-  const result = await ctx.service().rpc('laruhp_create_site', createSiteArgs(ctx, access.limit, {
+  // エージェンシー：上限は、エージェンシーの会社とクライアントの会社を合わせた数で見る
+  const room = await familySiteRoom(ctx, access.limit);
+  if (!room) return NextResponse.json({ error: 'サイトの数を確認できませんでした' }, { status: 503 });
+  if (room.full) return NextResponse.json({ error: `サイトは、クライアントの会社の分も合わせて ${access.limit} 件まで作成できます`, code: 'site_limit', limit: access.limit, current: room.count, free: false }, { status: 403 });
+
+  const result = await ctx.service().rpc('laruhp_create_site', createSiteArgs(ctx, room.limit, {
     p_name: copyName, p_slug: slug,
     p_industry: typeof original.industry === 'string' ? original.industry.slice(0, 80) : null, p_blocks: original.blocks_json,
     // LARU アカウントの形：サーバーだけが書く印（記事の公開先・つないだ Instagram など）は、元のサイトのもの。写さない

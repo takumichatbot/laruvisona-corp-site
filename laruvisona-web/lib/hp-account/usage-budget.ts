@@ -1,6 +1,7 @@
 // 会社ごと・月ごとの利用の枠（2026-12-16・オーナーの方針：一定まで無料＋有料プラン。全体の上限は置かない）
 //
 // - LARU アカウントの形だけ（今の形＝Supabase は何も変えない）。運営（確かめたメール）は数えない
+// - クライアントの会社（エージェンシー）は、エージェンシーの会社の枠で合わせて数える
 // - AI：無料も有料も、会社ごとに月の原価の上限（円）。使う前に「上限に届いていないか」を見て、使ったあとに実際の原価
 //   （返ってきたトークンの数×公開価格）を足す。サイトが大きいほど 1 回の額が大きいので、回数は決めない。
 //   利用者には回数も額も見せず、上限に来たら「上限に達しました」とだけ出す（最後の 1 回で少し超えることはある）
@@ -95,10 +96,12 @@ export function nextResetAt(now = new Date()): string {
   return new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() + 1, 1) - 9 * 3600_000).toISOString();
 }
 
-type Counted = HpContext & { scope: { mode: 'larubot'; cid: string } };
+type Counted = HpContext & { scope: { mode: 'larubot'; cid: string; agency?: string } };
 function countedCtx(ctx: HpContext): ctx is Counted {
   return ctx.scope.mode === 'larubot' && !!ctx.scope.cid && !isAdminEmail(ctx.user.email);
 }
+/** 数える会社。クライアントの会社の分は、エージェンシーの会社の枠で合わせて数える（会社を増やしても、枠は増えない） */
+const budgetCid = (ctx: Counted): string => ctx.scope.agency ?? ctx.scope.cid;
 
 function budgetFor(plan: string | null, kind: 'ai' | 'upload'): number | null {
   if (kind === 'upload') return isFreePlan(plan) ? FREE_MONTHLY_UPLOADS : null;
@@ -126,7 +129,7 @@ export async function claimUsage(ctx: HpContext, plan: string | null, kind: 'ai'
   if (budget === null) return null;
   const amount = kind === 'ai' ? Math.ceil(Math.max(0, amountYen) * SEN) : Math.max(0, Math.ceil(amountYen));
   const { data, error } = await ctx.service().rpc('laruhp_claim_usage_budget', {
-    p_cid: ctx.scope.cid, p_kind: kind, p_amount: amount, p_budget: budget,
+    p_cid: budgetCid(ctx), p_kind: kind, p_amount: amount, p_budget: budget,
   });
   if (error || !data || typeof data !== 'object') {
     return NextResponse.json({ error: '利用の上限を確認できません。少し時間をおいてください。' }, { status: 503 });
@@ -134,7 +137,7 @@ export async function claimUsage(ctx: HpContext, plan: string | null, kind: 'ai'
   if ((data as { ok?: unknown }).ok !== true) {
     return NextResponse.json({ error: limitMessage(plan, kind), code: 'usage_limit', kind, resets_at: nextResetAt() }, { status: 429 });
   }
-  if (kind === 'ai') meters.set(ctx, { cid: ctx.scope.cid });
+  if (kind === 'ai') meters.set(ctx, { cid: budgetCid(ctx) });
   return null;
 }
 
@@ -182,7 +185,7 @@ export async function readUsageLimits(ctx: HpContext, plan: string | null): Prom
   const ai = budgetFor(plan, 'ai');
   if (ai === null) return { ok: true, view: null };
   const { data, error } = await ctx.service().from('laruhp_usage_budget')
-    .select('kind, used').eq('cid', ctx.scope.cid).eq('month', jstMonthStart());
+    .select('kind, used').eq('cid', budgetCid(ctx)).eq('month', jstMonthStart());
   if (error || !Array.isArray(data)) return { ok: false };
   const used = (kind: string) => Number((data as Array<{ kind: string; used: number }>).find((r) => r.kind === kind)?.used ?? 0);
   const upload = budgetFor(plan, 'upload');

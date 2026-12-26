@@ -9,7 +9,7 @@ import { HP_WEB_CLIENT_ID, larubotEndpoints, refreshTokens, type ClientAuth, typ
 import { postgrestConfigFromEnv, serviceDb, type PostgrestConfig } from '@/lib/db/postgrest';
 import { appOrigin } from '@/lib/public-site-url';
 import {
-  COOKIE_MAX_AGE_S, cookieNames, isCookieValue, parseSessionKeys, webAccessToken,
+  borrowClientToken, COOKIE_MAX_AGE_S, cookieNames, isCookieValue, parseSessionKeys, webAccessToken,
   type SessionKeys, type WebAccess, type WebSessionRow, type WebSessionStore,
 } from './web-session';
 
@@ -95,4 +95,15 @@ export async function webSessionToken(): Promise<WebAccess | { ok: false; status
     if (!r.ok && r.status === 401) store.set(c.cfg.names.session, '', sessionCookieOptions(c.cfg, 0));
   } catch { /* 画面（Server Component）からは cookie を変えられない。次の API の要求で直す */ }
   return r;
+}
+
+/** エージェンシーの会社（back）でログインしたまま、クライアントの会社のアクセストークンを 1 つ取る（web-session.ts の borrowClientToken） */
+export async function webTokenForClient(client: string, back: string): Promise<string | null> {
+  const c = webLoginConfig();
+  if (!c.ok) return null;
+  const value = (await cookies()).get(c.cfg.names.session)?.value;
+  if (!isCookieValue(value)) return null;
+  const r = await borrowClientToken(value, { store: postgrestSessionStore(c.cfg.pg), keys: c.cfg.keys, refresh: webRefresh(c.cfg) }, { client, back });
+  if (!r.ok) { console.error('[hp-account] クライアントの会社の札を取れません', r.code); return null; }
+  return r.accessToken;
 }

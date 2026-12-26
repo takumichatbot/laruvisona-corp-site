@@ -18,6 +18,7 @@ import { createHpApi } from './fake-larubot-hp-api.mjs';
 import { createSeo } from './fake-larubot-seo.mjs';
 import { createAppData } from './fake-larubot-app-data.mjs';
 import { createAppScreens } from './fake-larubot-app-screens.mjs';
+import { createForms } from './fake-larubot-forms.mjs';
 import { markAi } from './fake-larubot-ai-marks.mjs';
 
 export const FAKE_TOTP = '123456';
@@ -80,17 +81,30 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   const usedJti = new Map();   // client_assertion の jti → exp（同じものの 2 回目を断る）
   const hashOf = (t) => crypto.createHash('sha256').update(t).digest('base64url');
   // サーバー同士の API と口座をつなぐ口（fake-larubot-hp-api.mjs）
-  const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now });
+  const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now,
+    people: { permOf: (sub, cid) => db.members.find((m) => m.cid === cid && larubotSub(m.lbUid) === sub)?.perm ?? null, count: (cid) => db.members.filter((m) => m.cid === cid).length } });
   // LARU SEO の記事の公開先と、記事を読む口（fake-larubot-seo.mjs。HP の鍵 x-laru-secret で確かめる）
   const seo = createSeo({ secret: hpSecret });
   // アプリが読む「プランの状態」と、電話・チャット・SEO の中身（fake-larubot-app-data.mjs。見本）
-  const appData = createAppData({ now, bought: (cid) => hpApi.bought(cid) });
+  const appData = createAppData({ now, bought: (cid) => hpApi.bought(cid), fee: (cid) => hpApi.fee(cid), number: (cid) => hpApi.number(cid), clientOf: (cid) => hpApi.clientState(cid) });
   // アプリが読む「画面の記述」（設定・一覧・道具の画面。fake-larubot-app-screens.mjs。/__test/app-screens で出す・出さないを切り替える）
-  const appScreens = createAppScreens();
+  const appScreens = createAppScreens({ number: (cid) => hpApi.number(cid), chooseNumber: (cid, value) => hpApi.chooseNumber(cid, value) });
+  // LARUbot の Web フォームと、届いた受付（/__test/forms で出す。fake-larubot-forms.mjs）
+  const forms = createForms({ now });
 
   const userByEmail = (email) => db.users.find((u) => u.email === String(email || '').trim().toLowerCase());
-  const membership = (lbUid) => db.members.filter((m) => m.lbUid === lbUid);
-  const memberOf = (lbUid, cid) => db.members.find((m) => m.lbUid === lbUid && m.cid === cid);
+  // エージェンシーの会社の人は、クライアントの会社にも同じ役割で入れる（「Web の返事 10」の 2-4。登録はしない＝parent で決まる）
+  const memberOf = (lbUid, cid) => {
+    const own = db.members.find((m) => m.lbUid === lbUid && m.cid === cid);
+    if (own) return own;
+    const parent = db.companies.find((c) => c.cid === cid)?.parent;
+    const up = parent ? db.members.find((m) => m.lbUid === lbUid && m.cid === parent) : null;
+    return up ? { cid, lbUid, perm: up.perm, viaParent: true } : undefined;
+  };
+  const membership = (lbUid) => {
+    const own = db.members.filter((m) => m.lbUid === lbUid);
+    return [...own, ...db.companies.filter((c) => c.parent && !own.some((m) => m.cid === c.cid)).map((c) => memberOf(lbUid, c.cid)).filter(Boolean)];
+  };
 
   function firstCompany(lbUid, wanted) {
     const mine = membership(lbUid);
@@ -278,17 +292,23 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
     const u = db.users.find((x) => x.lbUid === who.lbUid);
     if (!u) return fail(401, 'invalid_token');
     if (route === 'GET /api/v1/me/companies') {
-      return [200, { companies: membership(u.lbUid).map((m) => ({ cid: m.cid, name: db.companies.find((c) => c.cid === m.cid)?.name ?? '', perm: m.perm, current: m.cid === who.companyPublicId })) }];
+      return [200, { companies: membership(u.lbUid).map((m) => {
+        const c = db.companies.find((x) => x.cid === m.cid);
+        const inParent = !!c?.parent && db.members.some((x) => x.lbUid === u.lbUid && x.cid === c.parent);
+        return { cid: m.cid, name: c?.name ?? '', perm: m.perm, current: m.cid === who.companyPublicId, ...(inParent ? { parent_cid: c.parent } : {}), ...(c?.stoppedAt ? { stopped: true } : {}) };
+      }) }];
     }
     const owned = db.companies.filter((c) => c.ownerLbUid === u.lbUid);
     if (route === 'GET /api/app/v1/account/deletion-preview') {
-      const member = membership(u.lbUid).filter((m) => !owned.some((c) => c.cid === m.cid));
+      const clientsOf = db.companies.filter((c) => c.parent && owned.some((o) => o.cid === c.parent));
+      const member = membership(u.lbUid).filter((m) => !m.viaParent && !owned.some((c) => c.cid === m.cid));
       return [200, {
         owned_companies: owned.map((c) => ({ cid: c.cid, name: c.name })),
         member_companies: member.map((m) => ({ cid: m.cid, name: db.companies.find((c) => c.cid === m.cid)?.name ?? '', perm: m.perm })),
         deletes: [
           'このアカウント（メールアドレス・パスワード・二要素認証の設定）',
           ...(owned.length ? [`あなたが所有する会社（${owned.length} 社）と、その会社のデータ`, 'その会社の LARU HP のサイト', 'その会社の larubot の契約（LARUbot・LARU SEO・LARU CALL）は止まります'] : []),
+          ...(clientsOf.length ? [`クライアントの会社（${clientsOf.length} 社）と、その会社のデータ`] : []),
         ],
         leaves: member.length ? [`入っているだけの会社（${member.length} 社）からは外れます。会社は残ります。`] : [],
         timing: { data: 'immediately', files_within_days: 30, text: 'アカウントと会社のデータは、削除したときにすぐ消えます。画像などのファイルは 30 日以内に消えます。元には戻せません。' },
@@ -302,6 +322,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       if (!sameStr(u.password, body.password || '')) return fail(401, 'invalid_credentials');
       if (u.otp && !(sameStr(String(body.otp || '').trim(), FAKE_TOTP) || sameStr(String(body.otp || '').trim().toLowerCase(), FAKE_RECOVERY))) return fail(401, 'invalid_credentials');
       const ownedIds = new Set(owned.map((c) => c.cid));
+      for (const c of db.companies) if (c.parent && ownedIds.has(c.parent)) ownedIds.add(c.cid);   // クライアントの会社も一緒に消える
       db.companies = db.companies.filter((c) => !ownedIds.has(c.cid));
       db.members = db.members.filter((m) => m.lbUid !== u.lbUid && !ownedIds.has(m.cid));
       db.users = db.users.filter((x) => x.lbUid !== u.lbUid);
@@ -318,6 +339,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
     // 会社ごとの口（プランの状態・電話・チャット・SEO）。その会社のメンバーだけ
     const [method] = route.split(' ');
     const ctx = { permOf: (cid) => memberOf(u.lbUid, cid)?.perm ?? null };
+    const viaForms = forms.handle(method, url.pathname, url.searchParams, body, ctx);
+    if (viaForms) return viaForms;
     const viaScreens = appScreens.handle(method, url.pathname, url.searchParams, body, ctx);
     if (viaScreens) return Array.isArray(viaScreens) ? [viaScreens[0], markAi(viaScreens[1])] : viaScreens instanceof Promise ? viaScreens.then((x) => (Array.isArray(x) ? [x[0], markAi(x[1])] : x)) : viaScreens;
     const viaData = appData.handle(method, url.pathname, url.searchParams, body, ctx);
@@ -499,6 +522,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         if (h) return h;
       }
       if (route === 'POST /__test/app-screens') { try { return [200, { flags: appScreens.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
+      if (route === 'POST /__test/forms') { try { return [200, { flags: forms.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
+      if (route === 'GET /__test/forms/calls') return [200, { calls: forms.calls() }];
       if (route === 'GET /__test/app-screens30/log') return [200, { calls: appScreens.log30() }];
       if (route === 'GET /__test/app-screens-replay/log') return [200, { calls: appScreens.logReplay(), screens: appScreens.replayScreens(url.searchParams.get('cid') || '') }];
       // 見積書・CSV・名刺の画像などのファイル（32 回目：Authorization なしで開く・1 時間だけの URL）。偽物は中身の見本を返す
@@ -510,14 +535,15 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       if (route === 'POST /__test/app-data/reception') return [appData.addReception(JSON.parse(rawBody || '{}')) ? 200 : 404, {}];
       if (route === 'POST /__test/app-data/message') return [appData.addMessage(JSON.parse(rawBody || '{}')) ? 200 : 404, {}];
       if (route === 'POST /__test/app-data') { try { return [200, { flags: appData.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
-      // 会社と、そこに入っている人を足す（reset まで）。{cid, name, lbUid, perm}
+      // 会社と、そこに入っている人を足す（reset まで）。{cid, name, lbUid, perm}。email・password を付けると、その人も作る（クライアントの会社の担当者など）
       if (route === 'POST /__test/member') {
         const b = JSON.parse(rawBody || '{}');
+        if (b.email && !db.users.some((u) => u.lbUid === b.lbUid)) db.users.push({ lbUid: b.lbUid, email: b.email, password: b.password, otp: false, name: b.person || '担当の人' });
         if (!db.companies.some((c) => c.cid === b.cid)) db.companies.push({ cid: b.cid, name: b.name || b.cid, ownerLbUid: b.lbUid });
         db.members = [...db.members.filter((m) => !(m.cid === b.cid && m.lbUid === b.lbUid)), { cid: b.cid, lbUid: b.lbUid, perm: b.perm || 'admin' }];
         return [200, { ok: true }];
       }
-      if (route === 'POST /__test/reset') { hpApi.reset(); seo.reset(); appData.reset(); appScreens.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
+      if (route === 'POST /__test/reset') { hpApi.reset(); seo.reset(); appData.reset(); appScreens.reset(); forms.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
         if (req.method !== 'GET' && req.method !== 'HEAD') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }

@@ -3,11 +3,12 @@
 // - アプリの通知：今の形は作った人の端末。LARU アカウントの形は、その会社をアプリで使っている人みんなの端末
 //   （電話・チャットの知らせと同じ決まり。設定でその種類を止めた人は除く。会社が違えば、アプリが切り替えて開く）
 // - ブラウザの通知：今の形は作った人。LARU アカウントの形は、その会社を使っている人（申し込んだブラウザだけ）
+// - エージェンシーのクライアントの会社のサイト：その会社の人（担当者）と、エージェンシーの会社の人の両方へ（larubot の「Web の返事 10」の 2-4 と同じ）
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendAppPushToTokens, sendAppPushToUser, type AppPushPayload, type AppPushSender } from '@/lib/app-push';
 import type { PushKind } from '@/lib/app-push-prefs';
 import { accountModeOrInvalid } from '@/lib/hp-account/mode';
-import { companyPeople, contactPerson } from '@/lib/hp-account/company-people';
+import { agencyOf, companyPeople, contactPerson } from '@/lib/hp-account/company-people';
 import { companyTargets } from '@/lib/laru-auth/activity-push';
 import { sendUsersPush, type PushPayload, type PushSender } from '@/lib/push-notification';
 
@@ -44,8 +45,11 @@ export async function sendSiteWebPush(db: SupabaseClient, site: NotifySite, payl
   const ids = new Set<string>(site.user_id ? [site.user_id] : []);
   const cid = companyOf(site);
   if (cid) {
-    const people = await companyPeople(db, cid);
-    if (Array.isArray(people)) for (const p of people) ids.add(p.id);
+    const agency = await agencyOf(db, cid);
+    for (const c of agency ? [cid, agency] : [cid]) {
+      const people = await companyPeople(db, c);
+      if (Array.isArray(people)) for (const p of people) ids.add(p.id);
+    }
   }
   return sendUsersPush([...ids], payload, db, sender);
 }

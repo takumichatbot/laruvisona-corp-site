@@ -6,6 +6,7 @@ import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { createClient } from '@/lib/supabase/client';
 import { readProfile, sendJson } from '@/lib/hp-account/web-data';
 import { LARU_ACCOUNT_URL, webAccountsMode } from '@/lib/hp-account/web-client';
+import CompanySwitch from '@/components/laruhp/CompanySwitch';
 import { useRouter, useSearchParams } from 'next/navigation';
 import DomainSettings from './DomainSettings';
 import AppShell from '@/components/laruhp/AppShell';
@@ -26,6 +27,8 @@ export default function SettingsPage() {
   const searchParams = useSearchParams();
 
   const [plan, setPlan] = useState<string | null>(null);
+  // エージェンシーのクライアントの会社：契約はエージェンシーの会社のもの（変更・お支払いは出さない）
+  const [clientCompany, setClientCompany] = useState<{ acting: boolean } | null>(null);
   const [planLoading, setPlanLoading] = useState(true);
   const [portalLoading, setPortalLoading] = useState(false);
   const [portalMsg, setPortalMsg] = useState('');
@@ -68,6 +71,7 @@ export default function SettingsPage() {
       // 契約と設定は /api/account/profile（LARU アカウントの形では、いま開いている会社の契約）
       const profile = await readProfile().catch(() => null);
       setPlan(profile?.plan ?? null);
+      setClientCompany(profile?.client_company ?? null);
       if (profile?.brand_logo_url) setBrandLogoUrl(profile.brand_logo_url);
       setPlanLoading(false);
 
@@ -402,6 +406,13 @@ export default function SettingsPage() {
         {!planLoading && (
           <section className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6">
             <h2 className="font-bold text-sm mb-1 text-gray-900">現在のプラン</h2>
+            {clientCompany ? (
+              <p className="text-gray-600 text-sm leading-relaxed" data-testid="client-plan">
+                {plan
+                  ? 'この会社は、エージェンシー（代理店）のご契約で使えます。この会社での契約・お支払いはありません。'
+                  : 'エージェンシー（代理店）のご契約が、いまは使えない状態です。内容は残っています。代理店の方にご確認ください。'}
+              </p>
+            ) : <>
             <p className="text-gray-500 text-xs mb-4">ご契約中のプランと料金です。</p>
             {plan ? (
               <div className="space-y-3">
@@ -436,8 +447,12 @@ export default function SettingsPage() {
                 <Link href="/laruHP/plans" className="ml-2 text-sky-600 hover:text-sky-500">プランを選ぶ →</Link>
               </div>
             )}
+            </>}
           </section>
         )}
+
+        {/* LARU アカウントの形：2 つ以上の会社に入っている人の切り替え（クライアントの会社も） */}
+        {laruAccounts && <CompanySwitch />}
 
         {/* LARU アカウントの形：メールアドレス・パスワードは LARU アカウントの画面で変える */}
         {laruAccounts && (
@@ -521,7 +536,7 @@ export default function SettingsPage() {
         )}
 
         {/* Agency white-label */}
-        {plan === 'agency' && (
+        {plan === 'agency' && !clientCompany && (
           <section className="bg-white border border-violet-200 shadow-sm rounded-2xl p-6">
             <h2 className="font-bold text-sm mb-1 text-gray-900">ホワイトラベル設定</h2>
             <p className="text-gray-500 text-xs mb-5">ビルダーのヘッダーに表示されるロゴを差し替えます。クライアントに見せる画面から LARU HP ブランドを非表示にできます。</p>

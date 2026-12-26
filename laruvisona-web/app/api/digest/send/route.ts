@@ -35,21 +35,28 @@ async function ownerTargets(service: Service): Promise<Target[] | null> {
 
 /**
  * LARU アカウントの形：有料の契約がある会社の、サイトの数字を、その会社を最後に使った人（設定で止めていない人）へ。
- * 会社から外れた人の印は、larubot の知らせで外している（lib/hp-account/company-people.ts）
+ * 会社から外れた人の印は、larubot の知らせで外している（lib/hp-account/company-people.ts）。
+ * エージェンシーの会社の人には、クライアントの会社のサイトも合わせた数字を出す（クライアントの会社の人には、その会社の分だけ）
  */
 async function companyTargets(service: Service): Promise<Target[] | null> {
-  const cids = await companiesInUse(service);
-  if (!cids) return null;
+  const use = await companiesInUse(service);
+  if (!use) return null;
+  const byCompany = new Map<string, Array<{ id: string; published: boolean }>>();
+  const add = (cid: string, site: { id: string; published: boolean }) => byCompany.set(cid, [...(byCompany.get(cid) ?? []), site]);
+  for (let i = 0; i < use.cids.length; i += 100) {
+    const sites = await service.from('sites').select('id,published,company_public_id').in('company_public_id', use.cids.slice(i, i + 100));
+    if (sites.error) return null;
+    for (const s of (sites.data ?? []) as Array<{ id: string; published: boolean; company_public_id: string }>) {
+      const site = { id: s.id, published: s.published };
+      add(s.company_public_id, site);
+      const agency = use.clients.get(s.company_public_id);
+      if (agency) add(agency, site);
+    }
+  }
   const out: Target[] = [];
-  for (let i = 0; i < cids.length; i += 100) {
-    const part = cids.slice(i, i + 100);
-    const [sites, people] = await Promise.all([
-      service.from('sites').select('id,published,company_public_id').in('company_public_id', part),
-      service.from('profiles').select('id,email,display_name,larubot_company_public_id').in('larubot_company_public_id', part).eq('digest_enabled', true).not('email', 'is', null),
-    ]);
-    if (sites.error || people.error) return null;
-    const byCompany = new Map<string, Array<{ id: string; published: boolean }>>();
-    for (const s of (sites.data ?? []) as Array<{ id: string; published: boolean; company_public_id: string }>) byCompany.set(s.company_public_id, [...(byCompany.get(s.company_public_id) ?? []), { id: s.id, published: s.published }]);
+  for (let i = 0; i < use.cids.length; i += 100) {
+    const people = await service.from('profiles').select('id,email,display_name,larubot_company_public_id').in('larubot_company_public_id', use.cids.slice(i, i + 100)).eq('digest_enabled', true).not('email', 'is', null);
+    if (people.error) return null;
     for (const p of (people.data ?? []) as Array<{ id: string; email: string; display_name: string | null; larubot_company_public_id: string }>) {
       const mine = byCompany.get(p.larubot_company_public_id);
       if (mine?.length) out.push({ id: p.id, lookup: async () => ({ email: p.email, name: p.display_name, sites: mine }) });
@@ -111,16 +118,18 @@ export async function POST(req: Request) {
       let currentViews = 0;
       let previousViews = 0;
       let unreadContacts = 0;
-      if (siteIds.length) {
+      // エージェンシーの会社はサイトが多いので、まとまりに分けて数える（URL が長くなりすぎないように）
+      for (let i = 0; i < siteIds.length; i += 100) {
+        const part = siteIds.slice(i, i + 100);
         const [currentResult, previousResult, contactResult] = await Promise.all([
-          service.from('daily_views').select('views').in('site_id', siteIds).gte('date', weekAgo),
-          service.from('daily_views').select('views').in('site_id', siteIds).gte('date', twoWeeksAgo).lt('date', weekAgo),
-          service.from('contacts').select('id', { count: 'exact', head: true }).in('site_id', siteIds).eq('read', false),
+          service.from('daily_views').select('views').in('site_id', part).gte('date', weekAgo),
+          service.from('daily_views').select('views').in('site_id', part).gte('date', twoWeeksAgo).lt('date', weekAgo),
+          service.from('contacts').select('id', { count: 'exact', head: true }).in('site_id', part).eq('read', false),
         ]);
         if (currentResult.error || previousResult.error || contactResult.error) throw new Error('report data unavailable');
-        currentViews = (currentResult.data || []).reduce((sum, row) => sum + Number(row.views || 0), 0);
-        previousViews = (previousResult.data || []).reduce((sum, row) => sum + Number(row.views || 0), 0);
-        unreadContacts = contactResult.count || 0;
+        currentViews += (currentResult.data || []).reduce((sum, row) => sum + Number(row.views || 0), 0);
+        previousViews += (previousResult.data || []).reduce((sum, row) => sum + Number(row.views || 0), 0);
+        unreadContacts += contactResult.count || 0;
       }
 
       const userName = String(name || email.split('@')[0]).slice(0, 80);

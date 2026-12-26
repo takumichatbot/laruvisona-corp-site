@@ -2,6 +2,8 @@
 //
 // - 送り先：その会社を、そのアプリで使った人の端末（90 の 18：laruhp_push_companies。アプリが会社を切り替えるたびに控える）。
 //   audience が人（sub）の並びなら、その人の端末だけ（電話は、受付を見られる人だけ。larubot が決める）。'all' は、控えのある全員
+// - エージェンシーのクライアントの会社の知らせ（cid はクライアントの会社）：その会社の担当者と、エージェンシーの会社の人。
+//   どの会社の知らせか分かるように、題の前に会社の名前を付ける（「Web の返事 10」の 2-4）
 // - 文：名前・電話番号・メール・用件は入れない（知らせにも入っていない）。開く先は、アプリの routes.ts が受け付ける相対パスだけ
 //   （/laru/… ?cid=…。アプリは、いまの会社と違えば切り替えてから開く）
 // - 起きてから 30 分より古い知らせは出さない（larubot も送らない決まり。受け口が止まっていたときに、遅れた通知を出さないため）
@@ -10,6 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendAppPushToTokens, type AppPushPayload, type AppPushSender, type PushTokenRow } from '@/lib/app-push';
 import { isPushKind, usersMuting, type PushKind } from '@/lib/app-push-prefs';
 import { missingTable } from '@/lib/hp-account/company-brand';
+import { clientLink, type ClientLink } from '@/lib/hp-account/plan';
 import type { ActivityType, LaruSecurityEvent } from './security-event';
 
 export type ActivityEvent = Extract<LaruSecurityEvent, { kind: 'activity' }>;
@@ -46,20 +49,30 @@ const NOTICE: Record<ActivityType, Notice> = {
   number_ready: { title: 'LARU CALL', body: '受付の番号の用意ができました。受付をはじめる準備を、アプリで進められます。', path: () => '/laru/call' },
 };
 
-export function activityPayload(e: Pick<ActivityEvent, 'type' | 'id' | 'cid'>): AppPushPayload {
+/** 題の前に付ける、クライアントの会社の名前（長い名前は切る。ロック画面で題が読めるように） */
+export const companyTitle = (name: string | null | undefined, title: string): string => {
+  const chars = Array.from((name ?? '').trim());
+  return chars.length ? `${chars.length > 20 ? `${chars.slice(0, 19).join('')}…` : chars.join('')}｜${title}` : title;
+};
+export function activityPayload(e: Pick<ActivityEvent, 'type' | 'id' | 'cid'>, client: Pick<ClientLink, 'name'> | null = null): AppPushPayload {
   const n = NOTICE[e.type];
-  return { title: n.title, body: typeof n.body === 'string' ? n.body : n.body(e.id), url: `${n.path(e.id)}?cid=${encodeURIComponent(e.cid)}${n.open ? `&open=${n.open}` : ''}${n.open === 'visit' ? `&id=${encodeURIComponent(e.id)}` : ''}` };
+  return { title: companyTitle(client?.name, n.title), body: typeof n.body === 'string' ? n.body : n.body(e.id), url: `${n.path(e.id)}?cid=${encodeURIComponent(e.cid)}${n.open ? `&open=${n.open}` : ''}${n.open === 'visit' ? `&id=${encodeURIComponent(e.id)}` : ''}` };
 }
 
 /** その知らせを送ってよい端末 */
-export const activityTargets = (db: SupabaseClient, e: Pick<ActivityEvent, 'cid' | 'audience'> & Partial<Pick<ActivityEvent, 'type'>>): Promise<PushTokenRow[] | { error: string }> =>
+export const activityTargets = (db: SupabaseClient, e: Pick<ActivityEvent, 'cid' | 'audience'> & Partial<Pick<ActivityEvent, 'type'>>, agency?: string | null): Promise<PushTokenRow[] | { error: string }> =>
   // 設定で止められる種類だけ、止めている人を除く（mail_viewed のような安全の知らせは止められない）
-  companyTargets(db, e.cid, { users: Array.isArray(e.audience) ? e.audience : undefined, kind: e.type && isPushKind(e.type) ? e.type : e.type ? NOTICE[e.type]?.mute : undefined });
+  companyTargets(db, e.cid, { agency, users: Array.isArray(e.audience) ? e.audience : undefined, kind: e.type && isPushKind(e.type) ? e.type : e.type ? NOTICE[e.type]?.mute : undefined });
 
-/** その会社の、送ってよい端末（止めていないもの。その種類を設定で止めている人の端末は除く）。users を渡すと、その人の端末だけ。HP の知らせ（lib/site-notify.ts）も使う */
-export async function companyTargets(db: SupabaseClient, cid: string, o: { users?: string[]; kind?: PushKind } = {}): Promise<PushTokenRow[] | { error: string }> {
+/**
+ * その会社の、送ってよい端末（止めていないもの。その種類を設定で止めている人の端末は除く）。users を渡すと、その人の端末だけ。HP の知らせ（lib/site-notify.ts）も使う。
+ * クライアントの会社では、エージェンシーの会社をアプリで使っている人の端末にも送る（larubot では、その人たちも同じ会社の人）
+ */
+export async function companyTargets(db: SupabaseClient, cid: string, o: { users?: string[]; kind?: PushKind; agency?: string | null } = {}): Promise<PushTokenRow[] | { error: string }> {
   if (o.users && o.users.length === 0) return [];
-  let q = db.from('laruhp_push_companies').select('token_id, user_id').eq('cid', cid);
+  let agency = o.agency;
+  if (agency === undefined) { const l = await clientLink(db, cid); if (!l.ok) return { error: 'client_link' }; agency = l.link?.agency ?? null; }
+  let q = db.from('laruhp_push_companies').select('token_id, user_id').in('cid', agency ? [cid, agency] : [cid]);
   if (o.users) q = q.in('user_id', o.users);
   const { data, error } = await q.limit(2000);
   if (error) return { error: error.message };
@@ -79,20 +92,26 @@ export async function companyTargets(db: SupabaseClient, cid: string, o: { users
 export async function notifyActivity(db: SupabaseClient, e: ActivityEvent, o: { now?: number; sender?: AppPushSender } = {}) {
   const now = o.now ?? Date.now();
   if (now - e.toe * 1000 > ACTIVITY_MAX_AGE_MS) return { stale: true as const };
-  const targets = await activityTargets(db, e);
+  const l = await clientLink(db, e.cid);
+  if (!l.ok) return { error: 'client_link' };
+  const targets = await activityTargets(db, e, l.link?.agency ?? null);
   if (!Array.isArray(targets)) return { error: targets.error };
   if (!targets.length) return { sent: 0, failed: 0, skipped: 0 };
-  return sendAppPushToTokens(targets, activityPayload(e), db, o.sender);
+  return sendAppPushToTokens(targets, activityPayload(e, l.link), db, o.sender);
 }
 
 /**
  * 会社から外れた・会社が消えた：その会社の端末の控えを外す（以後、その会社の知らせを出さない）。
  * 表がまだ無い DB（90 の 18 を当てる前）では、外すものも無いので済んだ扱い（知らせの受け取りを 503 で止めない）
  */
-export async function forgetPushCompany(db: SupabaseClient, o: { cid: string; sub?: string }) {
-  let q = db.from('laruhp_push_companies').delete().eq('cid', o.cid);
-  if (o.sub) q = q.eq('user_id', o.sub);
-  const { error } = await q;
-  if (error && !missingTable((error as { code?: string }).code)) return { error: error.message };
+export async function forgetPushCompany(db: SupabaseClient, o: { cid: string | string[]; sub?: string }) {
+  const cids = [o.cid].flat();
+  for (let i = 0; i < cids.length; i += 150) {
+    const gone = db.from('laruhp_push_companies').delete();
+    let q = cids.length === 1 ? gone.eq('cid', cids[0]) : gone.in('cid', cids.slice(i, i + 150));
+    if (o.sub) q = q.eq('user_id', o.sub);
+    const { error } = await q;
+    if (error && !missingTable((error as { code?: string }).code)) return { error: error.message };
+  }
   return { ok: true as const };
 }

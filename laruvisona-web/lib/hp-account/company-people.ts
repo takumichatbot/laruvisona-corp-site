@@ -3,7 +3,7 @@
 // - サイトの知らせは、まず作った人（sites.user_id）へ。作った人が会社から外れた・利用者を削除したときは、残っている人に付け替える（知らせの届け先が無くならないように）
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { unlinkInstagramPerson } from '../instagram-link';
-import { companyBillingSub } from './plan';
+import { clientLink, companyBillingSub } from './plan';
 
 type Db = Pick<SupabaseClient, 'from'>;
 export type Person = { id: string; email: string | null };
@@ -16,7 +16,10 @@ export async function companyPeople(db: Db, cid: string, limit = 200): Promise<P
   return ((data ?? []) as Person[]).map((p) => ({ id: String(p.id), email: p.email ?? null }));
 }
 
-/** 会社へのメールの届け先：prefer（作った人など）→ 契約をした人 → 最後に使った人。メールの無い人は飛ばす。except の人は選ばない */
+/**
+ * 会社へのメールの届け先：prefer（作った人など）→ 契約をした人 → 最後に使った人。メールの無い人は飛ばす。except の人は選ばない。
+ * クライアントの会社に届け先が居ないときは、エージェンシーの会社の人（まだ、だれもその会社を開いていないなど）
+ */
 export async function contactPerson(db: Db, cid: string, prefer: Array<string | null | undefined> = [], except: string | null = null): Promise<Person | null> {
   const first = prefer.filter((x): x is string => !!x && x !== except);
   const billing = await companyBillingSub(db, cid);
@@ -29,7 +32,15 @@ export async function contactPerson(db: Db, cid: string, prefer: Array<string | 
   }
   const people = await companyPeople(db, cid, 20);
   if (!Array.isArray(people)) throw new Error(`company_contact:${people.error}`);
-  return people.find((p) => p.email && p.id !== except) ?? null;
+  const found = people.find((p) => p.email && p.id !== except);
+  if (found) return found;
+  const agency = await agencyOf(db, cid);
+  return agency ? contactPerson(db, agency, [], except) : null;
+}
+/** クライアントの会社の、エージェンシーの会社（ふつうの会社・読めないときは null） */
+export async function agencyOf(db: Db, cid: string): Promise<string | null> {
+  const r = await clientLink(db as Parameters<typeof clientLink>[0], cid);
+  return r.ok ? r.link?.agency ?? null : null;
 }
 
 /** その人が作ったサイトの「作った人」を、会社に残っている人へ付け替える（残っている人が居なければ空） */
@@ -46,6 +57,28 @@ export async function leaveCompany(db: Db, cid: string, sub: string): Promise<{ 
   if (error) return { error: error.message };
   if (!(await unlinkInstagramPerson(db, cid, sub)).ok) return { error: 'instagram_unlink' };   // その人の Instagram を、この会社のサイトに出し続けない
   return handOver(db, cid, sub);
+}
+
+/**
+ * エージェンシーの会社から外れた：クライアントの会社にも、もう入れない（larubot の「Web の返事 10」の 2-4。知らせはエージェンシーの会社の分だけ届く）。
+ * クライアントの会社は多いことがあるので、その人が関わっている会社だけを片付ける。担当者として直接招待されていれば、次に開いたときに、また結び付く
+ */
+export async function leaveClients(db: Db, clients: string[], sub: string): Promise<{ ok: true } | { error: string }> {
+  const mine = new Set<string>();
+  for (let i = 0; i < clients.length; i += 150) {
+    const part = clients.slice(i, i + 150);
+    const [made, linked, last] = await Promise.all([
+      db.from('sites').select('company_public_id').eq('user_id', sub).in('company_public_id', part).limit(1000),
+      db.from('sites').select('company_public_id').eq('settings_json->instagramLink->>by', sub).in('company_public_id', part).limit(1000),
+      db.from('profiles').select('larubot_company_public_id').eq('id', sub).in('larubot_company_public_id', part).limit(1),
+    ]);
+    const error = made.error ?? linked.error ?? last.error;
+    if (error) return { error: error.message };
+    for (const r of [...(made.data ?? []), ...(linked.data ?? [])] as Array<{ company_public_id: string }>) mine.add(r.company_public_id);
+    for (const r of (last.data ?? []) as Array<{ larubot_company_public_id: string }>) mine.add(r.larubot_company_public_id);
+  }
+  for (const cid of mine) { const r = await leaveCompany(db, cid, sub); if ('error' in r) return r; }
+  return { ok: true };
 }
 
 /** 利用者が削除された（profiles の行は、知らせを受けたときに消えている）：作ったサイトを、会社ごとに引き継ぐ */

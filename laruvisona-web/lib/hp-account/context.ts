@@ -8,6 +8,12 @@
 //
 // サイトは、今の形では作った人のもの（user_id）、LARU アカウントの形では会社のもの（company_public_id）。
 // 「自分のサイト」の絞り込みは scope.ts の siteOwner を使う（.eq('user_id', …) を直接書かない）。
+//
+// エージェンシーの「クライアントの会社」（2026-12-27・larubot の「Web の返事 10」の 2 章）：
+// ・クライアントの会社を開いているときは、scope.agency にエージェンシーの会社が入る（契約・AI の量は、そちらで見る。lib/hp-account/plan.ts・usage-budget.ts）
+// ・Web の管理画面は、エージェンシーの会社でログインしたまま、タブごとにクライアントの会社を開ける（要求に X-LARU-CLIENT を付ける。lib/hp-account/web-client.ts）。
+//   いまの札の会社が、そのクライアントの会社のエージェンシーのときだけ通し、DB にもその会社としてつなぐ（役割は、エージェンシーの会社と同じ＝larubot の決まり）。
+//   アプリは、larubot の札そのものを切り替える（電話・チャット・SEO の画面も、その会社のものになるため）
 import { NextResponse } from 'next/server';
 import { headers } from 'next/headers';
 import type { PostgrestClient } from '@supabase/postgrest-js';
@@ -18,6 +24,7 @@ import { laruServiceClient } from '@/lib/db/laru-service-client';
 import { larubotVerifierFromEnv, type CompanyPerm } from '@/lib/laru-auth/larubot-token';
 import { AccountConfigError, accountMode, type AccountMode } from './mode';
 import { accountFromAccessToken, remember, type AccountDeps, type HpAccount } from './identity';
+import { clientLink } from './plan';
 import { webSessionToken } from './web-login';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,7 +32,13 @@ export type HpDb = PostgrestClient<any, any, any, any>;
 
 export type HpScope =
   | { mode: 'supabase'; userId: string }
-  | { mode: 'larubot'; userId: string; cid: string | null; perm: CompanyPerm | null };
+  | {
+    mode: 'larubot'; userId: string; cid: string | null; perm: CompanyPerm | null;
+    /** クライアントの会社を開いているとき：そのエージェンシーの会社（ふつうの会社では無い） */
+    agency?: string;
+    /** エージェンシーの会社の札のまま、クライアントの会社を開いている（X-LARU-CLIENT） */
+    viaAgency?: true;
+  };
 
 export type HpContext = {
   mode: AccountMode;
@@ -79,33 +92,58 @@ export async function hpContext(): Promise<HpContextResult> {
       },
     };
   }
-  const bearer = bearerToken((await headers()).get('authorization'));
-  if (bearer) return larubotContext(bearer, postgrestConfigFromEnv()!, larubotDeps(), 'app');
+  const h = await headers();
+  const acting = h.get(CLIENT_HEADER);
+  const bearer = bearerToken(h.get('authorization'));
+  if (bearer) return larubotContext(bearer, postgrestConfigFromEnv()!, larubotDeps(), 'app', acting);
   // ブラウザの管理画面：Web のログインのセッション（cookie）。要れば larubot で更新する（同時に 1 本だけ）
   const web = await webSessionToken();
   if (!web.ok) return { ok: false, response: web.status === 401 ? unauthorized(web.code === 'no_cookie' ? undefined : web.code) : unavailable(web.code) };
-  return larubotContext(web.accessToken, postgrestConfigFromEnv()!, larubotDeps(), 'web');
+  return larubotContext(web.accessToken, postgrestConfigFromEnv()!, larubotDeps(), 'web', acting);
 }
 
-/** LARU アカウントの形の本体（試験から直接呼べるように、設定と確かめ方を受け取る） */
-export async function larubotContext(token: string | null, cfg: PostgrestConfig, deps: AccountDeps, via: 'app' | 'web' = 'app'): Promise<HpContextResult> {
+/** エージェンシーの会社でログインしたまま、クライアントの会社を開くときに、要求に付ける会社（lib/hp-account/web-client.ts と同じ名前） */
+export const CLIENT_HEADER = 'x-laru-client';
+const CID = /^[A-Za-z0-9_:.-]{1,200}$/;
+
+/**
+ * LARU アカウントの形の本体（試験から直接呼べるように、設定と確かめ方を受け取る）。
+ * acting：エージェンシーの会社のまま開く、クライアントの会社（X-LARU-CLIENT）。いまの札の会社のクライアントでなければ断る
+ */
+export async function larubotContext(token: string | null, cfg: PostgrestConfig, deps: AccountDeps, via: 'app' | 'web' = 'app', acting: string | null = null): Promise<HpContextResult> {
   if (!token) return { ok: false, response: unauthorized() };
   const r = await accountFromAccessToken(token, deps);
   if (!r.ok) return { ok: false, response: r.status === 401 ? unauthorized(r.code) : unavailable(r.code) };
   const a = r.account;
+  const want = acting && acting !== a.cid ? acting : null;
+  const cid = want ?? a.cid;
+  let agency: string | null = null;
+  if (cid && (want === null || CID.test(want))) {
+    const link = await clientOf(deps, cid);
+    if (!link.ok) return { ok: false, response: unavailable('account_unavailable') };
+    agency = link.agency;
+  }
+  if (want && (!a.cid || agency !== a.cid)) {
+    return { ok: false, response: NextResponse.json({ error: 'このクライアントの会社は開けません。エージェンシーの会社の画面から、開き直してください', code: 'client_not_found' }, { status: 403 }) };
+  }
   return {
     ok: true,
     ctx: {
       mode: 'larubot',
       user: { id: a.sub, email: a.email },
-      scope: { mode: 'larubot', userId: a.sub, cid: a.cid, perm: a.perm },
-      db: userDb({ sub: a.sub, cid: a.cid, perm: a.perm }, cfg),
+      scope: { mode: 'larubot', userId: a.sub, cid, perm: a.perm, ...(agency ? { agency } : {}), ...(want ? { viaAgency: true as const } : {}) },
+      db: userDb({ sub: a.sub, cid, perm: a.perm }, cfg),
       // 新しい DB の service role（auth.admin.getUserById は profiles から答える。lib/db/laru-service-client.ts）
       service: () => laruServiceClient(cfg),
       account: a,
       larubotToken: { value: token, via },
     },
   };
+}
+/** その会社が、どのエージェンシーの会社のクライアントか（ふつうの会社は null） */
+async function clientOf(deps: AccountDeps, cid: string): Promise<{ ok: true; agency: string | null } | { ok: false }> {
+  if (!deps.clientOf) return { ok: true, agency: null };
+  try { return { ok: true, agency: await deps.clientOf(cid) }; } catch { return { ok: false }; }
 }
 
 /** 環境変数から作る確かめ方（この起動の中で 1 つを使い回す） */
@@ -145,7 +183,18 @@ export function databaseAccountDeps(cfg: PostgrestConfig, verify: AccountDeps['v
     },
     { now },
   );
-  return { verify, tokenAllowed, ensureProfile };
+  // クライアントの会社か（控えは会社の契約の表。lib/hp-account/plan.ts）。会社を作った・切り替えた直後に効くように、覚えるのは短く
+  const agencyOf = remember(
+    15_000,
+    (cid: string) => cid,
+    async (cid: string) => {
+      const r = await clientLink(serviceDb(cfg), cid);
+      if (!r.ok) throw new Error('client_link');
+      return r.link?.agency ?? null;
+    },
+    { now },
+  );
+  return { verify, tokenAllowed, ensureProfile, clientOf: agencyOf };
 }
 
 /**

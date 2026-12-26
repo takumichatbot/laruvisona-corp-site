@@ -12,7 +12,7 @@
 //   一度写した定期購入は、そのあとの更新・終わりも写す（終わりが写らないと、試しのプランが残るため）。larubot 側は larubot が印で決める
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { storeApi, LarubotApiError, type HpServerClient, type StoreName } from '@/lib/laru-auth/hp-server-client';
-import { applyStorePlan, companyPlanRow } from '@/lib/hp-account/plan';
+import { applyStorePlan, clientLink, companyPlanRow } from '@/lib/hp-account/plan';
 import { companyPlanChanged } from '@/lib/hp-account/company-sites';
 import { syncArticleTargetLater } from '@/lib/hp-account/article-target';
 import { hasServiceAccess } from '@/lib/subscription-access';
@@ -62,6 +62,8 @@ const MESSAGES: Record<string, string> = {
   not_open: 'いまは新しいお申し込みを受け付けていません。時間をおいてお試しください。',
   capacity_full: 'いまは新しいお申し込みを受け付けていません。時間をおいてお試しください。',
   company_required: '会社を選んでから購入してください。',
+  // エージェンシーのクライアントの会社（larubot の「Web の返事 10」の 2-2）
+  agency_client: 'この会社は、エージェンシーのご契約で使えます。プランの購入は要りません。',
   update_app: 'LARU CALL のお申し込みは、新しい版のアプリからお願いします。ストアで LARU を更新してから、もう一度お試しください。',
 };
 // LARU CALL の番号の用意代（2026-12-26）
@@ -118,8 +120,11 @@ export function claimAccount(
   return { cid: scope.cid, sub };
 }
 
-/** LARU HP のプランを買えるか（Web の契約・ほかのストアの契約と重ならないか） */
+/** LARU HP のプランを買えるか（Web の契約・ほかのストアの契約と重ならないか・クライアントの会社でないか） */
 async function hpEligibility(db: Db, cid: string, store: StoreName): Promise<{ allowed: boolean; reason: string }> {
+  const client = await clientLink(db, cid);
+  if (!client.ok) throw new Error('store_db');
+  if (client.link) return { allowed: false, reason: 'agency_client' };
   const cur = await companyPlanRow(db, cid);
   if (!cur) throw new Error('store_db');
   const row = cur.row;

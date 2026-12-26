@@ -11,10 +11,14 @@ import { hpContext, type HpContext, type HpDb, type HpScope } from '@/lib/hp-acc
 import { companyChangedRefusal, companyRefusal, scopeCid, siteAdminRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { withCompanyIds } from '@/lib/hp-account/site-laru';
 import { readUnpublishedChanges } from '@/lib/unpublished-changes';
+import { withoutClientMemo } from '@/lib/agency-client';
 
-/** 画面へ返す形：LARU アカウントの形では、LARUbot・LARU SEO の識別子に会社の ID を入れる（保存では受け取らない。lib/laru-entitlement.ts） */
+/**
+ * 画面へ返す形：LARU アカウントの形では、LARUbot・LARU SEO の識別子に会社の ID を入れる（保存では受け取らない。lib/laru-entitlement.ts）。
+ * クライアントの会社の人には、代理店のメモを返さない（lib/agency-client.ts）
+ */
 const shown = <T extends { settings_json?: unknown }>(scope: HpScope, site: T): T =>
-  (scope.mode === 'larubot' && site && 'settings_json' in site ? { ...site, settings_json: withCompanyIds(site.settings_json, scopeCid(scope)) } : site);
+  withoutClientMemo(scope.mode === 'larubot' && site && 'settings_json' in site ? { ...site, settings_json: withCompanyIds(site.settings_json, scopeCid(scope)) } : site, scope);
 
 /**
  * 設定の保存で、LARU SEO の記事の公開先にできなくなる（記事を切った・検索に出さない・閲覧パスワードを付けた）なら、保存の前に公開先を移すか止める。

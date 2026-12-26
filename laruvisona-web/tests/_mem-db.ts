@@ -8,7 +8,7 @@ export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: stri
   const from = (table: string) => {
     const where: Array<(r: MemRow) => boolean> = [];
     let op: 'select' | 'update' | 'insert' | 'upsert' | 'delete' = 'select';
-    let patch: MemRow | MemRow[] = {}; let conflict: string[] = []; let order: { key: string; asc: boolean } | null = null; let max = Infinity; let head = false; let wantCount = false;
+    let patch: MemRow | MemRow[] = {}; let conflict: string[] = []; let order: { key: string; asc: boolean } | null = null; let max = Infinity; let skip = 0; let head = false; let wantCount = false;
     const run = () => {
       log.push(`${op} ${table}`);
       if (o.fail?.(table, op)) return { data: null, error: { message: `${op}_failed` }, count: null };
@@ -25,7 +25,7 @@ export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: stri
       if (op === 'update') { hit.forEach((r) => Object.assign(r, patch)); return { data: hit.map((r) => ({ ...r })), error: null, count: hit.length }; }
       if (op === 'delete') { tables[table] = all.filter((r) => !hit.includes(r)); return { data: hit, error: null, count: hit.length }; }
       if (order) { const { key, asc } = order; hit = [...hit].sort((a, b) => { const x = a[key], y = b[key]; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); }); }
-      return { data: head ? null : hit.slice(0, max).map((r) => ({ ...r })), error: null, count: wantCount ? hit.length : null };
+      return { data: head ? null : hit.slice(skip, skip + max).map((r) => ({ ...r })), error: null, count: wantCount ? hit.length : null };
     };
     const q = {
       select: (_c?: string, so?: { count?: string; head?: boolean }) => { if (so?.head) head = true; if (so?.count) wantCount = true; return q; },
@@ -39,6 +39,7 @@ export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: stri
       contains: (k: string, v: unknown[]) => { where.push((r) => Array.isArray(r[k]) && v.every((x) => (r[k] as unknown[]).includes(x))); return q; },
       order: (key: string, oo?: { ascending?: boolean }) => { order = { key, asc: oo?.ascending !== false }; return q; },
       limit: (n: number) => { max = n; return q; },
+      range: (a: number, b: number) => { skip = a; max = b - a + 1; return q; },
       update: (p: MemRow) => { op = 'update'; patch = p; return q; },
       insert: (p: MemRow | MemRow[]) => { op = 'insert'; patch = p; return q; },
       upsert: (p: MemRow | MemRow[], uo?: { onConflict?: string }) => { op = 'upsert'; patch = p; conflict = (uo?.onConflict ?? '').split(',').map((s) => s.trim()).filter(Boolean); return q; },
