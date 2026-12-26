@@ -29,29 +29,34 @@ export const normText = (s: string): string => s.replace(/[\x00-\x1f\x7f]/g, ' '
 const BR = /^<\s*br\b[^>]*>$/i;
 type Run = { at: number[]; text: string };
 
+/** スクリプト・スタイル・入力の欄は、閉じるタグまでを 1 つの節として読む（中の「<」を、タグの始まりと取り違えないため） */
+const NODE = /<(script|style|textarea)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->|<[^>]*>/gi;
+
 /**
  * HTML を、タグと文字の節に分け、表示される文のまとまりを拾う。<br> だけで分かれた節は 1 つの文とみなす（改行のある見出し）。
- * スクリプト・スタイル・入力の欄の中と、タグの中（属性）は拾わない
+ * スクリプト・スタイル・入力の欄の中と、タグの中（属性）は拾わない。
+ * 2026-12-27 までは「<」で単純に切っていたので、計測のタグの中の「i<a.length」から先が全部スクリプトの中とみなされ、
+ * アクセス解析を入れたサイトでは、訳しても画面が日本語のままだった。
  */
 function textRuns(html: string): { parts: string[]; runs: Run[] } {
-  const parts = html.split(/(<[^>]*>)/);
+  const parts: string[] = [];
   const runs: Run[] = [];
-  let skip = 0;
   let now: Run | null = null;
-  parts.forEach((part, i) => {
+  const words = (part: string) => {
     if (!part) return;
-    if (part[0] === '<') {
-      if (BR.test(part)) return;                     // 文の途中の改行
-      now = null;
-      if (/^<\s*(script|style|textarea)\b/i.test(part)) skip++;
-      else if (/^<\s*\/\s*(script|style|textarea)\b/i.test(part) && skip > 0) skip--;
-      return;
-    }
-    if (skip > 0 || !part.trim()) return;
+    const i = parts.push(part) - 1;
     const text = decode(part).trim();
     if (!text) return;
     if (now) { now.at.push(i); now.text += `\n${text}`; } else { now = { at: [i], text }; runs.push(now); }
-  });
+  };
+  let at = 0;
+  for (const m of html.matchAll(NODE)) {
+    words(html.slice(at, m.index));
+    parts.push(m[0]);
+    at = m.index + m[0].length;
+    if (!BR.test(m[0])) now = null;                  // <br> は、文の途中の改行
+  }
+  words(html.slice(at));
   return { parts, runs };
 }
 

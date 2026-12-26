@@ -17,6 +17,8 @@ import { verificationCode } from '@/lib/google-verification';
 import { iconFacts, siteIcons } from '@/lib/site-icon';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
+import { pageWords } from '@/lib/site-words';
+import SiteWords from '@/components/SiteWords';
 
 // 注: 以前ここで revalidateTag を再エクスポートしていたが、
 // Next.js のページは決められた export しか持てないため、
@@ -243,7 +245,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
 
   // 記事一覧の置き場（LARU SEO を読むときだけ）。blog.js には data-target で渡す。
   // 記事一覧ページ（/articles）への通常のリンクも置く（サーバーの HTML から記事ページへたどれるように）
-  const withSlot = blogId ? withSeoArticleSlot(eagerHtml, hasArticlePages ? listUrl(base) : '') : eagerHtml;
+  const withSlot = blogId ? withSeoArticleSlot(eagerHtml, hasArticlePages ? listUrl(base) : '', translation ? langParam : null) : eagerHtml;
 
   /*
     businessInfo が無くても出す。
@@ -264,9 +266,13 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     return url ? [[to, url]] : [];
   }));
 
+  // 訳したページ：押したあとに出る言葉・欄の見本・ポップアップも、その言葉で（lib/site-words.ts）
+  const { words, langs } = pageWords(site.settings_json, translation ? langParam : null, site.published_html);
+
   return (
     <>
       <PublishedSite html={withSlot} style={{ minHeight: '100vh' }} />
+      {langs.length > 0 && <SiteWords words={words} langs={langs} />}
       {jsonLdStr && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdStr }} />
       )}

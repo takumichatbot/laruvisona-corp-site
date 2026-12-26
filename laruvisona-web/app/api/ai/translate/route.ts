@@ -47,7 +47,11 @@ export async function POST(req: Request) {
   if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   // 訳す文章：公開中のページに出ている文と、編集中のブロックの文（集め方・分け方・受け取り方は lib/translate-site.ts）
-  const texts = collectTexts(site);
+  // 予約のメニューと担当者の名前（予約のページに出る。読めなくても、ほかの文は訳す）
+  const calendar = await c.ctx.service().from('hp_booking_calendars').select('config').eq('site_id', siteId).maybeSingle();
+  const booking = calendar.data?.config as { services?: Array<{ name?: unknown }>; staff?: Array<{ name?: unknown }> } | null | undefined;
+  const names = [...(booking?.services ?? []), ...(booking?.staff ?? [])].map((x) => x?.name).filter((x): x is string => typeof x === 'string');
+  const texts = collectTexts(site, names);
   if (!texts.length) return NextResponse.json({ error: '訳す文章が見つかりませんでした' }, { status: 400 });
   const before = (site.settings_json as { translations?: Record<string, SavedTranslation> } | null)?.translations?.[targetLocale];
   const { todo, kept } = planTranslation(texts, before);

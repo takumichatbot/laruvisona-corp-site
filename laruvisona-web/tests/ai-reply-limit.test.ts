@@ -16,10 +16,10 @@ test('チャットの AI の返事の月の回数：数字は 1 か所（lib/lar
   assert.match(plans, /翌月1日までAIの返事を休みますが、お問い合わせはそのまま届き/, '達したあとに起きることも書く');
   assert.match(plans, /AI_REPLIES_PER_MONTH\.agency\.toLocaleString\(\)}回まで（全部のサイトの合計）/, 'エージェンシーの枠：全部のサイトの合計だと分かる');
   assert.match(plans, /エージェンシーは全部のサイトを合わせて/);
-  // 質問のページ：回数と、「AI に教える答えは、いまは全部のサイトで共通」を書く（クライアントごとに答えを分けられる、とは書かない）
+  // 質問のページ：回数と、答えはクライアントごとに会社を分けると別々になることを書く（2026-12-27 から分けられる。それまでは「全部のサイトで共通」と書いていた）
   const agency = FAQ_PAGES.find((x) => x.slug === 'seisakugaisha-matomete');
   const words = agency!.sections.flatMap((x) => x.body).join('');
-  assert.match(words, /全部のサイトを合わせて月2,000回まで/); assert.match(words, /AIに教える答えは、いまは全部のサイトで共通です/);
+  assert.match(words, /全部のサイトを合わせて月2,000回まで/); assert.match(words, /クライアントごとに会社を分けると、AIに教える答え・会話の履歴・記事が、クライアントごとに別々になります/); assert.doesNotMatch(words, /全部のサイトで共通/);
   assert.doesNotMatch(words, /クライアントごとに使い分け/);
   assert.ok(read('app/laruHP/dashboard/DashboardClient.tsx').includes('AI_REPLIES_PER_MONTH.agency'));
   for (const file of ['app/laruHP/builder/page.tsx', 'app/laruHP/dashboard/DashboardClient.tsx']) {

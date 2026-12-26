@@ -201,6 +201,12 @@ export async function clientLinksOf(db: PlanDb, agency: string): Promise<ClientL
   return out.sort((a, b) => a.name.localeCompare(b.name, 'ja') || a.cid.localeCompare(b.cid));
 }
 
+/** クライアントの会社ではない会社を、どれか 1 つ（口に入れるかを確かめるときに使う）。無ければ ''・読めなければ null */
+export async function anyOwnCompany(db: PlanDb): Promise<string | null> {
+  const { data, error } = await db.from('laruhp_company_plans').select('cid').is('features->>client_of', null).limit(1).maybeSingle();
+  return error ? null : (data as { cid: string } | null)?.cid ?? '';
+}
+
 /** 控えを書く（行が無ければ作る。契約の列には触らない）。ほかのエージェンシーの会社の控えは、書き替えない */
 export async function saveClientLink(db: PlanDb, link: ClientLink): Promise<boolean> {
   const cur = await db.from('laruhp_company_plans').select('features').eq('cid', link.cid).maybeSingle();

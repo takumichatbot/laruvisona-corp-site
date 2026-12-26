@@ -69,6 +69,11 @@ async function request(url: string, options?: RequestInit): Promise<Result> {
   }
   return d;
 }
+/** いまのページの URL（# から後は除く）。訳したサイトから来ていれば、その言葉（?lang=）を残す */
+const here = () => {
+  const lang = new URLSearchParams(location.search).get("lang");
+  return location.pathname + (lang ? `?lang=${encodeURIComponent(lang)}` : "");
+};
 /** 押す前の確かめ。ページの中で聞く（アプリの中のブラウザでは、端末の確かめの小窓が出ないことがある） */
 function Ask({ label, question, className, disabled, onYes }: { label: string; question: string; className: string; disabled: boolean; onYes: () => void }) {
   const [open, setOpen] = useState(false);
@@ -153,7 +158,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
               history.replaceState(
                 null,
                 "",
-                location.pathname +
+                here() +
                   "#" +
                   new URLSearchParams({ booking: key.id, key: key.token }),
               );
@@ -334,7 +339,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
         history.replaceState(
           null,
           "",
-          location.pathname +
+          here() +
             "#" +
             new URLSearchParams({ booking: key.id, key: key.token }),
         );
@@ -460,7 +465,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
               </p>
             )}
             {over ? (
-              <button className={s.button} style={{ marginTop: 20 }} onClick={() => location.assign(location.pathname)}>
+              <button className={s.button} style={{ marginTop: 20 }} onClick={() => location.assign(here())}>
                 別の日時で予約する
               </button>
             ) : (<>

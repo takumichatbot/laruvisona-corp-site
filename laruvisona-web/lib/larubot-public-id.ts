@@ -65,23 +65,31 @@ export function publicIdMismatch(settings: PublicIdSettings): boolean {
  */
 export const SEO_ARTICLE_TARGET = '#laru-seo-list';
 
-const SEO_ARTICLE_SLOT =
-  '<section id="laru-seo-articles" aria-label="コラム">'
+/** 見出しと、一覧へのリンクの言葉。訳したページ（?lang=）では、その言葉で出す（記事の本文は日本語なので、それも分かるように書く） */
+const SLOT_WORDS: Record<string, [string, string]> = {
+  ja: ['コラム', 'コラムの一覧へ'],
+  en: ['Articles (in Japanese)', 'All articles'],
+  zh: ['专栏（日语）', '查看全部文章'],
+  ko: ['칼럼 (일본어)', '글 전체 보기'],
+};
+const slotHtml = ([title]: [string, string]) =>
+  `<section id="laru-seo-articles" aria-label="${title}">`
   + '<style>#laru-seo-articles{padding:48px 20px}#laru-seo-articles>div{max-width:1100px;margin:0 auto}'
   + '#laru-seo-articles h2{font-size:1.4rem;font-weight:700;margin:0 0 16px}'
   + '#laru-seo-articles:not(:has(.card)){display:none}</style>'
-  + '<div><h2>コラム</h2><div id="laru-seo-list"></div></div></section>';
+  + `<div><h2>${title}</h2><div id="laru-seo-list"></div></div></section>`;
 
 /**
  * 記事一覧の置き場を、フッターの直前（無ければ本文の最後）に1つだけ差し込む。
  * listHref（このサイトの記事一覧 /articles の正規 URL）があれば、サーバーの HTML に通常のリンクを1つ置く
  * （blog.js が描く一覧は JavaScript 頼みなので、検索エンジンが記事ページへたどれる道を HTML に残す）。
  */
-export function withSeoArticleSlot(html: string, listHref = ''): string {
+export function withSeoArticleSlot(html: string, listHref = '', lang: string | null = null): string {
   if (html.includes('id="laru-seo-articles"')) return html;
+  const words = SLOT_WORDS[lang ?? 'ja'] ?? SLOT_WORDS.ja;
   const slot = listHref && /^https:\/\/[^\s"'<>]+$/.test(listHref)
-    ? SEO_ARTICLE_SLOT.replace('</div></section>', `<p style="margin:16px 0 0"><a href="${listHref.replace(/&/g, '&amp;')}">コラムの一覧へ</a></p></div></section>`)
-    : SEO_ARTICLE_SLOT;
+    ? slotHtml(words).replace('</div></section>', `<p style="margin:16px 0 0"><a href="${listHref.replace(/&/g, '&amp;')}">${words[1]}</a></p></div></section>`)
+    : slotHtml(words);
   const last = (re: RegExp): number => {
     let at = -1;
     for (const m of html.matchAll(re)) at = m.index ?? at;
