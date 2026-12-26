@@ -685,6 +685,63 @@ def apply_iaps(app, items, base, dry):
     return bad
 
 
+# ---- 審査へ出す（版と、一緒に出す 1 回きりの商品）--------------------------------
+# manifest の "submit"：{"version": "1.0.1", "build": "202612262030", "inAppPurchases": ["jp.laruvisona.laru.…"]}。"only": "submit" のときだけ動く
+# （ふだんの「そろえる」では、審査へ出さない）。版・ビルド・商品の用意がそろっていて、ほかに審査中のものが無いときだけ出す。公開のしかたは手動のまま
+# 2026-12-26 の Apple の説明書：商品は「商品の版（inAppPurchaseVersions）」を、版と同じ提出（reviewSubmissions）に入れる
+OPEN_SUBMISSIONS = {'WAITING_FOR_REVIEW', 'IN_REVIEW', 'UNRESOLVED_ISSUES', 'CANCELING', 'COMPLETING'}
+
+
+def submit_review(app, want, dry):
+    say(f"== 審査へ出す：版 {want.get('version')}（ビルド {want.get('build')}）・商品 {len(want.get('inAppPurchases') or [])} 件" + ('（見るだけ）' if dry else ''))
+    v = next((x for x in all_pages(f'/v1/apps/{app}/appStoreVersions', {'filter[platform]': 'IOS', 'limit': 10})[0] if (x.get('attributes') or {}).get('versionString') == want.get('version')), None)
+    if not v:
+        say(f"::error::版 {want.get('version')} がありません（先に、そろえる）"); return 1
+    vat = v.get('attributes') or {}
+    state = vat.get('appVersionState') or vat.get('appStoreState')
+    build = (call('GET', f'/v1/appStoreVersions/{v["id"]}/build').get('data') or {}).get('attributes') or {}
+    say(f"  版 {vat.get('versionString')}：{state}・公開のしかた {vat.get('releaseType')}・ビルド {build.get('version') or 'なし'}")
+    bad = []
+    if state != 'PREPARE_FOR_SUBMISSION':
+        bad.append(f'版の状態が {state}')
+    if vat.get('releaseType') != 'MANUAL':
+        bad.append(f"公開のしかたが手動ではない（{vat.get('releaseType')}）")
+    if not want.get('build') or build.get('version') != str(want.get('build')):
+        bad.append(f"ビルドが {want.get('build')} ではない（{build.get('version') or 'なし'}）")
+    items = [('appStoreVersion', 'appStoreVersions', v['id'])]
+    have = {(x.get('attributes') or {}).get('productId'): x for x in all_pages(f'/v1/apps/{app}/inAppPurchasesV2', {'limit': 50})[0]}
+    for pid in want.get('inAppPurchases') or []:
+        x = have.get(pid)
+        vers = (quiet_get(f'/v2/inAppPurchases/{x["id"]}/versions', {'limit': 10}) or {}).get('data') or [] if x else []
+        ready = next((y for y in vers if (y.get('attributes') or {}).get('state') == 'PREPARE_FOR_SUBMISSION'), None)
+        say(f"  商品 {pid}：{(x.get('attributes') or {}).get('state') if x else 'なし'}・商品の版 {'・'.join(str((y.get('attributes') or {}).get('state')) for y in vers) or 'なし'}")
+        if not ready or (x.get('attributes') or {}).get('state') != 'READY_TO_SUBMIT':
+            bad.append(f'商品 {pid} の用意がまだ')
+        else:
+            items.append(('inAppPurchaseVersion', 'inAppPurchaseVersions', ready['id']))
+    subs = all_pages('/v1/reviewSubmissions', {'filter[app]': app, 'filter[platform]': 'IOS', 'limit': 20})[0]
+    st = lambda x: (x.get('attributes') or {}).get('state')
+    busy = [st(x) for x in subs if st(x) in OPEN_SUBMISSIONS]
+    if busy:
+        bad.append(f"ほかの提出が終わっていない（{'・'.join(busy)}）")
+    if bad:
+        say('::error::審査へは出していません：' + '／'.join(bad)); return 1
+    if dry:
+        say('  → 用意はそろっています（見るだけなので、出していません）'); return 0
+    draft = next((x for x in subs if st(x) == 'READY_FOR_REVIEW'), None)
+    if not draft:
+        draft = call('POST', '/v1/reviewSubmissions', body={'data': {'type': 'reviewSubmissions', 'attributes': {'platform': 'IOS'}, 'relationships': {'app': {'data': {'type': 'apps', 'id': app}}}}})['data']
+    sid = draft['id']
+    old = all_pages(f'/v1/reviewSubmissions/{sid}/items', {'limit': 50, 'include': 'appStoreVersion'})[0]
+    if old:
+        say(f'::error::出す前の下書きに、もう {len(old)} 件入っています。App Store Connect で中を確かめてください（出していません）'); return 1
+    for rel, typ, i in items:
+        call('POST', '/v1/reviewSubmissionItems', body={'data': {'type': 'reviewSubmissionItems', 'relationships': {'reviewSubmission': {'data': {'type': 'reviewSubmissions', 'id': sid}}, rel: {'data': {'type': typ, 'id': i}}}}})
+    d = call('PATCH', f'/v1/reviewSubmissions/{sid}', body={'data': {'type': 'reviewSubmissions', 'id': sid, 'attributes': {'submitted': True}}}).get('data') or {}
+    say(f"  → 審査へ出しました（{len(items)} 件・{st(d) or '状態は、あとで見る'}）。承認されても、自動では公開されません")
+    return 0
+
+
 def cmd_apply(a):
     base = os.path.dirname(os.path.abspath(a.manifest))
     try:
@@ -694,6 +751,8 @@ def cmd_apply(a):
     dry = a.dry_run
     say(('== 何が変わるかを見るだけ（--dry-run）' if dry else '== 掲載の情報をそろえる') + f'（manifest：{os.path.basename(a.manifest)}）')
     app = app_id()
+    if m.get('only') == 'submit':
+        return submit_review(app, m.get('submit') or {}, dry)
     # 1 回きりの商品：版の状態に関係なく足せる。審査へは出さない（はじめて使う版と一緒に、あとで出す）
     iaps = m.get('inAppPurchases') or []
     if isinstance(iaps, str):

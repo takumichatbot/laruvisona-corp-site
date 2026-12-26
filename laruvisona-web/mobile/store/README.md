@@ -32,6 +32,8 @@ GitHub Actions（.github/workflows/laru-ios-testflight.yml）の `ios/asc-apply`
 5. App Store Connect の画面（オーナーのサインインが要る）：「App のプライバシー」を上の一覧とそろえる → 版 1.0 のページの「アプリ内課金とサブスクリプション」で、サブスクリプション 21 件と追加の件数 2 件を選ぶ → 「審査用に追加」→「審査へ提出」
 6. 承認されたら、公開のしかたは手動（MANUAL）なので、「このバージョンをリリース」を押す
 7. 次の版（1.0.1 から）：前の版を公開したあと、`apply.json` の `version` を次の版にして `ios/asc-apply` に push すると、版を作って、ビルド・掲載の文（「この版の新しいこと」は `ja/whats-new.txt`）・メモ・写真をそろえる。前の版が審査の途中のときは、作らずに止まる。課金は、もう承認されていれば選び直さなくてよい。あとは画面で「審査用に追加」→ 提出
+8. 1.0.1 を審査へ出す：`apply.json` を、いったん `{"only": "submit", "submit": {"version": "1.0.1", "build": "<TestFlight の番号>", "inAppPurchases": ["jp.laruvisona.laru.call.number_setup"]}}` の形にして `ios/asc-status`（見るだけ）→ `ios/asc-apply`（出す）。
+   版・ビルド・商品の用意がそろっていて、ほかの提出が終わっているときだけ出る（`tools/isolated/asc/submit-check.py` で確かめた）。出したら `apply.json` を元に戻す。承認されても、公開は手動のまま
 
 ## 提出の記録
 
