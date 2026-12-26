@@ -52,7 +52,7 @@ test('商品の一覧：LARU HP 5・LARUbot 3・LARU SEO 4・LARU CALL 3 プラ�
   assert.equal(byGoogleProduct('call_option_followcall', 'monthly')?.larubotProduct, 'call_option.followcall.monthly');
   assert.equal(byAppleProductId('jp.laruvisona.laru.call_option.ai_team.monthly')?.larubotProduct, 'call_option.ai_team.monthly');
   assert.equal(byAppleProductId('jp.laruvisona.laru.call.standard.monthly')?.larubotProduct, 'call.standard.monthly');
-  assert.deepEqual(CONSUMABLES.map((c) => [c.larubotProduct, c.calls, c.googleProductId]), [['call.extra_10', 10, 'call_extra_10'], ['call.extra_50', 50, 'call_extra_50']]);
+  assert.deepEqual(CONSUMABLES.map((c) => [c.larubotProduct, c.calls, c.googleProductId]), [['call.extra_10', 10, 'call_extra_10'], ['call.extra_50', 50, 'call_extra_50'], ['call.number_setup', 0, 'call_number_setup']]);
   assert.equal(consumableByAppleId('jp.laruvisona.laru.call.extra_50')?.calls, 50);
   assert.equal(consumableByGoogleId('call_extra_10')?.larubotProduct, 'call.extra_10');
   assert.ok(STORE_CATALOG.every((c) => c.period === 'monthly' && c.googleBasePlanId === 'monthly'), 'アプリで売るのは月払いだけ');
