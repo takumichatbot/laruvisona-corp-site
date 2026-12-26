@@ -5,8 +5,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 /** 種類と、アプリの設定に出す名前（並び順もこのまま） */
 export const PUSH_KINDS = [
   { kind: 'reception', service: 'call', label: '電話の受付' },
-  { kind: 'booking', service: 'call', label: '電話の予約' },
-  { kind: 'needs_human', service: 'chat', label: 'チャットの担当者の呼び出し' },
+  { kind: 'booking', service: 'call', label: '予約（電話・チャット）' },
+  { kind: 'needs_human', service: 'chat', label: 'チャット（担当者の呼び出し・担当中の会話）' },
   { kind: 'form', service: 'chat', label: 'Web フォームの受付' },
   { kind: 'article_ready', service: 'seo', label: 'SEO の記事ができた' },
   { kind: 'hp_contact', service: 'hp', label: 'HP の問い合わせ' },

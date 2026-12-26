@@ -181,7 +181,8 @@ async function forwardSubscription(deps: GatewayDeps, row: SubRow, item: Catalog
     if (row.owner === 'larubot') {
       if (!deps.larubot) return 'larubot_not_configured';
       await storeApi(deps.larubot).subscription({
-        cid: row.cid, product: item.larubotProduct!, store: row.store, state: row.state === 'pending' ? 'billing_retry' : row.state,
+        // 商品の名前は、控えのもの：プランを替えたときの「前の購入が終わった」を、新しい商品の名前で送らない（「Web の返事 08」の 6 章）
+        cid: row.cid, product: row.product, store: row.store, state: row.state === 'pending' ? 'billing_retry' : row.state,
         periodEnd: isUsable(row.state) ? row.period_end : null, autoRenew: row.auto_renew, eventAt: row.event_at,
         storeRef: row.store_ref, environment: larubotEnv(row.environment),
       });
