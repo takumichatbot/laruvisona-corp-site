@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { hpContext } from '@/lib/hp-account/context';
-import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { hpContext, type HpContext } from '@/lib/hp-account/context';
+import { companyChangedRefusal, companyRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { readAiJson } from '@/lib/ai-access';
 import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
-import { collectTexts, planTranslation, translateTexts, type SavedTranslation } from '@/lib/translate-site';
+import { collectTexts, planTranslation, translateTexts, untranslatedCount, type SavedTranslation } from '@/lib/translate-site';
 import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
 
 const LOCALE_NAMES: Record<string, string> = {
@@ -13,6 +13,30 @@ const LOCALE_NAMES: Record<string, string> = {
   zh: '中文（简体）',
   ko: '한국어',
 };
+
+/** 予約のメニューと担当者の名前（予約のページに出る。読めなくても、ほかの文は訳す） */
+async function bookingNames(ctx: HpContext, siteId: string): Promise<string[]> {
+  const calendar = await ctx.service().from('hp_booking_calendars').select('config').eq('site_id', siteId).maybeSingle();
+  const booking = calendar.data?.config as { services?: Array<{ name?: unknown }>; staff?: Array<{ name?: unknown }> } | null | undefined;
+  return [...(booking?.services ?? []), ...(booking?.staff ?? [])].map((x) => x?.name).filter((x): x is string => typeof x === 'string');
+}
+
+// GET /api/ai/translate?siteId= — 訳してある言葉ごとに、まだ訳していない文の数（訳したあとに増えた文章・商品・予約のメニュー）。AI は呼ばない
+export async function GET(req: Request) {
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  const refused = companyRefusal(c.ctx.scope);
+  if (refused) return refused;
+  const siteId = new URL(req.url).searchParams.get('siteId') ?? '';
+  const owner = siteOwner(c.ctx.scope);
+  const { data: site, error } = await c.ctx.db.from('sites').select('name, blocks_json, seo_json, settings_json, published_html').eq('id', siteId).eq(owner.column, owner.value).maybeSingle();
+  if (error) return NextResponse.json({ error: '読み込めませんでした' }, { status: 503 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
+  const saved = ((site.settings_json as { translations?: Record<string, SavedTranslation> } | null)?.translations) ?? {};
+  const done = Object.keys(LOCALE_NAMES).filter((l) => saved[l]);
+  const texts = done.length ? collectTexts(site, await bookingNames(c.ctx, siteId)) : [];
+  return NextResponse.json({ left: Object.fromEntries(done.map((l) => [l, untranslatedCount(texts, saved[l])])) });
+}
 
 // POST /api/ai/translate — サイトの文章を、選んだ言語に訳して保存する
 export async function POST(req: Request) {
@@ -47,11 +71,7 @@ export async function POST(req: Request) {
   if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   // 訳す文章：公開中のページに出ている文と、編集中のブロックの文（集め方・分け方・受け取り方は lib/translate-site.ts）
-  // 予約のメニューと担当者の名前（予約のページに出る。読めなくても、ほかの文は訳す）
-  const calendar = await c.ctx.service().from('hp_booking_calendars').select('config').eq('site_id', siteId).maybeSingle();
-  const booking = calendar.data?.config as { services?: Array<{ name?: unknown }>; staff?: Array<{ name?: unknown }> } | null | undefined;
-  const names = [...(booking?.services ?? []), ...(booking?.staff ?? [])].map((x) => x?.name).filter((x): x is string => typeof x === 'string');
-  const texts = collectTexts(site, names);
+  const texts = collectTexts(site, await bookingNames(c.ctx, siteId));
   if (!texts.length) return NextResponse.json({ error: '訳す文章が見つかりませんでした' }, { status: 400 });
   const before = (site.settings_json as { translations?: Record<string, SavedTranslation> } | null)?.translations?.[targetLocale];
   const { todo, kept } = planTranslation(texts, before);

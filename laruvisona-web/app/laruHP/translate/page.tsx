@@ -56,6 +56,16 @@ export default function TranslatePage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 訳したあとに増えた文章・商品・予約のメニュー（まだ訳していない文）の数
+  const [left, setLeft] = useState<Record<string, number>>({});
+  const siteId = selectedSite?.id ?? '';
+  useEffect(() => {
+    if (!siteId) return;
+    let live = true;
+    fetch(`/api/ai/translate?siteId=${encodeURIComponent(siteId)}`).then(r => (r.ok ? r.json() : null)).then((d: { left?: Record<string, number> } | null) => { if (live) setLeft(d?.left ?? {}); }).catch(() => { /* 数が読めなくても、翻訳はできる */ });
+    return () => { live = false; };
+  }, [siteId, results]);
+
   const getTranslationInfo = (locale: string): TranslationInfo | null => {
     const t = selectedSite?.settings_json?.translations as Record<string, TranslationInfo> | undefined;
     return t?.[locale] ?? null;
@@ -161,18 +171,24 @@ export default function TranslatePage() {
           {LOCALES.map(locale => {
             const info = getTranslationInfo(locale.code);
             const resultData = results[locale.code];
+            const waiting = info ? left[locale.code] ?? 0 : 0;
             const isTranslating = translating === locale.code;
 
             return (
               <div key={locale.code} className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-                <div className="p-5 flex items-start gap-4">
+                <div className="p-5 flex flex-wrap items-start gap-4">
                   <span className="text-3xl flex-shrink-0">{locale.flag}</span>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-0.5">
-                      <h3 className="font-bold text-sm text-gray-900">{locale.label}</h3>
+                  <div className="flex-1 min-w-[180px]">
+                    <div className="flex flex-wrap items-center gap-2 mb-0.5">
+                      <h3 className="font-bold text-sm text-gray-900 whitespace-nowrap">{locale.label}</h3>
                       {info && (
                         <span className="text-[10px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-bold flex-shrink-0">
                           翻訳済み {info.textCount}件
+                        </span>
+                      )}
+                      {waiting > 0 && (
+                        <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full font-bold flex-shrink-0">
+                          まだ {waiting}件
                         </span>
                       )}
                     </div>
@@ -182,6 +198,7 @@ export default function TranslatePage() {
                         最終翻訳: {new Date(info.translatedAt).toLocaleDateString('ja-JP')}
                       </p>
                     )}
+                    {waiting > 0 && <p className="text-xs text-amber-800 mt-1">翻訳したあとに増えた文が、日本語のまま出ます。押すと、増えた分だけを翻訳します。</p>}
                   </div>
                   <button
                     onClick={() => handleTranslate(locale.code)}
@@ -197,7 +214,7 @@ export default function TranslatePage() {
                         <svg className="animate-spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
                         翻訳中...
                       </span>
-                    ) : info ? '再翻訳' : 'AI翻訳を実行'}
+                    ) : waiting > 0 ? '続きを翻訳' : info ? '再翻訳' : 'AI翻訳を実行'}
                   </button>
                 </div>
 

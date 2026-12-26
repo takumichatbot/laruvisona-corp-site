@@ -1116,6 +1116,10 @@ test('集客と分析：ポップアップは設定の popups だけを書き換
   const tr = await hpRegistry.screen('hp.translate', envOf('admin', answer, { site: SITE }).env);
   assert.deepEqual(block(tr, 'list')?.items.map((r) => [r.title, r.badge?.text ?? null, r.press?.label]), [['英語', '訳した文 42件', '訳し直す'], ['中国語', null, 'AI で訳す'], ['韓国語', null, 'AI で訳す']]);
   assert.match(block(tr, 'copy')?.text ?? '', /\/hp\/sakura\?lang=en$/);
+  // 訳したあとに増えた文があるとき：数と、続きを訳すボタン・わけを出す（訳していない言葉には出さない）
+  const more = await hpRegistry.screen('hp.translate', envOf('admin', (c) => (c.method === 'GET' && c.path.startsWith('/api/ai/translate?siteId=') ? ok({ left: { en: 3 } }) : answer(c)), { site: SITE }).env);
+  assert.deepEqual(block(more, 'list')?.items.map((r) => [r.meta, r.press?.label]), [['残り 3件', '続きを訳す'], ['訳す', 'AI で訳す'], ['訳す', 'AI で訳す']]);
+  assert.ok(more.blocks.some((b) => b.type === 'note' && b.title === 'まだ訳していない文があります') && !tr.blocks.some((b) => b.type === 'note' && b.title === 'まだ訳していない文があります'));
   const ran = await hpRegistry.run('translate.run', 'POST', op({ ...l.env, params: { site: SITE, locale: 'ko' } }));
   assert.deepEqual(l.calls.find((c) => c.path === '/api/ai/translate')?.body, { siteId: SITE, targetLocale: 'ko' });
   assert.match(ran.message ?? '', /韓国語に訳しました（12件）/);

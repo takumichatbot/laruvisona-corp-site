@@ -65,7 +65,7 @@ test('公開ページが ?lang= を読んで翻訳をあてる', () => {
 
 test('翻訳のもとになる文章を、いまのブロック構造から集める', () => {
   // 集め方は lib/translate-site.ts（中身は translate-site.test.ts で、本物の形のデータで確かめる）
-  assert.match(code('app/api/ai/translate/route.ts'), /collectTexts\(site, names\)/);
+  assert.match(code('app/api/ai/translate/route.ts'), /collectTexts\(site, await bookingNames\(c\.ctx, siteId\)\)/);
   const v2 = { v: 2, pages: [{ blocks: [{ data: { items: [{ title: '料金のご案内' }] } }] }, { blocks: [{ data: { text: '日本語だけの文' } }] }] };
   assert.deepEqual(collectTexts({ blocks_json: v2 }), ['料金のご案内', '日本語だけの文'], '日本語だけの文が落ちると、翻訳しても公開ページが変わらない');
 });

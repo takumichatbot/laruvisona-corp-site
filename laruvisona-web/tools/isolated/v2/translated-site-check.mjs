@@ -44,6 +44,12 @@ await api(`/api/sites/${site.id}/publish`, 'POST');
 await fetch('http://127.0.0.1:9840/__test', { method: 'POST', body: '{}' });   // 偽物の AI：前の確かめの「断る」などを戻す
 for (const l of ['en', 'zh', 'ko']) console.log('   ', l, JSON.stringify(await api('/api/ai/translate', 'POST', { siteId: site.id, targetLocale: l })).slice(0, 80));
 
+// まだ訳していない文の数：全部訳してあれば 0。商品を 1 つ足すと、その分だけ増える（訳していない言葉は出ない）
+const leftNow = async () => { const r = await fetch(`${API}/api/ai/translate?siteId=${site.id}`, { headers: { authorization: `Bearer ${token}` } }); return (await r.json()).left; };
+ok('全部訳してあるときは 0 件', JSON.stringify(await leftNow()) === JSON.stringify({ en: 0, zh: 0, ko: 0 }), JSON.stringify(await leftNow()));
+{ const [now] = await svc(`/sites?id=eq.${site.id}&select=settings_json`); await svc(`/sites?id=eq.${site.id}`, 'PATCH', { settings_json: { ...now.settings_json, products: [...now.settings_json.products, { ...now.settings_json.products[0], id: 'p2', name: '湯呑み', variants: [] }] } });
+  const l = await leftNow(); ok('商品を足すと、まだ訳していない文が 1 件', l.en === 1 && l.ko === 1, JSON.stringify(l)); await svc(`/sites?id=eq.${site.id}`, 'PATCH', { settings_json: now.settings_json }); }
+
 const b = await chromium.launch();
 const errs = [];
 const HOST = `${API}/hp/tr-${RUN}`;   // 開発用のサーバーは、別のドメインでは部品の JS を渡さないので、パスの形で開く

@@ -49,7 +49,10 @@ const inPage = (page, method, url, body, headers = {}) => page.evaluate(async ([
 }, [method, url, body ?? null, headers]);
 
 await post('/__test/reset');
-await svc('/sites?company_public_id=in.(cmp_test,cmp_b)', { method: 'DELETE' });
+// 見本の会社の、ほかの確かめが使うサイトは消さない：終わるまで、別の会社の名前にして、よけておく（途中で止まった前の回の分は、先に戻す）
+const AWAY = ['cmp_test', 'cmp_b'];
+const move = (from, to) => svc(`/sites?company_public_id=eq.${from}`, { method: 'PATCH', body: JSON.stringify({ company_public_id: to }) });
+for (const c of AWAY) { await move(`${c}_away`, c); await move(c, `${c}_away`); }
 await svc('/sites?company_public_id=like.cl_*', { method: 'DELETE' });
 await svc('/laruhp_company_plans?features->>client_of=eq.cmp_test', { method: 'DELETE' });
 const seed = JSON.parse((await import('node:child_process')).execFileSync('node', [path.join(path.dirname(new URL(import.meta.url).pathname), 'seed-app.mjs'), '--state', STATE, '--pgrst', PGRST], { encoding: 'utf8' }));
@@ -240,6 +243,8 @@ try {
 } finally {
   await browser.close();
   await svc('/sites?company_public_id=like.cl_*', { method: 'DELETE' }).catch(() => {});
+  await svc(`/sites?company_public_id=in.(${AWAY.join(',')})`, { method: 'DELETE' }).catch(() => {});
+  for (const c of AWAY) await move(`${c}_away`, c).catch(() => {});
   await svc('/laruhp_company_plans?features->>client_of=eq.cmp_test', { method: 'DELETE' }).catch(() => {});
   await svc('/laruhp_company_plans?cid=eq.cmp_test', { method: 'PATCH', body: JSON.stringify({ plan: 'hp-bot-seo' }) }).catch(() => {});
 }
