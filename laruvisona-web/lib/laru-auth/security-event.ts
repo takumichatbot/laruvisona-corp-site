@@ -41,6 +41,9 @@ export const ACTIVITY_TYPES = {
   chat_message: 'chat', // 担当者が入っている会話に、お客さまが書いた（その会話の担当者だけ。id＝会話の ID）
   visit_request: 'chat', // 来店のご希望が入った（AI が予約を決めずに、担当者へ回した。id＝来店希望の番号）
   booking_change: 'chat', // チャットで取れた予約を「変えたい」「取り消したい」と言われた（id＝来店希望の番号）
+  // アプリで申し込んだ LARU CALL の、番号の用意（larubot へのお願い 028 の 1 章。会社の管理者へ 1 回ずつ。id は使わない）
+  number_fee_due: 'call', // 番号の用意代のお支払いが、まだ（払うまで、番号の用意は始まらない）
+  number_ready: 'call', // 受付の番号の用意ができた
 } as const;
 /** 上限の知らせの id。ほかの値は、知らない種類として控えるだけ（文を決められないものを、端末に出さない） */
 const LIMIT_IDS = new Set(['80', '100']);

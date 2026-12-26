@@ -244,3 +244,19 @@ test('チャットの知らせ 3 つ（chat_message・visit_request・booking_ch
 test('予約の知らせ：電話・チャット・ホームページのどれで入っても同じ形なので、題に電話のサービス名を出さない', () => {
   assert.deepEqual(activityPayload({ type: 'booking', id: '55', cid: 'cmp_a' }), { title: '予約', body: '新しい予約が入りました。', url: '/laru/call/bookings/55?cid=cmp_a' });
 });
+
+test('LARU CALL の番号の用意の知らせ（number_fee_due・number_ready。larubot へのお願い 028 の 1 章）：まだのときはプランの画面・できたら電話のタブ。設定では止まらない', async () => {
+  const { verify, set } = setup();
+  const cases = [
+    ['number_fee_due', '受付の番号の用意が、まだ始まっていません。番号の用意代のお支払いをお願いします。', '/laru/call?cid=cmp_a&open=plans'],
+    ['number_ready', '受付の番号の用意ができました。受付をはじめる準備を、アプリで進められます。', '/laru/call?cid=cmp_a'],
+  ] as const;
+  for (const [type, body, url] of cases) {
+    const e = await verify(set({ cid: 'cmp_a', service: 'call', type, id: '1', audience: [A] }));
+    assert.equal(e.kind, 'activity', type);
+    if (e.kind !== 'activity') continue;
+    assert.deepEqual(activityPayload(e), { title: 'LARU CALL', body, url });
+    const to = await activityTargets(world([{ user_id: A, muted: ['reception', 'booking', 'needs_human', 'form', 'article_ready'] }]).db, { cid: 'cmp_a', audience: [A], type });
+    assert.deepEqual(Array.isArray(to) && to.map((r) => r.id), ['t1'], type);
+  }
+});
