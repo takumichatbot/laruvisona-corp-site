@@ -36,6 +36,14 @@ function infoOf(site: SiteRow): Info {
   };
 }
 
+/** 郵便番号：数字のキーボード（「-」が無い）・全角・「〒」付きで入れても、123-4567 の形にそろえる。7 けたの数字でないものは、入れたまま */
+export function postalText(v: string | undefined): string | undefined {
+  if (v === undefined) return undefined;
+  const t = v.normalize('NFKC').replace(/^〒\s*/, '').trim();
+  const m = /^(\d{3})[-ー−‐–\s]?(\d{4})$/.exec(t);
+  return m ? `${m[1]}-${m[2]}` : t;
+}
+
 /** サイトの中に書いてある電話番号・住所・営業時間のうち、まだ入っていない所だけ */
 function fillOf(info: Info, own: OwnFacts): { add: Partial<Info>; lines: string[] } {
   const add: Partial<Info> = {}; const lines: string[] = [];
@@ -89,7 +97,7 @@ async function seoScreen(e: Env, o: { saved?: boolean; message?: string } = {}):
         help: '80〜120 文字くらいが、検索の結果に収まりやすい長さです。空のときは、サイトの文章から自動で作ります。' },
       { key: 'phone', label: '電話番号', type: 'text', input: 'tel', value: info.phone, max: 40, placeholder: '03-1234-5678', readonly: ro },
       { key: 'place', label: '住所', type: 'group', readonly: ro, fields: [
-        { key: 'postalCode', label: '郵便番号', type: 'text', value: info.postalCode, max: 12, placeholder: '123-4567', readonly: ro },
+        { key: 'postalCode', label: '郵便番号', type: 'text', input: 'tel', value: info.postalCode, max: 12, placeholder: '123-4567', readonly: ro },
         { key: 'city', label: '都道府県・市区町村', type: 'text', value: info.city, max: 80, placeholder: '東京都渋谷区', readonly: ro },
         { key: 'address', label: '番地・建物の名前', type: 'text', value: info.address, max: 160, placeholder: '神南1-2-3 ○○ビル 4F', readonly: ro },
       ] },
@@ -163,7 +171,7 @@ const ops: Module['ops'] = {
       if (price !== undefined) { if (!PRICE_RANGES.some((p) => p.value === price)) throw fieldError('priceRange', '価格帯を選んでください。'); info.priceRange = price === 'none' ? '' : price; }
       const place = vGroup(v, 'place');
       if (place) {
-        text('postalCode', vText(place, 'postalCode'), 12, 'place.postalCode');
+        text('postalCode', postalText(vText(place, 'postalCode')), 12, 'place.postalCode');
         text('city', vText(place, 'city'), 80, 'place.city');
         text('address', vText(place, 'address'), 160, 'place.address');
       }
