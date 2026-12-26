@@ -155,6 +155,9 @@ async function translateScreen(e: Env, o: { locale?: string; sample?: Sample; co
   const allowed = planHas(plan, 'translate');
   const done = sObj(site.settings_json, 'translations');
   const url = publicUrl(site);
+  // 訳したあとに増えた文（読めなければ、前に訳し残した数だけを出す）
+  const more = Object.keys(done).length ? await e.api('GET', `/api/ai/translate?siteId=${site.id}`) : null;
+  const leftOf = (code: string, rest: number) => Math.max(rest, Number((more?.ok ? more.data?.left : null)?.[code]) || 0);
   const blocks: Block[] = [];
   blocks.push({ type: 'note', tone: 'info', title: 'サイトを、ほかの言葉でも読めるようにします', text: 'サイトの文章を、AI が英語・中国語・韓国語に訳します。問い合わせのフォーム・予約・ショップの画面も、その言葉になります。外国語のスマートフォンやパソコンで開いた人には、その言葉のページへのボタンが出ます。文章・商品・予約のメニューを変えたら、もう一度押すと、増えた分だけを訳します。' });
   if (!allowed) blocks.push({ type: 'note', tone: 'info', text: '多言語翻訳は、HP + Bot + SEOプラン以上で使えます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
@@ -164,7 +167,7 @@ async function translateScreen(e: Env, o: { locale?: string; sample?: Sample; co
   }
   const items: Row[] = LOCALES.map((l) => {
     const info = done[l.code] && typeof done[l.code] === 'object' ? done[l.code] as { translatedAt?: string; textCount?: number; rest?: number } : null;
-    const rest = Number(info?.rest) || 0;
+    const rest = info ? leftOf(l.code, Number(info.rest) || 0) : 0;
     const run: Action | undefined = write && allowed ? {
       label: rest ? '続きを訳す' : info ? '訳し直す' : 'AI で訳す', method: 'POST', path: doPath('translate.run', { site: site.id, locale: l.code }),
       confirm: { title: `${l.label}に訳しますか？`, text: '1 分ほどかかることがあります。終わるまで、この画面のままお待ちください。', ok: rest ? '続きを訳す' : info ? '訳し直す' : 'AI で訳す' },
@@ -178,6 +181,7 @@ async function translateScreen(e: Env, o: { locale?: string; sample?: Sample; co
       ...(run ? { press: run, meta: rest ? `残り ${count(rest)}件` : info ? '訳し直す' : '訳す' } : {}),
     };
   });
+  if (allowed && LOCALES.some((l) => done[l.code] && leftOf(l.code, 0) > 0)) blocks.push({ type: 'note', tone: 'warn', title: 'まだ訳していない文があります', text: '訳したあとに増えた文章・商品・予約のメニューは、日本語のまま出ます。下の言葉を押すと、増えた分だけを訳します。' });
   blocks.push({ type: 'list', id: 'locales', items });
   if (url) {
     const ready = LOCALES.filter((l) => done[l.code]);
