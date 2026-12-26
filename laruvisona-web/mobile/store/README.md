@@ -35,6 +35,11 @@ GitHub Actions（.github/workflows/laru-ios-testflight.yml）の `ios/asc-apply`
 8. 1.0.1 を審査へ出す：`apply.json` を、いったん `{"only": "submit", "submit": {"version": "1.0.1", "build": "<TestFlight の番号>", "inAppPurchases": ["jp.laruvisona.laru.call.number_setup"]}}` の形にして `ios/asc-status`（見るだけ）→ `ios/asc-apply`（出す）。
    版・ビルド・商品の用意がそろっていて、ほかの提出が終わっているときだけ出る（`tools/isolated/asc/submit-check.py` で確かめた）。出したら `apply.json` を元に戻す。承認されても、公開は手動のまま
 
+## 新しい版がストアに出た日にすること
+
+- サーバーの `lib/app-version.ts` の `latest`（iPhone は `ios`・Android は `android`）を、出た版に上げて本番へ出す。古い版の人のホームに「新しい版があります」と出る（1.0.1／1.0.2 からの機能。`tools/isolated/v2/app-update-check.mjs`）。
+  **ストアに出る前には上げない**（更新しに行っても、まだ無いため）。`min` は、古い版ではお金・データを正しく扱えなくなったときだけ上げる（上げると、その版より古いアプリは、更新するまで使えない）
+
 ## 提出の記録
 
 - **1.0.1 と一緒に審査へ出す商品**：LARU CALL 番号の用意代（`jp.laruvisona.laru.call.number_setup`・¥1,100・1 回きり。2026-12-26 のオーナーの決定で、Web と同じ金額をアプリでも取る）。

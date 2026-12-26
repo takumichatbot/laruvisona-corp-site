@@ -43,7 +43,7 @@ import { photoPageOf, photoSourceSheet, sourcesFor, type PhotoTools } from './ph
 import { previewFrames, previewPage } from './preview-html';
 import type { Upload } from './screens-form';
 import { AI_NOTICE, aiAnswerKey, opensAiPage, readAnswer, writeAnswer, type AiAnswer } from './ai-consent';
-import { closeTopSheet, confirmSheet, openSheet, sheetOpen } from './sheet';
+import { closeAllSheets, closeTopSheet, confirmSheet, openSheet, sheetOpen } from './sheet';
 import { laruErrorText, LaruAuthError, DELETE_CONFIRM_WORD, type LaruStep } from './laru-auth-core';
 import { api, ApiError, setRenderedCompany } from './api';
 import { routeFromUrl, type AppRoute } from './routes';
@@ -57,6 +57,8 @@ import { dropLogin, keepLogin, keepName, keepNow, keepWish, openLogin, readKeep,
 import { androidTextScale, deviceWord, isAndroid, openNotificationSettings, thisDevice } from './device';
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
+import { offerUpdate, readUpdate, updateLater } from './app-update';
+import { storeName, type Update } from './app-update-core';
 import { headerBottom, keepFocusedFieldVisible, reveal } from './keyboard';
 import { applyTextScale, followTextSize, scaleToK } from './text-size';
 import { enterKeys } from './enter-key';
@@ -895,10 +897,14 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     };
     if (canOffer) paintOffer(plansCache?.services ?? null);
     void Promise.all([servicesP.catch(() => null), offerP]).then(([sv]) => { if (live(t)) paintOffer(sv); });
+    // 新しい版があるとき（app-update.ts）：名前のすぐ下に 1 枚だけ。「あとで」で、その版については、もう出さない
+    const news = h('div', { class: 'offer-slot', hidden: true });
+    void offerUpdate().then((u) => { if (u && live(t)) { news.replaceChildren(updateCard(u, news)); news.hidden = false; } }, () => undefined);
     page({ title: 'ホーム', tab: 'home', home: true, refresh: () => homeScreen({ quiet: true }), keep: quiet },
       h('div', { class: 'greet', 'data-testid': 'home' },
         h('span', { class: 'greet-date', text: todayLabel() }),
         greet),
+      news,
       sites.length ? null : start,
       summary,
       plansEntry,
@@ -920,6 +926,28 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     }, () => undefined);
     void formsP.then((forms) => { if (live(t)) { data = { ...data, forms }; paintTodo(); } });
   } catch (e) { handleError(e, homeScreen, t, { title: 'ホーム', tab: 'home', home: true }); }
+}
+
+/** 「新しい版があります」（ホーム） */
+function updateCard(u: Update, slot: HTMLElement): HTMLElement {
+  return h('section', { class: 'card push-offer update-offer', 'aria-label': '新しい版', 'data-testid': 'update-offer' },
+    h('h2', { class: 'card-title', text: '新しい版があります' }),
+    h('p', { class: 'small', text: `${storeName(u)} で ${u.latest} に更新できます（いまは ${u.now}）。` }),
+    h('div', { class: 'push-offer-actions' },
+      h('button', { type: 'button', class: 'primary', 'data-testid': 'update-open', onClick: () => openExternal(u.url) }, '更新する'),
+      h('button', { type: 'button', class: 'link muted', 'data-testid': 'update-later', onClick: () => { void updateLater(u); slot.replaceChildren(); slot.hidden = true; } }, 'あとで')));
+}
+/** 更新するまで使えない（サーバーが、この版を止めたときだけ）。閉じるボタンは無い。ストアで更新して開き直すと、出なくなる */
+async function watchUpdate(): Promise<void> {
+  const u = await readUpdate();
+  if (u.state !== 'must' || document.querySelector('.must-update')) return;
+  closeAllSheets();                        // 出ている小さな画面は閉じる
+  const title = h('h1', { id: 'must-update-title', text: 'アプリを新しくしてください', tabindex: '-1' });
+  const el = h('div', { class: 'must-update svc-hp', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'must-update-title', 'data-testid': 'must-update' },
+    h('div', { class: 'must-update-in' }, title,
+      h('p', { text: `お使いの版（${u.now}）では、正しく使えない所があります。${storeName(u)} で新しい版（${u.latest}）にしてから、もう一度開いてください。` }),
+      h('button', { type: 'button', class: 'primary', 'data-testid': 'must-update-open', onClick: () => openExternal(u.url) }, `${storeName(u)} を開く`)));
+  app.setAttribute('inert', ''); document.body.append(el); title.focus();
 }
 
 /** サイトのホームを、HP のタブで開く */
@@ -3939,7 +3967,7 @@ const PAY_NOTE = {
   google: '購入は、確定した時点で Google アカウントに請求されます。サブスクリプションは 1 か月ごとに自動で更新され、解約しない限り毎月請求されます。購入のあとは「サブスクリプションの管理」（Google Play の定期購入）から、いつでも管理・解約できます。解約しても、今の期間の終わりまでは使えます。',
 };
 /**
- * アプリの外で開く（LINE の公式の URL だけ）。端末では、WebView の外への移動を Capacitor が OS に渡す
+ * アプリの外で開く（LINE の公式の URL と、LARU のストアのページだけ）。端末では、WebView の外への移動を Capacitor が OS に渡す
  * （電話の tel: と同じ。LINE のアプリが入っていれば LINE が開き、無ければ Safari・Chrome で開く）
  */
 function openExternal(url: string) {
@@ -4581,6 +4609,7 @@ async function start() {
   followDeviceText();                      // 文字の大きさを、端末の設定に合わせる
   keepFocusedFieldVisible();               // キーボードで入力欄が隠れないように（iOS は欄の下が帯に隠れる・Android は送るのが遅い）
   App.addListener('backButton', () => {
+    if (document.querySelector('.must-update')) return void App.minimizeApp();   // 更新するまで使えない画面：後ろの画面は動かさない
     if (closeTopSheet()) return;             // 下から出る小さな画面（確かめ・入力）を先に閉じる
     if (document.querySelector('[data-testid="preview-overlay"]')) return closePreview();
     if (backAction) return backAction();
@@ -4596,6 +4625,7 @@ async function start() {
     followDeviceText(); refitAreas();        // 設定で文字の大きさを変えて、戻ってきたとき
     const away = leftAt ? Date.now() - leftAt : 0;
     leftAt = 0;
+    void watchUpdate();
     if (settingsOpened) { settingsOpened = false; return void refreshShown(true); }   // 通知の許可を直して戻ってきた：すぐ読み直す（画面の位置はそのまま）
     if (playOpened) { playOpened = false; return void backFromPlay(); }               // Google Play で解約などをして戻ってきた
     if (pollAction) return void pollNow();
@@ -4618,6 +4648,7 @@ async function start() {
   pullToRefresh();
   startPolling();
   void pushChannel();                      // Android：通知のチャンネル（「お知らせ」）を用意する
+  void watchUpdate();                      // この版が、もう使えない版になっていないか
   // 開いているときに通知が届いた：いまの会話・一覧を新しくする
   onPushArrive(() => { if (pollAction) void pollNow(); else if (nearTop()) void refreshShown(true); });
   // 通知を押して開いた：行き先を門へ渡す（ログインの前なら控えるだけ・起動の途中なら終わるのを待つ・使っている途中ならすぐ開く）

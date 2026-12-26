@@ -345,6 +345,16 @@ label.check input[type="checkbox"] { width: 22px; height: 22px; flex: none; marg
 :root[data-theme="dark"] .plan-line { background: rgba(255, 255, 255, 0.06); }
 .start-slot[hidden], .offer-slot[hidden] { display: none; }
 .push-offer .small { margin: 6px 0 0; }
+/* 新しい版の知らせ：ホームの中身を下へ押しすぎないように、ボタンは横に並べる */
+.update-offer .push-offer-actions { flex-direction: row; align-items: center; gap: 6px; margin-top: 10px; }
+.update-offer .push-offer-actions > .primary { width: auto; flex: 1 1 auto; min-height: 44px; }
+.update-offer .push-offer-actions > .link { flex: none; align-self: auto; padding: 10px 14px; }
+.update-offer .small { font-size: 13.5px; line-height: 1.6; color: var(--muted); }
+/* 更新するまで使えない画面（この版を止めたときだけ） */
+.must-update { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom)); background: var(--bg); overflow: auto; }
+.must-update-in { width: 100%; max-width: 420px; text-align: left; }
+.must-update h1 { margin: 0; font-size: 24px; line-height: 1.45; outline: none; }
+.must-update p { margin: 14px 0 24px; font-size: 15px; line-height: 1.8; color: var(--text-2, var(--ink)); }
 .push-offer-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .push-offer-actions > .link { align-self: center; }
 button.link.small { min-height: 32px; padding: 0; font-size: 12.5px; }
