@@ -8,7 +8,7 @@ export type ServiceKey = 'hp' | 'bot' | 'seo' | 'call';
 
 /** rule：買う前に知っておく上限（チャットの AI の返事の、月の回数など） */
 export type PlanDef = { kind: 'plan'; service: ServiceKey; plan: string; name: string; lead: string; rule?: string; apple: string; google: string };
-export type ExtraDef = { kind: 'extra'; service: 'call'; id: string; name: string; lead: string; calls: number; apple: string; google: string };
+export type ExtraDef = { kind: 'extra'; service: 'call'; id: string; name: string; lead: string; rule?: string; calls: number; apple: string; google: string };
 /**
  * LARU CALL のオプション（larubot.tokyo 側の 18 回目の返事・出荷 325）。rule はアプリでの上限の決まり。
  * group：どれか 1 つだけ持てるまとまり（outbound＝発信。フォローコールと営業電話（AI）の 3 段。ストアでは 1 つの定期購入のグループ）。
@@ -68,6 +68,19 @@ export const EXTRAS: ExtraDef[] = [10, 50].map((calls) => ({
   apple: `jp.laruvisona.laru.call.extra_${calls}`, google: `call_extra_${calls}`,
 }));
 
+/**
+ * LARU CALL の番号の用意代（はじめの 1 回だけ。2026-12-26・オーナーの決定：Web と同じ金額を、アプリでも取る）。
+ * 追加の件数の一覧には並べない。larubot が「この会社は、まだ払っていない」と答えたとき（services.call.number_fee が due）だけ、プランの画面に出す
+ */
+export const NUMBER_FEE: ExtraDef = {
+  kind: 'extra', service: 'call', id: 'number_setup', name: '番号の用意代', calls: 0,
+  lead: 'お電話の受付に使う番号を用意する費用です。はじめの 1 回だけです。',
+  rule: 'お支払いのあとに、番号の用意を始めます。用意ができたら、メールでお知らせします。',
+  apple: 'jp.laruvisona.laru.call.number_setup', google: 'call_number_setup',
+};
+/** アプリで LARU CALL を申し込む前に、いっしょに出す文（値段はストアから） */
+export const numberFeeNote = (price: string) => `はじめてのお申し込みでは、月額のほかに、番号の用意代 ${price} が 1 回だけかかります。お電話の受付に使う番号を用意する費用です。プランのお申し込みのすぐあとに、この画面でお支払いいただきます。`;
+
 /*
   LARU CALL のオプション（月払い・自動更新）。名前と説明は larubot の管理画面のプランの画面・LARU CALL のページと同じ。
   上限と決まり（rule）は 18 回目の返事の 3 章と 19 回目の 2 章の言葉（larubot と同じ）。分数は Web と同じ数え方（1 分単位の切り上げ）。
@@ -113,7 +126,7 @@ export const SALES_CALL_NOTE = {
 export const OUTBOUND_NOTE = 'フォローコールと営業電話（AI）は、どれか 1 つをご契約いただけます。ほかの 1 つをアプリでご契約中のときは、そのご契約からの変更になります。';
 export const OPTION_NOTE = 'オプションは、アプリで LARU CALL の基本プランをご契約中の会社が追加できます。基本プランが終わると、オプションも使えなくなります（オプションの定期購入は、別に解約してください）。分数は 1 分単位の切り上げです。';
 
-export const ITEMS: ItemDef[] = [...PLANS, ...OPTIONS, ...EXTRAS];
+export const ITEMS: ItemDef[] = [...PLANS, ...OPTIONS, ...EXTRAS, NUMBER_FEE];
 
 /**
  * 同時に 1 つしか持てない間柄か（同じサービスのプランどうし・同じまとまりのオプションどうし）。

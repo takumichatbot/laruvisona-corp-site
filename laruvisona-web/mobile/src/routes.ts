@@ -13,9 +13,9 @@ export type AppRoute =
    */
   | { kind: 'laru'; target: 'call.reception' | 'chat.conversation' | 'seo.article'; id: string; cid: string | null }
   /**
-   * larubot の画面（予約表・予約 1 件・フォームの受付 1 件。larubot の 31 回目の 1-3）。params：その画面の値（id）
+   * larubot の画面（予約表・予約 1 件・フォームの受付 1 件。larubot の 31 回目の 1-3。来店希望 1 件は「Web の返事 08」の 4 章）。params：その画面の値（id）
    */
-  | { kind: 'laruScreen'; screen: 'call.bookings' | 'call.booking' | 'bot.crm.form_receipt' | 'account.mail_access'; params: Record<string, string>; cid: string | null }
+  | { kind: 'laruScreen'; screen: 'call.bookings' | 'call.booking' | 'bot.crm.form_receipt' | 'bot.crm.visit' | 'account.mail_access'; params: Record<string, string>; cid: string | null }
   /** 月の上限の知らせ（ai_limit・call_limit。larubot の「Web の返事 07」の 1 章）：そのサービスの「プランとお支払い」 */
   | { kind: 'plans'; service: 'call' | 'bot' | 'hp' | 'seo'; cid: string | null }
   | { kind: 'tab'; tab: 'call' | 'chat' | 'hp' | 'seo'; cid?: string | null } | { kind: 'home' };
@@ -38,6 +38,9 @@ export function routeFromUrl(raw: unknown): AppRoute {
   const tab = /^\/laru\/(call|chat|hp|seo)$/.exec(u.pathname);
   // open=plans：タブではなく、そのサービスのプランの画面（この印を知らない前の版は、タブを開く）
   if (tab && u.searchParams.get('open') === 'plans') return { kind: 'plans', service: tab[1] === 'chat' ? 'bot' : tab[1] as 'call' | 'hp' | 'seo', cid };
+  // open=visit：チャットで入った来店希望（予約の変更・取り消しのご希望も）の 1 件（この印を知らない前の版は、チャットのタブを開く）
+  const visit = tab?.[1] === 'chat' && u.searchParams.get('open') === 'visit' ? u.searchParams.get('id') ?? '' : '';
+  if (ITEM_ID.test(visit)) return { kind: 'laruScreen', screen: 'bot.crm.visit', params: { id: visit }, cid };
   if (tab) return { kind: 'tab', tab: tab[1] as 'call' | 'chat' | 'hp' | 'seo', cid };
   // その 1 件（受付・会話・記事）。予約は 1 件を開く口がまだ無いので、予約表を開く（28 回目の 4 章）
   const item = /^\/laru\/(call\/receptions|chat\/conversations|seo\/articles)\/([^/]+)$/.exec(u.pathname);

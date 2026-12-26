@@ -64,7 +64,7 @@ import { growing, oneLine, refitAreas } from './grow';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
 import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, runningOnDevice, storeProducts } from './billing';
-import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
+import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, NUMBER_FEE, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, numberFeeNote, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
 import { isAppleTx, storeKind, type StoreTx } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
@@ -651,9 +651,9 @@ async function laruNotice(r: Extract<AppRoute, { kind: 'tab' | 'laru' | 'laruScr
   if (r.kind === 'tab') return go(r.tab);
   if (r.kind === 'plans') return plansScreen(r.service, null, '', () => void go(r.service === 'bot' ? 'chat' : r.service));   // 月の上限の知らせ
   if (r.kind === 'laruScreen' && r.screen === 'account.mail_access') return laruScreen('account', r.screen, {}, () => void accountScreen(), { title: 'あなたのメールが見られた記録' });
-  const tab: TabId = r.kind === 'laruScreen' ? (r.screen === 'bot.crm.form_receipt' ? 'chat' : 'call') : r.target === 'call.reception' ? 'call' : r.target === 'chat.conversation' ? 'chat' : 'seo';
+  const tab: TabId = r.kind === 'laruScreen' ? (r.screen === 'bot.crm.form_receipt' || r.screen === 'bot.crm.visit' ? 'chat' : 'call') : r.target === 'call.reception' ? 'call' : r.target === 'chat.conversation' ? 'chat' : 'seo';
   const back: Back = () => void go(tab);
-  if (r.kind === 'laruScreen') return laruScreen(tab === 'chat' ? 'chat' : 'call', r.screen, r.params, back, { title: r.screen === 'call.bookings' ? '予約表' : r.screen === 'call.booking' ? '予約' : 'フォームの受付' });
+  if (r.kind === 'laruScreen') return laruScreen(tab === 'chat' ? 'chat' : 'call', r.screen, r.params, back, { title: r.screen === 'call.bookings' ? '予約表' : r.screen === 'call.booking' ? '予約' : r.screen === 'bot.crm.visit' ? '来店希望' : 'フォームの受付' });
   if (r.target === 'call.reception') return receptionScreen(r.id, back);
   if (r.target === 'chat.conversation') return conversationScreen(r.id, back);
   return articleScreen(r.id, back);
@@ -1885,7 +1885,16 @@ function detailFail(fail: DataFail, frame: (...body: Body) => void, again: () =>
 
 /* ── 電話（LARU CALL）：受付の一覧・受付票・対応済み ── */
 function callSetupNote(call: CallPlan | null, hasMenu = false): HTMLElement | null {
+  // 番号の用意代がまだ：払うまで、番号の用意は始まらない（電話がまだ受けられないわけと、することを、いちばんに）
+  if (call?.plan && call.number_fee === 'due') {
+    const el = note('受付の番号の用意が、まだ始まっていません。番号の用意代（はじめの 1 回だけ）をお支払いいただくと、用意を始めます。', 'warn', 'call-setup-note');
+    el.append(h('button', { type: 'button', class: 'secondary', 'data-testid': 'call-number-fee', onClick: () => void plansScreen('call', itemStoreId(NUMBER_FEE), '', () => void go('call')) }, '番号の用意代を支払う'));
+    return el;
+  }
   if (!call || !call.setup || call.setup === 'ready') return null;
+  if (call.number_fee === 'paid') {
+    return note(`受付の番号を用意しています。用意ができたら、メールでお知らせします。そのあいだに、受付の内容を${hasMenu ? '右上の「メニュー」' : '下の「LARU CALL の設定」'}から決められます。`, 'info', 'call-setup-note');
+  }
   return note(call.setup === 'preparing'
     ? 'LARU CALL の準備を進めています。準備ができると、ここにお電話の受付が並びます。'
     : `LARU CALL の準備（電話番号・受付の内容）が、まだ済んでいません。${hasMenu ? '右上の「メニュー」' : '下の「LARU CALL の設定」'}から進められます。`, 'info', 'call-setup-note');
@@ -2207,7 +2216,8 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   if (!live(t)) return;
   page({ title: 'LARUbot', eyebrow: 'チャット', tab: 'chat', refresh: () => reload(true), keep: quiet, pill: menuGroups(menu, 'chat').length ? menuPill('chat') : before ? tag('ご契約前', 'muted') : null },
     before ? beforeNote('chat') : planLine('chat', services),
-    services?.bot?.limit === 'reached' ? note(CHAT_LIMIT, 'warn', 'chat-limit') : null,
+    services?.bot?.limit === 'reached' ? note(CHAT_LIMIT, 'warn', 'chat-limit')
+      : services?.bot?.ai_replies?.level === 'warn' ? note(`今月の AI の返事は、残り ${count(services.bot.ai_replies.left)} 回です（${count(services.bot.ai_replies.included)} 回のうち）。来月1日に、0 から数え直します。`, 'info', 'chat-limit-near') : null,
     list.sample ? sampleLine() : null,
     fresh ? firstUse(t, 'chat', menu, () => reload(false), [
       { screen: 'bot.qa', title: 'AI に答えを教える', sub: 'よく聞かれることと、その答えを入れます。' },
@@ -3948,6 +3958,7 @@ const LB_SOURCE: Record<string, string> = { app_store: 'App Store', google_play:
 const LIMIT_REACHED = '上限に達しました（来月1日にもどります）';
 /** チャットのタブの上に出す：AI が答えなくなった訳と、いま何をすればよいか（「Web の返事 07」の 1 章。上のプランに替えると、その場で再開する） */
 const CHAT_LIMIT = '今月の AI の返事は、上限に達しました（来月1日にもどります）。それまでのお問い合わせは「担当者待ち」に入るので、ここから返信してください。「プランとお支払い」で上のプランを選ぶと、すぐに再開します。';
+const count = (n: number) => n.toLocaleString('en-US');
 function laruPlanName(service: ServiceKey, plan: string | null | undefined): string {
   if (!plan) return '';
   if (plan === 'free') return '無料プラン';
@@ -3961,12 +3972,14 @@ function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan):
   const name = sp.source === 'laru_hp' ? '' : laruPlanName(service, sp.plan);
   const src = sp.plan === 'free' ? '' : sp.source ? LB_SOURCE[sp.source] ?? '' : '';
   const what = name && src ? `${name}（${src}）` : name || src || '—';
-  const free = service === 'bot' && sp.plan === 'free' ? FREE_BOT_NOTE : '';
+  const ai = service === 'bot' ? sp.ai_replies ?? null : null;   // 今月の AI の返事（上限の無い会社・数を読めないときは null。何も出さない）
+  const free = service === 'bot' && sp.plan === 'free' && !ai ? FREE_BOT_NOTE : '';
   const notes: string[] = [`この会社の ${product}：${what}${free}${until ? `。${until}` : ''}`];
   // Web でご契約のプラン：どこで手続きするかを、文で出す（リンクは置かない。larubot の 22 回目の返事の 4-5）
   if (sp.manage === 'web') notes.push('このプランは Web でのご契約です。アプリからは変更できません。変更・解約は、Web の管理画面（larubot.tokyo）でお手続きください。');
   const reached = sp.limit === 'reached' && service !== 'call';   // LARU CALL の上限は、別の知らせ（callStatusNote）で出す
   if (reached) notes.push(service === 'bot' ? `今月の AI の返事は、${LIMIT_REACHED}` : LIMIT_REACHED);
+  else if (ai) notes.push(`今月の AI の返事：${count(ai.used)} / ${count(ai.included)} 回（来月1日に 0 にもどります）`);
   if (notes.length > 1) notes[0] += '。';   // 続きの文があるときは、区切る
   return note(notes.join(' '), reached ? 'warn' : 'info', 'plans-current');
 }
@@ -4073,6 +4086,12 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const swaps = (d: ItemDef): boolean => items.some((x) => sameSlot(d, x) && holds(x));
   // アプリでは買えないご契約（Web・個別のご契約・LARU HP のプランに含む分）：サーバーが断るので、押せない形にして、わけを名前に出す
   const elsewhere = elsewhereLabel(service, st, svcPlan);
+  // LARU CALL の番号の用意代（はじめの 1 回だけ）。larubot が「まだ払っていない」と答えた会社だけ
+  // ahead＝これから申し込む（月額といっしょに知らせる）・now＝基本プランは済んでいて、あとは用意代だけ
+  const feePrice = products.get(itemStoreId(NUMBER_FEE))?.displayPrice ?? '';
+  const feeDue = callPlan?.number_fee === 'due';
+  const feeNow = feeDue && !!callPlan?.plan && !elsewhere;
+  const feeAhead = feeDue && !callPlan?.plan;
 
   const nextCard = bought ? await nextSteps(bought) : null;
   if (!live(t)) return;
@@ -4094,19 +4113,21 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     const mine = holds(d);
     // この端末の購入が別の会社のもの：同じ枠のものは買えない（買うと、その会社のプランが替わってしまう）
     const other = d.kind !== 'extra' && items.some((x) => (x === d || sameSlot(d, x)) && foreign(x));
-    const label = mine ? 'ご契約中' : foreign(d) ? '別の会社でご契約中' : other ? `${storeAccount}は購入できません` : elsewhere ? elsewhere : nextOf(d) ? '次の更新から変わります' : !p ? '今は購入できません' : d.kind === 'plan' && (ownedPlan || boughtElsewhere) ? 'このプランに変更' : d.kind === 'option' && swaps(d) ? 'これに変更' : d.kind === 'option' ? '追加する' : '購入する';
+    const noFee = feeAhead && d.kind === 'plan' && !feePrice;   // 用意代の商品を読めない：プランだけ売ると、番号の用意が始まらない
+    const label = mine ? 'ご契約中' : foreign(d) ? '別の会社でご契約中' : other ? `${storeAccount}は購入できません` : elsewhere ? elsewhere : nextOf(d) ? '次の更新から変わります' : !p || noFee ? '今は購入できません' : d === NUMBER_FEE ? '支払う' : d.kind === 'plan' && (ownedPlan || boughtElsewhere) ? 'このプランに変更' : d.kind === 'option' && swaps(d) ? 'これに変更' : d.kind === 'option' ? '追加する' : '購入する';
     return h('button', { type: 'button', class: mine || other ? 'secondary' : 'primary', 'data-testid': `buy-${d.service}-${itemKey(d)}`,
-      disabled: (mine || other || !!elsewhere || nextOf(d) || !p || !isAdmin || !store || (boughtElsewhere && d.kind === 'plan')) || undefined,
+      disabled: (mine || other || !!elsewhere || nextOf(d) || !p || noFee || !isAdmin || !store || (boughtElsewhere && d.kind === 'plan')) || undefined,
       onClick: async (ev: Event) => {
         if (busy) return;
         busy = true; storeBusy = true;
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;
         show('購入の手続きをしています…', 'info', btn);
-        const r = await buy(d).finally(() => { busy = false; storeBusy = false; });
-        if (r.ok) forgetPlans();
+        const r = await buy(d, { feeShown: feeAhead && d.kind === 'plan' }).finally(() => { busy = false; storeBusy = false; });
+        if (r.ok || r.changed) forgetPlans();
         if (!live(t)) { if (r.message) toast(r.message); return; }   // 待っているあいだに別の画面へ移った：買えたかどうかは、必ず知らせる
-        if (r.ok) return void again(r.message, r.started ? d : null);
+        if (r.ok) return void again(r.message, r.started && d !== NUMBER_FEE ? d : null);
+        if (r.changed) return void again(r.message);   // お支払いの内容が変わっていた：新しい内容を出してから、選び直してもらう
         btn.disabled = false;
         show(r.message, r.cancelled ? 'info' : 'warn', btn);
       } }, label);
@@ -4140,12 +4161,13 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
         h('h2', { class: 'card-title' }, h('span', { class: 'plan-of', text: info.product }), h('span', { text: d.name })),
         holds(d) ? tag('ご契約中', 'live') : nextOf(d) ? tag('次の更新から', 'accent') : d.kind === 'option' && d.recommend ? tag('おすすめ', 'accent') : null),
       h('p', { class: 'plan-lead', text: d.lead }),
-      d.kind !== 'extra' && d.rule ? h('p', { class: 'small plan-rule', 'data-testid': `plan-rule-${itemKey(d)}`, text: d.rule }) : null,
+      d.rule ? h('p', { class: 'small plan-rule', 'data-testid': `plan-rule-${itemKey(d)}`, text: d.rule }) : null,
       d.kind === 'option' ? optionState(d.option) : null,
       d.kind === 'option' && d.link ? h('button', { type: 'button', class: 'link small', 'data-testid': `plan-link-${d.option}`, onClick: () => void openPage(d.link!.url) }, d.link.label) : null,
       h('p', { class: 'plan-price' },
         h('strong', { text: p ? p.displayPrice : '—' }),
         h('span', { text: d.kind === 'extra' ? '（1 回のお支払い）' : ' ／ 月（自動更新）' })),
+      feeAhead && feePrice && d.kind === 'plan' ? h('p', { class: 'small plan-fee', 'data-testid': `plan-fee-${itemKey(d)}`, text: `＋ はじめの 1 回だけ、番号の用意代 ${feePrice}` }) : null,
       renewLine(d),
       buyButton(d));
   };
@@ -4187,6 +4209,12 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
         : !isAdmin
           ? note('購入とプランの変更は、会社の管理者が行えます。', 'info', 'plans-not-admin')
           : null;
+  // 番号の用意代：これから申し込む会社には、プランの上で先に知らせる。基本プランが済んだ会社には、いちばん上に「あと 1 つ」として出す
+  const feeNote = !feeAhead || !products.size ? null
+    : feePrice ? note(numberFeeNote(feePrice), 'info', 'plans-number-fee-note')
+      : note('番号の用意代（はじめの 1 回だけ）の値段を、ストアから読み込めませんでした。時間をおいて、画面を開き直してください。', 'warn', 'plans-number-fee-note');
+  const feeCard = feeNow ? h('section', { class: 'section', 'aria-label': '番号の用意代', 'data-testid': 'plans-number-fee' },
+    h('h2', { class: 'section-title', text: 'あと 1 つ、番号の用意代のお支払い' }), card(NUMBER_FEE)) : null;
   const plans = items.filter((d) => d.kind === 'plan');
   const options = items.filter((d) => d.kind === 'option' && !d.group);
   const outbound = items.filter((d) => d.kind === 'option' && d.group === 'outbound');
@@ -4194,12 +4222,14 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   take(t);
   frame(
     msg,
+    feeCard,
     nextCard,
     current,
     foreignNote,
     callNote,
     optionsOrphan,
     warn,
+    feeNote,
     h('div', { class: 'plan-list', 'data-testid': `plans-list-${service}` }, ...plans.map(card)),
     service === 'hp' || service === 'bot' ? h('p', { class: 'plan-lead', 'data-testid': 'plans-ai-note', text: AI_REPLY_NOTE }) : null,
     options.length ? h('h2', { class: 'section-title', text: 'オプション（LARU CALL）' }) : null,

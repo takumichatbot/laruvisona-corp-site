@@ -42,6 +42,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
   const storeSeen = new Map(); // store_ref → { at, state }
   const bought = new Map();    // cid → Map(store_ref → ストアの口に届いた、いちばん新しい状態)
   const callPlans = new Set(); // アプリの LARU CALL の基本プランが使える会社（オプションの確かめ・18 回目の 3 章）
+  const fees = new Map();      // cid → 'due'｜'paid'（LARU CALL の番号の用意代。/__test/hp/number-fee で「かかる会社」にする。028 の 1 章）
   let issued = 0;             // 出したサーバーの札の数（札の口を何回呼ばれたか）
 
   const exists = (cid) => typeof cid === 'string' && !closed.has(cid) && (extra.has(cid) || companies().some((c) => c.cid === cid));
@@ -90,8 +91,14 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     if (typeof cid !== 'string' || !cid) return fail(400, 'invalid_request');
     if (kind === 'eligibility') {
       if (!exists(cid)) return [200, { allowed: false, reason: 'company_gone', error_description: '会社が見つかりません（偽物の文）' }];
-      if (!STORE_PRODUCT.test(body.product || '') && !/^call\.extra_(10|50)$/.test(body.product || '')) return fail(400, 'invalid_product');
+      if (!STORE_PRODUCT.test(body.product || '') && !/^call\.(extra_(10|50)|number_setup)$/.test(body.product || '')) return fail(400, 'invalid_product');
       store.push({ kind, ...body });
+      const fee = fees.get(cid) ?? null;
+      if (body.product === 'call.number_setup') {
+        const no = !callPlans.has(cid) ? 'no_call_plan' : fee === 'paid' ? 'already_paid' : fee !== 'due' ? 'number_ready' : null;
+        return [200, { allowed: !no, reason: no ?? 'ok', error_description: no ? '番号の用意代は買えない（偽物の文）' : null }];
+      }
+      if (fee === 'due' && /^(?:jp\.laruvisona\.laru\.)?call\.[a-z]+\.monthly$/.test(body.product || '')) return [200, { allowed: true, reason: 'ok', error_description: null, number_fee: 'due' }];
       if (/^call_option\./.test(body.product || '') && !callPlans.has(cid)) return [200, { allowed: false, reason: 'no_call_plan', error_description: 'LARU CALL の基本プランが無い（偽物の文）' }];
       return [200, { allowed: true, reason: 'ok', error_description: null }];
     }
@@ -113,9 +120,10 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
       if (p) { const mine = bought.get(cid) ?? new Map(); mine.set(body.store_ref, { service: p[1], plan: p[2], ...body }); bought.set(cid, mine); }
     }
     if (kind === 'credits') {
-      const m = /^call\.extra_(10|50)$/.exec(body.product || '');
+      const m = /^call\.(?:extra_(10|50)|number_setup)$/.exec(body.product || '');
       if (!m) return fail(400, 'invalid_product');
       if (!['purchased', 'revoked'].includes(body.state ?? 'purchased')) return fail(400, 'invalid_state');
+      if (!m[1]) { if (reason === 'applied') fees.set(cid, body.state === 'revoked' ? 'due' : 'paid'); return [200, { cid, applied: reason === 'applied', reason, credits: { added: null, left: null } }]; }
       return [200, { cid, applied: reason === 'applied', reason, credits: { added: Number(m[1]) * (body.quantity || 1), left: null } }];
     }
     const m = STORE_PRODUCT.exec(body.product || '');
@@ -148,7 +156,9 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     issueServerToken,
     /** その会社が、アプリ内課金で買ったもの（ストアの口に届いた、いまの状態） */
     bought: (cid) => [...(bought.get(cid)?.values() ?? [])],
-    reset() { bought.clear(); tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); },
+    /** LARU CALL の番号の用意代（due・paid・null） */
+    fee: (cid) => fees.get(cid) ?? null,
+    reset() { bought.clear(); tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); fees.clear(); },
     async handle(req, url, rawBody, bearer) {
       const route = `${req.method} ${url.pathname}`;
       let body = {};
@@ -208,6 +218,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
         payments.set(body.cid, { state: body.state, account: body.state === 'none' ? null : `acct_fake_${crypto.randomBytes(6).toString('hex')}`, charges_enabled: body.charges_enabled === true, can_continue: body.can_continue === true });
         return [200, { ok: true }];
       }
+      if (route === 'POST /__test/hp/number-fee') { if (body.state) fees.set(body.cid, body.state); else fees.delete(body.cid); return [200, { ok: true }]; }
       if (route === 'POST /__test/hp/store-down') { storeDown = body.down === true; return [200, { ok: true, down: storeDown }]; }
       if (route === 'GET /__test/hp/state') return [200, { calls, store, server_tokens: issued, entitlements: Object.fromEntries(ents), payments: Object.fromEntries([...payments].map(([k, v]) => [k, { state: v.state, can_continue: v.can_continue }])) }];
       return null;

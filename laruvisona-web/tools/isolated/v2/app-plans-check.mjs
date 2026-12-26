@@ -146,6 +146,34 @@ await step('下の方の商品：買えなかったわけは、押したボタ�
   ok('復元できなかったわけも、ボタンのすぐ下に見える', v.under && v.shown, JSON.stringify(v));
   await ctx.unroute('**/api/laru/store/apple'); await click('nav-back');
 });
+// 2026-12-26：LARU CALL の番号の用意代（はじめの 1 回だけ）。申し込む前に知らせる → 基本プランを買う → 用意代を払う → 払ったあとの案内
+await step('LARU CALL の番号の用意代', async () => {
+  await fetch(L + '/__test/hp/number-fee', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid: A, state: 'due' }) });
+  await click('open-plans-call'); await p.waitForSelector('[data-testid="plans-number-fee-note"]'); await settle(); await look('plans-call-fee-before');
+  ok('申し込む前に、用意代と、いつ払うかが分かる', /月額のほかに、番号の用意代 ¥1,100 が 1 回だけかかります/.test(await text('plans-number-fee-note')) && /この画面でお支払いいただきます/.test(await text('plans-number-fee-note')), await text('plans-number-fee-note'));
+  for (const k of ['entry', 'standard', 'pro']) ok(`${k} のカードにも、値段の下に出る`, await text(`plan-fee-${k}`) === '＋ はじめの 1 回だけ、番号の用意代 ¥1,100', await text(`plan-fee-${k}`));
+  ok('用意代だけを先には買えない（一覧に並ばない）', !await has('buy-call-number_setup'));
+  let asked = null; p.on('request', (r) => { if (r.url().endsWith('/api/laru/store/intent')) asked = JSON.parse(r.postData() || '{}'); });
+  await click('buy-call-entry'); await p.waitForSelector('[data-testid="plans-number-fee"]'); await settle(); await look('plans-call-fee-due');
+  ok('用意代を知らせてあることを、サーバーへ伝える', asked?.number_fee_shown === true, JSON.stringify(asked));
+  ok('買ったあと：いちばん上に「あと 1 つ」', /あと 1 つ、番号の用意代のお支払い/.test(await text('plans-number-fee')) && /¥1,100\s*（1 回のお支払い）/.test(await text('plans-number-fee')) && await text('buy-call-number_setup') === '支払う', await text('plans-number-fee'));
+  ok('次にすることも、その下に出る', await has('plans-next'), '');
+  ok('申し込み前の知らせは、もう出さない', !await has('plans-number-fee-note') && !await has('plan-fee-standard'));
+  // 払わずに離れた：電話のタブに、受けられないわけと、払う入口
+  await click('nav-back'); if (!await p.locator('nav.tabbar').count()) await click('nav-back');
+  await p.click('nav.tabbar button[data-tab="call"]'); await p.waitForSelector('[data-testid="call-setup-note"]'); await settle(); await look('call-tab-fee-due');
+  ok('電話のタブ：番号の用意が始まっていないことと、払う入口', /番号の用意が、まだ始まっていません/.test(await text('call-setup-note')) && await has('call-number-fee'), await text('call-setup-note'));
+  await click('call-number-fee'); await p.waitForSelector('[data-testid="plans-number-fee"]'); await settle();
+  await click('buy-call-number_setup'); await p.waitForFunction(() => /番号の用意を始めます/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || '')); await settle(); await look('plans-call-fee-paid');
+  ok('払ったあとの知らせ', /番号の用意代のお支払いを受け付けました。番号の用意を始めます。用意ができたら、メールでお知らせします。/.test(await text('plans-note')), await text('plans-note'));
+  ok('払ったら、用意代のカードは消える・買ったプランはそのまま', !await has('plans-number-fee') && await text('buy-call-entry') === 'ご契約中', await text('plans-current'));
+  ok('受け取った購入は、終えてある（二重に払わない）', await p.evaluate(() => (window.__laruStore.goods ?? []).length) === 0);
+  await click('nav-back'); await p.waitForSelector('[data-testid="call-setup-note"]').catch(() => {}); await settle(); await look('call-tab-fee-paid');
+  ok('電話のタブ：番号を用意している', /受付の番号を用意しています。用意ができたら、メールでお知らせします。/.test(await text('call-setup-note')) && !await has('call-number-fee'), await text('call-setup-note'));
+  await fetch(L + '/__test/hp/number-fee', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid: A, state: null }) });
+  await p.evaluate(() => { window.__laruStore.subs = window.__laruStore.subs.filter((x) => !x.productId.includes('.call.')); });
+  await account();
+});
 await step('渡すときに 1 回だけつながらない：もう一度渡して、買えたと言う', async () => {
   await click('open-plans-seo'); let first = true, calls = 0;
   await ctx.route('**/api/laru/store/apple', (r) => { calls += 1; if (first) { first = false; return r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }); } return r.continue(); });
@@ -159,6 +187,12 @@ await step('別の会社：同じ Apple ID の購入', async () => {
   ok('別の会社の契約だと出る', /別の会社で LARU HP をご契約中です/.test(await text('plans-other-company')), await text('plans-other-company'));
   ok('その会社のプランを替えてしまうボタンは押せない', await p.locator('[data-testid="plans-list-hp"] button.primary:not([disabled])').count() === 0 && /購入できません/.test(await text('buy-hp-lite')), await text('plans-list-hp'));
   ok('会社 A の購入は、そのまま', await p.evaluate(() => window.__laruStore.subs.filter((x) => x.productId.includes('.hp.')).length) === 1);
+  // 画面を開いたあとに、番号の用意代がかかるようになった：売らずに、内容を出し直す。もう一度選ぶと買える
+  await click('plans-call'); ok('用意代がかからない会社には、何も出さない', !await has('plans-number-fee-note') && !await has('plan-fee-entry'));
+  await fetch(L + '/__test/hp/number-fee', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid: B, state: 'due' }) });
+  await click('buy-call-entry'); await p.waitForSelector('[data-testid="plans-number-fee-note"]'); await settle(); await look('plans-call-fee-changed');
+  ok('買わずに、変わった内容を出す', /お支払いの内容が変わりました/.test(await text('plans-note')) && await text('plan-fee-entry') !== '' && await p.evaluate(() => window.__laruStore.subs.filter((x) => x.productId.includes('.call.')).length) === 0, await text('plans-note'));
+  await click('buy-call-entry'); await p.waitForSelector('[data-testid="plans-number-fee"]'); ok('もう一度選ぶと、買える', await text('buy-call-entry') === 'ご契約中', await text('buy-call-entry'));
   await click('plans-seo'); ok('契約していないサービスは買える', await p.locator('[data-testid="plans-list-seo"] button.primary:not([disabled])').count() > 0, await text('plans-list-seo'));
 });
 await step('ほかの管理者の Apple ID で買ったプラン', async () => {

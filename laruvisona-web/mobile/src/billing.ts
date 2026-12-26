@@ -1,6 +1,6 @@
 import { api, ApiError } from './api';
 import { LaruStore, storeKind, isAppleTx, type AppleTx, type GooglePurchase, type StoreProduct, type StoreTx } from './billing-native';
-import { EXTRAS, OPTIONS, PLANS, googleReason, itemByStoreId, jpDate, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
+import { EXTRAS, NUMBER_FEE, OPTIONS, PLANS, googleReason, itemByStoreId, jpDate, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
 
 /*
   アプリ内課金の流れ（2026-12-16）。決まり：
@@ -12,7 +12,8 @@ import { EXTRAS, OPTIONS, PLANS, googleReason, itemByStoreId, jpDate, renewalTex
 */
 export type StoreMap = Map<string, StoreProduct>;
 /** started：プランが、いまから使えるようになった（承認待ち・次の更新から・前の購入の反映ではない） */
-export type BuyOutcome = { ok: true; message: string; started?: boolean } | { ok: false; message: string; cancelled?: boolean };
+/** changed：画面を開いたあとに、お支払いの内容が変わっていた（読み直してから、もう一度選んでもらう） */
+export type BuyOutcome = { ok: true; message: string; started?: boolean } | { ok: false; message: string; cancelled?: boolean; changed?: boolean };
 
 const storeIdOf = (d: ItemDef): string => (storeKind() === 'apple' ? d.apple : d.google);
 
@@ -23,7 +24,7 @@ export async function storeProducts(force = false): Promise<StoreMap> {
   if (!force && productsCache && Date.now() - productsCache.at < 10 * 60_000) return productsCache.map;
   const [subs, extras] = await Promise.all([
     LaruStore.products({ ids: [...PLANS, ...OPTIONS].map(storeIdOf), kind: 'subs' }),
-    LaruStore.products({ ids: EXTRAS.map(storeIdOf), kind: 'inapp' }),
+    LaruStore.products({ ids: [...EXTRAS, NUMBER_FEE].map(storeIdOf), kind: 'inapp' }),
   ]);
   const map: StoreMap = new Map([...subs.products, ...extras.products].map((p) => [p.id, p]));
   productsCache = { at: Date.now(), map };
@@ -104,7 +105,9 @@ export async function runningOnDevice(): Promise<string[]> {
   return [...await ownedOnDevice()].filter(([, t]) => renewalOf(t)?.on !== false)
     .map(([id]) => { const d = itemByStoreId(id); return d ? `${serviceProduct(d.service)}「${d.name}」` : id; });
 }
-const doneMessage = (d: ItemDef) => d.kind === 'extra'
+const doneMessage = (d: ItemDef) => d === NUMBER_FEE
+  ? '番号の用意代のお支払いを受け付けました。番号の用意を始めます。用意ができたら、メールでお知らせします。'
+  : d.kind === 'extra'
   ? `${d.name}を追加しました。`
   : d.kind === 'option'
     ? `LARU CALL のオプション「${d.name}」のご契約を受け付けました。反映まで少しかかることがあります。`
@@ -123,16 +126,19 @@ async function sameServiceOnDevice(d: ItemDef): Promise<StoreTx | null> {
   return null;
 }
 
-export async function buy(d: ItemDef): Promise<BuyOutcome> {
+/** feeShown：番号の用意代がかかることを、画面に出している（出していないアプリには、サーバーが LARU CALL を売らない） */
+export async function buy(d: ItemDef, o: { feeShown?: boolean } = {}): Promise<BuyOutcome> {
   const store = storeKind();
   if (!store) return { ok: false, message: 'アプリ内課金は、iPhone・Android のアプリで使えます。' };
   const productId = storeIdOf(d);
   let intent: Record<string, unknown>;
   try {
-    intent = await api('/api/laru/store/intent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ store, product_id: productId }) });
+    intent = await api('/api/laru/store/intent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ store, product_id: productId, ...(o.feeShown ? { number_fee_shown: true } : {}) }) });
   } catch (e) {
     return { ok: false, message: serverMessage(e, 'いまは購入の確かめができません。時間をおいてお試しください。') };
   }
+  // 番号の用意代がかかるのに、この画面には出ていなかった（開いたあとに変わった・契約を読めていなかった）：読み直してから、選び直してもらう
+  if (intent.reason === 'update_app') return { ok: false, changed: true, message: 'お支払いの内容が変わりました。内容を確かめてから、もう一度お選びください。' };
   if (intent.allowed !== true) return { ok: false, message: String(intent.message || 'いまは購入できません。') };
   const token = String(intent.account_token || '');
   // プランの変更：最初に買ったストアのアカウントでだけ（Apple はグループの中で自動で切り替わる。Google は前の購入を置き換える）

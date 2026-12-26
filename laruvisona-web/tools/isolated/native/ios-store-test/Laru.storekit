@@ -41,6 +41,21 @@
       "productID": "jp.laruvisona.laru.call.extra_50",
       "referenceName": "LARU CALL 追加 50 件",
       "type": "Consumable"
+    },
+    {
+      "displayPrice": "1100",
+      "familyShareable": false,
+      "internalID": "6846000031",
+      "localizations": [
+        {
+          "description": "お電話の受付に使う番号を用意する費用です。はじめの 1 回だけです。",
+          "displayName": "LARU CALL 番号の用意代",
+          "locale": "ja"
+        }
+      ],
+      "productID": "jp.laruvisona.laru.call.number_setup",
+      "referenceName": "LARU CALL 番号の用意代",
+      "type": "Consumable"
     }
   ],
   "settings": {

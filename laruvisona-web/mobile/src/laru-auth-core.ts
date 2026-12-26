@@ -35,9 +35,15 @@ export type ServicePlan = {
   plan?: string | null; source?: string | null; manage?: string | null; limit?: 'ok' | 'reached' | string; store?: StoreState | null;
   /** larubot の /in-app/ にある、そのサービスの画面（例：["setup"]＝設定の画面がある）。無ければ、アプリは入口を出さない（LARU CALL の設定だけは、前からある） */
   in_app_screens?: string[] | null;
+  /** 今月のチャットの AI の返事（LARUbot だけ。「Web の返事 08」の 3 章。上限の無い会社・数を読めないときは null＝何も出さない） */
+  ai_replies?: AiReplies | null;
 };
+/** level：warn は 8 割から。resets_on：0 に戻る日（日本時間・2027-01-01 の形） */
+export type AiReplies = { used: number; included: number; left: number; level: 'ok' | 'warn' | 'reached' | string; resets_on: string };
 export type CallPlan = ServicePlan & {
   in_app?: boolean; setup?: 'ready' | 'preparing' | 'none' | null;
+  /** 番号の用意代（はじめの 1 回だけ）：due＝まだ払っていない・paid＝払った（番号の用意を待っている）・無い／null＝かからない */
+  number_fee?: 'due' | 'paid' | null;
   calls?: { included: number; used: number; credits: number; left: number; period_end?: string } | null;
   options?: Record<string, ServicePlan & { label?: string; minutes?: { included: number; used: number; left: number; period_end?: string } | null }> | null;
   /**
@@ -271,10 +277,11 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
     },
     /**
      * 会社のサービスごとのプラン（larubot の「プランの状態の口」・larubot.tokyo 側の 19 回目の 3 章）。
-     * 会社のメンバーだけ読める。LARU CALL の残りの件数・オプションの残りの分数は、アプリ（ストア）の契約のときだけ入る
+     * 会社のメンバーだけ読める。LARU CALL の残りの件数・オプションの残りの分数は、アプリ（ストア）の契約のときだけ入る。
+     * usage=1：今月のチャットの AI の返事の数（bot.ai_replies）も付ける（「Web の返事 08」の 3 章。付けなければ、今までと同じ答え）
      */
     async companyPlans(cid: string): Promise<CompanyServices> {
-      const r = await deps.http('GET', `/api/v1/companies/${encodeURIComponent(cid)}/plans`, { bearer: await bearer() });
+      const r = await deps.http('GET', `/api/v1/companies/${encodeURIComponent(cid)}/plans?usage=1`, { bearer: await bearer() });
       if (r.status !== 200 || !r.data || typeof r.data.services !== 'object' || r.data.services === null) throw errorOf(r, 'server_error');
       return { ...(r.data.services as CompanyServices), sample_company: r.data.sample_company === true };
     },

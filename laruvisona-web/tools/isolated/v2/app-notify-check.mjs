@@ -80,16 +80,42 @@ await step('月の上限の知らせ（larubot の「Web の返事 07」の 1 �
   await p.screenshot({ path: `${OUT}/5-plans.png` });
   await p.getByTestId('nav-back').click(); await d.settle();
   ok('戻ると、チャットのタブ', await p.locator('nav.tabbar button[aria-current="page"]').getAttribute('data-tab') === 'chat');
-  await flag({ botLimit: 'ok', limit: 'reached' });
+  await flag({ botLimit: 'ok', limit: 'reached', aiUsed: 132 });
   await open('/laru/call?cid=cmp_test&open=plans');
   ok('電話の知らせは、電話のプランの画面', (await text('plans-current')).includes('LARU CALL') && /留守番電話でお受けしています/.test(await p.locator('main').innerText()), await text('plans-current'));
   await p.getByTestId('nav-back').click(); await d.settle();
   ok('戻ると、電話のタブ', await p.locator('nav.tabbar button[aria-current="page"]').getAttribute('data-tab') === 'call');
   await flag({ botLimit: 'ok', limit: 'ok' });
   await p.click('nav.tabbar button[data-tab="chat"]'); await d.settle();
-  ok('上限でなければ、チャットのタブに出さない', !(await d.has('chat-limit')));
+  ok('上限でなければ、チャットのタブに出さない', !(await d.has('chat-limit')) && !(await d.has('chat-limit-near')));
+  ok('今月の AI の返事の数が、下のご契約の所に出る', /今月の AI の返事：132 \/ 500 回（来月1日に 0 にもどります）/.test(await text('plans-current')), await text('plans-current'));
+  // 8 割から：上に、残りの回数を出す（larubot の「Web の返事 08」の 3 章の level: warn）
+  await flag({ aiUsed: 412 });
+  await open('/laru/chat?cid=cmp_test&open=plans');
+  ok('プランの画面にも、使った回数', /今月の AI の返事：412 \/ 500 回/.test(await text('plans-current')), await text('plans-current'));
+  await p.getByTestId('nav-back').click(); await p.getByTestId('chat-limit-near').waitFor(); await d.settle();
+  ok('8 割を過ぎたら、チャットのタブの上に、残りの回数', await text('chat-limit-near') === '今月の AI の返事は、残り 88 回です（500 回のうち）。来月1日に、0 から数え直します。', await text('chat-limit-near'));
+  await p.screenshot({ path: `${OUT}/6-chat-near.png` });
+  // 上限の無い会社・数を読めないとき（null）は、何も出さない
+  await flag({ aiUsed: null });
+  await open('/laru/chat?cid=cmp_test&open=plans');
+  ok('数が無いときは、何も出さない', !/今月の AI の返事：/.test(await text('plans-current')), await text('plans-current'));
+  await p.getByTestId('nav-back').click(); await d.settle();
+  await flag({ aiUsed: 12 });
   await p.getByTestId('account-top').click(); await d.settle();
   ok('通知の設定に、いつも届く知らせの断り', !(await d.has('push-prefs')) || /この設定に関係なく届きます/.test(await text('push-always')));
+  await d.close();
+});
+await step('来店希望の知らせ（larubot の「Web の返事 08」の 4 章）', async () => {
+  const d = await device({ enabled: true }); const { p } = d; let asked = '';
+  await p.route(/\/app\/screens\/bot\.crm\.visit(\?|$)/, (r) => { asked = new URL(r.request().url()).search; return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify({ screen: 'bot.crm.visit', title: '来店希望', sample: false, blocks: [{ type: 'kv', rows: [{ label: 'お名前', value: '見本 太郎' }, { label: 'ご希望の日時', value: '12/28（月）14:00' }] }], actions: [] }) }); });
+  await p.goto(`http://127.0.0.1:4180/?open=${encodeURIComponent('/laru/chat?cid=cmp_test&open=visit&id=41')}`, { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => /12\/28（月）14:00/.test(document.querySelector('main')?.textContent || '')); await d.settle();
+  ok('知らせを押すと、その来店希望の 1 件', asked === '?id=41' && (await p.locator('h1').innerText()) === '来店希望', `${asked} ${await p.locator('h1').innerText()}`);
+  await p.screenshot({ path: `${OUT}/7-visit.png` });
+  await p.getByTestId('nav-back').click(); await d.settle();
+  ok('戻ると、チャットのタブ', await p.locator('nav.tabbar button[aria-current="page"]').getAttribute('data-tab') === 'chat');
   await d.close();
 });
 ok('画面の誤りが無い', errs.length === 0, [...new Set(errs)].join(' / '));

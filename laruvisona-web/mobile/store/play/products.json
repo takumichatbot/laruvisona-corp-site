@@ -31,6 +31,7 @@
   ],
   "oneTime": [
     { "productId": "call_extra_10", "yen": 880, "title": "LARU CALL 追加 10 件", "description": "LARU CALL の受付件数を 10 件追加します" },
-    { "productId": "call_extra_50", "yen": 4400, "title": "LARU CALL 追加 50 件", "description": "LARU CALL の受付件数を 50 件追加します" }
+    { "productId": "call_extra_50", "yen": 4400, "title": "LARU CALL 追加 50 件", "description": "LARU CALL の受付件数を 50 件追加します" },
+    { "productId": "call_number_setup", "yen": 1100, "title": "LARU CALL 番号の用意代", "description": "お電話の受付に使う番号を用意する費用です（はじめの 1 回だけ）" }
   ]
 }

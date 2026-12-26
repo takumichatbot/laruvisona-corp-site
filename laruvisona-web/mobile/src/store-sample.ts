@@ -17,6 +17,8 @@ const YEN: Record<string, number> = {
   // 営業電話（AI）の 3 段：まだストアに登録していない（Web と同じ支払額の見込み。Pro は Apple の値段の表で確かめる）
   'call_option.sales_call_lite': 10800, 'call_option.sales_call': 21800, 'call_option.sales_call_pro': 43800,
   'call.extra_10': 880, 'call.extra_50': 4400,
+  // 番号の用意代（はじめの 1 回だけ）。Web と同じ 1,100 円（税込）
+  'call.number_setup': 1100,
 };
 const keyOf = (id: string) => id.replace(/^jp\.laruvisona\.laru\./, '').replace(/\.monthly$/, '');
 const handle: PluginListenerHandle = { remove: async () => undefined };
@@ -27,8 +29,11 @@ const handle: PluginListenerHandle = { remove: async () => undefined };
   この形を受けるのは隔離環境の HP のサーバーだけ（LARU_STORE_ALLOW_XCODE=1 かつ本番でない）
 */
 type Sub = { productId: string; original: string; accountToken: string; start: number; expires: number; willAutoRenew: boolean; renewsTo: string; finished: boolean };
+/** 1 回きりの購入（追加の件数・番号の用意代）。サーバーが受け取って終えたら、消える */
+type Good = { productId: string; id: string; accountToken: string; at: number };
+const isGood = (id: string) => /^call\.(extra_\d+|number_setup)$/.test(keyOf(id));
 /** on：アプリが付けた受け口（renewal など）。試験から呼ぶと、端末の「設定」で止めた、などを起こせる。tx：いまの取引の形 */
-type Live = { subs: Sub[]; manage?: (subs: Sub[]) => void; delay?: number; on?: Record<string, (x: unknown) => void>; tx?: (x: Sub) => unknown;
+type Live = { subs: Sub[]; goods?: Good[]; manage?: (subs: Sub[]) => void; delay?: number; on?: Record<string, (x: unknown) => void>; tx?: (x: Sub) => unknown;
   /** 次の購入を、ストアの不調で失敗させる（プラグインの断りと同じ形）・本人がやめたことにする */
   fail?: { message: string; code: string } | null; cancel?: boolean };
 const live = (): Live | null => (globalThis as { __laruStore?: Live }).__laruStore ?? null;
@@ -42,6 +47,11 @@ const asTx = (x: Sub) => ({
   renewalJws: jws({ originalTransactionId: x.original, productId: x.productId, autoRenewProductId: x.renewsTo, autoRenewStatus: x.willAutoRenew ? 1 : 0, environment: 'Xcode', signedDate: Date.now() }),
   transactionId: x.original, originalTransactionId: x.original, productId: x.productId, productType: 'Auto-Renewable Subscription', purchaseDate: x.start, accountToken: x.accountToken,
   expiresDate: x.expires, willAutoRenew: x.willAutoRenew, renewsTo: x.renewsTo, verified: true,
+});
+const asGood = (x: Good) => ({
+  jws: jws({ bundleId: 'jp.laruvisona.laru', environment: 'Xcode', type: 'Consumable', productId: x.productId, transactionId: x.id, originalTransactionId: x.id,
+    purchaseDate: x.at, originalPurchaseDate: x.at, signedDate: Date.now(), quantity: 1, inAppOwnershipType: 'PURCHASED', appAccountToken: x.accountToken }),
+  transactionId: x.id, originalTransactionId: x.id, productId: x.productId, productType: 'Consumable', purchaseDate: x.at, accountToken: x.accountToken, verified: true,
 });
 
 export function sampleStore() {
@@ -60,6 +70,11 @@ export function sampleStore() {
       if (s.delay) await new Promise((r) => setTimeout(r, s.delay));
       if (s.fail) throw Object.assign(new Error(s.fail.message), { code: s.fail.code });
       if (s.cancel) return { status: 'cancelled' as const };
+      if (isGood(o.productId)) {
+        const at = Date.now(), g: Good = { productId: o.productId, id: `sample-${at}-${Math.floor(Math.random() * 1e6)}`, accountToken: o.accountToken, at };
+        (s.goods ??= []).push(g);
+        return { status: 'purchased' as const, ...asGood(g) };
+      }
       const same = s.subs.find((x) => groupOf(x.productId) === groupOf(o.productId));
       if (same) {
         // 高いプランへはすぐ・安いプランへは次の更新から（App Store と同じ）
@@ -72,8 +87,13 @@ export function sampleStore() {
       s.subs.push(x);
       return { status: 'purchased' as const, ...asTx(x) };
     },
-    async finish(o: { transactionId: string }) { const x = live()?.subs.find((v) => v.original === o.transactionId); if (x) x.finished = true; return { finished: true }; },
-    async unfinished() { return { transactions: (live()?.subs ?? []).filter((x) => !x.finished).map(asTx) }; },
+    async finish(o: { transactionId: string }) {
+      const s = live(), x = s?.subs.find((v) => v.original === o.transactionId);
+      if (x) x.finished = true;
+      if (s?.goods) s.goods = s.goods.filter((g) => g.id !== o.transactionId);
+      return { finished: true };
+    },
+    async unfinished() { return { transactions: [...(live()?.subs ?? []).filter((x) => !x.finished).map(asTx), ...(live()?.goods ?? []).map(asGood)] }; },
     async entitlements() { return { transactions: (live()?.subs ?? []).map(asTx) }; },
     async sync() { return { synced: true, transactions: (live()?.subs ?? []).map(asTx) }; },
     async manage() { const s = live(); s?.manage?.(s.subs); },

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MOBILE = path.join(HERE, '..', '..', '..', '..', 'mobile', 'src');
-const { PLANS, OPTIONS, EXTRAS, SERVICE_INFO } = await import(path.join(MOBILE, 'billing-catalog.ts'));
+const { PLANS, OPTIONS, EXTRAS, NUMBER_FEE, SERVICE_INFO } = await import(path.join(MOBILE, 'billing-catalog.ts'));
 const sample = fs.readFileSync(path.join(MOBILE, 'store-sample.ts'), 'utf8');
 const YEN = Object.fromEntries([...sample.slice(sample.indexOf('const YEN'), sample.indexOf('};', sample.indexOf('const YEN'))).matchAll(/'([a-z0-9_.]+)': (\d+)/g)].map((m) => [m[1], m[2]]));
 const keyOf = (id) => id.replace(/^jp\.laruvisona\.laru\./, '').replace(/\.monthly$/, '');
@@ -35,9 +35,9 @@ for (const d of OPTIONS.filter((x) => !x.group)) group(`LARU CALL ${d.name}`, [d
 const out = {
   appPolicies: { eula: '', policies: [{ locale: 'ja', policyText: '', policyURL: '' }] },
   identifier: 'LARU2026', nonRenewingSubscriptions: [],
-  products: EXTRAS.map((d) => ({ displayPrice: price(d), familyShareable: false, internalID: id(), localizations: words(d, 'LARU CALL'), productID: d.apple, referenceName: `LARU CALL ${d.name}`, type: 'Consumable' })),
+  products: [...EXTRAS, NUMBER_FEE].map((d) => ({ displayPrice: price(d), familyShareable: false, internalID: id(), localizations: words(d, 'LARU CALL'), productID: d.apple, referenceName: `LARU CALL ${d.name}`, type: 'Consumable' })),
   settings: { _failTransactionsEnabled: false, _locale: 'ja', _storefront: 'JPN', _storeKitErrors: [] },
   subscriptionGroups: groups, version: { major: 4, minor: 0 },
 };
 fs.writeFileSync(path.join(HERE, 'Laru.storekit'), `${JSON.stringify(out, null, 2)}\n`);
-console.log(`Laru.storekit：定期購入 ${groups.reduce((a, g) => a + g.subscriptions.length, 0)}・まとまり ${groups.length}・追加の件数 ${out.products.length}`);
+console.log(`Laru.storekit：定期購入 ${groups.reduce((a, g) => a + g.subscriptions.length, 0)}・まとまり ${groups.length}・1 回きりの商品 ${out.products.length}`);

@@ -26,12 +26,13 @@ test('Google Play の商品：定期購入の ID は、サーバーの表と同�
   assert.equal(new Set(cfg.subscriptions.map((p) => p.productId)).size, cfg.subscriptions.length);
 });
 
-test('Google Play の商品：1 回きりの商品は、追加の件数の 2 個', () => {
+test('Google Play の商品：1 回きりの商品は、追加の件数の 2 個と、番号の用意代', () => {
+  assert.equal(cfg.oneTime.length, 3);
   assert.deepEqual(cfg.oneTime.map((p) => p.productId).sort(), CONSUMABLES.map((c) => c.googleProductId).sort());
 });
 
 test('Google Play の商品：値段は、App Store に登録した日本の値段と同じ', () => {
-  assert.equal(yen.size, 23);
+  assert.equal(yen.size, 24);
   for (const p of [...cfg.subscriptions, ...cfg.oneTime]) assert.equal(p.yen, yen.get(p.productId), p.productId);
 });
 

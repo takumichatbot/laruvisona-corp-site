@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_REPLY_NOTE, FREE_BOT_NOTE, ITEMS, OPTIONS, PLANS, SALES_CALL_NOTE, SERVICE_ORDER, googleReason, itemByStoreId, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
+import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, ITEMS, NUMBER_FEE, OPTIONS, PLANS, SALES_CALL_NOTE, SERVICE_ORDER, googleReason, itemByStoreId, numberFeeNote, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
+import { NUMBER_FEE as SERVER_FEE } from '../lib/store/catalog.ts';
 
 // アプリ内課金の商品の一覧（アプリ側）。ID は HP のサーバー（lib/store/catalog.ts）・ストアに作った商品と同じ形
 test('営業電話（AI）の 3 段：ID はサーバー・larubot と同じ形。フォローコールと同じ「発信」のまとまり', () => {
@@ -43,6 +44,15 @@ test('同時に 1 つしか持てない間柄：同じサービスのプラン�
   assert.equal(new Set(ITEMS.map((d) => d.google)).size, ITEMS.length);
   const options: OptionDef[] = OPTIONS;
   assert.ok(options.every((o) => o.rule && o.lead));
+});
+
+test('LARU CALL の番号の用意代：サーバーの表と同じ ID。追加の件数の一覧には並べない（かかる会社にだけ、プランの画面が出す）', () => {
+  assert.deepEqual([NUMBER_FEE.apple, NUMBER_FEE.google, NUMBER_FEE.calls], [SERVER_FEE.appleProductId, SERVER_FEE.googleProductId, SERVER_FEE.calls]);
+  assert.ok(!EXTRAS.includes(NUMBER_FEE)); assert.equal(itemByStoreId('call_number_setup'), NUMBER_FEE); assert.equal(itemByStoreId('jp.laruvisona.laru.call.number_setup'), NUMBER_FEE);
+  assert.equal(sameSlot(NUMBER_FEE, itemByStoreId('call_entry')!), false, 'プランとは別の、1 回だけの購入');
+  // 申し込む前に、値段・1 回だけ・いつ払うかを知らせる（値段はストアから。ここには書かない）
+  assert.match(numberFeeNote('¥1,100'), /月額のほかに、番号の用意代 ¥1,100 が 1 回だけかかります。.*プランのお申し込みのすぐあとに、この画面でお支払いいただきます。/);
+  assert.doesNotMatch(`${NUMBER_FEE.lead}${NUMBER_FEE.rule}`, /円|¥|1,?100/);
 });
 
 test('定期購入のこれから：止めた・次の更新で替わる・次の更新日を、1 行で言い分ける（分からないときは、今の期間の終わりだけ）', () => {
