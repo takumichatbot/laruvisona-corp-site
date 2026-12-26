@@ -117,7 +117,7 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
   // rate：会話の中身の読み取りを、この回数だけ 429（Retry-After: 9）で断る（38 回目の 1-4）
   // chatOps：会話の担当者向けの操作（larubot の 27 回目の G-2：受け持つ・担当を変える・メモ・完了と再開・AI に戻す・定型文）を出す
-  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false, rate: 0 });
+  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', botLimit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false, rate: 0 });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   const replies = [];               // 届いた返信（試験で、送られた形を確かめる。GET /__test/app-data/replies）
   const aiCalls = [];               // 記事の本文の AI に届いた頼み（35 回目の 5 章。GET /__test/app-data/ai）
@@ -149,7 +149,7 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
     if (cid === 'cmp_test') {
       const store = (product) => ({ store: 'app_store', product, state: 'active', period_end: days(21), auto_renew: true });
       return {
-        bot: { plan: 'starter', source: 'app_store', manage: 'store', limit: 'ok', store: store('jp.laruvisona.laru.bot.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
+        bot: { plan: 'starter', source: 'app_store', manage: 'store', limit: flags.botLimit, store: store('jp.laruvisona.laru.bot.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
         seo: { plan: 'starter', source: 'app_store', manage: 'store', limit: 'ok', store: store('jp.laruvisona.laru.seo.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
         call: { plan: 'standard', source: 'app_store', manage: 'store', limit: flags.limit, in_app: true, setup: flags.setup,
           calls: flags.limit === 'reached' ? { included: 130, used: 130, credits: 0, left: 0, period_end: days(21) } : { included: 130, used: 42, credits: 0, left: 88, period_end: days(21) },

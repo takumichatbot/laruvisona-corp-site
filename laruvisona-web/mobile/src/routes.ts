@@ -16,6 +16,8 @@ export type AppRoute =
    * larubot の画面（予約表・予約 1 件・フォームの受付 1 件。larubot の 31 回目の 1-3）。params：その画面の値（id）
    */
   | { kind: 'laruScreen'; screen: 'call.bookings' | 'call.booking' | 'bot.crm.form_receipt' | 'account.mail_access'; params: Record<string, string>; cid: string | null }
+  /** 月の上限の知らせ（ai_limit・call_limit。larubot の「Web の返事 07」の 1 章）：そのサービスの「プランとお支払い」 */
+  | { kind: 'plans'; service: 'call' | 'bot' | 'hp' | 'seo'; cid: string | null }
   | { kind: 'tab'; tab: 'call' | 'chat' | 'hp' | 'seo'; cid?: string | null } | { kind: 'home' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 会社の ID（larubot の cid）・知らせの 1 件の ID（受付・会話・記事）。形の違うものは開かない */
@@ -34,6 +36,8 @@ export function routeFromUrl(raw: unknown): AppRoute {
   const c = u.searchParams.get('cid');
   const cid = c && CID.test(c) ? c : null;
   const tab = /^\/laru\/(call|chat|hp|seo)$/.exec(u.pathname);
+  // open=plans：タブではなく、そのサービスのプランの画面（この印を知らない前の版は、タブを開く）
+  if (tab && u.searchParams.get('open') === 'plans') return { kind: 'plans', service: tab[1] === 'chat' ? 'bot' : tab[1] as 'call' | 'hp' | 'seo', cid };
   if (tab) return { kind: 'tab', tab: tab[1] as 'call' | 'chat' | 'hp' | 'seo', cid };
   // その 1 件（受付・会話・記事）。予約は 1 件を開く口がまだ無いので、予約表を開く（28 回目の 4 章）
   const item = /^\/laru\/(call\/receptions|chat\/conversations|seo\/articles)\/([^/]+)$/.exec(u.pathname);

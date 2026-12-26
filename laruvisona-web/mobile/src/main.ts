@@ -604,7 +604,7 @@ async function afterLoginNow(answered: boolean) {
   const next = entry.take();
   if (next && (next.kind === 'contacts' || next.kind === 'hpScreen' || next.kind === 'site')) return hpNotice(next);
   if (next && next.kind === 'tab' && !next.cid) return go(next.tab);
-  if (next && (next.kind === 'tab' || next.kind === 'laru' || next.kind === 'laruScreen')) return laruNotice(next);
+  if (next && (next.kind === 'tab' || next.kind === 'laru' || next.kind === 'laruScreen' || next.kind === 'plans')) return laruNotice(next);
   return homeScreen();
 }
 
@@ -644,11 +644,12 @@ async function hpNotice(r: Extract<AppRoute, { kind: 'contacts' | 'hpScreen' | '
  * larubot の知らせ（受付・会話・記事・予約表・タブ）を開く。知らせの会社が、いまの会社と違えば、先に切り替える
  * （切り替えられない＝もう所属していない、などのときは、ホームにわけを出す）。戻ると、そのタブの一覧へ
  */
-async function laruNotice(r: Extract<AppRoute, { kind: 'tab' | 'laru' | 'laruScreen' }>) {
+async function laruNotice(r: Extract<AppRoute, { kind: 'tab' | 'laru' | 'laruScreen' | 'plans' }>) {
   if (!usesLaru()) return r.kind === 'tab' ? go(r.tab) : homeScreen();
   if (r.kind !== 'tab' && !(await confirmLeave('move'))) return;   // 入力の途中なら、知らせを開く前に確かめる
   if (!(await openNoticeCompany(r.cid))) return;
   if (r.kind === 'tab') return go(r.tab);
+  if (r.kind === 'plans') return plansScreen(r.service, null, '', () => void go(r.service === 'bot' ? 'chat' : r.service));   // 月の上限の知らせ
   if (r.kind === 'laruScreen' && r.screen === 'account.mail_access') return laruScreen('account', r.screen, {}, () => void accountScreen(), { title: 'あなたのメールが見られた記録' });
   const tab: TabId = r.kind === 'laruScreen' ? (r.screen === 'bot.crm.form_receipt' ? 'chat' : 'call') : r.target === 'call.reception' ? 'call' : r.target === 'chat.conversation' ? 'chat' : 'seo';
   const back: Back = () => void go(tab);
@@ -1461,7 +1462,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
       h('h2', { class: 'section-title', text: title }),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-menu', onClick: () => void menuScreen(svc) }, `${sv.product} のメニュー（設定・道具）`),
       outButton, outHint,
-      sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, sp) : null,
+      sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp) : null,
       call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null,
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, 'プランとお支払い'));
   }
@@ -1473,7 +1474,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
     // チャット・SEO の設定の画面は、larubot が「ある」と答えたときだけ入口を出す（plans の in_app_screens に "setup"）
     svc !== 'call' && hasSetupScreen(sp) ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-setup', onClick: () => void openSetup(svc, cid) }, `${sv.product} の設定`) : null,
     svc !== 'call' && hasSetupScreen(sp) ? h('p', { class: 'hint', text: 'larubot.tokyo の画面が開きます（はじめての時は、LARU アカウントでログインします）。' }) : null,
-    sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, sp) : null,
+    sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp) : null,
     call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null,
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, 'プランとお支払い'));
 }
@@ -2206,6 +2207,7 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   if (!live(t)) return;
   page({ title: 'LARUbot', eyebrow: 'チャット', tab: 'chat', refresh: () => reload(true), keep: quiet, pill: menuGroups(menu, 'chat').length ? menuPill('chat') : before ? tag('ご契約前', 'muted') : null },
     before ? beforeNote('chat') : planLine('chat', services),
+    services?.bot?.limit === 'reached' ? note(CHAT_LIMIT, 'warn', 'chat-limit') : null,
     list.sample ? sampleLine() : null,
     fresh ? firstUse(t, 'chat', menu, () => reload(false), [
       { screen: 'bot.qa', title: 'AI に答えを教える', sub: 'よく聞かれることと、その答えを入れます。' },
@@ -3718,7 +3720,8 @@ function pushPrefsBox(t: Ticket, prefs: PushPrefs): HTMLElement {
   };
   return h('div', { class: 'push-prefs', 'data-testid': 'push-prefs' },
     h('p', { class: 'hint', text: '受け取る知らせを選べます（どの会社の知らせにも、同じ設定が使われます）。' }),
-    h('ul', { class: 'list' }, ...prefs.kinds.map((k) => switchRow({ id: `push-kind-${k.kind}`, label: k.label, on: !prefs.muted.has(k.kind), testid: `push-kind-${k.kind}`, toggle: (sw, on) => save(sw, k.kind, on) }))), status);
+    h('ul', { class: 'list' }, ...prefs.kinds.map((k) => switchRow({ id: `push-kind-${k.kind}`, label: k.label, on: !prefs.muted.has(k.kind), testid: `push-kind-${k.kind}`, toggle: (sw, on) => save(sw, k.kind, on) }))),
+    h('p', { class: 'hint', 'data-testid': 'push-always', text: '月の上限の知らせと、あなた宛てのメールが見られた知らせは、この設定に関係なく届きます。' }), status);
 }
 
 /* ── アカウントと契約（購入・アップグレード・外部の申込への導線は置かない） ──
@@ -3943,6 +3946,8 @@ async function openPage(url: string, then?: () => void) {
 /* larubot のプランの状態（LARUbot・LARU SEO・LARU CALL。larubot.tokyo 側の 19 回目の 3 章）の出し方 */
 const LB_SOURCE: Record<string, string> = { app_store: 'App Store', google_play: 'Google Play', web: 'Web', laru_hp: 'LARU HP のプランに含む', free: '無料', other: '個別のご契約' };
 const LIMIT_REACHED = '上限に達しました（来月1日にもどります）';
+/** チャットのタブの上に出す：AI が答えなくなった訳と、いま何をすればよいか（「Web の返事 07」の 1 章。上のプランに替えると、その場で再開する） */
+const CHAT_LIMIT = '今月の AI の返事は、上限に達しました（来月1日にもどります）。それまでのお問い合わせは「担当者待ち」に入るので、ここから返信してください。「プランとお支払い」で上のプランを選ぶと、すぐに再開します。';
 function laruPlanName(service: ServiceKey, plan: string | null | undefined): string {
   if (!plan) return '';
   if (plan === 'free') return '無料プラン';
@@ -3961,7 +3966,8 @@ function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan):
   // Web でご契約のプラン：どこで手続きするかを、文で出す（リンクは置かない。larubot の 22 回目の返事の 4-5）
   if (sp.manage === 'web') notes.push('このプランは Web でのご契約です。アプリからは変更できません。変更・解約は、Web の管理画面（larubot.tokyo）でお手続きください。');
   const reached = sp.limit === 'reached' && service !== 'call';   // LARU CALL の上限は、別の知らせ（callStatusNote）で出す
-  if (reached) notes.push(LIMIT_REACHED);
+  if (reached) notes.push(service === 'bot' ? `今月の AI の返事は、${LIMIT_REACHED}` : LIMIT_REACHED);
+  if (notes.length > 1) notes[0] += '。';   // 続きの文があるときは、区切る
   return note(notes.join(' '), reached ? 'warn' : 'info', 'plans-current');
 }
 /** LARU CALL の受付の残り（アプリの契約のときだけ larubot が出す）。where：プランの画面か、電話のタブか（増やし方の言い方だけが違う） */

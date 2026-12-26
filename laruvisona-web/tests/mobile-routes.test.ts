@@ -33,6 +33,10 @@ test('larubot の知らせ：受付・会話・記事の 1 件と予約表を、
   assert.deepEqual(routeFromUrl('/laru/chat/forms/a%2Fb?cid=cmp_a'), { kind: 'home' }, '形の違う id は開かない');
   assert.deepEqual(routeFromUrl('/laru/call/bookings/1/2'), { kind: 'home' });
   assert.deepEqual(routeFromUrl('/laru/chat?cid=cmp_a'), { kind: 'tab', tab: 'chat', cid: 'cmp_a' });
+  // 月の上限の知らせ（「Web の返事 07」の 1 章）：そのサービスのプランの画面。知らない印なら、タブを開く
+  assert.deepEqual(routeFromUrl('/laru/chat?cid=cmp_a&open=plans'), { kind: 'plans', service: 'bot', cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl('/laru/call?cid=cmp_a&open=plans'), { kind: 'plans', service: 'call', cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl('/laru/chat?cid=cmp_a&open=else'), { kind: 'tab', tab: 'chat', cid: 'cmp_a' });
   // 会社の無い知らせ（今までの形）は、いまの会社のまま
   assert.deepEqual(routeFromUrl('/laru/seo'), { kind: 'tab', tab: 'seo', cid: null });
   assert.deepEqual(routeFromUrl('/laru/call/receptions/7'), { kind: 'laru', target: 'call.reception', id: '7', cid: null });
