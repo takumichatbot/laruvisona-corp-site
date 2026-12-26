@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { APP_SERVICES, CALL_EXTRAS, LARU_APP } from '../lib/laru-app';
+import { APP_SERVICES, CALL_EXTRAS, CALL_NUMBER_FEE, LARU_APP } from '../lib/laru-app';
 import { AI_REPLIES_PER_MONTH } from '../lib/laruhp-facts';
 
 // アプリの紹介ページ（laruvisona.jp/app。2026-12-26）：書いてある事実が、アプリ・ストア・HP の料金の決まりと食い違わないこと
@@ -15,7 +15,8 @@ test('値段：ストアに登録した値段（products.json）と同じ。品�
   const store = new Map<string, number>();
   const walk = (v: unknown) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { const o = v as Record<string, unknown>; if (typeof o.productId === 'string' && typeof o.yen === 'number') store.set(o.productId, o.yen); Object.values(o).forEach(walk); } };
   walk(JSON.parse(fs.readFileSync(file, 'utf8')));
-  const page = [...APP_SERVICES.flatMap((s) => s.plans), ...CALL_EXTRAS];
+  // 番号の用意代は、アプリで取り始めた日から（live）載せる。値段は、先にそろえておく
+  const page = [...APP_SERVICES.flatMap((s) => s.plans), ...CALL_EXTRAS, CALL_NUMBER_FEE];
   for (const p of page) assert.equal(p.yen, store.get(p.id), p.id);
   // オプション（営業電話など）のほかは、全部のプランが並ぶ
   assert.deepEqual([...store.keys()].filter((k) => !k.startsWith('call_option_')).sort(), page.map((p) => p.id).sort());

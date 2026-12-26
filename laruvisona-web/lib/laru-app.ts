@@ -76,5 +76,10 @@ export const APP_SERVICES: AppService[] = [
 export const APP_COMMON = ['知らせの受け取りと、種類ごとの切り替え', 'プランの申し込み・変更・解約', 'スタッフの招待と、役割', '二要素認証', '会社の切り替え', 'アカウントの削除'];
 /** LARU CALL の追加の件数（1 回ごとのお支払い） */
 export const CALL_EXTRAS = [{ id: 'call_extra_10', calls: 10, yen: 880 }, { id: 'call_extra_50', calls: 50, yen: 4400 }];
+/**
+ * LARU CALL の番号の用意代（はじめの 1 回だけ。オーナーの決定 2026-12-26：Web と同じ金額を、アプリでも取る）。
+ * アプリで取り始めた日（1.0.1／1.0.2 が両方のストアに出て、larubot が全部の会社で出した日）に、live を true にする。それまでは書かない
+ */
+export const CALL_NUMBER_FEE = { id: 'call_number_setup', yen: 1100, live: false as boolean };
 export const service = (k: AppServiceKey): AppService => APP_SERVICES.find((s) => s.key === k)!;
 export const yen = (n: number) => `¥${n.toLocaleString('ja-JP')}`;

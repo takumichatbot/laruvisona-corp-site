@@ -10,7 +10,7 @@ import Hero from '@/components/laru-app/Hero';
 import Icon, { Bead } from '@/components/laru-app/Icon';
 import TryPhone from '@/components/laru-app/TryPhone';
 import '@/components/laru-app/laru-app.css';
-import { APP_COMMON, APP_SERVICES, CALL_EXTRAS, LARU_APP, service, yen } from '@/lib/laru-app';
+import { APP_COMMON, APP_SERVICES, CALL_EXTRAS, CALL_NUMBER_FEE, LARU_APP, service, yen } from '@/lib/laru-app';
 import { companyShareMeta } from '@/lib/company-og';
 import { breadcrumbLd } from '@/lib/organization-ld';
 import { jsonForScript } from '@/lib/safe-markup';
@@ -194,13 +194,14 @@ export default async function LaruAppPage() {
                 <details key={s.key} className="la-plan la-rv" style={{ '--c': s.color, '--s': s.soft, '--g': s.glow } as React.CSSProperties}>
                   <summary>
                     <span className="la-plan-name"><Bead name={s.key} /><span><b>{s.label}</b>{s.product}</span></span>
-                    <span className="la-plan-free">{s.free ? <><i>無料</i>{s.free}</> : '有料のプランから'}</span>
+                    <span className="la-plan-free">{s.free ? <><i>無料</i>{s.free}</> : s.key === 'call' && CALL_NUMBER_FEE.live ? `有料のプランから・はじめに 1 回だけ、番号の用意代 ${yen(CALL_NUMBER_FEE.yen)}` : '有料のプランから'}</span>
                     <span className="la-plan-from"><b>{yen(s.plans[0].yen)}</b>〜／月</span>
                     <span className="la-plan-open" aria-hidden="true" />
                   </summary>
                   <ul>
                     {s.free ? <li><b>無料</b><span>{s.free}</span><em>¥0</em></li> : null}
                     {s.plans.map((p) => <li key={p.id}><b>{p.name}</b><span>{p.what}</span><em>{yen(p.yen)}<small>／月</small></em></li>)}
+                    {s.key === 'call' && CALL_NUMBER_FEE.live ? <li><b>番号の用意代</b><span>受付に使う番号を用意する費用（はじめの 1 回だけ）</span><em>{yen(CALL_NUMBER_FEE.yen)}</em></li> : null}
                     {s.key === 'call' ? CALL_EXTRAS.map((x) => <li key={x.id}><b>追加 {x.calls} 件</b><span>受付の件数を足す（1 回ごとのお支払い）</span><em>{yen(x.yen)}</em></li>) : null}
                   </ul>
                   {s.key === 'call' ? <p>含む件数に達すると、次のお電話から留守番電話でお受けします。超えた分の請求はありません。</p> : null}
