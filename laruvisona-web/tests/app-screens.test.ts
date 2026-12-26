@@ -9,6 +9,7 @@ import { csvOf, setExportSender, type ExportMail } from '../lib/app-screens/expo
 import { setSupportSender, type SupportMail } from '../lib/app-screens/support-mail.ts';
 import { bucket } from '../lib/app-screens/hp/analytics.ts';
 import { deliveryWarning } from '../lib/app-screens/hp/contacts.ts';
+import { postalText } from '../lib/app-screens/hp/seo.ts';
 import { mapEmbedUrl } from '../lib/map-embed.ts';
 import type { HpContext } from '../lib/hp-account/context.ts';
 
@@ -649,6 +650,11 @@ test('SEO設定：お店の情報は、今ある値に重ねて保存する（�
   assert.ok((await refused({ sameAs: [{ url: 'https://a.example' }, { url: 'instagram.com/x' }] }))['sameAs.1.url']);
   assert.ok((await refused({ geo: { longitude: '東経139度' } }))['geo.longitude']);
   assert.ok((await refused({ type: 'Nothing' })).type);
+  // 郵便番号：数字のキーボード（「-」が無い）・全角・「〒」付きでも、123-4567 の形で入る。7 けたでないものは、入れたまま（2026-12-27）
+  await hpRegistry.run('seo.update', 'PATCH', op(a.env, { place: { postalCode: '1500041' } }));
+  assert.equal((a.calls.filter((c) => c.method === 'PATCH').at(-1)?.body as { settings_patch: { businessInfo: { postalCode: string } } }).settings_patch.businessInfo.postalCode, '150-0041');
+  for (const [given, want] of [['〒150-0041', '150-0041'], ['１５０００４１', '150-0041'], ['150 0041', '150-0041'], ['150ー0041', '150-0041'], ['15000', '15000'], ['', '']]) assert.equal(postalText(given), want, given);
+  assert.equal(postalText(undefined), undefined);
 
   await hpRegistry.run('seo.indexable', 'POST', op({ ...a.env, params: { site: SITE, to: 'off' } }));
   assert.deepEqual(a.calls.filter((c) => c.method === 'PATCH').at(-1)?.body, { settings_patch: { noIndex: true } });
