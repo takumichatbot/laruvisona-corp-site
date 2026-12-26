@@ -50,3 +50,25 @@ export function keepFocusedFieldVisible(): void {
   vv.addEventListener('resize', () => later(120));              // キーボードが出た・閉じた・高さが変わった（動きが止まってから）
   document.addEventListener('focusin', () => later(350));       // キーボードが出たまま別の欄へ（OS が送り終わってから。収まっていれば何もしない）
 }
+
+/** キーボードが出ているか（純粋な部分）：入力中で、画面の高さが、いつもの高さより 2 割以上低い */
+export const keyboardUp = (typing: boolean, height: number, full: number): boolean => typing && full > 0 && height < full * 0.8;
+
+/**
+ * 文字を打っているあいだは、下のタブを隠す（2026-12-26）。
+ * Android は、キーボードの分だけ画面そのものが低くなるので、下に付けたタブがキーボードの上に浮いて、欄や一覧に重なる。
+ * iOS は画面の高さが変わらない（タブはキーボードの裏にある）ので、何も起きない。起動のとき一度だけ呼ぶ
+ */
+export function hideTabsWhileTyping(): void {
+  const root = document.documentElement;
+  let full = window.innerHeight, width = window.innerWidth;
+  const typing = () => { const el = document.activeElement; return el instanceof HTMLElement && el.matches(EDITABLE); };
+  const update = () => {
+    if (window.innerWidth !== width) { width = window.innerWidth; full = window.innerHeight; }   // 向きを変えた・分割画面
+    if (!typing()) full = Math.max(full, window.innerHeight);
+    root.classList.toggle('typing', keyboardUp(typing(), window.innerHeight, full));
+  };
+  window.addEventListener('resize', update);
+  document.addEventListener('focusin', () => setTimeout(update, 60));
+  document.addEventListener('focusout', () => setTimeout(update, 60));   // 次の欄へ移っただけなら、すぐまた入力中になる
+}

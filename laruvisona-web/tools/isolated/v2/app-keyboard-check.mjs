@@ -75,5 +75,15 @@ await check('サーバーが出す入力の画面（SEO設定）：return を押
   const addr = p.locator('.field', { hasText: '住所' }).locator('textarea.one-line').first(); if (await addr.count()) { await addr.fill('神奈川県横浜市中区本町 1-2-3 みなとみらいビルディング 12 階 1201 号室'); const s = await addr.evaluate((el) => el.scrollHeight <= el.clientHeight + 1); is(s, '住所が最後まで見える'); }
   await p.screenshot({ path: `${OUT}/seo.png` });
 });
+// Android は、キーボードの分だけ画面が低くなる（下のタブが、キーボードの上に浮いて欄に重なっていた。2026-12-26 にエミュレーターで見つけた）
+await check('文字を打っているあいだは、下のタブを隠す（画面が低くなったとき）。閉じたら戻る', async () => {
+  const tabs = () => p.locator('nav.tabbar').isVisible(); const field = p.locator('[data-testid="screen-form"] textarea.one-line').first();
+  is(await tabs(), 'はじめは見えている'); await field.tap(); await p.waitForTimeout(150); is(await tabs(), '画面の高さが変わらない端末（iPhone）では、そのまま');
+  await p.setViewportSize({ width: 390, height: 470 }); await p.waitForTimeout(400); is(!(await tabs()), 'キーボードが出たら隠れる'); await p.screenshot({ path: `${OUT}/typing.png` });
+  const r = await field.evaluate((el) => { const x = el.getBoundingClientRect(); return { top: x.top, bottom: x.bottom, h: innerHeight }; }); is(r.top >= 0 && r.bottom <= r.h, `打っている欄が見える ${JSON.stringify(r)}`);
+  await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(300); is(await tabs(), 'キーボードだけ閉じても（欄は選んだまま）、戻る');
+  await p.setViewportSize({ width: 390, height: 470 }); await p.waitForTimeout(300); is(!(await tabs()), 'もう一度出したら、隠れる'); await field.evaluate((el) => el.blur()); await p.waitForTimeout(200); is(await tabs(), '欄から離れたら、戻る');
+  await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(200);
+});
 await check('画面のエラーは無い', async () => eq(errors, [], 'エラー'));
 await b.close(); console.log(`\n== ${good} OK / ${ng.length} NG`); process.exit(ng.length ? 1 : 0);

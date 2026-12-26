@@ -179,6 +179,7 @@ await step('LARU CALL の番号の用意代', async () => {
   await post('/__test/app-screens', { enabled: false });
   await click('buy-call-number_setup'); await p.waitForFunction(() => /番号の用意を始めます/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || '')); await settle(); await look('plans-call-fee-paid');
   ok('払ったあとの知らせ', /番号の用意代のお支払いを受け付けました。番号の用意を始めます（ふつうは数分）。用意ができたら、メールと通知でお知らせします。/.test(await text('plans-note')), await text('plans-note'));
+  ok('払えた知らせは、買えたときと同じ緑の枠', await p.locator('[data-testid="plans-note"].ok').count() === 1);
   ok('払ったら、用意代のカードは消える・買ったプランはそのまま', !await has('plans-number-fee') && await text('buy-call-entry') === 'ご契約中', await text('plans-current'));
   ok('受け取った購入は、終えてある（二重に払わない）', await p.evaluate(() => (window.__laruStore.goods ?? []).length) === 0);
   await click('nav-back'); await p.waitForSelector('[data-testid="call-setup-note"]').catch(() => {}); await settle(); await look('call-tab-fee-paid');

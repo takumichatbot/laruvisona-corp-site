@@ -59,7 +59,7 @@ import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } fr
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { offerUpdate, readUpdate, updateLater } from './app-update';
 import { storeName, type Update } from './app-update-core';
-import { headerBottom, keepFocusedFieldVisible, reveal } from './keyboard';
+import { headerBottom, hideTabsWhileTyping, keepFocusedFieldVisible, reveal } from './keyboard';
 import { applyTextScale, followTextSize, scaleToK } from './text-size';
 import { enterKeys } from './enter-key';
 import { growing, oneLine, refitAreas } from './grow';
@@ -1490,8 +1490,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
       h('h2', { class: 'section-title', text: title }),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-menu', onClick: () => void menuScreen(svc) }, `${sv.product} のメニュー（設定・道具）`),
       outButton, outHint,
-      sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp) : null,
-      call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null,
+      ...contractNotes(sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp) : null, call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, 'プランとお支払い'));
   }
   return h('section', { class: 'section', 'aria-label': title, 'data-testid': 'svc-footer' },
@@ -1502,8 +1501,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
     // チャット・SEO の設定の画面は、larubot が「ある」と答えたときだけ入口を出す（plans の in_app_screens に "setup"）
     svc !== 'call' && hasSetupScreen(sp) ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-setup', onClick: () => void openSetup(svc, cid) }, `${sv.product} の設定`) : null,
     svc !== 'call' && hasSetupScreen(sp) ? h('p', { class: 'hint', text: 'larubot.tokyo の画面が開きます（はじめての時は、LARU アカウントでログインします）。' }) : null,
-    sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp) : null,
-    call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null,
+    ...contractNotes(sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp) : null, call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, 'プランとお支払い'));
 }
 
@@ -4020,6 +4018,12 @@ function callStatusNote(c: CallPlan, where: 'plans' | 'tab' = 'plans'): HTMLElem
   const until = c.calls.period_end ? `（${ymd(c.calls.period_end)}まで）` : '';
   return note(`受付の残り：${c.calls.left} 件${until}。プランに含む ${c.calls.included} 件のうち ${c.calls.used} 件を受けました・追加の件数の残り ${c.calls.credits} 件。`, 'info', 'plans-call-left');
 }
+/** いまの契約と、受付の残り（いつもの知らせ）は、1 つの枠に 2 行で出す（同じ色の枠を 2 つ並べない）。上限に達した知らせは、目立つ別の枠のまま */
+function contractNotes(main: HTMLElement | null, left: HTMLElement | null): Array<HTMLElement | null> {
+  if (!main || !left?.classList.contains('info')) return [main, left];
+  main.append(h('span', { class: 'note-more', 'data-testid': left.dataset.testid, text: left.textContent ?? '' }));
+  return [main];
+}
 
 /**
  * このサービスを、アプリの外のご契約で使っているとき（Web・個別のご契約・LARU HP のプランに含む分）の、購入のボタンの名前。
@@ -4154,7 +4158,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
         const r = await buy(d, { feeShown: feeAhead && d.kind === 'plan' }).finally(() => { busy = false; storeBusy = false; });
         if (r.ok || r.changed) forgetPlans();
         if (!live(t)) { if (r.message) toast(r.message); return; }   // 待っているあいだに別の画面へ移った：買えたかどうかは、必ず知らせる
-        if (r.ok) return void again(r.message, r.started && d !== NUMBER_FEE ? d : null);
+        if (r.ok) return void again(r.message, r.started ? d : null);
         if (r.changed) return void again(r.message);   // お支払いの内容が変わっていた：新しい内容を出してから、選び直してもらう
         btn.disabled = false;
         show(r.message, r.cancelled ? 'info' : 'warn', btn);
@@ -4185,7 +4189,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const choice = (callPlan?.number_choice ?? '').trim().slice(0, 20);
   const pickNumber = (d: ItemDef) => (d === NUMBER_FEE && isAdmin
     ? firstRow('plans-pick-number', '番号を選ぶ（任意）', choice ? `選んだ番号：${choice}` : '好きな数字で探せます。選ばなければ、自動で決まります。',
-      () => enter(t, (b) => laruScreen('call', 'call.number', {}, b, { title: '受付の番号' }), () => again(said)))
+      () => enter(t, (b) => laruScreen('call', 'call.number', {}, b, { title: '番号を選ぶ' }), () => again(said, said ? bought : null)))
     : null);
   const card = (d: ItemDef) => {
     const id = itemStoreId(d);
@@ -4259,9 +4263,8 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     msg,
     feeCard,
     nextCard,
-    current,
+    ...contractNotes(current, callNote),
     foreignNote,
-    callNote,
     optionsOrphan,
     warn,
     feeNote,
@@ -4615,6 +4618,7 @@ async function start() {
   await loadTheme();                       // 見た目（標準はホワイト）を、最初の画面より先に当てる
   followDeviceText();                      // 文字の大きさを、端末の設定に合わせる
   keepFocusedFieldVisible();               // キーボードで入力欄が隠れないように（iOS は欄の下が帯に隠れる・Android は送るのが遅い）
+  hideTabsWhileTyping();                   // Android：キーボードの上に、下のタブが浮いて重ならないように
   App.addListener('backButton', () => {
     if (document.querySelector('.must-update')) return void App.minimizeApp();   // 更新するまで使えない画面：後ろの画面は動かさない
     if (closeTopSheet()) return;             // 下から出る小さな画面（確かめ・入力）を先に閉じる
