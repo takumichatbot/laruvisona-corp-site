@@ -64,7 +64,7 @@ import { growing, oneLine, refitAreas } from './grow';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
 import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, runningOnDevice, storeProducts } from './billing';
-import { EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
+import { AI_REPLY_NOTE, EXTRAS, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
 import { isAppleTx, storeKind, type StoreTx } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
@@ -4133,7 +4133,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
         h('h2', { class: 'card-title' }, h('span', { class: 'plan-of', text: info.product }), h('span', { text: d.name })),
         holds(d) ? tag('ご契約中', 'live') : nextOf(d) ? tag('次の更新から', 'accent') : d.kind === 'option' && d.recommend ? tag('おすすめ', 'accent') : null),
       h('p', { class: 'plan-lead', text: d.lead }),
-      d.kind === 'option' ? h('p', { class: 'small plan-rule', text: d.rule }) : null,
+      d.kind !== 'extra' && d.rule ? h('p', { class: 'small plan-rule', 'data-testid': `plan-rule-${itemKey(d)}`, text: d.rule }) : null,
       d.kind === 'option' ? optionState(d.option) : null,
       d.kind === 'option' && d.link ? h('button', { type: 'button', class: 'link small', 'data-testid': `plan-link-${d.option}`, onClick: () => void openPage(d.link!.url) }, d.link.label) : null,
       h('p', { class: 'plan-price' },
@@ -4194,11 +4194,12 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     optionsOrphan,
     warn,
     h('div', { class: 'plan-list', 'data-testid': `plans-list-${service}` }, ...plans.map(card)),
+    service === 'hp' || service === 'bot' ? h('p', { class: 'plan-lead', 'data-testid': 'plans-ai-note', text: AI_REPLY_NOTE }) : null,
     options.length ? h('h2', { class: 'section-title', text: 'オプション（LARU CALL）' }) : null,
-    options.length ? h('p', { class: 'small muted', 'data-testid': 'plans-options-note', text: OPTION_NOTE }) : null,
+    options.length ? h('p', { class: 'plan-lead', 'data-testid': 'plans-options-note', text: OPTION_NOTE }) : null,
     options.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-options' }, ...options.map(card)) : null,
     outbound.length ? h('h2', { class: 'section-title', text: '発信のオプション（どれか 1 つ）' }) : null,
-    outbound.length ? h('p', { class: 'small muted', 'data-testid': 'plans-outbound-note', text: OUTBOUND_NOTE }) : null,
+    outbound.length ? h('p', { class: 'plan-lead', 'data-testid': 'plans-outbound-note', text: OUTBOUND_NOTE }) : null,
     outbound.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-outbound' },
       // フォローコールのあとに、営業電話（AI）の 3 段に共通の文を 1 回だけ（larubot の 24 回目の 4 章）
       ...outbound.flatMap((d) => (d.kind === 'option' && d.option === 'sales_call_lite'

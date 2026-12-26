@@ -427,7 +427,7 @@ ul[data-testid="delete-scope"], ul[data-testid="delete-retained"] { margin: 0; p
 .plan-rule { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
 /* 営業電話（AI）の 3 段に共通の文（カードより控えめに。太字は「個人の方への勧誘には使えません。」） */
 .plan-group-note { display: flex; flex-direction: column; gap: 6px; background: var(--surface-2); box-shadow: none; }
-.plan-group-note p { margin: 0; color: var(--ink-2, var(--ink)); line-height: 1.7; }
+.plan-group-note p { margin: 0; color: var(--ink-2, var(--ink)); font-size: 14px; line-height: 1.7; }
 .plan-group-note strong { font-weight: 800; }
 :root[data-theme="dark"] .plan-group-note { background: rgba(255, 255, 255, 0.04); }
 .plan-renew { margin: 0; font-size: 13.5px; line-height: 1.6; font-weight: 600; color: var(--ink); }

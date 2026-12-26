@@ -6,7 +6,8 @@
 */
 export type ServiceKey = 'hp' | 'bot' | 'seo' | 'call';
 
-export type PlanDef = { kind: 'plan'; service: ServiceKey; plan: string; name: string; lead: string; apple: string; google: string };
+/** rule：買う前に知っておく上限（チャットの AI の返事の、月の回数など） */
+export type PlanDef = { kind: 'plan'; service: ServiceKey; plan: string; name: string; lead: string; rule?: string; apple: string; google: string };
 export type ExtraDef = { kind: 'extra'; service: 'call'; id: string; name: string; lead: string; calls: number; apple: string; google: string };
 /**
  * LARU CALL のオプション（larubot.tokyo 側の 18 回目の返事・出荷 325）。rule はアプリでの上限の決まり。
@@ -25,22 +26,30 @@ export const SERVICE_INFO: Record<ServiceKey, { product: string; tab: 'hp' | 'ch
 /** 画面に並べる順（下のタブと同じ：電話・チャット・HP・SEO） */
 export const SERVICE_ORDER: ServiceKey[] = ['call', 'bot', 'hp', 'seo'];
 
-const plan = (service: ServiceKey, id: string, planName: string, name: string, lead: string): PlanDef => ({
-  kind: 'plan', service, plan: planName, name, lead,
+const plan = (service: ServiceKey, id: string, planName: string, name: string, lead: string, rule?: string): PlanDef => ({
+  kind: 'plan', service, plan: planName, name, lead, ...(rule ? { rule } : {}),
   apple: `jp.laruvisona.laru.${service}.${id}.monthly`,
   google: `${service}_${id}`,
 });
 
+/*
+  チャットの AI の返事の、会社ごとの月の回数（larubot の「Web の返事 06」2026-12-26 の 1 章。HP の料金ページと同じ数字）。
+  HP + Bot・HP + Bot + SEO に付くのは、LARUbot の Starter と同じもの。エージェンシーは、larubot に確かめてから書く
+*/
+const aiReplies = (n: number, chat = false) => `${chat ? 'チャットの ' : ''}AI の返事は、1 か月 ${n.toLocaleString('en-US')} 回まで。`;
+/** 回数に達したあとのこと（LARUbot と LARU HP のプランの一覧の下に、1 回だけ出す） */
+export const AI_REPLY_NOTE = 'AI の返事が月の回数に達すると、翌月 1 日まで AI の返事を休みます。お問い合わせはそのまま届き、アプリから返信できます。';
+
 /** 安い順（画面もこの順に出す） */
 export const PLANS: PlanDef[] = [
   plan('hp', 'hp', 'hp', 'HP単体', 'ホームページを作って公開する'),
-  plan('hp', 'lite', 'lite', 'Lite', 'ホームページに、小さくAIを足してみる'),
-  plan('hp', 'hp_bot', 'hp-bot', 'HP + Bot', 'ホームページに、問い合わせ対応のAIを足す'),
-  plan('hp', 'hp_bot_seo', 'hp-bot-seo', 'HP + Bot + SEO', 'さらに、検索から人を集める記事も自動で書く'),
+  plan('hp', 'lite', 'lite', 'Lite', 'ホームページに、小さくAIを足してみる', aiReplies(200, true)),
+  plan('hp', 'hp_bot', 'hp-bot', 'HP + Bot', 'ホームページに、問い合わせ対応のAIを足す', aiReplies(500, true)),
+  plan('hp', 'hp_bot_seo', 'hp-bot-seo', 'HP + Bot + SEO', 'さらに、検索から人を集める記事も自動で書く', aiReplies(500, true)),
   plan('hp', 'agency', 'agency', 'エージェンシー', '複数のクライアントサイトを、1つのアカウントで持つ'),
-  plan('bot', 'starter', 'starter', 'Starter', 'まず問い合わせ対応を自動化したい方に。'),
-  plan('bot', 'professional', 'professional', 'Professional', 'アプリ化＋チャット内決済で売上に直結。'),
-  plan('bot', 'laru_cloud', 'laru_cloud', 'LARU Cloud', '顧客管理から案件化・自動フォローまで。'),
+  plan('bot', 'starter', 'starter', 'Starter', 'まず問い合わせ対応を自動化したい方に。', aiReplies(500)),
+  plan('bot', 'professional', 'professional', 'Professional', 'アプリ化＋チャット内決済で売上に直結。', aiReplies(3000)),
+  plan('bot', 'laru_cloud', 'laru_cloud', 'LARU Cloud', '顧客管理から案件化・自動フォローまで。', aiReplies(8000)),
   plan('seo', 'lite', 'lite', 'Lite SEO', '月5記事まで'),
   plan('seo', 'starter', 'starter', 'Starter SEO', '月10記事まで'),
   plan('seo', 'pro', 'pro', 'Pro SEO', '月30記事 + AutoPilot付'),
