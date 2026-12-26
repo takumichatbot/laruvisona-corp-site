@@ -3,6 +3,8 @@
 GitHub Actions（.github/workflows/laru-ios-testflight.yml）の `ios/asc-apply` に push すると、`apply.json` のとおりに App Store Connect をそろえます（審査への提出はしません）。`ios/asc-status` では、何が変わるかだけを見ます。
 
 - `apply.json`：何をそろえるか（ビルド・掲載の文・年齢の区分の答え・審査のメモ・写真）
+- `iap.json`・`iap/`：あとから足す 1 回きりの商品と、その審査用の写真（ストアには出ない）。`apply.json` に `"only": "inAppPurchases"` があるあいだは、**商品だけを足し、版・掲載の文・写真には触らない**
+  （1.0 の審査の途中でも足せる。`tools/isolated/asc/iap-check.py` で、手元の偽の API を相手に確かめてから使う）。**1.0.1 をそろえる前に `only` の行を消す**
 - `ja/description.txt`・`ja/keywords.txt`：掲載の文（ブランドの文言は変えない）
 - `review-notes.txt`：審査の方へのメモ（英語・4000 字まで）。審査用アカウントの名前とパスワードは、ここに書かない
 - `screenshots/67`（6.9 インチ 1320×2868）・`screenshots/61`（6.3 インチ 1206×2622）：`compose-screenshots.mjs` で、`screens/`（本物の iOS の部品で撮った中の画面）に見出しと枠を付けて作る（2026-12-23 から）
@@ -33,6 +35,9 @@ GitHub Actions（.github/workflows/laru-ios-testflight.yml）の `ios/asc-apply`
 
 ## 提出の記録
 
+- **1.0.1 と一緒に審査へ出す商品**：LARU CALL 番号の用意代（`jp.laruvisona.laru.call.number_setup`・¥1,100・1 回きり。2026-12-26 のオーナーの決定で、Web と同じ金額をアプリでも取る）。
+  1.0.1 の版のページの「アプリ内課金とサブスクリプション」で、この 1 件を選んでから提出する（もう承認された 30 件は、選び直さなくてよい）。
+  larubot が用意代を「かかる」と答えるのは、1.0.1（iPhone）と 1.0.2（Android）が両方のストアに出てから（文書 028 の 1-5）。それまでは、画面に何も出ない
 - 1.0.1 の候補（まだ提出しない。1.0 を公開してから）：TestFlight の **1.0.1（202612261632・b8070b1）**。2026-12-26 16:38 に上がり、社内テストに配っている。
   前の 202612251853（d542d8c）から足したもの：通知を押して開いたときの行き先の門・買えなかったときの知らせをボタンのすぐ下に・購入をサーバーへ渡すときの自動のやり直し・
   プランのカードに AI の返事の月の回数。**まだ入っていないもの（提出の前に、もう 1 回組み立てる）**：b71d1b5（LARUbot の無料プランの行に「1 か月 100 回まで」）・

@@ -524,6 +524,167 @@ def read_text(base, rel):
         return f.read().strip()
 
 
+# ---- アプリ内課金（1 回きりの商品）を足す・そろえる --------------------------------
+# manifest の "inAppPurchases" は、次の形の一覧（か、その一覧を書いた JSON の場所。mobile/store/iap.json）：
+#   [{"productId": "jp.laruvisona.laru.…", "type": "CONSUMABLE", "referenceName": "…（App Store Connect の中だけの名前）", "locale": "ja", "name": "…", "description": "…",
+#     "yen": 1100, "like": "同じ配り方にする、もうある商品の ID", "reviewNote": "…", "screenshot": "iap/….png"}]
+#   "only": "inAppPurchases" なら、ほかの項目（ビルド・掲載の文・写真・審査のメモなど）には、いっさい触らない。審査への提出もしない
+# 2026-12-26 の Apple の説明書（App Store Connect API 4.4.1）：名前と説明は「商品の版（inAppPurchaseVersions）」に付ける。前の付け方（/v1/inAppPurchaseLocalizations）も残っている
+IAP_LIMITS = {'referenceName': 64, 'name': 35, 'description': 55, 'reviewNote': 4000}
+
+
+def quiet_get(path, params=None):
+    """無ければ None（404）。ほかの断りは、そのまま上へ"""
+    try:
+        return call('GET', path, params)
+    except ApiError as e:
+        if '→ 404' in str(e):
+            return None
+        raise
+
+
+def iap_view(i):
+    """商品の、いまの様子（版・名前・値段・配る国・審査用の写真）"""
+    out = {'versions': None, 'locs': [], 'price': None, 'base': None, 'countries': None, 'new': None, 'shot': None}
+    v = quiet_get(f'/v2/inAppPurchases/{i}/versions', {'limit': 10})
+    if v is not None:
+        out['versions'] = [(x['id'], (x.get('attributes') or {}).get('state')) for x in v.get('data') or []]
+        for vid, _ in out['versions'][:1]:
+            for l in (quiet_get(f'/v1/inAppPurchaseVersions/{vid}/localizations', {'limit': 50}) or {}).get('data') or []:
+                out['locs'].append((l['id'], l.get('attributes') or {}))
+    if not out['locs']:
+        for l in (quiet_get(f'/v2/inAppPurchases/{i}/inAppPurchaseLocalizations', {'limit': 50}) or {}).get('data') or []:
+            out['locs'].append((l['id'], l.get('attributes') or {}))
+    ps = (quiet_get(f'/v2/inAppPurchases/{i}/iapPriceSchedule') or {}).get('data')
+    if ps:
+        out['base'] = ((quiet_get(f'/v1/inAppPurchasePriceSchedules/{ps["id"]}/baseTerritory') or {}).get('data') or {}).get('id')
+        mp = quiet_get(f'/v1/inAppPurchasePriceSchedules/{ps["id"]}/manualPrices', {'include': 'inAppPurchasePricePoint,territory', 'limit': 50}) or {}
+        pts = {x['id']: (x.get('attributes') or {}).get('customerPrice') for x in mp.get('included') or [] if x.get('type') == 'inAppPurchasePricePoints'}
+        out['price'] = [pts.get((((x.get('relationships') or {}).get('inAppPurchasePricePoint') or {}).get('data') or {}).get('id')) for x in mp.get('data') or []]
+    av = (quiet_get(f'/v2/inAppPurchases/{i}/inAppPurchaseAvailability') or {}).get('data')
+    if av:
+        out['new'] = (av.get('attributes') or {}).get('availableInNewTerritories')
+        out['countries'] = sorted(x['id'] for x in all_pages(f'/v1/inAppPurchaseAvailabilities/{av["id"]}/availableTerritories', {'limit': 200})[0])
+    sh = (quiet_get(f'/v2/inAppPurchases/{i}/appStoreReviewScreenshot') or {}).get('data')
+    if sh:
+        at = sh.get('attributes') or {}
+        out['shot'] = (sh['id'], at.get('fileName'), at.get('sourceFileChecksum'), (at.get('assetDeliveryState') or {}).get('state'))
+    return out
+
+
+def say_iap(label, at, w):
+    c = w['countries']
+    say(f"  {label}：{at.get('inAppPurchaseType')}・{at.get('state')}・商品の版 {'読めない' if w['versions'] is None else '・'.join(str(x[1]) for x in w['versions']) or 'なし'}")
+    say('    名前：' + ('・'.join(f"{x[1].get('locale')}「{x[1].get('name')}」（{x[1].get('description')}）" for x in w['locs']) or 'なし'))
+    say(f"    値段：{'・'.join(str(x) for x in w['price'] or []) or 'なし'}（もとの国 {w['base'] or 'なし'}）・配る国：{'決めていない' if c is None else f'{len(c)}（{chr(12539).join(c[:5])}）'}・新しい国にも配る {w['new']}・審査用の写真：{w['shot'][3] if w['shot'] else 'なし'}")
+
+
+def apply_iaps(app, items, base, dry):
+    bad = 0
+    have = {(x.get('attributes') or {}).get('productId'): x for x in all_pages(f'/v1/apps/{app}/inAppPurchasesV2', {'limit': 50})[0]}
+    for it in items:
+        pid = it.get('productId') or ''
+        say(f'== アプリ内課金 {pid}')
+        over = [f'{k} {len(it.get(k) or "")} 字（上限 {n}）' for k, n in IAP_LIMITS.items() if len(it.get(k) or '') > n]
+        if not pid.startswith(BUNDLE_ID + '.') or it.get('type') != 'CONSUMABLE' or over:
+            say(f"::error::manifest の書き方が違います（{'・'.join(over) or 'productId か type'}）"); bad += 1; continue
+        try:
+            shot = open(os.path.join(base, it['screenshot']), 'rb').read()
+        except (OSError, KeyError):
+            say(f"::error::審査用の写真がありません：{it.get('screenshot')}"); bad += 1; continue
+        size = png_size(shot)
+        if not size:
+            say('::error::審査用の写真は PNG にしてください'); bad += 1; continue
+        like = have.get(it.get('like'))
+        if not like:
+            say(f"::error::手本の商品がありません：{it.get('like')}"); bad += 1; continue
+        try:
+            lw = iap_view(like['id'])
+            say_iap(f"手本 {it['like']}", like.get('attributes') or {}, lw)
+            cur = have.get(pid)
+            if not cur:
+                say(f"商品：なし → 作る（{it['referenceName']}・CONSUMABLE）")
+                if dry:
+                    say(f"  そのあと：名前「{it['name']}」（{it['description']}）・日本 ¥{it['yen']:,}（もとの国 JPN）・配る国は手本と同じ {len(lw['countries'] or [])}・審査用の写真 {size[0]}×{size[1]}・審査のメモ {len(it.get('reviewNote') or '')} 字")
+                    continue
+                cur = call('POST', '/v2/inAppPurchases', body={'data': {'type': 'inAppPurchases',
+                    'attributes': {'name': it['referenceName'], 'productId': pid, 'inAppPurchaseType': 'CONSUMABLE', 'reviewNote': it.get('reviewNote') or ''},
+                    'relationships': {'app': {'data': {'type': 'apps', 'id': app}}}}})['data']
+                say('  → 作りました')
+            i = cur['id']
+            w = iap_view(i)
+            say_iap('いま', cur.get('attributes') or {}, w)
+            # 名前と説明（商品の版に付ける。版の口が無い API なら、前の付け方）
+            loc = next((x for x in w['locs'] if x[1].get('locale') == it['locale']), None)
+            want = {'name': it['name'], 'description': it['description']}
+            if loc and all(loc[1].get(k) == v for k, v in want.items()):
+                say('名前と説明：変わりなし')
+            elif loc:
+                say(f"名前と説明：「{loc[1].get('name')}」 → 「{it['name']}」")
+                if not dry:
+                    v2 = w['versions'] is not None
+                    call('PATCH', f"/{'v2' if v2 else 'v1'}/inAppPurchaseLocalizations/{loc[0]}", body={'data': {'type': 'inAppPurchaseLocalizations', 'id': loc[0], 'attributes': want}}); say('  → 変えました')
+            else:
+                say(f"名前と説明：なし → 「{it['name']}」")
+                if not dry:
+                    at = {'locale': it['locale'], **want}
+                    if w['versions'] is None:
+                        call('POST', '/v1/inAppPurchaseLocalizations', body={'data': {'type': 'inAppPurchaseLocalizations', 'attributes': at, 'relationships': {'inAppPurchaseV2': {'data': {'type': 'inAppPurchases', 'id': i}}}}})
+                    else:
+                        vid = w['versions'][0][0] if w['versions'] else call('POST', '/v1/inAppPurchaseVersions', body={'data': {'type': 'inAppPurchaseVersions', 'relationships': {'inAppPurchase': {'data': {'type': 'inAppPurchases', 'id': i}}}}})['data']['id']
+                        call('POST', '/v2/inAppPurchaseLocalizations', body={'data': {'type': 'inAppPurchaseLocalizations', 'attributes': at, 'relationships': {'version': {'data': {'type': 'inAppPurchaseVersions', 'id': vid}}}}})
+                    say('  → 入れました')
+            # 値段（日本をもとの国にして、日本の値段を決める）
+            yen = str(it['yen'])
+            same = lambda x: x is not None and float(x) == float(yen)
+            if w['price'] and all(same(x) for x in w['price']) and w['base'] == 'JPN':
+                say('値段：変わりなし')
+            else:
+                say(f"値段：{'・'.join(str(x) for x in w['price'] or []) or 'なし'} → 日本 ¥{it['yen']:,}")
+                if not dry:
+                    pts, _ = all_pages(f'/v2/inAppPurchases/{i}/pricePoints', {'filter[territory]': 'JPN', 'limit': 200}, limit_pages=40)
+                    pt = next((x for x in pts if same((x.get('attributes') or {}).get('customerPrice'))), None)
+                    if not pt:
+                        raise ApiError(f'日本の値段の表に ¥{yen} がありません（{len(pts)} 個を見ました）')
+                    call('POST', '/v1/inAppPurchasePriceSchedules', body={'data': {'type': 'inAppPurchasePriceSchedules', 'relationships': {
+                        'inAppPurchase': {'data': {'type': 'inAppPurchases', 'id': i}}, 'baseTerritory': {'data': {'type': 'territories', 'id': 'JPN'}},
+                        'manualPrices': {'data': [{'type': 'inAppPurchasePrices', 'id': '${price1}'}]}}},
+                        'included': [{'type': 'inAppPurchasePrices', 'id': '${price1}', 'attributes': {'startDate': None}, 'relationships': {
+                            'inAppPurchaseV2': {'data': {'type': 'inAppPurchases', 'id': i}}, 'inAppPurchasePricePoint': {'data': {'type': 'inAppPurchasePricePoints', 'id': pt['id']}}}}]})
+                    say('  → 決めました')
+            # 配る国（手本と同じ）
+            if lw['countries'] and w['countries'] != lw['countries']:
+                say(f"配る国：{'決めていない' if w['countries'] is None else len(w['countries'])} → {len(lw['countries'])}（手本と同じ）")
+                if not dry:
+                    call('POST', '/v1/inAppPurchaseAvailabilities', body={'data': {'type': 'inAppPurchaseAvailabilities', 'attributes': {'availableInNewTerritories': bool(lw['new'])}, 'relationships': {
+                        'inAppPurchase': {'data': {'type': 'inAppPurchases', 'id': i}}, 'availableTerritories': {'data': [{'type': 'territories', 'id': c} for c in lw['countries']]}}}})
+                    say('  → 決めました')
+            else:
+                say('配る国：変わりなし')
+            # 審査用の写真（ストアには出ない）
+            md5 = hashlib.md5(shot).hexdigest()
+            if w['shot'] and w['shot'][2] == md5:
+                say('審査用の写真：変わりなし')
+            else:
+                say(f"審査用の写真：{w['shot'][1] if w['shot'] else 'なし'} → {os.path.basename(it['screenshot'])}（{size[0]}×{size[1]}）")
+                if not dry:
+                    if w['shot']:
+                        call('DELETE', f"/v1/inAppPurchaseAppStoreReviewScreenshots/{w['shot'][0]}")
+                    sh = call('POST', '/v1/inAppPurchaseAppStoreReviewScreenshots', body={'data': {'type': 'inAppPurchaseAppStoreReviewScreenshots', 'attributes': {'fileName': os.path.basename(it['screenshot']), 'fileSize': len(shot)},
+                        'relationships': {'inAppPurchaseV2': {'data': {'type': 'inAppPurchases', 'id': i}}}}})['data']
+                    for op in (sh.get('attributes') or {}).get('uploadOperations') or []:
+                        upload_put(op, shot)
+                    call('PATCH', f"/v1/inAppPurchaseAppStoreReviewScreenshots/{sh['id']}", body={'data': {'type': 'inAppPurchaseAppStoreReviewScreenshots', 'id': sh['id'], 'attributes': {'uploaded': True, 'sourceFileChecksum': md5}}})
+                    say('  → 入れました')
+            if not dry:
+                time.sleep(float(os.environ.get('LARU_ASC_WAIT') or 8))
+                now = call('GET', f'/v2/inAppPurchases/{i}')['data'].get('attributes') or {}
+                say_iap('そろえたあと', now, iap_view(i))
+        except ApiError as e:
+            say(f'::error::アプリ内課金 {pid}：{e}'); bad += 1
+    return bad
+
+
 def cmd_apply(a):
     base = os.path.dirname(os.path.abspath(a.manifest))
     try:
@@ -533,6 +694,17 @@ def cmd_apply(a):
     dry = a.dry_run
     say(('== 何が変わるかを見るだけ（--dry-run）' if dry else '== 掲載の情報をそろえる') + f'（manifest：{os.path.basename(a.manifest)}）')
     app = app_id()
+    # 1 回きりの商品：版の状態に関係なく足せる。審査へは出さない（はじめて使う版と一緒に、あとで出す）
+    iaps = m.get('inAppPurchases') or []
+    if isinstance(iaps, str):
+        try:
+            iaps = json.load(open(os.path.join(base, iaps), encoding='utf-8'))
+        except (OSError, ValueError) as e:
+            say(f'::error::アプリ内課金の一覧を読めません：{e}'); return 1
+    iap_bad = apply_iaps(app, iaps, base, dry) if iaps else 0
+    if m.get('only') == 'inAppPurchases':
+        say('== 終わり：' + ('問題なし' if not iap_bad else f'{iap_bad} 件の問題') + '（アプリ内課金だけ。版・掲載の文・写真には触っていません）')
+        return 1 if iap_bad else 0
     vers, _ = all_pages(f'/v1/apps/{app}/appStoreVersions', {'filter[platform]': 'IOS', 'limit': 10})
     if not vers:
         say('::error::App Store の版がありません'); return 1
@@ -560,7 +732,7 @@ def cmd_apply(a):
         made = True
     if vstate not in EDITABLE and not (dry and made):
         say(f'::error::いまの版の状態（{vstate}）では、掲載の情報を変えられません'); return 1
-    bad = 0
+    bad = iap_bad
     locale = m.get('locale') or 'ja'
     locs, _ = all_pages(f'/v1/appStoreVersions/{v["id"]}/appStoreVersionLocalizations', {'limit': 50})
     loc = next((l for l in locs if (l.get('attributes') or {}).get('locale') == locale), None)

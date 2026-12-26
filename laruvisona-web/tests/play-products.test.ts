@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONSUMABLES, STORE_CATALOG } from '../lib/store/catalog.ts';
+import { CONSUMABLES, NUMBER_FEE, STORE_CATALOG } from '../lib/store/catalog.ts';
 
 type Item = { productId: string; yen: number; title: string; description: string };
 const root = path.resolve(import.meta.dirname, '..');
@@ -66,4 +66,18 @@ test('Google Play の掲載の絵：決まった大きさ・透明なし・枚�
   const titles = (src: string) => [...src.matchAll(/title: \[([^\]]+)\]/g)].map((m) => m[1]);
   assert.deepEqual(titles(play), titles(ios));
   assert.doesNotMatch(titles(play).join(''), /円|¥|無料|No\.?\s*1|ランキング|いますぐ|今すぐ|ダウンロード/);
+});
+
+test('App Store に足す 1 回きりの商品（mobile/store/iap.json）：サーバーの表と同じ ID・同じ値段・Apple の字数に収まる', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(root, 'mobile/store/iap.json'), 'utf8')) as Array<{ productId: string; type: string; referenceName: string; name: string; description: string; yen: number; like: string; screenshot: string; reviewNote: string }>;
+  const known = new Map(CONSUMABLES.map((c) => [c.appleProductId, c]));
+  assert.deepEqual(list.map((x) => x.productId), [NUMBER_FEE.appleProductId]);
+  for (const x of list) {
+    const c = known.get(x.productId);
+    assert.ok(c, x.productId); assert.equal(x.type, 'CONSUMABLE'); assert.ok(known.has(x.like), '手本も、もうある 1 回きりの商品');
+    assert.equal(x.yen, cfg.oneTime.find((p) => p.productId === c.googleProductId)?.yen, 'Google Play と同じ値段');
+    assert.equal(x.name, cfg.oneTime.find((p) => p.productId === c.googleProductId)?.title, 'Google Play と同じ名前');
+    assert.ok([...x.name].length <= 35 && [...x.description].length <= 55 && [...x.referenceName].length <= 64 && x.reviewNote.length <= 4000);
+    assert.ok(fs.existsSync(path.join(root, 'mobile/store', x.screenshot)), x.screenshot);
+  }
 });

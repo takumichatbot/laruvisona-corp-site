@@ -1,4 +1,6 @@
 {
+  "only": "inAppPurchases",
+  "inAppPurchases": "iap.json",
   "locale": "ja",
   "version": "1.0.1",
   "build": "latest",

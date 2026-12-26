@@ -1,0 +1,14 @@
+[
+  {
+    "productId": "jp.laruvisona.laru.call.number_setup",
+    "type": "CONSUMABLE",
+    "referenceName": "LARU CALL 番号の用意代",
+    "locale": "ja",
+    "name": "LARU CALL 番号の用意代",
+    "description": "お電話の受付に使う番号を用意します（はじめの 1 回だけ）",
+    "yen": 1100,
+    "like": "jp.laruvisona.laru.call.extra_10",
+    "screenshot": "iap/number-setup.png",
+    "reviewNote": "One-time fee for preparing the phone number that LARU CALL (our AI phone answering service) uses to receive calls. It is offered only to a company that has just subscribed to a LARU CALL plan in this app and does not have a number yet. Where to find it: Home > プランとお支払い (Plans and payment) > LARU CALL. The fee is announced next to the plan price before the customer subscribes. It is a consumable because one Apple ID can manage several companies, and each company needs its own number."
+  }
+]
