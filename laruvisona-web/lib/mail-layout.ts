@@ -18,13 +18,13 @@ export function shopFacts(site: ShopRow): ShopFacts {
 export const shopFoot = (s: ShopFacts): string[] => [s.name, ...(s.phone ? [`電話：${s.phone}`] : []), ...(s.address ? [`住所：${s.address}`] : []), s.home, 'このメールは自動でお送りしています。返信はできません。'];
 export const contactLine = (s: ShopFacts): string => (s.phone ? `お店（${s.phone}）へ直接ご連絡ください` : 'お店へ直接ご連絡ください');
 
-export type MailParts = { head: string; lead: string[]; rows: Array<[string, string]>; button?: { label: string; url: string }; after?: string[]; foot: string[] };
+export type MailParts = { head: string; lead: string[]; rows: Array<[string, string]>; button?: { label: string; url: string }; after?: string[]; /** 文の下に並べる、小さなリンク（ほかの言葉のページなど） */ links?: Array<{ label: string; url: string; lang?: string }>; foot: string[] };
 export function buildMail(subject: string, p: MailParts): Mail {
   const rows = p.rows.filter(([, v]) => v);
   const text = [
     ...p.lead, '', ...rows.map(([k, v]) => (v.includes('\n') ? `${k}：\n${v}` : `${k}：${v}`)),
     ...(p.button ? ['', `▼ ${p.button.label}`, p.button.url] : []),
-    ...(p.after?.length ? ['', ...p.after] : []), '', '――――――――――', ...p.foot,
+    ...(p.after?.length ? ['', ...p.after] : []), ...(p.links?.length ? ['', ...p.links.flatMap((l) => [`▼ ${l.label}`, l.url])] : []), '', '――――――――――', ...p.foot,
   ].join('\n');
   const br = (t: string) => esc(t).replace(/\n/g, '<br>');
   const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -35,6 +35,7 @@ ${p.lead.map((t) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.8">$
 <table style="width:100%;border-collapse:collapse;margin:18px 0;font-size:14px;line-height:1.7">${rows.map(([k, v]) => `<tr><td style="padding:9px 12px 9px 0;border-top:1px solid #eceef0;color:#6b7280;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:9px 0;border-top:1px solid #eceef0;word-break:break-word">${br(v)}</td></tr>`).join('')}</table>
 ${p.button ? `<p style="margin:22px 0;text-align:center"><a href="${esc(p.button.url)}" style="display:inline-block;background:#1f2937;color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:14px 26px;border-radius:10px">${esc(p.button.label)}</a></p>` : ''}
 ${(p.after ?? []).map((t) => `<p style="margin:0 0 8px;font-size:13px;line-height:1.7;color:#4b5563">${br(t)}</p>`).join('')}
+${p.links?.length ? `<p style="margin:18px 0 0;padding-top:14px;border-top:1px solid #eceef0;font-size:14px;line-height:2">${p.links.map((l) => `<a href="${esc(l.url)}"${l.lang ? ` lang="${esc(l.lang)}"` : ''} style="color:#0369a1">${esc(l.label)}</a>`).join('<br>')}</p>` : ''}
 </div>
 <div style="max-width:560px;margin:14px auto 0;padding:0 26px;font-size:12px;line-height:1.8;color:#6b7280">${p.foot.map((t) => esc(t)).join('<br>')}</div>
 </body></html>`;
