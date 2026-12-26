@@ -242,6 +242,8 @@ api_start() {
     LARU_HP_SESSION_KEY="$(cat "$STATE/session-key")"; export LARU_HP_SESSION_KEY
     PUBLIC_RATE_LIMIT_SECRET="$(cat "$STATE/public-rate-secret")"; export PUBLIC_RATE_LIMIT_SECRET
     ADMIN_SECRET="$(cat "$STATE/admin-secret")"; export ADMIN_SECRET
+    # 前の写真の置き場所（Supabase）は無い（消えた会社の片付けが「残り」にならないように）
+    export LARUHP_OLD_STORAGE=off
     export LARUHP_STORAGE=s3 LARUHP_S3_BUCKET=laru-hp-local LARUHP_S3_REGION=ap-northeast-1 \
       LARUHP_S3_ENDPOINT="http://127.0.0.1:$S3_PORT" LARUHP_S3_FORCE_PATH_STYLE=1
     # S3 の代わりの HP の鍵（画面にもログにも出さない）

@@ -178,8 +178,8 @@ async function companyScreen(e: Env): Promise<Screen> {
   blocks.push({ type: 'stats', items: [
     { label: 'サイト', value: count(sites.length) },
     { label: '未読の問い合わせ', value: count(c.unread) },
-    { label: 'AI の返事', value: c.ai_replies === null ? '—' : count(c.ai_replies), hint: '今月' },
-    { label: '記事', value: c.articles === null ? '—' : count(c.articles), hint: '今月' },
+    { label: 'AI の返事（今月）', value: c.ai_replies === null ? '—' : count(c.ai_replies) },
+    { label: '記事（今月）', value: c.articles === null ? '—' : count(c.articles) },
   ] });
   // この会社の中を開く（アプリが会社を切り替える。チャット・SEO のタブも、この会社のものになる）
   if (sw) {
