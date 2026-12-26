@@ -742,6 +742,26 @@ def submit_review(app, want, dry):
     return 0
 
 
+# ---- 公開する（承認ずみの版を、ストアに出す）--------------------------------------
+# manifest の "release"：{"version": "1.0"}。"only": "release" のときだけ動く。承認されて「リリース待ち」の版だけを出す（ほかの状態なら、何もしないで止まる）
+def release_version(app, want, dry):
+    say(f"== ストアに公開する：版 {want.get('version')}" + ('（見るだけ）' if dry else ''))
+    v = next((x for x in all_pages(f'/v1/apps/{app}/appStoreVersions', {'filter[platform]': 'IOS', 'limit': 10})[0] if (x.get('attributes') or {}).get('versionString') == want.get('version')), None)
+    state = (v.get('attributes') or {}).get('appVersionState') or (v.get('attributes') or {}).get('appStoreState') if v else 'なし'
+    say(f"  いまの状態：{state}")
+    if state in DELIVERED:
+        say('  もう公開されています（何もしていません）'); return 0
+    if state != 'PENDING_DEVELOPER_RELEASE':
+        say('::error::公開していません：承認されて「リリース待ち」になった版だけを出します'); return 1
+    if dry:
+        say('  → 公開できます（見るだけなので、出していません）'); return 0
+    call('POST', '/v1/appStoreVersionReleaseRequests', body={'data': {'type': 'appStoreVersionReleaseRequests', 'relationships': {'appStoreVersion': {'data': {'type': 'appStoreVersions', 'id': v['id']}}}}})
+    time.sleep(float(os.environ.get('LARU_ASC_WAIT') or 8))
+    now = (call('GET', f'/v1/appStoreVersions/{v["id"]}').get('data') or {}).get('attributes') or {}
+    say(f"  → 公開しました（{now.get('appVersionState') or now.get('appStoreState')}）。App Store に出るまで、少しかかることがあります")
+    return 0
+
+
 def cmd_apply(a):
     base = os.path.dirname(os.path.abspath(a.manifest))
     try:
@@ -753,6 +773,8 @@ def cmd_apply(a):
     app = app_id()
     if m.get('only') == 'submit':
         return submit_review(app, m.get('submit') or {}, dry)
+    if m.get('only') == 'release':
+        return release_version(app, m.get('release') or {}, dry)
     # 1 回きりの商品：版の状態に関係なく足せる。審査へは出さない（はじめて使う版と一緒に、あとで出す）
     iaps = m.get('inAppPurchases') or []
     if isinstance(iaps, str):
