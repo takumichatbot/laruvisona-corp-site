@@ -10,20 +10,26 @@ import { appOrigin } from '../public-site-url';
 import { clock, dateLabel, jstDay } from './config';
 import { bookingPublicUrl } from './setup';
 import { bookingMailKey } from './mail-key';
+import { pageWords } from '../site-words';
 
 export type { ShopRow } from '../mail-layout';
 export type BookingAction = 'created' | 'reschedule' | 'cancel' | 'refund';
 export type BookingFacts = { id: string; name: string; email: string; phone?: string | null; service_name: string; staff_name: string; starts_at: string; ends_at?: string | null; price?: number | string | null; payment_status?: string | null };
 /** お店の名前・連絡先と、予約のページ・何時間前まで変えられるか */
-export type Shop = ShopFacts & { reserve: string; cancelHours: number };
+export type Shop = ShopFacts & { reserve: string; cancelHours: number; /** サイトを訳してある言葉 */ langs?: string[] };
 export const shopOf = (site: ShopRow, config?: { cancelHours?: unknown } | null): Shop => ({
   ...shopFacts(site), reserve: bookingPublicUrl(site), cancelHours: Number.isInteger(config?.cancelHours) ? Number(config!.cancelHours) : 24,
+  langs: pageWords(site.settings_json, null).langs,
 });
 /** 予約 1 件の確認・変更のページ（メールに入れる。鍵が作れないときは ''） */
 export function bookingLink(shop: Pick<Shop, 'reserve'>, id: string): string {
   const key = bookingMailKey(id);
   return key ? `${shop.reserve}#${new URLSearchParams({ booking: id, key })}` : '';
 }
+
+/** 訳してあるサイト：予約の確認・変更のページを、その言葉で開くリンク（メールは日本語なので、外国のお客さまが迷わないように） */
+const LANG_LINK: Record<string, string> = { en: 'View, change or cancel this booking in English', zh: '用中文查看、更改或取消预约', ko: '한국어로 예약 확인·변경·취소' };
+const langLinks = (shop: Shop, link: string) => (link ? (shop.langs ?? []).flatMap((lang) => (LANG_LINK[lang] ? [{ label: LANG_LINK[lang], url: link.replace(/(?=#|$)/, `?lang=${lang}`), lang }] : [])) : []);
 
 const time = (iso: string) => clock((Math.floor(Date.parse(iso) / 60000) + 540) % 1440);
 const when = (b: BookingFacts) => `${dateLabel(b.starts_at)}${b.ends_at ? `〜${time(b.ends_at)}` : ''}`;
@@ -50,7 +56,7 @@ export function customerBookingMail(b: BookingFacts, action: BookingAction, shop
   return buildMail(`【${c.tag}】${shop.name} ${dateLabel(b.starts_at)}`, {
     head: shop.name, lead: [`${singleLine(b.name)} 様`, c.lead],
     rows: [['日時', when(b)], ['メニュー', b.service_name], ['担当', b.staff_name], ['料金', price(b)], ['予約番号', b.id]],
-    ...(link ? { button: { label: '予約を確かめる・変える', url: link }, after: changeNotes(shop) }
+    ...(link ? { button: { label: '予約を確かめる・変える', url: link }, after: changeNotes(shop), links: langLinks(shop, link) }
       : gone ? { button: { label: 'もう一度予約する', url: shop.reserve } } : { after: [`日時の変更とキャンセルは、${contactLine(shop)}。`] }),
     foot: shopFoot(shop),
   });
@@ -83,7 +89,7 @@ export function reminderBookingMail(b: BookingFacts, kind: '24h' | '2h', shop: S
   return buildMail(`【${timing}のご予約】${shop.name}`, {
     head: shop.name, lead: [`${singleLine(b.name)} 様`, kind === '2h' ? 'まもなく、ご予約の時間です。お気をつけてお越しください。' : `${timing}のご予約のお知らせです。お待ちしております。`],
     rows: [['日時', when(b)], ['メニュー', b.service_name], ['担当', b.staff_name], ['予約番号', b.id]],
-    ...(link ? { button: { label: '予約を確かめる', url: link } } : {}),
+    ...(link ? { button: { label: '予約を確かめる', url: link }, links: langLinks(shop, link) } : {}),
     after: open && link ? changeNotes(shop) : [`日時の変更とキャンセルは、${contactLine(shop)}。`],
     foot: shopFoot(shop),
   });

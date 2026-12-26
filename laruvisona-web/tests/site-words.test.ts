@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { extraTexts, pageWords, siteWords, translateWord } from '../lib/site-words.ts';
 import { collectTexts } from '../lib/translate-site.ts';
 import { exportToHTML } from '../lib/html-export.ts';
+import { customerBookingMail, reminderBookingMail, shopOf } from '../lib/scheduling/mail.ts';
 
 /* 訳したページ（?lang=）で、部品があとから出す言葉（2026-12-27） */
 const read = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -104,4 +105,15 @@ test('公開ページの部品が、押したあと・あとから出す言葉�
   const parts = /^(公開したページでは、|カート$|点$|月$|日の$|をフォロー$|残$|月火水木金土日|[日月火水木金土]$|※ ご予約時に予約金 ¥$|のお支払いが必要です$|で予約します$|ご予約$|：$|メニュー$|希望日$|希望の時間$|Instagram の投稿)/;
   assert.ok(said.filter((x) => JP.test(x)).length > 60);
   assert.deepEqual(missing(said).filter((x) => !parts.test(x)), []);
+});
+
+test('予約のメール：訳してあるサイトでは、その言葉で確かめ・変更できるリンクを付ける（訳していないサイト・取り消したあとは付けない）', () => {
+  process.env.BOOKING_LINK_SECRET = 'x'.repeat(40);
+  const row = { id: 'a1a1a1a1-1111-4111-8111-111111111111', name: 'Taro', email: 't@example.com', service_name: '見学', staff_name: '女将', starts_at: '2026-09-15T01:00:00Z', ends_at: '2026-09-15T02:00:00Z' };
+  const site = { id: 's', name: '川沿いの宿', slug: 'yado', custom_domain: null, settings_json: { translations: { en: { map: { 宿: 'Inn' } }, ko: { map: { 宿: '숙소' } }, zh: { map: {} } } } };
+  const m = customerBookingMail(row, 'created', shopOf(site));
+  assert.match(m.text, /in English\nhttps:\/\/[^\s]+\/hp\/yado\/reserve\?lang=en#booking=a1a1a1a1/); assert.match(m.text, /한국어로[^\n]*\n[^\s]+\?lang=ko#/); assert.doesNotMatch(m.text, /中文/);
+  assert.match(m.html, /<a href="[^"]+\?lang=en#booking=[^"]+" lang="en"/);
+  assert.match(reminderBookingMail(row, '24h', shopOf(site), new Date('2026-09-14T00:50:00Z')).text, /\?lang=en#/);
+  for (const other of [customerBookingMail(row, 'cancel', shopOf(site)), customerBookingMail(row, 'created', shopOf({ ...site, settings_json: {} }))]) assert.doesNotMatch(other.text + other.html, /lang=(en|ko)|in English/);
 });

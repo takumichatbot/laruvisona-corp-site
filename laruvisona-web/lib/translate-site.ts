@@ -20,7 +20,8 @@ import { extraTexts } from './site-words';
 const SKIP_KEYS = new Set([
   'src', 'href', 'url', 'id', 'anchorId', 'bgImage', 'image', 'imageUrl', 'link', 'ctaLink',
   'bgColor', 'textColor', 'buttonColor', 'color', 'icon', 'mode', 'type', 'align', 'variant',
-  'priceId', 'formId', 'embed', 'videoUrl', 'mapUrl', 'redirectUrl',
+  'priceId', 'formId', 'embed', 'videoUrl', 'mapUrl', 'redirectUrl', 'buttonLink', 'buttonUrl',
+  'fields',   // 問い合わせの欄の種類（name・email など。画面に出る名前は、公開中の HTML から集める）
 ]);
 const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
 
@@ -147,6 +148,12 @@ export async function translateTexts(texts: string[], language: string, ask: Ask
 
 /** 保存する形（settings_json.translations[言語]）。v: 2＝番号で受け取った対応表（次に押したとき、続きに使える） */
 export type SavedTranslation = { v?: number; map?: Record<string, string>; translatedAt?: string; textCount?: number; rest?: number };
+
+/** まだ訳していない文の数。前の形（v1）の翻訳は、全部を訳し直すので、全部の数 */
+export function untranslatedCount(texts: string[], saved: SavedTranslation | null | undefined): number {
+  const old = saved?.v === 2 && saved.map && typeof saved.map === 'object' ? saved.map : {};
+  return texts.filter((t) => typeof old[normText(t)] !== 'string').length;
+}
 
 /** 今回訳す文章：前の対応表（v2）に無いものだけ。全部そろっているのに押したときは、全部を訳し直す。kept：そのまま使う前の訳 */
 export function planTranslation(texts: string[], saved: SavedTranslation | null | undefined): { todo: string[]; kept: Record<string, string> } {
