@@ -145,6 +145,12 @@ await check('CRM の返信：お客さまへ届き、返信先は送った人', 
   eq(r.status, 200, r.text.slice(0, 200));
   const m = keep('CRM の返信', to(await inbox(), 'hanako@example.net')[0]);
   assert([m?.reply_to].flat()[0] === mailOf(P.staff) && m.html.includes('&lt;b&gt;12/24&lt;/b&gt;'), `返信 ${m?.reply_to}`);
+  // 送った中身が残る・新規は対応中へ・届いたかの知らせが、その返信に付く・アプリの画面に出る
+  await event(m.id, 'email.delivered');
+  const saved = (await svc(`/contacts?id=eq.${contactId}&select=crm_status,extra_fields`))[0];
+  eq([saved.crm_status, saved.extra_fields.replies.length, saved.extra_fields.replies[0].status, saved.extra_fields.replies[0].by], ['in_progress', 1, 'delivered', mailOf(P.staff)], '返信の控え');
+  const sc = await api(`/api/app/screens/hp.contact?site=${SITE}&id=${contactId}`, { who: P.staff, app: true }); const talk = sc.json.blocks.find((b) => b.type === 'talk');
+  assert(talk?.messages[0].text.includes('お席をご用意できます') && /届きました/.test(talk.messages[0].by), `画面 ${JSON.stringify(talk).slice(0, 200)}`);
 });
 
 await check('ニュースレター：リンクは押せる形・配信停止は出さない人に送らない。開封とクリックを自分で数え、結果の画面に出る', async () => {
@@ -206,25 +212,76 @@ await check('予約：確定のお知らせが、店とお客さまへ。前の�
   const at = Date.now() + 23 * 3600_000; const day = new Date(at + 9 * 3600_000).toISOString().slice(0, 10);
   const slots = (await api(`/api/hp/scheduling?siteId=${SITE}&day=${day}&serviceId=sv1&staffId=st1`)).json?.slots ?? [];
   const slot = slots.map((s) => s.startsAt).filter((s) => Date.parse(s) <= at).at(-1) ?? slots[0]?.startsAt; assert(slot, '空き枠が無い');
-  const r = await api('/api/hp/scheduling', { method: 'POST', body: { action: 'reserve', siteId: SITE, clientKey: crypto.randomUUID(), token: crypto.randomBytes(32).toString('hex'), name: '予約 太郎', email: 'yoyaku@example.net', phone: '', serviceId: 'sv1', staffId: 'st1', startsAt: slot, configVersion: save.json.version } });
+  const r = await api('/api/hp/scheduling', { method: 'POST', body: { action: 'reserve', siteId: SITE, clientKey: crypto.randomUUID(), token: crypto.randomBytes(32).toString('hex'), name: '予約 太郎', email: 'yoyaku@example.net', phone: '090-1111-2222', serviceId: 'sv1', staffId: 'st1', startsAt: slot, configVersion: save.json.version } });
   assert([200, 201].includes(r.status), `予約 ${r.status} ${r.text.slice(0, 200)}`);
   await cron('/api/cron/booking-notifications');
   let list = await inbox();
   const shop = keep('予約の確定（店）', to(list, mailOf(P.admin))[0]), guest = keep('予約の確定（お客さま）', to(list, 'yoyaku@example.net')[0]);
-  assert(shop?.subject.includes('予約確定') && guest?.subject.includes('予約確定'), `届いた題 ${list.map((m) => m.subject)}`);
+  assert(shop?.subject.startsWith('【新しい予約】') && guest?.subject.startsWith('【ご予約の確定】'), `届いた題 ${list.map((m) => m.subject)}`);
+  assert(guest.from.includes('さくら珈琲店') && [shop.reply_to].flat()[0] === 'yoyaku@example.net' && shop.html.includes('090-1111-2222'), `差出人・返信先 ${guest.from}／${shop.reply_to}`);
+  // お客さまのメールのリンク：その予約だけを、見る・変える・キャンセルできる
+  const link = new URL(hrefs(guest.html).find((x) => x[0].includes('#booking='))[0]); const h = new URLSearchParams(link.hash.slice(1));
+  const id = r.json.appointment.id, key = h.get('key'); eq(h.get('booking'), id, 'リンクの予約');
+  const use = (body, k = key) => api('/api/hp/scheduling', { method: 'POST', headers: { Authorization: `Bearer ${k}` }, body: { siteId: SITE, id, ...body } });
+  const seen = await use({ action: 'lookup' }); eq([seen.status, seen.json?.appointment?.name], [200, '予約 太郎'], 'メールの鍵で見る');
+  eq((await use({ action: 'lookup' }, 'a'.repeat(64))).status, 404, 'でたらめな鍵'); assert(!shop.html.includes(key), 'お店のメールに、お客さまの鍵がある');
+  const next = await api(`/api/hp/scheduling?siteId=${SITE}&day=${day}&serviceId=sv1&appointmentId=${id}`, { headers: { Authorization: `Bearer ${key}` } }); assert(next.json?.slots?.length, `変更先の空き ${next.text.slice(0, 120)}`);
   await clear(); const c = await cron('/api/cron/booking-reminders'); eq(c.status, 200, c.text.slice(0, 200));
   await cron('/api/cron/booking-reminders');
-  list = to(await inbox(), 'yoyaku@example.net'); eq(list.length, 1, `リマインダーの通数（${c.text.slice(0, 120)}）`); keep('予約のリマインダー', list[0]);
+  list = to(await inbox(), 'yoyaku@example.net').filter((m) => m.text.includes(id)); eq(list.length, 1, `リマインダーの通数（${c.text.slice(0, 120)}）`); keep('予約のリマインダー', list[0]);
+  assert(list[0].subject.startsWith('【明日のご予約】') || list[0].subject.startsWith('【本日のご予約】'), list[0].subject);
+  // メールの鍵でキャンセル → 店とお客さまへ
+  await clear(); const gone = await use({ action: 'cancel', revision: 1 }); eq([gone.status, gone.json?.appointment?.status], [200, 'canceled'], `キャンセル ${gone.text.slice(0, 160)}`);
+  list = await inbox(); eq(list.map((m) => m.subject.split('】')[0]).sort(), ['【ご予約のキャンセル', '【予約のキャンセル'], 'キャンセルの知らせ'); keep('予約のキャンセル（お客さま）', to(list, 'yoyaku@example.net')[0]);
 });
 
-await check('注文：店へ 1 通。送れなかった分は、5 分ごとの処理が送る', async () => {
+await check('お店が入れる：電話の予約（重なる時間は断る・メールがあれば確認を送る・お店には知らせない）と、受け付けない時間（空きから消える・消すと戻る）', async () => {
+  await clear();
+  const at = (d, t) => new Date(`${d}T${t}:00+09:00`).toISOString(); const day = new Date(Date.now() + 9 * 3600_000 + 3 * 86400_000).toISOString().slice(0, 10);
+  const free = async () => ((await api(`/api/hp/scheduling?siteId=${SITE}&day=${day}&serviceId=sv1`)).json?.slots ?? []).map((s) => new Date(s.startsAt).toISOString());
+  const post = (who, body) => api(`/api/sites/${SITE}/schedule`, { who, method: 'POST', body });
+  const before = await free(); assert(before.includes(at(day, '10:00')) && before.includes(at(day, '12:00')), `もとの空き ${before.length}`);
+  const a = await post(P.staff, { action: 'create', serviceId: 'sv1', staffId: '', startsAt: at(day, '10:00'), name: '電話 花子', phone: '090', email: 'denwa@example.net' });
+  eq([a.status, a.json?.notified, a.json?.appointment?.staff_name, a.json?.outside], [200, true, '担当', false], `電話の予約 ${a.text.slice(0, 200)}`);
+  let list = await inbox(); eq(list.map((m) => m.to[0]), ['denwa@example.net'], '届いた人（お店には送らない）'); keep('電話の予約の確認（お客さま）', list[0]);
+  const over = await post(P.staff, { action: 'create', serviceId: 'sv1', staffId: 'st1', startsAt: at(day, '10:30'), name: 'x', phone: '', email: '' }); eq([over.status, over.json?.field], [409, 'time'], '重なり');
+  const quiet = await post(P.staff, { action: 'create', serviceId: 'sv1', staffId: '', startsAt: at(day, '15:00'), name: 'メール無し', phone: '090', email: '' }); eq([quiet.status, quiet.json?.notified], [200, true], 'メールの無い予約');
+  eq((await inbox()).length, 1, 'メールの無い予約では送らない');
+  const b = await post(P.staff, { action: 'block', staffId: '', startsAt: at(day, '12:00'), endsAt: at(day, '13:00'), note: '昼休み' }); eq(b.status, 200, b.text.slice(0, 200));
+  const now = await free(); assert(!now.includes(at(day, '10:00')) && !now.includes(at(day, '12:00')) && !now.includes(at(day, '15:00')) && now.includes(at(day, '13:00')), `埋まった時間 ${now.length}`);
+  const got = await api(`/api/sites/${SITE}/schedule?day=${day}&month=${day.slice(0, 7)}`, { who: P.staff });
+  eq([got.json.appointments.map((x) => x.name), got.json.blocks.map((x) => x.note), got.json.month.days[day]], [['電話 花子', 'メール無し'], ['昼休み'], 2], '一覧（受け付けない時間は、予約に数えない）');
+  // 受け付けない時間があっても、受付の設定は保存できる
+  const cal = await api(`/api/sites/${SITE}/schedule`, { who: P.admin }); eq((await api(`/api/sites/${SITE}/schedule`, { who: P.admin, method: 'PUT', body: { config: { ...cal.json.config, services: cal.json.config.services }, version: cal.json.version } })).status, 200, '設定の保存');
+  eq((await api(`/api/sites/${SITE}/schedule?block=${b.json.block.id}`, { who: P.staff, method: 'DELETE' })).status, 200, '消す'); assert((await free()).includes(at(day, '12:00')), '戻った');
+  eq((await api(`/api/sites/${SITE}/schedule?block=${a.json.appointment.id}`, { who: P.staff, method: 'DELETE' })).status, 404, '予約は、この口では消せない');
+  // 知らせから 1 件を開く・アプリの画面
+  const one = await api(`/api/app/screens/hp.appointment?site=${SITE}&id=${a.json.appointment.id}`, { who: P.staff, app: true }); eq([one.status, one.json?.title], [200, '電話 花子 様'], one.text.slice(0, 160));
+  const add = await api(`/api/app/screens/hp.booking.add?site=${SITE}&date=${day}`, { who: P.staff, app: true }); const done = await press(formOf(add).submit, P.staff, { date: day, time: '17:00', serviceId: 'sv1', staffId: '', name: 'アプリから', phone: '', email: '' });
+  eq([done.status, done.json?.back], [200, true], done.text.slice(0, 200));
+  // メールアドレスの無い予約の、前日のお知らせ：送らずに済みにする（送り直しを続けない）
+  await clear(); const rem = await cron('/api/cron/booking-reminders'); eq(rem.status, 200, rem.text.slice(0, 160));
+});
+
+await check('次に空いている日：空きの無い日には、次の空いている日が付く', async () => {
+  const cal = await api(`/api/sites/${SITE}/schedule`, { who: P.admin }); const jst = (n) => new Date(Date.now() + 9 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
+  const saved = await api(`/api/sites/${SITE}/schedule`, { who: P.admin, method: 'PUT', body: { config: { ...cal.json.config, daysOff: [jst(5), jst(6)] }, version: cal.json.version } }); eq(saved.status, 200, saved.text.slice(0, 200));
+  const r = await api(`/api/hp/scheduling?siteId=${SITE}&day=${jst(5)}&serviceId=sv1`); eq([r.json?.slots?.length, r.json?.nextDay], [0, jst(7)], r.text.slice(0, 200));
+  const open = await api(`/api/hp/scheduling?siteId=${SITE}&day=${jst(7)}&serviceId=sv1`); assert(open.json?.slots?.length && !('nextDay' in open.json), '空きのある日には付けない');
+});
+
+await check('注文：買った人へ控え・店へ 1 通（送れなかった分は、5 分ごとの処理が送る）。発送済にすると、追跡番号と一緒に買った人へ', async () => {
   // ほかの確かめ（ショップの決済など）が残した注文を、先に送り終えておく（1 回に 20 件・古い順なので、残っていると、この注文が次の回になる）
   for (let i = 0; i < 10 && ((await cron('/api/cron/shop-notifications')).json?.claimed ?? 0) >= 20; i++);
   await clear();
-  await row('/hp_orders', { site_id: SITE, stripe_session_id: `cs_test_${RUN}`, customer_email: 'buyer@example.net', amount: 3200, items: [{ name: 'コーヒー豆 200g', quantity: 2 }], status: 'paid', next_notification_at: new Date(Date.now() - 1000).toISOString() });
+  const order = await row('/hp_orders', { site_id: SITE, stripe_session_id: `cs_test_${RUN}`, customer_email: 'buyer@example.net', amount: 3200, items: [{ name: 'コーヒー豆 200g', quantity: 2 }], status: 'paid', next_notification_at: new Date(Date.now() - 1000).toISOString() });
   const r = await cron('/api/cron/shop-notifications'); assert(r.status === 200 && r.json?.sent >= 1, r.text.slice(0, 200));
-  const m = to(await inbox(), mailOf(P.admin)); eq(m.length, 1, '通数'); keep('注文のお知らせ', m[0]);
-  assert(m[0].html.includes('コーヒー豆 200g × 2') && m[0].html.includes('¥3,200'), '中身');
+  const all = await inbox(); const m = to(all, mailOf(P.admin)); eq(m.length, 1, '通数'); keep('注文のお知らせ', m[0]);
+  assert(m[0].html.includes('コーヒー豆 200g × 2') && m[0].html.includes('3,200円') && [m[0].reply_to].flat()[0] === 'buyer@example.net', '中身');
+  const buyer = to(all, 'buyer@example.net'); eq(buyer.map((x) => x.subject.split('】')[0]), ['【ご注文の控え'], '買った人'); assert(buyer[0].from.includes('さくら珈琲店'), buyer[0].from); keep('注文の控え（買った人）', buyer[0]);
+  await clear(); const ship = await api('/api/orders', { who: P.staff, method: 'PATCH', body: { id: order.id, status: 'shipped', tracking: 'ヤマト運輸 1234-5678' } }); eq([ship.status, ship.json?.mailed], [200, true], ship.text.slice(0, 200));
+  const sent = to(await inbox(), 'buyer@example.net'); assert(sent.length === 1 && sent[0].html.includes('ヤマト運輸 1234-5678'), '発送のお知らせ'); keep('発送のお知らせ（買った人）', sent[0]);
+  eq((await svc(`/hp_orders?id=eq.${order.id}&select=note,status`))[0], { note: '発送：ヤマト運輸 1234-5678', status: 'shipped' }, '控え');
 });
 
 await check('会員：パスワードの再設定のメール。居ない人には送らず、同じ答えを返す', async () => {

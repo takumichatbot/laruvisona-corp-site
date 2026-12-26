@@ -3,6 +3,7 @@
   一覧（さがす・しぼり込み・まとめて状態を変える）→ 1 件（内容・対応状態・タグ・メモ・フォロー日時・返信・AI の要約・削除）。
   読み書きは、今ある API（/api/contacts・/api/crm/reply・/api/ai/summarize）をそのまま使う。言葉は Web の画面と同じ。
 */
+import { REPLY_STATUS, replyFailed, repliesOf } from '@/lib/contact-replies';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   doPath, invalid, isUuid, notFound, oneLine, shortTime, toScreen, vList, vText,
@@ -31,6 +32,8 @@ const EXTRA_LABEL: Record<string, string> = {
   customer_email_status: 'お客さまへの自動返信',
   line_status: 'LINE通知',
   notification_at: '通知を試みた時刻',
+  webhook_status: '外部システムへの連携',
+  webhook_at: '外部システムへ送った時刻',
 };
 const EXTRA_VALUE: Record<string, string> = {
   accepted: '送信を受け付けました（到着は未確認）',
@@ -44,7 +47,9 @@ const EXTRA_VALUE: Record<string, string> = {
   skipped: '送信対象外',
 };
 /** 画面に出さない控え（番号・CRM の画面の内部の値） */
-const EXTRA_HIDDEN = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at']);
+const EXTRA_HIDDEN = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'webhook_code', 'ab_variant']);
+/** 通知が届いたかの記録（お客さまが入れた項目と分けて、画面の最後に出す） */
+const DELIVERY = new Set(['owner_email_status', 'customer_email_status', 'line_status', 'notification_at', 'webhook_status', 'webhook_at']);
 
 export const statusOf = (c: Contact): CrmStatus => (c.crm_status && c.crm_status in STATUS_LABEL ? c.crm_status : 'new');
 const typeLabel = (c: Contact) => (c.type === 'booking' ? '予約' : '問い合わせ');
@@ -150,6 +155,12 @@ const toIso = (v: string | null | undefined): string | null => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 
+/** 追加の項目。delivery：通知が届いたかの記録だけ・それ以外だけ */
+const extraRows = (extra: Record<string, unknown>, delivery: boolean) => Object.entries(extra).flatMap(([k, v]) => {
+  if (EXTRA_HIDDEN.has(k) || DELIVERY.has(k) !== delivery || v === null || v === undefined || v === '' || typeof v === 'object') return [];
+  const value = k === 'notification_at' || k === 'webhook_at' ? shortTime(String(v)) : EXTRA_VALUE[String(v)] ?? String(v);
+  return value ? [{ label: EXTRA_LABEL[k] ?? k, value: value.slice(0, 1000) }] : [];
+});
 async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<Screen> {
   const site = siteIdOf(e);
   const c = await contactOf(e, site, e.params.id);
@@ -176,14 +187,14 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
       { label: '受付', value: shortTime(c.created_at) },
       // 対応状態：変えられる人には、下の「対応の記録」で出す
       ...(write ? [] : [{ label: '対応状態', value: STATUS_LABEL[st], kind: 'badge' as const }]),
-      ...Object.entries(extra).flatMap(([k, v]) => {
-        if (EXTRA_HIDDEN.has(k) || v === null || v === undefined || v === '') return [];
-        const value = k === 'notification_at' ? shortTime(String(v)) : EXTRA_VALUE[String(v)] ?? String(v);
-        return value ? [{ label: EXTRA_LABEL[k] ?? k, value: value.slice(0, 1000) }] : [];
-      }),
+      ...extraRows(extra, false),
     ],
   });
   if (c.message?.trim()) blocks.push({ type: 'text', title: '内容', text: c.message.trim().slice(0, 6000) });
+  // 送った返信（古い順）。届かなかったものは、上で知らせる
+  const replies = repliesOf(extra);
+  if (replies.some(replyFailed)) blocks.push({ type: 'note', tone: 'warn', text: 'お客さまに届かなかった返信があります。メールアドレスが正しいかを確かめて、電話などで連絡してください。' });
+  if (replies.length) blocks.push({ type: 'talk', title: '送った返信', messages: [...replies].reverse().map((r) => ({ who: 'staff' as const, text: r.text, by: [shortTime(r.at), r.by, REPLY_STATUS[r.status]].filter(Boolean).join('・') })) });
   // 返す・かける・要約：内容のすぐ下に置く（内容を読んでから押す）
   const reply: Action[] = [];
   if (write && c.email) {
@@ -208,6 +219,8 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
       submit: { label: '保存する', method: 'PATCH', path: doPath('contacts.update', { site, id: c.id }) },
     });
   }
+  const facts = extraRows(extra, true);
+  if (facts.length) blocks.push({ type: 'kv', title: '通知の記録', rows: facts });
   if (isAdmin(e.ctx)) {
     blocks.push({ type: 'buttons', items: [{ label: '削除する', style: 'danger', method: 'DELETE', path: doPath('contacts.delete', { site, id: c.id }), then: 'back',
       confirm: { title: 'この問い合わせを削除しますか？', text: '削除すると、元に戻せません。', ok: '削除する' } }] });
@@ -270,9 +283,8 @@ const ops: Module['ops'] = {
       if (!message) throw invalid('入力を確かめてください。', { message: '返信の文を入れてください。' });
       if (message.length > 5000) throw invalid('入力を確かめてください。', { message: '5000 字までです。' });
       need(await e.api('POST', '/api/crm/reply', { contactId: c.id, message }), 'メールを送れませんでした。時間をおいて、もう一度お試しください。');
-      // 返信したら、新規のものは「対応中」にする（できなくても、返信は済んでいる）
-      if (statusOf(c) === 'new') await e.api('PATCH', '/api/contacts', { id: c.id, crm_status: 'in_progress' });
-      return { message: '返信を送りました。' };
+      // 送った中身の控えと、「対応中」への変更は、返信の API がする（Web と同じ。lib/contact-replies.ts）
+      return { message: '返信を送りました。', screen: await contactScreen(e) };
     },
   },
   'contacts.summarize': {

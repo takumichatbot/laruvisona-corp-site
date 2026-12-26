@@ -80,7 +80,7 @@ export function httpUrl(v: unknown): string {
  * 公開してよい事業者情報だけを取り出す（構造化データ・OG画像に使う項目）。
  * settings_json の businessInfo に別の値が入っていても、公開HTMLへは焼き込まない。
  */
-const BI_TEXT = ['type', 'name', 'description', 'address', 'city', 'postalCode', 'phone', 'priceRange', 'latitude', 'longitude', 'ogImage'] as const;
+const BI_TEXT = ['type', 'name', 'description', 'address', 'city', 'postalCode', 'phone', 'priceRange', 'latitude', 'longitude', 'ogImage', 'icon'] as const;
 const BI_LIST = ['openingHours', 'sameAs'] as const;
 export function pickPublicBusinessInfo(bi: unknown): Record<string, unknown> | undefined {
   if (!bi || typeof bi !== 'object' || Array.isArray(bi)) return undefined;

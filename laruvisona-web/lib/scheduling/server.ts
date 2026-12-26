@@ -12,6 +12,7 @@ import {
   siteWriteRefusal,
 } from "@/lib/hp-account/scope";
 import { uuidPattern, tokenPattern } from "./config";
+import { isBookingMailKey } from "./mail-key";
 export const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 export const privateHeaders = {
@@ -142,9 +143,27 @@ export async function owner(
 export function noOwnerArg(): { p_owner: null } | { p_company: null } {
   return accountModeOrInvalid() === "larubot" ? { p_company: null } : { p_owner: null };
 }
-export function managementToken(req: Request) {
+/**
+ * お客さまが持っている鍵を、DB の関数に渡す照合用の値（token_hash）にする。鍵は 2 つある：
+ *   ・予約したときにブラウザが作った鍵（予約完了画面のリンク）
+ *   ・メールに入れた鍵（lib/scheduling/mail-key.ts）。その予約の照合用の値を読んで渡す
+ */
+export async function managementToken(
+  db: ReturnType<typeof createServiceClient>,
+  siteId: string,
+  id: string,
+  req: Request,
+): Promise<string | null> {
   const token = req.headers.get("authorization")?.replace(/^Bearer /, "") || "";
-  return tokenPattern.test(token) ? hash(token) : null;
+  if (!tokenPattern.test(token)) return null;
+  if (!isBookingMailKey(id, token)) return hash(token);
+  const { data } = await db
+    .from("hp_appointments")
+    .select("token_hash")
+    .eq("site_id", siteId)
+    .eq("id", id)
+    .maybeSingle();
+  return typeof data?.token_hash === "string" ? data.token_hash : null;
 }
 export async function readBody(req: Request): Promise<Record<string, unknown>> {
   if (Number(req.headers.get("content-length")) > 100000)

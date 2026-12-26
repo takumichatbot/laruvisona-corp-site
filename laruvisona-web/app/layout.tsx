@@ -1,10 +1,10 @@
 import './globals.css';
-import { jsonForScript } from '@/lib/safe-markup';
 import SmoothScroll from '@/components/SmoothScroll';
 import GoogleAnalytics from '@/components/GoogleAnalytics';
 import FunnelTracking from '@/components/FunnelTracking';
 import LarubotWidget from '@/components/LarubotWidget';
-import { organizationLd, websiteLd } from '@/lib/organization-ld';
+import OwnPages from '@/components/OwnPages';
+import CompanyLd from '@/components/CompanyLd';
 
 // フォントはここで読まない。
 // 共通レイアウトに置くと、日本語の @font-face 宣言だけで CSS 100KB（転送後）が
@@ -23,6 +23,12 @@ export const metadata = {
   metadataBase: new URL('https://laruvisona.jp'),
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
+  // 会社のアイコン。app/ に置く形（app/icon.png）だと、お客さまのサイト（/hp/…・独自ドメイン）にも必ず付くので、ここで指定する。
+  // お客さまのサイトは、それぞれのアイコンを出す（lib/site-icon.ts）。2026-12-27
+  icons: {
+    icon: [{ url: '/favicon.ico', sizes: '256x256', type: 'image/x-icon' }, { url: '/icon.png', sizes: '512x512', type: 'image/png' }],
+    apple: [{ url: '/apple-icon.png', sizes: '512x512', type: 'image/png' }],
+  },
   openGraph: {
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
@@ -46,13 +52,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       {/* 背景を真っ黒にして、文字を白ベースに設定 */}
       <body className="bg-[#030712] text-slate-100 antialiased selection:bg-blue-500 selection:text-white">
         {/* 会社とサイトの構造化データ。定義は lib/organization-ld.ts の1か所。
-            以前は layout と /local の2か所にあり、住所・説明・sameAs が食い違っていた。 */}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: jsonForScript([organizationLd(), websiteLd()]) }}
-        />
-        <GoogleAnalytics />
-        <FunnelTracking />
+            以前は layout と /local の2か所にあり、住所・説明・sameAs が食い違っていた。
+            お客さまのサイト（公開 HP・独自ドメイン）には出さない（lib/own-pages.ts）。 */}
+        <CompanyLd />
+        <OwnPages>
+          <GoogleAnalytics />
+          <FunnelTracking />
+        </OwnPages>
         <SmoothScroll>
           {children}
         </SmoothScroll>

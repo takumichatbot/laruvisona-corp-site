@@ -13,6 +13,7 @@ import PublishedSite from '@/components/PublishedSite';
 import { stripDuplicateHeadMeta, applyAbWinner } from '@/lib/published-html';
 import { publicPages, replaceOldPageSwitch, servePage } from '@/lib/page-switch';
 import { verificationCode } from '@/lib/google-verification';
+import { iconFacts, siteIcons } from '@/lib/site-icon';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
 
@@ -91,6 +92,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const google = verificationCode(settings.googleSiteVerification);
   const metadata: Metadata = {
     ...(google ? { verification: { google } } : {}),
+    icons: siteIcons(data, iconFacts({ siteName: pub.siteName, publishedHtml: data.published_html, businessInfo: pub.businessInfo })),
     title: translateOne(translated?.map, title) || title,
     description: translateOne(translated?.map, description) || description,
     alternates: {
@@ -105,6 +107,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       description: ogDesc,
       url: canonical,
       type: 'website',
+      siteName: pub.siteName,
+      locale: 'ja_JP',
       // If ogImage is explicitly set in builder, use it; otherwise opengraph-image.tsx handles it
       // （2 ページ目から先は、自動生成のカードがそのままでは付かないので、サイトのカードの URL を書く）
       ...(ogImage ? { images: [{ url: ogImage, width: 1200, height: 630, alt: ogTitle }] } : own ? { images: [{ url: `${top}/opengraph-image`, width: 1200, height: 630, alt: ogTitle }] } : {}),

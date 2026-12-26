@@ -23,7 +23,7 @@ const DAYS = DAY_CODES.map((d) => ({ value: d, label: DAY_JA[d] }));
 
 type Info = {
   type: string; name: string; description: string; address: string; city: string; postalCode: string; phone: string; priceRange: string;
-  openingHours: string[]; latitude: string; longitude: string; sameAs: string[]; ogImage: string;
+  openingHours: string[]; latitude: string; longitude: string; sameAs: string[]; ogImage: string; icon: string;
 };
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()) : []);
 function infoOf(site: SiteRow): Info {
@@ -32,7 +32,7 @@ function infoOf(site: SiteRow): Info {
     type: schemaTypeOf(b.type, site.industry), name: sText(b, 'name'), description: sText(b, 'description'),
     address: sText(b, 'address'), city: sText(b, 'city'), postalCode: sText(b, 'postalCode'), phone: sText(b, 'phone'),
     priceRange: sText(b, 'priceRange'), openingHours: list(b.openingHours), latitude: sText(b, 'latitude'), longitude: sText(b, 'longitude'),
-    sameAs: list(b.sameAs), ogImage: sText(b, 'ogImage'),
+    sameAs: list(b.sameAs), ogImage: sText(b, 'ogImage'), icon: sText(b, 'icon'),
   };
 }
 
@@ -111,6 +111,8 @@ async function seoScreen(e: Env, o: { saved?: boolean; message?: string } = {}):
         ] },
       { key: 'ogImage', label: 'リンクを送ったときに出る写真', type: 'image', file_id: info.ogImage || null, url: /^https:\/\//.test(info.ogImage) ? info.ogImage : null, accept: 'image/*', max_mb: 10, readonly: ro,
         help: 'LINE・X・Facebook などでサイトの URL を送ったときに出ます。空のときは、店名の入った画像を自動で作ります。', ...(ro ? {} : widePhoto(site.industry)) },
+      { key: 'icon', label: 'サイトのアイコン', type: 'image', file_id: info.icon || null, url: /^https:\/\//.test(info.icon) ? info.icon : null, accept: 'image/*', max_mb: 10, readonly: ro,
+        help: 'ブラウザのタブや、検索の結果に出る小さな絵です。正方形に切って使います。空のときは、店名の最初の文字で自動で作ります。' },
       { key: 'sameAs', label: 'SNS などのリンク', type: 'repeat', readonly: ro, item_label: 'リンク', add_label: 'リンクを足す', max: 8, compact: true,
         help: 'Instagram・X・Facebook・食べログなどの、お店のページです。同じお店だと、Google が見分けるのに使います。',
         value: info.sameAs.map((u) => ({ url: u })),
@@ -160,11 +162,12 @@ const ops: Module['ops'] = {
       text('name', vText(v, 'name'), 120);
       const description = vText(v, 'description');
       text('description', description, 160);
-      if ('ogImage' in v) {
-        const img = v.ogImage;
-        if (img === null || img === '') info.ogImage = '';
-        else if (typeof img === 'string' && /^https?:\/\//.test(img) && img.length <= 2048) info.ogImage = img;
-        else throw fieldError('ogImage', '画像を確かめてください。');
+      for (const key of ['ogImage', 'icon'] as const) {
+        if (!(key in v)) continue;
+        const img = v[key];
+        if (img === null || img === '') info[key] = '';
+        else if (typeof img === 'string' && /^https?:\/\//.test(img) && img.length <= 2048) info[key] = img;
+        else throw fieldError(key, '画像を確かめてください。');
       }
       text('phone', vText(v, 'phone'), 40);
       const price = vText(v, 'priceRange');

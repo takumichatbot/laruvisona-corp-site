@@ -1,6 +1,8 @@
 import { Resend } from "resend";
 import { createServiceClient } from "@/lib/supabase/server";
-import { dateLabel } from "./config";
+import { dateLabel, jstDay } from "./config";
+import { mailFrom } from "../mail-from";
+import { customerBookingMail, ownerBookingMail, shopOf, type BookingAction, type ShopRow } from "./mail";
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from "../site-notify";
 /** Saved events retain the exact booking revision. Separate receipts avoid resending to a successful recipient. */
 export async function notifyAppointment(
@@ -24,49 +26,54 @@ export async function notifyAppointment(
   try {
     const { data: site } = await db
       .from("sites")
-      .select(notifySiteColumns() as "*")
+      .select(`${notifySiteColumns()}, slug, custom_domain` as "*")
       .eq("id", siteId)
       .single();
     if (!site) return false;
+    // 何時間前まで変えられるかを、お客さまのメールに書く（読めなければ、初めの値の 24 時間）
+    const { data: calendar } = await db
+      .from("hp_booking_calendars")
+      .select("config")
+      .eq("site_id", siteId)
+      .maybeSingle();
+    const shop = shopOf(site as ShopRow, calendar?.config);
     // 店の届け先（設定の届け先 → 作った人 → 会社の人）。読めないときは例外 → 下の catch で、あとの送り直しに任せる
     const owner = await siteNotifyEmail(db, site);
     const a = event.snapshot;
-    const label =
-      event.action === "created"
-        ? "予約確定"
-        : event.action === "cancel"
-          ? "予約キャンセル"
-          : event.action === "refund"
-            ? "予約キャンセル・返金完了"
-          : "予約日時変更";
-    const text = [
-      `${site.name} — ${label}`,
-      `${a.name} 様`,
-      dateLabel(a.starts_at),
-      `${a.service_name} ／ ${a.staff_name}`,
-      `料金 ${Number(a.price).toLocaleString()}円（${a.payment_status === "paid" ? "お支払い済み" : a.payment_status === "refunded" ? "返金済み" : "来店時のお支払い"}）`,
-      `予約番号 ${a.id}`,
-      event.action === "cancel" || event.action === "refund"
-        ? "この予約はキャンセルされました。"
-        : "ご予約が確定しています。変更・キャンセルは予約完了画面の確認リンクから行えます。リンクをお持ちでない場合はお店へ直接お問い合わせください。",
-    ].join("\n");
+    const action: BookingAction =
+      event.action === "cancel" || event.action === "refund" || event.action === "reschedule"
+        ? event.action
+        : "created";
+    // お店の人が自分で入れた予約（lib/scheduling/shop-booking.ts）：お店への知らせは出さない。お客さまには、メールアドレスがあれば確認を送る
+    const byShop = event.action === "entered";
+    const label = {
+      created: "新しい予約",
+      reschedule: "予約の日時変更",
+      cancel: "予約のキャンセル",
+      refund: "予約のキャンセルと返金",
+    }[action];
     const resend = new Resend(process.env.RESEND_API_KEY);
     for (const recipient of [
       { kind: "owner", to: owner, sent: event.owner_notified },
       { kind: "customer", to: a.email, sent: event.customer_notified },
     ]) {
-      if (recipient.sent) continue;
-      if (!recipient.to) return false;
-      const response = await resend.emails.send(
-        {
-          from: "LARU HP <noreply@laruvisona.jp>",
-          to: recipient.to,
-          subject: `【${label}】${site.name}`,
-          text,
-        },
-        { idempotencyKey: `hp-schedule-${event.id}-${recipient.kind}` },
-      );
-      if (response.error) return false;
+      if (recipient.sent || (byShop && recipient.kind === "owner")) continue;
+      // お店が電話などで受けた予約には、メールアドレスの無いお客さまもいる（送るものが無いので、済みにする）
+      if (!recipient.to && recipient.kind === "owner") return false;
+      if (recipient.to) {
+        const response = await resend.emails.send(
+          recipient.kind === "customer"
+            ? { from: mailFrom(site.name), to: recipient.to, ...customerBookingMail(a, action, shop) }
+            : {
+                from: "LARU HP <noreply@laruvisona.jp>",
+                to: recipient.to,
+                ...(a.email ? { replyTo: a.email } : {}),
+                ...ownerBookingMail(a, action, shop),
+              },
+          { idempotencyKey: `hp-schedule-${event.id}-${recipient.kind}` },
+        );
+        if (response.error) return false;
+      }
       const saved = await db
         .from("hp_booking_events")
         .update({ [recipient.kind + "_notified"]: true })
@@ -82,19 +89,21 @@ export async function notifyAppointment(
       .eq("site_id", siteId)
       .select("id");
     const completed = !marked.error && marked.data?.length === 1;
-    if (completed) {
+    if (completed && !byShop) {
+      const day = jstDay(new Date(a.starts_at));
       await sendSiteWebPush(db, site, {
         title: `${site.name} — ${label}`,
-        body: `${dateLabel(a.starts_at)}の予約情報を管理画面で確認してください。`,
-        url: `/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`,
+        body: `${dateLabel(a.starts_at)}・${a.service_name}`,
+        url: `/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}&date=${day}`,
         tag: `booking-${event.id}`,
       });
       // アプリ（iOS／Android）にも知らせる（2026-12-17。それまでは問い合わせだけだった）。会社の人みんなの端末へ（2026-12-22）。行き先はアプリの予約の画面（mobile/src/routes.ts）。
       // 鍵（APNs・FCM）が無い OS へは送らない。送れなくても予約の知らせは済んだ扱いのまま（メール・ブラウザの通知と同じ）
       await sendSiteAppPush(db, site, {
         title: `${site.name} — ${label}`,
-        body: `${dateLabel(a.starts_at)}の予約をアプリで確認してください。`,
-        url: `/laruHP/booking?siteId=${encodeURIComponent(siteId)}`,
+        body: `${dateLabel(a.starts_at)}・${a.service_name}`,
+        // 予約の 1 件を開く（date・id を知らない前の版のアプリは、予約の一覧を開く）
+        url: `/laruHP/booking?siteId=${encodeURIComponent(siteId)}&date=${day}&id=${a.id}`,
       }, 'hp_booking').catch(() => undefined);
     }
     return completed;

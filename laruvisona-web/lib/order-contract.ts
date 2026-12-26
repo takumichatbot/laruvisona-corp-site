@@ -31,12 +31,15 @@ export function nextOrderStatuses(status: OrderStatus) {
   return NEXT_STATUS[status];
 }
 
-export function parseOrderUpdate(value: unknown): { id: string; status: OrderStatus } {
+/** tracking：発送済にするときの、配送会社と追跡番号など（お客さまへのメールに書く。入れなくてもよい） */
+export function parseOrderUpdate(value: unknown): { id: string; status: OrderStatus; tracking?: string } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('注文内容を確認してください');
   const input = value as Record<string, unknown>;
   if (!validOrderId(input.id)) throw new Error('注文を確認してください');
   if (!isOrderStatus(input.status) || !['shipped', 'completed'].includes(input.status)) {
     throw new Error('変更先の状態を確認してください');
   }
-  return { id: input.id, status: input.status };
+  const tracking = typeof input.tracking === 'string' ? input.tracking.replace(/\s+/g, ' ').trim() : '';
+  if (tracking.length > 200) throw new Error('配送会社と追跡番号は、200 字までです');
+  return { id: input.id, status: input.status, ...(tracking && input.status === 'shipped' ? { tracking } : {}) };
 }

@@ -2,6 +2,7 @@
 // HTML を先にエスケープしてから Markdown 記法を適用するため、
 // 投稿者が生の HTML / <script> を埋め込んでも無効化される（XSS対策）。
 // リンク/画像の URL は http(s)・相対パス・# のみ許可。
+// 色は、お客さまのサイトの枠（components/SiteFrame.tsx）の中では、そのサイトの色（--pl-…）になる。
 
 function esc(s: string): string {
   // 引用符も落とす。alt="..." のような属性の中へ入るので、
@@ -20,13 +21,13 @@ function inline(s: string): string {
     `<img src="${safeUrl(url)}" alt="${alt}" style="max-width:100%;height:auto;border-radius:10px;margin:8px 0" />`);
   // リンク [text](url)
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) =>
-    `<a href="${safeUrl(url)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline">${text}</a>`);
+    `<a href="${safeUrl(url)}" target="_blank" rel="noopener noreferrer" style="color:var(--pl-accent-ink,#2563eb);text-decoration:underline">${text}</a>`);
   // 太字 **text**
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   // 斜体 *text*
   s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
   // インラインコード `code`
-  s = s.replace(/`([^`]+)`/g, '<code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:.9em">$1</code>');
+  s = s.replace(/`([^`]+)`/g, '<code style="background:var(--pl-surface,#f1f5f9);padding:2px 6px;border-radius:4px;font-size:.9em">$1</code>');
   return s;
 }
 
@@ -46,8 +47,8 @@ export function renderMarkdown(md: string): string {
     if ((m = line.match(/^###\s+(.*)/))) { closeLists(); html += `<h3 style="font-size:1.25rem;font-weight:800;margin:1.5em 0 .5em">${inline(m[1])}</h3>`; continue; }
     if ((m = line.match(/^##\s+(.*)/))) { closeLists(); html += `<h2 style="font-size:1.5rem;font-weight:800;margin:1.6em 0 .6em">${inline(m[1])}</h2>`; continue; }
     if ((m = line.match(/^#\s+(.*)/))) { closeLists(); html += `<h1 style="font-size:1.9rem;font-weight:900;margin:1.5em 0 .6em">${inline(m[1])}</h1>`; continue; }
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line.trim())) { closeLists(); html += '<hr style="border:none;border-top:1px solid #e5e7eb;margin:2em 0" />'; continue; }
-    if ((m = line.match(/^>\s?(.*)/))) { closeLists(); html += `<blockquote style="border-left:4px solid #cbd5e1;padding:4px 16px;margin:1em 0;color:#475569">${inline(m[1])}</blockquote>`; continue; }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line.trim())) { closeLists(); html += '<hr style="border:none;border-top:1px solid var(--pl-line,#e5e7eb);margin:2em 0" />'; continue; }
+    if ((m = line.match(/^&gt;\s?(.*)/))) { closeLists(); html += `<blockquote style="border-left:4px solid var(--pl-line,#cbd5e1);padding:4px 16px;margin:1em 0;color:var(--pl-ink,#475569)">${inline(m[1])}</blockquote>`; continue; }
     if ((m = line.match(/^[-*]\s+(.*)/))) { if (inOl) { html += '</ol>'; inOl = false; } if (!inUl) { html += '<ul style="margin:1em 0;padding-left:1.4em;list-style:disc">'; inUl = true; } html += `<li style="margin:.3em 0">${inline(m[1])}</li>`; continue; }
     if ((m = line.match(/^\d+\.\s+(.*)/))) { if (inUl) { html += '</ul>'; inUl = false; } if (!inOl) { html += '<ol style="margin:1em 0;padding-left:1.4em;list-style:decimal">'; inOl = true; } html += `<li style="margin:.3em 0">${inline(m[1])}</li>`; continue; }
     closeLists();

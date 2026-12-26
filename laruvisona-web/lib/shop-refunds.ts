@@ -1,5 +1,6 @@
 import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { sendBuyerMail } from './shop-notification';
 
 type RefundableOrder = {
   id:string; site_id:string; stripe_session_id:string|null; stripe_account_id:string|null;
@@ -97,5 +98,7 @@ export async function syncShopRefund(refund:Stripe.Refund,accountId:string|null,
   if(next===order.status)return order;
   const synced=await setStatus(db,order,order.status,next,{refund_id:refund.id});
   await restock(db,order.id,next);
+  // 返金が済んだことを、買った人へ（画面から返金したときに送っていれば、同じメールは重ならない）
+  if(next==='refunded')await sendBuyerMail(db,order.id,'refunded');
   return synced;
 }

@@ -22,7 +22,7 @@ test('スマホが読む写真を数える：小さい版・地に敷く写真�
 });
 
 test('ページの重さ：HEAD で大きさが分からなければ中身で数える。開けない写真は「分からない」に入れ、ページを開けなければ null', async () => {
-  const sizes: Record<string, number> = { [`${B}-1320.webp`]: 180_000, [`${B}-640.webp`]: 60_000 };
+  const sizes: Record<string, number> = { [`${B}-1320.webp`]: 180_000, [`${B}-640.webp`]: 60_000, 'https://site.example/studio/placeholders/hero.webp': 40_000 };
   const asked: string[] = [];
   const photo = async (url: string, init: RequestInit) => {
     asked.push(`${init.method} ${url}`);
@@ -32,12 +32,12 @@ test('ページの重さ：HEAD で大きさが分からなければ中身で数
   const page = (async () => new Response(html, { status: 200 })) as unknown as typeof fetch;
   const w = await measurePage('https://site.example/hp/a', page, photo);
   assert.ok(w); assert.equal(w.htmlBytes, gzipSync(html).length); assert.equal(w.unknown, 0);
-  assert.deepEqual(w.photos.map((p) => [p.bytes, p.first]), [[1_800_000, false], [180_000, true], [60_000, false]], '重い順');
-  assert.equal(w.firstBytes, w.htmlBytes + 180_000); assert.equal(w.totalBytes, w.htmlBytes + 2_040_000);
+  assert.deepEqual(w.photos.map((p) => [p.bytes, p.first]), [[1_800_000, false], [180_000, true], [60_000, false], [40_000, true]], '重い順（「/」から始まる見本の写真も数える）');
+  assert.equal(w.firstBytes, w.htmlBytes + 220_000); assert.equal(w.totalBytes, w.htmlBytes + 2_080_000);
   assert.ok(w.seconds >= 1.3 && w.seconds <= 1.6, String(w.seconds));
   assert.ok(asked.includes('GET https://old.example/big.jpg?a=1&b=2'));
   const broken = await measurePage('https://site.example/hp/a', page, async () => { throw new Error('x'); });
-  assert.equal(broken?.unknown, 3); assert.equal(broken?.photos.length, 0);
+  assert.equal(broken?.unknown, 4); assert.equal(broken?.photos.length, 0);
   assert.equal(await measurePage('https://site.example/hp/a', (async () => new Response('', { status: 404 })) as unknown as typeof fetch, photo), null);
   assert.equal(await measurePage('https://site.example/hp/a', (async () => { throw new Error('x'); }) as unknown as typeof fetch, photo), null);
   assert.equal(sizeText(1_240_000), '1.2MB'); assert.equal(sizeText(340_400), '340KB'); assert.equal(sizeText(12), '1KB');

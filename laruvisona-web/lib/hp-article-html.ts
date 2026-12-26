@@ -14,6 +14,7 @@ import { LARU_ARTICLE_CSS_MIN } from '@/lib/laru-article-css';
 export interface PageSite {
   base: string;
   siteName: string;
+  icon?: string;
   design: SiteDesign | null;
   fontFamily: string;
 }
@@ -69,7 +70,7 @@ function head(o: { title: string; description: string; canonical: string | null;
 <title>${e(o.title)}</title>
 <meta name="description" content="${e(o.description)}">
 <meta name="robots" content="${o.index ? 'index,follow,max-image-preview:large' : 'noindex,follow'}">
-${o.canonical ? `<link rel="canonical" href="${e(o.canonical)}">` : ''}${o.extra ?? ''}
+${o.canonical ? `<link rel="canonical" href="${e(o.canonical)}">` : ''}${o.site.icon ? `<link rel="icon" href="${e(o.site.icon)}" sizes="192x192" type="image/png"><link rel="apple-touch-icon" href="${e(o.site.icon)}">` : ''}${o.extra ?? ''}
 <meta property="og:type" content="${e(o.og.type)}"><meta property="og:title" content="${e(o.title)}"><meta property="og:description" content="${e(o.description)}"><meta property="og:url" content="${e(o.og.url)}"><meta property="og:site_name" content="${e(o.og.siteName)}"><meta property="og:locale" content="ja_JP">${o.og.image ? `<meta property="og:image" content="${e(o.og.image)}">` : ''}
 ${o.og.published ? `<meta property="article:published_time" content="${e(o.og.published)}">` : ''}${o.og.modified ? `<meta property="article:modified_time" content="${e(o.og.modified)}">` : ''}
 <meta name="twitter:card" content="${o.og.image ? 'summary_large_image' : 'summary'}">

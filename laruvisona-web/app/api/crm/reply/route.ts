@@ -4,6 +4,8 @@ import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-acc
 import { Resend } from 'resend';
 import { escapeContactHtml, readContactBody, singleLine, validContactId } from '@/lib/contact-contract';
 import { claimPublicRate } from '@/lib/public-rate-limit';
+import { mailFrom } from '@/lib/mail-from';
+import { withReply } from '@/lib/contact-replies';
 
 export async function POST(req: Request) {
   const c = await hpContext();
@@ -31,7 +33,7 @@ export async function POST(req: Request) {
   // Verify the contact belongs to this user's site
   const contactResult = await service
     .from('contacts')
-    .select('id, name, email, site_id')
+    .select('id, name, email, site_id, crm_status, extra_fields')
     .eq('id', contactId)
     .maybeSingle();   // 無いときは error ではなく null（404）。error は DB の不調だけ（503）
 
@@ -63,8 +65,8 @@ export async function POST(req: Request) {
   const safeSiteName = escapeContactHtml(site.name);
   const safeContactName = escapeContactHtml(contact.name);
 
-  const { error } = await resend.emails.send({
-    from: `${singleLine(site.name)} <noreply@laruvisona.jp>`,
+  const { data: sent, error } = await resend.emails.send({
+    from: mailFrom(site.name),
     to: contact.email,
     replyTo: user.email!,
     subject: `${singleLine(site.name)} よりお問い合わせへのご返信`,
@@ -89,5 +91,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'メールの送信に失敗しました' }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true });
+  // 送った中身を残す（だれが・いつ・何と返したか。lib/contact-replies.ts）。新規のものは「対応中」にする。
+  // 残せなくても、返信は済んでいる（送れたことを先に伝える）
+  const reply = { at: new Date().toISOString(), text: message.trim(), by: user.email, id: sent?.id ?? '' };
+  const extra = withReply(contact.extra_fields && typeof contact.extra_fields === 'object' && !Array.isArray(contact.extra_fields) ? contact.extra_fields as Record<string, unknown> : {}, reply);
+  const fresh = !contact.crm_status || contact.crm_status === 'new';
+  const saved = await service.from('contacts').update({ extra_fields: extra, read: true, ...(fresh ? { crm_status: 'in_progress' } : {}) }).eq('id', contact.id).select('id');
+  if (saved.error || saved.data?.length !== 1) console.error('[CRM Reply] reply was sent but not recorded:', contact.id, saved.error?.message ?? 'no row');
+  return NextResponse.json({ ok: true, ...(saved.error ? {} : { extra_fields: extra, crm_status: fresh ? 'in_progress' : contact.crm_status }) });
 }

@@ -11,12 +11,14 @@ import type { SpeedScore } from '../../pagespeed';
 import { HEAVY, sizeText, type PageWeight } from '@/lib/page-weight';
 import { blockLabel } from '@/lib/studio-schema';
 import { claimPublicRate } from '@/lib/public-rate-limit';
+import { AUDIT_TARGETS, auditPlace, type AuditTarget } from '@/lib/site-audit';
+import type { Page } from '@/types/laruHP';
 import { csvOf, exportSender, type ExportFile } from '../export-mail';
 import { hasBlockType } from '@/lib/site-blocks';
 import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   AppFail, count, doPath, fieldError, invalid, longDate, oneLine, toScreen, tokyoYmd, vBool, vText,
-  type Block, type Done, type Row, type Screen,
+  type Action, type Block, type Done, type Row, type Screen,
 } from '../wire';
 import { listSites, loadSite, planOf, siteSummary, sObj, sText, type SiteRow } from './common';
 import { contactsOf, STATUS_LABEL, statusOf } from './contacts';
@@ -178,9 +180,21 @@ async function gmbScreen(e: Env, o: { replies?: string[]; replyFor?: number; q?:
 
 /* ── サイト診断 ── */
 const mark = (v: number | null | undefined) => (typeof v === 'number' ? `${v}` : '—');
-type Audit = { score?: number; summary?: string; items?: Array<{ category?: string; issue?: string; suggestion?: string; impact?: string; score?: number }> };
+type Audit = { score?: number; summary?: string; items?: Array<{ category?: string; issue?: string; suggestion?: string; impact?: string; score?: number; target?: string | null }> };
 const IMPACT: Record<string, string> = { high: '効果：大', medium: '効果：中', low: '効果：小' };
-function auditBlocks(a: Audit): Block[] {
+/** 直す場所（target）の画面。節がサイトにあればその節を、無ければ「ページとデザイン」（足す画面）を開く */
+const FIX: Partial<Record<AuditTarget, { label: string; screen: string }>> = {
+  text: { label: '文章を直す', screen: 'hp.edit' }, booking: { label: '予約の設定を開く', screen: 'hp.booking' }, blog: { label: 'ブログを開く', screen: 'hp.blog' }, seo: { label: 'SEO設定を開く', screen: 'hp.seo' },
+  search: { label: '登録のしかたを見る', screen: 'hp.gsc' }, reviews: { label: '口コミを開く', screen: 'hp.settings.gmb' }, chat: { label: 'チャットの設定を開く', screen: 'hp.laru' }, analytics: { label: 'サイトの設定を開く', screen: 'hp.site' }, publish: { label: '公開の準備を見る', screen: 'hp.publish' },
+};
+function fixAction(target: string | null | undefined, site: string, pages: Doc['pages']): Action | null {
+  if (!target || !Object.hasOwn(AUDIT_TARGETS, target)) return null;
+  const key = target as AuditTarget, to = FIX[key];
+  if (to) return { label: to.label, open: toScreen(to.screen, { site }) };
+  const at = auditPlace(pages as unknown as Page[], key);
+  return at ? { label: `「${at.label}」を直す`, open: toScreen('hp.edit.block', { site, page: at.page, block: at.block }) } : { label: 'ページとデザインを開く', open: toScreen('hp.edit', { site }) };
+}
+function auditBlocks(a: Audit, o: { site: string; pages: Doc['pages']; write: boolean }): Block[] {
   const out: Block[] = [];
   out.push({ type: 'stats', items: [{ label: 'AI の総合スコア', value: typeof a.score === 'number' ? `${Math.round(a.score)}点` : '—' }] });
   if (a.summary) out.push({ type: 'text', title: 'AI のサイト診断', text: a.summary });
@@ -192,6 +206,7 @@ function auditBlocks(a: Audit): Block[] {
       title: `${x.category ?? '改善'}${typeof x.score === 'number' ? `（${Math.round(x.score)}点）` : ''}${IMPACT[x.impact ?? ''] ? `・${IMPACT[x.impact ?? '']}` : ''}`,
       text: [x.issue, x.suggestion ? `→ ${x.suggestion}` : null].filter(Boolean).join('\n'),
       done: typeof x.score === 'number' && x.score >= 80,
+      ...(((act) => (act ? { action: act } : {}))(o.write ? fixAction(x.target, o.site, o.pages) : null)),
     })) });
   }
   return out;
@@ -245,7 +260,7 @@ async function auditScreen(e: Env, o: { speed?: { mobile: SpeedScore | null; des
     if (typeof m === 'number' && !o.weight) blocks.push({ type: 'note', tone: m >= 90 ? 'ok' : m >= 50 ? 'info' : 'warn', text: m >= 90 ? 'スマホの表示は速い状態です。' : m >= 50 ? 'スマホの表示は、まずまずです。写真を軽くすると、さらに速くなります。' : 'スマホの表示が遅めです。大きな写真を軽いものに替えると、速くなります。' });
   }
   if (o.auditNote) blocks.push({ type: 'note', tone: 'warn', text: o.auditNote });
-  if (o.audit) blocks.push(...auditBlocks(o.audit));
+  if (o.audit) blocks.push(...auditBlocks(o.audit, { site: site.id, pages: docOf((await loadSite(e)).site).pages, write }));
   return { screen: 'hp.audit', title: 'サイト診断', sub: site.name, blocks };
 }
 

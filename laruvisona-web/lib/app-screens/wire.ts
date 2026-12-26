@@ -59,7 +59,8 @@ export type Field = FieldBase & (
 
 export type Action = {
   id?: string; label: string; style?: 'primary' | 'secondary' | 'danger';
-  confirm?: string | { title?: string; text: string; ok?: string };
+  /** show：フォームを送る前の確かめに、入れた内容を出す項目の key（ラベルと値。知らない版のアプリでは、文だけ。2026-12-27） */
+  confirm?: string | { title?: string; text: string; ok?: string; show?: string[] };
   method?: Method; path?: string; body?: Record<string, unknown>;
   /** 押したときに聞く項目（答えは values で届く） */
   input?: Field[];

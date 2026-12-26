@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { readContacts, readSites, sendJson } from '@/lib/hp-account/web-data';
 import AppShell from '@/components/laruhp/AppShell';
+import ContactReplies from '@/components/ContactReplies';
 
 type CRMStatus = '未対応' | '対応中' | '成約' | 'NG';
 type ViewMode = 'kanban' | 'list';
@@ -89,9 +90,6 @@ export default function CRMPage() {
   const [noteInput, setNoteInput] = useState('');
   const [followupInput, setFollowupInput] = useState('');
   const [savingNote, setSavingNote] = useState(false);
-  const [replyText, setReplyText] = useState('');
-  const [sendingReply, setSendingReply] = useState(false);
-  const [replyMsg, setReplyMsg] = useState('');
 
   const load = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
@@ -122,8 +120,6 @@ export default function CRMPage() {
     setSelected(c);
     setNoteInput(c.extra_fields?.crm_note || '');
     setFollowupInput(c.extra_fields?.followup_at || '');
-    setReplyText('');
-    setReplyMsg('');
   };
 
   const updateExtra = async (contactId: string, patch: Record<string, string | null>) => {
@@ -213,41 +209,6 @@ export default function CRMPage() {
     setSavingNote(true);
     await updateExtra(selected.id, { crm_note: noteInput, followup_at: followupInput });
     setSavingNote(false);
-  };
-
-  /*
-    お客様への返信。ここで固まると、返事が出たのかどうかも分からない。
-
-    以前は fetch と res.json() が try の外にあった。回線が切れたときや、
-    サーバが JSON でない応答（エラーページなど）を返したときに例外が飛び、
-    **setSendingReply(false) に届かない。** ボタンは「送信中...」のまま固まり、
-    書いた文面も残ったまま、送れたのかも分からない。
-
-    打ち込んだ文面は消さない。送れていないのに消えるのが、いちばん困る。
-  */
-  const sendReply = async () => {
-    if (!selected || !replyText.trim()) return;
-    setSendingReply(true);
-    setReplyMsg('');
-    try {
-      const res = await fetch('/api/crm/reply', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contactId: selected.id, message: replyText }),
-      });
-      const data = await res.json().catch(() => ({} as { error?: string }));
-      if (res.ok) {
-        setReplyMsg('送信しました');
-        setReplyText('');
-        await updateExtra(selected.id, { last_replied_at: new Date().toISOString() });
-      } else {
-        setReplyMsg(data.error || `送信に失敗しました (${res.status})`);
-      }
-    } catch {
-      setReplyMsg('送信できませんでした。通信を確かめて、もう一度お試しください（文面は残してあります）');
-    } finally {
-      setSendingReply(false);
-    }
   };
 
   const filtered = siteFilter ? contacts.filter(c => c.site_id === siteFilter) : contacts;
@@ -645,23 +606,12 @@ export default function CRMPage() {
 
               <div className="border-t border-gray-100 pt-4 space-y-2">
                 <div className="text-gray-500 text-xs mb-1">メール返信</div>
-                <textarea
-                  value={replyText}
-                  onChange={e => setReplyText(e.target.value)}
-                  placeholder={`${selected.name} 様へのご返信内容を入力...`}
-                  rows={4}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 outline-none focus:border-sky-500 resize-none"
-                />
-                {replyMsg && (
-                  <p className={`text-xs ${replyMsg === '送信しました' ? 'text-emerald-600' : 'text-red-600'}`}>{replyMsg}</p>
-                )}
-                <button
-                  onClick={sendReply}
-                  disabled={sendingReply || !replyText.trim()}
-                  className="w-full bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-all"
-                >
-                  {sendingReply ? '送信中...' : `${selected.email} へ送信する →`}
-                </button>
+                <ContactReplies key={selected.id} contact={selected} onSent={(d) => {
+                  if (!d.extra_fields) return;
+                  const next = { extra_fields: d.extra_fields as Record<string, string> };
+                  setContacts(prev => prev.map(x => (x.id === selected.id ? { ...x, ...next } : x)));
+                  setSelected(x => (x && x.id === selected.id ? { ...x, ...next } : x));
+                }} />
               </div>
             </div>
           </div>

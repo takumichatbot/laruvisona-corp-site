@@ -1,10 +1,32 @@
 import { Resend } from 'resend';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
-import { escapeContactHtml, singleLine } from './contact-contract';
+import { mailFrom } from './mail-from';
+import { shopFacts, type ShopRow } from './mail-layout';
+import { buyerOrderMail, ownerOrderMail, type BuyerMailKind, type OrderItem, type ShopOrder } from './shop-mail';
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from './site-notify';
 
-type OrderItem = { name?: unknown; quantity?: unknown };
+const ORDER = 'id,site_id,customer_name,customer_email,customer_phone,amount,items,shipping,status,created_at,notified_at';
+
+/**
+ * 買った人へのメール（控え・発送・返金）。送れたら true。メールアドレスの無い注文・送れなかったときは false（注文そのものは止めない）。
+ * 同じ注文の同じ種類は、押し直し・知らせの重なりがあっても 1 通だけ（冪等キー）
+ */
+export async function sendBuyerMail(db: SupabaseClient, orderId: string, kind: BuyerMailKind, tracking = ''): Promise<boolean> {
+  if (!process.env.RESEND_API_KEY) return false;
+  try {
+    const { data: order } = await db.from('hp_orders').select(ORDER).eq('id', orderId).maybeSingle();
+    if (!order?.customer_email) return false;
+    const { data: site } = await db.from('sites').select('id,name,slug,custom_domain,settings_json').eq('id', order.site_id).single();
+    if (!site) return false;
+    const sent = await new Resend(process.env.RESEND_API_KEY).emails.send(
+      { from: mailFrom(site.name), to: order.customer_email, ...buyerOrderMail(order as ShopOrder, kind, shopFacts(site as ShopRow), tracking) },
+      { idempotencyKey: `hp-order-${order.id}-buyer-${kind}` },
+    );
+    if (sent.error) console.error('[shop] buyer mail was not accepted:', order.id, kind, sent.error.name);
+    return !sent.error;
+  } catch (e) { console.error('[shop] buyer mail failed:', orderId, kind, (e as Error)?.message); return false; }
+}
 
 export async function deliverShopOrderNotification(
   orderId: string,
@@ -12,14 +34,17 @@ export async function deliverShopOrderNotification(
 ): Promise<boolean> {
   if (!process.env.RESEND_API_KEY) return false;
   const orderResult = await db.from('hp_orders')
-    .select('id,site_id,customer_email,amount,items,status,created_at,notified_at')
+    .select(ORDER)
     .eq('id', orderId).maybeSingle();
   if (orderResult.error || !orderResult.data) return false;
   const order = orderResult.data;
   if (order.notified_at) return true;
   if (Date.now() - Date.parse(order.created_at) > 23 * 3600000) return false;
 
-  const siteResult = await db.from('sites').select(notifySiteColumns() as '*').eq('id', order.site_id).single();
+  // 買った人への控え。お店の届け先が読めないときも、先に送る（同じ注文では 1 通だけ）
+  await sendBuyerMail(db, order.id, 'paid');
+
+  const siteResult = await db.from('sites').select(`${notifySiteColumns()}, slug, custom_domain` as '*').eq('id', order.site_id).single();
   if (siteResult.error || !siteResult.data) return false;
   const site = siteResult.data;
   // 店の届け先（設定の届け先 → 作った人 → 会社の人）
@@ -27,20 +52,11 @@ export async function deliverShopOrderNotification(
   if (!to) return false;
 
   const items = Array.isArray(order.items) ? order.items as OrderItem[] : [];
-  const review = order.status === 'review'
-    ? '<p style="padding:12px;background:#fff7ed;color:#9a3412">決済済みです。在庫との対応を確認してください。</p>' : '';
-  const html = `<div style="font-family:-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:24px">
-    <h2 style="color:#0f172a">新しいご注文</h2>${review}
-    <table style="width:100%;border-collapse:collapse;margin:16px 0">
-      ${items.map(item => `<tr><td style="padding:8px;border-bottom:1px solid #eee">${escapeContactHtml(typeof item.name === 'string' ? item.name : '商品')} × ${Number.isInteger(item.quantity) ? item.quantity : 1}</td></tr>`).join('')}
-    </table>
-    <p style="font-size:18px;font-weight:700;color:#0369a1">合計: ¥${Number(order.amount || 0).toLocaleString()}</p>
-    <p style="color:#475569;font-size:14px">購入者メール: ${escapeContactHtml(order.customer_email || '—')}</p>
-  </div>`;
   try {
     const response = await new Resend(process.env.RESEND_API_KEY).emails.send({
       from: 'LARU HP <noreply@laruvisona.jp>', to,
-      subject: `【ご注文】${singleLine(site.name)} — 新しい注文が入りました`, html,
+      ...(order.customer_email ? { replyTo: order.customer_email } : {}),
+      ...ownerOrderMail(order as ShopOrder, shopFacts(site as ShopRow)),
     }, { idempotencyKey: `hp-order-${order.id}-owner` });
     if (response.error) return false;
     const saved = await db.from('hp_orders').update({ notified_at: new Date().toISOString(), notification_last_error: null })
@@ -50,14 +66,14 @@ export async function deliverShopOrderNotification(
       await sendSiteWebPush(db, site, {
         title: `${site.name}に新しい注文`,
         body: `${items.length}種類・合計${Number(order.amount || 0).toLocaleString()}円の注文を確認してください。`,
-        url: `/laruHP/orders?siteId=${encodeURIComponent(order.site_id)}`,
+        url: `/laruHP/orders?siteId=${encodeURIComponent(order.site_id)}&id=${order.id}`,
         tag: `order-${order.id}`,
       });
       // アプリ（iOS／Android）にも知らせる（2026-12-17）。行き先はアプリの注文の画面（mobile/src/routes.ts）。送れなくても注文の知らせは済んだ扱い
       await sendSiteAppPush(db, site, {
         title: `${site.name}に新しい注文`,
         body: `${items.length}種類・合計${Number(order.amount || 0).toLocaleString()}円の注文を、アプリで確認してください。`,
-        url: `/laruHP/orders?siteId=${encodeURIComponent(order.site_id)}`,
+        url: `/laruHP/orders?siteId=${encodeURIComponent(order.site_id)}&id=${order.id}`,
       }, 'hp_order').catch(() => undefined);
       return true;
     }

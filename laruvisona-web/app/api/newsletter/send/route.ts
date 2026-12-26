@@ -11,6 +11,7 @@ import {
   readNewsletterBody,
   signNewsletterUnsubscribe,
 } from '@/lib/newsletter-contract';
+import { mailFrom } from '@/lib/mail-from';
 import { newsletterBodyHtml, newsletterSecret, openPixelHtml, signMailTrack } from '@/lib/newsletter-tracking';
 
 type Subscriber = { id: string; email: string; name: string | null; subscribed_at: string };
@@ -36,6 +37,16 @@ export async function POST(req: Request) {
   if (!process.env.RESEND_API_KEY) return NextResponse.json({ error: 'メール送信が設定されていません' }, { status: 503 });
   const secret = newsletterSecret();
   if (secret.length < 32) return NextResponse.json({ error: '配信停止機能が設定されていないため送信できません' }, { status: 503 });
+
+  // 確かめの 1 通：書いた本人のメールアドレスへ。本文と見え方は本番と同じ（数を数えるリンクと、配信停止のリンクは付けない）
+  if (input.test) {
+    if (!user.email) return NextResponse.json({ error: 'ログイン中のメールアドレスを確認できません' }, { status: 400 });
+    const mail = await new Resend(process.env.RESEND_API_KEY).emails.send({
+      from: mailFrom(site.name), to: user.email, subject: `【確かめ】${input.subject}`,
+      html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:600px;margin:0 auto;padding:32px"><div>${newsletterBodyHtml(input.body, null)}</div><hr style="margin:32px 0;border:none;border-top:1px solid #e5e7eb"><p style="color:#9ca3af;font-size:12px">${escapeNewsletterHtml(site.name)}から送信しています。これは確かめのメールで、登録した方には送っていません。本番では、ここに「配信を停止する」のリンクが付きます。</p></div>`,
+    });
+    return mail.error ? NextResponse.json({ error: '確かめのメールを送れませんでした' }, { status: 502 }) : NextResponse.json({ ok: true, test: true, to: user.email });
+  }
 
   const service = ctx.service();
   const { data: rows, error: subscribersError } = await service.from('newsletter_subscribers')
@@ -63,7 +74,6 @@ export async function POST(req: Request) {
   const failures = { A: 0, B: 0 };
   let trackingWarning = false;
   const safeSiteName = escapeNewsletterHtml(site.name);
-  const fromName = site.name.replace(/[\r\n<>]/g, ' ').trim().slice(0, 100) || 'LARU HP';
   const appUrl = appUrlFallback();
 
   for (let index = 0; index < subscribers.length; index += 50) {
@@ -80,7 +90,7 @@ export async function POST(req: Request) {
       // 開封とクリックを数える札（どの送信の・どの登録者か。lib/newsletter-tracking.ts）
       const track = signMailTrack({ campaignId, subscriberId: subscriber.id }, secret);
       const result = await resend.emails.send({
-        from: `${fromName} <noreply@laruvisona.jp>`,
+        from: mailFrom(site.name),
         to: subscriber.email,
         subject: variant === 'B' ? input.subjectB : input.subject,
         html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:600px;margin:0 auto;padding:32px"><div>${newsletterBodyHtml(input.body, { token: track, appUrl, secret })}</div><hr style="margin:32px 0;border:none;border-top:1px solid #e5e7eb"><p style="color:#9ca3af;font-size:12px">${safeSiteName}から送信しています。開封とリンクのクリックを集計しています。<a href="${unsubscribeUrl}" style="color:#6b7280">配信を停止する</a></p>${openPixelHtml(track, appUrl)}</div>`,

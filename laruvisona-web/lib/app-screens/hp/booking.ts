@@ -2,6 +2,7 @@
   HP：予約管理（Web の /laruHP/booking/schedule＝components/scheduling/ScheduleManager と同じ仕事）。2026-12-17
   ・予約一覧：カレンダー（日ごとの予約の数）→ その日の予約 → 1 件（連絡先・日時変更・キャンセル）。最近の変更と、通知の再送
   ・受付の設定：受付ルール・営業時間・担当者・部屋と設備・メニュー（Web は 1 枚の長い画面。アプリは、まとまりごとの画面に分けて、その場で保存する）
+  ・お店の人が入れる：電話・店頭の予約（ほかの予約と重なる時間には入らない）と、受け付けない時間（2026-12-27）
   ・サイトに設置・共有：予約欄をサイトに置く・公開と受付の状態・お客さま向けの予約 URL と QR コード
   読み書きは、今ある API（/api/sites/[id]/schedule・schedule/slots・schedule/payments）をそのまま使う。言葉は Web の画面と同じ。
   時刻は、すべて日本の時刻（お店の時刻）。
@@ -24,10 +25,11 @@ type Appointment = {
   starts_at: string; ends_at: string; price: number; name: string; email: string; phone: string | null; status: string; revision: number;
   payment_status: string | null; hold_until: string | null;
 };
+type Blocked = { id: string; staff_name: string; starts_at: string; ends_at: string; note: string };
 type BookingEvent = { id: string; appointment_id: string; revision: number; action: string; created_at: string; notified: boolean | null };
 type Loaded = {
   site: { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean };
-  config: ScheduleConfig; version: number; hoursFromSite?: boolean; appointments: Appointment[]; events: BookingEvent[]; month?: { month: string; days: Record<string, number> };
+  config: ScheduleConfig; version: number; hoursFromSite?: boolean; day?: string; appointments: Appointment[]; blocks?: Blocked[]; events: BookingEvent[]; month?: { month: string; days: Record<string, number> };
 };
 
 const ID = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -41,6 +43,7 @@ function dayLabel(day: string): string {
   return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日（${WEEKDAYS[d.getUTCDay()]}）`;
 }
 const STATUS: Record<string, string> = { canceled: 'キャンセル', expired: '期限切れ', pending_payment: '支払い待ち' };
+const EVENT: Record<string, string> = { created: '予約が入りました', entered: 'お店で予約を入れました', cancel: 'キャンセルがありました', refund: 'キャンセルがあり、返金しました', reschedule: '日時が変わりました' };
 const statusOf = (a: Appointment) => STATUS[a.status] ?? '確定';
 const PAY: Record<string, string> = { paid: '支払い済み', refunded: '返金済み', refund_pending: '返金の手続き中', review: '確認中', pending: '支払い待ち', failed: '支払いできませんでした' };
 
@@ -49,13 +52,14 @@ function refuse(r: ApiResult, fallback: string): never {
   if (r.status === 503 && r.data?.migrationPending) throw new AppFail(503, 'オンライン予約は、いま準備中です。時間をおいて、もう一度お試しください。', { code: 'migration_pending' });
   throw failFrom(r, fallback);
 }
-async function load(e: Env, o: { day?: string; month?: string } = {}): Promise<Loaded> {
+async function load(e: Env, o: { day?: string; month?: string; appointment?: string } = {}): Promise<Loaded> {
   const site = siteIdOf(e);
   const q = new URLSearchParams();
   if (o.day) q.set('day', o.day);
+  if (o.appointment) q.set('appointment', o.appointment);
   if (o.month) q.set('month', o.month);
   const r = await e.api('GET', `/api/sites/${site}/schedule${q.size ? `?${q}` : ''}`);
-  if (r.status === 404) throw notFound('サイトが見つかりませんでした。');
+  if (r.status === 404) throw notFound(o.appointment ? 'この予約は、見つかりませんでした（別のサイトのものかもしれません）。' : 'サイトが見つかりませんでした。');
   if (!r.ok) refuse(r, '予約を読み込めませんでした。時間をおいて、もう一度お試しください。');
   return r.data as Loaded;
 }
@@ -106,14 +110,28 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
       badge: { text: statusOf(a), tone: a.status === 'confirmed' || !STATUS[a.status] ? 'soft' : 'line' },
       open: toScreen('hp.appointment', { site, id: a.id, date: day }),
     }));
-    blocks.push({ type: 'list', id: 'appointments', title: `${dayLabel(day)}の予約`, items, empty: 'この日の予約はありません。' });
+    // 電話や店頭で受けた予約も、ここから入れる（入れた時間は、サイトの予約でも埋まる）
+    const canAdd = write && d.version > 0 && day >= today && d.config.services.length > 0 && d.config.staff.length > 0;
+    blocks.push({ type: 'list', id: 'appointments', title: `${dayLabel(day)}の予約`, items, empty: 'この日の予約はありません。',
+      ...(canAdd ? { add: { label: '予約を入れる（電話・店頭）', open: toScreen('hp.booking.add', { site, date: day }) } } : {}) });
+    const closed = d.blocks ?? [];
+    if (closed.length || canAdd) {
+      blocks.push({ type: 'list', id: 'blocks', title: '受け付けない時間', empty: '休憩や外の用事などで、予約を入れたくない時間を決められます。',
+        items: closed.map((b) => ({
+          id: b.id, title: `${hm(b.starts_at)}〜${hm(b.ends_at)}`, sub: [b.staff_name, b.note].filter(Boolean).join('・'),
+          ...(write ? { actions: [{ label: '消す（また受け付ける）', style: 'danger' as const, method: 'DELETE' as const, path: doPath('booking.block.delete', { site, id: b.id, date: day }),
+            confirm: { title: 'この時間を、また受け付けますか？', text: `${dayLabel(day)} ${hm(b.starts_at)}〜${hm(b.ends_at)}（${b.staff_name}）`, ok: '受け付ける' } }] } : {}),
+        })),
+        ...(canAdd ? { add: { label: '受け付けない時間を入れる', open: toScreen('hp.booking.block', { site, date: day }) } } : {}) });
+    }
     if (d.events.length) {
       blocks.push({ type: 'list', id: 'events', title: '最近の変更', items: d.events.slice(0, 10).map((ev) => ({
         id: ev.id,
-        title: ev.action === 'created' ? '予約が入りました' : ev.action === 'cancel' ? 'キャンセルがありました' : '日時が変わりました',
+        title: EVENT[ev.action] ?? '予約が変わりました',
         // 通知メールを送れたと確かめられていないものには、再送を出す（Web の画面と同じ）
         ...(ev.notified ? {} : { sub: 'お知らせのメールを、まだ送れていません' }),
         meta: shortTime(ev.created_at),
+        open: toScreen('hp.appointment', { site, id: ev.appointment_id }),
         ...(!ev.notified && write ? { actions: [{ label: 'メールを送り直す', method: 'POST' as const, path: doPath('booking.renotify', { site, id: ev.appointment_id, revision: ev.revision }) }] } : {}),
       })) });
     }
@@ -133,14 +151,16 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   } else {
     const url = bookingPublicUrl({ slug: d.site.slug, custom_domain: d.site.custom_domain });
     const ready = d.site.published && d.config.enabled && d.version > 0;
-    const { site: full } = await loadSite(e);
+    const { site: full, changes } = await loadSite(e, { changes: true });
     const pages = (full.blocks_json && !Array.isArray(full.blocks_json) ? (full.blocks_json as { pages?: Array<{ blocks?: SiteBlock[] }> }).pages ?? [] : [{ blocks: (full.blocks_json as SiteBlock[] | null) ?? [] }]);
+    // 予約の欄を置いただけでは、サイトには出ない。公開していない変更が残っている間は、済みにしない
+    const waiting = d.site.published && changes === true;
     const placed = pages.some((p) => (p.blocks ?? []).some((b) => b.type === 'booking' && (b.data as { mode?: string } | undefined)?.mode === 'schedule'));
     blocks.push({ type: 'steps', title: '予約を受け付ける準備', items: [
       { title: '受付の設定を決める', done: d.version > 0, text: d.version > 0 ? '設定してあります。' : '営業時間・担当者・メニューを決めて保存します。',
         ...(d.version === 0 && write ? { action: { label: '受付の設定へ', open: toTab('settings') } } : {}) },
-      { title: '予約の欄を置いて、サイトを公開する', done: placed && d.site.published,
-        text: [placed ? 'サイトに、予約の欄があります。' : 'サイトの最後に、予約の欄を足します。', !d.site.published ? 'サイトは、まだ公開していません。' : placed ? '公開したサイトに予約の欄が出ているか、確かめてください。' : '足したあと、公開し直すとサイトに出ます。'].join(''),
+      { title: '予約の欄を置いて、サイトを公開する', done: placed && d.site.published && !waiting,
+        text: [placed ? 'サイトに、予約の欄があります。' : 'サイトの最後に、予約の欄を足します。', !d.site.published ? 'サイトは、まだ公開していません。' : !placed ? '足したあと、公開し直すとサイトに出ます。' : waiting ? '保存した変更が、まだサイトに出ていません。公開し直すと出ます。' : '公開したサイトに出ています。'].join(''),
         ...(!placed && write ? { action: { label: '予約の欄を置く', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.install', { site }) } }
           : !d.site.published || placed ? { action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site }) } } : {}) },
       { title: '受け付けを始める', done: d.config.enabled, text: d.config.enabled ? '予約を受け付ける設定になっています。' : '「受付ルール」で、「オンライン予約を受け付ける」をオンにします。',
@@ -159,12 +179,12 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
 
 /* ── 予約 1 件 ── */
 async function appointmentOf(e: Env): Promise<{ d: Loaded; a: Appointment; day: string }> {
-  const day = validDay(e.params.date) ? e.params.date : jstDay(e.now);
   if (!isUuid(e.params.id)) throw notFound('この予約は、見つかりませんでした。');
-  const d = await load(e, { day });
+  // 予約の番号で読む（知らせを開いたとき・日時が変わったあとでも、その 1 件が見つかるように。日付は、予約の日になる）
+  const d = await load(e, { appointment: e.params.id });
   const a = d.appointments.find((x) => x.id === e.params.id);
-  if (!a) throw notFound('この予約は、見つかりませんでした（日時が変わったか、別のサイトのものです）。');
-  return { d, a, day };
+  if (!a) throw notFound('この予約は、見つかりませんでした。');
+  return { d, a, day: jstDay(new Date(a.starts_at)) };
 }
 async function appointmentScreen(e: Env): Promise<Screen> {
   const { d, a, day } = await appointmentOf(e);
@@ -187,7 +207,7 @@ async function appointmentScreen(e: Env): Promise<Screen> {
   if (write && a.status === 'confirmed') {
     acts.push({ label: '日時変更', open: toScreen('hp.appointment.move', { site, id: a.id, from: day, date: jstDay(new Date(a.starts_at)) }) });
     acts.push({ label: 'キャンセル', style: 'danger', method: 'POST', path: doPath('booking.cancel', { site, id: a.id, date: day }), then: 'back',
-      confirm: { title: `${a.name}様の予約をキャンセルしますか？`, text: 'お客さまへ、キャンセルの知らせを送ります。', ok: 'キャンセルする' } });
+      confirm: { title: `${a.name}様の予約をキャンセルしますか？`, text: a.email ? 'お客さまへ、キャンセルの知らせをメールで送ります。' : 'メールアドレスの無い予約です。お客さまへの連絡は、お店からしてください。', ok: 'キャンセルする' } });
   }
   if (acts.length) blocks.push({ type: 'buttons', items: acts });
   return { screen: 'hp.appointment', title: `${a.name} 様`, sub: `${hm(a.starts_at)}〜${hm(a.ends_at)}・${a.service_name}`, blocks };
@@ -216,12 +236,52 @@ async function moveScreen(e: Env): Promise<Screen> {
         id: s.startsAt, title: hm(s.startsAt),
         press: { label: 'この時間に変更', method: 'POST' as const, then: 'back' as const,
           path: doPath('booking.move', { site, id: a.id, date: from, to: s.startsAt, ...(staff ? { staff } : {}) }),
-          confirm: { title: `${a.name} 様の日時変更`, text: `${dayLabel(day)} ${hm(s.startsAt)} からに変更します。お客さまへ、変更の知らせを送ります。`, ok: '変更を確定' } },
+          confirm: { title: `${a.name} 様の日時変更`, text: `${dayLabel(day)} ${hm(s.startsAt)} からに変更します。${a.email ? 'お客さまへ、変更の知らせをメールで送ります。' : 'メールアドレスの無い予約です。お客さまへの連絡は、お店からしてください。'}`, ok: '変更を確定' } },
       })),
       empty: '変更できる空き時間がありません。',
     },
   ];
   return { screen: 'hp.appointment.move', title: '日時変更', sub: `${a.name} 様`, blocks };
+}
+
+/* ── お店の人が入れる：電話・店頭の予約と、受け付けない時間（lib/scheduling/shop-booking.ts） ── */
+const dateOf = (e: Env) => { const today = jstDay(e.now); return validDay(e.params.date) && e.params.date >= today ? e.params.date : today; };
+async function addScreen(e: Env): Promise<Screen> {
+  const day = dateOf(e), d = await load(e, { day }), c = d.config, site = d.site.id;
+  if (!canWrite(e.ctx)) throw new AppFail(403, '予約を入れられるのは、管理者とメンバーの方です。');
+  if (!c.services.length || !c.staff.length || d.version === 0) throw invalid('先に、「受付の設定」で、担当者とメニューを決めてください。');
+  const others = d.appointments.filter((a) => a.status === 'confirmed' || a.status === 'pending_payment');
+  const blocks: Block[] = [{
+    type: 'form', id: 'booking', help: '営業時間の外の時間にも入れられます。ほかの予約と重なる時間には入りません。',
+    fields: [
+      { key: 'date', label: '日付', type: 'date', value: day, min: jstDay(e.now), required: true },
+      { key: 'time', label: '始まりの時刻', type: 'time', value: '', required: true },
+      { key: 'serviceId', label: 'メニュー', type: 'select', value: c.services[0].id, required: true, options: c.services.map((s) => ({ value: s.id, label: `${s.name}（${s.duration}分・${count(s.price)}円）` })) },
+      { key: 'staffId', label: '担当者', type: 'select', value: '', options: [{ value: '', label: 'おまかせ（空いている人）' }, ...c.staff.map((p) => ({ value: p.id, label: p.name }))] },
+      { key: 'name', label: 'お客さまのお名前', type: 'text', value: '', required: true, max: 100 },
+      { key: 'phone', label: '電話番号', type: 'text', input: 'tel', value: '', max: 40 },
+      { key: 'email', label: 'メールアドレス', type: 'text', input: 'email', value: '', max: 254, help: '入れると、お客さまに、予約の確認と前日のお知らせをメールで送ります。' },
+      { key: 'duration', label: 'かかる時間', type: 'number', value: null, min: 5, max: 480, step: 5, unit: '分', fine: true, help: '空のままなら、メニューの時間になります。' },
+    ],
+    submit: { label: '予約を入れる', method: 'POST', path: doPath('booking.add', { site }) },
+  }];
+  if (others.length) blocks.push({ type: 'text', title: `${dayLabel(day)}に入っている予約`, text: others.map((a) => `${hm(a.starts_at)}〜${hm(a.ends_at)}　${a.name} 様（${a.staff_name}）`).join('\n') });
+  return { screen: 'hp.booking.add', title: '予約を入れる', sub: '電話や店頭で受けた予約', blocks };
+}
+async function blockScreen(e: Env): Promise<Screen> {
+  const day = dateOf(e), d = await load(e, { day }), site = d.site.id;
+  if (!canWrite(e.ctx)) throw new AppFail(403, '受け付けない時間を決められるのは、管理者とメンバーの方です。');
+  return { screen: 'hp.booking.block', title: '受け付けない時間', sub: '休憩・外の用事・貸し切りなど。この時間は、サイトから予約が入らなくなります。', blocks: [{
+    type: 'form', id: 'block', help: '1 日ずっと休む日は、「受付の設定」の「営業時間」か「担当者」の、お休みの日に入れると早いです。',
+    fields: [
+      { key: 'date', label: '日付', type: 'date', value: day, min: jstDay(e.now), required: true },
+      { key: 'start', label: '始まり', type: 'time', value: '', required: true },
+      { key: 'end', label: '終わり', type: 'time', value: '', required: true },
+      { key: 'staffId', label: 'だれの時間', type: 'select', value: '', options: [{ value: '', label: 'お店全体（担当者の全員）' }, ...d.config.staff.map((p) => ({ value: p.id, label: p.name }))] },
+      { key: 'note', label: 'メモ（お客さまには見えません）', type: 'text', value: '', max: 100, placeholder: '例：昼休み・仕入れ' },
+    ],
+    submit: { label: 'この時間は受け付けない', method: 'POST', path: doPath('booking.block', { site }) },
+  }] };
 }
 
 /* ── 受付の設定 ── */
@@ -477,15 +537,64 @@ const nameOf = (v: Values): string => {
   return name;
 };
 const SAVED = '保存しました。';
+/** 日付と時刻（日本の時刻）を ISO に。項目ごとに断る */
+const at = (v: Values, dateKey: string, timeKey: string, label: string, end = false): string => {
+  const date = vText(v, dateKey) ?? '', minutes = minutesOf(v[timeKey], end);
+  if (!validDay(date)) throw fieldError(dateKey, '日付を入れてください。');
+  if (minutes === null) throw fieldError(timeKey, `${label}を入れてください。`);
+  return new Date(Date.parse(`${date}T00:00:00+09:00`) + minutes * 60_000).toISOString();
+};
+/** 断りに、どの項目かが付いていれば、その項目の下に出す */
+const refuseField = (r: ApiResult, fallback: string): never => {
+  if (typeof r.data?.field === 'string' && typeof r.data?.error === 'string') throw new AppFail(r.status === 409 ? 409 : 400, r.data.error, { fields: { [r.data.field]: r.data.error } });
+  return refuse(r, fallback);
+};
 
 const ops: Module['ops'] = {
+  'booking.add': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const site = siteIdOf(e), v = e.values;
+      const startsAt = at(v, 'date', 'time', '始まりの時刻');
+      const duration = vNum(v, 'duration');
+      const r = await e.api('POST', `/api/sites/${site}/schedule`, {
+        action: 'create', startsAt, serviceId: vText(v, 'serviceId') ?? '', staffId: vText(v, 'staffId') ?? '', name: vText(v, 'name') ?? '', phone: vText(v, 'phone') ?? '', email: vText(v, 'email') ?? '',
+        ...(typeof duration === 'number' ? { duration } : {}),
+      });
+      if (!r.ok) refuseField(r, '予約を入れられませんでした。時間をおいて、もう一度お試しください。');
+      const a = r.data.appointment as Appointment;
+      return { back: true, message: [`${dayLabel(jstDay(new Date(a.starts_at)))} ${hm(a.starts_at)} に、${a.name} 様の予約を入れました（担当：${a.staff_name}）。`,
+        r.data.outside === true ? '営業時間か勤務時間の外の時間です。' : '',
+        a.email ? (r.data.notified === false ? 'お客さまへの確認のメールは、送れませんでした。' : 'お客さまへ、確認のメールを送りました。') : ''].join('') };
+    },
+  },
+  'booking.block': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const site = siteIdOf(e), v = e.values;
+      const startsAt = at(v, 'date', 'start', '始まりの時刻'), endsAt = at(v, 'date', 'end', '終わりの時刻', true);
+      const r = await e.api('POST', `/api/sites/${site}/schedule`, { action: 'block', startsAt, endsAt, staffId: vText(v, 'staffId') ?? '', note: vText(v, 'note') ?? '' });
+      if (!r.ok) refuseField(r, '保存できませんでした。時間をおいて、もう一度お試しください。');
+      return { back: true, message: `${dayLabel(jstDay(new Date(startsAt)))} ${hm(startsAt)}〜${hm(endsAt)} は、予約を受け付けません。` };
+    },
+  },
+  'booking.block.delete': {
+    method: 'DELETE',
+    async run(e: OpEnv) {
+      const site = siteIdOf(e);
+      if (!isUuid(e.params.id)) throw notFound('この時間は、もうありません。');
+      const r = await e.api('DELETE', `/api/sites/${site}/schedule?block=${e.params.id}`);
+      if (!r.ok) refuse(r, '消せませんでした。時間をおいて、もう一度お試しください。');
+      return { message: 'この時間を、また受け付けます。', screen: await bookingScreen({ ...e, params: { ...e.params, tab: 'agenda' } }) };
+    },
+  },
   'booking.cancel': {
     method: 'POST',
     async run(e: OpEnv) {
       const { d, a } = await appointmentOf(e);
       const r = await e.api('PATCH', `/api/sites/${d.site.id}/schedule`, { id: a.id, revision: a.revision, action: 'cancel' });
       if (!r.ok) refuse(r, 'キャンセルできませんでした。');
-      return { message: r.data?.notified === false ? 'キャンセルしました（お客さまへの知らせは、送れませんでした）。' : 'キャンセルしました。' };
+      return { message: a.email && r.data?.notified === false ? 'キャンセルしました（お客さまへの知らせは、送れませんでした）。' : 'キャンセルしました。' };
     },
   },
   'booking.move': {
@@ -713,7 +822,7 @@ const ops: Module['ops'] = {
 
 export const bookingModule: Module = {
   screens: {
-    'hp.booking': (e) => bookingScreen(e), 'hp.appointment': appointmentScreen, 'hp.appointment.move': moveScreen,
+    'hp.booking': (e) => bookingScreen(e), 'hp.booking.add': addScreen, 'hp.booking.block': blockScreen, 'hp.appointment': appointmentScreen, 'hp.appointment.move': moveScreen,
     'hp.booking.hours': hoursScreen, 'hp.booking.staff': staffScreen, 'hp.booking.person': personScreen,
     'hp.booking.resources': resourcesScreen, 'hp.booking.services': servicesScreen, 'hp.booking.service': serviceScreen, 'hp.booking.rules': rulesScreen,
   },

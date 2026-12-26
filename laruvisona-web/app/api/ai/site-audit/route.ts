@@ -7,22 +7,19 @@ import { safeErrorMessage, logError } from '@/lib/api-error';
 import { readAiJson } from '@/lib/ai-access';
 import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
+import { validContactId as isUuid } from '@/lib/contact-contract';
+import { pagesFromBlocksJson } from '@/lib/site-export';
+import { siteLaru, siteOwnerColumn } from '@/lib/hp-account/site-laru';
+import { jstDay } from '@/lib/scheduling/config';
+import { auditFacts, auditPrompt, readAudit } from '@/lib/site-audit';
+import type { Block, Page, SEOSettings } from '@/types/laruHP';
 
-// POST /api/ai/site-audit
-// body: { siteId }
-// Returns scored list of improvements + overall score
+// POST /api/ai/site-audit … { siteId } を受けて、点数・まとめ・直すとよい所を返す（材料と頼み方は lib/site-audit.ts）
 
-interface AuditResult {
-  score: number;
-  summary: string;
-  items: Array<{
-    category: string;
-    issue: string;
-    suggestion: string;
-    impact: 'high' | 'medium' | 'low';
-    score: number;
-  }>;
-}
+type Row = {
+  id: string; name: string | null; industry: string | null; slug: string | null; custom_domain: string | null; blocks_json: unknown; seo_json: Record<string, unknown> | null; published: boolean | null;
+  settings_json: Record<string, unknown> | null; updated_at: string | null; user_id?: string | null; company_public_id?: string | null;
+};
 
 export async function POST(req: Request) {
   const c = await hpContext();
@@ -31,118 +28,60 @@ export async function POST(req: Request) {
   const refused = siteWriteRefusal(c.ctx.scope) ?? companyChangedRefusal(req, c.ctx.scope);
   if (refused) return refused;
   const owner = siteOwner(c.ctx.scope);
-  const denied=await aiAccessRefusal(c.ctx,'assistant',30);
-  if(denied)return denied;
-  const parsed=await readAiJson(req,64_000);
-  if(!parsed.ok)return parsed.response;
+  const denied = await aiAccessRefusal(c.ctx, 'assistant', 30);
+  if (denied) return denied;
+  const parsed = await readAiJson(req, 64_000);
+  if (!parsed.ok) return parsed.response;
 
-  const { siteId } = parsed.data as { siteId: string };
-  if (!siteId) return NextResponse.json({ error: 'siteId required' }, { status: 400 });
+  const { siteId } = parsed.data as { siteId?: unknown };
+  if (typeof siteId !== 'string' || !isUuid(siteId)) return NextResponse.json({ error: 'サイトを確認してください' }, { status: 400 });
 
-  const { data: site } = await c.ctx.db
-    .from('sites')
-    // page_title / meta_description は DB に存在しない列だった。
-    // PostgREST は存在しない列を含む問い合わせを丸ごと失敗させるため、
-    // 「AI診断を押しても何も起きない」状態の原因になっていた。
-    // タイトルと説明文は seo_json に入っているので、そちらから読む。
-    .select('id, name, industry, slug, blocks_json, seo_json, published, settings_json')
-    .eq('id', siteId)
-    .eq(owner.column, owner.value)
-    .single();
+  // page_title・meta_description は sites に無い列（入れると、問い合わせが丸ごと失敗する）。題と説明は seo_json にある
+  const { data, error } = await c.ctx.db.from('sites')
+    .select(`id, name, industry, slug, custom_domain, blocks_json, seo_json, published, settings_json, updated_at, ${siteOwnerColumn()}` as '*')
+    .eq('id', siteId).eq(owner.column, owner.value).maybeSingle();
+  if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした。時間をおいて、もう一度お試しください。' }, { status: 503 });
+  if (!data) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
+  const site = data as unknown as Row;
 
-  if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-
-  // Count blocks and check types
-  const blocks = (site.blocks_json as Array<{ type: string; data?: Record<string, unknown> }>) || [];
-  const blockTypes = blocks.map((b) => b.type);
-  const hasContact = blockTypes.includes('contact');
-  const hasBlog = blockTypes.includes('news');
-  const hasMap = blockTypes.includes('map');
-  const hasGallery = blockTypes.includes('gallery') || blockTypes.includes('photo');
-  const hasFaq = blockTypes.includes('faq');
-  const hasReview = blockTypes.includes('review');
-  const blockCount = blocks.length;
-
-  const seo = (site.seo_json as Record<string, unknown>) || {};
-  const settings = (site.settings_json as Record<string, unknown>) || {};
-  const hasMetaDesc = !!(seo.description);
-  const hasOgImage = !!(seo.ogImage);
-  const hasKeywords = !!(seo.keywords);
-  const hasChatbot = !!(settings.larubot_enabled);
-  const hasAnalytics = !!(settings.ga_id);
-
-  const auditContext = {
-    siteName: site.name,
-    industry: site.industry,
-    published: site.published,
-    blockCount,
-    blockTypes,
-    hasContact,
-    hasBlog,
-    hasMap,
-    hasGallery,
-    hasFaq,
-    hasReview,
-    hasMetaDesc,
-    hasOgImage,
-    hasKeywords,
-    hasChatbot,
-    hasAnalytics,
-    pageTitle: (seo.title as string) || site.name,
-  };
-
-  const prompt = `あなたは日本のローカルビジネスのWebサイト診断専門家です。
-以下のサイト情報を分析して、改善点と総合スコアを出力してください。
-
-## サイト情報
-${JSON.stringify(auditContext, null, 2)}
-
-## 診断カテゴリ
-1. SEO最適化（メタ情報、キーワード、OGP）
-2. コンテンツ充実度（ブロック構成、FAQ、実績・口コミ）
-3. 集客・コンバージョン（問い合わせ動線、チャットボット）
-4. ローカルSEO（地図、業種別コンテンツ）
-5. アクセス解析（GA連携、データ活用）
-
-## 出力形式 (JSONのみ)
-{
-  "score": 75,
-  "summary": "全体的な評価（2〜3文）",
-  "items": [
-    {
-      "category": "SEO最適化",
-      "issue": "具体的な問題点",
-      "suggestion": "具体的な改善アクション（actionableに）",
-      "impact": "high",
-      "score": 60
-    }
-  ]
-}
-
-各カテゴリから最低1件、合計5〜8件の改善項目を出力してください。
-impactはhigh/medium/lowのいずれか。scoreは各カテゴリの現状スコア（0〜100）。
-総合scoreは全体の加重平均（0〜100）。`;
+  const db = c.ctx.service();
+  const since = new Date(Date.now() - 30 * 86_400_000);
+  // 数えるだけ。読めなかったものは「不明」にして、診断は続ける
+  const [posts, calendar, views, contacts, laru] = await Promise.all([
+    db.from('news_posts').select('id', { count: 'exact', head: true }).eq('site_id', site.id).eq('published', true),
+    db.from('hp_booking_calendars').select('config').eq('site_id', site.id).maybeSingle(),
+    db.from('daily_views').select('views').eq('site_id', site.id).gte('date', jstDay(since)),
+    db.from('contacts').select('id', { count: 'exact', head: true }).eq('site_id', site.id).gte('created_at', since.toISOString()),
+    siteLaru(db, site).catch(() => null),
+  ]);
+  const settings = site.settings_json ?? {};
+  const pages = pagesFromBlocksJson(site.blocks_json as Block[] | { v: number; pages: Page[] }, (site.seo_json ?? {}) as unknown as SEOSettings);
+  const facts = auditFacts({
+    name: site.name ?? '', industry: site.industry, published: !!site.published, customDomain: !!site.custom_domain, pages, seo: site.seo_json, settings,
+    counts: {
+      posts: posts.error ? null : posts.count ?? 0,
+      products: Array.isArray(settings.products) ? settings.products.length : 0,
+      bookingOpen: calendar.error ? null : (calendar.data as { config?: { enabled?: boolean } } | null)?.config?.enabled === true,
+      views30: views.error ? null : ((views.data ?? []) as Array<{ views: number | null }>).reduce((n, v) => n + (v.views ?? 0), 0),
+      contacts30: contacts.error ? null : contacts.count ?? 0,
+      chat: laru ? !!laru.chatId : null,
+    },
+  });
 
   try {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-    const msg = await meteredAnthropic(c.ctx, anthropic).messages.create({
-      model: CLAUDE_FAST,
-      max_tokens: 3000,
-      messages: [{ role: 'user', content: prompt }],
-    });
+    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: auditPrompt(facts) }];
+    let result = null;
+    // 形の違う答えは、1 回だけ頼み直す
+    for (let i = 0; i < 2 && !result; i++) result = readAudit(claudeText(await meteredAnthropic(c.ctx, anthropic).messages.create({ model: CLAUDE_FAST, max_tokens: 3000, messages })));
+    if (!result) return NextResponse.json({ error: '診断の結果を読み取れませんでした。もう一度お試しください。' }, { status: 502 });
 
-    const text = claudeText(msg);
-    const match = text.match(/\{[\s\S]*\}/);
-    if (!match) return NextResponse.json({ error: 'Parse failed' }, { status: 500 });
-
-    const result = JSON.parse(match[0]) as AuditResult;
-
-    // Cache result in site settings_json
-    await c.ctx.db.from('sites').update({
-      settings_json: { ...(settings as object), last_audit: result, last_audit_at: new Date().toISOString() },
-    }).eq('id', siteId);
-
-    return NextResponse.json({ ok: true, audit: result, auditedAt: new Date().toISOString() });
+    // 前の診断を覚えておく（Web の一覧で、開き直しても出す）。診断の間に保存されたサイトの設定を上書きしない：同じ版のときだけ書く
+    const auditedAt = new Date().toISOString();
+    let save = c.ctx.db.from('sites').update({ settings_json: { ...settings, last_audit: result, last_audit_at: auditedAt } }).eq('id', site.id).eq(owner.column, owner.value);
+    if (site.updated_at) save = save.eq('updated_at', site.updated_at);
+    await save;
+    return NextResponse.json({ ok: true, audit: result, auditedAt });
   } catch (e) {
     logError('ai/site-audit', e);
     return NextResponse.json({ error: safeErrorMessage(e) }, { status: 500 });
