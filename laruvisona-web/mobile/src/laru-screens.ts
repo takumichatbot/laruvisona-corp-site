@@ -122,7 +122,8 @@ export type Block = BlockBase & (
   | { type: 'kv'; rows: Array<{ label: string; value: string; kind: KvKind }> }
   /** unsaved：入力を変えたときに出す文（書いていなければ「保存していない変更があります。」。送るまとまりでは「まだ送信していません。」など） */
   | { type: 'form'; id: string; help: string | null; fields: Field[]; unsaved: string | null; submit: { label: string; method: Method; path: string; confirm: Confirm | null; ai?: true } | null }
-  | { type: 'list'; id: string; items: Row[]; next: string | null; counts: Record<string, number>; filters: Filter[];
+  /** grid：空き時間のように、短い名前だけの行を、押せる小さな札で並べる（2026-12-27） */
+  | { type: 'list'; grid?: boolean; id: string; items: Row[]; next: string | null; counts: Record<string, number>; filters: Filter[];
       search: { key: string; placeholder: string | null; value: string } | null; empty: string | null; add: Action | null; bulk: Action[] }
   | { type: 'text'; text: string }
   | { type: 'html'; html: string }
@@ -795,6 +796,7 @@ export function parseBlock(cid: Scope, v: unknown): Block | null {
         empty: str(o.empty, 200),
         add: parseAction(cid, o.add),
         bulk: actions(cid, o.bulk, 4).filter((a) => a.call !== null),
+        ...(o.look === 'grid' ? { grid: true } : {}),
       };
     }
     case 'text': { const t = str(o.text, 6000); return t ? { type: 'text', title, text: t } : null; }

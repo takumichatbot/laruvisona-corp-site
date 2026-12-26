@@ -496,3 +496,9 @@ test('送る前の確かめに、入れた内容を出す：選んだ言葉で�
   const plain = parseAction(CID, { label: '消す', confirm: '消しますか', path: `${BASE}/x` });
   assert.deepEqual(plain?.confirm, { title: null, text: '消しますか', ok: null }, '前の形は、そのまま');
 });
+
+test('空き時間の並び：look が grid のときだけ、小さな札で並べる（知らない言葉は、いつもの並び）', () => {
+  const rows = [{ id: 'a', title: '09:00', press: { label: '変える', method: 'POST', path: `${BASE}/x` } }];
+  const of = (look: unknown) => (parseBlock(CID, { type: 'list', id: 's', look, items: rows }) as BlockOf<'list'>).grid ?? false;
+  assert.deepEqual([of('grid'), of(undefined), of('poster')], [true, false, false]);
+});

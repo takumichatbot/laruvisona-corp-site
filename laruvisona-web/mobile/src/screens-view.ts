@@ -282,13 +282,16 @@ function listBlock(b: BlockOf<'list'>, host: ScreenHost): HTMLElement {
   const selected = new Set<string>();
   let selecting = false;
   const bulkBar = h('div', { class: 'bulk-bar', hidden: true, 'data-testid': 'bulk-bar' });
-  const list = h('ul', { class: 'items', 'data-testid': 'screen-list', 'data-list': b.id });
+  const list = h('ul', { class: b.grid ? 'items grid-list' : 'items', 'data-testid': 'screen-list', 'data-list': b.id });
   const count = h('span', { class: 'bulk-count' });
   const paintBulk = () => {
     count.textContent = `${selected.size} 件を選択`;
     bulkBar.querySelectorAll<HTMLButtonElement>('button[data-bulk]').forEach((x) => { x.disabled = selected.size === 0; });
   };
   const rowEl = (row: Row): HTMLElement => {
+    // 小さな札の並び：題だけの行（空き時間など）
+    if (b.grid && (row.open || row.press)) return h('li', {}, h('button', { type: 'button', class: 'grid-chip', 'data-testid': 'screen-row', 'data-id': row.id,
+      onClick: () => { if (row.open) host.open(row.open); else if (row.press) void press(row.press, host); } }, row.title));
     // 札：短いもの（4 字まで）は右、長いものは題の下（題の幅を取らないように）
     const under = !!row.badge && Array.from(row.badge.text).length > 4;
     const main = h('span', { class: 'item-main' },
