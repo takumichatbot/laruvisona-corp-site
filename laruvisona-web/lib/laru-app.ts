@@ -6,7 +6,7 @@
 export const LARU_APP = {
   url: 'https://laruvisona.jp/app',
   ios: { appId: '6846971432', url: 'https://apps.apple.com/jp/app/id6846971432', released: false as boolean, os: 'iOS 15 以降' },
-  android: { packageName: 'jp.laruvisona.laru', url: 'https://play.google.com/store/apps/details?id=jp.laruvisona.laru', released: false as boolean, os: 'Android 7.0 以降' },
+  android: { packageName: 'jp.laruvisona.laru', url: 'https://play.google.com/store/apps/details?id=jp.laruvisona.laru', released: true as boolean, os: 'Android 7.0 以降' },
 };
 
 export type AppServiceKey = 'call' | 'chat' | 'hp' | 'seo';
