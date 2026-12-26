@@ -65,3 +65,8 @@ test('ストアの行き先：アプリの番号・パッケージと合って�
   assert.ok(LARU_APP.android.url.endsWith(`id=${LARU_APP.android.packageName}`));
   assert.ok(fs.existsSync(new URL('../public/laru-app/og.jpg', import.meta.url)));
 });
+
+test('たどり着ける道：サイトマップと、会社のサイトの下の帯（トップ・ほかのページ）から', () => {
+  assert.match(read('app/sitemap.ts'), /\$\{base\}\/app`/);
+  for (const p of ['components/company/CompanyFooter.tsx', 'components/immersive/CompanyExperience.tsx']) assert.match(read(p), /<Link href="\/app"/, p);
+});

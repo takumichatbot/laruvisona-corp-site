@@ -14,10 +14,12 @@ uniform vec2 uRes; uniform float uPx; uniform vec2 uC; uniform vec2 uHalf; unifo
 uniform vec4 uDrop[4]; uniform vec3 uTint[4]; uniform vec4 uMelt[4]; uniform vec4 uRing; uniform float uTilt;
 float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
 vec3 toRing(vec3 p){vec3 q=p-vec3(0.,uRing.x,0.);float c=cos(uTilt),s=sin(uTilt);return vec3(q.x,c*q.y+s*q.z,c*q.z-s*q.y);}
+float thick(float a){
+  float m=0.;for(int i=0;i<4;i++){float d=abs(mod(a-uMelt[i].x+PI,2.*PI)-PI);m+=uMelt[i].z*exp(-d*d/(uMelt[i].y*uMelt[i].y));}
+  return uRing.z*m*(1.+.15*sin(a*3.-uT*.8)+.09*sin(a*7.+uT*1.25));
+}
 float ring(vec3 p){
-  vec3 q=toRing(p);float a=atan(q.y,q.x),m=0.;
-  for(int i=0;i<4;i++){float d=abs(mod(a-uMelt[i].x+PI,2.*PI)-PI);m+=uMelt[i].z*exp(-d*d/(uMelt[i].y*uMelt[i].y));}
-  float th=uRing.z*m*(1.+.15*sin(a*3.-uT*.8)+.09*sin(a*7.+uT*1.25));
+  vec3 q=toRing(p);float a=atan(q.y,q.x),th=thick(a);
   float d=length(vec2(length(q.xy)-uRing.y-2.*sin(a*2.+uT*.55),q.z))-th;
   return d+max(0.,1.6-th)*3.;
 }
@@ -64,6 +66,7 @@ void main(){
   vec3 col=refr*mix(vec3(.55,.85,.95),tint,.55)*.75+tint*pow(low,2.4)*.95*(1.-rim*.35)+refl*mix(vec3(1.),tint*1.5,.38)*(.32+rim*.75)+mix(vec3(.55,.9,1.),tint*1.15,.72)*rim*.62;
   float a=clamp(.34+rim*.62+pow(low,2.)*.36+dot(refl,vec3(.33))*.55,0.,1.);
   float edge=smoothstep(.0,.16,f);
+  if(uRing.z>.2&&ring(h)<1.2){vec3 rq=toRing(h);float th=thick(atan(rq.y,rq.x));edge=smoothstep(1.3,4.2,th)*smoothstep(0.,mix(card<0.?.62:.22,.16,smoothstep(4.,11.,th)),f);}
   col=pow(clamp(col,0.,4.),vec3(.86));
   if(card<0.){
     float s2=dot(refl,vec3(.33));

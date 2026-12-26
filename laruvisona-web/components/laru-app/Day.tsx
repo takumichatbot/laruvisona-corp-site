@@ -91,9 +91,9 @@ export default function Day() {
       </ol>
       <div className="la-follow" aria-hidden="true">
         <div className="la-follow-in" style={{ '--c': sv.color, '--s': sv.soft, '--ring': `url(/laru-app/ring-${sv.key}.webp)` } as React.CSSProperties}>
-          <span className="la-aura" /><span className="la-ring la-ring-back" />
+          <span className="la-aura" />
           <Phone time={now.clock}>{STEPS.map((s, i) => <Shots key={s.key} step={s} on={i === at} phase={i === at ? phase : 0} />)}</Phone>
-          <span className="la-ring la-ring-front" />
+          <span className="la-ring" />
         </div>
       </div>
     </div>

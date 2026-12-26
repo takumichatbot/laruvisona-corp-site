@@ -1,24 +1,25 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Icon from './Icon';
 import Phone from './Phone';
 import { createWater, type WaterState } from './water';
 
 /*
   いちばん上の場面：電話・チャット・HP・SEO の 4 つのしずくが、1 つずつスマートフォンに届く。
   届くと、本物のアプリと同じ文の知らせが出て、しずくは、まわりの水の輪に溶ける。4 つそろうと、アプリのホームが開く。
+  ・開いた直後は、4 つの知らせが並んだ形（JS が動く前も同じ）。そこから輪がほどけて 4 つのしずくになり、1 つずつ届き直す
   ・動きを減らす設定の人・WebGL の無い端末・止めた人にも、同じ中身（4 つの知らせ）が見える
   ・画面の外にあるとき・別のタブにいるときは、描かない。重い端末では、細かさを下げる
 */
 type Service = { key: string; label: string; product: string; tint: [number, number, number]; color: string; icon: ReactNode; notice: { title: string; body: string[] } };
 
-const I = (d: ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
 /** 知らせの文は、アプリが端末に出すもの（lib/laru-auth/activity-push.ts・app/api/contact/route.ts）と同じ */
 const SERVICES: Service[] = [
-  { key: 'call', label: '電話', product: 'LARU CALL', tint: [0.24, 0.86, 0.72], color: '#2DD4BF', icon: I(<path d="M6.6 3.8 9 3.300l1.600 3.900-1.900 1.500a11 11 0 0 0 5.600 5.600l1.500-1.900 3.900 1.600-.5 2.400a2.400 2.400 0 0 1-2.500 1.900A14.400 14.400 0 0 1 4.700 6.300 2.400 2.400 0 0 1 6.600 3.800Z" />), notice: { title: 'LARU CALL', body: ['電話の受付が 1 件あります。'] } },
-  { key: 'chat', label: 'チャット', product: 'LARUbot', tint: [0.36, 0.58, 1], color: '#60A5FA', icon: I(<path d="M12 4.200c4.700 0 8.300 3.100 8.300 7.100s-3.600 7.100-8.300 7.100c-1 0-1.900-.1-2.800-.4L4.900 19.800l.9-3.600a6.700 6.700 0 0 1-2.100-4.900c0-4 3.600-7.100 8.300-7.100Z" />), notice: { title: 'LARUbot', body: ['チャットで、担当者を待っている', 'お客さまがいます。'] } },
-  { key: 'hp', label: 'HP', product: 'LARU HP', tint: [0.3, 0.8, 1], color: '#38BDF8', icon: I(<><rect x="3.800" y="5" width="16.400" height="14" rx="2.600" /><path d="M3.800 9.400h16.400" /></>), notice: { title: 'さくら住まい工房にお問い合わせ', body: ['新しい受付内容をアプリで', '確認してください。'] } },
-  { key: 'seo', label: 'SEO', product: 'LARU SEO', tint: [0.68, 0.52, 1], color: '#A78BFA', icon: I(<path d="m4 16.600 5.200-5.400 3.700 3.500L20 7.400M15 7.200h5.200v5.200" />), notice: { title: 'LARU SEO', body: ['記事ができました。'] } },
+  { key: 'call', label: '電話', product: 'LARU CALL', tint: [0.24, 0.86, 0.72], color: '#2DD4BF', icon: <Icon name="call" />, notice: { title: 'LARU CALL', body: ['電話の受付が 1 件あります。'] } },
+  { key: 'chat', label: 'チャット', product: 'LARUbot', tint: [0.36, 0.58, 1], color: '#60A5FA', icon: <Icon name="chat" />, notice: { title: 'LARUbot', body: ['チャットで、担当者を待っている', 'お客さまがいます。'] } },
+  { key: 'hp', label: 'HP', product: 'LARU HP', tint: [0.3, 0.8, 1], color: '#38BDF8', icon: <Icon name="hp" />, notice: { title: 'さくら住まい工房にお問い合わせ', body: ['新しい受付内容をアプリで', '確認してください。'] } },
+  { key: 'seo', label: 'SEO', product: 'LARU SEO', tint: [0.68, 0.52, 1], color: '#A78BFA', icon: <Icon name="seo" />, notice: { title: 'LARU SEO', body: ['記事ができました。'] } },
 ];
 
 const LOOP = 18.5, ARRIVE = [1.5, 3.2, 4.9, 6.6], FALL = 1.15, OPEN = 9.6, RELEASE = 16.4;
@@ -51,7 +52,7 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
     let off = false;                                                    // 水を描けない（写しの輪とガラス玉で見せる）
     const water = createWater(cv, SERVICES.map((s) => s.tint), () => { off = true; host.dataset.water = 'off'; });
     host.dataset.water = water ? 'on' : 'off';
-    let L: Layout | null = null, raf = 0, last = 0, t = 0, shown = -1, visible = true, ratio = 1, slow = 0, frames = 0, spent = 0;
+    let L: Layout | null = null, raf = 0, last = 0, t = RELEASE - 0.6, shown = 4, first = true, visible = true, ratio = 1, slow = 0, frames = 0, spent = 0;
     off = !water;
     let tx = 0, ty = 0, mx = 0, my = 0;
 
@@ -111,7 +112,9 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
         const big = d[3] / L.r;
         el.style.transform = `translate(${L.cx + d[0]}px, ${L.cy - d[1]}px) scale(${Math.max(0.01, big).toFixed(3)})`;
         el.style.opacity = String(clamp((big - 0.5) * 2.4));
-        labels.current[i]?.setAttribute('data-away', d[3] < L.r * 0.7 ? '1' : '0');
+        // 名前は、しずくが自分の場所にいるときだけ出す（動いているしずくに重ねない）
+        const [sx, sy] = L.station[i], away = d[3] < L.r * 0.7 || Math.hypot(d[0] - sx, d[1] - sy) > L.r * 0.9;
+        labels.current[i]?.setAttribute('data-away', away ? '1' : '0');
       });
     };
     const frame = (now: number) => {
@@ -121,7 +124,8 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
       const dt = Math.min(gap, 0.05);
       if (!pausedRef.current) t += dt;
       mx += (tx - mx) * 0.05; my += (ty - my) * 0.05;
-      const at = t % LOOP, next = stepAt(at);
+      if (first && t >= RELEASE) first = false;
+      const at = t % LOOP, next = first ? 4 : stepAt(at);
       if (next !== shown) { shown = next; setStep(next); }
       paint(at, t);
       // 重い端末：はじめの 60 コマの平均で、細かさを下げる（2 回まで）
@@ -137,7 +141,7 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
     const rest = () => { cancelAnimationFrame(raf); raf = 0; setStep(4); paint(0, 0.6); };   // 動かさない：4 つの知らせが並んだ形
     // 手元の確かめ用：?t=8 で、その時の形のまま止める（本番の組み立てには入らない）
     const at0 = process.env.NODE_ENV !== 'production' ? Number(new URLSearchParams(window.location.search).get('t') || NaN) : NaN;
-    const start = () => { measure(); if (Number.isFinite(at0)) { t = at0; setStep(stepAt(at0)); paint(at0, at0); visible = false; } else if (still.matches) rest(); else { shown = -1; go(); } };
+    const start = () => { measure(); if (Number.isFinite(at0)) { t = at0; setStep(stepAt(at0)); paint(at0, at0); visible = false; } else if (still.matches) rest(); else go(); };
     const onMove = (e: PointerEvent) => { if (e.pointerType !== 'mouse') return; const a = host.getBoundingClientRect(); tx = ((e.clientX - a.left) / a.width) * 2 - 1; ty = ((e.clientY - a.top) / a.height) * 2 - 1; };
     const seen = new IntersectionObserver(([e]) => { visible = e.isIntersecting && !document.hidden && !Number.isFinite(at0); if (visible) go(); }, { rootMargin: '80px' });
     const onVis = () => { visible = !document.hidden && host.getBoundingClientRect().bottom > -80; if (visible) go(); };
@@ -161,7 +165,7 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
         <div className="la-stage">
           <p className="la-sr">スマートフォンに、電話の受付・チャットの呼び出し・ホームページのお問い合わせ・SEO の記事の知らせが、1 つずつ届いている画面（見本）</p>
           <div ref={phone} className="la-hero-phone" data-step={step} aria-hidden="true" style={{ '--hit': SERVICES[clamp(step - 1, 0, 3)].color } as React.CSSProperties}>
-            <span key={step} className="la-hit" /><span className="la-hero-ring la-ring-back" />
+            <span key={step} className="la-hit" />
             <Phone time="14:41" tone={open ? 'dark' : 'light'}>
               <div className="la-lock" data-open={open ? 1 : 0}>
                 <p className="la-lock-date">12月26日 土曜日</p>
@@ -180,7 +184,7 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="la-home" data-open={open ? 1 : 0} src="/laru-app/s/home.webp" alt="" width={780} height={1588} decoding="async" fetchPriority="low" />
             </Phone>
-            <span className="la-hero-ring la-ring-front" />
+            <span className="la-hero-ring" />
           </div>
         </div>
       </div>

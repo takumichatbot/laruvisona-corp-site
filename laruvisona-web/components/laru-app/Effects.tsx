@@ -17,6 +17,24 @@ export function Reveal() {
   return null;
 }
 
+/** 上の帯（パソコン・タブレット）：下へ読んでいるあいだは出さず、上へ戻ろうとしたときに出す */
+export function BackHead({ children }: { children: React.ReactNode }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY, ask = 0;
+    const look = () => {
+      ask = 0;
+      const y = window.scrollY, line = (document.querySelector('.la-hero') as HTMLElement | null)?.offsetHeight ?? 800;
+      if (y < line * 0.9) setOn(false); else if (y < last - 6) setOn(true); else if (y > last + 6) setOn(false);
+      last = y;
+    };
+    const onScroll = () => { if (!ask) ask = requestAnimationFrame(look); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(ask); };
+  }, []);
+  return <div className="la-back" data-on={on ? 1 : 0} inert={!on}>{children}</div>;
+}
+
 /** スマホの下に出す入口（いちばん上の場面を過ぎてから、最後の入口が見えるまで）。端末に合ったストアへ。右下のチャットの窓の場所はあける */
 export function StickyCta({ icon }: { icon: string }) {
   const [on, setOn] = useState(false);

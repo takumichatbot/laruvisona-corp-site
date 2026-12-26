@@ -97,7 +97,7 @@ export default function TryPhone() {
         {TOURS.map((t) => { const v = service(t.key); return <button key={t.key} type="button" className="la-tour" aria-pressed={info.svc === t.key} style={{ '--c': v.color, '--s': v.soft } as React.CSSProperties} onClick={() => go(t.from, 'fade')}><i aria-hidden="true" /><span>{t.label}</span></button>; })}
       </div>
       <div className="la-try-phone">
-        <span className="la-aura" aria-hidden="true" /><span className="la-ring la-ring-back" aria-hidden="true" />
+        <span className="la-aura" aria-hidden="true" />
         <Phone time="14:41">
           <div className="la-try-view" role="group" aria-label="アプリの見本。押せる所がボタンになっています" data-flash={flash} onClick={(e) => { if ((e.target as Element).closest('button')) return; setFlash((x) => x + 1); if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setFlash(0), 900); }}>
             {was ? layer(was.name, `la-out la-out-${was.how}`) : null}
@@ -111,7 +111,7 @@ export default function TryPhone() {
             </div>
           </div>
         </Phone>
-        <span className="la-ring la-ring-front" aria-hidden="true" />
+        <span className="la-ring" aria-hidden="true" />
       </div>
       <div className="la-try-say">
         <p className="la-try-where">{svc ? <><b style={{ color: svc.color }}>{svc.label}</b>{svc.product}</> : <><b>ホーム</b>LARU</>}</p>

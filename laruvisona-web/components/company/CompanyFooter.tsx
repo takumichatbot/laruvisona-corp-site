@@ -40,6 +40,9 @@ export default function CompanyFooter() {
             月額のサービスなら合う人がいるので、出口をここに置く。
             どこから来た申し込みかを数えられるように ?ref= を付ける。
           */}
+          <Link href="/app" className="transition-colors hover:text-white">
+            アプリ「LARU」（電話・チャット・HP・SEO）
+          </Link>
           <a href="https://laruhp.com/?ref=corp" className="transition-colors hover:text-white">
             LARU HP（月額のホームページ制作）
           </a>

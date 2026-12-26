@@ -5,8 +5,9 @@ import { preload } from 'react-dom';
 import BrandFonts from '@/components/BrandFonts';
 import CompanyFooter from '@/components/company/CompanyFooter';
 import Day from '@/components/laru-app/Day';
-import { Reveal, StickyCta } from '@/components/laru-app/Effects';
+import { BackHead, Reveal, StickyCta } from '@/components/laru-app/Effects';
 import Hero from '@/components/laru-app/Hero';
+import Icon from '@/components/laru-app/Icon';
 import TryPhone from '@/components/laru-app/TryPhone';
 import '@/components/laru-app/laru-app.css';
 import { APP_COMMON, APP_SERVICES, CALL_EXTRAS, LARU_APP, yen } from '@/lib/laru-app';
@@ -48,7 +49,21 @@ function appLd() {
   };
 }
 
+/** 同じ 3 件の、前と後。水の底：出られないまま、消えていく。光の中：AI が受けて、そろって届く（文と同じ中身の絵なので、読み上げには出さない） */
+const THREE: Array<{ at: string; why: string; lost: string; kept: string; about: string; icon: 'call' | 'chat' }> = [
+  { at: '10:42', why: '接客中', lost: '不在着信', kept: 'AI が電話を受けました', about: '雨どいの修理の相談', icon: 'call' },
+  { at: '13:05', why: '作業中', lost: '不在着信', kept: 'AI が電話を受けました', about: '玄関ドアの交換の見積もり', icon: 'call' },
+  { at: '16:20', why: '移動中', lost: '未読の問い合わせ', kept: 'AI がチャットで答えました', about: '見積もりは無料ですか？', icon: 'chat' },
+];
+const Three = ({ kept }: { kept?: boolean }) => (
+  <ul className={`la-three ${kept ? 'la-kept' : 'la-lost'}`} aria-hidden="true">
+    {THREE.map((x, i) => <li key={x.at} className={kept ? 'la-rv' : undefined} data-k={x.icon} style={{ '--n': i } as React.CSSProperties}><i><Icon name={x.icon} /></i><span><b>{kept ? x.kept : x.lost}</b>{kept ? x.about : x.why}</span><time>{x.at}</time></li>)}
+  </ul>
+);
+
 const NB = ({ x }: { x: string[] }) => <>{x.map((t) => <span key={t} className="la-nb">{t}</span>)}</>;
+
+const Nav = () => <><a href="#day">使いどころ</a><a href="#try">さわってみる</a><a href="#price">料金</a><a href="#faq">よくある質問</a><a href="#get" className="la-top-cta">アプリを入手</a></>;
 
 function StoreButtons() {
   const stores = [{ key: 'ios', name: 'App Store', note: 'iPhone', ...LARU_APP.ios }, { key: 'android', name: 'Google Play', note: 'Android', ...LARU_APP.android }];
@@ -101,8 +116,13 @@ export default async function LaruAppPage() {
       <header className="la-top"><div className="la-wrap la-top-in">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <Link href="/app" prefetch={false} className="la-top-logo"><img src="/laru-app/laru-logo-dark.svg" alt="LARU" width={94} height={30} /></Link>
-        <nav className="la-top-nav" aria-label="このページの案内"><a href="#day">使いどころ</a><a href="#try">さわってみる</a><a href="#price">料金</a><a href="#faq">よくある質問</a><a href="#get" className="la-top-cta">アプリを入手</a></nav>
+        <nav className="la-top-nav" aria-label="このページの案内"><Nav /></nav>
       </div></header>
+      <BackHead><div className="la-wrap la-top-in">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <Link href="/app" prefetch={false} className="la-top-logo"><img src="/laru-app/laru-logo.svg" alt="LARU" width={84} height={27} loading="lazy" /></Link>
+        <nav className="la-top-nav" aria-label="このページの案内（上の帯）"><Nav /></nav>
+      </div></BackHead>
 
       <main>
         <Hero icon={ICON}>
@@ -118,13 +138,19 @@ export default async function LaruAppPage() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/laru-app/caustics.webp" alt="" width={900} height={550} loading="lazy" decoding="async" />
           <div className="la-wrap">
-            <div className="la-say la-say-1 la-rv">
-              <h2><NB x={['手が離せないときに', '限って、', '電話は鳴る。']} /></h2>
-              <p>接客中。作業中。移動中。出られなかった電話も、気づけなかった問い合わせも、そのままにすれば、そこで終わってしまいます。</p>
+            <div className="la-say la-say-1">
+              <div className="la-rv">
+                <h2><NB x={['手が離せないときに', '限って、', '電話は鳴る。']} /></h2>
+                <p>接客中。作業中。移動中。出られなかった電話も、気づけなかった問い合わせも、そのままにすれば、そこで終わってしまいます。</p>
+              </div>
+              <Three />
             </div>
-            <div className="la-say la-say-2 la-rv">
-              <h2><NB x={['だから、', 'AI が先に受けて、', 'あなたの手元に', '届けます。']} /></h2>
-              <p>用件を聞いて、まとめて、知らせるところまで。あなたは、手が空いたときに返すだけです。</p>
+            <div className="la-say la-say-2">
+              <div className="la-rv">
+                <h2><NB x={['だから、', 'AI が先に受けて、', 'あなたの手元に', '届けます。']} /></h2>
+                <p><NB x={['用件を聞いて、まとめて、知らせるところまで。', 'あなたは、手が空いたときに返すだけです。']} /></p>
+              </div>
+              <Three kept />
             </div>
           </div>
         </section>
@@ -138,7 +164,7 @@ export default async function LaruAppPage() {
 
         <section id="try" className="la-trybox la-light" aria-labelledby="la-try-h">
           <div className="la-wrap">
-            <div className="la-head la-head-c la-rv"><h2 id="la-try-h"><NB x={['入れる前に、', 'さわってみてください。']} /></h2><p>本物のアプリの画面です。押すと、本物と同じように進みます。</p></div>
+            <div className="la-head la-head-c la-rv"><h2 id="la-try-h"><NB x={['入れる前に、', 'さわってみてください。']} /></h2><p><NB x={['本物のアプリの画面です。', '押すと、本物と同じように進みます。']} /></p></div>
             <TryPhone />
           </div>
         </section>
@@ -160,7 +186,7 @@ export default async function LaruAppPage() {
 
         <section id="price" className="la-price la-light" aria-labelledby="la-price-h">
           <div className="la-wrap">
-            <div className="la-head la-rv"><h2 id="la-price-h"><NB x={['使うものだけ、', '月ごとに。']} /></h2><p>アプリは無料です。チャットと HP は、無料の範囲から始められます。</p></div>
+            <div className="la-head la-rv"><h2 id="la-price-h"><NB x={['使うものだけ、', '月ごとに。']} /></h2><p><NB x={['アプリは無料です。', 'チャットと HP は、無料の範囲から始められます。']} /></p></div>
             <div className="la-plans">
               {APP_SERVICES.map((s) => (
                 <details key={s.key} className="la-plan la-rv" style={{ '--c': s.color, '--s': s.soft } as React.CSSProperties}>
