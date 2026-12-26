@@ -60,10 +60,12 @@ export function closeAllSheets() {
 export const sheetOpen = () => stack.length > 0;
 
 /** 確かめる（はい＝true）。danger：取り消せないこと（消す・外す）の色にする */
-export function confirmSheet(o: { title: string; text: string; ok: string; danger?: boolean; cancel?: string }): Promise<boolean> {
+/** rows：送る内容など、見てから決めるもの（項目の名前と中身。長い文は、中でスクロールする） */
+export function confirmSheet(o: { title: string; text: string; ok: string; danger?: boolean; cancel?: string; rows?: Array<[string, string]> }): Promise<boolean> {
   return new Promise((resolve) => {
     let answer = false;
     const s = openSheet({ title: o.title, text: o.text, testid: 'confirm-sheet' },
+      o.rows?.length ? h('dl', { class: 'confirm-rows', 'data-testid': 'confirm-rows' }, ...o.rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])) : null,
       h('div', { class: 'sheet-actions' },
         h('button', { type: 'button', class: `primary${o.danger ? ' danger' : ''}`, 'data-testid': 'confirm-ok', onClick: () => { answer = true; s.close(); } }, o.ok),
         h('button', { type: 'button', class: 'secondary', 'data-testid': 'confirm-cancel', onClick: () => s.close() }, o.cancel ?? 'やめる')));

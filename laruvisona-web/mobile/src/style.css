@@ -829,6 +829,10 @@ html.sheet-open { overflow: hidden; }
 .sheet-title { margin: 0 0 6px; font-size: 18px; font-weight: 800; line-height: 1.45; overflow-wrap: anywhere; }
 .sheet-text { margin: 0 0 12px; font-size: 14.5px; line-height: 1.75; color: var(--text-2); }
 .sheet-body, .sheet-form { display: flex; flex-direction: column; gap: 12px; }
+/* 送る前の確かめに出す、送る内容 */
+.confirm-rows { margin: 4px 0 16px; display: grid; gap: 10px; }
+.confirm-rows dt { font-size: 12px; color: var(--muted); }
+.confirm-rows dd { margin: 2px 0 0; font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32vh; overflow-y: auto; }
 .sheet-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 .sheet-actions button { width: 100%; }
 /* 長い説明の小さな画面：答えるボタンを、いつも下に見せておく */

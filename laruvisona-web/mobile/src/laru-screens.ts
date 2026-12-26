@@ -89,7 +89,8 @@ export type Field = FieldBase & (
 );
 
 /** 押す前の確かめ（小さな画面で聞く） */
-export type Confirm = { title: string | null; text: string; ok: string | null };
+/** show：フォームを送る前の確かめに、入れた内容を出す項目の key（だれに・何を送るか。2026-12-27） */
+export type Confirm = { title: string | null; text: string; ok: string | null; show?: string[] };
 export type Action = {
   id: string | null; label: string; style: 'primary' | 'secondary' | 'danger';
   confirm: Confirm | null;
@@ -310,7 +311,8 @@ export function parseRef(v: unknown, scope: Scope = ''): Ref | null {
 function parseConfirm(v: unknown): Confirm | null {
   const c = obj(v);
   const text = c ? str(c.text, 300) : typeof v === 'string' ? str(v, 300) : null;
-  return text ? { title: c ? str(c.title, 60) : null, text, ok: c ? str(c.ok, 20) : null } : null;
+  const show = c ? arr(c.show).flatMap((k) => str(k, 60) ?? []).slice(0, 12) : [];
+  return text ? { title: c ? str(c.title, 60) : null, text, ok: c ? str(c.ok, 20) : null, ...(show.length ? { show } : {}) } : null;
 }
 export function parseAction(cid: Scope, v: unknown): Action | null {
   const o = obj(v);
@@ -573,6 +575,15 @@ export function applyDraft(fields: Field[], values: Values, draft: Values): void
   }
 }
 
+/** 送る前の確かめに出す、入れた内容（項目の名前と中身）。隠れている項目・空の項目は出さない。選ぶ項目は、選んだ言葉で */
+export function shownValues(fields: Field[], values: Values, keys: string[]): Array<[string, string]> {
+  return keys.flatMap((key): Array<[string, string]> => {
+    const f = fields.find((x) => x.key === key), v = values[key];
+    if (!f || !isShown(f, values) || typeof v !== 'string' || !v.trim()) return [];
+    const text = (f.type === 'select' || f.type === 'radio') ? f.options.find((o) => o.value === v)?.label ?? v : v;
+    return [[f.label, text.trim()]];
+  });
+}
 /** その項目を、いま出すか（show_if：同じまとまりの、ほかの項目の値で決まる） */
 export function isShown(f: Field, scope: Values): boolean {
   if (!f.showIf) return true;

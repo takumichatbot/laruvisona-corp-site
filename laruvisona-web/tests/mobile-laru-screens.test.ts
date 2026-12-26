@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  appPath, blankItem, bodyOf, createLaruScreens, hpScope, initialValues, isDirty, isShown, parseAction, parseBlock, parseField, parseMenu, parseRef, parseScreen, validate,
+  appPath, blankItem, bodyOf, createLaruScreens, hpScope, initialValues, isDirty, isShown, shownValues, parseAction, parseBlock, parseField, parseMenu, parseRef, parseScreen, validate,
   type BlockOf, type FieldOf, type ScreenRequest, type Values,
 } from '../mobile/src/laru-screens.ts';
 import { LaruAuthError, type HttpResult } from '../mobile/src/laru-auth-core.ts';
@@ -482,4 +482,17 @@ test('ヒートマップの部品：点は [横 %, 縦 %]（0〜100）だけを�
   assert.equal(parseBlock(HP, { type: 'heat', points: [] }), null);
   assert.equal(parseBlock(HP, { type: 'heat', points: [[-1, 5]] }), null);
   assert.equal((parseBlock(HP, { type: 'heat', points: Array.from({ length: 5000 }, () => [1, 1]) }) as BlockOf<'heat'>).points.length, 3000, '多すぎる点は、3000 個まで');
+});
+
+test('送る前の確かめに、入れた内容を出す：選んだ言葉で・隠れている項目と空の項目は出さない（2026-12-27）', () => {
+  const b = parseBlock(CID, { type: 'form', id: 'compose', submit: { label: '確認する', method: 'POST', path: `${BASE}/send`, confirm: { title: '確認', text: '送ります。', ok: '送る', show: ['segment', 'subject', 'subjectB', 'body', null] } }, fields: [
+    { key: 'segment', label: '送る相手', type: 'select', options: [{ value: 'all', label: '全員（3件）' }], value: 'all' }, { key: 'subject', label: '件名', type: 'text' },
+    { key: 'ab', label: '比べる', type: 'toggle' }, { key: 'subjectB', label: 'もう 1 つの件名', type: 'text', show_if: { key: 'ab', in: ['true'] } }, { key: 'body', label: '本文', type: 'textarea' }] });
+  assert.ok(b?.type === 'form' && b.submit?.confirm);
+  assert.deepEqual(b.submit.confirm.show, ['segment', 'subject', 'subjectB', 'body']);
+  const v = { segment: 'all', subject: ' お知らせ ', ab: false, subjectB: '隠れている', body: '' };
+  assert.deepEqual(shownValues(b.fields, v, b.submit.confirm.show ?? []), [['送る相手', '全員（3件）'], ['件名', 'お知らせ']]);
+  assert.deepEqual(shownValues(b.fields, { ...v, ab: true, body: '本文' }, b.submit.confirm.show ?? []).map((x) => x[0]), ['送る相手', '件名', 'もう 1 つの件名', '本文']);
+  const plain = parseAction(CID, { label: '消す', confirm: '消しますか', path: `${BASE}/x` });
+  assert.deepEqual(plain?.confirm, { title: null, text: '消しますか', ok: null }, '前の形は、そのまま');
 });

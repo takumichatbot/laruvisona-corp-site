@@ -15,7 +15,7 @@ import { headerBottom, reveal } from './keyboard';
 import type { PhotoTools } from './photo-source';
 import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type RichArticle, type Upload } from './screens-form';
 import { failText } from './plain-words';
-import { applyDraft, bodyOf, changedBody, initialValues, isDirty, startsAi, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
+import { applyDraft, bodyOf, changedBody, initialValues, isDirty, shownValues, startsAi, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
 import type { DataResult } from './laru-data';
 
 export type ScreenHost = {
@@ -247,7 +247,7 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
     }
     if ((submit.ai || startsAi(b.fields, values, submit.method === 'POST' ? null : initialValues(b.fields))) && !(await aiAllowed(host))) return;
     // 送る前の確かめ（一斉に送る、など。入力の確かめを通ってから聞く）
-    if (submit.confirm && !(await confirmSheet({ title: submit.confirm.title ?? submit.label, text: submit.confirm.text, ok: submit.confirm.ok ?? submit.label }))) return;
+    if (submit.confirm && !(await confirmSheet({ title: submit.confirm.title ?? submit.label, text: submit.confirm.text, ok: submit.confirm.ok ?? submit.label, rows: shownValues(b.fields, values, submit.confirm.show ?? []) }))) return;
     if (!host.live()) return;
     status.hidden = true;
     const partial = host.partial && (submit.method === 'PUT' || submit.method === 'PATCH');

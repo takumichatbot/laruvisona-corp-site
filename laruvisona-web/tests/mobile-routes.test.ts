@@ -11,6 +11,12 @@ test('受付一覧・編集は、サイト ID 付きの相対パスだけ開く'
   // 会社の人みんなに届く HP の知らせには、会社の ID が付く（違う会社なら切り替えて開く。2026-12-22）。形の違う ID は捨てる
   assert.deepEqual(routeFromUrl(`/laruHP/contacts?site=${SITE}&cid=cmp_a`), { kind: 'contacts', siteId: SITE, cid: 'cmp_a' });
   assert.deepEqual(routeFromUrl(`/laruHP/booking?siteId=${SITE}&cid=cmp_a`), { kind: 'hpScreen', screen: 'hp.booking', siteId: SITE, cid: 'cmp_a' });
+  // その 1 件（2026-12-27 からの知らせ）。形の違う番号・日付は使わず、一覧を開く
+  const ONE = '22222222-2222-4222-8222-222222222222';
+  assert.deepEqual(routeFromUrl(`/laruHP/booking?siteId=${SITE}&date=2026-12-28&id=${ONE}&cid=cmp_a`), { kind: 'hpScreen', screen: 'hp.booking', siteId: SITE, id: ONE, date: '2026-12-28', cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl(`/laruHP/contacts?site=${SITE}&id=${ONE}`), { kind: 'contacts', siteId: SITE, id: ONE });
+  assert.deepEqual(routeFromUrl(`/laruHP/orders?siteId=${SITE}&id=${ONE}`), { kind: 'hpScreen', screen: 'hp.orders', siteId: SITE, id: ONE });
+  assert.deepEqual(routeFromUrl(`/laruHP/booking?siteId=${SITE}&date=x&id=../../y`), { kind: 'hpScreen', screen: 'hp.booking', siteId: SITE });
   assert.deepEqual(routeFromUrl(`/laruHP/orders?siteId=${SITE}&cid=${encodeURIComponent('<x>')}`), { kind: 'hpScreen', screen: 'hp.orders', siteId: SITE });
 });
 

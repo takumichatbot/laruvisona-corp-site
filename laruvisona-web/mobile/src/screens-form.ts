@@ -350,10 +350,12 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         const isImage = f.type === 'image';
         const status = h('p', { class: 'hint', role: 'status', hidden: true });
         const preview = h('div', { class: 'upload-preview' });
-        const paint = (url: string | null, name: string | null) => {
+        const paint = (url: string | null, name: string | null, later?: string | null) => {
           const empty = () => h('span', { class: 'upload-empty', text: name ?? (values[f.key] ? '設定済み' : 'まだありません') });
-          // 読めない画像は、絵の代わりに文字を出す
-          preview.replaceChildren(isImage && url ? h('img', { src: url, alt: `${f.label}（いまの画像）`, referrerpolicy: 'no-referrer', onError: () => preview.replaceChildren(empty()) }) : empty());
+          // 読めない画像は、次の住所（預けた先）を試し、それも読めなければ、絵の代わりに文字を出す
+          // （Android では、選んだ写真のファイルを 2 回目に読めないことがある。2026-12-27 に本番で確かめた）
+          const show = (at: string | null, next: string | null) => preview.replaceChildren(isImage && at ? h('img', { src: at, alt: `${f.label}（いまの画像）`, referrerpolicy: 'no-referrer', onError: () => (next && next !== at ? show(next, null) : preview.replaceChildren(empty())) }) : empty());
+          show(url, later ?? null);
         };
         // はじめの見た目：保存してあるもの。まだ保存していない入力（ほかのまとまりを保存して出し直したあと）なら、預けたときのもの
         const start = values[f.key];
@@ -375,8 +377,8 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
           if (!r.ok) { status.textContent = r.message; pick.value = ''; return; }
           status.hidden = true;
           const shown = isImage ? URL.createObjectURL(file) : r.url;
-          remember(r.fileId, shown, file.name);
-          paint(shown, file.name);
+          remember(r.fileId, isImage && r.url ? r.url : shown, file.name);
+          paint(shown, file.name, r.url);
           clear.hidden = false;
           set(r.fileId);
         });

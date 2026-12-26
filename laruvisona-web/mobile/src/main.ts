@@ -638,8 +638,13 @@ async function openNoticeCompany(cid: string | null | undefined): Promise<boolea
 async function hpNotice(r: Extract<AppRoute, { kind: 'contacts' | 'hpScreen' | 'site' }>) {
   if (!(await confirmLeave('move'))) return;   // 入力の途中なら、知らせを開く前に確かめる
   if (!(await openNoticeCompany(r.cid))) return;
-  if (r.kind === 'contacts') return hpContacts(r.siteId);
-  return r.kind === 'hpScreen' ? hpScreenFromNotice(r.screen, r.siteId) : openSite(r.siteId);
+  // その 1 件（問い合わせ・予約・注文）が分かれば、そこを開く。戻ると、一覧へ
+  if (r.kind === 'contacts') {
+    if (!r.id) return hpContacts(r.siteId);
+    hpSite = r.siteId;
+    return laruScreen('hp', 'hp.contact', { site: r.siteId, id: r.id }, () => void hpContacts(r.siteId), { title: '問い合わせ' });
+  }
+  return r.kind === 'hpScreen' ? hpScreenFromNotice(r) : openSite(r.siteId);
 }
 
 /**
@@ -3616,9 +3621,11 @@ function hpContacts(siteId: string, back: () => void = () => void sitesScreen())
   return laruScreen('hp', 'hp.contacts', { site: siteId }, () => back(), { title: '問い合わせ' });
 }
 /** 予約・注文の知らせから：そのサイトの予約管理・注文管理（戻るとサイトのホーム）。2026-12-17 */
-function hpScreenFromNotice(screen: 'hp.booking' | 'hp.orders', siteId: string) {
-  hpSite = siteId;
-  return laruScreen('hp', screen, { site: siteId }, () => void sitesScreen(), { title: screen === 'hp.booking' ? '予約管理' : '注文管理' });
+function hpScreenFromNotice(r: Extract<AppRoute, { kind: 'hpScreen' }>) {
+  hpSite = r.siteId;
+  const booking = r.screen === 'hp.booking';
+  const list = () => laruScreen('hp', r.screen, { site: r.siteId, ...(r.date ? { date: r.date } : {}) }, () => void sitesScreen(), { title: booking ? '予約管理' : '注文管理' });
+  return r.id ? laruScreen('hp', booking ? 'hp.appointment' : 'hp.order', { site: r.siteId, id: r.id }, () => void list(), { title: booking ? '予約' : '注文' }) : list();
 }
 
 /**
