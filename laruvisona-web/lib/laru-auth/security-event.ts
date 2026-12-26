@@ -34,7 +34,13 @@ export const ACTIVITY_TYPES = {
   article_ready: 'seo',
   // あなた宛てのメールが、管理者の監査モードで見られた（35 回目の 6 章）。audience は見られた本人だけ。安全の知らせなので、設定では止められない
   mail_viewed: 'account',
+  // 月の上限（larubot の「Web の返事 07」の 1 章：8 割に達したときと、達したときに 1 回ずつ、会社の方へ知らせる）。id は 80（8 割）か 100（達した）
+  ai_limit: 'chat', // チャットの AI の返事の回数
+  call_limit: 'call', // 電話の受付の件数（含む件数が上限のご契約）
 } as const;
+/** 上限の知らせの id。ほかの値は、知らない種類として控えるだけ（文を決められないものを、端末に出さない） */
+const LIMIT_IDS = new Set(['80', '100']);
+const isLimit = (t: string) => t === 'ai_limit' || t === 'call_limit';
 export type ActivityType = keyof typeof ACTIVITY_TYPES;
 export type ActivityService = (typeof ACTIVITY_TYPES)[ActivityType];
 
@@ -116,6 +122,7 @@ export function createSecurityEventVerifier(config: {
         if (typeof body.id !== 'string' && typeof body.id !== 'number') throw new Error('set_activity_id_invalid');
         const id = String(body.id);
         if (!ACTIVITY_ID_RE.test(id)) throw new Error('set_activity_id_invalid');
+        if (isLimit(t) && !LIMIT_IDS.has(id)) return { ...base, kind: 'unknown', type: `${type}#${t}` };
         let audience: 'all' | string[];
         if (body.audience === 'all') audience = 'all';
         else if (Array.isArray(body.audience) && body.audience.length <= 1000 && body.audience.every((x) => isUuid(x))) audience = [...new Set((body.audience as string[]).map((x) => x.toLowerCase()))];
