@@ -93,14 +93,20 @@ export const STORE_CATALOG: readonly CatalogItem[] = [
   ...items('call_option', 'larubot', CALL_OPTIONS),
 ];
 
-/** 消耗型（LARU CALL の追加の件数）。App Store は消耗型・Google Play は 1 回きりの商品。期限なし（ストアの決まり） */
+/** 消耗型（LARU CALL の追加の件数・番号の用意代）。App Store は消耗型・Google Play は 1 回きりの商品。期限なし（ストアの決まり）。calls：足す件数（番号の用意代は 0） */
 export type ConsumableItem = { service: 'call'; id: string; calls: number; appleProductId: string; googleProductId: string; larubotProduct: string };
-export const CONSUMABLES: readonly ConsumableItem[] = [10, 50].map((calls) => ({
-  service: 'call' as const, id: `extra_${calls}`, calls,
-  appleProductId: `${BUNDLE}.call.extra_${calls}`,
-  googleProductId: `call_extra_${calls}`,
-  larubotProduct: `call.extra_${calls}`,
-}));
+const consumable = (id: string, calls: number): ConsumableItem => ({
+  service: 'call', id, calls,
+  appleProductId: `${BUNDLE}.call.${id}`,
+  googleProductId: `call_${id}`,
+  larubotProduct: `call.${id}`,
+});
+/**
+ * 番号の用意代（2026-12-26・オーナーの決定：アプリでも取る）。Web のお申し込みと同じ 1,100 円（税込）を、はじめの 1 回だけ。
+ * かかるのは、アプリで LARU CALL を申し込んだ、受付の番号をまだ持っていない会社だけ（larubot が、買う前の確かめの number_fee で知らせる）
+ */
+export const NUMBER_FEE: ConsumableItem = consumable('number_setup', 0);
+export const CONSUMABLES: readonly ConsumableItem[] = [consumable('extra_10', 10), consumable('extra_50', 50), NUMBER_FEE];
 export function consumableByAppleId(id: string): ConsumableItem | null {
   return CONSUMABLES.find((c) => c.appleProductId === id) ?? null;
 }

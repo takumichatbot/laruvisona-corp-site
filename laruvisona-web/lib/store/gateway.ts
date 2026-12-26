@@ -16,7 +16,7 @@ import { applyStorePlan, companyPlanRow } from '@/lib/hp-account/plan';
 import { companyPlanChanged } from '@/lib/hp-account/company-sites';
 import { syncArticleTargetLater } from '@/lib/hp-account/article-target';
 import { hasServiceAccess } from '@/lib/subscription-access';
-import { productKey, type CatalogItem, type ConsumableItem } from './catalog';
+import { NUMBER_FEE, productKey, type CatalogItem, type ConsumableItem } from './catalog';
 import { companyPlanStatus, isUsable, type StoreSnapshot, type StoreState } from './snapshot';
 import { storeRefHash } from './apple';
 
@@ -62,6 +62,13 @@ const MESSAGES: Record<string, string> = {
   not_open: 'いまは新しいお申し込みを受け付けていません。時間をおいてお試しください。',
   capacity_full: 'いまは新しいお申し込みを受け付けていません。時間をおいてお試しください。',
   company_required: '会社を選んでから購入してください。',
+  update_app: 'LARU CALL のお申し込みは、新しい版のアプリからお願いします。ストアで LARU を更新してから、もう一度お試しください。',
+};
+// LARU CALL の番号の用意代（2026-12-26）
+const FEE_MESSAGES: Record<string, string> = {
+  no_call_plan: '番号の用意代は、アプリで LARU CALL をご契約中の会社だけお支払いいただけます。',
+  number_ready: 'この会社には受付の番号があるので、番号の用意代はかかりません。',
+  already_paid: '番号の用意代は、もうお支払いいただいています。',
 };
 // LARU CALL のオプション（18 回目の 3 章）。アプリの中では、ほかの払い方へは案内しない（ストアの決まり）
 const OPTION_MESSAGES: Record<string, string> = {
@@ -71,6 +78,7 @@ const OPTION_MESSAGES: Record<string, string> = {
 };
 export function eligibilityMessage(reason: string, item?: CatalogItem | ConsumableItem): string {
   if (item && !('calls' in item) && item.service === 'call_option' && OPTION_MESSAGES[reason]) return OPTION_MESSAGES[reason];
+  if (item && 'calls' in item && item.id === NUMBER_FEE.id && FEE_MESSAGES[reason]) return FEE_MESSAGES[reason];
   return MESSAGES[reason] ?? 'いまは購入できません。時間をおいてお試しください。';
 }
 
@@ -124,11 +132,13 @@ async function hpEligibility(db: Db, cid: string, store: StoreName): Promise<{ a
 
 export async function storeIntent(deps: GatewayDeps, q: {
   cid: string | null; sub: string; perm: string | null; store: StoreName; item: CatalogItem | ConsumableItem;
+  /** アプリの購入の画面に、番号の用意代（はじめの 1 回だけ）を出しているか。古い版のアプリは送らない */
+  feeShown?: boolean;
 }): Promise<IntentResult> {
   const refuse = (reason: string): IntentResult => ({ allowed: false, reason, message: eligibilityMessage(reason, q.item) });
   if (!q.cid) return refuse('company_required');
   if (q.perm !== 'admin') return refuse('not_admin');
-  let verdict: { allowed: boolean; reason: string };
+  let verdict: { allowed: boolean; reason: string; numberFee?: 'due' | null };
   if ('calls' in q.item || q.item.owner === 'larubot') {
     if (!deps.larubot) throw new Error('larubot_not_configured');
     const product = 'calls' in q.item ? q.item.larubotProduct : q.item.larubotProduct!;
@@ -137,6 +147,8 @@ export async function storeIntent(deps: GatewayDeps, q: {
     verdict = await hpEligibility(deps.db, q.cid, q.store);
   }
   if (!verdict.allowed) return refuse(verdict.reason);
+  // 番号の用意代がかかる会社の、はじめての LARU CALL のお申し込み：買う前に、その費用を見せていないアプリ（古い版）では受けない
+  if (!('calls' in q.item) && q.item.service === 'call' && verdict.numberFee === 'due' && verdict.reason !== 'change_in_store' && !q.feeShown) return refuse('update_app');
   return { allowed: true, reason: verdict.reason, accountToken: await accountToken(deps.db, q.cid, q.sub) };
 }
 
@@ -285,7 +297,7 @@ export type CreditsResult =
   | { ok: true; storeRef: string; cid: string; sent: boolean; error: string | null; left: number | null }
   | { ok: false; error: 'unknown_account' | 'company_mismatch' };
 
-/** LARU CALL の追加の件数（消耗型）。1 回の購入で 1 行。返金は state revoked */
+/** LARU CALL の追加の件数・番号の用意代（消耗型）。1 回の購入で 1 行。返金は state revoked */
 export async function applyCredits(deps: GatewayDeps, input: {
   store: StoreName; sourceId: string; item: ConsumableItem; quantity: number; state: 'purchased' | 'revoked';
   eventAt: string; environment: SubRow['environment']; account: { cid: string; sub: string } | null; expectCid?: string | null;
@@ -296,7 +308,7 @@ export async function applyCredits(deps: GatewayDeps, input: {
   const cid = (got.data?.cid as string | undefined) ?? input.account?.cid ?? null;
   if (!cid) return { ok: false, error: 'unknown_account' };
   if (input.expectCid && input.expectCid !== cid) return { ok: false, error: 'company_mismatch' };
-  const quantity = Math.min(10, Math.max(1, Math.floor(input.quantity) || 1));
+  const quantity = input.item.calls ? Math.min(10, Math.max(1, Math.floor(input.quantity) || 1)) : 1;
   const up = await deps.db.from('laruhp_store_credits').upsert({
     store_ref: storeRef, store: input.store, cid, sub: (got.data?.sub as string | null | undefined) ?? input.account?.sub ?? null,
     product: input.item.larubotProduct, quantity, state: got.data?.state === 'revoked' ? 'revoked' : input.state,
