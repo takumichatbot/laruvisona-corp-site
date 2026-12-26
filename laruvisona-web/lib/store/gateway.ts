@@ -67,7 +67,7 @@ const MESSAGES: Record<string, string> = {
 // LARU CALL の番号の用意代（2026-12-26）
 const FEE_MESSAGES: Record<string, string> = {
   no_call_plan: '番号の用意代は、アプリで LARU CALL をご契約中の会社だけお支払いいただけます。',
-  number_ready: 'この会社には受付の番号があるので、番号の用意代はかかりません。',
+  number_ready: '受付の番号が、もうあるか、用意を始めているので、番号の用意代はかかりません。',
   already_paid: '番号の用意代は、もうお支払いいただいています。',
 };
 // LARU CALL のオプション（18 回目の 3 章）。アプリの中では、ほかの払い方へは案内しない（ストアの決まり）

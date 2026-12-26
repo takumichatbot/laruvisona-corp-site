@@ -512,6 +512,7 @@ export default function PlansPage() {
                   {[
                     'クライアントサイト 999件まで',
                     '全機能（HP + LARUbot Lite + LARUSEO）込み',
+                    `AIの返事 月${AI_REPLIES_PER_MONTH.agency.toLocaleString()}回まで（全部のサイトの合計）`,
                     'クライアント別ダッシュボード・管理画面',
                     'PV・問い合わせを全サイトまとめて確認',
                     'クライアント連絡先・メモの一元管理',
@@ -569,7 +570,7 @@ export default function PlansPage() {
             <div className="rounded-xl border border-gray-200 bg-white p-4 md:col-span-2">
               <p className="text-sm font-semibold text-gray-900 mb-1">チャットのAIの返事の回数</p>
               <p className="text-[13px] text-gray-600 leading-relaxed">
-                AIの返事は、会社ごとに1か月の回数があります（Lite は {AI_REPLIES_PER_MONTH.lite} 回、HP + Bot と HP + Bot + SEO は {AI_REPLIES_PER_MONTH.hpBot} 回まで）。
+                AIの返事は、会社ごとに1か月の回数があります（Lite は {AI_REPLIES_PER_MONTH.lite} 回、HP + Bot と HP + Bot + SEO は {AI_REPLIES_PER_MONTH.hpBot} 回、エージェンシーは全部のサイトを合わせて {AI_REPLIES_PER_MONTH.agency.toLocaleString()} 回まで）。
                 8割に達したところでお知らせします。達したあとは翌月1日までAIの返事を休みますが、お問い合わせはそのまま届き、管理画面やアプリから返信できます。
               </p>
             </div>

@@ -286,10 +286,11 @@ export const OS_BY_BOT: Record<'LARUbot Lite' | 'LARUbot Standard', 'yes' | 'unc
 /**
  * チャットの AI の返事の、会社ごとの月の回数（LARUbot 側の決まり。larubot の「Web の返事 06」2026-12-26 の 1 章・Bot Lite 200 回／Starter 500 回）。
  * HP + Bot・HP + Bot + SEO に付くのは LARUbot 側の starter（lib/laru-entitlement.ts）。
+ * エージェンシーは、会社の全部のサイトを合わせて 2,000 回（larubot の「Web の返事 09」2026-12-26 の 2 章）。
  * 達すると AI の返事は休み、会話は担当者の対応待ちに入る（管理画面・アプリから返信できる）。翌月 1 日に自動で再開し、上のプランへ変えるとその場で再開する。
  * 予約のやり取りや空き状況の答えなど、AI を使わない決まった返事は数えない。8 割に達したときと、達したときに、会社の方へ知らせる
  */
-export const AI_REPLIES_PER_MONTH = { lite: 200, hpBot: 500, hpBotSeo: 500 } as const;
+export const AI_REPLIES_PER_MONTH = { lite: 200, hpBot: 500, hpBotSeo: 500, agency: 2000 } as const;
 
 /* 料金ページが使う月額・年額。PLANS と同じ数字を1か所で持つ。
    以前は料金ページが自前の定数を持っていて、案内ページと食い違い得た。 */
