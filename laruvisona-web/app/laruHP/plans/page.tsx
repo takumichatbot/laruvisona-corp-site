@@ -496,13 +496,17 @@ export default function PlansPage() {
               </div>
             ))}
           </div>
+          </div>
+        </div>
 
+        {/* 契約の条件と、エージェンシーのカード。比較表は横に送るので、その外に置く（スマホで、文とボタンが右で切れていた。2026-12-26） */}
+        <div className="max-w-4xl mx-auto">
           <p className="text-center text-gray-500 text-xs mt-6">
             {annual ? '年払いは一括請求 / 途中解約の返金なし' : '月払いは初月無料 / 最低6ヶ月契約 / 7ヶ月目からいつでも解約可'} / クレジットカード決済（Stripe）
           </p>
 
           {/* Agency Plan */}
-          <div id="agency" className="mt-14 bg-gradient-to-br from-purple-50 to-indigo-50 border border-purple-200 rounded-2xl p-8 scroll-mt-24">
+          <div id="agency" className="mt-14 bg-gradient-to-br from-purple-50 to-indigo-50 border border-purple-200 rounded-2xl p-6 md:p-8 scroll-mt-24">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="flex-1">
                 <span className="inline-block bg-purple-100 text-purple-700 text-xs font-bold px-3 py-1 rounded-full mb-3 tracking-widest uppercase">Agency Plan</span>
@@ -544,7 +548,6 @@ export default function PlansPage() {
             </div>
           </div>
         </div>
-          </div>
       </section>
 
       {/* 公開後の相談・電話の付き方。比較表はスマホで横に送るので、その外に置く（文が切れないように） */}
