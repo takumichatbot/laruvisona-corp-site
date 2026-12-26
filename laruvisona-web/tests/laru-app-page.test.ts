@@ -70,3 +70,9 @@ test('たどり着ける道：サイトマップと、会社のサイトの下�
   assert.match(read('app/sitemap.ts'), /\$\{base\}\/app`/);
   for (const p of ['components/company/CompanyFooter.tsx', 'components/immersive/CompanyExperience.tsx']) assert.match(read(p), /<Link href="\/app"/, p);
 });
+
+test('商標の断り：Apple・Google の名前を使うので、ページの中に 1 回だけ置く', () => {
+  const page = read('app/app/page.tsx');
+  assert.equal((page.match(/\{CREDIT\}/g) ?? []).length, 1);
+  for (const x of ['Apple Inc. の商標です', 'アイホン株式会社', 'Apple Inc. のサービスマークです', 'Google LLC の商標です']) assert.ok(page.includes(x), x);
+});

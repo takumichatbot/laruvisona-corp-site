@@ -66,7 +66,7 @@ const NB = ({ x }: { x: string[] }) => <>{x.map((t) => <span key={t} className="
 const Nav = () => <><a href="#day">使いどころ</a><a href="#try">さわってみる</a><a href="#price">料金</a><a href="#faq">よくある質問</a><a href="#get" className="la-top-cta">アプリを入手</a></>;
 
 function StoreButtons() {
-  const stores = [{ key: 'ios', name: 'App Store', note: 'iPhone', ...LARU_APP.ios }, { key: 'android', name: 'Google Play', note: 'Android', ...LARU_APP.android }];
+  const stores = [{ key: 'ios', name: 'App Store', note: 'iPhone', ...LARU_APP.ios }, { key: 'android', name: 'Google Play', note: 'Android™', ...LARU_APP.android }];
   const wait = stores.filter((s) => !s.released);
   return (
     <>
@@ -101,6 +101,8 @@ const FAQ: Array<{ q: string; a: React.ReactNode }> = [
   { q: '使える機種は。', a: <>iPhone は {LARU_APP.ios.os}、Android は {LARU_APP.android.os}です。</> },
   { q: 'アカウントを消したいときは。', a: <>アプリの「アカウントと契約」から消せます。アプリが手元に無いときは、<Link href="/account-deletion">アカウントの削除のページ</Link>からご依頼ください。</> },
 ];
+/** 商標の断り（Apple・Google の決まり：ページの中で 1 回）。https://developer.apple.com/jp/app-store/marketing/guidelines/ ・ https://developer.android.com/distribute/marketing-tools/brand-guidelines?hl=ja */
+const CREDIT = 'iPhone、Face ID は、米国およびその他の国で登録された Apple Inc. の商標です。iPhone の商標は、アイホン株式会社のライセンスにもとづき使用されています。App Store は、米国およびその他の国で登録された Apple Inc. のサービスマークです。Android、Google Play は、Google LLC の商標です。そのほかの会社名・製品名は、それぞれの会社の商標または登録商標です。';
 /** LARU の L（ロゴと同じ 10 個の点。x・y・半径） */
 const DROPS: Array<[number, number, number]> = [[50.8, 181.3, 50.8], [50.8, 304.3, 50.8], [50.8, 427.3, 50.8], [50.8, 550.3, 50.8], [50.8, 673.4, 50.8], [50.8, 796.4, 50.8], [173.9, 796.4, 50.8], [296.9, 796.4, 50.8], [167.7, 89, 32.8], [266.1, 21.4, 21.4]];
 
@@ -237,6 +239,7 @@ export default async function LaruAppPage() {
               </div>
               <figure className="la-qr la-rv"><div role="img" aria-label="このページを開く QR コード" dangerouslySetInnerHTML={{ __html: qr }} /><figcaption>スマートフォンで読み取る</figcaption></figure>
             </div>
+            <p className="la-credit">{CREDIT}</p>
           </div>
         </section>
       </main>
