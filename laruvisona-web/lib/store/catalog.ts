@@ -102,7 +102,8 @@ const consumable = (id: string, calls: number): ConsumableItem => ({
   larubotProduct: `call.${id}`,
 });
 /**
- * 番号の用意代（2026-12-26・オーナーの決定：アプリでも取る）。Web のお申し込みと同じ 1,100 円（税込）を、はじめの 1 回だけ。
+ * 番号の用意代（2026-12-26・オーナーの決定：アプリでも取る）。Web のお申し込みと同じ 1,100 円（税込）を、お申し込みのときに 1 回だけ。
+ * 解約から 7 日のうちに戻った会社にはかからない。7 日たって番号を手放したあとの申し込みでは、もう 1 回かかる（larubot の「Web の返事 09」の 1 章。Web と同じ）。
  * かかるのは、アプリで LARU CALL を申し込んだ、受付の番号をまだ持っていない会社だけ（larubot が、買う前の確かめの number_fee で知らせる）
  */
 export const NUMBER_FEE: ConsumableItem = consumable('number_setup', 0);

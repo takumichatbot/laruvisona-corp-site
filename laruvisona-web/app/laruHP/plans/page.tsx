@@ -496,13 +496,17 @@ export default function PlansPage() {
               </div>
             ))}
           </div>
+          </div>
+        </div>
 
+        {/* 契約の条件と、エージェンシーのカード。比較表は横に送るので、その外に置く（スマホで、文とボタンが右で切れていた。2026-12-26） */}
+        <div className="max-w-4xl mx-auto">
           <p className="text-center text-gray-500 text-xs mt-6">
             {annual ? '年払いは一括請求 / 途中解約の返金なし' : '月払いは初月無料 / 最低6ヶ月契約 / 7ヶ月目からいつでも解約可'} / クレジットカード決済（Stripe）
           </p>
 
           {/* Agency Plan */}
-          <div id="agency" className="mt-14 bg-gradient-to-br from-purple-50 to-indigo-50 border border-purple-200 rounded-2xl p-8 scroll-mt-24">
+          <div id="agency" className="mt-14 bg-gradient-to-br from-purple-50 to-indigo-50 border border-purple-200 rounded-2xl p-6 md:p-8 scroll-mt-24">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="flex-1">
                 <span className="inline-block bg-purple-100 text-purple-700 text-xs font-bold px-3 py-1 rounded-full mb-3 tracking-widest uppercase">Agency Plan</span>
@@ -512,6 +516,7 @@ export default function PlansPage() {
                   {[
                     'クライアントサイト 999件まで',
                     '全機能（HP + LARUbot Lite + LARUSEO）込み',
+                    `AIの返事 月${AI_REPLIES_PER_MONTH.agency.toLocaleString()}回まで（全部のサイトの合計）`,
                     'クライアント別ダッシュボード・管理画面',
                     'PV・問い合わせを全サイトまとめて確認',
                     'クライアント連絡先・メモの一元管理',
@@ -543,7 +548,6 @@ export default function PlansPage() {
             </div>
           </div>
         </div>
-          </div>
       </section>
 
       {/* 公開後の相談・電話の付き方。比較表はスマホで横に送るので、その外に置く（文が切れないように） */}
@@ -569,7 +573,7 @@ export default function PlansPage() {
             <div className="rounded-xl border border-gray-200 bg-white p-4 md:col-span-2">
               <p className="text-sm font-semibold text-gray-900 mb-1">チャットのAIの返事の回数</p>
               <p className="text-[13px] text-gray-600 leading-relaxed">
-                AIの返事は、会社ごとに1か月の回数があります（Lite は {AI_REPLIES_PER_MONTH.lite} 回、HP + Bot と HP + Bot + SEO は {AI_REPLIES_PER_MONTH.hpBot} 回まで）。
+                AIの返事は、会社ごとに1か月の回数があります（Lite は {AI_REPLIES_PER_MONTH.lite} 回、HP + Bot と HP + Bot + SEO は {AI_REPLIES_PER_MONTH.hpBot} 回、エージェンシーは全部のサイトを合わせて {AI_REPLIES_PER_MONTH.agency.toLocaleString()} 回まで）。
                 8割に達したところでお知らせします。達したあとは翌月1日までAIの返事を休みますが、お問い合わせはそのまま届き、管理画面やアプリから返信できます。
               </p>
             </div>
