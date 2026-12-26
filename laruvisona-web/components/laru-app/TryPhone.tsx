@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Bead } from './Icon';
 import Phone from './Phone';
 import { SCREENS, boxStyle, shotSrc, type ScreenName } from './Screen';
 import { service, type AppServiceKey } from '@/lib/laru-app';
@@ -94,7 +95,7 @@ export default function TryPhone() {
   return (
     <div className="la-try" ref={box} style={{ '--c': svc?.color ?? '#0369A1', '--s': svc?.soft ?? '#DCF1FC', '--ring': near ? `url(/laru-app/ring-${svc?.key ?? 'hp'}.webp)` : 'none' } as React.CSSProperties}>
       <div className="la-tours" role="group" aria-label="やってみること">
-        {TOURS.map((t) => { const v = service(t.key); return <button key={t.key} type="button" className="la-tour" aria-pressed={info.svc === t.key} style={{ '--c': v.color, '--s': v.soft } as React.CSSProperties} onClick={() => go(t.from, 'fade')}><i aria-hidden="true" /><span>{t.label}</span></button>; })}
+        {TOURS.map((t) => { const v = service(t.key); return <button key={t.key} type="button" className="la-tour" aria-pressed={info.svc === t.key} style={{ '--c': v.color, '--s': v.soft, '--g': v.glow } as React.CSSProperties} onClick={() => go(t.from, 'fade')}><Bead name={t.key} /><span>{t.label}</span></button>; })}
       </div>
       <div className="la-try-phone">
         <span className="la-aura" aria-hidden="true" />

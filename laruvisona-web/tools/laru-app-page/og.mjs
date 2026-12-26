@@ -13,7 +13,7 @@ const p = await (await b.newContext({ viewport: { width: 1200, height: 630 }, de
 await p.route(/larubot\.tokyo|googletagmanager|google-analytics/, (r) => r.abort());
 await p.addInitScript(() => { const s = document.createElement('style'); s.textContent = `nextjs-portal,.la-top,.la-hero-get,.la-pause,.la-hero-lead{display:none!important}
 .la-hero-in{min-height:630px!important;padding:0!important;width:1056px!important;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr)!important;gap:0!important}
-.la-hero-phone{width:262px!important;translate:0 -14px}.la-id{margin-bottom:34px!important}.la-id img{width:84px!important;height:84px!important;border-radius:20px!important}.la-id b{font-size:27px!important}.la-id span{font-size:18px!important;margin-top:6px!important}
+.la-hero-phone{--pw:262px!important;translate:0 -14px}.la-id{margin-bottom:34px!important}.la-id img{width:84px!important;height:84px!important;border-radius:20px!important}.la-id b{font-size:27px!important}.la-id span{font-size:18px!important;margin-top:6px!important}
 .la-hero h1{font-size:77px!important;line-height:1.24!important}`; document.addEventListener('DOMContentLoaded', () => document.head.append(s)); });
 await p.goto(`${base}/app?t=13`, { waitUntil: 'load' }); await p.waitForTimeout(3500);
 const png = await p.screenshot({ clip: { x: 0, y: 0, width: 1200, height: 630 } });

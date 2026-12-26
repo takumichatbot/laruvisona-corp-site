@@ -7,10 +7,10 @@ import CompanyFooter from '@/components/company/CompanyFooter';
 import Day from '@/components/laru-app/Day';
 import { BackHead, Reveal, StickyCta } from '@/components/laru-app/Effects';
 import Hero from '@/components/laru-app/Hero';
-import Icon from '@/components/laru-app/Icon';
+import Icon, { Bead } from '@/components/laru-app/Icon';
 import TryPhone from '@/components/laru-app/TryPhone';
 import '@/components/laru-app/laru-app.css';
-import { APP_COMMON, APP_SERVICES, CALL_EXTRAS, LARU_APP, yen } from '@/lib/laru-app';
+import { APP_COMMON, APP_SERVICES, CALL_EXTRAS, LARU_APP, service, yen } from '@/lib/laru-app';
 import { companyShareMeta } from '@/lib/company-og';
 import { breadcrumbLd } from '@/lib/organization-ld';
 import { jsonForScript } from '@/lib/safe-markup';
@@ -57,7 +57,7 @@ const THREE: Array<{ at: string; why: string; lost: string; kept: string; about:
 ];
 const Three = ({ kept }: { kept?: boolean }) => (
   <ul className={`la-three ${kept ? 'la-kept' : 'la-lost'}`} aria-hidden="true">
-    {THREE.map((x, i) => <li key={x.at} className={kept ? 'la-rv' : undefined} data-k={x.icon} style={{ '--n': i } as React.CSSProperties}><i><Icon name={x.icon} /></i><span><b>{kept ? x.kept : x.lost}</b>{kept ? x.about : x.why}</span><time>{x.at}</time></li>)}
+    {THREE.map((x, i) => <li key={x.at} className={kept ? 'la-rv' : undefined} style={{ '--n': i, ...(kept ? { '--c': service(x.icon).color, '--s': service(x.icon).soft, '--g': service(x.icon).glow } : {}) } as React.CSSProperties}>{kept ? <Bead name={x.icon} /> : <i><Icon name={x.icon} /></i>}<span><b>{kept ? x.kept : x.lost}</b>{kept ? x.about : x.why}</span><time>{x.at}</time></li>)}
   </ul>
 );
 
@@ -174,8 +174,8 @@ export default async function LaruAppPage() {
             <div className="la-head la-rv"><h2 id="la-all-h"><NB x={['設定も、毎日の仕事も、', '解約も。', 'アプリの中で。']} /></h2><p>はじめから終わりまで、スマートフォンだけで済みます。</p></div>
             <div className="la-cols">
               {APP_SERVICES.map((s) => (
-                <div key={s.key} className="la-col la-rv" style={{ '--c': s.color, '--s': s.soft } as React.CSSProperties}>
-                  <h3><b>{s.label}</b><span>{s.product}</span></h3>
+                <div key={s.key} className="la-col la-rv" style={{ '--c': s.color, '--s': s.soft, '--g': s.glow } as React.CSSProperties}>
+                  <h3><Bead name={s.key} /><b>{s.label}</b><span>{s.product}</span></h3>
                   <ul>{s.can.map((x) => <li key={x}>{x}</li>)}</ul>
                 </div>
               ))}
@@ -189,9 +189,9 @@ export default async function LaruAppPage() {
             <div className="la-head la-rv"><h2 id="la-price-h"><NB x={['使うものだけ、', '月ごとに。']} /></h2><p><NB x={['アプリは無料です。', 'チャットと HP は、無料の範囲から始められます。']} /></p></div>
             <div className="la-plans">
               {APP_SERVICES.map((s) => (
-                <details key={s.key} className="la-plan la-rv" style={{ '--c': s.color, '--s': s.soft } as React.CSSProperties}>
+                <details key={s.key} className="la-plan la-rv" style={{ '--c': s.color, '--s': s.soft, '--g': s.glow } as React.CSSProperties}>
                   <summary>
-                    <span className="la-plan-name"><b>{s.label}</b>{s.product}</span>
+                    <span className="la-plan-name"><Bead name={s.key} /><span><b>{s.label}</b>{s.product}</span></span>
                     <span className="la-plan-free">{s.free ? <><i>無料</i>{s.free}</> : '有料のプランから'}</span>
                     <span className="la-plan-from"><b>{yen(s.plans[0].yen)}</b>〜／月</span>
                     <span className="la-plan-open" aria-hidden="true" />

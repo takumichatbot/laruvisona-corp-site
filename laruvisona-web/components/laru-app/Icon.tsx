@@ -10,3 +10,8 @@ const D: Record<'call' | 'chat' | 'hp' | 'seo', ReactNode> = {
 export default function Icon({ name }: { name: keyof typeof D }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{D[name]}</svg>;
 }
+
+/** 白い地の上の、ガラスのしずく（サービスの印）。色は、置く所の --c・--s・--g */
+export function Bead({ name }: { name: keyof typeof D }) {
+  return <span className="la-bead" aria-hidden="true"><Icon name={name} /></span>;
+}
