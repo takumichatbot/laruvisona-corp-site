@@ -1,6 +1,12 @@
+'use client';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import SiteNotFound from '@/components/SiteNotFound';
+import { isOwnPage } from '@/lib/own-pages';
 
 export default function NotFound() {
+  // お客さまのサイトの、奥の無いページ（/a/b/c など）でも、会社のページにしない
+  if (!isOwnPage(usePathname(), typeof window === 'undefined' ? null : window.location.hostname)) return <SiteNotFound />;
   return (
     <div className="min-h-screen bg-[#030712] text-white flex items-center justify-center p-6">
       <div className="text-center max-w-md">

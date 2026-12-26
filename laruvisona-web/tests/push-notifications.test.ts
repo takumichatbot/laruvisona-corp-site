@@ -60,10 +60,10 @@ test('問い合わせ・予約・注文の実イベントから端末通知を�
   const order = readFileSync(new URL('../lib/shop-notification.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(contact, /body: `\$\{name\}/);
   assert.doesNotMatch(booking, /body: `\$\{a\.name\}/);
-  assert.match(booking, /url: `\/laruHP\/booking\/schedule\?siteId=\$\{encodeURIComponent\(siteId\)\}`/);
+  assert.match(booking, /url: `\/laruHP\/booking\/schedule\?siteId=\$\{encodeURIComponent\(siteId\)\}&date=\$\{day\}`/);
   assert.doesNotMatch(booking, /\/laruHP\/scheduling/);
-  assert.match(contact, /url: `\/laruHP\/contacts\?site=\$\{encodeURIComponent\(siteId\)\}`/);
-  assert.match(order, /url: `\/laruHP\/orders\?siteId=\$\{encodeURIComponent\(order\.site_id\)\}`/);
+  assert.match(contact, /url: `\/laruHP\/contacts\?site=\$\{encodeURIComponent\(siteId\)\}&id=\$\{contactRow\.id\}`/);
+  assert.match(order, /url: `\/laruHP\/orders\?siteId=\$\{encodeURIComponent\(order\.site_id\)\}&id=\$\{order\.id\}`/);
   assert.match(ordersPage, /searchParams\.get\('siteId'\)/);
   assert.match(ordersPage, /nextSites\.some\(site => site\.id === requested\)/);
 });

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { createServiceClient } from '@/lib/supabase/server';
 import { resendWebhookSecret } from '@/lib/mail-setup';
+import { withReplyStatus } from '@/lib/contact-replies';
 import { recordNewsletterEvent, type NewsletterEvent } from '@/lib/newsletter-tracking';
 
 const EVENT_MAP: Record<string, NewsletterEvent> = {
@@ -60,6 +61,14 @@ async function recordContactDelivery(
       return 'write-failed';
     }
     return 'recorded';
+  }
+  // お店が送った返信（lib/contact-replies.ts）。控え番号は、返信の並びの中にある
+  const { data: replied } = await service.from('contacts').select('id, extra_fields').contains('extra_fields', { replies: [{ id: emailId }] }).limit(1).maybeSingle();
+  if (replied) {
+    const saved = await service.from('contacts').update({ extra_fields: withReplyStatus((replied.extra_fields || {}) as Record<string, unknown>, emailId, state) }).eq('id', replied.id);
+    if (!saved.error) return 'recorded';
+    console.error('[Resend webhook] reply status not recorded:', replied.id, state, saved.error.message);
+    return 'write-failed';
   }
   /*
     「この受付ではなかった」と「書けなかった」を、同じ値で返さない。

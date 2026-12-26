@@ -27,8 +27,9 @@ test('登録入力を整形し、壊れたサイト・メール・長すぎる�
 
 test('送信入力は平文本文・対象区分・一意な送信識別子を必須にする', () => {
   assert.deepEqual(parseNewsletterSend({ siteId, requestId, subject: ' A ', subjectB: ' B ', body: ' 本文 ', segment: 'new' }), {
-    siteId, requestId, subject: 'A', subjectB: 'B', body: '本文', segment: 'new',
+    siteId, requestId, subject: 'A', subjectB: 'B', body: '本文', segment: 'new', test: false,
   });
+  assert.equal(parseNewsletterSend({ siteId, requestId, subject: 'A', body: '本文', test: true }).test, true, '自分だけに送る、送る前の確かめ');
   assert.throws(() => parseNewsletterSend({ siteId, requestId: 'bad', subject: 'A', body: '本文' }));
   assert.throws(() => parseNewsletterSend({ siteId, requestId, subject: 'A', body: '本文', segment: 'vip' }));
   assert.throws(() => parseNewsletterSend({ siteId, requestId, subject: 'A', body: 'x'.repeat(100001) }));

@@ -50,6 +50,12 @@ export default function OrdersPage() {
   const [savingId, setSavingId] = useState('');
   const [refundConfirmId, setRefundConfirmId] = useState('');
   const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
+  const [tracking, setTracking] = useState<Record<string, string>>({});
+  // 知らせから来たとき（&id=）は、その注文の所まで送って、枠の色を変える
+  const [wantedId] = useState(() => searchParams.get('id'));
+  const shown = orders.some(o => o.id === wantedId);
+  useEffect(() => { if (shown) document.getElementById(`order-${wantedId}`)?.scrollIntoView({ block: 'center' }); }, [shown, wantedId]);
 
   const load = useCallback(async () => {
     try {
@@ -94,15 +100,17 @@ export default function OrdersPage() {
   const updateStatus = async (id: string, status: OrderStatus) => {
     setSavingId(id);
     setErr('');
+    setNote('');
     try {
       const response = await fetch('/api/orders', {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id, status }),
+        body: JSON.stringify({ id, status, ...(status === 'shipped' && tracking[id]?.trim() ? { tracking: tracking[id].trim() } : {}) }),
       });
-      const body = await response.json().catch(() => ({})) as { order?: { id: string; status: OrderStatus }; error?: string };
+      const body = await response.json().catch(() => ({})) as { order?: { id: string; status: OrderStatus }; error?: string; mailed?: boolean };
       if (!response.ok || !body.order) throw new Error(body.error || '注文状態を変更できませんでした');
       setOrders(prev => prev.map(order => order.id === body.order?.id ? { ...order, status: body.order.status } : order));
+      if (status === 'shipped') setNote(body.mailed ? 'お客さまへ、発送のお知らせを送りました。' : 'お客さまへのお知らせのメールは、送っていません（メールアドレスが無いか、送れませんでした）。');
     } catch (error) {
       setErr((error as Error).message || '注文状態を変更できませんでした');
     } finally {
@@ -147,7 +155,8 @@ export default function OrdersPage() {
       )}
       
       <main className="max-w-screen-lg mx-auto px-4 py-6">
-        {err && <p className="text-red-600 text-sm mb-4 bg-red-50 border border-red-200 rounded-lg px-4 py-2">{err}</p>}
+        {err && <p role="alert" className="text-red-600 text-sm mb-4 bg-red-50 border border-red-200 rounded-lg px-4 py-2">{err}</p>}
+        {note && <p role="status" className="text-sm mb-4 text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-4 py-2">{note}</p>}
         {ordersLoading ? (
           <div className="text-center py-20 text-sm text-gray-500">注文を読み込んでいます</div>
         ) : orders.length === 0 ? (
@@ -159,7 +168,7 @@ export default function OrdersPage() {
         ) : (
           <div className="space-y-3">
             {orders.map(o => (
-              <div key={o.id} className="bg-white border border-gray-200 rounded-2xl p-5">
+              <div key={o.id} id={`order-${o.id}`} className={`bg-white border rounded-2xl p-5 ${o.id === wantedId ? 'border-sky-400' : 'border-gray-200'}`}>
                 <div className="flex items-center gap-3 flex-wrap mb-3">
                   <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${STATUS[o.status].cls}`}>{STATUS[o.status].label}</span>
                   <span className="text-gray-400 text-xs">{fmt(o.created_at)}</span>
@@ -184,7 +193,13 @@ export default function OrdersPage() {
                     )}
                   </div>
                 </div>
-                <div className="mt-4 pt-3 border-t border-gray-100 flex items-center gap-2">
+                {nextOrderStatuses(o.status).includes('shipped') && (
+                  <label className="mt-4 block text-xs text-gray-500">配送会社と、追跡番号（分かれば。「発送済」にすると、お客さまへのメールに書きます）
+                    <input value={tracking[o.id] ?? ''} maxLength={200} placeholder="例：ヤマト運輸 1234-5678-9012" onChange={e => setTracking(t => ({ ...t, [o.id]: e.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900" />
+                  </label>
+                )}
+                <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center gap-2">
                   <span className="text-xs text-gray-400">ステータス変更:</span>
                   <select value={o.status} disabled={savingId === o.id || nextOrderStatuses(o.status).length === 0}
                     onChange={e => updateStatus(o.id, e.target.value as OrderStatus)}

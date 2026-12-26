@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, Check, ArrowLeft } from "lucide-react";
+import { CalendarDays, Check } from "lucide-react";
 import {
   dateLabel,
   jstDay,
@@ -39,10 +39,19 @@ type Result = {
   notified?: boolean;
   config?: Config;
   slots?: { startsAt: string; endsAt: string }[];
+  /** 空きの無い日に付く、次に空いている日（無ければ null） */
+  nextDay?: string | null;
   appointment?: Appointment;
   url?: string | null;
   error?: string;
 };
+const dayText = (day: string) =>
+  new Date(day + "T00:00:00+09:00").toLocaleDateString("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  });
 async function request(url: string, options?: RequestInit): Promise<Result> {
   const r = await fetch(url, { ...options, cache: "no-store" });
   const d = await r.json();
@@ -59,15 +68,7 @@ async function request(url: string, options?: RequestInit): Promise<Result> {
   }
   return d;
 }
-export default function PublicBooking({
-  siteId,
-  name,
-  home,
-}: {
-  siteId: string;
-  name: string;
-  home: string;
-}) {
+export default function PublicBooking({ siteId }: { siteId: string }) {
   const [config, setConfig] = useState<Config | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
@@ -75,6 +76,7 @@ export default function PublicBooking({
   const [serviceId, setServiceId] = useState(""),
     [staffId, setStaffId] = useState(""),
     [day, setDay] = useState(jstDay()),
+    [nextDay, setNextDay] = useState<string | null>(null),
     [slots, setSlots] = useState<{ startsAt: string; endsAt: string }[]>([]),
     [selected, setSelected] = useState("");
   const [uncertain, setUncertain] = useState(false),
@@ -95,6 +97,8 @@ export default function PublicBooking({
   const base = "/api/hp/scheduling",
     storageKey = "laruhp-booking-pending:" + siteId;
   const pending = useRef(false);
+  // 日付を自分で選んだか。選ぶ前は、いちばん早く空いている日から見せる（今日に空きが無いと、空きの無い日から始まっていた）
+  const picked = useRef(false);
   useEffect(() => {
     let active = true;
     const hash = new URLSearchParams(location.hash.slice(1));
@@ -149,6 +153,7 @@ export default function PublicBooking({
               setServiceId(f.serviceId);
               setStaffId(f.staffId);
               setSelected(f.startsAt);
+              picked.current = true;
               setDay(jstDay(new Date(f.startsAt)));
             }
           }
@@ -193,21 +198,31 @@ export default function PublicBooking({
     const seq = ++sequence.current;
     setSelected("");
     setSlots([]);
+    setNextDay(null);
     setSlotLoading(true);
     setError("");
+    let moving = false;
     const q = new URLSearchParams({ siteId, day, serviceId, staffId });
     if (manage) q.set("appointmentId", manage.id);
     request(base + "?" + q, {
       headers: manage ? { Authorization: "Bearer " + manage.token } : undefined,
     })
       .then((d) => {
-        if (active && seq === sequence.current) setSlots(d.slots || []);
+        if (!active || seq !== sequence.current) return;
+        const found = d.slots || [];
+        if (!found.length && d.nextDay && !picked.current) {
+          moving = true;
+          setDay(d.nextDay);
+          return;
+        }
+        setSlots(found);
+        setNextDay(found.length ? null : d.nextDay || null);
       })
       .catch((e) => {
         if (active) setError(e.message);
       })
       .finally(() => {
-        if (active) setSlotLoading(false);
+        if (active && !moving) setSlotLoading(false);
       });
     return () => {
       active = false;
@@ -364,19 +379,15 @@ export default function PublicBooking({
     }
   }
   return (
-    <main className={s.shell}>
+    <main className={`${s.shell} ${s.public}`}>
       <div className={s.container}>
         <header className={s.header}>
           <div>
-            <p className={s.eyebrow}>{name}</p>
             <h1 className={s.title}>ご予約</h1>
             <p className={s.intro}>
               メニューと空き時間を選んで、ご予約いただけます。
             </p>
           </div>
-          <a href={home} className={s.link}>
-            <ArrowLeft size={14} /> サイトに戻る
-          </a>
         </header>
         {error && (
           <div role="alert" className={`${s.notice} ${s.error}`}>
@@ -425,7 +436,7 @@ export default function PublicBooking({
               </p>
             )}
             <div className={s.notice}>
-              このページが予約の確認・変更画面です。確認リンクを保存してください。リンクを知っている方は予約を変更できるため、他の方へ共有しないでください。
+              予約の確認・日時の変更・キャンセルは、このページと、お送りするメールのリンクからできます。リンクを知っている方は予約を変更できるため、他の方へ共有しないでください。
             </div>
             <button
               className={s.secondary}
@@ -450,6 +461,7 @@ export default function PublicBooking({
                   onClick={() => {
                     setServiceId(appointment.service_id);
                     setStaffId(appointment.staff_id);
+                    picked.current = true;
                     setDay(jstDay(new Date(appointment.starts_at)));
                     setChanging(true);
                   }}
@@ -532,7 +544,9 @@ export default function PublicBooking({
                     )}
                     disabled={busy || uncertain}
                     onChange={(e) => {
-                      if (e.target.value) setDay(e.target.value);
+                      if (!e.target.value) return;
+                      picked.current = true;
+                      setDay(e.target.value);
                     }}
                   />
                 </label>
@@ -559,11 +573,26 @@ export default function PublicBooking({
                       ))}
                     </div>
                   ) : (
-                    <p className={s.empty}>
-                      この日の空き枠はありません。
-                      <br />
-                      別の日付・担当者をお選びください。
-                    </p>
+                    <div className={s.empty}>
+                      <p>
+                        この日の空き枠はありません。
+                        {!nextDay && (
+                          <>
+                            <br />
+                            別の日付・担当者をお選びください。
+                          </>
+                        )}
+                      </p>
+                      {nextDay && (
+                        <button
+                          type="button"
+                          className={s.secondary}
+                          onClick={() => setDay(nextDay)}
+                        >
+                          次に空いている日：{dayText(nextDay)}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               </section>

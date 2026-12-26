@@ -5,6 +5,7 @@ import { accountModeOrInvalid } from '@/lib/hp-account/mode';
 import { noteArticleTarget } from '@/lib/hp-account/article-target';
 import { loadPublishedPresentation } from '@/lib/published-presentation';
 import { normalizeDesign, type SiteDesign } from '@/lib/site-design';
+import { iconFacts, iconUrl } from '@/lib/site-icon';
 
 /**
  * 記事ページで使う「このサイトで LARU SEO の記事を出してよいか」。
@@ -18,6 +19,8 @@ export interface ArticleSite {
   base: string;
   publicId: string;
   siteName: string;
+  /** サイトのアイコンの住所（lib/site-icon.ts） */
+  icon: string;
   noIndex: boolean;
   design: SiteDesign | null;
   fontFamily: string;
@@ -55,6 +58,7 @@ export async function loadArticleSite(rawSlug: string, host: string | null): Pro
     base,
     publicId: laru.articleId,
     siteName: pub.siteName || String(site.name || ''),
+    icon: iconUrl(site, iconFacts({ siteName: pub.siteName || String(site.name || ''), publishedHtml: site.published_html, businessInfo: pub.businessInfo })),
     noIndex: settings.noIndex === true,
     design: settings.design ? normalizeDesign(settings.design) : null,
     fontFamily: typeof settings.fontFamily === 'string' ? settings.fontFamily : '',

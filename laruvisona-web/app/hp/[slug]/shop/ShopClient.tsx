@@ -127,14 +127,14 @@ export default function ShopClient({ products, siteId, shopUrl }: { products: Pr
           const soldOut = stock <= 0;
           return (
             <div key={product.id} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', display: 'flex', flexDirection: 'column' }}>
-              <div style={{ background: 'linear-gradient(135deg, #f0f9ff, #e0f2fe)', height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 52, overflow: 'hidden' }}>
+              <div style={{ background: 'color-mix(in srgb, var(--pl-accent) 10%, #fff)', height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 52, overflow: 'hidden' }}>
                 {product.images?.[0]
                   // eslint-disable-next-line @next/next/no-img-element
                   ? <img src={photoFor(product.images[0], 1000)} alt={product.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   : (categoryEmoji[product.category] ?? '📦')}
               </div>
               <div style={{ padding: '20px 20px 24px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: 11, background: '#f0f9ff', color: '#0369a1', padding: '3px 10px', borderRadius: 100, fontWeight: 700, border: '1px solid #bae6fd', display: 'inline-block', marginBottom: 10, alignSelf: 'flex-start' }}>{product.category}</span>
+                <span style={{ fontSize: 11, background: 'color-mix(in srgb, var(--pl-accent) 8%, #fff)', color: 'var(--pl-accent-ink)', padding: '3px 10px', borderRadius: 100, fontWeight: 700, border: '1px solid color-mix(in srgb, var(--pl-accent) 30%, #fff)', display: 'inline-block', marginBottom: 10, alignSelf: 'flex-start' }}>{product.category}</span>
                 <h2 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', margin: '0 0 8px', lineHeight: 1.4 }}>{product.name}</h2>
                 {product.description && <p style={{ fontSize: 13, color: '#475569', margin: '0 0 16px', lineHeight: 1.6, flex: 1 }}>{product.description}</p>}
 
@@ -149,8 +149,8 @@ export default function ShopClient({ products, siteId, shopUrl }: { products: Pr
                           <button key={opt.id} disabled={optSoldOut}
                             onClick={() => setChosen(c => ({ ...c, [product.id]: opt.id }))}
                             style={{ fontSize: 12, fontWeight: 700, padding: '6px 12px', borderRadius: 8, cursor: optSoldOut ? 'not-allowed' : 'pointer',
-                              border: sel ? '2px solid #0369a1' : '1px solid #cbd5e1', background: optSoldOut ? '#f1f5f9' : sel ? '#eff6ff' : '#fff',
-                              color: optSoldOut ? '#cbd5e1' : sel ? '#0369a1' : '#334155', textDecoration: optSoldOut ? 'line-through' : 'none' }}>
+                              border: sel ? '2px solid var(--pl-accent-ink)' : '1px solid #cbd5e1', background: optSoldOut ? '#f1f5f9' : sel ? 'color-mix(in srgb, var(--pl-accent) 8%, #fff)' : '#fff',
+                              color: optSoldOut ? '#cbd5e1' : sel ? 'var(--pl-accent-ink)' : '#334155', textDecoration: optSoldOut ? 'line-through' : 'none' }}>
                             {opt.name}{opt.priceDelta ? `（${opt.priceDelta > 0 ? '+' : ''}¥${opt.priceDelta.toLocaleString()}）` : ''}
                           </button>
                         );
@@ -160,7 +160,7 @@ export default function ShopClient({ products, siteId, shopUrl }: { products: Pr
                 )}
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-                  <span style={{ fontSize: 24, fontWeight: 800, color: '#0369a1' }}>¥{price.toLocaleString()}</span>
+                  <span style={{ fontSize: 24, fontWeight: 800, color: 'var(--pl-accent-ink)' }}>¥{price.toLocaleString()}</span>
                   {stock !== Infinity && <span style={{ fontSize: 12, color: stock <= 5 ? '#dc2626' : '#64748b', fontWeight: 600 }}>残り{stock}件</span>}
                 </div>
 
@@ -173,7 +173,7 @@ export default function ShopClient({ products, siteId, shopUrl }: { products: Pr
                     <button onClick={() => setQtyKey(keyOf(product.id, vid), inCart + 1, stock)} disabled={inCart >= stock} style={qtyBtn}>＋</button>
                   </div>
                 ) : (
-                  <button onClick={() => add(product)} style={{ width: '100%', background: '#0369a1', color: '#fff', border: 'none', borderRadius: 12, padding: 14, fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>カートに追加</button>
+                  <button onClick={() => add(product)} style={{ width: '100%', background: 'var(--pl-accent)', color: 'var(--pl-on-accent)', border: 'none', borderRadius: 12, padding: 14, fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>カートに追加</button>
                 )}
               </div>
             </div>
@@ -187,8 +187,8 @@ export default function ShopClient({ products, siteId, shopUrl }: { products: Pr
             <button onClick={() => setOpen(o => !o)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700, color: '#0f172a', fontSize: 14 }}>
               🛒 カート（{totalQty}点）{open ? ' ▼' : ' ▲'}
             </button>
-            <span style={{ fontSize: 20, fontWeight: 800, color: '#0369a1', marginLeft: 'auto' }}>¥{totalPrice.toLocaleString()}</span>
-            <button onClick={checkout} disabled={loading} style={{ background: loading ? '#94a3b8' : '#0f172a', color: '#fff', border: 'none', borderRadius: 12, padding: '12px 28px', fontWeight: 700, fontSize: 14, cursor: loading ? 'not-allowed' : 'pointer' }}>
+            <span style={{ fontSize: 20, fontWeight: 800, color: 'var(--pl-accent-ink)', marginLeft: 'auto' }}>¥{totalPrice.toLocaleString()}</span>
+            <button onClick={checkout} disabled={loading} style={{ background: loading ? '#94a3b8' : 'var(--pl-accent)', color: loading ? '#fff' : 'var(--pl-on-accent)', border: 'none', borderRadius: 12, padding: '12px 28px', fontWeight: 700, fontSize: 14, cursor: loading ? 'not-allowed' : 'pointer' }}>
               {loading ? '処理中...' : 'レジに進む'}
             </button>
           </div>
@@ -203,7 +203,7 @@ export default function ShopClient({ products, siteId, shopUrl }: { products: Pr
                     <span style={{ minWidth: 20, textAlign: 'center', fontWeight: 700 }}>{x.q}</span>
                     <button onClick={() => setQtyKey(x.k, x.q + 1, x.max)} disabled={x.q >= x.max} style={qtyBtnSm}>＋</button>
                   </div>
-                  <span style={{ minWidth: 90, textAlign: 'right', fontWeight: 700, color: '#0369a1' }}>¥{(x.unit * x.q).toLocaleString()}</span>
+                  <span style={{ minWidth: 90, textAlign: 'right', fontWeight: 700, color: 'var(--pl-accent-ink)' }}>¥{(x.unit * x.q).toLocaleString()}</span>
                   <button onClick={() => setQtyKey(x.k, 0, x.max)} style={{ background: 'none', border: 'none', color: '#cbd5e1', cursor: 'pointer', fontSize: 16 }}>✕</button>
                 </div>
               ))}

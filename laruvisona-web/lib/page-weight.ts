@@ -27,11 +27,15 @@ function pick(tag: string): string {
   const need = (390 * 3 * (vw ? Number(vw) : 100)) / 100;
   return (set.find((x) => x.w >= need) ?? set[set.length - 1]).url;
 }
-/** ページの HTML の中の写真（スマホで読むもの）。first：最初から読むもの（あとから読む印が無い） */
-export function photosIn(html: string): Array<{ url: string; first: boolean }> {
+/** ページの HTML の中の写真（スマホで読むもの）。first：最初から読むもの（あとから読む印が無い）。base：「/」から始まる URL（見本の写真など）の元になる、そのページの URL */
+export function photosIn(html: string, base?: string): Array<{ url: string; first: boolean }> {
   const body = html.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<noscript\b[\s\S]*?<\/noscript>/gi, '');
   const out = new Map<string, boolean>();
-  const add = (url: string, first: boolean) => { if (/^https?:\/\//i.test(url)) out.set(url, (out.get(url) ?? false) || first); };
+  const add = (raw: string, first: boolean) => {
+    let url = raw;
+    if (raw && base && !/^[a-z][a-z0-9+.-]*:/i.test(raw)) { try { url = new URL(raw, base).toString(); } catch { return; } }
+    if (/^https?:\/\//i.test(url)) out.set(url, (out.get(url) ?? false) || first);
+  };
   for (const [tag] of body.matchAll(/<img\s[^>]*>/gi)) add(pick(tag), !/\sloading="lazy"/i.test(tag));
   for (const [, style] of body.matchAll(/\sstyle="([^"]*)"/gi)) {
     const s = decode(style);
@@ -65,7 +69,7 @@ export async function measurePage(target: string, page: typeof fetch = fetch, ph
     if (!r.ok) return null;
     html = await r.text();
   } catch { return null; }
-  const list = photosIn(html);
+  const list = photosIn(html, target);
   const photos: PhotoWeight[] = []; let unknown = 0;
   for (let i = 0; i < list.length; i += 6) {
     await Promise.all(list.slice(i, i + 6).map(async (p) => { const bytes = await sizeOf(p.url, photo); if (bytes === null) unknown++; else photos.push({ ...p, bytes }); }));

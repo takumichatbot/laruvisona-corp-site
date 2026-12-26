@@ -43,6 +43,8 @@ export function parseNewsletterSend(input: unknown) {
     subjectB: text(value.subjectB, 'B案の件名', 200, false),
     body: text(value.body, '本文', 100_000),
     segment: segment as NewsletterSegment,
+    // 送る前の確かめ：書いた本人にだけ 1 通送る（登録者には送らない・数えない）
+    test: value.test === true,
   };
 }
 

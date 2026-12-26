@@ -400,7 +400,7 @@ await check('保存の履歴：戻せる。QR コード・共有：URL と QR', 
 });
 
 await check('アクセス：期間の切り替え・数字・グラフ', async () => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);   // 日本の日付（数える側も、読む側も）
   await svc('/daily_views', { method: 'POST', body: JSON.stringify({ site_id: site.id, date: today, views: 12 }) });
   const r = await screen('hp.analytics', { site: site.id });
   eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
@@ -960,7 +960,7 @@ await check('メール：登録者（有効・解除済み・さがす・解除�
   // 書く：セグメントの数・確かめ・送信のしるし
   const c = await screen('hp.newsletter.compose', S);
   const form = block(c.json, 'form');
-  eq(form.fields.find((f) => f.key === 'segment').options.map((o) => o.label).join('/'), '全員（2件）/この 30 日に登録した人（0件）/登録から 30〜90 日の人（1件）/登録から 90 日より長い人（1件）', 'セグメントの数');
+  eq(form.fields.find((f) => f.key === 'segment').options.map((o) => o.label).join('/'), '全員（2件）/この 30 日に登録した人（0件）/登録から 30〜90 日の人（1件）/登録から 90 日より長い人（1件）/自分だけ（送る前の確かめ）', 'セグメントの数');
   eq(form.submit.confirm.ok, '送る', '送る前の確かめ');
   assert(/[?&]rid=[0-9a-f-]{36}/.test(form.submit.path), '送信のしるしが無い');
   eq(form.fields.find((f) => f.key === 'subjectB').show_if.key, 'ab', '件名 B は、A/B のときだけ');

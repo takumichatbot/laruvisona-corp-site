@@ -8,9 +8,10 @@ import {
 
 test('会社の定義は1か所だけ', () => {
   // 以前は layout と /local に別々の Organization があり、中身が食い違っていた。
-  for (const p of ['app/layout.tsx', 'app/local/page.tsx']) {
+  // 全ページの分は components/CompanyLd.tsx（お客さまのサイトには出さない）。layout はそれを置くだけ。
+  for (const p of ['components/CompanyLd.tsx', 'app/local/page.tsx', 'app/layout.tsx']) {
     const src = readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-    assert.match(src, /organization(Ld|WithAreaLd)\(/, p);
+    assert.match(src, p === 'app/layout.tsx' ? /<CompanyLd \/>/ : /organization(Ld|WithAreaLd)\(/, p);
     assert.doesNotMatch(src, /'@type': 'Organization'/, `${p}: 自前で書いている`);
   }
 });

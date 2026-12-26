@@ -1,3 +1,4 @@
+import { jstDay } from '@/lib/scheduling/config';
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
@@ -92,8 +93,8 @@ export async function POST(req: Request) {
 
   const resend = new Resend(process.env.RESEND_API_KEY);
   const now = Date.now();
-  const weekAgo = new Date(now - 7 * 86_400_000).toISOString().slice(0, 10);
-  const twoWeeksAgo = new Date(now - 14 * 86_400_000).toISOString().slice(0, 10);
+  const weekAgo = jstDay(new Date(now - 7 * 86_400_000));
+  const twoWeeksAgo = jstDay(new Date(now - 14 * 86_400_000));
   const key = isoWeekKey();
   let sent = 0;
   const failed: string[] = [];

@@ -63,11 +63,12 @@ test('戻るリンクは正規URLへの絶対URLにする', () => {
 test('記事はURLが指すサイトに属するものだけを表示する', () => {
   const src = read('app/hp/[slug]/post/[postId]/page.tsx');
   // site_id 一致を必須にしている（記事IDだけで引かない）
-  assert.match(src, /\.eq\('site_id', site\.id\)/);
+  assert.match(src, /\.eq\('site_id', d\.site\.id\)/);
   assert.match(src, /\.eq\('published', true\)/);
   assert.match(src, /if \(!data\) notFound\(\)/);
-  // サイト自体も公開済みであること
-  assert.match(src, /\.eq\('slug', slug\)[\s\S]{0,80}\.eq\('published', true\)/);
+  // サイト自体も公開済みであること（読むのは lib/public-site.ts の 1 か所）
+  assert.match(src, /await loadPublicSite\(slug\)/);
+  assert.match(read('lib/public-site.ts'), /\.eq\('slug', decodeSlug\(rawSlug\)\)\.eq\('published', true\)/);
 });
 
 test('旧い記事URLは表示せず、そのサイトの正規URLへ転送する', () => {
@@ -152,12 +153,14 @@ test('百分率記法で届いた slug を、保存されている値に戻す',
 });
 
 test('公開ページの各経路が、slug を復号してから引いている', () => {
+  // 記事・ショップ・予約と共通の枠は lib/public-site.ts が復号して引く
+  for (const f of ['post/[postId]/page.tsx', 'shop/page.tsx', 'reserve/page.tsx', 'layout.tsx']) assert.match(read(`app/hp/[slug]/${f}`), /await loadPublicSite\(/, f);
+  assert.match(read('lib/public-site.ts'), /\.eq\('slug', decodeSlug\(rawSlug\)\)/);
+  assert.match(read('app/hp/[slug]/site-icon.png/route.tsx'), /decodeSlug\(\(await params\)\.slug\)/);
   for (const f of [
     'app/hp/[slug]/page.tsx',
-    'app/hp/[slug]/post/[postId]/page.tsx',
     'app/hp/[slug]/opengraph-image.tsx',
     'app/hp/[slug]/sitemap.xml/route.ts',
-    'app/hp/[slug]/shop/page.tsx',
     'app/hp/[slug]/robots.txt/route.ts',
   ]) {
     const src = read(f);
