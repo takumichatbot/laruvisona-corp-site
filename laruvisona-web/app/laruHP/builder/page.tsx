@@ -1,5 +1,5 @@
 'use client';
-import { MONTHLY } from '@/lib/laruhp-facts';
+import { AI_REPLIES_PER_MONTH, MONTHLY } from '@/lib/laruhp-facts';
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
 import { withPreviewBridge } from '@/lib/preview-frame';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -7108,8 +7108,8 @@ function BuilderContent() {
             <div className="space-y-3">
               {([
                 { id: 'hp', label: 'LARU HP', price: `¥${MONTHLY.hp.toLocaleString('ja-JP')}`, sub: '/月', badge: null, desc: 'ホームページ作成・公開' },
-                { id: 'lite', label: 'HP + LARUbot Lite', price: '¥2,980', sub: '/月', badge: null, desc: 'HP + AIチャットボット（Q&A15件・ボット2体）' },
-                { id: 'hp-bot', label: 'HP + Bot Standard', price: '¥4,980', sub: '/月', badge: 'おすすめ', desc: 'HP + AIチャットボット（Q&A30件・ボット3体）' },
+                { id: 'lite', label: 'HP + LARUbot Lite', price: '¥2,980', sub: '/月', badge: null, desc: `HP + AIチャットボット（Q&A15件・AIの返事は月${AI_REPLIES_PER_MONTH.lite}回まで）` },
+                { id: 'hp-bot', label: 'HP + Bot Standard', price: '¥4,980', sub: '/月', badge: 'おすすめ', desc: `HP + AIチャットボット（Q&A30件・AIの返事は月${AI_REPLIES_PER_MONTH.hpBot}回まで）` },
                 { id: 'hp-bot-seo', label: 'HP + Bot + SEO', price: '¥9,800', sub: '/月', badge: '半年間限定', desc: 'HP + チャットボット + AIブログSEO' },
               ] as const).map(plan => (
                 <button

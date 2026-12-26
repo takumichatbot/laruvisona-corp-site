@@ -1,5 +1,5 @@
 'use client';
-import { MONTHLY, ANNUAL, ANNUAL_TOTAL, SUITE_LINKS } from '@/lib/laruhp-facts';
+import { AI_REPLIES_PER_MONTH, MONTHLY, ANNUAL, ANNUAL_TOTAL, SUITE_LINKS } from '@/lib/laruhp-facts';
 import { useState, useEffect, Suspense, createContext, useContext } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -31,6 +31,7 @@ const FEATURE_ROWS: FeatureRow[] = [
   // 付く LARUbot は Lite と Standard で違う（lib/laru-entitlement.ts）。以前は全部「Lite」と書いていた（2026-10-20）
   { label: 'AIチャットボット（LARUbot）', hp: 'no',  lite: 'Lite', hpBot: 'Standard', hpBotSeo: 'Standard' },
   { label: '　└ Q&A 登録数',          hp: 'no',  lite: '15件', hpBot: '30件', hpBotSeo: '30件' },
+  { label: '　└ AIの返事（月）',      hp: 'no',  lite: `${AI_REPLIES_PER_MONTH.lite}回まで`, hpBot: `${AI_REPLIES_PER_MONTH.hpBot}回まで`, hpBotSeo: `${AI_REPLIES_PER_MONTH.hpBotSeo}回まで` },
   // 2026-09-17: 「設置ボット数 2体/3体」は、対応する上限がLARUbot側に存在しなかった。
   // 1アカウント=1ボットで、設置タグは何サイトに貼っても動く（サイト数の制限も無い）。
   // 2体/3体 の数字は「チャット内のメニュー項目数」のもので、意味が違っていた。
@@ -562,6 +563,14 @@ export default function PlansPage() {
               <p className="text-[13px] text-gray-600 leading-relaxed">
                 LARU HP のプランには含まれない別契約です。会社の電話にAIが出て、ご用件・折り返し先を受付票にし、担当者へ知らせます。
                 <a href={SUITE_LINKS.call} target="_blank" rel="noopener noreferrer" className="text-sky-700 underline underline-offset-2 ml-1">LARU CALL の料金と申込</a>
+              </p>
+            </div>
+            {/* 月の回数の決まり（lib/laruhp-facts.ts AI_REPLIES_PER_MONTH） */}
+            <div className="rounded-xl border border-gray-200 bg-white p-4 md:col-span-2">
+              <p className="text-sm font-semibold text-gray-900 mb-1">チャットのAIの返事の回数</p>
+              <p className="text-[13px] text-gray-600 leading-relaxed">
+                AIの返事は、会社ごとに1か月の回数があります（Lite は {AI_REPLIES_PER_MONTH.lite} 回、HP + Bot と HP + Bot + SEO は {AI_REPLIES_PER_MONTH.hpBot} 回まで）。
+                8割に達したところでお知らせします。達したあとは翌月1日までAIの返事を休みますが、お問い合わせはそのまま届き、管理画面やアプリから返信できます。
               </p>
             </div>
           </div>
