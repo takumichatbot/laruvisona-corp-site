@@ -736,9 +736,8 @@ test('Cookieの帯が出ている間も、固定予約ボタンが隠れない',
   // 位置を動かさないと予約ボタンが帯の下に隠れて押せない。
   assert.match(booking, /\.lhp-sticky-cta\{[^}]*bottom:var\(--lhp-cookie-h,0px\)/,
     '固定予約ボタンが帯のぶん持ち上がらない');
-  assert.match(booking, /shiftFixed\(b\.offsetHeight\)/, '帯の高さを測っていない');
-  assert.match(booking, /function dismiss\(val\)\{[\s\S]{0,220}?shiftFixed\(0\)/,
-    '帯を閉じたあとに位置が戻らない');
+  // 帯の高さを測って上へ逃がす・閉じたら戻すのは lib/site-analytics.ts（動きは tests/site-analytics.test.ts）。カートの「レジに進む」も同じ
+  assert.match(readFileSync(new URL('../lib/html-export.ts', import.meta.url), 'utf8'), /bar\.style\.cssText='position:fixed;left:0;right:0;bottom:var\(--lhp-cookie-h,0px\)/);
 });
 
 test('スマホの固定予約ボタンは、ビルダーの画面から切り替えられる', () => {
@@ -812,9 +811,9 @@ test('settings.design を持たない古いサイトは、スタッフ写真96px
   assert.match(split, /aspect-ratio:var\(--lhp-hero-split-ar-sp,4\/3\)/, '設定を持たない古いサイトの分割ヒーロー比率が変わっている');
 });
 
-test('生成HTMLの版数が27になっている', () => {
-  assert.equal(EXPORT_VERSION, 27);
-  assert.match(basic, /<!--lhpv:27-->$/);
+test('生成HTMLの版数が28になっている', () => {
+  assert.equal(EXPORT_VERSION, 28);
+  assert.match(basic, /<!--lhpv:28-->$/);
 });
 
 test('最初の画面のボタン：文字が空なら、空のボタンを出さない', () => {
@@ -830,4 +829,32 @@ test('本格予約ブロックはサイトIDを持つ実予約ページへつな
  assert.match(html,/href="https:\/\/laruvisona.jp\/api\/hp\/scheduling\/link\?siteId=11111111-1111-4111-8111-111111111111"/);
  assert.match(html,/空き時間を見て予約する/);
  assert.doesNotMatch(html,/id="lhp-form-booking"/);
+});
+
+test('公開ページは小窓（alert）を使わない。うまくいかないわけは、押した所のすぐ下に出す。段つきのフォームは、足した項目も送り、確かめの画面で文字のまま見せる', async () => {
+  const html = render([
+    { id: 'b1', type: 'hero', data: { heading: '見出し' } }, { id: 'g1', type: 'shop-grid', data: { heading: '商品' } }, { id: 'i1', type: 'shop-item', data: { productId: 'p1' } },
+    { id: 'm1', type: 'member-gate', data: { heading: '会員' } }, { id: 'c1', type: 'contact', data: { heading: 'お問い合わせ', multiStep: true, extraFields: ['company', 'budget'] } },
+  ]);
+  const scripts = [...html.matchAll(/<script(?![^>]*(?:src=|ld\+json))[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.length > 4); for (const x of scripts) assert.doesNotThrow(() => new Function(x), x.slice(0, 200));
+  assert.doesNotMatch(html, /[^.\w-](alert|confirm|prompt)\(/);
+  assert.match(html, /id="lhp-mf-company" name="company" data-lhp-label="会社名"/, '名前が無いと、足した項目が送られない');
+
+  // 段つきのフォームのスクリプトを、小さな DOM の代わりで動かす
+  type El = { id?: string; value: string; textContent: string; innerHTML: string; className: string; hidden: boolean; style: Record<string, string>; nextElementSibling: El | null; getAttribute: (k: string) => string | null; setAttribute: () => void; insertAdjacentElement: (w: string, e: El) => void; classList: { toggle: () => void } };
+  const el = (value = '', attrs: Record<string, string> = {}): El => { const e: El = { value, textContent: '', innerHTML: '', className: '', hidden: false, style: {}, nextElementSibling: null, getAttribute: (k) => attrs[k] ?? null, setAttribute: () => {}, insertAdjacentElement: (_w, n) => { e.nextElementSibling = n; }, classList: { toggle: () => {} } }; return e; };
+  const by: Record<string, El> = {}; for (const k of ['name', 'email', 'phone', 'message']) by[`lhp-mf-${k}`] = el(); for (const k of [1, 2, 3]) by[`lhp-mstep-${k}`] = el(); by['lhp-mconfirm'] = el();
+  const forms: Record<string, El> = { '#lhp-mstep-1 .lhp-form': el(), '#lhp-mstep-2 .lhp-form': el() };
+  const extra = [el('<b>さくら</b>', { 'data-lhp-label': '会社名', name: 'company' })];
+  const win: Record<string, (n?: number) => unknown> = {};
+  const doc = { getElementById: (id: string) => by[id] ?? null, querySelector: (q: string) => forms[q] ?? null, querySelectorAll: () => extra, createElement: () => el() };
+  new Function('window', 'document', scripts.find((x) => x.includes('lhpMNext=function'))!)(win, doc);
+  const said = (n: number) => { const x = forms[`#lhp-mstep-${n} .lhp-form`].nextElementSibling; return x && !x.hidden ? x.textContent : ''; };
+  win.lhpMNext(1); assert.equal(said(1), 'お名前とメールアドレスを入力してください');
+  by['lhp-mf-name'].value = '山田'; by['lhp-mf-email'].value = 'yamada'; win.lhpMNext(1); assert.equal(said(1), 'メールアドレスの形を確かめてください');
+  by['lhp-mf-email'].value = 'yamada@example.com'; win.lhpMNext(1); assert.equal(said(1), ''); assert.equal(by['lhp-mstep-2'].style.display, 'block');
+  win.lhpMNext(2); assert.equal(said(2), 'メッセージを入力してください');
+  by['lhp-mf-message'].value = 'a < b'; win.lhpMNext(2);
+  assert.match(by['lhp-mconfirm'].innerHTML, /<th>会社名<\/th><td>&lt;b&gt;さくら&lt;\/b&gt;<\/td>/); assert.match(by['lhp-mconfirm'].innerHTML, /<td>a &lt; b<\/td>/);
 });

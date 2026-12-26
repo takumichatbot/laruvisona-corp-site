@@ -11,6 +11,7 @@ import {
   jstDay,
   dateLabel,
   validDay,
+  priceText,
   type ScheduleConfig,
   type Weekly,
 } from "@/lib/scheduling/config";
@@ -568,7 +569,7 @@ export default function ScheduleManager() {
                           {a.status === "canceled" ? "キャンセル" : a.status === "expired" ? "期限切れ" : a.status === "pending_payment" ? "支払い待ち" : "確定"}
                         </span>
                         <p>
-                          {a.service_name}・{a.price.toLocaleString()}円<br />
+                          {a.service_name}・{priceText(a.price)}<br />
                           {a.staff_name}
                           {a.resource_name ? " ／ " + a.resource_name : ""}
                         </p>

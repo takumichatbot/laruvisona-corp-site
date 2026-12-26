@@ -86,7 +86,8 @@ test('外部サービスのIDに細工をしても script が増えない', () =
   const mk = (v: string) => build([{ id: 'b1', type: 'hero', data: { heading: 'x' } }], {
     gaTrackingId: v, clarityId: v, larubot: true, larubotPublicId: v, laruseo: true, laruseoPublicId: v,
   });
-  assertNoNewTags('外部サービスID', mk('G-ABC123'), mk(BREAKOUT));
+  // 形の違う ID は、入れていないのと同じ（計測も、Cookie のお知らせも出さない）
+  assertNoNewTags('外部サービスID', mk(''), mk(BREAKOUT));
 });
 
 test('追加CSSに </style> を入れても style/script が増えない', () => {

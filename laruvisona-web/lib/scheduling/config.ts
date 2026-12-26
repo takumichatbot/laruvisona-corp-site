@@ -230,6 +230,8 @@ export function parseSchedule(input: unknown): ScheduleConfig {
     cancelHours: num(v.cancelHours, 0, 168),
   };
 }
+/** 料金の書き方。0 円のメニュー（相談など）は「無料」 */
+export const priceText = (n: unknown) => (Number(n) > 0 ? `${Number(n).toLocaleString('ja-JP')}円` : '無料');
 export function jstDay(now = new Date()): string {
   return new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 10);
 }

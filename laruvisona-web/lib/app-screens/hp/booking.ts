@@ -7,7 +7,7 @@
   読み書きは、今ある API（/api/sites/[id]/schedule・schedule/slots・schedule/payments）をそのまま使う。言葉は Web の画面と同じ。
   時刻は、すべて日本の時刻（お店の時刻）。
 */
-import { WEEKDAYS, clock, defaultWeekly, followHours, jstDay, validDay, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
+import { WEEKDAYS, clock, defaultWeekly, followHours, jstDay, priceText, validDay, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
 import { bookingPublicUrl, installScheduleBlock } from '@/lib/scheduling/setup';
 import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { randomUUID } from 'node:crypto';
@@ -15,7 +15,7 @@ import type { Block as SiteBlock } from '@/types/laruHP';
 import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import type { ApiResult } from '../internal-api';
 import {
-  AppFail, count, doPath, fieldError, invalid, isUuid, notFound, shortTime, toScreen, vBool, vItems, vList, vNum, vText,
+  AppFail, doPath, fieldError, invalid, isUuid, notFound, shortTime, toScreen, vBool, vItems, vList, vNum, vText,
   type Action, type Block, type Field, type Row, type Screen, type Values,
 } from '../wire';
 import { loadSite, siteIdOf } from './common';
@@ -105,7 +105,7 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     blocks.push({ type: 'calendar', month, today, value: day, open: toScreen('hp.booking', { site, tab: 'agenda' }), days: Array.from(cells.values()) });
     const items: Row[] = d.appointments.map((a) => ({
       id: a.id, title: `${a.name} 様`,
-      sub: [`${hm(a.starts_at)}〜${hm(a.ends_at)}`, a.service_name, `${count(a.price)}円`].join('・'),
+      sub: [`${hm(a.starts_at)}〜${hm(a.ends_at)}`, a.service_name, priceText(a.price)].join('・'),
       meta: a.staff_name + (a.resource_name ? ` ／ ${a.resource_name}` : ''),
       badge: { text: statusOf(a), tone: a.status === 'confirmed' || !STATUS[a.status] ? 'soft' : 'line' },
       open: toScreen('hp.appointment', { site, id: a.id, date: day }),
@@ -194,7 +194,7 @@ async function appointmentScreen(e: Env): Promise<Screen> {
   blocks.push({ type: 'kv', rows: [
     { label: 'お名前', value: `${a.name} 様` },
     { label: '日時', value: `${dayLabel(jstDay(new Date(a.starts_at)))} ${hm(a.starts_at)}〜${hm(a.ends_at)}` },
-    { label: 'メニュー', value: `${a.service_name}・${count(a.price)}円` },
+    { label: 'メニュー', value: `${a.service_name}・${priceText(a.price)}` },
     { label: '担当者', value: a.staff_name },
     ...(a.resource_name ? [{ label: '設備', value: a.resource_name }] : []),
     { label: '状態', value: statusOf(a), kind: 'badge' as const },
@@ -230,7 +230,7 @@ async function moveScreen(e: Env): Promise<Screen> {
     { type: 'kv', rows: [{ label: 'いまの日時', value: `${dayLabel(jstDay(new Date(a.starts_at)))} ${hm(a.starts_at)}〜${hm(a.ends_at)}` }, { label: 'メニュー', value: a.service_name }, { label: '担当者', value: a.staff_name }] },
     { type: 'calendar', title: '変更先の日付', month, today: jstDay(e.now), min: jstDay(e.now), value: day, days: closedDays(d.config, month).map((date) => ({ date, state: 'closed', label: '休' })), open: toScreen('hp.appointment.move', { site, id: a.id, from, ...(staff ? { staff } : {}) }) },
     {
-      type: 'list', id: 'slots', title: `${dayLabel(day)}の空き時間`,
+      type: 'list', look: 'grid', id: 'slots', title: `${dayLabel(day)}の空き時間`,
       filters: people.length > 1 ? [{ key: 'staff', label: '担当者', value: staff, options: [{ value: '', label: '指名なし' }, ...people.map((p) => ({ value: p.id, label: p.name }))] }] : [],
       items: slots.slice(0, 100).map((s) => ({
         id: s.startsAt, title: hm(s.startsAt),
@@ -256,7 +256,7 @@ async function addScreen(e: Env): Promise<Screen> {
     fields: [
       { key: 'date', label: '日付', type: 'date', value: day, min: jstDay(e.now), required: true },
       { key: 'time', label: '始まりの時刻', type: 'time', value: '', required: true },
-      { key: 'serviceId', label: 'メニュー', type: 'select', value: c.services[0].id, required: true, options: c.services.map((s) => ({ value: s.id, label: `${s.name}（${s.duration}分・${count(s.price)}円）` })) },
+      { key: 'serviceId', label: 'メニュー', type: 'select', value: c.services[0].id, required: true, options: c.services.map((s) => ({ value: s.id, label: `${s.name}（${s.duration}分・${priceText(s.price)}）` })) },
       { key: 'staffId', label: '担当者', type: 'select', value: '', options: [{ value: '', label: 'おまかせ（空いている人）' }, ...c.staff.map((p) => ({ value: p.id, label: p.name }))] },
       { key: 'name', label: 'お客さまのお名前', type: 'text', value: '', required: true, max: 100 },
       { key: 'phone', label: '電話番号', type: 'text', input: 'tel', value: '', max: 40 },
@@ -446,7 +446,7 @@ async function servicesScreen(e: Env): Promise<Screen> {
     blocks: [{
       type: 'list', id: 'services', empty: 'まだメニューがありません。',
       items: d.config.services.map((s) => ({
-        id: s.id, title: s.name || '未入力', sub: `${s.duration}分${s.buffer ? `＋準備 ${s.buffer}分` : ''}・${count(s.price)}円`,
+        id: s.id, title: s.name || '未入力', sub: `${s.duration}分${s.buffer ? `＋準備 ${s.buffer}分` : ''}・${priceText(s.price)}`,
         meta: `担当 ${s.staffIds.length} 人`, open: toScreen('hp.booking.service', { site, id: s.id }),
       })),
       ...(write && d.config.services.length < 50 ? { add: { label: 'メニューを追加', open: toScreen('hp.booking.service', { site, id: 'new' }) } } : {}),

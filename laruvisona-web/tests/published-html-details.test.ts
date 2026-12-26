@@ -78,14 +78,16 @@ test('お知らせの一覧は、お店の人が打った文字を逃がす', ()
 test('Cookieの帯は、行き先が無いならリンクを出さない', () => {
   // 以前は /privacy 決め打ちで、**お店のポリシーには決して飛ばなかった。**
   //   標準URLでは LaruVisona社のポリシーへ、独自ドメインでは404。
-  const html = render([{ id: 'h', type: 'hero', data: { heading: 'お店' } }]);
+  const html = render([{ id: 'h', type: 'hero', data: { heading: 'お店' } }], { ...baseSettings, gaTrackingId: 'G-ABC123' } as unknown as SiteSettings);
   assert.doesNotMatch(html, /href="\/privacy"/, '無い行き先を指している');
-  assert.match(html, /Cookieを使用して/, '帯そのものが消えている');
+  assert.match(html, /Cookie を使っています/, '帯そのものが消えている');
+  // 計測を入れていないサイトには、帯を出さない（2026-12-27。前は、どのサイトにも出ていた）
+  assert.doesNotMatch(render([{ id: 'h', type: 'hero', data: { heading: 'お店' } }]), /lhp-cookie-banner/);
 });
 
 test('Cookieの帯は、お店が用意していればそこへ飛ばす', () => {
   const withFooter = {
-    ...baseSettings,
+    ...baseSettings, gaTrackingId: 'G-ABC123',
     globalFooter: {
       enabled: true, logo: '', tagline: '', sns: [], copyright: '', bgColor: '#111', textColor: '#fff',
       links: [{ label: 'プライバシーポリシー', href: 'https://example.com/privacy' }],

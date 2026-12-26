@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { BLOCK, blockRows, createBlock, createShopBooking, removeBlock } from '../lib/scheduling/shop-booking.ts';
 import { candidateDays, nextOpenDay } from '../lib/scheduling/open-day.ts';
-import { defaultSchedule, defaultWeekly, type ScheduleConfig } from '../lib/scheduling/config.ts';
+import { priceText, defaultSchedule, defaultWeekly, type ScheduleConfig } from '../lib/scheduling/config.ts';
 import { bookingMailKey, isBookingMailKey } from '../lib/scheduling/mail-key.ts';
 import { customerBookingMail, ownerBookingMail, shopOf } from '../lib/scheduling/mail.ts';
 import { mailFrom } from '../lib/mail-from.ts';
@@ -160,4 +160,7 @@ test('お店が入れた予約は、お店に知らせない・メールアド�
   assert.match(read('lib/scheduling/server.ts'), /if \(!isBookingMailKey\(id, token\)\) return hash\(token\);/);
   const page = read('components/scheduling/PublicBooking.tsx');
   assert.match(page, /!found\.length && d\.nextDay && !picked\.current/, '自分で日付を選ぶ前だけ、空いている日へ進む');
+  // 開いたままのページで、メールのリンクを開いたときも読み直す。取り消しの確かめは、ページの中で聞く（アプリの中のブラウザでは、小窓が出ないことがある）
+  assert.match(page, /addEventListener\("hashchange", again\)/); assert.doesNotMatch(page, /[^.\w]confirm\(/);
+  assert.equal(priceText(0), '無料'); assert.equal(priceText(6600), '6,600円');
 });
