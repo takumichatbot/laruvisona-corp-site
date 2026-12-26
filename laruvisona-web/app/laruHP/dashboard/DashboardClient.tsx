@@ -19,7 +19,7 @@ import { AI_REPLIES_PER_MONTH, ANNUAL, MONTHLY, TERMS, OS_BY_BOT, SUITE_LINKS } 
 import { chatPublicId } from '@/lib/larubot-public-id';
 import { hpProduct, planChangeNotes, HP_SEO_ARTICLES_PER_MONTH } from '@/lib/laru-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
-import { isValidSiteSlug, isAutoSiteSlug, cleanSiteSlugInput, SITE_SLUG_RULE } from '@/lib/site-slug';
+import { siteSlugProblem, isAutoSiteSlug, cleanSiteSlugInput } from '@/lib/site-slug';
 
 interface SiteSettings {
   larubot?: boolean;
@@ -592,7 +592,8 @@ export default function DashboardPage() {
 
   const handleSaveSlug = async (siteId: string) => {
     // 決まりは lib/site-slug.ts。受け口と同じものを使う。
-    if (!isValidSiteSlug(slugInput)) { setSlugError(SITE_SLUG_RULE); return; }
+    const problem = siteSlugProblem(slugInput);
+    if (problem) { setSlugError(problem); return; }
     setSavingSlug(true);
     setSlugError('');
     try {

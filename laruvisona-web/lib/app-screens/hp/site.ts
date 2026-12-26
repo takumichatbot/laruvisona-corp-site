@@ -5,7 +5,7 @@
 import { blockingItems, checkPublishReadiness, placeholderPlaces, placesText, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { hasServiceAccess } from '@/lib/subscription-access';
-import { SITE_SLUG_RULE, isValidSiteSlug } from '@/lib/site-slug';
+import { SITE_SLUG_RULE, siteSlugProblem } from '@/lib/site-slug';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import type { Page } from '@/types/laruHP';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
@@ -530,7 +530,8 @@ const ops: Module['ops'] = {
     async run(e: OpEnv) {
       const id = siteIdOf(e);
       const slug = (vText(e.values, 'slug') ?? '').trim().toLowerCase();
-      if (!isValidSiteSlug(slug)) throw fieldError('slug', `URLは${SITE_SLUG_RULE}`);
+      const problem = siteSlugProblem(slug);
+      if (problem) throw fieldError('slug', `${problem}。`);
       const r = await e.api('PATCH', `/api/sites/${id}`, { slug });
       if (r.status === 409 || r.status === 400) throw fieldError('slug', typeof r.data?.error === 'string' ? r.data.error : 'この URL は使えません。');
       need(r, 'URLを変更できませんでした');
