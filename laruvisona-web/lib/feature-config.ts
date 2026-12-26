@@ -24,7 +24,7 @@ export function featureConfig(env: Env = process.env): Record<string, boolean> {
     photosUnsplash: all('UNSPLASH_ACCESS_KEY'),
     googleReviews: all('GOOGLE_PLACES_API_KEY'),
     googleSearchConsole: all('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'),
-    pageSpeedKey: all('PAGESPEED_API_KEY'),
+    pageSpeedKey: any('PAGESPEED_API_KEY', 'GOOGLE_PLACES_API_KEY'),   // lib/pagespeed.ts の speedKey
     domains: all('RENDER_API_KEY', 'RENDER_SERVICE_ID'),
     domainTarget: !!renderTarget(env),
     domainProbe: !!probeSecret(),
