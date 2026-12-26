@@ -27,7 +27,11 @@ export type LaruStore = { get(k: string): Promise<string | null>; set(k: string,
 export type LaruAccess = { token: string; exp: number; sub: string; email: string; cid: string | null; perm: string | null };
 /** otp の method：totp＝認証アプリ（リカバリーコードも可）、email＝まだ確認していないメールアドレスへ送った確認コード */
 export type LaruStep = { kind: 'done' } | { kind: 'otp'; session: string; method: 'totp' | 'email' } | { kind: 'email_code'; session: string };
-export type LaruCompany = { cid: string; name: string; perm: string; current: boolean };
+/**
+ * 入っている会社。parent・stopped：エージェンシーの「クライアントの会社」（larubot の「Web の返事 10」の 2-4）。
+ * parent は、その人が親の会社（エージェンシー）にも入っているときだけ付く（その会社だけに招待された担当者には付かない）
+ */
+export type LaruCompany = { cid: string; name: string; perm: string; current: boolean; parent?: string; stopped?: true };
 
 /** larubot のプランの状態（19 回目の 3-1・3-2）。読めた項目だけを使う */
 export type StoreState = { store?: string; product?: string; state?: string; period_end?: string; auto_renew?: boolean };
@@ -35,11 +39,14 @@ export type ServicePlan = {
   plan?: string | null; source?: string | null; manage?: string | null; limit?: 'ok' | 'reached' | string; store?: StoreState | null;
   /** larubot の /in-app/ にある、そのサービスの画面（例：["setup"]＝設定の画面がある）。無ければ、アプリは入口を出さない（LARU CALL の設定だけは、前からある） */
   in_app_screens?: string[] | null;
-  /** 今月のチャットの AI の返事（LARUbot だけ。「Web の返事 08」の 3 章。上限の無い会社・数を読めないときは null＝何も出さない） */
+  /**
+   * 今月のチャットの AI の返事（LARUbot だけ。「Web の返事 08」の 3 章。上限の無い会社・数を読めないときは null＝何も出さない）。
+   * クライアントの会社では、エージェンシーの全部の会社の数（own が、この会社だけの数）。担当者には null
+   */
   ai_replies?: AiReplies | null;
 };
 /** level：warn は 8 割から。resets_on：0 に戻る日（日本時間・2027-01-01 の形） */
-export type AiReplies = { used: number; included: number; left: number; level: 'ok' | 'warn' | 'reached' | string; resets_on: string };
+export type AiReplies = { used: number; included: number; left: number; level: 'ok' | 'warn' | 'reached' | string; resets_on: string; own?: number };
 export type CallPlan = ServicePlan & {
   in_app?: boolean; setup?: 'ready' | 'preparing' | 'none' | null;
   /** 番号の用意代（お申し込みのときの 1 回だけ）：due＝まだ払っていない・paid＝払った（番号の用意を待っている）・無い／null＝かからない */
@@ -60,6 +67,11 @@ export type CompanyServices = {
   bot?: ServicePlan | null; seo?: ServicePlan | null; call?: CallPlan | null;
   /** 審査用の会社（試しの会社の印）。契約が無くても、電話・SEO の口が見本を返す（larubot の 21 回目の返事の 9-2） */
   sample_company?: boolean;
+  /**
+   * クライアントの会社だけに付く（larubot の「Web の返事 10」の 2-2）：どのエージェンシーの会社の契約で使えるか。
+   * state：active（使える）・stopped（この会社だけ、やめている）・ended（エージェンシーの契約が終わっている）
+   */
+  agency?: { cid: string; name: string; state: 'active' | 'stopped' | 'ended' } | null;
 };
 /** 削除の前に見せるもの（8 回目の 1-4）。deletes・leaves・timingText は larubot が決めた、そのまま出せる文 */
 export type DeletionPreview = {
@@ -275,7 +287,10 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
     async companies(): Promise<LaruCompany[]> {
       const r = await deps.http('GET', '/api/v1/me/companies', { bearer: await bearer() });
       if (r.status !== 200 || !Array.isArray(r.data?.companies)) throw new LaruAuthError('server_error');
-      return (r.data.companies as Record<string, unknown>[]).map((c) => ({ cid: String(c.cid), name: String(c.name ?? ''), perm: String(c.perm ?? ''), current: c.current === true }));
+      return (r.data.companies as Record<string, unknown>[]).map((c) => ({
+        cid: String(c.cid), name: String(c.name ?? ''), perm: String(c.perm ?? ''), current: c.current === true,
+        ...(typeof c.parent_cid === 'string' && c.parent_cid ? { parent: c.parent_cid } : {}), ...(c.stopped === true ? { stopped: true as const } : {}),
+      }));
     },
     /**
      * 会社のサービスごとのプラン（larubot の「プランの状態の口」・larubot.tokyo 側の 19 回目の 3 章）。
@@ -285,7 +300,9 @@ export function createLaruAuth(deps: { http: LaruHttp; store: LaruStore; now?: (
     async companyPlans(cid: string): Promise<CompanyServices> {
       const r = await deps.http('GET', `/api/v1/companies/${encodeURIComponent(cid)}/plans?usage=1`, { bearer: await bearer() });
       if (r.status !== 200 || !r.data || typeof r.data.services !== 'object' || r.data.services === null) throw errorOf(r, 'server_error');
-      return { ...(r.data.services as CompanyServices), sample_company: r.data.sample_company === true };
+      const a = (r.data.agency && typeof r.data.agency === 'object' ? r.data.agency : null) as Record<string, unknown> | null;
+      return { ...(r.data.services as CompanyServices), sample_company: r.data.sample_company === true,
+        ...(a && typeof a.cid === 'string' ? { agency: { cid: a.cid, name: String(a.name ?? '').slice(0, 100), state: a.state === 'stopped' || a.state === 'ended' ? a.state : 'active' as const } } : {}) };
     },
     request,
     /**

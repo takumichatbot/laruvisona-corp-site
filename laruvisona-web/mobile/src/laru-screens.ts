@@ -34,16 +34,18 @@ export type Ref =
   | { kind: 'web'; path: string }
   /** external：アプリの外で開く（LINE の公式の URL。LINE のアプリが入っていれば LINE が開く。larubot の 31 回目の 8 章） */
   | { kind: 'url'; url: string; external?: boolean }
-  /** HP の画面から、同じ会社の電話・チャット・SEO の画面（larubot の画面の記述）を開く（HP の記述だけ。版 4 から） */
+  /** HP の画面から、同じ会社の電話・チャット・SEO の画面（larubot の画面の記述）を開く（HP の記述だけ。版 4 から。account＝会社の設定・チームは版 6 から） */
   | { kind: 'laru'; service: LaruService; screen: string; params: Record<string, string> }
+  /** ほかの会社（エージェンシーのクライアントの会社）に切り替えてから開く（HP の記述だけ。版 6 から）。then が無ければ、その会社のホーム */
+  | { kind: 'company'; cid: string; then: Ref | null }
   /**
    * ファイルを開く（larubot の 32 回目の 1-3）：署名つきの URL（1 時間）。札のヘッダーは付けずに受け取り、アプリの中のブラウザで見せる（PDF・画像・CSV の
    * プレビューと共有）。name・type はファイルの名前と形（無いこともある）。信じる宛先（setFileOrigins）の URL だけ
    */
   | { kind: 'file'; url: string; name: string | null; type: string | null };
 
-export type LaruService = 'call' | 'chat' | 'seo';
-const LARU_SERVICES: readonly LaruService[] = ['call', 'chat', 'seo'];
+export type LaruService = 'call' | 'chat' | 'seo' | 'account';
+const LARU_SERVICES: readonly LaruService[] = ['call', 'chat', 'seo', 'account'];
 
 /**
  * 呼んでよい場所。文字のときは larubot の会社（cid）：/api/v1/companies/{cid}/app/ の下。
@@ -171,9 +173,10 @@ export type RunResult = { ok: true; value: Done } | FormFail;
 export const SCREENS_CLIENT = 'app; screens=2';
 /**
  * HP のサーバーへ知らせる版。3：写真の欄の「ほかの選び方」（sources）。4：電話・チャット・SEO の画面への行き先（laru）。
- * 5：スライド・写真つきカード・ご利用の流れ・会社概要の節を、プレビューに描ける（サーバーは、5 からのアプリにだけ「節を足す」に出す。2026-12-23）
+ * 5：スライド・写真つきカード・ご利用の流れ・会社概要の節を、プレビューに描ける（サーバーは、5 からのアプリにだけ「節を足す」に出す。2026-12-23）。
+ * 6：会社を切り替えて開く行き先（company）と、会社の設定・チームへの行き先（laru の account）。2026-12-27
  */
-export const HP_SCREENS_CLIENT = 'app; screens=5';
+export const HP_SCREENS_CLIENT = 'app; screens=6';
 
 /** 写真の、端末のほかの選び方（出す順） */
 export type PhotoSource = 'stock' | 'ai' | 'site';
@@ -293,6 +296,13 @@ export function parseRef(v: unknown, scope: Scope = ''): Ref | null {
     const l = typeof scope === 'string' ? null : obj(o.laru);
     if (!l || typeof l.screen !== 'string' || !SCREEN.test(l.screen) || !LARU_SERVICES.includes(l.service as LaruService)) return null;
     return { kind: 'laru', service: l.service as LaruService, screen: l.screen, params: refParams(l.params) };
+  }
+  if (o.company !== undefined) {
+    const cid = typeof scope === 'string' ? null : str(o.company, 200);
+    if (!cid || !/^[A-Za-z0-9_:.-]+$/.test(cid)) return null;
+    const then = o.then === undefined || o.then === null ? null : parseRef(o.then, scope);
+    // 先の行き先が読めない・さらに会社を替えるものは、押せるものとして出さない（別の所を開かない）
+    return o.then && (!then || then.kind === 'company') ? null : { kind: 'company', cid, then };
   }
   if (typeof o.native === 'string') {
     const id = str(o.id, ID_MAX);

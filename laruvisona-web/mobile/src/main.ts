@@ -31,7 +31,7 @@ import { hasServiceAccess } from '@/lib/subscription-access';
 import type { Block, Page as SitePage, SEOSettings, SiteSettings } from '@/types/laruHP';
 import { supabase, currentAccount, currentCompanyNow, signOutThisDevice, migrateLegacySession, forgetSessionAfterReinstall, usesLaru } from './auth';
 import { laruAuth } from './laru-auth';
-import type { CallPlan, CompanyServices, ServicePlan } from './laru-auth-core';
+import type { CallPlan, CompanyServices, LaruCompany, ServicePlan } from './laru-auth-core';
 import { createLaruData, type Article, type ArticleDetail, type ArticleStatus, type CannedReply, type ChatMemo, type Conversation, type ConversationDetail, type DataFail, type DataResult, type FormReceipt, type Listing, type Reception, type ReceptionDetail } from './laru-data';
 import { renderArticleBody } from './article-view';
 import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type MenuItem, type MenuService, type Ref, type Row, type Scope, type Screen, type ScreenRequest } from './laru-screens';
@@ -213,10 +213,11 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
       h('div', { class: 'bar-right' }, o.pill ?? null, right));
   app.replaceChildren(...[
     header,
-    h('main', { class: o.keep ? 'body still' : 'body' }, ...body),
+    h('main', { class: o.keep ? 'body still' : 'body' }, o.tab && !o.back ? clientStrip() : null, ...body),
     o.tab ? tabBar(o.tab) : null,
     CONFIG.envLabel ? h('p', { class: 'env', text: `接続先：${CONFIG.envLabel}` }) : null,
   ].filter((n): n is HTMLElement => n !== null));
+  if (o.tab && !o.back && account && usesLaru() && companiesKept?.who !== account.id) void knowCompanies().then(paintClientStrip);
   if (o.keep) return;
   placeAt(0);
   // 読み上げ（VoiceOver）の人にも、画面が替わったことが分かるように、見出しへ移る（押したボタンは、もう画面に無い）
@@ -618,19 +619,21 @@ async function afterLoginNow(answered: boolean) {
 function afterCompanySwitch() {
   site = null;
   forgetPlans(); hpSite = null;
+  // 作ったばかりのクライアントの会社は、控えに無い：切り替えたら読み直す（いちばん上の「開いています」のため）
+  if (!companiesKept?.list.some((c) => c.cid === laruAuth.companyNow())) companiesKept = null;
   if (account) void pushAfterLogin(account.id);
 }
 
 /** 知らせの会社が、いまの会社と違えば、先に切り替える。切り替えられなければ、ホームにわけを出して false */
-async function openNoticeCompany(cid: string | null | undefined): Promise<boolean> {
+async function openNoticeCompany(cid: string | null | undefined, sorry = '知らせの会社を開けませんでした（その会社に所属していないか、通信できませんでした）。'): Promise<boolean> {
   if (!cid || !usesLaru() || laruAuth.companyNow() === cid) return true;
   try {
     await laruAuth.switchCompany(cid);
     afterCompanySwitch();
     return true;
   } catch {
-    await homeScreen();
-    toast('知らせの会社を開けませんでした（その会社に所属していないか、通信できませんでした）。');
+    if (sorry.startsWith('知らせ')) await homeScreen();   // 知らせから来たとき：下に画面が無いことがある。画面の中の操作では、その画面に残る
+    toast(sorry);
     return false;
   }
 }
@@ -890,11 +893,18 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     // プランの入口：まとめのすぐ下（2026-12-25・オーナーの実機のテスト：プランを、登録や変更をしてもらえる分かりやすい所に）。
     // いまのご契約は、読めたら 2 行目に出す（読めないときは、入口の言葉のまま）
     const plansNow = h('span', { class: 'meta', 'data-testid': 'home-plans-now', text: '料金・申し込み・変更・解約' });
-    const plansEntry = usesLaru() ? h('ul', { class: 'list plans-entry' }, h('li', {},
+    // エージェンシーの会社：毎日使うクライアント管理へ、ホームからも行ける（契約を読めてから出す）
+    const agencyEntry = h('li', { hidden: true }, h('button', { type: 'button', class: 'row', 'data-testid': 'home-agency', onClick: () => void laruScreen('hp', 'hp.agency', {}, () => void go('home'), { title: 'クライアント管理' }) },
+      h('span', { class: 'row-main' }, h('span', { class: 'name', text: 'クライアント管理' }), h('span', { class: 'meta', text: 'クライアントの会社とサイト・未読の問い合わせ' })), icon('chevron', 18)));
+    const plansEntry = usesLaru() ? h('ul', { class: 'list plans-entry' }, agencyEntry, h('li', {},
       h('button', { type: 'button', class: 'row', 'data-testid': 'home-plans', onClick: () => void plansScreen('hp') },
         h('span', { class: 'row-main' }, h('span', { class: 'name', text: 'プランとお支払い' }), plansNow), icon('chevron', 18)))) : null;
     // サービスごとに 1 かたまり（名前の途中では折り返さない）
-    if (plansEntry) void servicesP.catch(() => null).then((sv) => plansSummary(sv)).then((items) => { if (items.length && live(t)) plansNow.replaceChildren(...items.map((text) => h('span', { class: 'plans-now-item', text }))); }, () => undefined);
+    if (plansEntry) void servicesP.catch(() => null).then((sv) => plansSummary(sv)).then((items) => {
+      if (!live(t)) return;
+      if (items.length) plansNow.replaceChildren(...items.map((text) => h('span', { class: 'plans-now-item', text })));
+      agencyEntry.hidden = !(hpPlan?.plan === 'agency' && (hpPlan.status === 'active' || hpPlan.status === 'trialing'));
+    }, () => undefined);
     const offer = h('div', { class: 'offer-slot', hidden: true });
     const paintOffer = (sv: CompanyServices | null) => {
       if (!canOffer || offer.childElementCount || !(sites.some((x) => x.published) || (data.contacts?.length ?? 0) > 0 || (['call', 'chat', 'seo'] as const).some((k) => { const p = planOf(sv, k); return !!p?.plan && p.plan !== 'free'; }))) return;
@@ -975,9 +985,10 @@ function startSection(sites: SiteRow[], services: CompanyServices | null, t: Tic
     h('button', { type: 'button', class: `item two svc-${svc}`, 'data-testid': `start-${id}`, onClick: () => void press() },
       serviceChip(svc), h('span', { class: 'item-main' }, h('span', { class: 'item-title', text: title }), h('span', { class: 'item-meta', text: sub })), icon('chevron', 18)));
   const waiting = sites.length === 1 && !sites[0].published ? sites[0] : null;
-  if (!sites.length) rows.push(row('hp', 'site', 'ホームページを作る', '質問に答えると、下書きができます。作る・直す・プレビューは無料です。', () => go('hp')));
-  else if (waiting) rows.push(row('hp', 'publish', 'ホームページを公開する', `「${waiting.name}」は、まだ公開していません。残りの手順を見る`, () => openSiteHome(waiting.id)));
-  if (services && !inUse(planOf(services, 'call'))) rows.push(row('call', 'call', 'AI の電話受付を試す', 'その場で AI と話して、受け付けの様子を確かめられます。', tryCall));
+  const staff = !!services?.agency && !clientNow();   // クライアントの会社だけの担当者：サイトを作るのは、代理店の人
+  if (!sites.length && !staff) rows.push(row('hp', 'site', 'ホームページを作る', '質問に答えると、下書きができます。作る・直す・プレビューは無料です。', () => go('hp')));
+  if (waiting) rows.push(row('hp', 'publish', 'ホームページを公開する', `「${waiting.name}」は、まだ公開していません。残りの手順を見る`, () => openSiteHome(waiting.id)));
+  if (services && !services.agency && !inUse(planOf(services, 'call'))) rows.push(row('call', 'call', 'AI の電話受付を試す', 'その場で AI と話して、受け付けの様子を確かめられます。', tryCall));
   if (!rows.length) return null;
   return h('section', { class: 'section', 'aria-label': 'はじめに', 'data-testid': 'home-start' },
     h('div', { class: 'section-head' }, h('h2', { class: 'section-title', text: 'はじめに' }),
@@ -1328,6 +1339,10 @@ type ListState = 'all' | 'open';
 type ArticleFilter = 'all' | ArticleStatus;
 type Body = Array<Node | null | false>;
 const planOf = (services: CompanyServices | null, svc: LaruSvc): ServicePlan | null => services?.[TAB_SERVICE[svc] as 'call' | 'bot' | 'seo'] ?? null;
+/** クライアントの会社（契約は代理店の会社のもの） */
+const CLIENT_PLAN = '代理店のご契約で使えます';
+const CLIENT_CALL = 'AI の電話受付（LARU CALL）は、いまは代理店の会社だけで使えます。';
+const CLIENT_LIMIT = '今月の AI の返事は、上限に達しました（来月1日にもどります）。それまでのお問い合わせは「担当者待ち」に入るので、ここから返信してください。';
 /** その会社が、そのサービスを使っているか（プランか、付いている元のどちらかがある） */
 const inUse = (sp: ServicePlan | null) => !!sp && !!(sp.plan || sp.source);
 
@@ -1348,8 +1363,65 @@ const companyNames = new Map<string, string>();
 const companyName = () => companyNames.get(usesLaru() ? laruAuth.companyNow() ?? '' : '') ?? '';
 async function readCompanyName(): Promise<string> {
   if (!usesLaru()) return '';
-  try { for (const c of await laruAuth.companies()) if (c.name.trim()) companyNames.set(c.cid, c.name.trim()); } catch { /* 読めなければ、いまのまま */ }
+  await knowCompanies(true);
   return companyName();
+}
+
+/* ── エージェンシーの「クライアントの会社」（larubot の「Web の返事 10」の 2 章・2026-12-27） ──
+  ・会社ごとに、チャット・会話・記事・サイト・担当者が分かれている。代理店の会社の人は、どのクライアントの会社にも同じ役割で入れる
+  ・アプリは、いつも 1 つの会社を開く（電話・チャット・HP・SEO の全部が、その会社のもの）。クライアントの会社を開いているあいだは、
+    下のタブのある画面のいちばん上に、会社の名前と「代理店に戻る」を出す（取り違えないように）
+  ・契約は代理店の会社のもの。クライアントの会社では、買う・変えるの案内を出さない */
+let companiesKept: { who: string; list: LaruCompany[] } | null = null;
+let companiesReading: Promise<LaruCompany[]> | null = null;
+function keepCompanies(list: LaruCompany[]) {
+  companiesKept = { who: account?.id ?? '', list };
+  for (const c of list) if (c.name.trim()) companyNames.set(c.cid, c.name.trim());
+}
+/** 入っている会社の一覧（覚えていれば、それ）。読めなければ、いまのまま */
+function knowCompanies(force = false): Promise<LaruCompany[]> {
+  if (!usesLaru() || !account) return Promise.resolve([]);
+  if (!force && companiesKept?.who === account.id) return Promise.resolve(companiesKept.list);
+  companiesReading ??= laruAuth.companies().then((list) => { keepCompanies(list); return list; }, () => companiesKept?.list ?? []).finally(() => { companiesReading = null; });
+  return companiesReading;
+}
+/** 代理店の会社の人が、いま開いているクライアントの会社。ふつうの会社・その会社だけの担当者（親の会社に入っていない人）は null */
+function clientNow(): LaruCompany | null {
+  const cid = usesLaru() ? laruAuth.companyNow() : null;
+  const c = cid && companiesKept && companiesKept.who === account?.id ? companiesKept.list.find((x) => x.cid === cid) : null;
+  return c?.parent ? c : null;
+}
+function clientStrip(): HTMLElement | null {
+  const c = clientNow();
+  return c ? h('div', { class: 'client-strip', 'data-testid': 'client-strip' },
+    h('p', {}, h('b', { text: c.name || 'クライアントの会社' }), 'を開いています'),
+    h('button', { type: 'button', 'data-testid': 'client-back', onClick: () => void backToAgency() }, '代理店に戻る')) : null;
+}
+/** 会社の一覧が、画面より後に届いたとき：いまの画面のいちばん上に足す */
+function paintClientStrip() {
+  const main = document.querySelector('main');
+  if (!main || !currentTab || backAction || main.querySelector('[data-testid="client-strip"]')) return;
+  const el = clientStrip();
+  if (el) main.prepend(el);
+}
+/** 代理店の会社へ戻って、クライアント管理を開く */
+async function backToAgency() {
+  const c = clientNow();
+  if (!c?.parent || !(await confirmLeave('company')) || !(await openNoticeCompany(c.parent, '代理店の会社を開けませんでした。電波の良い所で、もう一度お試しください。'))) return;
+  return laruScreen('hp', 'hp.agency', {}, () => void go('hp'), { title: 'クライアント管理' });
+}
+/** 会社を切り替えてから開く（クライアント管理の行・ボタン）。戻ると、その会社の、同じタブの最初の画面へ */
+async function openInCompany(ref: Extract<Ref, { kind: 'company' }>) {
+  if (!(await confirmLeave('company')) || !(await openNoticeCompany(ref.cid, 'この会社を開けませんでした。会社から外れたか、通信できませんでした。'))) return;
+  const to = ref.then;
+  const hp: Back = () => void go('hp');
+  if (to?.kind === 'screen') {
+    if (to.params.site) hpSite = to.params.site;
+    return to.screen === 'hp.home' ? void sitesScreen() : void laruScreen('hp', to.screen, to.params, hp);
+  }
+  if (to?.kind === 'native' && to.target === 'hp.editor') { hpSite = to.id; return void openSite(to.id, { back: () => void go('hp'), focus: to.focus }); }
+  if (to?.kind === 'laru') { const { service } = to; return void laruScreen(service, to.screen, to.params, () => void (service === 'account' ? accountScreen() : go(service))); }
+  return void homeScreen();
 }
 /** 契約が変わったかもしれないとき（購入・復元・会社の切り替え・ログイン・ログアウト）：覚えているプランを捨てる */
 function forgetPlans() { hpPlan = null; plansCache = null; menuCache = null; formsKept = null; }
@@ -1446,6 +1518,7 @@ const talkKey = (l: TalkLine) => [l.side, l.who, l.text, l.at ? hm(l.at) : '', l
 
 /** いまのご契約のまとめ（ホームの「プランとお支払い」の 2 行目）。有料のものだけ、サービスごとに並べる。無ければ、無料であることを書く。読めなければ空 */
 async function plansSummary(services: CompanyServices | null): Promise<string[]> {
+  if (services?.agency) return [services.agency.state === 'active' ? CLIENT_PLAN : '代理店のご契約が、いまは使えません'];
   const parts: string[] = [];
   let hp = '';
   try {
@@ -1471,10 +1544,11 @@ async function plansSummary(services: CompanyServices | null): Promise<string[]>
 function planLine(svc: LaruSvc, services: CompanyServices | null): HTMLElement | null {
   const sp = planOf(services, svc);
   if (!usesLaru() || !inUse(sp)) return null;
-  const name = sp!.source === 'laru_hp' ? 'LARU HP のプランに含む' : laruPlanName(TAB_SERVICE[svc], sp!.plan) || 'ご契約中';
+  const name = services?.agency ? (services.agency.state === 'active' ? '代理店のご契約' : '代理店のご契約が使えません')
+    : sp!.source === 'laru_hp' ? 'LARU HP のプランに含む' : laruPlanName(TAB_SERVICE[svc], sp!.plan) || 'ご契約中';
   return h('button', { type: 'button', class: 'plan-line', 'data-testid': 'svc-plan-top', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) },
     h('span', { class: 'plan-line-now' }, h('span', { class: 'plan-line-label', text: 'プラン' }), h('span', { class: 'plan-line-name', text: name })),
-    h('span', { class: 'plan-line-go' }, '変更・お支払い', icon('chevron', 16)));
+    h('span', { class: 'plan-line-go' }, services?.agency ? 'くわしく' : '変更・お支払い', icon('chevron', 16)));
 }
 
 /** タブの下：設定（LARU CALL）と、この会社の今のプラン */
@@ -1495,7 +1569,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
       h('h2', { class: 'section-title', text: title }),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-menu', onClick: () => void menuScreen(svc) }, `${sv.product} のメニュー（設定・道具）`),
       outButton, outHint,
-      ...contractNotes(sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp) : null, call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null),
+      ...contractNotes(sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp, services?.agency) : null, call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, 'プランとお支払い'));
   }
   return h('section', { class: 'section', 'aria-label': title, 'data-testid': 'svc-footer' },
@@ -1506,7 +1580,7 @@ function serviceFooter(svc: LaruSvc, cid: string, services: CompanyServices | nu
     // チャット・SEO の設定の画面は、larubot が「ある」と答えたときだけ入口を出す（plans の in_app_screens に "setup"）
     svc !== 'call' && hasSetupScreen(sp) ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-setup', onClick: () => void openSetup(svc, cid) }, `${sv.product} の設定`) : null,
     svc !== 'call' && hasSetupScreen(sp) ? h('p', { class: 'hint', text: 'larubot.tokyo の画面が開きます（はじめての時は、LARU アカウントでログインします）。' }) : null,
-    ...contractNotes(sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp) : null, call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null),
+    ...contractNotes(sp && inUse(sp) ? laruServiceNote(TAB_SERVICE[svc], sv.product, svc === 'chat' ? { ...sp, limit: undefined } : sp, services?.agency) : null, call && call.limit !== 'reached' ? callStatusNote(call, 'tab') : null),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'svc-plans', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) }, 'プランとお支払い'));
 }
 
@@ -1584,7 +1658,7 @@ function toast(text: string) {
 function lockedSheet(svc: ScreenSvc, item: MenuItem) {
   const s = openSheet({ title: item.title, text: item.locked?.reason ?? 'いまのプランでは使えません。', testid: 'locked-sheet' },
     h('div', { class: 'sheet-actions' },
-      h('button', { type: 'button', class: 'primary', 'data-testid': 'locked-plans', onClick: () => { s.close(); void leaveTo(() => (svc === 'account' ? plansScreen('hp', null, '', () => void accountScreen()) : plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)))); } }, 'プランを見る'),
+      plansCache?.services.agency ? null : h('button', { type: 'button', class: 'primary', 'data-testid': 'locked-plans', onClick: () => { s.close(); void leaveTo(() => (svc === 'account' ? plansScreen('hp', null, '', () => void accountScreen()) : plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)))); } }, 'プランを見る'),
       h('button', { type: 'button', class: 'secondary', onClick: () => s.close() }, 'とじる')));
 }
 
@@ -1775,6 +1849,7 @@ function toMenuLists() {
 /** 画面の記述の中の行き先を開く。reloadSelf：先の画面で何かを変えて戻ったとき、いまの画面を読み直す */
 function openRef(t: Ticket, svc: ScreenSvc, ref: Ref, reloadSelf: () => unknown) {
   if (ref.kind === 'tel') { location.href = `tel:${ref.number}`; return; }
+  if (ref.kind === 'company') return void openInCompany(ref);
   if (ref.kind === 'plans') return void leaveTo(() => plansScreen(ref.service, null, '', () => void reloadSelf()));
   // 開くと内容を AI の会社へ送る画面（ブラウザで AI と話して試す＝マイクの音声）は、開く前に同意を確かめる
   if (ref.kind === 'web') return void (async () => { if (!opensAiPage(ref.path) || (await ensureAi())) void openInApp(ref.path, () => void reloadSelf()); })();
@@ -1839,9 +1914,15 @@ async function ownSite(): Promise<SiteRow | null> {
 }
 
 /** ご契約前の会社：紹介と、プランの画面への入口（LARU CALL は、AI の電話受付のお試しも） */
-function serviceBefore(svc: LaruSvc) {
+function serviceBefore(svc: LaruSvc, services: CompanyServices | null) {
   const sv = SERVICES[svc];
-  page({ title: sv.product, eyebrow: sv.label, tab: svc, pill: tag('ご契約前', 'muted'), refresh: () => ({ call: callScreen, chat: chatScreen, seo: seoScreen })[svc]({ quiet: true }) },
+  const refresh = () => ({ call: callScreen, chat: chatScreen, seo: seoScreen })[svc]({ quiet: true });
+  // クライアントの会社では買えない：申し込みの案内の代わりに、わけを出す
+  if (services?.agency) {
+    return page({ title: sv.product, eyebrow: sv.label, tab: svc, refresh },
+      note(svc === 'call' ? CLIENT_CALL : clientStateText(services.agency), svc === 'call' ? 'info' : 'warn', 'svc-client'), ...(svc === 'call' ? introBody(svc) : []));
+  }
+  page({ title: sv.product, eyebrow: sv.label, tab: svc, pill: tag('ご契約前', 'muted'), refresh },
     ...introBody(svc),
     h('div', { class: 'note info', 'data-testid': 'svc-before' },
       `この会社では、まだ ${sv.product} を使っていません。プランは、このアプリの中で申し込めます。`,
@@ -1874,7 +1955,7 @@ async function openService<T>(svc: LaruSvc, t: Ticket, quiet: boolean, retry: ()
   if (!live(t)) return null;
   // ご契約前：ふつうは紹介を出す。審査用の会社（sample_company）は、契約が無くても口が見本を返すので、呼ぶ
   const before = !!services && !inUse(planOf(services, svc));
-  if (before && !services?.sample_company) { take(t); serviceBefore(svc); return null; }
+  if (before && !services?.sample_company) { take(t); serviceBefore(svc, services); return null; }
   const r = await load(cid);
   if (!live(t)) return null;
   noteAvailability(cid, svc, r);
@@ -1882,7 +1963,7 @@ async function openService<T>(svc: LaruSvc, t: Ticket, quiet: boolean, retry: ()
   if (r.reason === 'error' && !r.relogin && stay(t)) return null;   // 読み直しが、通信やサーバーの不調で失敗：出ている一覧を残す
   take(t);
   if (r.relogin) loginScreen(SESSION_OVER);
-  else if (before && r.reason !== 'error') serviceBefore(svc);   // 見本が出なかった：ご契約前の紹介へ
+  else if (before && r.reason !== 'error') serviceBefore(svc, services);   // 見本が出なかった：ご契約前の紹介へ
   else serviceFail(svc, r, cid, services, retry);
   return null;
 }
@@ -2247,7 +2328,8 @@ async function chatScreen(o: { state?: ListState; quiet?: boolean } = {}) {
   if (!live(t)) return;
   page({ title: 'LARUbot', eyebrow: 'チャット', tab: 'chat', refresh: () => reload(true), keep: quiet, pill: menuGroups(menu, 'chat').length ? menuPill('chat') : before ? tag('ご契約前', 'muted') : null },
     before ? beforeNote('chat') : planLine('chat', services),
-    services?.bot?.limit === 'reached' ? note(CHAT_LIMIT, 'warn', 'chat-limit')
+    services?.agency && services.agency.state !== 'active' ? note(clientStateText(services.agency), 'warn', 'chat-client-off') : null,
+    services?.bot?.limit === 'reached' ? note(services.agency ? CLIENT_LIMIT : CHAT_LIMIT, 'warn', 'chat-limit')
       : services?.bot?.ai_replies?.level === 'warn' ? note(`今月の AI の返事は、残り ${count(services.bot.ai_replies.left)} 回です（${count(services.bot.ai_replies.included)} 回のうち）。来月1日に、0 から数え直します。`, 'info', 'chat-limit-near') : null,
     list.sample ? sampleLine() : null,
     fresh ? firstUse(t, 'chat', menu, () => reload(false), [
@@ -3836,7 +3918,7 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
   const menuP = companyMenu();
   const prefsP = readPushPrefs();
   const aiP = aiAnswerNow(account?.id ?? '');
-  try { companies = await laruAuth.companies(); }
+  try { companies = await laruAuth.companies(); keepCompanies(companies); }
   catch (e) {
     if (!live(t)) return;
     if (e instanceof LaruAuthError && e.code === 'login_required') return loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
@@ -3849,7 +3931,7 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
   if (!live(t)) return;
   const status = (st?.subscription_status as string | null | undefined) ?? null;
   const cancelableFrom = st ? ymd(st.cancelable_from as string | null) : '';
-  const unpaid = status === 'past_due' || status === 'unpaid'
+  const unpaid = (status === 'past_due' || status === 'unpaid') && st?.client_company !== true
     ? note(`LARU HP のお支払いが確認できていないため、公開できないことがあります。${payWhere(st?.billing_source)}`, 'warn', 'why-unavailable')
     : null;
   const pushSection = pushSectionOf(t, push, prefs);
@@ -3869,7 +3951,7 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
   page({ title: 'アカウントと契約', self: true, back: () => void go('home'), refresh: () => accountScreen(), keep: quiet },
     h('dl', { class: 'kv', 'data-testid': 'contract' },
       h('dt', { text: 'ログイン中' }), h('dd', { text: account?.email ?? '' }),
-      h('dt', { text: '会社' }), h('dd', { 'data-testid': 'company-current', text: current ? `${current.name}（${PERM_LABEL[current.perm] ?? current.perm}）` : '—' })),
+      h('dt', { text: '会社' }), h('dd', { 'data-testid': 'company-current', text: current ? `${current.name}（${[current.parent ? 'クライアントの会社' : '', PERM_LABEL[current.perm] ?? current.perm].filter(Boolean).join('・')}）` : '—' })),
     loadError ? note(loadError, 'error', 'company-error') : null,
     h('h2', { text: 'プランとお支払い' }),
     h('ul', { class: 'list', 'data-testid': 'contracts' }, ...SERVICE_ORDER.map((k) => h('li', {},
@@ -3883,11 +3965,7 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
     // まとまりが 1 つだけのとき（「会社」）は、その見出しを出さない（上の「会社の設定」と重なるため）
     ...(companyGroups.length ? renderMenu(companyGroups.length === 1 ? [{ ...companyGroups[0], title: null }] : companyGroups, (item) => openMenuItem(t, 'account', item, () => accountScreen())) : []),
     companies.length > 1 ? h('h2', { text: '会社の切り替え' }) : null,
-    companies.length > 1 ? h('ul', { class: 'list', 'data-testid': 'company-list' },
-      ...companies.map((c) => h('li', {}, h('button', { type: 'button', class: 'row', 'data-testid': `company-${c.cid}`, 'aria-current': c.current ? 'true' : undefined,
-        onClick: () => { if (!c.current) void switchTo(c.cid); } },
-      h('span', { class: 'row-main' }, h('span', { class: 'name', text: c.name }), h('span', { class: 'meta', text: PERM_LABEL[c.perm] ?? c.perm })),
-      c.current ? tag('開いています', 'live') : icon('chevron', 18))))) : null,
+    ...(companies.length > 1 ? companyChoices(companies, (cid) => void switchTo(cid)) : []),
     companyNote,
     h('h2', { text: '表示' }),
     h('div', { class: 'segmented', role: 'group', 'aria-label': '画面の色' },
@@ -3918,6 +3996,27 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
     h('h2', { text: 'アカウントの削除' }),
     h('button', { type: 'button', class: 'secondary danger', 'data-testid': 'delete-start', onClick: () => void laruDeleteScreen() }, 'アカウントの削除へ進む'));
 }
+/** 会社の一覧（切り替え）。クライアントの会社は、代理店の会社の下にまとめて並べる。多いときは、名前でさがせる */
+function companyChoices(companies: LaruCompany[], pick: (cid: string) => void): HTMLElement[] {
+  const under = (c: LaruCompany) => !!c.parent && companies.some((x) => x.cid === c.parent);
+  const row = (c: LaruCompany) => h('li', {}, h('button', { type: 'button', class: `row${under(c) ? ' sub' : ''}`, 'data-testid': `company-${c.cid}`, 'data-name': c.name.toLowerCase(), 'aria-current': c.current ? 'true' : undefined,
+    onClick: () => { if (!c.current) pick(c.cid); } },
+  h('span', { class: 'row-main' }, h('span', { class: 'name', text: c.name || '名前のない会社' }),
+    h('span', { class: 'meta', text: [c.parent ? 'クライアントの会社' : '', PERM_LABEL[c.perm] ?? c.perm, c.stopped ? 'やめています' : ''].filter(Boolean).join('・') })),
+  c.current ? tag('開いています', 'live') : icon('chevron', 18)));
+  const list = h('ul', { class: 'list', 'data-testid': 'company-list' },
+    ...companies.filter((c) => !under(c)).flatMap((c) => [row(c), ...companies.filter((x) => x.parent === c.cid).map(row)]));
+  if (companies.length <= 8) return [list];
+  const none = h('p', { class: 'empty-line', 'data-testid': 'company-none', text: '当てはまる会社はありません。', hidden: true });
+  const input = h('input', { type: 'search', class: 'input menu-search', placeholder: '会社の名前でさがす', 'aria-label': '会社をさがす', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '60', 'data-testid': 'company-search' });
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    let shownCount = 0;
+    for (const li of Array.from(list.children) as HTMLElement[]) { const hit = !q || (li.querySelector<HTMLElement>('.row')?.dataset.name ?? '').includes(q); li.hidden = !hit; if (hit) shownCount++; }
+    none.hidden = shownCount > 0;
+  });
+  return [input, list, none];
+}
 /** この端末に保存したログインの情報（保存しているときだけ） */
 function savedLoginSection(): HTMLElement[] {
   const k = keepNow();
@@ -3931,6 +4030,11 @@ function savedLoginSection(): HTMLElement[] {
 /** その会社の、サービスの今の契約：[プランの名前（窓口）, これから（次の更新日・この日で終わる・上限）] */
 function contractLines(service: ServiceKey, st: Record<string, unknown> | null, services: CompanyServices | null): [string, string] {
   const from = (name: string, src: string) => (src ? `${name}（${src}）` : name);
+  if (st?.client_company === true || services?.agency) {
+    if (service === 'call') return ['この会社では使えません（代理店の会社だけ）', ''];
+    const on = services?.agency ? services.agency.state === 'active' : st?.effective_plan === 'agency';
+    return [on || (service === 'hp' && st?.effective_plan === 'agency') ? CLIENT_PLAN : '代理店のご契約が、いまは使えません', ''];
+  }
   if (service === 'hp') {
     if (!st) return ['読み込めませんでした', ''];
     const nameOf = (plan: unknown) => PLANS.find((d) => d.service === 'hp' && d.plan === plan)?.name;
@@ -3997,9 +4101,19 @@ function laruPlanName(service: ServiceKey, plan: string | null | undefined): str
   if (plan === 'free') return '無料プラン';
   return PLANS.find((d) => d.service === service && d.plan === plan)?.name ?? plan.charAt(0).toUpperCase() + plan.slice(1);
 }
+/** クライアントの会社の、いまの状態（代理店の契約で使える・この会社だけやめている・契約が使えない） */
+const clientStateText = (a: NonNullable<CompanyServices['agency']>): string => (a.state === 'stopped'
+  ? 'この会社は、代理店が「やめる」にしています。チャットと、記事の自動の作成は止まっています。内容は残っています。'
+  : a.state === 'ended' ? '代理店のご契約が、いまは使えない状態です。チャットと、記事の自動の作成は止まっています。内容は残っています。代理店の方にご確認ください。'
+    : `この会社は、代理店${a.name ? `「${a.name}」` : ''}のご契約で使えます。`);
 /** この会社の、そのサービスの今の契約（larubot の答えから） */
-function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan): HTMLElement | null {
+function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan, agency: CompanyServices['agency'] = null): HTMLElement | null {
   if (!sp.plan && !sp.source) return null;
+  if (agency) {
+    const r = service === 'bot' ? sp.ai_replies ?? null : null;   // 担当者には、larubot が数を出さない
+    const used = r ? ` 今月の AI の返事：${typeof r.own === 'number' ? `この会社 ${count(r.own)} 回・` : ''}代理店の全部の会社で ${count(r.used)} / ${count(r.included)} 回（来月1日に 0 にもどります）。` : '';
+    return note(`${clientStateText(agency)}${used}`, agency.state === 'active' ? 'info' : 'warn', 'plans-current');
+  }
   const until = sp.store ? renewalText({ end: sp.store.period_end ?? null, on: sp.store.auto_renew ?? null, next: null }, true) : '';
   // LARU HP のプランに含む分：プランの名前は LARU HP のもの（ここでは出さない）。無料は「無料プラン」だけ。名前の無い個別のご契約は、元だけ
   const name = sp.source === 'laru_hp' ? '' : laruPlanName(service, sp.plan);
@@ -4075,6 +4189,26 @@ async function nextSteps(d: ItemDef): Promise<HTMLElement | null> {
     h('h2', { class: 'section-title', text: '次にすること' }), h('ul', { class: 'items' }, ...rows.map((el) => h('li', {}, el))));
 }
 
+/** クライアントの会社の「プランとお支払い」：契約は代理店の会社のもの。ここでは買わない・変えない（ストアも larubot も、購入を断る） */
+function clientPlansScreen(t: Ticket, services: CompanyServices | null, st: Record<string, unknown> | null, back: () => void, keep: boolean, refresh: () => unknown) {
+  if (!live(t)) return;
+  take(t);
+  const mine = clientNow();
+  const a = services?.agency ?? null;
+  const bot = services?.bot ?? null;
+  const line = (label: string, text: string) => [h('dt', { text: label }), h('dd', { text })];
+  const [hp] = contractLines('hp', st, services);
+  page({ title: 'プランとお支払い', svc: 'home', back, refresh, keep },
+    (a && bot ? laruServiceNote('bot', SERVICE_INFO.bot.product, { ...bot, source: bot.source ?? 'laru_hp' }, a) : null) ?? note('この会社は、代理店のご契約で使えます。', 'info', 'plans-current'),
+    h('dl', { class: 'kv', 'data-testid': 'client-plans' },
+      ...line('ホームページ', hp), ...line('チャット', contractLines('bot', st, services)[0]), ...line('SEO の記事', contractLines('seo', st, services)[0]), ...line('電話', contractLines('call', st, services)[0])),
+    h('p', { class: 'hint', text: 'この会社での契約・お支払いはありません。プランの変更は、代理店の会社の「プランとお支払い」で行います。' }),
+    mine?.parent && !mine.stopped ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'client-agency-plans', onClick: () => void (async () => {
+      if (await openNoticeCompany(mine.parent, '代理店の会社を開けませんでした。電波の良い所で、もう一度お試しください。')) void plansScreen('hp');
+    })() }, '代理店の会社のプランを見る') : null,
+    backHomeButton());
+}
+
 async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = null, message = '', back: () => void = () => void go('home'), bought: ItemDef | null = null): Promise<void> {
   if (!account) return loginScreen();
   const t = begin(true);
@@ -4099,6 +4233,9 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const unread = statusR.status === 'rejected' || servicesR.status === 'rejected';   // この会社の契約を読めなかった
   if (quiet && unread && stay(t)) return;
   const services: CompanyServices | null = servicesR.status === 'fulfilled' ? servicesR.value : null;
+  if ((statusR.status === 'fulfilled' && (statusR.value as { client_company?: boolean }).client_company === true) || services?.agency) {
+    return clientPlansScreen(t, services ?? await companyServices(), statusR.status === 'fulfilled' ? statusR.value : null, back, quiet, () => plansScreen(service, null, '', back));
+  }
   if (services && cidNow) plansCache = { cid: cidNow, at: Date.now(), services };   // タブ・ホームも、いま読んだプランを使う
   const svcPlan: ServicePlan | null = service === 'hp' ? null : (services?.[service as 'bot' | 'seo' | 'call'] ?? null);
   const callPlan: CallPlan | null = service === 'call' ? (services?.call ?? null) : null;

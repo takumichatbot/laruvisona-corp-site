@@ -94,7 +94,8 @@ test('新着：この端末でまだ見ていない受付だけ。はじめて�
 test('HP の画面から、電話・チャット・SEO の画面へ（laru）。HP の記述だけ・決めたサービスだけ', () => {
   assert.deepEqual(parseRef({ laru: { service: 'chat', screen: 'bot.crm.forms' } }, HP), { kind: 'laru', service: 'chat', screen: 'bot.crm.forms', params: {} });
   assert.deepEqual(parseRef({ laru: { service: 'call', screen: 'call.bookings', params: { month: '2026-12', n: 3 } } }, HP), { kind: 'laru', service: 'call', screen: 'call.bookings', params: { month: '2026-12', n: '3' } });
-  for (const v of [{ laru: { service: 'account', screen: 'account.team' } }, { laru: { service: 'chat', screen: '../x' } }, { laru: { service: 'chat' } }, { laru: 'chat' }, { laru: null }]) assert.equal(parseRef(v, HP), null, JSON.stringify(v));
+  assert.deepEqual(parseRef({ laru: { service: 'account', screen: 'account.team' } }, HP), { kind: 'laru', service: 'account', screen: 'account.team', params: {} }, '会社の設定・チーム（版 6 から）');
+  for (const v of [{ laru: { service: 'admin', screen: 'account.team' } }, { laru: { service: 'chat', screen: '../x' } }, { laru: { service: 'chat' } }, { laru: 'chat' }, { laru: null }]) assert.equal(parseRef(v, HP), null, JSON.stringify(v));
   assert.equal(parseRef({ laru: { service: 'chat', screen: 'bot.crm.forms' } }, CID), null, 'larubot の記述では使わない');
 });
 
