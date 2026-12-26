@@ -60,7 +60,12 @@ export default function TryPhone() {
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   // キーボードで進めているとき：次に押す所へ、続けて移れるように
   const keys = useRef(false);
-  useEffect(() => { if (keys.current) { keys.current = false; box.current?.querySelector<HTMLElement>('.la-hot[data-next="1"], .la-again, .la-hot')?.focus({ preventScroll: true }); } }, [now]);
+  useEffect(() => {
+    if (!keys.current) return;
+    keys.current = false;
+    const pick = (q: string) => box.current?.querySelector<HTMLElement>(q) ?? null;
+    (pick('.la-hot[data-next="1"]') ?? pick('.la-again') ?? pick('.la-hot'))?.focus({ preventScroll: true });
+  }, [now]);
 
   const go = useCallback((to: ScreenName, how: 'push' | 'back' | 'fade') => {
     setTouched(true); setFlash(0);
@@ -87,7 +92,7 @@ export default function TryPhone() {
     );
   };
   return (
-    <div className="la-try" ref={box} style={{ '--c': svc?.color ?? '#0369A1', '--s': svc?.soft ?? '#DCF1FC', '--ring': `url(/laru-app/ring-${svc?.key ?? 'hp'}.webp)` } as React.CSSProperties}>
+    <div className="la-try" ref={box} style={{ '--c': svc?.color ?? '#0369A1', '--s': svc?.soft ?? '#DCF1FC', '--ring': near ? `url(/laru-app/ring-${svc?.key ?? 'hp'}.webp)` : 'none' } as React.CSSProperties}>
       <div className="la-tours" role="group" aria-label="やってみること">
         {TOURS.map((t) => { const v = service(t.key); return <button key={t.key} type="button" className="la-tour" aria-pressed={info.svc === t.key} style={{ '--c': v.color, '--s': v.soft } as React.CSSProperties} onClick={() => go(t.from, 'fade')}><i aria-hidden="true" /><span>{t.label}</span></button>; })}
       </div>

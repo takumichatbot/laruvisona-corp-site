@@ -48,9 +48,11 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
     const host = root.current, cv = canvas.current, ph = phone.current;
     if (!host || !cv || !ph) return;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const water = createWater(cv, SERVICES.map((s) => s.tint), () => { host.dataset.water = 'off'; });
+    let off = false;                                                    // 水を描けない（写しの輪とガラス玉で見せる）
+    const water = createWater(cv, SERVICES.map((s) => s.tint), () => { off = true; host.dataset.water = 'off'; });
     host.dataset.water = water ? 'on' : 'off';
     let L: Layout | null = null, raf = 0, last = 0, t = 0, shown = -1, visible = true, ratio = 1, slow = 0, frames = 0, spent = 0;
+    off = !water;
     let tx = 0, ty = 0, mx = 0, my = 0;
 
     const measure = () => {
@@ -67,6 +69,7 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
       };
       ratio = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 1.6) * (slow === 0 ? 1 : slow === 1 ? 0.72 : 0.5);
       water?.resize(a.width, a.height, ratio);
+      host.style.setProperty('--r', `${r.toFixed(1)}px`);
       labels.current.forEach((el, i) => { if (el && L) el.style.transform = `translate(${cx + L.station[i][0]}px, ${cy - L.station[i][1]}px)`; });
     };
 
@@ -101,7 +104,7 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
     const paint = (at: number, time: number) => {
       const s = pose(at, time);
       if (!s || !L) return;
-      water?.draw(s);
+      if (!off) water?.draw(s);
       s.drops.forEach((d, i) => {
         const el = marks.current[i];
         if (!el || !L) return;
@@ -123,7 +126,10 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
       paint(at, t);
       // 重い端末：はじめの 60 コマの平均で、細かさを下げる（2 回まで）
       if (gap && gap < 0.4) { frames++; spent += gap; }
-      if (frames === 60) { const ms = (spent / frames) * 1000; frames = 0; spent = 0; if (ms > 26 && slow < 2) { slow++; measure(); } }
+      if (frames === 60) {
+        const ms = (spent / frames) * 1000; frames = 0; spent = 0;
+        if (water && !off && ms > 26) { if (slow < 2) { slow++; measure(); } else if (ms > 42) { off = true; host.dataset.water = 'off'; } }   // それでも重ければ、写しに替える
+      }
       if (!pausedRef.current) raf = requestAnimationFrame(frame);
     };
     const go = () => { if (!raf && visible && !still.matches) { last = 0; raf = requestAnimationFrame(frame); } };
@@ -155,7 +161,7 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
         <div className="la-stage">
           <p className="la-sr">スマートフォンに、電話の受付・チャットの呼び出し・ホームページのお問い合わせ・SEO の記事の知らせが、1 つずつ届いている画面（見本）</p>
           <div ref={phone} className="la-hero-phone" data-step={step} aria-hidden="true" style={{ '--hit': SERVICES[clamp(step - 1, 0, 3)].color } as React.CSSProperties}>
-            <span key={step} className="la-hit" />
+            <span key={step} className="la-hit" /><span className="la-hero-ring la-ring-back" />
             <Phone time="14:41" tone={open ? 'dark' : 'light'}>
               <div className="la-lock" data-open={open ? 1 : 0}>
                 <p className="la-lock-date">12月26日 土曜日</p>
@@ -174,12 +180,13 @@ export default function Hero({ children, icon }: { children: ReactNode; icon: st
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="la-home" data-open={open ? 1 : 0} src="/laru-app/s/home.webp" alt="" width={780} height={1588} decoding="async" fetchPriority="low" />
             </Phone>
+            <span className="la-hero-ring la-ring-front" />
           </div>
         </div>
       </div>
       <canvas ref={canvas} className="la-water" aria-hidden="true" />
       <div className="la-marks" aria-hidden="true">
-        {SERVICES.map((s, i) => <div key={s.key} ref={(el) => { marks.current[i] = el; }} className="la-mark">{s.icon}</div>)}
+        {SERVICES.map((s, i) => <div key={s.key} ref={(el) => { marks.current[i] = el; }} className="la-mark" style={{ '--c': s.color } as React.CSSProperties}>{s.icon}</div>)}
         {SERVICES.map((s, i) => <div key={`${s.key}-l`} ref={(el) => { labels.current[i] = el; }} className="la-label" style={{ '--c': s.color } as React.CSSProperties}><span><b>{s.label}</b><i>{s.product}</i></span></div>)}
       </div>
       <button type="button" className="la-pause" onClick={() => setPaused((x) => !x)} aria-pressed={paused}>

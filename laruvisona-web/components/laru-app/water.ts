@@ -4,6 +4,7 @@
   ・WebGL を直に使う（three などは読み込まない）。形は距離の式だけで描く。写真・動画は使わない
   ・スマートフォンの後ろに回る所は描かない（前を通る所だけ、画面の上に重なる）
   ・光のあて方は、会社のトップの水（components/immersive/WaterScene.tsx）と同じ考え
+  ・絵を描く部品（GPU）が無い端末では、null を返す（計算が重く、ページが固まるため）。そのときは、写しの輪とガラス玉で同じ流れを見せる
 */
 const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const FRAG = `
@@ -87,8 +88,14 @@ export type WaterState = {
 export type Water = { resize: (cssW: number, cssH: number, ratio: number) => void; draw: (s: WaterState) => void; dispose: () => void };
 
 export function createWater(canvas: HTMLCanvasElement, tints: Array<[number, number, number]>, onLost: () => void): Water | null {
-  const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
+  const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power',
+    failIfMajorPerformanceCaveat: process.env.NODE_ENV === 'production' });   // 手元の開発では、GPU の無い所でも見られるように外す
   if (!gl) return null;
+  // GPU の代わりに計算で描いている端末（仮想の画面・古いパソコンなど）：動かすとページが固まるので、写しに替える
+  if (process.env.NODE_ENV === 'production') {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))) { gl.getExtension('WEBGL_lose_context')?.loseContext(); return null; }
+  }
   const make = (type: number, src: string) => {
     const s = gl.createShader(type);
     if (!s) return null;

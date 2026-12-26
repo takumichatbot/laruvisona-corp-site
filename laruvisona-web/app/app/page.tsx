@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import QRCode from 'qrcode';
+import { preload } from 'react-dom';
 import BrandFonts from '@/components/BrandFonts';
 import CompanyFooter from '@/components/company/CompanyFooter';
 import Day from '@/components/laru-app/Day';
@@ -19,7 +20,7 @@ import { jsonForScript } from '@/lib/safe-markup';
   ストアのボタンは、公開された日に lib/laru-app.ts の released を true にすると出る。それまでは「審査中」。
   文：各サービスのひとことは、公開ページ・ストアの説明文と同じ。ほかは、アプリでできることだけを書く（できないこと・確かめていない数字は書かない）
 */
-const ICON = '/laru-app/icon-192.png';
+const ICON = '/laru-app/icon-192.webp';
 const TITLE = 'アプリ「LARU」｜電話・チャット・HP・SEO を、ひとつに。 | 株式会社LaruVisona';
 const DESCRIPTION = '出られない電話にはAIが出て、サイトの質問にはAIが答える。お店や会社に届く電話・チャット・問い合わせを、スマートフォンで受けて、そのまま返せるアプリです。ホームページづくりと、SEOの記事も。アプリは無料。';
 
@@ -41,7 +42,7 @@ function appLd() {
   const out = [LARU_APP.ios.released ? 'iOS' : '', LARU_APP.android.released ? 'Android' : ''].filter(Boolean);
   return {
     '@context': 'https://schema.org', '@type': 'MobileApplication', name: 'LARU', alternateName: 'ラル', url: LARU_APP.url, description: DESCRIPTION, inLanguage: 'ja',
-    applicationCategory: 'BusinessApplication', operatingSystem: out.join(', ') || 'iOS, Android', image: `https://laruvisona.jp${ICON}`,
+    applicationCategory: 'BusinessApplication', operatingSystem: out.join(', ') || 'iOS, Android', image: 'https://laruvisona.jp/laru-app/icon-192.png',
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'JPY' }, publisher: { '@type': 'Organization', name: '株式会社LaruVisona', url: 'https://laruvisona.jp' },
     ...(out.length ? { downloadUrl: [LARU_APP.ios, LARU_APP.android].filter((s) => s.released).map((s) => s.url) } : {}),
   };
@@ -56,7 +57,7 @@ function StoreButtons() {
     <>
       <div className="la-stores">
         {stores.map((s) => (s.released
-          ? <a key={s.key} className="la-store" data-on="1" href={s.url}><small>{s.note} の方</small><b>{s.name} で入手</b></a>
+          ? <a key={s.key} className="la-store" data-on="1" href={s.url} aria-label={`${s.name} で入手（${s.note} の方・無料）`}><small>{s.note}・無料で入手</small><b>{s.name}</b></a>
           : <div key={s.key} className="la-store" data-on="0"><small>{s.note}・審査中</small><b>{s.name}</b></div>))}
       </div>
       {wait.length ? <p className="la-stores-note">{wait.length === 2 ? 'ストアの審査が終わりしだい、ここから入手できるようになります。' : `${wait[0].name} は審査中です。終わりしだい、ここから入手できるようになります。`}</p> : null}
@@ -89,6 +90,7 @@ const FAQ: Array<{ q: string; a: React.ReactNode }> = [
 const DROPS: Array<[number, number, number]> = [[50.8, 181.3, 50.8], [50.8, 304.3, 50.8], [50.8, 427.3, 50.8], [50.8, 550.3, 50.8], [50.8, 673.4, 50.8], [50.8, 796.4, 50.8], [173.9, 796.4, 50.8], [296.9, 796.4, 50.8], [167.7, 89, 32.8], [266.1, 21.4, 21.4]];
 
 export default async function LaruAppPage() {
+  preload('/laru-app/wallpaper.webp', { as: 'image', fetchPriority: 'high' });   // いちばん上のスマートフォンの待ち受け（最初に目に入る絵）
   const qr = await QRCode.toString(LARU_APP.url, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#04202f', light: '#0000' } });
   return (
     <div className="la">
@@ -98,7 +100,7 @@ export default async function LaruAppPage() {
 
       <header className="la-top"><div className="la-wrap la-top-in">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <Link href="/app" className="la-top-logo"><img src="/laru-app/laru-logo-dark.svg" alt="LARU" width={94} height={30} /></Link>
+        <Link href="/app" prefetch={false} className="la-top-logo"><img src="/laru-app/laru-logo-dark.svg" alt="LARU" width={94} height={30} /></Link>
         <nav className="la-top-nav" aria-label="このページの案内"><a href="#day">使いどころ</a><a href="#try">さわってみる</a><a href="#price">料金</a><a href="#faq">よくある質問</a><a href="#get" className="la-top-cta">アプリを入手</a></nav>
       </div></header>
 
@@ -114,7 +116,7 @@ export default async function LaruAppPage() {
         {/* 水の底から、光のほうへ */}
         <section className="la-rise" aria-label="LARU ができること">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/laru-app/caustics.webp" alt="" width={1100} height={672} loading="lazy" decoding="async" />
+          <img src="/laru-app/caustics.webp" alt="" width={900} height={550} loading="lazy" decoding="async" />
           <div className="la-wrap">
             <div className="la-say la-say-1 la-rv">
               <h2><NB x={['手が離せないときに', '限って、', '電話は鳴る。']} /></h2>
@@ -196,14 +198,15 @@ export default async function LaruAppPage() {
           </div>
         </section>
 
-        <section id="get" className="la-get" aria-labelledby="la-get-h">
+        <section id="get" className="la-get" aria-label="アプリを入手する">
           <div className="la-beams" aria-hidden="true"><i /><i /><i /><i /></div>
           <div className="la-wrap">
+            <h2 className="la-start-h la-rv"><NB x={['はじめ方は、', '3 つだけ。']} /></h2>
             <ol className="la-start la-rv">{START.map((x, i) => <li key={x.t}><i>{i + 1}</i><h3>{x.t}</h3><p>{x.d}</p></li>)}</ol>
             <div className="la-get-in">
               <div className="la-mark-l la-rv" aria-hidden="true">{DROPS.map(([x, y, r], i) => <i key={i} style={{ '--x': `${(x / 347.7) * 100}%`, '--y': `${(y / 847.2) * 100}%`, '--r': `${((r * 2) / 347.7) * 100}%`, '--n': i } as React.CSSProperties} />)}</div>
               <div className="la-get-text la-rv">
-                <h2 id="la-get-h"><NB x={['届いた電話も、', '問い合わせも、', '手元のアプリで。']} /></h2>
+                <h2><NB x={['届いた電話も、', '問い合わせも、', '手元のアプリで。']} /></h2>
                 <StoreButtons />
               </div>
               <figure className="la-qr la-rv"><div role="img" aria-label="このページを開く QR コード" dangerouslySetInnerHTML={{ __html: qr }} /><figcaption>スマートフォンで読み取る</figcaption></figure>
