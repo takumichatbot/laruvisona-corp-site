@@ -15,6 +15,19 @@ export function headerBottom(): number {
   return bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
 }
 
+/**
+ * 知らせの文などを、上の見出しの帯・下のタブに隠れない所まで送る（もう見えていれば動かさない）。2026-12-26
+ * 前は scrollIntoView({ block: 'nearest' }) だった。下の方から知らせを出すと、いちばん上＝見出しの帯の裏で止まり、文が見えなかった
+ */
+export function reveal(el: HTMLElement): void {
+  const r = el.getBoundingClientRect();
+  const tabs = document.querySelector('.tabbar')?.getBoundingClientRect();
+  const top = headerBottom() + 12;
+  const bottom = (tabs && tabs.height > 0 ? Math.min(tabs.top, window.innerHeight) : window.innerHeight) - 12;
+  const dy = r.top < top ? r.top - top : r.bottom > bottom ? Math.min(r.bottom - bottom, r.top - top) : 0;
+  if (Math.abs(dy) >= 1) window.scrollBy(0, dy);
+}
+
 /** 入力中の欄を、見えている範囲に収める（収まっていれば何もしない） */
 export function fitFocusedField(): void {
   const vv = window.visualViewport;

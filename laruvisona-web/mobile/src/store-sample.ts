@@ -28,7 +28,9 @@ const handle: PluginListenerHandle = { remove: async () => undefined };
 */
 type Sub = { productId: string; original: string; accountToken: string; start: number; expires: number; willAutoRenew: boolean; renewsTo: string; finished: boolean };
 /** on：アプリが付けた受け口（renewal など）。試験から呼ぶと、端末の「設定」で止めた、などを起こせる。tx：いまの取引の形 */
-type Live = { subs: Sub[]; manage?: (subs: Sub[]) => void; delay?: number; on?: Record<string, (x: unknown) => void>; tx?: (x: Sub) => unknown };
+type Live = { subs: Sub[]; manage?: (subs: Sub[]) => void; delay?: number; on?: Record<string, (x: unknown) => void>; tx?: (x: Sub) => unknown;
+  /** 次の購入を、ストアの不調で失敗させる（プラグインの断りと同じ形）・本人がやめたことにする */
+  fail?: { message: string; code: string } | null; cancel?: boolean };
 const live = (): Live | null => (globalThis as { __laruStore?: Live }).__laruStore ?? null;
 const b64 = (o: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const jws = (o: unknown) => `${b64({ alg: 'ES256', x5c: ['xcode'] })}.${b64(o)}.c2ln`;
@@ -56,6 +58,8 @@ export function sampleStore() {
       const s = live();
       if (!s) return { status: 'cancelled' as const };
       if (s.delay) await new Promise((r) => setTimeout(r, s.delay));
+      if (s.fail) throw Object.assign(new Error(s.fail.message), { code: s.fail.code });
+      if (s.cancel) return { status: 'cancelled' as const };
       const same = s.subs.find((x) => groupOf(x.productId) === groupOf(o.productId));
       if (same) {
         // 高いプランへはすぐ・安いプランへは次の更新から（App Store と同じ）

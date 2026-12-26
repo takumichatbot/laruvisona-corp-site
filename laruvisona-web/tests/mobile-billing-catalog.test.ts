@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ITEMS, OPTIONS, SALES_CALL_NOTE, SERVICE_ORDER, itemByStoreId, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
+import { ITEMS, OPTIONS, SALES_CALL_NOTE, SERVICE_ORDER, googleReason, itemByStoreId, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
 
 // アプリ内課金の商品の一覧（アプリ側）。ID は HP のサーバー（lib/store/catalog.ts）・ストアに作った商品と同じ形
 test('営業電話（AI）の 3 段：ID はサーバー・larubot と同じ形。フォローコールと同じ「発信」のまとまり', () => {
@@ -66,4 +66,15 @@ test('お支払いが確かめられないとき：その会社の契約の窓�
   assert.match(payWhere('stripe'), /会社の管理者が Web 版のダッシュボード/);
   for (const s of ['app_store', 'stripe', 'manual', null, undefined]) assert.doesNotMatch(payWhere(s), /Google|Android/, String(s));
   for (const s of ['google_play', 'stripe', 'manual', null]) assert.doesNotMatch(payWhere(s), /App Store|iPhone/, String(s));
+});
+
+test('Google Play がうまくいかなかったわけ：応答の番号を、使う人に分かる文にする（番号は出さない）', () => {
+  // 番号は Play Billing の BillingResponseCode。12・2・-1・-3 は通信、3 はお支払いが使えない、4 は商品が無い
+  for (const code of ['purchase_failed_12', 'launch_failed_2', 'billing_unavailable_-1', 'query_failed_-3']) assert.match(googleReason(code) ?? '', /Google Play につながりませんでした。電波の良い所で/, code);
+  assert.match(googleReason('billing_unavailable_3') ?? '', /Google Play のお支払いを使えません。Google Play ストアを開いて/);
+  assert.equal(googleReason('purchase_failed_4'), 'この商品は、いま購入できません。');
+  for (const code of ['purchase_failed_5', 'purchase_failed_6', 'purchase_failed_8', 'launch_failed_-2', 'products_failed_99']) assert.match(googleReason(code) ?? '', /時間をおいて、もう一度/, code);
+  for (const code of ['purchase_failed_12', 'purchase_failed_3', 'purchase_failed_6']) assert.doesNotMatch(googleReason(code) ?? '', /\d/, '番号は出さない');
+  // 番号の無いもの：プラグインの文をそのまま使う（準備ができていない・ほかの購入の途中・iPhone の断り）
+  for (const code of ['invalid_request', 'busy', 'product_not_found', 'network', 'store', undefined, null, '']) assert.equal(googleReason(code), null, String(code));
 });

@@ -57,7 +57,7 @@ import { dropLogin, keepLogin, keepName, keepNow, keepWish, openLogin, readKeep,
 import { androidTextScale, deviceWord, isAndroid, openNotificationSettings, thisDevice } from './device';
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
-import { headerBottom, keepFocusedFieldVisible } from './keyboard';
+import { headerBottom, keepFocusedFieldVisible, reveal } from './keyboard';
 import { applyTextScale, followTextSize, scaleToK } from './text-size';
 import { enterKeys } from './enter-key';
 import { growing, oneLine, refitAreas } from './grow';
@@ -4070,7 +4070,12 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const nextCard = bought ? await nextSteps(bought) : null;
   if (!live(t)) return;
   const msg = h('p', { class: `note ${bought ? 'ok' : 'info'}`, role: 'status', 'data-testid': 'plans-note', text: message, hidden: !message || undefined });
-  const show = (text: string, kind: 'info' | 'warn' | 'error' = 'info', look = true) => { said = text; msg.className = `note ${kind}`; msg.textContent = text; msg.hidden = !text; if (text && look) msg.scrollIntoView({ block: 'nearest' }); };
+  // 知らせの行は 1 つだけ。押したボタン（at）のすぐ下へ移して出す：上まで送ると、見ていた場所を失い、文も見出しの帯の裏に隠れていた（2026-12-26）
+  const show = (text: string, kind: 'info' | 'warn' | 'error' = 'info', at: Element | null = null) => {
+    said = text; msg.className = `note ${kind}`; msg.textContent = text; msg.hidden = !text;
+    if (at && at.nextElementSibling !== msg) at.after(msg);
+    if (text && at) reveal(msg);
+  };
   let busy = false;
   const storeAccount = store === 'google' ? 'この Google アカウントで' : 'この Apple ID で';
   // 次の更新で替わる先（この端末で、下のプランへの変更を済ませているとき）
@@ -4090,13 +4095,13 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
         busy = true; storeBusy = true;
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;
-        show('購入の手続きをしています…');
+        show('購入の手続きをしています…', 'info', btn);
         const r = await buy(d).finally(() => { busy = false; storeBusy = false; });
         if (r.ok) forgetPlans();
         if (!live(t)) { if (r.message) toast(r.message); return; }   // 待っているあいだに別の画面へ移った：買えたかどうかは、必ず知らせる
         if (r.ok) return void again(r.message, r.started ? d : null);
         btn.disabled = false;
-        show(r.message, r.cancelled ? 'info' : 'warn');
+        show(r.message, r.cancelled ? 'info' : 'warn', btn);
       } }, label);
   };
   // 定期購入のこれから：この端末の購入の答え（いちばん新しい）、無ければサーバーの控え
@@ -4216,19 +4221,19 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
         onClick: async (ev: Event) => {
           const btn = ev.currentTarget as HTMLButtonElement;
           btn.disabled = true; storeBusy = true;
-          show('ストアと同期しています…');
+          show('ストアと同期しています…', 'info', btn.parentElement);
           const r = await restore().finally(() => { storeBusy = false; });
           btn.disabled = false;
           if (!live(t)) return;
           forgetPlans();
           if (r.ok && r.message) return void again(r.message);
-          show(r.message, r.ok ? 'info' : 'warn');
+          show(r.message, r.ok ? 'info' : 'warn', btn.parentElement);
         } }, '購入を復元'),
       h('button', { type: 'button', class: 'secondary', 'data-testid': 'plans-manage', disabled: !store || undefined,
-        onClick: () => void openManage(t, ownedPlan ? itemStoreId(ownedPlan) : undefined, (text) => show(text, 'warn'), (text) => void again(text)) }, 'サブスクリプションの管理')),
+        onClick: (ev: Event) => { const at = (ev.currentTarget as HTMLElement).parentElement; void openManage(t, ownedPlan ? itemStoreId(ownedPlan) : undefined, (text) => show(text, 'warn', at), (text) => void again(text)); } }, 'サブスクリプションの管理')),
     backHomeButton());
   // 買った・復元したすぐあと（知らせがあるとき）は、反映を待つあいだなので渡し直さない。変わったら、いまの画面を出したまま読み直す
-  if (!message) void settleOwned(items, owned, cidNow, { st, services }, service).then((text) => { if (text === null || !live(t)) return; if (text) show(text, 'info', false); void refreshShown(true); });
+  if (!message) void settleOwned(items, owned, cidNow, { st, services }, service).then((text) => { if (text === null || !live(t)) return; if (text) show(text); void refreshShown(true); });
 }
 /**
  * この端末の購入が、いまの会社の契約に出ていないとき（まだ渡せていない・別の会社のもの・自動更新の印が古い）：もう一度 HP のサーバーへ渡す。
@@ -4264,13 +4269,23 @@ async function openManage(t: Ticket, productId: string | undefined, fail: (text:
   if (storeBusy) return;
   storeBusy = true;
   try {
+    playOpened = storeKind() === 'google';
     const text = await manageSubscriptions(productId);
     if (!text) return;
     forgetPlans();
     storeBusy = false;
     if (live(t)) again(text); else toast(text);
-  } catch { if (live(t)) fail('管理の画面を開けませんでした。もう一度お試しください。'); }
+  } catch { playOpened = false; if (live(t)) fail('管理の画面を開けませんでした。もう一度お試しください。'); }
   finally { storeBusy = false; }
+}
+/** Google Play の「定期購入」の画面（別のアプリ）を開いた。戻ってきたら、止めた・戻した・替えたを、いまの画面にすぐ出す */
+let playOpened = false;
+/** Google からの知らせがサーバーに届くまで少しかかるので、すぐと、4 秒あとの 2 回読む（画面の位置はそのまま） */
+async function backFromPlay(): Promise<void> {
+  forgetPlans();
+  await refreshShown(true);
+  await new Promise((r) => setTimeout(r, 4000));
+  await refreshShown(true);
 }
 function backHomeButton() { return h('button', { type: 'button', class: 'link muted', 'data-testid': 'plans-back', onClick: () => void go('home') }, 'ホームへ'); }
 
@@ -4544,6 +4559,7 @@ async function start() {
     const away = leftAt ? Date.now() - leftAt : 0;
     leftAt = 0;
     if (settingsOpened) { settingsOpened = false; return void refreshShown(true); }   // 通知の許可を直して戻ってきた：すぐ読み直す（画面の位置はそのまま）
+    if (playOpened) { playOpened = false; return void backFromPlay(); }               // Google Play で解約などをして戻ってきた
     if (pollAction) return void pollNow();
     if (away > 60_000 && nearTop()) void refreshShown(true);
   });

@@ -1,6 +1,6 @@
 import { api, ApiError } from './api';
 import { LaruStore, storeKind, isAppleTx, type AppleTx, type GooglePurchase, type StoreProduct, type StoreTx } from './billing-native';
-import { EXTRAS, OPTIONS, PLANS, itemByStoreId, jpDate, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
+import { EXTRAS, OPTIONS, PLANS, googleReason, itemByStoreId, jpDate, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
 
 /*
   アプリ内課金の流れ（2026-12-16）。決まり：
@@ -62,17 +62,30 @@ export const otherCompanyMessage = (product: string): string => (storeKind() ===
   ? `この Google アカウントでは、別の会社で ${product} をご契約中です。1 つの Google アカウントで契約できるのは、サービスごとに 1 社です。この会社では、別の Google アカウントでお申し込みください。`
   : `この Apple ID では、別の会社で ${product} をご契約中です。1 つの Apple ID で契約できるのは、サービスごとに 1 社です。この会社では、別の Apple ID でお申し込みください。`);
 
+/** ストアがうまくいかなかったわけ（Android は応答の番号から・iPhone はプラグインの文） */
+const storeWhy = (e: unknown): string => googleReason((e as { code?: unknown } | null)?.code) ?? (e instanceof Error ? e.message : '');
+
+/** 購入を HP のサーバーへ渡す。つながらない・混んでいるときは、少し待ってもう 1 回だけ試す（お支払いが済んだ直後なので、1 回では諦めない） */
+async function hand(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const send = () => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try { return await send(); } catch (e) {
+    if (!(e instanceof ApiError) || !(e.status === 0 || e.status === 429 || e.status >= 500)) throw e;
+    await new Promise((r) => setTimeout(r, 1500));
+    return send();
+  }
+}
+
 /** 取引を HP のサーバーへ渡す。受け取れたら finish する */
 export async function deliver(t: StoreTx): Promise<Delivered> {
   try {
     if (isAppleTx(t)) {
       // 更新の情報（自動更新が入っているか）も、あれば一緒に渡す
-      const r = await api('/api/laru/store/apple', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transaction: t.jws, ...(t.renewalJws ? { renewal: t.renewalJws } : {}) }) });
+      const r = await hand('/api/laru/store/apple', { transaction: t.jws, ...(t.renewalJws ? { renewal: t.renewalJws } : {}) });
       await LaruStore.finish({ transactionId: t.transactionId }).catch(() => undefined);
       return { done: true, kind: String(r.kind ?? ''), sent: r.sent !== false, test: isTestOnly(r) };
     }
     if (t.state !== 'purchased') return { done: false, message: 'お支払いの承認を待っています。承認されると、自動で反映されます。' };
-    const r = await api('/api/laru/store/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ product_id: t.productId, purchase_token: t.purchaseToken }) });
+    const r = await hand('/api/laru/store/google', { product_id: t.productId, purchase_token: t.purchaseToken });
     return { done: true, kind: String(r.kind ?? ''), sent: r.sent !== false, test: isTestOnly(r) };
   } catch (e) {
     return { done: false, other: e instanceof ApiError && e.status === 409, message: serverMessage(e, '購入は完了しています。反映に時間がかかっています。少し待ってから「購入を復元」を押してください。') };
@@ -150,7 +163,7 @@ export async function buy(d: ItemDef): Promise<BuyOutcome> {
   try {
     r = await LaruStore.purchase({ productId, accountToken: token, oldPurchaseToken });
   } catch (e) {
-    const why = e instanceof Error ? e.message : '';
+    const why = storeWhy(e);
     return { ok: false, message: why.startsWith('購入') ? why : `購入できませんでした。${why}` };
   }
   if (r.status === 'cancelled') return { ok: false, cancelled: true, message: '' };
@@ -208,7 +221,7 @@ export async function restore(): Promise<{ message: string; ok: boolean }> {
     const extra = (await LaruStore.unfinished()).transactions;
     for (const t of extra) if (!list.some((x) => sameTx(x, t))) list.push(t);
   } catch (e) {
-    return { ok: false, message: `ストアと同期できませんでした。${e instanceof Error ? e.message : ''}` };
+    return { ok: false, message: `ストアと同期できませんでした。${storeWhy(e)}` };
   }
   const usable = list.filter((t) => (isAppleTx(t) ? !t.revoked : t.state === 'purchased'));
   if (usable.length === 0) return { ok: true, message: 'このアカウントで復元できる購入はありませんでした。' };

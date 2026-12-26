@@ -113,6 +113,46 @@ await step('TestFlight の試しの購入を、larubot が受けない会社：�
   ok('買ったあとの案内（使えるようになった）は出さない', !await has('plans-next'), '');
   test = false; await p.evaluate(() => { window.__laruStore.subs = window.__laruStore.subs.filter((x) => !x.productId.includes('.seo.')); }); await click('nav-back');
 });
+// 2026-12-26：Android のテスト購入で見つけた。下の方の商品で買えなかったとき、わけの文が見出しの帯の裏に隠れ、画面の上へ飛んでいた
+await step('下の方の商品：買えなかったわけは、押したボタンのすぐ下に見える。やめたら、見ていた場所のまま', async () => {
+  await click('open-plans-call'); await settle();
+  const seen = () => p.evaluate(() => {
+    const note = document.querySelector('[data-testid="plans-note"]'), btn = document.querySelector('[data-testid="buy-call-extra_10"]');
+    const n = note.getBoundingClientRect(), bar = document.querySelector('header.bar').getBoundingClientRect(), tabs = document.querySelector('.tabbar')?.getBoundingClientRect();
+    return { under: btn.nextElementSibling === note, shown: !note.hidden && n.top >= bar.bottom - 1 && n.bottom <= (tabs && tabs.height ? tabs.top : innerHeight) + 1, y: scrollY, text: note.textContent, off: btn.disabled };
+  });
+  const btn = p.locator('[data-testid="buy-call-extra_10"]'); await btn.scrollIntoViewIfNeeded(); await p.waitForTimeout(200);
+  const y0 = await p.evaluate(() => scrollY); ok('下の方まで送ってある', y0 > 600, y0);
+  // ストアの不調（Android のプラグインの断りと同じ形）
+  await p.evaluate(() => { Object.assign(window.__laruStore, { fail: { message: '購入できませんでした', code: 'purchase_failed_12' }, delay: 700 }); });
+  await btn.click(); await p.waitForFunction(() => /手続きをしています/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || ''));
+  let v = await seen(); ok('手続き中の知らせも、ボタンのすぐ下', v.under && v.shown && v.off, JSON.stringify(v));
+  await p.waitForFunction(() => /購入できませんでした/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || '')); await p.waitForTimeout(200);
+  v = await seen(); await p.screenshot({ path: `${OUT}${String(++n).padStart(2, '0')}-plans-buy-failed.png` });
+  ok('わけと、次にすること', v.text === '購入できませんでした。Google Play につながりませんでした。電波の良い所で、もう一度お試しください。', v.text);
+  ok('押したボタンのすぐ下に見える・もう一度押せる', v.under && v.shown && !v.off, JSON.stringify(v));
+  ok('画面の上へ飛ばない', Math.abs(v.y - y0) < 200, `${y0} → ${v.y}`);
+  // 本人がやめた
+  await p.evaluate(() => { Object.assign(window.__laruStore, { fail: null, cancel: true, delay: 300 }); });
+  const y1 = (await seen()).y; await btn.click(); await p.waitForTimeout(900); v = await seen();
+  ok('やめたら、知らせは出さない・場所もそのまま', v.text === '' && Math.abs(v.y - y1) < 80 && !v.off, `${y1} → ${JSON.stringify(v)}`);
+  await p.evaluate(() => { Object.assign(window.__laruStore, { cancel: false, delay: 0 }); });
+  // いちばん下の「購入を復元」：復元するものが無い・ストアとつながらない
+  await p.locator('[data-testid="plans-restore"]').scrollIntoViewIfNeeded(); await ctx.route('**/api/laru/store/apple', (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'company_mismatch' }) }));
+  await p.locator('[data-testid="plans-restore"]').click(); await p.waitForFunction(() => /別の会社のものです/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || '')); await p.waitForTimeout(200);
+  v = await p.evaluate(() => { const note = document.querySelector('[data-testid="plans-note"]').getBoundingClientRect(), bar = document.querySelector('header.bar').getBoundingClientRect(), tabs = document.querySelector('.tabbar')?.getBoundingClientRect();
+    return { under: document.querySelector('.plan-actions').nextElementSibling?.dataset.testid === 'plans-note', shown: note.top >= bar.bottom - 1 && note.bottom <= (tabs && tabs.height ? tabs.top : innerHeight) + 1 }; });
+  await p.screenshot({ path: `${OUT}${String(++n).padStart(2, '0')}-plans-restore-failed.png` });
+  ok('復元できなかったわけも、ボタンのすぐ下に見える', v.under && v.shown, JSON.stringify(v));
+  await ctx.unroute('**/api/laru/store/apple'); await click('nav-back');
+});
+await step('渡すときに 1 回だけつながらない：もう一度渡して、買えたと言う', async () => {
+  await click('open-plans-seo'); let first = true, calls = 0;
+  await ctx.route('**/api/laru/store/apple', (r) => { calls += 1; if (first) { first = false; return r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }); } return r.continue(); });
+  await click('buy-seo-lite'); await p.waitForFunction(() => /ご契約を受け付けました/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || ''));
+  ok('2 回目で届く', calls === 2, calls); ok('LARU SEO の今の契約', /Lite SEO（App Store）/.test(await text('plans-current')), await text('plans-current'));
+  await ctx.unroute('**/api/laru/store/apple'); await p.evaluate(() => { window.__laruStore.subs = window.__laruStore.subs.filter((x) => !x.productId.includes('.seo.')); }); await click('nav-back');
+});
 await step('別の会社：同じ Apple ID の購入', async () => {
   await switchTo(B); await account(); ok('会社 B には契約が無い', await text('contract-hp') === '無料（サイト 1 つ・プレビューまで）', await text('contract-hp'));
   await click('open-plans'); await p.waitForSelector('[data-testid="plans-other-company"]'); await settle(); await look('plans-other-company');

@@ -142,6 +142,22 @@ export function renewalText(r: Renewal | null, short = false): string {
 }
 
 /**
+ * Google Play がうまくいかなかったわけを、使う人に分かる文にする（番号だけの文は出さない）。iPhone は、プラグインが同じように文で返す。
+ * code は plugins/laru-store の Android が付ける「何が_応答の番号」（purchase_failed_12 など。番号は Play Billing の BillingResponseCode）。
+ * 番号の無いもの（準備ができていない・ほかの購入の途中など）は null ＝ プラグインの文をそのまま使う
+ */
+export function googleReason(code: unknown): string | null {
+  const n = /_(-?\d+)$/.exec(String(code ?? ''))?.[1];
+  if (n === undefined) return null;
+  switch (Number(n)) {
+    case 12: case 2: case -1: case -3: return 'Google Play につながりませんでした。電波の良い所で、もう一度お試しください。';   // NETWORK_ERROR・SERVICE_UNAVAILABLE・SERVICE_DISCONNECTED・SERVICE_TIMEOUT
+    case 3: return 'この端末では、いま Google Play のお支払いを使えません。Google Play ストアを開いて、Google アカウントを確かめてください。';   // BILLING_UNAVAILABLE
+    case 4: return 'この商品は、いま購入できません。';   // ITEM_UNAVAILABLE
+    default: return 'Google Play で問題が起きました。時間をおいて、もう一度お試しください。';
+  }
+}
+
+/**
  * お支払いが確かめられないとき、どこを見ればよいか。その会社の契約の窓口だけを書く
  * （窓口の候補を並べると、どれを見ればよいか分からない。iPhone の画面に、ほかのストアの名前も出さない）
  */

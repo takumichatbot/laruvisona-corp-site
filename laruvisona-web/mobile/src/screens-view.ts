@@ -11,7 +11,7 @@ import { h, icon } from './ui';
 import { renderArticleBody } from './article-view';
 import { closeAllSheets, confirmSheet, openSheet } from './sheet';
 import { findMenu, findRows, isMenuList, SEARCH_FROM } from './menu-search';
-import { headerBottom } from './keyboard';
+import { headerBottom, reveal } from './keyboard';
 import type { PhotoTools } from './photo-source';
 import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type RichArticle, type Upload } from './screens-form';
 import { failText } from './plain-words';
@@ -211,7 +211,7 @@ function notify(text: string, kind: 'info' | 'warn' = 'info') {
   el.className = `note ${kind}`;
   el.textContent = text;
   el.hidden = false;
-  el.scrollIntoView({ block: 'nearest' });
+  reveal(el);
 }
 
 /* ── 入力のまとまり ── */
