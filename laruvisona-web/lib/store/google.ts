@@ -16,6 +16,8 @@ export type GoogleConfig = {
   /** アクセストークンを返す（試験では差し替える） */
   accessToken: () => Promise<string>;
   fetchImpl?: typeof fetch;
+  /** やり直す前の待ち（ミリ秒。試験では 0） */
+  retryWaitMs?: number;
 };
 
 /* ── 1 回きりの商品（LARU CALL の追加の件数・消耗型）── */
@@ -35,7 +37,7 @@ export type ProductPurchase = {
 
 export async function getGoogleProductPurchase(cfg: GoogleConfig, productId: string, purchaseToken: string): Promise<ProductPurchase> {
   if (!/^[A-Za-z0-9._:-]{10,4096}$/.test(purchaseToken)) throw new StoreVerificationError('google_token_malformed');
-  return (await call(cfg, `${API}/${encodeURIComponent(cfg.packageName)}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}`)) as ProductPurchase;
+  return (await read(cfg, `${API}/${encodeURIComponent(cfg.packageName)}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}`)) as ProductPurchase;
 }
 
 /** 消費する（同じ商品をまた買えるように）。larubot に件数を足せたあとに呼ぶ */
@@ -87,9 +89,24 @@ async function call(cfg: GoogleConfig, url: string, init: RequestInit = {}) {
   return text ? (JSON.parse(text) as Record<string, unknown>) : {};
 }
 
+/** あとで通る見込みのある断り（重なり・混雑・Google 側の一時の不調）。400 などは、やり直しても変わらない */
+const RETRYABLE = /^google_api_(409|429|5\d\d)$/;
+const pause = (cfg: GoogleConfig) => new Promise((r) => setTimeout(r, cfg.retryWaitMs ?? 300));
+
+/** 読むだけの呼び出し。一時の不調なら、少し待ってもう 1 回だけ読む（買った直後の 1 回の不調で、アプリに「反映に時間がかかっています」を出さない） */
+async function read(cfg: GoogleConfig, url: string) {
+  try {
+    return await call(cfg, url);
+  } catch (e) {
+    if (!(e instanceof StoreVerificationError) || !RETRYABLE.test(e.code)) throw e;
+    await pause(cfg);
+    return call(cfg, url);
+  }
+}
+
 export async function getGoogleSubscription(cfg: GoogleConfig, purchaseToken: string): Promise<SubscriptionPurchaseV2> {
   if (!/^[A-Za-z0-9._:-]{10,4096}$/.test(purchaseToken)) throw new StoreVerificationError('google_token_malformed');
-  return (await call(cfg, `${API}/${encodeURIComponent(cfg.packageName)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`)) as SubscriptionPurchaseV2;
+  return (await read(cfg, `${API}/${encodeURIComponent(cfg.packageName)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`)) as SubscriptionPurchaseV2;
 }
 
 export async function acknowledgeGoogleSubscription(cfg: GoogleConfig, productId: string, purchaseToken: string): Promise<void> {
@@ -99,35 +116,49 @@ export async function acknowledgeGoogleSubscription(cfg: GoogleConfig, productId
   });
 }
 
-/** あとで通る見込みのある断り（重なり・混雑・Google 側の一時の不調）。400 などは、やり直しても変わらない */
-const ACK_RETRY = /^google_api_(409|429|5\d\d)$/;
-
 /**
  * 確認（acknowledge）を、重なっても通るように行う。
  * 同じ購入について、Google からの知らせ（RTDN）の口とアプリからの受け渡しの口が、同時に走ることがある。
  * 2026-12-26 のテスト購入：2 つが同じ秒に届き、知らせの口は 200、その 0.02 秒あとにアプリからの口が 400 を返した
  * （買えていて、会社にも反映できていたのに、アプリには「反映に時間がかかっています」と出た）。
- * どちらの口も、確認の前に「確認がまだ」と読むので、2 つ目の確認が Google に断られた、と読んでいる
- * （そのとき断りの中身を記録していなかったので、Google の答えそのものは分からない。いまは下で記録する）。
+ * どちらの口も、確認の前に「確認がまだ」と読むので、同時に送った 2 つ目の確認が Google に断られた、と読んでいる
+ * （断りの中身は記録していなかった。応答の大きさは「google_api_…」の形と合う。少しずれて重なったときは、2 つ目も通った＝同じ日の 14:33）。
  * 断られたら読み直し、もう確認ずみなら、それでよしとする。確認がまだで、あとで通る見込みのある断りなら、少し待ってもう 1 回だけ試す。
  * それでも確認できないときだけ、失敗にする（アプリ・Pub/Sub が、あとでやり直す）
  */
-export async function confirmGoogleSubscription(
-  cfg: GoogleConfig, productId: string, purchaseToken: string, opts: { waitMs?: number } = {},
-): Promise<'acknowledged' | 'already'> {
+export async function confirmGoogleSubscription(cfg: GoogleConfig, productId: string, purchaseToken: string): Promise<'acknowledged' | 'already'> {
+  return finishOnce(cfg, '確認',
+    () => acknowledgeGoogleSubscription(cfg, productId, purchaseToken),
+    async () => (await getGoogleSubscription(cfg, purchaseToken)).acknowledgementState === 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+  ).then((r) => (r === 'done' ? 'acknowledged' : 'already'));
+}
+
+/**
+ * 消費（consume）を、重なっても通るように行う。アプリの受け渡しは、同じ購入で 2 回重なることがある
+ * （買った直後と、アプリに戻ったときの送り直し）。2 つ目が断られても、消費ずみなら、それでよしとする
+ */
+export async function finishGoogleProduct(cfg: GoogleConfig, productId: string, purchaseToken: string): Promise<'consumed' | 'already'> {
+  return finishOnce(cfg, '消費',
+    () => consumeGoogleProduct(cfg, productId, purchaseToken),
+    async () => (await getGoogleProductPurchase(cfg, productId, purchaseToken)).consumptionState === 1,
+  ).then((r) => (r === 'done' ? 'consumed' : 'already'));
+}
+
+/** 1 回で済む仕事（確認・消費）を行う。断られたら、もう済んでいるかを読み直す */
+async function finishOnce(cfg: GoogleConfig, what: string, act: () => Promise<void>, isDone: () => Promise<boolean>): Promise<'done' | 'already'> {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      await acknowledgeGoogleSubscription(cfg, productId, purchaseToken);
-      return 'acknowledged';
+      await act();
+      return 'done';
     } catch (e) {
       if (!(e instanceof StoreVerificationError)) throw e;
-      const again = await getGoogleSubscription(cfg, purchaseToken).catch(() => null);
-      if (again?.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED') {
-        console.info('[store/google] 確認は、もう済んでいました（断り：' + e.code + '）');
+      const done = await isDone().catch(() => null);
+      if (done) {
+        console.info(`[store/google] ${what}は、もう済んでいました（断り：${e.code}）`);
         return 'already';
       }
-      if (!again || attempt > 0 || !ACK_RETRY.test(e.code)) throw e;
-      await new Promise((r) => setTimeout(r, opts.waitMs ?? 300));
+      if (done === null || attempt > 0 || !RETRYABLE.test(e.code)) throw e;
+      await pause(cfg);
     }
   }
 }

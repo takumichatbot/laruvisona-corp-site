@@ -6,7 +6,7 @@ import { NextResponse } from 'next/server';
 import { isAdminAlias } from '@/lib/adminAuth';
 import { hpContext } from '@/lib/hp-account/context';
 import {
-  confirmGoogleSubscription, consumeGoogleProduct, getGoogleProductPurchase, getGoogleSubscription, googleConfigFromEnv, googleSnapshot,
+  confirmGoogleSubscription, finishGoogleProduct, getGoogleProductPurchase, getGoogleSubscription, googleConfigFromEnv, googleSnapshot,
 } from '@/lib/store/google';
 import { StoreVerificationError } from '@/lib/store/apple';
 import { byGoogleProduct, consumableByGoogleId } from '@/lib/store/catalog';
@@ -37,7 +37,8 @@ export async function POST(req: Request) {
         environment: p.purchaseType === 0 ? 'sandbox' : 'production', account, expectCid: c.ctx.scope.cid,
       });
       if (!r.ok) return bad(r.error, r.error === 'company_mismatch' ? 409 : 400);
-      if (r.sent && p.consumptionState !== 1) await consumeGoogleProduct(cfg, productId, token);
+      // 消費：同じ購入の受け渡しが 2 回重なっても通す（lib/store/google.ts の finishGoogleProduct）
+      if (r.sent && p.consumptionState !== 1) await finishGoogleProduct(cfg, productId, token);
       return NextResponse.json({ kind: 'credits', sent: r.sent, left: r.left, error: r.error });
     }
     const sub = await getGoogleSubscription(cfg, token);
