@@ -145,7 +145,8 @@ export default function TranslatePage() {
           <h2 className="font-bold text-sm text-gray-900 mb-1">AIがサイト全文を自動翻訳します</h2>
           <p className="text-xs text-gray-500 leading-relaxed">
             Claude AIがビジネス文体を維持しながら、サイトのテキストコンテンツを指定言語に翻訳します。
-            翻訳されたコンテンツは公開URLの言語パラメータで提供されます。
+            問い合わせのフォーム・予約・ショップの画面も、その言語になります。外国語のスマートフォンやパソコンで開いた人には、その言語のページへのボタンが出ます。
+            文章・商品・予約のメニューを変えたら、もう一度押してください。
           </p>
         </div>
 
