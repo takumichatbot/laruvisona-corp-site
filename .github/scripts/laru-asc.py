@@ -725,7 +725,8 @@ def submit_review(app, want, dry):
     if busy:
         bad.append(f"ほかの提出が終わっていない（{'・'.join(busy)}）")
     if bad:
-        say('::error::審査へは出していません：' + '／'.join(bad)); return 1
+        # 見るだけのときは、まだ出せないと分かっただけ（失敗にしない。GitHub から「失敗しました」のメールを送らないように）
+        say(('  → まだ出せません：' if dry else '::error::審査へは出していません：') + '／'.join(bad)); return 0 if dry else 1
     if dry:
         say('  → 用意はそろっています（見るだけなので、出していません）'); return 0
     draft = next((x for x in subs if st(x) == 'READY_FOR_REVIEW'), None)
@@ -752,6 +753,8 @@ def release_version(app, want, dry):
     if state in DELIVERED:
         say('  もう公開されています（何もしていません）'); return 0
     if state != 'PENDING_DEVELOPER_RELEASE':
+        if dry:
+            say('  → まだ公開できません（承認されて「リリース待ち」になると出せます）'); return 0
         say('::error::公開していません：承認されて「リリース待ち」になった版だけを出します'); return 1
     if dry:
         say('  → 公開できます（見るだけなので、出していません）'); return 0

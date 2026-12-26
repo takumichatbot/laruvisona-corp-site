@@ -55,13 +55,14 @@ def ok(name, cond, extra=''):
 for name, change, word in [('版の状態', {'state': 'IN_REVIEW'}, '版の状態が IN_REVIEW'), ('公開のしかたが自動', {'release': 'AFTER_APPROVAL'}, '手動ではない'), ('ちがうビルド', {'build': '202612251853'}, 'ビルドが 202612262030 ではない'),
                            ('商品の用意がまだ', {'iap': 'MISSING_METADATA'}, 'の用意がまだ'), ('1.0 の提出が終わっていない', {'subs': [('x', 'UNRESOLVED_ISSUES')]}, 'ほかの提出が終わっていない'), ('下書きに何か入っている', {'subs': [('d', 'READY_FOR_REVIEW')], 'items': [{'id': 'z'}]}, 'もう 1 件入っています')]:
     w.clear(); w.update({**OK, **change}); writes.clear(); code, out = run(); ok(f'{name}：何も書かずに止まる', code == 1 and not writes and word in out, (code, writes, out))
+    if name != '下書きに何か入っている': code, out = run('--dry-run'); ok(f'{name}・見るだけ：わけを言うだけで、失敗にはしない', code == 0 and not writes and word in out and '::error::' not in out, (code, out))
 w.clear(); w.update(OK); writes.clear()
 code, out = run(submit={'version': '1.0.2', 'build': '1'}); ok('無い版：止まる', code == 1 and not writes and '版 1.0.2 がありません' in out, out)
 code, out = run('--dry-run'); ok('見るだけ：出さない', code == 0 and not writes and '用意はそろっています' in out, out)
 code, out = run(); rel = [sorted((b['data'].get('relationships') or {}).keys()) for _, _, b in writes]
 ok('出す：1 つの提出に、版と商品を入れてから', code == 0 and [f'{m} {p}' for m, p, _ in writes] == ['POST /v1/reviewSubmissions', 'POST /v1/reviewSubmissionItems', 'POST /v1/reviewSubmissionItems', 'PATCH /v1/reviewSubmissions/S'] and rel[1] == ['appStoreVersion', 'reviewSubmission'] and rel[2] == ['inAppPurchaseVersion', 'reviewSubmission'] and writes[3][2]['data']['attributes'] == {'submitted': True} and '審査へ出しました（2 件' in out, (writes, out))
 for name, old, want in [('審査中', 'IN_REVIEW', 1), ('断られている', 'REJECTED', 1), ('もう公開されている', 'READY_FOR_DISTRIBUTION', 0)]:
-    w.clear(); w.update({**OK, 'old': old}); writes.clear(); code, out = run(release='1.0'); ok(f'公開する・{name}：何もしない', code == want and not writes, (code, writes, out))
+    w.clear(); w.update({**OK, 'old': old}); writes.clear(); code, out = run(release='1.0'); ok(f'公開する・{name}：何もしない', code == want and not writes, (code, writes, out)); code, out = run('--dry-run', release='1.0'); ok(f'公開する・{name}・見るだけ：失敗にはしない', code == 0 and not writes and '::error::' not in out, (code, out))
 w.clear(); w.update({**OK, 'old': 'PENDING_DEVELOPER_RELEASE'}); writes.clear(); code, out = run('--dry-run', release='1.0'); ok('公開する・見るだけ：出さない', code == 0 and not writes and '公開できます' in out, out)
 code, out = run(release='1.0'); ok('公開する・リリース待ち：その版だけを出す', code == 0 and [(m, p, b['data']['relationships']['appStoreVersion']['data']['id']) for m, p, b in writes] == [('POST', '/v1/appStoreVersionReleaseRequests', 'V0')], (writes, out))
 print(f'{len(fails)} 件 NG' if fails else 'すべて OK'); sys.exit(1 if fails else 0)
