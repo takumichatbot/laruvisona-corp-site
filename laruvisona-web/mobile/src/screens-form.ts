@@ -190,9 +190,10 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
       case 'text': {
         const c = counter(f.max, null, () => String(values[f.key] ?? ''), false, true);
         const both = { id, placeholder: f.placeholder ?? undefined, autocomplete: 'off', readonly: f.readonly || undefined, 'aria-describedby': described, 'aria-required': f.required ? 'true' : undefined };
-        // ふつうの文字の欄：長いときは下へ伸びる（住所・検索に出す題名など、右に隠れる分を無くす）。電話・メール・URL は、専用のキーボードの 1 行の欄
+        // ふつうの文字の欄：長いときは下へ伸びる（住所・検索に出す題名など、右に隠れる分を無くす）。電話・メール・URL・数は、専用のキーボードの 1 行の欄
+        // 数（input が number。larubot の「顧客の自由な項目」）：小数点の打てる数字のキーボード。中身は文字のまま送る（「1,000」「12.5」も、入れたとおり）
         const input = f.input === 'text' ? oneLine(h('textarea', both) as HTMLTextAreaElement)
-          : h('input', { ...both, type: f.input, inputmode: f.input === 'tel' ? 'tel' : f.input === 'email' ? 'email' : f.input === 'url' ? 'url' : undefined, autocapitalize: 'off', spellcheck: 'false' }) as HTMLInputElement;
+          : h('input', { ...both, type: f.input === 'number' ? 'text' : f.input, inputmode: f.input === 'number' ? 'decimal' : f.input, autocapitalize: 'off', spellcheck: 'false' }) as HTMLInputElement;
         input.value = String(values[f.key] ?? '');
         input.addEventListener('input', () => { values[f.key] = input.value; c.update(); syncAll(); ui.changed(path); });
         // URL の欄：「example.com」だけを入れたら、欄を離れるときに https:// を付ける

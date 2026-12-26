@@ -9,12 +9,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const L = 'http://127.0.0.1:9810'; const A = 'http://127.0.0.1:9840/__test'; const HP = 'http://127.0.0.1:3330';
 const OUT = path.join(process.env.OUT || path.join(os.tmpdir(), 'laru-app-check'), 'translate') + path.sep; fs.mkdirSync(OUT, { recursive: true });
 const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
 const fails = []; const ok = (name, cond, extra = '') => { console.log((cond ? 'OK  ' : 'NG  ') + name + (cond ? '' : '　' + extra)); if (!cond) fails.push(name); };
+// 訳すサイト（公開中・独自ドメインつき）が無ければ作る
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..'); console.log(execFileSync('node', ['--import', './tests/_resolve-ts.mjs', 'tools/isolated/v2/seed-sample-site.mjs'], { cwd: ROOT, encoding: 'utf8' }).trim());
 await post(`${L}/__test/reset`, {}); await post(`${L}/__test/app-data`, { reply: true, chatOps: true, sampleCompany: false }); await post(`${L}/__test/app-screens`, { enabled: true, examples: 'reply32' }); await post(A, {});
 const b = await chromium.launch({ args: ['--disable-web-security'] });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', isMobile: true, hasTouch: true });

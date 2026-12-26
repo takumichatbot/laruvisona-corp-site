@@ -8,12 +8,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const OUT = path.join(process.env.OUT || path.join(os.tmpdir(), 'laru-app-check'), 'forms'); fs.mkdirSync(OUT, { recursive: true });
 const LARUBOT = 'http://127.0.0.1:9810';
 const post = (p, body) => fetch(LARUBOT + p, { method: 'POST', body: JSON.stringify(body ?? {}) });
 const forms = (o) => post('/__test/forms', o);
+execFileSync('node', ['--import', './tests/_resolve-ts.mjs', 'tools/isolated/v2/seed-sample-site.mjs'], { cwd: path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..') });   // サイト・問い合わせが足りなければ足す
 await post('/__test/reset'); await post('/__test/app-screens', { enabled: true, examples: 'reply30' }); await forms({ on: true });
 const fails = []; const ok = (name, cond, extra = '') => { console.log((cond ? 'OK  ' : 'NG  ') + name + (cond ? '' : '　' + String(extra).slice(0, 300).replace(/\n/g, ' '))); if (!cond) fails.push(name); };
 const step = async (name, fn) => { try { await fn(); } catch (e) { ok(name, false, String(e.message).split('\n')[0]); } };

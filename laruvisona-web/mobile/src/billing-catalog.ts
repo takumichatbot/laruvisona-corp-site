@@ -48,7 +48,7 @@ export const PLANS: PlanDef[] = [
   plan('hp', 'lite', 'lite', 'Lite', 'ホームページに、小さくAIを足してみる', aiReplies(200, true)),
   plan('hp', 'hp_bot', 'hp-bot', 'HP + Bot', 'ホームページに、問い合わせ対応のAIを足す', aiReplies(500, true)),
   plan('hp', 'hp_bot_seo', 'hp-bot-seo', 'HP + Bot + SEO', 'さらに、検索から人を集める記事も自動で書く', aiReplies(500, true)),
-  plan('hp', 'agency', 'agency', 'エージェンシー', '複数のクライアントサイトを、1つのアカウントで持つ', aiReplies(2000, true, '全部のサイトの合計')),
+  plan('hp', 'agency', 'agency', 'エージェンシー', '複数のクライアントサイトを、1つのアカウントで持つ', `${aiReplies(2000, true, '全部のサイトの合計')}クライアントごとに会社を分けて、チャット・記事・担当者を別々にできます。`),
   plan('bot', 'starter', 'starter', 'Starter', 'まず問い合わせ対応を自動化したい方に。', aiReplies(500)),
   plan('bot', 'professional', 'professional', 'Professional', 'アプリ化＋チャット内決済で売上に直結。', aiReplies(3000)),
   plan('bot', 'laru_cloud', 'laru_cloud', 'LARU Cloud', '顧客管理から案件化・自動フォローまで。', aiReplies(8000)),

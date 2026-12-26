@@ -98,7 +98,7 @@ test('チャットの AI の返事の月の回数：買う前に、プランの�
   assert.deepEqual(['starter', 'professional', 'laru_cloud'].map((p) => rule('bot', p)), ['AI の返事は、1 か月 500 回まで。', 'AI の返事は、1 か月 3,000 回まで。', 'AI の返事は、1 か月 8,000 回まで。']);
   assert.equal(rule('hp', 'lite'), 'チャットの AI の返事は、1 か月 200 回まで。');
   for (const p of ['hp-bot', 'hp-bot-seo']) assert.equal(rule('hp', p), 'チャットの AI の返事は、1 か月 500 回まで。', 'HP + Bot に付くのは Starter と同じもの');
-  assert.equal(rule('hp', 'agency'), 'チャットの AI の返事は、1 か月 2,000 回まで（全部のサイトの合計）。', '「Web の返事 09」の 2 章');
+  assert.equal(rule('hp', 'agency'), 'チャットの AI の返事は、1 か月 2,000 回まで（全部のサイトの合計）。クライアントごとに会社を分けて、チャット・記事・担当者を別々にできます。', '「Web の返事 09」の 2 章・「10」の 2 章');
   assert.deepEqual([200, 500, 500, 2000], [AI_REPLIES_PER_MONTH.lite, AI_REPLIES_PER_MONTH.hpBot, AI_REPLIES_PER_MONTH.hpBotSeo, AI_REPLIES_PER_MONTH.agency], '料金ページと同じ数字');
   assert.equal(rule('hp', 'hp'), undefined, 'チャットの付かないプランには書かない');
   for (const d of PLANS.filter((x) => x.service === 'seo' || x.service === 'call')) assert.equal(d.rule, undefined);

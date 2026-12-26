@@ -6,6 +6,7 @@
 */
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_ROOT ?? '/opt/npm-tools/node_modules/')('playwright');
 const L = 'http://127.0.0.1:9810', HP = 'http://127.0.0.1:3330', APP = process.env.APP ?? 'http://127.0.0.1:4180/';
@@ -16,6 +17,7 @@ const check = async (name, fn) => { try { await fn(); good++; console.log(`OK｜
 const is = (c, m) => { if (!c) throw new Error(m); };
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`); };
 
+execFileSync('node', ['--import', './tests/_resolve-ts.mjs', 'tools/isolated/v2/seed-sample-site.mjs'], { cwd: path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..') });   // サイト・問い合わせが足りなければ足す
 await post(`${L}/__test/reset`, {}); await post(`${L}/__test/app-data`, { reply: true, chatOps: true, sampleCompany: false }); await post(`${L}/__test/app-screens`, { enabled: true, examples: 'reply32' });
 const b = await chromium.launch({ args: ['--disable-web-security'] });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, locale: 'ja-JP', isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
@@ -59,7 +61,7 @@ const save = async () => { await p.locator('[data-form="block"] [data-testid="fo
 const block = async (type) => (await blocksNow()).find((x) => x.type === type);
 
 await check('「節を足す」に、足した 4 つの節が並ぶ（アプリは、描ける版を名乗る）', async () => {
-  eq(client, 'app; screens=5', 'アプリが名乗る版');
+  eq(client, 'app; screens=6', 'アプリが名乗る版');
   await toPage();
   await row('節を足す').click(); await p.waitForTimeout(300);
   await p.locator('.sheet').getByTestId('pick').click(); await p.waitForTimeout(300);

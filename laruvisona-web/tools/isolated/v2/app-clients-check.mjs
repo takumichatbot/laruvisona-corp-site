@@ -23,7 +23,10 @@ const post = (p, b) => fetch(L + p, { method: 'POST', headers: { 'Content-Type':
 const fails = []; const ok = (name, cond, extra = '') => { console.log((cond ? 'OK  ' : 'NG  ') + name + (cond ? '' : '　' + extra)); if (!cond) fails.push(name); };
 
 await post('/__test/reset');
-for (const q of ['/sites?company_public_id=in.(cmp_test,cmp_b)', '/sites?company_public_id=like.cl_*', '/laruhp_company_plans?features->>client_of=eq.cmp_test']) await svc(q, { method: 'DELETE' });
+// 見本の会社の、ほかの確かめが使うサイトは消さない：終わるまで、別の会社の名前にして、よけておく（途中で止まった前の回の分は、先に戻す）
+const move = (from, to) => svc(`/sites?company_public_id=eq.${from}`, { method: 'PATCH', body: JSON.stringify({ company_public_id: to }) });
+await move('cmp_test_away', 'cmp_test'); await move('cmp_test', 'cmp_test_away');
+for (const q of ['/sites?company_public_id=like.cl_*', '/laruhp_company_plans?features->>client_of=eq.cmp_test']) await svc(q, { method: 'DELETE' });
 const seed = JSON.parse(execFileSync('node', [path.join(path.dirname(new URL(import.meta.url).pathname), 'seed-app.mjs'), '--state', STATE, '--pgrst', PG], { encoding: 'utf8' }));
 await svc('/laruhp_company_plans?cid=eq.cmp_test', { method: 'PATCH', body: JSON.stringify({ plan: 'agency', subscription_status: 'active' }) });
 await svc(`/sites?id=eq.${seed.siteA}`, { method: 'PATCH', body: JSON.stringify({ data: { clientName: '見本設備' } }) });
@@ -110,7 +113,8 @@ await step('担当者', async () => {
 
 ok('画面の中のエラーが無い', errs.length === 0, errs.slice(0, 3).join('／'));
 await b.close();
-for (const q of ['/sites?company_public_id=like.cl_*', '/laruhp_company_plans?features->>client_of=eq.cmp_test']) await svc(q, { method: 'DELETE' });
+for (const q of [`/sites?id=in.(${seed.siteA},${seed.siteB})`, '/sites?company_public_id=like.cl_*', '/laruhp_company_plans?features->>client_of=eq.cmp_test']) await svc(q, { method: 'DELETE' });
+await move('cmp_test_away', 'cmp_test');
 await svc('/laruhp_company_plans?cid=eq.cmp_test', { method: 'PATCH', body: JSON.stringify({ plan: 'hp-bot-seo' }) });
 console.log(fails.length ? `\n${fails.length} 件 NG：${fails.join('・')}` : '\nすべて OK');
 process.exit(fails.length ? 1 : 0);

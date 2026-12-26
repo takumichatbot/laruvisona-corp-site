@@ -67,7 +67,7 @@ type FieldBase = {
   fine?: true;
 };
 export type Field = FieldBase & (
-  | { type: 'text'; value: string; max: number | null; placeholder: string | null; input: 'text' | 'tel' | 'email' | 'url' }
+  | { type: 'text'; value: string; max: number | null; placeholder: string | null; input: 'text' | 'tel' | 'email' | 'url' | 'number' }
   | { type: 'textarea'; value: string; max: number | null; placeholder: string | null; lines: boolean; maxLines: number | null; suggest: Array<{ label: string; value: string }> }
   | { type: 'number'; value: number | null; min: number | null; max: number | null; step: number | null; unit: string | null }
   /** ai：オンにして保存すると、内容を外部の AI の会社へ送り始める欄（larubot の 38 回目の 2-1。オンにする保存の前に、同意を確かめる） */
@@ -406,7 +406,7 @@ export function parseField(v: unknown, depth = 0): Field | null {
   const max = count(o.max);
   switch (type) {
     case 'text':
-      return { ...base, type, value: text(o.value, 2000), max, placeholder: str(o.placeholder, 120), input: alias ?? oneOf(o.input, ['text', 'tel', 'email', 'url'] as const, 'text') };
+      return { ...base, type, value: text(o.value, 2000), max, placeholder: str(o.placeholder, 120), input: alias ?? oneOf(o.input, ['text', 'tel', 'email', 'url', 'number'] as const, 'text') };
     case 'textarea':
       return { ...base, type, value: text(o.value, TEXT_MAX), max, placeholder: str(o.placeholder, 200), lines: o.lines === true, maxLines: count(o.max_lines),
         suggest: arr(o.suggest).flatMap((x) => { const s = obj(x); const label = s ? str(s.label, 60) : null; const value = s ? str(s.value, 200) : null; return label && value ? [{ label, value }] : []; }).slice(0, 30) };

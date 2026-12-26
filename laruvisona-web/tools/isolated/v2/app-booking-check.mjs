@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mintInternalToken } from './token-bridge.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -23,6 +24,7 @@ const step = async (name, fn) => { try { await fn(); } catch (e) { ok(name, fals
 
 // 見本：公開中のサイトに、担当者 2 人とメニュー 1 つ（予約・問い合わせ・注文は、この確かめの分だけを入れて、終わったら消す）
 await fetch('http://127.0.0.1:9810/__test/reset', { method: 'POST' });
+execFileSync('node', ['--import', './tests/_resolve-ts.mjs', 'tools/isolated/v2/seed-sample-site.mjs'], { cwd: path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..') });   // 公開中のサイトが無ければ作る
 const site = (await svc(`/sites?select=id,name&company_public_id=eq.cmp_test&published=eq.true&order=created_at.asc&limit=1`))[0];
 if (!site) throw new Error('公開中のサイトがありません');
 const kept = await svc(`/hp_booking_calendars?site_id=eq.${site.id}&select=*`);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { hpScope, parseRef, parseScreen } from '../mobile/src/laru-screens.ts';
+import { hpScope, parseField, parseRef, parseScreen } from '../mobile/src/laru-screens.ts';
 import { createLaruAuth, type HttpResult } from '../mobile/src/laru-auth-core.ts';
 
 // アプリ：エージェンシーの「クライアントの会社」（larubot の「Web の返事 10」の 2 章・2026-12-27）
@@ -52,4 +52,24 @@ test('クライアントの会社では、買う・変えるの案内を出さ�
   assert.match(cut('function lockedSheet('), /plansCache\?\.services\.agency \? null/);
   // どの会社を開いているかは、下のタブのある画面のいちばん上に、いつも出す
   assert.match(s, /o\.tab && !o\.back \? clientStrip\(\) : null/);
+});
+
+test('代理店の会社のホーム：会社の名前・クライアントの未読の数・「ホームページを作る」の案内は出さない（クライアントのサイトは、それぞれの会社にあるため）', () => {
+  const s = fs.readFileSync(new URL('../mobile/src/main.ts', import.meta.url), 'utf8');
+  const cut = (from: string) => { const i = s.indexOf(from); assert.ok(i > 0, from); return s.slice(i, s.indexOf('\n}\n', i)); };
+  const home = cut('async function homeScreen(');
+  assert.match(home, /sites\.length === 1 && !agencyHere\(\) \? sites\[0\]\.name : ''/, 'サイトが 1 つの会社だけ、サイトの名前');
+  assert.match(home, /api\('\/api\/agency'\)[\s\S]*クライアントの未読/);
+  assert.match(cut('function startSection('), /!sites\.length && !staff && !agencyHere\(\)/);
+  // クライアントの会社で使えない電話は「ご契約前」と書かない（その会社では申し込めない）
+  assert.match(s, /s\.client \? '対象外' : 'ご契約前'/);
+});
+
+test('数の欄（larubot の「顧客の自由な項目」の "input": "number"）は、小数点の打てる数字のキーボード。中身は、入れた文字のまま送る', () => {
+  const f = parseField({ key: 'weight', type: 'text', label: '重さ', value: '12.5', input: 'number' });
+  assert.ok(f && f.type === 'text');
+  assert.deepEqual([f.input, f.value], ['number', '12.5']);
+  const form = fs.readFileSync(new URL('../mobile/src/screens-form.ts', import.meta.url), 'utf8');
+  assert.match(form, /inputmode: f\.input === 'number' \? 'decimal' : f\.input/);
+  assert.match(form, /type: f\.input === 'number' \? 'text' : f\.input/, 'type=number にすると、「1,000」や「2〜3」が消える');
 });
