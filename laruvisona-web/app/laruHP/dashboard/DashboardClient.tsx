@@ -15,7 +15,7 @@ import { getSiteLimit } from '@/lib/plan-limits';
 import { trackPublishAttempt, trackPublish, trackPurchaseComplete, trackBeginCheckout, trackSiteCreate } from '@/lib/funnel';
 import { disablePushNotifications, requestPushPermission, releasePushOnSignOut } from '@/components/PwaInit';
 import { publishCompletion } from '@/lib/publish-result';
-import { ANNUAL, MONTHLY, TERMS, OS_BY_BOT, SUITE_LINKS } from '@/lib/laruhp-facts';
+import { AI_REPLIES_PER_MONTH, ANNUAL, MONTHLY, TERMS, OS_BY_BOT, SUITE_LINKS } from '@/lib/laruhp-facts';
 import { chatPublicId } from '@/lib/larubot-public-id';
 import { hpProduct, planChangeNotes, HP_SEO_ARTICLES_PER_MONTH } from '@/lib/laru-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
@@ -2542,8 +2542,8 @@ export default function DashboardPage() {
       {showPlanModal && (() => {
         const MODAL_PLANS = [
           { id: 'hp',         label: 'LARU HP',          monthlyPrice: MONTHLY.hp, annualPrice: ANNUAL.hp,  badge: null,           desc: 'ホームページ作成・公開' },
-          { id: 'lite',       label: 'HP + LARUbot Lite', monthlyPrice: 2980,  annualPrice: 2483,  badge: null,           desc: 'HP + AIチャットボット（Q&A15件・メニュー2件）' },
-          { id: 'hp-bot',     label: 'HP + Bot Standard',      monthlyPrice: 4980,  annualPrice: 4150,  badge: 'おすすめ',     desc: 'HP + AIチャットボット（Q&A30件・メニュー3件）' },
+          { id: 'lite',       label: 'HP + LARUbot Lite', monthlyPrice: 2980,  annualPrice: 2483,  badge: null,           desc: `HP + AIチャットボット（Q&A15件・AIの返事は月${AI_REPLIES_PER_MONTH.lite}回まで）` },
+          { id: 'hp-bot',     label: 'HP + Bot Standard',      monthlyPrice: 4980,  annualPrice: 4150,  badge: 'おすすめ',     desc: `HP + AIチャットボット（Q&A30件・AIの返事は月${AI_REPLIES_PER_MONTH.hpBot}回まで）` },
           { id: 'hp-bot-seo', label: 'HP + Bot + SEO',    monthlyPrice: 9800,  annualPrice: 8166,  badge: '半年間限定',   desc: 'HP + チャットボット + AIブログSEO' },
           { id: 'agency',     label: 'エージェンシー',    monthlyPrice: 19800, annualPrice: 16500, badge: '代理店向け',   desc: 'クライアント数無制限・全機能込み' },
         ] as const;

@@ -17,6 +17,12 @@ export const LARU_EVENT = {
   userDeleted: 'https://larubot.tokyo/events/user-deleted',
   /** 会社で起きたこと（電話の受付・予約・担当者の呼び出し・フォーム・記事ができた）。larubot.tokyo 側の 28 回目の 4 章（2026-12-18） */
   activity: 'https://larubot.tokyo/events/activity',
+  /**
+   * 会社の公開している中身が変わった（いまは LARU SEO の記事だけ＝service が seo）。larubot.tokyo 側の「Web の返事 03」（2026-12-25）への答え。
+   * 記事を直した・公開した・公開をやめた・消したとき。slug があればその記事、無ければ「その会社の記事のどれか」。
+   * HP は、会社のサイト（laruvisona.jp/blog）の作り置きを、次に開かれたときに作り直す（lib/blog-refresh.ts）。通知は出さない
+   */
+  contentChanged: 'https://larubot.tokyo/events/content-changed',
 } as const;
 
 /** 知らせの種類とサービス（28 回目の 4 章の表）。知らない組み合わせは、受け取って控えるだけ（通知は出さない） */
@@ -28,7 +34,13 @@ export const ACTIVITY_TYPES = {
   article_ready: 'seo',
   // あなた宛てのメールが、管理者の監査モードで見られた（35 回目の 6 章）。audience は見られた本人だけ。安全の知らせなので、設定では止められない
   mail_viewed: 'account',
+  // 月の上限（larubot の「Web の返事 07」の 1 章：8 割に達したときと、達したときに 1 回ずつ、会社の方へ知らせる）。id は 80（8 割）か 100（達した）
+  ai_limit: 'chat', // チャットの AI の返事の回数
+  call_limit: 'call', // 電話の受付の件数（含む件数が上限のご契約）
 } as const;
+/** 上限の知らせの id。ほかの値は、知らない種類として控えるだけ（文を決められないものを、端末に出さない） */
+const LIMIT_IDS = new Set(['80', '100']);
+const isLimit = (t: string) => t === 'ai_limit' || t === 'call_limit';
 export type ActivityType = keyof typeof ACTIVITY_TYPES;
 export type ActivityService = (typeof ACTIVITY_TYPES)[ActivityType];
 
@@ -39,6 +51,8 @@ export type LaruSecurityEvent =
   | (Base & { kind: 'user-deleted'; sub: string })
   /** audience：見られる人の sub（小文字）。全員なら 'all'。名前・番号・用件は入っていない */
   | (Base & { kind: 'activity'; cid: string; service: ActivityService; type: ActivityType; id: string; audience: 'all' | string[] })
+  /** slug：変わった記事。null は「その会社の記事のどれか（一覧ごと）」 */
+  | (Base & { kind: 'content-changed'; cid: string; service: 'seo'; slug: string | null })
   | (Base & { kind: 'unknown'; type: string }); // 知らない種類：受け取って控えるだけ（larubot が後から足しても、送り直しを繰り返させない）
 
 // RFC 8935 の答えの err（400 のとき）
@@ -53,6 +67,8 @@ export function securityEventErrorCode(message: string): SecurityEventError {
 const CID_RE = /^[A-Za-z0-9_:.-]{1,200}$/;
 /** 知らせの 1 件の ID（受付の番号・会話の ID・記事の ID・予約の番号・フォームの受付番号）。アプリの routes.ts と同じ形 */
 const ACTIVITY_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+/** 記事の slug（lib/laruseo-articles.ts の isValidSlug と同じ形。ここへ持ち込むと、記事の整形の部品まで読み込むので、形だけ写す） */
+const SLUG_RE = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 
 export function createSecurityEventVerifier(config: {
   issuer: string;
@@ -106,11 +122,20 @@ export function createSecurityEventVerifier(config: {
         if (typeof body.id !== 'string' && typeof body.id !== 'number') throw new Error('set_activity_id_invalid');
         const id = String(body.id);
         if (!ACTIVITY_ID_RE.test(id)) throw new Error('set_activity_id_invalid');
+        if (isLimit(t) && !LIMIT_IDS.has(id)) return { ...base, kind: 'unknown', type: `${type}#${t}` };
         let audience: 'all' | string[];
         if (body.audience === 'all') audience = 'all';
         else if (Array.isArray(body.audience) && body.audience.length <= 1000 && body.audience.every((x) => isUuid(x))) audience = [...new Set((body.audience as string[]).map((x) => x.toLowerCase()))];
         else throw new Error('set_audience_list_invalid');
         return { ...base, kind: 'activity', cid: cid(), service: service as ActivityService, type: t as ActivityType, id, audience };
+      }
+      case LARU_EVENT.contentChanged: {
+        const service = String(body.service ?? '');
+        // 知らないサービス（あとから足された分）：受け取って控えるだけ
+        if (service !== 'seo') return { ...base, kind: 'unknown', type: `${type}#${service.slice(0, 40)}` };
+        const raw = body.slug ?? null;
+        if (raw !== null && (typeof raw !== 'string' || !SLUG_RE.test(raw))) throw new Error('set_slug_invalid');
+        return { ...base, kind: 'content-changed', cid: cid(), service: 'seo', slug: raw };
       }
       default:
         return { ...base, kind: 'unknown', type: type.slice(0, 200) };
@@ -123,6 +148,10 @@ export function createSecurityEventVerifier(config: {
 export function securityEventRpcArgs(e: LaruSecurityEvent) {
   if (e.kind === 'activity') {
     return { p_jti: e.jti, p_kind: 'unknown', p_toe: new Date(e.toe * 1000).toISOString(), p_cid: null, p_sub: null, p_perm: null, p_payload: { type: `${LARU_EVENT.activity}#${e.type}` } };
+  }
+  // 中身が変わった：同じ知らせを 2 回数えないための控えだけ（会社・記事は残さない）
+  if (e.kind === 'content-changed') {
+    return { p_jti: e.jti, p_kind: 'unknown', p_toe: new Date(e.toe * 1000).toISOString(), p_cid: null, p_sub: null, p_perm: null, p_payload: { type: `${LARU_EVENT.contentChanged}#${e.service}` } };
   }
   return {
     p_jti: e.jti,

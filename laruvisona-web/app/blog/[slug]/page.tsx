@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getArticle, listArticles, isValidSlug } from '@/lib/laruseo-articles';
+import { ARTICLE_PAGE_SIZE, keepStaleWhenUnreachable, listArticles, isValidSlug, readArticle } from '@/lib/laruseo-articles';
 import { jsonForScript } from '@/lib/safe-markup';
 import { BlogHeader, BlogFooter, formatDate } from '../chrome';
 import '../article.css';
@@ -25,8 +25,20 @@ export const revalidate = 600;
 // 一覧に載っていない slug でも、その場で取りに行って出す。
 export const dynamicParams = true;
 
+/**
+ * 記事を読む。無ければ null（＝404）。
+ * 作り直しの途中で larubot に届かなかったときは、投げて、前に作れたページを出し続ける
+ * （「無い」として返すと、ある記事のページを 404 として 10 分作り置いてしまう）。組み立てのとき・開発サーバーでは、今までどおり null
+ */
+async function loadArticle(slug: string) {
+  const r = await readArticle(slug);
+  keepStaleWhenUnreachable(r.kind === 'unreachable');
+  return r.kind === 'ok' ? r.article : null;
+}
+
+// 組み立てのときに作るのは、新しい 1 ページぶん。それより前の記事は、開かれたときに作る（dynamicParams）
 export async function generateStaticParams() {
-  const { articles } = await listArticles({ limit: 50 });
+  const { articles } = await listArticles({ limit: ARTICLE_PAGE_SIZE });
   return articles.map(a => ({ slug: a.slug }));
 }
 
@@ -34,7 +46,7 @@ export async function generateMetadata(
   { params }: { params: Promise<{ slug: string }> },
 ): Promise<Metadata> {
   const { slug } = await params;
-  const article = await getArticle(slug);
+  const article = await loadArticle(slug);
   if (!article) return { title: '記事が見つかりません | 株式会社LaruVisona', robots: { index: false, follow: false } };
 
   const url = `${BASE}/blog/${article.slug}`;
@@ -60,7 +72,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   const { slug } = await params;
   if (!isValidSlug(slug)) notFound();
 
-  const article = await getArticle(slug);
+  const article = await loadArticle(slug);
   if (!article) notFound();
 
   const url = `${BASE}/blog/${article.slug}`;

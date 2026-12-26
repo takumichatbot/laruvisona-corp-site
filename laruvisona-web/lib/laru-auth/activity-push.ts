@@ -15,7 +15,9 @@ import type { ActivityType, LaruSecurityEvent } from './security-event';
 export type ActivityEvent = Extract<LaruSecurityEvent, { kind: 'activity' }>;
 export const ACTIVITY_MAX_AGE_MS = 30 * 60 * 1000;
 
-const NOTICE: Record<ActivityType, { title: string; body: string; path: (id: string) => string }> = {
+/** open：そのタブの中の、開く画面。知らない版のアプリは、この印を読まずにタブを開く（2026-12-26） */
+type Notice = { title: string; body: string | ((id: string) => string); path: (id: string) => string; open?: 'plans' };
+const NOTICE: Record<ActivityType, Notice> = {
   reception: { title: 'LARU CALL', body: '電話の受付が 1 件あります。', path: (id) => `/laru/call/receptions/${id}` },
   // 予約 1 件（larubot の 31 回目の 1-3：id＝予約台帳の番号 → アプリは call.booking を開く）。id が無ければ予約表
   booking: { title: 'LARU CALL', body: '新しい予約が入りました。', path: (id) => (id ? `/laru/call/bookings/${encodeURIComponent(id)}` : '/laru/call/bookings') },
@@ -25,11 +27,17 @@ const NOTICE: Record<ActivityType, { title: string; body: string; path: (id: str
   article_ready: { title: 'LARU SEO', body: '記事ができました。', path: (id) => `/laru/seo/articles/${id}` },
   // 見た人の名前・理由・件名は入れない（ロック画面に出るため）。開く先は「あなたのメールが見られた記録」（id は使わない。35 回目の 6 章）
   mail_viewed: { title: 'あなた宛てのメールが閲覧されました', body: '管理者が監査モードで、あなた宛てのメールを開きました。', path: () => '/laru/account/mail-access' },
+  // 月の上限（8 割・達した。月に 1 回ずつ）。AI が止まる・電話が留守番電話に替わる知らせなので、設定では止められない（mail_viewed と同じ扱い）。
+  // 言い方は、アプリのプランの画面とそろえる。開く先は「プランとお支払い」
+  ai_limit: { title: 'LARUbot', path: () => '/laru/chat', open: 'plans',
+    body: (id) => (id === '100' ? '今月の AI の返事が、上限に達しました。来月 1 日まで、チャットは担当者の対応待ちに入ります。' : '今月の AI の返事が、上限の 8 割に達しました。') },
+  call_limit: { title: 'LARU CALL', path: () => '/laru/call', open: 'plans',
+    body: (id) => (id === '100' ? '電話の受付が、含む件数に達しました。次のお電話から、留守番電話でお受けします。' : '電話の受付が、含む件数の 8 割に達しました。') },
 };
 
 export function activityPayload(e: Pick<ActivityEvent, 'type' | 'id' | 'cid'>): AppPushPayload {
   const n = NOTICE[e.type];
-  return { title: n.title, body: n.body, url: `${n.path(e.id)}?cid=${encodeURIComponent(e.cid)}` };
+  return { title: n.title, body: typeof n.body === 'string' ? n.body : n.body(e.id), url: `${n.path(e.id)}?cid=${encodeURIComponent(e.cid)}${n.open ? `&open=${n.open}` : ''}` };
 }
 
 /** その知らせを送ってよい端末 */

@@ -3,7 +3,7 @@
 // 返金（voidedPurchaseNotification）：1 回きりの商品は追加の件数を外し、定期購入は読み直す。会社が引けないときは 409（Pub/Sub が送り直す）
 import { NextResponse } from 'next/server';
 import {
-  acknowledgeGoogleSubscription, getGoogleSubscription, googleConfigFromEnv, googleSnapshot, parseRtdn, rtdnConfigFromEnv, RTDN_REVOKED, verifyRtdnPush,
+  confirmGoogleSubscription, getGoogleSubscription, googleConfigFromEnv, googleSnapshot, parseRtdn, rtdnConfigFromEnv, RTDN_REVOKED, verifyRtdnPush,
 } from '@/lib/store/google';
 import { StoreVerificationError } from '@/lib/store/apple';
 import { byGoogleProduct, CONSUMABLES } from '@/lib/store/catalog';
@@ -37,11 +37,14 @@ export async function POST(req: Request) {
     if (!item) return NextResponse.json({ ok: true, ignored: 'unknown_product' });
     const r = await applySubscription(deps, { snap, item, account: await accountByToken(deps.db, snap.account) });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: 409 });
-    if (snap.needsAcknowledge && r.sent) await acknowledgeGoogleSubscription(cfg, snap.productId, msg.purchaseToken);
+    // 確認：アプリからの受け渡しの口と重なって、向こうが先に確認していても通す（断られたままだと、Pub/Sub が同じ知らせを送り直し続ける）
+    if (snap.needsAcknowledge && r.sent) await confirmGoogleSubscription(cfg, snap.productId, msg.purchaseToken);
     return NextResponse.json({ ok: true, state: r.state });
   } catch (e) {
     if (e instanceof StoreVerificationError) {
       const status = e.code === 'rtdn_unauthorized' ? 401 : e.code === 'google_purchase_not_found' ? 200 : 400;
+      // 理由の符号だけを残す（送り手を確かめられなかったものは、よそからの試しが多いので書かない）
+      if (e.code !== 'rtdn_unauthorized') console.warn('[store/google/rtdn] 確かめられません:', e.code);
       return NextResponse.json({ error: e.code }, { status });
     }
     console.error('[store/google/rtdn] 受け取れません:', e instanceof Error ? e.message : e);

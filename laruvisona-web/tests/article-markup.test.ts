@@ -183,3 +183,11 @@ test('顧客サイトの記事のページ：同じ決まり（上の絵・部�
   assert.match(html2, /<img class="thumb" src="https:\/\/img\.example\/t_thumb\.webp" alt="" width="480" height="270"/);
   assert.match(html2, /\.thumb\{[^}]*max-width:480px/, '縮小版を引き伸ばさない');
 });
+
+test('本文の中に、タグの名前を文字で書いた文（larubot の「Web の返事 07」の 2 章）：前後の文を落とさず、文字のまま出す。目次・よくある質問の中でも', () => {
+  const body = '<p>前の段落です。</p><h2>コードを貼る場所</h2><p>コードは <code>&lt;body&gt;</code> タグに貼ります。&lt;/head&gt; の前でも動きます。</p>'
+    + '<h2>&lt;title&gt; の書き方</h2><p>後ろの段落です。</p><h2>まとめ</h2><h3 class="laru-q">&lt;body&gt; が無いときは</h3><p class="laru-a laru-a-end">&lt;html&gt; の中に足します。</p>';
+  const out = enhanceArticleHtml(sanitizeArticleHtml(body));
+  for (const kept of ['前の段落です。', '<code>&lt;body&gt;</code> タグに貼ります。&lt;/head&gt; の前でも動きます。', '後ろの段落です。', '<a href="#sec-2">&lt;title&gt; の書き方</a>', '&lt;body&gt; が無いときは', '&lt;html&gt; の中に足します。']) assert.ok(out.includes(kept), kept);
+  assert.doesNotMatch(out, /<\/?(?:body|head|html|title)\b/i, 'タグに戻さない');
+});

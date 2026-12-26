@@ -191,3 +191,28 @@ test('あなた宛てのメールが見られた（mail_viewed・service account
   const to = await activityTargets(db, { cid: 'cmp_a', audience: [A], type: 'mail_viewed' });
   assert.deepEqual(Array.isArray(to) && to.map((r) => r.id), ['t1']);
 });
+
+test('月の上限の知らせ（ai_limit・call_limit。「Web の返事 07」の 1 章）：8 割と達したときの文・プランの画面へ。決めた id（80・100）だけ。設定では止められない', async () => {
+  const { verify, set } = setup();
+  const cases: Array<[Record<string, unknown>, string, string, string]> = [
+    [{ service: 'chat', type: 'ai_limit', id: '80' }, 'LARUbot', '今月の AI の返事が、上限の 8 割に達しました。', '/laru/chat?cid=cmp_a&open=plans'],
+    [{ service: 'chat', type: 'ai_limit', id: 100 }, 'LARUbot', '今月の AI の返事が、上限に達しました。来月 1 日まで、チャットは担当者の対応待ちに入ります。', '/laru/chat?cid=cmp_a&open=plans'],
+    [{ service: 'call', type: 'call_limit', id: '80' }, 'LARU CALL', '電話の受付が、含む件数の 8 割に達しました。', '/laru/call?cid=cmp_a&open=plans'],
+    [{ service: 'call', type: 'call_limit', id: '100' }, 'LARU CALL', '電話の受付が、含む件数に達しました。次のお電話から、留守番電話でお受けします。', '/laru/call?cid=cmp_a&open=plans'],
+  ];
+  for (const [body, title, text, url] of cases) {
+    const e = await verify(set({ cid: 'cmp_a', audience: [A], ...body }));
+    assert.equal(e.kind, 'activity', JSON.stringify(body));
+    if (e.kind !== 'activity') continue;
+    assert.deepEqual(activityPayload(e), { title, body: text, url });
+    assert.deepEqual(securityEventRpcArgs(e).p_payload, { type: `${LARU_EVENT.activity}#${String(body.type)}` }, '控えは種類だけ（会社・人・割合は残さない）');
+  }
+  // 文を決められない id・違うサービスは、知らない知らせ（控えるだけ。端末に出さない・送り直しも求めない）
+  for (const body of [{ service: 'chat', type: 'ai_limit', id: '90' }, { service: 'chat', type: 'ai_limit', id: 'reached' }, { service: 'call', type: 'ai_limit', id: '80' }, { service: 'chat', type: 'call_limit', id: '100' }]) {
+    assert.equal((await verify(set({ cid: 'cmp_a', audience: [A], ...body }))).kind, 'unknown', JSON.stringify(body));
+  }
+  // 種類の設定で何を止めていても、知らせる人の端末へ出す
+  const { db } = world([{ user_id: A, muted: ['reception', 'booking', 'needs_human', 'form', 'article_ready'] }]);
+  const to = await activityTargets(db, { cid: 'cmp_a', audience: [A], type: 'ai_limit' });
+  assert.deepEqual(Array.isArray(to) && to.map((r) => r.id), ['t1']);
+});

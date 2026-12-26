@@ -5,6 +5,12 @@
 // （lib/laru-auth/activity-push.ts。出せなくても送り直しは求めない。遅れた通知は出さないため）。
 // 会社から外れた・会社が消えた知らせでは、その会社の端末の控え（90 の 18）も外す。外れた人・消えた人が作ったサイトの知らせの届け先は、会社に残っている人へ付け替える（lib/hp-account/company-people.ts）。
 //
+// 会社の記事が変わった（events/content-changed。larubot 側の「Web の返事 03」への答え・2026-12-25）：
+// ・どの会社でも：その会社のサイトの記事（/hp/…/articles）の、手元の控え（5 分）を捨てる。次に開かれたときに、いまの記事を読む
+// ・運営の会社の記事なら：会社のサイトのブログ（/blog・/blog/page/N・/blog/[slug]・サイトマップ）の作り置きを古いものにして、
+//   202 を返したあとで、自分で 1 回開いて作り直す（lib/blog-refresh.ts）
+// 同じ知らせの 2 回目でも行う（何度しても同じ。1 回目のあとでサーバーが再起動していても、作り直せるように）。
+//
 // - 新しい DB（LARUHP_PGRST_URL・LARUHP_PGRST_JWT_SECRET）と larubot のログイン（LARUBOT_ISSUER）が有効なときだけ動く。それまでは 404
 // - 受け取れたら 202（同じ jti の 2 回目も 202）。署名・iss・aud・形が合わないときは 400（RFC 8935 の err）
 // - 記録できないとき・larubot の鍵が読めないときは 503（larubot が間をあけて送り直す）
@@ -23,6 +29,8 @@ import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
 import { forgetPushCompany, notifyActivity } from '@/lib/laru-auth/activity-push';
 import { leaveCompany, personDeleted } from '@/lib/hp-account/company-people';
 import { cleanUpGoneCompany, goneLine } from '@/lib/hp-account/company-gone';
+import { blogRefreshPlan, markBlogStale, warmBlog } from '@/lib/blog-refresh';
+import { forgetContent } from '@/lib/hp-seo-content';
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -58,7 +66,7 @@ export async function POST(req: Request) {
     return new Response(null, { status: 503 });
   }
   const result = data as { duplicate?: boolean; sites?: unknown[] } | null;
-  if (!result?.duplicate) console.info('[laru/events] 受け取りました', event.kind, event.kind === 'activity' ? event.type : `sites=${Array.isArray(result?.sites) ? result.sites.length : 0}`);
+  if (!result?.duplicate) console.info('[laru/events] 受け取りました', event.kind, event.kind === 'activity' ? event.type : event.kind === 'content-changed' ? `${event.service}${event.slug ? ' 1 件' : ' 一覧'}` : `sites=${Array.isArray(result?.sites) ? result.sites.length : 0}`);
 
   // 会社から外れた（役割が無い）・会社が消えた：その会社の通知を、その人（会社）の端末へ出さない。
   // 2 回目の知らせ（同じ jti）でも外す（1 回目で外せずに 503 を返したとき、送り直しで外れるように）
@@ -87,6 +95,19 @@ export async function POST(req: Request) {
         (r.left.length ? console.error : console.info)('[laru/events] 消えた会社の片付け', goneLine(r));
       } catch (e) { console.error('[laru/events] 消えた会社を片付けられません', (e as Error)?.message?.slice(0, 120)); }
     });
+  }
+  // 会社の記事が変わった：その会社のサイトの記事の控えを捨てる。会社のサイトのブログなら、作り置きを古いものにして、返したあとで作り直す
+  if (event.kind === 'content-changed') {
+    // お客さまのサイトの記事の ID は、会社の ID と同じ（lib/hp-account/site-laru.ts）。控えが無ければ、何も起きない
+    forgetContent(event.cid);
+    const plan = blogRefreshPlan(event.cid, event.slug);
+    if (plan) {
+      try { markBlogStale(plan); } catch (e) { console.error('[laru/events] ブログの作り置きに印を付けられません', (e as Error)?.message?.slice(0, 120)); return new Response(null, { status: 503 }); }
+      after(async () => {
+        try { const r = await warmBlog(plan); console.info('[laru/events] ブログを作り直しました', r.map((x) => `${x.path}=${x.status ?? '開けない'}`).join(' ')); }
+        catch (e) { console.error('[laru/events] ブログを作り直せません', (e as Error)?.message?.slice(0, 120)); }
+      });
+    }
   }
   // 会社で起きたこと：返したあとで通知を出す（1 回目だけ）
   if (event.kind === 'activity' && !result?.duplicate) {

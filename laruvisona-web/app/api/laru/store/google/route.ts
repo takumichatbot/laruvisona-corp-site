@@ -6,7 +6,7 @@ import { NextResponse } from 'next/server';
 import { isAdminAlias } from '@/lib/adminAuth';
 import { hpContext } from '@/lib/hp-account/context';
 import {
-  acknowledgeGoogleSubscription, consumeGoogleProduct, getGoogleProductPurchase, getGoogleSubscription, googleConfigFromEnv, googleSnapshot,
+  confirmGoogleSubscription, finishGoogleProduct, getGoogleProductPurchase, getGoogleSubscription, googleConfigFromEnv, googleSnapshot,
 } from '@/lib/store/google';
 import { StoreVerificationError } from '@/lib/store/apple';
 import { byGoogleProduct, consumableByGoogleId } from '@/lib/store/catalog';
@@ -37,7 +37,8 @@ export async function POST(req: Request) {
         environment: p.purchaseType === 0 ? 'sandbox' : 'production', account, expectCid: c.ctx.scope.cid,
       });
       if (!r.ok) return bad(r.error, r.error === 'company_mismatch' ? 409 : 400);
-      if (r.sent && p.consumptionState !== 1) await consumeGoogleProduct(cfg, productId, token);
+      // 消費：同じ購入の受け渡しが 2 回重なっても通す（lib/store/google.ts の finishGoogleProduct）
+      if (r.sent && p.consumptionState !== 1) await finishGoogleProduct(cfg, productId, token);
       return NextResponse.json({ kind: 'credits', sent: r.sent, left: r.left, error: r.error });
     }
     const sub = await getGoogleSubscription(cfg, token);
@@ -48,10 +49,15 @@ export async function POST(req: Request) {
     const account = (await accountByToken(deps.db, snap.account)) ?? claimAccount(snap.account, c.ctx.scope, c.ctx.user.id);
     const r = await applySubscription(deps, { snap, item, account, expectCid: c.ctx.scope.cid });
     if (!r.ok) return bad(r.error, r.error === 'company_mismatch' ? 409 : 400);
-    if (snap.needsAcknowledge) await acknowledgeGoogleSubscription(cfg, snap.productId, token);
+    // 確認：Google からの知らせ（RTDN）の口と重なって、向こうが先に確認していても通す（lib/store/google.ts の confirmGoogleSubscription）
+    if (snap.needsAcknowledge) await confirmGoogleSubscription(cfg, snap.productId, token);
     return NextResponse.json({ kind: 'subscription', state: r.state, period_end: r.periodEnd, sent: r.sent, error: r.error });
   } catch (e) {
-    if (e instanceof StoreVerificationError) return bad(e.code);
+    if (e instanceof StoreVerificationError) {
+      // 理由の符号だけを残す（2026-12-26：400 を返したのに記録が無く、あとから理由を確かめられなかった）。購入の中身・人の名前は書かない
+      console.warn('[store/google] 確かめられません:', e.code);
+      return bad(e.code);
+    }
     console.error('[store/google] 受け取れません:', e instanceof Error ? e.message : e);
     return NextResponse.json({ error: '購入を確かめられませんでした。時間をおいて「購入を復元」をお試しください。' }, { status: 503 });
   }

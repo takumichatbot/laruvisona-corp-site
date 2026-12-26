@@ -27,9 +27,10 @@ test('ブログの記事は、向こうの script 札ではなくサーバー側
   // 描画位置を決めるために動的注入という回避が要った。
   // サーバー側で描くようにしたので、回避ごと不要になった。
   assert.ok(!fs.existsSync(new URL('../components/LaruSeoBlog.tsx', import.meta.url)));
-  const page = read('app/blog/page.tsx');
+  // 一覧の中身は list.tsx（1 ページ目と、2 ページ目からで同じもの）
+  const page = read('app/blog/page.tsx') + read('app/blog/list.tsx');
   assert.doesNotMatch(page, /blog\.js|createElement\('script'\)/);
-  assert.match(page, /listArticles/);
+  assert.match(page, /listArticlePage/);
 });
 
 test('埋め込みは、管理画面と顧客の公開サイトには出さない', () => {
