@@ -9,12 +9,14 @@
 //   POST /api/hp/v1/store/eligibility           hp.store.write {cid, sub, product, store} → {allowed, reason, error_description}（14〜16 回目）
 //   POST /api/hp/v1/store/subscriptions         hp.store.write → {cid, applied, reason, entitlement:{service, plan, source}}
 //   POST /api/hp/v1/store/credits               hp.store.write → {cid, applied, reason, credits:{added, left}}
-// 試験の口（本物には無い）：POST /__test/hp/company {cid, closed}・POST /__test/hp/payments {cid, …}・POST /__test/hp/store-down {down}（ストアの口だけ 503）・GET /__test/hp/state
+//   GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  hp.clients.write（エージェンシーのクライアントの会社。「Web の返事 10」の 2 章）
+// 試験の口（本物には無い）：POST /__test/hp/agency {cid, on}（エージェンシーのプランの権利を、送らずに効かせる・止める）・POST /__test/hp/clients-down {down}（クライアントの会社の口だけ 503）・POST /__test/hp/company {cid, closed}・POST /__test/hp/payments {cid, …}・POST /__test/hp/store-down {down}（ストアの口だけ 503）・GET /__test/hp/state
 // サーバーの札（client_credentials）は fake-larubot-auth.mjs のトークンの URL が issueServerToken で出す（5 分）
 import crypto from 'node:crypto';
 import { decode } from './jwt.mjs';
 
-export const SERVER_SCOPES = ['hp.companies.read', 'hp.payments.read', 'hp.entitlement.write', 'hp.store.write'];
+const DEFAULT_SCOPES = ['hp.companies.read', 'hp.payments.read', 'hp.entitlement.write', 'hp.store.write'];
+export const SERVER_SCOPES = [...DEFAULT_SCOPES, 'hp.clients.write'];
 const PLANS = ['hp', 'lite', 'starter', 'pro', 'laru-cloud', 'agency', 'hp-bot', 'hp-bot-seo', 'hp_bot_light', 'hp_bot_seo_light'];
 const DESCRIPTIONS = {
   invalid_token: '札が無いか、使えません（偽物の文）',
@@ -25,11 +27,15 @@ const DESCRIPTIONS = {
   invalid_plan: '知らないプランです（偽物の文）',
   invalid_state: 'state が違います（偽物の文）',
   event_at_required: 'event_at がありません（偽物の文）',
+  agency_client: 'クライアントの会社の契約は、エージェンシーの会社の cid で送ってください（偽物の文）',
+  not_agency: 'エージェンシーのプランが有効ではありません（偽物の文）',
+  limit_reached: '使っている会社が 999 あります（偽物の文）',
 };
 const fail = (status, error) => [status, { error, error_description: DESCRIPTIONS[error] || error }];
 
 // web：{ paymentsReturn, paymentsReturnApp }（登録した HP の戻り先）。companies：larubot に有る会社（見本の会社）
-export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.now }) {
+// people：{ permOf(sub, cid) → その会社だけに入った役割, count(cid) → その会社に直接入っている人の数 }
+export function createHpApi({ issuer, verifyAccess, web, companies, people = { permOf: () => null, count: () => 0 }, now = Date.now }) {
   const tokens = new Map();   // サーバーの札 → { scope: Set, exp }
   let closed = new Set();
   let extra = new Set();      // /__test/hp/company で足した会社
@@ -39,9 +45,12 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
   let calls = [];             // 呼ばれた口の記録（/__test/hp/state）
   let store = [];             // ストアの口に届いた本文（/__test/hp/state の store）
   let storeDown = false;      // /__test/hp/store-down：ストアの口だけ 503（larubot の入れ替え中のつもり）
+  let clientsDown = false;    // /__test/hp/clients-down：クライアントの会社の口だけ 503
   const storeSeen = new Map(); // store_ref → { at, state }
   const bought = new Map();    // cid → Map(store_ref → ストアの口に届いた、いちばん新しい状態)
   const callPlans = new Set(); // アプリの LARU CALL の基本プランが使える会社（オプションの確かめ・18 回目の 3 章）
+  const fees = new Map();      // cid → 'due'｜'paid'（LARU CALL の番号の用意代。/__test/hp/number-fee で「かかる会社」にする。028 の 1 章）
+  const numbers = new Map();   // cid → 払う前に選んだ受付の番号（画面 call.number。「Web の返事 09」の 1 章）
   let issued = 0;             // 出したサーバーの札の数（札の口を何回呼ばれたか）
 
   const exists = (cid) => typeof cid === 'string' && !closed.has(cid) && (extra.has(cid) || companies().some((c) => c.cid === cid));
@@ -50,7 +59,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
 
   function issueServerToken(scopeParam) {
     const asked = String(scopeParam || '').split(/\s+/).filter(Boolean);
-    const scope = asked.length ? asked : SERVER_SCOPES; // scope を送らなければ 3 つすべて（10 回目の 1 章）
+    const scope = asked.length ? asked : DEFAULT_SCOPES; // scope を送らなければ、はじめの分すべて（10 回目の 1 章）。hp.clients.write は、足して頼む
     if (scope.some((s) => !SERVER_SCOPES.includes(s))) return null;
     issued++;
     const accessToken = crypto.randomBytes(24).toString('base64url');
@@ -72,6 +81,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     if (!eventAt || !Number.isFinite(at)) return fail(400, 'event_at_required');
     if (state === 'active' ? !PLANS.includes(plan) : plan !== undefined && !PLANS.includes(plan)) return fail(400, 'invalid_plan');
     if (!exists(cid)) return fail(404, 'not_found');
+    if (companies().find((c) => c.cid === cid)?.parent) return fail(400, 'agency_client');   // 「Web の返事 10」の 2-2
     const prev = ents.get(cid);
     let reason = 'applied';
     if (prev && at < prev.eventAt) reason = 'stale';
@@ -90,8 +100,15 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     if (typeof cid !== 'string' || !cid) return fail(400, 'invalid_request');
     if (kind === 'eligibility') {
       if (!exists(cid)) return [200, { allowed: false, reason: 'company_gone', error_description: '会社が見つかりません（偽物の文）' }];
-      if (!STORE_PRODUCT.test(body.product || '') && !/^call\.extra_(10|50)$/.test(body.product || '')) return fail(400, 'invalid_product');
+      if (!STORE_PRODUCT.test(body.product || '') && !/^call\.(extra_(10|50)|number_setup)$/.test(body.product || '')) return fail(400, 'invalid_product');
       store.push({ kind, ...body });
+      if (companies().find((c) => c.cid === cid)?.parent) return [200, { allowed: false, reason: 'agency_client', error_description: 'クライアントの会社では買えません（偽物の文）' }];
+      const fee = fees.get(cid) ?? null;
+      if (body.product === 'call.number_setup') {
+        const no = !callPlans.has(cid) ? 'no_call_plan' : fee === 'paid' ? 'already_paid' : fee !== 'due' ? 'number_ready' : null;
+        return [200, { allowed: !no, reason: no ?? 'ok', error_description: no ? '番号の用意代は買えない（偽物の文）' : null }];
+      }
+      if (fee === 'due' && /^(?:jp\.laruvisona\.laru\.)?call\.[a-z]+\.monthly$/.test(body.product || '')) return [200, { allowed: true, reason: 'ok', error_description: null, number_fee: 'due' }];
       if (/^call_option\./.test(body.product || '') && !callPlans.has(cid)) return [200, { allowed: false, reason: 'no_call_plan', error_description: 'LARU CALL の基本プランが無い（偽物の文）' }];
       return [200, { allowed: true, reason: 'ok', error_description: null }];
     }
@@ -113,9 +130,10 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
       if (p) { const mine = bought.get(cid) ?? new Map(); mine.set(body.store_ref, { service: p[1], plan: p[2], ...body }); bought.set(cid, mine); }
     }
     if (kind === 'credits') {
-      const m = /^call\.extra_(10|50)$/.exec(body.product || '');
+      const m = /^call\.(?:extra_(10|50)|number_setup)$/.exec(body.product || '');
       if (!m) return fail(400, 'invalid_product');
       if (!['purchased', 'revoked'].includes(body.state ?? 'purchased')) return fail(400, 'invalid_state');
+      if (!m[1]) { if (reason === 'applied') fees.set(cid, body.state === 'revoked' ? 'due' : 'paid'); return [200, { cid, applied: reason === 'applied', reason, credits: { added: null, left: null } }]; }
       return [200, { cid, applied: reason === 'applied', reason, credits: { added: Number(m[1]) * (body.quantity || 1), left: null } }];
     }
     const m = STORE_PRODUCT.exec(body.product || '');
@@ -125,6 +143,58 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     const usable = ['trial', 'active', 'grace'].includes(body.state);
     if (m[1] === 'call' && reason === 'applied') { if (usable) callPlans.add(cid); else callPlans.delete(cid); }
     return [200, { cid, applied: reason === 'applied', reason, entitlement: { service: m[1], plan: usable ? m[2] : (m[1] === 'bot' ? 'free' : null), source: usable ? (body.store === 'apple' ? 'app_store' : 'google_play') : 'free' } }];
+  }
+
+  /* ── クライアントの会社（「Web の返事 10」の 2-1・2-2） ── */
+  const agencyOn = (cid) => { const e = ents.get(cid); return e?.state === 'active' && e.plan === 'agency'; };
+  /** クライアントの会社の状態：active（使える）・stopped（この会社だけやめている）・ended（エージェンシーの契約が終わっている）。ふつうの会社は null */
+  function clientState(cid) {
+    const c = companies().find((x) => x.cid === cid);
+    if (!c?.parent) return null;
+    const p = companies().find((x) => x.cid === c.parent);
+    return { cid: c.parent, name: p?.name ?? '', state: c.stoppedAt ? 'stopped' : agencyOn(c.parent) ? 'active' : 'ended' };
+  }
+  const isoOf = (ms) => (ms ? new Date(ms).toISOString() : null);
+  const clientShape = (c) => ({ cid: c.cid, name: c.name, ref: c.ref, state: c.stoppedAt ? 'stopped' : 'active', created_at: isoOf(c.createdAt), stopped_at: isoOf(c.stoppedAt), members: people.count(c.cid), usage: { ai_replies: c.aiReplies ?? 0, articles: c.articles ?? 0 } });
+  function clientsCall(method, agency, client, body) {
+    if (clientsDown) return fail(503, 'temporarily_unavailable');
+    if (!exists(agency)) return fail(404, 'not_found');
+    const mine = () => companies().filter((c) => c.parent === agency);
+    const active = () => mine().filter((c) => !c.stoppedAt).length;
+    if (method === 'GET' && !client) {
+      const sum = (k) => mine().reduce((n, c) => n + (c[k] ?? 0), companies().find((c) => c.cid === agency)?.[k] ?? 0);
+      const at = new Date(now()); const resets = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+      const ai = sum('aiReplies'), articles = sum('articles');
+      return [200, { cid: agency, available: agencyOn(agency), limit: 999, count: active(),
+        usage: { ai_replies: { used: ai, included: 2000, left: Math.max(0, 2000 - ai), level: ai >= 2000 ? 'reached' : ai >= 1600 ? 'near' : 'ok', resets_on: resets }, articles: { used: articles, included: 5, left: Math.max(0, 5 - articles), resets_on: resets } },
+        clients: mine().map(clientShape) }];
+    }
+    if (typeof body.sub !== 'string' || people.permOf(body.sub, agency) !== 'admin') return fail(403, 'forbidden');
+    const nameOk = (n) => typeof n === 'string' && n.trim() && [...n].length <= 100;
+    if (method === 'POST' && !client) {
+      if (!nameOk(body.name) || typeof body.ref !== 'string' || !body.ref || body.ref.length > 64) return fail(400, 'invalid_request');
+      if (companies().find((c) => c.cid === agency)?.parent || !agencyOn(agency)) return fail(409, 'not_agency');
+      const before = mine().find((c) => c.ref === body.ref);
+      if (before) return [200, clientShape(before)];
+      if (active() >= 999) return fail(409, 'limit_reached');
+      const c = { cid: `cl_${crypto.randomBytes(6).toString('hex')}`, name: body.name.trim(), ownerLbUid: null, parent: agency, ref: body.ref, createdAt: now(), stoppedAt: null, aiReplies: 0, articles: 0 };
+      companies().push(c);
+      return [201, clientShape(c)];
+    }
+    if (method === 'PATCH' && client) {
+      const c = mine().find((x) => x.cid === client);
+      if (!c) return fail(404, 'not_found');
+      if (body.name !== undefined) { if (!nameOk(body.name)) return fail(400, 'invalid_request'); c.name = body.name.trim(); return [200, clientShape(c)]; }
+      if (body.state === 'stopped') { c.stoppedAt ??= now(); return [200, clientShape(c)]; }
+      if (body.state === 'active') {
+        if (!agencyOn(agency)) return fail(409, 'not_agency');
+        if (c.stoppedAt && active() >= 999) return fail(409, 'limit_reached');
+        c.stoppedAt = null;
+        return [200, clientShape(c)];
+      }
+      return fail(400, 'invalid_request');
+    }
+    return fail(404, 'not_found');
   }
 
   async function connectLink(body, bearer) {
@@ -148,12 +218,18 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
     issueServerToken,
     /** その会社が、アプリ内課金で買ったもの（ストアの口に届いた、いまの状態） */
     bought: (cid) => [...(bought.get(cid)?.values() ?? [])],
-    reset() { bought.clear(); tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); },
+    /** クライアントの会社なら、エージェンシーの会社と状態（plans の agency）。ふつうの会社は null */
+    clientState,
+    /** LARU CALL の番号の用意代（due・paid・null） */
+    fee: (cid) => fees.get(cid) ?? null,
+    number: (cid) => numbers.get(cid) ?? null,
+    chooseNumber: (cid, value) => { if (value) numbers.set(cid, value); else numbers.delete(cid); },
+    reset() { clientsDown = false; bought.clear(); tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); fees.clear(); numbers.clear(); },
     async handle(req, url, rawBody, bearer) {
       const route = `${req.method} ${url.pathname}`;
       let body = {};
-      if (req.method === 'POST' && rawBody) { try { body = JSON.parse(rawBody); } catch { return fail(400, 'invalid_request'); } }
-      if (route.startsWith('POST /api/hp/') || route.startsWith('GET /api/hp/') || route.startsWith('POST /api/v1/payments/')) calls.push(route.replace(/companies\/[^/]+\/payments/, 'companies/{cid}/payments'));
+      if ((req.method === 'POST' || req.method === 'PATCH') && rawBody) { try { body = JSON.parse(rawBody); } catch { return fail(400, 'invalid_request'); } }
+      if (!/\/clients(\/|$)/.test(url.pathname) && (route.startsWith('POST /api/hp/') || route.startsWith('GET /api/hp/') || route.startsWith('POST /api/v1/payments/'))) calls.push(route.replace(/companies\/[^/]+\/payments/, 'companies/{cid}/payments'));
 
       if (route === 'POST /api/hp/v1/companies/status') {
         const denied = serverAuth(bearer, 'hp.companies.read');
@@ -174,6 +250,11 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
         const denied = serverAuth(bearer, 'hp.entitlement.write');
         if (denied) return denied;
         return entitlement(body);
+      }
+      const cl = /^\/api\/hp\/v1\/companies\/([^/]+)\/clients(?:\/([^/]+))?$/.exec(url.pathname);
+      if (cl) {
+        calls.push(`${req.method} companies/{cid}/clients${cl[2] ? '/{cid}' : ''}`);
+        return serverAuth(bearer, 'hp.clients.write') ?? clientsCall(req.method, decodeURIComponent(cl[1]), cl[2] ? decodeURIComponent(cl[2]) : null, body);
       }
       const st = /^POST \/api\/hp\/v1\/store\/(eligibility|subscriptions|credits)$/.exec(route);
       if (st) {
@@ -203,11 +284,26 @@ export function createHpApi({ issuer, verifyAccess, web, companies, now = Date.n
         if (body.closed) closed.add(body.cid); else { closed.delete(body.cid); extra.add(body.cid); }
         return [200, { ok: true }];
       }
+      // エージェンシーのプランの権利を、HP から送らずに効かせる・止める（on）
+      if (route === 'POST /__test/hp/agency') {
+        if (typeof body.cid !== 'string') return fail(400, 'invalid_request');
+        ents.set(body.cid, { plan: body.on === false ? null : 'agency', state: body.on === false ? 'cancelled' : 'active', eventAt: now() });
+        return [200, { ok: true }];
+      }
+      // クライアントの会社の、今月の数（画面に出る数を確かめる）
+      if (route === 'POST /__test/hp/client-usage') {
+        const c = companies().find((x) => x.cid === body.cid);
+        if (!c) return fail(404, 'not_found');
+        Object.assign(c, { ...(body.ai_replies !== undefined ? { aiReplies: body.ai_replies } : {}), ...(body.articles !== undefined ? { articles: body.articles } : {}) });
+        return [200, { ok: true }];
+      }
+      if (route === 'POST /__test/hp/clients-down') { clientsDown = body.down === true; return [200, { ok: true, down: clientsDown }]; }
       if (route === 'POST /__test/hp/payments') {
         if (typeof body.cid !== 'string') return fail(400, 'invalid_request');
         payments.set(body.cid, { state: body.state, account: body.state === 'none' ? null : `acct_fake_${crypto.randomBytes(6).toString('hex')}`, charges_enabled: body.charges_enabled === true, can_continue: body.can_continue === true });
         return [200, { ok: true }];
       }
+      if (route === 'POST /__test/hp/number-fee') { if (body.state) fees.set(body.cid, body.state); else fees.delete(body.cid); return [200, { ok: true }]; }
       if (route === 'POST /__test/hp/store-down') { storeDown = body.down === true; return [200, { ok: true, down: storeDown }]; }
       if (route === 'GET /__test/hp/state') return [200, { calls, store, server_tokens: issued, entitlements: Object.fromEntries(ents), payments: Object.fromEntries([...payments].map(([k, v]) => [k, { state: v.state, can_continue: v.can_continue }])) }];
       return null;

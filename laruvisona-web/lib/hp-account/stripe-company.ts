@@ -172,6 +172,8 @@ async function companyGuard(req: Request): Promise<{ ok: true; ctx: HpContext; c
   // 申し込み・変更・お支払いの管理は、会社の admin だけ。画面を開いたときの会社が今の会社と違えば 409
   const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
   if (refused) return { ok: false, response: refused };
+  // エージェンシーのクライアントの会社：契約は、エージェンシーの会社のもの
+  if (ctx.scope.agency) return { ok: false, response: fail(409, 'この会社は、エージェンシーのご契約で使えます。ご契約の変更は、エージェンシーの会社の画面で行ってください。', { code: 'agency_client' }) };
   return { ok: true, ctx, cid: ctx.scope.cid! };
 }
 

@@ -20,7 +20,7 @@ import { createAppScreensReplay } from './fake-larubot-app-screens-replay.mjs';
 
 const DEFAULT_EXAMPLES = fixture('laru-screens-examples-hp-20261217.json');
 
-export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMPLES || DEFAULT_EXAMPLES } = {}) {
+export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMPLES || DEFAULT_EXAMPLES, number = () => null, chooseNumber = () => {} } = {}) {
   let raw = null;
   try { raw = fs.readFileSync(examplesPath, 'utf8'); } catch { raw = null; }
   let flags = { enabled: false, failSave: null, examples: 'hp', nested: false, slow: false };
@@ -113,6 +113,18 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
     }
     return sc;
   }
+  function numberScreen(cid, q) {
+    const digits = (q.get('digits') || '').trim();
+    const mine = number(cid);
+    const list = digits ? [`050-1${digits.padStart(3, '7').slice(0, 3)}-${digits.padEnd(4, '0')}`, `050-3${digits.padStart(3, '2').slice(0, 3)}-1${digits.padEnd(3, '5').slice(0, 3)}`] : ['050-1708-2233', '050-1808-5566', '050-3708-7788'];
+    return { screen: 'call.number', title: '受付の電話番号', sample: false, sub: '好きな数字で、番号を探して選べます。選ばなければ、こちらで選びます。', actions: [], blocks: [
+      ...(mine ? [{ type: 'note', tone: 'info', text: `いまの控え：${mine}（番号の用意代のお支払いのあとに、この番号で用意します）` }] : []),
+      { type: 'form', id: 'find', title: '数字で探す', fields: [{ key: 'digits', label: '入れたい数字（2〜4 けた）', type: 'text', input: 'tel', value: digits, max: 4 }],
+        submit: { label: '探す', method: 'POST', path: `/api/v1/companies/${cid}/app/call/number/find` } },
+      { type: 'list', id: 'numbers', title: '選べる番号', counts: { all: list.length }, items: list.map((x, i) => ({ id: `n${i + 1}`, title: x,
+        actions: [{ label: 'この番号にする', style: 'secondary', method: 'POST', path: `/api/v1/companies/${cid}/app/call/number/choose?number=${x}` }] })) },
+    ] };
+  }
   const ROLE = { admin: '管理者', member: 'メンバー', readonly: '閲覧のみ' };
   const membersOf = (cid) => { const st = stateOf(cid); if (!st.members) st.members = [{ id: 'u1', name: '見本 太郎', role: '管理者' }, { id: 'u2', name: '見本 花子', role: 'メンバー' }]; return st.members; };
 
@@ -130,6 +142,18 @@ export function createAppScreens({ examplesPath = process.env.LARU_SCREENS_EXAMP
       if (!f || typeof f.data !== 'string' || !f.data) return [400, { error: 'invalid_request', error_description: 'ファイルがありません。' }];
       stateOf(cid).uploads += 1;
       return [201, { file_id: `file_${++seq}`, url: 'https://larubot.tokyo/static/preview/uploaded.png' }];
+    }
+    // 受付の番号を選ぶ画面（larubot の「Web の返事 09」の 1 章。本物の記述はもらっていないので、今までの部品で組んだ見本）
+    if (rest === 'screens/call.number' && method === 'GET') return [200, numberScreen(cid, query)];
+    if (rest === 'call/number/find' && method === 'POST') {
+      const digits = String(body?.values?.digits ?? '').trim();
+      if (!/^\d{2,4}$/.test(digits)) return [400, { error: 'invalid_request', error_description: '入力を確かめてください。', fields: { digits: '数字を 2〜4 けたで入れてください。' } }];
+      return [200, { message: null, screen: numberScreen(cid, new URLSearchParams({ digits })) }];
+    }
+    if (rest === 'call/number/choose' && method === 'POST') {
+      if (ctx.permOf(cid) !== 'admin') return [403, { error: 'forbidden', error_description: '番号を選べるのは、会社の管理者だけです。' }];
+      chooseNumber(cid, String(query.get('number') ?? ''));
+      return [200, { message: 'この番号を控えました', back: true }];
     }
     if (flags.examples === 'reply23' || flags.examples === 'reply24') {
       if (method !== 'GET' && ctx.permOf(cid) === 'readonly') return [403, { error: 'forbidden', error_description: '閲覧のみの方は、変更できません。' }];

@@ -70,7 +70,7 @@ try {
 
   await check('Web：クライアントの情報を直す（詳細 → 編集 → 保存）。一覧にクライアント名が出る', async () => {
     const card = pageA.getByTestId('agency-site').filter({ hasText: 'Aの工務店' }).first();
-    await card.getByRole('button', { name: '詳細 →' }).click();
+    await card.getByRole('button', { name: 'メモ・連絡先' }).click();
     await pageA.getByTestId('agency-detail').getByText('クライアント情報を編集 →').click();
     await pageA.getByPlaceholder('例：山田商店').fill('山田商店');
     await pageA.getByPlaceholder('client@example.com').fill('yamada@example.com');

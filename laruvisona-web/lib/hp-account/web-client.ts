@@ -5,9 +5,12 @@
     返す形を Supabase のクライアントにそろえるので、画面の側は書き換えずに済む（getUser・getSession・signOut）
   ・書き換える要求（同じサイトの /api/ への POST・PUT・PATCH・DELETE）には、画面を開いたときの会社を X-LARU-CID で付ける。
     別のタブで会社を替えたあとに、前の会社の画面から書き込むと、サーバーが 409 で断る（lib/hp-account/scope.ts）
+  ・エージェンシーの会社の人は、タブごとにクライアントの会社を開ける（2026-12-27）。URL の ?laru_co=<クライアントの会社の ID> で開き、
+    そのタブからの /api/ への要求の全部に X-LARU-CLIENT を付ける（サーバーは、いまの会社のクライアントのときだけ、その会社として動く。context.ts）。
+    larubot の画面の ?laru_co= と同じ名前。値を空にした ?laru_co= で、エージェンシーの会社に戻る
   ・画面から表を直接読む（.from）ことはしない。会社ごとの権限はサーバーの API が決める（呼ばれたら分かるように止める）
   ・メールアドレス・パスワードの変更とログインの画面は、LARU アカウント（larubot.tokyo）の側にある
-  ・この画面の状態はタブの中だけ（ブラウザの保存領域には書かない）
+  ・この画面の状態はタブの中だけ（どのクライアントの会社を開いているかだけ、タブの保存領域＝sessionStorage に置く。ほかのタブには効かない）
 */
 import { liveChannel } from './web-live';
 
@@ -20,7 +23,68 @@ export function webAccountsMode(): 'supabase' | 'larubot' {
   return process.env.NEXT_PUBLIC_LARUHP_ACCOUNTS === 'larubot' ? 'larubot' : 'supabase';
 }
 
-export type WebSession = { signedIn: boolean; id?: string; email?: string | null; cid?: string | null; perm?: string | null };
+export type WebSession = {
+  signedIn: boolean; id?: string; email?: string | null; cid?: string | null; perm?: string | null;
+  /** クライアントの会社を開いているとき。acting：エージェンシーの会社のまま、このタブで開いている */
+  client?: { name: string; agency: string; acting: boolean };
+};
+
+/* ── このタブで開いているクライアントの会社 ── */
+export const CLIENT_HEADER = 'X-LARU-CLIENT';
+export const CLIENT_PARAM = 'laru_co';
+const CLIENT_KEY = 'laru_client';
+const CID = /^[A-Za-z0-9_:.-]{1,200}$/;
+let acting: string | null | undefined;
+/** このタブで開いているクライアントの会社（無ければ null）。はじめに 1 回だけ、URL の ?laru_co= とタブの控えを読む */
+export function actingClient(): string | null {
+  if (typeof window === 'undefined' || webAccountsMode() !== 'larubot') return null;
+  if (acting === undefined) {
+    acting = null;
+    const q = new URLSearchParams(window.location.search);
+    try {
+      if (q.has(CLIENT_PARAM)) {
+        const v = q.get(CLIENT_PARAM) ?? '';
+        acting = CID.test(v) ? v : null;
+        if (acting) sessionStorage.setItem(CLIENT_KEY, acting); else sessionStorage.removeItem(CLIENT_KEY);
+      } else {
+        const v = sessionStorage.getItem(CLIENT_KEY);
+        acting = v && CID.test(v) ? v : null;
+      }
+    } catch { /* タブの控えが使えない：この画面の間だけ */ }
+  }
+  return acting;
+}
+/** クライアントの会社として開く URL（client が null なら、エージェンシーの会社に戻る URL）。ページごと開き直すこと（画面の中の状態を残さない） */
+export function clientHref(path: string, client: string | null): string {
+  const u = new URL(path, 'https://x.invalid');
+  u.searchParams.set(CLIENT_PARAM, client ?? '');
+  return `${u.pathname}${u.search}${u.hash}`;
+}
+function forgetClient() { acting = null; try { sessionStorage.removeItem(CLIENT_KEY); } catch { /* 控えは無い */ } }
+/** 新しいタブで開く、管理画面へのリンクに、いまのクライアントの会社を付ける（タブの控えは、新しいタブへ渡らないことがあるため） */
+function carryClient(href: string, client: string): string | null {
+  let u: URL;
+  try { u = new URL(href, window.location.href); } catch { return null; }
+  if (u.origin !== window.location.origin || !u.pathname.startsWith('/laruHP/') || u.searchParams.has(CLIENT_PARAM)) return null;
+  u.searchParams.set(CLIENT_PARAM, client);
+  return u.toString();
+}
+let linksPatched = false;
+function patchLinks() {
+  if (linksPatched) return;
+  linksPatched = true;
+  const h = (ev: MouseEvent) => {
+    const client = actingClient();
+    const a = client && ev.target instanceof Element ? ev.target.closest<HTMLAnchorElement>('a[href]') : null;
+    if (!client || !a) return;
+    if (ev.type === 'click' && a.target !== '_blank' && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey) return;   // このタブの中の移動：タブの控えで続く
+    const next = carryClient(a.href, client);
+    if (next) a.href = next;
+  };
+  for (const t of ['click', 'auxclick', 'contextmenu'] as const) document.addEventListener(t, h, true);
+  const open = window.open.bind(window);
+  window.open = (url?: string | URL, ...rest) => { const client = actingClient(); return open(client && url ? carryClient(String(url), client) ?? url : url, ...rest); };
+}
 
 let current: Promise<WebSession> | null = null;
 let renderedCid: string | null = null;
@@ -30,8 +94,14 @@ let fetchPatched = false;
 export function readWebSession(force = false): Promise<WebSession> {
   if (!current || force) {
     current = fetch('/api/laru/auth/session', { cache: 'no-store', credentials: 'same-origin' })
-      .then(async (r) => (r.ok ? ((await r.json()) as WebSession) : { signedIn: false }))
-      .catch(() => ({ signedIn: false }));
+      .then(async (r): Promise<WebSession> => {
+        if (r.ok) return (await r.json()) as WebSession;
+        const j = r.status === 403 ? (await r.json().catch(() => ({}))) as { code?: string } : null;
+        // このタブで開いていたクライアントの会社を、もう開けない（会社が消えた・入れなくなった・別の会社でログインし直した）：ふつうの画面に戻る
+        if (j?.code === 'client_not_found') { forgetClient(); window.location.replace('/laruHP/dashboard'); return new Promise<WebSession>(() => { /* 開き直すまで、画面を動かさない */ }); }
+        return { signedIn: false };
+      })
+      .catch((): WebSession => ({ signedIn: false }));
     void current.then((s) => { if (s.signedIn && s.cid) sendCompanyOnWrites(s.cid); });
   }
   return current;
@@ -53,6 +123,7 @@ function sendCompanyOnWrites(cid: string) {
 export function installCompanyOnWrites(): void {
   if (webAccountsMode() !== 'larubot') return;
   patchFetch();
+  if (actingClient()) patchLinks();
 }
 
 function patchFetch() {
@@ -61,16 +132,20 @@ function patchFetch() {
   const original = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     let url: URL | null = null;
+    let api = false;
     let write = false;
     try {
       const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       url = new URL(href, window.location.href);
       const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
-      write = url.origin === window.location.origin && url.pathname.startsWith('/api/') && method !== 'GET' && method !== 'HEAD';
+      api = url.origin === window.location.origin && url.pathname.startsWith('/api/');
+      write = api && method !== 'GET' && method !== 'HEAD';
     } catch { /* 読めない形の URL は、そのまま送る */ }
-    if (!write || !url) return original(input, init);
+    const client = api ? actingClient() : null;
+    if (!url || (!write && !client)) return original(input, init);
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    if (!headers.has(COMPANY_HEADER)) {
+    if (client && !headers.has(CLIENT_HEADER)) headers.set(CLIENT_HEADER, client);
+    if (write && !headers.has(COMPANY_HEADER)) {
       let cid = renderedCid;
       // ログイン・ログアウト・会社の切り替えの口は、会社が分からなくても待たずに送る
       if (cid === null && !url.pathname.startsWith('/api/laru/auth/')) {
@@ -97,6 +172,7 @@ export async function webSignOut(): Promise<void> {
     const r = await fetch('/api/laru/auth/logout', { method: 'POST', headers: { Accept: 'application/json' }, credentials: 'same-origin' });
     const j = (await r.json().catch(() => ({}))) as { logout_url?: string };
     current = null;
+    forgetClient();
     if (j.logout_url && typeof window !== 'undefined') { window.location.href = j.logout_url; return; }
   } catch { /* 下でログインの画面へ */ }
   // セッションを消したあとは、ページごと読み込み直す（画面の中の状態を残さない）

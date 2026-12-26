@@ -14,6 +14,7 @@ export interface LaruCompany {
   stripeCustomer: string | null; hasStripeSubscription: boolean; contractStartsAt: string | null; contractEndsAt: string | null;
   suspended: boolean; deleted: boolean; sites: { total: number; published: number; names: string[] }; lastActivity: string | null;
   members: Array<{ email: string; lastLoginAt: string | null }>; notes: string; churnRisk: number;
+  clientOf?: { agency: string; name: string; stopped: boolean } | null;
 }
 export interface LaruStats {
   companies: number; paid: number; pastDue: number; suspended: number; deleted: number; sites: number; published: number;
@@ -46,7 +47,7 @@ export default function LaruOperator({ stats, companies: initial }: { stats: Lar
     if (filter === 'free' && paid(c)) return false;
     if (filter === 'past_due' && c.status !== 'past_due') return false;
     if (filter === 'risk' && c.churnRisk < 40) return false;
-    return !q || c.cid.toLowerCase().includes(q) || c.members.some((m) => m.email.toLowerCase().includes(q)) || c.sites.names.some((n) => n.toLowerCase().includes(q));
+    return !q || c.cid.toLowerCase().includes(q) || (c.clientOf?.name ?? '').toLowerCase().includes(q) || c.clientOf?.agency.toLowerCase().includes(q) || c.members.some((m) => m.email.toLowerCase().includes(q)) || c.sites.names.some((n) => n.toLowerCase().includes(q));
   });
 
   const saveNotes = async (cid: string) => {
@@ -133,7 +134,9 @@ export default function LaruOperator({ stats, companies: initial }: { stats: Lar
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${STATUS_CLASS[c.status] ?? STATUS_CLASS.inactive}`}>{STATUS_LABEL[c.status] ?? c.status}</span>
                   {c.plan && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border border-gray-200 text-gray-700">{PLAN_LABEL[c.plan] ?? c.plan}</span>}
-                  {c.billing && <span className="text-[11px] px-2 py-0.5 rounded-full border border-gray-200 text-gray-500">{BILLING_LABEL[c.billing]}</span>}
+                  {/* クライアントの会社の契約は、エージェンシーの会社のもの（この行の契約の欄は使っていない） */}
+                  {c.clientOf ? <span className="text-[11px] px-2 py-0.5 rounded-full border border-gray-200 text-gray-500" title={`エージェンシーの会社：${c.clientOf.agency}`}>クライアントの会社{c.clientOf.name ? `：${c.clientOf.name}` : ''}{c.clientOf.stopped ? '（やめている）' : ''}</span>
+                    : c.billing && <span className="text-[11px] px-2 py-0.5 rounded-full border border-gray-200 text-gray-500">{BILLING_LABEL[c.billing]}</span>}
                   {c.suspended && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-600">停止中</span>}
                   {c.deleted && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border border-gray-300 text-gray-500">削除済み</span>}
                   {c.churnRisk >= 40 && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-700">解約のおそれ</span>}

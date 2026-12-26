@@ -4,9 +4,12 @@ import fs from 'node:fs';
 import {
   loyaltyTokenHash,
   loyaltyTokenMatches,
+  parseCardCommand,
+  readCardBody,
   parseLoyaltyCommand,
   readLoyaltyBody,
 } from '../lib/loyalty-contract.ts';
+import { changeCard, loyaltyRules } from '../lib/loyalty-cards.ts';
 
 const siteId = '11111111-1111-4111-8111-111111111111';
 
@@ -46,13 +49,16 @@ test('APIは原子的RPCを使い、DB失敗を成功として返さない', () 
   assert.doesNotMatch(route, /card\.stamps \+ 1/);
   assert.match(route, /if \(error \|\| !result\?\.ok/);
   assert.match(route, /public_token_hash: loyaltyTokenHash\(token\)/);
+  // お客さまのカードは管理画面の外（ホーム画面に足したときに、LARU HP の管理画面が開かない）。前の URL は移す
+  assert.match(fs.readFileSync(new URL('../lib/loyalty-cards.ts', import.meta.url), 'utf8'), /\/hp\/card\/\$\{id\}\?token=/);
+  assert.match(fs.readFileSync(new URL('../app/laruHP/loyalty/card/[id]/page.tsx', import.meta.url), 'utf8'), /permanentRedirect\(`\/hp\/card\//);
   assert.doesNotMatch(route, /error\.message \}, \{ status: 500/);
 });
 
 test('公開カードは新規カードのトークンを必須にし、旧カードでも氏名を表示しない', () => {
-  const page = fs.readFileSync(new URL('../app/laruHP/loyalty/card/[id]/page.tsx', import.meta.url), 'utf8');
-  assert.match(page, /protectedCard && !mayShowName/);
-  assert.match(page, /mayShowName && <div[^>]*>\{card\.customer_name\}/);
+  const page = fs.readFileSync(new URL('../app/hp/card/[id]/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /if \(!card \|\| \(card\.public_token_hash && !mine\)\) return null;/);
+  assert.match(page, /name: mine \? card\.customer_name : ''/);
   assert.match(page, /robots: \{ index: false, follow: false \}/);
   assert.match(page, /referrer: 'no-referrer'/);
   const route = fs.readFileSync(new URL('../app/api/loyalty/route.ts', import.meta.url), 'utf8');
@@ -81,4 +87,27 @@ test('管理画面は保存・発行・加算の失敗を利用者へ示す', ()
   assert.match(page, /setStampError\(d\.error \|\| 'ポイントを追加できませんでした'\)/);
   assert.match(page, /role="alert"/);
   assert.doesNotMatch(page, /🎉|⭐/u);
+});
+
+test('発行したあとの操作：本文なしは「押す」・知らない操作は断る', async () => {
+  const req = (init: RequestInit) => new Request('https://example.test/api/loyalty?cardId=x', { method: 'PATCH', ...init });
+  assert.deepEqual(await readCardBody(req({})), {}); assert.deepEqual(await readCardBody(req({ body: '' })), {}, '空の流れで届いたとき（本物のサーバーではこの形）'); assert.deepEqual(await readCardBody(req({ body: '{"action":"undo"}' })), { action: 'undo' });
+  await assert.rejects(readCardBody(req({ body: '{"action":' })), /入力を確認してください/);
+  assert.deepEqual([parseCardCommand({}), parseCardCommand(undefined), parseCardCommand({ action: 'redeem' })], [{ action: 'stamp' }, { action: 'stamp' }, { action: 'redeem' }]);
+  assert.deepEqual(parseCardCommand({ action: 'edit', customerName: ' 山田 ', customerPhone: '' }), { action: 'edit', customerName: '山田', customerPhone: '' });
+  assert.throws(() => parseCardCommand({ action: 'edit', customerName: '' }), /お名前/); assert.throws(() => parseCardCommand({ action: 'wipe' }), /操作/);
+});
+
+test('取り消す・特典を渡して 0 から・QR の出し直し・直す：数が変わっていないときだけ書く', async () => {
+  const made: Array<{ set: Record<string, unknown>; where: Record<string, unknown> }> = []; let rows = 1;
+  const db = { from: () => ({ update: (set: Record<string, unknown>) => { const where: Record<string, unknown> = {}; made.push({ set, where }); const q = { eq: (k: string, v: unknown) => { where[k] = v; return q; }, select: async () => ({ data: Array.from({ length: rows }, () => ({ id: 'k' })), error: null }) }; return q; } }) } as never;
+  const rules = loyaltyRules({ loyalty_config: { maxStamps: 5, reward: ' コーヒー ', cardName: '' } }); assert.deepEqual(rules, { maxStamps: 5, reward: 'コーヒー', cardName: 'スタンプカード' });
+  const card = { id: 'k', site_id: 's', customer_name: '山田', stamps: 3, max_stamps: 3, reward: '前の特典' };
+  assert.deepEqual(await changeCard(db, card, rules, { action: 'undo' }), { ok: true, body: { stamps: 2, maxStamps: 3 } }); assert.deepEqual(made.at(-1), { set: { stamps: 2, completed_at: null }, where: { id: 'k', stamps: 3 } });
+  assert.deepEqual(await changeCard(db, card, rules, { action: 'redeem' }), { ok: true, body: { stamps: 0, maxStamps: 5, reward: 'コーヒー' } }); assert.deepEqual(made.at(-1)?.where, { id: 'k', stamps: 3 });
+  const again = await changeCard(db, card, rules, { action: 'reissue' }); assert.ok(again.ok && /\/hp\/card\/k\?token=[A-Za-z0-9_-]{43}$/.test(String(again.body.cardUrl))); assert.match(String(made.at(-1)?.set.public_token_hash), /^[0-9a-f]{64}$/); assert.doesNotMatch(JSON.stringify(made.at(-1)), /token=/, '鍵そのものは置かない');
+  assert.equal((await changeCard(db, card, rules, { action: 'edit', customerName: '山本', customerPhone: '' })).ok, true); assert.deepEqual(made.at(-1)?.set, { customer_name: '山本', customer_phone: null });
+  const n = made.length;
+  assert.deepEqual([await changeCard(db, { ...card, stamps: 0 }, rules, { action: 'undo' }), await changeCard(db, { ...card, stamps: 2 }, rules, { action: 'redeem' })].map((r) => (r.ok ? 200 : r.status)), [409, 409]); assert.equal(made.length, n, '断ったときは書かない');
+  rows = 0; const moved = await changeCard(db, card, rules, { action: 'redeem' }); assert.ok(!moved.ok && moved.status === 409 && /ほかの端末/.test(moved.error), '2 台で同時に押した');
 });

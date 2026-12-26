@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readContactBody } from '@/lib/contact-contract';
-import { hpContext } from '@/lib/hp-account/context';
+import { hpContext, type HpContext } from '@/lib/hp-account/context';
+import { readPlan } from '@/lib/hp-account/plan';
 import { companyChangedRefusal, siteAdminRefusal } from '@/lib/hp-account/scope';
 import { agencyAllowed, parseBrandPatch, readBrand, writeBrand } from '@/lib/hp-account/company-brand';
 
@@ -11,12 +12,19 @@ export const dynamic = 'force-dynamic';
   ・GET   … 管理画面の枠（components/laruhp/AppShell.tsx）が出す、屋号・ロゴ・色。エージェンシーのプランでなければ brand:null
   ・PATCH … 編集の画面のロゴ（brand_logo_url。https の URL だけ。空は消す）。今の形はその人、LARU アカウントの形は会社（admin）
 */
+/** クライアントの会社で、エージェンシーのプランが使えるか（使えないあいだは、LARU HP のまま出す） */
+async function clientBranded(ctx: HpContext): Promise<boolean | null> {
+  const r = await readPlan(ctx, 'plan, subscription_status', { forUse: true });
+  return r.ok ? r.row?.plan === 'agency' : null;
+}
+
 export async function GET() {
   const c = await hpContext();
   if (!c.ok) return c.response;
   const { ctx } = c;
   if (ctx.scope.mode === 'larubot' && !ctx.scope.cid) return NextResponse.json({ brand: null });
-  const allowed = await agencyAllowed(ctx);
+  // クライアントの会社：エージェンシーの会社のブランドで出す（担当者の方にも、代理店の屋号・ロゴで見える）
+  const allowed = ctx.scope.mode === 'larubot' && ctx.scope.agency ? await clientBranded(ctx) : await agencyAllowed(ctx);
   if (allowed === null) return NextResponse.json({ error: '契約を確認できませんでした' }, { status: 503 });
   if (!allowed) return NextResponse.json({ brand: null });
   const b = await readBrand(ctx);

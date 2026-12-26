@@ -1,12 +1,14 @@
-import { randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { hpContext, hpServiceDb, type HpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, ownerArg, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
-import { appUrlFallback } from '@/lib/site-origin';
+import { cardUrlOf, changeCard, loyaltyRules, newCardToken, type LoyaltyCard } from '@/lib/loyalty-cards';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   loyaltyTokenHash,
   loyaltyTokenMatches,
+  parseCardCommand,
   parseLoyaltyCommand,
+  readCardBody,
   readLoyaltyBody,
   validLoyaltyCardId,
   validLoyaltyToken,
@@ -93,16 +95,8 @@ export async function POST(req: Request) {
     return reply({ ok: true });
   }
 
-  const rawConfig = (site.settings_json as Record<string, unknown> | null)?.loyalty_config;
-  const config = rawConfig && typeof rawConfig === 'object' && !Array.isArray(rawConfig)
-    ? rawConfig as Record<string, unknown> : {};
-  const maxStamps = Number.isInteger(config.maxStamps) && Number(config.maxStamps) >= 1 && Number(config.maxStamps) <= 50
-    ? Number(config.maxStamps) : 10;
-  const reward = typeof config.reward === 'string' && config.reward.trim() && config.reward.length <= 200
-    ? config.reward.trim() : '特典プレゼント';
-  const cardName = typeof config.cardName === 'string' && config.cardName.trim() && config.cardName.length <= 80
-    ? config.cardName.trim() : 'スタンプカード';
-  const token = randomBytes(32).toString('base64url');
+  const { maxStamps, reward, cardName } = loyaltyRules(site.settings_json);
+  const token = newCardToken();
   const { data: card, error } = await service.from('loyalty_cards').insert({
     site_id: command.siteId,
     customer_name: command.customerName,
@@ -114,15 +108,36 @@ export async function POST(req: Request) {
     public_token_hash: loyaltyTokenHash(token),
   }).select('id').single();
   if (error || !card?.id) return databaseError();
-  const cardUrl = `${appUrlFallback()}/laruHP/loyalty/card/${card.id}?token=${encodeURIComponent(token)}`;
+  const cardUrl = cardUrlOf(card.id, token);
   return reply({ ok: true, cardId: card.id, cardUrl });
 }
 
+/** 自分の会社のサイトの、発行したカード 1 枚。無ければ 404 */
+async function ownCard(ctx: HpContext, cardId: string): Promise<{ card: LoyaltyCard; settings: unknown } | { response: Response }> {
+  const { data: card, error } = await ctx.service().from('loyalty_cards').select('id, site_id, customer_name, stamps, max_stamps, reward').eq('id', cardId).maybeSingle();
+  if (error) return { response: databaseError() };
+  const owner = siteOwner(ctx.scope);
+  const site = card ? await ctx.db.from('sites').select('id, settings_json').eq('id', card.site_id).eq(owner.column, owner.value).maybeSingle() : null;
+  if (site?.error) return { response: databaseError() };
+  if (!card || !site?.data) return { response: reply({ error: 'カードが見つかりません' }, 404) };
+  return { card: card as LoyaltyCard, settings: site.data.settings_json };
+}
+
+/** 1 枚への操作：本文なし＝スタンプを押す。ほかは lib/loyalty-cards.ts */
 export async function PATCH(req: Request) {
   const cardId = new URL(req.url).searchParams.get('cardId');
   if (!validLoyaltyCardId(cardId)) return reply({ error: 'カードを確認してください' }, 400);
   const a = await signedIn(req, true);
   if ('response' in a) return a.response;
+  let command;
+  try { command = parseCardCommand(await readCardBody(req)); }
+  catch (error) { return reply({ error: error instanceof Error ? error.message : '入力を確認してください' }, 400); }
+  if (command.action !== 'stamp') {
+    const own = await ownCard(a.ctx, cardId);
+    if ('response' in own) return own.response;
+    const r = await changeCard(a.ctx.service() as unknown as SupabaseClient, own.card, loyaltyRules(own.settings), command);
+    return r.ok ? reply({ ok: true, ...r.body }) : reply({ error: r.error }, r.status);
+  }
   const { data, error } = await a.ctx.service().rpc('laruhp_loyalty_add_stamp', {
     p_card: cardId,
     ...ownerArg(a.ctx.scope),
@@ -137,4 +152,16 @@ export async function PATCH(req: Request) {
     completed: Boolean(result.completed),
     reward: result.completed ? result.reward : null,
   });
+}
+
+/** カードを消す（お客さまのお名前と電話番号も消える。カードの URL は開けなくなる） */
+export async function DELETE(req: Request) {
+  const cardId = new URL(req.url).searchParams.get('cardId');
+  if (!validLoyaltyCardId(cardId)) return reply({ error: 'カードを確認してください' }, 400);
+  const a = await signedIn(req, true);
+  if ('response' in a) return a.response;
+  const own = await ownCard(a.ctx, cardId);
+  if ('response' in own) return own.response;
+  const { data, error } = await a.ctx.service().from('loyalty_cards').delete().eq('id', own.card.id).select('id');
+  return error || !data?.length ? databaseError() : reply({ ok: true });
 }

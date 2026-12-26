@@ -30,6 +30,8 @@ export type AccountProfile = {
   gmb_place_id: string | null;
   instagram_username: string | null;
   company: { cid: string | null; perm: string | null } | null;
+  /** エージェンシーのクライアントの会社を開いている（契約は、エージェンシーの会社のもの）。acting：エージェンシーの会社の人が、このタブで開いている。staff：その会社だけに招待された担当者 */
+  client_company?: { acting: boolean; staff?: boolean | null } | null;
 };
 export const readProfile = () => getJson<AccountProfile>('/api/account/profile');
 

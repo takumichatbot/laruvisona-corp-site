@@ -94,5 +94,7 @@ test('知らせの受け口：外れた・消えた人のサイトの引き継�
   const s = readFileSync(new URL('../app/api/laru/events/route.ts', import.meta.url), 'utf8');
   assert.match(s, /event\.perm === null \? await leaveCompany\(pushDb, event\.cid, event\.sub\)/);
   assert.match(s, /event\.kind === 'user-deleted' \? await personDeleted\(pushDb, event\.sub\)/);
-  assert.match(s, /if \(left && 'error' in left\) \{[\s\S]{0,200}status: 503/);
+  assert.match(s, /if \(\(left && 'error' in left\) \|\| \(leftClients && 'error' in leftClients\)\) \{[\s\S]{0,260}status: 503/);
+  // エージェンシーの会社の所属の変更は、クライアントの会社にも効かせる（反映できなければ 503）
+  assert.match(s, /clientLinksOf\(service, event\.cid\)[\s\S]*if \(failed\) \{[\s\S]{0,200}status: 503/);
 });

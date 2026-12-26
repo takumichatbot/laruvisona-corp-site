@@ -3,6 +3,7 @@
 // 会社で起きたこと（events/activity：電話の受付・予約・担当者の呼び出し・フォーム・記事ができた。28 回目の 4 章）は、
 // 同じ知らせを 2 回出さないように控えてから 202 を返し、返したあとで、その会社をアプリで使った人の端末へ通知を出す
 // （lib/laru-auth/activity-push.ts。出せなくても送り直しは求めない。遅れた通知は出さないため）。
+// エージェンシーの会社の所属の変更は、クライアントの会社にも同じように効かせる（larubot は、エージェンシーの会社の分だけ送る。「Web の返事 10」の 2-4）。
 // 会社から外れた・会社が消えた知らせでは、その会社の端末の控え（90 の 18）も外す。外れた人・消えた人が作ったサイトの知らせの届け先は、会社に残っている人へ付け替える（lib/hp-account/company-people.ts）。
 //
 // 会社の記事が変わった（events/content-changed。larubot 側の「Web の返事 03」への答え・2026-12-25）：
@@ -27,7 +28,8 @@ import {
 } from '@/lib/laru-auth/security-event';
 import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
 import { forgetPushCompany, notifyActivity } from '@/lib/laru-auth/activity-push';
-import { leaveCompany, personDeleted } from '@/lib/hp-account/company-people';
+import { leaveClients, leaveCompany, personDeleted } from '@/lib/hp-account/company-people';
+import { clientLinksOf } from '@/lib/hp-account/plan';
 import { cleanUpGoneCompany, goneLine } from '@/lib/hp-account/company-gone';
 import { blogRefreshPlan, markBlogStale, warmBlog } from '@/lib/blog-refresh';
 import { forgetContent } from '@/lib/hp-seo-content';
@@ -68,10 +70,28 @@ export async function POST(req: Request) {
   const result = data as { duplicate?: boolean; sites?: unknown[] } | null;
   if (!result?.duplicate) console.info('[laru/events] 受け取りました', event.kind, event.kind === 'activity' ? event.type : event.kind === 'content-changed' ? `${event.service}${event.slug ? ' 1 件' : ' 一覧'}` : `sites=${Array.isArray(result?.sites) ? result.sites.length : 0}`);
 
+  // エージェンシーの会社の所属が変わった：前に出た札（クライアントの会社のもの）も、同じ時刻で使えなくする
+  const pushDb = service as unknown as SupabaseClient;
+  let clients: string[] = [];
+  if (event.kind === 'membership-changed') {
+    const links = await clientLinksOf(service, event.cid);
+    clients = links?.map((l) => l.cid) ?? [];
+    let failed = !links;
+    for (let i = 0; i < clients.length && !failed; i += 25) {
+      const done = await Promise.all(clients.slice(i, i + 25).map((cid) => service.rpc('laruhp_security_event', {
+        ...securityEventRpcArgs(event), p_jti: `${event.jti.slice(0, 100)}:client:${cid.slice(0, 90)}`, p_cid: cid,
+      })));
+      failed = done.some((r) => r.error);
+    }
+    if (failed) {
+      console.error('[laru/events] クライアントの会社に、所属の変更を反映できません', `clients=${clients.length}`);
+      return new Response(null, { status: 503 });
+    }
+  }
+
   // 会社から外れた（役割が無い）・会社が消えた：その会社の通知を、その人（会社）の端末へ出さない。
   // 2 回目の知らせ（同じ jti）でも外す（1 回目で外せずに 503 を返したとき、送り直しで外れるように）
-  const pushDb = service as unknown as SupabaseClient;
-  const forget = event.kind === 'membership-changed' && event.perm === null ? { cid: event.cid, sub: event.sub }
+  const forget = event.kind === 'membership-changed' && event.perm === null ? { cid: [event.cid, ...clients], sub: event.sub }
     : event.kind === 'company-deleted' ? { cid: event.cid } : null;
   if (forget) {
     const r = await forgetPushCompany(pushDb, forget);
@@ -82,8 +102,9 @@ export async function POST(req: Request) {
   }
   const left = event.kind === 'membership-changed' && event.perm === null ? await leaveCompany(pushDb, event.cid, event.sub)
     : event.kind === 'user-deleted' ? await personDeleted(pushDb, event.sub) : null;
-  if (left && 'error' in left) {
-    console.error('[laru/events] 外れた人のサイトの届け先を替えられません', event.kind, left.error);
+  const leftClients = event.kind === 'membership-changed' && event.perm === null && clients.length ? await leaveClients(pushDb, clients, event.sub) : null;
+  if ((left && 'error' in left) || (leftClients && 'error' in leftClients)) {
+    console.error('[laru/events] 外れた人のサイトの届け先を替えられません', event.kind, left && 'error' in left ? left.error : leftClients && 'error' in leftClients ? leftClients.error : '');
     return new Response(null, { status: 503 });
   }
   // 会社が消えた：写真・Web の契約・会社ごとの控えを片付ける（何度しても同じなので、送り直しでも行う）

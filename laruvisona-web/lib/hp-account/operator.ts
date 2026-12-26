@@ -9,7 +9,7 @@
 import { isAdminEmail, isAdminRequest } from '@/lib/adminAuth';
 import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
 import { HP_PLANS } from './stripe-company';
-import { operatorPlanRows } from './plan';
+import { operatorClientOf, operatorPlanRows } from './plan';
 import { hpContext, type HpDb } from './context';
 import { missingTable } from './company-brand';
 
@@ -50,6 +50,8 @@ export type OperatorCompany = {
   members: Array<{ email: string; lastLoginAt: string | null }>;
   notes: string;
   churnRisk: number;
+  /** エージェンシーのクライアントの会社（契約は、エージェンシーの会社のもの） */
+  clientOf: { agency: string; name: string; stopped: boolean } | null;
 };
 
 const PAGE = 5000;
@@ -89,7 +91,7 @@ export function assembleCompanies(raw: OperatorRaw, now = Date.now()): OperatorC
     let c = byCid.get(cid);
     if (!c) {
       c = { cid, plan: null, status: 'inactive', billing: null, stripeCustomer: null, hasStripeSubscription: false, contractStartsAt: null, contractEndsAt: null,
-        suspended: false, deleted: deleted.has(cid), sites: { total: 0, published: 0, names: [] }, lastActivity: null, members: [], notes: '', churnRisk: 0 };
+        suspended: false, deleted: deleted.has(cid), sites: { total: 0, published: 0, names: [] }, lastActivity: null, members: [], notes: '', churnRisk: 0, clientOf: null };
       byCid.set(cid, c);
     }
     return c;
@@ -101,6 +103,8 @@ export function assembleCompanies(raw: OperatorRaw, now = Date.now()): OperatorC
     c.stripeCustomer = p.stripe_customer_id; c.hasStripeSubscription = !!p.stripe_subscription_id;
     c.contractStartsAt = p.contract_starts_at; c.contractEndsAt = p.contract_ends_at; c.suspended = !!p.is_suspended;
     c.lastActivity = later(c.lastActivity, p.created_at);
+    const link = operatorClientOf(p as unknown as Record<string, unknown>);
+    c.clientOf = link ? { agency: link.agency, name: link.name, stopped: link.state === 'stopped' } : null;
   }
   const contactedCompanies = new Set<string>();
   for (const s of raw.sites) {

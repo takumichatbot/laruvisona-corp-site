@@ -6,6 +6,8 @@
 // - 契約が終わった（解約・期限切れ）：記事の公開先をしまってから、案内のとおり、公開中のサイトを非公開にして、会社の人へメールで知らせる。
 //   中身は消さない（もう一度契約して「公開する」を押せば、同じ内容で戻る）
 // - お支払いの遅れ（past_due）では、何も止めない（ストア・カードの請求のやり直しを待つ）
+// - エージェンシーの会社の契約が変わったときは、クライアントの会社のサイトでも、同じことをする（契約は、エージェンシーの会社のものなので。
+//   エージェンシーのほかのプランに替えたときも、クライアントの会社にとっては「終わった」と同じ）。知らせのメールは、エージェンシーの会社の人へ 1 通にまとめる
 //
 // 今の形（人の契約）では、同じことを app/api/stripe/webhook と lib/publication-target-sync.ts がやっている。
 // 契約そのもの（表の書き込み・larubot への権利の連携）は済んでいる。ここで何かがうまくいかなくても、契約の処理は止めない（記録に残す）
@@ -19,6 +21,7 @@ import { siteLink } from '@/lib/public-site-url';
 import { escapeEmailHtml } from '@/lib/scheduled-email';
 import { releaseArticleTarget, syncArticleTarget, type TargetDeps } from './article-target';
 import { contactPerson } from './company-people';
+import { clientLinksOf } from './plan';
 
 export type PlanState = { plan: string | null; status: string | null };
 type CompanySite = { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean; settings_json: unknown; updated_at?: string | null };
@@ -92,10 +95,37 @@ export async function syncCompanySites(db: SupabaseClient, cid: string, before: 
   return did;
 }
 
+/** クライアントの会社から見た、エージェンシーの会社の契約（エージェンシーのプランのときだけ効く） */
+const forClients = (p: PlanState): PlanState => (p.plan === 'agency' ? p : { plan: null, status: 'inactive' });
+
+/** 会社と、（エージェンシーなら）クライアントの会社の全部で、契約の変わったあとの処理をする */
+export async function syncFamilySites(db: SupabaseClient, cid: string, before: PlanState, now: PlanState, event: string, deps: CompanySiteDeps = {}) {
+  const send = deps.mail ?? sendEndedMail;
+  const ended: EndedMail['sites'] = [];
+  const a = forClients(before), b = forClients(now);
+  if (a.plan || b.plan) {
+    const links = await clientLinksOf(db, cid);
+    if (!links) console.error('[company-sites] クライアントの会社を読めません:', cid);
+    // 1 社ずつ、知らせのメールは送らずに集める（クライアントの会社の数だけ、同じ人にメールが届かないように）
+    for (const l of links ?? []) {
+      try { await syncCompanySites(db, l.cid, a, b, event, { ...deps, mail: async (m) => { ended.push(...m.sites); return true; } }); }
+      catch (e) { console.error('[company-sites] クライアントの会社の処理に失敗しました:', l.cid, event, plain(e)); }
+    }
+  }
+  const did = await syncCompanySites(db, cid, before, now, event, { ...deps, mail: (m) => send({ ...m, sites: [...m.sites, ...ended] }) });
+  if (ended.length && !did.unpublished) {
+    try {
+      const who = await contactPerson(db, cid);
+      if (who?.email) did.mailed = await send({ to: who.email, sites: ended, key: `laruhp-company-ended-${cid}-${new Date().toISOString().slice(0, 10)}` });
+    } catch (e) { console.error('[company-sites] 契約の終わりを知らせられません:', cid, plain(e)); }
+  }
+  return did;
+}
+
 /** 答えを返したあとで動かす（画面・Stripe・ストアを待たせない）。要求の外から呼ばれたときは、その場で動かす */
 export async function companyPlanChanged(db: SupabaseClient, cid: string, before: PlanState, now: PlanState, event: string, deps: CompanySiteDeps = {}): Promise<void> {
   const run = async () => {
-    try { await syncCompanySites(db, cid, before, now, event, deps); }
+    try { await syncFamilySites(db, cid, before, now, event, deps); }
     catch (e) { console.error('[company-sites] 契約の変わったあとの処理に失敗しました:', cid, event, plain(e)); }
   };
   try { after(run); } catch { await run(); }

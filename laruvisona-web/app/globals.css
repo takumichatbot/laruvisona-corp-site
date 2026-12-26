@@ -117,9 +117,10 @@ h2.font-en {
   .laru-touch [role="button"] {
     min-height: 44px;
   }
-  /* 44px を確保しても中身が上下中央に来るように */
-  .laru-touch a[href],
-  .laru-touch button {
+  /* 44px を確保しても中身が上下中央に来るように。
+     .hidden を付けたもの（広い画面でだけ出すボタン）は除く：ここで display を決めると、隠したはずのボタンがスマホに出る */
+  .laru-touch a[href]:not(.hidden),
+  .laru-touch button:not(.hidden) {
     display: inline-flex;
     align-items: center;
   }

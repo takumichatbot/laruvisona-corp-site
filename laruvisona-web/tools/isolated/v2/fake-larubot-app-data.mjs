@@ -111,13 +111,13 @@ function seedCompany(cid, flags) {
   return { receptions, conversations, articles };
 }
 
-export function createAppData({ now = Date.now, bought = () => [] } = {}) {
+export function createAppData({ now = Date.now, bought = () => [], fee = () => null, number = () => null, clientOf = () => null } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
   // rate：会話の中身の読み取りを、この回数だけ 429（Retry-After: 9）で断る（38 回目の 1-4）
   // chatOps：会話の担当者向けの操作（larubot の 27 回目の G-2：受け持つ・担当を変える・メモ・完了と再開・AI に戻す・定型文）を出す
-  const FLAGS = () => ({ articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false, rate: 0 });
+  const FLAGS = () => ({ aiUsed: 12, articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', botLimit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false, rate: 0 });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   const replies = [];               // 届いた返信（試験で、送られた形を確かめる。GET /__test/app-data/replies）
   const aiCalls = [];               // 記事の本文の AI に届いた頼み（35 回目の 5 章。GET /__test/app-data/ai）
@@ -134,7 +134,16 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
 
   /** その会社のプランの状態（見本）。cmp_test：全部をアプリで契約中。cmp_b・新しい会社：LARUbot の無料だけ */
   // アプリ内課金で買ったもの（HP のサーバーがストアの口へ送った分）を、いまの契約に重ねる
-  function plans(cid) {
+  // usage：今月のチャットの AI の返事も付ける（?usage=1。「Web の返事 08」の 3 章）
+  const AI_REPLIES = { free: 100, starter: 500, professional: 3000, laru_cloud: 8000 };
+  function plans(cid, usage = false) {
+    // クライアントの会社（「Web の返事 10」の 2-2）：チャットと記事は、エージェンシーの契約で使える（manage は none）。電話は、エージェンシーの会社だけ
+    const agency = clientOf(cid);
+    if (agency) {
+      const on = agency.state === 'active';
+      return { bot: { plan: on ? 'lite' : 'free', source: on ? 'laru_hp' : 'free', manage: 'none', limit: 'ok', ...(usage ? { ai_replies: on ? { used: 1450, included: 2000, left: 550, level: 'ok', resets_on: '2027-01-01', own: 120 } : null } : {}) },
+        seo: on ? { plan: 'laru_hp', source: 'laru_hp', manage: 'none', limit: 'ok' } : { plan: null, source: null, manage: 'none', limit: 'ok' }, call: { plan: null, source: null, manage: 'none', limit: 'ok', in_app: true, setup: null } };
+    }
     const out = seededPlans(cid);
     for (const x of bought(cid)) {
       if (!['trial', 'active', 'grace'].includes(x.state)) continue;
@@ -143,13 +152,19 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
       if (x.service === 'call_option') out.call = { ...out.call, options: { ...(out.call.options ?? {}), [x.plan]: mine } };
       else out[x.service] = { ...out[x.service], ...mine };
     }
+    if (fee(cid)) out.call = { ...out.call, number_fee: fee(cid), ...(number(cid) ? { number_choice: number(cid) } : {}) };
+    if (usage && out.bot?.plan) {
+      const included = AI_REPLIES[out.bot.plan] ?? null, used = out.bot.limit === 'reached' ? included : flags.aiUsed;
+      const d = new Date(now() + 9 * 3600_000);
+      out.bot = { ...out.bot, ai_replies: included === null || used === null ? null : { used, included, left: Math.max(0, included - used), level: used >= included ? 'reached' : used >= included * 0.8 ? 'warn' : 'ok', resets_on: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10) } };
+    }
     return out;
   }
   function seededPlans(cid) {
     if (cid === 'cmp_test') {
       const store = (product) => ({ store: 'app_store', product, state: 'active', period_end: days(21), auto_renew: true });
       return {
-        bot: { plan: 'starter', source: 'app_store', manage: 'store', limit: 'ok', store: store('jp.laruvisona.laru.bot.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
+        bot: { plan: 'starter', source: 'app_store', manage: 'store', limit: flags.botLimit, store: store('jp.laruvisona.laru.bot.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
         seo: { plan: 'starter', source: 'app_store', manage: 'store', limit: 'ok', store: store('jp.laruvisona.laru.seo.starter.monthly'), in_app_screens: flags.setupScreens ? ['setup'] : [] },
         call: { plan: 'standard', source: 'app_store', manage: 'store', limit: flags.limit, in_app: true, setup: flags.setup,
           calls: flags.limit === 'reached' ? { included: 130, used: 130, credits: 0, left: 0, period_end: days(21) } : { included: 130, used: 42, credits: 0, left: 88, period_end: days(21) },
@@ -253,7 +268,7 @@ export function createAppData({ now = Date.now, bought = () => [] } = {}) {
       const perm = who.permOf(cid);
       if (!perm) return fail(403, 'forbidden', 'この会社のメンバーではありません。');
       ctxPerm = perm;
-      if (kind === 'plans') return method === 'GET' && !id ? [200, { cid, sample_company: isSample(cid), services: plans(cid) }] : [404, { error: 'not_found' }];
+      if (kind === 'plans') return method === 'GET' && !id ? [200, { cid, sample_company: isSample(cid), ...(clientOf(cid) ? { agency: clientOf(cid) } : {}), services: plans(cid, query.get('usage') === '1') }] : [404, { error: 'not_found' }];
       const svc = kind.split('/')[0];
       if (flags.missing.includes(svc)) return [404, { error: 'not_found' }];
       const p = plans(cid)[svc === 'chat' ? 'bot' : svc];

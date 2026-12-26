@@ -1,12 +1,18 @@
 'use client';
-
-import { useState, useEffect } from 'react';
+/*
+  はじめての人への案内（ダッシュボード）。
+  2026-12-27 の直し：
+  ・画面に無い所（スマホで閉じている道しるべ・担当者には出さないボタン）は、はじめから数に入れない（1 / 4 の次が 4 / 4 になっていた）
+  ・枠は、画面が動くたびに測り直す（あとから届いた中身で下へずれて、別の所を指していた）
+  ・説明は、いつも画面の中に出す（下のほうの項目で、説明が画面の外へ出て、暗いまま進めなくなっていた）
+*/
+import { useEffect, useState } from 'react';
 
 interface Step {
   target: string;
   title: string;
   body: string;
-  placement: 'top' | 'bottom' | 'left' | 'right';
+  placement: 'top' | 'bottom';
 }
 
 const STEPS: Step[] = [
@@ -37,76 +43,64 @@ const STEPS: Step[] = [
 ];
 
 const STORAGE_KEY = 'laruhp_tour_done';
+const POP_W = 280, POP_H = 170, MARGIN = 12, EDGE = 8;
+type Box = { left: number; top: number; width: number; height: number };
+
+/** いま画面にある（幅があって、横にはみ出していない）所だけ */
+function visible(target: string): HTMLElement | null {
+  const el = document.querySelector<HTMLElement>(target);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.right > 0 && r.left < window.innerWidth ? el : null;
+}
 
 export default function OnboardingTour() {
-  const [step, setStep] = useState<number | null>(null);
-  const [rect, setRect] = useState<DOMRect | null>(null);
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [at, setAt] = useState(0);
+  const [box, setBox] = useState<Box | null>(null);
+  const step = steps[at] ?? null;
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && !localStorage.getItem(STORAGE_KEY)) {
-      setTimeout(() => setStep(0), 800);
-    }
+    let done = true;
+    try { done = !!localStorage.getItem(STORAGE_KEY); } catch { /* 控えを使えない：毎回は出さない */ }
+    if (done) return;
+    const t = setTimeout(() => setSteps(STEPS.filter((s) => visible(s.target))), 800);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
-    if (step === null) return;
-    const frame = requestAnimationFrame(() => {
-      const target = STEPS[step]?.target;
-      if (!target) return;
-      const el = document.querySelector(target);
-      if (!el) {
-        if (step >= STEPS.length - 1) {
-          localStorage.setItem(STORAGE_KEY, new Date().toISOString());
-          setStep(null);
-        } else {
-          setStep(step + 1);
-        }
-        return;
-      }
+    if (!step) return;
+    visible(step.target)?.scrollIntoView({ block: 'center' });
+    const measure = () => {
+      const el = visible(step.target);
+      if (!el) return;
       const r = el.getBoundingClientRect();
-      setRect(r);
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    });
-    return () => cancelAnimationFrame(frame);
+      setBox((b) => (b && b.left === r.left && b.top === r.top && b.width === r.width && b.height === r.height ? b : { left: r.left, top: r.top, width: r.width, height: r.height }));
+    };
+    const frame = requestAnimationFrame(measure);
+    const sized = new ResizeObserver(measure);
+    sized.observe(document.body);
+    window.addEventListener('scroll', measure, { capture: true, passive: true });
+    window.addEventListener('resize', measure);
+    return () => {
+      cancelAnimationFrame(frame); sized.disconnect();
+      window.removeEventListener('scroll', measure, { capture: true }); window.removeEventListener('resize', measure);
+    };
   }, [step]);
 
-  const next = () => {
-    if (step === null) return;
-    if (step >= STEPS.length - 1) {
-      finish();
-    } else {
-      setStep(step + 1);
-    }
-  };
-
   const finish = () => {
-    localStorage.setItem(STORAGE_KEY, new Date().toISOString());
-    setStep(null);
+    try { localStorage.setItem(STORAGE_KEY, new Date().toISOString()); } catch { /* 控えられない：この画面の間だけ閉じる */ }
+    setSteps([]);
   };
+  const next = () => { if (at >= steps.length - 1) finish(); else setAt(at + 1); };
 
-  if (step === null || !rect) return null;
+  if (!step || !box) return null;
 
-  const current = STEPS[step];
-  const margin = 12;
-  const popW = 280;
-  const popH = 130;
-
-  let top = 0;
-  let left = 0;
-
-  if (current.placement === 'bottom') {
-    top = rect.bottom + margin + window.scrollY;
-    left = Math.max(8, Math.min(rect.left + rect.width / 2 - popW / 2, window.innerWidth - popW - 8));
-  } else if (current.placement === 'top') {
-    top = rect.top - popH - margin + window.scrollY;
-    left = Math.max(8, Math.min(rect.left + rect.width / 2 - popW / 2, window.innerWidth - popW - 8));
-  } else if (current.placement === 'right') {
-    top = rect.top + rect.height / 2 - popH / 2 + window.scrollY;
-    left = rect.right + margin;
-  } else {
-    top = rect.top + rect.height / 2 - popH / 2 + window.scrollY;
-    left = rect.left - popW - margin;
-  }
+  const below = box.top + box.height + MARGIN, above = box.top - POP_H - MARGIN;
+  const room = window.innerHeight - POP_H - EDGE;
+  const wanted = step.placement === 'top' ? (above >= EDGE ? above : below) : (below <= room ? below : above);
+  const top = Math.max(EDGE, Math.min(wanted, room));
+  const left = Math.max(EDGE, Math.min(box.left + box.width / 2 - POP_W / 2, window.innerWidth - POP_W - EDGE));
 
   return (
     <>
@@ -117,10 +111,10 @@ export default function OnboardingTour() {
             <mask id="spotlight">
               <rect width="100%" height="100%" fill="white"/>
               <rect
-                x={rect.left - 4}
-                y={rect.top - 4}
-                width={rect.width + 8}
-                height={rect.height + 8}
+                x={box.left - 4}
+                y={box.top - 4}
+                width={box.width + 8}
+                height={box.height + 8}
                 rx="8"
                 fill="black"
               />
@@ -132,37 +126,43 @@ export default function OnboardingTour() {
 
       {/* Popover */}
       <div
+        role="dialog"
+        aria-label={`使い方の案内（${at + 1} / ${steps.length}）`}
+        data-testid="onboarding-tour"
         className="fixed z-[91] w-[280px] bg-white rounded-2xl shadow-2xl p-4 border border-gray-200"
         style={{ top, left }}
+        onKeyDown={(e) => { if (e.key === 'Escape') finish(); }}
       >
         {/* Step indicator */}
         <div className="flex items-center justify-between mb-2">
           <div className="flex gap-1">
-            {STEPS.map((_, i) => (
+            {steps.map((s, i) => (
               <div
-                key={i}
-                className={`h-1 rounded-full transition-all ${i === step ? 'w-4 bg-sky-500' : 'w-1.5 bg-gray-200'}`}
+                key={s.target}
+                className={`h-1 rounded-full transition-all ${i === at ? 'w-4 bg-sky-500' : 'w-1.5 bg-gray-200'}`}
               />
             ))}
           </div>
           <button
+            type="button"
             onClick={finish}
-            className="text-gray-400 hover:text-gray-600 text-xs transition-colors"
+            className="text-gray-500 hover:text-gray-700 text-xs transition-colors"
           >
             スキップ
           </button>
         </div>
 
-        <h4 className="font-bold text-gray-900 text-sm mb-1">{current.title}</h4>
-        <p className="text-xs text-gray-500 leading-relaxed mb-4">{current.body}</p>
+        <h4 className="font-bold text-gray-900 text-sm mb-1">{step.title}</h4>
+        <p className="text-xs text-gray-600 leading-relaxed mb-4">{step.body}</p>
 
         <div className="flex justify-between items-center">
-          <span className="text-[10px] text-gray-400">{step + 1} / {STEPS.length}</span>
+          <span className="text-[11px] text-gray-500">{at + 1} / {steps.length}</span>
           <button
+            type="button"
             onClick={next}
             className="bg-sky-600 text-white text-xs font-bold px-4 py-1.5 rounded-lg hover:bg-sky-500 transition-colors"
           >
-            {step === STEPS.length - 1 ? '完了 ✓' : '次へ →'}
+            {at === steps.length - 1 ? '完了' : '次へ'}
           </button>
         </div>
       </div>

@@ -5,7 +5,7 @@
 import { blockingItems, checkPublishReadiness, placeholderPlaces, placesText, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { hasServiceAccess } from '@/lib/subscription-access';
-import { SITE_SLUG_RULE, isValidSiteSlug } from '@/lib/site-slug';
+import { SITE_SLUG_RULE, siteSlugProblem } from '@/lib/site-slug';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import type { Page } from '@/types/laruHP';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
@@ -18,6 +18,7 @@ import { MORE_ROW, moreLink } from './site-more';
 import { contactCounts } from './contacts';
 import { siteNotifyEmail } from '@/lib/site-notify';
 import { verificationCode } from '@/lib/google-verification';
+import { isClientStaff } from '@/lib/hp-account/client-companies';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /** サイトの複製・削除への入口（メニュー・「サイトの設定」・「ほかのサービス」の 3 か所から行ける。消したい人は「設定」を探すため） */
@@ -36,14 +37,21 @@ export const hpPlanName = (plan: string | null): string => (plan && HP_PLAN_NAME
 /** 公開中のサイトで、保存した内容が、公開したときの内容と違う（公開し直すまで、訪問者には出ない）。確かめられたときだけ出す（lib/unpublished-changes.ts） */
 const CHANGES_TITLE = '保存した変更が、まだ公開されていません';
 const CHANGES_TEXT = '公開中のサイトは、前に公開したときの内容のままです。';
+const AGENCY_ROW = { id: 'agency', title: 'クライアント管理', sub: 'クライアントの会社とサイト・未読の問い合わせ・担当者', open: toScreen('hp.agency') };
 const planRow = (plan: string | null): Block => ({
-  type: 'list', id: 'plan', items: [{ id: 'plan', title: `プラン：${hpPlanName(plan)}`, sub: '変更・解約・購入の復元', open: { plans: 'hp' } }],
+  type: 'list', id: 'plan', items: [{ id: 'plan', title: `プラン：${hpPlanName(plan)}`, sub: '変更・解約・購入の復元', open: { plans: 'hp' } },
+    // エージェンシー：毎日使う画面なので、いちばん上からも行けるように（下の「代理店」にもある）
+    ...(plan === 'agency' ? [AGENCY_ROW] : [])],
 });
+/** クライアントの会社（エージェンシーが、お客さまごとに作った会社）：契約はエージェンシーの会社のもの。買う・変えるの案内は出さない */
+const clientPlan = (usable: boolean): Block => (usable
+  ? { type: 'list', id: 'plan', items: [{ id: 'plan', title: 'ご契約：エージェンシー（代理店）', sub: 'この会社での契約・お支払いはありません' }] }
+  : { type: 'note', tone: 'warn', title: 'いまは公開できません', text: 'エージェンシー（代理店）のご契約が、いまは使えない状態です。サイトの内容は残っています。代理店の方にご確認ください。' });
 
 /* ── ホーム ── */
 type MenuRow = { id: string; title: string; sub?: string; screen: string; badge?: number; paid?: string };
 /** サイトのメニュー（Web の道しるべ lib/laruhp-nav.ts と同じ束ね方。アプリに入れた画面だけを出す） */
-function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean }): Array<{ title: string; rows: MenuRow[] }> {
+function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean; client: boolean }): Array<{ title: string; rows: MenuRow[] }> {
   return [
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
@@ -85,9 +93,10 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: bo
       { id: 'heatmap', title: 'ヒートマップ', sub: '押された所・どこまで読まれたか', screen: 'hp.heatmap' },
       { id: 'audit', title: 'サイト診断', sub: '表示の速さ・AI による改善の提案', screen: 'hp.audit' },
     ] },
-    { title: '代理店', rows: [
-      { id: 'agency', title: 'クライアント管理', sub: '預かっているサイトをまとめて見る・クライアントの情報・ブランド・管理画面のドメイン', screen: 'hp.agency', paid: 'whitelabel' },
-    ] },
+    // クライアントの会社の下に、会社は作れない（クライアント管理は、エージェンシーの会社の画面）
+    ...(o.client ? [] : [{ title: '代理店', rows: [
+      { id: 'agency', title: 'クライアント管理', sub: 'クライアントの会社・預かっているサイト・ブランド・管理画面のドメイン', screen: 'hp.agency', paid: 'whitelabel' },
+    ] }]),
     { title: 'つなぐ・受け取る', rows: [
       { id: 'settings', title: 'ほかのサービス・まとめのメール', sub: 'Instagram・Google のお店の口コミ・検索での見つかり方', screen: 'hp.settings' },
       { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV をメールで受け取る', screen: 'hp.export' },
@@ -154,10 +163,15 @@ async function afterSteps(e: Env, site: SiteRow, total: number): Promise<Block[]
 async function homeScreen(e: Env): Promise<Screen> {
   const sites = await listSites(e);
   const admin = isAdmin(e.ctx);
+  const client = e.ctx.scope.mode === 'larubot' && !!e.ctx.scope.agency;
+  // クライアントの会社の担当者：サイトを増やすのは、エージェンシーの会社の人（確かめられないときは、出しておいて、作るときに確かめる）
+  const staff = client && admin ? (await isClientStaff(e.ctx)) === true : false;
   if (!sites.length) {
+    const agency = !client && (await planOf(e)).plan === 'agency';
     return {
       screen: 'hp.home', title: 'LARU HP',
-      blocks: [admin
+      blocks: [...(agency ? [{ type: 'list' as const, id: 'plan', items: [AGENCY_ROW] }] : []),
+        staff ? { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作るのは、サイトを預かっている代理店の方です。できあがると、ここに出ます。' } : admin
         ? { type: 'note', tone: 'info', text: 'まだサイトがありません。いくつかの質問に答えると、業種に合う構成でサイトの下書きを作れます。', action: { label: 'サイトを作る', style: 'primary', open: { native: 'hp.new-site', id: 'new' } } }
         : { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作れるのは、会社の管理者です。' }],
     };
@@ -197,7 +211,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   // 公開できないプラン（無料）の会社には「公開は、有料プランで使えます」と知らせ、ご契約中の会社には、いまのプランと、変える入口を出す
   const laru = e.ctx.scope.mode === 'larubot';
   const canPublish = planHas(plan, 'publish') && hasServiceAccess(plan.status);
-  if (laru) blocks.push(canPublish ? planRow(plan.plan) : planNote());
+  if (laru) blocks.push(client ? clientPlan(canPublish) : canPublish ? planRow(plan.plan) : planNote());
 
   // まだ公開していないサイト：公開までに、次にすること（中身を読めないときは、公開の準備への入口だけ）
   if (!site.published) blocks.push(...await firstSteps(e, site));
@@ -230,7 +244,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });
   }
 
-  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin })) {
+  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin, client })) {
     const items: Row[] = g.rows.map((r) => {
       const locked = !!r.paid && !planHas(plan, r.paid);
       return {
@@ -252,7 +266,7 @@ async function homeScreen(e: Env): Promise<Screen> {
       open: toScreen('hp.home', { site: s.id }),
     })) });
   }
-  if (admin && sites.length < limit) {
+  if (admin && !staff && sites.length < limit) {
     blocks.push({ type: 'buttons', items: [{ label: '新しいサイトを作る', open: { native: 'hp.new-site', id: 'new' } }] });
   }
   return {
@@ -287,7 +301,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   const canPublish = planHas(plan, 'publish') && hasServiceAccess(plan.status);
   const blocks: Block[] = [];
   if (o.message) blocks.push({ type: 'note', tone: 'ok', text: o.message });
-  if (!canPublish) blocks.push(planNote());
+  if (!canPublish) blocks.push(e.ctx.scope.mode === 'larubot' && e.ctx.scope.agency ? clientPlan(false) : planNote());
   // 公開中のサイトで、保存した変更がまだ出ていない：いちばん上で知らせる（すぐ上の「この内容で公開し直す」で出る）
   if (site.published && changes === true) blocks.push({ type: 'note', tone: 'warn', title: CHANGES_TITLE, text: CHANGES_TEXT });
   blocks.push({ type: 'kv', rows: [
@@ -530,7 +544,8 @@ const ops: Module['ops'] = {
     async run(e: OpEnv) {
       const id = siteIdOf(e);
       const slug = (vText(e.values, 'slug') ?? '').trim().toLowerCase();
-      if (!isValidSiteSlug(slug)) throw fieldError('slug', `URLは${SITE_SLUG_RULE}`);
+      const problem = siteSlugProblem(slug);
+      if (problem) throw fieldError('slug', `${problem}。`);
       const r = await e.api('PATCH', `/api/sites/${id}`, { slug });
       if (r.status === 409 || r.status === 400) throw fieldError('slug', typeof r.data?.error === 'string' ? r.data.error : 'この URL は使えません。');
       need(r, 'URLを変更できませんでした');

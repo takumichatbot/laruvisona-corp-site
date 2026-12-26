@@ -1,0 +1,25 @@
+/* お客さまのポイントカード。色と書体は --pl-…（lib/public-look.ts）。未公開のお店・見つからないときは、初めの青 */
+.page { min-height: 100svh; padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: color-mix(in srgb, var(--pl-accent, #0369a1) 10%, #fafafa); color: #1f2937; font-family: var(--pl-font, -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', sans-serif); overflow-wrap: anywhere; }
+.card { width: 100%; max-width: 400px; background: #fff; border-radius: 24px; overflow: hidden; box-shadow: 0 10px 40px rgba(15, 23, 42, 0.12); }
+.head { padding: 26px 24px 22px; text-align: center; background: var(--pl-accent, #0369a1); color: var(--pl-on-accent, #fff); }
+.head p { margin: 0; font-size: 14px; }
+.head h1 { margin: 4px 0 6px; font-size: 24px; font-weight: 800; line-height: 1.35; }
+.body { padding: 20px 22px 24px; }
+.count { margin: 0 0 14px; display: flex; align-items: baseline; justify-content: space-between; font-size: 15px; font-weight: 700; }
+.count strong { font-size: 26px; font-variant-numeric: tabular-nums; }
+.count small { font-size: 15px; font-weight: 600; color: #6b7280; }
+.stamps { list-style: none; margin: 0 0 18px; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.stamps li { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 2px dashed #d1d5db; color: #9ca3af; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stamps .on { border: 0; background: var(--pl-accent, #0369a1); color: var(--pl-on-accent, #fff); }
+.reward { padding: 14px 16px; border-radius: 16px; text-align: center; background: color-mix(in srgb, var(--pl-accent, #0369a1) 7%, #fff); }
+.reward p { margin: 0; font-size: 13.5px; color: #4b5563; }
+.reward strong { display: block; margin: 2px 0; font-size: 18px; line-height: 1.5; }
+.full { background: #fffbeb; border: 2px solid #f59e0b; color: #78350f; }
+.full p { color: inherit; }
+.full svg { margin: 0 auto 4px; display: block; }
+.last { margin: 14px 0 0; text-align: center; font-size: 12.5px; color: #6b7280; }
+.hint { margin: 0; font-size: 12.5px; color: #4b5563; text-align: center; }
+.lost { padding: 36px 26px; text-align: center; }
+.lost svg { margin: 0 auto 10px; display: block; color: #b45309; }
+.lost h1 { margin: 0 0 8px; font-size: 19px; font-weight: 800; }
+.lost p { margin: 0; font-size: 14px; line-height: 1.7; color: #4b5563; }

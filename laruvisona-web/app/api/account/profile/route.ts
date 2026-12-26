@@ -3,6 +3,7 @@ import { hpContext } from '@/lib/hp-account/context';
 import { PLAN_COLUMNS, readPlan } from '@/lib/hp-account/plan';
 import { readContactBody } from '@/lib/contact-contract';
 import { readBrand } from '@/lib/hp-account/company-brand';
+import { isClientStaff } from '@/lib/hp-account/client-companies';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,6 +57,9 @@ export async function GET() {
     gmb_place_id: me?.gmb_place_id ?? null,
     instagram_username: me?.instagram_username ?? null,
     company: scope.mode === 'larubot' ? { cid: scope.cid, perm: scope.perm } : null,
+    // エージェンシーのクライアントの会社（契約はエージェンシーの会社のもの。画面は、契約の変更・お支払いの案内を出さない）
+    // staff：その会社だけに招待された担当者（サイトを増やすボタンを出さない）。確かめられないときは null（押されたときに、API が確かめて断る）
+    client_company: scope.mode === 'larubot' && scope.agency ? { acting: scope.viaAgency === true, staff: await isClientStaff(ctx) } : null,
   });
 }
 

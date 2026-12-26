@@ -64,7 +64,9 @@ const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru
   // 会社の人・会社のサイト（LARU アカウントの形だけ）。週次レポートは、今の形の読み取り（profiles の契約・作った人のサイト）の列も新しい DB にある
   'lib/hp-account/company-people.ts', 'lib/hp-account/company-sites.ts', 'app/api/cron/company-sites/route.ts', 'app/api/digest/send/route.ts',
   // LARU SEO の記事の公開先（会社で 1 つのサイト。LARU アカウントの形だけ）
-  'lib/hp-account/article-target.ts', 'app/api/sites/[id]/article-target/route.ts']);
+  'lib/hp-account/article-target.ts', 'app/api/sites/[id]/article-target/route.ts',
+  // エージェンシーのクライアントの会社（サイトを会社の間で移す・会社の並びのサイトを読む。LARU アカウントの形だけ）
+  'lib/hp-account/client-companies.ts', 'lib/hp-account/agency-api.ts', 'app/api/agency/route.ts']);
 const newdbColumns = (table: string) => {
   const m = newdbSchema.match(new RegExp(`CREATE TABLE public\\.${table} \\(([\\s\\S]*?)\\n\\);`));
   return m ? [...m[1].matchAll(/^\s{4}([a-z_0-9]+) /gm)].map((x) => x[1]) : [];

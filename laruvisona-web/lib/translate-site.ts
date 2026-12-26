@@ -14,6 +14,7 @@
  */
 import { pageSeoTexts } from './page-switch';
 import { htmlTexts, normText } from './translate-apply';
+import { extraTexts } from './site-words';
 
 /** 訳さない項目（色・URL・番号・種類など。文章ではないもの） */
 const SKIP_KEYS = new Set([
@@ -52,13 +53,16 @@ function textsInBlocks(raw: unknown): string[] {
   return pages.flatMap((page) => (page.blocks || []).flatMap((block) => textsInData((block as { data?: unknown })?.data)));
 }
 
-export type TranslateSource = { name?: unknown; seo_json?: unknown; blocks_json?: unknown; published_html?: unknown };
+export type TranslateSource = { name?: unknown; seo_json?: unknown; blocks_json?: unknown; published_html?: unknown; settings_json?: unknown };
 
-/** 訳す文章を集める：名前・検索の題名と説明・公開中のページに出ている文・編集中のブロックの文の順。同じ文は 1 つにまとめる */
-export function collectTexts(site: TranslateSource): string[] {
+/**
+ * 訳す文章を集める：名前・検索の題名と説明・公開中のページに出ている文・ポップアップと商品・extra（予約のメニューと担当者）・編集中のブロックの文の順。
+ * 同じ文は 1 つにまとめる
+ */
+export function collectTexts(site: TranslateSource, extra: string[] = []): string[] {
   const seo = (site.seo_json && typeof site.seo_json === 'object' ? site.seo_json : {}) as { title?: unknown; description?: unknown };
   const html = typeof site.published_html === 'string' ? [...htmlTexts(site.published_html), ...pageSeoTexts(site.published_html)].filter((t) => JAPANESE.test(t)) : [];
-  const all = [site.name, seo.title, seo.description].filter((x): x is string => typeof x === 'string').concat(html, textsInBlocks(site.blocks_json));
+  const all = [site.name, seo.title, seo.description].filter((x): x is string => typeof x === 'string').concat(html, [...extraTexts(site.settings_json), ...extra].filter((t) => JAPANESE.test(t)), textsInBlocks(site.blocks_json));
   const out = new Map<string, string>();
   let total = 0;
   for (const raw of all) {

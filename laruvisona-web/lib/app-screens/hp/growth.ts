@@ -156,7 +156,7 @@ async function translateScreen(e: Env, o: { locale?: string; sample?: Sample; co
   const done = sObj(site.settings_json, 'translations');
   const url = publicUrl(site);
   const blocks: Block[] = [];
-  blocks.push({ type: 'note', tone: 'info', title: 'サイトを、ほかの言葉でも読めるようにします', text: 'サイトの文章を、AI が英語・中国語・韓国語に訳します。訳したページは、言葉ごとの URL で見てもらえます。' });
+  blocks.push({ type: 'note', tone: 'info', title: 'サイトを、ほかの言葉でも読めるようにします', text: 'サイトの文章を、AI が英語・中国語・韓国語に訳します。問い合わせのフォーム・予約・ショップの画面も、その言葉になります。外国語のスマートフォンやパソコンで開いた人には、その言葉のページへのボタンが出ます。文章・商品・予約のメニューを変えたら、もう一度押すと、増えた分だけを訳します。' });
   if (!allowed) blocks.push({ type: 'note', tone: 'info', text: '多言語翻訳は、HP + Bot + SEOプラン以上で使えます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
   if (o.locale && o.sample?.length) {
     const label = LOCALES.find((l) => l.code === o.locale)?.label ?? o.locale;

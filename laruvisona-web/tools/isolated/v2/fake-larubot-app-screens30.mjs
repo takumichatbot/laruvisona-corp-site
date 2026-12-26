@@ -54,7 +54,13 @@ export function createAppScreens30({ examplesPath = process.env.LARU_SCREENS_EXA
     else log.push({ method, path: rest, query: query.toString() });
     if (log.length > 200) log = log.slice(-200);
 
-    if (method === 'GET' && rest === 'menu') return [200, copy(st.ex.menu)];
+    if (method === 'GET' && rest === 'menu') {
+      // 41 回目の 3 章：行の words（画面に出さない、さがす言葉）と、メニューに並べていない画面（search。さがしたときだけ出す）
+      const m = copy(st.ex.menu);
+      for (const s of m.services) for (const g of s.groups) for (const i of g.items) if (i.screen === 'call.settings') i.words = '営業時間 定休日 休み 祝日 挨拶';
+      m.search = [{ service: 'bot', screen: 'bot.crm.event.new', title: '予定を足す', sub: '活動・カレンダーの中', words: '新しい 商談 打ち合わせ ical' }];
+      return [200, m];
+    }
     const sm = rest.match(/^screens\/([A-Za-z0-9_.-]+)$/);
     if (method === 'GET' && sm) {
       const name = sm[1];

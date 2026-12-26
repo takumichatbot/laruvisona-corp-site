@@ -21,6 +21,8 @@ export type AccountDeps = {
   verify: (token: string) => Promise<LarubotIdentity>;
   tokenAllowed: (sub: string, cid: string | null, iat: number) => Promise<boolean>;
   ensureProfile: (account: HpAccount) => Promise<void>;
+  /** その会社が、エージェンシーの「クライアントの会社」なら、エージェンシーの会社の ID（ふつうの会社は null。読めなければ例外） */
+  clientOf?: (cid: string) => Promise<string | null>;
 };
 
 export type AccountResult =

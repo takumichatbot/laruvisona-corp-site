@@ -6,7 +6,8 @@
 //                                                 アクセストークンを確かめ、セッションを作って next へ
 //   POST /api/laru/auth/logout                  … larubot で取り消し、セッションと cookie を消し、larubot のログアウト（RP から）へ
 //   POST /api/laru/auth/switch  { cid }         … 会社を切り替える（larubot の更新で cid を替える）
-//   GET  /api/laru/auth/session                 … ログインしているか・メール・会社・権限（トークンは返さない）
+//   GET  /api/laru/auth/session                 … ログインしているか・メール・会社・権限（トークンは返さない）。クライアントの会社を開いていれば、その名前
+//   GET  /api/laru/auth/companies               … その人の会社の一覧（切り替えの画面。larubot の「わたしの会社」。クライアントの会社には parent が付く）
 //   GET  /api/laru/auth/handoff?t=…             … 代理店の管理画面の独自ドメインへ、ログインを渡す（2026-12-17。下の「独自ドメイン」）
 // 書き換える要求（logout・switch）は、同じサイトの画面からだけ受ける（Origin を見る。cookie は SameSite=Lax）。
 //
@@ -32,6 +33,7 @@ import {
 } from './web-session';
 import { postgrestSessionStore, sessionCookieOptions, webLoginConfig, webRefresh, type WebLoginConfig } from './web-login';
 import { adminDomainHolder } from './company-brand';
+import { clientLink } from './plan';
 import { serviceDb } from '@/lib/db/postgrest';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 
@@ -293,11 +295,46 @@ export async function sessionInfo(): Promise<Response> {
     return c.response;
   }
   const s = c.ctx.scope;
+  // エージェンシーのクライアントの会社：画面の上に、どの会社を開いているかを出す（acting：エージェンシーの会社のまま開いている）
+  let client: { name: string; agency: string; acting: boolean } | null = null;
+  if (s.mode === 'larubot' && s.agency && s.cid) {
+    const l = await clientLink(c.ctx.service(), s.cid);
+    client = { name: l.ok ? l.link?.name ?? '' : '', agency: s.agency, acting: s.viaAgency === true };
+  }
   return NextResponse.json({
     signedIn: true,
     id: c.ctx.user.id,
     email: c.ctx.user.email,
     cid: s.mode === 'larubot' ? s.cid : null,
     perm: s.mode === 'larubot' ? s.perm : null,
+    ...(client ? { client } : {}),
   }, { headers: { 'cache-control': 'no-store' } });
+}
+
+export type CompanyChoice = { cid: string; name: string; perm: string; current: boolean; parent: string | null; stopped: boolean };
+/** larubot の「わたしの会社」（GET /api/v1/me/companies）を読む。クライアントの会社には parent_cid・やめている会社には stopped が付く（「Web の返事 10」の 2-4） */
+export function parseCompanies(v: unknown): CompanyChoice[] | null {
+  const list = (v as { companies?: unknown } | null)?.companies;
+  if (!Array.isArray(list)) return null;
+  return (list as Array<Record<string, unknown>>).flatMap((c) => (typeof c?.cid === 'string' && CID_RE.test(c.cid) ? [{
+    cid: c.cid, name: typeof c.name === 'string' ? c.name.slice(0, 100) : '', perm: typeof c.perm === 'string' ? c.perm : '', current: c.current === true,
+    parent: typeof c.parent_cid === 'string' && c.parent_cid ? c.parent_cid : null, stopped: c.stopped === true,
+  }] : []));
+}
+export async function companiesInfo(fetchImpl: typeof fetch = fetch): Promise<Response> {
+  const r = ready();
+  if (!r.ok) return r.response;
+  const c = await hpContext();
+  if (!c.ok) return c.response;
+  try {
+    const res = await fetchImpl(`${r.cfg.ep.issuer}/api/v1/me/companies`, {
+      headers: { authorization: `Bearer ${c.ctx.larubotToken?.value ?? ''}`, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(6_000),
+    });
+    const companies = res.ok ? parseCompanies(await res.json().catch(() => null)) : null;
+    if (!companies) throw new Error(String(res.status));
+    return NextResponse.json({ companies }, { headers: { 'cache-control': 'no-store' } });
+  } catch (e) {
+    console.error('[laru/auth] 会社の一覧を読めません', e instanceof Error ? e.message.slice(0, 80) : 'unknown');
+    return NextResponse.json({ error: '会社の一覧を読み込めませんでした。少し時間をおいてもう一度お試しください', code: 'companies_unavailable' }, { status: 503 });
+  }
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { applyTranslationToHtml, translationFor, isTranslationLocale } from '../lib/translate-apply';
+import { applyTranslationToHtml, htmlTexts, translationFor, isTranslationLocale } from '../lib/translate-apply';
 import { collectTexts } from '../lib/translate-site';
 
 const code = (p: string) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
@@ -10,6 +10,13 @@ test('本文の文章だけを訳す', () => {
   const html = '<h1>結い庵</h1><p>予約制のヘアサロンです。</p>';
   const out = applyTranslationToHtml(html, { '結い庵': 'Yui-an', '予約制のヘアサロンです。': 'A hair salon by appointment.' });
   assert.equal(out, '<h1>Yui-an</h1><p>A hair salon by appointment.</p>');
+});
+
+test('アクセス解析のタグがあるサイトも訳す（スクリプトの中の「<」を、タグの始まりと取り違えない）', () => {
+  const html = "<script data-lhp-analytics>(function(w){for(var i=0;i<w.length;i++){if(i>2)w[i]='結い庵'}})([])</script><style>a>b{}</style><h1>結い庵</h1><!-- <p>結い庵</p> --><textarea>結い庵</textarea><p>予約制<br>です</p>";
+  const map = { '結い庵': 'Yui-an', '予約制\nです': 'By appointment' };
+  assert.equal(applyTranslationToHtml(html, map), html.replace('<h1>結い庵</h1>', '<h1>Yui-an</h1>').replace('予約制<br>です', 'By appointment'));
+  assert.deepEqual(htmlTexts(html), ['結い庵', '予約制\nです'], '訳すもとの文も、同じ読み方で集める');
 });
 
 test('タグの中（属性・スクリプト・スタイル）には触らない', () => {
@@ -58,7 +65,7 @@ test('公開ページが ?lang= を読んで翻訳をあてる', () => {
 
 test('翻訳のもとになる文章を、いまのブロック構造から集める', () => {
   // 集め方は lib/translate-site.ts（中身は translate-site.test.ts で、本物の形のデータで確かめる）
-  assert.match(code('app/api/ai/translate/route.ts'), /collectTexts\(site\)/);
+  assert.match(code('app/api/ai/translate/route.ts'), /collectTexts\(site, names\)/);
   const v2 = { v: 2, pages: [{ blocks: [{ data: { items: [{ title: '料金のご案内' }] } }] }, { blocks: [{ data: { text: '日本語だけの文' } }] }] };
   assert.deepEqual(collectTexts({ blocks_json: v2 }), ['料金のご案内', '日本語だけの文'], '日本語だけの文が落ちると、翻訳しても公開ページが変わらない');
 });

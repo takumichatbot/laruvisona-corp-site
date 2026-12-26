@@ -175,10 +175,14 @@ test('公開ページの記事の置き場に、記事一覧への通常のリ�
   assert.match(html, /<a href="https:\/\/laruvisona\.jp\/hp\/site-a\/articles">コラムの一覧へ<\/a>/);
   assert.ok(html.indexOf('laru-seo-articles') < html.indexOf('<footer>'));
   assert.ok(!withSeoArticleSlot('<footer></footer>', 'javascript:alert(1)').includes('javascript:'));
+  // 訳したページ（?lang=）では、見出しとリンクも、その言葉（日本語の「コラム」が残らない）。知らない言葉は日本語
+  const en = withSeoArticleSlot('<footer></footer>', 'https://laruvisona.jp/hp/site-a/articles', 'en');
+  assert.ok(en.includes('<h2>Articles (in Japanese)</h2>') && en.includes('>All articles</a>') && !en.includes('コラム'), en);
+  assert.ok(withSeoArticleSlot('<footer></footer>', '', 'xx').includes('<h2>コラム</h2>'));
   const page = readFileSync(new URL('../app/hp/[slug]/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /embed\/blog\.js/, '既存の blog.js は残す');
   // 記事のページ（/articles）が出るときだけリンクを置く（LARU HP の契約に LARU SEO が含まれるとき。lib/hp-account/site-laru.ts）
-  assert.match(page, /withSeoArticleSlot\(eagerHtml, hasArticlePages \? listUrl\(base\) : ''\)/);
+  assert.match(page, /withSeoArticleSlot\(eagerHtml, hasArticlePages \? listUrl\(base\) : '', translation \? langParam : null\)/);
 });
 
 test('HP 側に記事の生成・下書き・枠・プランの判定を持たない。秘密の鍵を使わない', () => {

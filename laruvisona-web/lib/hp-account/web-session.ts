@@ -185,3 +185,44 @@ export async function webAccessToken(cookie: string, deps: WebAccessDeps, opts: 
     }
   }
 }
+
+/**
+ * エージェンシーの会社でログインしたまま、クライアントの会社のアクセストークンを 1 つだけ取る（2026-12-27）。
+ * larubot が「札の会社」を見て動く口（決済の口座をつなぐ口）のため。セッションの会社は替えない：
+ * 続けて 2 回更新し（クライアントの会社 → もとの会社）、控えるのはもとの会社の分だけ。取っている間も、ほかの要求は、まだ使える前の札で動く。
+ * もとの会社へ戻す更新が届かなかったときは、ログインし直しにならないように、取れたほうを控える（次に開いた画面で、会社が替わっていることに気づける）
+ */
+export async function borrowClientToken(cookie: string, deps: WebAccessDeps, o: { client: string; back: string }): Promise<{ ok: true; accessToken: string } | Extract<WebAccess, { ok: false }>> {
+  const now = deps.now ?? Date.now;
+  const id = sessionIdOf(cookie);
+  let row: WebSessionRow | null;
+  try { row = await deps.store.get(id); } catch { return { ok: false, status: 503, code: 'session_store_unavailable' }; }
+  if (!row || Date.parse(row.expires_at) <= now()) return { ok: false, status: 401, code: 'session_missing' };
+  if (row.lock_cid) return { ok: false, status: 403, code: 'session_locked' };
+  let leased: WebSessionRow | null;
+  try { leased = await deps.store.lease(id, new Date(now() + LEASE_MS).toISOString(), new Date(now()).toISOString()); }
+  catch { return { ok: false, status: 503, code: 'session_store_unavailable' }; }
+  if (!leased) return { ok: false, status: 503, code: 'session_busy' };
+  const rt = unseal(deps.keys, leased.refresh_enc, 'refresh');
+  if (!rt) { await deps.store.release(id).catch(() => undefined); return { ok: false, status: 401, code: 'session_expired' }; }
+  const ask = (token: string, cid: string) => deps.refresh(token, cid).catch((e) => { if (lostAnswer(e)) return deps.refresh(token, cid); throw e; });
+  let client: TokenSet;
+  try { client = await ask(rt, o.client); }
+  catch (e) {
+    await deps.store.release(id).catch(() => undefined);
+    if (e instanceof OAuthError && e.code === 'invalid_target') return { ok: false, status: 403, code: 'not_member' };
+    return { ok: false, status: e instanceof OAuthError && e.code === 'invalid_grant' ? 401 : 503, code: e instanceof OAuthError && e.code === 'invalid_grant' ? 'session_expired' : 'larubot_unavailable' };
+  }
+  let kept = client;
+  try { kept = await ask(client.refreshToken!, o.back); }
+  catch (e) { console.error('[hp-account] もとの会社の札に戻せませんでした（次の画面で、会社を選び直せます）', e instanceof OAuthError ? e.code : 'network'); }
+  const claims = unverifiedClaims(kept.accessToken);
+  const patch: Partial<WebSessionRow> = {
+    refresh_enc: seal(deps.keys, kept.refreshToken!, 'refresh'), access_enc: seal(deps.keys, kept.accessToken, 'access'),
+    access_exp: new Date(now() + kept.expiresIn * 1000).toISOString(), cid: typeof claims.cid === 'string' && claims.cid ? claims.cid : null,
+    refreshed_at: new Date(now()).toISOString(), refreshing_until: null,
+  };
+  try { await deps.store.save(id, patch).catch(() => deps.store.save(id, patch)); }
+  catch { console.error('[hp-account] Web のセッションに新しいトークンを書けませんでした'); }
+  return { ok: true, accessToken: client.accessToken };
+}

@@ -62,6 +62,7 @@ export default function LoyaltyPage() {
   const [celebrationCard, setCelebrationCard] = useState<{ stamps: number; reward: string } | null>(null);
   const [cardSearch, setCardSearch] = useState('');
   const [stampError, setStampError] = useState('');
+  const [editing, setEditing] = useState<{ id: string; name: string; phone: string } | null>(null);
 
   /*
     読み込みに失敗しても、必ず読み込み中を解く。
@@ -170,6 +171,30 @@ export default function LoyaltyPage() {
     finally { setStamping(null); }
   };
 
+  /** 1 枚への、押す以外の操作（取り消す・特典を渡した・直す・QR の出し直し・消す。lib/loyalty-cards.ts） */
+  const change = async (card: LoyaltyCard, action: 'undo' | 'redeem' | 'edit' | 'reissue' | 'delete', extra: Record<string, string> = {}) => {
+    setStamping(card.id);
+    setStampError('');
+    try {
+      const res = await fetch(`/api/loyalty?cardId=${card.id}`, action === 'delete' ? { method: 'DELETE' }
+        : { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
+      const d = await responseBody(res);
+      if (!res.ok) { setStampError(d.error || '処理できませんでした。もう一度お試しください'); return; }
+      if (action === 'delete') { setCards(prev => prev.filter(c => c.id !== card.id)); setNewCardUrl(''); setIssueMsg(''); }
+      else if (action === 'reissue') { if (typeof d.cardUrl === 'string') { setNewCardUrl(d.cardUrl); setIssueMsg(`${card.customer_name} さんの QR コードを出し直しました`); window.scrollTo({ top: 0, behavior: 'smooth' }); } }
+      else setCards(prev => prev.map(c => c.id !== card.id ? c : {
+        ...c,
+        ...(typeof d.stamps === 'number' ? { stamps: d.stamps } : {}), ...(typeof d.maxStamps === 'number' ? { max_stamps: d.maxStamps } : {}), ...(typeof d.reward === 'string' ? { reward: d.reward } : {}),
+        ...(action === 'edit' ? { customer_name: extra.customerName, customer_phone: extra.customerPhone } : {}),
+      }));
+      if (action === 'edit') setEditing(null);
+    } catch { setStampError('通信できませんでした。もう一度お試しください'); }
+    finally { setStamping(null); }
+  };
+  const redeem = (card: LoyaltyCard) => {
+    if (confirm(`${card.customer_name} さんに、特典「${card.reward}」を渡しましたか？\nスタンプを 0 に戻します。次の回は、いまの「カード設定」（${config.maxStamps} 個で「${config.reward}」）で始まります。`)) void change(card, 'redeem');
+  };
+
   const inputCls = 'w-full bg-white border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-sky-500 transition-colors';
 
   if (loading) return <div className="min-h-screen bg-sky-50 flex items-center justify-center"><div className="text-gray-500 text-sm">読み込み中...</div></div>;
@@ -193,9 +218,9 @@ export default function LoyaltyPage() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl p-8 max-w-sm w-full shadow-2xl text-center" onClick={e => e.stopPropagation()}>
             <Award className="mx-auto mb-4 h-14 w-14 text-amber-600" aria-hidden="true" />
-            <h3 className="font-bold text-xl text-gray-900 mb-2">{celebrationCard.stamps}スタンプ達成！</h3>
-            <p className="text-sm text-gray-600 mb-1">特典が付与されました</p>
-            <p className="text-base font-bold text-sky-700 mb-6">{celebrationCard.reward}</p>
+            <h3 className="font-bold text-xl text-gray-900 mb-2">スタンプがたまりました</h3>
+            <p className="text-base font-bold text-sky-700 mb-2">{celebrationCard.reward}</p>
+            <p className="text-sm text-gray-600 mb-6">特典を渡したら、一覧の「特典を渡した」を押してください。0 に戻って、次の回が始まります。</p>
             <button
               onClick={() => setCelebrationCard(null)}
               className="w-full bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
@@ -262,7 +287,7 @@ export default function LoyaltyPage() {
                 <label className="text-xs font-semibold text-gray-600 mb-1.5 block">電話番号（任意）</label>
                 <input type="tel" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} className={inputCls} placeholder="090-0000-0000" />
               </div>
-              {issueMsg && <p role="status" className={`text-xs font-semibold ${issueMsg === 'カードを発行しました' ? 'text-green-600' : 'text-red-600'}`}>{issueMsg}</p>}
+              {issueMsg && <p role="status" className={`text-xs font-semibold ${/(発行|出し直)しました/.test(issueMsg) ? 'text-green-600' : 'text-red-600'}`}>{issueMsg}</p>}
               <button onClick={handleIssue} disabled={issuing || !customerName.trim()} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors">
                 {issuing ? '発行中...' : 'カードを発行する'}
               </button>
@@ -342,13 +367,28 @@ export default function LoyaltyPage() {
                           最終スタンプ: {new Date(card.last_stamped_at).toLocaleDateString('ja-JP')}
                         </div>
                       )}
+                      {editing?.id === card.id ? (
+                        <form className="mt-2 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); void change(card, 'edit', { customerName: editing.name.trim(), customerPhone: editing.phone.trim() }); }}>
+                          <input aria-label="お名前" required maxLength={100} value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} className="min-w-0 flex-1 rounded-lg border border-gray-300 px-2 py-1.5 text-xs text-gray-900" />
+                          <input aria-label="電話番号" type="tel" maxLength={40} value={editing.phone} onChange={e => setEditing({ ...editing, phone: e.target.value })} className="min-w-0 flex-1 rounded-lg border border-gray-300 px-2 py-1.5 text-xs text-gray-900" />
+                          <button type="submit" disabled={stamping === card.id || !editing.name.trim()} className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">保存</button>
+                          <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs text-gray-700">やめる</button>
+                        </form>
+                      ) : (
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                          {card.stamps > 0 && <button type="button" disabled={stamping === card.id} onClick={() => { if (confirm(`${card.customer_name} さんのスタンプを 1 つ取り消しますか？（${card.stamps} → ${card.stamps - 1}）`)) void change(card, 'undo'); }} className="text-gray-600 underline underline-offset-2 hover:text-gray-900">1 つ取り消す</button>}
+                          <button type="button" onClick={() => setEditing({ id: card.id, name: card.customer_name, phone: card.customer_phone || '' })} className="text-gray-600 underline underline-offset-2 hover:text-gray-900">直す</button>
+                          <button type="button" disabled={stamping === card.id} onClick={() => { if (confirm(`${card.customer_name} さんの QR コードを出し直しますか？\nスタンプの数はそのままです。前の QR コードは使えなくなります。`)) void change(card, 'reissue'); }} className="text-gray-600 underline underline-offset-2 hover:text-gray-900">QR を出し直す</button>
+                          <button type="button" disabled={stamping === card.id} onClick={() => { if (confirm(`${card.customer_name} さんのカードを消しますか？\nお名前・電話番号・スタンプが消えます。元に戻せません。`)) void change(card, 'delete'); }} className="text-red-600 underline underline-offset-2 hover:text-red-800">消す</button>
+                        </div>
+                      )}
                     </div>
                     <button
-                      onClick={() => handleStamp(card.id)}
-                      disabled={stamping === card.id || isComplete}
+                      onClick={() => (isComplete ? redeem(card) : void handleStamp(card.id))}
+                      disabled={stamping === card.id}
                       className="flex-shrink-0 text-xs bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold px-3 py-2 rounded-xl transition-all"
                     >
-                      {stamping === card.id ? '...' : isComplete ? '完了' : 'スタンプ'}
+                      {stamping === card.id ? '...' : isComplete ? '特典を渡した' : 'スタンプ'}
                     </button>
                   </div>
                 );
