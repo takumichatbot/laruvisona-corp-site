@@ -41,6 +41,9 @@ const NOTICE: Record<ActivityType, Notice> = {
   chat_message: { title: 'LARUbot', body: '担当中のチャットに、お客さまから新しいメッセージがあります。', path: (id) => `/laru/chat/conversations/${id}`, mute: 'needs_human' },
   visit_request: { title: 'LARUbot', body: 'チャットで、来店のご希望が入りました。', path: () => '/laru/chat', open: 'visit', mute: 'booking' },
   booking_change: { title: 'LARUbot', body: 'チャットで、予約の変更・取り消しのご希望がありました。', path: () => '/laru/chat', open: 'visit', mute: 'booking' },
+  // LARU CALL の番号の用意（028 の 1 章）。使い始めに 1 回ずつなので、種類ごとの設定では止めない。番号そのものは、文に入れない
+  number_fee_due: { title: 'LARU CALL', body: '受付の番号の用意が、まだ始まっていません。番号の用意代のお支払いをお願いします。', path: () => '/laru/call', open: 'plans' },
+  number_ready: { title: 'LARU CALL', body: '受付の番号の用意ができました。受付をはじめる準備を、アプリで進められます。', path: () => '/laru/call' },
 };
 
 export function activityPayload(e: Pick<ActivityEvent, 'type' | 'id' | 'cid'>): AppPushPayload {
