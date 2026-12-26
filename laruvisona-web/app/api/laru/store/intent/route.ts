@@ -1,7 +1,7 @@
 // アプリ内課金：買う前の確かめ（LARU アカウントの形だけ）。2026-12-16
 // アプリが「購入」を押したときに呼ぶ。会社の管理者か・二重の契約にならないかを確かめ、通れば会社×人の札（account_token）を返す。
 // アプリは、その札を Apple の appAccountToken・Google の obfuscatedAccountId に付けて買う。
-// 本文：{ store: 'apple'|'google', product_id }（ストアの商品の ID）
+// 本文：{ store: 'apple'|'google', product_id（ストアの商品の ID）, number_fee_shown?: true（番号の用意代を、購入の画面に出しているアプリ） }
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal } from '@/lib/hp-account/scope';
@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     : byGoogleProduct(productId, 'monthly') ?? consumableByGoogleId(productId);
   if (!item) return bad('invalid_product');
   try {
-    const r = await storeIntent(deps, { cid: c.ctx.scope.cid, sub: c.ctx.user.id, perm: c.ctx.scope.perm, store, item });
+    const r = await storeIntent(deps, { cid: c.ctx.scope.cid, sub: c.ctx.user.id, perm: c.ctx.scope.perm, store, item, feeShown: body?.number_fee_shown === true });
     return r.allowed
       ? NextResponse.json({ allowed: true, reason: r.reason, account_token: r.accountToken })
       : NextResponse.json({ allowed: false, reason: r.reason, message: r.message });

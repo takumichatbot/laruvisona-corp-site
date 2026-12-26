@@ -177,7 +177,8 @@ export type HpServerClient = ReturnType<typeof createHpServerClient>;
 /* ── アプリ内課金（larubot.tokyo 側の 14〜16 回目の返事・出荷 321・322。scope hp.store.write）── */
 export type StoreName = 'apple' | 'google';
 export type StoreEnvironment = 'production' | 'sandbox';
-export type StoreEligibility = { allowed: boolean; reason: string; description: string | null; current: Record<string, unknown> | null };
+/** numberFee：LARU CALL の番号の用意代（はじめの 1 回だけ）が、この会社にかかるとき 'due'（2026-12-26） */
+export type StoreEligibility = { allowed: boolean; reason: string; description: string | null; current: Record<string, unknown> | null; numberFee: 'due' | null };
 export type StoreSubscriptionUpdate = {
   cid: string; product: string; store: StoreName;
   state: 'trial' | 'active' | 'grace' | 'billing_retry' | 'expired' | 'revoked';
@@ -205,6 +206,7 @@ export function storeApi(client: { post: (path: string, body: unknown) => Promis
         allowed: r.allowed, reason: r.reason,
         description: typeof r.error_description === 'string' ? r.error_description : null,
         current: r.current && typeof r.current === 'object' ? (r.current as Record<string, unknown>) : null,
+        numberFee: r.number_fee === 'due' ? 'due' : null,
       };
     },
     /** 状態の反映（3-2）。使えない状態（billing_retry・expired・revoked）のときは period_end を省ける */
