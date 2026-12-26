@@ -6,23 +6,30 @@ import { loadPublicSite } from "@/lib/public-site";
 import { publicLook } from "@/lib/public-look";
 import PublicBooking from "@/components/scheduling/PublicBooking";
 import SiteFrame from "@/components/SiteFrame";
+import SiteWords from "@/components/SiteWords";
+import { pageWords, translateWord } from "@/lib/site-words";
 export const dynamic = "force-dynamic";
-type Props = { params: Promise<{ slug: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ lang?: string | string[] }> };
 /** 名前・色・書体は、サイトを公開した時点のもの（lib/public-site.ts） */
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const d = await loadPublicSite((await params).slug);
+  const title = d ? `ご予約 | ${d.name}` : "ご予約";
+  const { words } = pageWords(d?.site.settings_json, (await searchParams).lang);
   return {
-    title: d ? `ご予約 | ${d.name}` : "ご予約",
+    title: (words && translateWord(words, title)) || title,
     robots: { index: false, follow: false },
     referrer: "no-referrer",
   };
 }
-export default async function ReservePage({ params }: Props) {
+export default async function ReservePage({ params, searchParams }: Props) {
   const d = await loadPublicSite((await params).slug);
   if (!d || !isHostForSite(d.site, (await headers()).get("host"))) notFound();
+  // 訳したサイトから来た人には、予約のページも、その言葉で（lib/site-words.ts）
+  const { words, langs } = pageWords(d.site.settings_json, (await searchParams).lang);
   return (
-    <SiteFrame look={publicLook(d.site.published_html)} siteName={d.name} home={canonicalBase(d.site)} paper>
+    <SiteFrame look={publicLook(d.site.published_html)} siteName={d.name} home={`${canonicalBase(d.site)}${words ? `?lang=${words.lang}` : ""}`} paper>
       <PublicBooking siteId={d.site.id} />
+      {langs.length > 0 && <SiteWords words={words} langs={langs} keep />}
     </SiteFrame>
   );
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { clientLink, clientLinksOf, companiesInUse, companyPlanForSite, readPlan, saveClientLink } from '../lib/hp-account/plan.ts';
-import { addClient, changeClient, clientFail, clientName, familyCids, familySiteRoom, isClientStaff, listClients, moveSite, staffAddRefusal } from '../lib/hp-account/client-companies.ts';
+import { addClient, changeClient, clientFail, clientName, clientsLinkState, familyCids, familySiteRoom, isClientStaff, listClients, moveSite, staffAddRefusal } from '../lib/hp-account/client-companies.ts';
 import { larubotContext, type HpContext } from '../lib/hp-account/context.ts';
 import { agencyAllowed, readBrand, writeBrand } from '../lib/hp-account/company-brand.ts';
 import { contactPerson, leaveClients } from '../lib/hp-account/company-people.ts';
@@ -15,7 +15,7 @@ import { activityPayload, companyTitle, notifyActivity } from '../lib/laru-auth/
 import { sendSiteWebPush } from '../lib/site-notify.ts';
 import { createHpServerClient, LarubotApiError, parseClients, type RemoteClient } from '../lib/laru-auth/hp-server-client.ts';
 import { generateHpKey, parseHpKeys } from '../lib/laru-auth/hp-keys.ts';
-import { larubotEndpoints } from '../lib/laru-auth/oauth-client.ts';
+import { larubotEndpoints, OAuthError } from '../lib/laru-auth/oauth-client.ts';
 import { LARUBOT_ISSUER } from '../lib/laru-auth/larubot-token.ts';
 import { withoutClientMemo } from '../lib/agency-client.ts';
 import { planChangeNotes } from '../lib/laru-entitlement.ts';
@@ -339,4 +339,20 @@ test('運営の一覧：クライアントの会社には、どの代理店の�
   const c = list.find((x) => x.cid === C2)!;
   assert.deepEqual([c.plan, c.clientOf], [null, { agency: AG, name: '山田商店', stopped: true }]);
   assert.equal(list.find((x) => x.cid === AG)!.clientOf, null);
+});
+
+test('定期の確かめ：クライアントの会社の口に入れるか。一覧を 1 回読むだけ（エージェンシーではない会社の 409・404 は、入れている）', async () => {
+  const d = seed();
+  const asked: string[] = [];
+  const as1 = (fail: unknown) => ({ clients: async (cid: string) => { asked.push(cid); if (fail) throw fail; return parseClients({ cid, available: false, limit: 999, count: 0, usage: {}, clients: [] }); } }) as never;
+  const state = (fail: unknown = null) => clientsLinkState({ db: as(d), larubot: as1(fail) });
+  assert.equal(await state(), 'ok');
+  d.tables.laruhp_company_plans.reverse(); assert.equal(await state(), 'ok');
+  assert.deepEqual(asked, [AG, OTHER], 'クライアントの会社では聞かない（控えの並びが変わっても）');
+  assert.equal(await state(new LarubotApiError('not_agency', 409)), 'ok');
+  assert.equal(await state(new LarubotApiError('insufficient_scope', 403)), 'refused');
+  assert.equal(await state(new OAuthError('invalid_scope', 400)), 'refused', '札そのものが出ない');
+  assert.equal(await state(new LarubotApiError('server_error', 503)), 'unavailable');
+  assert.equal(await state(new TypeError('fetch failed')), 'unavailable');
+  assert.equal(await clientsLinkState({ db: as(d), larubot: null }), 'not_used');
 });

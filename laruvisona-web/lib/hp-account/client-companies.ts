@@ -13,11 +13,11 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { LarubotApiError, type HpServerClient, type RemoteClients } from '@/lib/laru-auth/hp-server-client';
-import { larubotEndpoints } from '@/lib/laru-auth/oauth-client';
+import { larubotEndpoints, OAuthError } from '@/lib/laru-auth/oauth-client';
 import { releaseArticleTarget, syncArticleTargetLater, type TargetDeps } from './article-target';
 import type { HpContext } from './context';
 import { remember } from './identity';
-import { clientLinksOf, saveClientLink, type ClientLink } from './plan';
+import { anyOwnCompany, clientLinksOf, saveClientLink, type ClientLink } from './plan';
 
 export const MAX_CLIENT_NAME = 100;
 type Larubot = Pick<HpServerClient, 'clients' | 'createClient' | 'changeClient'>;
@@ -79,6 +79,21 @@ export async function listClients(d: ClientDeps, agency: string): Promise<Client
   now.push(...known.values());
   now.sort((a, b) => a.name.localeCompare(b.name, 'ja') || a.cid.localeCompare(b.cid));
   return { ok: true, links: now, remote };
+}
+/**
+ * 定期の確かめ（/api/cron/config-check）：クライアントの会社の口（scope は hp.clients.write）に、いまの鍵で入れるか。
+ * どれか 1 つの会社の一覧を読むだけで、何も作らない・変えない。エージェンシーのプランではない会社でも、larubot は「available: false」か 409 で答える＝口には入れている
+ */
+export async function clientsLinkState(d: ClientDeps): Promise<'ok' | 'refused' | 'unavailable' | 'not_used'> {
+  if (!d.larubot) return 'not_used';
+  const cid = await anyOwnCompany(d.db);
+  if (!cid) return cid === null ? 'unavailable' : 'not_used';
+  try { await d.larubot.clients(cid); return 'ok'; }
+  catch (e) {
+    if (!(e instanceof OAuthError)) return 'unavailable';
+    if (e.code === 'not_agency' || e.code === 'not_found') return 'ok';
+    return [400, 401, 403].includes(e.status) ? 'refused' : 'unavailable';
+  }
 }
 
 /* ── 作る・名前を直す・やめる・また使う ── */

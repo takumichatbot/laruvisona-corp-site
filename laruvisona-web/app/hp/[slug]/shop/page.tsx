@@ -7,20 +7,23 @@ import type { Metadata } from 'next';
 import ShopClient from './ShopClient';
 import { publicLook } from '@/lib/public-look';
 import SiteFrame from '@/components/SiteFrame';
+import SiteWords from '@/components/SiteWords';
+import { pageWords, translateWord } from '@/lib/site-words';
 import SiteExtras from '@/components/SiteExtras';
 
 interface Props {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ payment?: string }>;
+  searchParams: Promise<{ payment?: string; lang?: string | string[] }>;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const d = await loadPublicSite((await params).slug);
   if (!d) return { title: 'Shop' };
   // 正規URLはトップ・記事・sitemap と同じ基点から作る。サイト名は公開した時点の名前（下書きの名前は出さない）
   const canonical = siteUrl(canonicalBase(d.site), 'shop'), title = `${d.name} — ショップ`;
+  const { words } = pageWords(d.site.settings_json, (await searchParams).lang);
   return {
-    title, icons: d.icons, alternates: { canonical },
+    title: (words && translateWord(words, title)) || title, icons: d.icons, alternates: { canonical },
     openGraph: { title, url: canonical, type: 'website', siteName: d.name, locale: 'ja_JP', images: [siteUrl(canonicalBase(d.site), 'opengraph-image')] },
   };
 }
@@ -39,7 +42,7 @@ interface Product {
 }
 
 export default async function PublicShopPage({ params, searchParams }: Props) {
-  const { payment } = await searchParams;
+  const { payment, lang } = await searchParams;
   const d = await loadPublicSite((await params).slug);
   if (!d) notFound();
   // 画面と構造化データに出すサイト名は、親サイトを公開した時点の名前
@@ -56,6 +59,8 @@ export default async function PublicShopPage({ params, searchParams }: Props) {
   // 会社ホストのURLを作らない。JSON-LD にも決済の戻り先にも同じ値を使うので、
   // ここがずれると購入者が別ホストへ戻される。
   const shopUrl = siteUrl(canonicalBase(site), 'shop');
+  // 訳したサイトから来た人には、ショップのページも、その言葉で（lib/site-words.ts）
+  const { words, langs } = pageWords(site.settings_json, lang);
 
   // Product JSON-LD (ItemList + individual Product schemas)
   const productJsonLd = products.length > 0 ? jsonForScript({
@@ -89,7 +94,7 @@ export default async function PublicShopPage({ params, searchParams }: Props) {
     {productJsonLd && (
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: productJsonLd }} />
     )}
-    <SiteFrame look={publicLook(site.published_html)} siteName={siteName} home={canonicalBase(site)} note="オンラインショップ" paper
+    <SiteFrame look={publicLook(site.published_html)} siteName={siteName} home={`${canonicalBase(site)}${words ? `?lang=${words.lang}` : ''}`} note="オンラインショップ" paper
       foot={<span style={{ fontSize: 12, opacity: 0.7 }}>Powered by LARU HP · Stripe による安全な決済</span>}>
       <h1 style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>{siteName} — ショップ</h1>
       {/* Payment success banner */}
@@ -120,6 +125,7 @@ export default async function PublicShopPage({ params, searchParams }: Props) {
       </main>
     </SiteFrame>
     <SiteExtras site={site} path="/shop" />
+    {langs.length > 0 && <SiteWords words={words} langs={langs} />}
     </>
   );
 }
