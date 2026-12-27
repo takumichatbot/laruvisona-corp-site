@@ -3,10 +3,13 @@
 // そのとき larubot が答えなかった・サイトのページがまだ 200 でなかった分と、larubot の側で LARU SEO が付いた・外れた分を、ここで拾う（同じ登録を何度しても、変わらない）
 // - 定期の処理から ADMIN_SECRET の Bearer で呼ぶ。LARU アカウントの形だけ（今の形は 404）
 // - 運営の会社・審査用の見本の会社は、登録しない（companiesWithTargets が除く）
+//
+// 「LARUbot とつなぐ」にした問い合わせの欄のフォームも、ここで合わせ直す（larubot が答えなかった分を拾う。lib/hp-account/site-form-sync.ts。2026-12-27）
 import { NextResponse } from 'next/server';
 import { requireBearer } from '@/lib/scheduled-email';
 import { accountModeOrInvalid } from '@/lib/hp-account/mode';
 import { companiesWithTargets, syncArticleTarget } from '@/lib/hp-account/article-target';
+import { syncAllForms } from '@/lib/hp-account/site-form-sync';
 import { createServiceClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -23,5 +26,5 @@ export async function POST(req: Request) {
     n[r.kind] = (n[r.kind] ?? 0) + 1;
     if (r.redirects) n.redirects++;
   }
-  return NextResponse.json(n);
+  return NextResponse.json({ ...n, forms: (await syncAllForms(db)) ?? 'db_unavailable' });
 }

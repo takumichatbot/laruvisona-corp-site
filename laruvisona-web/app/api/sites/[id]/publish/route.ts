@@ -11,6 +11,7 @@ import { sitePublishedEmail } from '@/lib/site-published-email';
 import { Resend } from 'resend';
 import { registerWhenReady, syncPublicationTarget } from '@/lib/publication-target-sync';
 import { releaseArticleTarget, syncArticleTargetLater, targetHold } from '@/lib/hp-account/article-target';
+import { syncSiteFormsLater } from '@/lib/hp-account/site-form-sync';
 import { siteContentVersion, readExpectedVersion } from '@/lib/site-version';
 import { readContactBody } from '@/lib/contact-contract';
 import { refuseWhileDeleting } from '@/lib/account-deletion';
@@ -191,7 +192,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     LARU アカウントの形では、会社で 1 つのサイトに決めて、答えを返したあとで登録する（lib/hp-account/article-target.ts）。
   */
   let seoPublication = 'later';
-  if (ctx.mode === 'larubot') await syncArticleTargetLater(service, scopeCid(ctx.scope), 'site_published');
+  if (ctx.mode === 'larubot') {
+    await syncArticleTargetLater(service, scopeCid(ctx.scope), 'site_published');
+    // 「LARUbot とつなぐ」にした問い合わせの欄：フォームの受け付けを始める・止める（lib/hp-account/site-form-sync.ts）
+    await syncSiteFormsLater(service, scopeCid(ctx.scope), id, 'site_published');
+  }
   else {
     const ownerSeo = (await laruEntitlementFor(ctx)).seo;
     const seoTarget = await registerWhenReady(
@@ -249,5 +254,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     .maybeSingle();
 
   if (error || !unpublished) return NextResponse.json({ error: 'サイトを非公開にできませんでした' }, { status: 500 });
+  if (ctx.mode === 'larubot') await syncSiteFormsLater(ctx.service(), scopeCid(ctx.scope), id, 'site_unpublished');
   return NextResponse.json({ success: true });
 }

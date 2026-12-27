@@ -22,6 +22,7 @@ const SKIP_KEYS = new Set([
   'bgColor', 'textColor', 'buttonColor', 'color', 'icon', 'mode', 'type', 'align', 'variant',
   'priceId', 'formId', 'embed', 'videoUrl', 'mapUrl', 'redirectUrl', 'buttonLink', 'buttonUrl',
   'fields',   // 問い合わせの欄の種類（name・email など。画面に出る名前は、公開中の HTML から集める）
+  'via', 'viaAt', 'viaBack', 'when', 'key', 'choices',   // 問い合わせの「届け方」と、項目の番号・選ぶもの（選ぶものも、1 つずつ、公開中の HTML から集める）
 ]);
 const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
 

@@ -15,11 +15,13 @@ import { DARK, groundClass, hexRgb, inkOn, labelOn, LIGHT, readableTheme, readab
 import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeCssColor } from '@/lib/safe-markup';
 import { analyticsJs, cookieNotice, hasAnalytics, privacyLinkOf, siteAnalytics } from '@/lib/site-analytics';
 import { PARTS_CSS, SAY_FOR_JS, SLIDES_JS, renderCards, renderInfoTable, renderSlides, renderSteps } from '@/lib/html-parts';
+import { contactFormHtml, OWN_FORM_JS, thanksJs } from '@/lib/contact-form-html';
+import { contactItems, formVia, hasOwnItems, laruMark } from '@/lib/contact-items';
 
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
 // 起動時の再生成は REPUBLISH_ON_BOOT=1 を明示したときだけ。
-export const EXPORT_VERSION = 28;
+export const EXPORT_VERSION = 29;
 
 
 /**
@@ -682,8 +684,18 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       }).join('\n    ');
       const btnColor = raw('buttonColor') || '#1e3a8a';
       const btnText = str('buttonText') || '送信する';
+      // 届け方（lib/contact-items.ts）：「LARUbot とつなぐ」の欄には印（節の番号）を付ける。配信のときに、LARUbot の Web フォームで包む（lib/site-form.ts）
+      const viaMark = formVia(d) === 'larubot' ? laruMark(block.id, d) : '';
+      // 入れてもらう項目を、自分で決めた欄（決めていなければ、下の、いままでの欄）
+      if (hasOwnItems(d)) {
+        return `
+<section data-lhp-anim class="lhp-contact${ground(raw('bgColor'))}" id="contact" style="background-color:${raw('bgColor')}">
+  <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
+  <p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>
+  ${contactFormHtml({ items: contactItems(d), uid: String(block.id ?? ''), button: btnText, buttonStyle: `background-color:${btnColor}${btnInk(btnColor)}`, mark: viaMark, thanks: rawValue('thankYouMessage'), redirect: rawValue('redirectUrl') ? safeUrl(rawValue('redirectUrl'), '/') : '' })}`;
+      }
 
-      if (d['multiStep']) {
+      if (d['multiStep'] && !viaMark) {
         return `
 <section data-lhp-anim class="lhp-contact${ground(raw('bgColor'))}" id="contact" style="background-color:${raw('bgColor')}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
@@ -794,7 +806,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     try{
       var r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:window.__LHPSID||'',abVariant:(function(){try{return sessionStorage.getItem('laru_ab_'+(window.__LHPSID||'x'))}catch(e){return null}})(),name:v('lhp-mf-name'),email:v('lhp-mf-email'),phone:v('lhp-mf-phone'),message:v('lhp-mf-message'),extraFields:lhpExtra(document.getElementById('lhp-mform'))})});
       var res=await r.json();
-      if(res.ok){document.getElementById('lhp-mform').innerHTML='<div class="lhp-form-success">${raw('thankYouMessage') || '送信が完了しました。2営業日以内にご連絡いたします。'}</div>';${rawValue('redirectUrl') ? `setTimeout(function(){window.location.href=${js(safeUrl(rawValue('redirectUrl'), '/'))};},1500);` : ''}}
+      if(res.ok){document.getElementById('lhp-mform').innerHTML=${thanksJs(rawValue('thankYouMessage'))};${rawValue('redirectUrl') ? `setTimeout(function(){window.location.href=${js(safeUrl(rawValue('redirectUrl'), '/'))};},1500);` : ''}}
       else{btn.textContent='${btnText}';btn.disabled=false;note.textContent='送信に失敗しました。';}
     }catch(e){btn.textContent='${btnText}';btn.disabled=false;note.textContent='送信に失敗しました。';}
   };
@@ -806,7 +818,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
 <section data-lhp-anim class="lhp-contact${ground(raw('bgColor'))}" id="contact" style="background-color:${raw('bgColor')}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>
-  <form class="lhp-form" id="lhp-form-contact" novalidate>
+  <form class="lhp-form" id="lhp-form-contact"${viaMark} novalidate>
     <p class="lhp-form-hint">「必須」の欄はご入力をお願いします。ご返信は、いただいたメールアドレスへお送りします。</p>
     <div class="lhp-form-row">
       <div>
@@ -866,7 +878,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
   ${conditionalScript}
-  var f=document.getElementById('lhp-form-contact');
+  ${OWN_FORM_JS}
   if(!f)return;
   /* 値は data-ct で名指しして取る。
      f.name は「フォーム自身の name 属性」を返すので、入力欄は取れない。
@@ -877,8 +889,8 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     e.preventDefault();
     var hp=f.querySelector('[name="_hp"]');
     if(hp&&hp.value)return;
-    var btn=document.getElementById('lhp-btn-contact');
-    var note=document.getElementById('lhp-note-contact');
+    var btn=f.querySelector('button[type="submit"]');
+    var note=f.querySelector('.lhp-form-note');
     /* このフォームは novalidate なので、必須の確認はここで行う */
     var nm=cv('name'),em=cv('email'),ms=cv('message');
     if(!nm||!em||!ms){
@@ -892,7 +904,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       var r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({siteId:window.__LHPSID||'',abVariant:(function(){try{return sessionStorage.getItem('laru_ab_'+(window.__LHPSID||'x'))}catch(e){return null}})(),name:nm,email:em,phone:cv('phone'),message:ms,extraFields:lhpExtra(f)})});
       var d=await r.json();
       if(d.ok){
-        f.innerHTML='<div class="lhp-form-success">${raw('thankYouMessage') || '送信が完了しました。2営業日以内にご連絡いたします。'}</div>';
+        f.innerHTML=${thanksJs(rawValue('thankYouMessage'))};
         ${rawValue('redirectUrl') ? `setTimeout(function(){window.location.href=${js(safeUrl(rawValue('redirectUrl'), '/'))};},1500);` : ''}
       }
       else{btn.textContent='${btnText}';btn.disabled=false;note.textContent='送信に失敗しました。再度お試しください。';}

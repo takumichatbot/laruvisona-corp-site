@@ -80,6 +80,8 @@ export function planChangeNotes(from: string | null | undefined, to: string): st
 export const SERVER_OWNED_SETTING_KEYS = ['larubotPublicId', 'laruseoPublicId', 'larubotRegisteredPlan', 'larubotPublicationRecovery', 'larubotEntitlement',
   // LARU SEO の記事の公開先として larubot に登録したサイトの印（lib/hp-account/article-target.ts）
   'laruseoTarget',
+  // 問い合わせの欄につないだ、LARUbot の Web フォームの印（lib/site-form.ts。ほかの会社のフォームを、自分のサイトに出せないように）
+  'laruForms',
   // どの人がつないだ Instagram を出すか（lib/instagram-feed.ts。ほかの人の Instagram を、自分のサイトに出せないように）
   'instagramLink'] as const;
 

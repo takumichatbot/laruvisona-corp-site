@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarClock, Clock3, Inbox, Mail, Sparkles } from 'lucide-react';
 import AppShell from '@/components/laruhp/AppShell';
 import ContactReplies from '@/components/ContactReplies';
+import { customerItems } from '@/lib/contact-contract';
+import { linkedInbox } from '@/lib/site-form';
 
 type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
 
@@ -26,7 +28,7 @@ interface Contact {
   extra_fields?: Record<string, string> | null;
 }
 
-interface Site { id: string; name: string; }
+interface Site { id: string; name: string; settings_json?: unknown }
 
 const STATUS_CONFIG: Record<CrmStatus, { label: string; color: string; bg: string }> = {
   new:         { label: '新規',   color: 'text-blue-600',   bg: 'bg-blue-50 border-blue-200' },
@@ -329,8 +331,10 @@ export default function ContactsPage() {
   const [exportDone, setExportDone] = useState(false);
 
   const exportCsv = () => {
+    // 項目を自分で決めた欄の、そのほかの項目（会社名・ご希望のメニューなど）は、うしろに列を足す
+    const labels = [...new Set(filtered.flatMap(c => customerItems(c.extra_fields).map(x => x.label)))].slice(0, 60);
     const rows = [
-      ['日時', '種別', 'サイト', '名前', 'メール', '電話', '内容', 'ステータス', 'タグ', 'メモ'],
+      ['日時', '種別', 'サイト', '名前', 'メール', '電話', '内容', 'ステータス', 'タグ', 'メモ', ...labels],
       ...filtered.map(c => [
         new Date(c.created_at).toLocaleString('ja-JP'),
         c.type === 'booking' ? '予約' : '問い合わせ',
@@ -340,6 +344,7 @@ export default function ContactsPage() {
         c.crm_status ? STATUS_CONFIG[c.crm_status as CrmStatus]?.label ?? c.crm_status : '新規',
         (c.crm_tags || []).join('|'),
         (c.crm_note || '').replace(/\n/g, ' '),
+        ...labels.map(l => customerItems(c.extra_fields).filter(x => x.label === l).map(x => x.value).join(' / ').replace(/\n/g, ' ')),
       ]),
     ];
     const csv = '﻿' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
@@ -367,8 +372,11 @@ export default function ContactsPage() {
     (!statusFilter || (c.crm_status || 'new') === statusFilter) &&
     (!showOverdueOnly || (!!c.crm_followup_at && new Date(c.crm_followup_at) < new Date())) &&
     (!tagFilter || (c.crm_tags || []).includes(tagFilter)) &&
-    (!searchQ || [c.name, c.email, c.message, c.phone].some(v => v?.toLowerCase().includes(searchQ.toLowerCase())))
+    (!searchQ || [c.name, c.email, c.message, c.phone, ...customerItems(c.extra_fields).map(x => x.value)].some(v => v?.toLowerCase().includes(searchQ.toLowerCase())))
   );
+
+  // 問い合わせの欄を LARUbot とつないでいるサイト（届いた分は、LARUbot の「フォームの受付」に入る）
+  const linkedSites = sites.filter(s => (!siteFilter || s.id === siteFilter) && linkedInbox(s.settings_json));
 
   const unreadCount = contacts.filter(c => !c.read).length;
   const byStatus = (s: CrmStatus) => contacts.filter(c => (c.crm_status || 'new') === s).length;
@@ -443,6 +451,13 @@ export default function ContactsPage() {
         <div role="alert" className="flex items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-4 sm:px-6 py-2 text-xs font-semibold text-red-700">
           <span>{actionError}</span>
           <button type="button" onClick={() => setActionError('')} className="min-h-[36px] px-2 text-red-700 underline underline-offset-2">閉じる</button>
+        </div>
+      )}
+
+      {linkedSites.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-sky-200 bg-sky-50 px-4 sm:px-6 py-2 text-xs text-sky-900" data-linked-forms>
+          <span>{linkedSites.map(s => `「${s.name}」`).slice(0, 3).join('')}{linkedSites.length > 3 ? `ほか ${linkedSites.length - 3} つ` : ''}のお問い合わせの欄は、LARUbot とつながっています。届いた分は、LARUbot の「フォームの受付」に入ります。</span>
+          {linkedInbox(linkedSites[0].settings_json)?.url && <a href={linkedInbox(linkedSites[0].settings_json)!.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[36px] items-center font-bold text-sky-700 underline underline-offset-2">フォームの受付を見る</a>}
         </div>
       )}
 

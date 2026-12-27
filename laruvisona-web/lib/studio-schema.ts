@@ -7,7 +7,9 @@
 // 内部の呼び名（hero, cta, slug…）を画面に出さない。
 
 import type { Block } from '@/types/laruHP';
+import { contactItems, formVia, ITEM_TYPES, itemRow } from '@/lib/contact-items';
 import { sortSections } from '@/lib/section-order';
+import { VIA_HELP } from '@/lib/site-form';
 
 export type FieldType =
   | 'text' | 'multiline' | 'color' | 'image' | 'select' | 'toggle' | 'number' | 'list';
@@ -19,7 +21,7 @@ export interface FieldDef {
   /** 入力欄の下に出す短い説明。無ければ出さない */
   hint?: string;
   placeholder?: string;
-  options?: Array<{ value: string; label: string }>;
+  options?: Array<{ value: string; label: string; help?: string }>;
   min?: number;
   max?: number;
   /** type: 'list' のとき、1件あたりの項目 */
@@ -28,7 +30,12 @@ export interface FieldDef {
   itemDefault?: Record<string, unknown>;
   /** 文字列の配列（画像の並びなど）を扱う */
   ofStrings?: boolean;
+  /** 同じ節（繰り返しの中では、同じ 1 件）の、ほかの項目がその値のときだけ出す */
+  showIf?: { key: string; in: string[] };
 }
+/** いま出す項目か（showIf）。data：同じ節の、いまの値（問い合わせの「届け方」は、書いていなければ「メールで受け取る」） */
+export const fieldShown = (f: FieldDef, data: Record<string, unknown> | null | undefined): boolean =>
+  !f.showIf || f.showIf.in.includes(String(data?.[f.showIf.key] ?? (f.showIf.key === 'via' ? 'mail' : '')));
 
 export interface BlockDef {
   /** 画面に出す名前 */
@@ -299,9 +306,27 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
   contact: {
     label: 'お問い合わせ', purpose: '予約以外の相談を受け取る',
     fields: [
+      // 届け方（larubot の「Web の返事 13」）。選ばないかぎり、いままでと同じ「メールで受け取る」
+      { key: 'via', label: '届け方', type: 'select', options: [
+        { value: 'mail', label: 'メールで受け取る（ふつうのフォーム）', help: VIA_HELP.mail },
+        { value: 'larubot', label: 'LARUbot とつなぐ', help: VIA_HELP.larubot },
+      ] },
+      { key: 'hideCredit', label: 'フォームの下の「by LARU」を消す', type: 'toggle', hint: '有料プランの方が選べます', showIf: { key: 'via', in: ['larubot'] } },
       { key: 'heading', label: '見出し', type: 'text' },
       { key: 'subtext', label: '案内文', type: 'multiline' },
+      { key: 'items', label: '入れてもらう項目', type: 'list', showIf: { key: 'via', in: ['mail'] },
+        hint: 'お名前・メールアドレス・電話番号は、返信や「電話をかける」に使えるように、その種類を選んでください。見出しの無い項目と、選ぶものの無い項目は出ません',
+        item: [
+          { key: 'label', label: '見出し', type: 'text', placeholder: '例：ご希望のメニュー' },
+          { key: 'type', label: '種類', type: 'select', options: ITEM_TYPES.map((t) => ({ value: t.value, label: t.label })) },
+          { key: 'required', label: '必ず入れてもらう（必須）', type: 'toggle', showIf: { key: 'type', in: ITEM_TYPES.map((t) => t.value).filter((v) => v !== 'notice') } },
+          { key: 'choices', label: '選ぶもの（1 行に 1 つ）', type: 'multiline', placeholder: 'カット\nカラー\nパーマ', showIf: { key: 'type', in: ['select', 'radio', 'checkbox'] } },
+          { key: 'placeholder', label: '欄の中の薄い文字（書き方の例）', type: 'text', showIf: { key: 'type', in: ['name', 'email', 'tel', 'text', 'textarea'] } },
+          { key: 'url', label: '読んでもらうページ', type: 'text', placeholder: 'https://… または /privacy', showIf: { key: 'type', in: ['consent'] } },
+        ],
+        itemDefault: { label: '', type: 'text', required: false, choices: '', placeholder: '', url: '' } },
       { key: 'buttonText', label: '送信ボタンの文字', type: 'text' },
+      { key: 'thankYouMessage', label: '送ったあとに出す文', type: 'multiline', placeholder: '送信が完了しました。2営業日以内にご連絡いたします。', showIf: { key: 'via', in: ['mail'] } },
       { key: 'bgColor', label: '地の色', type: 'color' },
       { key: 'buttonColor', label: 'ボタンの色', type: 'color' },
     ],
@@ -423,6 +448,14 @@ export const BLOCK_GUIDES: Record<string, { text: string; label: string; web: st
   'member-gate': { text: '登録した会員の一覧は「会員管理」にあります。', label: '会員管理を開く', web: '/laruHP/members', app: 'hp.members' },
   instagram: { text: '最新の投稿を自動で出すには、設定の「Instagram連携」をしてください。', label: 'Instagram連携を開く', web: '/laruHP/settings#instagram', app: 'hp.settings.instagram' },
 };
+
+/** 編集の画面に出す、いまの値。問い合わせの「入れてもらう項目」は、まだ自分で決めていなければ、いま出ている項目を並べる（直したときに、はじめて節に入る） */
+export function fieldValue(block: Block, f: FieldDef): unknown {
+  const data = (block.data ?? {}) as Record<string, unknown>;
+  if (block.type === 'contact' && f.key === 'items' && !Array.isArray(data.items)) return contactItems(data).map(itemRow);
+  if (block.type === 'contact' && f.key === 'via') return formVia(data);
+  return data[f.key];
+}
 
 /** 一覧に出す名前。定義が無いブロックでも、それらしい名前を返す */
 export function blockLabel(block: Block): string {

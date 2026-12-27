@@ -11,7 +11,7 @@
 */
 import { randomUUID } from 'node:crypto';
 import type { Block as SiteBlock, Page } from '@/types/laruHP';
-import { BLOCK_DEFS, BLOCK_GUIDES, blockLabel, blockSummary, defaultBlockData, isPhotoList, type FieldDef } from '@/lib/studio-schema';
+import { BLOCK_DEFS, BLOCK_GUIDES, blockLabel, blockSummary, defaultBlockData, fieldValue, isPhotoList, type FieldDef } from '@/lib/studio-schema';
 import { DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, SITE_FONTS, type SiteDesign } from '@/lib/site-design';
 import { readableTheme } from '@/lib/readable';
 import { STUDIO_PALETTES } from '@/lib/studio-palettes';
@@ -27,6 +27,7 @@ import {
   type Action, type Block, type Field, type Screen, type Values,
 } from '../wire';
 import { bareUrl, loadSite, publicUrl, sObj, sText, type SiteRow } from './common';
+import { CONTACT_OWN, contactParts, contactValues, linkNow } from './contact-form';
 import { linkFields, linkValue } from './link-field';
 import { photoPlace, type PhotoPlace } from './photo-source';
 import { isPlaceType } from './place';
@@ -87,16 +88,17 @@ const stringItem = (f: FieldDef, photo?: PhotoPlace): Field => (isPhotoList(f)
   : { key: 'value', label: f.label, type: 'text', max: 200 });
 
 function toField(f: FieldDef, value: unknown, ro: boolean, photo?: PhotoPlace): Field {
-  const base = { key: f.key, label: f.label, ...(f.hint ? { help: f.hint } : {}), ...(ro ? { readonly: true } : {}) };
+  const base = { key: f.key, label: f.label, ...(f.hint ? { help: f.hint } : {}), ...(ro ? { readonly: true } : {}), ...(f.showIf ? { show_if: f.showIf } : {}) };
   switch (f.type) {
     case 'text': return { ...base, type: 'text', value: str(value), max: TEXT_MAX, ...(f.placeholder ? { placeholder: f.placeholder } : {}) };
     case 'multiline': return { ...base, type: 'textarea', value: str(value), max: LONG_MAX, ...(f.placeholder ? { placeholder: f.placeholder } : {}) };
     case 'color': return { ...base, type: 'color', value: HEX.test(str(value)) ? str(value) : null };
     case 'image': { const u = str(value); return { ...base, type: 'image', file_id: u || null, url: u ? viewUrl(u) : null, accept: 'image/*', max_mb: 10, ...(photo && !ro ? photo : {}) }; }
     case 'select': {
-      const options = (f.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+      const options = (f.options ?? []).map((o) => ({ value: o.value, label: o.label, ...(o.help ? { help: o.help } : {}) }));
       const v = str(value);
-      return { ...base, type: 'select', value: options.some((o) => o.value === v) ? v : null, options };
+      // 選び先に説明があるものは、説明ごと並べて出す
+      return { ...base, type: options.some((o) => o.help) ? 'radio' : 'select', value: options.some((o) => o.value === v) ? v : null, options };
     }
     case 'toggle': return { ...base, type: 'toggle', value: value === true };
     case 'number': {
@@ -112,7 +114,7 @@ function toField(f: FieldDef, value: unknown, ro: boolean, photo?: PhotoPlace): 
       const item = [...(f.item ?? [])].sort((x, y) => Number(x.key === 'icon') - Number(y.key === 'icon'));
       const first = item.find((x) => x.type === 'text' && x.key !== 'icon');
       return {
-        ...base, type: 'repeat', fields: item.map((x) => toField(x, undefined, ro, photo)),
+        ...base, type: 'repeat', fields: item.map((x) => toField(x, f.itemDefault?.[x.key], ro, photo)),   // 値：足した 1 件の、はじめの値
         value: rows.map((x, i) => {
           const o = x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : {};
           return { id: `i${i}`, ...Object.fromEntries(item.map((d) => [d.key, rowValue(d, o[d.key])])) };
@@ -182,7 +184,7 @@ function parseValue(f: FieldDef, v: unknown, key: string, before: unknown): unkn
         const m = typeof r.id === 'string' ? /^i(\d{1,3})$/.exec(r.id) : null;
         const prev = m && old[Number(m[1])] && typeof old[Number(m[1])] === 'object' ? old[Number(m[1])] as Record<string, unknown> : null;
         const out: Record<string, unknown> = { ...(prev ?? f.itemDefault ?? {}) };
-        for (const d of item) if (Object.hasOwn(r, d.key)) out[d.key] = parseValue(d, r[d.key], key, prev?.[d.key]);
+        for (const d of item) if (Object.hasOwn(r, d.key)) out[d.key] = parseValue(d, r[d.key], key, prev ? prev[d.key] : f.itemDefault?.[d.key]);
         return out;
       });
     }
@@ -200,9 +202,8 @@ function themeColor(site: SiteRow, block: SiteBlock, key: string): { role: Color
 }
 /** 画面に出す項目。配色に合わせている色は、いま見えている色を出して、そのことを書く。本格予約のときに使わない項目は出さない */
 function blockField(site: SiteRow, block: SiteBlock, f: FieldDef, ro: boolean): Field {
-  const data = (block.data ?? {}) as Record<string, unknown>;
   const theme = f.type === 'color' ? themeColor(site, block, f.key) : null;
-  const field = toField(theme ? { ...f, hint: `いまは、サイト全体の「${ROLE_LABEL[theme.role]}」に合わせています。ここで選ぶと、この節だけの色になります` } : f, theme ? theme.color : data[f.key], ro, photoPlace(block.type, site.industry));
+  const field = toField(theme ? { ...f, hint: `いまは、サイト全体の「${ROLE_LABEL[theme.role]}」に合わせています。ここで選ぶと、この節だけの色になります` } : f, theme ? theme.color : fieldValue(block, f), ro, photoPlace(block.type, site.industry));
   return { ...field, ...(block.type === 'booking' && SIMPLE_BOOKING.has(f.key) ? { show_if: { key: 'mode', in: ['simple', 'calendar'] } } : {}), ...(FINE_FIELD.test(f.key) ? { fine: true } : {}) };
 }
 /** ふだんは触らない項目：動く背景・写真の見せ場・色・寄せ・高さ・埋め込みの URL・入力欄の薄い文字（アプリの編集の画面の「くわしい設定」と同じ考え方） */
@@ -330,9 +331,12 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     if (make.length) blocks.push({ type: 'buttons', items: make });
   }
   if (def) {
+    // 問い合わせ：届け方（メールで受け取る・LARUbot とつなぐ）の、いまの様子（./contact-form）
+    const contact = block.type === 'contact' ? await contactParts(e, site, block, write) : null;
+    if (contact) blocks.push(...contact.top);
     blocks.push({
       type: 'form', id: 'block', help: def.purpose,
-      fields: def.fields.flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc.pages, page, f.key, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [blockField(site, shown, f, !write)])),
+      fields: def.fields.filter((f) => !contact?.without.has(f.key)).flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc.pages, page, f.key, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [blockField(site, shown, f, !write || !!contact?.locked.has(f.key))])),
       ...(write ? { submit: { label: '保存', method: 'PUT' as const, path: doPath('edit.block.save', q) } } : {}),
       ...(o.draft ? { unsaved: 'AI の案は、まだ保存していません。' } : {}),
     });
@@ -604,18 +608,32 @@ const ops: Module['ops'] = {
       // 1 項目ずつ、Web の制作スタジオと同じ決まりで直す（lib/studio-image.ts：選び直した色は配色から外す・替えた写真の、前の写真の控えを外す）
       let next = { ...block, data: { ...(block.data ?? {}) } } as SiteBlock;
       const values = linkValues(def.fields, e.values);
+      // 問い合わせの「届け方」と「入れてもらう項目」（./contact-form）
+      let after: (() => Promise<string>) | null = null;
+      if (block.type === 'contact') ({ next, after } = await contactValues(e, site, next, values, (f, v, before) => parseValue(f, v, f.key, before)));
       for (const f of def.fields) {
-        if (!Object.hasOwn(values, f.key)) continue;
+        if (!Object.hasOwn(values, f.key) || (block.type === 'contact' && CONTACT_OWN.has(f.key))) continue;
         const before = (next.data as Record<string, unknown>)[f.key];
         const value = parseValue(f, values[f.key], f.key, before);
         if (f.type === 'color' && value === themeColor(site, block, f.key)?.color) continue;   // 配色に合わせている色を、そのまま送ってきた
+        if (before === undefined && (value === '' || value === false)) continue;               // 空のままの項目を、書き足さない
         if (JSON.stringify(value) !== JSON.stringify(before)) next = editStudioBlock(next, f.key, value);
       }
       const blocks = [...blocksOf(page)];
       blocks[index] = next;
       doc.pages[pi] = { ...page, blocks };
       await saveDoc(e, site, version, doc);
-      return { message: saved(site) };
+      return { message: after ? await after() : saved(site) };
+    },
+  },
+  // LARUbot とつなげなかったときの、つなぎ直し
+  'edit.contact.link': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      needWrite(e);
+      const { site } = await loadSite(e);
+      const { block } = blockOf(pageOf(docOf(site), e).page, e);
+      return { message: await linkNow(e, site, block.id, 'LARUbot とつなぎました。') };
     },
   },
   'edit.block.map': {

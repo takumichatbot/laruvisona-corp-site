@@ -15,6 +15,7 @@
  * 判定はデータだけを見る。外部への問い合わせはしない（画面を止めないため）。
  */
 import type { Page } from '@/types/laruHP';
+import { contactItems, formVia, hasOwnItems } from './contact-items';
 import { hasPlaceholderText, isPlaceholderText } from './placeholder-text';
 import { BLOCK_DEFS } from './studio-schema';
 import { isStarterSamplePhoto } from './studio-image';
@@ -149,6 +150,16 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     });
   }
 
+  // 入れてもらう項目を自分で決めた問い合わせの欄（lib/contact-items.ts）。項目が 1 つも無いと、送るボタンだけの欄になる
+  const own = blocks.filter(b => b.type === 'contact' && formVia(b.data) === 'mail' && hasOwnItems(b.data)).map(b => contactItems(b.data));
+  if (own.some(list => !list.some(x => x.type !== 'notice'))) {
+    items.push({
+      id: 'contact-items', ok: false, level: 'must',
+      label: 'お問い合わせの欄に、入れてもらう項目がある', todo: 'お問い合わせの欄に、入れてもらう項目がありません',
+      detail: '「お問い合わせ」の「入れてもらう項目」に、お名前・メールアドレスなどを足してください。',
+    });
+  }
+
   // 購入ボタンは、価格IDが無いと公開ページに出ない（黙って消える）
   const badBuy: string[] = [];
   pages.forEach(p => {
@@ -221,6 +232,14 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     todo: '連絡を受け取る欄がありません',
     detail: hasForm ? '予約または問い合わせの欄があります' : '予約か問い合わせの節を足してください',
   });
+
+  if (own.some(list => list.some(x => x.type !== 'notice') && !list.some(x => x.type === 'email' || x.type === 'tel'))) {
+    items.push({
+      id: 'contact-reply', ok: false, level: 'better',
+      label: 'お問い合わせの欄で、連絡先を聞いている', todo: 'お問い合わせの欄に、連絡先の項目がありません',
+      detail: 'メールアドレスか電話番号の項目が無いと、お客さまへ返事ができません。種類が「メールアドレス」か「電話番号」の項目を足してください。',
+    });
+  }
 
   items.push({
     id: 'volume',

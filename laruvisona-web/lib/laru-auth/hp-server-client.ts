@@ -11,6 +11,7 @@
 //     POST /api/hp/v1/store/subscriptions         アプリ内課金：定期購入の状態の反映          hp.store.write
 //     POST /api/hp/v1/store/credits               アプリ内課金：LARU CALL の追加の件数        hp.store.write
 //     GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  エージェンシーのクライアントの会社  hp.clients.write（「Web の返事 10」の 2 章）
+//     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
 import { hpKeysFromEnv, type HpKey } from './hp-keys';
 import { larubotConfigFromEnv } from './larubot-token';
@@ -93,6 +94,32 @@ export function parseClients(r: Record<string, unknown>): RemoteClients {
   };
 }
 
+/* ── サイトの問い合わせの欄にする Web フォーム（larubot の「Web の返事 12」・2026-12-27） ── */
+export const FORMS_SCOPE = 'hp.forms.write';
+export type RemoteForm = {
+  /** 部品（<laru-form form-id>）に渡す番号 */
+  id: string; ref: string; active: boolean;
+  /** 項目・自動のお返事などを直す画面と、届いたお問い合わせの一覧（どちらも LARUbot の Web。ログインして開く） */
+  editUrl: string; inboxUrl: string;
+  /** いまの項目（送ったときと同じ形）と、その版。項目を送るときは、最後に受け取った版も付ける決まり（食い違えば 409 fields_changed） */
+  fields: Record<string, unknown>[] | null; fieldsRev: string | number | null;
+  /** いまのお知らせ先（答えに入っていなければ null） */
+  notify: string[] | null;
+  /** フォームの下の LARU の名前を、出しているか */
+  credit: boolean | null;
+  /** 届いた数と、いちばん新しい時刻（中身は返らない） */
+  receipts: { total: number; lastAt: string | null } | null;
+};
+export function parseForm(r: Record<string, unknown>): { created: boolean; form: RemoteForm } {
+  const f = objOf(r.form), n = objOf(f.receipts), link = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 500) : '');
+  if (typeof f.id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(f.id)) throw new LarubotApiError('invalid_response', 200);
+  return { created: r.created === true, form: { id: f.id, ref: typeof f.ref === 'string' ? f.ref : '', active: f.active !== false, editUrl: link(f.edit_url), inboxUrl: link(f.inbox_url),
+    fields: Array.isArray(f.fields) ? f.fields.map(objOf) : null, fieldsRev: typeof f.fields_rev === 'string' || typeof f.fields_rev === 'number' ? f.fields_rev : null,
+    notify: Array.isArray(objOf(f.notify).emails) ? (objOf(f.notify).emails as unknown[]).filter((x): x is string => typeof x === 'string' && !!x) : null,
+    credit: typeof objOf(f.credit).on === 'boolean' ? objOf(f.credit).on as boolean : null,
+    receipts: typeof n.total === 'number' && n.total >= 0 ? { total: n.total, lastAt: typeof n.last_at === 'string' && Number.isFinite(Date.parse(n.last_at)) ? n.last_at : null } : null } };
+}
+
 const STATUS_BATCH = 500;
 const STATES: PaymentsStateName[] = ['none', 'pending', 'ready', 'restricted'];
 const REASONS = ['applied', 'stale', 'duplicate'] as const;
@@ -146,7 +173,7 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
     return h.inflight;
   }
 
-  async function call(path: string, init: { method: 'GET' | 'POST' | 'PATCH'; body?: unknown }, o: { scope?: string; timeout?: number } = {}): Promise<Record<string, unknown>> {
+  async function call(path: string, init: { method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown }, o: { scope?: string; timeout?: number } = {}): Promise<Record<string, unknown>> {
     const scope = o.scope ?? HP_SERVER_SCOPE;
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await fetchImpl(`${ep.hpApi}${path}`, {
@@ -156,6 +183,7 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
         cache: 'no-store',
         signal: AbortSignal.timeout(o.timeout ?? LARUBOT_TIMEOUT_MS),
       });
+      if (res.status === 204) return {};
       if (res.ok) {
         const r = (await res.json().catch(() => null)) as Record<string, unknown> | null;
         if (!r || typeof r !== 'object' || Array.isArray(r)) throw new LarubotApiError('invalid_response', res.status);
@@ -168,6 +196,7 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
     throw new LarubotApiError('invalid_token', 401);
   }
   const clientsPath = (agency: string, client?: string) => `/companies/${encodeURIComponent(agency)}/clients${client ? `/${encodeURIComponent(client)}` : ''}`;
+  const formPath = (cid: string, ref: string, rest = '') => `/companies/${encodeURIComponent(cid)}/forms/${encodeURIComponent(ref)}${rest}`;
   const oneClient = (r: Record<string, unknown>): RemoteClient => { const c = parseClient(r); if (!c) throw new LarubotApiError('invalid_response', 200); return c; };
 
   return {
@@ -190,6 +219,20 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
     /** 名前を直す・やめる（stopped）・また使う（active） */
     async changeClient(agency: string, client: string, q: { sub: string; name?: string; state?: 'active' | 'stopped' }): Promise<RemoteClient> {
       return oneClient(await call(clientsPath(agency, client), { method: 'PATCH', body: { sub: q.sub, ...(q.name !== undefined ? { name: q.name } : {}), ...(q.state ? { state: q.state } : {}) } }, { scope: CLIENTS_SCOPE }));
+    },
+    /** サイトのフォームを作る・替える。送った項目だけが替わる（無ければ作る） */
+    async putForm(cid: string, ref: string, body: Record<string, unknown>): Promise<{ created: boolean; form: RemoteForm }> {
+      return parseForm(await call(formPath(cid, ref), { method: 'PUT', body }, { scope: FORMS_SCOPE, timeout: 8_000 }));
+    },
+    /** いまのフォーム（無ければ null） */
+    async getForm(cid: string, ref: string): Promise<RemoteForm | null> {
+      try { return parseForm(await call(formPath(cid, ref), { method: 'GET' }, { scope: FORMS_SCOPE, timeout: 8_000 })).form; }
+      catch (e) { if (e instanceof LarubotApiError && e.status === 404) return null; throw e; }
+    },
+    /** サイトを消した・別の会社へ移した：フォームを止める（larubot に無ければ、済んだ扱い） */
+    async deleteForm(cid: string, ref: string): Promise<void> {
+      try { await call(formPath(cid, ref), { method: 'DELETE' }, { scope: FORMS_SCOPE, timeout: 8_000 }); }
+      catch (e) { if (!(e instanceof LarubotApiError && e.status === 404)) throw e; }
     },
     /** 消えた（閉じた・larubot に無い）会社の cid を、送った順で返す。500 件ずつ送る */
     async companiesGone(cids: string[]): Promise<string[]> {

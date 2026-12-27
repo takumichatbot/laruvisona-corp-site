@@ -3,13 +3,15 @@
   一覧（さがす・しぼり込み・まとめて状態を変える）→ 1 件（内容・対応状態・タグ・メモ・フォロー日時・返信・AI の要約・削除）。
   読み書きは、今ある API（/api/contacts・/api/crm/reply・/api/ai/summarize）をそのまま使う。言葉は Web の画面と同じ。
 */
+import { customerItems } from '@/lib/contact-contract';
 import { REPLY_STATUS, replyFailed, repliesOf } from '@/lib/contact-replies';
+import { linkedInbox } from '@/lib/site-form';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   doPath, invalid, isUuid, notFound, oneLine, shortTime, toScreen, vList, vText,
   type Action, type Block, type Row, type Screen,
 } from '../wire';
-import { siteIdOf } from './common';
+import { listSites, siteIdOf } from './common';
 
 export type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
 export type Contact = {
@@ -97,7 +99,8 @@ function rowOf(c: Contact, site: string, now: Date): Row {
 
 async function listScreen(e: Env): Promise<Screen> {
   const site = siteIdOf(e);
-  const all = await contactsOf(e, site);
+  // 問い合わせの欄を LARUbot とつないでいるサイトか（届いた分は、この一覧には入らない）
+  const [all, linked] = await Promise.all([contactsOf(e, site), e.ctx.scope.mode === 'larubot' ? listSites(e).then((l) => !!linkedInbox(l.find((s) => s.id === site)?.settings_json), () => false) : false]);
   const q = (e.params.q ?? '').trim().toLowerCase();
   const status = e.params.status && e.params.status in STATUS_LABEL ? e.params.status as CrmStatus : '';
   const type = e.params.type === 'contact' || e.params.type === 'booking' ? e.params.type : '';
@@ -106,7 +109,7 @@ async function listScreen(e: Env): Promise<Screen> {
     (!status || statusOf(c) === status)
     && (!type || (c.type === 'booking' ? 'booking' : 'contact') === type)
     && (!follow || overdue(c, e.now))
-    && (!q || [c.name, c.email, c.phone, c.message, ...(c.crm_tags ?? [])].some((x) => typeof x === 'string' && x.toLowerCase().includes(q))));
+    && (!q || [c.name, c.email, c.phone, c.message, ...(c.crm_tags ?? []), ...customerItems(c.extra_fields).map((x) => x.value)].some((x) => typeof x === 'string' && x.toLowerCase().includes(q))));
   const from = Math.max(0, Number.parseInt(e.params.before ?? '0', 10) || 0);
   const page = shown.slice(from, from + PAGE);
   const write = canWrite(e.ctx);
@@ -118,6 +121,8 @@ async function listScreen(e: Env): Promise<Screen> {
   // 上の数を押したとき：その数の分だけにしぼる（ほかの条件でしぼっている間は、数と一覧が合わなくなるので、押せない数にする）
   const only = (p: { status?: string; follow?: string }) => (q || type || (p.status && follow) || (p.follow && status) ? {} : { open: toScreen('hp.contacts', { site, ...p }) });
   const blocks: Block[] = [];
+  const inbox = (e.ver ?? 1) >= 4 ? { action: { label: 'フォームの受付を見る', open: { laru: { service: 'chat' as const, screen: 'bot.crm.forms' } } } } : {};
+  if (linked) blocks.push({ type: 'note', tone: 'info', text: `このサイトのお問い合わせの欄は、LARUbot とつながっています。届いた分は「フォームの受付」に入ります${(e.ver ?? 1) >= 4 ? '。' : '（「チャット」→「メニュー」→「Web フォーム」）。'}`, ...inbox });
   if (all.length) {
     blocks.push({ type: 'stats', items: [
       { label: '未読', value: String(unread) },
@@ -136,14 +141,12 @@ async function listScreen(e: Env): Promise<Screen> {
       { key: 'type', label: '種類', value: type, options: [{ value: '', label: 'すべて' }, { value: 'contact', label: '問い合わせ' }, { value: 'booking', label: '予約' }] },
       ...(due ? [{ key: 'follow', label: 'フォロー', value: follow ? 'due' : '', options: [{ value: '', label: 'すべて' }, { value: 'due', label: `期限が来ている（${due}）` }] }] : []),
     ],
-    empty: all.length ? '条件に合う問い合わせは、ありません。' : 'まだ問い合わせはありません。サイトのフォームから届くと、ここに並びます。',
+    empty: all.length ? '条件に合う問い合わせは、ありません。' : linked ? 'ここには、まだありません。予約と、メールで受け取るフォームに届いた分が、並びます。' : 'まだ問い合わせはありません。サイトのフォームから届くと、ここに並びます。',
     bulk,
   });
   // LARUbot で作った Web フォームの分は、ここには入らない（どこにあるか分からず、届いていないように見えていた。2026-12-23）
-  if (e.ctx.scope.mode === 'larubot') {
-    const link = (e.ver ?? 1) >= 4;
-    blocks.push({ type: 'note', tone: 'info', text: `LARUbot の「Web フォーム」に届いた問い合わせは、「チャット」の方にあります${link ? '。' : '（「チャット」→「メニュー」→「Web フォーム」→ フォームを選ぶ）。'}`,
-      ...(link ? { action: { label: 'フォームの受付を見る', open: { laru: { service: 'chat' as const, screen: 'bot.crm.forms' } } } } : {}) });
+  if (e.ctx.scope.mode === 'larubot' && !linked) {
+    blocks.push({ type: 'note', tone: 'info', text: `LARUbot の「Web フォーム」に届いた問い合わせは、「チャット」の方にあります${(e.ver ?? 1) >= 4 ? '。' : '（「チャット」→「メニュー」→「Web フォーム」→ フォームを選ぶ）。'}`, ...inbox });
   }
   return { screen: 'hp.contacts', title: '問い合わせ', blocks };
 }

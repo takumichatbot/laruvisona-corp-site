@@ -132,7 +132,8 @@ await check('問い合わせ：店（作った人）とお客さまに 1 通ず�
 });
 await check('問い合わせの届け先：設定した届け先が先。作った人が会社から居なくなったら、残っている人へ', async () => {
   const set = async (v) => { const s = (await svc(`/sites?id=eq.${SITE}&select=settings_json`))[0].settings_json; await svc(`/sites?id=eq.${SITE}`, { method: 'PATCH', body: JSON.stringify({ settings_json: { ...s, notifyEmail: v } }) }); };
-  const send = async () => { await clear(); const r = await api('/api/contact', { method: 'POST', body: { siteId: SITE, name: '佐藤', email: 'sato@example.net', message: 'テスト' } }); return [r.status, (await inbox()).filter((m) => m.subject.includes('お問い合わせ】')).map((m) => m.to[0])]; };
+  let nth = 0; const send = async () => { await clear(); const r = await api('/api/contact', { method: 'POST', body: { siteId: SITE, name: '佐藤', email: 'sato@example.net', message: `テスト ${++nth}` } });   // 同じ文を続けて送ると、送り直しとして 1 件にまとまる
+  return [r.status, (await inbox()).filter((m) => m.subject.includes('お問い合わせ】')).map((m) => m.to[0])]; };
   await set('shop@example.net'); eq(await send(), [200, ['shop@example.net']], '設定した届け先');
   await set(''); eq(await send(), [200, [mailOf(P.admin)]], '作った人');
   await svc(`/sites?id=eq.${SITE}`, { method: 'PATCH', body: JSON.stringify({ user_id: null }) }); await svc(`/laruhp_company_plans?cid=eq.${CO}`, { method: 'PATCH', body: JSON.stringify({ billing_sub: subFor(P.staff.uid) }) });

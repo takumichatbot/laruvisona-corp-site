@@ -19,6 +19,7 @@ import { createSeo } from './fake-larubot-seo.mjs';
 import { createAppData } from './fake-larubot-app-data.mjs';
 import { createAppScreens } from './fake-larubot-app-screens.mjs';
 import { createForms } from './fake-larubot-forms.mjs';
+import { createSiteForms } from './fake-larubot-site-forms.mjs';
 import { markAi } from './fake-larubot-ai-marks.mjs';
 
 export const FAKE_TOTP = '123456';
@@ -81,7 +82,14 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   const usedJti = new Map();   // client_assertion の jti → exp（同じものの 2 回目を断る）
   const hashOf = (t) => crypto.createHash('sha256').update(t).digest('base64url');
   // サーバー同士の API と口座をつなぐ口（fake-larubot-hp-api.mjs）
-  const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now,
+  // サイトの問い合わせの欄につなぐ Web フォーム（fake-larubot-site-forms.mjs）。受け付けると、HP の受け口へ form の知らせを送る
+  const siteForms = createSiteForms({ now, exists: (cid) => hpApi.exists(cid), notify: async ({ cid, id }) => {
+    const { privateKey, kid } = loadKeys(), t = Math.floor(now() / 1000);
+    const set = signES256({ iss: issuer, aud: 'laru-hp', iat: t, toe: t, jti: crypto.randomUUID(), events: { 'https://larubot.tokyo/events/activity': { cid, service: 'chat', type: 'form', id, audience: 'all' } } }, privateKey, kid, { typ: 'secevent+jwt' });
+    const r = await fetchImpl(`${new URL(web.redirectUris[0]).origin}/api/laru/events`, { method: 'POST', headers: { 'content-type': 'application/secevent+jwt' }, body: set });
+    return r.status;
+  } });
+  const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now, siteForms,
     people: { permOf: (sub, cid) => db.members.find((m) => m.cid === cid && larubotSub(m.lbUid) === sub)?.perm ?? null, count: (cid) => db.members.filter((m) => m.cid === cid).length } });
   // LARU SEO の記事の公開先と、記事を読む口（fake-larubot-seo.mjs。HP の鍵 x-laru-secret で確かめる）
   const seo = createSeo({ secret: hpSecret });
@@ -521,6 +529,9 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         const h = await hpApi.handle(req, url, rawBody, bearer);
         if (h) return h;
       }
+      if (/^\/(static\/form\.js$|f\/)/.test(url.pathname)) { const p = await siteForms.public(req, url, rawBody); if (p) return p; }
+      if (route === 'POST /__test/site-forms') { const r = siteForms.test(JSON.parse(rawBody || '{}')); return r ? [200, r] : [404, { error: 'not_found' }]; }
+      if (route === 'GET /__test/site-forms') return [200, siteForms.state()];
       if (route === 'POST /__test/app-screens') { try { return [200, { flags: appScreens.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
       if (route === 'POST /__test/forms') { try { return [200, { flags: forms.setFlags(JSON.parse(rawBody || '{}')) }]; } catch { return [400, { error: 'invalid_request' }]; } }
       if (route === 'GET /__test/forms/calls') return [200, { calls: forms.calls() }];
@@ -543,7 +554,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         db.members = [...db.members.filter((m) => !(m.cid === b.cid && m.lbUid === b.lbUid)), { cid: b.cid, lbUid: b.lbUid, perm: b.perm || 'admin' }];
         return [200, { ok: true }];
       }
-      if (route === 'POST /__test/reset') { hpApi.reset(); seo.reset(); appData.reset(); appScreens.reset(); forms.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
+      if (route === 'POST /__test/reset') { hpApi.reset(); seo.reset(); appData.reset(); appScreens.reset(); forms.reset(); siteForms.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
         if (req.method !== 'GET' && req.method !== 'HEAD') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }
