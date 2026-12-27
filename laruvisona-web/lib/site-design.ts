@@ -11,7 +11,7 @@
 // 互換性: settings.design が無いサイトは、これまでどおり何も足さない。
 // 既存のサイトの見え方は変わらない。
 
-import { readableTheme, readableTint, type GroundInk } from './readable';
+import { DARK, inkOn, readableTheme, readableTint, type GroundInk } from './readable';
 
 export type SpaceScale = 'tight' | 'normal' | 'roomy' | 'airy';
 export type ButtonShape = 'square' | 'soft' | 'pill';
@@ -223,9 +223,20 @@ ${d.titleRule === 'underline' ? `.lhp-section-title{border-bottom:1px solid var(
 /* 節の間隔 */
 .lhp-section{padding-top:var(--lhp-d-pad);padding-bottom:var(--lhp-d-pad)}
 .lhp-contact,.lhp-cta,.lhp-testimonials-bg{padding-top:var(--lhp-d-pad);padding-bottom:var(--lhp-d-pad)}
-/* 見出しだけの節は、次の節と余白が二重になる */
-.lhp-section:has(> :is(h1,h2):only-child){padding-bottom:0}
-.lhp-section:has(> :is(h1,h2):only-child) + .lhp-section{padding-top:clamp(20px,2.4vw,28px)}
+/* 文字を左に置く最初の画面：文字の左端を、メニューと下の節の左端にそろえる（前は、まん中の 720px の枠の左端だったので、どことも合っていなかった） */
+.lhp-hero-left .lhp-hero-inner{max-width:1052px}
+.lhp-hero-left .lhp-hero-content{max-width:720px}
+/* 画面の幅いっぱいのスライド：見出しとのあいだを、ほかの節と同じだけ空ける。スマホで写真の下に置く文の地は、サイトの文字の色に */
+.lhp-slides-wide>.lhp-section-title{margin-bottom:clamp(28px,3vw,40px)}
+${inkOn(d.ink) === DARK ? '' : `@media(max-width:640px){.lhp-slide-cap,.lhp-slides-wide .lhp-slide-cap{background:var(--lhp-d-ink)}}`}
+/* 文が 2 つ続くときは、1 つの文章のように。見出しの無い節（写真つきのカードなど）が文のすぐ下に来るときも、余白を二重にしない */
+.lhp-text-block:has(+ .lhp-text-block){padding-bottom:0}
+.lhp-text-block + .lhp-text-block{padding-top:1.5em}
+.lhp-text-block + .lhp-section:not(.lhp-text-block):not(:has(> :is(h1,h2))){padding-top:0}
+/* 見出しだけ（とひとこと）の節は、次の節と余白が二重になる */
+.lhp-section:has(> :is(h1,h2):only-child),.lhp-section:has(> :is(h1,h2) + .lhp-section-sub:last-child){padding-bottom:0}
+.lhp-section:has(> :is(h1,h2):only-child) + .lhp-section,.lhp-section:has(> :is(h1,h2) + .lhp-section-sub:last-child) + .lhp-section{padding-top:0}
+.lhp-section:has(> :is(h1,h2) + .lhp-section-sub:last-child) > .lhp-section-sub{margin-bottom:0}
 
 /* ボタン */
 .lhp-btn-primary,.lhp-btn-cta,.lhp-price-btn,.lhp-form button{
@@ -273,6 +284,18 @@ ${d.titleRule === 'underline' ? `.lhp-section-title{border-bottom:1px solid var(
 .lhp-form input,.lhp-form select,.lhp-form textarea{
   min-height:52px;font-size:16px;border-radius:var(--lhp-d-r);border:1px solid var(--lhp-d-line);
 }
+/* 送ったあとのお礼：配色に合わせる（既定は、どのサイトでも明るい緑だった） */
+.lhp-form-success{background:var(--lhp-d-bg);border:1px solid var(--lhp-d-accent);border-radius:var(--lhp-d-r);color:var(--lhp-d-ink);font-weight:500;line-height:1.9}
+/* ページのメニュー（いくつもページがあるサイト）：サイトの配色と書体に合わせる。いまのページは、黒い丸ではなく差し色の線で（2026-12-28） */
+.lhp-navbar{background:var(--lhp-d-bg);border-color:var(--lhp-d-line);box-shadow:none;backdrop-filter:none}
+.lhp-navbar-inner{height:64px}
+.lhp-navbar-brand{font-size:1.0625rem;font-weight:${Math.max(500, d.headingWeight)};letter-spacing:${d.headingTracking}em;color:var(--lhp-d-ink)}
+.lhp-navbar .lhp-nav-link{position:relative;border-radius:0;color:var(--lhp-d-ink);opacity:.78;letter-spacing:.04em}
+.lhp-navbar .lhp-nav-link:hover{background:none;color:var(--lhp-d-ink);opacity:1}
+.lhp-navbar .lhp-nav-link.lhp-nav-active{background:none!important;color:var(--lhp-d-ink)!important;opacity:1}
+.lhp-navbar .lhp-nav-active::after{content:"";position:absolute;left:14px;right:14px;bottom:4px;height:2px;background:var(--lhp-d-accent)}
+@media(max-width:480px){.lhp-navbar-inner{padding:0 16px}}
+@media(max-width:600px){.lhp-navbar .lhp-nav-menu{top:64px;background:var(--lhp-d-bg);border-color:var(--lhp-d-line)}.lhp-navbar .lhp-nav-link{border-bottom:1px solid var(--lhp-d-line)}.lhp-navbar li:last-child .lhp-nav-link{border-bottom:none}.lhp-navbar .lhp-nav-active::after{right:auto;top:10px;bottom:10px;left:0;width:3px;height:auto}}
 ${groundCss(d)}`.trim();
 }
 

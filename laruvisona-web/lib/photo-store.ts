@@ -5,6 +5,7 @@
 import sharp from 'sharp';
 import type { BucketApi } from './storage';
 import { smallerWidths } from './photo-sizes';
+import { measureTone } from './photo-tone';
 
 export type StoredPhoto = { url: string; paths: string[] };
 /** stem：置き場所と名前（拡張子なし。company/<cid>/1766… など） */
@@ -17,7 +18,8 @@ export async function storePhoto(bucket: BucketApi, stem: string, input: Buffer)
   const done: string[] = [];
   let name = stem;
   if (small.length) {
-    const marked = `${stem}.w${width}`;
+    const tone = await measureTone(full.data);   // 上に文字を置くときの、膜の濃さのもと
+    const marked = `${stem}${tone === null ? '' : `.t${String(tone).padStart(2, '0')}`}.w${width}`;
     const results = await Promise.all(small.map(async (w) => {
       const path = `${marked}-${w}.webp`;
       const body = await sharp(full.data).resize({ width: w }).webp({ quality: 80 }).toBuffer();

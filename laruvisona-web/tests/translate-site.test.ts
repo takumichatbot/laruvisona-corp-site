@@ -26,10 +26,11 @@ const fakeAi = (edit: (o: Record<string, string>, call: number) => unknown = (o)
 const later = () => ({ until: Date.now() + 60_000 });
 
 test('集める：公開中のページに出ている文（部品の文も）と、編集中のブロックの文。同じ文は 1 つ・色や URL は入れない', () => {
-  const html = '<h1>朝、鏡の前で<br>うまくいく髪を。</h1><label>お名前</label><p>TEL 03-0000-0000</p><button>送信する</button><script>var a="スクリプト"</script>';
+  const html = '<h1>朝、鏡の前で<br>うまくいく髪を。</h1><label>お名前</label><label>保険証の番号</label><p>TEL 03-0000-0000</p><button>送信する</button><button>診察をたのむ</button><script>var a="スクリプト"</script>';
   const texts = collectTexts({ ...site, published_html: html });
   assert.deepEqual(texts.slice(0, 3), ['山田歯科', '山田歯科｜駅前の歯医者', '痛みの少ない治療を心がけています。']);
-  assert.ok(texts.includes('お名前') && texts.includes('送信する'), 'フォームの部品の文が無いと、外国語のページで問い合わせができない');
+  assert.ok(texts.includes('保険証の番号') && texts.includes('診察をたのむ'), '自分で決めた欄の文が無いと、外国語のページで問い合わせができない');
+  assert.ok(!texts.includes('お名前') && !texts.includes('送信する'), '部品の決まった言葉は、訳が決まっているので送らない（lib/site-words.ts。ページには、その訳で出る）');
   assert.equal(texts.filter((t) => normText(t) === '朝、鏡の前で うまくいく髪を。').length, 1, '改行の形が違うだけの同じ文は、1 つにまとめる');
   assert.ok(texts.includes('〒000-0000\n東京都千代田区 1-2-3'), '改行は残して送る');
   assert.ok(!texts.some((t) => /#ffffff|https:|スクリプト|TEL/.test(t)), texts.join(' / '));

@@ -83,14 +83,40 @@ const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>
 const decode = (t: string) => t.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => ENTITIES[m] ?? m);
 const percent = (t: string) => { try { return decodeURIComponent(t); } catch { return t; } };
 
+/*
+  メニューの右の、言葉の切り替え（訳してある言葉があるサイトだけ）。2026-12-28
+  前は、言葉の行き来がページのいちばん下にしか無く、海外のお客さまが訳したページに気づけなかった。見ているページのまま、言葉だけが替わる。
+  見た目はここに持つ（公開した HTML には書体と色が焼き込んであるので、以前に公開したサイトにも、公開し直さずに出る）
+*/
+const LANG_NAMES: Record<string, string> = { ja: '日本語', en: 'EN', zh: '中文', ko: '한국어' };
+const LANG_CSS = '.lhp-nav-langs{display:flex;align-items:center;gap:2px;margin-left:10px;padding-left:14px;border-left:1px solid color-mix(in srgb,currentColor 18%,transparent);font-size:.8125rem;white-space:nowrap}'
+  + '.lhp-nav-langs>*{padding:8px 6px;color:inherit;text-decoration:none;opacity:.6}.lhp-nav-langs>a:hover{opacity:1}.lhp-nav-langs>[aria-current]{opacity:1;font-weight:700}'
+  + '@media(min-width:601px) and (max-width:940px){.lhp-nav-langs{display:none}}@media(min-width:601px){.lhp-nav-langs-sp{display:none}}'
+  + '@media(max-width:600px){.lhp-nav-langs{margin:0;padding:6px 8px;border-left:0;gap:10px;font-size:.9375rem}.lhp-nav-langs>*{padding:12px 6px}}';
+/** 横に並べたときの、およその幅（全角は文字の大きさ・半角はその 6 割） */
+const textWidth = (t: string, size: number) => [...decode(t)].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? size * 0.6 : size), 0);
+/** メニュー（店名とページの名前）の右に、言葉の切り替えを置く余りがあるか。ページの多いサイトでは、スマホのメニューの中にだけ出す（下の言葉のリンクは、いつもある） */
+function langsFit(nav: string, langs: number): boolean {
+  const brand = />([^<]*)<\/a>/.exec(nav)?.[1] ?? '';
+  const links = [...nav.matchAll(/<a class="lhp-nav-link[^>]*>([^<]*)<\/a>/g)].map((m) => textWidth(m[1], 14.5) + 32);
+  return textWidth(brand, 17) + 24 + links.reduce((a, b) => a + b, 0) + 40 + (langs + 1) * 48 <= 1052;
+}
+function langMenu(here: string, lang: string | null | undefined, langs: readonly string[], fits: boolean): string {
+  const now = lang || 'ja';
+  const one = (code: string) => (code === now
+    ? `<span lang="${code}" aria-current="true">${LANG_NAMES[code]}</span>`
+    : `<a href="${escapeHtml(here || '/')}${code === 'ja' ? '' : `?lang=${code}`}" hreflang="${code}" lang="${code}">${LANG_NAMES[code]}</a>`);
+  return `<li class="lhp-nav-langs${fits ? '' : ' lhp-nav-langs-sp'}" role="group" aria-label="Language">${['ja', ...langs].map(one).join('')}</li>`;
+}
+
 /** link：# の後ろの名前（ページの id・場所の名前）→ 本物の URL。いま開いているページの中なら null（ポップアップのボタンのように、HTML に無いリンクのため） */
 export type ServedPage = { html: string; id: string; path: string; link: (to: string) => string | null };
 /**
  * 公開した HTML から、開かれたページだけの HTML を作る。
- * page：URL の後ろ（'' は最初のページ）・base：サイトの正規 URL・lang：訳したページの言葉（リンクにも引き継ぐ）
+ * page：URL の後ろ（'' は最初のページ）・base：サイトの正規 URL・lang：訳したページの言葉（リンクにも引き継ぐ）・langs：訳してある言葉（メニューに切り替えを出す）
  * null：ページごとの URL を持たない HTML（ページが 1 つ・以前の形）。'none'：そのページは無い
  */
-export function servePage(html: string, o: { page: string; base: string; lang?: string | null }): ServedPage | 'none' | null {
+export function servePage(html: string, o: { page: string; base: string; lang?: string | null; langs?: readonly string[] }): ServedPage | 'none' | null {
   const pages = publicPages(html);
   if (!pages.length || !html.includes('<!--lhp-page:0-->')) return null;
   const start = pages.find((x) => x.path === (o.page ? `/${o.page.toLowerCase()}` : '/'));
@@ -114,6 +140,11 @@ export function servePage(html: string, o: { page: string; base: string; lang?: 
   out = out.replace(/\sonclick="lhpPage\(event,this\)"/g, '')
     .replace(`<a class="lhp-nav-link" data-page="${escapeHtml(start.id)}"`, (m) => `${m.replace('lhp-nav-link', 'lhp-nav-link lhp-nav-active')} aria-current="page"`)
     .replace(/<script>\nvar LHP_SEO=[^\n]*\n[\s\S]*?<\/script>/, '');
+  const langs = (o.langs ?? []).filter((l) => l !== 'ja' && LANG_NAMES[l]);
+  if (langs.length) {
+    const here = `${o.base.replace(/\/$/, '')}${start.path === '/' ? '' : start.path}`;
+    out = out.replace(/(<nav class="lhp-navbar"[\s\S]*?<ul class="lhp-nav-menu" id="lhp-nav-menu">[\s\S]*?)(\s*<\/ul>)/, (_m, a: string, b: string) => `<style>${LANG_CSS}</style>${a}${langMenu(here, o.lang, langs, langsFit(a, langs.length))}${b}`);
+  }
   return { html: out, id: start.id, path: start.path, link };
 }
 

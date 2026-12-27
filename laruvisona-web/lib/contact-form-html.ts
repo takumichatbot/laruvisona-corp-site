@@ -88,6 +88,10 @@ export function contactFormHtml(o: { items: ContactItem[]; uid: string; button: 
     return kind(b)==='email'&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)?'メールアドレスの形を確かめてください。':''};
   var again=function(e){var b=e.target.closest('[data-lhp-f]');if(b&&!b.querySelector('.lhp-form-err').hidden)say(b,why(b))};
   f.addEventListener('change',function(e){show();again(e)});f.addEventListener('input',again);show();
+  /* 料金表のボタンで選んだものを、同じ名前の選択肢に入れておく（欄がほかのページにあっても。選んだものは lib/html-export.ts の MENU_PICK_JS が覚える） */
+  var take=function(n){if(n&&all.some(function(b){return [].some.call(b.querySelectorAll('option,input[type=radio],input[type=checkbox]'),function(o){if(o.value!==n)return false;if(o.tagName==='OPTION')o.selected=true;else o.checked=true;return true})}))show()};
+  try{take(sessionStorage.getItem('lhp-pick'));sessionStorage.removeItem('lhp-pick')}catch(e){}
+  document.addEventListener('click',function(e){var t=e.target&&e.target.closest?e.target.closest('[data-lhp-menu]'):null;if(t)take(t.getAttribute('data-lhp-menu'))});
   f.addEventListener('submit',async function(e){
     e.preventDefault();
     var hp=f.querySelector('[name="_hp"]');if(hp&&hp.value)return;

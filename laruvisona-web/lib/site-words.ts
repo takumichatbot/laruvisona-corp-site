@@ -100,6 +100,49 @@ const WORDS: Row[] = [
   ['追加項目を確認してください', 'Please check the additional fields.', '请检查附加项目。', '추가 항목을 확인해 주세요.'],
   ['必須項目が不足しています', 'Please fill in the required fields.', '请填写必填项目。', '필수 항목을 입력해 주세요.'],
 
+  /* 2026-12-28：部品の決まった言葉の残り（写真の切り替え・必須の印・段に分けた欄・料金の札・会員・予約）。ここに無いと、AI の訳に頼るか、属性の中なら日本語のまま残る */
+  ['必須', 'Required', '必填', '필수'],
+  ['任意', 'Optional', '选填', '선택'],
+  ['おすすめ', 'Recommended', '推荐', '추천'],
+  ['定休日', 'Closed', '休息日', '휴무일'],
+  ['「必須」の欄はご入力をお願いします。', 'Please fill in the fields marked “Required”.', '请填写标有“必填”的项目。', '‘필수’ 항목은 꼭 입력해 주세요.'],
+  ['ご返信は、いただいたメールアドレスへお送りします。', 'We will reply to your email address.', '我们会回复到您的邮箱。', '답변은 입력하신 이메일 주소로 보내 드립니다.'],
+  ['「必須」の欄はご入力をお願いします。ご返信は、いただいたメールアドレスへお送りします。', 'Please fill in the fields marked “Required”. We will reply to your email address.', '请填写标有“必填”的项目。我们会回复到您的邮箱。', '‘필수’ 항목은 꼭 입력해 주세요. 답변은 입력하신 이메일 주소로 보내 드립니다.'],
+  ['「必須」の欄はご入力をお願いします。空き状況のご連絡は、いただいたメールアドレスへお送りします。', 'Please fill in the fields marked “Required”. We will let you know about availability by email.', '请填写标有“必填”的项目。我们会通过邮件告知您空位情况。', '‘필수’ 항목은 꼭 입력해 주세요. 예약 가능 여부는 이메일로 알려 드립니다.'],
+  ['サービスを選択', 'Choose a service', '选择服务', '서비스 선택'],
+  ['ご希望の日程', 'Preferred date', '希望日期', '희망 날짜'],
+  ['ご希望の時間', 'Preferred time', '希望时间', '희망 시간'],
+  ['メニュー・担当者・空き時間を選んで予約できます。', 'Choose a menu, a staff member and an available time to book.', '可选择项目、负责人和空闲时间进行预约。', '메뉴, 담당자, 빈 시간을 골라 예약할 수 있습니다.'],
+  ['日付を選択', 'Choose a date', '选择日期', '날짜 선택'],
+  ['時間を選択', 'Choose a time', '选择时间', '시간 선택'],
+  ['ご予約を受け付けました。確認メールをお送りします。', 'We have received your booking. A confirmation email is on its way.', '已收到您的预约，稍后会发送确认邮件。', '예약이 접수되었습니다. 확인 메일을 보내 드립니다.'],
+  ['Googleカレンダーに追加', 'Add to Google Calendar', '添加到 Google 日历', 'Google 캘린더에 추가'],
+  ['確認', 'Review', '确认', '확인'],
+  ['STEP 1 — お客様情報', 'STEP 1 — Your details', '第1步 — 您的信息', 'STEP 1 — 고객 정보'],
+  ['STEP 2 — お問い合わせ内容', 'STEP 2 — Your message', '第2步 — 咨询内容', 'STEP 2 — 문의 내용'],
+  ['STEP 3 — 送信確認', 'STEP 3 — Review and send', '第3步 — 确认并发送', 'STEP 3 — 확인 후 전송'],
+  ['次へ →', 'Next →', '下一步 →', '다음 →'],
+  ['← 戻る', '← Back', '← 返回', '← 뒤로'],
+  ['確認画面へ →', 'Review →', '前往确认 →', '확인 화면으로 →'],
+  ['ご予算を選択', 'Choose your budget', '选择预算', '예산 선택'],
+  ['〜5万円', 'Up to ¥50,000', '5万日元以下', '5만 엔 이하'],
+  ['5〜10万円', '¥50,000–¥100,000', '5万～10万日元', '5만~10만 엔'],
+  ['10〜30万円', '¥100,000–¥300,000', '10万～30万日元', '10만~30만 엔'],
+  ['30万円以上', '¥300,000 or more', '30万日元以上', '30만 엔 이상'],
+  ['ご連絡方法', 'How should we contact you?', '联系方式', '연락 방법'],
+  ['メール', 'Email', '邮件', '이메일'],
+  ['電話', 'Phone', '电话', '전화'],
+  ['届いたメールの中のリンクから、いつでも止められます。', 'You can unsubscribe at any time from the link in the email.', '您可以随时通过邮件中的链接退订。', '받은 메일 안의 링크에서 언제든지 해지할 수 있습니다.'],
+  ['会員限定', 'Members only', '会员专享', '회원 전용'],
+  ['無料登録', 'Sign up free', '免费注册', '무료 등록'],
+  ['パスワードをお忘れですか？', 'Forgot your password?', '忘记密码？', '비밀번호를 잊으셨나요?'],
+  ['カルーセル', 'Carousel', '轮播', '캐러셀'],
+  ['スライド', 'Slide', '幻灯片', '슬라이드'],
+  ['前の写真へ', 'Previous photo', '上一张', '이전 사진'],
+  ['次の写真へ', 'Next photo', '下一张', '다음 사진'],
+  ['自動の切り替えを止める', 'Stop the automatic slideshow', '停止自动切换', '자동 전환 멈추기'],
+  ['自動の切り替えを始める', 'Start the automatic slideshow', '开始自动切换', '자동 전환 시작'],
+
   /* メールの登録 */
   ['登録する', 'Subscribe', '订阅', '구독하기'],
   ['登録しました。ありがとうございます。', 'You are subscribed. Thank you!', '订阅成功，谢谢！', '구독이 완료되었습니다. 감사합니다.'],
@@ -294,6 +337,9 @@ const PATTERNS: Row[] = [
   ['^アクセスの様子を知るために、Cookie を使っています（(.+)）。「拒否」を押すと、使いません。$', 'We use cookies to see how this site is used ({1:w}). If you choose “Decline”, we will not use them.', '为了解网站的访问情况，我们使用 Cookie（{1:w}）。选择“拒绝”则不会使用。', '사이트 이용 현황을 파악하기 위해 쿠키를 사용합니다({1:w}). ‘거부’를 누르면 사용하지 않습니다.'],
   ['^「(.+)」の在庫が不足しています（残り(\\d+)件）$', '“{1:w}” does not have enough stock ($2 left).', '“{1:w}”库存不足（剩余$2件）。', '‘{1:w}’의 재고가 부족합니다($2개 남음).'],
   ['^「(.+)」の(.+)を選択してください$', 'Please choose {2:w} for “{1:w}”.', '请选择“{1:w}”的{2:w}。', '‘{1:w}’의 {2:w}을(를) 선택해 주세요.'],
+  ['^(\\d+) 枚目を見る$', 'Show photo $1', '查看第$1张', '$1번째 사진 보기'],
+  ['^Instagram の写真 (\\d+)$', 'Instagram photo $1', 'Instagram 照片 $1', 'Instagram 사진 $1'],
+  ['^(.+)と(.+)を見比べる$', 'Compare {1:w} and {2:w}', '对比{1:w}和{2:w}', '{1:w} 및 {2:w} 비교하기'],
   ['^（(.+)）$', ' ({1:w})', '（{1:w}）', ' ({1:w})'],
   ['^(.+)（([+-]?¥[\\d,]+)）$', '{1:w} ($2)', '{1:w}（$2）', '{1:w} ($2)'],
   ['^(.+)を確認してください$', 'Please check: {1:w}', '请检查：{1:w}', '확인해 주세요: {1:w}'],
@@ -340,6 +386,16 @@ export function pageWords(settings: unknown, lang: unknown, published?: string |
   const langs = (['en', 'zh', 'ko'] as const).filter((l) => translationFor(s, l));
   if (!isWordLang(code) || !langs.includes(code)) return { words: null, langs };
   return { words: siteWords(code, translationFor(s, code)!.map, published ? { published, texts: htmlTexts(published) } : undefined), langs };
+}
+
+const FIXED = new Set(WORDS.filter((r) => !r[0].startsWith('@')).map((r) => normText(r[0])));
+/** 部品の決まった言葉か（AI に訳してもらわない） */
+export const isFixedWord = (text: string): boolean => FIXED.has(normText(text));
+/** 本文を差し替えるときの対応表：部品の決まった言葉は、いつもの訳を先に（AI の訳や、あとから動くスクリプトを待たない） */
+export function bodyWords(lang: string | null | undefined, map: Record<string, string>): Record<string, string> {
+  if (!isWordLang(lang)) return map;
+  const own = Object.fromEntries(Object.entries(map).filter(([k]) => !FIXED.has(normText(k))));
+  return { ...own, ...Object.fromEntries(WORDS.filter((r) => !r[0].startsWith('@')).map((r) => [r[0], r[AT[lang]]])) };
 }
 
 /** 翻訳のもとに足す、お店の言葉：ポップアップ・商品（公開中の HTML には出ていないもの） */

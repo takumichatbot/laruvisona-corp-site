@@ -17,7 +17,7 @@ import { verificationCode } from '@/lib/google-verification';
 import { iconFacts, siteIcons } from '@/lib/site-icon';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
-import { pageWords } from '@/lib/site-words';
+import { bodyWords, pageWords } from '@/lib/site-words';
 import SiteWords from '@/components/SiteWords';
 import { laruFormsFor, withLaruForm } from '@/lib/site-form';
 
@@ -205,10 +205,12 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     ? translationFor(site.settings_json as Record<string, unknown>, langParam)
     : null;
   const wholeHtml = translation
-    ? applyTranslationToHtml(site.published_html, translation.map)
+    ? applyTranslationToHtml(site.published_html, bodyWords(langParam, translation.map ?? {}))
     : site.published_html;
   // ページがいくつもあるサイト：開かれたページだけを残して、ほかのページへは本物の URL でつなぐ（lib/page-switch.ts）
-  const served = servePage(wholeHtml, { page: pageName, base, lang: translation ? langParam : null });
+  // 訳してある言葉があれば、メニューの右に言葉の切り替えも出す
+  const { words, langs } = pageWords(site.settings_json, translation ? langParam : null, site.published_html);
+  const served = servePage(wholeHtml, { page: pageName, base, lang: translation ? langParam : null, langs });
   if (served === 'none' || (pageName && !served)) notFound();
   // 「LARUbot とつなぐ」にした問い合わせの欄を、LARUbot の Web フォームで包む（lib/site-form.ts）。訳したページでは、その言葉で出す
   const formLang = translation ? langParam : null;
@@ -269,9 +271,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     return url ? [[to, url]] : [];
   }));
 
-  // 訳したページ：押したあとに出る言葉・欄の見本・ポップアップも、その言葉で（lib/site-words.ts）
-  const { words, langs } = pageWords(site.settings_json, translation ? langParam : null, site.published_html);
-
+  // 訳したページ：押したあとに出る言葉・欄の見本・ポップアップも、その言葉で（words。lib/site-words.ts）
   return (
     <>
       <PublishedSite html={withSlot} style={{ minHeight: '100vh' }} />

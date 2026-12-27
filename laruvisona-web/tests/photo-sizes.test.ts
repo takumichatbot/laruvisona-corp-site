@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { photoFor, photoVersions, PHOTO_FOR_JS, srcsetOf } from '../lib/photo-sizes.ts';
+import { photoFor, photoTone, photoVersions, PHOTO_FOR_JS, srcsetOf, veilFor } from '../lib/photo-sizes.ts';
+import { measureTone } from '../lib/photo-tone.ts';
 import { storePhoto } from '../lib/photo-store.ts';
 import { exportToHTML } from '../lib/html-export.ts';
 import type { BucketApi } from '../lib/storage.ts';
@@ -45,12 +46,13 @@ const picture = (width: number, height: number) => sharp({ create: { width, heig
 test('写真を置く：2000px までの 1 枚と、小さい版。名前の幅は、本当の幅', async () => {
   const m = memory();
   const r = await storePhoto(m.bucket, 'company/c/1', await picture(3000, 1500));
-  assert.ok('url' in r); assert.equal(r.url, 'https://img.example/company/c/1.w2000.webp');
-  assert.deepEqual([...m.files.keys()].sort(), ['company/c/1.w2000-1320.webp', 'company/c/1.w2000-640.webp', 'company/c/1.w2000.webp']);
+  // 名前には、明るさ（.t65）も入る（下の「写真の明るさ」）
+  assert.ok('url' in r); assert.equal(r.url, 'https://img.example/company/c/1.t65.w2000.webp');
+  assert.deepEqual([...m.files.keys()].sort(), ['company/c/1.t65.w2000-1320.webp', 'company/c/1.t65.w2000-640.webp', 'company/c/1.t65.w2000.webp']);
   for (const v of photoVersions(r.url)) assert.equal((await sharp(m.files.get(v.url.replace('https://img.example/', ''))!).metadata()).width, v.w, v.url);
   // 縦の写真：長い辺が 2000。幅は 1000
   const tall = await storePhoto(memory().bucket, 't', await picture(1500, 3000));
-  assert.ok('url' in tall); assert.equal(tall.url, 'https://img.example/t.w1000.webp'); assert.deepEqual(photoVersions(tall.url).map((v) => v.w), [640, 1000]);
+  assert.ok('url' in tall); assert.equal(tall.url, 'https://img.example/t.t65.w1000.webp'); assert.deepEqual(photoVersions(tall.url).map((v) => v.w), [640, 1000]);
   // 小さい写真は、大きくしない・小さい版も作らない
   const s = memory(); const small = await storePhoto(s.bucket, 's', await picture(320, 200));
   assert.ok('url' in small); assert.equal(small.url, 'https://img.example/s.webp'); assert.equal(s.files.size, 1);
@@ -85,4 +87,24 @@ test('公開ページ：写真に、画面に合う版を選ぶ印が付く。�
   assert.match(html, /<img [^>]*src="https:\/\/example\.com\/a\.jpg" alt="ギャラリー画像 2" class=/, 'よその写真は、そのまま');
   assert.match(html, /<div class="lhp-team-photo"><img [^>]*src="[^"]*\.w2000-640\.webp"/);
   assert.match(html, /lhpPhoto\(p\.images\[0\],1000\)/); assert.match(html, /function lhpPhoto\(/);
+});
+
+test('写真の明るさ：置くときに測って名前に書く。最初の画面の膜は、白い文字が読めるいちばん薄いものにする', async () => {
+  const flat = (background: string) => sharp({ create: { width: 900, height: 600, channels: 3, background } }).png().toBuffer();
+  assert.deepEqual(await Promise.all(['#000000', '#ffffff', '#808080'].map(async (c) => measureTone(await flat(c)))), [0, 99, 50]);
+  assert.equal(await measureTone(Buffer.from('写真ではない')), null);
+  assert.deepEqual([`${B}.t56.w2000.webp`, '/studio/samples/ryokan/bath-dawn.t07.w1440.webp', `${B}.w2000.webp`, `${B}.t56.w2000-640.webp`, 'https://example.com/a.t10.jpg', ''].map(photoTone), [56, 7, null, null, null, null]);
+  // どの明るさでも、膜をかけたあとの地と白い文字の差が 4.5 以上
+  const linear = (g: number) => (g <= 0.04045 ? g / 12.92 : ((g + 0.055) / 1.055) ** 2.4);
+  for (let tone = 0; tone <= 99; tone++) {
+    const a = veilFor(tone), ground = (tone / 100) * (1 - a) + 0.075 * a;
+    assert.ok(a >= 0.16 && a <= 0.66, `${tone} ${a}`);
+    assert.ok(1.05 / (linear(ground) + 0.05) >= 4.5, `明るさ ${tone}・膜 ${a}`);
+  }
+  assert.ok(veilFor(20) < veilFor(60) && veilFor(60) < veilFor(95));
+
+  const hero = (data: Record<string, unknown>) => exportToHTML([{ id: 'p', name: 'トップ', path: '/', seo: {}, blocks: [{ id: 'h', type: 'hero', data: { heading: '結い庵', textColor: '#ffffff', heroLayout: 'left', ...data } }] }] as never, {} as never, { design: {} } as never, '結い庵').match(/<section[^>]*class="lhp-hero[^>]*>/)![0];
+  assert.match(hero({ bgImage: `${B}.t56.w2000.webp` }), /lhp-hero-toned/);
+  assert.match(hero({ bgImage: `${B}.t56.w2000.webp` }), /--lhp-veil:0\.2\d;/);
+  for (const [why, d] of [['明るさの分からない写真', { bgImage: `${B}.w2000.webp` }], ['暗い色の文字（白い膜）', { bgImage: `${B}.t56.w2000.webp`, textColor: '#222222' }], ['動画を重ねる', { bgImage: `${B}.t56.w2000.webp`, heroVideo: 'https://example.com/a.mp4' }], ['写真と文字を並べる', { bgImage: `${B}.t56.w2000.webp`, heroLayout: 'split' }]] as const) assert.doesNotMatch(hero(d), /lhp-hero-toned|--lhp-veil/, `${why}：いつもの膜のまま`);
 });
