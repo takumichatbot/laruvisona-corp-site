@@ -399,3 +399,57 @@ test('2026-12-23 に足した節（スライド・写真つきカード・ご利
   const bad = await failOf(run('edit.block.save', op(envOf('admin', site, { page: 'page-main', block: 'b-slides' }).env, { items: [{ photo: 'javascript:alert(1)', alt: '', title: '', text: '', link: '' }] })));
   assert.equal(bad.status, 400);
 });
+
+test('問い合わせの届け方：「メールで受け取る」に戻すのと同じ保存で直した項目を、捨てない。つなぎ直すと、直した分が LARUbot に渡る', async () => {
+  const { contactItems, itemRow, linkContact } = await import('../lib/contact-items.ts');
+  type Row = Record<string, unknown>;
+  const plain = { heading: 'お問い合わせ' }, linked = linkContact(plain, 'first');
+  const four = contactItems(plain).map(itemRow) as unknown as Row[];
+  const theirs = [...four, { ...four[3], label: 'ご希望の工事', type: 'text', key: 'work', placeholder: '' }] as Row[];
+  const asSent = (rows: Row[]) => rows.map((r, i) => ({ id: `i${i}`, label: r.label, type: r.type, required: r.required, choices: r.choices ?? '', placeholder: r.placeholder ?? '', url: r.url ?? '' }));
+  const at = (data: Row) => ({ ...v1Site, blocks_json: [hero, { id: 'b-c', type: 'contact', data }] });
+  /** LARUbot の様子（items：LARUbot で直した項目。null＝直していない） */
+  const laru = (items: Row[] | null, dropped: string[] = []) => (c: Call) => (c.path.startsWith(`/api/sites/${SITE}/form`)
+    ? ok({ available: true, paid: true, notify: 'owner@example.com', linked: true, form: { active: true, receipts: { total: 0, lastAt: null }, items, dropped } }) : undefined);
+  const save = async (data: Row, values: Row, items: Row[] | null, dropped?: string[]) => {
+    const { env, calls } = envOf('admin', at(data), { page: 'page-main', block: 'b-c' }, laru(items, dropped));
+    const r = await run('edit.block.save', op(env, values));
+    return { data: putBody(calls).blocks_json!.pages[0].blocks[1].data as Row, message: String(r.message) };
+  };
+  const labels = (d: Row) => contactItems(d).map((x) => x.label);
+
+  // 画面：つないでいて、LARUbot で直してあれば、その項目を並べておく（「メールで受け取る」を選ぶと出てくる）
+  const shownOf = async (items: Row[] | null) => (fieldOf(await screen('hp.edit.block', envOf('admin', at(linked), { page: 'page-main', block: 'b-c' }, laru(items)).env), 'items') as unknown as { value: Row[] }).value;
+  assert.deepEqual((await shownOf(null)).map((r) => r.label), four.map((r) => r.label));
+  assert.deepEqual((await shownOf(theirs)).map((r) => r.label), theirs.map((r) => r.label));
+
+  // 何も直さずに戻す：LARUbot で直した項目を写す（直していなければ、HP の項目のまま）
+  assert.deepEqual(labels((await save(linked, { via: 'mail', items: asSent(theirs) }, theirs)).data), theirs.map((r) => r.label));
+  assert.equal((await save(linked, { via: 'mail', items: asSent(four) }, null)).data.items, undefined);
+  // 画面を開いたあとで LARUbot の項目が替わっていた（画面には HP の項目が出ていた）：替わったあとの項目を写す
+  assert.deepEqual(labels((await save(linked, { via: 'mail', items: asSent(four) }, theirs)).data), theirs.map((r) => r.label));
+
+  // 戻すのと同じ保存で、1 つ足した・1 つ消した：そのとおりに入る
+  const mine = [...asSent(four), { label: 'ご予算', type: 'radio', required: false, choices: '小\n大', placeholder: '', url: '' }];
+  const a = await save(linked, { via: 'mail', items: mine }, null);
+  assert.deepEqual(labels(a.data), [...four.map((r) => r.label), 'ご予算']);
+  assert.match(a.message, /^メールで受け取る形に戻しました。公開し直すと/);
+  const b = await save(linked, { via: 'mail', items: asSent(theirs).slice(1) }, theirs, ['図面']);
+  assert.deepEqual(labels(b.data), theirs.slice(1).map((r) => r.label));
+  assert.match(b.message, /「図面」は、ふつうのフォームには入れられないので、外しました。/);
+  // もう一度つなぐと、印が替わる（＝HP の項目を渡し直す）。直していなければ、前の印のまま
+  assert.notEqual(linkContact(a.data, 'second').viaAt, 'first');
+  assert.equal(linkContact((await save(linked, { via: 'mail', items: asSent(four) }, null)).data, 'second').viaAt, 'first');
+
+  // つなぐのと同じ保存で項目を直した：その項目で、つなぐ（アプリは隠れている項目を送らないので、つなぐ前の画面では、項目を出しておく）
+  const showIf = async (data: Row) => fieldOf(await screen('hp.edit.block', envOf('admin', at(data), { page: 'page-main', block: 'b-c' }, laru(null)).env), 'items')!.show_if;
+  assert.equal(await showIf(plain), undefined);
+  assert.deepEqual(await showIf(linked), { key: 'via', in: ['mail'] });
+  const c = await save(plain, { via: 'larubot', items: mine }, null);
+  assert.deepEqual([c.data.via, labels(c.data).at(-1)], ['larubot', 'ご予算']);
+
+  // 足りない項目は断る
+  assert.ok((await failOf(save(linked, { via: 'mail', items: [...asSent(four), { label: 'ご予算', type: 'radio', choices: '' }] }, null))).extra.fields?.['items.4.choices']);
+  // つないだままの保存では、項目は送られてきても触らない
+  assert.equal((await save(linked, { via: 'larubot', items: mine, heading: 'ご相談' }, null)).data.items, undefined);
+});

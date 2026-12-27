@@ -31,8 +31,8 @@ const blocks = [{ id: 'b-hero', type: 'hero', data: { heading: '毎日の暮ら�
   { id: 'b-contact', type: 'contact', data: { heading: 'お問い合わせ', subtext: 'お気軽にどうぞ', fields: ['name', 'email', 'message'], buttonText: '送信する', buttonColor: '#2563eb', bgColor: '#ffffff' } }];
 const made = await api('/api/sites', 'POST', { name: NAME, industry: 'construction', blocks_json: { v: 2, pages: [{ id: 'p1', name: 'トップページ', path: '/', blocks }] }, seo_json: {}, settings_json: {} }), id = made.data?.site?.id; is(id, made);
 const contact = async () => (await api(`/api/sites/${id}`)).data.site.blocks_json.pages[0].blocks[1].data;
-const top = () => p.locator('.screen, main').last();
-const save = async () => { await p.locator('main button.primary, main button', { hasText: /^保存$/ }).first().click(); await settle(); };
+// 保存の答えが返るまで待つ（開発用のサーバーは、はじめの 1 回が遅い）
+const save = async () => { const done = p.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('edit.block.save'), { timeout: 90000 }); await p.locator('main button.primary, main button', { hasText: /^保存$/ }).first().click(); await done; await p.waitForTimeout(500); await settle(); };
 
 await p.click('nav.tabbar button[data-tab="home"]'); await settle(); await p.click('nav.tabbar button[data-tab="hp"]'); await settle();
 await check('編集の画面：「お問い合わせ」に「届け方と、入れてもらう項目」の行。押すと、節の画面が開く', async () => {
@@ -50,17 +50,34 @@ await check('はじめは「メールで受け取る」。いまの 4 つの項�
   await p.waitForTimeout(300); await last.locator('textarea:visible').last().fill('外壁\n屋根'); await last.scrollIntoViewIfNeeded(); await p.screenshot({ path: `${OUT}/3-item.png` });
   await save(); const d = await contact(); is(d.items?.length === 5 && d.items[4].choices === '外壁\n屋根' && !('via' in d), d);
 });
-await check('「LARUbot とつなぐ」を選んで保存：つながって、受付の画面を開くボタンが出る。項目の欄はしまう', async () => {
-  const pick = p.locator('[role="radio"][data-value="larubot"]').first(); await pick.scrollIntoViewIfNeeded(); await pick.click(); await p.waitForTimeout(300); is(await p.locator('[data-testid="repeat-item"]:visible').count() === 0, '項目の欄'); await p.screenshot({ path: `${OUT}/4-choose.png` });
+/** いちばん下に、1 つ足す（短い文） */
+const addText = async (label) => { await p.locator('[data-testid="repeat-add"]').click(); await p.waitForTimeout(300); await p.locator('[data-testid="repeat-item"]').last().locator('input[type="text"], textarea').first().fill(label); };
+await check('「LARUbot とつなぐ」を選んで、同じ保存で項目も足す：足した項目ごとつながって、受付の画面を開くボタンが出る。つないだあとは、項目の欄をしまう', async () => {
+  const pick = p.locator('[role="radio"][data-value="larubot"]').first(); await pick.scrollIntoViewIfNeeded(); await pick.click(); await p.waitForTimeout(300); is(await p.locator('[data-testid="repeat-item"]:visible').count() === 5, '項目の欄'); await addText('お住まいの地域'); await p.screenshot({ path: `${OUT}/4-choose.png` });
   await save(); await p.getByText('LARUbot とのつながり').waitFor(); const t = await p.locator('main').innerText(); is(t.includes('サイトを公開すると、始まります') && t.includes('フォームの受付を見る') && t.includes('項目・自動のお返事などを直す'), t.slice(0, 600)); await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ path: `${OUT}/5-linked.png`, fullPage: true });
-  const f = (await (await fetch(`${L}/__test/site-forms`)).json()).forms.at(-1); is(f.def.title === `お問い合わせ（${NAME}）` && f.def.fields.length === 5, f.def);
+  const f = (await (await fetch(`${L}/__test/site-forms`)).json()).forms.at(-1); is(f.def.title === `お問い合わせ（${NAME}）` && f.def.fields.length === 6 && f.def.fields[5].label === 'お住まいの地域', f.def);
+  is(await p.locator('[data-testid="repeat-item"]:visible').count() === 0, 'つないだあとの、項目の欄');
 });
 await check('ボタンから、LARUbot の Web フォームの画面が、アプリの中で開く。戻ると、節の画面', async () => {
-  await p.locator('main button', { hasText: 'フォームの受付を見る' }).first().click(); await settle(); await p.waitForTimeout(600); const t = await p.locator('main').innerText(); is(/フォーム/.test(t) && !t.includes('届け方'), t.slice(0, 300)); await p.screenshot({ path: `${OUT}/6-laru.png` });
+  await p.locator('main button', { hasText: 'フォームの受付を見る' }).first().click(); await settle(); await p.waitForTimeout(600); const t = await p.locator('main').innerText(), title = await p.locator('h1').innerText(); is(/フォーム/.test(t) && !t.includes('届け方'), t.slice(0, 300)); await p.screenshot({ path: `${OUT}/6-laru.png` });
   await p.getByTestId('nav-back').first().click(); await settle(); is((await p.locator('main').innerText()).includes('LARUbot とのつながり'), '戻った画面');
+  // 直す方のボタン：受付の一覧ではなく、フォームの一覧（LARUbot の画面）
+  is(title === 'フォームの受付', title); await p.locator('main button', { hasText: '項目・自動のお返事などを直す' }).first().click(); await settle(); await p.waitForTimeout(600);
+  const h1 = await p.locator('h1').innerText(); is(h1 !== 'フォームの受付' && /フォーム/.test(h1 + await p.locator('main').innerText()), h1); await p.screenshot({ path: `${OUT}/7-forms.png` });
+  await p.getByTestId('nav-back').first().click(); await settle(); is((await p.locator('main').innerText()).includes('LARUbot とのつながり'), '戻った画面（2）');
 });
-await check('「メールで受け取る」に戻せる。画面のエラーは無い', async () => {
-  const pick = p.locator('[role="radio"][data-value="mail"]').first(); await pick.scrollIntoViewIfNeeded(); await pick.click(); await save(); const d = await contact(); is(!('via' in d) && d.items.length === 5, d); is(errors.length === 0, errors);
+await check('「メールで受け取る」に戻すのと同じ保存で項目を足す：足した分も残る。戻しただけで、消えない', async () => {
+  const pick = p.locator('[role="radio"][data-value="mail"]').first(); await pick.scrollIntoViewIfNeeded(); await pick.click(); await p.waitForTimeout(300); is(await p.locator('[data-testid="repeat-item"]:visible').count() === 6, '並んでいる項目');
+  await addText('ご希望の時期'); await save(); const d = await contact(); is(!('via' in d) && d.items.map((x) => x.label).slice(4).join() === '希望の工事,お住まいの地域,ご希望の時期', d);
+});
+await check('LARUbot の画面で項目を直してから戻す：直した項目が並び、そのまま HP の欄になる。画面のエラーは無い', async () => {
+  let pick = p.locator('[role="radio"][data-value="larubot"]').first(); await pick.scrollIntoViewIfNeeded(); await pick.click(); await save(); await p.getByText('LARUbot とのつながり').waitFor();
+  const f = (await (await fetch(`${L}/__test/site-forms`)).json()).forms.at(-1); is(f.def.fields.length === 7, f.def.fields.map((x) => x.label));
+  await post(`${L}/__test/site-forms`, { edit: { cid: 'cmp_test', ref: f.ref, fields: [...f.def.fields.slice(0, 4), { key: 'work', type: 'select', label: '工事の種類', options: ['外壁', '屋根'] }] } });
+  await p.getByTestId('nav-back').first().click(); await settle(); await p.locator('[data-part="b-contact:items"]').click(); await settle();
+  pick = p.locator('[role="radio"][data-value="mail"]').first(); await pick.scrollIntoViewIfNeeded(); await pick.click(); await p.waitForTimeout(300);
+  const titles = await p.locator('[data-testid="repeat-title"]').allInnerTexts(); is(titles.join() === '1. お名前,2. メールアドレス,3. 電話番号,4. お問い合わせ内容,5. 工事の種類', titles);
+  await save(); const d = await contact(); is(!('via' in d) && d.items.length === 5 && d.items[4].choices === '外壁\n屋根', d); is(errors.length === 0, errors);
 });
 await api(`/api/sites/${id}`, 'DELETE'); await b.close();
 console.log(`== ${good} OK / ${ng.length} NG`); process.exit(ng.length ? 1 : 0);
