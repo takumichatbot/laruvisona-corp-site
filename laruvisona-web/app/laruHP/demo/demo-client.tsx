@@ -174,7 +174,7 @@ export default function DemoClient() {
                     {selected.emoji} この業種でサイトを作る →
                   </Link>
                   <p className="text-center text-xs text-gray-400">
-                    登録は無料です。作りはじめるにはプランの申し込みが必要で、月払いは初月0円（{TERMS.minimumMonths}ヶ月の最低利用期間があります）。
+                    {TERMS.freeScope}。月払いは初月0円です（{TERMS.minimumMonths}ヶ月の最低利用期間があります）。
                   </p>
                 </div>
               </div>

@@ -12,7 +12,7 @@ const CSS = `<style>
 .lhp-form-item[hidden],.lhp-form-err[hidden]{display:none}
 .lhp-form fieldset.lhp-form-item{border:0;padding:0;margin:0;min-width:0}
 .lhp-form-item legend{padding:0}
-.lhp-form-opts{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));margin-bottom:12px}
+.lhp-form-opts{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));margin-bottom:18px}
 .lhp-form .lhp-form-opt{display:flex;align-items:center;gap:10px;min-height:50px;padding:10px 14px;border:1px solid var(--lhp-d-line,#d1d5db);border-radius:var(--lhp-d-r,var(--lhp-r));background:#fff;color:#111;font-weight:400;cursor:pointer}
 .lhp-form .lhp-form-opt input{width:20px;height:20px;min-height:0;margin:0;padding:0;flex:none;accent-color:var(--lhp-d-accent,#2563eb)}
 .lhp-form .lhp-form-help{margin:-6px 0 12px;font-size:.8rem;line-height:1.7;color:var(--lhp-mute,#5b6472)}
