@@ -19,10 +19,11 @@ import type { PostView } from '@/components/PostArticle';
 import type { SamplePost, SampleSite, SampleLang } from './types';
 import { SAMPLE_AD_HREF } from './stub';
 import { daidokoro } from './daidokoro';
+import { kissa } from './kissa';
 import { kurashi } from './kurashi';
 import { ryokan } from './ryokan';
 
-export const SAMPLES: readonly SampleSite[] = [ryokan, kurashi, daidokoro];
+export const SAMPLES: readonly SampleSite[] = [ryokan, kurashi, kissa, daidokoro];
 export const sampleOf = (slug: string): SampleSite | null => SAMPLES.find((s) => s.slug === slug) ?? null;
 
 /** 公開したサイトの settings_json と同じ形（訳は translations に入る） */

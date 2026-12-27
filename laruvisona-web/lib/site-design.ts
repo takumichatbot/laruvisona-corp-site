@@ -11,7 +11,7 @@
 // 互換性: settings.design が無いサイトは、これまでどおり何も足さない。
 // 既存のサイトの見え方は変わらない。
 
-import { DARK, inkOn, readableTheme, readableTint, type GroundInk } from './readable';
+import { DARK, inkOn, readableTheme, readableTint, veilOf, type GroundInk } from './readable';
 
 export type SpaceScale = 'tight' | 'normal' | 'roomy' | 'airy';
 export type ButtonShape = 'square' | 'soft' | 'pill';
@@ -170,6 +170,7 @@ export function designCss(raw: unknown): string {
   --lhp-d-on-accent:${d.onAccent};
   --lhp-d-surface:${d.surface};
   --lhp-d-line:${d.line};
+  --lhp-veil-c:${veilOf(d.ink, d.bg)};
   --lhp-text:${d.ink};
   --lhp-d-r:${d.radius}px;
   --lhp-d-btn-r:${BUTTON_RADIUS[d.buttonShape]};
@@ -277,6 +278,12 @@ ${inkOn(d.ink) === DARK ? '' : `@media(max-width:640px){.lhp-slide-cap,.lhp-slid
 .lhp-info,.lhp-info th,.lhp-info td{border-color:var(--lhp-rule,var(--lhp-d-line))}
 .lhp-step:not(:last-child)::before{background:var(--lhp-rule,var(--lhp-d-line))}
 .lhp-col{background:var(--lhp-d-surface);border-radius:var(--lhp-d-r)}
+/* スライドの文字（スマホでは写真の下に出る）：サイトの地と文字の色で。既定の紺の帯は、配色を決めたサイトでは浮いて見える */
+@media(max-width:640px){
+  .lhp-slide-cap{background:none;padding:12px 4px 0}
+  .lhp-slides-wide .lhp-slide-cap{background:none;padding:16px 20px 0}
+  .lhp-slide-cap .lhp-slide-title,.lhp-slide-cap .lhp-slide-text{color:var(--lhp-text,var(--lhp-d-ink))}
+}
 
 /* 写真 */
 .lhp-gallery-img{aspect-ratio:var(--lhp-d-photo);object-fit:cover;border-radius:var(--lhp-d-r)}

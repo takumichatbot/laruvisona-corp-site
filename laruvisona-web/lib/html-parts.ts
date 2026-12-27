@@ -151,10 +151,12 @@ export function linkifyInfo(escaped: string): string {
 export function renderInfoTable(d: Data): string {
   const items = rows<{ label?: unknown; value?: unknown }>(d, 'items').map((it) => ({ label: text(it.label), value: text(it.value) })).filter((it) => it.value);
   if (!items.length) return '';
+  // 写真のすぐ下などに置く、見出しの無い表。中身が短いもの（値段・時間）だけなら、お品書きの形（名前は左・値段は右）にする
+  const plain = !text(d.heading), menu = plain && items.every((it) => [...it.value].length <= 10 && !it.value.includes('\n'));
   return `
-<section data-lhp-anim class="lhp-section${text(d.heading) ? '' : ' lhp-info-plain'}">
+<section data-lhp-anim class="lhp-section${plain ? ' lhp-info-plain' : ''}">
   ${heading(d)}
-  <table class="lhp-info">
+  <table class="lhp-info${menu ? ' lhp-info-menu' : ''}">
     <tbody>
       ${items.map((it) => `<tr><th scope="row">${escapeHtml(it.label)}</th><td>${linkifyInfo(escapeHtml(it.value))}</td></tr>`).join('\n      ')}
     </tbody>
@@ -239,6 +241,8 @@ export const PARTS_CSS = `
 .lhp-info a{color:var(--lhp-accent-ink,#2563eb);text-decoration:underline;text-underline-offset:3px}
 /* スマホでは、7 文字の見出し（メールアドレス・個人情報のこと）が 1 行に入る幅 */
 @media(max-width:520px){.lhp-info th{width:8.5em;padding-left:4px}.lhp-info td{padding-right:4px}}
+.lhp-info.lhp-info-menu th{width:auto}
+.lhp-info.lhp-info-menu td{width:1%;padding-left:24px;text-align:right;white-space:nowrap}
 `;
 
 /**
