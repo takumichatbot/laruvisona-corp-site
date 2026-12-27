@@ -1,5 +1,5 @@
 /*
-  larubot のフォーム（larubot.tokyo/f/<フォームの ID>）の URL。2026-12-23
+  larubot のフォーム（larubot.tokyo/f/<フォームの ID>）の URL と、ページの中に出す部品。2026-12-23（部品は 2026-12-27）
 
   「お問い合わせ内容」の欄に、初めの文を入れる引数 laru_message（larubot 側の出荷 387・「Web の返事 02」の 1）。
   ・入る先は、フォームの最初の「複数行」の項目だけ。お名前・メール・電話・選ぶ項目には入らない
@@ -7,6 +7,8 @@
   ・入るのは、開いたとき（読み込み）の 1 回だけ。フォームの上に、あらかじめ入れてあることが出る。自由に書き直せる
   ・連絡先などの個人の情報は、入れない（URL は通信の記録に残る）。入れるのは、試算の内容（何を・大きさ・目安の金額）だけ
 */
+/** ページの中にフォームを出す部品（<laru-form>）のファイル。1 ページに 1 回でよい（larubot の「Web の返事 12」） */
+export const LARU_FORM_SCRIPT = 'https://larubot.tokyo/static/form.js';
 export const LARU_MESSAGE_PARAM = 'laru_message';
 export const LARU_MESSAGE_MAX = 500;
 

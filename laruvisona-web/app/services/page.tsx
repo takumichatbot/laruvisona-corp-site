@@ -648,9 +648,7 @@ export default function ServicesPage() {
             </div>
             {/* 試算で「この内容で相談する」を押したとき、選んだ内容をここに出す（フォームへ貼り付けてもらう） */}
             <EstimateCarry mail="info@laruvisona.jp" />
-            <div className="bg-white border border-white/10 rounded-2xl md:rounded-3xl overflow-hidden">
-              <LarubotContactForm />
-            </div>
+            <LarubotContactForm />
             {/* フォームが表示されないときの受け口。受注の入口を1つにしない。 */}
             <p className="mt-6 text-center text-sm text-slate-400">
               フォームが表示されない場合は、
