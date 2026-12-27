@@ -122,7 +122,7 @@ function Main({ view, act, go, setOpen, say }: { view: View; act: ReturnType<typ
         <div className={s.rhead}><div className={s.hd} style={{ marginBottom: 6 }}><h2>アフィリエイトをはじめる</h2></div>
           <div className={s.bar} role="progressbar" aria-valuemin={0} aria-valuemax={7} aria-valuenow={road.done} aria-label="終わった数"><i style={{ width: `${(road.done / 7) * 100}%` }} /></div>
           <p className={s.note}>7 つのうち {road.done} つ、終わりました</p></div>
-        <div className={s.rnow}><div className={s.now}><em>{step.key === road.now ? 'いま、ここ' : step.done ? '終わりました' : 'このあと'}</em><h3>{step.title}</h3><p>{step.done || (step.key === 'posts' || step.key === 'domain' || step.key === 'links') ? <><b>{step.text}</b><br /></> : null}{HELP[step.key].text}</p>
+        <div className={s.rnow}><div className={s.now}><em>{step.key === road.now ? 'いま、ここ' : step.done ? '終わりました' : 'このあと'}</em><h3>{step.title}</h3><p>{step.said ? <><b>{step.text}</b><br /></> : null}{HELP[step.key].text}</p>
           {write && <div className={s.acts}><Go big onClick={() => go(step.key)}>{step.key === 'domain' && view.site.domain ? '制作スタジオで公開する' : HELP[step.key].go}</Go>
             {(step.key === 'posts' || step.key === 'grow') && <Go kind={2} onClick={() => setOpen({ k: 'post', id: null })}>自分で書く</Go>}
             {step.key === 'domain' && !view.site.domain && <a className={s.b2} href="/laruHP/domains" target="_blank" rel="noopener noreferrer">買う所を見る</a>}</div>}

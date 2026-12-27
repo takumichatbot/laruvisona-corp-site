@@ -56,7 +56,7 @@ test('HP の節：書き出しに入る・配信のときに、いまの商品�
   assert.equal(live.ads, true);
   assert.match(live.html, /新しい鉢/); assert.equal(live.html.includes('粉引きの鉢 15cm</span></p>'), false);
   assert.equal((live.html.match(/class="aff-notice"/g) ?? []).length, 1, '「PR」の文は 1 回だけ');
-  assert.equal((live.html.match(/class="aff-foot"/g) ?? []).length, 1);
+  assert.equal((live.html.match(/class="aff-foot"/g) ?? []).length, 2, "報酬の文と、Amazon の決まった文");
   assert.match(live.html, /Amazonのアソシエイトとして、ひとりの台所は適格販売により収入を得ています。/);
   assert.equal((live.html.match(/--aff-line:var/g) ?? []).length, 1, '見た目も 1 回だけ');
   // トップには広告が無い：はじめの文は出さず、いちばん下の文だけ
@@ -93,4 +93,11 @@ test('記事のページの上に出す、サイトのメニュー', () => {
   assert.deepEqual(siteMenu(html, 'https://hitori.example'), [{ name: 'トップ', href: 'https://hitori.example' }, { name: '鍋 & フライパン', href: 'https://hitori.example/pans' }, { name: '書いている人', href: 'https://hitori.example/about' }]);
   assert.deepEqual(siteMenu(exportToHTML([page('home', 'トップ', '/', [])], seo, settings(null), 'x'), 'https://x.example'), []);
   assert.deepEqual(siteMenu('', 'https://x.example'), []);
+});
+test('訳したページ：「PR」の文・報酬の文・ボタンは、その言葉に（配信のときに足したものも）', async () => {
+  const { bodyWords } = await import('../lib/site-words'), { applyTranslationToHtml } = await import('../lib/translate-apply');
+  const a = aff(), html = exportToHTML([page('home', 'トップ', '/', [{ id: 'c', type: 'aff-cards', data: { items: [a.items[0].id] } }])], seo, settings(a), '台所');
+  const en = applyTranslationToHtml(affiliatePage(html, a, { live: true, siteName: '台所' }).html, bodyWords('en', { '粉引きの鉢 15cm': 'Kohiki bowl 15cm' }));
+  for (const t of ['This page contains advertising (affiliate) links.', 'This site may earn a commission when you buy through its advertising links.', 'View at the shop', 'View on Amazon', 'Kohiki bowl 15cm']) assert.ok(en.includes(t), t);
+  assert.match(en, /href="https:\/\/px\.a8\.net\/svt\/ejp\?a8mat=X\*1\*2&amp;a8ejpredirect=/, 'リンクは変わらない');
 });

@@ -235,7 +235,9 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   // アフィリエイトの商品カード・比べる表を、いまの商品で作り直して、「PR」の表示を付ける（独自ドメインで公開していないサイトでは、広告を出さない。lib/affiliate/page.ts）
   const { html: finished, ads: hasAds } = affiliatePage(formed, affiliate, { live: adsLive(site as { custom_domain?: string | null }), siteName: site.name || '' });
   // 記事の一覧の節：記事への本物のリンクを、はじめから書き込む（lib/news-list.ts）
-  const localizedHtml = hasNewsBox(finished) ? fillNews(finished, await publishedPosts(supabase, site.id), base) : finished;
+  const listed = hasNewsBox(finished) ? fillNews(finished, await publishedPosts(supabase, site.id), base) : finished;
+  // 訳したページ：いま足したもの（商品カード・「PR」の文・記事の一覧）も、その言葉に
+  const localizedHtml = translation && (hasAds || listed !== finished) ? applyTranslationToHtml(listed, bodyWords(langParam, translation.map ?? {})) : listed;
 
   // Ensure the first <img> in the page is eager-loaded (improves LCP)
   /*

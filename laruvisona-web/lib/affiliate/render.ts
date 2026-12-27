@@ -76,7 +76,8 @@ export const FOOT = 'このサイトは、広告のリンクから商品が売�
 export const usesAsp = (a: Pick<Affiliate, 'items'>, id: AspId) => a.items.some((it) => it.shops.some((s) => s.asp === id));
 export const amazonLine = (siteName: string): string => `Amazonのアソシエイトとして、${siteName}は適格販売により収入を得ています。`;
 export const footText = (a: Pick<Affiliate, 'items'>, siteName: string): string => `${FOOT}${usesAsp(a, 'amazon') ? amazonLine(siteName) : ''}`;
-export const footHtml = (a: Pick<Affiliate, 'items'>, siteName: string): string => `<p class="aff-foot">${e(footText(a, siteName))}</p>`;
+/** 1 文ずつ分ける（訳したページで、それぞれの訳に差し替わるように） */
+export const footHtml = (a: Pick<Affiliate, 'items'>, siteName: string): string => [FOOT, ...(usesAsp(a, 'amazon') ? [amazonLine(siteName)] : [])].map((t) => `<p class="aff-foot">${e(t)}</p>`).join('');
 /** 画面に出す、広告の会社の名前（重なりは 1 つに） */
 export const aspNames = (it: AdItem): string => [...new Set(it.shops.map((s) => aspById(s.asp).name))].join('・');
 

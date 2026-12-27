@@ -157,6 +157,15 @@ const WORDS: Row[] = [
   ['お知らせは、まだありません。', 'No news yet.', '暂无消息。', '아직 소식이 없습니다.'],
   ['お知らせを読み込めませんでした。', 'Could not load the news.', '无法加载消息。', '소식을 불러오지 못했습니다.'],
 
+  /* アフィリエイト（商品カード・「PR」の表示。lib/affiliate/render.ts） */
+  ['この記事には、広告（PR）のリンクがあります。', 'This article contains advertising (affiliate) links.', '本文包含广告（PR）链接。', '이 글에는 광고(PR) 링크가 있습니다.'],
+  ['このページには、広告（PR）のリンクがあります。', 'This page contains advertising (affiliate) links.', '本页包含广告（PR）链接。', '이 페이지에는 광고(PR) 링크가 있습니다.'],
+  ['このサイトは、広告のリンクから商品が売れると、報酬を受け取ることがあります。', 'This site may earn a commission when you buy through its advertising links.', '通过本站的广告链接购买商品时，本站可能会获得佣金。', '이 사이트는 광고 링크를 통해 상품이 판매되면 수수료를 받을 수 있습니다.'],
+  ['お店で見る', 'View at the shop', '去店铺查看', '판매처에서 보기'],
+  ['楽天で見る', 'View on Rakuten', '在乐天查看', '라쿠텐에서 보기'],
+  ['Amazon で見る', 'View on Amazon', '在亚马逊查看', '아마존에서 보기'],
+  ['Yahoo! で見る', 'View on Yahoo! Shopping', '在 Yahoo! 购物查看', '야후! 쇼핑에서 보기'],
+
   /* ショップ */
   ['— ショップ', '— Shop', '— 商店', '— 숍'],
   ['オンラインショップ', 'Online shop', '网上商店', '온라인 숍'],
@@ -341,6 +350,7 @@ const PATTERNS: Row[] = [
   ['^Instagram の写真 (\\d+)$', 'Instagram photo $1', 'Instagram 照片 $1', 'Instagram 사진 $1'],
   ['^(.+)と(.+)を見比べる$', 'Compare {1:w} and {2:w}', '对比{1:w}和{2:w}', '{1:w} 및 {2:w} 비교하기'],
   ['^（(.+)）$', ' ({1:w})', '（{1:w}）', ' ({1:w})'],
+  ['^Amazonのアソシエイトとして、(.+)は適格販売により収入を得ています。$', 'As an Amazon Associate, {1:w} earns from qualifying purchases.', '作为亚马逊联盟成员，{1:w}可通过符合条件的购买获得收入。', '아마존 어소시에이트로서, {1:w}은(는) 적격 구매를 통해 수익을 얻습니다.'],
   ['^(.+)（([+-]?¥[\\d,]+)）$', '{1:w} ($2)', '{1:w}（$2）', '{1:w} ($2)'],
   ['^(.+)を確認してください$', 'Please check: {1:w}', '请检查：{1:w}', '확인해 주세요: {1:w}'],
   ['^ご予約 \\| (.+)$', 'Booking | {1:w}', '预约 | {1:w}', '예약 | {1:w}'],
