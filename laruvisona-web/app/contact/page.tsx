@@ -33,9 +33,7 @@ export default function ContactPage() {
             </p>
           </div>
 
-          <div className="bg-white rounded-3xl border border-white/10 shadow-2xl overflow-hidden">
-            <LarubotContactForm />
-          </div>
+          <LarubotContactForm heading />
 
           {/* フォームは外部サービスの読み込みに依存している。
               広告ブロッカーや障害で表示されないことがあるので、メールの宛先も必ず出す。 */}

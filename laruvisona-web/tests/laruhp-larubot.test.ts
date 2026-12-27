@@ -24,7 +24,10 @@ test('LARU HPの相談導線は会社サイトへ戻さず専用問い合わせ�
 });
 
 test('専用問い合わせはLARUbotフォームを保ち、英語ラベルや文字の矢印を使わない', () => {
-  assert.match(contact, /larubot\.tokyo\/f\/[A-Za-z0-9-]+/);
+  // 2026-12-27：枠（iframe）をやめて、ページの中にそのまま出す（components/LaruForm.tsx）。フォームは前と同じもの
+  assert.match(contact, /const FORM_ID = 'd51f2628-df7a-4776-8e58-67c9a453957f';/);
+  assert.match(contact, /<LaruForm formId=\{FORM_ID\}/);
+  assert.match(contact, /href=\{FORM_URL\}[^>]*>別画面で開く/);
   assert.doesNotMatch(contact, />CONTACT</);
   assert.doesNotMatch(contact, /[←→]/);
 });
