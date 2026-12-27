@@ -77,7 +77,7 @@ await check('お客さまが払う：20% が明細に入る。同じ知らせが
   eq((await event('invoice.payment_succeeded', inv({ id: 'in_ref_0', total: 0, amount_paid: 0, total_excluding_tax: 0 }))).json.referral, 'skip', '初月'); eq((await event('invoice.payment_succeeded', inv())).json.referral, 'ok', '1 回目'); eq((await event('invoice.payment_succeeded', inv())).json.referral, 'same', '2 回目');
   eq((await event('invoice.payment_succeeded', inv({ id: 'in_ref_9', parent: { subscription_details: { metadata: { cid: 'cmp_c' } } } }))).json.referral, 'none', '紹介でない会社');
   const w = await svc('/laruhp_ref_rewards?select=paid,reward,service,source'); eq(w, [{ paid: 9800, reward: 1960, service: 'hp', source: 'stripe' }], '明細');
-  await page.reload(); await page.getByText('1,960円').first().waitFor(); const t = await page.locator('main').innerText(); assert(/契約中\s*1|1\s*契約中/.test(t.replace(/\n/g, ' ')), t.slice(0, 300)); assert(!/cmp_ref/.test(t), 'お客さまの番号が出ている'); assert(/5,000円に届いた月に、まとめて振り込みます（いま 1,960円）/.test(t), '振り込みの説明'); await shot('03-earned');
+  await page.reload(); await page.getByText('1,960円').first().waitFor(); const t = await page.locator('main').innerText(); assert(/契約中\s*1|1\s*契約中/.test(t.replace(/\n/g, ' ')), t.slice(0, 300)); assert(!/cmp_ref/.test(t), 'お客さまの番号が出ている'); assert(/5,000\s円に届いた月に、まとめて振り込みます（いま 1,960\s円）/.test(t), '振り込みの説明'); await shot('03-earned');
 });
 await check('払えなかった：申し込んだ人に 1 回だけメール（途中のやり直しでは送らない）', async () => {
   const r = await event('invoice.payment_failed', inv({ id: 'in_ref_2' })), r2 = await event('invoice.payment_failed', inv({ id: 'in_ref_2', attempt_count: 2 })); eq([r.status, r.json.mail, r2.json.mail], [200, 'sent', 'skip'], '知らせ');
@@ -101,7 +101,7 @@ await check('スマホ：横にはみ出さない・押す所の大きさ', asyn
   const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert(over <= 0, `はみ出し ${over}px`); await shot('06-phone'); page = keep; await c.close();
 });
 await check('参加をやめる：残りが 1,000 円からなら振り込みの行ができる。リンクは数えなくなる', async () => {
-  await btn('参加をやめる').click(); await sheet().getByRole('button', { name: '参加をやめる' }).click(); await page.getByText(/残りの 1,960円は/).waitFor(); await page.getByText('使ってみてよかったら、紹介してください。').waitFor();
+  await btn('参加をやめる').click(); await sheet().getByRole('button', { name: '参加をやめる' }).click(); await page.getByText(/残りの 1,960\s円は/).waitFor(); await page.getByText('使ってみてよかったら、紹介してください。').waitFor();
   const [m] = await svc('/laruhp_ref_members?select=state'); eq(m.state, 'left', '様子'); eq((await svc('/laruhp_ref_payouts?select=amount,state&state=eq.due')), [{ amount: 1960, state: 'due' }], '残りの振り込み');
   const c = await open(), r = await hit(c, { headers: { 'user-agent': 'Mozilla/5.0 Safari/604.1' } }); eq([r.status(), !!r.headers()['set-cookie']], [302, false], 'やめた人のリンク'); await c.close();
 });
