@@ -212,7 +212,7 @@ function page(o: PageOpts, ...body: Array<Node | null | false>) {
           o.pick ? h('h1', { tabindex: '-1', class: 'long pickable' }, h('button', { type: 'button', class: 'title-pick', 'aria-haspopup': 'dialog', 'data-testid': 'title-pick', onClick: o.pick }, h('span', { text: o.title }), icon('chevron', 18)))
             : h('h1', { text: o.title, tabindex: '-1', class: o.long ? 'long' : undefined }))),
       h('div', { class: 'bar-right' }, o.pill ?? null, right));
-  app.replaceChildren(...[
+  fill([
     header,
     h('main', { class: o.keep ? 'body still' : 'body' }, o.tab && !o.back ? clientStrip() : null, ...body),
     o.tab ? tabBar(o.tab) : null,
@@ -249,12 +249,26 @@ function topAction(): HTMLElement | null {
 /** ホームの右上：全部のサービスの画面からさがす */
 const findButton = () => h('button', { type: 'button', class: 'icon-button', 'aria-label': 'さがす', 'data-testid': 'find-open', onClick: () => void leaveTo(() => findScreen()) }, icon('search', 22));
 
+/**
+ * 下のタブ。どの画面でも、同じ 1 つを使い続ける（選んでいる印だけを替える）。
+ * 画面が替わるたびに作り直すと、読み込みが終わって入れ替わる瞬間に押した分が、どこにも届かずに消える（2026-12-27・エミュレーターで、続けて押したときに起きた）
+ */
+let tabsEl: HTMLElement | null = null;
 function tabBar(active: TabId): HTMLElement {
-  return h('nav', { class: 'tabbar', 'aria-label': 'サービスの切り替え' },
-    ...TABS.map((t) => h('button', { type: 'button', 'data-tab': t.id, 'aria-current': t.id === active ? 'page' : undefined,
+  tabsEl ??= h('nav', { class: 'tabbar', 'aria-label': 'サービスの切り替え' },
+    ...TABS.map((t) => h('button', { type: 'button', 'data-tab': t.id,
       // いまのタブをもう一度押すと、そのタブの最初の画面を読み直す（プランも読み直す）
-      onClick: () => { if (t.id === active) plansCache = null; void go(t.id); } },
+      onClick: () => { if (t.id === currentTab) plansCache = null; void go(t.id); } },
       icon(t.icon), h('span', { text: t.label }))));
+  tabsEl.querySelectorAll<HTMLElement>('button').forEach((b) => { if (b.dataset.tab === active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  return tabsEl;
+}
+/** 画面の中身を入れ替える。下のタブが前の画面にも今の画面にもあるときは、タブだけは外さない（指を置いたままでも、押した分が届く） */
+function fill(nodes: Node[]) {
+  const nav = tabsEl, at = nav ? nodes.indexOf(nav) : -1;
+  if (!nav || at < 0 || nav.parentNode !== app) { app.replaceChildren(...nodes); return; }
+  for (const n of Array.from(app.childNodes)) if (n !== nav) n.remove();
+  nav.before(...nodes.slice(0, at)); nav.after(...nodes.slice(at + 1));
 }
 
 /** タブを替える（編集中の画面からは、控えられていない変更を確かめてから） */
@@ -2005,7 +2019,8 @@ function enter(t: Ticket, open: (back: Back) => unknown, reloadList: () => unkno
     nav = t.g;                                   // 一覧の画面の世代に戻す（一覧のボタン・「さらに読み込む」が、そのまま働く）
     setRenderedCompany(currentCompanyNow());
     app.className = kept.className;
-    app.replaceChildren(...kept.nodes);
+    if (kept.tab) tabBar(kept.tab);              // 選んでいる印も、前の画面のタブに戻す
+    fill(kept.nodes);
     currentTab = kept.tab; backAction = kept.back; refreshAction = kept.refresh; setPoll(kept.poll);
     placeAt(kept.y);
   });
