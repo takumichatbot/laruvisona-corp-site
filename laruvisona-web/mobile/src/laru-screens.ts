@@ -175,8 +175,9 @@ export const SCREENS_CLIENT = 'app; screens=2';
  * HP のサーバーへ知らせる版。3：写真の欄の「ほかの選び方」（sources）。4：電話・チャット・SEO の画面への行き先（laru）。
  * 5：スライド・写真つきカード・ご利用の流れ・会社概要の節を、プレビューに描ける（サーバーは、5 からのアプリにだけ「節を足す」に出す。2026-12-23）。
  * 6：会社を切り替えて開く行き先（company）と、会社の設定・チームへの行き先（laru の account）。2026-12-27
+ * 7：アフィリエイト（商品カード・比べる表の節を、プレビューに描ける。記事の本文は、見えるまま直せる欄）。2026-12-28
  */
-export const HP_SCREENS_CLIENT = 'app; screens=6';
+export const HP_SCREENS_CLIENT = 'app; screens=7';
 
 /** 写真の、端末のほかの選び方（出す順） */
 export type PhotoSource = 'stock' | 'ai' | 'site';
