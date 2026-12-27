@@ -75,6 +75,9 @@ export const BLOCK_ICON_PATHS: Record<string, string> = {
   cards: '<rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/><path d="M3 11h8M13 11h8"/><path d="M5.5 14.5h3M15.5 14.5h3"/>',
   steps: '<circle cx="6" cy="6.5" r="2.5"/><circle cx="6" cy="17.5" r="2.5"/><path d="M6 9v6"/><path d="M12 6.5h8M12 17.5h8"/>',
   'info-table': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9.5 4v16"/>',
+  // ── アフィリエイト（2026-12-28）──
+  'aff-cards': '<path d="M12.5 3.5H20v7.5l-8.8 8.8a1.8 1.8 0 0 1-2.5 0l-5-5a1.8 1.8 0 0 1 0-2.5Z"/><circle cx="15.8" cy="7.7" r="1.3"/>',
+  'aff-table': '<path d="M12 4v16M8 20h8"/><path d="M5 7h14"/><path d="M5 7l-2.5 6h5ZM19 7l-2.5 6h5Z"/>',
 };
 
 /** 一覧に無い部品でも、穴を開けない。 */

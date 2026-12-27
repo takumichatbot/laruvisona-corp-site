@@ -3,8 +3,8 @@
   ・商品（広告のリンク）は、サイトごとに 1 か所。記事や節には番号だけを書くので、ここを 1 回直すと、使っている所が全部替わる
   ・書くのはサーバーだけ（lib/laru-entitlement.ts の SERVER_OWNED_SETTING_KEYS）。制作スタジオの保存では替わらない・「未公開の変更」にも数えない
   ・読むたびに形を確かめ直す：広告の会社の住所でないリンクや画像は、出さない
+  ・制作スタジオのプレビュー（ブラウザの中）でも読むので、サーバーだけの部品は使わない
 */
-import { randomBytes } from 'node:crypto';
 import { aspById, aspOfUrl, destOf, goLabel, httpsUrl, isAspId, type AspId } from './asp';
 import type { ParsedAd, ShopLink } from './parse';
 
@@ -42,7 +42,7 @@ const when = (v: unknown): string => (typeof v === 'string' && !Number.isNaN(Dat
 const ID = /^[a-z0-9]{6,12}$/;
 export const isAffId = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
 export const newAffId = (taken: ReadonlySet<string> = new Set()): string => {
-  for (;;) { const id = Array.from(randomBytes(8), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); if (!taken.has(id)) return id; }
+  for (;;) { const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); if (!taken.has(id)) return id; }
 };
 /** 写真：自分のサイトの写真（https）か、このサイトの中の写真 */
 const photoOf = (v: unknown): string => {

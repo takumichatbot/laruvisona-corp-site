@@ -4,6 +4,7 @@ import { companyChangedRefusal, companyRefusal, postPublishRefusal, siteOwner, s
 import { readNewsPost, validNewsId } from '@/lib/news-post-contract';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
+import { absorbForPost } from '@/lib/affiliate/post-save';
 
 // 書き込み・管理用は service role（RLSバイパス）。所有権はアプリ側で検証する。
 // 今の形は Supabase、LARU アカウントの形は新しい DB（lib/hp-account/context.ts の hpServiceDb）
@@ -41,11 +42,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     .from('sites').select('id').eq('id', siteId).eq('published', true).maybeSingle();
   if (siteError) return NextResponse.json({ error: '記事を読み込めませんでした' }, { status: 503 });
   if (!publicSite) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  const { data, error } = await service
+  // category：その分類の記事だけ（記事の一覧の節で「出す分類」を決めたとき）
+  const category = (new URL(req.url).searchParams.get('category') ?? '').slice(0, 80);
+  let posts = service
     .from('news_posts')
     .select('id, title, category, published_at, image_url')
     .eq('site_id', siteId)
-    .eq('published', true)
+    .eq('published', true);
+  if (category) posts = posts.eq('category', category);
+  const { data, error } = await posts
     .order('published_at', { ascending: false })
     .limit(20);
   if (error) return NextResponse.json({ error: '記事を読み込めませんでした' }, { status: 503 });
@@ -77,6 +82,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const publishing = postPublishRefusal(ctx.scope, input);
   if (publishing) return publishing;
 
+  // 本文に、広告の会社のコードがそのまま貼ってあったら、商品カードにする（lib/affiliate）
+  const cards = await absorbForPost(ctx, siteId, input);
+
   // INSERT は service role（RLSバイパス）。user_id も設定。
   const { data, error } = await service.from('news_posts').insert({
     site_id: siteId,
@@ -87,5 +95,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }).select().single();
 
   if (error) return NextResponse.json({ error: '記事を保存できませんでした' }, { status: 503 });
-  return NextResponse.json({ post: data });
+  return NextResponse.json({ post: data, ...(cards ? { cards } : {}) });
 }

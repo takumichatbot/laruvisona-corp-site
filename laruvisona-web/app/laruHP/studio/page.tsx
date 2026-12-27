@@ -18,6 +18,7 @@ import { useSearchParams } from 'next/navigation';
 import { readDesignChoice, saveDesignChoice, clearDesignChoice } from '@/lib/design-handoff';
 import Link from 'next/link';
 import { exportToHTML } from '@/lib/html-export';
+import { affOnly, NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
 import { installScheduleBlock } from '@/lib/scheduling/setup';
 import { canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft';
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
@@ -401,6 +402,7 @@ function Field({ def, value, onChange, path = def.key }: {
       </Row>
     );
   }
+  if (def.type === 'pick') return <PickField def={def} value={value} onChange={onChange} />;
   if (def.type === 'number') {
     return (
       <Row label={def.label} hint={def.hint}>
@@ -425,6 +427,39 @@ function Field({ def, value, onChange, path = def.key }: {
       <input className={inputCls} value={String(value ?? '')} placeholder={def.placeholder}
         onChange={e => onChange(cleanIncomingText(e.target.value, 400))} />
     </Row>
+  );
+}
+
+/** アフィリエイトの商品・比べる表から選ぶ（選べるものは withPicks が入れる。lib/affiliate/picks.ts） */
+function PickField({ def, value, onChange }: { def: FieldDef; value: unknown; onChange: (v: unknown) => void }) {
+  const options = def.options ?? [], on = picked(value, options);
+  if (!options.length) return <Row label={def.label}><p className="text-[12px] text-slate-600 leading-relaxed">{NO_PICKS}</p></Row>;
+  const select = (current: string, put: (v: string) => void, none: string) => (
+    <select className={inputCls} value={current} aria-label={def.label} onChange={e => put(e.target.value)}>
+      <option value="">{none}</option>
+      {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+  if (!def.many) return <Row label={def.label} hint={def.hint}>{select(on[0] ?? '', onChange, '選んでください')}</Row>;
+  const swap = (i: number, j: number) => { const a = [...on]; [a[i], a[j]] = [a[j], a[i]]; onChange(a); };
+  return (
+    <fieldset className="mb-5">
+      <legend className="text-[13px] font-bold text-slate-700 mb-2">{def.label}</legend>
+      <ol className="space-y-2 mb-2">
+        {on.map((id, i) => (
+          <li key={id} className="flex items-center justify-between gap-2 border border-slate-200 rounded-lg px-3 py-2 bg-slate-50 text-[13px]">
+            <span className="min-w-0 truncate">{options.find(o => o.value === id)?.label}</span>
+            <span className="flex gap-2 shrink-0 text-[11px]">
+              {i > 0 && <button type="button" className="text-slate-500 hover:text-slate-900" onClick={() => swap(i, i - 1)}>上へ</button>}
+              {i < on.length - 1 && <button type="button" className="text-slate-500 hover:text-slate-900" onClick={() => swap(i, i + 1)}>下へ</button>}
+              <button type="button" className="text-red-600 hover:underline" onClick={() => onChange(on.filter(x => x !== id))}>外す</button>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {on.length < 12 && select('', v => { if (v && !on.includes(v)) onChange([...on, v]); }, '＋ 商品を足す')}
+      {def.hint && <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{def.hint}</p>}
+    </fieldset>
   );
 }
 
@@ -692,6 +727,7 @@ function StudioInner() {
   /** 保存されている「検索に出さない」設定（SEO設定画面で変える）。未保存のサイトは null */
   const [savedNoIndex, setSavedNoIndex] = useState<boolean | null>(null);
   const [businessInfo, setBusinessInfo] = useState<unknown>(null);
+  const [affiliate, setAffiliate] = useState<Record<string, unknown>>({});
   /** この画面で足した、検索に出す店の情報（次の保存でいっしょに送る） */
   const infoPatch = useRef<Record<string, unknown> | null>(null);
   const [filling, setFilling] = useState(false);
@@ -857,6 +893,8 @@ function StudioInner() {
         });
         // 電話・住所・営業時間は「検索・SEO」が出どころ。制作画面では見るだけ（保存し直さない）
         setBusinessInfo(st.businessInfo ?? null);
+        // アフィリエイトの商品（この画面では直さない・保存でも送らない。節で選ぶのと、プレビューに使う）
+        setAffiliate(affOnly(st));
         /* 業種は保存されている値だけを使う。無い・知らない値の以前のサイトは不明のまま
            （見た目や店名から推測して書き込まない。案内は共通のものになる） */
         const knownIndustry = INDUSTRY_CHOICES.some(c => c.value === s.industry) ? String(s.industry) : '';
@@ -943,7 +981,7 @@ function StudioInner() {
           page.seo || EMPTY_SEO,
           /* 検索エンジンへの指示（noindex）は SEO設定画面で変える値。制作画面では編集しないので
              保存（settings_json_patch）には入れず、完成像の書き出しにだけ渡して公開と同じにする */
-          { ...toExportSettings(site.settings), noIndex: savedNoIndex === true } as never,
+          { ...toExportSettings(site.settings), ...affiliate, noIndex: savedNoIndex === true } as never,
           site.name || '店名',
           { name: site.name, industry: intake.industry, siteId: siteId || 'studio-preview', slug: '' },
         ), formSamples));
@@ -952,7 +990,7 @@ function StudioInner() {
       }
     }, 140);
     return () => clearTimeout(t);
-  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples]);
+  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate]);
 
   const keepComparison=()=>{
     if(uploads||!accountResolved)return;
@@ -963,7 +1001,7 @@ function StudioInner() {
   const openComparison=()=>{
     if(!comparisonBase||uploads)return;
     // Generate both views from exact snapshots now, not the debounced editor preview.
-    const render=(value:StudioSite)=>exportToHTML(value.pages,value.pages[0]?.seo||EMPTY_SEO,toExportSettings(value.settings) as never,value.name||'店名',{name:value.name,industry:intake.industry,siteId:siteId||'studio-preview',slug:''});
+    const render=(value:StudioSite)=>exportToHTML(value.pages,value.pages[0]?.seo||EMPTY_SEO,{...toExportSettings(value.settings),...affiliate} as never,value.name||'店名',{name:value.name,industry:intake.industry,siteId:siteId||'studio-preview',slug:''});
     try {
       const old=comparisonBase.pages[0]?.blocks||[],now=site.pages[0]?.blocks||[];
       const sections=[...new Map([...old,...now].map(b=>[b.id,b])).values()].map(b=>({id:b.id,label:blockLabel(b),before:old.some(x=>x.id===b.id),current:now.some(x=>x.id===b.id)}));
@@ -1498,7 +1536,7 @@ function StudioInner() {
                     onData={next => updateBlocks(blocks.map(b => b.id === selected.id ? { ...b, data: next as Block['data'] } : b))}
                     onAddress={() => setPanel('design')} onRetry={contactForms.retry} onNote={setHistoryNote} />}
                   {craftTab==='content'&&def.fields.filter(f => fieldShown(f, selected.data as Record<string, unknown>) && !(selected.type === 'contact' && ['via', 'hideCredit'].includes(f.key))).filter(f => selected.type !== 'booking' || selected.data.mode !== 'schedule' || !['serviceTypes','timeSlots','buttonText','subtext','stickyCta','stickyCtaText'].includes(f.key)).map(f => (
-                    <div key={`${selected.id}:${f.key}`} data-field-key={f.key} data-field-path={f.key} className={fieldFocus===f.key?'se-focused-field':''}>{f.key==='heroVideo'&&<div className="se-motion-heading"><Film size={18}/><div><strong>写真に、空気の動きを。</strong><p>背景動画を重ねられます。写真は代替表示として残ります。</p></div></div>}<Field def={f}
+                    <div key={`${selected.id}:${f.key}`} data-field-key={f.key} data-field-path={f.key} className={fieldFocus===f.key?'se-focused-field':''}>{f.key==='heroVideo'&&<div className="se-motion-heading"><Film size={18}/><div><strong>写真に、空気の動きを。</strong><p>背景動画を重ねられます。写真は代替表示として残ります。</p></div></div>}<Field def={withPicks(f, affiliate)}
                       value={fieldValue(selected, f)}
                       onChange={v => updateBlockData(selected.id, f.key, v)} /><JumpGuide path={f.key} />{(f.type==='text'||f.type==='multiline')&&<FactSuggest block={selected} field={f.key} value={(selected.data as Record<string, unknown>)[f.key]} facts={site.settings.businessFacts} onApply={text=>{breakGroup();updateBlockData(selected.id,f.key,text);breakGroup();setHistoryNote('会社の情報をこの欄に入れました。「取り消す」で戻せます。');}}/>}{f.type==='color'&&colorRolesOf(selected.data)[f.key as RoleKey]&&<p className="text-[11px] text-slate-500 -mt-3 mb-4 leading-relaxed">いまはテーマの{ROLE_LABEL[colorRolesOf(selected.data)[f.key as RoleKey]!]}に合わせています。配色を変えると追従します。ここで色を選ぶと、この部品だけ個別の色になります。</p>}</div>
                   ))}

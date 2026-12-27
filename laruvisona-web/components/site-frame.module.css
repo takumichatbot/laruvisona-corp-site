@@ -48,6 +48,86 @@
   font-size: 12px;
   opacity: 0.7;
 }
+/* サイトのメニュー（記事のページ）。スマホでは「メニュー」を押すと、下に開く */
+.head .wide:has(.menu) {
+  max-width: 1100px;
+}
+.menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  margin-left: auto;
+}
+.menu a,
+.menuSp a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  color: inherit;
+  text-decoration: none;
+  opacity: 0.8;
+}
+.menu a:hover {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.menuSp {
+  display: none;
+  margin-left: auto;
+}
+.menuSp summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.menuSp summary::-webkit-details-marker {
+  display: none;
+}
+.menuSp summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: -4px 2px 0 9px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.menuSp[open] summary::after {
+  margin-top: 4px;
+  transform: rotate(225deg);
+}
+@media (max-width: 760px) {
+  .menu {
+    display: none;
+  }
+  .menuSp {
+    display: block;
+  }
+  .menuSp[open] {
+    flex: 1 0 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding-bottom: 10px;
+  }
+  .menuSp[open] summary {
+    align-self: flex-end;
+  }
+  .menuSp nav {
+    display: grid;
+  }
+  .menuSp a {
+    min-height: 48px;
+    border-top: 1px solid var(--pl-line);
+    font-size: 15px;
+  }
+}
 .foot {
   margin-top: 56px;
   border-top: 1px solid var(--pl-line);
@@ -68,6 +148,86 @@
 .frame button:focus-visible {
   outline: 2px solid var(--pl-accent-ink);
   outline-offset: 2px;
+}
+
+/* 記事と、横に並べるもの（書いている人・よく読まれている記事・広告について）。狭い画面では、記事の下へ */
+.withSide {
+  max-width: 1100px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  gap: 0 40px;
+  align-items: start;
+}
+.withSide .post {
+  margin: 0;
+}
+.frame:has(.withSide) .wide {
+  max-width: 1100px;
+}
+.side {
+  display: grid;
+  gap: 18px;
+  padding: 40px 20px 0 0;
+}
+.sideBox {
+  padding: 20px 20px 18px;
+  border: 1px solid var(--pl-line);
+  border-radius: max(var(--pl-r), 10px);
+}
+.sideBox h2 {
+  margin: 0 0 6px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: inherit;
+}
+.sideBox p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.85;
+  white-space: pre-line;
+}
+.sideBox .sideName {
+  font-weight: 700;
+}
+.sideBox ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sideBox li + li {
+  border-top: 1px solid var(--pl-line);
+}
+.sideBox li a {
+  display: block;
+  padding: 11px 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: inherit;
+  text-decoration: none;
+}
+.sideBox li a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.face {
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin: 0 0 12px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+@media (max-width: 960px) {
+  .withSide {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 46rem;
+  }
+  .side {
+    padding: 40px 20px 0;
+  }
 }
 
 /* 記事 */
@@ -91,6 +251,9 @@
   line-height: 1.45;
   font-weight: 700;
   color: inherit;
+  /* 題は、言葉の途中で折らない */
+  word-break: auto-phrase;
+  text-wrap: balance;
 }
 .date {
   margin: 12px 0 0;
@@ -112,6 +275,8 @@
 .body :is(h1, h2, h3, h4) {
   font-family: inherit;
   color: inherit;
+  line-height: 1.6;
+  word-break: auto-phrase;
 }
 .more {
   margin: 52px 0 0;

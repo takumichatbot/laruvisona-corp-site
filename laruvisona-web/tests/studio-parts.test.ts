@@ -26,7 +26,7 @@ const read = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url),
 
 test('足せる節の一覧：4 つを、似た節のとなりに足した（名前と、何のための節か）', () => {
   const keys = Object.keys(BLOCK_DEFS);
-  assert.equal(keys.length, 29);
+  assert.equal(keys.length, 31);   // 2026-12-28：アフィリエイトの 2 つ（商品カード・比べる表）を足した
   const next = (a: string) => keys[keys.indexOf(a) + 1];
   assert.deepEqual([next('gallery'), next('hours'), next('services'), next('cards')], ['slides', 'info-table', 'cards', 'steps']);
   assert.deepEqual(['slides', 'cards', 'steps', 'info-table'].map((t) => [BLOCK_DEFS[t].label, BLOCK_DEFS[t].purpose]), [

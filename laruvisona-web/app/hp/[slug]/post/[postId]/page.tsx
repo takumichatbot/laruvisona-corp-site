@@ -4,13 +4,19 @@ import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import { createServiceClient } from '@/lib/supabase/server';
 import { renderMarkdown, plainExcerpt } from '@/lib/markdown';
-import { srcsetOf } from '@/lib/photo-sizes';
+import { photoFor, srcsetOf } from '@/lib/photo-sizes';
 import { canonicalBase, siteLink, siteUrl, isHostForSite } from '@/lib/public-site-url';
 import { loadPublicSite } from '@/lib/public-site';
 import { publicLook } from '@/lib/public-look';
 import SiteFrame from '@/components/SiteFrame';
 import SiteExtras from '@/components/SiteExtras';
 import s from '@/components/site-frame.module.css';
+import { siteMenu } from '@/lib/site-menu';
+import { readAffiliate } from '@/lib/affiliate/data';
+import { markdownAds } from '@/lib/affiliate/page';
+import { AFF_CSS, footText, NOTICE } from '@/lib/affiliate/render';
+import { adsLive } from '@/lib/affiliate/roadmap';
+import { CLICK_JS, popularPosts } from '@/lib/affiliate/stats';
 
 // 顧客サイトの記事ページ。
 //
@@ -116,13 +122,23 @@ export default async function SitePostPage(
   };
 
   const others = await otherPosts(site.id, post.id);
+  // アフィリエイト（lib/affiliate）：本文の印を、いまの商品のカードにする。広告があれば、題の上に「PR」の文を出す
+  const aff = readAffiliate(site.settings_json), ads = markdownAds(aff, { live: adsLive(site) });
+  const body = renderMarkdown(post.content || '', ads), hasAds = ads.used();
+  const foot = aff?.items.length && adsLive(site) ? footText(aff, siteName) : '';
+  const author = aff && (aff.author.name || aff.author.text) ? aff.author : null;
+  const popular = aff ? await popularPosts(createServiceClient(), site.id, post.id) : [];
+  const side = !!(author || popular.length || foot);
+  const menu = siteMenu(site.published_html, base);
 
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
-      <SiteFrame look={publicLook(site.published_html)} siteName={siteName} home={backHref}>
-        <main>
+      {(hasAds || foot) && <style dangerouslySetInnerHTML={{ __html: AFF_CSS }} />}
+      <SiteFrame look={publicLook(site.published_html)} siteName={siteName} home={backHref} menu={menu}>
+        <main className={side ? s.withSide : undefined}>
           <article className={s.post}>
+            {hasAds && <p className="aff-notice">{NOTICE.post}</p>}
             {post.category && <p className={s.category}>{post.category}</p>}
             <h1>{post.title}</h1>
             <p className={s.date}><time dateTime={post.published_at}>{jaDate(post.published_at)}</time></p>
@@ -138,8 +154,8 @@ export default async function SitePostPage(
                 decoding="async"
               />
             )}
-            <div className={s.body} dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content || '') }} />
-            {others.length > 0 && (
+            <div className={s.body} dangerouslySetInnerHTML={{ __html: body }} />
+            {others.length > 0 && !popular.length && (
               <nav className={s.more} aria-label="ほかの記事">
                 <h2>ほかの記事</h2>
                 <ul>
@@ -155,8 +171,38 @@ export default async function SitePostPage(
               </nav>
             )}
           </article>
+          {side && (
+            <aside className={s.side}>
+              {author && (
+                <section className={s.sideBox}>
+                  {author.photo && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={photoFor(author.photo, 300)} alt="" className={s.face} loading="lazy" decoding="async" />
+                  )}
+                  <h2>書いている人</h2>
+                  {author.name && <p className={s.sideName}>{author.name}</p>}
+                  {author.text && <p>{author.text}</p>}
+                </section>
+              )}
+              {popular.length > 0 && (
+                <nav className={s.sideBox} aria-label="よく読まれている記事">
+                  <h2>よく読まれている記事</h2>
+                  <ul>
+                    {popular.map((x) => <li key={x.id}><a href={siteUrl(base, `post/${x.id}`)}>{x.title}</a></li>)}
+                  </ul>
+                </nav>
+              )}
+              {foot && (
+                <section className={s.sideBox}>
+                  <h2>広告について</h2>
+                  <p>{foot}</p>
+                </section>
+              )}
+            </aside>
+          )}
         </main>
       </SiteFrame>
+      {hasAds && <script dangerouslySetInnerHTML={{ __html: `window.__LHPP=${jsonForScript(`/post/${post.id}`)};${CLICK_JS}` }} />}
       <SiteExtras site={site} path={`/post/${post.id}`} />
     </>
   );

@@ -4,6 +4,8 @@ export const COMPOSITION_CSS = `
 [data-composition] :is(.lhp-hero-content,.lhp-col,.lhp-card,.lhp-grid,.lhp-three-col,.lhp-two-col){min-width:0}
 [data-composition] :is(h1,h2,h3,p,a){overflow-wrap:anywhere}
 [data-composition] .lhp-hero-sub {max-width:32em;white-space:pre-line}
+/* 中央に文字の組み方：幅を決めた題と説明も、まん中に置く（前は、説明だけ左に寄っていた。2026-12-28） */
+[data-composition].lhp-hero-center :is(h1,.lhp-hero-sub){margin-left:auto;margin-right:auto}
 [data-composition] .lhp-btn-primary{max-width:100%;white-space:normal;text-align:center}
 [data-composition].lhp-hero {height:auto;min-height:560px}
 [data-composition].lhp-hero h1 {max-width:18em;text-wrap:pretty;line-height:1.55}

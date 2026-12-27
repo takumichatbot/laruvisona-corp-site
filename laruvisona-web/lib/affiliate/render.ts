@@ -46,11 +46,14 @@ const bannerImg = (s: ShopLink, name: string) => {
 };
 /** 長い文字のリンクの前に添える、お店の名前（リンクの外） */
 const shopName = (s: ShopLink): string => (s.asp === 'rakuten' ? '楽天' : s.asp === 'amazon' ? 'Amazon' : 'お店');
-/** 文の中のリンク */
-export function inlineHtml(it: AdItem, text: string, o: DrawOpts = {}): string {
+/** 文の中のリンク。html：リンクにする文字（もう HTML にしてあるもの） */
+export function inlineHtml(it: AdItem, html: string, o: DrawOpts = {}): string {
   const s = it.shops[0];
-  return `${link(s, `${it.id}.0`, e(s.keep ? s.label : text || it.name), 'aff-in', o)}<span class="aff-pr aff-pr-in">PR</span>${pixels([s], o)}`;
+  return `${link(s, `${it.id}.0`, s.keep ? e(s.label) : html || e(it.name), 'aff-in', o)}${PR_IN}${pixels([s], o)}`;
 }
+const PR_IN = '<span class="aff-pr aff-pr-in">PR</span>';
+/** 本文にふつうに書いてある、広告の会社のリンク（html：もう HTML にしてある文字） */
+export const plainAdHtml = (url: string, html: string): string => `<a class="aff-in" href="${e(url)}" target="_blank" rel="${REL}" referrerpolicy="no-referrer-when-downgrade">${html}</a>${PR_IN}`;
 /** 比べる表。商品の名前が、広告のリンクになる */
 export function tableHtml(t: AdTable, a: Pick<Affiliate, 'items'>, o: DrawOpts = {}): string {
   const items = new Map(a.items.map((x) => [x.id, x])), used: ShopLink[] = [];
@@ -77,7 +80,9 @@ export const footHtml = (a: Pick<Affiliate, 'items'>, siteName: string): string 
 /** 画面に出す、広告の会社の名前（重なりは 1 つに） */
 export const aspNames = (it: AdItem): string => [...new Set(it.shops.map((s) => aspById(s.asp).name))].join('・');
 
-const V = (pl: string, lhp: string, fallback: string) => `var(--pl-${pl},var(--lhp-${lhp},${fallback}))`;
+/** 色：記事のページ（--pl-…）→ HP のデザインの設定（--lhp-d-…）→ 以前からの HP の色 → 決まった色 */
+const D: Record<string, string> = { line: 'line', ink: 'ink', accent: 'accent', 'on-accent': 'on-accent', surface: 'surface', bg: 'bg' };
+const V = (pl: string, lhp: string, fallback: string) => `var(--pl-${pl},${D[pl] ? `var(--lhp-d-${D[pl]},var(--lhp-${lhp},${fallback}))` : `var(--lhp-${lhp},${fallback})`})`;
 /** カード・表・「PR」の見た目（1 ページに 1 回だけ） */
 export const AFF_CSS = `
 .aff-card{--aff-line:${V('line', 'rule', '#e5e7eb')};--aff-ink:${V('ink', 'text', '#1f2937')};--aff-acc:${V('accent', 'accent', '#0369a1')};--aff-on:${V('on-accent', 'on-accent', '#fff')};--aff-acc-ink:${V('accent-ink', 'accent-ink', '#0369a1')};--aff-r:${V('r', 'd-r', '12px')};position:relative;display:grid;grid-template-columns:minmax(0,210px) minmax(0,1fr);gap:22px;align-items:start;margin:1.8em 0;padding:20px;border:1px solid var(--aff-line);border-radius:max(var(--aff-r),10px);background:color-mix(in srgb,${V('surface', 'soft', '#fafafa')} 55%,${V('bg', 'card', '#fff')});color:var(--aff-ink);text-align:left}
@@ -102,8 +107,8 @@ export const AFF_CSS = `
 .aff-banner{margin-top:14px;overflow-x:auto}
 .aff-banner img{display:block;max-width:100%;height:auto}
 .aff-px{position:absolute!important;width:1px!important;height:1px!important;margin:0!important;border:0!important;opacity:0;pointer-events:none}
-.aff-notice{display:inline-block;margin:0 0 20px;padding:7px 13px;border-radius:8px;background:color-mix(in srgb,${V('accent', 'accent', '#0369a1')} 8%,${V('bg', 'card', '#fff')});color:${V('ink', 'text', '#1f2937')};font-size:13px;line-height:1.7}
-.aff-table{margin:1.8em 0;padding:0;color:${V('ink', 'text', '#1f2937')};text-align:left}
+.aff-notice{display:block;width:fit-content;margin:0 0 20px;padding:7px 13px;border-radius:8px;background:color-mix(in srgb,${V('accent', 'accent', '#0369a1')} 8%,${V('bg', 'card', '#fff')});color:${V('ink', 'text', '#1f2937')};font-size:13px;line-height:1.7}
+.aff-table{min-width:0;margin:1.8em 0;padding:0;color:${V('ink', 'text', '#1f2937')};text-align:left}
 .aff-table figcaption{margin:0 0 8px;font-weight:700;line-height:1.6}
 .aff-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .aff-table table{width:100%;min-width:min(100%,30em);border-collapse:collapse;font-size:.94em}
@@ -113,9 +118,11 @@ export const AFF_CSS = `
 .aff-cap{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:12px;opacity:.8}
 .aff-foot{margin:0;font-size:12px;line-height:1.9;opacity:.8}
 .aff-page-notice{padding:8px 20px 0;text-align:center}
-.aff-page-notice .aff-notice{margin:0}
+.aff-page-notice .aff-notice{margin:0 auto}
 .aff-page-foot{padding:14px 20px 22px;text-align:center;color:${V('ink', 'text', '#1f2937')}}
 .aff-cards{display:grid;gap:18px;max-width:46rem;margin:0 auto}
+.aff-cards>*{min-width:0}
 .aff-cards .aff-card,.aff-cards .aff-table{margin:0}
+.aff-cards .aff-cap{font-size:12px}
 @media(max-width:560px){.aff-card{grid-template-columns:minmax(0,1fr);gap:14px;padding:14px}.aff-photo img{aspect-ratio:16/10}.aff-card .aff-go{gap:8px}.aff-btn{flex:1 1 8em;padding:8px 12px}.aff-table table{min-width:32em}}
 `.trim();

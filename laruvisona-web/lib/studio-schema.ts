@@ -12,7 +12,9 @@ import { sortSections } from '@/lib/section-order';
 import { VIA_HELP } from '@/lib/site-form';
 
 export type FieldType =
-  | 'text' | 'multiline' | 'color' | 'image' | 'select' | 'toggle' | 'number' | 'list';
+  | 'text' | 'multiline' | 'color' | 'image' | 'select' | 'toggle' | 'number' | 'list'
+  /** アフィリエイトの商品・比べる表から選ぶ（選べるものは、サイトの控えから。lib/affiliate/picks.ts） */
+  | 'pick';
 
 export interface FieldDef {
   key: string;
@@ -30,6 +32,9 @@ export interface FieldDef {
   itemDefault?: Record<string, unknown>;
   /** 文字列の配列（画像の並びなど）を扱う */
   ofStrings?: boolean;
+  /** type: 'pick' のとき：何から選ぶか・いくつも選べるか */
+  from?: 'aff-items' | 'aff-tables';
+  many?: boolean;
   /** 同じ節（繰り返しの中では、同じ 1 件）の、ほかの項目がその値のときだけ出す */
   showIf?: { key: string; in: string[] };
 }
@@ -222,6 +227,22 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
       },
     ],
   },
+  'aff-cards': {
+    label: '商品カード（アフィリエイト）', purpose: 'すすめたい商品を、写真とひとこと付きのカードで出す',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '説明', type: 'text' },
+      { key: 'items', label: '出す商品', type: 'pick', from: 'aff-items', many: true, hint: '上から順にならびます。リンクやひとことを直すと、公開し直さなくても替わります' },
+    ],
+  },
+  'aff-table': {
+    label: '比べる表（アフィリエイト）', purpose: '使った物を、同じ見方で比べる',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '説明', type: 'text' },
+      { key: 'table', label: '出す表', type: 'pick', from: 'aff-tables', hint: '表の中身を直すと、公開し直さなくても替わります' },
+    ],
+  },
   booking: {
     label: '予約', purpose: '来てほしい日時を受け取る',
     fields: [
@@ -377,6 +398,8 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
     fields: [
       { key: 'heading', label: '見出し', type: 'text' },
       { key: 'limit', label: 'ならべる数', type: 'select', options: [{ value: '3', label: '3件' }, { value: '5', label: '5件' }, { value: '10', label: '10件' }, { value: '0', label: 'すべて（20件まで）' }] },
+      { key: 'look', label: 'ならべ方', type: 'select', options: [{ value: 'list', label: '文字のならび' }, { value: 'cards', label: '写真つきのカード' }] },
+      { key: 'category', label: '出す分類', type: 'text', placeholder: '（空のままなら、全部の記事）', hint: 'ブログで付けた分類（カテゴリ）を書くと、その記事だけを出します。ページを分けるときに使います' },
     ],
   },
   'shop-grid': {
@@ -446,6 +469,8 @@ export const BLOCK_GUIDES: Record<string, { text: string; label: string; web: st
   'shop-grid': { text: '商品の名前・写真・値段・在庫は「ショップ」で決めます。', label: 'ショップを開く', web: '/laruHP/shop', app: 'hp.shop' },
   newsletter: { text: '登録した人の一覧と、メールの一斉送信は「メール」にあります。', label: 'メールを開く', web: '/laruHP/newsletter', app: 'hp.newsletter' },
   'member-gate': { text: '登録した会員の一覧は「会員管理」にあります。', label: '会員管理を開く', web: '/laruHP/members', app: 'hp.members' },
+  'aff-cards': { text: 'ここに出す商品（広告のリンク・写真・ひとこと）は「アフィリエイト」で登録します。独自ドメインで公開すると、サイトに出ます。', label: 'アフィリエイトを開く', web: '/laruHP/affiliate', app: 'hp.aff' },
+  'aff-table': { text: '比べる表は「アフィリエイト」で作ります。独自ドメインで公開すると、サイトに出ます。', label: 'アフィリエイトを開く', web: '/laruHP/affiliate', app: 'hp.aff' },
   instagram: { text: '最新の投稿を自動で出すには、設定の「Instagram連携」をしてください。', label: 'Instagram連携を開く', web: '/laruHP/settings#instagram', app: 'hp.settings.instagram' },
 };
 
@@ -533,7 +558,7 @@ export function orderForGoal(blocks: Block[], goal: IntakeAnswers['goal']): Bloc
       tabs: 6, team: 7, gallery: 8, testimonials: 9, faq: 10, hours: 11,
       booking: 12, 'two-col': 13, map: 14, contact: 15, cta: 16,
       'shop-grid': 5, 'before-after': 8, video: 8, news: 9.5, 'member-gate': 11.5, instagram: 14.5, newsletter: 15.5,
-      cards: 5, steps: 6.5, slides: 8, 'info-table': 13.5,
+      cards: 5, steps: 6.5, slides: 8, 'info-table': 13.5, 'aff-cards': 5, 'aff-table': 6,
     };
     let w = base[b.type] ?? 12;
     if (goal === 'booking' && b.type === 'booking') w = 4.5;
@@ -567,7 +592,7 @@ export function defaultBlockData(type: string): Record<string, unknown> {
     services: {heading:'商品・サービス',items:[]},
     testimonials: {heading:'お客様の声',items:[]},
     'three-col': {col1Title:'',col1Text:'',col2Title:'',col2Text:'',col3Title:'',col3Text:''},
-    news: { heading: 'お知らせ', limit: '5' },
+    news: { heading: 'お知らせ', limit: '5', look: 'list', category: '' },
     'shop-grid': { heading: 'ショップ', subtext: '', bgColor: '#ffffff', colorRoles: { bgColor: 'bg' } },
     newsletter: { heading: 'お知らせのメール', subtext: '新しいメニューやお休みのお知らせを、メールでお届けします。', placeholder: 'メールアドレス', buttonText: '登録する', bgColor: '#f8fafc', buttonColor: '#2563eb', colorRoles: { buttonColor: 'accent', bgColor: 'surface' } },
     'member-gate': { heading: '会員限定', teaser: 'この続きは、会員の方だけが読めます。登録は無料です。', content: '', bgColor: '#f8fafc', buttonColor: '#2563eb', colorRoles: { buttonColor: 'accent', bgColor: 'surface' } },
@@ -577,6 +602,8 @@ export function defaultBlockData(type: string): Record<string, unknown> {
     slides: { heading: '', items: [], ratio: '16/9', wide: false, autoplay: '5' },
     cards: { heading: '', subtext: '', columns: '3', items: [] },
     steps: { heading: 'ご利用の流れ', subtext: '', items: [] },
+    'aff-cards': { heading: '使っている物', subtext: '', items: [] },
+    'aff-table': { heading: '', subtext: '', table: '' },
     // 項目の名前だけ先に置く（内容を入れた項目だけが、公開したページに出る）
     'info-table': { heading: '会社概要', items: ['会社名', '所在地', '電話番号', '代表者', '設立', '事業内容'].map((label) => ({ label, value: '' })) },
   };

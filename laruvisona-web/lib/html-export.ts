@@ -15,6 +15,8 @@ import { DARK, groundClass, hexRgb, inkOn, labelOn, LIGHT, readableTheme, readab
 import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeCssColor } from '@/lib/safe-markup';
 import { analyticsJs, cookieNotice, hasAnalytics, privacyLinkOf, siteAnalytics } from '@/lib/site-analytics';
 import { PARTS_CSS, SAY_FOR_JS, SLIDES_JS, renderCards, renderInfoTable, renderSlides, renderSteps } from '@/lib/html-parts';
+import { readAffiliate, type Affiliate } from './affiliate/data';
+import { affCardsBox, affTableBox, affiliatePage } from './affiliate/page';
 import { contactFormHtml, OWN_FORM_JS, thanksJs } from '@/lib/contact-form-html';
 import { contactItems, formVia, hasOwnItems, laruMark } from '@/lib/contact-items';
 
@@ -59,7 +61,7 @@ const BUILT_IN_INKS = new Set([...DESIGN_PRESETS.map((p) => p.design.ink), ...ST
 /** 画面に合う大きさの版を選んでもらう（lib/photo-sizes.ts）。版が 1 つの写真では、何も付けない。sizes：画面の中での幅 */
 const sized = (src: unknown, sizes: string): string => { const set = srcsetOf(String(src ?? '')); return set ? ` srcset="${escapeHtml(set)}" sizes="${sizes}"` : ''; };
 
-function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean }): string {
+function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null }): string {
   const d = block.data;
   const str = (key: string) => escapeHtml(String(d[key] ?? ''));
   /* 属性・style に入れる値。エスケープしてから出す。
@@ -956,6 +958,19 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     case 'steps': return renderSteps(d);
     case 'info-table': return renderInfoTable(d);
 
+    // アフィリエイトの商品カード・比べる表（lib/affiliate/page.ts）。中身は、配信のときに、いまの商品で作り直す
+    case 'aff-cards':
+    case 'aff-table': {
+      const made = block.type === 'aff-cards' ? affCardsBox(ctx?.ads ?? null, d['items']) : affTableBox(ctx?.ads ?? null, d['table']);
+      if (made.empty) return '';
+      return `<!--lhp-aff-sec-->
+<section data-lhp-anim class="lhp-section">
+  ${d['heading'] ? `<h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>` : ''}
+  ${d['subtext'] ? `<p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>` : ''}
+  <div class="aff-cards">${made.html}</div>
+</section><!--/lhp-aff-sec-->`;
+    }
+
     case 'larubot':
       // チャットの窓は、公開ページ（app/hp/[slug]/page.tsx）が契約と設定を見て付ける。ここでは何も出さない
       // （以前は、押しても何も起きない「相談」の丸いボタンを出していた。2026-12-22）
@@ -1316,19 +1331,20 @@ ${d['stickyCta'] ? `
     case 'news': {
       const blockId = block.id;
       const limit = Math.min(20, Math.max(0, Number(d['limit']) || 0));
+      const look = d['look'] === 'cards' ? 'cards' : 'list', category = String(d['category'] ?? '').trim().slice(0, 80);
       return `
 <section data-lhp-anim class="lhp-section" id="lhp-news-${blockId}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
-  <div class="lhp-news" id="lhp-news-list-${blockId}"><noscript><p class="lhp-empty">公開したページでは、ここに記事が新しい順に並びます。</p></noscript></div>
+  <div class="lhp-news${look === 'cards' ? ' lhp-news-cards' : ''}" id="lhp-news-list-${blockId}" data-lhp-news="${look}" data-limit="${limit}" data-category="${escapeHtml(category)}"><noscript><p class="lhp-empty">公開したページでは、ここに記事が新しい順に並びます。</p></noscript></div>
 </section>
 <script>
 (function(){
   var sid=window.__LHPSID,list=document.getElementById('lhp-news-list-${blockId}');
-  if(!list)return;
+  if(!list||list.getAttribute('data-ready'))return;   /* 公開のページでは、サーバーが書き込んである（lib/news-list.ts） */
   /* 編集画面のプレビュー（about:srcdoc）では、記事を読めない。何が出る所かだけを書く */
   if(!sid||location.protocol==='about:'){list.innerHTML='<p class="lhp-empty">公開したページでは、ここに記事が新しい順に並びます。</p>';return;}
   list.innerHTML='<p class="lhp-empty">読み込んでいます…</p>';
-  fetch('/api/sites/'+sid+'/posts').then(function(r){return r.json();}).then(function(data){
+  fetch('/api/sites/'+sid+'/posts${category ? `?category=${encodeURIComponent(category)}` : ''}').then(function(r){return r.json();}).then(function(data){
     var posts=(data.posts||[])${limit ? `.slice(0,${limit})` : ''};
     if(!posts.length){list.innerHTML='<p class="lhp-empty">お知らせは、まだありません。</p>';return;}
     /* 記事のタイトルと分類は、お店の人が打った文字。逃がさずに innerHTML へ
@@ -1339,6 +1355,7 @@ ${d['stickyCta'] ? `
     list.innerHTML=posts.map(function(p){
       var d=new Date(p.published_at);
       var ds=d.getFullYear()+'.'+(d.getMonth()+1).toString().padStart(2,'0')+'.'+d.getDate().toString().padStart(2,'0');
+      ${look === 'cards' ? `return '<a class="lhp-news-card" href="/hp/post/'+encodeURIComponent(p.id)+'"><span class="lhp-news-photo">'+(p.image_url?'<img src="'+esc(p.image_url)+'" alt="" loading="lazy">':'<span class="lhp-news-nophoto">'+esc(p.category||'')+'</span>')+'</span><span class="lhp-news-meta"><span class="lhp-news-date">'+esc(ds)+'</span>'+(p.category?'<span class="lhp-news-tag">'+esc(p.category)+'</span>':'')+'</span><span class="lhp-news-title">'+esc(p.title)+'</span></a>';` : ''}
       return '<a class="lhp-news-item" href="/hp/post/'+encodeURIComponent(p.id)+'"><span class="lhp-news-date">'+esc(ds)+'</span>'+(p.category?'<span class="lhp-news-tag">'+esc(p.category)+'</span>':'')+'<span class="lhp-news-title">'+esc(p.title)+'</span></a>';
     }).join('');
   }).catch(function(){list.innerHTML='<p class="lhp-empty">お知らせを読み込めませんでした。</p>';});
@@ -1574,7 +1591,7 @@ export function withPageTitle(html: string): string {
   return `${html.slice(0, at)}<h1${m[1]}>${m[2]}</h1>${html.slice(at + m[0].length)}`;
 }
 
-function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean }): string {
+function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null }): string {
   // 色の役割（lib/theme-roles.ts）は、テーマの CSS 変数がある作品でだけ使う
   const html = withoutBlanks(renderBlockInner(ctx?.theme ? resolveColorRoles(block) : block, ctx));
   if (!html) return '';
@@ -1971,6 +1988,14 @@ ${PARTS_CSS}
 .lhp-price-featured .lhp-price-btn{background:#fff;color:var(--lhp-accent-ink,#2563eb)}
 .lhp-price-btn:hover{opacity:.85}
 .lhp-news{max-width:720px;margin:24px auto 0;border-top:1px solid var(--lhp-d-line,#e5e7eb)}
+.lhp-news-cards{max-width:1052px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:34px 26px;border-top:0}
+.lhp-news-card{display:block;text-decoration:none;color:inherit}
+.lhp-news-photo{display:block;overflow:hidden;border-radius:var(--lhp-img-r,12px);aspect-ratio:16/10;background:var(--lhp-soft,#f3f4f6)}
+.lhp-news-photo img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .5s}
+.lhp-news-card:hover img{transform:scale(1.03)}
+.lhp-news-nophoto{display:grid;place-items:center;height:100%;padding:16px;font-size:.9rem;font-weight:700;color:var(--lhp-accent-ink,#2563eb);background:color-mix(in srgb,var(--lhp-accent-ink,#2563eb) 9%,var(--lhp-card,#fff))}
+.lhp-news-meta{display:flex;align-items:center;gap:10px;margin:12px 0 5px}
+.lhp-news-card .lhp-news-title{display:block;min-width:0;font-size:1.02rem;line-height:1.65;word-break:auto-phrase}
 .lhp-news-item{display:flex;align-items:baseline;gap:12px;padding:16px 4px;border-bottom:1px solid var(--lhp-d-line,#e5e7eb);transition:opacity .2s;flex-wrap:wrap;text-decoration:none;color:inherit}
 .lhp-news-item:hover{opacity:.7}
 .lhp-news-date{font-size:.8rem;color:var(--lhp-mute,#6b7280);white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.02em;flex-shrink:0}
@@ -2162,12 +2187,17 @@ html{scroll-behavior:smooth}
 }
 `;
 
-export function exportToHTML(
+type SiteFacts = { name?: string; address?: string; phone?: string; email?: string; industry?: string; siteId?: string; slug?: string };
+/** サイトを 1 枚の HTML にする。広告（アフィリエイト）のあるサイトには、「PR」の表示も付ける（lib/affiliate/page.ts。無いサイトでは何も変わらない） */
+export function exportToHTML(pages: Page[], seo: SEOSettings, settings: SiteSettings, siteName: string, businessInfo?: SiteFacts): string {
+  return affiliatePage(buildHTML(pages, seo, settings, siteName, businessInfo), readAffiliate(settings), { live: true, siteName, keep: true }).html;
+}
+function buildHTML(
   pages: Page[],
   seo: SEOSettings,
   settings: SiteSettings,
   siteName: string,
-  businessInfo?: { name?: string; address?: string; phone?: string; email?: string; industry?: string; siteId?: string; slug?: string }
+  businessInfo?: SiteFacts
 ): string {
   const firstPage = pages[0] ?? { blocks: [], seo: {} as SEOSettings };
   const effectiveSeo = firstPage.seo?.title ? firstPage.seo : seo;
@@ -2252,13 +2282,15 @@ ${pageSwitchJs(firstPage.id)}
 
   // Cookie のお知らせから出す「プライバシーポリシー」の行き先（お店がフッターに置いたものだけ。無ければ出さない）は lib/site-analytics.ts の privacyLinkOf
 
+  // アフィリエイトの商品（節の中の番号の先）。始めていないサイトでは null
+  const ads = readAffiliate(settings);
   const pagesHtml = pages.map((page, idx) => {
     const abVariantFor = abVariantResolver(page);
     // ページの題（h1）は「最初の画面」の節が持つ。その節が無いページで、いちばん上がスライドなら、スライドが持つ（lib/html-parts.ts の renderSlides）。
     // どちらでもないページは、最初に出てくる節の見出しを題にする（withPageTitle）
     const noHero = !page.blocks.some((x) => x.type === 'hero');
     const blocksHtml = withPageTitle(decoratePage(
-      page.blocks.map((b, at) => renderBlock(b, { heroLayout, accentColor, abVariantFor, styleDirection, theme, pageTitle: noHero && at === 0, imagePriority: idx === 0, bookingUrl: businessInfo?.siteId ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'}/api/hp/scheduling/link?siteId=${encodeURIComponent(businessInfo.siteId)}` : undefined })).filter(Boolean).join('\n'),
+      page.blocks.map((b, at) => renderBlock(b, { ads, heroLayout, accentColor, abVariantFor, styleDirection, theme, pageTitle: noHero && at === 0, imagePriority: idx === 0, bookingUrl: businessInfo?.siteId ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'}/api/hp/scheduling/link?siteId=${encodeURIComponent(businessInfo.siteId)}` : undefined })).filter(Boolean).join('\n'),
       idx === 0,
     ));
     return multiPage ? pageBox(idx, page.id, blocksHtml) : blocksHtml;
