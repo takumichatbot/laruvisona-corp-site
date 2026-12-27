@@ -38,6 +38,8 @@ const LATER_SECTIONS = [
   { n: 16, check: 'public.laruhp_company_brand', title: '代理店の設定（会社ごと）・管理画面の独自ドメインのセッション' },
   { n: 17, check: 'public.laruhp_company_admin_notes', title: '運営のメモ（会社ごと）' },
   { n: 18, check: 'public.laruhp_push_companies', title: 'アプリの通知：端末ごとの会社' },
+  { n: 19, check: 'public.laruhp_ref_rewards', title: 'LARU の紹介（参加者・紹介リンク・報酬の明細・振込）' },
+  { n: 20, check: 'public.hp_appointments.via', title: '予約が、どこから入ったか' },
 ];
 /** 90_newdb_changes.sql から「-- ── N.」の段だけを切り出す（次の段か、最後の commit の前まで） */
 export function sectionOf(text, n) {
@@ -224,7 +226,11 @@ async function main() {
   const changes = sql('90_newdb_changes.sql');
   let addedLater = false;
   for (const s of LATER_SECTIONS) {
-    const have = psql(`select to_regclass('${s.check}') is not null`, { tuples: true }).trim() === 't';
+    // 表で見る段と、列で見る段（表の名前のあとに、列の名前）
+    const [schema, table, column] = s.check.split('.');
+    const have = psql(column
+      ? `select exists (select 1 from information_schema.columns where table_schema = '${schema}' and table_name = '${table}' and column_name = '${column}')`
+      : `select to_regclass('${s.check}') is not null`, { tuples: true }).trim() === 't';
     if (have) { log(`飛ばした：90 の ${s.n}（${s.title}・当たっている）`); continue; }
     const body = sectionOf(changes, s.n);
     if (!body) stop(`90 の ${s.n} が見つかりません`);
@@ -266,6 +272,8 @@ async function main() {
 
   if (MIGRATE_ONLY) {
     log('表を足すだけ（--migrate-only）：秘密の値・PostgREST・HP の環境変数には触れていません');
+    // 前の紹介のしくみ（2026-12-28 に、90 の 19 へまとめた）の控えが残っているか。件数だけ
+    log(`前の紹介の控え：${psql(`select (select count(*) from public.referrals) || ' 件・紹介で登録した人 ' || (select count(*) from public.profiles where referred_by is not null) || ' 人'`, { tuples: true }).trim()}`);
     await restoreAllowList();
     const done = await api('GET', `/postgres/${PG_ID}`);
     log(`DB の外からの接続の許可：${(done?.ipAllowList || []).length} 件`);

@@ -186,7 +186,7 @@ async function translateScreen(e: Env, o: { locale?: string; sample?: Sample; co
   if (url) {
     const ready = LOCALES.filter((l) => done[l.code]);
     blocks.push({ type: 'text', title: '訳したページの URL', text: ready.length ? '言葉ごとの URL です。SNS・名刺・お店の案内に使えます。' : '訳すと、言葉ごとの URL がここに出ます。' });
-    for (const l of ready) blocks.push({ type: 'copy', label: l.label, text: `${url}${url.includes('?') ? '&' : '?'}lang=${l.code}` });
+    for (const l of ready) blocks.push({ type: 'copy', label: l.label, text: `${url}${url.includes('?') ? '&' : '?'}lang=${l.code}`, share: true });
   }
   return { screen: 'hp.translate', title: '多言語翻訳', sub: site.name, blocks };
 }

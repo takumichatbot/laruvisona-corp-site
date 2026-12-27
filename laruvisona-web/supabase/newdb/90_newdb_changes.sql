@@ -950,4 +950,257 @@ grant all on table public.laruhp_push_prefs to service_role;
 create trigger laruhp_push_prefs_updated_at before update on public.laruhp_push_prefs
   for each row execute function public.update_updated_at();
 
+-- ── 19. LARU の紹介（2026-12-28・オーナーの決定：紹介した人に、お客さまが払った額の 20% を 12 か月）──────────────────
+-- 参加するのは LARU アカウントの会社（cid。無料のままでよい）。紹介リンク（laruhp.com/r/<文字>）から来た会社を控え、
+-- その会社が払った月額・年額の料金（税別）から報酬の明細を作り、月末でしめて、翌月末に振り込む。割合・期間・日数・最低額は lib/referral/rules.ts。
+-- 読み書きは HP サービスのサーバー（service_role）だけ（lib/referral/store.ts）。お客さまの名前は、どこにも置かない（会社の番号だけ）。
+-- 19-1. 参加している人（会社ごとに 1 つ）。振込先は暗号にして置く（LARU_HP_SESSION_KEY。DB だけでは読めない）。bank_hint は画面に出す分（銀行の名前と末尾 3 けた）
+create table public.laruhp_ref_members (
+  cid text primary key check (cid ~ '^[A-Za-z0-9_:.-]{1,200}$'),
+  sub uuid references public.profiles(id) on delete set null,
+  name text not null check (length(name) between 1 and 80),
+  email text not null check (length(email) between 3 and 254),
+  places text not null default '' check (length(places) <= 1000),
+  terms text not null check (length(terms) between 1 and 40),
+  agreed_at timestamptz not null default now(),
+  state text not null default 'active' check (state in ('active', 'stopped', 'left')),
+  note text not null default '' check (length(note) <= 1000),
+  bank_enc text check (bank_enc is null or length(bank_enc) <= 4000),
+  bank_hint text check (bank_hint is null or length(bank_hint) <= 120),
+  checked_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index laruhp_ref_members_sub on public.laruhp_ref_members (sub);
+-- 19-2. 紹介リンクの文字。変えても、前の文字のリンクから来た人も数える（ほかの人が同じ文字を取れない）
+create table public.laruhp_ref_codes (
+  code text primary key check (code ~ '^[a-z0-9][a-z0-9-]{2,29}$'),
+  cid text not null references public.laruhp_ref_members(cid) on delete cascade,
+  current boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create unique index laruhp_ref_codes_current on public.laruhp_ref_codes (cid) where current;
+create index laruhp_ref_codes_cid on public.laruhp_ref_codes (cid);
+-- 19-3. 押された数（日本時間の日ごと。だれが押したかは控えない）
+create table public.laruhp_ref_clicks (
+  cid text not null references public.laruhp_ref_members(cid) on delete cascade,
+  day date not null,
+  n integer not null default 0 check (n >= 0),
+  primary key (cid, day)
+);
+-- 19-4. 紹介された会社（会社ごとに 1 人の紹介者）。支払いの前に、別の人のリンクから来たら替わる。はじめての支払い（first_paid_at）のあとは替わらない
+create table public.laruhp_ref_customers (
+  cid text primary key check (cid ~ '^[A-Za-z0-9_:.-]{1,200}$'),
+  member_cid text not null references public.laruhp_ref_members(cid) on delete cascade,
+  code text not null check (length(code) <= 30),
+  clicked_at timestamptz not null,
+  joined_at timestamptz not null default now(),
+  first_paid_at timestamptz,
+  void_note text check (void_note is null or length(void_note) between 1 and 300),
+  check (cid <> member_cid)
+);
+create index laruhp_ref_customers_member on public.laruhp_ref_customers (member_cid);
+-- 19-5. 振込（しめた月ごとに 1 人 1 行）。参加者の会社が消えても、払った記録は残す（外部キーは付けない）
+create table public.laruhp_ref_payouts (
+  id uuid primary key default gen_random_uuid(),
+  cid text not null check (length(cid) between 1 and 200),
+  name text not null check (length(name) between 1 and 80),
+  month date not null check (extract(day from month) = 1),
+  amount integer not null check (amount > 0),
+  due_on date not null,
+  state text not null default 'due' check (state in ('due', 'paid', 'held')),
+  paid_on date,
+  note text not null default '' check (length(note) <= 1000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (cid, month),
+  check ((state = 'paid') = (paid_on is not null))
+);
+create index laruhp_ref_payouts_state on public.laruhp_ref_payouts (state, due_on);
+-- 19-6. 報酬の明細：お客さまの支払い 1 回に 1 行（返金は負の数）。(source, source_ref) で、同じ支払いを 2 回数えない
+create table public.laruhp_ref_rewards (
+  id uuid primary key default gen_random_uuid(),
+  member_cid text not null references public.laruhp_ref_members(cid) on delete cascade,
+  customer_cid text not null check (length(customer_cid) between 1 and 200),
+  source text not null check (source in ('stripe', 'app_store', 'google_play', 'larubot', 'manual')),
+  source_ref text not null check (length(source_ref) between 1 and 200),
+  service text not null check (service in ('hp', 'bot', 'call', 'seo')),
+  paid integer not null check (paid <> 0),
+  reward integer not null,
+  paid_at timestamptz not null,
+  month date not null check (extract(day from month) = 1),
+  payout_id uuid references public.laruhp_ref_payouts(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (source, source_ref),
+  check ((paid > 0 and reward >= 0) or (paid < 0 and reward <= 0))
+);
+create index laruhp_ref_rewards_member on public.laruhp_ref_rewards (member_cid, month);
+create index laruhp_ref_rewards_waiting on public.laruhp_ref_rewards (member_cid) where payout_id is null;
+create index laruhp_ref_rewards_customer on public.laruhp_ref_rewards (customer_cid);
+do $$
+declare t text;
+begin
+  foreach t in array array['laruhp_ref_members', 'laruhp_ref_codes', 'laruhp_ref_clicks', 'laruhp_ref_customers', 'laruhp_ref_payouts', 'laruhp_ref_rewards'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on table public.%I from public, anon, authenticated', t);
+    execute format('grant all on table public.%I to service_role', t);
+  end loop;
+end $$;
+create trigger laruhp_ref_members_updated_at before update on public.laruhp_ref_members
+  for each row execute function public.update_updated_at();
+create trigger laruhp_ref_payouts_updated_at before update on public.laruhp_ref_payouts
+  for each row execute function public.update_updated_at();
+
+-- 紹介リンクの文字を決める・変える（取られていれば taken）。前の文字は、その人のまま残す（10 個まで）
+create or replace function public.laruhp_ref_set_code(p_cid text, p_code text)
+returns text language plpgsql security definer set search_path = public as $$
+declare v_owner text;
+begin
+  if p_code is null or p_code !~ '^[a-z0-9][a-z0-9-]{2,29}$' then return 'invalid'; end if;
+  perform pg_advisory_xact_lock(hashtext('laruhp_ref_code:' || p_code));
+  perform 1 from laruhp_ref_members where cid = p_cid for update;
+  if not found then return 'no_member'; end if;
+  select cid into v_owner from laruhp_ref_codes where code = p_code;
+  if v_owner is not null and v_owner <> p_cid then return 'taken'; end if;
+  if v_owner is null and (select count(*) from laruhp_ref_codes where cid = p_cid) >= 10 then return 'too_many'; end if;
+  update laruhp_ref_codes set current = false where cid = p_cid and current and code <> p_code;
+  insert into laruhp_ref_codes (code, cid, current) values (p_code, p_cid, true) on conflict (code) do update set current = true;
+  return 'ok';
+end $$;
+
+-- 紹介リンクが押された：その日の数に 1 を足す（p_count が偽なら足さない）。知らない文字・参加をやめた人のリンクは null
+create or replace function public.laruhp_ref_click(p_code text, p_count boolean)
+returns text language plpgsql security definer set search_path = public as $$
+declare v_cid text;
+begin
+  select m.cid into v_cid from laruhp_ref_codes c join laruhp_ref_members m on m.cid = c.cid where c.code = p_code and m.state = 'active';
+  if v_cid is null then return null; end if;
+  if p_count then
+    insert into laruhp_ref_clicks as k (cid, day, n) values (v_cid, (now() at time zone 'Asia/Tokyo')::date, 1)
+    on conflict (cid, day) do update set n = k.n + 1;
+  end if;
+  return v_cid;
+end $$;
+
+-- 会社が、紹介リンクから来た。はじめて払う前の会社だけ。最後に押したリンクの人になる
+-- own：自分・自分の会社。not_new：前に有料プランを使ったことがある。expired：押してから日がたちすぎ
+create or replace function public.laruhp_ref_join(p_customer text, p_sub uuid, p_code text, p_clicked timestamptz, p_days integer)
+returns text language plpgsql security definer set search_path = public as $$
+declare v_member laruhp_ref_members%rowtype;
+begin
+  if p_customer is null or p_customer !~ '^[A-Za-z0-9_:.-]{1,200}$' or p_days is null or p_days not between 1 and 400 then return 'invalid'; end if;
+  if p_clicked is null or p_clicked > now() + interval '5 minutes' or p_clicked < now() - make_interval(days => p_days) then return 'expired'; end if;
+  select m.* into v_member from laruhp_ref_codes c join laruhp_ref_members m on m.cid = c.cid where c.code = p_code and m.state = 'active';
+  if not found then return 'no_member'; end if;
+  if v_member.cid = p_customer or (p_sub is not null and (v_member.sub = p_sub
+     or exists (select 1 from profiles where id = p_sub and larubot_company_public_id = v_member.cid))) then return 'own'; end if;
+  if exists (select 1 from laruhp_company_plans where cid = p_customer and contract_starts_at is not null)
+     or exists (select 1 from laruhp_store_subscriptions where cid = p_customer and environment = 'production' and state <> 'pending') then return 'not_new'; end if;
+  insert into laruhp_ref_customers as r (cid, member_cid, code, clicked_at) values (p_customer, v_member.cid, p_code, p_clicked)
+  on conflict (cid) do update set member_cid = excluded.member_cid, code = excluded.code, clicked_at = excluded.clicked_at,
+      joined_at = case when r.member_cid = excluded.member_cid then r.joined_at else now() end
+    where r.first_paid_at is null and r.void_note is null and r.clicked_at < excluded.clicked_at;
+  return 'ok';
+end $$;
+
+-- お客さまが払った（p_paid：税別の円）。紹介された会社の、はじめての支払いから p_months か月のあいだだけ、p_rate % を明細に足す
+create or replace function public.laruhp_ref_paid(p_customer text, p_source text, p_ref text, p_service text, p_paid integer, p_at timestamptz, p_rate integer, p_months integer)
+returns text language plpgsql security definer set search_path = public as $$
+declare v_row laruhp_ref_customers%rowtype; v_state text; v_first timestamptz; n integer;
+begin
+  if p_paid is null or p_paid <= 0 or p_paid > 100000000 or p_at is null or p_rate is null or p_rate not between 1 and 100 or p_months is null or p_months not between 1 and 120 then return 'invalid'; end if;
+  select * into v_row from laruhp_ref_customers where cid = p_customer for update;
+  if not found then return 'none'; end if;
+  if v_row.void_note is not null then return 'void'; end if;
+  select state into v_state from laruhp_ref_members where cid = v_row.member_cid;
+  if v_state is distinct from 'active' then return 'member_off'; end if;
+  v_first := least(coalesce(v_row.first_paid_at, p_at), p_at);
+  if v_row.first_paid_at is distinct from v_first then update laruhp_ref_customers set first_paid_at = v_first where cid = p_customer; end if;
+  if p_at >= v_first + make_interval(months => p_months) then return 'ended'; end if;
+  insert into laruhp_ref_rewards (member_cid, customer_cid, source, source_ref, service, paid, reward, paid_at, month)
+  values (v_row.member_cid, p_customer, p_source, p_ref, p_service, p_paid, floor(p_paid::numeric * p_rate / 100)::integer, p_at, date_trunc('month', p_at at time zone 'Asia/Tokyo')::date)
+  on conflict (source, source_ref) do nothing;
+  get diagnostics n = row_count;
+  return case when n = 1 then 'ok' else 'same' end;
+end $$;
+
+-- お客さまに返金した：もとの支払い（p_of）の明細を、返した額の分だけ引く。もとの明細が無ければ none
+create or replace function public.laruhp_ref_refund(p_source text, p_of text, p_ref text, p_amount integer, p_at timestamptz)
+returns text language plpgsql security definer set search_path = public as $$
+declare v_row laruhp_ref_rewards%rowtype; v_left integer; v_paid integer; n integer;
+begin
+  select * into v_row from laruhp_ref_rewards where source = p_source and source_ref = p_of and paid > 0 for update;
+  if not found then return 'none'; end if;
+  -- 同じ支払いへの返金を足しても、もとの額を超えない
+  select v_row.paid + coalesce(sum(paid), 0) into v_left from laruhp_ref_rewards where source = p_source and paid < 0 and starts_with(source_ref, p_of || ':r:');
+  v_paid := least(coalesce(p_amount, v_row.paid), v_left);
+  if v_paid <= 0 then return 'same'; end if;
+  insert into laruhp_ref_rewards (member_cid, customer_cid, source, source_ref, service, paid, reward, paid_at, month)
+  values (v_row.member_cid, v_row.customer_cid, p_source, p_of || ':r:' || p_ref, v_row.service, -v_paid, -ceil(v_row.reward::numeric * v_paid / v_row.paid)::integer, p_at, date_trunc('month', p_at at time zone 'Asia/Tokyo')::date)
+  on conflict (source, source_ref) do nothing;
+  get diagnostics n = row_count;
+  return case when n = 1 then 'ok' else 'same' end;
+end $$;
+
+-- 月をしめる：p_month までの、まだ振込に入れていない明細の合計が p_min 円以上の人に、振込の行を作る。何度流しても同じ
+-- 参加を止めている人（stopped）の分は held（確かめてから払う）。p_only：その人だけ（参加をやめるときの残り）
+create or replace function public.laruhp_ref_close(p_month date, p_min integer, p_only text default null)
+returns setof public.laruhp_ref_payouts language plpgsql security definer set search_path = public as $$
+declare r record; v_row laruhp_ref_payouts%rowtype;
+begin
+  if p_month is null or extract(day from p_month) <> 1 or p_min is null or p_min < 1 then raise exception 'invalid_close'; end if;
+  perform pg_advisory_xact_lock(hashtext('laruhp_ref_close'));
+  for r in
+    select w.member_cid as cid, m.name, m.state, sum(w.reward)::integer as amount
+    from laruhp_ref_rewards w join laruhp_ref_members m on m.cid = w.member_cid
+    where w.payout_id is null and w.month <= p_month and (p_only is null or w.member_cid = p_only)
+    group by w.member_cid, m.name, m.state having sum(w.reward) >= p_min
+  loop
+    insert into laruhp_ref_payouts (cid, name, month, amount, due_on, state)
+    values (r.cid, r.name, p_month, r.amount, (p_month + interval '2 months' - interval '1 day')::date, case when r.state = 'stopped' then 'held' else 'due' end)
+    on conflict (cid, month) do nothing returning * into v_row;
+    if found then
+      update laruhp_ref_rewards set payout_id = v_row.id where member_cid = r.cid and payout_id is null and month <= p_month;
+      return next v_row;
+    end if;
+  end loop;
+end $$;
+
+-- 参加している人の画面に出す数（お客さまの名前や番号は返さない）
+create or replace function public.laruhp_ref_summary(p_cid text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare m date := date_trunc('month', now() at time zone 'Asia/Tokyo')::date;
+begin
+  return jsonb_build_object(
+    'month', m,
+    'clicks', jsonb_build_object(
+      'month', (select coalesce(sum(n), 0) from laruhp_ref_clicks where cid = p_cid and day >= m),
+      'total', (select coalesce(sum(n), 0) from laruhp_ref_clicks where cid = p_cid)),
+    'joined', (select count(*) from laruhp_ref_customers where member_cid = p_cid and void_note is null),
+    'paying', (select count(*) from laruhp_ref_customers c where c.member_cid = p_cid and c.void_note is null and c.first_paid_at is not null and (
+      exists (select 1 from laruhp_company_plans p where p.cid = c.cid and p.subscription_status in ('active', 'trialing', 'past_due'))
+      or exists (select 1 from laruhp_store_subscriptions s where s.cid = c.cid and s.environment = 'production' and s.state in ('active', 'grace', 'billing_retry'))
+      or exists (select 1 from laruhp_ref_rewards w where w.customer_cid = c.cid and w.paid > 0 and w.source = 'larubot' and w.paid_at > now() - interval '40 days'))),
+    'waiting', (select coalesce(sum(reward), 0) from laruhp_ref_rewards where member_cid = p_cid and payout_id is null),
+    'months', (select coalesce(jsonb_agg(jsonb_build_object('month', x.month, 'paid', x.paid, 'reward', x.reward, 'count', x.n) order by x.month desc), '[]'::jsonb)
+      from (select month, sum(paid) as paid, sum(reward) as reward, count(*) filter (where paid > 0) as n from laruhp_ref_rewards where member_cid = p_cid group by month order by month desc limit 36) x),
+    'payouts', (select coalesce(jsonb_agg(jsonb_build_object('month', y.month, 'amount', y.amount, 'due_on', y.due_on, 'state', y.state, 'paid_on', y.paid_on) order by y.month desc), '[]'::jsonb)
+      from (select * from laruhp_ref_payouts where cid = p_cid order by month desc limit 36) y));
+end $$;
+do $$
+declare f text;
+begin
+  foreach f in array array['laruhp_ref_set_code(text, text)', 'laruhp_ref_click(text, boolean)', 'laruhp_ref_join(text, uuid, text, timestamptz, integer)',
+    'laruhp_ref_paid(text, text, text, text, integer, timestamptz, integer, integer)', 'laruhp_ref_refund(text, text, text, integer, timestamptz)',
+    'laruhp_ref_close(date, integer, text)', 'laruhp_ref_summary(text)'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', f);
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+end $$;
+
+-- ── 20. 予約が、どこから入ったか（2026-12-28・AI の電話とチャットからも、LARU HP の予約を取れるように。文書 034）──────────
+-- web：お客さまがサイトから・shop：お店の人が入れた・call：LARU CALL の AI が電話で・chat：LARUbot のチャットで
+alter table public.hp_appointments
+  add column via text not null default 'web' check (via in ('web', 'shop', 'call', 'chat'));
+
 commit;

@@ -7,7 +7,8 @@ import { aspById } from '@/lib/affiliate/asp';
 import { AFF_CSS } from '@/lib/affiliate/render';
 import s from './aff.module.css';
 
-export type View = AffView & { can: { write: boolean; admin: boolean } };
+/** partner：LARU の紹介（/laruHP/partner）を使える人か */
+export type View = AffView & { can: { write: boolean; admin: boolean }; partner?: boolean };
 export type Answer<T = Record<string, unknown>> = { ok: true; data: T } | { ok: false; error: string; field?: string; status: number };
 export type Act = <T = Record<string, unknown>>(op: string, body?: Record<string, unknown>) => Promise<Answer<T>>;
 const OFFLINE = '通信できませんでした。つながる所で、もう一度お試しください。';

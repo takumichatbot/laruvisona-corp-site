@@ -16,6 +16,7 @@ import {
 } from '../wire';
 import { AFF_VER } from './affiliate';
 import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sBool, sText, siteIdOf, type SiteRow } from './common';
+import { PARTNER_ROW, partnerShown } from './partner';
 import { MORE_ROW, moreLink } from './site-more';
 import { contactCounts } from './contacts';
 import { siteNotifyEmail } from '@/lib/site-notify';
@@ -53,7 +54,7 @@ const clientPlan = (usable: boolean): Block => (usable
 /* ── ホーム ── */
 type MenuRow = { id: string; title: string; sub?: string; screen: string; badge?: number; paid?: string };
 /** サイトのメニュー（Web の道しるべ lib/laruhp-nav.ts と同じ束ね方。アプリに入れた画面だけを出す） */
-function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean; client: boolean; ver?: number }): Array<{ title: string; rows: MenuRow[] }> {
+function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean; client: boolean; ver?: number; partner?: boolean }): Array<{ title: string; rows: MenuRow[] }> {
   return [
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
@@ -104,6 +105,7 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: bo
       { id: 'settings', title: 'ほかのサービス・まとめのメール', sub: 'Instagram・Google のお店の口コミ・検索での見つかり方', screen: 'hp.settings' },
       { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV をメールで受け取る', screen: 'hp.export' },
     ] },
+    ...(o.partner ? [{ title: 'LARU の紹介', rows: [PARTNER_ROW] }] : []),
   ];
 }
 
@@ -178,7 +180,10 @@ async function homeScreen(e: Env): Promise<Screen> {
         ? { type: 'note', tone: 'info', text: 'まだサイトがありません。いくつかの質問に答えると、業種に合う構成でサイトの下書きを作れます。', action: { label: 'サイトを作る', style: 'primary', open: { native: 'hp.new-site', id: 'new' } } }
         : { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作れるのは、会社の管理者です。' },
         // お店ではなく、ブログで紹介したい人の入口
-        ...(admin && !staff && (e.ver ?? 1) >= AFF_VER ? [{ type: 'list' as const, id: 'aff', items: [{ id: 'aff', title: 'アフィリエイトのサイトを作る', sub: '使っている物の話を書いて、広告の会社から報酬を受け取る', open: toScreen('hp.aff.make') }] }] : [])],
+        ...(admin && !staff && (e.ver ?? 1) >= AFF_VER ? [{ type: 'list' as const, id: 'aff', items: [
+          { id: 'aff', title: 'アフィリエイトのサイトを作る', sub: '使っている物の話を書いて、広告の会社から報酬を受け取る', open: toScreen('hp.aff.make') },
+          ...(partnerShown(e) ? [{ id: PARTNER_ROW.id, title: PARTNER_ROW.title, sub: PARTNER_ROW.sub, open: toScreen(PARTNER_ROW.screen) }] : []),
+        ] }] : [])],
     };
   }
   const site = (isUuid(e.params.site) ? sites.find((s) => s.id === e.params.site) : null) ?? sites[0];
@@ -249,7 +254,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });
   }
 
-  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin, client, ver: e.ver })) {
+  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin, client, ver: e.ver, partner: partnerShown(e) })) {
     const items: Row[] = g.rows.map((r) => {
       const locked = !!r.paid && !planHas(plan, r.paid);
       return {
@@ -474,7 +479,7 @@ async function shareScreen(e: Env): Promise<Screen> {
   const blocks: Block[] = [];
   if (!site.published) blocks.push({ type: 'note', tone: 'warn', text: 'このサイトは、まだ非公開です。公開すると、下の URL と QR コードで開けるようになります。', action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: id }) } });
   blocks.push({ type: 'qr', title: 'QR コード', text: url, caption: 'お店のレジ・名刺・チラシに置くと、スマートフォンで読み取ってサイトを開けます。' });
-  blocks.push({ type: 'copy', title: 'URL', label: 'サイトの URL', text: url });
+  blocks.push({ type: 'copy', title: 'URL', label: 'サイトの URL', text: url, share: true });
   if (site.published) blocks.push({ type: 'buttons', items: [{ label: 'サイトを見る', open: { url } }] });
   return { screen: 'hp.share', title: 'QR コード・共有', sub: site.name, blocks };
 }

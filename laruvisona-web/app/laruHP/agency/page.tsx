@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import AppShell from '@/components/laruhp/AppShell';
 import AgencyClients, { type AgencyClientsData } from './AgencyClients';
 import { clientHref } from '@/lib/hp-account/web-client';
+import { REF_LIVE } from '@/lib/referral/rules';
 
 /*
   エージェンシー管理（代理店）。2026-12-17：中身はサーバーの /api/agency から読む（今の形も LARU アカウントの形も同じ画面）。
@@ -80,12 +81,6 @@ export default function AgencyPage() {
   const [larubotLoading, setLarubotLoading] = useState(false);
   const [larubotError, setLarubotError] = useState('');
   const [copiedEmbedId, setCopiedEmbedId] = useState<string | null>(null);
-  const [refStats, setRefStats] = useState<{
-    referralCode: string; referralUrl: string;
-    total: number; active: number; totalCommissionMonthly: number;
-    referrals: { id: string; plan: string; status: string; joinedAt: string; commission: number }[];
-  } | null>(null);
-  const [refCopied, setRefCopied] = useState(false);
   const [brand, setBrand] = useState({ name: '', logo: '', accent: '#0369a1' });
   const [brandSaving, setBrandSaving] = useState(false);
   const [brandError, setBrandError] = useState('');
@@ -106,8 +101,6 @@ export default function AgencyPage() {
       setSites(d.sites);
       setBrand({ name: d.brand.brand_name || '', logo: d.brand.logo_url || '', accent: d.brand.accent || '#0369a1' });
       setAdminDomain(d.brand.admin_domain || '');
-      // 紹介プログラム（人ごと）
-      fetch('/api/referral/stats').then(r => r.json()).then(s => { if (!s.error) setRefStats(s); }).catch(() => {});
     } catch {
       setLoadError('読み込めませんでした。時間をおいてもう一度お試しください');
     } finally {
@@ -618,81 +611,8 @@ export default function AgencyPage() {
         </div>
       )}
 
-      {/* ── Affiliate / Referral Section ── */}
-      {refStats && (
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 border-t border-gray-200">
-          <h2 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4">紹介プログラム</h2>
-
-          {/* KPI row */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-6">
-            <div className="bg-gray-100 border border-gray-200 rounded-xl p-3 sm:p-4 text-center">
-              <div className="text-xl sm:text-2xl font-black text-gray-900">{refStats.total}</div>
-              <div className="text-xs text-gray-500 mt-0.5">紹介した人数</div>
-            </div>
-            <div className="bg-gray-100 border border-gray-200 rounded-xl p-3 sm:p-4 text-center">
-              <div className="text-xl sm:text-2xl font-black text-emerald-600">{refStats.active}</div>
-              <div className="text-xs text-gray-500 mt-0.5">現在の有効契約</div>
-            </div>
-            <div className="bg-gray-100 border border-gray-200 rounded-xl p-3 sm:p-4 text-center">
-              <div className="text-xl sm:text-2xl font-black text-sky-600">¥{refStats.totalCommissionMonthly.toLocaleString()}</div>
-              <div className="text-xs text-gray-500 mt-0.5">月間コミッション（20%）</div>
-            </div>
-          </div>
-
-          {/* Referral link */}
-          <div className="bg-gray-100 border border-gray-200 rounded-xl p-4 mb-6">
-            <div className="text-xs font-bold text-gray-500 mb-2">あなたの紹介リンク</div>
-            <div className="flex items-center gap-3">
-              <div className="flex-1 min-w-0 bg-white/[0.05] border border-gray-200 rounded-lg px-3 py-2 font-mono text-xs text-gray-600 truncate">
-                {refStats.referralUrl}
-              </div>
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(refStats.referralUrl);
-                  setRefCopied(true);
-                  setTimeout(() => setRefCopied(false), 2000);
-                }}
-                className="flex-shrink-0 text-xs font-bold px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-lg transition-colors"
-              >
-                {refCopied ? '✓ コピー' : 'コピー'}
-              </button>
-            </div>
-            <p className="text-[10px] text-gray-400 mt-2">
-              このリンクから登録した方が契約すると、月額の20%をクレジットとして毎月還元します。
-            </p>
-          </div>
-
-          {/* Referral list */}
-          {refStats.referrals.length > 0 && (
-            <div className="bg-gray-100 border border-gray-200 rounded-xl overflow-hidden">
-              <div className="grid grid-cols-4 px-4 py-2.5 bg-white/[0.03] border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                <span>ID</span>
-                <span>プラン</span>
-                <span>ステータス</span>
-                <span className="text-right">コミッション/月</span>
-              </div>
-              {refStats.referrals.map(r => (
-                <div key={r.id} className="grid grid-cols-4 px-4 py-3 border-b border-white/[0.05] last:border-0">
-                  <span className="font-mono text-xs text-gray-500">{r.id}…</span>
-                  <span className="text-xs text-gray-600">{r.plan || 'hp'}</span>
-                  <span className={`text-xs font-semibold ${r.status === 'active' ? 'text-emerald-600' : 'text-gray-500'}`}>
-                    {r.status === 'active' ? '契約中' : '未契約'}
-                  </span>
-                  <span className={`text-xs font-bold text-right ${r.status === 'active' ? 'text-sky-600' : 'text-gray-400'}`}>
-                    {r.status === 'active' ? `¥${r.commission.toLocaleString()}` : '—'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {refStats.referrals.length === 0 && (
-            <div className="text-center py-8 text-gray-400 text-sm">
-              まだ紹介実績がありません。リンクをSNSや名刺に掲載しましょう。
-            </div>
-          )}
-        </div>
-      )}
+      {/* 紹介の報酬は、LARU の紹介（/laruHP/partner）の 1 か所にまとめた。2026-12-28 */}
+      {REF_LIVE && <p className="max-w-5xl mx-auto px-4 sm:px-6 py-8 border-t border-gray-200 text-sm text-gray-600">LARU を知り合いやサイトで紹介すると、報酬を受け取れます。<Link href="/laruHP/partner" className="font-bold text-sky-700 underline underline-offset-4">LARU を紹介する</Link></p>}
     </AppShell>
   );
 }

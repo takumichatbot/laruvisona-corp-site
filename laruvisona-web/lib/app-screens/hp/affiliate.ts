@@ -10,14 +10,14 @@ import type { StepKey } from '@/lib/affiliate/roadmap';
 import type { AffPost, AffView } from '@/lib/affiliate/service';
 import { BLOG_LOOKS, introOf, starterSite } from '@/lib/affiliate/starter';
 import { STORY, STORY_KEYS, type Idea, type NextIdea } from '@/lib/affiliate/write';
-import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
+import { failFrom, need, type Env, type Module, type OpEnv } from '../registry';
 import type { ApiResult } from '../internal-api';
 import { AppFail, count, doPath, escapeHtml, fieldError, invalid, isUuid, notFound, oneLine, shortTime, toScreen, vItems, vList, vText, type Action, type Block, type Done, type Field, type Row, type Screen } from '../wire';
 import { siteIdOf, siteSummary } from './common';
 import { widePhoto } from './photo-source';
 
 export const AFF_VER = 7;
-type V = AffView & { can: { write: boolean; admin: boolean } };
+type V = AffView & { can: { write: boolean; admin: boolean }; partner?: boolean };
 type Body = Record<string, unknown>;
 const path = (e: Env) => `/api/sites/${siteIdOf(e)}/affiliate`;
 export async function viewOf(e: Env): Promise<V> { return need(await e.api('GET', path(e)), 'アフィリエイトの様子を読み込めませんでした。') as V; }
@@ -61,7 +61,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   };
   const blocks: Block[] = [];
   if (v.road.now) blocks.push({ type: 'steps', title: `7 つのうち ${v.road.done} つ、終わりました`, items: v.road.steps.map((x) => ({
-    title: x.title, done: x.done, text: x.key === v.road.now ? [x.key === 'theme' || x.key === 'site' || x.key === 'asp' ? '' : `${x.text}。`, HELP[x.key].text].filter(Boolean).join('\n') : x.text,
+    title: x.title, done: x.done, text: x.key === v.road.now ? [x.said ? `${x.text}。` : '', HELP[x.key].text].filter(Boolean).join('\n') : x.text,
     ...(x.key === v.road.now && write ? { action: { label: x.key === 'domain' && v.site.domain ? '公開の準備を見る' : HELP[x.key].go, style: 'primary' as const, open: open[x.key] } } : {}),
   })) });
   const bad = v.aff.items.filter(gone).length, some = v.aff.items.length + v.posts.length > 0;
@@ -148,7 +148,7 @@ const askScreen = (q = '', a = ''): Screen => ({ screen: 'hp.aff.ask', title: '�
 async function joinScreen(e: Env): Promise<Screen> {
   const v = await viewOf(e), site = v.site.id, list = ASPS.filter((a) => a.join), joined = list.filter((a) => v.aff.asp[a.id]).length, write = v.can.write;
   const about = v.aff.about || introOf(v.aff.theme, v.aff.reader);
-  const row = (a: (typeof list)[number]): Row => { const on = !!v.aff.asp[a.id]; return { id: a.id, title: a.name, sub: a.join!.sub, ...(on ? { badge: { text: '登録ずみ', tone: 'soft' as const } } : {}), open: { url: a.join!.url }, ...(write ? { actions: [{ label: on ? '「登録ずみ」を取り消す' : '登録できた', method: 'POST' as const, path: doPath('aff.join', { site, id: a.id, on: on ? '0' : '1' }) }] } : {}) }; };
+  const row = (a: (typeof list)[number]): Row => ({ id: a.id, title: a.name, sub: a.join!.sub, ...(v.aff.asp[a.id] ? { badge: { text: '登録ずみ', tone: 'soft' as const } } : {}), open: { url: a.join!.url } });
   return { screen: 'hp.aff.join', title: '広告の会社に登録する', sub: v.site.name, blocks: [
     { type: 'text', text: '登録は、どれも無料です。まず 2 つで十分です。会社の名前を押すと、登録の画面が開きます。' },
     ...(v.live ? [] : [{ type: 'note', tone: 'info', text: '先に、独自ドメインで公開しておくと、登録がすすみやすくなります（サイトの URL を聞かれます）。' } as Block]),
@@ -158,6 +158,8 @@ async function joinScreen(e: Env): Promise<Screen> {
     ...(write ? [{ type: 'buttons', items: [{ label: '紹介の文を直す', method: 'POST', path: doPath('aff.about', { site }), input: [{ key: 'about', label: 'サイトの紹介', type: 'textarea', value: about, max: 300, required: true, help: 'どんな人が、何の話を書いているサイトか。' }] }] } as Block] : []),
     { type: 'list', id: 'asps', title: '登録する所', items: list.filter((a) => !a.join!.more || v.aff.asp[a.id]).map(row) },
     { type: 'list', id: 'more', title: 'ほかの会社', items: list.filter((a) => a.join!.more && !v.aff.asp[a.id]).map(row) },
+    { type: 'list', id: 'laru', items: v.partner ? [{ id: 'laru', title: 'LARU の紹介', sub: 'このサイトを作っている LARU を紹介するときのリンク', open: toScreen('hp.partner') }] : [] },
+    ...(write ? [{ type: 'form', id: 'joined', title: '登録できたら', fields: [{ key: 'asp', label: '登録できた会社', type: 'multi', value: list.filter((a) => v.aff.asp[a.id]).map((a) => a.id), options: list.map((a) => ({ value: a.id, label: a.name })), help: '選んで保存すると、次へ進みます。' }], submit: { label: '保存する', method: 'POST', path: doPath('aff.join', { site }) } } as Block] : []),
     ...(write && joined && v.road.now === 'asp' ? [{ type: 'buttons', items: [{ label: '1 つで、次へ進む', style: 'primary', method: 'POST', path: doPath('aff.joined', { site }) }] } as Block] : []),
     { type: 'note', tone: 'info', text: 'パスワードや口座の番号は、広告の会社の画面だけに入れてください。LARU には入れません。' },
     { type: 'text', text: '登録したら、その会社の画面で、すすめたい商品をさがして「広告リンク」をもらいます。商品ごとに申し込みが要る会社もあります。18 歳より下の人は、保護者の同意が要ることがあります。' },
@@ -170,7 +172,7 @@ async function pasteScreen(e: Env): Promise<Screen> {
   const v = await viewOf(e), posts = postChoices(v), first = posts[0]?.value ?? '';
   return { screen: 'hp.aff.paste', title: 'もらったリンクを貼る', sub: v.site.name, blocks: [
     { type: 'text', text: '貼るだけで、商品カードになります。名前・ひとこと・写真は、次の画面で整えられます。' },
-    { type: 'form', id: 'paste', fields: [PASTE, ...(posts.length ? [{ key: 'post', label: '入れる記事', type: 'select' as const, value: posts.some((x) => x.value === e.params.post) ? e.params.post : first, options: [{ value: '', label: 'まだ入れない（登録だけ）' }, ...posts], help: 'その商品のことを書いている段落の下に入れます。あとから動かせます。' }] : [])], submit: { label: '足す', method: 'POST', path: doPath('aff.add', { site: v.site.id }) } },
+    { type: 'form', id: 'paste', fields: [PASTE, { key: 'name', label: '商品の名前（省略可）', type: 'text', max: 80, placeholder: '例：粉引きの鉢 15cm', help: 'URL だけを貼ったときに、入れてください。コードなら、名前は自動で入ります。' }, ...(posts.length ? [{ key: 'post', label: '入れる記事', type: 'select' as const, value: posts.some((x) => x.value === e.params.post) ? e.params.post : first, options: [{ value: '', label: 'まだ入れない（登録だけ）' }, ...posts], help: 'その商品のことを書いている段落の下に入れます。あとから動かせます。' }] : [])], submit: { label: '足す', method: 'POST', path: doPath('aff.add', { site: v.site.id }) } },
     { type: 'note', tone: 'ok', text: '「PR」の表示は、法律の決まりなので、いつも付きます。' },
     ...(v.live ? [] : [{ type: 'text', text: '独自ドメインで公開すると、サイトに出ます。' } as Block]),
   ] };
@@ -197,7 +199,7 @@ async function itemScreen(e: Env): Promise<Screen> {
     { key: 'name', label: '商品の名前', type: 'text', value: it.name, max: 80, required: true, readonly: !write },
     { key: 'note', label: 'ひとこと', type: 'textarea', value: it.note, max: 200, placeholder: '例：3 年使って、週に 4 回は出しています。電子レンジには使えません。', help: '使って分かったことを、短く。よくない所も書くと、信用してもらえます。', readonly: !write },
     { key: 'photo', label: '写真', type: 'image', file_id: it.photo || null, url: /^https:\/\//.test(it.photo) ? it.photo : null, accept: 'image/*', max_mb: 10, readonly: !write, help: '自分で撮った写真を使います。お店のページの写真は、写して使えません。', ...(write ? { ...widePhoto(null), aspect: '4:3' as const } : {}) },
-    ...it.shops.map((s, i): Field => ({ key: `l${i}`, label: `${aspById(s.asp).name}のボタンの文字`, type: 'text', value: s.label, max: 60, readonly: !write || s.keep === true, ...(s.keep ? { help: 'この会社の決まりで、もらった文字のまま使います。' } : {}) })),
+    ...it.shops.map((s, i): Field => ({ key: `l${i}`, label: `${aspById(s.asp).name}${/[A-Za-z0-9.]$/.test(aspById(s.asp).name) ? ' ' : ''}のボタンの文字`, type: 'text', value: s.label, max: 60, readonly: !write || s.keep === true, ...(s.keep ? { help: 'この会社の決まりで、もらった文字のまま使います。' } : {}) })),
   ], ...(write ? { submit: { label: '保存する', method: 'POST' as const, path: doPath('aff.item', p) } } : {}) });
   const swap = (i: number): Action => ({ label: 'リンクを貼り直す', method: 'POST', path: doPath('aff.shop.swap', { ...p, at: i }), input: [{ ...PASTE, label: '新しいリンク' } as Field] });
   blocks.push({ type: 'list', id: 'shops', title: 'お店', items: it.shops.map((s, i) => ({ id: `s${i}`, title: aspById(s.asp).name, sub: oneLine(s.dest || s.url, 60), ...(i === 0 && it.shops.length > 1 ? { badge: { text: 'いちばん上', tone: 'line' as const } } : {}),
@@ -310,7 +312,7 @@ const post = (run: (e: OpEnv) => Promise<Done>) => ({ method: 'POST' as const, r
 const ops: NonNullable<Module['ops']> = {
   'aff.ideas': post(async (e) => {
     const { ideas } = await ai<{ ideas: Idea[] }>(e, 'ideas', { likes: vText(e.values, 'likes') ?? '' }, { likes: 'likes' }), make = e.params.back === 'make', site = e.params.site;
-    return { screen: { screen: 'hp.aff.ideas', title: 'テーマの案', blocks: [{ type: 'text', text: '押すと、その案が入ります。言葉は、あとから直せます。' }, { type: 'list', id: 'ideas', items: ideas.map((x, i) => ({ id: `i${i}`, title: x.theme, sub: [x.reader && `読む人：${x.reader}`, x.why, x.posts.length ? `はじめの記事：${x.posts.join('／')}` : ''].filter(Boolean).join('\n'), open: make ? toScreen('hp.aff.make', { theme: x.theme, reader: x.reader, name: x.name }) : toScreen('hp.aff.theme', { site, theme: x.theme, reader: x.reader }) })) }] } };
+    return { screen: { screen: 'hp.aff.ideas', title: 'テーマの案', blocks: [{ type: 'text', text: '押すと、その案が入ります。言葉は、あとから直せます。' }, { type: 'list', id: 'ideas', items: ideas.map((x, i) => ({ id: `i${i}`, title: x.theme, sub: [x.reader && `読む人：${x.reader}`, x.why, x.posts.length ? `はじめの記事：${x.posts.join('／')}` : ''].filter(Boolean).join('。'), open: make ? toScreen('hp.aff.make', { theme: x.theme, reader: x.reader, name: x.name }) : toScreen('hp.aff.theme', { site, theme: x.theme, reader: x.reader }) })) }] } };
   }),
   'aff.theme': post(async (e) => {
     const theme = (vText(e.values, 'theme') ?? '').trim(), reader = (vText(e.values, 'reader') ?? '').trim(), v = await viewOf(e);
@@ -330,7 +332,11 @@ const ops: NonNullable<Module['ops']> = {
   }),
   'aff.about': post(async (e) => { await act(e, 'profile', { about: vText(e.values, 'about') ?? '' }); return { message: '保存しました。' }; }),
   'aff.author': post(async (e) => { await act(e, 'profile', { author: { name: vText(e.values, 'name') ?? '', text: vText(e.values, 'text') ?? '', ...('photo' in e.values ? { photo: typeof e.values.photo === 'string' ? e.values.photo : '' } : {}) } }, { photo: 'photo' }); return { message: '保存しました。' }; }),
-  'aff.join': post(async (e) => { const on = e.params.on !== '0'; await act(e, 'asp', { id: e.params.id, on }); return { message: on ? `${aspById(e.params.id).name}を、登録ずみにしました。` : '取り消しました。' }; }),
+  'aff.join': post(async (e) => {
+    const v = await viewOf(e), want = vList(e.values, 'asp') ?? [], all = ASPS.filter((a) => a.join), turn = all.filter((a) => want.includes(a.id) !== !!v.aff.asp[a.id]);
+    for (const a of turn) await act(e, 'asp', { id: a.id, on: want.includes(a.id) });
+    return { message: !turn.length ? '変わった所は、ありません。' : want.length >= 2 ? `${want.length} つ、登録しました。次は、もらったリンクを貼りましょう。` : '保存しました。', ...(want.length >= 2 && v.road.now === 'asp' ? { back: true } : {}) };
+  }),
   'aff.joined': post(async (e) => { await act(e, 'asp', { next: true }); return { message: '次は、もらったリンクを貼りましょう。', back: true }; }),
   'aff.write': post(async (e) => {
     const story = Object.fromEntries(STORY_KEYS.map((k) => [k, vText(e.values, k) ?? ''])), site = siteIdOf(e);
@@ -341,7 +347,7 @@ const ops: NonNullable<Module['ops']> = {
   'aff.next': post(async (e) => { const r = await ai<{ next: NextIdea[]; searched: boolean }>(e, 'next', { siteId: siteIdOf(e) }); return { screen: await nextScreen(e, r.next, r.searched) }; }),
   'aff.ask': post(async (e) => { const q = (vText(e.values, 'question') ?? '').trim(), r = await ai<{ answer: string }>(e, 'ask', { question: q }, { question: 'question' }); return { screen: askScreen(q, r.answer) }; }),
   'aff.add': post(async (e) => {
-    const d = await act(e, 'add', { text: vText(e.values, 'text') ?? '', post: vText(e.values, 'post') || undefined }, { text: 'text' }) as { made: string[]; same: string[]; placed: { title: string; near: string } | null }, site = siteIdOf(e), all = [...d.made, ...d.same];
+    const d = await act(e, 'add', { text: vText(e.values, 'text') ?? '', name: vText(e.values, 'name')?.trim() || undefined, post: vText(e.values, 'post') || undefined }, { text: 'text', name: 'name' }) as { made: string[]; same: string[]; placed: { title: string; near: string } | null }, site = siteIdOf(e), all = [...d.made, ...d.same];
     const say = [d.made.length ? `${d.made.length} つ、足しました。` : 'もう登録してあるリンクでした。', d.placed ? `「${oneLine(d.placed.title, 30)}」の記事に入れました。` : ''].filter(Boolean).join('\n');
     return { message: all.length === 1 ? `${say}\n名前・ひとこと・写真を、整えましょう。` : say, open: all.length === 1 ? toScreen('hp.aff.item', { site, id: all[0] }) : toScreen('hp.aff.items', { site }) };
   }),

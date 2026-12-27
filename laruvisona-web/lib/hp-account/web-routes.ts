@@ -36,6 +36,7 @@ import { adminDomainHolder } from './company-brand';
 import { clientLink } from './plan';
 import { serviceDb } from '@/lib/db/postgrest';
 import { claimPublicRate } from '@/lib/public-rate-limit';
+import { noteArrival } from '@/lib/referral/arrive';
 
 const CID_RE = /^[A-Za-z0-9_-]{1,200}$/;
 // larubot から戻ってきたときの、画面に渡してよい理由（それ以外は login_failed にまとめる）
@@ -195,6 +196,8 @@ export async function loginCallback(req: Request): Promise<Response> {
     await revokeToken(cfg.ep, cfg.auth, { token: tokens.refreshToken!, hint: 'refresh_token' }).catch(() => undefined);
     return finish(toLogin(cfg, 'unavailable'));
   }
+  // 紹介リンク（laruhp.com/r/…）から来た人なら、その会社を控える（lib/referral/arrive.ts。うまくいかなくても、ログインは進む）
+  if (!lock) await noteArrival({ cid: account.account.cid, sub: account.account.sub });
   if (lock) {
     // cookie は laruvisona.jp に置かず、1 回だけの札で独自ドメインへ渡す（上の「独自ドメイン」の 2）
     const ticket = seal(cfg.keys, JSON.stringify({ c: cookie, h: lock.host, n: randomToken(16), e: now + HANDOFF_MS, next: tx.next }), 'handoff');

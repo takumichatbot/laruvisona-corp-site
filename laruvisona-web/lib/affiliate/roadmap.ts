@@ -6,7 +6,7 @@
 import type { Affiliate } from './data';
 
 export type StepKey = 'theme' | 'site' | 'posts' | 'domain' | 'asp' | 'links' | 'grow';
-export type Step = { key: StepKey; title: string; text: string; done: boolean };
+export type Step = { key: StepKey; title: string; /** 済んだこと・いまの様子（said）か、まだのときの、短い説明 */ text: string; said?: true; done: boolean };
 export const FIRST_POSTS = 3;
 /** 記事として数える長さ（これより短いものは、まだ書きかけ） */
 export const POST_CHARS = 300;
@@ -31,6 +31,8 @@ export function roadmap(i: RoadInput): { steps: Step[]; now: StepKey | null; don
     { key: 'links', title: 'もらったリンクを貼る', text: i.placed ? `${i.placed} か所に入っています` : i.aff?.items.length ? '貼ったリンクを、記事に入れましょう' : '貼るだけで、商品カードになります', done: i.placed > 0 },
     { key: 'grow', title: '育てる', text: i.clicks ? `この 30 日で、${i.clicks.toLocaleString('ja-JP')} 回押されました` : '何が押されたかを見て、次の記事を決めます', done: i.clicks > 0 && i.posts.live >= 10 },
   ];
+  const said: Partial<Record<StepKey, boolean>> = { theme: !!theme, site: !!s?.ready, posts: i.posts.written > 0, domain: !!s?.domain, asp: joined > 0, links: i.placed > 0 || !!i.aff?.items.length, grow: i.clicks > 0 };
+  for (const x of steps) if (said[x.key]) x.said = true;
   const next = steps.find((x) => !x.done);
   return { steps, now: next?.key ?? null, done: steps.filter((x) => x.done).length };
 }

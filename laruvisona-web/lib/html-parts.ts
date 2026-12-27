@@ -233,7 +233,8 @@ export const PARTS_CSS = `
 .lhp-info th{width:9.5em;color:var(--lhp-text,#374151);font-weight:700}
 .lhp-info td{color:var(--lhp-text,#444);white-space:pre-line;overflow-wrap:anywhere}
 .lhp-info a{color:var(--lhp-accent-ink,#2563eb);text-decoration:underline;text-underline-offset:3px}
-@media(max-width:520px){.lhp-info th{width:7.75em;padding-left:4px}.lhp-info td{padding-right:4px}}
+/* スマホでは、7 文字の見出し（メールアドレス・個人情報のこと）が 1 行に入る幅 */
+@media(max-width:520px){.lhp-info th{width:8.5em;padding-left:4px}.lhp-info td{padding-right:4px}}
 `;
 
 /**

@@ -169,7 +169,7 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     if (!ready) {
       blocks.push({ type: 'note', tone: 'info', title: 'お客さまへのご案内', text: '上の準備が済むと、ここに予約ページの URL と QR コードが出ます。' });
     } else {
-      blocks.push({ type: 'copy', title: 'お客さまへのご案内', label: '予約ページの URL', text: url });
+      blocks.push({ type: 'copy', title: 'お客さまへのご案内', label: '予約ページの URL', text: url, share: true });
       blocks.push({ type: 'qr', text: url, caption: 'お店の案内や SNS に使えます。配る前に、一度スマホで読み取って、お店の予約ページが開くかを確かめてください。' });
       if (/^https?:\/\//.test(url)) blocks.push({ type: 'buttons', items: [{ label: '予約ページを開く', open: { url } }] });
     }

@@ -4,7 +4,7 @@
   ここで片付けるのは、残りの 3 つ：
     ・写真（site-images/company/<cid>/）
     ・LARU HP の Web の契約（Stripe）：アカウント削除と同じ決まり（lib/account-deletion-billing.ts。データはすぐ消し、請求は満了まで。満了の日に自動で解約される予約）
-    ・会社ごとの控え（提案の表紙・運営のメモ・利用量・受け取り口座の写し）と、請求が残っていない契約の行
+    ・会社ごとの控え（提案の表紙・運営のメモ・利用量・受け取り口座の写し・紹介の参加）と、請求が残っていない契約の行
   アプリ内課金の定期購入は、買った人の App Store・Google Play でしか止められない（アプリの削除の画面で、先に案内する）。取引の控え（laruhp_store_*）は会計のために残す。
   何度呼んでも同じ。できなかったものは left に入れて返す（知らせを受けたときと、毎日の /api/cron/laru-companies が、30 日のあいだやり直す）
 */
@@ -13,6 +13,7 @@ import { stripe } from '@/lib/stripe';
 import { IMAGE_BUCKET, removeFolderImages } from '@/lib/account-deletion';
 import { readSubscriptionsForDeletion, scheduleBillingEnd, type StripeForDeletion } from '@/lib/account-deletion-billing';
 import { companyStripeRow, dropCompanyPlan } from '@/lib/hp-account/plan';
+import { forgetMember, type RefDb } from '@/lib/referral/store';
 import { companyImageFolder, previousStorage, storageFrom, type BucketApi } from '@/lib/storage';
 
 type Db = Pick<SupabaseClient, 'from'>;
@@ -64,6 +65,8 @@ export async function cleanUpGoneCompany(db: Db, cid: string, deps: { stripe?: S
     payout: await db.from('hp_company_payment_accounts').delete().eq('company_public_id', cid),
   };
   for (const [name, r] of Object.entries(rows)) if (r.error) out.left.push(name);
+  // LARU の紹介に参加していた会社：参加の控え・紹介リンク・明細・振込先（暗号）を消す。払った記録は、帳簿として残す（lib/referral/store.ts）
+  try { await forgetMember(db as unknown as RefDb, cid); } catch { out.left.push('referral'); }
   return out;
 }
 

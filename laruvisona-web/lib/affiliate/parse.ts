@@ -160,9 +160,10 @@ function fromLines(raw: string, issues: Set<ParseIssue>): ParsedAd[] {
   }
   return out;
 }
-/** Amazon の URL には、商品の名前が入っていることがある（/商品の名前/dp/…） */
+/** Amazon の URL には、商品の名前が入っていることがある（/商品の名前/dp/…）。LARU の紹介リンクは、いつも LARU HP */
 function nameFromDest(url: string): string {
   const u = httpsUrl(url);
+  if (u && aspOfUrl(u)?.id === 'laru') return 'LARU HP';
   const m = u && /(^|\.)amazon\.co\.jp$/.test(u.hostname) ? /^\/([^/]{3,})\/dp\//.exec(u.pathname)?.[1] : null;
   if (!m) return '';
   try { return tidy(decodeURIComponent(m).replace(/-/g, ' '), 80); } catch { return ''; }

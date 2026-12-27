@@ -82,6 +82,10 @@ test('貼る：足したら商品の画面へ。読めないときは、欄の�
   const r = await hpRegistry.run('aff.add', 'POST', op(good.e, { text: '<a…>', post: POST })); assert.match(r.message!, /1 つ、足しました。\n「一人分の鉢」の記事に入れました。/); assert.deepEqual(r.open, { screen: 'hp.aff.item', params: { site: SITE, id: 'abcdefgh' } });
   const bad = env({ answer: (c) => (c.body?.op === 'add' ? { status: 400, ok: false, data: { error: 'リンクが見つかりませんでした。', field: 'text' } } : undefined) }); assert.deepEqual((await failOf(hpRegistry.run('aff.add', 'POST', op(bad.e, { text: 'x' })))).extra.fields, { text: 'リンクが見つかりませんでした。' });
 });
+test('広告の会社：選んで保存すると、変わった会社だけを書く。2 つそろえば、はじめの画面へ戻る', async () => {
+  const j = env(), r = await hpRegistry.run('aff.join', 'POST', op(j.e, { asp: ['a8', 'rakuten'] })); assert.deepEqual(j.calls.filter((c) => c.method === 'POST').map((c) => c.body), [{ op: 'asp', id: 'rakuten', on: true }]); assert.match(r.message!, /2 つ、登録しました/);
+  const k = env(); await hpRegistry.run('aff.join', 'POST', op(k.e, { asp: [] })); assert.deepEqual(k.calls.filter((c) => c.method === 'POST').map((c) => c.body), [{ op: 'asp', id: 'a8', on: false }]);
+});
 test('話を記事に：下書きに入れて、直す画面へ。上限の文はそのまま・足りない欄はその下に', async () => {
   const say = env({ answer: (c) => (c.path === '/api/ai/affiliate' ? ok({ postId: POST, dropped: 1, missing: ['いくらで買いましたか'] }) : undefined) });
   const r = await hpRegistry.run('aff.write', 'POST', op(say.e, { topic: '鉢', used: '3 年使った', items: [say.id] })); assert.match(r.message!, /1 つ外しました。\n足すと、もっとよくなること：いくらで買いましたか/); assert.deepEqual(r.open, { screen: 'hp.post', params: { site: SITE, id: POST } });

@@ -5,11 +5,18 @@
 */
 export const SAMPLE_PAGES: Record<string, readonly string[]> = {
   ryokan: ['', 'rooms', 'bath', 'dinner', 'guide', 'stay'],
+  daidokoro: ['', 'tools', 'about', 'contact'],
+};
+/** 見本の記事（/demo/<slug>/post/<記事>） */
+export const SAMPLE_POSTS: Record<string, readonly string[]> = {
+  daidokoro: ['hachi-15cm', 'manaita', 'tetsu-18cm', 'mizukiri', 'asagohan', 'utsuwa-6'],
 };
 /** 業種の案内のページ（laruhp.com/hotel など）から、その業種の見本へ */
 export const SAMPLE_OF_INDUSTRY: Record<string, string> = { hotel: 'ryokan' };
 /** laruhp.com の住所 → 中の住所。見本に無い住所は null（404 になる） */
 export function samplePathInside(pathname: string): string | null {
+  const p = /^\/demo\/([a-z0-9-]+)\/post\/([a-z0-9-]+)$/.exec(pathname);
+  if (p) return Object.hasOwn(SAMPLE_POSTS, p[1]) && SAMPLE_POSTS[p[1]].includes(p[2]) ? `/hp-sample/${p[1]}/post/${p[2]}` : null;
   const m = /^\/demo\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/.exec(pathname);
   if (!m || !Object.hasOwn(SAMPLE_PAGES, m[1]) || !SAMPLE_PAGES[m[1]].includes(m[2] ?? '')) return null;
   return `/hp-sample/${m[1]}${m[2] ? `/${m[2]}` : ''}`;

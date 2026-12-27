@@ -98,7 +98,8 @@ export type Block = BlockBase & (
   | { type: 'text'; text: string }
   | { type: 'html'; html: string }
   | { type: 'talk'; messages: Array<{ who: 'them' | 'ai' | 'staff'; text: string; at?: string | null; by?: string }> }
-  | { type: 'copy'; label?: string; text: string; help?: string }
+  /** share：人に送るもの（公開の URL・紹介の文）。端末の共有の画面（LINE・メールなど）を出すボタンも置く。知らない版のアプリでは、コピーだけ（2026-12-28） */
+  | { type: 'copy'; label?: string; text: string; help?: string; share?: boolean }
   | { type: 'chart'; kind: 'bar' | 'line'; labels: string[]; series: Array<{ label: string; values: number[] }>; unit?: string }
   /** marks：number＝順に進める手順（既定）、check＝確かめの一覧（済み ✓・まだ ！） */
   | { type: 'steps'; marks?: 'number' | 'check'; items: Array<{ title: string; text?: string; done: boolean; action?: Action }> }

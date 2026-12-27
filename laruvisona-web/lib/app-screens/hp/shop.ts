@@ -83,7 +83,7 @@ async function shopScreen(e: Env): Promise<Screen> {
   const blocks: Block[] = [];
   const url = shopUrl(site);
   if (url) {
-    blocks.push({ type: 'copy', label: 'ショップの URL（お客さま向け）', text: url });
+    blocks.push({ type: 'copy', label: 'ショップの URL（お客さま向け）', text: url, share: true });
     if (site.published) blocks.push({ type: 'buttons', items: [{ label: 'ショップを見る', open: { url } }, { label: '注文管理', open: toScreen('hp.orders', { site: site.id }) }] });
     else {
       blocks.push({ type: 'note', tone: 'warn', text: 'このサイトは、まだ公開していません。公開すると、上の URL でショップを開けるようになります。',
@@ -434,7 +434,7 @@ function issuedScreen(site: string, name: string, url: string, title = 'カー�
     blocks: [
       { type: 'note', tone: 'warn', text: 'この QR コードと URL は、この画面でだけ出ます。お客様に読み取ってもらうか、保存・共有してお渡しください。' },
       { type: 'qr', text: url, caption: `${name} さんのカード` },
-      { type: 'copy', label: 'カードの URL', text: url },
+      { type: 'copy', label: 'カードの URL', text: url, share: true },
       { type: 'buttons', items: [{ label: 'ポイントカードへ戻る', open: toScreen('hp.loyalty', { site }) }] },
     ],
   };
