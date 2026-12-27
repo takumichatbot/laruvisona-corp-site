@@ -7,6 +7,7 @@ import { checkLinks } from '@/lib/affiliate/watch';
 import { inboxOff, inboxOn, pasteDraft } from '@/lib/affiliate/inbox';
 import { wordpress } from '@/lib/affiliate/wordpress';
 import { readPlan } from '@/lib/hp-account/plan';
+import { refAllowed } from '@/lib/referral/open';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { bringSitePhoto } from '@/lib/site-photo';
 
@@ -38,7 +39,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: 'サイトが見つかりませんでした' }, { status: 404 });
   const w = work(c.ctx, id);
-  try { return NextResponse.json({ ...await viewAffiliate(w), can: w.can }); } catch (e) { return refuse(e, 'GET'); }
+  try { return NextResponse.json({ ...await viewAffiliate(w), can: w.can, partner: refAllowed(c.ctx) }); } catch (e) { return refuse(e, 'GET'); }
 }
 
 type Body = Record<string, unknown>;

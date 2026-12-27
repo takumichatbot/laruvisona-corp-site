@@ -86,6 +86,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/google/places', () => import('@/app/api/google/places/route')],
   ['/api/google/reviews', () => import('@/app/api/google/reviews/route')],
   ['/api/images/upload', () => import('@/app/api/images/upload/route')],
+  ['/api/referral', () => import('@/app/api/referral/route')],
   ['/api/laru/payments', () => import('@/app/api/laru/payments/route')],
   ['/api/laru/payments/connect', () => import('@/app/api/laru/payments/connect/route')],
 ];

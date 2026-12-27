@@ -5,6 +5,7 @@
   読み書きは /api/referral（lib/referral/service.ts）。アプリの hp.partner と同じ中身
 */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/laruhp/AppShell';
 import { createClient } from '@/lib/supabase/client';
@@ -102,6 +103,7 @@ function Main({ view, me, setOpen, say }: { view: View; me: Me; setOpen: (o: 'co
       <ul className={p.pics} style={{ marginTop: 20 }}>{me.images.map((i) => <li key={i.url}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={i.url} alt={`紹介の画像　${i.name}`} width={i.w} height={i.h} loading="lazy" /><a href={i.url} download>{i.name}を保存</a></li>)}</ul>
+      <p className={s.note} style={{ marginTop: 18 }}>LARU HP で作ったブログでは、<Link href="/laruHP/affiliate">アフィリエイト</Link>の「リンクを貼る」に紹介リンクを貼ると、商品カードで出せます。</p>
     </section>
     <div className={p.cols}>
       <section className={s.win}>

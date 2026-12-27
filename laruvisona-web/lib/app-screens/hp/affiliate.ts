@@ -10,14 +10,14 @@ import type { StepKey } from '@/lib/affiliate/roadmap';
 import type { AffPost, AffView } from '@/lib/affiliate/service';
 import { BLOG_LOOKS, introOf, starterSite } from '@/lib/affiliate/starter';
 import { STORY, STORY_KEYS, type Idea, type NextIdea } from '@/lib/affiliate/write';
-import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
+import { failFrom, need, type Env, type Module, type OpEnv } from '../registry';
 import type { ApiResult } from '../internal-api';
 import { AppFail, count, doPath, escapeHtml, fieldError, invalid, isUuid, notFound, oneLine, shortTime, toScreen, vItems, vList, vText, type Action, type Block, type Done, type Field, type Row, type Screen } from '../wire';
 import { siteIdOf, siteSummary } from './common';
 import { widePhoto } from './photo-source';
 
 export const AFF_VER = 7;
-type V = AffView & { can: { write: boolean; admin: boolean } };
+type V = AffView & { can: { write: boolean; admin: boolean }; partner?: boolean };
 type Body = Record<string, unknown>;
 const path = (e: Env) => `/api/sites/${siteIdOf(e)}/affiliate`;
 export async function viewOf(e: Env): Promise<V> { return need(await e.api('GET', path(e)), 'アフィリエイトの様子を読み込めませんでした。') as V; }
@@ -158,6 +158,7 @@ async function joinScreen(e: Env): Promise<Screen> {
     ...(write ? [{ type: 'buttons', items: [{ label: '紹介の文を直す', method: 'POST', path: doPath('aff.about', { site }), input: [{ key: 'about', label: 'サイトの紹介', type: 'textarea', value: about, max: 300, required: true, help: 'どんな人が、何の話を書いているサイトか。' }] }] } as Block] : []),
     { type: 'list', id: 'asps', title: '登録する所', items: list.filter((a) => !a.join!.more || v.aff.asp[a.id]).map(row) },
     { type: 'list', id: 'more', title: 'ほかの会社', items: list.filter((a) => a.join!.more && !v.aff.asp[a.id]).map(row) },
+    { type: 'list', id: 'laru', items: v.partner ? [{ id: 'laru', title: 'LARU の紹介', sub: 'このサイトを作っている LARU を紹介するときのリンク', open: toScreen('hp.partner') }] : [] },
     ...(write ? [{ type: 'form', id: 'joined', title: '登録できたら', fields: [{ key: 'asp', label: '登録できた会社', type: 'multi', value: list.filter((a) => v.aff.asp[a.id]).map((a) => a.id), options: list.map((a) => ({ value: a.id, label: a.name })), help: '選んで保存すると、次へ進みます。' }], submit: { label: '保存する', method: 'POST', path: doPath('aff.join', { site }) } } as Block] : []),
     ...(write && joined && v.road.now === 'asp' ? [{ type: 'buttons', items: [{ label: '1 つで、次へ進む', style: 'primary', method: 'POST', path: doPath('aff.joined', { site }) }] } as Block] : []),
     { type: 'note', tone: 'info', text: 'パスワードや口座の番号は、広告の会社の画面だけに入れてください。LARU には入れません。' },

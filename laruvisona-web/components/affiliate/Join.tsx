@@ -1,6 +1,7 @@
 'use client';
 /* 広告の会社に登録する。登録で聞かれることを、コピーできる形で先に出しておく。2026-12-28（オーナーが見た画像の形） */
 import { useState } from 'react';
+import Link from 'next/link';
 import { ASPS, type AspId } from '@/lib/affiliate/asp';
 import { introOf } from '@/lib/affiliate/starter';
 import { Copy, Err, Field, Go, s, Sheet, Text, type Act, type View } from './kit';
@@ -32,6 +33,7 @@ export function JoinSheet({ view, act, onClose, onDone }: { view: View; act: Act
           </div></div>;
         })}
         {!all && JOINS.some((a) => a.join!.more && !view.aff.asp[a.id]) && <Go kind={3} onClick={() => setAll(true)}>ほかの会社も見る</Go>}
+        {view.partner && <div className={s.asp}><div><b>LARU の紹介</b><small>このサイトを作っている LARU を紹介するときのリンク</small></div><div className={s.acts}><Link className={s.b2} href="/laruHP/partner">リンクを見る</Link></div></div>}
       </div>
       <p className={s.info}>パスワードや口座の番号は、広告の会社の画面だけに入れてください。LARU には入れません。</p>
       <p className={s.note}>登録したら、その会社の画面で、すすめたい商品をさがして「広告リンク」をもらいます。商品ごとに申し込みが要る会社もあります。18 歳より下の人は、保護者の同意が要ることがあります（会社ごとの決まりを見てください）。</p>
