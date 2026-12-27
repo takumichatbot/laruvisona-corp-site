@@ -68,8 +68,8 @@ test('withPageTitle：もう題のあるものは変えない・2 回かけて�
 test('見た目の決まり：見出しだけの節の余白は、h1 でも h2 でも同じに効く', () => {
   for (const preset of DESIGN_PRESETS) {
     const css = designCss(preset.design);
-    assert.match(css, /\.lhp-section:has\(> :is\(h1,h2\):only-child\)\{padding-bottom:0\}/, preset.name);
-    assert.match(css, /\.lhp-section:has\(> :is\(h1,h2\):only-child\) \+ \.lhp-section\{padding-top:/, preset.name);
+    assert.match(css, /\.lhp-section:has\(> :is\(h1,h2\):only-child\),\.lhp-section:has\(> :is\(h1,h2\) \+ \.lhp-section-sub:last-child\)\{padding-bottom:0\}/, preset.name);
+    assert.match(css, /\.lhp-section:has\(> :is\(h1,h2\):only-child\) \+ \.lhp-section,\.lhp-section:has\(> :is\(h1,h2\) \+ \.lhp-section-sub:last-child\) \+ \.lhp-section\{padding-top:/, preset.name);
     assert.doesNotMatch(css, /h2:only-child/, preset.name);
   }
 });

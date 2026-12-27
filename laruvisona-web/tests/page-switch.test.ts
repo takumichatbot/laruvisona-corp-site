@@ -109,3 +109,18 @@ test('配信：開かれたページだけを残し、ほかのページ（の�
   const both = exportToHTML([top, { ...about, blocks: [...about.blocks, contact] }] as never, {} as never, {} as never, '見本の店');
   assert.ok((servePage(both, { page: 'about', base }) as { html: string }).html.includes('<a href="#contact" class="lhp-btn-primary">'));
 });
+
+test('言葉の切り替え：訳してある言葉があるサイトの、メニューの右に。見ているページのまま替わる（2026-12-28）', () => {
+  const at = (page: string, lang: string | null, langs?: string[]) => { const r = servePage(html(2), { page, base: 'https://example.com', lang, langs }); assert.ok(r && r !== 'none'); return r.html; };
+  const item = (h: string) => /<li class="(lhp-nav-langs[^"]*)"[^>]*>([\s\S]*?)<\/li>/.exec(h);
+  assert.equal(item(at('page-about', null)), null, '訳した言葉が無ければ、出さない'); assert.equal(item(at('page-about', null, [])), null);
+  const ja = item(at('page-about', null, ['en', 'ko']))!;
+  assert.equal(ja[2], '<span lang="ja" aria-current="true">日本語</span><a href="https://example.com/page-about?lang=en" hreflang="en" lang="en">EN</a><a href="https://example.com/page-about?lang=ko" hreflang="ko" lang="ko">한국어</a>');
+  const en = item(at('', 'en', ['en', 'ko']))!;
+  assert.match(en[2], /<a href="https:\/\/example\.com" hreflang="ja" lang="ja">日本語<\/a><span lang="en" aria-current="true">EN<\/span>/, '最初のページは、サイトの住所そのもの');
+  assert.ok(!at('', null, ['fr', '"><script>']).includes('lhp-nav-langs'), '知らない言葉は、出さない');
+  // 名前の長いページがいくつもあって、横に置く余りが無いときは、スマホのメニューの中にだけ
+  const many = exportToHTML(Array.from({ length: 9 }, (_, i) => page(`p-${i}`, `とても長い名前のページ ${i}`)) as never, {} as never, {} as never, '見本の店');
+  const wide = servePage(many, { page: '', base: 'https://example.com', langs: ['en'] }); assert.ok(wide && wide !== 'none');
+  assert.equal(item(wide.html)![1], 'lhp-nav-langs lhp-nav-langs-sp'); assert.equal(ja[1], 'lhp-nav-langs');
+});

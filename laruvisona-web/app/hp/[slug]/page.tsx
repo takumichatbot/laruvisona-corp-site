@@ -2,7 +2,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { jsonForScript } from '@/lib/safe-markup';
 import { analyticsJs, cookieNotice, hasAnalytics, privacyLinkOf, siteAnalytics, withoutCookieNotice } from '@/lib/site-analytics';
 import { analyticsTrackingScript,signAnalyticsSite } from '@/lib/analytics-contract';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { canonicalBase, isHostForSite, decodeSlug } from '@/lib/public-site-url';
 import { buildJsonLd, type BusinessInfo } from '@/lib/site-jsonld';
@@ -17,9 +17,15 @@ import { verificationCode } from '@/lib/google-verification';
 import { iconFacts, siteIcons } from '@/lib/site-icon';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
-import { pageWords } from '@/lib/site-words';
+import { bodyWords, pageWords } from '@/lib/site-words';
 import SiteWords from '@/components/SiteWords';
 import { laruFormsFor, withLaruForm } from '@/lib/site-form';
+import { readAffiliate } from '@/lib/affiliate/data';
+import { affiliatePage } from '@/lib/affiliate/page';
+import { fillNews, hasNewsBox, type NewsRow } from '@/lib/news-list';
+import { adsLive } from '@/lib/affiliate/roadmap';
+import { CLICK_JS } from '@/lib/affiliate/stats';
+import { movedPost } from '@/lib/affiliate/wordpress';
 
 // 注: 以前ここで revalidateTag を再エクスポートしていたが、
 // Next.js のページは決められた export しか持てないため、
@@ -129,6 +135,13 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 }
 
 
+/** 公開中の記事（新しい順）。読めなければ空（一覧の節は「まだありません」になる。ページは出す） */
+async function publishedPosts(db: ReturnType<typeof getServiceClient>, siteId: string): Promise<NewsRow[]> {
+  const { data, error } = await db.from('news_posts').select('id, title, category, published_at, image_url').eq('site_id', siteId).eq('published', true).order('published_at', { ascending: false }).limit(200);
+  if (error) console.error('[hp] 記事の一覧を読めません', siteId, error.message);
+  return (data ?? []) as NewsRow[];
+}
+
 export default async function PublishedSitePage({ params, searchParams }: Props) {
   const { slug: rawSlug, page: pageName = '' } = await params;
   const query = (await searchParams) ?? {};
@@ -205,14 +218,24 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     ? translationFor(site.settings_json as Record<string, unknown>, langParam)
     : null;
   const wholeHtml = translation
-    ? applyTranslationToHtml(site.published_html, translation.map)
+    ? applyTranslationToHtml(site.published_html, bodyWords(langParam, translation.map ?? {}))
     : site.published_html;
   // ページがいくつもあるサイト：開かれたページだけを残して、ほかのページへは本物の URL でつなぐ（lib/page-switch.ts）
-  const served = servePage(wholeHtml, { page: pageName, base, lang: translation ? langParam : null });
+  // 訳してある言葉があれば、メニューの右に言葉の切り替えも出す
+  const { words, langs } = pageWords(site.settings_json, translation ? langParam : null, site.published_html);
+  const served = servePage(wholeHtml, { page: pageName, base, lang: translation ? langParam : null, langs });
+  // 前のブログ（WordPress）の URL を開いた人は、移した記事へ送る（lib/affiliate/wordpress.ts）
+  const affiliate = readAffiliate(site.settings_json);
+  const moved = movedPost(affiliate, pageName ? `/${pageName}` : typeof query.p === 'string' ? `/?p=${query.p}` : '');
+  if (moved && (!pageName || served === 'none' || !served)) permanentRedirect(`${base}/post/${moved}`);
   if (served === 'none' || (pageName && !served)) notFound();
   // 「LARUbot とつなぐ」にした問い合わせの欄を、LARUbot の Web フォームで包む（lib/site-form.ts）。訳したページでは、その言葉で出す
   const formLang = translation ? langParam : null;
-  const localizedHtml: string = withLaruForm(served ? served.html : wholeHtml, laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }, undefined, formLang), formLang);
+  const formed: string = withLaruForm(served ? served.html : wholeHtml, laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }, undefined, formLang), formLang);
+  // アフィリエイトの商品カード・比べる表を、いまの商品で作り直して、「PR」の表示を付ける（独自ドメインで公開していないサイトでは、広告を出さない。lib/affiliate/page.ts）
+  const { html: finished, ads: hasAds } = affiliatePage(formed, affiliate, { live: adsLive(site as { custom_domain?: string | null }), siteName: site.name || '' });
+  // 記事の一覧の節：記事への本物のリンクを、はじめから書き込む（lib/news-list.ts）
+  const localizedHtml = hasNewsBox(finished) ? fillNews(finished, await publishedPosts(supabase, site.id), base) : finished;
 
   // Ensure the first <img> in the page is eager-loaded (improves LCP)
   /*
@@ -269,9 +292,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     return url ? [[to, url]] : [];
   }));
 
-  // 訳したページ：押したあとに出る言葉・欄の見本・ポップアップも、その言葉で（lib/site-words.ts）
-  const { words, langs } = pageWords(site.settings_json, translation ? langParam : null, site.published_html);
-
+  // 訳したページ：押したあとに出る言葉・欄の見本・ポップアップも、その言葉で（words。lib/site-words.ts）
   return (
     <>
       <PublishedSite html={withSlot} style={{ minHeight: '100vh' }} />
@@ -295,6 +316,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
       {analyticsToken && (
         <script dangerouslySetInnerHTML={{ __html: analyticsTrackingScript(slug,analyticsToken) }} />
       )}
+      {hasAds && <script dangerouslySetInnerHTML={{ __html: `window.__LHPP=${jsonForScript(served ? served.path : '/')};${CLICK_JS}` }} />}
       {/* Popup */}
       {hasActivePopup && (
         <script src={`/api/popup?slug=${slug}`} data-links={jsonForScript(popupLinks)} defer />

@@ -9,6 +9,7 @@ export type BlockType =
   | 'google-reviews'
   | 'announcement-bar' | 'instagram'
   | 'slides' | 'cards' | 'steps' | 'info-table'
+  | 'aff-cards' | 'aff-table'
   | 'before-after' | 'tabs' | 'team' | 'free'
   | 'shop-grid' | 'shop-item' | 'member-gate';
 

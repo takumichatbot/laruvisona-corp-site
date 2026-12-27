@@ -4,6 +4,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
+import "./photo-picker.css";
 
 type Photo = { id: string; url: string; thumb: string; alt: string; credit?: string; credit_url?: string | null; track?: string | null };
 type Answer = { photos?: Photo[]; more?: boolean; words?: string[]; query?: string; home?: string; from?: string; url?: string; error?: string };

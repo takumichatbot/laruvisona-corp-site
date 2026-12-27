@@ -1,4 +1,5 @@
 import { FAQ_SLUGS } from './laruhp-faq';
+import { samplePathInside, samplePathPublic } from './samples/paths';
 
 export const LARUHP_INDUSTRIES = [
   'restaurant', 'beauty', 'clinic', 'legal', 'construction',
@@ -61,13 +62,18 @@ export const LARUHP_PUBLIC_PATHS = [
 
 const PUBLIC_SET = new Set([...LARUHP_PUBLIC_PATHS, ...PUBLIC_ASSET_PATHS]);
 
+/** 見本のサイト（/demo/<slug>/…）は、LARU HP の管理画面の外にある（lib/samples/paths.ts）。実在のお店ではないので、sitemap には入れない */
 export function internalLaruHpPath(pathname: string): string | null {
+  const sample = samplePathInside(pathname);
+  if (sample) return sample;
   if (!PUBLIC_SET.has(pathname)) return null;
   return pathname === '/' ? '/laruHP' : `/laruHP${pathname}`;
 }
 
 export function publicPathFromLegacy(pathname: string): string | null {
   if (pathname === '/laruHP' || pathname === '/laruHP/') return '/';
+  const sample = samplePathPublic(pathname);
+  if (sample) return sample;
   if (!pathname.startsWith('/laruHP/')) return null;
   const candidate = pathname.slice('/laruHP'.length);
   return PUBLIC_SET.has(candidate) ? candidate : null;

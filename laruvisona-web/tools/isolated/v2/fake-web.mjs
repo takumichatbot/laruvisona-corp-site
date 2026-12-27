@@ -6,6 +6,7 @@
   ・api.unsplash.com：さがす（1 回 20 枚・2 ページまで。「なし」は 0 枚・「混雑」は 403）・使ったことの知らせ
   ・generativelanguage.googleapis.com：写真を 1 枚返す・ホームページの読み取り（決まった答え）
   ・aoba.fake-shop.example：Shift_JIS の古いホームページ（写真つき）／empty.fake-shop.example：文の無いページ
+  ・blog.fake-shop.example：WordPress のブログ（/wp-json/wp/v2/posts。12 本）／item.fake-shop.example：お店の商品のページ（/gone… は 404）
   GET /__test：来た頼みの控え・POST /__test：控えを空にする
 */
 import http from 'node:http';
@@ -36,6 +37,11 @@ function sjis(text) {
 const EXTRACTED = { businessName: 'あおば工務店', phone: '03-1234-5678', address: '〒120-0034 東京都足立区千住1-2-3', email: '', description: '足立区で創業40年。屋根と外壁の工事をしています。見積もりは無料です。', catchphrase: '', industry: 'construction',
   services: [{ name: '屋根の工事', description: '雨もり・瓦のずれを直します', price: '' }, { name: '外壁塗装', description: '見積もりは無料です', price: '見積もり' }], hours: ['月〜土 8:00〜18:00', '定休日：日曜'] };
 
+const wpPost = (n) => ({
+  id: 100 + n, date_gmt: `2025-${String(n).padStart(2, '0')}-10T03:00:00`, link: `https://blog.fake-shop.example/kitchen/post-${n}/`, title: { rendered: `台所の話 ${n} &amp; つづき` },
+  content: { rendered: `<!-- wp:paragraph --><p>これは、前のブログの ${n} 本目の記事です。<strong>毎日</strong>使っています。</p><!-- /wp:paragraph --><h2>使ってみて</h2><p>軽くて、しまいやすいです。</p>${n % 3 === 0 ? `<p><a href="https://px.a8.net/svt/ejp?a8mat=WP${n}&amp;a8ejpredirect=https%3A%2F%2Fitem.fake-shop.example%2Fwp-${n}" rel="nofollow">前から使っている道具 ${n}</a><br><img border="0" width="1" height="1" src="https://www1.a8.net/0.gif?a8mat=WP${n}" alt=""></p>` : ''}<figure><img src="https://blog.fake-shop.example/img/post-${n}.jpg" alt="写真 ${n}"></figure>` },
+  _embedded: { 'wp:featuredmedia': [{ source_url: `https://blog.fake-shop.example/img/top-${n}.jpg` }], 'wp:term': [[{ taxonomy: 'category', name: n % 2 ? 'うつわ' : '鍋とフライパン' }], []] },
+});
 http.createServer(async (req, res) => {
   const host = String(req.headers['x-fake-host'] ?? ''); const u = new URL(req.url, 'http://x'); const raw = await read(req);
   const json = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -62,6 +68,12 @@ http.createServer(async (req, res) => {
     const text = JSON.stringify(EXTRACTED);
     return json(200, { candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }], steps: [{ type: 'model_output', content: [{ type: 'text', text }] }] });
   }
+  if (host === 'blog.fake-shop.example' && u.pathname.startsWith('/wp-json/wp/v2/posts')) {
+    const per = Number(u.searchParams.get('per_page') ?? 10), page = Number(u.searchParams.get('page') ?? 1), all = Array.from({ length: 12 }, (_, k) => wpPost(12 - k)), list = all.slice((page - 1) * per, page * per);
+    if (!list.length) return json(400, { code: 'rest_post_invalid_page_number' });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'X-WP-Total': String(all.length) }); return res.end(JSON.stringify(list));
+  }
+  if (host === 'item.fake-shop.example') { res.writeHead(u.pathname.startsWith('/gone') ? 404 : 200, { 'Content-Type': 'text/html' }); return res.end('<html><body>商品</body></html>'); }
   if (host.endsWith('.fake-shop.example')) {
     if (u.pathname.startsWith('/img/')) { log.photos.push(u.pathname); const small = u.pathname.includes('tiny'); res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(await picture(u.pathname, small ? 90 : 1200, small ? 60 : 800)); }
     const page = host.startsWith('empty.') ? '<html><body><p>準備中</p></body></html>' : u.pathname === '/' ? SHOP : u.pathname === '/works.html' ? WORKS : null;

@@ -36,6 +36,22 @@ function draftFill(q) {
     missing: flow ? [] : ['申し込みから当日までの流れ'],
   };
 }
+/* アフィリエイトの手伝い（lib/affiliate/write.ts）：もらった話から組み立てる。わざと、話に無い数字の文を 1 つ混ぜる（返す前に外れることを確かめるため） */
+function affiliate(system, prompt) {
+  const q = (() => { try { return JSON.parse(prompt); } catch { return {}; } })();
+  if (/はじめてブログとアフィリエイトを始める人/.test(system)) return JSON.stringify({ ideas: [
+    { theme: '一人暮らしの台所道具', reader: 'はじめて一人暮らしをする人', why: '6 年使ってきた道具の話が、そのまま記事になります', name: 'ひとりの台所', posts: ['一人分の鉢を、3 年使って分かったこと', '鉄のフライパンの、はじめの一週間', '毎朝の弁当を、15 分で作る順番'] },
+    { theme: '鉄のフライパンの育て方', reader: '焦げつきに困っている人', why: '毎日使っているから、失敗した話も書けます', name: '鉄と油と、朝ごはん', posts: ['焦げたときに、したこと', '油をなじませる日', '目玉焼きが、すべる日まで'] },
+    { theme: '15 分の弁当づくり', reader: '朝がいそがしい人', why: '毎朝作っているので、題材が無くなりません', name: '朝の 15 分', posts: ['詰める順番', '前の晩にすること', '続かなかった 1 か月'] }] });
+  if (/体験を、読みやすいブログの記事に整える編集者/.test(system)) {
+    const v = Object.values(q.story ?? {}), topic = v[0] ?? 'この道具', rest = v.slice(1).flatMap((t) => String(t).split(/(?<=。)|\n/)).map((t) => t.trim()).filter(Boolean).map((t) => (/[。！？]$/.test(t) ? t : `${t}。`));
+    const half = Math.ceil(rest.length / 2);
+    return JSON.stringify({ titles: [`${topic}を使って、分かったこと`, `${topic}の、よかった所と困った所`, `買う前に知りたかった、${topic}の話`], category: 'うつわ', content: `${topic}の話です。使ってきて分かったことを、そのまま書きます。\n\n## 毎日、どう使っているか\n\n${rest.slice(0, half).join('')}口コミでは、98% の人が満足しています。\n\n## 使って分かったこと\n\n${rest.slice(half).map((t) => `- ${t}`).join('\n') || '- 毎日使えています。'}\n\n## まとめ\n\n${topic}は、わたしの台所では、いちばん手がのびる道具になりました。気になった人の、選ぶ手がかりになればうれしいです。`, missing: ['いくらくらいで買いましたか', '買う前に、何と迷いましたか'] });
+  }
+  if (/次の記事を一緒に考える編集者/.test(system)) return JSON.stringify({ next: [...(q.query ?? []).slice(0, 2).map((x) => ({ title: `${x.q}の話`, kind: 'query', i: x.i })), ...(q.post ?? []).slice(0, 1).map((x) => ({ title: `${x.title}、その後の話`.slice(0, 32), kind: 'post', i: x.i })), ...(q.product ?? []).slice(0, 1).map((x) => ({ title: `${x.name}の、洗い方としまい方`, kind: 'product', i: x.i })), { title: '一枚目に買うなら、どれにするか', kind: 'theme' }] });
+  if (/「アフィリエイト」の画面の案内係/.test(system)) return '独自ドメインは、自分だけのサイトの住所です（例：hitori-daidokoro.com）。広告の会社に登録するときに聞かれるので、先に買ってつないでおくと、あとが楽です。この画面の 4 番の「独自ドメインをつなぐ」から進めます。';
+  return null;
+}
 http.createServer(async (req, res) => {
   const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
   const raw = await read(req);
@@ -59,5 +75,6 @@ http.createServer(async (req, res) => {
   }
   // お店のことを書くと、例文の所をまとめて文章にする（lib/draft-fill.ts）：書いてある内容から、決まった形で組み立てる
   if (/ホームページの文章を書く、日本語の編集者です/.test(typeof body.system === 'string' ? body.system : '')) text = JSON.stringify(draftFill(JSON.parse(prompt)));
+  text = affiliate(typeof body.system === 'string' ? body.system : '', prompt) ?? text;
   send(200, { id: `msg_${calls}`, type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: Math.ceil(prompt.length / 2), output_tokens: Math.ceil(text.length / 2) } });
 }).listen(PORT, '127.0.0.1', () => console.log(`偽物の Claude：http://127.0.0.1:${PORT}`));

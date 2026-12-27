@@ -30,6 +30,7 @@ import { bareUrl, loadSite, publicUrl, sObj, sText, type SiteRow } from './commo
 import { CONTACT_OWN, contactField, contactParts, contactValues, linkNow } from './contact-form';
 import { linkFields, linkValue } from './link-field';
 import { photoPlace, type PhotoPlace } from './photo-source';
+import { NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
 import { isPlaceType } from './place';
 
 /* ── サイトの中身（ページの並び）。1 ページの古い形（配列）は、アプリの編集と同じく「トップページ」1 枚として扱い、保存は v2 ── */
@@ -105,6 +106,14 @@ function toField(f: FieldDef, value: unknown, ro: boolean, photo?: PhotoPlace): 
       const n = typeof value === 'number' ? value : value === '' || value == null ? null : Number(value);
       return { ...base, type: 'number', value: n !== null && Number.isFinite(n) ? n : null, ...(f.min !== undefined ? { min: f.min } : {}), ...(f.max !== undefined ? { max: f.max } : {}) };
     }
+    // アフィリエイトの商品・表から選ぶ（選べるものは withPicks が入れる）
+    case 'pick': {
+      const options = f.options ?? [], on = picked(value, options);
+      const help = options.length ? f.hint : NO_PICKS;
+      const one = { type: 'select' as const, options };
+      return !f.many ? { ...base, help, ...one, value: on[0] ?? null }
+        : { ...base, help, type: 'repeat', fields: [{ key: 'value', label: '商品', ...one, value: null }], value: on.map((v, i) => ({ id: `i${i}`, value: v })), add_label: '商品を足す', max: options.length ? 12 : 0 };
+    }
     case 'list': {
       const rows = Array.isArray(value) ? value : [];
       if (f.ofStrings) {
@@ -170,6 +179,10 @@ function parseValue(f: FieldDef, v: unknown, key: string, before: unknown): unkn
       if ((f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) throw fieldError(key, `${f.min ?? ''}〜${f.max ?? ''} の数で入れてください。`);
       return n;
     }
+    case 'pick': {
+      const on = picked(Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? (x as Values).value : x)) : v, f.options ?? []);
+      return f.many ? [...new Set(on)].slice(0, 12) : on[0] ?? '';
+    }
     case 'list': {
       if (!Array.isArray(v)) throw fieldError(key, '入れ直してください。');
       const rows = v.filter((x): x is Values => !!x && typeof x === 'object' && !Array.isArray(x));
@@ -201,7 +214,8 @@ function themeColor(site: SiteRow, block: SiteBlock, key: string): { role: Color
   return HEX.test(color) ? { role, color } : null;
 }
 /** 画面に出す項目。配色に合わせている色は、いま見えている色を出して、そのことを書く。本格予約のときに使わない項目は出さない */
-function blockField(site: SiteRow, block: SiteBlock, f: FieldDef, ro: boolean): Field {
+function blockField(site: SiteRow, block: SiteBlock, raw: FieldDef, ro: boolean): Field {
+  const f = withPicks(raw, site.settings_json);
   const theme = f.type === 'color' ? themeColor(site, block, f.key) : null;
   const field = toField(theme ? { ...f, hint: `いまは、サイト全体の「${ROLE_LABEL[theme.role]}」に合わせています。ここで選ぶと、この節だけの色になります` } : f, theme ? theme.color : fieldValue(block, f), ro, photoPlace(block.type, site.industry));
   return { ...field, ...(block.type === 'booking' && SIMPLE_BOOKING.has(f.key) ? { show_if: { key: 'mode', in: ['simple', 'calendar'] } } : {}), ...(FINE_FIELD.test(f.key) ? { fine: true } : {}) };
@@ -279,7 +293,7 @@ async function pageScreen(e: Env): Promise<Screen> {
       // 節を足す：種類を選んで足し、足した節の画面を開く（戻るとこのページ）
       ...(write ? { add: { label: '節を足す', method: 'POST' as const, path: doPath('edit.block.add', q),
         input: [{ key: 'type', label: '足す節（いちばん下に足します）', type: 'select' as const, required: true, value: null,
-          options: Object.entries(BLOCK_DEFS).filter(([type]) => drawsNewParts(e) || !NEW_PARTS.has(type)).map(([type, d]) => ({ value: type, label: d.label, help: d.purpose })) }] } } : {}),
+          options: Object.entries(BLOCK_DEFS).filter(([type]) => draws(e, type)).map(([type, d]) => ({ value: type, label: d.label, help: d.purpose })) }] } } : {}),
     },
     {
       type: 'form', id: 'page', title: 'このページの設定',
@@ -305,9 +319,13 @@ async function pageScreen(e: Env): Promise<Screen> {
  * アプリのプレビューは、アプリの中に入っている部品で描く。この 4 つを描けるのは、screens=5 からのアプリ（それより前の版では、プレビューに出ない）。
  * 前の版のアプリには、「節を足す」に出さない（足したのにプレビューに出ない、とならないように）。Web で足してあった節は、直せるようにして、ひとこと添える。
  */
-const NEW_PARTS = new Set(['slides', 'cards', 'steps', 'info-table']);
-const NEW_PARTS_VER = 5;
-const drawsNewParts = (e: Env): boolean => (e.ver ?? 1) >= NEW_PARTS_VER;
+const NEW_PARTS: Readonly<Record<string, number>> = {
+  slides: 5, cards: 5, steps: 5, 'info-table': 5,
+  // アフィリエイトの商品カード・比べる表（2026-12-28）
+  'aff-cards': 7, 'aff-table': 7,
+};
+/** このアプリのプレビューが、その節を描けるか */
+const draws = (e: Env, type: string): boolean => (e.ver ?? 1) >= (NEW_PARTS[type] ?? 1);
 
 async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}): Promise<Screen> {
   const { site } = await loadSite(e);
@@ -347,7 +365,7 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
   } else {
     blocks.push({ type: 'note', tone: 'info', text: 'この節の中身は、パソコンの「これまでの編集画面」で直せます。ここでは、並べ替えと削除ができます。' });
   }
-  if (NEW_PARTS.has(block.type) && !drawsNewParts(e)) {
+  if (!draws(e, block.type)) {
     blocks.unshift({ type: 'note', tone: 'info', text: 'この節は、公開したページには出ます。このアプリのプレビューに出すには、アプリを最新の版に更新してください。' });
   }
   if (isB(block)) {
@@ -560,7 +578,7 @@ const ops: Module['ops'] = {
       needWrite(e);
       const type = vText(e.values, 'type') ?? e.params.type ?? '';
       if (!Object.hasOwn(BLOCK_DEFS, type)) throw fieldError('type', '足す節を選んでください。');
-      if (NEW_PARTS.has(type) && !drawsNewParts(e)) throw fieldError('type', 'この節を足すには、アプリを最新の版に更新してください。');
+      if (!draws(e, type)) throw fieldError('type', 'この節を足すには、アプリを最新の版に更新してください。');
       const { site, version } = await loadSite(e);
       const doc = docOf(site);
       const { page, index } = pageOf(doc, e);
@@ -614,7 +632,7 @@ const ops: Module['ops'] = {
       for (const f of def.fields) {
         if (!Object.hasOwn(values, f.key) || (block.type === 'contact' && CONTACT_OWN.has(f.key))) continue;
         const before = (next.data as Record<string, unknown>)[f.key];
-        const value = parseValue(f, values[f.key], f.key, before);
+        const value = parseValue(withPicks(f, site.settings_json), values[f.key], f.key, before);
         if (f.type === 'color' && value === themeColor(site, block, f.key)?.color) continue;   // 配色に合わせている色を、そのまま送ってきた
         if (before === undefined && (value === '' || value === false)) continue;               // 空のままの項目を、書き足さない
         if (JSON.stringify(value) !== JSON.stringify(before)) next = editStudioBlock(next, f.key, value);

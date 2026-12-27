@@ -14,6 +14,7 @@ import {
   AppFail, count, doPath, fieldError, invalid, isUuid, notFound, shortTime, toScreen, vText,
   type Action, type Block, type Done, type Row, type Screen,
 } from '../wire';
+import { AFF_VER } from './affiliate';
 import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sBool, sText, siteIdOf, type SiteRow } from './common';
 import { MORE_ROW, moreLink } from './site-more';
 import { contactCounts } from './contacts';
@@ -52,7 +53,7 @@ const clientPlan = (usable: boolean): Block => (usable
 /* ── ホーム ── */
 type MenuRow = { id: string; title: string; sub?: string; screen: string; badge?: number; paid?: string };
 /** サイトのメニュー（Web の道しるべ lib/laruhp-nav.ts と同じ束ね方。アプリに入れた画面だけを出す） */
-function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean; client: boolean }): Array<{ title: string; rows: MenuRow[] }> {
+function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean; client: boolean; ver?: number }): Array<{ title: string; rows: MenuRow[] }> {
   return [
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
@@ -62,8 +63,9 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: bo
     ] },
     { title: '集客', rows: [
       { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
+      ...((o.ver ?? 1) >= AFF_VER ? [{ id: 'aff', title: 'アフィリエイト', sub: '使った物の話を書いて、広告の会社から報酬を受け取る', screen: 'hp.aff' }] : []),
       { id: 'seo', title: 'SEO設定', sub: '検索に出す店名・説明文・住所・営業時間', screen: 'hp.seo' },
-      { id: 'calendar', title: 'カレンダー', sub: '記事を公開する日・これから公開する記事', screen: 'hp.calendar' },
+      { id: 'calendar', title: '記事の予定', sub: '記事を公開する日・これから公開する記事', screen: 'hp.calendar' },
       { id: 'translate', title: '多言語翻訳', sub: '英語・中国語・韓国語のページを AI で作る', screen: 'hp.translate' },
       { id: 'popups', title: 'ポップアップ', sub: 'サイトを見ている人に出す、催しなどのお知らせ', screen: 'hp.popups' },
       { id: 'abtest', title: 'A/Bテスト', sub: '2 つの案を半分ずつ見せて、問い合わせが多い方を選ぶ', screen: 'hp.abtest' },
@@ -174,7 +176,9 @@ async function homeScreen(e: Env): Promise<Screen> {
       blocks: [...(agency ? [{ type: 'list' as const, id: 'plan', items: [AGENCY_ROW] }] : []),
         staff ? { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作るのは、サイトを預かっている代理店の方です。できあがると、ここに出ます。' } : admin
         ? { type: 'note', tone: 'info', text: 'まだサイトがありません。いくつかの質問に答えると、業種に合う構成でサイトの下書きを作れます。', action: { label: 'サイトを作る', style: 'primary', open: { native: 'hp.new-site', id: 'new' } } }
-        : { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作れるのは、会社の管理者です。' }],
+        : { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作れるのは、会社の管理者です。' },
+        // お店ではなく、ブログで紹介したい人の入口
+        ...(admin && !staff && (e.ver ?? 1) >= AFF_VER ? [{ type: 'list' as const, id: 'aff', items: [{ id: 'aff', title: 'アフィリエイトのサイトを作る', sub: '使っている物の話を書いて、広告の会社から報酬を受け取る', open: toScreen('hp.aff.make') }] }] : [])],
     };
   }
   const site = (isUuid(e.params.site) ? sites.find((s) => s.id === e.params.site) : null) ?? sites[0];
@@ -245,7 +249,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });
   }
 
-  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin, client })) {
+  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin, client, ver: e.ver })) {
     const items: Row[] = g.rows.map((r) => {
       const locked = !!r.paid && !planHas(plan, r.paid);
       return {

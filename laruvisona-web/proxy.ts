@@ -287,11 +287,15 @@ export async function proxy(request: NextRequest) {
   //                   正規URLへ308で転送するだけなので、
   //                   別サイトの本文がこのホストに出ることはない。
   const isLegacyPostLink = /^\/hp\/post\/[^/]+\/?$/.test(pathname);
+  // はじめの写真（制作スタジオが置く見本の写真）は、こちらの置き場所のファイル。独自ドメインのサイトでも、そのまま返す
+  //（前は、独自ドメインで開くと、見本の写真だけが出なかった。2026-12-28）
+  const isStarterPhoto = /^\/(?:studio|salon|company\/concepts)\/[\w./-]+\.(?:avif|webp|png|jpe?g)$/i.test(pathname);
   if (
     !isSystemHost &&
     !pathname.startsWith('/_next') &&
     !pathname.startsWith('/api') &&
-    !isLegacyPostLink
+    !isLegacyPostLink &&
+    !isStarterPhoto
   ) {
     // /favicon.ico（リンクの無いところから、ブラウザや道具が決まって読みに来る）は、そのサイトのアイコンを返す（会社のアイコンを出さない）
     const sitePath = pathname === '/' ? '' : pathname === '/favicon.ico' ? '/site-icon.png' : pathname;

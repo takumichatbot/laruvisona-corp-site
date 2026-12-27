@@ -10,5 +10,7 @@ const OWN_HOST = /^(?:(?:www\.)?laruvisona\.jp|(?:www\.)?laruhp\.com|localhost|1
 export function isOwnPage(path: string | null | undefined, host: string | null): boolean {
   const p = path ?? '';
   if (/^\/hp(?:\/|$)/.test(p)) return false;
+  // 業種別の見本のサイト（laruhp.com/demo/<slug>。中の住所は /hp-sample/<slug>）：お客さまのサイトと同じ見え方にする（会社のチャット・計測・なめらかなスクロールを付けない）
+  if (/^\/(?:hp-sample|demo)\/./.test(p)) return false;
   return host === null || OWN_HOST.test(host) || /^\/laruHP(?:\/|$)/.test(p);
 }

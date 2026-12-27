@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { hpContext, type HpDb } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, postPublishRefusal, siteAdminRefusal, siteOwner, siteWriteRefusal, type SiteOwner } from '@/lib/hp-account/scope';
 import { readNewsPost, validNewsId } from '@/lib/news-post-contract';
+import { absorbForPost } from '@/lib/affiliate/post-save';
 
 // 読み書きは service role（RLSバイパス）。所有権はここで検証する。
 // 今の形は Supabase、LARU アカウントの形は新しい DB（lib/hp-account/context.ts の ctx.service()）
@@ -67,10 +68,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ postId
   const publishing = postPublishRefusal(ctx.scope, updates, ownership.owned.published === true);
   if (publishing) return publishing;
 
+  // 本文に、広告の会社のコードがそのまま貼ってあったら、商品カードにする（lib/affiliate）
+  const cards = await absorbForPost(ctx, ownership.owned.site_id, updates);
+
   const { data, error } = await service.from('news_posts')
     .update({ ...updates, updated_at: new Date().toISOString() }).eq('id', postId).select().single();
   if (error) return NextResponse.json({ error: '記事を保存できませんでした' }, { status: 503 });
-  return NextResponse.json({ post: data });
+  return NextResponse.json({ post: data, ...(cards ? { cards } : {}) });
 }
 
 // 消すのは admin だけ（LARU アカウント）

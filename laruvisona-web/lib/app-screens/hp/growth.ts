@@ -3,7 +3,7 @@
   ・ポップアップ：一覧（有効／無効）・作成と編集（トリガー・文面・色・表示回数）・有効化と無効化・削除。保存先はサイトの設定（popups）
   ・多言語翻訳：英語・中国語・韓国語。AI翻訳を実行／再翻訳・翻訳サンプル・言語別の URL
   ・ヒートマップ：クリック（アプリが点を描く）・スクロール到達率。種類とデバイスの切り替え
-  ・カレンダー：記事の公開日・予約日を月の表で。未予約の下書きに、公開日を設定（その日の 9 時に出す）
+  ・記事の予定（2026-12-28 まで「カレンダー」。LARUbot の「活動・カレンダー」と紛らわしいため）：記事の公開日・予約日を月の表で。未予約の下書きに、公開日を設定（その日の 9 時に出す）
   ・会話ログ：サイトに置いた LARUbot の会話（新しい 50 件）・AI分析（FAQ・課題抽出）・リードスコア分析
   読み書きは、今ある API をそのまま使う。言葉は、専門の言葉（トリガー・CTA・ビューポートなど）を使わずに書く（2026-12-23）
 */
@@ -278,7 +278,7 @@ async function calendarScreen(e: Env): Promise<Screen> {
     ...(canWrite(e.ctx) ? { add: { label: '記事を書く', open: toScreen('hp.post', { site: site.id, id: 'new' }) } } : {}) });
   if (drafts.length && admin) blocks.push({ type: 'note', tone: 'info', text: '行の「…」から、公開する日を決められます。決めた記事は、その日の 9 時に自動で公開します。' });
   if (!admin) blocks.push({ type: 'note', tone: 'info', text: '公開日の予約は、会社の管理者だけができます。' });
-  return { screen: 'hp.calendar', title: 'カレンダー', sub: site.name, blocks };
+  return { screen: 'hp.calendar', title: '記事の予定', sub: site.name, blocks };
 }
 
 /* ── 会話ログ ── */
