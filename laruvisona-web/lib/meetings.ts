@@ -105,8 +105,9 @@ const OPEN: Record<string, string> = { '': '日時を選ぶページを開く', 
 /** 部品が出ないときに、日程調整のページへのボタンに替えるまでの時間 */
 const BACK_MS = 8000;
 const CSS = 'laru-schedule[data-lhp]{display:block;max-width:720px;min-height:320px;margin:32px auto 0;text-align:left}.lhp-meet-open{margin:32px 0 0;text-align:center}.lhp-meet-open a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 28px;border-radius:var(--lhp-btn-r,999px);background:var(--lhp-accent,#0f172a);color:var(--lhp-on-accent,#fff);font-weight:700;text-decoration:none}laru-schedule[data-lhp]>.lhp-meet-open{visibility:hidden}';
-/** 色と角の丸みは、サイトのボタンから引き継ぐ（el：<laru-schedule>・a：ページを開くボタン） */
-const LOOK = `var look=function(el,a){try{var c=getComputedStyle(a);el.style.setProperty('--laru-accent',c.backgroundColor);el.style.setProperty('--laru-on-accent',c.color);el.style.setProperty('--laru-radius',c.borderTopLeftRadius)}catch(e){}};`;
+/** 色はサイトのボタンから、角の丸みと線の色はサイトのカードから引き継ぐ（el：<laru-schedule>・a：ページを開くボタン・at：置く所） */
+const LOOK = `var look=function(el,a,at){try{var c=getComputedStyle(a),d=getComputedStyle(at),set=function(n,v){v=(v||'').trim();if(v)el.style.setProperty(n,v)};
+    set('--laru-accent',c.backgroundColor);set('--laru-on-accent',c.color);set('--laru-radius',d.getPropertyValue('--lhp-r'));set('--laru-line',d.getPropertyValue('--lhp-d-line'))}catch(e){}};`;
 const RUN = `<script>
 (function(){
   var backs=[];
@@ -114,11 +115,11 @@ const RUN = `<script>
   window.lhpMeetBack=function(){backs.forEach(function(b){b()})};
   [].forEach.call(document.querySelectorAll('laru-schedule[data-lhp]'),function(el){
     var p=el.querySelector('.lhp-meet-open'),end=false;if(!p)return;
-    look(el,p.querySelector('a'));
+    look(el,p.querySelector('a'),el);
     /* 部品を読み込めないときは、日程調整のページを開くボタンにする（予約の入口を無くさない）。止めてあるとき（stopped）は、部品の案内のまま */
     var back=function(){if(end||!el.parentNode)return;end=true;el.parentNode.insertBefore(p,el);el.parentNode.removeChild(el)};
     backs.push(back);
-    el.addEventListener('laru-schedule:ready',function(){end=true});
+    el.addEventListener('laru-schedule:ready',function(){end=true;el.style.minHeight='0'});
     el.addEventListener('laru-schedule:failed',function(e){if(end)return;if(e.detail&&e.detail.reason&&e.detail.reason!=='network'){end=true;return}e.preventDefault();back()});
     el.addEventListener('laru-schedule:accepted',function(e){end=true;
       if(!(e.detail&&e.detail.preview)&&typeof gtag==='function')gtag('event','form_submit',{event_category:'contact',event_label:'meeting'})});
@@ -157,7 +158,7 @@ export function previewMeetings(html: string): string {
   window.lhpMeetShow=function(){if(!window.customElements||!customElements.get('laru-schedule'))return;
     [].forEach.call(document.querySelectorAll('[data-lhp-meet]'),function(b){
       var a=document.createElement('a'),t=document.createElement('p'),el=document.createElement('laru-schedule');t.className='lhp-meet-open';a.textContent=W;t.appendChild(a);b.parentNode.insertBefore(t,b);
-      el.setAttribute('data-lhp','');el.setAttribute('heading','off');el.setAttribute('preview','');look(el,a);t.remove();
+      el.setAttribute('data-lhp','');el.setAttribute('heading','off');el.setAttribute('preview','');look(el,a,b);t.remove();
       el.definition={title:b.getAttribute('data-name')||'打ち合わせ',description:'',minutes:Number(b.getAttribute('data-minutes'))||30,place:'meet'};
       b.innerHTML='';b.appendChild(el);
     });};

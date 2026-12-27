@@ -25,7 +25,7 @@ const failures = [];
 async function check(name, fn) {
   await roomy(STATE);
   try { await fn(); okCount++; console.log(`OK｜${name}`); }
-  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
+  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); try { await page.screenshot({ path: path.join(STATE, 'web-ng.png') }); console.log(`  いまの画面：${page.url()} → ${path.join(STATE, 'web-ng.png')}`); } catch { /* 画面を開く前 */ } }
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 const eq = (a, b, what) => assert(a === b, `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
