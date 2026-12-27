@@ -66,7 +66,7 @@ import { growing, oneLine, refitAreas } from './grow';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
 import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, runningOnDevice, storeProducts } from './billing';
-import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, NUMBER_FEE, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, itemKey, numberFeeNote, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
+import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, NUMBER_FEE, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, WEB_FORM_NOTE, itemKey, numberFeeNote, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
 import { isAppleTx, storeKind, type StoreTx } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
@@ -1904,11 +1904,8 @@ function openRef(t: Ticket, svc: ScreenSvc, ref: Ref, reloadSelf: () => unknown)
     // 編集の画面：戻ると、開いた元の画面（公開の準備など）を読み直す
     if (ref.kind === 'native' && ref.target === 'hp.editor') { hpSite = ref.id; return child((back) => openSite(ref.id, { back: () => back(true), focus: ref.focus })); }
     if (ref.kind === 'screen') return child((back) => laruScreen(svc, ref.screen, ref.params, back));
-    // HP の画面から、電話・チャット・SEO の画面へ（フォームの受付は、アプリの専用の画面で出す。view=edit：フォームそのものを直す一覧）
-    if (ref.kind === 'laru') {
-      const forms = ref.service === 'chat' && ref.screen === FORMS_SCREEN;
-      return child((back) => (forms && ref.params.view !== 'edit' ? formReceiptsScreen(back) : laruScreen(ref.service, ref.screen, forms ? {} : ref.params, back)));
-    }
+    // HP の画面から、電話・チャット・SEO の画面へ（フォームの受付は、アプリの専用の画面で出す）
+    if (ref.kind === 'laru') return child((back) => (ref.service === 'chat' && ref.screen === FORMS_SCREEN ? formReceiptsScreen(back) : laruScreen(ref.service, ref.screen, ref.params, back)));
     if (ref.target === 'call.reception') return child((back) => receptionScreen(ref.id, back));
     if (ref.target === 'chat.conversation') return child((back) => conversationScreen(ref.id, back));
     return child((back) => articleScreen(ref.id, back));
@@ -4451,6 +4448,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     feeNote,
     h('div', { class: 'plan-list', 'data-testid': `plans-list-${service}` }, ...plans.map(card)),
     service === 'hp' || service === 'bot' ? h('p', { class: 'plan-lead', 'data-testid': 'plans-ai-note', text: AI_REPLY_NOTE }) : null,
+    service === 'hp' || service === 'bot' ? h('p', { class: 'plan-lead', 'data-testid': 'plans-form-note', text: WEB_FORM_NOTE }) : null,
     options.length ? h('h2', { class: 'section-title', text: 'オプション（LARU CALL）' }) : null,
     options.length ? h('p', { class: 'plan-lead', 'data-testid': 'plans-options-note', text: OPTION_NOTE }) : null,
     options.length ? h('div', { class: 'plan-list', 'data-testid': 'plans-options' }, ...options.map(card)) : null,

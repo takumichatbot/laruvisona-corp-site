@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, ITEMS, NUMBER_FEE, OPTIONS, PLANS, SALES_CALL_NOTE, SERVICE_ORDER, googleReason, itemByStoreId, numberFeeNote, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
+import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, ITEMS, NUMBER_FEE, OPTIONS, PLANS, SALES_CALL_NOTE, SERVICE_ORDER, WEB_FORM_NOTE, googleReason, itemByStoreId, numberFeeNote, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
 import { NUMBER_FEE as SERVER_FEE } from '../lib/store/catalog.ts';
 import { AI_REPLIES_PER_MONTH } from '../lib/laruhp-facts.ts';
 
@@ -104,4 +104,5 @@ test('チャットの AI の返事の月の回数：買う前に、プランの�
   for (const d of PLANS.filter((x) => x.service === 'seo' || x.service === 'call')) assert.equal(d.rule, undefined);
   assert.equal(FREE_BOT_NOTE, '（AI の返事は 1 か月 100 回まで）', '無料プランの分も、いまの契約の行で分かる');
   assert.match(AI_REPLY_NOTE, /翌月 1 日まで AI の返事を休みます。お問い合わせはそのまま届き/, '達したあとに起きることも書く');
+  for (const x of ['無料プランでは 1 つ', '1 か月 50 件まで', '50 個まで', '受付の数に上限はありません', '「by LARU」を消す', '自動のお返事の文を直す']) assert.ok(WEB_FORM_NOTE.includes(x), `Web フォームの、無料と有料のちがい（「Web の返事 14」の 2 章）：${x}`);
 });

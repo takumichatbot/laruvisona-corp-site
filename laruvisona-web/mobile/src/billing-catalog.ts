@@ -41,6 +41,8 @@ const aiReplies = (n: number, chat = false, of = '') => `${chat ? 'チャット�
 export const FREE_BOT_NOTE = '（AI の返事は 1 か月 100 回まで）';
 /** 回数に達したあとのこと（LARUbot と LARU HP のプランの一覧の下に、1 回だけ出す） */
 export const AI_REPLY_NOTE = 'AI の返事が月の回数に達すると、翌月 1 日まで AI の返事を休みます。お問い合わせはそのまま届き、アプリから返信できます。';
+/** Web フォームの、無料と有料のちがい（larubot の「Web の返事 14」の 2 章。どの有料プランでも同じなので、同じ 2 つの一覧の下に 1 回だけ出す） */
+export const WEB_FORM_NOTE = 'LARUbot の Web フォームは、無料プランでは 1 つ・受付は 1 か月 50 件までです。LARUbot か LARU HP の有料プランでは 50 個まで作れて、受付の数に上限はありません。フォームの下の「by LARU」を消すことと、自動のお返事の文を直すこともできます。';
 
 /** 安い順（画面もこの順に出す） */
 export const PLANS: PlanDef[] = [
