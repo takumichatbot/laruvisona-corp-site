@@ -15,6 +15,7 @@ import { DARK, groundClass, hexRgb, inkOn, labelOn, LIGHT, readableTheme, readab
 import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeCssColor } from '@/lib/safe-markup';
 import { analyticsJs, cookieNotice, hasAnalytics, privacyLinkOf, siteAnalytics } from '@/lib/site-analytics';
 import { PARTS_CSS, SAY_FOR_JS, SLIDES_JS, renderCards, renderInfoTable, renderSlides, renderSteps } from '@/lib/html-parts';
+import { meetingBox } from '@/lib/meetings';
 import { readAffiliate, type Affiliate } from './affiliate/data';
 import { affCardsBox, affTableBox, affiliatePage } from './affiliate/page';
 import { contactFormHtml, OWN_FORM_JS, thanksJs } from '@/lib/contact-form-html';
@@ -970,6 +971,17 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   ${d['subtext'] ? `<p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>` : ''}
   <div class="aff-cards">${made.html}</div>
 </section><!--/lhp-aff-sec-->`;
+    }
+
+    // 打ち合わせの予約（LARUbot の日程調整。lib/meetings.ts）：リンクを選ぶまでは、サイトに出さない
+    case 'meeting': {
+      const box = meetingBox(d);
+      return box && `
+<section data-lhp-anim class="lhp-section" id="meeting">
+  ${d['heading'] ? `<h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>` : ''}
+  ${d['subtext'] ? `<p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>` : ''}
+  ${box}
+</section>`;
     }
 
     case 'larubot':

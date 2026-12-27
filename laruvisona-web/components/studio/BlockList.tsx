@@ -10,6 +10,7 @@ import {
   Users,
   CircleHelp,
   Clock,
+  CalendarClock,
   CalendarDays,
   Mail,
   Columns2,
@@ -71,6 +72,7 @@ const icons: Record<string, typeof Layers3> = {
   'info-table': Table2,
   'aff-cards': Tag,
   'aff-table': Scale,
+  meeting: CalendarClock,
 };
 export function BlockIcon({ type }: { type: string }) {
   const Icon = icons[type] || Layers3;

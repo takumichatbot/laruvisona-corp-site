@@ -19,6 +19,7 @@ import { loadPublishedPresentation, type SiteRow } from '@/lib/published-present
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
 import { bodyWords, pageWords } from '@/lib/site-words';
 import SiteWords from '@/components/SiteWords';
+import { withMeetings } from '@/lib/meetings';
 import { laruFormsFor, withLaruForm } from '@/lib/site-form';
 import { readAffiliate } from '@/lib/affiliate/data';
 import { affiliatePage } from '@/lib/affiliate/page';
@@ -232,8 +233,10 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   // 「LARUbot とつなぐ」にした問い合わせの欄を、LARUbot の Web フォームで包む（lib/site-form.ts）。訳したページでは、その言葉で出す
   const formLang = translation ? langParam : null;
   const formed: string = withLaruForm(served ? served.html : wholeHtml, laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }, undefined, formLang), formLang);
+  // 「打ち合わせの予約」の節を、LARUbot の日程調整の部品にする（lib/meetings.ts）
+  const met: string = withMeetings(formed, formLang);
   // アフィリエイトの商品カード・比べる表を、いまの商品で作り直して、「PR」の表示を付ける（独自ドメインで公開していないサイトでは、広告を出さない。lib/affiliate/page.ts）
-  const { html: finished, ads: hasAds } = affiliatePage(formed, affiliate, { live: adsLive(site as { custom_domain?: string | null }), siteName: site.name || '' });
+  const { html: finished, ads: hasAds } = affiliatePage(met, affiliate, { live: adsLive(site as { custom_domain?: string | null }), siteName: site.name || '' });
   // 記事の一覧の節：記事への本物のリンクを、はじめから書き込む（lib/news-list.ts）
   const listed = hasNewsBox(finished) ? fillNews(finished, await publishedPosts(supabase, site.id), base) : finished;
   // 訳したページ：いま足したもの（商品カード・「PR」の文・記事の一覧）も、その言葉に

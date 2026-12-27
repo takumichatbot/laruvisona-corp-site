@@ -372,7 +372,7 @@ function fixLink(b: Block, all: Block[]): Block {
   const link = str(dataOf(b).ctaLink);
   if (b.type !== 'hero' || !link.startsWith('#') || link === '#') return b;
   const to = link.slice(1);
-  if (all.some((x) => x.id === to || str(dataOf(x).anchorId) === to || (x.type === to && (to === 'contact' || to === 'booking')))) return b;
+  if (all.some((x) => x.id === to || str(dataOf(x).anchorId) === to || (x.type === to && (to === 'contact' || to === 'booking' || to === 'meeting')))) return b;
   const next = all.some((x) => x.type === 'contact') ? { ctaLink: '#contact', ctaText: 'お問い合わせ' } : all.some((x) => x.type === 'booking') ? { ctaLink: '#booking', ctaText: 'ご予約フォームへ' } : { ctaLink: '', ctaText: '' };
   return { ...b, data: { ...dataOf(b), ...next } as Block['data'] };
 }

@@ -26,6 +26,9 @@ export async function roomy(state, { limit = LIMIT_MB } = {}) {
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('LARUHP_V2_'))), ...kept, LARUHP_ISOLATED_V2_STATE: state };
   const run = (what) => spawnSync('setsid', ['bash', path.join(HERE, 'isolated-v2.sh'), what], { env, stdio: 'ignore', timeout: 180000 });
   run('api-stop'); run('api-start');
+  // 前のサーバーとつながったままの線を、ここで使い切る（残っていると、次の 1 回が fetch failed になる）
+  const port = kept.LARUHP_V2_API_PORT || process.env.LARUHP_V2_API_PORT || 3330;
+  for (let i = 0; i < 3; i++) await Promise.allSettled(Array.from({ length: 12 }, () => fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.text())));
   console.log(`（開発サーバーが ${mb}MB まで増えたので、立て直しました）`);
   return true;
 }
