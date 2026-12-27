@@ -23,7 +23,7 @@ test('LARU の紹介：公開するまで（REF_LIVE）は、案内・決まり�
   assert.equal(REF_LIVE, false, '公開したら、この試験の「出ない」を「出る」に直す（公開はオーナーの OK のあと）');
   for (const p of ['/partner', '/partner/terms']) { assert.equal(LARUHP_PUBLIC_PATHS.includes(p), false, p); assert.equal(internalLaruHpPath(p), null, p); assert.equal(publicPathFromLegacy(`/laruHP/guide${p}`), null, p); }
   for (const p of ['partner', 'partner/terms']) assert.match(src(`app/laruHP/guide/${p}/page.tsx`), /if \(!refLive\(\)\) notFound\(\);/);
-  assert.match(src('components/laruhp/PublicFooter.tsx'), /LARUHP_PUBLIC_PATHS\.includes\('\/partner'\)/); assert.match(src('app/laruHP/privacy/page.tsx'), /live \? PARTNER\[section\.title\]/);
+  assert.match(src('components/laruhp/PublicFooter.tsx'), /\.\.\.\(REF_LIVE \? \[/); assert.doesNotMatch(src('components/laruhp/PublicFooter.tsx'), /process\.env|refLive\(/, 'ブラウザの中でも描く一覧。環境変数で決めると、サーバーと食い違う'); assert.match(src('app/laruHP/privacy/page.tsx'), /live \? PARTNER\[section\.title\]/);
 });
 test('アフィリエイトの案内：約束の言葉を使わない。かかるお金と、0 円のこともあることを書く。料金は控えから', () => {
   const page = shown('app/laruHP/guide/affiliate/page.tsx'), parts = shown('app/laruHP/guide/affiliate/parts.tsx');

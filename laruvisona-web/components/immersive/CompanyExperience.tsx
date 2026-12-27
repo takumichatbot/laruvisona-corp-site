@@ -919,7 +919,7 @@ function Experience() {
         </section>
       </main>
       <footer className="lv-footer lv-solid">
-        <span>© {new Date().getFullYear()} LaruVisona Inc.</span>
+        <span suppressHydrationWarning>© {new Date().getFullYear()} LaruVisona Inc.</span>
         <nav aria-label="フッターナビゲーション">
           <Link href="/works">開発実績</Link>
           <Link href="/services">サービスと料金</Link>
