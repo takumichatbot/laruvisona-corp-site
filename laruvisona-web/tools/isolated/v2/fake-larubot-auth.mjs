@@ -98,7 +98,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   // アプリが読む「画面の記述」（設定・一覧・道具の画面。fake-larubot-app-screens.mjs。/__test/app-screens で出す・出さないを切り替える）
   const appScreens = createAppScreens({ number: (cid) => hpApi.number(cid), chooseNumber: (cid, value) => hpApi.chooseNumber(cid, value) });
   // LARUbot の Web フォームと、届いた受付（/__test/forms で出す。fake-larubot-forms.mjs）
-  const forms = createForms({ now });
+  const forms = createForms({ now, linked: (ref) => { const f = siteForms.state().forms.find((x) => x.ref === ref); return f ? { id: f.id, title: f.def.title } : null; } });
 
   const userByEmail = (email) => db.users.find((u) => u.email === String(email || '').trim().toLowerCase());
   // エージェンシーの会社の人は、クライアントの会社にも同じ役割で入れる（「Web の返事 10」の 2-4。登録はしない＝parent で決まる）
