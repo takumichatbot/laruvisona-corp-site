@@ -1,4 +1,5 @@
 import { FAQ_SLUGS } from './laruhp-faq';
+import { REF_LIVE } from './referral/rules';
 import { samplePathInside, samplePathPublic } from './samples/paths';
 
 export const LARUHP_INDUSTRIES = [
@@ -49,10 +50,17 @@ const FIXED_PUBLIC_PATHS = ['/plans', '/simulator', '/demo', '/faq', '/domains',
 /** 他社と比べるページ。app/laruHP/vs/[competitor] の COMPETITORS と揃えること。 */
 export const LARUHP_VS_SLUGS = ['jimdo', 'wix', 'canva', 'studio'] as const;
 const PUBLIC_ASSET_PATHS = ['/opengraph-image'] as const;
+/**
+ * 管理画面と同じ名前の、案内のページ（laruhp.com/affiliate は案内・laruvisona.jp/laruHP/affiliate は管理画面）。
+ * 中の住所は /laruHP/guide の下。LARU の紹介は、公開するまで出さない（lib/referral/rules.ts の REF_LIVE。隔離の確かめでは LARUHP_REF_PREVIEW=1）
+ */
+const GUIDE_PATHS = ['/affiliate', ...(REF_LIVE || process.env.LARUHP_REF_PREVIEW === '1' ? ['/partner', '/partner/terms'] : [])];
+const GUIDES = new Set(GUIDE_PATHS);
 
 export const LARUHP_PUBLIC_PATHS = [
   '/',
   ...FIXED_PUBLIC_PATHS,
+  ...GUIDE_PATHS,
   ...FAQ_SLUGS.map(slug => `/faq/${slug}`),
   ...LARUHP_INDUSTRIES.map(id => `/${id}`),
   '/articles',
@@ -67,7 +75,7 @@ export function internalLaruHpPath(pathname: string): string | null {
   const sample = samplePathInside(pathname);
   if (sample) return sample;
   if (!PUBLIC_SET.has(pathname)) return null;
-  return pathname === '/' ? '/laruHP' : `/laruHP${pathname}`;
+  return pathname === '/' ? '/laruHP' : GUIDES.has(pathname) ? `/laruHP/guide${pathname}` : `/laruHP${pathname}`;
 }
 
 export function publicPathFromLegacy(pathname: string): string | null {
@@ -75,8 +83,11 @@ export function publicPathFromLegacy(pathname: string): string | null {
   const sample = samplePathPublic(pathname);
   if (sample) return sample;
   if (!pathname.startsWith('/laruHP/')) return null;
+  const guide = pathname.startsWith('/laruHP/guide/') ? pathname.slice('/laruHP/guide'.length) : '';
+  if (guide) return GUIDES.has(guide) ? guide : null;
   const candidate = pathname.slice('/laruHP'.length);
-  return PUBLIC_SET.has(candidate) ? candidate : null;
+  // /laruHP/affiliate・/laruHP/partner は、管理画面のまま（同じ名前の案内へは送らない）
+  return PUBLIC_SET.has(candidate) && !GUIDES.has(candidate) ? candidate : null;
 }
 
 /** 更新した日。記事を書き直したら、ここも変える（sitemapのlastmodに出る）。 */

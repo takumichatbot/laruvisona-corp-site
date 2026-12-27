@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { LARUHP_INDUSTRIES } from '@/lib/laruhp-public';
+import { LARUHP_INDUSTRIES, LARUHP_PUBLIC_PATHS } from '@/lib/laruhp-public';
 
 /**
  * LARU HP の公開ページ共通のフッター。
@@ -38,6 +38,9 @@ const COLUMNS = [
       { href: 'https://laruhp.com/simulator', label: '料金を見積る' },
       { href: 'https://laruhp.com/faq', label: 'よくある質問' },
       { href: 'https://laruhp.com/domains', label: '独自ドメイン' },
+      { href: 'https://laruhp.com/affiliate', label: 'アフィリエイトのブログ' },
+      // LARU の紹介：公開するまで（lib/referral/rules.ts の REF_LIVE）は、公開パスに無いので出ない
+      ...(LARUHP_PUBLIC_PATHS.includes('/partner') ? [{ href: 'https://laruhp.com/partner', label: '紹介プログラム' }] : []),
       { href: 'https://laruhp.com/articles', label: 'ホームページ作成ガイド' },
       { href: 'https://laruhp.com/contact', label: 'お問い合わせ' },
     ],

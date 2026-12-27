@@ -125,7 +125,7 @@ test('画面：参加の前は決まりだけ・参加のあとはリンクと�
   const v = await refView(db({ laruhp_ref_summary: summary }, { laruhp_ref_members: [member], laruhp_ref_codes: [{ cid: 'cmp_r1', code: 'mihon', current: true }] }).db, 'cmp_r1');
   assert.equal(v.me!.url, 'https://laruhp.com/r/mihon'); assert.equal(v.me!.now.amount, '6,480円'); assert.equal(v.me!.now.note, '振り込み先の口座を登録してください'); assert.deepEqual(v.me!.numbers, { clicks: 128, clicksAll: 300, joined: 5, paying: 3 });
   assert.ok(!JSON.stringify(v).includes('運営のメモ'), '運営のメモは、本人に見せない');
-  assert.equal(payNote(summary, true), '今月の末にしめて、2027 年 1 月 31 日までに振り込みます'); assert.match(payNote({ month: '2026-12-01', waiting: 1188 }, true), /5,000円に届いた月に、まとめて振り込みます（いま 1,188円）/);
+  assert.equal(payNote(summary, true), '今月の末にしめて、2027 年 1 月 31 日までに振り込みます'); assert.match(payNote({ month: '2026-12-01', waiting: 1188 }, true), /5,000\u00a0円に届いた月に、まとめて振り込みます（いま 1,188\u00a0円）/);
 });
 
 test('参加：同意・名前・場所が要る。リンクができて、本人と運営にメール。止められた人は入れない', async () => {

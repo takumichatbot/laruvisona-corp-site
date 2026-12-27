@@ -36,7 +36,7 @@ export function JoinSheet({ view, act, onClose, onDone }: { view: View; act: Act
         {view.partner && <div className={s.asp}><div><b>LARU の紹介</b><small>このサイトを作っている LARU を紹介するときのリンク</small></div><div className={s.acts}><Link className={s.b2} href="/laruHP/partner">リンクを見る</Link></div></div>}
       </div>
       <p className={s.info}>パスワードや口座の番号は、広告の会社の画面だけに入れてください。LARU には入れません。</p>
-      <p className={s.note}>登録したら、その会社の画面で、すすめたい商品をさがして「広告リンク」をもらいます。商品ごとに申し込みが要る会社もあります。18 歳より下の人は、保護者の同意が要ることがあります（会社ごとの決まりを見てください）。</p>
+      <p className={s.note}>登録したら、その会社の画面で、すすめたい商品をさがして「広告リンク」をもらいます。商品ごとに申し込みが要る会社もあります。登録は、18 歳からの会社が多くあります。楽天は、18 歳より下でも、保護者の同意があれば登録できます。</p>
     </Sheet>
   );
 }
