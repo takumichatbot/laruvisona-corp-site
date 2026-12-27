@@ -6,6 +6,7 @@
     印の無い欄（ふつうのフォーム）には、何もしない。いまあるサイトも、選ばないかぎり変わらない
   ・つないだあとの項目・自動のお返事・知らせ先は、LARUbot の画面で直す。HP は、つなぐときに、いまの欄と同じ形を渡す
   ・部品を読み込めない・larubot が止まっているときは、包みをほどいて、HP の欄をそのまま使う（受け口は /api/contact。問い合わせの入口を無くさない）
+  ・訳したページ（?lang=en など）：その言葉の訳を larubot に渡してあるフォームだけ、<laru-form lang> で出す（lib/site-form-words.ts）。まだなら、訳した HP の欄を出す
   ・色と角の丸みは、HP の欄から引き継ぐ（サイトのデザインを替えても合う）
   ・全部を止めたいとき：LARUHP_LARU_FORMS=off（つないだ欄も、HP の欄に戻る）
   サーバーとのやりとり（作る・合わせる・止める）は lib/hp-account/site-form-sync.ts
@@ -14,6 +15,7 @@ import { contactItems, formVia, toLaruFields, type LaruField } from './contact-i
 import { THANKS } from './contact-form-html';
 import { escapeHtml, jsonForScript } from './safe-markup';
 import { LARU_FORM_SCRIPT, larubotFormUrl } from './larubot-form';
+import { isWordLang } from './site-words-run';
 
 type Obj = Record<string, unknown>;
 const objOf = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? v as Obj : {});
@@ -35,6 +37,8 @@ export type FormMark = {
   sent: { title: string; button: string; name: string; url: string; notify: string; hide: boolean };
   /** 項目を渡したときの、つないだ印（節の viaAt。lib/contact-items.ts の linkContact）。替わっていたら、HP の項目を渡し直す */
   link: string;
+  /** larubot へ渡した訳（言葉 → 渡した中身のしるし）。ここにある言葉のページだけ、部品で出す */
+  tr?: Record<string, string>;
   at: string;
 };
 const FORM_ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -48,6 +52,7 @@ export function formMarksOf(settings: unknown): Record<string, FormMark> {
       id: m.id, cid: m.cid, active: m.active === true, edit: link(m.edit), inbox: link(m.inbox),
       sent: { title: str(s.title, 100), button: str(s.button, 30), name: str(s.name, 200), url: str(s.url, 500), notify: str(s.notify, 254), hide: s.hide === true },
       link: str(m.link, 40), at: str(m.at, 40),
+      ...(Object.keys(objOf(m.tr)).length ? { tr: Object.fromEntries(Object.entries(objOf(m.tr)).filter(([l, v]) => isWordLang(l) && typeof v === 'string').map(([l, v]) => [l, str(v, 40)])) } : {}),
     };
   }
   return out;
@@ -114,6 +119,8 @@ export function formDefinition(q: { data: Obj; fields: LaruField[] | Obj[]; site
 
 /* ── 公開ページへの出し方 ── */
 const CSS = 'laru-form[data-lhp]{display:block;max-width:560px;margin:40px auto 0;text-align:left}laru-form[data-lhp]>form{margin:0;max-width:none;visibility:hidden}';
+/** スクリプトの動かない端末に出す、フォームのページへのリンク */
+const OPEN_FORM: Record<string, string> = { '': 'お問い合わせフォームを開く', en: 'Open the contact form', zh: '打开咨询表单', ko: '문의 양식 열기' };
 /** HP の欄に戻すまでの時間（部品が動かない・フォームを読み込めない） */
 const BACK_MS = 8000;
 /** 色と角の丸みは、HP の欄から引き継ぐ（el：<laru-form>・f：HP の欄） */
@@ -131,16 +138,17 @@ const RUN = `<script>
     /* A/B テスト：どちらの案から送られたか */
     var tag=function(){try{var v=sessionStorage.getItem('laru_ab_'+S);if(v==='a'||v==='b')el.setAttribute('tag','ab:'+v)}catch(e){}};
     tag();el.addEventListener('focusin',tag);
-    /* 読み込めないときは、HP の欄をそのまま使う（問い合わせの入口を無くさない） */
+    /* 読み込めないときは、HP の欄をそのまま使う（問い合わせの入口を無くさない）。お店が LARUbot の画面で止めたとき（stopped・closed）は、部品の案内のまま */
     var back=function(){if(end||!el.parentNode)return;end=true;el.parentNode.insertBefore(f,el);el.parentNode.removeChild(el)};
     backs.push(back);
-    el.addEventListener('laru-form:failed',function(e){if(!(e.detail&&e.detail.reason==='gone'))back()});
+    el.addEventListener('laru-form:ready',function(){end=true});
+    el.addEventListener('laru-form:failed',function(e){if(end)return;if(e.detail&&e.detail.reason&&e.detail.reason!=='network'){end=true;return}e.preventDefault();back()});
     el.addEventListener('laru-form:accepted',function(e){end=true;
       if(!(e.detail&&e.detail.preview)&&typeof gtag==='function')gtag('event','form_submit',{event_category:'contact',event_label:'contact'})});
     setTimeout(function(){var r=el.shadowRoot;
       if(!r)return back();
       if(r.querySelector('form,.done'))return;
-      /* 止めてあるフォームの案内は、そのまま出す。やり直しのボタン・読み込み中のままなら、HP の欄に戻す */
+      /* 出来事が何も来ないまま（読み込み中のまま・やり直しのボタン）なら、HP の欄に戻す */
       if(r.querySelector('button')||/読み込んで/.test(r.textContent||''))back();
     },${BACK_MS});
   });
@@ -152,17 +160,18 @@ const atEnd = (html: string, add: string): string => {
   return end < 0 ? `${html}\n${add}` : `${html.slice(0, end)}${add}\n${html.slice(end)}`;
 };
 
-/** 公開した HTML の、つないだ欄を、LARUbot の Web フォームで包む。forms：節の番号 → 部品に渡す番号（ここに無い欄は、HP の欄のまま） */
-export function withLaruForm(html: string, forms: Record<string, string>): string {
+/** 公開した HTML の、つないだ欄を、LARUbot の Web フォームで包む。forms：節の番号 → 部品に渡す番号（ここに無い欄は、HP の欄のまま）・lang：訳したページの言葉 */
+export function withLaruForm(html: string, forms: Record<string, string>, lang?: string | null): string {
   if (!Object.keys(forms).length) return html;
   let any = false;
+  const l = isWordLang(lang) ? lang : '';
   const out = html.replace(LINKED, (form, block: string) => {
     const id = Object.hasOwn(forms, plain(block)) ? forms[plain(block)] : '';
     if (!FORM_ID.test(id)) return form;
     const css = any ? '' : `<style>${CSS}</style>`;
     any = true;
-    return `${css}<laru-form data-lhp form-id="${escapeHtml(id)}" heading="off" columns="2">${form}</laru-form>`
-      + `<noscript><p style="text-align:center"><a href="${escapeHtml(larubotFormUrl(id))}">お問い合わせフォームを開く</a></p></noscript>`;
+    return `${css}<laru-form data-lhp form-id="${escapeHtml(id)}" heading="off" columns="2"${l ? ` lang="${l}"` : ''}>${form}</laru-form>`
+      + `<noscript><p style="text-align:center"><a href="${escapeHtml(larubotFormUrl(id))}${l ? `?lang=${l}` : ''}">${OPEN_FORM[l] ?? OPEN_FORM['']}</a></p></noscript>`;
   });
   // ほかの仕掛け（サイトの番号・A/B テスト・HP の欄の送信）が済んだあとに動かす＝いちばん最後に置く
   return any ? atEnd(out, RUN) : html;
@@ -191,11 +200,11 @@ export function previewLaruForm(html: string, forms: Record<string, Obj>): strin
 </script>
 <script src="${LARU_FORM_SCRIPT}" async onload="lhpFormShow()"></script>`);
 }
-/** 公開ページで使うフォーム（節の番号 → 部品に渡す番号）：会社・受け付けているかを見て決める */
-export function laruFormsFor(site: { company_public_id?: string | null; settings_json?: unknown }, flag = process.env.LARUHP_LARU_FORMS): Record<string, string> {
+/** 公開ページで使うフォーム（節の番号 → 部品に渡す番号）：会社・受け付けているかを見て決める。lang：訳したページの言葉（その訳を渡してあるものだけ） */
+export function laruFormsFor(site: { company_public_id?: string | null; settings_json?: unknown }, flag = process.env.LARUHP_LARU_FORMS, lang?: string | null): Record<string, string> {
   const cid = site.company_public_id ?? null;
   if (!laruFormsOn(cid, flag)) return {};
-  return Object.fromEntries(Object.entries(formMarksOf(site.settings_json)).filter(([, m]) => m.active && m.cid === cid).map(([block, m]) => [block, m.id]));
+  return Object.fromEntries(Object.entries(formMarksOf(site.settings_json)).filter(([, m]) => m.active && m.cid === cid && (!lang || !!m.tr?.[lang])).map(([block, m]) => [block, m.id]));
 }
 
 /** 編集の画面に出す説明（Web とアプリで同じ文） */

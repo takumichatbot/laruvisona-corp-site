@@ -5,10 +5,12 @@ import { readFileSync } from 'node:fs';
 import { contactItems, formVia, fromLaruFields, hasOwnItems, itemRow, linkContact, sameItems, toLaruFields, unlinkContact, type ItemRow } from '../lib/contact-items';
 import { exportToHTML } from '../lib/html-export';
 import { keepServerOwnedSettings } from '../lib/laru-entitlement';
+import { formStrings, formTranslation, siteLanguages } from '../lib/site-form-words';
+import { siteWords } from '../lib/site-words';
 import { siteContentVersion } from '../lib/site-version';
 import { LarubotApiError, createHpServerClient, parseForm } from '../lib/laru-auth/hp-server-client';
 import { contactBlocksOf, formDefinition, formFields, formMarksOf, formTitle, laruFormsFor, laruFormsOn, linkedForms, linkedInbox, previewLaruForm, withLaruForm } from '../lib/site-form';
-import { dropSiteForms, formState, siteFormRef, stopCompanyForms, syncAllForms, syncSiteForms, syncSiteFormsAfterSave, type FormDeps } from '../lib/hp-account/site-form-sync';
+import { dropSiteForms, formState, linkedFormTexts, siteFormRef, stopCompanyForms, syncAllForms, syncSiteForms, syncSiteFormsAfterSave, type FormDeps } from '../lib/hp-account/site-form-sync';
 import { fieldShown, fieldValue, BLOCK_DEFS } from '../lib/studio-schema';
 import { LARU_ENV, memDb, withEnv } from './_mem-db';
 import type { Block, Page, SEOSettings, SiteSettings } from '../types/laruHP';
@@ -36,13 +38,14 @@ const marks = (db: ReturnType<typeof memDb>) => formMarksOf(settings(db));
 function bot(o: { fail?: LarubotApiError } = {}) {
   type F = { id: string; fields: Row[] | null; rev: number; active: boolean; body: Row; notify: string[] | null };
   const forms = new Map<string, F>(), calls: Array<{ op: string; cid: string; ref: string; body?: Row }> = []; let n = 0;
-  const view = (ref: string, f: F) => ({ id: f.id, ref, active: f.active, editUrl: `https://larubot.tokyo/crm/webforms/open/${f.id}`, inboxUrl: 'https://larubot.tokyo/crm/webforms/inbox', fields: f.fields, fieldsRev: f.rev, notify: f.notify, credit: f.body.hide_credit !== true, receipts: { total: 2, lastAt: NOW.toISOString() } });
+  const view = (ref: string, f: F) => ({ id: f.id, ref, active: f.active, editUrl: `https://larubot.tokyo/crm/webforms/open/${f.id}`, inboxUrl: 'https://larubot.tokyo/crm/webforms/inbox', fields: f.fields, fieldsRev: f.rev, notify: f.notify, credit: f.body.hide_credit !== true, receipts: { total: 2, lastAt: NOW.toISOString() },
+    words: { title: (f.body.title as string) ?? null, button: (f.body.button as string) ?? null, message: ((f.body.after as Row | undefined)?.message as string) ?? null } });
   const larubot = {
     putForm: async (cid: string, ref: string, body: Row) => {
       calls.push({ op: 'put', cid, ref, body });
       if (o.fail) throw o.fail;
       const key = `${cid}/${ref}`, was = forms.get(key);
-      if (was?.fields && body.fields && body.fields_rev !== was.rev) throw new LarubotApiError('fields_changed', 409);
+      if (was?.fields && (body.fields || body.fields_rev !== undefined) && body.fields_rev !== was.rev) throw new LarubotApiError('fields_changed', 409);
       const f: F = was ?? { id: `form-000${++n}-aaaa`, fields: null, rev: 0, active: true, body: {}, notify: null };
       if (body.fields) { f.fields = body.fields as Row[]; f.rev++; }
       if (typeof body.active === 'boolean') f.active = body.active;
@@ -73,23 +76,33 @@ test('入れてもらう項目：決めていなければ、いま出ている 4
   assert.equal(contactItems({ items: rows.filter((r) => r.label !== 'お問い合わせ種別') }).find((x) => x.label === '面積')!.when, undefined);
 });
 
-test('LARUbot の形に：お名前・メール・電話・会社名は、入れる先を付ける。日付と時刻は 2 つに分ける。種別で出る項目は、ひとこと添える', () => {
+test('LARUbot の形に：お名前・メール・電話・会社名は、入れる先を付ける。日付と時刻は 1 つの項目。選んだときだけ出す項目は、その条件ごと渡す', () => {
   const items = contactItems({ items: [...contactItems({}).map(itemRow), { label: '来店の希望', type: 'datetime', required: true, key: 'visit' }, { label: '会社名', type: 'text', key: 'co' }, { label: '個人情報', type: 'consent', url: '/privacy', required: true, key: 'ok' }] });
-  const f = toLaruFields(items, 'https://laruvisona.jp/hp/mihon');
-  assert.deepEqual(f.map((x) => [x.key, x.type, x.to ?? '', !!x.required]), [['name', 'text', 'name', true], ['email', 'email', 'email', true], ['phone', 'tel', 'phone', false], ['message', 'textarea', '', true], ['visit', 'date', '', true], ['visit_time', 'text', '', false], ['co', 'text', 'company', false], ['ok', 'consent', '', true]]);
-  assert.equal(f.at(-1)!.url, 'https://laruvisona.jp/hp/mihon/privacy');
-  const cond = toLaruFields(contactItems({ typeOptions: ['見学', '見積もり'], conditionalFields: { 見積もり: ['面積'] } })).find((x) => x.label === '面積')!;
-  assert.equal(cond.help, '「見積もり」を選んだ方だけ、お書きください。'); assert.equal(cond.when, undefined, 'LARUbot の when は「必須になる」なので、必須でない項目には付けない');
-  assert.ok(f.every((x) => /^[A-Za-z0-9_-]{1,64}$/.test(x.key)));
+  const base = 'https://laruvisona.jp/hp/mihon', f = toLaruFields(items, base);
+  assert.deepEqual(f.map((x) => [x.key, x.type, x.to ?? '', !!x.required]), [['name', 'text', 'name', true], ['email', 'email', 'email', true], ['phone', 'tel', 'phone', false], ['message', 'textarea', '', true], ['visit', 'datetime', '', true], ['co', 'text', 'company', false], ['ok', 'consent', '', true]]);
+  assert.equal(f.at(-1)!.url, 'https://laruvisona.jp/hp/mihon/privacy'); assert.ok(f.every((x) => /^[A-Za-z0-9_-]{1,64}$/.test(x.key)));
   // もとに戻す：何も直していなければ、同じ項目
-  const base = 'https://laruvisona.jp/hp/mihon', back = fromLaruFields(f, items, base); assert.ok(sameItems(back.items, items.map(itemRow))); assert.deepEqual(back.dropped, []);
-  const old = contactItems({ typeOptions: ['見学', '見積もり'], conditionalFields: { 見積もり: ['面積', 'date'] }, extraFields: ['company', 'date'] });
-  assert.ok(sameItems(fromLaruFields(toLaruFields(old), old).items, old.map(itemRow)), '以前の編集画面の項目も');
+  const back = fromLaruFields(f, items, base); assert.ok(sameItems(back.items, items.map(itemRow))); assert.deepEqual(back.dropped, []);
   // LARUbot で直した：見出しを変えて、ファイルを付ける項目と、選ぶ項目を足した
   const edited = [...f.map((x) => (x.key === 'message' ? { ...x, label: 'ご相談' } : x)), { key: 'n1', type: 'file', label: '図面' }, { key: 'n2', type: 'checkbox', label: '興味のあるもの', options: ['A', 'B'] }];
   const got = fromLaruFields(edited, items, base); assert.deepEqual(got.dropped, ['図面']);
   assert.deepEqual(got.items.map((x) => x.label), ['お名前', 'メールアドレス', '電話番号', 'ご相談', '来店の希望', '会社名', '個人情報', '興味のあるもの']); assert.equal(got.items.at(-1)!.choices, 'A\nB'); assert.equal(sameItems(got.items, items.map(itemRow)), false);
   assert.deepEqual(fromLaruFields(null), { items: [], dropped: [] });
+});
+
+test('その選択のときだけ出す項目：もとになる項目が上にあれば、そのまま渡す。下にあるときは、いつも出して、ひとこと添える（必須にしない）。どちらも、元に戻せる', () => {
+  const old = contactItems({ typeOptions: ['見学', '見積もり'], conditionalFields: { 見積もり: ['面積', 'date'] }, extraFields: ['company', 'date'] }), f = toLaruFields(old);
+  const only = f.find((x) => x.label === '面積')!; assert.deepEqual(only.show_when, { key: 'inquiry_type', values: ['見積もり'] }); assert.equal(only.help, undefined);
+  assert.ok(sameItems(fromLaruFields(f, old).items, old.map(itemRow)), '以前の編集画面の項目も');
+  // いくつかのどれかを選んだとき・必須・ひとことの説明つき（LARUbot の画面で付けた条件）
+  const made = fromLaruFields([{ key: 'plan', type: 'radio', label: 'プラン', options: ['A', 'B', 'C'] }, { key: 'n', type: 'text', label: '人数', required: true, help: '大人の人数', show_when: { key: 'plan', values: ['A', 'B'] } }]).items;
+  assert.deepEqual(made[1].when, { key: 'plan', value: 'A\nB' }); const again = contactItems({ items: made }); assert.deepEqual(toLaruFields(again)[1], { key: 'n', type: 'text', label: '人数', required: true, help: '大人の人数', show_when: { key: 'plan', values: ['A', 'B'] } });
+  // 選ぶものを 1 つ消した：残っている選ぶものだけで出す
+  assert.deepEqual(toLaruFields(contactItems({ items: [{ ...made[0], choices: 'B\nC' }, made[1]] }))[1].show_when, { key: 'plan', values: ['B'] });
+  const below = contactItems({ items: [made[1], made[0]] }), g = toLaruFields(below); assert.equal(g[0].show_when, undefined); assert.equal(g[0].required, undefined); assert.equal(g[0].help, '「A」か「B」を選んだ方だけ、お書きください。 大人の人数');
+  assert.ok(sameItems(fromLaruFields(g, below).items, below.map(itemRow)));
+  // HP の欄（メールで受け取る）でも、いくつかのどれかで出す
+  assert.match(html(contact({ items: made })), /data-wk="plan" data-wv="A\nB"/);
 });
 
 test('つなぐ・戻す：戻しただけなら、つなぎ直しても LARUbot の項目を上書きしない。項目を直していたら、新しい印を付けて渡し直す', () => {
@@ -114,6 +127,9 @@ test('公開ページ：つないだ欄だけを <laru-form> で包む。包む�
   // 包みをほどけば、もとの HTML に戻る（HP の欄を 1 文字も変えていない）
   const back = out.replace(/<style>laru-form\[data-lhp\][^<]*<\/style>/, '').replace(/<laru-form [^>]*>/g, '').replace(/<\/laru-form><noscript>[\s\S]*?<\/noscript>/g, '').replace(/<script>\n\(function\(\)\{\n {2}var S=window\.__LHPSID[\s\S]*?static\/form\.js"[^>]*><\/script>\n/, '');
   assert.equal(back, page);
+  // 訳したページ：その言葉で出す。知らない言葉は、付けない
+  const en = withLaruForm(page, { c1: FORM }, 'en'); assert.match(en, /<laru-form data-lhp form-id="form-0001-aaaa" heading="off" columns="2" lang="en">/); assert.match(en, /<a href="https:\/\/larubot\.tokyo\/f\/form-0001-aaaa\?lang=en">Open the contact form<\/a>/);
+  assert.equal(withLaruForm(page, { c1: FORM }, '"><b>'), withLaruForm(page, { c1: FORM })); for (const x of out.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(x[1]));
   assert.equal(withLaruForm(page, {}), page); assert.equal(withLaruForm(page, { c1: '"><script>' }), page, '番号の形でないものは入れない'); assert.equal(withLaruForm(page, { toString: FORM } as never), page);
   // 手順に分けた欄は、つなぐと 1 枚の欄になる（LARUbot が止まったときに出す、もとの欄）
   assert.match(html(contact({ multiStep: true })), /lhp-mform/); assert.deepEqual([...linkedForms(html(contact({ multiStep: true, ...LINK }))).keys()], ['c1']);
@@ -128,6 +144,8 @@ test('編集の画面の見本：いまの項目を渡して出す。読み込�
 test('使うのは：つなげる会社・印の会社が合う・受け付けている、の 3 つがそろったときだけ。LARUHP_LARU_FORMS=off で、全部 HP の欄に戻る', () => {
   const m = { id: FORM, cid: CID, active: true, inbox: 'https://larubot.tokyo/crm/webforms/inbox' }, s = { company_public_id: CID, settings_json: { laruForms: { c1: m, c2: { ...m, active: false }, c3: { ...m, cid: 'other' }, c4: { id: 'x y', cid: CID, active: true } } } };
   assert.deepEqual(laruFormsFor(s, undefined), { c1: FORM }); assert.deepEqual(laruFormsFor(s, 'off'), {}); assert.deepEqual(laruFormsFor({ ...s, company_public_id: null }, undefined), {});
+  // 訳したページ：その言葉の訳を渡してあるフォームだけ（まだなら、訳した HP の欄）
+  const t = { ...s, settings_json: { laruForms: { c1: { ...m, tr: { en: 'x', fr: 'y', ko: 1 } } } } }; assert.deepEqual(['en', 'zh', 'fr', 'ko'].map((l) => laruFormsFor(t, undefined, l)), [{ c1: FORM }, {}, {}, {}]); assert.deepEqual(laruFormsFor(s, undefined, 'en'), {});
   assert.deepEqual([laruFormsOn(CID, undefined), laruFormsOn(CID, ''), laruFormsOn(CID, 'off'), laruFormsOn(null, undefined)], [true, true, false, false]);
   assert.deepEqual(linkedInbox(s.settings_json), { url: 'https://larubot.tokyo/crm/webforms/inbox' }); assert.equal(linkedInbox({ laruForms: { c1: { ...m, active: false } } }), null); assert.equal(linkedInbox(null), null);
 });
@@ -227,10 +245,44 @@ test('届け先を替えたら、お知らせ先も：LARUbot で足した人は
   await syncSiteForms(db, 'cl_1', SITE, 'site_moved', b.deps); assert.deepEqual(b.calls.map((c) => [c.op, c.cid]), [['get', CID], ['put', 'cl_1'], ['delete', CID]]); assert.deepEqual(b.puts()[0].fields, edited); assert.equal(marks(db).c1.cid, 'cl_1');
 }));
 
+/* ── 訳したページ ── */
+const TR = { translations: { en: { v: 2, map: { お問い合わせ: 'Contact us', 見本の店: 'Sample Shop', お問い合わせ内容: 'Your message', 相談する: 'Ask us', 希望のメニュー: 'Menu', カット: 'Haircut' } }, fr: { map: { x: 'y' } } } };
+test('フォームの訳：部品の決まった言葉は、いつもの訳。お店の文は「多言語翻訳」の訳。長すぎる訳は短くする。どちらにも無い文は、渡さない', () => {
+  const fields = [...toLaruFields(contactItems({ items: [...contactItems({}).map(itemRow), { label: '希望のメニュー', type: 'radio', choices: 'カット\nカラー', key: 'menu' }] })), { key: 'z', type: 'text', label: '向こうで足した項目' }];
+  const words = { title: 'お問い合わせ（見本の店）', button: '相談する', message: '送信が完了しました。2営業日以内にご連絡いたします。' }, langs = siteLanguages(TR); assert.deepEqual(Object.keys(langs), ['en']);
+  const t = formTranslation(fields, words, langs.en!) as { title: string; button: string; message: string; fields: Record<string, Row> };
+  assert.deepEqual([t.title, t.button], ['Contact us (Sample Shop)', 'Ask us']); assert.match(t.message, /^Your message has been sent/);
+  assert.deepEqual(t.fields.name, { label: 'Name', placeholder: 'Jane Smith' }); assert.deepEqual(t.fields.message, { label: 'Your message', placeholder: 'How can we help you?' }); assert.deepEqual(t.fields.menu, { label: 'Menu', options: { カット: 'Haircut' } }); assert.equal('z' in t.fields, false);
+  // AI に訳してもらう文には、部品の決まった言葉を入れない
+  assert.deepEqual(formStrings(fields, words), ['お問い合わせ内容', '希望のメニュー', 'カット', 'カラー', '向こうで足した項目', 'お問い合わせ', '見本の店', '相談する']);
+  const long = formTranslation([{ key: 'a', type: 'text', label: '長い見出し' }], { title: 'x', button: '相談する', message: '' }, siteWords('en', { 長い見出し: 'L'.repeat(140), 相談する: 'Request a free consultation with our team' }))! as { button: string; fields: Record<string, Row> };
+  assert.equal(String(long.fields.a.label).length, 100); assert.equal(long.button, 'Send'); assert.equal(formTranslation([{ key: 'a', label: '訳の無い文' }], { title: '', button: '', message: '' }, siteWords('en', null)), null); assert.deepEqual(siteLanguages(null), {});
+});
+
+test('訳したサイト：受け付けているフォームに、訳を渡す。替わったときだけ・項目を直されたら渡し直す・訳を消したら消す。渡せるまでは、訳した HP の欄を出す', () => withEnv(env, async () => {
+  const db = memDb({ sites: [siteRow([contact()], { blocks_json: doc(contact(LINK)), settings_json: { notifyEmail: 'mise@example.com', ...TR } })] }), b = bot(), en = () => laruFormsFor(db.tables.sites[0] as never, undefined, 'en'), last = () => b.puts().at(-1)! as { translations: Record<string, Row | null>; fields_rev?: number };
+  await syncSiteForms(db, CID, SITE, 'site_saved', b.deps); assert.equal(b.puts().length, 1, '公開するまでは、渡さない'); assert.deepEqual(en(), {});
+  publish(db, contact(LINK)); await syncSiteForms(db, CID, SITE, 'site_published', b.deps);
+  assert.deepEqual(Object.keys(last()).sort(), ['fields_rev', 'translations']); assert.deepEqual([Object.keys(last().translations), last().fields_rev], [['en'], 1]); assert.equal(last().translations.en!.button, 'Ask us'); assert.deepEqual(en(), { c1: FORM });
+  const n = b.puts().length; assert.equal((await syncSiteForms(db, CID, SITE, 'nightly', b.deps)).kind, 'same'); assert.equal(b.puts().length, n);
+  // お店が LARUbot の画面で項目を足した：版が替わるので、渡し直す。足した項目は「多言語翻訳」の訳す文に入る
+  const f = b.forms.get(`${CID}/${REF}`)!; f.fields = [...f.fields!, { key: 'n1', type: 'text', label: '応募の動機' }]; f.rev++;
+  assert.deepEqual((await linkedFormTexts(db.tables.sites[0] as never, CID, b.deps)).filter((x) => x === '応募の動機'), ['応募の動機']);
+  await syncSiteForms(db, CID, SITE, 'nightly', b.deps); assert.equal(last().fields_rev, 2); assert.equal('n1' in (last().translations.en!.fields as Row), false);
+  (settings(db).translations as typeof TR.translations).en.map = { ...TR.translations.en.map, 応募の動機: 'Why you want to join' } as never; await syncSiteForms(db, CID, SITE, 'translated', b.deps); assert.deepEqual((last().translations.en!.fields as Row).n1, { label: 'Why you want to join' });
+  // つなぎ直し・別の言葉・訳を消した
+  settings(db).translations = { ko: { map: { 相談する: '상담하기' } } }; await syncSiteForms(db, CID, SITE, 'translated', b.deps); assert.deepEqual([last().translations.en, last().translations.ko!.button], [null, '상담하기']); assert.deepEqual([en(), laruFormsFor(db.tables.sites[0] as never, undefined, 'ko')], [{}, { c1: FORM }]);
+  settings(db).translations = null; await syncSiteForms(db, CID, SITE, 'x', b.deps); assert.deepEqual(last().translations, { ko: null }); assert.equal('tr' in marks(db).c1, false); const m = b.calls.length; await syncSiteForms(db, CID, SITE, 'x', b.deps); assert.equal(b.calls.length, m, '訳の無いサイトでは、larubot を呼ばない');
+  // larubot が断った：印を付けない＝訳した HP の欄のまま。日本語のページは、そのまま出す
+  const odd = memDb({ sites: [siteRow([contact(LINK)], { settings_json: TR })] }), o = bot(); const put = o.deps.larubot!.putForm; o.deps.larubot!.putForm = async (c, r, x) => { if ((x as Row).translations) throw new LarubotApiError('invalid_request', 400); return put(c, r, x); };
+  const r = await syncSiteForms(odd, CID, SITE, 'x', o.deps); assert.deepEqual([r.kind, r.made, r.code], ['failed', 1, 'invalid_request']); assert.deepEqual([laruFormsFor(odd.tables.sites[0] as never), laruFormsFor(odd.tables.sites[0] as never, undefined, 'en')], [{ c1: FORM }, {}]);
+  assert.deepEqual(await linkedFormTexts(odd.tables.sites[0] as never, CID, { larubot: bot({ fail: new LarubotApiError('server_error', 500) }).deps.larubot }), []); assert.deepEqual(await linkedFormTexts({ id: SITE }, CID, o.deps), []);
+}));
+
 test('larubot の口：札は hp.forms.write・道は companies/{cid}/forms/{ref}。答えの URL・届いた数・名前を出しているかも読む', async () => {
   const seen: Array<{ url: string; method: string }> = [], scopes: string[] = [];
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const answer = { cid: CID, created: true, form: { id: FORM, ref: REF, active: true, fields: [], fields_rev: 3, edit_url: 'https://larubot.tokyo/crm/webforms/open/x', inbox_url: 'https://larubot.tokyo/crm/webforms/inbox', credit: { on: true, can_hide: true }, receipts: { total: 3, last_at: '2026-12-27T08:00:00Z' } } };
+  const answer = { cid: CID, created: true, form: { id: FORM, ref: REF, active: true, fields: [], fields_rev: 3, edit_url: 'https://larubot.tokyo/crm/webforms/open/x', inbox_url: 'https://larubot.tokyo/crm/webforms/inbox', credit: { on: true, can_hide: true }, receipts: { total: 3, last_at: '2026-12-27T08:00:00Z' }, title: 'お問い合わせ', button: '送る', after: { type: 'redirect', url: 'https://x.example/' } } };
   const client = createHpServerClient({ issuer: 'https://larubot.tokyo', key: { kid: 'k', privateKey, publicJwk: {} } as never, fetchImpl: (async (url: string, init: RequestInit) => {
     if (url.endsWith('/oauth/token')) { scopes.push(new URLSearchParams(String(init.body)).get('scope') ?? ''); return Response.json({ access_token: 't', token_type: 'Bearer', expires_in: 300 }); }
     seen.push({ url, method: String(init.method) });
@@ -238,6 +290,7 @@ test('larubot の口：札は hp.forms.write・道は companies/{cid}/forms/{ref
   }) as unknown as typeof fetch });
   const r = await client.putForm(CID, REF, { active: true });
   assert.deepEqual([r.created, r.form.id, r.form.fieldsRev, r.form.inboxUrl, r.form.credit, r.form.receipts], [true, FORM, 3, 'https://larubot.tokyo/crm/webforms/inbox', true, { total: 3, lastAt: '2026-12-27T08:00:00Z' }]);
+  assert.deepEqual(r.form.words, { title: 'お問い合わせ', button: '送る', message: null });
   await client.deleteForm(CID, REF); assert.equal(await client.getForm(CID, REF), null);
   assert.deepEqual(scopes, ['hp.forms.write']); const at = `https://larubot.tokyo/api/hp/v1/companies/${CID}/forms/${encodeURIComponent(REF)}`; assert.deepEqual(seen, [{ method: 'PUT', url: at }, { method: 'DELETE', url: at }, { method: 'GET', url: at }].map(({ method, url }) => ({ url, method })));
   const odd = parseForm({ form: { id: FORM, edit_url: 'javascript:alert(1)', receipts: 'x' } }).form; assert.deepEqual([odd.editUrl, odd.inboxUrl, odd.receipts, odd.credit, odd.notify], ['', '', null, null, null]); assert.throws(() => parseForm({}));
@@ -253,11 +306,12 @@ test('編集の画面：届け方で、出す項目が替わる。はじめは�
   assert.deepEqual([...contactBlocksOf(doc(contact(), contact({}, 'c2'))).keys()], ['c1', 'c2']); assert.deepEqual([...contactBlocksOf([contact()]).keys()], ['c1']); assert.equal(contactBlocksOf(null).size, 0);
 });
 
-test('つなぎ込み：公開・非公開・URL の変更・保存・サイトを消す・会社の間で移す・契約の終わり・1 日 1 回で、合わせ直す。訳したページは、HP の欄のまま', () => {
+test('つなぎ込み：公開・非公開・URL の変更・保存・サイトを消す・会社の間で移す・契約の終わり・翻訳・1 日 1 回で、合わせ直す', () => {
   const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   assert.equal(src('app/api/sites/[id]/publish/route.ts').match(/syncSiteFormsLater\(/g)!.length, 2);
   const site = src('app/api/sites/[id]/route.ts'); for (const x of [/syncSiteFormsLater\([^)]*\), scopeCid\(ctx\.scope\), id, 'slug_changed'\)/, /syncSiteFormsAfterSave\(/, /dropSiteForms\(/]) assert.match(site, x);
   assert.equal(site.match(/withForms\(/g)!.length, 3, '保存の 3 つの道の、どれでも');
   assert.match(src('lib/hp-account/client-companies.ts'), /syncSiteFormsLater\(/); assert.match(src('lib/hp-account/company-sites.ts'), /stopCompanyForms\(/); assert.match(src('app/api/cron/company-sites/route.ts'), /syncAllForms\(/);
-  assert.match(src('app/hp/[slug]/page.tsx'), /withLaruForm\(served \? served\.html : wholeHtml, translation \? \{\} : laruFormsFor\(/);
+  assert.match(src('app/hp/[slug]/page.tsx'), /const formLang = translation \? langParam : null;\n[^\n]*withLaruForm\(served \? served\.html : wholeHtml, laruFormsFor\([^\n]*, undefined, formLang\), formLang\);/);
+  const tr = src('app/api/ai/translate/route.ts'); assert.match(tr, /syncSiteFormsLater\([^\n]*siteId, 'translated'\)/); assert.equal(tr.match(/collectTexts\(site, await extraTexts\(/g)!.length, 2, '訳すときも、残りを数えるときも、フォームの文を入れる');
 });

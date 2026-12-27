@@ -7,6 +7,7 @@
 */
 import type { Block as SiteBlock } from '@/types/laruHP';
 import { CHOICE_TYPES, formVia, linkContact, MAX_ITEMS, unlinkContact, type ItemRow } from '@/lib/contact-items';
+import { siteFormRef } from '@/lib/hp-account/site-form-sync';
 import { VIA_HELP } from '@/lib/site-form';
 import { BLOCK_DEFS, fieldValue, type FieldDef } from '@/lib/studio-schema';
 import type { Env, OpEnv } from '../registry';
@@ -50,10 +51,10 @@ export async function contactParts(e: Env, site: SiteRow, block: SiteBlock, writ
       { label: '受け付け', value: f.active ? '受け付けています' : site.published ? '公開し直すと、始まります' : 'サイトを公開すると、始まります' },
       ...(f.receipts ? [{ label: '届いた数', value: `${count(f.receipts.total)} 件${f.receipts.lastAt ? `（最後は ${shortTime(f.receipts.lastAt)}）` : ''}` }] : []),
     ] });
-    // view=edit：受付の一覧ではなく、フォームの一覧（項目・自動返信を直す所）を開く。読めない版のアプリは、受付の一覧（下に「フォームを作る・直す」がある）を開く
-    const to = (params?: Record<string, string>) => ({ laru: { service: 'chat' as const, screen: 'bot.crm.forms', ...(params ? { params } : {}) } });
+    // 直す方は、そのフォームの画面を直接開く（ref：HP が付けた番号。larubot の「Web の返事 14」の 4 章）
+    const to = (screen: string, params?: Record<string, string>) => ({ laru: { service: 'chat' as const, screen, ...(params ? { params } : {}) } });
     top.push(laru
-      ? { type: 'buttons', items: [{ label: 'フォームの受付を見る', style: 'primary', open: to() }, ...(write ? [{ label: '項目・自動のお返事などを直す', open: to({ view: 'edit' }) }] : [])] }
+      ? { type: 'buttons', items: [{ label: 'フォームの受付を見る', style: 'primary', open: to('bot.crm.forms') }, ...(write ? [{ label: '項目・自動のお返事などを直す', open: to('bot.crm.form', { ref: siteFormRef(site.id, block.id) }) }] : [])] }
       : { type: 'note', tone: 'info', text: '届いた分と、項目・自動のお返事は、「チャット」→「メニュー」→「Web フォーム」で見る・直すことができます。' });
   }
   top.push({ type: 'note', tone: 'info', text: VIA_HELP.note });

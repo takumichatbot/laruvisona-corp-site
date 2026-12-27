@@ -109,15 +109,18 @@ export type RemoteForm = {
   credit: boolean | null;
   /** 届いた数と、いちばん新しい時刻（中身は返らない） */
   receipts: { total: number; lastAt: string | null } | null;
+  /** いまの題・ボタンの文字・送ったあとの文（答えに入っていなければ null） */
+  words: { title: string | null; button: string | null; message: string | null };
 };
 export function parseForm(r: Record<string, unknown>): { created: boolean; form: RemoteForm } {
-  const f = objOf(r.form), n = objOf(f.receipts), link = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 500) : '');
+  const f = objOf(r.form), n = objOf(f.receipts), said = (v: unknown) => (typeof v === 'string' ? v : null), link = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 500) : '');
   if (typeof f.id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(f.id)) throw new LarubotApiError('invalid_response', 200);
   return { created: r.created === true, form: { id: f.id, ref: typeof f.ref === 'string' ? f.ref : '', active: f.active !== false, editUrl: link(f.edit_url), inboxUrl: link(f.inbox_url),
     fields: Array.isArray(f.fields) ? f.fields.map(objOf) : null, fieldsRev: typeof f.fields_rev === 'string' || typeof f.fields_rev === 'number' ? f.fields_rev : null,
     notify: Array.isArray(objOf(f.notify).emails) ? (objOf(f.notify).emails as unknown[]).filter((x): x is string => typeof x === 'string' && !!x) : null,
     credit: typeof objOf(f.credit).on === 'boolean' ? objOf(f.credit).on as boolean : null,
-    receipts: typeof n.total === 'number' && n.total >= 0 ? { total: n.total, lastAt: typeof n.last_at === 'string' && Number.isFinite(Date.parse(n.last_at)) ? n.last_at : null } : null } };
+    receipts: typeof n.total === 'number' && n.total >= 0 ? { total: n.total, lastAt: typeof n.last_at === 'string' && Number.isFinite(Date.parse(n.last_at)) ? n.last_at : null } : null,
+    words: { title: said(f.title), button: said(f.button), message: said(objOf(f.after).message) } } };
 }
 
 const STATUS_BATCH = 500;
