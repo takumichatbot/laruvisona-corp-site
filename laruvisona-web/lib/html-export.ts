@@ -24,7 +24,7 @@ import { contactItems, formVia, hasOwnItems, laruMark } from '@/lib/contact-item
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
 // 起動時の再生成は REPUBLISH_ON_BOOT=1 を明示したときだけ。
-export const EXPORT_VERSION = 29;
+export const EXPORT_VERSION = 30;
 
 
 /**
@@ -139,7 +139,8 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
       const layout = ['split', 'center', 'left'].includes(String(d.heroLayout)) ? String(d.heroLayout) : ctx?.heroLayout || 'center';
       const heroInnerStyle = layout === 'center'
         ? 'text-align:center;align-items:center'
-        : 'text-align:left;align-items:flex-start';
+        // 左右に分ける組み方：文字は、写真の高さのまん中に（下の splitHero の CSS）。ここで上に寄せると、写真の横の下半分が空く（2026-12-28）
+        : layout === 'split' ? 'text-align:left' : 'text-align:left;align-items:flex-start';
       // ヒーローの写真。
       // 最初の画面に出るので、遅延読み込みにしない・優先で取りに行く。
       // 幅と高さを書いて、読み込み前後で位置がずれないようにする。
@@ -2159,7 +2160,7 @@ h1,h2,h3,h4,.lhp-section-title,.lhp-hero h1,.lhp-cta h2,.lhp-price-name,.lhp-car
 p,li,.lhp-hero-sub,.lhp-card p,.lhp-col p{line-break:strict;word-break:normal;overflow-wrap:anywhere}
 /* 短い文（ひとこと・カード・流れ・表・中央に寄せた文）は、文節の切れ目で折り返す（「…です」の「す。」だけが次の行に落ちない）。
    対応していないブラウザでは、これまでどおり。長い文章は、右端がでこぼこになるので、文節では切らない（2026-12-28） */
-.lhp-hero-sub,.lhp-section-sub,.lhp-card p,.lhp-col p,.lhp-step p,.lhp-info td,.lhp-cta p,.lhp-slide-text,.lhp-price-desc,.lhp-text-block[style*="center"] p{word-break:auto-phrase}
+.lhp-hero-sub,.lhp-section-sub,.lhp-card p,.lhp-col p,.lhp-step p,.lhp-info td,.lhp-cta p,.lhp-slide-text,.lhp-price-desc,.lhp-form-hint,.lhp-text-block[style*="center"] p{word-break:auto-phrase}
 /* 表の右の欄は、スマホでは幅が狭いので、文節で折り返すと行の終わりが大きくあく。ふつうに折り返す */
 @media(max-width:520px){.lhp-info td{word-break:normal}}
 .lhp-hero-center .lhp-hero-sub,.lhp-section-sub,.lhp-cta p,.lhp-text-block[style*="center"] p{text-wrap:balance}
@@ -2485,13 +2486,10 @@ ${pageSwitchJs(firstPage.id)}
   }
 
   /* 「動きなし」を選んだ場合と、端末側で動きを減らす設定のときは、
-     この下の演出（打ち込み・数字のカウントアップ）も止める。
-     とくに料金は、途中の数字（13,200円 → 13,197円 …）が一瞬でも
-     見えると値段を読み違える。 */
+     この下の演出（打ち込み）も止める。 */
   var reduceDevice=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var reduce=animLevel==='none'||reduceDevice;
-  /* 控えめな動き（見た目の案を採用した作品）：打ち込み・カウントアップをしない。
-     数字が途中の値で見えると、料金や件数を読み違える。 */
+  /* 控えめな動き（見た目の案を採用した作品）：打ち込みをしない。 */
   var calm=${calmMotion ? 'true' : 'false'};
 
   /* ── typewriter (bold / sharp styles) ── */
@@ -2569,34 +2567,9 @@ ${pageSwitchJs(firstPage.id)}
     } else { build(); }
   });
 
-  /* ── count-up for numbers ── */
-  function animCount(el,target,prefix,suffix){
-    var start=Date.now(),dur=1600;
-    var tick=function(){
-      var p=Math.min((Date.now()-start)/dur,1);
-      var eased=1-Math.pow(1-p,3);
-      el.textContent=prefix+Math.round(eased*target).toLocaleString('ja-JP')+suffix;
-      if(p<1)requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
-  var cio=!reduce&&!calm&&new IntersectionObserver(function(entries){
-    entries.forEach(function(e){
-      if(!e.isIntersecting)return;
-      var el=e.target;
-      var n=parseFloat((el.textContent||'').replace(/[^0-9.]/g,''));
-      if(!isNaN(n)&&n>9){
-        var raw=el.textContent||'';
-        var prefix=raw.match(/^[^0-9]*/)?raw.match(/^[^0-9]*/)[0]:'';
-        var suffix=raw.match(/[^0-9]*$/)?raw.match(/[^0-9]*$/)[0]:'';
-        animCount(el,n,prefix,suffix);
-      }
-      cio.unobserve(el);
-    });
-  },{threshold:0.6});
-  if(cio)document.querySelectorAll('.lhp-price-amount,.lhp-stat-num,.lhp-three-col-title').forEach(function(el){
-    if((el.textContent||'').match(/[0-9]{2,}/))cio.observe(el);
-  });
+  /* 数字を 0 から数え上げる演出は、やめた（2026-12-28）。途中の数字を料金と読み違えるうえに、
+     「5,000円〜8,000円」が「50,008,000円」に、「98.5点」が「99点」になったまま止まっていた。
+     前に公開したページの分は、配信のときに止める（lib/published-patch.ts） */
 })();
 </script>`;
 

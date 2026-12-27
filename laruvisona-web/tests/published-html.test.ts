@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 process.env.NEXT_PUBLIC_APP_URL = 'https://laruvisona.jp';
 
 const { exportToHTML, EXPORT_VERSION } = await import('../lib/html-export.ts');
+const { withoutNumberCount } = await import('../lib/published-patch.ts');
 
 const seo = { title: 'テスト院', description: '説明', keywords: '', ogTitle: '', ogDescription: '', ogImage: '' };
 const settings = {
@@ -438,21 +439,25 @@ test('動く背景は、作品の「動き」の設定とは別に扱う', () =>
   assert.match(html, /var reduce=animLevel==='none'\|\|reduceDevice;/);
 });
 
-test('動きなしを選んだら、料金の数字も動かさない', () => {
-  // カウントアップは途中の数字を出す。13,200円 が一瞬 13,197円 に見えると
-  // 値段を読み違える。動きなし・端末の「動きを減らす」設定では止める。
-  const none = exportToHTML(
-    [{ id: 'home', name: 'ホーム', path: '/', seo, blocks: [
-      { id: 'p1', type: 'price-table', data: { heading: '料金', plans: [
-        { name: 'カラー＋カット', price: '13,200', period: '円', description: '', features: [], highlighted: true, buttonText: '予約', buttonLink: '#' },
-      ] } },
-    ] }] as never,
-    seo, { ...settings, animLevel: 'none' as const }, 'テスト店',
-  );
-  assert.match(none, /var reduce=animLevel==='none'\|\|reduceDevice;/);
-  assert.match(none, /var cio=!reduce&&!calm&&new IntersectionObserver/, 'カウントアップは「動きなし」・端末設定・控えめな動きで止まる');
-  assert.match(none, /var calm=false;/, '案を採用していない作品は従来どおり');
-  assert.match(none, /if\(cio\)document\.querySelectorAll\('\.lhp-price-amount/);
+test('料金の数字は、どの動きの設定でも動かさない（数え上げると、範囲の料金が別の金額になって止まる）', () => {
+  // 前は、画面に入ると 0 から数え上げていた。「5,000円〜8,000円」は、数字を全部つなげた「50,008,000円」で止まり、「/回」も大きな文字になっていた
+  const page = [{ id: 'home', name: 'ホーム', path: '/', seo, blocks: [
+    { id: 'p1', type: 'price-table', data: { heading: '料金', plans: [
+      { name: 'カラー＋カット', price: '5,000円〜8,000円', period: '/回', description: '', features: [], highlighted: true, buttonText: '予約', buttonLink: '#' },
+    ] } },
+  ] }] as never;
+  for (const animLevel of ['none', 'subtle', 'full'] as const) {
+    const html = exportToHTML(page, seo, { ...settings, animLevel }, 'テスト店');
+    assert.doesNotMatch(html, /animCount|lhp-stat-num/, animLevel);
+    assert.match(html, /<div class="lhp-price-amount">5,000円〜8,000円<span class="lhp-price-period">\/回<\/span><\/div>/);
+  }
+});
+test('前に公開したページの数え上げも、配信のときに止める（ほかの演出と、直したあとのページは、そのまま）', () => {
+  const was = `<script>(function(){\n  var cio=new IntersectionObserver(function(entries){});\n  document.querySelectorAll('.lhp-price-amount,.lhp-stat-num,.lhp-three-col-title').forEach(function(el){cio.observe(el);});\n  if(cio)document.querySelectorAll('.lhp-price-amount,.lhp-stat-num,.lhp-three-col-title').forEach(function(el){cio.observe(el);});\n  document.querySelectorAll('[data-lhp-anim]').forEach(function(){});\n})();</script>`;
+  const now = withoutNumberCount(was); assert.doesNotMatch(now, /lhp-price-amount/); assert.equal(now.match(/Array\(\)\.forEach\(/g)?.length, 2); assert.match(now, /querySelectorAll\('\[data-lhp-anim\]'\)/);
+  assert.doesNotThrow(() => new Function(now.replace(/<\/?script>/g, '')), '書き替えたあとも、動く形');
+  assert.equal(withoutNumberCount('<p>料金</p>'), '<p>料金</p>');
+  for (const p of ['../app/hp/[slug]/page.tsx', '../app/hp/preview/[token]/page.tsx']) assert.match(readFileSync(new URL(p, import.meta.url), 'utf8'), /withoutNumberCount\(/, p);
 });
 
 test('打ち込み演出は、見出しの改行を壊さない', () => {
