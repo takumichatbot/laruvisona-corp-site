@@ -163,11 +163,10 @@ test('見本のCTAが、案内サイト側で行き止まりにならない', ()
 
 test('見本が、登録だけで作りはじめられるかのように書いていない', () => {
   const client = code('app/laruHP/demo/demo-client.tsx');
-  // 制作スタジオは契約が無いと 403（app/laruHP/studio/page.tsx の no_plan）。
-  // 「クレジットカード登録のみ」は、登録すれば作れるとも読めてしまう。
-  assert.ok(!client.includes('クレジットカード登録のみ'), '登録だけで作れると読める');
+  // 試作と保存は無料・公開するときに契約（2026-12-16 から）。決まりの文は lib/laruhp-facts の 1 か所から出す（ここに書き写さない）
+  assert.ok(!client.includes('クレジットカード登録のみ'), '登録だけで公開までできると読める');
   assert.ok(!client.includes('プロ品質'), '確かめようのない品質の断定');
-  assert.match(client, /プランの申し込みが必要/);
+  assert.match(client, /\{TERMS\.freeScope\}/); assert.doesNotMatch(client, /プランの申し込みが必要/, '試作にも契約が要る、と読める');
 });
 
 test('質問ページが、1問1URLで配信・索引される', () => {

@@ -210,9 +210,9 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   // ページがいくつもあるサイト：開かれたページだけを残して、ほかのページへは本物の URL でつなぐ（lib/page-switch.ts）
   const served = servePage(wholeHtml, { page: pageName, base, lang: translation ? langParam : null });
   if (served === 'none' || (pageName && !served)) notFound();
-  // 「LARUbot とつなぐ」にした問い合わせの欄を、LARUbot の Web フォームで包む（lib/site-form.ts）。
-  // 訳したページは、HP の欄のまま（フォームの部品が、ほかの言葉に対応するまで）
-  const localizedHtml: string = withLaruForm(served ? served.html : wholeHtml, translation ? {} : laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }));
+  // 「LARUbot とつなぐ」にした問い合わせの欄を、LARUbot の Web フォームで包む（lib/site-form.ts）。訳したページでは、その言葉で出す
+  const formLang = translation ? langParam : null;
+  const localizedHtml: string = withLaruForm(served ? served.html : wholeHtml, laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }, undefined, formLang), formLang);
 
   // Ensure the first <img> in the page is eager-loaded (improves LCP)
   /*

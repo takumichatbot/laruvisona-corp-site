@@ -8,6 +8,7 @@
   ・受け付けるのは、つないだ欄を公開しているあいだだけ（active）。公開をやめた・「メールで受け取る」にして公開し直した・契約が終わったら、止める
   ・渡すのは、つないだときに全部。あとは、HP の側で替わった分（題・ボタンの文字・サイトの名前と URL・名前を消すか・届け先）だけ。
     項目・自動のお返事は、つなぎ直したときのほかは送らない（LARUbot の画面で直したものを、上書きしない）
+  ・訳したページ（英語など）にも出せるように、このサイトの「多言語翻訳」の訳を渡す（translations。lib/site-form-words.ts）
   ・節を消した・サイトを消した：DELETE（届いた分は LARUbot に残る）。別の会社へ移した：直した項目ごと、移した先で作り直して、前の会社の分を消す
 */
 import { createHash } from 'node:crypto';
@@ -17,7 +18,9 @@ import { creditOff, formVia, fromLaruFields, itemRow, contactItems, sameItems, t
 import { LarubotApiError, hpServerClientFromEnv, type HpServerClient, type RemoteForm } from '@/lib/laru-auth/hp-server-client';
 import { canonicalBase } from '@/lib/public-site-url';
 import { FORM_KEY, contactBlocksOf, formButton, formDefinition, formFields, formMarksOf, formTitle, laruFormsOn, linkedForms, type FormMark } from '@/lib/site-form';
+import { formStrings, formTranslation, siteLanguages, type FormWords } from '@/lib/site-form-words';
 import { siteNotifyEmail } from '@/lib/site-notify';
+import type { WordLang } from '@/lib/site-words-run';
 import { patchSettings, type TargetSite } from './article-target';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -36,6 +39,9 @@ const codeOf = (e: unknown) => (e instanceof LarubotApiError ? e.code : 'network
 const clientOf = (d: FormDeps): Larubot | null => (d.larubot === undefined ? hpServerClientFromEnv() : d.larubot);
 /** larubot へ渡す、このフォームの名前（こちらで決める番号・80 字まで）。1 つの節に 1 つ */
 export const siteFormRef = (siteId: string, blockId: string): string => `site:${siteId}:${createHash('sha256').update(blockId).digest('hex').slice(0, 12)}`;
+const sign = (v: unknown): string => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
+/** フォームに出る、題・ボタン・送ったあとの文。larubot が返さないときは、最後に渡したもの（送ったあとの文は、向こうで直してあるかもしれないので、空のまま） */
+const wordsOf = (f: RemoteForm, mark: FormMark): FormWords => ({ title: f.words.title ?? mark.sent.title, button: f.words.button ?? mark.sent.button, message: f.words.message ?? '' });
 
 /** お知らせ先：LARUbot の画面で足した人は残して、HP の前の届け先だけを、新しいものに入れ替える。いまのお知らせ先が読めないときは、新しい届け先だけ（届かないままにしない） */
 async function newAddresses(larubot: Larubot, cid: string, ref: string, before: string, now: string): Promise<string[]> {
@@ -122,8 +128,27 @@ export async function syncSiteForms(db: Db, cid: string | null | undefined, site
     did.sent++;
   };
 
+  /** 訳を渡す（受け付けているフォームだけ）。言葉が増えた・訳や項目が替わった・訳を消したときだけ送る */
+  const langs = siteLanguages(site.settings_json);
+  const speak = async (id: string): Promise<void> => {
+    const { tr: had = {}, ...mark } = next[id] ?? {} as FormMark;
+    const all = [...new Set([...Object.keys(langs), ...Object.keys(had)])] as WordLang[];
+    if (!mark.active || mark.cid !== company || !all.length) return;
+    const ref = siteFormRef(site.id, id), cur = await larubot.getForm(company, ref);
+    if (!cur) return;
+    // しるしには、項目の版も入れる：向こうで項目を直すと、直した所の訳が外れるので、版が替わったら渡し直す
+    const want = new Map(all.map((l) => [l, langs[l] ? formTranslation(cur.fields, wordsOf(cur, mark), langs[l]) : null]));
+    const signs = (rev: unknown) => Object.fromEntries([...want].flatMap(([l, t]) => (t ? [[l, sign([t, rev])]] : [])));
+    const now = signs(cur.fieldsRev), send = Object.fromEntries([...want].filter(([l]) => now[l] !== had[l]));
+    if (!Object.keys(send).length) return;
+    // fields_rev：読んでから渡すまでに項目が直されていたら、断ってもらう（ちがう項目の訳を出さない。次の合わせ直しで渡す）
+    const r = await larubot.putForm(company, ref, { translations: send, ...(cur.fieldsRev !== null ? { fields_rev: cur.fieldsRev } : {}) });
+    const tr = signs(r.form.fieldsRev ?? cur.fieldsRev);
+    next[id] = { ...mark, ...(Object.keys(tr).length ? { tr } : {}), at }; did.sent++;
+  };
+
   for (const id of ids) {
-    try { await one(id); } catch (e) { did.code = codeOf(e); console.error('[site-form] フォームを合わせられません', site.id, event, plain(e)); }
+    try { await one(id); await speak(id); } catch (e) { did.code = codeOf(e); console.error('[site-form] フォームを合わせられません', site.id, event, plain(e)); }
   }
   if (did.made + did.sent + did.stopped + did.dropped) {
     const kept = await patchSettings(db, site, { [FORM_KEY]: Object.keys(next).length ? next : null });
@@ -169,6 +194,18 @@ export async function dropSiteForms(settings: unknown, siteId: string, d: FormDe
 /** 契約が終わって、会社のサイトを非公開にしたあと：受け付けを止める */
 export async function stopCompanyForms(db: Db, cid: string, sites: Array<{ id: string; settings_json: unknown }>, event: string, d: FormDeps = {}): Promise<void> {
   for (const s of sites) if (Object.values(formMarksOf(s.settings_json)).some((m) => m.active)) await syncSiteForms(db, cid, s.id, event, d);
+}
+
+/** 「多言語翻訳」で一緒に訳す、つないでいるフォームの文（LARUbot の画面で足した項目も）。larubot が答えないときは、空 */
+export async function linkedFormTexts(site: { id: string; settings_json?: unknown }, cid: string | null | undefined, d: FormDeps = {}): Promise<string[]> {
+  if (!laruFormsOn(cid, d.flag)) return [];
+  const marks = Object.entries(formMarksOf(site.settings_json)).filter(([, m]) => m.active && m.cid === cid), larubot = marks.length ? clientOf(d) : null;
+  if (!larubot) return [];
+  const got = await Promise.all(marks.map(async ([id, m]) => {
+    const f = await larubot.getForm(cid as string, siteFormRef(site.id, id)).catch(() => null);
+    return f ? formStrings(f.fields, wordsOf(f, m)) : [];
+  }));
+  return [...new Set(got.flat())];
 }
 
 /** 1 日 1 回：フォームの印のあるサイトと、つないだ欄を公開しているサイトを合わせ直す（larubot が答えなかった分を拾う）。読めなければ null */

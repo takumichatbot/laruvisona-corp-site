@@ -27,9 +27,11 @@ export type ContactItem = {
   url: string;
   /** LARUbot のフォームでの名前（戻したあとで、もう一度つないだときに同じ名前になるように） */
   key: string;
-  /** この選択のときだけ出す（以前の編集画面の、種別で出る項目） */
+  /** この選択のときだけ出す（以前の編集画面の、種別で出る項目・LARUbot で付けた条件）。value：選ぶもの（いくつかのどれかなら、1 行に 1 つ） */
   when?: { key: string; value: string };
 };
+/** 出す条件の、選ぶもの（このどれかを選んだとき） */
+export const whenValues = (w: { value: string }): string[] => w.value.split('\n');
 export const MAX_ITEMS = 30;
 const TYPES = new Set<string>(ITEM_TYPES.map((t) => t.value));
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
@@ -49,7 +51,7 @@ export function readItem(v: unknown): ContactItem | null {
   if (CHOICE_TYPES.includes(type) && !choices.length) return null;
   const url = typeof o.url === 'string' && /^(https?:\/\/|\/(?!\/)|#)/.test(o.url.trim()) ? o.url.trim().slice(0, 500) : '';
   return item({ label, type: type as ItemType, required: o.required === true && type !== 'notice', choices, placeholder: text(o.placeholder, 100), help: text(o.help, 300), url, key: typeof o.key === 'string' && KEY.test(o.key) ? o.key : '',
-    ...(typeof w.key === 'string' && KEY.test(w.key) && text(w.value, 100) ? { when: { key: w.key, value: text(w.value, 100) } } : {}) });
+    ...(typeof w.key === 'string' && KEY.test(w.key) && lines(w.value).length ? { when: { key: w.key, value: lines(w.value).join('\n') } } : {}) });
 }
 
 const NAME = item({ label: 'お名前', type: 'name', required: true, placeholder: '山田 花子', key: 'name' });
@@ -81,7 +83,7 @@ export function contactItems(data: unknown): ContactItem[] {
       return { ...x, key };
     });
     // 種別で出る項目：もとの「種別」や選ぶものを消したら、いつも出す（出てこない項目にしない）
-    return all.map(({ when, ...x }) => (when && all.some((s) => s.key === when.key && s.key !== x.key && s.choices.includes(when.value)) ? { ...x, when } : x));
+    return all.map(({ when, ...x }) => (when && all.some((s) => s.key === when.key && s.key !== x.key && whenValues(when).some((v) => s.choices.includes(v))) ? { ...x, when } : x));
   }
   const out = [NAME, EMAIL, PHONE];
   const types = lines(d.typeOptions);
@@ -120,33 +122,30 @@ export const creditOff = (data: unknown): boolean => objOf(data).hideCredit === 
 /** 公開した HTML の <form> に付ける印：つないでいる節の番号と、名前を消すか */
 export const laruMark = (blockId: unknown, data: unknown): string => ` data-lhp-laru="${String(blockId ?? '').replace(/[&<>"']/g, '')}"${creditOff(data) ? ' data-lhp-credit="off"' : ''}`;
 
-/* ── LARUbot の Web フォームの形（「Web の返事 13」の 4 章） ── */
+/* ── LARUbot の Web フォームの形（「Web の返事 13」の 4 章・「Web の返事 14」の 3 章） ── */
 export type LaruField = {
   key: string; type: string; label: string; required?: true; placeholder?: string; help?: string; options?: string[];
-  to?: 'name' | 'email' | 'phone' | 'company'; when?: { key: string; values: string[] }; url?: string;
+  to?: 'name' | 'email' | 'phone' | 'company'; show_when?: { key: string; values: string[] }; url?: string;
 };
-const LONG_KEY = 58;
-const timeKey = (key: string) => `${key.slice(0, LONG_KEY)}_time`;
-const DAY = '（日にち）', TIME = '（時刻）';
-const onlyFor = (value: string) => `「${value}」を選んだ方だけ、お書きください。`;
+const onlyFor = (values: string[]) => `「${values.join('」か「')}」を選んだ方だけ、お書きください。`;
 const TYPED = ['name', 'email', 'tel', 'text', 'textarea'];
 /** 同意の印の、読んでもらうページ。自分のサイトの中（/ から始まる）は、サイトの URL を付ける */
 const fullUrl = (url: string, base: string): string => (/^https?:\/\//.test(url) ? url : url.startsWith('/') && base ? `${base.replace(/\/$/, '')}${url}` : '');
 
 export function toLaruFields(items: ContactItem[], base = ''): LaruField[] {
-  return items.flatMap((x): LaruField[] => {
+  return items.map((x, i): LaruField => {
     const to = x.type === 'name' ? 'name' : x.type === 'email' ? 'email' : x.type === 'tel' ? 'phone' : x.type === 'text' && /会社名|屋号|法人名|貴社名/.test(x.label) ? 'company' : undefined;
-    // LARUbot の when は「その選択のときだけ必須」（いつも出る）。HP の「その選択のときだけ出す」は、ひとこと添えて伝える
-    const help = [x.when ? onlyFor(x.when.value) : '', x.help].filter(Boolean).join(' ');
+    // 「その選択のときだけ出す」（show_when）：もとになる項目は、上に並んでいないと断られる。下にあるときは、いつも出して、ひとこと添える
+    const values = x.when ? whenValues(x.when) : [], above = x.when && items.slice(0, i).find((s) => s.key === x.when?.key && CHOICE_TYPES.includes(s.type));
+    const only = above ? values.filter((v) => above.choices.includes(v)) : [];
+    const help = [x.when && !only.length ? onlyFor(values) : '', x.help].filter(Boolean).join(' ');
     const url = x.type === 'consent' ? fullUrl(x.url, base) : '';
-    const one: LaruField = {
+    return {
       key: x.key, type: x.type === 'name' ? 'text' : x.type, label: x.label,
-      ...(x.required && !x.when ? { required: true as const } : {}), ...(x.placeholder && TYPED.includes(x.type) ? { placeholder: x.placeholder } : {}), ...(help ? { help } : {}),
+      ...(x.required && (!x.when || only.length) ? { required: true as const } : {}), ...(x.placeholder && TYPED.includes(x.type) ? { placeholder: x.placeholder } : {}), ...(help ? { help } : {}),
       ...(CHOICE_TYPES.includes(x.type) ? { options: x.choices } : {}), ...(to ? { to } : {}),
-      ...(x.when && x.required ? { when: { key: x.when.key, values: [x.when.value] } } : {}), ...(url ? { url } : {}),
+      ...(only.length ? { show_when: { key: x.when!.key, values: only } } : {}), ...(url ? { url } : {}),
     };
-    // 「日付と時刻」は、LARUbot にまだ無い（文書 032 でお願い）。できるまでは「日付」と「時刻（文字）」の 2 つに分けて渡す
-    return x.type === 'datetime' ? [{ ...one, type: 'date', label: `${x.label}${DAY}` }, { key: timeKey(x.key), type: 'text', label: `${x.label}${TIME}`, placeholder: '例：14時ごろ' }] : [one];
   });
 }
 /**
@@ -154,22 +153,20 @@ export function toLaruFields(items: ContactItem[], base = ''): LaruField[] {
  * HP の欄に無い種類（ファイルを付ける）は入れない＝dropped に見出しを返す
  */
 export function fromLaruFields(fields: unknown, before: ContactItem[] = [], base = ''): { items: ItemRow[]; dropped: string[] } {
-  const items: ItemRow[] = [], dropped: string[] = [], old = new Map(before.map((x) => [x.key, x])), skip = new Set<string>();
-  const list = Array.isArray(fields) ? fields.map(objOf) : [];
+  const items: ItemRow[] = [], dropped: string[] = [], old = new Map(before.map((x) => [x.key, x]));
   let named = false;
-  for (const f of list) {
-    const key = typeof f.key === 'string' ? f.key : '', was = old.get(key);
-    if (skip.has(key)) continue;
-    let label = text(f.label, 300), type = String(f.type ?? ''), help = text(f.help, 300), url = f.url, when: ContactItem['when'];
+  for (const f of Array.isArray(fields) ? fields.map(objOf) : []) {
+    const key = typeof f.key === 'string' ? f.key : '', was = old.get(key), label = text(f.label, 300), type = String(f.type ?? ''), only = objOf(f.show_when);
     if (!label) continue;
-    // 2 つに分けて渡した「日付と時刻」は、1 つに戻す
-    if (was?.type === 'datetime' && type === 'date' && list.some((o) => o.key === timeKey(key))) { skip.add(timeKey(key)); type = 'datetime'; label = label.endsWith(DAY) ? label.slice(0, -DAY.length) : label; }
-    if (was?.when) { const note = onlyFor(was.when.value); if (help.startsWith(note)) { help = help.slice(note.length).trim(); when = was.when; } }
+    let help = text(f.help, 300), url = f.url, when: ContactItem['when'] = typeof only.key === 'string' && lines(only.values).length ? { key: only.key, value: lines(only.values).join('\n') } : undefined;
+    // 渡せなかった条件（もとになる項目が下にある）は、添えたひとことから戻す
+    if (!when && was?.when) { const note = onlyFor(whenValues(was.when)); if (help.startsWith(note)) { help = help.slice(note.length).trim(); when = was.when; } }
     if (was?.url && fullUrl(was.url, base) === (typeof url === 'string' ? url : '')) url = was.url;
     // お名前：入れる先が name のもの。無ければ、見出しで見分ける（1 つだけ）
     const isName = type === 'text' && !named && (f.to === 'name' || key === 'name' || /お名前|氏名/.test(label));
     if (isName) named = true;
-    const x = readItem({ label, type: isName ? 'name' : type, required: f.required === true || (!!when && !!f.when), choices: f.options, placeholder: f.placeholder, help, url, key, when });
+    // 条件を渡せなかった項目は、「必須」を外して渡してある（HP では、出ているときだけ必須）
+    const x = readItem({ label, type: isName ? 'name' : type, required: f.required === true || (!!when && !only.key && was?.required === true), choices: f.options, placeholder: f.placeholder, help, url, key, when });
     if (x) items.push(itemRow(x)); else dropped.push(label);
   }
   return { items: items.slice(0, MAX_ITEMS), dropped };

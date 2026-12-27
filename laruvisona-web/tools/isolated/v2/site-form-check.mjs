@@ -76,7 +76,7 @@ await step('ふつうのフォーム（いままでの欄）', async () => {
 
 await step('項目を自分で決める', async () => {
   const s = await screen('hp.edit.block', q), f = s.blocks.find((x) => x.type === 'form'), via = f.fields[0], items = f.fields.find((x) => x.key === 'items');
-  ok('アプリの編集の画面：いちばん上に「届け方」（はじめは、メールで受け取る）。いまの 4 つの項目が並ぶ。届け先も出る', via.key === 'via' && via.type === 'radio' && via.value === 'mail' && via.options.length === 2 && via.options.every((o) => o.help) && items.value.map((r) => r.label).join() === 'お名前,メールアドレス,電話番号,お問い合わせ内容' && items.show_if.in[0] === 'mail' && s.blocks.some((x) => x.type === 'kv' && x.rows.some((r) => r.label === '届け先' && r.value === MAILTO)), { via, items: items?.value, top: s.blocks.slice(0, 2) });
+  ok('アプリの編集の画面：いちばん上に「届け方」（はじめは、メールで受け取る）。いまの 4 つの項目が並ぶ。届け先も出る', via.key === 'via' && via.type === 'radio' && via.value === 'mail' && via.options.length === 2 && via.options.every((o) => o.help) && items.value.map((r) => r.label).join() === 'お名前,メールアドレス,電話番号,お問い合わせ内容' && !items.show_if && s.blocks.some((x) => x.type === 'kv' && x.rows.some((r) => r.label === '届け先' && r.value === MAILTO)), { via, items: items?.value, top: s.blocks.slice(0, 2) });
   // 何も直さずに保存しても、節に書き足さない
   const before = JSON.stringify(await block()); await act('edit.block.save', q, 'PUT', await values()); ok('何も直さずに保存しても、中身は変わらない', JSON.stringify(await block()) === before, { before, after: JSON.stringify(await block()) });
   const rows = [...items.value, { ...item('希望の工事', 'radio', { choices: '外壁\n屋根\nその他', required: true }) }, item('気になっていること', 'checkbox', { choices: '雨漏り\nひび割れ' }), item('現地調査の希望', 'datetime'), item('個人情報の取り扱い', 'consent', { required: true, url: '/privacy' }), item('お急ぎの方は、お電話ください。', 'notice')];
@@ -105,12 +105,12 @@ await step('項目を自分で決める', async () => {
 await step('LARUbot とつなぐ', async () => {
   const r = await act('edit.block.save', q, 'PUT', await values({ via: 'larubot' }));
   ok('アプリで選んで保存すると、そのままつながる', /^LARUbot とつなぎました。公開し直すと/.test(r.message ?? ''), r); const f = await formNow();
-  ok('いまの項目・届け先・自動のお返事を渡す。受け付けは、公開し直すまで始めない', f && f.active === false && f.def.fields.map((x) => x.label).join() === 'お名前,メールアドレス,電話番号,お問い合わせ内容,希望の工事,気になっていること,現地調査の希望（日にち）,現地調査の希望（時刻）,個人情報の取り扱い,お急ぎの方は、お電話ください。' && f.def.notify.emails.join() === MAILTO && f.def.reply.on === true && f.def.title === 'お問い合わせ（見本の工務店）' && !f.def.hide_credit, f?.def);
+  ok('いまの項目・届け先・自動のお返事を渡す。受け付けは、公開し直すまで始めない', f && f.active === false && f.def.fields.map((x) => x.label).join() === 'お名前,メールアドレス,電話番号,お問い合わせ内容,希望の工事,気になっていること,現地調査の希望,個人情報の取り扱い,お急ぎの方は、お電話ください。' && f.def.notify.emails.join() === MAILTO && f.def.reply.on === true && f.def.title === 'お問い合わせ（見本の工務店）' && !f.def.hide_credit, f?.def);
   const old = await open(); ok('公開し直すまでは、公開ページは前のまま（HP の欄）', (await old.p.locator('laru-form').count()) === 0); await old.close();
   await publish(); await wait('受け付け', async () => (await formNow()).active === true); const mark = Object.values(await marks())[0]; ok('公開すると、受け付けが始まる', mark.active === true && mark.id === f.id, mark);
   ok('印が付いただけで「まだ公開されていない変更があります」にならない', (await api(`/api/sites/${site.id}?changes=1`)).unpublished_changes === false);
   const s = await screen('hp.edit.block', q), kv = s.blocks.find((x) => x.title === 'LARUbot とのつながり'), bt = s.blocks.find((x) => x.type === 'buttons' && x.items.some((i) => i.open?.laru));
-  ok('アプリの編集の画面：受け付けの様子と、LARUbot の画面を開くボタンが出る', kv?.rows[0].value === '受け付けています' && kv.rows[1].value === '0 件' && bt.items.map((i) => i.label).join() === 'フォームの受付を見る,項目・自動のお返事などを直す' && bt.items[0].open.laru.screen === 'bot.crm.forms', { kv, bt });
+  ok('アプリの編集の画面：受け付けの様子と、LARUbot の画面を開くボタンが出る', kv?.rows[0].value === '受け付けています' && kv.rows[1].value === '0 件' && bt.items.map((i) => i.label).join() === 'フォームの受付を見る,項目・自動のお返事などを直す' && bt.items[0].open.laru.screen === 'bot.crm.forms' && bt.items[1].open.laru.screen === 'bot.crm.form' && bt.items[1].open.laru.params.ref === f.ref, { kv, bt });
   const { p, errors, close } = await open(PAGE, { before: (id) => { try { sessionStorage.setItem(`laru_ab_${id}`, 'b'); } catch { /* */ } } }); await shown(p);
   const look = await p.evaluate(() => { const el = document.querySelector('laru-form'), st = getComputedStyle(el), n = document.getElementById('lhp-form-contact'); return { accent: st.getPropertyValue('--laru-accent'), radius: st.getPropertyValue('--laru-radius'), native: n.getBoundingClientRect().height, over: document.documentElement.scrollWidth - innerWidth, heading: document.querySelector('#contact h2').textContent, credit: el.shadowRoot.querySelector('.c')?.textContent ?? '' }; });
   ok('公開ページに、LARUbot のフォームが出る。HP の欄は出ない。ボタンの色と角の丸みは、サイトのもの。下に LARU の名前', look.accent.replace(/\s/g, '') === 'rgb(180,83,9)' && /px/.test(look.radius) && look.native === 0 && look.over <= 0 && look.heading === 'お問い合わせ' && /LARU/.test(look.credit), look); await shot(p, '5-laru-pc');
@@ -124,7 +124,7 @@ await step('LARUbot とつなぐ', async () => {
 });
 
 await step('LARUbot の画面で直す', async () => {
-  const f = await formNow(), fields = [...f.def.fields.filter((x) => x.type !== 'notice').map((x) => (x.key === 'message' ? { ...x, label: 'ご相談の内容' } : x)), { key: 'zumen', type: 'file', label: '図面' }, { key: 'n1', type: 'select', label: '築年数', options: ['10 年まで', '20 年まで'] }]; await bot({ edit: { cid: CO, ref: f.ref, fields } });
+  const f = await formNow(), fields = [...f.def.fields.filter((x) => x.type !== 'notice').map((x) => (x.key === 'message' ? { ...x, label: 'ご相談の内容' } : x)), { key: 'zumen', type: 'file', label: '図面' }, { key: 'n1', type: 'select', label: '築年数', options: ['10 年まで', '20 年まで'] }, { key: 'n2', type: 'text', label: '屋根の材料', required: true, show_when: { key: f.def.fields.find((x) => x.label === '希望の工事').key, values: ['屋根'] } }]; await bot({ edit: { cid: CO, ref: f.ref, fields } });
   const n = (await puts()).length; await publish(); await new Promise((r) => setTimeout(r, 2500)); ok('公開し直しても、直した項目はそのまま（替わったものが無ければ、larubot に送らない）', (await formNow()).def.fields.length === fields.length && (await puts()).length === n);
   await act('edit.block.save', q, 'PUT', await values({ buttonText: '見積もりを頼む', hideCredit: true })); await new Promise((r) => setTimeout(r, 1500)); ok('保存しただけでは、公開中のフォームは変わらない', (await puts()).length === n);
   await publish(); await wait('ボタンの文字', async () => (await formNow()).def.button === '見積もりを頼む'); ok('公開し直すと、ボタンの文字と「by LARU を消す」だけを送る', JSON.stringify((await puts()).at(-1)) === JSON.stringify({ button: '見積もりを頼む', hide_credit: true }), (await puts()).at(-1));
@@ -136,13 +136,41 @@ await step('読み込めないとき', async () => {
   await p.locator('[data-l="お名前"] input').fill('見本 三郎'); await p.locator('[data-l="メールアドレス"] input').fill('saburo@example.com'); await p.locator('[data-l="お問い合わせ内容"] textarea').fill('HP の欄から送ります。'); await p.getByText('屋根', { exact: true }).click(); await p.getByText('同意する').click(); await p.locator('#lhp-btn-contact').click(); await p.getByText('送信が完了しました').waitFor({ timeout: 15_000 });
   ok('HP の欄から送った分は、HP の「問い合わせ」に入る', !!(await contacts()).find((x) => x.name === '見本 三郎')); await close(); await bot({ scriptDown: false, embedDown: true });
   const w = await open(); await w.p.locator('#lhp-form-contact').waitFor({ state: 'visible', timeout: 15_000 }); ok('フォームの中身を読み込めないとき：8 秒で、HP の欄に戻る', (await w.p.locator('laru-form').count()) === 0); await w.close(); await bot({ embedDown: false });
-  const s = (await row()).settings_json; await svc(`/sites?id=eq.${site.id}`, 'PATCH', { settings_json: { ...s, translations: { en: { map: { お問い合わせ: 'Contact us', 希望の工事: 'Type of work' }, at: new Date().toISOString() } } } });
-  const t = await open(`${PAGE}?lang=en`); await t.p.waitForTimeout(800); ok('訳したページは、HP の欄（訳した見出しで）', (await t.p.locator('laru-form').count()) === 0 && await t.p.locator('#lhp-form-contact').isVisible() && await t.p.getByText('Type of work').count() > 0); await t.close();
+  // お店の人が LARUbot の画面で止めた：部品の案内のまま（HP の欄は出さない）
+  await bot({ stop: { cid: CO, ref: (await formNow()).ref } }); const g = await open(); await g.p.waitForFunction(() => /受け付けていません/.test(document.querySelector('laru-form')?.shadowRoot?.textContent ?? ''), null, { timeout: 15_000 }); await g.p.waitForTimeout(8500);
+  ok('LARUbot の画面で止めたとき：部品の案内のまま（HP の欄は出さない）', (await g.p.locator('laru-form').count()) === 1 && !(await g.p.locator('#lhp-form-contact').isVisible())); await g.close();
+  await fetch(`${BOT}/__test/site-forms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ start: { cid: CO, ref: (await formNow()).ref } }) });
+});
+
+await step('訳したページ', async () => {
+  // はじめ：larubot が訳を受け取れない → 訳した HP の欄のまま
+  await bot({ noTranslations: true }); const s = (await row()).settings_json;
+  await svc(`/sites?id=eq.${site.id}`, 'PATCH', { settings_json: { ...s, translations: { en: { v: 2, map: { お問い合わせ: 'Contact us', 希望の工事: 'Type of work', 外壁: 'Exterior walls', 屋根: 'Roof', その他: 'Other', 見積もりを頼む: 'Get a quote', 現地調査の希望: 'Preferred visit' }, at: new Date().toISOString() } } } });
+  await publish(); await new Promise((r) => setTimeout(r, 1500)); const t = await open(`${PAGE}?lang=en`); await t.p.waitForTimeout(800);
+  ok('訳をまだ渡せていないとき：訳した HP の欄を出す', (await t.p.locator('laru-form').count()) === 0 && await t.p.locator('#lhp-form-contact').isVisible() && await t.p.getByText('Type of work').count() > 0); await t.close();
+  const ja = await open(); await shown(ja.p); ok('日本語のページは、つないだ欄のまま', (await ja.p.locator('laru-form').count()) === 1); await ja.close(); await bot({ noTranslations: false });
+  // 1 日 1 回の合わせ直しで渡す
+  await fetch(`${API}/api/cron/company-sites`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}` } }); await wait('訳', async () => (await formNow()).tr?.en);
+  const f = await formNow(); ok('訳を渡す（部品の決まった言葉・お店の文・選ぶもの）。版も付ける', f.tr.en['fields.name.label'].to === 'Name' && f.tr.en.button.to === 'Get a quote' && Object.entries(f.tr.en).some(([k, v]) => /options\.屋根$/.test(k) && v.to === 'Roof') && (await puts()).at(-1).fields_rev === String(f.rev), f.tr.en);
+  const e = await open(`${PAGE}?lang=en`, { size: { width: 1100, height: 1500 } }); await shown(e.p);
+  const text = await e.p.evaluate(() => document.querySelector('laru-form').shadowRoot.querySelector('.f').textContent); ok('訳したページにも、LARUbot のフォームが、その言葉で出る', /Name/.test(text) && /Type of work/.test(text) && /Roof/.test(text) && /Get a quote/.test(text), text.slice(0, 400)); await shot(e.p, '9-laru-en');
+  await field(e.p, 'name').fill('John Smith'); await field(e.p, 'email').fill('john@example.com'); await field(e.p, 'message').fill('Hello from the English page.');
+  await e.p.evaluate(() => { const r = document.querySelector('laru-form').shadowRoot; for (const n of r.querySelectorAll('input[type=radio],input[type=checkbox]')) if (/屋根|同意/.test(n.value) && !n.checked) n.click(); for (const n of r.querySelectorAll('select')) if (!n.value) { n.selectedIndex = 1; n.dispatchEvent(new Event('change', { bubbles: true })); } for (const n of r.querySelectorAll('input[type=datetime-local]')) n.value = '2027-01-12T10:30'; });
+  await send(e.p).click(); ok('選んだときだけ出る項目：出ているあいだは、必須（まちがいの文も、その言葉）', await e.p.evaluate(() => [...document.querySelector('laru-form').shadowRoot.querySelectorAll('.bad')].map((x) => x.querySelector('.e').textContent).join()) === 'Please fill this in.');
+  await field(e.p, 'n2').fill('Kawara');
+  const before = (await bot()).receipts.length; await send(e.p).click(); await wait('英語のページからの受付', async () => (await bot()).receipts.length === before + 1); const got = (await bot()).receipts.at(-1);
+  ok('受付には、日本語の選択肢と、日付と時刻が 1 つで残る', got.fields.some((x) => x.value === '屋根' || (Array.isArray(x.value) && x.value.includes('屋根'))) && got.fields.some((x) => x.value === '2027-01-12（火）10:30'), got.fields);
+  await e.p.waitForFunction(() => /Your message has been sent/.test(document.querySelector('laru-form')?.shadowRoot?.textContent ?? ''), null, { timeout: 15_000 }); ok('送ったあとの文も、その言葉', true); ok('画面のエラーは無い（英語のページ）', e.errors.length === 0, e.errors); await e.close();
+  // LARUbot の画面で足した項目は、「多言語翻訳」の「まだ訳していない文」に入る。訳すと、その言葉で出る
+  const now = await formNow(); await bot({ edit: { cid: CO, ref: now.ref, fields: [...now.def.fields, { key: 'n9', type: 'text', label: 'ご予算の目安' }] } });
+  const left = (await api(`/api/ai/translate?siteId=${site.id}`)).left.en; await api('/api/ai/translate', 'POST', { siteId: site.id, targetLocale: 'en' }); await wait('足した項目の訳', async () => (await formNow()).tr?.en?.['fields.n9.label']);
+  ok('LARUbot の画面で足した項目も、「多言語翻訳」で訳せる', left > 0 && /ご予算の目安/.test((await formNow()).tr.en['fields.n9.label'].to), { left, tr: (await formNow()).tr.en['fields.n9.label'] });
 });
 
 await step('メールで受け取る形に戻す', async () => {
-  const r = await act('edit.block.save', q, 'PUT', await values({ via: 'mail' })), d = await block(); ok('LARUbot で直した項目が、HP の欄に入る。入れられない「図面」は、そのことを言う', /^メールで受け取る形に戻しました。「図面」は/.test(r.message ?? '') && d.items.some((x) => x.label === 'ご相談の内容') && d.items.some((x) => x.label === '築年数' && x.choices === '10 年まで\n20 年まで') && d.items.some((x) => x.label === '現地調査の希望' && x.type === 'datetime') && !('via' in d), { r, items: d.items });
-  await publish(); await wait('受け付けを止める', async () => (await formNow()).active === false); const { p, close } = await open(PAGE, { size: { width: 1100, height: 1500 } }); ok('公開し直すと、HP の欄に戻る。LARUbot の受け付けは止まる', (await p.locator('laru-form').count()) === 0 && await p.locator('[data-l="築年数"]').isVisible()); await shot(p, '8-back'); await close();
+  const r = await act('edit.block.save', q, 'PUT', await values({ via: 'mail' })), d = await block(); ok('LARUbot で直した項目が、HP の欄に入る。入れられない「図面」は、そのことを言う', /^メールで受け取る形に戻しました。「図面」は/.test(r.message ?? '') && d.items.some((x) => x.label === 'ご相談の内容') && d.items.some((x) => x.label === '築年数' && x.choices === '10 年まで\n20 年まで') && d.items.some((x) => x.label === '屋根の材料' && x.when?.value === '屋根') && d.items.some((x) => x.label === '現地調査の希望' && x.type === 'datetime') && !('via' in d), { r, items: d.items });
+  await publish(); await wait('受け付けを止める', async () => (await formNow()).active === false); const { p, close } = await open(PAGE, { size: { width: 1100, height: 1500 } }); ok('公開し直すと、HP の欄に戻る。LARUbot の受け付けは止まる', (await p.locator('laru-form').count()) === 0 && await p.locator('[data-l="築年数"]').isVisible());
+  const hid = await p.locator('[data-l="屋根の材料"]').isVisible(); await p.getByText('屋根', { exact: true }).click(); ok('その選択のときだけ出す項目も、HP の欄で同じに動く', !hid && await p.locator('[data-l="屋根の材料"]').isVisible()); await shot(p, '8-back'); await close();
   const n = (await puts()).length; await act('edit.block.save', q, 'PUT', await values({ via: 'larubot' })); await publish(); await wait('また受け付ける', async () => (await formNow()).active === true); ok('直さずにつなぎ直すと、LARUbot の項目（図面も）はそのまま', (await formNow()).def.fields.some((x) => x.type === 'file') && (await puts()).slice(n).every((x) => !x.fields), (await puts()).slice(n));
 });
 
