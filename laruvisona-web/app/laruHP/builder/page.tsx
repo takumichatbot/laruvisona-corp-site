@@ -35,6 +35,7 @@ type BlockType =
   | 'announcement-bar' | 'instagram'
   | 'slides' | 'cards' | 'steps' | 'info-table'   // 制作スタジオ・アプリで足す節（lib/studio-schema.ts）。この画面では足せないが、作品に入っていても壊さない
   | 'aff-cards' | 'aff-table'   // アフィリエイトの節。この画面では足せないが、作品に入っていても壊さない
+  | 'meeting'   // 打ち合わせの予約（LARUbot の日程調整）。これも、この画面では足せない
   | 'before-after' | 'tabs' | 'team' | 'free'
   | 'shop-grid' | 'shop-item' | 'member-gate';
 
@@ -410,7 +411,7 @@ const defaultBlock = (type: BlockType): Block => {
     },
     // 制作スタジオ・アプリで足す節。この画面からは足さない（初めの中身は lib/studio-schema.ts の defaultBlockData）
     slides: {}, cards: {}, steps: {}, 'info-table': {},
-    'aff-cards': {}, 'aff-table': {},
+    'aff-cards': {}, 'aff-table': {}, meeting: {},
   };
   return { id, type, data: defaults[type] };
 };

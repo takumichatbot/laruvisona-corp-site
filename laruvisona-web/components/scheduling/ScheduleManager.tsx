@@ -12,6 +12,7 @@ import {
   dateLabel,
   validDay,
   priceText,
+  viaText,
   type ScheduleConfig,
   type Weekly,
 } from "@/lib/scheduling/config";
@@ -572,6 +573,7 @@ export default function ScheduleManager() {
                           {a.service_name}・{priceText(a.price)}<br />
                           {a.staff_name}
                           {a.resource_name ? " ／ " + a.resource_name : ""}
+                          {viaText(a.via) && <><br />{viaText(a.via)}が受けました</>}
                         </p>
                         {a.payment_status && a.payment_status !== "onsite" && <p>決済：{a.payment_status === "paid" ? "支払い済み" : a.payment_status === "refunded" ? "返金済み" : a.payment_status === "refund_pending" ? "返金処理中" : a.payment_status === "review" ? "Stripeで要確認" : "支払い待ち"}</p>}
                         <p>

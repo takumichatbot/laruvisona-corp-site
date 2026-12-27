@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mintToken, subFor } from './fake-larubot.mjs';
 import { mintInternalToken } from './token-bridge.mjs';
+import { nextMemory, roomy } from './roomy.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
@@ -22,8 +23,9 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 let okCount = 0;
 const failures = [];
 async function check(name, fn) {
+  await roomy(STATE);
   try { await fn(); okCount++; console.log(`OK｜${name}`); }
-  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
+  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); try { await page.screenshot({ path: path.join(STATE, 'web-ng.png') }); console.log(`  いまの画面：${page.url()} → ${path.join(STATE, 'web-ng.png')}`); } catch { /* 画面を開く前 */ } }
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 const eq = (a, b, what) => assert(a === b, `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
@@ -139,6 +141,8 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
   const only = (process.env.LARU_WEB_PAGES || '').split(',').map((x) => x.trim()).filter(Boolean);
   const open = async (p, ready) => {
     if (only.length && !only.includes(p.replace('/laruHP/', ''))) return;
+    // 画面を開くたびに記憶が増えるので、多すぎれば立て直す（開いている画面は、先に閉じておく）
+    if (nextMemory() > 3200) { await page.goto('about:blank'); await roomy(STATE); }
     await page.goto(`${API}${p}`, { waitUntil: 'domcontentloaded', timeout: 300000 });
     await ready();
     const at = new URL(page.url()).pathname;
@@ -173,7 +177,8 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
       eq(added.request().headers()['x-laru-cid'], 'cmp_test', '書き換えの会社の印');
     }
     await open('/laruHP/crm', () => hasOption('Aの工務店'));
-    await open('/laruHP/members', () => hasOption('Aの工務店'));
+    // サイトを選ぶ欄は、サイトが 2 つ以上のときだけ出る。1 つなら、その会員の数が出ていればよい
+    await open('/laruHP/members', () => page.getByText('会員数').first().waitFor({ timeout: 180000 }));
     await open('/laruHP/plans', () => page.waitForLoadState('networkidle', { timeout: 180000 }));
     await open('/laruHP/auth/signup', () => page.getByTestId('laru-login').waitFor({ timeout: 180000 }));
     await open('/laruHP/auth/update-password', () => page.getByTestId('laru-password').waitFor({ timeout: 180000 }));

@@ -71,6 +71,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/search-console/settings', () => import('@/app/api/search-console/settings/route')],
   ['/api/larubot/conversations', () => import('@/app/api/larubot/conversations/route')],
   ['/api/hp/members/manage', () => import('@/app/api/hp/members/manage/route')],
+  ['/api/hp/meetings', () => import('@/app/api/hp/meetings/route')],
   ['/api/ai/summarize', () => import('@/app/api/ai/summarize/route')],
   ['/api/ai/blog-generate', () => import('@/app/api/ai/blog-generate/route')],
   ['/api/ai/translate', () => import('@/app/api/ai/translate/route')],

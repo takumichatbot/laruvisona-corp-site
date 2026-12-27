@@ -47,7 +47,7 @@ export const priceParts = (price: string): { price: string; period: string } => 
 /** 2 つ並べる節の中で、見出しがその話題の側（左・右）。無ければ null */
 const colOf = (b: Block, topic: RegExp): '1' | '2' | null => (b.type !== 'two-col' ? null : (['1', '2'] as const).find((n) => topic.test(str((b.data as Data)[`col${n}Title`]))) ?? null);
 
-const TAIL = new Set(['contact', 'booking', 'map', 'hours', 'cta']);
+const TAIL = new Set(['contact', 'booking', 'meeting', 'map', 'hours', 'cta']);
 
 /** look：足す節の色（サイト全体の配色の、薄い面と文字の色） */
 export function applyImport(source: Block[], facts: ImportFacts, newId: () => string, look?: { surface: string; ink: string }): { blocks: Block[]; changed: string[] } {

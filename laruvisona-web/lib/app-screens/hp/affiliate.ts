@@ -162,7 +162,7 @@ async function joinScreen(e: Env): Promise<Screen> {
     ...(write ? [{ type: 'form', id: 'joined', title: '登録できたら', fields: [{ key: 'asp', label: '登録できた会社', type: 'multi', value: list.filter((a) => v.aff.asp[a.id]).map((a) => a.id), options: list.map((a) => ({ value: a.id, label: a.name })), help: '選んで保存すると、次へ進みます。' }], submit: { label: '保存する', method: 'POST', path: doPath('aff.join', { site }) } } as Block] : []),
     ...(write && joined && v.road.now === 'asp' ? [{ type: 'buttons', items: [{ label: '1 つで、次へ進む', style: 'primary', method: 'POST', path: doPath('aff.joined', { site }) }] } as Block] : []),
     { type: 'note', tone: 'info', text: 'パスワードや口座の番号は、広告の会社の画面だけに入れてください。LARU には入れません。' },
-    { type: 'text', text: '登録したら、その会社の画面で、すすめたい商品をさがして「広告リンク」をもらいます。商品ごとに申し込みが要る会社もあります。18 歳より下の人は、保護者の同意が要ることがあります。' },
+    { type: 'text', text: '登録したら、その会社の画面で、すすめたい商品をさがして「広告リンク」をもらいます。商品ごとに申し込みが要る会社もあります。登録は、18 歳からの会社が多くあります。楽天は、18 歳より下でも、保護者の同意があれば登録できます。' },
   ].filter((b) => b.type !== 'list' || (b as { items: Row[] }).items.length) as Block[] };
 }
 

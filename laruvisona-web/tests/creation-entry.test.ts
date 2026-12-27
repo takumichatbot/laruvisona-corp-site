@@ -13,10 +13,11 @@ test('旧ウィザードURLは入力を保って制作スタジオへ転送す�
 
 test('新規登録・紹介・主要な管理導線は制作スタジオを正規入口にする',()=>{
   const signup=read('app/laruHP/auth/signup/SignupClient.tsx');
-  const referral=read('app/laruHP/r/[code]/page.tsx');
+  const referral=read('app/laruHP/r/[code]/route.ts');
   const dashboard=read('app/laruHP/dashboard/DashboardClient.tsx');
   assert.match(signup,/safeLaruHpRedirect\(searchParams\.get\('redirectTo'\), '\/laruHP\/studio'\)/);
-  assert.match(referral,/redirect\(`\/laruHP\/studio\?ref=/);
+  // 紹介リンク：案内のページへ送る（lib/referral/link.ts の refTarget。旧ウィザードへは送らない）
+  assert.match(referral,/NextResponse\.redirect\(refTarget\(/); assert.doesNotMatch(referral,/onboarding/);
   // 道しるべは lib/laruhp-nav.ts が正本（2026-09-17に移した）
   const nav=read('lib/laruhp-nav.ts');
   assert.match(nav,/label: '制作スタジオ'/);
@@ -25,8 +26,9 @@ test('新規登録・紹介・主要な管理導線は制作スタジオを正�
 });
 
 test('紹介情報は転送後も登録まで保持する',()=>{
-  const studio=read('app/laruHP/studio/page.tsx');
-  const signup=read('app/laruHP/auth/signup/SignupClient.tsx');
-  assert.match(studio,/sessionStorage\.setItem\('laruHP_ref', referralParam\)/);
-  assert.match(signup,/sessionStorage\.getItem\('laruHP_ref'\)/);
+  // 2026-12-28：来たことは、登録とお申し込みをする laruvisona.jp の cookie で覚える（案内の laruhp.com を見て回っても消えない）。前の sessionStorage は使わない
+  assert.match(read('app/laruHP/r/[code]/route.ts'),/res\.cookies\.set\(name, sealRef\(/);
+  assert.match(read('lib/hp-account/web-routes.ts'),/noteArrival\(/);
+  assert.match(read('lib/hp-account/stripe-company.ts'),/noteArrival\(/);
+  for(const f of ['app/laruHP/studio/page.tsx','app/laruHP/auth/signup/SignupClient.tsx'])assert.doesNotMatch(read(f),/laruHP_ref/);
 });

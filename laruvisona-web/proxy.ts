@@ -239,7 +239,7 @@ export async function proxy(request: NextRequest) {
       return response;
     }
     // 公開画像・映像・JS/CSSだけを同じoriginで配る。制作・認証は既存originへ。
-    const staticFile = /^\/(?:lp|studio|salon|company|brand|images)\/.*\.(?:avif|webp|png|jpe?g|svg|mp4|webm|woff2?)$/i.test(pathname);
+    const staticFile = /^\/(?:lp|studio|salon|company|brand|images|partner)\/.*\.(?:avif|webp|png|jpe?g|svg|mp4|webm|woff2?)$/i.test(pathname);
     // 検索エンジンの所有権確認ファイル。これを通さないと laruhp.com を
     // Search Console に登録できず、案内サイト側の検索状況を一切測れない。
     // （laruvisona.jp では配信できているが、この分岐に無いため laruhp.com では 404 になっていた）

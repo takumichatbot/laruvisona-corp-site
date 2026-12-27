@@ -198,6 +198,8 @@ api_start() {
   [ -s "$STATE/public-rate-secret" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/public-rate-secret")
   # 定期の処理の鍵（ADMIN_SECRET。/api/cron/*）。手元の本物の値は使わず、この置き場所の中だけで作る
   [ -s "$STATE/admin-secret" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/admin-secret")
+  # 立て直すとき（roomy.mjs）に、同じ形で立てられるように控える
+  env | grep '^LARUHP_V2_' >"$STATE/next.env" || :
   # 開発サーバーの控え（.next/dev）は、途中で止めると壊れて、どの URL も 404 になることがある（2026-12-15 に起きた）。毎回作り直す
   rm -rf "$WEB/.next/dev"
   (
@@ -269,6 +271,8 @@ api_start() {
     export ADMIN_EMAIL=u509@example.com NEXT_PUBLIC_ADMIN_EMAIL=u509@example.com
     # LARU の紹介：公開の前でも、ここでは開く（lib/referral/open.ts。本番では置かない）
     export LARUHP_REF_PREVIEW=1
+    # 打ち合わせの予約の節（LARUbot の日程調整）：本番で使い始める前でも、ここでは足せる（lib/meetings.ts。本番では置かない）
+    export NEXT_PUBLIC_LARUHP_MEETINGS_PREVIEW=1
     # アプリ（iOS シミュレーターは 127.0.0.1、Android エミュレーターは 10.0.2.2 で Mac に届く）とブラウザでの確かめ（:4180）から受ける
     export LARUHP_APP_API_HOSTS="127.0.0.1:$API_PORT,10.0.2.2:$API_PORT,localhost:$API_PORT"
     export LARUHP_APP_ORIGINS="${LARUHP_APP_ORIGINS:-http://127.0.0.1:4180}"

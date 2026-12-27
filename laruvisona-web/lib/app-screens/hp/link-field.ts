@@ -17,7 +17,7 @@ export function linkFields(site: SiteRow, pages: Page[], page: Page | null, key:
   const v = str(value).trim();
   const has = (type: string) => pages.some((p) => blocksOf(p).some((b) => b?.type === type));
   const options: Option[] = [];
-  for (const [to, name, type] of [['#contact', 'お問い合わせの欄へ動く', 'contact'], ['#booking', '予約の欄へ動く', 'booking']] as const) {
+  for (const [to, name, type] of [['#contact', 'お問い合わせの欄へ動く', 'contact'], ['#booking', '予約の欄へ動く', 'booking'], ['#meeting', '打ち合わせの予約へ動く', 'meeting']] as const) {
     if (has(type) || v === to) options.push({ value: to, label: has(type) ? name : `${name}（この節が、まだありません）` });
   }
   if (pages.length > 1) for (const p of pages) if (p.id !== page?.id || v === `#${p.id}`) options.push({ value: `#${p.id}`, label: `「${str(p.name) || '（名前なし）'}」のページを開く` });

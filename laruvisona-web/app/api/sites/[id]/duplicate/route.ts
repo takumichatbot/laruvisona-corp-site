@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { siteCreationAccess } from '@/lib/site-creation-access';
+import { siteLimitText } from '@/lib/site-limit-text';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { createSiteArgs, readPlan } from '@/lib/hp-account/plan';
@@ -58,7 +59,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if (!outcome.ok && outcome.reason === 'site_limit') {
     return NextResponse.json({
       error: access.paying
-        ? `現在のプランではサイトを${access.limit}件まで作成できます`
+        ? siteLimitText(profile?.plan as string | null, access.limit)
         : `無料でお試しいただけるサイトは${access.limit}つです。公開するときにプランをお選びください。`,
       code: 'site_limit', limit: access.limit, current: outcome.count, free: !access.paying,
     }, { status: 403 });

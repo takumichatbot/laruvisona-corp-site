@@ -61,9 +61,9 @@ test('入口：公開したら、会社の管理者のアプリ（版 7 から�
   });
 });
 test('参加する前：決まりと「参加する」。止められている人には、連絡先だけ', async () => {
-  const sc = await hpRegistry.screen('hp.partner', env({ view: notYet() }).e); assert.deepEqual(sc.actions?.map((a) => a.label), ['参加する']); reachable(sc);
+  const sc = await hpRegistry.screen('hp.partner', env({ view: notYet() }).e); assert.equal(sc.actions, undefined, '決まりを読んでから押す所に置く'); assert.deepEqual(block(sc, 'buttons').items.map((a) => a.label), ['参加する']); assert.ok(sc.blocks.findIndex((b) => b.type === 'kv') < sc.blocks.findIndex((b) => b.type === 'buttons')); reachable(sc);
   assert.deepEqual(block(sc, 'kv').rows.slice(0, -1).map((r) => r.label), REF_SHORT.map(([k]) => k)); assert.ok(sc.blocks.some((b) => b.type === 'text' && b.text === REF_NO_PROMISE), '約束しない文');
-  const st = await hpRegistry.screen('hp.partner', env({ view: notYet(true) }).e); assert.equal(st.actions, undefined); assert.match(block(st, 'note').text, /参加を止めています/);
+  const st = await hpRegistry.screen('hp.partner', env({ view: notYet(true) }).e); assert.equal(block(st, 'buttons'), undefined); assert.match(block(st, 'note').text, /参加を止めています/);
   const pre = await hpRegistry.screen('hp.partner', env({ view: { ...notYet(), live: false } }).e); assert.match(block(pre, 'note').text, /公開の前/);
 });
 test('参加：同意しないと送らない。だめな欄は、その下に文が出る。できたら前の画面へ', async () => {

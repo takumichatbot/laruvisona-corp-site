@@ -10,6 +10,7 @@ export type BlockType =
   | 'announcement-bar' | 'instagram'
   | 'slides' | 'cards' | 'steps' | 'info-table'
   | 'aff-cards' | 'aff-table'
+  | 'meeting'
   | 'before-after' | 'tabs' | 'team' | 'free'
   | 'shop-grid' | 'shop-item' | 'member-gate';
 

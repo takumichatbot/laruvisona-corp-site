@@ -31,6 +31,8 @@ import { CONTACT_OWN, contactField, contactParts, contactValues, linkNow } from 
 import { linkFields, linkValue } from './link-field';
 import { photoPlace, type PhotoPlace } from './photo-source';
 import { NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
+import { meetingsLive } from '@/lib/meetings';
+import { meetingParts, meetingValues } from './meeting';
 import { isPlaceType } from './place';
 
 /* ── サイトの中身（ページの並び）。1 ページの古い形（配列）は、アプリの編集と同じく「トップページ」1 枚として扱い、保存は v2 ── */
@@ -293,7 +295,7 @@ async function pageScreen(e: Env): Promise<Screen> {
       // 節を足す：種類を選んで足し、足した節の画面を開く（戻るとこのページ）
       ...(write ? { add: { label: '節を足す', method: 'POST' as const, path: doPath('edit.block.add', q),
         input: [{ key: 'type', label: '足す節（いちばん下に足します）', type: 'select' as const, required: true, value: null,
-          options: Object.entries(BLOCK_DEFS).filter(([type]) => draws(e, type)).map(([type, d]) => ({ value: type, label: d.label, help: d.purpose })) }] } } : {}),
+          options: Object.entries(BLOCK_DEFS).filter(([type]) => addable(e, type)).map(([type, d]) => ({ value: type, label: d.label, help: d.purpose })) }] } } : {}),
     },
     {
       type: 'form', id: 'page', title: 'このページの設定',
@@ -323,9 +325,13 @@ const NEW_PARTS: Readonly<Record<string, number>> = {
   slides: 5, cards: 5, steps: 5, 'info-table': 5,
   // アフィリエイトの商品カード・比べる表（2026-12-28）
   'aff-cards': 7, 'aff-table': 7,
+  // 打ち合わせの予約（LARUbot の日程調整。2026-12-28）
+  meeting: 7,
 };
 /** このアプリのプレビューが、その節を描けるか */
 const draws = (e: Env, type: string): boolean => (e.ver ?? 1) >= (NEW_PARTS[type] ?? 1);
+/** 「節を足す」に出すか（打ち合わせの予約は、larubot の日程調整が使えるようになってから。lib/meetings.ts） */
+const addable = (e: Env, type: string): boolean => draws(e, type) && (type !== 'meeting' || meetingsLive());
 
 async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}): Promise<Screen> {
   const { site } = await loadSite(e);
@@ -352,9 +358,12 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     // 問い合わせ：届け方（メールで受け取る・LARUbot とつなぐ）の、いまの様子（./contact-form）
     const contact = block.type === 'contact' ? await contactParts(e, site, block, write) : null;
     if (contact) blocks.push(...contact.top);
+    // 打ち合わせの予約：LARUbot の日程調整のリンクから選ぶ（./meeting）
+    const meeting = block.type === 'meeting' ? await meetingParts(e, shown) : null;
+    if (meeting) blocks.push(...meeting.top);
     blocks.push({
       type: 'form', id: 'block', help: def.purpose,
-      fields: def.fields.filter((f) => !contact?.without.has(f.key)).flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc.pages, page, f.key, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [contact ? contactField(contact, f, (g, own) => blockField(site, own ? { ...shown, data: { ...shown.data, ...own } } as SiteBlock : shown, g, !write || contact.locked.has(f.key))) : blockField(site, shown, f, !write)])),
+      fields: def.fields.filter((f) => !contact?.without.has(f.key)).flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc.pages, page, f.key, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [contact ? contactField(contact, f, (g, own) => blockField(site, own ? { ...shown, data: { ...shown.data, ...own } } as SiteBlock : shown, g, !write || contact.locked.has(f.key))) : blockField(site, shown, meeting ? meeting.field(f) : f, !write)])),
       ...(write ? { submit: { label: '保存', method: 'PUT' as const, path: doPath('edit.block.save', q) } } : {}),
       ...(o.draft ? { unsaved: 'AI の案は、まだ保存していません。' } : {}),
     });
@@ -488,7 +497,7 @@ function move<T>(list: T[], i: number, dir: string): T[] {
   return next;
 }
 /** 足す場所：最後に並んでいる「問い合わせ・予約・地図・営業時間・ひと押し」の手前（見出しと中身のあいだには入れない） */
-const TAIL = new Set(['contact', 'booking', 'map', 'hours', 'cta']);
+const TAIL = new Set(['contact', 'booking', 'meeting', 'map', 'hours', 'cta']);
 function beforeTail(list: SiteBlock[]): number {
   let at = list.length;
   while (at > 0 && TAIL.has(list[at - 1]?.type)) at--;
@@ -577,7 +586,7 @@ const ops: Module['ops'] = {
     async run(e: OpEnv) {
       needWrite(e);
       const type = vText(e.values, 'type') ?? e.params.type ?? '';
-      if (!Object.hasOwn(BLOCK_DEFS, type)) throw fieldError('type', '足す節を選んでください。');
+      if (!Object.hasOwn(BLOCK_DEFS, type) || (type === 'meeting' && !meetingsLive())) throw fieldError('type', '足す節を選んでください。');
       if (!draws(e, type)) throw fieldError('type', 'この節を足すには、アプリを最新の版に更新してください。');
       const { site, version } = await loadSite(e);
       const doc = docOf(site);
@@ -630,13 +639,14 @@ const ops: Module['ops'] = {
       let after: (() => Promise<string>) | null = null;
       if (block.type === 'contact') ({ next, after } = await contactValues(e, site, next, values, (f, v, before) => parseValue(f, v, f.key, before)));
       for (const f of def.fields) {
-        if (!Object.hasOwn(values, f.key) || (block.type === 'contact' && CONTACT_OWN.has(f.key))) continue;
+        if (!Object.hasOwn(values, f.key) || (block.type === 'contact' && CONTACT_OWN.has(f.key)) || (block.type === 'meeting' && f.key === 'link')) continue;
         const before = (next.data as Record<string, unknown>)[f.key];
         const value = parseValue(withPicks(f, site.settings_json), values[f.key], f.key, before);
         if (f.type === 'color' && value === themeColor(site, block, f.key)?.color) continue;   // 配色に合わせている色を、そのまま送ってきた
         if (before === undefined && (value === '' || value === false)) continue;               // 空のままの項目を、書き足さない
         if (JSON.stringify(value) !== JSON.stringify(before)) next = editStudioBlock(next, f.key, value);
       }
+      if (block.type === 'meeting') next = await meetingValues(e, next, values.link);
       const blocks = [...blocksOf(page)];
       blocks[index] = next;
       doc.pages[pi] = { ...page, blocks };

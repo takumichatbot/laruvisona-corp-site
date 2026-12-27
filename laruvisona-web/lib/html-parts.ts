@@ -152,7 +152,7 @@ export function renderInfoTable(d: Data): string {
   const items = rows<{ label?: unknown; value?: unknown }>(d, 'items').map((it) => ({ label: text(it.label), value: text(it.value) })).filter((it) => it.value);
   if (!items.length) return '';
   return `
-<section data-lhp-anim class="lhp-section">
+<section data-lhp-anim class="lhp-section${text(d.heading) ? '' : ' lhp-info-plain'}">
   ${heading(d)}
   <table class="lhp-info">
     <tbody>
@@ -229,6 +229,10 @@ export const PARTS_CSS = `
 .lhp-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 /* 会社概要・店舗情報 */
 .lhp-info{width:100%;max-width:720px;margin:28px auto 0;border-collapse:collapse;border-top:1px solid var(--lhp-rule,#e5e7eb)}
+/* 写真（スライド・写真）のすぐ下に置いた、見出しの無い表は、その写真の説明：間を詰めて、幅をそろえる */
+.lhp-section:has(>.lhp-slides,>.lhp-img):has(+.lhp-info-plain){padding-bottom:0}
+.lhp-section:has(>.lhp-slides,>.lhp-img)+.lhp-info-plain{padding-top:0}
+.lhp-section:has(>.lhp-slides)+.lhp-info-plain>.lhp-info{max-width:960px}
 .lhp-info th,.lhp-info td{padding:14px 12px;border-bottom:1px solid var(--lhp-rule,#e5e7eb);text-align:left;vertical-align:top;font-size:.95rem;line-height:1.8}
 .lhp-info th{width:9.5em;color:var(--lhp-text,#374151);font-weight:700}
 .lhp-info td{color:var(--lhp-text,#444);white-space:pre-line;overflow-wrap:anywhere}

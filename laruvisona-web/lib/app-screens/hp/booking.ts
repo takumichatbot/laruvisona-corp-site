@@ -7,7 +7,7 @@
   読み書きは、今ある API（/api/sites/[id]/schedule・schedule/slots・schedule/payments）をそのまま使う。言葉は Web の画面と同じ。
   時刻は、すべて日本の時刻（お店の時刻）。
 */
-import { WEEKDAYS, clock, defaultWeekly, followHours, jstDay, priceText, validDay, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
+import { WEEKDAYS, clock, defaultWeekly, followHours, jstDay, priceText, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
 import { bookingPublicUrl, installScheduleBlock } from '@/lib/scheduling/setup';
 import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { randomUUID } from 'node:crypto';
@@ -23,7 +23,7 @@ import { loadSite, siteIdOf } from './common';
 type Appointment = {
   id: string; service_id: string; service_name: string; staff_id: string; staff_name: string; resource_id: string | null; resource_name: string | null;
   starts_at: string; ends_at: string; price: number; name: string; email: string; phone: string | null; status: string; revision: number;
-  payment_status: string | null; hold_until: string | null;
+  payment_status: string | null; hold_until: string | null; via?: string;
 };
 type Blocked = { id: string; staff_name: string; starts_at: string; ends_at: string; note: string };
 type BookingEvent = { id: string; appointment_id: string; revision: number; action: string; created_at: string; notified: boolean | null };
@@ -105,7 +105,7 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     blocks.push({ type: 'calendar', month, today, value: day, open: toScreen('hp.booking', { site, tab: 'agenda' }), days: Array.from(cells.values()) });
     const items: Row[] = d.appointments.map((a) => ({
       id: a.id, title: `${a.name} 様`,
-      sub: [`${hm(a.starts_at)}〜${hm(a.ends_at)}`, a.service_name, priceText(a.price)].join('・'),
+      sub: [`${hm(a.starts_at)}〜${hm(a.ends_at)}`, a.service_name, priceText(a.price), ...(viaText(a.via) ? [`${viaText(a.via)}が受けました`] : [])].join('・'),
       meta: a.staff_name + (a.resource_name ? ` ／ ${a.resource_name}` : ''),
       badge: { text: statusOf(a), tone: a.status === 'confirmed' || !STATUS[a.status] ? 'soft' : 'line' },
       open: toScreen('hp.appointment', { site, id: a.id, date: day }),
@@ -198,6 +198,7 @@ async function appointmentScreen(e: Env): Promise<Screen> {
     { label: '担当者', value: a.staff_name },
     ...(a.resource_name ? [{ label: '設備', value: a.resource_name }] : []),
     { label: '状態', value: statusOf(a), kind: 'badge' as const },
+    ...(viaText(a.via) ? [{ label: '受けた所', value: viaText(a.via) }] : []),
     ...(a.payment_status && a.payment_status !== 'onsite' ? [{ label: '決済', value: PAY[a.payment_status] ?? a.payment_status }] : []),
     ...(a.email ? [{ label: 'メールアドレス', value: a.email, kind: 'email' as const }] : []),
     ...(a.phone ? [{ label: '電話番号', value: a.phone, kind: 'tel' as const }] : []),

@@ -78,6 +78,8 @@ export const BLOCK_ICON_PATHS: Record<string, string> = {
   // ── アフィリエイト（2026-12-28）──
   'aff-cards': '<path d="M12.5 3.5H20v7.5l-8.8 8.8a1.8 1.8 0 0 1-2.5 0l-5-5a1.8 1.8 0 0 1 0-2.5Z"/><circle cx="15.8" cy="7.7" r="1.3"/>',
   'aff-table': '<path d="M12 4v16M8 20h8"/><path d="M5 7h14"/><path d="M5 7l-2.5 6h5ZM19 7l-2.5 6h5Z"/>',
+  // ── 打ち合わせの予約（LARUbot の日程調整。2026-12-28）──
+  meeting: '<path d="M20 11V6.5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h5"/><path d="M4 9.5h16M8 2.5v4M16 2.5v4"/><circle cx="17" cy="17" r="4.2"/><path d="M17 14.9V17l1.4 1"/>',
 };
 
 /** 一覧に無い部品でも、穴を開けない。 */

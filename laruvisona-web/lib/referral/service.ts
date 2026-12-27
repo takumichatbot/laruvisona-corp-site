@@ -8,7 +8,7 @@ import { siteAdminRefusal } from '../hp-account/scope';
 import { bankHint, readBank, sealBank } from './bank';
 import { joinedMail, operatorJoined, operatorMailTo, sendRefMail, type RefSender } from './mail';
 import { refLive, refOpen } from './open';
-import { dayLabel, dueOn, monthLabel, REF, REF_NO_PROMISE, REF_SHORT, refUrl, refUrlShown, yen } from './rules';
+import { dayLabel, dueOn, monthLabel, REF, REF_NO_PROMISE, REF_SHORT, refUrl, refUrlShown, yen, yenIn } from './rules';
 import { changeCode, changeMember, joinProgram, leaveProgram, putBank, RefError, refMember, refSummary, type RefDb, type RefSummary } from './store';
 import { REF_IMAGES, refWords, type RefWord } from './words';
 
@@ -30,7 +30,7 @@ const STATE = { due: (d: string) => `${dayLabel(d)}までに振り込みます`,
 /** 今月の見込みの下に出す文。waiting：まだ振込に入れていない合計（今月の分も入っている） */
 export function payNote(s: Pick<RefSummary, 'month' | 'waiting'>, bank: boolean): string {
   if (s.waiting >= REF.min) return bank ? `今月の末にしめて、${dayLabel(dueOn(s.month))}までに振り込みます` : '振り込み先の口座を登録してください';
-  return s.waiting > 0 ? `合計が ${yen(REF.min)}に届いた月に、まとめて振り込みます（いま ${yen(s.waiting)}）` : `合計が ${yen(REF.min)}に届いた月に、まとめて振り込みます`;
+  return s.waiting > 0 ? `合計が ${yenIn(REF.min)}に届いた月に、まとめて振り込みます（いま ${yenIn(s.waiting)}）` : `合計が ${yenIn(REF.min)}に届いた月に、まとめて振り込みます`;
 }
 export async function refView(db: RefDb, cid: string): Promise<RefView> {
   const { member, code } = await refMember(db, cid);
@@ -74,7 +74,7 @@ export async function refChange(db: RefDb, who: { cid: string; sub: string; emai
   if (op === 'bank-off') { await putBank(db, cid, null, null); return done('振り込み先を消しました'); }
   if (op === 'leave') {
     const rows = await leaveProgram(db, cid, now);
-    return done(rows.length ? `参加をやめました。残りの ${yen(rows[0].amount)}は、${dayLabel(rows[0].due_on)}までに振り込みます` : '参加をやめました');
+    return done(rows.length ? `参加をやめました。残りの ${yenIn(rows[0].amount)}は、${dayLabel(rows[0].due_on)}までに振り込みます` : '参加をやめました');
   }
   throw new RefError(400, 'できないことです');
 }

@@ -19,6 +19,8 @@ type Config = {
   paymentMode?: "onsite" | "prepay";
 };
 export type Appointment = {
+  /** どこから入ったか（お店の画面だけ。AI の電話・チャットのとき） */
+  via?: string;
   id: string;
   service_id: string;
   service_name: string;

@@ -227,6 +227,15 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
       },
     ],
   },
+  meeting: {
+    label: '打ち合わせの予約', purpose: '商談・相談の日時を、空いている時間から選んでもらう（お店の予約は「予約」の節）',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '説明', type: 'text' },
+      // 選べるものは、larubot の「日程調整」のリンク（lib/meetings.ts。編集の画面が入れる）
+      { key: 'link', label: '出す日程調整', type: 'select', options: [], hint: '空いている時間・会い方・お知らせは、LARUbot の「日程調整」で決めたとおりに出ます' },
+    ],
+  },
   'aff-cards': {
     label: '商品カード（アフィリエイト）', purpose: 'すすめたい商品を、写真とひとこと付きのカードで出す',
     fields: [
@@ -559,7 +568,7 @@ export function orderForGoal(blocks: Block[], goal: IntakeAnswers['goal']): Bloc
       tabs: 6, team: 7, gallery: 8, testimonials: 9, faq: 10, hours: 11,
       booking: 12, 'two-col': 13, map: 14, contact: 15, cta: 16,
       'shop-grid': 5, 'before-after': 8, video: 8, news: 9.5, 'member-gate': 11.5, instagram: 14.5, newsletter: 15.5,
-      cards: 5, steps: 6.5, slides: 8, 'info-table': 13.5, 'aff-cards': 5, 'aff-table': 6,
+      cards: 5, steps: 6.5, slides: 8, 'info-table': 13.5, 'aff-cards': 5, 'aff-table': 6, meeting: 12,
     };
     let w = base[b.type] ?? 12;
     if (goal === 'booking' && b.type === 'booking') w = 4.5;
@@ -605,6 +614,7 @@ export function defaultBlockData(type: string): Record<string, unknown> {
     steps: { heading: 'ご利用の流れ', subtext: '', items: [] },
     'aff-cards': { heading: '使っている物', subtext: '', items: [] },
     'aff-table': { heading: '', subtext: '', table: '' },
+    meeting: { heading: '打ち合わせのご予約', subtext: 'ご都合のよい日時を選ぶだけで、予約できます。', link: '' },
     // 項目の名前だけ先に置く（内容を入れた項目だけが、公開したページに出る）
     'info-table': { heading: '会社概要', items: ['会社名', '所在地', '電話番号', '代表者', '設立', '事業内容'].map((label) => ({ label, value: '' })) },
   };

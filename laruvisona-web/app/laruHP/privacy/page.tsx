@@ -2,9 +2,16 @@ import Link from 'next/link';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import PublicFooter from '@/components/laruhp/PublicFooter';
 import { COMPANY_PHONE_LABEL } from '@/lib/company-contact';
+import { refLive } from '@/lib/referral/open';
+import { REF } from '@/lib/referral/rules';
 
 export const metadata = { title: 'プライバシーポリシー | LARU HP', robots: { index: true, follow: true }, alternates: { canonical: 'https://laruhp.com/privacy' } };
 
+/** LARU の紹介プログラムを公開したら（lib/referral/rules.ts の REF_LIVE）、足す文。公開までは出さない（2026-12-28） */
+const PARTNER: Record<string, string> = {
+  '2. 収集する個人情報': '\n・紹介プログラムに参加する方の、お名前、メールアドレス、紹介する場所、報酬の振り込み先の口座（口座番号は暗号化して保管し、振り込みにだけ使います）',
+  '5. Cookieの使用': `\nLARUの紹介プログラムの紹介リンクを押したときは、どのリンクから来たかを記録するためのCookieを、${REF.days}日間保存します。紹介した方に、お客様のお名前や連絡先をお知らせすることはありません。`,
+};
 const SECTIONS = [
   {
     title: '1. 事業者情報',
@@ -58,6 +65,7 @@ const SECTIONS = [
 ];
 
 export default function PrivacyPage() {
+  const live = refLive();
   return (
     <div className="min-h-screen bg-[#030712] text-white">
       <header className="border-b border-white/10 bg-[#0f172a]/80 backdrop-blur-xl">
@@ -78,7 +86,7 @@ export default function PrivacyPage() {
           {SECTIONS.map((section, i) => (
             <div key={i}>
               <h2 className="text-lg font-bold text-white mb-3">{section.title}</h2>
-              <p className="text-slate-400 text-sm leading-relaxed whitespace-pre-line">{section.content}</p>
+              <p className="text-slate-400 text-sm leading-relaxed whitespace-pre-line">{section.content}{live ? PARTNER[section.title] ?? '' : ''}</p>
             </div>
           ))}
         </div>
