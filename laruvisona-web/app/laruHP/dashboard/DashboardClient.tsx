@@ -19,6 +19,7 @@ import { AI_REPLIES_PER_MONTH, ANNUAL, MONTHLY, TERMS, OS_BY_BOT, SUITE_LINKS } 
 import { chatPublicId } from '@/lib/larubot-public-id';
 import { hpProduct, planChangeNotes, HP_SEO_ARTICLES_PER_MONTH } from '@/lib/laru-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
+import { REF_LIVE } from '@/lib/referral/rules';
 import { siteSlugProblem, isAutoSiteSlug, cleanSiteSlugInput } from '@/lib/site-slug';
 
 interface SiteSettings {
@@ -371,7 +372,6 @@ export default function DashboardPage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { router.push('/laruHP/auth/login'); return; }
       setUserEmail(user.email || '');
-      setUserId(user.id);
 
       // 契約と設定は /api/account/profile（LARU アカウントの形では、いま開いている会社の契約）
       const profileP = readProfile().then((p): Profile => ({
@@ -690,8 +690,6 @@ export default function DashboardPage() {
   const [upgradeError, setUpgradeError] = useState('');
   const [deleteConfirmSiteId, setDeleteConfirmSiteId] = useState<string | null>(null);
   const [startGuideDismissed, setStartGuideDismissed] = useState(false);
-  const [userId, setUserId] = useState('');
-  const [refCopied, setRefCopied] = useState(false);
   const [memberPanels, setMemberPanels] = useState<Record<string, boolean>>({});
   const [memberInputs, setMemberInputs] = useState<Record<string, string>>({});
   const [memberLists, setMemberLists] = useState<Record<string, { id: string; invited_email: string; role: string; status: string }[]>>({});
@@ -2431,38 +2429,8 @@ export default function DashboardPage() {
         </div>
         )}
 
-        {/* ── Referral ── */}
-        {effectiveStatus === 'active' && userId && !clientCompany && (() => {
-          const refCode = userId.slice(0, 8);
-          const refUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://laruvisona.jp'}/laruHP/r/${refCode}`;
-          return (
-            <div className="bg-gradient-to-r from-indigo-50 to-sky-50 border border-indigo-200 rounded-xl px-5 py-4 mb-6 flex flex-col sm:flex-row items-start sm:items-center gap-3">
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-bold text-gray-900 mb-0.5">友達に紹介する</div>
-                <p className="text-xs text-gray-500">紹介リンクを共有するだけ。紹介した方が契約したらお知らせします。</p>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto">
-                <input
-                  readOnly
-                  value={refUrl}
-                  className="flex-1 min-w-0 sm:w-60 bg-white border border-indigo-200 rounded-lg px-3 py-1.5 text-xs text-gray-700 outline-none select-all"
-                  onClick={e => (e.target as HTMLInputElement).select()}
-                />
-                <button
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(refUrl);
-                    setRefCopied(true);
-                    setTimeout(() => setRefCopied(false), 2000);
-                  }}
-                  className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-all whitespace-nowrap"
-                >
-                  {refCopied ? <IcCheck /> : <IcCopy />}
-                  {refCopied ? 'コピー済み' : 'コピー'}
-                </button>
-              </div>
-            </div>
-          );
-        })()}
+        {/* 紹介の報酬は、LARU の紹介（/laruHP/partner）の 1 か所にまとめた。2026-12-28 */}
+        {REF_LIVE && !clientCompany && <p className="mb-6 text-sm text-gray-600">LARU を知り合いやサイトで紹介すると、報酬を受け取れます。<Link href="/laruHP/partner" className="font-bold text-sky-700 underline underline-offset-4">LARU を紹介する</Link></p>}
 
 
       </div>

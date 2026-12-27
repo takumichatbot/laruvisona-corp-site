@@ -67,7 +67,7 @@ export default function AffiliatePage() {
   const item = open?.k === 'item' ? view?.aff.items.find((x) => x.id === open.id) : undefined;
   return (
     <AppShell title="アフィリエイト" lead="使った物の話を書いて、広告の会社のリンクから報酬を受け取ります。">
-      <main className={s.wrap}>
+      <div className={s.wrap}>
         <Err text={error} />
         {!sites && !error ? <section className={s.win}><Wait>読み込んでいます</Wait></section> : null}
         {sites && sites.length > 0 && <div className={s.top}>
@@ -79,7 +79,7 @@ export default function AffiliatePage() {
         {broken && !view ? <Err text={broken} /> : null}
         {siteId && !view && !broken ? <section className={s.win}><Wait>読み込んでいます</Wait></section> : null}
         {view && <Main key={view.site.id} view={view} act={act} go={go} setOpen={setOpen} say={say} />}
-      </main>
+      </div>
       <Say text={said} />
       {open?.k === 'make' && <MakeSheet onClose={() => setOpen(null)} onMade={(id) => { remember(REMEMBER, id); void send<{ sites: Site[] }>('/api/sites').then((r) => { if (r.ok) setSites(r.data.sites.map((x) => ({ id: x.id, name: x.name }))); setSiteId(id); done('サイトができました。次は、はじめの記事です。'); }); }} />}
       {view && open?.k === 'theme' && <ThemeSheet view={view} act={act} onClose={() => setOpen(null)} onDone={done} />}

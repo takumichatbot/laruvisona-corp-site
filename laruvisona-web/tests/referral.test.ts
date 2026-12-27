@@ -77,10 +77,10 @@ test('振込先：使える字にそろえる。画面に出すのは末尾 3 �
   assert.equal(readBank({ bank: 'みほん銀行', branch: '001', kind: '当座', number: '123-4567', holder: 'ｶ)ﾐﾎﾝｼﾖｳｼﾞ' }).ok, true, '半角カナ・法人の略号');
   const small = readBank({ bank: 'みほん銀行', branch: '本店', kind: '普通', number: '1', holder: 'キャットショップ' }); assert.equal(small.ok && small.bank.holder, 'キヤツトシヨツプ');
   for (const [field, v] of [['bank', { bank: '' }], ['branch', { branch: '' }], ['kind', { kind: '外貨' }], ['number', { number: '12a' }], ['holder', { holder: '見本 花子' }]] as const) {
-    const x = readBank({ bank: 'みほん銀行', branch: '本店', kind: '普通', number: '1', holder: 'ミホン', ...v }); assert.equal(!x.ok && x.field, field);
+    const x = readBank(Object.assign({ bank: 'みほん銀行', branch: '本店', kind: '普通', number: '1', holder: 'ミホン' }, v)); assert.equal(!x.ok && x.field, field);
   }
   const bank = r.ok ? r.bank : null!, sealed = sealBank(keys, bank);
-  assert.equal(bankHint(bank), 'みほん銀行　本店　普通　＊＊＊＊345'); assert.ok(!sealed.includes('345')); assert.deepEqual(openBank(keys, sealed), bank); assert.equal(openBank({ current: crypto.randomBytes(32), previous: [] }, sealed), null);
+  assert.equal(bankHint(bank), 'みほん銀行　本店　普通　末尾\u00a0345'); assert.ok(!sealed.includes('345')); assert.deepEqual(openBank(keys, sealed), bank); assert.equal(openBank({ current: crypto.randomBytes(32), previous: [] }, sealed), null);
 });
 
 const invoice = (o: Record<string, unknown> = {}) => ({ id: 'in_1', currency: 'jpy', total: 1980, amount_paid: 1980, total_excluding_tax: 1980, total_taxes: [], created: 1_798_000_000, status_transitions: { paid_at: 1_798_000_100 }, parent: { subscription_details: { metadata: { cid: 'cmp_x1' } } }, ...o }) as unknown as Stripe.Invoice;

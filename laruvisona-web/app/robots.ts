@@ -19,6 +19,7 @@ export default function robots(): MetadataRoute.Robots {
           '/laruHP/contacts',
           '/laruHP/blog',
           '/laruHP/affiliate',
+          '/laruHP/partner',
           '/laruHP/booking',
           '/laruHP/larubot-logs',
           '/laruHP/invite/',

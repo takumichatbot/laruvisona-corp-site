@@ -62,6 +62,7 @@
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:20px}
 .box{min-width:0;padding:16px 18px;border-radius:16px;background:var(--soft);font-size:14px;line-height:1.75}.box h3{margin:0 0 4px;color:var(--ink);font-size:16px;font-weight:800}.box p:not([class]){margin:0;color:var(--sub)}
 .list{margin:6px 0 0;padding:0;list-style:none}.list>li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}.list>li:last-child{border:0;padding-bottom:0}
+.list>li>button{flex:none;white-space:nowrap}
 .list b{display:block;color:var(--ink);font-size:14.5px;line-height:1.6}.list small{display:block;color:var(--mute);font-size:12.5px;line-height:1.6}
 .links{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px}.links a{color:var(--ac);font-weight:700}
 .empty{padding:26px 20px;border:1px dashed rgba(16,28,38,.2);border-radius:16px;color:var(--mute);text-align:center}.empty b{display:block;color:var(--ink);font-size:16px}.empty .acts{justify-content:center;margin-top:14px}

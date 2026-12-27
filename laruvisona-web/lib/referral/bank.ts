@@ -32,4 +32,4 @@ export function openBank(keys: SessionKeys, sealed: string | null | undefined): 
   try { const r = readBank(JSON.parse(unseal(keys, sealed, PURPOSE) ?? 'null')); return r.ok ? r.bank : null; } catch { return null; }
 }
 /** 画面に出す分（銀行の名前と、番号の末尾 3 けた） */
-export const bankHint = (b: Bank): string => `${b.bank}　${b.branch}　${b.kind}　＊＊＊＊${b.number.slice(-3)}`;
+export const bankHint = (b: Bank): string => `${b.bank}　${b.branch}　${b.kind}　末尾\u00a0${b.number.slice(-3)}`;

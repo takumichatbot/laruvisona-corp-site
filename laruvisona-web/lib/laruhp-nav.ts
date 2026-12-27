@@ -9,9 +9,12 @@
  * 画面側に道しるべを書き足さないこと。
  */
 
+import { REF_LIVE } from './referral/rules';
+
 export type NavIconName =
   | 'blog'
   | 'affiliate'
+  | 'partner'
   | 'seo'
   | 'translate'
   | 'popups'
@@ -116,6 +119,8 @@ export const NAV_GROUPS: NavGroup[] = [
 
 /** 下段。設定まわり。 */
 export const NAV_FOOTER: NavItem[] = [
+  // LARU の紹介：公開するまでは出さない（lib/referral/rules.ts の REF_LIVE）
+  ...(REF_LIVE ? [{ href: '/laruHP/partner', label: 'LARU を紹介する', icon: 'partner' as const }] : []),
   { href: '/laruHP/settings', label: '設定', icon: 'settings' },
 ];
 
@@ -127,6 +132,7 @@ export const NAV_ICON_PATHS: Record<NavIconName, string> = {
   "ab-test": "<path d=\"M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2v-4M9 21H5a2 2 0 0 1-2-2v-4m0 0h18\"/>",
   "contacts": "<path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/>",
   "affiliate": "<path d=\"M12.5 3.5H20v7.5l-8.8 8.8a1.8 1.8 0 0 1-2.5 0l-5-5a1.8 1.8 0 0 1 0-2.5Z\"/><circle cx=\"15.8\" cy=\"7.7\" r=\"1.3\"/>",
+  "partner": "<path d=\"M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7\"/><polyline points=\"16 6 12 2 8 6\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"15\"/>",
   "larubot-logs": "<path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/><line x1=\"9\" y1=\"10\" x2=\"15\" y2=\"10\"/>",
   "booking-schedule": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\" ry=\"2\"/><line x1=\"16\" y1=\"2\" x2=\"16\" y2=\"6\"/><line x1=\"8\" y1=\"2\" x2=\"8\" y2=\"6\"/><line x1=\"3\" y1=\"10\" x2=\"21\" y2=\"10\"/>",
   "calendar": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\" ry=\"2\"/><line x1=\"16\" y1=\"2\" x2=\"16\" y2=\"6\"/><line x1=\"8\" y1=\"2\" x2=\"8\" y2=\"6\"/><line x1=\"3\" y1=\"10\" x2=\"21\" y2=\"10\"/>",
