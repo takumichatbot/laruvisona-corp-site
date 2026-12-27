@@ -198,6 +198,8 @@ api_start() {
   [ -s "$STATE/public-rate-secret" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/public-rate-secret")
   # 定期の処理の鍵（ADMIN_SECRET。/api/cron/*）。手元の本物の値は使わず、この置き場所の中だけで作る
   [ -s "$STATE/admin-secret" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/admin-secret")
+  # 立て直すとき（roomy.mjs）に、同じ形で立てられるように控える
+  env | grep '^LARUHP_V2_' >"$STATE/next.env" || :
   # 開発サーバーの控え（.next/dev）は、途中で止めると壊れて、どの URL も 404 になることがある（2026-12-15 に起きた）。毎回作り直す
   rm -rf "$WEB/.next/dev"
   (

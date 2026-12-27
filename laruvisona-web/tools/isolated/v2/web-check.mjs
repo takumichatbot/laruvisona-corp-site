@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mintToken, subFor } from './fake-larubot.mjs';
 import { mintInternalToken } from './token-bridge.mjs';
+import { nextMemory, roomy } from './roomy.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
@@ -22,6 +23,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 let okCount = 0;
 const failures = [];
 async function check(name, fn) {
+  await roomy(STATE);
   try { await fn(); okCount++; console.log(`OK｜${name}`); }
   catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
 }
@@ -139,6 +141,8 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
   const only = (process.env.LARU_WEB_PAGES || '').split(',').map((x) => x.trim()).filter(Boolean);
   const open = async (p, ready) => {
     if (only.length && !only.includes(p.replace('/laruHP/', ''))) return;
+    // 画面を開くたびに記憶が増えるので、多すぎれば立て直す（開いている画面は、先に閉じておく）
+    if (nextMemory() > 3200) { await page.goto('about:blank'); await roomy(STATE); }
     await page.goto(`${API}${p}`, { waitUntil: 'domcontentloaded', timeout: 300000 });
     await ready();
     const at = new URL(page.url()).pathname;
