@@ -13,7 +13,7 @@ import './demo.css';
   見本の一覧。上に、本物の見本サイト（lib/samples）。絵（同じサイトを撮ったもの）を先に出し、「ここで触る」を押したら、その場で動くサイトに替える
   （はじめから 2 つ読み込むと、この一覧が重くなるため）。スマホでは額の中の額になるので、サイトそのものを開いてもらう
 */
-type Shown = { slug: string; industry: string; kind: string; name: string; lead: string; pages: Array<[path: string, name: string]>; langs: string[]; does: Array<[what: string, note: string]> };
+type Shown = { slug: string; industry: string; kind: string; name: string; lead: string; pages: Array<[path: string, name: string]>; langs: string[]; does: Array<[what: string, note: string]>; /** 作りはじめる所 */ start: [path: string, text: string]; note: string };
 const SHOWN: Shown[] = [
   {
     slug: 'ryokan', industry: 'hotel', kind: '旅館・ホテル', name: '旅宿 みなも',
@@ -26,6 +26,22 @@ const SHOWN: Shown[] = [
       ['見ているページのまま、英語・中国語・韓国語に替わります', 'HP + Bot + SEO'],
       ['写真は AI で作りました。LARU HP の中でも作れます', 'すべてのプラン'],
     ],
+    start: ['/laruHP/studio?industry=hotel', 'この業種で作りはじめる'],
+    note: '見本のために作った、架空の宿です。フォームは、送ってもどこにも届きません。チャットは、決まった答えを返します。',
+  },
+  {
+    slug: 'daidokoro', industry: 'blog', kind: 'ブログ・アフィリエイト', name: 'ひとりの台所',
+    lead: '一人暮らしの台所の道具を、使った人の言葉で書くブログ。話したことが記事になり、広告のリンクを貼ると、商品のカードが入ります。',
+    pages: [['', 'トップ'], ['/post/hachi-15cm', '記事'], ['/tools', '使っている物'], ['/about', '書いている人'], ['/contact', 'お問い合わせ']],
+    langs: ['ja'],
+    does: [
+      ['広告のリンクを貼るだけで、商品のカードと比べる表になります', '独自ドメインで公開したとき'],
+      ['「PR」の表示と、広告の断り書きは、自動で出ます', '独自ドメインで公開したとき'],
+      ['記事を公開すると、写真つきでトップにならびます', 'すべてのプラン'],
+      ['写真は AI で作りました。LARU HP の中でも作れます', 'すべてのプラン'],
+    ],
+    start: ['/laruHP/affiliate', 'アフィリエイトのサイトを作りはじめる'],
+    note: '見本のために作った、架空の人のブログです。広告のリンクは、押してもお店のページへは行きません。',
   },
 ];
 
@@ -52,7 +68,7 @@ function Frame({ kind, src, live, poster, alt, width, height }: { kind: 'pc' | '
   );
 }
 
-function Sample({ s, at }: { s: Shown; at: string }) {
+function Sample({ s, at, first }: { s: Shown; at: string; first: boolean }) {
   const [live, setLive] = useState(false), [lang, setLang] = useState('ja'), [page, setPage] = useState('');
   const base = `${at}/${s.slug}`, url = `${base}${page}${lang === 'ja' ? '' : `?lang=${lang}`}`, img = `/studio/samples/${s.slug}`;
   const pick = (set: (v: string) => void, v: string) => { set(v); setLive(true); };
@@ -61,7 +77,7 @@ function Sample({ s, at }: { s: Shown; at: string }) {
       <div className="dm-stage">
         <Frame kind="pc" src={url} live={live} width={1280} height={800} alt={`${s.name}（パソコンの画面）`} poster={
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={`${img}/pc-1600.webp`} srcSet={`${img}/pc-800.webp 800w, ${img}/pc-1600.webp 1600w`} sizes="(max-width:760px) 100vw, 900px" width={1600} height={1000} alt={`${s.name}の見本サイト。パソコンで見たところ`} fetchPriority="high" />} />
+          <img src={`${img}/pc-1600.webp`} srcSet={`${img}/pc-800.webp 800w, ${img}/pc-1600.webp 1600w`} sizes="(max-width:760px) 100vw, 900px" width={1600} height={1000} alt={`${s.name}の見本サイト。パソコンで見たところ`} {...(first ? { fetchPriority: 'high' as const } : { loading: 'lazy' as const })} />} />
         <Frame kind="sp" src={url} live={live} width={390} height={844} alt={`${s.name}（スマホの画面）`} poster={
           // eslint-disable-next-line @next/next/no-img-element
           <img src={`${img}/sp-780.webp`} width={780} height={1688} alt={`${s.name}の見本サイト。スマホで見たところ`} loading="lazy" />} />
@@ -69,7 +85,7 @@ function Sample({ s, at }: { s: Shown; at: string }) {
       </div>
       <div className="dm-tools">
         <div role="group" aria-label="ページ">{s.pages.map(([v, n]) => <button key={v} type="button" aria-pressed={page === v} onClick={() => pick(setPage, v)}>{n}</button>)}</div>
-        <div role="group" aria-label="言葉">{s.langs.map((v) => <button key={v} type="button" aria-pressed={lang === v} lang={v} onClick={() => pick(setLang, v)}>{LANG_NAMES[v]}</button>)}</div>
+        {s.langs.length > 1 && <div role="group" aria-label="言葉">{s.langs.map((v) => <button key={v} type="button" aria-pressed={lang === v} lang={v} onClick={() => pick(setLang, v)}>{LANG_NAMES[v]}</button>)}</div>}
       </div>
       <div className="dm-about">
         <div>
@@ -78,9 +94,9 @@ function Sample({ s, at }: { s: Shown; at: string }) {
           <p className="dm-lead">{s.lead}</p>
           <div className="dm-actions">
             <a className="dm-button" href={url}>見本のサイトを開く<ArrowUpRight size={18} aria-hidden="true" /></a>
-            <Link className="dm-link" href={`${LARUHP_APP_ORIGIN}/laruHP/studio?industry=${s.industry}`}>この業種で作りはじめる<ArrowUpRight size={15} aria-hidden="true" /></Link>
+            <Link className="dm-link" href={`${LARUHP_APP_ORIGIN}${s.start[0]}`}>{s.start[1]}<ArrowUpRight size={15} aria-hidden="true" /></Link>
           </div>
-          <p className="dm-note">見本のために作った、架空の宿です。フォームは、送ってもどこにも届きません。チャットは、決まった答えを返します。</p>
+          <p className="dm-note">{s.note}</p>
         </div>
         <dl>{s.does.map(([what, note]) => <div key={what}><dt>{what}</dt><dd>{note}</dd></div>)}</dl>
       </div>
@@ -105,7 +121,7 @@ export default function DemoClient({ samplesAt }: { samplesAt: string }) {
           <h1>完成したサイトを、<br /><em>先に歩いてみる。</em></h1>
           <p>LARU HP の部品だけで作った、見本のサイトです。<br />ページを移る。言葉を替える。チャットで聞く。フォームを送る。<br />ひと通り、このまま動きます。</p>
         </div>
-        {SHOWN.map((s) => <Sample key={s.slug} s={s} at={samplesAt} />)}
+        {SHOWN.map((s, i) => <Sample key={s.slug} s={s} at={samplesAt} first={i === 0} />)}
         <section className="dm-more" aria-labelledby="dm-more">
           <div>
             <h2 id="dm-more">ほかの業種は、<br /><em>下書きから。</em></h2>

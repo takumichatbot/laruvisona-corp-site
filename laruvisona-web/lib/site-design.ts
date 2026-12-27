@@ -233,10 +233,15 @@ ${inkOn(d.ink) === DARK ? '' : `@media(max-width:640px){.lhp-slide-cap,.lhp-slid
 .lhp-text-block:has(+ .lhp-text-block){padding-bottom:0}
 .lhp-text-block + .lhp-text-block{padding-top:1.5em}
 .lhp-text-block + .lhp-section:not(.lhp-text-block):not(:has(> :is(h1,h2))){padding-top:0}
+/* 写真のすぐ下に文が続くときも、1 つのまとまりに見えるように */
+.lhp-section:has(> .lhp-img:last-child):has(+ .lhp-text-block){padding-bottom:clamp(22px,2.6vw,34px)}
+.lhp-section:has(> .lhp-img:last-child) + .lhp-text-block{padding-top:0}
 /* 見出しだけ（とひとこと）の節は、次の節と余白が二重になる */
 .lhp-section:has(> :is(h1,h2):only-child),.lhp-section:has(> :is(h1,h2) + .lhp-section-sub:last-child){padding-bottom:0}
 .lhp-section:has(> :is(h1,h2):only-child) + .lhp-section,.lhp-section:has(> :is(h1,h2) + .lhp-section-sub:last-child) + .lhp-section{padding-top:0}
-.lhp-section:has(> :is(h1,h2) + .lhp-section-sub:last-child) > .lhp-section-sub{margin-bottom:0}
+/* ひとことの下は、少し空ける（カードのならびは、自分で上を空けているので 0） */
+.lhp-section:has(> :is(h1,h2) + .lhp-section-sub:last-child) > .lhp-section-sub{margin-bottom:clamp(24px,2.6vw,34px)}
+.lhp-section:has(> :is(h1,h2) + .lhp-section-sub:last-child):has(+ .lhp-section > .lhp-grid:first-child) > .lhp-section-sub{margin-bottom:0}
 
 /* ボタン */
 .lhp-btn-primary,.lhp-btn-cta,.lhp-price-btn,.lhp-form button{

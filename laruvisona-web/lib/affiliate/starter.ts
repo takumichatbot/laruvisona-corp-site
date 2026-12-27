@@ -54,7 +54,7 @@ export function starterSite(i: StarterIn): { name: string; industry: string; blo
       ] }),
     ] },
     { id: 'contact', name: 'お問い合わせ', path: '/contact', seo: seo(`お問い合わせ｜${name}`, `${name}へのお問い合わせはこちらから。`), blocks: [
-      b('contact-f', 'contact', { heading: 'お問い合わせ', subtext: '記事の感想や、まちがいのお知らせ、お仕事のご相談はこちらから。', fields: ['name', 'email', 'message'], buttonText: '送信する', bgColor: d.bg, buttonColor: d.accent, colorRoles: { bgColor: 'bg', buttonColor: 'accent' } }),
+      b('contact-f', 'contact', { heading: 'お問い合わせ', subtext: '記事の感想や、まちがいのお知らせ、お仕事のご相談はこちらから。', fields: ['name', 'email', 'message'], buttonText: '送信する', thankYouMessage: 'ありがとうございます。読んでから、メールでお返事します。', bgColor: d.bg, buttonColor: d.accent, colorRoles: { bgColor: 'bg', buttonColor: 'accent' } }),
     ] },
   ];
   return { name, industry: 'other', blocks_json: { v: 2, pages }, seo_json: head, settings_json: { fontFamily: look.font, heroLayout: 'left', design: look.design } };

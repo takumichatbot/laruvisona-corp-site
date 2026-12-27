@@ -1709,8 +1709,9 @@ const STYLE_EXTRAS: Record<string, string> = {
    ここで暗くすると地色（明るい色を選んでいても）が灰色に濁る。 */
 .lhp-hero:not(.lhp-hero-split):not(.lhp-pale)::before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.3) 0%,rgba(0,0,0,.05) 100%);pointer-events:none;z-index:0}
 .lhp-hero-inner{position:relative;z-index:1}
-.lhp-hero-inner::before{content:'';display:block;width:1px;height:48px;background:color-mix(in srgb, var(--lhp-d-ink, #fff) 45%, transparent);margin:0 auto 28px;opacity:0;transform:scaleY(0);transform-origin:top;transition:opacity .8s,transform .8s}
-.lhp-hero .lhp-visible .lhp-hero-inner::before,.lhp-hero .lhp-hero-inner::before{opacity:1;transform:scaleY(1)}
+/* 見出しの上の細い線は、文字を中央に置く組み方だけ（左に置く・左右に分ける組み方では、文字と離れた所に 1 本だけ浮いていた）。写真に重ねるときは白 */
+.lhp-hero-center .lhp-hero-inner::before{content:'';display:block;width:1px;height:48px;background:color-mix(in srgb, var(--lhp-d-ink, #fff) 45%, transparent);margin:0 auto 28px}
+.lhp-hero-center.lhp-hero-over:not(.lhp-hero-over-pale) .lhp-hero-inner::before{background:rgba(255,255,255,.6)}
 .lhp-card{background:rgba(255,255,255,.65)!important;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.45)!important;transition:transform .5s cubic-bezier(.16,1,.3,1),box-shadow .5s,background .4s}
 .lhp-card:hover{transform:translateY(-6px);background:rgba(255,255,255,.9)!important;box-shadow:0 20px 56px rgba(0,0,0,.09)!important}
 [data-lhp-anim]{transition-duration:1s!important;transition-timing-function:cubic-bezier(.16,1,.3,1)!important}
@@ -2147,6 +2148,8 @@ p,li,.lhp-hero-sub,.lhp-card p,.lhp-col p{line-break:strict;word-break:normal;ov
 /* 短い文（ひとこと・カード・流れ・表・中央に寄せた文）は、文節の切れ目で折り返す（「…です」の「す。」だけが次の行に落ちない）。
    対応していないブラウザでは、これまでどおり。長い文章は、右端がでこぼこになるので、文節では切らない（2026-12-28） */
 .lhp-hero-sub,.lhp-section-sub,.lhp-card p,.lhp-col p,.lhp-step p,.lhp-info td,.lhp-cta p,.lhp-slide-text,.lhp-price-desc,.lhp-text-block[style*="center"] p{word-break:auto-phrase}
+/* 表の右の欄は、スマホでは幅が狭いので、文節で折り返すと行の終わりが大きくあく。ふつうに折り返す */
+@media(max-width:520px){.lhp-info td{word-break:normal}}
 .lhp-hero-center .lhp-hero-sub,.lhp-section-sub,.lhp-cta p,.lhp-text-block[style*="center"] p{text-wrap:balance}
 /* 韓国語は、語の途中で折り返さない（訳したページ） */
 html:lang(ko) :is(h1,h2,h3,h4,p,li,th,td,label,a,button){word-break:keep-all}

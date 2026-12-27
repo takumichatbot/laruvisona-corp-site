@@ -4,17 +4,15 @@ import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import { createServiceClient } from '@/lib/supabase/server';
 import { renderMarkdown, plainExcerpt } from '@/lib/markdown';
-import { photoFor, srcsetOf } from '@/lib/photo-sizes';
 import { canonicalBase, siteLink, siteUrl, isHostForSite } from '@/lib/public-site-url';
 import { loadPublicSite } from '@/lib/public-site';
 import { publicLook } from '@/lib/public-look';
-import SiteFrame from '@/components/SiteFrame';
+import PostArticle from '@/components/PostArticle';
 import SiteExtras from '@/components/SiteExtras';
-import s from '@/components/site-frame.module.css';
 import { siteMenu } from '@/lib/site-menu';
 import { readAffiliate } from '@/lib/affiliate/data';
 import { markdownAds } from '@/lib/affiliate/page';
-import { AFF_CSS, footText, NOTICE } from '@/lib/affiliate/render';
+import { footText } from '@/lib/affiliate/render';
 import { adsLive } from '@/lib/affiliate/roadmap';
 import { CLICK_JS, popularPosts } from '@/lib/affiliate/stats';
 
@@ -58,7 +56,6 @@ async function otherPosts(siteId: string, postId: string): Promise<Array<{ id: s
     .eq('site_id', siteId).eq('published', true).neq('id', postId).order('published_at', { ascending: false }).limit(5);
   return data ?? [];
 }
-const jaDate = (iso: string) => new Date(iso).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric' });
 
 export async function generateMetadata(
   { params }: { params: Promise<{ slug: string; postId: string }> },
@@ -128,80 +125,12 @@ export default async function SitePostPage(
   const foot = aff?.items.length && adsLive(site) ? footText(aff, siteName) : '';
   const author = aff && (aff.author.name || aff.author.text) ? aff.author : null;
   const popular = aff ? await popularPosts(createServiceClient(), site.id, post.id) : [];
-  const side = !!(author || popular.length || foot);
-  const menu = siteMenu(site.published_html, base);
 
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
-      {(hasAds || foot) && <style dangerouslySetInnerHTML={{ __html: AFF_CSS }} />}
-      <SiteFrame look={publicLook(site.published_html)} siteName={siteName} home={backHref} menu={menu}>
-        <main className={side ? s.withSide : undefined}>
-          <article className={s.post}>
-            {hasAds && <p className="aff-notice">{NOTICE.post}</p>}
-            {post.category && <p className={s.category}>{post.category}</p>}
-            <h1>{post.title}</h1>
-            <p className={s.date}><time dateTime={post.published_at}>{jaDate(post.published_at)}</time></p>
-            {post.image_url && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={post.image_url}
-                srcSet={srcsetOf(post.image_url) || undefined}
-                sizes="(max-width: 800px) 100vw, 736px"
-                alt=""
-                className={s.photo}
-                fetchPriority="high"
-                decoding="async"
-              />
-            )}
-            <div className={s.body} dangerouslySetInnerHTML={{ __html: body }} />
-            {others.length > 0 && !popular.length && (
-              <nav className={s.more} aria-label="ほかの記事">
-                <h2>ほかの記事</h2>
-                <ul>
-                  {others.map((x) => (
-                    <li key={x.id}>
-                      <a href={siteUrl(base, `post/${x.id}`)}>
-                        <time dateTime={x.published_at}>{jaDate(x.published_at)}</time>
-                        <span>{x.title}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-            )}
-          </article>
-          {side && (
-            <aside className={s.side}>
-              {author && (
-                <section className={s.sideBox}>
-                  {author.photo && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={photoFor(author.photo, 300)} alt="" className={s.face} loading="lazy" decoding="async" />
-                  )}
-                  <h2>書いている人</h2>
-                  {author.name && <p className={s.sideName}>{author.name}</p>}
-                  {author.text && <p>{author.text}</p>}
-                </section>
-              )}
-              {popular.length > 0 && (
-                <nav className={s.sideBox} aria-label="よく読まれている記事">
-                  <h2>よく読まれている記事</h2>
-                  <ul>
-                    {popular.map((x) => <li key={x.id}><a href={siteUrl(base, `post/${x.id}`)}>{x.title}</a></li>)}
-                  </ul>
-                </nav>
-              )}
-              {foot && (
-                <section className={s.sideBox}>
-                  <h2>広告について</h2>
-                  <p>{foot}</p>
-                </section>
-              )}
-            </aside>
-          )}
-        </main>
-      </SiteFrame>
+      <PostArticle look={publicLook(site.published_html)} siteName={siteName} home={backHref} menu={siteMenu(site.published_html, base)} base={base}
+        post={post} body={body} hasAds={hasAds} foot={foot} author={author} popular={popular} others={others} />
       {hasAds && <script dangerouslySetInnerHTML={{ __html: `window.__LHPP=${jsonForScript(`/post/${post.id}`)};${CLICK_JS}` }} />}
       <SiteExtras site={site} path={`/post/${post.id}`} />
     </>
