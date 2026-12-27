@@ -101,9 +101,11 @@ test('記事のある見本：記事・カード・比べる表・「PR」は、
       assert.equal(v.hasAds, /aff-card|class="aff-in"/.test(v.body), p.id); assert.ok(!v.popular.some((x) => x.id === p.id));
       assert.deepEqual(v.menu.map((m) => m.href), pagePaths(s.pages).map((path) => (path === '/' ? base : `${base}${path}`)), 'メニューの行き先');
     }
-    assert.ok(s.posts!.some((p) => samplePost(s, { id: p.id, base })!.hasAds)); assert.equal(samplePost(s, { id: 'nai', base }), null);
+    const ads = !!(s.settings as { affiliate?: unknown }).affiliate;
+    assert.equal(s.posts!.some((p) => samplePost(s, { id: p.id, base })!.hasAds), ads, '広告は、アフィリエイトの見本だけ'); assert.equal(samplePost(s, { id: 'nai', base }), null);
     const top = sampleView(s, { page: '', base })!.html, all = SAMPLE_PAGES[s.slug].map((page) => sampleView(s, { page, base })!.html).join('\n');
     for (const p of s.posts!) assert.ok(top.includes(`href="${base}/post/${p.id}"`) && top.includes(p.title), `トップに、記事がならぶ：${p.id}`);
+    if (!ads) { assert.doesNotMatch(all, /class="aff-|laru-sample-ad/); continue; }
     assert.match(all, /class="aff-card/); assert.match(all, /href="#laru-sample-ad"/); assert.doesNotMatch(all, /px\.a8\.net|hb\.afl\.rakuten|data-aff=|class="aff-px"/, '広告の会社の住所や、計測の画像を置かない'); assert.match(all, /このサイトは、広告のリンクから商品が売れると、報酬を受け取ることがあります。/);
   }
 });

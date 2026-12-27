@@ -177,7 +177,8 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
       eq(added.request().headers()['x-laru-cid'], 'cmp_test', '書き換えの会社の印');
     }
     await open('/laruHP/crm', () => hasOption('Aの工務店'));
-    await open('/laruHP/members', () => hasOption('Aの工務店'));
+    // サイトを選ぶ欄は、サイトが 2 つ以上のときだけ出る。1 つなら、その会員の数が出ていればよい
+    await open('/laruHP/members', () => page.getByText('会員数').first().waitFor({ timeout: 180000 }));
     await open('/laruHP/plans', () => page.waitForLoadState('networkidle', { timeout: 180000 }));
     await open('/laruHP/auth/signup', () => page.getByTestId('laru-login').waitFor({ timeout: 180000 }));
     await open('/laruHP/auth/update-password', () => page.getByTestId('laru-password').waitFor({ timeout: 180000 }));
