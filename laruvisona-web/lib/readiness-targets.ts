@@ -94,6 +94,7 @@ function scanBlock(out: FixTarget[], page: Page, pageIndex: number, list: Block[
     }
     if (b.type === 'hero' && f.key === 'bgImageAlt') continue;   // 見本写真の印。写真の差し替えで外れる
     if (f.type === 'image') { photo(f.key, f.label, v); continue; }
+    if (b.type === 'contact' && f.key === 'items') continue;     // お客さまへの質問の文（lib/placeholder-text.ts と同じ）
     if (f.type === 'list' && Array.isArray(v)) {
       v.forEach((item, idx) => {
         if (f.ofStrings) {

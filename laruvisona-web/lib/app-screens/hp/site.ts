@@ -4,6 +4,7 @@
 */
 import { blockingItems, checkPublishReadiness, placeholderPlaces, placesText, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
 import { getSiteLimit } from '@/lib/plan-limits';
+import { linkedInbox } from '@/lib/site-form';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { SITE_SLUG_RULE, siteSlugProblem } from '@/lib/site-slug';
 import { pagesFromBlocksJson } from '@/lib/site-export';
@@ -383,7 +384,7 @@ async function siteScreen(e: Env): Promise<Screen> {
       { key: 'name', label: 'サイト名', type: 'text', value: site.name, required: true, max: 120, readonly: !write },
       { key: 'description', label: '検索結果に出る説明文', type: 'textarea', value: sText(seo, 'description'), max: 200, readonly: !write, help: '110文字くらいまで。何の店で、どこにあるかを書きます' },
       { key: 'notifyEmail', label: '問い合わせの届け先（メール）', type: 'text', input: 'email', value: sText(st, 'notifyEmail'), max: 254, readonly: !write,
-        help: fallback ? `問い合わせ・予約・注文のお知らせが届きます。空のときは ${fallback} へ届きます。` : '問い合わせ・予約・注文のお知らせが届きます。空のままだと、どこにも届きません。メールアドレスを入れてください。' },
+        help: `${fallback ? `問い合わせ・予約・注文のお知らせが届きます。空のときは ${fallback} へ届きます。` : '問い合わせ・予約・注文のお知らせが届きます。空のままだと、どこにも届きません。メールアドレスを入れてください。'}${linkedInbox(st) ? 'LARUbot とつないだお問い合わせのお知らせ先も、一緒に替わります。' : ''}` },
       { key: 'gaTrackingId', label: 'アクセス解析の測定ID（任意）', type: 'text', value: sText(st, 'gaTrackingId'), max: 32, placeholder: 'G-XXXXXXXXXX', readonly: !write,
         help: 'Google アナリティクスの G- から始まるID。入れると公開したページの閲覧数が測れます' },
     ],

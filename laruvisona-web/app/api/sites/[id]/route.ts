@@ -5,6 +5,7 @@ import { siteSlugProblem } from '@/lib/site-slug';
 import { laruEntitlementFor } from '@/lib/hp-account/plan';
 import { syncPublicationTarget } from '@/lib/publication-target-sync';
 import { releaseArticleTarget, settingsEffect, syncArticleTargetLater, targetHold, TARGET_SETTING_KEYS } from '@/lib/hp-account/article-target';
+import { dropSiteForms, syncSiteFormsAfterSave, syncSiteFormsLater } from '@/lib/hp-account/site-form-sync';
 import { companyPublicId, entitlementBeforeSiteDelete } from '@/lib/hp-entitlement-sync';
 import { siteContentVersion, readExpectedVersion, VERSION_CONFLICT_MESSAGE } from '@/lib/site-version';
 import { hpContext, type HpContext, type HpDb, type HpScope } from '@/lib/hp-account/context';
@@ -124,13 +125,19 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   // 画面が読んだ版を送ってきたときは、版を確かめて書く（食い違えば 409。黙って上書きしない）
   const patchIn = settings_json_patch as Record<string, unknown> | undefined;
   const wholeIn = settings_json as Record<string, unknown> | undefined;
+  /** 保存できたあと：「LARUbot とつなぐ」にした問い合わせの欄のフォームを合わせる（中身・名前・届け先が替わったとき。lib/hp-account/site-form-sync.ts） */
+  const withForms = async (work: Promise<Response>): Promise<Response> => {
+    const res = await work;
+    if (res.ok && ctx.mode === 'larubot' && (blocks_json !== undefined || name !== undefined || 'notifyEmail' in (patchIn ?? wholeIn ?? {}))) await syncSiteFormsAfterSave(ctx.service(), scopeCid(ctx.scope), id, blocks_json);
+    return res;
+  };
   if (expected) {
     const save = () => versionedUpdate(ctx.db, id, ctx.scope, update, expected, patchIn, wholeIn);
-    return patchIn || wholeIn ? saveSettings(ctx, id, (patchIn ?? wholeIn)!, !patchIn, save) : save();
+    return withForms(patchIn || wholeIn ? saveSettings(ctx, id, (patchIn ?? wholeIn)!, !patchIn, save) : save());
   }
 
   if (settings_json_patch !== undefined) {
-    return saveSettings(ctx, id, patchIn!, false, () => mergeSettingsAndUpdate(ctx.db, id, ctx.scope, update, patchIn!));
+    return withForms(saveSettings(ctx, id, patchIn!, false, () => mergeSettingsAndUpdate(ctx.db, id, ctx.scope, update, patchIn!)));
   }
 
   if (settings_json !== undefined) {
@@ -159,7 +166,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
     return NextResponse.json({ site: shown(ctx.scope, data), content_version: siteContentVersion(data) });
   };
-  return wholeIn ? saveSettings(ctx, id, wholeIn, true, save) : save();
+  return withForms(wholeIn ? saveSettings(ctx, id, wholeIn, true, save) : save());
 }
 
 /**
@@ -348,6 +355,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
   // LARU SEO の記事の公開先も、新しい URL に替える
   if (ctx.mode === 'larubot' && data.published) await syncArticleTargetLater(ctx.service(), scopeCid(ctx.scope), 'slug_changed');
+  if (ctx.mode === 'larubot') await syncSiteFormsLater(ctx.service(), scopeCid(ctx.scope), id, 'slug_changed');
   return NextResponse.json({ site: shown(ctx.scope, data) });
 }
 
@@ -402,5 +410,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
   if (error) return NextResponse.json({ error: 'サイトを削除できませんでした' }, { status: 503 });
   if (deleted?.length !== 1) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  // 問い合わせの欄につないでいた LARUbot の Web フォームも片付ける（できなくても、サイトは消えている）
+  if (ctx.mode === 'larubot' && target) await dropSiteForms(target.settings_json, id);
   return NextResponse.json({ success: true });
 }

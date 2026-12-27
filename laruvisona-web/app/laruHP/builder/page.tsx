@@ -2707,8 +2707,12 @@ function RightPanel({ block, onDataChange, seo, onSeoChange, larubot, onLarubotC
                 </label>
               </>
             )}
+            {block?.type === 'contact' && (Array.isArray(d.items) || d.via === 'larubot') && (
+              <p className="text-slate-300 text-xs leading-relaxed bg-white/5 border border-white/10 rounded-lg px-3 py-2">届け方と、入れてもらう項目は、新しい制作画面の「お問い合わせ」で決めています。ここでは、色と、送ったあとの動きを直せます。</p>
+            )}
             {block?.type === 'contact' && (
               <>
+                {!(Array.isArray(d.items) || d.via === 'larubot') && <>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={!!d.multiStep}
                     onChange={e => onDataChange(block.id, { ...d, multiStep: e.target.checked })}
@@ -2732,6 +2736,7 @@ function RightPanel({ block, onDataChange, seo, onSeoChange, larubot, onLarubotC
                     ))}
                   </div>
                 </div>
+                </>}
                 <label className="block">
                   <span className="text-slate-400 block mb-1">ボタン色</span>
                   <div className="flex gap-2">
@@ -2754,7 +2759,7 @@ function RightPanel({ block, onDataChange, seo, onSeoChange, larubot, onLarubotC
                       className="flex-1 bg-white/10 border border-white/20 rounded px-2 py-1 text-white" />
                   </div>
                 </label>
-                <div className="border-t border-white/10 pt-3">
+                {!(Array.isArray(d.items) || d.via === 'larubot') && <div className="border-t border-white/10 pt-3">
                   <span className="text-slate-400 block mb-1 text-[11px] font-semibold uppercase tracking-wide">条件分岐</span>
                   <div className="text-slate-500 text-[10px] mb-2">「お問い合わせ種別」選択肢を設定すると、種別によって追加フィールドが表示されます</div>
                   {(() => {
@@ -2802,7 +2807,7 @@ function RightPanel({ block, onDataChange, seo, onSeoChange, larubot, onLarubotC
                       </>
                     );
                   })()}
-                </div>
+                </div>}
                 <div className="border-t border-white/10 pt-3">
                   <span className="text-slate-400 block mb-1 text-[11px] font-semibold uppercase tracking-wide">送信後の動作</span>
                   <label className="block mb-2">

@@ -142,7 +142,7 @@ async function companyState(db: Db, cid: string): Promise<Company | null> {
 const usesSeo = (c: Company) => c.planSeo || c.sites.some((s) => { const m = markOf(s.settings_json); return m?.redirects === true || m?.seo === true || settingsOf(s.settings_json).laruseoOwn === true; });
 
 /** サイトの設定の一部だけを書く（読んでから書くまでに保存が入っていたら、読み直して 3 回まで。編集を上書きしない）。null の値は消す */
-async function patchSettings(db: Db, site: TargetSite, patch: Settings): Promise<boolean> {
+export async function patchSettings(db: Db, site: TargetSite, patch: Settings): Promise<boolean> {
   let s = site;
   for (let i = 0; i < 3; i++) {
     const next: Settings = { ...settingsOf(s.settings_json), ...patch };

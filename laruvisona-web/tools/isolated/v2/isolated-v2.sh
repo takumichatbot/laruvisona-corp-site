@@ -212,6 +212,8 @@ api_start() {
     # 写真素材・Gemini・お客さまの前のホームページの偽物（tools/isolated/v2/fake-web.mjs。先に立てておく）：LARUHP_V2_FAKE_WEB=1 のときだけ
     unset UNSPLASH_ACCESS_KEY
     if [ "${LARUHP_V2_FAKE_WEB:-}" = 1 ]; then export GEMINI_API_KEY=isolated-v2 UNSPLASH_ACCESS_KEY=isolated-v2 LARUHP_V2_FAKE_WEB LARUHP_V2_WEB_PORT="${LARUHP_V2_WEB_PORT:-9860}"; fi
+    # 問い合わせの「LARUbot とつなぐ」（偽物の larubot は fake-larubot-site-forms.mjs）：ふだんは使える。止めた形を見るときだけ LARUHP_V2_LARU_FORMS=off
+    if [ "${LARUHP_V2_LARU_FORMS:-}" = off ]; then export LARUHP_LARU_FORMS=off; else unset LARUHP_LARU_FORMS; fi
     # 定期のメール（ステップ配信・週次レポート）の鍵。この置き場所の中だけで作る
     [ -s "$STATE/retention-secret" ] || (umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' >"$STATE/retention-secret")
     RETENTION_SECRET="$(cat "$STATE/retention-secret")"; export RETENTION_SECRET

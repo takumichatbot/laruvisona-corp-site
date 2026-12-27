@@ -23,6 +23,7 @@ test('問い合わせ契約は値を整形し、余分な型を通さない', ()
     ...valid,
     email: 'user@example.com',
     abVariant: null,   // A/B テストで見せた案（送られなければ null。2026-12-17）
+    items: null,       // 項目を自分で決めた欄だけ（いままでの欄は null。2026-12-27）
   });
   assert.throws(() => parseContactSubmission({ ...valid, type: 'admin' }));
   assert.throws(() => parseContactSubmission({ ...valid, extraFields: { x: { nested: true } } }));

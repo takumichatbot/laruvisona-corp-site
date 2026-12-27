@@ -45,6 +45,8 @@ export function isPlaceholderText(value: unknown): boolean {
 export function hasPlaceholderText(value: unknown): boolean {
   if (typeof value === 'string') return isPlaceholderText(value);
   if (Array.isArray(value)) return value.some(hasPlaceholderText);
+  // 問い合わせの「入れてもらう項目」（lib/contact-items.ts）は、お客さまへの質問の文。「お名前を入力してください」と書いてあっても、直し忘れではない
+  if (value && typeof value === 'object' && 'label' in value && 'type' in value && 'required' in value) return false;
   if (value && typeof value === 'object') return Object.values(value).some(hasPlaceholderText);
   return false;
 }

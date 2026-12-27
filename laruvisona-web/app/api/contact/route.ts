@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
 import { lineChannelOf, postWebhook, pushLine } from '@/lib/contact-channels';
-import { escapeContactHtml, parseContactSubmission, readContactBody, singleLine } from '@/lib/contact-contract';
+import { AGAIN_MS, escapeContactHtml, mailFailed, parseContactSubmission, putItem, readContactBody, sameSubmission, singleLine } from '@/lib/contact-contract';
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from '@/lib/site-notify';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { mailFrom } from '@/lib/mail-from';
@@ -36,7 +36,7 @@ function buildEmailHtml({
   const badgeBg = isBooking ? '#f5f3ff' : '#eff6ff';
   const badgeText = isBooking ? '#7c3aed' : '#1d4ed8';
   const safeSiteName = escapeContactHtml(siteName);
-  const safeName = escapeContactHtml(name);
+  const safeName = escapeContactHtml(name || 'お客さま');
   const replyHref = escapeContactHtml(`mailto:${encodeURI(email)}?subject=${encodeURIComponent(`Re: ${isBooking ? '予約リクエストのご確認' : 'お問い合わせありがとうございます'}`)}`);
 
   const row = (label: string, value: string) =>
@@ -98,13 +98,13 @@ function buildEmailHtml({
         ${row(isBooking ? '詳細・ご要望' : 'お問い合わせ内容', message || '')}
       </table>
 
-      <!-- Reply button -->
+      ${email ? `<!-- Reply button -->
       <div style="margin-top:24px;text-align:center">
         <a href="${replyHref}"
            style="display:inline-block;background:${accentColor};color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 32px;border-radius:8px">
           ${safeName} 様に返信する →
         </a>
-      </div>
+      </div>` : ''}
     </div>
 
     <!-- Footer -->
@@ -138,7 +138,7 @@ export async function POST(req: Request) {
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
-  const { siteId, name, email, phone, message, type } = submission;
+  const { siteId, name, email, phone, message, type, items } = submission;
 
   /*
     予約枠を押さえる鍵は、**外から名乗らせない。**
@@ -170,6 +170,8 @@ export async function POST(req: Request) {
   // A/B テストの成果（2026-12-17）：見せた案は決まった項目でだけ受ける（追加項目の名前では受けない）。lib/ab-test.ts
   delete extraFields.ab_variant;
   if (submission.abVariant) extraFields.ab_variant = submission.abVariant;
+  // 項目を自分で決めた欄（lib/contact-items.ts）：見出しのまま入れる
+  for (const x of items ?? []) putItem(extraFields, x.label, x.value);
 
   const supabase = getAdminClient();
   if (!internal) {
@@ -190,6 +192,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Site not found' }, { status: 404 });
   }
 
+  // 同じ方からの、同じ内容の送り直し（押し直し・戻って再送）：もう受け付けてあるので、2 件にしない・メールも送り直さない。2026-12-27
+  if (!internal && (email || phone)) {
+    const { data: recent } = await supabase.from('contacts').select('type, name, email, phone, message, extra_fields')
+      .eq('site_id', siteId).eq('email', email).gte('created_at', new Date(Date.now() - AGAIN_MS).toISOString()).order('created_at', { ascending: false }).limit(20);
+    if (recent?.some((r) => !mailFailed(r.extra_fields) && sameSubmission(r, submission, extraFields))) return NextResponse.json({ ok: true, notified: true, again: true });
+  }
+
   const contactTrigger = (type === 'booking') ? 'booking' : 'contact_form';
 
   // Save to DB — await so we can update with webhook result later
@@ -208,9 +217,10 @@ export async function POST(req: Request) {
   }
 
   // 自動フォローは問い合わせ保存後に専用キューへ登録する。失敗しても受付自体は失わない。
-  const { error: sequenceError } = await supabase.rpc('laruhp_sequence_enroll', {
+  // メールアドレスの無い問い合わせ（項目を自分で決めた欄）には、自動のメールは送れない
+  const { error: sequenceError } = email ? await supabase.rpc('laruhp_sequence_enroll', {
     p_contact: contactRow.id, p_site: siteId, p_trigger: contactTrigger,
-  });
+  }) : { error: null };
   if (sequenceError && sequenceError.code !== '42883') console.error('[Contact] sequence enrollment failed:', sequenceError.code || 'unknown');
 
   // 店主あてのメールの届け先（設定の届け先 → 作った人 → 会社の人。lib/site-notify.ts）
@@ -221,7 +231,7 @@ export async function POST(req: Request) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     await supabase.from('contacts').update({
-      extra_fields: { ...(extraFields || {}), notification_at: new Date().toISOString(), owner_email_status: 'not_configured', customer_email_status: 'not_configured' },
+      extra_fields: { ...(extraFields || {}), notification_at: new Date().toISOString(), owner_email_status: 'not_configured', customer_email_status: email ? 'not_configured' : 'skipped' },
     }).eq('id', contactRow.id);
     return NextResponse.json({ ok: true, notified: false });
   }
@@ -229,7 +239,7 @@ export async function POST(req: Request) {
   const resend = new Resend(apiKey);
   const subject = singleLine(type === 'booking'
     ? `【予約リクエスト】${site.name} — ${name} 様より`
-    : `【お問い合わせ】${site.name} — ${name} 様より`);
+    : `【お問い合わせ】${site.name}${name ? ` — ${name} 様より` : ''}`);
 
   const html = buildEmailHtml({
     type: type || 'contact',
@@ -254,7 +264,7 @@ export async function POST(req: Request) {
       <div style="color:#fff;font-size:20px;font-weight:700">${type === 'booking' ? 'ご予約リクエストを受け付けました' : 'お問い合わせを受け付けました'}</div>
     </div>
     <div style="background:#fff;padding:28px 32px;border:1px solid #e2e8f0;border-top:none">
-      <p style="color:#1e293b;font-size:15px;margin:0 0 16px">${safeName} 様</p>
+      <p style="color:#1e293b;font-size:15px;margin:0 0 16px">${safeName ? `${safeName} 様` : 'お客さま'}</p>
       <p style="color:#475569;font-size:14px;line-height:1.7;margin:0 0 24px">
         ${type === 'booking'
           ? 'ご予約リクエストを承りました。内容を確認のうえ、担当者よりご連絡いたします。'
@@ -262,11 +272,12 @@ export async function POST(req: Request) {
       </p>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px 20px;font-size:13px;color:#64748b">
         <div style="font-weight:600;color:#334155;margin-bottom:8px">送信内容</div>
-        ${message ? `<div style="white-space:pre-wrap;line-height:1.6">${safeMessage}</div>` : '<div>—</div>'}
+        ${(items ?? []).map((x) => `<div style="white-space:pre-wrap;line-height:1.6"><span style="color:#334155">${escapeContactHtml(x.label)}：</span>${escapeContactHtml(x.value)}</div>`).join('')}
+        ${message ? `<div style="white-space:pre-wrap;line-height:1.6">${safeMessage}</div>` : items?.length ? '' : '<div>—</div>'}
       </div>
     </div>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;padding:16px 32px;text-align:center">
-      <p style="color:#94a3b8;font-size:11px;margin:0">このメールは自動送信です。返信はできません。<br>${safeSiteName} · Powered by <a href="https://laruvisona.jp" style="color:#94a3b8">LARU HP</a></p>
+      <p style="color:#94a3b8;font-size:11px;margin:0">このメールは自動送信です。返信はできません。<br>${safeSiteName}</p>
     </div>
   </div>
 </body>
@@ -275,7 +286,7 @@ export async function POST(req: Request) {
   // LINE Messaging API: lineNotifyToken に「チャネルアクセストークン\n送信先ID」を保持
   const line = lineChannelOf(settings?.lineNotifyToken);
   const webhookUrl = (settings?.webhookUrl as string) || '';
-  const lineMessage = `【${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}】${site.name}\nお名前: ${name}\nメール: ${email}${phone ? `\nTEL: ${phone}` : ''}${message ? `\nメッセージ: ${message.slice(0, 200)}` : ''}`;
+  const lineMessage = `【${type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}】${site.name}${name ? `\nお名前: ${name}` : ''}${email ? `\nメール: ${email}` : ''}${phone ? `\nTEL: ${phone}` : ''}${message ? `\nメッセージ: ${message.slice(0, 200)}` : ''}`;
 
   const deliveryResults = await Promise.all([
     // 送信の結果とあわせて、**Resend が付けた控え番号を残す。**
@@ -285,13 +296,13 @@ export async function POST(req: Request) {
     ...(toEmail ? [resend.emails.send({
       from: 'LARU HP <noreply@laruvisona.jp>',
       to: toEmail,
-      replyTo: email,
+      ...(email ? { replyTo: email } : {}),
       subject,
       html,
     }).then(result => ({ ok: !result.error, id: result.data?.id ?? null, channel: 'owner_email' as const }))
       .catch(() => ({ ok: false, id: null, channel: 'owner_email' as const }))] : []),
     // お客さまには、お店の名前で届く（前は「LARU HP」の名前で届き、どこからのメールか分からなかった。2026-12-27）
-    resend.emails.send({
+    ...(email ? [resend.emails.send({
       from: mailFrom(site.name),
       to: email,
       subject: type === 'booking'
@@ -299,7 +310,7 @@ export async function POST(req: Request) {
         : `【受付完了】お問い合わせを承りました — ${site.name}`,
       html: autoReplyHtml,
     }).then(result => ({ ok: !result.error, id: result.data?.id ?? null, channel: 'customer_email' as const }))
-      .catch(() => ({ ok: false, id: null, channel: 'customer_email' as const })),
+      .catch(() => ({ ok: false, id: null, channel: 'customer_email' as const }))] : []),
     ...(line ? [pushLine(line, lineMessage).then(result => ({ ok: result.ok, id: null, channel: 'line' as const }))] : []),
   ]);
 
@@ -315,7 +326,7 @@ export async function POST(req: Request) {
     ...(extraFields || {}),
     notification_at: deliveryAt,
     owner_email_status: deliveryState.owner_email || 'not_configured',
-    customer_email_status: deliveryState.customer_email || 'not_configured',
+    customer_email_status: deliveryState.customer_email || (email ? 'not_configured' : 'skipped'),
     line_status: deliveryState.line || (line ? 'failed' : 'not_configured'),
     ...deliveryIds,
   };

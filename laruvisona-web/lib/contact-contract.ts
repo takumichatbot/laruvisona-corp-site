@@ -8,6 +8,8 @@ export type ContactSubmission = {
   extraFields: Record<string, string>;
   /** サイトの A/B テストで、この訪問者に見せた案（公開のページが送る。lib/ab-test.ts） */
   abVariant: 'a' | 'b' | null;
+  /** 項目を自分で決めた欄（lib/contact-items.ts）から届いた、そのほかの項目。見出しと中身の組。いままでの欄では null */
+  items: Array<{ label: string; value: string }> | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -25,9 +27,11 @@ export function parseContactSubmission(input: unknown): ContactSubmission {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('入力を確認してください');
   const v = input as Record<string, unknown>;
   if (typeof v.siteId !== 'string' || !UUID.test(v.siteId)) throw Error('サイトを確認してください');
-  const name = text(v.name, 'お名前', 100, true);
-  const email = text(v.email, 'メールアドレス', 254, true).toLowerCase();
-  if (!EMAIL.test(email)) throw Error('メールアドレスを確認してください');
+  // 項目を自分で決めた欄：お名前・メールの欄が無いこともある（電話だけで受ける・アンケートなど）。何か 1 つは入っていること
+  const items = v.items == null ? null : readItems(v.items);
+  const name = text(v.name, 'お名前', 100, !items);
+  const email = text(v.email, 'メールアドレス', 254, !items).toLowerCase();
+  if (email ? !EMAIL.test(email) : !items) throw Error('メールアドレスを確認してください');
   const phone = text(v.phone, '電話番号', 40);
   const message = text(v.message, '内容', 10000);
   const type = v.type == null || v.type === 'contact' ? 'contact' : v.type === 'booking' ? 'booking' : null;
@@ -44,7 +48,51 @@ export function parseContactSubmission(input: unknown): ContactSubmission {
     }
   }
   const abVariant = v.abVariant === 'a' || v.abVariant === 'b' ? v.abVariant : null;
-  return { siteId: v.siteId, name, email, phone, message, type, extraFields, abVariant };
+  if (items && (type === 'booking' || (!name && !email && !phone && !message && !items.length))) throw Error('入力を確認してください');
+  return { siteId: v.siteId, name, email, phone, message, type, extraFields, abVariant, items };
+}
+/** 見出しと中身の組（30 個まで・見出し 100 字・中身 2000 字まで） */
+function readItems(v: unknown): Array<{ label: string; value: string }> {
+  if (!Array.isArray(v) || v.length > 30) throw Error('追加項目を確認してください');
+  return v.map((x) => {
+    const o = (x && typeof x === 'object' && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
+    return { label: singleLine(text(o.label, '追加項目', 100, true)), value: text(o.value, '追加項目', 2000) };
+  }).filter((x) => x.value);
+}
+
+/** HP が問い合わせに付ける控えの名前（送った結果・返信の控えなど）。項目の見出しに同じ文字があっても、控えと取り違えない */
+const OWN_KEYS = new Set(['owner_email_status', 'customer_email_status', 'line_status', 'notification_at', 'webhook_status', 'webhook_at', 'webhook_code', 'owner_email_id', 'customer_email_id',
+  'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'ab_variant', 'slot_id', 'prepaid', 'laru_form', '__proto__', 'constructor', 'prototype']);
+/** お客さまが入れた、そのほかの項目（送った結果などの、HP が付けた控えは除く）。以前の欄の値は「会社名: 山田商店」の形なので、見出しと中身に分ける */
+export function customerItems(extra: unknown): Array<{ label: string; value: string }> {
+  return Object.entries(extra && typeof extra === 'object' ? extra as Record<string, unknown> : {}).flatMap(([k, v]) => {
+    if (OWN_KEYS.has(k) || typeof v !== 'string' || !v) return [];
+    const m = /^[a-zA-Z0-9_-]+$/.test(k) ? /^([^:]{1,60}): ([\s\S]+)$/.exec(v) : null;
+    return [m ? { label: m[1], value: m[2] } : { label: k, value: v }];
+  });
+}
+/** 見出しのまま「追加の項目」に入れる（同じ見出しが 2 つあれば「（2）」を付ける） */
+export function putItem(extra: Record<string, unknown>, label: string, value: string, max = 2000): void {
+  const base = !label || OWN_KEYS.has(label) ? `項目：${label || 'その他'}` : label;
+  let key = base;
+  for (let n = 2; Object.hasOwn(extra, key); n++) key = `${base}（${n}）`;
+  extra[key] = value.slice(0, max);
+}
+
+/**
+ * 同じ内容の送り直し（押し直し・通信が切れての再送）を、2 件にしない時間。
+ * 長くしない：お店の人が、届け先を直してから、同じ文でもう一度ためすことがある（そのときは、ちゃんと届くように）
+ */
+export const AGAIN_MS = 2 * 60_000;
+/** お店へのメールを送れなかった分は、送り直しを受け付ける（もう一度、知らせを試す） */
+export const mailFailed = (extra: unknown): boolean => ['failed', 'not_configured', 'bounced', 'complained'].includes(String((extra as Record<string, unknown> | null)?.owner_email_status ?? ''));
+type SavedContact = { type?: unknown; name?: unknown; email?: unknown; phone?: unknown; message?: unknown; extra_fields?: unknown };
+/** 保存してある 1 件が、いま届いたものと同じか（送った結果などの、HP が付けた控えは見ない） */
+export function sameSubmission(saved: SavedContact, now: { type: string; name: string; email: string; phone: string; message: string }, extra: Record<string, unknown>): boolean {
+  const t = (v: unknown) => String(v ?? '');
+  if (t(saved.type) !== now.type || t(saved.name) !== now.name || t(saved.email) !== now.email || t(saved.phone) !== now.phone || t(saved.message) !== now.message) return false;
+  const own = (o: unknown) => JSON.stringify(Object.entries(o && typeof o === 'object' ? o as Record<string, unknown> : {}).filter(([k, v]) => !OWN_KEYS.has(k) && v !== '').map(([k, v]) => [k, t(v)]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  return own(saved.extra_fields) === own(extra);
 }
 
 export function validContactId(value: unknown): value is string {

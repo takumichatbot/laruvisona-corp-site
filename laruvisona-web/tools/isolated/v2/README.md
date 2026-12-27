@@ -105,3 +105,18 @@ node tools/isolated/v2/article-target-check.mjs --state <v2 の置き場所>
 ```
 node tools/isolated/v2/blog-article-check.mjs
 ```
+
+## 問い合わせの欄の「届け方」（site-form-check.mjs・web-form-check.mjs。2026-12-27）
+
+larubot の「Web の返事 13」：問い合わせの節ごとに「メールで受け取る（ふつうのフォーム）」と「LARUbot とつなぐ」を選ぶ。決まりは `lib/contact-items.ts`・`lib/site-form.ts`・`lib/hp-account/site-form-sync.ts`。
+
+- `site-form-check.mjs`：項目を決めて公開 → お客さまが送る → 「問い合わせ」とメール → アプリの画面でつなぐ → 公開 → LARUbot に入る → 戻す。部品が読み込めない・larubot が止まっている・訳したページ・消す、も
+- `web-form-check.mjs`：Web の制作スタジオで、項目を足す・つなぐ・完成像・戻す
+- 偽物のフォームの口は `fake-larubot-site-forms.mjs`。`LARU_FORM_JS=<本物の form.js の写し>` を付けて偽物の larubot を立てると、本物の部品で見られる
+- 全部を止めたいとき（本番も）：`LARUHP_LARU_FORMS=off`。つないだ欄も、HP の欄に戻る
+
+```
+LARUHP_V2_FAKE_RESEND=1 ./tools/isolated/v2/isolated-v2.sh api-start
+node tools/isolated/v2/site-form-check.mjs
+node tools/isolated/v2/web-form-check.mjs
+```
