@@ -10,7 +10,7 @@ const DROP = new Set(['script', 'style', 'noscript', 'iframe', 'form', 'svg', 't
 const safe = (u: string) => { const s = decodeEntities(u).trim().replace(/^\/\//, 'https://'); return /^https?:\/\/[^\s"'<>)]+$/i.test(s) ? s : /^\/(?!\/)[^\s"'<>)]*$/.test(s) ? s : ''; };
 const attr = (attrs: string, name: string): string => { const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(attrs); return m ? m[1] ?? m[2] ?? m[3] ?? '' : ''; };
 
-export type MdOptions = { /** 写真の住所を替える（写して置いた先） */ photo?: (url: string) => string; /** この記事の題（本文のはじめに同じ見出しがあれば外す） */ title?: string };
+export type MdOptions = { /** 斜めの字・決まった幅の字も残す（LARU の記事を、アプリの欄から戻すとき） */ keep?: boolean; /** 写真の住所を替える（写して置いた先） */ photo?: (url: string) => string; /** この記事の題（本文のはじめに同じ見出しがあれば外す） */ title?: string };
 export function htmlToMarkdown(html: string, o: MdOptions = {}): string {
   const src = html.slice(0, 600_000).replace(/<!--[\s\S]*?-->/g, '').replace(/\[\/?(?:caption|gallery|embed|audio|video|playlist|vc_[a-z_]+|et_pb_[a-z_]+)[^\]\n]*\]/gi, '');
   const out: string[] = [];
@@ -32,7 +32,7 @@ export function htmlToMarkdown(html: string, o: MdOptions = {}): string {
     if (DROP.has(tag)) { if (!close && !/\/\s*$/.test(attrs)) drop = tag; continue; }
     if (/^h[1-6]$/.test(tag)) {
       if (!close) { flush(); heading = Math.min(3, Math.max(2, Number(tag[1]))); continue; }
-      const t = buf.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(); buf = '';
+      const t = (o.keep ? buf : buf.replace(/\*\*/g, '')).replace(/\s+/g, ' ').trim(); buf = '';
       if (t && !(o.title && out.length === 0 && t === o.title.trim())) out.push(`${'#'.repeat(heading || 2)} ${t}`);
       heading = 0; continue;
     }
@@ -42,10 +42,11 @@ export function htmlToMarkdown(html: string, o: MdOptions = {}): string {
         break;
       case 'br': buf += lists.length || cell ? ' ' : '\n'; break;
       case 'hr': flush(); out.push('---'); break;
-      case 'strong': case 'b': if (!heading) buf = close ? closeMark(buf, '**') : `${buf}**`; break;
-      case 'em': case 'i': break;
+      case 'strong': case 'b': if (!heading || o.keep) buf = close ? closeMark(buf, '**') : `${buf}**`; break;
+      case 'em': case 'i': if (o.keep) buf = close ? closeMark(buf, '*') : `${buf}*`; break;
+      case 'code': if (o.keep && !pre) buf = close ? closeMark(buf, '`') : `${buf}\``; break;
       case 'ul': case 'ol':
-        if (!close) { if (lists.length) flushItem(); else flush(); lists.push({ ol: tag === 'ol', n: 0 }); } else { flushItem(); lists.pop(); }
+        if (!close) { if (lists.length) flushItem(); else { flush(); if (o.keep && /^(?:-|\d+\.) /.test(out[out.length - 1] ?? '')) out.push(APART); } lists.push({ ol: tag === 'ol', n: 0 }); } else { flushItem(); lists.pop(); }
         break;
       case 'li': if (close) flushItem(); else buf = ''; break;
       case 'blockquote': flush(); quote = Math.max(0, quote + (close ? -1 : 1)); break;
@@ -91,10 +92,12 @@ function closeMark(buf: string, mark: string): string {
   const inner = buf.slice(i + mark.length);
   return inner.trim() ? `${buf.slice(0, i)}${mark}${inner.trim()}${mark}` : buf.slice(0, i) + inner;
 }
+/** となりの箇条書きと、つなげないための印 */
+const APART = '\u0003';
 /** まとまりの間は 1 行あける。箇条書きどうしは、続けて並べる */
 function joinBlocks(list: string[]): string {
   let s = '';
-  list.forEach((b, i) => { const item = /^(?:-|\d+\.) /.test(b), before = i > 0 && /^(?:-|\d+\.) /.test(list[i - 1]); s += i === 0 ? b : `${item && before ? '\n' : '\n\n'}${b}`; });
+  list.forEach((b, i) => { if (b === APART) return; const item = /^(?:-|\d+\.) /.test(b), before = i > 0 && /^(?:-|\d+\.) /.test(list[i - 1]); s += i === 0 ? b : `${item && before ? '\n' : '\n\n'}${b}`; });
   return s.replace(/\n{3,}/g, '\n\n').trim();
 }
 /** HTML で書かれた記事か（Markdown の途中に、広告のコード（<a>・<img>）だけがあるものは、Markdown として読む） */

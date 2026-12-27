@@ -1,6 +1,7 @@
 /* HP の画面の記述：機能ごとの部品を束ねる */
 import { createRegistry } from '../registry';
 import { abtestModule } from './abtest';
+import { affiliateModule } from './affiliate';
 import { agencyModule } from './agency';
 import { analyticsModule } from './analytics';
 import { blogModule } from './blog';
@@ -21,5 +22,5 @@ import { siteModule } from './site';
 import { siteMoreModule } from './site-more';
 import { supportModule } from './support';
 
-export const hpModules = [siteModule, siteMoreModule, editorModule, fillModule, importModule, contactsModule, analyticsModule, domainModule, blogModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule, gscModule, abtestModule, agencyModule, supportModule, laruModule];
+export const hpModules = [siteModule, siteMoreModule, editorModule, fillModule, importModule, contactsModule, analyticsModule, domainModule, blogModule, affiliateModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule, gscModule, abtestModule, agencyModule, supportModule, laruModule];
 export const hpRegistry = createRegistry(hpModules);
