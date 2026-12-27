@@ -24,20 +24,22 @@ const read = async (e: Env, site: SiteRow, block: string): Promise<Answer | null
   return r.ok ? r.data as Answer : null;
 };
 
+type Parse = (f: FieldDef, v: unknown, before: unknown) => unknown;
 /** この節で自分で扱う項目（./editor の、ふつうの読み書きにはかけない） */
 export const CONTACT_OWN = new Set(['via', 'items']);
 
-/** 節の画面に足すもの。without：出さない項目・locked：いじれない項目 */
-export async function contactParts(e: Env, site: SiteRow, block: SiteBlock, write: boolean): Promise<{ top: Block[]; without: Set<string>; locked: Set<string> }> {
+/** 節の画面に足すもの。linked：つないでいるか・without：出さない項目・locked：いじれない項目・rows：「入れてもらう項目」に出すもの（つないでいて、LARUbot で直してあるとき。null＝HP の項目のまま） */
+export type ContactParts = { top: Block[]; linked: boolean; without: Set<string>; locked: Set<string>; rows: ItemRow[] | null };
+export async function contactParts(e: Env, site: SiteRow, block: SiteBlock, write: boolean): Promise<ContactParts> {
   const now = await read(e, site, block.id), linked = formVia(block.data) === 'larubot', top: Block[] = [];
-  const without = new Set(now?.available ? [] : ['via', 'hideCredit']), locked = new Set(now?.paid ? [] : ['hideCredit']);
+  const without = new Set(now?.available ? [] : ['via', 'hideCredit']), locked = new Set(now?.paid ? [] : ['hideCredit']), rows = linked ? now?.form?.items ?? null : null;
   if (!linked) {
     if (now) {
       top.push({ type: 'kv', rows: [{ label: '届け先', value: now.notify || 'まだありません' }] });
       if (write) top.push({ type: 'buttons', items: [{ label: '届け先を変える', open: toScreen('hp.site', { site: site.id }) }] });
     }
     if (dataOf(block).multiStep && !Array.isArray(dataOf(block).items)) top.push({ type: 'note', tone: 'info', text: 'いまは、3 つの手順に分けた欄です。「入れてもらう項目」を直すと、1 枚の欄になります。' });
-    return { top, without, locked };
+    return { top, linked, without, locked, rows };
   }
   const f = now?.form, laru = (e.ver ?? 1) >= 4;
   if (!f) {
@@ -48,13 +50,24 @@ export async function contactParts(e: Env, site: SiteRow, block: SiteBlock, writ
       { label: '受け付け', value: f.active ? '受け付けています' : site.published ? '公開し直すと、始まります' : 'サイトを公開すると、始まります' },
       ...(f.receipts ? [{ label: '届いた数', value: `${count(f.receipts.total)} 件${f.receipts.lastAt ? `（最後は ${shortTime(f.receipts.lastAt)}）` : ''}` }] : []),
     ] });
-    const to = { laru: { service: 'chat' as const, screen: 'bot.crm.forms' } };
+    // view=edit：受付の一覧ではなく、フォームの一覧（項目・自動返信を直す所）を開く。読めない版のアプリは、受付の一覧（下に「フォームを作る・直す」がある）を開く
+    const to = (params?: Record<string, string>) => ({ laru: { service: 'chat' as const, screen: 'bot.crm.forms', ...(params ? { params } : {}) } });
     top.push(laru
-      ? { type: 'buttons', items: [{ label: 'フォームの受付を見る', style: 'primary', open: to }, ...(write ? [{ label: '項目・自動のお返事などを直す', open: to }] : [])] }
+      ? { type: 'buttons', items: [{ label: 'フォームの受付を見る', style: 'primary', open: to() }, ...(write ? [{ label: '項目・自動のお返事などを直す', open: to({ view: 'edit' }) }] : [])] }
       : { type: 'note', tone: 'info', text: '届いた分と、項目・自動のお返事は、「チャット」→「メニュー」→「Web フォーム」で見る・直すことができます。' });
   }
   top.push({ type: 'note', tone: 'info', text: VIA_HELP.note });
-  return { top, without, locked };
+  return { top, linked, without, locked, rows };
+}
+
+/** 1 つの項目の出し方（make：ふつうの出し方。own：節の中身の代わりに出すもの） */
+export function contactField<T>(c: ContactParts, f: FieldDef, make: (f: FieldDef, own?: Record<string, unknown>) => T): T {
+  // 項目：つないでいるあいだだけ、しまう（「メールで受け取る」を選ぶと出てくる）。まだつないでいないときは、「LARUbot とつなぐ」を選んでも出しておく
+  // ＝この項目でフォームを作る。アプリは、隠れている項目を送らないので、しまうと、同じ保存で直した分が消える
+  if (f.key === 'items') return c.linked ? make(f, c.rows ? { items: c.rows } : undefined) : make({ ...f, showIf: undefined });
+  // 選べる方には、いつ消えるかを添える（選べない方には、選べる条件。studio-schema の hint）
+  if (f.key === 'hideCredit' && !c.locked.has(f.key)) return make({ ...f, hint: '公開し直すと、サイトから消えます' });
+  return make(f);
 }
 
 /** 項目の並びを確かめる。まるごと空の 1 件は、無かったことにする */
@@ -74,7 +87,7 @@ function checked(rows: ItemRow[]): ItemRow[] {
  * 届け方と項目を、節に入れる。after：保存したあとに続けてすること（答えに出す文を返す）。無ければ null
  * parse：アプリの値を、制作スタジオと同じ形にする（./editor の parseValue）
  */
-export async function contactValues(e: OpEnv, site: SiteRow, block: SiteBlock, values: Values, parse: (f: FieldDef, v: unknown, before: unknown) => unknown): Promise<{ next: SiteBlock; after: (() => Promise<string>) | null }> {
+export async function contactValues(e: OpEnv, site: SiteRow, block: SiteBlock, values: Values, parse: Parse): Promise<{ next: SiteBlock; after: (() => Promise<string>) | null }> {
   const was = formVia(block.data), via = values.via === 'larubot' || values.via === 'mail' ? values.via : was, shown = fieldValue(block, ITEMS);
   let data = { ...dataOf(block) };
   if (was === 'mail' && Array.isArray(values.items)) {
@@ -85,9 +98,21 @@ export async function contactValues(e: OpEnv, site: SiteRow, block: SiteBlock, v
   if (via === was) return { next: put(data), after: null };
   const again = site.published ? '公開し直すと、サイトのフォームが替わります。' : 'サイトに出るのは、公開したときからです。';
   if (via === 'larubot') return { next: put(linkContact(data, e.now.getTime().toString(36))), after: () => linkNow(e, site, block.id, `LARUbot とつなぎました。${again}`) };
-  const now = await read(e, site, block.id), f = now?.form;
+  const now = await read(e, site, block.id), f = now?.form, there = f?.items ?? null;
   const kept = !now || now.unavailable ? 'LARUbot で直した項目は、いま読めなかったので、写していません。' : f?.dropped.length ? `「${f.dropped.join('」「')}」は、ふつうのフォームには入れられないので、外しました。` : '';
-  return { next: put(unlinkContact(data, f?.items ?? null)), after: async () => `メールで受け取る形に戻しました。${kept}${again}` };
+  // 「メールで受け取る」を選ぶと、項目の一覧が出る（contactParts の rows）。そこで直してから保存した分は、写したものの上に入れる
+  // 戻した印は、直す前の形で付ける（もう一度つないだときに、ここで直した分が LARUbot に届くように）
+  const back = unlinkContact(data, there), mine = Array.isArray(values.items) ? edited(values.items, [shown as ItemRow[], there ?? shown as ItemRow[]], parse) : null;
+  return { next: put(mine ? { ...back, items: mine } : back), after: async () => `メールで受け取る形に戻しました。${kept}${again}` };
+}
+/** 画面に出していた並び（seen のどれか）から、直してあれば、その並び。直していなければ null */
+function edited(sent: unknown[], seen: ItemRow[][], parse: Parse): ItemRow[] | null {
+  let out: ItemRow[] | null = null;
+  for (const before of seen) {
+    out = checked(parse(ITEMS, sent, before) as ItemRow[]);
+    if (JSON.stringify(out) === JSON.stringify(before)) return null;
+  }
+  return out;
 }
 
 /** larubot にフォームを用意する */

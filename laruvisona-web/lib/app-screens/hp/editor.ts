@@ -27,7 +27,7 @@ import {
   type Action, type Block, type Field, type Screen, type Values,
 } from '../wire';
 import { bareUrl, loadSite, publicUrl, sObj, sText, type SiteRow } from './common';
-import { CONTACT_OWN, contactParts, contactValues, linkNow } from './contact-form';
+import { CONTACT_OWN, contactField, contactParts, contactValues, linkNow } from './contact-form';
 import { linkFields, linkValue } from './link-field';
 import { photoPlace, type PhotoPlace } from './photo-source';
 import { isPlaceType } from './place';
@@ -336,7 +336,7 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     if (contact) blocks.push(...contact.top);
     blocks.push({
       type: 'form', id: 'block', help: def.purpose,
-      fields: def.fields.filter((f) => !contact?.without.has(f.key)).flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc.pages, page, f.key, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [blockField(site, shown, f, !write || !!contact?.locked.has(f.key))])),
+      fields: def.fields.filter((f) => !contact?.without.has(f.key)).flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc.pages, page, f.key, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [contact ? contactField(contact, f, (g, own) => blockField(site, own ? { ...shown, data: { ...shown.data, ...own } } as SiteBlock : shown, g, !write || contact.locked.has(f.key))) : blockField(site, shown, f, !write)])),
       ...(write ? { submit: { label: '保存', method: 'PUT' as const, path: doPath('edit.block.save', q) } } : {}),
       ...(o.draft ? { unsaved: 'AI の案は、まだ保存していません。' } : {}),
     });
