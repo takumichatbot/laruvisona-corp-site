@@ -22,6 +22,10 @@ test('節の中の並び：件数と、はじめの 3 つの名前。例文の�
   const photos = { ...block('gallery'), data: { images: ['a', 'b'] } } as unknown as Block;
   assert.equal(listParts(photos)[0].summary, '2 枚');
   assert.deepEqual(listParts({ id: 'x', type: 'unknown', data: {} } as unknown as Block), []);
+  // 問い合わせ：届け方と、入れてもらう項目（決めていなければ、いま出ている 4 つ）
+  const contact = (data: Record<string, unknown>) => listParts({ id: 'x', type: 'contact', data } as unknown as Block)[0];
+  assert.deepEqual(contact({}), { key: 'items', label: '届け方と、入れてもらう項目', count: 4, example: false, summary: 'メールで受け取る（お名前・メールアドレス・電話番号 ほか）' });
+  assert.equal(contact({ via: 'larubot' }).summary, 'LARUbot とつなぐ'); assert.equal(contact({ items: [] }).summary, 'メールで受け取る（項目がありません）');
   // 並びのある節が増えても、名前か件数が必ず出る
   for (const [type, d] of Object.entries(BLOCK_DEFS)) if (d.fields.some((f) => f.type === 'list')) for (const p of listParts({ id: 'x', type, data: {} } as unknown as Block)) assert.ok(p.label && p.summary, type);
 });

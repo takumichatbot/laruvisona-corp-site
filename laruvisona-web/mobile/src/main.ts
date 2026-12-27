@@ -18,7 +18,7 @@ import './style.css';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
-import { BLOCK_DEFS, blockLabel, GOALS, type IntakeAnswers } from '@/lib/studio-schema';
+import { BLOCK_DEFS, blockLabel, fieldShown, GOALS, type IntakeAnswers } from '@/lib/studio-schema';
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
 import { factsFromIntake, hasFacts, normalizeBusinessFacts } from '@/lib/business-facts';
 import { editStudioBlock, isStarterSamplePhoto } from '@/lib/studio-image';
@@ -3217,7 +3217,7 @@ function renderSite() {
   for (const block of page.blocks) {
     const def = BLOCK_DEFS[block.type as string];
     if (!def) continue;
-    const editable = def.fields.filter((f) => f.type === 'text' || f.type === 'multiline' || f.type === 'image');
+    const editable = def.fields.filter((f) => (f.type === 'text' || f.type === 'multiline' || f.type === 'image') && fieldShown(f, block.data as Record<string, unknown>));
     const parts = listParts(block);        // サービス・流れ・質問・営業時間・写真の並び（中身は、その節の画面で直す）
     if (!editable.length && !parts.length) continue;
     // 節の名前：その節の見出し（「対応内容」など）。種類の名前（「商品・サービス」）は、小さく添える
@@ -3241,10 +3241,10 @@ function renderSite() {
               onClick: () => otherPhoto(s, block, f.key, f.label) }, 'ほかの選び方'))));
       } else {
         const input = f.type === 'multiline'
-          ? growing(h('textarea', { rows: 2, 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label }) as HTMLTextAreaElement)
+          ? growing(h('textarea', { rows: 2, 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label, placeholder: f.placeholder }) as HTMLTextAreaElement)
           // 1 行の欄も、長いときは下へ伸ばす（ひとこと・補足が右に隠れて、最後まで読めなかった）。URL は 1 行のまま
-          : FINE_FIELD.test(f.key) ? h('input', { type: 'text', 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label })
-          : oneLine(h('textarea', { 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label }) as HTMLTextAreaElement);
+          : FINE_FIELD.test(f.key) ? h('input', { type: 'text', 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label, placeholder: f.placeholder })
+          : oneLine(h('textarea', { 'data-field': `${block.id}:${f.key}`, 'aria-label': f.label, placeholder: f.placeholder }) as HTMLTextAreaElement);
         (input as HTMLInputElement).value = value;
         // 例文のままの欄：印を付ける。欄に入ると全部が選ばれて、そのまま打ち替えられる。直すと印が消える
         const tagEl = h('span', { class: 'tag example', 'data-testid': 'example-tag', hidden: !isExampleField(f.key, value) || undefined, text: '例文' });

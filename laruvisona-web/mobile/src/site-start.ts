@@ -4,6 +4,7 @@
   ・サイト作りの画面の、業種・見せ方の選び方と、できあがりの見本（いま選んでいる内容で、その場で作り直す。通信はしない）
   ・編集の画面の、例文（【例】など）が残っている所の見つけ方
 */
+import { contactItems, formVia } from '@/lib/contact-items';
 import { BLOCK_DEFS, INDUSTRY_CHOICES, isPhotoList, type FieldDef } from '@/lib/studio-schema';
 import { DESIGN_PRESETS } from '@/lib/site-design';
 import { hasPlaceholderText, isPlaceholderText } from '@/lib/placeholder-text';
@@ -86,6 +87,12 @@ export type ListPart = { key: string; label: string; count: number; summary: str
 /** 節の中の並びごとに、件数と、はじめの 3 つの名前 */
 export function listParts(block: Block): ListPart[] {
   const data = (block.data ?? {}) as Record<string, unknown>;
+  // 問い合わせ：届け方（メールで受け取る・LARUbot とつなぐ）と、入れてもらう項目。節の画面（hp.edit.block）で選ぶ・直す。2026-12-27
+  if (block.type === 'contact') {
+    const names = contactItems(data).map((x) => x.label), linked = formVia(data) === 'larubot';
+    return [{ key: 'items', label: '届け方と、入れてもらう項目', count: names.length, example: false,
+      summary: linked ? 'LARUbot とつなぐ' : names.length ? `メールで受け取る（${names.slice(0, 3).join('・')}${names.length > 3 ? ' ほか' : ''}）` : 'メールで受け取る（項目がありません）' }];
+  }
   return (BLOCK_DEFS[block.type as string]?.fields ?? []).filter((f: FieldDef) => f.type === 'list').map((f: FieldDef) => {
     const rows = Array.isArray(data[f.key]) ? data[f.key] as unknown[] : [];
     const unit = isPhotoList(f) ? '枚' : '件';
