@@ -502,3 +502,8 @@ test('空き時間の並び：look が grid のときだけ、小さな札で並
   const of = (look: unknown) => (parseBlock(CID, { type: 'list', id: 's', look, items: rows }) as BlockOf<'list'>).grid ?? false;
   assert.deepEqual([of('grid'), of(undefined), of('poster')], [true, false, false]);
 });
+
+test('コピーの部品：人に送るもの（share）にだけ、「共有」を置く印が付く。印が無い・形が違うときは、コピーだけ', () => {
+  const at = (share?: unknown) => { const sc = parseScreen({ screen: 'x', title: 'x', blocks: [{ type: 'copy', label: 'URL', text: 'https://a.example', ...(share === undefined ? {} : { share }) }] }); const b = sc?.blocks[0]; return b?.type === 'copy' ? b.share : null; };
+  assert.deepEqual([at(true), at(), at('yes'), at(1), at(false)], [true, false, false, false, false]);
+});

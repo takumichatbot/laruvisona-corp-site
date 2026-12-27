@@ -130,7 +130,7 @@ export type Block = BlockBase & (
   | { type: 'text'; text: string }
   | { type: 'html'; html: string }
   | { type: 'talk'; messages: TalkMessage[] }
-  | { type: 'copy'; label: string | null; text: string; help: string | null }
+  | { type: 'copy'; label: string | null; text: string; help: string | null; share: boolean }
   | { type: 'audio'; items: Array<{ label: string; url: string }> }
   | { type: 'chart'; kind: 'bar' | 'line'; labels: string[]; series: Array<{ label: string; values: number[] }>; unit: string | null }
   /** marks：number＝順に進める手順（1・2・3）、check＝確かめの一覧（済み ✓・まだ ！） */
@@ -816,7 +816,7 @@ export function parseBlock(cid: Scope, v: unknown): Block | null {
       const messages = arr(o.messages).flatMap((x) => { const m = obj(x); const t = m ? str(m.text, 4000) : null; return m && t ? [{ who: TALK[String(m.who ?? '').toLowerCase()] ?? 'them', text: t, at: iso(m.at), by: str(m.by, 60), image: httpsUrl(m.image) }] : []; }).slice(-500);
       return messages.length ? { type: 'talk', title, messages } : null;
     }
-    case 'copy': { const t = typeof o.text === 'string' && o.text.trim() ? o.text.slice(0, 8000) : null; return t ? { type: 'copy', title, label: str(o.label, 60), text: t, help: str(o.help, 400) } : null; }
+    case 'copy': { const t = typeof o.text === 'string' && o.text.trim() ? o.text.slice(0, 8000) : null; return t ? { type: 'copy', title, label: str(o.label, 60), text: t, help: str(o.help, 400), share: o.share === true } : null; }
     case 'audio': {
       const items = arr(o.items).flatMap((x) => { const a = obj(x); const label = a ? str(a.label, 60) : null; const url = a ? httpsUrl(a.url) : null; return label && url ? [{ label, url }] : []; }).slice(0, 30);
       return items.length ? { type: 'audio', title, items } : null;

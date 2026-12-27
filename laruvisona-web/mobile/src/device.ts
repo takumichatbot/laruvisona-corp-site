@@ -5,10 +5,12 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
   ・呼び名：iPhone・iPad では「この iPhone 」、Android では「この端末」（機種の名前は、いろいろあるので書かない）
   ・文字の大きさ（Android）：端末の「フォントサイズ」の設定を聞く（android/…/LaruDevicePlugin.java）。iOS は src/text-size.ts が測る
   ・通知の設定を開く：iOS は app-settings:、Android は、このアプリの通知の設定の画面
+  ・文と URL を、ほかのアプリ（LINE・メールなど）へ送る：iOS は WebView の共有、Android は部品（Android の WebView には、共有の口が無い）
 */
 interface LaruDevicePlugin {
   textScale(): Promise<{ scale: number }>;
   openNotificationSettings(): Promise<void>;
+  shareText(o: { text: string }): Promise<void>;
 }
 const LaruDevice = registerPlugin<LaruDevicePlugin>('LaruDevice');
 
@@ -27,4 +29,15 @@ export const androidTextScale = (): Promise<number | null> =>
 export async function openNotificationSettings(): Promise<void> {
   if (isAndroid()) { await LaruDevice.openNotificationSettings().catch(() => undefined); return; }
   location.href = 'app-settings:';
+}
+
+/** 端末の共有の画面（LINE・メール・メッセージなど）を出せるか */
+export const canShareText = (): boolean => isAndroid() || typeof navigator.share === 'function';
+/** 文か URL を、端末の共有の画面へ渡す。やめたときは「出せた」と同じ（出せなかったときだけ false） */
+export async function shareText(text: string): Promise<boolean> {
+  try {
+    if (isAndroid()) await LaruDevice.shareText({ text });
+    else await navigator.share(/^https:\/\/\S+$/.test(text) ? { url: text } : { text });
+    return true;
+  } catch (e) { return (e as Error)?.name === 'AbortError'; }
 }

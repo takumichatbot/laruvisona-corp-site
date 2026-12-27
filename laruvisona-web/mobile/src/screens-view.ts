@@ -17,6 +17,7 @@ import { audioButton, badNumbers, buildFields, clearError, showErrors, stopAudio
 import { failText } from './plain-words';
 import { applyDraft, bodyOf, changedBody, initialValues, isDirty, shownValues, startsAi, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
 import type { DataResult } from './laru-data';
+import { canShareText, shareText } from './device';
 
 export type ScreenHost = {
   /** 行き先を開く。message：開く前の操作の知らせ（保存しました、など。開いた先でも見えるように出す） */
@@ -569,7 +570,8 @@ function copyBlock(b: BlockOf<'copy'>): HTMLElement {
     } }, 'コピー');
   return titled(b.title, 'copy-block', h('div', { class: 'card copy-box' },
     b.label ? h('span', { class: 'copy-label', text: b.label }) : null, pre, b.help ? h('p', { class: 'hint', text: b.help }) : null,
-    h('div', { class: 'copy-actions' }, btn, status)));
+    h('div', { class: 'copy-actions' }, btn, b.share && canShareText() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'copy-share',
+      onClick: async () => { status.textContent = (await shareText(b.text)) ? '' : '共有できませんでした。コピーして、送りたいアプリに貼ってください。'; } }, '共有') : null, status)));
 }
 
 /** 表の中の URL：https だけ、押せる形にする（アプリの中のブラウザで開く） */

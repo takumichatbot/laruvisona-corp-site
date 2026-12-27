@@ -14,6 +14,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
   端末のこと（Android だけ）。2026-12-25
   - textScale：端末の「フォントサイズ」の設定（標準は 1.0）。アプリの文字の大きさを、iOS と同じ仕組み（src/text-size.ts）で合わせるために読む
   - openNotificationSettings：このアプリの通知の設定を開く（通知を止めている人が、自分で入れ直せるように。iOS の「設定を開く」と同じ役目）
+  - shareText：文か URL を、端末の共有の画面へ渡す（LINE・メールなど。Android の WebView には、Web の共有の口が無い）。2026-12-28
 */
 @CapacitorPlugin(name = "LaruDevice")
 public class LaruDevicePlugin extends Plugin {
@@ -37,6 +38,22 @@ public class LaruDevicePlugin extends Plugin {
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("failed", "FAILED");
+        }
+    }
+
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String text = call.getString("text", "");
+        if (text == null || text.trim().isEmpty() || getActivity() == null) {
+            call.reject("empty", "EMPTY");
+            return;
+        }
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+            getActivity().startActivity(Intent.createChooser(send, null));
             call.resolve();
         } catch (Exception e) {
             call.reject("failed", "FAILED");
