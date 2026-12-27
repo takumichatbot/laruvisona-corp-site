@@ -217,6 +217,14 @@ export async function proxy(request: NextRequest) {
         headers: { 'Content-Type': 'application/xml; charset=utf-8' },
       });
     }
+    // LARU の紹介リンク（laruhp.com/r/<文字>）：来たことを覚える cookie は、登録とお申し込みをする laruvisona.jp に置くので、そちらを通ってから案内のページへ（app/laruHP/r/[code]）
+    const partner = /^\/r\/([A-Za-z0-9][A-Za-z0-9-]{2,29})\/?$/.exec(pathname);
+    if (partner) {
+      const to = new URL(LARUHP_APP_ORIGIN), where = request.nextUrl.searchParams.get('to');
+      to.pathname = `/laruHP/r/${partner[1].toLowerCase()}`;
+      if (where) to.searchParams.set('to', where.slice(0, 20));
+      return NextResponse.redirect(to, { status: 302, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+    }
     const publicRoute = internalLaruHpPath(pathname);
     if (publicRoute) {
       const to = request.nextUrl.clone();

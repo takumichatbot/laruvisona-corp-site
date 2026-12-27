@@ -19,6 +19,8 @@ import { hasServiceAccess } from '@/lib/subscription-access';
 import { NUMBER_FEE, productKey, type CatalogItem, type ConsumableItem } from './catalog';
 import { companyPlanStatus, isUsable, type StoreSnapshot, type StoreState } from './snapshot';
 import { storeRefHash } from './apple';
+import { noteStore } from '@/lib/referral/earn';
+import type { RefDb } from '@/lib/referral/store';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = { from: (table: string) => any };
@@ -281,6 +283,8 @@ export async function applySubscription(deps: GatewayDeps, input: {
   };
   const up = await deps.db.from('laruhp_store_subscriptions').upsert(row, { onConflict: 'store_ref' });
   if (up.error) throw new Error('store_db');
+  // 紹介された会社の支払いなら、紹介した人の報酬の明細に足す（返金・取り消しは引く。lib/referral/earn.ts。うまくいかなくても、契約の処理は進む）
+  await noteStore(deps.db as unknown as RefDb, row, item);
 
   return serial(cid, async () => {
     // Google：段の変更などで購入トークンが替わったら、前の定期購入を expired で送ってから新しいほうを送る（14 回目の 1 章）

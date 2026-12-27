@@ -31,6 +31,12 @@ test('案内・業種・記事・料金・法的ページは専用ドメイン�
     assert.equal(res.headers.get('x-middleware-rewrite'), `https://laruhp.com${internal}?from=search`);
   }
 });
+test('紹介リンク（/r/…）は、登録とお申し込みをするドメインを通ってから案内へ。文字の形が違うものは 404', async () => {
+  const r = await proxy(req('/r/Hanako-Blog?to=demo&x=1'));
+  assert.equal(r.status, 302); assert.equal(r.headers.get('location'), 'https://laruvisona.jp/laruHP/r/hanako-blog?to=demo'); assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal((await proxy(req('/r/mihon/'))).headers.get('location'), 'https://laruvisona.jp/laruHP/r/mihon');
+  for (const path of ['/r/', '/r/ab', '/r/a_b_c', '/r/abc/def', '/r/%E3%81%82']) assert.equal((await proxy(req(path))).status, 404, path);
+});
 test('OGP画像も専用ドメインから配信する', async () => {
   const res = await proxy(req('/opengraph-image'));
   assert.equal(res.headers.get('x-middleware-rewrite'), 'https://laruhp.com/laruHP/opengraph-image');

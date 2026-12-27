@@ -32,6 +32,12 @@ table|laruhp_deleted_companies|rls=true,force=false
 table|laruhp_deleted_users|rls=true,force=false
 table|laruhp_push_companies|rls=true,force=false
 table|laruhp_push_prefs|rls=true,force=false
+table|laruhp_ref_clicks|rls=true,force=false
+table|laruhp_ref_codes|rls=true,force=false
+table|laruhp_ref_customers|rls=true,force=false
+table|laruhp_ref_members|rls=true,force=false
+table|laruhp_ref_payouts|rls=true,force=false
+table|laruhp_ref_rewards|rls=true,force=false
 table|laruhp_security_events|rls=true,force=false
 table|laruhp_site_tombstones|rls=true,force=false
 table|laruhp_store_accounts|rls=true,force=false
@@ -106,6 +112,13 @@ function|laruhp_newsletter_set_paused(p_site uuid, p_company text, p_paused bool
 function|laruhp_note_push_company(p_user uuid, p_token text, p_cid text)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
 function|laruhp_order_status_guard()|invoker,returns=trigger,search_path=search_path=public,exec=postgres
 function|laruhp_public_claim_rate(p_key_hash text, p_scope text, p_limit integer, p_window_seconds integer)|definer,returns=boolean,search_path=search_path=public,exec=postgres service_role
+function|laruhp_ref_click(p_code text, p_count boolean)|definer,returns=text,search_path=search_path=public,exec=postgres service_role
+function|laruhp_ref_close(p_month date, p_min integer, p_only text)|definer,returns=SETOF laruhp_ref_payouts,search_path=search_path=public,exec=postgres service_role
+function|laruhp_ref_join(p_customer text, p_sub uuid, p_code text, p_clicked timestamp with time zone, p_days integer)|definer,returns=text,search_path=search_path=public,exec=postgres service_role
+function|laruhp_ref_paid(p_customer text, p_source text, p_ref text, p_service text, p_paid integer, p_at timestamp with time zone, p_rate integer, p_months integer)|definer,returns=text,search_path=search_path=public,exec=postgres service_role
+function|laruhp_ref_refund(p_source text, p_of text, p_ref text, p_amount integer, p_at timestamp with time zone)|definer,returns=text,search_path=search_path=public,exec=postgres service_role
+function|laruhp_ref_set_code(p_cid text, p_code text)|definer,returns=text,search_path=search_path=public,exec=postgres service_role
+function|laruhp_ref_summary(p_cid text)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_security_event(p_jti text, p_kind text, p_toe timestamp with time zone, p_cid text, p_sub uuid, p_perm text, p_payload jsonb)|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_security_events_prune()|definer,returns=jsonb,search_path=search_path=public,exec=postgres service_role
 function|laruhp_sequence_claim(p_limit integer)|definer,returns=TABLE(enrollment_id uuid, claim_token uuid, step_index integer, email text, contact_name text, site_name text, sequence_steps jsonb),search_path=search_path=public,exec=postgres service_role
@@ -160,6 +173,8 @@ trigger|laruhp_company_brand.laruhp_company_brand_updated_at|update_updated_at
 trigger|laruhp_company_plans.laruhp_company_plans_updated_at|update_updated_at
 trigger|laruhp_push_companies.laruhp_push_companies_updated_at|update_updated_at
 trigger|laruhp_push_prefs.laruhp_push_prefs_updated_at|update_updated_at
+trigger|laruhp_ref_members.laruhp_ref_members_updated_at|update_updated_at
+trigger|laruhp_ref_payouts.laruhp_ref_payouts_updated_at|update_updated_at
 trigger|laruhp_store_credits.laruhp_store_credits_updated_at|update_updated_at
 trigger|laruhp_store_subscriptions.laruhp_store_subscriptions_updated_at|update_updated_at
 trigger|profiles.laruhp_guard_profile_billing_trg|laruhp_guard_profile_billing
@@ -218,6 +233,12 @@ table_grant|laruhp_deleted_companies|service_role:DELETE,INSERT,REFERENCES,SELEC
 table_grant|laruhp_deleted_users|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_push_companies|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_push_prefs|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_ref_clicks|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_ref_codes|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_ref_customers|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_ref_members|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_ref_payouts|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+table_grant|laruhp_ref_rewards|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_security_events|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_site_tombstones|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
 table_grant|laruhp_store_accounts|service_role:DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
