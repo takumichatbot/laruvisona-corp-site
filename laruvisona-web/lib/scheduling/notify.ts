@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 import { createServiceClient } from "@/lib/supabase/server";
-import { dateLabel, jstDay } from "./config";
+import { dateLabel, jstDay, viaText } from "./config";
 import { mailFrom } from "../mail-from";
 import { customerBookingMail, ownerBookingMail, shopOf, type BookingAction, type ShopRow } from "./mail";
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from "../site-notify";
@@ -47,7 +47,8 @@ export async function notifyAppointment(
     // お店の人が自分で入れた予約（lib/scheduling/shop-booking.ts）：お店への知らせは出さない。お客さまには、メールアドレスがあれば確認を送る
     const byShop = event.action === "entered";
     const label = {
-      created: "新しい予約",
+      // AI の電話・チャットが受けた予約は、そうと分かるように
+      created: viaText(a.via) ? `新しい予約（${viaText(a.via)}）` : "新しい予約",
       reschedule: "予約の日時変更",
       cancel: "予約のキャンセル",
       refund: "予約のキャンセルと返金",

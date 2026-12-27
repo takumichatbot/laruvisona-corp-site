@@ -7,14 +7,14 @@
 import { singleLine } from '../contact-contract';
 import { buildMail, contactLine, shopFacts, shopFoot, type Mail, type ShopFacts, type ShopRow } from '../mail-layout';
 import { appOrigin } from '../public-site-url';
-import { clock, dateLabel, jstDay } from './config';
+import { clock, dateLabel, jstDay, viaText } from './config';
 import { bookingPublicUrl } from './setup';
 import { bookingMailKey } from './mail-key';
 import { pageWords } from '../site-words';
 
 export type { ShopRow } from '../mail-layout';
 export type BookingAction = 'created' | 'reschedule' | 'cancel' | 'refund';
-export type BookingFacts = { id: string; name: string; email: string; phone?: string | null; service_name: string; staff_name: string; starts_at: string; ends_at?: string | null; price?: number | string | null; payment_status?: string | null };
+export type BookingFacts = { id: string; name: string; email: string; phone?: string | null; service_name: string; staff_name: string; starts_at: string; ends_at?: string | null; price?: number | string | null; /** どこから入ったか（AI の電話・AI のチャット） */ via?: string | null; payment_status?: string | null };
 /** お店の名前・連絡先と、予約のページ・何時間前まで変えられるか */
 export type Shop = ShopFacts & { reserve: string; cancelHours: number; /** サイトを訳してある言葉 */ langs?: string[] };
 export const shopOf = (site: ShopRow, config?: { cancelHours?: unknown } | null): Shop => ({
@@ -71,8 +71,8 @@ const OWNER: Record<BookingAction, { tag: string; lead: string }> = {
 export function ownerBookingMail(b: BookingFacts, action: BookingAction, shop: Shop): Mail {
   const c = OWNER[action];
   return buildMail(`【${c.tag}】${dateLabel(b.starts_at)} ${b.name} 様（${shop.name}）`, {
-    head: `${shop.name}の予約`, lead: [c.lead],
-    rows: [['お名前', `${singleLine(b.name)} 様`], ['電話番号', b.phone ?? ''], ['メールアドレス', b.email], ['日時', when(b)], ['メニュー', b.service_name], ['担当', b.staff_name], ['料金', price(b)], ['予約番号', b.id]],
+    head: `${shop.name}の予約`, lead: [action === 'created' && viaText(b.via) ? `${viaText(b.via)}で、新しい予約が入りました。` : c.lead],
+    rows: [['お名前', `${singleLine(b.name)} 様`], ['電話番号', b.phone ?? ''], ['メールアドレス', b.email], ['日時', when(b)], ['メニュー', b.service_name], ['担当', b.staff_name], ['料金', price(b)], ['受けた所', viaText(b.via)], ['予約番号', b.id]],
     button: { label: '予約の一覧を開く', url: `${appOrigin()}/laruHP/booking/schedule?${new URLSearchParams({ siteId: shop.id, date: jstDay(new Date(b.starts_at)) })}` },
     ...(b.email ? { after: ['このメールにそのまま返信すると、お客さまに届きます。'] } : {}),
     foot: ['LARU HP の予約から、自動でお送りしています。'],
