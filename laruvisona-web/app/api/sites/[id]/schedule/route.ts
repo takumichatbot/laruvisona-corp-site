@@ -9,6 +9,7 @@ import {
   uuidPattern,
   validDay,
   jstDay,
+  monthRange,
 } from "@/lib/scheduling/config";
 import { ownFacts } from "@/lib/site-own-facts";
 import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
@@ -74,9 +75,7 @@ export async function GET(req: Request, { params }: Context) {
   let month: { month: string; days: Record<string, number> } | undefined;
   if (monthParam !== null) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) return reply({ error: "月を確認してください" }, 400);
-    const first = new Date(monthParam + "-01T00:00:00+09:00");
-    const next = new Date(first.getTime());
-    next.setUTCMonth(next.getUTCMonth() + 1);
+    const [first, next] = monthRange(monthParam);
     const rows = await auth.db
       .from("hp_appointments")
       .select("starts_at,status")

@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ServiceCallError, verifyServiceToken } from '../lib/laru-auth/service-call.ts';
 import type { JwtParts } from '../lib/laru-auth/jwt.ts';
 import { BookingFail, bookByAi, bookingHome, bookingInfo, changeByAi, clientKeyOf, findBookings, jstIso, openSlots, type BookingHome } from '../lib/scheduling/ai-booking.ts';
-import { defaultSchedule, uuidPattern, viaText } from '../lib/scheduling/config.ts';
+import { defaultSchedule, jstDay, monthRange, uuidPattern, viaText } from '../lib/scheduling/config.ts';
 import { ownerBookingMail, shopOf } from '../lib/scheduling/mail.ts';
 
 /* AI の電話とチャットからの予約（larubot への文書 034）。DB を通す確かめは tools/isolated/v2/ai-booking-check.mjs。2026-12-28 */
@@ -82,4 +82,8 @@ test('画面とメール：「AI の電話」で受けたと分かる。サイ�
   assert.deepEqual(['call', 'chat', 'web', 'shop', undefined].map(viaText), ['AI の電話', 'AI のチャット', '', '', '']); assert.equal(jstIso('2027-01-06T01:00:00Z'), '2027-01-06T10:00:00+09:00');
   const b = { id: 'a1', name: '山田', email: '', phone: '09000000000', service_name: '相談', staff_name: '担当', starts_at: '2027-01-06T01:00:00Z' }, shop = shopOf({ ...site, settings_json: {} } as never);
   const m = ownerBookingMail({ ...b, via: 'call' }, 'created', shop); assert.match(m.text, /AI の電話で、新しい予約が入りました。/); assert.match(m.text, /受けた所/); assert.doesNotMatch(ownerBookingMail(b, 'created', shop).text, /受けた所|AI の/);
+});
+test('月ごとの予約の数：月の終わりの日まで入る（前の月が短い 12 月・3 月なども）', () => {
+  for (let m = 1; m <= 12; m++) { const month = `2027-${String(m).padStart(2, '0')}`, [from, to] = monthRange(month), last = new Date(Date.UTC(2027, m, 0)).toISOString().slice(0, 10); assert.equal(jstDay(from), `${month}-01`); assert.equal(jstDay(new Date(to.getTime() - 1)), last, month); assert.notEqual(jstDay(to).slice(0, 7), month); }
+  assert.equal(monthRange('2026-12')[1].toISOString(), '2026-12-31T15:00:00.000Z');
 });
