@@ -31,14 +31,14 @@ async function homeScreen(e: Env): Promise<Screen> {
   if (!v.live) blocks.push({ type: 'note', tone: 'info', text: '公開の前です。いまは、運営の人にだけ見えています。リンクを押しても、まだ数えません。' });
   if (!v.me) {
     if (v.stopped) return { screen: 'hp.partner', title: PARTNER_ROW.title, blocks: [...blocks, { type: 'note', tone: 'warn', text: 'いまは、参加を止めています。info@laruvisona.jp へご連絡ください。' }] };
-    return { screen: 'hp.partner', title: PARTNER_ROW.title, blocks: [...blocks, { type: 'text', text: '使ってみてよかったら、紹介してください。あなたのリンクから来たお客さまが、LARU の有料プランを契約すると、報酬をお支払いします。' }, rules(v), { type: 'text', text: v.promise }], actions: [{ label: '参加する', style: 'primary', open: toScreen('hp.partner.join') }] };
+    return { screen: 'hp.partner', title: PARTNER_ROW.title, blocks: [...blocks, { type: 'text', text: '使ってみてよかったら、紹介してください。あなたのリンクから来たお客さまが、LARU の有料プランを契約すると、報酬をお支払いします。' }, rules(v), { type: 'buttons', items: [{ label: '参加する', style: 'primary', open: toScreen('hp.partner.join') }] }, { type: 'text', text: v.promise }] };
   }
   const me = v.me;
   blocks.push(
     { type: 'stats', title: me.now.label, items: [{ label: '報酬の見込み', value: me.now.amount, open: toScreen('hp.partner.months') }] },
     me.bank ? { type: 'text', text: me.now.note } : { type: 'note', tone: 'warn', text: '振り込み先の口座が、まだ登録されていません。', action: { label: '登録する', style: 'primary', open: toScreen('hp.partner.bank') } },
     { type: 'copy', label: 'あなたの紹介リンク', text: me.url, share: true, help: 'サイトや投稿に貼ってください。広告だと分かるように「PR」と書きます。' },
-    { type: 'stats', items: [{ label: '押された（今月）', value: count(me.numbers.clicks) }, { label: '登録', value: count(me.numbers.joined) }, { label: '契約中', value: count(me.numbers.paying) }] },
+    { type: 'stats', items: [{ label: '今月押された', value: count(me.numbers.clicks) }, { label: '登録', value: count(me.numbers.joined) }, { label: '契約中', value: count(me.numbers.paying) }] },
     { type: 'list', id: 'more', items: [
       { id: 'words', title: 'そのまま使える紹介の文と画像', sub: 'X・ブログ・LINE で使える文と、画像 2 枚', open: toScreen('hp.partner.words') },
       { id: 'months', title: '月ごとの報酬と、振り込み', sub: me.payouts[0] ? `${me.payouts[0].amount}　${me.payouts[0].state}` : me.now.note, open: toScreen('hp.partner.months') },
@@ -48,7 +48,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     rules(v), { type: 'text', text: v.promise },
     { type: 'buttons', items: [
       { label: 'リンクの文字を変える', input: [{ key: 'code', label: 'laruhp.com/r/ のあとの文字', type: 'text', value: me.code, max: 30, required: true, help: '半角の小文字・数字・ハイフンで、3〜30 文字。前のリンクも、そのまま使えます' }], method: 'POST', path: doPath('partner.code') },
-      { label: '参加をやめる', style: 'danger', method: 'POST', path: doPath('partner.leave'), confirm: { title: '参加をやめますか？', text: 'やめると、リンクを押した人を数えなくなり、これからのお支払いの報酬もなくなります。まだ振り込んでいない報酬が 1,000 円からあれば、その分は、翌月の末までに振り込みます。', ok: 'やめる' } },
+      { label: '参加をやめる', style: 'danger', method: 'POST', path: doPath('partner.leave'), confirm: { title: '参加をやめますか？', text: 'やめると、リンクを押した人を数えなくなり、これからのお支払いの報酬もなくなります。まだ振り込んでいない報酬が 1,000 円からあれば、その分は、翌月の末までに振り込みます。', ok: '参加をやめる' } },
     ] },
   );
   return { screen: 'hp.partner', title: PARTNER_ROW.title, blocks };
