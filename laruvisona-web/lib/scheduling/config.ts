@@ -248,3 +248,5 @@ export function dateLabel(iso: string) {
     minute: "2-digit",
   }).format(new Date(iso));
 }
+/** 予約が、どこから入ったか（画面とメールに出す名前）。サイトからの予約と、お店の人が入れたものは、書かない（''） */
+export const viaText = (via: unknown): string => (via === "call" ? "AI の電話" : via === "chat" ? "AI のチャット" : "");
