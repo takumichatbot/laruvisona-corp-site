@@ -22,6 +22,7 @@ import { escapeEmailHtml } from '@/lib/scheduled-email';
 import { releaseArticleTarget, syncArticleTarget, type TargetDeps } from './article-target';
 import { contactPerson } from './company-people';
 import { clientLinksOf } from './plan';
+import { stopCompanyForms } from './site-form-sync';
 
 export type PlanState = { plan: string | null; status: string | null };
 type CompanySite = { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean; settings_json: unknown; updated_at?: string | null };
@@ -77,7 +78,10 @@ export async function syncCompanySites(db: SupabaseClient, cid: string, before: 
     for (const s of live) await releaseArticleTarget(db, cid, s.id, 'plan_cancelled', event, { ...deps, whole: true });
     const gone = await db.from('sites').update({ published: false, published_html: null }).eq('company_public_id', cid).eq('published', true).select('id');
     if (gone.error) console.error('[company-sites] 契約の終わったサイトを非公開にできません:', cid, plain(gone.error));
-    else did.unpublished = gone.data?.length ?? 0;
+    else {
+      did.unpublished = gone.data?.length ?? 0;
+      await stopCompanyForms(db, cid, live, event);   // LARUbot とつないでいた問い合わせの欄の、受け付けを止める
+    }
   }
   const gained = [...(!bot(before) && bot(now) ? ['larubot' as const] : []), ...(!seo(before) && seo(now) ? ['laruseo' as const] : [])];
   if (gained.length) for (const s of sites) await switchOn(db, s, gained);

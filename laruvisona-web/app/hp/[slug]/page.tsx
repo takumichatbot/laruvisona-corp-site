@@ -19,6 +19,7 @@ import { loadPublishedPresentation, type SiteRow } from '@/lib/published-present
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
 import { pageWords } from '@/lib/site-words';
 import SiteWords from '@/components/SiteWords';
+import { laruFormsFor, withLaruForm } from '@/lib/site-form';
 
 // 注: 以前ここで revalidateTag を再エクスポートしていたが、
 // Next.js のページは決められた export しか持てないため、
@@ -209,7 +210,9 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   // ページがいくつもあるサイト：開かれたページだけを残して、ほかのページへは本物の URL でつなぐ（lib/page-switch.ts）
   const served = servePage(wholeHtml, { page: pageName, base, lang: translation ? langParam : null });
   if (served === 'none' || (pageName && !served)) notFound();
-  const localizedHtml: string = served ? served.html : wholeHtml;
+  // 「LARUbot とつなぐ」にした問い合わせの欄を、LARUbot の Web フォームで包む（lib/site-form.ts）。
+  // 訳したページは、HP の欄のまま（フォームの部品が、ほかの言葉に対応するまで）
+  const localizedHtml: string = withLaruForm(served ? served.html : wholeHtml, translation ? {} : laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }));
 
   // Ensure the first <img> in the page is eager-loaded (improves LCP)
   /*

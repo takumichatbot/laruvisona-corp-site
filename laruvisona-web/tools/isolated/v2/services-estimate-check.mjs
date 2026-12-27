@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /*
-  /services の見積もりの試算：「この内容で相談する（無料）」で、選んだ内容が、下のお問い合わせフォーム（larubot.tokyo の埋め込み）の
-  「お問い合わせ内容」に入る形になること（larubot の引数 laru_message。2026-12-23・larubot 側の「Web の返事 02」）。
-    HP を立てて（NEXT_PUBLIC_LARUBOT_FORM_ID が要る）：  node tools/isolated/v2/services-estimate-check.mjs [--api http://127.0.0.1:3330]
-  larubot.tokyo へは、つながない（フォームの読み込みは、ここで止めて、URL だけを見る）。本番には一切つながない。
+  /services の見積もりの試算：「この内容で相談する（無料）」で、選んだ内容が、下のお問い合わせフォーム（LARUbot の Web フォーム。ページの中にそのまま出す形）の
+  「お問い合わせ内容」に入ること（<laru-form message="…">。2026-12-23・枠（iframe）をやめたのは 2026-12-27）。
+    HP と偽物の larubot を立てて（NEXT_PUBLIC_LARUBOT_FORM_ID が要る）：  node tools/isolated/v2/services-estimate-check.mjs [--api http://127.0.0.1:3330]
+  larubot.tokyo へは、つながない（部品のファイルは偽物の larubot のもの、フォームの中身は、ここで決めた 3 つの欄）。本番には一切つながない。
 */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,19 +22,20 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
   const p = await ctx.newPage(); p.setDefaultTimeout(20000);
   const errors = []; p.on('pageerror', (e) => errors.push(e.message));
-  // フォーム（larubot.tokyo）の読み込みは、ここで止める。開こうとした URL と、こちらのサーバーへ送ったものを覚える
-  const formLoads = []; const posts = [];
+  // フォーム（larubot.tokyo）の読み込みは、ここで答える。こちらのサーバーへ送ったものを覚える
+  const posts = [], script = await fetch('http://127.0.0.1:9810/static/form.js').then((r) => r.text());
   await ctx.route(/^https:\/\/larubot\.tokyo\//, (r) => {
-    const u = new URL(r.request().url());
-    if (!u.pathname.startsWith('/f/')) return r.abort();   // チャットの窓などは、ここでは読み込まない
-    formLoads.push(u.href);
-    return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>form</title><p>フォーム（確かめ用の代わり）</p>' });
+    const u = new URL(r.request().url()), cors = { 'access-control-allow-origin': '*' };
+    if (u.pathname === '/static/form.js') return r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', headers: cors, body: script });
+    if (r.request().method() !== 'GET') { posts.push(`${r.request().method()} ${u.pathname}`); return r.abort(); }
+    if (/^\/f\/[^/]+\/embed\.json$/.test(u.pathname)) return r.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: cors, body: JSON.stringify({ id: u.pathname.split('/')[2], title: 'お問い合わせ・無料相談', description: '', button: '送信する', theme: { accent: '#2470c8' }, credit: { text: 'by LARU', url: 'https://larubot.tokyo/' }, fields: [{ key: 'name', type: 'text', label: 'お名前', required: true }, { key: 'email', type: 'email', label: 'メールアドレス', required: true }, { key: 'message', type: 'textarea', label: 'お問い合わせ内容', required: true }] }) });
+    return r.abort();   // チャットの窓などは、ここでは読み込まない
   });
   await ctx.route(/fonts\.g|googletagmanager|google-analytics|cdnjs\.cloudflare\.com/, (r) => r.abort());
   p.on('request', (r) => { if (r.method() !== 'GET' && r.url().startsWith(API)) posts.push(`${r.method()} ${new URL(r.url()).pathname}`); });
   const check = async (title, fn) => { try { await fn(); good++; console.log(`OK｜${name}：${title}`); } catch (e) { ng.push(`${name}：${title}`); console.log(`NG｜${name}：${title}｜${String(e.message).slice(0, 500)}`); await p.screenshot({ path: `${OUT}/ng-${ng.length}.png` }).catch(() => undefined); } };
-  const frame = () => p.locator('iframe[title="お問い合わせフォーム"]');
-  const message = async () => new URL(await frame().getAttribute('src')).searchParams.get('laru_message');
+  const form = () => p.locator('laru-form'), field = (n) => form().locator(`[name="${n}"]`);
+  const message = async () => field('message').inputValue();
   const press = async () => { await p.locator('#estimate-result a[href="#contact"]').click(); await p.waitForTimeout(500); };
 
   await p.goto(`${API}/services`, { waitUntil: 'domcontentloaded' });
@@ -49,9 +50,8 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
     await p.screenshot({ path: `${OUT}/${name === 'スマホ' ? 'sp' : 'pc'}-0-cards.png`, fullPage: false });
   });
 
-  await check('初めは、ふつうのフォーム（引数なし）。試算の説明に、いつ送られるかが書いてある', async () => {
-    const src = await frame().getAttribute('src');
-    is(/^https:\/\/larubot\.tokyo\/f\/[A-Za-z0-9_-]+$/.test(src), `フォームの URL：${src}`);
+  await check('初めは、ふつうのフォーム（中身は空）。試算の説明に、いつ送られるかが書いてある', async () => {
+    await form().scrollIntoViewIfNeeded(); await field('message').waitFor(); is(/^[A-Za-z0-9_-]+$/.test(await form().getAttribute('form-id')), 'フォームの番号'); eq(await p.locator('iframe[src*="larubot.tokyo"]').count(), 0, '枠（iframe）は使わない'); eq(await message(), '', '初めの中身');
     is((await p.locator('#estimate').innerText()).includes('選んだ内容は、「この内容で相談する」を押すまで、どこにも送られません。'), '説明の文');
     eq(await p.getByTestId('estimate-carry').count(), 0, '試算の箱は、まだ無い');
   });
@@ -64,13 +64,10 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
     is(result.includes('押すと、選んだ内容を下のお問い合わせフォームに入れます。'), 'ボタンの下の説明');
     // 大きさで金額を足す（2026-12-24）：5 ページまで ¥250,000、6 ページ目から 1 ページ ¥50,000
     is(/¥400,000〜/.test(result) && result.includes('6 ページ目から 1 ページ ¥50,000 × 3 ページ'), `8 ページの目安と、その出どころ：${result.replace(/\s+/g, ' ').slice(0, 300)}`);
-    const before = formLoads.length;
-    await press();
+    await press(); await field('message').waitFor();
     firstText = await message();
     is(firstText && firstText.startsWith('【試算の内容】laruvisona.jp/services\n') && firstText.includes('ページの数：8 ページ') && /目安：¥400,000〜（税別）/.test(firstText), `入る文：${firstText}`);
     is(Array.from(firstText).length <= 500, '500 字まで');
-    eq(formLoads.length, before + 1, 'フォームを開き直すのは 1 回');
-    is(new URL(formLoads.at(-1)).searchParams.get('laru_message') === firstText, '開いた URL の引数');
     const box = p.getByTestId('estimate-carry');
     is((await box.locator('pre').innerText()) === firstText, '箱に出す文と、フォームに入れる文が同じ');
     is((await box.innerText()).includes('下のフォームの「お問い合わせ内容」に、この内容を入れました。'), '入れたことを伝える');
@@ -81,19 +78,16 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
   });
 
   await check('同じ内容で押し直しても、フォームは開き直さない（入力していた文字を消さない）', async () => {
-    const before = formLoads.length;
-    await press(); await press();
-    eq(formLoads.length, before, '開き直しの回数');
+    await field('name').fill('見本 太郎'); await press(); await press();
+    eq(await field('name').inputValue(), '見本 太郎', '入力していたお名前');
     eq(await message(), firstText, '入っている文');
   });
 
   await check('選び直して押すと、新しい内容で開き直し、入力が消えることを伝える', async () => {
     await p.locator('button[aria-label="1 つ増やす"]').click();   // 9 ページ
-    const before = formLoads.length;
-    await press();
+    await press(); await field('message').waitFor();
     const next = await message();
     is(next !== firstText && next.includes('ページの数：9 ページ'), `入る文：${next}`);
-    eq(formLoads.length, before + 1, '開き直すのは 1 回');
     is((await p.getByTestId('estimate-carry').innerText()).includes('選び直した内容で、フォームを開き直しました。入力していた文字があれば、もう一度お願いします。'), '開き直しの知らせ');
   });
 
@@ -103,7 +97,7 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
     is((await box.innerText()).includes('写しました'), '写したことを伝える');
     const mail = await box.getByRole('link', { name: 'メールで送る' }).getAttribute('href');
     is(mail.startsWith('mailto:info@laruvisona.jp?subject=') && decodeURIComponent(mail).includes('ページの数：9 ページ'), `メール：${mail.slice(0, 80)}`);
-    eq(posts, [], 'GET のほかの通信');
+    eq(posts, [], 'GET のほかの通信（フォームも送っていない）');
     const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     is(over <= 0, `よこにはみ出す（${over}px）`);
     eq(errors, [], '画面のエラー');

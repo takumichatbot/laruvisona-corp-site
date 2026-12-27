@@ -16,6 +16,7 @@ import { LarubotApiError, type HpServerClient, type RemoteClients } from '@/lib/
 import { larubotEndpoints, OAuthError } from '@/lib/laru-auth/oauth-client';
 import { releaseArticleTarget, syncArticleTargetLater, type TargetDeps } from './article-target';
 import type { HpContext } from './context';
+import { syncSiteFormsLater } from './site-form-sync';
 import { remember } from './identity';
 import { anyOwnCompany, clientLinksOf, saveClientLink, type ClientLink } from './plan';
 
@@ -148,6 +149,8 @@ export async function moveSite(db: SupabaseClient, q: { siteId: string; from: st
   if (!data) return { ok: false, code: 'not_found' };
   refreshPage((data as { slug: string | null }).slug, deps.revalidate);
   if ((data as { published: boolean }).published) await syncArticleTargetLater(db, q.to, 'site_moved', deps);
+  // LARUbot とつないだ問い合わせの欄は、直した項目ごと、移した先の会社で作り直す（それまでは、HP の欄が出る）
+  await syncSiteFormsLater(db, q.to, q.siteId, 'site_moved');
   console.info('[client-companies] サイトを移しました', q.siteId);
   return { ok: true };
 }
