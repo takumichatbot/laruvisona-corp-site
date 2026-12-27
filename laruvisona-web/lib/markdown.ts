@@ -48,6 +48,29 @@ function inline(s: string, ads?: MarkdownAds): string {
   return s;
 }
 
+/**
+ * 表：1 行めが見出し、2 行めが | --- | --- |、その下に行が続く形。AI の書いた記事に、よく入ってくる。
+ * アプリの欄を通ると行の間が空くので、空いた行はとばして読む。スマホで幅に入らないときは、表だけが横に動く
+ */
+const isRow = (line: string | undefined) => /^\|.+\|$/.test((line ?? '').trim());
+const cellsOf = (line: string) => line.trim().slice(1, -1).replace(/\\\|/g, '\u0001').split('|').map((c) => c.replace(/\u0001/g, '|').trim());
+function tableAt(lines: string[], at: number, ads?: MarkdownAds): { html: string; next: number } | null {
+  const past = (i: number) => { while (i < lines.length && !lines[i].trim()) i++; return i; };
+  if (!isRow(lines[at])) return null;
+  const rule = past(at + 1);
+  if (!isRow(lines[rule]) || !cellsOf(lines[rule]).every((c) => /^:?-+:?$/.test(c))) return null;
+  const head = cellsOf(lines[at]), side = cellsOf(lines[rule]).map((c) => (!c.endsWith(':') ? 'left' : c.startsWith(':') ? 'center' : 'right')), rows: string[][] = [];
+  let next = rule + 1;
+  for (let i = past(next); isRow(lines[i]); i = past(next)) { rows.push(cellsOf(lines[i])); next = i + 1; }
+  if (!rows.length) return null;
+  const box = 'padding:10px 12px;border-bottom:1px solid var(--pl-line,#e5e7eb);vertical-align:top';
+  const row = (tag: 'th' | 'td', list: string[], more: string) => `<tr>${head.map((_h, i) => `<${tag}${tag === 'th' ? ' scope="col"' : ''} style="${box};text-align:${side[i] ?? 'left'};${more}">${inline(list[i] ?? '', ads)}</${tag}>`).join('')}</tr>`;
+  return {
+    html: `<div style="overflow-x:auto;margin:1.5em 0"><table style="width:100%;border-collapse:collapse;font-size:.95em;line-height:1.7"><thead>${row('th', head, 'font-weight:700;white-space:nowrap;background:var(--pl-surface,#f8fafc)')}</thead><tbody>${rows.map((r) => row('td', r, 'min-width:6em')).join('')}</tbody></table></div>`,
+    next,
+  };
+}
+
 export function renderMarkdown(md: string, ads?: MarkdownAds): string {
   const lines = esc(md || '').split('\n');
   let html = '';
@@ -57,9 +80,11 @@ export function renderMarkdown(md: string, ads?: MarkdownAds): string {
     if (inUl) { html += '</ul>'; inUl = false; }
     if (inOl) { html += '</ol>'; inOl = false; }
   };
-  for (const raw of lines) {
-    const line = raw.replace(/\s+$/, '');
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at].replace(/\s+$/, '');
     if (!line.trim()) { closeLists(); continue; }
+    const table = tableAt(lines, at, ads);
+    if (table) { closeLists(); html += table.html; at = table.next - 1; continue; }
     let m: RegExpMatchArray | null;
     if ((m = line.trim().match(AD_LINE))) { closeLists(); html += (m[2] === 'card' ? ads?.card(m[3]) : ads?.table(m[3])) ?? ''; continue; }
     if ((m = line.match(/^###\s+(.*)/))) { closeLists(); html += `<h3 style="font-size:1.25rem;font-weight:800;margin:1.5em 0 .5em">${inline(m[1], ads)}</h3>`; continue; }
@@ -81,6 +106,7 @@ export function plainExcerpt(md: string | null, max = 120): string {
   if (!md) return '';
   const plain = md
     .replace(/^\s*\[[^\]]*\]\(#(?:card|table)-[a-z0-9]+\)\s*$/gm, '')   // 商品カード・比べる表の印（lib/affiliate/article.ts）
+    .replace(/^\s*\|[\s:|-]+\|\s*$/gm, '').replace(/^\s*\|(.*)\|\s*$/gm, (_m, cells: string) => cells.replace(/\|/g, ' '))   // 表
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/[#>*`_~-]/g, '')

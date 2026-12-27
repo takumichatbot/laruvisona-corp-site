@@ -11,7 +11,7 @@
 // 互換性: settings.design が無いサイトは、これまでどおり何も足さない。
 // 既存のサイトの見え方は変わらない。
 
-import { DARK, inkOn, readableTheme, readableTint, type GroundInk } from './readable';
+import { DARK, inkOn, readableTheme, readableTint, veilOf, type GroundInk } from './readable';
 
 export type SpaceScale = 'tight' | 'normal' | 'roomy' | 'airy';
 export type ButtonShape = 'square' | 'soft' | 'pill';
@@ -170,6 +170,7 @@ export function designCss(raw: unknown): string {
   --lhp-d-on-accent:${d.onAccent};
   --lhp-d-surface:${d.surface};
   --lhp-d-line:${d.line};
+  --lhp-veil-c:${veilOf(d.ink, d.bg)};
   --lhp-text:${d.ink};
   --lhp-d-r:${d.radius}px;
   --lhp-d-btn-r:${BUTTON_RADIUS[d.buttonShape]};
@@ -194,9 +195,9 @@ body{color:var(--lhp-d-ink);background:var(--lhp-d-bg)}
 }
 /* 一行が長くなりすぎないように読み幅で止める */
 .lhp-section > p,.lhp-section-sub,.lhp-hours-note{max-width:var(--lhp-d-read);margin-left:auto;margin-right:auto}
-/* 左・右に寄せた見出しの補足は、見出しと同じ端にそろえる（まん中の読み幅に置くと、段がずれて見える） */
-.lhp-section[style*="text-align:left"]>:is(h1,h2)+.lhp-section-sub{margin-left:0}
-.lhp-section[style*="text-align:right"]>:is(h1,h2)+.lhp-section-sub{margin-right:0}
+/* 左・右に寄せた見出しの補足は、見出しと同じ端にそろえる（まん中の読み幅に置くと、段がずれて見える）。表示の動きが style を書き直すと、コロンのあとに空きが入る */
+.lhp-section:is([style*="text-align:left"],[style*="text-align: left"])>:is(h1,h2)+.lhp-section-sub{margin-left:0}
+.lhp-section:is([style*="text-align:right"],[style*="text-align: right"])>:is(h1,h2)+.lhp-section-sub{margin-right:0}
 .lhp-section > p + p{margin-top:1.4em}
 /* FAQの外枠と営業時間表も、読み幅に合わせる（html-export.ts側は720px/400px固定） */
 .lhp-faq{max-width:var(--lhp-d-read)}
@@ -277,6 +278,12 @@ ${inkOn(d.ink) === DARK ? '' : `@media(max-width:640px){.lhp-slide-cap,.lhp-slid
 .lhp-info,.lhp-info th,.lhp-info td{border-color:var(--lhp-rule,var(--lhp-d-line))}
 .lhp-step:not(:last-child)::before{background:var(--lhp-rule,var(--lhp-d-line))}
 .lhp-col{background:var(--lhp-d-surface);border-radius:var(--lhp-d-r)}
+/* スライドの文字（スマホでは写真の下に出る）：サイトの地と文字の色で。既定の紺の帯は、配色を決めたサイトでは浮いて見える */
+@media(max-width:640px){
+  .lhp-slide-cap{background:none;padding:12px 4px 0}
+  .lhp-slides-wide .lhp-slide-cap{background:none;padding:16px 20px 0}
+  .lhp-slide-cap .lhp-slide-title,.lhp-slide-cap .lhp-slide-text{color:var(--lhp-text,var(--lhp-d-ink))}
+}
 
 /* 写真 */
 .lhp-gallery-img{aspect-ratio:var(--lhp-d-photo);object-fit:cover;border-radius:var(--lhp-d-r)}

@@ -1807,7 +1807,7 @@ a{color:inherit;text-decoration:none}
 .lhp-hero-img{object-position:var(--lhp-hero-pos,center)}
 @media(max-width:768px){.lhp-hero-img{object-position:var(--lhp-hero-pos-sp,var(--lhp-hero-pos,center))}}
 .lhp-hero-crafted{background-position:var(--lhp-hero-pos,center)!important;isolation:isolate}
-.lhp-hero-crafted:not(.lhp-pale)::before{content:'';position:absolute;inset:0;height:auto;background:linear-gradient(100deg,rgba(9,20,32,.72),rgba(9,20,32,.42))!important;animation:none!important;z-index:1;pointer-events:none}
+.lhp-hero-crafted:not(.lhp-pale)::before{content:'';position:absolute;inset:0;height:auto;background:linear-gradient(100deg,rgba(var(--lhp-veil-c,9,20,32),.72),rgba(var(--lhp-veil-c,9,20,32),.42))!important;animation:none!important;z-index:1;pointer-events:none}
 .lhp-hero-crafted>.lhp-hero-media{z-index:0}
 .lhp-hero-crafted>.lhp-hero-inner{z-index:2}
 .lhp-hero-crafted::after{z-index:1;background:var(--lhp-d-bg,#fff);pointer-events:none}
@@ -1815,24 +1815,24 @@ a{color:inherit;text-decoration:none}
 /* 写真の上に文字：文字の下の膜（白い写真の上でも、文字との明るさの比が 4.5 以上） */
 .lhp-hero-over{background-position:var(--lhp-hero-pos,center)!important;isolation:isolate}
 @media(max-width:768px){.lhp-hero-over{background-position:var(--lhp-hero-pos-sp,var(--lhp-hero-pos,center))!important}}
-.lhp-hero-over::before{content:'';position:absolute;inset:0;height:auto;z-index:1;pointer-events:none;animation:none!important;background:radial-gradient(ellipse 78% 92% at 50% 50%,rgba(9,20,32,.66) 0%,rgba(9,20,32,.6) 55%,rgba(9,20,32,.34) 100%)!important}
-.lhp-hero-over.lhp-hero-left::before{background:linear-gradient(90deg,rgba(9,20,32,.7) 0%,rgba(9,20,32,.62) 52%,rgba(9,20,32,.2) 100%)!important}
+.lhp-hero-over::before{content:'';position:absolute;inset:0;height:auto;z-index:1;pointer-events:none;animation:none!important;background:radial-gradient(ellipse 78% 92% at 50% 50%,rgba(var(--lhp-veil-c,9,20,32),.66) 0%,rgba(var(--lhp-veil-c,9,20,32),.6) 55%,rgba(var(--lhp-veil-c,9,20,32),.34) 100%)!important}
+.lhp-hero-over.lhp-hero-left::before{background:linear-gradient(90deg,rgba(var(--lhp-veil-c,9,20,32),.7) 0%,rgba(var(--lhp-veil-c,9,20,32),.62) 52%,rgba(var(--lhp-veil-c,9,20,32),.2) 100%)!important}
 .lhp-hero-over.lhp-hero-over-pale::before{background:radial-gradient(ellipse 78% 92% at 50% 50%,rgba(255,255,255,.84) 0%,rgba(255,255,255,.78) 55%,rgba(255,255,255,.4) 100%)!important}
 .lhp-hero-over.lhp-hero-over-pale.lhp-hero-left::before{background:linear-gradient(90deg,rgba(255,255,255,.86) 0%,rgba(255,255,255,.8) 52%,rgba(255,255,255,.2) 100%)!important}
-.lhp-hero-over.lhp-hero-over-sample::before{background:rgba(9,20,32,.93)!important}
+.lhp-hero-over.lhp-hero-over-sample::before{background:rgba(var(--lhp-veil-c,9,20,32),.93)!important}
 .lhp-hero-over.lhp-hero-over-sample.lhp-hero-over-pale::before{background:rgba(255,255,255,.94)!important}
 @media(max-width:768px){
-  .lhp-hero-over::before,.lhp-hero-over.lhp-hero-left::before{background:linear-gradient(180deg,rgba(9,20,32,.6),rgba(9,20,32,.66))!important}
+  .lhp-hero-over::before,.lhp-hero-over.lhp-hero-left::before{background:linear-gradient(180deg,rgba(var(--lhp-veil-c,9,20,32),.6),rgba(var(--lhp-veil-c,9,20,32),.66))!important}
   .lhp-hero-over.lhp-hero-over-pale::before,.lhp-hero-over.lhp-hero-over-pale.lhp-hero-left::before{background:rgba(255,255,255,.8)!important}
 }
 /* 明るさの分かる写真（lib/photo-tone.ts）：膜を、文字が読めるいちばん薄いものに */
-.lhp-hero-over.lhp-hero-toned::before{background:radial-gradient(ellipse 84% 96% at 50% 50%,rgba(9,20,32,var(--lhp-veil)) 0%,rgba(9,20,32,var(--lhp-veil)) 62%,rgba(9,20,32,calc(var(--lhp-veil)*.5)) 100%)!important}
-.lhp-hero-over.lhp-hero-toned.lhp-hero-left::before{background:linear-gradient(90deg,rgba(9,20,32,var(--lhp-veil)) 0%,rgba(9,20,32,var(--lhp-veil)) 52%,rgba(9,20,32,calc(var(--lhp-veil)*.3)) 100%)!important}
-@media(max-width:768px){.lhp-hero-over.lhp-hero-toned::before,.lhp-hero-over.lhp-hero-toned.lhp-hero-left::before{background:rgba(9,20,32,var(--lhp-veil))!important}}
+.lhp-hero-over.lhp-hero-toned::before{background:radial-gradient(ellipse 84% 96% at 50% 50%,rgba(var(--lhp-veil-c,9,20,32),var(--lhp-veil)) 0%,rgba(var(--lhp-veil-c,9,20,32),var(--lhp-veil)) 62%,rgba(var(--lhp-veil-c,9,20,32),calc(var(--lhp-veil)*.5)) 100%)!important}
+.lhp-hero-over.lhp-hero-toned.lhp-hero-left::before{background:linear-gradient(90deg,rgba(var(--lhp-veil-c,9,20,32),var(--lhp-veil)) 0%,rgba(var(--lhp-veil-c,9,20,32),var(--lhp-veil)) 52%,rgba(var(--lhp-veil-c,9,20,32),calc(var(--lhp-veil)*.3)) 100%)!important}
+@media(max-width:768px){.lhp-hero-over.lhp-hero-toned::before,.lhp-hero-over.lhp-hero-toned.lhp-hero-left::before{background:rgba(var(--lhp-veil-c,9,20,32),var(--lhp-veil))!important}}
 .lhp-hero-over>.lhp-hero-inner{z-index:2}
 .lhp-hero-over::after{z-index:1}
 .lhp-hero-over .lhp-hero-sub{opacity:1}
-.lhp-hero-over:not(.lhp-hero-over-pale):not([data-photo-fit="contain"]) :is(h1,.lhp-hero-sub){text-shadow:0 1px 16px rgba(9,20,32,.42)}
+.lhp-hero-over:not(.lhp-hero-over-pale):not([data-photo-fit="contain"]) :is(h1,.lhp-hero-sub){text-shadow:0 1px 16px rgba(var(--lhp-veil-c,9,20,32),.42)}
 /* 動きのあるヒーロー。写真が先、動画はあとから重なる */
 .lhp-hero-split-img{position:relative}
 .lhp-hero-media{position:absolute;inset:0;opacity:0;transition:opacity .9s ease;pointer-events:none}
@@ -1931,6 +1931,8 @@ details[open] .lhp-faq-q::after{content:'−'}
 .lhp-hours{width:100%;max-width:400px;margin:24px auto 0;border-collapse:collapse}
 .lhp-hours th,.lhp-hours td{padding:10px 16px;border-bottom:1px solid var(--lhp-rule,#f3f4f6);text-align:left;font-size:.9rem}
 .lhp-hours th{width:34%;min-width:5rem;font-weight:700;color:var(--lhp-text,#374151)}
+/* スマホ：「月・火・木・金」のような長めの曜日が、1 行に入る幅にする（幅は、中身の長さで分ける） */
+@media(max-width:520px){.lhp-hours th{width:auto;padding-right:8px}}
 .lhp-closed th,.lhp-closed td{color:var(--lhp-mute,#6b7280);background:var(--lhp-soft-row,#fafafa)}
 .lhp-holiday{color:var(--lhp-warn,#dc2626);font-weight:600}
 .lhp-hours-note{text-align:center;color:var(--lhp-mute,#5b6472);font-size:.8rem;margin-top:8px}
@@ -2136,8 +2138,9 @@ ${PARTS_CSS}
   .lhp-contact{padding:48px 16px}
   .lhp-cdt-n{font-size:2.2rem}
   .lhp-countdown-timer{gap:12px}
-  .lhp-news-title{min-width:0;width:100%}
-  .lhp-news-item{gap:8px}
+  /* 題は、日付と分類の下に 1 行で（同じ行に置くと、細い列で 1 文字ずつ折れる） */
+  .lhp-news-title{min-width:0;flex:1 1 100%;word-break:auto-phrase}
+  .lhp-news-item{gap:6px 10px}
   .lhp-card{padding:18px}
   .lhp-col{padding:16px}
   .lhp-price-card{padding:20px}
