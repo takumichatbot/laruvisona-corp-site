@@ -428,12 +428,13 @@ for (const w of [320, 390, 1440]) {
   await page.waitForTimeout(1500);
   check('/contact が開ける', (await page.locator('h1:has-text("お問い合わせ")').count()) > 0);
   const form = await page.evaluate(() => {
-    const f = document.querySelector('iframe[title="お問い合わせフォーム"]');
-    return f ? { host: new URL(f.src).host, path: new URL(f.src).pathname.split('/')[1], hasId: new URL(f.src).pathname.split('/').length > 2 } : null;
+    const f = document.querySelector('laru-form');
+    const file = [...document.scripts].find((x) => /\/static\/form\.js$/.test(x.src));
+    return f ? { id: f.getAttribute('form-id') ?? '', host: file ? new URL(file.src).host : '' } : null;
   });
-  check('/contact は LARUbot のフォームを埋め込んでいる',
-    !!form && form.host === 'larubot.tokyo' && form.path === 'f' && form.hasId,
-    form ? `${form.host}/${form.path}/…` : 'なし');
+  check('/contact は LARUbot のフォームをページの中に出している',
+    !!form && form.host === 'larubot.tokyo' && form.id.length > 8,
+    form ? `${form.host}・番号 ${form.id ? 'あり' : 'なし'}` : 'なし');
   check('独自フォームに置き換えていない',
     (await page.locator('form input[type="email"], form textarea').count()) === 0);
   check('会社トップの演出は /contact に持ち込んでいない',

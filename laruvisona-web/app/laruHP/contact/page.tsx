@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft, ArrowUpRight, Clock3, Mail, ShieldCheck } from 'lucide-react';
 import styles from './page.module.css';
+import LaruForm from '@/components/LaruForm';
 import PublicFooter from '@/components/laruhp/PublicFooter';
 import { COMPANY_PHONE } from '@/lib/company-contact';
+import { larubotFormUrl } from '@/lib/larubot-form';
 
 export const metadata: Metadata = {
   robots: { index: true, follow: true },
@@ -12,7 +14,8 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://laruhp.com/contact' },
 };
 
-const FORM_URL = 'https://larubot.tokyo/f/d51f2628-df7a-4776-8e58-67c9a453957f';
+const FORM_ID = 'd51f2628-df7a-4776-8e58-67c9a453957f';
+const FORM_URL = larubotFormUrl(FORM_ID);
 
 export default function ContactPage() {
   return (
@@ -43,7 +46,7 @@ export default function ContactPage() {
             <span>必須項目をご入力ください</span>
           </div>
           <div className={styles.frame}>
-            <iframe src={FORM_URL} title="LARU HP お問い合わせフォーム" loading="lazy" />
+            <LaruForm formId={FORM_ID} accent="#3867ec" radius="12px" />
           </div>
           <div className={styles.fallback}>
             <Mail size={18} aria-hidden="true" />

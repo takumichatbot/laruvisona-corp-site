@@ -6,8 +6,8 @@ import { ESTIMATE_EVENT } from '@/lib/dev-estimate';
 /*
   試算の内容を、問い合わせ欄の上に出す（/services）。2026-12-23
   見積もりの試算（DevEstimate）で「この内容で相談する（無料）」を押すと、選んだ内容がここへ渡る。
-  下のフォーム（larubot.tokyo の埋め込み）は、同じ知らせを受けて、「お問い合わせ内容」にこの文を入れた形で開き直す
-  （components/LarubotContactForm.tsx。larubot の引数 laru_message）。ここには、何が入ったかを出す。
+  下のフォーム（LARUbot の Web フォーム）は、同じ知らせを受けて、「お問い合わせ内容」にこの文を入れた形で出し直す
+  （components/LarubotContactForm.tsx。部品の message）。ここには、何が入ったかを出す。
   入らなかったときのために、写す（クリップボード）・メールで送る道も残す。ここからは、どこへも送らない。
 */
 const HAS_FORM = !!process.env.NEXT_PUBLIC_LARUBOT_FORM_ID;

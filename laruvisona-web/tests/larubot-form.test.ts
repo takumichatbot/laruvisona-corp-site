@@ -55,9 +55,9 @@ test('試算の文は、どの選び方でも 500 字に収まる（フォーム
   assert.equal(LINKS.length, 3); assert.equal(DATA.length, 3);
 });
 
-test('画面：フォームは、試算の知らせを受けて URL を替える。試算の箱は、フォームに入れたことを伝え、写す・メールの道も残す', () => {
+test('画面：フォームは、試算の知らせを受けて、初めの文を入れた形で出し直す。試算の箱は、フォームに入れたことを伝え、写す・メールの道も残す', () => {
   const form = read('components/LarubotContactForm.tsx');
-  assert.match(form, /src=\{larubotFormUrl\(FORM_ID, message\)\}/);
+  assert.match(form, /<LaruForm formId=\{FORM_ID\} message=\{message\}/);
   assert.match(form, /window\.addEventListener\(ESTIMATE_EVENT, on\)/);
   assert.doesNotMatch(form, /postMessage/, 'あとからフォームの中身を書き換える道は、使わない');
   const carry = read('components/company/EstimateCarry.tsx');
@@ -65,4 +65,17 @@ test('画面：フォームは、試算の知らせを受けて URL を替える
   assert.match(carry, /選び直した内容で、フォームを開き直しました。入力していた文字があれば、もう一度お願いします。/);
   assert.match(carry, /この内容を写す/); assert.match(carry, /メールで送る/);
   assert.doesNotMatch(carry, /fetch\(|localStorage|sessionStorage/, 'ここからは、どこへも送らない・残さない');
+});
+
+test('ページの中に出すフォーム（larubot の「Web の返事 12」）：枠（iframe）は使わない。読み込めないときの道・場所取り・計測に中身を渡さないこと', () => {
+  const part = read('components/LaruForm.tsx');
+  assert.match(part, /<laru-form key=\{text\} form-id=\{formId\}/, '文が替わったら作り直す（部品は message の書き替えを見ていない）');
+  assert.match(part, /onError=\{\(\) => setState\('failed'\)\}/);
+  assert.match(part, /フォームを別のページで開く/);
+  assert.match(part, /if \(d\?\.preview\) return;/, '見本は数えない');
+  assert.match(part, /track\('generate_lead', \{ form_id: d\?\.form_id \?\? formId \}\)/, '計測に渡すのは、フォームの番号だけ');
+  assert.match(part, /minHeight: state === 'open' \? 560 : undefined/, '読み込むまでの間も、下の部分が動かない');
+  for (const file of ['components/LaruForm.tsx', 'components/LarubotContactForm.tsx', 'app/laruHP/contact/page.tsx', 'app/contact/page.tsx', 'app/services/page.tsx']) {
+    assert.doesNotMatch(read(file), /<iframe|iframeResizer/, file);
+  }
 });
