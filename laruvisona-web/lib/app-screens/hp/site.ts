@@ -63,7 +63,7 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: bo
     { title: '集客', rows: [
       { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
       { id: 'seo', title: 'SEO設定', sub: '検索に出す店名・説明文・住所・営業時間', screen: 'hp.seo' },
-      { id: 'calendar', title: 'カレンダー', sub: '記事を公開する日・これから公開する記事', screen: 'hp.calendar' },
+      { id: 'calendar', title: '記事の予定', sub: '記事を公開する日・これから公開する記事', screen: 'hp.calendar' },
       { id: 'translate', title: '多言語翻訳', sub: '英語・中国語・韓国語のページを AI で作る', screen: 'hp.translate' },
       { id: 'popups', title: 'ポップアップ', sub: 'サイトを見ている人に出す、催しなどのお知らせ', screen: 'hp.popups' },
       { id: 'abtest', title: 'A/Bテスト', sub: '2 つの案を半分ずつ見せて、問い合わせが多い方を選ぶ', screen: 'hp.abtest' },

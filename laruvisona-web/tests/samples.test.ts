@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import sharp from 'sharp';
 import { SAMPLES, sampleHtml, sampleSettings, sampleView } from '../lib/samples/index.ts';
-import { SAMPLE_PAGES, samplePathInside, samplePathPublic } from '../lib/samples/paths.ts';
+import { SAMPLE_OF_INDUSTRY, SAMPLE_PAGES, samplePathInside, samplePathPublic } from '../lib/samples/paths.ts';
 import { SAMPLE_STUB_JS } from '../lib/samples/stub.ts';
 import { htmlTexts } from '../lib/translate-apply.ts';
 import { siteWords, translateWord } from '../lib/site-words.ts';
@@ -20,6 +20,7 @@ const pub = (url: string) => new URL(`../public${url}`, import.meta.url);
 test('住所：laruhp.com/demo/<slug>/<page> から中へ。無い見本・無いページは 404。検索の地図には載せない', () => {
   assert.deepEqual(Object.keys(SAMPLE_PAGES), SAMPLES.map((s) => s.slug), '住所の表（proxy が読む）と、中身がそろっている');
   for (const s of SAMPLES) assert.deepEqual([...SAMPLE_PAGES[s.slug]], pagePaths(s.pages).map((p) => p.slice(1)), s.slug);
+  assert.deepEqual(SAMPLE_OF_INDUSTRY, Object.fromEntries(SAMPLES.map((s) => [s.industry, s.slug])), '業種の案内のページから、その業種の見本へ');
   assert.deepEqual(['/demo/ryokan', '/demo/ryokan/rooms', '/demo/ryokan/nai', '/demo/nai', '/demo', '/demo/ryokan/rooms/x', '/demo/constructor'].map(samplePathInside), ['/hp-sample/ryokan', '/hp-sample/ryokan/rooms', null, null, null, null, null]);
   assert.deepEqual(['/hp-sample/ryokan/bath', '/laruHP/demo/ryokan', '/hp-sample/nai', '/demo/ryokan', '/hp/ryokan'].map(samplePathPublic), ['/demo/ryokan/bath', '/demo/ryokan', null, null, null]);
   assert.equal(internalLaruHpPath('/demo/ryokan/stay'), '/hp-sample/ryokan/stay'); assert.equal(internalLaruHpPath('/demo'), '/laruHP/demo'); assert.equal(publicPathFromLegacy('/hp-sample/ryokan'), '/demo/ryokan');

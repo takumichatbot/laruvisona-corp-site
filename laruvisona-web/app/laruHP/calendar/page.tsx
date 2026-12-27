@@ -156,7 +156,7 @@ export default function CalendarPage() {
   }).length;
 
   return (
-    <AppShell title="コンテンツカレンダー" actions={<><Link href="/laruHP/blog" className="text-xs text-sky-600 hover:text-sky-500 border border-sky-200 px-3 py-1.5 rounded-lg transition-colors">ブログ管理</Link></>}>
+    <AppShell title="記事の予定" actions={<><Link href="/laruHP/blog" className="text-xs text-sky-600 hover:text-sky-500 border border-sky-200 px-3 py-1.5 rounded-lg transition-colors">ブログ管理</Link></>}>
       {loadError && (
         <div role="alert" className="mx-4 mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex items-start gap-3">
           <span className="flex-1">{loadError}</span>

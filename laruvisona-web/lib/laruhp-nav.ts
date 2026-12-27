@@ -78,7 +78,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // 同じ行き先が2つ並び、開いたときに2つとも光る。上段だけにする。
       { href: '/laruHP/larubot-logs', label: '会話ログ', icon: 'larubot-logs' },
       { href: '/laruHP/booking/schedule', label: '予約管理', icon: 'booking-schedule' },
-      { href: '/laruHP/calendar', label: 'カレンダー', icon: 'calendar' },
+      { href: '/laruHP/calendar', label: '記事の予定', icon: 'calendar' },
     ],
   },
   {

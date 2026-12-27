@@ -6,6 +6,8 @@
 export const SAMPLE_PAGES: Record<string, readonly string[]> = {
   ryokan: ['', 'rooms', 'bath', 'dinner', 'guide', 'stay'],
 };
+/** 業種の案内のページ（laruhp.com/hotel など）から、その業種の見本へ */
+export const SAMPLE_OF_INDUSTRY: Record<string, string> = { hotel: 'ryokan' };
 /** laruhp.com の住所 → 中の住所。見本に無い住所は null（404 になる） */
 export function samplePathInside(pathname: string): string | null {
   const m = /^\/demo\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/.exec(pathname);
