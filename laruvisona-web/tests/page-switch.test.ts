@@ -57,7 +57,7 @@ test('公開済みの HTML に残っている以前の形は、配信のとき�
   assert.equal(replaceOldPageSwitch(before), now);
   assert.equal(replaceOldPageSwitch(html(1)), html(1));
   assert.doesNotMatch(html(1), /lhpPage/);
-  assert.match(fs.readFileSync(new URL('../app/hp/[slug]/page.tsx', import.meta.url), 'utf8'), /const withoutDeadChat = replaceOldPageSwitch\(/);
+  assert.match(fs.readFileSync(new URL('../app/hp/[slug]/page.tsx', import.meta.url), 'utf8'), /const withoutDeadChat = withoutNumberCount\(replaceOldPageSwitch\(/);
 });
 
 test('ページごとの題と説明：「&」がそのまま出る・訳したページでは、これも訳に替わる', () => {

@@ -152,7 +152,6 @@ test('控えめな動き：打ち込み・カウントアップを止め、表�
   const html = render({ ...site(), pages: p.pages, settings: p.settings });
   assert.match(html, /var calm=true/);
   assert.match(html, /if\(!reduce&&!calm&&\(style==='bold'\|\|style==='sharp'\)\)/);
-  assert.match(html, /var cio=!reduce&&!calm&&new IntersectionObserver/);
   const elegant = html.indexOf('transition-duration:1s!important');
   const calm = html.indexOf('body[data-motion="calm"] [data-lhp-anim]{transition-duration:.32s!important');
   assert.ok(elegant > 0 && calm > elegant, '後に出して上書きする');

@@ -21,7 +21,7 @@ import { contactItems, formVia, hasOwnItems, laruMark } from '@/lib/contact-item
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
 // 起動時の再生成は REPUBLISH_ON_BOOT=1 を明示したときだけ。
-export const EXPORT_VERSION = 29;
+export const EXPORT_VERSION = 30;
 
 
 /**
@@ -2495,34 +2495,9 @@ ${pageSwitchJs(firstPage.id)}
     } else { build(); }
   });
 
-  /* ── count-up for numbers ── */
-  function animCount(el,target,prefix,suffix){
-    var start=Date.now(),dur=1600;
-    var tick=function(){
-      var p=Math.min((Date.now()-start)/dur,1);
-      var eased=1-Math.pow(1-p,3);
-      el.textContent=prefix+Math.round(eased*target).toLocaleString('ja-JP')+suffix;
-      if(p<1)requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
-  var cio=!reduce&&!calm&&new IntersectionObserver(function(entries){
-    entries.forEach(function(e){
-      if(!e.isIntersecting)return;
-      var el=e.target;
-      var n=parseFloat((el.textContent||'').replace(/[^0-9.]/g,''));
-      if(!isNaN(n)&&n>9){
-        var raw=el.textContent||'';
-        var prefix=raw.match(/^[^0-9]*/)?raw.match(/^[^0-9]*/)[0]:'';
-        var suffix=raw.match(/[^0-9]*$/)?raw.match(/[^0-9]*$/)[0]:'';
-        animCount(el,n,prefix,suffix);
-      }
-      cio.unobserve(el);
-    });
-  },{threshold:0.6});
-  if(cio)document.querySelectorAll('.lhp-price-amount,.lhp-stat-num,.lhp-three-col-title').forEach(function(el){
-    if((el.textContent||'').match(/[0-9]{2,}/))cio.observe(el);
-  });
+  /* 数字を 0 から数え上げる演出は、やめた（2026-12-28）。途中の数字を料金と読み違えるうえに、
+     「5,000円〜8,000円」が「50,008,000円」に、「98.5点」が「99点」になったまま止まっていた。
+     前に公開したページの分は、配信のときに止める（lib/published-patch.ts） */
 })();
 </script>`;
 
