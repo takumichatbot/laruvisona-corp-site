@@ -7,6 +7,7 @@ import {
 } from '../mobile/src/laru-screens.ts';
 import { LaruAuthError, type HttpResult } from '../mobile/src/laru-auth-core.ts';
 import { niceMax, shortNumber } from '../mobile/src/screens-view.ts';
+import { cancelWord } from '../mobile/src/sheet.ts';
 
 // 画面の記述（larubot が JSON で出す、設定・一覧・道具の画面の中身）。2026-12-17
 // 形は、LARU HP 側から larubot 側へ出した 003 の 3 章。例は fixtures/laru-screens-examples-hp-20261217.json（HP 側が作ったもの）。
@@ -504,6 +505,9 @@ test('空き時間の並び：look が grid のときだけ、小さな札で並
 });
 
 test('コピーの部品：人に送るもの（share）にだけ、「共有」を置く印が付く。印が無い・形が違うときは、コピーだけ', () => {
-  const at = (share?: unknown) => { const sc = parseScreen({ screen: 'x', title: 'x', blocks: [{ type: 'copy', label: 'URL', text: 'https://a.example', ...(share === undefined ? {} : { share }) }] }); const b = sc?.blocks[0]; return b?.type === 'copy' ? b.share : null; };
+  const at = (share?: unknown) => { const b = parseBlock(CID, { type: 'copy', label: 'URL', text: 'https://a.example', ...(share === undefined ? {} : { share }) }); return b?.type === 'copy' ? b.share : null; };
   assert.deepEqual([at(true), at(), at('yes'), at(1), at(false)], [true, false, false, false, false]);
+});
+test('確かめの画面：「やめる・止める」ことの確かめでは、取りやめのボタンは「戻る」（「やめる」が 2 つ並ばない）', () => {
+  assert.deepEqual([cancelWord({ title: '参加をやめますか？', ok: '参加をやめる' }), cancelWord({ title: 'LINE への知らせを止めますか？', ok: '止める' }), cancelWord({ title: '登録を取り消しますか？', ok: '取り消す' }), cancelWord({ title: 'この商品を消しますか？', ok: '消す' })], ['戻る', '戻る', '戻る', 'やめる']);
 });

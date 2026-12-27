@@ -61,6 +61,8 @@ export const sheetOpen = () => stack.length > 0;
 
 /** 確かめる（はい＝true）。danger：取り消せないこと（消す・外す）の色にする */
 /** rows：送る内容など、見てから決めるもの（項目の名前と中身。長い文は、中でスクロールする） */
+/** 取りやめのボタンの言葉。「参加をやめる」「知らせを止める」のような確かめで、「やめる」が 2 つ並ばないように「戻る」にする（2026-12-28） */
+export const cancelWord = (o: { title: string; ok: string }): string => (/やめ|止め|取り消/.test(`${o.title}${o.ok}`) ? '戻る' : 'やめる');
 export function confirmSheet(o: { title: string; text: string; ok: string; danger?: boolean; cancel?: string; rows?: Array<[string, string]> }): Promise<boolean> {
   return new Promise((resolve) => {
     let answer = false;
@@ -68,7 +70,7 @@ export function confirmSheet(o: { title: string; text: string; ok: string; dange
       o.rows?.length ? h('dl', { class: 'confirm-rows', 'data-testid': 'confirm-rows' }, ...o.rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])) : null,
       h('div', { class: 'sheet-actions' },
         h('button', { type: 'button', class: `primary${o.danger ? ' danger' : ''}`, 'data-testid': 'confirm-ok', onClick: () => { answer = true; s.close(); } }, o.ok),
-        h('button', { type: 'button', class: 'secondary', 'data-testid': 'confirm-cancel', onClick: () => s.close() }, o.cancel ?? 'やめる')));
+        h('button', { type: 'button', class: 'secondary', 'data-testid': 'confirm-cancel', onClick: () => s.close() }, o.cancel ?? cancelWord(o))));
     void s.closed.then(() => resolve(answer));
   });
 }
