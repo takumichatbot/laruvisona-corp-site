@@ -13,7 +13,7 @@ import { closeAllSheets, confirmSheet, openSheet } from './sheet';
 import { findMenu, findRows, isMenuList, SEARCH_FROM } from './menu-search';
 import { headerBottom, reveal } from './keyboard';
 import type { PhotoTools } from './photo-source';
-import { audioButton, buildFields, clearError, showErrors, stopAudio, type FormUi, type RichArticle, type Upload } from './screens-form';
+import { audioButton, badNumbers, buildFields, clearError, showErrors, stopAudio, type FormUi, type RichArticle, type Upload } from './screens-form';
 import { failText } from './plain-words';
 import { applyDraft, bodyOf, changedBody, initialValues, isDirty, shownValues, startsAi, validate, type Action, type Block, type BlockOf, type Menu, type MenuItem, type Method, type Ref, type Row, type RunResult, type Screen, type Values } from './laru-screens';
 import type { DataResult } from './laru-data';
@@ -147,7 +147,7 @@ function inputSheet(a: Action, host: ScreenHost, extra: Record<string, unknown>)
   const s = openSheet({ title: a.label, testid: 'input-sheet' }, form);
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const errors = validate(a.input, values);
+    const errors = { ...validate(a.input, values), ...badNumbers(form) };
     if (Object.keys(errors).length) { showErrors(ui, errors).first?.scrollIntoView({ block: 'center' }); return; }
     // AI へ送り始める欄をオンにした：送る前に、同意を確かめる（押したものそのものが送る操作なら、開く前に聞いてある）
     if (startsAi(a.input, values, call.method === 'POST' ? null : initialValues(a.input)) && !(await aiAllowed(host))) return;
@@ -238,7 +238,7 @@ function formBlock(b: BlockOf<'form'>, host: ScreenHost, ctx: Ctx, n: number): H
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!submit || !save) return;
-    const errors = validate(b.fields, values);
+    const errors = { ...validate(b.fields, values), ...badNumbers(form) };
     if (Object.keys(errors).length) {
       const shown = showErrors(ui, errors);
       status.textContent = ['入力を確かめてください。', ...shown.rest].join(' '); status.hidden = false;

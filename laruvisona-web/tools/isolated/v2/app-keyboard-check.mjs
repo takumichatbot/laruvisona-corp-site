@@ -87,5 +87,22 @@ await check('文字を打っているあいだは、下のタブを隠す（画�
   await p.setViewportSize({ width: 390, height: 470 }); await p.waitForTimeout(300); is(!(await tabs()), 'もう一度出したら、隠れる'); await field.evaluate((el) => el.blur()); await p.waitForTimeout(200); is(await tabs(), '欄から離れたら、戻る');
   await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(200);
 });
+// 商品の「価格との差」は、安い方（-500）も入れる。小数点つきの数字のキーボード（inputmode=decimal）には、iPhone ではマイナスが無い（2026-12-27・larubot の「Web の返事 11」の 3 章で気づいた）
+await check('マイナスを入れることがある数の欄は、マイナスの打てるキーボード。読めない数は、送る前に止めて、わけを出す', async () => {
+  await p.click('nav.tabbar button[data-tab="hp"]'); await p.waitForTimeout(400); if (await p.locator('[data-testid="confirm-ok"]').count()) await p.locator('[data-testid="confirm-ok"]').click(); await settle();   // 前の確かめで打った分は、保存しない
+  if (!(await p.locator('main button', { hasText: 'SEO設定' }).count())) { await p.locator('main button', { hasText: 'さくら住まい工房' }).first().click(); await settle(); }
+  await p.locator('main button', { hasText: 'ショップ' }).first().click(); await settle();
+  await p.locator('main button', { hasText: '商品・サービスを足す' }).first().click(); await p.waitForSelector('[data-testid="screen-form"]'); await settle();
+  await p.locator('main button', { hasText: '選ぶものを足す' }).first().click(); await p.waitForTimeout(300);
+  const field = (key) => p.locator(`.field[data-key="${key}"] input`).first(); const mode = (key) => field(key).evaluate((el) => [el.type, el.getAttribute('inputmode')]);
+  eq(await mode('price'), ['number', 'decimal'], '価格（0 より大きい数だけ）'); eq(await mode('variants.0.stock'), ['number', 'decimal'], '在庫の数'); eq(await mode('variants.0.priceDelta'), ['number', null], '価格との差（マイナスもある）');
+  const bodies = []; await p.route('**/api/app/do/**', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); bodies.push(JSON.parse(r.request().postData() || '{}')); await r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ message: '試しなので、足しません。' }) }); });
+  await p.locator('.field[data-key="name"] :is(input, textarea)').first().fill('試しの商品'); await field('price').fill('3000'); await p.locator('.field[data-key="variants.0.name"] :is(input, textarea)').first().fill('S');
+  await field('variants.0.priceDelta').tap(); await p.keyboard.type('5-'); await p.locator('[data-testid="form-submit"]').click(); await p.waitForTimeout(300);
+  const error = p.locator('.field[data-key="variants.0.priceDelta"] [data-testid="field-error"]').first();
+  eq(bodies.length, 0, '読めない数のままでは、送らない'); is(/数字だけで入れてください/.test(await error.innerText()), `わけ ${await error.innerText()}`); await p.screenshot({ path: `${OUT}/number.png` });
+  await field('variants.0.priceDelta').fill('-500'); await p.waitForTimeout(150); is(!(await error.isVisible()), '直したら、わけは消える');
+  await p.locator('[data-testid="form-submit"]').click(); await p.waitForTimeout(500); eq(bodies.map((b) => b.values?.variants?.[0]?.priceDelta), [-500], '送る数'); await p.unroute('**/api/app/do/**');
+});
 await check('画面のエラーは無い', async () => eq(errors, [], 'エラー'));
 await b.close(); console.log(`\n== ${good} OK / ${ng.length} NG`); process.exit(ng.length ? 1 : 0);

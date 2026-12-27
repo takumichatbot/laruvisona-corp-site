@@ -223,7 +223,10 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
         break;
       }
       case 'number': {
-        const input = h('input', { id, type: 'number', inputmode: 'decimal', value: values[f.key] === null || values[f.key] === undefined ? '' : String(values[f.key]),
+        // マイナスを入れることがある欄（min が無い・0 より小さい）：inputmode を付けない。小数点つきの数字のキーボードには、iPhone ではマイナスが無い
+        // （HP の商品の「価格との差」・larubot の値引きの行の単価。larubot の「Web の返事 11」の 3 章）。付けないと、数字と記号のキーボードになる
+        const signed = f.min === null || f.min < 0;
+        const input = h('input', { id, type: 'number', inputmode: signed ? undefined : 'decimal', value: values[f.key] === null || values[f.key] === undefined ? '' : String(values[f.key]),
           min: f.min ?? undefined, max: f.max ?? undefined, step: f.step ?? undefined, readonly: f.readonly || undefined, 'aria-describedby': described });
         input.addEventListener('input', () => set(input.value.trim() === '' || Number.isNaN(input.valueAsNumber) ? null : input.valueAsNumber));
         wrap.append(label(id), h('div', { class: 'with-unit' }, input, f.unit ? h('span', { class: 'unit', text: f.unit }) : null));
@@ -645,6 +648,19 @@ export function buildFields(fields: Field[], values: Values, prefix: string, ui:
   }
   syncAll();
   return { el: root, sync: syncAll };
+}
+
+/**
+ * 数の欄に、数字として読めないものが入っている所（「1,000」を貼り付けた、など）。
+ * type=number の欄は、読めない中身を「空」として渡す。そのまま送ると、入れたつもりの数が消えるので、送る前に止めて、わけを出す
+ */
+export function badNumbers(root: ParentNode): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const el of Array.from(root.querySelectorAll<HTMLInputElement>('.field-number input'))) {
+    const path = el.closest<HTMLElement>('.field')?.dataset.key;
+    if (path && el.validity.badInput && !el.closest('[hidden]')) out[path] = '数字だけで入れてください（カンマは要りません）。';
+  }
+  return out;
 }
 
 /** だめな所を出す（errors：鍵 → 文）。出し先の無い鍵の文は、まとめて返す（まとまりの下に出す） */

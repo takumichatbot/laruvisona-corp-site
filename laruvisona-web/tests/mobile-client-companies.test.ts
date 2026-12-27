@@ -73,3 +73,14 @@ test('数の欄（larubot の「顧客の自由な項目」の "input": "number"
   assert.match(form, /inputmode: f\.input === 'number' \? 'decimal' : f\.input/);
   assert.match(form, /type: f\.input === 'number' \? 'text' : f\.input/, 'type=number にすると、「1,000」や「2〜3」が消える');
 });
+
+test('数の欄（type: number）：マイナスを入れることがある欄（min が無い・0 より小さい）には、inputmode を付けない。iPhone の小数点つきの数字のキーボードには、マイナスが無い', () => {
+  const form = fs.readFileSync(new URL('../mobile/src/screens-form.ts', import.meta.url), 'utf8');
+  assert.match(form, /const signed = f\.min === null \|\| f\.min < 0;\n\s*const input = h\('input', \{ id, type: 'number', inputmode: signed \? undefined : 'decimal'/);
+  // 商品の「価格との差」（500 円安いなら -500、と案内している）は、マイナスを受ける
+  const shop = fs.readFileSync(new URL('../lib/app-screens/hp/shop.ts', import.meta.url), 'utf8');
+  assert.match(shop, /key: 'priceDelta', label: '価格との差', type: 'number', min: -/);
+  // 読めない数は、送る前に止める（2 か所：入力のまとまりと、押したときに聞く小さな画面）
+  const view = fs.readFileSync(new URL('../mobile/src/screens-view.ts', import.meta.url), 'utf8');
+  assert.equal((view.match(/\.\.\.badNumbers\(form\)/g) ?? []).length, 2);
+});
