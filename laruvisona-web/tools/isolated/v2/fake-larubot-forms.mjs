@@ -16,7 +16,8 @@ import { fixture } from './fixtures-dir.mjs';
 const EXAMPLES = fixture('larubot-screens-examples-reply32-20261218.json');
 const CID = 'cmp_test';
 
-export function createForms({ now = () => Date.now(), examplesPath = EXAMPLES } = {}) {
+/** linked：お客さまのサイトにつないだフォーム（HP が付けた番号 ref から。fake-larubot-site-forms.mjs） */
+export function createForms({ now = () => Date.now(), examplesPath = EXAMPLES, linked = () => null } = {}) {
   let formScreen = null;
   try { formScreen = JSON.stringify(JSON.parse(fs.readFileSync(examplesPath, 'utf8')).ship354[0].response.body.screen); } catch { formScreen = null; }
   const seed = () => ({
@@ -43,7 +44,7 @@ export function createForms({ now = () => Date.now(), examplesPath = EXAMPLES } 
     'bot.crm.forms': () => ({ screen: 'bot.crm.forms', title: 'Web フォーム', sample: false, sub: 'URL をホームページや SNS に貼ると、お問い合わせを受けられます。', actions: [],
       blocks: [{ type: 'list', id: 'forms', empty: 'フォームは、まだありません。', items: forms().map((f) => ({ id: f.id, title: f.title, sub: `受付 ${rowsOf(f.id).length} 件`, badge: { text: '公開中', tone: 'soft' }, open: { screen: 'bot.crm.form', params: { id: f.id } } })) }] }),
     'bot.crm.form': (q) => {
-      const f = forms().find((x) => x.id === q.get('id'));
+      const f = q.get('ref') ? linked(q.get('ref')) : forms().find((x) => x.id === q.get('id'));   // ref：larubot の「Web の返事 14」の 4 章
       if (!f || !formScreen) return null;
       const sc = JSON.parse(formScreen.replaceAll('{cid}', CID));
       sc.title = f.title;

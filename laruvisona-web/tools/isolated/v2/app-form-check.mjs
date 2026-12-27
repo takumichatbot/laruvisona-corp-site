@@ -61,9 +61,9 @@ await check('「LARUbot とつなぐ」を選んで、同じ保存で項目も�
 await check('ボタンから、LARUbot の Web フォームの画面が、アプリの中で開く。戻ると、節の画面', async () => {
   await p.locator('main button', { hasText: 'フォームの受付を見る' }).first().click(); await settle(); await p.waitForTimeout(600); const t = await p.locator('main').innerText(), title = await p.locator('h1').innerText(); is(/フォーム/.test(t) && !t.includes('届け方'), t.slice(0, 300)); await p.screenshot({ path: `${OUT}/6-laru.png` });
   await p.getByTestId('nav-back').first().click(); await settle(); is((await p.locator('main').innerText()).includes('LARUbot とのつながり'), '戻った画面');
-  // 直す方のボタン：受付の一覧ではなく、フォームの一覧（LARUbot の画面）
+  // 直す方のボタン：受付の一覧ではなく、このサイトのフォームの画面を、直接開く
   is(title === 'フォームの受付', title); await p.locator('main button', { hasText: '項目・自動のお返事などを直す' }).first().click(); await settle(); await p.waitForTimeout(600);
-  const h1 = await p.locator('h1').innerText(); is(h1 !== 'フォームの受付' && /フォーム/.test(h1 + await p.locator('main').innerText()), h1); await p.screenshot({ path: `${OUT}/7-forms.png` });
+  const h1 = await p.locator('h1').innerText(); is(h1 === `お問い合わせ（${NAME}）`, h1); await p.screenshot({ path: `${OUT}/7-forms.png` });
   await p.getByTestId('nav-back').first().click(); await settle(); is((await p.locator('main').innerText()).includes('LARUbot とのつながり'), '戻った画面（2）');
 });
 await check('「メールで受け取る」に戻すのと同じ保存で項目を足す：足した分も残る。戻しただけで、消えない', async () => {
