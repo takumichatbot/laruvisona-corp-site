@@ -194,9 +194,9 @@ body{color:var(--lhp-d-ink);background:var(--lhp-d-bg)}
 }
 /* 一行が長くなりすぎないように読み幅で止める */
 .lhp-section > p,.lhp-section-sub,.lhp-hours-note{max-width:var(--lhp-d-read);margin-left:auto;margin-right:auto}
-/* 左・右に寄せた見出しの補足は、見出しと同じ端にそろえる（まん中の読み幅に置くと、段がずれて見える） */
-.lhp-section[style*="text-align:left"]>:is(h1,h2)+.lhp-section-sub{margin-left:0}
-.lhp-section[style*="text-align:right"]>:is(h1,h2)+.lhp-section-sub{margin-right:0}
+/* 左・右に寄せた見出しの補足は、見出しと同じ端にそろえる（まん中の読み幅に置くと、段がずれて見える）。表示の動きが style を書き直すと、コロンのあとに空きが入る */
+.lhp-section:is([style*="text-align:left"],[style*="text-align: left"])>:is(h1,h2)+.lhp-section-sub{margin-left:0}
+.lhp-section:is([style*="text-align:right"],[style*="text-align: right"])>:is(h1,h2)+.lhp-section-sub{margin-right:0}
 .lhp-section > p + p{margin-top:1.4em}
 /* FAQの外枠と営業時間表も、読み幅に合わせる（html-export.ts側は720px/400px固定） */
 .lhp-faq{max-width:var(--lhp-d-read)}
