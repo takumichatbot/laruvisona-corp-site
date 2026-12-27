@@ -32,6 +32,14 @@ export function publicLook(html: string | null | undefined): PublicLook {
   };
 }
 
+/** 下書きの設定から（記事を書く画面の見本。公開の前でも、サイトの色で見えるように）。設定が無ければ空 */
+export function draftLook(settings: unknown): Record<string, string> {
+  const d = (settings && typeof settings === 'object' ? (settings as { design?: unknown }).design : null) as Record<string, unknown> | null;
+  if (!d || typeof d !== 'object') return {};
+  const c = (k: string, f: string) => safeColor(d[k], f), accent = c('accent', '#0369a1'), bg = c('bg', '#ffffff');
+  return { '--pl-ink': c('ink', '#1f2937'), '--pl-bg': bg, '--pl-accent': accent, '--pl-on-accent': c('onAccent', labelOn(accent) ?? '#ffffff'), '--pl-accent-ink': readableTint(accent, bg) ?? c('ink', '#1f2937'), '--pl-surface': c('surface', '#f7f8fa'), '--pl-line': c('line', '#e5e7eb'), '--pl-r': `${Math.min(32, Math.max(0, Number(d.radius) || 12))}px` };
+}
+
 /**
  * 画面の部品が使う CSS の変数（style に入れる）。
  * paper：白い札をならべる画面（ショップ・予約）。サイトの差し色と書体だけを使い、文字は濃い色のまま（濃い配色のサイトでも読めるように）

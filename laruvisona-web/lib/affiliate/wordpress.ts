@@ -9,7 +9,7 @@
 import { safeFetch, readCapped } from '../safe-fetch';
 import { absorbIntoItems, AffRefusal, type Work } from './service';
 import { httpsUrl } from './asp';
-import type { Affiliate, WpState } from './data';
+import { wpStuck, type Affiliate, type WpState } from './data';
 import { decodeEntities } from './parse';
 import { htmlToMarkdown } from './html-md';
 import { changeAffiliate } from './store';
@@ -98,8 +98,6 @@ export async function runImport(w: Work, api: string, d: WpDeps): Promise<void> 
     await setWp(w, (x) => (x ? { ...x, done, failed, state: 'stop', at: new Date().toISOString(), note: '途中で、ブログにつながらなくなりました。「続きから」で、残りを移せます。' } : x));
   }
 }
-/** 動いているはずなのに、10 分たっても進んでいない（サーバーが入れ替わった）：止まったものとして扱う */
-export const wpStuck = (s: WpState | null, now: Date): boolean => s?.state === 'run' && now.getTime() - Date.parse(s.at) > 10 * 60_000;
 
 /** 画面からの操作。do：look（読めるか見る）・start（始める・続きから）・stop（止める）・publish（移した下書きを、まとめて公開する） */
 export async function wordpress(w: Work, v: Obj, d: WpDeps): Promise<object> {

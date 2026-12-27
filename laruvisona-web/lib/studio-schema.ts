@@ -232,7 +232,8 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
     fields: [
       { key: 'heading', label: '見出し', type: 'text' },
       { key: 'subtext', label: '説明', type: 'text' },
-      { key: 'items', label: '出す商品', type: 'pick', from: 'aff-items', many: true, hint: '上から順にならびます。リンクやひとことを直すと、公開し直さなくても替わります' },
+      { key: 'all', label: '登録した商品を、全部ならべる', type: 'toggle', hint: '新しい順にならびます。あとから登録した商品も、公開し直さなくても出ます' },
+      { key: 'items', label: '出す商品', type: 'pick', from: 'aff-items', many: true, showIf: { key: 'all', in: ['false', ''] }, hint: '上から順にならびます。リンクやひとことを直すと、公開し直さなくても替わります' },
     ],
   },
   'aff-table': {

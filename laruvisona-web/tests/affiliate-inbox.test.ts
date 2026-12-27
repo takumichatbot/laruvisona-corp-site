@@ -5,7 +5,8 @@ import { inboxDraft, inboxInfo, inboxOff, inboxOn, newInboxKey, openInbox, paste
 import { answerMcp } from '../lib/affiliate/mcp';
 import { newAffiliate, readAffiliate } from '../lib/affiliate/data';
 import { AffRefusal, type Work } from '../lib/affiliate/service';
-import { findBlog, movedPost, readWpPosts, runImport, wordpress, wpStuck, type WpGet } from '../lib/affiliate/wordpress';
+import { findBlog, movedPost, readWpPosts, runImport, wordpress, type WpGet } from '../lib/affiliate/wordpress';
+import { wpStuck } from '../lib/affiliate/data';
 
 const SITE = '11111111-1111-4111-8111-111111111111', NOW = new Date('2026-12-28T00:00:00Z');
 function make() {

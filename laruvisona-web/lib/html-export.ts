@@ -961,10 +961,11 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     // アフィリエイトの商品カード・比べる表（lib/affiliate/page.ts）。中身は、配信のときに、いまの商品で作り直す
     case 'aff-cards':
     case 'aff-table': {
-      const made = block.type === 'aff-cards' ? affCardsBox(ctx?.ads ?? null, d['items']) : affTableBox(ctx?.ads ?? null, d['table']);
-      if (made.empty) return '';
+      const made = block.type === 'aff-cards' ? affCardsBox(ctx?.ads ?? null, d['items'], d['all'] === true) : affTableBox(ctx?.ads ?? null, d['table']);
+      // 「全部ならべる」は、いまは空でも置き場を残す（商品を登録したら、公開し直さなくても出るように）
+      if (made.empty && !(block.type === 'aff-cards' && d['all'] === true)) return '';
       return `<!--lhp-aff-sec-->
-<section data-lhp-anim class="lhp-section">
+<section data-lhp-anim class="lhp-section"${made.empty ? ' hidden' : ''}>
   ${d['heading'] ? `<h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>` : ''}
   ${d['subtext'] ? `<p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>` : ''}
   <div class="aff-cards">${made.html}</div>
@@ -1792,7 +1793,7 @@ a{color:inherit;text-decoration:none}
 .lhp-hero-img{object-position:var(--lhp-hero-pos,center)}
 @media(max-width:768px){.lhp-hero-img{object-position:var(--lhp-hero-pos-sp,var(--lhp-hero-pos,center))}}
 .lhp-hero-crafted{background-position:var(--lhp-hero-pos,center)!important;isolation:isolate}
-.lhp-hero-crafted::before{content:'';position:absolute;inset:0;height:auto;background:linear-gradient(100deg,rgba(9,20,32,.72),rgba(9,20,32,.42))!important;animation:none!important;z-index:1;pointer-events:none}
+.lhp-hero-crafted:not(.lhp-pale)::before{content:'';position:absolute;inset:0;height:auto;background:linear-gradient(100deg,rgba(9,20,32,.72),rgba(9,20,32,.42))!important;animation:none!important;z-index:1;pointer-events:none}
 .lhp-hero-crafted>.lhp-hero-media{z-index:0}
 .lhp-hero-crafted>.lhp-hero-inner{z-index:2}
 .lhp-hero-crafted::after{z-index:1;background:var(--lhp-d-bg,#fff);pointer-events:none}

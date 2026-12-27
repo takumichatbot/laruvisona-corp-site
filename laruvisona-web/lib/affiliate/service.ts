@@ -2,12 +2,13 @@
   アフィリエイト：画面（Web・アプリ）が使う、読む・直すをまとめた所。2026-12-28
   API（app/api/sites/[id]/affiliate/route.ts）から呼ぶ。だれが何をしてよいかは API が決めて、ここは can を見て断る。
 */
+import { draftLook } from '../public-look';
 import { canonicalBase } from '../public-site-url';
 import { cleanIncomingText } from '../safe-markup';
 import { ASPS, aspById, isAspId, type AspId } from './asp';
 import { absorbCodes, cardMark, hasAds, insertMark, marksIn, moveMark, rawAdLinks, removeMark, renameMark, tableMark, type Mark } from './article';
 import { careWords, type Care } from './care';
-import { AffError, addAds, dropItem, dropTable, line, lines, MAX, newAffiliate, patchItem, putTable, readAffiliate, type Affiliate } from './data';
+import { AffError, addAds, dropItem, dropTable, line, lines, MAX, newAffiliate, patchItem, putTable, readAffiliate, wpStuck, type Affiliate } from './data';
 import { ISSUE_TEXT, parseAds, type ParsedAd } from './parse';
 import { adsLive, POST_CHARS, roadmap } from './roadmap';
 import { loadStats, type AffStats } from './stats';
@@ -24,7 +25,7 @@ const NOT_ADMIN = '公開中の記事を直すのは、会社の管理者だけ�
 
 export type AffPost = { id: string; title: string; category: string; published: boolean; published_at: string | null; chars: number; ads: number; marks: Mark[]; raw: number; from: string; views: number; clicks: number };
 export type AffView = {
-  site: { id: string; name: string; url: string; domain: string; published: boolean; ready: boolean };
+  site: { id: string; name: string; url: string; domain: string; published: boolean; ready: boolean; /** サイトの色（記事を書く画面の見本に使う） */ look: Record<string, string> };
   /** 広告を出せるサイトか（独自ドメインで公開している） */
   live: boolean; started: boolean;
   aff: Omit<Affiliate, 'inbox' | 'from' | 'moved'> & { inbox: { at: string } | null };
@@ -41,17 +42,18 @@ type PostRow = { id: string; title: string; content: string | null; category: st
 const count = (s: string) => Array.from(s.replace(/\[[^\]\n]*\]\(#(?:card|table|ad)-[a-z0-9]+\)/g, '').replace(/[#*_`>\-\s]/g, '')).length;
 
 /** ページの節の中の、商品と表の番号（同じものは、ページの数だけ） */
-export function adsInPages(blocksJson: unknown): { items: string[]; tables: string[]; blocks: number } {
+export function adsInPages(blocksJson: unknown): { items: string[]; tables: string[]; /** 「全部ならべる」の節の数 */ all: number; blocks: number } {
   const o = objOf(blocksJson), pages = Array.isArray(blocksJson) ? [{ blocks: blocksJson }] : Array.isArray(o.pages) ? o.pages : [];
   const items: string[] = [], tables: string[] = [];
-  let blocks = 0;
+  let blocks = 0, all = 0;
   for (const p of pages) for (const b of Array.isArray(objOf(p).blocks) ? objOf(p).blocks as unknown[] : []) {
     blocks++;
     const t = objOf(b).type, d = objOf(objOf(b).data);
-    if (t === 'aff-cards' && Array.isArray(d.items)) items.push(...d.items.filter((x): x is string => typeof x === 'string'));
+    if (t === 'aff-cards' && d.all === true) all++;
+    else if (t === 'aff-cards' && Array.isArray(d.items)) items.push(...d.items.filter((x): x is string => typeof x === 'string'));
     if (t === 'aff-table' && typeof d.table === 'string' && d.table) tables.push(d.table);
   }
-  return { items, tables, blocks };
+  return { items, tables, all, blocks };
 }
 
 async function readSite(w: Work): Promise<SiteRow> {
@@ -100,13 +102,14 @@ export async function viewAffiliate(w: Work): Promise<AffView> {
   for (const t of a.tables) for (const r of t.rows) if (r.item && items.has(r.item) && !of(r.item).tables.includes(t.id)) of(r.item).tables.push(t.id);
   const inPages = adsInPages(site.blocks_json);
   for (const id of inPages.items) if (items.has(id)) { of(id).pages++; placed++; }
+  if (inPages.all) for (const id of items) { of(id).pages += inPages.all; placed++; }
   for (const id of inPages.tables) if (tables.has(id)) { ofT(id).pages++; placed++; }
   const written = posts.filter((p) => p.chars >= POST_CHARS).length, domain = (site.custom_domain ?? '').trim(), ready = inPages.blocks > 1;
   const road = roadmap({ aff: saved, site: { name: site.name, published: site.published === true, domain, ready }, posts: { written, live: posts.filter((p) => p.published).length }, placed, clicks: stats.clicks });
   return {
-    site: { id: site.id, name: site.name, url: canonicalBase(site), domain, published: site.published === true, ready },
+    site: { id: site.id, name: site.name, url: canonicalBase(site), domain, published: site.published === true, ready, look: draftLook(site.settings_json) },
     live: adsLive(site) && site.published === true, started: !!saved,
-    aff: { since: a.since, theme: a.theme, reader: a.reader, about: a.about, author: a.author, asp: a.asp, aspNext: a.aspNext, items: a.items, tables: a.tables, wp: a.wp, inbox: a.inbox ? { at: a.inbox.at } : null },
+    aff: { since: a.since, theme: a.theme, reader: a.reader, about: a.about, author: a.author, asp: a.asp, aspNext: a.aspNext, items: a.items, tables: a.tables, wp: a.wp && wpStuck(a.wp, w.now) ? { ...a.wp, state: 'stop', note: '途中で止まりました。「続きから」で、残りを移せます。' } : a.wp, inbox: a.inbox ? { at: a.inbox.at } : null },
     road, posts, used, usedTables, stats,
   };
 }

@@ -32,6 +32,8 @@ export type Affiliate = {
   wp: WpState | null;
 };
 export type WpState = { url: string; total: number; done: number; failed: number; at: string; state: 'run' | 'done' | 'stop'; note: string };
+/** 動いているはずなのに、10 分たっても進んでいない（サーバーが入れ替わった）：止まったものとして扱う */
+export const wpStuck = (s: WpState | null, now: Date): boolean => s?.state === 'run' && now.getTime() - Date.parse(s.at) > 10 * 60_000;
 export const AFF_KEY = 'affiliate';
 export const MAX = { items: 500, shops: 4, tables: 50, cols: 4, rows: 10, name: 80, note: 200, label: 60, theme: 80, about: 300, author: 300 } as const;
 

@@ -27,11 +27,13 @@ export function markdownAds(a: Affiliate | null, o: { live: boolean; preview?: b
 /* ── HP の節 ── */
 const box = (kind: 'cards' | 'table', ids: string, html: string) => `<!--lhp-aff:${kind}:${ids}-->${html}<!--/lhp-aff-->`;
 const BOX = /<!--lhp-aff:(cards|table):([a-z0-9,]{0,200})-->[\s\S]*?<!--\/lhp-aff-->/g;
-const cards = (a: Affiliate | null, ids: string[], o: { preview?: boolean }) => ids.map((id) => a?.items.find((x) => x.id === id)).filter((x) => !!x).map((x) => cardHtml(x, o)).join('');
+/** 「登録した商品を、全部ならべる」の印と、1 つの節に出す数 */
+const ALL = 'all', ALL_MAX = 60;
+const cards = (a: Affiliate | null, ids: string[], o: { preview?: boolean }) => (ids[0] === ALL ? [...(a?.items ?? [])].sort((x, y) => (x.at < y.at ? 1 : -1)).slice(0, ALL_MAX) : ids.map((id) => a?.items.find((x) => x.id === id)).filter((x) => !!x)).map((x) => cardHtml(x, o)).join('');
 const table = (a: Affiliate | null, id: string, o: { preview?: boolean }) => { const t = a?.tables.find((x) => x.id === id); return t && a ? tableHtml(t, a, o) : ''; };
 const cleanIds = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === 'string' && /^[a-z0-9]{6,12}$/.test(x)).slice(0, 12);
 /** 書き出し（lib/html-export.ts）が、節の中に置くもの。中身は、書き出したときの商品 */
-export const affCardsBox = (a: Affiliate | null, ids: unknown): { html: string; empty: boolean } => { const list = cleanIds(ids), html = cards(a, list, {}); return { html: box('cards', list.join(','), html), empty: !html }; };
+export const affCardsBox = (a: Affiliate | null, ids: unknown, all = false): { html: string; empty: boolean } => { const list = all ? [ALL] : cleanIds(ids), html = cards(a, list, {}); return { html: box('cards', list.join(','), html), empty: !html }; };
 export const affTableBox = (a: Affiliate | null, id: unknown): { html: string; empty: boolean } => { const one = cleanIds(id)[0] ?? '', html = one ? table(a, one, {}) : ''; return { html: box('table', one, html), empty: !html }; };
 
 const AD_ANCHOR = /<a\b([^>]*)\shref="(https?:\/\/[^"]+)"([^>]*)>([\s\S]*?)<\/a>/g;
@@ -53,7 +55,7 @@ export function affiliatePage(html: string, a: Affiliate | null, o: { live: bool
     return o.keep ? box(kind as 'cards' | 'table', ids, made) : made;
   });
   // 中身の無くなった節（独自ドメインで公開していない・商品を消した）は、見出しごと出さない
-  if (!o.keep) out = out.replace(SECTION, (_m, section: string) => (/<div class="aff-cards">\s*<\/div>/.test(section) ? '' : section));
+  if (!o.keep) out = out.replace(SECTION, (_m, section: string) => (/<div class="aff-cards">\s*<\/div>/.test(section) ? '' : section.replace(/^(\s*<section\b[^>]*?) hidden>/, '$1>')));
   // ふつうのボタンや文のリンクに、広告の会社の URL が書いてあるとき（カードの中は、もう付いている）
   out = out.replace(AD_ANCHOR, (m, before: string, url: string, after: string, inner: string) => {
     if (/\sdata-aff="|\bsponsored\b/.test(`${before} ${after}`)) { if (!o.live && isAdUrl(url)) return ''; ads = true; return m; }
