@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { makeSiteSlug } from '@/lib/site-slug';
 import { createServiceClient } from '@/lib/supabase/server';
 import { siteCreationAccess } from '@/lib/site-creation-access';
+import { siteLimitText } from '@/lib/site-limit-text';
 import { isSeoPlan, initialSeoKeywords, startLarubotAutopilot } from '@/lib/larubot-seo';
 import { alertLarubotFailure } from '@/lib/larubot-alert';
 import { entitlementChange, syncSiteEntitlement } from '@/lib/hp-entitlement-sync';
@@ -107,7 +108,7 @@ export async function POST(req: Request) {
     // その人が今いる場所から見た言葉にする。
     return NextResponse.json({
       error: access.paying
-        ? `現在のプラン（${plan}）ではサイトを${access.limit}件まで作成できます。プランをアップグレードしてください。`
+        ? siteLimitText(plan, access.limit)
         : `無料でお試しいただけるサイトは${access.limit}つです。いまのサイトはそのまま編集できます。公開するときにプランをお選びください。`,
       code: 'site_limit', limit: access.limit, current: outcome.count, free: !access.paying,
     }, { status: 403 });
