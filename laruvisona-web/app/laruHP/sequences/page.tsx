@@ -19,6 +19,8 @@ type View = { sequences: SequenceRecord[]; templates: SequenceTemplate[]; schedu
 type Draft = { id: string | null; name: string; trigger: SequenceTrigger; steps: SequenceStep[] };
 
 const wait = (h: number) => (h === 0 ? 'すぐ' : h % 24 === 0 ? `${h / 24}日後` : `${h}時間後`);
+/** 何通めを、いつ送るか（来店の次の日に送るものの 1 通めは「次の日」） */
+const when = (s: { trigger: SequenceTrigger; steps: SequenceStep[] }) => s.steps.map((x, i) => (i === 0 && s.trigger === 'visit' ? '次の日' : wait(x.delay)));
 const inputCls = 'w-full bg-white border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-sky-500 transition-colors';
 const label = 'text-xs font-semibold text-gray-600 mb-1.5 block';
 const card = 'bg-white border border-gray-200 rounded-2xl shadow-sm';
@@ -157,7 +159,7 @@ export default function SequencesPage() {
                       <button type="button" aria-expanded={open === s.id} onClick={() => { setOpen(open === s.id ? '' : s.id); setTo(''); }} className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-gray-50 transition-colors">
                         <span className="flex-1 min-w-0">
                           <span className="flex items-center gap-2 mb-0.5"><b className="text-sm text-gray-900 truncate">{s.name}</b><span className={`text-[11px] px-2 py-0.5 rounded-full font-bold flex-shrink-0 ${s.active ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>{s.active ? '動いています' : '止めています'}</span></span>
-                          <span className="block text-xs text-gray-600">{SEQUENCE_TRIGGERS[s.trigger]}・{s.steps.map((x) => wait(x.delay)).join(' → ')}</span>
+                          <span className="block text-xs text-gray-600">{SEQUENCE_TRIGGERS[s.trigger]}・{when(s).join(' → ')}</span>
                         </span>
                         <ChevronDown size={16} aria-hidden="true" className={`text-gray-500 flex-shrink-0 transition-transform ${open === s.id ? 'rotate-180' : ''}`} />
                       </button>
@@ -165,7 +167,7 @@ export default function SequencesPage() {
                         <div className="border-t border-gray-100 bg-gray-50 px-4 py-4 space-y-4">
                           <p className="text-xs text-gray-700">{(s.sentCount ?? 0) > 0 ? `これまでに ${s.sentCount} 通${s.lastSentAt ? `（最後は ${new Date(s.lastSentAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}）` : ''}` : 'まだ 1 通も送っていません'}・送っている途中 {s.enrolledCount} 人</p>
                           {s.active && s.enrolledCount > 0 && !(s.sentCount ?? 0) && <p className="text-xs text-amber-800">30 分ほどたっても変わらないときは、お問い合わせください。</p>}
-                          <ol className="space-y-1.5">{s.steps.map((x, i) => <li key={i} className="text-xs text-gray-700"><span className="inline-block min-w-[4.5rem] text-gray-500">{i === 0 && s.trigger === 'visit' ? '次の日' : wait(x.delay)}</span><b>{x.subject}</b></li>)}</ol>
+                          <ol className="space-y-1.5">{s.steps.map((x, i) => <li key={i} className="text-xs text-gray-700"><span className="inline-block min-w-[4.5rem] text-gray-500">{when(s)[i]}</span><b>{x.subject}</b></li>)}</ol>
                           <Notes trigger={s.trigger} view={view} />
                           {s.active && (people.length ? (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2"><select value={to} aria-label="送る相手" onChange={(e) => setTo(e.target.value)} className={inputCls}><option value="">お客さまを選んで送る</option>{people.map((x) => <option key={x.id} value={x.id}>{x.name || '（お名前なし）'}（{x.email}）</option>)}</select><button type="button" onClick={() => void enroll(s)} disabled={!to || !!busy} className={`${small} border-sky-200 text-sky-800 bg-white hover:bg-sky-50`}>この方に送り始める</button></div>
@@ -187,7 +189,7 @@ export default function SequencesPage() {
               <p className="text-xs text-gray-600 mb-4">文はもう入っています。直してから使えます。</p>
               <ul className="space-y-2.5">
                 {view.templates.map((t) => (
-                  <li key={t.name}><button type="button" onClick={() => edit({ id: null, name: t.name, trigger: t.trigger, steps: t.steps })} className="w-full text-left border border-gray-200 hover:border-sky-400 rounded-xl px-4 py-3.5 transition-colors"><b className="block text-sm text-gray-900">{t.name}</b><span className="block text-xs text-gray-600 mt-0.5 leading-relaxed">{t.hint}</span></button></li>
+                  <li key={t.name}><button type="button" onClick={() => edit({ id: null, name: t.name, trigger: t.trigger, steps: t.steps })} className="w-full text-left border border-gray-200 hover:border-sky-400 rounded-xl px-4 py-3.5 transition-colors"><span className="block w-full"><b className="block text-sm text-gray-900">{t.name}</b><span className="block text-xs text-gray-600 mt-0.5 leading-relaxed">{t.hint}</span></span></button></li>
                 ))}
                 <li><button type="button" onClick={() => edit(BLANK)} className="w-full text-left border border-dashed border-gray-300 hover:border-sky-400 rounded-xl px-4 py-3.5 text-sm font-bold text-sky-700 transition-colors"><Plus size={14} aria-hidden="true" className="inline mr-1.5" />何も無いところから作る</button></li>
               </ul>

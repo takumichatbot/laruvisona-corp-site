@@ -289,7 +289,7 @@ async function sequencesScreen(e: Env): Promise<Screen> {
     type: 'list', id: 'sequences', title: '作ったメール',
     items: list.map((s) => ({
       id: s.id, title: s.name,
-      sub: [triggerLabel(s.trigger), s.steps.map((x) => delayText(x.delay)).join(' → '), `送っている途中 ${count(s.enrolledCount)}人`].join('・'),
+      sub: [triggerLabel(s.trigger), s.steps.map((x, i) => (i === 0 && s.trigger === 'visit' ? '次の日' : delayText(x.delay))).join(' → '), `送っている途中 ${count(s.enrolledCount)}人`].join('・'),
       meta: s.sentCount ? `送信 ${count(s.sentCount)}通` : undefined,
       badge: s.active ? { text: '動いています', tone: 'soft' as const } : { text: '止めています', tone: 'line' as const },
       open: toScreen('hp.sequence', { site: site.id, id: s.id }),
