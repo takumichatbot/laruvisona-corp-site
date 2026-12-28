@@ -23,7 +23,7 @@ let n = 0;
 // 番号は起動ごとに変える（立て直すと 1 に戻って、DB に残った前の回の顧客と同じ ID になるため）
 const boot = Date.now().toString(36);
 const next = (p) => `${p}_${boot}${++n}`;
-let state = { customers: {}, sessions: {}, subs: {}, portals: 0, calls: [], accounts: {}, intents: {} };
+let state = { customers: {}, sessions: {}, subs: {}, portals: 0, calls: [], accounts: {}, intents: {}, taxRates: {} };
 
 /** Stripe の SDK が送る形（a[b][c]=v）を入れ子のオブジェクトに */
 function parseForm(text) {
@@ -42,10 +42,11 @@ const send = (res, status, body) => { const s = JSON.stringify(body); res.writeH
 const readBody = (req) => new Promise((resolve) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => resolve(Buffer.concat(c).toString('utf8'))); });
 const now = () => Math.floor(Date.now() / 1000);
 
-function subscriptionOf(id, customer, price, metadata) {
+function subscriptionOf(id, customer, price, metadata, taxRates = []) {
   const t = now();
   return {
     id, object: 'subscription', status: 'active', customer, metadata, start_date: t, livemode: false,
+    default_tax_rates: taxRates.map((r) => state.taxRates[r]).filter(Boolean),
     current_period_start: t, current_period_end: t + 30 * 86400,
     items: { object: 'list', data: [{ id: next('si'), object: 'subscription_item', price: PRICES[price] ?? { id: price }, current_period_start: t, current_period_end: t + 30 * 86400 }] },
   };
@@ -68,13 +69,13 @@ http.createServer(async (req, res) => {
   const raw = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req) : '';
   const p = url.pathname;
   if (p === '/__test/state') return send(res, 200, state);
-  if (p === '/__test/reset') { state = { customers: {}, sessions: {}, subs: {}, portals: 0, calls: [], accounts: {}, intents: {} }; return send(res, 200, { ok: true }); }
+  if (p === '/__test/reset') { state = { customers: {}, sessions: {}, subs: {}, portals: 0, calls: [], accounts: {}, intents: {}, taxRates: state.taxRates }; return send(res, 200, { ok: true }); }
   if (p === '/__test/complete' && req.method === 'POST') {
     const { session } = JSON.parse(raw || '{}');
     const s = state.sessions[session];
     if (!s) return send(res, 404, { error: 'no session' });
     const id = next('sub');
-    state.subs[id] = subscriptionOf(id, s.customer, s.price, s.subscription_metadata);
+    state.subs[id] = subscriptionOf(id, s.customer, s.price, s.subscription_metadata, s.subscription_tax_rates);
     s.subscription = id;
     return send(res, 200, { session: { id: s.id, object: 'checkout.session', mode: 'subscription', customer: s.customer, subscription: id, metadata: s.metadata }, subscription: state.subs[id] });
   }
@@ -111,6 +112,13 @@ http.createServer(async (req, res) => {
   let m;
   if ((m = p.match(/^\/v1\/prices\/([^/]+)$/))) return PRICES[m[1]] ? send(res, 200, PRICES[m[1]]) : send(res, 404, { error: { message: 'No such price', code: 'resource_missing' } });
   if ((m = p.match(/^\/v1\/coupons\/([^/]+)$/))) return COUPONS[m[1]] ? send(res, 200, COUPONS[m[1]]) : send(res, 404, { error: { message: 'No such coupon', code: 'resource_missing' } });
+  // 消費税の税率（lib/hp-account/stripe-tax.ts）
+  if (p === '/v1/tax_rates' && req.method === 'GET') return send(res, 200, { object: 'list', has_more: false, data: Object.values(state.taxRates).filter((r) => r.active) });
+  if (p === '/v1/tax_rates' && req.method === 'POST') {
+    const id = next('txr');
+    state.taxRates[id] = { id, object: 'tax_rate', active: true, livemode: false, display_name: form.display_name, percentage: Number(form.percentage), inclusive: form.inclusive === 'true', country: form.country ?? null, tax_type: form.tax_type ?? null, metadata: form.metadata ?? {} };
+    return send(res, 200, state.taxRates[id]);
+  }
   if (p === '/v1/customers' && req.method === 'POST') {
     const id = next('cus');
     state.customers[id] = { id, object: 'customer', email: form.email ?? null, metadata: form.metadata ?? {} };
@@ -150,6 +158,7 @@ http.createServer(async (req, res) => {
       account: req.headers['stripe-account'] ?? null, line_items_raw: form.line_items ?? {},
       id, customer: form.customer, mode: form.mode, price: form.line_items?.['0']?.price, coupon: form.discounts?.['0']?.coupon ?? null,
       metadata: form.metadata ?? {}, subscription_metadata: form.subscription_data?.metadata ?? {},
+      subscription_tax_rates: Object.values(form.subscription_data?.default_tax_rates ?? {}),
       client_reference_id: form.client_reference_id ?? null, success_url: form.success_url, cancel_url: form.cancel_url,
       status: 'open', payment_status: 'unpaid', expires_at: form.expires_at ? Number(form.expires_at) : null,
     };

@@ -49,8 +49,10 @@ const base = (site: string) => {
   return { id, site_id: site, client_key: randomUUID(), request_hash: sha(id), token_hash: sha(randomBytes(32).toString('hex')), payment_status: 'onsite' };
 };
 
-export type ShopBooking = { appointment: Record<string, unknown> & { id: string; revision: number }; outside: boolean };
-export async function createShopBooking(db: Db, site: string, c: ScheduleConfig, i: ShopBookingInput, now = new Date()): Promise<ShopBooking | Refused> {
+/** outside：営業時間か、担当者の勤務の外・busy：担当者の予定表（Google・Outlook）に、ほかの予定が入っている（どちらも、入れたうえで知らせる） */
+export type ShopBooking = { appointment: Record<string, unknown> & { id: string; revision: number }; outside: boolean; busy: boolean };
+/** planned：その時間に、予定表の予定が入っている担当者（./staff-calendar.ts の busyStaff） */
+export async function createShopBooking(db: Db, site: string, c: ScheduleConfig, i: ShopBookingInput, now = new Date(), planned: Set<string> = new Set()): Promise<ShopBooking | Refused> {
   const service = c.services.find((s) => s.id === i.serviceId);
   if (!service) return refuse('メニューを選んでください。', 'serviceId');
   const name = i.name.trim(), phone = i.phone.trim(), email = i.email.trim().toLowerCase();
@@ -68,12 +70,12 @@ export async function createShopBooking(db: Db, site: string, c: ScheduleConfig,
 
   const taken = await busy(db, site, starts_at, occupied_until);
   if (!taken) return refuse('空きを確かめられませんでした。時間をおいて、もう一度お試しください。', undefined, 503);
-  // 担当者：選んだ人。「おまかせ」は、その時間に勤務していて空いている人を先に
+  // 担当者：選んだ人。「おまかせ」は、その時間に勤務していて、予定表にも予定の無い人を先に
   const day = jstDay(new Date(start)), dow = new Date(`${day}T00:00:00Z`).getUTCDay(), from = jstMinutes(starts_at), to = from + minutes;
   const covers = (w: ScheduleConfig['weekly']) => (w[dow] ?? []).some((h) => h.start <= from && h.end >= to);
   const works = (id: string) => { const p = c.staff.find((x) => x.id === id); return !!p && !p.daysOff.includes(day) && covers(p.weekly); };
   const free = service.staffIds.filter((id) => (!i.staffId || id === i.staffId) && !taken.has(`staff:${id}`));
-  const staff = c.staff.find((p) => p.id === (free.find(works) ?? free[0]));
+  const staff = c.staff.find((p) => p.id === (free.find((id) => works(id) && !planned.has(id)) ?? free.find(works) ?? free[0]));
   const room = service.resourceIds.length ? c.resources.find((r) => service.resourceIds.includes(r.id) && !taken.has(`resource:${r.id}`)) : null;
   if (!staff || room === undefined) return refuse(TAKEN, 'time', 409);
 
@@ -87,7 +89,7 @@ export async function createShopBooking(db: Db, site: string, c: ScheduleConfig,
   const snapshot = Object.fromEntries(Object.entries(made[0]).filter(([k]) => !['token_hash', 'request_hash', 'client_key'].includes(k)));
   const event = await db.from('hp_booking_events').insert({ site_id: site, appointment_id: row.id, revision: 1, action: 'entered', snapshot });
   if (event.error) console.error('[scheduling] shop booking event was not saved:', row.id, event.error.code);
-  return { appointment: snapshot as unknown as ShopBooking['appointment'], outside: c.daysOff.includes(day) || !covers(c.weekly) || !works(staff.id) };
+  return { appointment: snapshot as unknown as ShopBooking['appointment'], outside: c.daysOff.includes(day) || !covers(c.weekly) || !works(staff.id), busy: planned.has(staff.id) };
 }
 
 export type BlockRow = { id: string; staff_id: string; staff_name: string; starts_at: string; ends_at: string; note: string };

@@ -71,6 +71,12 @@ const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru
   'lib/hp-account/client-companies.ts', 'lib/hp-account/agency-api.ts', 'app/api/agency/route.ts',
   // サイトの問い合わせの欄につなぐ LARUbot の Web フォーム（LARU アカウントの形だけ）
   'lib/hp-account/site-form-sync.ts', 'app/api/sites/[id]/form/route.ts',
+  // 担当者の予定表（larubot の会社の人の Google・Outlook。LARU アカウントの形だけ）
+  'lib/scheduling/staff-calendar.ts',
+  // larubot の口の見張り（HP を使っている会社を、いくつか見る。LARU アカウントの形だけ）
+  'lib/larubot-link-watch.ts',
+  // HP に来た方を、LARU の「お客さま」の名簿に入れる（LARU アカウントの形だけ）
+  'lib/hp-account/customers-sync.ts',
   // 会社の契約：お支払いができなかったときのメール（申し込んだ人の profiles.email）
   'lib/hp-account/billing-mail.ts',
   // AI の電話とチャットからの予約（larubot の札で呼ぶ口。LARU アカウントの形だけ）。どこから入ったか（via）は、90 の 20 の列

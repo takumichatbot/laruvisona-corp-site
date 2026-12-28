@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
-import { PLANS, TERMS, INDUSTRIES, PRIMARY_CTA, SECONDARY_CTA } from './facts';
+import { MONTHLY, PLANS, TERMS, INDUSTRIES, PRIMARY_CTA, SECONDARY_CTA } from './facts';
+import { priceText, taxMark } from '@/lib/consumption-tax';
 import DemoVideo from './DemoVideo';
 import Faq from './Faq';
 
@@ -179,7 +180,7 @@ export default function LpNextPage() {
                 {SECONDARY_CTA.label}
               </Link>
             </p>
-            <p className="mt-4 text-[12px] text-slate-500">{TERMS.taxNote}</p>
+            <p className="mt-4 text-[12px] text-slate-500">月額{priceText(hp.monthly)}。{TERMS.taxNote}</p>
           </div>
 
           {/* 主役の視覚要素は「実際に作れるサイト」。装飾ではなく証拠を置く */}
@@ -286,9 +287,9 @@ export default function LpNextPage() {
                 <p className="mt-1 text-[14px] text-slate-600">{p.lead}</p>
                 <p className="mt-4">
                   <span className="text-[34px] font-bold tracking-tight">{yen(p.monthly)}</span>
-                  <span className="text-slate-600 text-[15px]"> 円/月</span>
+                  <span className="text-slate-600 text-[15px]"> 円/月{taxMark(p.monthly)}</span>
                 </p>
-                <p className="text-[13px] text-slate-500">年払いなら月{yen(p.annualPerMonth)}円換算</p>
+                <p className="text-[13px] text-slate-500">年払いなら月{priceText(p.annualPerMonth)}換算</p>
 
                 <ul className="mt-5 space-y-2 text-[14px] leading-relaxed">
                   {p.includes.map(f => (
@@ -320,7 +321,7 @@ export default function LpNextPage() {
             </ul>
             <p className="mt-3">
               制作会社・フリーランスの方は、複数のクライアントを1アカウントで管理できる
-              エージェンシープラン（月額19,800円）があります。
+              エージェンシープラン（月額{priceText(MONTHLY.agency)}）があります。
             </p>
           </div>
 

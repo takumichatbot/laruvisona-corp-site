@@ -124,8 +124,8 @@ test('年払いの総額が、月額×10ヶ月ぶんになっている（実質2
 test('記事の金額が、初月無料を計算に入れている', () => {
   const src = code('app/laruHP/articles/articles-data.ts');
   // 月額×6・×36は初月無料を無視した額。実際に払うのは×5・×35
-  assert.match(src, /\$\{\(MONTHLY\.hp \* 5\)\.toLocaleString\('ja-JP'\)\}円/);
-  assert.match(src, /\$\{\(MONTHLY\.hp \* 35\)\.toLocaleString\('ja-JP'\)\}円/);
+  assert.match(src, /\$\{priceText\(MONTHLY\.hp \* 5\)\}/);
+  assert.match(src, /\$\{priceText\(MONTHLY\.hp \* 35\)\}/);
   assert.doesNotMatch(src, /MONTHLY\.hp \* (6|36)\b/);
 });
 
@@ -147,10 +147,10 @@ test('税別だと構造化データで言うなら、画面にも書く', () =>
 });
 
 test('契約条件を変えたら、法定表記の日付も変わっている', () => {
-  // 2026-09-17 に特商法・規約の中身を直した。最終更新日が古いままだと、
+  // 2026-12-28 に、消費税を足した額（税込）を書いた。最終更新日が古いままだと、
   // 「いつの条件に同意したのか」が読み手から分からない。
-  assert.match(code('app/laruHP/tokusho/page.tsx'), /最終更新日: 2026年9月17日/);
-  assert.match(code('app/laruHP/terms/page.tsx'), /最終更新日: 2026年9月17日/);
+  assert.match(code('app/laruHP/tokusho/page.tsx'), /最終更新日: 2026年12月28日/);
+  assert.match(code('app/laruHP/terms/page.tsx'), /最終更新日: 2026年12月28日/);
 });
 
 test('実装で差がついていないサポートを、差があるように書かない', () => {

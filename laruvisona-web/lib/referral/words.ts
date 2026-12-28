@@ -5,9 +5,10 @@
   ・「稼げる」「必ず」「いちばん」のような言葉は使わない。使った人の感想は、本人が足す
 */
 import { MONTHLY, TERMS } from '../laruhp-facts';
+import { priceText } from '@/lib/consumption-tax';
 
 export type RefWord = { id: string; where: string; text: string };
-const fee = `月 ${MONTHLY.hp.toLocaleString('ja-JP')} 円（税別）`;
+const fee = `月 ${priceText(MONTHLY.hp)}`;
 /** url：その人の紹介リンク */
 export function refWords(url: string): RefWord[] {
   return [

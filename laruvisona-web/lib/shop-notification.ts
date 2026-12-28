@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/server';
+import { customerSoon } from './hp-account/customers-sync';
 import { mailFrom } from './mail-from';
 import { shopFacts, type ShopRow } from './mail-layout';
 import { buyerOrderMail, ownerOrderMail, type BuyerMailKind, type OrderItem, type ShopOrder } from './shop-mail';
@@ -41,6 +42,8 @@ export async function deliverShopOrderNotification(
   if (order.notified_at) return true;
   if (Date.now() - Date.parse(order.created_at) > 23 * 3600000) return false;
 
+  // LARU の「お客さま」の名簿にも入れる
+  await customerSoon(db, 'hp_orders', order.id);
   // 買った人への控え。お店の届け先が読めないときも、先に送る（同じ注文では 1 通だけ）
   await sendBuyerMail(db, order.id, 'paid');
 

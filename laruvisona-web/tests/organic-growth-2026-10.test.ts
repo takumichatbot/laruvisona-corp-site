@@ -51,10 +51,10 @@ test('見積りの記事：題に「工務店」「見積り」「見積書」�
 test('laruhp.com：トップの題に「ホームページ作成」とブランドの一文。料金は facts から。プランへのリンクは laruhp.com を直接', () => {
   const top = read('app/laruHP/page.tsx');
   assert.match(top, /title: 'ホームページ作成 LARU HP｜その仕事に、ふさわしいホームページを。'/);
-  assert.match(top, /PLANS\[0\]\.monthly\.toLocaleString\('ja-JP'\)\}円（税別）から、\$\{TERMS\.firstMonthFree\}/);
+  assert.match(top, /月額\$\{priceText\(PLANS\[0\]\.monthly\)\}から、\$\{TERMS\.firstMonthFree\}/);
   assert.ok(!top.includes('https://laruvisona.jp/laruHP/plans'), '308 する旧 URL へのリンクが残っている');
   const plans = read('app/laruHP/plans/layout.tsx');
-  assert.match(plans, /title: `料金プラン｜ホームページ作成 月額\$\{MONTHLY\.hp\.toLocaleString\('ja-JP'\)\}円〜・初月無料 \| LARU HP`/);
+  assert.match(plans, /title: `料金プラン｜ホームページ作成 月額\$\{priceText\(MONTHLY\.hp\)\}〜・初月無料 \| LARU HP`/);
   assert.equal(MONTHLY.hp, 1980, '料金は変えていない');
 });
 

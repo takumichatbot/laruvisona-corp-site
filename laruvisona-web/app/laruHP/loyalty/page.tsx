@@ -310,8 +310,8 @@ export default function LoyaltyPage() {
 
         {/* Cards list */}
         <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6">
-          <div className="flex items-center gap-3 mb-4">
-            <h2 className="font-bold text-sm text-gray-900">発行済みカード ({cards.length}件)</h2>
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <h2 className="whitespace-nowrap font-bold text-sm text-gray-900">発行済みカード（{cards.length} 件）</h2>
             <input
               type="text"
               value={cardSearch}

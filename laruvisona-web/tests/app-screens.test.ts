@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { createInternalApi, matchRoute, type ApiResult, type InternalApi } from '../lib/app-screens/internal-api.ts';
 import { createRegistry, failFrom, need, type Env, type OpEnv } from '../lib/app-screens/registry.ts';
 import { AppFail, doPath, longDate, oneLine, shortTime, toScreen, tokyoYmd, type Block, type Screen } from '../lib/app-screens/wire.ts';
@@ -1487,4 +1488,13 @@ test('AI の会社へ送る操作には、どれも印（ai: true）がある（
     assert.ok(at > 0, op);
     assert.match(all.slice(at, at + 420), /ai: true/, op);
   }
+});
+
+test('画面が呼ぶ API は、全部「呼べる API の表」にある（無いと、その画面だけが開けない）', () => {
+  // 2026-12-28：担当者の画面で足した API を表に入れ忘れて、通しの検査で「いまは、表示できませんでした」になった
+  const dir = new URL('../lib/app-screens/', import.meta.url), files = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'));
+  const paths = new Set<string>();
+  for (const f of files) for (const m of fs.readFileSync(new URL(f, dir), 'utf8').matchAll(/\bapi\(\s*'(?:GET|POST|PUT|PATCH|DELETE)',\s*(?:'([^']+)'|`([^`]+)`)/g)) paths.add((m[1] ?? m[2]).replace(/\$\{[^}`]*\}/g, 'x').replace(/\$\{.*$/, '').split('?')[0]);
+  assert.ok(paths.size > 60, `数え方が変わった（${paths.size}）`);
+  assert.deepEqual([...paths].filter((p) => p.startsWith('/api/') && !matchRoute(p)), []);
 });

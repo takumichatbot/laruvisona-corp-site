@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Block } from '@/types/laruHP';
 import { creditOff, formVia, linkContact, unlinkContact, type ItemRow } from '@/lib/contact-items';
 import { formButton, VIA_HELP } from '@/lib/site-form';
+import { MeetingAfter, type MeetingState } from './MeetingPick';
 
 type Data = Record<string, unknown>;
 export type ContactState = {
@@ -74,8 +75,10 @@ const short = (iso: string | null) => { const d = iso ? new Date(iso) : null; re
 const box = 'rounded-lg border border-slate-200 bg-slate-50 p-3 text-[12px] leading-relaxed text-slate-600';
 const go = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-[12px] font-bold text-sky-700 hover:border-sky-500';
 
-export default function ContactDelivery({ siteId, block, state, saved, published, address, onData, onAddress, onRetry, onNote }: {
+export default function ContactDelivery({ siteId, block, state, meetings, saved, published, address, onData, onAddress, onRetry, onNote }: {
   siteId: string | null; block: Block; state: ContactState | undefined;
+  /** 続けて選んでもらう打ち合わせ（LARUbot の日程調整のリンク） */
+  meetings: MeetingState;
   /** 保存していない変更が無いか・公開しているか */
   saved: boolean; published: boolean;
   /** この画面で入れてある届け先（空なら、サーバーが決めた届け先を出す） */
@@ -132,6 +135,7 @@ export default function ContactDelivery({ siteId, block, state, saved, published
                 <button type="button" className={`${go} mt-2`} onClick={onRetry}>もう一度つなぐ</button>
               </>) : <p className="m-0">LARUbot とつないでいます…</p>}
           </div>
+          <MeetingAfter id={block.id} data={data} state={meetings} onData={onData} />
           <p className="m-0 text-[11px] leading-relaxed text-slate-500">{VIA_HELP.note}</p>
         </div>
       )}

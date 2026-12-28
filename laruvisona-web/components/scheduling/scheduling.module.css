@@ -346,6 +346,12 @@
   grid-template-columns: 76px 1fr;
   gap: 16px;
 }
+/* 知らせのメールなどから開いた 1 件 */
+.focus {
+  background: #eaf6ff;
+  box-shadow: 0 0 0 10px #eaf6ff;
+  border-radius: 4px;
+}
 .appointment time {
   font-weight: 750;
   font-size: 19px;

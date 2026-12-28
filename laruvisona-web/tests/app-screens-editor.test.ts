@@ -469,3 +469,26 @@ test('スマホの下に出すボタン（2026-12-28）：はじめは、番号�
   assert.deepEqual((await save({ on: false, items: [], phone: '', line: '', address: '' })).patch, { quickBar: { on: false, items: [], line: '' } }, '止めるだけなら、何も足りなくてよい');
   const live = await screen('hp.edit.bar', at({ ...site, settings_json: { quickBar: { on: true, items: ['contact', 'booking'], line: '' } } }).env); assert.match((live.blocks.find((x) => x.type === 'note') as { text: string }).text, /お問い合わせ：サイトに「お問い合わせ」の節を足すと出ます/);
 });
+
+test('問い合わせの欄：LARUbot とつないだあとは、「送ってもらったあと」に続けて選んでもらう打ち合わせを選べる。一覧に無い番号は受けない', async () => {
+  type Row = Record<string, unknown>;
+  const linked = { heading: 'お問い合わせ', via: 'larubot', viaAt: 'a1' }, at = (data: Row) => ({ ...v1Site, blocks_json: [hero, { id: 'b-c', type: 'contact', data }] });
+  const L = [{ id: 'lnk_A1b2C3', name: '30 分の打ち合わせ', minutes: 30, place: 'meet', member: '山田 太郎', active: true, url: '' }];
+  const laru = (items: Row[] | null) => (c: Call) => (c.path.startsWith(`/api/sites/${SITE}/form`) ? ok({ available: true, paid: true, notify: null, linked: true, form: { active: true, receipts: null, items: null, dropped: [] } })
+    : c.path === '/api/hp/meetings' ? ok(items ? { state: 'ok', items, max: null, canAdd: true } : { state: 'down', items: [], max: null, canAdd: false }) : undefined);
+  const open = async (data: Row, items: Row[] | null) => screen('hp.edit.block', envOf('admin', at(data), { page: 'page-main', block: 'b-c' }, laru(items)).env);
+  type Pick = { label: string; value: unknown; options: Array<{ label: string }> };
+  const f = fieldOf(await open(linked, L), 'afterMeet') as unknown as Pick;
+  assert.deepEqual([f.label, f.value, f.options.map((o) => o.label)], ['送ってもらったあと', '', ['お礼の文だけを出す', '続けて、日時を選んでもらう：30 分の打ち合わせ（山田 太郎・Google Meet）']]);
+  const notes = (sc: Screen) => sc.blocks.filter((b) => b.type === 'note').map((b) => (b as { text: string }).text).join('｜');
+  // まだ 1 本も無い：選ぶ欄は出さずに、作るとできることを書く。読めないとき：選んでいなければ、何も言わない
+  const none = await open(linked, []); assert.equal(fieldOf(none, 'afterMeet'), undefined); assert.match(notes(none), /そのまま打ち合わせの日時まで選んでもらえます/); assert.doesNotMatch(notes(await open(linked, null)), /日程調整/);
+  const save = async (data: Row, values: Row, items: Row[] | null) => { const { env, calls } = envOf('admin', at(data), { page: 'page-main', block: 'b-c' }, laru(items)); await run('edit.block.save', op(env, values)); return putBody(calls).blocks_json!.pages[0].blocks[1].data as Row; };
+  const on = await save(linked, { heading: 'お問い合わせ', afterMeet: 'lnk_A1b2C3' }, L); assert.deepEqual([on.afterMeet, on.afterMeetName, on.via], ['lnk_A1b2C3', '30 分の打ち合わせ', 'larubot']);
+  // 選んであれば、読めないときも残る（見出しだけ直しても外れない）。外すと、どちらも消える
+  const kept = fieldOf(await open(on, null), 'afterMeet') as unknown as Pick; assert.deepEqual([kept.value, kept.options.at(-1)!.label], ['lnk_A1b2C3', '続けて、日時を選んでもらう：30 分の打ち合わせ（いま選んでいます）']); assert.match(notes(await open(on, null)), /読めませんでした/);
+  assert.equal((await save(on, { heading: '相談する', afterMeet: 'lnk_A1b2C3' }, null)).afterMeet, 'lnk_A1b2C3'); const off = await save(on, { afterMeet: '' }, L); assert.equal('afterMeet' in off || 'afterMeetName' in off, false);
+  const { env } = envOf('admin', at(linked), { page: 'page-main', block: 'b-c' }, laru(L)); assert.equal((await failOf(run('edit.block.save', op(env, { afterMeet: 'lnk_Yoso' })))).extra.fields?.afterMeet, '選び直してください。');
+  // まだつないでいない（メールで受け取る）ときは、出さない
+  assert.equal(fieldOf(await open({ heading: 'お問い合わせ' }, L), 'afterMeet'), undefined);
+});

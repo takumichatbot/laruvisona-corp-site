@@ -32,13 +32,10 @@ function envOf(answer: MeetingAnswer, data: Record<string, unknown> = {}, ver = 
 const form = (sc: Screen) => sc.blocks.find((b) => b.type === 'form' && b.id === 'block') as Extract<Block, { type: 'form' }>;
 const save = (env: Env, values: Record<string, unknown>) => hpRegistry.run('edit.block.save', editorModule.ops!['edit.block.save'].method, { ...env, values, ids: [], body: {} } as OpEnv);
 const notes = (sc: Screen) => sc.blocks.filter((b) => b.type === 'note').map((b) => (b as { text: string }).text).join('｜');
-async function live<T>(fn: () => Promise<T>): Promise<T> { const k = 'NEXT_PUBLIC_LARUHP_MEETINGS_PREVIEW', was = process.env[k]; process.env[k] = '1'; try { return await fn(); } finally { if (was === undefined) delete process.env[k]; else process.env[k] = was; } }
 const addTypes = async (ver: number) => { const sc = await hpRegistry.screen('hp.edit.page', envOf(OK, {}, ver).env), list = sc.blocks.find((b) => b.type === 'list' && b.id === 'blocks') as Extract<Block, { type: 'list' }>; const f = (list.add as { input: Array<{ options: Array<{ value: string }> }> }).input[0]; return f.options.map((o) => o.value); };
 
-test('足せる節に出るのは、使えるようになってから・このアプリのプレビューが描ける版から', async () => {
-  assert.equal((await addTypes(7)).includes('meeting'), false, 'larubot の一段目の前');
-  await assert.rejects(hpRegistry.run('edit.block.add', 'POST', { ...envOf(OK).env, values: { type: 'meeting' }, ids: [], body: {} } as OpEnv), (e: unknown) => e instanceof AppFail);
-  await live(async () => { assert.equal((await addTypes(7)).includes('meeting'), true); assert.equal((await addTypes(6)).includes('meeting'), false, '前の版のアプリ'); });
+test('足せる節に出るのは、このアプリのプレビューが描ける版から', async () => {
+  assert.equal((await addTypes(7)).includes('meeting'), true); assert.equal((await addTypes(6)).includes('meeting'), false, '前の版のアプリ');
 });
 test('リンクから選ぶ：だれの・何分の・どこで会うかが分かる。選んで保存すると、番号・URL・名前が節に入る', async () => {
   const { env, puts } = envOf(OK, { heading: '打ち合わせ', link: '' }), sc = await hpRegistry.screen('hp.edit.block', env), f = form(sc).fields.find((x) => x.key === 'link') as { type: string; value: unknown; options: Array<{ label: string }> };
@@ -47,7 +44,7 @@ test('リンクから選ぶ：だれの・何分の・どこで会うかが分�
   assert.deepEqual(puts[0].blocks_json.pages[0].blocks[0].data, { heading: '無料相談のご予約', subtext: 'お気軽に', link: 'lnk_A1b2C3', linkUrl: 'https://larubot.tokyo/meet/mihon/30min', linkName: '30 分の打ち合わせ', minutes: 30, place: 'meet' });
 });
 test('1 本も無い：作り方を書く。読めない・見つからない・止めてある：そのとおりに書く', async () => {
-  const none = await hpRegistry.screen('hp.edit.block', envOf(NONE, { link: '' }).env); assert.match(notes(none), /「チャット」のメニューから「日程調整」/); assert.equal((form(none).fields.find((x) => x.key === 'link') as { options: unknown[] }).options.length, 0);
+  const none = await hpRegistry.screen('hp.edit.block', envOf(NONE, { link: '' }).env); assert.match(notes(none), /「日程調整」（LARU アプリでは「チャット」のメニューの中）/); assert.deepEqual((none.blocks.find((b) => b.type === 'note') as { action?: { open?: unknown } }).action?.open, { laru: { service: 'chat', screen: 'bot.meetings' } }, '日程調整の画面を、すぐ開ける'); assert.equal((form(none).fields.find((x) => x.key === 'link') as { options: unknown[] }).options.length, 0);
   assert.match(notes(await hpRegistry.screen('hp.edit.block', envOf(DOWN, chosen).env)), /読めませんでした/); assert.match(notes(await hpRegistry.screen('hp.edit.block', envOf(NONE, chosen).env)), /見つかりません/);
   assert.match(notes(await hpRegistry.screen('hp.edit.block', envOf(OK, meetingPatch(LINKS.items[1])).env)), /受付を止めています/);
 });

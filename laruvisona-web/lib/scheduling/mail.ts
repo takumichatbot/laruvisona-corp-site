@@ -14,13 +14,18 @@ import { pageWords } from '../site-words';
 
 export type { ShopRow } from '../mail-layout';
 export type BookingAction = 'created' | 'reschedule' | 'cancel' | 'refund';
-export type BookingFacts = { id: string; name: string; email: string; phone?: string | null; service_name: string; staff_name: string; starts_at: string; ends_at?: string | null; price?: number | string | null; /** どこから入ったか（AI の電話・AI のチャット） */ via?: string | null; payment_status?: string | null };
+export type BookingFacts = { id: string; name: string; email: string; phone?: string | null; service_name: string; staff_name: string; starts_at: string; ends_at?: string | null; price?: number | string | null; /** どこから入ったか（AI の電話・AI のチャット） */ via?: string | null; payment_status?: string | null; /** 予約のときに伺ったこと */ answers?: Array<{ label?: unknown; value?: unknown }> | null; /** 期限を過ぎてからの取り消し */ late?: boolean | null };
 /** お店の名前・連絡先と、予約のページ・何時間前まで変えられるか */
-export type Shop = ShopFacts & { reserve: string; cancelHours: number; /** サイトを訳してある言葉 */ langs?: string[] };
-export const shopOf = (site: ShopRow, config?: { cancelHours?: unknown } | null): Shop => ({
+export type Shop = ShopFacts & { reserve: string; cancelHours: number; /** 期限を過ぎた取り消しの決まり（お店が決めた文） */ cancelNote?: string; /** サイトを訳してある言葉 */ langs?: string[] };
+export const shopOf = (site: ShopRow, config?: { cancelHours?: unknown; afterCancel?: unknown; cancelNote?: unknown } | null): Shop => ({
   ...shopFacts(site), reserve: bookingPublicUrl(site), cancelHours: Number.isInteger(config?.cancelHours) ? Number(config!.cancelHours) : 24,
-  langs: pageWords(site.settings_json, null).langs,
+  cancelNote: lateRule(config), langs: pageWords(site.settings_json, null).langs,
 });
+/** 期限を過ぎた取り消しの決まりを、お客さまへ伝える文（決めていなければ ''） */
+export function lateRule(c?: { afterCancel?: unknown; cancelNote?: unknown } | null): string {
+  const rule = c?.afterCancel === 'fee' ? '期限を過ぎた取り消しには、料金がかかります。' : c?.afterCancel === 'no' ? '期限を過ぎた取り消しは、お受けしていません。' : '';
+  return `${rule}${typeof c?.cancelNote === 'string' ? c.cancelNote.trim() : ''}`;
+}
 /** 予約 1 件の確認・変更のページ（メールに入れる。鍵が作れないときは ''） */
 export function bookingLink(shop: Pick<Shop, 'reserve'>, id: string): string {
   const key = bookingMailKey(id);
@@ -41,6 +46,7 @@ const price = (b: BookingFacts) => {
 
 const changeNotes = (s: Shop) => [
   s.cancelHours > 0 ? `日時の変更とキャンセルは、開始の${s.cancelHours}時間前まで、上のページからできます。それより後は、${contactLine(s)}。` : `日時の変更とキャンセルは、開始の時刻まで、上のページからできます。`,
+  ...(s.cancelNote ? [s.cancelNote] : []),
   '上のページは、開いた方が予約を変えられます。ほかの方には送らないでください。',
 ];
 
@@ -57,11 +63,13 @@ export function customerBookingMail(b: BookingFacts, action: BookingAction, shop
     head: shop.name, lead: [`${singleLine(b.name)} 様`, c.lead],
     rows: [['日時', when(b)], ['メニュー', b.service_name], ['担当', b.staff_name], ['料金', price(b)], ['予約番号', b.id]],
     ...(link ? { button: { label: '予約を確かめる・変える', url: link }, after: changeNotes(shop), links: langLinks(shop, link) }
-      : gone ? { button: { label: 'もう一度予約する', url: shop.reserve } } : { after: [`日時の変更とキャンセルは、${contactLine(shop)}。`] }),
+      : gone ? { button: { label: 'もう一度予約する', url: shop.reserve } } : { after: [`日時の変更とキャンセルは、${contactLine(shop)}。`, ...(shop.cancelNote ? [shop.cancelNote] : [])] }),
     foot: shopFoot(shop),
   });
 }
 
+/** 予約のときに伺ったこと（会社名・ご用件など） */
+export const answerRows = (b: Pick<BookingFacts, 'answers'>): Array<[string, string]> => (Array.isArray(b.answers) ? b.answers : []).flatMap((x) => (typeof x?.label === 'string' && typeof x?.value === 'string' && x.value ? [[singleLine(x.label), singleLine(x.value)] as [string, string]] : [])).slice(0, 10);
 const OWNER: Record<BookingAction, { tag: string; lead: string }> = {
   created: { tag: '新しい予約', lead: '新しい予約が入りました。' },
   reschedule: { tag: '予約の日時変更', lead: '予約の日時が変わりました。' },
@@ -72,8 +80,8 @@ export function ownerBookingMail(b: BookingFacts, action: BookingAction, shop: S
   const c = OWNER[action];
   return buildMail(`【${c.tag}】${dateLabel(b.starts_at)} ${b.name} 様（${shop.name}）`, {
     head: `${shop.name}の予約`, lead: [action === 'created' && viaText(b.via) ? `${viaText(b.via)}で、新しい予約が入りました。` : c.lead],
-    rows: [['お名前', `${singleLine(b.name)} 様`], ['電話番号', b.phone ?? ''], ['メールアドレス', b.email], ['日時', when(b)], ['メニュー', b.service_name], ['担当', b.staff_name], ['料金', price(b)], ['受けた所', viaText(b.via)], ['予約番号', b.id]],
-    button: { label: '予約の一覧を開く', url: `${appOrigin()}/laruHP/booking/schedule?${new URLSearchParams({ siteId: shop.id, date: jstDay(new Date(b.starts_at)) })}` },
+    rows: [['お名前', `${singleLine(b.name)} 様`], ['電話番号', b.phone ?? ''], ['メールアドレス', b.email], ['日時', when(b)], ['メニュー', b.service_name], ['担当', b.staff_name], ['料金', price(b)], ...answerRows(b), ['受けた所', viaText(b.via)], ...(b.late ? [['取り消しの時期', `期限（開始の ${shop.cancelHours} 時間前）を過ぎてからです。${shop.cancelNote ?? ''}`] as [string, string]] : []), ['予約番号', b.id]],
+    button: { label: '予約を開く', url: `${appOrigin()}/laruHP/booking/schedule?${new URLSearchParams({ siteId: shop.id, date: jstDay(new Date(b.starts_at)), id: b.id })}` },
     ...(b.email ? { after: ['このメールにそのまま返信すると、お客さまに届きます。'] } : {}),
     foot: ['LARU HP の予約から、自動でお送りしています。'],
   });
@@ -90,7 +98,7 @@ export function reminderBookingMail(b: BookingFacts, kind: '24h' | '2h', shop: S
     head: shop.name, lead: [`${singleLine(b.name)} 様`, kind === '2h' ? 'まもなく、ご予約の時間です。お気をつけてお越しください。' : `${timing}のご予約のお知らせです。お待ちしております。`],
     rows: [['日時', when(b)], ['メニュー', b.service_name], ['担当', b.staff_name], ['予約番号', b.id]],
     ...(link ? { button: { label: '予約を確かめる', url: link }, links: langLinks(shop, link) } : {}),
-    after: open && link ? changeNotes(shop) : [`日時の変更とキャンセルは、${contactLine(shop)}。`],
+    after: open && link ? changeNotes(shop) : [`日時の変更とキャンセルは、${contactLine(shop)}。`, ...(shop.cancelNote ? [shop.cancelNote] : [])],
     foot: shopFoot(shop),
   });
 }

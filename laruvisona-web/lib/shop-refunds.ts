@@ -1,5 +1,6 @@
 import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { customerSoon } from './hp-account/customers-sync';
 import { sendBuyerMail } from './shop-notification';
 
 type RefundableOrder = {
@@ -15,6 +16,8 @@ async function setStatus(db:SupabaseClient,order:RefundableOrder,from:string,sta
   if(result.error)throw Error('refund_database');
   if(!result.data||result.data.length!==1)throw Error('refund_conflict');
   order.status=status;
+  // LARU の「お客さま」の名簿の、この注文も（返金した・取り消した）
+  if(status==='refunded'||status==='canceled')await customerSoon(db,'hp_orders',order.id);
   return result.data[0];
 }
 
