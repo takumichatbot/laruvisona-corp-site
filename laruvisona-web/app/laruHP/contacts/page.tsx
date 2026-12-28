@@ -878,7 +878,7 @@ export default function ContactsPage() {
                   {/* Timeline bubbles */}
                   {editNote && (
                     <div className="mb-3 space-y-2 max-h-40 overflow-y-auto">
-                      {editNote.split('\n---\n').filter(Boolean).reverse().map((entry, i) => {
+                      {editNote.split('\n---\n').filter(Boolean).map((entry, i) => {
                         const tsMatch = entry.match(/^\[([^\]]+)\]\s*/);
                         const ts = tsMatch ? tsMatch[1] : null;
                         const text = tsMatch ? entry.slice(tsMatch[0].length) : entry;

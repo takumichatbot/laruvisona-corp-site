@@ -144,8 +144,8 @@ export function oldCrm(row: CrmRow): CrmMoved | null {
   const at = typeof follow === 'string' && follow ? Date.parse(follow) : NaN;
   return {
     crm_status: row.crm_status && row.crm_status !== 'new' ? row.crm_status : OLD_STATUS[String(state)] ?? 'new',
-    // 両方にメモがあるときは、どちらも残す
-    crm_note: (memo && !mine.includes(memo) ? [mine, memo].filter(Boolean).join('\n') : mine).slice(0, 10_000) || null,
+    // 両方にメモがあるときは、どちらも残す（区切りは、問い合わせの画面の対応の記録と同じ）
+    crm_note: (memo && !mine.includes(memo) ? [mine, memo].filter(Boolean).join('\n---\n') : mine).slice(0, 10_000) || null,
     crm_followup_at: row.crm_followup_at ?? (Number.isFinite(at) ? new Date(at).toISOString() : null),
     extra_fields: rest,
   };

@@ -430,8 +430,8 @@ export default function CRMPage() {
                   {grouped[col.id].map(c => {
                     const followup = c.crm_followup_at;
                     const hasNote = !!c.crm_note;
-                    const followupOverdue = followup && isPast(followup) && !isToday(followup);
-                    const followupToday = followup && isToday(followup);
+                    const followupOverdue = followup && isPast(followup) && !isToday(followup) && open(c);
+                    const followupToday = followup && isToday(followup) && open(c);
                     const isRecent24h = renderedAt - new Date(c.created_at).getTime() < 86400000;
                     return (
                       <div

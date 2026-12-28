@@ -217,11 +217,11 @@ await check('対応状態・メモ・連絡する日：問い合わせの画面�
   const fresh = await mk({ name: '新しい 方さん', message: '料金を教えてください。' });
   const list = async () => (await (await req.get(`${API}/api/contacts?siteId=${seed.siteA}`)).json()).contacts, one = async (id) => (await list()).find((c) => c.id === id);
   const seen = await one(old.id);
-  eq(JSON.stringify([seen.crm_status, seen.crm_note, seen.crm_followup_at, seen.extra_fields]), JSON.stringify(['done', '電話した\n見積もり済み', '2027-01-10T00:00:00.000Z', { color: '青' }]), '前の値を重ねて読む');
+  eq(JSON.stringify([seen.crm_status, seen.crm_note, seen.crm_followup_at, seen.extra_fields]), JSON.stringify(['done', '電話した\n---\n見積もり済み', '2027-01-10T00:00:00.000Z', { color: '青' }]), '前の値を重ねて読む');
   assert(!(await list()).some((c) => c.id === mail.id), '自動のメール用の行が、一覧に出ている');
   eq((await req.patch(`${API}/api/contacts`, { data: { id: old.id, crm_status: 'new' }, headers: h })).status(), 200, '状態を戻す');
   const row = (await svc(`/contacts?id=eq.${old.id}&select=crm_status,crm_note,extra_fields`))[0];
-  eq(JSON.stringify([row.crm_status, row.crm_note, row.extra_fields]), JSON.stringify(['new', '電話した\n見積もり済み', { color: '青' }]), '保存したときに、1 か所にまとまる');
+  eq(JSON.stringify([row.crm_status, row.crm_note, row.extra_fields]), JSON.stringify(['new', '電話した\n---\n見積もり済み', { color: '青' }]), '保存したときに、1 か所にまとまる');
   // CRM の画面で動かして、問い合わせの画面で見る
   await page.goto(`${API}/laruHP/crm`, { waitUntil: 'domcontentloaded', timeout: 300000 });
   await page.getByRole('button', { name: 'リスト' }).click({ timeout: 300000 });
@@ -233,7 +233,7 @@ await check('対応状態・メモ・連絡する日：問い合わせの画面�
   const mine = (await svc(`/contacts?id=eq.${fresh.id}&select=crm_status,crm_note,crm_followup_at,extra_fields`))[0];
   eq(JSON.stringify([mine.crm_status, mine.crm_note, Date.parse(mine.crm_followup_at), mine.extra_fields]), JSON.stringify(['in_progress', '折り返す', Date.parse('2027-01-12T09:00:00+09:00'), {}]), 'CRM の画面の保存先');
   await page.goto(`${API}/laruHP/contacts?id=${fresh.id}`, { waitUntil: 'domcontentloaded', timeout: 300000 });
-  await page.waitForFunction(() => [...document.querySelectorAll('input[type="date"]')].some((x) => x.value === '2027-01-12') && [...document.querySelectorAll('textarea')].some((x) => x.value.includes('折り返す')), null, { timeout: 300000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('input[type="date"]')].some((x) => x.value === '2027-01-12') && document.body.innerText.includes('折り返す'), null, { timeout: 60000 });
   await svc(`/contacts?id=in.(${[old.id, mail.id, fresh.id].join(',')})`, { method: 'DELETE' });
 });
 

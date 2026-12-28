@@ -93,7 +93,7 @@ test('対応状態・メモ・連絡する日は 1 か所。前の CRM の画面
     { crm_status: 'done', crm_note: '見積もり済み', crm_followup_at: '2026-12-30T00:00:00.000Z', extra_fields: { replies: [1] } });
   // 問い合わせの画面・アプリで決めた値がある → そちら。メモは、どちらも残す
   assert.deepEqual(oldCrm({ crm_status: 'in_progress', crm_note: '電話した', crm_followup_at: '2027-01-05T01:00:00+00:00', extra_fields: { crm_status: 'NG', crm_note: '見積もり済み', followup_at: '2026-12-30' } }),
-    { crm_status: 'in_progress', crm_note: '電話した\n見積もり済み', crm_followup_at: '2027-01-05T01:00:00+00:00', extra_fields: {} });
+    { crm_status: 'in_progress', crm_note: '電話した\n---\n見積もり済み', crm_followup_at: '2027-01-05T01:00:00+00:00', extra_fields: {} });
   assert.deepEqual(oldCrm({ ...none, extra_fields: { crm_status: '？', crm_note: null, followup_at: 'いつか' } }), { ...none, extra_fields: {} }, '形の違う値');
   const row = { id: 'x', name: '花', ...none, extra_fields: { crm_status: '対応中' } };
   assert.deepEqual(foldCrm(row), { ...row, crm_status: 'in_progress', extra_fields: {} });
