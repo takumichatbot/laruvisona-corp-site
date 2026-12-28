@@ -26,7 +26,9 @@ const frame = () => p.locator('.se-canvas iframe').first().contentFrame();
 const body = async () => (await frame().locator('body').innerText()).replace(/\s+/g, ' ');
 const rows = () => p.locator('.pl-list li').evaluateAll((xs) => xs.map((x) => `${x.querySelector('strong')?.textContent}|${x.querySelector('small')?.textContent}${x.hasAttribute('data-current') ? '*' : ''}`));
 const eq = (a, want, m) => is(JSON.stringify(a) === JSON.stringify(want), `${m}：期待 ${JSON.stringify(want)}／実際 ${JSON.stringify(a)}`);
-const seen = async (re, m) => { for (let i = 0; i < 60; i++) { if (re.test(await body().catch(() => ''))) return; await p.waitForTimeout(150); } throw new Error(`${m}：${(await body()).slice(0, 160)}`); };
+/** 新しい完成像に入れ替わるまで待つ（前の枠が上に残っている 0.1〜0.9 秒のあいだに押すと、消える枠を押したことになる） */
+const swapped = async () => { await p.waitForFunction(() => document.querySelectorAll('.se-canvas iframe').length === 1); await p.waitForTimeout(200); };
+const seen = async (re, m) => { for (let i = 0; i < 60; i++) { if (re.test(await body().catch(() => ''))) return swapped(); await p.waitForTimeout(150); } throw new Error(`${m}：${(await body()).slice(0, 160)}`); };
 const add = async (name, url) => { await p.locator('.pl-add').click(); await p.locator('.pl-form input').first().fill(name); if (url !== undefined) await p.locator('.pl-url input').fill(url); };
 
 await check('新しいサイト：ページは 1 枚。「ページを足す」がある', async () => {
