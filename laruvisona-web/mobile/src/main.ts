@@ -1794,7 +1794,7 @@ function screenSource(svc: ScreenSvc): { scope: Scope; client: typeof laruScreen
  * given：保存・実行のあとにサーバーが返した記述（読み直さずに、それを出す）。
  * root：タブの最初の画面として出す（戻るを出さない。HP のサイトのホーム）。onFail：読めなかったときの代わりの画面
  */
-async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, string>, back: Back, o: { quiet?: boolean; message?: string | null; given?: Screen; keep?: Drafts; title?: string; root?: boolean; plain?: boolean; onFail?: (f: DataFail) => unknown; view?: (sc: Screen) => Body | null } = {}) {
+async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, string>, back: Back, o: { quiet?: boolean; message?: string | null; given?: Screen; keep?: Drafts; title?: string; root?: boolean; plain?: boolean; onFail?: (f: DataFail) => unknown; view?: (sc: Screen, draw: (blocks: Screen['blocks']) => Body) => Body | null } = {}) {
   const t = begin(o.quiet);
   site = null;
   // 操作の答えで、別の題の画面に替わるとき（読み取った内容・できた文章など）は、頭から見せる。同じ画面の出し直しは、位置を保つ
@@ -1859,7 +1859,7 @@ async function laruScreen(svc: ScreenSvc, name: string, params: Record<string, s
   const others = o.root ? r.value.blocks.find((b) => b.type === 'list' && b.id === 'sites') : null;
   if (others?.type === 'list' && others.items.length) pick = () => siteSheet(t, r.value, others.items);
   if (o.root && r.value.blocks.some(isMenuList)) pill = h('button', { type: 'button', class: 'pill-button', 'data-testid': 'hp-menu-top', onClick: toMenuLists }, 'メニュー');
-  frame(r.value.title, ...(o.view?.(r.value) ?? renderScreen(r.value, host, null, o.keep)));
+  frame(r.value.title, ...(o.view?.(r.value, (blocks) => renderScreen({ ...r.value, blocks }, host, null, o.keep)) ?? renderScreen(r.value, host, null, o.keep)));
   if (o.message) toast(o.message);   // 保存しました、など。画面の上には足さない（読んでいる位置が動くため）
 }
 
@@ -2992,9 +2992,9 @@ async function sitesScreen(o: { quiet?: boolean } = {}) {
     { quiet: o?.quiet === true, title: 'LARU HP', root: true, onFail: () => sitesListScreen(), view: firstSiteBody });
 }
 /** サイトがまだ無い会社：紹介と、作る手順（サイトを作れる人のときだけ。作れない人・サイトのある会社では null＝記述のとおりに出す） */
-function firstSiteBody(sc: Screen): Body | null {
-  const only = sc.blocks.length === 1 ? sc.blocks[0] : null;
-  if (only?.type !== 'note' || only.action?.open?.kind !== 'native' || only.action.open.target !== 'hp.new-site') return null;
+function firstSiteBody(sc: Screen, draw: (blocks: Screen['blocks']) => Body): Body | null {
+  const [first, ...rest] = sc.blocks;
+  if (first?.type !== 'note' || first.action?.open?.kind !== 'native' || first.action.open.target !== 'hp.new-site' || rest.some((b) => b.type !== 'list')) return null;
   return [
     ...introBody('hp').slice(0, 1),
     h('section', { class: 'card', 'aria-label': 'サイトができるまで' }, h('h2', { class: 'card-title', text: 'サイトができるまで' }),
@@ -3002,6 +3002,7 @@ function firstSiteBody(sc: Screen): Body | null {
         h('span', { class: 'step-dot', 'aria-hidden': 'true' }), h('span', { class: 'step-no', text: String(i + 1).padStart(2, '0') }), h('span', { class: 'step-label', text: label }))))),
     h('button', { type: 'button', class: 'primary brand', 'data-testid': 'site-new', onClick: () => createSiteScreen() }, 'サイトを作る'),
     h('p', { class: 'hint', text: '作る・直す・プレビューは、無料で使えます。' }),
+    ...(rest.length ? draw(rest) : []),   // お店ではなく、ブログで紹介したい人の入口（アフィリエイト）。前は、この一覧が付くと、紹介が丸ごと出なくなっていた
   ];
 }
 async function sitesListScreen(o: { quiet?: boolean } = {}) {
@@ -3419,15 +3420,19 @@ function paintExamplesSoon(s: SiteState) {
   examplesTimer = window.setTimeout(() => { if (isCurrentSite(s)) document.querySelector('[data-testid="examples"]')?.replaceWith(examplesNote(s)); }, 400);
 }
 /** 画面の中の、次の例文の所へ（いちばん下まで来たら、いちばん上へ戻る） */
+let lastExample: HTMLElement | null = null;
 function nextExample() {
+  const show = (el: HTMLElement) => { lastExample = el; goTo(el); };
   const find = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="example-tag"]')).filter((el) => !el.hidden && el.offsetParent !== null);
   const marks = find(), top = headerHeight() + 24;
-  const below = marks.find((el) => el.getBoundingClientRect().top > top + 40);
-  if (below) return goTo(below);
+  // さっき出した所がまだ見えていれば、その次へ（いちばん下では画面がそれ以上動かず、同じ所に止まっていた）。見えていなければ、いまの位置から下の最初の所
+  const last = lastExample ? marks.indexOf(lastExample) : -1, y = last >= 0 ? marks[last].getBoundingClientRect().top : -1;
+  const below = last >= 0 && y > 0 && y < window.innerHeight ? marks[last + 1] : marks.find((el) => el.getBoundingClientRect().top > top + 40);
+  if (below) return show(below);
   // このページは終わり：ほかのページに残っていれば、そのページへ移って、最初の例文へ
   const next = site ? nextExamplePage(site.pages as unknown as SitePage[], site.at) : -1;
-  if (site && next >= 0) { turnPage(site, next); const first = find()[0]; if (first) goTo(first); return; }
-  if (marks.length) goTo(marks[0]);
+  if (site && next >= 0) { turnPage(site, next); const first = find()[0]; if (first) show(first); return; }
+  if (marks.length) show(marks[0]);
 }
 const headerHeight = () => document.querySelector<HTMLElement>('header.bar')?.offsetHeight ?? 0;
 /** その所を、見出しのすぐ下に出して、少しのあいだ色を付ける */

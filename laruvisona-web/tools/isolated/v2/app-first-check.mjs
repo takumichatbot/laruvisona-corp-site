@@ -64,7 +64,7 @@ await check('サイト作り：業種・見せ方を選ぶと、できあがり�
 });
 await check('下書き：例文の所に印が付き、「次の例文へ」で順に進める。直すと印が消える', async () => {
   await id('cs-submit').click(); await id('save-status').waitFor({ timeout: 60000 }); await settle();
-  is(/あと 4 つ/.test(await id('examples').innerText()), await id('examples').innerText()); await p.screenshot({ path: `${OUT}/4-editor.png` });
+  is(/あと 4 か所/.test(await id('examples').innerText()), await id('examples').innerText()); await p.screenshot({ path: `${OUT}/4-editor.png` });
   await id('examples-next').click(); await p.waitForTimeout(500);
   const input = p.locator('[data-field$=":col1Title"]'); is(await input.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }), '最初の例文の欄が見えている');
   await input.click(); await p.waitForTimeout(150); eq(await input.evaluate((el) => el.selectionEnd - el.selectionStart), (await input.inputValue()).length, '欄に入ると、全部が選ばれる');
@@ -81,7 +81,7 @@ await check('AI でまとめて作る：書いたことだけで文章ができ�
   is((await p.locator('main').innerText()).includes('ご相談からの流れ'), '書けなかった所を知らせる');
   await p.locator('[data-form="fill"] textarea.one-line').first().fill('肩と首の重さに');
   await p.locator('[data-form="fill"] [data-testid="form-submit"]').click(); await id('save-status').waitFor({ timeout: 30000 }); await settle();
-  is(/あと 1 つ/.test(await id('examples').innerText()), await id('examples').innerText());
+  is(/あと 1 か所/.test(await id('examples').innerText()), await id('examples').innerText());
   is(/肩・首の施術・腰の施術/.test((await p.locator('[data-testid="part-row"]').allInnerTexts()).join('\n')), 'サービスが入れ替わった'); await p.screenshot({ path: `${OUT}/7-after.png` });
 });
 await check('節の中身：保存していない変更があれば、保存してから進む。戻ると、その節の所から続けられる', async () => {

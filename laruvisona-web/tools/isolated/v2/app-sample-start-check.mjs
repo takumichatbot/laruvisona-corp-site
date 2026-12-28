@@ -39,10 +39,10 @@ const chips = () => p.locator('[data-testid="page-pick"] button').evaluateAll((x
 await check('新しいサイト：業種に見本のサイトがあるときだけ、「見本と同じ形」が一番上に出る。はじめは、いつもの見せ方のまま', async () => {
   await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => /新しいサイトを作る|サイトを作る/.test(x.textContent)); b?.click(); }); await settle();
   if (!(await p.locator('#cs-name').count())) { await p.locator('h1, header button').first().click().catch(() => {}); await settle(); await id('site-sheet-new').click(); await settle(); }
-  await p.fill('#cs-name', NAME); await pick('restaurant'); await p.locator('[data-value="sample:kissa"]').waitFor(); eq((await looks()).slice(0, 2), ['sample:kissa', 'refined*'], '見せ方');
+  await p.fill('#cs-name', NAME); await pick('restaurant'); await p.locator('[data-value="sample:kissa"]').waitFor(); const first = await looks(); eq([first[0], first.length, first.filter((x) => x.endsWith('*'))], ['sample:kissa', 6, ['refined*']], '見せ方');
   await p.locator('[data-value="sample:kissa"]').click(); await p.waitForFunction(() => /喫茶|counter/.test(document.querySelector('[data-testid="cs-preview-frame"]')?.getAttribute('srcdoc') ?? '')); await p.waitForTimeout(500);
   await p.locator('[data-testid="cs-look"]').scrollIntoViewIfNeeded(); await p.screenshot({ path: `${OUT}/1-look.png` });
-  await pick('dental'); await p.waitForTimeout(500); eq((await looks()).slice(0, 1), ['refined*'], '見本の無い業種'); await pick('restaurant'); await p.locator('[data-value="sample:kissa"]').waitFor(); await p.locator('[data-value="sample:kissa"]').click();
+  await pick('dental'); await p.waitForTimeout(500); const none = await looks(); eq([none.length, none.filter((x) => x.endsWith('*'))], [5, ['refined*']], '見本の無い業種'); await pick('restaurant'); await p.locator('[data-value="sample:kissa"]').waitFor(); await p.locator('[data-value="sample:kissa"]').click();
   await id('cs-preview-open').click(); await id('preview-pages').waitFor(); eq(await p.locator('[data-testid="preview-pages"] button').allInnerTexts(), ['はじめに', 'メニュー', 'お持ち帰り', '店のこと', 'ご予約'], '大きく見る'); await id('preview-close').click();
 });
 await check('下書きを作ると、編集の画面にページの札が出る。例文の場所も、ページごと', async () => {
@@ -58,7 +58,8 @@ await check('ほかのページの文章も、その場で直せる。ページ�
   eq((await chips())[1], 'メニュー*', '保存しても、そのページのまま');
 });
 await check('「次の例文へ」は、ページをまたいで進む', async () => {
-  const seen = new Set(); for (let i = 0; i < 60 && seen.size < 4; i++) { await id('examples-next').click(); await p.waitForTimeout(120); seen.add((await chips()).findIndex((x) => x.endsWith('*'))); }
+  const seen = new Set(); for (let i = 0; i < 80 && seen.size < 4; i++) { await p.evaluate(() => document.querySelector('[data-testid="examples-next"]').click()); await p.waitForTimeout(90);   // 画面を動かさずに押す（いまの位置の、次の例文へ進む）
+    seen.add((await chips()).findIndex((x) => x.endsWith('*'))); }
   is(seen.size >= 4, `回ったページ ${[...seen]}`);
 });
 await check('節の中身（お品書き）を開いて戻ると、同じページのその節に戻る', async () => {
