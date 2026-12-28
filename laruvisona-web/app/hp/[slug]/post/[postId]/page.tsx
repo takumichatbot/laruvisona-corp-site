@@ -9,6 +9,7 @@ import { loadPublicSite } from '@/lib/public-site';
 import { publicLook } from '@/lib/public-look';
 import PostArticle from '@/components/PostArticle';
 import SiteExtras from '@/components/SiteExtras';
+import { hasBar, siteBar } from '@/lib/quick-bar';
 import { siteMenu } from '@/lib/site-menu';
 import { readAffiliate } from '@/lib/affiliate/data';
 import { markdownAds } from '@/lib/affiliate/page';
@@ -130,9 +131,9 @@ export default async function SitePostPage(
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
       <PostArticle look={publicLook(site.published_html)} siteName={siteName} home={backHref} menu={siteMenu(site.published_html, base)} base={base}
-        post={post} body={body} hasAds={hasAds} foot={foot} author={author} popular={popular} others={others} />
+        post={post} body={body} hasAds={hasAds} foot={foot} author={author} popular={popular} others={others} bar={siteBar(site.published_html, base)} />
       {hasAds && <script dangerouslySetInnerHTML={{ __html: `window.__LHPP=${jsonForScript(`/post/${post.id}`)};${CLICK_JS}` }} />}
-      <SiteExtras site={site} path={`/post/${post.id}`} />
+      <SiteExtras site={site} path={`/post/${post.id}`} bar={hasBar(site.published_html)} />
     </>
   );
 }

@@ -102,6 +102,8 @@ const pages: Page[] = [
 const settings = {
   colorScheme: 'professional-blue', style: 'clean', designStyle: 'elegant', fontFamily: 'mincho', accentColor: DESIGN.accent, heroLayout: 'split', headerStyle: 'solid', animLevel: 'subtle',
   larubot: false, laruseo: false, notifyEmail: '', gaTrackingId: '', customCss: '', design: DESIGN, designPreset: '',
+  // スマホの下に出すボタン（lib/quick-bar.ts）。架空のお店なので、電話番号と LINE は無い
+  quickBar: { on: true, items: ['contact', 'booking'], line: '' },
   globalFooter: {
     enabled: true, bgColor: '#2a2724', textColor: '#e8e2d8', logo: '結い庵', tagline: '大学通り、花屋の二階。\n火曜日は、お休みです。',
     links: [{ label: 'メニュー', href: '#menu' }, { label: '髪の例', href: '#style' }, { label: '人と店', href: '#salon' }, { label: 'ご予約', href: '#yoyaku' }],

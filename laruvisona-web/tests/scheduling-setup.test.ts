@@ -40,5 +40,7 @@ test('予約の受け方：前の「固定枠カレンダー」は、いま使�
   assert.deepEqual(values('simple'), ['simple', 'schedule']); assert.deepEqual(values(undefined), ['simple', 'schedule']); assert.deepEqual(values('calendar'), ['simple', 'schedule', 'calendar']);
   assert.equal(fieldValue({ id: 'b', type: 'booking', data: {} }, mode), 'simple');
   const shown = (data: Record<string, unknown>) => BLOCK_DEFS.booking.fields.filter((f) => fieldShown(f, data)).map((f) => f.key);
-  assert.deepEqual(shown({ mode: 'schedule' }), ['mode', 'heading', 'bgColor', 'buttonColor']); assert.deepEqual(shown({}), BLOCK_DEFS.booking.fields.map((f) => f.key)); assert.deepEqual(shown({ mode: 'calendar' }), shown({}));
+  assert.deepEqual(shown({ mode: 'schedule' }), ['mode', 'heading', 'bgColor', 'buttonColor']); assert.deepEqual(shown({}), ['mode', 'heading', 'subtext', 'serviceTypes', 'timeSlots', 'buttonText', 'bgColor', 'buttonColor']); assert.deepEqual(shown({ mode: 'calendar' }), shown({}));
+  // 前の「画面下の予約ボタン」は、使っている節にだけ（新しくは、サイト全体の「スマホの下に出すボタン」。lib/quick-bar.ts）
+  assert.deepEqual(shown({ stickyCta: true }).filter((k) => k.startsWith('sticky')), ['stickyCta', 'stickyCtaText']);
 });

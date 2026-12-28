@@ -48,3 +48,9 @@
   .sx-chat{right:0;bottom:0;width:100vw;height:min(620px,calc(100dvh - 56px));border-radius:18px 18px 0 0;border-width:1px 0 0;padding-bottom:env(safe-area-inset-bottom)}
 }
 @media(prefers-reduced-motion:reduce){.sx *,.sx{animation:none!important;transition:none!important}}
+/* スマホの下に出すボタン（lib/quick-bar.ts）のある見本：札・質問・知らせを、その上に置く */
+@media(max-width:640px){
+  body:has(.lhp-bar) .sx-tag{bottom:calc(81px + env(safe-area-inset-bottom))}
+  body:has(.lhp-bar) .sx-open{bottom:calc(79px + env(safe-area-inset-bottom))}
+  body:has(.lhp-bar) .sx-toast{bottom:calc(150px + env(safe-area-inset-bottom))}
+}

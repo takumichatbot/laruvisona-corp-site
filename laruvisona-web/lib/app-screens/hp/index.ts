@@ -16,6 +16,7 @@ import { gscModule } from './gsc';
 import { importModule } from './import';
 import { laruModule } from './laru';
 import { partnerModule } from './partner';
+import { quickBarModule } from './quick-bar';
 import { seoModule } from './seo';
 import { settingsModule } from './settings';
 import { shopModule } from './shop';
@@ -23,5 +24,5 @@ import { siteModule } from './site';
 import { siteMoreModule } from './site-more';
 import { supportModule } from './support';
 
-export const hpModules = [siteModule, siteMoreModule, editorModule, fillModule, importModule, contactsModule, analyticsModule, domainModule, blogModule, affiliateModule, partnerModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule, gscModule, abtestModule, agencyModule, supportModule, laruModule];
+export const hpModules = [siteModule, siteMoreModule, editorModule, quickBarModule, fillModule, importModule, contactsModule, analyticsModule, domainModule, blogModule, affiliateModule, partnerModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule, gscModule, abtestModule, agencyModule, supportModule, laruModule];
 export const hpRegistry = createRegistry(hpModules);

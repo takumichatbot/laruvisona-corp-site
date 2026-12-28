@@ -40,7 +40,7 @@ const PREVIEW_BRIDGE = `<script data-lhp-studio-bridge="">
     st.textContent = [
       '#lhp-cookie-banner{display:none!important}',
       '[data-lhp-block]{outline-offset:-2px}',
-      '[data-lhp-block]:hover{outline:2px dashed rgba(37,99,235,.55)}',
+      '[data-lhp-block]:hover,.lhp-bar:hover{outline:2px dashed rgba(37,99,235,.55)}',
       '[data-lhp-studio-selected]{outline:3px solid #2563eb !important}',
       'html{scroll-behavior:auto}'
     ].join('');
@@ -54,6 +54,8 @@ const PREVIEW_BRIDGE = `<script data-lhp-studio-bridge="">
       /* メニュー（ページが いくつもあるサイト）：そのページを開いて直せるように、名前だけを知らせる */
       var to = act && act.closest('#lhp-navbar') ? act.getAttribute('data-page') : '';
       if (to) { send({ type: 'page', id: to }); return; }
+      /* スマホの下に出すボタン（サイト全体の設定。lib/quick-bar.ts） */
+      if (act && act.closest('.lhp-bar')) { send({ type: 'select', id: '', kind: 'bar' }); return; }
       var holder = t && t.closest ? t.closest('[data-lhp-block]') : null;
       if (holder) send({ type: 'select', id: holder.getAttribute('data-lhp-block') || '', kind: t.closest('img,picture') ? 'image' : act ? 'button' : 'text' });
     }, true);

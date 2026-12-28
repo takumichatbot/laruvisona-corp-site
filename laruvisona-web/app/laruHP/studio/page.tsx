@@ -21,6 +21,8 @@ import { exportToHTML } from '@/lib/html-export';
 import { affOnly, NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
 import { hasSchedule, installSchedule } from '@/lib/scheduling/setup';
 import { useBookingState } from '@/components/studio/useBookingState';
+import QuickBarPanel from '@/components/studio/QuickBarPanel';
+import { readBar, type QuickBar } from '@/lib/quick-bar';
 import { arrivalDecision, canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft';
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
 import { StudioIntake, StudioMood } from '@/components/studio/StudioStart';
@@ -107,6 +109,8 @@ interface StudioSettings {
   /* 会社の情報（本人が書いた事実の控え。lib/business-facts.ts）。保存はするが、公開HTMLへは渡さない
      （toExportSettings に入れない）。undefined は以前のサイト＝鍵ごと送らない */
   businessFacts?: BusinessFacts;
+  /* スマホの下に出すボタン（lib/quick-bar.ts）。undefined は、まだ触っていないサイト＝鍵ごと送らない */
+  quickBar?: QuickBar;
 }
 
 interface StudioSite {
@@ -143,6 +147,7 @@ function toExportSettings(s: StudioSettings) {
     ...(s.design ? { design: s.design as unknown as Record<string, unknown> } : {}),
     designPreset: s.designPreset,
     globalFooter: s.globalFooter,
+    ...(s.quickBar ? { quickBar: s.quickBar } : {}),
     /* 取り消しで案を外したときも保存で外れるよう、未採用は空文字で送る
        （settings_json_patch は差分の合成なので、送らない鍵は前の値が残る） */
     styleDirection: s.styleDirection || '',
@@ -934,6 +939,7 @@ function StudioInner() {
             styleDirection: (st.styleDirection as string) || '',
             motionProfile: (st.motionProfile as string) || '',
             ...(st.businessFacts ? { businessFacts: normalizeBusinessFacts(st.businessFacts) } : {}),
+            ...(st.quickBar ? { quickBar: readBar(st) } : {}),
           },
         });
         // 電話・住所・営業時間は「検索・SEO」が出どころ。制作画面では見るだけ（保存し直さない）
@@ -1038,7 +1044,7 @@ function StudioInner() {
           site.pages[0]?.seo || EMPTY_SEO,
           /* 検索エンジンへの指示（noindex）は SEO設定画面で変える値。制作画面では編集しないので
              保存（settings_json_patch）には入れず、完成像の書き出しにだけ渡して公開と同じにする */
-          { ...toExportSettings(site.settings), ...affiliate, noIndex: savedNoIndex === true } as never,
+          { ...toExportSettings(site.settings), ...affiliate, ...(site.settings.quickBar?.on && businessInfo ? { businessInfo } : {}), noIndex: savedNoIndex === true } as never,
           site.name || '店名',
           { name: site.name, industry: intake.industry, siteId: siteId || 'studio-preview', slug: '' },
         ), formSamples)), page.id));
@@ -1047,7 +1053,7 @@ function StudioInner() {
       }
     }, 140);
     return () => clearTimeout(t);
-  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate]);
+  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate, businessInfo]);
 
   const keepComparison=()=>{
     if(uploads||!accountResolved)return;
@@ -1321,6 +1327,14 @@ function StudioInner() {
   /* ── 例文の所を、まとめて文章にする・外す（lib/draft-fill.ts。アプリと同じ） ── */
   const examples = useMemo(() => placeholderPlaces(site.pages), [site.pages]);
   const closeFill = useCallback(() => setFilling(false), []);
+  /** 完成像の、スマホの下のボタンを押したとき：その設定（サイト全体）を開く */
+  const openBar = () => { setSheetExpanded(false); setWidePreview(false); setPanel('design'); setMobileTool('settings'); window.setTimeout(() => document.querySelector('[data-quick-bar]')?.scrollIntoView({ block: 'center' }), 80); };
+  /* 新しいサイトの、本人が入れた電話番号（lib/quick-bar.ts の firstSettings）：店の情報として、最初の保存でいっしょに送る。下書きから戻ったときも同じ */
+  useEffect(() => {
+    const own = (site.settings as { businessInfo?: unknown }).businessInfo;
+    if (siteId || businessInfo || !own || typeof own !== 'object') return;
+    infoPatch.current = own as Record<string, unknown>; setBusinessInfo(own);
+  }, [site.settings, siteId, businessInfo]);
   const applyDraft = useCallback((next: { pages: Page[]; info: Record<string, string | string[]>; changed: string[] }) => {
     breakGroup();   // 「取り消す」1 回で、入れる前に戻れるように
     setSite(prev => ({ ...prev, pages: next.pages }));
@@ -1572,7 +1586,7 @@ function StudioInner() {
 
         {/* 中央: できあがりの見え方 */}
         <main className="se-canvas flex-1 min-w-0 p-4 overflow-hidden"><div className="se-canvas-hint"><span><i/>完成像を見ながら編集</span><span>写真・文字を押すと編集できます</span></div>
-          <Preview html={previewHtml} device={device} pageId={page?.id ?? ''} onPage={openPage} selectedId={selectedId} selectedField={fieldFocus} onSelect={(id,kind) => {setCraftTab('content');setSheetExpanded(false);setWidePreview(false);const b=blocks.find(x=>x.id===id);if(!b)return;setSelectedId(id);setPanel('block');setMobileTool('settings');const fields=BLOCK_DEFS[b.type]?.fields||[];const f=fields.find(f=>kind==='image'?f.type==='image':kind==='button'?f.key==='ctaText':f.type==='multiline'||f.type==='text');setFieldFocus(f?.key||'');setFocusRequest(n=>n+1);}} />
+          <Preview html={previewHtml} device={device} pageId={page?.id ?? ''} onPage={openPage} selectedId={selectedId} selectedField={fieldFocus} onSelect={(id,kind) => {if(kind==='bar'){openBar();return;}setCraftTab('content');setSheetExpanded(false);setWidePreview(false);const b=blocks.find(x=>x.id===id);if(!b)return;setSelectedId(id);setPanel('block');setMobileTool('settings');const fields=BLOCK_DEFS[b.type]?.fields||[];const f=fields.find(f=>kind==='image'?f.type==='image':kind==='button'?f.key==='ctaText':f.type==='multiline'||f.type==='text');setFieldFocus(f?.key||'');setFocusRequest(n=>n+1);}} />
         </main>
 
         {/* 右: 設定 */}
@@ -1659,6 +1673,18 @@ function StudioInner() {
                 initialTool={assistTool}
               />
               <DirectionEditor site={site} toExport={toExportSettings as never} name={site.name} seo={page?.seo||EMPTY_SEO} disabled={uploads>0} onApply={(id,opts)=>{if(uploads)return;setSite(prev=>{const plan=planStyleDirection(prev,id,opts);return {...prev,pages:plan.pages,settings:plan.settings};});setHistoryNote('選んだ案を採用しました。文章と写真は残っています。「取り消す」で採用前に戻せます。');}}/>
+              <QuickBarPanel
+                bar={site.settings.quickBar}
+                businessInfo={businessInfo}
+                pages={site.pages}
+                disabled={uploads > 0}
+                onChange={next => { if (next.on && !site.settings.quickBar?.on) setDevice('sp'); setSite(prev => ({ ...prev, settings: { ...prev.settings, quickBar: next } }), 'quick-bar'); }}
+                onInfo={patch => {
+                  // 店の情報（「検索・SEO」と同じもの）。保存のときに、ほかの項目に重ねて送る
+                  const merged = { ...((businessInfo && typeof businessInfo === 'object' ? businessInfo : {}) as Record<string, unknown>), ...patch };
+                  infoPatch.current = merged; setBusinessInfo(merged); setSite(prev => ({ ...prev, settings: { ...prev.settings } }), 'quick-bar-info');
+                }}
+              />
               <DesignPanel
                 site={site}
                 setSite={setSite}

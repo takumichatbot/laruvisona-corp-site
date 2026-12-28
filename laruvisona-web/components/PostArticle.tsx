@@ -21,15 +21,17 @@ export type PostView = {
   author: Affiliate['author'] | null;
   popular: Array<{ id: string; title: string }>;
   others: Array<{ id: string; title: string; published_at: string }>;
+  /** スマホの下に出すボタン（lib/quick-bar.ts の siteBar）。出していないサイトでは '' */
+  bar?: string;
 };
 
 /** お客さまのサイトの記事 1 本。公開ページ（app/hp/[slug]/post/[postId]）と、見本のサイト（app/hp-sample）で、同じものを出す。2026-12-28 */
-export default function PostArticle({ look, siteName, home, menu, base, post, body, hasAds, foot, author, popular, others }: PostView) {
+export default function PostArticle({ look, siteName, home, menu, base, post, body, hasAds, foot, author, popular, others, bar }: PostView) {
   const side = !!(author || popular.length || foot);
   return (
     <>
       {(hasAds || foot) && <style dangerouslySetInnerHTML={{ __html: AFF_CSS }} />}
-      <SiteFrame look={look} siteName={siteName} home={home} menu={menu}>
+      <SiteFrame look={look} siteName={siteName} home={home} menu={menu} bar={bar}>
         <main className={side ? s.withSide : undefined}>
           <article className={s.post}>
             {hasAds && <p className="aff-notice">{NOTICE.post}</p>}
