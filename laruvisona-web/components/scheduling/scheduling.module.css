@@ -17,6 +17,10 @@
 }
 /* お客さまの予約のページ：お店のサイトの色と書体（components/SiteFrame.tsx の --pl-…）。地は枠のもの */
 .public {
+  --ink: var(--pl-ink, #172d3a);
+  --muted: color-mix(in srgb, var(--ink) 72%, white);
+  --line: var(--pl-line, #dce5e7);
+  --edge: color-mix(in srgb, var(--ink) 30%, white);
   --accent: var(--pl-accent-ink, #176b60);
   --fill: var(--pl-accent, #176b60);
   --on-fill: var(--pl-on-accent, white);
@@ -133,7 +137,7 @@
 .field input,
 .field select,
 .field textarea {
-  border: 1px solid #bdcdd0;
+  border: 1px solid var(--edge, #bdcdd0);
   border-radius: 10px;
   padding: 12px;
   background: #fff;

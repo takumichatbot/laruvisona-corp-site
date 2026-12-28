@@ -8,6 +8,10 @@
   font-family: var(--pl-font);
   overflow-wrap: anywhere;
 }
+/* 見出しも、サイトで選んだ書体で（app/globals.css の h1〜h4 は、会社のページの書体。何も書かないと、見出しだけゴシックになる） */
+.frame :is(h1, h2, h3, h4) {
+  font-family: inherit;
+}
 /* 白い札をならべる画面：明るい地に、濃い文字（文字の色は lookVars の paper） */
 .paper {
   background: color-mix(in srgb, var(--pl-accent) 5%, #fbfbfa);

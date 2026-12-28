@@ -623,7 +623,7 @@ await check('予約管理：受付の設定（営業時間・担当者・設備�
   eq(cfg.services[0].price, 5500, '料金');
   // 設置・共有：予約欄を置く → 公開 → URL と QR
   const share = await screen('hp.booking', { ...S, tab: 'share' });
-  const install = block(share.json, 'steps').items[1].action;
+  const install = block(share.json, 'steps').items[2].action;
   eq(install.label, '予約の欄を置く', '設置の押せるもの');
   const placed = await press(install);
   eq(placed.status, 200, `設置 ${placed.text.slice(0, 300)}`);
