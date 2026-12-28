@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { memDb } from './_mem-db.ts';
 import { addUp, changeOf, dayStart, lastDays, LINK_ACTS, loadMany, loadNumbers, pageTitle, rateOf, readAct, type Tap } from '../lib/site-numbers.ts';
 import { weeklyReport } from '../lib/weekly-report.ts';
+import { articlePageHtml, listPageHtml } from '../lib/hp-article-html.ts';
 import { analyticsTrackingScript, parseHeatmapEvents, parsePageview, signAnalyticsSite } from '../lib/analytics-contract.ts';
 
 process.env.ANALYTICS_SIGNING_SECRET = 'a'.repeat(64);
@@ -142,4 +143,14 @@ test('毎週のメール：きのうまでの 7 日。今日の途中の数は�
   const one = weeklyReport({ ...base, bySite: base.bySite.slice(0, 1), unread: 0, hidden: 0 }).html;
   assert.doesNotMatch(one, /A 店|まだ読んでいない|まだ公開していない/);
   assert.match(weeklyReport({ ...base, bySite: Array.from({ length: 12 }, (_, i) => ({ name: `店${i}`, now })) }).html, /ほか 2 サイト/);
+});
+
+test('LARU SEO の記事のページ：検索から直接来た人も、サイトの訪問に数える。サイトの名前が無い・見つからないページには置かない', () => {
+  const site = { base: 'https://yuian.example', siteName: '結い庵', design: null, fontFamily: '', slug: 'yuian' };
+  const list = (s2: typeof site | Omit<typeof site, 'slug'>) => listPageHtml({ site: s2, items: [], page: 1, hasNext: false, index: true });
+  assert.match(list(site), /"slug":"yuian","token":"[0-9a-f]{64}","path":"\/articles"/);
+  const article = { id: 1, slug: 'hiyake', title: '日焼けした髪', html: '<p>本文</p>', metaDescription: '', thumbnailUrl: null, leadImageUrl: null, publishedAt: null, updatedAt: null, author: null, indexable: true, isPrimaryTarget: true, canonicalUrl: null };
+  assert.match(articlePageHtml({ site, article: article as never, canonical: null, index: true, related: [] }), /"path":"\/articles\/hiyake"/);
+  const { slug: _slug, ...bare } = site; void _slug;
+  assert.doesNotMatch(list(bare), /api\/pageview/);
 });

@@ -30,8 +30,9 @@ if (await p.locator('input[type="email"], input[name="email"]').count()) { await
 await p.waitForURL(/\/laruHP\/dashboard/, { timeout: 90000 });
 const H = { 'Content-Type': 'application/json', 'X-LARU-CID': 'cmp_test' };
 const api = (url, method = 'GET', body) => p.evaluate(async ([url, method, body, H]) => { const r = await fetch(url, { method, headers: H, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, json: await r.json().catch(() => null) }; }, [url, method, body, H]);
-const sites = (await api('/api/sites')).json.sites, OTHER = sites.find((x) => !x.name.startsWith(NAME)).id;
-for (const x of sites) if (x.name.startsWith(NAME)) await api(`/api/sites/${x.id}`, 'DELETE');
+for (const x of (await api('/api/sites')).json.sites) if (x.name.startsWith(NAME)) await api(`/api/sites/${x.id}`, 'DELETE');
+/** 同じ会社の、別の店（数が混ざらないことを見る） */
+const OTHER = (await api('/api/sites', 'POST', { name: `${NAME}・別の店`, industry: 'cafe', blocks_json: [{ id: 'h', type: 'hero', data: { heading: '別の店' } }], seo_json: {}, settings_json: {} })).json.site.id;
 const text = Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, type: 'paragraph', data: { text: '乾かすだけでまとまるように、切っています。ふた月たって伸びても、形が崩れないように、切る所と、切る量を決めています。' } }));
 const pages = [
   { id: 'p1', name: 'はじめに', path: '/', blocks: [{ id: 'h1', type: 'hero', data: { heading: '結い庵', subheading: '席が三つの美容室です。' } }, ...text, { id: 'c1', type: 'contact', data: { heading: 'お問い合わせ' } }] },
@@ -67,7 +68,7 @@ await check('検索から下のページに直接来た人は、訪問に数え�
 await check('問い合わせと予約：HP の欄・日時の希望・予約表に入った予約を数える。AI の電話・お店が入れた分・受け付けない時間は、サイトの数字に入れない', async () => {
   const q = await phone(); await q.goto(SITE); const f = q.locator('#contact form'); await f.locator('input[name="name"]').fill('山田 花'); await f.locator('input[name="email"]').fill('hana@example.com'); await f.locator('textarea').first().fill('はじめてです。'); await f.locator('button[type="submit"]').click();
   await until(async () => (await svc(`/contacts?site_id=eq.${ID}&select=id`)).length === 1 || '問い合わせ', '届いた'); await q.context().close();
-  await svc('/contacts', { method: 'POST', body: JSON.stringify([{ site_id: ID, type: 'booking', name: '予約 花', email: 'b@example.com', created_at: at(-2, '12:00') }, ...Array.from({ length: 6 }, (_, i) => ({ site_id: OTHER, type: 'contact', name: `別の店 ${i}`, email: 'o@example.com' }))]) });
+  await svc('/contacts', { method: 'POST', body: JSON.stringify([{ site_id: ID, type: 'booking', name: '予約 花', email: 'b@example.com', created_at: at(-2, '12:00') }, ...Array.from({ length: 6 }, (_, i) => ({ site_id: OTHER, type: 'contact', name: `別の店 ${i}`, email: 'o@example.com', created_at: at(0, '00:01') }))]) });
   const book = (n, hm) => fetch(`${API}/api/hp/scheduling`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: API }, body: JSON.stringify({ siteId: ID, action: 'reserve', name: '予約 花', email: 'b@example.com', phone: '09000000000', serviceId: 'cut', staffId: 's1', startsAt: at(n, hm), configVersion: 1, clientKey: crypto.randomUUID(), token: crypto.randomBytes(32).toString('hex') }) }).then(async (r) => [r.status, (await r.json()).appointment?.id]);
   const one = await book(2, '10:00'), two = await book(2, '13:00'); eq([one[0], two[0]], [200, 200], '予約');
   // 2 つめを、AI の電話が受けた予約に（lib/scheduling/ai-booking.ts の印と同じ）
@@ -92,7 +93,6 @@ await check('ヒートマップ：ページごとに分かれる。下のペー�
   await p.locator('#heat-page').selectOption('/menu'); await p.waitForFunction((m) => document.body.innerText.includes(`この30日・${m} 回`), menu); await p.getByRole('button', { name: '読まれた所' }).click(); await p.getByText('最後まで読んだ').waitFor(); is((await p.locator('main, .shell-main').first().innerText()).includes('最後まで読んだ'), '深さ'); await p.screenshot({ path: `${OUT}/3-heat.png`, fullPage: true });
 });
 await check('画面の例外なし', async () => eq(errors, [], '例外'));
-for (const x of (await svc(`/contacts?site_id=eq.${OTHER}&name=like.*別の店*&select=id`))) await svc(`/contacts?id=eq.${x.id}`, { method: 'DELETE' });
-await api(`/api/sites/${ID}`, 'DELETE');
+for (const x of [ID, OTHER]) await api(`/api/sites/${x}`, 'DELETE');
 await b.close();
 console.log(`\n${good} OK / ${ng.length} NG｜${OUT}`); process.exit(ng.length ? 1 : 0);

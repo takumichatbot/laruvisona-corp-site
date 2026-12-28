@@ -68,6 +68,7 @@ await step('公開ページ', async () => {
   await p.locator('#meeting').scrollIntoViewIfNeeded(); await p.waitForTimeout(1500); await p.locator('#meeting').screenshot({ path: `${OUT}/public.png` });
   await part(p).getByRole('button', { name: '10:30' }).click(); await part(p).getByRole('button', { name: 'この時間で予約する' }).click(); ok('日時を選んで、予約できる', /予約を受け付けました/.test(await p.evaluate(() => document.querySelector('laru-schedule').shadowRoot.textContent)));
   await p.waitForTimeout(8500); ok('8 秒たっても、部品のまま。画面の例外なし', (await p.locator('laru-schedule').count()) === 1 && !errors.length, errors); await close();
+  const acts = await svc(`/heatmap_events?site_id=eq.${site.id}&path=like.act:*&select=path`); ok('「アクセス」の予約の数に入る（受け付けた知らせを 1 回だけ数える）', acts.map((x) => x.path).join() === 'act:meet:/', acts);
   const n = await open(PAGE, { scripts: false }); ok('スクリプトの動かない端末：日程調整のページへの行き先が出る', (await n.p.locator('noscript').count()) > 0 && (await n.p.content()).includes('https://larubot.tokyo/meet/mihon/30min')); await n.close();
 });
 await step('うまくいかないとき', async () => {

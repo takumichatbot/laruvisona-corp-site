@@ -39,7 +39,7 @@ const Card = ({ title, note, children }: { title: string; note?: string; childre
   <section className={`${CARD} p-5 sm:p-6`}>
     <div className="flex items-baseline justify-between gap-3 mb-4">
       <h2 className="font-bold text-sm text-gray-900">{title}</h2>
-      {note && <span className="text-xs text-gray-500">{note}</span>}
+      {note && <span className="text-xs text-gray-500 whitespace-nowrap">{note}</span>}
     </div>
     {children}
   </section>
@@ -48,14 +48,14 @@ const Card = ({ title, note, children }: { title: string; note?: string; childre
 function Kpi({ label, value, now, before, period, href }: { label: string; value: string; now?: number; before?: number; period: Period; href?: string }) {
   const c = now === undefined || before === undefined ? null : changeOf(now, before);
   const inner = (
-    <>
+    <div className="w-full">
       <p className="text-xs font-semibold text-gray-600">{label}</p>
       <p className="text-2xl font-black text-gray-900 mt-1">{value}</p>
       <p className={`text-[11px] mt-1 ${c === null || c === 0 ? 'text-gray-500' : c > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>{c === null ? ' ' : `前の${period}日より ${c > 0 ? '+' : ''}${c}%`}</p>
-    </>
+    </div>
   );
   const cls = `${CARD} px-5 py-4 block`;
-  return href ? <Link href={href} className={`${cls} hover:border-sky-300 transition-colors`}>{inner}</Link> : <div className={cls}>{inner}</div>;
+  return href ? <Link href={href} className={`${cls} !items-start hover:border-sky-300 transition-colors`}>{inner}</Link> : <div className={cls}>{inner}</div>;
 }
 
 function VisitChart({ data, period }: { data: NumbersReply; period: Period }) {
@@ -70,14 +70,16 @@ function VisitChart({ data, period }: { data: NumbersReply; period: Period }) {
         style={{ backgroundImage: 'linear-gradient(to bottom, #eef2f7 1px, transparent 1px)', backgroundSize: '100% 50%' }}>
         {list.map((b) => (
           <div key={b.key} onMouseEnter={() => setAt(b.key)} onClick={() => setAt(b.key)} className="relative flex-1 h-full flex items-end justify-center cursor-default">
-            <span className={`block w-full max-w-[28px] rounded-t transition-colors ${at === b.key ? 'bg-sky-700' : 'bg-sky-400'}`} style={{ height: b.views ? `${Math.max(2, (b.views / max) * 100)}%` : 0 }} />
+            <span className={`block w-full max-w-[28px] rounded-t transition-colors ${at === b.key ? 'bg-sky-700' : 'bg-sky-500'}`} style={{ height: b.views ? `${Math.max(2, (b.views / max) * 100)}%` : 0 }} />
           </div>
         ))}
       </div>
       <div aria-hidden="true" className="flex gap-[2px] h-3 items-center">
         {list.map((b) => <span key={b.key} className="flex-1 flex justify-center">{results(b) && <i className="block w-1.5 h-1.5 rounded-full bg-emerald-600" />}</span>)}
       </div>
-      <div className="flex justify-between text-[11px] text-gray-500"><span>{md(data.days[0].date)}</span><span>{md(data.days[data.days.length - 1].date)}</span></div>
+      {list.length <= 7
+        ? <div aria-hidden="true" className="flex gap-[2px] text-[11px] text-gray-500">{list.map((b) => <span key={b.key} className="flex-1 text-center">{md(b.key)}</span>)}</div>
+        : <div aria-hidden="true" className="flex justify-between text-[11px] text-gray-500"><span>{md(data.days[0].date)}</span><span>{md(data.days[data.days.length - 1].date)}</span></div>}
       {any && <p className="flex items-center gap-1.5 text-[11px] text-gray-600 mt-2"><i aria-hidden="true" className="block w-1.5 h-1.5 rounded-full bg-emerald-600" />問い合わせや予約があった{period === '90' ? '週' : '日'}</p>}
       <details className="mt-4">
         <summary className="text-xs font-semibold text-sky-700 cursor-pointer">表で見る</summary>
@@ -101,7 +103,7 @@ const Rows = ({ list, unit }: { list: Array<{ key: string; label: string; value:
       {list.map((x) => (
         <li key={x.key}>
           <div className="flex items-baseline justify-between gap-3 text-xs"><span className="text-gray-700 font-medium truncate">{x.label}</span><span className="font-bold text-gray-900 whitespace-nowrap">{num(x.value)} {unit}</span></div>
-          <div className="bg-gray-100 rounded-full h-1.5 mt-1.5"><div className="bg-sky-400 h-1.5 rounded-full" style={{ width: `${(x.value / max) * 100}%` }} /></div>
+          <div className="bg-gray-100 rounded-full h-1.5 mt-1.5"><div className="bg-sky-500 h-1.5 rounded-full" style={{ width: `${(x.value / max) * 100}%` }} /></div>
         </li>
       ))}
     </ul>
@@ -181,7 +183,7 @@ export default function AnalyticsPage() {
               <Kpi label="つながった割合" value={n.rate === null ? '—' : `${n.rate.toFixed(1)}%`} period={period} />
             </div>
 
-            <Card title="電話・LINE・地図が押された数" note="サイトの中のボタンとリンク">
+            <Card title="電話・LINE・地図が押された数">
               <div className="grid grid-cols-3 gap-3">
                 {kinds.map((k) => { const Icon = TAP_ICON[k]; return (
                   <div key={k} className="flex items-center gap-3 min-w-0">
@@ -206,7 +208,7 @@ export default function AnalyticsPage() {
               )}
             </Card>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-start">
               {n.pages.length > 1 && <Card title="見られたページ" note="開かれた回数"><Rows unit="回" list={n.pages.map((p) => ({ key: p.path, label: p.name, value: p.views }))} /></Card>}
               <div className="space-y-5">
                 {n.rate !== null && (
