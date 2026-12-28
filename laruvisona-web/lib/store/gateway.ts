@@ -235,6 +235,12 @@ async function readSub(db: Db, storeRef: string): Promise<SubRow | null> {
   return (data as SubRow | null) ?? null;
 }
 
+/** その会社が、アプリで買った定期購入（product：larubot の商品は bot.starter.monthly・HP は hp:hp:monthly の形）。読めなければ null */
+export async function companyProducts(db: Db, cid: string): Promise<Array<Pick<SubRow, 'product' | 'state'>> | null> {
+  const { data, error } = await db.from('laruhp_store_subscriptions').select('product, state').eq('cid', cid).limit(200);
+  return error ? null : data ?? [];
+}
+
 async function markSent(db: Db, table: string, storeRef: string, error: string | null) {
   await db.from(table).update(error ? { send_error: error } : { sent_at: new Date().toISOString(), send_error: null }).eq('store_ref', storeRef);
 }

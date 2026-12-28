@@ -121,5 +121,5 @@ test('LARUbot・LARU CALL の画面から、サイトを書かずに開く：予
   assert.equal(sc.title, '予約管理'); assert.ok(a.calls.some((c) => c.path.startsWith(`/api/sites/${SITE}/schedule`)), '受け付けているサイトを開く'); assert.deepEqual(a.env.params, {}, '元の行き先は変えない');
   // どのサイトも受け付けていなければ、新しく直したサイト
   const n = bare('admin', sites, { sites: tables.sites, hp_booking_calendars: [] }); await hpRegistry.screen('hp.booking', n.env).catch(() => null); assert.ok(n.calls.some((c) => c.path.startsWith(`/api/sites/${S2}/schedule`)), '一覧の先頭');
-  for (const [perm, can] of [['admin', true], ['member', false]] as const) { const none = await hpRegistry.screen('hp.booking', bare(perm, [], { sites: [] }).env); const b = none.blocks[0]; assert.deepEqual([none.blocks.length, b.type === 'note' && !!b.action], [1, can], perm); }
+  for (const [perm, can] of [['admin', true], ['member', false]] as const) { const none = await hpRegistry.screen('hp.booking', bare(perm, [], { sites: [] }).env); const b = none.blocks.at(-1)!; assert.deepEqual([none.blocks.length, b.type === 'note' && !!b.action], [can ? 2 : 1, can], perm); }
 });

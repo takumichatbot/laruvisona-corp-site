@@ -1,6 +1,6 @@
 import { revalidatePath } from 'next/cache';
 import { hpServerClientFromEnv } from '@/lib/laru-auth/hp-server-client';
-import { PAGE_NEEDS_PLAN, pagePlan, setBookingPage, type PageSite } from '@/lib/scheduling/booking-page';
+import { PAGE_LATE, PAGE_NEEDS_PLAN, pagePlan, setBookingPage, type PageSite } from '@/lib/scheduling/booking-page';
 import { seatsReady } from '@/lib/scheduling/seats-ready';
 import { fail, owner, readBody, reply } from '@/lib/scheduling/server';
 
@@ -25,7 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if ((calendar.data as { on?: unknown } | null)?.on !== true) return reply({ error: '先に、「受付ルール」で、オンライン予約の受け付けを始めてください' }, 409);
     const plan = await pagePlan(auth.db, cid, hpServerClientFromEnv());
     if (plan === 'unknown') return reply({ error: 'ご契約を確かめられませんでした。時間をおいて、もう一度お試しください' }, 503);
-    if (plan === 'none') return reply({ error: PAGE_NEEDS_PLAN, code: 'plan' }, 403);
+    if (plan !== 'ok') return reply({ error: plan === 'late' ? PAGE_LATE : PAGE_NEEDS_PLAN, code: 'plan' }, 403);
   }
   if (!(await setBookingPage(auth.db, site, open))) return reply({ error: '保存できませんでした。時間をおいて、もう一度お試しください' }, 503);
   if (site.slug) revalidatePath(`/hp/${site.slug}`);

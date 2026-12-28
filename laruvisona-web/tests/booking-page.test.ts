@@ -5,6 +5,7 @@ import type { Env, OpEnv } from '../lib/app-screens/registry.ts';
 import { AppFail, type Block, type Screen } from '../lib/app-screens/wire.ts';
 import { hpRegistry } from '../lib/app-screens/hp/index.ts';
 import type { HpContext } from '../lib/hp-account/context.ts';
+import { endedMailHtml, type EndedMail } from '../lib/hp-account/company-sites.ts';
 import { keepServerOwnedSettings } from '../lib/laru-entitlement.ts';
 import { LarubotApiError } from '../lib/laru-auth/hp-server-client.ts';
 import { publicLook, settingsLook } from '../lib/public-look.ts';
@@ -33,9 +34,10 @@ test('出してよい契約：LARU HP・アプリで買った LARUbot と LARU C
   const hp = plans([{ ...free, plan: 'hp' }]);
   assert.equal(await pagePlan(hp, 'cmp_a', larubot(new Error('呼ばない'))), 'ok');
   assert.equal(await pagePlan(plans([{ ...free, plan: 'hp', subscription_status: 'canceled' }]), 'cmp_a', larubot(1)), 'none');
+  assert.equal(await pagePlan(plans([{ ...free, plan: 'hp', subscription_status: 'past_due' }]), 'cmp_a', larubot(1)), 'late', 'お支払いの遅れでは、出ているものを閉じない');
   // 商品の名前は、買ったときに控える形（lib/store/gateway.ts）と同じ作り方で
   const bought = (service: string, state: string) => STORE_CATALOG.filter((x) => x.service === service).map((x) => ({ cid: 'cmp_a', product: x.larubotProduct ?? productKey(x), state }));
-  for (const [service, state, want] of [['bot', 'active', 'ok'], ['call', 'grace', 'ok'], ['hp', 'billing_retry', 'ok'], ['seo', 'active', 'none'], ['bot', 'expired', 'none']] as const)
+  for (const [service, state, want] of [['bot', 'active', 'ok'], ['call', 'grace', 'ok'], ['hp', 'trial', 'ok'], ['call', 'billing_retry', 'late'], ['seo', 'active', 'none'], ['seo', 'billing_retry', 'none'], ['bot', 'expired', 'none']] as const)
     for (const row of bought(service, state)) assert.equal(await pagePlan(plans([free], [row]), 'cmp_a', larubot(1)), want, `${row.product} ${state}`);
   assert.deepEqual([await pagePlan(plans([free]), 'cmp_a', larubot(3)), await pagePlan(plans([free]), 'cmp_a', larubot(1)), await pagePlan(plans([]), 'cmp_a', larubot(5))], ['ok', 'none', 'ok'], '日程調整のリンクは、無料が 1 本・有料はもっと');
 });
@@ -47,16 +49,19 @@ test('確かめられないときは unknown（閉じない）。larubot に無�
   assert.equal(await pagePlan(plans([{ ...free, is_suspended: true }], [{ cid: 'cmp_a', product: 'bot.starter.monthly', state: 'active' }]), 'cmp_a', larubot(9)), 'none');
 });
 
-test('毎晩：契約が無くなった会社の予約のページだけを閉じる。公開したサイトは、印だけを外す。確かめられない会社は、そのまま', async () => {
+test('毎晩：契約が無くなった会社の予約のページだけを閉じて、会社の人へ知らせる。公開したサイトは、印だけを外す。確かめられない会社は、そのまま', async () => {
   const site = (id: string, cid: string, published = false): MemRow => ({ id, company_public_id: cid, published, slug: id, custom_domain: null, updated_at: 'v1', settings_json: { bookingOnly: true, businessInfo: { phone: '03' } } });
   const rows = [site('s1', 'cmp_ok'), site('s2', 'cmp_end'), site('s3', 'cmp_ok', true), site('s4', 'cmp_wait'), { ...site('s5', 'cmp_end'), settings_json: {} }];
   // memDb は ->> の値を文字にしないので、印の列で絞る所だけ合わせる
-  const db = memDb({ sites: rows, laruhp_company_plans: [{ ...free, cid: 'cmp_ok', plan: 'hp' }, { ...free, cid: 'cmp_end' }, { ...free, cid: 'cmp_wait' }], laruhp_store_subscriptions: [] });
+  const db = memDb({ profiles: [{ id: 'u1', email: 'owner@example.com', larubot_company_public_id: 'cmp_end', last_login_at: '2026-12-01' }], sites: rows.map((s) => Object.assign(s, { name: `店 ${String(s.id)}` })), laruhp_company_plans: [{ ...free, cid: 'cmp_ok', plan: 'hp' }, { ...free, cid: 'cmp_end' }, { ...free, cid: 'cmp_wait' }], laruhp_store_subscriptions: [] });
   const from = db.from, only = { ...db, from: (t: string) => { const q = from(t); const eq = q.eq; q.eq = ((k: string, v: unknown) => eq(k, k === 'settings_json->>bookingOnly' ? true : v)) as typeof q.eq; return q; } };
-  const r = await sweepBookingPages(only, { meetings: async (cid: string) => { if (cid === 'cmp_wait') throw new Error('down'); return { items: [], max: 1 } as never; } });
+  const mails: EndedMail[] = [];
+  const r = await sweepBookingPages(only, { meetings: async (cid: string) => { if (cid === 'cmp_wait') throw new Error('down'); return { items: [], max: 1 } as never; } }, async (m) => { mails.push(m); return true; });
   assert.deepEqual(r, { open: 1, closed: 1, tidied: 1, unknown: 1 });
   assert.deepEqual(rows.map((s) => isBookingOnly(s.settings_json)), [true, false, false, true, false]);
   assert.deepEqual((rows[1].settings_json as MemRow).businessInfo, { phone: '03' }, 'ほかの設定は残す');
+  assert.deepEqual(mails.map((m) => [m.to, m.sites.map((s) => s.name), /\/hp\/s2\/reserve$/.test(m.sites[0].url)]), [['owner@example.com', ['店 s2'], true]]);
+  const html = endedMailHtml(mails[0].sites, 'https://laruvisona.jp', 'booking'); assert.match(html, /予約のページを閉じました/); assert.match(html, /laruvisona\.jp\/laruHP\/booking\/schedule/); assert.doesNotMatch(html, /サイトを非公開/);
   assert.equal(await sweepBookingPages(memDb({}, { fail: () => true }), null), null);
 });
 
