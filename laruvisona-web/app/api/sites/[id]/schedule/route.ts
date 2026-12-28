@@ -16,6 +16,8 @@ import { ownFacts } from "@/lib/site-own-facts";
 import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
 import { busyStaff, calendarsChanged } from "@/lib/scheduling/staff-calendar";
 import { answersOf, viaOf } from "@/lib/scheduling/ai-booking";
+import { readAnswers, usesSeats } from "@/lib/scheduling/seats";
+import { seatsReady } from "@/lib/scheduling/seats-ready";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 /** サイトの営業時間：検索向けの情報（SEO設定）に入っていればそれを、無ければ「営業時間」の節を読む */
@@ -45,6 +47,8 @@ export async function GET(req: Request, { params }: Context) {
   if (!validDay(day)) return reply({ error: "日付を確認してください" }, 400);
   const from = new Date(day + "T00:00:00+09:00"),
     to = new Date(from.getTime() + 86400000);
+  // 人数・席の数・聞くこと（DB の段 21）。まだ無い DB では、画面にも出さない
+  const seats = await seatsReady(auth.db);
   const [calendar, appointments, events] = await Promise.all([
     auth.db
       .from("hp_booking_calendars")
@@ -54,7 +58,7 @@ export async function GET(req: Request, { params }: Context) {
     auth.db
       .from("hp_appointments")
       .select(
-        "id,service_id,service_name,staff_id,staff_name,resource_id,resource_name,starts_at,ends_at,price,name,email,phone,status,revision,payment_status,hold_until,request_hash",
+        ("id,service_id,service_name,staff_id,staff_name,resource_id,resource_name,starts_at,ends_at,price,name,email,phone,status,revision,payment_status,hold_until,request_hash" + (seats ? ",party,answers" : "")) as "*",
       )
       .eq("site_id", id)
       .gte("starts_at", from.toISOString())
@@ -117,10 +121,11 @@ export async function GET(req: Request, { params }: Context) {
     version: calendar.data?.version || 0,
     day,
     // request_hash は、受け付けない時間をまとめるためだけに読む（画面には渡さない）
-    appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined, ...(via[a.id] ? { via: via[a.id] } : {}), ...(answers[a.id] ? { answers: answers[a.id] } : {}) })),
+    appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined, ...(via[a.id] ? { via: via[a.id] } : {}), ...(answers[a.id] && !(a.answers?.length) ? { answers: answers[a.id] } : {}) })),
     // お店の人が決めた「受け付けない時間」（lib/scheduling/shop-booking.ts）
     blocks: blockRows(appointments.data || []),
     events: events.data,
+    ...(seats ? { seats: true } : {}),
     ...(month ? { month } : {}),
     ...(old === undefined ? {} : { old }),
   });
@@ -139,6 +144,9 @@ export async function PUT(req: Request, { params }: Context) {
   } catch (e) {
     return reply({ error: (e as Error).message }, 400);
   }
+  // 新しい項目（人数・席の数・聞くこと）は、DB の用意ができてから
+  if (usesSeats(config) && !(await seatsReady(auth.db)))
+    return reply({ error: "人数と席の数の設定は、いま準備しています。もうしばらくお待ちください" }, 409);
   if (config.paymentMode === "prepay") {
     // LARU アカウントの形：入金先は会社の口座（ショップと同じ。larubot が持つ）。控え（DB の関数が見る）も今の状態にしてから保存する
     const scope = auth.ctx.scope;
@@ -188,11 +196,18 @@ export async function POST(req: Request, { params }: Context) {
   }
   if (b.action !== "create") return reply({ error: "入力を確認してください" }, 400);
   const service = config.services.find((x) => x.id === t("serviceId"));
+  let answers;
+  try {
+    // お店の人が入れるときは、聞いていないことがあってもよい
+    answers = service ? readAnswers(service, b.answers, false) : [];
+  } catch (e) {
+    return reply({ error: (e as Error).message }, 400);
+  }
   const planned = service
     ? await busyStaff(auth.db, id, config, { startsAt: t("startsAt"), minutes: typeof b.duration === "number" ? b.duration : service.duration, staffIds: t("staffId") ? [t("staffId")] : service.staffIds })
     : new Set<string>();
   const r = await createShopBooking(auth.db, id, config, {
-    serviceId: t("serviceId"), staffId: t("staffId"), startsAt: t("startsAt"), name: t("name"), phone: t("phone"), email: t("email"),
+    serviceId: t("serviceId"), staffId: t("staffId"), startsAt: t("startsAt"), name: t("name"), phone: t("phone"), email: t("email"), party: b.party, answers,
     ...(typeof b.duration === "number" ? { duration: b.duration } : {}),
   }, new Date(), planned);
   if ("error" in r) return reply({ error: r.error, field: r.field }, r.status);
@@ -233,7 +248,7 @@ export async function PATCH(req: Request, { params }: Context) {
   if (
     typeof b.id !== "string" ||
     !uuidPattern.test(b.id) ||
-    !["cancel", "reschedule"].includes(String(b.action)) ||
+    !["cancel", "reschedule", "party"].includes(String(b.action)) ||
     !Number.isInteger(b.revision)
   )
     return reply({ error: "予約を読み直してください" }, 400);
@@ -244,6 +259,10 @@ export async function PATCH(req: Request, { params }: Context) {
       typeof b.staffId !== "string")
   )
     return reply({ error: "日時を確認してください" }, 400);
+  // 人数を変える（人数だけ・日時と一緒のどちらでも）
+  const party = b.party === undefined || b.party === null || b.action === "cancel" ? null : Number(b.party);
+  if ((party !== null && !(Number.isInteger(party) && party >= 1 && party <= 200)) || (b.action === "party" && party === null))
+    return reply({ error: "人数を確認してください" }, 400);
   const result = await auth.db.rpc("hp_schedule_change", {
     p_site: id,
     p_id: b.id,
@@ -253,6 +272,7 @@ export async function PATCH(req: Request, { params }: Context) {
     p_start: b.action === "reschedule" ? b.startsAt : null,
     p_staff: b.staffId || null,
     p_revision: b.revision,
+    ...(party ? { p_party: party } : {}),
   });
   if (result.error) return fail(result.error);
   if (result.data.payment_status === "refund_pending") {

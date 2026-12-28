@@ -1,4 +1,5 @@
 import { lateRule } from "@/lib/scheduling/mail";
+import { seatsReady } from "@/lib/scheduling/seats-ready";
 import { bookingReturnUrl, paymentService, paymentsAvailable } from "@/lib/scheduling/payments";
 import { merchantStatus } from "@/lib/scheduling/merchant";
 import { syncCompanyMerchant } from "@/lib/hp-account/company-merchant";
@@ -24,6 +25,7 @@ import {
 } from "@/lib/scheduling/server";
 import { addDays } from "@/lib/scheduling/open-day";
 import { nextOpenDay, openDays } from "@/lib/scheduling/open-days";
+import { partyOf, readAnswers, type Answer } from "@/lib/scheduling/seats";
 import { freeSlots, linkedPeople, staffFor } from "@/lib/scheduling/staff-calendar";
 export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
@@ -68,7 +70,8 @@ export async function GET(req: Request) {
   const publicConfig = {
     version: calendar.version,
     paymentMode: config.paymentMode || "onsite",
-    services: config.services.map((x) => ({ ...x, kana: undefined, resourceIds: [] })),
+    // 席の数・定員そのものは出さない（受け方だけ）
+    services: config.services.map((x) => ({ ...x, kana: undefined, resourceIds: [], ...(x.seat ? { seat: { by: x.seat.by } } : {}) })),
     staff: config.staff.map(({ id, name }) => ({ id, name })),
     advanceDays: config.advanceDays,
     cancelHours: config.cancelHours,
@@ -76,7 +79,14 @@ export async function GET(req: Request) {
     ...(lateRule(config) ? { cancelNote: lateRule(config) } : {}),
   };
   if ((!day && !from) || !service) return reply({ config: publicConfig, name: site.name });
-  let ignore = null;
+  const menu = config.services.find((x) => x.id === service);
+  let ignore = null,
+    party: number | null = null;
+  try {
+    if (menu) party = partyOf(menu, q.get("party"));
+  } catch (e) {
+    return reply({ error: (e as Error).message }, 400);
+  }
   if (q.get("appointmentId")) {
     const id = q.get("appointmentId")!,
       token = uuidPattern.test(id) ? await managementToken(db, siteId, id, req) : null;
@@ -96,8 +106,8 @@ export async function GET(req: Request) {
     ignore = id;
   }
   if (from) {
-    if (!config.services.some((x) => x.id === service)) return reply({ error: "メニューを選び直してください" }, 400);
-    const at = { serviceId: service, staffId: q.get("staffId") || "", ignore };
+    if (!menu) return reply({ error: "メニューを選び直してください" }, 400);
+    const at = { serviceId: service, staffId: menu.seat ? "" : q.get("staffId") || "", ignore, party };
     try {
       const table = await openDays(db, siteId, config, { ...at, from, days });
       return reply({ days: table, ...(table.some((x) => x.slots.length) ? {} : { nextDay: await nextOpenDay(db, siteId, config, { ...at, from: addDays(from, days) }) }) });
@@ -107,7 +117,7 @@ export async function GET(req: Request) {
   }
   let slots;
   try {
-    slots = await freeSlots(db, siteId, config, { serviceId: service, staffId: q.get("staffId") || "", day: day!, ignore });
+    slots = await freeSlots(db, siteId, config, { serviceId: service, staffId: menu?.seat ? "" : q.get("staffId") || "", day: day!, ignore, party });
   } catch (e) {
     return fail(e as { code?: string; message?: string });
   }
@@ -115,7 +125,7 @@ export async function GET(req: Request) {
   // 空きの無い日：次に空いている日を、一緒に返す（lib/scheduling/open-days.ts）
   const nextDay = slots.length
     ? undefined
-    : await nextOpenDay(db, siteId, config, { serviceId: service, staffId: q.get("staffId") || "", from: day!, ignore });
+    : await nextOpenDay(db, siteId, config, { serviceId: service, staffId: menu?.seat ? "" : q.get("staffId") || "", from: day!, ignore, party });
   return reply({
     ...(nextDay !== undefined ? { nextDay } : {}),
     slots: slots
@@ -160,7 +170,8 @@ export async function POST(req: Request) {
     const r = await db
       .from("hp_appointments")
       .select(
-        "id,service_id,service_name,staff_id,staff_name,resource_name,starts_at,ends_at,price,name,email,phone,status,revision,payment_status,hold_until",
+        // 人数の列（DB の段 21）は、あるときだけ
+        "id,service_id,service_name,staff_id,staff_name,resource_name,starts_at,ends_at,price,name,email,phone,status,revision,payment_status,hold_until" + ((await seatsReady(db)) ? ",party" : "") as "*",
       )
       .eq("site_id", b.siteId)
       .eq("client_key", b.clientKey)
@@ -194,21 +205,30 @@ export async function POST(req: Request) {
       } catch {return reply({error:"決済の状態を確認できませんでした"},503);}
     }
     // 担当者の予定表をつないでいるお店：決める直前に、いまの予定をもう一度見る（おまかせのときは、空いている人を選ぶ）
-    let who: string | null = input.staffId;
+    let who: string | null = input.staffId, asked: { party?: number; answers?: Answer[] } = {};
     try {
-      const config = calendar.data ? parseSchedule(calendar.data.config) : null;
+      const config = calendar.data ? parseSchedule(calendar.data.config) : null, menu = config?.services.find((x) => x.id === input.serviceId);
+      // 人数と、予約のときに聞くこと（決めてあるメニューだけ）
+      try {
+        const party = menu ? partyOf(menu, b.party) : null, answers = menu ? readAnswers(menu, b.answers, true) : [];
+        asked = { ...(party ? { party } : {}), ...(answers.length ? { answers } : {}) };
+      } catch (e) {
+        // もう入っている予約の送り直しなら、下の関数が、その予約を返す（あいだにお店が設定を変えても、断らない）
+        if (!(await again(db, b.siteId, input.clientKey))) return reply({ error: (e as Error).message }, 400);
+      }
+      if (menu?.seat) who = "";
       // もう入っている予約の送り直し（通信が切れたとき）は、DB の関数が、その予約を返す
-      if (config && linkedPeople(config, input.serviceId, input.staffId).length && !(await again(db, b.siteId, input.clientKey)))
-        who = await staffFor(db, b.siteId, config, input);
+      else if (config && linkedPeople(config, input.serviceId, input.staffId).length && !(await again(db, b.siteId, input.clientKey)))
+        who = await staffFor(db, b.siteId, config, { ...input, party: asked.party });
     } catch (e) {
       return fail(e as { code?: string; message?: string });
     }
     if (who === null) return fail({ message: "slot_taken" });
     const result = await db.rpc("hp_schedule_book", {
       p_site: b.siteId,
-      p_input: { ...input, staffId: who },
+      p_input: { ...input, staffId: who, ...asked },
       p_token_hash: hash(b.token as string),
-      p_request_hash: hash(JSON.stringify(input)),
+      p_request_hash: hash(JSON.stringify({ ...input, ...asked })),
     });
     if (result.error) return fail(result.error);
     if (result.data.status === "pending_payment") return reply({appointment:result.data});
@@ -238,7 +258,7 @@ export async function POST(req: Request) {
     } catch{return reply({error:"決済状態を確認できませんでした。再確認してください。状況が分かるまで二重にお支払いしないでください"},503);}
   }
   if (
-    !["lookup", "cancel", "reschedule"].includes(String(b.action)) ||
+    !["lookup", "cancel", "reschedule", "party"].includes(String(b.action)) ||
     typeof b.id !== "string" ||
     !uuidPattern.test(b.id)
   )
@@ -258,6 +278,10 @@ export async function POST(req: Request) {
       typeof b.staffId !== "string")
   )
     return reply({ error: "日時を選び直してください" }, 400);
+  // 人数を変える（人数だけ・日時と一緒のどちらでも）
+  const party = b.party === undefined || b.party === null ? null : Number(b.party);
+  if ((party !== null && !(Number.isInteger(party) && party >= 1 && party <= 200)) || (b.action === "party" && party === null))
+    return reply({ error: "人数を選び直してください" }, 400);
   let who = b.action === "reschedule" ? String(b.staffId) : null;
   if (b.action === "reschedule") {
     // 担当者の予定表をつないでいるお店：変える先の時間も、いまの予定を見てから
@@ -265,8 +289,9 @@ export async function POST(req: Request) {
       const calendar = await db.from("hp_booking_calendars").select("config").eq("site_id", b.siteId).maybeSingle();
       const config = calendar.data ? parseSchedule(calendar.data.config) : null;
       if (config?.staff.some((p) => p.member)) {
-        const a = await db.from("hp_appointments").select("service_id").eq("site_id", b.siteId).eq("id", b.id).maybeSingle();
-        if (a.data) who = await staffFor(db, b.siteId, config, { serviceId: a.data.service_id, staffId: who ?? "", startsAt: String(b.startsAt), ignore: b.id });
+        const a = await db.from("hp_appointments").select(((await seatsReady(db)) ? "service_id,party" : "service_id") as "*").eq("site_id", b.siteId).eq("id", b.id).maybeSingle();
+        const was = a.data as { service_id: string; party?: number | null } | null;
+        if (was) who = await staffFor(db, b.siteId, config, { serviceId: was.service_id, staffId: who ?? "", startsAt: String(b.startsAt), ignore: b.id, party: party ?? was.party });
       }
     } catch (e) {
       return fail(e as { code?: string; message?: string });
@@ -282,6 +307,7 @@ export async function POST(req: Request) {
     p_start: b.action === "reschedule" ? b.startsAt : null,
     p_staff: who,
     p_revision: b.revision || null,
+    ...(party && b.action !== "lookup" && b.action !== "cancel" ? { p_party: party } : {}),
   });
   if (result.error) return fail(result.error);
   if (result.data.payment_status && result.data.payment_status !== "onsite") {

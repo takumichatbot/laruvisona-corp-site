@@ -52,7 +52,7 @@ export function appointmentItem(r: Row, base: string): CustomerItem | null {
   if ((r.status !== 'confirmed' && r.status !== 'canceled') || r.service_id === BLOCK) return null;
   const when = String(r.starts_at), staff = text(r.staff_name, 40);
   return item({ ref: `booking:${r.id}`, kind: 'booking', at: r.created_at, name: r.name, email: r.email, phone: r.phone, amount: yen(r.price), cancelled: r.status === 'canceled',
-    title: `${text(r.service_name, 80)}（${dateLabel(when)}${staff ? `・${staff}` : ''}）`, url: page(base, 'booking/schedule', { siteId: String(r.site_id), date: jstDay(new Date(when)), id: String(r.id) }) });
+    title: `${text(r.service_name, 80)}（${dateLabel(when)}${Number(r.party) > 0 ? `・${Number(r.party)} 名` : ''}${staff ? `・${staff}` : ''}）`, url: page(base, 'booking/schedule', { siteId: String(r.site_id), date: jstDay(new Date(when)), id: String(r.id) }) });
 }
 export function orderItem(r: Row, base: string): CustomerItem | null {
   const items = (Array.isArray(r.items) ? r.items : []).map(objOf), first = text(items[0]?.name, 80) || 'ご注文';

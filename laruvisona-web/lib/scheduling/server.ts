@@ -36,6 +36,9 @@ export function fail(error: { code?: string; message?: string } | null) {
     ],
     not_found: [404, "予約情報が見つかりません"],
     slot_taken: [409, "この時間は埋まりました。別の時間をお選びください"],
+    party_invalid: [400, "人数を選び直してください"],
+    party_full: [409, "この時間は、その人数で入れる席がありません。人数か日時を変えてください"],
+    party_paid: [409, "お支払いが済んだご予約の人数は、変えられません。お店へお問い合わせください"],
     config_conflict: [
       409,
       "別の画面で設定が変わりました。読み直してから保存してください",
