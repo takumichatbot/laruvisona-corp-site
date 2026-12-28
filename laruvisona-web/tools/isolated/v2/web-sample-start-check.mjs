@@ -51,9 +51,9 @@ await check('使わない所を外す：例文が消え、空になったペー�
 await check('見本を見比べて、別の見本から来たとき：質問に答えただけなら、選んだ見本で始まる（答えは残る）。もう作ってあれば、失くさないように聞いてから', async () => {
   const go = async (q) => { await p.goto(`${API}/laruHP/studio?${q}`); await p.waitForTimeout(400); };
   await go('industry=hotel&sample=ryokan'); await p.locator('main[data-ready=true]').waitFor(); await p.locator('.ls-field input').first().fill(NAME); await next(); is((await options())[0] === '見本「旅宿 みなも」と同じ形*', '旅館');
-  await go('industry=construction&sample=kurashi'); await p.locator('main[data-ready=true]').waitFor(); await p.waitForFunction((n) => document.querySelector('.ls-field input')?.value === n, NAME); await frame('.ls-live-side').locator('.lhp-nav-link', { hasText: 'つくった家' }).waitFor(); await next(); is((await options())[0] === '見本「暮らし設計室」と同じ形*', (await options()).join('・'));
+  await go('industry=construction&sample=kurashi'); await p.locator('main[data-ready=true]').waitFor(); await p.waitForFunction((n) => document.querySelector('.ls-field input')?.value === n, NAME); await frame('.ls-live-side').locator('.lhp-nav-link', { hasText: 'お仕事の例' }).waitFor(); await next(); is((await options())[0] === '見本「暮らし設計室」と同じ形*', (await options()).join('・'));
   await p.locator('.ls-mood-controls .ls-continue').click(); await p.locator('.pl').waitFor(); is((await pages()).length === 6, '工務店のページ'); await p.waitForTimeout(500);
-  await go('industry=restaurant&sample=kissa'); await p.locator('[data-start-new]').waitFor(); is((await pages()).includes('つくった家'), '作りかけが開いていない'); await p.screenshot({ path: `${OUT}/5b-ask.png` });
+  await go('industry=restaurant&sample=kissa'); await p.locator('[data-start-new]').waitFor(); is((await pages()).includes('お仕事の例'), '作りかけが開いていない'); await p.screenshot({ path: `${OUT}/5b-ask.png` });
   await p.locator('[data-start-new]').click(); await p.locator('main[data-ready=true]').waitFor(); is(await p.locator('.ls-field input').first().inputValue() === NAME, '店名が残っていない'); await frame('.ls-live-side').locator('.lhp-nav-link', { hasText: 'お持ち帰り' }).waitFor(); await next(); is((await options())[0] === '見本「喫茶 余白」と同じ形*', '喫茶店');
   await p.reload(); await p.locator('.ls-mood-options').waitFor(); await p.waitForTimeout(700); is((await options())[0] === '見本「喫茶 余白」と同じ形*', '読み直しても同じ');
 });
