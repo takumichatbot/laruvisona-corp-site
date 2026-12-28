@@ -144,7 +144,10 @@ const RUN = `<script>
     el.addEventListener('laru-form:ready',function(){end=true});
     el.addEventListener('laru-form:failed',function(e){if(end)return;if(e.detail&&e.detail.reason&&e.detail.reason!=='network'){end=true;return}e.preventDefault();back()});
     el.addEventListener('laru-form:accepted',function(e){end=true;
-      if(!(e.detail&&e.detail.preview)&&typeof gtag==='function')gtag('event','form_submit',{event_category:'contact',event_label:'contact'})});
+      if(e.detail&&e.detail.preview)return;
+      /* サイトの数字（問い合わせ）にも入れる（lib/site-numbers.ts） */
+      if(window.lhpAct)lhpAct('form');
+      if(typeof gtag==='function')gtag('event','form_submit',{event_category:'contact',event_label:'contact'})});
     setTimeout(function(){var r=el.shadowRoot;
       if(!r)return back();
       if(r.querySelector('form,.done'))return;

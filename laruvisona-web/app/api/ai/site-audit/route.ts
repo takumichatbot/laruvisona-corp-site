@@ -10,7 +10,7 @@ import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
 import { validContactId as isUuid } from '@/lib/contact-contract';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import { siteLaru, siteOwnerColumn } from '@/lib/hp-account/site-laru';
-import { jstDay } from '@/lib/scheduling/config';
+import { loadNumbers } from '@/lib/site-numbers';
 import { auditFacts, auditPrompt, readAudit } from '@/lib/site-audit';
 import type { Block, Page, SEOSettings } from '@/types/laruHP';
 
@@ -45,13 +45,12 @@ export async function POST(req: Request) {
   const site = data as unknown as Row;
 
   const db = c.ctx.service();
-  const since = new Date(Date.now() - 30 * 86_400_000);
   // 数えるだけ。読めなかったものは「不明」にして、診断は続ける
-  const [posts, calendar, views, contacts, laru] = await Promise.all([
+  const [posts, calendar, numbers, laru] = await Promise.all([
     db.from('news_posts').select('id', { count: 'exact', head: true }).eq('site_id', site.id).eq('published', true),
     db.from('hp_booking_calendars').select('config').eq('site_id', site.id).maybeSingle(),
-    db.from('daily_views').select('views').eq('site_id', site.id).gte('date', jstDay(since)),
-    db.from('contacts').select('id', { count: 'exact', head: true }).eq('site_id', site.id).gte('created_at', since.toISOString()),
+    // 訪問・問い合わせ・予約・押された数は、「アクセス」の画面と同じ数え方で（lib/site-numbers.ts）
+    loadNumbers(db, site.id, { days: 30 }).catch(() => null),
     siteLaru(db, site).catch(() => null),
   ]);
   const settings = site.settings_json ?? {};
@@ -62,8 +61,8 @@ export async function POST(req: Request) {
       posts: posts.error ? null : posts.count ?? 0,
       products: Array.isArray(settings.products) ? settings.products.length : 0,
       bookingOpen: calendar.error ? null : (calendar.data as { config?: { enabled?: boolean } } | null)?.config?.enabled === true,
-      views30: views.error ? null : ((views.data ?? []) as Array<{ views: number | null }>).reduce((n, v) => n + (v.views ?? 0), 0),
-      contacts30: contacts.error ? null : contacts.count ?? 0,
+      views30: numbers?.now.views ?? null, contacts30: numbers?.now.contacts ?? null, bookings30: numbers?.now.bookings ?? null,
+      taps30: numbers ? numbers.now.tel + numbers.now.line + numbers.now.map : null,
       chat: laru ? !!laru.chatId : null,
     },
   });

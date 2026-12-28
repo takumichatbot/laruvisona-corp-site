@@ -34,6 +34,7 @@ export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: stri
       in: (k: string, v: unknown[]) => { where.push((r) => v.includes(r[k])); return q; },
       is: (k: string, v: unknown) => { where.push((r) => (valueAt(r, k) ?? null) === v); return q; },
       gte: (k: string, v: string) => { where.push((r) => String(r[k]) >= v); return q; },
+      lte: (k: string, v: string) => { where.push((r) => String(r[k]) <= v); return q; },
       lt: (k: string, v: string) => { where.push((r) => String(r[k]) < v); return q; },
       not: (k: string, _op: string, v: unknown) => { where.push((r) => (valueAt(r, k) ?? null) !== v); return q; },
       like: (k: string, v: string) => { const part = v.replace(/^%|%$/g, ''); where.push((r) => String(r[k] ?? '').includes(part)); return q; },

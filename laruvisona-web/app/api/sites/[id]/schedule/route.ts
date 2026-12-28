@@ -13,7 +13,7 @@ import {
 } from "@/lib/scheduling/config";
 import { usesFixedSlots } from "@/lib/scheduling/setup";
 import { ownFacts } from "@/lib/site-own-facts";
-import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
+import { BLOCK, blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
 import { viaOf } from "@/lib/scheduling/ai-booking";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
@@ -81,6 +81,8 @@ export async function GET(req: Request, { params }: Context) {
       .from("hp_appointments")
       .select("starts_at,status")
       .eq("site_id", id)
+      // お店の人が決めた「受け付けない時間」は、予約の数に入れない
+      .neq("service_id", BLOCK)
       .gte("starts_at", first.toISOString())
       .lt("starts_at", next.toISOString())
       .limit(5000);

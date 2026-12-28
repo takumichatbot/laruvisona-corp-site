@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { hasServiceAccess } from '../lib/subscription-access.ts';
 import { siteCreationAccess } from '../lib/site-creation-access.ts';
+import { trackingFor } from '../lib/analytics-contract.ts';
 
 test('使ってよいのは active と trialing だけ', () => {
   assert.equal(hasServiceAccess('active'), true);
@@ -54,8 +55,11 @@ test('決済のあとは、作りかけのサイトへ戻す', () => {
 test('計測の署名鍵が無くても、顧客の公開サイトは出す', () => {
   // ここが投げると、顧客のサイトが丸ごと500になる
   const page = readFileSync(new URL('../app/hp/[slug]/page.tsx', import.meta.url), 'utf8');
-  assert.match(page, /try \{ analyticsToken = signAnalyticsSite\(slug\); \}/);
-  assert.match(page, /\{analyticsToken && \(/);
+  assert.match(page, /const tracking = trackingFor\(slug, /);
+  assert.match(page, /\{tracking && <script/);
+  const before = { ...process.env };
+  for (const k of Object.keys(process.env)) if (/SECRET|KEY/.test(k)) delete process.env[k];
+  try { assert.equal(trackingFor('yuian', '/'), '', '計測だけを諦める'); } finally { Object.assign(process.env, before); }
 });
 
 test('自動更新される契約を「もうすぐ終わる」と言わない', () => {

@@ -8,7 +8,7 @@ const slug='喫茶-まる',token=signAnalyticsSite(slug),sessionId='11111111-111
 
 test('計測署名はサイトに結びつき、改ざんと別サイトへの流用を拒否する',()=>{
   assert.equal(verifyAnalyticsSite(slug,token),true);assert.equal(verifyAnalyticsSite('別サイト',token),false);
-  assert.deepEqual(parsePageview({slug,token}),{slug});assert.throws(()=>parsePageview({slug,token:token.slice(1)+'0'}));
+  assert.equal(parsePageview({slug,token}).slug,slug);assert.throws(()=>parsePageview({slug,token:token.slice(1)+'0'}));
 });
 
 test('分割本文も実バイト上限で止める',async()=>{
@@ -24,8 +24,16 @@ test('ヒートマップ入力は座標・画面・パス・セッションを�
   assert.throws(()=>parseHeatmapEvents(Array.from({length:51},()=>({type:'scroll',scrollDepth:1,path:'/',viewport:{w:390,h:800},sessionId}))));
 });
 
-test('公開スクリプトはページ全体の縦位置とセッション最大到達率を送る',()=>{
-  const script=analyticsTrackingScript(slug,token);assert.match(script,/window\.__LHPA=\{slug:C\.slug,token:C\.token\}/);assert.match(script,/e\.clientY\+scrollY/);assert.match(script,/documentElement\.scrollHeight/);assert.match(script,/scrollDepth:0/);assert.match(script,/path:C\.path/);assert.match(script,/"path":"\/"/);assert.match(script,/sessionId:I/);assert.match(script,/x-laruhp-analytics/);assert.doesNotMatch(script,/token=/);assert.match(script,/pagehide/);assert.doesNotMatch(script,/beforeunload/);
+test('公開スクリプト：開いたページの道・訪問かどうか・全体の縦位置を送る。鍵を URL に出さない',()=>{
+  const script=analyticsTrackingScript(slug,token);assert.match(script,/window\.__LHPA=\{slug:C\.slug,token:C\.token\}/);assert.match(script,/e\.clientY\+scrollY/);assert.match(script,/documentElement\.scrollHeight/);assert.match(script,/o\.path=C\.path/);assert.match(script,/"path":"\/"/);assert.match(script,/sessionId=I/);assert.match(script,/x-laruhp-analytics/);assert.doesNotMatch(script,/token=/);assert.match(script,/pagehide/);assert.doesNotMatch(script,/beforeunload/);
+  assert.match(analyticsTrackingScript(slug,token,'/menu'),/"path":"\/menu"/);assert.throws(()=>analyticsTrackingScript(slug,token,'menu'));
+});
+
+test('開いたことの知らせ：訪問か（first）・開かれたページ。形が読めないページの記録は捨てて、訪問の数だけを数える',()=>{
+  const v={slug,token,path:'/menu',viewport:{w:390,h:2400},sessionId,first:false};
+  assert.deepEqual(parsePageview(v),{slug,first:false,seen:{path:'/menu',viewport_w:390,viewport_h:2400,session_id:sessionId}});
+  for(const bad of [{path:'menu'},{viewport:{w:1,h:1}},{sessionId:'x'},{path:`/${'a'.repeat(300)}`}])assert.deepEqual(parsePageview({...v,...bad,first:true}),{slug,first:true,seen:null});
+  assert.deepEqual(parsePageview({slug,token}),{slug,first:true,seen:null},'前のスクリプトの形も、今までどおり数える');
 });
 
 test('クリックはページ全体比率、スクロールは同じ閲覧の最大値を1人として集計する',()=>{

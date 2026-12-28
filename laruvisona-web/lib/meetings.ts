@@ -122,7 +122,9 @@ const RUN = `<script>
     el.addEventListener('laru-schedule:ready',function(){end=true;el.style.minHeight='0'});
     el.addEventListener('laru-schedule:failed',function(e){if(end)return;if(e.detail&&e.detail.reason&&e.detail.reason!=='network'){end=true;return}e.preventDefault();back()});
     el.addEventListener('laru-schedule:accepted',function(e){end=true;
-      if(!(e.detail&&e.detail.preview)&&typeof gtag==='function')gtag('event','form_submit',{event_category:'contact',event_label:'meeting'})});
+      if(e.detail&&e.detail.preview)return;
+      if(window.lhpAct)lhpAct('meet');
+      if(typeof gtag==='function')gtag('event','form_submit',{event_category:'contact',event_label:'meeting'})});
     setTimeout(function(){if(!el.shadowRoot||!el.shadowRoot.childNodes.length)back()},${BACK_MS});
   });
 })();

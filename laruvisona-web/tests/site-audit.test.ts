@@ -17,7 +17,7 @@ const pages: Page[] = [
 const input = (o: Partial<AuditInput> = {}): AuditInput => ({
   name: 'さくら', industry: 'beauty', published: true, customDomain: false, pages, seo: { description: '説明' },
   settings: { businessInfo: { phone: '03-0000-0000', description: 'あいう' }, notifyEmail: 'owner@example.com', gaTrackingId: '' },
-  counts: { posts: 2, products: 0, bookingOpen: true, views30: null, contacts30: 3, chat: false }, ...o,
+  counts: { posts: 2, products: 0, bookingOpen: true, views30: null, contacts30: 3, bookings30: 4, taps30: 7, chat: false }, ...o,
 });
 
 test('材料：ページの文章・数・お店の情報。読めなかった数は「不明」。メールアドレスは渡さない', () => {
@@ -25,6 +25,8 @@ test('材料：ページの文章・数・お店の情報。読めなかった�
   assert.match(text, /ととのえる、 いつもの髪。/); assert.match(text, /カット \/ 6,600 \/ 似合わせ/); assert.match(text, /アクセス/);
   assert.deepEqual([f['業種'], f['写真の数'], f['公開した記事の数'], f['この30日の訪問'], f['予約を受け付けている'], f['AIチャットを出している']], ['美容室・サロン', 1, 2, '不明', 'はい', 'いいえ']);
   assert.doesNotMatch(text, /owner@example\.com/);
+  assert.deepEqual([f['この30日の問い合わせ'], f['この30日の予約'], f['この30日に電話とLINEと地図が押された数'], f['スマホの下に出しているボタン']], [3, 4, 7, 'なし'], 'フォームだけでなく、予約と電話も見て話せるように');
+  assert.equal(auditFacts(input({ settings: { quickBar: { on: true, items: ['tel', 'booking'], line: '' } } }))['スマホの下に出しているボタン'], '電話する・予約する');
   assert.equal(sectionText({ id: 'x', type: 'paragraph', data: { text: 'あ'.repeat(500) } }).length, 221);
   assert.equal(sectionText({ id: 'x', type: 'image', data: { src: '/a.png' } }), '');
   assert.doesNotThrow(() => auditFacts(input({ pages: [], settings: null, seo: null })));

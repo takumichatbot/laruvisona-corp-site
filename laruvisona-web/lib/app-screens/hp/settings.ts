@@ -184,7 +184,7 @@ type Audit = { score?: number; summary?: string; items?: Array<{ category?: stri
 const IMPACT: Record<string, string> = { high: '効果：大', medium: '効果：中', low: '効果：小' };
 /** 直す場所（target）の画面。節がサイトにあればその節を、無ければ「ページとデザイン」（足す画面）を開く */
 const FIX: Partial<Record<AuditTarget, { label: string; screen: string }>> = {
-  text: { label: '文章を直す', screen: 'hp.edit' }, booking: { label: '予約の設定を開く', screen: 'hp.booking' }, blog: { label: 'ブログを開く', screen: 'hp.blog' }, seo: { label: 'SEO設定を開く', screen: 'hp.seo' },
+  text: { label: '文章を直す', screen: 'hp.edit' }, booking: { label: '予約の設定を開く', screen: 'hp.booking' }, bar: { label: '下のボタンを決める', screen: 'hp.edit.bar' }, blog: { label: 'ブログを開く', screen: 'hp.blog' }, seo: { label: 'SEO設定を開く', screen: 'hp.seo' },
   search: { label: '登録のしかたを見る', screen: 'hp.gsc' }, reviews: { label: '口コミを開く', screen: 'hp.settings.gmb' }, chat: { label: 'チャットの設定を開く', screen: 'hp.laru' }, analytics: { label: 'サイトの設定を開く', screen: 'hp.site' }, publish: { label: '公開の準備を見る', screen: 'hp.publish' },
 };
 function fixAction(target: string | null | undefined, site: string, pages: Doc['pages']): Action | null {
