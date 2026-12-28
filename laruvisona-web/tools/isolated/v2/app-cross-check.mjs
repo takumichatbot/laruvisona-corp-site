@@ -8,7 +8,9 @@
 */
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { mintInternalToken } from './token-bridge.mjs';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_ROOT ?? '/opt/npm-tools/node_modules/')('playwright');
 const L = 'http://127.0.0.1:9810', APP = process.env.APP ?? 'http://127.0.0.1:4180/';
 const OUT = path.join(process.env.OUT || '/tmp/laru-app-check', 'cross') + path.sep; fs.mkdirSync(OUT, { recursive: true });
@@ -16,6 +18,19 @@ const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'ap
 let good = 0; const ng = [];
 const check = async (name, fn) => { try { await fn(); good++; console.log(`OK｜${name}`); } catch (e) { ng.push(name); console.log(`NG｜${name}｜${String(e.message).slice(0, 500)}`); await p.screenshot({ path: `${OUT}NG-${ng.length}.png` }).catch(() => {}); } };
 const is = (c, m) => { if (!c) throw new Error(typeof m === 'string' ? m : JSON.stringify(m)); };
+// 見本：公開中で予約を受け付けているサイトと、あとから直した（一覧の先頭に来る）下書きのサイト。2 つ目は、終わったら消す
+const STATE = process.env.LARUHP_ISOLATED_V2_STATE ?? '/tmp/laruhp-v2-proxycheck', SECRET = fs.readFileSync(path.join(STATE, 'internal-jwt-secret'), 'utf8').trim();
+const svc = async (q, init = {}) => {
+  const r = await fetch(`http://127.0.0.1:55443${q}`, { ...init, headers: { Authorization: `Bearer ${mintInternalToken({ role: 'service_role', sub: null }, SECRET)}`, 'Content-Type': 'application/json', Prefer: 'return=representation' } });
+  const t = await r.text(); if (!r.ok) throw new Error(`${q} ${r.status} ${t.slice(0, 200)}`); return t ? JSON.parse(t) : null;
+};
+execFileSync('node', ['--import', './tests/_resolve-ts.mjs', 'tools/isolated/v2/seed-sample-site.mjs'], { cwd: path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..') });
+const site = (await svc('/sites?select=id,name,user_id&company_public_id=eq.cmp_test&published=eq.true&order=created_at.asc&limit=1'))[0], week = Array.from({ length: 7 }, () => [{ start: 600, end: 1140 }]);
+await svc(`/hp_booking_calendars?site_id=eq.${site.id}`, { method: 'DELETE' });
+await svc('/hp_booking_calendars', { method: 'POST', body: JSON.stringify({ site_id: site.id, config: { enabled: true, paymentMode: 'onsite', weekly: week, daysOff: [], staff: [{ id: 's1', name: '佐藤', weekly: week, daysOff: [] }], resources: [],
+  services: [{ id: 'sv', name: '無料の相談', duration: 30, buffer: 0, price: 0, staffIds: ['s1'], resourceIds: [] }], step: 30, leadMinutes: 60, advanceDays: 60, cancelHours: 24 } }) });
+const CAFE = '行き先カフェ'; await svc(`/sites?company_public_id=eq.cmp_test&name=eq.${encodeURIComponent(CAFE)}`, { method: 'DELETE' });
+const cafe = (await svc('/sites', { method: 'POST', body: JSON.stringify({ name: CAFE, user_id: site.user_id, company_public_id: 'cmp_test', published: false, blocks_json: [], industry: 'restaurant' }) }))[0];
 await post(`${L}/__test/reset`, {}); await post(`${L}/__test/app-data`, { reply: true, chatOps: true, sampleCompany: true }); await post(`${L}/__test/app-screens`, { enabled: true, examples: 'reply32' });
 const b = await chromium.launch({ args: ['--disable-web-security'] });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
@@ -69,9 +84,9 @@ await check('「サイトのホーム」：HP のタブへ。そのあとの問�
   hp.length = 0; await p.locator('main button', { hasText: 'サイトのホーム' }).first().click(); await settle();
   is(hp[0]?.name === 'hp.home', hp); is(await p.locator('nav.tabbar button[data-tab="hp"][aria-current="page"]').count() === 1, 'タブの印'); await p.screenshot({ path: `${OUT}05-home.png` });
   // ほかのサイトへ切り替えると、電話の画面から開く問い合わせも、そのサイトになる。予約は、受け付けているサイトのまま（サーバーが選ぶ）
-  await p.locator('main button', { hasText: 'さくらカフェ' }).last().click(); await settle(); is((await p.locator('body').innerText()).includes('さくらカフェ'), '切り替え'); const site = hp.at(-1)?.q.site; is(!!site, hp);
-  await toCall(); hp.length = 0; await p.locator('main button', { hasText: 'サイトの問い合わせ' }).first().click(); await settle(); is(hp[0]?.q.site === site, [site, hp]); await back();
-  hp.length = 0; await p.locator('main button', { hasText: '予約を見る' }).first().click(); await settle(); is(hp[0]?.name === 'hp.booking' && !hp[0].q.site, hp); is((await p.locator('main').innerText()).includes('さくら住まい工房') || !(await p.locator('main').innerText()).includes('さくらカフェ'), '受け付けているサイト'); await back();
+  for (const x of [site, cafe]) { await p.locator('main button', { hasText: x.name }).last().click(); await settle(); is(hp.at(-1)?.q.site === x.id, [x.name, hp]); }
+  await toCall(); hp.length = 0; await p.locator('main button', { hasText: 'サイトの問い合わせ' }).first().click(); await settle(); is(hp[0]?.q.site === cafe.id, hp); await back();
+  hp.length = 0; await p.locator('main button', { hasText: '予約を見る' }).first().click(); await settle(); is(hp[0]?.name === 'hp.booking' && !hp[0].q.site, hp); is((await p.locator('main').innerText()).includes(site.name), '受け付けているサイト'); await back();
 });
 await check('画面のエラーは無い', async () => is(errors.length === 0, errors));
-await b.close(); console.log(`== ${good} OK / ${ng.length} NG`); process.exit(ng.length ? 1 : 0);
+await b.close(); await svc(`/sites?id=eq.${cafe.id}`, { method: 'DELETE' }); console.log(`== ${good} OK / ${ng.length} NG`); process.exit(ng.length ? 1 : 0);
