@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import Phrase from '@/components/Phrase';
 import Link from 'next/link';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
@@ -56,9 +57,9 @@ function renderMarkdown(md: string) {
   while (i < lines.length) {
     const line = lines[i];
     if (line.startsWith('## ')) {
-      elements.push(<h2 key={i} className="text-xl font-bold text-gray-900 mt-10 mb-4 pb-2 border-b border-gray-100">{line.slice(3)}</h2>);
+      elements.push(<h2 key={i} className="text-xl font-bold text-gray-900 mt-10 mb-4 pb-2 border-b border-gray-100"><Phrase>{line.slice(3)}</Phrase></h2>);
     } else if (line.startsWith('### ')) {
-      elements.push(<h3 key={i} className="text-base font-bold text-gray-800 mt-6 mb-2">{line.slice(4)}</h3>);
+      elements.push(<h3 key={i} className="text-base font-bold text-gray-800 mt-6 mb-2"><Phrase>{line.slice(4)}</Phrase></h3>);
     } else if (line.startsWith('- ')) {
       const items: string[] = [];
       while (i < lines.length && lines[i].startsWith('- ')) {
@@ -194,7 +195,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
               {article.updatedAt !== article.publishedAt && <span className="text-xs text-gray-400">更新 {formatDate(article.updatedAt)}</span>}
               <span className="text-xs text-gray-400">約{article.readingTime}分で読める</span>
             </div>
-            <h1 className="text-2xl md:text-3xl font-black text-gray-900 leading-tight mb-4">{article.title}</h1>
+            <h1 className="text-2xl md:text-3xl font-black text-gray-900 leading-tight mb-4"><Phrase>{article.title}</Phrase></h1>
             <p className="text-gray-600 text-sm leading-relaxed bg-white border border-gray-200 rounded-xl p-4">{article.description}</p>
             <p className="mt-3 text-xs text-gray-500">執筆・確認：{article.author}</p>
           </div>

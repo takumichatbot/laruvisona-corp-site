@@ -12,6 +12,7 @@ import { articleUrl, listUrl, type ContentArticle, type ContentItem } from '@/li
 import { LARU_ARTICLE_CSS_MIN } from '@/lib/laru-article-css';
 import { BAR_CSS, BAR_JS } from '@/lib/quick-bar';
 import { trackingFor } from '@/lib/analytics-contract';
+import { phraseHtml } from '@/lib/phrase';
 
 export interface PageSite {
   base: string;
@@ -120,7 +121,7 @@ export function articlePageHtml(input: { site: PageSite; article: ContentArticle
     breadcrumbLd(site, { name: article.title, url: canonical || own }),
   ];
   const related = input.related.filter((x) => x.slug !== article.slug).slice(0, 5);
-  return `${head({ title: `${article.title} | ${site.siteName}`, description, canonical, index, site, ld, parts: true, og: { type: 'article', url: canonical || own, image: article.leadImageUrl ?? article.thumbnailUrl, siteName: site.siteName, published: article.publishedAt, modified: article.updatedAt } })}
+  return phraseHtml(`${head({ title: `${article.title} | ${site.siteName}`, description, canonical, index, site, ld, parts: true, og: { type: 'article', url: canonical || own, image: article.leadImageUrl ?? article.thumbnailUrl, siteName: site.siteName, published: article.publishedAt, modified: article.updatedAt } })}
 <body>${topBar(site)}<main class="w">
 <nav class="crumb" aria-label="現在地"><ol><li><a href="${e(site.base)}">トップ</a></li><li><a href="${e(listUrl(site.base))}">コラム</a></li><li aria-current="page">${e(clip(article.title, 40))}</li></ol></nav>
 <article><h1>${e(article.title)}</h1>
@@ -128,7 +129,7 @@ export function articlePageHtml(input: { site: PageSite; article: ContentArticle
 ${article.thumbnailUrl && !article.leadImageUrl ? `<img class="thumb" src="${e(article.thumbnailUrl)}" alt="" width="480" height="270" fetchpriority="high" decoding="async">` : ''}
 <div class="body">${article.html}</div></article>
 <section class="more" aria-label="ほかの記事">${related.length ? `<h2>ほかの記事</h2><ul>${related.map((x) => `<li><a href="${e(articleUrl(site.base, x.slug))}">${e(x.title)}</a></li>`).join('')}</ul>` : ''}<p><a href="${e(listUrl(site.base))}">記事の一覧へ</a></p></section>
-${footer(site)}</main>${barTail(site)}${track(site, `/articles/${article.slug}`)}</body></html>`;
+${footer(site)}</main>${barTail(site)}${track(site, `/articles/${article.slug}`)}</body></html>`);
 }
 
 /** 記事一覧のページ */
@@ -143,7 +144,7 @@ export function listPageHtml(input: { site: PageSite; items: ContentItem[]; page
   ];
   const prev = page > 1 ? listUrl(site.base, page - 1) : '';
   const next = hasNext ? listUrl(site.base, page + 1) : '';
-  return `${head({ title, description, canonical: own, index, site, ld, og: { type: 'website', url: own, siteName: site.siteName } })}
+  return phraseHtml(`${head({ title, description, canonical: own, index, site, ld, og: { type: 'website', url: own, siteName: site.siteName } })}
 <body>${topBar(site)}<main class="w">
 <nav class="crumb" aria-label="現在地"><ol><li><a href="${e(site.base)}">トップ</a></li><li aria-current="page">コラム</li></ol></nav>
 <h1>コラム</h1>
@@ -152,7 +153,7 @@ ${items.length ? `<ul class="list">${items.map((x) => {
     return `<li class="card">${x.thumbnailUrl ? `<a class="img" href="${href}" tabindex="-1" aria-hidden="true"><img src="${e(x.thumbnailUrl)}" alt="" width="640" height="360" loading="lazy" decoding="async"></a>` : ''}<h2><a href="${href}">${e(x.title)}</a></h2>${x.metaDescription ? `<p>${e(clip(x.metaDescription, 120))}</p>` : ''}${x.updatedAt || x.publishedAt ? `<time datetime="${e(x.updatedAt || x.publishedAt)}">${e(jaDate(x.updatedAt || x.publishedAt))}</time>` : ''}</li>`;
   }).join('')}</ul>` : `<p class="empty">まだ記事はありません。<br><a href="${e(site.base)}">${e(site.siteName)} のトップへ</a></p>`}
 ${prev || next ? `<nav class="pager" aria-label="ページ送り">${prev ? `<a href="${e(prev)}" rel="prev">← 前のページ</a>` : '<span></span>'}${next ? `<a href="${e(next)}" rel="next">次のページ →</a>` : ''}</nav>` : ''}
-${footer(site)}</main>${barTail(site)}${track(site, '/articles')}</body></html>`;
+${footer(site)}</main>${barTail(site)}${track(site, '/articles')}</body></html>`);
 }
 
 /** 404 / 410 / 503 の小さなページ（検索に載せない） */

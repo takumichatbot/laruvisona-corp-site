@@ -59,7 +59,8 @@ test('正規の公開先：このサイト／別サイト／未登録を分け�
 test('本文の HTML：サーバーで本文・題名・canonical・robots・OGP・Article/パンくず。会社サイトの名乗りは混ぜない', () => {
   const a = parseArticle(DETAIL)!;
   const preHtml = articlePageHtml({ site, article: a, canonical: a.canonicalUrl, index: false, related: [parseItem(ITEM)!, parseItem({ ...ITEM, id: 1, slug: 'other-1', title: '別の記事' })!] });
-  assert.match(preHtml, /<h1>問い合わせ窓口の対応と連絡先まとめ<\/h1>/);
+  // 題は、文節の切れ目に印（幅の無い空白）が入る（lib/phrase.ts）
+  assert.match(preHtml.replaceAll('\u200b', ''), /<h1 data-ph>問い合わせ窓口の対応と連絡先まとめ<\/h1>/);
   assert.match(preHtml, /<h2>見出し<\/h2>/);
   assert.match(preHtml, /<meta name="robots" content="noindex,follow">/);
   assert.match(preHtml, /<link rel="canonical" href="https:\/\/larubot\.tokyo\/blog\/laruvisona-contact-window-support-2026">/);

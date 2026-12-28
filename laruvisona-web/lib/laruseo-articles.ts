@@ -37,9 +37,14 @@ export interface ArticleSummary {
   updatedAt: string | null;
 }
 
+/** 記事の終わりの案内：読み終えた方が、登録なしで試せる所へ（larubot の「Web の返事 19」）。話題に合わせて larubot が選ぶ。当社の記事だけに付く */
+export interface ArticleInvite { title: string; text: string; label: string; url: string }
+
 /** 記事1本。`html` は除菌済み。 */
 export interface Article extends ArticleSummary {
   html: string;
+  /** 記事の終わりの案内。無い記事では null（いままでどおり「お問い合わせ」だけ） */
+  invite: ArticleInvite | null;
   /** 本文が絵から始まるとき、その絵（大きい方）。このときは、ページの上の絵（縮小版）を出さない（同じ絵が 2 回並ぶため） */
   leadImageUrl: string | null;
 }
@@ -86,6 +91,13 @@ const text = (value: unknown, max = 400): string => {
 const imageUrl = (value: unknown): string | null => {
   const s = text(value, 500);
   return /^https:\/\/[^\s"'<>]+$/.test(s) ? s : null;
+};
+
+/** 案内の行き先：自社のサイトの https だけ。どこから来たかの印（utm_…）が付いているので、書き換えない */
+const inviteOf = (value: unknown): ArticleInvite | null => {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>, title = text(v.title, 80), label = text(v.label, 30), url = imageUrl(v.url);
+  return title && label && url && /^https:\/\/(?:larubot\.tokyo|laruvisona\.jp|laruhp\.com)(?:[/?#]|$)/.test(url) ? { title, text: text(v.text, 300), label, url } : null;
 };
 
 /** 日付。読めない値は「無い」にする。いまの時刻で埋めない（新着に化ける）。 */
@@ -274,5 +286,5 @@ function shapeArticle(json: Record<string, unknown>, slug: string): Article | nu
   // 本文が絵から始まるか：larubot の lead_image_url（42 回目の 5）と、こちらで見た本文の先頭の、どちらかで分かれば
   const leadImageUrl = plain ? null : imageUrl(r.lead_image_url) ?? leadImage(clean);
 
-  return { ...summary, html: plain ? clean : enhanceArticleHtml(clean), leadImageUrl };
+  return { ...summary, html: plain ? clean : enhanceArticleHtml(clean), leadImageUrl, invite: inviteOf(r.invite) };
 }

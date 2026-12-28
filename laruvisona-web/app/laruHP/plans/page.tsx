@@ -38,7 +38,6 @@ const FEATURE_ROWS: FeatureRow[] = [
   // 無い上限を売らない。実際に差がある項目に書き換える。
   { label: '　└ チャット内のメニュー項目', hp: 'no',  lite: '2件',  hpBot: '3件',  hpBotSeo: '3件' },
   { label: '　└ 質問例',              hp: 'no',  lite: '3件',  hpBot: '5件',  hpBotSeo: '5件' },
-  { label: '　└ メールシーケンス',    hp: 'no',  lite: '3件',  hpBot: '5件',  hpBotSeo: '5件' },
   // LARU OS は LARUbot の機能。Lite（LARUbot 側 lite）・Standard（同 starter）とも対象（lib/laruhp-facts.ts OS_BY_BOT・docs/change-2026-10-20-call-os-guide.md）
   { label: '相談の続き・返信のお知らせ（LARU OS）', hp: 'no', lite: 'yes', hpBot: 'yes', hpBotSeo: 'yes' },
   { label: 'LARUSEO AIブログ',        hp: 'no',  lite: 'no',  hpBot: 'no',  hpBotSeo: 'yes' },
@@ -47,6 +46,11 @@ const FEATURE_ROWS: FeatureRow[] = [
   { label: 'Google Analytics連携',    hp: 'yes', lite: 'yes', hpBot: 'yes', hpBotSeo: 'yes' },
   { label: 'お問い合わせフォーム',    hp: 'yes', lite: 'yes', hpBot: 'yes', hpBotSeo: 'yes' },
   { label: '空き枠・担当者・設備の予約', hp: 'yes', lite: 'yes', hpBot: 'yes', hpBotSeo: 'yes' },
+  // 本数は lib/plan-limits.ts の PLAN_SEQUENCE_LIMIT と同じにする
+  { label: '自動で送るメール（来店のお礼など）', hp: 'no', lite: '3件', hpBot: '5件', hpBotSeo: '5件' },
+  { label: 'スマホの下の電話・LINE・予約ボタン', hp: 'yes', lite: 'yes', hpBot: 'yes', hpBotSeo: 'yes' },
+  { label: '見られたページ・電話が押された数', hp: 'yes', lite: 'yes', hpBot: 'yes', hpBotSeo: 'yes' },
+  { label: 'アフィリエイトのブログ（独自ドメイン）', hp: 'yes', lite: 'yes', hpBot: 'yes', hpBotSeo: 'yes' },
   // プランごとにサポート内容を分ける仕組みは実装していない。
   // 「チャットサポート」「優先サポート」と書き分けると、実態と合わなくなる。
   { label: 'サポート（メール）',      hp: 'yes', lite: 'yes', hpBot: 'yes', hpBotSeo: 'yes' },
