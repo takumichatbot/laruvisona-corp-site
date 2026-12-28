@@ -218,7 +218,7 @@ export default function BookingPage() {
       }
     >
       <p className="mb-5 text-sm">
-        <Link href="/laruHP/booking/schedule" className="text-sky-700 underline">担当者・設備の本格予約はこちら</Link>
+        <Link href="/laruHP/booking/schedule" className="text-sky-700 underline">空いている時間から選んでもらう予約（担当者・設備つき）は、こちら</Link>
       </p>
       {saveError && (
         <div role="alert" className="fixed bottom-4 right-4 z-[200] max-w-sm rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 shadow-lg">
@@ -383,7 +383,7 @@ export default function BookingPage() {
                   {[7, 14, 30, 60, 90].map(d => <option key={d} value={d}>{d}日</option>)}
                 </select>
               </div>
-              {/* 店舗ごとの入金先を持つ本格予約へ移行する */}
+              {/* 店舗ごとの入金先を持つ、新しい予約へ移ってもらう */}
               <div className="pt-3 border-t border-gray-200">
                 <div className="text-gray-900 text-sm font-semibold">事前決済・担当者・設備の管理</div>
                 <p className="text-gray-500 text-[11px] mt-1.5 leading-relaxed">店舗ごとのStripe入金先と、空き枠・担当者・設備をまとめて確認できる新しい予約管理で設定します。</p>

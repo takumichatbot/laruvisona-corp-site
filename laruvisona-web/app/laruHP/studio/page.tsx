@@ -19,7 +19,8 @@ import { readDesignChoice, saveDesignChoice, clearDesignChoice } from '@/lib/des
 import Link from 'next/link';
 import { exportToHTML } from '@/lib/html-export';
 import { affOnly, NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
-import { installScheduleBlock } from '@/lib/scheduling/setup';
+import { hasSchedule, installSchedule } from '@/lib/scheduling/setup';
+import { useBookingState } from '@/components/studio/useBookingState';
 import { arrivalDecision, canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft';
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
 import { StudioIntake, StudioMood } from '@/components/studio/StudioStart';
@@ -27,7 +28,7 @@ import {
   DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, SITE_FONTS, type SiteDesign,
 } from '@/lib/site-design';
 import {
-  BLOCK_DEFS, BLOCK_GUIDES, INDUSTRY_CHOICES, blockLabel, defaultBlockData, fieldShown, fieldValue, isPhotoList,
+  BLOCK_DEFS, BLOCK_GUIDES, INDUSTRY_CHOICES, blockLabel, defaultBlockData, fieldShown, fieldValue, isPhotoList, optionsOf,
   type FieldDef, type IntakeAnswers,
 } from '@/lib/studio-schema';
 import ContactDelivery, { useContactForms, useFormSamples } from '@/components/studio/ContactDelivery';
@@ -415,10 +416,11 @@ function Field({ def, value, onChange, path = def.key }: {
   }
   if (def.key === 'bgImagePosition' || def.key === 'bgImagePositionSp') return <FocalField label={def.label} value={value} onChange={onChange}/>;
   if (def.type === 'select') {
+    const options = optionsOf(def, value);
     return (
-      <Row label={def.label} hint={def.hint}>
+      <Row label={def.label} hint={options.find(o => o.value === String(value ?? ''))?.help ?? def.hint}>
         <select className={inputCls} value={String(value ?? '')} onChange={e => onChange(e.target.value)}>
-          {(def.options || []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       </Row>
     );
@@ -1304,6 +1306,8 @@ function StudioInner() {
   /* ── 公開準備の確認 ──
      判定は lib/publish-readiness.ts に寄せてある。編集画面（ビルダー）と
      同じ関数を呼ぶので、どちらで開いても「準備できている」の意味が変わらない。 */
+  const scheduled = useMemo(() => hasSchedule(site.pages), [site.pages]);
+  const booking = useBookingState(siteId, scheduled);
   const readiness = useMemo<ReadyItem[]>(() => checkPublishReadiness({
     name: site.name,
     pages: site.pages,
@@ -1311,7 +1315,8 @@ function StudioInner() {
     /* 専用の届け先が空のとき、実APIはこのアカウントのメールへ送る。
        分かっている画面なので、どこへ届くかまで出す。 */
     ownerEmail: account?.email ?? undefined,
-  }), [site.name, site.pages, site.settings.notifyEmail, account?.email]);
+    booking,
+  }), [site.name, site.pages, site.settings.notifyEmail, account?.email, booking]);
 
   /* ── 例文の所を、まとめて文章にする・外す（lib/draft-fill.ts。アプリと同じ） ── */
   const examples = useMemo(() => placeholderPlaces(site.pages), [site.pages]);
@@ -1536,14 +1541,17 @@ function StudioInner() {
       {examples.length > 0 && !filling && (
         <div className="df-strip" data-examples-strip><span>例文のままの所が、あと {examples.length} か所あります</span><button type="button" onClick={() => setFilling(true)}>AI でまとめて作る</button></div>
       )}
-      {siteId && params.get('booking') === 'schedule' && <div className="se-booking-setup" role="region" aria-label="予約ボタンの設置">
-        <div><strong>サイトから、空き時間の予約へ。</strong><p>{blocks.some(b => b.type === 'booking' && b.data.mode === 'schedule') ? '本格予約の欄があります。保存して公開すると、サイトに反映されます。' : blocks.some(b => b.type === 'booking') ? '今の予約欄を、担当者・設備の空きを選ぶ予約ボタンに切り替えます。取り消しで戻せます。' : '予約ボタンの節を追加します。保存・公開するまでは公開サイトに反映されません。'}</p></div>
-        <button type="button" disabled={uploads > 0 || blocks.some(b => b.type === 'booking' && b.data.mode === 'schedule')} onClick={() => {
-          const next = installScheduleBlock(blocks, `b-${crypto.randomUUID()}`);
-          updateBlocks(next); setSelectedId(next.find(b => b.type === 'booking')!.id);
-          setPanel('block'); setMobileTool('settings'); setCraftTab('content');
-          setHistoryNote('本格予約のボタンを用意しました。保存して公開すると反映されます。');
-        }}>{blocks.some(b => b.type === 'booking' && b.data.mode === 'schedule') ? '予約ボタンを準備済み' : blocks.some(b => b.type === 'booking') ? '予約欄を本格予約に切り替える' : '予約ボタンを追加する'}</button>
+      {siteId && params.get('booking') === 'schedule' && <div className="se-booking-setup" role="region" aria-label="予約の欄の用意">
+        <div><strong>空いている時間から選ぶ予約を、サイトに。</strong><p>{scheduled ? 'サイトに、予約の欄があります。保存して公開すると、反映されます。' : site.pages.some(p => (p.blocks ?? []).some(b => b.type === 'booking')) ? 'いまの予約の欄を、空いている時間から選ぶ形に替えます。取り消しで戻せます。' : '予約の欄を足します。保存して公開するまで、サイトには出ません。'}</p></div>
+        <button type="button" disabled={uploads > 0 || scheduled} onClick={() => {
+          // 予約の節が、いま開いているページに無いこともある（「ご予約」のページなど）。替えた節のあるページを開く
+          const next = installSchedule(siteRef.current.pages, `b-${crypto.randomUUID()}`);
+          if (!next.at) return;
+          breakGroup(); setSite(prev => ({ ...prev, pages: next.pages })); breakGroup();
+          openPage(next.pages[next.at.page].id, next.pages); setSelectedId(next.at.block);
+          setPanel('block'); setMobileTool('settings');
+          setHistoryNote('予約の欄を用意しました。保存して公開すると、反映されます。');
+        }}>{scheduled ? '用意できています' : '予約の欄を用意する'}</button>
         <Link href={`/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`} onClick={e => { if (saveState.kind !== 'clean') { e.preventDefault(); setHistoryNote('変更を保存してから予約管理へ戻ってください。'); } }}>予約管理へ戻る</Link>
       </div>}
       <div className="se-workspace flex-1 flex min-h-0">
@@ -1608,7 +1616,7 @@ function StudioInner() {
                   <div className="sc-tabs" role="group" aria-label="選んだ節の編集方法">{([['content','内容'],['appearance','見せ方'],['assistant','AIに相談']] as const).map(([value,label])=><button type="button" key={value} aria-pressed={craftTab===value} onClick={()=>{setCraftTab(value);setFieldFocus('')}}>{label}</button>)}</div>
                   {craftTab==='appearance'&&<SectionCraft block={selected} globalMotion={site.settings.animLevel} globalLayout={site.settings.heroLayout} ink={site.settings.design?.ink||'#263248'} onChange={(key,value)=>updateBlockData(selected.id,key,value)}/>}
                   {craftTab==='assistant'&&<SectionAssistant key={`${selected.id}:${jump?.blockId===selected.id?jump.path:""}`} block={selected} siteId={siteId} focusPath={jump?.blockId===selected.id?jump.path:''} onApply={adoptProposal} savedFacts={factsForSection(normalizeBusinessFacts(site.settings.businessFacts),selected,site.name)}/>}
-                  {selected.type === 'booking' && <div className="se-booking-note"><p>{selected.data.mode === 'schedule' ? 'メニュー・担当者・営業時間は予約管理で設定します。表示するボタンは「空き時間を見て予約する」です。' : '空き枠・担当者・設備を管理する場合は、予約モードを「本格予約」に変更してください。'}</p>{siteId ? <Link href={`/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`} onClick={e => { if (saveState.kind !== 'clean') { e.preventDefault(); setHistoryNote('変更を保存してから予約管理へ戻ってください。'); } }}>このサイトの予約設定を開く</Link> : <p>一度サイトを保存すると、予約管理を開けます。</p>}</div>}
+                  {selected.type === 'booking' && <div className="se-booking-note"><p>{selected.data.mode !== 'schedule' ? '空いている時間から選んで、その場で決まる形にもできます。「予約の受け方」で替えます。' : booking === 'on' ? '予約を受け付けています。営業時間・担当者・メニューは、予約管理で直せます。' : 'サイトには、「空き時間を見て予約する」のボタンが出ます。予約管理で、営業時間・担当者・メニューを決めて、受け付けを始めてください。'}</p>{siteId ? <Link href={`/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`} onClick={e => { if (saveState.kind !== 'clean') { e.preventDefault(); setHistoryNote('変更を保存してから予約管理へ戻ってください。'); } }}>このサイトの予約設定を開く</Link> : <p>一度サイトを保存すると、予約管理を開けます。</p>}</div>}
                   {craftTab==='content' && BLOCK_GUIDES[selected.type] && <div className="se-booking-note"><p>{BLOCK_GUIDES[selected.type].text}</p><Link href={BLOCK_GUIDES[selected.type].web} onClick={e => { if (saveState.kind !== 'clean' && !confirm('保存していない変更があります。保存せずに移動しますか？')) e.preventDefault(); }}>{BLOCK_GUIDES[selected.type].label}</Link></div>}
                   {craftTab==='content' && selected.type === 'contact' && <ContactDelivery key={selected.id} siteId={siteId} block={selected} state={contactForms.states[selected.id]}
                     saved={saveState.kind === 'clean'} published={!!publishedAt} address={site.settings.notifyEmail}
@@ -1976,6 +1984,9 @@ function Ready({ items, siteId, published, savedSincePublish, saveState, publish
         {i.id === 'placeholder' && !i.ok && (
           <div className="df-fix"><button type="button" data-ready-fill onClick={onFill}>AI で文章をまとめて作る</button><button type="button" data-ready-drop onClick={onDropExamples}>使わない所を外す</button></div>
         )}
+        {i.id === 'booking' && !i.ok && (siteId
+          ? <div className="df-fix"><Link data-ready-booking href={`/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`} onClick={e => { if (saveState.kind !== 'clean' && !confirm('保存していない変更があります。保存せずに移動しますか？')) e.preventDefault(); }}>予約管理を開く</Link></div>
+          : <span className="se-fix-problem">一度サイトを保存すると、予約管理を開けます</span>)}
         {!i.ok && !!i.targets?.length && (
           /* 直す場所：節 → 項目 → 問題 → 操作。押すと、その欄を開く */
           <ul className="se-fix-list" aria-label={`${i.label}：直す場所 ${i.targets.length} か所`}>

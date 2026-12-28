@@ -1253,7 +1253,7 @@ function BlockCanvas({ block, selected, multiSelected, onSelect, onDataChange, o
           <div className="px-8 py-12" style={{ backgroundColor: d.bgColor as string }}>
             {editable('heading', 'h2', 'text-3xl font-black text-gray-800 text-center block mb-2')}
             {editable('subtext', 'p', 'text-gray-500 text-center block mb-8')}
-            {d.mode === 'schedule' && <p className="text-center text-sm py-4">担当者・設備の空きに合わせた予約ページへつながります。営業時間・メニューは「予約管理 → 受付の設定」で保存してください。</p>}
+            {d.mode === 'schedule' && <p className="text-center text-sm py-4">空いている時間から選ぶ予約のページへつながります。営業時間・担当者・メニューは「予約管理」で決めます。</p>}
             {((d.mode as string) || 'simple') === 'calendar' && (
               <p className="text-center text-xs text-blue-600 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 mb-4 max-w-md mx-auto">固定枠カレンダー：公開サイトでは「予約枠管理」で設定した空き枠が表示されます</p>
             )}
@@ -2834,13 +2834,13 @@ function RightPanel({ block, onDataChange, seo, onSeoChange, larubot, onLarubotC
             {block?.type === 'booking' && (
               <>
                 <label className="block">
-                  <span className="text-slate-400 block mb-1">予約モード</span>
+                  <span className="text-slate-400 block mb-1">予約の受け方</span>
                   <select value={(d.mode as string) || 'simple'}
                     onChange={e => onDataChange(block.id, { ...d, mode: e.target.value })}
                     className="w-full bg-white/10 border border-white/20 rounded px-2 py-1 text-white">
-                    <option value="simple">シンプル（リクエスト送信）</option>
-                    <option value="calendar">固定枠カレンダー</option>
-                    <option value="schedule">担当者・設備の本格予約</option>
+                    <option value="simple">希望の日時を送ってもらう</option>
+                    <option value="schedule">空いている時間から選んでもらう</option>
+                    {d.mode === 'calendar' && <option value="calendar">以前の固定枠カレンダー</option>}
                   </select>
                 </label>
                 {((d.mode as string) || 'simple') === 'calendar' && (

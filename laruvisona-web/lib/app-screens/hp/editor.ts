@@ -11,7 +11,7 @@
 */
 import { randomUUID } from 'node:crypto';
 import type { Block as SiteBlock, Page } from '@/types/laruHP';
-import { BLOCK_DEFS, BLOCK_GUIDES, blockLabel, blockSummary, defaultBlockData, fieldValue, isPhotoList, type FieldDef } from '@/lib/studio-schema';
+import { BLOCK_DEFS, BLOCK_GUIDES, blockLabel, blockSummary, defaultBlockData, fieldValue, isPhotoList, optionsOf, type FieldDef } from '@/lib/studio-schema';
 import { DESIGN_PRESETS, DEFAULT_DESIGN, normalizeDesign, SITE_FONTS, type SiteDesign } from '@/lib/site-design';
 import { readableTheme } from '@/lib/readable';
 import { STUDIO_PALETTES } from '@/lib/studio-palettes';
@@ -99,7 +99,7 @@ function toField(f: FieldDef, value: unknown, ro: boolean, photo?: PhotoPlace): 
     case 'color': return { ...base, type: 'color', value: HEX.test(str(value)) ? str(value) : null };
     case 'image': { const u = str(value); return { ...base, type: 'image', file_id: u || null, url: u ? viewUrl(u) : null, accept: 'image/*', max_mb: 10, ...(photo && !ro ? photo : {}) }; }
     case 'select': {
-      const options = (f.options ?? []).map((o) => ({ value: o.value, label: o.label, ...(o.help ? { help: o.help } : {}) }));
+      const options = optionsOf(f, value).map((o) => ({ value: o.value, label: o.label, ...(o.help ? { help: o.help } : {}) }));
       const v = str(value);
       // 選び先に説明があるものは、説明ごと並べて出す
       return { ...base, type: options.some((o) => o.help) ? 'radio' : 'select', value: options.some((o) => o.value === v) ? v : null, options };
@@ -171,7 +171,7 @@ function parseValue(f: FieldDef, v: unknown, key: string, before: unknown): unkn
     case 'select': {
       const s = str(v);
       if (!s) return typeof before === 'string' ? before : '';
-      if (!(f.options ?? []).some((o) => o.value === s)) throw fieldError(key, '選び直してください。');
+      if (!optionsOf(f, before).some((o) => o.value === s)) throw fieldError(key, '選び直してください。');
       return s;
     }
     case 'toggle': return v === true;
@@ -216,12 +216,12 @@ function themeColor(site: SiteRow, block: SiteBlock, key: string): { role: Color
   const color = str(normalizeDesign(design)[role]);
   return HEX.test(color) ? { role, color } : null;
 }
-/** 画面に出す項目。配色に合わせている色は、いま見えている色を出して、そのことを書く。本格予約のときに使わない項目は出さない */
+/** 画面に出す項目。配色に合わせている色は、いま見えている色を出して、そのことを書く */
 function blockField(site: SiteRow, block: SiteBlock, raw: FieldDef, ro: boolean): Field {
   const f = withPicks(raw, site.settings_json);
   const theme = f.type === 'color' ? themeColor(site, block, f.key) : null;
   const field = toField(theme ? { ...f, hint: `いまは、サイト全体の「${ROLE_LABEL[theme.role]}」に合わせています。ここで選ぶと、この節だけの色になります` } : f, theme ? theme.color : fieldValue(block, f), ro, photoPlace(block.type, site.industry));
-  return { ...field, ...(block.type === 'booking' && SIMPLE_BOOKING.has(f.key) ? { show_if: { key: 'mode', in: ['simple', 'calendar'] } } : {}), ...(FINE_FIELD.test(f.key) ? { fine: true } : {}) };
+  return { ...field, ...(FINE_FIELD.test(f.key) ? { fine: true } : {}) };
 }
 /** ふだんは触らない項目：動く背景・写真の見せ場・色・寄せ・高さ・埋め込みの URL・入力欄の薄い文字（アプリの編集の画面の「くわしい設定」と同じ考え方） */
 const FINE_FIELD = /(?:Url|Video|Webm|Position|PositionSp|Color)$|^(?:align|height|placeholder)$/;
@@ -236,9 +236,6 @@ function linkValues(fields: FieldDef[], values: Values): Values {
   }
   return out;
 }
-
-/** 予約の節で、「本格予約」のときは使わない項目（公開のページも、ボタンだけを出す） */
-const SIMPLE_BOOKING = new Set(['serviceTypes', 'timeSlots', 'buttonText', 'subtext', 'stickyCta', 'stickyCtaText']);
 
 /* ── 画面 ── */
 async function editScreen(e: Env): Promise<Screen> {
@@ -368,9 +365,9 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
       ...(write ? { submit: { label: '保存', method: 'PUT' as const, path: doPath('edit.block.save', q) } } : {}),
       ...(o.draft ? { unsaved: 'AI の案は、まだ保存していません。' } : {}),
     });
-    // 中身をほかの画面で用意する節（記事・商品・登録した人・会員・Instagram・本格予約）：その画面へ進めるようにする
+    // 中身をほかの画面で用意する節（記事・商品・登録した人・会員・Instagram・空いている時間から選ぶ予約）：その画面へ進めるようにする
     const guide = BLOCK_GUIDES[block.type] ?? (block.type === 'booking'
-      ? { text: '空いている時間から選んでもらう予約（担当者・設備つき）は、予約モードを「本格予約」にして、「予約管理」で受付の設定をします。', label: '予約管理を開く', app: 'hp.booking' } : null);
+      ? { text: '「空いている時間から選んでもらう」にするときは、「予約管理」で、営業時間・担当者・メニューを決めて、受け付けを始めます。', label: '予約管理を開く', app: 'hp.booking' } : null);
     if (guide) blocks.push({ type: 'note', tone: 'info', text: guide.text, action: { label: guide.label, open: toScreen(guide.app, { site: site.id }) } });
   } else {
     blocks.push({ type: 'note', tone: 'info', text: 'この節の中身は、パソコンの「これまでの編集画面」で直せます。ここでは、並べ替えと削除ができます。' });

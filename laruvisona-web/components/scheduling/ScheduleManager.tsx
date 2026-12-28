@@ -206,7 +206,9 @@ export default function ScheduleManager() {
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [migration, setMigration] = useState(false),
-    [hoursFromSite, setHoursFromSite] = useState(false);
+    [hoursFromSite, setHoursFromSite] = useState(false),
+    /** 前の「固定枠カレンダー」を使っているサイトか（入口を出すのは、そのときだけ） */
+    [old, setOld] = useState(false);
   const [edit, setEdit] = useState<Appointment | null>(null),
     [editDay, setEditDay] = useState(jstDay()),
     [editStaff, setEditStaff] = useState(""),
@@ -225,13 +227,14 @@ export default function ScheduleManager() {
       setAccessFailed(false);
       if (includeConfig) setLoaded(false);
       try {
-        const d = await api(`/api/sites/${id}/schedule?day=${date}`);
+        const d = await api(`/api/sites/${id}/schedule?day=${date}${includeConfig ? "&old=1" : ""}`);
         if (gen !== generation.current || current.current !== id) return;
         if (includeConfig) {
           setSites(prev => prev.map(x => x.id === id ? { ...x, ...d.site } : x));
           setConfig(d.config);
           setVersion(d.version);
           setHoursFromSite(d.hoursFromSite === true);
+          setOld(d.old === true);
           setDirty(false);
         }
         setAppointments(d.appointments || []);
@@ -470,9 +473,9 @@ export default function ScheduleManager() {
               <Settings2 size={16} /> 受付の設定{dirty ? "・未保存" : ""}
             </button>
             <button className={s.tab} aria-pressed={tab === "share"} onClick={() => setTab("share")}>サイトに設置・共有</button>
-            <Link href="/laruHP/booking" className={s.tab}>
-              以前の固定枠・リクエスト
-            </Link>
+            {old && <Link href="/laruHP/booking" className={s.tab}>
+              以前の固定枠
+            </Link>}
           </nav>
           {error && (
             <div role="alert" className={`${s.notice} ${s.error}`}>
@@ -518,7 +521,7 @@ export default function ScheduleManager() {
             <section className={s.card}>
               <h2>オンライン予約は、いま準備中です</h2>
               <p>
-                これまでの予約は、以前の固定枠・リクエスト画面で確認できます。
+                これまでの予約は、<Link href="/laruHP/booking">以前の固定枠の画面</Link>で確認できます。
               </p>
             </section>
           ) : tab === "share" && site ? (

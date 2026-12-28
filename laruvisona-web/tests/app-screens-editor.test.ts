@@ -312,7 +312,7 @@ test('最初の画面の写真を替えたら、前の写真の控え（端末�
   assert.deepEqual([data.bgImage, data.bgImageSources, data.bgImageWidth, data.bgImageAlt], ['https://img.example/new.jpg', undefined, undefined, '']);
 });
 
-test('中身をほかの画面で用意する節は、その画面へ進める。本格予約では、使わない項目を出さない', async () => {
+test('中身をほかの画面で用意する節は、その画面へ進める。空いている時間から選ぶ予約では、使わない項目を出さない', async () => {
   const site = { ...v1Site, blocks_json: [{ id: 'b-n', type: 'news', data: {} }, { id: 'b-b', type: 'booking', data: { mode: 'schedule' } }] };
   const note = async (block: string) => (await screen('hp.edit.block', envOf('admin', site, { page: 'page-main', block }).env)).blocks.find((b) => b.type === 'note' && b.action) as Extract<Block, { type: 'note' }> | undefined;
   assert.deepEqual((await note('b-n'))?.action, { label: 'ブログを開く', open: { screen: 'hp.blog', params: { site: SITE } } });
