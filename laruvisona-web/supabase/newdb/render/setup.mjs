@@ -40,6 +40,7 @@ const LATER_SECTIONS = [
   { n: 18, check: 'public.laruhp_push_companies', title: 'アプリの通知：端末ごとの会社' },
   { n: 19, check: 'public.laruhp_ref_rewards', title: 'LARU の紹介（参加者・紹介リンク・報酬の明細・振込）' },
   { n: 20, check: 'public.hp_appointments.via', title: '予約が、どこから入ったか' },
+  { n: 21, check: 'public.hp_appointments.party', title: '予約の人数と席の数・予約だけのページ' },
 ];
 /** 90_newdb_changes.sql から「-- ── N.」の段だけを切り出す（次の段か、最後の commit の前まで） */
 export function sectionOf(text, n) {
