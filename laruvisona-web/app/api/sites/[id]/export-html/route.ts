@@ -3,6 +3,7 @@ import { hpContext } from '@/lib/hp-account/context';
 import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { exportToHTML } from '@/lib/html-export';
 import { withMeetings } from '@/lib/meetings';
+import { phraseHtml } from '@/lib/phrase';
 import { exportFileName, pagesFromBlocksJson, portableSettings } from '@/lib/site-export';
 import type { Block, Page, SEOSettings, SiteSettings } from '@/types/laruHP';
 
@@ -62,7 +63,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   const name = exportFileName(site.name || '');
   // 「打ち合わせの予約」は、よそに置いても動く部品（lib/meetings.ts）
-  return new NextResponse(withMeetings(html), {
+  return new NextResponse(phraseHtml(withMeetings(html)), {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Disposition':

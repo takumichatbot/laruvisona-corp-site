@@ -3,6 +3,7 @@ import s from '@/components/site-frame.module.css';
 import type { Affiliate } from '@/lib/affiliate/data';
 import { AFF_CSS, NOTICE } from '@/lib/affiliate/render';
 import { photoFor, srcsetOf } from '@/lib/photo-sizes';
+import { PHRASE, phrased, phraseHtml } from '@/lib/phrase';
 import type { PublicLook } from '@/lib/public-look';
 import { siteUrl } from '@/lib/public-site-url';
 import type { MenuLink } from '@/lib/site-menu';
@@ -36,7 +37,7 @@ export default function PostArticle({ look, siteName, home, menu, base, post, bo
           <article className={s.post}>
             {hasAds && <p className="aff-notice">{NOTICE.post}</p>}
             {post.category && <p className={s.category}>{post.category}</p>}
-            <h1>{post.title}</h1>
+            <h1 style={PHRASE}>{phrased(post.title)}</h1>
             <p className={s.date}><time dateTime={post.published_at}>{jaDate(post.published_at)}</time></p>
             {post.image_url && (
               // eslint-disable-next-line @next/next/no-img-element
@@ -50,7 +51,7 @@ export default function PostArticle({ look, siteName, home, menu, base, post, bo
                 decoding="async"
               />
             )}
-            <div className={s.body} dangerouslySetInnerHTML={{ __html: body }} />
+            <div className={s.body} dangerouslySetInnerHTML={{ __html: phraseHtml(body) }} />
             {others.length > 0 && !popular.length && (
               <nav className={s.more} aria-label="ほかの記事">
                 <h2>ほかの記事</h2>
@@ -59,7 +60,7 @@ export default function PostArticle({ look, siteName, home, menu, base, post, bo
                     <li key={x.id}>
                       <a href={siteUrl(base, `post/${x.id}`)}>
                         <time dateTime={x.published_at}>{jaDate(x.published_at)}</time>
-                        <span>{x.title}</span>
+                        <span style={PHRASE}>{phrased(x.title)}</span>
                       </a>
                     </li>
                   ))}
@@ -84,7 +85,7 @@ export default function PostArticle({ look, siteName, home, menu, base, post, bo
                 <nav className={s.sideBox} aria-label="よく読まれている記事">
                   <h2>よく読まれている記事</h2>
                   <ul>
-                    {popular.map((x) => <li key={x.id}><a href={siteUrl(base, `post/${x.id}`)}>{x.title}</a></li>)}
+                    {popular.map((x) => <li key={x.id}><a href={siteUrl(base, `post/${x.id}`)} style={PHRASE}>{phrased(x.title)}</a></li>)}
                   </ul>
                 </nav>
               )}
