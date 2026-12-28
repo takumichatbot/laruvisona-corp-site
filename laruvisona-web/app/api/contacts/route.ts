@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, siteAdminRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { foldCrm, oldCrm, parseContactUpdate, readContactBody, validContactId } from '@/lib/contact-contract';
+import { dropSoon, moveSoon, rosterOpen, rosterRef } from '@/lib/hp-account/customers-sync';
 
 const databaseError = () => NextResponse.json(
   { error: '問い合わせ情報を確認できませんでした', code: 'database_error' },
@@ -25,10 +26,12 @@ export async function GET(req: Request) {
   const limitRaw = Number(searchParams.get('limit') ?? 200);
   const limit = Number.isInteger(limitRaw) && limitRaw >= 1 && limitRaw <= 1000 ? limitRaw : 200;
 
-  const { data: sites, error: sitesError } = await supabase.from('sites').select('id').eq(owner.column, owner.value);
+  const { data: sites, error: sitesError } = await supabase.from('sites').select('id, settings_json').eq(owner.column, owner.value);
   if (sitesError) return databaseError();
   const siteIds = (sites || []).map(s => s.id);
-  if (!siteIds.length) return NextResponse.json({ contacts: [] });
+  // お客さまの名簿（LARU で 1 つ）を使える会社か。roster：名簿での番号。付いている問い合わせは、タグ・メモ・連絡する日を名簿で見る（lib/hp-account/customers-sync.ts）
+  const cid = ctx.scope.mode === 'larubot' ? ctx.scope.cid : null, roster = await rosterOpen(ctx.service(), cid);
+  if (!siteIds.length) return NextResponse.json({ contacts: [], ...(roster ? { roster } : {}) });
 
   let query = supabase
     .from('contacts')
@@ -44,7 +47,9 @@ export async function GET(req: Request) {
 
   const { data, error: contactsError } = await query;
   if (contactsError) return databaseError();
-  return NextResponse.json({ contacts: (data || []).map(foldCrm) });
+  if (!roster || !cid) return NextResponse.json({ contacts: (data || []).map(foldCrm) });
+  const settings = new Map((sites || []).map(s => [s.id, s.settings_json]));
+  return NextResponse.json({ roster, contacts: (data || []).map((row) => { const ref = rosterRef(row, settings.get(row.site_id), cid); return { ...foldCrm(row), ...(ref ? { roster: ref } : {}) }; }) });
 }
 
 export async function PATCH(req: Request) {
@@ -86,6 +91,7 @@ export async function PATCH(req: Request) {
     .select('id');
   if (error) return databaseError();
   if (!updated || updated.length !== 1) return NextResponse.json({ error: '問い合わせが見つかりません' }, { status: 404 });
+  if (['crm_tags', 'crm_note', 'crm_followup_at'].some((k) => k in updates)) await moveSoon(ctx.service(), id);
   return NextResponse.json({ ok: true });
 }
 
@@ -116,5 +122,6 @@ export async function DELETE(req: Request) {
     .select('id');
   if (error) return databaseError();
   if (!deleted || deleted.length !== 1) return NextResponse.json({ error: '問い合わせが見つかりません' }, { status: 404 });
+  if (ctx.scope.mode === 'larubot') await dropSoon(ctx.scope.cid, [`contact:${id}`]);
   return NextResponse.json({ ok: true });
 }

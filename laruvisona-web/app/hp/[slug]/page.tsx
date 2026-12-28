@@ -27,6 +27,9 @@ import { laruFormsFor, withLaruForm } from '@/lib/site-form';
 import { readAffiliate } from '@/lib/affiliate/data';
 import { affiliatePage } from '@/lib/affiliate/page';
 import { fillNews, hasNewsBox } from '@/lib/news-list';
+import { fillFaq, hasFaqBox } from '@/lib/site-faq';
+import { withoutNotes } from '@/lib/html-notes';
+import { siteFaq } from '@/lib/site-faq-read';
 import { postsForLists } from '@/lib/news-posts';
 import { adsLive } from '@/lib/affiliate/roadmap';
 import { CLICK_JS } from '@/lib/affiliate/stats';
@@ -235,13 +238,17 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   const formLang = translation ? langParam : null;
   const formed: string = withLaruForm(served ? served.html : wholeHtml, laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }, undefined, formLang), formLang);
   // 「打ち合わせの予約」の節を、LARUbot の日程調整の部品にする（lib/meetings.ts）
-  const met: string = withMeetings(formed, formLang);
+  // 「よくある質問」を LARUbot の Q&A から出すサイト：いまの質問と答えを書き込む（出すものが無い・訳したページでは、節ごと出さない。lib/site-faq.ts）
+  const asked: string = hasFaqBox(formed) ? fillFaq(formed, translation ? [] : (await siteFaq((site as { company_public_id?: string | null }).company_public_id)).items) : formed;
+  const met: string = withMeetings(asked, formLang);
   // アフィリエイトの商品カード・比べる表を、いまの商品で作り直して、「PR」の表示を付ける（独自ドメインで公開していないサイトでは、広告を出さない。lib/affiliate/page.ts）
   const { html: finished, ads: hasAds } = affiliatePage(met, affiliate, { live: adsLive(site as { custom_domain?: string | null }), siteName: site.name || '' });
   // 記事の一覧の節：記事への本物のリンクを、はじめから書き込む（lib/news-list.ts）
   const listed = hasNewsBox(finished) ? fillNews(finished, await postsForLists(supabase, site.id, finished), base) : finished;
   // 訳したページ：いま足したもの（商品カード・「PR」の文・記事の一覧）も、その言葉に
-  const localizedHtml = translation && (hasAds || listed !== finished) ? applyTranslationToHtml(listed, bodyWords(langParam, translation.map ?? {})) : listed;
+  const spokenHtml = translation && (hasAds || listed !== finished) ? applyTranslationToHtml(listed, bodyWords(langParam, translation.map ?? {})) : listed;
+  // 作る人のための注は、ここで外す（前に公開したページの分も、いま足した部品の分も。lib/html-notes.ts）
+  const localizedHtml = withoutNotes(spokenHtml);
 
   // Ensure the first <img> in the page is eager-loaded (improves LCP)
   /*

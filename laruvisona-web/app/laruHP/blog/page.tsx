@@ -352,7 +352,7 @@ export default function BlogPage() {
               // 広い画面では表、スマホでは 1 件ずつのまとまり（表のままだと、題と札が 1 文字ずつ縦に折れていた。2026-12-28）
               <div className="border border-gray-200 rounded-xl overflow-hidden text-sm">
                 <div aria-hidden="true" className={`hidden md:grid ${COLS} gap-x-4 border-b border-gray-200 bg-gray-50 px-4 py-3 text-[11px] text-gray-500 font-semibold`}>
-                  {['タイトル', 'カテゴリ', '公開日', 'ステータス', '操作'].map(h => <span key={h}>{h}</span>)}
+                  {['タイトル', 'カテゴリ', '公開日', 'ステータス', '操作'].map(h => <span key={h} className={h === '操作' ? 'pl-2' : h === 'ステータス' ? 'pl-2.5' : undefined}>{h}</span>)}
                 </div>
                 <ul>
                   {posts.filter(p => !categoryFilter || p.category === categoryFilter).map((post, i) => {

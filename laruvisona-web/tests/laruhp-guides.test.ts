@@ -44,8 +44,8 @@ test('参加の決まり：画面の短い決まりと、同じ数字。番号�
   assert.equal(new Set(REF_TERMS.map((x) => x.id)).size, REF_TERMS.length); for (const x of REF_TERMS) assert.ok(x.lead || x.items?.length, x.title);
   for (const must of ['who', 'counts', 'not', 'amount', 'pay', 'please', 'never', 'check', 'privacy', 'change', 'contact']) assert.ok(REF_TERMS.some((x) => x.id === must), must);
   assert.ok(REF_SHORT.some(([k, v]) => k === '対象' && v === REF_SCOPE)); assert.ok(REVIEW.length >= 4);
-  // larubot からお支払いの知らせが届くまでは、Web の LARUbot・LARU CALL・LARU SEO を「対象」と書かない
-  if (!REF_COUNTS_BOT_WEB) assert.doesNotMatch(REF_SCOPE, /LARUbot|LARU CALL|LARU SEO/);
+  // 「対象」と書くのは、数えられる物だけ：Web の LARUbot・LARU CALL・LARU SEO は、毎晩、larubot のお支払いの一覧を読んで数えている（lib/referral/charges.ts）
+  if (!REF_COUNTS_BOT_WEB) assert.doesNotMatch(REF_SCOPE, /LARUbot|LARU CALL|LARU SEO/); else { assert.match(REF_SCOPE, /LARUbot・LARU CALL・LARU SEO/); assert.match(readFileSync(at('app/api/cron/referral/route.ts'), 'utf8'), /hpServerClientFromEnv\(\)/); }
 });
 test('紹介プログラムの案内：プランの一覧と料金は控えから。会社の数を増やす計算は置かない', () => {
   const m = shown('app/laruHP/guide/partner/Months.tsx'), page = shown('app/laruHP/guide/partner/page.tsx');

@@ -108,6 +108,17 @@ export function parseClients(r: Record<string, unknown>): RemoteClients {
 export const FORMS_SCOPE = 'hp.forms.write';
 /** 日程調整のリンクの一覧（larubot「Web の返事 21」の 1 章。12/28 の夜から通る。それまでは hp.forms.write だけ） */
 export const SCHEDULES_SCOPE = 'hp.schedules.read';
+/** LARUbot・LARU CALL・LARU SEO を Web で契約した会社の、受け取れたお支払いを読む scope（文書 035 の 5 章。larubot は 2026-12-28 19:30 から） */
+export const CHARGES_SCOPE = 'hp.charges.read';
+/** once：番号の用意代・追加の件数などの、1 回だけの物。amount・refunded は税別の円で、refunded は返した額の合計（あとから増える） */
+export type Charge = { id: string; service: 'bot' | 'call' | 'seo'; once: boolean; paidAt: string; amount: number; refunded: number };
+/** 読めない行は、捨てて数える（数え漏れに気づけるように） */
+export function parseCharge(v: unknown): Charge | null {
+  const x = v && typeof v === 'object' ? (v as Record<string, unknown>) : {}, yen = (n: unknown) => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null);
+  const amount = yen(x.amount), refunded = yen(x.refunded ?? 0), at = typeof x.paid_at === 'string' ? Date.parse(x.paid_at) : NaN;
+  if (typeof x.id !== 'string' || !x.id || x.id.length > 120 || (x.service !== 'bot' && x.service !== 'call' && x.service !== 'seo') || (x.kind !== 'subscription' && x.kind !== 'once') || amount === null || refunded === null || Number.isNaN(at)) return null;
+  return { id: x.id, service: x.service, once: x.kind === 'once', paidAt: new Date(at).toISOString(), amount, refunded };
+}
 export type RemoteForm = {
   /** 部品（<laru-form form-id>）に渡す番号 */
   id: string; ref: string; active: boolean;
@@ -301,7 +312,7 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
     async lookCustomers(cid: string, refs: string[]): Promise<Map<string, CustomerSeen>> {
       const out = new Map<string, CustomerSeen>();
       for (let i = 0; i < refs.length; i += CUSTOMERS_BATCH) {
-        const r = await call(`/companies/${encodeURIComponent(cid)}/customers/look`, { method: 'POST', body: { refs: refs.slice(i, i + CUSTOMERS_BATCH) } }, { scope: FORMS_SCOPE, timeout: 6_000 });
+        const r = await call(`/companies/${encodeURIComponent(cid)}/customers/look`, { method: 'POST', body: { refs: refs.slice(i, i + CUSTOMERS_BATCH) } }, { scope: FORMS_SCOPE, timeout: 3_000 });
         if (!Array.isArray(r.items)) throw new LarubotApiError('invalid_response', 200);
         for (const x of r.items.map(objOf)) if (typeof x.ref === 'string') out.set(x.ref, {
           here: x.customer !== null && x.customer !== undefined, stage: typeof x.stage === 'string' ? x.stage : '', tags: Array.isArray(x.tags) ? x.tags.filter((t): t is string => typeof t === 'string') : [],
@@ -319,6 +330,21 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
         for (const x of r.stopped) if (typeof x === 'string') out.push(x.toLowerCase());
       }
       return out;
+    },
+    /** その日（日本時間）からの、受け取れたお支払いの全部。larubot を使っていない会社は 0 件。odd：読めなかった行の数 */
+    async charges(cid: string, from: string): Promise<{ items: Charge[]; odd: number }> {
+      const items: Charge[] = [], seen = new Set<string>(); let odd = 0, cursor = '';
+      for (;;) {
+        let r: Record<string, unknown>;
+        try { r = await call(`/companies/${encodeURIComponent(cid)}/charges?${new URLSearchParams({ from, ...(cursor ? { cursor } : {}) })}`, { method: 'GET' }, { scope: CHARGES_SCOPE, timeout: 10_000 }); }
+        catch (e) { if (e instanceof LarubotApiError && e.status === 404 && !cursor) return { items, odd }; throw e; }
+        if (!Array.isArray(r.items)) throw new LarubotApiError('invalid_response', 200);
+        for (const v of r.items) { const c = parseCharge(v); if (!c) odd++; else items.push(c); }
+        cursor = typeof r.next === 'string' ? r.next : '';
+        if (!cursor) return { items, odd };
+        if (seen.has(cursor) || seen.size >= 100) throw new LarubotApiError('invalid_response', 200); // 同じ続きが返ってくる：止まらなくなるのを防ぐ
+        seen.add(cursor);
+      }
     },
     /** 電話で受けた、メールの無いお客さまへのメッセージ（送るのは larubot）。status：sent・already・unknown（送れたか分からない＝もう頼まない） */
     async sms(cid: string, q: { ref: string; kind: string; when: string; service: string; staff: string; url?: string }): Promise<{ status: string }> {

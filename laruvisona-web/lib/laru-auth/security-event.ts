@@ -44,6 +44,8 @@ export const ACTIVITY_TYPES = {
   // アプリで申し込んだ LARU CALL の、番号の用意（larubot へのお願い 028 の 1 章。会社の管理者へ 1 回ずつ。id は使わない）
   number_fee_due: 'call', // 番号の用意代のお支払いが、まだ（払うまで、番号の用意は始まらない）
   number_ready: 'call', // 受付の番号の用意ができた
+  // お客さまの名簿で決めた「次に連絡する日」の朝（larubot の「Web の返事 22」の 1 章の 5。担当の方だけ。id＝その日 YYYY-MM-DD）
+  follow_day: 'chat',
 } as const;
 /** 上限の知らせの id。ほかの値は、知らない種類として控えるだけ（文を決められないものを、端末に出さない） */
 const LIMIT_IDS = new Set(['80', '100']);

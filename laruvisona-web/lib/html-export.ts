@@ -10,6 +10,8 @@ import { isDirection } from '@/lib/studio-direction';
 import { resolveColorRoles } from '@/lib/theme-roles';
 import { heroCss, heroHtml, heroLook } from '@/lib/hero-looks';
 import { NEWS_SOON, newsClass, newsCss, newsLook, newsSection } from '@/lib/news-looks';
+import { FAQ_FROM_LARU, faqBox, faqRows } from '@/lib/site-faq';
+import { withoutNotes } from '@/lib/html-notes';
 import { STYLE_DIRECTION_CSS, CALM_MOTION_CSS } from '@/lib/style-direction-css';
 import { isStarterSamplePhoto } from '@/lib/studio-image';
 import { pageBox, pageMenu, pagePaths, pageSwitchJs } from '@/lib/page-switch';
@@ -358,17 +360,19 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     }
 
     case 'faq': {
+      // LARUbot の Q&A から出す：置き場だけを入れて、配信のときに書き込む（lib/site-faq.ts）
+      if (rawValue('source') === FAQ_FROM_LARU) return `
+<section data-lhp-anim class="lhp-section" data-lhp-faqs>
+  <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
+  ${faqBox()}
+</section>`;
       const items = filled<{q:string;a:string}>('items', ['q', 'a']);
       if (!items.length) return '';
       return `
 <section data-lhp-anim class="lhp-section">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <div class="lhp-faq">
-    ${items.map(item => `
-    <details class="lhp-faq-item">
-      <summary class="lhp-faq-q">Q. ${escapeHtml(item.q)}</summary>
-      <div class="lhp-faq-a">A. ${escapeHtml(item.a)}</div>
-    </details>`).join('')}
+    ${faqRows(items)}
   </div>
 </section>`;
     }
@@ -1225,9 +1229,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
   <p class="lhp-section-sub" style="text-align:center">${str('subtext')}</p>
   <form class="lhp-form" id="lhp-form-booking">
-    <!-- 受付に必要なのは、お名前とメールアドレス。/api/contact が
-         siteId・name・email の3つを必須にしているので、画面の表示と
-         input の required をそれに合わせている。 -->
+    ${/* 受付に必要なのは、お名前とメールアドレス。/api/contact が siteId・name・email の3つを必須にしているので、画面の表示と input の required をそれに合わせている */ ''}
     <p class="lhp-form-hint">「必須」の欄はご入力をお願いします。空き状況のご連絡は、いただいたメールアドレスへお送りします。</p>
     ${services.length ? `<div style="margin-bottom:16px">
       <label class="lhp-form-label" for="lhp-bkf-service">サービスを選択<span class="lhp-opt">任意</span></label>
@@ -2597,7 +2599,7 @@ ${pageSwitchJs(firstPage.id)}
 })();
 </script>`;
 
-  return `<!DOCTYPE html>
+  return withoutNotes(`<!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
@@ -2762,7 +2764,7 @@ ${bar.length ? `${barHtml(bar, barColor)}
 <script>${BAR_JS}</script>` : ''}
 </body>
 ${publishedMetaComment({ siteName, businessInfo: publishedBusinessInfo(settings), primaryColor: publishedPrimaryColor(settings) })}
-</html><!--lhpv:${EXPORT_VERSION}-->`;
+</html><!--lhpv:${EXPORT_VERSION}-->`);
 }
 
 /** 公開時点のOGカードの色（設定にあるときだけ） */

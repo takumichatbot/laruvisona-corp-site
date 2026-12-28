@@ -8,6 +8,7 @@
 */
 import { randomUUID } from 'node:crypto';
 import { getSequenceLimit } from '@/lib/plan-limits';
+import { ROSTER_NAME, ROSTER_SAY, ROSTER_STAFF, rosterApp } from '@/lib/roster';
 import { isSequenceTrigger, SEQUENCE_TRIGGERS, type SequenceTemplate, type SequenceTrigger } from '@/lib/sequence-contract';
 import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
@@ -16,7 +17,7 @@ import {
 } from '../wire';
 import { loadSite, planOf, siteIdOf, siteSummary } from './common';
 import { placeNote } from './place';
-import { contactsOf, overdue, statusOf, type Contact, type CrmStatus } from './contacts';
+import { contactsAnd, contactsOf, overdue, statusOf, type Contact, type CrmStatus } from './contacts';
 
 const PAGE = 50;
 const pct = (n: number, of: number) => (of > 0 ? `${Math.round((n / of) * 100)}%` : '—');
@@ -29,7 +30,14 @@ const stageLabel = (s: CrmStatus) => STAGES.find((x) => x.value === s)?.label ??
 
 async function crmScreen(e: Env): Promise<Screen> {
   const site = await siteSummary(e);
-  const all = await contactsOf(e, site.id);
+  const { all, roster } = await contactsAnd(e, site.id);
+  // お客さまの名簿（LARU で 1 つ）を使える会社：この画面の代わりに、名簿へ（ホームのメニューからは、じかに名簿が開く。前の版のアプリは、ここに来る）
+  if (roster) return { screen: 'hp.crm', title: ROSTER_NAME, sub: site.name, blocks: [
+    { type: 'note', tone: 'info', title: 'お客さまの名簿は、1 つです', text: `${ROSTER_SAY}${(e.ver ?? 1) >= 4 ? '' : '\n「チャット」→「メニュー」→「お客さま」から開けます。'}`,
+      ...((e.ver ?? 1) >= 4 ? { action: { label: '名簿を開く', style: 'primary' as const, open: rosterApp() } } : {}) },
+    { type: 'text', text: ROSTER_STAFF },
+    { type: 'list', id: 'more', items: [{ id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせを読む・返信する', open: toScreen('hp.contacts', { site: site.id }) }] },
+  ] };
   const write = canWrite(e.ctx);
   const stage = STAGES.find((s) => s.value === e.params.stage)?.value ?? 'new';
   const month = tokyoYmd(e.now).slice(0, 7);
@@ -72,7 +80,7 @@ async function crmScreen(e: Env): Promise<Screen> {
     empty: all.length ? `「${stageLabel(stage)}」の問い合わせは、ありません。` : '問い合わせは、まだありません。サイトのフォームから届くと、ここにならびます。',
   });
   blocks.push({ type: 'note', tone: 'info', text: '行を開くと、内容を読む・メールで返信する・メモを残す・次に連絡する日を決めることができます。状態は「問い合わせ」の画面と同じもので、「完了」は、ここでは「成約」と出ます。' });
-  return { screen: 'hp.crm', title: 'CRM', sub: site.name, blocks };
+  return { screen: 'hp.crm', title: ROSTER_NAME, sub: site.name, blocks };
 }
 
 /* ── メール（ニュースレター） ── */

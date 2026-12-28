@@ -17,6 +17,7 @@
 import type { Page } from '@/types/laruHP';
 import { contactItems, formVia, hasOwnItems } from './contact-items';
 import { hasPlaceholderText, isPlaceholderText } from './placeholder-text';
+import { faqFromLaru } from './site-faq';
 import { BLOCK_DEFS } from './studio-schema';
 import { isStarterSamplePhoto } from './studio-image';
 import { readinessTargets, sectionName, type FixTarget } from './readiness-targets';
@@ -89,7 +90,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
   // 一覧は lib/placeholder-text.ts にだけ置く。ここに書き写すと、
   // 説明文を作る側（lib/auto-description.ts）と食い違う。実際そうなっていた。
   // 見本写真は「直したほうが良いこと」で扱う（下の hero-photo）。ここでは写真の印を数えない。
-  const textOnly = blocks.map(b => b.type === 'hero' && isStarterSamplePhoto(d(b)) ? { ...b, data: { ...d(b), bgImageAlt: '' } } : b);
+  const textOnly = blocks.map(b => b.type === 'hero' && isStarterSamplePhoto(d(b)) ? { ...b, data: { ...d(b), bgImageAlt: '' } } : faqFromLaru(b) ? { ...b, data: { ...d(b), items: [] } } : b);
   const hasPlaceholder = hasPlaceholderText(textOnly) || blocks.some(b => b.data?.starterExampleName && b.data.starterExampleName === input.name);
   const where = placeholderPlaces(pages);
   const targets = readinessTargets(pages);
@@ -308,7 +309,7 @@ export function placeholderPlaces(pages: Page[]): string[] {
         || (b.type === 'info-table' ? title(sectionName(list, i)) : '')   // 写真のすぐ下の表は、写真の題で呼ぶ（lib/readiness-targets.ts）
         || (prev?.type === 'heading' ? title(d(prev).text) : '')
         || BLOCK_DEFS[b.type]?.label || '節';
-      let hit = hasPlaceholderText(data) || (prev?.type === 'heading' && hasPlaceholderText(d(prev)));
+      let hit = hasPlaceholderText(faqFromLaru(b) ? { ...data, items: [] } : data) || (prev?.type === 'heading' && hasPlaceholderText(d(prev)));
       if (b.type === 'hero') {
         // 見本写真は「直したほうが良いこと」側で案内するので、ここには出さない
         const { bgImageAlt, ...rest } = data;

@@ -38,6 +38,8 @@ import ContactDelivery, { useContactForms, useFormSamples } from '@/components/s
 import { linkedVia, previewLaruForm } from '@/lib/site-form';
 import { meetingsLive, previewMeetings } from '@/lib/meetings';
 import MeetingPick, { useMeetings } from '@/components/studio/MeetingPick';
+import FaqSource, { useSiteFaq } from '@/components/studio/FaqSource';
+import { faqFromLaru, previewFaq } from '@/lib/site-faq';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { readProfile } from '@/lib/hp-account/web-data';
 import { hasServiceAccess } from '@/lib/subscription-access';
@@ -1033,6 +1035,9 @@ function StudioInner() {
   /* ── 打ち合わせの予約：LARUbot の日程調整のリンク（components/studio/MeetingPick.tsx） ── */
   const meetings = useMeetings(blocks.some(b => b.id === selectedId && (b.type === 'meeting' || (b.type === 'contact' && linkedVia(b.data)))));
 
+  /* ── よくある質問：LARUbot の Q&A から出す節があるとき、いま出ている質問を読む（components/studio/FaqSource.tsx） ── */
+  const faq = useSiteFaq(siteId, blocks.some(faqFromLaru)), faqItems = faq.answer?.items;
+
   /* ── 記事の一覧の節：公開中の記事を、公開したときと同じ形で見せる（lib/news-list.ts） ── */
   const listsNews = blocks.some((b) => b.type === 'news'), [news, setNews] = useState<{ id: string; rows: NewsRow[] }>({ id: '', rows: [] });
   useEffect(() => {
@@ -1049,7 +1054,7 @@ function StudioInner() {
     const t = setTimeout(() => {
       try {
         // LARUbot とつないだ問い合わせの欄は、つないだあとの見た目で出す（lib/site-form.ts）
-        setPreviewHtml(showPage(previewNews(previewMeetings(previewLaruForm(exportToHTML(
+        setPreviewHtml(showPage(previewFaq(previewNews(previewMeetings(previewLaruForm(exportToHTML(
           site.pages,
           site.pages[0]?.seo || EMPTY_SEO,
           /* 検索エンジンへの指示（noindex）は SEO設定画面で変える値。制作画面では編集しないので
@@ -1057,13 +1062,13 @@ function StudioInner() {
           { ...toExportSettings(site.settings), ...affiliate, ...(site.settings.quickBar?.on && businessInfo ? { businessInfo } : {}), noIndex: savedNoIndex === true } as never,
           site.name || '店名',
           { name: site.name, industry: intake.industry, siteId: siteId || 'studio-preview', slug: '' },
-        ), formSamples)), news.rows), page.id));
+        ), formSamples)), news.rows), faqItems ?? []), page.id));
       } catch (e) {
         setPreviewHtml(`<p style="font-family:sans-serif;padding:24px">プレビューを作れませんでした: ${String(e)}</p>`);
       }
     }, 140);
     return () => clearTimeout(t);
-  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate, businessInfo, news.rows]);
+  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate, businessInfo, news.rows, faqItems]);
 
   const keepComparison=()=>{
     if(uploads||!accountResolved)return;
@@ -1652,7 +1657,7 @@ function StudioInner() {
                   {craftTab==='content'&&def.fields.filter(f => fieldShown(f, selected.data as Record<string, unknown>) && !(selected.type === 'contact' && ['via', 'hideCredit', 'afterMeet'].includes(f.key)) && !(selected.type === 'meeting' && f.key === 'link')).filter(f => selected.type !== 'booking' || selected.data.mode !== 'schedule' || !['serviceTypes','timeSlots','buttonText','subtext','stickyCta','stickyCtaText'].includes(f.key)).map(f => (
                     <div key={`${selected.id}:${f.key}`} data-field-key={f.key} data-field-path={f.key} className={fieldFocus===f.key?'se-focused-field':''}>{f.key==='heroVideo'&&<div className="se-motion-heading"><Film size={18}/><div><strong>写真に、空気の動きを。</strong><p>背景動画を重ねられます。写真は代替表示として残ります。</p></div></div>}<Field def={withPicks(f, affiliate)}
                       value={fieldValue(selected, f)}
-                      onChange={v => updateBlockData(selected.id, f.key, v)} /><JumpGuide path={f.key} />{(f.type==='text'||f.type==='multiline')&&<FactSuggest block={selected} field={f.key} value={(selected.data as Record<string, unknown>)[f.key]} facts={site.settings.businessFacts} onApply={text=>{breakGroup();updateBlockData(selected.id,f.key,text);breakGroup();setHistoryNote('会社の情報をこの欄に入れました。「取り消す」で戻せます。');}}/>}{f.type==='color'&&colorRolesOf(selected.data)[f.key as RoleKey]&&<p className="text-[11px] text-slate-500 -mt-3 mb-4 leading-relaxed">いまはテーマの{ROLE_LABEL[colorRolesOf(selected.data)[f.key as RoleKey]!]}に合わせています。配色を変えると追従します。ここで色を選ぶと、この部品だけ個別の色になります。</p>}</div>
+                      onChange={v => updateBlockData(selected.id, f.key, v)} />{f.key === 'source' && faqFromLaru(selected) && <FaqSource state={faq} />}<JumpGuide path={f.key} />{(f.type==='text'||f.type==='multiline')&&<FactSuggest block={selected} field={f.key} value={(selected.data as Record<string, unknown>)[f.key]} facts={site.settings.businessFacts} onApply={text=>{breakGroup();updateBlockData(selected.id,f.key,text);breakGroup();setHistoryNote('会社の情報をこの欄に入れました。「取り消す」で戻せます。');}}/>}{f.type==='color'&&colorRolesOf(selected.data)[f.key as RoleKey]&&<p className="text-[11px] text-slate-500 -mt-3 mb-4 leading-relaxed">いまはテーマの{ROLE_LABEL[colorRolesOf(selected.data)[f.key as RoleKey]!]}に合わせています。配色を変えると追従します。ここで色を選ぶと、この部品だけ個別の色になります。</p>}</div>
                   ))}
                 </>
               ) : selected ? (

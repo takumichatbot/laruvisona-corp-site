@@ -44,8 +44,8 @@ export interface FieldDef {
   /** 前からある項目：この名前の値が入っている節にだけ出す（新しい形に替わったもの） */
   old?: string;
 }
-/** 書いていないときの値：問い合わせの「届け方」はメール・「予約の受け方」は希望の日時 */
-const UNSET: Record<string, string> = { via: 'mail', mode: 'simple' };
+/** 書いていないときの値：問い合わせの「届け方」はメール・「予約の受け方」は希望の日時・「よくある質問」はここに書く */
+const UNSET: Record<string, string> = { via: 'mail', mode: 'simple', source: 'own' };
 /** いま出す項目か（showIf）。data：同じ節の、いまの値 */
 export const fieldShown = (f: FieldDef, data: Record<string, unknown> | null | undefined): boolean => (!f.old || !!data?.[f.old]) && (
   !f.showIf || f.showIf.in.includes(String(data?.[f.showIf.key] || UNSET[f.showIf.key] || '')));
@@ -204,7 +204,14 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
     fields: [
       { key: 'heading', label: '見出し', type: 'text' },
       {
-        key: 'items', label: '質問と答え', type: 'list',
+        key: 'source', label: '質問の出どころ', type: 'select',
+        options: [
+          { value: 'own', label: 'ここに書く', help: 'このページだけの質問と答えを、下に書きます。' },
+          { value: 'laru', label: 'LARUbot の Q&A から出す', help: 'チャットと電話の AI が答えている質問のうち、「サイトに出す」にしたものを出します。LARUbot で直すと、ここも替わります。' },
+        ],
+      },
+      {
+        key: 'items', label: '質問と答え', type: 'list', showIf: { key: 'source', in: ['own'] },
         itemDefault: { q: '質問', a: '答え' },
         item: [
           { key: 'q', label: '質問', type: 'text' },
@@ -509,6 +516,7 @@ export function fieldValue(block: Block, f: FieldDef): unknown {
   if (block.type === 'contact' && f.key === 'items' && !Array.isArray(data.items)) return contactItems(data).map(itemRow);
   if (block.type === 'contact' && f.key === 'via') return formVia(data);
   if (block.type === 'booking' && f.key === 'mode') return data.mode || UNSET.mode;
+  if (block.type === 'faq' && f.key === 'source') return data.source || UNSET.source;
   return data[f.key];
 }
 

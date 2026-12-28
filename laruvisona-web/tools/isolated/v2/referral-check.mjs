@@ -88,6 +88,15 @@ await check('お客さまが払う：20% が明細に入る。同じ知らせが
   const w = await svc('/laruhp_ref_rewards?select=paid,reward,service,source'); eq(w, [{ paid: 9800, reward: 1960, service: 'hp', source: 'stripe' }], '明細');
   await page.reload(); await page.getByText('1,960円').first().waitFor(); const t = await page.locator('main').innerText(); assert(/契約中\s*1|1\s*契約中/.test(t.replace(/\n/g, ' ')), t.slice(0, 300)); assert(!/cmp_ref/.test(t), 'お客さまの番号が出ている'); assert(/5,000\s円に届いた月に、まとめて振り込みます（いま 1,960\s円）/.test(t), '振り込みの説明'); await shot('03-earned');
 });
+await check('LARUbot・LARU CALL を Web で契約した分：毎晩の照らし合わせで、larubot のお支払いの一覧から入る。1 回だけの物・0 円は入らない。返した分は引く。何度読んでも同じ', async () => {
+  const night = async () => (await fetch(`${API}/api/cron/referral`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN}` } })).json(), bot = (b) => fetch('http://127.0.0.1:9810/__test/hp/charges', { method: 'POST', body: JSON.stringify({ cid: 'cmp_ref', ...b }) });
+  const at = new Date().toISOString(), one = (o) => ({ id: 'ch_1', service: 'bot', plan: 'starter', kind: 'subscription', paid_at: at, amount: 5000, refunded: 0, ...o }), list = [one({ id: 'ch_0', amount: 0 }), one(), one({ id: 'ch_fee', service: 'call', kind: 'once', amount: 1000 }), one({ id: 'ch_2', service: 'call', plan: 'entry', amount: 11800 }), one({ id: 'ch_3', service: 'seo', plan: 'lite', amount: 4980 })];
+  await bot({ items: list }); const r = await night(); eq([r.ready, r.customers, r.charges, r.odd, r.failed], [true, 1, 3, 0, 0], '1 回目（続きのページも読む）');
+  const rows = async () => (await svc('/laruhp_ref_rewards?select=source_ref,service,paid,reward&source=eq.larubot&order=source_ref')); eq((await rows()).map((x) => [x.source_ref, x.service, x.paid, x.reward]), [['ch_1', 'bot', 5000, 1000], ['ch_2', 'call', 11800, 2360], ['ch_3', 'seo', 4980, 996]], '明細');
+  await bot({ items: list.map((x) => (x.id === 'ch_2' ? { ...x, refunded: 5900 } : x)) }); eq([(await night()).back, (await night()).back], [1, 0], '返した分は 1 回だけ引く'); eq((await rows()).filter((x) => x.paid < 0).map((x) => [x.source_ref, x.paid, x.reward]), [['ch_2:r:t5900', -5900, -1180]], '引いた明細');
+  await bot({ down: true }); const off = await night(); eq([off.ready, off.failed, off.charges], [true, 1, 0], 'larubot が答えない夜'); await bot({ down: false, items: [] });
+  await page.reload(); await page.getByText('1,960円').first().waitFor({ state: 'detached' }).catch(() => {}); await shot('03b-bot'); await svc('/laruhp_ref_rewards?source=eq.larubot', { method: 'DELETE' });
+});
 await check('払えなかった：申し込んだ人に 1 回だけメール（途中のやり直しでは送らない）', async () => {
   const r = await event('invoice.payment_failed', inv({ id: 'in_ref_2' })), r2 = await event('invoice.payment_failed', inv({ id: 'in_ref_2', attempt_count: 2 })); eq([r.status, r.json.mail, r2.json.mail], [200, 'sent', 'skip'], '知らせ');
   assert((await mails()).some((m) => /お支払いができませんでした/.test(m.subject)), 'メールが無い');

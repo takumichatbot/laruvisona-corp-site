@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { withoutNotes } from '../lib/html-notes';
 import { exportToHTML } from '../lib/html-export.ts';
 import { mapPageSeo, pagePaths, pageSeoTexts, pageSwitchJs, publicPages, replaceOldPageSwitch, servePage } from '../lib/page-switch.ts';
 import { applyTranslationToHtml } from '../lib/translate-apply.ts';
@@ -55,6 +56,7 @@ test('公開済みの HTML に残っている以前の形は、配信のとき�
   const before = now.replace(pageSwitchJs('page-main'), () => OLD);
   assert.notEqual(before, now);
   assert.equal(replaceOldPageSwitch(before), now);
+  assert.equal(replaceOldPageSwitch(withoutNotes(before)), now, '配信のときは、作る人のための注を外したあとに差し替える（lib/html-notes.ts）');
   assert.equal(replaceOldPageSwitch(html(1)), html(1));
   assert.doesNotMatch(html(1), /lhpPage/);
   assert.match(fs.readFileSync(new URL('../app/hp/[slug]/page.tsx', import.meta.url), 'utf8'), /const withoutDeadChat = withoutNumberCount\(replaceOldPageSwitch\(/);

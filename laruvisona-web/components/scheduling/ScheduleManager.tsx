@@ -1,5 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { DayMeeting } from "@/lib/scheduling/day-meetings";
+import { MEETING_WEB } from "@/lib/meetings";
 import Link from "next/link";
 import { Plus, CalendarDays, Settings2, ArrowLeft } from "lucide-react";
 import {
@@ -194,6 +196,7 @@ function DaysOff({
     </div>
   );
 }
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" });
 /** solo：ホームページの無い会社に、「予約だけ使う」の入口を出す（app/laruHP/booking/schedule/page.tsx） */
 export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
   const [sites, setSites] = useState<Site[]>([]),
@@ -203,6 +206,8 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
     [day, setDay] = useState(jstDay()),
     [appointments, setAppointments] = useState<Appointment[]>([]),
     [blocks, setBlocks] = useState<ShopBlock[]>([]),
+    /** LARUbot の「日程調整」で入った打ち合わせ（この日の分。読むだけ） */
+    [meetings, setMeetings] = useState<DayMeeting[]>([]),
     [events, setEvents] = useState<Event[]>([]);
   const [guided, setGuided] = useState(false);
   const [guideStep, setGuideStep] = useState(0);
@@ -266,6 +271,7 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
         }
         setAppointments(d.appointments || []);
         setBlocks(d.blocks || []);
+        setMeetings(d.meetings || []);
         setEvents(d.events || []);
         setMigration(false);
       } catch (e) {
@@ -706,6 +712,28 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
                       </div>
                     </article>
                   ))
+                )}
+                {meetings.length > 0 && (
+                  <section aria-label="この日の打ち合わせ" data-meetings>
+                    <h3>打ち合わせ</h3>
+                    {meetings.map((m) => (
+                      <article className={s.appointment} key={m.id}>
+                        <time>{hhmm(m.starts_at)}</time>
+                        <div>
+                          <strong>{m.guest ? `${m.guest} 様` : m.title}</strong>
+                          <p>
+                            {[m.guest ? m.title : "", `${hhmm(m.starts_at)}〜${hhmm(m.ends_at)}`, m.where].filter(Boolean).join("・")}
+                            {m.member && <><br />{m.member}</>}
+                            {m.ai && <><br />AI が受けました</>}
+                          </p>
+                          <p>
+                            {m.url && <><a href={m.url} target="_blank" rel="noopener noreferrer">会議を開く</a> ／ </>}
+                            <a href={MEETING_WEB} target="_blank" rel="noopener noreferrer">日程調整で見る</a>
+                          </p>
+                        </div>
+                      </article>
+                    ))}
+                  </section>
                 )}
                 {version > 0 && (
                   <ShopEntry

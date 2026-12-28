@@ -135,8 +135,9 @@ test('次に空いている日も、予定表の分を引いてから', async ()
 test('本番の見張り：数と、だめな理由の名前だけ。名前も予定も出さない。審査用の会社は見ない', async () => {
   await withEnv({ ...env, LARUHP_STORE_SANDBOX_CIDS: 'cmp-shinsa' }, async () => {
     const d = memDb({ sites: ['cmp-1', 'cmp-1', 'cmp-2', 'cmp-shinsa'].map((company_public_id, i) => ({ id: String(i), company_public_id })) }), seen: string[] = [];
-    const larubot = { meetings: async (c: string) => { seen.push(c); return { items: [], max: 1, canAdd: true }; }, calendarMembers: async (c: string) => { if (c === 'cmp-2') throw new LarubotApiError('not_found', 404); return [{ id: 12, name: '佐藤 太郎', state: 'ok' }, { id: 13, name: '鈴木', state: 'not_connected' }]; }, calendarBusy: async () => [{ start: 1, end: 2 }], mailStopped: async () => [] };
-    assert.deepEqual(await larubotLinkState(d, larubot), { companies: 2, meetings: 'ok', calendars: 'ok（2 人・つないでいる 1 人）', busy: 'ok', stopped: 'ok' }); assert.deepEqual(seen, ['cmp-1', 'cmp-2']);
+    const larubot = { meetings: async (c: string) => { seen.push(c); return { items: [], max: 1, canAdd: true }; }, calendarMembers: async (c: string) => { if (c === 'cmp-2') throw new LarubotApiError('not_found', 404); return [{ id: 12, name: '佐藤 太郎', state: 'ok' }, { id: 13, name: '鈴木', state: 'not_connected' }]; }, calendarBusy: async () => [{ start: 1, end: 2 }], mailStopped: async () => [], charges: async () => ({ items: [], odd: 0 }) };
+    assert.deepEqual(await larubotLinkState(d, larubot), { companies: 2, meetings: 'ok', calendars: 'ok（2 人・つないでいる 1 人）', busy: 'ok', stopped: 'ok', charges: 'ok' }); assert.deepEqual(seen, ['cmp-1', 'cmp-2']);
+    assert.equal((await larubotLinkState(d, { ...larubot, charges: async () => ({ items: [], odd: 2 }) }) as { charges: string }).charges, 'odd');
     const bad = await larubotLinkState(d, { ...larubot, meetings: async () => { throw new LarubotApiError('insufficient_scope', 403); }, calendarBusy: async () => { throw new LarubotApiError('invalid_request', 400, '日付の形', null, '{"from":"x"}'); }, mailStopped: async () => { throw new LarubotApiError('insufficient_scope', 403); } }) as { meetings: string; busy: string; stopped: string }; assert.deepEqual([bad.meetings, bad.busy, bad.stopped], ['403 insufficient_scope', '400 invalid_request 日付の形 {"from":"x"}', '403 insufficient_scope']); assert.equal(await larubotLinkState(d, null), 'not_used');
   });
 });

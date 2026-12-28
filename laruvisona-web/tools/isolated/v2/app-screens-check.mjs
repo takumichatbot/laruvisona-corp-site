@@ -911,29 +911,14 @@ await check('ポイントカード：カード設定・発行（QR コードは�
   eq((await api(`/api/app/do/loyalty.stamp?site=${site.id}&id=${other.id}`, { who: P.admin, method: 'PATCH', body: {} })).status, 404, 'ほかのサイトのカードへのスタンプ');
 });
 
-await check('CRM：今月の数字・段階ごとの一覧・段階を進める（成約は確かめてから）。1 件は、問い合わせの画面で開く', async () => {
+await check('お客さま：名簿を使う会社では、名簿への案内になる（前の版のアプリには、行き方を文で）。段階を進める口は、書ける人だけ（名簿を使えない会社の画面は tests/app-screens-roster.test.ts）', async () => {
   const S = { site: site.id };
   const fresh = await mkContact({ name: 'CRM の人', email: 'crm@example.com', message: '見積もりをお願いします。' });
   const r = await screen('hp.crm', S);
-  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
-  const stats = block(r.json, 'stats').items;
-  eq(stats[0].label, '今月の問い合わせ', '数字の名前');
-  assert(/^\d+件$/.test(stats[0].value) && /%$/.test(stats[2].value), `数字 ${JSON.stringify(stats.map((x) => x.value))}`);
-  const tabs = block(r.json, 'tabs');
-  eq(tabs.key, 'stage', '切り替えの鍵');
-  assert(tabs.options.map((o) => o.label.replace(/（\d+）/, '')).join('/') === '未対応/対応中/成約', `段階 ${JSON.stringify(tabs.options)}`);
-  const rows = block(r.json, 'list').items;
-  assert(rows.length >= 1 && rows.every((x) => x.open.screen === 'hp.contact'), '行の行き先');
-  const target = rows.find((x) => x.id === fresh.id);
-  assert(target, '新しい問い合わせが、未対応に出ない');
-  assert(target.actions.map((a) => a.label).join('/') === '対応中にする/成約にする', `行の操作 ${target.actions.map((a) => a.label)}`);
-  eq(target.actions[1].confirm.title, '成約にしますか？', '成約の確かめ');
-  eq((await press(target.actions[1], { who: P.readonly })).status, 403, 'readonly は進められない');
-  eq((await press(target.actions[1], { who: P.member })).status, 200, '成約にする');
-  eq((await svc(`/contacts?id=eq.${target.id}&select=crm_status`))[0].crm_status, 'done', '保存');
-  const won = await screen('hp.crm', { ...S, stage: 'done' });
-  assert(block(won.json, 'list').items.some((x) => x.id === target.id), '成約の一覧に出ない');
-  assert(!block((await screen('hp.crm', S, P.readonly)).json, 'list').items.some((x) => x.actions), 'readonly に操作が出ている');
+  eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`); eq(r.json.title, 'お客さま', '題');
+  assert(/1 つの名簿にまとまっています/.test(r.text) && /「チャット」→「メニュー」→「お客さま」/.test(r.text), r.text.slice(0, 300)); assert(!block(r.json, 'tabs'), '前の段階の一覧が出ている');
+  const move = (who, id = fresh.id, to = 'done') => api(`/api/app/do/crm.move?site=${site.id}&id=${id}&to=${to}`, { who, method: 'POST', body: {} });
+  eq((await move(P.readonly)).status, 403, 'readonly は進められない'); eq((await move(P.member)).status, 200, '成約にする'); eq((await svc(`/contacts?id=eq.${fresh.id}&select=crm_status`))[0].crm_status, 'done', '保存');
   eq((await screen('hp.crm', S, P.other)).status, 404, 'ほかの会社');
   eq((await api(`/api/app/do/crm.move?site=${site.id}&id=${otherContact.id}&to=done`, { who: P.admin, method: 'POST', body: {} })).status, 404, 'ほかの会社の問い合わせ');
 });
