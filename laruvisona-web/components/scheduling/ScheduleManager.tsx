@@ -1197,6 +1197,11 @@ export default function ScheduleManager() {
                   保存後は「サイトに設置・共有」から予約ボタンの設置と公開状態を確認できます。
                 </p>
                 <button className={`${s.secondary} ${s.wide}`} disabled={dirty || !version} onClick={() => setTab("share")}>サイトへの設置へ進む</button>
+                <div className={s.section}>
+                  <strong>お客さまへのメール</strong>
+                  <p className={s.small}>ご予約の確認と、前の日・2 時間前のお知らせは、何もしなくても届きます。来店の次の日のお礼・口コミのお願い・次のご案内も、自動で送れます。</p>
+                  <Link className={s.link} href={`/laruHP/sequences?siteId=${site?.id ?? ""}`}>来店のあとのメールを決める</Link>
+                </div>
               </aside>
             </div>
             {guided && <div className={s.setupFooter}>

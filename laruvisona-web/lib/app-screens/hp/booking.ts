@@ -147,6 +147,10 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
       { id: 'services', title: 'メニュー', sub: c.services.length ? c.services.map((x) => x.name).join('・') : 'まだありません', badge: { text: String(c.services.length), tone: 'line' }, open: toScreen('hp.booking.services', { site }) },
       { id: 'rules', title: '受付ルール', sub: `${c.enabled ? '受付中' : '停止中'}・${c.step}分ごと・${c.advanceDays}日先まで`, open: toScreen('hp.booking.rules', { site }) },
     ] });
+    blocks.push({ type: 'list', id: 'mails', title: 'お客さまへのメール', items: [
+      { id: 'after', title: '来店のあとのメール', sub: '次の日のお礼・口コミのお願い・次のご案内を、自動で送る', open: toScreen('hp.sequences', { site }) },
+    ] });
+    blocks.push({ type: 'text', text: 'ご予約の確認と、前の日・2 時間前のお知らせは、何もしなくてもお客さまへ届きます。' });
     blocks.push({ type: 'buttons', items: [{ label: 'サイトへの設置へ進む', open: toTab('share') }] });
   } else {
     const url = bookingPublicUrl({ slug: d.site.slug, custom_domain: d.site.custom_domain });

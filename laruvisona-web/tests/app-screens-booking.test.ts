@@ -32,6 +32,12 @@ const failOf = async (p: Promise<unknown>): Promise<AppFail> => { try { await p;
 const list = (sc: Screen, id: string) => sc.blocks.find((b) => b.type === 'list' && b.id === id) as Extract<Block, { type: 'list' }> | undefined;
 const form = (sc: Screen) => sc.blocks.find((b) => b.type === 'form') as Extract<Block, { type: 'form' }>;
 
+test('受付の設定：来店のあとのメールへの入口がある（自動で届くメールの説明も）', async () => {
+  const sc = await hpRegistry.screen('hp.booking', envOf('admin', { tab: 'settings' }).env);
+  assert.deepEqual(list(sc, 'mails')?.items.map((r) => r.open), [{ screen: 'hp.sequences', params: { site: SITE } }]);
+  assert.ok(sc.blocks.some((b) => b.type === 'text' && /前の日・2 時間前/.test(b.text)));
+});
+
 test('予約一覧：電話の予約・受け付けない時間を入れる口（今日から先の日・書ける人だけ）。変更の行から、その 1 件へ', async () => {
   const sc = await hpRegistry.screen('hp.booking', envOf('member', { date: '2026-12-28' }).env);
   assert.deepEqual(list(sc, 'appointments')?.add?.open, { screen: 'hp.booking.add', params: { site: SITE, date: '2026-12-28' } });
