@@ -71,6 +71,11 @@ export type PublishedPresentation = {
 };
 
 export function resolvePublishedPresentation(site: SiteRow, latestVersion: VersionRow): PublishedPresentation {
+  // 公開した HTML が無いサイト（予約のページだけを出している。lib/scheduling/booking-page.ts）：名前と連絡先は、いまの設定から
+  if (!site.published_html) {
+    const name = String(site.name ?? '').trim() || 'ホームページ', info = (site.settings_json as { businessInfo?: unknown } | null | undefined)?.businessInfo;
+    return { title: name, description: '', ogTitle: name, ogDescription: '', explicitOgImage: '', siteName: name, businessInfo: info && typeof info === 'object' && !Array.isArray(info) ? info as Record<string, unknown> : {}, source: 'published_head_only', reason: 'not_published' };
+  }
   const head = readPublishedHead(String(site.published_html ?? ''));
   const title = head.title || 'ホームページ';
   const base = {
@@ -113,7 +118,7 @@ export async function loadPublishedPresentation(
   db: import('@supabase/supabase-js').SupabaseClient,
   site: SiteRow,
 ): Promise<PublishedPresentation> {
-  if (readPublishedHead(String(site.published_html ?? '')).meta) return resolvePublishedPresentation(site, null);
+  if (!site.published_html || readPublishedHead(String(site.published_html)).meta) return resolvePublishedPresentation(site, null);
   const { data, error } = await db
     .from('site_versions')
     .select('blocks_json, seo_json, settings_json, created_at')
