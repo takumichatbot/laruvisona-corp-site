@@ -14,7 +14,7 @@ const LOGIN = process.argv.includes('--login');
 const MANAGE = 'dashboard,studio?new=1,contacts,crm,booking/schedule,orders,shop,loyalty,members,newsletter,sequences,seo,analytics,heatmap,ab-test,translate,popups,blog,calendar,settings,domains,partner,larubot-logs'.split(',').map((x) => `/laruHP/${x}`).join(',');
 const PAGES = (arg('--pages', '') || (LOGIN ? MANAGE : '') || '/,/services,/company,/laruHP,/laruHP/plans,/laruHP/tokusho,/laruHP/terms,/laruHP/faq,/laruHP/guide,/laruHP/simulator,/laruHP/demo,/laruHP/contact,/laruHP/affiliate,/blog').split(',');
 const WIDTHS = [320, 360, 375, 390, 402, 414, 430, 440, 480, 540, 600, 680, 768, 834, 1024, 1180, 1366];
-/** 1〜2 文字ぶんの幅に、3 行より多く折れている文字（縦の列につぶれている）と、横のはみ出し */
+/** 1〜2 文字ぶんの幅に、3 行より多く折れている文字（縦の列につぶれている）・10 字までのリンクやボタンの名前が途中で折れている（「開発実／績」）・横のはみ出し */
 const look = () => {
   const out = [], seen = new Set();
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -26,6 +26,13 @@ const look = () => {
     if (!box.length || box.length < 4) continue;
     const wide = Math.max(...box.map((x) => x.width)); if (wide >= size * 2.6) continue;
     seen.add(el); out.push(`${el.tagName.toLowerCase()}「${text.slice(0, 18)}」幅 ${Math.round(wide)}px・${box.length} 行`);
+  }
+  for (const el of document.querySelectorAll('a, button')) {
+    const text = el.textContent.replace(/\s+/g, ' ').trim(); if (text.length < 2 || text.length > 10 || el.childElementCount || !el.checkVisibility?.() || [...el.parentElement.childNodes].some((x) => x.nodeType === 3 && x.textContent.trim())) continue; // 文の中のリンクは、折れてよい
+    const r = document.createRange(); r.selectNodeContents(el); const box = [...r.getClientRects()].filter((x) => x.width > 0.5 && x.height > 1).sort((a, z) => a.top - z.top), size = parseFloat(getComputedStyle(el).fontSize) || 16;
+    let rows = 1; for (let i = 1; i < box.length; i++) if (box[i].top - box[i - 1].top > size * 0.8) rows++;
+    if (rows > 1 && (text.length <= 6 || box.at(-1).width < size * 2.6)) out.push( // 「独自ドメイン／を設定」のような、意味の切れ目で 2 行になるカードは、よい
+      `${el.tagName.toLowerCase()}「${text}」が ${rows} 行に折れる`);
   }
   const over = document.documentElement.scrollWidth - document.documentElement.clientWidth;
   return { squeezed: out.slice(0, 6), over };

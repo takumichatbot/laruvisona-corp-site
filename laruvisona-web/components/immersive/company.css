@@ -119,6 +119,7 @@
 .lv-desktop-nav a {
   padding: 12px 0;
   position: relative;
+  white-space: nowrap;
 }
 .lv-desktop-nav a:after {
   content: "";
@@ -1163,7 +1164,12 @@
 .lv-footer nav {
   margin-left: auto;
   display: flex;
-  gap: 25px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 25px;
+}
+.lv-footer nav a {
+  white-space: nowrap;
 }
 .lv-to-top {
   display: grid;
@@ -1230,6 +1236,22 @@
   }
   .lv-hero-side {
     right: 15px;
+  }
+}
+/* タブレットの縦：メニューの名前が途中で折れないように、すき間を詰めて、ボタンの言葉を短くする */
+@media (max-width: 900px) {
+  .lv-header {
+    gap: 18px;
+  }
+  .lv-desktop-nav {
+    gap: 16px;
+    letter-spacing: 0.04em;
+  }
+  .lv-header-estimate {
+    margin-right: -6px;
+  }
+  .lv-header-estimate .lv-pc-only {
+    display: none;
   }
 }
 @media (max-width: 760px) {
@@ -1750,13 +1772,17 @@
     padding: 25px 25px 88px;
     gap: 18px;
     flex-wrap: wrap;
-    font-size: 8px;
+    font-size: 11px;
   }
   .lv-footer nav {
     order: 2;
     width: 100%;
     margin: 0;
-    gap: 17px;
+    justify-content: flex-start;
+    gap: 4px 20px;
+  }
+  .lv-footer nav a {
+    padding: 6px 0;
   }
   .lv-to-top {
     margin-left: auto;

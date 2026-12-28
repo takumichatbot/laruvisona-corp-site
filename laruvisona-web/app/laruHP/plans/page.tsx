@@ -414,13 +414,13 @@ export default function PlansPage() {
           <div className="inline-flex items-center gap-3 bg-white border border-gray-200 rounded-2xl px-2 py-2 shadow-sm mb-4">
             <button
               onClick={() => setAnnual(false)}
-              className={`px-5 py-2 rounded-xl text-sm font-semibold transition-all ${!annual ? 'bg-sky-600 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+              className={`whitespace-nowrap px-4 min-[360px]:px-5 py-2 rounded-xl text-sm font-semibold transition-all ${!annual ? 'bg-sky-600 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
             >
               月払い
             </button>
             <button
               onClick={() => setAnnual(true)}
-              className={`px-5 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 ${annual ? 'bg-sky-600 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+              className={`whitespace-nowrap px-4 min-[360px]:px-5 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 ${annual ? 'bg-sky-600 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
             >
               年払い
               <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${annual ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700'}`}>

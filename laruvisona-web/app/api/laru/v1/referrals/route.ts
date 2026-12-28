@@ -12,7 +12,7 @@ import { refJoin, type RefDb } from '@/lib/referral/store';
 import { readBody } from '@/lib/scheduling/server';
 
 export const dynamic = 'force-dynamic';
-export const REFERRAL_SCOPE = 'hp.referral';
+const REFERRAL_SCOPE = 'hp.referral';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: Request) {
