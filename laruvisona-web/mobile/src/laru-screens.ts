@@ -34,7 +34,10 @@ export type Ref =
   | { kind: 'web'; path: string }
   /** external：アプリの外で開く（LINE の公式の URL。LINE のアプリが入っていれば LINE が開く。larubot の 31 回目の 8 章） */
   | { kind: 'url'; url: string; external?: boolean }
-  /** HP の画面から、同じ会社の電話・チャット・SEO の画面（larubot の画面の記述）を開く（HP の記述だけ。版 4 から。account＝会社の設定・チームは版 6 から） */
+  /**
+   * ほかのサービスの画面。HP の記述から：電話・チャット・SEO（HP の版 4 から）・会社の設定（account。版 6 から）。
+   * larubot の記述から：HP（予約など。larubot の版 3 から。サイトを書かなければ、HP のサーバーが選ぶ）
+   */
   | { kind: 'laru'; service: LaruService; screen: string; params: Record<string, string> }
   /** ほかの会社（エージェンシーのクライアントの会社）に切り替えてから開く（HP の記述だけ。版 6 から）。then が無ければ、その会社のホーム */
   | { kind: 'company'; cid: string; then: Ref | null }
@@ -44,8 +47,9 @@ export type Ref =
    */
   | { kind: 'file'; url: string; name: string | null; type: string | null };
 
-export type LaruService = 'call' | 'chat' | 'seo' | 'account';
-const LARU_SERVICES: readonly LaruService[] = ['call', 'chat', 'seo', 'account'];
+export type LaruService = 'call' | 'chat' | 'seo' | 'account' | 'hp';
+/** ほかのサービスの画面への行き先。HP の記述からは電話・チャット・SEO・会社の設定へ、larubot の記述からは HP へ（自分の画面は、screen で開く） */
+const FROM_HP: readonly LaruService[] = ['call', 'chat', 'seo', 'account'], FROM_LARUBOT: readonly LaruService[] = ['hp'];
 
 /**
  * 呼んでよい場所。文字のときは larubot の会社（cid）：/api/v1/companies/{cid}/app/ の下。
@@ -170,7 +174,8 @@ export type RunResult = { ok: true; value: Done } | FormFail;
  * アプリが分かる「画面の記述」の版。サーバーへ知らせる（HP：X-LARUHP-Client、larubot：X-LARU-Client）。
  * サーバーは、新しい形を古い版のアプリへ出さないために使う。形を足したら、数を上げる
  */
-export const SCREENS_CLIENT = 'app; screens=2';
+/* larubot へ知らせる版。3：HP の画面への行き先（laru の hp）。2026-12-28 */
+export const SCREENS_CLIENT = 'app; screens=3';
 /**
  * HP のサーバーへ知らせる版。3：写真の欄の「ほかの選び方」（sources）。4：電話・チャット・SEO の画面への行き先（laru）。
  * 5：スライド・写真つきカード・ご利用の流れ・会社概要の節を、プレビューに描ける（サーバーは、5 からのアプリにだけ「節を足す」に出す。2026-12-23）。
@@ -294,8 +299,8 @@ export function parseRef(v: unknown, scope: Scope = ''): Ref | null {
   }
   if (typeof o.screen === 'string') return SCREEN.test(o.screen) ? { kind: 'screen', screen: o.screen, params: refParams(o.params) } : null;
   if (o.laru !== undefined) {
-    const l = typeof scope === 'string' ? null : obj(o.laru);
-    if (!l || typeof l.screen !== 'string' || !SCREEN.test(l.screen) || !LARU_SERVICES.includes(l.service as LaruService)) return null;
+    const l = obj(o.laru), from = typeof scope === 'string' ? FROM_LARUBOT : FROM_HP;
+    if (!l || typeof l.screen !== 'string' || !SCREEN.test(l.screen) || !from.includes(l.service as LaruService) || (l.service === 'hp' && !l.screen.startsWith('hp.'))) return null;
     return { kind: 'laru', service: l.service as LaruService, screen: l.screen, params: refParams(l.params) };
   }
   if (o.company !== undefined) {

@@ -1905,6 +1905,13 @@ function openRef(t: Ticket, svc: ScreenSvc, ref: Ref, reloadSelf: () => unknown)
     // 編集の画面：戻ると、開いた元の画面（公開の準備など）を読み直す
     if (ref.kind === 'native' && ref.target === 'hp.editor') { hpSite = ref.id; return child((back) => openSite(ref.id, { back: () => back(true), focus: ref.focus })); }
     if (ref.kind === 'screen') return child((back) => laruScreen(svc, ref.screen, ref.params, back));
+    // 電話・チャット・SEO の画面から、HP の画面へ。いま選んでいるサイトのもの。
+    // 予約だけは、サイトを渡さない：AI が予約を入れるサイト（受け付けているサイト）を、HP のサーバーが選ぶ
+    if (ref.kind === 'laru' && ref.service === 'hp') {
+      const site = ref.params.site ?? (ref.screen.startsWith('hp.booking') ? null : hpSite);
+      if (ref.screen === 'hp.home') { hpSite = site; return void sitesScreen(); }
+      return child((back) => laruScreen('hp', ref.screen, site ? { ...ref.params, site } : ref.params, back));
+    }
     // HP の画面から、電話・チャット・SEO の画面へ（フォームの受付は、アプリの専用の画面で出す）
     if (ref.kind === 'laru') return child((back) => (ref.service === 'chat' && ref.screen === FORMS_SCREEN ? formReceiptsScreen(back) : laruScreen(ref.service, ref.screen, ref.params, back)));
     if (ref.target === 'call.reception') return child((back) => receptionScreen(ref.id, back));

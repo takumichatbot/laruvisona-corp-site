@@ -96,7 +96,16 @@ test('HP の画面から、電話・チャット・SEO の画面へ（laru）。
   assert.deepEqual(parseRef({ laru: { service: 'call', screen: 'call.bookings', params: { month: '2026-12', n: 3 } } }, HP), { kind: 'laru', service: 'call', screen: 'call.bookings', params: { month: '2026-12', n: '3' } });
   assert.deepEqual(parseRef({ laru: { service: 'account', screen: 'account.team' } }, HP), { kind: 'laru', service: 'account', screen: 'account.team', params: {} }, '会社の設定・チーム（版 6 から）');
   for (const v of [{ laru: { service: 'admin', screen: 'account.team' } }, { laru: { service: 'chat', screen: '../x' } }, { laru: { service: 'chat' } }, { laru: 'chat' }, { laru: null }]) assert.equal(parseRef(v, HP), null, JSON.stringify(v));
-  assert.equal(parseRef({ laru: { service: 'chat', screen: 'bot.crm.forms' } }, CID), null, 'larubot の記述では使わない');
+  assert.equal(parseRef({ laru: { service: 'chat', screen: 'bot.crm.forms' } }, CID), null, 'larubot の記述では、自分の画面は screen で開く');
+});
+
+test('電話・チャット・SEO の画面から、HP の画面へ（laru の hp。larubot の版 3 から）。サイトは書かなくてよい', () => {
+  assert.deepEqual(parseRef({ laru: { service: 'hp', screen: 'hp.booking' } }, CID), { kind: 'laru', service: 'hp', screen: 'hp.booking', params: {} });
+  assert.deepEqual(parseRef({ laru: { service: 'hp', screen: 'hp.booking', params: { date: '2027-01-06' } } }, CID), { kind: 'laru', service: 'hp', screen: 'hp.booking', params: { date: '2027-01-06' } });
+  for (const v of [{ service: 'hp', screen: 'bot.crm.forms' }, { service: 'hp', screen: 'hp/../x' }, { service: 'hp' }]) assert.equal(parseRef({ laru: v }, CID), null, JSON.stringify(v));
+  assert.equal(parseRef({ laru: { service: 'hp', screen: 'hp.booking' } }, HP), null, 'HP の記述では、自分の画面は screen で開く');
+  const main = fs.readFileSync(new URL('../mobile/src/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /ref\.kind === 'laru' && ref\.service === 'hp'[\s\S]{0,120}ref\.params\.site \?\? \(ref\.screen\.startsWith\('hp\.booking'\) \? null : hpSite\)/, 'いま選んでいるサイトを渡す。予約は、サーバーが選ぶ（AI が予約を入れるサイト）');
 });
 
 test('HP のメニューの「さがす」：ふだんの言葉・プランで使えない行も。メニューの一覧だけに効く', () => {
