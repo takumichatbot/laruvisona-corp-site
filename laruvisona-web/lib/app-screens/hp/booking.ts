@@ -8,6 +8,7 @@
   時刻は、すべて日本の時刻（お店の時刻）。
 */
 import { AFTER_CANCEL, KANA, WEEKDAYS, clock, defaultWeekly, followHours, jstDay, priceText, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
+import { CALENDAR_WORDS, memberChoices, memberNote, memberValue, type CalendarMembers } from '@/lib/scheduling/calendar-choice';
 import { bookingPublicUrl, hasSchedule, installSchedule } from '@/lib/scheduling/setup';
 import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { randomUUID } from 'node:crypto';
@@ -19,6 +20,7 @@ import {
   type Action, type Block, type Field, type Row, type Screen, type Values,
 } from '../wire';
 import { anySite, loadSite, siteIdOf } from './common';
+import { openMeetings } from './meeting';
 
 type Appointment = {
   id: string; service_id: string; service_name: string; staff_id: string; staff_name: string; resource_id: string | null; resource_name: string | null;
@@ -408,6 +410,7 @@ async function staffScreen(e: Env): Promise<Screen> {
     }],
   };
 }
+const readMembers = async (e: Env): Promise<CalendarMembers | null> => { const r = await e.api('GET', '/api/hp/calendar-members'); return r.ok ? r.data as CalendarMembers : null; };
 async function personScreen(e: Env): Promise<Screen> {
   const d = await load(e);
   const creating = e.params.id === 'new';
@@ -415,11 +418,14 @@ async function personScreen(e: Env): Promise<Screen> {
   if (!creating && !p) throw notFound('この担当者は、見つかりませんでした。');
   const ro = !canWrite(e.ctx);
   const site = d.site.id;
-  const blocks: Block[] = [...(p && !ro ? [{ type: 'buttons' as const, items: [fillAction(site, p.weekly, p.id)] }] : []), {
+  // 予定表（Google・Outlook）：larubot の会社の人から選ぶ。まだ誰も使っていない会社には、出さない
+  const members = await readMembers(e), choices = memberChoices(members, p), about = memberNote(members, p);
+  const blocks: Block[] = [...(p && !ro ? [{ type: 'buttons' as const, items: [fillAction(site, p.weekly, p.id)] }] : []), ...(about ? [{ type: 'note' as const, ...about, ...openMeetings(e) }] : []), {
     type: 'form', id: 'person',
     fields: [
       { key: 'name', label: '名前（お客さまに見えます）', type: 'text', value: p?.name ?? '', required: true, max: 80, readonly: ro, placeholder: '例：山田' },
       kanaField(p?.kana, ro, '例：やまだ'),
+      ...(choices.length > 1 ? [{ key: 'member', label: CALENDAR_WORDS.label, type: 'select' as const, value: p?.member ? String(p.member) : '', readonly: ro, options: choices, help: CALENDAR_WORDS.hint }] : []),
       { key: 'weekly', label: '勤務時間', type: 'group', readonly: ro, fields: weeklyFields(p?.weekly ?? d.config.weekly ?? defaultWeekly(), ro, '勤務なし'), help: '時間帯を入れていない曜日は、勤務なしになります。' },
       daysOffField(p?.daysOff ?? [], ro, 'お休みの日'),
     ],
@@ -585,6 +591,7 @@ const ops: Module['ops'] = {
       const a = r.data.appointment as Appointment;
       return { back: true, message: [`${dayLabel(jstDay(new Date(a.starts_at)))} ${hm(a.starts_at)} に、${a.name} 様の予約を入れました（担当：${a.staff_name}）。`,
         r.data.outside === true ? '営業時間か勤務時間の外の時間です。' : '',
+        r.data.busy === true ? `${a.staff_name}さんの予定表に、ほかの予定も入っています。` : '',
         a.email ? (r.data.notified === false ? 'お客さまへの確認のメールは、送れませんでした。' : 'お客さまへ、確認のメールを送りました。') : ''].join('') };
     },
   },
@@ -710,18 +717,28 @@ const ops: Module['ops'] = {
       const group = e.values.weekly && typeof e.values.weekly === 'object' && !Array.isArray(e.values.weekly) ? e.values.weekly as Values : null;
       const weekly = group ? readWeekly(group, 'weekly.') : null;
       const daysOff = 'daysOff' in e.values ? readDaysOff(e.values) : null;
+      // 予定表の人（選んだときだけ、もう一度一覧を読んで確かめる。いま選んである人は、読めなくてもそのまま）
+      const picked = 'member' in e.values ? vText(e.values, 'member') ?? '' : null, members = picked ? await readMembers(e) : null;
       let id = e.params.id;
+      const calendarFor = (c: { staff: Person[] }, p: Person | null): { member?: number; memberName?: string } => {
+        const m = memberValue(members, p, picked ?? '');
+        if (!m) throw fieldError('member', '予定表の人を選び直してください。');
+        const other = m.member ? c.staff.find((x) => x.member === m.member && x.id !== p?.id) : null;
+        if (other) throw fieldError('member', `この人の予定表は、もう「${other.name}」につないでいます。`);
+        return m;
+      };
       const d = await saveConfig(e, (c) => {
         if (creating) {
           if (c.staff.length >= 30) throw invalid('担当者は 30 人までです。');
           id = randomUUID();
-          c.staff.push({ id, name, ...(kana ? { kana } : {}), weekly: weekly ?? structuredClone(c.weekly), daysOff: daysOff ?? [] } satisfies Person);
+          c.staff.push({ id, name, ...(kana ? { kana } : {}), ...(picked === null ? {} : calendarFor(c, null)), weekly: weekly ?? structuredClone(c.weekly), daysOff: daysOff ?? [] } satisfies Person);
           return;
         }
         const p = c.staff.find((x) => x.id === id);
         if (!p) throw notFound('この担当者は、見つかりませんでした。');
         p.name = name;
         if (kana !== undefined) p.kana = kana;
+        if (picked !== null) { const m = calendarFor(c, p); delete p.member; delete p.memberName; Object.assign(p, m); }
         if (weekly) p.weekly = weekly;
         if (daysOff) p.daysOff = daysOff;
       });

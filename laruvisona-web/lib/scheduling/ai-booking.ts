@@ -16,6 +16,7 @@ import { bookingPublicUrl } from './setup';
 import { manageUrl } from './short-link';
 import { appOrigin } from '../public-site-url';
 import { BLOCK } from './shop-booking';
+import { freeSlots, staffFor } from './staff-calendar';
 
 type Db = Pick<SupabaseClient, 'from' | 'rpc'>;
 export type Via = 'call' | 'chat';
@@ -66,9 +67,8 @@ const serviceOf = (h: BookingHome, id: unknown): Service => { const s = h.config
 const staffOf = (s: Service, id: unknown): string => { if (id === null || id === undefined || id === '') return ''; if (typeof id !== 'string' || !s.staffIds.includes(id)) throw bad('staff', 'このメニューに対応している担当者を選んでください'); return id; };
 type Slot = { start: string; end: string };
 async function slotsOn(db: Db, h: BookingHome, day: string, service: string, staff: string, ignore: string | null = null): Promise<Slot[]> {
-  const r = await db.rpc('hp_schedule_slots', { p_site: h.site.id, p_day: day, p_service: service, p_staff: staff || null, p_ignore: ignore });
-  if (r.error) throw down('空きを読めません', r.error);
-  return ((r.data ?? []) as Array<{ starts_at: string; ends_at: string }>).map((s) => ({ start: jstIso(s.starts_at), end: jstIso(s.ends_at) }));
+  try { return (await freeSlots(db, h.site.id, h.config, { serviceId: service, staffId: staff, day, ignore })).map((s) => ({ start: jstIso(s.starts_at), end: jstIso(s.ends_at) })); }
+  catch (e) { throw down('空きを読めません', e as { code?: string; message?: string }); }
 }
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** 空いている時間（from から days 日。14 日まで）。days：空きの無かった日と、その理由。1 つも無いときは、次に空いている日 */
@@ -136,7 +136,10 @@ export async function bookByAi(db: Db, h: BookingHome | null, body: Record<strin
   if (before) return before;
   if (!h.open) throw new BookingFail(409, 'off', 'いまは、予約を受け付けていません');
   if (prepaid(h.config, s)) throw new BookingFail(409, 'prepay', '前払いのご予約です。予約のページから、お申し込みください', { url: bookingPublicUrl(h.site) });
-  const r = await db.rpc('hp_schedule_book', { p_site: h.site.id, p_token_hash: sha(randomBytes(32).toString('hex')), p_request_hash: asked, p_input: { configVersion: h.version, clientKey: key, name, email, phone, serviceId: s.id, staffId: staff, startsAt: start } });
+  // 担当者の予定表をつないでいるお店：決める直前に、いまの予定をもう一度見る（おまかせのときは、空いている人を選ぶ）
+  const who = await staffFor(db, h.site.id, h.config, { serviceId: s.id, staffId: staff, startsAt: start }).catch((e) => { throw down('空きを読めません', e as { code?: string; message?: string }); });
+  if (who === null) throw new BookingFail(409, 'taken', 'その時間は、もう埋まっています', { slots: await near(db, h, s.id, staff, start) });
+  const r = await db.rpc('hp_schedule_book', { p_site: h.site.id, p_token_hash: sha(randomBytes(32).toString('hex')), p_request_hash: asked, p_input: { configVersion: h.version, clientKey: key, name, email, phone, serviceId: s.id, staffId: who, startsAt: start } });
   if (r.error) {
     const why = r.error.message ?? '';
     if (why === 'request_conflict') { const same = await again(); if (same) return same; }
@@ -265,7 +268,9 @@ export async function changeByAi(db: Db, h: BookingHome | null, cid: string, id:
   const overdue = Date.parse(a.starts_at) <= Date.now() + h.config.cancelHours * 3_600_000, agreed = cancel && body.late === true && h.config.afterCancel === 'fee' && Date.parse(a.starts_at) > Date.now();
   if (overdue && !agreed) throw new BookingFail(409, 'closed', lateSay(h.config), late(h.config));
   const service = h.config.services.find((s) => s.id === a!.service_id), staff = cancel ? null : body.staff === 'any' ? '' : body.staff === undefined || body.staff === null ? String(a.staff_id) : service ? staffOf(service, body.staff) : '';
-  const done = await db.rpc('hp_schedule_change', { p_site: h.site.id, p_id: id, p_token_hash: null, p_company: cid, p_action: cancel ? 'cancel' : 'reschedule', p_start: cancel ? null : new Date(start).toISOString(), p_staff: staff, p_revision: a.revision });
+  const who = cancel || !service ? staff : await staffFor(db, h.site.id, h.config, { serviceId: service.id, staffId: staff ?? '', startsAt: new Date(start).toISOString(), ignore: id }).catch((e) => { throw down('空きを読めません', e as { code?: string; message?: string }); });
+  if (!cancel && who === null) throw new BookingFail(409, 'taken', 'その時間は、もう埋まっています', { slots: await near(db, h, service!.id, '', new Date(start).toISOString(), id) });
+  const done = await db.rpc('hp_schedule_change', { p_site: h.site.id, p_id: id, p_token_hash: null, p_company: cid, p_action: cancel ? 'cancel' : 'reschedule', p_start: cancel ? null : new Date(start).toISOString(), p_staff: who, p_revision: a.revision });
   if (done.error) {
     const why = done.error.message ?? '';
     if (why === 'slot_taken' || done.error.code === '23P01') throw new BookingFail(409, 'taken', 'その時間は、もう埋まっています', { slots: service ? await near(db, h, service.id, '', new Date(start).toISOString(), id) : [] });

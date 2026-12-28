@@ -15,7 +15,7 @@ const config: ScheduleConfig = {
 const row = (day: string, hm: string) => ({ starts_at: `${day}T${hm}:00.000Z`, ends_at: `${day}T${hm}:30.000Z` });
 function db(rows: Record<string, ReturnType<typeof row>[]>, o: { fail?: string } = {}) {
   const asked: Array<Record<string, unknown>> = [];
-  return { asked, rpc: (async (name: string, a: Record<string, unknown>) => { asked.push({ name, ...a }); return o.fail === a.p_day ? { data: null, error: { code: 'X' } } : { data: rows[String(a.p_day)] ?? [], error: null }; }) as never };
+  return { asked, from: undefined as never, rpc: (async (name: string, a: Record<string, unknown>) => { asked.push({ name, ...a }); return o.fail === a.p_day ? { data: null, error: { code: 'X' } } : { data: rows[String(a.p_day)] ?? [], error: null }; }) as never };
 }
 
 test('続きの何日か：お休みと期間の外は、問い合わせずに分かる。同じ時間は 1 つに', async () => {

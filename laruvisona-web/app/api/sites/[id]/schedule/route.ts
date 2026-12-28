@@ -14,6 +14,7 @@ import {
 import { usesFixedSlots } from "@/lib/scheduling/setup";
 import { ownFacts } from "@/lib/site-own-facts";
 import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
+import { busyStaff, calendarsChanged } from "@/lib/scheduling/staff-calendar";
 import { answersOf, viaOf } from "@/lib/scheduling/ai-booking";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
@@ -149,6 +150,8 @@ export async function PUT(req: Request, { params }: Context) {
     }
     catch { return reply({error:"Stripeの接続状態を確認できませんでした"},503); }
   }
+  // 担当者の予定表（Google・Outlook）のつなぎ方が変わったかを、あとで比べる
+  const old = await auth.db.from("hp_booking_calendars").select("config").eq("site_id", id).maybeSingle();
   const result = await auth.db.rpc("hp_schedule_configure", {
     p_site: id,
     ...auth.ownerArg,
@@ -156,6 +159,7 @@ export async function PUT(req: Request, { params }: Context) {
     p_version: version,
   });
   if (result.error) return fail(result.error);
+  await calendarsChanged(auth.db, id, (old.data?.config as typeof config | undefined) ?? null, config);
   return reply({ config, version: result.data.version });
 }
 /** お店の人が入れる予約（action: create）と、受け付けない時間（action: block） */
@@ -183,10 +187,14 @@ export async function POST(req: Request, { params }: Context) {
     return "error" in r ? reply({ error: r.error, field: r.field }, r.status) : reply(r);
   }
   if (b.action !== "create") return reply({ error: "入力を確認してください" }, 400);
+  const service = config.services.find((x) => x.id === t("serviceId"));
+  const planned = service
+    ? await busyStaff(auth.db, id, config, { startsAt: t("startsAt"), minutes: typeof b.duration === "number" ? b.duration : service.duration, staffIds: t("staffId") ? [t("staffId")] : service.staffIds })
+    : new Set<string>();
   const r = await createShopBooking(auth.db, id, config, {
     serviceId: t("serviceId"), staffId: t("staffId"), startsAt: t("startsAt"), name: t("name"), phone: t("phone"), email: t("email"),
     ...(typeof b.duration === "number" ? { duration: b.duration } : {}),
-  });
+  }, new Date(), planned);
   if ("error" in r) return reply({ error: r.error, field: r.field }, r.status);
   // メールアドレスを入れたときだけ、お客さまへ確認のメールを送る（お店への知らせは出さない）
   const notified = await notifyAppointment(id, r.appointment.id, r.appointment.revision);

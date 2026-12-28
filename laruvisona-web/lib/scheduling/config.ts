@@ -7,6 +7,9 @@ export interface Person {
   name: string;
   /** 読み（AI の電話が読み上げる・聞き取る） */
   kana?: string;
+  /** larubot の会社の人の番号と名前。つなぐと、その人の Google・Outlook の予定表を、予約の空きに使う（./staff-calendar.ts） */
+  member?: number;
+  memberName?: string;
   weekly: Weekly;
   daysOff: string[];
 }
@@ -153,6 +156,14 @@ function kana(v: unknown): { kana?: string } {
   if (!KANA.test(t)) throw Error("読みは、ひらがなかカタカナで入れてください（80文字以内）");
   return { kana: t };
 }
+/** 予定表をつなぐ人（larubot の会社の人の番号）。無ければ、持たない */
+function calendarOf(p: Record<string, unknown>): { member?: number; memberName?: string } {
+  if (p.member === undefined || p.member === null || p.member === "") return {};
+  const n = Number(p.member);
+  if (!Number.isInteger(n) || n < 1) throw Error("予定表の人を選び直してください");
+  const name = typeof p.memberName === "string" ? p.memberName.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+  return { member: n, ...(name ? { memberName: name } : {}) };
+}
 function cancelRule(v: Record<string, unknown>): { afterCancel?: AfterCancel; cancelNote?: string } {
   const rule = v.afterCancel ?? "call";
   if (!AFTER_CANCEL.some((x) => x.value === rule)) throw Error("期限を過ぎた取り消しの扱いを選び直してください");
@@ -204,6 +215,7 @@ export function parseSchedule(input: unknown): ScheduleConfig {
       id: id(p.id),
       name: text(p.name),
       ...kana(p.kana),
+      ...calendarOf(p),
       weekly: weekly(p.weekly),
       daysOff: days(p.daysOff),
     };
@@ -228,6 +240,10 @@ export function parseSchedule(input: unknown): ScheduleConfig {
   for (const items of [staff, resources, services])
     if (new Set(items.map((x) => x.id)).size !== items.length)
       throw Error("識別子が重複しています");
+  // 1 人の予定表は、1 人の担当者に（2 人に付けると、同じ予定が 2 人分の空きを消す）
+  const members = staff.flatMap((p) => ("member" in p && p.member ? [p.member] : []));
+  if (new Set(members).size !== members.length)
+    throw Error("同じ人の予定表を、2 人の担当者につないでいます");
   for (const service of services) {
     if (
       !service.staffIds.length ||

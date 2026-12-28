@@ -20,6 +20,7 @@ import {
   type Weekly,
 } from "@/lib/scheduling/config";
 import BookingShare from "./BookingShare";
+import CalendarPick, { useCalendarMembers } from "./CalendarPick";
 import ShopEntry, { type ShopBlock } from "./ShopEntry";
 import { bookingPublicUrl } from "@/lib/scheduling/setup";
 import { PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, payoutText } from "@/lib/payout-words";
@@ -212,6 +213,8 @@ export default function ScheduleManager() {
     [hoursFromSite, setHoursFromSite] = useState(false),
     /** 前の「固定枠カレンダー」を使っているサイトか（入口を出すのは、そのときだけ） */
     [old, setOld] = useState(false);
+  // 担当者の予定表（Google・Outlook）を選ぶための、会社の人の一覧
+  const members = useCalendarMembers(tab === "settings");
   const [edit, setEdit] = useState<Appointment | null>(null),
     [editDay, setEditDay] = useState(jstDay()),
     [editStaff, setEditStaff] = useState(""),
@@ -870,6 +873,22 @@ export default function ScheduleManager() {
                           }
                         />
                       </label>
+                      <CalendarPick
+                        person={p}
+                        others={config.staff}
+                        members={members}
+                        onChange={(next) =>
+                          patch({
+                            staff: config.staff.map((x) => {
+                              if (x.id !== p.id) return x;
+                              const rest = { ...x };
+                              delete rest.member;
+                              delete rest.memberName;
+                              return { ...rest, ...next };
+                            }),
+                          })
+                        }
+                      />
                       <details>
                         <summary className={s.secondary}>
                           勤務時間・お休み

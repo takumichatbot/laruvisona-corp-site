@@ -4,6 +4,7 @@ import { dateLabel, jstDay, viaText } from "./config";
 import { mailFrom } from "../mail-from";
 import { customerBookingMail, ownerBookingMail, shopOf, type BookingAction, type ShopRow } from "./mail";
 import { customerSoon } from "../hp-account/customers-sync";
+import { calendarSoon } from "./staff-calendar";
 import { followBooking } from "../sequences";
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from "../site-notify";
 /** Saved events retain the exact booking revision. Separate receipts avoid resending to a successful recipient. */
@@ -27,6 +28,8 @@ export async function notifyAppointment(
   await followBooking(db, siteId, event.action, event.snapshot).catch((e: unknown) => console.error("[scheduling] follow mail failed:", (e as Error)?.message));
   // LARU の「お客さま」の名簿にも（入った・日時が変わった・取り消された）
   await customerSoon(db, "hp_appointments", id);
+  // 担当者の予定表（Google・Outlook）にも
+  await calendarSoon(db, siteId, id);
   // Resend idempotency keys expire after 24h. Never blindly retry an old, uncertain delivery.
   if (Date.now() - Date.parse(event.created_at) > 23 * 3600000) return false;
   try {

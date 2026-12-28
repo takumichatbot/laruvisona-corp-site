@@ -13,6 +13,7 @@
 //     GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  エージェンシーのクライアントの会社  hp.clients.write（「Web の返事 10」の 2 章）
 //     GET  /api/hp/v1/companies/{cid}/schedules   日程調整のリンクの一覧（「打ち合わせの予約」の節で選ぶ）     hp.schedules.read（「Web の返事 15」の 5 章・「Web の返事 21」の 1 章）
 //     POST /api/hp/v1/companies/{cid}/customers   HP に来た方を「お客さま」の名簿に入れる                    hp.forms.write（「Web の返事 20・21」。形は lib/laru-customers.ts）
+//     GET  /api/hp/v1/companies/{cid}/calendar/members・busy、POST …/calendar/events・PUT・DELETE …/events/{ref}  担当者の予定表（Google・Outlook）  hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/staff-calendar.ts）
 //     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
 import type { CustomerItem } from '../laru-customers';
@@ -132,6 +133,10 @@ export function parseForm(r: Record<string, unknown>): { created: boolean; form:
     after: { type: said(objOf(f.after).type) ?? '', schedule: said(objOf(f.after).schedule) ?? '' } } };
 }
 
+/* ── 担当者の予定表（Google・Outlook） ── */
+export type CalendarMember = { id: number; name: string; state: string };
+export type CalendarEvent = { ref: string; member: number; start: string; end: string; title: string; description: string; location: string };
+
 const STATUS_BATCH = 500;
 /** 名簿へ一度に送れる数 */
 export const CUSTOMERS_BATCH = 100;
@@ -211,6 +216,7 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
   }
   const clientsPath = (agency: string, client?: string) => `/companies/${encodeURIComponent(agency)}/clients${client ? `/${encodeURIComponent(client)}` : ''}`;
   const formPath = (cid: string, ref: string, rest = '') => `/companies/${encodeURIComponent(cid)}/forms/${encodeURIComponent(ref)}${rest}`;
+  const calendarPath = (cid: string, what: string) => `/companies/${encodeURIComponent(cid)}/calendar/${what}`;
   const oneClient = (r: Record<string, unknown>): RemoteClient => { const c = parseClient(r); if (!c) throw new LarubotApiError('invalid_response', 200); return c; };
 
   return {
@@ -272,6 +278,37 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
         for (const x of (Array.isArray(r.items) ? r.items : Array.isArray(r.results) ? r.results : []).map(objOf)) if (x.ok === false) refused.push({ ref: String(x.ref ?? ''), fields: x.fields ?? x.error ?? null });
       }
       return { sent: items.length - refused.length, refused };
+    },
+    /** 予定表をつなげる、会社の人（つないでいない人も。state：ok つながっている・not_connected・reconnect つなぎ直しが要る・unreadable） */
+    async calendarMembers(cid: string): Promise<CalendarMember[]> {
+      const r = await call(calendarPath(cid, 'members'), { method: 'GET' }, { scope: FORMS_SCOPE, timeout: 6_000 });
+      return (Array.isArray(r.items) ? r.items : []).map(objOf).flatMap((x) => {
+        const id = Number(x.id);
+        return Number.isInteger(id) && id > 0 ? [{ id, name: typeof x.name === 'string' ? x.name.trim().slice(0, 80) : '', state: typeof x.state === 'string' ? x.state : 'not_connected' }] : [];
+      });
+    },
+    /** その人の、予定が入っている時間（いつから・いつまで、だけ）。from・to：日付（日本時間。to の日は含まない）。except：この ref の予定は数えない */
+    async calendarBusy(cid: string, q: { member: number; from: string; to: string; except?: string }): Promise<Array<{ start: number; end: number }>> {
+      const ask = (f: (day: string) => string) => call(`${calendarPath(cid, 'busy')}?${new URLSearchParams({ member: String(q.member), from: f(q.from), to: f(q.to), ...(q.except ? { except: q.except } : {}) })}`, { method: 'GET' }, { scope: FORMS_SCOPE, timeout: 5_000 });
+      const r = await ask((day) => `${day}T00:00:00+09:00`);
+      return (Array.isArray(r.busy) ? r.busy : Array.isArray(r.items) ? r.items : []).map(objOf).flatMap((x) => {
+        const start = Date.parse(String(x.start ?? '')), end = Date.parse(String(x.end ?? ''));
+        return Number.isFinite(start) && Number.isFinite(end) && end > start ? [{ start, end }] : [];
+      });
+    },
+    /** 予定表に入れる・直す（同じ ref は 1 つ。中身は、いつも全部送る） */
+    async putCalendarEvent(cid: string, ev: CalendarEvent): Promise<void> {
+      const one = `${calendarPath(cid, 'events')}/${encodeURIComponent(ev.ref)}`;
+      try { await call(one, { method: 'PUT', body: ev }, { scope: FORMS_SCOPE, timeout: 10_000 }); }
+      catch (e) {
+        if (!(e instanceof LarubotApiError && e.status === 404)) throw e;
+        await call(calendarPath(cid, 'events'), { method: 'POST', body: ev }, { scope: FORMS_SCOPE, timeout: 10_000 });
+      }
+    },
+    /** 予定表から消す（無ければ、済んだ扱い） */
+    async deleteCalendarEvent(cid: string, ref: string): Promise<void> {
+      try { await call(`${calendarPath(cid, 'events')}/${encodeURIComponent(ref)}`, { method: 'DELETE' }, { scope: FORMS_SCOPE, timeout: 10_000 }); }
+      catch (e) { if (!(e instanceof LarubotApiError && e.status === 404)) throw e; }
     },
     /** 消えた（閉じた・larubot に無い）会社の cid を、送った順で返す。500 件ずつ送る */
     async companiesGone(cids: string[]): Promise<string[]> {

@@ -23,6 +23,7 @@ import {
   noOwnerArg,
 } from "@/lib/scheduling/server";
 import { addDays, nextOpenDay, openDays } from "@/lib/scheduling/open-day";
+import { freeSlots, linkedPeople, staffFor } from "@/lib/scheduling/staff-calendar";
 export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams,
@@ -103,32 +104,36 @@ export async function GET(req: Request) {
       return fail(e as { code?: string; message?: string });
     }
   }
-  const slots = await db.rpc("hp_schedule_slots", {
-    p_site: siteId,
-    p_day: day!,
-    p_service: service,
-    p_staff: q.get("staffId") || null,
-    p_ignore: ignore,
-  });
-  if (slots.error) return fail(slots.error);
+  let slots;
+  try {
+    slots = await freeSlots(db, siteId, config, { serviceId: service, staffId: q.get("staffId") || "", day: day!, ignore });
+  } catch (e) {
+    return fail(e as { code?: string; message?: string });
+  }
   const seen = new Set<string>();
   // 空きの無い日：次に空いている日を、一緒に返す（lib/scheduling/open-day.ts）
-  const nextDay = (slots.data || []).length
+  const nextDay = slots.length
     ? undefined
     : await nextOpenDay(db, siteId, config, { serviceId: service, staffId: q.get("staffId") || "", from: day!, ignore });
   return reply({
     ...(nextDay !== undefined ? { nextDay } : {}),
-    slots: (slots.data || [])
-      .filter((s: { starts_at: string }) => {
+    slots: slots
+      .filter((s) => {
         if (seen.has(s.starts_at)) return false;
         seen.add(s.starts_at);
         return true;
       })
-      .map((s: { starts_at: string; ends_at: string }) => ({
+      .map((s) => ({
         startsAt: s.starts_at,
         endsAt: s.ends_at,
       })),
   });
+}
+/** もう入っている予約の送り直しか（同じ番号の予約があるか） */
+async function again(db: ReturnType<typeof createServiceClient>, siteId: string, clientKey: string): Promise<boolean> {
+  const r = await db.from("hp_appointments").select("id").eq("site_id", siteId).eq("client_key", clientKey).maybeSingle();
+  if (r.error) throw r.error;
+  return !!r.data;
 }
 export async function POST(req: Request) {
   let b;
@@ -187,9 +192,20 @@ export async function POST(req: Request) {
         if (!ready) return reply({error:"事前決済を一時停止しています。お店へお問い合わせください"},409);
       } catch {return reply({error:"決済の状態を確認できませんでした"},503);}
     }
+    // 担当者の予定表をつないでいるお店：決める直前に、いまの予定をもう一度見る（おまかせのときは、空いている人を選ぶ）
+    let who: string | null = input.staffId;
+    try {
+      const config = calendar.data ? parseSchedule(calendar.data.config) : null;
+      // もう入っている予約の送り直し（通信が切れたとき）は、DB の関数が、その予約を返す
+      if (config && linkedPeople(config, input.serviceId, input.staffId).length && !(await again(db, b.siteId, input.clientKey)))
+        who = await staffFor(db, b.siteId, config, input);
+    } catch (e) {
+      return fail(e as { code?: string; message?: string });
+    }
+    if (who === null) return fail({ message: "slot_taken" });
     const result = await db.rpc("hp_schedule_book", {
       p_site: b.siteId,
-      p_input: input,
+      p_input: { ...input, staffId: who },
       p_token_hash: hash(b.token as string),
       p_request_hash: hash(JSON.stringify(input)),
     });
@@ -241,6 +257,21 @@ export async function POST(req: Request) {
       typeof b.staffId !== "string")
   )
     return reply({ error: "日時を選び直してください" }, 400);
+  let who = b.action === "reschedule" ? String(b.staffId) : null;
+  if (b.action === "reschedule") {
+    // 担当者の予定表をつないでいるお店：変える先の時間も、いまの予定を見てから
+    try {
+      const calendar = await db.from("hp_booking_calendars").select("config").eq("site_id", b.siteId).maybeSingle();
+      const config = calendar.data ? parseSchedule(calendar.data.config) : null;
+      if (config?.staff.some((p) => p.member)) {
+        const a = await db.from("hp_appointments").select("service_id").eq("site_id", b.siteId).eq("id", b.id).maybeSingle();
+        if (a.data) who = await staffFor(db, b.siteId, config, { serviceId: a.data.service_id, staffId: who ?? "", startsAt: String(b.startsAt), ignore: b.id });
+      }
+    } catch (e) {
+      return fail(e as { code?: string; message?: string });
+    }
+    if (who === null) return fail({ message: "slot_taken" });
+  }
   const result = await db.rpc("hp_schedule_change", {
     p_site: b.siteId,
     p_id: b.id,
@@ -248,7 +279,7 @@ export async function POST(req: Request) {
     ...noOwnerArg(),
     p_action: b.action,
     p_start: b.action === "reschedule" ? b.startsAt : null,
-    p_staff: b.action === "reschedule" ? b.staffId : null,
+    p_staff: who,
     p_revision: b.revision || null,
   });
   if (result.error) return fail(result.error);
