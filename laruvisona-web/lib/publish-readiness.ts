@@ -48,7 +48,16 @@ export interface ReadyInput {
    * 渡されない画面では「所有者のメールは確認できない」ものとして扱う。
    */
   ownerEmail?: string | null;
+  /**
+   * 「空いている時間から選んでもらう」予約の、受け付けの様子。on：受け付けている・off：止めている・none：まだ設定していない。
+   * 分からない画面では渡さない（何も言わない）。予約の欄がその形でなければ、見ない
+   */
+  booking?: BookingState | null;
 }
+export type BookingState = 'on' | 'off' | 'none';
+/** /api/sites/<id>/schedule の返事から、受け付けの様子（読めなければ null） */
+export const bookingState = (r: { version?: unknown; config?: unknown } | null | undefined): BookingState | null =>
+  !r || typeof r.version !== 'number' ? null : r.version === 0 ? 'none' : (r.config as { enabled?: unknown } | null | undefined)?.enabled === true ? 'on' : 'off';
 
 /** 届くかどうかは、送ってみないと分からない（ここではアドレスの形しか見ていない）ので、確かめ方を書く */
 const TRY = '公開したら、ご自分で 1 通送って、届くか確かめてください。';
@@ -157,6 +166,16 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
       id: 'contact-items', ok: false, level: 'must',
       label: 'お問い合わせの欄に、入れてもらう項目がある', todo: 'お問い合わせの欄に、入れてもらう項目がありません',
       detail: '「お問い合わせ」の「入れてもらう項目」に、お名前・メールアドレスなどを足してください。',
+    });
+  }
+
+  // 空いている時間から選んでもらう予約：受け付けが始まっていないと、ボタンを押したお客さまが、そこで行き止まりになる
+  if (input.booking && blocks.some(b => b.type === 'booking' && d(b).mode === 'schedule')) {
+    items.push({
+      id: 'booking', ok: input.booking === 'on', level: 'must',
+      label: '予約を受け付けている', todo: '予約の受け付けが、始まっていません',
+      detail: input.booking === 'on' ? '空いている時間から選んで、予約できます。'
+        : `お客さまが「空き時間を見て予約する」を押しても、予約できません。「予約管理」で、${input.booking === 'none' ? '営業時間・担当者・メニューを決めて、受け付けを始めてください。' : '受け付けを始めてください（いまは止めています）。'}`,
     });
   }
 

@@ -16,12 +16,12 @@ try {
  const p=await ctx.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));
  const url=base+`/laruHP/studio?siteId=${seed.id}&booking=schedule`;
  await p.goto(url);
- const install=p.getByRole('button',{name:'予約欄を本格予約に切り替える',exact:true});await install.waitFor();
+ const install=p.getByRole('button',{name:'予約の欄を用意する',exact:true});await install.waitFor();
  const before=(await(await fetch(fix+'/rest/v1/sites?id=eq.'+seed.id)).json())[0];
  check('URLを開いただけでは既存予約を変更しない',JSON.stringify(before.blocks_json)===JSON.stringify(seed.blocks_json)&&!before.blocks_json.pages[0].blocks.some(b=>b.type==='booking'&&b.data.mode==='schedule'));
  await install.click();
- await p.getByRole('button',{name:'予約ボタンを準備済み',exact:true}).waitFor();
- check('切り替え後は同じ欄を重複追加しない',await p.getByRole('button',{name:'予約ボタンを準備済み',exact:true}).isDisabled());
+ await p.getByRole('button',{name:'用意できています',exact:true}).waitFor();
+ check('切り替え後は同じ欄を重複追加しない',await p.getByRole('button',{name:'用意できています',exact:true}).isDisabled());
  await p.getByRole('link',{name:'予約管理へ戻る',exact:true}).click();
  check('未保存の切り替えを捨てて戻らない',p.url().includes('/studio'));
  await p.getByRole('link',{name:'このサイトの予約設定を開く',exact:true}).click();
@@ -39,8 +39,8 @@ try {
  await p.setViewportSize({width:390,height:844});
  const saved=p.waitForResponse(r=>r.url().endsWith('/api/sites/'+seed.id)&&r.request().method()==='PUT');
  await p.getByRole('button',{name:'保存',exact:true}).click();check('通常の保存APIが成功',(await saved).status()===200);
- await p.reload();await p.getByRole('button',{name:'予約ボタンを準備済み',exact:true}).waitFor();
- check('再読み込みでも本格予約の設定を保持',true);
+ await p.reload();await p.getByRole('button',{name:'用意できています',exact:true}).waitFor();
+ check('再読み込みでも、予約の受け方を保持',true);
  const stored=(await(await fetch(fix+'/rest/v1/sites?id=eq.'+seed.id)).json())[0];
  const old=seed.blocks_json.pages[0].blocks, now=stored.blocks_json.pages[0].blocks;
  check('予約以外の節を保持',JSON.stringify(old.filter(b=>b.type!=='booking'))===JSON.stringify(now.filter(b=>b.type!=='booking')));

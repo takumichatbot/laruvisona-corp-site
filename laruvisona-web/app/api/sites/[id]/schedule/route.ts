@@ -11,6 +11,7 @@ import {
   jstDay,
   monthRange,
 } from "@/lib/scheduling/config";
+import { usesFixedSlots } from "@/lib/scheduling/setup";
 import { ownFacts } from "@/lib/site-own-facts";
 import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
 import { viaOf } from "@/lib/scheduling/ai-booking";
@@ -98,6 +99,13 @@ export async function GET(req: Request, { params }: Context) {
     const own = await auth.db.from("sites").select("blocks_json,settings_json").eq("id", id).maybeSingle();
     first = firstSchedule(own.error ? [] : siteHours(own.data));
   }
+  // ?old=1：前の「固定枠カレンダー」を使っているサイトか（Web の予約管理が、前の画面への入口を出すかを決める）。読めないときは、入口を隠さない
+  let old: boolean | undefined;
+  if (query.get("old") === "1") {
+    const own = await auth.db.from("sites").select("slot:data->bookingConfig->slots->0,blocks_json").eq("id", id).maybeSingle();
+    const row = own.data as { slot?: unknown; blocks_json?: unknown } | null;
+    old = !!own.error || !!row?.slot || usesFixedSlots(row?.blocks_json);
+  }
   // AI の電話・チャットが受けた予約の印（DB の段 20 が無いうちは空）
   const via = await viaOf(auth.db, id, (appointments.data || []).filter((a) => !isBlock(a)).map((a) => String(a.id)));
   return reply({
@@ -112,6 +120,7 @@ export async function GET(req: Request, { params }: Context) {
     blocks: blockRows(appointments.data || []),
     events: events.data,
     ...(month ? { month } : {}),
+    ...(old === undefined ? {} : { old }),
   });
 }
 export async function PUT(req: Request, { params }: Context) {

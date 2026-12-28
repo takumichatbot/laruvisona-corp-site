@@ -2,7 +2,8 @@
   HP：サイトのホーム・公開・サイトの設定・保存の履歴・共有（Web のダッシュボードと制作スタジオの「公開の準備」と同じ仕事）。2026-12-17
   読み書きは、今ある API（/api/sites…）をそのまま使う。言葉は Web の画面と同じ。
 */
-import { blockingItems, checkPublishReadiness, placeholderPlaces, placesText, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
+import { blockingItems, bookingState, checkPublishReadiness, placeholderPlaces, placesText, readyLabel, type BookingState, type ReadyItem } from '@/lib/publish-readiness';
+import { hasSchedule } from '@/lib/scheduling/setup';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { linkedInbox } from '@/lib/site-form';
 import { hasServiceAccess } from '@/lib/subscription-access';
@@ -288,8 +289,14 @@ async function homeScreen(e: Env): Promise<Screen> {
 
 /* ── 公開 ── */
 const pagesOf = (site: SiteRow): Page[] => pagesFromBlocksJson(site.blocks_json as never, (site.seo_json ?? undefined) as never) as unknown as Page[];
-function readinessOf(site: SiteRow, ownerEmail: string | null): ReadyItem[] {
-  return checkPublishReadiness({ name: site.name, pages: pagesOf(site), notifyEmail: sText(site.settings_json, 'notifyEmail') || null, ownerEmail });
+function readinessOf(site: SiteRow, ownerEmail: string | null, booking: BookingState | null = null): ReadyItem[] {
+  return checkPublishReadiness({ name: site.name, pages: pagesOf(site), notifyEmail: sText(site.settings_json, 'notifyEmail') || null, ownerEmail, booking });
+}
+/** 空いている時間から選んでもらう予約の、受け付けの様子。その形の欄が無い・読めないときは null（何も言わない） */
+async function bookingOf(e: Env, site: SiteRow): Promise<BookingState | null> {
+  if (!hasSchedule(pagesOf(site))) return null;
+  const r = await e.api('GET', `/api/sites/${site.id}/schedule`).catch(() => null);
+  return r?.ok ? bookingState(r.data as { version?: unknown; config?: unknown }) : null;
 }
 
 /** 「問い合わせの届け先」が空のときに届く人（公開の受付 app/api/contact と同じ決まり。lib/site-notify.ts）。読めない・居ないときは null */
@@ -304,7 +311,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   const plan = await planOf(e);
   const admin = isAdmin(e.ctx);
   const url = publicUrl(site);
-  const items = readinessOf(site, await fallbackAddress(e, site));
+  const items = readinessOf(site, await fallbackAddress(e, site), await bookingOf(e, site));
   const blocking = blockingItems(items);
   const must = items.filter((i) => i.level === 'must');
   const better = items.filter((i) => i.level === 'better');
@@ -331,6 +338,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     if (i.id === 'placeholder') return { label: 'AI で文章をまとめて作る', style: 'primary', open: toScreen('hp.fill', { site: site.id }) };
     if (i.id === 'hero-photo') return { label: '写真を選ぶ', open: editor('photo') };
     if (i.id === 'name' || i.id === 'notify' || i.id === 'description') return { label: 'サイトの設定で直す', open: toScreen('hp.site', { site: site.id }) };
+    if (i.id === 'booking') return { label: '予約管理を開く', open: toScreen('hp.booking', { site: site.id, tab: 'share' }) };
     if (i.id === 'form') return { label: '節を足す', open: toScreen('hp.edit', { site: site.id }) };
     return { label: '編集で直す', open: editor() };
   };

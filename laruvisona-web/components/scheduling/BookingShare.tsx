@@ -24,10 +24,10 @@ export default function BookingShare({ siteId, url, published, enabled, version,
       <h2>予約を受け付ける準備</h2>
       <ul className={s.launchList}>
         <li><span>{version > 0 && !dirty ? <Check size={18}/> : '1'}</span><div><strong>受付の設定を保存</strong><p>{dirty ? '編集した設定がまだ保存されていません。' : version > 0 ? '保存済みです。' : '営業時間・担当者・メニューを設定してください。'}</p><button className={s.secondary} onClick={onSettings}>設定を確認する</button></div></li>
-        <li><span>2</span><div><strong>予約ボタンを置いて、サイトを公開</strong><p>制作画面で予約欄を設置し、保存 → 公開してください。すでに公開済みでも、追加した内容は再公開が必要です。</p>
-          <Link className={s.button} aria-disabled={dirty} onClick={e => { if (dirty) { e.preventDefault(); setNotice('先に受付の設定を保存してください。'); } }} href={`/laruHP/studio?siteId=${encodeURIComponent(siteId)}&booking=schedule`}>制作画面で予約ボタンを設置</Link>
+        <li><span>{enabled && !dirty ? <Check size={18}/> : '2'}</span><div><strong>オンライン受付を開始</strong><p>{enabled && !dirty ? '予約を受け付ける設定になっています。' : '受付ルールで「オンライン予約を受け付ける」を選び、保存してください。'}</p></div></li>
+        <li><span>3</span><div><strong>予約ボタンを置いて、サイトを公開</strong><p>制作画面で予約の欄を用意して、保存 → 公開してください。公開済みのサイトでも、公開し直すと出ます。</p>
+          <Link className={s.button} aria-disabled={dirty} onClick={e => { if (dirty) { e.preventDefault(); setNotice('先に受付の設定を保存してください。'); } }} href={`/laruHP/studio?siteId=${encodeURIComponent(siteId)}&booking=schedule`}>制作画面で予約の欄を用意する</Link>
           <p>{published ? 'サイトは公開済みです。予約ボタンの反映は公開ページで確認してください。' : 'サイトはまだ非公開です。'}</p></div></li>
-        <li><span>{enabled && !dirty ? <Check size={18}/> : '3'}</span><div><strong>オンライン受付を開始</strong><p>{enabled && !dirty ? '予約を受け付ける設定になっています。' : '受付ルールで「オンライン予約を受け付ける」を選び、保存してください。'}</p></div></li>
       </ul>
       <button className={s.secondary} onClick={onRefresh}>公開・受付状態を更新</button>
     </section>

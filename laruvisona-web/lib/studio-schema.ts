@@ -23,7 +23,8 @@ export interface FieldDef {
   /** 入力欄の下に出す短い説明。無ければ出さない */
   hint?: string;
   placeholder?: string;
-  options?: Array<{ value: string; label: string; help?: string }>;
+  /** help：選び先の説明。old：前からある形（いま選んでいる節にだけ出す。新しくは選べない） */
+  options?: Array<{ value: string; label: string; help?: string; old?: boolean }>;
   min?: number;
   max?: number;
   /** type: 'list' のとき、1件あたりの項目 */
@@ -38,9 +39,14 @@ export interface FieldDef {
   /** 同じ節（繰り返しの中では、同じ 1 件）の、ほかの項目がその値のときだけ出す */
   showIf?: { key: string; in: string[] };
 }
-/** いま出す項目か（showIf）。data：同じ節の、いまの値（問い合わせの「届け方」は、書いていなければ「メールで受け取る」） */
+/** 書いていないときの値：問い合わせの「届け方」はメール・「予約の受け方」は希望の日時 */
+const UNSET: Record<string, string> = { via: 'mail', mode: 'simple' };
+/** いま出す項目か（showIf）。data：同じ節の、いまの値 */
 export const fieldShown = (f: FieldDef, data: Record<string, unknown> | null | undefined): boolean =>
-  !f.showIf || f.showIf.in.includes(String(data?.[f.showIf.key] ?? (f.showIf.key === 'via' ? 'mail' : '')));
+  !f.showIf || f.showIf.in.includes(String(data?.[f.showIf.key] || UNSET[f.showIf.key] || ''));
+
+/** いま選べるもの（old は、それを選んでいる節にだけ出す） */
+export const optionsOf = (f: FieldDef, value: unknown) => (f.options ?? []).filter((o) => !o.old || o.value === String(value ?? ''));
 
 export interface BlockDef {
   /** 画面に出す名前 */
@@ -54,6 +60,9 @@ const ALIGN: FieldDef = {
   key: 'align', label: '文字の寄せ', type: 'select',
   options: [{ value: 'left', label: '左' }, { value: 'center', label: '中央' }, { value: 'right', label: '右' }],
 };
+
+/** 予約の節：公開したページで、案内文・選べる時間・ボタンの文字が出る受け方（「空いている時間から選んでもらう」では、ボタンだけが出る） */
+const ASKS = { key: 'mode', in: ['simple', 'calendar'] };
 
 export const BLOCK_DEFS: Record<string, BlockDef> = {
   hero: {
@@ -256,18 +265,18 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
   booking: {
     label: '予約', purpose: '来てほしい日時を受け取る',
     fields: [
-      { key: 'mode', label: '予約モード', type: 'select', options: [
-        { value: 'simple', label: '希望日時を受け取る' },
-        { value: 'schedule', label: '担当者・設備の本格予約' },
-        { value: 'calendar', label: '以前の固定枠カレンダー' },
+      { key: 'mode', label: '予約の受け方', type: 'select', options: [
+        { value: 'simple', label: '希望の日時を送ってもらう', help: 'お店が空きを確かめて、返事をします。設定をしなくても、すぐに使えます。' },
+        { value: 'schedule', label: '空いている時間から選んでもらう', help: 'その場で予約が決まります。変更と取り消しも、お客さまが自分でできます。営業時間・担当者・メニューは「予約管理」で決めます。' },
+        { value: 'calendar', label: '以前の固定枠カレンダー', old: true },
       ] },
       { key: 'heading', label: '見出し', type: 'text' },
-      { key: 'subtext', label: '案内文', type: 'multiline' },
-      { key: 'serviceTypes', label: '選べるメニュー', type: 'list', ofStrings: true },
-      { key: 'timeSlots', label: '選べる時間', type: 'list', ofStrings: true },
-      { key: 'buttonText', label: '送信ボタンの文字', type: 'text' },
-      { key: 'stickyCta', label: 'スマホの画面下に予約ボタンを出す', type: 'toggle' },
-      { key: 'stickyCtaText', label: 'そのボタンの文字', type: 'text' },
+      { key: 'subtext', label: '案内文', type: 'multiline', showIf: ASKS },
+      { key: 'serviceTypes', label: '選べるメニュー', type: 'list', ofStrings: true, showIf: ASKS },
+      { key: 'timeSlots', label: '選べる時間', type: 'list', ofStrings: true, showIf: ASKS },
+      { key: 'buttonText', label: '送信ボタンの文字', type: 'text', showIf: ASKS },
+      { key: 'stickyCta', label: 'スマホの画面下に予約ボタンを出す', type: 'toggle', showIf: ASKS },
+      { key: 'stickyCtaText', label: 'そのボタンの文字', type: 'text', showIf: ASKS },
       { key: 'bgColor', label: '地の色', type: 'color' },
       { key: 'buttonColor', label: 'ボタンの色', type: 'color' },
     ],
@@ -489,6 +498,7 @@ export function fieldValue(block: Block, f: FieldDef): unknown {
   const data = (block.data ?? {}) as Record<string, unknown>;
   if (block.type === 'contact' && f.key === 'items' && !Array.isArray(data.items)) return contactItems(data).map(itemRow);
   if (block.type === 'contact' && f.key === 'via') return formVia(data);
+  if (block.type === 'booking' && f.key === 'mode') return data.mode || UNSET.mode;
   return data[f.key];
 }
 
