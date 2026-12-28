@@ -87,11 +87,14 @@ export default function DevEstimate({ home = false }: { home?: boolean }) {
 
   return (
     <div className="overflow-clip rounded-2xl border border-sky-400/30 bg-gradient-to-br from-[#0e2445] to-[#0b1220] text-white">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-white/10 bg-sky-400/[0.07] px-5 py-4 md:px-8 md:py-5">
-        <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-sky-400 text-[#071224]"><Calculator size={24} aria-hidden="true" /></span>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-xl font-bold leading-snug md:text-2xl">{home ? 'ボタンを押すと、金額が変わります' : '見積もりシミュレーター'}</h3>
-          <p className="mt-0.5 text-[13px] leading-relaxed text-slate-300">選んだ内容は、「この内容で相談する」を押すまで、どこにも送られません。</p>
+      {/* 見出しと 3 つの印は、並びきらない幅では 2 段に。見出しの側に幅を持たせておかないと、少し広いスマホ（415〜600px）で、見出しが 1 文字ずつの幅まで縮む */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-white/10 bg-sky-400/[0.07] px-5 py-4 md:px-8 md:py-5">
+        <div className="flex min-w-0 flex-[1_1_18rem] items-center gap-4">
+          <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-sky-400 text-[#071224]"><Calculator size={24} aria-hidden="true" /></span>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-xl font-bold leading-snug md:text-2xl">{home ? 'ボタンを押すと、金額が変わります' : '見積もりシミュレーター'}</h3>
+            <p className="mt-0.5 text-[13px] leading-relaxed text-slate-300">選んだ内容は、「この内容で相談する」を押すまで、どこにも送られません。</p>
+          </div>
         </div>
         <ul className="flex flex-wrap gap-2 text-xs text-sky-100">
           {['約 30 秒', '連絡先の入力なし', '無料'].map((t) => <li key={t} className="rounded-full border border-sky-300/40 px-3 py-1">{t}</li>)}
