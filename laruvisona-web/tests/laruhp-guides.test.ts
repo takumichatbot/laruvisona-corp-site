@@ -28,7 +28,7 @@ test('LARU の紹介：公開するまで（REF_LIVE）は、案内・決まり�
 test('アフィリエイトの案内：約束の言葉を使わない。かかるお金と、0 円のこともあることを書く。料金は控えから', () => {
   const page = shown('app/laruHP/guide/affiliate/page.tsx'), parts = shown('app/laruHP/guide/affiliate/parts.tsx');
   for (const t of [page, parts]) assert.doesNotMatch(t, /稼げ|かせげ|儲か|もうか|不労|誰でも|だれでも|簡単に|かんたんに|万円(?!を超える)/);
-  assert.match(page, /0 円のことも多く、毎月の料金のほうが多くなることもあります/); assert.match(page, /TERMS\.minimumMonths/); assert.match(page, /yen\(MONTHLY\.hp\)/); assert.doesNotMatch(page, /1,?980/, '料金を画面に直接書かない');
+  assert.match(page, /0 円のことも多く、毎月の料金のほうが多くなることもあります/); assert.match(page, /TERMS\.minimumMonths/); assert.match(page, /priceText\(MONTHLY\.hp\)/); assert.doesNotMatch(page, /1,?980/, '料金を画面に直接書かない');
   assert.match(page, /ASPS\.filter\(\(a\) => a\.id !== 'laru'\)/); assert.ok(ASPS.length > 8);
   assert.match(parts, /banner: undefined/, '貼った人の広告の絵を、案内のページで読み込まない');
 });
