@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { LarubotApiError, createHpServerClient, type CalendarEvent } from '../lib/laru-auth/hp-server-client';
+import { larubotLinkState } from '../lib/larubot-link-watch';
 import { memberChoices, memberNote, memberValue, type CalendarMembers } from '../lib/scheduling/calendar-choice';
 import { defaultSchedule, defaultWeekly, parseSchedule, type ScheduleConfig } from '../lib/scheduling/config';
 import { nextOpenDay, openDays } from '../lib/scheduling/open-days';
@@ -107,4 +108,12 @@ test('larubot の口：道と渡す物。まだ無い予定を直そうとした
 });
 test('次に空いている日も、予定表の分を引いてから', async () => {
   await withEnv(env, async () => { const d = db({ free: { a: ['10:00'], b: [] } }); assert.equal(await nextOpenDay(d as never, SITE, config(), { serviceId: 'cut', from: DAY }), DAY); });
+});
+test('本番の見張り：数と、だめな理由の名前だけ。名前も予定も出さない。審査用の会社は見ない', async () => {
+  await withEnv({ ...env, LARUHP_STORE_SANDBOX_CIDS: 'cmp-shinsa' }, async () => {
+    const d = memDb({ sites: ['cmp-1', 'cmp-1', 'cmp-2', 'cmp-shinsa'].map((company_public_id, i) => ({ id: String(i), company_public_id })) }), seen: string[] = [];
+    const larubot = { meetings: async (c: string) => { seen.push(c); return { items: [], max: 1, canAdd: true }; }, calendarMembers: async (c: string) => { if (c === 'cmp-2') throw new LarubotApiError('not_found', 404); return [{ id: 12, name: '佐藤 太郎', state: 'ok' }, { id: 13, name: '鈴木', state: 'not_connected' }]; }, calendarBusy: async () => [{ start: 1, end: 2 }] };
+    assert.deepEqual(await larubotLinkState(d, larubot), { companies: 2, meetings: 'ok', calendars: 'ok（2 人・つないでいる 1 人）', busy: 'ok' }); assert.deepEqual(seen, ['cmp-1', 'cmp-2']);
+    const bad = await larubotLinkState(d, { ...larubot, meetings: async () => { throw new LarubotApiError('insufficient_scope', 403); }, calendarBusy: async () => { throw new LarubotApiError('invalid_request', 400); } }); assert.deepEqual([(bad as { meetings: string }).meetings, (bad as { busy: string }).busy], ['403 insufficient_scope', '400 invalid_request']); assert.equal(await larubotLinkState(d, null), 'not_used');
+  });
 });
