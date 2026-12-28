@@ -11,7 +11,7 @@ import { LarubotApiError, type HpServerClient } from './laru-auth/hp-server-clie
 type Db = any;
 type Larubot = Pick<HpServerClient, 'meetings' | 'calendarMembers' | 'calendarBusy'>;
 export type LinkState = { companies: number; meetings: string; calendars: string; busy: string };
-const why = (e: unknown): string => (e instanceof LarubotApiError ? `${e.status} ${e.code}` : 'unreachable');
+const why = (e: unknown): string => (e instanceof LarubotApiError ? [e.status, e.code, e.status === 400 ? [e.description, e.fields].filter(Boolean).join(' ') : ''].filter(Boolean).join(' ') : 'unreachable');
 
 export async function larubotLinkState(db: Db, larubot: Larubot | null, now = new Date()): Promise<LinkState | 'not_used'> {
   if (!larubot) return 'not_used';
