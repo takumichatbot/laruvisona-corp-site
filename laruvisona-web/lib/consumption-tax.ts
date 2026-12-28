@@ -9,7 +9,7 @@
 
   アプリの値段（App Store・Google Play）は、はじめから税込で決めてある。ここは関係しない。
 */
-/** オーナーが「足す」と決めたら true にする */
+/** 2026-12-28 にオーナーが「足す」と決めた */
 export const WEB_TAX: boolean = true;
 export const TAX_PERCENT = 10;
 
