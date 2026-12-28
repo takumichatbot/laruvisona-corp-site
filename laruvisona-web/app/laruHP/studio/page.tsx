@@ -20,7 +20,7 @@ import Link from 'next/link';
 import { exportToHTML } from '@/lib/html-export';
 import { affOnly, NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
 import { installScheduleBlock } from '@/lib/scheduling/setup';
-import { canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft';
+import { arrivalDecision, canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft';
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
 import { StudioIntake, StudioMood } from '@/components/studio/StudioStart';
 import {
@@ -545,8 +545,35 @@ function clearDraft(siteId: string | null): void {
   try { window.localStorage.removeItem(draftKey(siteId)); } catch { /* 消せなくても困らない */ }
 }
 
+/** まだ何も入っていない、新しいサイト */
+const emptySite = (): StudioSite => ({
+  name: '', pages: [], settings: {
+    colorScheme: 'professional-blue', designStyle: 'modern', fontFamily: 'noto',
+    accentColor: '#2563eb', heroLayout: 'center', headerStyle: 'solid', animLevel: 'subtle',
+    /*
+      売っている機能を、既定で切らない。
+
+      ここが false のまま新規作成のPOSTに乗るので、DBの既定値
+      （supabase/schema.sql の "larubot":true,"laruseo":true）が上書きされる。
+      公開HTMLの判定は `settings.laruseo && blogId` なので、
+      識別子が正しく入っていても**ブログの設置タグが1つも出ない。**
+
+      しかも未連携のお知らせ（ダッシュボード）は laruseo が真のときだけ出る。
+      **まさにこの状態では、警告すら出ない。**
+
+      プランには「毎週AIがSEO記事を自動公開」と書いて売っている。
+      既定は入り、使わない人が切る。逆にしてはいけない。
+    */
+    larubot: true, laruseo: true, notifyEmail: '', gaTrackingId: '', customCss: '',
+    design: { ...DEFAULT_DESIGN }, designPreset: '',
+  },
+});
+
 /** 見本の一覧から来たとき、その業種の見本だけを使う（業種を選び直したら、いつもの始め方） */
 const sampleFor = (slug: string | null, industry: string): string | null => (slug && SAMPLE_OF_INDUSTRY[industry] === slug ? slug : null);
+const industryOfSample = (slug: string | null) => Object.keys(SAMPLE_OF_INDUSTRY).find((k) => SAMPLE_OF_INDUSTRY[k] === slug) ?? null;
+/** URL で選んで来た業種（案内のページ・見本の一覧から） */
+const industryAsked = (params: { get(name: string): string | null }, sample: string | null) => INDUSTRY_CHOICES.find((c) => c.value === params.get('industry'))?.value ?? industryOfSample(sample);
 
 const studioMobile = () => window.matchMedia('(max-width:900px)').matches;
 const studioServerMobile = () => false;
@@ -557,6 +584,8 @@ function StudioInner() {
   const creationParam = params.get('creation');
   /** 見本の一覧（laruhp.com/demo）で「この形で作りはじめる」を押した見本。新しいサイトのときだけ使う */
   const sampleParam = !siteIdParam && /^[a-z0-9-]{1,40}$/.test(params.get('sample') ?? '') ? params.get('sample') : null;
+  /** 案内のページや見本の一覧から来たところか（読み直したときは、URL に step が付いている） */
+  const [arrival] = useState(() => ({ fresh: !siteIdParam && !params.get('step'), industry: siteIdParam ? null : industryAsked(params, sampleParam), sample: sampleParam }));
   // 下書きは初期描画では読まず、利用者の照合が済んだ後にだけ復元する。
 
   /* 案内ページなどで見せ方を選んでから来た場合、その選択を引き継ぐ。
@@ -592,35 +621,13 @@ function StudioInner() {
   const [loadError, setLoadError] = useState('');
 
   const [intake, setIntake] = useState<IntakeAnswers>(() => {
-    const requested = !siteIdParam ? params.get('industry') : null;
     /* 保存済みのサイトを開くときは、業種は読み込んだ値で決める（それまでは不明）。
        以前は既定の「美容」が入り、読み直すたびに業種が美容へ戻っていた */
-    const industry = siteIdParam ? '' : INDUSTRY_CHOICES.some(c => c.value === requested) ? requested! : 'beauty';
+    const industry = siteIdParam ? '' : industryAsked(params, sampleParam) ?? 'beauty';
     return {industry, name: '', area: '', audience: '', goal: exampleFor(industry).goal, description: ''};
   });
 
-  const { site, setSite, resetSite: resetHistory, undo, redo, canUndo, canRedo, breakGroup } = useStudioHistory<StudioSite>(() => ({
-    name: '', pages: [], settings: {
-      colorScheme: 'professional-blue', designStyle: 'modern', fontFamily: 'noto',
-      accentColor: '#2563eb', heroLayout: 'center', headerStyle: 'solid', animLevel: 'subtle',
-      /*
-        売っている機能を、既定で切らない。
-
-        ここが false のまま新規作成のPOSTに乗るので、DBの既定値
-        （supabase/schema.sql の "larubot":true,"laruseo":true）が上書きされる。
-        公開HTMLの判定は `settings.laruseo && blogId` なので、
-        識別子が正しく入っていても**ブログの設置タグが1つも出ない。**
-
-        しかも未連携のお知らせ（ダッシュボード）は laruseo が真のときだけ出る。
-        **まさにこの状態では、警告すら出ない。**
-
-        プランには「毎週AIがSEO記事を自動公開」と書いて売っている。
-        既定は入り、使わない人が切る。逆にしてはいけない。
-      */
-      larubot: true, laruseo: true, notifyEmail: '', gaTrackingId: '', customCss: '',
-      design: { ...DEFAULT_DESIGN }, designPreset: '',
-    },
-  }));
+  const { site, setSite, resetSite: resetHistory, undo, redo, canUndo, canRedo, breakGroup } = useStudioHistory<StudioSite>(emptySite);
 
   const [comparisonBase,setComparisonBase]=useState<StudioSite|null>(null);
   const [comparison,setComparison]=useState<{beforeHtml:string;currentHtml:string;sections:ComparisonSection[];changes:string[]}|null>(null);
@@ -719,6 +726,8 @@ function StudioInner() {
   useEffect(() => { draftKeptRef.current = draftKept; }, [draftKept]);
   /** 読み込み後に、保存できていなかった編集を戻したとき */
   const [restoredDraft, setRestoredDraft] = useState(false);
+  /** 作りかけを開いたけれど、別の業種・見本を選んで来ている。「新しく作る」のボタンを出す */
+  const [startNew, setStartNew] = useState(false);
 
   /* 保存できない理由のうち、利用者の側で手当てが要るもの。
      端末への保存結果は draftKept を見て案内する。
@@ -815,7 +824,15 @@ function StudioInner() {
       return;
     }
     if (!siteIdParam) {
+      const way = arrivalDecision(kept, arrival);
+      if (way === 'follow') {
+        // 前は、質問に答えただけ。答えは残して、いま選んだ業種（見本）で始める
+        const industry = arrival.industry ?? kept.intake.industry;
+        setIntake({ ...kept.intake, industry, goal: industry === kept.intake.industry ? kept.intake.goal : exampleFor(industry).goal });
+        return;
+      }
       resetSite(kept.site); setIntake(kept.intake); restoreStep(kept.step);
+      if (way === 'ask') setStartNew(true);
       if(creationParam){setCreationNote('前回の下書きを優先しました。案内ページの見本で上書きしていません。');clearComposition();}
       setRestoredDraft(true); hydrating.current = false; return;
     }
@@ -830,7 +847,7 @@ function StudioInner() {
     setIntake({ ...kept.intake, industry: serverIndustry.current });
     setRestoredDraft(true);
     hydrating.current = false;                      // これは「未保存の編集」として扱う
-  }, [accountResolved, loading, loadError, account, siteIdParam, creationParam, resetSite]);
+  }, [accountResolved, loading, loadError, account, siteIdParam, creationParam, resetSite, arrival]);
 
   /* 保存できていない内容を、この端末に控える。
      保存済みのサイトでも控える（保存に失敗した編集こそ失いたくない）。
@@ -1253,6 +1270,18 @@ function StudioInner() {
   }, [siteId]);
 
   /* ── ヒアリングから、はじめの形を作る ── */
+  /** 作りかけを開かずに、選んで来た業種・見本で最初から（店名などの答えは残す） */
+  const beginAnew = () => {
+    if (!confirm(`作りかけの「${site.name || 'サイト'}」は、まだ保存していないので消えます。\n残すときは「キャンセル」を押して、先に「保存」を押してください。`)) return;
+    const industry = arrival.industry ?? intake.industry;
+    clearDraft(null);
+    hydrating.current = true;   // 空に戻すのは「編集」ではない
+    resetSite(emptySite());
+    setIntake({ ...intake, industry, goal: industry === intake.industry ? intake.goal : exampleFor(industry).goal });
+    setSaveState({ kind: 'clean', at: null });
+    setStartNew(false); setRestoredDraft(false); setCreationNote(''); setHistoryNote(''); setPageId(''); setSelectedId(null);
+    setStep('intake');
+  };
   const buildFromIntake = useCallback(async (presetId: string) => {
     // 置き換える中身があるときだけ確かめる（一覧の「新しいサイト」は空のページを1枚持っている）
     if (site.pages.some(pg => (pg.blocks ?? []).length > 0) && !confirm('入力したお店の情報と選んだ見せ方から作り直します。編集した内容を置き換えてもよろしいですか？')) return;
@@ -1294,7 +1323,7 @@ function StudioInner() {
     setHistoryNote(`文章を入れました（${next.changed.slice(0, 4).join('・')}${next.changed.length > 4 ? ' ほか' : ''}）。保存すると残ります。`);
   }, [businessInfo, setSite, breakGroup]);
   const dropExamples = useCallback(() => {
-    if (!confirm(`例文のままの所を、サイトから外します。\n外す所：${placesText(examples, 20)}\n\n「取り消す」で戻せます。`)) return;
+    if (!confirm(`例文のままの所を、サイトから外します。\n外す所：${site.pages.length > 1 ? '\n' : ''}${placesText(examples, 20, site.pages.map(pg => pg.name))}\n\n「取り消す」で戻せます。`)) return;
     const r = clearExamples(site.pages);
     breakGroup();
     setSite(prev => ({ ...prev, pages: r.pages }));
@@ -1458,6 +1487,9 @@ function StudioInner() {
             前回、保存できていなかった編集をこの端末から戻しました。
           </span>
           <span className="text-[11px] text-sky-800">まだ保存していません。内容を確かめて「保存」を押してください。</span>
+          {startNew && <button type="button" onClick={beginAnew} data-start-new className="min-h-[36px] px-3 rounded-lg border border-sky-300 bg-white text-xs font-bold text-sky-900">
+            {arrival.sample ? 'えらんだ見本の形で、新しく作る' : `「${INDUSTRY_CHOICES.find((c) => c.value === arrival.industry)?.label}」で、新しく作る`}
+          </button>}
         </div>
       )}
 
@@ -1498,7 +1530,7 @@ function StudioInner() {
       </div>
       {/* スマホ：編集の欄は下のシートの中なので、例文の案内は完成像の上にも出す */}
       {examples.length > 0 && !filling && (
-        <div className="df-strip" data-examples-strip><span>例文のままの所が、あと {examples.length} つあります</span><button type="button" onClick={() => setFilling(true)}>AI でまとめて作る</button></div>
+        <div className="df-strip" data-examples-strip><span>例文のままの所が、あと {examples.length} か所あります</span><button type="button" onClick={() => setFilling(true)}>AI でまとめて作る</button></div>
       )}
       {siteId && params.get('booking') === 'schedule' && <div className="se-booking-setup" role="region" aria-label="予約ボタンの設置">
         <div><strong>サイトから、空き時間の予約へ。</strong><p>{blocks.some(b => b.type === 'booking' && b.data.mode === 'schedule') ? '本格予約の欄があります。保存して公開すると、サイトに反映されます。' : blocks.some(b => b.type === 'booking') ? '今の予約欄を、担当者・設備の空きを選ぶ予約ボタンに切り替えます。取り消しで戻せます。' : '予約ボタンの節を追加します。保存・公開するまでは公開サイトに反映されません。'}</p></div>
@@ -1551,8 +1583,8 @@ function StudioInner() {
           <div ref={settingsPane} className="se-settings-body flex-1 overflow-y-auto p-4">
             {panel === 'block' && !fromReady && examples.length > 0 && (
               <div className="df-banner" data-examples>
-                <b>例文のままの所が、あと {examples.length} つあります</b>
-                <span>{placesText(examples, 20)}</span>
+                <b>例文のままの所が、あと {examples.length} か所あります</b>
+                <span>{placesText(examples, 20, site.pages.map(pg => pg.name))}</span>
                 <button type="button" data-open-fill onClick={() => setFilling(true)}>AI で文章をまとめて作る</button>
               </div>
             )}

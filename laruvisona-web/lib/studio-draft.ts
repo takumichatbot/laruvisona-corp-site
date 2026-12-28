@@ -59,3 +59,19 @@ export function draftRestoreDecision(
   }
   return draft.at <= serverSavedAt ? "skip" : "restore";
 }
+
+/**
+ * 業種や見本を選んで来た人に、前の作りかけ（まだ保存していない新しいサイト）をどう出すか（2026-12-28）。
+ *   open   … 作りかけをそのまま開く（読み直したとき・何も選ばずに来たとき・同じ業種の続き）
+ *   follow … まだ質問に答えただけ。答えは残して、いま選んだ業種・見本で始める
+ *   ask    … もう中身を作ってある。失くさないように作りかけを開いて、「新しく作る」のボタンを出す
+ * 以前は、どれも open だった。見本を見比べて「この形で作りはじめる」を押すと、前に試した業種の画面が出ていた。
+ */
+export function arrivalDecision(
+  draft: { intake: { industry: string }; site: { pages: Array<{ blocks?: unknown[] }> } },
+  arrival: { fresh: boolean; industry: string | null; sample: string | null },
+): "open" | "follow" | "ask" {
+  if (!arrival.fresh || (!arrival.industry && !arrival.sample)) return "open";
+  if (!draft.site.pages.some((p) => (p.blocks ?? []).length > 0)) return "follow";
+  return arrival.sample || arrival.industry !== draft.intake.industry ? "ask" : "open";
+}

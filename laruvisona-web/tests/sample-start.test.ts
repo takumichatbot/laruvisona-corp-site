@@ -8,6 +8,8 @@ import { readinessTargets } from '../lib/readiness-targets';
 import { SAMPLES } from '../lib/samples/index';
 import { SAMPLE_OF_INDUSTRY } from '../lib/samples/paths';
 import { makeFromSample, sampleForIndustry } from '../lib/samples/start';
+import { arrivalDecision } from '../lib/studio-draft';
+import { makeStarterSite } from '../lib/studio-start';
 import type { IntakeAnswers } from '../lib/studio-schema';
 import type { Page } from '../types/laruHP';
 
@@ -60,4 +62,15 @@ test('書く所が多いサイトは、分けて頼む。分けても、場所�
   assert.deepEqual([at(0, 'cards').length, at(0, 'cards')[0].title, at(0, 'cards')[0].text], [1, 'コーヒー', '海を見ながら、ゆっくりどうぞ。']); assert.match(String(at(0, 'cards')[0].photo), /\/studio\/samples\/kissa\//, '写真は、同じ順のものが残る');
   assert.deepEqual([at(1, 'info-table', 0), at(1, 'info-table', 2)], [[{ label: 'コーヒー', value: '500 円' }], [{ label: 'あんみつ', value: '800 円' }]]); assert.match(String(at(1, 'info-table', 1)[0].label), /【例】/, '書いていないものは、例のまま');
   const one: Page[] = [{ ...made.pages[0], blocks: made.pages[0].blocks.slice(0, 2) }]; assert.equal(fillParts(fillPlan(one, NAME)).length, 1, '少なければ、分けない');
+});
+test('見本を見比べて来た人：まだ質問に答えただけなら、選んだ見本で始まる。もう作ってあれば、失くさないように聞く', () => {
+  const answers = { intake: { industry: 'hotel' }, site: { pages: [] as Array<{ blocks?: unknown[] }> } }, made = { intake: { industry: 'hotel' }, site: { pages: [{ blocks: [{}] }] } }, kissa = { fresh: true, industry: 'restaurant', sample: 'kissa' };
+  assert.equal(arrivalDecision(answers, kissa), 'follow'); assert.equal(arrivalDecision({ ...answers, site: { pages: [{ blocks: [] }] } }, kissa), 'follow', '空のページだけ'); assert.equal(arrivalDecision(made, kissa), 'ask'); assert.equal(arrivalDecision(made, { fresh: true, industry: 'hotel', sample: 'ryokan' }), 'ask');
+  assert.equal(arrivalDecision(made, { ...kissa, fresh: false }), 'open', '読み直しただけ'); assert.equal(arrivalDecision(answers, { fresh: true, industry: null, sample: null }), 'open', '何も選ばずに来た'); assert.equal(arrivalDecision(made, { fresh: true, industry: 'hotel', sample: null }), 'open', '同じ業種の続き'); assert.equal(arrivalDecision(made, { fresh: true, industry: 'dental', sample: null }), 'ask');
+});
+test('チャット・記事・届け先の設定は、いつもの始め方と同じ（プランに含まれていれば、サーバーが入れる。app/api/sites/route.ts）', () => {
+  for (const [industry, slug] of Object.entries(SAMPLE_OF_INDUSTRY)) {
+    const pick = (s: unknown) => { const x = s as Record<string, unknown>; return [x.larubot, x.laruseo, x.notifyEmail, x.gaTrackingId, x.customCss]; };
+    assert.deepEqual(pick(makeFromSample(slug, intake(industry))!.settings), pick(makeStarterSite(intake(industry), 'refined').settings), slug);
+  }
 });

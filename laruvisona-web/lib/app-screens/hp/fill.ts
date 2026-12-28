@@ -50,7 +50,7 @@ async function fillScreen(e: Env): Promise<Screen> {
   const plan = fillPlan(docOf(site).pages, site.name);
   if (planIsEmpty(plan)) return nothingLeft(site);
   return { screen: 'hp.fill', title: TITLE, sub: 'お店のことを書くと、AI が例文の所を文章にします。読んで、直してから入れられます。', blocks: [
-    { type: 'note', tone: 'info', title: '例文のままの所', text: placesText(plan.sections, 20) },
+    { type: 'note', tone: 'info', title: '例文のままの所', text: placesText(plan.sections, 20, docOf(site).pages.map((p) => p.name)) },
     answersForm(site, known(site), false),
   ] };
 }
@@ -106,7 +106,7 @@ function resultScreen(site: SiteRow, version: string | null, plan: FillPlan, r: 
     },
   ];
   if (left.length || r.missing.length) {
-    blocks.push({ type: 'note', tone: 'info', title: 'まだ例文のままの所', text: [left.length ? placesText(left, 20) : '', r.missing.length ? `次のことを書き足すと、文章にできます：${r.missing.join('、')}` : ''].filter(Boolean).join('\n') });
+    blocks.push({ type: 'note', tone: 'info', title: 'まだ例文のままの所', text: [left.length ? placesText(left, 20, docOf(site).pages.map((p) => p.name)) : '', r.missing.length ? `次のことを書き足すと、文章にできます：${r.missing.join('、')}` : ''].filter(Boolean).join('\n') });
   }
   blocks.push(answersForm(site, answers, true));
   return { screen: 'hp.fill', title: 'できた文章', sub: site.name, blocks };

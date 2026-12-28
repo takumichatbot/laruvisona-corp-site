@@ -16,7 +16,7 @@ test('見回り：無くなった商品だけを、1 通にまとめて知らせ
   const { db, row } = store(), sent: Array<{ to: string; text: string; key: string }> = [], asked: string[] = [];
   const get = (async (url: string) => { asked.push(url); return { status: url.endsWith('/2') || url.endsWith('/3') ? 404 : 200, url, text: '' }; }) as never, send = async (to: string, m: { text: string }, key: string) => { sent.push({ to, text: m.text, key }); return true; };
   const r = await affiliateNight(db, NOW, { get, send });
-  assert.deepEqual(r, { sites: 1, checked: 3, gone: 2, mails: 1 }); assert.equal(sent[0].to, 'me@example.com'); assert.match(sent[0].text, /2 つあります[\s\S]*道具 [23]\n道具 [23]/); assert.match(sent[0].text, /\/laruHP\/affiliate\?siteId=1111/); assert.equal(sent[0].key, `aff-gone-${SITE}-2026-12-28`);
+  assert.deepEqual(r, { sites: 1, checked: 3, gone: 2, mails: 1 }); assert.equal(sent[0].to, 'me@example.com'); assert.match(sent[0].text, /2 件あります[\s\S]*道具 [23]\n道具 [23]/); assert.match(sent[0].text, /\/laruHP\/affiliate\?siteId=1111/); assert.equal(sent[0].key, `aff-gone-${SITE}-2026-12-28`);
   assert.equal((row.settings_json as { affiliate: Affiliate }).affiliate.items.filter((x) => x.check?.state === 'gone').length, 2);
   const again = await affiliateNight(db, new Date(NOW.getTime() + 86_400_000), { get, send }); assert.deepEqual([again.checked, sent.length], [0, 1], '1 週間は見に行かない');
   const week = await affiliateNight(db, new Date(NOW.getTime() + 9 * 86_400_000), { get, send }); assert.deepEqual([week.checked, week.gone, sent.length], [3, 0, 1], '前から無いものは、もう知らせない');

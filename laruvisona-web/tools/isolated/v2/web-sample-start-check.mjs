@@ -48,6 +48,15 @@ await check('使わない所を外す：例文が消え、空になったペー�
   await p.locator('button', { hasText: /^保存$/ }).first().click(); await p.waitForFunction(() => /\d に保存/.test(document.body.innerText)); await p.waitForTimeout(500); const id = (await own()).find((x) => x.name === NAME)?.id; is(id, '保存できていない');
   const site = await p.evaluate(async (i) => (await (await fetch(`/api/sites/${i}`)).json()).site, id); is(!JSON.stringify(site.blocks_json).includes('【例】'), '例文が保存されている'); eq(site.blocks_json.pages.length, left.length, 'ページの数'); await p.screenshot({ path: `${OUT}/6-saved.png` });
 });
+await check('見本を見比べて、別の見本から来たとき：質問に答えただけなら、選んだ見本で始まる（答えは残る）。もう作ってあれば、失くさないように聞いてから', async () => {
+  const go = async (q) => { await p.goto(`${API}/laruHP/studio?${q}`); await p.waitForTimeout(400); };
+  await go('industry=hotel&sample=ryokan'); await p.locator('main[data-ready=true]').waitFor(); await p.locator('.ls-field input').first().fill(NAME); await next(); is((await options())[0] === '見本「旅宿 みなも」と同じ形*', '旅館');
+  await go('industry=construction&sample=kurashi'); await p.locator('main[data-ready=true]').waitFor(); await p.waitForFunction((n) => document.querySelector('.ls-field input')?.value === n, NAME); await frame('.ls-live-side').locator('.lhp-nav-link', { hasText: 'つくった家' }).waitFor(); await next(); is((await options())[0] === '見本「暮らし設計室」と同じ形*', (await options()).join('・'));
+  await p.locator('.ls-mood-controls .ls-continue').click(); await p.locator('.pl').waitFor(); is((await pages()).length === 6, '工務店のページ'); await p.waitForTimeout(500);
+  await go('industry=restaurant&sample=kissa'); await p.locator('[data-start-new]').waitFor(); is((await pages()).includes('つくった家'), '作りかけが開いていない'); await p.screenshot({ path: `${OUT}/5b-ask.png` });
+  await p.locator('[data-start-new]').click(); await p.locator('main[data-ready=true]').waitFor(); is(await p.locator('.ls-field input').first().inputValue() === NAME, '店名が残っていない'); await frame('.ls-live-side').locator('.lhp-nav-link', { hasText: 'お持ち帰り' }).waitFor(); await next(); is((await options())[0] === '見本「喫茶 余白」と同じ形*', '喫茶店');
+  await p.reload(); await p.locator('.ls-mood-options').waitFor(); await p.waitForTimeout(700); is((await options())[0] === '見本「喫茶 余白」と同じ形*', '読み直しても同じ');
+});
 await check('業種だけで来たとき：いつもの見せ方が選ばれていて、見本の形も選べる。見本の無い業種には出ない。業種のちがう見本は使わない', async () => {
   await start('industry=hotel'); await next(); const hotel = await options(); is(hotel[0] === '見本「旅宿 みなも」と同じ形' && hotel.filter((x) => x.endsWith('*')).length === 1, hotel.join('・'));
   await start('industry=beauty&sample=kissa'); await next(); const beauty = await options(); is(!beauty.some((x) => x.includes('見本')), beauty.join('・'));
