@@ -2,7 +2,7 @@
 // setup.mjs を流したあとの確かめ（tools/isolated/render-setup/check.sh から呼ぶ）。2026-12-16
 //   node check.mjs <場面> --state <置き場所> --api http://127.0.0.1:55470 --pgrst http://127.0.0.1:55463 \
 //        --out <setup.mjs の出力> --status <状況のファイル> --rc <終わりの番号> --key <試しの API キー> --owner-password <…> [--prev <前の秘密の控え>]
-// 場面：wrong-key・first・rerun・migrate・fail-midway
+// 場面：wrong-key・first・rerun・migrate・migrate-21・fail-midway
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -146,12 +146,29 @@ if (scene === 'fail-midway') {
   check('途中で止まると、HP の環境変数には触れない', () => eq(S.puts.filter((x) => x.service === S.ids.hp).length, 0, 'HP へ入れた数'));
 }
 
+if (scene === 'migrate-21') {
+  check('90 の 21 だけ：終わりの番号 0・状況 DONE・ほかの段は飛ばす・関数の持ち主は service_role', () => {
+    eq(RC, 0, '終わりの番号'); assert(/ DONE$/.test(STATUS.split('\n')[0]), `状況：${STATUS.split('\n')[0]}`);
+    eq([...OUT.matchAll(/当てた：90 の (\d+)/g)].map((m) => m[1]).join(), '21', '当てた段'); assert(OUT.includes('飛ばした：90 の 20'), '20 を飛ばしていない'); assert(OUT.includes('当てた：98_render_owner.sql'), '関数の持ち主をそろえていない');
+    eq(superSql("select count(*) from pg_proc where proname in ('hp_takes_bookings','hp_schedule_units','hp_schedule_slots','hp_schedule_hold','hp_schedule_change','hp_schedule_book','hp_schedule_configure') and proowner = 'service_role'::regrole"), '7', '持ち主');
+  });
+  check('90 の 21 だけ：superuser でも BYPASSRLS でもない役割で、空きを数えて、席の数だけ予約が入る', () => {
+    const run = (q) => superSql(`set role service_role; ${q}`).split('\n').pop();
+    superSql(`insert into sites (id, company_public_id, name, slug, published, settings_json, blocks_json) values ('99999999-9999-4999-8999-999999999999', 'cmp_seat', '席の店', 'seki', false, '{"bookingOnly":true}', '[]') on conflict do nothing;
+      insert into hp_booking_calendars (site_id, version, config) values ('99999999-9999-4999-8999-999999999999', 1, '{"enabled":true,"step":60,"leadMinutes":0,"advanceDays":30,"cancelHours":0,"daysOff":[],"staff":[],"weekly":[[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}]],"resources":[{"id":"r","name":"2 名席","seats":2,"count":2}],"services":[{"id":"s","name":"席","duration":60,"buffer":0,"price":0,"staffIds":[],"resourceIds":["r"],"party":2,"seat":{"by":"resource"}}]}') on conflict do nothing`);
+    const day = "((now() at time zone 'Asia/Tokyo')::date + 3)", start = `((${day}::timestamp + interval '10 hours') at time zone 'Asia/Tokyo')`;
+    const slots = () => run(`select count(*) from hp_schedule_slots('99999999-9999-4999-8999-999999999999', ${day}, 's', null, null, 2)`), book = () => run(`select hp_schedule_book('99999999-9999-4999-8999-999999999999', jsonb_build_object('clientKey', gen_random_uuid(), 'configVersion', 1, 'serviceId', 's', 'startsAt', ${start}, 'name', 'x', 'email', 'x@example.com', 'party', 2), repeat('a', 64), repeat('b', 64))->>'party'`);
+    eq(slots(), '2', '空き'); eq([book(), book()].join(), '2,2', '2 組'); eq(slots(), '1', '埋まったあと');
+    let full = ''; try { book(); } catch (e) { full = String(e.message); } assert(/slot_taken/.test(full), `3 組目：${full.slice(0, 200)}`);
+  });
+}
+
 if (scene === 'migrate') {
   const prev = JSON.parse(fs.readFileSync(PREV, 'utf8'));
-  check('表を足すだけ：終わりの番号 0・状況 DONE・足りない段（90 の 13〜20）だけを当てた', () => {
+  check('表を足すだけ：終わりの番号 0・状況 DONE・足りない段（90 の 13〜21）だけを当てた', () => {
     eq(RC, 0, '終わりの番号');
     assert(/ DONE$/.test(STATUS.split('\n')[0]), `状況：${STATUS.split('\n')[0]}`);
-    for (const n of [13, 14, 15, 16, 17, 18, 19, 20]) assert(OUT.includes(`当てた：90 の ${n}`), `90 の ${n} を当てていない`);
+    for (const n of [13, 14, 15, 16, 17, 18, 19, 20, 21]) assert(OUT.includes(`当てた：90 の ${n}`), `90 の ${n} を当てていない`);
     for (const f of ['00_bootstrap.sql', 'newdb_schema.sql', '99_default_privileges.sql']) assert(OUT.includes(`飛ばした：${f}`), `${f} を飛ばしていない`);
     assert(OUT.includes('当てた：98_render_owner.sql'), '足した表の持ち主を service_role にしていない');
     assert(/確かめ：\d+ OK／0 NG/.test(OUT), '確かめの行が無い');
@@ -162,6 +179,11 @@ if (scene === 'migrate') {
     // 90 の 19：紹介の関数（service_role だけが呼べる）・90 の 20：予約の入り口の列
     eq(superSql("select count(*) from pg_proc where proname like 'laruhp\\_ref\\_%' and has_function_privilege('service_role', oid, 'execute') and not has_function_privilege('authenticated', oid, 'execute')"), '7', '紹介の関数');
     eq(superSql("select count(*) from information_schema.columns where table_name='hp_appointments' and column_name='via'"), '1', '予約の列');
+    // 90 の 21：人数と答えの列・席の数だけ押さえられる鍵・新しい形の関数（前の形は残らない。service_role だけが呼べる）
+    eq(superSql("select count(*) from information_schema.columns where table_name='hp_appointments' and column_name in ('party','answers')"), '2', '人数の列');
+    eq(superSql("select pg_get_constraintdef(oid) from pg_constraint where conname='hp_booking_allocations_pkey'"), 'PRIMARY KEY (appointment_id, kind, unit_id)', '押さえる鍵');
+    eq(superSql("select string_agg(p.oid::regprocedure::text, ' ' order by proname) from pg_proc p where proname in ('hp_takes_bookings','hp_schedule_units','hp_schedule_slots','hp_schedule_hold','hp_schedule_change') and has_function_privilege('service_role', oid, 'execute') and not has_function_privilege('authenticated', oid, 'execute')"),
+      'hp_schedule_change(uuid,uuid,text,text,text,timestamp with time zone,text,integer,integer) hp_schedule_hold(hp_appointments,jsonb) hp_schedule_slots(uuid,date,text,text,uuid,integer) hp_schedule_units(uuid,jsonb,jsonb,tstzrange,integer,uuid) hp_takes_bookings(uuid)', '予約の関数（21）');
     // 90 の 16：Web のセッションに、管理画面の独自ドメインの会社（lock_cid）
     eq(superSql("select count(*) from information_schema.columns where table_name='laruhp_web_sessions' and column_name='lock_cid'"), '1', 'セッションの列');
     // 90 の 15：予約の関数は、会社の口座の控えを読む（人ごとの口座は読まない）

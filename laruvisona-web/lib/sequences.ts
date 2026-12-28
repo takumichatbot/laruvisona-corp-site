@@ -42,7 +42,7 @@ export async function enrollContact(db: Db, siteId: string, contactId: string, t
 /** 予約表の予約のお客さまを、送る相手の行に（予約と同じ番号。何度呼んでも 1 行） */
 async function bookingContact(db: Db, siteId: string, a: Appointment): Promise<boolean> {
   const r = await db.from('contacts').upsert({
-    id: a.id, site_id: siteId, type: 'booking', name: a.name, email: a.email, phone: a.phone || null, message: `${dateLabel(a.starts_at)}・${a.service_name}（${a.staff_name}）`,
+    id: a.id, site_id: siteId, type: 'booking', name: a.name, email: a.email, phone: a.phone || null, message: `${dateLabel(a.starts_at)}・${a.service_name}${a.staff_name ? `（${a.staff_name}）` : ''}`,
     read: true, crm_status: 'done', extra_fields: { appointment_id: a.id },
   }, { onConflict: 'id', ignoreDuplicates: true });
   if (r.error) console.error('[sequences] booking contact was not saved:', r.error.code);

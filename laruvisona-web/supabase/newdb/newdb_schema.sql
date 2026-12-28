@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict r37fdebS3B0xOP8qquEG5vlFPlGpBFs8K02w7HHNB5a2HeEe6woTf2bBvPHgn4I
+\restrict Golpzyf1gZApUejtFQYvvtTcqnuX3hdQBFnKjWjAZczkiUWSNnH3VvMb3XD0ovC
 
 
 SET statement_timeout = 0;
@@ -411,87 +411,115 @@ CREATE FUNCTION public.hp_schedule_book(p_site uuid, p_input jsonb, p_token_hash
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare a hp_appointments; slot record; svc jsonb; c jsonb; t timestamptz; prepaid boolean; merchant hp_payment_accounts;
+declare
+  a hp_appointments; slot record; svc jsonb; c jsonb; t timestamptz; prepaid boolean; merchant hp_payment_accounts; people integer; total bigint;
 begin
- perform 1 from sites where id=p_site and published for update;
- if not found then raise exception 'not_found'; end if;
- select * into a from hp_appointments where site_id=p_site and client_key=(p_input->>'clientKey')::uuid;
- if found then
-  if a.token_hash is distinct from p_token_hash or a.request_hash is distinct from p_request_hash then raise exception 'request_conflict'; end if;
-  return (to_jsonb(a)-'token_hash'-'request_hash'-'client_key')||jsonb_build_object('replayed',true);
- end if;
- if not exists(select 1 from hp_booking_calendars where site_id=p_site and version=(p_input->>'configVersion')::bigint) then raise exception 'quote_changed'; end if;
- t:=(p_input->>'startsAt')::timestamptz;
- select * into slot from hp_schedule_slots(p_site,(t at time zone 'Asia/Tokyo')::date,p_input->>'serviceId',nullif(p_input->>'staffId','')) s where s.starts_at=t limit 1;
- if not found then raise exception 'slot_taken'; end if;
- select config into c from hp_booking_calendars where site_id=p_site;
- select value into svc from jsonb_array_elements(c->'services') where value->>'id'=p_input->>'serviceId';
- prepaid:=c->>'paymentMode'='prepay' and (svc->>'price')::integer>0;
- if prepaid then
-  select null::uuid,c.account_id,c.livemode,c.charges_enabled,c.payouts_enabled,c.updated_at into merchant from hp_company_payment_accounts c join sites s on s.company_public_id=c.company_public_id where s.id=p_site;
-  if merchant.account_id is null or not merchant.charges_enabled or not merchant.payouts_enabled then raise exception 'payment_unavailable'; end if;
-  if (svc->>'price')::integer<50 then raise exception 'payment_amount_invalid'; end if;
- end if;
- insert into hp_appointments(site_id,client_key,request_hash,token_hash,service_id,service_name,staff_id,staff_name,resource_id,resource_name,starts_at,ends_at,occupied_until,price,name,email,phone)
- values(p_site,(p_input->>'clientKey')::uuid,p_request_hash,p_token_hash,svc->>'id',svc->>'name',slot.staff_id,slot.staff_name,slot.resource_id,slot.resource_name,slot.starts_at,slot.ends_at,slot.occupied_until,(svc->>'price')::integer,p_input->>'name',p_input->>'email',coalesce(p_input->>'phone','')) returning * into a;
- if prepaid then
-  update hp_appointments set status='pending_payment',payment_status='pending',hold_until=now()+interval '60 minutes' where id=a.id returning * into a;
-  insert into hp_booking_payments(appointment_id,site_id,account_id,livemode) values(a.id,p_site,merchant.account_id,merchant.livemode);
- end if;
- insert into hp_booking_allocations values(p_site,a.id,'staff',a.staff_id,tstzrange(a.starts_at,a.occupied_until,'[)'));
- if a.resource_id is not null then insert into hp_booking_allocations values(p_site,a.id,'resource',a.resource_id,tstzrange(a.starts_at,a.occupied_until,'[)')); end if;
- if not coalesce(prepaid,false) then
- insert into hp_booking_events(site_id,appointment_id,revision,action,snapshot) values(p_site,a.id,a.revision,'created',to_jsonb(a)-'token_hash'-'request_hash'-'client_key');
- end if;
- return (to_jsonb(a)-'token_hash'-'request_hash'-'client_key')||jsonb_build_object('replayed',false);
+  perform 1 from sites where id = p_site for update;
+  if not found or not hp_takes_bookings(p_site) then raise exception 'not_found'; end if;
+  select * into a from hp_appointments where site_id = p_site and client_key = (p_input->>'clientKey')::uuid;
+  if found then
+    if a.token_hash is distinct from p_token_hash or a.request_hash is distinct from p_request_hash then raise exception 'request_conflict'; end if;
+    return (to_jsonb(a) - 'token_hash' - 'request_hash' - 'client_key') || jsonb_build_object('replayed', true);
+  end if;
+  select config into c from hp_booking_calendars where site_id = p_site and version = (p_input->>'configVersion')::bigint;
+  if c is null then raise exception 'quote_changed'; end if;
+  select value into svc from jsonb_array_elements(c->'services') where value->>'id' = p_input->>'serviceId';
+  if svc is null then raise exception 'slot_taken'; end if;
+  if svc ? 'party' then
+    people := coalesce(nullif(p_input->>'party', '')::integer, 1);
+    if people < 1 or people > (svc->>'party')::integer then raise exception 'party_invalid'; end if;
+  end if;
+  t := (p_input->>'startsAt')::timestamptz;
+  select * into slot from hp_schedule_slots(p_site, (t at time zone 'Asia/Tokyo')::date, p_input->>'serviceId', nullif(p_input->>'staffId', ''), null, people) s where s.starts_at = t limit 1;
+  if not found then raise exception 'slot_taken'; end if;
+  total := (svc->>'price')::bigint * case when svc->>'per' = 'person' then coalesce(people, 1) else 1 end;
+  if total > 99999999 then raise exception 'payment_amount_invalid'; end if;
+  prepaid := c->>'paymentMode' = 'prepay' and total > 0;
+  if prepaid then
+    select null::uuid, k.account_id, k.livemode, k.charges_enabled, k.payouts_enabled, k.updated_at into merchant from hp_company_payment_accounts k join sites s on s.company_public_id = k.company_public_id where s.id = p_site;
+    if merchant.account_id is null or not merchant.charges_enabled or not merchant.payouts_enabled then raise exception 'payment_unavailable'; end if;
+    if total < 50 then raise exception 'payment_amount_invalid'; end if;
+  end if;
+  insert into hp_appointments (site_id, client_key, request_hash, token_hash, service_id, service_name, staff_id, staff_name, resource_id, resource_name, starts_at, ends_at, occupied_until, price, name, email, phone, party, answers)
+  values (p_site, (p_input->>'clientKey')::uuid, p_request_hash, p_token_hash, svc->>'id', svc->>'name', slot.staff_id, slot.staff_name, slot.resource_id, slot.resource_name, slot.starts_at, slot.ends_at, slot.occupied_until, total,
+    p_input->>'name', p_input->>'email', coalesce(p_input->>'phone', ''), people, case when jsonb_typeof(p_input->'answers') = 'array' and jsonb_array_length(p_input->'answers') > 0 then p_input->'answers' end)
+  returning * into a;
+  if prepaid then
+    update hp_appointments set status = 'pending_payment', payment_status = 'pending', hold_until = now() + interval '60 minutes' where id = a.id returning * into a;
+    insert into hp_booking_payments (appointment_id, site_id, account_id, livemode) values (a.id, p_site, merchant.account_id, merchant.livemode);
+  end if;
+  perform hp_schedule_hold(a, slot.units);
+  if not coalesce(prepaid, false) then
+    insert into hp_booking_events (site_id, appointment_id, revision, action, snapshot) values (p_site, a.id, a.revision, 'created', to_jsonb(a) - 'token_hash' - 'request_hash' - 'client_key');
+  end if;
+  return (to_jsonb(a) - 'token_hash' - 'request_hash' - 'client_key') || jsonb_build_object('replayed', false);
 end $$;
 
 
 --
--- Name: hp_schedule_change(uuid, uuid, text, text, text, timestamp with time zone, text, integer); Type: FUNCTION; Schema: public; Owner: -
+-- Name: hp_schedule_change(uuid, uuid, text, text, text, timestamp with time zone, text, integer, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer) RETURNS jsonb
+CREATE FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer, p_party integer DEFAULT NULL::integer) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare a hp_appointments; slot record; c jsonb;
+declare
+  a hp_appointments; slot record; c jsonb; svc jsonb; shop boolean; people integer; got jsonb; room jsonb; total integer;
 begin
- perform 1 from sites where id=p_site for update;
- select * into a from hp_appointments where site_id=p_site and id=p_id for update;
- if not found or not (coalesce(a.token_hash=p_token_hash,false) or exists(select 1 from sites where id=p_site and company_public_id=p_company)) then raise exception 'not_found'; end if;
- if p_action='lookup' then return to_jsonb(a)-'token_hash'-'request_hash'-'client_key'; end if;
- if p_action not in ('cancel','reschedule') then raise exception 'invalid_action'; end if;
- if a.revision<>p_revision then raise exception 'booking_conflict'; end if;
- if a.status in ('canceled','expired') then raise exception 'already_canceled'; end if;
- if a.status='pending_payment' then raise exception 'payment_pending'; end if;
- if a.payment_status in ('refund_pending','review') then raise exception 'refund_in_progress'; end if;
- select config into c from hp_booking_calendars where site_id=p_site;
- if not exists(select 1 from sites where id=p_site and company_public_id=p_company) and a.starts_at<=now()+make_interval(hours=>coalesce((c->>'cancelHours')::integer,24)) then raise exception 'change_closed'; end if;
- if p_action='reschedule' then
-  select * into slot from hp_schedule_slots(p_site,(p_start at time zone 'Asia/Tokyo')::date,a.service_id,nullif(p_staff,''),a.id) s where s.starts_at=p_start limit 1;
-  if not found then raise exception 'slot_taken'; end if;
- end if;
- if p_action='cancel' then
-  if a.payment_status='paid' then
-   -- Keep the scarce units blocked until Stripe proves the full refund. A failed refund must not create an overbooking.
-   update hp_appointments set payment_status='refund_pending',revision=revision+1,updated_at=now() where id=a.id returning * into a;
-   update hp_booking_payments set active=true,last_checked_at=null where appointment_id=a.id;
-  else
-   delete from hp_booking_allocations where appointment_id=a.id;
-   update hp_appointments set status='canceled',revision=revision+1,updated_at=now() where id=a.id returning * into a;
+  perform 1 from sites where id = p_site for update;
+  select * into a from hp_appointments where site_id = p_site and id = p_id for update;
+  shop := exists (select 1 from sites where id = p_site and company_public_id = p_company);
+  if a.id is null or not (coalesce(a.token_hash = p_token_hash, false) or shop) then raise exception 'not_found'; end if;
+  if p_action = 'lookup' then return to_jsonb(a) - 'token_hash' - 'request_hash' - 'client_key'; end if;
+  if p_action not in ('cancel', 'reschedule', 'party') then raise exception 'invalid_action'; end if;
+  if a.revision <> p_revision then raise exception 'booking_conflict'; end if;
+  if a.status in ('canceled', 'expired') then raise exception 'already_canceled'; end if;
+  if a.status = 'pending_payment' then raise exception 'payment_pending'; end if;
+  if a.payment_status in ('refund_pending', 'review') then raise exception 'refund_in_progress'; end if;
+  select config into c from hp_booking_calendars where site_id = p_site;
+  if not shop and a.starts_at <= now() + make_interval(hours => coalesce((c->>'cancelHours')::integer, 24)) then raise exception 'change_closed'; end if;
+  if p_action <> 'cancel' then
+    select value into svc from jsonb_array_elements(c->'services') where value->>'id' = a.service_id;
+    people := case when svc ? 'party' then coalesce(p_party, a.party, 1) else a.party end;
+    if svc ? 'party' and (people < 1 or people > (svc->>'party')::integer) then raise exception 'party_invalid'; end if;
+    -- 1 名あたりの料金のメニューは、予約したときの 1 名分で数え直す。お支払いが済んでいれば、人数は変えられない（差額の受け取りと返金ができないため）
+    total := case when svc->>'per' = 'person' then a.price / greatest(coalesce(a.party, 1), 1) * coalesce(people, 1) else a.price end;
+    if total <> a.price and a.payment_status <> 'onsite' then raise exception 'party_paid'; end if;
   end if;
- else
-  -- The delete + replacement is one transaction: failure restores the previous allocations.
-  delete from hp_booking_allocations where appointment_id=a.id;
-  update hp_appointments set staff_id=slot.staff_id,staff_name=slot.staff_name,resource_id=slot.resource_id,resource_name=slot.resource_name,starts_at=slot.starts_at,ends_at=slot.ends_at,occupied_until=slot.occupied_until,revision=revision+1,updated_at=now() where id=a.id returning * into a;
-  insert into hp_booking_allocations values(p_site,a.id,'staff',a.staff_id,tstzrange(a.starts_at,a.occupied_until,'[)'));
-  if a.resource_id is not null then insert into hp_booking_allocations values(p_site,a.id,'resource',a.resource_id,tstzrange(a.starts_at,a.occupied_until,'[)')); end if;
- end if;
- if a.payment_status<>'refund_pending' then
-  insert into hp_booking_events(site_id,appointment_id,revision,action,snapshot) values(p_site,a.id,a.revision,p_action,to_jsonb(a)-'token_hash'-'request_hash'-'client_key');
- end if;
- return to_jsonb(a)-'token_hash'-'request_hash'-'client_key';
+  if p_action = 'reschedule' then
+    select * into slot from hp_schedule_slots(p_site, (p_start at time zone 'Asia/Tokyo')::date, a.service_id, nullif(p_staff, ''), a.id, people) s where s.starts_at = p_start limit 1;
+    if not found then raise exception 'slot_taken'; end if;
+  elsif p_action = 'party' then
+    if svc is null or not (svc ? 'party') then raise exception 'party_invalid'; end if;
+    got := hp_schedule_units(p_site, c, svc, tstzrange(a.starts_at, a.occupied_until, '[)'), people, a.id);
+    if got is null then raise exception 'party_full'; end if;
+  end if;
+  if p_action = 'cancel' then
+    if a.payment_status = 'paid' then
+      -- 返金が済んだと Stripe が示すまで、席は空けない（返金が失敗したときに、二重に入らないように）
+      update hp_appointments set payment_status = 'refund_pending', revision = revision + 1, updated_at = now() where id = a.id returning * into a;
+      update hp_booking_payments set active = true, last_checked_at = null where appointment_id = a.id;
+    else
+      delete from hp_booking_allocations where appointment_id = a.id;
+      update hp_appointments set status = 'canceled', revision = revision + 1, updated_at = now() where id = a.id returning * into a;
+    end if;
+  elsif p_action = 'party' then
+    select value into room from jsonb_array_elements(got) where value->>'kind' = 'resource' limit 1;
+    delete from hp_booking_allocations where appointment_id = a.id;
+    update hp_appointments set party = people, price = total, resource_id = room->>'resource', resource_name = room->>'name', revision = revision + 1, updated_at = now() where id = a.id returning * into a;
+    perform hp_schedule_hold(a, got);
+  else
+    -- 消してから入れ直すまでが 1 つのまとまり：入らなければ、前の席に戻る
+    delete from hp_booking_allocations where appointment_id = a.id;
+    update hp_appointments set staff_id = slot.staff_id, staff_name = slot.staff_name, resource_id = slot.resource_id, resource_name = slot.resource_name, starts_at = slot.starts_at, ends_at = slot.ends_at, occupied_until = slot.occupied_until,
+      party = people, price = total, revision = revision + 1, updated_at = now() where id = a.id returning * into a;
+    perform hp_schedule_hold(a, slot.units);
+  end if;
+  if a.payment_status <> 'refund_pending' then
+    insert into hp_booking_events (site_id, appointment_id, revision, action, snapshot) values (p_site, a.id, a.revision, p_action, to_jsonb(a) - 'token_hash' - 'request_hash' - 'client_key');
+  end if;
+  return to_jsonb(a) - 'token_hash' - 'request_hash' - 'client_key';
 end $$;
 
 
@@ -612,7 +640,7 @@ begin
  end if;
  -- Never silently lose the assigned member/room or menu of a future appointment.
  if exists(select 1 from hp_appointments a where a.site_id=p_site and a.status in ('confirmed','pending_payment') and a.occupied_until>now() and (
-   not exists(select 1 from jsonb_array_elements(p_config->'staff') x where x->>'id'=a.staff_id) or
+   (a.staff_id<>'' and not exists(select 1 from jsonb_array_elements(p_config->'staff') x where x->>'id'=a.staff_id)) or
    not exists(select 1 from jsonb_array_elements(p_config->'services') x where x->>'id'=a.service_id) or
    (a.resource_id is not null and not exists(select 1 from jsonb_array_elements(p_config->'resources') x where x->>'id'=a.resource_id)))) then raise exception 'assigned_in_use'; end if;
  insert into hp_booking_calendars(site_id,config,version) values(p_site,p_config,1)
@@ -664,6 +692,67 @@ begin
 end $$;
 
 
+SET default_tablespace = '';
+
+
+--
+-- Name: hp_appointments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.hp_appointments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    site_id uuid NOT NULL,
+    client_key uuid NOT NULL,
+    request_hash text NOT NULL,
+    token_hash text NOT NULL,
+    service_id text NOT NULL,
+    service_name text NOT NULL,
+    staff_id text NOT NULL,
+    staff_name text NOT NULL,
+    resource_id text,
+    resource_name text,
+    starts_at timestamp with time zone NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    occupied_until timestamp with time zone NOT NULL,
+    price integer NOT NULL,
+    name text NOT NULL,
+    email text NOT NULL,
+    phone text DEFAULT ''::text NOT NULL,
+    status text DEFAULT 'confirmed'::text NOT NULL,
+    revision integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    payment_status text DEFAULT 'onsite'::text NOT NULL,
+    hold_until timestamp with time zone,
+    via text DEFAULT 'web'::text NOT NULL,
+    party integer,
+    answers jsonb,
+    CONSTRAINT hp_appointments_answers_check CHECK (((answers IS NULL) OR (jsonb_typeof(answers) = 'array'::text))),
+    CONSTRAINT hp_appointments_check CHECK (((starts_at < ends_at) AND (ends_at <= occupied_until))),
+    CONSTRAINT hp_appointments_check1 CHECK (((token_hash ~ '^[a-f0-9]{64}$'::text) AND (request_hash ~ '^[a-f0-9]{64}$'::text))),
+    CONSTRAINT hp_appointments_party_check CHECK (((party >= 1) AND (party <= 200))),
+    CONSTRAINT hp_appointments_payment_status_check CHECK ((payment_status = ANY (ARRAY['onsite'::text, 'pending'::text, 'paid'::text, 'refund_pending'::text, 'refunded'::text, 'review'::text]))),
+    CONSTRAINT hp_appointments_price_check CHECK ((price >= 0)),
+    CONSTRAINT hp_appointments_status_check CHECK ((status = ANY (ARRAY['confirmed'::text, 'canceled'::text, 'pending_payment'::text, 'expired'::text]))),
+    CONSTRAINT hp_appointments_via_check CHECK ((via = ANY (ARRAY['web'::text, 'shop'::text, 'call'::text, 'chat'::text])))
+);
+
+
+--
+-- Name: hp_schedule_hold(public.hp_appointments, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.hp_schedule_hold(a public.hp_appointments, p_units jsonb) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  insert into hp_booking_allocations (site_id, appointment_id, kind, unit_id, span)
+  select a.site_id, a.id, 'staff', a.staff_id, tstzrange(a.starts_at, a.occupied_until, '[)') where a.staff_id <> ''
+  union all
+  select a.site_id, a.id, x->>'kind', x->>'id', tstzrange(a.starts_at, a.occupied_until, '[)') from jsonb_array_elements(p_units) x;
+$$;
+
+
 --
 -- Name: hp_schedule_legacy_guard(); Type: FUNCTION; Schema: public; Owner: -
 --
@@ -680,44 +769,118 @@ end $$;
 
 
 --
--- Name: hp_schedule_slots(uuid, date, text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+-- Name: hp_schedule_slots(uuid, date, text, text, uuid, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.hp_schedule_slots(p_site uuid, p_day date, p_service text, p_staff text DEFAULT NULL::text, p_ignore uuid DEFAULT NULL::uuid) RETURNS TABLE(starts_at timestamp with time zone, ends_at timestamp with time zone, occupied_until timestamp with time zone, staff_id text, staff_name text, resource_id text, resource_name text)
-    LANGUAGE plpgsql SECURITY DEFINER
+CREATE FUNCTION public.hp_schedule_slots(p_site uuid, p_day date, p_service text, p_staff text DEFAULT NULL::text, p_ignore uuid DEFAULT NULL::uuid, p_party integer DEFAULT NULL::integer) RETURNS TABLE(starts_at timestamp with time zone, ends_at timestamp with time zone, occupied_until timestamp with time zone, staff_id text, staff_name text, resource_id text, resource_name text, units jsonb)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare c jsonb; svc jsonb; person jsonb; room jsonb; w jsonb; sw jsonb; n integer; dow integer;
- t timestamptz; finish timestamptz; occupied timestamptz; room_id text; room_name text; room_ok boolean;
+declare
+  c jsonb; svc jsonb; person jsonb; w jsonb; n integer; dow integer; room jsonb;
+  t timestamptz; finish timestamptz; occupied timestamptz; v_span tstzrange; got jsonb; people integer; today date := (now() at time zone 'Asia/Tokyo')::date;
 begin
- select config into c from hp_booking_calendars where site_id=p_site;
- if c is null or not (c->>'enabled')::boolean or not exists(select 1 from sites where id=p_site and published) then return; end if;
- if p_day<(now() at time zone 'Asia/Tokyo')::date or p_day>(now() at time zone 'Asia/Tokyo')::date+(c->>'advanceDays')::integer or (c->'daysOff') ? p_day::text then return; end if;
- select value into svc from jsonb_array_elements(c->'services') where value->>'id'=p_service;
- if svc is null then return; end if;
- dow:=extract(dow from p_day)::integer;
- for w in select value from jsonb_array_elements(c->'weekly'->dow) loop
-  for n in select generate_series((w->>'start')::integer,(w->>'end')::integer-(svc->>'duration')::integer-(svc->>'buffer')::integer,(c->>'step')::integer) loop
-   t:=(p_day::timestamp+make_interval(mins=>n)) at time zone 'Asia/Tokyo';
-   finish:=t+make_interval(mins=>(svc->>'duration')::integer); occupied:=finish+make_interval(mins=>(svc->>'buffer')::integer);
-   if t<now()+make_interval(mins=>(c->>'leadMinutes')::integer) then continue; end if;
-   for person in select value from jsonb_array_elements(c->'staff') where (svc->'staffIds') ? (value->>'id') and (p_staff is null or value->>'id'=p_staff) loop
-    if (person->'daysOff') ? p_day::text then continue; end if;
-    if not exists(select 1 from jsonb_array_elements(person->'weekly'->dow) x where (x->>'start')::integer<=n and (x->>'end')::integer>=n+(svc->>'duration')::integer+(svc->>'buffer')::integer) then continue; end if;
-    if exists(select 1 from hp_booking_allocations a where a.site_id=p_site and a.kind='staff' and a.unit_id=person->>'id' and (p_ignore is null or a.appointment_id<>p_ignore) and a.span && tstzrange(t,occupied,'[)')) then continue; end if;
-    room_id:=null; room_name:=null; room_ok:=jsonb_array_length(svc->'resourceIds')=0;
-    for room in select value from jsonb_array_elements(c->'resources') where (svc->'resourceIds') ? (value->>'id') loop
-     if not exists(select 1 from hp_booking_allocations a where a.site_id=p_site and a.kind='resource' and a.unit_id=room->>'id' and (p_ignore is null or a.appointment_id<>p_ignore) and a.span && tstzrange(t,occupied,'[)')) then
-      room_id:=room->>'id'; room_name:=room->>'name'; room_ok:=true; exit;
-     end if;
+  select config into c from hp_booking_calendars where site_id = p_site;
+  if c is null or not (c->>'enabled')::boolean or not hp_takes_bookings(p_site) then return; end if;
+  if p_day < today or p_day > today + (c->>'advanceDays')::integer or (c->'daysOff') ? p_day::text then return; end if;
+  select value into svc from jsonb_array_elements(c->'services') where value->>'id' = p_service;
+  if svc is null then return; end if;
+  if svc ? 'party' then
+    people := coalesce(p_party, 1);
+    if people < 1 or people > (svc->>'party')::integer then return; end if;
+  end if;
+  dow := extract(dow from p_day)::integer;
+  for w in select value from jsonb_array_elements(c->'weekly'->dow) loop
+    for n in select generate_series((w->>'start')::integer, (w->>'end')::integer - (svc->>'duration')::integer - (svc->>'buffer')::integer, (c->>'step')::integer) loop
+      t := (p_day::timestamp + make_interval(mins => n)) at time zone 'Asia/Tokyo';
+      finish := t + make_interval(mins => (svc->>'duration')::integer);
+      occupied := finish + make_interval(mins => (svc->>'buffer')::integer);
+      if t < now() + make_interval(mins => (c->>'leadMinutes')::integer) then continue; end if;
+      v_span := tstzrange(t, occupied, '[)');
+      if exists (select 1 from hp_booking_allocations a where a.site_id = p_site and a.kind = 'shop' and (p_ignore is null or a.appointment_id <> p_ignore) and a.span && v_span) then continue; end if;
+      if svc ? 'seat' then
+        -- 担当者を決めない受け方：席・枠の数だけ
+        got := hp_schedule_units(p_site, c, svc, v_span, people, p_ignore);
+        if got is null then continue; end if;
+        person := null;
+      else
+        got := null;
+        for person in select value from jsonb_array_elements(c->'staff') where (svc->'staffIds') ? (value->>'id') and (p_staff is null or value->>'id' = p_staff) loop
+          if (person->'daysOff') ? p_day::text then continue; end if;
+          if not exists (select 1 from jsonb_array_elements(person->'weekly'->dow) x where (x->>'start')::integer <= n and (x->>'end')::integer >= n + (svc->>'duration')::integer + (svc->>'buffer')::integer) then continue; end if;
+          if exists (select 1 from hp_booking_allocations a where a.site_id = p_site and a.kind = 'staff' and a.unit_id = person->>'id' and (p_ignore is null or a.appointment_id <> p_ignore) and a.span && v_span) then continue; end if;
+          got := hp_schedule_units(p_site, c, svc, v_span, people, p_ignore);
+          exit when got is not null; -- 1 つの始まりの時刻に 1 つでよい（予約を入れるときに、鍵をかけて、もう一度数える）
+        end loop;
+        if got is null then continue; end if;
+      end if;
+      select value into room from jsonb_array_elements(got) where value->>'kind' = 'resource' limit 1;
+      starts_at := t; ends_at := finish; occupied_until := occupied;
+      staff_id := coalesce(person->>'id', ''); staff_name := coalesce(person->>'name', '');
+      resource_id := room->>'resource'; resource_name := room->>'name'; units := got;
+      return next;
     end loop;
-    if room_ok then
-     starts_at:=t; ends_at:=finish; occupied_until:=occupied; staff_id:=person->>'id'; staff_name:=person->>'name'; resource_id:=room_id; resource_name:=room_name; return next; exit; -- One valid allocation per start is sufficient; reserve recalculates under lock.
-    end if;
-   end loop;
   end loop;
- end loop;
 end $$;
+
+
+--
+-- Name: hp_schedule_units(uuid, jsonb, jsonb, tstzrange, integer, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.hp_schedule_units(p_site uuid, p_config jsonb, p_service jsonb, p_span tstzrange, p_party integer, p_ignore uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  by_what text := p_service->'seat'->>'by';
+  party integer := greatest(coalesce(p_party, 1), 1);
+  need integer;
+  held integer[];
+  units jsonb := '[]'::jsonb;
+  r record;
+  uid text;
+begin
+  if by_what in ('group', 'people') then
+    need := case when by_what = 'group' then 1 else party end;
+    select array_agg(x.k order by x.k) into held from (
+      select k from generate_series(1, (p_service->'seat'->>'max')::integer) k
+      where not exists (select 1 from hp_booking_allocations a where a.site_id = p_site and a.kind = 'seat' and a.unit_id = (p_service->>'id') || '#' || k
+        and (p_ignore is null or a.appointment_id <> p_ignore) and a.span && p_span)
+      order by k limit need) x;
+    if coalesce(array_length(held, 1), 0) < need then return null; end if;
+    select jsonb_agg(jsonb_build_object('kind', 'seat', 'id', (p_service->>'id') || '#' || k)) into units from unnest(held) k;
+  end if;
+  if jsonb_array_length(p_service->'resourceIds') = 0 then return units; end if;
+  -- 人数に合う席の、小さいほうから（同じなら、設定の並びの先から）。1 つ目の番号は前のまま（あとから数を増やしても、入っている予約と合う）
+  for r in
+    select x.value->>'id' as id, x.value->>'name' as name, coalesce((x.value->>'count')::integer, 1) as n
+    from jsonb_array_elements(p_config->'resources') with ordinality x(value, ord)
+    where (p_service->'resourceIds') ? (x.value->>'id') and ((x.value->>'seats') is null or (x.value->>'seats')::integer >= party)
+    order by (x.value->>'seats')::integer nulls last, x.ord
+  loop
+    for i in 1..r.n loop
+      uid := case when i = 1 then r.id else r.id || '#' || i end;
+      if not exists (select 1 from hp_booking_allocations a where a.site_id = p_site and a.kind = 'resource' and a.unit_id = uid
+        and (p_ignore is null or a.appointment_id <> p_ignore) and a.span && p_span) then
+        return units || jsonb_build_array(jsonb_build_object('kind', 'resource', 'id', uid, 'resource', r.id, 'name', r.name));
+      end if;
+    end loop;
+  end loop;
+  return null;
+end $$;
+
+
+--
+-- Name: hp_takes_bookings(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.hp_takes_bookings(p_site uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select exists (select 1 from sites where id = p_site and (published or coalesce(settings_json->>'bookingOnly', '') = 'true'));
+$$;
 
 
 --
@@ -1276,9 +1439,6 @@ begin
   return jsonb_build_object('ok', true);
 end;
 $$;
-
-
-SET default_tablespace = '';
 
 
 --
@@ -2537,45 +2697,6 @@ CREATE TABLE public.hp_app_push_tokens (
 
 
 --
--- Name: hp_appointments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.hp_appointments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    site_id uuid NOT NULL,
-    client_key uuid NOT NULL,
-    request_hash text NOT NULL,
-    token_hash text NOT NULL,
-    service_id text NOT NULL,
-    service_name text NOT NULL,
-    staff_id text NOT NULL,
-    staff_name text NOT NULL,
-    resource_id text,
-    resource_name text,
-    starts_at timestamp with time zone NOT NULL,
-    ends_at timestamp with time zone NOT NULL,
-    occupied_until timestamp with time zone NOT NULL,
-    price integer NOT NULL,
-    name text NOT NULL,
-    email text NOT NULL,
-    phone text DEFAULT ''::text NOT NULL,
-    status text DEFAULT 'confirmed'::text NOT NULL,
-    revision integer DEFAULT 1 NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    payment_status text DEFAULT 'onsite'::text NOT NULL,
-    hold_until timestamp with time zone,
-    via text DEFAULT 'web'::text NOT NULL,
-    CONSTRAINT hp_appointments_check CHECK (((starts_at < ends_at) AND (ends_at <= occupied_until))),
-    CONSTRAINT hp_appointments_check1 CHECK (((token_hash ~ '^[a-f0-9]{64}$'::text) AND (request_hash ~ '^[a-f0-9]{64}$'::text))),
-    CONSTRAINT hp_appointments_payment_status_check CHECK ((payment_status = ANY (ARRAY['onsite'::text, 'pending'::text, 'paid'::text, 'refund_pending'::text, 'refunded'::text, 'review'::text]))),
-    CONSTRAINT hp_appointments_price_check CHECK ((price >= 0)),
-    CONSTRAINT hp_appointments_status_check CHECK ((status = ANY (ARRAY['confirmed'::text, 'canceled'::text, 'pending_payment'::text, 'expired'::text]))),
-    CONSTRAINT hp_appointments_via_check CHECK ((via = ANY (ARRAY['web'::text, 'shop'::text, 'call'::text, 'chat'::text])))
-);
-
-
---
 -- Name: hp_booking_allocations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2585,7 +2706,7 @@ CREATE TABLE public.hp_booking_allocations (
     kind text NOT NULL,
     unit_id text NOT NULL,
     span tstzrange NOT NULL,
-    CONSTRAINT hp_booking_allocations_kind_check CHECK ((kind = ANY (ARRAY['staff'::text, 'resource'::text]))),
+    CONSTRAINT hp_booking_allocations_kind_check CHECK ((kind = ANY (ARRAY['staff'::text, 'resource'::text, 'seat'::text, 'shop'::text]))),
     CONSTRAINT hp_booking_allocations_span_check CHECK (((NOT isempty(span)) AND (NOT lower_inf(span)) AND (NOT upper_inf(span)) AND lower_inc(span) AND (NOT upper_inc(span))))
 );
 
@@ -3630,7 +3751,7 @@ ALTER TABLE ONLY public.hp_appointments
 --
 
 ALTER TABLE ONLY public.hp_booking_allocations
-    ADD CONSTRAINT hp_booking_allocations_pkey PRIMARY KEY (appointment_id, kind);
+    ADD CONSTRAINT hp_booking_allocations_pkey PRIMARY KEY (appointment_id, kind, unit_id);
 
 
 --
@@ -6049,11 +6170,11 @@ GRANT ALL ON FUNCTION public.hp_schedule_book(p_site uuid, p_input jsonb, p_toke
 
 
 --
--- Name: FUNCTION hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer, p_party integer); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer) TO service_role;
+REVOKE ALL ON FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer, p_party integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.hp_schedule_change(p_site uuid, p_id uuid, p_token_hash text, p_company text, p_action text, p_start timestamp with time zone, p_staff text, p_revision integer, p_party integer) TO service_role;
 
 
 --
@@ -6097,6 +6218,22 @@ GRANT ALL ON FUNCTION public.hp_schedule_finish_reminder(p_id uuid, p_claim_toke
 
 
 --
+-- Name: TABLE hp_appointments; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.hp_appointments TO service_role;
+GRANT SELECT ON TABLE public.hp_appointments TO authenticated;
+
+
+--
+-- Name: FUNCTION hp_schedule_hold(a public.hp_appointments, p_units jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.hp_schedule_hold(a public.hp_appointments, p_units jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.hp_schedule_hold(a public.hp_appointments, p_units jsonb) TO service_role;
+
+
+--
 -- Name: FUNCTION hp_schedule_legacy_guard(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -6104,11 +6241,27 @@ REVOKE ALL ON FUNCTION public.hp_schedule_legacy_guard() FROM PUBLIC;
 
 
 --
--- Name: FUNCTION hp_schedule_slots(p_site uuid, p_day date, p_service text, p_staff text, p_ignore uuid); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION hp_schedule_slots(p_site uuid, p_day date, p_service text, p_staff text, p_ignore uuid, p_party integer); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.hp_schedule_slots(p_site uuid, p_day date, p_service text, p_staff text, p_ignore uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.hp_schedule_slots(p_site uuid, p_day date, p_service text, p_staff text, p_ignore uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.hp_schedule_slots(p_site uuid, p_day date, p_service text, p_staff text, p_ignore uuid, p_party integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.hp_schedule_slots(p_site uuid, p_day date, p_service text, p_staff text, p_ignore uuid, p_party integer) TO service_role;
+
+
+--
+-- Name: FUNCTION hp_schedule_units(p_site uuid, p_config jsonb, p_service jsonb, p_span tstzrange, p_party integer, p_ignore uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.hp_schedule_units(p_site uuid, p_config jsonb, p_service jsonb, p_span tstzrange, p_party integer, p_ignore uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.hp_schedule_units(p_site uuid, p_config jsonb, p_service jsonb, p_span tstzrange, p_party integer, p_ignore uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION hp_takes_bookings(p_site uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.hp_takes_bookings(p_site uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.hp_takes_bookings(p_site uuid) TO service_role;
 
 
 --
@@ -6596,14 +6749,6 @@ GRANT ALL ON TABLE public.hp_app_push_tokens TO service_role;
 
 
 --
--- Name: TABLE hp_appointments; Type: ACL; Schema: public; Owner: -
---
-
-GRANT ALL ON TABLE public.hp_appointments TO service_role;
-GRANT SELECT ON TABLE public.hp_appointments TO authenticated;
-
-
---
 -- Name: TABLE hp_booking_allocations; Type: ACL; Schema: public; Owner: -
 --
 
@@ -6985,5 +7130,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict r37fdebS3B0xOP8qquEG5vlFPlGpBFs8K02w7HHNB5a2HeEe6woTf2bBvPHgn4I
+\unrestrict Golpzyf1gZApUejtFQYvvtTcqnuX3hdQBFnKjWjAZczkiUWSNnH3VvMb3XD0ovC
 

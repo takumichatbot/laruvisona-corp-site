@@ -2,6 +2,7 @@
   HP：サイトのホーム・公開・サイトの設定・保存の履歴・共有（Web のダッシュボードと制作スタジオの「公開の準備」と同じ仕事）。2026-12-17
   読み書きは、今ある API（/api/sites…）をそのまま使う。言葉は Web の画面と同じ。
 */
+import { isBookingOnly } from '@/lib/scheduling/booking-only';
 import { blockingItems, bookingState, checkPublishReadiness, openFirst, placeholderPlaces, placesText, readyLabel, type BookingState, type ReadyItem } from '@/lib/publish-readiness';
 import { hasSchedule } from '@/lib/scheduling/setup';
 import { getSiteLimit } from '@/lib/plan-limits';
@@ -273,7 +274,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   if (others.length) {
     blocks.push({ type: 'list', id: 'sites', title: 'ほかのサイト', items: others.map((s) => ({
       id: s.id, title: s.name, sub: publicUrl(s) ? bareUrl(publicUrl(s)!) : undefined,
-      badge: { text: s.published ? '公開中' : '非公開', tone: s.published ? 'soft' : 'line' },
+      badge: { text: s.published ? '公開中' : isBookingOnly(s.settings_json) ? '予約のページだけ公開中' : '非公開', tone: s.published || isBookingOnly(s.settings_json) ? 'soft' : 'line' },
       open: toScreen('hp.home', { site: s.id }),
     })) });
   }
@@ -282,7 +283,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   }
   return {
     screen: 'hp.home', title: site.name,
-    sub: site.published && url ? `公開中・${bareUrl(url)}` : '非公開（まだ、だれにも見えていません）',
+    sub: site.published && url ? `公開中・${bareUrl(url)}` : isBookingOnly(site.settings_json) ? 'ホームページは非公開（予約のページだけ公開中）' : '非公開（まだ、だれにも見えていません）',
     blocks, actions,
   };
 }
@@ -322,7 +323,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   // 公開中のサイトで、保存した変更がまだ出ていない：いちばん上で知らせる（すぐ上の「この内容で公開し直す」で出る）
   if (site.published && changes === true) blocks.push({ type: 'note', tone: 'warn', title: CHANGES_TITLE, text: CHANGES_TEXT });
   blocks.push({ type: 'kv', rows: [
-    { label: '状態', value: site.published ? '公開中' : '非公開', kind: 'badge' },
+    { label: '状態', value: site.published ? '公開中' : isBookingOnly(site.settings_json) ? '予約のページだけ公開中' : '非公開', kind: 'badge' },
     ...(url ? [{ label: site.published ? 'URL' : '公開したときの URL', value: url, kind: (site.published ? 'url' : 'text') as 'url' | 'text' }] : []),
     ...(site.updated_at ? [{ label: '最後の保存', value: shortTime(site.updated_at) }] : []),
     // 確かめられたときだけ出す（分からないときは、行ごと出さない）

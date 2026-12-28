@@ -329,8 +329,10 @@ test('別名ホストの配信は、そのホストが属するサイトの正�
   assert.match(p, /to\.search = request\.nextUrl\.search/);
   // 恒久転送（308）でメソッドを変えない
   assert.match(p, /NextResponse\.redirect\(to, 308\)/);
-  // 公開中のサイトに限る
-  assert.match(p, /sites\.published=is\.true/);
+  // 公開中のサイトに限る（LARU アカウントの形では、予約のページだけを出しているサイトも。openSite の 1 か所で決める）
+  assert.match(p, /&\$\{openSite\('sites\.'\)\}&limit=1/);
+  assert.match(p, /custom_domain=eq\.\$\{encodeURIComponent\(host\)\}&\$\{openSite\(\)\}&select=slug/);
+  assert.match(p, /const openSite = \(table = ''\): string => accountModeOrInvalid\(process\.env\) === 'larubot'\s*\? `\$\{table\}or=\(published\.is\.true,settings_json->>bookingOnly\.eq\.true\)`\s*: `\$\{table\}published=is\.true`;/);
 });
 
 // ── フォント配布（案B） ──────────────────────────────

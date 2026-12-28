@@ -18,6 +18,8 @@ import { refuseWhileDeleting } from '@/lib/account-deletion';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, scopeCid, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { laruEntitlementFor, readPlan } from '@/lib/hp-account/plan';
+import { isBookingOnly } from '@/lib/scheduling/booking-only';
+import { setBookingPage } from '@/lib/scheduling/booking-page';
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const c = await hpContext();
@@ -116,13 +118,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .eq(owner.column, owner.value);
   // 版を指定された公開は、読んだ行のままのときだけ書く（読んでから書くまでに保存が入れば出さない）
   if (expected) write = write.eq('updated_at', site.updated_at);
-  const { data: updated, error: updateError } = await write.select('slug').maybeSingle();
+  const { data: updated, error: updateError } = await write.select('slug, updated_at').maybeSingle();
 
   if (updateError) return NextResponse.json({ error: 'サイトを公開できませんでした' }, { status: 500 });
   if (!updated) {
     if (expected) return NextResponse.json(STALE, { status: 409 });
     return NextResponse.json({ error: 'サイトを公開できませんでした' }, { status: 500 });
   }
+
+  // 予約のページだけを出していたサイト：ホームページを公開したので、その印は外す（あとで非公開にしたとき、予約のページだけが残らないように。外せなければ、毎晩の確かめが外す）
+  if (isBookingOnly(site.settings_json)) await setBookingPage(service, { id: site.id, slug: updated.slug, custom_domain: site.custom_domain, published: true, settings_json: site.settings_json, updated_at: updated.updated_at }, false).catch(() => false);
 
   // Bust ISR cache for this slug
   if (updated?.slug) revalidatePath(`/hp/${updated.slug}`);

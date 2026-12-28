@@ -4,7 +4,7 @@ import { hasFeature } from '@/lib/plan-limits';
 import { siteLink } from '@/lib/public-site-url';
 import { bookingHome } from '@/lib/scheduling/ai-booking';
 import { isAdmin, need, type Env, type ScreenFn } from '../registry';
-import { AppFail, isUuid, notFound } from '../wire';
+import { AppFail, isUuid, notFound, type Screen } from '../wire';
 
 export type SiteRow = {
   id: string; name: string; slug: string | null; industry: string | null; published: boolean;
@@ -33,9 +33,11 @@ export async function listSites(e: Env): Promise<SiteRow[]> {
  * LARUbot・LARU CALL の画面のボタンから開ける画面（行き先に、サイトが書いていない）：この会社のサイトを 1 つ選んでから出す。
  * booking：予約を受け付けているサイトを先に（AI の電話・チャットが予約を入れるのと、同じサイト。lib/scheduling/ai-booking.ts）
  */
-export const anySite = (screen: string, title: string, fn: ScreenFn, o: { booking?: boolean } = {}): ScreenFn => async (e) => {
+export const anySite = (screen: string, title: string, fn: ScreenFn, o: { booking?: boolean; /** サイトが 1 つも無いときの画面（書かない・null のときは、いつもの案内） */ none?: (e: Env) => Promise<Screen | null> } = {}): ScreenFn => async (e) => {
   if (e.params.site) return fn(e);
   const sites = await listSites(e);
+  const none = !sites.length && o.none ? await o.none(e) : null;
+  if (none) return none;
   if (!sites.length) return { screen, title, blocks: [{ type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作ると、ここで使えます。', ...(isAdmin(e.ctx) ? { action: { label: 'サイトを作る', open: { native: 'hp.new-site', id: 'new' } } } : {}) }] };
   const scope = e.ctx.scope, home = o.booking && scope.mode === 'larubot' && scope.cid ? await bookingHome(e.ctx.service() as never, scope.cid).catch(() => null) : null;
   return fn({ ...e, params: { ...e.params, site: sites.find((s) => s.id === home?.site.id)?.id ?? sites[0].id } });

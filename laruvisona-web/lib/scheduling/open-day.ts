@@ -2,14 +2,17 @@
   予約の日付の数え方：お休み・受け付ける期間・空きの無かった理由。2026-12-27
   画面（見本のページ）でも使うので、ここには DB や larubot に聞くものを入れない。聞くのは ./open-days.ts
 */
-import { jstDay, type ScheduleConfig } from './config';
+import { jstDay, type Person, type ScheduleConfig, type Service } from './config';
 
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** そのメニューを受ける人。担当者を決めない受け方（席の数・定員など）は、お店の営業時間だけを見る */
+const workers = (c: ScheduleConfig, s: Service, staffId: string): Array<Pick<Person, 'weekly' | 'daysOff'>> =>
+  s.seat ? [{ weekly: c.weekly, daysOff: [] }] : c.staff.filter((p) => s.staffIds.includes(p.id) && (!staffId || p.id === staffId));
 /** 見に行く日（お休み・担当者が全員お休みの日を除く。先の日付から max 日まで） */
 export function candidateDays(c: ScheduleConfig, serviceId: string, staffId: string, from: string, today = jstDay(), max = 45): string[] {
   const service = c.services.find((s) => s.id === serviceId);
   if (!service) return [];
-  const people = c.staff.filter((p) => service.staffIds.includes(p.id) && (!staffId || p.id === staffId));
+  const people = workers(c, service, staffId);
   const out: string[] = [];
   for (let day = from > today ? from : today, last = addDays(today, c.advanceDays); day <= last && out.length < max; day = addDays(day, 1)) {
     const dow = new Date(`${day}T00:00:00Z`).getUTCDay();
@@ -30,7 +33,7 @@ export function whyNone(c: ScheduleConfig, serviceId: string, staffId: string, d
   if (day < today) return 'too_soon';
   if (c.daysOff.includes(day)) return 'closed';
   const dow = new Date(`${day}T00:00:00Z`).getUTCDay(), need = s.duration + s.buffer;
-  const people = c.staff.filter((p) => s.staffIds.includes(p.id) && (!staffId || p.id === staffId) && !p.daysOff.includes(day));
+  const people = workers(c, s, staffId).filter((p) => !p.daysOff.includes(day));
   let last = -1;
   for (const w of c.weekly[dow] ?? []) for (let n = w.start; n <= w.end - need; n += c.step) if (n > last && people.some((p) => (p.weekly[dow] ?? []).some((h) => h.start <= n && h.end >= n + need))) last = n;
   if (last < 0) return 'closed';

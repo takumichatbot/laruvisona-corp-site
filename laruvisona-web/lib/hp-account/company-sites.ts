@@ -135,26 +135,34 @@ export async function companyPlanChanged(db: SupabaseClient, cid: string, before
   try { after(run); } catch { await run(); }
 }
 
-export function endedMailHtml(sites: EndedMail['sites'], appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'): string {
+/** 契約が終わったときに、何を閉じたか：公開中のサイト・予約のページだけ（lib/scheduling/booking-page.ts） */
+const ENDED = {
+  site: { title: 'ご契約が終わったため、サイトを非公開にしました', lead: 'LARU HP をご利用いただき、ありがとうございました。ご契約の期間が終わったため、公開中だった次のサイトを非公開にしました。',
+    after: 'サイトの内容・問い合わせ・記事は、そのまま残っています。もう一度ご契約のうえ「公開する」を押すと、同じ内容で公開できます。', path: '/laruHP/dashboard', app: 'アプリでは、HP のタブから開けます。' },
+  booking: { title: 'ご契約が終わったため、予約のページを閉じました', lead: 'ご契約の期間が終わったため、出していた次の予約のページを閉じました。新しい予約は入りません。',
+    after: 'もう入っている予約と、受付の設定は、そのまま残っています。もう一度ご契約のうえ、予約管理の「設置・共有」で「予約のページを出す」を押すと、同じ内容で再開できます。', path: '/laruHP/booking/schedule', app: 'アプリでは、HP の「予約管理」から開けます。' },
+} as const;
+export function endedMailHtml(sites: EndedMail['sites'], appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp', kind: keyof typeof ENDED = 'site'): string {
+  const t = ENDED[kind];
   return `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"></head>
 <body style="margin:0;padding:0;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Yu Gothic UI',sans-serif">
   <div style="max-width:560px;margin:40px auto;background:#fff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0">
     <div style="background:#334155;padding:28px 36px"><div style="font-size:14px;font-weight:800;color:#fff;margin-bottom:12px">LARU HP</div>
-      <h1 style="color:#fff;font-size:20px;font-weight:800;margin:0">ご契約が終わったため、サイトを非公開にしました</h1></div>
+      <h1 style="color:#fff;font-size:20px;font-weight:800;margin:0">${t.title}</h1></div>
     <div style="padding:28px 36px;color:#374151;font-size:15px;line-height:1.8">
-      <p style="margin:0 0 16px">LARU HP をご利用いただき、ありがとうございました。ご契約の期間が終わったため、公開中だった次のサイトを非公開にしました。</p>
+      <p style="margin:0 0 16px">${t.lead}</p>
       <ul style="margin:0 0 20px;padding-left:20px">${sites.map((s) => `<li>${escapeEmailHtml(s.name)}（${escapeEmailHtml(s.url.replace(/^https?:\/\//, ''))}）</li>`).join('')}</ul>
-      <p style="margin:0 0 20px">サイトの内容・問い合わせ・記事は、そのまま残っています。もう一度ご契約のうえ「公開する」を押すと、同じ内容で公開できます。</p>
-      <a href="${appUrl}/laruHP/dashboard" style="display:block;text-align:center;background:#0369a1;color:#fff;font-weight:700;font-size:15px;text-decoration:none;padding:14px 24px;border-radius:12px">管理画面を開く</a>
-      <p style="color:#6b7280;font-size:12px;margin:20px 0 0">アプリでは、HP のタブから開けます。ご不明な点は <a href="mailto:info@laruvisona.jp" style="color:#0369a1">info@laruvisona.jp</a> まで。</p>
+      <p style="margin:0 0 20px">${t.after}</p>
+      <a href="${appUrl}${t.path}" style="display:block;text-align:center;background:#0369a1;color:#fff;font-weight:700;font-size:15px;text-decoration:none;padding:14px 24px;border-radius:12px">管理画面を開く</a>
+      <p style="color:#6b7280;font-size:12px;margin:20px 0 0">${t.app}ご不明な点は <a href="mailto:info@laruvisona.jp" style="color:#0369a1">info@laruvisona.jp</a> まで。</p>
     </div>
   </div>
 </body></html>`;
 }
-async function sendEndedMail(m: EndedMail): Promise<boolean> {
+export async function sendEndedMail(m: EndedMail, kind: keyof typeof ENDED = 'site'): Promise<boolean> {
   if (!process.env.RESEND_API_KEY) return false;
   const r = await new Resend(process.env.RESEND_API_KEY).emails.send(
-    { from: 'LARU HP <noreply@laruvisona.jp>', to: m.to, subject: '【LARU HP】ご契約が終わったため、サイトを非公開にしました', html: endedMailHtml(m.sites) },
+    { from: 'LARU HP <noreply@laruvisona.jp>', to: m.to, subject: `【LARU HP】${ENDED[kind].title}`, html: endedMailHtml(m.sites, undefined, kind) },
     { idempotencyKey: m.key });
   return !r.error;
 }

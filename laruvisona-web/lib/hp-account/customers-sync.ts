@@ -13,6 +13,7 @@ import { appointmentItem, inquiryItem, memberItem, orderItem, type CustomerItem 
 import { appOrigin } from '@/lib/public-site-url';
 import { operatorCompany, patchSettings, trialCompany, type TargetSite } from './article-target';
 import { accountModeOrInvalid } from './mode';
+import { seatsReady } from '../scheduling/seats-ready';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -27,6 +28,8 @@ const SOURCES: Record<CustomerSource, { cols: string; since: string; item: (r: R
   hp_orders: { cols: 'id, site_id, customer_name, customer_email, customer_phone, amount, items, status, created_at', since: 'created_at', item: orderItem },
   hp_members: { cols: 'id, site_id, email, name, status, created_at', since: 'created_at', item: memberItem },
 };
+/** 読む列。予約の人数（DB の段 21）は、あるときだけ */
+const colsOf = async (db: Db, source: CustomerSource): Promise<string> => SOURCES[source].cols + (source === 'hp_appointments' && (await seatsReady(db)) ? ', party' : '');
 /** 送り直す日数。注文は、返金・取り消しの時刻が残らないので、長めに見る */
 const DAYS: Record<CustomerSource, number> = { contacts: 3, hp_appointments: 3, hp_orders: 60, hp_members: 3 };
 const PAGE = 1000;
@@ -38,7 +41,7 @@ const sentTo = (settings: unknown): string => { const m = (settings as Row | nul
 
 /** 1 件を読み直して送る。送れた・送るものが無い：true */
 export async function sendCustomer(db: Db, source: CustomerSource, id: string, d: CustomersDeps = {}): Promise<boolean> {
-  const s = SOURCES[source], read = await db.from(source).select(s.cols).eq('id', id).maybeSingle();
+  const s = SOURCES[source], read = await db.from(source).select(await colsOf(db, source)).eq('id', id).maybeSingle();
   if (read.error || !read.data) return false;
   const site = await db.from('sites').select('company_public_id').eq('id', read.data.site_id).maybeSingle(), cid = site.data?.company_public_id as string | null | undefined;
   if (!customersOn(cid)) return true;
@@ -71,9 +74,9 @@ export async function sweepCustomers(db: Db, d: CustomersDeps = {}): Promise<{ s
   const first = mine.filter((s) => sentTo(s.settings_json) !== s.company_public_id), known = new Map(mine.filter((s) => !first.includes(s)).map((s) => [s.id, s.company_public_id as string]));
   /** 条件に合う行を全部読んで、送る形にする（古い順） */
   const load = async (source: CustomerSource, narrow: (q: Db) => Db): Promise<Array<{ site: string; item: CustomerItem }> | null> => {
-    const s = SOURCES[source], all: Array<{ site: string; item: CustomerItem }> = [];
+    const s = SOURCES[source], cols = await colsOf(db, source), all: Array<{ site: string; item: CustomerItem }> = [];
     for (let from = 0; ; from += PAGE) {
-      const r = await narrow(db.from(source).select(s.cols)).order('created_at').order('id').range(from, from + PAGE - 1);
+      const r = await narrow(db.from(source).select(cols)).order('created_at').order('id').range(from, from + PAGE - 1);
       if (r.error) return null;
       for (const row of r.data as Row[]) { const item = s.item(row, base); if (item) all.push({ site: String(row.site_id), item }); }
       if (r.data.length < PAGE) return all;

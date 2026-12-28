@@ -11,7 +11,7 @@ test('予約とショップはDB障害を不存在や決済準備中へ変換し
   const shop = read('app/api/shop/checkout/route.ts');
 
   assert.match(link, /\.maybeSingle\(\);[\s\S]*if \(error\)[\s\S]*status: 503/);
-  assert.match(scheduling, /if \(se\) return fail\(se\);[\s\S]*if \(!site\?\.published\)/);
+  assert.match(scheduling, /if \(se\) return fail\(se\);[\s\S]*if \(!takesBookings\(site\)\)/);
   assert.match(scheduling, /if\(site\.error\)return fail\(site\.error\);/);
   assert.match(scheduling, /if\(siteError\)return fail\(siteError\);/);
   assert.match(server, /if \(error\)[\s\S]*response: fail\(error\)[\s\S]*if \(!site\)/);

@@ -206,8 +206,8 @@ export default function PopupsPage() {
 
         {/* Create form */}
         <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6">
-          <div className="flex items-center justify-between mb-4 pb-4 border-b border-gray-100">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-4 border-b border-gray-100">
+            <div className="min-w-0 flex-[1_1_15rem]">
               <h2 className="font-bold text-sm text-gray-900">新しいポップアップを作成</h2>
               <p className="text-xs text-gray-500 mt-0.5">サイトを見ている人に、キャンペーンや相談会のお知らせを出せます。</p>
             </div>
@@ -221,7 +221,7 @@ export default function PopupsPage() {
                     textColor: last.textColor, maxShows: last.maxShows, hideForDays: last.hideForDays,
                   });
                 }}
-                className="text-xs text-sky-600 hover:text-sky-500 border border-sky-200 bg-sky-50 px-3 py-1.5 rounded-lg font-semibold transition-all"
+                className="whitespace-nowrap text-xs text-sky-600 hover:text-sky-500 border border-sky-200 bg-sky-50 px-3 py-1.5 rounded-lg font-semibold transition-all"
                 title="最後に作成したポップアップの設定を引き継ぐ"
               >
                 前回から複製
@@ -229,7 +229,7 @@ export default function PopupsPage() {
             )}
             <button
               onClick={() => setShowPreview(v => !v)}
-              className="text-xs text-sky-600 hover:text-sky-500 border border-sky-200 px-3 py-1.5 rounded-lg transition-colors"
+              className="whitespace-nowrap text-xs text-sky-600 hover:text-sky-500 border border-sky-200 px-3 py-1.5 rounded-lg transition-colors"
             >
               {showPreview ? 'フォームに戻る' : 'プレビュー'}
             </button>

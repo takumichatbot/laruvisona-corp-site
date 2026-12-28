@@ -139,10 +139,10 @@ export function createSiteArgs(ctx: HpContext, limit: number, fields: Record<str
 type PlanDb = { from: (table: string) => any };
 
 /** 公開ページなど、ログインの無い所から読む会社の契約（止めている会社は、契約なしと同じ）。クライアントの会社は、エージェンシーの会社の契約。読めなければ ok:false */
-export async function companyPlanForSite(db: PlanDb, cid: string): Promise<{ ok: true; plan: string | null; status: string | null; client?: ClientLink } | { ok: false }> {
+export async function companyPlanForSite(db: PlanDb, cid: string): Promise<{ ok: true; plan: string | null; status: string | null; client?: ClientLink; /** 運営が止めている会社 */ suspended?: true } | { ok: false }> {
   const { data, error } = await db.from('laruhp_company_plans').select('plan, subscription_status, is_suspended, features').eq('cid', cid).maybeSingle();
   if (error) return { ok: false };
-  if (!data || data.is_suspended === true) return { ok: true, plan: null, status: null };
+  if (!data || data.is_suspended === true) return { ok: true, plan: null, status: null, ...(data ? { suspended: true as const } : {}) };
   const client = linkOf(cid, data.features);
   if (client) {
     const a = await agencyPlanFor(db, client.agency);

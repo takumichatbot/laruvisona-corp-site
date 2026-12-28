@@ -2,7 +2,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { jsonForScript } from '@/lib/safe-markup';
 import { analyticsJs, cookieNotice, hasAnalytics, privacyLinkOf, siteAnalytics, withoutCookieNotice } from '@/lib/site-analytics';
 import { trackingFor } from '@/lib/analytics-contract';
-import { notFound, permanentRedirect } from 'next/navigation';
+import { notFound, permanentRedirect, redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { canonicalBase, isHostForSite, decodeSlug } from '@/lib/public-site-url';
 import { buildJsonLd, type BusinessInfo } from '@/lib/site-jsonld';
@@ -31,6 +31,8 @@ import { adsLive } from '@/lib/affiliate/roadmap';
 import { CLICK_JS } from '@/lib/affiliate/stats';
 import { hasBar } from '@/lib/quick-bar';
 import { movedPost } from '@/lib/affiliate/wordpress';
+import { takesBookings } from '@/lib/scheduling/booking-only';
+import { bookingPublicUrl } from '@/lib/scheduling/setup';
 
 // 注: 以前ここで revalidateTag を再エクスポートしていたが、
 // Next.js のページは決められた export しか持てないため、
@@ -162,6 +164,11 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     .single();
 
   if (!site || !site.published_html) {
+    // ホームページは公開せずに、予約のページだけを出しているお店：そのページへ（lib/scheduling/booking-page.ts）
+    if (!pageName) {
+      const only = await supabase.from('sites').select('slug, custom_domain, published, only:settings_json->>bookingOnly').eq('slug', slug).maybeSingle();
+      if (only.data && !only.data.published && takesBookings(only.data)) redirect(bookingPublicUrl(only.data));
+    }
     notFound();
   }
 

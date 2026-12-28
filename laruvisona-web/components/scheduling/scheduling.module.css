@@ -406,6 +406,18 @@
   color: var(--muted);
   line-height: 1.7;
 }
+/* 説明の文のすぐ下に、欄やボタンが来るとき */
+.small + .services,
+.small + .field,
+.small + .chips,
+.small + .button,
+.small + .secondary,
+.small + form,
+.small + .row,
+.small + .ask,
+.small + .notice {
+  margin-top: 14px;
+}
 .check {
   display: flex;
   gap: 10px;
@@ -414,6 +426,7 @@
   font-size: 14px;
 }
 .check input {
+  flex-shrink: 0;
   width: 19px;
   height: 19px;
   accent-color: var(--accent);
@@ -498,7 +511,7 @@
     padding: 10px 13px;
   }
   .title {
-    font-size: 28px;
+    font-size: clamp(22px, 7.4vw, 28px);
   }
 }
 
@@ -524,6 +537,30 @@
 .launchList li > span { width:28px; height:28px; border-radius:50%; background:#edf5f2; color:var(--accent); display:grid; place-items:center; flex-shrink:0; }
 .launchList li > div { min-width:0; }
 .launchList p { font-size:13px; line-height:1.8; color:var(--muted); }
+.launchList p + .button, .launchList p + .secondary { margin:10px 0 4px; }
+.launchList p.notice { color:var(--ink); margin:12px 0 0; }
+.launchList p.error { color:var(--danger, #a4262c); }
 .qr { margin:24px auto 0; text-align:center; }
 .qr img { display:block; max-width:100%; height:auto; margin:0 auto 16px; }
 .shell [hidden] { display:none !important; }
+/* メニューの受け方（担当者ごと・席の数・組の数・定員）と、予約のときに聞くこと */
+/* 狭い画面で、「戻る」「次へ」が縦に折れないように */
+.setupFooter > button { flex-shrink: 0; white-space: nowrap; }
+.row.even { align-items: flex-end; }
+/* 席・部屋・設備 1 つ：広い画面では 1 行・スマホでは、名前の下に人数と数 */
+.seat { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0 12px; align-items: end; padding-top: 14px; }
+.seat > button { margin-bottom: 16px; }
+.small + .seat { margin-top: 0; }
+.seat + .secondary { margin-top: 4px; }
+@media (max-width: 560px) {
+  .seat { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .seat > .field:first-child { grid-column: 1 / -1; margin-bottom: 10px; }
+  .seat + .seat { border-top: 1px solid var(--line); }
+}
+.check + .take { margin-top: 14px; }
+.launchList strong { text-wrap: balance; }
+.take { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin: 0 0 16px; min-width: 0; display: grid; gap: 4px 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.take legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
+.take .check { align-items: flex-start; }
+.take .check small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.ask { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 10px; margin: 0 0 12px; }

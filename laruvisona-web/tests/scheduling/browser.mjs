@@ -126,7 +126,7 @@ try {
   await p.getByLabel('お客様向けの予約URL').waitFor();
   await p.getByRole('button',{name:'設定を確認する',exact:true}).click();
   await p.getByLabel('何日先まで予約できるか').fill('47');
-  await p.getByRole('button',{name:'サイトに設置・共有',exact:true}).click();
+  await p.getByRole('button',{name:'設置・共有',exact:true}).click();
   check('未保存設定では共有しない',await p.getByLabel('お客様向けの予約URL').count()===0);
   check('未保存のまま制作画面へ移動しない',await p.getByRole('link',{name:'制作画面で予約ボタンを設置',exact:true}).getAttribute('aria-disabled')==='true');
   await p.getByRole('button',{name:'設定を確認する',exact:true}).click();

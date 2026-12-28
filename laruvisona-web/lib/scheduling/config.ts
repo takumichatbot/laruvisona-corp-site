@@ -1,4 +1,5 @@
 import { DAY_CODES, parseHours } from "../opening-hours";
+import { parseResource, parseTake, type AskItem, type Seat } from "./seats";
 /** All business times are explicit Japan Standard Time; browser time zone never changes a booking. */
 export type Hours = { start: number; end: number }[];
 export type Weekly = Hours[]; // Sunday = 0. Multiple intervals allow a lunch break.
@@ -16,6 +17,10 @@ export interface Person {
 export interface Resource {
   id: string;
   name: string;
+  /** 何名まで（席のとき）。決めていなければ、人数を見ない */
+  seats?: number;
+  /** 同じものがいくつ（2 から。1 つなら書かない） */
+  count?: number;
 }
 export interface Service {
   id: string;
@@ -24,8 +29,18 @@ export interface Service {
   duration: number;
   buffer: number;
   price: number;
+  /** 料金を出さない：代金は当日に決まる（飲食店の席など）。0 円のときだけ。「無料」と出すと、お食事まで無料に見えるため（./seats.ts の LATER） */
+  later?: true;
   staffIds: string[];
   resourceIds: string[];
+  /** 人数を聞くメニュー：1 回の予約で何名まで（./seats.ts） */
+  party?: number;
+  /** 料金が 1 名あたり（人数を聞くメニューだけ） */
+  per?: "person";
+  /** 担当者を決めない受け方：席の数・組の数・定員。無ければ、担当者ごとに 1 組 */
+  seat?: Seat;
+  /** 予約のときに聞くこと */
+  ask?: AskItem[];
 }
 export interface ScheduleConfig {
   enabled: boolean;
@@ -222,10 +237,11 @@ export function parseSchedule(input: unknown): ScheduleConfig {
   });
   const resources = list(v.resources, 30, (x) => {
     const p = obj(x);
-    return { id: id(p.id), name: text(p.name) };
+    return { id: id(p.id), name: text(p.name), ...parseResource(p) };
   });
   const services = list(v.services, 50, (x) => {
     const p = obj(x);
+    const resourceIds = list(p.resourceIds, 30, id), take = parseTake(p, resourceIds, resources);
     return {
       id: id(p.id),
       name: text(p.name),
@@ -233,8 +249,10 @@ export function parseSchedule(input: unknown): ScheduleConfig {
       duration: num(p.duration, 5, 480),
       buffer: num(p.buffer, 0, 180),
       price: num(p.price, 0, 10000000),
-      staffIds: list(p.staffIds, 30, id),
-      resourceIds: list(p.resourceIds, 30, id),
+      // 担当者を決めない受け方では、担当者を持たない
+      staffIds: take.seat ? [] : list(p.staffIds, 30, id),
+      resourceIds,
+      ...take,
     };
   });
   for (const items of [staff, resources, services])
@@ -246,7 +264,7 @@ export function parseSchedule(input: unknown): ScheduleConfig {
     throw Error("同じ人の予定表を、2 人の担当者につないでいます");
   for (const service of services) {
     if (
-      !service.staffIds.length ||
+      (!service.seat && !service.staffIds.length) ||
       service.staffIds.some((x) => !staff.some((p) => p.id === x)) ||
       service.resourceIds.some((x) => !resources.some((p) => p.id === x))
     )
@@ -257,8 +275,8 @@ export function parseSchedule(input: unknown): ScheduleConfig {
     )
       throw Error("担当者・設備が重複しています");
   }
-  if (v.enabled && (!staff.length || !services.length))
-    throw Error("受付にはメニューと担当者が必要です");
+  if (v.enabled && !services.length)
+    throw Error("受付には、メニューが 1 つ以上要ります");
   const step = num(v.step, 5, 60);
   if (![5, 10, 15, 20, 30, 60].includes(step))
     throw Error("予約間隔が正しくありません");

@@ -51,7 +51,7 @@ export async function notifyAppointment(
     const owner = await siteNotifyEmail(db, site);
     const a = event.snapshot;
     const action: BookingAction =
-      event.action === "cancel" || event.action === "refund" || event.action === "reschedule"
+      event.action === "cancel" || event.action === "refund" || event.action === "reschedule" || event.action === "party"
         ? event.action
         : "created";
     // お店の人が自分で入れた予約（lib/scheduling/shop-booking.ts）：お店への知らせは出さない。お客さまには、メールアドレスがあれば確認を送る
@@ -60,6 +60,7 @@ export async function notifyAppointment(
       // AI の電話・チャットが受けた予約は、そうと分かるように
       created: viaText(a.via) ? `新しい予約（${viaText(a.via)}）` : "新しい予約",
       reschedule: "予約の日時変更",
+      party: "予約の人数の変更",
       cancel: "予約のキャンセル",
       refund: "予約のキャンセルと返金",
     }[action];
@@ -107,7 +108,7 @@ export async function notifyAppointment(
       const day = jstDay(new Date(a.starts_at));
       await sendSiteWebPush(db, site, {
         title: `${site.name} — ${label}`,
-        body: `${dateLabel(a.starts_at)}・${a.service_name}`,
+        body: `${dateLabel(a.starts_at)}・${a.service_name}${a.party ? `・${a.party} 名` : ""}`,
         url: `/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}&date=${day}`,
         tag: `booking-${event.id}`,
       });
@@ -115,7 +116,7 @@ export async function notifyAppointment(
       // 鍵（APNs・FCM）が無い OS へは送らない。送れなくても予約の知らせは済んだ扱いのまま（メール・ブラウザの通知と同じ）
       await sendSiteAppPush(db, site, {
         title: `${site.name} — ${label}`,
-        body: `${dateLabel(a.starts_at)}・${a.service_name}`,
+        body: `${dateLabel(a.starts_at)}・${a.service_name}${a.party ? `・${a.party} 名` : ""}`,
         // 予約の 1 件を開く（date・id を知らない前の版のアプリは、予約の一覧を開く）
         url: `/laruHP/booking?siteId=${encodeURIComponent(siteId)}&date=${day}&id=${a.id}`,
       }, 'hp_booking').catch(() => undefined);

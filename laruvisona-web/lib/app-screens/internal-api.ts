@@ -39,6 +39,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/sites/[id]/members', () => import('@/app/api/sites/[id]/members/route')],
   ['/api/sites/[id]/schedule', () => import('@/app/api/sites/[id]/schedule/route')],
   ['/api/sites/[id]/schedule/slots', () => import('@/app/api/sites/[id]/schedule/slots/route')],
+  ['/api/sites/[id]/schedule/page', () => import('@/app/api/sites/[id]/schedule/page/route')],
   ['/api/sites/[id]/schedule/payments', () => import('@/app/api/sites/[id]/schedule/payments/route')],
   ['/api/sites/[id]/shop/payments', () => import('@/app/api/sites/[id]/shop/payments/route')],
   ['/api/sites/[id]/webhook-logs', () => import('@/app/api/sites/[id]/webhook-logs/route')],

@@ -33,7 +33,7 @@ const frame = () => p.locator('.se-canvas iframe').first().contentFrame();
 const manager = async () => { await p.goto(`${API}/laruHP/booking/schedule?siteId=${ID}`); await p.getByRole('button', { name: '予約一覧' }).waitFor(); await p.waitForTimeout(600); };
 
 await check('予約管理：前の「固定枠」の入口は、使っていない人には出ない。準備は、設定 → 受け付け → サイトに置く、の順', async () => {
-  await manager(); is(await p.getByRole('link', { name: '以前の固定枠' }).count() === 0, '前の入口が出ている'); await p.getByRole('button', { name: 'サイトに設置・共有' }).click();
+  await manager(); is(await p.getByRole('link', { name: '以前の固定枠' }).count() === 0, '前の入口が出ている'); await p.getByRole('button', { name: '設置・共有' }).click();
   eq(await p.locator('ul li strong').allInnerTexts().then((x) => x.slice(0, 3)), ['受付の設定を保存', 'オンライン受付を開始', '予約ボタンを置いて、サイトを公開'], '順番'); await p.screenshot({ path: `${OUT}/1-share.png` });
 });
 await check('制作画面：「ご予約」のページにある欄の、受け方だけが替わる。取り消しで戻る', async () => {
