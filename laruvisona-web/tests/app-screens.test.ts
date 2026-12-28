@@ -584,28 +584,45 @@ test('履歴・共有・複製と削除のあとの行き先', async () => {
   assert.deepEqual((await hpRegistry.run('site.delete', 'DELETE', op(d.env))).open, { screen: 'hp.home' });
 });
 
+const NO_SUMS = { views: 0, contacts: 0, bookings: 0, orders: 0, tel: 0, line: 0, map: 0 };
+const numbers = (o: { days: Array<{ date: string; views: number }>; now?: Partial<typeof NO_SUMS>; before?: Partial<typeof NO_SUMS>; pages?: Array<{ path: string; name: string; views: number }>; bar?: boolean; partial?: boolean }) => {
+  const now = { ...NO_SUMS, views: o.days.reduce((n, d) => n + d.views, 0), ...o.now };
+  return ok({ period: o.days.length, days: o.days.map((d) => ({ contacts: 0, bookings: 0, orders: 0, ...d })), now, before: { ...NO_SUMS, ...o.before }, pages: o.pages ?? [], rate: now.views ? Math.round(((now.contacts + now.bookings + now.orders) / now.views) * 1000) / 10 : null, tapsPartial: !!o.partial, bar: !!o.bar });
+};
 test('アクセス：期間の切り替え・前の期間との比べ・90 日は週ごと。訪問が無いときは、グラフの代わりに知らせ', async () => {
   const days = (n: number, v: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: new Date(Date.UTC(2026, 11, 17) - (n - 1 - i) * 86_400_000).toISOString().slice(0, 10), views: v(i) }));
-  const answer = (rows: Array<{ date: string; views: number }>) => (c: Call) => (c.path.startsWith('/api/sites/analytics') ? ok({ data: { [SITE2]: rows } }) : undefined);
-  const a = envOf('readonly', answer(days(14, (i) => (i < 7 ? 10 : 20))), { site: SITE2 });
+  const answer = (a: ReturnType<typeof numbers>) => (c: Call) => (c.path.startsWith(`/api/sites/${SITE2}/numbers`) ? a : undefined);
+  const a = envOf('readonly', answer(numbers({ days: days(7, () => 20), before: { views: 70, contacts: 2 }, now: { contacts: 4, bookings: 3, tel: 12, line: 5 }, pages: [{ path: '/', name: 'トップ', views: 90 }, { path: '/menu', name: 'メニュー', views: 40 }] })), { site: SITE2 });
   const sc = await hpRegistry.screen('hp.analytics', a.env);
-  assert.equal(a.calls.find((c) => c.path.startsWith('/api/sites/analytics'))?.path, '/api/sites/analytics?days=14', '前の期間と比べるために、2 倍の日数を読む');
+  assert.ok(a.calls.some((c) => c.path === `/api/sites/${SITE2}/numbers?days=7`), '数え方は、Web と同じ所（lib/site-numbers.ts）');
   assert.equal(block(sc, 'tabs')?.value, '7');
   const stats = block(sc, 'stats')!;
-  assert.equal(stats.items[0].value, '140');
-  assert.equal(stats.items[0].hint, '前の7日より +100%');
+  assert.deepEqual(stats.items.map((x) => [x.label, x.value, x.hint]), [['訪問（7日）', '140', '前の7日より +100%'], ['問い合わせ', '4', undefined], ['予約', '3', undefined]], '前が少ないときは、割合で比べない。注文の無いサイトに、注文の欄は出さない');
+  assert.deepEqual(block(sc, 'kv', (b) => /押された数/.test(b.title ?? ''))!.rows, [{ label: '電話', value: '12 回' }, { label: 'LINE', value: '5 回' }, { label: '地図', value: '0 回' }]);
+  assert.deepEqual(block(sc, 'kv', (b) => b.title === '訪問からのつながり')!.rows.map((r) => r.value), ['140 回', '7 件', '5.0%']);
+  assert.deepEqual(block(sc, 'kv', (b) => b.title === '見られたページ')!.rows, [{ label: 'トップ', value: '90 回' }, { label: 'メニュー', value: '40 回' }]);
   assert.equal(block(sc, 'chart')?.kind, 'bar');
   assert.equal(block(sc, 'chart')?.labels.length, 7);
-  const q = await hpRegistry.screen('hp.analytics', envOf('readonly', answer(days(90, () => 1)), { site: SITE2, period: '90' }).env);
+  const q = await hpRegistry.screen('hp.analytics', envOf('readonly', answer(numbers({ days: days(90, () => 1), now: { orders: 2 } })), { site: SITE2, period: '90' }).env);
   assert.equal(block(q, 'chart')?.kind, 'line');
   assert.equal(block(q, 'chart')?.labels.length, 13);
-  assert.equal(block(q, 'stats')?.items[0].hint, undefined, '90 日は、前の期間と比べない');
-  const zero = await hpRegistry.screen('hp.analytics', envOf('readonly', answer(days(14, () => 0)), { site: SITE2 }).env);
+  assert.ok(block(q, 'stats')?.items.some((x) => x.label === '注文' && x.value === '2'));
+  const zero = await hpRegistry.screen('hp.analytics', envOf('readonly', answer(numbers({ days: days(7, () => 0) })), { site: SITE2 }).env);
   assert.equal(block(zero, 'chart'), undefined);
   assert.ok(zero.blocks.some((b) => b.type === 'note' && /まだありません/.test(b.text)));
+  await assert.rejects(hpRegistry.screen('hp.analytics', envOf('readonly', answer(no(503, { error: 'x' })), { site: SITE2 }).env), '読めないときは、0 と書かない');
   assert.deepEqual(bucket([{ date: '2026-12-01', views: 1 }, { date: '2026-12-02', views: 2 }], '7'), { labels: ['12/1', '12/2'], values: [1, 2] });
   const w = bucket(days(15, () => 2), '90');
   assert.deepEqual(w.values, [14, 14, 2]);
+});
+
+test('アクセス：電話などがまだ押されていない公開中のサイトには、下に出すボタンを案内する（出しているとき・閲覧のみの人には出さない）', async () => {
+  const day = [{ date: '2026-12-17', views: 3 }];
+  const see = async (perm: 'admin' | 'readonly', o: Partial<Parameters<typeof numbers>[0]>, site = SITE) =>
+    (await hpRegistry.screen('hp.analytics', envOf(perm, (c) => (c.path.includes('/numbers') ? numbers({ days: day, ...o }) : undefined), { site }).env)).blocks.flatMap((b) => (b.type === 'note' && b.action ? [b.action] : [])).map((a) => ('open' in a && a.open && 'screen' in a.open ? a.open.screen : ''));
+  const live = sites.find((x) => x.published)!.id;
+  assert.deepEqual(await see('admin', {}, live), ['hp.edit.bar']);
+  assert.deepEqual(await see('admin', { bar: true }, live), []); assert.deepEqual(await see('admin', { now: { tel: 1 } }, live), []); assert.deepEqual(await see('readonly', {}, live), []);
 });
 
 test('SEO設定：お店の情報は、今ある値に重ねて保存する（画面に無い項目も消さない）。営業時間は曜日と時刻で選ぶ', async () => {

@@ -120,6 +120,8 @@ await step('LARUbot とつなぐ', async () => {
   const n = (await mails()).length, had = (await contacts()).length; await send(p).click(); await p.waitForFunction(() => /送信が完了しました/.test(document.querySelector('laru-form')?.shadowRoot?.textContent ?? ''), null, { timeout: 15_000 }); await shot(p, '6-laru-sent');
   await wait('受付', async () => (await bot()).receipts.length === 1); await new Promise((r2) => setTimeout(r2, 1500));
   ok('届いた分は、LARUbot に入る。HP の「問い合わせ」には入らず、HP からはメールも送らない', (await contacts()).length === had && (await mails()).length === n && (await bot()).events.at(-1)?.status === 202, { had, now: (await contacts()).length, ev: (await bot()).events }); ok('画面のエラーは無い（つないだ欄）', errors.length === 0, errors); await close();
+  // 「アクセス」の問い合わせの数には入る（lib/site-numbers.ts。受け付けた知らせを、公開ページから数える）
+  const acts = await svc(`/heatmap_events?site_id=eq.${site.id}&path=like.act:*&select=path`), an = await screen('hp.analytics', `site=${site.id}`), num = an.blocks.find((x) => x.type === 'stats')?.items.find((x) => x.label === '問い合わせ')?.value; ok('「アクセス」の問い合わせの数に、LARUbot で受けた分も入る', acts.map((x) => x.path).join() === 'act:form:/' && num === String((await contacts()).length + 1), { acts, num, had });
   const list = await screen('hp.contacts', `site=${site.id}`); ok('アプリの「問い合わせ」：いちばん上に、LARUbot の受付への案内が出る', list.blocks[0].type === 'note' && /LARUbot とつながっています/.test(list.blocks[0].text) && list.blocks[0].action?.open?.laru?.screen === 'bot.crm.forms', list.blocks[0]);
 });
 

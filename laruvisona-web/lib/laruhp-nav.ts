@@ -108,7 +108,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: '分析・運営', caption: '見て、まわす',
     items: [
-      { href: '/laruHP/analytics', label: 'BI分析', icon: 'analytics' },
+      { href: '/laruHP/analytics', label: 'アクセス', icon: 'analytics' },
       { href: '/laruHP/heatmap', label: 'ヒートマップ', icon: 'heatmap' },
       { href: '/laruHP/agency', label: 'エージェンシー', icon: 'agency' },
       // 制作スタジオも上段にある。同じ行き先を2度出さない。

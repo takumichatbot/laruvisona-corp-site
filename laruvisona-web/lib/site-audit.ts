@@ -9,6 +9,7 @@
 import type { Block, Page } from '@/types/laruHP';
 import { checkPublishReadiness } from './publish-readiness';
 import { BLOCK_DEFS, INDUSTRY_CHOICES, blockLabel } from './studio-schema';
+import { BAR_LABEL, readBar } from './quick-bar';
 
 export const AUDIT_TARGETS = {
   hero: '最初の画面（見出し・写真・ボタン）',
@@ -20,6 +21,7 @@ export const AUDIT_TARGETS = {
   access: '場所・営業時間の案内',
   contact: 'お問い合わせの欄',
   booking: '予約の受け付け',
+  bar: 'スマホの画面の下に、いつも出しておくボタン（電話・LINE・地図・お問い合わせ・予約）',
   blog: 'お知らせ・記事',
   seo: '検索に出すお店の情報（名前・紹介文・住所・電話番号・営業時間）',
   search: 'Google 検索への登録',
@@ -36,7 +38,9 @@ export type AuditInput = {
   name: string; industry?: string | null; published: boolean; customDomain: boolean; pages: Page[];
   seo?: Record<string, unknown> | null; settings?: Record<string, unknown> | null;
   /** 数えただけのもの。読めなかったものは null（AI には「不明」と伝える） */
-  counts: { posts: number | null; products: number | null; bookingOpen: boolean | null; views30: number | null; contacts30: number | null; chat: boolean | null };
+  counts: { posts: number | null; products: number | null; bookingOpen: boolean | null; chat: boolean | null;
+    /** この 30 日（lib/site-numbers.ts）。taps30：電話・LINE・地図が押された数の合計 */
+    views30: number | null; contacts30: number | null; bookings30: number | null; taps30: number | null };
 };
 
 const TEXT_KEYS = ['heading', 'subheading', 'text', 'subtext', 'col1Title', 'col1Text', 'col2Title', 'col2Text', 'col3Title', 'col3Text', 'buttonText', 'ctaText', 'note', 'title', 'name', 'price', 'description', 'q', 'a', 'role', 'bio', 'label', 'body', 'value', 'day', 'hours'];
@@ -64,6 +68,7 @@ export function auditFacts(i: AuditInput): Record<string, unknown> {
   const n = (v: number | null) => (v === null ? '不明' : v);
   const yes = (v: boolean | null) => (v === null ? '不明' : v ? 'はい' : 'いいえ');
   // 「公開の準備」と同じ見方。届け先（メールアドレス）は渡さない
+  const bar = readBar(settings);
   const checks = checkPublishReadiness({ name: i.name, pages: i.pages }).filter((x) => x.id !== 'notify');
   return {
     お店の名前: i.name, 業種: INDUSTRY_CHOICES.find((x) => x.value === i.industry)?.label ?? i.industry ?? '不明', 公開している: yes(i.published), 独自ドメイン: yes(i.customDomain),
@@ -77,7 +82,8 @@ export function auditFacts(i: AuditInput): Record<string, unknown> {
     検索結果に出す題と説明: { 題: String((i.seo?.title as string) || i.name), 説明: String((i.seo?.description as string) || '（自動）').slice(0, 160) },
     Google検索への登録の印: yes(has(settings.googleSiteVerification)), アクセス解析をつないでいる: yes(has(settings.gaTrackingId)),
     公開した記事の数: n(i.counts.posts), ショップの商品の数: n(i.counts.products), 予約を受け付けている: yes(i.counts.bookingOpen), AIチャットを出している: yes(i.counts.chat),
-    この30日の訪問: n(i.counts.views30), この30日の問い合わせ: n(i.counts.contacts30),
+    スマホの下に出しているボタン: bar.on && bar.items.length ? bar.items.map((x) => BAR_LABEL[x]).join('・') : 'なし',
+    この30日の訪問: n(i.counts.views30), この30日の問い合わせ: n(i.counts.contacts30), この30日の予約: n(i.counts.bookings30), この30日に電話とLINEと地図が押された数: n(i.counts.taps30),
   };
 }
 

@@ -30,6 +30,9 @@ export default function HeatmapPage() {
   const [selectedSiteId, setSelectedSiteId] = useState('');
   const [viewType, setViewType] = useState<'click' | 'scroll'>('click');
   const [deviceFilter, setDeviceFilter] = useState<'all' | 'mobile' | 'desktop'>('all');
+  // 見るページ。この 30 日に開かれたページ（lib/site-numbers.ts）。前は、下のページで押された所も、全部トップに混ざっていた（2026-12-28）
+  const [pages, setPages] = useState<Array<{ path: string; name: string; views: number }>>([]);
+  const [path, setPath] = useState('/');
   const [data, setData] = useState<HeatmapData | null>(null);
   const [loading, setLoading] = useState(false);
   const [sitesLoading, setSitesLoading] = useState(true);
@@ -44,7 +47,8 @@ export default function HeatmapPage() {
       const d = await res.json();
       const list = (d.sites || []) as Site[];
       setSites(list);
-      if (list.length > 0) setSelectedSiteId(list[0].id);
+      const want = new URL(window.location.href).searchParams.get('siteId');
+      if (list.length > 0) setSelectedSiteId((list.find(s => s.id === want) ?? list[0]).id);
       setSitesLoading(false);
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -52,16 +56,26 @@ export default function HeatmapPage() {
 
   useEffect(() => {
     if (!selectedSiteId) return;
+    let here = true;
+    fetch(`/api/sites/${selectedSiteId}/numbers?days=30`).then(r => (r.ok ? r.json() : null)).then((d) => {
+      if (here) setPages(Array.isArray(d?.pages) ? d.pages.map((x: { path: string; name: string; views: number }) => ({ path: x.path, name: x.name, views: x.views })) : []);
+    }).catch(() => { if (here) setPages([]); });
+    return () => { here = false; };
+  }, [selectedSiteId]);
+  const choices = [...(pages.some(p => p.path === '/') ? [] : [{ path: '/', name: 'トップ', views: 0 }]), ...pages];
+
+  useEffect(() => {
+    if (!selectedSiteId) return;
     loadData();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSiteId, viewType, deviceFilter]);
+  }, [selectedSiteId, viewType, deviceFilter, path]);
 
   const loadData = async () => {
     setLoading(true);
     setError('');
     setData(null);
     try {
-      const res = await fetch(`/api/heatmap?siteId=${selectedSiteId}&type=${viewType}&device=${deviceFilter}`);
+      const res = await fetch(`/api/heatmap?siteId=${selectedSiteId}&path=${encodeURIComponent(path)}&type=${viewType}&device=${deviceFilter}`);
       if (!res.ok) throw new Error('データの取得に失敗しました');
       const d = await res.json() as HeatmapData;
       setData(d);
@@ -132,9 +146,9 @@ export default function HeatmapPage() {
 
   return (
     <AppShell title="ヒートマップ" actions={<>{selectedSite?.slug && (
-          <a href={`/hp/${selectedSite.slug}`} target="_blank" rel="noopener noreferrer"
+          <a href={`/hp/${selectedSite.slug}${path === '/' ? '' : path}`} target="_blank" rel="noopener noreferrer"
             className="flex items-center gap-1 text-xs text-sky-600 hover:text-sky-500 border border-sky-200 px-3 py-1.5 rounded-lg transition-colors">
-            サイトを開く
+            このページを開く
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           </a>
         )}</>}>
@@ -149,7 +163,8 @@ export default function HeatmapPage() {
             ) : (
               <select
                 value={selectedSiteId}
-                onChange={e => setSelectedSiteId(e.target.value)}
+                aria-label="サイト"
+                onChange={e => { setSelectedSiteId(e.target.value); setPath('/'); }}
                 className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-sky-500 transition-colors"
               >
                 {sites.map(s => (
@@ -158,6 +173,16 @@ export default function HeatmapPage() {
               </select>
             )}
           </div>
+
+          {choices.length > 1 && (
+            <div className="flex-1 min-w-[160px]">
+              <label htmlFor="heat-page" className="text-xs font-semibold text-gray-600 mb-1.5 block">ページ</label>
+              <select id="heat-page" value={path} onChange={e => setPath(e.target.value)}
+                className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-sky-500 transition-colors">
+                {choices.map(p => <option key={p.path} value={p.path}>{p.name}（{p.views.toLocaleString()} 回）</option>)}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="text-xs font-semibold text-gray-600 mb-1.5 block">種類</label>
@@ -168,13 +193,13 @@ export default function HeatmapPage() {
                   onClick={() => setViewType(t)}
                   className={`px-4 py-2.5 text-xs font-bold transition-colors ${viewType === t ? 'bg-sky-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                 >
-                  {t === 'click' ? 'クリック' : 'スクロール'}
+                  {t === 'click' ? '押された所' : '読まれた所'}
                 </button>
               ))}
             </div>
           </div>
           <div>
-            <label className="text-xs font-semibold text-gray-600 mb-1.5 block">デバイス</label>
+            <label className="text-xs font-semibold text-gray-600 mb-1.5 block">見た端末</label>
             <div className="flex rounded-lg border border-gray-200 overflow-hidden">
               {(['all', 'mobile', 'desktop'] as const).map(d => (
                 <button
@@ -207,9 +232,9 @@ export default function HeatmapPage() {
             {/* Summary */}
             <div className="flex items-center gap-3">
               <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">
-                {viewType === 'click' ? 'クリック' : 'スクロール'}データ
+                {viewType === 'click' ? '押された所' : 'どこまで読まれたか'}
               </span>
-              <span className="text-xs text-gray-400">過去30日間 · {data.total.toLocaleString()}件</span>
+              <span className="text-xs text-gray-500">この30日・{data.total.toLocaleString()} 回</span>
             </div>
 
             {data.total === 0 ? (
@@ -217,8 +242,8 @@ export default function HeatmapPage() {
                 <div aria-hidden="true" className="mx-auto mb-4 grid h-12 w-12 grid-cols-3 items-end gap-1 rounded-xl border border-sky-200 p-2">
                   <span className="h-3 rounded-sm bg-sky-300"/><span className="h-6 rounded-sm bg-sky-500"/><span className="h-8 rounded-sm bg-sky-700"/>
                 </div>
-                <p className="font-bold text-gray-600">データがまだありません</p>
-                <p className="text-xs text-gray-400 mt-1 mb-4">サイトが訪問されると自動的に計測されます</p>
+                <p className="font-bold text-gray-600">まだ記録がありません</p>
+                <p className="text-xs text-gray-500 mt-1 mb-4">公開中のサイトを見た人がいると、自動で記録されます</p>
                 <Link href="/laruHP/studio" className="text-xs text-sky-600 hover:text-sky-500 border border-sky-200 px-4 py-2 rounded-lg transition-colors font-semibold">
                   サイトを確認・公開する →
                 </Link>
@@ -227,11 +252,11 @@ export default function HeatmapPage() {
               /* Click heatmap canvas */
               <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
                 <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-                  <p className="text-xs font-semibold text-gray-700">クリックヒートマップ <span className="text-gray-400 font-normal ml-1">（ビューポート比率で正規化）</span></p>
+                  <p className="text-xs font-semibold text-gray-700">よく押された所 <span className="text-gray-500 font-normal ml-1">（ページの上から下までを、この枠に縮めています）</span></p>
                   <div className="flex items-center gap-2 text-[10px] text-gray-500">
-                    <span>低</span>
+                    <span>少ない</span>
                     <div className="w-20 h-2.5 rounded-full" style={{ background: 'linear-gradient(to right, #60a5fa, #fbbf24, #ef4444)' }} />
-                    <span>高</span>
+                    <span>多い</span>
                   </div>
                 </div>
                 <div className="p-4 bg-slate-900 flex justify-center">
@@ -243,20 +268,20 @@ export default function HeatmapPage() {
                   />
                 </div>
                 <div className="p-3 bg-gray-50 border-t border-gray-100 text-center">
-                  <p className="text-[11px] text-gray-400">赤いほどクリックが集中しているエリアです。CTAや重要要素の配置に活用してください。</p>
+                  <p className="text-[11px] text-gray-400">赤い所ほど、多く押されています。予約や問い合わせのボタンを置く場所の参考にしてください。</p>
                 </div>
               </div>
             ) : (
               /* Scroll depth bars */
               <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
-                <h3 className="text-xs font-bold text-gray-700 mb-5">スクロール到達率</h3>
+                <h3 className="text-xs font-bold text-gray-700 mb-5">ページのどこまで読まれたか</h3>
                 <div className="space-y-4">
                   {(data.histogram || []).map(bar => (
                     <div key={bar.depth}>
                       <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-xs font-semibold text-gray-600">{bar.depth}% まで到達</span>
+                        <span className="text-xs font-semibold text-gray-600">{bar.depth === 0 ? '開いた' : bar.depth === 100 ? '最後まで読んだ' : `${bar.depth}% まで読んだ`}</span>
                         <div className="flex items-center gap-3">
-                          <span className="text-xs text-gray-400">{bar.count.toLocaleString()}セッション</span>
+                          <span className="text-xs text-gray-400">{bar.count.toLocaleString()} 回</span>
                           <span className={`text-xs font-bold tabular-nums w-10 text-right ${
                             bar.pct >= 70 ? 'text-green-600' : bar.pct >= 40 ? 'text-amber-600' : 'text-red-500'
                           }`}>{bar.pct}%</span>
@@ -277,15 +302,11 @@ export default function HeatmapPage() {
                   {(() => {
                     const halfDepth = data.histogram?.find(b => b.depth === 50);
                     const pct50 = halfDepth?.pct ?? 0;
-                    if (pct50 < 30) return (
-                      <p className="text-xs text-blue-700"><span className="font-bold">改善ポイント:</span> ページの半分まで到達するユーザーが{pct50}%と少なめです。ファーストビューをより魅力的にすることで改善できます。</p>
-                    );
-                    if (pct50 < 60) return (
-                      <p className="text-xs text-blue-700"><span className="font-bold">まあまあ:</span> 半分までのスクロール率は{pct50}%です。CTAをファーストビューに追加するとコンバージョンが上がる可能性があります。</p>
-                    );
-                    return (
-                      <p className="text-xs text-blue-700"><span className="font-bold">良好:</span> {pct50}%のユーザーがページ半分まで到達しています。コンテンツへの関心が高い状態です。</p>
-                    );
+                    return <p className="text-xs text-blue-800">{pct50 < 30
+                      ? `ページの半分まで読んだ人は ${pct50}% で、少なめです。最初の画面の写真や見出しを見直すと、先まで読まれやすくなります。`
+                      : pct50 < 60
+                        ? `ページの半分まで読んだ人は ${pct50}% です。最初の画面にも、予約や問い合わせのボタンを置いておくと、先まで読まない人にも伝わります。`
+                        : `ページの半分まで読んだ人は ${pct50}% です。よく読まれています。`}</p>;
                   })()}
                 </div>
               </div>

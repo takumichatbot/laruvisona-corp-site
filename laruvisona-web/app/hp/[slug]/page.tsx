@@ -1,7 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/server';
 import { jsonForScript } from '@/lib/safe-markup';
 import { analyticsJs, cookieNotice, hasAnalytics, privacyLinkOf, siteAnalytics, withoutCookieNotice } from '@/lib/site-analytics';
-import { analyticsTrackingScript,signAnalyticsSite } from '@/lib/analytics-contract';
+import { trackingFor } from '@/lib/analytics-contract';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { canonicalBase, isHostForSite, decodeSlug } from '@/lib/public-site-url';
@@ -202,12 +202,6 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   const { chatId, blogId, articles: hasArticlePages } = await siteLaru(supabase, site);
   const hasActivePopup = (settings.popups || []).some(p => p.enabled);
 
-  // 署名鍵が用意できないときは、計測だけ諦める（顧客の公開サイトは出す）。
-  let analyticsToken = '';
-  try { analyticsToken = signAnalyticsSite(slug); }
-  catch { console.error('[hp] アクセス計測の署名鍵が使えないため、計測を止めて表示します'); }
-
-
   // このホストでこのサイトを配信してよいか。
   // proxy がホストから slug を決めていても、内部パス /hp/<slug> を
   // 直接指定されれば別サイトを指せる。表示側でも必ず確認する。
@@ -233,6 +227,8 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   const moved = movedPost(affiliate, pageName ? `/${pageName}` : typeof query.p === 'string' ? `/?p=${query.p}` : '');
   if (moved && (!pageName || served === 'none' || !served)) permanentRedirect(`${base}/post/${moved}`);
   if (served === 'none' || (pageName && !served)) notFound();
+  // 訪問・開かれたページ・押された所の記録（自社の計測）。署名の鍵が用意できないときは空＝計測だけを諦めて、お客さまのサイトは出す（trackingFor）
+  const tracking = trackingFor(slug, served ? served.path : '/');
   // 「LARUbot とつなぐ」にした問い合わせの欄を、LARUbot の Web フォームで包む（lib/site-form.ts）。訳したページでは、その言葉で出す
   const formLang = translation ? langParam : null;
   const formed: string = withLaruForm(served ? served.html : wholeHtml, laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }, undefined, formLang), formLang);
@@ -315,13 +311,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
       {blogId && (
         <script src="https://larubot.tokyo/embed/blog.js" data-id={blogId} data-limit="6" data-target={SEO_ARTICLE_TARGET} defer />
       )}
-      {/* Signed first-party pageview and heatmap tracking.
-          署名鍵が無い・短いときは analytics_unavailable を投げる作りなので、
-          そのままだと顧客の公開サイトが丸ごと500になる。落とすべきなのは
-          アクセス計測だけで、顧客のサイトではない。計測を諦めて本文を出す。 */}
-      {analyticsToken && (
-        <script dangerouslySetInnerHTML={{ __html: analyticsTrackingScript(slug,analyticsToken) }} />
-      )}
+      {tracking && <script dangerouslySetInnerHTML={{ __html: tracking }} />}
       {hasAds && <script dangerouslySetInnerHTML={{ __html: `window.__LHPP=${jsonForScript(served ? served.path : '/')};${CLICK_JS}` }} />}
       {/* Popup */}
       {hasActivePopup && (

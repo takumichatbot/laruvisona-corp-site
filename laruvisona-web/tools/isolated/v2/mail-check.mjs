@@ -310,13 +310,18 @@ await check('アプリから：お問い合わせ・報告は会社へ・返信�
 
 await check('週次レポート：有料の会社の、止めていない人へ 1 通ずつ。同じ週は 2 通送らない。無料・ほかの会社の人には送らない', async () => {
   await clear();
-  await svc('/daily_views', { method: 'POST', body: JSON.stringify([{ site_id: SITE, date: new Date(Date.now() - 86400_000).toISOString().slice(0, 10), views: 42 }]) });
+  // きのう（日本の日付）の訪問。今日の途中の数・電話が押された数も、画面と同じ数え方で
+  const jst = (ms) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10), day1 = Date.now() - 86400_000;
+  await svc('/daily_views', { method: 'POST', body: JSON.stringify([{ site_id: SITE, date: jst(day1), views: 42 }, { site_id: SITE, date: jst(Date.now()), views: 900 }]) });
+  await svc('/heatmap_events', { method: 'POST', body: JSON.stringify(['act:tel:/', 'act:line:/', 'act:tel:/menu'].map((path) => ({ site_id: SITE, event_type: 'click', path, viewport_w: 390, viewport_h: 800, created_at: new Date(day1).toISOString() }))) });
   eq((await api('/api/digest/settings', { who: P.staff, method: 'PATCH', body: { enabled: false } })).status, 200, '担当者は止める');
   const r = await cron('/api/digest/send', CRON); eq(r.status, 200, r.text.slice(0, 300));
   const mine = (list) => list.filter((m) => m.to[0] === mailOf(P.admin) || m.to[0] === mailOf(P.staff));
   let list = mine(await inbox()); eq(list.map((m) => m.to[0]), [mailOf(P.admin)], '届いた人'); keep('週次レポート', list[0]);
-  assert(list[0].subject.includes('訪問42件') && list[0].html.includes('>42<'), `題 ${list[0].subject}`);
+  assert(list[0].subject.includes('訪問42回') && list[0].html.includes('>42<') && !list[0].html.includes('942'), `題 ${list[0].subject}`);
+  assert(/電話・LINE・地図が押された<\/span><br><strong[^>]*>3</.test(list[0].html), '押された数');
   await cron('/api/digest/send', CRON); list = mine(await inbox()); eq(list.length, 1, '同じ週の 2 回目');
+  await svc(`/daily_views?site_id=eq.${SITE}&date=eq.${jst(Date.now())}`, { method: 'DELETE' }); await svc(`/heatmap_events?site_id=eq.${SITE}&path=like.act:*`, { method: 'DELETE' });
 });
 
 await check('契約が終わったら：サイトを非公開にして、会社の人へ 1 通（アプリ内課金の期限切れ）。もう一度契約すれば、同じ内容で公開できる', async () => {
