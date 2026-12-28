@@ -49,7 +49,11 @@ const PREVIEW_BRIDGE = `<script data-lhp-studio-bridge="">
     document.addEventListener('click', function(e){
       var t = e.target;
       var act = t && t.closest ? t.closest('a,button') : null;
+      if (act && act.classList.contains('lhp-nav-toggle')) return;   /* スマホのメニューの開け閉めは、そのまま動かす */
       if (act) { e.preventDefault(); e.stopPropagation(); }
+      /* メニュー（ページが いくつもあるサイト）：そのページを開いて直せるように、名前だけを知らせる */
+      var to = act && act.closest('#lhp-navbar') ? act.getAttribute('data-page') : '';
+      if (to) { send({ type: 'page', id: to }); return; }
       var holder = t && t.closest ? t.closest('[data-lhp-block]') : null;
       if (holder) send({ type: 'select', id: holder.getAttribute('data-lhp-block') || '', kind: t.closest('img,picture') ? 'image' : act ? 'button' : 'text' });
     }, true);

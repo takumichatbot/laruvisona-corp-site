@@ -38,7 +38,7 @@ export interface FixTarget {
   action: string;
   /** 指摘したときの値。開く前に、いまの値と照合する */
   expect: string;
-  /** 制作画面（トップページの節の編集欄）で直せるか。直せない場所は、これまでの編集画面へ案内する */
+  /** 制作画面の編集欄で直せるか（どのページでも）。直せない場所は、これまでの編集画面へ案内する */
   editable: boolean;
 }
 
@@ -74,7 +74,7 @@ function scanBlock(out: FixTarget[], page: Page, pageIndex: number, list: Block[
   const data = dataOf(b);
   const def = BLOCK_DEFS[b.type];
   const section = sectionName(list, i);
-  const base = { pageId: page.id, pageIndex, blockId: b.id, section, editable: pageIndex === 0 && !!def };
+  const base = { pageId: page.id, pageIndex, blockId: b.id, section, editable: !!def };
   const seen = new Set<string>();
   const text = (field: string, label: string, value: unknown, index?: number, sub?: string) => {
     if (!isPlaceholderText(value)) return;

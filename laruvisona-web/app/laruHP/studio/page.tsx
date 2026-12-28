@@ -58,6 +58,9 @@ import { Plus, Film, ChevronUp, ChevronDown, Check } from 'lucide-react';
 import SectionCraft from '@/components/studio/SectionCraft';
 import DirectionEditor from '@/components/studio/DirectionEditor';
 import DesignAssistant from '@/components/studio/DesignAssistant';
+import LinkPick, { LINK_KEYS, LinkPlace } from '@/components/studio/LinkPick';
+import PageList from '@/components/studio/PageList';
+import { showPage } from '@/lib/page-switch';
 import { BusinessFactsPanel, FactSuggest } from '@/components/studio/BusinessFacts';
 import { applyDesignPlan, type DesignChangePlan } from '@/lib/design-change';
 import { normalizeBusinessFacts, factsFromIntake, hasFacts, factsForSection, type BusinessFacts } from '@/lib/business-facts';
@@ -170,8 +173,12 @@ function toSavedSettings(s: StudioSettings) {
    代わりに、節を選ぶ／位置を戻すといったやり取りは postMessage で行う。
    受け取る側は必ず送信元（window オブジェクトそのもの）を確認する。 */
 
-function Preview({ html, device, selectedId, selectedField, onSelect }: {
+function Preview({ html, device, pageId, selectedId, selectedField, onSelect, onPage }: {
   html: string;
+  /** 見ているページ（替わったら、上から見せる） */
+  pageId: string;
+  /** 完成像のメニューを押した */
+  onPage: (id: string) => void;
   device: 'pc' | 'sp';
   selectedId: string | null;
   selectedField: string;
@@ -188,6 +195,9 @@ function Preview({ html, device, selectedId, selectedField, onSelect }: {
   useEffect(() => { const el=box.current; if(!el)return; const ro=new ResizeObserver(([e])=>setSize({width:e.contentRect.width,height:e.contentRect.height}));ro.observe(el);return()=>ro.disconnect(); }, []);
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
+  const onPageRef = useRef(onPage);
+  useEffect(() => { onPageRef.current = onPage; }, [onPage]);
+  useEffect(() => { scrollRef.current = 0; }, [pageId]);
 
   /**
    * 枠の中を描き直させる。
@@ -229,6 +239,7 @@ function Preview({ html, device, selectedId, selectedField, onSelect }: {
       }
       if (d.type === 'scroll') { scrollRef.current = Number(d.y) || 0; return; }
       if (d.type === 'select') { onSelectRef.current(String(d.id || ''),String(d.kind||'')); return; }
+      if (d.type === 'page') onPageRef.current(String(d.id || ''));
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -423,6 +434,7 @@ function Field({ def, value, onChange, path = def.key }: {
     );
   }
   if (def.type === 'image') return <ImageField label={def.label} value={value} onChange={onChange}/>;
+  if (LINK_KEYS.has(def.key)) return <LinkPick label={def.label} hint={def.hint} value={value} onChange={onChange} optional={path.includes('.')} inputClass={inputCls} />;
 
   return (
     <Row label={def.label} hint={def.hint}>
@@ -929,24 +941,34 @@ function StudioInner() {
     return () => { alive = false; };
   }, [siteIdParam, resetSite]);
 
-  const page = site.pages[0];
+  /* ── いま直しているページ ── 消えたページ・選んでいないときは、最初のページ */
+  const [pageId, setPageId] = useState('');
+  const pageIndex = Math.max(0, site.pages.findIndex(p => p.id === pageId));
+  const page = site.pages[pageIndex];
   const blocks = useMemo(() => page?.blocks ?? [], [page]);
+  const openPage = useCallback((id: string, pages?: Page[]) => {
+    const next = (pages ?? siteRef.current.pages).find(p => p.id === id);
+    if (!next) return;
+    breakGroup();
+    setPageId(id); setSelectedId(next.blocks?.[0]?.id ?? null);
+    setCraftTab('content'); setFieldFocus(''); setFromReady(false);
+  }, [breakGroup]);
 
   const updateBlocks = useCallback((next: Block[]) => {
-    setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === 0 ? { ...p, blocks: next } : p) }));
-  }, [setSite]);
+    setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === pageIndex ? { ...p, blocks: next } : p) }));
+  }, [setSite, pageIndex]);
 
   const updateBlockData = useCallback((id: string, key: string, value: unknown) => {
     // 繰り返し項目の中の文字を続けて打ったときも、見出しと同じく1回の取り消しにまとめる（1文字ずつ・変換ごとに分けない）
-    const current = (siteRef.current.pages[0]?.blocks.find(b => b.id === id)?.data as Record<string, unknown> | undefined)?.[key];
+    const current = (siteRef.current.pages[pageIndex]?.blocks.find(b => b.id === id)?.data as Record<string, unknown> | undefined)?.[key];
     const listKey = listTextEditKey(current, value);
     setSite(prev => ({
       ...prev,
-      pages: prev.pages.map((p, i) => i === 0
+      pages: prev.pages.map((p, i) => i === pageIndex
         ? { ...p, blocks: p.blocks.map(b => b.id === id ? editStudioBlock(b, key, value) : b) }
         : p),
     }), typeof value==='string'||typeof value==='number'?`${id}:${key}`:listKey?`${id}:${key}:${listKey}`:undefined);
-  }, [setSite]);
+  }, [setSite, pageIndex]);
 
   const setDesign = useCallback((patch: Partial<SiteDesign>) => {
     setSite(prev => prev.settings.design
@@ -975,15 +997,15 @@ function StudioInner() {
     const t = setTimeout(() => {
       try {
         // LARUbot とつないだ問い合わせの欄は、つないだあとの見た目で出す（lib/site-form.ts）
-        setPreviewHtml(previewMeetings(previewLaruForm(exportToHTML(
+        setPreviewHtml(showPage(previewMeetings(previewLaruForm(exportToHTML(
           site.pages,
-          page.seo || EMPTY_SEO,
+          site.pages[0]?.seo || EMPTY_SEO,
           /* 検索エンジンへの指示（noindex）は SEO設定画面で変える値。制作画面では編集しないので
              保存（settings_json_patch）には入れず、完成像の書き出しにだけ渡して公開と同じにする */
           { ...toExportSettings(site.settings), ...affiliate, noIndex: savedNoIndex === true } as never,
           site.name || '店名',
           { name: site.name, industry: intake.industry, siteId: siteId || 'studio-preview', slug: '' },
-        ), formSamples)));
+        ), formSamples)), page.id));
       } catch (e) {
         setPreviewHtml(`<p style="font-family:sans-serif;padding:24px">プレビューを作れませんでした: ${String(e)}</p>`);
       }
@@ -1000,9 +1022,9 @@ function StudioInner() {
   const openComparison=()=>{
     if(!comparisonBase||uploads)return;
     // Generate both views from exact snapshots now, not the debounced editor preview.
-    const render=(value:StudioSite)=>exportToHTML(value.pages,value.pages[0]?.seo||EMPTY_SEO,{...toExportSettings(value.settings),...affiliate} as never,value.name||'店名',{name:value.name,industry:intake.industry,siteId:siteId||'studio-preview',slug:''});
+    const render=(value:StudioSite)=>showPage(exportToHTML(value.pages,value.pages[0]?.seo||EMPTY_SEO,{...toExportSettings(value.settings),...affiliate} as never,value.name||'店名',{name:value.name,industry:intake.industry,siteId:siteId||'studio-preview',slug:''}),page?.id);
     try {
-      const old=comparisonBase.pages[0]?.blocks||[],now=site.pages[0]?.blocks||[];
+      const old=comparisonBase.pages.find(p=>p.id===page?.id)?.blocks||comparisonBase.pages[0]?.blocks||[],now=page?.blocks||[];
       const sections=[...new Map([...old,...now].map(b=>[b.id,b])).values()].map(b=>({id:b.id,label:blockLabel(b),before:old.some(x=>x.id===b.id),current:now.some(x=>x.id===b.id)}));
       setComparison({beforeHtml:render(comparisonBase),currentHtml:render(site),sections,changes:studioChanges(comparisonBase,site)});
     } catch {setHistoryNote('比較の表示を作れませんでした。編集内容はそのまま残っています。');}
@@ -1227,6 +1249,7 @@ function StudioInner() {
     // 最初の質問で本人が打った答え（地域・来てほしい人・ひとこと）だけを、会社の情報として控える
     const facts = factsFromIntake(intake);
     resetSite(hasFacts(facts) ? { ...made, settings: { ...made.settings, businessFacts: facts } } : made);
+    setPageId('');
     setSelectedId(made.pages[0].blocks[0]?.id ?? null);
     setStep('edit');
   }, [intake, resetSite, setStep, site.pages]);
@@ -1261,9 +1284,10 @@ function StudioInner() {
     const r = clearExamples(site.pages);
     breakGroup();
     setSite(prev => ({ ...prev, pages: r.pages }));
-    if (!r.pages[0]?.blocks.some(b => b.id === selectedId)) setSelectedId(r.pages[0]?.blocks[0]?.id ?? null);
+    const here = r.pages[pageIndex];
+    if (!here?.blocks.some(b => b.id === selectedId)) setSelectedId(here?.blocks[0]?.id ?? null);
     setHistoryNote(`例文の所を外しました（${[...r.removed, ...r.touched].slice(0, 4).join('・')}）。「取り消す」で戻せます。`);
-  }, [examples, site.pages, setSite, selectedId, breakGroup]);
+  }, [examples, site.pages, setSite, selectedId, breakGroup, pageIndex]);
 
   /* ── 公開の準備 → 直す欄へ ──
      指摘を押すと、その節を選び、「内容」の欄を開いて、その項目まで進める。
@@ -1281,6 +1305,7 @@ function StudioInner() {
     }
     setJumpNote('');
     const block = site.pages[r.pageIndex]?.blocks.find(b => b.id === r.blockId);
+    setPageId(r.pageId);
     setSelectedId(r.blockId);
     setPanel('block');
     setCraftTab('content');
@@ -1341,16 +1366,17 @@ function StudioInner() {
     setHistoryNote('見た目の変更を採用しました。文章と写真は残っています。「取り消す」で採用前に戻せます。');return true;
   };
   const openFromDirector=(blockId:string,field?:string)=>{
-    if(!site.pages[0]?.blocks.some(b=>b.id===blockId))return;
-    setSelectedId(blockId);setPanel('block');setCraftTab('content');setMobileTool('settings');setSheetExpanded(true);
+    const there=site.pages.find(p=>p.blocks.some(b=>b.id===blockId));
+    if(!there)return;
+    setPageId(there.id);setSelectedId(blockId);setPanel('block');setCraftTab('content');setMobileTool('settings');setSheetExpanded(true);
     setFieldFocus(field||'');setFromReady(false);
     if(field)setJump({blockId,path:field,guide:'',seq:Date.now()});
   };
   const adoptProposal=(proposal:SectionProposal,keys:string[]):boolean=>{
-    const current=siteRef.current;const block=current.pages[0]?.blocks.find(b=>b.id===proposal.id);
+    const current=siteRef.current;const block=current.pages[pageIndex]?.blocks.find(b=>b.id===proposal.id);
     const changed=block?applySectionProposal(block,proposal,keys):null;
     if(!changed){setHistoryNote('提案後に文章が変わりました。新しい内容から提案を作り直してください。');return false;}
-    setSite({...current,pages:current.pages.map((p,i)=>i===0?{...p,blocks:p.blocks.map(b=>b.id===changed.id?changed:b)}:p)});
+    setSite({...current,pages:current.pages.map((p,i)=>i===pageIndex?{...p,blocks:p.blocks.map(b=>b.id===changed.id?changed:b)}:p)});
     setHistoryNote('選んだ文章だけを採用しました。「取り消す」で戻せます。');return true;
   };
   const selected = blocks.find(b => b.id === selectedId) || null;
@@ -1473,7 +1499,9 @@ function StudioInner() {
       <div className="se-workspace flex-1 flex min-h-0">
         {/* 左: 節の一覧 */}
         <aside className="se-blocks w-60 bg-white border-r border-slate-200 overflow-y-auto flex-shrink-0">
-          <div className="se-block-heading"><span>ページの中身</span><span>{blocks.length}節</span></div><p className="se-block-hint">節を選んで編集。右のメニューで並べ替え。</p>
+          <PageList pages={site.pages} currentId={page?.id ?? ''} base={publicUrl} published={!!publishedAt} onOpen={openPage} onNote={setHistoryNote}
+            onChange={(next, open) => { breakGroup(); setSite(prev => ({ ...prev, pages: next })); breakGroup(); if (open) openPage(open, next); }} />
+          <div className="se-block-heading"><span>{site.pages.length > 1 ? `「${page?.name || '（名前なし）'}」の中身` : 'ページの中身'}</span><span>{blocks.length}節</span></div><p className="se-block-hint">節を選んで編集。右のメニューで並べ替え。</p>
           <BlockList blocks={blocks} selectedId={selectedId} onChange={updateBlocks} onSelect={id=>{setCraftTab('content');setSelectedId(id);setPanel('block');setMobileTool('settings');}} />
           <AddBlock onAdd={type => {
             const id = `b-${Math.random().toString(36).slice(2, 9)}`;
@@ -1486,7 +1514,7 @@ function StudioInner() {
 
         {/* 中央: できあがりの見え方 */}
         <main className="se-canvas flex-1 min-w-0 p-4 overflow-hidden"><div className="se-canvas-hint"><span><i/>完成像を見ながら編集</span><span>写真・文字を押すと編集できます</span></div>
-          <Preview html={previewHtml} device={device} selectedId={selectedId} selectedField={fieldFocus} onSelect={(id,kind) => {setCraftTab('content');setSheetExpanded(false);setWidePreview(false);const b=blocks.find(x=>x.id===id);if(!b)return;setSelectedId(id);setPanel('block');setMobileTool('settings');const fields=BLOCK_DEFS[b.type]?.fields||[];const f=fields.find(f=>kind==='image'?f.type==='image':kind==='button'?f.key==='ctaText':f.type==='multiline'||f.type==='text');setFieldFocus(f?.key||'');setFocusRequest(n=>n+1);}} />
+          <Preview html={previewHtml} device={device} pageId={page?.id ?? ''} onPage={openPage} selectedId={selectedId} selectedField={fieldFocus} onSelect={(id,kind) => {setCraftTab('content');setSheetExpanded(false);setWidePreview(false);const b=blocks.find(x=>x.id===id);if(!b)return;setSelectedId(id);setPanel('block');setMobileTool('settings');const fields=BLOCK_DEFS[b.type]?.fields||[];const f=fields.find(f=>kind==='image'?f.type==='image':kind==='button'?f.key==='ctaText':f.type==='multiline'||f.type==='text');setFieldFocus(f?.key||'');setFocusRequest(n=>n+1);}} />
         </main>
 
         {/* 右: 設定 */}
@@ -1500,6 +1528,7 @@ function StudioInner() {
               </button>
             ))}
           </div>
+          <LinkPlace.Provider value={{ pages: site.pages, pageId: page?.id ?? '', phone: typeof (businessInfo as { phone?: unknown } | null)?.phone === 'string' ? (businessInfo as { phone: string }).phone : '' }}>
           <JumpContext.Provider value={{
             path: panel === 'block' && jump?.blockId === selectedId ? jump.path : '',
             guide: jump?.guide ?? '',
@@ -1577,7 +1606,8 @@ function StudioInner() {
                 setDesign={setDesign}
                 adoptDesign={adoptDesign}
                 seo={page?.seo || EMPTY_SEO}
-                onSeo={next => setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === 0 ? { ...p, seo: next } : p) }))}
+                pageName={site.pages.length > 1 ? page?.name || '' : ''}
+                onSeo={next => setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === pageIndex ? { ...p, seo: next } : p) }))}
               />
               <BusinessFactsPanel
                 facts={site.settings.businessFacts}
@@ -1611,6 +1641,7 @@ function StudioInner() {
             )}
           </div>
           </JumpContext.Provider>
+          </LinkPlace.Provider>
         </aside>
       </div>
       {filling && (
@@ -1742,7 +1773,9 @@ function DesignFields({ d, setDesign }: { d: SiteDesign; setDesign: (patch: Part
 }
 
 /* ── サイト全体の設定 ── */
-function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo }: {
+function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo, pageName }: {
+  /** いま直しているページの名前（ページが 1 つのときは ''） */
+  pageName: string;
   site: StudioSite;
   setSite: React.Dispatch<React.SetStateAction<StudioSite>>;
   setDesign: (patch: Partial<SiteDesign>) => void;
@@ -1833,7 +1866,10 @@ function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo }: {
       </Row>
 
       <div className="text-[11px] font-bold text-slate-400 mt-5 mb-2">検索・連絡</div>
-      <Row label="検索結果に出る説明文" hint="110文字くらいまで。何の店で、どこにあるかを書きます">
+      {pageName && <Row label={`検索結果に出る題（「${pageName}」のページ）`} hint="空のままなら、ページの名前と店名が出ます">
+        <input className={inputCls} value={seo.title} onChange={e => onSeo({ ...seo, title: cleanIncomingText(e.target.value, 70) })} />
+      </Row>}
+      <Row label={pageName ? `検索結果に出る説明文（「${pageName}」のページ）` : '検索結果に出る説明文'} hint="110文字くらいまで。何の店で、どこにあるかを書きます">
         <textarea className={`${inputCls} min-h-[72px]`} value={seo.description}
           onChange={e => onSeo({ ...seo, description: cleanIncomingText(e.target.value, 200) })} />
       </Row>

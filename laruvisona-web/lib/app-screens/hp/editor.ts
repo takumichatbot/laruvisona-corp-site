@@ -20,7 +20,8 @@ import { colorRolesOf, ROLE_LABEL, type ColorRole, type RoleKey } from '@/lib/th
 import { aiFields, applySectionProposal, type SectionProposal } from '@/lib/studio-ai';
 import { appOrigin } from '@/lib/public-site-url';
 import { mapEmbedUrl, mapPlaceOf, mapSearchUrl } from '@/lib/map-embed';
-import { PAGE_PATH, pagePaths, RESERVED_PAGE_PATHS } from '@/lib/page-switch';
+import { pagePaths } from '@/lib/page-switch';
+import { addPage, editPage, PageError, removePage } from '@/lib/site-pages';
 import { canWrite, failFrom, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   AppFail, doPath, fieldError, notFound, oneLine, toScreen, vText,
@@ -504,19 +505,9 @@ function beforeTail(list: SiteBlock[]): number {
   if (at < list.length && list[at - 1]?.type === 'heading') at--;
   return at === 0 ? list.length : at;
 }
-/** ページの URL（公開のページは、サイトの URL の後ろにこれを付けて開ける。lib/page-switch.ts） */
-function pagePath(raw: string, doc: Doc, self: string | null): string {
-  const p = `/${raw.trim().toLowerCase().replace(/^\/+|\/+$/g, '')}`;
-  if (!PAGE_PATH.test(p)) throw fieldError('path', '英数字とハイフンで入れてください（例：menu）。');
-  if (RESERVED_PAGE_PATHS.has(p)) throw fieldError('path', 'この名前は、ショップや予約などのページで使っています。ほかの名前にしてください。');
-  if (pagePaths(doc.pages).some((x, i) => doc.pages[i].id !== self && x === p)) throw fieldError('path', 'この URL のページは、もうあります。');
-  return p;
-}
-function pageName(v: string | undefined): string {
-  const n = (v ?? '').trim();
-  if (!n) throw fieldError('name', 'ページの名前を入れてください。');
-  if (n.length > 40) throw fieldError('name', '40 字までです。');
-  return n;
+/** ページの決まり（lib/site-pages.ts。Web の制作スタジオと同じ）で断られたら、その項目の下に出す */
+function paged<T>(run: () => T): T {
+  try { return run(); } catch (x) { if (!(x instanceof PageError)) throw x; if (x.field) throw fieldError(x.field, x.message); throw new AppFail(400, x.message); }
 }
 
 const ops: Module['ops'] = {
@@ -526,12 +517,10 @@ const ops: Module['ops'] = {
       needWrite(e);
       const { site, version } = await loadSite(e);
       const doc = docOf(site);
-      if (doc.pages.length >= 20) throw new AppFail(400, 'ページは 20 枚までです。');
-      const name = pageName(vText(e.values, 'name'));
-      const path = pagePath(vText(e.values, 'path') ?? '', doc, null);
-      doc.pages.push({ id: `page-${randomUUID().slice(0, 8)}`, name, path, blocks: [{ id: `b-${randomUUID()}`, type: 'heading', data: { ...defaultBlockData('heading'), text: name } } as SiteBlock], seo: { title: '', description: '', keywords: '', ogTitle: '', ogDescription: '', ogImage: '' } } as Page);
+      const name = vText(e.values, 'name') ?? '';
+      doc.pages = paged(() => addPage(doc.pages, { name, path: vText(e.values, 'path') ?? '', id: `page-${randomUUID().slice(0, 8)}`, blockId: `b-${randomUUID()}` }));
       await saveDoc(e, site, version, doc);
-      return { message: saved(site, `「${name}」を足しました`) };
+      return { message: saved(site, `「${name.trim()}」を足しました`) };
     },
   },
   'edit.page.save': {
@@ -541,11 +530,7 @@ const ops: Module['ops'] = {
       const { site, version } = await loadSite(e);
       const doc = docOf(site);
       const { page, index } = pageOf(doc, e);
-      const next: Page = { ...page };
-      const name = vText(e.values, 'name');
-      if (name !== undefined) next.name = pageName(name);
-      const path = vText(e.values, 'path');
-      if (path !== undefined && index > 0) next.path = pagePath(path, doc, page.id);
+      const next: Page = { ...paged(() => editPage(doc.pages, page.id, { name: vText(e.values, 'name'), path: vText(e.values, 'path') }))[index] };
       const title = vText(e.values, 'seoTitle');
       const description = vText(e.values, 'seoDescription');
       if (title !== undefined || description !== undefined) {
@@ -574,9 +559,8 @@ const ops: Module['ops'] = {
       needWrite(e);
       const { site, version } = await loadSite(e);
       const doc = docOf(site);
-      const { page, index } = pageOf(doc, e);
-      if (index === 0) throw new AppFail(400, '最初のページは消せません。');
-      doc.pages.splice(index, 1);
+      const { page } = pageOf(doc, e);
+      doc.pages = paged(() => removePage(doc.pages, page.id));
       await saveDoc(e, site, version, doc);
       return { message: saved(site, `「${str(page.name)}」を消しました`), back: true };
     },
