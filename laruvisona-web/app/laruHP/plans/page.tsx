@@ -1,5 +1,5 @@
 'use client';
-import { AI_REPLIES_PER_MONTH, MONTHLY, ANNUAL, ANNUAL_TOTAL, SUITE_LINKS } from '@/lib/laruhp-facts';
+import { AI_REPLIES_PER_MONTH, MONTHLY, ANNUAL, ANNUAL_TOTAL, PLANS, SUITE_LINKS } from '@/lib/laruhp-facts';
 import { useState, useEffect, Suspense, createContext, useContext } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -38,7 +38,8 @@ const FEATURE_ROWS: FeatureRow[] = [
   // 2体/3体 の数字は「チャット内のメニュー項目数」のもので、意味が違っていた。
   // 無い上限を売らない。実際に差がある項目に書き換える。
   { label: '　└ チャット内のメニュー項目', hp: 'no',  lite: '2件',  hpBot: '3件',  hpBotSeo: '3件' },
-  { label: '　└ 質問例',              hp: 'no',  lite: '3件',  hpBot: '5件',  hpBotSeo: '5件' },
+  // 「質問のボタン」は、larubot ではどのプランでも 10 個まで（larubot「Web の返事 20」6 章。前は 3 件・5 件と書いていた）
+  { label: '　└ 質問のボタン',        hp: 'no',  lite: '10件', hpBot: '10件', hpBotSeo: '10件' },
   // LARU OS は LARUbot の機能。Lite（LARUbot 側 lite）・Standard（同 starter）とも対象（lib/laruhp-facts.ts OS_BY_BOT・docs/change-2026-10-20-call-os-guide.md）
   { label: '相談の続き・返信のお知らせ（LARU OS）', hp: 'no', lite: 'yes', hpBot: 'yes', hpBotSeo: 'yes' },
   { label: 'LARUSEO AIブログ',        hp: 'no',  lite: 'no',  hpBot: 'no',  hpBotSeo: 'yes' },
@@ -279,11 +280,65 @@ function CheckoutResume() {
   );
 }
 
+type PriceKey = 'hp' | 'lite' | 'hpBot' | 'hpBotSeo';
+/** 表の 4 列と、スマホの 4 枚 */
+const COLUMNS: { id: string; key: PriceKey; name: string; badge?: string; box: string; kicker: string; button: string }[] = [
+  { id: 'hp', key: 'hp', name: 'HP単体', box: 'border-t border-l border-r border-gray-200 rounded-tl-2xl', kicker: 'text-gray-500', button: 'bg-gray-50 border border-gray-200 text-gray-900 hover:bg-sky-50' },
+  { id: 'lite', key: 'lite', name: 'HP + Bot Lite', box: 'border-t border-l border-r border-gray-200', kicker: 'text-indigo-500', button: 'bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100' },
+  { id: 'hp-bot', key: 'hpBot', name: 'HP + Bot Standard', badge: 'おすすめ', box: 'border-2 border-sky-500 shadow-[0_0_40px_rgba(14,165,233,0.12)]', kicker: 'text-sky-600', button: 'bg-sky-600 text-white hover:bg-sky-500 shadow-sm' },
+  { id: 'hp-bot-seo', key: 'hpBotSeo', name: 'HP + Bot + SEO', box: 'border border-gray-200 rounded-tr-2xl', kicker: 'text-gray-500', button: 'bg-gray-50 border border-gray-200 text-gray-900 hover:bg-sky-50' },
+];
+
+/** スマホの料金。5 列の表は画面に入らず、2 つ目より右のプランが見えなかった。中身は lib/laruhp-facts.ts の PLANS（トップの料金と同じ） */
+function PlanCards({ annual }: { annual: boolean }) {
+  const price = annual ? ANNUAL : MONTHLY;
+  return (
+    <div className="md:hidden space-y-4" data-testid="plan-cards">
+      {COLUMNS.map((c) => {
+        const plan = PLANS.find((x) => x.id === c.id)!;
+        const items: readonly string[] = plan.includes, shown = items.length > 7 ? items.slice(0, 6) : items, rest = items.slice(shown.length);
+        return (
+          <article key={c.id} className={`rounded-2xl bg-white p-5 ${c.badge ? 'border-2 border-sky-500 shadow-[0_0_40px_rgba(14,165,233,0.12)]' : 'border border-gray-200'}`}>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-gray-900">{c.name}</h2>
+              {c.badge && <span className="rounded-full bg-sky-600 px-3 py-1 text-xs font-medium text-white">{c.badge}</span>}
+            </div>
+            <p className="mt-1 text-sm text-gray-600">{plan.lead}</p>
+            <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="text-3xl font-bold leading-none text-gray-900">¥{price[c.key].toLocaleString()}</span>
+              <span className="text-sm text-gray-600">/ 月{WEB_TAX ? `（税込 ¥${taxed(price[c.key]).toLocaleString()}）` : '（税別）'}</span>
+            </div>
+            <p className="mt-2 text-xs font-medium text-emerald-700">
+              {annual ? `年払い：1年分 ¥${ANNUAL_TOTAL[c.key].toLocaleString()}${WEB_TAX ? `（税込 ¥${taxed(ANNUAL_TOTAL[c.key]).toLocaleString()}）` : ''}` : '初月無料'}
+            </p>
+            <ul className="mt-4 space-y-1.5 border-t border-gray-100 pt-4">
+              {shown.map((x) => (
+                <li key={x} className="flex gap-2 text-sm leading-relaxed text-gray-700"><span className="font-bold text-emerald-500" aria-hidden="true">✓</span>{x}</li>
+              ))}
+            </ul>
+            {rest.length > 0 && <p className="mt-2 text-xs leading-relaxed text-gray-500">ほかに、{rest.join('・')}</p>}
+            <div className="mt-4">
+              <CheckoutButton plan={c.id} annual={annual} className={`block w-full font-bold py-3 rounded-xl text-sm transition-all ${c.button}`}>
+                このプランで始める →
+              </CheckoutButton>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 語の途中で折り返さないための、ひとまとまり */
+const Cut = ({ children }: { children: React.ReactNode }) => <span className="inline-block">{children}</span>;
+
 export default function PlansPage() {
   const [annual, setAnnual] = useState(false);
   const [currentPlan, setCurrentPlan] = useState<string | null>(null);
   const [subscribed, setSubscribed] = useState(false);
   const P = annual ? ANNUAL : MONTHLY;
+  // スマホでは、表は押したときだけ出す（プランごとの 1 枚を先に見せる）
+  const [compare, setCompare] = useState(false);
 
   // ログイン中なら現契約を取得（既存契約者のボタン文言・重複決済防止に使う）。
   // これは進歩的強化であり、失敗しても購入ページ本体は必ず表示する（try/catchで隔離）。
@@ -337,7 +392,7 @@ export default function PlansPage() {
       </header>
 
       {/* Hero */}
-      <section className="pt-36 pb-16 px-6 text-center relative overflow-hidden">
+      <section className="pt-28 pb-10 md:pt-36 md:pb-16 px-6 text-center relative overflow-hidden">
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[400px] bg-[radial-gradient(ellipse_at_top,rgba(14,165,233,0.10),transparent_65%)]" />
         </div>
@@ -385,120 +440,65 @@ export default function PlansPage() {
             </div>
           )}
 
-          <p className="text-gray-500 text-base font-normal mt-3">{annual ? '年払いは約10ヶ月分を一括請求・途中解約の返金なし' : '月払いは初月無料・最低6ヶ月契約・7ヶ月目からいつでも解約可'}</p>
+          <p className="text-gray-500 text-base font-normal mt-3">{annual ? <><Cut>年払いは約10ヶ月分を一括請求・</Cut><Cut>途中解約の返金なし</Cut></> : <><Cut>月払いは初月無料・最低6ヶ月契約・</Cut><Cut>7ヶ月目からいつでも解約可</Cut></>}</p>
         </div>
       </section>
 
       {/* Comparison table */}
-      <section className="py-8 md:py-16 px-4 md:px-6">
+      <section className="pb-8 md:py-16 px-4 md:px-6">
+        <PlanCards annual={annual} />
+        <button
+          type="button"
+          onClick={() => setCompare((v) => !v)}
+          aria-expanded={compare}
+          aria-controls="plan-table"
+          className="md:hidden mt-6 w-full rounded-2xl border border-sky-300 bg-white px-4 py-3.5 text-sm font-bold text-sky-700"
+        >
+          {compare ? '比べる表を閉じる' : '機能をぜんぶ比べる'}
+        </button>
+        {compare && <p className="md:hidden mt-3 text-center text-xs text-gray-500">表は、横に動かせます。</p>}
         {/* スマホでは5列が1列46pxまで潰れ、プラン名と金額が縦に割れて読めなくなる。
             親が overflow-x-hidden なので横スクロールも封じられていた。
             ここだけ横スクロールを許し、最小幅を与える。 */}
-        <div className="max-w-4xl mx-auto overflow-x-auto -mx-4 px-4 md:mx-auto md:px-0">
+        {/* 上の余白は、「おすすめ」の札（枠から上へはみ出す）が切れないため */}
+        <div id="plan-table" className={`${compare ? '' : 'hidden md:block'} max-w-4xl mx-auto overflow-x-auto pt-4 -mx-4 px-4 md:mx-auto md:px-0`}>
           <div className="min-w-[680px] md:min-w-0">
 
           {/* Plan header row */}
           <div className="grid grid-cols-5 gap-0 mb-0">
-            <div className="p-4" />
-
-            {/* HP単体 */}
-            <div className="p-4 text-center border-t border-l border-r border-gray-200 bg-white rounded-tl-2xl rounded-tr-none">
-              <div className="text-xs font-medium text-gray-500 tracking-widest uppercase mb-2">hp</div>
-              <div className="text-base font-semibold mb-1 text-gray-900">HP単体</div>
-              <div className="flex items-baseline justify-center gap-0.5 mb-1">
-                <span className="text-gray-500 text-xs">¥</span>
-                <span className="text-3xl font-bold leading-none text-gray-900">{P.hp.toLocaleString()}</span>
+            <div className="p-4 sticky left-0 z-[1] bg-sky-50 md:static" />
+            {COLUMNS.map((c) => (
+              <div key={c.id} className={`p-4 text-center relative bg-white ${c.box}`}>
+                {c.badge && (
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2">
+                    <span className="bg-sky-600 text-white text-xs font-medium px-3 py-1 rounded-full whitespace-nowrap">{c.badge}</span>
+                  </div>
+                )}
+                <div className={`text-xs font-medium tracking-widest uppercase mb-2 ${c.kicker}`}>{c.id}</div>
+                <div className="text-base font-semibold mb-1 text-gray-900">{c.name}</div>
+                <div className="flex items-baseline justify-center gap-0.5 mb-1">
+                  <span className="text-gray-500 text-xs">¥</span>
+                  <span className="text-3xl font-bold leading-none text-gray-900">{P[c.key].toLocaleString()}</span>
+                </div>
+                <PerMonth n={P[c.key]} year={annual ? ANNUAL_TOTAL[c.key] : null} />
+                <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
+                  {annual ? '年払い' : '初月無料'}
+                </div>
+                <CheckoutButton plan={c.id} annual={annual} className={`block w-full font-semibold py-2 rounded-xl text-xs transition-all ${c.button}`}>
+                  始める →
+                </CheckoutButton>
               </div>
-              <PerMonth n={P.hp} year={annual ? ANNUAL_TOTAL.hp : null} />
-              <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
-                {annual ? '年払い' : '初月無料'}
-              </div>
-              <CheckoutButton
-                plan="hp"
-                annual={annual}
-                className="block w-full bg-gray-50 border border-gray-200 text-gray-900 font-semibold py-2 rounded-xl text-xs hover:bg-sky-50 transition-all"
-              >
-                始める →
-              </CheckoutButton>
-            </div>
-
-            {/* HP + LARUbot Lite */}
-            <div className="p-4 text-center border-t border-l border-r border-gray-200 bg-white relative">
-              <div className="text-xs font-medium text-indigo-500 tracking-widest uppercase mb-2">lite</div>
-              <div className="text-base font-semibold mb-1 text-gray-900">HP + Bot Lite</div>
-              <div className="flex items-baseline justify-center gap-0.5 mb-1">
-                <span className="text-gray-500 text-xs">¥</span>
-                <span className="text-3xl font-bold leading-none text-gray-900">{P.lite.toLocaleString()}</span>
-              </div>
-              <PerMonth n={P.lite} year={annual ? ANNUAL_TOTAL.lite : null} />
-              <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
-                {annual ? '年払い' : '初月無料'}
-              </div>
-              <CheckoutButton
-                plan="lite"
-                annual={annual}
-                className="block w-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold py-2 rounded-xl text-xs hover:bg-indigo-100 transition-all"
-              >
-                始める →
-              </CheckoutButton>
-            </div>
-
-            {/* HP + Bot Standard */}
-            <div className="p-4 text-center border-2 border-sky-500 bg-white shadow-[0_0_40px_rgba(14,165,233,0.12)] relative">
-              <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2">
-                <span className="bg-sky-600 text-white text-xs font-medium px-3 py-1 rounded-full whitespace-nowrap">
-                  おすすめ
-                </span>
-              </div>
-              <div className="text-xs font-medium text-sky-600 tracking-widest uppercase mb-2">hp-bot</div>
-              <div className="text-base font-semibold mb-1 text-gray-900">HP + Bot Standard</div>
-              <div className="flex items-baseline justify-center gap-0.5 mb-1">
-                <span className="text-gray-500 text-xs">¥</span>
-                <span className="text-3xl font-bold leading-none text-gray-900">{P.hpBot.toLocaleString()}</span>
-              </div>
-              <PerMonth n={P.hpBot} year={annual ? ANNUAL_TOTAL.hpBot : null} />
-              <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
-                {annual ? '年払い' : '初月無料'}
-              </div>
-              <CheckoutButton
-                plan="hp-bot"
-                annual={annual}
-                className="block w-full bg-sky-600 text-white font-semibold py-2 rounded-xl text-xs hover:bg-sky-500 transition-all shadow-sm"
-              >
-                始める →
-              </CheckoutButton>
-            </div>
-
-            {/* HP + Bot + SEO */}
-            <div className="p-4 text-center border border-gray-200 bg-white rounded-tr-2xl rounded-tl-none relative">
-              <div className="text-xs font-medium text-gray-500 tracking-widest uppercase mb-2">hp-bot-seo</div>
-              <div className="text-base font-semibold mb-1 text-gray-900">HP + Bot + SEO</div>
-              <div className="flex items-baseline justify-center gap-0.5 mb-1">
-                <span className="text-gray-500 text-xs">¥</span>
-                <span className="text-3xl font-bold leading-none text-gray-900">{P.hpBotSeo.toLocaleString()}</span>
-              </div>
-              <PerMonth n={P.hpBotSeo} year={annual ? ANNUAL_TOTAL.hpBotSeo : null} />
-              <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
-                {annual ? '年払い' : '初月無料'}
-              </div>
-              <CheckoutButton
-                plan="hp-bot-seo"
-                annual={annual}
-                className="block w-full bg-gray-50 border border-gray-200 text-gray-900 font-semibold py-2 rounded-xl text-xs hover:bg-sky-50 transition-all"
-              >
-                始める →
-              </CheckoutButton>
-            </div>
+            ))}
           </div>
 
           {/* Feature rows */}
-          <div className="border border-gray-200 rounded-bl-2xl rounded-br-2xl overflow-hidden">
+          <div className="border border-gray-200 rounded-bl-2xl rounded-br-2xl overflow-clip">
             {FEATURE_ROWS.map((row, i) => (
               <div
                 key={i}
                 className={`grid grid-cols-5 border-b border-gray-200 last:border-0 ${i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}`}
               >
-                <div className="p-3 text-sm text-gray-600 font-medium">{row.label}</div>
+                <div className="p-3 text-sm text-gray-600 font-medium sticky left-0 z-[1] bg-inherit md:static">{row.label}</div>
                 <div className="p-3 border-l border-gray-200"><Cell value={row.hp} /></div>
                 <div className="p-3 border-l border-indigo-100 bg-indigo-50/20"><Cell value={row.lite} /></div>
                 <div className="p-3 border-l border-sky-100 bg-sky-50/30"><Cell value={row.hpBot} /></div>
@@ -595,12 +595,12 @@ export default function PlansPage() {
       <section className="py-16 md:py-24 px-6 border-t border-gray-200 text-center">
         <div className="max-w-2xl mx-auto">
           <h2 className="text-3xl md:text-4xl font-bold mb-4 text-gray-900">まずは初月無料で試す</h2>
-          <p className="text-gray-500 text-sm mb-8">プランはあとからいつでも変更できます。まずは気軽にスタート。</p>
+          <p className="text-gray-500 text-sm mb-8"><Cut>プランはあとからいつでも変更できます。</Cut><Cut>まずは気軽にスタート。</Cut></p>
           <CheckoutButton
             plan="hp"
             className="inline-flex items-center gap-2 bg-sky-600 text-white font-bold text-base px-10 py-4 rounded-2xl hover:bg-sky-500 transition-all shadow-md"
           >
-            まずはHPプランで始める（初月無料） →
+            <span><Cut>まずはHPプランで始める</Cut><Cut>（初月無料） →</Cut></span>
           </CheckoutButton>
           <div className="mt-8">
             <Link href="https://laruhp.com/" className="text-sky-600 hover:text-sky-500 text-sm transition-colors">
@@ -612,7 +612,7 @@ export default function PlansPage() {
 
       <section className="px-4 md:px-6 pb-16">
         <div className="max-w-3xl mx-auto text-center">
-          <p className="text-gray-500 text-sm mb-4">ほかの道具と迷っている場合は、比べる点をまとめています。</p>
+          <p className="text-gray-500 text-sm mb-4"><Cut>ほかの道具と迷っている場合は、</Cut><Cut>比べる点をまとめています。</Cut></p>
           <div className="flex justify-center gap-2 flex-wrap">
             {[['jimdo', 'Jimdo'], ['wix', 'Wix'], ['canva', 'Canva'], ['studio', 'STUDIO']].map(([slug, name]) => (
               <Link key={slug} href={`https://laruhp.com/vs/${slug}`} className="border border-gray-200 bg-white text-gray-600 hover:border-sky-300 hover:text-sky-600 px-4 py-2 rounded-xl text-sm transition-all">
