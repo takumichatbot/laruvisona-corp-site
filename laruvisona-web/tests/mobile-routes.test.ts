@@ -20,6 +20,13 @@ test('受付一覧・編集は、サイト ID 付きの相対パスだけ開く'
   assert.deepEqual(routeFromUrl(`/laruHP/orders?siteId=${SITE}&cid=${encodeURIComponent('<x>')}`), { kind: 'hpScreen', screen: 'hp.orders', siteId: SITE });
 });
 
+// 自動で投稿の知らせ（lib/affiliate/auto-run.ts。2026-12-28）：できた記事 1 本。記事の番号が無ければ、自動で投稿の画面
+test('自動で投稿の知らせ：できた記事が開く。形の違うものは、HP のタブ', () => {
+  const ONE = '22222222-2222-4222-8222-222222222222';
+  assert.deepEqual(routeFromUrl(`/laru/hp?open=auto&site=${SITE}&id=${ONE}&cid=cmp_a`), { kind: 'hpScreen', screen: 'hp.aff.read', siteId: SITE, id: ONE, cid: 'cmp_a' });
+  assert.deepEqual(routeFromUrl(`/laru/hp?open=auto&site=${SITE}`), { kind: 'hpScreen', screen: 'hp.aff.auto', siteId: SITE });
+  assert.deepEqual(routeFromUrl('/laru/hp?open=auto&site=../x&cid=cmp_a'), { kind: 'tab', tab: 'hp', cid: 'cmp_a' }); assert.deepEqual(routeFromUrl(`/laru/seo?open=auto&site=${SITE}`), { kind: 'tab', tab: 'seo', cid: null });
+});
 test('外部 URL・独自のリンク・形の違うものは開かない（ホームへ）', () => {
   for (const u of [`https://evil.example/laruHP/contacts?site=${SITE}`, `laruhp://open?path=${encodeURIComponent(`/laruHP/contacts?site=${SITE}`)}`,
     `//evil.example/laruHP/contacts?site=${SITE}`, '/laruHP/contacts?site=../../x', '/laruHP/plans', 'javascript:alert(1)', 42, null, 'x'.repeat(600)]) {

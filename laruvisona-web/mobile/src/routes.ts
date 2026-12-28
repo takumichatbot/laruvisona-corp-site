@@ -6,7 +6,7 @@ export type AppRoute =
   /** HP の知らせ（問い合わせ・予約・注文）。会社の人みんなに届くので、その知らせの会社（cid）が付く。いまの会社と違えば切り替えてから開く（2026-12-22） */
   | { kind: 'contacts'; siteId: string; id?: string; cid?: string } | { kind: 'site'; siteId: string; cid?: string }
   /** HP の予約・注文の知らせ（2026-12-17）：その画面（サーバーの画面の記述）を開く。id：その 1 件（2026-12-27 から付く。無ければ一覧）・date：予約の日 */
-  | { kind: 'hpScreen'; screen: 'hp.booking' | 'hp.orders' | 'hp.analytics' | 'hp.heatmap'; siteId: string; id?: string; date?: string; cid?: string }
+  | { kind: 'hpScreen'; screen: 'hp.booking' | 'hp.orders' | 'hp.analytics' | 'hp.heatmap' | 'hp.aff.auto' | 'hp.aff.read'; siteId: string; id?: string; date?: string; cid?: string }
   /**
    * larubot の知らせ（larubot.tokyo 側の 28 回目の 4 章。HP のサーバーが端末へ送る）：
    * 電話の受付・チャットの会話・SEO の記事の 1 件、予約表、各タブ。cid＝その知らせの会社（いまの会社と違えば切り替えてから開く）
@@ -43,6 +43,9 @@ export function routeFromUrl(raw: unknown): AppRoute {
   if (ITEM_ID.test(visit)) return { kind: 'laruScreen', screen: 'bot.crm.visit', params: { id: visit }, cid };
   // open=follow：連絡する日の朝の知らせ（follow_day）。お客さまの名簿の、連絡する日が来ている方
   if (tab?.[1] === 'chat' && u.searchParams.get('open') === 'follow') return { kind: 'laruScreen', screen: 'bot.crm.contacts', params: { follow: 'due' }, cid };
+  // open=auto：自動で投稿（アフィリエイト）の知らせ。できた記事 1 本（id）か、自動で投稿の画面（この印を知らない前の版は、HP のタブを開く）
+  const autoSite = tab?.[1] === 'hp' && u.searchParams.get('open') === 'auto' ? u.searchParams.get('site') ?? '' : '', made = u.searchParams.get('id') ?? '';
+  if (UUID.test(autoSite)) return { kind: 'hpScreen', screen: UUID.test(made) ? 'hp.aff.read' : 'hp.aff.auto', siteId: autoSite, ...(UUID.test(made) ? { id: made } : {}), ...(cid ? { cid } : {}) };
   if (tab) return { kind: 'tab', tab: tab[1] as 'call' | 'chat' | 'hp' | 'seo', cid };
   // その 1 件（受付・会話・記事）。予約は 1 件を開く口がまだ無いので、予約表を開く（28 回目の 4 章）
   const item = /^\/laru\/(call\/receptions|chat\/conversations|seo\/articles)\/([^/]+)$/.exec(u.pathname);

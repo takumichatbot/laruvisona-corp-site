@@ -3793,9 +3793,11 @@ function hpContacts(siteId: string, back: () => void = () => void sitesScreen())
 /** 予約・注文の知らせから：そのサイトの予約管理・注文管理（戻るとサイトのホーム）。2026-12-17 */
 function hpScreenFromNotice(r: Extract<AppRoute, { kind: 'hpScreen' }>) {
   hpSite = r.siteId;
-  const booking = r.screen === 'hp.booking';
-  const list = () => laruScreen('hp', r.screen, { site: r.siteId, ...(r.date ? { date: r.date } : {}) }, () => void sitesScreen(), { title: booking ? '予約管理' : '注文管理' });
-  return r.id ? laruScreen('hp', booking ? 'hp.appointment' : 'hp.order', { site: r.siteId, id: r.id }, () => void list(), { title: booking ? '予約' : '注文' }) : list();
+  // 一覧の画面と、その 1 件の画面（読み込むまでの題）。自動で投稿の知らせは、できた記事 → 戻ると、自動で投稿の画面
+  const at = r.screen === 'hp.aff.read' ? 'hp.aff.auto' : r.screen, name = { 'hp.booking': '予約管理', 'hp.orders': '注文管理', 'hp.analytics': 'アクセス', 'hp.heatmap': '押された所', 'hp.aff.auto': '自動で投稿' }[at];
+  const one = at === 'hp.booking' ? ['hp.appointment', '予約'] : at === 'hp.orders' ? ['hp.order', '注文'] : at === 'hp.aff.auto' ? ['hp.aff.read', 'できた記事'] : null;
+  const list = () => laruScreen('hp', at, { site: r.siteId, ...(r.date ? { date: r.date } : {}) }, () => void sitesScreen(), { title: name });
+  return r.id && one ? laruScreen('hp', one[0], { site: r.siteId, id: r.id }, () => void list(), { title: one[1] }) : list();
 }
 
 /**
