@@ -489,7 +489,7 @@ export default function ServicesPage() {
                   <li key={r.href}>
                     <a href={r.href} target="_blank" rel="noopener noreferrer"
                       className="flex min-h-[56px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0f172a] px-4 py-3 text-sm hover:border-blue-400/40 transition-colors">
-                      <span><span className="font-bold text-white">{r.need}</span><span className="block text-xs text-slate-400 mt-0.5">{r.name}</span></span>
+                      <span><span className="font-bold text-white"><Phrase>{r.need}</Phrase></span><span className="block text-xs text-slate-400 mt-0.5">{r.name}</span></span>
                       <span aria-hidden="true" className="text-blue-300">→</span>
                     </a>
                   </li>
