@@ -14,7 +14,7 @@ const read = async (e: Env): Promise<MeetingAnswer | null> => { const r = await 
 /** 節の画面に足すひとことと、「出す日程調整」に入れる選び先 */
 export async function meetingParts(e: Env, block: SiteBlock): Promise<{ top: Block[]; field: (f: FieldDef) => FieldDef }> {
   const now = await read(e), d = (block.data ?? {}) as Data, note = meetingNote(now, d), options = meetingChoices(now?.items ?? [], d);
-  const open = MEETING_APP_SCREEN && (e.ver ?? 1) >= 4 ? { action: { label: '日程調整を開く', open: { laru: { service: 'chat' as const, screen: MEETING_APP_SCREEN } } } } : {};
+  const open = (e.ver ?? 1) >= 4 ? { action: { label: '日程調整を開く', open: { laru: { service: 'chat' as const, screen: MEETING_APP_SCREEN } } } } : {};
   return {
     top: note ? [{ type: 'note', ...note, ...open }] : [],
     field: (f) => (f.key === 'link' ? { ...f, options, ...(options.length ? {} : { hint: '1 本作ると、ここに出ます' }) } : f),

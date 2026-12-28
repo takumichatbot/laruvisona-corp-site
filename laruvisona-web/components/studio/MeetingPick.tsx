@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { Block } from '@/types/laruHP';
-import { meetingChoices, meetingId, meetingNote, meetingPatch, type MeetingAnswer } from '@/lib/meetings';
+import { MEETING_WEB, meetingChoices, meetingId, meetingNote, meetingPatch, type MeetingAnswer } from '@/lib/meetings';
 
 export type MeetingState = { answer: MeetingAnswer | null; loading: boolean; retry: () => void };
 
@@ -45,7 +45,10 @@ export default function MeetingPick({ block, state, label, hint, onData }: { blo
       {note && (
         <div role="status" className={`mt-2 rounded-lg border p-3 text-[12px] leading-relaxed ${note.tone === 'warn' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
           <p className="m-0">{note.text}</p>
-          <button type="button" onClick={state.retry} className="mt-1 min-h-11 text-[12px] font-bold text-sky-700 hover:underline">もう一度読む</button>
+          <div className="mt-1 flex flex-wrap gap-x-5">
+            <a href={MEETING_WEB} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-[12px] font-bold text-sky-700 hover:underline">日程調整の画面を開く ↗</a>
+            <button type="button" onClick={state.retry} className="min-h-11 text-[12px] font-bold text-sky-700 hover:underline">もう一度読む</button>
+          </div>
         </div>
       )}
     </div>

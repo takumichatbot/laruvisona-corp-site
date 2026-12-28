@@ -5,18 +5,18 @@
   ・お店の予約（メニュー・担当・席）は、HP の「予約」の節。ここは、人と人の打ち合わせ
   ・公開した HTML には、箱（data-lhp-meet＝リンクの番号）を入れておき、配信のときに部品（<laru-schedule>）に替える（withMeetings）
   ・見本の時間を出すのは、編集の画面のプレビューだけ。サイトを見る人に、うその空き時間を見せない
-  ・larubot の一段目が本番に出るまでは、足せる節の一覧に出さない（MEETINGS_LIVE）
+  ・larubot の日程調整は 12/28 に三段目まで本番に出たので、足せる節の一覧に出している（MEETINGS_LIVE）
 */
 import { escapeHtml, jsonForScript } from './safe-markup';
 import { isWordLang } from './site-words-run';
 
-/** 公開しているか。larubot の一段目（本番）を、実際のサイトで確かめてから true にする */
-export const MEETINGS_LIVE = false;
-/** 足せる節の一覧に出すか（隔離の確かめでは NEXT_PUBLIC_LARUHP_MEETINGS_PREVIEW=1。画面とサーバーで同じ答えになる名前にしてある） */
-export const meetingsLive = (): boolean => MEETINGS_LIVE || process.env.NEXT_PUBLIC_LARUHP_MEETINGS_PREVIEW === '1';
+/** 足せる節の一覧に出すか。2026-12-28 の夜から出している（larubot「Web の返事 21」） */
+export const MEETINGS_LIVE: boolean = true;
+export const meetingsLive = (): boolean => MEETINGS_LIVE;
 
-/** LARU アプリの中の「日程調整」の画面の名前（larubot の画面）。まだ聞いていないので、分かるまでは、行き方を文で書く（文書 035 の 6 章） */
-export const MEETING_APP_SCREEN: string | null = null;
+/** 「日程調整」の画面：LARU アプリの中（larubot の画面）と、Web。どちらも、ログインしていなければ、ログインのあとに開く（larubot「Web の返事 21」の 1 章） */
+export const MEETING_APP_SCREEN = 'bot.meetings';
+export const MEETING_WEB = 'https://larubot.tokyo/meetings';
 
 /** 部品のファイル。1 ページに 1 回でよい */
 export const MEETING_SCRIPT = 'https://larubot.tokyo/static/schedule.js';
@@ -59,7 +59,7 @@ export type MeetingAnswer = MeetingLinks & { state: 'ok' | 'down' | 'off' };
 
 /** 編集の画面に出す文（Web とアプリで同じ） */
 export const MEETING_WORDS = {
-  none: '日程調整のリンクが、まだありません。LARU アプリの「チャット」のメニューから「日程調整」を開いて 1 本作ると、ここで選べます。',
+  none: '日程調整のリンクが、まだありません。「日程調整」（LARU アプリでは「チャット」のメニューの中）で 1 本作ると、ここで選べます。',
   down: 'いま、日程調整のリンクを読めませんでした。少し待ってから、もう一度開いてください。選んであるリンクは、そのままです。',
   gone: '選んであったリンクが、LARUbot に見つかりません。もう一度選んで、公開し直してください。',
   stopped: 'このリンクは、LARUbot で受付を止めています。もう一度受け付けるには、LARUbot の「日程調整」で始めてください。',
