@@ -159,7 +159,7 @@ test('お店が入れた予約は、お店に知らせない・メールアド�
   assert.match(notify, /const byShop = event\.action === "entered"/); assert.match(notify, /if \(completed && !byShop\)/); assert.match(notify, /from: mailFrom\(site\.name\)/);
   assert.match(read('lib/scheduling/server.ts'), /if \(!isBookingMailKey\(id, token\)\) return hash\(token\);/);
   const page = read('components/scheduling/PublicBooking.tsx');
-  assert.match(page, /!found\.length && d\.nextDay && !picked\.current/, '自分で日付を選ぶ前だけ、空いている日へ進む');
+  assert.match(page, /!open\.length && d\.nextDay && auto\.current && !picked\.current/, '自分で日付を選ぶ・週を動かす前だけ、空いている週へ進む');
   // 開いたままのページで、メールのリンクを開いたときも読み直す。取り消しの確かめは、ページの中で聞く（アプリの中のブラウザでは、小窓が出ないことがある）
   assert.match(page, /addEventListener\("hashchange", again\)/); assert.doesNotMatch(page, /[^.\w]confirm\(/);
   assert.equal(priceText(0), '無料'); assert.equal(priceText(6600), '6,600円');

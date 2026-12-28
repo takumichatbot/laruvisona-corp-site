@@ -1,4 +1,5 @@
 import type { Page, SiteSettings } from '@/types/laruHP';
+import type { SampleBooking } from './booking';
 
 export type SampleLang = 'en' | 'zh' | 'ko';
 /** 見本のチャット：押した（書いた）ことに、決まった答えを返す。to はページの id（# の行き先） */
@@ -23,5 +24,7 @@ export type SampleSite = {
   /** 訳（言葉 → 日本語の文 → 訳）。お客さまのサイトの「多言語翻訳」が作る対応表と同じ形 */
   words?: Partial<Record<SampleLang, Record<string, string>>>;
   posts?: SamplePost[];
+  /** 予約の画面（/demo/<slug>/reserve）の中身。予約の節（mode: schedule）を置いた見本だけ */
+  booking?: SampleBooking;
   chat?: { hello: string; talks: SampleTalk[] };
 };

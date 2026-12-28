@@ -16,6 +16,20 @@ import './demo.css';
 type Shown = { slug: string; industry: string; kind: string; name: string; lead: string; pages: Array<[path: string, name: string]>; langs: string[]; does: Array<[what: string, note: string]>; /** 作りはじめる所 */ start: [path: string, text: string]; note: string };
 const SHOWN: Shown[] = [
   {
+    slug: 'yuian', industry: 'beauty', kind: '美容室・サロン', name: '結い庵',
+    lead: '席が三つの、予約制の美容室。空いている時間を見て、担当の人を選んで、その場で予約が入るところまで触れます。',
+    pages: [['', 'はじめに'], ['/menu', 'メニュー'], ['/style', '髪の例'], ['/salon', '人と店'], ['/yoyaku', 'ご予約']],
+    langs: ['ja'],
+    does: [
+      ['空いている時間から選んで、その場で予約が入ります。変更も、取り消しもできます', 'すべてのプラン'],
+      ['予約が入ると、お店とお客さまの両方に、確認のメールが届きます', 'すべてのプラン'],
+      ['「今週、空いていますか？」には、チャットが夜中でも答えます', 'Lite から'],
+      ['写真は AI で作りました。写っている人も、実在しません', 'すべてのプラン'],
+    ],
+    start: ['/laruHP/studio?industry=beauty&sample=yuian', 'この形で作りはじめる'],
+    note: '見本のために作った、架空の美容室です。予約は、お使いのブラウザの中だけに残ります。メールも届きません。チャットは、決まった答えを返します。',
+  },
+  {
     slug: 'ryokan', industry: 'hotel', kind: '旅館・ホテル', name: '旅宿 みなも',
     lead: '沢沿いに六室だけの、山の宿。泊まる一日を写真で見せて、空き状況の問い合わせまで迷わず進めるようにしています。',
     pages: [['', 'はじめに'], ['/rooms', 'お部屋'], ['/bath', '湯'], ['/dinner', 'お食事'], ['/guide', 'ご案内'], ['/stay', 'ご予約']],
@@ -147,7 +161,7 @@ export default function DemoClient({ samplesAt }: { samplesAt: string }) {
       <main>
         <div className="dm-head">
           <h1>完成したサイトを、<br /><em>先に歩いてみる。</em></h1>
-          <p>LARU HP の部品だけで作った、見本のサイトです。<br />ページを移る。言葉を替える。チャットで聞く。フォームを送る。<br />ひと通り、このまま動きます。</p>
+          <p>LARU HP の部品だけで作った、見本のサイトです。<br />ページを移る。予約を入れる。言葉を替える。チャットで聞く。<br />ひと通り、このまま動きます。</p>
         </div>
         {SHOWN.map((s, i) => <Sample key={s.slug} s={s} at={samplesAt} first={i === 0} />)}
         <section className="dm-more" aria-labelledby="dm-more">

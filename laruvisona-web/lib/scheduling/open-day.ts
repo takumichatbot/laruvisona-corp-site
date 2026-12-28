@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { jstDay, type ScheduleConfig } from './config';
 
-const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** 見に行く日（お休み・担当者が全員お休みの日を除く。先の日付から max 日まで） */
 export function candidateDays(c: ScheduleConfig, serviceId: string, staffId: string, from: string, today = jstDay(), max = 45): string[] {
   const service = c.services.find((s) => s.id === serviceId);
@@ -32,4 +32,23 @@ export async function nextOpenDay(db: Pick<SupabaseClient, 'rpc'>, site: string,
     if (at >= 0) return days[i + at];
   }
   return null;
+}
+/** 1 日分。open：受ける日（slots が空なら、埋まっている）・closed：お休み・out：まだ（もう）受けていない日 */
+export type OpenDay = { day: string; state: 'open' | 'closed' | 'out'; slots: Array<{ startsAt: string; endsAt: string }> };
+/**
+ * 続きの何日かの空きを、日ごとに（お客さまの予約のページの、週の表）。2026-12-28
+ * 前は、日付を 1 日ずつ選んで、空いているかを確かめていた。お休みの日は、問い合わせずに返す
+ */
+export async function openDays(db: Pick<SupabaseClient, 'rpc'>, site: string, c: ScheduleConfig, o: { serviceId: string; staffId?: string; from: string; days: number; ignore?: string | null }, today = jstDay()): Promise<OpenDay[]> {
+  const list = Array.from({ length: o.days }, (_, i) => addDays(o.from, i)), last = addDays(today, c.advanceDays);
+  const open = new Set(candidateDays(c, o.serviceId, o.staffId ?? '', o.from, today).filter((d) => d <= list[list.length - 1]));
+  const found = new Map<string, OpenDay['slots']>(), ask = list.filter((d) => open.has(d));
+  for (let i = 0; i < ask.length; i += 5) await Promise.all(ask.slice(i, i + 5).map(async (day) => {
+    const r = await db.rpc('hp_schedule_slots', { p_site: site, p_day: day, p_service: o.serviceId, p_staff: o.staffId || null, p_ignore: o.ignore ?? null });
+    if (r.error) throw r.error;
+    // 担当者がいくつもあるときは、同じ時間が人数分返る。時間は 1 つに
+    const seen = new Set<string>();
+    found.set(day, ((r.data ?? []) as Array<{ starts_at: string; ends_at: string }>).flatMap((s) => (seen.has(s.starts_at) ? [] : (seen.add(s.starts_at), [{ startsAt: s.starts_at, endsAt: s.ends_at }]))));
+  }));
+  return list.map((day) => ({ day, state: day < today || day > last ? 'out' : open.has(day) ? 'open' : 'closed', slots: found.get(day) ?? [] }));
 }

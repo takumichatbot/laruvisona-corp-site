@@ -59,11 +59,11 @@ await check('見本を見比べて、別の見本から来たとき：質問に�
 });
 await check('業種だけで来たとき：いつもの見せ方が選ばれていて、見本の形も選べる。見本の無い業種には出ない。業種のちがう見本は使わない', async () => {
   await start('industry=hotel'); await next(); const hotel = await options(); is(hotel[0] === '見本「旅宿 みなも」と同じ形' && hotel.filter((x) => x.endsWith('*')).length === 1, hotel.join('・'));
-  await start('industry=beauty&sample=kissa'); await next(); const beauty = await options(); is(!beauty.some((x) => x.includes('見本')), beauty.join('・'));
+  await start('industry=dental&sample=kissa'); await next(); const dental = await options(); is(!dental.some((x) => x.includes('見本')), dental.join('・'));
 });
 await check('見本の札に「この形で作る」。一覧のボタンも、同じ所へ', async () => {
   await p.goto(`${API}/hp-sample/kissa`); is((await p.locator('.sx-make').getAttribute('href')).endsWith('/laruHP/studio?industry=restaurant&sample=kissa'), await p.locator('.sx-make').getAttribute('href')); await p.screenshot({ path: `${OUT}/7-tag.png` });
-  await p.goto(`${API}/laruHP/demo`); const hrefs = await p.locator('a', { hasText: 'この形で作りはじめる' }).evaluateAll((xs) => xs.map((x) => new URL(x.href).search)); eq(hrefs, ['?industry=hotel&sample=ryokan', '?industry=construction&sample=kurashi', '?industry=restaurant&sample=kissa'], '一覧');
+  await p.goto(`${API}/laruHP/demo`); const hrefs = await p.locator('a', { hasText: 'この形で作りはじめる' }).evaluateAll((xs) => xs.map((x) => new URL(x.href).search)); eq(hrefs, ['?industry=beauty&sample=yuian', '?industry=hotel&sample=ryokan', '?industry=construction&sample=kurashi', '?industry=restaurant&sample=kissa'], '一覧');
   await p.setViewportSize({ width: 390, height: 844 }); await p.goto(`${API}/hp-sample/kissa`); await p.waitForTimeout(600); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'はみ出し'); await p.screenshot({ path: `${OUT}/8-tag-phone.png` });
 });
 await p.setViewportSize({ width: 1360, height: 900 }); await p.goto(`${API}/laruHP/dashboard`); await wipe();

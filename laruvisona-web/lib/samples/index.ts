@@ -22,8 +22,9 @@ import { daidokoro } from './daidokoro';
 import { kissa } from './kissa';
 import { kurashi } from './kurashi';
 import { ryokan } from './ryokan';
+import { yuian } from './yuian';
 
-export const SAMPLES: readonly SampleSite[] = [ryokan, kurashi, kissa, daidokoro];
+export const SAMPLES: readonly SampleSite[] = [yuian, ryokan, kurashi, kissa, daidokoro];
 export const sampleOf = (slug: string): SampleSite | null => SAMPLES.find((s) => s.slug === slug) ?? null;
 
 /** 公開したサイトの settings_json と同じ形（訳は translations に入る） */
@@ -59,7 +60,9 @@ export function sampleView(s: SampleSite, o: { page: string; base: string; lang?
   if (!served || served === 'none') return null;
   const meta = publicPages(whole).find((x) => x.id === served.id);
   const { html: carded } = affiliatePage(served.html, readAffiliate(settings), { live: true, siteName: s.name });
-  const listed = quiet(hasNewsBox(carded) ? fillNews(carded, posts(s), o.base) : carded);
+  // 予約の節の「空き時間を見て予約する」は、見本の予約の画面へ（お客さまのサイトでは、そのサイトの /reserve へ行く）
+  const booked = s.booking ? carded.replace(/href="#booking"(?= class="lhp-sticky-cta-btn")/g, `href="${o.base}/reserve"`) : carded;
+  const listed = quiet(hasNewsBox(booked) ? fillNews(booked, posts(s), o.base) : booked);
   const say = (t: string) => (map ? translateOne(map, t) ?? t : t);
   const url = (id: string) => served.link(id) ?? '#';
   return {

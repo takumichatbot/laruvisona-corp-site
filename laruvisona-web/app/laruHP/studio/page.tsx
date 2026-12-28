@@ -1532,7 +1532,7 @@ function StudioInner() {
         <button className="se-compare-toggle" type="button" disabled={uploads>0||!accountResolved} onClick={comparisonBase?openComparison:keepComparison}>{comparisonBase?'案を見比べる':'いまの案を残す'}<span aria-hidden="true">◫</span></button>
         <button className="se-wide-toggle" type="button" aria-pressed={widePreview} onClick={()=>setWidePreview(v=>!v)}>{widePreview?'編集に戻る':'大きく見る'}<span aria-hidden="true">{widePreview?'↙':'↗'}</span></button>
       </div>
-      {/* スマホ：編集の欄は下のシートの中なので、例文の案内は完成像の上にも出す */}
+      {/* スマホ：例文の案内は、完成像の上に出す（一覧・入力の欄を開いているあいだは、しまって場所を空ける） */}
       {examples.length > 0 && !filling && (
         <div className="df-strip" data-examples-strip><span>例文のままの所が、あと {examples.length} か所あります</span><button type="button" onClick={() => setFilling(true)}>AI でまとめて作る</button></div>
       )}
@@ -1588,7 +1588,8 @@ function StudioInner() {
             {panel === 'block' && !fromReady && examples.length > 0 && (
               <div className="df-banner" data-examples>
                 <b>例文のままの所が、あと {examples.length} か所あります</b>
-                <span>{placesText(examples, 20, site.pages.map(pg => pg.name))}</span>
+                {/* ページがいくつもあると、場所の並びだけで画面の半分になる。たたんでおく */}
+                {site.pages.length > 1 ? <details><summary>どこにあるかを見る</summary><span>{placesText(examples, 40, site.pages.map(pg => pg.name))}</span></details> : <span>{placesText(examples, 20)}</span>}
                 <button type="button" data-open-fill onClick={() => setFilling(true)}>AI で文章をまとめて作る</button>
               </div>
             )}
