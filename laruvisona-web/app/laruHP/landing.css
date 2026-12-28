@@ -669,6 +669,7 @@
 .lp-contract > a {
   display: inline-flex;
   gap: 8px;
+  margin-right: 28px; /* 2 つのリンクが、つながって見えないように */
   align-items: center;
   min-height: 44px;
   border-bottom: 1px solid #cbd4e8;
