@@ -119,11 +119,13 @@ test('編集欄が無い項目の例文は「これまでの編集画面で直�
   assert.match(t.action, /これまでの編集画面/);
 });
 
-test('2ページ目以降の指摘は、この画面では開かない（これまでの編集画面で直す）', () => {
+test('2ページ目以降の指摘も、この画面で開ける（2026-12-28 に、制作スタジオがどのページも直せるようになった）。この画面に無い項目だけ、これまでの編集画面へ', () => {
   const pages = [...pageOf(block('a', 'heading', { text: '本人の見出し' })), { id: 'p2', name: '会社案内', blocks: [block('b', 'heading', { text: '見出しを入力' })] } as unknown as Page];
   const [t] = readinessTargets(pages);
   assert.equal(t.pageIndex, 1);
-  assert.equal(t.editable, false);
+  assert.equal(t.editable, true);
+  const old = readinessTargets([...pages.slice(0, 1), { id: 'p3', name: '前の節', blocks: [block('c', 'heading', { text: '本人の見出し', memo: '見出しを入力' })] } as unknown as Page]);
+  assert.deepEqual(old.map((x) => [x.pageIndex, x.editable]), [[1, false]]);
 });
 
 test('書き方の案内：業種別（工務店・美容・飲食）と共通。業種が無ければ共通。数字の例を出さない', () => {

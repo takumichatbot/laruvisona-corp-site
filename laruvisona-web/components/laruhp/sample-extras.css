@@ -9,6 +9,7 @@
 .sx-tag b{color:#0f172a;font-weight:700}
 .sx-tag a{padding:13px 10px;color:#0369a1;font-weight:700;text-decoration:none;white-space:nowrap}
 .sx-tag a:hover{text-decoration:underline}
+.sx-tag .sx-make{margin-left:2px;padding:9px 14px;border-radius:8px;background:#3f55e6;color:#fff}
 .sx-tag-small{padding:0;box-shadow:0 2px 10px rgba(15,23,42,.1)}
 .sx-tag-small button{padding:10px 14px;min-height:44px;border:0;background:none;cursor:pointer;color:#475569}
 .sx-open{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));z-index:9990;display:flex;align-items:center;gap:9px;height:54px;padding:0 22px 0 18px;border:0;border-radius:27px;background:var(--sx-accent);color:var(--sx-on)!important;font-weight:600!important;letter-spacing:.06em;box-shadow:0 10px 30px rgba(0,0,0,.22);cursor:pointer;transition:transform .2s ease}
@@ -39,6 +40,8 @@
   .sx-tag{left:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding-left:12px;gap:0;max-width:calc(100vw - 92px)}
   .sx-tag p{flex-direction:column;gap:0;line-height:1.5;font-size:11px}
   .sx-tag a{padding:13px 6px 13px 12px;font-size:11px}
+  .sx-tag .sx-all{display:none}
+  .sx-tag .sx-make{margin-left:12px;padding:9px 11px}
   .sx-tag .sx-x{width:36px}
   .sx-open{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:56px;height:56px;padding:0;justify-content:center;border-radius:28px}
   .sx-open span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

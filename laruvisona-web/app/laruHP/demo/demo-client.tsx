@@ -26,7 +26,7 @@ const SHOWN: Shown[] = [
       ['見ているページのまま、英語・中国語・韓国語に替わります', 'HP + Bot + SEO'],
       ['写真は AI で作りました。LARU HP の中でも作れます', 'すべてのプラン'],
     ],
-    start: ['/laruHP/studio?industry=hotel', 'この業種で作りはじめる'],
+    start: ['/laruHP/studio?industry=hotel&sample=ryokan', 'この形で作りはじめる'],
     note: '見本のために作った、架空の宿です。フォームは、送ってもどこにも届きません。チャットは、決まった答えを返します。',
   },
   {
@@ -40,7 +40,7 @@ const SHOWN: Shown[] = [
       ['費用や土地のことは、チャットが答えます', 'Lite から'],
       ['写真は AI で作りました。LARU HP の中でも作れます', 'すべてのプラン'],
     ],
-    start: ['/laruHP/studio?industry=construction', 'この業種で作りはじめる'],
+    start: ['/laruHP/studio?industry=construction&sample=kurashi', 'この形で作りはじめる'],
     note: '見本のために作った、架空の工務店です。建てた家も、費用も、作ったものです。フォームは、送ってもどこにも届きません。チャットは、決まった答えを返します。',
   },
   {
@@ -54,7 +54,7 @@ const SHOWN: Shown[] = [
       ['何時まで開いているか、仕事をしてもいいかは、チャットが答えます', 'Lite から'],
       ['写真は AI で作りました。LARU HP の中でも作れます', 'すべてのプラン'],
     ],
-    start: ['/laruHP/studio?industry=restaurant', 'この業種で作りはじめる'],
+    start: ['/laruHP/studio?industry=restaurant&sample=kissa', 'この形で作りはじめる'],
     note: '見本のために作った、架空のお店です。フォームは、送ってもどこにも届きません。チャットは、決まった答えを返します。',
   },
   {

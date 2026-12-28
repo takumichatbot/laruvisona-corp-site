@@ -61,6 +61,7 @@ import DesignAssistant from '@/components/studio/DesignAssistant';
 import LinkPick, { LINK_KEYS, LinkPlace } from '@/components/studio/LinkPick';
 import PageList from '@/components/studio/PageList';
 import { showPage } from '@/lib/page-switch';
+import { SAMPLE_OF_INDUSTRY } from '@/lib/samples/paths';
 import { BusinessFactsPanel, FactSuggest } from '@/components/studio/BusinessFacts';
 import { applyDesignPlan, type DesignChangePlan } from '@/lib/design-change';
 import { normalizeBusinessFacts, factsFromIntake, hasFacts, factsForSection, type BusinessFacts } from '@/lib/business-facts';
@@ -544,6 +545,9 @@ function clearDraft(siteId: string | null): void {
   try { window.localStorage.removeItem(draftKey(siteId)); } catch { /* 消せなくても困らない */ }
 }
 
+/** 見本の一覧から来たとき、その業種の見本だけを使う（業種を選び直したら、いつもの始め方） */
+const sampleFor = (slug: string | null, industry: string): string | null => (slug && SAMPLE_OF_INDUSTRY[industry] === slug ? slug : null);
+
 const studioMobile = () => window.matchMedia('(max-width:900px)').matches;
 const studioServerMobile = () => false;
 const subscribeStudioMobile = (notify:()=>void) => {const mq=window.matchMedia('(max-width:900px)');mq.addEventListener('change',notify);return()=>mq.removeEventListener('change',notify)};
@@ -551,6 +555,8 @@ function StudioInner() {
   const params = useSearchParams();
   const siteIdParam = params.get('siteId');
   const creationParam = params.get('creation');
+  /** 見本の一覧（laruhp.com/demo）で「この形で作りはじめる」を押した見本。新しいサイトのときだけ使う */
+  const sampleParam = !siteIdParam && /^[a-z0-9-]{1,40}$/.test(params.get('sample') ?? '') ? params.get('sample') : null;
   // 下書きは初期描画では読まず、利用者の照合が済んだ後にだけ復元する。
 
   /* 案内ページなどで見せ方を選んでから来た場合、その選択を引き継ぐ。
@@ -1247,12 +1253,13 @@ function StudioInner() {
   }, [siteId]);
 
   /* ── ヒアリングから、はじめの形を作る ── */
-  const buildFromIntake = useCallback((presetId: string) => {
+  const buildFromIntake = useCallback(async (presetId: string) => {
     // 置き換える中身があるときだけ確かめる（一覧の「新しいサイト」は空のページを1枚持っている）
     if (site.pages.some(pg => (pg.blocks ?? []).length > 0) && !confirm('入力したお店の情報と選んだ見せ方から作り直します。編集した内容を置き換えてもよろしいですか？')) return;
     // 使ったら持ち越さない
     clearDesignChoice();
-    const made = makeStarterSite(intake, presetId);
+    // 見本と同じ形（lib/samples/start.ts）。見本の中身は大きいので、選んだときだけ読む
+    const made = ((presetId.startsWith('sample:') && (await import('@/lib/samples/start')).makeFromSample(presetId.slice(7), intake)) || makeStarterSite(intake, presetId)) as StudioSite;
     // 最初の質問で本人が打った答え（地域・来てほしい人・ひとこと）だけを、会社の情報として控える
     const facts = factsFromIntake(intake);
     resetSite(hasFacts(facts) ? { ...made, settings: { ...made.settings, businessFacts: facts } } : made);
@@ -1358,8 +1365,8 @@ function StudioInner() {
     );
   }
 
-  if (step === 'intake') return <>{creationNote&&<p className="sc-creation-note" role="status">{creationNote}</p>}<StudioIntake intake={intake} setIntake={setIntake} onNext={() => setStep('mood')} /></>;
-  if (step === 'mood') return <>{creationNote&&<p className="sc-creation-note" role="status">{creationNote}</p>}<StudioMood intake={intake} onBack={() => setStep('intake')} onPick={buildFromIntake} fromLp={handoff} /></>;
+  if (step === 'intake') return <>{creationNote&&<p className="sc-creation-note" role="status">{creationNote}</p>}<StudioIntake intake={intake} setIntake={setIntake} onNext={() => setStep('mood')} sample={sampleFor(sampleParam, intake.industry)} /></>;
+  if (step === 'mood') return <>{creationNote&&<p className="sc-creation-note" role="status">{creationNote}</p>}<StudioMood intake={intake} onBack={() => setStep('intake')} onPick={(id) => void buildFromIntake(id)} fromLp={handoff} fromSample={sampleFor(sampleParam, intake.industry)} /></>;
 
   /* 見た目の変更計画（言葉で直す・参考画像から・公開前の見直し）の採用。1回の setSite＝1回の取り消し。
      計画を作ったあとに同じ欄が変わっていたら当てない（古い案で新しい状態を上書きしない） */

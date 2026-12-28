@@ -31,6 +31,7 @@ import {
 import { exportToHTML } from "@/lib/html-export";
 import { withPreviewBridge } from "@/lib/preview-frame";
 import { cleanIncomingText } from "@/lib/safe-markup";
+import type { StartSample } from "@/lib/samples/start";
 import { useHydrated } from "@/lib/use-hydrated";
 import "./studio-start.css";
 
@@ -63,6 +64,19 @@ const subscribeMobile = (callback: () => void) => {
   return () => mq.removeEventListener("change", callback);
 };
 
+/* 見本のサイトと同じ形ではじめる（lib/samples/start.ts）。見本の中身は大きいので、使う画面でだけ読む */
+type StartModule = typeof import("@/lib/samples/start");
+function useSampleStart(on: boolean): StartModule | null {
+  const [mod, setMod] = useState<StartModule | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    void import("@/lib/samples/start").then((m) => { if (alive) setMod(m); }).catch(() => undefined);   // 読めなくても、いつもの見せ方は選べる
+    return () => { alive = false; };
+  }, [on]);
+  return mod;
+}
+
 function StarterPreview({
   intake,
   presetId,
@@ -88,8 +102,9 @@ function StarterPreview({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const start = useSampleStart(presetId.startsWith("sample:"));
   const source = useMemo(() => {
-    const s = makeStarterSite(intake, presetId);
+    const s = (presetId.startsWith("sample:") && start?.makeFromSample(presetId.slice(7), intake)) || makeStarterSite(intake, presetId);
     return withPreviewBridge(
       exportToHTML(
         s.pages,
@@ -98,7 +113,7 @@ function StarterPreview({
         s.name,
       ),
     );
-  }, [intake, presetId]);
+  }, [intake, presetId, start]);
   const frameWidth = device === "pc" ? 1100 : 390,
     scale = Math.min(1, width / frameWidth);
   return (
@@ -160,7 +175,10 @@ export function StudioIntake({
   intake,
   setIntake,
   onNext,
+  sample,
 }: {
+  /** 見本の一覧から来たとき：その見本（完成イメージも、その形で出す） */
+  sample?: string | null;
   intake: IntakeAnswers;
   setIntake: Dispatch<SetStateAction<IntakeAnswers>>;
   onNext: () => void;
@@ -355,7 +373,7 @@ export function StudioIntake({
               <span>入力すると、ここが変わります</span>
               <span>完成イメージ</span>
             </div>
-            <StarterPreview intake={shown} presetId="refined" />
+            <StarterPreview intake={shown} presetId={sample ? `sample:${sample}` : "refined"} />
             <div className="ls-live-foot">
               <span>01</span>
               <p>
@@ -378,7 +396,10 @@ export function StudioMood({
   onBack,
   onPick,
   fromLp,
+  fromSample,
 }: {
+  /** 見本の一覧で選んだ見本（lib/samples/start.ts） */
+  fromSample?: string | null;
   intake: IntakeAnswers;
   onBack: () => void;
   onPick: (preset: string) => void;
@@ -387,10 +408,14 @@ export function StudioMood({
   const valid = DESIGN_PRESETS.some((p) => p.id === fromLp)
     ? fromLp!
     : "refined";
-  const [selected, setSelected] = useState(valid);
-  const ordered = [...DESIGN_PRESETS].sort(
-    (a, b) => Number(b.id === valid) - Number(a.id === valid),
-  );
+  const [selected, setSelected] = useState(fromSample ? `sample:${fromSample}` : valid);
+  /* この業種に見本のサイトがあれば、その形でも始められる。ページの分け方・写真・色・書体が同じで、言葉だけを自分のものに替える */
+  const start = useSampleStart(true);
+  const sample: StartSample | null = start?.sampleForIndustry(intake.industry) ?? null;
+  const ordered = [
+    ...(sample ? [{ id: `sample:${sample.slug}`, name: `見本「${sample.name}」と同じ形`, note: `${sample.pages} ページ。写真・色・書体も同じ形で始めて、言葉を替えます`, bg: String(sample.design.bg), ink: String(sample.design.ink), accent: String(sample.design.accent), serif: ["mincho", "kaisei"].includes(sample.fontFamily), picked: !!fromSample }] : []),
+    ...[...DESIGN_PRESETS].sort((a, b) => Number(b.id === valid) - Number(a.id === valid)).map((p) => ({ id: p.id, name: p.name, note: p.note, bg: p.design.bg, ink: p.design.ink, accent: p.design.accent, serif: p.fontFamily === "mincho", picked: fromLp === p.id })),
+  ];
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   return (
     <div className="ls-start">
@@ -451,18 +476,17 @@ export function StudioMood({
                 <span
                   className="ls-swatch"
                   style={{
-                    background: p.design.bg,
-                    color: p.design.ink,
-                    fontFamily:
-                      p.fontFamily === "mincho" ? "serif" : "sans-serif",
+                    background: p.bg,
+                    color: p.ink,
+                    fontFamily: p.serif ? "serif" : "sans-serif",
                   }}
                 >
-                  あ<span style={{ background: p.design.accent }} />
+                  あ<span style={{ background: p.accent }} />
                 </span>
                 <span>
                   <strong>
                     {p.name}
-                    {fromLp === p.id && <small>案内で選んだもの</small>}
+                    {p.picked && <small>案内で選んだもの</small>}
                   </strong>
                   <span>{p.note}</span>
                 </span>

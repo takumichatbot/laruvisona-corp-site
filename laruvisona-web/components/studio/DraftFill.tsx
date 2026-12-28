@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoaderCircle, Plus, Sparkles, X } from 'lucide-react';
 import type { Page } from '@/types/laruHP';
 import {
-  FILL_KEYS, FILL_LABEL, FILL_MAX, applyFill, fillExample, fillPlan, planIsEmpty,
+  FILL_KEYS, FILL_LABEL, FILL_MAX, LIST_COLS, applyFill, fillExample, fillPlan, planIsEmpty,
   type FillAnswers, type FillInput, type FillPlan, type FillQa, type FillResult, type FillRow,
 } from '@/lib/draft-fill';
 import { businessInfoFill } from '@/lib/business-info-fill';
@@ -139,7 +139,7 @@ export default function DraftFill({ site, businessInfo, onApply, onClose }: Prop
                     </label>
                   ))}
                   {lists.map((l) => {
-                    const rows = draft.lists?.[l.id] ?? []; const faq = l.type === 'faq' || isFaq(rows);
+                    const rows = draft.lists?.[l.id] ?? []; const faq = l.type === 'faq' || isFaq(rows); const cols = l.type === 'faq' ? null : LIST_COLS[l.type];
                     return (
                       <div key={l.id} className="df-rows">
                         {rows.map((r, i) => (
@@ -149,8 +149,8 @@ export default function DraftFill({ site, businessInfo, onApply, onClose }: Prop
                               <label><span>答え</span><textarea rows={2} maxLength={500} value={r.a} onChange={(e) => setRow(l.id, i, 'a', e.target.value)} /></label>
                             </> : <>
                               <label><span>名前</span><input type="text" maxLength={80} value={r.name} onChange={(e) => setRow(l.id, i, 'name', e.target.value)} /></label>
-                              <label><span>料金</span><input type="text" maxLength={80} value={r.price} placeholder="例：5,500円" onChange={(e) => setRow(l.id, i, 'price', e.target.value)} /></label>
-                              <label className="df-wide"><span>説明</span><textarea rows={2} maxLength={400} value={r.description} onChange={(e) => setRow(l.id, i, 'description', e.target.value)} /></label>
+                              {cols?.price !== false && <label><span>料金</span><input type="text" maxLength={80} value={r.price} placeholder="例：5,500円" onChange={(e) => setRow(l.id, i, 'price', e.target.value)} /></label>}
+                              {cols?.description !== false && <label className="df-wide"><span>説明</span><textarea rows={2} maxLength={400} value={r.description} onChange={(e) => setRow(l.id, i, 'description', e.target.value)} /></label>}
                             </>}
                             <button type="button" className="df-drop" onClick={() => dropRow(l.id, i)} aria-label={`${i + 1} 件目を消す`}>消す</button>
                           </div>

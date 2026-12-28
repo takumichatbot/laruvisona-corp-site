@@ -19,7 +19,7 @@ import { contactItems, formVia, hasOwnItems } from './contact-items';
 import { hasPlaceholderText, isPlaceholderText } from './placeholder-text';
 import { BLOCK_DEFS } from './studio-schema';
 import { isStarterSamplePhoto } from './studio-image';
-import { readinessTargets, type FixTarget } from './readiness-targets';
+import { readinessTargets, sectionName, type FixTarget } from './readiness-targets';
 
 export type ReadyLevel = 'must' | 'better';
 
@@ -284,6 +284,7 @@ export function placeholderPlaces(pages: Page[]): string[] {
       const prev = list[i - 1];
       const title = (v: unknown) => (typeof v === 'string' && v.trim() && !isPlaceholderText(v) ? v.trim() : '');
       let name = title(data.heading)
+        || (b.type === 'info-table' ? title(sectionName(list, i)) : '')   // 写真のすぐ下の表は、写真の題で呼ぶ（lib/readiness-targets.ts）
         || (prev?.type === 'heading' ? title(d(prev).text) : '')
         || BLOCK_DEFS[b.type]?.label || '節';
       let hit = hasPlaceholderText(data) || (prev?.type === 'heading' && hasPlaceholderText(d(prev)));

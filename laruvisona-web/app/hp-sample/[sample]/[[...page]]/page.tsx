@@ -5,8 +5,9 @@ import PostArticle from '@/components/PostArticle';
 import PublishedSite from '@/components/PublishedSite';
 import SiteWords from '@/components/SiteWords';
 import SampleExtras from '@/components/laruhp/SampleExtras';
-import { isLaruHpHost } from '@/lib/laruhp-host';
+import { isLaruHpHost, LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
 import { stripDuplicateHeadMeta } from '@/lib/published-html';
+import { SAMPLE_OF_INDUSTRY } from '@/lib/samples/paths';
 import { SAMPLE_STUB_JS } from '@/lib/samples/stub';
 import { sampleIcon, sampleOf, samplePost, sampleView } from '@/lib/samples';
 import { TRANSLATION_LOCALES } from '@/lib/translate-apply';
@@ -64,6 +65,7 @@ export default async function SamplePage(props: Props) {
       {post ? <PostArticle {...post} /> : <PublishedSite html={stripDuplicateHeadMeta(view.html).replace(/<img\s/, '<img fetchpriority="high" loading="eager" ')} style={{ minHeight: '100vh' }} />}
       {view && view.langs.length > 0 && <SiteWords words={view.words} langs={view.langs} />}
       <SampleExtras name={view?.name ?? sample.name} note={sample.note} lang={view?.lang ?? null} chat={view?.chat ?? null}
+        make={SAMPLE_OF_INDUSTRY[sample.industry] === sample.slug ? `${LARUHP_APP_ORIGIN}/laruHP/studio?industry=${sample.industry}&sample=${sample.slug}` : null}
         look={{ accent: design.accent ?? '#1f2937', onAccent: design.onAccent ?? '#ffffff', bg: design.bg ?? '#ffffff', ink: design.ink ?? '#111827', line: design.line ?? '#e5e7eb' }} />
     </>
   );
