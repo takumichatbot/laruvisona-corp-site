@@ -28,6 +28,7 @@ import {
   type Action, type Block, type Field, type Screen, type Values,
 } from '../wire';
 import { bareUrl, loadSite, publicUrl, sObj, sText, type SiteRow } from './common';
+import { barRow } from './quick-bar';
 import { CONTACT_OWN, contactField, contactParts, contactValues, linkNow } from './contact-form';
 import { linkFields, linkValue } from './link-field';
 import { photoPlace, type PhotoPlace } from './photo-source';
@@ -265,6 +266,7 @@ async function editScreen(e: Env): Promise<Screen> {
     },
     { type: 'list', id: 'design', title: 'サイト全体', items: [
       { id: 'design', title: 'デザイン', sub: '雰囲気・色・書体・文字の大きさ・余白・ボタンの形', open: toScreen('hp.edit.design', { site: site.id }) },
+      barRow(site),
       ...(write ? [{ id: 'import', title: 'いまのホームページから取り込む', sub: 'URL を入れると、店の紹介・電話・住所・営業時間・サービスを読み取って入れます', open: toScreen('hp.import', { site: site.id }) }] : []),
     ] },
   ];
@@ -361,7 +363,7 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     if (meeting) blocks.push(...meeting.top);
     blocks.push({
       type: 'form', id: 'block', help: def.purpose,
-      fields: def.fields.filter((f) => !contact?.without.has(f.key)).flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc.pages, page, f.key, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [contact ? contactField(contact, f, (g, own) => blockField(site, own ? { ...shown, data: { ...shown.data, ...own } } as SiteBlock : shown, g, !write || contact.locked.has(f.key))) : blockField(site, shown, meeting ? meeting.field(f) : f, !write)])),
+      fields: def.fields.filter((f) => !contact?.without.has(f.key) && (!f.old || !!(shown.data as Record<string, unknown> | undefined)?.[f.old])).flatMap((f) => (LINK_FIELDS.has(f.key) ? linkFields(site, doc.pages, page, f.key, (shown.data as Record<string, unknown> | undefined)?.[f.key], !write) : [contact ? contactField(contact, f, (g, own) => blockField(site, own ? { ...shown, data: { ...shown.data, ...own } } as SiteBlock : shown, g, !write || contact.locked.has(f.key))) : blockField(site, shown, meeting ? meeting.field(f) : f, !write)])),
       ...(write ? { submit: { label: '保存', method: 'PUT' as const, path: doPath('edit.block.save', q) } } : {}),
       ...(o.draft ? { unsaved: 'AI の案は、まだ保存していません。' } : {}),
     });

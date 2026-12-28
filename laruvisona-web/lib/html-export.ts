@@ -16,6 +16,7 @@ import { escapeHtml, safeUrl, safeCssValue, jsonForScript, safeStyleText, safeCs
 import { analyticsJs, cookieNotice, hasAnalytics, privacyLinkOf, siteAnalytics } from '@/lib/site-analytics';
 import { PARTS_CSS, SAY_FOR_JS, SLIDES_JS, renderCards, renderInfoTable, renderSlides, renderSteps } from '@/lib/html-parts';
 import { meetingBox } from '@/lib/meetings';
+import { BAR_CSS, BAR_JS, barHtml, barLinks } from '@/lib/quick-bar';
 import { readAffiliate, type Affiliate } from './affiliate/data';
 import { affCardsBox, affTableBox, affiliatePage } from './affiliate/page';
 import { contactFormHtml, OWN_FORM_JS, thanksJs } from '@/lib/contact-form-html';
@@ -62,7 +63,7 @@ const BUILT_IN_INKS = new Set([...DESIGN_PRESETS.map((p) => p.design.ink), ...ST
 /** 画面に合う大きさの版を選んでもらう（lib/photo-sizes.ts）。版が 1 つの写真では、何も付けない。sizes：画面の中での幅 */
 const sized = (src: unknown, sizes: string): string => { const set = srcsetOf(String(src ?? '')); return set ? ` srcset="${escapeHtml(set)}" sizes="${sizes}"` : ''; };
 
-function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null }): string {
+function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null; quickBar?: boolean }): string {
   const d = block.data;
   const str = (key: string) => escapeHtml(String(d[key] ?? ''));
   /* 属性・style に入れる値。エスケープしてから出す。
@@ -1257,8 +1258,8 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     <p class="lhp-form-note" id="lhp-note-booking"></p>
   </form>
 </section>
-${d['stickyCta'] ? `
-<!-- スマホで画面下に出しておく予約ボタン。ブロックの設定（stickyCta）で出し入れする。
+${d['stickyCta'] && !ctx?.quickBar ? `
+<!-- スマホで画面下に出しておく予約ボタン。ブロックの設定（stickyCta）で出し入れする（サイト全体の「スマホの下に出すボタン」を出しているサイトでは、そちらだけ）。
      CSSだけの飾りではなく、実際に #booking へ入るリンク。 -->
 <div class="lhp-sticky-cta" role="complementary" aria-label="予約への近道">
   <a href="#booking" class="lhp-sticky-cta-btn" style="background-color:${raw('buttonColor')}${btnInk(raw('buttonColor'))}">${escapeHtml(String(d['stickyCtaText'] || d['buttonText'] || 'ご予約へ'))}</a>
@@ -1605,7 +1606,7 @@ export function withPageTitle(html: string): string {
   return `${html.slice(0, at)}<h1${m[1]}>${m[2]}</h1>${html.slice(at + m[0].length)}`;
 }
 
-function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null }): string {
+function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null; quickBar?: boolean }): string {
   // 色の役割（lib/theme-roles.ts）は、テーマの CSS 変数がある作品でだけ使う
   const html = withoutBlanks(renderBlockInner(ctx?.theme ? resolveColorRoles(block) : block, ctx));
   if (!html) return '';
@@ -2304,13 +2305,18 @@ ${pageSwitchJs(firstPage.id)}
 
   // アフィリエイトの商品（節の中の番号の先）。始めていないサイトでは null
   const ads = readAffiliate(settings);
+  // 空いている時間から選ぶ予約のページ（予約の節と、下の帯の「予約する」）
+  const bookingUrl = businessInfo?.siteId ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'}/api/hp/scheduling/link?siteId=${encodeURIComponent(businessInfo.siteId)}` : undefined;
+  // スマホの下に出すボタン（lib/quick-bar.ts）。色は、サイトの差し色
+  const bar = barLinks(settings, pages, bookingUrl);
+  const barColor = theme ? { main: theme.accent, on: theme.onAccent } : { main: safeCssColor(accentColor, '#0369a1'), on: labelOn(accentColor) ?? '#ffffff' };
   const pagesHtml = pages.map((page, idx) => {
     const abVariantFor = abVariantResolver(page);
     // ページの題（h1）は「最初の画面」の節が持つ。その節が無いページで、いちばん上がスライドなら、スライドが持つ（lib/html-parts.ts の renderSlides）。
     // どちらでもないページは、最初に出てくる節の見出しを題にする（withPageTitle）
     const noHero = !page.blocks.some((x) => x.type === 'hero');
     const blocksHtml = withPageTitle(decoratePage(
-      page.blocks.map((b, at) => renderBlock(b, { ads, heroLayout, accentColor, abVariantFor, styleDirection, theme, pageTitle: noHero && at === 0, imagePriority: idx === 0, bookingUrl: businessInfo?.siteId ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp'}/api/hp/scheduling/link?siteId=${encodeURIComponent(businessInfo.siteId)}` : undefined })).filter(Boolean).join('\n'),
+      page.blocks.map((b, at) => renderBlock(b, { ads, heroLayout, accentColor, abVariantFor, styleDirection, theme, pageTitle: noHero && at === 0, imagePriority: idx === 0, bookingUrl, quickBar: bar.length > 0 })).filter(Boolean).join('\n'),
       idx === 0,
     ));
     return multiPage ? pageBox(idx, page.id, blocksHtml) : blocksHtml;
@@ -2622,6 +2628,7 @@ ${STYLE_EXTRAS[designStyle] ?? ''}
 ${settings.design ? `<style>${designCss(settings.design)}</style>` : ''}
 ${pages.some(p => p.blocks.some(b => isDirection(b.data.compositionStyle))) ? `<style>${COMPOSITION_CSS}</style>` : ''}
 ${styleDirection ? `<style>${STYLE_DIRECTION_CSS}</style>` : ''}
+${bar.length ? `<style>${BAR_CSS}</style>` : ''}
 ${calmMotion ? `<style>${CALM_MOTION_CSS}</style>` : ''}
 ${settings.customCss ? `<style>${safeStyleText(settings.customCss)}</style>` : ''}
 </head>
@@ -2735,6 +2742,8 @@ ${settings.globalFooter.links.filter(l => l?.label).map(l => `<a href="${escapeH
 ${settings.globalFooter.copyright ? `<div style="border-top:1px solid color-mix(in srgb,currentColor 16%,transparent);padding-top:16px;font-size:.75rem;opacity:.6">${escapeHtml(settings.globalFooter.copyright)}</div>` : ''}
 </div>
 </footer>` : ''}
+${bar.length ? `${barHtml(bar, barColor)}
+<script>${BAR_JS}</script>` : ''}
 </body>
 ${publishedMetaComment({ siteName, businessInfo: publishedBusinessInfo(settings), primaryColor: publishedPrimaryColor(settings) })}
 </html><!--lhpv:${EXPORT_VERSION}-->`;

@@ -10,6 +10,7 @@ import { withSeoArticleSlot, SEO_ARTICLE_TARGET } from '@/lib/larubot-public-id'
 import { siteLaru, siteOwnerColumn } from '@/lib/hp-account/site-laru';
 import { listUrl } from '@/lib/hp-seo-content';
 import type { Metadata } from 'next';
+import ChatEmbed from '@/components/ChatEmbed';
 import PublishedSite from '@/components/PublishedSite';
 import { stripDuplicateHeadMeta, applyAbWinner } from '@/lib/published-html';
 import { publicPages, replaceOldPageSwitch, servePage } from '@/lib/page-switch';
@@ -27,6 +28,7 @@ import { affiliatePage } from '@/lib/affiliate/page';
 import { fillNews, hasNewsBox, type NewsRow } from '@/lib/news-list';
 import { adsLive } from '@/lib/affiliate/roadmap';
 import { CLICK_JS } from '@/lib/affiliate/stats';
+import { hasBar } from '@/lib/quick-bar';
 import { movedPost } from '@/lib/affiliate/wordpress';
 
 // 注: 以前ここで revalidateTag を再エクスポートしていたが、
@@ -309,9 +311,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
       {/* お店が自分で入れた計測と、その Cookie のお知らせ（計測が無ければ出さない・「拒否」で本当に止まる。lib/site-analytics.ts） */}
       {hasAnalytics(analytics) && <script dangerouslySetInnerHTML={{ __html: analyticsJs(analytics) }} />}
       {hasAnalytics(analytics) && <div suppressHydrationWarning dangerouslySetInnerHTML={{ __html: cookieNotice(analytics, privacyLinkOf(settings)) }} />}
-      {chatId && (
-        <script src="https://larubot.tokyo/static/embed.js" data-public-id={chatId} defer />
-      )}
+      {chatId && <ChatEmbed id={chatId} lifted={hasBar(withSlot)} />}
       {blogId && (
         <script src="https://larubot.tokyo/embed/blog.js" data-id={blogId} data-limit="6" data-target={SEO_ARTICLE_TARGET} defer />
       )}

@@ -35,7 +35,9 @@ test('記事一覧の置き場: フッターの直前に1つだけ。無けれ�
 
 test('公開ページ: 設置タグはチャット1本・記事1本だけ。記事は置き場へ描く', () => {
   const s = readFileSync('app/hp/[slug]/page.tsx', 'utf8');
-  assert.equal((s.match(/larubot\.tokyo\/static\/embed\.js" data-public-id/g) || []).length, 1);
+  // チャットの札は components/ChatEmbed.tsx（スマホの下に帯のあるページでは、丸いボタンを帯の上に置く。lib/quick-bar.ts）
+  assert.equal((s.match(/<ChatEmbed id=\{chatId\} lifted=\{hasBar\(withSlot\)\} \/>/g) || []).length, 1); assert.ok(!s.includes('static/embed.js" data'), 'チャットの札が 2 本');
+  const chat = readFileSync('components/ChatEmbed.tsx', 'utf8'); assert.match(chat, /if \(!lifted\) return <script src=\{SRC\} data-public-id=\{id\} defer \/>;/); assert.match(chat, /SRC = 'https:\/\/larubot\.tokyo\/static\/embed\.js'/); assert.match(chat, /data-launcher-bottom/);
   assert.equal((s.match(/larubot\.tokyo\/embed\/blog\.js" data-id/g) || []).length, 1);
   assert.match(s, /data-target=\{SEO_ARTICLE_TARGET\}/);
   assert.match(s, /<PublishedSite html=\{withSlot\}/, '置き場を入れたHTMLを出していない');

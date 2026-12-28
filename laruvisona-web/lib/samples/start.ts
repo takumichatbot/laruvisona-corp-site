@@ -5,6 +5,7 @@
   ひな形（lib/studio-start.ts の makeStarterSite）と同じ形のものを返す＝そのあとの画面は、どちらで始めても同じ
 */
 import type { Block, Page, SEOSettings, SiteSettings } from '@/types/laruHP';
+import { firstSettings } from '@/lib/quick-bar';
 import { SAMPLE_PHOTO_ALT_PREFIX } from '@/lib/studio-image';
 import type { IntakeAnswers } from '@/lib/studio-schema';
 import { kissa } from './kissa';
@@ -110,5 +111,5 @@ export function makeFromSample(slug: string, intake: IntakeAnswers): { name: str
   });
   const s = structuredClone(sample.settings) as SiteSettings & { globalFooter?: Row };
   const foot = (s.globalFooter ?? {}) as Row;
-  return { name: intake.name.trim() || '無題のサイト', pages, settings: { ...s, notifyEmail: '', globalFooter: { ...foot, logo: name, tagline: phone ? `お電話：${phone}` : '', links: pages.slice(1).map((p) => ({ label: p.name, href: `#${p.id}` })), copyright: `© ${name}` } } as unknown as SiteSettings };
+  return { name: intake.name.trim() || '無題のサイト', pages, settings: { ...s, ...firstSettings(pages, phone), notifyEmail: '', globalFooter: { ...foot, logo: name, tagline: phone ? `お電話：${phone}` : '', links: pages.slice(1).map((p) => ({ label: p.name, href: `#${p.id}` })), copyright: `© ${name}` } } as unknown as SiteSettings };
 }

@@ -453,3 +453,19 @@ test('問い合わせの届け方：「メールで受け取る」に戻すの�
   // つないだままの保存では、項目は送られてきても触らない
   assert.equal((await save(linked, { via: 'larubot', items: mine, heading: 'ご相談' }, null)).data.items, undefined);
 });
+
+test('スマホの下に出すボタン（2026-12-28）：はじめは、番号と予約の節から選んである。足りないものは、その項目の下に出す。店の情報は、ほかの項目を残して足す', async () => {
+  const site = { ...v1Site, blocks_json: [hero, { id: 'b-b', type: 'booking', data: { mode: 'simple' } }], settings_json: { businessInfo: { phone: '03-1234-5678', city: '国立市' } } };
+  const at = (s: Record<string, unknown> = site, perm: 'admin' | 'readonly' = 'admin') => envOf(perm, s as never, {}, (c) => (c.method === 'PATCH' ? ok({ ok: true }) : undefined)), put = (e: OpEnv) => hpRegistry.run('edit.bar.save', 'PUT', e);
+  const list = (await screen('hp.edit', at().env)).blocks.find((x) => x.type === 'list' && x.id === 'design') as Extract<Block, { type: 'list' }>; assert.deepEqual([list.items[1].title, list.items[1].open], ['スマホの下に出すボタン', { screen: 'hp.edit.bar', params: { site: SITE } }]);
+  const sc = await screen('hp.edit.bar', at().env), value = (k: string) => (fieldOf(sc, k) as { value?: unknown }).value; assert.deepEqual([value('on'), value('items'), value('phone'), value('line'), value('address')], [false, ['tel', 'booking'], '03-1234-5678', '', '']);
+  assert.equal(fieldOf(await screen('hp.edit.bar', at(site, 'readonly').env), 'on')?.readonly, true);
+  const save = async (values: Record<string, unknown>) => { const a = at(); const done = await put(op(a.env, values)); return { patch: (a.calls.find((c) => c.method === 'PATCH')?.body as { settings_patch: Record<string, unknown> }).settings_patch, message: done.message ?? '' }; };
+  const base = { on: true, items: ['booking', 'line'], phone: '03-1234-5678', line: '@abc1234', address: '' };
+  const ok1 = await save(base); assert.deepEqual(ok1.patch, { quickBar: { on: true, items: ['line', 'booking'], line: '@abc1234' } }, '店の情報は、変わっていなければ送らない'); assert.match(ok1.message, /保存しました/);
+  assert.deepEqual((await save({ ...base, items: ['map'], address: '東京都国立市東1-1' })).patch.businessInfo, { phone: '03-1234-5678', city: '国立市', address: '東京都国立市東1-1' }); assert.match((await save({ ...base, items: ['contact'] })).message, /「お問い合わせ」は、サイトにその節を足すと出ます/);
+  const bad = async (values: Record<string, unknown>) => { const f = await failOf(put(op(at().env, values))); return Object.keys(f.extra.fields ?? {}); };
+  assert.deepEqual([await bad({ ...base, items: [] }), await bad({ ...base, items: ['tel', 'line', 'map', 'booking'], address: 'x' }), await bad({ ...base, items: ['tel'], phone: '' }), await bad({ ...base, phone: '12' }), await bad({ ...base, line: 'https://evil.example/' }), await bad({ ...base, line: '' }), await bad({ ...base, items: ['map'] })], [['items'], ['items'], ['phone'], ['phone'], ['line'], ['line'], ['address']]);
+  assert.deepEqual((await save({ on: false, items: [], phone: '', line: '', address: '' })).patch, { quickBar: { on: false, items: [], line: '' } }, '止めるだけなら、何も足りなくてよい');
+  const live = await screen('hp.edit.bar', at({ ...site, settings_json: { quickBar: { on: true, items: ['contact', 'booking'], line: '' } } }).env); assert.match((live.blocks.find((x) => x.type === 'note') as { text: string }).text, /お問い合わせ：サイトに「お問い合わせ」の節を足すと出ます/);
+});

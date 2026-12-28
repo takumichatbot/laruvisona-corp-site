@@ -38,12 +38,14 @@ export interface FieldDef {
   many?: boolean;
   /** 同じ節（繰り返しの中では、同じ 1 件）の、ほかの項目がその値のときだけ出す */
   showIf?: { key: string; in: string[] };
+  /** 前からある項目：この名前の値が入っている節にだけ出す（新しい形に替わったもの） */
+  old?: string;
 }
 /** 書いていないときの値：問い合わせの「届け方」はメール・「予約の受け方」は希望の日時 */
 const UNSET: Record<string, string> = { via: 'mail', mode: 'simple' };
 /** いま出す項目か（showIf）。data：同じ節の、いまの値 */
-export const fieldShown = (f: FieldDef, data: Record<string, unknown> | null | undefined): boolean =>
-  !f.showIf || f.showIf.in.includes(String(data?.[f.showIf.key] || UNSET[f.showIf.key] || ''));
+export const fieldShown = (f: FieldDef, data: Record<string, unknown> | null | undefined): boolean => (!f.old || !!data?.[f.old]) && (
+  !f.showIf || f.showIf.in.includes(String(data?.[f.showIf.key] || UNSET[f.showIf.key] || '')));
 
 /** いま選べるもの（old は、それを選んでいる節にだけ出す） */
 export const optionsOf = (f: FieldDef, value: unknown) => (f.options ?? []).filter((o) => !o.old || o.value === String(value ?? ''));
@@ -275,8 +277,9 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
       { key: 'serviceTypes', label: '選べるメニュー', type: 'list', ofStrings: true, showIf: ASKS },
       { key: 'timeSlots', label: '選べる時間', type: 'list', ofStrings: true, showIf: ASKS },
       { key: 'buttonText', label: '送信ボタンの文字', type: 'text', showIf: ASKS },
-      { key: 'stickyCta', label: 'スマホの画面下に予約ボタンを出す', type: 'toggle', showIf: ASKS },
-      { key: 'stickyCtaText', label: 'そのボタンの文字', type: 'text', showIf: ASKS },
+      // 前からある形。いま使っている節にだけ出す（新しくは「サイト全体」の「スマホの下に出すボタン」で。lib/quick-bar.ts）
+      { key: 'stickyCta', label: 'スマホの画面下に予約ボタンを出す', type: 'toggle', showIf: ASKS, old: 'stickyCta' },
+      { key: 'stickyCtaText', label: 'そのボタンの文字', type: 'text', showIf: ASKS, old: 'stickyCta' },
       { key: 'bgColor', label: '地の色', type: 'color' },
       { key: 'buttonColor', label: 'ボタンの色', type: 'color' },
     ],
