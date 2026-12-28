@@ -28,7 +28,7 @@ export function createCalendars({ exists = () => true } = {}) {
       if (!exists(cid)) return [404, { error: 'not_found', error_description: '偽物の文' }];
       if (method === 'GET' && rest === 'members') return [200, { items: people(cid) }];
       if (method === 'GET' && rest === 'busy') {
-        const member = Number(query.get('member')), from = Date.parse(query.get('from') ?? ''), to = Date.parse(query.get('to') ?? ''), except = query.get('except');
+        const day = (k) => (/^\d{4}-\d{2}-\d{2}$/.test(query.get(k) ?? '') ? Date.parse(`${query.get(k)}T00:00:00+09:00`) : NaN), member = Number(query.get('member')), from = day('from'), to = day('to'), except = query.get('except'); // 本物は、時刻つきの形を断る
         if (!stateOf(cid, member)) return bad({ member: '会社の人ではありません' });
         if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 62 * 86_400_000) return bad({ from: '期間' });
         const state = stateOf(cid, member); if (state !== 'ok') return [200, { state, busy: [] }];
