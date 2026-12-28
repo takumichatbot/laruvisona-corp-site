@@ -18,6 +18,11 @@ export function shopFacts(site: ShopRow): ShopFacts {
 export const shopFoot = (s: ShopFacts): string[] => [s.name, ...(s.phone ? [`電話：${s.phone}`] : []), ...(s.address ? [`住所：${s.address}`] : []), s.home, 'このメールは自動でお送りしています。返信はできません。'];
 export const contactLine = (s: ShopFacts): string => (s.phone ? `お店（${s.phone}）へ直接ご連絡ください` : 'お店へ直接ご連絡ください');
 
+/** お店の人が書いた文で、1 行が次の URL だけのときは、何が開くか分かるボタンにする（口コミの URL は長く、そのままでは読めない）。ほかの URL は、そのまま押せる */
+const URL_BUTTONS: Array<[RegExp, string]> = [
+  [/^https:\/\/(search\.google\.com\/local\/writereview\?|g\.page\/r\/)/, 'Google で感想を書く'],
+  [/^https:\/\/[^/?#]+(\/hp\/[^/?#]+)?\/reserve$/, '空いている時間を見る'],
+];
 export type MailParts = { head: string; lead: string[]; /** お店の人が書いた文（自動で送るメール）。https の URL は押せるようにする */ body?: string; /** 「このお知らせを止める」の URL */ stop?: string; rows: Array<[string, string]>; button?: { label: string; url: string }; after?: string[]; /** 文の下に並べる、小さなリンク（ほかの言葉のページなど） */ links?: Array<{ label: string; url: string; lang?: string }>; foot: string[] };
 export function buildMail(subject: string, p: MailParts): Mail {
   const rows = p.rows.filter(([, v]) => v);
@@ -27,7 +32,12 @@ export function buildMail(subject: string, p: MailParts): Mail {
     ...(p.after?.length ? ['', ...p.after] : []), ...(p.links?.length ? ['', ...p.links.flatMap((l) => [`▼ ${l.label}`, l.url])] : []), '', '――――――――――', ...p.foot, ...(p.stop ? [`このお知らせを止める：${p.stop}`] : []),
   ].join('\n');
   const br = (t: string) => esc(t).replace(/\n/g, '<br>');
-  const linked = (t: string) => br(t).replace(/https:\/\/[^\s<>"'（）「」、。]+/g, (u) => `<a href="${u}" style="color:#0369a1;word-break:break-all">${u}</a>`);
+  const link = (u: string) => `<a href="${u}" style="color:#0369a1;word-break:break-all">${u}</a>`;
+  const linked = (t: string) => esc(t).split('\n').map((row) => {
+    const label = URL_BUTTONS.find(([re]) => !/\s/.test(row.trim()) && re.test(row.trim()))?.[1];
+    return label ? `<a href="${row.trim()}" style="display:inline-block;margin:6px 0;background:#1f2937;color:#fff;text-decoration:none;font-weight:700;font-size:15px;line-height:1.4;padding:12px 22px;border-radius:10px">${label}</a>`
+      : row.replace(/https:\/\/[^\s<>"'（）「」、。]+/g, link);
+  }).join('<br>');
   const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:24px 12px;background:#f4f5f6;color:#1f2937;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Yu Gothic UI','Segoe UI',sans-serif">
 <div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:28px 26px">

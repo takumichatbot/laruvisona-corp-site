@@ -79,5 +79,9 @@ test('届くメール：お店の名前・電話・住所・止めるリンク�
   const m = sequenceMail(site, { delay: 0, subject: '{{name}}様へ\nBcc: x@example.com', body: '{{name}}様\n<script>x</script>\nhttps://yuian.example/reserve。' }, '<b>花</b>', 'https://laruvisona.jp/api/sequences/stop?e=1&k=2');
   assert.equal(m.subject, '<b>花</b>様へ Bcc: x@example.com');
   for (const re of [/結い庵/, /042-555-1234/, /国立市東1-1-1/, /&lt;b&gt;花&lt;\/b&gt;様<br>&lt;script&gt;/, /<a href="https:\/\/yuian\.example\/reserve"[^>]*>https:\/\/yuian\.example\/reserve<\/a>。/, /stop\?e=1&amp;k=2"[^>]*>このお知らせを止める/]) assert.match(m.html, re);
+  // 口コミ・予約のページの URL だけの行は、何が開くか分かるボタン。文字だけのメールでは、URL のまま
+  const b = sequenceMail(site, { delay: 0, subject: 'x', body: '感想をお聞かせください。\nhttps://search.google.com/local/writereview?placeid=ChIJ_a&x="1\nhttps://laruvisona.jp/hp/yuian/reserve\nhttps://yuian.example/menu' }, '花', '');
+  assert.match(b.html, /<br><a href="https:\/\/search\.google\.com\/local\/writereview\?placeid=ChIJ_a&amp;x=&quot;1"[^>]*>Google で感想を書く<\/a><br><a href="https:\/\/laruvisona\.jp\/hp\/yuian\/reserve"[^>]*>空いている時間を見る<\/a><br><a [^>]*>https:\/\/yuian\.example\/menu<\/a>/);
+  assert.match(b.text, /writereview\?placeid=ChIJ_a&x="1\nhttps:\/\/laruvisona\.jp\/hp\/yuian\/reserve/);
   assert.doesNotMatch(m.html, /<script>x|<b>花|<table/); assert.match(m.text, /このお知らせを止める：https:\/\/laruvisona\.jp/); assert.match(m.text, /<b>花<\/b>様\n<script>/);
 });

@@ -347,7 +347,7 @@ async function sequenceScreen(e: Env): Promise<Screen> {
       { key: 'name', label: '名前（お客さまには見えません）', type: 'text', value: s?.name ?? from?.name ?? '', required: true, max: 100, placeholder: '例：来店のお礼', readonly: !write },
       { key: 'trigger', label: 'いつ送り始めるか', type: 'select', value: trigger, required: true, options: TRIGGERS, readonly: !write },
       { key: 'steps', label: '送るメール（上から順に）', type: 'repeat', item_label: 'メール', add_label: 'メールを足す', min: 1, max: 20, readonly: !write,
-        help: '1 通目は、すぐに（来店の次の日に送るものは、朝 10 時ごろに）送ります。2 通目からは、前のメールの何日後かを入れます。文の中の {{name}} は、お客さまのお名前に替わります。メールの下には、お店の名前・電話番号・住所と、「このお知らせを止める」が付きます。',
+        help: '1 通目は、すぐに（来店の次の日に送るものは、朝 10 時ごろに）送ります。2 通目からは、前のメールの何日後かを入れます。文の中の {{name}} は、お客さまのお名前に替わります。予約のページや口コミの URL だけの行は、ボタンになって届きます。メールの下には、お店の名前・電話番号・住所と、「このお知らせを止める」が付きます。',
         value: steps.map((x) => ({ ...(x.delay > 0 && x.delay % 24 === 0 ? { delay: x.delay / 24, unit: 'day' } : { delay: x.delay, unit: 'hour' }), subject: x.subject, body: x.body })),
         fields: [
           { key: 'delay', label: '前のメールの、どれくらい後か（2 通目から）', type: 'number', min: 0, max: 8760, step: 1 },
