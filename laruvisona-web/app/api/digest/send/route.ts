@@ -108,7 +108,7 @@ export async function POST(req: Request) {
         unreadContacts += contactResult.count || 0;
       }
       const all = [...numbers.values()], sum = addUp(all.map((n) => n.now)), before = addUp(all.map((n) => n.before));
-      const live = sites.filter((x) => x.published), bySite = live.map((x) => ({ name: x.name || 'サイト', now: numbers.get(x.id)!.now })).sort((a, b) => b.now.views - a.now.views);
+      const live = sites.filter((x) => x.published), bySite = live.map((x) => ({ id: x.id, name: x.name || 'サイト', now: numbers.get(x.id)!.now })).sort((a, b) => b.now.views - a.now.views);
 
       const userName = String(name || email.split('@')[0]).slice(0, 80);
       const response = await resend.emails.send({
