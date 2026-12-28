@@ -58,7 +58,7 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
 
   let firstText = '';
   await check('相談のボタン：選んだ内容が、フォームの「お問い合わせ内容」に入る形で開き直す。問い合わせ欄へ移る', async () => {
-    await p.locator('input[name="estimate-kind"]').nth(2).check({ force: true });   // ホームページを作りたい・作り直したい
+    await p.locator('input[name="estimate-kind"][value="homepage"]').check({ force: true });   // ホームページを作りたい・作り直したい
     for (let i = 0; i < 3; i++) await p.locator('button[aria-label="1 つ増やす"]').click();   // 5 → 8 ページ
     const result = await p.locator('#estimate-result').innerText();
     is(result.includes('押すと、選んだ内容を下のお問い合わせフォームに入れます。'), 'ボタンの下の説明');

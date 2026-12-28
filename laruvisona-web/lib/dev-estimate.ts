@@ -41,12 +41,12 @@ export const KINDS: { key: Kind; ask: string; title: string }[] = [
 
 /** シミュレーターの、1 つ目の大きなボタン。短い名前と、ひと言。並びは、相談の多い順（2026-12-28） */
 export const TILES: { key: Kind; short: string; sub: string }[] = [
-  { key: 'homepage', short: 'ホームページ', sub: '作りたい・作り直したい' },
-  { key: 'webservice', short: 'Webサービス・SaaS', sub: '新しいサービスを作りたい' },
-  { key: 'system', short: '業務の仕組み', sub: '紙やエクセルの仕事をまとめたい' },
-  { key: 'repair', short: '直してほしい', sub: '動かない・届かない・崩れる' },
-  { key: 'audit', short: 'AIツールの点検', sub: '社内で作ったツールが心配' },
-  { key: 'care', short: '保守・運用', sub: '公開したあとを任せたい' },
+  { key: 'homepage', short: 'ホームページ', sub: '新規・作り直し' },
+  { key: 'webservice', short: 'Webサービス・SaaS', sub: '新しく作りたい' },
+  { key: 'system', short: '業務の仕組み', sub: '紙やエクセルから' },
+  { key: 'repair', short: '直してほしい', sub: '動かない・崩れる' },
+  { key: 'audit', short: 'AIツールの点検', sub: '社内で作った物を' },
+  { key: 'care', short: '保守・運用', sub: '公開したあとも' },
   { key: 'unsure', short: 'まだ決まっていない', sub: '相談しながら決めたい' },
 ];
 
