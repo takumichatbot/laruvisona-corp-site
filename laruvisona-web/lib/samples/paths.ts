@@ -10,6 +10,14 @@ export const SAMPLE_PAGES: Record<string, readonly string[]> = {
   kissa: ['', 'menu', 'mame', 'mise', 'seki'],
   daidokoro: ['', 'tools', 'about', 'contact'],
 };
+/** 紹介ページにならべる順と、名前（中身の名前との照らし合わせは tests/samples.test.ts） */
+export const SAMPLE_CARDS: ReadonlyArray<{ slug: string; kind: string; name: string; does: string }> = [
+  { slug: 'yuian', kind: '美容室・サロン', name: '結い庵', does: '予約がその場で入る' },
+  { slug: 'ryokan', kind: '旅館・ホテル', name: '旅宿 みなも', does: '英語・中国語・韓国語に替わる' },
+  { slug: 'kurashi', kind: '工務店・設計', name: '暮らし設計室', does: '選んだ広さが、相談の欄に入る' },
+  { slug: 'kissa', kind: '飲食店・カフェ', name: '喫茶 余白', does: '豆の取り置きを受けられる' },
+  { slug: 'daidokoro', kind: 'ブログ・アフィリエイト', name: 'ひとりの台所', does: 'リンクが商品のカードになる' },
+];
 /** 見本の記事（/demo/<slug>/post/<記事>） */
 export const SAMPLE_POSTS: Record<string, readonly string[]> = {
   yuian: ['aki', 'ame', 'mae'],

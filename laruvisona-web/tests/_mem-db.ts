@@ -39,7 +39,7 @@ export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: stri
       lte: (k: string, v: string) => { where.push((r) => String(r[k]) <= v); return q; },
       lt: (k: string, v: string) => { where.push((r) => String(r[k]) < v); return q; },
       not: (k: string, _op: string, v: unknown) => { where.push((r) => (valueAt(r, k) ?? null) !== v); return q; },
-      like: (k: string, v: string) => { const part = v.replace(/^%|%$/g, ''); where.push((r) => String(r[k] ?? '').includes(part)); return q; },
+      like: (k: string, v: string) => { const re = new RegExp(`^${v.split('%').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 's'); where.push((r) => re.test(String(r[k] ?? ''))); return q; },
       ilike: (k: string, v: string) => { where.push((r) => String(r[k] ?? '').toLowerCase() === v.replace(/\\(.)/g, '$1').toLowerCase()); return q; },
       contains: (k: string, v: unknown[]) => { where.push((r) => Array.isArray(r[k]) && v.every((x) => (r[k] as unknown[]).includes(x))); return q; },
       order: (key: string, oo?: { ascending?: boolean }) => { order = { key, asc: oo?.ascending !== false }; return q; },

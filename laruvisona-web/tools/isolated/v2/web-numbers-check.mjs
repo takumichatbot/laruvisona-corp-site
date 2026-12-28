@@ -92,6 +92,14 @@ await check('ヒートマップ：ページごとに分かれる。下のペー�
   const count = async (q) => (await api(`/api/heatmap?siteId=${ID}&path=${encodeURIComponent(q)}&type=click`)).json.total, top = await count('/'), menu = await count('/menu'); is(top >= 3 && menu >= 1, `押された数 ${top} ${menu}`);
   await p.locator('#heat-page').selectOption('/menu'); await p.waitForFunction((m) => document.body.innerText.includes(`この30日・${m} 回`), menu); await p.getByRole('button', { name: '読まれた所' }).click(); await p.getByText('最後まで読んだ').waitFor(); is((await p.locator('main, .shell-main').first().innerText()).includes('最後まで読んだ'), '深さ'); await p.screenshot({ path: `${OUT}/3-heat.png`, fullPage: true });
 });
+await check('古い記録の片づけ（毎晩）：60 日より前の場所と深さ・200 日より前の全部だけが消える。画面の数は変わらない', async () => {
+  const ago = (d) => new Date(Date.now() - d * 86_400_000).toISOString(), ev = (days, path, event_type = 'click', scroll_depth = null) => ({ site_id: ID, event_type, path, scroll_depth, viewport_w: 390, viewport_h: 800, created_at: ago(days) });
+  const before = await numbers(90), rows = await svc('/heatmap_events', { method: 'POST', body: JSON.stringify([ev(61, '/'), ev(61, '/', 'scroll', 75), ev(59, '/'), ev(150, 'act:tel:/'), ev(150, '/', 'scroll', 0), ev(201, 'act:tel:/'), ev(201, '/', 'scroll', 0)]) });
+  const key = fs.readFileSync(path.join(STATE, 'admin-secret'), 'utf8').trim(), run = (k) => fetch(`${API}/api/cron/tidy-events`, { method: 'POST', headers: { Authorization: `Bearer ${k}` } });
+  eq((await run('x')).status, 401, '合言葉が違う'); const r = await run(key); eq(r.status, 200, '片づけ'); is((await r.json()).removed >= 4, '消した数');
+  const left = (await svc(`/heatmap_events?id=in.(${rows.map((x) => x.id).join(',')})&select=id`)).map((x) => rows.findIndex((y) => y.id === x.id)).sort(); eq(left, [2, 3, 4], '残ったもの');
+  const after = await numbers(90); eq([after.now, after.pages], [before.now, before.pages], '90 日の数');
+});
 await check('画面の例外なし', async () => eq(errors, [], '例外'));
 for (const x of [ID, OTHER]) await api(`/api/sites/${x}`, 'DELETE');
 await b.close();

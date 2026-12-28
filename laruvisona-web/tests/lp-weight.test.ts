@@ -105,6 +105,9 @@ test('案内ページの画像は、必要になるまで読まない', () => {
   const lp = read('app/laruHP/page.tsx');
   assert.equal(/<img /.test(lp), false, '素の <img> が戻っている');
   assert.equal((lp.match(/priority/g) || []).length, 0, '先読みする画像がある');
+  // 見本の絵：用意してある大きさをそのまま配る（サーバーで縮めない）。近づくまで読まない
+  const strip = read('components/lp/SampleStrip.tsx');
+  assert.equal((strip.match(/<img /g) || []).length, (strip.match(/<img [^>]*loading="lazy"/g) || []).length, 'はじめから読む見本の絵がある');
   // 背景画像（属性で遅延できない）も持ち込まない
   assert.equal(/backgroundImage:/.test(lp), false, '背景画像で重い絵を読んでいる');
 });

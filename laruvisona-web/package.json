@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "node server.js",
+    "start": "MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 node server.js",
     "lint": "eslint",
     "test": "node --import ./tests/_resolve-ts.mjs --test \"tests/**/*.test.ts\"",
     "test:http": "bash tests/http/run.sh",
