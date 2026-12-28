@@ -302,7 +302,8 @@ export function sanitizeArticleHtml(input: unknown): string {
  */
 export function cleanIncomingText(input: unknown, maxLength = 20000): string {
   return String(input ?? '')
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    // 幅の無い空白（折り返しの印。lib/phrase.ts）も外す：公開ページから文字を写したときに、入ってくることがある
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b\ufeff]/g, '')
     .slice(0, maxLength);
 }
 

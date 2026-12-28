@@ -20,7 +20,8 @@ function decodeEntities(value: string): string {
 }
 
 function plain(value: string): string {
-  return decodeEntities(value.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+  // 見出しに入っている幅の無い空白（折り返しの印）は、外してから読む
+  return decodeEntities(value.replace(/\u200b/g, '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
 function attr(tag: string, name: string): string {
