@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { dateLabel, jstDay, viaText } from "./config";
 import { mailFrom } from "../mail-from";
 import { customerBookingMail, ownerBookingMail, shopOf, type BookingAction, type ShopRow } from "./mail";
+import { followBooking } from "../sequences";
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from "../site-notify";
 /** Saved events retain the exact booking revision. Separate receipts avoid resending to a successful recipient. */
 export async function notifyAppointment(
@@ -21,6 +22,8 @@ export async function notifyAppointment(
   if (error || !event) return false;
   if (event.notified) return true;
   if (!process.env.RESEND_API_KEY) return false;
+  // 自動で送るメール（lib/sequences.ts）：予約が入った → 送り始める・取り消された → 残りを止める。ここで失敗しても、予約の知らせは出す
+  await followBooking(db, siteId, event.action, event.snapshot).catch((e: unknown) => console.error("[scheduling] follow mail failed:", (e as Error)?.message));
   // Resend idempotency keys expire after 24h. Never blindly retry an old, uncertain delivery.
   if (Date.now() - Date.parse(event.created_at) > 23 * 3600000) return false;
   try {

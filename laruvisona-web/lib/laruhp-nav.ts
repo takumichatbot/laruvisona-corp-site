@@ -101,7 +101,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/laruHP/crm', label: 'CRM', icon: 'crm' },
       { href: '/laruHP/newsletter', label: 'メール', icon: 'newsletter' },
-      { href: '/laruHP/sequences', label: 'シーケンス', icon: 'sequences' },
+      { href: '/laruHP/sequences', label: '自動メール', icon: 'sequences' },
       { href: '/laruHP/members', label: '会員管理', icon: 'members' },
     ],
   },

@@ -49,7 +49,7 @@ const EXTRA_VALUE: Record<string, string> = {
   skipped: '送信対象外',
 };
 /** 画面に出さない控え（番号・CRM の画面の内部の値） */
-const EXTRA_HIDDEN = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'webhook_code', 'ab_variant']);
+const EXTRA_HIDDEN = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'webhook_code', 'ab_variant', 'appointment_id']);
 /** 通知が届いたかの記録（お客さまが入れた項目と分けて、画面の最後に出す） */
 const DELIVERY = new Set(['owner_email_status', 'customer_email_status', 'line_status', 'notification_at', 'webhook_status', 'webhook_at']);
 
@@ -209,6 +209,8 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
   }
   if (c.phone) reply.push({ label: '電話をかける', open: { tel: c.phone } });
   if (write && (c.message ?? '').trim().length >= 10) reply.push({ label: 'AI で要約する', method: 'POST', path: doPath('contacts.summarize', { site, id: c.id }), ai: true });
+  // 予約表の予約のお客さま（自動で送るメールのために作った行。lib/sequences.ts）：その予約を開く
+  if (isUuid(extra.appointment_id)) reply.push({ label: '予約を開く', open: toScreen('hp.appointment', { site, id: String(extra.appointment_id) }) });
   if (reply.length) blocks.push({ type: 'buttons', items: reply });
   if (write) {
     blocks.push({

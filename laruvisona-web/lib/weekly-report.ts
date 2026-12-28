@@ -9,7 +9,7 @@ import type { Sums } from './site-numbers';
 export type WeeklyReport = {
   app: string; userName: string; days: string[]; now: Sums; before: Sums;
   /** 公開中のサイトごと（訪問の多い順） */
-  bySite: Array<{ name: string; now: Sums }>;
+  bySite: Array<{ id: string; name: string; now: Sums }>;
   /** まだ読んでいない問い合わせ・まだ公開していないサイトの数 */
   unread: number; hidden: number;
 };
@@ -41,7 +41,7 @@ export function weeklyReport(i: WeeklyReport): { subject: string; html: string }
 ${sites}
 ${i.unread > 0 ? p(`まだ読んでいない問い合わせが ${num(i.unread)} 件あります。<a href="${i.app}/laruHP/contacts" style="color:#0758a6">問い合わせを開く</a>`) : ''}
 ${i.hidden > 0 ? p(`まだ公開していないサイトが ${i.hidden} つあります。`) : ''}
-<a href="${i.app}/laruHP/analytics" style="display:block;text-align:center;background:#0b62bd;color:#fff;text-decoration:none;font-weight:700;padding:15px;border-radius:10px;margin:24px 0 0">くわしい数字を見る</a>
+<a href="${i.app}/laruHP/analytics${i.bySite.length === 1 ? `?siteId=${i.bySite[0].id}` : ''}" style="display:block;text-align:center;background:#0b62bd;color:#fff;text-decoration:none;font-weight:700;padding:15px;border-radius:10px;margin:24px 0 0">くわしい数字を見る</a>
 <p style="margin:20px 0 0;font-size:12px;color:#5a697d">週次レポートはLARU HPの設定から停止できます。</p>
 </div></div></body></html>`,
   };

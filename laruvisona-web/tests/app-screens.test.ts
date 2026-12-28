@@ -1033,6 +1033,23 @@ test('顧客：CRM の数字と段階・メールの送信（しるし・A/B・�
   assert.deepEqual(Object.keys((await failOf(hpRegistry.run('sequences.update', 'PATCH', op(q.env, { name: 'x', trigger: 'manual', steps: [{ subject: 'a', body: 'b' }, { subject: 'c', body: 'd' }] })))).extra.fields ?? {}), ['steps'], '2 通目の間隔が無い');
   const created = await hpRegistry.run('sequences.create', 'POST', op(q.env, { name: '新しい', trigger: 'manual', steps: [{ subject: 'a', body: 'b' }] }));
   assert.deepEqual(created.open, { screen: 'hp.sequence', params: { site: SITE, id: 'seq_2' } });
+  // 日と時間で決められる（表は時間で持つ）。1 年をこえる・空は断る
+  await hpRegistry.run('sequences.update', 'PATCH', op(q.env, { name: 'x', trigger: 'visit', steps: [{ delay: 3, unit: 'day', subject: 'a', body: 'b' }, { delay: 45, unit: 'day', subject: 'c', body: 'd' }, { delay: 6, unit: 'hour', subject: 'e', body: 'f' }] }));
+  assert.deepEqual((q.calls.at(-1)?.body as { trigger: string; steps: Array<{ delay: number }> }), { name: 'x', trigger: 'visit', steps: [{ delay: 0, subject: 'a', body: 'b' }, { delay: 1080, subject: 'c', body: 'd' }, { delay: 6, subject: 'e', body: 'f' }] });
+  assert.deepEqual(Object.keys((await failOf(hpRegistry.run('sequences.update', 'PATCH', op(q.env, { name: 'x', trigger: 'visit', steps: [{ subject: 'a', body: 'b' }, { delay: 400, unit: 'day', subject: 'c', body: 'd' }] })))).extra.fields ?? {}), ['steps']);
+  // よく使う形：一覧から選ぶと、文の入った画面が開く。予約表を始めていないときは、そう知らせる
+  const shape = { trigger: 'visit', name: '来店のお礼', hint: 'h', steps: [{ delay: 0, subject: 'ご来店ありがとうございました', body: 'b' }, { delay: 1080, subject: 'その後', body: 'd' }] };
+  const withShapes = (o: Record<string, unknown> = {}) => (c: Call) => (c.method === 'GET' && c.path.startsWith('/api/sequences') ? ok({ sequences: [], templates: [shape], schedule: false, linked: true, ...o }) : answer(c));
+  const lite = { plan: 'hp-bot', subscription_status: 'active' };
+  const menu = await hpRegistry.screen('hp.sequences', envOf('admin', withShapes(), { site: SITE }, lite).env);
+  assert.deepEqual(block(menu, 'list', (b) => b.id === 'templates')?.items.map((x) => [x.title, x.open]), [['来店のお礼', { screen: 'hp.sequence', params: { site: SITE, id: 'new', from: 'visit' } }]]);
+  assert.equal(block(await hpRegistry.screen('hp.sequences', envOf('readonly', withShapes(), { site: SITE }, lite).env), 'list', (b) => b.id === 'templates'), undefined);
+  const fresh = await hpRegistry.screen('hp.sequence', envOf('admin', withShapes(), { site: SITE, id: 'new', from: 'visit' }, lite).env), made = block(fresh, 'form')!;
+  assert.deepEqual(made.fields.map((f) => (f as { value?: unknown }).value), ['来店のお礼', 'visit', [{ delay: 0, unit: 'hour', subject: 'ご来店ありがとうございました', body: 'b' }, { delay: 45, unit: 'day', subject: 'その後', body: 'd' }]]);
+  assert.ok(fresh.blocks.some((b) => b.type === 'note' && /受け付けを始めると、動きます/.test(b.text) && !!b.action));
+  assert.ok(!(await hpRegistry.screen('hp.sequence', envOf('admin', withShapes({ schedule: true }), { site: SITE, id: 'new', from: 'visit' }, lite).env)).blocks.some((b) => b.type === 'note'));
+  const blank = await hpRegistry.screen('hp.sequence', envOf('admin', withShapes(), { site: SITE, id: 'new' }, lite).env);
+  assert.deepEqual(block(blank, 'form')!.fields.slice(0, 2).map((f) => (f as { value?: unknown }).value), ['', 'manual']);
   // プラン：シーケンスの無いプランには、作る入口を出さない
   const free = await hpRegistry.screen('hp.sequences', envOf('admin', answer, { site: SITE }, { plan: 'hp', subscription_status: 'active' }).env);
   assert.equal(block(free, 'list')?.add, undefined);

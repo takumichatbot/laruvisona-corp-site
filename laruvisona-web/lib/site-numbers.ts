@@ -82,7 +82,8 @@ export async function loadMany(db: Db, ids: string[], o: { days: number; now?: D
   const read = (table: string, cols: string) => db.from(table).select(`site_id,${cols}`).in('site_id', ids);
   const [views, contacts, booked, orders, acts, seen] = await Promise.all([
     read('daily_views', 'date,views').gte('date', all[0]).lte('date', last),
-    read('contacts', 'type,created_at').gte('created_at', since).lt('created_at', until).limit(CAP),
+    // 予約表の予約のお客さまの行（自動で送るメールのために作る。lib/sequences.ts）は、下の予約表の方で数えるので入れない
+    read('contacts', 'type,created_at').is('extra_fields->>appointment_id', null).gte('created_at', since).lt('created_at', until).limit(CAP),
     // 予約表：サイトから入った予約は 'created'（お店が入れたものは 'entered'）。AI の電話・チャットの分は snapshot.via で分かる
     read('hp_booking_events', 'created_at,via:snapshot->>via').eq('action', 'created').gte('created_at', since).lt('created_at', until).limit(CAP),
     read('hp_orders', 'created_at').gte('created_at', since).lt('created_at', until).limit(CAP),

@@ -5,6 +5,7 @@ import { parseNewsletterSubscription, readNewsletterBody, verifyNewsletterUnsubs
 import { newsletterSecret } from '@/lib/newsletter-tracking';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { clientIp } from '@/lib/rate-limit';
+import { noticePage as page } from '@/lib/notice-page';
 
 const secret = () => newsletterSecret();
 
@@ -47,9 +48,4 @@ async function unsubscribe(token: string | null) {
     .eq('id', payload.subscriberId).eq('site_id', payload.siteId).select('id');
   if (error || data?.length !== 1) return page('配信停止を完了できませんでした', '時間をおいてもう一度お試しください', 500);
   return page('配信を停止しました', '今後、このニュースレターは送信されません', 200);
-}
-
-function page(title: string, message: string, status: number) {
-  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${title}</title></head><body style="margin:0;background:#f8fafc;color:#172033;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans',sans-serif"><main style="min-height:100vh;display:grid;place-items:center;padding:24px"><section style="max-width:440px;background:white;border:1px solid #e2e8f0;border-radius:20px;padding:36px;text-align:center"><h1 style="font-size:22px;margin:0 0 12px">${title}</h1><p style="font-size:14px;line-height:1.7;color:#64748b;margin:0">${message}</p></section></main></body></html>`;
-  return new NextResponse(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' } });
 }

@@ -125,6 +125,7 @@ await check('larubot で LARU SEO が付いた：larubot の記事の URL は HP
   assert(!end.text.includes('class="thumb"') && !end.text.includes('first_thumb.webp') && end.text.includes('<meta property="og:image" content="https://img.larubot.test/first.webp">'), '本文が絵から始まるのに、上の絵（縮小版）を出している／SNS の絵が縮小版');
   assert(end.text.includes('ul.laru-cards[class]>li{') && end.text.includes('.body{--laru-accent:var(--accent);'), '記事の部品の見た目（CSS）が、ページに入っていない');
   assert(/<meta name="robots" content="index,follow/.test(end.text), `検索に出す印が無い ${end.text.match(/<meta name="robots"[^>]*>/)?.[0]}`);
+  assert(end.text.includes('"path":"/articles/first-article"') && end.text.includes('/api/pageview'), '検索から記事に直接来た人が、サイトの訪問に数えられない');
   const list = await page(`/hp/${A.slug}/articles`);
   const listHtml = await list.text();
   eq(list.status, 200, '記事の一覧のページ');

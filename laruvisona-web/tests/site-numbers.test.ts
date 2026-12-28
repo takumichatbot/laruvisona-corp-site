@@ -87,6 +87,7 @@ test('数え方：日本の日付・前の期間・予約はサイトから入�
     contacts: [
       row({ type: 'contact', created_at: at('2026-12-28T00:10:00') }), row({ type: 'contact', created_at: at('2026-12-22T00:00:00') }), row({ type: 'booking', created_at: at('2026-12-27T12:00:00') }),
       row({ type: 'contact', created_at: at('2026-12-21T23:59:00') }), row({ type: 'contact', created_at: at('2026-12-14T12:00:00') }), { site_id: 'x', type: 'contact', created_at: at('2026-12-28T00:10:00') },
+      row({ type: 'booking', created_at: at('2026-12-28T09:00:00'), extra_fields: { appointment_id: 'a1' } }),
     ],
     hp_booking_events: [
       row({ action: 'created', via: null, created_at: at('2026-12-28T09:00:00') }), row({ action: 'created', via: 'web', created_at: at('2026-12-27T09:00:00') }),
@@ -135,14 +136,14 @@ test('毎週のメール：きのうまでの 7 日。今日の途中の数は�
   const m = (await loadMany(db, [SITE, S2], { days: 7, now: yesterday }))!, now = addUp([...m.values()].map((n) => n.now)), before = addUp([...m.values()].map((n) => n.before));
   assert.deepEqual(m.get(SITE)!.now, { views: 50, contacts: 1, bookings: 0, orders: 0, tel: 1, line: 0, map: 0 });
   assert.deepEqual([now.views, now.contacts, now.bookings, before.views], [110, 1, 1, 25]);
-  const base = { app: 'https://laruvisona.jp', userName: '<b>齋藤</b>', days, now, before, unread: 2, hidden: 1, bySite: [{ name: '<i>A 店</i>', now: m.get(S2)!.now }, { name: 'B 店', now: m.get(SITE)!.now }] };
+  const base = { app: 'https://laruvisona.jp', userName: '<b>齋藤</b>', days, now, before, unread: 2, hidden: 1, bySite: [{ id: S2, name: '<i>A 店</i>', now: m.get(S2)!.now }, { id: SITE, name: 'B 店', now: m.get(SITE)!.now }] };
   const r = weeklyReport(base);
   assert.equal(r.subject, '【LARU HP】今週のサイトレポート（訪問110回・問い合わせ1件・予約1件）');
   assert.match(r.html, /12月21日〜12月27日の数字です/); assert.match(r.html, /&lt;b&gt;齋藤/); assert.match(r.html, /&lt;i&gt;A 店/); assert.match(r.html, />60</); assert.match(r.html, /前の週 25/); assert.match(r.html, /2 件あります/); assert.match(r.html, /laruHP\/analytics/);
   assert.doesNotMatch(r.html, /注文|<b>齋藤|<i>A 店/, '注文の無い会社に、注文の欄は出さない');
   const one = weeklyReport({ ...base, bySite: base.bySite.slice(0, 1), unread: 0, hidden: 0 }).html;
-  assert.doesNotMatch(one, /A 店|まだ読んでいない|まだ公開していない/);
-  assert.match(weeklyReport({ ...base, bySite: Array.from({ length: 12 }, (_, i) => ({ name: `店${i}`, now })) }).html, /ほか 2 サイト/);
+  assert.doesNotMatch(one, /A 店|まだ読んでいない|まだ公開していない/); assert.match(one, new RegExp(`laruHP/analytics\\?siteId=${S2}"`), 'サイトが 1 つなら、そのサイトの数字を開く');
+  assert.match(weeklyReport({ ...base, bySite: Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, name: `店${i}`, now })) }).html, /ほか 2 サイト/);
 });
 
 test('LARU SEO の記事のページ：検索から直接来た人も、サイトの訪問に数える。サイトの名前が無い・見つからないページには置かない', () => {
