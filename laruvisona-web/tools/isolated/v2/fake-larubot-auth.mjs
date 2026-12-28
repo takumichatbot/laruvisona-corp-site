@@ -84,7 +84,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   const hashOf = (t) => crypto.createHash('sha256').update(t).digest('base64url');
   // サーバー同士の API と口座をつなぐ口（fake-larubot-hp-api.mjs）
   // サイトの問い合わせの欄につなぐ Web フォーム（fake-larubot-site-forms.mjs）。受け付けると、HP の受け口へ form の知らせを送る
-  const siteForms = createSiteForms({ now, exists: (cid) => hpApi.exists(cid), notify: async ({ cid, id }) => {
+  const siteForms = createSiteForms({ now, exists: (cid) => hpApi.exists(cid), hasLink: (cid, id) => schedules.has(cid, id), notify: async ({ cid, id }) => {
     const { privateKey, kid } = loadKeys(), t = Math.floor(now() / 1000);
     const set = signES256({ iss: issuer, aud: 'laru-hp', iat: t, toe: t, jti: crypto.randomUUID(), events: { 'https://larubot.tokyo/events/activity': { cid, service: 'chat', type: 'form', id, audience: 'all' } } }, privateKey, kid, { typ: 'secevent+jwt' });
     const r = await fetchImpl(`${new URL(web.redirectUris[0]).origin}/api/laru/events`, { method: 'POST', headers: { 'content-type': 'application/secevent+jwt' }, body: set });

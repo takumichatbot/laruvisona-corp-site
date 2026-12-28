@@ -9,14 +9,16 @@ import type { Env, OpEnv } from '../registry';
 import { fieldError, type Block } from '../wire';
 
 type Data = Record<string, unknown>;
-const read = async (e: Env): Promise<MeetingAnswer | null> => { const r = await e.api('GET', '/api/hp/meetings'); return r.ok ? r.data as MeetingAnswer : null; };
+export const readMeetings = async (e: Env): Promise<MeetingAnswer | null> => { const r = await e.api('GET', '/api/hp/meetings'); return r.ok ? r.data as MeetingAnswer : null; };
+
+/** ひとことに添える「日程調整を開く」（LARU の画面を開けない前の版のアプリでは、文だけ） */
+export const openMeetings = (e: Env) => ((e.ver ?? 1) >= 4 ? { action: { label: '日程調整を開く', open: { laru: { service: 'chat' as const, screen: MEETING_APP_SCREEN } } } } : {});
 
 /** 節の画面に足すひとことと、「出す日程調整」に入れる選び先 */
 export async function meetingParts(e: Env, block: SiteBlock): Promise<{ top: Block[]; field: (f: FieldDef) => FieldDef }> {
-  const now = await read(e), d = (block.data ?? {}) as Data, note = meetingNote(now, d), options = meetingChoices(now?.items ?? [], d);
-  const open = (e.ver ?? 1) >= 4 ? { action: { label: '日程調整を開く', open: { laru: { service: 'chat' as const, screen: MEETING_APP_SCREEN } } } } : {};
+  const now = await readMeetings(e), d = (block.data ?? {}) as Data, note = meetingNote(now, d), options = meetingChoices(now?.items ?? [], d);
   return {
-    top: note ? [{ type: 'note', ...note, ...open }] : [],
+    top: note ? [{ type: 'note', ...note, ...openMeetings(e) }] : [],
     field: (f) => (f.key === 'link' ? { ...f, options, ...(options.length ? {} : { hint: '1 本作ると、ここに出ます' }) } : f),
   };
 }
@@ -25,7 +27,7 @@ export async function meetingParts(e: Env, block: SiteBlock): Promise<{ top: Blo
 export async function meetingValues(e: OpEnv, block: SiteBlock, link: unknown): Promise<SiteBlock> {
   const d = (block.data ?? {}) as Data, id = typeof link === 'string' ? link : '';
   if (!id) return block;
-  const l = (await read(e))?.items.find((x) => x.id === id);
+  const l = (await readMeetings(e))?.items.find((x) => x.id === id);
   if (l) return { ...block, data: { ...d, ...meetingPatch(l) } } as SiteBlock;
   // いま読めない・見つからないとき：選んであった分は、そのまま（一覧に無い番号は受けない）
   if (id !== meetingId(d)) throw fieldError('link', '選び直してください。');

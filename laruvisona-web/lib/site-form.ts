@@ -11,7 +11,7 @@
   ・全部を止めたいとき：LARUHP_LARU_FORMS=off（つないだ欄も、HP の欄に戻る）
   サーバーとのやりとり（作る・合わせる・止める）は lib/hp-account/site-form-sync.ts
 */
-import { contactItems, formVia, toLaruFields, type LaruField } from './contact-items';
+import { contactItems, formVia, meetAfter, toLaruFields, type LaruField } from './contact-items';
 import { THANKS } from './contact-form-html';
 import { escapeHtml, jsonForScript } from './safe-markup';
 import { LARU_FORM_SCRIPT, larubotFormUrl } from './larubot-form';
@@ -33,8 +33,8 @@ export type FormMark = {
   active: boolean;
   /** 項目・自動のお返事などを直す画面と、届いたお問い合わせの一覧（LARUbot の Web） */
   edit: string; inbox: string;
-  /** larubot へ最後に送った値。替わった分だけを送り、向こうで直したものを上書きしない（notify：HP の「届け先」） */
-  sent: { title: string; button: string; name: string; url: string; notify: string; hide: boolean };
+  /** larubot へ最後に送った値。替わった分だけを送り、向こうで直したものを上書きしない（notify：HP の「届け先」・meet：続けて選んでもらう打ち合わせ） */
+  sent: { title: string; button: string; name: string; url: string; notify: string; hide: boolean; meet?: string };
   /** 項目を渡したときの、つないだ印（節の viaAt。lib/contact-items.ts の linkContact）。替わっていたら、HP の項目を渡し直す */
   link: string;
   /** larubot へ渡した訳（言葉 → 渡した中身のしるし）。ここにある言葉のページだけ、部品で出す */
@@ -50,7 +50,7 @@ export function formMarksOf(settings: unknown): Record<string, FormMark> {
     if (typeof m.id !== 'string' || !FORM_ID.test(m.id) || typeof m.cid !== 'string' || !m.cid) continue;
     out[block] = {
       id: m.id, cid: m.cid, active: m.active === true, edit: link(m.edit), inbox: link(m.inbox),
-      sent: { title: str(s.title, 100), button: str(s.button, 30), name: str(s.name, 200), url: str(s.url, 500), notify: str(s.notify, 254), hide: s.hide === true },
+      sent: { title: str(s.title, 100), button: str(s.button, 30), name: str(s.name, 200), url: str(s.url, 500), notify: str(s.notify, 254), hide: s.hide === true, ...(meetAfter({ afterMeet: s.meet }) ? { meet: meetAfter({ afterMeet: s.meet }) } : {}) },
       link: str(m.link, 40), at: str(m.at, 40),
       ...(Object.keys(objOf(m.tr)).length ? { tr: Object.fromEntries(Object.entries(objOf(m.tr)).filter(([l, v]) => isWordLang(l) && typeof v === 'string').map(([l, v]) => [l, str(v, 40)])) } : {}),
     };
@@ -80,14 +80,15 @@ export function contactBlocksOf(blocksJson: unknown): Map<string, Obj> {
 }
 
 /** 書き出した HTML の、つないだ欄（lib/html-export.ts の contact と lib/contact-form-html.ts。どちらも同じ始まり方） */
-const LINKED = /<form class="lhp-form" id="lhp-form-contact" data-lhp-laru="([^"]*)"( data-lhp-credit="off")? novalidate>([\s\S]*?)<\/form>/g;
+const LINKED = /<form class="lhp-form" id="lhp-form-contact" data-lhp-laru="([^"]*)"( data-lhp-credit="off")?(?: data-lhp-after="([A-Za-z0-9_-]{4,64})")? novalidate>([\s\S]*?)<\/form>/g;
 const plain = (t: string) => t.replace(/&(amp|lt|gt|quot|#39);/g, (x, k: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[k] ?? x));
-/** 公開しているページで、つないでいる節（番号 → 公開しているボタンの文字と、名前を消すか） */
-export function linkedForms(html: unknown): Map<string, { button: string; hide: boolean }> {
-  const out = new Map<string, { button: string; hide: boolean }>();
+export type LinkedForm = { button: string; hide: boolean; meet: string };
+/** 公開しているページで、つないでいる節（番号 → 公開しているボタンの文字・名前を消すか・続けて選んでもらう打ち合わせ） */
+export function linkedForms(html: unknown): Map<string, LinkedForm> {
+  const out = new Map<string, LinkedForm>();
   if (typeof html === 'string') for (const m of html.matchAll(LINKED)) {
-    const button = plain(/<button type="submit" id="lhp-btn-contact"[^>]*>([^<]*)<\/button>/.exec(m[3])?.[1] ?? '').trim();
-    out.set(m[1], { button: cut(button, 30) || '送信する', hide: !!m[2] });
+    const button = plain(/<button type="submit" id="lhp-btn-contact"[^>]*>([^<]*)<\/button>/.exec(m[4])?.[1] ?? '').trim();
+    out.set(m[1], { button: cut(button, 30) || '送信する', hide: !!m[2], meet: m[3] ?? '' });
   }
   return out;
 }
@@ -101,13 +102,18 @@ export function formTitle(siteName: string, data: Obj): string {
 export const formButton = (data: Obj): string => cut(str(data.buttonText, 60) || '送信する', 30);
 export const formFields = (data: Obj, url: string): LaruField[] => toLaruFields(contactItems(data), url).slice(0, 30);
 
+/** 送ってもらったあと：HP の節で決めてあるとおり（別のページへ移る・お礼の文） */
+export function afterSend(data: Obj): Obj {
+  const to = str(data.redirectUrl, 500);
+  return /^https:\/\//i.test(to) ? { type: 'redirect', url: to } : { type: 'message', message: str(data.thankYouMessage, 1000) || THANKS };
+}
 /** つなぐときに渡す全部（PUT …/forms/{ref}）。お知らせ先・自動のお返事は、HP がいま送っているものと同じ中身 */
 export function formDefinition(q: { data: Obj; fields: LaruField[] | Obj[]; siteName: string; url: string; notify: string | null; hide: boolean; active: boolean }): Obj {
-  const name = q.siteName.trim() || 'ホームページ', to = str(q.data.redirectUrl, 500), accent = str(q.data.buttonColor, 40);
+  const name = q.siteName.trim() || 'ホームページ', accent = str(q.data.buttonColor, 40);
   return {
     template: 'contact', title: formTitle(name, q.data), description: '', button: formButton(q.data), fields: q.fields,
     ...(/^#[0-9a-f]{6}$/i.test(accent) ? { theme: { accent } } : {}),
-    after: /^https:\/\//i.test(to) ? { type: 'redirect', url: to } : { type: 'message', message: str(q.data.thankYouMessage, 1000) || THANKS },
+    after: afterSend(q.data),
     notify: { on: true, emails: q.notify ? [q.notify] : [] },
     reply: {
       on: true, sender_name: cut(name, 80), subject: cut(`【受付完了】お問い合わせを承りました — ${name}`, 120),

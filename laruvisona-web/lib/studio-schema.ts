@@ -9,6 +9,7 @@
 import type { Block } from '@/types/laruHP';
 import { contactItems, formVia, ITEM_TYPES, itemRow } from '@/lib/contact-items';
 import { sortSections } from '@/lib/section-order';
+import { AFTER_WORDS } from '@/lib/meetings';
 import { VIA_HELP } from '@/lib/site-form';
 
 export type FieldType =
@@ -355,6 +356,8 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
         { value: 'larubot', label: 'LARUbot とつなぐ', help: VIA_HELP.larubot },
       ] },
       { key: 'hideCredit', label: 'フォームの下の「by LARU」を消す', type: 'toggle', hint: '有料プランの方が選べます', showIf: { key: 'via', in: ['larubot'] } },
+      // 選ぶものは、LARUbot の日程調整のリンク（画面が入れる。lib/meetings.ts の afterChoices）
+      { key: 'afterMeet', label: AFTER_WORDS.label, type: 'select', options: [], hint: AFTER_WORDS.hint, showIf: { key: 'via', in: ['larubot'] } },
       { key: 'heading', label: '見出し', type: 'text' },
       { key: 'subtext', label: '案内文', type: 'multiline' },
       { key: 'items', label: '入れてもらう項目', type: 'list', showIf: { key: 'via', in: ['mail'] },

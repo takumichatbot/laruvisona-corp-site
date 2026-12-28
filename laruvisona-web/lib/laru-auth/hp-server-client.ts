@@ -115,6 +115,8 @@ export type RemoteForm = {
   receipts: { total: number; lastAt: string | null } | null;
   /** いまの題・ボタンの文字・送ったあとの文（答えに入っていなければ null） */
   words: { title: string | null; button: string | null; message: string | null };
+  /** 送ったあと：別のページへ移る（redirect）・お礼の文（message）と、続けて選んでもらう打ち合わせの番号 */
+  after: { type: string; schedule: string };
 };
 export function parseForm(r: Record<string, unknown>): { created: boolean; form: RemoteForm } {
   const f = objOf(r.form), n = objOf(f.receipts), said = (v: unknown) => (typeof v === 'string' ? v : null), link = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 500) : '');
@@ -124,7 +126,8 @@ export function parseForm(r: Record<string, unknown>): { created: boolean; form:
     notify: Array.isArray(objOf(f.notify).emails) ? (objOf(f.notify).emails as unknown[]).filter((x): x is string => typeof x === 'string' && !!x) : null,
     credit: typeof objOf(f.credit).on === 'boolean' ? objOf(f.credit).on as boolean : null,
     receipts: typeof n.total === 'number' && n.total >= 0 ? { total: n.total, lastAt: typeof n.last_at === 'string' && Number.isFinite(Date.parse(n.last_at)) ? n.last_at : null } : null,
-    words: { title: said(f.title), button: said(f.button), message: said(objOf(f.after).message) } } };
+    words: { title: said(f.title), button: said(f.button), message: said(objOf(f.after).message) },
+    after: { type: said(objOf(f.after).type) ?? '', schedule: said(objOf(f.after).schedule) ?? '' } } };
 }
 
 const STATUS_BATCH = 500;

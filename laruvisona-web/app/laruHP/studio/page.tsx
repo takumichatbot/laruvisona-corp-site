@@ -34,7 +34,7 @@ import {
   type FieldDef, type IntakeAnswers,
 } from '@/lib/studio-schema';
 import ContactDelivery, { useContactForms, useFormSamples } from '@/components/studio/ContactDelivery';
-import { previewLaruForm } from '@/lib/site-form';
+import { linkedVia, previewLaruForm } from '@/lib/site-form';
 import { meetingsLive, previewMeetings } from '@/lib/meetings';
 import MeetingPick, { useMeetings } from '@/components/studio/MeetingPick';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
@@ -1030,7 +1030,7 @@ function StudioInner() {
   const contactForms = useContactForms(siteId, blocks, selectedId, saves);
   const formSamples = useFormSamples(blocks, contactForms);
   /* ── 打ち合わせの予約：LARUbot の日程調整のリンク（components/studio/MeetingPick.tsx） ── */
-  const meetings = useMeetings(blocks.some(b => b.id === selectedId && b.type === 'meeting'));
+  const meetings = useMeetings(blocks.some(b => b.id === selectedId && (b.type === 'meeting' || (b.type === 'contact' && linkedVia(b.data)))));
 
   /* ── プレビューのHTML ── */
   const [previewHtml, setPreviewHtml] = useState('');
@@ -1632,14 +1632,14 @@ function StudioInner() {
                   {craftTab==='assistant'&&<SectionAssistant key={`${selected.id}:${jump?.blockId===selected.id?jump.path:""}`} block={selected} siteId={siteId} focusPath={jump?.blockId===selected.id?jump.path:''} onApply={adoptProposal} savedFacts={factsForSection(normalizeBusinessFacts(site.settings.businessFacts),selected,site.name)}/>}
                   {selected.type === 'booking' && <div className="se-booking-note"><p>{selected.data.mode !== 'schedule' ? '空いている時間から選んで、その場で決まる形にもできます。「予約の受け方」で替えます。' : booking === 'on' ? '予約を受け付けています。営業時間・担当者・メニューは、予約管理で直せます。' : 'サイトには、「空き時間を見て予約する」のボタンが出ます。予約管理で、営業時間・担当者・メニューを決めて、受け付けを始めてください。'}</p>{siteId ? <Link href={`/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`} onClick={e => { if (saveState.kind !== 'clean') { e.preventDefault(); setHistoryNote('変更を保存してから予約管理へ戻ってください。'); } }}>このサイトの予約設定を開く</Link> : <p>一度サイトを保存すると、予約管理を開けます。</p>}</div>}
                   {craftTab==='content' && BLOCK_GUIDES[selected.type] && <div className="se-booking-note"><p>{BLOCK_GUIDES[selected.type].text}</p><Link href={BLOCK_GUIDES[selected.type].web} onClick={e => { if (saveState.kind !== 'clean' && !confirm('保存していない変更があります。保存せずに移動しますか？')) e.preventDefault(); }}>{BLOCK_GUIDES[selected.type].label}</Link></div>}
-                  {craftTab==='content' && selected.type === 'contact' && <ContactDelivery key={selected.id} siteId={siteId} block={selected} state={contactForms.states[selected.id]}
+                  {craftTab==='content' && selected.type === 'contact' && <ContactDelivery key={selected.id} siteId={siteId} block={selected} state={contactForms.states[selected.id]} meetings={meetings}
                     saved={saveState.kind === 'clean'} published={!!publishedAt} address={site.settings.notifyEmail}
                     onData={next => updateBlocks(blocks.map(b => b.id === selected.id ? { ...b, data: next as Block['data'] } : b))}
                     onAddress={() => setPanel('design')} onRetry={contactForms.retry} onNote={setHistoryNote} />}
                   {craftTab==='content' && selected.type === 'meeting' && <MeetingPick block={selected} state={meetings}
                     label={def.fields.find(f => f.key === 'link')?.label ?? ''} hint={def.fields.find(f => f.key === 'link')?.hint}
                     onData={next => updateBlocks(blocks.map(b => b.id === selected.id ? { ...b, data: next as Block['data'] } : b))} />}
-                  {craftTab==='content'&&def.fields.filter(f => fieldShown(f, selected.data as Record<string, unknown>) && !(selected.type === 'contact' && ['via', 'hideCredit'].includes(f.key)) && !(selected.type === 'meeting' && f.key === 'link')).filter(f => selected.type !== 'booking' || selected.data.mode !== 'schedule' || !['serviceTypes','timeSlots','buttonText','subtext','stickyCta','stickyCtaText'].includes(f.key)).map(f => (
+                  {craftTab==='content'&&def.fields.filter(f => fieldShown(f, selected.data as Record<string, unknown>) && !(selected.type === 'contact' && ['via', 'hideCredit', 'afterMeet'].includes(f.key)) && !(selected.type === 'meeting' && f.key === 'link')).filter(f => selected.type !== 'booking' || selected.data.mode !== 'schedule' || !['serviceTypes','timeSlots','buttonText','subtext','stickyCta','stickyCtaText'].includes(f.key)).map(f => (
                     <div key={`${selected.id}:${f.key}`} data-field-key={f.key} data-field-path={f.key} className={fieldFocus===f.key?'se-focused-field':''}>{f.key==='heroVideo'&&<div className="se-motion-heading"><Film size={18}/><div><strong>写真に、空気の動きを。</strong><p>背景動画を重ねられます。写真は代替表示として残ります。</p></div></div>}<Field def={withPicks(f, affiliate)}
                       value={fieldValue(selected, f)}
                       onChange={v => updateBlockData(selected.id, f.key, v)} /><JumpGuide path={f.key} />{(f.type==='text'||f.type==='multiline')&&<FactSuggest block={selected} field={f.key} value={(selected.data as Record<string, unknown>)[f.key]} facts={site.settings.businessFacts} onApply={text=>{breakGroup();updateBlockData(selected.id,f.key,text);breakGroup();setHistoryNote('会社の情報をこの欄に入れました。「取り消す」で戻せます。');}}/>}{f.type==='color'&&colorRolesOf(selected.data)[f.key as RoleKey]&&<p className="text-[11px] text-slate-500 -mt-3 mb-4 leading-relaxed">いまはテーマの{ROLE_LABEL[colorRolesOf(selected.data)[f.key as RoleKey]!]}に合わせています。配色を変えると追従します。ここで色を選ぶと、この部品だけ個別の色になります。</p>}</div>

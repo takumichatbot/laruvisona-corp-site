@@ -78,6 +78,30 @@ export function meetingNote(a: MeetingAnswer | null, d: Data): { tone: 'info' | 
   return on && !on.active ? { tone: 'warn', text: MEETING_WORDS.stopped } : null;
 }
 
+/* ── 問い合わせの欄（LARUbot とつないだ形）で、送ってもらったあとに続けて選んでもらう（larubot の「Web の返事 21」） ── */
+export const AFTER_WORDS = {
+  label: '送ってもらったあと',
+  hint: 'お問い合わせのあとに、そのまま打ち合わせの日時まで選んでもらえます。日時の空きは、LARUbot の「日程調整」のものです',
+  thanks: 'お礼の文だけを出す',
+  none: '「日程調整」（LARU アプリでは「チャット」のメニューの中）で 1 本作ると、お問い合わせのあとに、そのまま打ち合わせの日時まで選んでもらえます。',
+} as const;
+/** 節に入れてある、続けて選んでもらう打ち合わせ（meetingChoices・meetingNote と同じ読み方をするための形） */
+export const afterData = (d: Data | null | undefined): Data => ({ link: obj(d).afterMeet, linkName: obj(d).afterMeetName });
+export const afterChoices = (items: MeetingLink[], d: Data): Array<{ value: string; label: string }> => [
+  { value: '', label: AFTER_WORDS.thanks }, ...meetingChoices(items, afterData(d)).map((o) => ({ value: o.value, label: `続けて、日時を選んでもらう：${o.label}` })),
+];
+/** 選んだものを、節に入れる（外すと、どちらも消える） */
+export function withAfter(d: Data, l: { id: string; name: string } | null): Data {
+  const { afterMeet, afterMeetName, ...rest } = d; void afterMeet; void afterMeetName;
+  return l ? { ...rest, afterMeet: l.id, afterMeetName: l.name } : rest;
+}
+export function afterNote(a: MeetingAnswer | null, d: Data): { tone: 'info' | 'warn'; text: string } | null {
+  const x = afterData(d), note = meetingNote(a, x);
+  // 選んでいない方には、読めない・止めてあるの話はしない。まだ 1 本も無いときだけ、作ると何ができるかを書く
+  if (!meetingId(x)) return a?.state === 'ok' && !a.items.length ? { tone: 'info', text: AFTER_WORDS.none } : null;
+  return note;
+}
+
 /* ── 公開ページ ── */
 const chunk = /<div class="lhp-meet" data-lhp-meet="([A-Za-z0-9_-]{4,64})" data-url="([^"]*)" data-name="[^"]*" data-minutes="\d*"><\/div>\s*<script data-lhp-meet-sample>[\s\S]*?<\/script>/g;
 /** 編集の画面のプレビューに出す見本（公開したページでは、配信のときに外す。外れなくても、公開したページでは動かない） */

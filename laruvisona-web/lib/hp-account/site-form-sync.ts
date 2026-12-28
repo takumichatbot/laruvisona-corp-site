@@ -8,16 +8,17 @@
   ・受け付けるのは、つないだ欄を公開しているあいだだけ（active）。公開をやめた・「メールで受け取る」にして公開し直した・契約が終わったら、止める
   ・渡すのは、つないだときに全部。あとは、HP の側で替わった分（題・ボタンの文字・サイトの名前と URL・名前を消すか・届け先）だけ。
     項目・自動のお返事は、つなぎ直したときのほかは送らない（LARUbot の画面で直したものを、上書きしない）
+  ・「送ってもらったあとに、打ち合わせの日時を選んでもらう」（節の afterMeet）：お礼の文は LARUbot のものを残して、日程調整のリンクだけを足す・外す
   ・訳したページ（英語など）にも出せるように、このサイトの「多言語翻訳」の訳を渡す（translations。lib/site-form-words.ts）
   ・節を消した・サイトを消した：DELETE（届いた分は LARUbot に残る）。別の会社へ移した：直した項目ごと、移した先で作り直して、前の会社の分を消す
 */
 import { createHash } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
-import { creditOff, formVia, fromLaruFields, itemRow, contactItems, sameItems, type ItemRow } from '@/lib/contact-items';
+import { creditOff, formVia, fromLaruFields, itemRow, contactItems, meetAfter, sameItems, type ItemRow } from '@/lib/contact-items';
 import { LarubotApiError, hpServerClientFromEnv, type HpServerClient, type RemoteForm } from '@/lib/laru-auth/hp-server-client';
 import { canonicalBase } from '@/lib/public-site-url';
-import { FORM_KEY, contactBlocksOf, formButton, formDefinition, formFields, formMarksOf, formTitle, laruFormsOn, linkedForms, type FormMark } from '@/lib/site-form';
+import { FORM_KEY, afterSend, contactBlocksOf, formButton, formDefinition, formFields, formMarksOf, formTitle, laruFormsOn, linkedForms, type FormMark, type LinkedForm } from '@/lib/site-form';
 import { formStrings, formTranslation, siteLanguages, type FormWords } from '@/lib/site-form-words';
 import { siteNotifyEmail } from '@/lib/site-notify';
 import type { WordLang } from '@/lib/site-words-run';
@@ -61,7 +62,7 @@ export async function syncSiteForms(db: Db, cid: string | null | undefined, site
   const site = read.data as Row, company = cid as string, at = (d.now?.() ?? new Date()).toISOString();
   const marks = formMarksOf(site.settings_json), draft = contactBlocksOf(site.blocks_json);
   // 公開しているもの（保存しただけで、まだ公開していない直しでは、出ている欄を動かさない）
-  const page = site.published ? linkedForms(site.published_html) : new Map<string, { button: string; hide: boolean }>();
+  const page = site.published ? linkedForms(site.published_html) : new Map<string, LinkedForm>();
   const ids = new Set([...page.keys(), ...[...draft].filter(([, data]) => formVia(data) === 'larubot').map(([id]) => id), ...Object.keys(marks)]);
   if (!ids.size) return NOTHING;
 
@@ -124,8 +125,29 @@ export async function syncSiteForms(db: Db, cid: string | null | undefined, site
     const r = await larubot.putForm(company, ref, changed);
     // larubot の側で消えていた（替わった分だけで、新しく出来てしまった）：全部を渡し直す
     if (r.created || r.form.id !== mine.id) return make(r.form.fieldsRev);
-    next[id] = { ...mine, active, edit: r.form.editUrl || mine.edit, inbox: r.form.inboxUrl || mine.inbox, sent: now, ...(again ? { link } : {}), at };
+    next[id] = { ...mine, active, edit: r.form.editUrl || mine.edit, inbox: r.form.inboxUrl || mine.inbox, sent: { ...now, ...(mine.sent.meet ? { meet: mine.sent.meet } : {}) }, ...(again ? { link } : {}), at };
     did.sent++;
+  };
+
+  /** 続けて選んでもらう打ち合わせを、足す・外す。リンクが larubot に無いとき（消した・別の会社のもの）は、フォームはそのまま使えるので、合わせ直しの失敗にはしない（編集の画面で知らせる） */
+  const meet = async (id: string): Promise<void> => {
+    const mark = next[id] as FormMark | undefined, data = draft.get(id), on = page.get(id);
+    if (!mark || mark.cid !== company || (!on && formVia(data) !== 'larubot')) return;
+    const want = on ? on.meet : meetAfter(data), { meet: had = '', ...sent } = mark.sent;
+    if (want === had) return;
+    const ref = siteFormRef(site.id, id), cur = await larubot.getForm(company, ref);
+    if (!cur) return;
+    // LARUbot の画面で、別のページへ移る形に替えてあるときは、外すだけなら何も送らない
+    if (want || cur.after.type !== 'redirect') {
+      const own = afterSend(data ?? {}), message = cur.words.message || (own.type === 'message' ? own.message : afterSend({}).message);
+      try { await larubot.putForm(company, ref, { after: !want && own.type === 'redirect' ? own : { type: 'message', message, schedule: want || null } }); }
+      catch (e) {
+        if (!(e instanceof LarubotApiError && [400, 404, 409, 422].includes(e.status))) throw e;
+        console.warn('[site-form] 続けて選んでもらう打ち合わせを入れられません', site.id, event, plain(e));
+        return;
+      }
+    }
+    next[id] = { ...mark, sent: { ...sent, ...(want ? { meet: want } : {}) }, at }; did.sent++;
   };
 
   /** 訳を渡す（受け付けているフォームだけ）。言葉が増えた・訳や項目が替わった・訳を消したときだけ送る */
@@ -148,7 +170,7 @@ export async function syncSiteForms(db: Db, cid: string | null | undefined, site
   };
 
   for (const id of ids) {
-    try { await one(id); await speak(id); } catch (e) { did.code = codeOf(e); console.error('[site-form] フォームを合わせられません', site.id, event, plain(e)); }
+    try { await one(id); await meet(id); await speak(id); } catch (e) { did.code = codeOf(e); console.error('[site-form] フォームを合わせられません', site.id, event, plain(e)); }
   }
   if (did.made + did.sent + did.stopped + did.dropped) {
     const kept = await patchSettings(db, site, { [FORM_KEY]: Object.keys(next).length ? next : null });
