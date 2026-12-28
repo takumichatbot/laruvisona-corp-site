@@ -134,6 +134,8 @@ export async function bookByAi(db: Db, h: BookingHome | null, body: Record<strin
   if (phone.length > 40 || (phone && digits(phone).length < 9)) throw bad('phone', '電話番号を確かめてください');
   if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw bad('email', 'メールアドレスを確かめてください');
   if (!phone && !email) throw bad('phone', '電話番号かメールアドレスを入れてください');
+  // 人数を聞くメニュー：伺わないまま 1 名で入れない（4 名でいらしたときに、席が足りない）
+  if (s.party && (body.party === undefined || body.party === null || body.party === '')) throw bad('party', `何名さまかを伺って、party に入れてください（1〜${s.party}）`);
   const party = partyIn(s, body.party), ready = await seatsReady(db), told = body.answers === undefined || body.answers === null ? [] : answersIn(s, body.answers);
   const start = new Date(at).toISOString(), key = clientKeyOf(h.site.id, ref), asked = sha(JSON.stringify([s.id, staff, start, name, digits(phone), email, ...(party ? [party] : [])]));
   // もう入っている ref：同じ中身なら、その予約を返す（通信が切れて、送り直したとき）
