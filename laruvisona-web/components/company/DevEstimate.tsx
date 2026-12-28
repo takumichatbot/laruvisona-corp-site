@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { yen } from '@/lib/dev-prices';
 import {
   DATA, ESTIMATE_BUTTON, ESTIMATE_EVENT, ESTIMATE_NOTE, KINDS, LINKS, SIZES,
-  asksCare, estimate, inquiryText, isBuild, startAnswers,
+  asksCare, estimate, inquiryText, isBuild, keepEstimate, startAnswers,
   type Answers, type Level,
 } from '@/lib/dev-estimate';
 import { DEV_PRICES } from '@/lib/dev-prices';
@@ -15,6 +15,7 @@ import { DEV_PRICES } from '@/lib/dev-prices';
   ・連絡先は聞かない。選んだ内容は、どこにも送らない（通信をしない。計測の合図も出さない）
   ・スマホでは、選んでいるあいだも目安が見えるように、下に小さな帯を出す
   ・相談のボタンは、選んだ内容を同じページの問い合わせ欄（EstimateCarry）へ渡して、そこへ移る
+  ・home：会社のトップに置くとき（2026-12-28 に戻した）。問い合わせ欄は /services にあるので、選んだ内容を持って、そちらへ移る
 */
 const EMPTY: Answers = { kind: null, size: 1, links: 0, data: 0, care: true };
 const card = (on: boolean) => `flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm leading-snug transition-colors ${on ? 'border-blue-400 bg-blue-500/10 text-white' : 'border-white/10 bg-[#0b1220] text-slate-200 hover:border-white/25'}`;
@@ -30,7 +31,7 @@ function Legend({ n, children }: { n: number; children: React.ReactNode }) {
   );
 }
 
-export default function DevEstimate() {
+export default function DevEstimate({ home = false }: { home?: boolean }) {
   const [a, setA] = useState<Answers>(EMPTY);
   const e = estimate(a);
   const size = a.kind ? SIZES[a.kind] : null;
@@ -52,6 +53,7 @@ export default function DevEstimate() {
   // 問い合わせ欄へ、選んだ内容を渡す。受け取るのは、試算の箱（EstimateCarry）と、下のフォーム（LarubotContactForm：
   // 「お問い合わせ内容」にこの文を入れた形で開き直す＝ここで初めて、選んだ内容が larubot.tokyo へ渡る）。移るのは、リンク（#contact）に任せる
   const consult = () => {
+    if (home) { keepEstimate(inquiryText(a)); return; }
     try { window.dispatchEvent(new CustomEvent(ESTIMATE_EVENT, { detail: inquiryText(a) })); } catch { /* 渡せなくても、問い合わせ欄へは移れる */ }
   };
 
@@ -62,7 +64,7 @@ export default function DevEstimate() {
     <div className="rounded-2xl border border-blue-500/25 bg-gradient-to-br from-blue-900/20 to-[#0f172a] p-6 md:p-8">
       <h3 className="text-xl font-bold md:text-2xl">うちの場合、いくら？</h3>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
-        いくつか選ぶと、上の料金から目安を出します。連絡先の入力は要りません。選んだ内容は、「この内容で相談する」を押すまで、どこにも送られません。
+        いくつか選ぶと、{home ? 'その場で' : '上の料金から'}目安を出します。連絡先の入力は要りません。選んだ内容は、「この内容で相談する」を押すまで、どこにも送られません。
       </p>
 
       <div className="mt-7 lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-8">
@@ -146,7 +148,7 @@ export default function DevEstimate() {
                   <p className="mb-1 text-[11px] font-bold text-emerald-300">小さく始める道</p>
                   <p className="text-sm leading-relaxed text-slate-200">{e.first.text}</p>
                   {e.first.href && (
-                    <a href={e.first.href} {...(e.first.href.startsWith('#') ? {} : { target: '_blank', rel: 'noopener noreferrer' })} className="mt-2 inline-block text-sm font-bold text-emerald-300 underline underline-offset-4">
+                    <a href={home && e.first.href.startsWith('#') ? `/services${e.first.href}` : e.first.href} {...(e.first.href.startsWith('#') ? {} : { target: '_blank', rel: 'noopener noreferrer' })} className="mt-2 inline-block text-sm font-bold text-emerald-300 underline underline-offset-4">
                       {e.first.label} →
                     </a>
                   )}
@@ -195,10 +197,10 @@ export default function DevEstimate() {
               )}
 
               <p className="mt-4 border-t border-white/10 pt-4 text-xs leading-relaxed text-slate-400">{ESTIMATE_NOTE}</p>
-              <a href="#contact" onClick={consult} className="mt-4 block w-full rounded-xl bg-white px-6 py-3.5 text-center text-sm font-bold text-black transition-all hover:bg-blue-50">
+              <a href={home ? '/services#contact' : '#contact'} onClick={consult} className="mt-4 block w-full rounded-xl bg-white px-6 py-3.5 text-center text-sm font-bold text-black transition-all hover:bg-blue-50">
                 {ESTIMATE_BUTTON}
               </a>
-              <p className="mt-2 text-center text-[11px] leading-relaxed text-slate-500">押すと、選んだ内容を下のお問い合わせフォームに入れます。フォームを送信するまで、ご相談にはなりません。</p>
+              <p className="mt-2 text-center text-[11px] leading-relaxed text-slate-500">押すと、選んだ内容を{home ? 'お問い合わせフォームに入れて開きます' : '下のお問い合わせフォームに入れます'}。フォームを送信するまで、ご相談にはなりません。</p>
             </>
           )}
         </aside>

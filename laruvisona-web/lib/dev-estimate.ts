@@ -173,6 +173,13 @@ export const ESTIMATE_NOTE = '金額は目安です（税別）。内容を伺�
 export const ESTIMATE_BUTTON = 'この内容で相談する（無料）';
 /** 相談のボタンを押したことを、同じページの問い合わせ欄（components/company/EstimateCarry.tsx）へ知らせる合図の名前。ページの外へは出ない */
 export const ESTIMATE_EVENT = 'laru:estimate';
+/*
+  会社のトップの試算から /services の問い合わせ欄へ移るときに、選んだ内容を持っていく（このタブの中だけ。読んだら消す）。2026-12-28
+  URL には入れない（履歴や記録に残さないため）
+*/
+const KEEP = 'laru:estimate';
+export function keepEstimate(text: string): void { try { sessionStorage.setItem(KEEP, text.slice(0, 2000)); } catch { /* 持っていけなくても、問い合わせ欄へは移れる */ } }
+export function takeEstimate(): string { try { const t = sessionStorage.getItem(KEEP) ?? ''; sessionStorage.removeItem(KEEP); return t.slice(0, 2000); } catch { return ''; } }
 
 /** 相談のボタンで、問い合わせの本文へ持っていく文。選んだ内容と目安だけ（読み手のことは何も入らない） */
 export function inquiryText(a: Answers): string {

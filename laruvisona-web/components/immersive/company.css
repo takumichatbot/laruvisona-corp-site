@@ -14,11 +14,12 @@
 .lv-experience * {
   box-sizing: border-box;
 }
-.lv-experience a {
+/* .lv-est の中（見積もりの試算）は、/services と同じ部品。見た目は部品の指定のまま（:where なので、ほかの所の効き方は変わらない） */
+.lv-experience a:where(:not(.lv-est *)) {
   text-decoration: none;
   color: inherit;
 }
-.lv-experience button {
+.lv-experience button:where(:not(.lv-est *)) {
   font: inherit;
   cursor: pointer;
 }
@@ -28,9 +29,9 @@
 }
 .lv-experience h1,
 .lv-experience h2,
-.lv-experience h3,
-.lv-experience h4,
-.lv-experience p {
+.lv-experience h3:where(:not(.lv-est *)),
+.lv-experience h4:where(:not(.lv-est *)),
+.lv-experience p:where(:not(.lv-est *)) {
   margin: 0;
 }
 .lv-experience h1,
@@ -930,6 +931,17 @@
   background: #edf1f1;
   color: #162831;
 }
+.lv-estimate {
+  padding: 112px 7% 120px;
+  background: var(--lv-paper);
+  color: var(--lv-ink);
+}
+/* 札の中は、/services と同じ暗い地 */
+.lv-est {
+  color: #fff;
+  background: #0b1220;
+  border-radius: 18px;
+}
 .lv-service-list {
   border-top: 1px solid #82939c55;
 }
@@ -1143,6 +1155,7 @@
 @media (min-width: 1500px) {
   .lv-products,
   .lv-concepts,
+  .lv-estimate,
   .lv-services {
     padding-left: max(7%, calc((100vw - 1400px) / 2));
     padding-right: max(7%, calc((100vw - 1400px) / 2));
@@ -1375,6 +1388,7 @@
   }
   .lv-products,
   .lv-concepts,
+  .lv-estimate,
   .lv-services {
     padding: 65px 25px 70px;
   }
