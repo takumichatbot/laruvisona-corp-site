@@ -1327,6 +1327,8 @@ function StudioInner() {
   /* ── 例文の所を、まとめて文章にする・外す（lib/draft-fill.ts。アプリと同じ） ── */
   const examples = useMemo(() => placeholderPlaces(site.pages), [site.pages]);
   const closeFill = useCallback(() => setFilling(false), []);
+  /** 完成像の、スマホの下のボタンを押したとき：その設定（サイト全体）を開く */
+  const openBar = () => { setSheetExpanded(false); setWidePreview(false); setPanel('design'); setMobileTool('settings'); window.setTimeout(() => document.querySelector('[data-quick-bar]')?.scrollIntoView({ block: 'center' }), 80); };
   /* 新しいサイトの、本人が入れた電話番号（lib/quick-bar.ts の firstSettings）：店の情報として、最初の保存でいっしょに送る。下書きから戻ったときも同じ */
   useEffect(() => {
     const own = (site.settings as { businessInfo?: unknown }).businessInfo;
@@ -1584,7 +1586,7 @@ function StudioInner() {
 
         {/* 中央: できあがりの見え方 */}
         <main className="se-canvas flex-1 min-w-0 p-4 overflow-hidden"><div className="se-canvas-hint"><span><i/>完成像を見ながら編集</span><span>写真・文字を押すと編集できます</span></div>
-          <Preview html={previewHtml} device={device} pageId={page?.id ?? ''} onPage={openPage} selectedId={selectedId} selectedField={fieldFocus} onSelect={(id,kind) => {setCraftTab('content');setSheetExpanded(false);setWidePreview(false);const b=blocks.find(x=>x.id===id);if(!b)return;setSelectedId(id);setPanel('block');setMobileTool('settings');const fields=BLOCK_DEFS[b.type]?.fields||[];const f=fields.find(f=>kind==='image'?f.type==='image':kind==='button'?f.key==='ctaText':f.type==='multiline'||f.type==='text');setFieldFocus(f?.key||'');setFocusRequest(n=>n+1);}} />
+          <Preview html={previewHtml} device={device} pageId={page?.id ?? ''} onPage={openPage} selectedId={selectedId} selectedField={fieldFocus} onSelect={(id,kind) => {if(kind==='bar'){openBar();return;}setCraftTab('content');setSheetExpanded(false);setWidePreview(false);const b=blocks.find(x=>x.id===id);if(!b)return;setSelectedId(id);setPanel('block');setMobileTool('settings');const fields=BLOCK_DEFS[b.type]?.fields||[];const f=fields.find(f=>kind==='image'?f.type==='image':kind==='button'?f.key==='ctaText':f.type==='multiline'||f.type==='text');setFieldFocus(f?.key||'');setFocusRequest(n=>n+1);}} />
         </main>
 
         {/* 右: 設定 */}
@@ -1671,15 +1673,6 @@ function StudioInner() {
                 initialTool={assistTool}
               />
               <DirectionEditor site={site} toExport={toExportSettings as never} name={site.name} seo={page?.seo||EMPTY_SEO} disabled={uploads>0} onApply={(id,opts)=>{if(uploads)return;setSite(prev=>{const plan=planStyleDirection(prev,id,opts);return {...prev,pages:plan.pages,settings:plan.settings};});setHistoryNote('選んだ案を採用しました。文章と写真は残っています。「取り消す」で採用前に戻せます。');}}/>
-              <DesignPanel
-                site={site}
-                setSite={setSite}
-                setDesign={setDesign}
-                adoptDesign={adoptDesign}
-                seo={page?.seo || EMPTY_SEO}
-                pageName={site.pages.length > 1 ? page?.name || '' : ''}
-                onSeo={next => setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === pageIndex ? { ...p, seo: next } : p) }))}
-              />
               <QuickBarPanel
                 bar={site.settings.quickBar}
                 businessInfo={businessInfo}
@@ -1691,6 +1684,15 @@ function StudioInner() {
                   const merged = { ...((businessInfo && typeof businessInfo === 'object' ? businessInfo : {}) as Record<string, unknown>), ...patch };
                   infoPatch.current = merged; setBusinessInfo(merged); setSite(prev => ({ ...prev, settings: { ...prev.settings } }), 'quick-bar-info');
                 }}
+              />
+              <DesignPanel
+                site={site}
+                setSite={setSite}
+                setDesign={setDesign}
+                adoptDesign={adoptDesign}
+                seo={page?.seo || EMPTY_SEO}
+                pageName={site.pages.length > 1 ? page?.name || '' : ''}
+                onSeo={next => setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === pageIndex ? { ...p, seo: next } : p) }))}
               />
               <BusinessFactsPanel
                 facts={site.settings.businessFacts}

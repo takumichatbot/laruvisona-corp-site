@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { answerSampleBooking, type SampleAppointment, type SampleBooking, type Shelf } from '../lib/samples/booking.ts';
-import { SAMPLES, sampleView } from '../lib/samples/index.ts';
+import { SAMPLES, samplePost, sampleView } from '../lib/samples/index.ts';
 import { SAMPLE_RESERVE, samplePathInside, samplePathPublic } from '../lib/samples/paths.ts';
 import { SAMPLE_API_HOOK, SAMPLE_STUB_JS } from '../lib/samples/stub.ts';
 import { parseSchedule } from '../lib/scheduling/config.ts';
@@ -26,6 +26,9 @@ test('予約のページがある見本と、中身がそろっている。住�
   for (const s of SAMPLES.filter((x) => x.booking)) {
     const html = sampleView(s, { page: 'yoyaku', base: '/demo/yuian' })!.html;
     assert.match(html, /href="\/demo\/yuian\/reserve"[^>]*>[^<]*空き時間を見て予約する/); assert.doesNotMatch(html, /href="#booking" class="lhp-sticky-cta-btn"/);
+    // スマホの下の「予約する」も、どのページ・記事からでも、見本の予約のページへ
+    for (const x of [html, sampleView(s, { page: 'menu', base: '/demo/yuian' })!.html, samplePost(s, { id: 'ame', base: '/demo/yuian' })!.bar!]) assert.match(x, /data-bar="booking" href="\/demo\/yuian\/reserve"/);
+    assert.match(samplePost(s, { id: 'ame', base: '/demo/yuian' })!.bar!, /data-bar="contact" href="\/demo\/yuian\/yoyaku#contact"/);
   }
 });
 test('見本の予約の中身は、お店の予約の設定としても正しい（本物の決まりに通る）。担当の人・お休み・料金は、サイトの文とそろっている', () => {

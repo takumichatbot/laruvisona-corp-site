@@ -570,7 +570,7 @@
 .bf-preview small{display:block;font-size:10px;color:#7a879c;margin-top:5px;line-height:1.6}
 .se-to-director{display:block;width:100%;min-height:42px;margin:0 0 16px;border:1px solid #c9d5ee;border-radius:8px;background:#f6f8fe;color:#294bc9;font-size:12px;font-weight:650;padding:8px 10px;text-align:left}
 /* スマホの下に出すボタン（components/studio/QuickBarPanel.tsx） */
-.qb-panel{border-top:1px solid #e2e8f0;margin-top:22px;padding-top:14px;min-width:0}
+.qb-panel{border-block:1px solid #e2e8f0;margin:18px 0;padding:10px 0 14px;min-width:0}
 .qb-switch{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:4px 0;text-align:left}
 .qb-switch>span{flex:1;min-width:0}
 .qb-switch b{display:block;font-size:14px;color:#0f172a}

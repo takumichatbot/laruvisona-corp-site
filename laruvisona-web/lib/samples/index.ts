@@ -13,6 +13,7 @@ import { applyTranslationToHtml, translateOne } from '@/lib/translate-apply';
 import { publicPages, servePage } from '@/lib/page-switch';
 import { bodyWords, pageWords } from '@/lib/site-words';
 import { publicLook } from '@/lib/public-look';
+import { siteBar } from '@/lib/quick-bar';
 import { siteInitial } from '@/lib/site-icon';
 import { siteMenu } from '@/lib/site-menu';
 import type { PostView } from '@/components/PostArticle';
@@ -43,6 +44,9 @@ const posts = (s: SampleSite): SamplePost[] => [...(s.posts ?? [])].sort((x, y) 
 /** 広告のリンクは、見本では、どこへも開かない（押すと、見本だと出る。lib/samples/stub.ts）。計測の画像も置かない */
 const quiet = (html: string): string => html.replace(/<a\b[^>]*\brel="sponsored[^"]*"[^>]*>/g, (a) => a.replace(/ href="[^"]*"/, ` href="${SAMPLE_AD_HREF}"`).replace(/ (?:target|referrerpolicy|data-aff)="[^"]*"/g, '')).replace(/<img class="aff-px"[^>]*>/g, '');
 
+/** 予約の節の「空き時間を見て予約する」と、スマホの下の「予約する」は、見本の予約の画面へ（お客さまのサイトでは、そのサイトの /reserve へ行く） */
+const toReserve = (html: string, base: string): string => html.replace(/href="#booking"(?= class="lhp-sticky-cta-btn")/g, `href="${base}/reserve"`).replace(/(data-bar="booking" href=)"[^"]*"/g, `$1"${base}/reserve"`);
+
 export type SampleView = {
   /** お店の名前（訳したページでは、その言葉で） */
   name: string; html: string; title: string; description: string; path: string; lang: SampleLang | null; langs: string[];
@@ -60,8 +64,7 @@ export function sampleView(s: SampleSite, o: { page: string; base: string; lang?
   if (!served || served === 'none') return null;
   const meta = publicPages(whole).find((x) => x.id === served.id);
   const { html: carded } = affiliatePage(served.html, readAffiliate(settings), { live: true, siteName: s.name });
-  // 予約の節の「空き時間を見て予約する」は、見本の予約の画面へ（お客さまのサイトでは、そのサイトの /reserve へ行く）
-  const booked = s.booking ? carded.replace(/href="#booking"(?= class="lhp-sticky-cta-btn")/g, `href="${o.base}/reserve"`) : carded;
+  const booked = s.booking ? toReserve(carded, o.base) : carded;
   const listed = quiet(hasNewsBox(booked) ? fillNews(booked, posts(s), o.base) : booked);
   const say = (t: string) => (map ? translateOne(map, t) ?? t : t);
   const url = (id: string) => served.link(id) ?? '#';
@@ -79,6 +82,7 @@ export function samplePost(s: SampleSite, o: { id: string; base: string }): (Pos
   return {
     look: publicLook(html), siteName: s.name, home: o.base, menu: siteMenu(html, o.base), base: o.base, post, body, hasAds: ads.used(),
     foot: aff?.items.length ? footText(aff, s.name) : '', author: aff && (aff.author.name || aff.author.text) ? aff.author : null,
+    bar: s.booking ? toReserve(siteBar(html, o.base), o.base) : siteBar(html, o.base),
     popular: aff ? [...rest].sort((x, y) => y.views - x.views).slice(0, 5) : [], others: rest.slice(0, 5), description: plainExcerpt(post.content, 120),
   };
 }
