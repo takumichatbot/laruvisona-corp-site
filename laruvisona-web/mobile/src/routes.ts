@@ -6,7 +6,7 @@ export type AppRoute =
   /** HP の知らせ（問い合わせ・予約・注文）。会社の人みんなに届くので、その知らせの会社（cid）が付く。いまの会社と違えば切り替えてから開く（2026-12-22） */
   | { kind: 'contacts'; siteId: string; id?: string; cid?: string } | { kind: 'site'; siteId: string; cid?: string }
   /** HP の予約・注文の知らせ（2026-12-17）：その画面（サーバーの画面の記述）を開く。id：その 1 件（2026-12-27 から付く。無ければ一覧）・date：予約の日 */
-  | { kind: 'hpScreen'; screen: 'hp.booking' | 'hp.orders'; siteId: string; id?: string; date?: string; cid?: string }
+  | { kind: 'hpScreen'; screen: 'hp.booking' | 'hp.orders' | 'hp.analytics' | 'hp.heatmap'; siteId: string; id?: string; date?: string; cid?: string }
   /**
    * larubot の知らせ（larubot.tokyo 側の 28 回目の 4 章。HP のサーバーが端末へ送る）：
    * 電話の受付・チャットの会話・SEO の記事の 1 件、予約表、各タブ。cid＝その知らせの会社（いまの会社と違えば切り替えてから開く）
@@ -59,6 +59,8 @@ export function routeFromUrl(raw: unknown): AppRoute {
   if (u.pathname === '/laruHP/contacts') return { kind: 'contacts', siteId: site, ...item1, ...of };
   if (UUID.test(site) && (u.pathname === '/laruHP/booking' || u.pathname === '/laruHP/booking/schedule')) return { kind: 'hpScreen', screen: 'hp.booking', siteId: site, ...item1, ...(/^\d{4}-\d{2}-\d{2}$/.test(day) ? { date: day } : {}), ...of };
   if (UUID.test(site) && u.pathname === '/laruHP/orders') return { kind: 'hpScreen', screen: 'hp.orders', siteId: site, ...item1, ...of };
+  // サイトの数字（アクセス）と、ヒートマップ
+  if (UUID.test(site) && (u.pathname === '/laruHP/analytics' || u.pathname === '/laruHP/heatmap')) return { kind: 'hpScreen', screen: u.pathname === '/laruHP/analytics' ? 'hp.analytics' : 'hp.heatmap', siteId: site, ...of };
   if (u.pathname === '/laruHP/studio' || u.pathname === '/laruHP/edit') return { kind: 'site', siteId: site, ...of };
   return { kind: 'home' };
 }

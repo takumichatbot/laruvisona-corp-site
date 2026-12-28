@@ -342,6 +342,8 @@ test('知らせから開く先：HP の予約・注文の知らせは、その�
   assert.deepEqual(routeFromUrl(`/laruHP/booking?siteId=${site}`), { kind: 'hpScreen', screen: 'hp.booking', siteId: site });
   assert.deepEqual(routeFromUrl(`/laruHP/booking/schedule?siteId=${site}`), { kind: 'hpScreen', screen: 'hp.booking', siteId: site });
   assert.deepEqual(routeFromUrl(`/laruHP/orders?siteId=${site}`), { kind: 'hpScreen', screen: 'hp.orders', siteId: site });
+  assert.deepEqual(routeFromUrl(`/laruHP/analytics?siteId=${site}`), { kind: 'hpScreen', screen: 'hp.analytics', siteId: site });
+  assert.deepEqual(routeFromUrl(`/laruHP/heatmap?siteId=${site}`), { kind: 'hpScreen', screen: 'hp.heatmap', siteId: site });
   for (const u of ['/laruHP/orders', '/laruHP/orders?siteId=id-sample', '/laruHP/booking?siteId=../x', 'https://evil.example/laruHP/orders?siteId=' + site]) {
     assert.deepEqual(routeFromUrl(u), { kind: 'home' }, u);
   }
