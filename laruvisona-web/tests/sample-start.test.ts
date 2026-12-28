@@ -41,6 +41,13 @@ test('見本の事実を持ち込まない：見本の文は全部「【例】�
     const ready = checkPublishReadiness({ name: made.name, pages: made.pages, notifyEmail: '' }); assert.equal(ready.find((x) => x.id === 'placeholder')!.ok, false, '例文のままでは、公開の準備が終わらない');
   }
 });
+test('予約は「希望の日時を送ってもらう」で始まる。文も、その受け方に合っている（その場で決まる、とは書かない）', () => {
+  for (const [industry, slug] of Object.entries(SAMPLE_OF_INDUSTRY)) {
+    const made = makeFromSample(slug, intake(industry))!; assert.ok(made.pages.flatMap((p) => p.blocks).filter((b) => b.type === 'booking').every((b) => b.data.mode === 'simple'), slug);
+    assert.deepEqual(texts(made.pages).filter((t) => /その場で(?:決ま|予約)|空いている時間|空き時間|確認のメールから/.test(t)), [], slug);
+  }
+  const steps = makeFromSample('yuian', intake('beauty'))!.pages.flatMap((p) => p.blocks).filter((b) => b.type === 'steps').at(-1)!; assert.deepEqual((steps.data as { items: Array<{ title: string }> }).items.map((x) => x.title), ['【例】希望の日時を送る', '【例】お店からお返事します', '【例】当日']);
+});
 test('電話番号を入れた人にだけ、電話の案内が出る', () => {
   const on = makeFromSample('kissa', intake('restaurant', { phone: '0470-11-2222' }))!, off = makeFromSample('kissa', intake('restaurant'))!;
   assert.match(JSON.stringify(on), /お電話（0470-11-2222）でも承ります。/); assert.match(JSON.stringify(on.settings), /お電話：0470-11-2222/); assert.doesNotMatch(JSON.stringify(off), /お電話/);

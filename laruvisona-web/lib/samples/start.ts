@@ -24,7 +24,14 @@ type Start = {
 };
 const START: Record<string, { sample: SampleSite; how: Start }> = {
   // 予約の欄は「ご予約」のページに 1 つ（はじめのページの分は外す。ボタンは、そのページへ行く）
-  yuian: { sample: yuian, how: { drop: ['t4'], say: { 't2:切ってから、毎日がはじまる': '大切にしていること', 't5:お知らせと、髪の話': 'お知らせ', 'm1:時間を選ぶ': 'この内容で予約する', 's2:朝の、乾かし方': 'お手入れのしかた', 'y2:予約から、当日まで': 'ご予約の流れ' } } },
+  // 予約は「希望の日時を送ってもらう」で始まるので、見本の「その場で決まります」「空いている時間を見る」は、その受け方に合う言い方に替える
+  yuian: { sample: yuian, how: { drop: ['t4'], say: {
+    't1:空いている時間を見る': 'ご予約はこちら', 't2:切ってから、毎日がはじまる': '大切にしていること', 't5:お知らせと、髪の話': 'お知らせ', 'm1:時間を選ぶ': 'この内容で予約する', 's2:朝の、乾かし方': 'お手入れのしかた', 's3:空いている時間を見る': 'ご予約はこちら',
+    'm3:十五分までなら、そのままお待ちします。それより遅れるときは、確認のメールから時間を変えてください。': '【例】十五分までなら、そのままお待ちします。それより遅れるときは、お電話ください。',
+    'y2:予約から、当日まで': 'ご予約の流れ', 'y2:メニューと時間を選ぶ': '【例】希望の日時を送る', 'y2:その場で決まります。お店からの返事を待つことはありません。': '【例】来てほしい日の三日前までに、お送りください。',
+    'y2:確認のメールが届く': '【例】お店からお返事します', 'y2:時間を変えるときも、取り消すときも、このメールから。十二時間前までできます。': '【例】空きを確かめて、次の日の昼までにご連絡します。それで、ご予約が決まります。',
+    'y2:前の日に、もう一度お知らせ': '【例】当日', 'y2:うっかり忘れないように、メールをお送りします。': '【例】ご都合が変わったときは、早めにお知らせください。',
+  } } },
   ryokan: { sample: ryokan, how: { say: { 'd1:山で採れたものを、山で食べる': 'お食事', 'r4:ないもの': 'ご用意のないもの'} } },
   kurashi: { sample: kurashi, how: {
     pages: { works: { name: 'お仕事の例', path: '/works' }, how: { name: 'ご依頼の流れ', path: '/flow' }, soudan: { name: 'ご相談', path: '/contact' } },
@@ -70,7 +77,7 @@ export function makeFromSample(slug: string, intake: IntakeAnswers): { name: str
     if ('subtext' in d) d.subtext = say(d.subtext);
     switch (b.type) {
       case 'hero':
-        d.heading = name; d.subheading = lead || mark(str(b.data.subheading));
+        d.heading = name; d.subheading = lead || mark(str(b.data.subheading)); d.ctaText = keep(d.ctaText);
         if (d.bgImage) d.bgImageAlt = `${SAMPLE_PHOTO_ALT_PREFIX}公開前にご自身の写真へ差し替えてください。`;
         break;
       case 'heading': d.text = keep(d.text); break;

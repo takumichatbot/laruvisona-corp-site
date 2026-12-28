@@ -430,6 +430,13 @@
   font-size: 28px;
   line-height: 1.4;
 }
+/* お客さまの画面：見出しの下に、左をそろえて置く。ボタンの下の注意書きは、ボタンから離す */
+.public .success {
+  margin: 0 0 36px;
+}
+.success .row + .small {
+  margin-top: 14px;
+}
 .loading {
   min-height: 260px;
   display: grid;
