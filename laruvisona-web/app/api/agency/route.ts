@@ -81,7 +81,7 @@ export async function GET() {
   // 問い合わせの数（サイトごと）。多い会社でも重くならないよう、列は 2 つだけ
   for (const part of chunks(ids)) {
     const [all, fresh] = await Promise.all([
-      reader.from('contacts').select('site_id, read').in('site_id', part).limit(50_000),
+      reader.from('contacts').select('site_id, read').in('site_id', part).is('extra_fields->>appointment_id', null).limit(50_000),
       cid ? reader.from('contacts').select('id, site_id, name, type, created_at').in('site_id', part).eq('read', false).order('created_at', { ascending: false }).limit(INBOX) : null,
     ]);
     if (all.error || fresh?.error) return NextResponse.json({ error: '問い合わせを読み込めませんでした' }, { status: 503 });

@@ -100,7 +100,7 @@ export function validContactId(value: unknown): value is string {
 }
 
 type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
-export function parseContactUpdate(input: unknown): { id: string; updates: Record<string, unknown>; extraPatch?: Record<string, string | null> | null } {
+export function parseContactUpdate(input: unknown): { id: string; updates: Record<string, unknown> } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('入力を確認してください');
   const v = input as Record<string, unknown>;
   if (!validContactId(v.id)) throw Error('問い合わせを確認してください');
@@ -123,25 +123,41 @@ export function parseContactUpdate(input: unknown): { id: string; updates: Recor
     else if (typeof v.crm_followup_at === 'string' && v.crm_followup_at.length <= 40 && Number.isFinite(Date.parse(v.crm_followup_at))) updates.crm_followup_at = v.crm_followup_at;
     else throw Error('フォロー日時を確認してください');
   }
-  // CRM の画面が extra_fields に置いている項目（対応状態・メモ・フォロー日・最後の返信）。送った項目だけを重ねる
-  let extraPatch: Record<string, string | null> | null = null;
-  if (v.extra_patch !== undefined) {
-    if (!v.extra_patch || typeof v.extra_patch !== 'object' || Array.isArray(v.extra_patch)) throw Error('入力を確認してください');
-    extraPatch = {};
-    for (const [key, value] of Object.entries(v.extra_patch as Record<string, unknown>)) {
-      const limit = EXTRA_PATCH_KEYS[key];
-      if (!limit) throw Error('変更できない項目が含まれています');
-      if (value === null || value === '') { extraPatch[key] = null; continue; }
-      extraPatch[key] = text(value, 'CRM の項目', limit);
-    }
-    if (!Object.keys(extraPatch).length) extraPatch = null;
-  }
-  if (!Object.keys(updates).length && !extraPatch) throw Error('変更内容がありません');
-  return extraPatch ? { id: v.id, updates, extraPatch } : { id: v.id, updates };
+  if (!Object.keys(updates).length) throw Error('変更内容がありません');
+  return { id: v.id, updates };
 }
 
-/** extra_patch で受ける項目と、文字数の上限 */
-const EXTRA_PATCH_KEYS: Record<string, number> = { crm_status: 40, crm_note: 10000, followup_at: 40, last_replied_at: 40 };
+/**
+ * 対応状態・メモ・連絡する日は、列（crm_status・crm_note・crm_followup_at）の 1 か所だけ。問い合わせの画面・CRM の画面・アプリが、同じ値を見る（2026-12-28）。
+ * 前の CRM の画面は、同じものを extra_fields に別に持っていた（問い合わせの画面で「対応中」にしても、CRM では「未対応」のまま）。
+ * その値が残っている行は、読むときに列へ重ね、次に保存したときに列へ移す。残っていなければ null
+ */
+const OLD_STATUS: Record<string, CrmStatus> = { 未対応: 'new', 対応中: 'in_progress', 成約: 'done', NG: 'lost' };
+type CrmRow = { crm_status?: string | null; crm_note?: string | null; crm_followup_at?: string | null; extra_fields?: unknown };
+type CrmMoved = { crm_status: string; crm_note: string | null; crm_followup_at: string | null; extra_fields: Record<string, unknown> };
+export function oldCrm(row: CrmRow): CrmMoved | null {
+  const extra = row.extra_fields;
+  if (!extra || typeof extra !== 'object' || Array.isArray(extra)) return null;
+  const { crm_status: state, crm_note: note, followup_at: follow, ...rest } = extra as Record<string, unknown>;
+  if (state === undefined && note === undefined && follow === undefined) return null;
+  const memo = typeof note === 'string' ? note.trim() : '', mine = row.crm_note ?? '';
+  const at = typeof follow === 'string' && follow ? Date.parse(follow) : NaN;
+  return {
+    crm_status: row.crm_status && row.crm_status !== 'new' ? row.crm_status : OLD_STATUS[String(state)] ?? 'new',
+    // 両方にメモがあるときは、どちらも残す（区切りは、問い合わせの画面の対応の記録と同じ）
+    crm_note: (memo && !mine.includes(memo) ? [mine, memo].filter(Boolean).join('\n---\n') : mine).slice(0, 10_000) || null,
+    crm_followup_at: row.crm_followup_at ?? (Number.isFinite(at) ? new Date(at).toISOString() : null),
+    extra_fields: rest,
+  };
+}
+export const foldCrm = <T extends CrmRow>(row: T): T => ({ ...row, ...oldCrm(row) });
+
+/** 連絡する日を過ぎている（完了・失注にしたものは、もう数えない） */
+export const followOver = (c: { crm_status?: string | null; crm_followup_at?: string | null }, now = new Date()): boolean =>
+  !!c.crm_followup_at && Date.parse(c.crm_followup_at) <= now.getTime() && c.crm_status !== 'done' && c.crm_status !== 'lost';
+/** 連絡する日の欄（日付だけ）と、保存してある日時（日本時間）。日付を変えていなければ、アプリで決めた時刻もそのまま残す。変えたら、その日の朝 9 時 */
+export const followDay = (at: string | null | undefined): string => (at && Number.isFinite(Date.parse(at)) ? new Date(Date.parse(at) + 9 * 3_600_000).toISOString().slice(0, 10) : '');
+export const followAt = (day: string, before: string | null | undefined): string | null => (!day ? null : day === followDay(before) ? before! : `${day}T09:00:00+09:00`);
 
 export function escapeContactHtml(value: unknown): string {
   return String(value ?? '')

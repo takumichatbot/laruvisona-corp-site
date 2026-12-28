@@ -4,8 +4,10 @@ import { createClient } from '@/lib/supabase/client';
 import { readContacts, readSites, sendJson } from '@/lib/hp-account/web-data';
 import AppShell from '@/components/laruhp/AppShell';
 import ContactReplies from '@/components/ContactReplies';
+import { followAt, followDay } from '@/lib/contact-contract';
 
-type CRMStatus = '未対応' | '対応中' | '成約' | 'NG';
+// 対応状態・メモ・連絡する日は、問い合わせの画面・アプリと同じ値（contacts の列）。ここでは「完了」を「成約」と呼ぶ
+type CRMStatus = 'new' | 'in_progress' | 'done' | 'lost';
 type ViewMode = 'kanban' | 'list';
 
 interface Contact {
@@ -17,23 +19,26 @@ interface Contact {
   phone: string | null;
   message: string | null;
   extra_fields: Record<string, string> | null;
+  crm_status: CRMStatus | null;
+  crm_note: string | null;
+  crm_followup_at: string | null;
   created_at: string;
 }
 
 interface Site { id: string; name: string }
 
 const STATUS_ICONS: Record<CRMStatus, React.ReactNode> = {
-  '未対応': <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/></svg>,
-  '対応中': <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-.49-9.82"/></svg>,
-  '成約': <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>,
-  'NG': <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
+  new: <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/></svg>,
+  in_progress: <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-.49-9.82"/></svg>,
+  done: <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>,
+  lost: <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
 };
 
 const COLUMNS: { id: CRMStatus; label: string; color: string; bg: string }[] = [
-  { id: '未対応', label: '未対応', color: 'text-gray-700 bg-gray-50 border border-gray-200', bg: 'bg-gray-50' },
-  { id: '対応中', label: '対応中', color: 'text-amber-700 bg-amber-50 border border-amber-200', bg: 'bg-amber-50/40' },
-  { id: '成約', label: '成約', color: 'text-green-700 bg-green-50 border border-green-200', bg: 'bg-green-50/40' },
-  { id: 'NG', label: 'NG', color: 'text-red-700 bg-red-50 border border-red-200', bg: 'bg-red-50/30' },
+  { id: 'new', label: '未対応', color: 'text-gray-700 bg-gray-50 border border-gray-200', bg: 'bg-gray-50' },
+  { id: 'in_progress', label: '対応中', color: 'text-amber-700 bg-amber-50 border border-amber-200', bg: 'bg-amber-50/40' },
+  { id: 'done', label: '成約', color: 'text-green-700 bg-green-50 border border-green-200', bg: 'bg-green-50/40' },
+  { id: 'lost', label: '失注', color: 'text-red-700 bg-red-50 border border-red-200', bg: 'bg-red-50/30' },
 ];
 
 function timeAgo(dateStr: string) {
@@ -57,7 +62,7 @@ function isPast(dateStr: string) {
 }
 
 function getStatus(c: Contact): CRMStatus {
-  return (c.extra_fields?.crm_status as CRMStatus) || '未対応';
+  return c.crm_status || 'new';
 }
 
 function statusBadge(status: CRMStatus) {
@@ -82,7 +87,7 @@ export default function CRMPage() {
 
   // Bulk selection
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
-  const [bulkStatus, setBulkStatus] = useState<CRMStatus>('対応中');
+  const [bulkStatus, setBulkStatus] = useState<CRMStatus>('in_progress');
   const [bulkLoading, setBulkLoading] = useState(false);
   const [dragOverCol, setDragOverCol] = useState<CRMStatus | null>(null);
 
@@ -118,22 +123,17 @@ export default function CRMPage() {
 
   const openDetail = (c: Contact) => {
     setSelected(c);
-    setNoteInput(c.extra_fields?.crm_note || '');
-    setFollowupInput(c.extra_fields?.followup_at || '');
+    setNoteInput(c.crm_note || '');
+    setFollowupInput(followDay(c.crm_followup_at));
   };
 
-  const updateExtra = async (contactId: string, patch: Record<string, string | null>) => {
-    const c = contacts.find(x => x.id === contactId);
-    if (!c) return;
-    let newExtra: Record<string, unknown> = { ...(c.extra_fields || {}), ...patch };
-    // 失敗したまま画面だけ動かすと、リロードで全部戻る。保存できたときだけ反映する。
-    // 送った項目だけをサーバーで重ねる（ほかの画面で付いた項目を消さない）
-    const error = await sendJson<{ extra_fields?: Record<string, unknown> }>('/api/contacts', 'PATCH', { id: contactId, extra_patch: patch })
-      .then((r) => { if (r.extra_fields) newExtra = r.extra_fields; return null; }, (e: Error) => e);
+  const update = async (contactId: string, patch: Partial<Pick<Contact, 'crm_status' | 'crm_note' | 'crm_followup_at'>>) => {
+    // 失敗したまま画面だけ動かすと、リロードで全部戻る。保存できたときだけ反映する
+    const error = await sendJson('/api/contacts', 'PATCH', { id: contactId, ...patch }).then(() => null, (e: Error) => e);
     if (error) { setSaveError('保存できませんでした。通信状況を確かめて、もう一度お試しください。'); return; }
     setSaveError('');
-    setContacts(prev => prev.map(x => x.id === contactId ? { ...x, extra_fields: newExtra as Record<string, string> } : x));
-    if (selected?.id === contactId) setSelected(s => s ? { ...s, extra_fields: newExtra as Record<string, string> } : s);
+    setContacts(prev => prev.map(x => x.id === contactId ? { ...x, ...patch } : x));
+    if (selected?.id === contactId) setSelected(s => s ? { ...s, ...patch } : s);
   };
 
   const [contractEmail, setContractEmail] = useState<Contact | null>(null);
@@ -148,15 +148,15 @@ export default function CRMPage() {
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const applyStatusChange = async (contactId: string, status: CRMStatus) => {
-    await updateExtra(contactId, { crm_status: status });
-    if (status === '成約') {
+    await update(contactId, { crm_status: status });
+    if (status === 'done') {
       const c = contacts.find(x => x.id === contactId);
       if (c) setContractEmail(c);
     }
   };
 
   const updateStatus = (contactId: string, status: CRMStatus, prevStatus?: CRMStatus) => {
-    if (status === '成約') {
+    if (status === 'done') {
       const prev = prevStatus ?? (getStatus(contacts.find(x => x.id === contactId)!) as CRMStatus);
       setPendingContractId({ id: contactId, prevStatus: prev });
       return;
@@ -169,7 +169,7 @@ export default function CRMPage() {
     if (!c) return;
     const prev = getStatus(c) as CRMStatus;
     if (prev === newStatus) return;
-    if (newStatus === '成約') {
+    if (newStatus === 'done') {
       setPendingContractId({ id: contactId, prevStatus: prev });
       return;
     }
@@ -207,7 +207,7 @@ export default function CRMPage() {
   const saveNote = async () => {
     if (!selected) return;
     setSavingNote(true);
-    await updateExtra(selected.id, { crm_note: noteInput, followup_at: followupInput });
+    await update(selected.id, { crm_note: noteInput, crm_followup_at: followAt(followupInput, selected.crm_followup_at) });
     setSavingNote(false);
   };
 
@@ -215,18 +215,19 @@ export default function CRMPage() {
   const grouped = COLUMNS.reduce<Record<CRMStatus, Contact[]>>((acc, col) => {
     acc[col.id] = filtered.filter(c => getStatus(c) === col.id);
     return acc;
-  }, { '未対応': [], '対応中': [], '成約': [], 'NG': [] });
+  }, { new: [], in_progress: [], done: [], lost: [] });
 
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
   const thisMonth = filtered.filter(c => c.created_at >= monthStart);
-  const closedThisMonth = thisMonth.filter(c => getStatus(c) === '成約');
+  const closedThisMonth = thisMonth.filter(c => getStatus(c) === 'done');
   const convRate = thisMonth.length > 0 ? Math.round((closedThisMonth.length / thisMonth.length) * 100) : 0;
-  const todayFollowups = filtered.filter(c => c.extra_fields?.followup_at && isToday(c.extra_fields.followup_at));
-  const overdueFollowups = filtered.filter(c => c.extra_fields?.followup_at && isPast(c.extra_fields.followup_at) && !isToday(c.extra_fields.followup_at) && getStatus(c) !== '成約' && getStatus(c) !== 'NG');
+  const open = (c: Contact) => getStatus(c) !== 'done' && getStatus(c) !== 'lost';
+  const todayFollowups = filtered.filter(c => c.crm_followup_at && isToday(c.crm_followup_at) && open(c));
+  const overdueFollowups = filtered.filter(c => c.crm_followup_at && isPast(c.crm_followup_at) && !isToday(c.crm_followup_at) && open(c));
 
   return (
-    <AppShell title="CRM パイプライン" lead="問い合わせを、成約まで追いかけます。">
+    <AppShell title="CRM パイプライン" lead="問い合わせを、成約まで追いかけます。状態・メモ・連絡する日は、「問い合わせ」の画面と同じものです（「完了」は、ここでは「成約」と出ます）。">
       {/* 成約確認モーダル */}
       {saveError && (
         <div role="alert" className="fixed bottom-4 right-4 z-[200] max-w-sm rounded-xl border border-rose-200 bg-rose-50 text-rose-700 px-4 py-3 text-sm shadow-lg">
@@ -245,7 +246,7 @@ export default function CRMPage() {
                 onClick={() => {
                   const { id } = pendingContractId;
                   setPendingContractId(null);
-                  void applyStatusChange(id, '成約');
+                  void applyStatusChange(id, 'done');
                 }}
                 className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-bold py-2.5 rounded-xl transition-all"
               >
@@ -427,10 +428,10 @@ export default function CRMPage() {
                     <div className="text-gray-400 text-xs text-center py-8">なし</div>
                   )}
                   {grouped[col.id].map(c => {
-                    const followup = c.extra_fields?.followup_at;
-                    const hasNote = !!c.extra_fields?.crm_note;
-                    const followupOverdue = followup && isPast(followup) && !isToday(followup);
-                    const followupToday = followup && isToday(followup);
+                    const followup = c.crm_followup_at;
+                    const hasNote = !!c.crm_note;
+                    const followupOverdue = followup && isPast(followup) && !isToday(followup) && open(c);
+                    const followupToday = followup && isToday(followup) && open(c);
                     const isRecent24h = renderedAt - new Date(c.created_at).getTime() < 86400000;
                     return (
                       <div
@@ -495,8 +496,8 @@ export default function CRMPage() {
             ) : (
               filtered.map((c, idx) => {
                 const status = getStatus(c);
-                const followup = c.extra_fields?.followup_at;
-                const followupOverdue = followup && isPast(followup) && !isToday(followup) && status !== '成約' && status !== 'NG';
+                const followup = c.crm_followup_at;
+                const followupOverdue = followup && isPast(followup) && !isToday(followup) && status !== 'done' && status !== 'lost';
                 const isRecent24h = renderedAt - new Date(c.created_at).getTime() < 86400000;
                 return (
                   <div
@@ -608,7 +609,7 @@ export default function CRMPage() {
                 <div className="text-gray-500 text-xs mb-1">メール返信</div>
                 <ContactReplies key={selected.id} contact={selected} onSent={(d) => {
                   if (!d.extra_fields) return;
-                  const next = { extra_fields: d.extra_fields as Record<string, string> };
+                  const next = { extra_fields: d.extra_fields as Record<string, string>, ...(d.crm_status ? { crm_status: d.crm_status as CRMStatus } : {}) };
                   setContacts(prev => prev.map(x => (x.id === selected.id ? { ...x, ...next } : x)));
                   setSelected(x => (x && x.id === selected.id ? { ...x, ...next } : x));
                 }} />

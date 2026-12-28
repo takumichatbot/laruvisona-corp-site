@@ -1,8 +1,8 @@
 /* 試験のための、ごく小さな表（PostgREST の書き方のうち、使っている分だけ）。2026-12-22 */
 export type MemRow = Record<string, unknown>;
-/** 列の値。a->b->>c の形は、JSON の中をたどる */
-const valueAt = (r: MemRow, k: string): unknown => (k.includes('->')
-  ? k.split(/->>?/).reduce<unknown>((v, x) => (v && typeof v === 'object' ? (v as MemRow)[x] : undefined), r) : r[k]);
+/** 列の値。a->b->>c の形は JSON の中を、a.b の形は、つないだ表の行をたどる */
+const valueAt = (r: MemRow, k: string): unknown => (/->|\./.test(k)
+  ? k.split(/->>?|\./).reduce<unknown>((v, x) => (v && typeof v === 'object' ? (v as MemRow)[x] : undefined), r) : r[k]);
 export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: string, op: string) => boolean } = {}) {
   const log: string[] = [];
   const from = (table: string) => {

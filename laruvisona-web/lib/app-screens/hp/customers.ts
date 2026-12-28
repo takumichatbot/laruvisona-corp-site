@@ -71,7 +71,7 @@ async function crmScreen(e: Env): Promise<Screen> {
     next: from + PAGE < shown.length ? String(from + PAGE) : null,
     empty: all.length ? `「${stageLabel(stage)}」の問い合わせは、ありません。` : '問い合わせは、まだありません。サイトのフォームから届くと、ここにならびます。',
   });
-  blocks.push({ type: 'note', tone: 'info', text: '行を開くと、内容を読む・メールで返信する・メモを残す・次に連絡する日を決めることができます。' });
+  blocks.push({ type: 'note', tone: 'info', text: '行を開くと、内容を読む・メールで返信する・メモを残す・次に連絡する日を決めることができます。状態は「問い合わせ」の画面と同じもので、「完了」は、ここでは「成約」と出ます。' });
   return { screen: 'hp.crm', title: 'CRM', sub: site.name, blocks };
 }
 
@@ -264,7 +264,7 @@ const sequencesOf = async (e: Env, site: string): Promise<Sequence[]> => (await 
 function sequenceNotes(trigger: string, v: Pick<SequenceView, 'schedule' | 'linked'>, site: string): Block[] {
   if (trigger === 'visit') return [
     ...(v.schedule ? [] : [{ type: 'note' as const, tone: 'warn' as const, text: '「空いている時間から選んでもらう」予約の受け付けを始めると、動きます。', action: { label: '予約を開く', open: toScreen('hp.booking', { site }) } }]),
-    { type: 'text', title: '来店の次の日に送るメール', text: ['・予約の終わった次の日の、朝 10 時ごろに送ります。同じ方には、30 日に 1 回までです', '・取り消した予約には送りません。ご来店が無かったときは、その日のうちに、予約を取り消してください', '・2 通目からは、次の予約が入った方には送りません'].join('\n') },
+    { type: 'text', title: '来店の次の日に送るメール', text: ['・予約の終わった次の日の、朝 10 時ごろに送ります。1 通目のお礼は、同じ方には 30 日に 1 回までです', '・取り消した予約には送りません。ご来店が無かったときは、その日のうちに、予約を取り消してください', '・2 通目からは、次の予約が入った方には送りません'].join('\n') },
   ];
   if (trigger === 'booking') return [{ type: 'text', title: '予約が入ったときに送るメール', text: ['・ご予約の確認のメールは、別に届きます。行き方や持ち物など、確認と重ならないことを書いてください', '・予約が取り消されたら、残りのメールは止まります'].join('\n') }];
   if (trigger === 'contact_form' && v.linked) return [{ type: 'note', tone: 'warn', text: 'お問い合わせの欄を LARUbot とつないでいるので、届いた方へのお返事は、LARUbot の「自動のお返事」が送ります。この自動メールは動きません。' }];
@@ -347,7 +347,7 @@ async function sequenceScreen(e: Env): Promise<Screen> {
       { key: 'name', label: '名前（お客さまには見えません）', type: 'text', value: s?.name ?? from?.name ?? '', required: true, max: 100, placeholder: '例：来店のお礼', readonly: !write },
       { key: 'trigger', label: 'いつ送り始めるか', type: 'select', value: trigger, required: true, options: TRIGGERS, readonly: !write },
       { key: 'steps', label: '送るメール（上から順に）', type: 'repeat', item_label: 'メール', add_label: 'メールを足す', min: 1, max: 20, readonly: !write,
-        help: '1 通目は、すぐに（来店の次の日に送るものは、朝 10 時ごろに）送ります。2 通目からは、前のメールの何日後かを入れます。文の中の {{name}} は、お客さまのお名前に替わります。メールの下には、お店の名前・電話番号・住所と、「このお知らせを止める」が付きます。',
+        help: '1 通目は、すぐに（来店の次の日に送るものは、朝 10 時ごろに）送ります。2 通目からは、前のメールの何日後かを入れます。文の中の {{name}} は、お客さまのお名前に替わります。予約のページや口コミの URL だけの行は、ボタンになって届きます。メールの下には、お店の名前・電話番号・住所と、「このお知らせを止める」が付きます。',
         value: steps.map((x) => ({ ...(x.delay > 0 && x.delay % 24 === 0 ? { delay: x.delay / 24, unit: 'day' } : { delay: x.delay, unit: 'hour' }), subject: x.subject, body: x.body })),
         fields: [
           { key: 'delay', label: '前のメールの、どれくらい後か（2 通目から）', type: 'number', min: 0, max: 8760, step: 1 },

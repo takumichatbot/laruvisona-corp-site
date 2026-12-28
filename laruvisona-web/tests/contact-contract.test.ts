@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   escapeContactHtml,
+  foldCrm,
+  followAt,
+  followDay,
+  followOver,
+  oldCrm,
   parseContactUpdate,
   parseContactSubmission,
   readContactBody,
@@ -76,12 +81,37 @@ test('問い合わせ管理の更新は許可した値と上限だけを受け�
   assert.throws(() => parseContactUpdate({ id, crm_status: 'deleted' }));
   assert.throws(() => parseContactUpdate({ id, crm_tags: Array(21).fill('x') }));
   assert.throws(() => parseContactUpdate({ id }));
-  // CRM の画面の項目（extra_fields）：決めた項目だけ・空は消す・上限
-  assert.deepEqual(parseContactUpdate({ id, extra_patch: { crm_note: ' メモ ', followup_at: '' } }), { id, updates: {}, extraPatch: { crm_note: 'メモ', followup_at: null } });
-  assert.throws(() => parseContactUpdate({ id, extra_patch: { secret: 'x' } }));
-  assert.throws(() => parseContactUpdate({ id, extra_patch: { crm_status: 'x'.repeat(41) } }));
-  assert.throws(() => parseContactUpdate({ id, extra_patch: [] }));
-  assert.throws(() => parseContactUpdate({ id, extra_patch: {} }));
+  assert.throws(() => parseContactUpdate({ id, extra_patch: { crm_note: 'メモ' } }), /変更内容がありません/, 'extra_fields は、画面から書けない');
+});
+
+test('対応状態・メモ・連絡する日は 1 か所。前の CRM の画面の値は、列に重ねて片づける', () => {
+  const none = { crm_status: 'new', crm_note: null, crm_followup_at: null };
+  assert.equal(oldCrm({ ...none, extra_fields: { slot_id: 's1' } }), null, '前の値が無い行は、そのまま');
+  assert.equal(oldCrm({ ...none, extra_fields: null }), null);
+  // 問い合わせの画面では何もしていない → 前の CRM の値を使う。関係のない項目は残す
+  assert.deepEqual(oldCrm({ ...none, extra_fields: { crm_status: '成約', crm_note: ' 見積もり済み ', followup_at: '2026-12-30', replies: [1] } }),
+    { crm_status: 'done', crm_note: '見積もり済み', crm_followup_at: '2026-12-30T00:00:00.000Z', extra_fields: { replies: [1] } });
+  // 問い合わせの画面・アプリで決めた値がある → そちら。メモは、どちらも残す
+  assert.deepEqual(oldCrm({ crm_status: 'in_progress', crm_note: '電話した', crm_followup_at: '2027-01-05T01:00:00+00:00', extra_fields: { crm_status: 'NG', crm_note: '見積もり済み', followup_at: '2026-12-30' } }),
+    { crm_status: 'in_progress', crm_note: '電話した\n---\n見積もり済み', crm_followup_at: '2027-01-05T01:00:00+00:00', extra_fields: {} });
+  assert.deepEqual(oldCrm({ ...none, extra_fields: { crm_status: '？', crm_note: null, followup_at: 'いつか' } }), { ...none, extra_fields: {} }, '形の違う値');
+  const row = { id: 'x', name: '花', ...none, extra_fields: { crm_status: '対応中' } };
+  assert.deepEqual(foldCrm(row), { ...row, crm_status: 'in_progress', extra_fields: {} });
+  // 画面が、前の置き場所を読み書きしない
+  const crm = fs.readFileSync(new URL('../app/laruHP/crm/page.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(crm, /extra_patch|extra_fields\?\.(crm_|followup)/);
+});
+
+test('連絡する日：日本の日付で出す・変えていなければ時刻も残す・終わったものは期限に数えない', () => {
+  assert.equal(followDay('2026-12-29T23:00:00+00:00'), '2026-12-30', '日本では 12/30 の朝 8 時');
+  assert.equal(followDay(null), ''); assert.equal(followDay('x'), '');
+  assert.equal(followAt('2026-12-30', '2026-12-29T23:00:00+00:00'), '2026-12-29T23:00:00+00:00');
+  assert.equal(followAt('2027-01-04', '2026-12-29T23:00:00+00:00'), '2027-01-04T09:00:00+09:00');
+  assert.equal(followAt('', '2026-12-29T23:00:00+00:00'), null);
+  const now = new Date('2026-12-28T06:00:00Z'), late = { crm_followup_at: '2026-12-27T00:00:00Z' };
+  assert.deepEqual([undefined, 'new', 'in_progress', 'done', 'lost'].map((crm_status) => followOver({ ...late, crm_status }, now)), [true, true, true, false, false]);
+  assert.equal(followOver({ crm_status: 'new', crm_followup_at: '2026-12-29T00:00:00Z' }, now), false);
+  assert.equal(followOver({ crm_status: 'new', crm_followup_at: null }, now), false);
 });
 
 test('一括更新も問い合わせIDを本文へ入れ、失敗分を成功表示しない', () => {

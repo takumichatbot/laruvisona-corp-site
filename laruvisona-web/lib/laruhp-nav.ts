@@ -69,6 +69,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: '集客', caption: '見つけてもらう',
     items: [
       { href: '/laruHP/blog', label: 'ブログ', icon: 'blog' },
+      { href: '/laruHP/calendar', label: '記事の予定', icon: 'calendar' },
       { href: '/laruHP/affiliate', label: 'アフィリエイト', icon: 'affiliate' },
       { href: '/laruHP/seo', label: 'SEO設定', icon: 'seo' },
       { href: '/laruHP/translate', label: '多言語翻訳', icon: 'translate' },
@@ -83,7 +84,6 @@ export const NAV_GROUPS: NavGroup[] = [
       // 同じ行き先が2つ並び、開いたときに2つとも光る。上段だけにする。
       { href: '/laruHP/larubot-logs', label: '会話ログ', icon: 'larubot-logs' },
       { href: '/laruHP/booking/schedule', label: '予約管理', icon: 'booking-schedule' },
-      { href: '/laruHP/calendar', label: '記事の予定', icon: 'calendar' },
     ],
   },
   {
