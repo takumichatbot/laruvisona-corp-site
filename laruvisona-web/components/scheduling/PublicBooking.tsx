@@ -108,6 +108,9 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
     [selected, setSelected] = useState("");
   const [uncertain, setUncertain] = useState(false),
     [notifyFailed, setNotifyFailed] = useState(false);
+  /** 空きを読めなかったわけ（予約そのもののわけは error。押したボタンのすぐ上に出す） */
+  const [slotError, setSlotError] = useState("");
+  const pickBox = useRef<HTMLElement>(null);
   const [slotLoading, setSlotLoading] = useState(false),
     [form, setForm] = useState({ name: "", email: "", phone: "" }),
     [appointment, setAppointment] = useState<Appointment | null>(null),
@@ -128,8 +131,6 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
   const picked = useRef(false);
   /** 空いている週まで、自動で進めてよいか（開いたとき・メニューや担当者を替えたとき。自分で週を動かしているときは、動かさない） */
   const auto = useRef(true);
-  /** 「その時間は埋まりました」などのわけを、空きを読み直しても残す */
-  const keepError = useRef(false);
   useEffect(() => {
     let active = true;
     const hash = new URLSearchParams(location.hash.slice(1));
@@ -237,8 +238,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
     setSelected("");
     setNextDay(null);
     setSlotLoading(true);
-    if (!keepError.current) setError("");
-    keepError.current = false;
+    setSlotError("");
     let moving = false;
     const q = new URLSearchParams({ siteId, from: week, days: "7", serviceId, staffId });
     if (manage) q.set("appointmentId", manage.id);
@@ -259,7 +259,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
         setDay((now) => (stay && list.some((x) => x.day === now) ? now : open[0]?.day || ""));
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active && seq === sequence.current) setSlotError(e.message);
       })
       .finally(() => {
         if (active && !moving) setSlotLoading(false);
@@ -383,7 +383,6 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
         sessionStorage.removeItem(storageKey);
         pending.current = false;
         // 埋まった時間が、選べるまま残らないように、空きを読み直す
-        keepError.current = true;
         setAgain((n) => n + 1);
       }
       setError(
@@ -437,7 +436,8 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
             </p>}
           </div>
         </header>
-        {error && (
+        {/* 予約の画面では、わけを、押したボタンのすぐ上に出す（スマホで、上に出ても気づけなかった） */}
+        {error && (loading || !config || (appointment && !changing)) && (
           <div role="alert" className={`${s.notice} ${s.error}`}>
             {error}
           </div>
@@ -557,6 +557,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                         aria-pressed={serviceId === x.id}
                         onClick={() => {
                           auto.current = true;
+                          setError("");
                           setServiceId(x.id);
                           setStaffId("");
                         }}
@@ -570,7 +571,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                     ))}
                 </div>
               </section>
-              <section className={s.card}>
+              <section className={s.card} ref={pickBox}>
                 <h2>{people.length > 1 ? "2. 担当者と日時" : "2. 日時"}</h2>
                 {/* 一人でしているお店では、選ぶ人がいないので出さない */}
                 {people.length > 1 && <label className={s.field}>
@@ -578,7 +579,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                   <select
                     value={staffId}
                     disabled={busy || uncertain}
-                    onChange={(e) => { auto.current = true; setStaffId(e.target.value); }}
+                    onChange={(e) => { auto.current = true; setError(""); setStaffId(e.target.value); }}
                   >
                     <option value="">指名なし（空いている担当者）</option>
                     {people.map((x) => (
@@ -595,10 +596,14 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                   lastDay={jstDay(new Date(Date.now() + config.advanceDays * 86400000))}
                   busy={busy || uncertain}
                   loading={slotLoading}
-                  onDay={(d) => { picked.current = true; setSelected(""); setDay(d); }}
+                  onDay={(d) => { picked.current = true; setSelected(""); setError(""); setDay(d); }}
                   onWeek={(first, d) => { auto.current = false; picked.current = !!d; if (d) { setSelected(""); setDay(d); } setWeek(first); }}
-                  onTime={setSelected}
+                  onTime={(t) => { setError(""); setSelected(t); }}
                 />
+                {slotError && <div role="alert" className={`${s.notice} ${s.error}`}>
+                  {slotError}
+                  <button type="button" className={s.again} onClick={() => setAgain((n) => n + 1)}>もう一度読む</button>
+                </div>}
                 <div aria-live="polite">
                   {slotLoading && !table.length ? (
                     <p className={s.empty}>空き時間を確認しています…</p>
@@ -692,6 +697,10 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                 変更・キャンセルは開始{config.cancelHours}
                 時間前まで。
               </p>
+              {error && <div role="alert" className={`${s.notice} ${s.error}`}>
+                {error}
+                {!uncertain && !selected && <button type="button" className={s.again} onClick={() => pickBox.current?.scrollIntoView({ block: "start", behavior: "smooth" })}>時間を選び直す</button>}
+              </div>}
               <button
                 className={`${s.button} ${s.wide}`}
                 disabled={busy || !selected || slotLoading}

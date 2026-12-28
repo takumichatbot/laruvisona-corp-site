@@ -24,6 +24,8 @@ const add = (day: string, n: number) => jstDay(new Date(noon(day).getTime() + n 
 export const weekOf = (day: string, today = jstDay()): string => add(today, Math.max(0, Math.floor((noon(day).getTime() - noon(today).getTime()) / 604_800_000)) * 7);
 const pageLang = () => new URLSearchParams(location.search).get("lang") || "ja-JP";
 const fmt = (o: Intl.DateTimeFormatOptions, lang = pageLang()) => new Intl.DateTimeFormat(lang, { timeZone: "Asia/Tokyo", ...o });
+/** 「12月28日〜1月3日」。年をまたいでも、月と日だけで書く（formatRange は、年をまたぐと 2026/12/28 の形になる） */
+const rangeText = (a: string, b: string, lang = pageLang()) => { const f = fmt({ month: "long", day: "numeric" }, lang); return [f.format(noon(a)), f.format(noon(b))].join(lang.startsWith("ja") ? "〜" : lang.startsWith("ko") ? " ~ " : " – "); };
 const hourOf = (iso: string) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", hourCycle: "h23" }).format(new Date(iso)));
 const PARTS: Array<[string, (h: number) => boolean]> = [["午前", (h) => h < 12], ["午後", (h) => h >= 12 && h < 17], ["夕方から", (h) => h >= 17]];
 
@@ -44,13 +46,12 @@ export default function WeekPick({ days, day, selected, lastDay, busy, loading, 
 }) {
   if (!days.length) return null;
   const today = jstDay(), first = days[0].day, last = days[days.length - 1].day, now = days.find((d) => d.day === day);
-  const range = fmt({ month: "long", day: "numeric" }).formatRange(noon(first), noon(last));
   const parts = PARTS.map(([name, inside]) => ({ name, list: (now?.slots ?? []).filter((x) => inside(hourOf(x.startsAt))) })).filter((p) => p.list.length);
   return (
     <div className={s.week} aria-busy={loading}>
       <div className={s.weekHead}>
         <button type="button" className={s.turn} aria-label="前の週" disabled={busy || loading || first <= today} onClick={() => onWeek(add(first, -7) < today ? today : add(first, -7))}><ChevronLeft size={20} aria-hidden="true" /></button>
-        <strong aria-live="polite">{range}</strong>
+        <strong aria-live="polite">{rangeText(first, last)}</strong>
         <button type="button" className={s.turn} aria-label="次の週" disabled={busy || loading || last >= lastDay} onClick={() => onWeek(add(first, 7))}><ChevronRight size={20} aria-hidden="true" /></button>
       </div>
       <div className={s.days} role="group" aria-label="日付">

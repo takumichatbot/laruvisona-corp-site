@@ -77,7 +77,11 @@ await check('担当者が一人のメニュー・一人のお店では、担当�
 });
 await check('スマホ：はみ出さない。押す所の大きさ', async () => {
   const q = await (await b.newContext({ viewport: { width: 360, height: 760 }, locale: 'ja-JP', isMobile: true, hasTouch: true })).newPage(); await q.goto(URL_); await q.waitForFunction(() => document.querySelector('[aria-busy="false"] button[data-day]')); is(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'はみ出し');
-  const box = await q.locator('button[data-day]').first().boundingBox(); is(box.width >= 36 && box.height >= 60, JSON.stringify(box)); await q.screenshot({ path: `${OUT}/4-phone.png`, fullPage: true }); await q.close();
+  const box = await q.locator('button[data-day]').first().boundingBox(); is(box.width >= 36 && box.height >= 60, JSON.stringify(box)); await q.screenshot({ path: `${OUT}/4-phone.png`, fullPage: true });
+  // 埋まっていたとき：わけは、押したボタンのそばに出る（上に出ても、スマホでは見えない）。「時間を選び直す」で、空きの所へ
+  await q.locator(`button[data-day="${day(6)}"]`).click(); await q.locator('main form button', { hasText: /^11:00$/ }).click(); await q.locator('main input[autocomplete=name]').fill('山田 花子'); await q.locator('main input[type=email]').fill('hanako@example.com'); eq([await reserve(6, '11:00', 's1'), await reserve(6, '11:00', 's2')], [200, 200], '先に取る');
+  await q.getByRole('button', { name: 'この内容で予約を確定' }).click(); const told = q.locator('main [role=alert]', { hasText: '埋まりました' }); await told.waitFor(); const seen = async (l) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }); is(await seen(told), 'わけが、画面の外に出ている'); await q.screenshot({ path: `${OUT}/5-phone-taken.png` });
+  await q.getByRole('button', { name: '時間を選び直す' }).click(); await q.waitForTimeout(900); is(await seen(q.locator(`button[data-day="${day(6)}"]`)), '空きの所へ動かない'); await q.close();
 });
 await check('空きがまったく無い週から始まるときは、次に空いている週へ進む。自分で動かした週では、動かさない', async () => {
   const off = Array.from({ length: 9 }, (_, i) => day(i)); await svc(`/hp_booking_calendars?site_id=eq.${made.id}`, { method: 'PATCH', body: JSON.stringify({ config: { ...config, daysOff: off }, version: 2 }) });

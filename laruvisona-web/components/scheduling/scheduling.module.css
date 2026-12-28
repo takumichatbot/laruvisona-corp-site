@@ -59,6 +59,10 @@
   max-width: 1080px;
   margin: auto;
 }
+/* お店のサイトの枠（components/site-frame.module.css の .wide）と、左右の端をそろえる */
+.public .container {
+  max-width: 920px;
+}
 .header {
   display: flex;
   align-items: center;
@@ -298,6 +302,18 @@
 .summary {
   position: sticky;
   top: 20px;
+}
+.summary .small {
+  margin: 16px 0;
+}
+.again {
+  display: block;
+  min-height: 44px;
+  margin-top: 4px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 .summary dl {
   display: grid;
