@@ -19,11 +19,15 @@ type Config = {
   staff: { id: string; name: string }[];
   advanceDays: number;
   cancelHours: number;
+  /** 期限を過ぎた取り消しの決まり（お店が決めた文） */
+  cancelNote?: string;
   paymentMode?: "onsite" | "prepay";
 };
 export type Appointment = {
   /** どこから入ったか（お店の画面だけ。AI の電話・チャットのとき） */
   via?: string;
+  /** 予約のときに伺ったこと（お店の画面だけ） */
+  answers?: { label: string; value: string }[];
   id: string;
   service_id: string;
   service_name: string;
@@ -536,6 +540,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
             <p className={s.small}>
               オンライン変更・キャンセルは開始{config?.cancelHours ?? 24}
               時間前まで。期限後はお店へ直接ご連絡ください。
+              {config?.cancelNote && <><br />{config.cancelNote}</>}
             </p>
             </>)}
           </section>
@@ -697,6 +702,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
               <p className={s.small}>
                 変更・キャンセルは開始{config.cancelHours}
                 時間前まで。
+                {config.cancelNote && <><br />{config.cancelNote}</>}
               </p>
               {error && <div role="alert" className={`${s.notice} ${s.error}`}>
                 {error}

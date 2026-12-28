@@ -7,7 +7,7 @@
   読み書きは、今ある API（/api/sites/[id]/schedule・schedule/slots・schedule/payments）をそのまま使う。言葉は Web の画面と同じ。
   時刻は、すべて日本の時刻（お店の時刻）。
 */
-import { WEEKDAYS, clock, defaultWeekly, followHours, jstDay, priceText, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
+import { AFTER_CANCEL, KANA, WEEKDAYS, clock, defaultWeekly, followHours, jstDay, priceText, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
 import { bookingPublicUrl, hasSchedule, installSchedule } from '@/lib/scheduling/setup';
 import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { randomUUID } from 'node:crypto';
@@ -23,7 +23,7 @@ import { anySite, loadSite, siteIdOf } from './common';
 type Appointment = {
   id: string; service_id: string; service_name: string; staff_id: string; staff_name: string; resource_id: string | null; resource_name: string | null;
   starts_at: string; ends_at: string; price: number; name: string; email: string; phone: string | null; status: string; revision: number;
-  payment_status: string | null; hold_until: string | null; via?: string;
+  payment_status: string | null; hold_until: string | null; via?: string; answers?: Array<{ label: string; value: string }>;
 };
 type Blocked = { id: string; staff_name: string; starts_at: string; ends_at: string; note: string };
 type BookingEvent = { id: string; appointment_id: string; revision: number; action: string; created_at: string; notified: boolean | null };
@@ -206,6 +206,8 @@ async function appointmentScreen(e: Env): Promise<Screen> {
     ...(a.payment_status && a.payment_status !== 'onsite' ? [{ label: '決済', value: PAY[a.payment_status] ?? a.payment_status }] : []),
     ...(a.email ? [{ label: 'メールアドレス', value: a.email, kind: 'email' as const }] : []),
     ...(a.phone ? [{ label: '電話番号', value: a.phone, kind: 'tel' as const }] : []),
+    // 予約のときに伺ったこと（会社名・ご用件など）
+    ...(a.answers ?? []).map((x) => ({ label: x.label, value: x.value })),
   ] });
   const acts: Action[] = [];
   if (a.phone) acts.push({ label: '電話をかける', open: { tel: a.phone } });
@@ -380,6 +382,15 @@ async function hoursScreen(e: Env): Promise<Screen> {
   };
 }
 
+/** 読み：AI の電話が、名前やメニューを読み上げる・聞き取るときに使う */
+const kanaField = (value: string | undefined, ro: boolean, placeholder: string): Field => ({ key: 'kana', label: '読み（ひらがなかカタカナ）', type: 'text', value: value ?? '', max: 80, readonly: ro, placeholder, help: 'AI の電話が読み上げるときに使います。無くても、予約は受けられます。' });
+const readKana = (v: Values): string | undefined => {
+  if (!('kana' in v)) return undefined;
+  const t = (vText(v, 'kana') ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  if (t && !KANA.test(t)) throw fieldError('kana', '読みは、ひらがなかカタカナで入れてください。');
+  return t;
+};
+
 async function staffScreen(e: Env): Promise<Screen> {
   const d = await load(e);
   const write = canWrite(e.ctx);
@@ -408,6 +419,7 @@ async function personScreen(e: Env): Promise<Screen> {
     type: 'form', id: 'person',
     fields: [
       { key: 'name', label: '名前（お客さまに見えます）', type: 'text', value: p?.name ?? '', required: true, max: 80, readonly: ro, placeholder: '例：山田' },
+      kanaField(p?.kana, ro, '例：やまだ'),
       { key: 'weekly', label: '勤務時間', type: 'group', readonly: ro, fields: weeklyFields(p?.weekly ?? d.config.weekly ?? defaultWeekly(), ro, '勤務なし'), help: '時間帯を入れていない曜日は、勤務なしになります。' },
       daysOffField(p?.daysOff ?? [], ro, 'お休みの日'),
     ],
@@ -471,6 +483,7 @@ async function serviceScreen(e: Env): Promise<Screen> {
     type: 'form', id: 'service',
     fields: [
       { key: 'name', label: 'メニュー名', type: 'text', value: s?.name ?? '', required: true, max: 80, readonly: ro, placeholder: '例：カット・カウンセリング' },
+      kanaField(s?.kana, ro, '例：カット と カラー'),
       { key: 'duration', label: 'かかる時間', type: 'number', value: s?.duration ?? 60, min: 5, max: 480, step: 5, unit: '分', required: true, readonly: ro },
       { key: 'buffer', label: '終わったあとの、片付けと準備の時間', type: 'number', value: s?.buffer ?? 15, min: 0, max: 180, step: 5, unit: '分', required: true, readonly: ro, help: 'この間は、次の予約が入りません。' },
       { key: 'price', label: '料金', type: 'number', value: s?.price ?? 0, min: 0, max: 10_000_000, unit: '円', required: true, readonly: ro, help: '無料のメニューは 0 にします。' },
@@ -521,6 +534,8 @@ async function rulesScreen(e: Env): Promise<Screen> {
       { key: 'leadMinutes', label: '何分前まで予約できるか', type: 'number', value: c.leadMinutes, min: 0, max: 10080, unit: '分', required: true, readonly: ro },
       { key: 'advanceDays', label: '何日先まで予約できるか', type: 'number', value: c.advanceDays, min: 1, max: 180, unit: '日', required: true, readonly: ro },
       { key: 'cancelHours', label: 'お客さまが、何時間前まで変更・キャンセルできるか', type: 'number', value: c.cancelHours, min: 0, max: 168, unit: '時間', required: true, readonly: ro },
+      { key: 'afterCancel', label: 'その期限を過ぎてから、取り消したいと言われたとき', type: 'select', value: c.afterCancel ?? 'call', required: true, readonly: ro, options: AFTER_CANCEL },
+      { key: 'cancelNote', label: 'お客さまへ伝える文', type: 'textarea', value: c.cancelNote ?? '', max: 200, readonly: ro, placeholder: '例：前日のキャンセルは料金の 50%、当日は全額をいただきます。', help: '予約のページとメールに出ます。AI の電話も、この文を読み上げます。' },
     ],
     help: (c.paymentMode === 'prepay' && prepay ? '有料のメニューは、支払いが済むと予約が決まります。キャンセルのときは、返金が済んでから、その時間をまた予約できるようになります。' : '予約は、その場で決まります。お支払いは、来店のときです。') + '設定を変えても、もう入っている予約は変わりません。',
     ...(ro ? {} : { submit: { label: '設定を保存', method: 'PUT' as const, path: doPath('booking.rules', { site: d.site.id }) } }),
@@ -640,6 +655,9 @@ const ops: Module['ops'] = {
         if ('leadMinutes' in v) c.leadMinutes = int(v, 'leadMinutes', 0, 10080, '分');
         if ('advanceDays' in v) c.advanceDays = int(v, 'advanceDays', 1, 180, '日数');
         if ('cancelHours' in v) c.cancelHours = int(v, 'cancelHours', 0, 168, '時間');
+        const late = vText(v, 'afterCancel');
+        if (late !== undefined) { const hit = AFTER_CANCEL.find((x) => x.value === late); if (!hit) throw fieldError('afterCancel', 'どれか 1 つを選んでください。'); c.afterCancel = hit.value; }
+        if ('cancelNote' in v) { const note = (vText(v, 'cancelNote') ?? '').replace(/\s+/g, ' ').trim(); if (note.length > 200) throw fieldError('cancelNote', '200 字までです。'); c.cancelNote = note; }
         if (c.enabled && (!c.staff.length || !c.services.length)) throw fieldError('enabled', '予約を受け付けるには、メニューと担当者が要ります。先に、その 2 つを登録してください。');
       });
       return { message: SAVED };
@@ -688,7 +706,7 @@ const ops: Module['ops'] = {
     method: 'PUT',
     async run(e: OpEnv) {
       const creating = e.params.id === 'new';
-      const name = nameOf(e.values);
+      const name = nameOf(e.values), kana = readKana(e.values);
       const group = e.values.weekly && typeof e.values.weekly === 'object' && !Array.isArray(e.values.weekly) ? e.values.weekly as Values : null;
       const weekly = group ? readWeekly(group, 'weekly.') : null;
       const daysOff = 'daysOff' in e.values ? readDaysOff(e.values) : null;
@@ -697,12 +715,13 @@ const ops: Module['ops'] = {
         if (creating) {
           if (c.staff.length >= 30) throw invalid('担当者は 30 人までです。');
           id = randomUUID();
-          c.staff.push({ id, name, weekly: weekly ?? structuredClone(c.weekly), daysOff: daysOff ?? [] } satisfies Person);
+          c.staff.push({ id, name, ...(kana ? { kana } : {}), weekly: weekly ?? structuredClone(c.weekly), daysOff: daysOff ?? [] } satisfies Person);
           return;
         }
         const p = c.staff.find((x) => x.id === id);
         if (!p) throw notFound('この担当者は、見つかりませんでした。');
         p.name = name;
+        if (kana !== undefined) p.kana = kana;
         if (weekly) p.weekly = weekly;
         if (daysOff) p.daysOff = daysOff;
       });
@@ -764,7 +783,7 @@ const ops: Module['ops'] = {
     async run(e: OpEnv) {
       const creating = e.params.id === 'new';
       const v = e.values;
-      const name = nameOf(v);
+      const name = nameOf(v), kana = readKana(v);
       let id = e.params.id;
       const d = await saveConfig(e, (c) => {
         const cur = creating ? null : c.services.find((x) => x.id === id);
@@ -773,7 +792,7 @@ const ops: Module['ops'] = {
         if (!staffIds.length) throw fieldError('staffIds', '対応できる担当者を、1 人以上選んでください。');
         const resourceIds = (vList(v, 'resourceIds') ?? cur?.resourceIds ?? []).filter((x) => c.resources.some((r) => r.id === x));
         const next: Service = {
-          id: cur?.id ?? (id = randomUUID()), name,
+          id: cur?.id ?? (id = randomUUID()), name, ...(kana ?? cur?.kana ? { kana: kana ?? cur?.kana } : {}),
           duration: 'duration' in v ? int(v, 'duration', 5, 480, 'かかる時間') : cur?.duration ?? 60,
           buffer: 'buffer' in v ? int(v, 'buffer', 0, 180, '片付けと準備の時間') : cur?.buffer ?? 15,
           price: 'price' in v ? int(v, 'price', 0, 10_000_000, '料金') : cur?.price ?? 0,
