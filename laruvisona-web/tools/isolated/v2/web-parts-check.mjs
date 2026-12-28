@@ -41,7 +41,7 @@ await check('「節を足す」に、4 つの節が名前と説明つきで出�
   await p.locator('.se-add-block').click();
   const text = await p.locator('.se-add-option').allInnerTexts();
   for (const [label, purpose] of [['スライド', '写真を 1 枚ずつ大きく見せて'], ['写真つきカード', 'メニュー・事例・商品を'], ['ご利用の流れ', '申し込みから終わりまでの順番'], ['表（会社概要・メニュー）', '会社概要・お品書きなど']]) is(text.some((t) => t.includes(label) && t.includes(purpose)), `${label} が無い：${text.length} 件`);
-  is(text.length === 32, `足せる節の数 ${text.length}`);   // 「打ち合わせの予約」は、隔離の検証だけで見える（lib/meetings.ts）
+  is(text.length === (process.env.LARUHP_V2_LIVE === '1' ? 31 : 32), `足せる節の数 ${text.length}`);   // 「打ち合わせの予約」は、隔離の検証だけで見える（lib/meetings.ts）
   await p.screenshot({ path: `${OUT}/1-add-list.png` });
   await p.locator('.se-add-block').click();
 });
