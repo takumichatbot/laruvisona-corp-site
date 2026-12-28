@@ -113,3 +113,37 @@ export function readAnswers(s: Pick<Service, 'ask'>, raw: unknown, must: boolean
 }
 /** まだ伺っていない、必ず聞く問い（AI の電話・チャットへ返す） */
 export const unasked = (s: Pick<Service, 'ask'>, answers: Answer[]): string[] => (s.ask ?? []).filter((q) => q.required && !answers.some((a) => a.label === q.label && a.value)).map((q) => q.key);
+
+/* ── 設定の画面：受け方を替える・はじめの設定 ── */
+/** メニューの受け方を替える。替えた先で要る値に、初めの値を入れる（前に入れてあれば、そのまま） */
+export function switchTake(s: Service, by: TakeBy, c: Pick<ScheduleConfig, 'staff' | 'resources'>): Service {
+  const rest = { ...s };
+  delete rest.seat;
+  if (by === 'staff') return { ...rest, staffIds: s.staffIds.length ? s.staffIds : c.staff.map((p) => p.id) };
+  if (by === 'group') return { ...rest, resourceIds: [], seat: { by, max: s.seat?.by === by ? s.seat.max : 3 } };
+  if (by === 'people') return { ...rest, resourceIds: [], seat: { by, max: s.seat?.by === by ? s.seat.max : 8 } };
+  const resourceIds = s.resourceIds.length ? s.resourceIds : c.resources.map((r) => r.id), big = biggestSeat(resourceIds, c.resources), party = Math.min(s.party ?? 4, big ?? PARTY_MAX);
+  if (party > 1) rest.party = party; else delete rest.party;
+  return { ...rest, resourceIds, seat: { by } };
+}
+/** お店の受け方（はじめに 1 回だけ選ぶ。選ぶと、それに合う設定が入る） */
+export type Preset = 'staff' | 'seat' | 'class';
+export const PRESETS: { value: Preset; label: string; help: string }[] = [
+  { value: 'staff', label: '担当者ごとに受ける', help: '美容室・整体・クリニック・相談など。担当者の空いている時間に入ります。' },
+  { value: 'seat', label: '席や部屋で受ける', help: '飲食店・貸し部屋など。人数に合う席が空いている時間に入ります。' },
+  { value: 'class', label: '定員で受ける', help: '教室・体験・ツアーなど。同じ時間に、定員まで入ります。' },
+];
+export const isPreset = (v: unknown): v is Preset => PRESETS.some((x) => x.value === v);
+/** サイトの業種から：はじめに見せる受け方 */
+export const presetFor = (industry: unknown): Preset => (industry === 'restaurant' ? 'seat' : industry === 'education' || industry === 'fitness' ? 'class' : 'staff');
+export const presetOf = (c: Pick<ScheduleConfig, 'services'>): Preset => { const by = c.services[0]?.seat?.by; return by === 'resource' ? 'seat' : by ? 'class' : 'staff'; };
+/** 受け方に合わせて、担当者・席・メニュー・時刻の間隔の、初めの値を入れる（営業時間とお休みは、そのまま） */
+export function applyPreset(c: ScheduleConfig, kind: Preset, start: ScheduleConfig): ScheduleConfig {
+  const keep = { ...c, weekly: c.weekly, daysOff: c.daysOff };
+  if (kind === 'staff') return { ...keep, staff: start.staff.map((p) => ({ ...p, weekly: c.weekly.map((d) => d.map((h) => ({ ...h }))) })), resources: [], services: start.services, step: start.step };
+  if (kind === 'seat') {
+    const resources: Resource[] = [{ id: 'seat-2', name: '2 名席', seats: 2, count: 4 }, { id: 'seat-4', name: '4 名席', seats: 4, count: 3 }];
+    return { ...keep, staff: [], resources, step: 30, services: [{ id: 'service-1', name: 'お席の予約', duration: 120, buffer: 0, price: 0, staffIds: [], resourceIds: resources.map((r) => r.id), party: 4, seat: { by: 'resource' } }] };
+  }
+  return { ...keep, staff: [], resources: [], step: 60, services: [{ id: 'service-1', name: '体験レッスン', duration: 60, buffer: 0, price: 0, staffIds: [], resourceIds: [], party: 3, seat: { by: 'people', max: 8 } }] };
+}

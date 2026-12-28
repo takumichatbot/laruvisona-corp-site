@@ -16,7 +16,7 @@ import { ownFacts } from "@/lib/site-own-facts";
 import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
 import { busyStaff, calendarsChanged } from "@/lib/scheduling/staff-calendar";
 import { answersOf, viaOf } from "@/lib/scheduling/ai-booking";
-import { readAnswers, usesSeats } from "@/lib/scheduling/seats";
+import { applyPreset, presetFor, readAnswers, usesSeats } from "@/lib/scheduling/seats";
 import { seatsReady } from "@/lib/scheduling/seats-ready";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
@@ -101,8 +101,11 @@ export async function GET(req: Request, { params }: Context) {
   // まだ何も決めていないとき：サイトに書いてある営業時間を、初めの値にする（同じことを 2 回入れなくてよいように）
   let first: ReturnType<typeof firstSchedule> | null = null;
   if (!calendar.data?.config) {
-    const own = await auth.db.from("sites").select("blocks_json,settings_json").eq("id", id).maybeSingle();
+    const own = await auth.db.from("sites").select("industry,blocks_json,settings_json").eq("id", id).maybeSingle();
     first = firstSchedule(own.error ? [] : siteHours(own.data));
+    // 飲食店は席・教室は定員の受け方から始める（画面で、ほかの受け方に替えられる）
+    const kind = seats ? presetFor((own.data as { industry?: string | null } | null)?.industry) : "staff";
+    if (kind !== "staff") first = { ...first, config: applyPreset(first.config, kind, first.config) };
   }
   // ?old=1：前の「固定枠カレンダー」を使っているサイトか（Web の予約管理が、前の画面への入口を出すかを決める）。読めないときは、入口を隠さない
   let old: boolean | undefined;

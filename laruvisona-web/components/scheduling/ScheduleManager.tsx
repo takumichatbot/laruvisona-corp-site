@@ -22,6 +22,8 @@ import {
 import BookingShare from "./BookingShare";
 import CalendarPick, { useCalendarMembers } from "./CalendarPick";
 import ShopEntry, { type ShopBlock } from "./ShopEntry";
+import TakeFields from "./TakeFields";
+import { PRESETS, applyPreset, presetOf, switchTake, takeBy } from "@/lib/scheduling/seats";
 import { bookingPublicUrl } from "@/lib/scheduling/setup";
 import { PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, payoutText } from "@/lib/payout-words";
 import type { Appointment } from "./PublicBooking";
@@ -202,7 +204,6 @@ export default function ScheduleManager() {
   const [guideStep, setGuideStep] = useState(0);
   const [accessFailed, setAccessFailed] = useState(false);
   const [payments, setPayments] = useState<{available:boolean;connected:boolean;ready:boolean}|null>(null);
-  const steps = ["営業時間", "担当者", "部屋・設備", "メニュー", "受付ルール"];
   const [tab, setTab] = useState<"agenda" | "settings" | "share">("agenda"),
     [loaded, setLoaded] = useState(false),
     [busy, setBusy] = useState(false),
@@ -211,14 +212,22 @@ export default function ScheduleManager() {
     [message, setMessage] = useState(""),
     [migration, setMigration] = useState(false),
     [hoursFromSite, setHoursFromSite] = useState(false),
+    /** 人数・席の数・聞くこと（DB の用意ができていれば、出す） */
+    [seats, setSeats] = useState(false),
     /** 前の「固定枠カレンダー」を使っているサイトか（入口を出すのは、そのときだけ） */
     [old, setOld] = useState(false);
+  const steps = ["営業時間", "担当者", seats ? "席・部屋・設備" : "部屋・設備", "メニュー", "受付ルール"];
+  /** 順番の設定で、飛ばしてよい手順：担当者を決めないお店の「担当者」・定員で受けるお店の「席・部屋・設備」 */
+  const kind = presetOf(config), skips = (i: number) => seats && ((i === 1 && kind !== "staff" && !config.staff.length) || (i === 2 && kind === "class" && !config.resources.length));
+  const stepBy = (from: number, by: 1 | -1) => { let i = from + by; while (i > 0 && i < 4 && skips(i)) i += by; return i; };
   // 担当者の予定表（Google・Outlook）を選ぶための、会社の人の一覧
   const members = useCalendarMembers(tab === "settings");
   const [edit, setEdit] = useState<Appointment | null>(null),
     [editDay, setEditDay] = useState(jstDay()),
     [editStaff, setEditStaff] = useState(""),
     [editStart, setEditStart] = useState(""),
+    /** 変えたあとの人数（人数を聞くメニューだけ。0 は聞かない） */
+    [editParty, setEditParty] = useState(0),
     [editSlots, setEditSlots] = useState<{ startsAt: string }[]>([]);
   // 知らせのメール・LARUbot の画面から 1 件を開いたとき（?id=…）：その予約に印を付けて、見える所まで動かす
   const [focus, setFocus] = useState("");
@@ -243,6 +252,7 @@ export default function ScheduleManager() {
           setConfig(d.config);
           setVersion(d.version);
           setHoursFromSite(d.hoursFromSite === true);
+          setSeats(d.seats === true);
           setOld(d.old === true);
           setDirty(false);
         }
@@ -374,17 +384,38 @@ export default function ScheduleManager() {
       setBusy(false);
     }
   }
-  async function choices(a: Appointment, date: string, staff: string) {
+  async function choices(a: Appointment, date: string, staff: string, party = 0) {
     const seq = ++slotSequence.current;
     setEditSlots([]);
     setEditStart("");
     try {
       const d = await api(
-        `/api/sites/${siteId}/schedule/slots?day=${date}&serviceId=${a.service_id}&staffId=${staff}&appointmentId=${a.id}`,
+        `/api/sites/${siteId}/schedule/slots?day=${date}&serviceId=${a.service_id}&staffId=${staff}&appointmentId=${a.id}${party ? `&party=${party}` : ""}`,
       );
       if (seq === slotSequence.current) setEditSlots(d.slots || []);
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+  /** その予約のメニューが、人数を聞くなら、何名まで（聞かないなら 0） */
+  const partyMax = (a: Appointment) => config.services.find((x) => x.id === a.service_id)?.party ?? 0;
+  async function changeParty() {
+    if (!edit || !editParty) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/sites/${siteId}/schedule`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: edit.id, revision: edit.revision, action: "party", party: editParty }),
+      });
+      setEdit(null);
+      await load(siteId, day, false);
+      setMessage(`${edit.name} 様の人数を、${editParty} 名に変えました`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
   async function move() {
@@ -400,6 +431,7 @@ export default function ScheduleManager() {
           action: "reschedule",
           startsAt: editStart,
           staffId: editStaff,
+          ...(editParty ? { party: editParty } : {}),
         }),
       });
       setEdit(null);
@@ -584,9 +616,9 @@ export default function ScheduleManager() {
                           {a.status === "canceled" ? "キャンセル" : a.status === "expired" ? "期限切れ" : a.status === "pending_payment" ? "支払い待ち" : "確定"}
                         </span>
                         <p>
-                          {a.service_name}・{priceText(a.price)}<br />
-                          {a.staff_name}
-                          {a.resource_name ? " ／ " + a.resource_name : ""}
+                          {a.service_name}{a.party ? `・${a.party} 名` : ""}・{priceText(a.price)}
+                          {(a.staff_name || a.resource_name) && <br />}
+                          {[a.staff_name, a.resource_name].filter(Boolean).join(" ／ ")}
                           {viaText(a.via) && <><br />{viaText(a.via)}が受けました</>}
                         </p>
                         {!!a.answers?.length && <p>{a.answers.map((x, i) => <span key={i}>{i > 0 && <br />}{x.label}：{x.value}</span>)}</p>}
@@ -610,10 +642,11 @@ export default function ScheduleManager() {
                                 const d = jstDay(new Date(a.starts_at));
                                 setEditDay(d);
                                 setEditStaff(a.staff_id);
-                                void choices(a, d, a.staff_id);
+                                setEditParty(partyMax(a) ? a.party ?? 1 : 0);
+                                void choices(a, d, a.staff_id, partyMax(a) ? a.party ?? 1 : 0);
                               }}
                             >
-                              日時変更
+                              {partyMax(a) ? "日時・人数の変更" : "日時変更"}
                             </button>
                             <button
                               className={`${s.secondary} ${s.danger}`}
@@ -659,7 +692,18 @@ export default function ScheduleManager() {
                     className={`${s.section}`}
                     aria-label="予約日時を変更"
                   >
-                    <h3>{edit.name} 様の日時変更</h3>
+                    <h3>{edit.name} 様の{partyMax(edit) ? "日時・人数の変更" : "日時変更"}</h3>
+                    {partyMax(edit) > 0 && (
+                      <div className={s.row}>
+                        <label className={s.field}>
+                          人数
+                          <select value={editParty} onChange={(e) => { const n = Number(e.target.value); setEditParty(n); void choices(edit, editDay, editStaff, n); }}>
+                            {Array.from({ length: Math.max(partyMax(edit), edit.party ?? 1) }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} 名</option>)}
+                          </select>
+                        </label>
+                        <button className={s.secondary} disabled={busy || editParty === (edit.party ?? 1)} onClick={() => void changeParty()}>人数だけを変える</button>
+                      </div>
+                    )}
                     <label className={s.field}>
                       変更先の日付
                       <input
@@ -669,17 +713,17 @@ export default function ScheduleManager() {
                         onChange={(e) => {
                           setEditDay(e.target.value);
                           if (e.target.value)
-                            void choices(edit, e.target.value, editStaff);
+                            void choices(edit, e.target.value, editStaff, editParty);
                         }}
                       />
                     </label>
-                    <label className={s.field}>
+                    {!config.services.find((x) => x.id === edit.service_id)?.seat && <label className={s.field}>
                       担当者
                       <select
                         value={editStaff}
                         onChange={(e) => {
                           setEditStaff(e.target.value);
-                          void choices(edit, editDay, e.target.value);
+                          void choices(edit, editDay, e.target.value, editParty);
                         }}
                       >
                         <option value="">指名なし</option>
@@ -695,7 +739,7 @@ export default function ScheduleManager() {
                             </option>
                           ))}
                       </select>
-                    </label>
+                    </label>}
                     <div className={s.slots}>
                       {editSlots.map((x) => (
                         <button
@@ -760,7 +804,9 @@ export default function ScheduleManager() {
                         ? "お店で予約を入れました"
                         : e.action === "cancel" || e.action === "refund"
                           ? "キャンセルがありました"
-                          : "日時が変わりました"}
+                          : e.action === "party"
+                            ? "人数が変わりました"
+                            : "日時が変わりました"}
                     {!e.notified && (
                       <>
                         <br />
@@ -813,6 +859,19 @@ export default function ScheduleManager() {
             </nav>}
             <div className={guided ? s.guidedGrid : s.grid}>
               <div hidden={guided && guideStep === 4}>
+                {seats && version === 0 && (
+                  <section className={s.card} hidden={guided && guideStep !== 0}>
+                    <h2>どんな受け方のお店ですか</h2>
+                    <p className={s.small}>選ぶと、合う設定が入ります。メニューごとに、あとから変えられます。</p>
+                    <div className={s.services}>
+                      {PRESETS.map((x) => (
+                        <button type="button" key={x.value} className={s.choice} aria-pressed={kind === x.value} onClick={() => { if (kind !== x.value) patch(applyPreset(config, x.value, defaultSchedule())); }}>
+                          <span><strong>{x.label}</strong><small>{x.help}</small></span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
                 <section className={s.card} hidden={guided && guideStep !== 0}>
                   <h2>営業時間</h2>
                   <p className={s.small}>
@@ -836,7 +895,7 @@ export default function ScheduleManager() {
                 <section className={s.card} hidden={guided && guideStep !== 1}>
                   <h2>担当者</h2>
                   <p className={s.small}>
-                    お店の営業時間と、担当者の勤務時間の、両方に入っている時間だけ予約できます。
+                    {seats && kind !== "staff" && !config.staff.length ? "席や定員で受けるお店では、担当者は要りません。指名を受けるメニューがあるときだけ、追加してください。" : "お店の営業時間と、担当者の勤務時間の、両方に入っている時間だけ予約できます。"}
                   </p>
                   {config.staff.map((p, i) => (
                     <div key={p.id} className={i ? s.section : undefined}>
@@ -953,14 +1012,14 @@ export default function ScheduleManager() {
                   </button>
                 </section>
                 <section className={s.card} hidden={guided && guideStep !== 2}>
-                  <h2>部屋・設備</h2>
+                  <h2>{steps[2]}</h2>
                   <p className={s.small}>
-                    施術ベッドや相談室など、同時に使えないものを1つずつ登録します。
+                    {seats ? "飲食店の席は、同じ大きさのものを 1 つにまとめて、数を入れます（例：4 名席が 3 つ）。施術ベッドや相談室など、1 つしか無いものは、数を 1 にします。" : "施術ベッドや相談室など、同時に使えないものを1つずつ登録します。"}
                   </p>
                   {config.resources.map((p) => (
                     <div className={s.row} key={p.id}>
                       <label className={s.field}>
-                        設備名
+                        {seats ? "名前" : "設備名"}
                         <input
                           value={p.name}
                           maxLength={80}
@@ -975,6 +1034,19 @@ export default function ScheduleManager() {
                           }
                         />
                       </label>
+                      {seats && (["seats", "count"] as const).map((key) => (
+                        <label className={s.field} key={key}>
+                          {key === "seats" ? "何名まで（席のとき）" : "いくつ"}
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={key === "seats" ? 200 : 50}
+                            value={p[key] || (key === "count" ? 1 : "")}
+                            onChange={(e) => patch({ resources: config.resources.map((x) => (x.id === p.id ? { ...x, [key]: Number(e.target.value) || undefined } : x)) })}
+                          />
+                        </label>
+                      ))}
                       <button
                         className={`${s.secondary} ${s.danger}`}
                         onClick={() =>
@@ -1007,7 +1079,7 @@ export default function ScheduleManager() {
                       })
                     }
                   >
-                    <Plus size={16} /> 設備を追加
+                    <Plus size={16} /> {seats ? "席・部屋・設備を追加" : "設備を追加"}
                   </button>
                 </section>
                 <section className={s.card} hidden={guided && guideStep !== 3}>
@@ -1084,64 +1156,12 @@ export default function ScheduleManager() {
                           ),
                         )}
                       </div>
-                      <p className={s.small}>対応できる担当者（1人以上）</p>
-                      <div className={s.chips}>
-                        {config.staff.map((x) => (
-                          <label className={s.check} key={x.id}>
-                            <input
-                              type="checkbox"
-                              checked={p.staffIds.includes(x.id)}
-                              onChange={(e) =>
-                                patch({
-                                  services: config.services.map((y) =>
-                                    y.id === p.id
-                                      ? {
-                                          ...y,
-                                          staffIds: e.target.checked
-                                            ? [...y.staffIds, x.id]
-                                            : y.staffIds.filter(
-                                                (id) => id !== x.id,
-                                              ),
-                                        }
-                                      : y,
-                                  ),
-                                })
-                              }
-                            />
-                            {x.name || "未入力"}
-                          </label>
-                        ))}
-                      </div>
-                      <p className={s.small}>
-                        使う部屋・設備（選んだ中から、空いている 1 つを使います。使わないメニューは、選ばなくて大丈夫です）
-                      </p>
-                      <div className={s.chips}>
-                        {config.resources.map((x) => (
-                          <label className={s.check} key={x.id}>
-                            <input
-                              type="checkbox"
-                              checked={p.resourceIds.includes(x.id)}
-                              onChange={(e) =>
-                                patch({
-                                  services: config.services.map((y) =>
-                                    y.id === p.id
-                                      ? {
-                                          ...y,
-                                          resourceIds: e.target.checked
-                                            ? [...y.resourceIds, x.id]
-                                            : y.resourceIds.filter(
-                                                (id) => id !== x.id,
-                                              ),
-                                        }
-                                      : y,
-                                  ),
-                                })
-                              }
-                            />
-                            {x.name || "未入力"}
-                          </label>
-                        ))}
-                      </div>
+                      <TakeFields
+                        service={p}
+                        config={config}
+                        ready={seats}
+                        onChange={(next) => patch({ services: config.services.map((x) => (x.id === p.id ? next : x)) })}
+                      />
                       <button
                         className={`${s.secondary} ${s.danger}`}
                         style={{ marginTop: 12 }}
@@ -1165,15 +1185,20 @@ export default function ScheduleManager() {
                       patch({
                         services: [
                           ...config.services,
-                          {
-                            id: crypto.randomUUID(),
-                            name: "",
-                            duration: 60,
-                            buffer: 15,
-                            price: 0,
-                            staffIds: config.staff.map((x) => x.id),
-                            resourceIds: [],
-                          },
+                          // 受け方は、1 つ目のメニューと同じにしておく
+                          switchTake(
+                            {
+                              id: crypto.randomUUID(),
+                              name: "",
+                              duration: 60,
+                              buffer: kind === "staff" ? 15 : 0,
+                              price: 0,
+                              staffIds: config.staff.map((x) => x.id),
+                              resourceIds: [],
+                            },
+                            seats && config.services[0] ? takeBy(config.services[0]) : "staff",
+                            config,
+                          ),
                         ],
                       })
                     }
@@ -1288,9 +1313,9 @@ export default function ScheduleManager() {
               </aside>
             </div>
             {guided && <div className={s.setupFooter}>
-              <button className={s.secondary} disabled={guideStep === 0} onClick={() => setGuideStep(i => i-1)}>戻る</button>
+              <button className={s.secondary} disabled={guideStep === 0} onClick={() => setGuideStep(i => stepBy(i, -1))}>戻る</button>
               <span>{guideStep + 1} / {steps.length}・{steps[guideStep]}<small>最後にまとめて保存します</small></span>
-              {guideStep < 4 && <button className={s.button} onClick={() => setGuideStep(i => i+1)}>次へ</button>}
+              {guideStep < 4 && <button className={s.button} onClick={() => setGuideStep(i => stepBy(i, 1))}>次へ</button>}
             </div>}
             </>
           )}

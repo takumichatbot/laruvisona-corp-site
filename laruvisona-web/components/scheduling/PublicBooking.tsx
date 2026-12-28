@@ -10,6 +10,7 @@ import {
   type Service,
 } from "@/lib/scheduling/config";
 import type { OpenDay } from "@/lib/scheduling/open-day";
+import { menuPrice, partyPrice } from "@/lib/scheduling/seats";
 import WeekPick from "./WeekPick";
 import { weekOf } from "./week-days";
 import s from "./scheduling.module.css";
@@ -29,6 +30,8 @@ export type Appointment = {
   /** 予約のときに伺ったこと（お店の画面だけ） */
   answers?: { label: string; value: string }[];
   id: string;
+  /** 人数（人数を聞くメニューだけ） */
+  party?: number | null;
   service_id: string;
   service_name: string;
   staff_id: string;
@@ -56,6 +59,8 @@ type Result = {
   url?: string | null;
   error?: string;
 };
+/** はじめに出す人数：席で受けるお店は 2 名・ほかは 1 名（人数を聞かないメニューも 1） */
+const firstParty = (x?: Service) => (x?.party && x.seat?.by === "resource" ? Math.min(2, x.party) : 1);
 const dayText = (day: string) =>
   new Date(day + "T00:00:00+09:00").toLocaleDateString("ja-JP", {
     timeZone: "Asia/Tokyo",
@@ -105,6 +110,10 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
     [busy, setBusy] = useState(false);
   const [serviceId, setServiceId] = useState(""),
     [staffId, setStaffId] = useState(""),
+    /** 人数（人数を聞くメニューだけ） */
+    [party, setParty] = useState(1),
+    /** 予約のときに聞くことの答え */
+    [told, setTold] = useState<Record<string, string>>({}),
     [week, setWeek] = useState(jstDay()),
     [day, setDay] = useState(""),
     [nextDay, setNextDay] = useState<string | null>(null),
@@ -189,6 +198,8 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
               setForm({ name: f.name, email: f.email, phone: f.phone });
               setServiceId(f.serviceId);
               setStaffId(f.staffId);
+              setParty(f.party ?? 1);
+              setTold(f.answers ?? {});
               setSelected(f.startsAt);
               picked.current = true;
               setDay(jstDay(new Date(f.startsAt)));
@@ -215,8 +226,10 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
         const d = await request(base + "?siteId=" + siteId);
         if (active) {
           setConfig(d.config!);
-          if (!id && !pending.current)
+          if (!id && !pending.current) {
             setServiceId(d.config!.services[0]?.id || "");
+            setParty(firstParty(d.config!.services[0]));
+          }
         }
       } catch (e) {
         if (active) setError((e as Error).message);
@@ -246,6 +259,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
     setSlotError("");
     let moving = false;
     const q = new URLSearchParams({ siteId, from: week, days: "7", serviceId, staffId });
+    if (config.services.find((x) => x.id === serviceId)?.party) q.set("party", String(party));
     if (manage) q.set("appointmentId", manage.id);
     request(base + "?" + q, {
       headers: manage ? { Authorization: "Bearer " + manage.token } : undefined,
@@ -277,6 +291,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
     config,
     serviceId,
     staffId,
+    party,
     week,
     again,
     appointment,
@@ -287,7 +302,9 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
   const service = config?.services.find((x) => x.id === serviceId);
   const people = config?.staff.filter((x) => service?.staffIds.includes(x.id)) || [];
   const slots = table.find((x) => x.day === day)?.slots || [];
-  const price = appointment?.price ?? service?.price ?? 0;
+  /** これから入れる（変える）予約の料金。日時だけを変えるときは、いまの予約の料金のまま */
+  const price = appointment && party === (appointment.party ?? 1) ? appointment.price : (service?.price ?? 0);
+  const priceLine = appointment && party === (appointment.party ?? 1) ? priceText(appointment.price) : service ? partyPrice(service, service.party ? party : null) : priceText(0);
   /** もう終わった予約（取り消した・支払いの期限が切れた）。返金の確かめが残っている間は、まだ終わっていない */
   const over = !!appointment && ["canceled", "expired"].includes(appointment.status) && !["refund_pending", "review"].includes(appointment.payment_status || "");
   async function submit(e: React.FormEvent) {
@@ -312,6 +329,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
             revision: appointment.revision,
             startsAt: selected,
             staffId,
+            ...(service?.party ? { party } : {}),
           }),
         });
       } else {
@@ -324,6 +342,8 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                   staffId,
                   startsAt: selected,
                   configVersion: config!.version,
+                  ...(service?.party ? { party } : {}),
+                  ...(service?.ask ? { answers: told } : {}),
                 },
           fingerprint = JSON.stringify(input);
         if (!intent.current || intent.current.fingerprint !== fingerprint)
@@ -465,7 +485,9 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
             </h2>
             <p>{dateLabel(appointment.starts_at)}</p>
             <p>
-              {appointment.service_name} ／ {appointment.staff_name}
+              {appointment.service_name}
+              {appointment.party ? <> ／ <span>{`${appointment.party} 名`}</span></> : null}
+              {appointment.staff_name ? <> ／ {appointment.staff_name}</> : null}
             </p>
             <p>{appointment.name} 様</p>
             {/* 取り消した予約は、支払いか返金があったときだけ、お金のことを書く */}
@@ -520,13 +542,14 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                   onClick={() => {
                     setServiceId(appointment.service_id);
                     setStaffId(appointment.staff_id);
+                    setParty(appointment.party ?? 1);
                     picked.current = true;
                     setDay(jstDay(new Date(appointment.starts_at)));
                     setWeek(weekOf(jstDay(new Date(appointment.starts_at))));
                     setChanging(true);
                   }}
                 >
-                  日時を変更する
+                  {config?.services.find((x) => x.id === appointment.service_id)?.party ? "日時・人数を変更する" : "日時を変更する"}
                 </button>
                 <Ask
                   label="キャンセルする"
@@ -566,19 +589,31 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                           setError("");
                           setServiceId(x.id);
                           setStaffId("");
+                          if (x.id !== serviceId) { setParty(firstParty(x)); setTold({}); }
                         }}
                       >
                         <span>
                           <strong>{x.name}</strong>
                           <small>{x.duration}分</small>
                         </span>
-                        <span>{priceText(x.price)}</span>
+                        <span>{menuPrice(x)}</span>
                       </button>
                     ))}
                 </div>
               </section>
               <section className={s.card} ref={pickBox}>
-                <h2>{people.length > 1 ? "2. 担当者と日時" : "2. 日時"}</h2>
+                {/* 見出しは、まるごと 1 つの文にしておく（訳したページで、言葉の表から引けるように） */}
+                <h2>{service?.party ? (people.length > 1 ? "2. 人数・担当者と日時" : "2. 人数と日時") : people.length > 1 ? "2. 担当者と日時" : "2. 日時"}</h2>
+                {!!service?.party && <label className={s.field}>
+                  人数
+                  <select
+                    value={party}
+                    disabled={busy || uncertain}
+                    onChange={(e) => { auto.current = true; setError(""); setParty(Number(e.target.value)); }}
+                  >
+                    {Array.from({ length: Math.max(service.party, party) }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{`${n} 名`}</option>)}
+                  </select>
+                </label>}
                 {/* 一人でしているお店では、選ぶ人がいないので出さない */}
                 {people.length > 1 && <label className={s.field}>
                   担当者
@@ -620,7 +655,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                         {!nextDay && !table.some((x) => x.slots.length) && (
                           <>
                             <br />
-                            {people.length > 1 ? "別の日付・担当者をお選びください。" : "別の日付をお選びください。"}
+                            {service?.party && party > 1 ? "別の日付か人数をお選びください。" : people.length > 1 ? "別の日付・担当者をお選びください。" : "別の日付をお選びください。"}
                           </>
                         )}
                       </p>
@@ -680,6 +715,19 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                       }
                     />
                   </label>
+                  {service?.ask?.map((q) => (
+                    <label className={s.field} key={q.key}>
+                      <span>{q.label}<span>{q.required ? "（必須）" : "（任意）"}</span></span>
+                      {q.options ? (
+                        <select required={q.required} disabled={busy || uncertain} value={told[q.key] ?? ""} onChange={(e) => setTold({ ...told, [q.key]: e.target.value })}>
+                          <option value="">選んでください</option>
+                          {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                        </select>
+                      ) : (
+                        <input required={q.required} maxLength={500} disabled={busy || uncertain} value={told[q.key] ?? ""} onChange={(e) => setTold({ ...told, [q.key]: e.target.value })} />
+                      )}
+                    </label>
+                  ))}
                 </section>
               )}
             </div>
@@ -689,13 +737,14 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
               <dl>
                 <dt>メニュー</dt>
                 <dd>{service?.name || "未選択"}</dd>
+                {!!service?.party && <><dt>人数</dt><dd>{`${party} 名`}</dd></>}
                 <dt>日時</dt>
                 <dd>
                   {selected ? dateLabel(selected) : "空き時間を選んでください"}
                 </dd>
                 <dt>料金</dt>
                 <dd>
-                  {priceText(price)}
+                  {priceLine}
                   {price > 0 && <><br /><small>{config.paymentMode === "prepay" ? "予約のときに、カードでお支払い" : "来店のときにお支払い"}</small></>}
                 </dd>
               </dl>
