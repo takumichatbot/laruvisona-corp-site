@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -182,4 +183,16 @@ test('紹介の表を触るのは lib/referral/store.ts だけ。値と文は 1 
   const read = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   for (const f of ['lib/referral/service.ts', 'lib/referral/night.ts', 'lib/referral/operator.ts', 'lib/referral/earn.ts', 'lib/referral/arrive.ts', 'app/laruHP/r/[code]/route.ts']) assert.doesNotMatch(read(f), /laruhp_ref_[a-z]+'/, f);
   const sql = read('supabase/newdb/90_newdb_changes.sql'); for (const fn of ['laruhp_ref_set_code', 'laruhp_ref_click', 'laruhp_ref_join', 'laruhp_ref_paid', 'laruhp_ref_refund', 'laruhp_ref_close', 'laruhp_ref_summary']) assert.ok(sql.includes(`function public.${fn}(`), fn);
+});
+
+test('LARUbot・LARU CALL・LARU SEO を紹介するリンク：larubot.tokyo へは、印（laru_ref）を付けて送る。laruhp.com へは付けない', () => {
+  const mark = sealRef(keys, 'mihon', new Date('2026-12-28T10:00:00Z'));
+  assert.equal(refTarget('call', mark), `https://larubot.tokyo/laru-call?utm_source=partner&utm_medium=referral&laru_ref=${mark}`); assert.equal(refTarget('bot', mark).startsWith('https://larubot.tokyo/?utm_'), true); assert.equal(refTarget('seo'), 'https://larubot.tokyo/laru-seo?utm_source=partner&utm_medium=referral');
+  assert.doesNotMatch(refTarget('demo', mark) + refTarget('', mark), /laru_ref/); assert.ok(!mark.includes('mihon'), '中身は、HP だけが読める'); assert.equal(encodeURIComponent(mark), mark, 'URL に、そのまま入る');
+  // larubot から戻ってきた印は、同じ読み方で読む（90 日・書き替えられたものは使わない）
+  assert.equal(readRef(keys, mark, new Date('2027-03-01T00:00:00Z'))?.code, 'mihon'); assert.equal(readRef(keys, mark, new Date('2027-04-01T00:00:00Z')), null);
+});
+test('larubot からの登録の知らせ：札の scope は hp.referral。答えは、使えた・使えないに関わらず 202', () => {
+  const src = readFileSync(new URL('../app/api/laru/v1/referrals/route.ts', import.meta.url), 'utf8');
+  assert.match(src, /REFERRAL_SCOPE = 'hp\.referral'/); assert.match(src, /if \(!who\.ok\) return who\.response;/); assert.match(src, /if \(!mark \|\| !pg \|\| !refLive\(\)\) return done;/); assert.equal(src.match(/status: 202/g)?.length, 1); assert.doesNotMatch(src, /NextResponse\.json\(\{[^}]*(?:answer|reason|result)/);
 });

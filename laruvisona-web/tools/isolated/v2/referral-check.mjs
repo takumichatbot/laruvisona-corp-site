@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { mintServiceToken } from './fake-larubot.mjs';
 import { mintInternalToken } from './token-bridge.mjs';
 const { chromium, devices } = createRequire(process.env.PLAYWRIGHT_ROOT ?? '/opt/npm-tools/node_modules/')('playwright');
 const argv = process.argv.slice(2), opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
@@ -66,6 +67,14 @@ await check('その人が、別の会社で登録（ログイン）すると、�
   const c = await svc('/laruhp_ref_customers?select=cid,member_cid,code'); eq(c, [{ cid: 'cmp_ref', member_cid: 'cmp_test', code: 'hanako-blog' }], '紹介された会社');
   const me = await open(), m = await me.newPage(); await hit(me, { headers: { 'user-agent': 'Mozilla/5.0 Safari/604.1' } }); await login(m, 'owner@example.com', 'Passw0rd-101', '/laruHP/dashboard'); await me.close();
   eq((await svc('/laruhp_ref_customers?select=cid')).length, 1, '自分は数えない');
+});
+await check('larubot.tokyo を紹介するリンク：印を付けて送る。larubot が「会社ができた」と知らせると、紹介した人につく。使えない印でも答えは同じ・人の札では通らない', async () => {
+  const UA = { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 Version/19.0 Mobile/15E148 Safari/604.1' }, c = await open(), r = await hit(c, { q: '?to=call', headers: UA }), to = new URL(r.headers().location); await c.close();
+  eq([to.origin + to.pathname, to.searchParams.get('utm_source')], ['https://larubot.tokyo/laru-call', 'partner'], '行き先'); const ref = to.searchParams.get('laru_ref'); assert(/^v1\./.test(ref ?? ''), `印 ${ref}`);
+  const tell = async (cid, body, scope = 'hp.referral') => (await fetch(`${API}/api/laru/v1/referrals`, { method: 'POST', headers: { authorization: `Bearer ${mintServiceToken(STATE, { cid, scope })}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+  eq([await tell('cmp_ref_bot', { cid: 'cmp_ref_bot', sub: null, ref, at: new Date().toISOString() }), await tell('cmp_ref_bot2', { cid: 'cmp_ref_bot2', ref: 'v1.x.y' }), await tell('cmp_ref_bot2', { cid: 'cmp_ref_bot2', ref }, 'hp.booking'), await tell('cmp_ref_bot3', { cid: 'cmp_yoso', ref })], [202, 202, 403, 403], '答え');
+  eq((await svc('/laruhp_ref_customers?select=cid,member_cid&cid=in.(cmp_ref_bot,cmp_ref_bot2,cmp_yoso)')), [{ cid: 'cmp_ref_bot', member_cid: 'cmp_test' }], '控え'); await svc('/laruhp_ref_customers?cid=eq.cmp_ref_bot', { method: 'DELETE' });
+  await svc('/laruhp_ref_clicks?code=not.is.null', { method: 'PATCH', body: JSON.stringify({ n: 1 }) });
 });
 const event = async (type, object, id = `evt_${crypto.randomBytes(6).toString('hex')}`) => {
   const body = JSON.stringify({ id, object: 'event', type, livemode: false, api_version: '2026-05-27.dahlia', created: Math.floor(Date.now() / 1000), data: { object } }), t = Math.floor(Date.now() / 1000), v1 = crypto.createHmac('sha256', WH).update(`${t}.${body}`).digest('hex');

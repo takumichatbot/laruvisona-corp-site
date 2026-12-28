@@ -16,7 +16,7 @@ import { refClick, type RefDb } from '@/lib/referral/store';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ code: string }> }) {
-  const code = (await params).code.toLowerCase(), res = NextResponse.redirect(refTarget(req.nextUrl.searchParams.get('to')), 302);
+  const code = (await params).code.toLowerCase(), to = req.nextUrl.searchParams.get('to'), res = NextResponse.redirect(refTarget(to), 302);
   res.headers.set('cache-control', 'no-store');
   res.headers.set('x-robots-tag', 'noindex');
   const login = webLoginConfig(), pg = postgrestConfigFromEnv();
@@ -29,6 +29,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
     const from = createHash('sha256').update(`${req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? ''}|${code}`).digest('hex').slice(0, 32);
     count = (await claimPublicRate(db as Parameters<typeof claimPublicRate>[0], 'ref-click', from, 5, 3600)) === 'allowed';
   }
-  if (await refClick(db, code, count)) res.cookies.set(name, sealRef(login.cfg.keys, code, now), sessionCookieOptions(login.cfg, REF_COOKIE_AGE));
+  if (await refClick(db, code, count)) {
+    const mark = sealRef(login.cfg.keys, code, now);
+    res.cookies.set(name, mark, sessionCookieOptions(login.cfg, REF_COOKIE_AGE));
+    // larubot.tokyo へ送るときは、印も渡す（そちらの画面から登録した人も、数えられるように）
+    res.headers.set('location', refTarget(to, mark));
+  }
   return res;
 }

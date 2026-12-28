@@ -29,13 +29,20 @@ export function countable(h: { get(name: string): string | null }): boolean {
   return !!ua && !MACHINE.test(ua) && !/prefetch|preview|prerender/i.test(`${h.get('purpose') ?? ''} ${h.get('sec-purpose') ?? ''} ${h.get('x-moz') ?? ''}`);
 }
 
-/** 紹介リンクの行き先（?to=）。知らない言葉は、案内のトップ */
-export const REF_TO: Readonly<Record<string, { path: string; name: string }>> = {
+/**
+ * 紹介リンクの行き先（?to=）。知らない言葉は、案内のトップ。
+ * laru：larubot.tokyo のページ。そこから登録した人も数えられるように、印（laru_ref）を付けて送る（larubot が 90 日だけ覚えて、会社ができたときに
+ * HP へ知らせる。app/api/laru/v1/referrals。larubot への文書 035 の 6 章・「Web の返事 21」）
+ */
+export const REF_TO: Readonly<Record<string, { path: string; name: string; laru?: true }>> = {
   '': { path: '/', name: 'LARU HP のトップ' },
   demo: { path: '/demo', name: '触れる見本' },
   plans: { path: '/plans', name: '料金' },
+  bot: { path: '/', name: 'LARUbot（AI チャット）', laru: true },
+  call: { path: '/laru-call', name: 'LARU CALL（AI の電話）', laru: true },
+  seo: { path: '/laru-seo', name: 'LARU SEO（記事づくり）', laru: true },
 };
-export const refTarget = (to: string | null | undefined): string => {
+export const refTarget = (to: string | null | undefined, mark = ''): string => {
   const t = REF_TO[Object.hasOwn(REF_TO, to ?? '') ? to ?? '' : ''];
-  return `https://laruhp.com${t.path === '/' ? '/' : t.path}?utm_source=partner&utm_medium=referral`;
+  return `https://${t.laru ? 'larubot.tokyo' : 'laruhp.com'}${t.path}?utm_source=partner&utm_medium=referral${t.laru && mark ? `&laru_ref=${encodeURIComponent(mark)}` : ''}`;
 };
