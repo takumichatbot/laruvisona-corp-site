@@ -128,7 +128,8 @@ await page.getByRole('button', { name: '同意する' }).click({ timeout: 4000 }
 
 await check('お知らせ：公開した記事が並び、押すと記事のページが開いて、戻れる', async () => {
   await page.locator('.lhp-news-item').first().waitFor({ timeout: 8000 });
-  eq(await page.locator('.lhp-news-title').first().innerText(), '年末年始の営業時間', '記事の題');
+  // 見出しには、折り返しの印（幅の無い空白）が入る（lib/phrase.ts）。文字は同じ
+  eq((await page.locator('.lhp-news-title').first().innerText()).replaceAll('\u200b', ''), '年末年始の営業時間', '記事の題');
   await page.locator('.lhp-news-item').first().click();
   await page.waitForURL(/\/post\//);
   await page.getByText('お休みをいただきます').first().waitFor();
@@ -255,7 +256,7 @@ await check('くわしい設定：閲覧パスワードを付けると、公開�
   const save = (values) => api(f.submit.path, { method: f.submit.method, body: { values } });
   eq((await save({ locked: true, sitePassword: 'himitsu-1' })).status, 200, '付ける');
   const h = await (await fetch(url)).text();
-  assert(h.includes('閲覧制限') && !h.includes('いつもの一杯を'), '合っていない人に、本文を配っている');
+  assert(h.includes('閲覧制限') && !h.replaceAll('\u200b', '').includes('いつもの一杯を'), '合っていない人に、本文を配っている');
   const c3 = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' }); const p3 = await c3.newPage();
   await p3.goto(url, { waitUntil: 'domcontentloaded' });
   await p3.locator('input[type="password"]').fill('chigau'); await p3.keyboard.press('Enter');
@@ -265,7 +266,7 @@ await check('くわしい設定：閲覧パスワードを付けると、公開�
   await p3.getByText('いつもの一杯を').first().waitFor({ timeout: 10_000 });
   await c3.close();
   eq((await save({ locked: false })).status, 200, '外す');
-  assert((await (await fetch(url)).text()).includes('いつもの一杯を'), '外しても開けない');
+  assert((await (await fetch(url)).text()).replaceAll('\u200b', '').includes('いつもの一杯を'), '外しても開けない');
 });
 
 await check('くわしい設定：いちばん下の帯が、公開し直すと出る。リンクが効く', async () => {

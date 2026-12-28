@@ -33,8 +33,7 @@ export default function DomainsPage() {
     <div className={styles.page}>
       <header className={styles.header}>
         <Link href="https://laruhp.com/" className={styles.brand} aria-label="LARU HP トップへ">
-          <LaruHpLogo alt="" className="w-10" sizes="40px" priority />
-          <span>LARU HP</span>
+          <LaruHpLogo alt="" />
         </Link>
         <Link href="https://laruvisona.jp/laruHP/settings?tab=domain" className={styles.headerLink}>接続設定を開く</Link>
       </header>

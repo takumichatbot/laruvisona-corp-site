@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { phrased, phraseHtml, ZWSP } from '../lib/phrase.ts';
 import { SAMPLES, sampleHtml } from '../lib/samples/index.ts';
+import { cleanIncomingText } from '../lib/safe-markup.ts';
 
 // 見出しを、文節の切れ目でだけ折り返す（iPhone の Safari でも）。2026-12-28
 
@@ -53,4 +54,9 @@ test('印を入れるのは、出すときだけ：公開した HTML（DB）に�
   assert.match(read('app/hp/[slug]/page.tsx'), /translation \? withSlot : phraseHtml\(withSlot\)/); assert.match(read('app/hp-sample/[sample]/[[...page]]/page.tsx'), /view\.lang \? \(h: string\) => h : phraseHtml/);
   const walk = (d: string): string[] => fs.readdirSync(new URL(`../${d}/`, import.meta.url), { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? walk(`${d}/${f.name}`) : /\.tsx?$/.test(f.name) ? [`${d}/${f.name}`] : []));
   for (const f of [...walk('app'), ...walk('components')]) { const t = read(f); if (/from '@\/lib\/phrase'/.test(t)) assert.doesNotMatch(t.slice(0, 200), /^['"]use client['"]/m, `${f}：ブラウザ側では使わない`); }
+});
+
+test('公開ページから文字を写して入れたとき：印は外れる（お店の人が書いた文に残さない）', () => {
+  assert.equal(cleanIncomingText(phrased('あなたの名前で、公開を続けられるように。')), 'あなたの名前で、公開を続けられるように。');
+  assert.equal(cleanIncomingText('👨\u200d👩\u200d👧 家族'), '👨\u200d👩\u200d👧 家族', '絵文字のつなぎは残す');
 });

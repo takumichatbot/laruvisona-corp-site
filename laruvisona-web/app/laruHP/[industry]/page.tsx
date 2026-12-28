@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Phrase from '@/components/Phrase';
+import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowUpRight, Check, Globe2, LayoutTemplate, MessageSquare, Search } from 'lucide-react';
@@ -202,7 +203,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
-          <Link href="https://laruhp.com/" className="text-lg font-black tracking-[-0.05em]">LARU <span className="text-sky-600">HP</span></Link>
+          <Link href="https://laruhp.com/"><LaruHpLogo /></Link>
           <Link href={sample} className="rounded-full bg-slate-950 px-5 py-2.5 text-sm font-bold text-white">見本を見る</Link>
         </div>
       </header>

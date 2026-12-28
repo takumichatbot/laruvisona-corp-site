@@ -904,7 +904,7 @@ export default function BridgeClient() {
         if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
           new Notification(m.exit_code === 0 ? 'Claude Code 完了' : 'Claude Code エラー', {
             body: m.exit_code === 0 ? '実行が正常に完了しました' : `終了コード: ${m.exit_code}`,
-            icon: '/laruhp_logo.png',
+            icon: '/laruhp-icon-192.png',
           });
         }
         setMessages(prev => {
@@ -947,7 +947,7 @@ export default function BridgeClient() {
         setRunning(false); setProgressText('');
         if ('vibrate' in navigator) navigator.vibrate([300]);
         if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-          new Notification('Claude Code タイムアウト', { body: (m as { message?: string }).message || 'タイムアウトしました', icon: '/laruhp_logo.png' });
+          new Notification('Claude Code タイムアウト', { body: (m as { message?: string }).message || 'タイムアウトしました', icon: '/laruhp-icon-192.png' });
         }
         setMessages(prev => [...prev, { role: 'system', content: `⏱ ${(m as { message?: string }).message || 'タイムアウトしました'}` }]);
       }

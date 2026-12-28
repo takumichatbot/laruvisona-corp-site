@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { LARUHP_INDUSTRIES } from '@/lib/laruhp-public';
 import { REF_LIVE } from '@/lib/referral/rules';
 
@@ -77,8 +78,8 @@ export default function PublicFooter({ dark = false }: { dark?: boolean }) {
       <div className="mx-auto max-w-6xl">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <Link href="https://laruhp.com/" className={`text-lg font-black tracking-[-0.05em] ${head}`}>
-              LARU <span className="text-sky-600">HP</span>
+            <Link href="https://laruhp.com/" className="inline-block">
+              <LaruHpLogo size={20} dark={dark} />
             </Link>
             <p className="mt-3 text-xs leading-6">その仕事に、ふさわしいホームページを。</p>
           </div>
