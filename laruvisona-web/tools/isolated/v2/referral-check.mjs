@@ -74,7 +74,7 @@ await check('larubot.tokyo を紹介するリンク：印を付けて送る。la
   const tell = async (cid, body, scope = 'hp.referral') => (await fetch(`${API}/api/laru/v1/referrals`, { method: 'POST', headers: { authorization: `Bearer ${mintServiceToken(STATE, { cid, scope })}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
   eq([await tell('cmp_ref_bot', { cid: 'cmp_ref_bot', sub: null, ref, at: new Date().toISOString() }), await tell('cmp_ref_bot2', { cid: 'cmp_ref_bot2', ref: 'v1.x.y' }), await tell('cmp_ref_bot2', { cid: 'cmp_ref_bot2', ref }, 'hp.booking'), await tell('cmp_ref_bot3', { cid: 'cmp_yoso', ref })], [202, 202, 403, 403], '答え');
   eq((await svc('/laruhp_ref_customers?select=cid,member_cid&cid=in.(cmp_ref_bot,cmp_ref_bot2,cmp_yoso)')), [{ cid: 'cmp_ref_bot', member_cid: 'cmp_test' }], '控え'); await svc('/laruhp_ref_customers?cid=eq.cmp_ref_bot', { method: 'DELETE' });
-  await svc('/laruhp_ref_clicks?code=not.is.null', { method: 'PATCH', body: JSON.stringify({ n: 1 }) });
+  await svc('/laruhp_ref_clicks?cid=not.is.null', { method: 'PATCH', body: JSON.stringify({ n: 1 }) });
 });
 const event = async (type, object, id = `evt_${crypto.randomBytes(6).toString('hex')}`) => {
   const body = JSON.stringify({ id, object: 'event', type, livemode: false, api_version: '2026-05-27.dahlia', created: Math.floor(Date.now() / 1000), data: { object } }), t = Math.floor(Date.now() / 1000), v1 = crypto.createHmac('sha256', WH).update(`${t}.${body}`).digest('hex');
