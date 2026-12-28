@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarClock, Clock3, Inbox, Mail, Sparkles } from 'lucide-react';
 import AppShell from '@/components/laruhp/AppShell';
 import ContactReplies from '@/components/ContactReplies';
-import { customerItems } from '@/lib/contact-contract';
+import { customerItems, followAt, followDay, followOver } from '@/lib/contact-contract';
 import { linkedInbox } from '@/lib/site-form';
 
 type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
@@ -106,7 +106,7 @@ function deliveryWarning(extra: Record<string, string> | null | undefined): stri
 }
 
 /** 画面に出す追加の項目（控え番号・CRM の値・送った返信の控えは、ここには出さない） */
-const HIDDEN_EXTRA = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'ab_variant', 'appointment_id']);
+const HIDDEN_EXTRA = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'ab_variant']);
 const shownExtra = (extra: Record<string, unknown> | null | undefined) =>
   Object.entries(extra ?? {}).filter(([k, v]) => !k.startsWith('webhook') && !HIDDEN_EXTRA.has(k) && v !== null && v !== '' && typeof v !== 'object');
 
@@ -166,7 +166,7 @@ export default function ContactsPage() {
     setEditStatus((c.crm_status as CrmStatus) || 'new');
     setEditTags(c.crm_tags || []);
     setEditNote(c.crm_note || '');
-    setEditFollowup(c.crm_followup_at ? c.crm_followup_at.slice(0, 10) : '');
+    setEditFollowup(followDay(c.crm_followup_at));
     setSaveMsg('');
     setSaveFailed(false);
     if (!c.read) {
@@ -206,7 +206,7 @@ export default function ContactsPage() {
       .channel('contacts-live')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'contacts' }, (payload) => {
         const c = payload.new as Contact;
-        if (!siteIds.has(c.site_id)) return;
+        if (!siteIds.has(c.site_id) || c.extra_fields?.appointment_id) return;
         setContacts(prev => [c, ...prev]);
         setNewContactToast(`${c.name}さんから${c.type === 'booking' ? '予約' : '問い合わせ'}が届きました`);
         setTimeout(() => setNewContactToast(null), 5000);
@@ -234,6 +234,7 @@ export default function ContactsPage() {
     setSaving(true);
     setSaveMsg('');
     setSaveFailed(false);
+    const followup = followAt(editFollowup, selected.crm_followup_at);
     try {
       const res = await fetch('/api/contacts', {
         method: 'PATCH',
@@ -243,11 +244,11 @@ export default function ContactsPage() {
           crm_status: editStatus,
           crm_tags: editTags,
           crm_note: editNote,
-          crm_followup_at: editFollowup || null,
+          crm_followup_at: followup,
         }),
       });
       if (!res.ok) throw Error();
-      const updated = { ...selected, crm_status: editStatus, crm_tags: editTags, crm_note: editNote, crm_followup_at: editFollowup || null };
+      const updated = { ...selected, crm_status: editStatus, crm_tags: editTags, crm_note: editNote, crm_followup_at: followup };
       setContacts(prev => prev.map(c => c.id === selected.id ? updated : c));
       setSelected(updated);
       setSaveMsg('保存しました');
@@ -370,7 +371,7 @@ export default function ContactsPage() {
     (!siteFilter || c.site_id === siteFilter) &&
     (!typeFilter || c.type === typeFilter) &&
     (!statusFilter || (c.crm_status || 'new') === statusFilter) &&
-    (!showOverdueOnly || (!!c.crm_followup_at && new Date(c.crm_followup_at) < new Date())) &&
+    (!showOverdueOnly || followOver(c)) &&
     (!tagFilter || (c.crm_tags || []).includes(tagFilter)) &&
     (!searchQ || [c.name, c.email, c.message, c.phone, ...customerItems(c.extra_fields).map(x => x.value)].some(v => v?.toLowerCase().includes(searchQ.toLowerCase())))
   );
@@ -466,7 +467,7 @@ export default function ContactsPage() {
         const closed = byStatus('done') + byStatus('lost');
         const closeRate = closed > 0 ? Math.round((byStatus('done') / closed) * 100) : null;
         const thisWeek = contacts.filter(c => Date.now() - new Date(c.created_at).getTime() < 7 * 86400000).length;
-        const overdue = contacts.filter(c => c.crm_followup_at && new Date(c.crm_followup_at) < new Date()).length;
+        const overdue = contacts.filter(c => followOver(c)).length;
         return (
           <>
             <div className="flex gap-4 px-4 sm:px-6 py-2 border-b border-gray-200 bg-white overflow-x-auto flex-shrink-0">
@@ -672,7 +673,7 @@ export default function ContactsPage() {
                           </div>
                         )}
                         {c.crm_followup_at && (
-                          <div className={`text-[9px] mt-1 ${new Date(c.crm_followup_at) < new Date() ? 'text-red-600' : 'text-amber-600'}`}>
+                          <div className={`text-[9px] mt-1 ${followOver(c) ? 'text-red-600' : 'text-amber-600'}`}>
                             <CalendarClock size={11} aria-hidden="true" /> フォロー: {new Date(c.crm_followup_at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}
                           </div>
                         )}

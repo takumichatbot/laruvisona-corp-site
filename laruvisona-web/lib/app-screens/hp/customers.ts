@@ -71,7 +71,7 @@ async function crmScreen(e: Env): Promise<Screen> {
     next: from + PAGE < shown.length ? String(from + PAGE) : null,
     empty: all.length ? `「${stageLabel(stage)}」の問い合わせは、ありません。` : '問い合わせは、まだありません。サイトのフォームから届くと、ここにならびます。',
   });
-  blocks.push({ type: 'note', tone: 'info', text: '行を開くと、内容を読む・メールで返信する・メモを残す・次に連絡する日を決めることができます。' });
+  blocks.push({ type: 'note', tone: 'info', text: '行を開くと、内容を読む・メールで返信する・メモを残す・次に連絡する日を決めることができます。状態は「問い合わせ」の画面と同じもので、「完了」は、ここでは「成約」と出ます。' });
   return { screen: 'hp.crm', title: 'CRM', sub: site.name, blocks };
 }
 

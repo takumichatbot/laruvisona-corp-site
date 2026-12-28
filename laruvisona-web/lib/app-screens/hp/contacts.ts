@@ -3,7 +3,7 @@
   一覧（さがす・しぼり込み・まとめて状態を変える）→ 1 件（内容・対応状態・タグ・メモ・フォロー日時・返信・AI の要約・削除）。
   読み書きは、今ある API（/api/contacts・/api/crm/reply・/api/ai/summarize）をそのまま使う。言葉は Web の画面と同じ。
 */
-import { customerItems } from '@/lib/contact-contract';
+import { customerItems, followOver } from '@/lib/contact-contract';
 import { REPLY_STATUS, replyFailed, repliesOf } from '@/lib/contact-replies';
 import { linkedInbox } from '@/lib/site-form';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
@@ -49,13 +49,13 @@ const EXTRA_VALUE: Record<string, string> = {
   skipped: '送信対象外',
 };
 /** 画面に出さない控え（番号・CRM の画面の内部の値） */
-const EXTRA_HIDDEN = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'webhook_code', 'ab_variant', 'appointment_id']);
+const EXTRA_HIDDEN = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'webhook_code', 'ab_variant']);
 /** 通知が届いたかの記録（お客さまが入れた項目と分けて、画面の最後に出す） */
 const DELIVERY = new Set(['owner_email_status', 'customer_email_status', 'line_status', 'notification_at', 'webhook_status', 'webhook_at']);
 
 export const statusOf = (c: Contact): CrmStatus => (c.crm_status && c.crm_status in STATUS_LABEL ? c.crm_status : 'new');
 const typeLabel = (c: Contact) => (c.type === 'booking' ? '予約' : '問い合わせ');
-export const overdue = (c: Contact, now: Date) => !!c.crm_followup_at && new Date(c.crm_followup_at).getTime() <= now.getTime() && statusOf(c) !== 'done' && statusOf(c) !== 'lost';
+export const overdue = (c: Contact, now: Date) => followOver(c, now);
 
 /** 通知メールが届いていないときの知らせ（Web の画面と同じ文） */
 export function deliveryWarning(extra: Record<string, unknown> | null | undefined): string {
@@ -209,8 +209,6 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
   }
   if (c.phone) reply.push({ label: '電話をかける', open: { tel: c.phone } });
   if (write && (c.message ?? '').trim().length >= 10) reply.push({ label: 'AI で要約する', method: 'POST', path: doPath('contacts.summarize', { site, id: c.id }), ai: true });
-  // 予約表の予約のお客さま（自動で送るメールのために作った行。lib/sequences.ts）：その予約を開く
-  if (isUuid(extra.appointment_id)) reply.push({ label: '予約を開く', open: toScreen('hp.appointment', { site, id: String(extra.appointment_id) }) });
   if (reply.length) blocks.push({ type: 'buttons', items: reply });
   if (write) {
     blocks.push({
