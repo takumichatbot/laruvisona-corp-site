@@ -26,7 +26,9 @@ const frame = () => p.locator('.se-canvas iframe').first().contentFrame();
 const body = async () => (await frame().locator('body').innerText()).replace(/\s+/g, ' ');
 const rows = () => p.locator('.pl-list li').evaluateAll((xs) => xs.map((x) => `${x.querySelector('strong')?.textContent}|${x.querySelector('small')?.textContent}${x.hasAttribute('data-current') ? '*' : ''}`));
 const eq = (a, want, m) => is(JSON.stringify(a) === JSON.stringify(want), `${m}：期待 ${JSON.stringify(want)}／実際 ${JSON.stringify(a)}`);
-const seen = async (re, m) => { for (let i = 0; i < 60; i++) { if (re.test(await body().catch(() => ''))) return; await p.waitForTimeout(150); } throw new Error(`${m}：${(await body()).slice(0, 160)}`); };
+/** 新しい完成像に入れ替わるまで待つ（前の枠が上に残っている 0.1〜0.9 秒のあいだに押すと、消える枠を押したことになる） */
+const swapped = async () => { await p.waitForFunction(() => document.querySelectorAll('.se-canvas iframe').length === 1); await p.waitForTimeout(200); };
+const seen = async (re, m) => { for (let i = 0; i < 60; i++) { if (re.test(await body().catch(() => ''))) return swapped(); await p.waitForTimeout(150); } throw new Error(`${m}：${(await body()).slice(0, 160)}`); };
 const add = async (name, url) => { await p.locator('.pl-add').click(); await p.locator('.pl-form input').first().fill(name); if (url !== undefined) await p.locator('.pl-url input').fill(url); };
 
 await check('新しいサイト：ページは 1 枚。「ページを足す」がある', async () => {
@@ -42,7 +44,7 @@ await check('ページを足す：名前から URL の案が出る。足すと�
   is(await frame().locator('.lhp-hero').count() === 0, '最初のページの中身が、まだ出ている'); await seen(/メニュー/, 'メニューの見出し');
 });
 await check('2 ページめに節を足して、文字を入れると、完成像に出る', async () => {
-  await p.locator('.se-add-block').click(); await p.locator('.se-add-option', { hasText: '会社概要・店舗情報' }).first().click(); await p.waitForTimeout(400);
+  await p.locator('.se-add-block').click(); await p.locator('.se-add-option', { hasText: '表（会社概要・メニュー）' }).first().click(); await p.waitForTimeout(400);
   await p.locator('[data-field-path="items.0.label"] input').fill('日替わり定食'); await p.locator('[data-field-path="items.0.value"] textarea, [data-field-path="items.0.value"] input').first().fill('1,000 円');
   await seen(/日替わり定食 1,000 円/, '入れた文字'); await p.screenshot({ path: `${OUT}/3-second.png` });
 });
@@ -95,7 +97,9 @@ await check('開き直しても、ページを選んで直せる。「公開の�
 });
 await check('スマホ：下の「ページの中身」に、ページが横にならぶ。切り替えと、メニューの開け閉めができる', async () => {
   await p.setViewportSize({ width: 390, height: 844 }); await p.goto(`${API}/laruHP/studio?siteId=${id}`); await p.locator('.se-mobile-tools button', { hasText: 'ページの中身' }).click(); await p.locator('.pl-open').nth(1).click();
-  await seen(/日替わり定食/, '2 ページめ'); await p.screenshot({ path: `${OUT}/6-phone.png` }); await p.locator('.se-mobile-tools button', { hasText: '完成像' }).click(); await frame().locator('.lhp-nav-toggle').click(); await frame().locator('.lhp-nav-link', { hasText: 'トップページ' }).click();
+  await seen(/日替わり定食/, '2 ページめ'); await p.screenshot({ path: `${OUT}/6-phone.png` });
+  await p.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((x) => x.remove()));   // 開発のときだけ左下に出る「N」が、下のボタンに重なる
+  await p.locator('.se-mobile-tools button', { hasText: '完成像' }).click(); await frame().locator('.lhp-nav-toggle').click(); await frame().locator('.lhp-nav-link', { hasText: 'トップページ' }).click();
   await frame().locator('.lhp-hero').waitFor(); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '横にはみ出している');
 });
 await wipe();

@@ -769,8 +769,12 @@ function StudioInner() {
   // 読み込みで入れ替えた分は「編集」ではない。
   // ここを時間差（setTimeout）で打ち消すと、順番によって未保存のまま残る。
   const hydrating = useRef(true);
+  /** 最後に見た中身。同じ中身でもう一度呼ばれただけ（開発のときの二重の呼び出し）を「編集」と数えない */
+  const seenSite = useRef<StudioSite | null>(null);
 
   useEffect(() => {
+    if (seenSite.current === site) return;
+    seenSite.current = site;
     if (hydrating.current) { hydrating.current = false; return; }
     editSeq.current += 1;
     setSaveState(prev => (prev.kind === 'saving' ? prev : { kind: 'dirty' }));

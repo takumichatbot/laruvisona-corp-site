@@ -7,6 +7,7 @@
 #   tools/isolated/v2/isolated-v2.sh selftest              … ふつう・Render 似の 2 通りで setup → start → check → stop
 #   tools/isolated/v2/isolated-v2.sh api                   … HP サービス（Next）を LARU アカウントの形で立て、アプリが使う API を確かめる（api-check.mjs）
 #   tools/isolated/v2/isolated-v2.sh api-start | api-stop  … HP サービスを立てたままにする・止める（アプリの通しのとき。stop でも止まる）
+#   tools/isolated/v2/isolated-v2.sh api-build のあと LARUHP_V2_NEXT=start … api-start  … 本番と同じ作り方・動かし方で立てる（画面の確かめを、本番と同じ形で通す）
 #   tools/isolated/v2/isolated-v2.sh seed-app              … アプリの通し（laru-site-check.mjs）の見本を置き、サイトの ID を出す
 #   LARU_WEB_PAGES=dashboard,booking tools/isolated/v2/isolated-v2.sh web … Web の確かめだけ（管理画面を分けて開く。開発サーバーは毎回立て直す）
 #   tools/isolated/v2/isolated-v2.sh clean                 … v2 の置き場所だけを消す
@@ -278,9 +279,16 @@ api_start() {
     export LARUHP_APP_API_HOSTS="127.0.0.1:$API_PORT,10.0.2.2:$API_PORT,localhost:$API_PORT"
     export LARUHP_APP_ORIGINS="${LARUHP_APP_ORIGINS:-http://127.0.0.1:4180}"
     export NODE_OPTIONS="--require $HERE/no-external-fetch.cjs"
-    exec node "$WEB/node_modules/next/dist/bin/next" dev -p "$API_PORT" -H 127.0.0.1
+    # LARUHP_V2_NEXT：dev（ふだん）／build（本番と同じ形に作る。api-build から）／start（作ったものを、本番と同じ動かし方で立てる）
+    # 開発のときだけの二重の呼び出し・まとめ方の違いで、本番と違って見えることがあるため（2026-12-28）
+    case "${LARUHP_V2_NEXT:-dev}" in
+      build) export NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=5000"; exec node "$WEB/node_modules/next/dist/bin/next" build ;;
+      start) export NODE_ENV=production; exec node "$WEB/node_modules/next/dist/bin/next" start -p "$API_PORT" -H 127.0.0.1 ;;
+      *) exec node "$WEB/node_modules/next/dist/bin/next" dev -p "$API_PORT" -H 127.0.0.1 ;;
+    esac
   ) >"$LOG/next.log" 2>&1 &
   local pid=$!
+  if [ "${LARUHP_V2_NEXT:-}" = build ]; then wait "$pid" && say "作りました（LARUHP_V2_NEXT=start で api-start）" || { tail -20 "$LOG/next.log" >&2; return 1; }; return 0; fi
   echo "$pid" >"$STATE/next.pid"
   for _ in $(seq 1 240); do
     curl -fs -o /dev/null "http://127.0.0.1:$API_PORT/api/health" 2>/dev/null && { say "HP サービス（Next・LARU アカウントの形）：http://127.0.0.1:$API_PORT"; return 0; }
@@ -346,6 +354,7 @@ case "${1:-}" in
   api) api_check ;;
   web) web_check ;;
   api-start) api_start ;;
+  api-build) LARUHP_V2_NEXT=build api_start ;;
   api-stop) api_stop; say "止めました（HP サービス）" ;;
   seed-app) node "$HERE/seed-app.mjs" --state "$STATE" --pgrst "http://127.0.0.1:$PGRST_PORT" ;;
   start) start ;;

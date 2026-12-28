@@ -28,7 +28,7 @@ await check('新しいサイト：下書きに、例文の案内が出る', asyn
   await p.goto(`${API}/laruHP/studio?new=1`); await p.locator('.ls-industry-pills button', { hasText: '整' }).first().click();
   await p.locator('input[autocomplete="organization"], .ls-field input').first().fill('みなと整骨院'); await p.locator('button', { hasText: '雰囲気を選ぶ' }).click();
   await p.locator('.ls-mood-controls button[type="button"]', { hasText: /この|見せ方で|はじめる|編集/ }).last().click();
-  await p.locator(NOTE).first().waitFor(); is(/例文のままの所が、あと \d つあります/.test(await p.locator(NOTE).innerText()), await p.locator(NOTE).innerText()); await p.screenshot({ path: `${OUT}/1-banner.png` });
+  await p.locator(NOTE).first().waitFor(); is(/例文のままの所が、あと \d+ か所あります/.test(await p.locator(NOTE).innerText()), await p.locator(NOTE).innerText()); await p.screenshot({ path: `${OUT}/1-banner.png` });
 });
 await check('書く → 読んで直す → 入れる。取り消し 1 回で入れる前に戻り、やり直しで入る', async () => {
   await p.locator(OPEN).click(); await p.locator('[data-draft-fill]').waitFor(); await p.locator('[data-fill-make]').click(); is(/1 つ以上の欄/.test(await p.locator('.df-error').innerText()), '何も書いていないとき'); await p.screenshot({ path: `${OUT}/2-ask.png` });
@@ -36,7 +36,7 @@ await check('書く → 読んで直す → 入れる。取り消し 1 回で入
   await p.locator('[data-fill-make]').click(); await p.locator('[data-fill-apply]').waitFor(); await p.screenshot({ path: `${OUT}/3-check.png` });
   await p.locator('.df-row input').first().fill('肩と首の施術'); await p.locator('[data-fill-apply]').click(); await p.locator('[data-draft-fill]').waitFor({ state: 'detached' }); await p.waitForTimeout(600);
   const text = async () => p.locator('iframe').first().contentFrame().locator('body').innerText();
-  is((await text()).includes('肩と首の施術') && (await text()).includes('4,500円'), '完成像に出る'); is(/あと 1 つ/.test(await p.locator(NOTE).innerText()), await p.locator(NOTE).innerText()); await p.screenshot({ path: `${OUT}/4-after.png` });
+  is((await text()).includes('肩と首の施術') && (await text()).includes('4,500円'), '完成像に出る'); is(/あと 1 か所/.test(await p.locator(NOTE).innerText()), await p.locator(NOTE).innerText()); await p.screenshot({ path: `${OUT}/4-after.png` });
   await p.locator('.se-history-controls button').first().click(); await p.waitForTimeout(700); is(!(await text()).includes('肩と首の施術'), '取り消し'); await p.locator('.se-history-controls button').nth(1).click(); await p.waitForTimeout(700); is((await text()).includes('肩と首の施術'), 'やり直し');
 });
 await check('保存：サイトの中身と、検索に出す営業時間・電話が入る', async () => {
