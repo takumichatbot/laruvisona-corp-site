@@ -119,8 +119,10 @@ export function unlinkContact(data: Obj, rows: ItemRow[] | null): Obj {
 }
 /** フォームの下の LARU の名前を消すか（有料プランの方が選べる。公開できるのは有料プランだけなので、書いてあればそのまま使う） */
 export const creditOff = (data: unknown): boolean => objOf(data).hideCredit === true;
-/** 公開した HTML の <form> に付ける印：つないでいる節の番号と、名前を消すか */
-export const laruMark = (blockId: unknown, data: unknown): string => ` data-lhp-laru="${String(blockId ?? '').replace(/[&<>"']/g, '')}"${creditOff(data) ? ' data-lhp-credit="off"' : ''}`;
+/** 送ってもらったあとに、続けて日時を選んでもらう打ち合わせ（LARUbot の日程調整のリンクの番号）。無ければ空。larubot の「Web の返事 21」 */
+export const meetAfter = (data: unknown): string => { const v = objOf(data).afterMeet; return typeof v === 'string' && /^[A-Za-z0-9_-]{4,64}$/.test(v) ? v : ''; };
+/** 公開した HTML の <form> に付ける印：つないでいる節の番号・名前を消すか・続けて選んでもらう打ち合わせ */
+export const laruMark = (blockId: unknown, data: unknown): string => ` data-lhp-laru="${String(blockId ?? '').replace(/[&<>"']/g, '')}"${creditOff(data) ? ' data-lhp-credit="off"' : ''}${meetAfter(data) ? ` data-lhp-after="${meetAfter(data)}"` : ''}`;
 
 /* ── LARUbot の Web フォームの形（「Web の返事 13」の 4 章・「Web の返事 14」の 3 章） ── */
 export type LaruField = {

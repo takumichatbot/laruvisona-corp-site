@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { contactItems, formVia, fromLaruFields, hasOwnItems, itemRow, linkContact, sameItems, toLaruFields, unlinkContact, type ItemRow } from '../lib/contact-items';
+import { THANKS } from '../lib/contact-form-html';
 import { exportToHTML } from '../lib/html-export';
 import { keepServerOwnedSettings } from '../lib/laru-entitlement';
 import { formStrings, formTranslation, siteLanguages } from '../lib/site-form-words';
@@ -39,7 +40,8 @@ function bot(o: { fail?: LarubotApiError } = {}) {
   type F = { id: string; fields: Row[] | null; rev: number; active: boolean; body: Row; notify: string[] | null };
   const forms = new Map<string, F>(), calls: Array<{ op: string; cid: string; ref: string; body?: Row }> = []; let n = 0;
   const view = (ref: string, f: F) => ({ id: f.id, ref, active: f.active, editUrl: `https://larubot.tokyo/crm/webforms/open/${f.id}`, inboxUrl: 'https://larubot.tokyo/crm/webforms/inbox', fields: f.fields, fieldsRev: f.rev, notify: f.notify, credit: f.body.hide_credit !== true, receipts: { total: 2, lastAt: NOW.toISOString() },
-    words: { title: (f.body.title as string) ?? null, button: (f.body.button as string) ?? null, message: ((f.body.after as Row | undefined)?.message as string) ?? null } });
+    words: { title: (f.body.title as string) ?? null, button: (f.body.button as string) ?? null, message: ((f.body.after as Row | undefined)?.message as string) ?? null },
+    after: { type: String((f.body.after as Row | undefined)?.type ?? ''), schedule: String((f.body.after as Row | undefined)?.schedule ?? '') } });
   const larubot = {
     putForm: async (cid: string, ref: string, body: Row) => {
       calls.push({ op: 'put', cid, ref, body });
@@ -114,12 +116,37 @@ test('つなぐ・戻す：戻しただけなら、つなぎ直しても LARUbot
   assert.equal('items' in unlinkContact(linked, null), false, 'LARUbot で直していなければ、HP の項目のまま');
 });
 
+/* ── 送ってもらったあとに、続けて打ち合わせの日時を選んでもらう（larubot の「Web の返事 21」） ── */
+test('続けて選んでもらう打ち合わせ：公開したときに足す。お礼の文は LARUbot のものを残す。外す・替える・larubot に無いリンク', async () => {
+  const MEET = { afterMeet: 'lnk_A1b2C3', afterMeetName: '30 分の打ち合わせ' }, sent = (b: ReturnType<typeof bot>) => b.puts().filter((x) => 'after' in x && !('fields' in x)).map((x) => x.after);
+  const db = memDb({ sites: [siteRow([contact(LINK)])] }), b = bot(); await syncSiteForms(db, CID, SITE, 'site_published', b.deps); assert.deepEqual(sent(b), [], '選んでいなければ、何も足さない');
+  // LARUbot の画面で、お礼の文を直してあった
+  b.forms.get(`${CID}/${REF}`)!.body.after = { type: 'message', message: '直したお礼' };
+  db.tables.sites[0].blocks_json = doc(contact({ ...LINK, ...MEET })); await syncSiteForms(db, CID, SITE, 'site_saved', b.deps); assert.deepEqual(sent(b), [], '保存しただけでは、出ている欄を変えない');
+  publish(db, contact({ ...LINK, ...MEET })); assert.match(String(db.tables.sites[0].published_html), /data-lhp-laru="c1" data-lhp-after="lnk_A1b2C3" novalidate/); assert.equal((await syncSiteForms(db, CID, SITE, 'site_published', b.deps)).sent, 1);
+  assert.deepEqual(sent(b), [{ type: 'message', message: '直したお礼', schedule: 'lnk_A1b2C3' }]); assert.equal(marks(db).c1.sent.meet, 'lnk_A1b2C3'); assert.match(withLaruForm(String(db.tables.sites[0].published_html), { c1: FORM }), /<laru-form data-lhp form-id="form-0001-aaaa"/, '印が付いていても、部品で包む');
+  const n = b.calls.length; assert.equal((await syncSiteForms(db, CID, SITE, 'nightly', b.deps)).kind, 'same'); assert.equal(b.calls.length, n);
+  db.tables.sites[0].name = '見本の店 本店'; await syncSiteForms(db, CID, SITE, 'site_renamed', b.deps); assert.equal(marks(db).c1.sent.meet, 'lnk_A1b2C3', 'ほかの所を直しても、覚えている');
+  publish(db, contact(LINK)); await syncSiteForms(db, CID, SITE, 'site_published', b.deps); assert.deepEqual(sent(b).at(-1), { type: 'message', message: '直したお礼', schedule: null }); assert.equal('meet' in marks(db).c1.sent, false);
+  // 別のページへ移る形にしてあった節：足すとお礼の文、外すと元どおり
+  const to = { ...LINK, redirectUrl: 'https://example.com/thanks' }, db2 = memDb({ sites: [siteRow([contact({ ...to, ...MEET })])] }), b2 = bot(); await syncSiteForms(db2, CID, SITE, 'site_published', b2.deps);
+  assert.deepEqual(b2.puts()[0].after, { type: 'redirect', url: 'https://example.com/thanks' }, '作るときは、いままでどおり'); assert.deepEqual(sent(b2), [{ type: 'message', message: THANKS, schedule: 'lnk_A1b2C3' }]);
+  publish(db2, contact(to)); await syncSiteForms(db2, CID, SITE, 'site_published', b2.deps); assert.deepEqual(sent(b2).at(-1), { type: 'redirect', url: 'https://example.com/thanks' });
+  // larubot にもう無いリンク：フォームは使えるまま。合わせ直しの失敗にもしない（次の公開・1 日 1 回で、また試す）
+  const db3 = memDb({ sites: [siteRow([contact({ ...LINK, ...MEET })])] }), b3 = bot(), put = b3.deps.larubot!.putForm; b3.deps.larubot = { ...b3.deps.larubot!, putForm: async (c, r, body) => { if ('after' in body && !('fields' in body)) throw new LarubotApiError('invalid_schedule', 400); return put(c, r, body); } };
+  const r = await syncSiteForms(db3, CID, SITE, 'site_published', b3.deps); assert.deepEqual([r.kind, r.made, r.code], ['done', 1, undefined]); assert.equal('meet' in marks(db3).c1.sent, false); assert.deepEqual(laruFormsFor(db3.tables.sites[0] as never, undefined), { c1: FORM });
+});
+test('larubot の答え：送ったあとの形と、続けて選んでもらう打ち合わせの番号を読む', () => {
+  const f = (after?: unknown) => parseForm({ form: { id: 'form-0001-aaaa', after } }).form.after;
+  assert.deepEqual(f({ type: 'message', message: 'x', schedule: 'lnk_A1b2C3' }), { type: 'message', schedule: 'lnk_A1b2C3' }); assert.deepEqual(f({ type: 'message', schedule: null }), { type: 'message', schedule: '' }); assert.deepEqual(f(), { type: '', schedule: '' });
+});
+
 /* ── 公開ページ ── */
 test('公開ページ：つないだ欄だけを <laru-form> で包む。包むだけで、HP の欄と仕掛けは変えない。選んでいない欄・知らない番号は、そのまま', () => {
   const mail = html(contact()), out0 = withLaruForm(mail, { c1: FORM });
   assert.equal(out0, mail, 'メールで受け取る欄には、何もしない'); assert.doesNotMatch(mail, /data-lhp-laru/);
   const page = html(contact(LINK), contact({ ...LINK, hideCredit: true, items: [{ label: '応募の動機', type: 'textarea', required: true }], buttonText: '応募 & 送信' }, 'c2'), contact({}, 'c3'));
-  assert.deepEqual([...linkedForms(page)], [['c1', { button: '相談する', hide: false }], ['c2', { button: '応募 & 送信', hide: true }]]);
+  assert.deepEqual([...linkedForms(page)], [['c1', { button: '相談する', hide: false, meet: '' }], ['c2', { button: '応募 & 送信', hide: true, meet: '' }]]);
   const out = withLaruForm(page, { c1: FORM, c2: 'form-0002-bbbb' });
   assert.deepEqual([...out.matchAll(/<laru-form data-lhp form-id="([^"]+)" heading="off" columns="2"><form class="lhp-form" id="lhp-form-contact" data-lhp-laru="([^"]+)"/g)].map((m) => [m[1], m[2]]), [[FORM, 'c1'], ['form-0002-bbbb', 'c2']]);
   assert.equal(out.split('static/form.js').length, 2, '部品の読み込みは 1 回'); assert.ok(out.indexOf('static/form.js') < out.lastIndexOf('</body>'));
@@ -299,7 +326,7 @@ test('larubot の口：札は hp.forms.write・道は companies/{cid}/forms/{ref
 /* ── 編集の画面の表・つなぎ込み ── */
 test('編集の画面：届け方で、出す項目が替わる。はじめは「メールで受け取る」と、いま出ている 4 つの項目', () => {
   const b = contact() as unknown as Block, shown = (d: Row) => BLOCK_DEFS.contact.fields.filter((f) => fieldShown(f, d)).map((f) => f.key);
-  assert.deepEqual(shown({}), ['via', 'heading', 'subtext', 'items', 'buttonText', 'thankYouMessage', 'bgColor', 'buttonColor']); assert.deepEqual(shown(LINK), ['via', 'hideCredit', 'heading', 'subtext', 'buttonText', 'bgColor', 'buttonColor']);
+  assert.deepEqual(shown({}), ['via', 'heading', 'subtext', 'items', 'buttonText', 'thankYouMessage', 'bgColor', 'buttonColor']); assert.deepEqual(shown(LINK), ['via', 'hideCredit', 'afterMeet', 'heading', 'subtext', 'buttonText', 'bgColor', 'buttonColor']);
   const items = BLOCK_DEFS.contact.fields.find((f) => f.key === 'items')!; assert.equal((fieldValue(b, items) as ItemRow[]).length, 4); assert.equal(fieldValue(b, BLOCK_DEFS.contact.fields[0]), 'mail');
   const sub = (t: string) => items.item!.filter((f) => fieldShown(f, { type: t })).map((f) => f.key);
   assert.deepEqual(sub('select'), ['label', 'type', 'required', 'choices']); assert.deepEqual(sub('text'), ['label', 'type', 'required', 'placeholder']); assert.deepEqual(sub('consent'), ['label', 'type', 'required', 'url']); assert.deepEqual(sub('notice'), ['label', 'type']);

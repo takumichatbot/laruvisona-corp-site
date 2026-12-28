@@ -9,6 +9,7 @@
   ・訳（translations）：言葉ごとにまるごと入れ替え。null で消す。もとの日本語が変わった所の訳は出さず、missing に戻す
     訳を入れた言葉だけ、GET /f/{id}/embed.json?lang=en が訳した文を返す（値はもとの日本語のまま。見せる文は options_text）
   ・その選択のときだけ出す項目（show_when）：もとになる項目が、上にある「選ぶ」項目でなければ 400
+  ・送ったあとに続けて選んでもらう打ち合わせ（after.schedule）：その会社の日程調整のリンクでなければ 400。null で外す（「Web の返事 21」）
   ・試験の口（本物には無い）：POST /__test/site-forms
       { reset }・{ down }（HP の口だけ 503）・{ embedDown }（部品の読み込みだけ 503）・{ scriptDown }（部品のファイルだけ 503）・{ noTranslations }（訳を断る）・
       { edit: { cid, ref, fields } }（お店の人が LARUbot の画面で項目を直した）・{ stop: { cid, ref } }・{ start: { cid, ref } }・{ forget: { cid, ref } }（向こうで消えた）・{ silent }（知らせを送らない）
@@ -45,7 +46,7 @@ const STUB_JS = `(function(){
     }});
 })();`;
 
-export function createSiteForms({ now = Date.now, exists = () => true, notify = async () => null } = {}) {
+export function createSiteForms({ now = Date.now, exists = () => true, notify = async () => null, hasLink = () => true } = {}) {
   const seed = () => ({ forms: new Map(), receipts: [], seq: 0, calls: [], events: [], down: false, embedDown: false, scriptDown: false, silent: false, noTranslations: false });
   let db = seed();
   const key = (cid, ref) => `${cid}|${ref}`;
@@ -113,6 +114,7 @@ export function createSiteForms({ now = Date.now, exists = () => true, notify = 
     if (method !== 'PUT') return fail(405, 'method_not_allowed');
     const bad = problems(body);
     if (bad) return fail(400, 'invalid_request', { fields: bad });
+    if (body.after?.schedule && !hasLink(cid, body.after.schedule)) return fail(400, 'invalid_request', { fields: { 'after.schedule': '見つかりません' } });
     const { fields_rev: rev, active, template: _t, translations, ...def } = body;
     if (translations && db.noTranslations) return fail(400, 'invalid_request', { fields: { translations: '受け取れません' } });
     if (f && (def.fields ? f.rev > 1 : rev !== undefined) && String(rev ?? '') !== String(f.rev)) return fail(409, 'fields_changed', { fields_now: f.def.fields, fields_rev: String(f.rev) });

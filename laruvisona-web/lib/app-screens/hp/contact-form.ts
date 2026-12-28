@@ -8,11 +8,13 @@
 import type { Block as SiteBlock } from '@/types/laruHP';
 import { CHOICE_TYPES, formVia, linkContact, MAX_ITEMS, unlinkContact, type ItemRow } from '@/lib/contact-items';
 import { siteFormRef } from '@/lib/hp-account/site-form-sync';
+import { afterChoices, afterData, afterNote, meetingId, withAfter } from '@/lib/meetings';
 import { VIA_HELP } from '@/lib/site-form';
 import { BLOCK_DEFS, fieldValue, type FieldDef } from '@/lib/studio-schema';
 import type { Env, OpEnv } from '../registry';
 import { count, doPath, fieldError, shortTime, toScreen, type Block, type Values } from '../wire';
 import type { SiteRow } from './common';
+import { openMeetings, readMeetings } from './meeting';
 
 type Answer = {
   available?: boolean; paid?: boolean; notify?: string | null; unavailable?: boolean;
@@ -27,20 +29,23 @@ const read = async (e: Env, site: SiteRow, block: string): Promise<Answer | null
 
 type Parse = (f: FieldDef, v: unknown, before: unknown) => unknown;
 /** この節で自分で扱う項目（./editor の、ふつうの読み書きにはかけない） */
-export const CONTACT_OWN = new Set(['via', 'items']);
+export const CONTACT_OWN = new Set(['via', 'items', 'afterMeet']);
 
-/** 節の画面に足すもの。linked：つないでいるか・without：出さない項目・locked：いじれない項目・rows：「入れてもらう項目」に出すもの（つないでいて、LARUbot で直してあるとき。null＝HP の項目のまま） */
-export type ContactParts = { top: Block[]; linked: boolean; without: Set<string>; locked: Set<string>; rows: ItemRow[] | null };
+/** 節の画面に足すもの。linked：つないでいるか・without：出さない項目・locked：いじれない項目・rows：「入れてもらう項目」に出すもの（つないでいて、LARUbot で直してあるとき。null＝HP の項目のまま）・after：「送ってもらったあと」で選べるもの・meet：いま選んである打ち合わせ */
+export type ContactParts = { top: Block[]; linked: boolean; without: Set<string>; locked: Set<string>; rows: ItemRow[] | null; after: Array<{ value: string; label: string }>; meet: string };
 export async function contactParts(e: Env, site: SiteRow, block: SiteBlock, write: boolean): Promise<ContactParts> {
   const now = await read(e, site, block.id), linked = formVia(block.data) === 'larubot', top: Block[] = [];
   const without = new Set(now?.available ? [] : ['via', 'hideCredit']), locked = new Set(now?.paid ? [] : ['hideCredit']), rows = linked ? now?.form?.items ?? null : null;
+  // 送ってもらったあとに、続けて日時を選んでもらう（つないでから選べる。LARUbot の日程調整のリンク）
+  const meetings = linked ? await readMeetings(e) : null, after = linked ? afterChoices(meetings?.items ?? [], dataOf(block)) : [], meet = meetingId(afterData(dataOf(block)));
+  if (after.length < 2) without.add('afterMeet');
   if (!linked) {
     if (now) {
       top.push({ type: 'kv', rows: [{ label: '届け先', value: now.notify || 'まだありません' }] });
       if (write) top.push({ type: 'buttons', items: [{ label: '届け先を変える', open: toScreen('hp.site', { site: site.id }) }] });
     }
     if (dataOf(block).multiStep && !Array.isArray(dataOf(block).items)) top.push({ type: 'note', tone: 'info', text: 'いまは、3 つの手順に分けた欄です。「入れてもらう項目」を直すと、1 枚の欄になります。' });
-    return { top, linked, without, locked, rows };
+    return { top, linked, without, locked, rows, after, meet };
   }
   const f = now?.form, laru = (e.ver ?? 1) >= 4;
   if (!f) {
@@ -57,8 +62,10 @@ export async function contactParts(e: Env, site: SiteRow, block: SiteBlock, writ
       ? { type: 'buttons', items: [{ label: 'フォームの受付を見る', style: 'primary', open: to('bot.crm.forms') }, ...(write ? [{ label: '項目・自動のお返事などを直す', open: to('bot.crm.form', { ref: siteFormRef(site.id, block.id) }) }] : [])] }
       : { type: 'note', tone: 'info', text: '届いた分と、項目・自動のお返事は、「チャット」→「メニュー」→「Web フォーム」で見る・直すことができます。' });
   }
+  const next = afterNote(meetings, dataOf(block));
+  if (next) top.push({ type: 'note', ...next, ...openMeetings(e) });
   top.push({ type: 'note', tone: 'info', text: VIA_HELP.note });
-  return { top, linked, without, locked, rows };
+  return { top, linked, without, locked, rows, after, meet };
 }
 
 /** 1 つの項目の出し方（make：ふつうの出し方。own：節の中身の代わりに出すもの） */
@@ -68,6 +75,7 @@ export function contactField<T>(c: ContactParts, f: FieldDef, make: (f: FieldDef
   if (f.key === 'items') return c.linked ? make(f, c.rows ? { items: c.rows } : undefined) : make({ ...f, showIf: undefined });
   // 選べる方には、いつ消えるかを添える（選べない方には、選べる条件。studio-schema の hint）
   if (f.key === 'hideCredit' && !c.locked.has(f.key)) return make({ ...f, hint: '公開し直すと、サイトから消えます' });
+  if (f.key === 'afterMeet') return make({ ...f, options: c.after }, { afterMeet: c.meet });
   return make(f);
 }
 
@@ -96,7 +104,7 @@ export async function contactValues(e: OpEnv, site: SiteRow, block: SiteBlock, v
     if (JSON.stringify(rows) !== JSON.stringify(shown)) data = { ...data, items: rows };
   }
   const put = (d: Record<string, unknown>) => ({ ...block, data: d }) as SiteBlock;
-  if (via === was) return { next: put(data), after: null };
+  if (via === was) return { next: put(via === 'larubot' ? await meetChosen(e, data, values.afterMeet) : data), after: null };
   const again = site.published ? '公開し直すと、サイトのフォームが替わります。' : 'サイトに出るのは、公開したときからです。';
   if (via === 'larubot') return { next: put(linkContact(data, e.now.getTime().toString(36))), after: () => linkNow(e, site, block.id, `LARUbot とつなぎました。${again}`) };
   const now = await read(e, site, block.id), f = now?.form, there = f?.items ?? null;
@@ -105,6 +113,15 @@ export async function contactValues(e: OpEnv, site: SiteRow, block: SiteBlock, v
   // 戻した印は、直す前の形で付ける（もう一度つないだときに、ここで直した分が LARUbot に届くように）
   const back = unlinkContact(data, there), mine = Array.isArray(values.items) ? edited(values.items, [shown as ItemRow[], there ?? shown as ItemRow[]], parse) : null;
   return { next: put(mine ? { ...back, items: mine } : back), after: async () => `メールで受け取る形に戻しました。${kept}${again}` };
+}
+/** 「送ってもらったあと」で選んだ打ち合わせを、節に入れる。いま読めないとき：選んであった分は、そのまま（一覧に無い番号は受けない） */
+async function meetChosen(e: OpEnv, data: Record<string, unknown>, sent: unknown): Promise<Record<string, unknown>> {
+  const was = meetingId(afterData(data)), id = typeof sent === 'string' ? sent : sent === null ? '' : was;
+  if (id === was) return data;
+  if (!id) return withAfter(data, null);
+  const l = (await readMeetings(e))?.items.find((x) => x.id === id);
+  if (!l) throw fieldError('afterMeet', '選び直してください。');
+  return withAfter(data, l);
 }
 /** 画面に出していた並び（seen のどれか）から、直してあれば、その並び。直していなければ null */
 function edited(sent: unknown[], seen: ItemRow[][], parse: Parse): ItemRow[] | null {

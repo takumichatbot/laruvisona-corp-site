@@ -11,7 +11,7 @@
 //     POST /api/hp/v1/store/subscriptions         アプリ内課金：定期購入の状態の反映          hp.store.write
 //     POST /api/hp/v1/store/credits               アプリ内課金：LARU CALL の追加の件数        hp.store.write
 //     GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  エージェンシーのクライアントの会社  hp.clients.write（「Web の返事 10」の 2 章）
-//     GET  /api/hp/v1/companies/{cid}/schedules   日程調整のリンクの一覧（「打ち合わせの予約」の節で選ぶ）     hp.schedules.read（「Web の返事 15」の 5 章。scope の名前は確認中）
+//     GET  /api/hp/v1/companies/{cid}/schedules   日程調整のリンクの一覧（「打ち合わせの予約」の節で選ぶ）     hp.schedules.read（「Web の返事 15」の 5 章・「Web の返事 21」の 1 章）
 //     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
 import { parseMeetings, type MeetingLinks } from '../meetings';
@@ -98,7 +98,7 @@ export function parseClients(r: Record<string, unknown>): RemoteClients {
 
 /* ── サイトの問い合わせの欄にする Web フォーム（larubot の「Web の返事 12」・2026-12-27） ── */
 export const FORMS_SCOPE = 'hp.forms.write';
-/** 日程調整のリンクの一覧。scope の名前は、larubot の「Web の返事 15」に書いてなかったので確認中（文書 035 の 6 章）。別の名前なら、ここだけ直す */
+/** 日程調整のリンクの一覧（larubot「Web の返事 21」の 1 章。12/28 の夜から通る。それまでは hp.forms.write だけ） */
 export const SCHEDULES_SCOPE = 'hp.schedules.read';
 export type RemoteForm = {
   /** 部品（<laru-form form-id>）に渡す番号 */
@@ -115,6 +115,8 @@ export type RemoteForm = {
   receipts: { total: number; lastAt: string | null } | null;
   /** いまの題・ボタンの文字・送ったあとの文（答えに入っていなければ null） */
   words: { title: string | null; button: string | null; message: string | null };
+  /** 送ったあと：別のページへ移る（redirect）・お礼の文（message）と、続けて選んでもらう打ち合わせの番号 */
+  after: { type: string; schedule: string };
 };
 export function parseForm(r: Record<string, unknown>): { created: boolean; form: RemoteForm } {
   const f = objOf(r.form), n = objOf(f.receipts), said = (v: unknown) => (typeof v === 'string' ? v : null), link = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 500) : '');
@@ -124,7 +126,8 @@ export function parseForm(r: Record<string, unknown>): { created: boolean; form:
     notify: Array.isArray(objOf(f.notify).emails) ? (objOf(f.notify).emails as unknown[]).filter((x): x is string => typeof x === 'string' && !!x) : null,
     credit: typeof objOf(f.credit).on === 'boolean' ? objOf(f.credit).on as boolean : null,
     receipts: typeof n.total === 'number' && n.total >= 0 ? { total: n.total, lastAt: typeof n.last_at === 'string' && Number.isFinite(Date.parse(n.last_at)) ? n.last_at : null } : null,
-    words: { title: said(f.title), button: said(f.button), message: said(objOf(f.after).message) } } };
+    words: { title: said(f.title), button: said(f.button), message: said(objOf(f.after).message) },
+    after: { type: said(objOf(f.after).type) ?? '', schedule: said(objOf(f.after).schedule) ?? '' } } };
 }
 
 const STATUS_BATCH = 500;
@@ -243,7 +246,13 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
     },
     /** 日程調整のリンクの一覧（1 本も無い会社は空）。画面で待っているので、短く待つ */
     async meetings(cid: string): Promise<MeetingLinks> {
-      return parseMeetings(await call(`/companies/${encodeURIComponent(cid)}/schedules`, { method: 'GET' }, { scope: SCHEDULES_SCOPE, timeout: 6_000 }));
+      const get = (scope: string) => call(`/companies/${encodeURIComponent(cid)}/schedules`, { method: 'GET' }, { scope, timeout: 6_000 });
+      try { return parseMeetings(await get(SCHEDULES_SCOPE)); }
+      catch (e) {
+        // この scope が、larubot でまだ使えないとき：フォームの scope で読む（larubot の出荷と、こちらの出荷の順を気にしなくてよいように）
+        if (!(e instanceof OAuthError && e.code === 'invalid_scope') && !(e instanceof LarubotApiError && e.status === 403)) throw e;
+        return parseMeetings(await get(FORMS_SCOPE));
+      }
     },
     /** 消えた（閉じた・larubot に無い）会社の cid を、送った順で返す。500 件ずつ送る */
     async companiesGone(cids: string[]): Promise<string[]> {
