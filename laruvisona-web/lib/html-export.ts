@@ -24,7 +24,7 @@ import { contactItems, formVia, hasOwnItems, laruMark } from '@/lib/contact-item
 // 公開HTMLの生成ロジック（ブロックHTML・埋め込みスクリプト・CSS）を変更したら必ず +1 すること。
 // 生成HTML末尾に <!--lhpv:N--> として埋め込む。既存の公開HTMLの再生成は別操作。
 // 起動時の再生成は REPUBLISH_ON_BOOT=1 を明示したときだけ。
-export const EXPORT_VERSION = 30;
+export const EXPORT_VERSION = 31;
 
 
 /**

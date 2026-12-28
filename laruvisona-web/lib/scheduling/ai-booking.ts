@@ -162,7 +162,7 @@ export async function findBookings(db: Db, h: BookingHome | null, o: { phone?: s
     if (!validDay(from) || !validDay(to) || to < from || Date.parse(to) - Date.parse(from) > 31 * 86_400_000) throw bad('from', '期間は、31 日までの日付で入れてください');
     q = q.gte('starts_at', `${from}T00:00:00+09:00`).lt('starts_at', `${addDays(to, 1)}T00:00:00+09:00`).neq('status', 'expired');
   }
-  const r = await q.order('starts_at').limit(1000);
+  const r = await q.order('starts_at').order('created_at').limit(1000);
   if (r.error) throw down('予約をさがせません', r.error);
   const rows = ((r.data ?? []) as Row[]).filter((a) => !o.phone || digits(a.phone) === phone), via = await viaOf(db, h.site.id, rows.map((a) => a.id));
   return { items: rows.map((a) => shown(a, via[a.id])) };
