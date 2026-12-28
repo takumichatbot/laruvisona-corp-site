@@ -44,7 +44,7 @@ await check('ページを足す：名前から URL の案が出る。足すと�
   is(await frame().locator('.lhp-hero').count() === 0, '最初のページの中身が、まだ出ている'); await seen(/メニュー/, 'メニューの見出し');
 });
 await check('2 ページめに節を足して、文字を入れると、完成像に出る', async () => {
-  await p.locator('.se-add-block').click(); await p.locator('.se-add-option', { hasText: '会社概要・店舗情報' }).first().click(); await p.waitForTimeout(400);
+  await p.locator('.se-add-block').click(); await p.locator('.se-add-option', { hasText: '表（会社概要・メニュー）' }).first().click(); await p.waitForTimeout(400);
   await p.locator('[data-field-path="items.0.label"] input').fill('日替わり定食'); await p.locator('[data-field-path="items.0.value"] textarea, [data-field-path="items.0.value"] input').first().fill('1,000 円');
   await seen(/日替わり定食 1,000 円/, '入れた文字'); await p.screenshot({ path: `${OUT}/3-second.png` });
 });

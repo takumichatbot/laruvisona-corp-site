@@ -372,14 +372,14 @@ test('新しい節を描けない版のアプリ（screens=4 まで）：「節�
 test('2026-12-23 に足した節（スライド・写真つきカード・ご利用の流れ・会社概要）も、アプリの「節を足す」から足して、中身を直せる', async () => {
   const page = await screen('hp.edit.page', newer(envOf('admin', v1Site, { page: 'page-main' })).env);
   const options = ((page.blocks.find((b) => b.type === 'list' && b.id === 'blocks') as Extract<Block, { type: 'list' }>).add!.input![0] as { options: Array<{ value: string; label: string; help?: string }> }).options;
-  for (const [value, label] of [['slides', 'スライド'], ['cards', '写真つきカード'], ['steps', 'ご利用の流れ'], ['info-table', '会社概要・店舗情報']]) assert.equal(options.find((o) => o.value === value)?.label, label);
+  for (const [value, label] of [['slides', 'スライド'], ['cards', '写真つきカード'], ['steps', 'ご利用の流れ'], ['info-table', '表（会社概要・メニュー）']]) assert.equal(options.find((o) => o.value === value)?.label, label);
   assert.equal(options.find((o) => o.value === 'slides')?.help, '写真を 1 枚ずつ大きく見せて、横に切り替える');
   // 足す：会社概要は、項目の名前を先に置いてある
   const a = newer(envOf('admin', v1Site, { page: 'page-main' }));
   const r = await run('edit.block.add', op(a.env, { type: 'info-table' }));
   const added = putBody(a.calls).blocks_json!.pages[0].blocks[3];
   assert.deepEqual([added.type, added.data.heading, (added.data.items as Array<{ label: string }>).map((x) => x.label).join('・')], ['info-table', '会社概要', '会社名・所在地・電話番号・代表者・設立・事業内容']);
-  assert.match(String(r.message), /「会社概要・店舗情報」を足しました/);
+  assert.match(String(r.message), /「表（会社概要・メニュー）」を足しました/);
   // 節の画面：カードの 1 件は、写真・名前・説明・リンク。写真は、本物の写真だけ（写真素材と AI を出さない）
   const cards = { id: 'b-cards', type: 'cards', data: { heading: 'メニュー', subtext: '', columns: '3', items: [{ photo: 'https://img.example/a.webp', title: '外壁塗装', text: '80 万円から', linkText: '', link: '#contact' }] } };
   const slides = { id: 'b-slides', type: 'slides', data: { heading: '', ratio: '16/9', autoplay: '5', items: [] } };

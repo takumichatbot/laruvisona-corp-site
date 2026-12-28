@@ -214,7 +214,7 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
     ],
   },
   'info-table': {
-    label: '会社概要・店舗情報', purpose: '所在地・連絡先・代表者などを、表にまとめる',
+    label: '表（会社概要・メニュー）', purpose: '会社概要・お品書きなどを、2 列の表にまとめる',
     fields: [
       { key: 'heading', label: '見出し', type: 'text' },
       {
