@@ -361,27 +361,27 @@ export default function NewsletterPage() {
           <>
             {/* Site selector + actions */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={selectedSiteId || ''}
                   onChange={e => setSelectedSiteId(e.target.value)}
-                  className="bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 outline-none focus:border-sky-500"
+                  className="min-w-0 max-w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 outline-none focus:border-sky-500"
                 >
                   {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
-                <span className="text-gray-500 text-sm">登録者 <span className="bg-sky-100 text-sky-900 font-bold px-2 py-0.5 rounded-full text-xs">{activeCount}</span> 件</span>
+                <span className="whitespace-nowrap text-gray-500 text-sm">登録者 <span className="bg-sky-100 text-sky-900 font-bold px-2 py-0.5 rounded-full text-xs">{activeCount}</span> 件</span>
               </div>
-              <div className="flex gap-2">
-                <div className="flex flex-col items-end gap-1">
-                  <div className="flex items-center gap-2">
-                    <label className={`text-xs px-3 py-2 rounded-lg border border-gray-200 hover:border-gray-300 text-gray-600 cursor-pointer transition-all ${csvImporting ? 'opacity-50 pointer-events-none' : ''}`}>
+              <div className="flex flex-wrap gap-2">
+                <div className="flex flex-col items-start gap-1 sm:items-end">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className={`whitespace-nowrap text-xs px-3 py-2 rounded-lg border border-gray-200 hover:border-gray-300 text-gray-600 cursor-pointer transition-all ${csvImporting ? 'opacity-50 pointer-events-none' : ''}`}>
                       {csvImporting ? '取込中...' : 'CSVインポート'}
                       <input type="file" accept=".csv,text/csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) { e.target.value = ''; handleCsvImport(f); } }} />
                     </label>
                     <button
                       onClick={handleExportCsv}
                       disabled={activeCount === 0}
-                      className={`text-xs px-3 py-2 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed ${lastExportAt && (Date.now() - new Date(lastExportAt).getTime()) > 30 * 86400000 ? 'border border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100' : 'border border-gray-200 hover:border-gray-300 text-gray-600'}`}
+                      className={`whitespace-nowrap text-xs px-3 py-2 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed ${lastExportAt && (Date.now() - new Date(lastExportAt).getTime()) > 30 * 86400000 ? 'border border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100' : 'border border-gray-200 hover:border-gray-300 text-gray-600'}`}
                     >
                       {lastExportAt && (Date.now() - new Date(lastExportAt).getTime()) > 30 * 86400000 ? '要更新: ' : ''}CSV エクスポート
                     </button>
@@ -397,7 +397,7 @@ export default function NewsletterPage() {
                 <button
                   onClick={() => { setShowSendModal(true); setSendResult(null); sendRequestId.current = crypto.randomUUID(); }}
                   disabled={activeCount === 0 || pausedSending || pauseLoading}
-                  className="text-xs bg-sky-600 text-white font-bold px-4 py-2 rounded-lg hover:bg-sky-500 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="self-start whitespace-nowrap text-xs bg-sky-600 text-white font-bold px-4 py-2 rounded-lg hover:bg-sky-500 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   メール送信
                 </button>

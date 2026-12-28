@@ -1289,16 +1289,16 @@ export default function DashboardPage() {
               <div className="w-full h-1.5 bg-gray-100 rounded-full mb-4 overflow-hidden">
                 <div className="h-full bg-sky-500 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
               </div>
-              <div className="grid sm:grid-cols-5 gap-2">
+              <div className="grid gap-2 min-[560px]:grid-cols-2 lg:grid-cols-5">
                 {steps.map((step, i) => (
                   <div key={i} className={`flex items-center gap-2 text-xs rounded-lg px-3 py-2 border transition-colors ${step.done ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
                     <span className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 text-[10px] font-bold ${step.done ? 'bg-emerald-500 text-white' : 'bg-gray-200 text-gray-400'}`}>
                       {step.done ? '✓' : i + 1}
                     </span>
                     {!step.done && step.href ? (
-                      <Link href={step.href} className="hover:text-sky-600 transition-colors">{step.label}</Link>
+                      <Link href={step.href} className="[text-wrap:balance] hover:text-sky-600 transition-colors">{step.label}</Link>
                     ) : (
-                      <span>{step.label}</span>
+                      <span className="[text-wrap:balance]">{step.label}</span>
                     )}
                   </div>
                 ))}
