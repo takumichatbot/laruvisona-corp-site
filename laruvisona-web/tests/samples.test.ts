@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import sharp from 'sharp';
 import { SAMPLES, sampleHtml, samplePost, sampleSettings, sampleView } from '../lib/samples/index.ts';
-import { SAMPLE_OF_INDUSTRY, SAMPLE_PAGES, SAMPLE_POSTS, samplePathInside, samplePathPublic } from '../lib/samples/paths.ts';
+import { SAMPLE_CARDS, SAMPLE_OF_INDUSTRY, SAMPLE_PAGES, SAMPLE_POSTS, samplePathInside, samplePathPublic } from '../lib/samples/paths.ts';
 import { SAMPLE_STUB_JS } from '../lib/samples/stub.ts';
 import { htmlTexts } from '../lib/translate-apply.ts';
 import { siteWords, translateWord } from '../lib/site-words.ts';
@@ -20,6 +20,7 @@ const pub = (url: string) => new URL(`../public${url}`, import.meta.url);
 test('住所：laruhp.com/demo/<slug>/<page> から中へ。無い見本・無いページは 404。検索の地図には載せない', () => {
   assert.deepEqual(Object.keys(SAMPLE_PAGES), SAMPLES.map((s) => s.slug), '住所の表（proxy が読む）と、中身がそろっている');
   for (const s of SAMPLES) assert.deepEqual([...SAMPLE_PAGES[s.slug]], pagePaths(s.pages).map((p) => p.slice(1)), s.slug);
+  assert.deepEqual(SAMPLE_CARDS.map((c) => [c.slug, c.name]), SAMPLES.map((x) => [x.slug, x.name]), '紹介ページにならべる見本の、順と名前');
   assert.deepEqual(SAMPLE_OF_INDUSTRY, Object.fromEntries(SAMPLES.filter((s) => (LARUHP_INDUSTRIES as readonly string[]).includes(s.industry)).map((s) => [s.industry, s.slug])), '業種の案内のページから、その業種の見本へ');
   assert.deepEqual(SAMPLE_POSTS, Object.fromEntries(SAMPLES.filter((s) => s.posts?.length).map((s) => [s.slug, s.posts!.map((p) => p.id)])), '記事の住所の表も、中身とそろっている');
   assert.deepEqual(['/demo/daidokoro/post/manaita', '/demo/daidokoro/post/nai', '/demo/ryokan/post/manaita', '/demo/daidokoro/post', '/demo/daidokoro/post/manaita/x'].map(samplePathInside), ['/hp-sample/daidokoro/post/manaita', null, null, null, null]);
