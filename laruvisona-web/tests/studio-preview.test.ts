@@ -34,7 +34,7 @@ const bare = bareSource(studio);
 test('大きさが分かるまで、枠を作らない', () => {
   // 作った直後に大きさが変わると、その変化が中に伝わらない。
   assert.match(studio, /const measured = size\.width > 0 && size\.height > 0;/);
-  assert.match(studio, /\{measured && \(/);
+  assert.match(studio, /\{measured && docs\.map\(/);   // 次の版を裏で描いてから替えるので、枠は 1〜2 枚（2026-12-28）
   // 0 のときに 200px で作る古い形に戻っていないこと
   assert.doesNotMatch(studio, /height:Math\.max\(200,size\.height\/scale\),transform/);
 });

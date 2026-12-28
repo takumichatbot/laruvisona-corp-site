@@ -30,7 +30,7 @@ export function pickTalk(talks: Talk[], text: string): Talk | null {
   return talks.find((x) => x.q.toLowerCase() === t) ?? talks.map((x) => ({ x, n: x.keys.filter((k) => t.includes(k.toLowerCase())).length })).filter((r) => r.n).sort((a, b) => b.n - a.n)[0]?.x ?? null;
 }
 
-export default function SampleExtras({ name, note, lang, chat, look }: { name: string; /** 札の断り（書かなければ「実在のお店ではありません」） */ note?: string; lang: 'en' | 'zh' | 'ko' | null; chat: { hello: string; talks: Talk[] } | null; look: Look }) {
+export default function SampleExtras({ name, note, lang, chat, look, make }: { name: string; /** この見本と同じ形で作りはじめる所（制作スタジオ）。無い見本もある */ make?: string | null; /** 札の断り（書かなければ「実在のお店ではありません」） */ note?: string; lang: 'en' | 'zh' | 'ko' | null; chat: { hello: string; talks: Talk[] } | null; look: Look }) {
   const t = T[lang ?? 'ja'];
   const [open, setOpen] = useState(false), [lines, setLines] = useState<Line[]>([]), [busy, setBusy] = useState(false), [text, setText] = useState('');
   const [toast, setToast] = useState(''), [small, setSmall] = useState(false);
@@ -74,7 +74,8 @@ export default function SampleExtras({ name, note, lang, chat, look }: { name: s
       {alone && <aside className={`sx-tag${small ? ' sx-tag-small' : ''}`} aria-label={t.tag}>
         {small ? <button type="button" onClick={() => setSmall(false)} aria-label={t.small}>{t.tag}</button> : <>
           <p><b>{t.tag}</b><span>{(!lang && note) || t.note}</span></p>
-          <a href="https://laruhp.com/demo">{t.all}</a>
+          <a href="https://laruhp.com/demo" className={make && !lang ? 'sx-all' : undefined}>{t.all}</a>
+          {make && !lang && <a href={make} className="sx-make">この形で作る</a>}
           <button type="button" className="sx-x" onClick={() => setSmall(true)} aria-label={t.close}>×</button>
         </>}
       </aside>}

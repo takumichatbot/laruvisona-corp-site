@@ -349,7 +349,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     blocks.push({ type: 'buttons', title: '例文の、ほかの直し方', items: [
       { label: '自分で直す', open: editor('example') },
       { label: '使わない所を外す', method: 'POST', path: doPath('fill.clear', { site: site.id }), then: 'reload',
-        confirm: { title: '例文のままの所を、サイトから外しますか？', text: `外す所：${placesText(names, 8)}\nあとから「ページとデザイン」の「節を足す」で、また足せます。`, ok: '外す' } },
+        confirm: { title: '例文のままの所を、サイトから外しますか？', text: `外す所：${pagesOf(site).length > 1 ? '\n' : ''}${placesText(names, 12, pagesOf(site).map((p) => p.name))}\nあとから「ページとデザイン」の「節を足す」で、また足せます。`, ok: '外す' } },
     ] });
   }
   if (better.length) blocks.push({ type: 'steps', marks: 'check', title: '直したほうが良いこと', items: better.map(stepOf) });

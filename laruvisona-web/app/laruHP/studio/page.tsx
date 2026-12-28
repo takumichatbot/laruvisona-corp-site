@@ -20,7 +20,7 @@ import Link from 'next/link';
 import { exportToHTML } from '@/lib/html-export';
 import { affOnly, NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
 import { installScheduleBlock } from '@/lib/scheduling/setup';
-import { canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft';
+import { arrivalDecision, canRecoverStudioDraft, draftRestoreDecision } from '@/lib/studio-draft';
 import { makeStarterSite, exampleFor } from '@/lib/studio-start';
 import { StudioIntake, StudioMood } from '@/components/studio/StudioStart';
 import {
@@ -58,6 +58,10 @@ import { Plus, Film, ChevronUp, ChevronDown, Check } from 'lucide-react';
 import SectionCraft from '@/components/studio/SectionCraft';
 import DirectionEditor from '@/components/studio/DirectionEditor';
 import DesignAssistant from '@/components/studio/DesignAssistant';
+import LinkPick, { LINK_KEYS, LinkPlace } from '@/components/studio/LinkPick';
+import PageList from '@/components/studio/PageList';
+import { showPage } from '@/lib/page-switch';
+import { SAMPLE_OF_INDUSTRY } from '@/lib/samples/paths';
 import { BusinessFactsPanel, FactSuggest } from '@/components/studio/BusinessFacts';
 import { applyDesignPlan, type DesignChangePlan } from '@/lib/design-change';
 import { normalizeBusinessFacts, factsFromIntake, hasFacts, factsForSection, type BusinessFacts } from '@/lib/business-facts';
@@ -170,14 +174,27 @@ function toSavedSettings(s: StudioSettings) {
    代わりに、節を選ぶ／位置を戻すといったやり取りは postMessage で行う。
    受け取る側は必ず送信元（window オブジェクトそのもの）を確認する。 */
 
-function Preview({ html, device, selectedId, selectedField, onSelect }: {
+function Preview({ html, device, pageId, selectedId, selectedField, onSelect, onPage }: {
   html: string;
+  /** 見ているページ（替わったら、上から見せる） */
+  pageId: string;
+  /** 完成像のメニューを押した */
+  onPage: (id: string) => void;
   device: 'pc' | 'sp';
   selectedId: string | null;
   selectedField: string;
   onSelect: (id: string, kind?: string) => void;
 }) {
-  const ref = useRef<HTMLIFrameElement | null>(null);
+  const srcDoc = useMemo(() => withPreviewBridge(html), [html]);
+  /* 直すたびに枠を作り直すので、新しい絵が出るまでの間、真ん中が白くなっていた（1 文字ごとにちらつく）。
+     前の枠を上に残し、下で用意した新しい枠が「描けた」と知らせてきたら、前の枠を外す。2026-12-28 */
+  const [shown, setShown] = useState('');
+  const docs = shown && shown !== srcDoc ? [srcDoc, shown] : [srcDoc];
+  const newest = useRef(srcDoc);
+  useEffect(() => { newest.current = srcDoc; }, [srcDoc]);
+  /** その枠を見せる（用意しているあいだに、もっと新しい枠になっていたら、そちらを待つ） */
+  const reveal = useCallback((doc: string) => { if (newest.current === doc) setShown(doc); }, []);
+  const frames = useRef(new Map<string, HTMLIFrameElement>());
   const scrollRef = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({width:0,height:0});
@@ -188,6 +205,9 @@ function Preview({ html, device, selectedId, selectedField, onSelect }: {
   useEffect(() => { const el=box.current; if(!el)return; const ro=new ResizeObserver(([e])=>setSize({width:e.contentRect.width,height:e.contentRect.height}));ro.observe(el);return()=>ro.disconnect(); }, []);
   const onSelectRef = useRef(onSelect);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
+  const onPageRef = useRef(onPage);
+  useEffect(() => { onPageRef.current = onPage; }, [onPage]);
+  useEffect(() => { scrollRef.current = 0; }, [pageId]);
 
   /**
    * 枠の中を描き直させる。
@@ -196,9 +216,7 @@ function Preview({ html, device, selectedId, selectedField, onSelect }: {
    * 外から大きさをほんのわずか動かす。0.5px は目に見えない。
    */
   const repaint = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    requestAnimationFrame(() => {
+    for (const el of frames.current.values()) requestAnimationFrame(() => {
       const h = el.getBoundingClientRect().height;
       if (!h) return;
       el.style.height = `${parseFloat(el.style.height || '0') + 0.5}px`;
@@ -206,16 +224,15 @@ function Preview({ html, device, selectedId, selectedField, onSelect }: {
   }, []);
 
   const post = useCallback((msg: Record<string, unknown>) => {
-    const win = ref.current?.contentWindow;
-    if (!win) return;
-    win.postMessage({ source: 'lhp-studio', ...msg }, '*');
+    for (const el of frames.current.values()) el.contentWindow?.postMessage({ source: 'lhp-studio', ...msg }, '*');
   }, []);
 
   /* 受け取るのは、この iframe の window から来たものだけ。
      生成元は「無し」になるので、origin ではなく送信元そのもので確かめる。 */
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (!ref.current || e.source !== ref.current.contentWindow) return;
+      const from = [...frames.current].find(([, el]) => e.source === el.contentWindow)?.[0];
+      if (from === undefined) return;
       const d = e.data as { source?: string; type?: string; id?: string; kind?: string; y?: number } | null;
       if (!d || d.source !== 'lhp-studio-preview') return;
       if (d.type === 'ready') {
@@ -225,18 +242,19 @@ function Preview({ html, device, selectedId, selectedField, onSelect }: {
         repaint();
         if(selectedRef.current)post({type:'select',id:selectedRef.current,focus:selectedFieldRef.current==='bgImage'?'image':'text',align:'start'});
         else post({type:'scrollTo',y:scrollRef.current});
+        // 入れ替えるのは、写真まで描けてから（下の onLoad）。写真が遅いときは、待ちすぎない
+        window.setTimeout(() => reveal(from), 900);
         return;
       }
       if (d.type === 'scroll') { scrollRef.current = Number(d.y) || 0; return; }
       if (d.type === 'select') { onSelectRef.current(String(d.id || ''),String(d.kind||'')); return; }
+      if (d.type === 'page') onPageRef.current(String(d.id || ''));
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [post]);
+  }, [post, repaint, reveal]);
 
   useEffect(() => { post({ type: 'select', id: selectedId || '', focus:selectedField==='bgImage'?'image':'text',align:'start' }); }, [selectedId, selectedField, size.height, post]);
-
-  const srcDoc = useMemo(() => withPreviewBridge(html), [html]);
 
   const frameWidth=device==='sp'?390:1100;
   const scale=Math.min(1,size.width/frameWidth)||1;
@@ -270,10 +288,11 @@ function Preview({ html, device, selectedId, selectedField, onSelect }: {
 
   // srcDoc の再ナビゲーションは親の「戻る」履歴を増やす。新しい隔離フレームの
   // 初期文書として置き換え、選択・スクロールは上の ready 往復で戻す。
-  return <div ref={box} className="se-frame-box">{measured && (
-    <iframe key={srcDoc} ref={ref} title="できあがりの見え方" sandbox="allow-scripts" srcDoc={srcDoc}
+  return <div ref={box} className="se-frame-box">{measured && docs.map((doc) => (
+    <iframe key={doc} ref={(el) => { const m = frames.current; if (el) m.set(doc, el); return () => { m.delete(doc); }; }} title="できあがりの見え方" sandbox="allow-scripts" srcDoc={doc}
+      onLoad={() => { window.setTimeout(() => reveal(doc), 90); }}
       style={{width:frameWidth,height:frameHeight,transform:`scale(${scale})`,transformOrigin:'top left',left:Math.max(0,(size.width-frameWidth*scale)/2)}}/>
-  )}</div>;
+  ))}</div>;
 
 }
 
@@ -423,6 +442,7 @@ function Field({ def, value, onChange, path = def.key }: {
     );
   }
   if (def.type === 'image') return <ImageField label={def.label} value={value} onChange={onChange}/>;
+  if (LINK_KEYS.has(def.key)) return <LinkPick label={def.label} hint={def.hint} value={value} onChange={onChange} optional={path.includes('.')} inputClass={inputCls} />;
 
   return (
     <Row label={def.label} hint={def.hint}>
@@ -525,6 +545,36 @@ function clearDraft(siteId: string | null): void {
   try { window.localStorage.removeItem(draftKey(siteId)); } catch { /* 消せなくても困らない */ }
 }
 
+/** まだ何も入っていない、新しいサイト */
+const emptySite = (): StudioSite => ({
+  name: '', pages: [], settings: {
+    colorScheme: 'professional-blue', designStyle: 'modern', fontFamily: 'noto',
+    accentColor: '#2563eb', heroLayout: 'center', headerStyle: 'solid', animLevel: 'subtle',
+    /*
+      売っている機能を、既定で切らない。
+
+      ここが false のまま新規作成のPOSTに乗るので、DBの既定値
+      （supabase/schema.sql の "larubot":true,"laruseo":true）が上書きされる。
+      公開HTMLの判定は `settings.laruseo && blogId` なので、
+      識別子が正しく入っていても**ブログの設置タグが1つも出ない。**
+
+      しかも未連携のお知らせ（ダッシュボード）は laruseo が真のときだけ出る。
+      **まさにこの状態では、警告すら出ない。**
+
+      プランには「毎週AIがSEO記事を自動公開」と書いて売っている。
+      既定は入り、使わない人が切る。逆にしてはいけない。
+    */
+    larubot: true, laruseo: true, notifyEmail: '', gaTrackingId: '', customCss: '',
+    design: { ...DEFAULT_DESIGN }, designPreset: '',
+  },
+});
+
+/** 見本の一覧から来たとき、その業種の見本だけを使う（業種を選び直したら、いつもの始め方） */
+const sampleFor = (slug: string | null, industry: string): string | null => (slug && SAMPLE_OF_INDUSTRY[industry] === slug ? slug : null);
+const industryOfSample = (slug: string | null) => Object.keys(SAMPLE_OF_INDUSTRY).find((k) => SAMPLE_OF_INDUSTRY[k] === slug) ?? null;
+/** URL で選んで来た業種（案内のページ・見本の一覧から） */
+const industryAsked = (params: { get(name: string): string | null }, sample: string | null) => INDUSTRY_CHOICES.find((c) => c.value === params.get('industry'))?.value ?? industryOfSample(sample);
+
 const studioMobile = () => window.matchMedia('(max-width:900px)').matches;
 const studioServerMobile = () => false;
 const subscribeStudioMobile = (notify:()=>void) => {const mq=window.matchMedia('(max-width:900px)');mq.addEventListener('change',notify);return()=>mq.removeEventListener('change',notify)};
@@ -532,6 +582,10 @@ function StudioInner() {
   const params = useSearchParams();
   const siteIdParam = params.get('siteId');
   const creationParam = params.get('creation');
+  /** 見本の一覧（laruhp.com/demo）で「この形で作りはじめる」を押した見本。新しいサイトのときだけ使う */
+  const sampleParam = !siteIdParam && /^[a-z0-9-]{1,40}$/.test(params.get('sample') ?? '') ? params.get('sample') : null;
+  /** 案内のページや見本の一覧から来たところか（読み直したときは、URL に step が付いている） */
+  const [arrival] = useState(() => ({ fresh: !siteIdParam && !params.get('step'), industry: siteIdParam ? null : industryAsked(params, sampleParam), sample: sampleParam }));
   // 下書きは初期描画では読まず、利用者の照合が済んだ後にだけ復元する。
 
   /* 案内ページなどで見せ方を選んでから来た場合、その選択を引き継ぐ。
@@ -567,35 +621,13 @@ function StudioInner() {
   const [loadError, setLoadError] = useState('');
 
   const [intake, setIntake] = useState<IntakeAnswers>(() => {
-    const requested = !siteIdParam ? params.get('industry') : null;
     /* 保存済みのサイトを開くときは、業種は読み込んだ値で決める（それまでは不明）。
        以前は既定の「美容」が入り、読み直すたびに業種が美容へ戻っていた */
-    const industry = siteIdParam ? '' : INDUSTRY_CHOICES.some(c => c.value === requested) ? requested! : 'beauty';
+    const industry = siteIdParam ? '' : industryAsked(params, sampleParam) ?? 'beauty';
     return {industry, name: '', area: '', audience: '', goal: exampleFor(industry).goal, description: ''};
   });
 
-  const { site, setSite, resetSite: resetHistory, undo, redo, canUndo, canRedo, breakGroup } = useStudioHistory<StudioSite>(() => ({
-    name: '', pages: [], settings: {
-      colorScheme: 'professional-blue', designStyle: 'modern', fontFamily: 'noto',
-      accentColor: '#2563eb', heroLayout: 'center', headerStyle: 'solid', animLevel: 'subtle',
-      /*
-        売っている機能を、既定で切らない。
-
-        ここが false のまま新規作成のPOSTに乗るので、DBの既定値
-        （supabase/schema.sql の "larubot":true,"laruseo":true）が上書きされる。
-        公開HTMLの判定は `settings.laruseo && blogId` なので、
-        識別子が正しく入っていても**ブログの設置タグが1つも出ない。**
-
-        しかも未連携のお知らせ（ダッシュボード）は laruseo が真のときだけ出る。
-        **まさにこの状態では、警告すら出ない。**
-
-        プランには「毎週AIがSEO記事を自動公開」と書いて売っている。
-        既定は入り、使わない人が切る。逆にしてはいけない。
-      */
-      larubot: true, laruseo: true, notifyEmail: '', gaTrackingId: '', customCss: '',
-      design: { ...DEFAULT_DESIGN }, designPreset: '',
-    },
-  }));
+  const { site, setSite, resetSite: resetHistory, undo, redo, canUndo, canRedo, breakGroup } = useStudioHistory<StudioSite>(emptySite);
 
   const [comparisonBase,setComparisonBase]=useState<StudioSite|null>(null);
   const [comparison,setComparison]=useState<{beforeHtml:string;currentHtml:string;sections:ComparisonSection[];changes:string[]}|null>(null);
@@ -694,6 +726,8 @@ function StudioInner() {
   useEffect(() => { draftKeptRef.current = draftKept; }, [draftKept]);
   /** 読み込み後に、保存できていなかった編集を戻したとき */
   const [restoredDraft, setRestoredDraft] = useState(false);
+  /** 作りかけを開いたけれど、別の業種・見本を選んで来ている。「新しく作る」のボタンを出す */
+  const [startNew, setStartNew] = useState(false);
 
   /* 保存できない理由のうち、利用者の側で手当てが要るもの。
      端末への保存結果は draftKept を見て案内する。
@@ -790,7 +824,15 @@ function StudioInner() {
       return;
     }
     if (!siteIdParam) {
+      const way = arrivalDecision(kept, arrival);
+      if (way === 'follow') {
+        // 前は、質問に答えただけ。答えは残して、いま選んだ業種（見本）で始める
+        const industry = arrival.industry ?? kept.intake.industry;
+        setIntake({ ...kept.intake, industry, goal: industry === kept.intake.industry ? kept.intake.goal : exampleFor(industry).goal });
+        return;
+      }
       resetSite(kept.site); setIntake(kept.intake); restoreStep(kept.step);
+      if (way === 'ask') setStartNew(true);
       if(creationParam){setCreationNote('前回の下書きを優先しました。案内ページの見本で上書きしていません。');clearComposition();}
       setRestoredDraft(true); hydrating.current = false; return;
     }
@@ -805,7 +847,7 @@ function StudioInner() {
     setIntake({ ...kept.intake, industry: serverIndustry.current });
     setRestoredDraft(true);
     hydrating.current = false;                      // これは「未保存の編集」として扱う
-  }, [accountResolved, loading, loadError, account, siteIdParam, creationParam, resetSite]);
+  }, [accountResolved, loading, loadError, account, siteIdParam, creationParam, resetSite, arrival]);
 
   /* 保存できていない内容を、この端末に控える。
      保存済みのサイトでも控える（保存に失敗した編集こそ失いたくない）。
@@ -929,24 +971,34 @@ function StudioInner() {
     return () => { alive = false; };
   }, [siteIdParam, resetSite]);
 
-  const page = site.pages[0];
+  /* ── いま直しているページ ── 消えたページ・選んでいないときは、最初のページ */
+  const [pageId, setPageId] = useState('');
+  const pageIndex = Math.max(0, site.pages.findIndex(p => p.id === pageId));
+  const page = site.pages[pageIndex];
   const blocks = useMemo(() => page?.blocks ?? [], [page]);
+  const openPage = useCallback((id: string, pages?: Page[]) => {
+    const next = (pages ?? siteRef.current.pages).find(p => p.id === id);
+    if (!next) return;
+    breakGroup();
+    setPageId(id); setSelectedId(next.blocks?.[0]?.id ?? null);
+    setCraftTab('content'); setFieldFocus(''); setFromReady(false);
+  }, [breakGroup]);
 
   const updateBlocks = useCallback((next: Block[]) => {
-    setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === 0 ? { ...p, blocks: next } : p) }));
-  }, [setSite]);
+    setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === pageIndex ? { ...p, blocks: next } : p) }));
+  }, [setSite, pageIndex]);
 
   const updateBlockData = useCallback((id: string, key: string, value: unknown) => {
     // 繰り返し項目の中の文字を続けて打ったときも、見出しと同じく1回の取り消しにまとめる（1文字ずつ・変換ごとに分けない）
-    const current = (siteRef.current.pages[0]?.blocks.find(b => b.id === id)?.data as Record<string, unknown> | undefined)?.[key];
+    const current = (siteRef.current.pages[pageIndex]?.blocks.find(b => b.id === id)?.data as Record<string, unknown> | undefined)?.[key];
     const listKey = listTextEditKey(current, value);
     setSite(prev => ({
       ...prev,
-      pages: prev.pages.map((p, i) => i === 0
+      pages: prev.pages.map((p, i) => i === pageIndex
         ? { ...p, blocks: p.blocks.map(b => b.id === id ? editStudioBlock(b, key, value) : b) }
         : p),
     }), typeof value==='string'||typeof value==='number'?`${id}:${key}`:listKey?`${id}:${key}:${listKey}`:undefined);
-  }, [setSite]);
+  }, [setSite, pageIndex]);
 
   const setDesign = useCallback((patch: Partial<SiteDesign>) => {
     setSite(prev => prev.settings.design
@@ -975,15 +1027,15 @@ function StudioInner() {
     const t = setTimeout(() => {
       try {
         // LARUbot とつないだ問い合わせの欄は、つないだあとの見た目で出す（lib/site-form.ts）
-        setPreviewHtml(previewMeetings(previewLaruForm(exportToHTML(
+        setPreviewHtml(showPage(previewMeetings(previewLaruForm(exportToHTML(
           site.pages,
-          page.seo || EMPTY_SEO,
+          site.pages[0]?.seo || EMPTY_SEO,
           /* 検索エンジンへの指示（noindex）は SEO設定画面で変える値。制作画面では編集しないので
              保存（settings_json_patch）には入れず、完成像の書き出しにだけ渡して公開と同じにする */
           { ...toExportSettings(site.settings), ...affiliate, noIndex: savedNoIndex === true } as never,
           site.name || '店名',
           { name: site.name, industry: intake.industry, siteId: siteId || 'studio-preview', slug: '' },
-        ), formSamples)));
+        ), formSamples)), page.id));
       } catch (e) {
         setPreviewHtml(`<p style="font-family:sans-serif;padding:24px">プレビューを作れませんでした: ${String(e)}</p>`);
       }
@@ -1000,9 +1052,9 @@ function StudioInner() {
   const openComparison=()=>{
     if(!comparisonBase||uploads)return;
     // Generate both views from exact snapshots now, not the debounced editor preview.
-    const render=(value:StudioSite)=>exportToHTML(value.pages,value.pages[0]?.seo||EMPTY_SEO,{...toExportSettings(value.settings),...affiliate} as never,value.name||'店名',{name:value.name,industry:intake.industry,siteId:siteId||'studio-preview',slug:''});
+    const render=(value:StudioSite)=>showPage(exportToHTML(value.pages,value.pages[0]?.seo||EMPTY_SEO,{...toExportSettings(value.settings),...affiliate} as never,value.name||'店名',{name:value.name,industry:intake.industry,siteId:siteId||'studio-preview',slug:''}),page?.id);
     try {
-      const old=comparisonBase.pages[0]?.blocks||[],now=site.pages[0]?.blocks||[];
+      const old=comparisonBase.pages.find(p=>p.id===page?.id)?.blocks||comparisonBase.pages[0]?.blocks||[],now=page?.blocks||[];
       const sections=[...new Map([...old,...now].map(b=>[b.id,b])).values()].map(b=>({id:b.id,label:blockLabel(b),before:old.some(x=>x.id===b.id),current:now.some(x=>x.id===b.id)}));
       setComparison({beforeHtml:render(comparisonBase),currentHtml:render(site),sections,changes:studioChanges(comparisonBase,site)});
     } catch {setHistoryNote('比較の表示を作れませんでした。編集内容はそのまま残っています。');}
@@ -1218,15 +1270,29 @@ function StudioInner() {
   }, [siteId]);
 
   /* ── ヒアリングから、はじめの形を作る ── */
-  const buildFromIntake = useCallback((presetId: string) => {
+  /** 作りかけを開かずに、選んで来た業種・見本で最初から（店名などの答えは残す） */
+  const beginAnew = () => {
+    if (!confirm(`作りかけの「${site.name || 'サイト'}」は、まだ保存していないので消えます。\n残すときは「キャンセル」を押して、先に「保存」を押してください。`)) return;
+    const industry = arrival.industry ?? intake.industry;
+    clearDraft(null);
+    hydrating.current = true;   // 空に戻すのは「編集」ではない
+    resetSite(emptySite());
+    setIntake({ ...intake, industry, goal: industry === intake.industry ? intake.goal : exampleFor(industry).goal });
+    setSaveState({ kind: 'clean', at: null });
+    setStartNew(false); setRestoredDraft(false); setCreationNote(''); setHistoryNote(''); setPageId(''); setSelectedId(null);
+    setStep('intake');
+  };
+  const buildFromIntake = useCallback(async (presetId: string) => {
     // 置き換える中身があるときだけ確かめる（一覧の「新しいサイト」は空のページを1枚持っている）
     if (site.pages.some(pg => (pg.blocks ?? []).length > 0) && !confirm('入力したお店の情報と選んだ見せ方から作り直します。編集した内容を置き換えてもよろしいですか？')) return;
     // 使ったら持ち越さない
     clearDesignChoice();
-    const made = makeStarterSite(intake, presetId);
+    // 見本と同じ形（lib/samples/start.ts）。見本の中身は大きいので、選んだときだけ読む
+    const made = ((presetId.startsWith('sample:') && (await import('@/lib/samples/start')).makeFromSample(presetId.slice(7), intake)) || makeStarterSite(intake, presetId)) as StudioSite;
     // 最初の質問で本人が打った答え（地域・来てほしい人・ひとこと）だけを、会社の情報として控える
     const facts = factsFromIntake(intake);
     resetSite(hasFacts(facts) ? { ...made, settings: { ...made.settings, businessFacts: facts } } : made);
+    setPageId('');
     setSelectedId(made.pages[0].blocks[0]?.id ?? null);
     setStep('edit');
   }, [intake, resetSite, setStep, site.pages]);
@@ -1257,13 +1323,14 @@ function StudioInner() {
     setHistoryNote(`文章を入れました（${next.changed.slice(0, 4).join('・')}${next.changed.length > 4 ? ' ほか' : ''}）。保存すると残ります。`);
   }, [businessInfo, setSite, breakGroup]);
   const dropExamples = useCallback(() => {
-    if (!confirm(`例文のままの所を、サイトから外します。\n外す所：${placesText(examples, 20)}\n\n「取り消す」で戻せます。`)) return;
+    if (!confirm(`例文のままの所を、サイトから外します。\n外す所：${site.pages.length > 1 ? '\n' : ''}${placesText(examples, 20, site.pages.map(pg => pg.name))}\n\n「取り消す」で戻せます。`)) return;
     const r = clearExamples(site.pages);
     breakGroup();
     setSite(prev => ({ ...prev, pages: r.pages }));
-    if (!r.pages[0]?.blocks.some(b => b.id === selectedId)) setSelectedId(r.pages[0]?.blocks[0]?.id ?? null);
+    const here = r.pages[pageIndex];
+    if (!here?.blocks.some(b => b.id === selectedId)) setSelectedId(here?.blocks[0]?.id ?? null);
     setHistoryNote(`例文の所を外しました（${[...r.removed, ...r.touched].slice(0, 4).join('・')}）。「取り消す」で戻せます。`);
-  }, [examples, site.pages, setSite, selectedId, breakGroup]);
+  }, [examples, site.pages, setSite, selectedId, breakGroup, pageIndex]);
 
   /* ── 公開の準備 → 直す欄へ ──
      指摘を押すと、その節を選び、「内容」の欄を開いて、その項目まで進める。
@@ -1281,6 +1348,7 @@ function StudioInner() {
     }
     setJumpNote('');
     const block = site.pages[r.pageIndex]?.blocks.find(b => b.id === r.blockId);
+    setPageId(r.pageId);
     setSelectedId(r.blockId);
     setPanel('block');
     setCraftTab('content');
@@ -1326,8 +1394,8 @@ function StudioInner() {
     );
   }
 
-  if (step === 'intake') return <>{creationNote&&<p className="sc-creation-note" role="status">{creationNote}</p>}<StudioIntake intake={intake} setIntake={setIntake} onNext={() => setStep('mood')} /></>;
-  if (step === 'mood') return <>{creationNote&&<p className="sc-creation-note" role="status">{creationNote}</p>}<StudioMood intake={intake} onBack={() => setStep('intake')} onPick={buildFromIntake} fromLp={handoff} /></>;
+  if (step === 'intake') return <>{creationNote&&<p className="sc-creation-note" role="status">{creationNote}</p>}<StudioIntake intake={intake} setIntake={setIntake} onNext={() => setStep('mood')} sample={sampleFor(sampleParam, intake.industry)} /></>;
+  if (step === 'mood') return <>{creationNote&&<p className="sc-creation-note" role="status">{creationNote}</p>}<StudioMood intake={intake} onBack={() => setStep('intake')} onPick={(id) => void buildFromIntake(id)} fromLp={handoff} fromSample={sampleFor(sampleParam, intake.industry)} /></>;
 
   /* 見た目の変更計画（言葉で直す・参考画像から・公開前の見直し）の採用。1回の setSite＝1回の取り消し。
      計画を作ったあとに同じ欄が変わっていたら当てない（古い案で新しい状態を上書きしない） */
@@ -1341,16 +1409,17 @@ function StudioInner() {
     setHistoryNote('見た目の変更を採用しました。文章と写真は残っています。「取り消す」で採用前に戻せます。');return true;
   };
   const openFromDirector=(blockId:string,field?:string)=>{
-    if(!site.pages[0]?.blocks.some(b=>b.id===blockId))return;
-    setSelectedId(blockId);setPanel('block');setCraftTab('content');setMobileTool('settings');setSheetExpanded(true);
+    const there=site.pages.find(p=>p.blocks.some(b=>b.id===blockId));
+    if(!there)return;
+    setPageId(there.id);setSelectedId(blockId);setPanel('block');setCraftTab('content');setMobileTool('settings');setSheetExpanded(true);
     setFieldFocus(field||'');setFromReady(false);
     if(field)setJump({blockId,path:field,guide:'',seq:Date.now()});
   };
   const adoptProposal=(proposal:SectionProposal,keys:string[]):boolean=>{
-    const current=siteRef.current;const block=current.pages[0]?.blocks.find(b=>b.id===proposal.id);
+    const current=siteRef.current;const block=current.pages[pageIndex]?.blocks.find(b=>b.id===proposal.id);
     const changed=block?applySectionProposal(block,proposal,keys):null;
     if(!changed){setHistoryNote('提案後に文章が変わりました。新しい内容から提案を作り直してください。');return false;}
-    setSite({...current,pages:current.pages.map((p,i)=>i===0?{...p,blocks:p.blocks.map(b=>b.id===changed.id?changed:b)}:p)});
+    setSite({...current,pages:current.pages.map((p,i)=>i===pageIndex?{...p,blocks:p.blocks.map(b=>b.id===changed.id?changed:b)}:p)});
     setHistoryNote('選んだ文章だけを採用しました。「取り消す」で戻せます。');return true;
   };
   const selected = blocks.find(b => b.id === selectedId) || null;
@@ -1418,6 +1487,9 @@ function StudioInner() {
             前回、保存できていなかった編集をこの端末から戻しました。
           </span>
           <span className="text-[11px] text-sky-800">まだ保存していません。内容を確かめて「保存」を押してください。</span>
+          {startNew && <button type="button" onClick={beginAnew} data-start-new className="min-h-[36px] px-3 rounded-lg border border-sky-300 bg-white text-xs font-bold text-sky-900">
+            {arrival.sample ? 'えらんだ見本の形で、新しく作る' : `「${INDUSTRY_CHOICES.find((c) => c.value === arrival.industry)?.label}」で、新しく作る`}
+          </button>}
         </div>
       )}
 
@@ -1458,7 +1530,7 @@ function StudioInner() {
       </div>
       {/* スマホ：編集の欄は下のシートの中なので、例文の案内は完成像の上にも出す */}
       {examples.length > 0 && !filling && (
-        <div className="df-strip" data-examples-strip><span>例文のままの所が、あと {examples.length} つあります</span><button type="button" onClick={() => setFilling(true)}>AI でまとめて作る</button></div>
+        <div className="df-strip" data-examples-strip><span>例文のままの所が、あと {examples.length} か所あります</span><button type="button" onClick={() => setFilling(true)}>AI でまとめて作る</button></div>
       )}
       {siteId && params.get('booking') === 'schedule' && <div className="se-booking-setup" role="region" aria-label="予約ボタンの設置">
         <div><strong>サイトから、空き時間の予約へ。</strong><p>{blocks.some(b => b.type === 'booking' && b.data.mode === 'schedule') ? '本格予約の欄があります。保存して公開すると、サイトに反映されます。' : blocks.some(b => b.type === 'booking') ? '今の予約欄を、担当者・設備の空きを選ぶ予約ボタンに切り替えます。取り消しで戻せます。' : '予約ボタンの節を追加します。保存・公開するまでは公開サイトに反映されません。'}</p></div>
@@ -1473,7 +1545,9 @@ function StudioInner() {
       <div className="se-workspace flex-1 flex min-h-0">
         {/* 左: 節の一覧 */}
         <aside className="se-blocks w-60 bg-white border-r border-slate-200 overflow-y-auto flex-shrink-0">
-          <div className="se-block-heading"><span>ページの中身</span><span>{blocks.length}節</span></div><p className="se-block-hint">節を選んで編集。右のメニューで並べ替え。</p>
+          <PageList pages={site.pages} currentId={page?.id ?? ''} base={publicUrl} published={!!publishedAt} onOpen={openPage} onNote={setHistoryNote}
+            onChange={(next, open) => { breakGroup(); setSite(prev => ({ ...prev, pages: next })); breakGroup(); if (open) openPage(open, next); }} />
+          <div className="se-block-heading"><span>{site.pages.length > 1 ? `「${page?.name || '（名前なし）'}」の中身` : 'ページの中身'}</span><span>{blocks.length}節</span></div><p className="se-block-hint">節を選んで編集。右のメニューで並べ替え。</p>
           <BlockList blocks={blocks} selectedId={selectedId} onChange={updateBlocks} onSelect={id=>{setCraftTab('content');setSelectedId(id);setPanel('block');setMobileTool('settings');}} />
           <AddBlock onAdd={type => {
             const id = `b-${Math.random().toString(36).slice(2, 9)}`;
@@ -1486,7 +1560,7 @@ function StudioInner() {
 
         {/* 中央: できあがりの見え方 */}
         <main className="se-canvas flex-1 min-w-0 p-4 overflow-hidden"><div className="se-canvas-hint"><span><i/>完成像を見ながら編集</span><span>写真・文字を押すと編集できます</span></div>
-          <Preview html={previewHtml} device={device} selectedId={selectedId} selectedField={fieldFocus} onSelect={(id,kind) => {setCraftTab('content');setSheetExpanded(false);setWidePreview(false);const b=blocks.find(x=>x.id===id);if(!b)return;setSelectedId(id);setPanel('block');setMobileTool('settings');const fields=BLOCK_DEFS[b.type]?.fields||[];const f=fields.find(f=>kind==='image'?f.type==='image':kind==='button'?f.key==='ctaText':f.type==='multiline'||f.type==='text');setFieldFocus(f?.key||'');setFocusRequest(n=>n+1);}} />
+          <Preview html={previewHtml} device={device} pageId={page?.id ?? ''} onPage={openPage} selectedId={selectedId} selectedField={fieldFocus} onSelect={(id,kind) => {setCraftTab('content');setSheetExpanded(false);setWidePreview(false);const b=blocks.find(x=>x.id===id);if(!b)return;setSelectedId(id);setPanel('block');setMobileTool('settings');const fields=BLOCK_DEFS[b.type]?.fields||[];const f=fields.find(f=>kind==='image'?f.type==='image':kind==='button'?f.key==='ctaText':f.type==='multiline'||f.type==='text');setFieldFocus(f?.key||'');setFocusRequest(n=>n+1);}} />
         </main>
 
         {/* 右: 設定 */}
@@ -1500,6 +1574,7 @@ function StudioInner() {
               </button>
             ))}
           </div>
+          <LinkPlace.Provider value={{ pages: site.pages, pageId: page?.id ?? '', phone: typeof (businessInfo as { phone?: unknown } | null)?.phone === 'string' ? (businessInfo as { phone: string }).phone : '' }}>
           <JumpContext.Provider value={{
             path: panel === 'block' && jump?.blockId === selectedId ? jump.path : '',
             guide: jump?.guide ?? '',
@@ -1508,8 +1583,8 @@ function StudioInner() {
           <div ref={settingsPane} className="se-settings-body flex-1 overflow-y-auto p-4">
             {panel === 'block' && !fromReady && examples.length > 0 && (
               <div className="df-banner" data-examples>
-                <b>例文のままの所が、あと {examples.length} つあります</b>
-                <span>{placesText(examples, 20)}</span>
+                <b>例文のままの所が、あと {examples.length} か所あります</b>
+                <span>{placesText(examples, 20, site.pages.map(pg => pg.name))}</span>
                 <button type="button" data-open-fill onClick={() => setFilling(true)}>AI で文章をまとめて作る</button>
               </div>
             )}
@@ -1577,7 +1652,8 @@ function StudioInner() {
                 setDesign={setDesign}
                 adoptDesign={adoptDesign}
                 seo={page?.seo || EMPTY_SEO}
-                onSeo={next => setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === 0 ? { ...p, seo: next } : p) }))}
+                pageName={site.pages.length > 1 ? page?.name || '' : ''}
+                onSeo={next => setSite(prev => ({ ...prev, pages: prev.pages.map((p, i) => i === pageIndex ? { ...p, seo: next } : p) }))}
               />
               <BusinessFactsPanel
                 facts={site.settings.businessFacts}
@@ -1611,6 +1687,7 @@ function StudioInner() {
             )}
           </div>
           </JumpContext.Provider>
+          </LinkPlace.Provider>
         </aside>
       </div>
       {filling && (
@@ -1742,7 +1819,9 @@ function DesignFields({ d, setDesign }: { d: SiteDesign; setDesign: (patch: Part
 }
 
 /* ── サイト全体の設定 ── */
-function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo }: {
+function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo, pageName }: {
+  /** いま直しているページの名前（ページが 1 つのときは ''） */
+  pageName: string;
   site: StudioSite;
   setSite: React.Dispatch<React.SetStateAction<StudioSite>>;
   setDesign: (patch: Partial<SiteDesign>) => void;
@@ -1833,7 +1912,10 @@ function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo }: {
       </Row>
 
       <div className="text-[11px] font-bold text-slate-400 mt-5 mb-2">検索・連絡</div>
-      <Row label="検索結果に出る説明文" hint="110文字くらいまで。何の店で、どこにあるかを書きます">
+      {pageName && <Row label={`検索結果に出る題（「${pageName}」のページ）`} hint="空のままなら、ページの名前と店名が出ます">
+        <input className={inputCls} value={seo.title} onChange={e => onSeo({ ...seo, title: cleanIncomingText(e.target.value, 70) })} />
+      </Row>}
+      <Row label={pageName ? `検索結果に出る説明文（「${pageName}」のページ）` : '検索結果に出る説明文'} hint="110文字くらいまで。何の店で、どこにあるかを書きます">
         <textarea className={`${inputCls} min-h-[72px]`} value={seo.description}
           onChange={e => onSeo({ ...seo, description: cleanIncomingText(e.target.value, 200) })} />
       </Row>

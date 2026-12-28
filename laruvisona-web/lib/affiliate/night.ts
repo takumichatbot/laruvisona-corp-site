@@ -14,7 +14,7 @@ import { nightlyCheck } from './watch';
 
 export function goneMail(site: { id: string; name: string }, items: string[]): Mail {
   return buildMail(`【LARU HP】お店のページが無くなった商品があります（${site.name}）`, {
-    head: 'LARU HP　アフィリエイト', lead: [`「${site.name}」で紹介している商品のうち、お店のページが見つからなかったものが ${items.length} つあります。`, 'そのままだと、押した人が買えません。別の商品のリンクに貼り直すか、外してください。1 回直すと、使っている記事が全部替わります。'],
+    head: 'LARU HP　アフィリエイト', lead: [`「${site.name}」で紹介している商品のうち、お店のページが見つからなかったものが ${items.length} 件あります。`, 'そのままだと、押した人が買えません。別の商品のリンクに貼り直すか、外してください。1 回直すと、使っている記事が全部替わります。'],
     rows: [['商品', items.slice(0, 30).join('\n')]], button: { label: '直す画面を開く', url: `${appOrigin()}/laruHP/affiliate?siteId=${site.id}` },
     after: ['アプリでは、HP の「アフィリエイト」の「商品とリンク」から直せます。', 'お店の都合で、しばらく開けないだけのこともあります。'], foot: ['このメールは、LARU HP が自動でお送りしています。', '株式会社LaruVisona', 'info@laruvisona.jp'],
   });

@@ -19,7 +19,7 @@ import { contactItems, formVia, hasOwnItems } from './contact-items';
 import { hasPlaceholderText, isPlaceholderText } from './placeholder-text';
 import { BLOCK_DEFS } from './studio-schema';
 import { isStarterSamplePhoto } from './studio-image';
-import { readinessTargets, type FixTarget } from './readiness-targets';
+import { readinessTargets, sectionName, type FixTarget } from './readiness-targets';
 
 export type ReadyLevel = 'must' | 'better';
 
@@ -247,7 +247,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     level: 'better',
     label: '中身がひととおり揃っている',
     todo: '中身が、まだ少なめです',
-    detail: `いま、節が ${blocks.length} つあります。`,
+    detail: `いま、節が ${blocks.length} 個あります。`,
   });
 
   // 予約ブロックが同じページに2つ以上あると、どちらに入力したのか分からなくなる
@@ -284,6 +284,7 @@ export function placeholderPlaces(pages: Page[]): string[] {
       const prev = list[i - 1];
       const title = (v: unknown) => (typeof v === 'string' && v.trim() && !isPlaceholderText(v) ? v.trim() : '');
       let name = title(data.heading)
+        || (b.type === 'info-table' ? title(sectionName(list, i)) : '')   // 写真のすぐ下の表は、写真の題で呼ぶ（lib/readiness-targets.ts）
         || (prev?.type === 'heading' ? title(d(prev).text) : '')
         || BLOCK_DEFS[b.type]?.label || '節';
       let hit = hasPlaceholderText(data) || (prev?.type === 'heading' && hasPlaceholderText(d(prev)));
@@ -298,8 +299,20 @@ export function placeholderPlaces(pages: Page[]): string[] {
   }
   return [...new Set(names)];
 }
-/** 場所の名前を並べる。節の名前には「・」や「？」が入る（商品・サービス、お困りですか？）ので、1 つずつ「」で囲む */
-export const placesText = (names: string[], max = 6): string => `${names.slice(0, max).map((n) => `「${n}」`).join('')}${names.length > max ? ` ほか ${names.length - max} か所` : ''}`;
+/**
+ * 場所の名前を並べる。節の名前には「・」や「？」が入る（商品・サービス、お困りですか？）ので、1 つずつ「」で囲む。
+ * pages（ページの名前）を渡すと、ページがいくつもあるサイトでは、ページごとに 1 行にする（「はじめに：「おすすめ」「流れ」」）
+ */
+export function placesText(names: string[], max = 6, pages: string[] = []): string {
+  const say = (list: string[]) => list.map((n) => `「${n}」`).join('');
+  const shown = names.slice(0, max), rest = names.length > max ? ` ほか ${names.length - max} か所` : '';
+  if (pages.length > 1) {
+    const rows = pages.map((page) => ({ page, list: shown.flatMap((n) => (n === page ? [n] : n.endsWith(`（${page}）`) ? [n.slice(0, -(page.length + 2))] : [])) })).filter((r) => r.list.length);
+    // 同じ名前のページが 2 枚あるなど、分けられないときは、いつもの並べ方
+    if (rows.reduce((n, r) => n + r.list.length, 0) === shown.length) return rows.map((r) => `${r.page}：${say(r.list)}`).join('\n') + rest;
+  }
+  return say(shown) + rest;
+}
 
 /** 画面に出す見出し：できていれば「〜が入っている」、できていなければ「〜が残っています」 */
 export const readyLabel = (i: ReadyItem): string => (i.ok ? i.label : i.todo ?? i.label);

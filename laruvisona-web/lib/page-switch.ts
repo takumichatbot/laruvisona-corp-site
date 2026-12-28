@@ -109,6 +109,13 @@ function langMenu(here: string, lang: string | null | undefined, langs: readonly
   return `<li class="lhp-nav-langs${fits ? '' : ' lhp-nav-langs-sp'}" role="group" aria-label="Language">${['ja', ...langs].map(one).join('')}</li>`;
 }
 
+/** 編集の画面の完成像：直しているページだけを見せる（ページがいくつもあるサイト）。見つからなければ最初のページ。リンクは、編集の画面では動かない */
+export function showPage(html: string, id: string | undefined): string {
+  const path = publicPages(html).find((x) => x.id === id)?.path ?? '/';
+  const served = servePage(html, { page: path.slice(1), base: 'https://preview.invalid' });
+  return served && served !== 'none' ? served.html : html;
+}
+
 /** link：# の後ろの名前（ページの id・場所の名前）→ 本物の URL。いま開いているページの中なら null（ポップアップのボタンのように、HTML に無いリンクのため） */
 export type ServedPage = { html: string; id: string; path: string; link: (to: string) => string | null };
 /**

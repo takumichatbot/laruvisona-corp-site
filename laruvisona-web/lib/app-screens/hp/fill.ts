@@ -9,8 +9,8 @@ import { normalizeBusinessFacts } from '@/lib/business-facts';
 import { INDUSTRY_CHOICES } from '@/lib/studio-schema';
 import { normalizeDesign } from '@/lib/site-design';
 import {
-  FILL_KEYS, FILL_LABEL, FILL_MAX, applyFill, clearExamples, fillExample, fillPlan, planIsEmpty, readAnswers,
-  type FillAnswers, type FillInput, type FillPlan, type FillQa, type FillResult, type FillRow,
+  FILL_KEYS, FILL_LABEL, FILL_MAX, LIST_COLS, applyFill, clearExamples, fillExample, fillPlan, planIsEmpty, readAnswers,
+  type FillAnswers, type FillInput, type FillPlan, type FillQa, type FillResult, type FillRow, type ListType,
 } from '@/lib/draft-fill';
 import { placesText } from '@/lib/publish-readiness';
 import { canWrite, failFrom, type Env, type Module, type OpEnv } from '../registry';
@@ -50,16 +50,16 @@ async function fillScreen(e: Env): Promise<Screen> {
   const plan = fillPlan(docOf(site).pages, site.name);
   if (planIsEmpty(plan)) return nothingLeft(site);
   return { screen: 'hp.fill', title: TITLE, sub: 'お店のことを書くと、AI が例文の所を文章にします。読んで、直してから入れられます。', blocks: [
-    { type: 'note', tone: 'info', title: '例文のままの所', text: placesText(plan.sections, 20) },
+    { type: 'note', tone: 'info', title: '例文のままの所', text: placesText(plan.sections, 20, docOf(site).pages.map((p) => p.name)) },
     answersForm(site, known(site), false),
   ] };
 }
 
 /* ── できた文を、読んで直す画面 ── */
 const long = (max: number) => max >= 400;
-const listFields = (type: 'services' | 'price-table' | 'faq'): Field[] => (type === 'faq'
+const listFields = (type: ListType): Field[] => (type === 'faq'
   ? [{ key: 'q', label: '質問', type: 'text', max: 120, required: true }, { key: 'a', label: '答え', type: 'textarea', max: 500 }]
-  : [{ key: 'name', label: '名前', type: 'text', max: 80, required: true }, { key: 'description', label: '説明', type: 'textarea', max: 400 }, { key: 'price', label: '料金', type: 'text', max: 80, placeholder: '例：5,500円' }]);
+  : [{ key: 'name', label: '名前', type: 'text', max: 80, required: true }, ...(LIST_COLS[type].description ? [{ key: 'description', label: '説明', type: 'textarea' as const, max: 400 }] : []), ...(LIST_COLS[type].price ? [{ key: 'price', label: '料金', type: 'text' as const, max: 80, placeholder: '例：5,500円' }] : [])]);
 
 function resultScreen(site: SiteRow, version: string | null, plan: FillPlan, r: FillResult, answers: FillAnswers): Screen {
   const fields: Field[] = [];
@@ -106,7 +106,7 @@ function resultScreen(site: SiteRow, version: string | null, plan: FillPlan, r: 
     },
   ];
   if (left.length || r.missing.length) {
-    blocks.push({ type: 'note', tone: 'info', title: 'まだ例文のままの所', text: [left.length ? placesText(left, 20) : '', r.missing.length ? `次のことを書き足すと、文章にできます：${r.missing.join('、')}` : ''].filter(Boolean).join('\n') });
+    blocks.push({ type: 'note', tone: 'info', title: 'まだ例文のままの所', text: [left.length ? placesText(left, 20, docOf(site).pages.map((p) => p.name)) : '', r.missing.length ? `次のことを書き足すと、文章にできます：${r.missing.join('、')}` : ''].filter(Boolean).join('\n') });
   }
   blocks.push(answersForm(site, answers, true));
   return { screen: 'hp.fill', title: 'できた文章', sub: site.name, blocks };

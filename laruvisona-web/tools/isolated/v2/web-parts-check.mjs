@@ -67,7 +67,7 @@ await check('会社概要・店舗情報：項目の名前は先に入ってい�
 
 await check('写真つきカード：カードを足して、名前・説明・リンクを入れると出る', async () => {
   await add('写真つきカード');
-  await more(); await fill('items.0.title', '外壁塗装'); await fill('items.0.text', '30 坪の戸建てで 80 万円から'); await fill('items.0.link', '#contact');
+  await more(); await fill('items.0.title', '外壁塗装'); await fill('items.0.text', '30 坪の戸建てで 80 万円から'); await p.locator('[data-field-path="items.0.link"] select').selectOption('#contact');
   await frame().locator('.lhp-pcard').first().waitFor();
   is((await frame().locator('.lhp-pcard').first().innerText()).includes('外壁塗装'), 'カードの名前');
   is(await frame().locator('.lhp-pcard-link').first().innerText().then((t) => t.includes('くわしく見る')), 'リンクの文字（空なら「くわしく見る」）');
