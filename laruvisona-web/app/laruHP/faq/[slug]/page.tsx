@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import Phrase from '@/components/Phrase';
 import Link from 'next/link';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
@@ -100,7 +101,7 @@ export default async function FaqDetailPage({ params }: { params: Promise<{ slug
             <span className="text-gray-600 truncate max-w-xs">{page.question}</span>
           </nav>
 
-          <h1 className="text-2xl md:text-3xl font-black text-gray-900 leading-snug mb-5">{page.question}</h1>
+          <h1 className="text-2xl md:text-3xl font-black text-gray-900 leading-snug mb-5"><Phrase>{page.question}</Phrase></h1>
 
           <p className="rounded-2xl border border-sky-200 bg-white p-5 text-[15px] font-bold leading-[1.95] text-gray-800">
             {page.short}
@@ -108,7 +109,7 @@ export default async function FaqDetailPage({ params }: { params: Promise<{ slug
 
           {page.sections.map(section => (
             <section key={section.heading}>
-              <h2 className="text-xl font-bold text-gray-900 mt-10 mb-4 pb-2 border-b border-gray-100">{section.heading}</h2>
+              <h2 className="text-xl font-bold text-gray-900 mt-10 mb-4 pb-2 border-b border-gray-100"><Phrase>{section.heading}</Phrase></h2>
               {section.body.map((paragraph, i) => (
                 <p key={i} className="text-[15px] leading-[1.95] text-gray-700 mb-4">{paragraph}</p>
               ))}

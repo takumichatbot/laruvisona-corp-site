@@ -14,6 +14,7 @@ import ChatEmbed from '@/components/ChatEmbed';
 import PublishedSite from '@/components/PublishedSite';
 import { stripDuplicateHeadMeta, applyAbWinner } from '@/lib/published-html';
 import { publicPages, replaceOldPageSwitch, servePage } from '@/lib/page-switch';
+import { phraseHtml } from '@/lib/phrase';
 import { withoutNumberCount } from '@/lib/published-patch';
 import { verificationCode } from '@/lib/google-verification';
 import { iconFacts, siteIcons } from '@/lib/site-icon';
@@ -299,7 +300,8 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   // 訳したページ：押したあとに出る言葉・欄の見本・ポップアップも、その言葉で（words。lib/site-words.ts）
   return (
     <>
-      <PublishedSite html={withSlot} style={{ minHeight: '100vh' }} />
+      {/* 見出しは、文節の切れ目でだけ折り返す（iPhone でも。訳したページには入れない。lib/phrase.ts） */}
+      <PublishedSite html={translation ? withSlot : phraseHtml(withSlot)} style={{ minHeight: '100vh' }} />
       {langs.length > 0 && <SiteWords words={words} langs={langs} />}
       {jsonLdStr && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdStr }} />

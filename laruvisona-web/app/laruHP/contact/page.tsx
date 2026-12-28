@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Phrase from '@/components/Phrase';
 import Link from 'next/link';
 import { ArrowLeft, ArrowUpRight, Clock3, Mail, ShieldCheck } from 'lucide-react';
 import styles from './page.module.css';
@@ -32,7 +33,7 @@ export default function ContactPage() {
       <main className={styles.main}>
         <section className={styles.intro}>
           <p className={styles.kicker}><span />ご相談・お問い合わせ</p>
-          <h1>まだ言葉になっていないことも、<br />ここから聞かせてください。</h1>
+          <h1><Phrase>まだ言葉になっていないことも、</Phrase><br /><Phrase>ここから聞かせてください。</Phrase></h1>
           <p className={styles.lead}>制作、料金、公開後の運用まで。今の状況に合わせて、一緒に整理します。</p>
           <div className={styles.notes} aria-label="お問い合わせの案内">
             <span><Clock3 aria-hidden="true" />通常2営業日以内に返信</span>
