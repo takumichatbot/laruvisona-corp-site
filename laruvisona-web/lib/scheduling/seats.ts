@@ -130,6 +130,10 @@ export function switchTake(s: Service, by: TakeBy, c: Pick<ScheduleConfig, 'staf
   if (party > 1) rest.party = party; else delete rest.party;
   return { ...rest, resourceIds, seat: { by } };
 }
+/** 席・部屋を足す。いまある席を全部使っている「席の数だけ」のメニューでは、足した席も使う（足しただけで、選び忘れて入らない、が無いように） */
+export function addResource(c: Pick<ScheduleConfig, 'resources' | 'services'>, r: Resource): Pick<ScheduleConfig, 'resources' | 'services'> {
+  return { resources: [...c.resources, r], services: c.services.map((s) => (s.seat?.by === 'resource' && c.resources.every((x) => s.resourceIds.includes(x.id)) ? { ...s, resourceIds: [...s.resourceIds, r.id] } : s)) };
+}
 /** お店の受け方（はじめに 1 回だけ選ぶ。選ぶと、それに合う設定が入る） */
 export type Preset = 'staff' | 'seat' | 'class';
 export const PRESETS: { value: Preset; label: string; help: string }[] = [

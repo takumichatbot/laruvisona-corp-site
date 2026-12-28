@@ -24,7 +24,7 @@ import ShopEntry, { type ShopBlock } from "./ShopEntry";
 import StartBooking from "./StartBooking";
 import TakeFields from "./TakeFields";
 import { bookingSite } from "@/lib/scheduling/booking-site";
-import { PRESETS, applyPreset, bookedPrice, presetOf, switchTake, takeBy } from "@/lib/scheduling/seats";
+import { PRESETS, addResource, applyPreset, bookedPrice, presetOf, switchTake, takeBy } from "@/lib/scheduling/seats";
 import { bookingPublicUrl } from "@/lib/scheduling/setup";
 import { PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, payoutText } from "@/lib/payout-words";
 import type { Appointment } from "./PublicBooking";
@@ -1060,10 +1060,10 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
                 <section className={s.card} hidden={guided && guideStep !== 2}>
                   <h2>{steps[2]}</h2>
                   <p className={s.small}>
-                    {seats ? "飲食店の席は、同じ大きさのものを 1 つにまとめて、数を入れます（例：4 名席が 3 つ）。施術ベッドや相談室など、1 つしか無いものは、数を 1 にします。" : "施術ベッドや相談室など、同時に使えないものを1つずつ登録します。"}
+                    {seats ? "飲食店の席は、同じ大きさのものを 1 つにまとめて、数を入れます（例：4 名席が 3 つ）。施術ベッドや相談室など、席でないものは、人数を空のままにします。" : "施術ベッドや相談室など、同時に使えないものを1つずつ登録します。"}
                   </p>
                   {config.resources.map((p) => (
-                    <div className={s.row} key={p.id}>
+                    <div className={seats ? s.seat : s.row} key={p.id}>
                       <label className={s.field}>
                         {seats ? "名前" : "設備名"}
                         <input
@@ -1082,7 +1082,7 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
                       </label>
                       {seats && (["seats", "count"] as const).map((key) => (
                         <label className={s.field} key={key}>
-                          {key === "seats" ? "何名まで（席のとき）" : "いくつ"}
+                          {key === "seats" ? "何名まで" : "いくつ"}
                           <input
                             type="number"
                             inputMode="numeric"
@@ -1117,12 +1117,7 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
                     className={s.secondary}
                     disabled={config.resources.length >= 30}
                     onClick={() =>
-                      patch({
-                        resources: [
-                          ...config.resources,
-                          { id: crypto.randomUUID(), name: "" },
-                        ],
-                      })
+                      patch(addResource(config, { id: crypto.randomUUID(), name: "" }))
                     }
                   >
                     <Plus size={16} /> {seats ? "席・部屋・設備を追加" : "設備を追加"}
@@ -1165,7 +1160,7 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
                           }
                         />
                       </label>
-                      <div className={s.row}>
+                      <div className={`${s.row} ${s.even}`}>
                         {(["duration", "buffer", "price"] as const).map(
                           (key) => (
                             <label className={s.field} key={key}>

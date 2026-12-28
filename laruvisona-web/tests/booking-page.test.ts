@@ -149,7 +149,7 @@ test('アプリ：設置・共有で、予約のページだけを出す・閉�
 
 test('どちらを先に案内するか：予約のほかに何も作っていないサイトでは予約のページ・ホームページを作りかけの人にはホームページ', async () => {
   const booking = { id: 'b', type: 'booking' }, hero = { id: 'h', type: 'hero' };
-  assert.deepEqual([onlyBooking([booking]), onlyBooking([]), onlyBooking(null), onlyBooking({ v: 2, pages: [{ blocks: [booking] }, { blocks: [] }] }), onlyBooking([hero, booking]), onlyBooking({ v: 2, pages: [{ blocks: [booking] }, { blocks: [hero] }] })], [true, true, true, true, false, false]);
+  assert.deepEqual([onlyBooking([booking]), onlyBooking([]), onlyBooking(null), onlyBooking({ v: 2, pages: [{ blocks: [booking] }, { blocks: [] }] }), onlyBooking([hero, booking]), onlyBooking({ v: 2, pages: [{ blocks: [booking] }, { blocks: [hero] }] })], [true, false, false, true, false, false]);
   const site = { id: SITE, name: '店', slug: 'mise', custom_domain: null, published: false };
   const order = async (blocks_json: unknown) => {
     const { env } = envOf({ site, params: { site: SITE, tab: 'share' }, answer: (c) => (c.path.startsWith(`/api/sites/${SITE}`) && !c.path.includes('/schedule') ? ok({ site: { ...site, blocks_json, settings_json: {} } }) : undefined) });

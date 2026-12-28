@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSchedule, parseSchedule, type ScheduleConfig, type Service } from '../lib/scheduling/config.ts';
 import { customerBookingMail, ownerBookingMail, shopOf } from '../lib/scheduling/mail.ts';
-import { applyPreset, bookedPrice, menuPrice, partyOf, partyPrice, presetFor, presetOf, readAnswers, resourceText, switchTake, takeText, unasked, usesSeats } from '../lib/scheduling/seats.ts';
+import { addResource, applyPreset, bookedPrice, menuPrice, partyOf, partyPrice, presetFor, presetOf, readAnswers, resourceText, switchTake, takeText, unasked, usesSeats } from '../lib/scheduling/seats.ts';
 import { forgetSeatsReady, seatsReady } from '../lib/scheduling/seats-ready.ts';
 
 // 予約の人数・席の数・予約のときに聞くこと：設定の形と、料金・答えの読み取り（2026-12-28。空きと重なりは DB の関数で、supabase/newdb/95_checks.sql の P が確かめる）
@@ -84,6 +84,13 @@ test('受け方を替える：要る値に初めの値が入り、戻せば担�
   assert.deepEqual([people.seat, people.resourceIds], [{ by: 'people', max: 8 }, []]);
   assert.deepEqual(switchTake(switchTake(people, 'group', room), 'staff', room).staffIds, s.staffIds);
   for (const by of ['staff', 'resource', 'group', 'people'] as const) parseSchedule({ ...room, services: [switchTake(s, by, room)] });
+});
+
+test('席を足す：いまある席を全部使っているメニューでは、足した席も使う。選んで使っているメニューと、席を使わないメニューは、そのまま', () => {
+  const c = applyPreset(base(), 'seat', defaultSchedule()), s = c.services[0], some = { ...s, id: 'some', party: 2, resourceIds: ['seat-2'] }, yoga = switchTake({ ...s, id: 'yoga' }, 'people', c);
+  const next = addResource({ resources: c.resources, services: [s, some, yoga] }, { id: 'room', name: '個室', seats: 6 });
+  assert.deepEqual([next.resources.length, ...next.services.map((x) => x.resourceIds)], [3, ['seat-2', 'seat-4', 'room'], ['seat-2'], []]);
+  parseSchedule({ ...c, ...next, services: next.services });
 });
 
 test('DB の列ができる前：無いと分かれば 1 分は聞き直さない。読めないだけのときは、控えない。できたら、もう聞かない', async () => {

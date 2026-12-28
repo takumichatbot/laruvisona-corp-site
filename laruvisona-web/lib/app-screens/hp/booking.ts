@@ -9,7 +9,7 @@
 */
 import { AFTER_CANCEL, KANA, WEEKDAYS, clock, defaultSchedule, defaultWeekly, followHours, jstDay, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
 import { CALENDAR_WORDS, memberChoices, memberNote, memberValue, type CalendarMembers } from '@/lib/scheduling/calendar-choice';
-import { ASK_MAX, COUNT_MAX, GROUP_MAX, PARTY_MAX, PRESETS, SEATS_MAX, TAKE_BY, applyPreset, bookedPrice, isPreset, menuPrice, presetOf, resourceText, switchTake, takeBy, takeText, type AskItem, type TakeBy } from '@/lib/scheduling/seats';
+import { ASK_MAX, COUNT_MAX, GROUP_MAX, PARTY_MAX, PRESETS, SEATS_MAX, TAKE_BY, addResource, applyPreset, bookedPrice, isPreset, menuPrice, presetOf, resourceText, switchTake, takeBy, takeText, type AskItem, type TakeBy } from '@/lib/scheduling/seats';
 import { BOOKING_INDUSTRIES, bookingSite, onlyBooking } from '@/lib/scheduling/booking-site';
 import { seatsReady } from '@/lib/scheduling/seats-ready';
 import { bookingPublicUrl, hasSchedule, installSchedule } from '@/lib/scheduling/setup';
@@ -892,7 +892,7 @@ const ops: Module['ops'] = {
       const name = nameOf(e.values), size = readSize(e.values);
       await saveConfig(e, (c) => {
         if (c.resources.length >= 30) throw invalid('設備は 30 個までです。');
-        c.resources.push({ id: randomUUID(), name, ...size } satisfies Resource);
+        Object.assign(c, addResource(c, { id: randomUUID(), name, ...size } satisfies Resource));
       });
       return { message: '追加しました。' };
     },
