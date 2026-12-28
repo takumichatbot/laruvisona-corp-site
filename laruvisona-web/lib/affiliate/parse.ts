@@ -39,7 +39,7 @@ export const decodeEntities = (s: string): string => s.replace(/&(#x?[0-9a-f]+|[
   const n = e[1]?.toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
   return n > 31 && n < 0x110000 ? String.fromCodePoint(n) : ' ';
 });
-const tidy = (s: string, max = 120) => Array.from(decodeEntities(s).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\ufeff]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, max).join('');
+const tidy = (s: string, max = 120) => Array.from(decodeEntities(s).replace(/[\u200b\ufeff]/g, '').replace(/[\u0000-\u001f\u007f\u200c-\u200f\u2028-\u202e]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, max).join('');
 
 type Tag = { name: string; close: boolean; attrs: Record<string, string> };
 type Node = Tag | string;
