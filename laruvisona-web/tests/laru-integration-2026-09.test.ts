@@ -40,7 +40,7 @@ test('公開ページ: 設置タグはチャット1本・記事1本だけ。記�
   const chat = readFileSync('components/ChatEmbed.tsx', 'utf8'); assert.match(chat, /if \(!lifted\) return <script src=\{SRC\} data-public-id=\{id\} defer \/>;/); assert.match(chat, /SRC = 'https:\/\/larubot\.tokyo\/static\/embed\.js'/); assert.match(chat, /data-launcher-bottom/);
   assert.equal((s.match(/larubot\.tokyo\/embed\/blog\.js" data-id/g) || []).length, 1);
   assert.match(s, /data-target=\{SEO_ARTICLE_TARGET\}/);
-  assert.match(s, /<PublishedSite html=\{withSlot\}/, '置き場を入れたHTMLを出していない');
+  assert.match(s, /<PublishedSite html=\{translation \? withSlot : phraseHtml\(withSlot\)\}/, '置き場を入れたHTMLを出していない');
   // 置き場には記事一覧（/articles）への通常のリンクを渡す（M03・2026-10-04）
   assert.match(s, /const withSlot = blogId \? withSeoArticleSlot\(eagerHtml, hasArticlePages \? listUrl\(base\) : '', translation \? langParam : null\) : eagerHtml;/, '記事を読まない人にも置き場を出している');
 });

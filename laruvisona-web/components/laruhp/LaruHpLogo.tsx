@@ -1,43 +1,33 @@
-import Image from 'next/image';
-
 /**
- * LARU HP の元ロゴ（マーク上・文字下のほぼ正方形）。新しいロゴではない。
- * public/laruhp_logo.png（1024×1024・白背景・ロゴ本体は高さの約 41%）から、白背景の透過と余白の詰めだけをした tight 版（448×432）。
- * - 比率は 448:432 のまま、幅だけ className で決める（高さは auto。横長に引き伸ばさない・cover で切らない）。
- * - 原色（紺・青緑）のまま。暗い面では plate で白い台紙に載せる。invert / brightness-0 で色を変えない。
+ * LARU HP の文字のロゴ。紹介ページ（app/laruHP/landing.css の .lp-wordmark）と同じ組み方：LARU は太く、HP は細く、右上に点。
+ *
+ * 前は、ここだけ「LH」の絵のロゴだった（紹介ページ・見本・案内のページは文字のロゴ）。紹介ページから料金へ進むと
+ * ロゴが変わって、別の会社のページに見えるので、2026-12-28 に 1 つにそろえた。
+ * dark：濃い面（規約・編集の画面の帯）に置くとき。
  */
-export const LARUHP_LOGO_SRC = '/brand/laruhp/laruhp-transparent-tight-448x432.png';
-
-export default function LaruHpLogo({
-  className = 'w-14',
-  sizes = '80px',
-  plate = false,
-  platePadding = 'p-1',
-  alt = 'LARU HP',
-  priority = false,
-}: {
-  /** 表示幅（Tailwind の w-*）。高さは比率から決まる */
-  className?: string;
-  /** 実際の表示幅に合わせる（Next の画像変換が小さい版を選ぶ） */
-  sizes?: string;
-  /** 暗い面：白い台紙に載せる */
-  plate?: boolean;
-  /** 台紙の余白（狭い帯では細く。帯の高さを変えないため） */
-  platePadding?: string;
-  alt?: string;
-  priority?: boolean;
-}) {
-  const img = (
-    <Image
-      src={LARUHP_LOGO_SRC}
-      alt={alt}
-      width={448}
-      height={432}
-      sizes={sizes}
-      priority={priority}
-      className={`block h-auto max-w-none shrink-0 object-contain ${className}`}
-    />
+export default function LaruHpLogo({ size = 23, dark = false, alt = 'LARU HP' }: { size?: number; dark?: boolean; alt?: string }) {
+  const accent = dark ? '#7dd3fc' : '#0284c7', dot = Math.round(size / 4);
+  return (
+    <span
+      role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true}
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: '0.2em', flexShrink: 0, whiteSpace: 'nowrap', lineHeight: 1,
+        fontFamily: 'Arial, "Hiragino Kaku Gothic ProN", sans-serif', fontSize: size, fontWeight: 750, letterSpacing: '-0.058em',
+        color: dark ? '#fff' : '#0f172a',
+      }}
+    >
+      LARU<span style={{ fontWeight: 400, color: accent }}>HP</span>
+      <i style={{ width: dot, height: dot, borderRadius: '50%', background: accent, alignSelf: 'flex-start' }} />
+    </span>
   );
-  if (!plate) return img;
-  return <span className={`inline-flex shrink-0 rounded-md bg-white ${platePadding}`}>{img}</span>;
+}
+
+/** LARU のマーク（粒 10 個）。並びと大きさは public/images/laruvisona_mark.svg と同じ値。色は 1 色（濃い面の上は白） */
+const DOTS: Array<[number, number, number]> = [[280, 850, 62], [280, 700, 62], [280, 550, 62], [280, 400, 62], [280, 250, 62], [430, 850, 62], [580, 850, 62], [422.5, 137.5, 40], [542.5, 55, 26], [640, -8, 15]];
+export function LaruMark({ height = 20 }: { height?: number }) {
+  return (
+    <svg viewBox="218 -23 437 935" height={height} width={(height * 437) / 935} fill="currentColor" aria-hidden="true">
+      {DOTS.map(([x, y, r]) => <circle key={`${x}-${y}`} cx={x} cy={y} r={r} />)}
+    </svg>
+  );
 }

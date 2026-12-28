@@ -355,7 +355,8 @@ test('記事ページは、除菌済みの文字列だけを描く', () => {
   assert.ok(injected.length > 0);
   for (const expr of injected) {
     assert.ok(
-      expr === 'article.html' || expr.startsWith('jsonForScript('),
+      // phraseHtml は、見出しに折り返しの印を入れるだけ（文字も札も増やさない。tests/phrase.test.ts）
+      expr === 'phraseHtml(article.html)' || expr.startsWith('jsonForScript('),
       `生のHTMLを直接描いている: ${expr}`,
     );
   }

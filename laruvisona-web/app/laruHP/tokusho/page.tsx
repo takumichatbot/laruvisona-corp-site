@@ -43,7 +43,7 @@ export default function TokushoPage() {
       <header className="border-b border-white/10 bg-[#0f172a]/80 backdrop-blur-xl">
         <div className="max-w-4xl mx-auto px-6 py-4 flex items-center gap-4">
           <Link href="https://laruhp.com/" className="flex items-center gap-2">
-            <LaruHpLogo plate className="w-10" sizes="40px" />
+            <LaruHpLogo dark size={20} />
           </Link>
           <span className="text-slate-600">/</span>
           <span className="text-slate-400 text-sm">特定商取引法に基づく表記</span>

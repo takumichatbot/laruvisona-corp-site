@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowUpRight, Layers3 } from 'lucide-react';
+import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
 import { LP_SHOWCASE } from '@/lib/lp-showcase';
 import { useHeroMotion } from './hero-motion';
 const Sculpture = dynamic(() => import('./SiteSculpture'), { ssr: false });
@@ -163,7 +164,8 @@ export default function Showcase() {
           <span>{current.label}</span>
           {current.copy}
         </p>
-        <Link href={`/laruHP/studio?industry=${current.id}`}>
+        {/* 制作スタジオは laruvisona.jp にある。相対で書くと、案内ページを開いただけで先読みがホストをまたいで失敗する（2026-12-28） */}
+        <Link href={`${LARUHP_APP_ORIGIN}/laruHP/studio?industry=${current.id}`}>
           この業種で作る
           <ArrowUpRight size={16} />
         </Link>

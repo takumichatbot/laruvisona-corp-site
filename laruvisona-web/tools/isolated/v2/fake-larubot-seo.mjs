@@ -35,6 +35,8 @@ const ARTICLES = [
   { id: 9101, slug: 'first-article', title: 'はじめての外壁塗装で知っておきたいこと', meta_description: '外壁塗装の時期と費用の目安をまとめました。', content_html: PARTS(false), parts_html: PARTS(true), thumbnail_url: `${IMG}/first_thumb.webp`, lead_image_url: `${IMG}/first.webp`, published_at: '2026-12-20T01:00:00.000000', updated_at: '2026-12-21T01:00:00.000000' },
   { id: 9102, slug: 'second-article', title: '屋根の点検は、いつ頼むとよいか', meta_description: '台風の前後に見ておきたい場所。', content_html: '<h2>見る場所</h2><p>棟とといを見ます。</p>', published_at: '2026-12-18T01:00:00.000000', updated_at: '2026-12-18T01:00:00.000000' },
 ];
+// 記事の終わりの案内（larubot の「Web の返事 19」）。当社の記事だけに付く。形は、本物の口の答えと同じ
+const INVITE = { key: 'chat', title: 'この話を、自分のホームページで試す', text: 'ホームページの URL を入れると、AI がページを読んで、あなたの会社のことに答えはじめます。登録もカードも要りません。', label: '登録なしで試す', url: 'https://larubot.tokyo/try?utm_source=laruvisona&utm_medium=article' };
 // 会社のブログ（laruvisona.jp/blog）が読む口の記事。3 本目は、larubot 側が直す前の本文の形（題の h1・入れ物の div）：HP の側で、札が文字にならないことを確かめる
 const BLOG = [
   ...ARTICLES,
@@ -149,7 +151,7 @@ export function createSeo({ secret }) {
       if (one && req.method === 'GET') {
         const x = BLOG.find((y) => y.slug === decodeURIComponent(one[2]));
         if (!x) return json(404, { success: false, error: 'not_found' });
-        return json(200, { success: true, article: { slug: x.slug, title: x.title, meta_description: x.meta_description, thumbnail_url: x.thumbnail_url ?? null, lead_image_url: x.lead_image_url ?? '', published_date: x.published_at, updated_at: x.updated_at, content: bodyOf(x, url), content_format: 'html' } });
+        return json(200, { success: true, article: { slug: x.slug, title: x.title, meta_description: x.meta_description, thumbnail_url: x.thumbnail_url ?? null, lead_image_url: x.lead_image_url ?? '', published_date: x.published_at, updated_at: x.updated_at, content: bodyOf(x, url), content_format: 'html', invite: x.slug === 'first-article' ? INVITE : null } });
       }
       const blog = /^\/blog\/([^/]+)\/([^/]+)$/.exec(url.pathname);
       if (blog && req.method === 'GET') {

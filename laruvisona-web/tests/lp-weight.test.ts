@@ -111,3 +111,9 @@ test('案内ページの画像は、必要になるまで読まない', () => {
   // 背景画像（属性で遅延できない）も持ち込まない
   assert.equal(/backgroundImage:/.test(lp), false, '背景画像で重い絵を読んでいる');
 });
+
+test('案内ページ（laruhp.com）から制作スタジオへの行き先は、ホストから書く（相対で書くと、開いただけで先読みがホストをまたいで失敗し、お客さまの画面にエラーが残る）', () => {
+  for (const f of ['app/laruHP/page.tsx', 'components/lp/Showcase.tsx', 'components/lp/HeroExperience.tsx', 'components/lp/CreationLab.tsx']) {
+    assert.doesNotMatch(read(f), /href=(?:"|\{["'`])\/laruHP\//, f);
+  }
+});

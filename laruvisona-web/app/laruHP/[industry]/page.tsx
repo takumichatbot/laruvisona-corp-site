@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import Phrase from '@/components/Phrase';
+import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowUpRight, Check, Globe2, LayoutTemplate, MessageSquare, Search } from 'lucide-react';
@@ -201,7 +203,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
-          <Link href="https://laruhp.com/" className="text-lg font-black tracking-[-0.05em]">LARU <span className="text-sky-600">HP</span></Link>
+          <Link href="https://laruhp.com/"><LaruHpLogo /></Link>
           <Link href={sample} className="rounded-full bg-slate-950 px-5 py-2.5 text-sm font-bold text-white">見本を見る</Link>
         </div>
       </header>
@@ -211,7 +213,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
           <div className="absolute inset-0 opacity-40" aria-hidden="true" style={{ backgroundImage: 'radial-gradient(circle at 80% 10%, #0284c7 0, transparent 34%), radial-gradient(circle at 8% 90%, #334155 0, transparent 30%)' }} />
           <div className="relative mx-auto max-w-6xl">
             <p className="mb-7 text-xs font-bold tracking-[0.18em] text-sky-300">{d.name}向けの設計</p>
-            <h1 className="max-w-4xl text-4xl font-black leading-[1.25] tracking-[-0.055em] md:text-7xl">{d.lead}</h1>
+            <h1 className="max-w-4xl text-4xl font-black leading-[1.25] tracking-[-0.055em] md:text-7xl"><Phrase>{d.lead}</Phrase></h1>
             <p className="mt-8 max-w-2xl text-base leading-8 text-slate-300 md:text-lg">{d.intro}</p>
             <div className="mt-10 flex flex-wrap gap-3">
               <Link href={`https://laruvisona.jp/laruHP/studio?industry=${industry}`} className="inline-flex items-center gap-3 rounded-full bg-white px-6 py-3.5 text-sm font-bold text-slate-950">完成像を作ってみる <ArrowUpRight size={17} /></Link>
@@ -224,11 +226,11 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
         {detail && (
           <section className="mx-auto max-w-6xl px-5 py-20 md:py-28">
             <p className="text-xs font-bold tracking-[0.16em] text-sky-700">{d.name}でよくあること</p>
-            <h2 className="mt-4 max-w-3xl text-3xl font-black leading-tight tracking-[-0.04em] md:text-5xl">たいてい、<br />同じところで止まっている。</h2>
+            <h2 className="mt-4 max-w-3xl text-3xl font-black leading-tight tracking-[-0.04em] md:text-5xl">たいてい、<br /><Phrase>同じところで止まっている。</Phrase></h2>
             <div className="mt-12 grid gap-5 md:grid-cols-3">
               {detail.problems.map(p => (
                 <article key={p.q} className="rounded-3xl border border-slate-200 bg-white p-7 shadow-[0_18px_60px_rgba(15,23,42,.06)]">
-                  <h3 className="text-base font-bold leading-7">{p.q}</h3>
+                  <h3 className="text-base font-bold leading-7"><Phrase>{p.q}</Phrase></h3>
                   <p className="mt-4 text-sm leading-7 text-slate-600">{p.a}</p>
                 </article>
               ))}
@@ -247,7 +249,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
               {(detail ? detail.musts : d.sections.map(s => ({ title: s, why: '' }))).map((m, index) => (
                 <article key={m.title} className="rounded-3xl border border-slate-200 bg-[#f7f8fb] p-6">
                   <span className="text-xs font-bold text-sky-700">0{index + 1}</span>
-                  <h3 className="mt-6 text-lg font-bold leading-7">{m.title}</h3>
+                  <h3 className="mt-6 text-lg font-bold leading-7"><Phrase>{m.title}</Phrase></h3>
                   {m.why && <p className="mt-3 text-sm leading-7 text-slate-600">{m.why}</p>}
                 </article>
               ))}
@@ -311,7 +313,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
         {detail && (
           <section className="mx-auto max-w-6xl px-5 py-20 md:py-28">
             <p className="text-xs font-bold tracking-[0.16em] text-sky-700">よくいただく質問</p>
-            <h2 className="mt-4 text-3xl font-black tracking-[-0.04em] md:text-5xl">{d.name}の方から、<br />実際に聞かれること。</h2>
+            <h2 className="mt-4 text-3xl font-black tracking-[-0.04em] md:text-5xl"><Phrase>{`${d.name}の方から、`}</Phrase><br />実際に聞かれること。</h2>
             <dl className="mt-12 space-y-4">
               {detail.faq.map(f => (
                 <div key={f.q} className="rounded-3xl border border-slate-200 bg-white p-7">
@@ -333,7 +335,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
             ].map(({ Icon, title, text }) => (
               <article key={title} className="rounded-3xl bg-slate-950 p-7 text-white">
                 <Icon size={24} className="text-sky-300" />
-                <h3 className="mt-10 text-lg font-bold">{title}</h3>
+                <h3 className="mt-10 text-lg font-bold"><Phrase>{title}</Phrase></h3>
                 <p className="mt-3 text-sm leading-7 text-slate-300">{text}</p>
               </article>
             ))}
@@ -360,7 +362,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
         <section className="bg-sky-700 px-5 py-20 text-white">
           <div className="mx-auto max-w-4xl text-center">
             <p className="text-sm font-bold text-sky-100">HP単体プラン 月額 {PLANS[0].monthly.toLocaleString('ja-JP')}円（税別）から</p>
-            <h2 className="mt-5 text-3xl font-black tracking-[-0.04em] md:text-5xl">{d.name}の完成像を、<br />その場で確かめる。</h2>
+            <h2 className="mt-5 text-3xl font-black tracking-[-0.04em] md:text-5xl"><Phrase>{`${d.name}の完成像を、`}</Phrase><br />その場で確かめる。</h2>
             <p className="mx-auto mt-6 max-w-xl text-sm leading-7 text-sky-100">{TERMS.firstMonthFree}。{TERMS.cancelNote}。料金と契約条件を確認してから申し込めます。</p>
             <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Link href={`https://laruvisona.jp/laruHP/studio?industry=${industry}`} className="inline-flex items-center gap-3 rounded-full bg-white px-7 py-4 font-bold text-sky-800">制作スタジオを開く <ArrowUpRight size={18} /></Link>

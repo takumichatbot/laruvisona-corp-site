@@ -1,3 +1,4 @@
+import Phrase from '@/components/Phrase';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ARTICLE_PAGE_SIZE, keepStaleWhenUnreachable, listArticlePage, type ArticlePage } from '@/lib/laruseo-articles';
@@ -116,7 +117,7 @@ export function BlogListView({ data }: { data: ArticlePage }) {
                         </time>
                       )}
                       <h2 className="text-base font-bold leading-snug text-white group-hover:text-sky-300 transition-colors">
-                        {a.title}
+                        <Phrase>{a.title}</Phrase>
                       </h2>
                       {a.description && (
                         <p className="text-sm leading-relaxed text-slate-400 line-clamp-3">{a.description}</p>

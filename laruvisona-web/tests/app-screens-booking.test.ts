@@ -6,6 +6,7 @@ import { AppFail, type Block, type Screen } from '../lib/app-screens/wire.ts';
 import { hpRegistry } from '../lib/app-screens/hp/index.ts';
 import { defaultSchedule } from '../lib/scheduling/config.ts';
 import type { HpContext } from '../lib/hp-account/context.ts';
+import { memDb } from './_mem-db.ts';
 
 // アプリの予約の画面：お店の人が入れる予約と、受け付けない時間・知らせから 1 件を開く・設置の「済み」（2026-12-27）
 
@@ -106,4 +107,19 @@ test('予約の欄を用意する：予約の節が 2 枚目のページにあ�
   const publish = (on: boolean) => { const { env } = envOf('admin', {}, site(put.blocks_json, on)); return { ...env, ctx: { ...env.ctx, db, service: () => db } as unknown as HpContext }; };
   const ready = async (on: boolean) => ((await hpRegistry.screen('hp.publish', publish(on))).blocks.find((b) => b.type === 'steps' && /影響が出る/.test(b.title ?? '')) as Extract<Block, { type: 'steps' }>).items.find((x) => /予約/.test(x.title));
   const off = await ready(false); assert.deepEqual([off?.title, off?.done, off?.action?.label, off?.action?.open], ['予約の受け付けが、始まっていません', false, '予約管理を開く', { screen: 'hp.booking', params: { site: SITE, tab: 'share' } }]); assert.equal((await ready(true))?.done, true);
+});
+
+test('LARUbot・LARU CALL の画面から、サイトを書かずに開く：予約は、受け付けているサイト。サイトが無い会社には、作る入口（管理者だけ）', async () => {
+  const S2 = '44444444-4444-4444-8444-444444444444', sites = [{ id: S2, name: '新しい店' }, { id: SITE, name: '店' }];
+  const bare = (perm: 'admin' | 'member', rows: unknown[], tables: Record<string, Array<Record<string, unknown>>>) => {
+    const a = envOf(perm, {}, (c) => (c.path === '/api/sites' ? ok({ sites: rows }) : undefined));
+    return { ...a, env: { ...a.env, params: {}, ctx: { ...a.env.ctx, service: () => memDb(tables) } as unknown as HpContext } as Env };
+  };
+  const tables = { sites: [{ id: S2, name: '新しい店', slug: 'b', published: true, company_public_id: 'cmp_a', created_at: '2026-12-02' }, { id: SITE, name: '店', slug: 'a', published: true, company_public_id: 'cmp_a', created_at: '2026-12-01' }],
+    hp_booking_calendars: [{ site_id: SITE, version: 3, config: { ...defaultSchedule(), enabled: true } }] };
+  const a = bare('admin', sites, tables), sc = await hpRegistry.screen('hp.booking', a.env);
+  assert.equal(sc.title, '予約管理'); assert.ok(a.calls.some((c) => c.path.startsWith(`/api/sites/${SITE}/schedule`)), '受け付けているサイトを開く'); assert.deepEqual(a.env.params, {}, '元の行き先は変えない');
+  // どのサイトも受け付けていなければ、新しく直したサイト
+  const n = bare('admin', sites, { sites: tables.sites, hp_booking_calendars: [] }); await hpRegistry.screen('hp.booking', n.env).catch(() => null); assert.ok(n.calls.some((c) => c.path.startsWith(`/api/sites/${S2}/schedule`)), '一覧の先頭');
+  for (const [perm, can] of [['admin', true], ['member', false]] as const) { const none = await hpRegistry.screen('hp.booking', bare(perm, [], { sites: [] }).env); const b = none.blocks[0]; assert.deepEqual([none.blocks.length, b.type === 'note' && !!b.action], [1, can], perm); }
 });

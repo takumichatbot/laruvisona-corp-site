@@ -8,6 +8,7 @@ import SiteWords from '@/components/SiteWords';
 import SampleExtras from '@/components/laruhp/SampleExtras';
 import SampleReserve from '@/components/laruhp/SampleReserve';
 import { isLaruHpHost, LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
+import { phraseHtml } from '@/lib/phrase';
 import { publicLook } from '@/lib/public-look';
 import { stripDuplicateHeadMeta } from '@/lib/published-html';
 import { SAMPLE_OF_INDUSTRY } from '@/lib/samples/paths';
@@ -67,7 +68,7 @@ export default async function SamplePage(props: Props) {
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: SAMPLE_STUB_JS }} />
-      {post ? <PostArticle {...post} /> : reserve ? <SiteFrame look={publicLook(sampleHtml(sample))} siteName={sample.name} home={base} paper><SampleReserve slug={sample.slug} booking={sample.booking!} /></SiteFrame> : <PublishedSite html={stripDuplicateHeadMeta(view.html).replace(/<img\s/, '<img fetchpriority="high" loading="eager" ')} style={{ minHeight: '100vh' }} />}
+      {post ? <PostArticle {...post} /> : reserve ? <SiteFrame look={publicLook(sampleHtml(sample))} siteName={sample.name} home={base} paper><SampleReserve slug={sample.slug} booking={sample.booking!} /></SiteFrame> : <PublishedSite html={(view.lang ? (h: string) => h : phraseHtml)(stripDuplicateHeadMeta(view.html).replace(/<img\s/, '<img fetchpriority="high" loading="eager" '))} style={{ minHeight: '100vh' }} />}
       {view && view.langs.length > 0 && <SiteWords words={view.words} langs={view.langs} />}
       <SampleExtras name={view?.name ?? sample.name} note={sample.note} lang={view?.lang ?? null} chat={view?.chat ?? null}
         make={SAMPLE_OF_INDUSTRY[sample.industry] === sample.slug ? `${LARUHP_APP_ORIGIN}/laruHP/studio?industry=${sample.industry}&sample=${sample.slug}` : null}

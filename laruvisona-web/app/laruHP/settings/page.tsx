@@ -546,7 +546,7 @@ export default function SettingsPage() {
                   <img src={brandLogoUrl} alt="ロゴプレビュー" className="h-8 w-auto max-w-[120px] object-contain rounded border border-gray-200" />
                 )}
                 {!brandLogoUrl && (
-                  <LaruHpLogo className="w-8" sizes="32px" />
+                  <LaruHpLogo size={18} />
                 )}
                 <span className="text-xs text-gray-500">現在のロゴ</span>
               </div>

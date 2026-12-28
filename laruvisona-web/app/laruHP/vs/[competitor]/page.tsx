@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import Phrase from '@/components/Phrase';
 import Link from 'next/link';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
@@ -150,7 +151,7 @@ export default async function VsPage({ params }: { params: Promise<{ competitor:
       <header className="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-xl border-b border-sky-100 shadow-sm">
         <div className="max-w-5xl mx-auto px-6 py-4 flex justify-between items-center">
           <Link href="https://laruhp.com/" className="flex items-center gap-3">
-            <LaruHpLogo className="w-14 md:w-16" sizes="(min-width: 768px) 64px, 56px" />
+            <LaruHpLogo />
           </Link>
           <Link href="https://laruhp.com/plans" className="bg-sky-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm hover:bg-sky-500 transition-all">
             料金を見る →
@@ -187,7 +188,7 @@ export default async function VsPage({ params }: { params: Promise<{ competitor:
                 <div className="flex items-start gap-3">
                   <span className="mt-0.5 flex-shrink-0 w-6 h-6 rounded-full bg-sky-100 text-sky-700 text-xs font-bold flex items-center justify-center">{i + 1}</span>
                   <div>
-                    <h2 className="font-bold text-gray-900 mb-1">{item.point}</h2>
+                    <h2 className="font-bold text-gray-900 mb-1"><Phrase>{item.point}</Phrase></h2>
                     <p className="text-gray-500 text-sm leading-relaxed mb-3">{item.why}</p>
                     <p className="text-gray-800 text-sm leading-relaxed bg-sky-50 border border-sky-100 rounded-xl p-3">
                       <span className="font-bold text-sky-700 mr-1">LARU HP:</span>
@@ -200,7 +201,7 @@ export default async function VsPage({ params }: { params: Promise<{ competitor:
           </div>
 
           <section className="bg-white border border-gray-200 rounded-2xl p-6 mb-12">
-            <h2 className="font-bold text-gray-900 mb-2">{data.name} のほうが向いている場合</h2>
+            <h2 className="font-bold text-gray-900 mb-2"><Phrase>{`${data.name} のほうが向いている場合`}</Phrase></h2>
             <p className="text-gray-600 text-sm leading-relaxed">{data.betterFor}</p>
             <p className="text-gray-500 text-sm leading-relaxed mt-3">
               LARU HPが向いているのは、<strong>公開したあとに自分で育てたい</strong>方と、
@@ -210,7 +211,7 @@ export default async function VsPage({ params }: { params: Promise<{ competitor:
           </section>
 
           <div className="bg-gradient-to-br from-sky-600 to-indigo-600 rounded-2xl p-8 md:p-10 text-center text-white mb-10">
-            <h2 className="text-2xl font-black mb-3">先に、できあがりを見てから決める</h2>
+            <h2 className="text-2xl font-black mb-3"><Phrase>先に、できあがりを見てから決める</Phrase></h2>
             <p className="text-sky-100 text-sm mb-7">
               業種と屋号を入れると、たたき台がその場で出ます。申し込みの前に見られます。
             </p>

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import Phrase from '@/components/Phrase';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
 import { ARTICLES } from './articles-data';
@@ -43,7 +44,7 @@ export default function ArticlesPage() {
       <header className="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-xl border-b border-sky-100 shadow-sm">
         <div className="max-w-5xl mx-auto px-6 py-4 flex justify-between items-center">
           <Link href="https://laruhp.com/" className="flex items-center gap-3">
-            <LaruHpLogo className="w-14 md:w-16" sizes="(min-width: 768px) 64px, 56px" />
+            <LaruHpLogo />
           </Link>
           <Link href="https://laruvisona.jp/laruHP/studio" className="bg-sky-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm hover:bg-sky-500 transition-all">
             制作を試す
@@ -64,7 +65,7 @@ export default function ArticlesPage() {
           <Link href={`https://laruhp.com/articles/${featured.slug}`} className="block mb-10 group">
             <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden hover:border-sky-200 hover:shadow-md transition-all">
               <div className="bg-gradient-to-br from-sky-500 to-indigo-600 h-44 flex items-center justify-center px-10">
-                <h2 className="text-white text-xl font-black leading-snug text-center">{featured.title}</h2>
+                <h2 className="text-white text-xl font-black leading-snug text-center"><Phrase>{featured.title}</Phrase></h2>
               </div>
               <div className="p-6">
                 <div className="flex items-center gap-3 mb-3">
@@ -92,7 +93,7 @@ export default function ArticlesPage() {
                     </span>
                     <span className="text-[10px] text-gray-400">{formatDate(article.publishedAt)}</span>
                   </div>
-                  <h3 className="font-bold text-gray-900 text-sm leading-snug mb-2 flex-1">{article.title}</h3>
+                  <h3 className="font-bold text-gray-900 text-sm leading-snug mb-2 flex-1"><Phrase>{article.title}</Phrase></h3>
                   <p className="text-gray-500 text-xs leading-relaxed line-clamp-2 mb-3">{article.description}</p>
                   <div className="flex items-center justify-between mt-auto">
                     <div className="flex gap-1.5 flex-wrap">

@@ -18,7 +18,8 @@ async function check(name, fn) {
   catch (e) { failures.push(name); console.log(`NG｜${name}｜${String(e.message).slice(0, 600)}`); }
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
-const get = async (p) => { const r = await fetch(`${API}${p}`, { redirect: 'manual' }); return { status: r.status, text: await r.text() }; };
+// 見出しに入る、折り返しの印（lib/phrase.ts）は外して見る
+const get = async (p) => { const r = await fetch(`${API}${p}`, { redirect: 'manual' }); return { status: r.status, text: (await r.text()).replaceAll('\u200b', '').replaceAll(' data-ph', '') }; };
 // 開発サーバーは、初めて開くページをその場で組み立てる（数十秒かかることがある）。先に 1 回開いておく
 for (const p of ['/blog', '/blog/first-article']) await fetch(`${API}${p}`).then((r) => r.text()).catch(() => undefined);
 // 記事の本文（<div class="article-body …"> の中）だけを取り出す。本文に div は残らない（入れ物の札は外す）ので、最初の </div> までが本文
@@ -70,6 +71,14 @@ await check('直す前の本文の形（題の h1・入れ物の div）が届い
   assert(inBody === 0, `本文の頭に、題と同じ見出しが残っている（題が 2 回並ぶ）。ページ全体 ${titles} 回`);
   const all = imgs(r.text).filter((i) => i.src.startsWith(IMG));
   assert(all.length === 1 && all[0].src === `${IMG}/old.webp`, `記事の絵 ${JSON.stringify(all.map((i) => i.src))}`);
+});
+
+await check('記事の終わりの案内：付いている記事だけ、「お問い合わせ」の上に出る。行き先は変えない。付いていない記事は、いままでどおり', async () => {
+  const at = first.indexOf('data-testid="article-invite"'), contact = first.indexOf('ご相談はいつでもどうぞ');
+  assert(at > 0 && at < contact, `案内の場所 ${at} / ${contact}`); const box = first.slice(at, contact);
+  assert(box.includes('この話を、自分のホームページで試す') && box.includes('登録もカードも要りません。') && box.includes('登録なしで試す'), box.slice(0, 400));
+  assert(box.includes('href="https://larubot.tokyo/try?utm_source=laruvisona&amp;utm_medium=article"'), `行き先 ${box.match(/href="[^"]+"/)?.[0]}`);
+  const other = (await get('/blog/old-shape')).text; assert(!other.includes('article-invite') && other.includes('ご相談はいつでもどうぞ'), '付いていない記事に出ている');
 });
 
 await check('部品の見た目：larubot の写し（答えの地・箇条書きの余白の直しも）が、ページの CSS に入っている。色は、このページの暗い地の色', async () => {
