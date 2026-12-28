@@ -23,6 +23,7 @@ import { exampleFor } from '@/lib/studio-start';
 import { factsFromIntake, hasFacts, normalizeBusinessFacts } from '@/lib/business-facts';
 import { editStudioBlock, isStarterSamplePhoto } from '@/lib/studio-image';
 import { exportToHTML } from '@/lib/html-export';
+import { phraseHtml } from '@/lib/phrase';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import { siteContentMaterial } from '@/lib/site-content';
 import { billingNoteAfterDeletion, billingNoteBeforeDeletion } from '@/lib/account-deletion-copy';
@@ -3615,7 +3616,8 @@ function showPreview(p: { id: string; name: string; pages: Page[]; meta: Meta; l
   const tabs = names.length < 2 ? null : h('div', { class: 'preview-pages', role: 'group', 'aria-label': '見るページ', 'data-testid': 'preview-pages' },
     ...names.map((name, i) => h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', 'data-testid': `preview-page-${i}`, onClick: () => show(i) }, name)));
   const show = (i: number) => {
-    frame.srcdoc = withAssetOrigin(previewFrames(names.length < 2 ? html : previewPage(html, i)));
+    // 見出しは、公開したページと同じ所（文節の切れ目）で折る（lib/phrase.ts）
+    frame.srcdoc = withAssetOrigin(phraseHtml(previewFrames(names.length < 2 ? html : previewPage(html, i))));
     tabs?.querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', k === i ? 'true' : 'false'));
   };
   show(0);
