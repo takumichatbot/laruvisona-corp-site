@@ -6,18 +6,18 @@
  * dark：濃い面（規約・編集の画面の帯）に置くとき。
  */
 export default function LaruHpLogo({ size = 23, dark = false, alt = 'LARU HP' }: { size?: number; dark?: boolean; alt?: string }) {
-  const accent = dark ? '#7dd3fc' : '#0284c7';
+  const accent = dark ? '#7dd3fc' : '#0284c7', dot = Math.round(size / 4);
   return (
     <span
       role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true}
       style={{
-        display: 'inline-flex', alignItems: 'center', gap: '0.2em', flexShrink: 0, whiteSpace: 'nowrap', lineHeight: 1.2,
+        display: 'inline-flex', alignItems: 'center', gap: '0.2em', flexShrink: 0, whiteSpace: 'nowrap', lineHeight: 1,
         fontFamily: 'Arial, "Hiragino Kaku Gothic ProN", sans-serif', fontSize: size, fontWeight: 750, letterSpacing: '-0.058em',
         color: dark ? '#fff' : '#0f172a',
       }}
     >
       LARU<span style={{ fontWeight: 400, color: accent }}>HP</span>
-      <i style={{ width: '0.25em', height: '0.25em', borderRadius: '50%', background: accent, alignSelf: 'flex-start', marginTop: '0.32em' }} />
+      <i style={{ width: dot, height: dot, borderRadius: '50%', background: accent, alignSelf: 'flex-start' }} />
     </span>
   );
 }
