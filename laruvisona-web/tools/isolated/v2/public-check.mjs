@@ -307,7 +307,7 @@ await check('ページを足したサイト：ページごとの URL（題・正
   await p5.screenshot({ path: `${OUT}/pages-about.png` });
   await p5.locator('.lhp-btn-cta:visible').first().click(); await p5.waitForURL(`${url}#contact`);
   await until(async () => (await near()) < 140, `お問い合わせの所まで動かない（${await near()}）`, 6000);
-  await p5.goBack(); eq(p5.url(), `${url}/about`, '戻る'); await p5.goBack(); eq(p5.url(), url, 'もう一度戻る'); await p5.goBack(); eq(p5.url(), 'about:blank', '前のサイトへ帰れる');
+  await p5.goBack(); eq(p5.url(), `${url}/about`, '戻る'); await p5.waitForTimeout(500); await p5.goBack(); eq(p5.url(), url, 'もう一度戻る'); await p5.waitForTimeout(500); await p5.goBack(); eq(p5.url(), 'about:blank', '前のサイトへ帰れる');
   await p5.goto(url, { waitUntil: 'load' }); await p5.locator('.lhp-btn-primary:visible').first().click(); await p5.waitForURL(`${url}/about`);
   eq([(await fetch(`${url}/about`)).status, (await fetch(`${url}/ABOUT`)).status, (await fetch(`${url}/nai`)).status, (await fetch(`${url}/shop`)).status], [200, 200, 404, 200], '開ける・無いページは 404・ショップは今までどおり');
   const map = await (await fetch(`${url}/sitemap.xml`)).text(); assert(map.includes(`<loc>${url}/about</loc>`), 'サイトマップに、2 ページ目が無い');

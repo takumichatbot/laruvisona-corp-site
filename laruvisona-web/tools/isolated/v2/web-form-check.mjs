@@ -49,7 +49,7 @@ await check('保存すると「LARUbot とつなぐ」も選べる。届け先�
 });
 
 await check('つなぐ：保存するとつながって、受付とお返事の画面を開ける。項目の欄はしまう。完成像は、つないだ形になる', async () => {
-  await box.locator('input[value="larubot"]').check(); is((await box.innerText()).includes('保存すると、つながります。'), await box.innerText()); is(await p.locator('[data-field-key="items"]').count() === 0, '項目の欄');
+  await box.locator('input[value="larubot"]').check(); await box.getByText('保存すると、つながります。').waitFor({ timeout: 5000 }); is(await p.locator('[data-field-key="items"]').count() === 0, '項目の欄');
   await save(); await box.getByText('LARUbot とつながっています。').waitFor({ timeout: 30000 }); is((await box.innerText()).includes('サイトを公開すると、受け付けが始まります。'), await box.innerText());
   const links = await box.locator('a').evaluateAll((xs) => xs.map((x) => `${x.textContent}|${x.href}|${x.target}`)); is(links.length === 2 && links[0].startsWith('フォームの受付を見る|https://larubot.tokyo/crm/webforms/inbox|_blank') && /^項目・自動のお返事などを直す\|https:\/\/larubot\.tokyo\/crm\/webforms\/open\/[\w-]+\|_blank$/.test(links[1]), links);
   const f = (await (await fetch(`${BOT}/__test/site-forms`)).json()).forms.at(-1); is(f.def.title === `お問い合わせ（${NAME}）` && f.def.fields.length === 5 && f.active === false, f.def);
