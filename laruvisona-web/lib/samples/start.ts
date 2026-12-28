@@ -10,6 +10,7 @@ import type { IntakeAnswers } from '@/lib/studio-schema';
 import { kissa } from './kissa';
 import { kurashi } from './kurashi';
 import { ryokan } from './ryokan';
+import { yuian } from './yuian';
 import type { SampleSite } from './types';
 
 /** 見本ごとの直し。その見本だけの言い方を、同じ業種のどのお店でも使える言い方にする */
@@ -22,6 +23,8 @@ type Start = {
   say?: Record<string, string>;
 };
 const START: Record<string, { sample: SampleSite; how: Start }> = {
+  // 予約の欄は「ご予約」のページに 1 つ（はじめのページの分は外す。ボタンは、そのページへ行く）
+  yuian: { sample: yuian, how: { drop: ['t4'], say: { 't2:切ってから、毎日がはじまる': '大切にしていること', 't5:お知らせと、髪の話': 'お知らせ', 'm1:時間を選ぶ': 'この内容で予約する', 's2:朝の、乾かし方': 'お手入れのしかた', 'y2:予約から、当日まで': 'ご予約の流れ' } } },
   ryokan: { sample: ryokan, how: { say: { 'd1:山で採れたものを、山で食べる': 'お食事', 'r4:ないもの': 'ご用意のないもの'} } },
   kurashi: { sample: kurashi, how: {
     pages: { works: { name: 'お仕事の例', path: '/works' }, how: { name: 'ご依頼の流れ', path: '/flow' }, soudan: { name: 'ご相談', path: '/contact' } },
@@ -86,6 +89,10 @@ export function makeFromSample(slug: string, intake: IntakeAnswers): { name: str
       // 見本の項目（部屋・豆の名前など）は持ち込まない。何を聞くかは、フォームの編集で足せる
       case 'contact': delete d.items; Object.assign(d, { heading: 'お問い合わせ', subtext: `ご用件をお送りください。${phone ? `お電話（${phone}）でも承ります。` : ''}`, fields: ['name', 'email', 'phone', 'message'], buttonText: '送信する', thankYouMessage: '' }); break;
       case 'news': break;
+      // 人：見本の顔・名前・経歴は持ち込まない（1 人分の書き方だけ）
+      case 'team': d.items = [{ photo: '', name: '【例】お名前', role: '【例】担当', bio: '【例】得意なことや、お休みの曜日を書きます' }]; break;
+      // 予約：すぐ使える「希望日時を受け取る」形で始める（空いている時間から選ぶ形は、予約の設定をしてから。lib/studio-start.ts と同じ中身）
+      case 'booking': Object.assign(d, { mode: 'simple', heading: 'ご予約', subtext: '希望日時をお送りください。確認後にご連絡します。', serviceTypes: [], timeSlots: ['10:00', '11:00', '13:00', '14:00', '15:00', '16:00', '17:00'], buttonText: '希望日時を送る' }); break;
       default: return null;   // 中身を確かめていない節は、持ち込まない
     }
     return { id: `${b.id}-${i}`, type: b.type, data: d };

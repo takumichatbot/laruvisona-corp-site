@@ -410,7 +410,7 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
     ${items.map(m => `
     <div class="lhp-team-member">
       ${m.photo ? `<div class="lhp-team-photo"><img src="${escapeHtml(photoFor(m.photo, 300))}" alt="${escapeHtml(m.name)}" /></div>`
-        : m.name ? `<div class="lhp-team-photo lhp-team-initial" aria-hidden="true">${escapeHtml(Array.from(String(m.name).trim())[0] ?? '')}</div>` : ''}
+        : m.name ? `<div class="lhp-team-photo lhp-team-initial" aria-hidden="true">${escapeHtml(Array.from(String(m.name).replace(/^【例】/, '').trim())[0] ?? '')}</div>` : ''}
       ${m.name ? `<p class="lhp-team-name">${escapeHtml(m.name)}</p>` : ''}
       ${m.role ? `<p class="lhp-team-role">${escapeHtml(m.role)}</p>` : ''}
       ${m.bio ? `<p class="lhp-team-bio">${escapeHtml(m.bio)}</p>` : ''}

@@ -361,7 +361,7 @@ function clearBlock(b: Block): Block | null {
     }
     return left ? { ...b, data: next as Block['data'] } : null;
   }
-  const list = LIST_KEY[b.type] ?? (b.type === 'tabs' ? { key: 'items', name: 'body' } : null);
+  const list = LIST_KEY[b.type] ?? (b.type === 'tabs' ? { key: 'items', name: 'body' } : b.type === 'team' ? { key: 'items', name: 'name' } : null);
   if (list && Array.isArray(data[list.key])) {
     const rows = (data[list.key] as Data[]).filter((r) => r && !isPlaceholderText(r[list.name]) && !(b.type === 'faq' && isPlaceholderText(r.a)))
       .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, cut(v)])));
