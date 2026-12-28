@@ -123,9 +123,9 @@ export default function DevEstimate({ home = false }: { home?: boolean }) {
             </fieldset>
           )}
 
-          {/* スマホ：選んでいるあいだも、目安が見えるように */}
+          {/* スマホ：選んでいるあいだも、目安が見えるように（会社のトップでは、左下の「動きを止める」のボタンに重ならない高さに） */}
           {e && (
-            <a href="#estimate-result" className="sticky bottom-3 z-10 flex items-center justify-between gap-3 rounded-xl border border-blue-400/40 bg-[#0b1220]/95 px-4 py-3 shadow-lg shadow-black/40 backdrop-blur lg:hidden">
+            <a href="#estimate-result" className={`sticky ${home ? 'bottom-[76px]' : 'bottom-3'} z-10 flex items-center justify-between gap-3 rounded-xl border border-blue-400/40 bg-[#0b1220]/95 px-4 py-3 shadow-lg shadow-black/40 backdrop-blur lg:hidden`}>
               <span className="text-xs text-slate-400">目安（税別）</span>
               <span className="text-base font-bold text-white">{short}</span>
               <span className="text-xs font-bold text-blue-300">内訳 ↓</span>

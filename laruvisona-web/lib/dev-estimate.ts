@@ -34,7 +34,7 @@ export const KINDS: { key: Kind; ask: string; title: string }[] = [
   { key: 'repair', ask: '動かない・届かない・崩れる所を、直してほしい', title: P.repair.title },
   { key: 'homepage', ask: 'ホームページを作りたい・作り直したい', title: P.homepage.title },
   { key: 'system', ask: '紙やエクセルで回している業務を、仕組みにしたい', title: P.system.title },
-  { key: 'webservice', ask: '新しいWebサービスを作りたい', title: P.webservice.title },
+  { key: 'webservice', ask: '新しいWebサービス（SaaSなど）を作りたい', title: P.webservice.title },
   { key: 'care', ask: '公開したあとの保守・運用を頼みたい', title: P.care.title },
   { key: 'unsure', ask: 'まだ決まっていない', title: '' },
 ];
