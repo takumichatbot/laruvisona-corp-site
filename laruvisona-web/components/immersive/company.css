@@ -133,6 +133,25 @@
 .lv-desktop-nav a:hover:after {
   width: 100%;
 }
+.lv-header-estimate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 45px;
+  padding: 0 20px;
+  margin-right: -20px;
+  border-radius: 2px;
+  background: #9fe3f8;
+  color: #0b2230 !important;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transition: background 0.3s;
+}
+.lv-header-estimate:hover {
+  background: #fff;
+}
 .lv-header-contact {
   display: flex;
   align-items: center;
@@ -265,6 +284,20 @@
 }
 .lv-button:hover svg {
   transform: rotate(-45deg) translateX(4px);
+}
+.lv-button-line {
+  gap: 26px;
+  background: #9fe3f81a;
+  border: 1px solid #9fe3f8;
+  color: #dff5fd !important;
+}
+.lv-button-line:hover {
+  background: #9fe3f8;
+  color: #0b2230 !important;
+}
+.lv-button-line svg,
+.lv-button-line:hover svg {
+  transform: rotate(90deg);
 }
 .lv-hero-secondary {
   font-size: 12px;
@@ -936,12 +969,6 @@
   background: var(--lv-paper);
   color: var(--lv-ink);
 }
-/* 札の中は、/services と同じ暗い地 */
-.lv-est {
-  color: #fff;
-  background: #0b1220;
-  border-radius: 18px;
-}
 .lv-service-list {
   border-top: 1px solid #82939c55;
 }
@@ -1221,6 +1248,17 @@
   .lv-logo > span {
     font-size: 21px;
     letter-spacing: -1px;
+  }
+  /* スマホの上には、見積もりのボタンだけ（相談は、最初の画面とメニューに） */
+  .lv-header-estimate {
+    margin: 0 0 0 auto;
+    min-height: 38px;
+    padding: 0 16px;
+    font-size: 12px;
+  }
+  .lv-pc-only,
+  .lv-header .lv-header-contact {
+    display: none;
   }
   .lv-header-contact {
     margin-left: auto;
@@ -1751,6 +1789,7 @@
   }
   .lv-products,
   .lv-concepts,
+  .lv-estimate,
   .lv-services {
     padding-left: 20px;
     padding-right: 20px;

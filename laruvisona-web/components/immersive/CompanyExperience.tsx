@@ -666,19 +666,17 @@ function Estimate() {
   return (
     <section className="lv-estimate lv-solid" id="estimate" aria-labelledby="estimate-title">
       <div className="lv-section-top">
-        <span className="lv-index">04 — つくると、いくら</span>
+        <span className="lv-index">04 — 見積もりはこちら</span>
         <span className="lv-small-note">連絡先の入力は要りません。</span>
       </div>
       <div className="lv-section-heading">
         <h2 id="estimate-title">
-          ボタンを選ぶだけで、
-          <br />
-          <span>目安が分かる。</span>
+          見積もりシミュレーター
         </h2>
         <p>
           ホームページも、SaaSも、業務の仕組みも。
           <br />
-          選んだ内容の金額が、その場で出ます。
+          ボタンを押すだけで、金額の目安が出ます。
         </p>
       </div>
       <div className="lv-est">
@@ -776,9 +774,11 @@ function Experience() {
         <nav aria-label="メインナビゲーション" className="lv-desktop-nav">
           <a href="#products">プロダクト</a>
           <a href="#services">制作・開発</a>
-          <a href="#estimate">料金の目安</a>
           <a href="#company">会社について</a>
         </nav>
+        <a className="lv-header-estimate" href="#estimate">
+          見積もり<span className="lv-pc-only">はこちら</span>
+        </a>
         <Link className="lv-header-contact" href="/contact">
           相談する
           <Arrow diagonal />
@@ -801,11 +801,12 @@ function Experience() {
             aria-label="スマホナビゲーション"
           >
             {[
+              ["#estimate", "見積もりはこちら"],
               ["#products", "プロダクト"],
               ["#possibilities", "つくれるもの"],
               ["#services", "制作・開発"],
-              ["#estimate", "料金の目安"],
               ["#company", "会社について"],
+              ["/contact", "相談する"],
             ].map(([href, label]) => (
               <a key={href} href={href} onClick={() => setMenu(false)}>
                 {label}
@@ -845,6 +846,10 @@ function Experience() {
                 制作・開発を相談する
                 <Arrow diagonal />
               </Link>
+              <a href="#estimate" className="lv-button lv-button-line">
+                見積もりはこちら
+                <Arrow />
+              </a>
               <a href="#products" className="lv-hero-secondary">
                 私たちがつくるもの<span>↓</span>
               </a>
