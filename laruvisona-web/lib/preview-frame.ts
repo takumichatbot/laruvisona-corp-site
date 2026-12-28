@@ -76,7 +76,15 @@ const PREVIEW_BRIDGE = `<script data-lhp-studio-bridge="">
       for (var i = 0; i < prev.length; i++) prev[i].removeAttribute('data-lhp-studio-selected');
       if (!d.id) return;
       var el = document.querySelector('[data-lhp-block="' + String(d.id).replace(/["\\\\]/g, '\\\\$&') + '"]');
-      if (el) { el.setAttribute('data-lhp-studio-selected', ''); if(d.scroll !== false) { var target=d.focus==='image' ? el.querySelector('img') : d.focus==='text' ? el.querySelector('h1,h2,h3') : el; var to=target||el; to.scrollIntoView({ block: d.align === 'start' || to.getBoundingClientRect().height > window.innerHeight * 0.8 ? 'start' : 'center', behavior: 'auto' }); } }
+      if (!el) return;
+      el.setAttribute('data-lhp-studio-selected', '');
+      if (d.scroll === false) return;
+      /* 上に貼り付いているメニューの下に、節の頭から見せる。節の頭から出して見出し（写真）まで入らないときだけ、見出しに合わせる */
+      var target = d.focus === 'image' ? el.querySelector('img') : d.focus === 'text' ? el.querySelector('h1,h2,h3') : null;
+      var bar = document.getElementById('lhp-navbar') || document.querySelector('.lhp-nav-sticky');
+      var off = bar ? bar.offsetHeight : 0, room = window.innerHeight - off, a = el.getBoundingClientRect(), b = (target || el).getBoundingClientRect();
+      var to = d.align !== 'start' && a.height < room * 0.8 ? a.top - (room - a.height) / 2 : !target || b.bottom - a.top <= room ? a.top : b.top - 20;
+      window.scrollTo(0, Math.max(0, window.pageYOffset + to - off));
     }
   });
 

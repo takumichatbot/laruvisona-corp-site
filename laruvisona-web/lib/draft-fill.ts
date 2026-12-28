@@ -219,7 +219,8 @@ const OFF = /^(?:お?休み|定休日?|休業日?|休診日?)$/;
 /** 「10:00」「10:30」は、「10 時」「10 時半」と書いてあれば、書いてあるものとして扱う */
 const clock = (t: string) => t.normalize('NFKC').replace(/(\d{1,2}):00/g, '$1時').replace(/(\d{1,2}):30/g, '$1時半').replace(/(\d{1,2})時30分/g, '$1時半').replace(/(\d)\s+(?=[時分円名人件回枚台歳年月日])/g, '$1');
 const plain = (v: unknown, max: number) => {
-  const t = typeof v === 'string' ? cleanIncomingText(v).trim() : '';
+  // 金額や時間を外したあとの、空のかっこ（「カット（）」）は消す
+  const t = typeof v === 'string' ? cleanIncomingText(v).replace(/\s*(?:（\s*）|\(\s*\))/g, '').trim() : '';
   return !t || t.length > max || /<\/?[a-z][^>]*>/i.test(t) || isPlaceholderText(t) ? '' : t;
 };
 
