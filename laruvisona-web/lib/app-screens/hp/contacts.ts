@@ -11,7 +11,7 @@ import {
   doPath, invalid, isUuid, notFound, oneLine, shortTime, toScreen, vList, vText,
   type Action, type Block, type Row, type Screen,
 } from '../wire';
-import { listSites, siteIdOf } from './common';
+import { anySite, listSites, siteIdOf } from './common';
 
 export type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
 export type Contact = {
@@ -319,6 +319,6 @@ export async function contactCounts(e: Env, site: string): Promise<{ total: numb
 }
 
 export const contactsModule: Module = {
-  screens: { 'hp.contacts': listScreen, 'hp.contact': (e) => contactScreen(e) },
+  screens: { 'hp.contacts': anySite('hp.contacts', '問い合わせ', listScreen), 'hp.contact': (e) => contactScreen(e) },
   ops,
 };

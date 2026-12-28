@@ -18,7 +18,7 @@ import {
   AppFail, doPath, fieldError, invalid, isUuid, notFound, shortTime, toScreen, vBool, vItems, vList, vNum, vText,
   type Action, type Block, type Field, type Row, type Screen, type Values,
 } from '../wire';
-import { loadSite, siteIdOf } from './common';
+import { anySite, loadSite, siteIdOf } from './common';
 
 type Appointment = {
   id: string; service_id: string; service_name: string; staff_id: string; staff_name: string; resource_id: string | null; resource_name: string | null;
@@ -827,7 +827,7 @@ const ops: Module['ops'] = {
 
 export const bookingModule: Module = {
   screens: {
-    'hp.booking': (e) => bookingScreen(e), 'hp.booking.add': addScreen, 'hp.booking.block': blockScreen, 'hp.appointment': appointmentScreen, 'hp.appointment.move': moveScreen,
+    'hp.booking': anySite('hp.booking', '予約管理', (e) => bookingScreen(e), { booking: true }), 'hp.booking.add': addScreen, 'hp.booking.block': blockScreen, 'hp.appointment': appointmentScreen, 'hp.appointment.move': moveScreen,
     'hp.booking.hours': hoursScreen, 'hp.booking.staff': staffScreen, 'hp.booking.person': personScreen,
     'hp.booking.resources': resourcesScreen, 'hp.booking.services': servicesScreen, 'hp.booking.service': serviceScreen, 'hp.booking.rules': rulesScreen,
   },
