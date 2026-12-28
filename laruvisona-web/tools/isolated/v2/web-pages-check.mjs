@@ -38,7 +38,8 @@ await check('ページを足す：名前から URL の案が出る。足すと�
   await add('メニュー'); is(await p.locator('.pl-url input').inputValue() === 'menu', `URL の案：${await p.locator('.pl-url input').inputValue()}`);
   await p.screenshot({ path: `${OUT}/2-form.png` }); await p.locator('.pl-do').click();
   eq(await rows(), ['トップページ|最初に開くページ', 'メニュー|/menu*'], '足したあと'); is((await p.locator('.se-block-heading span').first().innerText()).includes('「メニュー」の中身'), '左の見出し');
-  await seen(/メニュー/, 'メニューの見出し'); is(await frame().locator('.lhp-hero').count() === 0, '最初のページの中身が、まだ出ている');
+  for (let i = 0; i < 60 && await frame().locator('.lhp-hero').count(); i++) await p.waitForTimeout(150);
+  is(await frame().locator('.lhp-hero').count() === 0, '最初のページの中身が、まだ出ている'); await seen(/メニュー/, 'メニューの見出し');
 });
 await check('2 ページめに節を足して、文字を入れると、完成像に出る', async () => {
   await p.locator('.se-add-block').click(); await p.locator('.se-add-option', { hasText: '会社概要・店舗情報' }).first().click(); await p.waitForTimeout(400);
