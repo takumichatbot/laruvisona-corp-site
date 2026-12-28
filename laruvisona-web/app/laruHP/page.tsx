@@ -19,6 +19,7 @@ import BrandFonts from '@/components/BrandFonts';
 import Phrase from '@/components/Phrase';
 import CreationLab from '@/components/lp/CreationLab';
 import HeroExperience from '@/components/lp/HeroExperience';
+import SampleStrip from '@/components/lp/SampleStrip';
 import { jsonForScript } from '@/lib/safe-markup';
 import { PLANS, TERMS, PRIMARY_CTA, INDUSTRIES, FAQ as FACT_FAQ, AFTER_LAUNCH, SUITE_LINKS } from '@/lib/laruhp-facts';
 import { ARTICLES } from './articles/articles-data';
@@ -119,7 +120,7 @@ export default async function LaruHPLandingPage({ searchParams }: {
           <i aria-hidden="true" />
         </Link>
         <nav aria-label="ページの案内">
-          <a href="#experience">作れるサイト</a>
+          <a href="#samples">作れるサイト</a>
           <a href="#experience">作り心地</a>
           <a href="#price">料金</a>
         </nav>
@@ -457,7 +458,7 @@ export default async function LaruHPLandingPage({ searchParams }: {
           </div>
         </section>
 
-        <section className="lp-discover lp-container" aria-labelledby="lp-discover-title">
+        <section id="samples" className="lp-discover lp-container" aria-labelledby="lp-discover-title">
           <div className="lp-section-heading">
             <div>
               <p className="lp-section-label"><span>06</span>仕事に合わせた設計から。</p>
@@ -465,6 +466,7 @@ export default async function LaruHPLandingPage({ searchParams }: {
             </div>
             <p>載せる内容、公開前に確かめること、相談や予約へのつなぎ方を業種別に整理しました。</p>
           </div>
+          <SampleStrip />
           <nav className="lp-industry-links" aria-label="業種別ホームページ作成">
             {INDUSTRIES.map(industry => <Link key={industry.id} href={`https://laruhp.com/${industry.id}`}>{industry.name}<ArrowUpRight size={14} /></Link>)}
             <Link href="https://laruhp.com/demo">業種別の見本を見る<ArrowUpRight size={14} /></Link>
@@ -487,7 +489,7 @@ export default async function LaruHPLandingPage({ searchParams }: {
 
         {/* 比較ページへの入口。書いてあるのに、どこからも辿れなかった。 */}
         <section className="lp-container" style={{ paddingBottom: '2rem' }}>
-          <p className="lp-section-label"><span>06</span>ほかの道具と迷っているなら。</p>
+          <p className="lp-section-label"><span>07</span>ほかの道具と迷っているなら。</p>
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '1rem' }}>
             {[['jimdo', 'Jimdo'], ['wix', 'Wix'], ['canva', 'Canva'], ['studio', 'STUDIO']].map(([slug, name]) => (
               <Link key={slug} href={`https://laruhp.com/vs/${slug}`} className="lp-text-link">
@@ -501,7 +503,7 @@ export default async function LaruHPLandingPage({ searchParams }: {
         <section className="lp-faq lp-container">
           <div>
             <p className="lp-section-label">
-              <span>07</span>気になることを、先に。
+              <span>08</span>気になることを、先に。
             </p>
             <h2>よくある質問</h2>
             <p>

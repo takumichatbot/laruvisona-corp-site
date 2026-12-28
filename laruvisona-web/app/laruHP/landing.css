@@ -1270,6 +1270,28 @@
   padding-top: 120px;
   padding-bottom: 120px;
 }
+/* 押すと動く見本：パソコンは 2 枚と 3 枚、スマホは横に送る */
+.lp-samples { margin-top: 54px; }
+.lp-samples h3 { font-size: clamp(18px, 2vw, 24px); font-weight: 750; letter-spacing: -.02em; line-height: 1.6; color: #15213a; }
+.lp-samples h3 span { margin-left: 12px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: #5f6d87; }
+.lp-samples ul { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 34px 24px; margin-top: 22px; }
+.lp-samples li { grid-column: span 2; }
+.lp-samples li:nth-child(-n + 2) { grid-column: span 3; }
+.lp-samples a { display: block; color: #15213a; }
+.lp-samples img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px #dfe4ec, 0 18px 40px -22px rgba(21, 33, 58, .35); transition: transform .35s cubic-bezier(.2, .7, .2, 1); }
+.lp-samples a:hover img { transform: translateY(-4px); }
+.lp-samples a > span, .lp-samples strong { display: block; }
+.lp-sample-kind { margin-top: 14px; font-size: 11px; color: #5f6d87; }
+.lp-samples strong { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 16px; }
+.lp-sample-does { margin-top: 4px; font-size: 12px; line-height: 1.7; color: #45536e; }
+.lp-samples > p { margin-top: 18px; font-size: 11px; color: #5f6d87; }
+@media (max-width: 760px) {
+  .lp-samples { margin-top: 32px; }
+  .lp-samples h3 span { display: block; margin: 2px 0 0; font-size: 12px; }
+  .lp-samples ul { display: flex; gap: 14px; margin: 12px -20px 0; padding: 4px 20px 10px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: 20px; }
+  .lp-samples li { flex: 0 0 78%; scroll-snap-align: start; }
+}
+@media (prefers-reduced-motion: reduce) { .lp-samples img { transition: none; } .lp-samples a:hover img { transform: none; } }
 .lp-industry-links {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
