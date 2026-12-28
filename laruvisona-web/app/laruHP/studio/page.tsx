@@ -184,7 +184,16 @@ function Preview({ html, device, pageId, selectedId, selectedField, onSelect, on
   selectedField: string;
   onSelect: (id: string, kind?: string) => void;
 }) {
-  const ref = useRef<HTMLIFrameElement | null>(null);
+  const srcDoc = useMemo(() => withPreviewBridge(html), [html]);
+  /* 直すたびに枠を作り直すので、新しい絵が出るまでの間、真ん中が白くなっていた（1 文字ごとにちらつく）。
+     前の枠を上に残し、下で用意した新しい枠が「描けた」と知らせてきたら、前の枠を外す。2026-12-28 */
+  const [shown, setShown] = useState('');
+  const docs = shown && shown !== srcDoc ? [srcDoc, shown] : [srcDoc];
+  const newest = useRef(srcDoc);
+  useEffect(() => { newest.current = srcDoc; }, [srcDoc]);
+  /** その枠を見せる（用意しているあいだに、もっと新しい枠になっていたら、そちらを待つ） */
+  const reveal = useCallback((doc: string) => { if (newest.current === doc) setShown(doc); }, []);
+  const frames = useRef(new Map<string, HTMLIFrameElement>());
   const scrollRef = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({width:0,height:0});
@@ -206,9 +215,7 @@ function Preview({ html, device, pageId, selectedId, selectedField, onSelect, on
    * 外から大きさをほんのわずか動かす。0.5px は目に見えない。
    */
   const repaint = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    requestAnimationFrame(() => {
+    for (const el of frames.current.values()) requestAnimationFrame(() => {
       const h = el.getBoundingClientRect().height;
       if (!h) return;
       el.style.height = `${parseFloat(el.style.height || '0') + 0.5}px`;
@@ -216,16 +223,15 @@ function Preview({ html, device, pageId, selectedId, selectedField, onSelect, on
   }, []);
 
   const post = useCallback((msg: Record<string, unknown>) => {
-    const win = ref.current?.contentWindow;
-    if (!win) return;
-    win.postMessage({ source: 'lhp-studio', ...msg }, '*');
+    for (const el of frames.current.values()) el.contentWindow?.postMessage({ source: 'lhp-studio', ...msg }, '*');
   }, []);
 
   /* 受け取るのは、この iframe の window から来たものだけ。
      生成元は「無し」になるので、origin ではなく送信元そのもので確かめる。 */
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (!ref.current || e.source !== ref.current.contentWindow) return;
+      const from = [...frames.current].find(([, el]) => e.source === el.contentWindow)?.[0];
+      if (from === undefined) return;
       const d = e.data as { source?: string; type?: string; id?: string; kind?: string; y?: number } | null;
       if (!d || d.source !== 'lhp-studio-preview') return;
       if (d.type === 'ready') {
@@ -235,6 +241,8 @@ function Preview({ html, device, pageId, selectedId, selectedField, onSelect, on
         repaint();
         if(selectedRef.current)post({type:'select',id:selectedRef.current,focus:selectedFieldRef.current==='bgImage'?'image':'text',align:'start'});
         else post({type:'scrollTo',y:scrollRef.current});
+        // 位置を合わせて描き終わるころ（2 こま後）に、前の枠と入れ替える
+        requestAnimationFrame(() => requestAnimationFrame(() => reveal(from)));
         return;
       }
       if (d.type === 'scroll') { scrollRef.current = Number(d.y) || 0; return; }
@@ -243,11 +251,9 @@ function Preview({ html, device, pageId, selectedId, selectedField, onSelect, on
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [post]);
+  }, [post, repaint, reveal]);
 
   useEffect(() => { post({ type: 'select', id: selectedId || '', focus:selectedField==='bgImage'?'image':'text',align:'start' }); }, [selectedId, selectedField, size.height, post]);
-
-  const srcDoc = useMemo(() => withPreviewBridge(html), [html]);
 
   const frameWidth=device==='sp'?390:1100;
   const scale=Math.min(1,size.width/frameWidth)||1;
@@ -281,10 +287,11 @@ function Preview({ html, device, pageId, selectedId, selectedField, onSelect, on
 
   // srcDoc の再ナビゲーションは親の「戻る」履歴を増やす。新しい隔離フレームの
   // 初期文書として置き換え、選択・スクロールは上の ready 往復で戻す。
-  return <div ref={box} className="se-frame-box">{measured && (
-    <iframe key={srcDoc} ref={ref} title="できあがりの見え方" sandbox="allow-scripts" srcDoc={srcDoc}
+  return <div ref={box} className="se-frame-box">{measured && docs.map((doc) => (
+    <iframe key={doc} ref={(el) => { const m = frames.current; if (el) m.set(doc, el); return () => { m.delete(doc); }; }} title="できあがりの見え方" sandbox="allow-scripts" srcDoc={doc}
+      onLoad={() => { window.setTimeout(() => reveal(doc), 500); }}
       style={{width:frameWidth,height:frameHeight,transform:`scale(${scale})`,transformOrigin:'top left',left:Math.max(0,(size.width-frameWidth*scale)/2)}}/>
-  )}</div>;
+  ))}</div>;
 
 }
 
