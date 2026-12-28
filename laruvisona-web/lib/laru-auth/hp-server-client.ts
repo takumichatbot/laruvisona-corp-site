@@ -44,11 +44,14 @@ export type EntitlementResult = {
 export class LarubotApiError extends OAuthError {
   readonly description: string | null;
   readonly retryAfter: number | null;
-  constructor(code: string, status: number, description: string | null = null, retryAfter: number | null = null) {
+  /** どの項目がだめだったか（larubot の fields）。ログで原因を見るため。画面には出さない */
+  readonly fields: string | null;
+  constructor(code: string, status: number, description: string | null = null, retryAfter: number | null = null, fields: string | null = null) {
     super(code, status);
     this.name = 'LarubotApiError';
     this.description = description;
     this.retryAfter = retryAfter;
+    this.fields = fields;
   }
 }
 
@@ -138,6 +141,8 @@ export function parseForm(r: Record<string, unknown>): { created: boolean; form:
 export type CalendarMember = { id: number; name: string; state: string };
 export type CalendarEvent = { ref: string; member: number; start: string; end: string; title: string; description: string; location: string };
 
+/** 日付の書き方（受け取られなかったら、次を試す） */
+const DAY_FORMS: ReadonlyArray<(day: string) => string> = [(d) => d, (d) => `${d}T00:00:00+09:00`, (d) => new Date(`${d}T00:00:00+09:00`).toISOString().replace('.000Z', 'Z')];
 const STATUS_BATCH = 500;
 /** 名簿へ一度に送れる数 */
 export const CUSTOMERS_BATCH = 100;
@@ -145,14 +150,15 @@ const STATES: PaymentsStateName[] = ['none', 'pending', 'ready', 'restricted'];
 const REASONS = ['applied', 'stale', 'duplicate'] as const;
 
 export async function larubotApiError(res: Response): Promise<LarubotApiError> {
-  let body: { error?: unknown; error_description?: unknown } = {};
+  let body: { error?: unknown; error_description?: unknown; fields?: unknown } = {};
   try { body = (await res.json()) as typeof body; } catch { /* JSON でない */ }
   const code = typeof body.error === 'string' && /^[a-z_]{1,64}$/.test(body.error)
     ? body.error
     : res.status >= 500 ? 'server_error' : `http_${res.status}`;
   const description = typeof body.error_description === 'string' ? body.error_description.slice(0, 300) : null;
   const ra = Number(res.headers.get('retry-after'));
-  return new LarubotApiError(code, res.status, description, res.headers.has('retry-after') && Number.isFinite(ra) && ra >= 0 ? ra : null);
+  const fields = body.fields && typeof body.fields === 'object' ? JSON.stringify(body.fields).slice(0, 300) : null;
+  return new LarubotApiError(code, res.status, description, res.headers.has('retry-after') && Number.isFinite(ra) && ra >= 0 ? ra : null, fields);
 }
 
 export function parsePayments(r: Record<string, unknown>, cid: string): PaymentsState {
@@ -176,6 +182,7 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
    * 使うのはエージェンシーの画面だけで、larubot の側でその scope が使えないときに、ほかの口（権利・ストア・公開先）まで止めないため
    */
   const held = new Map<string, { cached: { token: string; exp: number } | null; inflight: Promise<string> | null }>();
+  let dayForm = 0;
   const slot = (scope: string) => { let h = held.get(scope); if (!h) { h = { cached: null, inflight: null }; held.set(scope, h); } return h; };
 
   async function token(force = false, scope = HP_SERVER_SCOPE): Promise<string> {
@@ -296,7 +303,17 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
     /** その人の、予定が入っている時間（いつから・いつまで、だけ）。from・to：日付（日本時間。to の日は含まない）。except：この ref の予定は数えない */
     async calendarBusy(cid: string, q: { member: number; from: string; to: string; except?: string }): Promise<Array<{ start: number; end: number }>> {
       const ask = (f: (day: string) => string) => call(`${calendarPath(cid, 'busy')}?${new URLSearchParams({ member: String(q.member), from: f(q.from), to: f(q.to), ...(q.except ? { except: q.except } : {}) })}`, { method: 'GET' }, { scope: FORMS_SCOPE, timeout: 5_000 });
-      const r = await ask((day) => `${day}T00:00:00+09:00`), list = Array.isArray(r.busy) ? r.busy : Array.isArray(r.items) ? r.items : null;
+      // 日付の書き方：本物の larubot は、時刻つきの形を 400 で断った（2026-12-28 19:57 の本番のログ）。受け取られた書き方を覚えて、次からはそれで聞く
+      let r: Record<string, unknown> | null = null;
+      for (let i = 0; !r; i++) {
+        const n = (dayForm + i) % DAY_FORMS.length;
+        try { r = await ask(DAY_FORMS[n]); dayForm = n; }
+        catch (e) {
+          if (!(e instanceof LarubotApiError && e.status === 400) || i === DAY_FORMS.length - 1 || /"member"/.test(e.fields ?? '')) throw e;
+          console.warn('[larubot] 予定の口が、この日付の書き方を断りました', DAY_FORMS[n]('2027-01-06'), e.description ?? '', e.fields ?? '');
+        }
+      }
+      const list = Array.isArray(r.busy) ? r.busy : Array.isArray(r.items) ? r.items : null;
       // 形が違うのに「予定なし」と読むと、予定のある時間に予約が入る
       if (!list) throw new LarubotApiError('invalid_response', 200);
       return list.map(objOf).flatMap((x) => {

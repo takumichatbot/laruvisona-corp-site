@@ -106,7 +106,18 @@ test('larubot の口：道と渡す物。まだ無い予定を直そうとした
   const ev = { ref: 'booking-1', member: 12, start: 's', end: 'e', title: 't', description: '', location: '' }; await client.putCalendarEvent('c', ev); gone = true; await client.putCalendarEvent('c', ev); await client.deleteCalendarEvent('c', 'booking-1');
   // 形が違うときに「予定なし」と読まない（予定のある時間に、予約が入ってしまう）
   const odd = createHpServerClient({ issuer: 'https://larubot.tokyo', key: { kid: 'k', privateKey, publicJwk: {} } as never, fetchImpl: (async (url: string) => Response.json(url.endsWith('/oauth/token') ? { access_token: 't', token_type: 'Bearer', expires_in: 300 } : { state: 'ok', slots: [] })) as unknown as typeof fetch }); await assert.rejects(odd.calendarBusy('c', { member: 12, from: '2027-01-06', to: '2027-01-07' }), /invalid_response/);
-  assert.deepEqual(seen, ['GET c/calendar/members', 'GET c/calendar/busy?member=12&from=2027-01-06T00:00:00+09:00&to=2027-01-07T00:00:00+09:00&except=booking-1', 'PUT c/calendar/events/booking-1', 'PUT c/calendar/events/booking-1', 'POST c/calendar/events', 'DELETE c/calendar/events/booking-1']);
+  assert.deepEqual(seen, ['GET c/calendar/members', 'GET c/calendar/busy?member=12&from=2027-01-06&to=2027-01-07&except=booking-1', 'PUT c/calendar/events/booking-1', 'PUT c/calendar/events/booking-1', 'POST c/calendar/events', 'DELETE c/calendar/events/booking-1']);
+});
+test('日付の書き方を断られたら、ほかの書き方で聞き直す。受け取られた書き方を覚える。ほかの理由の断りは、そのまま', async () => {
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }), asked: string[] = []; let answer = (from: string): Response => (/T.*\+09:00$/.test(from) ? Response.json({ state: 'ok', busy: [] }) : Response.json({ error: 'invalid_request', error_description: '形', fields: { from: '時刻も付けてください' } }, { status: 400 }));
+  const client = createHpServerClient({ issuer: 'https://larubot.tokyo', key: { kid: 'k', privateKey, publicJwk: {} } as never, fetchImpl: (async (url: string) => {
+    if (url.endsWith('/oauth/token')) return Response.json({ access_token: 't', token_type: 'Bearer', expires_in: 300 }); const from = new URL(url).searchParams.get('from')!; asked.push(from); return answer(from); }) as unknown as typeof fetch });
+  const q = { member: 12, from: '2027-01-06', to: '2027-01-07' };
+  assert.deepEqual(await client.calendarBusy('c', q), []); assert.deepEqual(await client.calendarBusy('c', q), []); assert.deepEqual(asked, ['2027-01-06', '2027-01-06T00:00:00+09:00', '2027-01-06T00:00:00+09:00']);
+  asked.length = 0; answer = () => Response.json({ error: 'invalid_request', fields: { member: '会社の人ではありません' } }, { status: 400 });
+  await assert.rejects(client.calendarBusy('c', q), (e: LarubotApiError) => e.status === 400 && e.fields === '{"member":"会社の人ではありません"}'); assert.equal(asked.length, 1);
+  asked.length = 0; answer = () => Response.json({ error: 'invalid_request' }, { status: 400 }); await assert.rejects(client.calendarBusy('c', q), (e: LarubotApiError) => e.status === 400); assert.deepEqual(asked, ['2027-01-06T00:00:00+09:00', '2027-01-05T15:00:00Z', '2027-01-06']);
+  asked.length = 0; answer = () => Response.json({ error: 'temporarily_unavailable' }, { status: 503 }); await assert.rejects(client.calendarBusy('c', q), (e: LarubotApiError) => e.status === 503); assert.equal(asked.length, 1);
 });
 test('次に空いている日も、予定表の分を引いてから', async () => {
   await withEnv(env, async () => { const d = db({ free: { a: ['10:00'], b: [] } }); assert.equal(await nextOpenDay(d as never, SITE, config(), { serviceId: 'cut', from: DAY }), DAY); });
@@ -116,6 +127,6 @@ test('本番の見張り：数と、だめな理由の名前だけ。名前も�
     const d = memDb({ sites: ['cmp-1', 'cmp-1', 'cmp-2', 'cmp-shinsa'].map((company_public_id, i) => ({ id: String(i), company_public_id })) }), seen: string[] = [];
     const larubot = { meetings: async (c: string) => { seen.push(c); return { items: [], max: 1, canAdd: true }; }, calendarMembers: async (c: string) => { if (c === 'cmp-2') throw new LarubotApiError('not_found', 404); return [{ id: 12, name: '佐藤 太郎', state: 'ok' }, { id: 13, name: '鈴木', state: 'not_connected' }]; }, calendarBusy: async () => [{ start: 1, end: 2 }] };
     assert.deepEqual(await larubotLinkState(d, larubot), { companies: 2, meetings: 'ok', calendars: 'ok（2 人・つないでいる 1 人）', busy: 'ok' }); assert.deepEqual(seen, ['cmp-1', 'cmp-2']);
-    const bad = await larubotLinkState(d, { ...larubot, meetings: async () => { throw new LarubotApiError('insufficient_scope', 403); }, calendarBusy: async () => { throw new LarubotApiError('invalid_request', 400); } }); assert.deepEqual([(bad as { meetings: string }).meetings, (bad as { busy: string }).busy], ['403 insufficient_scope', '400 invalid_request']); assert.equal(await larubotLinkState(d, null), 'not_used');
+    const bad = await larubotLinkState(d, { ...larubot, meetings: async () => { throw new LarubotApiError('insufficient_scope', 403); }, calendarBusy: async () => { throw new LarubotApiError('invalid_request', 400, '日付の形', null, '{"from":"x"}'); } }); assert.deepEqual([(bad as { meetings: string }).meetings, (bad as { busy: string }).busy], ['403 insufficient_scope', '400 invalid_request 日付の形 {"from":"x"}']); assert.equal(await larubotLinkState(d, null), 'not_used');
   });
 });
