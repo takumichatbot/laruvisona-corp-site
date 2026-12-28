@@ -32,6 +32,13 @@ export function publicLook(html: string | null | undefined): PublicLook {
   };
 }
 
+/** 公開した HTML の無いお店（予約のページだけを出している）：設定で選んだ色から。選んでいなければ、いつもの青 */
+export function settingsLook(settings: unknown): PublicLook {
+  const s = (settings && typeof settings === 'object' ? settings : {}) as { bookingLook?: { accent?: unknown }; design?: { accent?: unknown } };
+  const accent = safeColor(s.bookingLook?.accent ?? s.design?.accent, '#0369a1'), base = publicLook('');
+  return { ...base, accent, onAccent: labelOn(accent) ?? '#ffffff', accentInk: accent, accentPaper: readableTint(accent, '#ffffff') ?? '#1f2937' };
+}
+
 /** 下書きの設定から（記事を書く画面の見本。公開の前でも、サイトの色で見えるように）。設定が無ければ空 */
 export function draftLook(settings: unknown): Record<string, string> {
   const d = (settings && typeof settings === 'object' ? (settings as { design?: unknown }).design : null) as Record<string, unknown> | null;

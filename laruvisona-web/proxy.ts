@@ -33,6 +33,11 @@ const MAIN_HOST = (process.env.NEXT_PUBLIC_APP_URL || '')
   .replace(/^https?:\/\//, '')
   .replace(/\/$/, '');
 
+// 開いているサイト：公開中か、ホームページは公開せずに予約のページだけを出しているもの（lib/scheduling/booking-only.ts。LARU アカウントの形だけ）
+const openSite = (table = ''): string => accountModeOrInvalid(process.env) === 'larubot'
+  ? `${table}or=(published.is.true,settings_json->>bookingOnly.eq.true)`
+  : `${table}published=is.true`;
+
 // 独自ドメイン → 公開中サイトの slug
 //
 // 以前は独自ドメインを一律 /hp/by-domain/<host> へ rewrite していたため、
@@ -49,7 +54,7 @@ const MAIN_HOST = (process.env.NEXT_PUBLIC_APP_URL || '')
 // 参照は毎回1回のRESTで、ホストが顧客ドメインのときだけ走る。
 async function slugForCustomDomain(host: string): Promise<string | null> {
   // 引けなければ未知のホストとして扱う（読み先は lib/proxy-rest.ts：今の形は Supabase、LARU アカウントの形は新しい DB）
-  const d = await proxyRestGet(`sites?custom_domain=eq.${encodeURIComponent(host)}&published=is.true&select=slug&limit=1`);
+  const d = await proxyRestGet(`sites?custom_domain=eq.${encodeURIComponent(host)}&${openSite()}&select=slug&limit=1`);
   if (Array.isArray(d) && d.length > 0 && typeof d[0]?.slug === 'string') return d[0].slug;
   return null;
 }
@@ -73,7 +78,7 @@ async function aliasTargetForHost(host: string): Promise<string | null> {
       + `?host=eq.${encodeURIComponent(host)}`
       + `&status=in.(connected,legacy,alias)`
       + `&select=site_id,sites!inner(slug,custom_domain,published)`
-      + `&sites.published=is.true&limit=1`,
+      + `&${openSite('sites.')}&limit=1`,
     );
     if (!Array.isArray(d) || d.length === 0) return null;
     const site = d[0]?.sites as { slug?: unknown; custom_domain?: unknown } | undefined;

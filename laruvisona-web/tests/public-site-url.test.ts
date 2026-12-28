@@ -66,9 +66,11 @@ test('記事はURLが指すサイトに属するものだけを表示する', ()
   assert.match(src, /\.eq\('site_id', d\.site\.id\)/);
   assert.match(src, /\.eq\('published', true\)/);
   assert.match(src, /if \(!data\) notFound\(\)/);
-  // サイト自体も公開済みであること（読むのは lib/public-site.ts の 1 か所）
+  // サイト自体も公開済みであること（読むのは lib/public-site.ts の 1 か所。予約のページと枠だけが、予約のページだけを出しているサイトも読む）
   assert.match(src, /await loadPublicSite\(slug\)/);
-  assert.match(read('lib/public-site.ts'), /\.eq\('slug', decodeSlug\(rawSlug\)\)\.eq\('published', true\)/);
+  assert.match(read('lib/public-site.ts'), /return d && \(booking \|\| d\.published\) \? d : null;/);
+  assert.match(read('lib/public-site.ts'), /if \(!data \|\| !\(data\.published \|\| isBookingOnly\(data\.settings_json\)\)\) return null;/);
+  for (const [f, open] of [['post/[postId]/page.tsx', false], ['shop/page.tsx', false], ['[page]/[...rest]/page.tsx', false], ['reserve/page.tsx', true]] as const) assert.equal(/loadPublicSite\([^;]*, true\)/.test(read(`app/hp/[slug]/${f}`)), open, f);
 });
 
 test('旧い記事URLは表示せず、そのサイトの正規URLへ転送する', () => {
@@ -155,7 +157,7 @@ test('百分率記法で届いた slug を、保存されている値に戻す',
 test('公開ページの各経路が、slug を復号してから引いている', () => {
   // 記事・ショップ・予約と共通の枠は lib/public-site.ts が復号して引く
   for (const f of ['post/[postId]/page.tsx', 'shop/page.tsx', 'reserve/page.tsx', 'layout.tsx']) assert.match(read(`app/hp/[slug]/${f}`), /await loadPublicSite\(/, f);
-  assert.match(read('lib/public-site.ts'), /\.eq\('slug', decodeSlug\(rawSlug\)\)/);
+  assert.match(read('lib/public-site.ts'), /await readOpenSite\(decodeSlug\(rawSlug\)\)/);
   assert.match(read('app/hp/[slug]/site-icon.png/route.tsx'), /decodeSlug\(\(await params\)\.slug\)/);
   for (const f of [
     'app/hp/[slug]/page.tsx',

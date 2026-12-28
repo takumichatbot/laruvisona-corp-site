@@ -755,7 +755,7 @@ begin
   end;
   -- 4. 予約の受付（hp_schedule_book）も、会社の口座の控えを読む（人ごとの口座は読まない）
   def := pg_get_functiondef('public.hp_schedule_book(uuid,jsonb,text,text)'::regprocedure);
-  if strpos(def, 'from hp_company_payment_accounts c join sites s on s.company_public_id=c.company_public_id') = 0
+  if strpos(def, 'from hp_company_payment_accounts k join sites s on s.company_public_id = k.company_public_id') = 0
      or strpos(def, 'hp_payment_accounts m') > 0 then
     raise exception 'NG: 予約の受付が、会社の口座の控えを読んでいない';
   end if;
@@ -1002,3 +1002,90 @@ end $$;
 rollback;
 select 'OK|LARU の紹介（文字・押された数・数えない相手・最後のリンクの人・20% を 12 か月・返金・月のしめ・会社の人には見えない・消えた会社の払った記録は残る）';
 select case when exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'hp_appointments' and column_name = 'via' and is_nullable = 'NO') then 'OK|予約の入り口（web・shop・call・chat）' else 'NG|予約の入り口の列が無い' end;
+
+-- ── P. 予約の人数と席の数・予約のページだけの会社（90 の 21）──────────────────────────────
+begin;
+do $$
+declare
+  a uuid := 'bbbbbbbb-bbbb-5bbb-8bbb-bbbbbbbbb021';
+  day date := (now() at time zone 'Asia/Tokyo')::date + 2;
+  week jsonb := '[[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}],[{"start":600,"end":720}]]';
+  conf jsonb; r jsonb; site uuid; ten timestamptz; din uuid; blk uuid := gen_random_uuid(); k int := 0; said text;
+  function_missing boolean;
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform public.laruhp_ensure_profile(a, 921, 'seat@example.com', 'cmp_seat');
+  site := (public.laruhp_create_site('cmp_seat', a, 1, '席のお店', 'newdb-check-seat', null, '[]', '{}', '{}')->'site'->>'id')::uuid;
+  ten := (day::text || ' 10:00:00+09')::timestamptz;
+  conf := jsonb_build_object('enabled', true, 'advanceDays', 30, 'daysOff', '[]'::jsonb, 'leadMinutes', 0, 'step', 60, 'cancelHours', 1, 'weekly', week,
+    'staff', jsonb_build_array(jsonb_build_object('id', 's', 'name', '佐藤', 'daysOff', '[]'::jsonb, 'weekly', week)),
+    'resources', '[{"id":"t4","name":"4 名席","seats":4},{"id":"t2","name":"2 名席","seats":2,"count":2}]'::jsonb,
+    'services', '[{"id":"din","name":"お席の予約","duration":60,"buffer":0,"price":3000,"per":"person","party":4,"staffIds":[],"resourceIds":["t2","t4"],"seat":{"by":"resource"}},
+      {"id":"les","name":"教室","duration":60,"buffer":0,"price":1000,"party":3,"staffIds":[],"resourceIds":[],"seat":{"by":"people","max":5}},
+      {"id":"grp","name":"貸し切り","duration":60,"buffer":0,"price":0,"staffIds":[],"resourceIds":[],"seat":{"by":"group","max":2}},
+      {"id":"cut","name":"カット","duration":60,"buffer":0,"price":5000,"staffIds":["s"],"resourceIds":[]}]'::jsonb);
+  r := public.hp_schedule_configure(site, 'cmp_seat', conf, 0);
+
+  -- 1. 公開していないサイトは、受けない。予約のページだけを出すと、受ける
+  if exists (select 1 from public.hp_schedule_slots(site, day, 'din', null, null, 2)) then raise exception 'NG: 公開していないのに、空きが出た'; end if;
+  update public.sites set settings_json = '{"bookingOnly":true}' where id = site;
+  if (select count(*) from public.hp_schedule_slots(site, day, 'din', null, null, 2)) <> 2 then raise exception 'NG: 予約のページだけのサイトで、空きが出ない'; end if;
+  -- 前の呼び方（人数なし）でも、同じ答え
+  if (select count(*) from public.hp_schedule_slots(p_site => site, p_day => day, p_service => 'cut', p_staff => null, p_ignore => null)) <> 2 then raise exception 'NG: 前の呼び方で読めない'; end if;
+
+  -- 2. 人数に合う、いちばん小さい席から。埋まったら入らない
+  create temp table seat_check (n int, svc text, party int, want text, unit text) on commit drop;
+  insert into seat_check values (1, 'din', 3, 'ok', 't4'), (2, 'din', 3, 'slot_taken', null), (3, 'din', 2, 'ok', 't2'), (4, 'din', 1, 'ok', 't2#2'), (5, 'din', 1, 'slot_taken', null), (6, 'din', 5, 'party_invalid', null),
+    (7, 'les', 3, 'ok', 'les#1,les#2,les#3'), (8, 'les', 3, 'slot_taken', null), (9, 'les', 2, 'ok', 'les#4,les#5'), (10, 'les', null, 'slot_taken', null),
+    (11, 'grp', null, 'ok', 'grp#1'), (12, 'grp', 9, 'ok', 'grp#2'), (13, 'grp', null, 'slot_taken', null), (14, 'cut', null, 'ok', 's'), (15, 'cut', null, 'slot_taken', null);
+  declare q record; got text; b jsonb;
+  begin
+    for q in select * from seat_check order by n loop
+      begin
+        b := public.hp_schedule_book(site, jsonb_build_object('clientKey', gen_random_uuid(), 'configVersion', 1, 'startsAt', ten, 'serviceId', q.svc, 'staffId', '', 'name', '客 ' || q.n, 'email', 'x@example.test', 'party', q.party,
+          'answers', case when q.n = 1 then '[{"label":"アレルギー","value":"そば"}]'::jsonb end), repeat('a', 64), lpad(q.n::text, 64, '0'));
+        got := 'ok';
+      exception when raise_exception then got := sqlerrm; b := null; end;
+      if got <> q.want then raise exception 'NG: % 番の答え % （期待 %）', q.n, got, q.want; end if;
+      if got = 'ok' then
+        select string_agg(unit_id, ',' order by unit_id) into said from public.hp_booking_allocations where appointment_id = (b->>'id')::uuid;
+        if said <> q.unit then raise exception 'NG: % 番の席 % （期待 %）', q.n, said, q.unit; end if;
+        if q.n = 1 then
+          din := (b->>'id')::uuid;
+          if (b->>'price')::int <> 9000 or (b->>'party')::int <> 3 or b->'answers'->0->>'value' <> 'そば' or b->>'staff_id' <> '' or b->>'resource_name' <> '4 名席' then raise exception 'NG: 予約の中身 %', b; end if;
+        end if;
+        if q.n = 12 and b->'party' <> 'null'::jsonb then raise exception 'NG: 人数を聞かないメニューに、人数が付いた'; end if;
+      end if;
+      k := k + 1;
+    end loop;
+  end;
+
+  -- 3. 人数を変える：席も料金も変わる。大きい席が要るのに空いていなければ、断る。もとの予約は、そのまま
+  r := public.hp_schedule_change(site, din, null, 'cmp_seat', 'party', null, null, 1, 4);
+  if (r->>'party')::int <> 4 or (r->>'price')::int <> 12000 or (r->>'revision')::int <> 2 or r->>'resource_id' <> 't4' then raise exception 'NG: 人数の変更 %', r; end if;
+  begin
+    perform public.hp_schedule_change(site, (select appointment_id from public.hp_booking_allocations where unit_id = 't2#2'), null, 'cmp_seat', 'party', null, null, 1, 3);
+    raise exception 'NG: 空いていない席に変わった';
+  exception when raise_exception then if sqlerrm <> 'party_full' then raise; end if; end;
+  if not exists (select 1 from public.hp_booking_allocations where unit_id = 't2#2') then raise exception 'NG: 断ったのに、席が外れた'; end if;
+  -- 4. 日時と人数を一緒に変える（お客さまの鍵でも）
+  r := public.hp_schedule_change(site, din, repeat('a', 64), null, 'reschedule', ten + interval '1 hour', '', 2, 2);
+  if (r->>'party')::int <> 2 or (r->>'price')::int <> 6000 or r->>'resource_id' <> 't2' or (r->>'starts_at')::timestamptz <> ten + interval '1 hour' then raise exception 'NG: 日時と人数の変更 %', r; end if;
+  if (select count(*) from public.hp_booking_events where appointment_id = din and action = 'party') <> 1 then raise exception 'NG: 人数の変更の控えが無い'; end if;
+  -- 5. お店全体の「受け付けない時間」：どのメニューも出ない
+  insert into public.hp_appointments (id, site_id, client_key, request_hash, token_hash, service_id, service_name, staff_id, staff_name, starts_at, ends_at, occupied_until, price, name, email, status)
+  values (blk, site, gen_random_uuid(), repeat('b', 64), repeat('c', 64), 'laru-block', '受け付けない時間', '', '全員', ten + interval '1 hour', ten + interval '2 hours', ten + interval '2 hours', 0, '', '', 'expired');
+  insert into public.hp_booking_allocations values (site, blk, 'shop', 'all', tstzrange(ten + interval '1 hour', ten + interval '2 hours', '[)'));
+  if exists (select 1 from unnest(array['din', 'les', 'grp', 'cut']) s, lateral public.hp_schedule_slots(site, day, s, null, null, null) z where z.starts_at = ten + interval '1 hour') then raise exception 'NG: 受け付けない時間に、空きが出た'; end if;
+  -- 6. 取り消すと、席が戻る。担当者を決めない予約があっても、担当者を消せる
+  perform public.hp_schedule_change(site, din, null, 'cmp_seat', 'cancel', null, null, 3);
+  if exists (select 1 from public.hp_booking_allocations where appointment_id = din) then raise exception 'NG: 取り消したのに、席が残った'; end if;
+  perform public.hp_schedule_change(site, (select appointment_id from public.hp_booking_allocations where kind = 'staff'), null, 'cmp_seat', 'cancel', null, null, 1);
+  r := public.hp_schedule_configure(site, 'cmp_seat', jsonb_set(jsonb_set(conf, '{staff}', '[]'), '{services}', (select jsonb_agg(x) from jsonb_array_elements(conf->'services') x where x->>'id' <> 'cut' or exists (select 1 from public.hp_appointments h where h.service_id = 'cut' and h.status = 'confirmed'))), 1);
+  if (r->>'version')::int <> 2 then raise exception 'NG: 担当者を消せない'; end if;
+  if k <> 15 then raise exception 'NG: 確かめの数 %', k; end if;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|予約の人数と席（人数に合う小さい席から・同じ席がいくつも・教室の定員・組の数・1 名あたりの料金・人数の変更・お店全体の休み・予約のページだけの会社）';

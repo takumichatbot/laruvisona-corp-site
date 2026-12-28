@@ -13,6 +13,7 @@ import { LarubotApiError, hpServerClientFromEnv, type CalendarEvent, type HpServ
 import { accountModeOrInvalid } from '../hp-account/mode';
 import { appOrigin } from '../public-site-url';
 import { jstDay, type Person, type ScheduleConfig } from './config';
+import { seatsReady } from './seats-ready';
 import { BLOCK } from './shop-booking';
 
 type Db = Pick<SupabaseClient, 'rpc' | 'from'>;
@@ -82,14 +83,14 @@ async function busyOf(larubot: Pick<HpServerClient, 'calendarBusy'>, cid: string
 }
 const clash = (busy: Busy[], start: number, end: number): boolean => busy.some((b) => b.start < end && b.end > start);
 
-export type SlotAsk = { serviceId: string; staffId?: string; day: string; ignore?: string | null; fresh?: boolean };
+export type SlotAsk = { serviceId: string; staffId?: string; day: string; ignore?: string | null; fresh?: boolean; /** 人数を聞くメニュー：その人数で入れる時間だけ */ party?: number | null };
 /**
  * その日の空き（1 つの始まりの時刻に 1 行。担当者は、空いている人のうち、並びの先の人）。予定表をつないでいる担当者がいなければ、DB の答えのまま。
  * 予定表があるとき：DB の関数は、担当者を決めないと 1 人だけを返す。その人に予定が入っている時刻だけ、ほかの担当者にも聞く（DB に何度も聞かないように）
  */
 export async function freeSlots(db: Db, site: string, c: ScheduleConfig, o: SlotAsk, d: CalendarDeps = {}): Promise<SlotRow[]> {
   const ask = async (staff: string | null): Promise<SlotRow[]> => {
-    const r = await db.rpc('hp_schedule_slots', { p_site: site, p_day: o.day, p_service: o.serviceId, p_staff: staff, p_ignore: o.ignore ?? null });
+    const r = await db.rpc('hp_schedule_slots', { p_site: site, p_day: o.day, p_service: o.serviceId, p_staff: staff, p_ignore: o.ignore ?? null, ...(o.party ? { p_party: o.party } : {}) });
     if (r.error) throw r.error;
     return (r.data ?? []) as SlotRow[];
   };
@@ -122,10 +123,10 @@ export async function freeSlots(db: Db, site: string, c: ScheduleConfig, o: Slot
  * 予約を決める直前の確かめ。予定表をつないでいる担当者がいるときだけ、いまの予定をもう一度読む。
  * 返すのは、DB の関数に渡す担当者（決めていなければ、空いている人を選んだもの）。もう空いていなければ null。予定表が関係なければ、渡されたまま
  */
-export async function staffFor(db: Db, site: string, c: ScheduleConfig, o: { serviceId: string; staffId?: string; startsAt: string; ignore?: string | null }, d: CalendarDeps = {}): Promise<string | null> {
+export async function staffFor(db: Db, site: string, c: ScheduleConfig, o: { serviceId: string; staffId?: string; startsAt: string; ignore?: string | null; party?: number | null }, d: CalendarDeps = {}): Promise<string | null> {
   const at = Date.parse(o.startsAt), asked = o.staffId ?? '';
   if (!linkedPeople(c, o.serviceId, asked).length || !Number.isFinite(at)) return asked;
-  const slots = await freeSlots(db, site, c, { serviceId: o.serviceId, staffId: asked, day: jstDay(new Date(at)), ignore: o.ignore, fresh: true }, d);
+  const slots = await freeSlots(db, site, c, { serviceId: o.serviceId, staffId: asked, day: jstDay(new Date(at)), ignore: o.ignore, fresh: true, party: o.party }, d);
   const hit = slots.find((x) => Date.parse(x.starts_at) === at);
   return hit ? hit.staff_id : null;
 }
@@ -144,16 +145,17 @@ export async function busyStaff(db: Db, site: string, c: ScheduleConfig, o: { st
 /* ── 予約を、担当者の予定表に入れる・直す・消す ── */
 type Writer = Pick<HpServerClient, 'putCalendarEvent' | 'deleteCalendarEvent'>;
 export type WriteDeps = { larubot?: Writer | null; wait?: (ms: number) => Promise<void> };
-type Booked = { id: string; site_id: string; service_id: string; service_name: string; staff_id: string; starts_at: string; ends_at: string; name: string; email: string; phone: string | null; status: string };
+type Booked = { id: string; site_id: string; service_id: string; service_name: string; staff_id: string; starts_at: string; ends_at: string; name: string; email: string; phone: string | null; status: string; party?: number | null };
 const BOOKED = 'id, site_id, service_id, service_name, staff_id, starts_at, ends_at, name, email, phone, status';
+const booked = async (db: Db): Promise<'*'> => (BOOKED + ((await seatsReady(db)) ? ', party' : '')) as '*';
 const jst = (iso: string): string => `${new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 19)}+09:00`;
 
 /** 予定表に入れる中身。題は「お名前 様（メニュー）」、中には、連絡先と、HP の管理画面のその 1 件 */
 export function eventOf(a: Booked, member: number, site: { name: string }, base = appOrigin()): CalendarEvent {
   const url = `${base}/laruHP/booking/schedule?${new URLSearchParams({ siteId: a.site_id, date: jstDay(new Date(a.starts_at)), id: a.id })}`;
   return {
-    ref: eventRef(a.id), member, start: jst(a.starts_at), end: jst(a.ends_at), title: `${a.name} 様（${a.service_name}）`.slice(0, 200), location: site.name.slice(0, 200),
-    description: [`メニュー：${a.service_name}`, a.phone ? `電話：${a.phone}` : '', a.email ? `メール：${a.email}` : '', '', '日時の変更と取り消しは、LARU HP の予約管理で：', url].filter((x, i, l) => x || (i > 0 && l[i - 1])).join('\n'),
+    ref: eventRef(a.id), member, start: jst(a.starts_at), end: jst(a.ends_at), title: `${a.name} 様（${a.service_name}${a.party ? `・${a.party} 名` : ''}）`.slice(0, 200), location: site.name.slice(0, 200),
+    description: [...[`メニュー：${a.service_name}`, a.party ? `人数：${a.party} 名` : '', a.phone ? `電話：${a.phone}` : '', a.email ? `メール：${a.email}` : ''].filter(Boolean), '', '日時の変更と取り消しは、LARU HP の予約管理で：', url].join('\n'),
   };
 }
 /** 1 件を、いまの様子に合わせる。担当者が予定表をつないでいなければ、入れてあった分を消す（別の人に替わったとき）。支払い待ちは、まだ入れない */
@@ -185,7 +187,7 @@ export async function calendarSoon(db: Db, site: string, id: string, d: WriteDep
       if (!c?.staff?.some((p) => p.member)) return;
       const larubot = d.larubot === undefined ? hpServerClientFromEnv() : d.larubot, cid = larubot ? await siteCompany(db, site) : null;
       if (!larubot || !cid) return;
-      const [row, shop] = await Promise.all([db.from('hp_appointments').select(BOOKED).eq('site_id', site).eq('id', id).maybeSingle(), db.from('sites').select('name').eq('id', site).maybeSingle()]);
+      const [row, shop] = await Promise.all([db.from('hp_appointments').select(await booked(db)).eq('site_id', site).eq('id', id).maybeSingle(), db.from('sites').select('name').eq('id', site).maybeSingle()]);
       if (row.data && (row.data as Booked).service_id !== BLOCK) await retry(() => writeOne(larubot, cid, c, { name: String(shop.data?.name ?? '') }, row.data as Booked), d.wait ?? pause);
     } catch (e) { console.warn('[scheduling] 担当者の予定表に入れられません', site, id, plain(e)); }
   };
@@ -201,7 +203,7 @@ export async function calendarsChanged(db: Db, site: string, before: ScheduleCon
       const larubot = d.larubot === undefined ? hpServerClientFromEnv() : d.larubot, cid = larubot ? await siteCompany(db, site) : null;
       if (!larubot || !cid) return;
       const [rows, shop] = await Promise.all([
-        db.from('hp_appointments').select(BOOKED).eq('site_id', site).in('staff_id', moved).eq('status', 'confirmed').gte('starts_at', new Date().toISOString()).order('starts_at').limit(100),
+        db.from('hp_appointments').select(await booked(db)).eq('site_id', site).in('staff_id', moved).eq('status', 'confirmed').gte('starts_at', new Date().toISOString()).order('starts_at').limit(100),
         db.from('sites').select('name').eq('id', site).maybeSingle(),
       ]);
       for (const a of (rows.data ?? []) as Booked[]) if (a.service_id !== BLOCK) await retry(() => writeOne(larubot, cid, next, { name: String(shop.data?.name ?? '') }, a), d.wait ?? pause);

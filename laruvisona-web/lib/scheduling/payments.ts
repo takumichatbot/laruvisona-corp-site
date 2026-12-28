@@ -59,7 +59,7 @@ export function paymentService(
       mode:'payment',payment_method_types:['card'],locale:'ja',
       expires_at:Math.floor(Date.parse(a.hold_until)/1000),
       client_reference_id:a.id,
-      line_items:[{price_data:{currency:'jpy',unit_amount:a.price,product_data:{name:a.service_name}},quantity:1}],
+      line_items:[{price_data:{currency:'jpy',unit_amount:a.price,product_data:{name:a.party?`${a.service_name}（${a.party} 名）`:a.service_name}},quantity:1}],
       success_url:p.return_url+'?payment_return=1',cancel_url:p.return_url+'?payment_return=1',
       customer_email:a.email,
       metadata:{kind:'hp_scheduling',site_id:p.site_id,appointment_id:a.id},

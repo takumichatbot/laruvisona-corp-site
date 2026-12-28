@@ -6,6 +6,7 @@ import { loadPublishedPresentation } from '@/lib/published-presentation';
 import { photoFor } from '@/lib/photo-sizes';
 import { readCappedBytes, safeFetch } from '@/lib/safe-fetch';
 import { iconFacts } from '@/lib/site-icon';
+import { takesBookings } from '@/lib/scheduling/booking-only';
 
 // お客さまのサイトのアイコン（192×192 の PNG）。決まりは lib/site-icon.ts。
 export const dynamic = 'force-dynamic';
@@ -37,8 +38,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   const slug = decodeSlug((await params).slug);
   const db = createServiceClient();
   const { data: site } = await db.from('sites')
-    .select('id, name, slug, custom_domain, published_html, blocks_json, seo_json, settings_json, industry').eq('slug', slug).eq('published', true).maybeSingle();
-  if (!site || !isHostForSite(site, req.headers.get('host'))) return new Response(null, { status: 404 });
+    .select('id, name, slug, custom_domain, published, published_html, blocks_json, seo_json, settings_json, industry').eq('slug', slug).maybeSingle();
+  if (!site || !takesBookings(site) || !isHostForSite(site, req.headers.get('host'))) return new Response(null, { status: 404 });
   const pub = await loadPublishedPresentation(db, site);
   const f = iconFacts({ siteName: pub.siteName, publishedHtml: site.published_html, businessInfo: pub.businessInfo });
   const own = f.image ? await pictured(f.image) : null;

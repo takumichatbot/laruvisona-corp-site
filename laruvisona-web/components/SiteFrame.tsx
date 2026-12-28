@@ -10,8 +10,9 @@ import s from './site-frame.module.css';
  * menu：サイトのメニュー（lib/site-menu.ts）。記事に直接来た人が、ほかのページへ行けるように。スマホでは「メニュー」を押すと出る
  * bar：スマホの下に出すボタン（公開したサイトと同じもの。lib/quick-bar.ts の siteBar）
  * paper：白い札をならべる画面（ショップ・予約）。地は、サイトの色をごく薄くした明るい色にして、文字は濃い色のままにする（濃い配色のサイトでも読めるように）。
+ * solo：ホームページを公開していないお店（予約のページだけ）。戻るトップが無いので、下にはお店の連絡先を出す
  */
-export default function SiteFrame({ look, siteName, home, note, menu = [], paper = false, foot, bar = '', children }: { look: PublicLook; siteName: string; home: string; note?: string; menu?: MenuLink[]; paper?: boolean; foot?: ReactNode; bar?: string; children: ReactNode }) {
+export default function SiteFrame({ look, siteName, home, note, menu = [], paper = false, foot, bar = '', solo, children }: { look: PublicLook; siteName: string; home: string; note?: string; menu?: MenuLink[]; paper?: boolean; solo?: { phone: string; address: string }; foot?: ReactNode; bar?: string; children: ReactNode }) {
   return (
     <div className={`${s.frame} ${paper ? s.paper : ''}`} style={lookVars(look, paper) as CSSProperties}>
       {/* サイトで選んだ書体（公開ページと同じ読み方） */}
@@ -34,7 +35,7 @@ export default function SiteFrame({ look, siteName, home, note, menu = [], paper
       {children}
       <footer className={s.foot}>
         <div className={s.wide}>
-          <a href={home}>← {siteName} のトップへ</a>
+          {solo ? <span>{siteName}{solo.address && <><br />{solo.address}</>}{solo.phone && <><br /><a href={`tel:${solo.phone.replace(/[^0-9+]/g, '')}`}>{solo.phone}</a></>}</span> : <a href={home}>← {siteName} のトップへ</a>}
           {foot}
         </div>
       </footer>

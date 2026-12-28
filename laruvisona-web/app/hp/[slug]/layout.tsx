@@ -9,7 +9,7 @@ import { loadPublicSite } from '@/lib/public-site';
  * twitter は null にして、各ページの openGraph と同じ中身にする（Next が埋める）。
  */
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const d = await loadPublicSite((await params).slug).catch(() => null);
+  const d = await loadPublicSite((await params).slug, true).catch(() => null);
   const title = d?.name ?? 'ページが見つかりません';
   return {
     title, description: d?.pub.description ?? '', twitter: null,

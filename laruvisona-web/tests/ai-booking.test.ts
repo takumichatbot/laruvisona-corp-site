@@ -8,6 +8,8 @@ import { whyNone } from '../lib/scheduling/open-day.ts';
 import { manageUrl, readShortToken, shortToken } from '../lib/scheduling/short-link.ts';
 import { defaultSchedule, jstDay, monthRange, parseSchedule, uuidPattern, viaText } from '../lib/scheduling/config.ts';
 import { customerBookingMail, ownerBookingMail, shopOf } from '../lib/scheduling/mail.ts';
+import { applyPreset } from '../lib/scheduling/seats.ts';
+import { forgetSeatsReady } from '../lib/scheduling/seats-ready.ts';
 
 /* AI の電話とチャットからの予約（larubot への文書 034）。DB を通す確かめは tools/isolated/v2/ai-booking-check.mjs。2026-12-28 */
 const NOW = Date.parse('2027-01-05T00:00:00Z'), t = NOW / 1000;
@@ -166,4 +168,40 @@ test('メール：伺ったこと・期限を過ぎた取り消し・お店の�
   const b = { id: 'a1', name: '山田', email: 'a@example.com', phone: '09000000000', service_name: '相談', staff_name: '担当', starts_at: '2027-01-06T01:00:00Z', via: 'call', answers: [{ label: 'ご用件', value: '初めての\n相談' }, { label: 1, value: 2 }] }, shop = shopOf({ ...site, settings_json: {} } as never, { cancelHours: 24, afterCancel: 'fee', cancelNote: '当日は全額です。' });
   const own = ownerBookingMail(b, 'created', shop).text; assert.match(own, /ご用件/); assert.match(own, /初めての 相談/); assert.match(own, /[?&]id=a1/); assert.match(ownerBookingMail({ ...b, late: true }, 'cancel', shop).text, /期限（開始の 24 時間前）を過ぎてからです。/);
   const cus = customerBookingMail(b, 'created', shop).text; assert.match(cus, /期限を過ぎた取り消しには、料金がかかります。当日は全額です。/); assert.doesNotMatch(cus, /ご用件/); assert.doesNotMatch(customerBookingMail(b, 'created', shopOf({ ...site, settings_json: {} } as never, { cancelHours: 24 })).text, /料金がかかります/);
+});
+
+/* ── 人数・席の数・聞くこと（飲食店や教室。2026-12-28。larubot の「Web の返事 20」の party と ask） ── */
+const seatHome = (): BookingHome => {
+  const h = home(), c = applyPreset(h.config, 'seat', defaultSchedule());
+  return { ...h, config: { ...c, services: [{ ...c.services[0], ask: [{ key: 'allergy', label: 'アレルギーはありますか', required: true }, { key: 'q2', label: 'お席のご希望', options: ['テーブル', 'カウンター'] }] }] } };
+};
+const seatAsk = { ...ask, staff: null, party: 3 };
+const seatRow = (o: object = {}) => ({ id: '44444444-4444-4444-8444-444444444444', status: 'confirmed', revision: 1, service_id: 'service-1', service_name: 'お席の予約', staff_id: '', staff_name: '', starts_at: '2027-01-06T01:00:00Z', ends_at: '2027-01-06T03:00:00Z', price: 0, party: 3, name: '山田 花子', phone: '09000000000', email: '', ...o });
+
+test('席のお店：何名までか・聞くこと・お代は当日、が分かる。担当者はいない', () => {
+  const i = bookingInfo(seatHome()) as { services: Array<Record<string, unknown>>; staff: unknown[] };
+  assert.deepEqual([i.staff, i.services[0].staff, i.services[0].party, i.services[0].price, i.services[0].price_later], [[], [], { max: 4 }, 0, true]);
+  assert.deepEqual(i.services[0].ask, [{ key: 'allergy', label: 'アレルギーはありますか', required: true }, { key: 'q2', label: 'お席のご希望', required: false, options: ['テーブル', 'カウンター'] }]);
+  const plain = (bookingInfo(home()) as { services: Array<Record<string, unknown>> }).services[0]; for (const k of ['party', 'ask', 'per_person', 'price_later']) assert.ok(!(k in plain), `${k} は、使うメニューだけ`);
+});
+test('席のお店：人数を伺わないまま入れない。多すぎる人数も断る。どちらも、項目の名前つき', async () => {
+  forgetSeatsReady();
+  for (const party of [undefined, null, '', 0, 5, 'たくさん', 2.5]) { const x = db(), e = await failed(bookByAi(x.db, seatHome(), { ...seatAsk, party })); assert.deepEqual([e.status, e.extra.field], [400, 'party'], String(party)); assert.equal(x.calls.length, 0); }
+  // 人数を聞かないメニューに付いてきた人数は、使わない
+  const y = db({ rpc: () => ({ data: seatRow({ party: null }) }) }); await bookByAi(y.db, home(), { ...ask, party: 3 }); assert.ok(!('party' in (y.calls[0][1] as { p_input: object }).p_input));
+});
+test('席のお店：人数と答えを渡す。まだ伺っていない、必ず聞く問いを返す。満席の文は、人数のせいと分かる', async () => {
+  forgetSeatsReady();
+  const x = db({ rpc: () => ({ data: seatRow() }) }), r = await bookByAi(x.db, seatHome(), { ...seatAsk, answers: { お席のご希望: 'できれば窓ぎわ' } }), input = (x.calls[0][1] as { p_input: Record<string, unknown> }).p_input;
+  assert.deepEqual([input.party, input.staffId, input.answers], [3, '', [{ label: 'お席のご希望', value: 'できれば窓ぎわ' }]]);
+  assert.deepEqual([r.appointment.party, r.appointment.missing, r.appointment.price_later], [3, ['allergy'], true]);
+  const e = await failed(bookByAi(db({ rpc: (n) => (n === 'hp_schedule_book' ? { error: { message: 'slot_taken' } } : { data: [] }) }).db, seatHome(), seatAsk)); assert.deepEqual([e.status, e.code, e.say], [409, 'taken', 'その時間は、その人数では、もう入れません']);
+  const z = db({ rpc: () => ({ data: [] }) }); await openSlots(z.db, seatHome(), { service: 'service-1', from: jstDay(), days: '1', party: '4' }); assert.equal(z.calls[0][1].p_party, 4);
+  assert.equal((await failed(openSlots(db().db, seatHome(), { service: 'service-1', from: jstDay(), days: '1', party: '9' }))).extra.field, 'party');
+  forgetSeatsReady();
+});
+test('予約のページだけを出している会社：公開していなくても、受けている', async () => {
+  const cal = [{ site_id: SITE, config: { ...defaultSchedule(), enabled: true }, version: 1 }];
+  const at = async (o: object) => (await bookingHome(db({ rows: { sites: [{ ...site, published: false, ...o }], hp_booking_calendars: cal } }).db, 'cmp_a'))?.open;
+  assert.deepEqual([await at({}), await at({ only: 'true' }), await at({ only: 'false' })], [false, true, false]);
 });
