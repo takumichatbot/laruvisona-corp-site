@@ -3,6 +3,7 @@ import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { PLANS, TERMS, ANNUAL_TOTAL } from '@/lib/laruhp-facts';
 import PublicFooter from '@/components/laruhp/PublicFooter';
 import { COMPANY_PHONE_LABEL } from '@/lib/company-contact';
+import { priceText, WEB_TAX } from '@/lib/consumption-tax';
 
 export const metadata = { title: '特定商取引法に基づく表記 | LARU HP', robots: { index: true, follow: true }, alternates: { canonical: 'https://laruhp.com/tokusho' } };
 
@@ -22,11 +23,11 @@ export default function TokushoPage() {
       value: [
         ...PLANS.map(p => {
           const annual = ANNUAL_TOTAL[p.id === 'hp-bot' ? 'hpBot' : p.id === 'hp-bot-seo' ? 'hpBotSeo' : (p.id as 'hp' | 'lite' | 'agency')];
-          return `${p.name}：月額${p.monthly.toLocaleString('ja-JP')}円（税別）／年払い ${annual.toLocaleString('ja-JP')}円（税別・一括）`;
+          return `${p.name}：月額${priceText(p.monthly)}／年払い（一括） ${priceText(annual)}`;
         }),
         `${TERMS.firstMonthFree}`,
         `${TERMS.annualNote}`,
-        '※消費税は別途申し受けます',
+        WEB_TAX ? '※お支払いいただくのは、税込の金額です（消費税10%）' : '※消費税は別途申し受けます',
       ].join('\n'),
     },
     { label: '支払方法', value: 'クレジットカード（Visa・Mastercard・American Express・JCB）\nStripe, Inc. による安全な決済処理' },

@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import { PLANS, TERMS } from '@/lib/laruhp-facts';
 import { laruhpOgImage } from '@/lib/laruhp-seo';
 import PublicFooter from '@/components/laruhp/PublicFooter';
+import { priceText } from '@/lib/consumption-tax';
 
 /**
  * 他社と比べるページ。
@@ -71,7 +72,7 @@ const CRITERIA: { point: string; why: string; laru: string }[] = [
   {
     point: '毎月いくら、いつまで払うのか',
     why: '月額だけを見ると差が小さく見えます。最低利用期間と、やめられる時期まで含めた総額で比べてください。',
-    laru: `HP単体プランは月額${PLANS[0].monthly.toLocaleString('ja-JP')}円（税別）から。${TERMS.firstMonthFree}、最低利用期間は${TERMS.minimumMonths}ヶ月、${TERMS.cancel}。`,
+    laru: `HP単体プランは月額${priceText(PLANS[0].monthly)}から。${TERMS.firstMonthFree}、最低利用期間は${TERMS.minimumMonths}ヶ月、${TERMS.cancel}。`,
   },
   {
     point: '作りはじめの手間',

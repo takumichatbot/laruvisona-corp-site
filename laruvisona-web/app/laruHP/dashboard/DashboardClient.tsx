@@ -16,7 +16,8 @@ import { followOver } from '@/lib/contact-contract';
 import { trackPublishAttempt, trackPublish, trackPurchaseComplete, trackBeginCheckout, trackSiteCreate } from '@/lib/funnel';
 import { disablePushNotifications, requestPushPermission, releasePushOnSignOut } from '@/components/PwaInit';
 import { publishCompletion } from '@/lib/publish-result';
-import { AI_REPLIES_PER_MONTH, ANNUAL, MONTHLY, TERMS, OS_BY_BOT, SUITE_LINKS } from '@/lib/laruhp-facts';
+import { AI_REPLIES_PER_MONTH, ANNUAL, ANNUAL_TOTAL, MONTHLY, TERMS, OS_BY_BOT, SUITE_LINKS } from '@/lib/laruhp-facts';
+import { taxed, WEB_TAX } from '@/lib/consumption-tax';
 import { chatPublicId } from '@/lib/larubot-public-id';
 import { hpProduct, planChangeNotes, HP_SEO_ARTICLES_PER_MONTH } from '@/lib/laru-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
@@ -2504,9 +2505,9 @@ export default function DashboardPage() {
             </p>
             <div className="space-y-2 mb-5">
               {[
-                { id: 'hp-bot', label: 'HP + Bot Standard', price: '¥4,980/月', sites: '2サイト', badge: 'おすすめ' },
-                { id: 'hp-bot-seo', label: 'HP + Bot + SEO', price: '¥9,800/月', sites: '3サイト', badge: null },
-                { id: 'agency', label: 'エージェンシー', price: '¥19,800/月', sites: '無制限', badge: '代理店向け' },
+                { id: 'hp-bot', label: 'HP + Bot Standard', price: MONTHLY.hpBot, sites: '2サイト', badge: 'おすすめ' },
+                { id: 'hp-bot-seo', label: 'HP + Bot + SEO', price: MONTHLY.hpBotSeo, sites: '3サイト', badge: null },
+                { id: 'agency', label: 'エージェンシー', price: MONTHLY.agency, sites: '無制限', badge: '代理店向け' },
               ].map(p => (
                 <button
                   key={p.id}
@@ -2526,7 +2527,8 @@ export default function DashboardPage() {
                     <div className="text-gray-500 text-[11px]">サイト {p.sites}</div>
                   </div>
                   <div className="text-right ml-4 flex-shrink-0">
-                    <div className="text-gray-900 font-bold text-sm">{p.price}</div>
+                    <div className="text-gray-900 font-bold text-sm">¥{p.price.toLocaleString()}<span className="text-gray-400 text-[10px] font-normal">/月</span></div>
+                    <div className="text-gray-500 text-[10px]">{WEB_TAX ? `税込 ¥${taxed(p.price).toLocaleString()}` : '税別'}</div>
                     <div className="text-sky-600 text-[10px]">初月無料</div>
                   </div>
                 </button>
@@ -2539,11 +2541,11 @@ export default function DashboardPage() {
 
       {showPlanModal && (() => {
         const MODAL_PLANS = [
-          { id: 'hp',         label: 'LARU HP',          monthlyPrice: MONTHLY.hp, annualPrice: ANNUAL.hp,  badge: null,           desc: 'ホームページ作成・公開' },
-          { id: 'lite',       label: 'HP + LARUbot Lite', monthlyPrice: 2980,  annualPrice: 2483,  badge: null,           desc: `HP + AIチャットボット（Q&A15件・AIの返事は月${AI_REPLIES_PER_MONTH.lite}回まで）` },
-          { id: 'hp-bot',     label: 'HP + Bot Standard',      monthlyPrice: 4980,  annualPrice: 4150,  badge: 'おすすめ',     desc: `HP + AIチャットボット（Q&A30件・AIの返事は月${AI_REPLIES_PER_MONTH.hpBot}回まで）` },
-          { id: 'hp-bot-seo', label: 'HP + Bot + SEO',    monthlyPrice: 9800,  annualPrice: 8166,  badge: '半年間限定',   desc: 'HP + チャットボット + AIブログSEO' },
-          { id: 'agency',     label: 'エージェンシー',    monthlyPrice: 19800, annualPrice: 16500, badge: '代理店向け',   desc: `クライアント数無制限・全機能込み（AIの返事は全部のサイトの合計で月${AI_REPLIES_PER_MONTH.agency.toLocaleString()}回まで）` },
+          { id: 'hp',         label: 'LARU HP',          monthlyPrice: MONTHLY.hp, annualPrice: ANNUAL.hp, annualTotal: ANNUAL_TOTAL.hp,  badge: null,           desc: 'ホームページ作成・公開' },
+          { id: 'lite',       label: 'HP + LARUbot Lite', monthlyPrice: MONTHLY.lite, annualPrice: ANNUAL.lite, annualTotal: ANNUAL_TOTAL.lite,  badge: null,           desc: `HP + AIチャットボット（Q&A15件・AIの返事は月${AI_REPLIES_PER_MONTH.lite}回まで）` },
+          { id: 'hp-bot',     label: 'HP + Bot Standard',      monthlyPrice: MONTHLY.hpBot, annualPrice: ANNUAL.hpBot, annualTotal: ANNUAL_TOTAL.hpBot,  badge: 'おすすめ',     desc: `HP + AIチャットボット（Q&A30件・AIの返事は月${AI_REPLIES_PER_MONTH.hpBot}回まで）` },
+          { id: 'hp-bot-seo', label: 'HP + Bot + SEO',    monthlyPrice: MONTHLY.hpBotSeo, annualPrice: ANNUAL.hpBotSeo, annualTotal: ANNUAL_TOTAL.hpBotSeo, badge: null, desc: 'HP + チャットボット + AIブログSEO' },
+          { id: 'agency',     label: 'エージェンシー',    monthlyPrice: MONTHLY.agency, annualPrice: ANNUAL.agency, annualTotal: ANNUAL_TOTAL.agency, badge: '代理店向け',   desc: `クライアント数無制限・全機能込み（AIの返事は全部のサイトの合計で月${AI_REPLIES_PER_MONTH.agency.toLocaleString()}回まで）` },
         ] as const;
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-4">
@@ -2563,7 +2565,7 @@ export default function DashboardPage() {
                   onClick={() => setPlanModalAnnual(true)}
                   className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${planModalAnnual ? 'bg-white shadow text-gray-900' : 'text-gray-500'}`}
                 >
-                  年払い <span className="text-[9px] font-bold bg-emerald-500 text-white px-1.5 py-0.5 rounded-full">20%オフ</span>
+                  年払い <span className="text-[9px] font-bold bg-emerald-500 text-white px-1.5 py-0.5 rounded-full">2ヶ月分無料</span>
                 </button>
               </div>
 
@@ -2596,7 +2598,8 @@ export default function DashboardPage() {
                       </div>
                       <div className="text-right flex-shrink-0 ml-4">
                         <div className="text-gray-900 font-bold text-sm">¥{price.toLocaleString()}<span className="text-gray-400 text-[10px] font-normal">/月</span></div>
-                        <div className="text-sky-600 text-[10px]">{planModalAnnual ? '年払い一括' : '初月無料'}</div>
+                        <div className="text-gray-500 text-[10px]">{WEB_TAX ? `税込 ¥${taxed(price).toLocaleString()}` : '税別'}</div>
+                        <div className="text-sky-600 text-[10px]">{planModalAnnual ? `年払い一括 ¥${(WEB_TAX ? taxed(plan.annualTotal) : plan.annualTotal).toLocaleString()}${WEB_TAX ? '（税込）' : ''}` : '初月無料'}</div>
                       </div>
                     </button>
                   );

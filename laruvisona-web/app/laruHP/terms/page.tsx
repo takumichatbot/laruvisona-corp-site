@@ -2,6 +2,7 @@ import Link from 'next/link';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { PLANS, TERMS } from '@/lib/laruhp-facts';
 import PublicFooter from '@/components/laruhp/PublicFooter';
+import { priceText } from '@/lib/consumption-tax';
 
 export const metadata = { title: '利用規約 | LARU HP', robots: { index: true, follow: true }, alternates: { canonical: 'https://laruhp.com/terms' } };
 
@@ -16,7 +17,7 @@ const SECTIONS = [
   },
   {
     title: '第3条（料金・支払い）',
-    content: `本サービスの利用料金は、プランごとに料金ページに表示するとおりとします（HP単体プランは月額${PLANS[0].monthly.toLocaleString('ja-JP')}円（税別）から）。${TERMS.firstMonthFree}。支払いはクレジットカードによる自動更新とし、Stripe, Inc. が決済処理を行います。最低利用期間は${TERMS.minimumMonths}ヶ月とし、期間中の中途解約・返金は原則として行いません。\n年払いを選択した場合は、1年分を契約時に一括してお支払いいただき、以後1年ごとに自動更新します。${TERMS.annualNote}。\n${TERMS.taxNote}。`,
+    content: `本サービスの利用料金は、プランごとに料金ページに表示するとおりとします（HP単体プランは月額${priceText(PLANS[0].monthly)}から）。${TERMS.firstMonthFree}。支払いはクレジットカードによる自動更新とし、Stripe, Inc. が決済処理を行います。最低利用期間は${TERMS.minimumMonths}ヶ月とし、期間中の中途解約・返金は原則として行いません。\n年払いを選択した場合は、1年分を契約時に一括してお支払いいただき、以後1年ごとに自動更新します。${TERMS.annualNote}。\n${TERMS.taxNote}。`,
   },
   {
     title: '第4条（解約）',

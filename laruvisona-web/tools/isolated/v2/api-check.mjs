@@ -827,6 +827,10 @@ await check('Web の申し込み（Stripe・会社ごと）：admin だけ・申
   eq(JSON.stringify([sess?.price, sess?.coupon, sess?.subscription_metadata?.cid, sess?.subscription_metadata?.plan, sess?.subscription_metadata?.buyer, sess?.client_reference_id]),
     JSON.stringify(['price_hp', 'coupon_first', WEB, 'hp', subFor(510), WEB]), '申し込みの中身');
   eq(st.customers[sess.customer]?.metadata?.cid, WEB, 'Stripe の顧客は会社');
+  // 消費税（lib/consumption-tax.ts）：10%・外税の税率が 1 つ、契約に付く。何度申し込んでも、税率は増えない
+  const rates = Object.values(st.taxRates).filter((r) => r.metadata?.laru === 'laru-hp-consumption-tax');
+  eq(JSON.stringify(rates.map((r) => [r.percentage, r.inclusive, r.country, r.tax_type])), JSON.stringify([[10, false, 'JP', 'jct']]), '消費税の税率');
+  eq(JSON.stringify(sess.subscription_tax_rates), JSON.stringify([rates[0].id]), '契約に付く税率');
   // 3. 申し込みを終える → 知らせ（署名つき）→ 会社の契約・larubot への権利
   const done = await (await fetch(`${STRIPE}/__test/complete`, { method: 'POST', body: JSON.stringify({ session: sess.id }) })).json();
   eq((await hook('checkout.session.completed', done.session, 'whsec_wrong')).status, 400, '署名の違う知らせ');
@@ -846,6 +850,7 @@ await check('Web の申し込み（Stripe・会社ごと）：admin だけ・申
   eq(JSON.stringify([sw.status, sw.json?.upgraded]), JSON.stringify([200, true]), `差し替え ${sw.text.slice(0, 160)}`);
   eq((await plans(WEB, 'plan'))[0]?.plan, 'hp-bot', '新しいプラン');
   eq((await stripeState()).subs[done.subscription.id].items.data[0].price.id, 'price_hp_bot', 'Stripe の価格');
+  eq((await stripeState()).subs[done.subscription.id].default_tax_rates?.[0]?.percentage, 10, 'プランを変えても、消費税は付いたまま');
   // 6. お支払いの管理
   const pt = await api('/api/stripe/portal', { who: admin, method: 'POST', body: {}, headers: h });
   eq(pt.status, 200, `お支払いの管理 ${pt.text.slice(0, 120)}`);

@@ -11,6 +11,7 @@ import { INDUSTRY_DETAIL } from '@/lib/laruhp-industry-detail';
 import PublicFooter from '@/components/laruhp/PublicFooter';
 import { relatedArticlesFor } from '@/app/laruHP/articles/articles-data';
 import { SAMPLE_OF_INDUSTRY } from '@/lib/samples/paths';
+import { priceText } from '@/lib/consumption-tax';
 
 const INDUSTRY_DATA = {
   restaurant: {
@@ -361,7 +362,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
 
         <section className="bg-sky-700 px-5 py-20 text-white">
           <div className="mx-auto max-w-4xl text-center">
-            <p className="text-sm font-bold text-sky-100">HP単体プラン 月額 {PLANS[0].monthly.toLocaleString('ja-JP')}円（税別）から</p>
+            <p className="text-sm font-bold text-sky-100">HP単体プラン 月額 {priceText(PLANS[0].monthly)}から</p>
             <h2 className="mt-5 text-3xl font-black tracking-[-0.04em] md:text-5xl"><Phrase>{`${d.name}の完成像を、`}</Phrase><br />その場で確かめる。</h2>
             <p className="mx-auto mt-6 max-w-xl text-sm leading-7 text-sky-100">{TERMS.firstMonthFree}。{TERMS.cancelNote}。料金と契約条件を確認してから申し込めます。</p>
             <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">

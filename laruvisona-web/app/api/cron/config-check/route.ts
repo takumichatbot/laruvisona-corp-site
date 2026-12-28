@@ -16,6 +16,7 @@ import { companyPriceId } from '@/lib/hp-account/stripe-company';
 import { clientsLinkState } from '@/lib/hp-account/client-companies';
 import { hpServerClientFromEnv } from '@/lib/laru-auth/hp-server-client';
 import { stripe } from '@/lib/stripe';
+import { webTaxRate } from '@/lib/hp-account/stripe-tax';
 import { tellOperator } from '@/lib/ops-alert';
 import { createServiceClient } from '@/lib/supabase/server';
 
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
   const [ai, outside, clients, prices] = await Promise.all([
     aiModels(), outsideAlive(),
     all.larubotLink ? clientsLinkState({ db, larubot: hpServerClientFromEnv() }) : 'not_used' as const,
-    all.stripe ? watchPrices(companyPriceId, process.env.STRIPE_FIRST_MONTH_COUPON_ID, { price: (id) => stripe.prices.retrieve(id), coupon: (id) => stripe.coupons.retrieve(id) }) : null,
+    all.stripe ? watchPrices(companyPriceId, process.env.STRIPE_FIRST_MONTH_COUPON_ID, { price: (id) => stripe.prices.retrieve(id), coupon: (id) => stripe.coupons.retrieve(id), tax: () => webTaxRate(stripe) }) : null,
   ]);
   const gone = Object.keys(ai).filter((m) => ai[m] === 'gone');
   if (gone.length) {

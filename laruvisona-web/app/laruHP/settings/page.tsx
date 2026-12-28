@@ -11,13 +11,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import DomainSettings from './DomainSettings';
 import AppShell from '@/components/laruhp/AppShell';
 import { billingNoteAfterDeletion, billingNoteBeforeDeletion } from '@/lib/account-deletion-copy';
+import { perMonthText } from '@/lib/consumption-tax';
 
-const PLAN_LABELS: Record<string, { name: string; price: string; color: string }> = {
-  hp:           { name: 'HP プラン',               price: `¥${MONTHLY.hp.toLocaleString('ja-JP')}/月`, color: 'text-sky-600 bg-sky-50 border-sky-200' },
-  lite:         { name: 'HP + LARUbot Lite',        price: '¥2,980/月',  color: 'text-indigo-500 bg-indigo-50 border-indigo-200' },
-  'hp-bot':     { name: 'HP + Bot Standard',             price: '¥4,980/月',  color: 'text-indigo-600 bg-indigo-50 border-indigo-200' },
-  'hp-bot-seo': { name: 'HP + Bot + SEO',           price: '¥9,800/月',  color: 'text-purple-600 bg-purple-50 border-purple-200' },
-  agency:       { name: 'エージェンシー',            price: '¥19,800/月', color: 'text-violet-600 bg-violet-50 border-violet-200' },
+const PLAN_LABELS: Record<string, { name: string; price: number; color: string }> = {
+  hp:           { name: 'HP プラン',               price: MONTHLY.hp, color: 'text-sky-600 bg-sky-50 border-sky-200' },
+  lite:         { name: 'HP + LARUbot Lite',        price: MONTHLY.lite, color: 'text-indigo-500 bg-indigo-50 border-indigo-200' },
+  'hp-bot':     { name: 'HP + Bot Standard',             price: MONTHLY.hpBot, color: 'text-indigo-600 bg-indigo-50 border-indigo-200' },
+  'hp-bot-seo': { name: 'HP + Bot + SEO',           price: MONTHLY.hpBotSeo, color: 'text-purple-600 bg-purple-50 border-purple-200' },
+  agency:       { name: 'エージェンシー',            price: MONTHLY.agency, color: 'text-violet-600 bg-violet-50 border-violet-200' },
 };
 
 export default function SettingsPage() {
@@ -27,6 +28,8 @@ export default function SettingsPage() {
   const searchParams = useSearchParams();
 
   const [plan, setPlan] = useState<string | null>(null);
+  // カード（Web）で払っている会社だけ、値段を出す。アプリのストアで払っている会社は、値段がちがう
+  const [byCard, setByCard] = useState(false);
   // エージェンシーのクライアントの会社：契約はエージェンシーの会社のもの（変更・お支払いは出さない）
   const [clientCompany, setClientCompany] = useState<{ acting: boolean } | null>(null);
   const [planLoading, setPlanLoading] = useState(true);
@@ -71,6 +74,7 @@ export default function SettingsPage() {
       // 契約と設定は /api/account/profile（LARU アカウントの形では、いま開いている会社の契約）
       const profile = await readProfile().catch(() => null);
       setPlan(profile?.plan ?? null);
+      setByCard(!!profile?.billed_by_card);
       setClientCompany(profile?.client_company ?? null);
       if (profile?.brand_logo_url) setBrandLogoUrl(profile.brand_logo_url);
       setPlanLoading(false);
@@ -419,7 +423,7 @@ export default function SettingsPage() {
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <div className={`inline-flex items-center gap-2 border rounded-lg px-3 py-2 text-sm font-bold ${PLAN_LABELS[plan]?.color ?? 'text-gray-600 bg-gray-50 border-gray-200'}`}>
                     {PLAN_LABELS[plan]?.name ?? plan}
-                    <span className="font-normal text-xs opacity-70">{PLAN_LABELS[plan]?.price}</span>
+                    {byCard && PLAN_LABELS[plan] && <span className="font-normal text-xs opacity-70">{perMonthText(PLAN_LABELS[plan].price)}</span>}
                   </div>
                   <div className="flex gap-2 flex-wrap">
                     {plan === 'agency' && (

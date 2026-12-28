@@ -124,8 +124,8 @@ test('年払いの総額が、月額×10ヶ月ぶんになっている（実質2
 test('記事の金額が、初月無料を計算に入れている', () => {
   const src = code('app/laruHP/articles/articles-data.ts');
   // 月額×6・×36は初月無料を無視した額。実際に払うのは×5・×35
-  assert.match(src, /\$\{\(MONTHLY\.hp \* 5\)\.toLocaleString\('ja-JP'\)\}円/);
-  assert.match(src, /\$\{\(MONTHLY\.hp \* 35\)\.toLocaleString\('ja-JP'\)\}円/);
+  assert.match(src, /\$\{priceText\(MONTHLY\.hp \* 5\)\}/);
+  assert.match(src, /\$\{priceText\(MONTHLY\.hp \* 35\)\}/);
   assert.doesNotMatch(src, /MONTHLY\.hp \* (6|36)\b/);
 });
 

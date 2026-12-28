@@ -9,6 +9,7 @@ import { trackBeginCheckout } from '@/lib/funnel';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import PublicFooter from '@/components/laruhp/PublicFooter';
 import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
+import { taxed, WEB_TAX } from '@/lib/consumption-tax';
 
 // ログイン中ユーザーの現契約。既存契約者はボタンを「このプランに変更／ご利用中」に切り替える。
 const CurrentPlanContext = createContext<{ plan: string | null; subscribed: boolean }>({ plan: null, subscribed: false });
@@ -72,7 +73,20 @@ function Cell({ value }: { value: Availability }) {
   return <div className="flex justify-center"><span className="text-gray-700 font-semibold text-xs">{value}</span></div>;
 }
 
-// 料金は lib/laruhp-pricing.ts が正。案内ページと同じ数字を読む
+// 料金は lib/laruhp-facts.ts が正。案内ページと同じ数字を読む
+
+/** 値段の下の小さな行。消費税を足して請求するあいだは、税込の額も出す（lib/consumption-tax.ts） */
+function PerMonth({ n, year }: { n: number; year: number | null }) {
+  return (
+    <>
+      <div className="text-gray-600 text-xs mb-1">/ 月{WEB_TAX ? '' : '（税別）'}</div>
+      {WEB_TAX && <div className="text-gray-700 text-xs font-semibold mb-1">税込 ¥{taxed(n).toLocaleString()}</div>}
+      {year !== null && (
+        <div className="text-gray-400 text-[10px] mb-2">年間 ¥{year.toLocaleString()}{WEB_TAX && <><br />（税込 ¥{taxed(year).toLocaleString()}）</>}</div>
+      )}
+    </>
+  );
+}
 
 // 決済セッションを開始する共通処理。
 // 未ログイン(401)の場合は、選択中のプラン・課金区分を redirectTo に含めてログインへ誘導し、
@@ -364,9 +378,10 @@ export default function PlansPage() {
           {annual && (
             <div className="mt-2 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 text-xs text-emerald-700 space-y-0.5">
               <div className="font-semibold">年払いの節約額（プラン例）</div>
-              <div className="text-emerald-600">HP単体: 月払い¥{(MONTHLY.hp * 12).toLocaleString()} → 年払い¥{ANNUAL_TOTAL.hp.toLocaleString()} <span className="font-bold text-emerald-700">（¥{(MONTHLY.hp * 12 - ANNUAL_TOTAL.hp).toLocaleString()} 節約 ≈ 約2ヶ月無料）</span></div>
-              <div className="text-emerald-600">HP+Bot: 月払い¥59,760 → 年払い¥49,800 <span className="font-bold text-emerald-700">（¥9,960 節約 ≈ 約2ヶ月無料）</span></div>
-              <p className="text-emerald-500 mt-1">※ 月額 × 12ヶ月との比較。年払いは一括請求、途中解約の場合の日割り返金はありません。</p>
+              {([['HP単体', 'hp'], ['HP+Bot', 'hpBot']] as const).map(([name, k]) => (
+                <div key={k} className="text-emerald-600">{name}: 月払い¥{(MONTHLY[k] * 12).toLocaleString()} → 年払い¥{ANNUAL_TOTAL[k].toLocaleString()} <span className="font-bold text-emerald-700">（¥{(MONTHLY[k] * 12 - ANNUAL_TOTAL[k]).toLocaleString()} 節約・約2ヶ月分）</span></div>
+              ))}
+              <p className="text-emerald-500 mt-1">※ 月額 × 12ヶ月との比較（税別）。年払いは一括請求、途中解約の場合の日割り返金はありません。</p>
             </div>
           )}
 
@@ -394,8 +409,7 @@ export default function PlansPage() {
                 <span className="text-gray-500 text-xs">¥</span>
                 <span className="text-3xl font-bold leading-none text-gray-900">{P.hp.toLocaleString()}</span>
               </div>
-              <div className="text-gray-600 text-xs mb-1">/ 月（税別）</div>
-              {annual && <div className="text-gray-400 text-[10px] mb-2">年間 ¥{ANNUAL_TOTAL.hp.toLocaleString()}</div>}
+              <PerMonth n={P.hp} year={annual ? ANNUAL_TOTAL.hp : null} />
               <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
                 {annual ? '年払い' : '初月無料'}
               </div>
@@ -416,8 +430,7 @@ export default function PlansPage() {
                 <span className="text-gray-500 text-xs">¥</span>
                 <span className="text-3xl font-bold leading-none text-gray-900">{P.lite.toLocaleString()}</span>
               </div>
-              <div className="text-gray-600 text-xs mb-1">/ 月（税別）</div>
-              {annual && <div className="text-gray-400 text-[10px] mb-2">年間 ¥{ANNUAL_TOTAL.lite.toLocaleString()}</div>}
+              <PerMonth n={P.lite} year={annual ? ANNUAL_TOTAL.lite : null} />
               <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
                 {annual ? '年払い' : '初月無料'}
               </div>
@@ -443,8 +456,7 @@ export default function PlansPage() {
                 <span className="text-gray-500 text-xs">¥</span>
                 <span className="text-3xl font-bold leading-none text-gray-900">{P.hpBot.toLocaleString()}</span>
               </div>
-              <div className="text-gray-600 text-xs mb-1">/ 月（税別）</div>
-              {annual && <div className="text-gray-400 text-[10px] mb-2">年間 ¥{ANNUAL_TOTAL.hpBot.toLocaleString()}</div>}
+              <PerMonth n={P.hpBot} year={annual ? ANNUAL_TOTAL.hpBot : null} />
               <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
                 {annual ? '年払い' : '初月無料'}
               </div>
@@ -459,19 +471,13 @@ export default function PlansPage() {
 
             {/* HP + Bot + SEO */}
             <div className="p-4 text-center border border-gray-200 bg-white rounded-tr-2xl rounded-tl-none relative">
-              <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2">
-                <span className="bg-amber-500 text-black text-xs font-medium px-3 py-1 rounded-full whitespace-nowrap">
-                  半年間限定
-                </span>
-              </div>
               <div className="text-xs font-medium text-gray-500 tracking-widest uppercase mb-2">hp-bot-seo</div>
               <div className="text-base font-semibold mb-1 text-gray-900">HP + Bot + SEO</div>
               <div className="flex items-baseline justify-center gap-0.5 mb-1">
                 <span className="text-gray-500 text-xs">¥</span>
                 <span className="text-3xl font-bold leading-none text-gray-900">{P.hpBotSeo.toLocaleString()}</span>
               </div>
-              <div className="text-gray-600 text-xs mb-1">/ 月（税別）</div>
-              {annual && <div className="text-gray-400 text-[10px] mb-2">年間 ¥{ANNUAL_TOTAL.hpBotSeo.toLocaleString()}</div>}
+              <PerMonth n={P.hpBotSeo} year={annual ? ANNUAL_TOTAL.hpBotSeo : null} />
               <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
                 {annual ? '年払い' : '初月無料'}
               </div>
@@ -536,9 +542,9 @@ export default function PlansPage() {
                 <div className="flex items-baseline gap-1 md:justify-end mb-1">
                   <span className="text-purple-600 text-sm">¥</span>
                   <span className="text-5xl font-bold text-gray-900">{P.agency.toLocaleString()}</span>
-                  <span className="text-gray-500 text-sm">/ 月（税別）</span>
+                  <span className="text-gray-500 text-sm">/ 月{WEB_TAX ? `（税込 ¥${taxed(P.agency).toLocaleString()}）` : '（税別）'}</span>
                 </div>
-                {annual && <div className="text-gray-400 text-xs md:text-right mb-1">年間 ¥{ANNUAL_TOTAL.agency.toLocaleString()}</div>}
+                {annual && <div className="text-gray-400 text-xs md:text-right mb-1">年間 ¥{ANNUAL_TOTAL.agency.toLocaleString()}{WEB_TAX ? `（税込 ¥${taxed(ANNUAL_TOTAL.agency).toLocaleString()}）` : ''}</div>}
                 <div className="text-purple-600 text-xs font-medium mb-5">クライアントサイト 999件まで</div>
                 <CheckoutButton
                   plan="agency"

@@ -1,4 +1,5 @@
 import { PLANS, MONTHLY, ANNUAL_TOTAL, TERMS } from './laruhp-facts';
+import { priceText } from '@/lib/consumption-tax';
 
 /**
  * 「うちの場合、どのプランで、いくらか」を出す。
@@ -107,18 +108,18 @@ export function advisePlan(needs: PlanNeeds): PlanAdvice {
   const breakdown: string[] =
     needs.billing === 'annual'
       ? [
-          `年払い（${plan.name}）: ${yen(ANNUAL_TOTAL_BY_ID[picked.id])}円（税別）を一括`,
+          `年払い（${plan.name}）: ${priceText(ANNUAL_TOTAL_BY_ID[picked.id])}を一括`,
           `月額に直すと ${yen(plan.annualPerMonth)}円。月払いの10ヶ月分にあたります`,
         ]
       : [
           '1ヶ月目: 0円（初月無料）',
-          `2〜12ヶ月目: ${yen(monthly)}円 × 11ヶ月 = ${yen(monthly * 11)}円（税別）`,
+          `2〜12ヶ月目: ${yen(monthly)}円 × 11ヶ月 = ${priceText(monthly * 11)}`,
         ];
 
   const cautions: string[] = [];
   if (needs.billing === 'monthly') {
     cautions.push(
-      `${TERMS.cancelNote}。最低でも ${yen(monthly * (TERMS.minimumMonths - 1))}円（税別）は発生します（初月0円 + ${TERMS.minimumMonths - 1}ヶ月分）。`,
+      `${TERMS.cancelNote}。最低でも ${priceText(monthly * (TERMS.minimumMonths - 1))}は発生します（初月0円 + ${TERMS.minimumMonths - 1}ヶ月分）。`,
     );
     cautions.push(`${TERMS.cancel}。`);
   } else {
@@ -141,19 +142,19 @@ export function advisePlan(needs: PlanNeeds): PlanAdvice {
     const hpBot = PLANS.find(p => p.id === 'hp-bot')!;
     alsoConsider = {
       planName: hpBot.name,
-      why: `月額${yen(MONTHLY.hpBot)}円。サイトを2つ持ちたくなったときや、メールの自動送信をより多く使いたいときは、こちらになります。`,
+      why: `月額${priceText(MONTHLY.hpBot)}。サイトを2つ持ちたくなったときや、メールの自動送信をより多く使いたいときは、こちらになります。`,
     };
   } else if (picked.id === 'hp') {
     const lite = PLANS.find(p => p.id === 'lite')!;
     alsoConsider = {
       planName: lite.name,
-      why: `月額${yen(MONTHLY.lite)}円。あとからチャット応対を足したくなったら、このプランへ変更できます。`,
+      why: `月額${priceText(MONTHLY.lite)}。あとからチャット応対を足したくなったら、このプランへ変更できます。`,
     };
   } else if (picked.id === 'hp-bot') {
     const seo = PLANS.find(p => p.id === 'hp-bot-seo')!;
     alsoConsider = {
       planName: seo.name,
-      why: `月額${yen(MONTHLY.hpBotSeo)}円。記事を自動で増やしたい、多言語で出したいときは、こちらになります。`,
+      why: `月額${priceText(MONTHLY.hpBotSeo)}。記事を自動で増やしたい、多言語で出したいときは、こちらになります。`,
     };
   }
 
