@@ -61,7 +61,7 @@ const save = async () => { await p.locator('[data-form="block"] [data-testid="fo
 const block = async (type) => (await blocksNow()).find((x) => x.type === type);
 
 await check('「節を足す」に、足した 4 つの節が並ぶ（アプリは、描ける版を名乗る）', async () => {
-  eq(client, 'app; screens=6', 'アプリが名乗る版');
+  eq(client, 'app; screens=7', 'アプリが名乗る版');
   await toPage();
   await row('節を足す').click(); await p.waitForTimeout(300);
   await p.locator('.sheet').getByTestId('pick').click(); await p.waitForTimeout(300);
@@ -90,8 +90,8 @@ await check('スライド：「画面の幅いっぱいに出す」を入れて�
   eq([d.ratio, d.autoplay], ['16/9', '5'], '形と切り替えは、初めのまま');
 });
 
-await check('会社概要・店舗情報：項目の名前が初めから 6 つ並ぶ。内容を入れた項目だけを保存して出す', async () => {
-  await toPage(); await add('info-table'); await opened('会社概要・店舗情報');
+await check('表（会社概要・メニュー）：項目の名前が初めから 6 つ並ぶ。内容を入れた項目だけを保存して出す', async () => {
+  await toPage(); await add('info-table'); await opened('表（会社概要・メニュー）');
   eq(await p.getByTestId('repeat-title').allInnerTexts(), ['1. 会社名', '2. 所在地', '3. 電話番号', '4. 代表者', '5. 設立', '6. 事業内容'], '初めの項目');
   await p.locator('[data-key="items.1.value"] textarea').fill('東京都足立区千住 1-1-1');
   await p.locator('[data-key="items.2.value"] textarea').fill('03-0000-0000');

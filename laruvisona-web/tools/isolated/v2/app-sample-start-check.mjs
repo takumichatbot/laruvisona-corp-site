@@ -31,7 +31,9 @@ const api = async (pathname, method = 'GET') => { const r = await fetch(`${HP}${
 const NAME = 'みさき珈琲';
 const own = async () => (await api('/api/sites')).sites ?? [];
 const wipe = async () => { for (const x of await own()) if (x.name === NAME) await api(`/api/sites/${x.id}`, 'DELETE'); };
-await wipe();
+// プランのサイトの数（3 つ）に届いていると、作る入口が出ない：ほかの確かめが残したサイトを片付ける
+for (const x of await own()) if (!['さくら住まい工房', 'あおば工務店'].includes(x.name)) await api(`/api/sites/${x.id}`, 'DELETE');
+await p.click('nav.tabbar button[data-tab="home"]'); await settle(); await p.click('nav.tabbar button[data-tab="hp"]'); await settle();
 const looks = () => p.locator('[data-testid="cs-look"] [role=radio]').evaluateAll((xs) => xs.map((x) => `${x.getAttribute('data-value')}${x.getAttribute('aria-checked') === 'true' ? '*' : ''}`));
 const pick = (v) => p.locator(`[data-testid="cs-industry"] [data-value="${v}"]`).click();
 const chips = () => p.locator('[data-testid="page-pick"] button').evaluateAll((xs) => xs.map((x) => `${x.childNodes[0].textContent}${x.getAttribute('aria-pressed') === 'true' ? '*' : ''}`));
