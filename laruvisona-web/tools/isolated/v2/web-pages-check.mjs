@@ -95,7 +95,9 @@ await check('開き直しても、ページを選んで直せる。「公開の�
 });
 await check('スマホ：下の「ページの中身」に、ページが横にならぶ。切り替えと、メニューの開け閉めができる', async () => {
   await p.setViewportSize({ width: 390, height: 844 }); await p.goto(`${API}/laruHP/studio?siteId=${id}`); await p.locator('.se-mobile-tools button', { hasText: 'ページの中身' }).click(); await p.locator('.pl-open').nth(1).click();
-  await seen(/日替わり定食/, '2 ページめ'); await p.screenshot({ path: `${OUT}/6-phone.png` }); await p.locator('.se-mobile-tools button', { hasText: '完成像' }).click(); await frame().locator('.lhp-nav-toggle').click(); await frame().locator('.lhp-nav-link', { hasText: 'トップページ' }).click();
+  await seen(/日替わり定食/, '2 ページめ'); await p.screenshot({ path: `${OUT}/6-phone.png` });
+  await p.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((x) => x.remove()));   // 開発のときだけ左下に出る「N」が、下のボタンに重なる
+  await p.locator('.se-mobile-tools button', { hasText: '完成像' }).click(); await frame().locator('.lhp-nav-toggle').click(); await frame().locator('.lhp-nav-link', { hasText: 'トップページ' }).click();
   await frame().locator('.lhp-hero').waitFor(); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '横にはみ出している');
 });
 await wipe();
