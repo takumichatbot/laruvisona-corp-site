@@ -241,8 +241,8 @@ function Preview({ html, device, pageId, selectedId, selectedField, onSelect, on
         repaint();
         if(selectedRef.current)post({type:'select',id:selectedRef.current,focus:selectedFieldRef.current==='bgImage'?'image':'text',align:'start'});
         else post({type:'scrollTo',y:scrollRef.current});
-        // 位置を合わせて描き終わるころ（2 こま後）に、前の枠と入れ替える
-        requestAnimationFrame(() => requestAnimationFrame(() => reveal(from)));
+        // 入れ替えるのは、写真まで描けてから（下の onLoad）。写真が遅いときは、待ちすぎない
+        window.setTimeout(() => reveal(from), 900);
         return;
       }
       if (d.type === 'scroll') { scrollRef.current = Number(d.y) || 0; return; }
@@ -289,7 +289,7 @@ function Preview({ html, device, pageId, selectedId, selectedField, onSelect, on
   // 初期文書として置き換え、選択・スクロールは上の ready 往復で戻す。
   return <div ref={box} className="se-frame-box">{measured && docs.map((doc) => (
     <iframe key={doc} ref={(el) => { const m = frames.current; if (el) m.set(doc, el); return () => { m.delete(doc); }; }} title="できあがりの見え方" sandbox="allow-scripts" srcDoc={doc}
-      onLoad={() => { window.setTimeout(() => reveal(doc), 500); }}
+      onLoad={() => { window.setTimeout(() => reveal(doc), 90); }}
       style={{width:frameWidth,height:frameHeight,transform:`scale(${scale})`,transformOrigin:'top left',left:Math.max(0,(size.width-frameWidth*scale)/2)}}/>
   ))}</div>;
 
