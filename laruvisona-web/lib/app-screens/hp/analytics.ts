@@ -6,7 +6,7 @@ import { canWrite, need, type Env, type Module } from '../registry';
 import { count, toScreen, type Block, type Screen } from '../wire';
 import { changeOf, PERIODS, periodOf, TAP_NAMES, type Period, type Tap } from '@/lib/site-numbers';
 import type { NumbersReply } from '@/app/api/sites/[id]/numbers/route';
-import { siteSummary } from './common';
+import { anySite, siteSummary } from './common';
 
 type Day = { date: string; views: number };
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
@@ -64,4 +64,4 @@ async function analyticsScreen(e: Env): Promise<Screen> {
   return { screen: 'hp.analytics', title: 'アクセス', sub: site.name, blocks };
 }
 
-export const analyticsModule: Module = { screens: { 'hp.analytics': analyticsScreen } };
+export const analyticsModule: Module = { screens: { 'hp.analytics': anySite('hp.analytics', 'アクセス', analyticsScreen) } };
