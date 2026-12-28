@@ -1,9 +1,13 @@
 import AppShell from "@/components/laruhp/AppShell";
 import ScheduleManager from "@/components/scheduling/ScheduleManager";
+import { accountModeOrInvalid } from "@/lib/hp-account/mode";
+import { seatsReady } from "@/lib/scheduling/seats-ready";
+import { createServiceClient } from "@/lib/supabase/server";
 export const metadata = {
   title: "予約管理 | LARU HP",
   robots: { index: false, follow: false },
 };
+export const dynamic = "force-dynamic";
 /*
   道しるべ（AppShell）を着せる。
 
@@ -15,10 +19,12 @@ export const metadata = {
   ログイン後で骨組みを着ていないのは、あとは制作スタジオ・ビルダー・
   スマホ編集の3つだけ。あれは全画面の編集画面なので、着せないのが正しい。
 */
-export default function Page() {
+export default async function Page() {
+  // ホームページの無い会社が、予約だけ使いはじめる入口（lib/scheduling/booking-page.ts。DB の用意ができてから出す）
+  const solo = accountModeOrInvalid() === "larubot" && (await seatsReady(createServiceClient()).catch(() => false));
   return (
     <AppShell title="予約管理">
-      <ScheduleManager />
+      <ScheduleManager solo={solo} />
     </AppShell>
   );
 }

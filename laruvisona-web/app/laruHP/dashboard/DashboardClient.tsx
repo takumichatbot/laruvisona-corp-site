@@ -22,6 +22,7 @@ import { chatPublicId } from '@/lib/larubot-public-id';
 import { hpProduct, planChangeNotes, HP_SEO_ARTICLES_PER_MONTH } from '@/lib/laru-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { REF_LIVE } from '@/lib/referral/rules';
+import { isBookingOnly } from '@/lib/scheduling/booking-only';
 import { siteSlugProblem, isAutoSiteSlug, cleanSiteSlugInput } from '@/lib/site-slug';
 
 interface SiteSettings {
@@ -1637,10 +1638,10 @@ export default function DashboardPage() {
                       </span>
                     )}
                     <div className={`absolute top-3 right-3 flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                      site.published ? 'bg-green-100 text-green-700' : 'bg-white/60 text-gray-500'
+                      site.published || isBookingOnly(site.settings_json) ? 'bg-green-100 text-green-700' : 'bg-white/60 text-gray-500'
                     }`}>
-                      <span className={`w-1 h-1 rounded-full ${site.published ? 'bg-green-600' : 'bg-gray-400'}`} />
-                      {site.published ? '公開中' : '非公開'}
+                      <span className={`w-1 h-1 rounded-full ${site.published || isBookingOnly(site.settings_json) ? 'bg-green-600' : 'bg-gray-400'}`} />
+                      {site.published ? '公開中' : isBookingOnly(site.settings_json) ? '予約のページだけ公開中' : '非公開'}
                     </div>
                     {site.published && site.slug && (
                       <button

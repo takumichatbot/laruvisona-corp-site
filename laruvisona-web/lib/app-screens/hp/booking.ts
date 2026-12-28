@@ -10,6 +10,8 @@
 import { AFTER_CANCEL, KANA, WEEKDAYS, clock, defaultSchedule, defaultWeekly, followHours, jstDay, priceText, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
 import { CALENDAR_WORDS, memberChoices, memberNote, memberValue, type CalendarMembers } from '@/lib/scheduling/calendar-choice';
 import { ASK_MAX, COUNT_MAX, GROUP_MAX, PARTY_MAX, PRESETS, SEATS_MAX, TAKE_BY, applyPreset, isPreset, menuPrice, presetOf, resourceText, switchTake, takeBy, takeText, type AskItem, type TakeBy } from '@/lib/scheduling/seats';
+import { BOOKING_INDUSTRIES, bookingSite } from '@/lib/scheduling/booking-site';
+import { seatsReady } from '@/lib/scheduling/seats-ready';
 import { bookingPublicUrl, hasSchedule, installSchedule } from '@/lib/scheduling/setup';
 import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { randomUUID } from 'node:crypto';
@@ -31,7 +33,7 @@ type Appointment = {
 type Blocked = { id: string; staff_name: string; starts_at: string; ends_at: string; note: string };
 type BookingEvent = { id: string; appointment_id: string; revision: number; action: string; created_at: string; notified: boolean | null };
 type Loaded = {
-  site: { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean };
+  site: { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean; /** ホームページは公開せずに、予約のページだけを出している */ bookingOnly?: true };
   config: ScheduleConfig; version: number; hoursFromSite?: boolean; /** 人数・席の数・聞くこと（DB の用意ができているとき） */ seats?: boolean; day?: string; appointments: Appointment[]; blocks?: Blocked[]; events: BookingEvent[]; month?: { month: string; days: Record<string, number> };
 };
 
@@ -163,7 +165,8 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     blocks.push({ type: 'buttons', items: [{ label: 'サイトへの設置へ進む', open: toTab('share') }] });
   } else {
     const url = bookingPublicUrl({ slug: d.site.slug, custom_domain: d.site.custom_domain });
-    const ready = d.site.published && d.config.enabled && d.version > 0;
+    const only = d.site.bookingOnly === true, canOpen = d.seats === true && !d.site.published;
+    const ready = (d.site.published || only) && d.config.enabled && d.version > 0;
     const { site: full, changes } = await loadSite(e, { changes: true });
     const pages = (full.blocks_json && !Array.isArray(full.blocks_json) ? (full.blocks_json as { pages?: Array<{ blocks?: SiteBlock[] }> }).pages ?? [] : [{ blocks: (full.blocks_json as SiteBlock[] | null) ?? [] }]);
     // 予約の欄を置いただけでは、サイトには出ない。公開していない変更が残っている間は、済みにしない
@@ -174,7 +177,13 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
         ...(d.version === 0 && write ? { action: { label: '受付の設定へ', open: toTab('settings') } } : {}) },
       { title: '受け付けを始める', done: d.config.enabled, text: d.config.enabled ? '予約を受け付ける設定になっています。' : '「受付ルール」で、「オンライン予約を受け付ける」をオンにします。',
         ...(!d.config.enabled && write ? { action: { label: '受付ルールへ', open: toScreen('hp.booking.rules', { site }) } } : {}) },
-      { title: '予約の欄を置いて、サイトを公開する', done: placed && d.site.published && !waiting,
+      // ホームページを公開していない会社：予約のページだけを出せる
+      ...(canOpen ? [{ title: '予約のページだけを出す（ホームページは公開しません）', done: only,
+        text: only ? '予約のページを出しています。ホームページは、だれにも見えていません。' : 'ホームページが無くても、お客さまに予約してもらえます。URL と QR コードを、LINE・Instagram・Google マップなどに載せてください。AI の電話とチャットからの予約も入ります。',
+        ...(isAdmin(e.ctx) && d.config.enabled && d.version > 0 ? { action: only
+          ? { label: '予約のページを閉じる', style: 'danger' as const, method: 'POST' as const, path: doPath('booking.page', { site, open: '0' }), confirm: { title: '予約のページを閉じますか？', text: 'お客さまは、新しい予約を入れられなくなります。もう入っている予約は、そのままです。', ok: '閉じる' } }
+          : { label: '予約のページを出す', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.page', { site, open: '1' }) } } : {}) }] : []),
+      { title: canOpen ? 'ホームページも作るとき：予約の欄を置いて、公開する' : '予約の欄を置いて、サイトを公開する', done: placed && d.site.published && !waiting,
         text: [placed ? 'サイトに、予約の欄があります。' : asked ? 'サイトの予約の欄を、空いている時間から選ぶ形に替えます。' : 'サイトの最後に、予約の欄を足します。', !d.site.published ? 'サイトは、まだ公開していません。' : !placed ? 'そのあと、公開し直すとサイトに出ます。' : waiting ? '保存した変更が、まだサイトに出ていません。公開し直すと出ます。' : '公開したサイトに出ています。'].join(''),
         ...(!placed && write ? { action: { label: asked ? '予約の欄を切り替える' : '予約の欄を置く', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.install', { site }) } }
           : !d.site.published || placed ? { action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site }) } } : {}) },
@@ -716,6 +725,27 @@ const ops: Module['ops'] = {
       return { message: `「${PRESETS.find((x) => x.value === kind)!.label}」形にしました。上から順に、確かめてください。`, screen: await bookingScreen({ ...e, params: { ...e.params, tab: 'settings' } }) };
     },
   },
+  // ホームページの無い会社が、予約だけ使いはじめる：お店の名前と連絡先で、公開しないサイトを 1 つ用意する
+  'booking.start': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const v = e.values, name = (vText(v, 'name') ?? '').trim();
+      if (!name) throw fieldError('name', 'お店の名前を入れてください。');
+      const industry = vText(v, 'industry') ?? '', r = await e.api('POST', '/api/sites', bookingSite({ name, industry: BOOKING_INDUSTRIES.some((x) => x.id === industry) ? industry : '', phone: vText(v, 'phone') ?? '', address: vText(v, 'address') ?? '' }));
+      const site = need(r, '用意できませんでした。時間をおいて、もう一度お試しください。').site as { id?: string } | undefined;
+      if (!site?.id) throw invalid('用意できませんでした。時間をおいて、もう一度お試しください。');
+      return { message: '用意しました。受付の設定を、上から順に決めてください。', open: toScreen('hp.booking', { site: site.id, tab: 'settings' }) };
+    },
+  },
+  // ホームページは公開せずに、予約のページだけを出す・閉じる
+  'booking.page': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      const site = siteIdOf(e), open = e.params.open === '1', r = await e.api('POST', `/api/sites/${site}/schedule/page`, { open });
+      if (!r.ok) refuse(r, '変えられませんでした。時間をおいて、もう一度お試しください。');
+      return { message: open ? '予約のページを出しました。下の URL と QR コードから開けます。' : '予約のページを閉じました。', screen: await bookingScreen({ ...e, params: { ...e.params, tab: 'share' } }) };
+    },
+  },
   'booking.move': {
     method: 'POST',
     async run(e: OpEnv) {
@@ -957,9 +987,20 @@ const ops: Module['ops'] = {
   },
 };
 
+/** サイトが 1 つも無い会社：予約だけ使うか、ホームページも作るか */
+const noSiteScreen = async (e: Env): Promise<Screen | null> => !(await seatsReady(e.ctx.service())) ? null : ({ screen: 'hp.booking', title: '予約管理', blocks: isAdmin(e.ctx) ? [
+  { type: 'form', id: 'start', title: '予約だけ使う', help: 'ホームページが無くても使えます。予約のページの URL と QR コードが作れて、AI の電話とチャットからの予約も入ります。', fields: [
+    { key: 'name', label: 'お店の名前（お客さまに見えます）', type: 'text', value: '', required: true, max: 120, placeholder: '例：喫茶 余白' },
+    { key: 'industry', label: '業種', type: 'select', value: '', options: [{ value: '', label: '選んでください' }, ...BOOKING_INDUSTRIES.map((x) => ({ value: x.id, label: x.name }))] },
+    { key: 'phone', label: '電話番号', type: 'text', input: 'tel', value: '', max: 40, help: '予約のページと、お客さまへのメールに出ます。' },
+    { key: 'address', label: '住所', type: 'text', value: '', max: 200 },
+  ], submit: { label: '受付の設定へ進む', method: 'POST', path: doPath('booking.start') } },
+  { type: 'note', tone: 'info', title: 'ホームページも作る', text: 'ホームページを作って、その中に予約の欄を置きます。', action: { label: 'サイトを作る', open: { native: 'hp.new-site', id: 'new' } } },
+] : [{ type: 'note', tone: 'info', text: 'まだ予約を用意していません。会社の管理者の方が、用意できます。' }] });
+
 export const bookingModule: Module = {
   screens: {
-    'hp.booking': anySite('hp.booking', '予約管理', (e) => bookingScreen(e), { booking: true }), 'hp.booking.add': addScreen, 'hp.booking.block': blockScreen, 'hp.appointment': appointmentScreen, 'hp.appointment.move': moveScreen,
+    'hp.booking': anySite('hp.booking', '予約管理', (e) => bookingScreen(e), { booking: true, none: noSiteScreen }), 'hp.booking.add': addScreen, 'hp.booking.block': blockScreen, 'hp.appointment': appointmentScreen, 'hp.appointment.move': moveScreen,
     'hp.booking.hours': hoursScreen, 'hp.booking.staff': staffScreen, 'hp.booking.person': personScreen,
     'hp.booking.resources': resourcesScreen, 'hp.booking.services': servicesScreen, 'hp.booking.service': serviceScreen, 'hp.booking.rules': rulesScreen,
   },

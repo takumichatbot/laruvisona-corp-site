@@ -84,6 +84,8 @@ export const SERVER_OWNED_SETTING_KEYS = ['larubotPublicId', 'laruseoPublicId', 
   'laruForms',
   // このサイトに来た方を、どの会社の「お客さま」の名簿に入れてあるか（lib/hp-account/customers-sync.ts）
   'laruCustomers',
+  // ホームページは公開せずに、予約のページだけを出している印（lib/scheduling/booking-page.ts。契約を確かめてから付ける）
+  'bookingOnly',
   // アフィリエイトの商品と、広告の会社の登録（lib/affiliate/data.ts。貼り直すと、使っている記事にすぐ出る。制作スタジオの保存で、古い内容に戻さない）
   'affiliate',
   // どの人がつないだ Instagram を出すか（lib/instagram-feed.ts。ほかの人の Instagram を、自分のサイトに出せないように）

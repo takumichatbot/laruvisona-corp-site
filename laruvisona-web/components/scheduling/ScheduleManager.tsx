@@ -22,7 +22,9 @@ import {
 import BookingShare from "./BookingShare";
 import CalendarPick, { useCalendarMembers } from "./CalendarPick";
 import ShopEntry, { type ShopBlock } from "./ShopEntry";
+import StartBooking from "./StartBooking";
 import TakeFields from "./TakeFields";
+import { bookingSite } from "@/lib/scheduling/booking-site";
 import { PRESETS, applyPreset, presetOf, switchTake, takeBy } from "@/lib/scheduling/seats";
 import { bookingPublicUrl } from "@/lib/scheduling/setup";
 import { PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, payoutText } from "@/lib/payout-words";
@@ -34,6 +36,8 @@ type Site = {
   slug: string;
   custom_domain?: string;
   published?: boolean;
+  /** ホームページは公開せずに、予約のページだけを出している */
+  bookingOnly?: boolean;
 };
 type Event = {
   id: string;
@@ -191,7 +195,8 @@ function DaysOff({
     </div>
   );
 }
-export default function ScheduleManager() {
+/** solo：ホームページの無い会社に、「予約だけ使う」の入口を出す（app/laruHP/booking/schedule/page.tsx） */
+export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
   const [sites, setSites] = useState<Site[]>([]),
     [siteId, setSiteId] = useState(""),
     [config, setConfig] = useState<ScheduleConfig>(defaultSchedule),
@@ -248,7 +253,7 @@ export default function ScheduleManager() {
         const d = await api(`/api/sites/${id}/schedule?day=${date}${includeConfig ? "&old=1" : ""}`);
         if (gen !== generation.current || current.current !== id) return;
         if (includeConfig) {
-          setSites(prev => prev.map(x => x.id === id ? { ...x, ...d.site } : x));
+          setSites(prev => prev.map(x => x.id === id ? { ...x, bookingOnly: false, ...d.site } : x));
           setConfig(d.config);
           setVersion(d.version);
           setHoursFromSite(d.hoursFromSite === true);
@@ -489,7 +494,7 @@ export default function ScheduleManager() {
                 ))}
               </select>
             </label>
-            {bookingUrl && site?.published && loaded && !accessFailed && (
+            {bookingUrl && (site?.published || site?.bookingOnly) && loaded && !accessFailed && (
               <a
                 href={bookingUrl}
                 target="_blank"
@@ -553,13 +558,43 @@ export default function ScheduleManager() {
             <div className={s.loading}>予約を読み込んでいます…</div>
           ) : accessFailed && !migration ? (
             <p className={s.notice}>設定を取得できていないため編集はできません。読み直すか、管理するサイトを選び直してください。</p>
-          ) : !sites.length ? (
+          ) : !sites.length && !solo ? (
             <section className={s.card}>
               <h2>まずサイトを作成してください</h2>
               <Link href="/laruHP/studio" className={s.button}>
                 制作画面へ
               </Link>
             </section>
+          ) : !sites.length ? (
+            <div className={s.grid}>
+              <section className={s.card}>
+                <h2>予約だけ使う</h2>
+                <p className={s.small}>ホームページが無くても使えます。お店の名前を入れると、受付の設定へ進みます。</p>
+                <StartBooking busy={busy} onStart={async (f) => {
+                  setBusy(true);
+                  setError("");
+                  try {
+                    const d = await api("/api/sites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(bookingSite(f)) });
+                    setSites([d.site]);
+                    setSiteId(d.site.id);
+                    setTab("settings");
+                    setGuided(true);
+                    setGuideStep(0);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }} />
+              </section>
+              <section className={s.card}>
+                <h2>ホームページも作る</h2>
+                <p className={s.small}>ホームページを作って、その中に予約の欄を置きます。</p>
+                <Link href="/laruHP/studio" className={s.secondary}>
+                  制作画面へ
+                </Link>
+              </section>
+            </div>
           ) : migration ? (
             <section className={s.card}>
               <h2>オンライン予約は、いま準備中です</h2>
@@ -568,7 +603,14 @@ export default function ScheduleManager() {
               </p>
             </section>
           ) : tab === "share" && site ? (
-            <BookingShare key={siteId} siteId={siteId} url={bookingUrl} published={!!site.published}
+            <BookingShare key={siteId} siteId={siteId} url={bookingUrl} published={!!site.published} only={!!site.bookingOnly} canOpen={seats}
+              onPage={async (open) => {
+                try {
+                  await api(`/api/sites/${siteId}/schedule/page`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ open }) });
+                  setSites((prev) => prev.map((x) => (x.id === siteId ? { ...x, bookingOnly: open } : x)));
+                  return null;
+                } catch (e) { return (e as Error).message; }
+              }}
               enabled={config.enabled} version={version} dirty={dirty}
               onSettings={() => {setTab("settings"); setGuided(true); setGuideStep(4);}}
               onRefresh={() => { if (!dirty || confirm("未保存の設定を破棄して読み直しますか？")) void load(siteId, day, true); }}/>

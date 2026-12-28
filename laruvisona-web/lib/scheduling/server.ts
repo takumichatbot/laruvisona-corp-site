@@ -123,7 +123,7 @@ export async function owner(
   const own = siteOwner(ctx.scope);
   const { data: site, error } = await ctx.db
     .from("sites")
-    .select("id,name,slug,custom_domain,published")
+    .select("id,name,slug,custom_domain,published,only:settings_json->>bookingOnly")
     .eq("id", siteId)
     .eq(own.column, own.value)
     .maybeSingle();
@@ -133,12 +133,15 @@ export async function owner(
   return {
     db: createServiceClient(),
     user: ctx.user,
-    site: site as { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean },
+    // bookingOnly：ホームページは公開せずに、予約のページだけを出している（./booking-page.ts）
+    site: ownSite(site as OwnSite & { only?: string | null }),
     ctx,
     ownerArg: ownerArg(ctx.scope),
     laru: ctx.scope.mode === "larubot",
   };
 }
+export type OwnSite = { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean; bookingOnly?: true };
+const ownSite = ({ only, ...s }: OwnSite & { only?: string | null }): OwnSite => (only === "true" && !s.published ? { ...s, bookingOnly: true } : s);
 /**
  * お客さま（予約した人）の操作で、DB の関数に渡す「持ち主なし」の引数。
  * 関数の引数の名前が、今の形（p_owner）と LARU アカウントの形（p_company）で違うため。

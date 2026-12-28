@@ -276,7 +276,7 @@ app.prepare().then(() => {
   //   instagram-tokens … サイトに出す Instagram の鍵をのばす（60 日で切れる）
   //   tidy-events … 見られた記録の、古い分を消す（lib/event-retention.ts）
   //   customers … 問い合わせ・予約・注文・会員の方を、LARU の「お客さま」の名簿に送り直す
-  const NIGHTLY = ['/api/cron/laru-companies', '/api/cron/store-reconcile', '/api/cron/subscription-sync', '/api/cron/company-sites', '/api/cron/instagram-tokens', '/api/cron/affiliate-check', '/api/cron/referral', '/api/cron/tidy-events', '/api/cron/customers', MAIL_SETUP];
+  const NIGHTLY = ['/api/cron/laru-companies', '/api/cron/store-reconcile', '/api/cron/subscription-sync', '/api/cron/company-sites', '/api/cron/instagram-tokens', '/api/cron/affiliate-check', '/api/cron/referral', '/api/cron/tidy-events', '/api/cron/customers', '/api/cron/booking-pages', MAIL_SETUP];
   async function adminCron(pathname, body) {
     try {
       const r = await fetch(`http://127.0.0.1:${port}${pathname}`, {

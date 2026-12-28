@@ -1,5 +1,6 @@
 import { lateRule } from "@/lib/scheduling/mail";
 import { seatsReady } from "@/lib/scheduling/seats-ready";
+import { takesBookings } from "@/lib/scheduling/booking-only";
 import { bookingReturnUrl, paymentService, paymentsAvailable } from "@/lib/scheduling/payments";
 import { merchantStatus } from "@/lib/scheduling/merchant";
 import { syncCompanyMerchant } from "@/lib/hp-account/company-merchant";
@@ -44,11 +45,11 @@ export async function GET(req: Request) {
   if (limit === "unavailable") return reply({ error: "予約受付を確認できません" }, 503);
   const { data: site, error: se } = await db
     .from("sites")
-    .select("name,published")
+    .select("name,published,only:settings_json->>bookingOnly")
     .eq("id", siteId)
     .maybeSingle();
   if (se) return fail(se);
-  if (!site?.published)
+  if (!takesBookings(site))
     return reply({ error: "予約ページが見つかりません" }, 404);
   const { data: calendar, error } = await db
     .from("hp_booking_calendars")
@@ -78,7 +79,7 @@ export async function GET(req: Request) {
     // 期限を過ぎた取り消しの決まり（お店が決めたときだけ）
     ...(lateRule(config) ? { cancelNote: lateRule(config) } : {}),
   };
-  if ((!day && !from) || !service) return reply({ config: publicConfig, name: site.name });
+  if ((!day && !from) || !service) return reply({ config: publicConfig, name: site!.name });
   const menu = config.services.find((x) => x.id === service);
   let ignore = null,
     party: number | null = null;
