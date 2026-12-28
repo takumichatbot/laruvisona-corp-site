@@ -191,3 +191,17 @@ test('本文の中に、タグの名前を文字で書いた文（larubot の「
   for (const kept of ['前の段落です。', '<code>&lt;body&gt;</code> タグに貼ります。&lt;/head&gt; の前でも動きます。', '後ろの段落です。', '<a href="#sec-2">&lt;title&gt; の書き方</a>', '&lt;body&gt; が無いときは', '&lt;html&gt; の中に足します。']) assert.ok(out.includes(kept), kept);
   assert.doesNotMatch(out, /<\/?(?:body|head|html|title)\b/i, 'タグに戻さない');
 });
+
+test('会社の記事の終わりの案内（larubot の「Web の返事 19」）：あるときだけ出す。字は文字のまま・行き先は変えない・自社のサイトの https だけ', async () => {
+  process.env.NEXT_PUBLIC_LARUBOT_PUBLIC_ID = '501609c7-23e3-4d03-be1f-f9699dd2842e';
+  const { getArticle } = await import('../lib/laruseo-articles'), real = globalThis.fetch;
+  const answer = (invite: unknown) => { globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ article: { slug: 'post-1', title: '題', content: '<p>本文</p>', content_format: 'html', invite } }), text: async () => '' })) as unknown as typeof fetch; };
+  const url = 'https://larubot.tokyo/try?utm_source=laruvisona&utm_medium=article';
+  try {
+    answer({ key: 'chat', title: 'この話を、自分のホームページで試す', text: 'URL を入れると、AI がページを読みます。', label: '登録なしで試す', url });
+    assert.deepEqual((await getArticle('post-1'))?.invite, { title: 'この話を、自分のホームページで試す', text: 'URL を入れると、AI がページを読みます。', label: '登録なしで試す', url });
+    for (const bad of [null, undefined, 'x', {}, { title: '題', label: '押す', url: 'http://larubot.tokyo/try' }, { title: '題', label: '押す', url: 'https://larubot.tokyo.example/try' }, { title: '題', label: '押す', url: 'javascript:alert(1)' }, { title: '', label: '押す', url }]) { answer(bad); assert.equal((await getArticle('post-1'))?.invite, null, JSON.stringify(bad)); }
+  } finally { globalThis.fetch = real; }
+  const page = read('app/blog/[slug]/page.tsx'), at = page.indexOf('{article.invite && ('), contact = page.indexOf('ご相談はいつでもどうぞ');
+  assert.ok(at > 0 && at < contact, '「お問い合わせ」の上'); assert.doesNotMatch(page, /__html: article\.invite/, 'HTML として読ませない');
+});

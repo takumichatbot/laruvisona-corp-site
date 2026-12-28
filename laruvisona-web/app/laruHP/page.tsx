@@ -16,6 +16,7 @@ import {
   Plus,
 } from 'lucide-react';
 import BrandFonts from '@/components/BrandFonts';
+import Phrase from '@/components/Phrase';
 import CreationLab from '@/components/lp/CreationLab';
 import HeroExperience from '@/components/lp/HeroExperience';
 import { jsonForScript } from '@/lib/safe-markup';
@@ -471,7 +472,7 @@ export default async function LaruHPLandingPage({ searchParams }: {
           <div className="lp-guide-links">
             <div>
               <p className="lp-section-label">ホームページ作成ガイド</p>
-              <h3>作る前と、公開した後に読む。</h3>
+              <h3><Phrase>作る前と、公開した後に読む。</Phrase></h3>
             </div>
             <div>
               {ARTICLES.slice(0, 3).map(article => (

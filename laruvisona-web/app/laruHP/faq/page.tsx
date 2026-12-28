@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import Phrase from '@/components/Phrase';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
 import { FAQ_PAGES } from '@/lib/laruhp-faq';
@@ -95,14 +96,14 @@ export default function FaqIndexPage() {
                   href={`https://laruhp.com/faq/${page.slug}`}
                   className="block rounded-2xl border border-gray-200 bg-white p-5 transition-all hover:border-sky-300 hover:shadow-sm"
                 >
-                  <h2 className="font-bold text-gray-900 leading-snug mb-2">{page.question}</h2>
+                  <h2 className="font-bold text-gray-900 leading-snug mb-2"><Phrase>{page.question}</Phrase></h2>
                   <p className="text-sm text-gray-500 leading-[1.9]">{page.short}</p>
                 </Link>
               </li>
             ))}
           </ul>
 
-          <h2 className="mt-12 mb-4 text-lg font-bold text-gray-900">プランと、AIチャット・SEOについて</h2>
+          <h2 className="mt-12 mb-4 text-lg font-bold text-gray-900"><Phrase>プランと、AIチャット・SEOについて</Phrase></h2>
           <dl className="space-y-3">
             {PLAN_FAQ.map(item => (
               <div key={item.q} className="rounded-2xl border border-gray-200 bg-white p-5">

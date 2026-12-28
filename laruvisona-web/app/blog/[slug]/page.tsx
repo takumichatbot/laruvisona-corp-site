@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ARTICLE_PAGE_SIZE, keepStaleWhenUnreachable, listArticles, isValidSlug, readArticle } from '@/lib/laruseo-articles';
+import { phraseHtml } from '@/lib/phrase';
 import { jsonForScript } from '@/lib/safe-markup';
+import Phrase from '@/components/Phrase';
 import { BlogHeader, BlogFooter, formatDate } from '../chrome';
 import '../article.css';
 import '../laru-article.css';
@@ -114,7 +116,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </nav>
 
           <header className="mb-10">
-            <h1 className="text-2xl md:text-4xl font-bold leading-tight tracking-tight mb-4">{article.title}</h1>
+            <h1 className="text-2xl md:text-4xl font-bold leading-tight tracking-tight mb-4"><Phrase>{article.title}</Phrase></h1>
             <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-slate-500">
               {article.publishedAt && (
                 <time dateTime={article.publishedAt}>公開 {formatDate(article.publishedAt)}</time>
@@ -137,9 +139,20 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           )}
 
           {/* 本文。getArticle が除菌済みの文字列だけを返す。 */}
-          <div className="article-body" dangerouslySetInnerHTML={{ __html: article.html }} />
+          <div className="article-body" dangerouslySetInnerHTML={{ __html: phraseHtml(article.html) }} />
 
-          <div className="mt-16 rounded-2xl border border-white/10 bg-white/[0.04] p-6 sm:p-8">
+          {/* 読み終えた方が、登録なしで試せる所へ（larubot の「Web の返事 19」）。字は、文字として出す。行き先は、変えずに使う */}
+          {article.invite && (
+            <section aria-labelledby="invite-title" className="mt-16 rounded-2xl border border-cyan-300/25 bg-gradient-to-br from-cyan-400/[0.12] to-blue-500/[0.06] p-6 sm:p-8" data-testid="article-invite">
+              <h2 id="invite-title" className="text-white font-bold text-lg sm:text-xl leading-snug mb-3"><Phrase>{article.invite.title}</Phrase></h2>
+              {article.invite.text && <p className="text-slate-300 text-sm leading-7 mb-6">{article.invite.text}</p>}
+              <a href={article.invite.url} target="_blank" rel="noopener" className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-cyan-300 px-6 py-3 text-sm font-bold text-slate-950 transition-colors hover:bg-cyan-200">
+                {article.invite.label}<span aria-hidden="true">→</span>
+              </a>
+            </section>
+          )}
+
+          <div className={`${article.invite ? 'mt-6' : 'mt-16'} rounded-2xl border border-white/10 bg-white/[0.04] p-6 sm:p-8`}>
             <p className="text-white font-bold text-base mb-2">ご相談はいつでもどうぞ</p>
             <p className="text-slate-400 text-sm leading-relaxed mb-5">
               業務システム・Webアプリの受託開発を承っています。まずは内容をお聞かせください。

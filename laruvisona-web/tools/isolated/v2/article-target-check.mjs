@@ -65,7 +65,8 @@ async function follow(start, max = 5) {
     const res = await fetch(url.startsWith(ORIGIN) ? `${API}${url.slice(ORIGIN.length)}` : url, { redirect: 'manual' });
     hops.push(`${res.status} ${url}`);
     const to = res.headers.get('location');
-    if (res.status < 300 || res.status >= 400 || !to) return { hops, status: res.status, url, text: await res.text() };
+    // 見出しの、折り返しの印（lib/phrase.ts）は外して見る
+    if (res.status < 300 || res.status >= 400 || !to) return { hops, status: res.status, url, text: (await res.text()).replaceAll('\u200b', '').replaceAll(' data-ph', '') };
     if (to.startsWith('https://larubot.test')) return { hops: [...hops, `→ ${to}`], status: res.status, url: to, text: '' };
     url = to;
   }

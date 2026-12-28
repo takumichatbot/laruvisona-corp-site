@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Phrase from '@/components/Phrase';
 import CompanyFooter from '@/components/company/CompanyFooter';
 import Link from 'next/link';
 import LarubotContactForm from '@/components/LarubotContactForm';
@@ -142,6 +143,12 @@ const PRODUCT_ROUTES = [
   { need: '会社の電話をAIに受けてほしい', name: 'LARU CALL（ラルコール）・AI電話受付・LARUbotとは別サービス', href: 'https://larubot.tokyo/laru-call' },
   { need: '月額でホームページを作って自分で更新したい', name: 'LARU HP（laruhp.com）', href: 'https://laruhp.com/' },
   { need: 'SEO記事を継続して出したい', name: 'LARU SEO（LARUbotのオプション）', href: 'https://larubot.tokyo/laru-seo' },
+] as const;
+
+// 登録なしで使える、自社の無料の道具
+const FREE_TOOLS = [
+  { label: '自分のホームページで AI チャットを試す', href: 'https://larubot.tokyo/try?utm_source=laruvisona&utm_medium=link' },
+  { label: 'LINE のリッチメニューの画像を作る', href: 'https://larubot.tokyo/tools/line-menu?utm_source=laruvisona&utm_medium=link' },
 ] as const;
 
 // 「困りごと」の言葉で並べた、実際に手を動かしている領域。
@@ -398,7 +405,7 @@ export default function ServicesPage() {
             <div className="grid md:grid-cols-2 gap-5">
               {OPERATIONS.map(o => (
                 <div key={o.title} className="bg-[#0f172a] border border-white/5 rounded-2xl p-7">
-                  <h3 className="text-base font-bold leading-7 mb-3">{o.title}</h3>
+                  <h3 className="text-base font-bold leading-7 mb-3"><Phrase>{o.title}</Phrase></h3>
                   <p className="text-slate-300 text-sm leading-relaxed">{o.body}</p>
                 </div>
               ))}
@@ -442,7 +449,7 @@ export default function ServicesPage() {
                   <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-4 mb-4">
                     <div className="min-w-0">
                       <span className="text-slate-500 font-en font-bold text-xs tracking-widest">{s.no}</span>
-                      <h3 className="text-xl font-bold mt-1 break-words">{s.title}</h3>
+                      <h3 className="text-xl font-bold mt-1 break-words"><Phrase>{s.title}</Phrase></h3>
                     </div>
                     <div className="sm:text-right">
                       <div className="text-2xl font-bold text-blue-300 whitespace-nowrap">{s.price}</div>
@@ -473,7 +480,7 @@ export default function ServicesPage() {
 
             {/* 受託でなく、月額の自社サービスで済む相談の行き先。専門のページを主役にして、ここでは同じ説明を繰り返さない */}
             <div id="monthly" className="mt-10 scroll-mt-24 rounded-2xl border border-white/10 p-6 md:p-8">
-              <h3 className="text-lg font-bold">月額の自社サービスで済むご相談</h3>
+              <h3 className="text-lg font-bold"><Phrase>月額の自社サービスで済むご相談</Phrase></h3>
               <p className="text-slate-400 text-sm leading-relaxed mt-2">
                 次の用途は、作り込まずに使える自社サービスがあります。内容と料金は、それぞれの専用ページにまとめています。
               </p>
@@ -488,6 +495,13 @@ export default function ServicesPage() {
                   </li>
                 ))}
               </ul>
+              {/* 登録なしで使える道具（larubot の「Web の返事 19」の 2）。行き先の印（utm）は、変えない */}
+              <p className="mt-5 text-sm leading-7 text-slate-400">
+                登録なしで試せます：
+                {FREE_TOOLS.map((t, i) => (
+                  <span key={t.href}>{i > 0 && '・'}<a href={t.href} target="_blank" rel="noopener" className="inline-block py-1 font-bold text-blue-300 underline decoration-blue-300/40 underline-offset-4 hover:text-blue-200">{t.label}</a></span>
+                ))}
+              </p>
             </div>
           </div>
         </section>
@@ -513,7 +527,7 @@ export default function ServicesPage() {
             {/* 頼む前に自分で切り分けたい人の行き先。ここで解決してくれて構わない。 */}
             <div className="mb-12 bg-[#0f172a] border border-white/5 rounded-2xl p-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
               <div>
-                <h3 className="font-bold mb-2">まず、自分で確かめてみたい方へ</h3>
+                <h3 className="font-bold mb-2"><Phrase>まず、自分で確かめてみたい方へ</Phrase></h3>
                 <p className="text-slate-400 text-sm leading-relaxed">
                   よくある不調は、原因の当たりが付いています。確認する手順をまとめました。
                 </p>
@@ -623,7 +637,7 @@ export default function ServicesPage() {
                     <span className="text-blue-400 font-en font-bold text-sm tracking-widest">{p.step}</span>
                     {p.note && <span className="shrink-0 text-emerald-400 text-[10px] font-bold border border-emerald-400/30 rounded-full px-2 py-0.5">{p.note}</span>}
                   </div>
-                  <h3 className="font-bold text-lg mb-2">{p.title}</h3>
+                  <h3 className="font-bold text-lg mb-2"><Phrase>{p.title}</Phrase></h3>
                   <p className="text-slate-400 text-xs leading-relaxed">{p.desc}</p>
                 </div>
               ))}
@@ -640,7 +654,7 @@ export default function ServicesPage() {
                 <span className="text-blue-400 font-bold text-xs tracking-[0.3em]">お問い合わせ</span>
                 <div className="h-[1px] w-10 bg-blue-500" />
               </div>
-              <h2 className="text-3xl md:text-4xl font-bold tracking-tight mb-4">まずは無料でご相談ください</h2>
+              <h2 className="text-3xl md:text-4xl font-bold tracking-tight mb-4"><Phrase>まずは無料でご相談ください</Phrase></h2>
               <p className="text-slate-400 text-sm leading-relaxed">
                 「これはお願いできる？」という段階でも構いません。<br className="hidden md:block" />
                 内容を確認のうえ、通常2営業日以内にご返信いたします。
