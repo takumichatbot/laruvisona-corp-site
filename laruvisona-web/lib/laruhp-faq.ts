@@ -1,4 +1,5 @@
 import { AI_REPLIES_PER_MONTH, MONTHLY, ANNUAL, ANNUAL_TOTAL, TERMS } from './laruhp-facts';
+import { priceText } from '@/lib/consumption-tax';
 
 /**
  * よくある質問を、1問1ページにしたもの。
@@ -38,12 +39,12 @@ export const FAQ_PAGES: FaqPage[] = [
   {
     slug: 'getsugaku-nomi',
     question: `本当に月額${yen(MONTHLY.hp)}円だけですか？`,
-    short: `サーバー・SSL・標準URLは月額${yen(MONTHLY.hp)}円（税別）に含まれます。別にかかるのは、独自ドメインを使う場合のドメイン費だけです。`,
+    short: `サーバー・SSL・標準URLは月額${priceText(MONTHLY.hp)}に含まれます。別にかかるのは、独自ドメインを使う場合のドメイン費だけです。`,
     sections: [
       {
         heading: '月額に含まれるもの',
         body: [
-          `サーバーの利用料、常時SSL（https）の証明書、laruvisona.jp のサブドメインでの公開、編集画面の利用、問い合わせフォーム、タイトルや説明文などの検索向け基本設定。これらは月額${yen(MONTHLY.hp)}円（税別）に含まれます。ページ数や、表示された回数による追加の請求はありません。`,
+          `サーバーの利用料、常時SSL（https）の証明書、laruvisona.jp のサブドメインでの公開、編集画面の利用、問い合わせフォーム、タイトルや説明文などの検索向け基本設定。これらは月額${priceText(MONTHLY.hp)}に含まれます。ページ数や、表示された回数による追加の請求はありません。`,
           '初期費用・制作費という名目の請求もありません。申し込みの時点でかかるのは、月額料金だけです。',
         ],
       },
@@ -58,7 +59,7 @@ export const FAQ_PAGES: FaqPage[] = [
         heading: '税と支払い方法',
         body: [
           `${TERMS.taxNote}。支払いは${TERMS.payment}です。`,
-          `年払いを選ぶと、HP単体プランで年${yen(ANNUAL_TOTAL.hp)}円（月${yen(ANNUAL.hp)}円換算）になります。${TERMS.annualNote}。`,
+          `年払いを選ぶと、HP単体プランで年${priceText(ANNUAL_TOTAL.hp)}になります。月に直すと${yen(ANNUAL.hp)}円です。${TERMS.annualNote}。`,
         ],
       },
     ],
@@ -140,8 +141,8 @@ export const FAQ_PAGES: FaqPage[] = [
       {
         heading: '実際に支払う金額',
         body: [
-          `HP単体プラン（月額${yen(MONTHLY.hp)}円・税別）で月払いにした場合、1ヶ月目は0円、2ヶ月目から6ヶ月目までの5ヶ月間で ${yen(MONTHLY.hp)}円 × 5 = ${yen(MONTHLY.hp * 5)}円（税別）です。これが、最低利用期間を通して必ず発生する金額になります。`,
-          `7ヶ月目以降も続ける場合は、月額${yen(MONTHLY.hp)}円（税別）が毎月かかります。`,
+          `HP単体プラン（月額${priceText(MONTHLY.hp)}）で月払いにした場合、1ヶ月目は0円、2ヶ月目から6ヶ月目までの5ヶ月間で ${yen(MONTHLY.hp)}円 × 5 = ${priceText(MONTHLY.hp * 5)}です。これが、最低利用期間を通して必ず発生する金額になります。`,
+          `7ヶ月目以降も続ける場合は、月額${priceText(MONTHLY.hp)}が毎月かかります。`,
         ],
       },
       {
@@ -154,7 +155,7 @@ export const FAQ_PAGES: FaqPage[] = [
       {
         heading: '年払いを選んだ場合',
         body: [
-          `年払いは割引のかわりに一括で支払う方式です。HP単体プランで年${yen(ANNUAL_TOTAL.hp)}円（月${yen(ANNUAL.hp)}円換算・税別）。${TERMS.annualNote}。`,
+          `年払いは割引のかわりに一括で支払う方式です。HP単体プランで年${priceText(ANNUAL_TOTAL.hp)}、月に直すと${yen(ANNUAL.hp)}円です。${TERMS.annualNote}。`,
           '年払いは初月無料クーポンの対象外です。「初月無料」と「年払いの割引」は、どちらか一方になります。',
         ],
       },
@@ -180,7 +181,7 @@ export const FAQ_PAGES: FaqPage[] = [
       {
         heading: 'いつまでに申し込めば、いつ止まるか',
         body: [
-          '翌月末までにお申し込みいただければ、翌月から課金を止めます。',
+          '次の更新日（毎月のお支払い日）の前日までに手続きいただければ、更新日からのお支払いはありません。更新日までは、そのまま使えます。',
           `${TERMS.cancelNote}。${TERMS.cancel}。`,
           `年払いの場合は${TERMS.annualNote}。`,
         ],
@@ -269,12 +270,12 @@ export const FAQ_PAGES: FaqPage[] = [
   {
     slug: 'nenbarai',
     question: '年払いはありますか？',
-    short: `あります。実質2ヶ月分が無料になり、HP単体プランなら年${yen(ANNUAL_TOTAL.hp)}円（月${yen(ANNUAL.hp)}円換算・税別）です。`,
+    short: `あります。実質2ヶ月分が無料になり、HP単体プランなら年${priceText(ANNUAL_TOTAL.hp)}です。`,
     sections: [
       {
         heading: '金額',
         body: [
-          `HP単体は年${yen(ANNUAL_TOTAL.hp)}円、ライトは年${yen(ANNUAL_TOTAL.lite)}円、HP＋Botは年${yen(ANNUAL_TOTAL.hpBot)}円、HP＋Bot＋SEOは年${yen(ANNUAL_TOTAL.hpBotSeo)}円、エージェンシーは年${yen(ANNUAL_TOTAL.agency)}円（いずれも税別）。月額の10ヶ月分にあたります。`,
+          `HP単体は年${priceText(ANNUAL_TOTAL.hp)}、Liteは年${priceText(ANNUAL_TOTAL.lite)}、HP＋Botは年${priceText(ANNUAL_TOTAL.hpBot)}、HP＋Bot＋SEOは年${priceText(ANNUAL_TOTAL.hpBotSeo)}、エージェンシーは年${priceText(ANNUAL_TOTAL.agency)}。月額の10ヶ月分にあたります。`,
           `${TERMS.taxNote}。`,
         ],
       },
@@ -302,13 +303,13 @@ export const FAQ_PAGES: FaqPage[] = [
   {
     slug: 'seisakugaisha-matomete',
     question: '制作会社ですが、複数のクライアントをまとめて管理できますか？',
-    short: `エージェンシープラン（月額${yen(MONTHLY.agency)}円・税別）で、複数のクライアントサイトを1つのアカウントから管理できます。`,
+    short: `エージェンシープラン（月額${priceText(MONTHLY.agency)}）で、複数のクライアントサイトを1つのアカウントから管理できます。`,
     sections: [
       {
         heading: 'できること',
         body: [
           '1つのアカウントから、クライアントごとのサイトを作り、公開し、更新できます。クライアントを追加するたびに契約を増やす必要はありません。',
-          `料金は月額${yen(MONTHLY.agency)}円（税別）、年払いなら年${yen(ANNUAL_TOTAL.agency)}円（月${yen(ANNUAL.agency)}円換算）です。`,
+          `料金は月額${priceText(MONTHLY.agency)}、年払いなら年${priceText(ANNUAL_TOTAL.agency)}です。`,
           'エージェンシープランは全機能込みです。ホームページ、チャット応対（LARUbot Lite）、記事の自動生成（LARUSEO）を使えます。',
           `チャットのAIの返事は、全部のサイトを合わせて月${yen(AI_REPLIES_PER_MONTH.agency)}回までです。管理画面の「クライアント管理」でクライアントごとに会社を分けると、AIに教える答え・会話の履歴・記事が、クライアントごとに別々になります。追加の料金はかかりません。`,
           '分けた会社には、クライアントの担当者を5人まで招待できます。担当者に見えるのは、その会社のサイト・問い合わせ・会話・記事だけです。',

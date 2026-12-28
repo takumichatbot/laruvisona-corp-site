@@ -1,5 +1,6 @@
 'use client';
 import { AI_REPLIES_PER_MONTH, MONTHLY } from '@/lib/laruhp-facts';
+import { taxed, WEB_TAX } from '@/lib/consumption-tax';
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
 import { withPreviewBridge } from '@/lib/preview-frame';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -7115,10 +7116,10 @@ function BuilderContent() {
             <p className="text-slate-400 text-sm mb-5">初月無料でお試しいただけます</p>
             <div className="space-y-3">
               {([
-                { id: 'hp', label: 'LARU HP', price: `¥${MONTHLY.hp.toLocaleString('ja-JP')}`, sub: '/月', badge: null, desc: 'ホームページ作成・公開' },
-                { id: 'lite', label: 'HP + LARUbot Lite', price: '¥2,980', sub: '/月', badge: null, desc: `HP + AIチャットボット（Q&A15件・AIの返事は月${AI_REPLIES_PER_MONTH.lite}回まで）` },
-                { id: 'hp-bot', label: 'HP + Bot Standard', price: '¥4,980', sub: '/月', badge: 'おすすめ', desc: `HP + AIチャットボット（Q&A30件・AIの返事は月${AI_REPLIES_PER_MONTH.hpBot}回まで）` },
-                { id: 'hp-bot-seo', label: 'HP + Bot + SEO', price: '¥9,800', sub: '/月', badge: '半年間限定', desc: 'HP + チャットボット + AIブログSEO' },
+                { id: 'hp', label: 'LARU HP', price: MONTHLY.hp, badge: null, desc: 'ホームページ作成・公開' },
+                { id: 'lite', label: 'HP + LARUbot Lite', price: MONTHLY.lite, badge: null, desc: `HP + AIチャットボット（Q&A15件・AIの返事は月${AI_REPLIES_PER_MONTH.lite}回まで）` },
+                { id: 'hp-bot', label: 'HP + Bot Standard', price: MONTHLY.hpBot, badge: 'おすすめ', desc: `HP + AIチャットボット（Q&A30件・AIの返事は月${AI_REPLIES_PER_MONTH.hpBot}回まで）` },
+                { id: 'hp-bot-seo', label: 'HP + Bot + SEO', price: MONTHLY.hpBotSeo, badge: null, desc: 'HP + チャットボット + AIブログSEO' },
               ] as const).map(plan => (
                 <button
                   key={plan.id}
@@ -7143,7 +7144,8 @@ function BuilderContent() {
                     <div className="text-slate-400 text-[11px] mt-0.5">{plan.desc}</div>
                   </div>
                   <div className="text-right flex-shrink-0 ml-4">
-                    <div className="text-white font-black text-base">{plan.price}<span className="text-slate-400 text-[11px] font-normal">{plan.sub}</span></div>
+                    <div className="text-white font-black text-base">¥{plan.price.toLocaleString()}<span className="text-slate-400 text-[11px] font-normal">/月</span></div>
+                    <div className="text-slate-300 text-[11px]">{WEB_TAX ? `税込 ¥${taxed(plan.price).toLocaleString()}` : '税別'}</div>
                     <div className="text-blue-400 text-[10px]">初月無料</div>
                   </div>
                 </button>

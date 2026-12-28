@@ -11,6 +11,7 @@ import { MONTHLY, TERMS } from '@/lib/laruhp-facts';
 import { LARUHP_ORIGIN } from '@/lib/laruhp-host';
 import AuthShell, { ICON_EYE, ICON_BOLT, ICON_LOCK } from '@/components/laruhp/AuthShell';
 import { AuthField, AuthSubmit, AuthNote, AuthOr, GoogleButton } from '@/components/laruhp/auth-parts';
+import { priceText } from '@/lib/consumption-tax';
 
 /**
  * 新規登録。
@@ -194,7 +195,7 @@ function SignupForm() {
       <div className="auth-fine">
         <b>料金について</b><br />
         アカウント作成は無料です。サイトを公開するときに決済の設定が必要になります
-        （{TERMS.firstMonthFree}、以降は月額{MONTHLY.hp.toLocaleString('ja-JP')}円〜）。
+        （{TERMS.firstMonthFree}、以降は月額{priceText(MONTHLY.hp)}〜）。
         最低利用期間は{TERMS.minimumMonths}ヶ月。{TERMS.taxNote}。
         くわしくは<a href={`${LARUHP_ORIGIN}/plans`} target="_blank" rel="noopener noreferrer">料金ページ</a>をご覧ください。
       </div>

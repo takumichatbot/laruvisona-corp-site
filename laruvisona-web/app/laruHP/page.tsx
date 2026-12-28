@@ -24,6 +24,7 @@ import { jsonForScript } from '@/lib/safe-markup';
 import { PLANS, TERMS, PRIMARY_CTA, INDUSTRIES, FAQ as FACT_FAQ, AFTER_LAUNCH, SUITE_LINKS } from '@/lib/laruhp-facts';
 import { ARTICLES } from './articles/articles-data';
 import './landing.css';
+import { priceText, taxMark } from '@/lib/consumption-tax';
 
 export const metadata: Metadata = {
   robots: { index: true, follow: true },
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
   // 検索結果で何のサービスかが読めるよう、ブランドの一文の前に「ホームページ作成」を置く（2026-10-06）。一文そのものは変えない
   title: 'ホームページ作成 LARU HP｜その仕事に、ふさわしいホームページを。',
   description:
-    `写真と言葉から、お店や会社にふさわしいホームページへ。実際の完成像を見ながら構成・書体・写真・動きを選んで作る、LARU HP。${INDUSTRIES.length}業種の見本つき。HP単体は月額${PLANS[0].monthly.toLocaleString('ja-JP')}円（税別）から、${TERMS.firstMonthFree}。`,
+    `写真と言葉から、お店や会社にふさわしいホームページへ。実際の完成像を見ながら構成・書体・写真・動きを選んで作る、LARU HP。${INDUSTRIES.length}業種の見本つき。HP単体は月額${priceText(PLANS[0].monthly)}から、${TERMS.firstMonthFree}。`,
   openGraph: {
     siteName: 'LARU HP',
     type: 'website',
@@ -166,7 +167,7 @@ export default async function LaruHPLandingPage({ searchParams }: {
             </div>
             <p className="lp-price-hint">
               月額 <b>{PLANS[0].monthly.toLocaleString('ja-JP')}</b>{' '}
-              円〜（税別）
+              円〜{taxMark(PLANS[0].monthly)}
               <span>初月無料・最低利用期間{TERMS.minimumMonths}ヶ月</span>
             </p>
           </div>
@@ -417,10 +418,10 @@ export default async function LaruHPLandingPage({ searchParams }: {
                 <p className="lp-plan-lead">{p.lead}</p>
                 <div className="lp-plan-price">
                   <strong>{p.monthly.toLocaleString('ja-JP')}</strong>
-                  <span>円 / 月（税別）</span>
+                  <span>円 / 月{taxMark(p.monthly)}</span>
                 </div>
                 <p className="lp-plan-annual">
-                  年払いなら月 {p.annualPerMonth.toLocaleString('ja-JP')} 円換算
+                  年払いなら月 {priceText(p.annualPerMonth)}換算
                 </p>
                 <Link
                   className={`lp-button ${p.highlight ? '' : 'lp-button-outline'}`}

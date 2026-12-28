@@ -27,7 +27,7 @@ test('新規登録・紹介・主要な管理導線は制作スタジオを正�
 
 test('紹介情報は転送後も登録まで保持する',()=>{
   // 2026-12-28：来たことは、登録とお申し込みをする laruvisona.jp の cookie で覚える（案内の laruhp.com を見て回っても消えない）。前の sessionStorage は使わない
-  assert.match(read('app/laruHP/r/[code]/route.ts'),/res\.cookies\.set\(name, sealRef\(/);
+  assert.match(read('app/laruHP/r/[code]/route.ts'),/mark = sealRef\(login\.cfg\.keys, code, now\);\s*res\.cookies\.set\(name, mark, /);
   assert.match(read('lib/hp-account/web-routes.ts'),/noteArrival\(/);
   assert.match(read('lib/hp-account/stripe-company.ts'),/noteArrival\(/);
   for(const f of ['app/laruHP/studio/page.tsx','app/laruHP/auth/signup/SignupClient.tsx'])assert.doesNotMatch(read(f),/laruHP_ref/);

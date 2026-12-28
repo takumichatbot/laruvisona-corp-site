@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
+import { customerSoon } from '@/lib/hp-account/customers-sync';
 import { hashPassword, signMemberToken } from '@/lib/member-auth';
 import { clientIp } from '@/lib/rate-limit';
 import { claimPublicRate } from '@/lib/public-rate-limit';
@@ -51,6 +52,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: '登録に失敗しました' }, { status: 500 });
   }
 
+  // LARU の「お客さま」の名簿にも入れる（答えを返したあとで）
+  await customerSoon(supabase, 'hp_members', member.id);
   const token = signMemberToken({ id: member.id, siteId, email: emailNorm });
   return NextResponse.json({ token, member: { name: member.name, plan: member.plan, status: member.status } });
 }

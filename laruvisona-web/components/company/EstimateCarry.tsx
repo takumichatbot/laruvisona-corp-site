@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ESTIMATE_EVENT } from '@/lib/dev-estimate';
+import { ESTIMATE_EVENT, takeEstimate } from '@/lib/dev-estimate';
 
 /*
   試算の内容を、問い合わせ欄の上に出す（/services）。2026-12-23
@@ -28,7 +28,9 @@ export default function EstimateCarry({ mail }: { mail: string }) {
       setCopied(false);
     };
     window.addEventListener(ESTIMATE_EVENT, on);
-    return () => window.removeEventListener(ESTIMATE_EVENT, on);
+    // 会社のトップの試算から来たとき。下のフォームも同じ知らせを待っているので、並び終わってから 1 回だけ出す
+    const t = setTimeout(() => { const kept = takeEstimate(); if (kept) window.dispatchEvent(new CustomEvent(ESTIMATE_EVENT, { detail: kept })); }, 0);
+    return () => { clearTimeout(t); window.removeEventListener(ESTIMATE_EVENT, on); };
   }, []);
 
   if (!text) return null;

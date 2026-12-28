@@ -37,6 +37,7 @@ export function createSchedules({ exists = () => true } = {}) {
   let db = seed();
   return {
     reset: () => { db = seed(); },
+    has: (cid, id) => !!db.by.get(cid)?.items.some((x) => x.id === id),
     state: () => ({ calls: db.calls, down: db.down, mode: db.mode, cids: [...db.by.keys()] }),
     test(b) {
       if (b.reset) db = seed();

@@ -5,13 +5,19 @@
   ・前払いのお店：AI からは受けず、予約のページの URL を返す。変更と取消の期限を過ぎたものも、お店の人にまかせる
   ・入ったあとの、お店への知らせ・お客さまへの確認のメール・前日のお知らせは、いままでの予約と同じ（lib/scheduling/notify.ts。呼ぶ側が、答えを返したあとで行う）
   ・「どこから入ったか」（via）は、DB の段 20 の列へ。まだ段 20 が無い DB では、書けなくても予約は止めない
+  ・larubot の番号（ref）と、あとから伺った答え（answers）は、予約の知らせの控え（hp_booking_events の 1 番目）に書く。予約の表に列を足さない
+  ・電話では、先に時間を取ってから、お名前を伺う。仮の名前（お電話のお客様）で入った予約は、お店への知らせを少し待ち、お名前が入ったら、すぐ出す
 */
 import { createHash, randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { jstDay, parseSchedule, uuidPattern, validDay, type ScheduleConfig, type Service } from './config';
-import { nextOpenDay } from './open-day';
+import { whyNone, type DayWhy } from './open-day';
+import { nextOpenDay } from './open-days';
 import { bookingPublicUrl } from './setup';
+import { manageUrl } from './short-link';
+import { appOrigin } from '../public-site-url';
 import { BLOCK } from './shop-booking';
+import { freeSlots, staffFor } from './staff-calendar';
 
 type Db = Pick<SupabaseClient, 'from' | 'rpc'>;
 export type Via = 'call' | 'chat';
@@ -45,35 +51,37 @@ export async function bookingHome(db: Db, cid: string, siteId?: string | null): 
   }).sort((x, y) => rows.indexOf(x.site) - rows.indexOf(y.site));
   return homes.find((h) => h.open) ?? homes[0] ?? null;
 }
+/** 期限を過ぎた取り消しの決まり（読み上げる文は、決めてあるときだけ） */
+const late = (c: ScheduleConfig) => ({ after_cancel: c.afterCancel ?? 'call', cancel_note: c.cancelNote ?? null });
 const prepaid = (c: ScheduleConfig, s: Service) => c.paymentMode === 'prepay' && s.price > 0;
 export function bookingInfo(h: BookingHome | null): Record<string, unknown> {
   if (!h) return { state: 'not_set' };
   const { config: c, site } = h;
   return {
     state: h.open ? 'ok' : 'off', site_id: site.id, name: site.name, url: bookingPublicUrl(site),
-    services: c.services.map((s) => ({ id: s.id, name: s.name, minutes: s.duration, price: s.price, staff: s.staffIds, ...(prepaid(c, s) ? { prepay: true } : {}) })),
-    staff: c.staff.map((p) => ({ id: p.id, name: p.name })),
-    lead_minutes: c.leadMinutes, advance_days: c.advanceDays, cancel_hours: c.cancelHours,
+    services: c.services.map((s) => ({ id: s.id, name: s.name, ...(s.kana ? { kana: s.kana } : {}), minutes: s.duration, price: s.price, staff: s.staffIds, ...(prepaid(c, s) ? { prepay: true } : {}) })),
+    staff: c.staff.map((p) => ({ id: p.id, name: p.name, ...(p.kana ? { kana: p.kana } : {}) })),
+    lead_minutes: c.leadMinutes, advance_days: c.advanceDays, cancel_hours: c.cancelHours, ...late(c),
   };
 }
 const serviceOf = (h: BookingHome, id: unknown): Service => { const s = h.config.services.find((x) => x.id === id); if (!s) throw bad('service', 'メニューを選んでください'); return s; };
 const staffOf = (s: Service, id: unknown): string => { if (id === null || id === undefined || id === '') return ''; if (typeof id !== 'string' || !s.staffIds.includes(id)) throw bad('staff', 'このメニューに対応している担当者を選んでください'); return id; };
 type Slot = { start: string; end: string };
 async function slotsOn(db: Db, h: BookingHome, day: string, service: string, staff: string, ignore: string | null = null): Promise<Slot[]> {
-  const r = await db.rpc('hp_schedule_slots', { p_site: h.site.id, p_day: day, p_service: service, p_staff: staff || null, p_ignore: ignore });
-  if (r.error) throw down('空きを読めません', r.error);
-  return ((r.data ?? []) as Array<{ starts_at: string; ends_at: string }>).map((s) => ({ start: jstIso(s.starts_at), end: jstIso(s.ends_at) }));
+  try { return (await freeSlots(db, h.site.id, h.config, { serviceId: service, staffId: staff, day, ignore })).map((s) => ({ start: jstIso(s.starts_at), end: jstIso(s.ends_at) })); }
+  catch (e) { throw down('空きを読めません', e as { code?: string; message?: string }); }
 }
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-/** 空いている時間（from から days 日。14 日まで）。1 つも無いときは、次に空いている日 */
-export async function openSlots(db: Db, h: BookingHome, o: { service: unknown; from?: unknown; days?: unknown; staff?: unknown }): Promise<{ slots: Slot[]; next_open_day: string | null }> {
+/** 空いている時間（from から days 日。14 日まで）。days：空きの無かった日と、その理由。1 つも無いときは、次に空いている日 */
+export async function openSlots(db: Db, h: BookingHome, o: { service: unknown; from?: unknown; days?: unknown; staff?: unknown }): Promise<{ slots: Slot[]; days: Array<{ date: string; why: DayWhy }>; next_open_day: string | null }> {
   const s = serviceOf(h, o.service), staff = staffOf(s, o.staff), today = jstDay(), from = o.from ? String(o.from) : today, days = o.days === undefined || o.days === null || o.days === '' ? 7 : Number(o.days);
   if (!validDay(from)) throw bad('from', '日付は、2027-01-06 の形で入れてください');
   if (!Number.isInteger(days) || days < 1 || days > 14) throw bad('days', '日数は、1 から 14 までです');
-  if (!h.open) return { slots: [], next_open_day: null };
+  if (!h.open) return { slots: [], days: [], next_open_day: null };
   const list = Array.from({ length: days }, (_, i) => addDays(from, i)).filter((d) => d >= today), slots: Slot[] = [];
   for (let i = 0; i < list.length; i += 5) slots.push(...(await Promise.all(list.slice(i, i + 5).map((d) => slotsOn(db, h, d, s.id, staff)))).flat());
-  return { slots, next_open_day: slots.length ? null : await nextOpenDay(db, h.site.id, h.config, { serviceId: s.id, staffId: staff, from: list.at(-1) ? addDays(list.at(-1)!, 1) : today }) };
+  const some = new Set(slots.map((x) => x.start.slice(0, 10))), none = list.filter((d) => !some.has(d)).map((date) => ({ date, why: whyNone(h.config, s.id, staff, date) }));
+  return { slots, days: none, next_open_day: slots.length ? null : await nextOpenDay(db, h.site.id, h.config, { serviceId: s.id, staffId: staff, from: list.at(-1) ? addDays(list.at(-1)!, 1) : today }) };
 }
 /** 埋まっていたとき：近い空きを 3 つ（その日の近い順 → 次に空いている日） */
 async function near(db: Db, h: BookingHome, service: string, staff: string, at: string, ignore: string | null = null): Promise<Slot[]> {
@@ -86,20 +94,27 @@ async function near(db: Db, h: BookingHome, service: string, staff: string, at: 
 
 type Row = Record<string, unknown> & { id: string; status: string; revision: number; starts_at: string; ends_at: string };
 const COLS = 'id,service_id,service_name,staff_id,staff_name,starts_at,ends_at,price,name,email,phone,status,revision,payment_status,request_hash';
-/** 1 件の形（larubot へ返す。照合用の値は入れない） */
-export const shown = (a: Row, via?: string | null) => ({
-  id: a.id, status: a.status === 'canceled' ? 'canceled' : a.status === 'pending_payment' ? 'waiting_payment' : a.status === 'confirmed' ? 'confirmed' : 'expired',
+/** お店の人が、その 1 件を開く所（Web の予約管理） */
+export const openUrl = (site: string, a: Pick<Row, 'id' | 'starts_at'>): string => `${appOrigin()}/laruHP/booking/schedule?${new URLSearchParams({ siteId: site, date: jstDay(new Date(a.starts_at)), id: a.id })}`;
+/** 1 件の形（larubot へ返す。入れる・さがす・変えるの、どれも同じ。照合用の値は入れない） */
+export const shown = (site: string, a: Row, via?: string | null, ref?: string | null) => ({
+  id: a.id, ref: ref || null, status: a.status === 'canceled' ? 'canceled' : a.status === 'pending_payment' ? 'waiting_payment' : a.status === 'confirmed' ? 'booked' : 'expired',
   service: { id: a.service_id, name: a.service_name }, staff: { id: a.staff_id, name: a.staff_name }, start: jstIso(a.starts_at), end: jstIso(a.ends_at), price: a.price,
-  name: a.name, phone: a.phone || null, email: a.email || null, ...(via ? { via } : {}),
+  name: a.name, phone: a.phone || null, email: a.email || null, ...(via ? { via } : {}), manage_url: manageUrl(a.id) || null, open_url: openUrl(site, a),
 });
+/** 仮のお名前（電話では、先に時間を取ってから、お名前を伺う） */
+export const isHeldName = (name: unknown): boolean => /^(?:お電話の)?お客(?:様|さま)$/.test(String(name ?? '').trim());
+/** 仮のお名前のままでも、これだけ待ったら、お店へ知らせる */
+export const HOLD_MINUTES = 10;
+const REF = /^[A-Za-z0-9_:.-]{1,160}$/;
 /** ref から決まる、予約の番号の控え（同じ ref なら、いつも同じ） */
 export const clientKeyOf = (site: string, ref: string): string => { const h = sha(`laru-ai-booking:v1:${site}:${ref}`); return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 
-export type Booked = { appointment: ReturnType<typeof shown>; id: string; revision: number; replayed: boolean };
+export type Booked = { appointment: ReturnType<typeof shown>; id: string; revision: number; replayed: boolean; /** お店への知らせを待つ（お名前が、まだ仮） */ held: boolean };
 export async function bookByAi(db: Db, h: BookingHome | null, body: Record<string, unknown>): Promise<Booked> {
   if (!h) throw new BookingFail(404, 'not_set', 'この会社は、まだ予約を用意していません');
   const ref = typeof body.ref === 'string' ? body.ref.trim() : '', via = body.via as Via;
-  if (!/^[A-Za-z0-9_:.-]{1,160}$/.test(ref)) throw bad('ref', '通話か会話の番号（ref）を入れてください');
+  if (!REF.test(ref)) throw bad('ref', '通話か会話の番号（ref）を入れてください');
   if (via !== 'call' && via !== 'chat') throw bad('via', 'via は、call か chat です');
   const s = serviceOf(h, body.service), staff = staffOf(s, body.staff), at = typeof body.start === 'string' && /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(body.start) ? Date.parse(body.start) : NaN;
   if (!Number.isFinite(at)) throw bad('start', '日時は、2027-01-06T10:00:00+09:00 の形で入れてください');
@@ -116,13 +131,16 @@ export async function bookByAi(db: Db, h: BookingHome | null, body: Record<strin
     const a = r.data as Row | null;
     if (!a) return null;
     if (a.request_hash !== asked) throw new BookingFail(409, 'ref_used', 'この ref では、もう別の予約が入っています', { id: a.id });
-    return { appointment: shown(a, via), id: a.id, revision: a.revision, replayed: true };
+    return { appointment: shown(h.site.id, a, via, ref), id: a.id, revision: a.revision, replayed: true, held: false };
   };
   const before = await again();
   if (before) return before;
   if (!h.open) throw new BookingFail(409, 'off', 'いまは、予約を受け付けていません');
   if (prepaid(h.config, s)) throw new BookingFail(409, 'prepay', '前払いのご予約です。予約のページから、お申し込みください', { url: bookingPublicUrl(h.site) });
-  const r = await db.rpc('hp_schedule_book', { p_site: h.site.id, p_token_hash: sha(randomBytes(32).toString('hex')), p_request_hash: asked, p_input: { configVersion: h.version, clientKey: key, name, email, phone, serviceId: s.id, staffId: staff, startsAt: start } });
+  // 担当者の予定表をつないでいるお店：決める直前に、いまの予定をもう一度見る（おまかせのときは、空いている人を選ぶ）
+  const who = await staffFor(db, h.site.id, h.config, { serviceId: s.id, staffId: staff, startsAt: start }).catch((e) => { throw down('空きを読めません', e as { code?: string; message?: string }); });
+  if (who === null) throw new BookingFail(409, 'taken', 'その時間は、もう埋まっています', { slots: await near(db, h, s.id, staff, start) });
+  const r = await db.rpc('hp_schedule_book', { p_site: h.site.id, p_token_hash: sha(randomBytes(32).toString('hex')), p_request_hash: asked, p_input: { configVersion: h.version, clientKey: key, name, email, phone, serviceId: s.id, staffId: who, startsAt: start } });
   if (r.error) {
     const why = r.error.message ?? '';
     if (why === 'request_conflict') { const same = await again(); if (same) return same; }
@@ -132,16 +150,17 @@ export async function bookByAi(db: Db, h: BookingHome | null, body: Record<strin
     throw down('予約を入れられません', r.error);
   }
   const a = r.data as Row;
-  await markVia(db, h.site.id, a.id, via);
-  return { appointment: shown(a, via), id: a.id, revision: a.revision, replayed: false };
+  const held = isHeldName(name);
+  await markVia(db, h.site.id, a.id, via, ref, held);
+  return { appointment: shown(h.site.id, a, via, ref), id: a.id, revision: a.revision, replayed: false, held };
 }
-/** どこから入ったか。予約の行（段 20 の列）と、知らせの元の控え（メールに「受けた所」を出す）に書く。書けなくても、予約はそのまま */
-async function markVia(db: Db, site: string, id: string, via: Via): Promise<void> {
+/** どこから入ったか・larubot の番号。予約の行（段 20 の列）と、知らせの元の控え（メールに「受けた所」を出す）に書く。書けなくても、予約はそのまま。held：お店への知らせを待つ */
+async function markVia(db: Db, site: string, id: string, via: Via, ref: string, held: boolean): Promise<void> {
   try {
     const row = await db.from('hp_appointments').update({ via }).eq('site_id', site).eq('id', id);
     if (row.error && !noColumn(row.error)) console.error('[ai-booking] 受けた所を書けません', row.error.code);
     const ev = await db.from('hp_booking_events').select('id,snapshot').eq('site_id', site).eq('appointment_id', id).eq('revision', 1).maybeSingle();
-    if (ev.data) await db.from('hp_booking_events').update({ snapshot: { ...(ev.data.snapshot as object), via } }).eq('site_id', site).eq('id', ev.data.id);
+    if (ev.data) await db.from('hp_booking_events').update({ snapshot: { ...(ev.data.snapshot as object), via, ref }, ...(held ? { next_notification_at: new Date(Date.now() + HOLD_MINUTES * 60_000).toISOString() } : {}) }).eq('site_id', site).eq('id', ev.data.id);
   } catch { /* 予約は入っている */ }
 }
 /** 段 20 の列（via）が、まだ無い DB */
@@ -152,9 +171,33 @@ export async function viaOf(db: Db, site: string, ids: string[]): Promise<Record
   const r = await db.from('hp_appointments').select('id,via').eq('site_id', site).in('id', ids);
   return r.error ? {} : Object.fromEntries(((r.data ?? []) as Array<{ id: string; via: string }>).map((x) => [x.id, x.via]));
 }
-/** さがす：電話番号（これからの予約）か、期間（31 日まで） */
-export async function findBookings(db: Db, h: BookingHome | null, o: { phone?: string | null; from?: string | null; to?: string | null }): Promise<{ items: Array<ReturnType<typeof shown>> }> {
+/** 予約の番号 → larubot の番号（ref） */
+async function refsOf(db: Db, site: string, ids: string[]): Promise<Record<string, string>> {
+  if (!ids.length) return {};
+  const r = await db.from('hp_booking_events').select('appointment_id, ref:snapshot->>ref').eq('site_id', site).eq('revision', 1).in('appointment_id', ids);
+  return r.error ? {} : Object.fromEntries(((r.data ?? []) as Array<{ appointment_id: string; ref: string | null }>).filter((x) => x.ref).map((x) => [x.appointment_id, x.ref as string]));
+}
+/** 予約の番号 → 予約のときに伺ったこと（会社名・ご用件など） */
+export type Answer = { label: string; value: string };
+export async function answersOf(db: Db, site: string, ids: string[]): Promise<Record<string, Answer[]>> {
+  if (!ids.length) return {};
+  const r = await db.from('hp_booking_events').select('appointment_id, answers:snapshot->answers').eq('site_id', site).eq('revision', 1).in('appointment_id', ids);
+  return r.error ? {} : Object.fromEntries(((r.data ?? []) as Array<{ appointment_id: string; answers: unknown }>).flatMap((x) => {
+    const list = (Array.isArray(x.answers) ? x.answers : []).filter((a): a is Answer => typeof a?.label === 'string' && typeof a?.value === 'string');
+    return list.length ? [[x.appointment_id, list]] : [];
+  }));
+}
+/** さがす：larubot の番号（ref）・電話番号（これからの予約）・期間（31 日まで） */
+export async function findBookings(db: Db, h: BookingHome | null, o: { ref?: string | null; phone?: string | null; from?: string | null; to?: string | null }): Promise<{ items: Array<ReturnType<typeof shown>> }> {
   if (!h) return { items: [] };
+  if (o.ref) {
+    // 取り消した予約も返す（「入れる」の答えが途中で切れたとき、入ったかどうかを確かめるため）
+    if (!REF.test(o.ref)) throw bad('ref', '通話か会話の番号（ref）を確かめてください');
+    const one = await db.from('hp_appointments').select(COLS).eq('site_id', h.site.id).eq('client_key', clientKeyOf(h.site.id, o.ref)).maybeSingle();
+    if (one.error) throw down('予約をさがせません', one.error);
+    const a = one.data as Row | null;
+    return { items: a ? [shown(h.site.id, a, (await viaOf(db, h.site.id, [a.id]))[a.id], o.ref)] : [] };
+  }
   let q = db.from('hp_appointments').select(COLS).eq('site_id', h.site.id).neq('service_id', BLOCK);
   const phone = o.phone ? digits(o.phone) : '';
   if (o.phone) { if (phone.length < 9) throw bad('phone', '電話番号を確かめてください'); q = q.gte('starts_at', new Date(Date.now() - 3_600_000).toISOString()).in('status', ['confirmed', 'pending_payment']); } else {
@@ -164,25 +207,71 @@ export async function findBookings(db: Db, h: BookingHome | null, o: { phone?: s
   }
   const r = await q.order('starts_at').order('created_at').limit(1000);
   if (r.error) throw down('予約をさがせません', r.error);
-  const rows = ((r.data ?? []) as Row[]).filter((a) => !o.phone || digits(a.phone) === phone), via = await viaOf(db, h.site.id, rows.map((a) => a.id));
-  return { items: rows.map((a) => shown(a, via[a.id])) };
+  const rows = ((r.data ?? []) as Row[]).filter((a) => !o.phone || digits(a.phone) === phone), ids = rows.map((a) => a.id), [via, refs] = await Promise.all([viaOf(db, h.site.id, ids), refsOf(db, h.site.id, ids)]);
+  return { items: rows.map((a) => shown(h.site.id, a, via[a.id], refs[a.id])) };
 }
-/** 日時を変える・取り消す。期限（開始の何時間前まで）を過ぎたもの・前払いのものは、お店の人にまかせる */
+/** 期限を過ぎたときに、そのまま読み上げられる文（お店が決めた決まり。設定の「受付ルール」） */
+export function lateSay(c: ScheduleConfig): string {
+  const until = c.cancelHours > 0 ? `変更と取り消しは、開始の ${c.cancelHours} 時間前までです。` : '変更と取り消しは、開始の時刻までです。';
+  return until + (c.afterCancel === 'fee' ? 'それより後の取り消しには、料金がかかります。' : c.afterCancel === 'no' ? 'それより後は、お受けしていません。' : 'お店の人が対応します。') + (c.cancelNote ?? '');
+}
+type Contact = { name?: string; phone?: string; email?: string; answers?: Array<{ label: string; value: string }> };
+/** 電話のあとで直すもの：お名前・電話番号・メール・伺った答え（{"ご用件": "相談"}）。書いてあるものだけ */
+function contactOf(body: Record<string, unknown>): Contact | null {
+  const c: Contact = {};
+  if (body.name !== undefined && body.name !== null) { c.name = String(body.name).trim(); if (!c.name || c.name.length > 100) throw bad('name', 'お名前を入れてください（100 字まで）'); }
+  if (body.phone !== undefined && body.phone !== null) { c.phone = String(body.phone).trim(); if (c.phone.length > 40 || (c.phone && digits(c.phone).length < 9)) throw bad('phone', '電話番号を確かめてください'); }
+  if (body.email !== undefined && body.email !== null) { c.email = String(body.email).trim().toLowerCase(); if (c.email && (c.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email))) throw bad('email', 'メールアドレスを確かめてください'); }
+  if (body.answers !== undefined && body.answers !== null) {
+    const list = typeof body.answers === 'object' && !Array.isArray(body.answers) ? Object.entries(body.answers as Record<string, unknown>) : null;
+    if (!list || list.length > 10 || list.some(([k, v]) => !k.trim() || k.length > 40 || !['string', 'number', 'boolean'].includes(typeof v) || String(v).length > 500)) throw bad('answers', '伺った答えは、{"ご用件": "相談"} の形で入れてください（10 個まで・答えは 500 字まで）');
+    c.answers = list.map(([k, v]) => ({ label: k.trim(), value: String(v).trim() })).filter((x) => x.value);
+  }
+  return Object.keys(c).length ? c : null;
+}
+/** お名前・連絡先・答えを直す。知らせの控えも直すので、まだ出していない知らせは、正しいお名前で出る。メールをあとから伺ったときは、お客さまへの確認も出す */
+async function saveContact(db: Db, site: string, a: Row, c: Contact): Promise<Row> {
+  const phone = c.phone ?? String(a.phone ?? ''), email = c.email ?? String(a.email ?? '');
+  if (!phone && !email) throw bad('phone', '電話番号かメールアドレスを入れてください');
+  const change = { ...(c.name !== undefined ? { name: c.name } : {}), ...(c.phone !== undefined ? { phone } : {}), ...(c.email !== undefined ? { email } : {}) };
+  let row = a;
+  if (Object.keys(change).length) {
+    const r = await db.from('hp_appointments').update({ ...change, updated_at: new Date().toISOString() }).eq('site_id', site).eq('id', a.id).select(COLS).maybeSingle();
+    if (r.error || !r.data) throw down('お名前を直せません', r.error);
+    row = r.data as unknown as Row;
+  }
+  const ev = await db.from('hp_booking_events').select('id, revision, action, snapshot, notified').eq('site_id', site).eq('appointment_id', a.id);
+  if (ev.error) { console.error('[ai-booking] 知らせの控えを直せません', ev.error.code); return row; }
+  const rows = (ev.data ?? []) as Array<{ id: string; revision: number; action: string; snapshot: Record<string, unknown>; notified: boolean }>, last = Math.max(...rows.map((x) => x.revision));
+  for (const x of rows) {
+    const answers = c.answers && x.revision === 1 ? { answers: c.answers } : {}, mail = !!email && !a.email && x.revision === last && ['created', 'reschedule'].includes(x.action);
+    if (x.notified && !mail && !('answers' in answers)) continue;
+    const done = await db.from('hp_booking_events').update({ snapshot: { ...x.snapshot, ...change, ...answers }, ...(mail ? { notified: false, customer_notified: false } : {}) }).eq('site_id', site).eq('id', x.id);
+    if (done.error) console.error('[ai-booking] 知らせの控えを直せません', done.error.code);
+  }
+  return row;
+}
+/** 日時を変える・取り消す・お名前などを直す。期限（開始の何時間前まで）を過ぎたもの・前払いのものは、お店の人にまかせる（「料金がかかる」と決めたお店では、late: true を付けた取り消しだけ、受ける） */
 export async function changeByAi(db: Db, h: BookingHome | null, cid: string, id: string, body: Record<string, unknown>): Promise<{ appointment: ReturnType<typeof shown>; id: string; revision: number }> {
   const none = () => new BookingFail(404, 'not_found', 'その予約は、見つかりませんでした');
   if (!h || !uuidPattern.test(id)) throw none();
-  const cancel = body.cancel === true, start = typeof body.start === 'string' && /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(body.start) ? Date.parse(body.start) : NaN;
-  if (cancel === Number.isFinite(start)) throw bad('start', '新しい日時（start）か、取り消し（cancel: true）の、どちらか 1 つを入れてください');
+  const cancel = body.cancel === true, start = typeof body.start === 'string' && /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(body.start) ? Date.parse(body.start) : NaN, move = Number.isFinite(start), contact = contactOf(body);
+  if ((body.start !== undefined && body.start !== null && !move) || (cancel && move) || (!cancel && !move && !contact)) throw bad('start', '新しい日時（start）か、取り消し（cancel: true）の、どちらか 1 つを入れてください。お名前などを直すだけのときは、name・email・answers を入れてください');
   const r = await db.from('hp_appointments').select(COLS).eq('site_id', h.site.id).eq('id', id).neq('service_id', BLOCK).maybeSingle();
   if (r.error) throw down('予約を読めません', r.error);
-  const a = r.data as Row | null;
+  let a = r.data as Row | null;
   if (!a) throw none();
-  const via = (await viaOf(db, h.site.id, [id]))[id];
-  if (a.status === 'canceled' || a.status === 'expired') { if (cancel) return { appointment: shown(a, via), id, revision: a.revision }; throw new BookingFail(409, 'canceled', 'この予約は、もう取り消されています'); }
+  const [vias, refs] = await Promise.all([viaOf(db, h.site.id, [id]), refsOf(db, h.site.id, [id])]), out = (x: Row) => ({ appointment: shown(h.site.id, x, vias[id], refs[id]), id, revision: x.revision });
+  if (a.status === 'canceled' || a.status === 'expired') { if (cancel) return out(a); throw new BookingFail(409, 'canceled', 'この予約は、もう取り消されています'); }
+  if (contact) a = await saveContact(db, h.site.id, a, contact);
+  if (!cancel && !move) return out(a);
   if (a.payment_status !== 'onsite') throw new BookingFail(409, 'prepay', '前払いのご予約です。お店の人が対応します', { url: bookingPublicUrl(h.site) });
-  if (Date.parse(a.starts_at) <= Date.now() + h.config.cancelHours * 3_600_000) throw new BookingFail(409, 'closed', `変更と取消は、開始の ${h.config.cancelHours} 時間前までです。お店の人が対応します`);
-  const service = h.config.services.find((s) => s.id === a.service_id), staff = cancel ? null : body.staff === 'any' ? '' : body.staff === undefined || body.staff === null ? String(a.staff_id) : service ? staffOf(service, body.staff) : '';
-  const done = await db.rpc('hp_schedule_change', { p_site: h.site.id, p_id: id, p_token_hash: null, p_company: cid, p_action: cancel ? 'cancel' : 'reschedule', p_start: cancel ? null : new Date(start).toISOString(), p_staff: staff, p_revision: a.revision });
+  const overdue = Date.parse(a.starts_at) <= Date.now() + h.config.cancelHours * 3_600_000, agreed = cancel && body.late === true && h.config.afterCancel === 'fee' && Date.parse(a.starts_at) > Date.now();
+  if (overdue && !agreed) throw new BookingFail(409, 'closed', lateSay(h.config), late(h.config));
+  const service = h.config.services.find((s) => s.id === a!.service_id), staff = cancel ? null : body.staff === 'any' ? '' : body.staff === undefined || body.staff === null ? String(a.staff_id) : service ? staffOf(service, body.staff) : '';
+  const who = cancel || !service ? staff : await staffFor(db, h.site.id, h.config, { serviceId: service.id, staffId: staff ?? '', startsAt: new Date(start).toISOString(), ignore: id }).catch((e) => { throw down('空きを読めません', e as { code?: string; message?: string }); });
+  if (!cancel && who === null) throw new BookingFail(409, 'taken', 'その時間は、もう埋まっています', { slots: await near(db, h, service!.id, '', new Date(start).toISOString(), id) });
+  const done = await db.rpc('hp_schedule_change', { p_site: h.site.id, p_id: id, p_token_hash: null, p_company: cid, p_action: cancel ? 'cancel' : 'reschedule', p_start: cancel ? null : new Date(start).toISOString(), p_staff: who, p_revision: a.revision });
   if (done.error) {
     const why = done.error.message ?? '';
     if (why === 'slot_taken' || done.error.code === '23P01') throw new BookingFail(409, 'taken', 'その時間は、もう埋まっています', { slots: service ? await near(db, h, service.id, '', new Date(start).toISOString(), id) : [] });
@@ -192,5 +281,13 @@ export async function changeByAi(db: Db, h: BookingHome | null, cid: string, id:
     throw down('予約を変えられません', done.error);
   }
   const b = done.data as Row;
-  return { appointment: shown(b, via), id, revision: b.revision };
+  if (overdue) await markLate(db, h.site.id, id, b.revision);
+  return out(b);
+}
+/** 期限を過ぎてからの取り消し。お店への知らせに、そうと書く */
+async function markLate(db: Db, site: string, id: string, revision: number): Promise<void> {
+  try {
+    const ev = await db.from('hp_booking_events').select('id,snapshot').eq('site_id', site).eq('appointment_id', id).eq('revision', revision).maybeSingle();
+    if (ev.data) await db.from('hp_booking_events').update({ snapshot: { ...(ev.data.snapshot as object), late: true } }).eq('site_id', site).eq('id', ev.data.id);
+  } catch { /* 取り消しは済んでいる */ }
 }

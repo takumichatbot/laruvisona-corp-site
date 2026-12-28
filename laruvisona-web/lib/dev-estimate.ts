@@ -34,9 +34,20 @@ export const KINDS: { key: Kind; ask: string; title: string }[] = [
   { key: 'repair', ask: '動かない・届かない・崩れる所を、直してほしい', title: P.repair.title },
   { key: 'homepage', ask: 'ホームページを作りたい・作り直したい', title: P.homepage.title },
   { key: 'system', ask: '紙やエクセルで回している業務を、仕組みにしたい', title: P.system.title },
-  { key: 'webservice', ask: '新しいWebサービスを作りたい', title: P.webservice.title },
+  { key: 'webservice', ask: '新しいWebサービス（SaaSなど）を作りたい', title: P.webservice.title },
   { key: 'care', ask: '公開したあとの保守・運用を頼みたい', title: P.care.title },
   { key: 'unsure', ask: 'まだ決まっていない', title: '' },
+];
+
+/** シミュレーターの、1 つ目の大きなボタン。短い名前と、ひと言。並びは、相談の多い順（2026-12-28） */
+export const TILES: { key: Kind; short: string; sub: string }[] = [
+  { key: 'homepage', short: 'ホームページ', sub: '新規・作り直し' },
+  { key: 'webservice', short: 'Webサービス・SaaS', sub: '新しく作りたい' },
+  { key: 'system', short: '業務の仕組み', sub: '紙やエクセルから' },
+  { key: 'repair', short: '直してほしい', sub: '動かない・崩れる' },
+  { key: 'audit', short: 'AIツールの点検', sub: '社内で作った物を' },
+  { key: 'care', short: '保守・運用', sub: '公開したあとも' },
+  { key: 'unsure', short: 'まだ決まっていない', sub: '相談しながら決めたい' },
 ];
 
 /** 2 つ目の質問（大きさ）。included：ページに書いてある金額に入っている分 */
@@ -173,6 +184,13 @@ export const ESTIMATE_NOTE = '金額は目安です（税別）。内容を伺�
 export const ESTIMATE_BUTTON = 'この内容で相談する（無料）';
 /** 相談のボタンを押したことを、同じページの問い合わせ欄（components/company/EstimateCarry.tsx）へ知らせる合図の名前。ページの外へは出ない */
 export const ESTIMATE_EVENT = 'laru:estimate';
+/*
+  会社のトップの試算から /services の問い合わせ欄へ移るときに、選んだ内容を持っていく（このタブの中だけ。読んだら消す）。2026-12-28
+  URL には入れない（履歴や記録に残さないため）
+*/
+const KEEP = 'laru:estimate';
+export function keepEstimate(text: string): void { try { sessionStorage.setItem(KEEP, text.slice(0, 2000)); } catch { /* 持っていけなくても、問い合わせ欄へは移れる */ } }
+export function takeEstimate(): string { try { const t = sessionStorage.getItem(KEEP) ?? ''; sessionStorage.removeItem(KEEP); return t.slice(0, 2000); } catch { return ''; } }
 
 /** 相談のボタンで、問い合わせの本文へ持っていく文。選んだ内容と目安だけ（読み手のことは何も入らない） */
 export function inquiryText(a: Answers): string {

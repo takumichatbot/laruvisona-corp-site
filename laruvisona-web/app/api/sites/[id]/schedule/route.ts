@@ -14,7 +14,8 @@ import {
 import { usesFixedSlots } from "@/lib/scheduling/setup";
 import { ownFacts } from "@/lib/site-own-facts";
 import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
-import { viaOf } from "@/lib/scheduling/ai-booking";
+import { busyStaff, calendarsChanged } from "@/lib/scheduling/staff-calendar";
+import { answersOf, viaOf } from "@/lib/scheduling/ai-booking";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 /** サイトの営業時間：検索向けの情報（SEO設定）に入っていればそれを、無ければ「営業時間」の節を読む */
@@ -107,7 +108,8 @@ export async function GET(req: Request, { params }: Context) {
     old = !!own.error || !!row?.slot || usesFixedSlots(row?.blocks_json);
   }
   // AI の電話・チャットが受けた予約の印（DB の段 20 が無いうちは空）
-  const via = await viaOf(auth.db, id, (appointments.data || []).filter((a) => !isBlock(a)).map((a) => String(a.id)));
+  const ids = (appointments.data || []).filter((a) => !isBlock(a)).map((a) => String(a.id));
+  const [via, answers] = await Promise.all([viaOf(auth.db, id, ids), answersOf(auth.db, id, ids)]);
   return reply({
     site: auth.site,
     config: calendar.data?.config || first?.config,
@@ -115,7 +117,7 @@ export async function GET(req: Request, { params }: Context) {
     version: calendar.data?.version || 0,
     day,
     // request_hash は、受け付けない時間をまとめるためだけに読む（画面には渡さない）
-    appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined, ...(via[a.id] ? { via: via[a.id] } : {}) })),
+    appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined, ...(via[a.id] ? { via: via[a.id] } : {}), ...(answers[a.id] ? { answers: answers[a.id] } : {}) })),
     // お店の人が決めた「受け付けない時間」（lib/scheduling/shop-booking.ts）
     blocks: blockRows(appointments.data || []),
     events: events.data,
@@ -148,6 +150,8 @@ export async function PUT(req: Request, { params }: Context) {
     }
     catch { return reply({error:"Stripeの接続状態を確認できませんでした"},503); }
   }
+  // 担当者の予定表（Google・Outlook）のつなぎ方が変わったかを、あとで比べる
+  const old = await auth.db.from("hp_booking_calendars").select("config").eq("site_id", id).maybeSingle();
   const result = await auth.db.rpc("hp_schedule_configure", {
     p_site: id,
     ...auth.ownerArg,
@@ -155,6 +159,7 @@ export async function PUT(req: Request, { params }: Context) {
     p_version: version,
   });
   if (result.error) return fail(result.error);
+  await calendarsChanged(auth.db, id, (old.data?.config as typeof config | undefined) ?? null, config);
   return reply({ config, version: result.data.version });
 }
 /** お店の人が入れる予約（action: create）と、受け付けない時間（action: block） */
@@ -182,10 +187,14 @@ export async function POST(req: Request, { params }: Context) {
     return "error" in r ? reply({ error: r.error, field: r.field }, r.status) : reply(r);
   }
   if (b.action !== "create") return reply({ error: "入力を確認してください" }, 400);
+  const service = config.services.find((x) => x.id === t("serviceId"));
+  const planned = service
+    ? await busyStaff(auth.db, id, config, { startsAt: t("startsAt"), minutes: typeof b.duration === "number" ? b.duration : service.duration, staffIds: t("staffId") ? [t("staffId")] : service.staffIds })
+    : new Set<string>();
   const r = await createShopBooking(auth.db, id, config, {
     serviceId: t("serviceId"), staffId: t("staffId"), startsAt: t("startsAt"), name: t("name"), phone: t("phone"), email: t("email"),
     ...(typeof b.duration === "number" ? { duration: b.duration } : {}),
-  });
+  }, new Date(), planned);
   if ("error" in r) return reply({ error: r.error, field: r.field }, r.status);
   // メールアドレスを入れたときだけ、お客さまへ確認のメールを送る（お店への知らせは出さない）
   const notified = await notifyAppointment(id, r.appointment.id, r.appointment.revision);

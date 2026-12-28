@@ -147,7 +147,7 @@ test('画面：料金の一覧のすぐ下に置く。連絡先を聞かない�
   const tool = page.indexOf('<DevEstimate />');
   const monthly = page.indexOf('<div id="monthly"');
   assert.ok(cards > 0 && cards < tool && tool < monthly, '試算は、料金の一覧と「月額の自社サービスで済むご相談」のあいだ');
-  assert.match(page, /<a href="#estimate"[^>]*>\s*うちの場合の目安を、その場で出す ↓/);
+  assert.match(page, /<a href="#estimate"[^>]*>\s*見積もりはこちら（シミュレーター） ↓/);
   // ページの中の飛び先は、どれも実在する（試算の入口・結果・問い合わせ欄・月額の自社サービス）
   assert.match(page, /<div id="estimate" className="mt-10 scroll-mt-24">\s*<DevEstimate \/>/);
   assert.match(page, /<section id="contact"/);
@@ -158,9 +158,37 @@ test('画面：料金の一覧のすぐ下に置く。連絡先を聞かない�
     for (const bad of ['fetch(', 'XMLHttpRequest', 'sendBeacon', 'gtag(', 'dataLayer', 'localStorage', 'sessionStorage', 'document.cookie']) assert.ok(!src.includes(bad), `${name}：${bad}（どこにも送らない・残さない）`);
     assert.ok(!/type="(?:email|tel|text)"|<textarea/.test(src), `${name}：入力欄がある（連絡先を聞かない）`);
   }
-  assert.match(tool2, /<a href="#contact" onClick=\{consult\}/, '相談のボタンは、問い合わせ欄へ移る（JavaScript が無くても移れる）');
+  assert.match(tool2, /<a href=\{home \? '\/services#contact' : '#contact'\} onClick=\{consult\}/, '相談のボタンは、問い合わせ欄へ移る（JavaScript が無くても移れる）');
   assert.ok(tool2.includes('href="#estimate-result"') && tool2.includes('<aside id="estimate-result"'), 'スマホの帯から、結果へ飛べる');
-  assert.match(tool2, /sticky bottom-3[^"]*lg:hidden/, 'スマホでは、選んでいるあいだも目安が見える');
+  assert.match(tool2, /sticky \$\{home \? 'bottom-\[76px\]' : 'bottom-3'\}[^`]*lg:hidden/, 'スマホでは、選んでいるあいだも目安が見える');
   assert.match(tool2, /\{ESTIMATE_NOTE\}/);
   assert.match(carry, /「お問い合わせ内容」の欄/);
+});
+
+test('シミュレーターの大きなボタン：仕事の種類は、計算の 7 つと同じ。はじめから 1 つ選んであり、押す前から金額が出ている', async () => {
+  const { TILES } = await import('../lib/dev-estimate.ts');
+  assert.deepEqual([...TILES.map((t) => t.key)].sort(), KINDS.map((k) => k.key).sort());
+  for (const t of TILES) assert.ok(t.short.length <= 14 && t.sub.length <= 10, `${t.short}：スマホの半分の幅で、語の途中で折れない長さに`);
+  assert.equal(TILES[0].key, 'homepage'); assert.ok(TILES.some((t) => /SaaS/.test(t.short)));
+  assert.match(read('components/company/DevEstimate.tsx'), /useState<Answers>\(FIRST\)/);
+  assert.equal(estimate(startAnswers('homepage'))!.amount, 250000);
+});
+
+test('会社のトップの最後の方にも、同じ試算を置く（計算は 1 つ）。選んだ内容は、このタブの中だけで /services の問い合わせ欄へ渡す', async () => {
+  const top = read('components/immersive/CompanyExperience.tsx');
+  const at = (s: string) => { const i = top.indexOf(s); assert.ok(i > 0, s); return i; };
+  assert.ok(at('<Services />') < at('<Estimate />') && at('<Estimate />') < at('id="lv-contact"'), '制作・開発の下、相談の上');
+  assert.match(top, /<DevEstimate home \/>/);
+  // 気づいてもらえるように：上のメニュー・最初の画面・スマホのメニューの 3 か所から
+  assert.match(top, /className="lv-header-estimate" href="#estimate"/); assert.match(top, /<a href="#estimate" className="lv-button lv-button-line">\s*見積もりはこちら/); assert.match(top, /\["#estimate", "見積もりはこちら"\]/); assert.match(top, /見積もりシミュレーター/);
+  assert.match(top, /id="estimate"/);
+  // 部品の見た目を、トップの共通の指定（a・button・p・h3）で崩さない
+  const css = read('components/immersive/company.css');
+  for (const t of ['a', 'button', 'h3', 'p']) assert.ok(css.includes(`.lv-experience ${t}:where(:not(.lv-est *))`), t);
+  const { keepEstimate, takeEstimate } = await import('../lib/dev-estimate.ts');
+  assert.equal(takeEstimate(), '', '保存できない所では、何も渡さない');
+  const box = new Map<string, string>();
+  (globalThis as { sessionStorage?: unknown }).sessionStorage = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => { box.set(k, v); }, removeItem: (k: string) => { box.delete(k); } };
+  try { keepEstimate('ご相談：x'.padEnd(3000, 'あ')); assert.equal(takeEstimate().length, 2000); assert.equal(takeEstimate(), '', '読んだら消す'); }
+  finally { delete (globalThis as { sessionStorage?: unknown }).sessionStorage; }
 });

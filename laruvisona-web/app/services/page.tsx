@@ -429,8 +429,8 @@ export default function ServicesPage() {
               <p className="text-slate-400 text-sm mt-4">
                 料金はいずれも目安です（すべて税別）。内容を伺ったうえで、正式なお見積もりをお出しします。
               </p>
-              <a href="#estimate" className="mt-3 inline-block text-sm font-bold text-blue-300 underline underline-offset-4">
-                うちの場合の目安を、その場で出す ↓
+              <a href="#estimate" className="mt-5 inline-flex min-h-[52px] items-center gap-3 rounded-xl bg-sky-400 px-6 text-[15px] font-bold text-[#071224] transition-colors hover:bg-sky-300">
+                見積もりはこちら（シミュレーター） ↓
               </a>
             </div>
 

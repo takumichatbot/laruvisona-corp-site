@@ -10,13 +10,17 @@ import {
   followHours,
   jstDay,
   dateLabel,
+  uuidPattern,
   validDay,
   priceText,
   viaText,
+  AFTER_CANCEL,
+  type AfterCancel,
   type ScheduleConfig,
   type Weekly,
 } from "@/lib/scheduling/config";
 import BookingShare from "./BookingShare";
+import CalendarPick, { useCalendarMembers } from "./CalendarPick";
 import ShopEntry, { type ShopBlock } from "./ShopEntry";
 import { bookingPublicUrl } from "@/lib/scheduling/setup";
 import { PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, payoutText } from "@/lib/payout-words";
@@ -209,11 +213,16 @@ export default function ScheduleManager() {
     [hoursFromSite, setHoursFromSite] = useState(false),
     /** 前の「固定枠カレンダー」を使っているサイトか（入口を出すのは、そのときだけ） */
     [old, setOld] = useState(false);
+  // 担当者の予定表（Google・Outlook）を選ぶための、会社の人の一覧
+  const members = useCalendarMembers(tab === "settings");
   const [edit, setEdit] = useState<Appointment | null>(null),
     [editDay, setEditDay] = useState(jstDay()),
     [editStaff, setEditStaff] = useState(""),
     [editStart, setEditStart] = useState(""),
     [editSlots, setEditSlots] = useState<{ startsAt: string }[]>([]);
+  // 知らせのメール・LARUbot の画面から 1 件を開いたとき（?id=…）：その予約に印を付けて、見える所まで動かす
+  const [focus, setFocus] = useState("");
+  const focusRef = useCallback((el: HTMLElement | null) => { el?.scrollIntoView({ block: "center" }); }, []);
   const generation = useRef(0),
     current = useRef(siteId),
     dayRef = useRef(day),
@@ -263,6 +272,8 @@ export default function ScheduleManager() {
         // 知らせのメール・通知から開いたとき：その予約の日を出す
         const date = new URL(window.location.href).searchParams.get("date");
         if (validDay(date)) { setDay(date); dayRef.current = date; }
+        const one = new URL(window.location.href).searchParams.get("id");
+        if (one && uuidPattern.test(one)) setFocus(one);
         if (requested && !d.sites?.some((x: Site) => x.id === requested)) {
           setError("指定したサイトは見つかりません。サイト一覧から開き直してください。");
           setAccessFailed(true); setLoaded(true); return;
@@ -559,7 +570,7 @@ export default function ScheduleManager() {
                   <p className={s.empty}>この日の予約はありません。</p>
                 ) : (
                   appointments.map((a) => (
-                    <article className={s.appointment} key={a.id}>
+                    <article className={`${s.appointment} ${a.id === focus ? s.focus : ""}`} key={a.id} ref={a.id === focus ? focusRef : undefined}>
                       <time>
                         {new Date(a.starts_at).toLocaleTimeString("ja-JP", {
                           timeZone: "Asia/Tokyo",
@@ -578,6 +589,7 @@ export default function ScheduleManager() {
                           {a.resource_name ? " ／ " + a.resource_name : ""}
                           {viaText(a.via) && <><br />{viaText(a.via)}が受けました</>}
                         </p>
+                        {!!a.answers?.length && <p>{a.answers.map((x, i) => <span key={i}>{i > 0 && <br />}{x.label}：{x.value}</span>)}</p>}
                         {a.payment_status && a.payment_status !== "onsite" && <p>決済：{a.payment_status === "paid" ? "支払い済み" : a.payment_status === "refunded" ? "返金済み" : a.payment_status === "refund_pending" ? "返金処理中" : a.payment_status === "review" ? "Stripeで要確認" : "支払い待ち"}</p>}
                         <p>
                           {a.email && <a href={"mailto:" + a.email}>{a.email}</a>}
@@ -844,6 +856,39 @@ export default function ScheduleManager() {
                           }
                         />
                       </label>
+                      <label className={s.field}>
+                        読み（ひらがなかカタカナ。AI の電話が読み上げます）
+                        <input
+                          value={p.kana ?? ""}
+                          maxLength={80}
+                          placeholder="例：やまだ"
+                          onChange={(e) =>
+                            patch({
+                              staff: config.staff.map((x) =>
+                                x.id === p.id
+                                  ? { ...x, kana: e.target.value }
+                                  : x,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <CalendarPick
+                        person={p}
+                        others={config.staff}
+                        members={members}
+                        onChange={(next) =>
+                          patch({
+                            staff: config.staff.map((x) => {
+                              if (x.id !== p.id) return x;
+                              const rest = { ...x };
+                              delete rest.member;
+                              delete rest.memberName;
+                              return { ...rest, ...next };
+                            }),
+                          })
+                        }
+                      />
                       <details>
                         <summary className={s.secondary}>
                           勤務時間・お休み
@@ -979,6 +1024,23 @@ export default function ScheduleManager() {
                               services: config.services.map((x) =>
                                 x.id === p.id
                                   ? { ...x, name: e.target.value }
+                                  : x,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className={s.field}>
+                        読み（ひらがなかカタカナ。AI の電話が読み上げます）
+                        <input
+                          value={p.kana ?? ""}
+                          maxLength={80}
+                          placeholder="例：カット と カラー"
+                          onChange={(e) =>
+                            patch({
+                              services: config.services.map((x) =>
+                                x.id === p.id
+                                  ? { ...x, kana: e.target.value }
                                   : x,
                               ),
                             })
@@ -1179,6 +1241,27 @@ export default function ScheduleManager() {
                       </label>
                     ),
                   )}
+                  <label className={s.field}>
+                    その期限を過ぎてから、取り消したいと言われたとき
+                    <select
+                      value={config.afterCancel ?? "call"}
+                      onChange={(e) => patch({ afterCancel: e.target.value as AfterCancel })}
+                    >
+                      {AFTER_CANCEL.map((x) => (
+                        <option value={x.value} key={x.value}>{x.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={s.field}>
+                    お客さまへ伝える文（予約のページとメールに出ます。AI の電話も読み上げます）
+                    <textarea
+                      rows={2}
+                      maxLength={200}
+                      value={config.cancelNote ?? ""}
+                      placeholder="例：前日のキャンセルは料金の 50%、当日は全額をいただきます。"
+                      onChange={(e) => patch({ cancelNote: e.target.value })}
+                    />
+                  </label>
                 </div>
                 <p className={s.small}>
                   {config.paymentMode === "prepay" ? "有料のメニューは、支払いが済むと予約が決まります。キャンセルのときは、返金が済んでから、その時間をまた予約できるようになります。" : "予約は、その場で決まります。お支払いは、来店のときです。"}設定を変えても、もう入っている予約は変わりません。これからの予約がある担当者・設備・メニューは、削除できません。

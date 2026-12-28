@@ -16,7 +16,7 @@ import p from './partner.module.css';
 type View = RefView & { said?: string };
 type Me = NonNullable<RefView['me']>;
 type Act = (op: string, body?: Record<string, unknown>) => Promise<{ ok: true; said: string } | { ok: false; error: string; field?: string }>;
-const TO: ReadonlyArray<[string, string]> = [['', 'トップ'], ['demo', '触れる見本'], ['plans', '料金']];
+const TO: ReadonlyArray<[string, string]> = [['', 'LARU HP'], ['demo', '触れる見本'], ['plans', 'LARU HP の料金'], ['bot', 'LARUbot'], ['call', 'LARU CALL'], ['seo', 'LARU SEO']];
 
 export default function PartnerPage() {
   const router = useRouter();

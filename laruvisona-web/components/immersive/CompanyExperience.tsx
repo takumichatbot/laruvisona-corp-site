@@ -8,6 +8,7 @@ import WaterScene from "./WaterScene";
 import DemoTalk from "@/components/company/DemoTalk";
 import "./company.css";
 import { COMPANY_PHONE } from '@/lib/company-contact';
+import DevEstimate from "@/components/company/DevEstimate";
 
 function Arrow({ diagonal = false }: { diagonal?: boolean }) {
   return (
@@ -660,6 +661,31 @@ function Services() {
   );
 }
 
+/** 見積もりの試算（/services と同じもの）。前のトップの最後の方にあって、9 月の作り直しで外れていた。2026-12-28 に戻した */
+function Estimate() {
+  return (
+    <section className="lv-estimate lv-solid" id="estimate" aria-labelledby="estimate-title">
+      <div className="lv-section-top">
+        <span className="lv-index">04 — 見積もりはこちら</span>
+        <span className="lv-small-note">連絡先の入力は要りません。</span>
+      </div>
+      <div className="lv-section-heading">
+        <h2 id="estimate-title">
+          見積もりシミュレーター
+        </h2>
+        <p>
+          ホームページも、SaaSも、業務の仕組みも。
+          <br />
+          ボタンを押すだけで、金額の目安が出ます。
+        </p>
+      </div>
+      <div className="lv-est">
+        <DevEstimate home />
+      </div>
+    </section>
+  );
+}
+
 function Experience() {
   const { paused, still } = useMotion();
   const root = useRef<HTMLDivElement>(null);
@@ -750,6 +776,9 @@ function Experience() {
           <a href="#services">制作・開発</a>
           <a href="#company">会社について</a>
         </nav>
+        <a className="lv-header-estimate" href="#estimate">
+          見積もり<span className="lv-pc-only">はこちら</span>
+        </a>
         <Link className="lv-header-contact" href="/contact">
           相談する
           <Arrow diagonal />
@@ -772,10 +801,12 @@ function Experience() {
             aria-label="スマホナビゲーション"
           >
             {[
+              ["#estimate", "見積もりはこちら"],
               ["#products", "プロダクト"],
               ["#possibilities", "つくれるもの"],
               ["#services", "制作・開発"],
               ["#company", "会社について"],
+              ["/contact", "相談する"],
             ].map(([href, label]) => (
               <a key={href} href={href} onClick={() => setMenu(false)}>
                 {label}
@@ -815,6 +846,10 @@ function Experience() {
                 制作・開発を相談する
                 <Arrow diagonal />
               </Link>
+              <a href="#estimate" className="lv-button lv-button-line">
+                見積もりはこちら
+                <Arrow />
+              </a>
               <a href="#products" className="lv-hero-secondary">
                 私たちがつくるもの<span>↓</span>
               </a>
@@ -853,6 +888,7 @@ function Experience() {
         <Users />
         <Concepts />
         <Services />
+        <Estimate />
         <section
           className="lv-contact"
           id="lv-contact"
@@ -860,7 +896,7 @@ function Experience() {
         >
           <div className="lv-contact-glow" aria-hidden="true" />
           <div className="lv-contact-copy">
-            <span className="lv-index">04 — 次は、あなたの構想を。</span>
+            <span className="lv-index">05 — 次は、あなたの構想を。</span>
             <h2 id="contact-title">
               まだ、
               <br />

@@ -1,5 +1,6 @@
 import { owner, reply, fail } from "@/lib/scheduling/server";
-import { validDay, uuidPattern } from "@/lib/scheduling/config";
+import { parseSchedule, validDay, uuidPattern } from "@/lib/scheduling/config";
+import { freeSlots } from "@/lib/scheduling/staff-calendar";
 export const dynamic = "force-dynamic";
 export async function GET(
   req: Request,
@@ -20,22 +21,24 @@ export async function GET(
     .eq("id", appointment)
     .single();
   if (error || !a) return reply({ error: "予約が見つかりません" }, 404);
-  const result = await auth.db.rpc("hp_schedule_slots", {
-    p_site: id,
-    p_day: day,
-    p_service: a.service_id,
-    p_staff: q.get("staffId") || null,
-    p_ignore: appointment,
-  });
-  if (result.error) return fail(result.error);
+  // 担当者の予定表（Google・Outlook）をつないでいれば、その予定の時間も除く
+  let slots;
+  try {
+    const calendar = await auth.db.from("hp_booking_calendars").select("config").eq("site_id", id).maybeSingle();
+    if (calendar.error) return fail(calendar.error);
+    if (!calendar.data) return reply({ slots: [] });
+    slots = await freeSlots(auth.db, id, parseSchedule(calendar.data.config), { serviceId: a.service_id, staffId: q.get("staffId") || "", day, ignore: appointment });
+  } catch (e) {
+    return fail(e as { code?: string; message?: string });
+  }
   const seen = new Set<string>();
   return reply({
-    slots: (result.data || [])
-      .filter((x: { starts_at: string }) => {
+    slots: slots
+      .filter((x) => {
         if (seen.has(x.starts_at)) return false;
         seen.add(x.starts_at);
         return true;
       })
-      .map((x: { starts_at: string }) => ({ startsAt: x.starts_at })),
+      .map((x) => ({ startsAt: x.starts_at })),
   });
 }

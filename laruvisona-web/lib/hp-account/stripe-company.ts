@@ -31,6 +31,7 @@ import { noteArrival } from '@/lib/referral/arrive';
 import { noteInvoice, noteStripeRefund } from '@/lib/referral/earn';
 import type { RefDb } from '@/lib/referral/store';
 import { sendPaymentFailed } from '@/lib/hp-account/billing-mail';
+import { webTaxRate } from '@/lib/hp-account/stripe-tax';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = { from: (table: string) => any; rpc?: (fn: string, args: Record<string, unknown>) => any };
@@ -286,6 +287,13 @@ export async function laruCheckout(req: Request): Promise<Response> {
   }
 
   const meta = { cid, plan, billing, buyer: ctx.user.id, site_id: ownedSiteId };
+  // 消費税（lib/consumption-tax.ts）。税率を用意できないときは、税を付けないまま売らない
+  let taxRate: string | null;
+  try { taxRate = await webTaxRate(stripe); }
+  catch (err) {
+    console.error('[stripe-company] 消費税の税率を用意できませんでした:', (err as { code?: string })?.code);
+    return fail(503, 'お支払い画面を開けませんでした。少し時間をおいてお試しください。');
+  }
   try {
     const params = {
       customer: customerId,
@@ -295,7 +303,7 @@ export async function laruCheckout(req: Request): Promise<Response> {
       ...(prices.couponId ? { discounts: [{ coupon: prices.couponId }] } : {}),
       client_reference_id: cid,
       metadata: meta,
-      subscription_data: { metadata: { ...meta, contract_months: billing === 'annual' ? '12' : '6' } },
+      subscription_data: { metadata: { ...meta, contract_months: billing === 'annual' ? '12' : '6' }, ...(taxRate ? { default_tax_rates: [taxRate] } : {}) },
       success_url: ownedSiteId
         ? (returnTo === 'studio'
           ? `${origin}/laruHP/studio?siteId=${ownedSiteId}&step=edit&payment=success`

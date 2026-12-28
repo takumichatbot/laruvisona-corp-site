@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { markOf, weekOf } from '../components/scheduling/week-days';
 import { defaultSchedule, defaultWeekly, type ScheduleConfig } from '../lib/scheduling/config';
-import { openDays } from '../lib/scheduling/open-day';
+import { openDays } from '../lib/scheduling/open-days';
 
-/* お客さまの予約のページの、週の表（lib/scheduling/open-day.ts・components/scheduling）。2026-12-28 */
+/* お客さまの予約のページの、週の表（lib/scheduling/open-days.ts・components/scheduling）。2026-12-28 */
 const config: ScheduleConfig = {
   ...defaultSchedule(), enabled: true, advanceDays: 10, daysOff: ['2027-01-06'],
   weekly: defaultWeekly().map((x, d) => (d === 0 ? [] : x)),
@@ -15,7 +15,7 @@ const config: ScheduleConfig = {
 const row = (day: string, hm: string) => ({ starts_at: `${day}T${hm}:00.000Z`, ends_at: `${day}T${hm}:30.000Z` });
 function db(rows: Record<string, ReturnType<typeof row>[]>, o: { fail?: string } = {}) {
   const asked: Array<Record<string, unknown>> = [];
-  return { asked, rpc: (async (name: string, a: Record<string, unknown>) => { asked.push({ name, ...a }); return o.fail === a.p_day ? { data: null, error: { code: 'X' } } : { data: rows[String(a.p_day)] ?? [], error: null }; }) as never };
+  return { asked, from: undefined as never, rpc: (async (name: string, a: Record<string, unknown>) => { asked.push({ name, ...a }); return o.fail === a.p_day ? { data: null, error: { code: 'X' } } : { data: rows[String(a.p_day)] ?? [], error: null }; }) as never };
 }
 
 test('続きの何日か：お休みと期間の外は、問い合わせずに分かる。同じ時間は 1 つに', async () => {

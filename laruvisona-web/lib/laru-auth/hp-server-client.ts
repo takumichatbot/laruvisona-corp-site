@@ -11,9 +11,13 @@
 //     POST /api/hp/v1/store/subscriptions         アプリ内課金：定期購入の状態の反映          hp.store.write
 //     POST /api/hp/v1/store/credits               アプリ内課金：LARU CALL の追加の件数        hp.store.write
 //     GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  エージェンシーのクライアントの会社  hp.clients.write（「Web の返事 10」の 2 章）
-//     GET  /api/hp/v1/companies/{cid}/schedules   日程調整のリンクの一覧（「打ち合わせの予約」の節で選ぶ）     hp.schedules.read（「Web の返事 15」の 5 章。scope の名前は確認中）
+//     GET  /api/hp/v1/companies/{cid}/schedules   日程調整のリンクの一覧（「打ち合わせの予約」の節で選ぶ）     hp.schedules.read（「Web の返事 15」の 5 章・「Web の返事 21」の 1 章）
+//     POST /api/hp/v1/companies/{cid}/customers   HP に来た方を「お客さま」の名簿に入れる                    hp.forms.write（「Web の返事 20・21」。形は lib/laru-customers.ts）
+//     POST /api/hp/v1/companies/{cid}/sms   電話で受けた、メールの無いお客さまへのお知らせ       hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/sms.ts）
+//     GET  /api/hp/v1/companies/{cid}/calendar/members・busy、POST …/calendar/events・PUT・DELETE …/events/{ref}  担当者の予定表（Google・Outlook）  hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/staff-calendar.ts）
 //     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
+import type { CustomerItem } from '../laru-customers';
 import { parseMeetings, type MeetingLinks } from '../meetings';
 import { hpKeysFromEnv, type HpKey } from './hp-keys';
 import { larubotConfigFromEnv } from './larubot-token';
@@ -98,7 +102,7 @@ export function parseClients(r: Record<string, unknown>): RemoteClients {
 
 /* ── サイトの問い合わせの欄にする Web フォーム（larubot の「Web の返事 12」・2026-12-27） ── */
 export const FORMS_SCOPE = 'hp.forms.write';
-/** 日程調整のリンクの一覧。scope の名前は、larubot の「Web の返事 15」に書いてなかったので確認中（文書 035 の 6 章）。別の名前なら、ここだけ直す */
+/** 日程調整のリンクの一覧（larubot「Web の返事 21」の 1 章。12/28 の夜から通る。それまでは hp.forms.write だけ） */
 export const SCHEDULES_SCOPE = 'hp.schedules.read';
 export type RemoteForm = {
   /** 部品（<laru-form form-id>）に渡す番号 */
@@ -115,6 +119,8 @@ export type RemoteForm = {
   receipts: { total: number; lastAt: string | null } | null;
   /** いまの題・ボタンの文字・送ったあとの文（答えに入っていなければ null） */
   words: { title: string | null; button: string | null; message: string | null };
+  /** 送ったあと：別のページへ移る（redirect）・お礼の文（message）と、続けて選んでもらう打ち合わせの番号 */
+  after: { type: string; schedule: string };
 };
 export function parseForm(r: Record<string, unknown>): { created: boolean; form: RemoteForm } {
   const f = objOf(r.form), n = objOf(f.receipts), said = (v: unknown) => (typeof v === 'string' ? v : null), link = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 500) : '');
@@ -124,10 +130,17 @@ export function parseForm(r: Record<string, unknown>): { created: boolean; form:
     notify: Array.isArray(objOf(f.notify).emails) ? (objOf(f.notify).emails as unknown[]).filter((x): x is string => typeof x === 'string' && !!x) : null,
     credit: typeof objOf(f.credit).on === 'boolean' ? objOf(f.credit).on as boolean : null,
     receipts: typeof n.total === 'number' && n.total >= 0 ? { total: n.total, lastAt: typeof n.last_at === 'string' && Number.isFinite(Date.parse(n.last_at)) ? n.last_at : null } : null,
-    words: { title: said(f.title), button: said(f.button), message: said(objOf(f.after).message) } } };
+    words: { title: said(f.title), button: said(f.button), message: said(objOf(f.after).message) },
+    after: { type: said(objOf(f.after).type) ?? '', schedule: said(objOf(f.after).schedule) ?? '' } } };
 }
 
+/* ── 担当者の予定表（Google・Outlook） ── */
+export type CalendarMember = { id: number; name: string; state: string };
+export type CalendarEvent = { ref: string; member: number; start: string; end: string; title: string; description: string; location: string };
+
 const STATUS_BATCH = 500;
+/** 名簿へ一度に送れる数 */
+export const CUSTOMERS_BATCH = 100;
 const STATES: PaymentsStateName[] = ['none', 'pending', 'ready', 'restricted'];
 const REASONS = ['applied', 'stale', 'duplicate'] as const;
 
@@ -204,6 +217,7 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
   }
   const clientsPath = (agency: string, client?: string) => `/companies/${encodeURIComponent(agency)}/clients${client ? `/${encodeURIComponent(client)}` : ''}`;
   const formPath = (cid: string, ref: string, rest = '') => `/companies/${encodeURIComponent(cid)}/forms/${encodeURIComponent(ref)}${rest}`;
+  const calendarPath = (cid: string, what: string) => `/companies/${encodeURIComponent(cid)}/calendar/${what}`;
   const oneClient = (r: Record<string, unknown>): RemoteClient => { const c = parseClient(r); if (!c) throw new LarubotApiError('invalid_response', 200); return c; };
 
   return {
@@ -243,7 +257,66 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
     },
     /** 日程調整のリンクの一覧（1 本も無い会社は空）。画面で待っているので、短く待つ */
     async meetings(cid: string): Promise<MeetingLinks> {
-      return parseMeetings(await call(`/companies/${encodeURIComponent(cid)}/schedules`, { method: 'GET' }, { scope: SCHEDULES_SCOPE, timeout: 6_000 }));
+      const get = (scope: string) => call(`/companies/${encodeURIComponent(cid)}/schedules`, { method: 'GET' }, { scope, timeout: 6_000 });
+      try { return parseMeetings(await get(SCHEDULES_SCOPE)); }
+      catch (e) {
+        // この scope が、larubot でまだ使えないとき：フォームの scope で読む（larubot の出荷と、こちらの出荷の順を気にしなくてよいように）
+        if (!(e instanceof OAuthError && e.code === 'invalid_scope') && !(e instanceof LarubotApiError && e.status === 403)) throw e;
+        return parseMeetings(await get(FORMS_SCOPE));
+      }
+    },
+    /**
+     * HP に来た方を、会社の「お客さま」の名簿に入れる（100 件ずつ。同じ ref は 1 つ＝送り直すと、その 1 件が替わる）。
+     * 入れられなかった物（連絡先の形など）があっても 200 で、1 件ごとに分かる。refused：その ref
+     */
+    async customers(cid: string, items: CustomerItem[]): Promise<{ sent: number; refused: Array<{ ref: string; fields: unknown }> }> {
+      const refused: Array<{ ref: string; fields: unknown }> = [];
+      for (let i = 0; i < items.length; i += CUSTOMERS_BATCH) {
+        // 1 分に 300 回まで。何千人もいる会社の前からの分を送るときも、越えないように
+        if (i) await new Promise((done) => setTimeout(done, 220));
+        const part = items.slice(i, i + CUSTOMERS_BATCH);
+        const r = await call(`/companies/${encodeURIComponent(cid)}/customers`, { method: 'POST', body: { items: part } }, { scope: FORMS_SCOPE });
+        for (const x of (Array.isArray(r.items) ? r.items : Array.isArray(r.results) ? r.results : []).map(objOf)) if (x.ok === false) refused.push({ ref: String(x.ref ?? ''), fields: x.fields ?? x.error ?? null });
+      }
+      return { sent: items.length - refused.length, refused };
+    },
+    /** 電話で受けた、メールの無いお客さまへのメッセージ（送るのは larubot）。status：sent・already・unknown（送れたか分からない＝もう頼まない） */
+    async sms(cid: string, q: { ref: string; kind: string; when: string; service: string; staff: string; url?: string }): Promise<{ status: string }> {
+      const r = await call(`/companies/${encodeURIComponent(cid)}/sms`, { method: 'POST', body: q }, { scope: FORMS_SCOPE });
+      return { status: typeof r.status === 'string' ? r.status : typeof r.state === 'string' ? r.state : 'unknown' };
+    },
+    /** 予定表をつなげる、会社の人（つないでいない人も。state：ok つながっている・not_connected・reconnect つなぎ直しが要る・unreadable） */
+    async calendarMembers(cid: string): Promise<CalendarMember[]> {
+      const r = await call(calendarPath(cid, 'members'), { method: 'GET' }, { scope: FORMS_SCOPE, timeout: 6_000 });
+      return (Array.isArray(r.items) ? r.items : []).map(objOf).flatMap((x) => {
+        const id = Number(x.id);
+        return Number.isInteger(id) && id > 0 ? [{ id, name: typeof x.name === 'string' ? x.name.trim().slice(0, 80) : '', state: typeof x.state === 'string' ? x.state : 'not_connected' }] : [];
+      });
+    },
+    /** その人の、予定が入っている時間（いつから・いつまで、だけ）。from・to：日付（日本時間。to の日は含まない）。except：この ref の予定は数えない */
+    async calendarBusy(cid: string, q: { member: number; from: string; to: string; except?: string }): Promise<Array<{ start: number; end: number }>> {
+      const ask = (f: (day: string) => string) => call(`${calendarPath(cid, 'busy')}?${new URLSearchParams({ member: String(q.member), from: f(q.from), to: f(q.to), ...(q.except ? { except: q.except } : {}) })}`, { method: 'GET' }, { scope: FORMS_SCOPE, timeout: 5_000 });
+      const r = await ask((day) => `${day}T00:00:00+09:00`), list = Array.isArray(r.busy) ? r.busy : Array.isArray(r.items) ? r.items : null;
+      // 形が違うのに「予定なし」と読むと、予定のある時間に予約が入る
+      if (!list) throw new LarubotApiError('invalid_response', 200);
+      return list.map(objOf).flatMap((x) => {
+        const start = Date.parse(String(x.start ?? '')), end = Date.parse(String(x.end ?? ''));
+        return Number.isFinite(start) && Number.isFinite(end) && end > start ? [{ start, end }] : [];
+      });
+    },
+    /** 予定表に入れる・直す（同じ ref は 1 つ。中身は、いつも全部送る） */
+    async putCalendarEvent(cid: string, ev: CalendarEvent): Promise<void> {
+      const one = `${calendarPath(cid, 'events')}/${encodeURIComponent(ev.ref)}`;
+      try { await call(one, { method: 'PUT', body: ev }, { scope: FORMS_SCOPE, timeout: 10_000 }); }
+      catch (e) {
+        if (!(e instanceof LarubotApiError && e.status === 404)) throw e;
+        await call(calendarPath(cid, 'events'), { method: 'POST', body: ev }, { scope: FORMS_SCOPE, timeout: 10_000 });
+      }
+    },
+    /** 予定表から消す（無ければ、済んだ扱い） */
+    async deleteCalendarEvent(cid: string, ref: string): Promise<void> {
+      try { await call(`${calendarPath(cid, 'events')}/${encodeURIComponent(ref)}`, { method: 'DELETE' }, { scope: FORMS_SCOPE, timeout: 10_000 }); }
+      catch (e) { if (!(e instanceof LarubotApiError && e.status === 404)) throw e; }
     },
     /** 消えた（閉じた・larubot に無い）会社の cid を、送った順で返す。500 件ずつ送る */
     async companiesGone(cids: string[]): Promise<string[]> {

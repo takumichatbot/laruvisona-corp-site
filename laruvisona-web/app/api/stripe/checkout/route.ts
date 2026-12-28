@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import type Stripe from 'stripe';
 import { accountModeOrInvalid } from '@/lib/hp-account/mode';
 import { laruCheckout } from '@/lib/hp-account/stripe-company';
+import { webTaxRate } from '@/lib/hp-account/stripe-tax';
 
 const PLAN_PRICE_MAP: Record<string, string | undefined> = {
   hp: process.env.STRIPE_PRICE_ID,
@@ -270,6 +271,14 @@ export async function POST(req: Request) {
     plan,
   };
 
+  // 消費税（lib/consumption-tax.ts）。税率を用意できないときは、税を付けないまま売らない
+  let taxRate: string | null;
+  try { taxRate = await webTaxRate(stripe); }
+  catch (err) {
+    console.error('[stripe/checkout] 消費税の税率を用意できませんでした:', (err as { code?: string })?.code);
+    return NextResponse.json({ error: 'お支払い画面を開けませんでした。少し時間をおいてお試しください。' }, { status: 503 });
+  }
+
   // 月払いのみ初月無料クーポン適用（年払いは割引価格自体で節約）
   try {
     const sessionParams = {
@@ -285,6 +294,7 @@ export async function POST(req: Request) {
           contract_months: isAnnual ? '12' : '6',
           billing: billing,
         },
+        ...(taxRate ? { default_tax_rates: [taxRate] } : {}),
       },
       // 契約したあとは、作りかけのサイトへ戻す。
       // 「公開」を押して料金画面が出て、支払ったのにダッシュボードへ放り出されると、

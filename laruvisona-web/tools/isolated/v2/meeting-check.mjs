@@ -79,6 +79,20 @@ await step('うまくいかないとき', async () => {
   await bot({ mode: 'stopped' }); const t = await open(); await t.p.waitForFunction(() => /受付を止めています/.test(document.querySelector('laru-schedule')?.shadowRoot?.textContent ?? '')); await t.p.waitForTimeout(8500); ok('larubot で止めたとき：部品の案内のまま', (await t.p.locator('laru-schedule').count()) === 1); await t.close(); await bot({ mode: 'ok' });
   await bot({ down: true }); const down = await screen('hp.edit.block', `${q}&block=${block}`); ok('一覧を読めないとき：選んである分は残して、そのことを書く', /読めませんでした/.test(text(down)) && down.blocks.find((x) => x.type === 'form').fields.find((x) => x.key === 'link').value === 'lnk_Mihon30min'); await bot({ down: false });
 });
+// 問い合わせの欄（LARUbot とつないだ形）の、送ってもらったあと：続けて日時を選んでもらう（「Web の返事 21」）
+const FORM = '/__test/site-forms', formNow = async () => { const f = (await (await fetch(BOT + FORM)).json()).forms.find((x) => x.cid === CO); return f ? { active: f.active, after: f.def.after } : null; };
+await step('フォームのあとに、続けて日時を選んでもらう', async () => {
+  await bot({ down: false, mode: 'ok', cid: CO, items: sampleLinks('mihon') });
+  await act('edit.block.add', q, 'POST', { type: 'contact' }); const c = (await svc(`/sites?id=eq.${site.id}&select=blocks_json`))[0].blocks_json.pages[0].blocks.find((x) => x.type === 'contact').id, at = `${q}&block=${c}`;
+  const field = async () => (await screen('hp.edit.block', at)).blocks.find((x) => x.type === 'form').fields.find((x) => x.key === 'afterMeet');
+  ok('メールで受け取るあいだは、選ぶ欄を出さない', (await field()) === undefined);
+  await act('edit.block.save', at, 'PUT', { via: 'larubot' }); const f = await field(); ok('つなぐと、「送ってもらったあと」を選べる（はじめは、お礼の文だけ）', f?.label === '送ってもらったあと' && f.value === '' && f.options.length === 4 && f.options[1].label === '続けて、日時を選んでもらう：30 分の打ち合わせ（山田 太郎・Google Meet）', f);
+  await publish(); await new Promise((r) => setTimeout(r, 1200)); ok('選ばないうちは、larubot に足さない', !!(await formNow())?.active && !(await formNow()).after?.schedule, await formNow());
+  await act('edit.block.save', at, 'PUT', { afterMeet: 'lnk_Mihon60min' }); await new Promise((r) => setTimeout(r, 1200)); ok('保存しただけでは、出ている欄は変わらない', !(await formNow()).after?.schedule);
+  await publish(); await new Promise((r) => setTimeout(r, 1200)); const on = await formNow(); ok('公開し直すと、larubot のフォームに日程調整のリンクが付く（お礼の文はそのまま）', on.after?.schedule === 'lnk_Mihon60min' && on.after.type === 'message' && on.after.message.length > 5, on.after);
+  const { p, errors, close } = await open(); await p.waitForFunction(() => document.querySelector('laru-form')?.shadowRoot?.querySelector('form'), null, { timeout: 20_000 }); ok('公開ページ：フォームは部品のまま。画面の例外なし', !errors.length, errors); await close();
+  await act('edit.block.save', at, 'PUT', { afterMeet: '' }); await publish(); await new Promise((r) => setTimeout(r, 1200)); ok('お礼の文だけに戻すと、外れる', (await formNow()).after?.schedule === null && (await formNow()).after.message === on.after.message, (await formNow()).after);
+});
 await step('Web の制作スタジオ', async () => {
   const ctx = await b.newContext({ viewport: { width: 1360, height: 900 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' }), p = await ctx.newPage(), errors = []; p.setDefaultTimeout(60_000); p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => void d.accept()); await reroute(p);
   await bot({ cid: 'cmp_test', items: sampleLinks('mihon') });

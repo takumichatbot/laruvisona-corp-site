@@ -33,7 +33,7 @@ export default function ShopEntry({ day, config, blocks, busy, call, onDone }: {
     const d = await call({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!d) return;
     const mail = mode === "booking" && f.email ? (d.notified === false ? "お客さまへの確認のメールは、送れませんでした。" : "お客さまへ、確認のメールを送りました。") : "";
-    onDone(mode === "booking" ? `${f.name} 様の予約を入れました。${d.outside === true ? "営業時間か勤務時間の外の時間です。" : ""}${mail}` : "受け付けない時間を入れました。");
+    onDone(mode === "booking" ? `${f.name} 様の予約を入れました。${d.outside === true ? "営業時間か勤務時間の外の時間です。" : ""}${d.busy === true ? "担当者の予定表に、ほかの予定も入っています。" : ""}${mail}` : "受け付けない時間を入れました。");
     setMode("");
   };
   const past = day < jstDay();

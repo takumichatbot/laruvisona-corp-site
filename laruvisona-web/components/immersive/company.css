@@ -14,11 +14,12 @@
 .lv-experience * {
   box-sizing: border-box;
 }
-.lv-experience a {
+/* .lv-est の中（見積もりの試算）は、/services と同じ部品。見た目は部品の指定のまま（:where なので、ほかの所の効き方は変わらない） */
+.lv-experience a:where(:not(.lv-est *)) {
   text-decoration: none;
   color: inherit;
 }
-.lv-experience button {
+.lv-experience button:where(:not(.lv-est *)) {
   font: inherit;
   cursor: pointer;
 }
@@ -28,9 +29,9 @@
 }
 .lv-experience h1,
 .lv-experience h2,
-.lv-experience h3,
-.lv-experience h4,
-.lv-experience p {
+.lv-experience h3:where(:not(.lv-est *)),
+.lv-experience h4:where(:not(.lv-est *)),
+.lv-experience p:where(:not(.lv-est *)) {
   margin: 0;
 }
 .lv-experience h1,
@@ -118,6 +119,7 @@
 .lv-desktop-nav a {
   padding: 12px 0;
   position: relative;
+  white-space: nowrap;
 }
 .lv-desktop-nav a:after {
   content: "";
@@ -131,6 +133,25 @@
 }
 .lv-desktop-nav a:hover:after {
   width: 100%;
+}
+.lv-header-estimate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 45px;
+  padding: 0 20px;
+  margin-right: -20px;
+  border-radius: 2px;
+  background: #9fe3f8;
+  color: #0b2230 !important;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transition: background 0.3s;
+}
+.lv-header-estimate:hover {
+  background: #fff;
 }
 .lv-header-contact {
   display: flex;
@@ -264,6 +285,20 @@
 }
 .lv-button:hover svg {
   transform: rotate(-45deg) translateX(4px);
+}
+.lv-button-line {
+  gap: 26px;
+  background: #9fe3f81a;
+  border: 1px solid #9fe3f8;
+  color: #dff5fd !important;
+}
+.lv-button-line:hover {
+  background: #9fe3f8;
+  color: #0b2230 !important;
+}
+.lv-button-line svg,
+.lv-button-line:hover svg {
+  transform: rotate(90deg);
 }
 .lv-hero-secondary {
   font-size: 12px;
@@ -930,6 +965,11 @@
   background: #edf1f1;
   color: #162831;
 }
+.lv-estimate {
+  padding: 112px 7% 120px;
+  background: var(--lv-paper);
+  color: var(--lv-ink);
+}
 .lv-service-list {
   border-top: 1px solid #82939c55;
 }
@@ -1124,7 +1164,12 @@
 .lv-footer nav {
   margin-left: auto;
   display: flex;
-  gap: 25px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 25px;
+}
+.lv-footer nav a {
+  white-space: nowrap;
 }
 .lv-to-top {
   display: grid;
@@ -1143,6 +1188,7 @@
 @media (min-width: 1500px) {
   .lv-products,
   .lv-concepts,
+  .lv-estimate,
   .lv-services {
     padding-left: max(7%, calc((100vw - 1400px) / 2));
     padding-right: max(7%, calc((100vw - 1400px) / 2));
@@ -1192,6 +1238,22 @@
     right: 15px;
   }
 }
+/* タブレットの縦：メニューの名前が途中で折れないように、すき間を詰めて、ボタンの言葉を短くする */
+@media (max-width: 900px) {
+  .lv-header {
+    gap: 18px;
+  }
+  .lv-desktop-nav {
+    gap: 16px;
+    letter-spacing: 0.04em;
+  }
+  .lv-header-estimate {
+    margin-right: -6px;
+  }
+  .lv-header-estimate .lv-pc-only {
+    display: none;
+  }
+}
 @media (max-width: 760px) {
   .lv-header {
     height: 79px;
@@ -1208,6 +1270,17 @@
   .lv-logo > span {
     font-size: 21px;
     letter-spacing: -1px;
+  }
+  /* スマホの上には、見積もりのボタンだけ（相談は、最初の画面とメニューに） */
+  .lv-header-estimate {
+    margin: 0 0 0 auto;
+    min-height: 38px;
+    padding: 0 16px;
+    font-size: 12px;
+  }
+  .lv-pc-only,
+  .lv-header .lv-header-contact {
+    display: none;
   }
   .lv-header-contact {
     margin-left: auto;
@@ -1375,6 +1448,7 @@
   }
   .lv-products,
   .lv-concepts,
+  .lv-estimate,
   .lv-services {
     padding: 65px 25px 70px;
   }
@@ -1698,13 +1772,17 @@
     padding: 25px 25px 88px;
     gap: 18px;
     flex-wrap: wrap;
-    font-size: 8px;
+    font-size: 11px;
   }
   .lv-footer nav {
     order: 2;
     width: 100%;
     margin: 0;
-    gap: 17px;
+    justify-content: flex-start;
+    gap: 4px 20px;
+  }
+  .lv-footer nav a {
+    padding: 6px 0;
   }
   .lv-to-top {
     margin-left: auto;
@@ -1737,6 +1815,7 @@
   }
   .lv-products,
   .lv-concepts,
+  .lv-estimate,
   .lv-services {
     padding-left: 20px;
     padding-right: 20px;

@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
 import { lineChannelOf, postWebhook, pushLine } from '@/lib/contact-channels';
 import { AGAIN_MS, escapeContactHtml, mailFailed, parseContactSubmission, putItem, readContactBody, sameSubmission, singleLine } from '@/lib/contact-contract';
+import { customerSoon } from '@/lib/hp-account/customers-sync';
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from '@/lib/site-notify';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { mailFrom } from '@/lib/mail-from';
@@ -217,6 +218,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: '受付内容を保存できませんでした。時間をおいてお試しください' }, { status: 503 });
   }
 
+  // LARU の「お客さま」の名簿にも入れる（答えを返したあとで。lib/hp-account/customers-sync.ts）
+  await customerSoon(supabase, 'contacts', contactRow.id);
   // 自動フォローは問い合わせ保存後に専用キューへ登録する。失敗しても受付自体は失わない。
   // メールアドレスの無い問い合わせ（項目を自分で決めた欄）には、自動のメールは送れない
   if (email) await enrollContact(supabase, siteId, contactRow.id, contactTrigger).catch((e: unknown) => console.error('[Contact] sequence enrollment failed:', (e as Error)?.message));

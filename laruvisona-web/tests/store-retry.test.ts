@@ -54,12 +54,12 @@ test('server.js：渡せなかった購入は 5 分ごと・取りこぼしの�
   const s = read('server.js');
   assert.match(s, /\/api\/cron\/store-reconcile\?unsent=1/);
   assert.match(s, /setInterval\(retryStorePurchases, 5 \* 60000\)/);
-  assert.match(s, /NIGHTLY = \['\/api\/cron\/laru-companies', '\/api\/cron\/store-reconcile', '\/api\/cron\/subscription-sync', '\/api\/cron\/company-sites', '\/api\/cron\/instagram-tokens', '\/api\/cron\/affiliate-check', '\/api\/cron\/referral', '\/api\/cron\/tidy-events', MAIL_SETUP\]/);
+  assert.match(s, /NIGHTLY = \['\/api\/cron\/laru-companies', '\/api\/cron\/store-reconcile', '\/api\/cron\/subscription-sync', '\/api\/cron\/company-sites', '\/api\/cron\/instagram-tokens', '\/api\/cron\/affiliate-check', '\/api\/cron\/referral', '\/api\/cron\/tidy-events', '\/api\/cron\/customers', MAIL_SETUP\]/);
   assert.match(s, /for \(const p of NIGHTLY\) await adminCron\(p\)/);
   assert.match(s, /adminCron\('\/api\/cron\/laru-companies\?dry=1'\)/);
   assert.match(s, /adminCron\('\/api\/cron\/subscription-sync', \{ dryRun: true \}\)/);
   // 毎日の処理の置き場が、すべてどこかから呼ばれている（呼び手の無い処理を残さない）
-  for (const p of ['booking-payments', 'booking-reminders', 'booking-notifications', 'shop-notifications', 'hp-entitlement-retry', 'publish-scheduled', 'laru-companies', 'store-reconcile', 'subscription-sync', 'company-sites', 'mail-setup', 'tidy-events']) {
+  for (const p of ['booking-payments', 'booking-reminders', 'booking-notifications', 'shop-notifications', 'hp-entitlement-retry', 'publish-scheduled', 'laru-companies', 'store-reconcile', 'subscription-sync', 'company-sites', 'mail-setup', 'tidy-events', 'customers']) {
     assert.ok(s.includes(`/api/cron/${p}`), p);
   }
 });

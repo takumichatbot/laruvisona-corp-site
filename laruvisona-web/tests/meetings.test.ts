@@ -4,7 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { exportToHTML } from '../lib/html-export';
 import { createHpServerClient, SCHEDULES_SCOPE } from '../lib/laru-auth/hp-server-client';
-import { MEETINGS_LIVE, meetingBox, meetingChoices, meetingId, meetingLabel, meetingNote, meetingPatch, meetingsLive, parseMeetings, previewMeetings, withMeetings, type MeetingAnswer } from '../lib/meetings';
+import { MEETING_APP_SCREEN, MEETING_WEB, MEETINGS_LIVE, meetingBox, meetingChoices, meetingId, meetingLabel, meetingNote, meetingPatch, meetingsLive, parseMeetings, previewMeetings, withMeetings, type MeetingAnswer } from '../lib/meetings';
 import { BLOCK_DEFS, defaultBlockData } from '../lib/studio-schema';
 import type { Page, SEOSettings, SiteSettings } from '../types/laruHP';
 
@@ -18,8 +18,8 @@ const page = (data: Record<string, unknown>, more: Page['blocks'] = []): Page[] 
 const html = (data: Record<string, unknown>, more: Page['blocks'] = []) => exportToHTML(page(data, more), SEO, {} as SiteSettings, '見本設計', { name: '見本設計', siteId: 'site-1', slug: 'mihon' } as never);
 const chosen = { heading: '打ち合わせのご予約', subtext: 'ご都合のよい日時をどうぞ', ...meetingPatch(links.items[0]) };
 
-test('larubot の一段目が本番に出るまでは、足せる節の一覧に出さない（公開の合図は 1 か所）', () => {
-  assert.equal(MEETINGS_LIVE, false, '本番のサイトで確かめてから true にする'); assert.equal(meetingsLive(), false);
+test('足せる節の一覧に出す（公開の合図は 1 か所）。リンクが無いときは、日程調整の画面をすぐ開ける', () => {
+  assert.equal(MEETINGS_LIVE, true); assert.equal(meetingsLive(), true); assert.equal(MEETING_WEB, 'https://larubot.tokyo/meetings'); assert.equal(MEETING_APP_SCREEN, 'bot.meetings');
   const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   assert.match(src('app/laruHP/studio/page.tsx'), /type !== 'meeting' \|\| meetingsLive\(\)/); assert.match(src('lib/app-screens/hp/editor.ts'), /type !== 'meeting' \|\| meetingsLive\(\)/);
   assert.ok(BLOCK_DEFS.meeting); assert.match(BLOCK_DEFS.meeting.purpose, /「予約」の節/, 'お店の予約との違いが、足すときに分かる');
@@ -64,6 +64,16 @@ test('larubot の口：札は読むだけの scope。道は companies/{cid}/sche
   }) as unknown as typeof fetch });
   assert.deepEqual((await client.meetings('cmp_a')).items.map((x) => x.id), ['lnk_A1b2C3', 'lnk_D4e5F6']); assert.deepEqual(seen, ['GET https://larubot.tokyo/api/hp/v1/companies/cmp_a/schedules']);
   assert.deepEqual(scopes, [SCHEDULES_SCOPE]); assert.match(SCHEDULES_SCOPE, /\.read$/, '読むだけの札');
+});
+test('larubot の口：日程調整の scope がまだ使えないときは、フォームの scope で読む。ほかの失敗は、そのまま伝える', async () => {
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const make = (token: (scope: string) => Response, api: (n: number) => Response) => { const scopes: string[] = []; let n = 0; return { scopes, client: createHpServerClient({ issuer: 'https://larubot.tokyo', key: { kid: 'k', privateKey, publicJwk: {} } as never, fetchImpl: (async (url: string, init: RequestInit) => {
+    if (url.endsWith('/oauth/token')) { const scope = new URLSearchParams(String(init.body)).get('scope') ?? ''; scopes.push(scope); return token(scope); } return api(++n);
+  }) as unknown as typeof fetch }) }; };
+  const good = () => Response.json({ access_token: 't', token_type: 'Bearer', expires_in: 300 }), no = Response.json({ error: 'invalid_scope' }, { status: 400 });
+  const a = make((s) => (s === SCHEDULES_SCOPE ? no.clone() : good()), () => Response.json(RAW)); assert.equal((await a.client.meetings('cmp_a')).items.length, 2); assert.deepEqual(a.scopes, [SCHEDULES_SCOPE, 'hp.forms.write'], '札が出ないとき');
+  const b = make(good, (n) => (n === 1 ? Response.json({ error: 'insufficient_scope' }, { status: 403 }) : Response.json(RAW))); assert.equal((await b.client.meetings('cmp_a')).items.length, 2); assert.deepEqual(b.scopes, [SCHEDULES_SCOPE, 'hp.forms.write'], '口が断ったとき');
+  const c = make(good, () => Response.json({ error: 'server_error' }, { status: 503 })); await assert.rejects(c.client.meetings('cmp_a')); assert.deepEqual(c.scopes, [SCHEDULES_SCOPE], '落ちているときは、聞き直さない');
 });
 test('節に入れておく物：選び直すと、前のリンクの分が残らない', () => {
   assert.equal(meetingId(chosen), 'lnk_A1b2C3'); assert.deepEqual(meetingPatch(undefined), { link: '', linkUrl: '', linkName: '', minutes: '', place: '' }); assert.deepEqual(Object.keys(meetingPatch(links.items[0])).sort(), Object.keys(meetingPatch(undefined)).sort());

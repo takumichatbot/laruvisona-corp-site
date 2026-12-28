@@ -10,6 +10,7 @@ import { laruhpOgImage } from '@/lib/laruhp-seo';
 import { jsonForScript } from '@/lib/safe-markup';
 import { PasteTry, Road, Told } from './parts';
 import './affiliate.css';
+import { priceText } from '@/lib/consumption-tax';
 
 /*
   アフィリエイトの案内（laruhp.com/affiliate）。2026-12-28
@@ -66,7 +67,7 @@ export default function AffiliateGuide() {
             <h1><span>「これ、</span>よかったよ」を、<em>ブログに。</em></h1>
             <p className="al-lead">使ってみた話を入れると、AI が読みやすい記事に整えます。広告の会社でもらったリンクを貼れば、そこから売れたときに、報酬が届きます。</p>
             <div className="gd-actions"><Link className="gd-button" href={START}>無料で作りはじめる<ArrowUpRight size={18} aria-hidden="true" /></Link><Link className="gd-link" href="https://laruhp.com/demo/daidokoro">見本のブログを触る<ArrowUpRight size={15} aria-hidden="true" /></Link></div>
-            <p className="al-fee">作って保存するまでは無料。公開するときから、月 {yen(MONTHLY.hp)} 円（税別）です。</p>
+            <p className="al-fee">作って保存するまでは無料。公開するときから、月 {priceText(MONTHLY.hp)}です。</p>
           </div>
           <div className="al-hero-photo">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -124,7 +125,7 @@ export default function AffiliateGuide() {
           <div className="gd-head"><h2 id="al-money">かかるお金と、<br /><em>もらえるお金。</em></h2><p>報酬は、人によって大きくちがいます。はじめの数か月は 0 円のことも多く、毎月の料金のほうが多くなることもあります。急がずに、続けられる題で始めてください。</p></div>
           <dl className="gd-rows al-gap">
             <div><dt>サイトを作る・記事を書く</dt><dd><b>0 円</b>作って、下書きに保存するまで。</dd></div>
-            <div><dt>公開する（LARU HP）</dt><dd><b>月 {yen(MONTHLY.hp)} 円（税別）</b>{TERMS.firstMonthFree}。最低利用期間は {TERMS.minimumMonths} か月です。<Link href="https://laruhp.com/plans">料金のページ</Link></dd></div>
+            <div><dt>公開する（LARU HP）</dt><dd><b>月 {priceText(MONTHLY.hp)}</b>{TERMS.firstMonthFree}。最低利用期間は {TERMS.minimumMonths} か月です。<Link href="https://laruhp.com/plans">料金のページ</Link></dd></div>
             <div><dt>独自ドメイン（自分だけの住所）</dt><dd><b>年ごとに、ドメインの会社へ</b>料金は、会社と名前によってちがいます。<Link href="https://laruhp.com/domains">買い方と、つなぎ方</Link></dd></div>
             <div><dt>広告の会社への登録</dt><dd><b>0 円</b>楽天アフィリエイト、A8.net、もしもアフィリエイトなど。</dd></div>
             <div><dt>報酬</dt><dd><b>広告の会社から、あなたへ直接</b>LARU は間に入りません。手数料もいただきません。</dd></div>
