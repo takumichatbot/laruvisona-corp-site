@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { LarubotApiError, createHpServerClient, type CalendarEvent } from '../lib/laru-auth/hp-server-client';
 import { memberChoices, memberNote, memberValue, type CalendarMembers } from '../lib/scheduling/calendar-choice';
 import { defaultSchedule, defaultWeekly, parseSchedule, type ScheduleConfig } from '../lib/scheduling/config';
-import { nextOpenDay, openDays } from '../lib/scheduling/open-day';
+import { nextOpenDay, openDays } from '../lib/scheduling/open-days';
 import { busyStaff, calendarSoon, calendarsChanged, eventOf, forgetCalendars, freeSlots, staffFor, type CalendarDeps } from '../lib/scheduling/staff-calendar';
 import { LARU_ENV, memDb, withEnv } from './_mem-db';
 

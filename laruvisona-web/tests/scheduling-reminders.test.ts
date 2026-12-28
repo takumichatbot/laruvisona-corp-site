@@ -23,7 +23,8 @@ test('配信APIは認証・事前設定・排他取得・冪等送信・結果�
   const route=fs.readFileSync(new URL('../app/api/cron/booking-reminders/route.ts',import.meta.url),'utf8');
   assert.match(route,/process\.env\.ADMIN_SECRET/);assert.match(route,/process\.env\.RESEND_API_KEY/);
   assert.match(route,/rpc\('hp_schedule_claim_reminders'/);assert.match(route,/idempotencyKey:`hp-booking-reminder-\$\{row\.reminder_id\}`/);
-  assert.match(route,/if\(!row\.customer_email\)\{ok=true;skipped\+\+;\}/,'メールアドレスの無い予約で、送り直しを続けない');
+  // メールアドレスの無い予約：送るものが無ければ済み。AI の電話が受けた方には、前の日に 1 回だけ（tests/booking-sms.test.ts）。頼めないときだけ、送り直す
+  assert.match(route,/ok=told!=='later';if\(told==='none'\)skipped\+\+;/,'メールアドレスの無い予約で、送り直しを続けない');
   assert.match(route,/rpc\('hp_schedule_finish_reminder'/);assert.match(route,/finished\.data!==true/);
   const server=fs.readFileSync(new URL('../server.js',import.meta.url),'utf8');
   assert.match(server,/api\/cron\/booking-reminders/);assert.match(server,/15\*60000/);

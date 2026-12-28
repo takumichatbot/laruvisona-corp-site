@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { mailFrom } from '@/lib/mail-from';
 import { reminderBookingMail, shopOf, type Shop, type ShopRow } from '@/lib/scheduling/mail';
 import type { BookingReminder } from '@/lib/scheduling/reminders';
+import { smsNotice } from '@/lib/scheduling/sms';
 import { reply } from '@/lib/scheduling/server';
 
 export const dynamic='force-dynamic';
@@ -32,7 +33,12 @@ export async function POST(req:Request){
     let ok=false;let reason='delivery_failed';
     try{
       // メールアドレスの無い予約（お店が電話で受けたもの）は、送るものが無いので済みにする
-      if(!row.customer_email){ok=true;skipped++;}
+      // AI の電話が受けた方には、前の日に 1 回だけ、ショートメッセージで（lib/scheduling/sms.ts）
+      if(!row.customer_email){
+        const phone=row.kind==='24h'?(await db.from('hp_appointments').select('phone').eq('site_id',row.site_id).eq('id',row.appointment_id).maybeSingle()).data?.phone:'';
+        const told=phone?await smsNotice(db,row.site_id,{id:row.appointment_id,phone,service_name:row.service_name,staff_name:row.staff_name,starts_at:row.starts_at},'reminder'):'none';
+        ok=told!=='later';if(told==='none')skipped++;if(!ok)reason='sms_unavailable';
+      }
       else{
         const shop=await shopFor(row.site_id);
         const message=reminderBookingMail({id:row.appointment_id,name:row.customer_name,email:row.customer_email,service_name:row.service_name,staff_name:row.staff_name,starts_at:row.starts_at},row.kind,shop);

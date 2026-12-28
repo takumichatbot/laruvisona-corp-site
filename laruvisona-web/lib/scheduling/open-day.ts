@@ -1,13 +1,8 @@
 /*
-  次に空いている日をさがす（お客さまの予約のページと、お店の人が予約を入れる画面）。2026-12-27
-  前は、今日に空きが無いと「この日の空き枠はありません」から始まり、お客さまが 1 日ずつ日付を変えて探していた。
-  お休みの日は、問い合わせずに飛ばす。空きは DB の関数（hp_schedule_slots）が決め、担当者の予定表の分を引く（./staff-calendar.ts。ここでは数えない）
+  予約の日付の数え方：お休み・受け付ける期間・空きの無かった理由。2026-12-27
+  画面（見本のページ）でも使うので、ここには DB や larubot に聞くものを入れない。聞くのは ./open-days.ts
 */
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { jstDay, type ScheduleConfig } from './config';
-import { freeSlots } from './staff-calendar';
-
-type Db = Pick<SupabaseClient, 'rpc' | 'from'>;
 
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** 見に行く日（お休み・担当者が全員お休みの日を除く。先の日付から max 日まで） */
@@ -41,32 +36,5 @@ export function whyNone(c: ScheduleConfig, serviceId: string, staffId: string, d
   if (last < 0) return 'closed';
   return Date.parse(`${day}T00:00:00+09:00`) + last * 60_000 < now.getTime() + c.leadMinutes * 60_000 ? 'too_soon' : 'full';
 }
-/** 空きのある、いちばん早い日。無ければ null */
-export async function nextOpenDay(db: Db, site: string, c: ScheduleConfig, o: { serviceId: string; staffId?: string; from: string; ignore?: string | null }): Promise<string | null> {
-  const days = candidateDays(c, o.serviceId, o.staffId ?? '', o.from);
-  for (let i = 0; i < days.length; i += 5) {
-    const found = await Promise.all(days.slice(i, i + 5).map(async (day) => {
-      try { return (await freeSlots(db, site, c, { serviceId: o.serviceId, staffId: o.staffId, day, ignore: o.ignore })).length > 0; } catch { return false; }
-    }));
-    const at = found.indexOf(true);
-    if (at >= 0) return days[i + at];
-  }
-  return null;
-}
 /** 1 日分。open：受ける日（slots が空なら、埋まっている）・closed：お休み・out：まだ（もう）受けていない日 */
 export type OpenDay = { day: string; state: 'open' | 'closed' | 'out'; slots: Array<{ startsAt: string; endsAt: string }> };
-/**
- * 続きの何日かの空きを、日ごとに（お客さまの予約のページの、週の表）。2026-12-28
- * 前は、日付を 1 日ずつ選んで、空いているかを確かめていた。お休みの日は、問い合わせずに返す
- */
-export async function openDays(db: Db, site: string, c: ScheduleConfig, o: { serviceId: string; staffId?: string; from: string; days: number; ignore?: string | null }, today = jstDay()): Promise<OpenDay[]> {
-  const list = Array.from({ length: o.days }, (_, i) => addDays(o.from, i)), last = addDays(today, c.advanceDays);
-  const open = new Set(candidateDays(c, o.serviceId, o.staffId ?? '', o.from, today).filter((d) => d <= list[list.length - 1]));
-  const found = new Map<string, OpenDay['slots']>(), ask = list.filter((d) => open.has(d));
-  for (let i = 0; i < ask.length; i += 5) await Promise.all(ask.slice(i, i + 5).map(async (day) => {
-    // 担当者がいくつもあるときも、同じ時間は 1 つに
-    const seen = new Set<string>();
-    found.set(day, (await freeSlots(db, site, c, { serviceId: o.serviceId, staffId: o.staffId, day, ignore: o.ignore })).flatMap((s) => (seen.has(s.starts_at) ? [] : (seen.add(s.starts_at), [{ startsAt: s.starts_at, endsAt: s.ends_at }]))));
-  }));
-  return list.map((day) => ({ day, state: day < today || day > last ? 'out' : open.has(day) ? 'open' : 'closed', slots: found.get(day) ?? [] }));
-}

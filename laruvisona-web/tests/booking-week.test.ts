@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { markOf, weekOf } from '../components/scheduling/week-days';
 import { defaultSchedule, defaultWeekly, type ScheduleConfig } from '../lib/scheduling/config';
-import { openDays } from '../lib/scheduling/open-day';
+import { openDays } from '../lib/scheduling/open-days';
 
-/* お客さまの予約のページの、週の表（lib/scheduling/open-day.ts・components/scheduling）。2026-12-28 */
+/* お客さまの予約のページの、週の表（lib/scheduling/open-days.ts・components/scheduling）。2026-12-28 */
 const config: ScheduleConfig = {
   ...defaultSchedule(), enabled: true, advanceDays: 10, daysOff: ['2027-01-06'],
   weekly: defaultWeekly().map((x, d) => (d === 0 ? [] : x)),

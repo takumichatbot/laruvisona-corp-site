@@ -22,7 +22,8 @@ import {
   managementToken,
   noOwnerArg,
 } from "@/lib/scheduling/server";
-import { addDays, nextOpenDay, openDays } from "@/lib/scheduling/open-day";
+import { addDays } from "@/lib/scheduling/open-day";
+import { nextOpenDay, openDays } from "@/lib/scheduling/open-days";
 import { freeSlots, linkedPeople, staffFor } from "@/lib/scheduling/staff-calendar";
 export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
@@ -111,7 +112,7 @@ export async function GET(req: Request) {
     return fail(e as { code?: string; message?: string });
   }
   const seen = new Set<string>();
-  // 空きの無い日：次に空いている日を、一緒に返す（lib/scheduling/open-day.ts）
+  // 空きの無い日：次に空いている日を、一緒に返す（lib/scheduling/open-days.ts）
   const nextDay = slots.length
     ? undefined
     : await nextOpenDay(db, siteId, config, { serviceId: service, staffId: q.get("staffId") || "", from: day!, ignore });

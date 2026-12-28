@@ -4,6 +4,7 @@ import { dateLabel, jstDay, viaText } from "./config";
 import { mailFrom } from "../mail-from";
 import { customerBookingMail, ownerBookingMail, shopOf, type BookingAction, type ShopRow } from "./mail";
 import { customerSoon } from "../hp-account/customers-sync";
+import { smsNotice } from "./sms";
 import { calendarSoon } from "./staff-calendar";
 import { followBooking } from "../sequences";
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from "../site-notify";
@@ -83,6 +84,9 @@ export async function notifyAppointment(
           { idempotencyKey: `hp-schedule-${event.id}-${recipient.kind}` },
         );
         if (response.error) return false;
+      } else if (action === "reschedule" || action === "cancel") {
+        // AI の電話が受けた、メールの無い方：日時の変更と取り消しは、ショートメッセージで（./sms.ts。送るのは larubot）
+        if ((await smsNotice(db, siteId, a, action === "cancel" ? "cancelled" : "changed")) === "later") return false;
       }
       const saved = await db
         .from("hp_booking_events")

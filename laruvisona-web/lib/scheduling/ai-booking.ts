@@ -11,7 +11,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { jstDay, parseSchedule, uuidPattern, validDay, type ScheduleConfig, type Service } from './config';
-import { nextOpenDay, whyNone, type DayWhy } from './open-day';
+import { whyNone, type DayWhy } from './open-day';
+import { nextOpenDay } from './open-days';
 import { bookingPublicUrl } from './setup';
 import { manageUrl } from './short-link';
 import { appOrigin } from '../public-site-url';

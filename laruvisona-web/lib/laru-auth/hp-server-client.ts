@@ -13,6 +13,7 @@
 //     GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  エージェンシーのクライアントの会社  hp.clients.write（「Web の返事 10」の 2 章）
 //     GET  /api/hp/v1/companies/{cid}/schedules   日程調整のリンクの一覧（「打ち合わせの予約」の節で選ぶ）     hp.schedules.read（「Web の返事 15」の 5 章・「Web の返事 21」の 1 章）
 //     POST /api/hp/v1/companies/{cid}/customers   HP に来た方を「お客さま」の名簿に入れる                    hp.forms.write（「Web の返事 20・21」。形は lib/laru-customers.ts）
+//     POST /api/hp/v1/companies/{cid}/sms   電話で受けた、メールの無いお客さまへのお知らせ       hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/sms.ts）
 //     GET  /api/hp/v1/companies/{cid}/calendar/members・busy、POST …/calendar/events・PUT・DELETE …/events/{ref}  担当者の予定表（Google・Outlook）  hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/staff-calendar.ts）
 //     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
@@ -278,6 +279,11 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
         for (const x of (Array.isArray(r.items) ? r.items : Array.isArray(r.results) ? r.results : []).map(objOf)) if (x.ok === false) refused.push({ ref: String(x.ref ?? ''), fields: x.fields ?? x.error ?? null });
       }
       return { sent: items.length - refused.length, refused };
+    },
+    /** 電話で受けた、メールの無いお客さまへのメッセージ（送るのは larubot）。status：sent・already・unknown（送れたか分からない＝もう頼まない） */
+    async sms(cid: string, q: { ref: string; kind: string; when: string; service: string; staff: string; url?: string }): Promise<{ status: string }> {
+      const r = await call(`/companies/${encodeURIComponent(cid)}/sms`, { method: 'POST', body: q }, { scope: FORMS_SCOPE });
+      return { status: typeof r.status === 'string' ? r.status : typeof r.state === 'string' ? r.state : 'unknown' };
     },
     /** 予定表をつなげる、会社の人（つないでいない人も。state：ok つながっている・not_connected・reconnect つなぎ直しが要る・unreadable） */
     async calendarMembers(cid: string): Promise<CalendarMember[]> {
