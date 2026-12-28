@@ -32,6 +32,7 @@
 .df-banner { display: grid; gap: 8px; margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: #f0f9ff; font-size: 12.5px; line-height: 1.7; color: #075985; }
 .df-banner b { font-size: 13px; }
 .df-banner span { white-space: pre-line; }
+.df-banner summary { width: fit-content; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .df-banner button { justify-self: start; min-height: 36px; padding: 0 14px; border-radius: 8px; background: #0369a1; font-size: 12.5px; font-weight: 700; color: #fff; }
 .df-fix { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
 .df-fix button { min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #0369a1; font-size: 12px; font-weight: 700; color: #0369a1; }
@@ -46,5 +47,6 @@
 @media (max-width: 900px) {
   .df-strip { display: flex; align-items: center; gap: 10px; flex-shrink: 0; padding: 7px 12px; background: #f0f9ff; border-bottom: 1px solid #bae6fd; font-size: 12px; font-weight: 700; color: #075985; }
   .df-strip span { flex: 1; min-width: 0; }
+  .se-editor:is([data-mobile-tool="blocks"], [data-mobile-tool="settings"]) .df-strip, .df-banner { display: none; }
   .df-strip button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 8px; background: #0369a1; color: #fff; font-size: 12px; font-weight: 700; }
 }
