@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { hpContext } from '@/lib/hp-account/context';
-import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
+import { companyChangedRefusal, scopeCid, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { appUrlFallback } from '@/lib/site-origin';
 import {
   escapeNewsletterHtml,
@@ -12,6 +12,7 @@ import {
   signNewsletterUnsubscribe,
 } from '@/lib/newsletter-contract';
 import { mailFrom } from '@/lib/mail-from';
+import { markStopped, stoppedAtLarubot } from '@/lib/mail-stop';
 import { newsletterBodyHtml, newsletterSecret, openPixelHtml, signMailTrack } from '@/lib/newsletter-tracking';
 
 type Subscriber = { id: string; email: string; name: string | null; subscribed_at: string };
@@ -53,10 +54,15 @@ export async function POST(req: Request) {
     .select('id,email,name,subscribed_at').eq('site_id', input.siteId).is('unsubscribed_at', null);
   if (subscribersError) return NextResponse.json({ error: '登録者を読み込めませんでした' }, { status: 500 });
   const now = Date.now();
-  const subscribers = ((rows || []) as Subscriber[])
+  const asked = ((rows || []) as Subscriber[])
     .filter(row => newsletterSubscriberInSegment(row.subscribed_at, input.segment, now))
     .sort((a, b) => a.email.localeCompare(b.email));
-  if (!subscribers.length) return NextResponse.json({ ok: true, sent: 0, failed: 0, groups: { A: 0, B: 0 } });
+  // LARUbot のお知らせメールで止めた方には、ここからも送らない（lib/mail-stop.ts）
+  const off = await stoppedAtLarubot(scopeCid(ctx.scope), asked.map((x) => x.email));
+  if (!off) return NextResponse.json({ error: '配信を止めた方を確かめられませんでした。まだ 1 通も送っていません。少し待ってから、もう一度お試しください' }, { status: 503 });
+  const subscribers = asked.filter((x) => !off.has(x.email.toLowerCase())), stopped = asked.length - subscribers.length;
+  if (stopped) await markStopped(service, input.siteId, asked.filter((x) => off.has(x.email.toLowerCase())).map((x) => x.email));
+  if (!subscribers.length) return NextResponse.json({ ok: true, sent: 0, failed: 0, stopped, groups: { A: 0, B: 0 } });
 
   const variants = input.subjectB ? ['A', 'B'] as const : ['A'] as const;
   const campaignIds = new Map<'A' | 'B', string>();
@@ -122,5 +128,5 @@ export async function POST(req: Request) {
   }
   const sent = counts.A + counts.B;
   const failed = failures.A + failures.B;
-  return NextResponse.json({ ok: true, sent, failed, partial: failed > 0, groups: counts, trackingWarning, campaignIds: Object.fromEntries(campaignIds) });
+  return NextResponse.json({ ok: true, sent, failed, stopped, partial: failed > 0, groups: counts, trackingWarning, campaignIds: Object.fromEntries(campaignIds) });
 }

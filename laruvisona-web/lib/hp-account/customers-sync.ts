@@ -51,6 +51,17 @@ export async function sendCustomer(db: Db, source: CustomerSource, id: string, d
   if (r.refused.length) console.warn('[customers] 名簿に入りませんでした', source, id, JSON.stringify(r.refused[0].fields).slice(0, 200));
   return true;
 }
+/** そのサイトに来た、そのメールアドレスの方の、いちばん新しい 1 件（名簿に入れてある形）。いなければ null */
+export async function customerOf(db: Db, siteId: string, email: string): Promise<CustomerItem | null> {
+  const mail: Record<CustomerSource, string> = { contacts: 'email', hp_appointments: 'email', hp_orders: 'customer_email', hp_members: 'email' }, like = email.trim().replace(/[\\%_]/g, '\\$&'), all: CustomerItem[] = [];
+  for (const source of Object.keys(SOURCES) as CustomerSource[]) {
+    const r = await db.from(source).select(await colsOf(db, source)).eq('site_id', siteId).ilike(mail[source], like).order('created_at', { ascending: false }).limit(5);
+    if (r.error) throw new Error(`customers_${source}_unreadable`);
+    const item = (r.data as Row[]).map((row) => SOURCES[source].item(row, appOrigin())).find(Boolean);
+    if (item) all.push(item);
+  }
+  return all.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? null;
+}
 /** 答えを返したあとで送る（受付・予約・注文を待たせない）。要求の外から呼ばれたときは、その場で送る */
 export async function customerSoon(db: Db, source: CustomerSource, id: string, d: CustomersDeps = {}): Promise<void> {
   if (accountModeOrInvalid() !== 'larubot') return;

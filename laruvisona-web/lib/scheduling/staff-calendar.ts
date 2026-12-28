@@ -161,7 +161,7 @@ export function eventOf(a: Booked, member: number, site: { name: string }, base 
 /** 1 件を、いまの様子に合わせる。担当者が予定表をつないでいなければ、入れてあった分を消す（別の人に替わったとき）。支払い待ちは、まだ入れない */
 async function writeOne(larubot: Writer, cid: string, c: ScheduleConfig, site: { name: string }, a: Booked): Promise<void> {
   const p = c.staff.find((x) => x.id === a.staff_id);
-  if (a.status === 'confirmed' && p?.member) await larubot.putCalendarEvent(cid, eventOf(a, p.member, site));
+  if (a.status === 'confirmed' && p?.member) { const r = await larubot.putCalendarEvent(cid, eventOf(a, p.member, site)); if (r.state !== 'ok') console.info('[scheduling] 担当者の予定表に、まだ書けていません', a.site_id, p.member, r.state); }
   else if (a.status !== 'pending_payment') await larubot.deleteCalendarEvent(cid, eventRef(a.id));
 }
 /** 直す見込みのある失敗だけ、少し待ってやり直す（予定表をつないでいない・つなぎ直しが要るときは、larubot が何もせずに返す） */

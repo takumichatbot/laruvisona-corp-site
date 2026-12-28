@@ -118,9 +118,10 @@ h2.font-en {
     min-height: 44px;
   }
   /* 44px を確保しても中身が上下中央に来るように。
-     .hidden を付けたもの（広い画面でだけ出すボタン）は除く：ここで display を決めると、隠したはずのボタンがスマホに出る */
-  .laru-touch a[href]:not(.hidden),
-  .laru-touch button:not(.hidden) {
+     .hidden を付けたもの（広い画面でだけ出すボタン）は除く：ここで display を決めると、隠したはずのボタンがスマホに出る。
+     :where＝いちばん弱い決まり。自分で display を決めている部品（絵の下に名前を置くカード・番号と文の 2 列など）は、その形のまま
+     （強く書いていたので、アフィリエイトの 7 つの道しるべが、スマホの幅からはみ出していた。2026-12-28） */
+  :where(.laru-touch a[href]:not(.hidden), .laru-touch button:not(.hidden)) {
     display: inline-flex;
     align-items: center;
   }

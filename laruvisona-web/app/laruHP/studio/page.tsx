@@ -19,6 +19,7 @@ import { readDesignChoice, saveDesignChoice, clearDesignChoice } from '@/lib/des
 import Link from 'next/link';
 import { exportToHTML } from '@/lib/html-export';
 import { affOnly, NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
+import { previewNews, type NewsRow } from '@/lib/news-list';
 import { hasSchedule, installSchedule } from '@/lib/scheduling/setup';
 import { useBookingState } from '@/components/studio/useBookingState';
 import QuickBarPanel from '@/components/studio/QuickBarPanel';
@@ -1032,6 +1033,15 @@ function StudioInner() {
   /* ── 打ち合わせの予約：LARUbot の日程調整のリンク（components/studio/MeetingPick.tsx） ── */
   const meetings = useMeetings(blocks.some(b => b.id === selectedId && (b.type === 'meeting' || (b.type === 'contact' && linkedVia(b.data)))));
 
+  /* ── 記事の一覧の節：公開中の記事を、公開したときと同じ形で見せる（lib/news-list.ts） ── */
+  const listsNews = blocks.some((b) => b.type === 'news'), [news, setNews] = useState<{ id: string; rows: NewsRow[] }>({ id: '', rows: [] });
+  useEffect(() => {
+    if (!listsNews || !siteId || news.id === siteId) return;
+    let alive = true;
+    void fetch(`/api/sites/${siteId}/posts?for=preview`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { posts: [] })).catch(() => ({ posts: [] })).then((d: { posts?: NewsRow[] }) => { if (alive) setNews({ id: siteId, rows: d.posts ?? [] }); });
+    return () => { alive = false; };
+  }, [listsNews, siteId, news.id]);
+
   /* ── プレビューのHTML ── */
   const [previewHtml, setPreviewHtml] = useState('');
   useEffect(() => {
@@ -1039,7 +1049,7 @@ function StudioInner() {
     const t = setTimeout(() => {
       try {
         // LARUbot とつないだ問い合わせの欄は、つないだあとの見た目で出す（lib/site-form.ts）
-        setPreviewHtml(showPage(previewMeetings(previewLaruForm(exportToHTML(
+        setPreviewHtml(showPage(previewNews(previewMeetings(previewLaruForm(exportToHTML(
           site.pages,
           site.pages[0]?.seo || EMPTY_SEO,
           /* 検索エンジンへの指示（noindex）は SEO設定画面で変える値。制作画面では編集しないので
@@ -1047,13 +1057,13 @@ function StudioInner() {
           { ...toExportSettings(site.settings), ...affiliate, ...(site.settings.quickBar?.on && businessInfo ? { businessInfo } : {}), noIndex: savedNoIndex === true } as never,
           site.name || '店名',
           { name: site.name, industry: intake.industry, siteId: siteId || 'studio-preview', slug: '' },
-        ), formSamples)), page.id));
+        ), formSamples)), news.rows), page.id));
       } catch (e) {
         setPreviewHtml(`<p style="font-family:sans-serif;padding:24px">プレビューを作れませんでした: ${String(e)}</p>`);
       }
     }, 140);
     return () => clearTimeout(t);
-  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate, businessInfo]);
+  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate, businessInfo, news.rows]);
 
   const keepComparison=()=>{
     if(uploads||!accountResolved)return;

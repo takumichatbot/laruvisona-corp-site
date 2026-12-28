@@ -266,8 +266,8 @@ export default function NewsletterPage() {
       if (!res.ok || !data.ok) { setSendResult(`エラー: ${data.error || '送信できませんでした'}`); return; }
       const groups = data.groups as { A?: number; B?: number } | undefined;
       const detail = abTestMode ? `（A ${groups?.A || 0}件・B ${groups?.B || 0}件）` : '';
-      const failed = Number(data.failed || 0);
-      setSendResult(`${data.sent}件に送信しました${detail}${failed ? `。${failed}件は送信できませんでした` : ''}`);
+      const failed = Number(data.failed || 0), stopped = Number(data.stopped || 0);
+      setSendResult(`${data.sent}件に送信しました${detail}${failed ? `。${failed}件は送信できませんでした` : ''}${stopped ? `。LARUbot のメールで配信を止めた方 ${stopped}人には、送っていません` : ''}`);
       setSubject(''); setSubjectB(''); setBody(''); setAbTestMode(false);
       setShowSendModal(false); setSendConfirming(false); sendRequestId.current = null;
       loadCampaigns(selectedSiteId);
@@ -439,12 +439,12 @@ export default function NewsletterPage() {
                       </button>
                     ))}
                   </div>
-                  <div className="flex items-center gap-1 ml-auto">
+                  <div className="flex items-center gap-1 w-full sm:w-auto sm:ml-auto">
                     <input
                       type="date"
                       value={dateFrom}
                       onChange={e => setDateFrom(e.target.value)}
-                      className="text-sm border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-sky-400 text-gray-600"
+                      className="min-w-0 flex-1 sm:flex-none text-sm border border-gray-200 rounded-lg px-2 sm:px-3 py-2 outline-none focus:border-sky-400 text-gray-600"
                       title="登録日 開始"
                     />
                     <span className="text-gray-400 text-xs">〜</span>
@@ -452,7 +452,7 @@ export default function NewsletterPage() {
                       type="date"
                       value={dateTo}
                       onChange={e => setDateTo(e.target.value)}
-                      className="text-sm border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-sky-400 text-gray-600"
+                      className="min-w-0 flex-1 sm:flex-none text-sm border border-gray-200 rounded-lg px-2 sm:px-3 py-2 outline-none focus:border-sky-400 text-gray-600"
                       title="登録日 終了"
                     />
                     {(dateFrom || dateTo) && (

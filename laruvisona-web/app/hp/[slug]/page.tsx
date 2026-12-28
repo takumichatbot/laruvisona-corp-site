@@ -26,7 +26,8 @@ import { withMeetings } from '@/lib/meetings';
 import { laruFormsFor, withLaruForm } from '@/lib/site-form';
 import { readAffiliate } from '@/lib/affiliate/data';
 import { affiliatePage } from '@/lib/affiliate/page';
-import { fillNews, hasNewsBox, type NewsRow } from '@/lib/news-list';
+import { fillNews, hasNewsBox } from '@/lib/news-list';
+import { postsForLists } from '@/lib/news-posts';
 import { adsLive } from '@/lib/affiliate/roadmap';
 import { CLICK_JS } from '@/lib/affiliate/stats';
 import { hasBar } from '@/lib/quick-bar';
@@ -142,13 +143,6 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 }
 
 
-/** 公開中の記事（新しい順）。読めなければ空（一覧の節は「まだありません」になる。ページは出す） */
-async function publishedPosts(db: ReturnType<typeof getServiceClient>, siteId: string): Promise<NewsRow[]> {
-  const { data, error } = await db.from('news_posts').select('id, title, category, published_at, image_url').eq('site_id', siteId).eq('published', true).order('published_at', { ascending: false }).limit(200);
-  if (error) console.error('[hp] 記事の一覧を読めません', siteId, error.message);
-  return (data ?? []) as NewsRow[];
-}
-
 export default async function PublishedSitePage({ params, searchParams }: Props) {
   const { slug: rawSlug, page: pageName = '' } = await params;
   const query = (await searchParams) ?? {};
@@ -245,7 +239,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   // アフィリエイトの商品カード・比べる表を、いまの商品で作り直して、「PR」の表示を付ける（独自ドメインで公開していないサイトでは、広告を出さない。lib/affiliate/page.ts）
   const { html: finished, ads: hasAds } = affiliatePage(met, affiliate, { live: adsLive(site as { custom_domain?: string | null }), siteName: site.name || '' });
   // 記事の一覧の節：記事への本物のリンクを、はじめから書き込む（lib/news-list.ts）
-  const listed = hasNewsBox(finished) ? fillNews(finished, await publishedPosts(supabase, site.id), base) : finished;
+  const listed = hasNewsBox(finished) ? fillNews(finished, await postsForLists(supabase, site.id, finished), base) : finished;
   // 訳したページ：いま足したもの（商品カード・「PR」の文・記事の一覧）も、その言葉に
   const localizedHtml = translation && (hasAds || listed !== finished) ? applyTranslationToHtml(listed, bodyWords(langParam, translation.map ?? {})) : listed;
 

@@ -1689,10 +1689,10 @@ export default function DashboardPage() {
                              指で触る画面には hover が無いので、鉛筆を出さずに文字で出す。 */
                           <button
                             onClick={() => startEditSlug(site)}
-                            className="flex items-center gap-1.5 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 hover:bg-amber-100 transition-colors"
+                            className="flex min-w-0 items-center gap-1.5 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 hover:bg-amber-100 transition-colors"
                           >
-                            URLを決める
-                            <span className="font-mono font-normal text-amber-600 truncate">/hp/{site.slug}</span>
+                            <span className="flex-shrink-0 whitespace-nowrap">URLを決める</span>
+                            <span className="font-mono font-normal text-amber-600 truncate min-w-0">/hp/{site.slug}</span>
                           </button>
                         ) : site.slug ? (
                           <button onClick={() => startEditSlug(site)} className="flex items-center gap-1 group/slug">
@@ -2254,7 +2254,7 @@ export default function DashboardPage() {
                               href={`/hp/${site.slug}`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="flex-1 flex items-center justify-center gap-1 text-[11px] border border-gray-200 hover:border-sky-200 py-2 rounded-lg transition-all text-gray-600"
+                              className="flex-1 flex items-center justify-center gap-1 whitespace-nowrap text-[11px] border border-gray-200 hover:border-sky-200 py-2 rounded-lg transition-all text-gray-600"
                             >
                               <IcEye />
                               表示
@@ -2270,7 +2270,7 @@ export default function DashboardPage() {
                             <button
                               onClick={() => setUnpublishSiteId(site.id)}
                               disabled={publishing === site.id}
-                              className="flex-1 flex items-center justify-center text-[11px] border border-gray-200 hover:border-red-200 hover:text-red-600 py-2 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-gray-500"
+                              className="flex-1 flex items-center justify-center whitespace-nowrap text-[11px] border border-gray-200 hover:border-red-200 hover:text-red-600 py-2 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-gray-500"
                             >
                               {publishing === site.id ? '...' : '非公開'}
                             </button>

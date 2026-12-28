@@ -265,8 +265,8 @@ export function createHpApi({ issuer, verifyAccess, web, companies, people = { p
       if (fm && siteForms) return serverAuth(bearer, 'hp.forms.write') ?? siteForms.server(req.method, decodeURIComponent(fm[1]), fm[2] ? decodeURIComponent(fm[2]) : null, body);
       const ca = /^\/api\/hp\/v1\/companies\/([^/]+)\/calendar\/(.+)$/.exec(url.pathname);
       if (ca && calendars) return serverAuth(bearer, 'hp.forms.write') ?? calendars.server(req.method, decodeURIComponent(ca[1]), ca[2], url.searchParams, body);
-      const cu = /^POST \/api\/hp\/v1\/companies\/([^/]+)\/customers$/.exec(route);
-      if (cu && customers) return serverAuth(bearer, 'hp.forms.write') ?? customers.server(decodeURIComponent(cu[1]), body);
+      const cu = /^\/api\/hp\/v1\/companies\/([^/]+)\/(customers(?:\/[^/]+)?|mail\/stopped)$/.exec(url.pathname);
+      if (cu && customers) return serverAuth(bearer, 'hp.forms.write') ?? customers.server(decodeURIComponent(cu[1]), body, cu[2], req.method);
       const sc = /^GET \/api\/hp\/v1\/companies\/([^/]+)\/schedules$/.exec(route);
       if (sc && schedules) return serverAuth(bearer, 'hp.schedules.read') ?? schedules.server(decodeURIComponent(sc[1]));
       const st = /^POST \/api\/hp\/v1\/store\/(eligibility|subscriptions|credits)$/.exec(route);

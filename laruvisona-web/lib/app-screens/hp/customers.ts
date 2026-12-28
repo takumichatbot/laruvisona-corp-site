@@ -505,11 +505,12 @@ const ops: Module['ops'] = {
       if (!r.ok) throw failFrom(r, '送れませんでした。時間をおいて、もう一度お試しください。');
       const d = r.data ?? {};
       const sent = Number(d.sent) || 0;
-      const failed = Number(d.failed) || 0;
+      const failed = Number(d.failed) || 0, off = Number(d.stopped) || 0;
       // 送ったあとは、前の画面（メール）へ戻る
-      if (!sent && !failed) return { message: '送る相手が、いませんでした（0件）。', back: true };
+      const quiet = off ? `\nLARUbot のメールで配信を止めた方 ${count(off)}人には、送っていません。` : '';
+      if (!sent && !failed) return { message: `送る相手が、いませんでした（0件）。${quiet}`, back: true };
       const groups = subjectB ? `（件名 A ${Number(d.groups?.A) || 0}件・件名 B ${Number(d.groups?.B) || 0}件）` : '';
-      return { message: `${count(sent)}件に送信しました${groups}${failed ? `・${count(failed)}件は送れませんでした` : ''}`, back: true };
+      return { message: `${count(sent)}件に送信しました${groups}${failed ? `・${count(failed)}件は送れませんでした` : ''}${quiet}`, back: true };
     },
   },
   'sequences.create': {

@@ -44,16 +44,22 @@ export async function loadStats(db: Db, siteId: string, now: Date, days = 30): P
   for (const r of views) { const p = POST.exec(r.path)?.[1]; if (p) post(p).views++; }
   return { days, views: views.length, clicks: n, byItem, byPost, capped: clicks.length >= CAP || views.length >= CAP };
 }
-/** よく読まれている記事（この 30 日。読まれた数がまだ無ければ、新しい順）。5 つまで */
-export async function popularPosts(db: Db, siteId: string, except: string, now = new Date()): Promise<Array<{ id: string; title: string }>> {
+/** 記事ごとの、この 30 日に読まれた数。読めなければ空 */
+export async function postViews(db: Db, siteId: string, now = new Date()): Promise<Map<string, number>> {
   const since = new Date(now.getTime() - 30 * 86_400_000).toISOString();
-  const [seen, list] = await Promise.all([
-    db.from('heatmap_events').select('path').eq('site_id', siteId).eq('event_type', 'scroll').eq('scroll_depth', 0).like('path', '/post/%').gte('created_at', since).order('created_at', { ascending: false }).limit(5000),
-    db.from('news_posts').select('id, title').eq('site_id', siteId).eq('published', true).neq('id', except).order('published_at', { ascending: false }).limit(200),
-  ]);
+  const seen = await db.from('heatmap_events').select('path').eq('site_id', siteId).eq('event_type', 'scroll').eq('scroll_depth', 0).like('path', '/post/%').gte('created_at', since).order('created_at', { ascending: false }).limit(5000);
   const n = new Map<string, number>();
   for (const r of (seen.data ?? []) as Array<{ path: string }>) { const id = POST.exec(r.path)?.[1]; if (id) n.set(id, (n.get(id) ?? 0) + 1); }
-  return ((list.data ?? []) as Array<{ id: string; title: string }>).map((p, i) => ({ p, i, n: n.get(p.id) ?? 0 })).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, 5).map(({ p }) => ({ id: p.id, title: p.title }));
+  return n;
+}
+/** よく読まれている記事（この 30 日に読まれた順）。5 つまで。読まれた記事が 3 本たまるまでは空（読まれていないのに、読まれているように見せない。画面は「ほかの記事」を出す） */
+export async function popularPosts(db: Db, siteId: string, except: string, now = new Date()): Promise<Array<{ id: string; title: string }>> {
+  const [n, list] = await Promise.all([
+    postViews(db, siteId, now),
+    db.from('news_posts').select('id, title').eq('site_id', siteId).eq('published', true).neq('id', except).order('published_at', { ascending: false }).limit(200),
+  ]);
+  const read = ((list.data ?? []) as Array<{ id: string; title: string }>).map((p, i) => ({ p, i, n: n.get(p.id) ?? 0 })).filter((x) => x.n > 0);
+  return read.length < 3 ? [] : read.sort((a, b) => b.n - a.n || a.i - b.i).slice(0, 5).map(({ p }) => ({ id: p.id, title: p.title }));
 }
 /** 押された割合（読まれた数が少ないうちは出さない：1 回の違いで大きく動くため） */
 export const clickRate = (views: number, clicks: number): string => (views >= 20 ? `${(Math.round((clicks / views) * 1000) / 10).toFixed(1)}%` : '—');

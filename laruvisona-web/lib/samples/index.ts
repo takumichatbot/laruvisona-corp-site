@@ -6,9 +6,11 @@
 import { readAffiliate } from '@/lib/affiliate/data';
 import { affiliatePage, markdownAds } from '@/lib/affiliate/page';
 import { footText } from '@/lib/affiliate/render';
+import { BLOG_LOOKS, dressBlog, heroData, toneOf, type BlogLook, type Tone } from '@/lib/affiliate/looks';
 import { exportToHTML } from '@/lib/html-export';
-import { plainExcerpt, renderMarkdown } from '@/lib/markdown';
+import { leadExcerpt, plainExcerpt, renderMarkdown } from '@/lib/markdown';
 import { fillNews, hasNewsBox } from '@/lib/news-list';
+import { postStyle } from '@/lib/news-looks';
 import { applyTranslationToHtml, translateOne } from '@/lib/translate-apply';
 import { publicPages, servePage } from '@/lib/page-switch';
 import { bodyWords, pageWords } from '@/lib/site-words';
@@ -32,13 +34,34 @@ export const sampleOf = (slug: string): SampleSite | null => SAMPLES.find((s) =>
 export function sampleSettings(s: SampleSite): Record<string, unknown> {
   return { ...s.settings, translations: Object.fromEntries(Object.entries(s.words ?? {}).map(([lang, map]) => [lang, { v: 2, map }])) };
 }
+/*
+  ブログの見本は、見た目を替えて見られる（?look=magazine.red。lib/affiliate/looks.ts の着せ替えを、そのまま使う）。2026-12-28
+  題字・小さい題・太い線の箱にする見た目では、題をサイトの名前に（お客さまが「サイトを作る」で作ったときと同じ形）。.start を付けると、どの見た目でも、作ったばかりの形で出す（見本の写真を撮るとき）
+*/
+export type SampleLook = { look: BlogLook; tone: Tone; start: boolean; key: string };
+export function sampleLook(s: SampleSite, v: string | null | undefined): SampleLook | null {
+  if (s.industry !== 'blog' || !v) return null;
+  const [a, b, c] = v.split('.'), look = BLOG_LOOKS.find((x) => x.id === a), start = c === 'start';
+  if (!look) return null;
+  const tone = toneOf(look, b);
+  return { look, tone, start, key: `${look.id}.${tone.id}${start ? '.start' : ''}` };
+}
+function dressed(s: SampleSite, l: SampleLook | null): { pages: SampleSite['pages']; settings: SampleSite['settings'] } {
+  if (!l) return s;
+  const d = dressBlog({ pages: s.pages, settings: s.settings as unknown as Record<string, unknown> }, l.look, l.tone), about = (s.settings as { globalFooter?: { tagline?: string } }).globalFooter?.tagline ?? '';
+  if (l.start || (l.look.hero !== 'band' && l.look.hero !== 'arch')) d.pages[0] = { ...d.pages[0], blocks: d.pages[0].blocks.map((b) => (b.type === 'hero' ? { ...b, data: { ...b.data, heading: s.name, subheading: about, bgImage: '', ctaText: '', ...heroData(l.look, l.tone) } } : b)) };
+  return { pages: d.pages, settings: d.settings as unknown as SampleSite['settings'] };
+}
 const built = new Map<string, string>();
 /** 公開したときの HTML（全部のページ入り）。中身はコードにあって変わらないので、1 度だけ作る */
-export function sampleHtml(s: SampleSite): string {
-  let html = built.get(s.slug);
-  if (!html) { html = exportToHTML(s.pages, s.pages[0].seo, s.settings, s.name, { name: s.name, siteId: '' }); built.set(s.slug, html); }
+export function sampleHtml(s: SampleSite, l: SampleLook | null = null): string {
+  const key = `${s.slug}:${l?.key ?? ''}`;
+  let html = built.get(key);
+  if (!html) { const d = dressed(s, l); html = exportToHTML(d.pages, d.pages[0].seo, d.settings, s.name, { name: s.name, siteId: '' }); built.set(key, html); }
   return html;
 }
+/** 見た目を替えて見ているあいだは、ほかのページ・記事へ行っても、その見た目のまま */
+const keepLook = (html: string, base: string, l: SampleLook | null): string => (l ? html.replace(new RegExp(`(href="${base}(?:/[^"?#]*)?)"`, 'g'), `$1?look=${l.key}"`) : html);
 
 const posts = (s: SampleSite): SamplePost[] => [...(s.posts ?? [])].sort((x, y) => (x.published_at < y.published_at ? 1 : -1));
 /** 広告のリンクは、見本では、どこへも開かない（押すと、見本だと出る。lib/samples/stub.ts）。計測の画像も置かない */
@@ -54,8 +77,8 @@ export type SampleView = {
   chat: { hello: string; talks: Array<{ q: string; a: string; href?: string; toText?: string; keys: string[] }> } | null;
 };
 /** 開かれたページ。base：見本の住所（/demo/ryokan）。無いページは null */
-export function sampleView(s: SampleSite, o: { page: string; base: string; lang?: string | null }): SampleView | null {
-  const settings = sampleSettings(s), html = sampleHtml(s);
+export function sampleView(s: SampleSite, o: { page: string; base: string; lang?: string | null; look?: SampleLook | null }): SampleView | null {
+  const settings = sampleSettings(s), html = sampleHtml(s, o.look);
   const { words, langs } = pageWords(settings, o.lang, html);
   const lang = words ? (o.lang as SampleLang) : null;
   const map = lang ? s.words![lang]! : null;
@@ -65,7 +88,7 @@ export function sampleView(s: SampleSite, o: { page: string; base: string; lang?
   const meta = publicPages(whole).find((x) => x.id === served.id);
   const { html: carded } = affiliatePage(served.html, readAffiliate(settings), { live: true, siteName: s.name });
   const booked = s.booking ? toReserve(carded, o.base) : carded;
-  const listed = quiet(hasNewsBox(booked) ? fillNews(booked, posts(s), o.base) : booked);
+  const listed = keepLook(quiet(hasNewsBox(booked) ? fillNews(booked, posts(s).map((p) => ({ ...p, text: leadExcerpt(p.content) })), o.base) : booked), o.base, o.look ?? null);
   const say = (t: string) => (map ? translateOne(map, t) ?? t : t);
   const url = (id: string) => served.link(id) ?? '#';
   return {
@@ -74,13 +97,13 @@ export function sampleView(s: SampleSite, o: { page: string; base: string; lang?
   };
 }
 /** 見本の記事 1 本（お客さまのサイトの記事のページと同じ作り方。app/hp/[slug]/post/[postId]/page.tsx）。無い記事は null */
-export function samplePost(s: SampleSite, o: { id: string; base: string }): (PostView & { description: string }) | null {
+export function samplePost(s: SampleSite, o: { id: string; base: string; look?: SampleLook | null }): (PostView & { description: string }) | null {
   const all = posts(s), post = all.find((x) => x.id === o.id);
   if (!post) return null;
-  const html = sampleHtml(s), aff = readAffiliate(sampleSettings(s)), ads = markdownAds(aff, { live: true });
+  const html = sampleHtml(s, o.look), aff = readAffiliate(sampleSettings(s)), ads = markdownAds(aff, { live: true });
   const body = quiet(renderMarkdown(post.content, ads)), rest = all.filter((x) => x.id !== post.id);
   return {
-    look: publicLook(html), siteName: s.name, home: o.base, menu: siteMenu(html, o.base), base: o.base, post, body, hasAds: ads.used(),
+    look: publicLook(html), style: postStyle(html), siteName: s.name, home: o.base, menu: siteMenu(html, o.base), base: o.base, post, body, hasAds: ads.used(),
     foot: aff?.items.length ? footText(aff, s.name) : '', author: aff && (aff.author.name || aff.author.text) ? aff.author : null,
     bar: s.booking ? toReserve(siteBar(html, o.base), o.base) : siteBar(html, o.base),
     popular: aff ? [...rest].sort((x, y) => y.views - x.views).slice(0, 5) : [], others: rest.slice(0, 5), description: plainExcerpt(post.content, 120),

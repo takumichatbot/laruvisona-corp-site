@@ -84,7 +84,7 @@ export interface StylePlanResult<S> {
 
 export const FONT_LABEL: Record<string, string> = {
   noto: 'すっきり（ゴシック）', mincho: '落ち着き（明朝）', rounded: 'やわらかい（丸ゴシック）',
-  zen: 'はっきり（太めのゴシック）', biz: '読みやすさ優先', kaisei: '和の趣き',
+  zen: 'はっきり（太めのゴシック）', biz: '読みやすさ優先', kaisei: '和の趣き', klee: '手書きのような文字',
 };
 const STYLE_LABEL: Record<string, string> = {
   minimal: '飾りの少ない整った形', elegant: '細い線と広い余白', modern: '丸みのあるカード',

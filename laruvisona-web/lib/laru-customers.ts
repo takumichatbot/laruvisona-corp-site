@@ -17,6 +17,8 @@ export type CustomerItem = {
   name?: string; email?: string; phone?: string; company?: string;
   /** 名簿の「これまで」に出る 1 行・金額（円）・HP の管理画面のその 1 件 */
   title?: string; amount?: number; url?: string; cancelled?: true;
+  /** お知らせのメールを、送ってよいか（HP で止めた：false・もう一度登録した：true。書かなければ、いまのまま。lib/mail-stop.ts） */
+  mail?: boolean;
 };
 
 type Row = Record<string, unknown>;

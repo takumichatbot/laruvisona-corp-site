@@ -248,6 +248,9 @@
   letter-spacing: 0.04em;
   color: var(--pl-accent-ink);
 }
+.top {
+  display: block;
+}
 .post h1 {
   margin: 0;
   font-family: inherit;
@@ -325,5 +328,357 @@
 @media (max-width: 760px) {
   .more time {
     flex-basis: 100%;
+  }
+}
+
+/*
+  記事のページの形（ブログの見た目）。2026-12-28
+  トップの記事のならべ方（lib/news-looks.ts）に、そろえる。本文の中の見出しは lib/markdown.ts が大きさを直に書いているので、ここで上書きする
+*/
+.as {
+  --col: 41rem;
+  overflow-x: clip;
+}
+.as :is(.post, .withSide) {
+  max-width: none;
+}
+.as .withSide {
+  display: block;
+}
+/* 本文は、読みやすい幅に。題と写真は、形ごとに広げる */
+.as .post > :is(.top, .body, .more) {
+  max-width: var(--col);
+  margin-left: auto;
+  margin-right: auto;
+}
+/* 「広告のリンクがあります」の札は、本文の左端にそろえる */
+.as .post > :global(.aff-notice) {
+  margin-left: max(0px, calc((100% - var(--col)) / 2));
+  margin-right: auto;
+}
+.as .photo {
+  margin-left: auto;
+  margin-right: auto;
+  max-width: 1060px;
+}
+/* 横のならび（書いている人・よく読まれている記事・広告について）は、記事の下へ */
+.as .side {
+  width: calc(100% - 40px);
+  max-width: 1060px;
+  margin: 64px auto 0;
+  padding: 34px 0 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 26px 40px;
+  align-items: start;
+  border-top: 1px solid var(--pl-line);
+}
+.as .sideBox {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+.as .body h2 {
+  font-size: 1.35rem !important;
+  margin: 2.4em 0 0.8em !important;
+}
+.as .body h3 {
+  font-size: 1.12rem !important;
+  margin: 2em 0 0.6em !important;
+}
+
+/* 雑誌：題をまん中に大きく、写真は横に広く */
+.asLead .post {
+  padding-top: 60px;
+}
+.asLead .post > :global(.aff-notice) {
+  margin-left: auto;
+}
+.asLead .top {
+  max-width: 50rem !important;
+  text-align: center;
+}
+.asLead .category {
+  letter-spacing: 0.16em;
+}
+.asLead .post h1 {
+  font-size: clamp(26px, 5.4vw, 44px);
+  line-height: 1.5;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.asLead .date {
+  margin-top: 18px;
+  letter-spacing: 0.08em;
+}
+.asLead .photo {
+  margin-top: 44px;
+}
+.asLead .body {
+  margin-top: 48px !important;
+  line-height: 2.05;
+}
+.asLead .body :is(h2, h3) {
+  font-weight: 600 !important;
+}
+.asLead .body h2 {
+  text-align: center;
+}
+
+/* 日記：日付を先に、せまい幅で */
+.asDiary {
+  --col: 36rem;
+}
+.asDiary .post {
+  padding-top: 48px;
+}
+.asDiary .top {
+  display: grid;
+}
+.asDiary .date {
+  order: -1;
+  margin: 0 0 14px;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  color: var(--pl-accent-ink);
+  opacity: 1;
+}
+.asDiary .post h1 {
+  font-size: clamp(22px, 4vw, 29px);
+  line-height: 1.65;
+  font-weight: 600;
+}
+.asDiary .category {
+  order: 1;
+  margin: 12px 0 0;
+}
+.asDiary .photo {
+  max-width: 36rem;
+}
+.asDiary .body {
+  line-height: 2.15;
+}
+.asDiary .body :is(h2, h3) {
+  font-weight: 600 !important;
+}
+.asDiary .body h2 {
+  font-size: 1.22rem !important;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--pl-accent) 45%, transparent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 9px;
+}
+
+/* 写真：はじめに写真を、画面いっぱいに */
+.asPhoto .post,
+.asCover .post {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.asPhoto .photo,
+.asCover .photo {
+  width: 100vw;
+  max-width: none;
+  margin: 0 calc(50% - 50vw);
+  border-radius: 0;
+  object-fit: cover;
+}
+.asPhoto.asPic .post,
+.asCover.asPic .post {
+  padding-top: 0;
+}
+.asPhoto .photo {
+  order: -1;
+  height: min(78svh, 62vw);
+  min-height: 320px;
+}
+.asPhoto .post > :global(.aff-notice) {
+  justify-self: start;
+  margin-top: 26px;
+}
+.asPhoto .top {
+  width: 100%;
+  margin-top: 40px !important;
+}
+.asPhoto .post h1 {
+  font-size: clamp(21px, 3.6vw, 29px);
+  line-height: 1.7;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.asPhoto .body {
+  width: 100%;
+  margin-top: 34px !important;
+  line-height: 2.1;
+}
+.asPhoto .body :is(h2, h3) {
+  font-weight: 500 !important;
+}
+.asPhoto .body h2 {
+  font-size: 1.18rem !important;
+  letter-spacing: 0.04em;
+}
+.asPhoto .body img,
+.asPhoto .body :global(.aff-card) {
+  border-radius: 0;
+}
+
+/* 映画：写真を横いっぱいに敷いて、その上に題 */
+.asCover.asPic .post > :is(.top, .photo) {
+  grid-area: 1 / 1;
+}
+.asCover.asPic .photo {
+  height: 100%;
+  min-height: min(74svh, 620px);
+}
+.asCover.asPic .top {
+  position: relative;
+  z-index: 0;
+  width: 100%;
+  max-width: 1060px !important;
+  min-height: min(74svh, 620px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 120px 0 44px;
+  color: #fff;
+  z-index: 1;
+}
+.asCover.asPic .top::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(50% - 50vw);
+  background: linear-gradient(180deg, rgb(8 10 14 / 0) 18%, rgb(8 10 14 / 0.56) 58%, rgb(8 10 14 / 0.9) 100%);
+}
+.asCover.asPic .category {
+  color: #fff;
+}
+.asCover.asPic .date {
+  opacity: 0.86;
+}
+.asCover .post h1 {
+  font-size: clamp(25px, 4.6vw, 42px);
+  line-height: 1.5;
+  letter-spacing: 0.03em;
+  max-width: 22em;
+}
+.asCover .post > :global(.aff-notice) {
+  order: 1;
+  justify-self: start;
+  margin-top: 26px;
+}
+.asCover .body {
+  order: 2;
+  width: 100%;
+  margin-top: 36px !important;
+  line-height: 2.05;
+}
+.asCover .more {
+  order: 3;
+  width: 100%;
+}
+.asCover .body h2 {
+  color: var(--pl-accent-ink);
+}
+
+/* 新聞：太い線と、白黒の写真。横のならびも、線だけで分ける */
+.asPaper {
+  --col: 44rem;
+}
+.asPaper .post {
+  padding-top: 44px;
+}
+.asPaper .top {
+  padding-top: 20px;
+  border-top: 5px solid currentColor;
+}
+.asPaper .post h1 {
+  font-size: clamp(26px, 5.2vw, 42px);
+  line-height: 1.45;
+  font-weight: 800;
+}
+.asPaper .date {
+  margin-top: 18px;
+  padding: 9px 0;
+  border: solid currentColor;
+  border-width: 1px 0 1px;
+  opacity: 1;
+}
+.asPaper .photo {
+  max-width: 44rem;
+  filter: grayscale(1) contrast(1.04);
+}
+.asPaper .body {
+  line-height: 2;
+  text-align: justify;
+}
+.asPaper .body h2 {
+  font-size: 1.28rem !important;
+  padding: 0.5em 0;
+  border: solid var(--pl-line);
+  border-width: 1px 0;
+}
+.asPaper .side {
+  border-top: 3px double currentColor;
+}
+
+/* ポップ：太い線の箱に、題を入れる */
+.asPop {
+  --col: 46rem;
+}
+.asPop .post {
+  padding-top: 40px;
+}
+.asPop .top {
+  padding: clamp(20px, 4vw, 38px) clamp(18px, 4vw, 40px);
+  color: #1b1b24;
+  background: #fff;
+  border: 2.5px solid var(--pl-ink);
+  border-radius: max(var(--pl-r), 14px);
+  box-shadow: 8px 8px 0 var(--pl-accent);
+}
+.asPop .post h1 {
+  font-size: clamp(23px, 4.8vw, 36px);
+  font-weight: 900;
+}
+.asPop .photo {
+  max-width: 46rem;
+  margin-top: 34px;
+  border: 2.5px solid var(--pl-ink);
+  border-radius: max(var(--pl-r), 14px);
+}
+/* 蛍光ペンの線（2 行になっても、行ごとに引く） */
+.asPop .body h2 {
+  text-decoration: underline;
+  text-decoration-color: var(--pl-surface);
+  text-decoration-thickness: 0.5em;
+  text-decoration-skip-ink: none;
+  text-underline-offset: -0.24em;
+}
+.asPop .side {
+  border-top: 2.5px solid var(--pl-ink);
+}
+@media (max-width: 760px) {
+  .asLead .post {
+    padding-top: 36px;
+  }
+  .asLead .photo {
+    width: 100vw;
+    max-width: none;
+    margin: 30px calc(50% - 50vw) 0;
+  }
+  .asLead .body {
+    margin-top: 32px !important;
+  }
+  .asLead .body h2 {
+    text-align: left;
+  }
+  .asPhoto .photo {
+    height: 118vw;
+    max-height: 74svh;
+  }
+  .asPop .top {
+    box-shadow: 6px 6px 0 var(--pl-accent);
   }
 }

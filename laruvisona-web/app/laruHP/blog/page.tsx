@@ -29,6 +29,8 @@ function timeAgo(d: string) {
   return new Date(d).toLocaleDateString('ja-JP');
 }
 
+/** 投稿の一覧の、広い画面での列（題・カテゴリ・公開日・状態・操作） */
+const COLS = 'md:grid-cols-[minmax(0,1fr)_7rem_5.5rem_5.5rem_6.5rem]';
 export default function BlogPage() {
   const router = useRouter();
   const supabase = createClient();
@@ -347,54 +349,42 @@ export default function BlogPage() {
                 <p className="text-gray-400 text-xs mt-1">サイトのお知らせブロックに自動表示されます</p>
               </div>
             ) : (
-              <div className="border border-gray-200 rounded-xl overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-gray-200 bg-gray-50">
-                      {['タイトル', 'カテゴリ', '公開日', 'ステータス', '操作'].map(h => (
-                        <th key={h} className="px-4 py-3 text-left text-[11px] text-gray-500 font-semibold">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {posts.filter(p => !categoryFilter || p.category === categoryFilter).map(post => (
-                      <tr key={post.id} className={`border-b border-gray-100 hover:bg-white/[0.04] transition-colors ${posts.filter(p => !categoryFilter || p.category === categoryFilter).indexOf(post) % 2 === 1 ? 'bg-gray-50' : ''}`}>
-                        <td className="px-4 py-3">
-                          <div className="text-gray-900 text-xs font-medium truncate max-w-[220px]">{post.title}</div>
-                          {post.content && (() => {
-                            const len = post.content.replace(/\s/g, '').length;
-                            const min = Math.max(1, Math.ceil(len / 300));
-                            return (
-                              <div className="flex items-center gap-1.5 mt-0.5">
-                                <span className="text-[10px] text-gray-400">{len.toLocaleString()}文字 · 約{min}分</span>
-                                {len < 300 && <span className="text-[10px] font-bold bg-amber-100 text-amber-700 border border-amber-300 px-2 py-0.5 rounded-full cursor-help" title="記事は300文字以上が推奨されます">⚠ 短い記事</span>}
-                              </div>
-                            );
-                          })()}
-                        </td>
-                        <td className="px-4 py-3">
-                          {post.category && <span className="text-[10px] bg-sky-50 text-sky-600 px-2 py-0.5 rounded-full">{post.category}</span>}
-                        </td>
-                        <td className="px-4 py-3 text-[11px]">
-                          {post.published
-                            ? <span className="text-gray-500">{timeAgo(post.published_at)}</span>
-                            : <span className="text-amber-500 font-semibold">未公開</span>}
-                        </td>
-                        <td className="px-4 py-3">
-                          <button onClick={() => handleTogglePublish(post)} className={`text-[10px] px-2 py-0.5 rounded-full font-bold transition-all ${post.published ? 'text-emerald-600 bg-green-50 hover:bg-green-50' : 'text-gray-500 bg-gray-50 hover:bg-gray-100'}`}>
+              // 広い画面では表、スマホでは 1 件ずつのまとまり（表のままだと、題と札が 1 文字ずつ縦に折れていた。2026-12-28）
+              <div className="border border-gray-200 rounded-xl overflow-hidden text-sm">
+                <div aria-hidden="true" className={`hidden md:grid ${COLS} gap-x-4 border-b border-gray-200 bg-gray-50 px-4 py-3 text-[11px] text-gray-500 font-semibold`}>
+                  {['タイトル', 'カテゴリ', '公開日', 'ステータス', '操作'].map(h => <span key={h}>{h}</span>)}
+                </div>
+                <ul>
+                  {posts.filter(p => !categoryFilter || p.category === categoryFilter).map((post, i) => {
+                    const len = (post.content || '').replace(/\s/g, '').length;
+                    return (
+                      <li key={post.id} className={`grid grid-cols-[minmax(0,1fr)_auto] ${COLS} items-center gap-x-4 gap-y-1 border-b border-gray-100 px-4 py-3 last:border-b-0 ${i % 2 === 1 ? 'bg-gray-50' : ''}`}>
+                        <div className="col-span-2 min-w-0 md:col-span-1">
+                          <div className="text-gray-900 text-sm md:text-xs font-medium line-clamp-2 md:line-clamp-1">{post.title}</div>
+                          {len > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <span className="text-[10px] text-gray-500">{len.toLocaleString()}文字 · 約{Math.max(1, Math.ceil(len / 300))}分</span>
+                              {len < 300 && <span className="whitespace-nowrap text-[10px] font-bold bg-amber-100 text-amber-700 border border-amber-300 px-2 py-0.5 rounded-full cursor-help" title="記事は300文字以上が推奨されます">⚠ 短い記事</span>}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] md:contents">
+                          <span className="min-w-0 truncate">{post.category && <span className="text-[10px] bg-sky-50 text-sky-600 px-2 py-0.5 rounded-full">{post.category}</span>}</span>
+                          {post.published ? <span className="whitespace-nowrap text-gray-500">{timeAgo(post.published_at)}</span> : <span className="whitespace-nowrap text-amber-600 font-semibold">未公開</span>}
+                        </div>
+                        <div className="flex items-center gap-1 md:contents">
+                          <button onClick={() => handleTogglePublish(post)} title={post.published ? '押すと、下書きに戻します' : '押すと、公開します'} className={`justify-self-start whitespace-nowrap text-[10px] px-2.5 py-1 rounded-full font-bold transition-all ${post.published ? 'text-emerald-700 bg-green-50 hover:bg-green-100' : 'text-gray-600 bg-gray-100 hover:bg-gray-200'}`}>
                             {post.published ? '公開中' : '下書き'}
                           </button>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex gap-2">
-                            <button onClick={() => openEdit(post)} className="text-[10px] text-gray-500 hover:text-gray-900 transition-colors">編集</button>
-                            <button onClick={() => handleDelete(post.id)} className="text-[10px] text-red-500 hover:text-red-600 transition-colors">削除</button>
+                          <div className="flex gap-1">
+                            <button onClick={() => openEdit(post)} className="whitespace-nowrap px-2 py-1 text-xs text-gray-600 hover:text-gray-900 transition-colors">編集</button>
+                            <button onClick={() => handleDelete(post.id)} className="whitespace-nowrap px-2 py-1 text-xs text-red-600 hover:text-red-700 transition-colors">削除</button>
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
           </>

@@ -8,6 +8,8 @@ import { STUDIO_PALETTES } from '@/lib/studio-palettes';
 import { COMPOSITION_CSS } from '@/lib/composition-css';
 import { isDirection } from '@/lib/studio-direction';
 import { resolveColorRoles } from '@/lib/theme-roles';
+import { heroCss, heroHtml, heroLook } from '@/lib/hero-looks';
+import { NEWS_SOON, newsClass, newsCss, newsLook, newsSection } from '@/lib/news-looks';
 import { STYLE_DIRECTION_CSS, CALM_MOTION_CSS } from '@/lib/style-direction-css';
 import { isStarterSamplePhoto } from '@/lib/studio-image';
 import { pageBox, pageMenu, pagePaths, pageSwitchJs } from '@/lib/page-switch';
@@ -63,7 +65,7 @@ const BUILT_IN_INKS = new Set([...DESIGN_PRESETS.map((p) => p.design.ink), ...ST
 /** 画面に合う大きさの版を選んでもらう（lib/photo-sizes.ts）。版が 1 つの写真では、何も付けない。sizes：画面の中での幅 */
 const sized = (src: unknown, sizes: string): string => { const set = srcsetOf(String(src ?? '')); return set ? ` srcset="${escapeHtml(set)}" sizes="${sizes}"` : ''; };
 
-function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null; quickBar?: boolean }): string {
+function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null; quickBar?: boolean; siteName?: string }): string {
   const d = block.data;
   const str = (key: string) => escapeHtml(String(d[key] ?? ''));
   /* 属性・style に入れる値。エスケープしてから出す。
@@ -222,7 +224,15 @@ function renderBlockInner(block: Block, ctx?: { heroLayout: string; accentColor:
         ? `background-color:${raw('bgColor') || '#1e293b'}`
         : `background-color:${raw('bgColor')};${raw('bgImage') && !safeStage ? `background-image:url(${raw('bgImage')});${bgSp}background-size:cover;background-position:center;` : ''}`;
       // 写真の見せ場を、ブロックごとのCSS変数で渡す（PCとスマホで別）
-      const posVars = (heroPos ? `--lhp-hero-pos:${heroPos};` : '') + (heroPosSp ? `--lhp-hero-pos-sp:${heroPosSp};` : '') + (tone === null ? '' : `--lhp-veil:${veilFor(tone)};`);
+      const spot = (heroPos ? `--lhp-hero-pos:${heroPos};` : '') + (heroPosSp ? `--lhp-hero-pos-sp:${heroPosSp};` : '');
+      // 記事を主役にするサイトの、題の見せ方（lib/hero-looks.ts）。写真に文字を重ねないので、上の「重ねる」形の工夫は要らない
+      const dress = heroLook(d['look']);
+      if (dress) return heroHtml({
+        look: dress, heading: headingText, headingHtml, sub: str('subheading'), siteName: ctx?.siteName ?? '', attrs: abAttr, center: d['heroLayout'] === 'center',
+        button: raw('ctaText').trim() ? `<a href="${url('ctaLink')}" class="lhp-btn-primary">${str('ctaText')}</a>` : '', photo: raw('bgImage') ? `${heroPicture}${videoBox}` : '',
+        style: `${spot}${raw('bgColor') ? `background-color:${raw('bgColor')};` : ''}color:${inkFor(raw('bgColor'), picked) || 'inherit'}`,
+      });
+      const posVars = spot + (tone === null ? '' : `--lhp-veil:${veilFor(tone)};`);
       return `
 <section data-lhp-anim class="lhp-hero lhp-hero-${layout}${d.heroLayout && layout !== 'split' ? ' lhp-hero-crafted' : ''}${safeStage ? ' lhp-hero-separated' : ''}${overClass}${tone === null ? '' : ' lhp-hero-toned'}${!raw('bgImage') && layout !== 'split' && inkOn(real(raw('bgColor'))) === DARK ? ' lhp-pale' : ''}"${abAttr} style="${posVars}${bgStyle};color:${over || safeStage ? heroInk : inkFor(raw('bgColor'), raw('textColor'))}">
   <div class="lhp-hero-inner" style="${heroInnerStyle}">
@@ -1346,18 +1356,18 @@ ${d['stickyCta'] && !ctx?.quickBar ? `
     case 'news': {
       const blockId = block.id;
       const limit = Math.min(20, Math.max(0, Number(d['limit']) || 0));
-      const look = d['look'] === 'cards' ? 'cards' : 'list', category = String(d['category'] ?? '').trim().slice(0, 80);
+      const look = newsLook(d['look']), category = String(d['category'] ?? '').trim().slice(0, 80), soon = NEWS_SOON[look === 'rank' ? 'rank' : 'new'], card = look !== 'list' && look !== 'diary' && look !== 'paper';
       return `
-<section data-lhp-anim class="lhp-section" id="lhp-news-${blockId}">
+<section data-lhp-anim class="lhp-section${newsSection(look)}" id="lhp-news-${blockId}">
   <h2 class="lhp-section-title" style="text-align:center">${str('heading')}</h2>
-  <div class="lhp-news${look === 'cards' ? ' lhp-news-cards' : ''}" id="lhp-news-list-${blockId}" data-lhp-news="${look}" data-limit="${limit}" data-category="${escapeHtml(category)}"><noscript><p class="lhp-empty">公開したページでは、ここに記事が新しい順に並びます。</p></noscript></div>
+  <div class="${newsClass(look)}" id="lhp-news-list-${blockId}" data-lhp-news="${look}" data-limit="${limit}" data-category="${escapeHtml(category)}"><noscript><p class="lhp-empty">${soon}</p></noscript></div>
 </section>
 <script>
 (function(){
   var sid=window.__LHPSID,list=document.getElementById('lhp-news-list-${blockId}');
   if(!list||list.getAttribute('data-ready'))return;   /* 公開のページでは、サーバーが書き込んである（lib/news-list.ts） */
   /* 編集画面のプレビュー（about:srcdoc）では、記事を読めない。何が出る所かだけを書く */
-  if(!sid||location.protocol==='about:'){list.innerHTML='<p class="lhp-empty">公開したページでは、ここに記事が新しい順に並びます。</p>';return;}
+  if(!sid||location.protocol==='about:'${look === 'rank' ? '||1' : ''}){list.innerHTML='<p class="lhp-empty">${soon}</p>';return;}
   list.innerHTML='<p class="lhp-empty">読み込んでいます…</p>';
   fetch('/api/sites/'+sid+'/posts${category ? `?category=${encodeURIComponent(category)}` : ''}').then(function(r){return r.json();}).then(function(data){
     var posts=(data.posts||[])${limit ? `.slice(0,${limit})` : ''};
@@ -1370,7 +1380,7 @@ ${d['stickyCta'] && !ctx?.quickBar ? `
     list.innerHTML=posts.map(function(p){
       var d=new Date(p.published_at);
       var ds=d.getFullYear()+'.'+(d.getMonth()+1).toString().padStart(2,'0')+'.'+d.getDate().toString().padStart(2,'0');
-      ${look === 'cards' ? `return '<a class="lhp-news-card" href="/hp/post/'+encodeURIComponent(p.id)+'"><span class="lhp-news-photo">'+(p.image_url?'<img src="'+esc(p.image_url)+'" alt="" loading="lazy">':'<span class="lhp-news-nophoto">'+esc(p.category||'')+'</span>')+'</span><span class="lhp-news-meta"><span class="lhp-news-date">'+esc(ds)+'</span>'+(p.category?'<span class="lhp-news-tag">'+esc(p.category)+'</span>':'')+'</span><span class="lhp-news-title">'+esc(p.title)+'</span></a>';` : ''}
+      ${card ? `return '<a class="lhp-news-card" href="/hp/post/'+encodeURIComponent(p.id)+'"><span class="lhp-news-photo">'+(p.image_url?'<img src="'+esc(p.image_url)+'" alt="" loading="lazy">':'<span class="lhp-news-nophoto">'+esc(p.category||'')+'</span>')+'</span><span class="lhp-news-meta"><span class="lhp-news-date">'+esc(ds)+'</span>'+(p.category?'<span class="lhp-news-tag">'+esc(p.category)+'</span>':'')+'</span><span class="lhp-news-title">'+esc(p.title)+'</span></a>';` : ''}
       return '<a class="lhp-news-item" href="/hp/post/'+encodeURIComponent(p.id)+'"><span class="lhp-news-date">'+esc(ds)+'</span>'+(p.category?'<span class="lhp-news-tag">'+esc(p.category)+'</span>':'')+'<span class="lhp-news-title">'+esc(p.title)+'</span></a>';
     }).join('');
   }).catch(function(){list.innerHTML='<p class="lhp-empty">お知らせを読み込めませんでした。</p>';});
@@ -1606,7 +1616,7 @@ export function withPageTitle(html: string): string {
   return `${html.slice(0, at)}<h1${m[1]}>${m[2]}</h1>${html.slice(at + m[0].length)}`;
 }
 
-function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null; quickBar?: boolean }): string {
+function renderBlock(block: Block, ctx?: { heroLayout: string; accentColor: string; bookingUrl?: string; imagePriority?: boolean; abVariantFor?: (block: Block) => 'a' | 'b' | null; styleDirection?: string; theme?: ReadableTheme; pageTitle?: boolean; ads?: Affiliate | null; quickBar?: boolean; siteName?: string }): string {
   // 色の役割（lib/theme-roles.ts）は、テーマの CSS 変数がある作品でだけ使う
   const html = withoutBlanks(renderBlockInner(ctx?.theme ? resolveColorRoles(block) : block, ctx));
   if (!html) return '';
@@ -2260,6 +2270,10 @@ ${pageSwitchJs(firstPage.id)}
   const calmMotion = settings.motionProfile === 'calm';
   const theme = settings.design ? readableTheme(normalizeDesign(settings.design)) : undefined;
 
+  // 記事の一覧のならべ方・題の見せ方の CSS（使っている形の分だけ）
+  const parts = pages.flatMap((p) => p.blocks);
+  const own = [heroCss(parts.filter((b) => b.type === 'hero').map((b) => heroLook(b.data?.look))), newsCss(parts.filter((b) => b.type === 'news').map((b) => newsLook(b.data?.look)))].filter(Boolean).join('\n');
+
   // Page sections
   /* 画像の遅延読み込み・非同期デコード（loading未指定の <img> だけ）。
      ただし、最初に見えるページの1枚目は遅延させない（LCPがその分だけ遅れる）。
@@ -2316,7 +2330,7 @@ ${pageSwitchJs(firstPage.id)}
     // どちらでもないページは、最初に出てくる節の見出しを題にする（withPageTitle）
     const noHero = !page.blocks.some((x) => x.type === 'hero');
     const blocksHtml = withPageTitle(decoratePage(
-      page.blocks.map((b, at) => renderBlock(b, { ads, heroLayout, accentColor, abVariantFor, styleDirection, theme, pageTitle: noHero && at === 0, imagePriority: idx === 0, bookingUrl, quickBar: bar.length > 0 })).filter(Boolean).join('\n'),
+      page.blocks.map((b, at) => renderBlock(b, { ads, heroLayout, accentColor, abVariantFor, styleDirection, theme, pageTitle: noHero && at === 0, imagePriority: idx === 0, bookingUrl, quickBar: bar.length > 0, siteName })).filter(Boolean).join('\n'),
       idx === 0,
     ));
     return multiPage ? pageBox(idx, page.id, blocksHtml) : blocksHtml;
@@ -2465,6 +2479,7 @@ ${pageSwitchJs(firstPage.id)}
     'rounded':  { url: 'M+PLUS+Rounded+1c:wght@400;500;700;900', family: "'M PLUS Rounded 1c'" },
     'biz':      { url: 'BIZ+UDPGothic:wght@400;700', family: "'BIZ UDPGothic'" },
     'kaisei':   { url: 'Kaisei+Opti:wght@400;500;700;800', family: "'Kaisei Opti'" },
+    'klee':     { url: 'Klee+One:wght@400;600', family: "'Klee One'" },
   };
   const fontKey = settings.fontFamily || 'noto';
   const font = FONT_MAP[fontKey] || FONT_MAP['noto'];
@@ -2626,6 +2641,7 @@ ${splitHero && settings.design ? `@media(max-width:768px){.lhp-hero-split-img{--
 ${STYLE_EXTRAS[designStyle] ?? ''}
 </style>
 ${settings.design ? `<style>${designCss(settings.design)}</style>` : ''}
+${own ? `<style>${own}</style>` : ''}
 ${pages.some(p => p.blocks.some(b => isDirection(b.data.compositionStyle))) ? `<style>${COMPOSITION_CSS}</style>` : ''}
 ${styleDirection ? `<style>${STYLE_DIRECTION_CSS}</style>` : ''}
 ${bar.length ? `<style>${BAR_CSS}</style>` : ''}

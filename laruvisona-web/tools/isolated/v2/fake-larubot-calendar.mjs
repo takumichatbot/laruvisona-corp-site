@@ -2,7 +2,7 @@
   偽物の larubot：会社の人の予定表（Google・Outlook）を、予約とつなぐ口（2026-12-28）。手元の検証専用。形は larubot の「Web の返事 20」：
     GET /api/hp/v1/companies/{cid}/calendar/members                          会社の人と、つないでいるか（state：ok・not_connected・reconnect・unreadable）
     GET …/calendar/busy?member=&from=&to=[&except=]                          予定が入っている時間（62 日まで。題や相手は返さない）
-    POST …/calendar/events・PUT・DELETE …/calendar/events/{ref}               予定表に入れる・直す・消す（中身はいつも全部。state が ok の人だけ、本当に入る）
+    POST …/calendar/events・PUT・DELETE …/calendar/events/{ref}               予定表に入れる・直す・消す（中身はいつも全部。PUT は無ければ作る。event.state が ok の人だけ、本当に入る。いない人は 404。「Web の返事 22」）
   入れた予定も、その人の「予定が入っている時間」に数える（except で、その 1 件を除ける）
   試験の口（本物には無い）：POST /__test/calendar { reset }・{ down }（503）・{ cid, members }・{ cid, member, plans: [[始まり, 終わり]] }　GET /__test/calendar … 入っている予定と、呼ばれた口
 */
@@ -40,12 +40,11 @@ export function createCalendars({ exists = () => true } = {}) {
       if (typeof ref !== 'string' || !REF.test(ref)) return bad({ ref: '形' });
       const key = `${cid}|${ref}`;
       if (method === 'DELETE') { if (!db.events.has(key)) return [404, { error: 'not_found', error_description: '偽物の文' }]; db.events.delete(key); return [200, { deleted: true }]; }
-      if (method === 'PUT' && !db.events.has(key)) return [404, { error: 'not_found', error_description: '偽物の文' }];
       if (method !== 'PUT' && method !== 'POST') return [405, { error: 'method_not_allowed', error_description: '偽物の文' }];
       const wrong = {}; for (const k of ['title', 'description', 'location']) if (typeof body?.[k] !== 'string') wrong[k] = '文字'; for (const k of ['start', 'end']) if (!ISO.test(body?.[k] ?? '')) wrong[k] = '時差つきの時刻';
-      if (!stateOf(cid, body?.member)) wrong.member = '会社の人ではありません'; if (Object.keys(wrong).length) return bad(wrong);
+      if (!stateOf(cid, body?.member)) return [404, { error: 'not_found', error_description: '偽物の文：もう会社にいない' }]; if (Object.keys(wrong).length) return bad(wrong);
       const state = stateOf(cid, body.member); if (state === 'ok') db.events.set(key, { cid, ...body, ref });
-      return [method === 'POST' ? 201 : 200, { ref, state }];
+      return [method === 'POST' ? 201 : 200, { cid, event: { ref, state } }];
     },
   };
 }

@@ -12,7 +12,8 @@
 //     POST /api/hp/v1/store/credits               アプリ内課金：LARU CALL の追加の件数        hp.store.write
 //     GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  エージェンシーのクライアントの会社  hp.clients.write（「Web の返事 10」の 2 章）
 //     GET  /api/hp/v1/companies/{cid}/schedules   日程調整のリンクの一覧（「打ち合わせの予約」の節で選ぶ）     hp.schedules.read（「Web の返事 15」の 5 章・「Web の返事 21」の 1 章）
-//     POST /api/hp/v1/companies/{cid}/customers   HP に来た方を「お客さま」の名簿に入れる                    hp.forms.write（「Web の返事 20・21」。形は lib/laru-customers.ts）
+//     POST /api/hp/v1/companies/{cid}/customers   HP に来た方を「お客さま」の名簿に入れる・消す・配信停止を伝える  hp.forms.write（「Web の返事 20・21・22」。形は lib/laru-customers.ts）
+//     POST …/customers/look（名簿での段階を読む）・POST …/mail/stopped（LARUbot のメールで止めた方）             hp.forms.write（「Web の返事 22」）
 //     POST /api/hp/v1/companies/{cid}/sms   電話で受けた、メールの無いお客さまへのお知らせ       hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/sms.ts）
 //     GET  /api/hp/v1/companies/{cid}/calendar/members・busy、POST …/calendar/events・PUT・DELETE …/events/{ref}  担当者の予定表（Google・Outlook）  hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/staff-calendar.ts）
 //     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
@@ -138,6 +139,8 @@ export function parseForm(r: Record<string, unknown>): { created: boolean; form:
 }
 
 /* ── 担当者の予定表（Google・Outlook） ── */
+/** 名簿での、その方（読むだけ）。here：名簿にいる */
+export type CustomerSeen = { here: boolean; stage: string; tags: string[]; follow: string; followNote: string };
 export type CalendarMember = { id: number; name: string; state: string };
 export type CalendarEvent = { ref: string; member: number; start: string; end: string; title: string; description: string; location: string };
 
@@ -287,6 +290,36 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
       }
       return { sent: items.length - refused.length, refused };
     },
+    /** 名簿から、その 1 件を消す（HP で問い合わせを消した・サイトを消した）。ほかの記録がある方は残る。何度呼んでも同じ */
+    async dropCustomers(cid: string, refs: string[]): Promise<void> {
+      for (let i = 0; i < refs.length; i += CUSTOMERS_BATCH) {
+        if (i) await new Promise((done) => setTimeout(done, 220));
+        await call(`/companies/${encodeURIComponent(cid)}/customers`, { method: 'POST', body: { items: refs.slice(i, i + CUSTOMERS_BATCH).map((ref) => ({ ref, deleted: true })) } }, { scope: FORMS_SCOPE });
+      }
+    },
+    /** 名簿での、いまの段階・タグ・フォローの日（読むだけ。「Web の返事 22」の 2 章）。名簿にいない方は customer が null。画面で待っているので、短く待つ */
+    async lookCustomers(cid: string, refs: string[]): Promise<Map<string, CustomerSeen>> {
+      const out = new Map<string, CustomerSeen>();
+      for (let i = 0; i < refs.length; i += CUSTOMERS_BATCH) {
+        const r = await call(`/companies/${encodeURIComponent(cid)}/customers/look`, { method: 'POST', body: { refs: refs.slice(i, i + CUSTOMERS_BATCH) } }, { scope: FORMS_SCOPE, timeout: 6_000 });
+        if (!Array.isArray(r.items)) throw new LarubotApiError('invalid_response', 200);
+        for (const x of r.items.map(objOf)) if (typeof x.ref === 'string') out.set(x.ref, {
+          here: x.customer !== null && x.customer !== undefined, stage: typeof x.stage === 'string' ? x.stage : '', tags: Array.isArray(x.tags) ? x.tags.filter((t): t is string => typeof t === 'string') : [],
+          follow: typeof x.follow === 'string' ? x.follow : '', followNote: typeof x.follow_note === 'string' ? x.follow_note : '',
+        });
+      }
+      return out;
+    },
+    /** お知らせのメールを、LARUbot のほうで止めた方（この中の、だれか）。送る直前に聞く（「Web の返事 22」の 1 章の 4） */
+    async mailStopped(cid: string, emails: string[]): Promise<string[]> {
+      const out: string[] = [];
+      for (let i = 0; i < emails.length; i += 1000) {
+        const r = await call(`/companies/${encodeURIComponent(cid)}/mail/stopped`, { method: 'POST', body: { emails: emails.slice(i, i + 1000) } }, { scope: FORMS_SCOPE, timeout: 10_000 });
+        if (!Array.isArray(r.stopped)) throw new LarubotApiError('invalid_response', 200);
+        for (const x of r.stopped) if (typeof x === 'string') out.push(x.toLowerCase());
+      }
+      return out;
+    },
     /** 電話で受けた、メールの無いお客さまへのメッセージ（送るのは larubot）。status：sent・already・unknown（送れたか分からない＝もう頼まない） */
     async sms(cid: string, q: { ref: string; kind: string; when: string; service: string; staff: string; url?: string }): Promise<{ status: string }> {
       const r = await call(`/companies/${encodeURIComponent(cid)}/sms`, { method: 'POST', body: q }, { scope: FORMS_SCOPE });
@@ -316,19 +349,21 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
       const list = Array.isArray(r.busy) ? r.busy : Array.isArray(r.items) ? r.items : null;
       // 形が違うのに「予定なし」と読むと、予定のある時間に予約が入る
       if (!list) throw new LarubotApiError('invalid_response', 200);
-      return list.map(objOf).flatMap((x) => {
-        const start = Date.parse(String(x.start ?? '')), end = Date.parse(String(x.end ?? ''));
-        return Number.isFinite(start) && Number.isFinite(end) && end > start ? [{ start, end }] : [];
-      });
+      // state が ok のときだけ信じる。ほかは「空いている」ではなく「分からない」（「Web の返事 22」の 1 章）。つないでいない人は、見るものが無いだけなので、読めない扱いにしない
+      const state = typeof r.state === 'string' ? r.state : 'ok';
+      if (state === 'not_connected') return [];
+      if (state !== 'ok') throw new LarubotApiError(`calendar_${state}`.slice(0, 60), 200);
+      return list.map(objOf).map((x) => {
+        const start = Date.parse(String(x.start ?? x.from ?? '')), end = Date.parse(String(x.end ?? x.to ?? ''));
+        // 1 件でも時刻が読めなければ、「予定なし」と読まない（2026-12-28 の 21:30 まで、時刻の名前が違っていて、いつも空いて見えていた）
+        if (!Number.isFinite(start) || !Number.isFinite(end)) throw new LarubotApiError('invalid_response', 200);
+        return { start, end };
+      }).filter((x) => x.end > x.start);
     },
-    /** 予定表に入れる・直す（同じ ref は 1 つ。中身は、いつも全部送る） */
-    async putCalendarEvent(cid: string, ev: CalendarEvent): Promise<void> {
-      const one = `${calendarPath(cid, 'events')}/${encodeURIComponent(ev.ref)}`;
-      try { await call(one, { method: 'PUT', body: ev }, { scope: FORMS_SCOPE, timeout: 10_000 }); }
-      catch (e) {
-        if (!(e instanceof LarubotApiError && e.status === 404)) throw e;
-        await call(calendarPath(cid, 'events'), { method: 'POST', body: ev }, { scope: FORMS_SCOPE, timeout: 10_000 });
-      }
+    /** 予定表に入れる・直す（同じ ref は 1 つ。無ければ作られる。中身は、いつも全部送る）。答えの state が ok のときだけ、本当に書けている。その人がもう会社にいなければ 404 */
+    async putCalendarEvent(cid: string, ev: CalendarEvent): Promise<{ state: string }> {
+      const r = await call(`${calendarPath(cid, 'events')}/${encodeURIComponent(ev.ref)}`, { method: 'PUT', body: ev }, { scope: FORMS_SCOPE, timeout: 10_000 }), state = objOf(r.event).state ?? r.state;
+      return { state: typeof state === 'string' ? state : 'unknown' };
     },
     /** 予定表から消す（無ければ、済んだ扱い） */
     async deleteCalendarEvent(cid: string, ref: string): Promise<void> {
