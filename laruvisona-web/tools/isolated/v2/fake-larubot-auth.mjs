@@ -21,6 +21,7 @@ import { createAppScreens } from './fake-larubot-app-screens.mjs';
 import { createForms } from './fake-larubot-forms.mjs';
 import { createSiteForms } from './fake-larubot-site-forms.mjs';
 import { createSchedules } from './fake-larubot-schedules.mjs';
+import { createCustomers } from './fake-larubot-customers.mjs';
 import { markAi } from './fake-larubot-ai-marks.mjs';
 
 export const FAKE_TOTP = '123456';
@@ -92,7 +93,9 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   } });
   // 日程調整のリンクの一覧と、サイトに置く部品（/__test/schedules。fake-larubot-schedules.mjs）
   const schedules = createSchedules({ exists: (cid) => hpApi.exists(cid) });
-  const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now, siteForms, schedules,
+  // 「お客さま」の名簿に入れる口（/__test/customers。fake-larubot-customers.mjs）
+  const customers = createCustomers({ exists: (cid) => hpApi.exists(cid) });
+  const hpApi = createHpApi({ issuer, verifyAccess, web, companies: () => db.companies, now, siteForms, schedules, customers,
     people: { permOf: (sub, cid) => db.members.find((m) => m.cid === cid && larubotSub(m.lbUid) === sub)?.perm ?? null, count: (cid) => db.members.filter((m) => m.cid === cid).length } });
   // LARU SEO の記事の公開先と、記事を読む口（fake-larubot-seo.mjs。HP の鍵 x-laru-secret で確かめる）
   const seo = createSeo({ secret: hpSecret });
@@ -534,6 +537,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       }
       if (/^\/(static\/form\.js$|f\/)/.test(url.pathname)) { const p = await siteForms.public(req, url, rawBody); if (p) return p; }
       if (req.method === 'GET' && /^\/(static\/schedule\.js$|meet\/)/.test(url.pathname)) { const p = schedules.public(url.pathname); if (p) return p; }
+      if (route === 'POST /__test/customers') return [200, customers.test(JSON.parse(rawBody || '{}'))];
+      if (route === 'GET /__test/customers') return [200, customers.state()];
       if (route === 'POST /__test/schedules') return [200, schedules.test(JSON.parse(rawBody || '{}'))];
       if (route === 'GET /__test/schedules') return [200, schedules.state()];
       if (route === 'POST /__test/site-forms') { const r = siteForms.test(JSON.parse(rawBody || '{}')); return r ? [200, r] : [404, { error: 'not_found' }]; }
@@ -560,7 +565,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         db.members = [...db.members.filter((m) => !(m.cid === b.cid && m.lbUid === b.lbUid)), { cid: b.cid, lbUid: b.lbUid, perm: b.perm || 'admin' }];
         return [200, { ok: true }];
       }
-      if (route === 'POST /__test/reset') { hpApi.reset(); seo.reset(); appData.reset(); appScreens.reset(); forms.reset(); siteForms.reset(); schedules.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
+      if (route === 'POST /__test/reset') { hpApi.reset(); seo.reset(); appData.reset(); appScreens.reset(); forms.reset(); siteForms.reset(); customers.reset(); schedules.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
         if (req.method !== 'GET' && req.method !== 'HEAD') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }

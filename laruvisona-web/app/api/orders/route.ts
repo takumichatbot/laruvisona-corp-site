@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hpContext, type HpDb } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, siteOwner, siteWriteRefusal, type SiteOwner } from '@/lib/hp-account/scope';
+import { customerSoon } from '@/lib/hp-account/customers-sync';
 import { canMoveOrder, isOrderStatus, parseOrderUpdate, validOrderId } from '@/lib/order-contract';
 import { readContactBody } from '@/lib/contact-contract';
 import { sendBuyerMail } from '@/lib/shop-notification';
@@ -87,6 +88,8 @@ export async function PATCH(req: Request) {
   if (!changed || changed.length !== 1) {
     return NextResponse.json({ error: '別の画面で変更されました。読み直してください' }, { status: 409 });
   }
+  // LARU の「お客さま」の名簿の、この注文も（取り消した）
+  if (update.status === 'canceled') await customerSoon(ctx.service(), 'hp_orders', update.id);
   // 発送したことを、買った人へ知らせる（お店の名前で。送れなくても、状態は変わっている）
   const mailed = update.status === 'shipped' ? await sendBuyerMail(ctx.service() as unknown as SupabaseClient, update.id, 'shipped', update.tracking) : undefined;
   return NextResponse.json({ order: changed[0], ...(mailed === undefined ? {} : { mailed }) });

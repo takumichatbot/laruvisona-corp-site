@@ -12,8 +12,10 @@
 //     POST /api/hp/v1/store/credits               アプリ内課金：LARU CALL の追加の件数        hp.store.write
 //     GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  エージェンシーのクライアントの会社  hp.clients.write（「Web の返事 10」の 2 章）
 //     GET  /api/hp/v1/companies/{cid}/schedules   日程調整のリンクの一覧（「打ち合わせの予約」の節で選ぶ）     hp.schedules.read（「Web の返事 15」の 5 章・「Web の返事 21」の 1 章）
+//     POST /api/hp/v1/companies/{cid}/customers   HP に来た方を「お客さま」の名簿に入れる                    hp.forms.write（「Web の返事 20・21」。形は lib/laru-customers.ts）
 //     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
+import type { CustomerItem } from '../laru-customers';
 import { parseMeetings, type MeetingLinks } from '../meetings';
 import { hpKeysFromEnv, type HpKey } from './hp-keys';
 import { larubotConfigFromEnv } from './larubot-token';
@@ -131,6 +133,8 @@ export function parseForm(r: Record<string, unknown>): { created: boolean; form:
 }
 
 const STATUS_BATCH = 500;
+/** 名簿へ一度に送れる数 */
+export const CUSTOMERS_BATCH = 100;
 const STATES: PaymentsStateName[] = ['none', 'pending', 'ready', 'restricted'];
 const REASONS = ['applied', 'stale', 'duplicate'] as const;
 
@@ -253,6 +257,21 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
         if (!(e instanceof OAuthError && e.code === 'invalid_scope') && !(e instanceof LarubotApiError && e.status === 403)) throw e;
         return parseMeetings(await get(FORMS_SCOPE));
       }
+    },
+    /**
+     * HP に来た方を、会社の「お客さま」の名簿に入れる（100 件ずつ。同じ ref は 1 つ＝送り直すと、その 1 件が替わる）。
+     * 入れられなかった物（連絡先の形など）があっても 200 で、1 件ごとに分かる。refused：その ref
+     */
+    async customers(cid: string, items: CustomerItem[]): Promise<{ sent: number; refused: Array<{ ref: string; fields: unknown }> }> {
+      const refused: Array<{ ref: string; fields: unknown }> = [];
+      for (let i = 0; i < items.length; i += CUSTOMERS_BATCH) {
+        // 1 分に 300 回まで。何千人もいる会社の前からの分を送るときも、越えないように
+        if (i) await new Promise((done) => setTimeout(done, 220));
+        const part = items.slice(i, i + CUSTOMERS_BATCH);
+        const r = await call(`/companies/${encodeURIComponent(cid)}/customers`, { method: 'POST', body: { items: part } }, { scope: FORMS_SCOPE });
+        for (const x of (Array.isArray(r.items) ? r.items : Array.isArray(r.results) ? r.results : []).map(objOf)) if (x.ok === false) refused.push({ ref: String(x.ref ?? ''), fields: x.fields ?? x.error ?? null });
+      }
+      return { sent: items.length - refused.length, refused };
     },
     /** 消えた（閉じた・larubot に無い）会社の cid を、送った順で返す。500 件ずつ送る */
     async companiesGone(cids: string[]): Promise<string[]> {

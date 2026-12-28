@@ -74,7 +74,9 @@ export function MeetingAfter({ id, data, state, onData }: { id: string; data: Re
         </select>
         <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{AFTER_WORDS.hint}</p>
       </>)}
-      {note && <Note note={note} retry={state.retry} />}
+      {/* まだ 1 本も無い方には、できることを 1 行だけ。困っているとき（見つからない・止めてある・読めない）は、はっきり出す */}
+      {note?.tone === 'info' && <p className="m-0 text-[11px] leading-relaxed text-slate-500">{note.text}<a href={MEETING_WEB} target="_blank" rel="noopener noreferrer" className="ml-1 font-bold text-sky-700 underline">日程調整の画面を開く ↗</a></p>}
+      {note?.tone === 'warn' && <Note note={note} retry={state.retry} />}
     </div>
   );
 }
