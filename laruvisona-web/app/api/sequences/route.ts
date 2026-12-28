@@ -4,11 +4,14 @@ import { companyChangedRefusal, companyRefusal, ownerArg, siteOwner, siteWriteRe
 import { readPlan } from '@/lib/hp-account/plan';
 import { getSequenceLimit } from '@/lib/plan-limits';
 import {
-  parseSequenceCreate, parseSequencePatch, readSequenceBody, sequenceId, sequenceSiteId,
-  type SequenceRecord, type SequenceStep, type SequenceTrigger,
+  fromStored, parseSequenceCreate, parseSequencePatch, readSequenceBody, sequenceId, sequenceSiteId, sequenceTemplates, toStored,
+  type SequenceRecord, type StoredStep,
 } from '@/lib/sequence-contract';
+import { bookingPublicUrl } from '@/lib/scheduling/setup';
+import { linkedInbox } from '@/lib/site-form';
 
-type DbSequence = { id: string; name: string; trigger: SequenceTrigger; steps: SequenceStep[]; active: boolean; created_at: string };
+/** 表の形（trigger と、最初のメールの印。lib/sequence-contract.ts の toStored・fromStored で、画面の形と行き来する） */
+type DbSequence = { id: string; name: string; trigger: string; steps: StoredStep[]; active: boolean; created_at: string };
 
 // ログイン（今の形は Supabase、LARU アカウントの形は larubot のトークン）と、サイトが本人（会社）のものか。
 // 読むのは会社の人、作る・変える・消すのは admin と member（画面の会社 x-laru-cid が違えば 409）
@@ -45,7 +48,7 @@ async function sequenceQuota(
   if (limit === 0) {
     return { response: NextResponse.json({
       error: 'plan_required',
-      message: 'メールシーケンスは Lite 以上のプランでご利用いただけます。',
+      message: '自動で送るメールは、Lite 以上のプランで使えます。',
     }, { status: 403 }) };
   }
 
@@ -56,13 +59,14 @@ async function sequenceQuota(
   if ((count ?? 0) >= limit) {
     return { response: NextResponse.json({
       error: 'limit_reached',
-      message: `このプランで作成できるメールシーケンスは${limit}件までです。`,
+      message: `いまのプランで作れる自動メールは、${limit} 件までです。`,
     }, { status: 403 }) };
   }
   return {};
 }
 
-function output(row: DbSequence, count = 0, sent = { sentCount: 0, lastSentAt: null as string | null }): SequenceRecord {
+function output(stored: DbSequence, count = 0, sent = { sentCount: 0, lastSentAt: null as string | null }): SequenceRecord {
+  const row = fromStored(stored);
   return {
     id: row.id, name: row.name, trigger: row.trigger, steps: row.steps, active: row.active,
     enrolledCount: count, sentCount: sent.sentCount, lastSentAt: sent.lastSentAt, createdAt: row.created_at,
@@ -77,7 +81,7 @@ export async function GET(req: Request) {
   if (auth.response) return auth.response;
   const service = auth.ctx.service();
   const { data, error } = await service.from('hp_sequences').select('id,name,trigger,steps,active,created_at').eq('site_id', siteId).is('deleted_at', null).order('created_at');
-  if (error) return NextResponse.json({ error: 'ステップ配信の準備が完了していません' }, { status: 503 });
+  if (error) return NextResponse.json({ error: '読み込めませんでした。時間をおいて、もう一度お試しください。' }, { status: 503 });
   const rows = (data || []) as DbSequence[];
   const counts = new Map<string, number>();
   if (rows.length) {
@@ -105,8 +109,23 @@ export async function GET(req: Request) {
     }
   }
 
+  // よく使う形（お店の名前・予約のページ・Google の口コミのページを入れた文）と、予約表で受けているか
+  const [own, me, calendar] = await Promise.all([
+    service.from('sites').select('name,slug,custom_domain,settings_json').eq('id', siteId).maybeSingle(),
+    service.from('profiles').select('gmb_place_id').eq('id', auth.ctx.user.id).maybeSingle(),
+    service.from('hp_booking_calendars').select('on:config->enabled').eq('site_id', siteId).maybeSingle(),
+  ]);
+  const site = own.data as { name: string | null; slug: string | null; custom_domain: string | null; settings_json: unknown } | null, place = (me.data as { gmb_place_id?: string | null } | null)?.gmb_place_id ?? '';
+  const schedule = (calendar.data as { on?: unknown } | null)?.on === true;
   return NextResponse.json({
     sequences: rows.map(row => output(row, counts.get(row.id) || 0, sent.get(row.id) || { sentCount: 0, lastSentAt: null })),
+    templates: sequenceTemplates({
+      shop: site?.name?.trim() || '当店', ...(schedule && site ? { reserve: bookingPublicUrl(site) } : {}),
+      ...(/^[A-Za-z0-9_-]{10,300}$/.test(place) ? { review: `https://search.google.com/local/writereview?placeid=${place}` } : {}),
+    }),
+    schedule,
+    // お問い合わせの欄を LARUbot とつないでいる：届いた分は LARUbot に入り、お返事も LARUbot が送る
+    linked: !!linkedInbox(site?.settings_json),
   });
 }
 
@@ -119,9 +138,9 @@ export async function POST(req: Request) {
   const quota = await sequenceQuota(auth.ctx, auth.ctx.user.email, input.siteId);
   if (quota.response) return quota.response;
   const { data, error } = await auth.ctx.service().from('hp_sequences').insert({
-    id: input.id, site_id: input.siteId, user_id: auth.ctx.user.id, name: input.name, trigger: input.trigger, steps: input.steps, active: false,
+    id: input.id, site_id: input.siteId, user_id: auth.ctx.user.id, name: input.name, ...toStored(input.trigger, input.steps), active: false,
   }).select('id,name,trigger,steps,active,created_at').single();
-  if (error || !data) return NextResponse.json({ error: 'シーケンスを保存できませんでした' }, { status: 500 });
+  if (error || !data) return NextResponse.json({ error: '保存できませんでした。時間をおいて、もう一度お試しください。' }, { status: 500 });
   return NextResponse.json({ sequence: output(data as DbSequence) });
 }
 
@@ -141,19 +160,28 @@ export async function PATCH(req: Request) {
       p_site: siteId, ...ownerArg(auth.ctx.scope), p_sequence: id, p_active: updates.active,
     });
     if (rpcError) return NextResponse.json({ error: '更新できませんでした' }, { status: 500 });
-    if (!(result as { ok?: boolean } | null)?.ok) return NextResponse.json({ error: 'シーケンスが見つかりません' }, { status: 404 });
+    if (!(result as { ok?: boolean } | null)?.ok) return NextResponse.json({ error: 'この自動メールは、見つかりませんでした。' }, { status: 404 });
     const { data: row, error: readError } = await service.from('hp_sequences').select('id,name,trigger,steps,active,created_at')
       .eq('site_id', siteId).eq('id', id).single();
     if (readError || !row) return NextResponse.json({ error: '更新結果を確認できませんでした' }, { status: 500 });
     return NextResponse.json({ sequence: output(row as DbSequence) });
   }
+  // 「来店の次の日」の印は最初のメールに入っているので、きっかけか文だけを変えるときも、いまの内容と合わせて書く
+  let stored: { trigger?: string; steps?: StoredStep[] } = {};
+  if (updates.trigger !== undefined || updates.steps !== undefined) {
+    const now = await service.from('hp_sequences').select('trigger,steps').eq('site_id', siteId).eq('id', id).is('deleted_at', null).maybeSingle();
+    if (now.error) return NextResponse.json({ error: '更新できませんでした' }, { status: 500 });
+    if (!now.data) return NextResponse.json({ error: 'この自動メールは、見つかりませんでした。' }, { status: 404 });
+    const cur = fromStored(now.data as { trigger: string; steps: StoredStep[] });
+    stored = toStored(updates.trigger ?? cur.trigger, updates.steps ?? cur.steps);
+  }
   // 今の形は作った人のもの（user_id）。LARU アカウントの形は会社のサイトのもの（サイトは owner で確かめた）
-  let update = service.from('hp_sequences').update({ ...updates, updated_at: new Date().toISOString() })
+  let update = service.from('hp_sequences').update({ ...updates, ...stored, updated_at: new Date().toISOString() })
     .eq('site_id', siteId).eq('id', id);
   if (auth.ctx.scope.mode === 'supabase') update = update.eq('user_id', auth.ctx.user.id);
   const { data, error } = await update.is('deleted_at', null).select('id,name,trigger,steps,active,created_at');
   if (error) return NextResponse.json({ error: '更新できませんでした' }, { status: 500 });
-  if (data?.length !== 1) return NextResponse.json({ error: 'シーケンスが見つかりません' }, { status: 404 });
+  if (data?.length !== 1) return NextResponse.json({ error: 'この自動メールは、見つかりませんでした。' }, { status: 404 });
   return NextResponse.json({ sequence: output(data[0] as DbSequence) });
 }
 
@@ -168,6 +196,6 @@ export async function DELETE(req: Request) {
     p_site: siteId, ...ownerArg(auth.ctx.scope), p_sequence: id,
   });
   if (error) return NextResponse.json({ error: '削除できませんでした' }, { status: 500 });
-  if (!(data as { ok?: boolean } | null)?.ok) return NextResponse.json({ error: 'シーケンスが見つかりません' }, { status: 404 });
+  if (!(data as { ok?: boolean } | null)?.ok) return NextResponse.json({ error: 'この自動メールは、見つかりませんでした。' }, { status: 404 });
   return NextResponse.json({ ok: true });
 }

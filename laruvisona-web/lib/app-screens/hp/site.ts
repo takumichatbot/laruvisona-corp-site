@@ -80,7 +80,7 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: bo
     { title: '顧客', rows: [
       { id: 'crm', title: 'CRM', sub: '未対応・対応中・成約の段階・今月の成約率・フォローアップ', screen: 'hp.crm' },
       { id: 'newsletter', title: 'メール', sub: '登録者への一斉送信・開封率・配信の停止', screen: 'hp.newsletter' },
-      { id: 'sequences', title: '自動で送るメール', sub: '問い合わせ・予約のあとに、決めた順に送る（シーケンス）', screen: 'hp.sequences' },
+      { id: 'sequences', title: '自動で送るメール', sub: '来店のお礼・予約や問い合わせのあとのご案内', screen: 'hp.sequences' },
       { id: 'members', title: '会員管理', sub: '会員限定ページの会員', screen: 'hp.members' },
     ] },
     { title: 'サイト', rows: [

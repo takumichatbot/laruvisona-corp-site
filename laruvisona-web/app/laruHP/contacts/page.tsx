@@ -106,7 +106,7 @@ function deliveryWarning(extra: Record<string, string> | null | undefined): stri
 }
 
 /** 画面に出す追加の項目（控え番号・CRM の値・送った返信の控えは、ここには出さない） */
-const HIDDEN_EXTRA = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'ab_variant']);
+const HIDDEN_EXTRA = new Set(['owner_email_id', 'customer_email_id', 'crm_status', 'crm_note', 'followup_at', 'last_replied_at', 'replies', 'ab_variant', 'appointment_id']);
 const shownExtra = (extra: Record<string, unknown> | null | undefined) =>
   Object.entries(extra ?? {}).filter(([k, v]) => !k.startsWith('webhook') && !HIDDEN_EXTRA.has(k) && v !== null && v !== '' && typeof v !== 'object');
 

@@ -2,12 +2,13 @@
   HP：顧客（Web の /laruHP/crm・/laruHP/newsletter・/laruHP/sequences・/laruHP/members と同じ仕事）。2026-12-17
   ・CRM：今月の数字（問い合わせ・成約・成約率・フォローアップ）と、段階ごと（未対応・対応中・成約）の一覧。段階を進める。1 件は「問い合わせ」の画面で開く
   ・メール：登録者（有効・解除済み）・一斉送信（送信セグメント・A/Bテスト・送る前の確かめ）・送信履歴（開封率・クリック率・到達率）・配信の一時停止と再開
-  ・シーケンス：一覧・作成と編集（開始トリガー・メールステップ）・有効と停止・顧客を登録・削除
+  ・自動で送るメール（シーケンス）：一覧・よく使う形から作る・作成と編集（いつ送り始めるか・送るメール）・動かす／止める・選んだ人に送る・削除
   ・会員管理：一覧（有料・無料）・削除（管理者だけ）
   読み書きは、今ある API をそのまま使う。言葉は、専門の言葉（セグメント・トリガー・ステップなど）を使わずに書く（2026-12-23）。一斉送信は、公開と同じく会社の管理者だけ（API が止める。画面には、できる人にだけ出す）。
 */
 import { randomUUID } from 'node:crypto';
 import { getSequenceLimit } from '@/lib/plan-limits';
+import { isSequenceTrigger, SEQUENCE_TRIGGERS, type SequenceTemplate, type SequenceTrigger } from '@/lib/sequence-contract';
 import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   count, doPath, fieldError, invalid, isUuid, longDate, notFound, oneLine, shortTime, tokyoYmd, toScreen, vBool, vItems, vText,
@@ -243,34 +244,44 @@ async function composeScreen(e: Env, o: { draft?: Draft; note?: string } = {}): 
 /* ── シーケンス（ステップ配信） ── */
 type Step = { delay: number; subject: string; body: string };
 type Sequence = { id: string; name: string; trigger: string; steps: Step[]; active: boolean; enrolledCount: number; sentCount: number; lastSentAt: string | null; createdAt: string };
-const TRIGGERS = [{ value: 'contact_form', label: '問い合わせが届いたとき' }, { value: 'booking', label: '予約が入ったとき' }, { value: 'manual', label: '自分で選んだ人に送る' }];
+const TRIGGERS = (Object.keys(SEQUENCE_TRIGGERS) as SequenceTrigger[]).map((value) => ({ value, label: SEQUENCE_TRIGGERS[value] }));
 const triggerLabel = (t: string) => TRIGGERS.find((x) => x.value === t)?.label ?? t;
 const SEQ_ID = /^[A-Za-z0-9_-]{1,80}$/;
-/** 新しく作るときの初めの文。直さずに送っても困らない 2 通だけ（Web の 3 通目「特別なご案内をお送りします...」は、中身を書く前提の文なので入れない） */
-const DEFAULT_STEPS: Step[] = [
-  { delay: 0, subject: 'お問い合わせありがとうございます', body: '{{name}}様\n\nこの度はお問い合わせいただき、ありがとうございます。\n内容を確認の上、担当者よりご連絡いたします。\n\n引き続きよろしくお願いいたします。' },
-  { delay: 72, subject: 'その後いかがでしょうか', body: '{{name}}様\n\n先日はお問い合わせいただき、ありがとうございました。\nその後いかがでしょうか。\n\nご不明な点がございましたら、お気軽にご連絡ください。' },
-];
+/** 何も無いところから作るときの、はじめの 1 通 */
+const BLANK_STEPS: Step[] = [{ delay: 0, subject: '', body: '{{name}}様\n\n' }];
 const delayText = (h: number) => (h === 0 ? 'すぐ' : h % 24 === 0 ? `${h / 24}日後` : `${h}時間後`);
 
-async function sequencesOf(e: Env, site: string): Promise<Sequence[]> {
+/** templates：よく使う形（お店の名前や予約のページを入れた文）・schedule：予約表で受けているか・linked：お問い合わせの欄を LARUbot とつないでいるか */
+type SequenceView = { list: Sequence[]; templates: SequenceTemplate[]; schedule: boolean; linked: boolean };
+async function sequenceView(e: Env, site: string): Promise<SequenceView> {
   const r = await e.api('GET', `/api/sequences?siteId=${site}`);
   if (r.status === 404) throw notFound('サイトが見つかりませんでした。');
   const d = need(r, '読み込めませんでした。時間をおいて、もう一度お試しください。');
-  return Array.isArray(d.sequences) ? d.sequences as Sequence[] : [];
+  return { list: Array.isArray(d.sequences) ? d.sequences as Sequence[] : [], templates: Array.isArray(d.templates) ? d.templates as SequenceTemplate[] : [], schedule: d.schedule === true, linked: d.linked === true };
 }
-async function sequenceOf(e: Env, site: string): Promise<Sequence> {
+const sequencesOf = async (e: Env, site: string): Promise<Sequence[]> => (await sequenceView(e, site)).list;
+/** そのきっかけで知っておくこと（Web の画面と同じ） */
+function sequenceNotes(trigger: string, v: Pick<SequenceView, 'schedule' | 'linked'>, site: string): Block[] {
+  if (trigger === 'visit') return [
+    ...(v.schedule ? [] : [{ type: 'note' as const, tone: 'warn' as const, text: '「空いている時間から選んでもらう」予約の受け付けを始めると、動きます。', action: { label: '予約を開く', open: toScreen('hp.booking', { site }) } }]),
+    { type: 'text', title: '来店の次の日に送るメール', text: ['・予約の終わった次の日の、朝 10 時ごろに送ります。同じ方には、30 日に 1 回までです', '・取り消した予約には送りません。ご来店が無かったときは、その日のうちに、予約を取り消してください', '・2 通目からは、次の予約が入った方には送りません'].join('\n') },
+  ];
+  if (trigger === 'booking') return [{ type: 'text', title: '予約が入ったときに送るメール', text: ['・ご予約の確認のメールは、別に届きます。行き方や持ち物など、確認と重ならないことを書いてください', '・予約が取り消されたら、残りのメールは止まります'].join('\n') }];
+  if (trigger === 'contact_form' && v.linked) return [{ type: 'note', tone: 'warn', text: 'お問い合わせの欄を LARUbot とつないでいるので、届いた方へのお返事は、LARUbot の「自動のお返事」が送ります。この自動メールは動きません。' }];
+  return [];
+}
+async function sequenceOf(e: Env, site: string, list?: Sequence[]): Promise<Sequence> {
   if (!SEQ_ID.test(e.params.id ?? '')) throw notFound('この自動メールは、見つかりませんでした。');
-  const s = (await sequencesOf(e, site)).find((x) => x.id === e.params.id);
+  const s = (list ?? await sequencesOf(e, site)).find((x) => x.id === e.params.id);
   if (!s) throw notFound('この自動メールは、見つかりませんでした（消されたか、別のサイトのものです）。');
   return s;
 }
 
 async function sequencesScreen(e: Env): Promise<Screen> {
   const site = await siteSummary(e);
-  const [list, plan] = await Promise.all([sequencesOf(e, site.id), planOf(e)]);
+  const [{ list, templates }, plan] = await Promise.all([sequenceView(e, site.id), planOf(e)]);
   const write = canWrite(e.ctx);
-  const limit = getSequenceLimit(plan.plan);
+  const limit = getSequenceLimit(plan.plan), more = write && limit > 0 && list.length < limit;
   const blocks: Block[] = [];
   if (limit === 0) blocks.push({ type: 'note', tone: 'info', text: '自動で送るメールは、Lite 以上のプランで使えます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
   else if (list.length >= limit) blocks.push({ type: 'note', tone: 'info', text: `いまのプランで作れるのは、${limit} 件までです。` });
@@ -284,11 +295,12 @@ async function sequencesScreen(e: Env): Promise<Screen> {
       open: toScreen('hp.sequence', { site: site.id, id: s.id }),
     })),
     empty: 'まだありません。問い合わせや予約のあとに、お礼やご案内のメールを自動で送れます。',
-    ...(write && limit > 0 && list.length < limit ? { add: { label: '自動で送るメールを作る', open: toScreen('hp.sequence', { site: site.id, id: 'new' }) } } : {}),
+    ...(more ? { add: { label: '何も無いところから作る', open: toScreen('hp.sequence', { site: site.id, id: 'new' }) } } : {}),
   });
+  if (more && templates.length) blocks.push({ type: 'list', id: 'templates', title: 'よく使う形から作る', items: templates.map((t) => ({ id: t.trigger, title: t.name, sub: t.hint, open: toScreen('hp.sequence', { site: site.id, id: 'new', from: t.trigger }) })) });
   blocks.push({
     type: 'text', title: 'しくみ',
-    text: ['問い合わせか予約が入ると、決めた順にメールを送ります', '同じきっかけのものが 2 つ動いているときは、上のものだけを送ります', '「自分で選んだ人に送る」は、開いてお客さまを選ぶと送り始めます', 'うまく送れなかったときは、時間をおいて 5 回まで送り直します'].map((s) => `・${s}`).join('\n'),
+    text: ['決めたとき（予約が入った・来店の次の日など）になると、決めた順にメールを送ります', '同じきっかけのものが 2 つ動いているときは、上のものだけを送ります', '「自分で選んだ人に送る」は、開いてお客さまを選ぶと送り始めます', 'うまく送れなかったときは、時間をおいて 5 回まで送り直します'].map((s) => `・${s}`).join('\n'),
   });
   return { screen: 'hp.sequences', title: '自動で送るメール', sub: site.name, blocks };
 }
@@ -296,7 +308,9 @@ async function sequencesScreen(e: Env): Promise<Screen> {
 async function sequenceScreen(e: Env): Promise<Screen> {
   const site = await siteSummary(e);
   const creating = e.params.id === 'new';
-  const s = creating ? null : await sequenceOf(e, site.id);
+  const view = await sequenceView(e, site.id);
+  const s = creating ? null : await sequenceOf(e, site.id, view.list);
+  const from = creating ? view.templates.find((t) => t.trigger === e.params.from) ?? null : null;
   const write = canWrite(e.ctx);
   const blocks: Block[] = [];
   if (s) {
@@ -325,17 +339,19 @@ async function sequenceScreen(e: Env): Promise<Screen> {
       if (!s.active) blocks.push({ type: 'note', tone: 'info', text: '「動かす」を押すと、送り始めます。お客さまを選んで送ることもできます。' });
     }
   }
-  const steps = s?.steps ?? DEFAULT_STEPS;
+  const steps = s?.steps ?? from?.steps ?? BLANK_STEPS, trigger = s?.trigger ?? from?.trigger ?? 'manual';
+  blocks.push(...sequenceNotes(trigger, view, site.id));
   blocks.push({
     type: 'form', id: 'sequence', title: creating ? '自動で送るメール' : '内容',
     fields: [
-      { key: 'name', label: '名前（お客さまには見えません）', type: 'text', value: s?.name ?? '', required: true, max: 100, placeholder: '例：問い合わせのお礼', readonly: !write },
-      { key: 'trigger', label: 'いつ送り始めるか', type: 'select', value: s?.trigger ?? 'contact_form', required: true, options: TRIGGERS, readonly: !write },
+      { key: 'name', label: '名前（お客さまには見えません）', type: 'text', value: s?.name ?? from?.name ?? '', required: true, max: 100, placeholder: '例：来店のお礼', readonly: !write },
+      { key: 'trigger', label: 'いつ送り始めるか', type: 'select', value: trigger, required: true, options: TRIGGERS, readonly: !write },
       { key: 'steps', label: '送るメール（上から順に）', type: 'repeat', item_label: 'メール', add_label: 'メールを足す', min: 1, max: 20, readonly: !write,
-        help: '1 通目は、すぐに送ります。2 通目からは、前のメールの何時間後かを入れます（1 日後は 24、3 日後は 72）。文の中の {{name}} は、お客さまのお名前に置き換わります。',
-        value: steps.map((x) => ({ delay: x.delay, subject: x.subject, body: x.body })),
+        help: '1 通目は、すぐに（来店の次の日に送るものは、朝 10 時ごろに）送ります。2 通目からは、前のメールの何日後かを入れます。文の中の {{name}} は、お客さまのお名前に替わります。メールの下には、お店の名前・電話番号・住所と、「このお知らせを止める」が付きます。',
+        value: steps.map((x) => ({ ...(x.delay > 0 && x.delay % 24 === 0 ? { delay: x.delay / 24, unit: 'day' } : { delay: x.delay, unit: 'hour' }), subject: x.subject, body: x.body })),
         fields: [
-          { key: 'delay', label: '前のメールの何時間後か（2 通目から）', type: 'number', min: 0, max: 8760, step: 1, unit: '時間' },
+          { key: 'delay', label: '前のメールの、どれくらい後か（2 通目から）', type: 'number', min: 0, max: 8760, step: 1 },
+          { key: 'unit', label: '単位', type: 'select', value: 'day', options: [{ value: 'day', label: '日後' }, { value: 'hour', label: '時間後' }] },
           { key: 'subject', label: '件名', type: 'text', required: true, max: 200 },
           { key: 'body', label: '本文', type: 'textarea', required: true, max: 50_000, placeholder: '{{name}}様' },
         ] },
@@ -356,7 +372,7 @@ function sequenceBody(e: OpEnv): { name: string; trigger: string; steps: Step[] 
   if (!name) throw fieldError('name', '名前を入れてください。');
   if (name.length > 100) throw fieldError('name', '100 字までです。');
   const trigger = vText(e.values, 'trigger') ?? 'contact_form';
-  if (!TRIGGERS.some((t) => t.value === trigger)) throw fieldError('trigger', 'いつ送り始めるかを選んでください。');
+  if (!isSequenceTrigger(trigger)) throw fieldError('trigger', 'いつ送り始めるかを選んでください。');
   const rows = vItems(e.values, 'steps') ?? [];
   if (rows.length < 1 || rows.length > 20) throw fieldError('steps', 'メールは、1〜20 通にしてください。');
   const steps = rows.map((row, i) => {
@@ -365,9 +381,9 @@ function sequenceBody(e: OpEnv): { name: string; trigger: string; steps: Step[] 
     if (!subject || subject.length > 200) throw fieldError('steps', `${i + 1} 通目の件名を確かめてください。`);
     if (!body || body.length > 50_000) throw fieldError('steps', `${i + 1} 通目の本文を確かめてください。`);
     // 1 通目は、いつも即時
-    const raw = i === 0 ? 0 : row.delay === null || row.delay === undefined || row.delay === '' ? NaN : row.delay;
-    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw > 8760) throw fieldError('steps', `${i + 1} 通目を、前のメールの何時間後に送るかを入れてください。`);
-    return { delay: raw, subject, body };
+    const raw = i === 0 ? 0 : row.delay === null || row.delay === undefined || row.delay === '' ? NaN : row.delay, hours = typeof raw === 'number' ? raw * (i > 0 && row.unit === 'day' ? 24 : 1) : NaN;
+    if (!Number.isInteger(hours) || hours < 0 || hours > 8760) throw fieldError('steps', `${i + 1} 通目を、前のメールのどれくらい後に送るかを入れてください（1 年まで）。`);
+    return { delay: hours, subject, body };
   });
   return { name, trigger, steps };
 }

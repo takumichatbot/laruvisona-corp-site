@@ -1012,10 +1012,13 @@ await check('シーケンス：作成（初めの 2 通）→ 有効 → 顧客�
   eq(r.status, 200, `状態 ${r.text.slice(0, 200)}`);
   const add = block(r.json, 'list', (b) => b.id === 'sequences').add;
   eq(add.open.params.id, 'new', '作成の入口');
-  const form = block((await screen('hp.sequence', { ...S, id: 'new' })).json, 'form');
+  // よく使う形：問い合わせのお礼・予約した方へ・来店のお礼。何も無いところからも作れる
+  eq(block(r.json, 'list', (b) => b.id === 'templates').items.map((x) => x.open.params.from).join(), 'visit,booking,contact_form', 'よく使う形');
+  eq(block((await screen('hp.sequence', { ...S, id: 'new' })).json, 'form').fields.find((f) => f.key === 'steps').value.length, 1, '何も無いところから');
+  const form = block((await screen('hp.sequence', { ...S, id: 'new', from: 'contact_form' })).json, 'form');
   const steps = form.fields.find((f) => f.key === 'steps');
   eq(steps.value.length, 2, '初めのメール 2 通');
-  eq(steps.value[1].delay, 72, '2 通目の間隔');
+  eq([steps.value[1].delay, steps.value[1].unit].join(), '3,day', '2 通目の間隔');
   const noName = await press(form.submit, { values: { name: '', trigger: 'manual', steps: steps.value } });
   assert(noName.status === 400 && noName.json.fields?.name, `名前の断り ${noName.text.slice(0, 200)}`);
   const badStep = await press(form.submit, { values: { name: 'x', trigger: 'manual', steps: [{ delay: 0, subject: '', body: 'b' }] } });

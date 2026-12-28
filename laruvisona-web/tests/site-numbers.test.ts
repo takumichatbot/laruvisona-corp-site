@@ -87,6 +87,7 @@ test('数え方：日本の日付・前の期間・予約はサイトから入�
     contacts: [
       row({ type: 'contact', created_at: at('2026-12-28T00:10:00') }), row({ type: 'contact', created_at: at('2026-12-22T00:00:00') }), row({ type: 'booking', created_at: at('2026-12-27T12:00:00') }),
       row({ type: 'contact', created_at: at('2026-12-21T23:59:00') }), row({ type: 'contact', created_at: at('2026-12-14T12:00:00') }), { site_id: 'x', type: 'contact', created_at: at('2026-12-28T00:10:00') },
+      row({ type: 'booking', created_at: at('2026-12-28T09:00:00'), extra_fields: { appointment_id: 'a1' } }),
     ],
     hp_booking_events: [
       row({ action: 'created', via: null, created_at: at('2026-12-28T09:00:00') }), row({ action: 'created', via: 'web', created_at: at('2026-12-27T09:00:00') }),
