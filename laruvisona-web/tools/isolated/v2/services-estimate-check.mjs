@@ -60,7 +60,8 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
   await check('相談のボタン：選んだ内容が、フォームの「お問い合わせ内容」に入る形で開き直す。問い合わせ欄へ移る', async () => {
     await p.locator('input[name="estimate-kind"][value="homepage"]').check({ force: true });   // ホームページを作りたい・作り直したい
     for (let i = 0; i < 3; i++) await p.locator('button[aria-label="1 つ増やす"]').click();   // 5 → 8 ページ
-    const result = await p.locator('#estimate-result').innerText();
+    await p.waitForTimeout(900);   // 金額が動き終わるまで
+    const result = (await p.locator('#estimate-result').innerText()).replace(/\s+/g, ' ').replace(/ 〜/g, '〜');
     is(result.includes('押すと、選んだ内容を下のお問い合わせフォームに入れます。'), 'ボタンの下の説明');
     // 大きさで金額を足す（2026-12-24）：5 ページまで ¥250,000、6 ページ目から 1 ページ ¥50,000
     is(/¥400,000〜/.test(result) && result.includes('6 ページ目から 1 ページ ¥50,000 × 3 ページ'), `8 ページの目安と、その出どころ：${result.replace(/\s+/g, ' ').slice(0, 300)}`);

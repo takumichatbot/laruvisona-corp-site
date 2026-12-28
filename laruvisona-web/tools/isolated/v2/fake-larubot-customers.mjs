@@ -13,7 +13,7 @@ export function createCustomers({ exists = () => true } = {}) {
     if (!Number.isFinite(Date.parse(x?.at ?? ''))) out.at = '時刻の形';
     if (!x?.email && !x?.phone) out.email = 'メールアドレスか電話番号が要ります';
     if (x?.amount !== undefined && !Number.isInteger(x.amount)) out.amount = '数';
-    if (x?.url !== undefined && !/^https:\/\//.test(x.url)) out.url = 'https の URL';
+    if (x?.url !== undefined && !/^https:\/\/|^http:\/\/127\.0\.0\.1:/.test(x.url)) out.url = 'https の URL';   // 手元は http
     for (const [k, max] of [['name', 100], ['company', 100], ['title', 200]]) if (x?.[k] !== undefined && (typeof x[k] !== 'string' || [...x[k]].length > max)) out[k] = '長すぎます';
     return Object.keys(out).length ? out : null;
   };
