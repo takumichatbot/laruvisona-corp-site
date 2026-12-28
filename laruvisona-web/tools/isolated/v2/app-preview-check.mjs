@@ -59,7 +59,8 @@ await check('保存してある内容のプレビュー：新しい節・地図�
   await p.getByTestId('preview-overlay').waitFor();
   const f = p.frameLocator('[data-testid="preview-frame"]');
   await f.locator('h1').first().waitFor();
-  const text = (await f.locator('body').innerText()).replace(/\s+/g, ' ');
+  // 見出しには、折り返しの印（幅の無い空白）が入る（lib/phrase.ts。公開したページと同じ）
+  const raw = (await f.locator('body').innerText()), text = raw.replaceAll('\u200b', '').replace(/\s+/g, ' '); is(raw.includes('\u200b'), '見出しに、折り返しの印が無い');
   for (const w of ['記事が新しい順に並びます', 'ショップの商品が並びます', '登録する', '会員の方だけが読めます', '公開したページでは、ここに動画が出ます。', 'ビフォー', 'Instagram の新しい投稿がならびます', '公開したページでは、ここに地図が出ます。（印の場所：東京都足立区千住1-1-1）', 'お問い合わせ', '外壁の塗り替え', '屋根工事', '現地調査', '東京都足立区千住 1-1-1']) is(text.includes(w), `「${w}」が無い：${text.slice(0, 900)}`);
   is(!text.includes('ひみつの文章'), '会員だけの文章は出さない');
   // 足した 4 つの節：スライドは 2 枚・カードのリンク・流れの番号・会社概要は内容のある行だけ（電話番号は押せる形）
@@ -94,7 +95,7 @@ await check('ページがいくつもあるサイト：見るページを上の�
   await f().locator('text=会社のこと').waitFor();
   is(!(await f().locator('.lhp-hero h1').isVisible()), '選んだページだけ');
   // 「最初の画面」の無いページは、最初の節の見出しがページの題（h1）になる（見た目は変わらない）
-  is((await f().locator('h1:visible').allInnerTexts()).join('|') === '会社のこと', `ページの題：${(await f().locator('h1:visible').allInnerTexts()).join('|')}`);
+  is((await f().locator('h1:visible').allInnerTexts()).join('|').replaceAll('\u200b', '') === '会社のこと', `ページの題：${(await f().locator('h1:visible').allInnerTexts()).join('|')}`);
   is((await p.getByTestId('preview-page-1').getAttribute('aria-pressed')) === 'true', '選んだボタンに印');
   await p.waitForTimeout(400); await p.screenshot({ path: `${OUT}/2-pages.png` });
   await p.getByTestId('preview-close').click();
