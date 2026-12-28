@@ -28,8 +28,9 @@ async function activeOf(db: Db, siteId: string, trigger: SequenceTrigger): Promi
   if (r.error) { console.error('[sequences] could not be read:', r.error.code); return null; }
   return ((r.data ?? []) as Row[]).map(fromStored).find((x) => x.trigger === trigger)?.id ?? null;
 }
-export async function enroll(db: Db, siteId: string, contactId: string, sequenceId: string, at = new Date()): Promise<'added' | 'already' | 'error'> {
-  const r = await db.from('hp_sequence_enrollments').upsert({ site_id: siteId, contact_id: contactId, sequence_id: sequenceId, next_send_at: at.toISOString() }, { onConflict: 'site_id,sequence_id,contact_id', ignoreDuplicates: true }).select('id');
+/** at：いつ送るか・step：何通めから（0＝1 通めから） */
+export async function enroll(db: Db, siteId: string, contactId: string, sequenceId: string, at = new Date(), step = 0): Promise<'added' | 'already' | 'error'> {
+  const r = await db.from('hp_sequence_enrollments').upsert({ site_id: siteId, contact_id: contactId, sequence_id: sequenceId, next_send_at: at.toISOString(), ...(step ? { step_index: step } : {}) }, { onConflict: 'site_id,sequence_id,contact_id', ignoreDuplicates: true }).select('id');
   if (r.error) { console.error('[sequences] enrollment failed:', r.error.code); return 'error'; }
   return r.data?.length ? 'added' : 'already';
 }
@@ -58,29 +59,34 @@ export async function followBooking(db: Db, siteId: string, action: string, a: A
   if (id && await bookingContact(db, siteId, a)) await enroll(db, siteId, a.id, id);
 }
 /**
- * 来店の次の日：きのう終わった予約の方へ、送り始める。15 分ごとに呼ばれ、朝 10 時より前は何もしない。
- * 同じ方には 30 日に 1 回まで（毎週来る方に、毎回届かないように）。取り消した予約・受け付けない時間・メールの無い方には送らない
+ * 来店の次の日：きのう終わった予約の方へ、送り始める。15 分ごとに呼ばれ、朝 10 時より前は何もしない。返すのは、お礼を送り始めた人の数。
+ * お礼（1 通め）は、同じ方には 30 日に 1 回まで（毎週来る方に、毎回届かないように）。そのときも、2 通め（次のご案内）は、いちばん新しい来店から数えて送る。
+ * 取り消した予約・受け付けない時間・メールの無い方には送らない
  */
 export async function enrollVisits(db: Db, now = new Date()): Promise<number> {
   if (new Date(now.getTime() + 9 * 3_600_000).getUTCHours() < VISIT_HOUR) return 0;
   const r = await db.from('hp_sequences').select('id,site_id,trigger,steps').eq('trigger', 'booking').eq('steps->0->>after', 'visit').eq('active', true).is('deleted_at', null).order('created_at');
   if (r.error) { console.error('[sequences] visits could not be read:', r.error.code); return 0; }
-  const first = new Map<string, string>();
-  for (const s of (r.data ?? []) as Row[]) if (!first.has(s.site_id)) first.set(s.site_id, s.id);
+  const first = new Map<string, Row>();
+  for (const s of (r.data ?? []) as Row[]) if (!first.has(s.site_id)) first.set(s.site_id, s);
   const until = dayStart(jstDay(now)), from = new Date(Date.parse(until) - DAY).toISOString(), gap = new Date(now.getTime() - VISIT_GAP_DAYS * DAY).toISOString();
   let n = 0;
-  for (const [siteId, sequenceId] of first) {
-    const [visits, recent] = await Promise.all([
+  for (const [siteId, s] of first) {
+    const [visits, thanked] = await Promise.all([
       db.from('hp_appointments').select('id,name,email,phone,service_name,staff_name,starts_at').eq('site_id', siteId).eq('status', 'confirmed').neq('service_id', BLOCK).neq('email', '').gte('ends_at', from).lt('ends_at', until).order('ends_at').limit(1000),
-      db.from('hp_sequence_enrollments').select('contact_id,contacts!inner(email)').eq('site_id', siteId).eq('sequence_id', sequenceId).gte('created_at', gap).limit(10_000),
+      db.from('hp_sequence_deliveries').select('hp_sequence_enrollments!inner(site_id,sequence_id,contacts!inner(email))').eq('step_index', 0).eq('hp_sequence_enrollments.site_id', siteId).eq('hp_sequence_enrollments.sequence_id', s.id).gte('sent_at', gap).limit(10_000),
     ]);
-    if (visits.error || recent.error) { console.error('[sequences] visits could not be read:', (visits.error ?? recent.error).code); continue; }
-    const seen = new Set(((recent.data ?? []) as Array<{ contacts: { email: string } | Array<{ email: string }> }>).map((x) => String([x.contacts].flat()[0]?.email ?? '').toLowerCase()));
+    if (visits.error || thanked.error) { console.error('[sequences] visits could not be read:', (visits.error ?? thanked.error).code); continue; }
+    const one = <T,>(v: T | T[] | null | undefined): T | undefined => [v].flat()[0] as T | undefined;
+    type Sent = { hp_sequence_enrollments: { contacts: { email: string } | Array<{ email: string }> } | Array<{ contacts: { email: string } | Array<{ email: string }> }> };
+    const seen = new Set(((thanked.data ?? []) as Sent[]).map((x) => String(one(one(x.hp_sequence_enrollments)?.contacts)?.email ?? '').toLowerCase()));
+    const next = s.steps?.[1] ? new Date(now.getTime() + Math.max(0, Number(s.steps[1].delay) || 0) * 3_600_000) : null;
     for (const a of (visits.data ?? []) as Appointment[]) {
-      const who = a.email.toLowerCase();
-      if (seen.has(who)) continue;
+      const who = a.email.toLowerCase(), again = seen.has(who);
+      if (again && !next) continue;
       seen.add(who);
-      if (await bookingContact(db, siteId, a) && await enroll(db, siteId, a.id, sequenceId, now) === 'added') n++;
+      if (!await bookingContact(db, siteId, a)) continue;
+      if (await (again ? enroll(db, siteId, a.id, s.id, next!, 1) : enroll(db, siteId, a.id, s.id, now)) === 'added' && !again) n++;
     }
   }
   return n;

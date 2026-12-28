@@ -264,7 +264,7 @@ const sequencesOf = async (e: Env, site: string): Promise<Sequence[]> => (await 
 function sequenceNotes(trigger: string, v: Pick<SequenceView, 'schedule' | 'linked'>, site: string): Block[] {
   if (trigger === 'visit') return [
     ...(v.schedule ? [] : [{ type: 'note' as const, tone: 'warn' as const, text: '「空いている時間から選んでもらう」予約の受け付けを始めると、動きます。', action: { label: '予約を開く', open: toScreen('hp.booking', { site }) } }]),
-    { type: 'text', title: '来店の次の日に送るメール', text: ['・予約の終わった次の日の、朝 10 時ごろに送ります。同じ方には、30 日に 1 回までです', '・取り消した予約には送りません。ご来店が無かったときは、その日のうちに、予約を取り消してください', '・2 通目からは、次の予約が入った方には送りません'].join('\n') },
+    { type: 'text', title: '来店の次の日に送るメール', text: ['・予約の終わった次の日の、朝 10 時ごろに送ります。1 通目のお礼は、同じ方には 30 日に 1 回までです', '・取り消した予約には送りません。ご来店が無かったときは、その日のうちに、予約を取り消してください', '・2 通目からは、次の予約が入った方には送りません'].join('\n') },
   ];
   if (trigger === 'booking') return [{ type: 'text', title: '予約が入ったときに送るメール', text: ['・ご予約の確認のメールは、別に届きます。行き方や持ち物など、確認と重ならないことを書いてください', '・予約が取り消されたら、残りのメールは止まります'].join('\n') }];
   if (trigger === 'contact_form' && v.linked) return [{ type: 'note', tone: 'warn', text: 'お問い合わせの欄を LARUbot とつないでいるので、届いた方へのお返事は、LARUbot の「自動のお返事」が送ります。この自動メールは動きません。' }];

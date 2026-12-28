@@ -10,7 +10,7 @@ const S1 = '11111111-1111-4111-8111-111111111111', S2 = '22222222-2222-4222-8222
 const at = (jst: string) => new Date(`${jst}+09:00`).toISOString();
 const seq = (id: string, trigger: SequenceTrigger, o: MemRow = {}): MemRow => ({ id, site_id: S1, ...toStored(trigger, [{ delay: 0, subject: '1', body: 'b' }, { delay: 1080, subject: '2', body: 'b' }]), active: true, deleted_at: null, created_at: `2026-12-0${id.slice(-1)}`, ...o });
 const appt = (n: number, o: MemRow = {}): MemRow => ({ id: A(n), site_id: S1, status: 'confirmed', service_id: 'cut', service_name: 'カット', staff_name: '志野', name: `客${n}`, email: `c${n}@example.com`, phone: '090', starts_at: at('2026-12-27T10:00:00'), ends_at: at('2026-12-27T11:00:00'), ...o });
-const base = (o: Record<string, MemRow[]> = {}) => memDb({ hp_sequences: [], hp_sequence_enrollments: [], contacts: [], hp_appointments: [], newsletter_subscribers: [], sites: [{ id: S1, name: '結い庵', slug: 'yuian', custom_domain: null, settings_json: { businessInfo: { phone: '042-555-1234', address: '国立市東1-1-1' } } }], ...o });
+const base = (o: Record<string, MemRow[]> = {}) => memDb({ hp_sequences: [], hp_sequence_enrollments: [], hp_sequence_deliveries: [], contacts: [], hp_appointments: [], newsletter_subscribers: [], sites: [{ id: S1, name: '結い庵', slug: 'yuian', custom_domain: null, settings_json: { businessInfo: { phone: '042-555-1234', address: '国立市東1-1-1' } } }], ...o });
 const who = (db: ReturnType<typeof memDb>) => db.tables.hp_sequence_enrollments.map((x) => [x.sequence_id, x.contact_id]);
 
 test('予約表に予約が入ったら始まる。お客さまの行は、予約と同じ番号で 1 つだけ・既読・完了。動いていないものがあるだけのときは、何も作らない', async () => {
@@ -32,20 +32,23 @@ test('問い合わせで始めるのは、そのきっかけのものだけ。�
   assert.equal(await enroll(db, S1, 'c1', 's2'), 'already'); assert.equal(await enroll(memDb({}, { fail: () => true }), S1, 'c1', 's2'), 'error');
 });
 
-test('来店の次の日：朝 10 時から。きのう終わった予約だけ・取り消し・受け付けない時間・メールの無い方・30 日以内に送った方には送らない', async () => {
+test('来店の次の日：朝 10 時から。きのう終わった予約だけ・取り消し・受け付けない時間・メールの無い方には送らない。お礼は 30 日に 1 回まで（次のご案内は、新しい来店から数える）', async () => {
   const db = base({
     hp_sequences: [seq('s1', 'visit'), seq('s2', 'visit'), seq('s3', 'booking'), seq('s4', 'visit', { site_id: S2, active: false })],
     hp_appointments: [
       appt(1), appt(2, { ends_at: at('2026-12-27T00:00:00') }), appt(3, { ends_at: at('2026-12-28T00:00:00') }), appt(4, { ends_at: at('2026-12-26T23:59:00') }), appt(5, { status: 'canceled' }), appt(6, { service_id: 'laru-block' }), appt(7, { email: '' }),
       appt(8, { email: 'C1@example.com', ends_at: at('2026-12-27T15:00:00') }), appt(9), { ...appt(1), id: 'other', site_id: S2 },
     ],
-    hp_sequence_enrollments: [{ site_id: S1, sequence_id: 's1', contact_id: 'old', created_at: '2026-12-10T00:00:00Z', contacts: { email: 'c9@example.com' } }],
+    hp_sequence_deliveries: [{ step_index: 0, sent_at: '2026-12-10T00:00:00Z', hp_sequence_enrollments: { site_id: S1, sequence_id: 's1', contacts: { email: 'c9@example.com' } } }, { step_index: 0, sent_at: '2026-11-01T00:00:00Z', hp_sequence_enrollments: { site_id: S1, sequence_id: 's1', contacts: { email: 'c2@example.com' } } }],
   });
   assert.equal(await enrollVisits(db, new Date(at('2026-12-28T09:59:00'))), 0, '10 時より前'); assert.equal(db.tables.contacts.length, 0);
   assert.equal(await enrollVisits(db, new Date(at('2026-12-28T10:00:00'))), 2);
-  assert.deepEqual(who(db).slice(1), [['s1', A(2)], ['s1', A(1)]], '同じ日に 2 回来た方は 1 回');
-  assert.deepEqual(db.tables.contacts.map((c) => c.id), [A(2), A(1)]);
-  assert.equal(await enrollVisits(db, new Date(at('2026-12-28T10:15:00'))), 0, '15 分ごとに呼ばれても、増えない');
+  const plan = db.tables.hp_sequence_enrollments.map((x) => [x.contact_id, x.step_index ?? 0, x.next_send_at]), day45 = new Date(Date.parse(at('2026-12-28T10:00:00')) + 45 * 86_400_000).toISOString(), ten = at('2026-12-28T10:00:00');
+  assert.deepEqual(plan, [[A(2), 0, ten], [A(1), 0, ten], [A(9), 1, day45], [A(8), 1, day45]], 'お礼は 1 人 1 回（同じ日に 2 回来た方・30 日以内に送った方は、45 日後のご案内だけ）');
+  assert.ok(db.tables.hp_sequence_enrollments.every((x) => x.sequence_id === 's1' && x.site_id === S1));
+  assert.equal(await enrollVisits(db, new Date(at('2026-12-28T10:15:00'))), 0, '15 分ごとに呼ばれても、増えない'); assert.equal(db.tables.hp_sequence_enrollments.length, 4);
+  const short = base({ hp_sequences: [seq('s1', 'visit', { steps: toStored('visit', [{ delay: 0, subject: '1', body: 'b' }]).steps })], hp_appointments: [appt(9)], hp_sequence_deliveries: [{ step_index: 0, sent_at: '2026-12-10T00:00:00Z', hp_sequence_enrollments: { site_id: S1, sequence_id: 's1', contacts: { email: 'c9@example.com' } } }] });
+  assert.equal(await enrollVisits(short, new Date(ten)), 0); assert.deepEqual([short.tables.contacts.length, who(short)], [0, []], '1 通だけの形では、30 日以内の方には何も作らない');
 });
 
 test('送る前：止めた方・取り消された予約・次の予約が入った方（来店のあとのご案内だけ）には送らない', async () => {

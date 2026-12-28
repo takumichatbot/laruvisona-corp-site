@@ -255,6 +255,8 @@ await check('自動で送るメール（予約）：予約表に入った予約�
   const mine = await past('kinou@example.net'); await past('yameta@example.net', 'canceled'); await clear(); const open = new Date(Date.now() + 9 * 3600_000).getUTCHours() >= 10, x = await run(); eq(x.visits, open ? 1 : 0, '来店の次の日');
   if (open) {
     const list = await inbox(); eq(list.map((y) => [y.to[0], y.subject]), [['kinou@example.net', 'ご来店ありがとうございました']], '届いた人'); keep('来店のお礼', list[0]); eq((await run()).visits, 0, '2 回めは送らない');
+    // 30 日以内にまた来た方：お礼は送らず、次のご案内だけを、新しい来店から数えて送る
+    const again = await past('kinou@example.net'); await clear(); eq([(await run()).visits, (await inbox()).length], [0, 0], 'また来た方へのお礼'); const e2 = (await svc(`/hp_sequence_enrollments?contact_id=eq.${again.id}&select=state,step_index,next_send_at`))[0]; eq([e2.state, e2.step_index, Math.round((Date.parse(e2.next_send_at) - Date.now()) / 86400_000)], ['queued', 1, 45], '次のご案内');
     const stop = hrefs(list[0].html).find((y) => y[1] === 'このお知らせを止める')[0]; assert(!/kinou|%40|@/.test(stop), `URL に、お客さまのメールアドレスが入っている ${stop}`); const page = await api(new URL(stop).pathname + new URL(stop).search); assert(page.status === 200 && page.text.includes('お知らせを止めました'), page.text.slice(0, 200));
     eq((await svc(`/hp_sequence_enrollments?contact_id=eq.${mine.id}&select=state`))[0].state, 'cancelled', '残り'); eq((await api('/api/sequences/stop?e=x&k=y')).status, 400, '壊れたリンク');
     await svc(`/hp_sequence_enrollments?contact_id=eq.${mine.id}`, { method: 'PATCH', body: JSON.stringify({ state: 'queued', step_index: 1, next_send_at: new Date(Date.now() - 1000).toISOString() }) }); await clear(); const y = await run(); eq([y.stopped, (await inbox()).length], [1, 0], '止めた方には、もう送らない');
