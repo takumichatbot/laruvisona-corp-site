@@ -296,7 +296,6 @@ function PlanCards({ annual }: { annual: boolean }) {
     <div className="md:hidden space-y-4" data-testid="plan-cards">
       {COLUMNS.map((c) => {
         const plan = PLANS.find((x) => x.id === c.id)!;
-        const items: readonly string[] = plan.includes, shown = items.length > 7 ? items.slice(0, 6) : items, rest = items.slice(shown.length);
         return (
           <article key={c.id} className={`rounded-2xl bg-white p-5 ${c.badge ? 'border-2 border-sky-500 shadow-[0_0_40px_rgba(14,165,233,0.12)]' : 'border border-gray-200'}`}>
             <div className="flex items-center justify-between gap-3">
@@ -312,11 +311,10 @@ function PlanCards({ annual }: { annual: boolean }) {
               {annual ? `年払い：1年分 ¥${ANNUAL_TOTAL[c.key].toLocaleString()}${WEB_TAX ? `（税込 ¥${taxed(ANNUAL_TOTAL[c.key]).toLocaleString()}）` : ''}` : '初月無料'}
             </p>
             <ul className="mt-4 space-y-1.5 border-t border-gray-100 pt-4">
-              {shown.map((x) => (
+              {plan.includes.map((x) => (
                 <li key={x} className="flex gap-2 text-sm leading-relaxed text-gray-700"><span className="font-bold text-emerald-500" aria-hidden="true">✓</span>{x}</li>
               ))}
             </ul>
-            {rest.length > 0 && <p className="mt-2 text-xs leading-relaxed text-gray-500">ほかに、{rest.join('・')}</p>}
             <div className="mt-4">
               <CheckoutButton plan={c.id} annual={annual} className={`block w-full font-bold py-3 rounded-xl text-sm transition-all ${c.button}`}>
                 このプランで始める →
