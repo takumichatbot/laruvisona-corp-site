@@ -3,7 +3,7 @@ import { bookingHome, changeByAi } from '@/lib/scheduling/ai-booking';
 import { aiBookingRoute } from '@/lib/scheduling/ai-booking-route';
 import { notifyAppointment } from '@/lib/scheduling/notify';
 
-// 予約 1 件：日時を変える（{"start": "…"}。staff を書かなければ同じ担当者・"any" なら空いている人）・取り消す（{"cancel": true}）
+// 予約 1 件：日時を変える（{"start": "…"}。staff を書かなければ同じ担当者・"any" なら空いている人）・取り消す（{"cancel": true}）・あとから伺ったお名前などを直す（{"name", "phone", "email", "answers"}）
 export const dynamic = 'force-dynamic';
 export async function PATCH(req: Request, { params }: { params: Promise<{ cid: string; id: string }> }) {
   const { cid, id } = await params;

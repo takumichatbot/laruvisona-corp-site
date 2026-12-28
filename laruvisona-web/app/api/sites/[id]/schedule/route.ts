@@ -14,7 +14,7 @@ import {
 import { usesFixedSlots } from "@/lib/scheduling/setup";
 import { ownFacts } from "@/lib/site-own-facts";
 import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
-import { viaOf } from "@/lib/scheduling/ai-booking";
+import { answersOf, viaOf } from "@/lib/scheduling/ai-booking";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 /** サイトの営業時間：検索向けの情報（SEO設定）に入っていればそれを、無ければ「営業時間」の節を読む */
@@ -107,7 +107,8 @@ export async function GET(req: Request, { params }: Context) {
     old = !!own.error || !!row?.slot || usesFixedSlots(row?.blocks_json);
   }
   // AI の電話・チャットが受けた予約の印（DB の段 20 が無いうちは空）
-  const via = await viaOf(auth.db, id, (appointments.data || []).filter((a) => !isBlock(a)).map((a) => String(a.id)));
+  const ids = (appointments.data || []).filter((a) => !isBlock(a)).map((a) => String(a.id));
+  const [via, answers] = await Promise.all([viaOf(auth.db, id, ids), answersOf(auth.db, id, ids)]);
   return reply({
     site: auth.site,
     config: calendar.data?.config || first?.config,
@@ -115,7 +116,7 @@ export async function GET(req: Request, { params }: Context) {
     version: calendar.data?.version || 0,
     day,
     // request_hash は、受け付けない時間をまとめるためだけに読む（画面には渡さない）
-    appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined, ...(via[a.id] ? { via: via[a.id] } : {}) })),
+    appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined, ...(via[a.id] ? { via: via[a.id] } : {}), ...(answers[a.id] ? { answers: answers[a.id] } : {}) })),
     // お店の人が決めた「受け付けない時間」（lib/scheduling/shop-booking.ts）
     blocks: blockRows(appointments.data || []),
     events: events.data,

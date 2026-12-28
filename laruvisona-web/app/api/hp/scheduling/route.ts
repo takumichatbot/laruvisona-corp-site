@@ -1,3 +1,4 @@
+import { lateRule } from "@/lib/scheduling/mail";
 import { bookingReturnUrl, paymentService, paymentsAvailable } from "@/lib/scheduling/payments";
 import { merchantStatus } from "@/lib/scheduling/merchant";
 import { syncCompanyMerchant } from "@/lib/hp-account/company-merchant";
@@ -65,10 +66,12 @@ export async function GET(req: Request) {
   const publicConfig = {
     version: calendar.version,
     paymentMode: config.paymentMode || "onsite",
-    services: config.services.map((x) => ({ ...x, resourceIds: [] })),
+    services: config.services.map((x) => ({ ...x, kana: undefined, resourceIds: [] })),
     staff: config.staff.map(({ id, name }) => ({ id, name })),
     advanceDays: config.advanceDays,
     cancelHours: config.cancelHours,
+    // 期限を過ぎた取り消しの決まり（お店が決めたときだけ）
+    ...(lateRule(config) ? { cancelNote: lateRule(config) } : {}),
   };
   if ((!day && !from) || !service) return reply({ config: publicConfig, name: site.name });
   let ignore = null;

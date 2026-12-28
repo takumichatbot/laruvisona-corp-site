@@ -5,6 +5,8 @@ export type Weekly = Hours[]; // Sunday = 0. Multiple intervals allow a lunch br
 export interface Person {
   id: string;
   name: string;
+  /** 読み（AI の電話が読み上げる・聞き取る） */
+  kana?: string;
   weekly: Weekly;
   daysOff: string[];
 }
@@ -15,6 +17,7 @@ export interface Resource {
 export interface Service {
   id: string;
   name: string;
+  kana?: string;
   duration: number;
   buffer: number;
   price: number;
@@ -33,7 +36,17 @@ export interface ScheduleConfig {
   leadMinutes: number;
   advanceDays: number;
   cancelHours: number;
+  /** 期限（cancelHours）を過ぎた取り消し：call お店の人が対応する（決めていないとき）・no 受けない・fee 料金がかかる */
+  afterCancel?: AfterCancel;
+  /** その決まりの文。お客さまの画面とメールに出し、AI の電話が読み上げる */
+  cancelNote?: string;
 }
+export type AfterCancel = "call" | "no" | "fee";
+export const AFTER_CANCEL: { value: AfterCancel; label: string }[] = [
+  { value: "call", label: "お店の人が対応する" },
+  { value: "no", label: "お受けしない" },
+  { value: "fee", label: "料金がかかる" },
+];
 export const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 export const defaultWeekly = (): Weekly =>
   Array.from({ length: 7 }, (_, i) =>
@@ -131,6 +144,23 @@ function text(v: unknown, max = 80): string {
     throw Error("名前を入力してください（80文字以内）");
   return v.trim();
 }
+/** 読み：ひらがな・カタカナ・長音・中点・空白だけ。空なら、持たない */
+export const KANA = /^[\p{Script=Hiragana}\p{Script=Katakana}ー・\s]{1,80}$/u;
+function kana(v: unknown): { kana?: string } {
+  if (v === undefined || v === null || v === "") return {};
+  const t = typeof v === "string" ? v.normalize("NFKC").replace(/\s+/g, " ").trim() : "";
+  if (!t && typeof v === "string") return {};
+  if (!KANA.test(t)) throw Error("読みは、ひらがなかカタカナで入れてください（80文字以内）");
+  return { kana: t };
+}
+function cancelRule(v: Record<string, unknown>): { afterCancel?: AfterCancel; cancelNote?: string } {
+  const rule = v.afterCancel ?? "call";
+  if (!AFTER_CANCEL.some((x) => x.value === rule)) throw Error("期限を過ぎた取り消しの扱いを選び直してください");
+  const note = typeof v.cancelNote === "string" ? v.cancelNote.replace(/\s+/g, " ").trim() : "";
+  if (note.length > 200) throw Error("取り消しの決まりの文は、200文字以内で入れてください");
+  // 決めていないときの形（お店の人が対応・文なし）は、書かない（いままでの設定と、同じ中身のまま）
+  return { ...(rule === "call" ? {} : { afterCancel: rule as AfterCancel }), ...(note ? { cancelNote: note } : {}) };
+}
 function id(v: unknown): string {
   if (typeof v !== "string" || !idPattern.test(v))
     throw Error("識別子が正しくありません");
@@ -173,6 +203,7 @@ export function parseSchedule(input: unknown): ScheduleConfig {
     return {
       id: id(p.id),
       name: text(p.name),
+      ...kana(p.kana),
       weekly: weekly(p.weekly),
       daysOff: days(p.daysOff),
     };
@@ -186,6 +217,7 @@ export function parseSchedule(input: unknown): ScheduleConfig {
     return {
       id: id(p.id),
       name: text(p.name),
+      ...kana(p.kana),
       duration: num(p.duration, 5, 480),
       buffer: num(p.buffer, 0, 180),
       price: num(p.price, 0, 10000000),
@@ -228,6 +260,7 @@ export function parseSchedule(input: unknown): ScheduleConfig {
     leadMinutes: num(v.leadMinutes, 0, 10080),
     advanceDays: num(v.advanceDays, 1, 180),
     cancelHours: num(v.cancelHours, 0, 168),
+    ...cancelRule(v),
   };
 }
 /** 料金の書き方。0 円のメニュー（相談など）は「無料」 */
