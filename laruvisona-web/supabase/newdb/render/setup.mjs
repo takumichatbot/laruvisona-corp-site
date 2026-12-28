@@ -250,12 +250,15 @@ async function main() {
   const owners = JSON.parse(psql(`
     select json_build_object(
       'sr_bypassrls', (select rolbypassrls from pg_roles where rolname = 'service_role'),
-      'not_sr', (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relowner <> 'service_role'::regrole))`,
+      'not_sr', (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relowner <> 'service_role'::regrole),
+      'fn_not_sr', (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p') and p.proowner <> 'service_role'::regrole
+        and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')))`,
   { tuples: true }).trim());
-  if (!owners.sr_bypassrls && owners.not_sr > 0) {
+  // 関数だけを足した段（90 の 21 など）でも、持ち主をそろえる
+  if (!owners.sr_bypassrls && owners.not_sr + owners.fn_not_sr > 0) {
     psql(sql('98_render_owner.sql'), { single: true });
     log('当てた：98_render_owner.sql（service_role に BYPASSRLS が無いので、表・関数の持ち主を service_role に）');
-  } else log(`飛ばした：98_render_owner.sql（service_role の BYPASSRLS=${owners.sr_bypassrls}・持ち主が違う表 ${owners.not_sr}）`);
+  } else log(`飛ばした：98_render_owner.sql（service_role の BYPASSRLS=${owners.sr_bypassrls}・持ち主が違う表 ${owners.not_sr}・関数 ${owners.fn_not_sr}）`);
 
   // 5. 当てたあとの確かめ（95_checks.sql の A〜C：読むだけ。D 以降の振る舞いの確かめは隔離環境で行う）
   const checks = sql('95_checks.sql').split(/^-- ── D\./m)[0];

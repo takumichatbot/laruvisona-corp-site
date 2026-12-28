@@ -406,6 +406,16 @@
   color: var(--muted);
   line-height: 1.7;
 }
+/* 説明の文のすぐ下に、欄やボタンが来るとき */
+.small + .services,
+.small + .field,
+.small + .chips,
+.small + .button,
+.small + .secondary,
+.small + form,
+.small + .notice {
+  margin-top: 14px;
+}
 .check {
   display: flex;
   gap: 10px;
@@ -498,7 +508,7 @@
     padding: 10px 13px;
   }
   .title {
-    font-size: 28px;
+    font-size: clamp(22px, 7.4vw, 28px);
   }
 }
 

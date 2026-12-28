@@ -237,7 +237,8 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
   // 知らせのメール・LARUbot の画面から 1 件を開いたとき（?id=…）：その予約に印を付けて、見える所まで動かす
   const [focus, setFocus] = useState("");
   const focusRef = useCallback((el: HTMLElement | null) => { el?.scrollIntoView({ block: "center" }); }, []);
-  const generation = useRef(0),
+  const started = useRef(false),
+    generation = useRef(0),
     current = useRef(siteId),
     dayRef = useRef(day),
     slotSequence = useRef(0);
@@ -312,7 +313,9 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
       setLoaded(false);
       slotSequence.current++;
       setEdit(null);
-      setGuided(false); setGuideStep(0);
+      // 「予約だけ使う」で始めたときは、順番の設定から
+      setGuided(started.current); setGuideStep(0);
+      started.current = false;
       void load(siteId, dayRef.current, true);
     }
   }, [siteId, load]); // day changes reload only the agenda, preserving unsaved settings
@@ -464,14 +467,14 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
               <p className={s.eyebrow}>LARU HP / お店の予約</p>
               <h1 className={s.title}>一日の流れを、ひと目で。</h1>
               <p className={s.intro}>
-                担当者と設備の空きを合わせて、お客様の予約を受け付けます。
+                担当者と席の空きに合わせて、お客さまの予約を受け付けます。
               </p>
             </div>
             <Link href="/laruHP/dashboard">
               <ArrowLeft size={14} /> ダッシュボード
             </Link>
           </header>
-          <div className={s.row}>
+          {(!loaded || sites.length > 0) && <div className={s.row}>
             <label className={s.field}>
               管理するサイト
               <select
@@ -504,8 +507,8 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
                 予約ページを見る
               </a>
             )}
-          </div>
-          <nav className={s.tabs} aria-label="予約管理">
+          </div>}
+          {(!loaded || sites.length > 0) && <nav className={s.tabs} aria-label="予約管理">
             <button
               className={s.tab}
               aria-pressed={tab === "agenda"}
@@ -520,11 +523,11 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
             >
               <Settings2 size={16} /> 受付の設定{dirty ? "・未保存" : ""}
             </button>
-            <button className={s.tab} aria-pressed={tab === "share"} onClick={() => setTab("share")}>サイトに設置・共有</button>
+            <button className={s.tab} aria-pressed={tab === "share"} onClick={() => setTab("share")}>設置・共有</button>
             {old && <Link href="/laruHP/booking" className={s.tab}>
               以前の固定枠
             </Link>}
-          </nav>
+          </nav>}
           {error && (
             <div role="alert" className={`${s.notice} ${s.error}`}>
               {error}
@@ -575,11 +578,10 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
                   setError("");
                   try {
                     const d = await api("/api/sites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(bookingSite(f)) });
+                    started.current = true;
                     setSites([d.site]);
                     setSiteId(d.site.id);
                     setTab("settings");
-                    setGuided(true);
-                    setGuideStep(0);
                   } catch (e) {
                     setError((e as Error).message);
                   } finally {
@@ -827,7 +829,7 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
               <aside className={s.card}>
                 <h2>{config.enabled ? "予約を受け付けています" : "予約の受け付けを止めています"}</h2>
                 <p className={s.small}>
-                  {config.enabled ? "お客さまは、サイトの予約ページから予約できます。" : "新しい予約は入りません。もう入っている予約は、ここで見たり、キャンセルしたりできます。"}
+                  {config.enabled ? (site?.published || site?.bookingOnly ? "お客さまは、予約のページから予約できます。" : "お客さまが予約できるのは、「設置・共有」で、ページを公開してからです。") : "新しい予約は入りません。もう入っている予約は、ここで見たり、キャンセルしたりできます。"}
                 </p>
                 <button
                   className={s.secondary}
@@ -1344,9 +1346,9 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
                   {dirty ? "未保存の変更があります" : "保存した設定を表示中"}
                 </p>
                 <p className={s.small}>
-                  保存後は「サイトに設置・共有」から予約ボタンの設置と公開状態を確認できます。
+                  {seats && site && !site.published ? "保存したあと、「設置・共有」で、予約のページを出せます。" : "保存したあと、「設置・共有」で、予約ボタンの置き方と公開の状態を確かめられます。"}
                 </p>
-                <button className={`${s.secondary} ${s.wide}`} disabled={dirty || !version} onClick={() => setTab("share")}>サイトへの設置へ進む</button>
+                <button className={`${s.secondary} ${s.wide}`} disabled={dirty || !version} onClick={() => setTab("share")}>設置・共有へ進む</button>
                 <div className={s.section}>
                   <strong>お客さまへのメール</strong>
                   <p className={s.small}>ご予約の確認と、前の日・2 時間前のお知らせは、何もしなくても届きます。来店の次の日のお礼・口コミのお願い・次のご案内も、自動で送れます。</p>

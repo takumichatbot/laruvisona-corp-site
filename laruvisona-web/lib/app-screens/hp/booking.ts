@@ -3,7 +3,7 @@
   ・予約一覧：カレンダー（日ごとの予約の数）→ その日の予約 → 1 件（連絡先・日時変更・キャンセル）。最近の変更と、通知の再送
   ・受付の設定：受付ルール・営業時間・担当者・部屋と設備・メニュー（Web は 1 枚の長い画面。アプリは、まとまりごとの画面に分けて、その場で保存する）
   ・お店の人が入れる：電話・店頭の予約（ほかの予約と重なる時間には入らない）と、受け付けない時間（2026-12-27）
-  ・サイトに設置・共有：予約欄をサイトに置く・公開と受付の状態・お客さま向けの予約 URL と QR コード
+  ・設置・共有：予約欄をサイトに置く・公開と受付の状態・お客さま向けの予約 URL と QR コード
   読み書きは、今ある API（/api/sites/[id]/schedule・schedule/slots・schedule/payments）をそのまま使う。言葉は Web の画面と同じ。
   時刻は、すべて日本の時刻（お店の時刻）。
 */
@@ -162,7 +162,7 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
       { id: 'after', title: '来店のあとのメール', sub: '次の日のお礼・口コミのお願い・次のご案内を、自動で送る', open: toScreen('hp.sequences', { site }) },
     ] });
     blocks.push({ type: 'text', text: 'ご予約の確認と、前の日・2 時間前のお知らせは、何もしなくてもお客さまへ届きます。' });
-    blocks.push({ type: 'buttons', items: [{ label: 'サイトへの設置へ進む', open: toTab('share') }] });
+    blocks.push({ type: 'buttons', items: [{ label: '設置・共有へ進む', open: toTab('share') }] });
   } else {
     const url = bookingPublicUrl({ slug: d.site.slug, custom_domain: d.site.custom_domain });
     const only = d.site.bookingOnly === true, canOpen = d.seats === true && !d.site.published;
@@ -596,7 +596,7 @@ async function rulesScreen(e: Env): Promise<Screen> {
     help: (c.paymentMode === 'prepay' && prepay ? '有料のメニューは、支払いが済むと予約が決まります。キャンセルのときは、返金が済んでから、その時間をまた予約できるようになります。' : '予約は、その場で決まります。お支払いは、来店のときです。') + '設定を変えても、もう入っている予約は変わりません。',
     ...(ro ? {} : { submit: { label: '設定を保存', method: 'PUT' as const, path: doPath('booking.rules', { site: d.site.id }) } }),
   });
-  blocks.push({ type: 'buttons', items: [{ label: 'サイトへの設置へ進む', open: toScreen('hp.booking', { site: d.site.id, tab: 'share' }) }] });
+  blocks.push({ type: 'buttons', items: [{ label: '設置・共有へ進む', open: toScreen('hp.booking', { site: d.site.id, tab: 'share' }) }] });
   return { screen: 'hp.booking.rules', title: '受付ルール', blocks };
 }
 
