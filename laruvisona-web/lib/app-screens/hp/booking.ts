@@ -10,7 +10,7 @@
 import { AFTER_CANCEL, KANA, WEEKDAYS, clock, defaultSchedule, defaultWeekly, followHours, jstDay, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
 import { CALENDAR_WORDS, memberChoices, memberNote, memberValue, type CalendarMembers } from '@/lib/scheduling/calendar-choice';
 import { ASK_MAX, COUNT_MAX, GROUP_MAX, PARTY_MAX, PRESETS, SEATS_MAX, TAKE_BY, applyPreset, bookedPrice, isPreset, menuPrice, presetOf, resourceText, switchTake, takeBy, takeText, type AskItem, type TakeBy } from '@/lib/scheduling/seats';
-import { BOOKING_INDUSTRIES, bookingSite } from '@/lib/scheduling/booking-site';
+import { BOOKING_INDUSTRIES, bookingSite, onlyBooking } from '@/lib/scheduling/booking-site';
 import { seatsReady } from '@/lib/scheduling/seats-ready';
 import { bookingPublicUrl, hasSchedule, installSchedule } from '@/lib/scheduling/setup';
 import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
@@ -172,21 +172,23 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     // 予約の欄を置いただけでは、サイトには出ない。公開していない変更が残っている間は、済みにしない
     const waiting = d.site.published && changes === true;
     const placed = hasSchedule(pages), asked = !placed && pages.some((p) => (p.blocks ?? []).some((b) => b.type === 'booking'));
+    // ホームページを公開していない会社：予約のページだけを出せる。予約のほかに何も作っていないサイトでは、そちらを先に案内する
+    const first = canOpen && (only || onlyBooking(full.blocks_json));
+    const soloSteps: Step[] = canOpen ? [{ title: first ? '予約のページだけを出す（ホームページは公開しません）' : 'ホームページより先に、予約のページだけを出す', done: only,
+        text: only ? '予約のページを出しています。ホームページは、だれにも見えていません。' : 'ホームページが無くても、お客さまに予約してもらえます。URL と QR コードを、LINE・Instagram・Google マップなどに載せてください。AI の電話とチャットからの予約も入ります。',
+        ...(isAdmin(e.ctx) && d.config.enabled && d.version > 0 ? { action: only
+          ? { label: '予約のページを閉じる', style: 'danger' as const, method: 'POST' as const, path: doPath('booking.page', { site, open: '0' }), confirm: { title: '予約のページを閉じますか？', text: 'お客さまは、新しい予約を入れられなくなります。もう入っている予約は、そのままです。', ok: '閉じる' } }
+          : { label: '予約のページを出す', ...(first ? { style: 'primary' as const } : {}), method: 'POST' as const, path: doPath('booking.page', { site, open: '1' }) } } : {}) }] : [];
+    const homeStep: Step = { title: first ? 'ホームページも作るとき：予約の欄を置いて、公開する' : '予約の欄を置いて、サイトを公開する', done: placed && d.site.published && !waiting,
+        text: [placed ? 'サイトに、予約の欄があります。' : asked ? 'サイトの予約の欄を、空いている時間から選ぶ形に替えます。' : 'サイトの最後に、予約の欄を足します。', !d.site.published ? 'サイトは、まだ公開していません。' : !placed ? 'そのあと、公開し直すとサイトに出ます。' : waiting ? '保存した変更が、まだサイトに出ていません。公開し直すと出ます。' : '公開したサイトに出ています。'].join(''),
+        ...(!placed && write ? { action: { label: asked ? '予約の欄を切り替える' : '予約の欄を置く', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.install', { site }) } }
+          : !d.site.published || placed ? { action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site }) } } : {}) };
     blocks.push({ type: 'steps', title: '予約を受け付ける準備', items: [
       { title: '受付の設定を決める', done: d.version > 0, text: d.version > 0 ? '設定してあります。' : '営業時間・担当者・メニューを決めて保存します。',
         ...(d.version === 0 && write ? { action: { label: '受付の設定へ', open: toTab('settings') } } : {}) },
       { title: '受け付けを始める', done: d.config.enabled, text: d.config.enabled ? '予約を受け付ける設定になっています。' : '「受付ルール」で、「オンライン予約を受け付ける」をオンにします。',
         ...(!d.config.enabled && write ? { action: { label: '受付ルールへ', open: toScreen('hp.booking.rules', { site }) } } : {}) },
-      // ホームページを公開していない会社：予約のページだけを出せる
-      ...(canOpen ? [{ title: '予約のページだけを出す（ホームページは公開しません）', done: only,
-        text: only ? '予約のページを出しています。ホームページは、だれにも見えていません。' : 'ホームページが無くても、お客さまに予約してもらえます。URL と QR コードを、LINE・Instagram・Google マップなどに載せてください。AI の電話とチャットからの予約も入ります。',
-        ...(isAdmin(e.ctx) && d.config.enabled && d.version > 0 ? { action: only
-          ? { label: '予約のページを閉じる', style: 'danger' as const, method: 'POST' as const, path: doPath('booking.page', { site, open: '0' }), confirm: { title: '予約のページを閉じますか？', text: 'お客さまは、新しい予約を入れられなくなります。もう入っている予約は、そのままです。', ok: '閉じる' } }
-          : { label: '予約のページを出す', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.page', { site, open: '1' }) } } : {}) }] : []),
-      { title: canOpen ? 'ホームページも作るとき：予約の欄を置いて、公開する' : '予約の欄を置いて、サイトを公開する', done: placed && d.site.published && !waiting,
-        text: [placed ? 'サイトに、予約の欄があります。' : asked ? 'サイトの予約の欄を、空いている時間から選ぶ形に替えます。' : 'サイトの最後に、予約の欄を足します。', !d.site.published ? 'サイトは、まだ公開していません。' : !placed ? 'そのあと、公開し直すとサイトに出ます。' : waiting ? '保存した変更が、まだサイトに出ていません。公開し直すと出ます。' : '公開したサイトに出ています。'].join(''),
-        ...(!placed && write ? { action: { label: asked ? '予約の欄を切り替える' : '予約の欄を置く', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.install', { site }) } }
-          : !d.site.published || placed ? { action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site }) } } : {}) },
+      ...(first ? [...soloSteps, homeStep] : [homeStep, ...soloSteps]),
     ] });
     if (!ready) {
       blocks.push({ type: 'note', tone: 'info', title: 'お客さまへのご案内', text: '上の準備が済むと、ここに予約ページの URL と QR コードが出ます。' });
@@ -198,6 +200,8 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   }
   return { screen: 'hp.booking', title: '予約管理', sub: d.site.name, blocks };
 }
+
+type Step = Extract<Block, { type: 'steps' }>['items'][number];
 
 /* ── 予約 1 件 ── */
 async function appointmentOf(e: Env): Promise<{ d: Loaded; a: Appointment; day: string }> {

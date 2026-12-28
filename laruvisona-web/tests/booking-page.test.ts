@@ -11,7 +11,7 @@ import { LarubotApiError } from '../lib/laru-auth/hp-server-client.ts';
 import { publicLook, settingsLook } from '../lib/public-look.ts';
 import { isBookingOnly, takesBookings } from '../lib/scheduling/booking-only.ts';
 import { pagePlan, setBookingPage, sweepBookingPages } from '../lib/scheduling/booking-page.ts';
-import { bookingSite } from '../lib/scheduling/booking-site.ts';
+import { bookingSite, onlyBooking } from '../lib/scheduling/booking-site.ts';
 import { defaultSchedule } from '../lib/scheduling/config.ts';
 import { siteContentVersion } from '../lib/site-version.ts';
 import { readSiteCreate } from '../lib/site-write-contract.ts';
@@ -145,6 +145,18 @@ test('アプリ：設置・共有で、予約のページだけを出す・閉�
   assert.deepEqual(a.calls.find((c) => c.method === 'POST'), { method: 'POST', path: `/api/sites/${SITE}/schedule/page`, body: { open: true } }); assert.equal(done.screen?.screen, 'hp.booking');
   const b = envOf({ params: { site: SITE, open: '1' }, answer: (c) => (c.method === 'POST' ? no(403, { error: '予約のページは、有料プランで出せます。' }) : undefined) });
   assert.match((await failOf(hpRegistry.run('booking.page', 'POST', op(b.env)))).message, /有料プラン/);
+});
+
+test('どちらを先に案内するか：予約のほかに何も作っていないサイトでは予約のページ・ホームページを作りかけの人にはホームページ', async () => {
+  const booking = { id: 'b', type: 'booking' }, hero = { id: 'h', type: 'hero' };
+  assert.deepEqual([onlyBooking([booking]), onlyBooking([]), onlyBooking(null), onlyBooking({ v: 2, pages: [{ blocks: [booking] }, { blocks: [] }] }), onlyBooking([hero, booking]), onlyBooking({ v: 2, pages: [{ blocks: [booking] }, { blocks: [hero] }] })], [true, true, true, true, false, false]);
+  const site = { id: SITE, name: '店', slug: 'mise', custom_domain: null, published: false };
+  const order = async (blocks_json: unknown) => {
+    const { env } = envOf({ site, params: { site: SITE, tab: 'share' }, answer: (c) => (c.path.startsWith(`/api/sites/${SITE}`) && !c.path.includes('/schedule') ? ok({ site: { ...site, blocks_json, settings_json: {} } }) : undefined) });
+    return ((await hpRegistry.screen('hp.booking', env)).blocks.find((b) => b.type === 'steps') as Extract<Block, { type: 'steps' }>).items.slice(2).map((x) => [x.title.slice(0, 12), x.action?.style ?? '']);
+  };
+  assert.deepEqual(await order([booking]), [['予約のページだけを出す（', 'primary'], ['ホームページも作るとき：', 'primary']]);
+  assert.deepEqual(await order([hero]), [['予約の欄を置いて、サイト', 'primary'], ['ホームページより先に、予', '']]);
 });
 
 test('アプリ：HP の画面の状態は「予約のページだけ公開中」', async () => {

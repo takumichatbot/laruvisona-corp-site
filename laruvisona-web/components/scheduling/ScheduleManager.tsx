@@ -219,7 +219,9 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
     /** 人数・席の数・聞くこと（DB の用意ができていれば、出す） */
     [seats, setSeats] = useState(false),
     /** 前の「固定枠カレンダー」を使っているサイトか（入口を出すのは、そのときだけ） */
-    [old, setOld] = useState(false);
+    [old, setOld] = useState(false),
+    /** 予約のほかに、何も作っていないサイト（lib/scheduling/booking-site.ts の onlyBooking） */
+    [soloSite, setSoloSite] = useState(false);
   const steps = ["営業時間", "担当者", seats ? "席・部屋・設備" : "部屋・設備", "メニュー", "受付ルール"];
   /** 順番の設定で、飛ばしてよい手順：担当者を決めないお店の「担当者」・定員で受けるお店の「席・部屋・設備」 */
   const kind = presetOf(config), skips = (i: number) => seats && ((i === 1 && kind !== "staff" && !config.staff.length) || (i === 2 && kind === "class" && !config.resources.length));
@@ -259,6 +261,7 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
           setHoursFromSite(d.hoursFromSite === true);
           setSeats(d.seats === true);
           setOld(d.old === true);
+          setSoloSite(d.solo === true);
           setDirty(false);
         }
         setAppointments(d.appointments || []);
@@ -604,7 +607,7 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
               </p>
             </section>
           ) : tab === "share" && site ? (
-            <BookingShare key={siteId} siteId={siteId} url={bookingUrl} published={!!site.published} only={!!site.bookingOnly} canOpen={seats}
+            <BookingShare key={siteId} siteId={siteId} url={bookingUrl} published={!!site.published} only={!!site.bookingOnly} canOpen={seats} solo={soloSite}
               onPage={async (open) => {
                 try {
                   await api(`/api/sites/${siteId}/schedule/page`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ open }) });
