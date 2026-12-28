@@ -58,7 +58,7 @@ await check('公開すると、お客さまが予約のページへ行ける', a
 });
 await check('前の「固定枠」を使っているサイトには、入口が残る。その節では、選び直すまで「以前の固定枠」も見える', async () => {
   const s = await site(), old = s.blocks_json; old.pages[1].blocks.find((x) => x.type === 'booking').data.mode = 'calendar'; const r = await api(`/api/sites/${ID}`, 'PUT', { blocks_json: old }); is(r.status === 200, `${r.status}`); await manager(); await p.getByRole('link', { name: '以前の固定枠' }).waitFor();
-  await p.goto(`${API}/laruHP/studio?siteId=${ID}`); await p.locator('.pl').waitFor(); await p.locator('.pl-open').nth(1).click(); await frame().locator('#booking').click({ position: { x: 20, y: 20 } }); const select = p.locator('label', { hasText: '予約の受け方' }).locator('select'); await select.waitFor(); eq(await select.locator('option').allInnerTexts(), ['希望の日時を送ってもらう', '空いている時間から選んでもらう', '以前の固定枠カレンダー'], '選べるもの');
+  await p.goto(`${API}/laruHP/studio?siteId=${ID}`); await p.locator('.pl').waitFor(); await p.locator('.pl-open').nth(1).click(); await p.locator('.se-block-heading', { hasText: '「ご予約」の中身' }).waitFor(); await p.locator('.se-block-select', { hasText: '予約' }).nth(1).click(); const select = p.locator('label', { hasText: '予約の受け方' }).locator('select'); await select.waitFor(); eq(await select.locator('option').allInnerTexts(), ['希望の日時を送ってもらう', '空いている時間から選んでもらう', '以前の固定枠カレンダー'], '選べるもの');
 });
 await p.goto(`${API}/laruHP/dashboard`); await wipe();
 await check('画面のエラーが出ていない', async () => { is(!errors.length, errors.slice(0, 3).join(' / ')); });
