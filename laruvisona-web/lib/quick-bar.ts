@@ -110,7 +110,10 @@ export const BAR_CSS = `
   .lhp-bar-btn svg{flex:none}
   .lhp-bar[data-count="3"] .lhp-bar-btn{flex-direction:column;gap:3px;font-size:12px}
   .lhp-bar-off{transform:translateY(130%);opacity:0;pointer-events:none}
+  /* 帯の分だけ、いちばん下を空ける。サイトの下の帯（フッター）があるときは、その中を（引っ込んだときに、白い帯が残らないように） */
   body:has(.lhp-bar){padding-bottom:calc(${BAR_HEIGHT}px + env(safe-area-inset-bottom))}
+  body:has(.lhp-bar):has(footer>.lhp-foot){padding-bottom:0}
+  body:has(.lhp-bar) footer:has(>.lhp-foot){padding-bottom:calc(${BAR_HEIGHT}px + env(safe-area-inset-bottom))}
   /* カートに商品が入っているときは、下の帯はカートだけにする */
   body:has([id^="lhp-shopbar-"][style*="display: block"]) .lhp-bar{display:none}
 }
