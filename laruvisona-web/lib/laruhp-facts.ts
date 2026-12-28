@@ -26,6 +26,8 @@ export const PLANS = [
       'サーバー・SSL・laruvisona.jp のサブドメイン',
       'お問い合わせフォーム',
       '空き枠・担当者・設備の予約管理',
+      'スマホの下に出す、電話・LINE・予約のボタン',
+      '見られたページと、電話が押された数',
       'Google Analytics 連携',
       'メールでのサポート',
     ],
@@ -43,7 +45,7 @@ export const PLANS = [
     includes: [
       'HP単体プランのすべて',
       'LARUbot Lite（AIチャットボット）',
-      'メールシーケンス（3件まで）',
+      '来店のお礼などの、自動で送るメール（3件まで）',
     ],
     excludes: ['LARUSEO（AIブログ）'],
     badge: null,
@@ -61,6 +63,7 @@ export const PLANS = [
       // HP + Bot に付くのは LARUbot Standard（lib/laru-entitlement.ts。LARUbot 側は starter）。以前「Lite」と書いていた（2026-10-20 直す）
       'LARUbot Standard（AIチャットボット）',
       '相談の続き・返信のお知らせ（LARU OS）',
+      '来店のお礼などの、自動で送るメール（5件まで）',
       'メールでのサポート（同じ窓口）',
     ],
     excludes: ['LARUSEO（AIブログ）'],
