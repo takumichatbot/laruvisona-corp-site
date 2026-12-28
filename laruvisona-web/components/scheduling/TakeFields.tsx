@@ -33,6 +33,12 @@ export default function TakeFields({ service: p, config, ready, onChange }: { se
   const resources = config.resources.map((r) => ({ id: r.id, name: r.name, note: resourceText(r) }));
   return (
     <>
+      {p.price === 0 && (
+        <label className={s.check}>
+          <input type="checkbox" checked={!!p.later} onChange={(e) => put({ later: e.target.checked ? true : undefined })} />
+          <span>「無料」と出さずに、「お代は当日」と出す（飲食店など、当日に決まるお店）</span>
+        </label>
+      )}
       {ready && (
         <fieldset className={s.take}>
           <legend>予約の受け方</legend>

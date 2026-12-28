@@ -12,7 +12,6 @@ import {
   dateLabel,
   uuidPattern,
   validDay,
-  priceText,
   viaText,
   AFTER_CANCEL,
   type AfterCancel,
@@ -25,7 +24,7 @@ import ShopEntry, { type ShopBlock } from "./ShopEntry";
 import StartBooking from "./StartBooking";
 import TakeFields from "./TakeFields";
 import { bookingSite } from "@/lib/scheduling/booking-site";
-import { PRESETS, applyPreset, presetOf, switchTake, takeBy } from "@/lib/scheduling/seats";
+import { PRESETS, applyPreset, bookedPrice, presetOf, switchTake, takeBy } from "@/lib/scheduling/seats";
 import { bookingPublicUrl } from "@/lib/scheduling/setup";
 import { PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, payoutText } from "@/lib/payout-words";
 import type { Appointment } from "./PublicBooking";
@@ -551,9 +550,9 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
               {message}
             </p>
           )}
-          {loaded && site && !accessFailed && !migration && tab !== "share" && (
+          {loaded && site && !accessFailed && !migration && tab !== "share" && !(guided && tab === "settings") && (
             <section className={s.setupIntro}>
-              <div><strong>{version === 0 ? "予約受付を準備しましょう" : "設定からサイトへの設置まで"}</strong><p>営業時間・担当者・設備・メニュー・受付ルールを順番に整えます。設備を使わないお店は登録不要です。</p></div>
+              <div><strong>{version === 0 ? "予約受付を準備しましょう" : "設定からサイトへの設置まで"}</strong><p>{seats ? "営業時間・担当者・席・メニュー・受付のルールを、順番に決めます。使わない所は、飛ばして大丈夫です。" : "営業時間・担当者・設備・メニュー・受付ルールを順番に整えます。設備を使わないお店は登録不要です。"}</p></div>
               <button className={s.button} onClick={() => {setTab("settings");setGuided(true);setGuideStep(0);}}>順番に設定する</button>
             </section>
           )}
@@ -660,7 +659,7 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
                           {a.status === "canceled" ? "キャンセル" : a.status === "expired" ? "期限切れ" : a.status === "pending_payment" ? "支払い待ち" : "確定"}
                         </span>
                         <p>
-                          {a.service_name}{a.party ? `・${a.party} 名` : ""}・{priceText(a.price)}
+                          {a.service_name}{a.party ? `・${a.party} 名` : ""}・{bookedPrice(a, config.services)}
                           {(a.staff_name || a.resource_name) && <br />}
                           {[a.staff_name, a.resource_name].filter(Boolean).join(" ／ ")}
                           {viaText(a.via) && <><br />{viaText(a.via)}が受けました</>}

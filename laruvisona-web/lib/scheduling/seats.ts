@@ -50,7 +50,7 @@ function parseAsk(v: unknown): AskItem[] {
   });
 }
 /** メニューの、人数・受け方・聞くこと。決めていないものは、書かない（いままでの設定と、同じ中身のまま） */
-export function parseTake(p: Record<string, unknown>, resourceIds: string[], resources: Resource[]): Pick<Service, 'party' | 'per' | 'seat' | 'ask'> {
+export function parseTake(p: Record<string, unknown>, resourceIds: string[], resources: Resource[]): Pick<Service, 'later' | 'party' | 'per' | 'seat' | 'ask'> {
   const party = whole(p.party) ?? 0, ask = parseAsk(p.ask);
   if (!(party >= 0 && party <= PARTY_MAX)) throw Error(`1 回の予約の人数は、${PARTY_MAX} 名までの整数で入れてください`);
   const raw = (p.seat && typeof p.seat === 'object' && !Array.isArray(p.seat) ? p.seat : null) as Record<string, unknown> | null, many = party > 1;
@@ -67,18 +67,22 @@ export function parseTake(p: Record<string, unknown>, resourceIds: string[], res
   }
   const big = many ? biggestSeat(resourceIds, resources) : null;
   if (big !== null && party > big) throw Error(`${party} 名で入れる席がありません（いちばん大きい席は ${big} 名まで）`);
-  return { ...(many ? { party, ...(p.per === 'person' ? { per: 'person' as const } : {}) } : {}), ...(seat ? { seat } : {}), ...(ask.length ? { ask } : {}) };
+  return { ...(p.later === true && Number(p.price) === 0 ? { later: true as const } : {}), ...(many ? { party, ...(p.per === 'person' ? { per: 'person' as const } : {}) } : {}), ...(seat ? { seat } : {}), ...(ask.length ? { ask } : {}) };
 }
 /** この設定を保存するのに、DB の段 21 が要るか */
 export const usesSeats = (c: Pick<ScheduleConfig, 'services' | 'resources'>): boolean => c.services.some((s) => s.party || s.seat || s.ask) || c.resources.some((r) => r.seats || r.count);
 
 /* ── 料金と人数 ── */
 const yen = (n: number) => (n > 0 ? `${n.toLocaleString('ja-JP')}円` : '無料');
+/** 料金を出さないメニュー（代金は当日に決まる）に出す文 */
+export const LATER = 'お代は当日';
 /** メニューの料金（1 名あたりなら、そうと書く） */
-export const menuPrice = (s: Pick<Service, 'price' | 'per'>): string => (s.per === 'person' && s.price > 0 ? `${yen(s.price)}（1 名）` : yen(s.price));
+export const menuPrice = (s: Pick<Service, 'price' | 'per' | 'later'>): string => (s.later ? LATER : s.per === 'person' && s.price > 0 ? `${yen(s.price)}（1 名）` : yen(s.price));
+/** 入っている予約の料金。0 円の予約は、そのメニューが「お代は当日」なら、そうと書く */
+export const bookedPrice = (a: { price?: unknown; service_id?: unknown }, services: ReadonlyArray<Pick<Service, 'id' | 'later'>>): string => (Number(a.price) > 0 ? yen(Number(a.price)) : services.find((x) => x.id === a.service_id)?.later ? LATER : yen(0));
 export const totalPrice = (s: Pick<Service, 'price' | 'per'>, party?: number | null): number => s.price * (s.per === 'person' ? Math.max(1, party ?? 1) : 1);
 /** その人数の料金。1 名あたりのメニューは、内わけも */
-export const partyPrice = (s: Pick<Service, 'price' | 'per'>, party?: number | null): string => (s.per === 'person' && s.price > 0 && (party ?? 1) > 1 ? `${yen(totalPrice(s, party))}（${yen(s.price)} × ${party} 名）` : yen(totalPrice(s, party)));
+export const partyPrice = (s: Pick<Service, 'price' | 'per' | 'later'>, party?: number | null): string => (s.later ? LATER : s.per === 'person' && s.price > 0 && (party ?? 1) > 1 ? `${yen(totalPrice(s, party))}（${yen(s.price)} × ${party} 名）` : yen(totalPrice(s, party)));
 /** 予約する人数。人数を聞かないメニューは null */
 export function partyOf(s: Pick<Service, 'party'>, v: unknown): number | null {
   if (!s.party) return null;
@@ -143,7 +147,7 @@ export function applyPreset(c: ScheduleConfig, kind: Preset, start: ScheduleConf
   if (kind === 'staff') return { ...keep, staff: start.staff.map((p) => ({ ...p, weekly: c.weekly.map((d) => d.map((h) => ({ ...h }))) })), resources: [], services: start.services, step: start.step };
   if (kind === 'seat') {
     const resources: Resource[] = [{ id: 'seat-2', name: '2 名席', seats: 2, count: 4 }, { id: 'seat-4', name: '4 名席', seats: 4, count: 3 }];
-    return { ...keep, staff: [], resources, step: 30, services: [{ id: 'service-1', name: 'お席の予約', duration: 120, buffer: 0, price: 0, staffIds: [], resourceIds: resources.map((r) => r.id), party: 4, seat: { by: 'resource' } }] };
+    return { ...keep, staff: [], resources, step: 30, services: [{ id: 'service-1', name: 'お席の予約', duration: 120, buffer: 0, price: 0, later: true, staffIds: [], resourceIds: resources.map((r) => r.id), party: 4, seat: { by: 'resource' } }] };
   }
   return { ...keep, staff: [], resources: [], step: 60, services: [{ id: 'service-1', name: '体験レッスン', duration: 60, buffer: 0, price: 0, staffIds: [], resourceIds: [], party: 3, seat: { by: 'people', max: 8 } }] };
 }

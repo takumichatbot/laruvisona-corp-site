@@ -63,7 +63,7 @@ export function bookingInfo(h: BookingHome | null): Record<string, unknown> {
   const { config: c, site } = h;
   return {
     state: h.open ? 'ok' : 'off', site_id: site.id, name: site.name, url: bookingPublicUrl(site),
-    services: c.services.map((s) => ({ id: s.id, name: s.name, ...(s.kana ? { kana: s.kana } : {}), minutes: s.duration, price: s.price, ...(s.per === 'person' ? { per_person: true } : {}), staff: s.staffIds, ...(prepaid(c, s) ? { prepay: true } : {}),
+    services: c.services.map((s) => ({ id: s.id, name: s.name, ...(s.kana ? { kana: s.kana } : {}), minutes: s.duration, price: s.price, ...(s.later ? { price_later: true } : {}), ...(s.per === 'person' ? { per_person: true } : {}), staff: s.staffIds, ...(prepaid(c, s) ? { prepay: true } : {}),
       // 人数を聞くメニュー（max 名まで）・予約のときに聞くこと
       ...(s.party ? { party: { max: s.party } } : {}), ...(s.ask?.length ? { ask: s.ask.map((q) => ({ key: q.key, label: q.label, required: q.required === true, ...(q.options ? { options: q.options } : {}) })) } : {}) })),
     staff: c.staff.map((p) => ({ id: p.id, name: p.name, ...(p.kana ? { kana: p.kana } : {}) })),
@@ -118,9 +118,10 @@ const REF = /^[A-Za-z0-9_:.-]{1,160}$/;
 /** ref から決まる、予約の番号の控え（同じ ref なら、いつも同じ） */
 export const clientKeyOf = (site: string, ref: string): string => { const h = sha(`laru-ai-booking:v1:${site}:${ref}`); return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 
-/** missing：まだ伺っていない、必ず聞く問い（key）。あとから PATCH の answers で入れる */
-const withMissing = (s: Service | undefined, x: ReturnType<typeof shown>, a: Row) => { const m = s ? unasked(s, a.answers ?? []) : []; return m.length ? { ...x, missing: m } : x; };
-export type Booked = { appointment: ReturnType<typeof shown> & { missing?: string[] }; id: string; revision: number; replayed: boolean; /** お店への知らせを待つ（お名前が、まだ仮） */ held: boolean };
+/** missing：まだ伺っていない、必ず聞く問い（key）。あとから PATCH の answers で入れる。price_later：代金は当日に決まるメニュー（price は 0） */
+type Answered = ReturnType<typeof shown> & { missing?: string[]; price_later?: boolean };
+const withMissing = (s: Service | undefined, x: ReturnType<typeof shown>, a: Row): Answered => { const m = s ? unasked(s, a.answers ?? []) : []; return { ...x, ...(s?.later && !Number(a.price) ? { price_later: true } : {}), ...(m.length ? { missing: m } : {}) }; };
+export type Booked = { appointment: Answered; id: string; revision: number; replayed: boolean; /** お店への知らせを待つ（お名前が、まだ仮） */ held: boolean };
 export async function bookByAi(db: Db, h: BookingHome | null, body: Record<string, unknown>): Promise<Booked> {
   if (!h) throw new BookingFail(404, 'not_set', 'この会社は、まだ予約を用意していません');
   const ref = typeof body.ref === 'string' ? body.ref.trim() : '', via = body.via as Via;
@@ -271,7 +272,7 @@ async function saveContact(db: Db, site: string, a: Row, c: Contact): Promise<Ro
   return row;
 }
 /** 日時を変える・取り消す・お名前などを直す。期限（開始の何時間前まで）を過ぎたもの・前払いのものは、お店の人にまかせる（「料金がかかる」と決めたお店では、late: true を付けた取り消しだけ、受ける） */
-export async function changeByAi(db: Db, h: BookingHome | null, cid: string, id: string, body: Record<string, unknown>): Promise<{ appointment: ReturnType<typeof shown> & { missing?: string[] }; id: string; revision: number }> {
+export async function changeByAi(db: Db, h: BookingHome | null, cid: string, id: string, body: Record<string, unknown>): Promise<{ appointment: Answered; id: string; revision: number }> {
   const none = () => new BookingFail(404, 'not_found', 'その予約は、見つかりませんでした');
   if (!h || !uuidPattern.test(id)) throw none();
   const cancel = body.cancel === true, start = typeof body.start === 'string' && /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(body.start) ? Date.parse(body.start) : NaN, move = Number.isFinite(start);

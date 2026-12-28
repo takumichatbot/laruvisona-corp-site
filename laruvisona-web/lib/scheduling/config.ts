@@ -29,6 +29,8 @@ export interface Service {
   duration: number;
   buffer: number;
   price: number;
+  /** 料金を出さない：代金は当日に決まる（飲食店の席など）。0 円のときだけ。「無料」と出すと、お食事まで無料に見えるため（./seats.ts の LATER） */
+  later?: true;
   staffIds: string[];
   resourceIds: string[];
   /** 人数を聞くメニュー：1 回の予約で何名まで（./seats.ts） */

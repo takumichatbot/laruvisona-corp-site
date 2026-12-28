@@ -6,11 +6,10 @@ import {
   jstDay,
   tokenPattern,
   uuidPattern,
-  priceText,
   type Service,
 } from "@/lib/scheduling/config";
 import type { OpenDay } from "@/lib/scheduling/open-day";
-import { menuPrice, partyPrice } from "@/lib/scheduling/seats";
+import { bookedPrice, menuPrice, partyPrice } from "@/lib/scheduling/seats";
 import WeekPick from "./WeekPick";
 import { weekOf } from "./week-days";
 import s from "./scheduling.module.css";
@@ -304,7 +303,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
   const slots = table.find((x) => x.day === day)?.slots || [];
   /** これから入れる（変える）予約の料金。日時だけを変えるときは、いまの予約の料金のまま */
   const price = appointment && party === (appointment.party ?? 1) ? appointment.price : (service?.price ?? 0);
-  const priceLine = appointment && party === (appointment.party ?? 1) ? priceText(appointment.price) : service ? partyPrice(service, service.party ? party : null) : priceText(0);
+  const priceLine = appointment && party === (appointment.party ?? 1) ? bookedPrice(appointment, config?.services ?? []) : service ? partyPrice(service, service.party ? party : null) : '';
   /** もう終わった予約（取り消した・支払いの期限が切れた）。返金の確かめが残っている間は、まだ終わっていない */
   const over = !!appointment && ["canceled", "expired"].includes(appointment.status) && !["refund_pending", "review"].includes(appointment.payment_status || "");
   async function submit(e: React.FormEvent) {
@@ -492,7 +491,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
             <p>{appointment.name} 様</p>
             {/* 取り消した予約は、支払いか返金があったときだけ、お金のことを書く */}
             {!(over && !["paid", "refunded"].includes(appointment.payment_status || "")) && <p className={s.small}>
-              料金 {priceText(appointment.price)}
+              料金 {bookedPrice(appointment, config?.services ?? [])}
               {appointment.price > 0 && "・"}
               {!(appointment.price > 0) ? "" : appointment.payment_status === "paid" ? "お支払い済みです。" : appointment.payment_status === "refund_pending" ? "返金を確認しています。予約枠は確認完了まで保持します。" : appointment.payment_status === "refunded" ? "返金が完了しました。" : appointment.payment_status === "review" ? "返金状況をお店で確認しています。" : appointment.status === "pending_payment" ? "お支払い完了後に予約が確定します。" : "お支払いはご来店時です。"}
             </p>}

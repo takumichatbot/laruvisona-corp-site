@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSchedule, parseSchedule, type ScheduleConfig, type Service } from '../lib/scheduling/config.ts';
-import { applyPreset, menuPrice, partyOf, partyPrice, presetFor, presetOf, readAnswers, resourceText, switchTake, takeText, unasked, usesSeats } from '../lib/scheduling/seats.ts';
+import { customerBookingMail, ownerBookingMail, shopOf } from '../lib/scheduling/mail.ts';
+import { applyPreset, bookedPrice, menuPrice, partyOf, partyPrice, presetFor, presetOf, readAnswers, resourceText, switchTake, takeText, unasked, usesSeats } from '../lib/scheduling/seats.ts';
 import { forgetSeatsReady, seatsReady } from '../lib/scheduling/seats-ready.ts';
 
 // 予約の人数・席の数・予約のときに聞くこと：設定の形と、料金・答えの読み取り（2026-12-28。空きと重なりは DB の関数で、supabase/newdb/95_checks.sql の P が確かめる）
@@ -53,6 +54,15 @@ test('人数と料金：1 名あたりのメニューは、人数をかけて、
   assert.deepEqual([menuPrice(s), partyPrice(s, 1), partyPrice(s, 3), menuPrice({ price: 5500 }), partyPrice({ price: 5500 }, 3), menuPrice({ price: 0, per: 'person' })], ['5,500円（1 名）', '5,500円', '16,500円（5,500円 × 3 名）', '5,500円', '5,500円', '無料']);
   assert.deepEqual([partyOf(s, undefined), partyOf(s, '3'), partyOf({}, 3)], [1, 3, null]);
   for (const v of [0, 5, -1, 1.5, 'x']) assert.throws(() => partyOf(s, v), /人数は、1〜4 名/);
+});
+
+test('お代は当日：0 円のメニューに付けたときだけ。「無料」とは出さない（予約のページ・メール・管理画面で同じ文）', () => {
+  const c = parseSchedule(seats({ ask: undefined })), s = c.services[0];
+  assert.deepEqual([s.later, menuPrice(s), partyPrice(s, 3), bookedPrice({ price: 0, service_id: s.id }, c.services), bookedPrice({ price: 0, service_id: 'gone' }, c.services), bookedPrice({ price: 3300, service_id: s.id }, c.services)], [true, 'お代は当日', 'お代は当日', 'お代は当日', '無料', '3,300円']);
+  assert.ok(!('later' in parseSchedule(seats({ price: 3000 })).services[0]), '料金を決めたメニューでは、付けない');
+  const shop = shopOf({ id: 's1', name: '喫茶 余白', slug: 'a', custom_domain: null, settings_json: {} } as never, c), b = { id: 'x', name: '山田', email: 'a@example.com', service_id: s.id, service_name: s.name, staff_name: '', starts_at: '2026-12-30T03:00:00Z', price: 0, party: 2 };
+  for (const m of [customerBookingMail(b, 'created', shop), ownerBookingMail(b, 'created', shop)]) { assert.match(m.text, /お代は当日/); assert.doesNotMatch(m.text, /無料/); }
+  assert.match(customerBookingMail({ ...b, service_id: 'other' }, 'created', shop).text, /無料/);
 });
 
 test('答え：予約のページは、必ず聞く問いを断る。AI の電話・チャットは、あとから伺う（まだの問いを返す）', () => {

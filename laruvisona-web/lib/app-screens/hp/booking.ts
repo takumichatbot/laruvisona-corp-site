@@ -7,9 +7,9 @@
   読み書きは、今ある API（/api/sites/[id]/schedule・schedule/slots・schedule/payments）をそのまま使う。言葉は Web の画面と同じ。
   時刻は、すべて日本の時刻（お店の時刻）。
 */
-import { AFTER_CANCEL, KANA, WEEKDAYS, clock, defaultSchedule, defaultWeekly, followHours, jstDay, priceText, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
+import { AFTER_CANCEL, KANA, WEEKDAYS, clock, defaultSchedule, defaultWeekly, followHours, jstDay, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
 import { CALENDAR_WORDS, memberChoices, memberNote, memberValue, type CalendarMembers } from '@/lib/scheduling/calendar-choice';
-import { ASK_MAX, COUNT_MAX, GROUP_MAX, PARTY_MAX, PRESETS, SEATS_MAX, TAKE_BY, applyPreset, isPreset, menuPrice, presetOf, resourceText, switchTake, takeBy, takeText, type AskItem, type TakeBy } from '@/lib/scheduling/seats';
+import { ASK_MAX, COUNT_MAX, GROUP_MAX, PARTY_MAX, PRESETS, SEATS_MAX, TAKE_BY, applyPreset, bookedPrice, isPreset, menuPrice, presetOf, resourceText, switchTake, takeBy, takeText, type AskItem, type TakeBy } from '@/lib/scheduling/seats';
 import { BOOKING_INDUSTRIES, bookingSite } from '@/lib/scheduling/booking-site';
 import { seatsReady } from '@/lib/scheduling/seats-ready';
 import { bookingPublicUrl, hasSchedule, installSchedule } from '@/lib/scheduling/setup';
@@ -110,7 +110,7 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     blocks.push({ type: 'calendar', month, today, value: day, open: toScreen('hp.booking', { site, tab: 'agenda' }), days: Array.from(cells.values()) });
     const items: Row[] = d.appointments.map((a) => ({
       id: a.id, title: `${a.name} 様`,
-      sub: [`${hm(a.starts_at)}〜${hm(a.ends_at)}`, a.service_name, ...(a.party ? [`${a.party} 名`] : []), priceText(a.price), ...(viaText(a.via) ? [`${viaText(a.via)}が受けました`] : [])].join('・'),
+      sub: [`${hm(a.starts_at)}〜${hm(a.ends_at)}`, a.service_name, ...(a.party ? [`${a.party} 名`] : []), bookedPrice(a, d.config.services), ...(viaText(a.via) ? [`${viaText(a.via)}が受けました`] : [])].join('・'),
       meta: [a.staff_name, a.resource_name].filter(Boolean).join(' ／ '),
       badge: { text: statusOf(a), tone: a.status === 'confirmed' || !STATUS[a.status] ? 'soft' : 'line' },
       open: toScreen('hp.appointment', { site, id: a.id, date: day }),
@@ -217,7 +217,7 @@ async function appointmentScreen(e: Env): Promise<Screen> {
     { label: 'お名前', value: `${a.name} 様` },
     { label: '日時', value: `${dayLabel(jstDay(new Date(a.starts_at)))} ${hm(a.starts_at)}〜${hm(a.ends_at)}` },
     ...(a.party ? [{ label: '人数', value: `${a.party} 名` }] : []),
-    { label: 'メニュー', value: `${a.service_name}・${priceText(a.price)}` },
+    { label: 'メニュー', value: `${a.service_name}・${bookedPrice(a, d.config.services)}` },
     ...(a.staff_name ? [{ label: '担当者', value: a.staff_name }] : []),
     ...(a.resource_name ? [{ label: a.staff_name ? '設備' : '席・部屋', value: a.resource_name }] : []),
     { label: '状態', value: statusOf(a), kind: 'badge' as const },
@@ -528,6 +528,7 @@ async function serviceScreen(e: Env): Promise<Screen> {
       { key: 'duration', label: 'かかる時間', type: 'number', value: start.duration, min: 5, max: 480, step: 5, unit: '分', required: true, readonly: ro },
       { key: 'buffer', label: '終わったあとの、片付けと準備の時間', type: 'number', value: start.buffer, min: 0, max: 180, step: 5, unit: '分', required: true, readonly: ro, help: 'この間は、次の予約が入りません。' },
       { key: 'price', label: '料金', type: 'number', value: s?.price ?? 0, min: 0, max: 10_000_000, unit: '円', required: true, readonly: ro, help: '無料のメニューは 0 にします。' },
+      { key: 'later', label: '「無料」と出さずに、「お代は当日」と出す', type: 'toggle', value: start.later === true, readonly: ro, help: '飲食店など、代金が当日に決まるお店で使います。', show_if: { key: 'price', in: ['0', ''] } },
       ...(d.seats ? [{ key: 'by', label: '予約の受け方', type: 'radio' as const, value: by, readonly: ro, options: TAKE_BY }] : []),
       ...(d.config.staff.length || !d.seats ? [{ key: 'staffIds', label: '対応できる担当者（1 人以上）', type: 'multi' as const, required: true, readonly: ro, value: start.staffIds, options: d.config.staff.map((p) => ({ value: p.id, label: p.name || '未入力' })), ...when('by', 'staff') }] : []),
       ...(d.config.resources.length ? [{ key: 'resourceIds', label: d.seats ? '使う席・部屋・設備' : '使う部屋・設備', type: 'multi' as const, readonly: ro, value: start.resourceIds, options: d.config.resources.map((r) => ({ value: r.id, label: [r.name || '未入力', resourceText(r)].filter(Boolean).join('　') })), ...when('by', 'staff', 'resource'),
@@ -932,11 +933,12 @@ const ops: Module['ops'] = {
         if (by === 'staff' && !staffIds.length) throw fieldError('staffIds', '対応できる担当者を、1 人以上選んでください。');
         const resourceIds = by === 'group' || by === 'people' ? [] : (vList(v, 'resourceIds') ?? cur?.resourceIds ?? []).filter((x) => c.resources.some((r) => r.id === x));
         if (by === 'resource' && !resourceIds.length) throw fieldError('resourceIds', '使う席か部屋を、1 つ以上選んでください。');
+        const price = 'price' in v ? int(v, 'price', 0, 10_000_000, '料金') : cur?.price ?? 0;
         const next: Service = {
           id: cur?.id ?? (id = randomUUID()), name, ...(kana ?? cur?.kana ? { kana: kana ?? cur?.kana } : {}),
           duration: 'duration' in v ? int(v, 'duration', 5, 480, 'かかる時間') : cur?.duration ?? 60,
           buffer: 'buffer' in v ? int(v, 'buffer', 0, 180, '片付けと準備の時間') : cur?.buffer ?? 15,
-          price: 'price' in v ? int(v, 'price', 0, 10_000_000, '料金') : cur?.price ?? 0,
+          price, ...(price === 0 && ('later' in v ? vBool(v, 'later') : cur?.later) ? { later: true as const } : {}),
           staffIds: Array.from(new Set(staffIds)), resourceIds: Array.from(new Set(resourceIds)),
           ...(by === 'resource' ? { seat: { by } } : by === 'group' ? { seat: { by, max: int(v, 'maxGroup', 1, GROUP_MAX, '組の数') } } : by === 'people' ? { seat: { by, max: int(v, 'maxPeople', 1, PARTY_MAX, '定員') } } : {}),
           ...readParty(v, cur), ...readAsk(v, cur),

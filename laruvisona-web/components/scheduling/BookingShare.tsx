@@ -13,7 +13,9 @@ export default function BookingShare({ siteId, url, published, only, canOpen, en
 }) {
   const ready = (published || only) && enabled && version > 0 && !dirty;
   const [moving, setMoving] = useState(false);
-  const page = async (open: boolean) => { setMoving(true); setNotice(await onPage(open) ?? (open ? '予約のページを出しました。右の URL と QR コードから開けます。' : '予約のページを閉じました。')); setMoving(false); };
+  /** 押した所のすぐ下に出す答え（スマホでは、下の URL の欄まで離れているため） */
+  const [told, setTold] = useState<{ ok: boolean; text: string } | null>(null);
+  const page = async (open: boolean) => { setMoving(true); setTold(null); const no = await onPage(open); setTold(no ? { ok: false, text: no } : { ok: true, text: open ? '予約のページを出しました。URL と QR コードから開けます。' : '予約のページを閉じました。' }); setMoving(false); };
   const [qr, setQr] = useState<{url: string; data: string} | null>(null);
   const [notice, setNotice] = useState('');
   useEffect(() => {
@@ -34,9 +36,10 @@ export default function BookingShare({ siteId, url, published, only, canOpen, en
           <p>{only ? '予約のページを出しています。ホームページは、だれにも見えていません。' : 'ホームページが無くても、お客さまに予約してもらえます。URL と QR コードを、LINE・Instagram・Google マップ・お店の案内に載せてください。AI の電話とチャットからの予約も入ります。'}</p>
           {only ? <button className={`${s.secondary} ${s.danger}`} disabled={moving} onClick={() => { if (confirm('予約のページを閉じますか？ お客さまは、新しい予約を入れられなくなります。もう入っている予約は、そのままです。')) void page(false); }}>予約のページを閉じる</button>
             : <button className={s.button} disabled={moving || dirty || !enabled || version === 0} onClick={() => void page(true)}>{moving ? '出しています…' : '予約のページを出す'}</button>}
-          {!only && (dirty || !enabled || version === 0) && <p className={s.small}>先に、1 と 2 を済ませてください。</p>}</div></li>}
+          {!only && (dirty || !enabled || version === 0) && <p className={s.small}>先に、1 と 2 を済ませてください。</p>}
+          {told && <p role="status" className={`${s.notice} ${told.ok ? '' : s.error}`}>{told.text}{!told.ok && /プラン/.test(told.text) && <><br /><Link className={s.link} href="/laruHP/plans">プランを見る</Link></>}</p>}</div></li>}
         <li><span>{canOpen && !published ? '＋' : '3'}</span><div><strong>{canOpen && !published ? 'ホームページも作るとき：予約ボタンを置いて、公開' : '予約ボタンを置いて、サイトを公開'}</strong><p>制作画面で予約の欄を用意して、保存 → 公開してください。公開済みのサイトでも、公開し直すと出ます。</p>
-          <Link className={s.button} aria-disabled={dirty} onClick={e => { if (dirty) { e.preventDefault(); setNotice('先に受付の設定を保存してください。'); } }} href={`/laruHP/studio?siteId=${encodeURIComponent(siteId)}&booking=schedule`}>制作画面で予約の欄を用意する</Link>
+          <Link className={canOpen && !published ? s.secondary : s.button} aria-disabled={dirty} onClick={e => { if (dirty) { e.preventDefault(); setNotice('先に受付の設定を保存してください。'); } }} href={`/laruHP/studio?siteId=${encodeURIComponent(siteId)}&booking=schedule`}>制作画面で予約の欄を用意する</Link>
           <p>{published ? 'サイトは公開済みです。予約ボタンの反映は公開ページで確認してください。' : 'サイトはまだ非公開です。'}</p></div></li>
       </ul>
       <button className={s.secondary} onClick={onRefresh}>公開・受付状態を更新</button>
