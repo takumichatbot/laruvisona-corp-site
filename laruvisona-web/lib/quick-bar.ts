@@ -135,5 +135,7 @@ export function siteBar(html: string | null | undefined, base: string): string {
   if (!own) return '';
   const served = publicPages(html!).length ? servePage(html!, { page: '', base }) : null;
   const link = served && served !== 'none' ? served.link : () => null;
-  return own.replace(/\shref="#([a-z]+)"/g, (_m, id: string) => ` href="${escapeHtml(link(id) ?? `${siteUrl(base, '/')}#${id}`)}"`);
+  // ボタンの角の丸みも、公開したサイトのもの（記事のページには、サイトの見た目の設定が入っていないため）
+  const round = [...html!.matchAll(/--lhp-btn-r:\s*(\d{1,4})px/g)].pop()?.[1];
+  return own.replace(/ style="/, (m) => (round ? `${m}--lhp-btn-r:${round}px;` : m)).replace(/\shref="#([a-z]+)"/g, (_m, id: string) => ` href="${escapeHtml(link(id) ?? `${siteUrl(base, '/')}#${id}`)}"`);
 }

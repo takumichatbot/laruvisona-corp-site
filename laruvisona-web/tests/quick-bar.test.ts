@@ -49,6 +49,7 @@ test('記事のページ（ブログ・LARU SEO）にも、同じ帯が出る。
   const html = exportToHTML(pages, pages[0].seo!, set(['tel', 'contact', 'booking']) as never, '結い庵', { name: '結い庵', siteId: 's1', slug: '' }), bar = siteBar(html, 'https://yuian.example');
   assert.deepEqual([...bar.matchAll(/data-bar="([a-z]+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]]), [['tel', 'tel:0312345678'], ['contact', 'https://yuian.example/yoyaku#contact'], ['booking', 'https://yuian.example/yoyaku#booking']]);
   const one = exportToHTML([page('top', '/', hero, contact)], pages[0].seo!, set(['contact']) as never, 'x', { name: 'x', siteId: 's1', slug: '' }); assert.match(siteBar(one, 'https://laruvisona.jp/hp/a'), /href="https:\/\/laruvisona\.jp\/hp\/a#contact"/);
+  const square = exportToHTML(pages, pages[0].seo!, { ...set(['booking']), design: { ink: '#2a2724', bg: '#ffffff', accent: '#8a6a43', onAccent: '#ffffff', surface: '#f7f4ef', line: '#e2dcd2', radius: 2, buttonShape: 'square' } } as never, 'x', { name: 'x', siteId: 's1', slug: '' }); assert.match(siteBar(square, 'https://x'), /style="--lhp-btn-r:\d+px;--lhp-bar-main:#8a6a43/, '角の丸みと色は、サイトと同じ');
   assert.deepEqual([siteBar('<html></html>', 'https://x'), siteBar(null, 'https://x')], ['', '']);
   const list = (b2: string) => listPageHtml({ site: { base: 'https://yuian.example', siteName: '結い庵', design: null, fontFamily: '', bar: b2 }, items: [], page: 1, hasNext: false, index: true });
   assert.match(list(bar), /<\/main><nav class="lhp-bar"[\s\S]*<script>\(function\(\)\{var b=document/); assert.doesNotMatch(list(''), /lhp-bar/);
