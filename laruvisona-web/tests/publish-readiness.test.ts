@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { checkPublishReadiness } from '../lib/publish-readiness.ts';
+import { checkPublishReadiness, openFirst } from '../lib/publish-readiness.ts';
 import type { Page } from '../types/laruHP.ts';
 
 const pageWithForm: Page[] = [
@@ -123,4 +123,9 @@ test('フォームが1つも無いサイトでは、通知先を問題にしな�
   }));
   assert.equal(item.ok, true);
   assert.equal(item.level, 'must');
+});
+
+test('公開の準備の並び：まだの所を先に。中の順番は変えない', () => {
+  const item = (id: string, ok: boolean) => ({ id, ok, level: 'must' as const, label: id, detail: '' }), list = [item('a', true), item('b', false), item('c', true), item('d', false)];
+  assert.deepEqual(openFirst(list).map((i) => i.id), ['b', 'd', 'a', 'c']); assert.deepEqual(list.map((i) => i.id), ['a', 'b', 'c', 'd']);
 });

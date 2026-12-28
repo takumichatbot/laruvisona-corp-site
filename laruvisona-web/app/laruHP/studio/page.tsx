@@ -39,7 +39,7 @@ import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { readProfile } from '@/lib/hp-account/web-data';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { cleanIncomingText } from '@/lib/safe-markup';
-import { checkPublishReadiness, blockingItems, placeholderPlaces, placesText, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
+import { checkPublishReadiness, blockingItems, openFirst, placeholderPlaces, placesText, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
 import { clearExamples } from '@/lib/draft-fill';
 import DraftFill from '@/components/studio/DraftFill';
 import { resolveTarget, targetPath, type FixTarget } from '@/lib/readiness-targets';
@@ -1971,8 +1971,8 @@ function Ready({ items, siteId, published, savedSincePublish, saveState, publish
   /* 「直さないと困ること」と「直したほうが良いこと」を分ける。
      数の割合（4/7）は、重さの違う項目を同じ1として数えてしまうので出さない。 */
   const blocking = blockingItems(items);
-  const must = items.filter(i => i.level === 'must');
-  const better = items.filter(i => i.level === 'better');
+  const must = openFirst(items.filter(i => i.level === 'must'));
+  const better = openFirst(items.filter(i => i.level === 'better'));
   const row = (i: ReadyItem) => (
     <li key={i.id} className="flex gap-2">
       <span className={`mt-0.5 ${i.ok ? 'text-emerald-600' : i.level === 'must' ? 'text-rose-500' : 'text-amber-500'}`}>

@@ -2,7 +2,7 @@
   HP：サイトのホーム・公開・サイトの設定・保存の履歴・共有（Web のダッシュボードと制作スタジオの「公開の準備」と同じ仕事）。2026-12-17
   読み書きは、今ある API（/api/sites…）をそのまま使う。言葉は Web の画面と同じ。
 */
-import { blockingItems, bookingState, checkPublishReadiness, placeholderPlaces, placesText, readyLabel, type BookingState, type ReadyItem } from '@/lib/publish-readiness';
+import { blockingItems, bookingState, checkPublishReadiness, openFirst, placeholderPlaces, placesText, readyLabel, type BookingState, type ReadyItem } from '@/lib/publish-readiness';
 import { hasSchedule } from '@/lib/scheduling/setup';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { linkedInbox } from '@/lib/site-form';
@@ -313,8 +313,8 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   const url = publicUrl(site);
   const items = readinessOf(site, await fallbackAddress(e, site), await bookingOf(e, site));
   const blocking = blockingItems(items);
-  const must = items.filter((i) => i.level === 'must');
-  const better = items.filter((i) => i.level === 'better');
+  const must = openFirst(items.filter((i) => i.level === 'must'));
+  const better = openFirst(items.filter((i) => i.level === 'better'));
   const canPublish = planHas(plan, 'publish') && hasServiceAccess(plan.status);
   const blocks: Block[] = [];
   if (o.message) blocks.push({ type: 'note', tone: 'ok', text: o.message });

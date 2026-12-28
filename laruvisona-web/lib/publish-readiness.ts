@@ -54,6 +54,8 @@ export interface ReadyInput {
    */
   booking?: BookingState | null;
 }
+/** 画面に並べる順：まだの所を先に（済んだものに埋もれて、見落とさないように） */
+export const openFirst = (items: ReadyItem[]): ReadyItem[] => [...items.filter((i) => !i.ok), ...items.filter((i) => i.ok)];
 export type BookingState = 'on' | 'off' | 'none';
 /** /api/sites/<id>/schedule の返事から、受け付けの様子（読めなければ null） */
 export const bookingState = (r: { version?: unknown; config?: unknown } | null | undefined): BookingState | null =>
