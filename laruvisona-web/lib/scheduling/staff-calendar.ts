@@ -85,7 +85,7 @@ const clash = (busy: Busy[], start: number, end: number): boolean => busy.some((
 export type SlotAsk = { serviceId: string; staffId?: string; day: string; ignore?: string | null; fresh?: boolean };
 /**
  * その日の空き（1 つの始まりの時刻に 1 行。担当者は、空いている人のうち、並びの先の人）。予定表をつないでいる担当者がいなければ、DB の答えのまま。
- * 予定表があるとき：DB の関数は、担当者を決めないと 1 人目だけを返すので、人ごとに聞いて、予定の入っている時間を引いてから、まとめる
+ * 予定表があるとき：DB の関数は、担当者を決めないと 1 人だけを返す。その人に予定が入っている時刻だけ、ほかの担当者にも聞く（DB に何度も聞かないように）
  */
 export async function freeSlots(db: Db, site: string, c: ScheduleConfig, o: SlotAsk, d: CalendarDeps = {}): Promise<SlotRow[]> {
   const ask = async (staff: string | null): Promise<SlotRow[]> => {
@@ -94,19 +94,27 @@ export async function freeSlots(db: Db, site: string, c: ScheduleConfig, o: Slot
     return (r.data ?? []) as SlotRow[];
   };
   const linked = linkedPeople(c, o.serviceId, o.staffId), larubot = linked.length ? (d.larubot === undefined ? hpServerClientFromEnv() : d.larubot) : null;
-  const now = d.now?.() ?? Date.now(), cid = larubot ? await siteCompany(db, site, now) : null;
-  if (!larubot || !cid) return ask(o.staffId || null);
-  const today = jstDay(new Date(now)), s = c.services.find((x) => x.id === o.serviceId)!;
-  const people = c.staff.filter((p) => s.staffIds.includes(p.id) && (!o.staffId || p.id === o.staffId));
-  const each = await Promise.all(people.map(async (p) => {
-    const rows = await ask(p.id);
-    if (!p.member || !rows.length) return rows;
-    const busy = await busyOf(larubot, cid, p.member, o.day, { fresh: o.fresh, except: o.ignore, now, today });
-    // 片付けの時間（buffer）は、予定表の予定と重なってもよい（次の予定に出かける前の片付けは、その人が決める）
-    return busy ? rows.filter((r) => !clash(busy, Date.parse(r.starts_at), Date.parse(r.ends_at))) : rows;
-  }));
-  const out = new Map<string, SlotRow>();
-  for (const rows of each) for (const r of rows) if (!out.has(r.starts_at)) out.set(r.starts_at, r);
+  const now = d.now?.() ?? Date.now(), cid = larubot ? await siteCompany(db, site, now) : null, rows = await ask(o.staffId || null);
+  if (!larubot || !cid || !rows.length) return rows;
+  const today = jstDay(new Date(now)), plans = new Map<string, Promise<Busy[] | null>>();
+  const planOf = (staff: string): Promise<Busy[] | null> => {
+    const p = linked.find((x) => x.id === staff);
+    if (!p) return Promise.resolve(null);
+    const had = plans.get(staff) ?? busyOf(larubot, cid, p.member as number, o.day, { fresh: o.fresh, except: o.ignore, now, today });
+    plans.set(staff, had);
+    return had;
+  };
+  // 片付けの時間（buffer）は、予定表の予定と重なってもよい（次の予定に出かける前の片付けは、その人が決める）
+  const planned = async (r: SlotRow): Promise<boolean> => { const busy = await planOf(r.staff_id); return !!busy && clash(busy, Date.parse(r.starts_at), Date.parse(r.ends_at)); };
+  const flags = await Promise.all(rows.map(planned)), out = new Map(rows.filter((_, i) => !flags[i]).map((r) => [r.starts_at, r])), miss = new Map(rows.filter((_, i) => flags[i]).map((r) => [r.starts_at, r.staff_id]));
+  if (!o.staffId && miss.size) {
+    const s = c.services.find((x) => x.id === o.serviceId)!;
+    for (const p of c.staff.filter((x) => s.staffIds.includes(x.id))) {
+      // この人が、もう「予定あり」と分かっている時刻しか残っていなければ、聞かない
+      if (![...miss].some(([at, staff]) => staff !== p.id && !out.has(at))) continue;
+      for (const r of await ask(p.id)) if (miss.has(r.starts_at) && !out.has(r.starts_at) && !(await planned(r))) out.set(r.starts_at, r);
+    }
+  }
   return [...out.values()].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
 }
 

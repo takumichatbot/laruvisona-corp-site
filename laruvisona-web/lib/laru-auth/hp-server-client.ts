@@ -296,8 +296,10 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
     /** その人の、予定が入っている時間（いつから・いつまで、だけ）。from・to：日付（日本時間。to の日は含まない）。except：この ref の予定は数えない */
     async calendarBusy(cid: string, q: { member: number; from: string; to: string; except?: string }): Promise<Array<{ start: number; end: number }>> {
       const ask = (f: (day: string) => string) => call(`${calendarPath(cid, 'busy')}?${new URLSearchParams({ member: String(q.member), from: f(q.from), to: f(q.to), ...(q.except ? { except: q.except } : {}) })}`, { method: 'GET' }, { scope: FORMS_SCOPE, timeout: 5_000 });
-      const r = await ask((day) => `${day}T00:00:00+09:00`);
-      return (Array.isArray(r.busy) ? r.busy : Array.isArray(r.items) ? r.items : []).map(objOf).flatMap((x) => {
+      const r = await ask((day) => `${day}T00:00:00+09:00`), list = Array.isArray(r.busy) ? r.busy : Array.isArray(r.items) ? r.items : null;
+      // 形が違うのに「予定なし」と読むと、予定のある時間に予約が入る
+      if (!list) throw new LarubotApiError('invalid_response', 200);
+      return list.map(objOf).flatMap((x) => {
         const start = Date.parse(String(x.start ?? '')), end = Date.parse(String(x.end ?? ''));
         return Number.isFinite(start) && Number.isFinite(end) && end > start ? [{ start, end }] : [];
       });

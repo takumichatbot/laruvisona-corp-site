@@ -46,7 +46,7 @@ test('つないでいないお店：いままでどおり、DB の関数に 1 �
 test('予定のある時間は出さない。ほかの担当者が空いていれば、その人で出す。片付けの時間が重なるだけなら、出す', async () => {
   await withEnv(env, async () => {
     const d = db(), c = cal({ 12: [['10:30', '11:30'], ['13:05', '14:00']] }), cfg = config({ a: 12 });
-    assert.deepEqual(times(await freeSlots(d as never, SITE, cfg, { serviceId: 'cut', day: DAY }, c.deps)), ['11:00b', '12:00a'], '10 時は佐藤だけなので消える。11 時は鈴木'); assert.deepEqual(d.asked.map((x) => x.p_staff), ['a', 'b']);
+    assert.deepEqual(times(await freeSlots(d as never, SITE, cfg, { serviceId: 'cut', day: DAY }, c.deps)), ['11:00b', '12:00a'], '10 時は佐藤だけなので消える。11 時は鈴木'); assert.deepEqual(d.asked.map((x) => x.p_staff), [null, 'b'], '予定の入っている時刻だけ、ほかの人にも聞く');
     assert.deepEqual(times(await freeSlots(d as never, SITE, cfg, { serviceId: 'cut', staffId: 'a', day: DAY }, c.deps)), ['12:00a']); assert.equal(c.calls.length, 1, '控えを使う'); assert.deepEqual([c.calls[0].member, c.calls[0].from, c.calls[0].to], [12, '2027-01-04', '2027-01-25'], '3 週間ぶんを、まとめて');
     const week = await openDays(d as never, SITE, { ...cfg, daysOff: [] }, { serviceId: 'cut', from: DAY, days: 1 }, '2027-01-04'); assert.equal(week[0].slots.length >= 2, true);
   });
@@ -104,6 +104,8 @@ test('larubot の口：道と渡す物。まだ無い予定を直そうとした
   }) as unknown as typeof fetch });
   assert.deepEqual(await client.calendarMembers('c'), [{ id: 12, name: '佐藤', state: 'ok' }]); assert.deepEqual(await client.calendarBusy('c', { member: 12, from: '2027-01-06', to: '2027-01-07', except: 'booking-1' }), [{ start: Date.parse('2027-01-06T01:00:00Z'), end: Date.parse('2027-01-06T02:00:00Z') }]);
   const ev = { ref: 'booking-1', member: 12, start: 's', end: 'e', title: 't', description: '', location: '' }; await client.putCalendarEvent('c', ev); gone = true; await client.putCalendarEvent('c', ev); await client.deleteCalendarEvent('c', 'booking-1');
+  // 形が違うときに「予定なし」と読まない（予定のある時間に、予約が入ってしまう）
+  const odd = createHpServerClient({ issuer: 'https://larubot.tokyo', key: { kid: 'k', privateKey, publicJwk: {} } as never, fetchImpl: (async (url: string) => Response.json(url.endsWith('/oauth/token') ? { access_token: 't', token_type: 'Bearer', expires_in: 300 } : { state: 'ok', slots: [] })) as unknown as typeof fetch }); await assert.rejects(odd.calendarBusy('c', { member: 12, from: '2027-01-06', to: '2027-01-07' }), /invalid_response/);
   assert.deepEqual(seen, ['GET c/calendar/members', 'GET c/calendar/busy?member=12&from=2027-01-06T00:00:00+09:00&to=2027-01-07T00:00:00+09:00&except=booking-1', 'PUT c/calendar/events/booking-1', 'PUT c/calendar/events/booking-1', 'POST c/calendar/events', 'DELETE c/calendar/events/booking-1']);
 });
 test('次に空いている日も、予定表の分を引いてから', async () => {
