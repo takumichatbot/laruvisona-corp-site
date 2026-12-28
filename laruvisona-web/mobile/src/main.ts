@@ -678,9 +678,9 @@ async function laruNotice(r: Extract<AppRoute, { kind: 'tab' | 'laru' | 'laruScr
   if (r.kind === 'tab') return go(r.tab);
   if (r.kind === 'plans') return plansScreen(r.service, null, '', () => void go(r.service === 'bot' ? 'chat' : r.service));   // 月の上限の知らせ
   if (r.kind === 'laruScreen' && r.screen === 'account.mail_access') return laruScreen('account', r.screen, {}, () => void accountScreen(), { title: 'あなたのメールが見られた記録' });
-  const tab: TabId = r.kind === 'laruScreen' ? (r.screen === 'bot.crm.form_receipt' || r.screen === 'bot.crm.visit' ? 'chat' : 'call') : r.target === 'call.reception' ? 'call' : r.target === 'chat.conversation' ? 'chat' : 'seo';
+  const tab: TabId = r.kind === 'laruScreen' ? (r.screen.startsWith('bot.') ? 'chat' : 'call') : r.target === 'call.reception' ? 'call' : r.target === 'chat.conversation' ? 'chat' : 'seo';
   const back: Back = () => void go(tab);
-  if (r.kind === 'laruScreen') return laruScreen(tab === 'chat' ? 'chat' : 'call', r.screen, r.params, back, { title: r.screen === 'call.bookings' ? '予約表' : r.screen === 'call.booking' ? '予約' : r.screen === 'bot.crm.visit' ? '来店希望' : 'フォームの受付' });
+  if (r.kind === 'laruScreen') return laruScreen(tab === 'chat' ? 'chat' : 'call', r.screen, r.params, back, { title: r.screen === 'call.bookings' ? '予約表' : r.screen === 'call.booking' ? '予約' : r.screen === 'bot.crm.visit' ? '来店希望' : r.screen === 'bot.crm.contacts' ? 'お客さま' : 'フォームの受付' });
   if (r.target === 'call.reception') return receptionScreen(r.id, back);
   if (r.target === 'chat.conversation') return conversationScreen(r.id, back);
   return articleScreen(r.id, back);
