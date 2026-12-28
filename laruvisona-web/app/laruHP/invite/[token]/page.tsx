@@ -39,7 +39,7 @@ export default async function InvitePage({ params }: Props) {
       <div className="bg-white border border-gray-200 rounded-2xl p-8 max-w-md w-full shadow-sm">
         <div className="text-center mb-6">
           <div className="flex items-center justify-center mx-auto mb-4">
-            <LaruHpLogo className="w-20" sizes="80px" />
+            <LaruHpLogo size={26} />
           </div>
           <h1 className="text-lg font-bold text-gray-900 mb-1">LARUbot履歴への招待</h1>
           <p className="text-gray-500 text-sm">

@@ -8,6 +8,7 @@ import {
   isCurrent, currentLabel,
   type NavItem, type NavIconName,
 } from '@/lib/laruhp-nav';
+import { LaruMark } from '@/components/laruhp/LaruHpLogo';
 import { clientHref, readWebSession, webAccountsMode, type WebSession } from '@/lib/hp-account/web-client';
 
 /**
@@ -177,7 +178,7 @@ export default function AppShell({
               <img src={brand.logo_url} alt="" className="shell-brand-logo" />
             ) : (
               <span className="shell-brand-mark" aria-hidden="true" style={accent ? { background: accent } : undefined}>
-                {brand?.brand_name ? Array.from(brand.brand_name)[0] : 'L'}
+                {brand?.brand_name ? Array.from(brand.brand_name)[0] : <LaruMark height={20} />}
               </span>
             )}
             {brand?.brand_name

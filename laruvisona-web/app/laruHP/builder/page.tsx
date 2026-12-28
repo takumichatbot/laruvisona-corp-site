@@ -6038,7 +6038,7 @@ function BuilderContent() {
               <img src={brandLogoUrl} alt="logo" className="h-7 w-auto max-w-[120px] object-contain rounded" />
             ) : (
               <>
-                <LaruHpLogo plate platePadding="p-0.5" className="w-6" sizes="24px" />
+                <LaruHpLogo dark size={16} />
               </>
             )}
           </button>

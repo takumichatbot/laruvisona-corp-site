@@ -1,4 +1,4 @@
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
+import LaruHpLogo, { LaruMark } from '@/components/laruhp/LaruHpLogo';
 import Link from 'next/link';
 import { LARUHP_ORIGIN } from '@/lib/laruhp-host';
 
@@ -56,18 +56,14 @@ export default function AuthShell({
   asideTitle?: string;
   asideLead?: string;
 }) {
-  // 濃い面にはロゴ画像を置かない。laruhp_logo.png は濃い色で描かれていて、
-  // 濃い面の上ではほとんど見えない。ログイン後の道しるべ（.shell-brand）と
-  // 同じ組み方にして、どちらの面でも読めるようにする。
-  const logo = (
-    <LaruHpLogo className="w-[72px]" sizes="72px" priority />
-  );
+  // 濃い面（左の帯）は、ログイン後の道しるべ（.shell-brand）と同じ組み方。明るい面は、紹介ページと同じ文字のロゴ。
+  const logo = <LaruHpLogo size={26} />;
 
   return (
     <div className="auth">
       <aside className="auth-aside">
         <a href={`${LARUHP_ORIGIN}/`} className="auth-aside-brand" aria-label="LARU HP">
-          <span className="auth-mark" aria-hidden="true">L</span>
+          <span className="auth-mark" aria-hidden="true"><LaruMark height={21} /></span>
           <span className="auth-wordmark" aria-hidden="true">LARU<b>HP</b></span>
         </a>
 
