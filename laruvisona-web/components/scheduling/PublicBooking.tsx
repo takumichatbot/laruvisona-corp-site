@@ -10,7 +10,8 @@ import {
   type Service,
 } from "@/lib/scheduling/config";
 import type { OpenDay } from "@/lib/scheduling/open-day";
-import WeekPick, { weekOf } from "./WeekPick";
+import WeekPick from "./WeekPick";
+import { weekOf } from "./week-days";
 import s from "./scheduling.module.css";
 type Config = {
   version: number;
