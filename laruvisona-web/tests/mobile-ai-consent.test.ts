@@ -50,7 +50,8 @@ test('HP のサーバーの記述：AI の会社へ送る操作には、どれ�
   if (!fs.existsSync(dir)) return;               // サーバーの側の枝に無い置き方のときは、確かめない
   for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
     for (const line of fs.readFileSync(new URL(f, dir), 'utf8').split('\n')) {
-      if (/method: 'POST'/.test(line) && /label: '[^']*AI/.test(line)) assert.match(line, /ai: true/, `${f}：${line.trim().slice(0, 120)}`);
+      const acts = line.replace(/\{ key: '[^{}]*\}/g, '');   // 入れる欄の名前（「AI の書いた記事」を貼る欄など）は、押す所ではない
+      if (/method: 'POST'/.test(acts) && /label: '[^']*AI/.test(acts)) assert.match(acts, /ai: true/, `${f}：${line.trim().slice(0, 120)}`);
     }
   }
 });
