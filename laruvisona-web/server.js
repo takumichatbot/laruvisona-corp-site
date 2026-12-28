@@ -275,7 +275,8 @@ app.prepare().then(() => {
   const MAIL_SETUP = `/api/cron/mail-setup${process.env.LARUHP_RESEND_WEBHOOK_AUTO === '1' ? '?apply=1' : ''}`;
   //   instagram-tokens … サイトに出す Instagram の鍵をのばす（60 日で切れる）
   //   tidy-events … 見られた記録の、古い分を消す（lib/event-retention.ts）
-  const NIGHTLY = ['/api/cron/laru-companies', '/api/cron/store-reconcile', '/api/cron/subscription-sync', '/api/cron/company-sites', '/api/cron/instagram-tokens', '/api/cron/affiliate-check', '/api/cron/referral', '/api/cron/tidy-events', MAIL_SETUP];
+  //   customers … 問い合わせ・予約・注文・会員の方を、LARU の「お客さま」の名簿に送り直す
+  const NIGHTLY = ['/api/cron/laru-companies', '/api/cron/store-reconcile', '/api/cron/subscription-sync', '/api/cron/company-sites', '/api/cron/instagram-tokens', '/api/cron/affiliate-check', '/api/cron/referral', '/api/cron/tidy-events', '/api/cron/customers', MAIL_SETUP];
   async function adminCron(pathname, body) {
     try {
       const r = await fetch(`http://127.0.0.1:${port}${pathname}`, {
@@ -302,6 +303,8 @@ app.prepare().then(() => {
     await adminCron(MAIL_SETUP);
     // どの機能が、設定の足りる形か（あるか・足りる長さかだけ。値は出さない）・写真の置き場所と AI のモデルを使えるか
     await adminCron(`/api/cron/config-check${process.env.LARUHP_AI_DEEP_CHECK === '1' ? '?deep=1' : ''}`);
+    // 名簿に、まだ送っていない分があれば送る（出したばかりのとき・larubot が止まっていたあと）
+    await adminCron('/api/cron/customers');
     // 写真の置き場所を移すとき（Supabase → AWS S3）：今あるものを写す。終わったら LARUHP_STORAGE_COPY を外す（lib/storage-move.ts）
     if (process.env.LARUHP_STORAGE_COPY === '1') await adminCron('/api/cron/storage-copy');
   }, 180000).unref();

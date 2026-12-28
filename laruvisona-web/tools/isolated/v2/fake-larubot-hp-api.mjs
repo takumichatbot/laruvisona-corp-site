@@ -10,6 +10,7 @@
 //   POST /api/hp/v1/store/subscriptions         hp.store.write → {cid, applied, reason, entitlement:{service, plan, source}}
 //   POST /api/hp/v1/store/credits               hp.store.write → {cid, applied, reason, credits:{added, left}}
 //   GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  hp.clients.write（エージェンシーのクライアントの会社。「Web の返事 10」の 2 章）
+//   POST /api/hp/v1/companies/{cid}/customers  hp.forms.write（「お客さま」の名簿。中身は fake-larubot-customers.mjs）
 //   GET /api/hp/v1/companies/{cid}/schedules  hp.schedules.read（日程調整のリンクの一覧。中身は fake-larubot-schedules.mjs）
 //   GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms[/{ref}]  hp.forms.write（サイトの問い合わせの欄につなぐ Web フォーム。中身は fake-larubot-site-forms.mjs）
 // 試験の口（本物には無い）：POST /__test/hp/agency {cid, on}（エージェンシーのプランの権利を、送らずに効かせる・止める）・POST /__test/hp/clients-down {down}（クライアントの会社の口だけ 503）・POST /__test/hp/company {cid, closed}・POST /__test/hp/payments {cid, …}・POST /__test/hp/store-down {down}（ストアの口だけ 503）・GET /__test/hp/state
@@ -37,7 +38,7 @@ const fail = (status, error) => [status, { error, error_description: DESCRIPTION
 
 // web：{ paymentsReturn, paymentsReturnApp }（登録した HP の戻り先）。companies：larubot に有る会社（見本の会社）
 // people：{ permOf(sub, cid) → その会社だけに入った役割, count(cid) → その会社に直接入っている人の数 }
-export function createHpApi({ issuer, verifyAccess, web, companies, people = { permOf: () => null, count: () => 0 }, now = Date.now, siteForms = null, schedules = null }) {
+export function createHpApi({ issuer, verifyAccess, web, companies, people = { permOf: () => null, count: () => 0 }, now = Date.now, siteForms = null, schedules = null, customers = null }) {
   const tokens = new Map();   // サーバーの札 → { scope: Set, exp }
   let closed = new Set();
   let extra = new Set();      // /__test/hp/company で足した会社
@@ -261,6 +262,8 @@ export function createHpApi({ issuer, verifyAccess, web, companies, people = { p
       }
       const fm = /^\/api\/hp\/v1\/companies\/([^/]+)\/forms(?:\/([^/]+))?$/.exec(url.pathname);
       if (fm && siteForms) return serverAuth(bearer, 'hp.forms.write') ?? siteForms.server(req.method, decodeURIComponent(fm[1]), fm[2] ? decodeURIComponent(fm[2]) : null, body);
+      const cu = /^POST \/api\/hp\/v1\/companies\/([^/]+)\/customers$/.exec(route);
+      if (cu && customers) return serverAuth(bearer, 'hp.forms.write') ?? customers.server(decodeURIComponent(cu[1]), body);
       const sc = /^GET \/api\/hp\/v1\/companies\/([^/]+)\/schedules$/.exec(route);
       if (sc && schedules) return serverAuth(bearer, 'hp.schedules.read') ?? schedules.server(decodeURIComponent(sc[1]));
       const st = /^POST \/api\/hp\/v1\/store\/(eligibility|subscriptions|credits)$/.exec(route);
