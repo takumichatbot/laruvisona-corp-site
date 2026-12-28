@@ -13,21 +13,23 @@ import { sectionName } from '@/lib/readiness-targets';
 import { exportToHTML } from '@/lib/html-export';
 import { exampleFor, makeStarterSite } from '@/lib/studio-start';
 import type { IntakeAnswers } from '@/lib/studio-schema';
+import type { StartSample } from '@/lib/samples/start';
 import type { Block, Page } from '@/types/laruHP';
 import { h } from './ui';
+import { previewPage } from './preview-html';
 
 /** はじめてのサイトができるまで（HP のタブに出す） */
 export const FIRST_SITE_STEPS = ['いくつかの質問に答える', 'お店のことを書くと、AI が文章にする', '写真を選んで、見え方を確かめる', '公開する'];
 
 /* ── 選び方 ── */
 type Picked = { el: HTMLElement; value: () => string; set: (v: string) => void };
+type Option = { value: string; body: Array<Node | string>; name: string; cls?: string };
 /** 1 つ選ぶ並び（読み上げでは「ラジオボタン」。左右・上下のキーでも動く） */
-function pickOne(o: { label: string; testid: string; cls: string; options: Array<{ value: string; body: Array<Node | string>; name: string }>; value: string; change: (v: string) => void }): Picked {
-  let now = o.value;
+function pickOne(o: { label: string; testid: string; cls: string; options: Option[]; value: string; change: (v: string) => void }): Picked & { options: (list: Option[]) => void } {
+  let now = o.value, options: Option[] = [], buttons: HTMLElement[] = [];
   const box = h('div', { class: o.cls, role: 'radiogroup', 'aria-label': o.label, 'data-testid': o.testid });
-  const buttons = o.options.map((x) => h('button', { type: 'button', role: 'radio', class: o.cls.startsWith('chips') ? 'chip' : undefined, 'data-value': x.value, 'aria-label': x.name, onClick: () => { set(x.value); o.change(x.value); } }, ...x.body));
   const paint = () => buttons.forEach((b, i) => {
-    const on = o.options[i].value === now;
+    const on = options[i].value === now;
     b.setAttribute('aria-checked', on ? 'true' : 'false');
     b.tabIndex = on || (!now && i === 0) ? 0 : -1;
   });
@@ -36,13 +38,18 @@ function pickOne(o: { label: string; testid: string; cls: string; options: Array
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const i = Math.max(0, o.options.findIndex((x) => x.value === now));
-    const next = (i + step + o.options.length) % o.options.length;
+    const i = Math.max(0, options.findIndex((x) => x.value === now));
+    const next = (i + step + options.length) % options.length;
     buttons[next].click(); buttons[next].focus();
   });
-  box.append(...buttons);
-  paint();
-  return { el: box, value: () => now, set };
+  const fill = (list: Option[]) => {
+    options = list;
+    buttons = list.map((x) => h('button', { type: 'button', role: 'radio', class: x.cls ?? (o.cls.startsWith('chips') ? 'chip' : undefined), 'data-value': x.value, 'aria-label': x.name, onClick: () => { set(x.value); o.change(x.value); } }, ...x.body));
+    box.replaceChildren(...buttons);
+    paint();
+  };
+  fill(o.options);
+  return { el: box, value: () => now, set, options: fill };
 }
 
 /** 業種（まだ選んでいない状態から始める。業種で、下書きの中身が決まるため） */
@@ -55,23 +62,40 @@ export const choicePicker = (o: { label: string; testid: string; value: string; 
   label: o.label, testid: o.testid, cls: 'chips pick-chips', value: o.value, change: o.change, options: o.options.map((x) => ({ value: x.value, name: x.label, body: [x.label] })),
 });
 const FAMILY: Record<string, string> = { mincho: 'serif', kaisei: 'serif' };
-/** 見せ方（色と書体の見本つき） */
-export const lookPicker = (value: string, change: (v: string) => void): Picked => pickOne({
-  label: '見せ方', testid: 'cs-look', cls: 'look-row', value, change,
-  options: DESIGN_PRESETS.map((p) => {
-    const swatch = h('span', { class: 'look-swatch', 'aria-hidden': 'true' }, 'あ', h('i', {}));
-    swatch.style.background = p.design.bg; swatch.style.color = p.design.ink; swatch.style.fontFamily = FAMILY[p.fontFamily] ?? 'sans-serif';
-    (swatch.lastElementChild as HTMLElement).style.background = p.design.accent;
-    return { value: p.id, name: `${p.name}（${p.note}）`, body: [swatch, h('span', { class: 'look-name', text: p.name })] };
-  }),
-});
-export const lookNote = (id: string): string => DESIGN_PRESETS.find((p) => p.id === id)?.note ?? '';
+type Starts = typeof import('@/lib/samples/start');
+let starts: Starts | null = null;
+/** 見本のサイトの中身（lib/samples/start.ts）を読んでおく。大きいので、業種を選んだときに読む。読めなくても、いつもの見せ方は選べる */
+export const readStarts = async (): Promise<Starts | null> => (starts ??= await import('@/lib/samples/start').catch(() => null));
+const SAMPLE = 'sample:';
+const swatchOf = (look: { bg: string; ink: string; accent: string }, family: string) => {
+  const swatch = h('span', { class: 'look-swatch', 'aria-hidden': 'true' }, 'あ', h('i', {}));
+  swatch.style.background = look.bg; swatch.style.color = look.ink; swatch.style.fontFamily = FAMILY[family] ?? 'sans-serif';
+  (swatch.lastElementChild as HTMLElement).style.background = look.accent;
+  return swatch;
+};
+/** 見せ方（色と書体の見本つき）。業種に見本のサイトがあれば（industry を呼ぶ）、「見本と同じ形」も選べる */
+export function lookPicker(value: string, change: (v: string) => void): Picked & { industry: (id: string) => void } {
+  const usual: Option[] = DESIGN_PRESETS.map((p) => ({ value: p.id, name: `${p.name}（${p.note}）`, body: [swatchOf(p.design, p.fontFamily), h('span', { class: 'look-name', text: p.name })] }));
+  const row = pickOne({ label: '見せ方', testid: 'cs-look', cls: 'look-row', value, change, options: usual });
+  return { ...row, industry: (id) => {
+    const s: StartSample | null = starts?.sampleForIndustry(id) ?? null, now = row.value();
+    row.options(s ? [{ value: SAMPLE + s.slug, name: `見本「${s.name}」と同じ形（${s.pages} ページ）`, cls: 'look-sample', body: [
+      swatchOf({ bg: String(s.design.bg), ink: String(s.design.ink), accent: String(s.design.accent) }, s.fontFamily),
+      h('span', { class: 'look-name' }, `見本「${s.name}」と同じ形`, h('small', { text: `${s.pages} ページ。写真・色・書体も同じ` }))] }, ...usual] : usual);
+    // 業種を選び直して、その見本が無くなったら、いつもの見せ方に戻す
+    if (now.startsWith(SAMPLE) && now !== (s ? SAMPLE + s.slug : '')) { row.set(value); change(value); }
+  } };
+}
+export const lookNote = (id: string): string => (id.startsWith(SAMPLE) ? '見本のサイトと同じページの分け方・写真・色・書体で始めて、言葉をお店のものに替えます。' : DESIGN_PRESETS.find((p) => p.id === id)?.note ?? '');
 
+/** 選んだ見せ方で、はじめのサイトを作る */
+export const startSite = (intake: IntakeAnswers, look: string) => (look.startsWith(SAMPLE) ? starts?.makeFromSample(look.slice(SAMPLE.length), intake) : null) ?? makeStarterSite(intake, look);
 /** できあがりの見本の HTML。まだ書いていない欄は、その業種の書き方の例で埋める（保存する中身には入れない） */
 export function starterPreview(intake: IntakeAnswers, look: string): string {
   const ex = exampleFor(intake.industry);
-  const made = makeStarterSite({ ...intake, name: intake.name || ex.name, area: intake.area || (intake.name ? '' : ex.area), description: intake.description || ex.description }, look);
-  return exportToHTML(made.pages, made.pages[0].seo!, { ...made.settings, animLevel: 'none' } as never, made.name);
+  const made = startSite({ ...intake, name: intake.name || ex.name, area: intake.area || (intake.name ? '' : ex.area), description: intake.description || ex.description }, look);
+  const html = exportToHTML(made.pages, made.pages[0].seo!, { ...made.settings, animLevel: 'none' } as never, made.name);
+  return made.pages.length > 1 ? previewPage(html, 0) : html;   // ページがいくつもある形は、最初のページだけを見せる（ほかは、押すと見られる）
 }
 
 /* ── 編集の画面：節の名前 ── */
@@ -113,4 +137,18 @@ export const isExampleField = (key: string, value: unknown): boolean => !/^(?:al
 /** 例文のままの所（節の名前。公開の準備・AI の画面と同じ数え方） */
 export const examplePlaces = (pages: Page[]): string[] => placeholderPlaces(pages);
 /** その場所の名前を並べた文（「対応内容」「営業時間」 ほか 2 か所） */
-export const exampleText = (names: string[]): string => placesText(names, 8);
+export const exampleText = (names: string[], pages: string[] = []): string => placesText(names, pages.length > 1 ? 14 : 8, pages);
+
+/* ── ページがいくつもあるサイト（編集の画面で、直すページを選ぶ）── */
+/** その節があるページの番号。いま開いているページから探す（節の番号が、ページどうしで重なっている昔のサイトのため）。無ければ -1 */
+export function pageOfBlock(pages: ReadonlyArray<{ blocks: ReadonlyArray<{ id: string }> }>, blockId: string, now = 0): number {
+  const has = (i: number) => !!pages[i]?.blocks.some((b) => b.id === blockId);
+  return has(now) ? now : pages.findIndex((_, i) => has(i));
+}
+/** 次に例文が残っているページの番号（いまのページの次から、ひと回り）。ほかのページに無ければ -1 */
+export function nextExamplePage(pages: Page[], now: number): number {
+  for (let k = 1; k < pages.length; k++) { const i = (now + k) % pages.length; if (examplePlaces([pages[i]]).length) return i; }
+  return -1;
+}
+/** ページの呼び名（名前の無いページは「ページ 2」） */
+export const pageLabel = (page: { name?: string }, i: number): string => String(page.name ?? '').trim() || `ページ ${i + 1}`;

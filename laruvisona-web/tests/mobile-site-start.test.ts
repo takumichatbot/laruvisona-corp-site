@@ -4,7 +4,8 @@ import type { Block, Page } from '../types/laruHP.ts';
 import { makeStarterSite } from '../lib/studio-start.ts';
 import { BLOCK_DEFS, blockLabel } from '../lib/studio-schema.ts';
 import { parseAction, hpScope } from '../mobile/src/laru-screens.ts';
-import { examplePlaces, FIRST_SITE_STEPS, isExampleField, listParts, lookNote, sectionTitle, starterPreview } from '../mobile/src/site-start.ts';
+import { makeFromSample, sampleForIndustry } from '../lib/samples/start.ts';
+import { examplePlaces, exampleText, FIRST_SITE_STEPS, isExampleField, listParts, lookNote, nextExamplePage, pageLabel, pageOfBlock, readStarts, sectionTitle, starterPreview, startSite } from '../mobile/src/site-start.ts';
 
 // アプリ：サイトを作りはじめる所の決まり（mobile/src/site-start.ts）。2026-12-23
 
@@ -61,4 +62,24 @@ test('行き先：編集の画面は、開いたときに出す所（focus）を
   assert.deepEqual(open({ native: 'hp.editor', id: 's1', focus: 'photo' }), { kind: 'native', target: 'hp.editor', id: 's1', focus: 'photo' });
   assert.deepEqual(open({ native: 'hp.editor', id: 's1' }), { kind: 'native', target: 'hp.editor', id: 's1' });
   assert.deepEqual(open({ native: 'hp.editor', id: 's1', focus: '"]<x>' }), { kind: 'native', target: 'hp.editor', id: 's1' });
+});
+
+test('見本のサイトと同じ形：読めていれば、その形で作る。読めていない・見本が無いときは、いつもの作り方', async () => {
+  const cafe = { ...intake, industry: 'restaurant', name: 'みさき珈琲' };
+  assert.equal(startSite(cafe, 'sample:kissa').pages.length, 1, '読む前は、いつもの作り方');
+  await readStarts();
+  assert.deepEqual(startSite(cafe, 'sample:kissa').pages.map((p) => p.name), makeFromSample('kissa', cafe)!.pages.map((p) => p.name)); assert.equal(startSite(cafe, 'sample:nai').pages.length, 1); assert.equal(startSite(cafe, 'refined').pages.length, 1);
+  assert.equal(sampleForIndustry('restaurant')?.slug, 'kissa'); assert.match(lookNote('sample:kissa'), /見本のサイトと同じ/);
+  // できあがりの見本は、最初のページだけを見せる（枠の中ではスクリプトが動かないため）
+  const html = starterPreview(cafe, 'sample:kissa'); assert.equal((html.match(/class="lhp-page">/g) ?? []).length, 1); assert.ok((html.match(/class="lhp-page" hidden>/g) ?? []).length >= 4);
+});
+
+test('ページがいくつもあるサイト：節のあるページ・次に例文が残っているページ・ページの呼び名', async () => {
+  await readStarts();
+  const made = startSite({ ...intake, industry: 'restaurant', name: 'みさき珈琲' }, 'sample:kissa').pages as Page[];
+  assert.equal(pageOfBlock(made, made[3].blocks[0].id), 3); assert.equal(pageOfBlock(made, 'nai'), -1);
+  const twin = [{ blocks: [{ id: 'a' }] }, { blocks: [{ id: 'a' }, { id: 'b' }] }]; assert.deepEqual([pageOfBlock(twin, 'a', 1), pageOfBlock(twin, 'a', 0), pageOfBlock(twin, 'b', 0), pageOfBlock(twin, 'a', 9)], [1, 0, 1, 0], '同じ番号の節があるときは、いま開いているページから');
+  assert.equal(nextExamplePage(made, 0), 1); const clean = made.map((p, i) => (i === 0 || i === 3 ? p : { ...p, blocks: [] })); assert.deepEqual([nextExamplePage(clean, 0), nextExamplePage(clean, 3), nextExamplePage([clean[0]], 0)], [3, 0, -1]);
+  assert.deepEqual([pageLabel({ name: ' メニュー ' }, 1), pageLabel({}, 1)], ['メニュー', 'ページ 2']);
+  assert.match(exampleText(examplePlaces(made), made.map(pageLabel)), /^はじめに：「文章」[^\n]*\nメニュー：/); assert.doesNotMatch(exampleText(examplePlaces(pages()), ['トップページ']), /トップページ：/);
 });

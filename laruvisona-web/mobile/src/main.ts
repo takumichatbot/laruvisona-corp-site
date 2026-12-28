@@ -19,7 +19,7 @@ import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { BLOCK_DEFS, blockLabel, fieldShown, GOALS, type IntakeAnswers } from '@/lib/studio-schema';
-import { makeStarterSite, exampleFor } from '@/lib/studio-start';
+import { exampleFor } from '@/lib/studio-start';
 import { factsFromIntake, hasFacts, normalizeBusinessFacts } from '@/lib/business-facts';
 import { editStudioBlock, isStarterSamplePhoto } from '@/lib/studio-image';
 import { exportToHTML } from '@/lib/html-export';
@@ -38,7 +38,7 @@ import { createLaruScreens, hpScope, setFileOrigins, withScheme, type Menu, type
 import { bookScreen, FORMS_SCREEN, freshKeys, readFormBook, readSeen, seenKey, writeSeen, type FormBook } from './form-receipts';
 import { findPlaces, isMenuList, type Findable } from './menu-search';
 import { leaveScreens, renderMenu, renderScreen, searchableMenu, type Drafts, type ScreenHost } from './screens-view';
-import { choicePicker, examplePlaces, exampleText, FIRST_SITE_STEPS, industryPicker, isExampleField, listParts, lookNote, lookPicker, sectionTitle, starterPreview } from './site-start';
+import { choicePicker, examplePlaces, exampleText, FIRST_SITE_STEPS, industryPicker, isExampleField, listParts, lookNote, lookPicker, nextExamplePage, pageLabel, pageOfBlock, readStarts, sectionTitle, starterPreview, startSite } from './site-start';
 import { photoPageOf, photoSourceSheet, sourcesFor, type PhotoTools } from './photo-source';
 import { previewFrames, previewPage } from './preview-html';
 import type { Upload } from './screens-form';
@@ -73,6 +73,7 @@ type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unk
 type Meta = { seo: SEOSettings; settings: SiteSettings; industry?: string; slug?: string };
 type SiteState = {
   id: string; owner: string; name: string; published: boolean; pages: Page[];
+  at: number;                          // いま直しているページ（ページがいくつもあるサイト）
   version: string | null;              // この画面が確かめた、サーバーの中身の版
   meta: Meta;                          // この画面が確かめた検索設定・設定（プレビューと、送り直しの判定に使う）
   editRev: number;                     // 編集の世代（入力のたびに進む）
@@ -3054,7 +3055,11 @@ function createSiteScreen() {
   const from = field('cs-from', '2000', { inputmode: 'url', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'https://example.com', 'aria-describedby': 'cs-from-note' });
   let goalTouched = false;
   const goal = choicePicker({ label: '来た人にしてほしいこと', testid: 'cs-goal', value: '', options: GOALS.map((g) => ({ value: g.value, label: g.label })), change: () => { goalTouched = true; paint(); } });
-  const industry = industryPicker((v) => { if (!goalTouched) goal.set(exampleFor(v).goal); error.hidden = true; hints(); paint(); });
+  const industry = industryPicker((v) => {
+    if (!goalTouched) goal.set(exampleFor(v).goal);
+    error.hidden = true; hints(); paint();
+    void readStarts().then(() => { if (live(t)) look.industry(industry.value()); });   // この業種に見本のサイトがあれば、「見本と同じ形」も選べる
+  });
   const look = lookPicker('refined', (v) => { looks.textContent = lookNote(v); paint(); });
   const looks = h('p', { class: 'hint', 'data-testid': 'cs-look-note', text: lookNote('refined') });
   const hints = () => {
@@ -3069,7 +3074,7 @@ function createSiteScreen() {
     h('div', { class: 'start-phone' }, frame,
       h('button', { type: 'button', class: 'start-open', 'aria-label': 'できあがりの見本を大きく見る', 'data-testid': 'cs-preview-open', onClick: () => {
         const ex = exampleFor(industry.value()); const v = intakeNow();
-        const made = makeStarterSite({ ...v, name: v.name || ex.name, description: v.description || ex.description }, look.value());
+        const made = startSite({ ...v, name: v.name || ex.name, description: v.description || ex.description }, look.value());
         showPreview({ id: '', name: made.name, pages: made.pages as unknown as Page[], meta: { seo: made.pages[0].seo as SEOSettings, settings: made.settings as unknown as SiteSettings, industry: v.industry }, label: 'できあがりの見本' });
       } })),
     h('p', { class: 'hint', text: 'できあがりの見本です。押すと、大きく見られます。写真と「例」の文は、作ったあとで替えられます。' }));
@@ -3093,7 +3098,7 @@ function createSiteScreen() {
       if (!intake.industry) return fail('業種を選んでください。', industry.el);
       if (!intake.name) return fail('お店・会社の名前を入れてください。', name);
       submit.setAttribute('disabled', ''); error.hidden = true;
-      const made = makeStarterSite(intake, look.value());
+      const made = startSite(intake, look.value());
       const facts = factsFromIntake(intake);
       try {
         const body = await api('/api/sites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
@@ -3148,7 +3153,11 @@ function pagesFrom(raw: unknown): Page[] {
     : [{ id: 'page-main', name: 'トップページ', path: '/', blocks: Array.isArray(r) ? r : [] }];
 }
 
-async function openSite(id: string, o: { back?: (() => void) | null; focus?: string } = {}) {
+/** いま直しているページ */
+const pageNow = (s: SiteState): Page => s.pages[s.at] ?? s.pages[0];
+
+/** page：開くページ（節の画面などから戻るとき、直していたページのまま） */
+async function openSite(id: string, o: { back?: (() => void) | null; focus?: string; page?: string } = {}) {
   const t = begin();
   site = null;
   const out = o.back ?? (() => void sitesScreen());
@@ -3157,7 +3166,7 @@ async function openSite(id: string, o: { back?: (() => void) | null; focus?: str
     // changes=1：公開中のサイトで、保存した内容が、公開したときの内容と違うか（違えば、右上を「公開し直す」にする。前のサーバーは答えない＝知らせない）
     const body = await api(`/api/sites/${encodeURIComponent(id)}?changes=1`) as { site: Record<string, unknown>; content_version?: string; unpublished_changes?: boolean | null };
     if (!live(t) || !t.who) return;
-    const s: SiteState = { id, owner: t.who, name: String(body.site.name || ''), published: !!body.site.published, pages: pagesFrom(body.site.blocks_json),
+    const s: SiteState = { id, owner: t.who, name: String(body.site.name || ''), published: !!body.site.published, pages: pagesFrom(body.site.blocks_json), at: 0,
       version: body.content_version ?? null, meta: metaFrom(body.site), editRev: 0, savedRev: 0,
       saving: false, failed: '', conflict: false, held: null, restored: false, draft: 'none', draftSeq: 0, back: o.back ?? null,
       unpublished: !!body.site.published && body.unpublished_changes === true };
@@ -3171,6 +3180,7 @@ async function openSite(id: string, o: { back?: (() => void) | null; focus?: str
       if (d === 'restore') { s.pages = (kept.blocks_json as { pages: Page[] }).pages; s.editRev = 1; s.restored = true; s.draft = kept === mem && kept !== stored ? 'failed' : 'kept'; }
       else if (d === 'hold') s.held = kept;
     }
+    s.at = Math.max(0, s.pages.findIndex((x) => x.id === o.page));
     site = s;
     renderSite();
     if (o.focus) showPart(s, o.focus);
@@ -3227,7 +3237,7 @@ const openFine = new Set<string>();
 function renderSite() {
   if (!site) return;
   const s = site;
-  const page = s.pages[0];
+  const page = pageNow(s);
   const fields: Node[] = [];
   for (const block of page.blocks) {
     const def = BLOCK_DEFS[block.type as string];
@@ -3303,6 +3313,7 @@ function renderSite() {
     s.restored ? note('前回保存できていなかった編集を、この端末から戻しました。まだ保存していません。', 'info', 'restored') : null,
     status,
     examplesNote(s),
+    pagePick(s),
     lastPhoto && lastPhoto.site === s && !uploading ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'photo-retry', onClick: () => uploadPhoto() }, '写真をもう一度送る') : null,
     ...fields,
     h('div', { class: 'actions' },
@@ -3314,7 +3325,7 @@ function renderSite() {
     ),
     h('p', { class: 'note info', 'data-testid': 'publish-note', hidden: true }),
     // ページ・節（足す・並べ替え・消す）・全部の項目・デザイン・AI の文案は、HP のサーバーが出す画面で（Web の制作スタジオと同じ項目。2026-12-17）
-    h('button', { type: 'button', class: 'secondary', 'data-testid': 'open-structure', onClick: () => void saveThen(s, 'ページとデザイン', () => laruScreen('hp', 'hp.edit', { site: s.id }, () => void openSite(s.id, { back: s.back }), { title: 'ページとデザイン' })) }, 'ページ・節・デザインを直す'),
+    h('button', { type: 'button', class: 'secondary', 'data-testid': 'open-structure', onClick: () => void saveThen(s, 'ページとデザイン', () => laruScreen('hp', 'hp.edit', { site: s.id }, () => void openSite(s.id, { back: s.back, page: pageNow(s).id }), { title: 'ページとデザイン' })) }, 'ページ・節・デザインを直す'),
     h('p', { class: 'hint', text: 'ここでは文章と写真をすぐ直せます。ページや節の追加・並べ替え、色や書体は「ページ・節・デザインを直す」から。' }),
     backButton(s),
     h('div', { class: 'save-bar', 'data-testid': 'save-bar', hidden: (!dirty(s) && !s.saving) || undefined },
@@ -3322,6 +3333,26 @@ function renderSite() {
       h('button', { type: 'button', class: 'secondary', onClick: preview }, 'プレビュー'),
       h('button', { type: 'button', class: 'primary', 'data-testid': 'bar-save', disabled: s.saving || undefined, onClick: () => void save() }, '保存')),
   );
+}
+
+/** 直すページを選ぶ（ページがいくつもあるサイト。2026-12-28）。前は、最初のページの文章しか、この画面で直せなかった */
+function pagePick(s: SiteState): HTMLElement | null {
+  if (s.pages.length < 2) return null;
+  return h('div', { class: 'preview-pages page-pick', role: 'group', 'aria-label': '直すページ', 'data-testid': 'page-pick' },
+    ...s.pages.map((p, i) => h('button', { type: 'button', class: 'chip', 'aria-pressed': p === pageNow(s) ? 'true' : 'false', 'data-testid': `page-pick-${i}`, onClick: () => turnPage(s, i) }, pageLabel(p, i),
+      examplePlaces([p as unknown as SitePage]).length ? h('span', { class: 'dot', 'aria-label': '例文が残っています' }) : null)));
+}
+/** 直すページを替える（打った内容は、そのまま残る。保存は、全部のページをまとめて）。選んだ札が見える所から始める */
+function turnPage(s: SiteState, i: number) {
+  if (!isCurrentSite(s) || s.pages[i] === pageNow(s)) return;
+  const row = document.querySelector<HTMLElement>('[data-testid="page-pick"]'), left = row?.scrollLeft ?? 0;
+  s.at = i;
+  renderSite();
+  const now = document.querySelector<HTMLElement>('[data-testid="page-pick"]');
+  if (!now) return;
+  now.scrollLeft = left;
+  now.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  placeAt(Math.max(0, window.scrollY + now.getBoundingClientRect().top - headerHeight() - 8));
 }
 
 /** 節の中の並び（サービス・流れ・質問・営業時間・写真）の 1 行：押すと、その節の画面で中身を直せる */
@@ -3375,8 +3406,8 @@ async function saveThen(s: SiteState, to: string, next: () => unknown) {
 function examplesNote(s: SiteState): HTMLElement {
   const names = examplePlaces(s.pages as unknown as SitePage[]);
   return h('div', { class: 'note info examples', 'data-testid': 'examples', hidden: !names.length || undefined },
-    h('strong', { class: 'note-title', text: `例文のままの所が、あと ${names.length} つあります` }),
-    exampleText(names),
+    h('strong', { class: 'note-title', text: `例文のままの所が、あと ${names.length} か所あります` }),
+    h('span', { class: 'places', text: exampleText(names, s.pages.map(pageLabel)) }),
     h('div', { class: 'examples-actions' },
       h('button', { type: 'button', class: 'primary', 'data-testid': 'examples-ai',
         onClick: () => void saveThen(s, 'AI で文章をまとめて作る', () => laruScreen('hp', 'hp.fill', { site: s.id }, () => void openSite(s.id, { back: s.back }), { title: 'AI で文章をまとめて作る' })) }, 'AI で文章をまとめて作る'),
@@ -3389,10 +3420,14 @@ function paintExamplesSoon(s: SiteState) {
 }
 /** 画面の中の、次の例文の所へ（いちばん下まで来たら、いちばん上へ戻る） */
 function nextExample() {
-  const marks = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="example-tag"]')).filter((el) => !el.hidden && el.offsetParent !== null);
-  if (!marks.length) return;
-  const top = headerHeight() + 24;
-  goTo(marks.find((el) => el.getBoundingClientRect().top > top + 40) ?? marks[0]);
+  const find = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="example-tag"]')).filter((el) => !el.hidden && el.offsetParent !== null);
+  const marks = find(), top = headerHeight() + 24;
+  const below = marks.find((el) => el.getBoundingClientRect().top > top + 40);
+  if (below) return goTo(below);
+  // このページは終わり：ほかのページに残っていれば、そのページへ移って、最初の例文へ
+  const next = site ? nextExamplePage(site.pages as unknown as SitePage[], site.at) : -1;
+  if (site && next >= 0) { turnPage(site, next); const first = find()[0]; if (first) goTo(first); return; }
+  if (marks.length) goTo(marks[0]);
 }
 const headerHeight = () => document.querySelector<HTMLElement>('header.bar')?.offsetHeight ?? 0;
 /** その所を、見出しのすぐ下に出して、少しのあいだ色を付ける */
@@ -3408,6 +3443,7 @@ function goTo(el: HTMLElement) {
 function showPart(s: SiteState, focus: string) {
   if (!isCurrentSite(s)) return;
   const find = (sel: string) => document.querySelector<HTMLElement>(sel);
+  if (focus.startsWith('block-')) { const i = pageOfBlock(s.pages, focus.slice(6), s.at); if (i >= 0) turnPage(s, i); }
   if (focus === 'example') return void nextExample();
   const box = focus === 'photo' ? find('.photo-sample') ?? find('.photo') : focus.startsWith('block-') ? find(`[data-block="${CSS.escape(focus.slice(6))}"]`) : null;
   if (!box) return;
@@ -3421,8 +3457,9 @@ function showPart(s: SiteState, focus: string) {
  * 黙って混ぜない・黙って上書きしないため、押す前に見せる。保存するまではサーバーは変わらない。
  */
 function heldDiffNote(s: SiteState): HTMLElement {
-  const mine = (s.held?.blocks_json as { pages?: Page[] } | undefined)?.pages?.[0]?.blocks ?? [];
-  const theirs = s.pages[0]?.blocks ?? [];
+  const all = (pages: Page[] | undefined) => (pages ?? []).flatMap((p) => p.blocks ?? []);
+  const mine = all((s.held?.blocks_json as { pages?: Page[] } | undefined)?.pages);
+  const theirs = all(s.pages);
   const items: string[] = [];
   const byId = new Map(theirs.map((b) => [b.id, b]));
   for (const b of mine) {
@@ -3689,14 +3726,19 @@ async function pickPhoto(blockId: string, key: string) {
   await uploadPhoto();
 }
 
+/** 写真を、その節に入れる（送っているあいだに、ほかのページへ移っていても、選んだ節へ） */
+function putPhoto(s: SiteState, blockId: string, key: string, url: string): boolean {
+  const page = s.pages[pageOfBlock(s.pages, blockId, s.at)];
+  const i = page?.blocks.findIndex((b) => b.id === blockId) ?? -1;
+  if (!page || i < 0) return false;
+  page.blocks[i] = editStudioBlock(page.blocks[i], key, url);
+  return true;
+}
 /** 写真素材・AI・いまのホームページから（端末の写真のほかの選び方）。選んだ写真は、もう置き場所にあるので、送り直さない */
 function otherPhoto(s: SiteState, block: Block, key: string, label: string) {
   photoSourceSheet({ label, sources: sourcesFor(block.type), industry: s.meta.industry ?? null, aspect: block.type === 'hero' || block.type === 'slides' ? '16:9' : '4:3', tools: hpPhotos, live: () => isCurrentSite(s),
     done: (url) => {
-      const blocks = s.pages[0].blocks;
-      const i = blocks.findIndex((b) => b.id === block.id);
-      if (i < 0) return;
-      blocks[i] = editStudioBlock(blocks[i], key, url);
+      if (!putPhoto(s, block.id, key, url)) return;
       lastPhoto = null;
       markEdited(s);
       renderSite();
@@ -3715,9 +3757,7 @@ async function uploadPhoto() {
     const { url } = await api('/api/images/upload', { method: 'POST', body: form }) as { url: string };
     // 送っている間にサイト・利用者・画面が替わっていたら付けない（別のサイトや次の人の編集に混ぜない）
     if (!isCurrentSite(s)) { if (lastPhoto === p) lastPhoto = null; return; }
-    const page = s.pages[0];
-    const i = page.blocks.findIndex((b) => b.id === p.blockId);
-    if (i >= 0) page.blocks[i] = editStudioBlock(page.blocks[i], p.key, url);
+    putPhoto(s, p.blockId, p.key, url);
     lastPhoto = null;                      // 送れたら、もう一度送るボタンは消す
     markEdited(s);
   } catch (e) {
