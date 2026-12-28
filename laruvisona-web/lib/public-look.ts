@@ -4,7 +4,7 @@
   下書きの設定ではなく、公開した時点の値を使う（保存しただけでは変わらない。lib/published-presentation.ts と同じ考え方）。
   色は lib/site-design.ts の designCss が書いた、読める組み合わせの値（--lhp-d-…）。見た目の設定を持たない以前のサイトは、差し色だけある。
 */
-import { labelOn, readableTint } from './readable';
+import { contrast, labelOn, readableTint } from './readable';
 import { safeColor } from './site-design';
 
 export type PublicLook = { ink: string; bg: string; accent: string; onAccent: string; accentInk: string; accentPaper: string; surface: string; line: string; radius: number; fontFamily: string; fontHref: string };
@@ -42,9 +42,10 @@ export function draftLook(settings: unknown): Record<string, string> {
 
 /**
  * 画面の部品が使う CSS の変数（style に入れる）。
- * paper：白い札をならべる画面（ショップ・予約）。サイトの差し色と書体だけを使い、文字は濃い色のまま（濃い配色のサイトでも読めるように）
+ * paper：白い札をならべる画面（ショップ・予約）。サイトの差し色と書体を使う。文字も、白い札の上ではっきり読めるときはサイトの色で、読めない（濃い配色の）サイトでは濃い色で
  */
+const PAPER_INK = '#1f2937';
 export const lookVars = (l: PublicLook, paper = false): Record<string, string> => ({
-  '--pl-ink': paper ? '#1f2937' : l.ink, '--pl-bg': l.bg, '--pl-accent': l.accent, '--pl-on-accent': l.onAccent, '--pl-accent-ink': paper ? l.accentPaper : l.accentInk,
+  '--pl-ink': paper ? ((contrast(l.ink, '#ffffff') ?? 0) >= 9 ? l.ink : PAPER_INK) : l.ink, '--pl-bg': l.bg, '--pl-accent': l.accent, '--pl-on-accent': l.onAccent, '--pl-accent-ink': paper ? l.accentPaper : l.accentInk,
   '--pl-surface': paper ? '#f7f8fa' : l.surface, '--pl-line': paper ? '#e2e6ea' : l.line, '--pl-r': `${l.radius}px`, '--pl-font': l.fontFamily,
 });

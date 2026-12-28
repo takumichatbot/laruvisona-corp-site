@@ -35,6 +35,13 @@ test('濃い配色のサイトは、地に合う明るい文字を読む（白�
   const paper = lookVars(look, true);
   assert.ok((contrast(paper['--pl-ink'], '#ffffff') ?? 0) >= 7);
   assert.ok((contrast(paper['--pl-accent-ink'], '#ffffff') ?? 0) >= 4.5);
+  // 白い札の上で読める濃い文字は、サイトの色のまま（予約・ショップの画面だけ、紺の文字にならない）
+  assert.equal(lookVars(publicLook(html({ design: { ...DEFAULT_DESIGN, ink: '#2a2724', bg: '#ffffff' } })), true)['--pl-ink'], '#2a2724'); assert.equal(lookVars(publicLook(html({ design: { ...DEFAULT_DESIGN, ink: '#6b7280', bg: '#ffffff' } })), true)['--pl-ink'], '#1f2937');
+});
+
+test('記事・ショップ・予約のページの見出しも、サイトで選んだ書体で出す（会社のページの h1〜h4 の書体に、負けない）', () => {
+  const css = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.match(css('app/globals.css'), /\nh1, h2, h3, h4 \{\n {2}font-family: var\(--font-noto-sans-jp\)/); assert.match(css('components/site-frame.module.css'), /\.frame :is\(h1, h2, h3, h4\) \{\n {2}font-family: inherit;/);
 });
 
 test('見た目の設定の無い以前のサイト・壊れた HTML でも、決まった色で出す。CSS に、ほかの宣言を混ぜられない', () => {
