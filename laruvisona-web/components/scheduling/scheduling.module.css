@@ -544,6 +544,8 @@
 .qr img { display:block; max-width:100%; height:auto; margin:0 auto 16px; }
 .shell [hidden] { display:none !important; }
 /* メニューの受け方（担当者ごと・席の数・組の数・定員）と、予約のときに聞くこと */
+/* 狭い画面で、「戻る」「次へ」が縦に折れないように */
+.setupFooter > button { flex-shrink: 0; white-space: nowrap; }
 .row.even { align-items: flex-end; }
 /* 席・部屋・設備 1 つ：広い画面では 1 行・スマホでは、名前の下に人数と数 */
 .seat { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0 12px; align-items: end; padding-top: 14px; }
