@@ -33,7 +33,9 @@ const nextConfig: NextConfig = {
   // 本文が途中で切れ、/api/images/upload が「10MB以下に」の案内ではなく 500 になっていた（2026-11-08）。
   // アップロードの宣言サイズの上限（12,000,000 バイト）より少し大きくする。
   // turbopackMemoryEviction：開発サーバー（next dev）だけに効く。画面が増えて、通しの確かめの途中で記憶が足りなくなって落ちたので、使い終わった控えを毎回手放す（2026-12-28）
-  experimental: { proxyClientMaxBodySize: '13mb', turbopackMemoryEviction: 'full' },
+  // imgOpt…：写真を縮める仕事（/_next/image）で、使ったメモリを抱え込まない。1 枚ずつ・控えを持たない。
+  // package.json の start の MALLOC_… と合わせて効く（写真 240 枚で 512MB → 251MB。本番は 512MB までのサーバーで、470MB まで来ていた。2026-12-28）
+  experimental: { proxyClientMaxBodySize: '13mb', turbopackMemoryEviction: 'full', imgOptOperationCache: false, imgOptConcurrency: 1 },
   // サイトの「Instagram」の節の写真（lib/instagram-feed.ts）だけ、ページに出す大きさに縮めて出す。ほかのよそのサイトの写真は通さない
   images: { remotePatterns: [{ protocol: 'https', hostname: '**.cdninstagram.com' }, { protocol: 'https', hostname: '**.fbcdn.net' }] },
   // /api/health がこれを返す。出荷係が push と本番を突き合わせるのに使う。
