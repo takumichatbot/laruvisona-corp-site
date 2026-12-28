@@ -27,6 +27,10 @@ import { hpServerClientFromEnv, type HpServerClient } from '@/lib/laru-auth/hp-s
 import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
 import { companiesWithStripe, companyStripeRow, saveCompanyPlan, type CompanyStripeRow } from '@/lib/hp-account/plan';
 import { companyPlanChanged } from '@/lib/hp-account/company-sites';
+import { noteArrival } from '@/lib/referral/arrive';
+import { noteInvoice, noteStripeRefund } from '@/lib/referral/earn';
+import type { RefDb } from '@/lib/referral/store';
+import { sendPaymentFailed } from '@/lib/hp-account/billing-mail';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = { from: (table: string) => any; rpc?: (fn: string, args: Record<string, unknown>) => any };
@@ -251,6 +255,9 @@ export async function laruCheckout(req: Request): Promise<Response> {
     }
   }
 
+  // 紹介リンクから来た人の、はじめてのお申し込みなら、控える（ログインのあとでリンクを押した人もいるので、ここでも見る）
+  await noteArrival({ cid, sub: ctx.user.id });
+
   let customerId = row?.stripe_customer_id ?? null;
   if (!customerId) {
     try {
@@ -373,6 +380,21 @@ export async function laruPortal(req: Request): Promise<Response> {
 export async function handleCompanyStripeEvent(event: Stripe.Event, depsIn?: CompanyStripeDeps | null): Promise<Response | null> {
   let cid: string | undefined;
   let subId: string | null = null;
+  // 会社の契約の請求書：払われた → 紹介の報酬の明細（lib/referral/earn.ts）。払えなかった → 申し込んだ人へメール。契約の状態は、下の subscription の知らせで写す
+  if (event.type === 'invoice.payment_succeeded' || event.type === 'invoice.payment_failed') {
+    const inv = event.data.object as Stripe.Invoice;
+    if (!inv.parent?.subscription_details?.metadata?.cid) return null;
+    const deps = depsIn === undefined ? companyStripeDepsFromEnv() : depsIn;
+    if (!deps) return NextResponse.json({ error: 'Company plan store unavailable' }, { status: 500 });
+    if (event.type === 'invoice.payment_succeeded') return NextResponse.json({ received: true, invoice: 'paid', referral: await noteInvoice(deps.db as unknown as RefDb, inv) });
+    return NextResponse.json({ received: true, invoice: 'failed', mail: await sendPaymentFailed(deps.db, inv, event.id) });
+  }
+  // 会社の契約の返金（運営が Stripe の画面でした返金）：紹介の報酬からも引く。ほかの返金（ショップ）は、これまでどおり
+  if ((event.type === 'refund.created' || event.type === 'refund.updated') && !event.account) {
+    const deps = depsIn === undefined ? companyStripeDepsFromEnv() : depsIn;
+    const r = deps ? await noteStripeRefund(deps.db as unknown as RefDb, stripe, event.data.object as Stripe.Refund) : 'none';
+    return r === 'ok' || r === 'same' ? NextResponse.json({ received: true, referral: r }) : null;
+  }
   if (event.type === 'checkout.session.completed') {
     const s = event.data.object as Stripe.Checkout.Session;
     cid = (s.metadata as Record<string, string> | null)?.cid;

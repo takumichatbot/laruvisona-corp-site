@@ -86,6 +86,14 @@ export default function CommandPalette({ siteId }: Props) {
       keywords: ['article', '記事', 'blog', 'seo', 'ブログ'],
     },
     {
+      id: 'affiliate',
+      label: 'アフィリエイト',
+      description: '広告のリンク・商品カード・押された数',
+      icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12.5 3.5H20v7.5l-8.8 8.8a1.8 1.8 0 0 1-2.5 0l-5-5a1.8 1.8 0 0 1 0-2.5Z"/><circle cx="15.8" cy="7.7" r="1.3"/></svg>,
+      action: () => router.push('/laruHP/affiliate'),
+      keywords: ['affiliate', 'アフィリエイト', '広告', 'リンク', 'A8', '楽天', 'もしも', '報酬', '商品'],
+    },
+    {
       id: 'booking',
       label: '予約管理',
       description: '空き枠・担当者・設備',

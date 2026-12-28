@@ -10,7 +10,7 @@ import { subscriptionPeriodEnd } from '@/lib/stripe-shape';
       ・まだ支払いの済んでいない契約（incomplete・paused）            … すぐ解約する（請求は起きない）
       ・すでに解約の予定がある                                        … 予定を変えない（担当者・契約管理ポータルで決めた日を、延ばしも縮めもしない）
     最低利用期間の終わりは、ほかの画面（lib/billing-portal-mode.ts）と同じ数え方（minimumTermEndsAt）。
-    月末に始まった契約（29〜31 日）は、Stripe の請求期間の区切りと数日ずれることがある。そのときは最後の数日分を日割りで請求する（Stripe の動き）。
+    月末に始まった契約（29〜31 日）は、その月の終わりの日で数える（Stripe の請求期間の区切りと同じ）。
   予約は、削除の記録（deleting）のあと、サイト・写真・アカウントを消す前に行う（app/api/account/delete）。
   予約できなければ何も消さずに止める（もう一度押すと続きから。予約はもう一度行っても同じ結果になる）。
   会員（サイトの来訪者）の課金（metadata.kind = member）は hp_members 側の話なので、ここでは扱わない（lib/subscription-reconcile.ts と同じ）。

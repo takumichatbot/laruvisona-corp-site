@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mintToken, subFor } from './fake-larubot.mjs';
 import { mintInternalToken } from './token-bridge.mjs';
+import { nextMemory, roomy } from './roomy.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
@@ -22,8 +23,9 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 let okCount = 0;
 const failures = [];
 async function check(name, fn) {
+  await roomy(STATE);
   try { await fn(); okCount++; console.log(`OK｜${name}`); }
-  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
+  catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); try { await page.screenshot({ path: path.join(STATE, 'web-ng.png') }); console.log(`  いまの画面：${page.url()} → ${path.join(STATE, 'web-ng.png')}`); } catch { /* 画面を開く前 */ } }
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 const eq = (a, b, what) => assert(a === b, `${what}：期待 ${JSON.stringify(b)}／実際 ${JSON.stringify(a)}`);
@@ -139,6 +141,8 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
   const only = (process.env.LARU_WEB_PAGES || '').split(',').map((x) => x.trim()).filter(Boolean);
   const open = async (p, ready) => {
     if (only.length && !only.includes(p.replace('/laruHP/', ''))) return;
+    // 画面を開くたびに記憶が増えるので、多すぎれば立て直す（開いている画面は、先に閉じておく）
+    if (nextMemory() > 3200) { await page.goto('about:blank'); await roomy(STATE); }
     await page.goto(`${API}${p}`, { waitUntil: 'domcontentloaded', timeout: 300000 });
     await ready();
     const at = new URL(page.url()).pathname;
@@ -173,7 +177,8 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
       eq(added.request().headers()['x-laru-cid'], 'cmp_test', '書き換えの会社の印');
     }
     await open('/laruHP/crm', () => hasOption('Aの工務店'));
-    await open('/laruHP/members', () => hasOption('Aの工務店'));
+    // サイトを選ぶ欄は、サイトが 2 つ以上のときだけ出る。1 つなら、その会員の数が出ていればよい
+    await open('/laruHP/members', () => page.getByText('会員数').first().waitFor({ timeout: 180000 }));
     await open('/laruHP/plans', () => page.waitForLoadState('networkidle', { timeout: 180000 }));
     await open('/laruHP/auth/signup', () => page.getByTestId('laru-login').waitFor({ timeout: 180000 }));
     await open('/laruHP/auth/update-password', () => page.getByTestId('laru-password').waitFor({ timeout: 180000 }));
@@ -198,14 +203,38 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
   eq(withData?.data?.bookingConfig?.slots?.[0]?.id, 's1', '予約の枠の読み直し');
   eq((await req.patch(`${API}/api/sites/${seed.siteB}`, { data: { booking_config: cfg }, headers: h })).status(), 404, 'ほかの会社のサイトの予約の枠');
   const [ct] = await svc('/contacts', { method: 'POST', body: JSON.stringify({ site_id: seed.siteA, type: 'booking', name: '見本', email: 'guest@example.com', extra_fields: { slot_id: 's1' } }) });
-  const up = await req.patch(`${API}/api/contacts`, { data: { id: ct.id, extra_patch: { crm_note: 'メモ', followup_at: '' } }, headers: h });
-  eq(up.status(), 200, `CRM の項目 ${await up.text()}`);
-  eq(JSON.stringify((await up.json()).extra_fields), JSON.stringify({ slot_id: 's1', crm_note: 'メモ', followup_at: null }), 'extra_fields（送った項目だけ重ねる）');
-  eq((await req.patch(`${API}/api/contacts`, { data: { id: ct.id, extra_patch: { secret: 'x' } }, headers: h })).status(), 400, '受けない項目');
+  eq((await req.patch(`${API}/api/contacts`, { data: { id: ct.id, extra_patch: { crm_note: 'メモ' } }, headers: h })).status(), 400, 'extra_fields は、画面から書けない');
   const bookings = (await (await req.get(`${API}/api/contacts?siteId=${seed.siteA}&type=booking`)).json()).contacts;
   assert(bookings.length >= 1 && bookings.every((b) => b.type === 'booking'), `予約だけ ${JSON.stringify(bookings.map((b) => b.type))}`);
   eq((await req.get(`${API}/api/hp/members/manage?siteId=${seed.siteA}`)).status(), 200, '会員の一覧');
   eq((await req.get(`${API}/api/hp/members/manage?siteId=${seed.siteB}`)).status(), 403, 'ほかの会社のサイトの会員');
+});
+
+await check('対応状態・メモ・連絡する日：問い合わせの画面と CRM の画面で同じ。前の CRM の画面の値も残す。自動のメール用の行は、一覧に出さない', async () => {
+  const h = { origin: API, 'x-laru-cid': 'cmp_test' }, mk = async (o) => (await svc('/contacts', { method: 'POST', body: JSON.stringify({ site_id: seed.siteA, email: 'guest@example.com', ...o }) }))[0];
+  const old = await mk({ name: '前の 値さん', crm_note: '電話した', extra_fields: { crm_status: '成約', crm_note: '見積もり済み', followup_at: '2027-01-10', color: '青' } });
+  const mail = await mk({ name: '予約表の 予約さん', type: 'booking', read: true, crm_status: 'done', extra_fields: { appointment_id: crypto.randomUUID() } });
+  const fresh = await mk({ name: '新しい 方さん', message: '料金を教えてください。' });
+  const list = async () => (await (await req.get(`${API}/api/contacts?siteId=${seed.siteA}`)).json()).contacts, one = async (id) => (await list()).find((c) => c.id === id);
+  const seen = await one(old.id);
+  eq(JSON.stringify([seen.crm_status, seen.crm_note, seen.crm_followup_at, seen.extra_fields]), JSON.stringify(['done', '電話した\n---\n見積もり済み', '2027-01-10T00:00:00.000Z', { color: '青' }]), '前の値を重ねて読む');
+  assert(!(await list()).some((c) => c.id === mail.id), '自動のメール用の行が、一覧に出ている');
+  eq((await req.patch(`${API}/api/contacts`, { data: { id: old.id, crm_status: 'new' }, headers: h })).status(), 200, '状態を戻す');
+  const row = (await svc(`/contacts?id=eq.${old.id}&select=crm_status,crm_note,extra_fields`))[0];
+  eq(JSON.stringify([row.crm_status, row.crm_note, row.extra_fields]), JSON.stringify(['new', '電話した\n---\n見積もり済み', { color: '青' }]), '保存したときに、1 か所にまとまる');
+  // CRM の画面で動かして、問い合わせの画面で見る
+  await page.goto(`${API}/laruHP/crm`, { waitUntil: 'domcontentloaded', timeout: 300000 });
+  await page.getByRole('button', { name: 'リスト' }).click({ timeout: 300000 });
+  await page.getByText('新しい 方さん').first().click();
+  await page.getByPlaceholder('社内メモ（顧客には表示されません）').fill('折り返す');
+  await page.locator('input[type="date"]').fill('2027-01-12');
+  const save = (name) => Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/contacts') && r.request().method() === 'PATCH', { timeout: 120000 }), page.getByRole('button', { name, exact: true }).last().click()]);
+  eq((await save('メモを保存'))[0].status(), 200, 'メモと日付'); eq((await save('対応中'))[0].status(), 200, '状態');
+  const mine = (await svc(`/contacts?id=eq.${fresh.id}&select=crm_status,crm_note,crm_followup_at,extra_fields`))[0];
+  eq(JSON.stringify([mine.crm_status, mine.crm_note, Date.parse(mine.crm_followup_at), mine.extra_fields]), JSON.stringify(['in_progress', '折り返す', Date.parse('2027-01-12T09:00:00+09:00'), {}]), 'CRM の画面の保存先');
+  await page.goto(`${API}/laruHP/contacts?id=${fresh.id}`, { waitUntil: 'domcontentloaded', timeout: 300000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('input[type="date"]')].some((x) => x.value === '2027-01-12') && document.body.innerText.includes('折り返す'), null, { timeout: 60000 });
+  await svc(`/contacts?id=in.(${[old.id, mail.id, fresh.id].join(',')})`, { method: 'DELETE' });
 });
 
 await check('ログアウト：larubot で取り消し、セッションと cookie を消し、larubot のログアウト（id_token_hint つき）へ', async () => {

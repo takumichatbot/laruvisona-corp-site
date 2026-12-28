@@ -108,6 +108,13 @@ export function mintSecurityEvent(state, o) {
   return signES256(payload, privateKey, o.kid || kid, { typ: o.typ || 'secevent+jwt' });
 }
 
+// larubot のサーバーが、HP のサーバーを呼ぶときの札（文書 034 の 3 章。lib/laru-auth/service-call.ts）
+export function mintServiceToken(state, o) {
+  const { privateKey, kid } = loadKeys(state);
+  const iat = Math.floor(Date.now() / 1000) + Number(o.iatOffset || 0);
+  return signES256({ iss: o.iss || `http://127.0.0.1:${o.port || DEFAULTS.port}`, aud: o.aud || 'http://127.0.0.1:3330', scope: o.scope ?? 'hp.booking', cid: o.cid, iat, exp: iat + Number(o.ttl ?? 300), jti: crypto.randomUUID() }, privateKey, o.kid || kid, { typ: o.typ || 'JWT' });
+}
+
 export function serve(state, port) {
   const issuer = `http://127.0.0.1:${port}`;
   const verifyAccess = createLarubotVerifier({

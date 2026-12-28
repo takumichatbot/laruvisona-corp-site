@@ -1,26 +1,23 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import BrandFonts from '@/components/BrandFonts';
+import { isLaruHpHost } from '@/lib/laruhp-host';
 import { laruhpOgImage } from '@/lib/laruhp-seo';
 import { jsonForScript } from '@/lib/safe-markup';
 import DemoClient from './demo-client';
 
 /**
- * 登録しないまま、業種ごとの構成を見られるページ。
+ * 業種別の見本。2026-12-28 に、絵の見本から「本物の見本サイト」へ作り替えた。
  *
- * 2026-09-17 の点検で分かったこと。
- * この見本は前から作ってあったのに、
- *   ・laruhp.com からは開けない（公開パスに入っていなかった）
- *   ・どのページからもリンクされていない
- *   ・/laruHP 配下の既定で noindex になっていて、検索にも出ない
- * という状態で、誰の目にも触れていなかった。
+ * 前は、業種を選ぶと、絵文字と 3 行の料金が入った小さな枠が出るだけで、LARU HP で実際に作れるものと違っていた。
+ * いまは、LARU HP の節だけで組んだサイト（lib/samples）を、お客さまのサイトと同じ出し方で動かす（/demo/<slug>）。
+ * ページの移動・言葉の切り替え・フォーム・チャットまで、その場で触れる。
  *
- * 「申し込む前に中身を見たい」は、いちばん多い止まり方である。
- * 見本があるのに見せていないのは、置いていないのと同じなので、
- * 公開パスに入れ、index を許可し、sitemap と各ページから入れるようにした。
+ * 2026-09-17 の点検：見本は、公開パスに入れ、index を許可し、sitemap と各ページから入れるようにしておく（置いてあっても、たどれなければ無いのと同じ）。
  */
-
-const TITLE = '業種別のホームページ見本｜登録なしで構成を見る - LARU HP';
+const TITLE = 'ホームページの見本｜触って確かめる業種別の作例 - LARU HP';
 const DESCRIPTION =
-  '飲食店・美容室・整体・工務店・士業など15業種について、LARU HP で作るとどんな構成になるかを、登録なしで見られます。見出し・サービスと料金・問い合わせの並びを、実際の画面の形で確認できます。';
+  'LARU HP の部品だけで作った見本のサイトを、登録なしでそのまま触れます。ページの移動、英語・中国語・韓国語への切り替え、問い合わせフォーム、チャットまで。旅館と工務店の見本を公開中。飲食店・美容室・士業など15業種の下書きも、その場で見られます。';
 const URL = 'https://laruhp.com/demo';
 
 export const metadata: Metadata = {
@@ -35,13 +32,13 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     url: URL,
     type: 'website',
-    images: [laruhpOgImage('業種別のホームページ見本', '登録なしで、15業種の構成を見る')],
+    images: [laruhpOgImage('ホームページの見本', '登録なしで、そのまま触れる')],
   },
   twitter: {
     card: 'summary_large_image',
     title: TITLE,
     description: DESCRIPTION,
-    images: [laruhpOgImage('業種別のホームページ見本', '登録なしで、15業種の構成を見る')],
+    images: [laruhpOgImage('ホームページの見本', '登録なしで、そのまま触れる')],
   },
 };
 
@@ -50,15 +47,17 @@ const breadcrumb = {
   '@type': 'BreadcrumbList',
   itemListElement: [
     { '@type': 'ListItem', position: 1, name: 'LARU HP', item: 'https://laruhp.com/' },
-    { '@type': 'ListItem', position: 2, name: '業種別の見本', item: URL },
+    { '@type': 'ListItem', position: 2, name: 'ホームページの見本', item: URL },
   ],
 };
 
-export default function DemoPage() {
+export default async function DemoPage() {
+  const host = ((await headers()).get('host') ?? '').split(':')[0];
   return (
     <>
+      <BrandFonts />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(breadcrumb) }} />
-      <DemoClient />
+      <DemoClient samplesAt={isLaruHpHost(host) ? '/demo' : '/hp-sample'} />
     </>
   );
 }

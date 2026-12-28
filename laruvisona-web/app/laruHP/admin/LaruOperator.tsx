@@ -175,6 +175,8 @@ export default function LaruOperator({ stats, companies: initial }: { stats: Lar
         <p className="text-[11px] text-gray-400 mt-6 leading-relaxed">
           契約の変更・解約は、Web の契約は Stripe の画面、アプリの契約は App Store・Google Play で行います。会社とメンバーは larubot.tokyo の画面で管理します。
         </p>
+        {/* LARU の紹介：振り込みの一覧と、参加している人（2026-12-28） */}
+        <Link href="/laruHP/admin/partner" className="inline-block mt-3 mr-6 text-xs font-bold text-sky-700 underline underline-offset-2">LARU の紹介（振り込み・参加している人）</Link>
         {/* 今の形（Supabase）のお客さまのサイトを、LARU アカウントの会社へ引き継ぐ（運営の LARU アカウントでログインしているときだけ使える） */}
         <Link href="/laruHP/legacy" className="inline-block mt-3 text-xs font-bold text-sky-700 underline underline-offset-2">今までのお客さまのサイトを、LARU アカウントの会社へ引き継ぐ →</Link>
       </main>

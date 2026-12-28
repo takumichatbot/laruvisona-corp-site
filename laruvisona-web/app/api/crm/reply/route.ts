@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { Resend } from 'resend';
-import { escapeContactHtml, readContactBody, singleLine, validContactId } from '@/lib/contact-contract';
+import { escapeContactHtml, foldCrm, readContactBody, singleLine, validContactId } from '@/lib/contact-contract';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { mailFrom } from '@/lib/mail-from';
 import { withReply } from '@/lib/contact-replies';
@@ -95,8 +95,8 @@ export async function POST(req: Request) {
   // 残せなくても、返信は済んでいる（送れたことを先に伝える）
   const reply = { at: new Date().toISOString(), text: message.trim(), by: user.email, id: sent?.id ?? '' };
   const extra = withReply(contact.extra_fields && typeof contact.extra_fields === 'object' && !Array.isArray(contact.extra_fields) ? contact.extra_fields as Record<string, unknown> : {}, reply);
-  const fresh = !contact.crm_status || contact.crm_status === 'new';
+  const state = foldCrm(contact).crm_status, fresh = !state || state === 'new';
   const saved = await service.from('contacts').update({ extra_fields: extra, read: true, ...(fresh ? { crm_status: 'in_progress' } : {}) }).eq('id', contact.id).select('id');
   if (saved.error || saved.data?.length !== 1) console.error('[CRM Reply] reply was sent but not recorded:', contact.id, saved.error?.message ?? 'no row');
-  return NextResponse.json({ ok: true, ...(saved.error ? {} : { extra_fields: extra, crm_status: fresh ? 'in_progress' : contact.crm_status }) });
+  return NextResponse.json({ ok: true, ...(saved.error ? {} : { extra_fields: extra, crm_status: fresh ? 'in_progress' : state }) });
 }

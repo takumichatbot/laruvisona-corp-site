@@ -80,15 +80,12 @@ function SignupForm() {
     setLoading(true);
     setError('');
 
-    let referredBy = '';
-    try { referredBy = sessionStorage.getItem('laruHP_ref') || ''; } catch {}
-
     try {
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
-          data: { business_name: businessName.trim(), ...(referredBy ? { referred_by: referredBy } : {}) },
+          data: { business_name: businessName.trim() },
           emailRedirectTo: `${location.origin}/api/auth/callback?next=${encodeURIComponent(redirectTo)}`,
         },
       });

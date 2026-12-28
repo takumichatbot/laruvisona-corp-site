@@ -1,3 +1,4 @@
+import { enrollContact } from '@/lib/sequences';
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
@@ -218,10 +219,7 @@ export async function POST(req: Request) {
 
   // 自動フォローは問い合わせ保存後に専用キューへ登録する。失敗しても受付自体は失わない。
   // メールアドレスの無い問い合わせ（項目を自分で決めた欄）には、自動のメールは送れない
-  const { error: sequenceError } = email ? await supabase.rpc('laruhp_sequence_enroll', {
-    p_contact: contactRow.id, p_site: siteId, p_trigger: contactTrigger,
-  }) : { error: null };
-  if (sequenceError && sequenceError.code !== '42883') console.error('[Contact] sequence enrollment failed:', sequenceError.code || 'unknown');
+  if (email) await enrollContact(supabase, siteId, contactRow.id, contactTrigger).catch((e: unknown) => console.error('[Contact] sequence enrollment failed:', (e as Error)?.message));
 
   // 店主あてのメールの届け先（設定の届け先 → 作った人 → 会社の人。lib/site-notify.ts）
   const settings = site.settings_json as Record<string, unknown> | null;

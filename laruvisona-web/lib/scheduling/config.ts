@@ -248,3 +248,15 @@ export function dateLabel(iso: string) {
     minute: "2-digit",
   }).format(new Date(iso));
 }
+/** 予約が、どこから入ったか（画面とメールに出す名前）。サイトからの予約と、お店の人が入れたものは、書かない（''） */
+export const viaText = (via: unknown): string => (via === "call" ? "AI の電話" : via === "chat" ? "AI のチャット" : "");
+/**
+ * その月（2026-12）の、日本時間の始まりと、次の月の始まり。
+ * UTC の日付に 1 か月を足して数えない：12/1 の始まりは UTC では 11/30 なので、1 か月足すと 12/30（日本の 12/31 の始まり）になり、
+ * 月の終わりの日の予約が数に入らなかった（前の月のほうが短い月。3 月は 29〜31 日が抜けた）。2026-12-28 に直した
+ */
+export function monthRange(month: string): [Date, Date] {
+  const [y, m] = month.split("-").map(Number);
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  return [new Date(`${month}-01T00:00:00+09:00`), new Date(`${next}-01T00:00:00+09:00`)];
+}

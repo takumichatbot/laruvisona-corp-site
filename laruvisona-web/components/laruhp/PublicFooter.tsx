@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { LARUHP_INDUSTRIES } from '@/lib/laruhp-public';
+import { REF_LIVE } from '@/lib/referral/rules';
 
 /**
  * LARU HP の公開ページ共通のフッター。
@@ -38,6 +39,9 @@ const COLUMNS = [
       { href: 'https://laruhp.com/simulator', label: '料金を見積る' },
       { href: 'https://laruhp.com/faq', label: 'よくある質問' },
       { href: 'https://laruhp.com/domains', label: '独自ドメイン' },
+      { href: 'https://laruhp.com/affiliate', label: 'アフィリエイトのブログ' },
+      // LARU の紹介：公開するまで（lib/referral/rules.ts の REF_LIVE）は出さない。環境変数では決めない（この下の一覧は、料金のページのようにブラウザの中でも描くので、サーバーと食い違う）
+      ...(REF_LIVE ? [{ href: 'https://laruhp.com/partner', label: '紹介プログラム' }] : []),
       { href: 'https://laruhp.com/articles', label: 'ホームページ作成ガイド' },
       { href: 'https://laruhp.com/contact', label: 'お問い合わせ' },
     ],
@@ -105,7 +109,8 @@ export default function PublicFooter({ dark = false }: { dark?: boolean }) {
           </ul>
         </nav>
 
-        <p className="mt-10 text-xs">© {new Date().getFullYear()} 株式会社LaruVisona</p>
+        {/* 年の変わり目は、サーバー（協定世界時・作ったときの年）と見る人の端末で、年が違うことがある */}
+        <p className="mt-10 text-xs" suppressHydrationWarning>© {new Date().getFullYear()} 株式会社LaruVisona</p>
       </div>
     </footer>
   );

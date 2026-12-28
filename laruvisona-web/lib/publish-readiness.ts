@@ -19,7 +19,7 @@ import { contactItems, formVia, hasOwnItems } from './contact-items';
 import { hasPlaceholderText, isPlaceholderText } from './placeholder-text';
 import { BLOCK_DEFS } from './studio-schema';
 import { isStarterSamplePhoto } from './studio-image';
-import { readinessTargets, type FixTarget } from './readiness-targets';
+import { readinessTargets, sectionName, type FixTarget } from './readiness-targets';
 
 export type ReadyLevel = 'must' | 'better';
 
@@ -48,7 +48,18 @@ export interface ReadyInput {
    * 渡されない画面では「所有者のメールは確認できない」ものとして扱う。
    */
   ownerEmail?: string | null;
+  /**
+   * 「空いている時間から選んでもらう」予約の、受け付けの様子。on：受け付けている・off：止めている・none：まだ設定していない。
+   * 分からない画面では渡さない（何も言わない）。予約の欄がその形でなければ、見ない
+   */
+  booking?: BookingState | null;
 }
+/** 画面に並べる順：まだの所を先に（済んだものに埋もれて、見落とさないように） */
+export const openFirst = (items: ReadyItem[]): ReadyItem[] => [...items.filter((i) => !i.ok), ...items.filter((i) => i.ok)];
+export type BookingState = 'on' | 'off' | 'none';
+/** /api/sites/<id>/schedule の返事から、受け付けの様子（読めなければ null） */
+export const bookingState = (r: { version?: unknown; config?: unknown } | null | undefined): BookingState | null =>
+  !r || typeof r.version !== 'number' ? null : r.version === 0 ? 'none' : (r.config as { enabled?: unknown } | null | undefined)?.enabled === true ? 'on' : 'off';
 
 /** 届くかどうかは、送ってみないと分からない（ここではアドレスの形しか見ていない）ので、確かめ方を書く */
 const TRY = '公開したら、ご自分で 1 通送って、届くか確かめてください。';
@@ -160,6 +171,16 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     });
   }
 
+  // 空いている時間から選んでもらう予約：受け付けが始まっていないと、ボタンを押したお客さまが、そこで行き止まりになる
+  if (input.booking && blocks.some(b => b.type === 'booking' && d(b).mode === 'schedule')) {
+    items.push({
+      id: 'booking', ok: input.booking === 'on', level: 'must',
+      label: '予約を受け付けている', todo: '予約の受け付けが、始まっていません',
+      detail: input.booking === 'on' ? '空いている時間から選んで、予約できます。'
+        : `お客さまが「空き時間を見て予約する」を押しても、予約できません。「予約管理」で、${input.booking === 'none' ? '営業時間・担当者・メニューを決めて、受け付けを始めてください。' : '受け付けを始めてください（いまは止めています）。'}`,
+    });
+  }
+
   // 購入ボタンは、価格IDが無いと公開ページに出ない（黙って消える）
   const badBuy: string[] = [];
   pages.forEach(p => {
@@ -247,7 +268,7 @@ export function checkPublishReadiness(input: ReadyInput): ReadyItem[] {
     level: 'better',
     label: '中身がひととおり揃っている',
     todo: '中身が、まだ少なめです',
-    detail: `いま、節が ${blocks.length} つあります。`,
+    detail: `いま、節が ${blocks.length} 個あります。`,
   });
 
   // 予約ブロックが同じページに2つ以上あると、どちらに入力したのか分からなくなる
@@ -284,6 +305,7 @@ export function placeholderPlaces(pages: Page[]): string[] {
       const prev = list[i - 1];
       const title = (v: unknown) => (typeof v === 'string' && v.trim() && !isPlaceholderText(v) ? v.trim() : '');
       let name = title(data.heading)
+        || (b.type === 'info-table' ? title(sectionName(list, i)) : '')   // 写真のすぐ下の表は、写真の題で呼ぶ（lib/readiness-targets.ts）
         || (prev?.type === 'heading' ? title(d(prev).text) : '')
         || BLOCK_DEFS[b.type]?.label || '節';
       let hit = hasPlaceholderText(data) || (prev?.type === 'heading' && hasPlaceholderText(d(prev)));
@@ -298,8 +320,20 @@ export function placeholderPlaces(pages: Page[]): string[] {
   }
   return [...new Set(names)];
 }
-/** 場所の名前を並べる。節の名前には「・」や「？」が入る（商品・サービス、お困りですか？）ので、1 つずつ「」で囲む */
-export const placesText = (names: string[], max = 6): string => `${names.slice(0, max).map((n) => `「${n}」`).join('')}${names.length > max ? ` ほか ${names.length - max} か所` : ''}`;
+/**
+ * 場所の名前を並べる。節の名前には「・」や「？」が入る（商品・サービス、お困りですか？）ので、1 つずつ「」で囲む。
+ * pages（ページの名前）を渡すと、ページがいくつもあるサイトでは、ページごとに 1 行にする（「はじめに：「おすすめ」「流れ」」）
+ */
+export function placesText(names: string[], max = 6, pages: string[] = []): string {
+  const say = (list: string[]) => list.map((n) => `「${n}」`).join('');
+  const shown = names.slice(0, max), rest = names.length > max ? ` ほか ${names.length - max} か所` : '';
+  if (pages.length > 1) {
+    const rows = pages.map((page) => ({ page, list: shown.flatMap((n) => (n === page ? [n] : n.endsWith(`（${page}）`) ? [n.slice(0, -(page.length + 2))] : [])) })).filter((r) => r.list.length);
+    // 同じ名前のページが 2 枚あるなど、分けられないときは、いつもの並べ方
+    if (rows.reduce((n, r) => n + r.list.length, 0) === shown.length) return rows.map((r) => `${r.page}：${say(r.list)}`).join('\n') + rest;
+  }
+  return say(shown) + rest;
+}
 
 /** 画面に出す見出し：できていれば「〜が入っている」、できていなければ「〜が残っています」 */
 export const readyLabel = (i: ReadyItem): string => (i.ok ? i.label : i.todo ?? i.label);

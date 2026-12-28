@@ -40,6 +40,8 @@ export const FREE_MONTHLY_UPLOADS = 100;
  */
 export const AI_SCOPE_UPFRONT_YEN: Readonly<Record<string, number>> = {
   'site-copy': 0,
+  affiliate: 0,          // アフィリエイトの、テーマの案・話を記事に・次の記事（app/api/ai/affiliate）
+  'affiliate-ask': 0,    // 同じ画面の、分からない所の質問
   'studio-section': 0,
   assistant: 0,
   'image-generation': GEMINI_IMAGE_YEN, // Gemini の写真（1 枚 0.034 ドルほど＋頼む文）

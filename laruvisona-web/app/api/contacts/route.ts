@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, siteAdminRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
-import { parseContactUpdate, readContactBody, validContactId } from '@/lib/contact-contract';
+import { foldCrm, oldCrm, parseContactUpdate, readContactBody, validContactId } from '@/lib/contact-contract';
 
 const databaseError = () => NextResponse.json(
   { error: '問い合わせ情報を確認できませんでした', code: 'database_error' },
@@ -34,6 +34,8 @@ export async function GET(req: Request) {
     .from('contacts')
     .select('*')
     .in('site_id', siteIds)
+    // 予約表の予約は、予約の画面にある（自動のメールを送るために作った行は、ここには出さない。lib/sequences.ts）
+    .is('extra_fields->>appointment_id', null)
     .order('created_at', { ascending: false })
     .limit(limit);
 
@@ -42,7 +44,7 @@ export async function GET(req: Request) {
 
   const { data, error: contactsError } = await query;
   if (contactsError) return databaseError();
-  return NextResponse.json({ contacts: data || [] });
+  return NextResponse.json({ contacts: (data || []).map(foldCrm) });
 }
 
 export async function PATCH(req: Request) {
@@ -61,32 +63,30 @@ export async function PATCH(req: Request) {
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
-  const { id, updates, extraPatch } = parsed;
+  const { id, updates } = parsed;
 
   const { data: sites, error: sitesError } = await supabase.from('sites').select('id').eq(owner.column, owner.value);
   if (sitesError) return databaseError();
   const siteIds = (sites || []).map(s => s.id);
   if (!siteIds.length) return NextResponse.json({ error: '問い合わせが見つかりません' }, { status: 404 });
 
-  // CRM の画面の項目（extra_fields）：いまの値に、送った項目だけを重ねる
-  let extraFields: Record<string, unknown> | null = null;
-  if (extraPatch) {
-    const cur = await supabase.from('contacts').select('extra_fields').eq('id', id).in('site_id', siteIds).maybeSingle();
+  // 前の CRM の画面の値が残っている行は、ここで 1 か所にまとめる（lib/contact-contract.ts の oldCrm）
+  let moved: ReturnType<typeof oldCrm> = null;
+  if (Object.keys(updates).some((k) => k.startsWith('crm_'))) {
+    const cur = await supabase.from('contacts').select('crm_status, crm_note, crm_followup_at, extra_fields').eq('id', id).in('site_id', siteIds).maybeSingle();
     if (cur.error) return databaseError();
-    if (!cur.data) return NextResponse.json({ error: '問い合わせが見つかりません' }, { status: 404 });
-    const prev = (cur.data as { extra_fields?: unknown }).extra_fields;
-    extraFields = { ...(prev && typeof prev === 'object' && !Array.isArray(prev) ? prev as Record<string, unknown> : {}), ...extraPatch };
+    if (cur.data) moved = oldCrm(cur.data);
   }
 
   const { data: updated, error } = await supabase
     .from('contacts')
-    .update(extraFields ? { ...updates, extra_fields: extraFields } : updates)
+    .update({ ...moved, ...updates })
     .eq('id', id)
     .in('site_id', siteIds)
     .select('id');
   if (error) return databaseError();
   if (!updated || updated.length !== 1) return NextResponse.json({ error: '問い合わせが見つかりません' }, { status: 404 });
-  return NextResponse.json(extraFields ? { ok: true, extra_fields: extraFields } : { ok: true });
+  return NextResponse.json({ ok: true });
 }
 
 export async function DELETE(req: Request) {

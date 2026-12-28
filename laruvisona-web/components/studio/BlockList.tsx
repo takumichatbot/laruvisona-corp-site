@@ -10,6 +10,7 @@ import {
   Users,
   CircleHelp,
   Clock,
+  CalendarClock,
   CalendarDays,
   Mail,
   Columns2,
@@ -34,6 +35,8 @@ import {
   LayoutGrid,
   ListOrdered,
   Table2,
+  Tag,
+  Scale,
 } from 'lucide-react';
 import type { Block } from '@/types/laruHP';
 import { blockLabel, blockSummary } from '@/lib/studio-schema';
@@ -67,6 +70,9 @@ const icons: Record<string, typeof Layers3> = {
   cards: LayoutGrid,
   steps: ListOrdered,
   'info-table': Table2,
+  'aff-cards': Tag,
+  'aff-table': Scale,
+  meeting: CalendarClock,
 };
 export function BlockIcon({ type }: { type: string }) {
   const Icon = icons[type] || Layers3;

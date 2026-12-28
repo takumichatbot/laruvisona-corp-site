@@ -73,8 +73,15 @@ export function readAnswers(raw: unknown): { ok: true; answers: FillAnswers } | 
 type Data = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const dataOf = (b: Block) => (b.data ?? {}) as Data;
-const LIST_KEY: Record<string, { key: string; name: string }> = { services: { key: 'items', name: 'title' }, 'price-table': { key: 'plans', name: 'name' }, faq: { key: 'items', name: 'q' } };
-type ListType = 'services' | 'price-table' | 'faq';
+export type ListType = 'services' | 'price-table' | 'faq' | 'cards' | 'steps' | 'info-table';
+const LIST_KEY: Record<string, { key: string; name: string } | undefined> = {
+  services: { key: 'items', name: 'title' }, 'price-table': { key: 'plans', name: 'name' }, faq: { key: 'items', name: 'q' },
+  cards: { key: 'items', name: 'title' }, steps: { key: 'items', name: 'title' }, 'info-table': { key: 'items', name: 'label' },
+};
+/** 並びの 1 件に、名前のほかに書くもの（読んで直す画面にも、この欄だけを出す） */
+export const LIST_COLS: Record<Exclude<ListType, 'faq'>, { description: boolean; price: boolean }> = {
+  services: { description: true, price: true }, 'price-table': { description: true, price: true }, cards: { description: true, price: false }, steps: { description: true, price: false }, 'info-table': { description: false, price: true },
+};
 
 export type TextPlace = {
   id: string; pageId: string; blockId: string; field: string; index?: number; sub?: string;
@@ -108,7 +115,8 @@ export function fillPlan(pages: Page[], siteName = ''): FillPlan {
     const blocks = page.blocks ?? [];
     blocks.forEach((b, i) => {
       const data = dataOf(b);
-      const section = sectionName(blocks, i);
+      // ページがいくつもあるときは、ページの名前も付ける（「お問い合わせ」のように、同じ名前の節があるため。lib/publish-readiness.ts の placeholderPlaces と同じ）
+      const own = sectionName(blocks, i), section = pages.length > 1 && own !== page.name ? `${own}（${str(page.name).trim() || 'ページ'}）` : own;
       const add = () => { if (!sections.includes(section)) sections.push(section); };
       if (b.type === 'hero' && !hero) {
         const heading = str(data.heading).trim();
@@ -138,6 +146,25 @@ export function fillPlan(pages: Page[], siteName = ''): FillPlan {
 }
 export const planIsEmpty = (p: FillPlan) => !p.texts.length && !p.lists.length && !p.hours;
 
+/** 書く所が多いサイト（ページがいくつもある）は、節のまとまりごとに分けて、同時に頼む。1 回で頼むと、長すぎて時間切れになるため。少なければ 1 つのまま */
+export function fillParts(plan: FillPlan, size = 24): FillPlan[] {
+  const parts: FillPlan[] = []; let now: FillPlan | null = null, used = 0;
+  for (const name of plan.sections) {
+    const texts = plan.texts.filter((t) => t.section === name), lists = plan.lists.filter((l) => l.section === name), hours = plan.hours?.section === name ? plan.hours : null;
+    const weight = texts.length + lists.length * 4 + (hours ? 2 : 0);
+    if (!now || (used && used + weight > size)) { now = { texts: [], lists: [], hours: null, hero: parts.length ? null : plan.hero, sections: [] }; parts.push(now); used = 0; }
+    now.texts.push(...texts); now.lists.push(...lists); now.hours ??= hours; now.sections.push(name); used += weight;
+  }
+  return parts.length ? parts : [plan];
+}
+/** 分けて頼んだ答えを、1 つにまとめる */
+export function mergeFill(list: FillResult[]): FillResult {
+  return {
+    catches: list.find((r) => r.catches.length)?.catches ?? [], texts: Object.assign({}, ...list.map((r) => r.texts)), lists: Object.assign({}, ...list.map((r) => r.lists)), hours: list.find((r) => r.hours)?.hours ?? null,
+    address: list.find((r) => r.address)?.address ?? '', phone: list.find((r) => r.phone)?.phone ?? '', missing: [...new Set(list.flatMap((r) => r.missing))].slice(0, 8), dropped: list.reduce((n, r) => n + r.dropped, 0),
+  };
+}
+
 /* ── AI への頼み方 ── */
 export type FillAbout = {
   name: string; industry: string; area?: string; description?: string;
@@ -163,7 +190,7 @@ export const FILL_SYSTEM =
   '・同じ文を、ほかの場所でくり返しません。\n' +
   '答えは、次の形の JSON だけにします。\n' +
   '{"catch":["いちばん大きく出すことばの案を 3 つ。22 文字まで・店名は入れない・この店だけの言い方で"],"texts":{"t1":"places の番号ごとの文"},"lists":{"l1":[{"name":"","description":"","price":""}]},"hours":{"rows":[{"day":"月〜金","hours":"10:00〜19:00"}],"note":""},"address":"","phone":"","missing":[""]}\n' +
-  'lists の中身：services と price-table は、書かれているサービスやメニューを 1 件ずつ（name は名前、description は 60 文字までの説明、price は書いてあるときだけ）。faq は {"q":"お客さまの聞き方","a":"答え"} で、answers から答えられる質問だけ。\n' +
+  'lists の中身：services と price-table は、書かれているサービスやメニューを 1 件ずつ（name は名前、description は 60 文字までの説明、price は書いてあるときだけ）。cards は、見せたいものを 3 件まで（name と description だけ）。steps は、始まりから終わりまでの順番を 1 つずつ（name は 14 文字まで、description は 60 文字まで。順番が書かれていなければ出しません）。info-table は、その section に合う品名と値段を 1 件ずつ（name と price だけ。値段の書かれていないものは入れません。同じ品を、2 つの表に入れません）。faq は {"q":"お客さまの聞き方","a":"答え"} で、answers から答えられる質問だけ。\n' +
   'hours：曜日と時間を 1 行ずつ。休みの日は hours を「休み」に。書かれていなければ rows を空にします。address は住所（都道府県か市区町村から番地まで書いてあるときだけ）、phone は電話番号。';
 
 export function fillRequest(plan: FillPlan, about: FillAbout, answers: FillAnswers): string {
@@ -192,7 +219,8 @@ const OFF = /^(?:お?休み|定休日?|休業日?|休診日?)$/;
 /** 「10:00」「10:30」は、「10 時」「10 時半」と書いてあれば、書いてあるものとして扱う */
 const clock = (t: string) => t.normalize('NFKC').replace(/(\d{1,2}):00/g, '$1時').replace(/(\d{1,2}):30/g, '$1時半').replace(/(\d{1,2})時30分/g, '$1時半').replace(/(\d)\s+(?=[時分円名人件回枚台歳年月日])/g, '$1');
 const plain = (v: unknown, max: number) => {
-  const t = typeof v === 'string' ? cleanIncomingText(v).trim() : '';
+  // 金額や時間を外したあとの、空のかっこ（「カット（）」）は消す
+  const t = typeof v === 'string' ? cleanIncomingText(v).replace(/\s*(?:（\s*）|\(\s*\))/g, '').trim() : '';
   return !t || t.length > max || /<\/?[a-z][^>]*>/i.test(t) || isPlaceholderText(t) ? '' : t;
 };
 
@@ -286,6 +314,9 @@ export function applyFill(source: Page[], plan: FillPlan, input: FillInput, o: {
     const b = rows.length ? blockAt(l.pageId, l.blockId) : undefined;
     if (!b) continue;
     if (l.type === 'faq') put(b, { items: (rows as FillQa[]).map((r) => ({ q: r.q, a: r.a })) });
+    else if (l.type === 'cards') { const was = (dataOf(b).items as Data[] | undefined) ?? []; put(b, { items: (rows as FillRow[]).map((r, i) => ({ photo: '', linkText: '', link: '', ...was[i], title: r.name, text: r.description })) }); }   // 写真と行き先は、同じ順のものを残す
+    else if (l.type === 'steps') put(b, { items: (rows as FillRow[]).map((r) => ({ title: r.name, text: r.description })) });
+    else if (l.type === 'info-table') { const items = (rows as FillRow[]).map((r) => ({ label: r.name, value: r.price || r.description })).filter((r) => r.value); if (!items.length) continue; put(b, { items }); }
     else if (l.type === 'services') put(b, { items: (rows as FillRow[]).map((r) => ({ icon: '', title: r.name, description: r.description, price: r.price })) });
     else {
       const before = (dataOf(b).plans as Data[] | undefined)?.[0];
@@ -330,11 +361,17 @@ function clearBlock(b: Block): Block | null {
     }
     return left ? { ...b, data: next as Block['data'] } : null;
   }
-  const list = LIST_KEY[b.type] ?? (b.type === 'tabs' ? { key: 'items', name: 'body' } : null);
+  const list = LIST_KEY[b.type] ?? (b.type === 'tabs' ? { key: 'items', name: 'body' } : b.type === 'team' ? { key: 'items', name: 'name' } : null);
   if (list && Array.isArray(data[list.key])) {
     const rows = (data[list.key] as Data[]).filter((r) => r && !isPlaceholderText(r[list.name]) && !(b.type === 'faq' && isPlaceholderText(r.a)))
       .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, cut(v)])));
     next[list.key] = rows;
+    if (!rows.length || (b.type === 'info-table' && rows.every((r) => !str(r.value).trim()))) return null;
+  }
+  // スライド：文字だけを外す（写真は、写真の欄で替える）
+  if (b.type === 'slides' && Array.isArray(data.items)) {
+    const rows = (data.items as Data[]).map((r) => Object.fromEntries(Object.entries(r ?? {}).map(([k, v]) => [k, k === 'photo' ? v : cut(v)]))).filter((r) => str(r.photo).trim() || str(r.title).trim() || str(r.text).trim());
+    next.items = rows;
     if (!rows.length) return null;
   }
   if (b.type === 'hours') {
@@ -343,6 +380,7 @@ function clearBlock(b: Block): Block | null {
   }
   for (const [k, v] of Object.entries(next)) if (typeof v === 'string') next[k] = cut(v);
   if ((b.type === 'paragraph' || b.type === 'heading') && !str(next.text).trim()) return null;
+  if (b.type === 'cta' && !str(next.heading).trim() && !str(next.subtext).trim()) return null;   // ボタンだけの帯は残さない
   return { ...b, data: next as Block['data'] };
 }
 
@@ -365,14 +403,22 @@ export function clearExamples(source: Page[]): { pages: Page[]; removed: string[
     });
     return { ...page, blocks: out.map((b) => fixLink(b, out)) };
   });
-  return { pages, removed, touched };
+  // 全部が例文だったページは、ページごと外す（空のページが、メニューに残らないように）。最初のページは残す
+  const empty = pages.filter((p, i) => i > 0 && !p.blocks.length && (source[i].blocks ?? []).length);
+  for (const p of empty) removed.push(`「${str(p.name) || '（名前なし）'}」のページ`);
+  return { pages: empty.length ? dropLinks(pages.filter((p) => !empty.includes(p)), new Set(empty.map((p) => `#${p.id}`))) : pages, removed, touched };
+}
+/** 外したページへのリンクを外す（カードの「くわしく見る」・帯のボタンなど。最初の画面のボタンは、問い合わせへ向け直す） */
+function dropLinks(pages: Page[], gone: ReadonlySet<string>): Page[] {
+  const walk = (v: unknown): unknown => (Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' && gone.has(x) ? '' : walk(x)])) : v);
+  return pages.map((p) => ({ ...p, blocks: p.blocks.map((b) => { const d = walk(b.data) as Data; return { ...b, data: (b.type === 'hero' && gone.has(str(dataOf(b).ctaLink)) ? { ...d, ctaLink: pages.some((x) => x.blocks.some((y) => y.type === 'contact')) ? '#contact' : '', ctaText: 'お問い合わせ' } : d) as Block['data'] }; }) }));
 }
 /** 最初の画面のボタンの行き先が、外した節だったとき：問い合わせか予約の欄へ向け直す */
 function fixLink(b: Block, all: Block[]): Block {
   const link = str(dataOf(b).ctaLink);
   if (b.type !== 'hero' || !link.startsWith('#') || link === '#') return b;
   const to = link.slice(1);
-  if (all.some((x) => x.id === to || str(dataOf(x).anchorId) === to || (x.type === to && (to === 'contact' || to === 'booking')))) return b;
+  if (all.some((x) => x.id === to || str(dataOf(x).anchorId) === to || (x.type === to && (to === 'contact' || to === 'booking' || to === 'meeting')))) return b;
   const next = all.some((x) => x.type === 'contact') ? { ctaLink: '#contact', ctaText: 'お問い合わせ' } : all.some((x) => x.type === 'booking') ? { ctaLink: '#booking', ctaText: 'ご予約フォームへ' } : { ctaLink: '', ctaText: '' };
   return { ...b, data: { ...dataOf(b), ...next } as Block['data'] };
 }

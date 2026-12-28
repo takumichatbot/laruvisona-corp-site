@@ -18,10 +18,12 @@ export function minimumTermEndsAt(startsAt: string | null | undefined): Date | n
   if (!startsAt) return null;
   const start = new Date(startsAt);
   if (Number.isNaN(start.getTime())) return null;
-  const end = new Date(start);
-  // 月をまたぐ日付の丸めは Date に任せる（1/31 + 1ヶ月 → 3/2 等）。
-  // 利用者に不利な方向へ伸ばさないため、繰り上がりはそのまま受ける。
-  end.setMonth(end.getMonth() + TERMS.minimumMonths);
+  // 月末に始まった契約（8/31 など）は、その月の終わりの日（2/28）まで。Stripe の請求の区切りと同じ数え方。
+  // Date にそのまま足すと 3/3 になり、2/28 の 7 回目の請求が済むまで解約できなかった（6 ヶ月の約束より 1 ヶ月ぶん長い）。2026-12-28 に直した
+  const end = new Date(start), day = end.getUTCDate();
+  end.setUTCDate(1);
+  end.setUTCMonth(end.getUTCMonth() + TERMS.minimumMonths);
+  end.setUTCDate(Math.min(day, new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate()));
   return end;
 }
 

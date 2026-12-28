@@ -6,6 +6,7 @@ import { noteArticleTarget } from '@/lib/hp-account/article-target';
 import { loadPublishedPresentation } from '@/lib/published-presentation';
 import { normalizeDesign, type SiteDesign } from '@/lib/site-design';
 import { iconFacts, iconUrl } from '@/lib/site-icon';
+import { siteBar } from '@/lib/quick-bar';
 
 /**
  * 記事ページで使う「このサイトで LARU SEO の記事を出してよいか」。
@@ -24,6 +25,8 @@ export interface ArticleSite {
   noIndex: boolean;
   design: SiteDesign | null;
   fontFamily: string;
+  /** スマホの下に出すボタン（公開したサイトと同じもの。lib/quick-bar.ts） */
+  bar: string;
   /** このサイトの住所（先頭が正規）。独自ドメインをつないだ・外した直後は、登録がまだ会社のドメインの /hp/<slug> のことがある */
   bases: string[];
   /** 正規の公開先がまだ LARU 側でも、記事のページを出すか（検索には出さない） */
@@ -62,6 +65,7 @@ export async function loadArticleSite(rawSlug: string, host: string | null): Pro
     noIndex: settings.noIndex === true,
     design: settings.design ? normalizeDesign(settings.design) : null,
     fontFamily: typeof settings.fontFamily === 'string' ? settings.fontFamily : '',
+    bar: siteBar(site.published_html, base),
     bases: company && site.custom_domain ? [base, canonicalBase({ slug: site.slug, custom_domain: null })] : [base],
     wanted: laru.blogId !== '',
     forwards: company,

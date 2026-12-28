@@ -26,14 +26,14 @@ const read = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url),
 
 test('足せる節の一覧：4 つを、似た節のとなりに足した（名前と、何のための節か）', () => {
   const keys = Object.keys(BLOCK_DEFS);
-  assert.equal(keys.length, 29);
+  assert.equal(keys.length, 32);   // 2026-12-28：アフィリエイトの 2 つ（商品カード・比べる表）と、打ち合わせの予約（使えるようになるまで、画面の一覧には出さない）を足した
   const next = (a: string) => keys[keys.indexOf(a) + 1];
   assert.deepEqual([next('gallery'), next('hours'), next('services'), next('cards')], ['slides', 'info-table', 'cards', 'steps']);
   assert.deepEqual(['slides', 'cards', 'steps', 'info-table'].map((t) => [BLOCK_DEFS[t].label, BLOCK_DEFS[t].purpose]), [
     ['スライド', '写真を 1 枚ずつ大きく見せて、横に切り替える'],
     ['写真つきカード', 'メニュー・事例・商品を、写真と短い説明でならべる'],
     ['ご利用の流れ', '申し込みから終わりまでの順番を、番号を付けて見せる'],
-    ['会社概要・店舗情報', '所在地・連絡先・代表者などを、表にまとめる'],
+    ['表（会社概要・メニュー）', '会社概要・お品書きなどを、2 列の表にまとめる'],
   ]);
   // 絵（旧ビルダーの一覧・制作スタジオの一覧）
   for (const t of ['slides', 'cards', 'steps', 'info-table']) assert.ok(BLOCK_ICON_PATHS[t], `${t}：絵が無い`);
@@ -167,7 +167,7 @@ test('ご利用の流れ：番号を付けて、順番のある並びとして�
   assert.match(PARTS_CSS, /\.lhp-step-n\{[^}]*background:var\(--lhp-accent,#2563eb\);color:var\(--lhp-on-accent,#fff\)/);
 });
 
-test('会社概要・店舗情報：内容のある項目だけ。電話番号・メール・URL は押せる形に', () => {
+test('表（会社概要・メニュー）：内容のある項目だけ。電話番号・メール・URL は押せる形に', () => {
   const sec = section(html([b('info-table', { items: [
     { label: '会社名', value: 'さくら<住まい>工房' }, { label: '所在地', value: '〒174-0072\n東京都板橋区' }, { label: '電話番号', value: '03-1234-5678（平日）' },
     { label: '代表者', value: '  ' }, { label: '', value: '名前の無い項目' }, { label: 'メール', value: 'info@example.jp' },
@@ -210,4 +210,23 @@ test('見た目：サイトの配色・濃い配色でも読める（カード�
   assert.match(builder, /\| 'slides' \| 'cards' \| 'steps' \| 'info-table'/);
   assert.match(builder, /slides: \{\}, cards: \{\}, steps: \{\}, 'info-table': \{\},/);
   assert.match(read('types/laruHP.ts'), /\| 'slides' \| 'cards' \| 'steps' \| 'info-table'/);
+});
+
+test('料金表：札の数に合わせて並べる・ボタンの文が無ければボタンを出さない・選んだものを、問い合わせの欄に渡す（2026-12-28）', async () => {
+  const { exportToHTML } = await import('../lib/html-export.ts');
+  const plan = (name: string, buttonText = '') => ({ name, price: '¥1,000', period: '税込', description: '一行目\n二行目', features: [''], highlighted: false, buttonText, buttonLink: '#contact' });
+  const make = (plans: unknown[]) => exportToHTML([{ id: 'p', name: 'トップ', path: '/', seo: {}, blocks: [{ id: 't', type: 'price-table', data: { heading: '料金', plans } }, { id: 'c', type: 'contact', data: { heading: '相談', items: [{ label: 'コース', type: 'radio', required: true, choices: '梅\n竹', key: 'course' }, { label: 'メール', type: 'email', required: true, key: 'mail' }] } }] }] as never, {} as never, { design: {} } as never, '見本の店');
+  const two = make([plan('梅', 'たのむ'), plan('竹')]);
+  assert.match(two, /<div class="lhp-price-grid lhp-price-n2">/); assert.match(make([plan('梅')]), /lhp-price-n1/);
+  assert.equal(two.match(/class="lhp-price-btn"/g)?.length, 1, '文の無いボタンは、空の四角になるので出さない'); assert.ok(!two.includes('<ul class="lhp-price-features">'), '中身の無い一覧も出さない');
+  assert.match(two, /<div class="lhp-price-desc">一行目\n二行目<\/div>/); assert.match(two, /\.lhp-price-desc\{white-space:pre-line\}/, '改行は、改行で出る');
+  assert.match(two, /sessionStorage\.setItem\('lhp-pick',t\.getAttribute\('data-lhp-menu'\)\)/); assert.match(two, /take\(sessionStorage\.getItem\('lhp-pick'\)\)/);
+  assert.ok(!make([plan('梅')]).includes("setItem('lhp-pick'"), '押すものが無ければ、覚える仕掛けも要らない');
+});
+
+test('文の改行は、公開したページでも改行のまま（段落・よくある質問・カードなど。前は、つながって出ていた）', async () => {
+  const { exportToHTML } = await import('../lib/html-export.ts');
+  const html = exportToHTML([{ id: 'p', name: 'トップ', path: '/', seo: {}, blocks: [{ id: 'a', type: 'paragraph', data: { text: '一行目\n二行目' } }] }] as never, {} as never, { design: {} } as never, '見本の店');
+  const rule = /([^{}]*)\{white-space:pre-line\}/.exec(html)![1];
+  for (const c of ['.lhp-text-block p', '.lhp-section-sub', '.lhp-card p', '.lhp-testimonial p', '.lhp-faq-a', '.lhp-hours-note', '.lhp-hero-sub', '.lhp-price-desc']) assert.ok(rule.includes(c), c);
 });

@@ -3,7 +3,7 @@
   一覧（さがす・しぼり込み・まとめて状態を変える）→ 1 件（内容・対応状態・タグ・メモ・フォロー日時・返信・AI の要約・削除）。
   読み書きは、今ある API（/api/contacts・/api/crm/reply・/api/ai/summarize）をそのまま使う。言葉は Web の画面と同じ。
 */
-import { customerItems } from '@/lib/contact-contract';
+import { customerItems, followOver } from '@/lib/contact-contract';
 import { REPLY_STATUS, replyFailed, repliesOf } from '@/lib/contact-replies';
 import { linkedInbox } from '@/lib/site-form';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
@@ -55,7 +55,7 @@ const DELIVERY = new Set(['owner_email_status', 'customer_email_status', 'line_s
 
 export const statusOf = (c: Contact): CrmStatus => (c.crm_status && c.crm_status in STATUS_LABEL ? c.crm_status : 'new');
 const typeLabel = (c: Contact) => (c.type === 'booking' ? '予約' : '問い合わせ');
-export const overdue = (c: Contact, now: Date) => !!c.crm_followup_at && new Date(c.crm_followup_at).getTime() <= now.getTime() && statusOf(c) !== 'done' && statusOf(c) !== 'lost';
+export const overdue = (c: Contact, now: Date) => followOver(c, now);
 
 /** 通知メールが届いていないときの知らせ（Web の画面と同じ文） */
 export function deliveryWarning(extra: Record<string, unknown> | null | undefined): string {

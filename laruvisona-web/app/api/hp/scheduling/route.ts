@@ -21,14 +21,17 @@ import {
   managementToken,
   noOwnerArg,
 } from "@/lib/scheduling/server";
-import { nextOpenDay } from "@/lib/scheduling/open-day";
+import { addDays, nextOpenDay, openDays } from "@/lib/scheduling/open-day";
 export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams,
     siteId = q.get("siteId") || "",
     day = q.get("day"),
+    // from・days：続きの何日かを、まとめて（予約のページの、週の表）。day は 1 日分（前の画面を開いたままの人のために残す）
+    from = q.get("from"),
+    days = Number(q.get("days") || 7),
     service = q.get("serviceId");
-  if (!uuidPattern.test(siteId) || (day !== null && !validDay(day)))
+  if (!uuidPattern.test(siteId) || (day !== null && !validDay(day)) || (from !== null && (!validDay(from) || !Number.isInteger(days) || days < 1 || days > 14)))
     return reply({ error: "日時・サイトを確認してください" }, 400);
   const db = createServiceClient();
   const limit = await claimPublicRate(db,"schedule-read",`${siteId}:${clientIp(req)}`,120,60);
@@ -67,7 +70,7 @@ export async function GET(req: Request) {
     advanceDays: config.advanceDays,
     cancelHours: config.cancelHours,
   };
-  if (!day || !service) return reply({ config: publicConfig, name: site.name });
+  if ((!day && !from) || !service) return reply({ config: publicConfig, name: site.name });
   let ignore = null;
   if (q.get("appointmentId")) {
     const id = q.get("appointmentId")!,
@@ -87,9 +90,19 @@ export async function GET(req: Request) {
     if (checked.error) return fail(checked.error);
     ignore = id;
   }
+  if (from) {
+    if (!config.services.some((x) => x.id === service)) return reply({ error: "メニューを選び直してください" }, 400);
+    const at = { serviceId: service, staffId: q.get("staffId") || "", ignore };
+    try {
+      const table = await openDays(db, siteId, config, { ...at, from, days });
+      return reply({ days: table, ...(table.some((x) => x.slots.length) ? {} : { nextDay: await nextOpenDay(db, siteId, config, { ...at, from: addDays(from, days) }) }) });
+    } catch (e) {
+      return fail(e as { code?: string; message?: string });
+    }
+  }
   const slots = await db.rpc("hp_schedule_slots", {
     p_site: siteId,
-    p_day: day,
+    p_day: day!,
     p_service: service,
     p_staff: q.get("staffId") || null,
     p_ignore: ignore,
@@ -99,7 +112,7 @@ export async function GET(req: Request) {
   // 空きの無い日：次に空いている日を、一緒に返す（lib/scheduling/open-day.ts）
   const nextDay = (slots.data || []).length
     ? undefined
-    : await nextOpenDay(db, siteId, config, { serviceId: service, staffId: q.get("staffId") || "", from: day, ignore });
+    : await nextOpenDay(db, siteId, config, { serviceId: service, staffId: q.get("staffId") || "", from: day!, ignore });
   return reply({
     ...(nextDay !== undefined ? { nextDay } : {}),
     slots: (slots.data || [])

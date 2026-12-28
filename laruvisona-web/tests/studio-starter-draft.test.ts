@@ -150,6 +150,9 @@ test('公開の準備：例文が残る節を名前で示す。見本写真は�
   assert.ok(two.includes('私たちの強み（トップページ）'), two.join('/'));
   assert.ok(two.includes('メニュー') && two.includes('商品・サービス（メニュー）'), two.join('/'));
   assert.equal(placesText(['商品・サービス', 'お困りですか？', '流れ'], 2), '「商品・サービス」「お困りですか？」 ほか 1 か所');
+  // ページがいくつもあるときは、ページごとに 1 行
+  assert.equal(placesText(['最初の画面（はじめに）', 'おすすめ（はじめに）', 'メニュー', '甘いもの（メニュー）'], 3, ['はじめに', 'メニュー', '店のこと']), 'はじめに：「最初の画面」「おすすめ」\nメニュー：「メニュー」 ほか 1 か所');
+  assert.equal(placesText(['流れ（店）', '質問（店）'], 6, ['店', '店']), '「流れ（店）」「質問（店）」', '同じ名前のページが 2 枚あるときは、分けない');
   const photo = ready.find(i => i.id === 'hero-photo')!;
   assert.equal(photo.level, 'better');
   assert.equal(photo.ok, false);

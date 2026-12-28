@@ -12,7 +12,9 @@ import { sortSections } from '@/lib/section-order';
 import { VIA_HELP } from '@/lib/site-form';
 
 export type FieldType =
-  | 'text' | 'multiline' | 'color' | 'image' | 'select' | 'toggle' | 'number' | 'list';
+  | 'text' | 'multiline' | 'color' | 'image' | 'select' | 'toggle' | 'number' | 'list'
+  /** アフィリエイトの商品・比べる表から選ぶ（選べるものは、サイトの控えから。lib/affiliate/picks.ts） */
+  | 'pick';
 
 export interface FieldDef {
   key: string;
@@ -21,7 +23,8 @@ export interface FieldDef {
   /** 入力欄の下に出す短い説明。無ければ出さない */
   hint?: string;
   placeholder?: string;
-  options?: Array<{ value: string; label: string; help?: string }>;
+  /** help：選び先の説明。old：前からある形（いま選んでいる節にだけ出す。新しくは選べない） */
+  options?: Array<{ value: string; label: string; help?: string; old?: boolean }>;
   min?: number;
   max?: number;
   /** type: 'list' のとき、1件あたりの項目 */
@@ -30,12 +33,22 @@ export interface FieldDef {
   itemDefault?: Record<string, unknown>;
   /** 文字列の配列（画像の並びなど）を扱う */
   ofStrings?: boolean;
+  /** type: 'pick' のとき：何から選ぶか・いくつも選べるか */
+  from?: 'aff-items' | 'aff-tables';
+  many?: boolean;
   /** 同じ節（繰り返しの中では、同じ 1 件）の、ほかの項目がその値のときだけ出す */
   showIf?: { key: string; in: string[] };
+  /** 前からある項目：この名前の値が入っている節にだけ出す（新しい形に替わったもの） */
+  old?: string;
 }
-/** いま出す項目か（showIf）。data：同じ節の、いまの値（問い合わせの「届け方」は、書いていなければ「メールで受け取る」） */
-export const fieldShown = (f: FieldDef, data: Record<string, unknown> | null | undefined): boolean =>
-  !f.showIf || f.showIf.in.includes(String(data?.[f.showIf.key] ?? (f.showIf.key === 'via' ? 'mail' : '')));
+/** 書いていないときの値：問い合わせの「届け方」はメール・「予約の受け方」は希望の日時 */
+const UNSET: Record<string, string> = { via: 'mail', mode: 'simple' };
+/** いま出す項目か（showIf）。data：同じ節の、いまの値 */
+export const fieldShown = (f: FieldDef, data: Record<string, unknown> | null | undefined): boolean => (!f.old || !!data?.[f.old]) && (
+  !f.showIf || f.showIf.in.includes(String(data?.[f.showIf.key] || UNSET[f.showIf.key] || '')));
+
+/** いま選べるもの（old は、それを選んでいる節にだけ出す） */
+export const optionsOf = (f: FieldDef, value: unknown) => (f.options ?? []).filter((o) => !o.old || o.value === String(value ?? ''));
 
 export interface BlockDef {
   /** 画面に出す名前 */
@@ -49,6 +62,9 @@ const ALIGN: FieldDef = {
   key: 'align', label: '文字の寄せ', type: 'select',
   options: [{ value: 'left', label: '左' }, { value: 'center', label: '中央' }, { value: 'right', label: '右' }],
 };
+
+/** 予約の節：公開したページで、案内文・選べる時間・ボタンの文字が出る受け方（「空いている時間から選んでもらう」では、ボタンだけが出る） */
+const ASKS = { key: 'mode', in: ['simple', 'calendar'] };
 
 export const BLOCK_DEFS: Record<string, BlockDef> = {
   hero: {
@@ -209,7 +225,7 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
     ],
   },
   'info-table': {
-    label: '会社概要・店舗情報', purpose: '所在地・連絡先・代表者などを、表にまとめる',
+    label: '表（会社概要・メニュー）', purpose: '会社概要・お品書きなどを、2 列の表にまとめる',
     fields: [
       { key: 'heading', label: '見出し', type: 'text' },
       {
@@ -222,21 +238,48 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
       },
     ],
   },
+  meeting: {
+    label: '打ち合わせの予約', purpose: '商談・相談の日時を、空いている時間から選んでもらう（お店の予約は「予約」の節）',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '説明', type: 'text' },
+      // 選べるものは、larubot の「日程調整」のリンク（lib/meetings.ts。編集の画面が入れる）
+      { key: 'link', label: '出す日程調整', type: 'select', options: [], hint: '空いている時間・会い方・お知らせは、LARUbot の「日程調整」で決めたとおりに出ます' },
+    ],
+  },
+  'aff-cards': {
+    label: '商品カード（アフィリエイト）', purpose: 'すすめたい商品を、写真とひとこと付きのカードで出す',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '説明', type: 'text' },
+      { key: 'all', label: '登録した商品を、全部ならべる', type: 'toggle', hint: '新しい順にならびます。あとから登録した商品も、公開し直さなくても出ます' },
+      { key: 'items', label: '出す商品', type: 'pick', from: 'aff-items', many: true, showIf: { key: 'all', in: ['false', ''] }, hint: '上から順にならびます。リンクやひとことを直すと、公開し直さなくても替わります' },
+    ],
+  },
+  'aff-table': {
+    label: '比べる表（アフィリエイト）', purpose: '使った物を、同じ見方で比べる',
+    fields: [
+      { key: 'heading', label: '見出し', type: 'text' },
+      { key: 'subtext', label: '説明', type: 'text' },
+      { key: 'table', label: '出す表', type: 'pick', from: 'aff-tables', hint: '表の中身を直すと、公開し直さなくても替わります' },
+    ],
+  },
   booking: {
     label: '予約', purpose: '来てほしい日時を受け取る',
     fields: [
-      { key: 'mode', label: '予約モード', type: 'select', options: [
-        { value: 'simple', label: '希望日時を受け取る' },
-        { value: 'schedule', label: '担当者・設備の本格予約' },
-        { value: 'calendar', label: '以前の固定枠カレンダー' },
+      { key: 'mode', label: '予約の受け方', type: 'select', options: [
+        { value: 'simple', label: '希望の日時を送ってもらう', help: 'お店が空きを確かめて、返事をします。設定をしなくても、すぐに使えます。' },
+        { value: 'schedule', label: '空いている時間から選んでもらう', help: 'その場で予約が決まります。変更と取り消しも、お客さまが自分でできます。営業時間・担当者・メニューは「予約管理」で決めます。' },
+        { value: 'calendar', label: '以前の固定枠カレンダー', old: true },
       ] },
       { key: 'heading', label: '見出し', type: 'text' },
-      { key: 'subtext', label: '案内文', type: 'multiline' },
-      { key: 'serviceTypes', label: '選べるメニュー', type: 'list', ofStrings: true },
-      { key: 'timeSlots', label: '選べる時間', type: 'list', ofStrings: true },
-      { key: 'buttonText', label: '送信ボタンの文字', type: 'text' },
-      { key: 'stickyCta', label: 'スマホの画面下に予約ボタンを出す', type: 'toggle' },
-      { key: 'stickyCtaText', label: 'そのボタンの文字', type: 'text' },
+      { key: 'subtext', label: '案内文', type: 'multiline', showIf: ASKS },
+      { key: 'serviceTypes', label: '選べるメニュー', type: 'list', ofStrings: true, showIf: ASKS },
+      { key: 'timeSlots', label: '選べる時間', type: 'list', ofStrings: true, showIf: ASKS },
+      { key: 'buttonText', label: '送信ボタンの文字', type: 'text', showIf: ASKS },
+      // 前からある形。いま使っている節にだけ出す（新しくは「サイト全体」の「スマホの下に出すボタン」で。lib/quick-bar.ts）
+      { key: 'stickyCta', label: 'スマホの画面下に予約ボタンを出す', type: 'toggle', showIf: ASKS, old: 'stickyCta' },
+      { key: 'stickyCtaText', label: 'そのボタンの文字', type: 'text', showIf: ASKS, old: 'stickyCta' },
       { key: 'bgColor', label: '地の色', type: 'color' },
       { key: 'buttonColor', label: 'ボタンの色', type: 'color' },
     ],
@@ -377,6 +420,8 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
     fields: [
       { key: 'heading', label: '見出し', type: 'text' },
       { key: 'limit', label: 'ならべる数', type: 'select', options: [{ value: '3', label: '3件' }, { value: '5', label: '5件' }, { value: '10', label: '10件' }, { value: '0', label: 'すべて（20件まで）' }] },
+      { key: 'look', label: 'ならべ方', type: 'select', options: [{ value: 'list', label: '文字のならび' }, { value: 'cards', label: '写真つきのカード' }] },
+      { key: 'category', label: '出す分類', type: 'text', placeholder: '（空のままなら、全部の記事）', hint: 'ブログで付けた分類（カテゴリ）を書くと、その記事だけを出します。ページを分けるときに使います' },
     ],
   },
   'shop-grid': {
@@ -446,6 +491,8 @@ export const BLOCK_GUIDES: Record<string, { text: string; label: string; web: st
   'shop-grid': { text: '商品の名前・写真・値段・在庫は「ショップ」で決めます。', label: 'ショップを開く', web: '/laruHP/shop', app: 'hp.shop' },
   newsletter: { text: '登録した人の一覧と、メールの一斉送信は「メール」にあります。', label: 'メールを開く', web: '/laruHP/newsletter', app: 'hp.newsletter' },
   'member-gate': { text: '登録した会員の一覧は「会員管理」にあります。', label: '会員管理を開く', web: '/laruHP/members', app: 'hp.members' },
+  'aff-cards': { text: 'ここに出す商品（広告のリンク・写真・ひとこと）は「アフィリエイト」で登録します。独自ドメインで公開すると、サイトに出ます。', label: 'アフィリエイトを開く', web: '/laruHP/affiliate', app: 'hp.aff' },
+  'aff-table': { text: '比べる表は「アフィリエイト」で作ります。独自ドメインで公開すると、サイトに出ます。', label: 'アフィリエイトを開く', web: '/laruHP/affiliate', app: 'hp.aff' },
   instagram: { text: '最新の投稿を自動で出すには、設定の「Instagram連携」をしてください。', label: 'Instagram連携を開く', web: '/laruHP/settings#instagram', app: 'hp.settings.instagram' },
 };
 
@@ -454,6 +501,7 @@ export function fieldValue(block: Block, f: FieldDef): unknown {
   const data = (block.data ?? {}) as Record<string, unknown>;
   if (block.type === 'contact' && f.key === 'items' && !Array.isArray(data.items)) return contactItems(data).map(itemRow);
   if (block.type === 'contact' && f.key === 'via') return formVia(data);
+  if (block.type === 'booking' && f.key === 'mode') return data.mode || UNSET.mode;
   return data[f.key];
 }
 
@@ -533,7 +581,7 @@ export function orderForGoal(blocks: Block[], goal: IntakeAnswers['goal']): Bloc
       tabs: 6, team: 7, gallery: 8, testimonials: 9, faq: 10, hours: 11,
       booking: 12, 'two-col': 13, map: 14, contact: 15, cta: 16,
       'shop-grid': 5, 'before-after': 8, video: 8, news: 9.5, 'member-gate': 11.5, instagram: 14.5, newsletter: 15.5,
-      cards: 5, steps: 6.5, slides: 8, 'info-table': 13.5,
+      cards: 5, steps: 6.5, slides: 8, 'info-table': 13.5, 'aff-cards': 5, 'aff-table': 6, meeting: 12,
     };
     let w = base[b.type] ?? 12;
     if (goal === 'booking' && b.type === 'booking') w = 4.5;
@@ -567,7 +615,7 @@ export function defaultBlockData(type: string): Record<string, unknown> {
     services: {heading:'商品・サービス',items:[]},
     testimonials: {heading:'お客様の声',items:[]},
     'three-col': {col1Title:'',col1Text:'',col2Title:'',col2Text:'',col3Title:'',col3Text:''},
-    news: { heading: 'お知らせ', limit: '5' },
+    news: { heading: 'お知らせ', limit: '5', look: 'list', category: '' },
     'shop-grid': { heading: 'ショップ', subtext: '', bgColor: '#ffffff', colorRoles: { bgColor: 'bg' } },
     newsletter: { heading: 'お知らせのメール', subtext: '新しいメニューやお休みのお知らせを、メールでお届けします。', placeholder: 'メールアドレス', buttonText: '登録する', bgColor: '#f8fafc', buttonColor: '#2563eb', colorRoles: { buttonColor: 'accent', bgColor: 'surface' } },
     'member-gate': { heading: '会員限定', teaser: 'この続きは、会員の方だけが読めます。登録は無料です。', content: '', bgColor: '#f8fafc', buttonColor: '#2563eb', colorRoles: { buttonColor: 'accent', bgColor: 'surface' } },
@@ -577,6 +625,9 @@ export function defaultBlockData(type: string): Record<string, unknown> {
     slides: { heading: '', items: [], ratio: '16/9', wide: false, autoplay: '5' },
     cards: { heading: '', subtext: '', columns: '3', items: [] },
     steps: { heading: 'ご利用の流れ', subtext: '', items: [] },
+    'aff-cards': { heading: '使っている物', subtext: '', items: [] },
+    'aff-table': { heading: '', subtext: '', table: '' },
+    meeting: { heading: '打ち合わせのご予約', subtext: 'ご都合のよい日時を選ぶだけで、予約できます。', link: '' },
     // 項目の名前だけ先に置く（内容を入れた項目だけが、公開したページに出る）
     'info-table': { heading: '会社概要', items: ['会社名', '所在地', '電話番号', '代表者', '設立', '事業内容'].map((label) => ({ label, value: '' })) },
   };

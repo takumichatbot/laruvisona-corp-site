@@ -9,6 +9,9 @@ import {
   priceText,
   type Service,
 } from "@/lib/scheduling/config";
+import type { OpenDay } from "@/lib/scheduling/open-day";
+import WeekPick from "./WeekPick";
+import { weekOf } from "./week-days";
 import s from "./scheduling.module.css";
 type Config = {
   version: number;
@@ -19,6 +22,8 @@ type Config = {
   paymentMode?: "onsite" | "prepay";
 };
 export type Appointment = {
+  /** どこから入ったか（お店の画面だけ。AI の電話・チャットのとき） */
+  via?: string;
   id: string;
   service_id: string;
   service_name: string;
@@ -39,8 +44,9 @@ export type Appointment = {
 type Result = {
   notified?: boolean;
   config?: Config;
-  slots?: { startsAt: string; endsAt: string }[];
-  /** 空きの無い日に付く、次に空いている日（無ければ null） */
+  /** 1 週間の空き */
+  days?: OpenDay[];
+  /** 空きの無い週に付く、次に空いている日（無ければ null） */
   nextDay?: string | null;
   appointment?: Appointment;
   url?: string | null;
@@ -95,12 +101,17 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
     [busy, setBusy] = useState(false);
   const [serviceId, setServiceId] = useState(""),
     [staffId, setStaffId] = useState(""),
-    [day, setDay] = useState(jstDay()),
+    [week, setWeek] = useState(jstDay()),
+    [day, setDay] = useState(""),
     [nextDay, setNextDay] = useState<string | null>(null),
-    [slots, setSlots] = useState<{ startsAt: string; endsAt: string }[]>([]),
+    [table, setTable] = useState<OpenDay[]>([]),
+    [again, setAgain] = useState(0),
     [selected, setSelected] = useState("");
   const [uncertain, setUncertain] = useState(false),
     [notifyFailed, setNotifyFailed] = useState(false);
+  /** 空きを読めなかったわけ（予約そのもののわけは error。押したボタンのすぐ上に出す） */
+  const [slotError, setSlotError] = useState("");
+  const pickBox = useRef<HTMLElement>(null);
   const [slotLoading, setSlotLoading] = useState(false),
     [form, setForm] = useState({ name: "", email: "", phone: "" }),
     [appointment, setAppointment] = useState<Appointment | null>(null),
@@ -119,6 +130,8 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
   const pending = useRef(false);
   // 日付を自分で選んだか。選ぶ前は、いちばん早く空いている日から見せる（今日に空きが無いと、空きの無い日から始まっていた）
   const picked = useRef(false);
+  /** 空いている週まで、自動で進めてよいか（開いたとき・メニューや担当者を替えたとき。自分で週を動かしているときは、動かさない） */
+  const auto = useRef(true);
   useEffect(() => {
     let active = true;
     const hash = new URLSearchParams(location.hash.slice(1));
@@ -175,6 +188,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
               setSelected(f.startsAt);
               picked.current = true;
               setDay(jstDay(new Date(f.startsAt)));
+              setWeek(weekOf(jstDay(new Date(f.startsAt))));
             }
           }
         }
@@ -223,29 +237,30 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
     let active = true;
     const seq = ++sequence.current;
     setSelected("");
-    setSlots([]);
     setNextDay(null);
     setSlotLoading(true);
-    setError("");
+    setSlotError("");
     let moving = false;
-    const q = new URLSearchParams({ siteId, day, serviceId, staffId });
+    const q = new URLSearchParams({ siteId, from: week, days: "7", serviceId, staffId });
     if (manage) q.set("appointmentId", manage.id);
     request(base + "?" + q, {
       headers: manage ? { Authorization: "Bearer " + manage.token } : undefined,
     })
       .then((d) => {
         if (!active || seq !== sequence.current) return;
-        const found = d.slots || [];
-        if (!found.length && d.nextDay && !picked.current) {
+        const list = d.days || [], open = list.filter((x) => x.slots.length);
+        if (!open.length && d.nextDay && auto.current && !picked.current) {
           moving = true;
-          setDay(d.nextDay);
+          setWeek(weekOf(d.nextDay));
           return;
         }
-        setSlots(found);
-        setNextDay(found.length ? null : d.nextDay || null);
+        const stay = picked.current;
+        setTable(list);
+        setNextDay(open.length ? null : d.nextDay || null);
+        setDay((now) => (stay && list.some((x) => x.day === now) ? now : open[0]?.day || ""));
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active && seq === sequence.current) setSlotError(e.message);
       })
       .finally(() => {
         if (active && !moving) setSlotLoading(false);
@@ -258,13 +273,16 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
     config,
     serviceId,
     staffId,
-    day,
+    week,
+    again,
     appointment,
     changing,
     manage,
     uncertain,
   ]);
   const service = config?.services.find((x) => x.id === serviceId);
+  const people = config?.staff.filter((x) => service?.staffIds.includes(x.id)) || [];
+  const slots = table.find((x) => x.day === day)?.slots || [];
   const price = appointment?.price ?? service?.price ?? 0;
   /** もう終わった予約（取り消した・支払いの期限が切れた）。返金の確かめが残っている間は、まだ終わっていない */
   const over = !!appointment && ["canceled", "expired"].includes(appointment.status) && !["refund_pending", "review"].includes(appointment.payment_status || "");
@@ -365,6 +383,8 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
       if (known) {
         sessionStorage.removeItem(storageKey);
         pending.current = false;
+        // 埋まった時間が、選べるまま残らないように、空きを読み直す
+        setAgain((n) => n + 1);
       }
       setError(
         known
@@ -417,7 +437,8 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
             </p>}
           </div>
         </header>
-        {error && (
+        {/* 予約の画面では、わけを、押したボタンのすぐ上に出す（スマホで、上に出ても気づけなかった） */}
+        {error && (loading || !config || (appointment && !changing)) && (
           <div role="alert" className={`${s.notice} ${s.error}`}>
             {error}
           </div>
@@ -497,6 +518,7 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                     setStaffId(appointment.staff_id);
                     picked.current = true;
                     setDay(jstDay(new Date(appointment.starts_at)));
+                    setWeek(weekOf(jstDay(new Date(appointment.starts_at))));
                     setChanging(true);
                   }}
                 >
@@ -535,6 +557,8 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                         disabled={busy || uncertain}
                         aria-pressed={serviceId === x.id}
                         onClick={() => {
+                          auto.current = true;
+                          setError("");
                           setServiceId(x.id);
                           setStaffId("");
                         }}
@@ -548,73 +572,50 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                     ))}
                 </div>
               </section>
-              <section className={s.card}>
-                <h2>2. 担当者と日時</h2>
-                <label className={s.field}>
+              <section className={s.card} ref={pickBox}>
+                <h2>{people.length > 1 ? "2. 担当者と日時" : "2. 日時"}</h2>
+                {/* 一人でしているお店では、選ぶ人がいないので出さない */}
+                {people.length > 1 && <label className={s.field}>
                   担当者
                   <select
                     value={staffId}
                     disabled={busy || uncertain}
-                    onChange={(e) => setStaffId(e.target.value)}
+                    onChange={(e) => { auto.current = true; setError(""); setStaffId(e.target.value); }}
                   >
                     <option value="">指名なし（空いている担当者）</option>
-                    {config.staff
-                      .filter((x) => service?.staffIds.includes(x.id))
-                      .map((x) => (
+                    {people.map((x) => (
                         <option key={x.id} value={x.id}>
                           {x.name}
                         </option>
                       ))}
                   </select>
-                </label>
-                <label className={s.field}>
-                  日付（日本時間）
-                  <input
-                    type="date"
-                    required
-                    value={day}
-                    min={jstDay()}
-                    max={jstDay(
-                      new Date(Date.now() + config.advanceDays * 86400000),
-                    )}
-                    disabled={busy || uncertain}
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      picked.current = true;
-                      setDay(e.target.value);
-                    }}
-                  />
-                </label>
+                </label>}
+                <WeekPick
+                  days={table}
+                  day={day}
+                  selected={selected}
+                  lastDay={jstDay(new Date(Date.now() + config.advanceDays * 86400000))}
+                  busy={busy || uncertain}
+                  loading={slotLoading}
+                  onDay={(d) => { picked.current = true; setSelected(""); setError(""); setDay(d); }}
+                  onWeek={(first, d) => { auto.current = false; picked.current = !!d; if (d) { setSelected(""); setDay(d); } setWeek(first); }}
+                  onTime={(t) => { setError(""); setSelected(t); }}
+                />
+                {slotError && <div role="alert" className={`${s.notice} ${s.error}`}>
+                  {slotError}
+                  <button type="button" className={s.again} onClick={() => setAgain((n) => n + 1)}>もう一度読む</button>
+                </div>}
                 <div aria-live="polite">
-                  {slotLoading ? (
+                  {slotLoading && !table.length ? (
                     <p className={s.empty}>空き時間を確認しています…</p>
-                  ) : slots.length ? (
-                    <div className={s.slots}>
-                      {slots.map((x) => (
-                        <button
-                          type="button"
-                          key={x.startsAt}
-                          className={s.slot}
-                          disabled={busy || uncertain}
-                          aria-pressed={selected === x.startsAt}
-                          onClick={() => setSelected(x.startsAt)}
-                        >
-                          {new Date(x.startsAt).toLocaleTimeString("ja-JP", {
-                            timeZone: "Asia/Tokyo",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
+                  ) : !slotLoading && table.length > 0 && !slots.length ? (
                     <div className={s.empty}>
                       <p>
-                        この日の空き枠はありません。
-                        {!nextDay && (
+                        {table.some((x) => x.slots.length) ? "この日の空き枠はありません。" : "この週の空き枠はありません。"}
+                        {!nextDay && !table.some((x) => x.slots.length) && (
                           <>
                             <br />
-                            別の日付・担当者をお選びください。
+                            {people.length > 1 ? "別の日付・担当者をお選びください。" : "別の日付をお選びください。"}
                           </>
                         )}
                       </p>
@@ -622,13 +623,13 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                         <button
                           type="button"
                           className={s.secondary}
-                          onClick={() => setDay(nextDay)}
+                          onClick={() => { picked.current = true; setDay(nextDay); setWeek(weekOf(nextDay)); }}
                         >
                           次に空いている日：{dayText(nextDay)}
                         </button>
                       )}
                     </div>
-                  )}
+                  ) : null}
                 </div>
               </section>
               {!changing && (
@@ -697,6 +698,10 @@ export default function PublicBooking({ siteId }: { siteId: string }) {
                 変更・キャンセルは開始{config.cancelHours}
                 時間前まで。
               </p>
+              {error && <div role="alert" className={`${s.notice} ${s.error}`}>
+                {error}
+                {!uncertain && !selected && <button type="button" className={s.again} onClick={() => pickBox.current?.scrollIntoView({ block: "start", behavior: "smooth" })}>時間を選び直す</button>}
+              </div>}
               <button
                 className={`${s.button} ${s.wide}`}
                 disabled={busy || !selected || slotLoading}

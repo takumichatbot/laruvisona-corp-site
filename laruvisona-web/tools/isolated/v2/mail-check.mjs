@@ -236,6 +236,34 @@ await check('予約：確定のお知らせが、店とお客さまへ。前の�
   list = await inbox(); eq(list.map((m) => m.subject.split('】')[0]).sort(), ['【ご予約のキャンセル', '【予約のキャンセル'], 'キャンセルの知らせ'); keep('予約のキャンセル（お客さま）', to(list, 'yoyaku@example.net')[0]);
 });
 
+await check('自動で送るメール（予約）：予約表に入った予約で始まる・取り消すと止まる／来店の次の日にお礼／「このお知らせを止める」で、もう送らない', async () => {
+  await clear(); const hex = () => crypto.randomBytes(32).toString('hex'), jstDay = (n) => new Date(Date.now() + 9 * 3600_000 + n * 86400_000).toISOString().slice(0, 10), at = (n, t) => new Date(`${jstDay(n)}T${t}:00+09:00`).toISOString();
+  const mk = async (name, trigger, steps) => { const r = await api('/api/sequences', { who: P.admin, method: 'POST', body: { siteId: SITE, name, trigger, steps } }); eq(r.status, 200, r.text.slice(0, 200)); const on = await api(`/api/sequences?siteId=${SITE}&sequenceId=${r.json.sequence.id}`, { who: P.admin, method: 'PATCH', body: { active: true } }); eq([on.status, on.json.sequence.trigger], [200, trigger], on.text.slice(0, 200)); return r.json.sequence.id; };
+  const before = await mk('予約のご案内', 'booking', [{ delay: 0, subject: 'ご来店の前に', body: '{{name}}様\n\n行き方：https://example.com/map' }, { delay: 24, subject: '2 通め', body: 'x' }]), after = await mk('来店のお礼', 'visit', [{ delay: 0, subject: 'ご来店ありがとうございました', body: '{{name}}様\n\n昨日は、ありがとうございました。' }, { delay: 1080, subject: 'その後', body: 'x' }]);
+  const rename = await api(`/api/sequences?siteId=${SITE}&sequenceId=${after}`, { who: P.admin, method: 'PATCH', body: { steps: [{ delay: 0, subject: 'ご来店ありがとうございました', body: '{{name}}様\n\n昨日は、ありがとうございました。またお待ちしています。' }, { delay: 1080, subject: 'その後', body: 'x' }] } }); eq(rename.json.sequence.trigger, 'visit', '文だけを直しても、いつ送るかは変わらない');
+  // 予約が入る → 確認のメールとは別に、すぐ 1 通
+  const version = (await api(`/api/sites/${SITE}/schedule`, { who: P.admin })).json.version, slot = (await api(`/api/hp/scheduling?siteId=${SITE}&day=${jstDay(4)}&serviceId=sv1&staffId=st1`)).json.slots[3].startsAt;
+  const r = await api('/api/hp/scheduling', { method: 'POST', body: { action: 'reserve', siteId: SITE, clientKey: crypto.randomUUID(), token: hex(), name: '自動 花子', email: 'jidou@example.net', phone: '', serviceId: 'sv1', staffId: 'st1', startsAt: slot, configVersion: version } }); assert([200, 201].includes(r.status), r.text.slice(0, 200));
+  await cron('/api/cron/booking-notifications'); const id = r.json.appointment.id, state = async () => (await svc(`/hp_sequence_enrollments?contact_id=eq.${id}&select=state,sequence_id,step_index`)); eq(await state(), [{ state: 'queued', sequence_id: before, step_index: 0 }], '始まった');
+  const run = async () => { const x = await cron('/api/sequences/execute', CRON); eq(x.status, 200, x.text.slice(0, 200)); return x.json; }; await run();
+  const m = to(await inbox(), 'jidou@example.net').filter((x) => x.subject === 'ご来店の前に'); eq(m.length, 1, '通数'); keep('自動で送るメール（予約）', m[0]); assert(m[0].from.includes('さくら珈琲店') && m[0].html.includes('自動 花子様') && m[0].html.includes('<a href="https://example.com/map"'), m[0].html.slice(0, 400));
+  const c = (await svc(`/contacts?id=eq.${id}&select=type,read,extra_fields`))[0]; eq([c.type, c.read, c.extra_fields.appointment_id], ['booking', true, id], 'お客さまの行'); const seen = async (n, q = '') => (await api(`/api/app/screens/${n}?site=${SITE}&id=${id}${q}`, { who: P.admin, app: true })).status; eq([await seen('hp.appointment'), await seen('hp.contact')], [200, 404], '予約の画面にあり、問い合わせの一覧には混ぜない');
+  // 取り消す → 2 通めは止まる
+  const gone = await api(`/api/sites/${SITE}/schedule`, { who: P.admin, method: 'PATCH', body: { id, action: 'cancel', revision: r.json.appointment.revision } }); eq(gone.status, 200, gone.text.slice(0, 200)); await cron('/api/cron/booking-notifications'); eq((await state())[0].state, 'cancelled', '取り消したら止まる');
+  // きのう来店した方：朝 10 時から。取り消した予約の方には送らない
+  const past = (email, status = 'confirmed') => row('/hp_appointments', { site_id: SITE, client_key: crypto.randomUUID(), request_hash: hex(), token_hash: hex(), service_id: 'sv1', service_name: 'カット', staff_id: 'st1', staff_name: '担当', starts_at: at(-1, '13:00'), ends_at: at(-1, '14:00'), occupied_until: at(-1, '14:00'), price: 0, name: '来店 太郎', email, status });
+  const mine = await past('kinou@example.net'); await past('yameta@example.net', 'canceled'); await clear(); const open = new Date(Date.now() + 9 * 3600_000).getUTCHours() >= 10, x = await run(); eq(x.visits, open ? 1 : 0, '来店の次の日');
+  if (open) {
+    const list = await inbox(); eq(list.map((y) => [y.to[0], y.subject]), [['kinou@example.net', 'ご来店ありがとうございました']], '届いた人'); keep('来店のお礼', list[0]); eq((await run()).visits, 0, '2 回めは送らない');
+    // 30 日以内にまた来た方：お礼は送らず、次のご案内だけを、新しい来店から数えて送る
+    const again = await past('kinou@example.net'); await clear(); eq([(await run()).visits, (await inbox()).length], [0, 0], 'また来た方へのお礼'); const e2 = (await svc(`/hp_sequence_enrollments?contact_id=eq.${again.id}&select=state,step_index,next_send_at`))[0]; eq([e2.state, e2.step_index, Math.round((Date.parse(e2.next_send_at) - Date.now()) / 86400_000)], ['queued', 1, 45], '次のご案内');
+    const stop = hrefs(list[0].html).find((y) => y[1] === 'このお知らせを止める')[0]; assert(!/kinou|%40|@/.test(stop), `URL に、お客さまのメールアドレスが入っている ${stop}`); const page = await api(new URL(stop).pathname + new URL(stop).search); assert(page.status === 200 && page.text.includes('お知らせを止めました'), page.text.slice(0, 200));
+    eq((await svc(`/hp_sequence_enrollments?contact_id=eq.${mine.id}&select=state`))[0].state, 'cancelled', '残り'); eq((await api('/api/sequences/stop?e=x&k=y')).status, 400, '壊れたリンク');
+    await svc(`/hp_sequence_enrollments?contact_id=eq.${mine.id}`, { method: 'PATCH', body: JSON.stringify({ state: 'queued', step_index: 1, next_send_at: new Date(Date.now() - 1000).toISOString() }) }); await clear(); const y = await run(); eq([y.stopped, (await inbox()).length], [1, 0], '止めた方には、もう送らない');
+  }
+  for (const q of [before, after]) await api(`/api/sequences?siteId=${SITE}&sequenceId=${q}`, { who: P.admin, method: 'DELETE' });
+});
+
 await check('お店が入れる：電話の予約（重なる時間は断る・メールがあれば確認を送る・お店には知らせない）と、受け付けない時間（空きから消える・消すと戻る）', async () => {
   await clear();
   const at = (d, t) => new Date(`${d}T${t}:00+09:00`).toISOString(); const day = new Date(Date.now() + 9 * 3600_000 + 3 * 86400_000).toISOString().slice(0, 10);
@@ -310,13 +338,18 @@ await check('アプリから：お問い合わせ・報告は会社へ・返信�
 
 await check('週次レポート：有料の会社の、止めていない人へ 1 通ずつ。同じ週は 2 通送らない。無料・ほかの会社の人には送らない', async () => {
   await clear();
-  await svc('/daily_views', { method: 'POST', body: JSON.stringify([{ site_id: SITE, date: new Date(Date.now() - 86400_000).toISOString().slice(0, 10), views: 42 }]) });
+  // きのう（日本の日付）の訪問。今日の途中の数・電話が押された数も、画面と同じ数え方で
+  const jst = (ms) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10), day1 = Date.now() - 86400_000;
+  await svc('/daily_views', { method: 'POST', body: JSON.stringify([{ site_id: SITE, date: jst(day1), views: 42 }, { site_id: SITE, date: jst(Date.now()), views: 900 }]) });
+  await svc('/heatmap_events', { method: 'POST', body: JSON.stringify(['act:tel:/', 'act:line:/', 'act:tel:/menu'].map((path) => ({ site_id: SITE, event_type: 'click', path, viewport_w: 390, viewport_h: 800, created_at: new Date(day1).toISOString() }))) });
   eq((await api('/api/digest/settings', { who: P.staff, method: 'PATCH', body: { enabled: false } })).status, 200, '担当者は止める');
   const r = await cron('/api/digest/send', CRON); eq(r.status, 200, r.text.slice(0, 300));
   const mine = (list) => list.filter((m) => m.to[0] === mailOf(P.admin) || m.to[0] === mailOf(P.staff));
   let list = mine(await inbox()); eq(list.map((m) => m.to[0]), [mailOf(P.admin)], '届いた人'); keep('週次レポート', list[0]);
-  assert(list[0].subject.includes('訪問42件') && list[0].html.includes('>42<'), `題 ${list[0].subject}`);
+  assert(list[0].subject.includes('訪問42回') && list[0].html.includes('>42<') && !list[0].html.includes('942'), `題 ${list[0].subject}`);
+  assert(/電話・LINE・地図が押された<\/span><br><strong[^>]*>3</.test(list[0].html), '押された数');
   await cron('/api/digest/send', CRON); list = mine(await inbox()); eq(list.length, 1, '同じ週の 2 回目');
+  await svc(`/daily_views?site_id=eq.${SITE}&date=eq.${jst(Date.now())}`, { method: 'DELETE' }); await svc(`/heatmap_events?site_id=eq.${SITE}&path=like.act:*`, { method: 'DELETE' });
 });
 
 await check('契約が終わったら：サイトを非公開にして、会社の人へ 1 通（アプリ内課金の期限切れ）。もう一度契約すれば、同じ内容で公開できる', async () => {

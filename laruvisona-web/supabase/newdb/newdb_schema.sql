@@ -7,7 +7,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict roQlBvc6PEa113p4QmbZQZXQgs8pGRLY7zCL6oFRxmDXbD9xjaNgPxuoBREH9A9
+\restrict r37fdebS3B0xOP8qquEG5vlFPlGpBFs8K02w7HHNB5a2HeEe6woTf2bBvPHgn4I
 
 
 SET statement_timeout = 0;
@@ -1596,6 +1596,209 @@ end $_$;
 
 
 --
+-- Name: laruhp_ref_click(text, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_ref_click(p_code text, p_count boolean) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_cid text;
+begin
+  select m.cid into v_cid from laruhp_ref_codes c join laruhp_ref_members m on m.cid = c.cid where c.code = p_code and m.state = 'active';
+  if v_cid is null then return null; end if;
+  if p_count then
+    insert into laruhp_ref_clicks as k (cid, day, n) values (v_cid, (now() at time zone 'Asia/Tokyo')::date, 1)
+    on conflict (cid, day) do update set n = k.n + 1;
+  end if;
+  return v_cid;
+end $$;
+
+
+--
+-- Name: laruhp_ref_payouts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_ref_payouts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    cid text NOT NULL,
+    name text NOT NULL,
+    month date NOT NULL,
+    amount integer NOT NULL,
+    due_on date NOT NULL,
+    state text DEFAULT 'due'::text NOT NULL,
+    paid_on date,
+    note text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_ref_payouts_amount_check CHECK ((amount > 0)),
+    CONSTRAINT laruhp_ref_payouts_check CHECK (((state = 'paid'::text) = (paid_on IS NOT NULL))),
+    CONSTRAINT laruhp_ref_payouts_cid_check CHECK (((length(cid) >= 1) AND (length(cid) <= 200))),
+    CONSTRAINT laruhp_ref_payouts_month_check CHECK ((EXTRACT(day FROM month) = (1)::numeric)),
+    CONSTRAINT laruhp_ref_payouts_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT laruhp_ref_payouts_note_check CHECK ((length(note) <= 1000)),
+    CONSTRAINT laruhp_ref_payouts_state_check CHECK ((state = ANY (ARRAY['due'::text, 'paid'::text, 'held'::text])))
+);
+
+
+--
+-- Name: laruhp_ref_close(date, integer, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_ref_close(p_month date, p_min integer, p_only text DEFAULT NULL::text) RETURNS SETOF public.laruhp_ref_payouts
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare r record; v_row laruhp_ref_payouts%rowtype;
+begin
+  if p_month is null or extract(day from p_month) <> 1 or p_min is null or p_min < 1 then raise exception 'invalid_close'; end if;
+  perform pg_advisory_xact_lock(hashtext('laruhp_ref_close'));
+  for r in
+    select w.member_cid as cid, m.name, m.state, sum(w.reward)::integer as amount
+    from laruhp_ref_rewards w join laruhp_ref_members m on m.cid = w.member_cid
+    where w.payout_id is null and w.month <= p_month and (p_only is null or w.member_cid = p_only)
+    group by w.member_cid, m.name, m.state having sum(w.reward) >= p_min
+  loop
+    insert into laruhp_ref_payouts (cid, name, month, amount, due_on, state)
+    values (r.cid, r.name, p_month, r.amount, (p_month + interval '2 months' - interval '1 day')::date, case when r.state = 'stopped' then 'held' else 'due' end)
+    on conflict (cid, month) do nothing returning * into v_row;
+    if found then
+      update laruhp_ref_rewards set payout_id = v_row.id where member_cid = r.cid and payout_id is null and month <= p_month;
+      return next v_row;
+    end if;
+  end loop;
+end $$;
+
+
+--
+-- Name: laruhp_ref_join(text, uuid, text, timestamp with time zone, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_ref_join(p_customer text, p_sub uuid, p_code text, p_clicked timestamp with time zone, p_days integer) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare v_member laruhp_ref_members%rowtype;
+begin
+  if p_customer is null or p_customer !~ '^[A-Za-z0-9_:.-]{1,200}$' or p_days is null or p_days not between 1 and 400 then return 'invalid'; end if;
+  if p_clicked is null or p_clicked > now() + interval '5 minutes' or p_clicked < now() - make_interval(days => p_days) then return 'expired'; end if;
+  select m.* into v_member from laruhp_ref_codes c join laruhp_ref_members m on m.cid = c.cid where c.code = p_code and m.state = 'active';
+  if not found then return 'no_member'; end if;
+  if v_member.cid = p_customer or (p_sub is not null and (v_member.sub = p_sub
+     or exists (select 1 from profiles where id = p_sub and larubot_company_public_id = v_member.cid))) then return 'own'; end if;
+  if exists (select 1 from laruhp_company_plans where cid = p_customer and contract_starts_at is not null)
+     or exists (select 1 from laruhp_store_subscriptions where cid = p_customer and environment = 'production' and state <> 'pending') then return 'not_new'; end if;
+  insert into laruhp_ref_customers as r (cid, member_cid, code, clicked_at) values (p_customer, v_member.cid, p_code, p_clicked)
+  on conflict (cid) do update set member_cid = excluded.member_cid, code = excluded.code, clicked_at = excluded.clicked_at,
+      joined_at = case when r.member_cid = excluded.member_cid then r.joined_at else now() end
+    where r.first_paid_at is null and r.void_note is null and r.clicked_at < excluded.clicked_at;
+  return 'ok';
+end $_$;
+
+
+--
+-- Name: laruhp_ref_paid(text, text, text, text, integer, timestamp with time zone, integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_ref_paid(p_customer text, p_source text, p_ref text, p_service text, p_paid integer, p_at timestamp with time zone, p_rate integer, p_months integer) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_row laruhp_ref_customers%rowtype; v_state text; v_first timestamptz; n integer;
+begin
+  if p_paid is null or p_paid <= 0 or p_paid > 100000000 or p_at is null or p_rate is null or p_rate not between 1 and 100 or p_months is null or p_months not between 1 and 120 then return 'invalid'; end if;
+  select * into v_row from laruhp_ref_customers where cid = p_customer for update;
+  if not found then return 'none'; end if;
+  if v_row.void_note is not null then return 'void'; end if;
+  select state into v_state from laruhp_ref_members where cid = v_row.member_cid;
+  if v_state is distinct from 'active' then return 'member_off'; end if;
+  v_first := least(coalesce(v_row.first_paid_at, p_at), p_at);
+  if v_row.first_paid_at is distinct from v_first then update laruhp_ref_customers set first_paid_at = v_first where cid = p_customer; end if;
+  if p_at >= v_first + make_interval(months => p_months) then return 'ended'; end if;
+  insert into laruhp_ref_rewards (member_cid, customer_cid, source, source_ref, service, paid, reward, paid_at, month)
+  values (v_row.member_cid, p_customer, p_source, p_ref, p_service, p_paid, floor(p_paid::numeric * p_rate / 100)::integer, p_at, date_trunc('month', p_at at time zone 'Asia/Tokyo')::date)
+  on conflict (source, source_ref) do nothing;
+  get diagnostics n = row_count;
+  return case when n = 1 then 'ok' else 'same' end;
+end $$;
+
+
+--
+-- Name: laruhp_ref_refund(text, text, text, integer, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_ref_refund(p_source text, p_of text, p_ref text, p_amount integer, p_at timestamp with time zone) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_row laruhp_ref_rewards%rowtype; v_left integer; v_paid integer; n integer;
+begin
+  select * into v_row from laruhp_ref_rewards where source = p_source and source_ref = p_of and paid > 0 for update;
+  if not found then return 'none'; end if;
+  -- 同じ支払いへの返金を足しても、もとの額を超えない
+  select v_row.paid + coalesce(sum(paid), 0) into v_left from laruhp_ref_rewards where source = p_source and paid < 0 and starts_with(source_ref, p_of || ':r:');
+  v_paid := least(coalesce(p_amount, v_row.paid), v_left);
+  if v_paid <= 0 then return 'same'; end if;
+  insert into laruhp_ref_rewards (member_cid, customer_cid, source, source_ref, service, paid, reward, paid_at, month)
+  values (v_row.member_cid, v_row.customer_cid, p_source, p_of || ':r:' || p_ref, v_row.service, -v_paid, -ceil(v_row.reward::numeric * v_paid / v_row.paid)::integer, p_at, date_trunc('month', p_at at time zone 'Asia/Tokyo')::date)
+  on conflict (source, source_ref) do nothing;
+  get diagnostics n = row_count;
+  return case when n = 1 then 'ok' else 'same' end;
+end $$;
+
+
+--
+-- Name: laruhp_ref_set_code(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_ref_set_code(p_cid text, p_code text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare v_owner text;
+begin
+  if p_code is null or p_code !~ '^[a-z0-9][a-z0-9-]{2,29}$' then return 'invalid'; end if;
+  perform pg_advisory_xact_lock(hashtext('laruhp_ref_code:' || p_code));
+  perform 1 from laruhp_ref_members where cid = p_cid for update;
+  if not found then return 'no_member'; end if;
+  select cid into v_owner from laruhp_ref_codes where code = p_code;
+  if v_owner is not null and v_owner <> p_cid then return 'taken'; end if;
+  if v_owner is null and (select count(*) from laruhp_ref_codes where cid = p_cid) >= 10 then return 'too_many'; end if;
+  update laruhp_ref_codes set current = false where cid = p_cid and current and code <> p_code;
+  insert into laruhp_ref_codes (code, cid, current) values (p_code, p_cid, true) on conflict (code) do update set current = true;
+  return 'ok';
+end $_$;
+
+
+--
+-- Name: laruhp_ref_summary(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.laruhp_ref_summary(p_cid text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare m date := date_trunc('month', now() at time zone 'Asia/Tokyo')::date;
+begin
+  return jsonb_build_object(
+    'month', m,
+    'clicks', jsonb_build_object(
+      'month', (select coalesce(sum(n), 0) from laruhp_ref_clicks where cid = p_cid and day >= m),
+      'total', (select coalesce(sum(n), 0) from laruhp_ref_clicks where cid = p_cid)),
+    'joined', (select count(*) from laruhp_ref_customers where member_cid = p_cid and void_note is null),
+    'paying', (select count(*) from laruhp_ref_customers c where c.member_cid = p_cid and c.void_note is null and c.first_paid_at is not null and (
+      exists (select 1 from laruhp_company_plans p where p.cid = c.cid and p.subscription_status in ('active', 'trialing', 'past_due'))
+      or exists (select 1 from laruhp_store_subscriptions s where s.cid = c.cid and s.environment = 'production' and s.state in ('active', 'grace', 'billing_retry'))
+      or exists (select 1 from laruhp_ref_rewards w where w.customer_cid = c.cid and w.paid > 0 and w.source = 'larubot' and w.paid_at > now() - interval '40 days'))),
+    'waiting', (select coalesce(sum(reward), 0) from laruhp_ref_rewards where member_cid = p_cid and payout_id is null),
+    'months', (select coalesce(jsonb_agg(jsonb_build_object('month', x.month, 'paid', x.paid, 'reward', x.reward, 'count', x.n) order by x.month desc), '[]'::jsonb)
+      from (select month, sum(paid) as paid, sum(reward) as reward, count(*) filter (where paid > 0) as n from laruhp_ref_rewards where member_cid = p_cid group by month order by month desc limit 36) x),
+    'payouts', (select coalesce(jsonb_agg(jsonb_build_object('month', y.month, 'amount', y.amount, 'due_on', y.due_on, 'state', y.state, 'paid_on', y.paid_on) order by y.month desc), '[]'::jsonb)
+      from (select * from laruhp_ref_payouts where cid = p_cid order by month desc limit 36) y));
+end $$;
+
+
+--
 -- Name: laruhp_security_event(text, text, timestamp with time zone, text, uuid, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2362,11 +2565,13 @@ CREATE TABLE public.hp_appointments (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     payment_status text DEFAULT 'onsite'::text NOT NULL,
     hold_until timestamp with time zone,
+    via text DEFAULT 'web'::text NOT NULL,
     CONSTRAINT hp_appointments_check CHECK (((starts_at < ends_at) AND (ends_at <= occupied_until))),
     CONSTRAINT hp_appointments_check1 CHECK (((token_hash ~ '^[a-f0-9]{64}$'::text) AND (request_hash ~ '^[a-f0-9]{64}$'::text))),
     CONSTRAINT hp_appointments_payment_status_check CHECK ((payment_status = ANY (ARRAY['onsite'::text, 'pending'::text, 'paid'::text, 'refund_pending'::text, 'refunded'::text, 'review'::text]))),
     CONSTRAINT hp_appointments_price_check CHECK ((price >= 0)),
-    CONSTRAINT hp_appointments_status_check CHECK ((status = ANY (ARRAY['confirmed'::text, 'canceled'::text, 'pending_payment'::text, 'expired'::text])))
+    CONSTRAINT hp_appointments_status_check CHECK ((status = ANY (ARRAY['confirmed'::text, 'canceled'::text, 'pending_payment'::text, 'expired'::text]))),
+    CONSTRAINT hp_appointments_via_check CHECK ((via = ANY (ARRAY['web'::text, 'shop'::text, 'call'::text, 'chat'::text])))
 );
 
 
@@ -2827,6 +3032,108 @@ CREATE TABLE public.laruhp_push_prefs (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT laruhp_push_prefs_muted_check CHECK ((muted <@ ARRAY['reception'::text, 'booking'::text, 'needs_human'::text, 'form'::text, 'article_ready'::text, 'hp_contact'::text, 'hp_booking'::text, 'hp_order'::text]))
+);
+
+
+--
+-- Name: laruhp_ref_clicks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_ref_clicks (
+    cid text NOT NULL,
+    day date NOT NULL,
+    n integer DEFAULT 0 NOT NULL,
+    CONSTRAINT laruhp_ref_clicks_n_check CHECK ((n >= 0))
+);
+
+
+--
+-- Name: laruhp_ref_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_ref_codes (
+    code text NOT NULL,
+    cid text NOT NULL,
+    current boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_ref_codes_code_check CHECK ((code ~ '^[a-z0-9][a-z0-9-]{2,29}$'::text))
+);
+
+
+--
+-- Name: laruhp_ref_customers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_ref_customers (
+    cid text NOT NULL,
+    member_cid text NOT NULL,
+    code text NOT NULL,
+    clicked_at timestamp with time zone NOT NULL,
+    joined_at timestamp with time zone DEFAULT now() NOT NULL,
+    first_paid_at timestamp with time zone,
+    void_note text,
+    CONSTRAINT laruhp_ref_customers_check CHECK ((cid <> member_cid)),
+    CONSTRAINT laruhp_ref_customers_cid_check CHECK ((cid ~ '^[A-Za-z0-9_:.-]{1,200}$'::text)),
+    CONSTRAINT laruhp_ref_customers_code_check CHECK ((length(code) <= 30)),
+    CONSTRAINT laruhp_ref_customers_void_note_check CHECK (((void_note IS NULL) OR ((length(void_note) >= 1) AND (length(void_note) <= 300))))
+);
+
+
+--
+-- Name: laruhp_ref_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_ref_members (
+    cid text NOT NULL,
+    sub uuid,
+    name text NOT NULL,
+    email text NOT NULL,
+    places text DEFAULT ''::text NOT NULL,
+    terms text NOT NULL,
+    agreed_at timestamp with time zone DEFAULT now() NOT NULL,
+    state text DEFAULT 'active'::text NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    bank_enc text,
+    bank_hint text,
+    checked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_ref_members_bank_enc_check CHECK (((bank_enc IS NULL) OR (length(bank_enc) <= 4000))),
+    CONSTRAINT laruhp_ref_members_bank_hint_check CHECK (((bank_hint IS NULL) OR (length(bank_hint) <= 120))),
+    CONSTRAINT laruhp_ref_members_cid_check CHECK ((cid ~ '^[A-Za-z0-9_:.-]{1,200}$'::text)),
+    CONSTRAINT laruhp_ref_members_email_check CHECK (((length(email) >= 3) AND (length(email) <= 254))),
+    CONSTRAINT laruhp_ref_members_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT laruhp_ref_members_note_check CHECK ((length(note) <= 1000)),
+    CONSTRAINT laruhp_ref_members_places_check CHECK ((length(places) <= 1000)),
+    CONSTRAINT laruhp_ref_members_state_check CHECK ((state = ANY (ARRAY['active'::text, 'stopped'::text, 'left'::text]))),
+    CONSTRAINT laruhp_ref_members_terms_check CHECK (((length(terms) >= 1) AND (length(terms) <= 40)))
+);
+
+
+--
+-- Name: laruhp_ref_rewards; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.laruhp_ref_rewards (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    member_cid text NOT NULL,
+    customer_cid text NOT NULL,
+    source text NOT NULL,
+    source_ref text NOT NULL,
+    service text NOT NULL,
+    paid integer NOT NULL,
+    reward integer NOT NULL,
+    paid_at timestamp with time zone NOT NULL,
+    month date NOT NULL,
+    payout_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT laruhp_ref_rewards_check CHECK ((((paid > 0) AND (reward >= 0)) OR ((paid < 0) AND (reward <= 0)))),
+    CONSTRAINT laruhp_ref_rewards_customer_cid_check CHECK (((length(customer_cid) >= 1) AND (length(customer_cid) <= 200))),
+    CONSTRAINT laruhp_ref_rewards_month_check CHECK ((EXTRACT(day FROM month) = (1)::numeric)),
+    CONSTRAINT laruhp_ref_rewards_paid_check CHECK ((paid <> 0)),
+    CONSTRAINT laruhp_ref_rewards_service_check CHECK ((service = ANY (ARRAY['hp'::text, 'bot'::text, 'call'::text, 'seo'::text]))),
+    CONSTRAINT laruhp_ref_rewards_source_check CHECK ((source = ANY (ARRAY['stripe'::text, 'app_store'::text, 'google_play'::text, 'larubot'::text, 'manual'::text]))),
+    CONSTRAINT laruhp_ref_rewards_source_ref_check CHECK (((length(source_ref) >= 1) AND (length(source_ref) <= 200)))
 );
 
 
@@ -3631,6 +3938,70 @@ ALTER TABLE ONLY public.laruhp_push_prefs
 
 
 --
+-- Name: laruhp_ref_clicks laruhp_ref_clicks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_clicks
+    ADD CONSTRAINT laruhp_ref_clicks_pkey PRIMARY KEY (cid, day);
+
+
+--
+-- Name: laruhp_ref_codes laruhp_ref_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_codes
+    ADD CONSTRAINT laruhp_ref_codes_pkey PRIMARY KEY (code);
+
+
+--
+-- Name: laruhp_ref_customers laruhp_ref_customers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_customers
+    ADD CONSTRAINT laruhp_ref_customers_pkey PRIMARY KEY (cid);
+
+
+--
+-- Name: laruhp_ref_members laruhp_ref_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_members
+    ADD CONSTRAINT laruhp_ref_members_pkey PRIMARY KEY (cid);
+
+
+--
+-- Name: laruhp_ref_payouts laruhp_ref_payouts_cid_month_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_payouts
+    ADD CONSTRAINT laruhp_ref_payouts_cid_month_key UNIQUE (cid, month);
+
+
+--
+-- Name: laruhp_ref_payouts laruhp_ref_payouts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_payouts
+    ADD CONSTRAINT laruhp_ref_payouts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: laruhp_ref_rewards laruhp_ref_rewards_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_rewards
+    ADD CONSTRAINT laruhp_ref_rewards_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: laruhp_ref_rewards laruhp_ref_rewards_source_source_ref_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_rewards
+    ADD CONSTRAINT laruhp_ref_rewards_source_source_ref_key UNIQUE (source, source_ref);
+
+
+--
 -- Name: laruhp_security_events laruhp_security_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4060,6 +4431,62 @@ CREATE INDEX laruhp_push_companies_user ON public.laruhp_push_companies USING bt
 
 
 --
+-- Name: laruhp_ref_codes_cid; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_ref_codes_cid ON public.laruhp_ref_codes USING btree (cid);
+
+
+--
+-- Name: laruhp_ref_codes_current; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX laruhp_ref_codes_current ON public.laruhp_ref_codes USING btree (cid) WHERE current;
+
+
+--
+-- Name: laruhp_ref_customers_member; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_ref_customers_member ON public.laruhp_ref_customers USING btree (member_cid);
+
+
+--
+-- Name: laruhp_ref_members_sub; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_ref_members_sub ON public.laruhp_ref_members USING btree (sub);
+
+
+--
+-- Name: laruhp_ref_payouts_state; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_ref_payouts_state ON public.laruhp_ref_payouts USING btree (state, due_on);
+
+
+--
+-- Name: laruhp_ref_rewards_customer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_ref_rewards_customer ON public.laruhp_ref_rewards USING btree (customer_cid);
+
+
+--
+-- Name: laruhp_ref_rewards_member; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_ref_rewards_member ON public.laruhp_ref_rewards USING btree (member_cid, month);
+
+
+--
+-- Name: laruhp_ref_rewards_waiting; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX laruhp_ref_rewards_waiting ON public.laruhp_ref_rewards USING btree (member_cid) WHERE (payout_id IS NULL);
+
+
+--
 -- Name: laruhp_site_tombstones_domain_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4337,6 +4764,20 @@ CREATE TRIGGER laruhp_push_companies_updated_at BEFORE UPDATE ON public.laruhp_p
 --
 
 CREATE TRIGGER laruhp_push_prefs_updated_at BEFORE UPDATE ON public.laruhp_push_prefs FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
+
+
+--
+-- Name: laruhp_ref_members laruhp_ref_members_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER laruhp_ref_members_updated_at BEFORE UPDATE ON public.laruhp_ref_members FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
+
+
+--
+-- Name: laruhp_ref_payouts laruhp_ref_payouts_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER laruhp_ref_payouts_updated_at BEFORE UPDATE ON public.laruhp_ref_payouts FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
 
 --
@@ -4626,6 +5067,54 @@ ALTER TABLE ONLY public.laruhp_push_companies
 
 ALTER TABLE ONLY public.laruhp_push_prefs
     ADD CONSTRAINT laruhp_push_prefs_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: laruhp_ref_clicks laruhp_ref_clicks_cid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_clicks
+    ADD CONSTRAINT laruhp_ref_clicks_cid_fkey FOREIGN KEY (cid) REFERENCES public.laruhp_ref_members(cid) ON DELETE CASCADE;
+
+
+--
+-- Name: laruhp_ref_codes laruhp_ref_codes_cid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_codes
+    ADD CONSTRAINT laruhp_ref_codes_cid_fkey FOREIGN KEY (cid) REFERENCES public.laruhp_ref_members(cid) ON DELETE CASCADE;
+
+
+--
+-- Name: laruhp_ref_customers laruhp_ref_customers_member_cid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_customers
+    ADD CONSTRAINT laruhp_ref_customers_member_cid_fkey FOREIGN KEY (member_cid) REFERENCES public.laruhp_ref_members(cid) ON DELETE CASCADE;
+
+
+--
+-- Name: laruhp_ref_members laruhp_ref_members_sub_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_members
+    ADD CONSTRAINT laruhp_ref_members_sub_fkey FOREIGN KEY (sub) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: laruhp_ref_rewards laruhp_ref_rewards_member_cid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_rewards
+    ADD CONSTRAINT laruhp_ref_rewards_member_cid_fkey FOREIGN KEY (member_cid) REFERENCES public.laruhp_ref_members(cid) ON DELETE CASCADE;
+
+
+--
+-- Name: laruhp_ref_rewards laruhp_ref_rewards_payout_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.laruhp_ref_rewards
+    ADD CONSTRAINT laruhp_ref_rewards_payout_id_fkey FOREIGN KEY (payout_id) REFERENCES public.laruhp_ref_payouts(id) ON DELETE SET NULL;
 
 
 --
@@ -5174,6 +5663,42 @@ ALTER TABLE public.laruhp_push_companies ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.laruhp_push_prefs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_ref_clicks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_ref_clicks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_ref_codes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_ref_codes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_ref_customers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_ref_customers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_ref_members; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_ref_members ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_ref_payouts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_ref_payouts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: laruhp_ref_rewards; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.laruhp_ref_rewards ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: laruhp_security_events; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5816,6 +6341,69 @@ GRANT ALL ON FUNCTION public.laruhp_public_claim_rate(p_key_hash text, p_scope t
 
 
 --
+-- Name: FUNCTION laruhp_ref_click(p_code text, p_count boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_ref_click(p_code text, p_count boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_ref_click(p_code text, p_count boolean) TO service_role;
+
+
+--
+-- Name: TABLE laruhp_ref_payouts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_ref_payouts TO service_role;
+
+
+--
+-- Name: FUNCTION laruhp_ref_close(p_month date, p_min integer, p_only text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_ref_close(p_month date, p_min integer, p_only text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_ref_close(p_month date, p_min integer, p_only text) TO service_role;
+
+
+--
+-- Name: FUNCTION laruhp_ref_join(p_customer text, p_sub uuid, p_code text, p_clicked timestamp with time zone, p_days integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_ref_join(p_customer text, p_sub uuid, p_code text, p_clicked timestamp with time zone, p_days integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_ref_join(p_customer text, p_sub uuid, p_code text, p_clicked timestamp with time zone, p_days integer) TO service_role;
+
+
+--
+-- Name: FUNCTION laruhp_ref_paid(p_customer text, p_source text, p_ref text, p_service text, p_paid integer, p_at timestamp with time zone, p_rate integer, p_months integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_ref_paid(p_customer text, p_source text, p_ref text, p_service text, p_paid integer, p_at timestamp with time zone, p_rate integer, p_months integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_ref_paid(p_customer text, p_source text, p_ref text, p_service text, p_paid integer, p_at timestamp with time zone, p_rate integer, p_months integer) TO service_role;
+
+
+--
+-- Name: FUNCTION laruhp_ref_refund(p_source text, p_of text, p_ref text, p_amount integer, p_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_ref_refund(p_source text, p_of text, p_ref text, p_amount integer, p_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_ref_refund(p_source text, p_of text, p_ref text, p_amount integer, p_at timestamp with time zone) TO service_role;
+
+
+--
+-- Name: FUNCTION laruhp_ref_set_code(p_cid text, p_code text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_ref_set_code(p_cid text, p_code text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_ref_set_code(p_cid text, p_code text) TO service_role;
+
+
+--
+-- Name: FUNCTION laruhp_ref_summary(p_cid text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.laruhp_ref_summary(p_cid text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.laruhp_ref_summary(p_cid text) TO service_role;
+
+
+--
 -- Name: FUNCTION laruhp_security_event(p_jti text, p_kind text, p_toe timestamp with time zone, p_cid text, p_sub uuid, p_perm text, p_payload jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -6207,6 +6795,41 @@ GRANT ALL ON TABLE public.laruhp_push_prefs TO service_role;
 
 
 --
+-- Name: TABLE laruhp_ref_clicks; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_ref_clicks TO service_role;
+
+
+--
+-- Name: TABLE laruhp_ref_codes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_ref_codes TO service_role;
+
+
+--
+-- Name: TABLE laruhp_ref_customers; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_ref_customers TO service_role;
+
+
+--
+-- Name: TABLE laruhp_ref_members; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_ref_members TO service_role;
+
+
+--
+-- Name: TABLE laruhp_ref_rewards; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.laruhp_ref_rewards TO service_role;
+
+
+--
 -- Name: TABLE laruhp_security_events; Type: ACL; Schema: public; Owner: -
 --
 
@@ -6362,5 +6985,5 @@ GRANT ALL ON TABLE public.watcher_heartbeat TO service_role;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict roQlBvc6PEa113p4QmbZQZXQgs8pGRLY7zCL6oFRxmDXbD9xjaNgPxuoBREH9A9
+\unrestrict r37fdebS3B0xOP8qquEG5vlFPlGpBFs8K02w7HHNB5a2HeEe6woTf2bBvPHgn4I
 

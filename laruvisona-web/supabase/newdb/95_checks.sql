@@ -935,3 +935,70 @@ begin
 end $$;
 rollback;
 select 'OK|アプリの通知：端末ごとの会社（同じ会社は 1 行・切り替えで足す・別の人が入り直すと前の人の分は外す・端末を外すと消える）・種類ごとの受け取り（決めた種類だけ）・利用者は読めない';
+
+-- ── N. LARU の紹介（90 の 19）と、予約の入り口（90 の 20）──────────────────────────
+begin;
+do $$
+declare v text; n int; j jsonb; m1 date := date_trunc('month', now() at time zone 'Asia/Tokyo')::date; a uuid := 'aaaaaaaa-0019-5aaa-8aaa-aaaaaaaaaaaa'; b uuid := 'bbbbbbbb-0019-5bbb-8bbb-bbbbbbbbbbbb';
+begin
+  execute 'set local role service_role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform public.laruhp_ensure_profile(a, 91901, 'ref-a@example.com', 'cmp_r1');
+  perform public.laruhp_ensure_profile(b, 91902, 'ref-b@example.com', 'cmp_r9');
+  insert into public.laruhp_ref_members (cid, sub, name, email, terms) values ('cmp_r1', a, '紹介 はなこ', 'ref-a@example.com', 't1'), ('cmp_r2', null, '別の人', 'ref-c@example.com', 't1');
+  -- 文字：取れる・ほかの人の文字は取れない・変えても前の文字は残る
+  if public.laruhp_ref_set_code('cmp_r1', 'hanako') <> 'ok' or public.laruhp_ref_set_code('cmp_r2', 'hanako') <> 'taken' or public.laruhp_ref_set_code('cmp_r1', 'Bad Code') <> 'invalid'
+     or public.laruhp_ref_set_code('cmp_none', 'nobody') <> 'no_member' then raise exception 'NG: 紹介リンクの文字の決まり'; end if;
+  if public.laruhp_ref_set_code('cmp_r1', 'hanako-blog') <> 'ok' or public.laruhp_ref_set_code('cmp_r2', 'betsu') <> 'ok' then raise exception 'NG: 文字を変えられない'; end if;
+  select count(*) into n from public.laruhp_ref_codes where cid = 'cmp_r1' and current; if n <> 1 then raise exception 'NG: いまの文字が % 個', n; end if;
+  -- 押された：前の文字でも数える・知らない文字は null・数えないときは足さない
+  if public.laruhp_ref_click('hanako', true) <> 'cmp_r1' or public.laruhp_ref_click('hanako-blog', true) <> 'cmp_r1' or public.laruhp_ref_click('hanako', false) <> 'cmp_r1' or public.laruhp_ref_click('nai', true) is not null then raise exception 'NG: 押された数'; end if;
+  select x.n into n from public.laruhp_ref_clicks x where x.cid = 'cmp_r1'; if n <> 2 then raise exception 'NG: 押された数が %（2 のはず）', n; end if;
+  -- 来た：自分・自分の会社・日がたちすぎ・前に払ったことのある会社は数えない。最後に押したリンクの人になる
+  if public.laruhp_ref_join('cmp_r1', b, 'hanako', now(), 90) <> 'own' or public.laruhp_ref_join('cmp_x1', a, 'hanako', now(), 90) <> 'own' or public.laruhp_ref_join('cmp_x1', b, 'hanako', now() - interval '91 days', 90) <> 'expired'
+     or public.laruhp_ref_join('cmp_x1', b, 'nai', now(), 90) <> 'no_member' then raise exception 'NG: 数えない相手'; end if;
+  insert into public.laruhp_company_plans (cid, plan, subscription_status, contract_starts_at) values ('cmp_old', 'hp', 'canceled', now() - interval '400 days');
+  if public.laruhp_ref_join('cmp_old', b, 'hanako', now(), 90) <> 'not_new' then raise exception 'NG: 前に払ったことのある会社を数えた'; end if;
+  v := public.laruhp_ref_join('cmp_x1', b, 'hanako', now() - interval '3 days', 90); v := v || public.laruhp_ref_join('cmp_x1', b, 'betsu', now() - interval '1 day', 90) || public.laruhp_ref_join('cmp_x1', b, 'hanako', now() - interval '2 days', 90);
+  if v <> 'okokok' or (select member_cid from public.laruhp_ref_customers where cid = 'cmp_x1') <> 'cmp_r2' then raise exception 'NG: 最後に押したリンクの人にならない'; end if;
+  v := public.laruhp_ref_join('cmp_x1', b, 'hanako', now(), 90);
+  -- 払った：20%・12 か月・同じ支払いは 1 回・払ったあとは紹介した人が替わらない
+  if public.laruhp_ref_paid('cmp_nai', 'stripe', 'in_0', 'hp', 1980, now(), 20, 12) <> 'none' then raise exception 'NG: 紹介でない会社の支払い'; end if;
+  if public.laruhp_ref_paid('cmp_x1', 'stripe', 'in_1', 'hp', 1980, now() - interval '40 days', 20, 12) <> 'ok' or public.laruhp_ref_paid('cmp_x1', 'stripe', 'in_1', 'hp', 1980, now(), 20, 12) <> 'same'
+     or public.laruhp_ref_paid('cmp_x1', 'stripe', 'in_2', 'hp', 1980, now() + interval '11 months', 20, 12) <> 'ended' then raise exception 'NG: 支払いの数え方'; end if;
+  if (select reward from public.laruhp_ref_rewards where source_ref = 'in_1') <> 396 then raise exception 'NG: 20%% の額'; end if;
+  v := public.laruhp_ref_join('cmp_x1', b, 'betsu', now() + interval '1 minute', 90);
+  if (select member_cid from public.laruhp_ref_customers where cid = 'cmp_x1') <> 'cmp_r1' then raise exception 'NG: 払ったあとに紹介した人が替わった'; end if;
+  if public.laruhp_ref_paid('cmp_x1', 'app_store', 's1:2027', 'bot', 49818, now() - interval '35 days', 20, 12) <> 'ok' then raise exception 'NG: アプリの支払い'; end if;
+  -- 返金：もとの額まで・同じ返金は 1 回
+  if public.laruhp_ref_refund('stripe', 'in_1', 're_1', 990, now() - interval '34 days') <> 'ok' or public.laruhp_ref_refund('stripe', 'in_1', 're_1', 990, now()) <> 'same' or public.laruhp_ref_refund('stripe', 'in_1', 're_2', 5000, now() - interval '34 days') <> 'ok'
+     or public.laruhp_ref_refund('stripe', 'in_1', 're_3', 100, now()) <> 'same' or public.laruhp_ref_refund('stripe', 'in_9', 're_9', 100, now()) <> 'none' then raise exception 'NG: 返金'; end if;
+  if (select sum(reward) from public.laruhp_ref_rewards where source = 'stripe') <> 0 then raise exception 'NG: 全部返したのに報酬が残った'; end if;
+  -- しめる：最低の額に届いた人だけ・2 回流しても 1 行・翌月末・止めている人は held
+  select count(*) into n from public.laruhp_ref_close(m1, 10000); if n <> 0 then raise exception 'NG: 最低の額に届かないのに振込ができた'; end if;
+  select count(*) into n from public.laruhp_ref_close(m1, 5000); if n <> 1 then raise exception 'NG: 振込の行が % 行', n; end if;
+  select count(*) into n from public.laruhp_ref_close(m1, 1); if n <> 0 then raise exception 'NG: もう一度しめたら増えた'; end if;
+  if (select amount from public.laruhp_ref_payouts where cid = 'cmp_r1') <> 9963 or (select due_on from public.laruhp_ref_payouts where cid = 'cmp_r1') <> (m1 + interval '2 months' - interval '1 day')::date then raise exception 'NG: 振込の額か日'; end if;
+  j := public.laruhp_ref_summary('cmp_r1');
+  if (j->>'waiting')::int <> 0 or (j->>'joined')::int <> 1 or (j->'clicks'->>'total')::int <> 2 or jsonb_array_length(j->'payouts') <> 1 or j::text like '%cmp_x1%' then raise exception 'NG: 画面に出す数 %', j; end if;
+  begin
+    update public.laruhp_ref_payouts set state = 'paid' where cid = 'cmp_r1'; raise exception 'NG: 払った日の無い「払った」';
+  exception when check_violation then null; end;
+  -- 参加者の会社が消えたら、控えは消える。払った記録は残る
+  delete from public.laruhp_ref_members where cid = 'cmp_r1';
+  select (select count(*) from public.laruhp_ref_rewards) + (select count(*) from public.laruhp_ref_customers) + (select count(*) from public.laruhp_ref_codes where code like 'hanako%') into n; if n <> 0 then raise exception 'NG: 参加者を消しても控えが % 行残った', n; end if;
+  select count(*) into n from public.laruhp_ref_payouts where cid = 'cmp_r1'; if n <> 1 then raise exception 'NG: 払った記録が消えた'; end if;
+  execute 'reset role';
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated', 'cid', 'cmp_r2', 'perm', 'admin')::text, true);
+  begin
+    select count(*) into n from public.laruhp_ref_members; raise exception 'NG: 利用者が参加者の一覧を読めた';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.laruhp_ref_summary('cmp_r1'); raise exception 'NG: 利用者が紹介の関数を呼べた';
+  exception when insufficient_privilege then null; end;
+  execute 'reset role';
+end $$;
+rollback;
+select 'OK|LARU の紹介（文字・押された数・数えない相手・最後のリンクの人・20% を 12 か月・返金・月のしめ・会社の人には見えない・消えた会社の払った記録は残る）';
+select case when exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'hp_appointments' and column_name = 'via' and is_nullable = 'NO') then 'OK|予約の入り口（web・shop・call・chat）' else 'NG|予約の入り口の列が無い' end;

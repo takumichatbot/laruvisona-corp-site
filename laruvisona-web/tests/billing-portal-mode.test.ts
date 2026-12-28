@@ -40,3 +40,9 @@ test('請求期間の終わりでは判定しない（以前の不具合の再�
   assert.match(route, /billingPortalMode\(profile\)/);
   assert.doesNotMatch(route, /new Date\(profile\.contract_ends_at\)/);
 });
+
+test('最低利用期間：月末に始まった契約は、その月の終わりの日まで（7 回目の請求の前に、解約できるようになる）', () => {
+  const at = (v: string) => minimumTermEndsAt(v)!.toISOString();
+  assert.equal(at('2026-08-31T03:00:00Z'), '2027-02-28T03:00:00.000Z'); assert.equal(at('2027-03-31T03:00:00Z'), '2027-09-30T03:00:00.000Z'); assert.equal(at('2027-08-30T03:00:00Z'), '2028-02-29T03:00:00.000Z');
+  assert.equal(at('2027-01-15T03:00:00Z'), '2027-07-15T03:00:00.000Z', 'ふつうの日は、いままでと同じ'); assert.equal(at('2026-12-31T23:30:00Z'), '2027-06-30T23:30:00.000Z');
+});

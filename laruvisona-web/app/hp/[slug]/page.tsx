@@ -1,8 +1,8 @@
 import { createServiceClient } from '@/lib/supabase/server';
 import { jsonForScript } from '@/lib/safe-markup';
 import { analyticsJs, cookieNotice, hasAnalytics, privacyLinkOf, siteAnalytics, withoutCookieNotice } from '@/lib/site-analytics';
-import { analyticsTrackingScript,signAnalyticsSite } from '@/lib/analytics-contract';
-import { notFound } from 'next/navigation';
+import { trackingFor } from '@/lib/analytics-contract';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { canonicalBase, isHostForSite, decodeSlug } from '@/lib/public-site-url';
 import { buildJsonLd, type BusinessInfo } from '@/lib/site-jsonld';
@@ -10,16 +10,26 @@ import { withSeoArticleSlot, SEO_ARTICLE_TARGET } from '@/lib/larubot-public-id'
 import { siteLaru, siteOwnerColumn } from '@/lib/hp-account/site-laru';
 import { listUrl } from '@/lib/hp-seo-content';
 import type { Metadata } from 'next';
+import ChatEmbed from '@/components/ChatEmbed';
 import PublishedSite from '@/components/PublishedSite';
 import { stripDuplicateHeadMeta, applyAbWinner } from '@/lib/published-html';
 import { publicPages, replaceOldPageSwitch, servePage } from '@/lib/page-switch';
+import { withoutNumberCount } from '@/lib/published-patch';
 import { verificationCode } from '@/lib/google-verification';
 import { iconFacts, siteIcons } from '@/lib/site-icon';
 import { loadPublishedPresentation, type SiteRow } from '@/lib/published-presentation';
 import { applyTranslationToHtml, isTranslationLocale, translateOne, translationFor, TRANSLATION_LOCALES } from '@/lib/translate-apply';
-import { pageWords } from '@/lib/site-words';
+import { bodyWords, pageWords } from '@/lib/site-words';
 import SiteWords from '@/components/SiteWords';
+import { withMeetings } from '@/lib/meetings';
 import { laruFormsFor, withLaruForm } from '@/lib/site-form';
+import { readAffiliate } from '@/lib/affiliate/data';
+import { affiliatePage } from '@/lib/affiliate/page';
+import { fillNews, hasNewsBox, type NewsRow } from '@/lib/news-list';
+import { adsLive } from '@/lib/affiliate/roadmap';
+import { CLICK_JS } from '@/lib/affiliate/stats';
+import { hasBar } from '@/lib/quick-bar';
+import { movedPost } from '@/lib/affiliate/wordpress';
 
 // 注: 以前ここで revalidateTag を再エクスポートしていたが、
 // Next.js のページは決められた export しか持てないため、
@@ -129,6 +139,13 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 }
 
 
+/** 公開中の記事（新しい順）。読めなければ空（一覧の節は「まだありません」になる。ページは出す） */
+async function publishedPosts(db: ReturnType<typeof getServiceClient>, siteId: string): Promise<NewsRow[]> {
+  const { data, error } = await db.from('news_posts').select('id, title, category, published_at, image_url').eq('site_id', siteId).eq('published', true).order('published_at', { ascending: false }).limit(200);
+  if (error) console.error('[hp] 記事の一覧を読めません', siteId, error.message);
+  return (data ?? []) as NewsRow[];
+}
+
 export default async function PublishedSitePage({ params, searchParams }: Props) {
   const { slug: rawSlug, page: pageName = '' } = await params;
   const query = (await searchParams) ?? {};
@@ -185,12 +202,6 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
   const { chatId, blogId, articles: hasArticlePages } = await siteLaru(supabase, site);
   const hasActivePopup = (settings.popups || []).some(p => p.enabled);
 
-  // 署名鍵が用意できないときは、計測だけ諦める（顧客の公開サイトは出す）。
-  let analyticsToken = '';
-  try { analyticsToken = signAnalyticsSite(slug); }
-  catch { console.error('[hp] アクセス計測の署名鍵が使えないため、計測を止めて表示します'); }
-
-
   // このホストでこのサイトを配信してよいか。
   // proxy がホストから slug を決めていても、内部パス /hp/<slug> を
   // 直接指定されれば別サイトを指せる。表示側でも必ず確認する。
@@ -205,14 +216,30 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     ? translationFor(site.settings_json as Record<string, unknown>, langParam)
     : null;
   const wholeHtml = translation
-    ? applyTranslationToHtml(site.published_html, translation.map)
+    ? applyTranslationToHtml(site.published_html, bodyWords(langParam, translation.map ?? {}))
     : site.published_html;
   // ページがいくつもあるサイト：開かれたページだけを残して、ほかのページへは本物の URL でつなぐ（lib/page-switch.ts）
-  const served = servePage(wholeHtml, { page: pageName, base, lang: translation ? langParam : null });
+  // 訳してある言葉があれば、メニューの右に言葉の切り替えも出す
+  const { words, langs } = pageWords(site.settings_json, translation ? langParam : null, site.published_html);
+  const served = servePage(wholeHtml, { page: pageName, base, lang: translation ? langParam : null, langs });
+  // 前のブログ（WordPress）の URL を開いた人は、移した記事へ送る（lib/affiliate/wordpress.ts）
+  const affiliate = readAffiliate(site.settings_json);
+  const moved = movedPost(affiliate, pageName ? `/${pageName}` : typeof query.p === 'string' ? `/?p=${query.p}` : '');
+  if (moved && (!pageName || served === 'none' || !served)) permanentRedirect(`${base}/post/${moved}`);
   if (served === 'none' || (pageName && !served)) notFound();
-  // 「LARUbot とつなぐ」にした問い合わせの欄を、LARUbot の Web フォームで包む（lib/site-form.ts）。
-  // 訳したページは、HP の欄のまま（フォームの部品が、ほかの言葉に対応するまで）
-  const localizedHtml: string = withLaruForm(served ? served.html : wholeHtml, translation ? {} : laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }));
+  // 訪問・開かれたページ・押された所の記録（自社の計測）。署名の鍵が用意できないときは空＝計測だけを諦めて、お客さまのサイトは出す（trackingFor）
+  const tracking = trackingFor(slug, served ? served.path : '/');
+  // 「LARUbot とつなぐ」にした問い合わせの欄を、LARUbot の Web フォームで包む（lib/site-form.ts）。訳したページでは、その言葉で出す
+  const formLang = translation ? langParam : null;
+  const formed: string = withLaruForm(served ? served.html : wholeHtml, laruFormsFor(site as { company_public_id?: string | null; settings_json?: unknown }, undefined, formLang), formLang);
+  // 「打ち合わせの予約」の節を、LARUbot の日程調整の部品にする（lib/meetings.ts）
+  const met: string = withMeetings(formed, formLang);
+  // アフィリエイトの商品カード・比べる表を、いまの商品で作り直して、「PR」の表示を付ける（独自ドメインで公開していないサイトでは、広告を出さない。lib/affiliate/page.ts）
+  const { html: finished, ads: hasAds } = affiliatePage(met, affiliate, { live: adsLive(site as { custom_domain?: string | null }), siteName: site.name || '' });
+  // 記事の一覧の節：記事への本物のリンクを、はじめから書き込む（lib/news-list.ts）
+  const listed = hasNewsBox(finished) ? fillNews(finished, await publishedPosts(supabase, site.id), base) : finished;
+  // 訳したページ：いま足したもの（商品カード・「PR」の文・記事の一覧）も、その言葉に
+  const localizedHtml = translation && (hasAds || listed !== finished) ? applyTranslationToHtml(listed, bodyWords(langParam, translation.map ?? {})) : listed;
 
   // Ensure the first <img> in the page is eager-loaded (improves LCP)
   /*
@@ -230,7 +257,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
 
   // 旧ビルダーの「LARUbot」の節が焼き込んだ、押しても動かない「相談」のボタンも落とす（lib/html-export.ts。2026-12-22）
   // ページの切り替えは、以前に公開した HTML でも、いまの形で動かす（まっ白になる・前のサイトへ戻れない不具合の直し。lib/page-switch.ts）
-  const withoutDeadChat = replaceOldPageSwitch(withoutBakedEmbeds.replace(/<!-- LARUbot widget -->\s*<script>[\s\S]*?<\/script>/g, ''));
+  const withoutDeadChat = withoutNumberCount(replaceOldPageSwitch(withoutBakedEmbeds.replace(/<!-- LARUbot widget -->\s*<script>[\s\S]*?<\/script>/g, '')));
 
   /*
     書き出し用の <head> に入っている身元のタグ（title・description・og:・
@@ -269,9 +296,7 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
     return url ? [[to, url]] : [];
   }));
 
-  // 訳したページ：押したあとに出る言葉・欄の見本・ポップアップも、その言葉で（lib/site-words.ts）
-  const { words, langs } = pageWords(site.settings_json, translation ? langParam : null, site.published_html);
-
+  // 訳したページ：押したあとに出る言葉・欄の見本・ポップアップも、その言葉で（words。lib/site-words.ts）
   return (
     <>
       <PublishedSite html={withSlot} style={{ minHeight: '100vh' }} />
@@ -282,19 +307,12 @@ export default async function PublishedSitePage({ params, searchParams }: Props)
       {/* お店が自分で入れた計測と、その Cookie のお知らせ（計測が無ければ出さない・「拒否」で本当に止まる。lib/site-analytics.ts） */}
       {hasAnalytics(analytics) && <script dangerouslySetInnerHTML={{ __html: analyticsJs(analytics) }} />}
       {hasAnalytics(analytics) && <div suppressHydrationWarning dangerouslySetInnerHTML={{ __html: cookieNotice(analytics, privacyLinkOf(settings)) }} />}
-      {chatId && (
-        <script src="https://larubot.tokyo/static/embed.js" data-public-id={chatId} defer />
-      )}
+      {chatId && <ChatEmbed id={chatId} lifted={hasBar(withSlot)} />}
       {blogId && (
         <script src="https://larubot.tokyo/embed/blog.js" data-id={blogId} data-limit="6" data-target={SEO_ARTICLE_TARGET} defer />
       )}
-      {/* Signed first-party pageview and heatmap tracking.
-          署名鍵が無い・短いときは analytics_unavailable を投げる作りなので、
-          そのままだと顧客の公開サイトが丸ごと500になる。落とすべきなのは
-          アクセス計測だけで、顧客のサイトではない。計測を諦めて本文を出す。 */}
-      {analyticsToken && (
-        <script dangerouslySetInnerHTML={{ __html: analyticsTrackingScript(slug,analyticsToken) }} />
-      )}
+      {tracking && <script dangerouslySetInnerHTML={{ __html: tracking }} />}
+      {hasAds && <script dangerouslySetInnerHTML={{ __html: `window.__LHPP=${jsonForScript(served ? served.path : '/')};${CLICK_JS}` }} />}
       {/* Popup */}
       {hasActivePopup && (
         <script src={`/api/popup?slug=${slug}`} data-links={jsonForScript(popupLinks)} defer />

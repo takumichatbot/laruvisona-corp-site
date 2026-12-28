@@ -30,6 +30,11 @@ const WORDS: Row[] = [
   ['次の画像', 'Next image', '下一张', '다음 이미지'],
   ['拡大画像', 'Enlarged image', '放大图片', '확대 이미지'],
   ['停止', 'Pause', '暂停', '일시정지'],
+  /* スマホの下に出すボタン（lib/quick-bar.ts）。「お問い合わせ」は、サイトの中の訳とそろえるので、ここには書かない */
+  ['@すぐに使えるボタン', 'Quick actions', '快捷按钮', '바로가기 버튼'],
+  ['電話する', 'Call', '致电', '전화하기'],
+  ['予約する', 'Book', '预约', '예약하기'],
+  ['地図', 'Map', '地图', '지도'],
   ['再生', 'Play', '播放', '재생'],
   ['背景の動きを止める', 'Pause the background', '暂停背景动画', '배경 움직임 멈추기'],
   ['背景の動きを再生する', 'Play the background', '播放背景动画', '배경 움직임 재생'],
@@ -100,6 +105,49 @@ const WORDS: Row[] = [
   ['追加項目を確認してください', 'Please check the additional fields.', '请检查附加项目。', '추가 항목을 확인해 주세요.'],
   ['必須項目が不足しています', 'Please fill in the required fields.', '请填写必填项目。', '필수 항목을 입력해 주세요.'],
 
+  /* 2026-12-28：部品の決まった言葉の残り（写真の切り替え・必須の印・段に分けた欄・料金の札・会員・予約）。ここに無いと、AI の訳に頼るか、属性の中なら日本語のまま残る */
+  ['必須', 'Required', '必填', '필수'],
+  ['任意', 'Optional', '选填', '선택'],
+  ['おすすめ', 'Recommended', '推荐', '추천'],
+  ['定休日', 'Closed', '休息日', '휴무일'],
+  ['「必須」の欄はご入力をお願いします。', 'Please fill in the fields marked “Required”.', '请填写标有“必填”的项目。', '‘필수’ 항목은 꼭 입력해 주세요.'],
+  ['ご返信は、いただいたメールアドレスへお送りします。', 'We will reply to your email address.', '我们会回复到您的邮箱。', '답변은 입력하신 이메일 주소로 보내 드립니다.'],
+  ['「必須」の欄はご入力をお願いします。ご返信は、いただいたメールアドレスへお送りします。', 'Please fill in the fields marked “Required”. We will reply to your email address.', '请填写标有“必填”的项目。我们会回复到您的邮箱。', '‘필수’ 항목은 꼭 입력해 주세요. 답변은 입력하신 이메일 주소로 보내 드립니다.'],
+  ['「必須」の欄はご入力をお願いします。空き状況のご連絡は、いただいたメールアドレスへお送りします。', 'Please fill in the fields marked “Required”. We will let you know about availability by email.', '请填写标有“必填”的项目。我们会通过邮件告知您空位情况。', '‘필수’ 항목은 꼭 입력해 주세요. 예약 가능 여부는 이메일로 알려 드립니다.'],
+  ['サービスを選択', 'Choose a service', '选择服务', '서비스 선택'],
+  ['ご希望の日程', 'Preferred date', '希望日期', '희망 날짜'],
+  ['ご希望の時間', 'Preferred time', '希望时间', '희망 시간'],
+  ['メニュー・担当者・空き時間を選んで予約できます。', 'Choose a menu, a staff member and an available time to book.', '可选择项目、负责人和空闲时间进行预约。', '메뉴, 담당자, 빈 시간을 골라 예약할 수 있습니다.'],
+  ['日付を選択', 'Choose a date', '选择日期', '날짜 선택'],
+  ['時間を選択', 'Choose a time', '选择时间', '시간 선택'],
+  ['ご予約を受け付けました。確認メールをお送りします。', 'We have received your booking. A confirmation email is on its way.', '已收到您的预约，稍后会发送确认邮件。', '예약이 접수되었습니다. 확인 메일을 보내 드립니다.'],
+  ['Googleカレンダーに追加', 'Add to Google Calendar', '添加到 Google 日历', 'Google 캘린더에 추가'],
+  ['確認', 'Review', '确认', '확인'],
+  ['STEP 1 — お客様情報', 'STEP 1 — Your details', '第1步 — 您的信息', 'STEP 1 — 고객 정보'],
+  ['STEP 2 — お問い合わせ内容', 'STEP 2 — Your message', '第2步 — 咨询内容', 'STEP 2 — 문의 내용'],
+  ['STEP 3 — 送信確認', 'STEP 3 — Review and send', '第3步 — 确认并发送', 'STEP 3 — 확인 후 전송'],
+  ['次へ →', 'Next →', '下一步 →', '다음 →'],
+  ['← 戻る', '← Back', '← 返回', '← 뒤로'],
+  ['確認画面へ →', 'Review →', '前往确认 →', '확인 화면으로 →'],
+  ['ご予算を選択', 'Choose your budget', '选择预算', '예산 선택'],
+  ['〜5万円', 'Up to ¥50,000', '5万日元以下', '5만 엔 이하'],
+  ['5〜10万円', '¥50,000–¥100,000', '5万～10万日元', '5만~10만 엔'],
+  ['10〜30万円', '¥100,000–¥300,000', '10万～30万日元', '10만~30만 엔'],
+  ['30万円以上', '¥300,000 or more', '30万日元以上', '30만 엔 이상'],
+  ['ご連絡方法', 'How should we contact you?', '联系方式', '연락 방법'],
+  ['メール', 'Email', '邮件', '이메일'],
+  ['電話', 'Phone', '电话', '전화'],
+  ['届いたメールの中のリンクから、いつでも止められます。', 'You can unsubscribe at any time from the link in the email.', '您可以随时通过邮件中的链接退订。', '받은 메일 안의 링크에서 언제든지 해지할 수 있습니다.'],
+  ['会員限定', 'Members only', '会员专享', '회원 전용'],
+  ['無料登録', 'Sign up free', '免费注册', '무료 등록'],
+  ['パスワードをお忘れですか？', 'Forgot your password?', '忘记密码？', '비밀번호를 잊으셨나요?'],
+  ['カルーセル', 'Carousel', '轮播', '캐러셀'],
+  ['スライド', 'Slide', '幻灯片', '슬라이드'],
+  ['前の写真へ', 'Previous photo', '上一张', '이전 사진'],
+  ['次の写真へ', 'Next photo', '下一张', '다음 사진'],
+  ['自動の切り替えを止める', 'Stop the automatic slideshow', '停止自动切换', '자동 전환 멈추기'],
+  ['自動の切り替えを始める', 'Start the automatic slideshow', '开始自动切换', '자동 전환 시작'],
+
   /* メールの登録 */
   ['登録する', 'Subscribe', '订阅', '구독하기'],
   ['登録しました。ありがとうございます。', 'You are subscribed. Thank you!', '订阅成功，谢谢！', '구독이 완료되었습니다. 감사합니다.'],
@@ -113,6 +161,15 @@ const WORDS: Row[] = [
   ['読み込んでいます…', 'Loading…', '加载中…', '불러오는 중…'],
   ['お知らせは、まだありません。', 'No news yet.', '暂无消息。', '아직 소식이 없습니다.'],
   ['お知らせを読み込めませんでした。', 'Could not load the news.', '无法加载消息。', '소식을 불러오지 못했습니다.'],
+
+  /* アフィリエイト（商品カード・「PR」の表示。lib/affiliate/render.ts） */
+  ['この記事には、広告（PR）のリンクがあります。', 'This article contains advertising (affiliate) links.', '本文包含广告（PR）链接。', '이 글에는 광고(PR) 링크가 있습니다.'],
+  ['このページには、広告（PR）のリンクがあります。', 'This page contains advertising (affiliate) links.', '本页包含广告（PR）链接。', '이 페이지에는 광고(PR) 링크가 있습니다.'],
+  ['このサイトは、広告のリンクから商品が売れると、報酬を受け取ることがあります。', 'This site may earn a commission when you buy through its advertising links.', '通过本站的广告链接购买商品时，本站可能会获得佣金。', '이 사이트는 광고 링크를 통해 상품이 판매되면 수수료를 받을 수 있습니다.'],
+  ['お店で見る', 'View at the shop', '去店铺查看', '판매처에서 보기'],
+  ['楽天で見る', 'View on Rakuten', '在乐天查看', '라쿠텐에서 보기'],
+  ['Amazon で見る', 'View on Amazon', '在亚马逊查看', '아마존에서 보기'],
+  ['Yahoo! で見る', 'View on Yahoo! Shopping', '在 Yahoo! 购物查看', '야후! 쇼핑에서 보기'],
 
   /* ショップ */
   ['— ショップ', '— Shop', '— 商店', '— 숍'],
@@ -221,6 +278,31 @@ const WORDS: Row[] = [
   ['空き時間を確認しています…', 'Checking available times…', '正在确认空余时间…', '빈 시간을 확인하는 중…'],
   ['この日の空き枠はありません。', 'No times are available on this day.', '当天没有空余时间。', '이 날은 빈 시간이 없습니다.'],
   ['別の日付・担当者をお選びください。', 'Please choose another date or staff member.', '请选择其他日期或负责人。', '다른 날짜나 담당자를 선택해 주세요.'],
+  ['2. 日時', '2. Date and time', '2. 日期时间', '2. 일시'],
+  ['この週の空き枠はありません。', 'No times are available this week.', '本周没有空余时间。', '이번 주는 빈 시간이 없습니다.'],
+  ['別の日付をお選びください。', 'Please choose another date.', '请选择其他日期。', '다른 날짜를 선택해 주세요.'],
+  ['@前の週', 'Previous week', '上一周', '이전 주'],
+  ['@次の週', 'Next week', '下一周', '다음 주'],
+  ['@日付', 'Date', '日期', '날짜'],
+  ['日付を選ぶ', 'Pick a date', '选择日期', '날짜 선택'],
+  ['空きあり', 'Available', '有空位', '예약 가능'],
+  ['残りわずか', 'Few left', '余位不多', '마감 임박'],
+  ['空きなし', 'Full', '已满', '마감'],
+  ['お休み', 'Closed', '休息', '휴무'],
+  ['受付の期間外', 'Not open yet', '不在受理期间', '접수 기간 아님'],
+  ['休', '–', '休', '휴'],
+  ['○ 空きあり', '○ Available', '○ 有空位', '○ 예약 가능'],
+  ['△ 残りわずか', '△ Few left', '△ 余位不多', '△ 마감 임박'],
+  ['× 空きなし', '× Full', '× 已满', '× 마감'],
+  ['午前', 'Morning', '上午', '오전'],
+  ['午後', 'Afternoon', '下午', '오후'],
+  ['夕方から', 'Evening', '傍晚以后', '저녁'],
+  ['@午前', 'Morning', '上午', '오전'],
+  ['@午後', 'Afternoon', '下午', '오후'],
+  ['@夕方から', 'Evening', '傍晚以后', '저녁'],
+  ['もう一度読む', 'Try again', '重新加载', '다시 불러오기'],
+  ['時間を選び直す', 'Choose another time', '重新选择时间', '시간 다시 선택'],
+  ['メニューを選び直してください', 'Please choose a service again', '请重新选择服务项目', '메뉴를 다시 선택해 주세요'],
   ['次に空いている日：', 'Next available: ', '下一个可预约日期：', '다음 예약 가능일: '],
   ['お名前（必須）', 'Name (required)', '姓名（必填）', '이름(필수)'],
   ['メールアドレス（必須）', 'Email address (required)', '电子邮箱（必填）', '이메일 주소(필수)'],
@@ -294,7 +376,11 @@ const PATTERNS: Row[] = [
   ['^アクセスの様子を知るために、Cookie を使っています（(.+)）。「拒否」を押すと、使いません。$', 'We use cookies to see how this site is used ({1:w}). If you choose “Decline”, we will not use them.', '为了解网站的访问情况，我们使用 Cookie（{1:w}）。选择“拒绝”则不会使用。', '사이트 이용 현황을 파악하기 위해 쿠키를 사용합니다({1:w}). ‘거부’를 누르면 사용하지 않습니다.'],
   ['^「(.+)」の在庫が不足しています（残り(\\d+)件）$', '“{1:w}” does not have enough stock ($2 left).', '“{1:w}”库存不足（剩余$2件）。', '‘{1:w}’의 재고가 부족합니다($2개 남음).'],
   ['^「(.+)」の(.+)を選択してください$', 'Please choose {2:w} for “{1:w}”.', '请选择“{1:w}”的{2:w}。', '‘{1:w}’의 {2:w}을(를) 선택해 주세요.'],
+  ['^(\\d+) 枚目を見る$', 'Show photo $1', '查看第$1张', '$1번째 사진 보기'],
+  ['^Instagram の写真 (\\d+)$', 'Instagram photo $1', 'Instagram 照片 $1', 'Instagram 사진 $1'],
+  ['^(.+)と(.+)を見比べる$', 'Compare {1:w} and {2:w}', '对比{1:w}和{2:w}', '{1:w} 및 {2:w} 비교하기'],
   ['^（(.+)）$', ' ({1:w})', '（{1:w}）', ' ({1:w})'],
+  ['^Amazonのアソシエイトとして、(.+)は適格販売により収入を得ています。$', 'As an Amazon Associate, {1:w} earns from qualifying purchases.', '作为亚马逊联盟成员，{1:w}可通过符合条件的购买获得收入。', '아마존 어소시에이트로서, {1:w}은(는) 적격 구매를 통해 수익을 얻습니다.'],
   ['^(.+)（([+-]?¥[\\d,]+)）$', '{1:w} ($2)', '{1:w}（$2）', '{1:w} ($2)'],
   ['^(.+)を確認してください$', 'Please check: {1:w}', '请检查：{1:w}', '확인해 주세요: {1:w}'],
   ['^ご予約 \\| (.+)$', 'Booking | {1:w}', '预约 | {1:w}', '예약 | {1:w}'],
@@ -340,6 +426,16 @@ export function pageWords(settings: unknown, lang: unknown, published?: string |
   const langs = (['en', 'zh', 'ko'] as const).filter((l) => translationFor(s, l));
   if (!isWordLang(code) || !langs.includes(code)) return { words: null, langs };
   return { words: siteWords(code, translationFor(s, code)!.map, published ? { published, texts: htmlTexts(published) } : undefined), langs };
+}
+
+const FIXED = new Set(WORDS.filter((r) => !r[0].startsWith('@')).map((r) => normText(r[0])));
+/** 部品の決まった言葉か（AI に訳してもらわない） */
+export const isFixedWord = (text: string): boolean => FIXED.has(normText(text));
+/** 本文を差し替えるときの対応表：部品の決まった言葉は、いつもの訳を先に（AI の訳や、あとから動くスクリプトを待たない） */
+export function bodyWords(lang: string | null | undefined, map: Record<string, string>): Record<string, string> {
+  if (!isWordLang(lang)) return map;
+  const own = Object.fromEntries(Object.entries(map).filter(([k]) => !FIXED.has(normText(k))));
+  return { ...own, ...Object.fromEntries(WORDS.filter((r) => !r[0].startsWith('@')).map((r) => [r[0], r[AT[lang]]])) };
 }
 
 /** 翻訳のもとに足す、お店の言葉：ポップアップ・商品（公開中の HTML には出ていないもの） */

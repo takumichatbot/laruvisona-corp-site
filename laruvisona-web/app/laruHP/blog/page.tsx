@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/laruhp/AppShell';
+import PostEditor from '@/components/affiliate/PostEditor';
 
 interface Post {
   id: string;
@@ -37,17 +38,15 @@ export default function BlogPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [postsLoading, setPostsLoading] = useState(false);
-  const [showModal, setShowModal] = useState(false);
-  const [editingPost, setEditingPost] = useState<Post | null>(null);
-  const [saving, setSaving] = useState(false);
+  /** 開いている記事（id が null は、新しく書く） */
+  const [editing, setEditing] = useState<{ id: string | null } | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [form, setForm] = useState({ title: '', content: '', category: 'お知らせ', image_url: '', published: true, published_at: new Date().toISOString().split('T')[0] });
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiStep, setAiStep] = useState(0);
   const [aiMsg, setAiMsg] = useState('');
   const [aiLimitReached, setAiLimitReached] = useState(false);
   const [firstPostToast, setFirstPostToast] = useState(false);
-  /* 失敗を握りつぶすと、書いた本文が黙って消える。必ず画面に出す。 */
+  /* 失敗を握りつぶさない。必ず画面に出す。 */
   const [opError, setOpError] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
@@ -107,52 +106,8 @@ export default function BlogPage() {
     return () => { active = false; };
   }, [selectedSiteId, loadPosts]);
 
-  const openCreate = () => {
-    setEditingPost(null);
-    setForm({ title: '', content: '', category: 'お知らせ', image_url: '', published: true, published_at: new Date().toISOString().split('T')[0] });
-    setShowModal(true);
-  };
-
-  const openEdit = async (post: Post) => {
-    setOpError('');
-    const res = await fetch(`/api/posts/${post.id}`);
-    const data = await res.json().catch(() => ({}));
-    const p = data.post as Post | undefined;
-    if (!res.ok || !p) {
-      setOpError(data.error || '記事を開けませんでした');
-      return;
-    }
-    setEditingPost(p);
-    setForm({ title: p.title, content: p.content || '', category: p.category || 'お知らせ', image_url: p.image_url || '', published: p.published, published_at: p.published_at?.split('T')[0] || new Date().toISOString().split('T')[0] });
-    setShowModal(true);
-  };
-
-  const handleSave = async () => {
-    if (!selectedSiteId || !form.title.trim()) return;
-    setSaving(true);
-    const isFirstPost = !editingPost && posts.length === 0;
-    const body = { ...form, published_at: new Date(form.published_at).toISOString() };
-    setOpError('');
-    try {
-      const res = editingPost
-        ? await fetch(`/api/posts/${editingPost.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        : await fetch(`/api/sites/${selectedSiteId}/posts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || '記事を保存できませんでした');
-    } catch (e) {
-      // ここで閉じると、書いた本文がそのまま消える
-      setSaving(false);
-      setOpError(e instanceof Error ? e.message : '記事を保存できませんでした');
-      return;
-    }
-    setSaving(false);
-    setShowModal(false);
-    loadPosts(selectedSiteId);
-    if (isFirstPost) {
-      setFirstPostToast(true);
-      setTimeout(() => setFirstPostToast(false), 8000);
-    }
-  };
+  const openCreate = () => { setOpError(''); setEditing({ id: null }); };
+  const openEdit = (post: Post) => { setOpError(''); setEditing({ id: post.id }); };
 
   const handleDelete = (postId: string) => {
     setDeleteConfirmId(postId);
@@ -221,9 +176,7 @@ export default function BlogPage() {
     // 生成した記事のモーダルを自動で開く
     const newPost = updatedPosts.find(p => p.title === d.title);
     if (newPost) {
-      setEditingPost(newPost);
-      setForm({ title: newPost.title, content: newPost.content || d.content || '', category: newPost.category || 'ブログ', image_url: newPost.image_url || '', published: newPost.published, published_at: (newPost.published_at || new Date().toISOString()).split('T')[0] });
-      setShowModal(true);
+      openEdit(newPost);
     } else {
       setTimeout(() => setAiMsg(''), 5000);
     }
@@ -466,78 +419,12 @@ export default function BlogPage() {
         </div>
       )}
 
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white border border-gray-200 rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <h2 className="text-gray-900 font-bold mb-4">{editingPost ? '投稿を編集' : '新規投稿'}</h2>
-            <div className="space-y-3">
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs text-gray-500">タイトル <span className="text-red-600">*</span></label>
-                  {form.title.trim().length > 0 && form.title.trim().length < 20 && (
-                    <span className="text-[10px] text-amber-600 font-semibold">短いタイトル — 「地域名＋サービス名＋ベネフィット」形式が効果的です</span>
-                  )}
-                </div>
-                <input type="text" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
-                  placeholder="記事のタイトル"
-                  className="w-full bg-gray-100 border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-sky-500" />
-              </div>
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <label className="text-xs text-gray-500 mb-1.5 block">カテゴリ</label>
-                  <select value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
-                    className="w-full bg-gray-100 border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-sky-500">
-                    {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div className="flex-1">
-                  <label className="text-xs text-gray-500 mb-1.5 block">公開日</label>
-                  <input type="date" value={form.published_at} onChange={e => setForm(f => ({ ...f, published_at: e.target.value }))}
-                    className="w-full bg-gray-100 border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-sky-500" />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs text-gray-500 mb-1.5 block">本文</label>
-                <textarea value={form.content} onChange={e => setForm(f => ({ ...f, content: e.target.value }))}
-                  placeholder="記事の本文（省略可）"
-                  rows={5}
-                  className="w-full bg-gray-100 border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-sky-500 resize-none" />
-                {form.content.trim().length >= 10 && (() => {
-                  const plain = form.content.replace(/#+\s*/g, '').replace(/\*\*/g, '').replace(/\n+/g, ' ').trim();
-                  const suggestion = plain.slice(0, 150);
-                  return (
-                    <div className="mt-1.5 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 flex items-start gap-2">
-                      <span className="text-[10px] text-sky-600 font-bold flex-shrink-0 mt-0.5">💡 メタ説明候補</span>
-                      <p className="text-[10px] text-gray-500 flex-1 leading-relaxed">{suggestion}{plain.length > 150 ? '…' : ''}</p>
-                      <button
-                        type="button"
-                        onClick={() => { navigator.clipboard.writeText(suggestion + (plain.length > 150 ? '…' : '')); }}
-                        className="text-[9px] flex-shrink-0 bg-sky-100 hover:bg-sky-50 text-sky-600 px-1.5 py-0.5 rounded font-bold transition-all"
-                        title="クリップボードにコピー"
-                      >コピー</button>
-                    </div>
-                  );
-                })()}
-              </div>
-              <div>
-                <label className="text-xs text-gray-500 mb-1.5 block">画像URL（省略可）</label>
-                <input type="url" value={form.image_url} onChange={e => setForm(f => ({ ...f, image_url: e.target.value }))}
-                  placeholder="https://example.com/image.jpg"
-                  className="w-full bg-gray-100 border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-sky-500 font-mono text-xs" />
-              </div>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={form.published} onChange={e => setForm(f => ({ ...f, published: e.target.checked }))} className="w-4 h-4 rounded" />
-                <span className="text-gray-600 text-sm">公開する</span>
-              </label>
-            </div>
-            <div className="flex gap-2 mt-5">
-              <button onClick={() => setShowModal(false)} className="flex-1 text-sm text-gray-500 hover:text-gray-700 border border-gray-200 py-2.5 rounded-lg transition-colors">キャンセル</button>
-              <button onClick={handleSave} disabled={saving || !form.title.trim()} className="flex-1 text-sm bg-sky-600 text-white font-bold py-2.5 rounded-lg hover:bg-sky-50 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
-                {saving ? '保存中...' : editingPost ? '更新する' : '投稿する'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {editing && selectedSiteId && (
+        <PostEditor
+          siteId={selectedSiteId} postId={editing.id} categories={CATEGORIES} start={{ category: 'お知らせ' }}
+          onClose={() => { setEditing(null); void loadPosts(selectedSiteId); }}
+          onSaved={() => { if (posts.length === 0) { setFirstPostToast(true); setTimeout(() => setFirstPostToast(false), 8000); } void loadPosts(selectedSiteId); }}
+        />
       )}
     
     </AppShell>

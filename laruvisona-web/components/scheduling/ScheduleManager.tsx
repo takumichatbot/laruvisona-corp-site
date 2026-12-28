@@ -12,6 +12,7 @@ import {
   dateLabel,
   validDay,
   priceText,
+  viaText,
   type ScheduleConfig,
   type Weekly,
 } from "@/lib/scheduling/config";
@@ -205,7 +206,9 @@ export default function ScheduleManager() {
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [migration, setMigration] = useState(false),
-    [hoursFromSite, setHoursFromSite] = useState(false);
+    [hoursFromSite, setHoursFromSite] = useState(false),
+    /** 前の「固定枠カレンダー」を使っているサイトか（入口を出すのは、そのときだけ） */
+    [old, setOld] = useState(false);
   const [edit, setEdit] = useState<Appointment | null>(null),
     [editDay, setEditDay] = useState(jstDay()),
     [editStaff, setEditStaff] = useState(""),
@@ -224,13 +227,14 @@ export default function ScheduleManager() {
       setAccessFailed(false);
       if (includeConfig) setLoaded(false);
       try {
-        const d = await api(`/api/sites/${id}/schedule?day=${date}`);
+        const d = await api(`/api/sites/${id}/schedule?day=${date}${includeConfig ? "&old=1" : ""}`);
         if (gen !== generation.current || current.current !== id) return;
         if (includeConfig) {
           setSites(prev => prev.map(x => x.id === id ? { ...x, ...d.site } : x));
           setConfig(d.config);
           setVersion(d.version);
           setHoursFromSite(d.hoursFromSite === true);
+          setOld(d.old === true);
           setDirty(false);
         }
         setAppointments(d.appointments || []);
@@ -469,9 +473,9 @@ export default function ScheduleManager() {
               <Settings2 size={16} /> 受付の設定{dirty ? "・未保存" : ""}
             </button>
             <button className={s.tab} aria-pressed={tab === "share"} onClick={() => setTab("share")}>サイトに設置・共有</button>
-            <Link href="/laruHP/booking" className={s.tab}>
-              以前の固定枠・リクエスト
-            </Link>
+            {old && <Link href="/laruHP/booking" className={s.tab}>
+              以前の固定枠
+            </Link>}
           </nav>
           {error && (
             <div role="alert" className={`${s.notice} ${s.error}`}>
@@ -517,7 +521,7 @@ export default function ScheduleManager() {
             <section className={s.card}>
               <h2>オンライン予約は、いま準備中です</h2>
               <p>
-                これまでの予約は、以前の固定枠・リクエスト画面で確認できます。
+                これまでの予約は、<Link href="/laruHP/booking">以前の固定枠の画面</Link>で確認できます。
               </p>
             </section>
           ) : tab === "share" && site ? (
@@ -572,6 +576,7 @@ export default function ScheduleManager() {
                           {a.service_name}・{priceText(a.price)}<br />
                           {a.staff_name}
                           {a.resource_name ? " ／ " + a.resource_name : ""}
+                          {viaText(a.via) && <><br />{viaText(a.via)}が受けました</>}
                         </p>
                         {a.payment_status && a.payment_status !== "onsite" && <p>決済：{a.payment_status === "paid" ? "支払い済み" : a.payment_status === "refunded" ? "返金済み" : a.payment_status === "refund_pending" ? "返金処理中" : a.payment_status === "review" ? "Stripeで要確認" : "支払い待ち"}</p>}
                         <p>
@@ -1192,6 +1197,11 @@ export default function ScheduleManager() {
                   保存後は「サイトに設置・共有」から予約ボタンの設置と公開状態を確認できます。
                 </p>
                 <button className={`${s.secondary} ${s.wide}`} disabled={dirty || !version} onClick={() => setTab("share")}>サイトへの設置へ進む</button>
+                <div className={s.section}>
+                  <strong>お客さまへのメール</strong>
+                  <p className={s.small}>ご予約の確認と、前の日・2 時間前のお知らせは、何もしなくても届きます。来店の次の日のお礼・口コミのお願い・次のご案内も、自動で送れます。</p>
+                  <Link className={s.link} href={`/laruHP/sequences?siteId=${site?.id ?? ""}`}>来店のあとのメールを決める</Link>
+                </div>
               </aside>
             </div>
             {guided && <div className={s.setupFooter}>

@@ -7,8 +7,8 @@
   読み書きは、今ある API（/api/sites/[id]/schedule・schedule/slots・schedule/payments）をそのまま使う。言葉は Web の画面と同じ。
   時刻は、すべて日本の時刻（お店の時刻）。
 */
-import { WEEKDAYS, clock, defaultWeekly, followHours, jstDay, priceText, validDay, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
-import { bookingPublicUrl, installScheduleBlock } from '@/lib/scheduling/setup';
+import { WEEKDAYS, clock, defaultWeekly, followHours, jstDay, priceText, validDay, viaText, type Person, type Resource, type ScheduleConfig, type Service, type Weekly } from '@/lib/scheduling/config';
+import { bookingPublicUrl, hasSchedule, installSchedule } from '@/lib/scheduling/setup';
 import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
 import { randomUUID } from 'node:crypto';
 import type { Block as SiteBlock } from '@/types/laruHP';
@@ -23,7 +23,7 @@ import { loadSite, siteIdOf } from './common';
 type Appointment = {
   id: string; service_id: string; service_name: string; staff_id: string; staff_name: string; resource_id: string | null; resource_name: string | null;
   starts_at: string; ends_at: string; price: number; name: string; email: string; phone: string | null; status: string; revision: number;
-  payment_status: string | null; hold_until: string | null;
+  payment_status: string | null; hold_until: string | null; via?: string;
 };
 type Blocked = { id: string; staff_name: string; starts_at: string; ends_at: string; note: string };
 type BookingEvent = { id: string; appointment_id: string; revision: number; action: string; created_at: string; notified: boolean | null };
@@ -105,7 +105,7 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     blocks.push({ type: 'calendar', month, today, value: day, open: toScreen('hp.booking', { site, tab: 'agenda' }), days: Array.from(cells.values()) });
     const items: Row[] = d.appointments.map((a) => ({
       id: a.id, title: `${a.name} 様`,
-      sub: [`${hm(a.starts_at)}〜${hm(a.ends_at)}`, a.service_name, priceText(a.price)].join('・'),
+      sub: [`${hm(a.starts_at)}〜${hm(a.ends_at)}`, a.service_name, priceText(a.price), ...(viaText(a.via) ? [`${viaText(a.via)}が受けました`] : [])].join('・'),
       meta: a.staff_name + (a.resource_name ? ` ／ ${a.resource_name}` : ''),
       badge: { text: statusOf(a), tone: a.status === 'confirmed' || !STATUS[a.status] ? 'soft' : 'line' },
       open: toScreen('hp.appointment', { site, id: a.id, date: day }),
@@ -147,6 +147,10 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
       { id: 'services', title: 'メニュー', sub: c.services.length ? c.services.map((x) => x.name).join('・') : 'まだありません', badge: { text: String(c.services.length), tone: 'line' }, open: toScreen('hp.booking.services', { site }) },
       { id: 'rules', title: '受付ルール', sub: `${c.enabled ? '受付中' : '停止中'}・${c.step}分ごと・${c.advanceDays}日先まで`, open: toScreen('hp.booking.rules', { site }) },
     ] });
+    blocks.push({ type: 'list', id: 'mails', title: 'お客さまへのメール', items: [
+      { id: 'after', title: '来店のあとのメール', sub: '次の日のお礼・口コミのお願い・次のご案内を、自動で送る', open: toScreen('hp.sequences', { site }) },
+    ] });
+    blocks.push({ type: 'text', text: 'ご予約の確認と、前の日・2 時間前のお知らせは、何もしなくてもお客さまへ届きます。' });
     blocks.push({ type: 'buttons', items: [{ label: 'サイトへの設置へ進む', open: toTab('share') }] });
   } else {
     const url = bookingPublicUrl({ slug: d.site.slug, custom_domain: d.site.custom_domain });
@@ -155,21 +159,21 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     const pages = (full.blocks_json && !Array.isArray(full.blocks_json) ? (full.blocks_json as { pages?: Array<{ blocks?: SiteBlock[] }> }).pages ?? [] : [{ blocks: (full.blocks_json as SiteBlock[] | null) ?? [] }]);
     // 予約の欄を置いただけでは、サイトには出ない。公開していない変更が残っている間は、済みにしない
     const waiting = d.site.published && changes === true;
-    const placed = pages.some((p) => (p.blocks ?? []).some((b) => b.type === 'booking' && (b.data as { mode?: string } | undefined)?.mode === 'schedule'));
+    const placed = hasSchedule(pages), asked = !placed && pages.some((p) => (p.blocks ?? []).some((b) => b.type === 'booking'));
     blocks.push({ type: 'steps', title: '予約を受け付ける準備', items: [
       { title: '受付の設定を決める', done: d.version > 0, text: d.version > 0 ? '設定してあります。' : '営業時間・担当者・メニューを決めて保存します。',
         ...(d.version === 0 && write ? { action: { label: '受付の設定へ', open: toTab('settings') } } : {}) },
-      { title: '予約の欄を置いて、サイトを公開する', done: placed && d.site.published && !waiting,
-        text: [placed ? 'サイトに、予約の欄があります。' : 'サイトの最後に、予約の欄を足します。', !d.site.published ? 'サイトは、まだ公開していません。' : !placed ? '足したあと、公開し直すとサイトに出ます。' : waiting ? '保存した変更が、まだサイトに出ていません。公開し直すと出ます。' : '公開したサイトに出ています。'].join(''),
-        ...(!placed && write ? { action: { label: '予約の欄を置く', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.install', { site }) } }
-          : !d.site.published || placed ? { action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site }) } } : {}) },
       { title: '受け付けを始める', done: d.config.enabled, text: d.config.enabled ? '予約を受け付ける設定になっています。' : '「受付ルール」で、「オンライン予約を受け付ける」をオンにします。',
         ...(!d.config.enabled && write ? { action: { label: '受付ルールへ', open: toScreen('hp.booking.rules', { site }) } } : {}) },
+      { title: '予約の欄を置いて、サイトを公開する', done: placed && d.site.published && !waiting,
+        text: [placed ? 'サイトに、予約の欄があります。' : asked ? 'サイトの予約の欄を、空いている時間から選ぶ形に替えます。' : 'サイトの最後に、予約の欄を足します。', !d.site.published ? 'サイトは、まだ公開していません。' : !placed ? 'そのあと、公開し直すとサイトに出ます。' : waiting ? '保存した変更が、まだサイトに出ていません。公開し直すと出ます。' : '公開したサイトに出ています。'].join(''),
+        ...(!placed && write ? { action: { label: asked ? '予約の欄を切り替える' : '予約の欄を置く', style: 'primary' as const, method: 'POST' as const, path: doPath('booking.install', { site }) } }
+          : !d.site.published || placed ? { action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site }) } } : {}) },
     ] });
     if (!ready) {
       blocks.push({ type: 'note', tone: 'info', title: 'お客さまへのご案内', text: '上の準備が済むと、ここに予約ページの URL と QR コードが出ます。' });
     } else {
-      blocks.push({ type: 'copy', title: 'お客さまへのご案内', label: '予約ページの URL', text: url });
+      blocks.push({ type: 'copy', title: 'お客さまへのご案内', label: '予約ページの URL', text: url, share: true });
       blocks.push({ type: 'qr', text: url, caption: 'お店の案内や SNS に使えます。配る前に、一度スマホで読み取って、お店の予約ページが開くかを確かめてください。' });
       if (/^https?:\/\//.test(url)) blocks.push({ type: 'buttons', items: [{ label: '予約ページを開く', open: { url } }] });
     }
@@ -198,6 +202,7 @@ async function appointmentScreen(e: Env): Promise<Screen> {
     { label: '担当者', value: a.staff_name },
     ...(a.resource_name ? [{ label: '設備', value: a.resource_name }] : []),
     { label: '状態', value: statusOf(a), kind: 'badge' as const },
+    ...(viaText(a.via) ? [{ label: '受けた所', value: viaText(a.via) }] : []),
     ...(a.payment_status && a.payment_status !== 'onsite' ? [{ label: '決済', value: PAY[a.payment_status] ?? a.payment_status }] : []),
     ...(a.email ? [{ label: 'メールアドレス', value: a.email, kind: 'email' as const }] : []),
     ...(a.phone ? [{ label: '電話番号', value: a.phone, kind: 'tel' as const }] : []),
@@ -792,7 +797,6 @@ const ops: Module['ops'] = {
       return { message: 'メニューを削除しました。' };
     },
   },
-  /** サイトの 1 ページ目に、予約欄を置く（すでに予約の節があれば、本格予約に切り替える）。公開は、別に行う */
   // 予約時の支払いの入金先をつなぐ（Stripe の登録の画面を開く）。LARU アカウントの形は会社の口座（ショップの shop.connect と同じ口）
   'booking.connect': {
     method: 'POST',
@@ -804,6 +808,7 @@ const ops: Module['ops'] = {
       return { open: { url } };
     },
   },
+  /** サイトに、予約の欄を置く（予約の節があれば、どのページのものでも、空いている時間から選ぶ形に替える）。公開は、別に行う */
   'booking.install': {
     method: 'POST',
     async run(e: OpEnv) {
@@ -811,10 +816,10 @@ const ops: Module['ops'] = {
       const raw = site.blocks_json as SiteBlock[] | { v: number; pages: Array<{ blocks: SiteBlock[] } & Record<string, unknown>> } | null;
       const id = `booking-${randomUUID().slice(0, 8)}`;
       const blocks_json = Array.isArray(raw) || !raw
-        ? installScheduleBlock((raw as SiteBlock[] | null) ?? [], id)
-        : { ...raw, pages: raw.pages.map((p, i) => (i === 0 ? { ...p, blocks: installScheduleBlock(p.blocks ?? [], id) } : p)) };
+        ? installSchedule([{ blocks: (raw as SiteBlock[] | null) ?? [] }], id).pages[0].blocks
+        : { ...raw, pages: installSchedule(raw.pages, id).pages };
       need(await e.api('PUT', `/api/sites/${site.id}`, { blocks_json, ...(version ? { expected_version: version } : {}) }), '予約の欄を置けませんでした。時間をおいて、もう一度お試しください。');
-      return { message: site.published ? '予約の欄を置きました。公開し直すと、サイトに出ます。' : '予約の欄を置きました。サイトを公開すると、予約を受け付けられます。',
+      return { message: site.published ? 'サイトに、予約の欄を用意しました。公開し直すと出ます。' : 'サイトに、予約の欄を用意しました。サイトを公開すると、予約を受け付けられます。',
         screen: await bookingScreen({ ...e, params: { ...e.params, tab: 'share' } }) };
     },
   },

@@ -1,25 +1,26 @@
 /* 試験のための、ごく小さな表（PostgREST の書き方のうち、使っている分だけ）。2026-12-22 */
 export type MemRow = Record<string, unknown>;
-/** 列の値。a->b->>c の形は、JSON の中をたどる */
-const valueAt = (r: MemRow, k: string): unknown => (k.includes('->')
-  ? k.split(/->>?/).reduce<unknown>((v, x) => (v && typeof v === 'object' ? (v as MemRow)[x] : undefined), r) : r[k]);
+/** 列の値。a->b->>c の形は JSON の中を、a.b の形は、つないだ表の行をたどる */
+const valueAt = (r: MemRow, k: string): unknown => (/->|\./.test(k)
+  ? k.split(/->>?|\./).reduce<unknown>((v, x) => (v && typeof v === 'object' ? (v as MemRow)[x] : undefined), r) : r[k]);
 export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: string, op: string) => boolean } = {}) {
   const log: string[] = [];
   const from = (table: string) => {
     const where: Array<(r: MemRow) => boolean> = [];
     let op: 'select' | 'update' | 'insert' | 'upsert' | 'delete' = 'select';
-    let patch: MemRow | MemRow[] = {}; let conflict: string[] = []; let order: { key: string; asc: boolean } | null = null; let max = Infinity; let skip = 0; let head = false; let wantCount = false;
+    let patch: MemRow | MemRow[] = {}; let conflict: string[] = []; let order: { key: string; asc: boolean } | null = null; let max = Infinity; let skip = 0; let head = false; let wantCount = false; let keepOld = false;
     const run = () => {
       log.push(`${op} ${table}`);
       if (o.fail?.(table, op)) return { data: null, error: { message: `${op}_failed` }, count: null };
       const all = (tables[table] ??= []);
       if (op === 'insert' || op === 'upsert') {
-        const rows = [patch].flat() as MemRow[];
+        const rows = [patch].flat() as MemRow[], made = [...rows];
         for (const r of rows) {
           const old = op === 'upsert' ? all.find((x) => conflict.length > 0 && conflict.every((k) => x[k] === r[k])) : undefined;
+          if (old && keepOld) { made.splice(made.indexOf(r), 1); continue; }
           if (old) Object.assign(old, r); else all.push({ ...r });
         }
-        return { data: rows, error: null, count: rows.length };
+        return { data: made, error: null, count: made.length };
       }
       let hit = all.filter((r) => where.every((f) => f(r)));
       if (op === 'update') { hit.forEach((r) => Object.assign(r, patch)); return { data: hit.map((r) => ({ ...r })), error: null, count: hit.length }; }
@@ -30,20 +31,23 @@ export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: stri
     const q = {
       select: (_c?: string, so?: { count?: string; head?: boolean }) => { if (so?.head) head = true; if (so?.count) wantCount = true; return q; },
       eq: (k: string, v: unknown) => { where.push((r) => valueAt(r, k) === v); return q; },
+      gt: (k: string, v: string) => { where.push((r) => String(r[k]) > v); return q; },
       neq: (k: string, v: unknown) => { where.push((r) => r[k] !== v); return q; },
       in: (k: string, v: unknown[]) => { where.push((r) => v.includes(r[k])); return q; },
       is: (k: string, v: unknown) => { where.push((r) => (valueAt(r, k) ?? null) === v); return q; },
       gte: (k: string, v: string) => { where.push((r) => String(r[k]) >= v); return q; },
+      lte: (k: string, v: string) => { where.push((r) => String(r[k]) <= v); return q; },
       lt: (k: string, v: string) => { where.push((r) => String(r[k]) < v); return q; },
       not: (k: string, _op: string, v: unknown) => { where.push((r) => (valueAt(r, k) ?? null) !== v); return q; },
       like: (k: string, v: string) => { const part = v.replace(/^%|%$/g, ''); where.push((r) => String(r[k] ?? '').includes(part)); return q; },
+      ilike: (k: string, v: string) => { where.push((r) => String(r[k] ?? '').toLowerCase() === v.replace(/\\(.)/g, '$1').toLowerCase()); return q; },
       contains: (k: string, v: unknown[]) => { where.push((r) => Array.isArray(r[k]) && v.every((x) => (r[k] as unknown[]).includes(x))); return q; },
       order: (key: string, oo?: { ascending?: boolean }) => { order = { key, asc: oo?.ascending !== false }; return q; },
       limit: (n: number) => { max = n; return q; },
       range: (a: number, b: number) => { skip = a; max = b - a + 1; return q; },
       update: (p: MemRow) => { op = 'update'; patch = p; return q; },
       insert: (p: MemRow | MemRow[]) => { op = 'insert'; patch = p; return q; },
-      upsert: (p: MemRow | MemRow[], uo?: { onConflict?: string }) => { op = 'upsert'; patch = p; conflict = (uo?.onConflict ?? '').split(',').map((s) => s.trim()).filter(Boolean); return q; },
+      upsert: (p: MemRow | MemRow[], uo?: { onConflict?: string; ignoreDuplicates?: boolean }) => { op = 'upsert'; patch = p; keepOld = !!uo?.ignoreDuplicates; conflict = (uo?.onConflict ?? '').split(',').map((s) => s.trim()).filter(Boolean); return q; },
       delete: () => { op = 'delete'; return q; },
       maybeSingle: async () => { const r = run(); return r.error ? r : { data: (r.data as MemRow[] | null)?.[0] ?? null, error: null }; },
       single: async () => { const r = run(); if (r.error) return r; const d = (r.data as MemRow[] | null)?.[0]; return d ? { data: d, error: null } : { data: null, error: { code: 'PGRST116', message: 'no rows' } }; },

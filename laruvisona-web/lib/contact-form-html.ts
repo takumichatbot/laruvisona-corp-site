@@ -78,14 +78,20 @@ export function contactFormHtml(o: { items: ContactItem[]; uid: string; button: 
     if(/radio|checkbox|consent/.test(kind(b)))return [].map.call(b.querySelectorAll('input:checked'),function(i){return i.value}).join('、');
     var e=b.querySelector('input,select,textarea');return e?e.value.trim().replace(kind(b)==='datetime'?'T':'\\u0000',' '):'';
   };
-  /* 種別で出る項目 */
-  var show=function(){all.forEach(function(b){var k=b.getAttribute('data-wk');if(!k)return;var s=all.filter(function(x){return x.getAttribute('data-k')===k})[0];b.hidden=!s||val(s)!==b.getAttribute('data-wv')})};
+  /* その選択のときだけ出す項目（data-wv：選ぶもの。いくつかのどれかなら、1 行に 1 つ） */
+  var picked=function(b){return /radio|checkbox/.test(kind(b))?[].map.call(b.querySelectorAll('input:checked'),function(i){return i.value}):[val(b)]};
+  var show=function(){all.forEach(function(b){var k=b.getAttribute('data-wk');if(!k)return;var s=all.filter(function(x){return x.getAttribute('data-k')===k})[0],w=b.getAttribute('data-wv').split('\\n');
+    b.hidden=!s||s.hidden||!picked(s).some(function(v){return w.indexOf(v)>=0})})};
   var say=function(b,m){var p=b.querySelector('.lhp-form-err');p.textContent=m;p.hidden=!m;[].forEach.call(b.querySelectorAll('input,select,textarea'),function(i){if(m)i.setAttribute('aria-invalid','true');else i.removeAttribute('aria-invalid')})};
   var why=function(b){var v=val(b);
     if(!v)return !b.hasAttribute('data-r')?'':kind(b)==='consent'?'確かめて、印を付けてください。':/select|radio|checkbox/.test(kind(b))?'選んでください。':'入力してください。';
     return kind(b)==='email'&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)?'メールアドレスの形を確かめてください。':''};
   var again=function(e){var b=e.target.closest('[data-lhp-f]');if(b&&!b.querySelector('.lhp-form-err').hidden)say(b,why(b))};
   f.addEventListener('change',function(e){show();again(e)});f.addEventListener('input',again);show();
+  /* 料金表のボタンで選んだものを、同じ名前の選択肢に入れておく（欄がほかのページにあっても。選んだものは lib/html-export.ts の MENU_PICK_JS が覚える） */
+  var take=function(n){if(n&&all.some(function(b){return [].some.call(b.querySelectorAll('option,input[type=radio],input[type=checkbox]'),function(o){if(o.value!==n)return false;if(o.tagName==='OPTION')o.selected=true;else o.checked=true;return true})}))show()};
+  try{take(sessionStorage.getItem('lhp-pick'));sessionStorage.removeItem('lhp-pick')}catch(e){}
+  document.addEventListener('click',function(e){var t=e.target&&e.target.closest?e.target.closest('[data-lhp-menu]'):null;if(t)take(t.getAttribute('data-lhp-menu'))});
   f.addEventListener('submit',async function(e){
     e.preventDefault();
     var hp=f.querySelector('[name="_hp"]');if(hp&&hp.value)return;

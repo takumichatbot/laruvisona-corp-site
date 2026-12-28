@@ -38,11 +38,11 @@ export interface FixTarget {
   action: string;
   /** 指摘したときの値。開く前に、いまの値と照合する */
   expect: string;
-  /** 制作画面（トップページの節の編集欄）で直せるか。直せない場所は、これまでの編集画面へ案内する */
+  /** 制作画面の編集欄で直せるか（どのページでも）。直せない場所は、これまでの編集画面へ案内する */
   editable: boolean;
 }
 
-const SAMPLE_PATH = /^\/studio\/placeholders\//;
+const SAMPLE_PATH = /^\/studio\/(?:placeholders|samples)\//;   // 見本のサイトの写真（lib/samples）も、自分の写真に替えてもらう
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const dataOf = (b: Block) => (b.data ?? {}) as Record<string, unknown>;
 const clean = (v: unknown) => { const s = str(v).trim(); return s && !isPlaceholderText(s) ? s.replace(/\s+/g, ' ').slice(0, 24) : ''; };
@@ -54,8 +54,10 @@ export function sectionName(list: Block[], i: number): string {
   if (b.type === 'hero') return BLOCK_DEFS.hero?.label || '最初の画面';
   if (b.type === 'heading') return clean(data.text) || (list[i + 1] ? sectionName(list, i + 1) : '') || '見出し';
   const prev = list[i - 1];
+  // 写真のすぐ下の、見出しの無い表（お品書きなど）は、写真に重ねた題で呼ぶ
+  const above = !clean(data.heading) && prev?.type === 'slides' && Array.isArray(dataOf(prev).items) && (dataOf(prev).items as unknown[]).length === 1 ? clean(((dataOf(prev).items as Record<string, unknown>[])[0] ?? {}).title) : '';
   const pair = b.type === 'two-col' ? [clean(data.col1Title), clean(data.col2Title)].filter(Boolean).join('・') : '';
-  return clean(data.heading) || pair || (prev?.type === 'heading' ? clean(dataOf(prev).text) : '') || BLOCK_DEFS[b.type]?.label || '節';
+  return clean(data.heading) || above || pair || (prev?.type === 'heading' ? clean(dataOf(prev).text) : '') || BLOCK_DEFS[b.type]?.label || '節';
 }
 
 /** 繰り返し項目1件の呼び名（例文でない名前があればそれ。無ければ「2件目」） */
@@ -74,7 +76,7 @@ function scanBlock(out: FixTarget[], page: Page, pageIndex: number, list: Block[
   const data = dataOf(b);
   const def = BLOCK_DEFS[b.type];
   const section = sectionName(list, i);
-  const base = { pageId: page.id, pageIndex, blockId: b.id, section, editable: pageIndex === 0 && !!def };
+  const base = { pageId: page.id, pageIndex, blockId: b.id, section, editable: !!def };
   const seen = new Set<string>();
   const text = (field: string, label: string, value: unknown, index?: number, sub?: string) => {
     if (!isPlaceholderText(value)) return;

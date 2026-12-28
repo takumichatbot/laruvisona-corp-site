@@ -17,6 +17,10 @@
 }
 /* お客さまの予約のページ：お店のサイトの色と書体（components/SiteFrame.tsx の --pl-…）。地は枠のもの */
 .public {
+  --ink: var(--pl-ink, #172d3a);
+  --muted: color-mix(in srgb, var(--ink) 72%, white);
+  --line: var(--pl-line, #dce5e7);
+  --edge: color-mix(in srgb, var(--ink) 30%, white);
   --accent: var(--pl-accent-ink, #176b60);
   --fill: var(--pl-accent, #176b60);
   --on-fill: var(--pl-on-accent, white);
@@ -58,6 +62,10 @@
 .container {
   max-width: 1080px;
   margin: auto;
+}
+/* お店のサイトの枠（components/site-frame.module.css の .wide）と、左右の端をそろえる */
+.public .container {
+  max-width: 920px;
 }
 .header {
   display: flex;
@@ -129,7 +137,7 @@
 .field input,
 .field select,
 .field textarea {
-  border: 1px solid #bdcdd0;
+  border: 1px solid var(--edge, #bdcdd0);
   border-radius: 10px;
   padding: 12px;
   background: #fff;
@@ -235,6 +243,34 @@
   font-size: 12px;
   margin-top: 6px;
 }
+/* 1 週間の空き（予約のページ） */
+.week { margin-top: 4px; }
+.weekHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.weekHead strong { font-size: 15px; font-weight: 700; }
+.turn { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: white; color: var(--accent); cursor: pointer; }
+.turn:disabled { opacity: 0.35; cursor: default; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.day { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 84px; padding: 8px 0; border: 1px solid var(--line); border-radius: 12px; background: white; color: var(--ink); cursor: pointer; }
+.day small { font-size: 12px; color: var(--muted); }
+.day[data-dow="0"] small { color: #a8323e; }
+.day[data-dow="6"] small { color: #2a5f9e; }
+.day b { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.day i { font-size: 14px; font-style: normal; font-weight: 700; line-height: 1.2; color: var(--accent); }
+.day[data-mark="△"] i { color: #9a5b00; }
+.day:hover:not(:disabled) { border-color: var(--accent); }
+.day[aria-pressed="true"] { border-color: var(--fill); background: var(--fill); color: var(--on-fill); }
+.day[aria-pressed="true"] :is(small, i) { color: inherit; }
+.day:disabled { background: #f4f6f6; color: #7c898f; cursor: default; }
+.day:disabled :is(small, i) { color: inherit; }
+.week[aria-busy="true"] .day { opacity: 0.6; }
+.weekFoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 12px 0 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; font-size: 12px; color: var(--muted); }
+.jump { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.jump input { min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: white; color: var(--ink); }
+.part { margin: 18px 0 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.week .slots { margin-top: 14px; }
+.week .part + .slots { margin-top: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .slots {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -270,6 +306,18 @@
 .summary {
   position: sticky;
   top: 20px;
+}
+.summary .small {
+  margin: 16px 0;
+}
+.again {
+  display: block;
+  min-height: 44px;
+  margin-top: 4px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 .summary dl {
   display: grid;
@@ -382,6 +430,13 @@
   font-size: 28px;
   line-height: 1.4;
 }
+/* お客さまの画面：見出しの下に、左をそろえて置く。ボタンの下の注意書きは、ボタンから離す */
+.public .success {
+  margin: 0 0 36px;
+}
+.success .row + .small {
+  margin-top: 14px;
+}
 .loading {
   min-height: 260px;
   display: grid;
@@ -405,6 +460,13 @@
   }
   .slots {
     grid-template-columns: repeat(3, 1fr);
+  }
+  .days {
+    gap: 4px;
+  }
+  .day {
+    min-height: 74px;
+    border-radius: 10px;
   }
   .header {
     padding-bottom: 18px;

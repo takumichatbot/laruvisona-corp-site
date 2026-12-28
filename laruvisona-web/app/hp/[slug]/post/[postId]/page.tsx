@@ -4,13 +4,18 @@ import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import { createServiceClient } from '@/lib/supabase/server';
 import { renderMarkdown, plainExcerpt } from '@/lib/markdown';
-import { srcsetOf } from '@/lib/photo-sizes';
 import { canonicalBase, siteLink, siteUrl, isHostForSite } from '@/lib/public-site-url';
 import { loadPublicSite } from '@/lib/public-site';
 import { publicLook } from '@/lib/public-look';
-import SiteFrame from '@/components/SiteFrame';
+import PostArticle from '@/components/PostArticle';
 import SiteExtras from '@/components/SiteExtras';
-import s from '@/components/site-frame.module.css';
+import { hasBar, siteBar } from '@/lib/quick-bar';
+import { siteMenu } from '@/lib/site-menu';
+import { readAffiliate } from '@/lib/affiliate/data';
+import { markdownAds } from '@/lib/affiliate/page';
+import { footText } from '@/lib/affiliate/render';
+import { adsLive } from '@/lib/affiliate/roadmap';
+import { CLICK_JS, popularPosts } from '@/lib/affiliate/stats';
 
 // 顧客サイトの記事ページ。
 //
@@ -52,7 +57,6 @@ async function otherPosts(siteId: string, postId: string): Promise<Array<{ id: s
     .eq('site_id', siteId).eq('published', true).neq('id', postId).order('published_at', { ascending: false }).limit(5);
   return data ?? [];
 }
-const jaDate = (iso: string) => new Date(iso).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric' });
 
 export async function generateMetadata(
   { params }: { params: Promise<{ slug: string; postId: string }> },
@@ -116,48 +120,20 @@ export default async function SitePostPage(
   };
 
   const others = await otherPosts(site.id, post.id);
+  // アフィリエイト（lib/affiliate）：本文の印を、いまの商品のカードにする。広告があれば、題の上に「PR」の文を出す
+  const aff = readAffiliate(site.settings_json), ads = markdownAds(aff, { live: adsLive(site) });
+  const body = renderMarkdown(post.content || '', ads), hasAds = ads.used();
+  const foot = aff?.items.length && adsLive(site) ? footText(aff, siteName) : '';
+  const author = aff && (aff.author.name || aff.author.text) ? aff.author : null;
+  const popular = aff ? await popularPosts(createServiceClient(), site.id, post.id) : [];
 
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
-      <SiteFrame look={publicLook(site.published_html)} siteName={siteName} home={backHref}>
-        <main>
-          <article className={s.post}>
-            {post.category && <p className={s.category}>{post.category}</p>}
-            <h1>{post.title}</h1>
-            <p className={s.date}><time dateTime={post.published_at}>{jaDate(post.published_at)}</time></p>
-            {post.image_url && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={post.image_url}
-                srcSet={srcsetOf(post.image_url) || undefined}
-                sizes="(max-width: 800px) 100vw, 736px"
-                alt=""
-                className={s.photo}
-                fetchPriority="high"
-                decoding="async"
-              />
-            )}
-            <div className={s.body} dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content || '') }} />
-            {others.length > 0 && (
-              <nav className={s.more} aria-label="ほかの記事">
-                <h2>ほかの記事</h2>
-                <ul>
-                  {others.map((x) => (
-                    <li key={x.id}>
-                      <a href={siteUrl(base, `post/${x.id}`)}>
-                        <time dateTime={x.published_at}>{jaDate(x.published_at)}</time>
-                        <span>{x.title}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-            )}
-          </article>
-        </main>
-      </SiteFrame>
-      <SiteExtras site={site} path={`/post/${post.id}`} />
+      <PostArticle look={publicLook(site.published_html)} siteName={siteName} home={backHref} menu={siteMenu(site.published_html, base)} base={base}
+        post={post} body={body} hasAds={hasAds} foot={foot} author={author} popular={popular} others={others} bar={siteBar(site.published_html, base)} />
+      {hasAds && <script dangerouslySetInnerHTML={{ __html: `window.__LHPP=${jsonForScript(`/post/${post.id}`)};${CLICK_JS}` }} />}
+      <SiteExtras site={site} path={`/post/${post.id}`} bar={hasBar(site.published_html)} />
     </>
   );
 }

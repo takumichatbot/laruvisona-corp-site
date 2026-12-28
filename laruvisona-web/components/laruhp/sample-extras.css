@@ -1,0 +1,56 @@
+/* 見本のサイトに付く札とチャット（components/laruhp/SampleExtras.tsx）。書体はサイトのものを使う */
+.sx{font-size:14px;line-height:1.7;color:var(--sx-ink)}
+.sx button,.sx input{font:inherit;color:inherit}
+.sx :is(a,button,input):focus-visible{outline:2px solid var(--sx-accent);outline-offset:2px}
+.sx-x{width:44px;height:44px;border:0;background:none;font-size:22px!important;line-height:1;cursor:pointer;opacity:.7}
+.sx-x:hover{opacity:1}
+.sx-tag{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:calc(16px + env(safe-area-inset-bottom));z-index:9990;display:flex;align-items:center;gap:4px;padding-left:16px;background:#fff;color:#334155;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 8px 28px rgba(15,23,42,.12);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:12px}
+.sx-tag p{display:flex;gap:10px;align-items:baseline;white-space:nowrap}
+.sx-tag b{color:#0f172a;font-weight:700}
+.sx-tag a{padding:13px 10px;color:#0369a1;font-weight:700;text-decoration:none;white-space:nowrap}
+.sx-tag a:hover{text-decoration:underline}
+.sx-tag .sx-make{margin-left:2px;padding:9px 14px;border-radius:8px;background:#3f55e6;color:#fff}
+.sx-tag-small{padding:0;box-shadow:0 2px 10px rgba(15,23,42,.1)}
+.sx-tag-small button{padding:10px 14px;min-height:44px;border:0;background:none;cursor:pointer;color:#475569}
+.sx-open{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));z-index:9990;display:flex;align-items:center;gap:9px;height:54px;padding:0 22px 0 18px;border:0;border-radius:27px;background:var(--sx-accent);color:var(--sx-on)!important;font-weight:600!important;letter-spacing:.06em;box-shadow:0 10px 30px rgba(0,0,0,.22);cursor:pointer;transition:transform .2s ease}
+.sx-open:hover{transform:translateY(-2px)}
+.sx-chat{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));z-index:9991;display:flex;flex-direction:column;width:min(372px,calc(100vw - 32px));height:min(580px,calc(100dvh - 40px));background:var(--sx-bg);border:1px solid var(--sx-line);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.26);overflow:hidden;animation:sx-in .24s ease both}
+@keyframes sx-in{from{opacity:0;transform:translateY(12px)}}
+.sx-chat header{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 4px 20px;background:var(--sx-accent);color:var(--sx-on)}
+.sx-chat header b{font-weight:600;letter-spacing:.08em}
+.sx-log{flex:1;overflow-y:auto;padding:20px 16px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;overscroll-behavior:contain}
+.sx-line{max-width:88%;padding:11px 15px;border-radius:4px 14px 14px 14px;background:color-mix(in srgb,var(--sx-ink) 6%,var(--sx-bg));white-space:pre-line;font-size:14px;line-height:1.85}
+.sx-line a{display:block;width:fit-content;margin-top:8px;padding:4px 0;color:var(--sx-accent);font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.sx-me{align-self:flex-end;border-radius:14px 4px 14px 14px;background:var(--sx-accent);color:var(--sx-on)}
+.sx-busy{display:flex;gap:5px;padding:17px 16px}
+.sx-busy i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.35;animation:sx-dot 1s ease infinite}
+.sx-busy i:nth-child(2){animation-delay:.15s}.sx-busy i:nth-child(3){animation-delay:.3s}
+@keyframes sx-dot{40%{opacity:.9;transform:translateY(-3px)}}
+.sx-asks{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.sx-asks button{padding:9px 14px;min-height:42px;border:1px solid color-mix(in srgb,var(--sx-accent) 45%,transparent);border-radius:21px;background:none;color:var(--sx-accent);text-align:left;font-size:13px;line-height:1.5;cursor:pointer}
+.sx-asks button:hover{background:color-mix(in srgb,var(--sx-accent) 8%,transparent)}
+.sx-chat form{display:flex;gap:8px;padding:12px 12px 6px;border-top:1px solid var(--sx-line)}
+.sx-chat input{flex:1;min-width:0;height:44px;padding:0 14px;border:1px solid var(--sx-line);border-radius:8px;background:color-mix(in srgb,var(--sx-ink) 5%,var(--sx-bg));color:var(--sx-ink);font-size:16px}
+.sx-chat input::placeholder{color:var(--sx-ink);opacity:.62}
+.sx-chat form button{height:44px;padding:0 18px;border:0;border-radius:8px;background:var(--sx-accent);color:var(--sx-on);font-weight:600;cursor:pointer}
+.sx-chat form button:disabled{opacity:.4;cursor:default}
+.sx-foot{padding:0 14px 12px;font-size:11px;opacity:.68}
+.sx-toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9992;padding:12px 20px;width:max-content;max-width:calc(100vw - 32px);border-radius:8px;background:#0f172a;color:#fff;font-size:13px;box-shadow:0 12px 36px rgba(0,0,0,.28);animation:sx-in .24s ease both}
+@media(max-width:600px){
+  .sx-tag{left:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding-left:12px;gap:0;max-width:calc(100vw - 92px)}
+  .sx-tag p{flex-direction:column;gap:0;line-height:1.5;font-size:11px}
+  .sx-tag a{padding:13px 6px 13px 12px;font-size:11px}
+  .sx-tag .sx-all{display:none}
+  .sx-tag .sx-make{margin-left:12px;padding:9px 11px}
+  .sx-tag .sx-x{width:36px}
+  .sx-open{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:56px;height:56px;padding:0;justify-content:center;border-radius:28px}
+  .sx-open span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .sx-chat{right:0;bottom:0;width:100vw;height:min(620px,calc(100dvh - 56px));border-radius:18px 18px 0 0;border-width:1px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+}
+@media(prefers-reduced-motion:reduce){.sx *,.sx{animation:none!important;transition:none!important}}
+/* スマホの下に出すボタン（lib/quick-bar.ts）のある見本：札・質問・知らせを、その上に置く */
+@media(max-width:640px){
+  body:has(.lhp-bar) .sx-tag{bottom:calc(81px + env(safe-area-inset-bottom))}
+  body:has(.lhp-bar) .sx-open{bottom:calc(79px + env(safe-area-inset-bottom))}
+  body:has(.lhp-bar) .sx-toast{bottom:calc(150px + env(safe-area-inset-bottom))}
+}

@@ -188,19 +188,6 @@
   color: #1e293b;
   background: white;
 }
-.se-photo-ask { display: flex; gap: 6px; margin-top: 6px; }
-.se-photo-ask input { flex: 1; min-width: 0; border: 1px solid #dce2ed; border-radius: 6px; padding: 9px; color: #1e293b; background: white; font-size: 12px; }
-.se-photo-ask button, .se-photo-more { border: 1px solid #0369a1; border-radius: 6px; padding: 8px 12px; background: #fff; color: #0369a1; font-size: 12px; font-weight: 700; }
-.se-photo-ask button:disabled { opacity: 0.5; }
-.se-photo-words { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.se-photo-words button { border: 1px solid #dce2ed; border-radius: 999px; padding: 4px 10px; background: #fff; color: #475569; font-size: 11px; }
-.se-photo-words button[aria-pressed="true"] { border-color: #0369a1; color: #0369a1; font-weight: 700; }
-.se-photo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; padding: 0; list-style: none; }
-.se-photo-grid button { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #eef2f7; }
-.se-photo-grid img { width: 100%; height: 100%; object-fit: cover; }
-.se-photo-grid a, .se-photo-grid li > span { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: #64748b; }
-.se-photo-busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(255 255 255 / 70%); }
-.se-photo-more { margin-bottom: 6px; }
 .se-image-note a { text-decoration: underline; }
 .se-image-error {
   font-size: 12px;
@@ -506,13 +493,13 @@
 @media(prefers-reduced-motion:reduce){.sc-motion-art{animation:none!important}}
 .sc-inherit{font-size:10px;color:#687e9f;min-height:36px;margin-top:5px;text-decoration:underline;text-underline-offset:3px}
 
-.se-booking-setup { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 20px; background:#e8f2ed; border-bottom:1px solid #c4dbce; font-size:13px; flex-shrink:0; }
+.se-booking-setup { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:12px 20px; background:#f0f9ff; border-bottom:1px solid #bae6fd; font-size:13px; flex-shrink:0; }
 .se-booking-setup > div { flex:1; min-width:180px; }
-.se-booking-setup p { margin:5px 0 0; line-height:1.6; color:#425c52; }
-.se-booking-setup button { background:#176b60; color:white; border:0; border-radius:8px; padding:12px; min-height:44px; font-weight:650; }
-.se-booking-setup button:disabled { background:#d0e2d7; color:#274d3d; }
-.se-booking-setup a,.se-booking-note a { color:#125d53; text-decoration:underline; min-height:44px; display:inline-flex; align-items:center; }
-.se-booking-note { background:#edf5f1; padding:12px; font-size:12px; line-height:1.7; border-radius:8px; margin-bottom:16px; }
+.se-booking-setup p { margin:4px 0 0; line-height:1.6; color:#475569; }
+.se-booking-setup button { background:#0369a1; color:white; border:0; border-radius:8px; padding:10px 16px; min-height:44px; font-weight:700; }
+.se-booking-setup button:disabled { background:#dbeafe; color:#1e3a5f; }
+.se-booking-setup a,.se-booking-note a { color:#075985; text-decoration:underline; min-height:44px; display:inline-flex; align-items:center; }
+.se-booking-note { background:#f0f9ff; padding:12px; font-size:12px; line-height:1.7; border-radius:8px; margin-bottom:16px; }
 @media(max-width:600px) { .se-booking-setup { padding:10px 14px; gap:8px; max-height:220px; overflow:auto; } .se-booking-setup > div { flex-basis:100%; } }
 
 /* ── 公開の準備：直す場所の一覧と、開いた欄の案内 ── */
@@ -582,3 +569,21 @@
 .bf-actions button{border-radius:7px;min-height:40px}
 .bf-preview small{display:block;font-size:10px;color:#7a879c;margin-top:5px;line-height:1.6}
 .se-to-director{display:block;width:100%;min-height:42px;margin:0 0 16px;border:1px solid #c9d5ee;border-radius:8px;background:#f6f8fe;color:#294bc9;font-size:12px;font-weight:650;padding:8px 10px;text-align:left}
+/* スマホの下に出すボタン（components/studio/QuickBarPanel.tsx） */
+.qb-panel{border-block:1px solid #e2e8f0;margin:18px 0;padding:10px 0 14px;min-width:0}
+.qb-switch{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:4px 0;text-align:left}
+.qb-switch>span{flex:1;min-width:0}
+.qb-switch b{display:block;font-size:14px;color:#0f172a}
+.qb-switch small{display:block;margin-top:2px;font-size:11px;line-height:1.7;color:#5d6b84}
+.qb-switch i{flex:none;position:relative;width:44px;height:26px;border-radius:13px;background:#cbd5e1;transition:background .2s}
+.qb-switch i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0f172a40;transition:transform .2s}
+.qb-switch[aria-checked=true] i{background:#0369a1}
+.qb-switch[aria-checked=true] i::after{transform:translateX(18px)}
+.qb-kinds{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.qb-kinds button{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 10px 0 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#334155;font-size:12.5px;font-weight:700}
+.qb-kinds button[aria-pressed=true]{border-color:#0369a1;background:#f0f9ff;color:#075985}
+.qb-kinds button:disabled{opacity:.45}
+.qb-hint{margin:8px 0 0;font-size:11px;color:#5d6b84}
+.qb-panel .bf-field input{display:block;width:100%;min-height:42px;padding:8px 10px;border:1px solid #d5dcea;border-radius:8px;font-size:14px;background:#fff}
+.qb-need{margin:12px 0 0;padding:10px 12px;list-style:none;border-radius:8px;background:#fffbeb;font-size:11.5px;line-height:1.8;color:#7c4a03}
+@media(prefers-reduced-motion:reduce){.qb-switch i,.qb-switch i::after{transition:none}}

@@ -9,8 +9,12 @@
  * 画面側に道しるべを書き足さないこと。
  */
 
+import { REF_LIVE } from './referral/rules';
+
 export type NavIconName =
   | 'blog'
+  | 'affiliate'
+  | 'partner'
   | 'seo'
   | 'translate'
   | 'popups'
@@ -65,6 +69,8 @@ export const NAV_GROUPS: NavGroup[] = [
     title: '集客', caption: '見つけてもらう',
     items: [
       { href: '/laruHP/blog', label: 'ブログ', icon: 'blog' },
+      { href: '/laruHP/calendar', label: '記事の予定', icon: 'calendar' },
+      { href: '/laruHP/affiliate', label: 'アフィリエイト', icon: 'affiliate' },
       { href: '/laruHP/seo', label: 'SEO設定', icon: 'seo' },
       { href: '/laruHP/translate', label: '多言語翻訳', icon: 'translate' },
       { href: '/laruHP/popups', label: 'ポップアップ', icon: 'popups' },
@@ -78,7 +84,6 @@ export const NAV_GROUPS: NavGroup[] = [
       // 同じ行き先が2つ並び、開いたときに2つとも光る。上段だけにする。
       { href: '/laruHP/larubot-logs', label: '会話ログ', icon: 'larubot-logs' },
       { href: '/laruHP/booking/schedule', label: '予約管理', icon: 'booking-schedule' },
-      { href: '/laruHP/calendar', label: 'カレンダー', icon: 'calendar' },
     ],
   },
   {
@@ -96,14 +101,14 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/laruHP/crm', label: 'CRM', icon: 'crm' },
       { href: '/laruHP/newsletter', label: 'メール', icon: 'newsletter' },
-      { href: '/laruHP/sequences', label: 'シーケンス', icon: 'sequences' },
+      { href: '/laruHP/sequences', label: '自動メール', icon: 'sequences' },
       { href: '/laruHP/members', label: '会員管理', icon: 'members' },
     ],
   },
   {
     title: '分析・運営', caption: '見て、まわす',
     items: [
-      { href: '/laruHP/analytics', label: 'BI分析', icon: 'analytics' },
+      { href: '/laruHP/analytics', label: 'アクセス', icon: 'analytics' },
       { href: '/laruHP/heatmap', label: 'ヒートマップ', icon: 'heatmap' },
       { href: '/laruHP/agency', label: 'エージェンシー', icon: 'agency' },
       // 制作スタジオも上段にある。同じ行き先を2度出さない。
@@ -114,6 +119,8 @@ export const NAV_GROUPS: NavGroup[] = [
 
 /** 下段。設定まわり。 */
 export const NAV_FOOTER: NavItem[] = [
+  // LARU の紹介：公開するまでは出さない（lib/referral/rules.ts の REF_LIVE）
+  ...(REF_LIVE ? [{ href: '/laruHP/partner', label: 'LARU を紹介する', icon: 'partner' as const }] : []),
   { href: '/laruHP/settings', label: '設定', icon: 'settings' },
 ];
 
@@ -124,6 +131,8 @@ export const NAV_ICON_PATHS: Record<NavIconName, string> = {
   "popups": "<rect x=\"2\" y=\"2\" width=\"20\" height=\"20\" rx=\"2\"/><rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"1\" fill=\"currentColor\" fillOpacity=\"0.15\"/>",
   "ab-test": "<path d=\"M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2v-4M9 21H5a2 2 0 0 1-2-2v-4m0 0h18\"/>",
   "contacts": "<path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/>",
+  "affiliate": "<path d=\"M12.5 3.5H20v7.5l-8.8 8.8a1.8 1.8 0 0 1-2.5 0l-5-5a1.8 1.8 0 0 1 0-2.5Z\"/><circle cx=\"15.8\" cy=\"7.7\" r=\"1.3\"/>",
+  "partner": "<path d=\"M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7\"/><polyline points=\"16 6 12 2 8 6\"/><line x1=\"12\" y1=\"2\" x2=\"12\" y2=\"15\"/>",
   "larubot-logs": "<path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/><line x1=\"9\" y1=\"10\" x2=\"15\" y2=\"10\"/>",
   "booking-schedule": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\" ry=\"2\"/><line x1=\"16\" y1=\"2\" x2=\"16\" y2=\"6\"/><line x1=\"8\" y1=\"2\" x2=\"8\" y2=\"6\"/><line x1=\"3\" y1=\"10\" x2=\"21\" y2=\"10\"/>",
   "calendar": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\" ry=\"2\"/><line x1=\"16\" y1=\"2\" x2=\"16\" y2=\"6\"/><line x1=\"8\" y1=\"2\" x2=\"8\" y2=\"6\"/><line x1=\"3\" y1=\"10\" x2=\"21\" y2=\"10\"/>",

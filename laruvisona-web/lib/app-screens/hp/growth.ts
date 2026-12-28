@@ -2,8 +2,8 @@
   HP：集客と分析の道具（Web の /laruHP/popups・/laruHP/translate・/laruHP/heatmap・/laruHP/calendar・/laruHP/larubot-logs と同じ仕事）。2026-12-17
   ・ポップアップ：一覧（有効／無効）・作成と編集（トリガー・文面・色・表示回数）・有効化と無効化・削除。保存先はサイトの設定（popups）
   ・多言語翻訳：英語・中国語・韓国語。AI翻訳を実行／再翻訳・翻訳サンプル・言語別の URL
-  ・ヒートマップ：クリック（アプリが点を描く）・スクロール到達率。種類とデバイスの切り替え
-  ・カレンダー：記事の公開日・予約日を月の表で。未予約の下書きに、公開日を設定（その日の 9 時に出す）
+  ・ヒートマップ：クリック（アプリが点を描く）・スクロール到達率。ページ・種類・デバイスの切り替え
+  ・記事の予定（2026-12-28 まで「カレンダー」。LARUbot の「活動・カレンダー」と紛らわしいため）：記事の公開日・予約日を月の表で。未予約の下書きに、公開日を設定（その日の 9 時に出す）
   ・会話ログ：サイトに置いた LARUbot の会話（新しい 50 件）・AI分析（FAQ・課題抽出）・リードスコア分析
   読み書きは、今ある API をそのまま使う。言葉は、専門の言葉（トリガー・CTA・ビューポートなど）を使わずに書く（2026-12-23）
 */
@@ -14,6 +14,7 @@ import {
   count, doPath, fieldError, invalid, isUuid, longDate, notFound, oneLine, shortTime, tokyoYmd, toScreen, vBool, vNum, vText,
   type Action, type Block, type Field, type Row, type Screen,
 } from '../wire';
+import type { NumbersReply } from '@/app/api/sites/[id]/numbers/route';
 import { loadSite, planHas, planOf, publicUrl, siteIdOf, siteSummary, sObj } from './common';
 import { docOf } from './editor';
 import { linkFields, linkValue } from './link-field';
@@ -186,7 +187,7 @@ async function translateScreen(e: Env, o: { locale?: string; sample?: Sample; co
   if (url) {
     const ready = LOCALES.filter((l) => done[l.code]);
     blocks.push({ type: 'text', title: '訳したページの URL', text: ready.length ? '言葉ごとの URL です。SNS・名刺・お店の案内に使えます。' : '訳すと、言葉ごとの URL がここに出ます。' });
-    for (const l of ready) blocks.push({ type: 'copy', label: l.label, text: `${url}${url.includes('?') ? '&' : '?'}lang=${l.code}` });
+    for (const l of ready) blocks.push({ type: 'copy', label: l.label, text: `${url}${url.includes('?') ? '&' : '?'}lang=${l.code}`, share: true });
   }
   return { screen: 'hp.translate', title: '多言語翻訳', sub: site.name, blocks };
 }
@@ -196,10 +197,15 @@ async function heatmapScreen(e: Env): Promise<Screen> {
   const site = await siteSummary(e);
   const type = e.params.type === 'scroll' ? 'scroll' : 'click';
   const device = e.params.device === 'mobile' || e.params.device === 'desktop' ? e.params.device : 'all';
-  const r = await e.api('GET', `/api/heatmap?siteId=${site.id}&path=${encodeURIComponent('/')}&type=${type}&device=${device}`);
+  // この 30 日に開かれたページから選ぶ（読めないときは、トップだけ）
+  const seen = await e.api('GET', `/api/sites/${site.id}/numbers?days=30`).catch(() => null);
+  const found = ((seen?.ok ? (seen.data as NumbersReply | null)?.pages : null) ?? []).slice(0, 6), pages = [...(found.some((p) => p.path === '/') ? [] : [{ path: '/', name: 'トップ', views: 0 }]), ...found];
+  const path = pages.find((p) => p.path === e.params.path)?.path ?? '/';
+  const r = await e.api('GET', `/api/heatmap?siteId=${site.id}&path=${encodeURIComponent(path)}&type=${type}&device=${device}`);
   if (r.status === 404) throw notFound('サイトが見つかりませんでした。');
   const d = need(r, 'データの取得に失敗しました');
   const blocks: Block[] = [
+    ...(pages.length > 1 ? [{ type: 'tabs' as const, key: 'path', label: 'ページ', value: path, options: pages.map((p) => ({ value: p.path, label: p.name.length > 12 ? `${p.name.slice(0, 11)}…` : p.name })) }] : []),
     { type: 'tabs', key: 'type', label: '種類', value: type, options: [{ value: 'click', label: '押された所' }, { value: 'scroll', label: '読まれた所' }] },
     { type: 'tabs', key: 'device', label: '見た端末', value: device, options: [{ value: 'all', label: '全部' }, { value: 'mobile', label: 'スマホ' }, { value: 'desktop', label: 'PC' }] },
   ];
@@ -218,7 +224,7 @@ async function heatmapScreen(e: Env): Promise<Screen> {
     const rows = (Array.isArray(d.histogram) ? d.histogram as Array<{ depth: number; count: number; pct: number }> : []).filter((x) => Number.isFinite(x?.depth) && Number.isFinite(x?.pct));
     if (!rows.length || !total) blocks.push(empty);
     else {
-      blocks.push({ type: 'stats', items: [{ label: '訪問', value: count(total), hint: 'この 30 日' }] });
+      blocks.push({ type: 'stats', items: [{ label: '開かれた回数', value: count(total), hint: 'この 30 日' }] });
       blocks.push({ type: 'chart', title: 'ページのどこまで読まれたか', kind: 'bar', unit: '%', labels: rows.map((x) => (x.depth === 0 ? '最初' : x.depth === 100 ? '最後' : `${x.depth}%`)), series: [{ label: '読んだ人の割合', values: rows.map((x) => x.pct) }] });
       const half = rows.find((x) => x.depth === 50)?.pct ?? 0;
       blocks.push({ type: 'note', tone: half < 30 ? 'warn' : half < 60 ? 'info' : 'ok',
@@ -278,7 +284,7 @@ async function calendarScreen(e: Env): Promise<Screen> {
     ...(canWrite(e.ctx) ? { add: { label: '記事を書く', open: toScreen('hp.post', { site: site.id, id: 'new' }) } } : {}) });
   if (drafts.length && admin) blocks.push({ type: 'note', tone: 'info', text: '行の「…」から、公開する日を決められます。決めた記事は、その日の 9 時に自動で公開します。' });
   if (!admin) blocks.push({ type: 'note', tone: 'info', text: '公開日の予約は、会社の管理者だけができます。' });
-  return { screen: 'hp.calendar', title: 'カレンダー', sub: site.name, blocks };
+  return { screen: 'hp.calendar', title: '記事の予定', sub: site.name, blocks };
 }
 
 /* ── 会話ログ ── */

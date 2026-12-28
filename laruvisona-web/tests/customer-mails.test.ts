@@ -61,5 +61,5 @@ test('ページの重さ：「/」から始まる写真も、そのページの 
   assert.deepEqual(photosIn(html, 'https://laruvisona.jp/hp/x').map((p) => p.url), ['https://laruvisona.jp/studio/a.webp', 'https://laruvisona.jp/salon/b.webp']);
   assert.deepEqual(photosIn(html), []);
   assert.match(read('app/api/pageview/route.ts'), /setHeader\('Prefer','timezone=Asia\/Tokyo'\)/);
-  assert.match(read('app/api/sites/analytics/route.ts'), /days\.push\(jstDay\(/); assert.match(read('app/api/digest/send/route.ts'), /const weekAgo = jstDay\(/);
+  assert.match(read('app/api/sites/analytics/route.ts'), /days\.push\(jstDay\(/); assert.match(read('app/api/digest/send/route.ts'), /dayStart\(jstDay\(\)\)/);
 });

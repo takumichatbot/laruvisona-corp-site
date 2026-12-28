@@ -160,7 +160,7 @@ export function planStyleDirection<S extends PlanSettings>(
     ? { label: '配色', detail: `この案の配色「${plan.palette}」に変えます（文字・地・差し色・薄い面・罫線）` }
     : { label: '配色', detail: hadDesign ? '今の配色のままです' : 'これまでの基本の配色を使います' });
   if (before.motionProfile !== 'calm')
-    changes.push({ label: '表示の動き', detail: '短いフェード（約0.3秒）だけにします。最初の画面は動かさず、見出しの打ち込み・数字のカウントアップはしません' });
+    changes.push({ label: '表示の動き', detail: '短いフェード（約0.3秒）だけにします。最初の画面は動かさず、見出しの打ち込みはしません' });
   if (before.designPreset)
     changes.push({ label: '「雰囲気」の選択', detail: '選択の印は外れます（文章・写真はそのまま）' });
 

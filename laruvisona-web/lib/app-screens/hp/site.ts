@@ -2,7 +2,8 @@
   HP：サイトのホーム・公開・サイトの設定・保存の履歴・共有（Web のダッシュボードと制作スタジオの「公開の準備」と同じ仕事）。2026-12-17
   読み書きは、今ある API（/api/sites…）をそのまま使う。言葉は Web の画面と同じ。
 */
-import { blockingItems, checkPublishReadiness, placeholderPlaces, placesText, readyLabel, type ReadyItem } from '@/lib/publish-readiness';
+import { blockingItems, bookingState, checkPublishReadiness, openFirst, placeholderPlaces, placesText, readyLabel, type BookingState, type ReadyItem } from '@/lib/publish-readiness';
+import { hasSchedule } from '@/lib/scheduling/setup';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { linkedInbox } from '@/lib/site-form';
 import { hasServiceAccess } from '@/lib/subscription-access';
@@ -14,7 +15,9 @@ import {
   AppFail, count, doPath, fieldError, invalid, isUuid, notFound, shortTime, toScreen, vText,
   type Action, type Block, type Done, type Row, type Screen,
 } from '../wire';
+import { AFF_VER } from './affiliate';
 import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sBool, sText, siteIdOf, type SiteRow } from './common';
+import { PARTNER_ROW, partnerShown } from './partner';
 import { MORE_ROW, moreLink } from './site-more';
 import { contactCounts } from './contacts';
 import { siteNotifyEmail } from '@/lib/site-notify';
@@ -52,7 +55,7 @@ const clientPlan = (usable: boolean): Block => (usable
 /* ── ホーム ── */
 type MenuRow = { id: string; title: string; sub?: string; screen: string; badge?: number; paid?: string };
 /** サイトのメニュー（Web の道しるべ lib/laruhp-nav.ts と同じ束ね方。アプリに入れた画面だけを出す） */
-function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean; client: boolean }): Array<{ title: string; rows: MenuRow[] }> {
+function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean; client: boolean; ver?: number; partner?: boolean }): Array<{ title: string; rows: MenuRow[] }> {
   return [
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
@@ -62,8 +65,9 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: bo
     ] },
     { title: '集客', rows: [
       { id: 'blog', title: 'ブログ', sub: 'お知らせ・記事を書いて、サイトに出す', screen: 'hp.blog' },
+      ...((o.ver ?? 1) >= AFF_VER ? [{ id: 'aff', title: 'アフィリエイト', sub: '使った物の話を書いて、広告の会社から報酬を受け取る', screen: 'hp.aff' }] : []),
       { id: 'seo', title: 'SEO設定', sub: '検索に出す店名・説明文・住所・営業時間', screen: 'hp.seo' },
-      { id: 'calendar', title: 'カレンダー', sub: '記事を公開する日・これから公開する記事', screen: 'hp.calendar' },
+      { id: 'calendar', title: '記事の予定', sub: '記事を公開する日・これから公開する記事', screen: 'hp.calendar' },
       { id: 'translate', title: '多言語翻訳', sub: '英語・中国語・韓国語のページを AI で作る', screen: 'hp.translate' },
       { id: 'popups', title: 'ポップアップ', sub: 'サイトを見ている人に出す、催しなどのお知らせ', screen: 'hp.popups' },
       { id: 'abtest', title: 'A/Bテスト', sub: '2 つの案を半分ずつ見せて、問い合わせが多い方を選ぶ', screen: 'hp.abtest' },
@@ -76,7 +80,7 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: bo
     { title: '顧客', rows: [
       { id: 'crm', title: 'CRM', sub: '未対応・対応中・成約の段階・今月の成約率・フォローアップ', screen: 'hp.crm' },
       { id: 'newsletter', title: 'メール', sub: '登録者への一斉送信・開封率・配信の停止', screen: 'hp.newsletter' },
-      { id: 'sequences', title: '自動で送るメール', sub: '問い合わせ・予約のあとに、決めた順に送る（シーケンス）', screen: 'hp.sequences' },
+      { id: 'sequences', title: '自動で送るメール', sub: '来店のお礼・予約や問い合わせのあとのご案内', screen: 'hp.sequences' },
       { id: 'members', title: '会員管理', sub: '会員限定ページの会員', screen: 'hp.members' },
     ] },
     { title: 'サイト', rows: [
@@ -102,6 +106,7 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: bo
       { id: 'settings', title: 'ほかのサービス・まとめのメール', sub: 'Instagram・Google のお店の口コミ・検索での見つかり方', screen: 'hp.settings' },
       { id: 'export', title: 'データの書き出し', sub: '問い合わせ・登録者・会員の CSV をメールで受け取る', screen: 'hp.export' },
     ] },
+    ...(o.partner ? [{ title: 'LARU の紹介', rows: [PARTNER_ROW] }] : []),
   ];
 }
 
@@ -174,7 +179,12 @@ async function homeScreen(e: Env): Promise<Screen> {
       blocks: [...(agency ? [{ type: 'list' as const, id: 'plan', items: [AGENCY_ROW] }] : []),
         staff ? { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作るのは、サイトを預かっている代理店の方です。できあがると、ここに出ます。' } : admin
         ? { type: 'note', tone: 'info', text: 'まだサイトがありません。いくつかの質問に答えると、業種に合う構成でサイトの下書きを作れます。', action: { label: 'サイトを作る', style: 'primary', open: { native: 'hp.new-site', id: 'new' } } }
-        : { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作れるのは、会社の管理者です。' }],
+        : { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作れるのは、会社の管理者です。' },
+        // お店ではなく、ブログで紹介したい人の入口
+        ...(admin && !staff && (e.ver ?? 1) >= AFF_VER ? [{ type: 'list' as const, id: 'aff', items: [
+          { id: 'aff', title: 'アフィリエイトのサイトを作る', sub: '使っている物の話を書いて、広告の会社から報酬を受け取る', open: toScreen('hp.aff.make') },
+          ...(partnerShown(e) ? [{ id: PARTNER_ROW.id, title: PARTNER_ROW.title, sub: PARTNER_ROW.sub, open: toScreen(PARTNER_ROW.screen) }] : []),
+        ] }] : [])],
     };
   }
   const site = (isUuid(e.params.site) ? sites.find((s) => s.id === e.params.site) : null) ?? sites[0];
@@ -245,7 +255,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });
   }
 
-  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin, client })) {
+  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin, client, ver: e.ver, partner: partnerShown(e) })) {
     const items: Row[] = g.rows.map((r) => {
       const locked = !!r.paid && !planHas(plan, r.paid);
       return {
@@ -279,8 +289,14 @@ async function homeScreen(e: Env): Promise<Screen> {
 
 /* ── 公開 ── */
 const pagesOf = (site: SiteRow): Page[] => pagesFromBlocksJson(site.blocks_json as never, (site.seo_json ?? undefined) as never) as unknown as Page[];
-function readinessOf(site: SiteRow, ownerEmail: string | null): ReadyItem[] {
-  return checkPublishReadiness({ name: site.name, pages: pagesOf(site), notifyEmail: sText(site.settings_json, 'notifyEmail') || null, ownerEmail });
+function readinessOf(site: SiteRow, ownerEmail: string | null, booking: BookingState | null = null): ReadyItem[] {
+  return checkPublishReadiness({ name: site.name, pages: pagesOf(site), notifyEmail: sText(site.settings_json, 'notifyEmail') || null, ownerEmail, booking });
+}
+/** 空いている時間から選んでもらう予約の、受け付けの様子。その形の欄が無い・読めないときは null（何も言わない） */
+async function bookingOf(e: Env, site: SiteRow): Promise<BookingState | null> {
+  if (!hasSchedule(pagesOf(site))) return null;
+  const r = await e.api('GET', `/api/sites/${site.id}/schedule`).catch(() => null);
+  return r?.ok ? bookingState(r.data as { version?: unknown; config?: unknown }) : null;
 }
 
 /** 「問い合わせの届け先」が空のときに届く人（公開の受付 app/api/contact と同じ決まり。lib/site-notify.ts）。読めない・居ないときは null */
@@ -295,10 +311,10 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
   const plan = await planOf(e);
   const admin = isAdmin(e.ctx);
   const url = publicUrl(site);
-  const items = readinessOf(site, await fallbackAddress(e, site));
+  const items = readinessOf(site, await fallbackAddress(e, site), await bookingOf(e, site));
   const blocking = blockingItems(items);
-  const must = items.filter((i) => i.level === 'must');
-  const better = items.filter((i) => i.level === 'better');
+  const must = openFirst(items.filter((i) => i.level === 'must'));
+  const better = openFirst(items.filter((i) => i.level === 'better'));
   const canPublish = planHas(plan, 'publish') && hasServiceAccess(plan.status);
   const blocks: Block[] = [];
   if (o.message) blocks.push({ type: 'note', tone: 'ok', text: o.message });
@@ -322,6 +338,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     if (i.id === 'placeholder') return { label: 'AI で文章をまとめて作る', style: 'primary', open: toScreen('hp.fill', { site: site.id }) };
     if (i.id === 'hero-photo') return { label: '写真を選ぶ', open: editor('photo') };
     if (i.id === 'name' || i.id === 'notify' || i.id === 'description') return { label: 'サイトの設定で直す', open: toScreen('hp.site', { site: site.id }) };
+    if (i.id === 'booking') return { label: '予約管理を開く', open: toScreen('hp.booking', { site: site.id, tab: 'share' }) };
     if (i.id === 'form') return { label: '節を足す', open: toScreen('hp.edit', { site: site.id }) };
     return { label: '編集で直す', open: editor() };
   };
@@ -340,7 +357,7 @@ async function publishScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     blocks.push({ type: 'buttons', title: '例文の、ほかの直し方', items: [
       { label: '自分で直す', open: editor('example') },
       { label: '使わない所を外す', method: 'POST', path: doPath('fill.clear', { site: site.id }), then: 'reload',
-        confirm: { title: '例文のままの所を、サイトから外しますか？', text: `外す所：${placesText(names, 8)}\nあとから「ページとデザイン」の「節を足す」で、また足せます。`, ok: '外す' } },
+        confirm: { title: '例文のままの所を、サイトから外しますか？', text: `外す所：${pagesOf(site).length > 1 ? '\n' : ''}${placesText(names, 12, pagesOf(site).map((p) => p.name))}\nあとから「ページとデザイン」の「節を足す」で、また足せます。`, ok: '外す' } },
     ] });
   }
   if (better.length) blocks.push({ type: 'steps', marks: 'check', title: '直したほうが良いこと', items: better.map(stepOf) });
@@ -470,7 +487,7 @@ async function shareScreen(e: Env): Promise<Screen> {
   const blocks: Block[] = [];
   if (!site.published) blocks.push({ type: 'note', tone: 'warn', text: 'このサイトは、まだ非公開です。公開すると、下の URL と QR コードで開けるようになります。', action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: id }) } });
   blocks.push({ type: 'qr', title: 'QR コード', text: url, caption: 'お店のレジ・名刺・チラシに置くと、スマートフォンで読み取ってサイトを開けます。' });
-  blocks.push({ type: 'copy', title: 'URL', label: 'サイトの URL', text: url });
+  blocks.push({ type: 'copy', title: 'URL', label: 'サイトの URL', text: url, share: true });
   if (site.published) blocks.push({ type: 'buttons', items: [{ label: 'サイトを見る', open: { url } }] });
   return { screen: 'hp.share', title: 'QR コード・共有', sub: site.name, blocks };
 }

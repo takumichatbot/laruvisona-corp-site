@@ -40,8 +40,8 @@ await check('新しいサイトを作って、制作スタジオを開く', asyn
 await check('「節を足す」に、4 つの節が名前と説明つきで出る', async () => {
   await p.locator('.se-add-block').click();
   const text = await p.locator('.se-add-option').allInnerTexts();
-  for (const [label, purpose] of [['スライド', '写真を 1 枚ずつ大きく見せて'], ['写真つきカード', 'メニュー・事例・商品を'], ['ご利用の流れ', '申し込みから終わりまでの順番'], ['会社概要・店舗情報', '所在地・連絡先・代表者']]) is(text.some((t) => t.includes(label) && t.includes(purpose)), `${label} が無い：${text.length} 件`);
-  is(text.length === 29, `足せる節の数 ${text.length}`);
+  for (const [label, purpose] of [['スライド', '写真を 1 枚ずつ大きく見せて'], ['写真つきカード', 'メニュー・事例・商品を'], ['ご利用の流れ', '申し込みから終わりまでの順番'], ['表（会社概要・メニュー）', '会社概要・お品書きなど']]) is(text.some((t) => t.includes(label) && t.includes(purpose)), `${label} が無い：${text.length} 件`);
+  is(text.length === (process.env.LARUHP_V2_LIVE === '1' ? 31 : 32), `足せる節の数 ${text.length}`);   // 「打ち合わせの予約」は、隔離の検証だけで見える（lib/meetings.ts）
   await p.screenshot({ path: `${OUT}/1-add-list.png` });
   await p.locator('.se-add-block').click();
 });
@@ -55,8 +55,8 @@ await check('ご利用の流れ：手順を足して文字を入れると、完�
   is(await frame().locator('.lhp-step-n').nth(1).innerText() === '2', '番号');
 });
 
-await check('会社概要・店舗情報：項目の名前は先に入っている。内容を入れた項目だけが、完成像に出る。電話番号は押せる形', async () => {
-  await add('会社概要・店舗情報');
+await check('表（会社概要・メニュー）：項目の名前は先に入っている。内容を入れた項目だけが、完成像に出る。電話番号は押せる形', async () => {
+  await add('表（会社概要・メニュー）');
   const labels = await p.locator('[data-field-path^="items."][data-field-path$=".label"] input').evaluateAll((xs) => xs.map((x) => x.value));
   is(labels.join('・') === '会社名・所在地・電話番号・代表者・設立・事業内容', `項目の名前：${labels.join('・')}`);
   await fill('items.1.value', '東京都板橋区見本町 1-2-3'); await fill('items.2.value', '03-0000-0000');
@@ -67,7 +67,7 @@ await check('会社概要・店舗情報：項目の名前は先に入ってい�
 
 await check('写真つきカード：カードを足して、名前・説明・リンクを入れると出る', async () => {
   await add('写真つきカード');
-  await more(); await fill('items.0.title', '外壁塗装'); await fill('items.0.text', '30 坪の戸建てで 80 万円から'); await fill('items.0.link', '#contact');
+  await more(); await fill('items.0.title', '外壁塗装'); await fill('items.0.text', '30 坪の戸建てで 80 万円から'); await p.locator('[data-field-path="items.0.link"] select').selectOption('#contact');
   await frame().locator('.lhp-pcard').first().waitFor();
   is((await frame().locator('.lhp-pcard').first().innerText()).includes('外壁塗装'), 'カードの名前');
   is(await frame().locator('.lhp-pcard-link').first().innerText().then((t) => t.includes('くわしく見る')), 'リンクの文字（空なら「くわしく見る」）');

@@ -48,6 +48,8 @@ const NEWDB_ONLY_TABLES = new Map([
   // 90 の 18：端末ごとに、アプリで使っている会社（larubot の知らせの送り先）
   ['laruhp_push_companies', 'lib/laru-auth/activity-push.ts'],
   ['laruhp_push_prefs', 'lib/app-push-prefs.ts'],
+  // 90 の 19：LARU の紹介
+  ...['laruhp_ref_members', 'laruhp_ref_codes', 'laruhp_ref_clicks', 'laruhp_ref_customers', 'laruhp_ref_payouts', 'laruhp_ref_rewards'].map((t) => [t, 'lib/referral/store.ts'] as [string, string]),
 ]);
 /** 会社が消えたときの片付け：上の表のうち、会社ごとの控えを「消すだけ」のために触る（消えた会社の一覧は読む） */
 const GONE_FILE = 'lib/hp-account/company-gone.ts';
@@ -68,7 +70,11 @@ const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru
   // エージェンシーのクライアントの会社（サイトを会社の間で移す・会社の並びのサイトを読む。LARU アカウントの形だけ）
   'lib/hp-account/client-companies.ts', 'lib/hp-account/agency-api.ts', 'app/api/agency/route.ts',
   // サイトの問い合わせの欄につなぐ LARUbot の Web フォーム（LARU アカウントの形だけ）
-  'lib/hp-account/site-form-sync.ts', 'app/api/sites/[id]/form/route.ts']);
+  'lib/hp-account/site-form-sync.ts', 'app/api/sites/[id]/form/route.ts',
+  // 会社の契約：お支払いができなかったときのメール（申し込んだ人の profiles.email）
+  'lib/hp-account/billing-mail.ts',
+  // AI の電話とチャットからの予約（larubot の札で呼ぶ口。LARU アカウントの形だけ）。どこから入ったか（via）は、90 の 20 の列
+  'lib/scheduling/ai-booking.ts']);
 const newdbColumns = (table: string) => {
   const m = newdbSchema.match(new RegExp(`CREATE TABLE public\\.${table} \\(([\\s\\S]*?)\\n\\);`));
   return m ? [...m[1].matchAll(/^\s{4}([a-z_0-9]+) /gm)].map((x) => x[1]) : [];

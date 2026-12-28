@@ -22,6 +22,19 @@ export function contrast(a: unknown, b: unknown): number | null {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/**
+ * 写真に敷く膜の色（rgba の中の 3 つの数）。サイトの配色のうち、暗い方の色みにする（どのサイトでも紺だと、暖かい写真が青くくすむ）。
+ * 明るさは、もとの紺（9,20,32）までに抑える。膜の濃さの計算（lib/photo-sizes.ts の veilFor）は、そのまま使える
+ */
+export function veilOf(ink: unknown, bg: unknown): string {
+  const weigh = ([r, g, b]: Rgb) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const dark = [hexRgb(ink), hexRgb(bg)].filter((c): c is Rgb => !!c).sort((a, b) => weigh(a) - weigh(b))[0];
+  if (!dark) return '9,20,32';
+  const k = Math.min(1, 18.5 / Math.max(weigh(dark), 1)), y = weigh(dark) * k;
+  const tint = Math.min(1, 24 / Math.max(1, (Math.max(...dark) - Math.min(...dark)) * k));   // 色みは、もとの紺と同じくらいまで（鮮やかな文字の色でも、写真を染めない）
+  return dark.map((x) => Math.round(y + (x * k - y) * tint)).join(',');
+}
+
 export const LIGHT = '#ffffff';
 export const DARK = '#111827';
 /** 文章を置く地の色の上の、文字の色（明るい・暗いのうち、差の大きい方） */

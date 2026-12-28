@@ -148,16 +148,20 @@ if (scene === 'fail-midway') {
 
 if (scene === 'migrate') {
   const prev = JSON.parse(fs.readFileSync(PREV, 'utf8'));
-  check('表を足すだけ：終わりの番号 0・状況 DONE・足りない段（90 の 13〜18）だけを当てた', () => {
+  check('表を足すだけ：終わりの番号 0・状況 DONE・足りない段（90 の 13〜20）だけを当てた', () => {
     eq(RC, 0, '終わりの番号');
     assert(/ DONE$/.test(STATUS.split('\n')[0]), `状況：${STATUS.split('\n')[0]}`);
-    for (const n of [13, 14, 15, 16, 17, 18]) assert(OUT.includes(`当てた：90 の ${n}`), `90 の ${n} を当てていない`);
+    for (const n of [13, 14, 15, 16, 17, 18, 19, 20]) assert(OUT.includes(`当てた：90 の ${n}`), `90 の ${n} を当てていない`);
     for (const f of ['00_bootstrap.sql', 'newdb_schema.sql', '99_default_privileges.sql']) assert(OUT.includes(`飛ばした：${f}`), `${f} を飛ばしていない`);
     assert(OUT.includes('当てた：98_render_owner.sql'), '足した表の持ち主を service_role にしていない');
     assert(/確かめ：\d+ OK／0 NG/.test(OUT), '確かめの行が無い');
+    assert(OUT.includes('前の紹介の控え：0 件・紹介で登録した人 0 人'), '前の紹介の控えの件数が無い');
   });
   check('表を足すだけ：足した表・関数・列がある。持ち主は service_role・RLS は有効', () => {
-    eq(superSql("select count(*) from pg_class where relnamespace='public'::regnamespace and relname in ('laruhp_usage_budget','laruhp_store_accounts','laruhp_store_subscriptions','laruhp_store_credits','hp_company_payment_accounts','laruhp_company_brand','laruhp_company_admin_notes','laruhp_push_companies','laruhp_push_prefs') and relowner='service_role'::regrole and relrowsecurity"), '9', '表');
+    eq(superSql("select count(*) from pg_class where relnamespace='public'::regnamespace and relname in ('laruhp_usage_budget','laruhp_store_accounts','laruhp_store_subscriptions','laruhp_store_credits','hp_company_payment_accounts','laruhp_company_brand','laruhp_company_admin_notes','laruhp_push_companies','laruhp_push_prefs','laruhp_ref_members','laruhp_ref_codes','laruhp_ref_clicks','laruhp_ref_customers','laruhp_ref_payouts','laruhp_ref_rewards') and relowner='service_role'::regrole and relrowsecurity"), '15', '表');
+    // 90 の 19：紹介の関数（service_role だけが呼べる）・90 の 20：予約の入り口の列
+    eq(superSql("select count(*) from pg_proc where proname like 'laruhp\\_ref\\_%' and has_function_privilege('service_role', oid, 'execute') and not has_function_privilege('authenticated', oid, 'execute')"), '7', '紹介の関数');
+    eq(superSql("select count(*) from information_schema.columns where table_name='hp_appointments' and column_name='via'"), '1', '予約の列');
     // 90 の 16：Web のセッションに、管理画面の独自ドメインの会社（lock_cid）
     eq(superSql("select count(*) from information_schema.columns where table_name='laruhp_web_sessions' and column_name='lock_cid'"), '1', 'セッションの列');
     // 90 の 15：予約の関数は、会社の口座の控えを読む（人ごとの口座は読まない）

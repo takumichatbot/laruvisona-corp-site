@@ -3,6 +3,7 @@ import { DESIGN_PRESETS } from "@/lib/site-design";
 import { orderForGoal, type IntakeAnswers } from "@/lib/studio-schema";
 import type { Block, Page, SEOSettings } from "@/types/laruHP";
 import { composeIndustry } from '@/lib/studio-blueprints';
+import { firstSettings } from '@/lib/quick-bar';
 import { starterTemplate } from '@/lib/starter-template';
 import type { ColorRole, RoleKey } from '@/lib/theme-roles';
 
@@ -357,6 +358,7 @@ export function makeStarterSite(intake: IntakeAnswers, presetId: string) {
     name: intake.name || "無題のサイト",
     pages,
     settings: {
+      ...firstSettings(pages, phone),
       colorScheme: "professional-blue",
       style: "clean",
       designStyle: preset.designStyle,

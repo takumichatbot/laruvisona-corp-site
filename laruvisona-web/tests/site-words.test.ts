@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { extraTexts, pageWords, siteWords, translateWord } from '../lib/site-words.ts';
+import { bodyWords, extraTexts, isFixedWord, pageWords, siteWords, translateWord } from '../lib/site-words.ts';
+import { BLOCK_DEFS } from '../lib/studio-schema.ts';
+import { htmlTexts } from '../lib/translate-apply.ts';
 import { collectTexts } from '../lib/translate-site.ts';
 import { exportToHTML } from '../lib/html-export.ts';
 import { customerBookingMail, reminderBookingMail, shopOf } from '../lib/scheduling/mail.ts';
@@ -116,4 +118,38 @@ test('予約のメール：訳してあるサイトでは、その言葉で確�
   assert.match(m.html, /<a href="[^"]+\?lang=en#booking=[^"]+" lang="en"/);
   assert.match(reminderBookingMail(row, '24h', shopOf(site), new Date('2026-09-14T00:50:00Z')).text, /\?lang=en#/);
   for (const other of [customerBookingMail(row, 'cancel', shopOf(site)), customerBookingMail(row, 'created', shopOf({ ...site, settings_json: {} }))]) assert.doesNotMatch(other.text + other.html, /lang=(en|ko)|in English/);
+});
+
+test('本文を差し替える表：部品の決まった言葉は、AI の訳より先（スクリプトが動くのを待たない）。お店の言葉は、保存してある訳', () => {
+  const map = bodyWords('en', { 必須: 'Mandatory!!', 川沿いの宿: 'Riverside Inn' });
+  assert.deepEqual([map['必須'], map['川沿いの宿'], map['送信する']], ['Required', 'Riverside Inn', 'Send']);
+  assert.deepEqual(bodyWords(null, { a: 'b' }), { a: 'b' }); assert.ok(isFixedWord(' 必須 ') && !isFixedWord('川沿いの宿'));
+});
+
+test('どの部品の決まった言葉にも、訳がある（部品を足して、訳を忘れたら、ここで分かる）', () => {
+  const JP = /[ぁ-んァ-ヶ一-龠]/, known = siteWords('en', null), miss = new Set<string>();
+  type Field = { key: string; type: string; options?: Array<string | { value: string }>; item?: Field[] };
+  const val = (f: Field): unknown => (f.type === 'image' ? '/a.webp' : f.type === 'select' ? (typeof f.options?.[0] === 'string' ? f.options[0] : f.options?.[0]?.value) : f.type === 'toggle' ? true : f.type === 'number' ? 300 : f.type === 'color' ? '#ffffff' : 'Text');
+  const run = (type: string, data: Record<string, unknown>) => {
+    const html = exportToHTML([{ id: 'p1', name: 'Top', path: '/', seo: {}, blocks: [{ id: 'h', type: 'hero', data: { heading: 'Hello' } }, { id: `b-${type}`, type, data }] }] as never, { title: 'Shop', description: 'd' } as never, { design: {}, animLevel: 'none' } as never, 'Shop', { name: 'Shop', siteId: '3f4a1b2c-1111-4222-8333-444455556666', slug: 'shop' } as never);
+    for (const x of htmlTexts(html)) if (JP.test(x) && translateWord(known, x) === null) miss.add(`${type}｜${x}`);
+    for (const m of html.matchAll(/\s(?:placeholder|aria-label|title|alt|aria-roledescription)="([^"]*)"/g)) if (JP.test(m[1]) && translateWord(known, m[1], true) === null) miss.add(`${type}｜（属性）${m[1]}`);
+  };
+  for (const [type, def] of Object.entries(BLOCK_DEFS as unknown as Record<string, { fields: Field[] }>)) {
+    const data: Record<string, unknown> = {};
+    for (const f of def.fields) {
+      if (f.item) { const row: Record<string, unknown> = Object.fromEntries(f.item.map((i) => [i.key, val(i)])); if (type === 'contact') row.type = 'text'; if (type === 'testimonials') row.rating = 5; data[f.key] = [row, { ...row }]; } else data[f.key] = f.type === 'list' ? ['Text', '/a.webp'] : val(f);
+    }
+    if (type === 'map') data.embedUrl = 'https://www.google.com/maps/embed?x'; if (type === 'video') data.url = 'https://youtu.be/x'; if (type === 'gallery') data.images = [{ src: '/a.webp' }, { src: '/b.webp' }]; if (type === 'instagram') data.photos = ['/a.webp'];
+    run(type, data);
+    if (type === 'booking') for (const mode of ['simple', 'schedule', 'calendar']) run(type, { ...data, mode });
+    if (type === 'contact') {
+      const d = { ...data }; delete d.items;
+      run(type, { ...d, multiStep: true, typeOptions: ['A'], extraFields: ['company', 'date', 'budget', 'prefer_contact'] });
+      run(type, { ...d, items: ['name', 'email', 'tel', 'text', 'textarea', 'date', 'datetime', 'select', 'radio', 'checkbox', 'consent', 'notice'].map((x) => ({ label: 'L', type: x, required: x !== 'tel', choices: 'A\nB', url: '/p' })) });
+    }
+  }
+  // 制作の画面の中にだけ出る、見本の札（公開のページには出ない）
+  const preview = /^(?:news|shop-grid)｜/;
+  assert.deepEqual([...miss].filter((x) => !preview.test(x)), []);
 });

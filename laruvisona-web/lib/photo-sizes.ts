@@ -11,8 +11,16 @@
 export const PHOTO_STEPS = [640, 1320] as const;
 /** 小さい版を作る幅（元の幅とあまり変わらないものは作らない） */
 export const smallerWidths = (width: number): number[] => PHOTO_STEPS.filter((s) => s <= width * 0.85);
-const OWN = /^(https?:\/\/[^\s"'<>()]+\.w(\d{3,4}))\.webp$/;
+const OWN = /^((?:https?:\/|\/studio\/samples)\/[^\s"'<>()]+\.w(\d{3,4}))\.webp$/;
 const STOCK = /^(?:images|plus)\.unsplash\.com$/;
+
+/** 写真の名前に書いてある明るさ（0〜99。lib/photo-tone.ts）。書いてない写真（以前に置いたもの・よその写真）は null */
+export const photoTone = (url: string): number | null => { const m = OWN.exec(url) && /\.t(\d\d)\.w\d{3,4}\.webp$/.exec(url); return m ? Number(m[1]) : null; };
+/**
+ * 白い文字が読める（コントラスト 4.5 以上）、いちばん薄い膜の濃さ。膜の色は rgba(9,20,32)か、それより明るくない、サイトの配色の色（lib/readable.ts の veilOf）。
+ * 白との差が 4.5 になる明るさは 0.466。膜をかけた明るさ＝写真 ×（1 − 濃さ）＋ 0.075 × 濃さ
+ */
+export const veilFor = (tone: number): number => Number(Math.min(0.66, Math.max(0.16, (tone / 100 - 0.466) / (tone / 100 - 0.075) + 0.04 || 0)).toFixed(2));
 
 export type PhotoVersion = { url: string; w: number };
 /** その写真の、ある版の並び（小さい順）。1 つしか無いときは空 */

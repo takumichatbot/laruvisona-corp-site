@@ -1,15 +1,14 @@
 /*
-  HP：アクセス（Web の /laruHP/analytics と同じ数字）。2026-12-17
-  訪問数（7・30・90 日）・問い合わせ・転換率・予約・訪問数の推移・集客の流れ・アクセスの多い日。
-  数字は、今ある API（/api/sites/analytics・/api/contacts）から作る。
+  HP：アクセス（Web の /laruHP/analytics と同じ数字）。2026-12-17（2026-12-28 数え方を lib/site-numbers.ts に 1 つにまとめた）
+  訪問・問い合わせ・予約・注文（7・30・90 日）、電話・LINE・地図が押された数、つながった割合、日ごとの訪問、見られたページ、訪問の多かった日。
 */
-import { need, type Env, type Module } from '../registry';
+import { canWrite, need, type Env, type Module } from '../registry';
 import { count, toScreen, type Block, type Screen } from '../wire';
+import { changeOf, PERIODS, periodOf, TAP_NAMES, type Period, type Tap } from '@/lib/site-numbers';
+import type { NumbersReply } from '@/app/api/sites/[id]/numbers/route';
 import { siteSummary } from './common';
 
 type Day = { date: string; views: number };
-const PERIODS = ['7', '30', '90'] as const;
-type Period = typeof PERIODS[number];
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 /** グラフの棒の数を、画面に収まる数にまとめる（90 日は週ごと） */
@@ -27,50 +26,40 @@ export function bucket(days: Day[], period: Period): { labels: string[]; values:
 
 async function analyticsScreen(e: Env): Promise<Screen> {
   const site = await siteSummary(e);
-  const period: Period = (PERIODS as readonly string[]).includes(e.params.period) ? e.params.period as Period : '7';
-  const n = Number(period);
-  // 前の期間と比べるために、2 倍の日数を読む（API の上限は 90 日。90 日は比べない）
-  const span = period === '90' ? 90 : n * 2;
-  const [a, c] = await Promise.all([
-    e.api('GET', `/api/sites/analytics?days=${span}`),
-    e.api('GET', `/api/contacts?siteId=${encodeURIComponent(site.id)}&limit=1000`),
-  ]);
-  const all = (Array.isArray(need(a, 'アクセスの数字を読み込めませんでした。').data?.[site.id]) ? a.data.data[site.id] : []) as Day[];
-  const days = all.slice(-n);
-  const before = period === '90' ? [] : all.slice(0, Math.max(0, all.length - n));
-  const total = days.reduce((s, d) => s + (Number(d.views) || 0), 0);
-  const prev = before.reduce((s, d) => s + (Number(d.views) || 0), 0);
-  const change = before.length === n && prev > 0 ? Math.round(((total - prev) / prev) * 100) : null;
-  const contacts = (c.ok && Array.isArray(c.data?.contacts) ? c.data.contacts : []) as Array<{ type: string | null; created_at: string | null }>;
-  const since = e.now.getTime() - n * 86_400_000;
-  const inPeriod = contacts.filter((x) => x.created_at && new Date(x.created_at).getTime() >= since);
-  const bookings = inPeriod.filter((x) => x.type === 'booking').length;
-  const cvr = total > 0 ? ((inPeriod.length / total) * 100).toFixed(1) : '0.0';
+  const period = periodOf(e.params.period);
+  const n = need(await e.api('GET', `/api/sites/${site.id}/numbers?days=${period}`), 'アクセスの数字を読み込めませんでした。') as NumbersReply;
+  const { now, before } = n;
+  const than = (a: number, b: number) => { const c = changeOf(a, b); return c === null ? {} : { hint: `前の${period}日より ${c > 0 ? '+' : ''}${c}%` }; };
   const blocks: Block[] = [];
   if (!site.published) {
     blocks.push({ type: 'note', tone: 'warn', text: 'このサイトは、まだ公開していません。公開すると、訪問の数を数えはじめます。', action: { label: '公開の準備を見る', open: toScreen('hp.publish', { site: site.id }) } });
   }
   blocks.push({ type: 'tabs', key: 'period', label: '期間', value: period, options: PERIODS.map((p) => ({ value: p, label: `${p}日間` })) });
   blocks.push({ type: 'stats', items: [
-    { label: `訪問（${period}日）`, value: count(total), ...(change !== null ? { hint: `前の${period}日より ${change > 0 ? '+' : ''}${change}%` } : {}) },
-    { label: '問い合わせ', value: count(inPeriod.length), hint: `累計 ${count(contacts.length)} 件` },
-    { label: '問い合わせた割合', value: `${cvr}%`, hint: `訪問 ${count(total)} 回のうち` },
-    { label: '予約', value: count(bookings), hint: `問い合わせ ${count(inPeriod.length)} 件のうち` },
+    { label: `訪問（${period}日）`, value: count(now.views), ...than(now.views, before.views) },
+    { label: '問い合わせ', value: count(now.contacts), ...than(now.contacts, before.contacts), open: toScreen('hp.contacts', { site: site.id }) },
+    { label: '予約', value: count(now.bookings), ...than(now.bookings, before.bookings), open: toScreen('hp.booking', { site: site.id }) },
+    ...(now.orders + before.orders > 0 ? [{ label: '注文', value: count(now.orders), ...than(now.orders, before.orders), open: toScreen('hp.orders', { site: site.id }) }] : []),
   ] });
-  if (days.length && total > 0) {
-    const b = bucket(days.map((d) => ({ date: d.date, views: Number(d.views) || 0 })), period);
+  const kinds = Object.keys(TAP_NAMES) as Tap[];
+  blocks.push({ type: 'kv', title: '電話・LINE・地図が押された数', rows: kinds.map((k) => ({ label: TAP_NAMES[k], value: `${count(now[k])} 回` })) });
+  if (n.tapsPartial) blocks.push({ type: 'note', tone: 'info', text: '押された数は、この欄が出るようになってから数えています（それより前の分は入っていません）。' });
+  // まだ押されていないサイト：いつも見える所にボタンを出せることを案内する
+  if (site.published && !n.bar && canWrite(e.ctx) && !kinds.some((k) => now[k] > 0)) {
+    blocks.push({ type: 'note', tone: 'info', title: 'スマホの下に、ボタンを出せます', text: '電話・LINE・予約などのボタンを、どのページを読んでいるときも、画面のいちばん下に出しておけます。', action: { label: '下のボタンを決める', open: toScreen('hp.edit.bar', { site: site.id }) } });
+  }
+  if (now.views > 0) {
+    const b = bucket(n.days, period);
     blocks.push({ type: 'chart', title: period === '90' ? '週ごとの訪問' : '日ごとの訪問', kind: period === '7' ? 'bar' : 'line', unit: '回', labels: b.labels, series: [{ label: '訪問', values: b.values }] });
-  }
-  if (total === 0) blocks.push({ type: 'note', tone: 'info', text: `この ${period} 日の訪問は、まだありません。` });
-  blocks.push({ type: 'kv', title: '訪問から予約まで', rows: [
-    { label: '訪問', value: `${count(total)} 回` },
-    { label: '問い合わせ', value: `${count(inPeriod.length)} 件（訪問の ${cvr}%）` },
-    { label: '予約', value: `${count(bookings)} 件（問い合わせの ${inPeriod.length > 0 ? Math.round((bookings / inPeriod.length) * 100) : 0}%）` },
-  ] });
-  const top = [...days].filter((d) => (Number(d.views) || 0) > 0).sort((x, y) => (Number(y.views) || 0) - (Number(x.views) || 0)).slice(0, 3);
-  if (top.length) {
-    blocks.push({ type: 'kv', title: '訪問の多かった日', rows: top.map((d, i) => ({ label: `${i + 1} 位・${md(d.date)}`, value: `${count(Number(d.views) || 0)} 回` })) });
-  }
+    blocks.push({ type: 'kv', title: '訪問からのつながり', rows: [
+      { label: '訪問', value: `${count(now.views)} 回` },
+      { label: now.orders + before.orders > 0 ? '問い合わせ・予約・注文' : '問い合わせ・予約', value: `${count(now.contacts + now.bookings + now.orders)} 件` },
+      { label: 'つながった割合', value: n.rate === null ? '—' : `${n.rate.toFixed(1)}%` },
+    ] });
+  } else blocks.push({ type: 'note', tone: 'info', text: `この ${period} 日の訪問は、まだありません。` });
+  if (n.pages.length > 1) blocks.push({ type: 'kv', title: '見られたページ', rows: n.pages.map((p) => ({ label: p.name, value: `${count(p.views)} 回` })) });
+  const top = n.days.filter((d) => d.views > 0).sort((x, y) => y.views - x.views).slice(0, 3);
+  if (top.length) blocks.push({ type: 'kv', title: '訪問の多かった日', rows: top.map((d, i) => ({ label: `${i + 1} 位・${md(d.date)}`, value: `${count(d.views)} 回` })) });
   blocks.push({ type: 'kv', title: 'これまでの合計', rows: [{ label: '累計の訪問', value: `${count(site.view_count ?? 0)} 回` }] });
   return { screen: 'hp.analytics', title: 'アクセス', sub: site.name, blocks };
 }

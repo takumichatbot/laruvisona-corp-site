@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hpContext, type HpContext } from '@/lib/hp-account/context';
-import { companyChangedRefusal, companyRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { companyChangedRefusal, companyRefusal, scopeCid, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
+import { linkedFormTexts, syncSiteFormsLater } from '@/lib/hp-account/site-form-sync';
 import { aiAccessRefusal } from '@/lib/hp-account/plan';
 import Anthropic from '@anthropic-ai/sdk';
 import { readAiJson } from '@/lib/ai-access';
@@ -21,6 +22,10 @@ async function bookingNames(ctx: HpContext, siteId: string): Promise<string[]> {
   return [...(booking?.services ?? []), ...(booking?.staff ?? [])].map((x) => x?.name).filter((x): x is string => typeof x === 'string');
 }
 
+/** 公開ページの HTML に無い、訳す文：予約のメニューと担当者・LARUbot とつないだ問い合わせのフォーム（向こうの画面で足した項目も） */
+const extraTexts = async (ctx: HpContext, site: { settings_json?: unknown }, siteId: string): Promise<string[]> =>
+  (await Promise.all([bookingNames(ctx, siteId), linkedFormTexts({ id: siteId, settings_json: site.settings_json }, scopeCid(ctx.scope))])).flat();
+
 // GET /api/ai/translate?siteId= — 訳してある言葉ごとに、まだ訳していない文の数（訳したあとに増えた文章・商品・予約のメニュー）。AI は呼ばない
 export async function GET(req: Request) {
   const c = await hpContext();
@@ -34,7 +39,7 @@ export async function GET(req: Request) {
   if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   const saved = ((site.settings_json as { translations?: Record<string, SavedTranslation> } | null)?.translations) ?? {};
   const done = Object.keys(LOCALE_NAMES).filter((l) => saved[l]);
-  const texts = done.length ? collectTexts(site, await bookingNames(c.ctx, siteId)) : [];
+  const texts = done.length ? collectTexts(site, await extraTexts(c.ctx, site, siteId)) : [];
   return NextResponse.json({ left: Object.fromEntries(done.map((l) => [l, untranslatedCount(texts, saved[l])])) });
 }
 
@@ -71,7 +76,7 @@ export async function POST(req: Request) {
   if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   // 訳す文章：公開中のページに出ている文と、編集中のブロックの文（集め方・分け方・受け取り方は lib/translate-site.ts）
-  const texts = collectTexts(site, await bookingNames(c.ctx, siteId));
+  const texts = collectTexts(site, await extraTexts(c.ctx, site, siteId));
   if (!texts.length) return NextResponse.json({ error: '訳す文章が見つかりませんでした' }, { status: 400 });
   const before = (site.settings_json as { translations?: Record<string, SavedTranslation> } | null)?.translations?.[targetLocale];
   const { todo, kept } = planTranslation(texts, before);
@@ -118,6 +123,8 @@ export async function POST(req: Request) {
       break;
     }
     if (!saved.data) continue;
+    // LARUbot とつないだ問い合わせのフォームにも、この訳を渡す（訳したページで、その言葉で出る）
+    await syncSiteFormsLater(c.ctx.service(), scopeCid(c.ctx.scope), siteId, 'translated');
     return NextResponse.json({
       locale: targetLocale,
       textCount: entry.textCount,

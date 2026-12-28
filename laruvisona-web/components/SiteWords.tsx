@@ -11,7 +11,8 @@ import { translateWord, type SiteWords as Words } from '@/lib/site-words-run';
     その言葉のページがあることを上に小さく出す（日本語のお客さまの見た目は変わらない）
   words が無い（日本語のページ）ときは、何も書き替えない
 */
-const NAMES: Record<string, string> = { en: 'English', zh: '中文', ko: '한국어' };
+/** 言葉の名前（その言葉で書く） */
+export const LANG_NAMES: Record<string, string> = { ja: '日本語', en: 'English', zh: '中文', ko: '한국어' };
 const OFFER: Record<string, [string, string]> = { en: ['View this page in English', 'Close'], zh: ['查看中文页面', '关闭'], ko: ['한국어로 보기', '닫기'] };
 /** ブラウザの言葉の順に見て、勧める言葉。日本語が先にあれば出さない。訳していない言葉の人には、英語があれば英語 */
 export function offerLang(wants: readonly string[], langs: string[]): string | null {
@@ -22,7 +23,7 @@ export function offerLang(wants: readonly string[], langs: string[]): string | n
   }
   return wants.length && langs.includes('en') ? 'en' : null;
 }
-const ATTRS = ['placeholder', 'aria-label', 'title', 'alt'] as const;
+const ATTRS = ['placeholder', 'aria-label', 'title', 'alt', 'aria-roledescription'] as const;
 const KEY = 'lhp-lang';
 const SKIP = /^(SCRIPT|STYLE|TEXTAREA|NOSCRIPT)$/;
 const CARRY = /\/(?:reserve|shop)(?=$|[?#])|\/api\/hp\/scheduling\/link\?/;
@@ -86,7 +87,7 @@ export default function SiteWords({ words, langs, keep = false }: { words: Words
     return (
       <nav aria-label="Language" data-lhp-langs="" style={{ textAlign: 'center', padding: '14px 16px calc(14px + var(--lhp-cookie-h, 0px))', fontSize: 14, lineHeight: 1.6, color: '#475569', background: '#fff' }}>
         <a href="?" hrefLang="ja" lang="ja" style={link} onClick={(e) => { session.set(null); keepHash(e, ''); }}>日本語</a>
-        {langs.map((l) => (l === words.lang ? <span key={l} aria-current="true" style={{ ...link, fontWeight: 700 }}>{NAMES[l]}</span> : <a key={l} href={`?lang=${l}`} hrefLang={l} lang={l} style={link} onClick={(e) => keepHash(e, `?lang=${l}`)}>{NAMES[l]}</a>))}
+        {langs.map((l) => (l === words.lang ? <span key={l} aria-current="true" style={{ ...link, fontWeight: 700 }}>{LANG_NAMES[l]}</span> : <a key={l} href={`?lang=${l}`} hrefLang={l} lang={l} style={link} onClick={(e) => keepHash(e, `?lang=${l}`)}>{LANG_NAMES[l]}</a>))}
       </nav>
     );
   }

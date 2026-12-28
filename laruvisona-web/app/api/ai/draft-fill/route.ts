@@ -6,7 +6,7 @@ import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope'
 import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 import { CLAUDE_WRITER, claudeText } from '@/lib/ai-claude';
 import { readAiJson } from '@/lib/ai-access';
-import { FILL_SYSTEM, aboutFrom, fillPlan, fillRequest, planIsEmpty, readAnswers, resultIsEmpty, reviewFill } from '@/lib/draft-fill';
+import { FILL_SYSTEM, aboutFrom, fillParts, fillPlan, fillRequest, mergeFill, planIsEmpty, readAnswers, resultIsEmpty, reviewFill, type FillPlan, type FillResult } from '@/lib/draft-fill';
 import type { Page } from '@/types/laruHP';
 
 /** 長い答えを待つ（ひととおり書くと 20〜40 秒ほど。アプリの通信は 60 秒で切れるので、その前に答える） */
@@ -44,15 +44,22 @@ export async function POST(req: Request) {
   const about = aboutFrom({ name, industry: typeof input.industry === 'string' ? input.industry.slice(0, 40) : '', facts: input.facts, info: input.info });
   try {
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 55_000, maxRetries: 0 });
-    const message = await meteredAnthropic(c.ctx, client).messages.create({
-      model: CLAUDE_WRITER,
-      max_tokens: 8000,   // 考える分も、この中に入る
-      system: FILL_SYSTEM,
-      messages: [{ role: 'user', content: fillRequest(plan, about, read.answers) }],
-    });
-    const match = claudeText(message).match(/\{[\s\S]*\}/);
-    const result = match ? reviewFill(plan, JSON.parse(match[0]), about, read.answers) : null;
-    if (!result) throw new Error('答えの形が違います');
+    const ask = async (part: FillPlan): Promise<FillResult> => {
+      const message = await meteredAnthropic(c.ctx, client).messages.create({
+        model: CLAUDE_WRITER,
+        max_tokens: 8000,   // 考える分も、この中に入る
+        system: FILL_SYSTEM,
+        messages: [{ role: 'user', content: fillRequest(part, about, read.answers) }],
+      });
+      const match = claudeText(message).match(/\{[\s\S]*\}/);
+      const r = match ? reviewFill(part, JSON.parse(match[0]), about, read.answers) : null;
+      if (!r) throw new Error('答えの形が違います');
+      return r;
+    };
+    // ページがいくつもあるサイトは、分けて同時に頼む（lib/draft-fill.ts の fillParts）。1 つでも書けていれば、書けた分を返す（残りは、例文のまま）
+    const done = await Promise.allSettled(fillParts(plan).map(ask)), fine = done.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []));
+    if (!fine.length) throw (done[0] as PromiseRejectedResult).reason;
+    const result = mergeFill(fine);
     if (resultIsEmpty(result)) return NextResponse.json({ error: '書いてあることからは、文章を作れませんでした。もう少しくわしく書いて、お試しください。', missing: result.missing }, { status: 422 });
     return NextResponse.json({ result });
   } catch (e) {

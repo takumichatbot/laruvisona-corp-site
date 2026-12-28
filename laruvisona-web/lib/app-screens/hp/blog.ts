@@ -13,6 +13,8 @@ import {
 import { loadSite, planOf, siteIdOf, siteSummary } from './common';
 import { placeNote } from './place';
 import { widePhoto } from './photo-source';
+import { AFF_VER, cardsOfPost } from './affiliate';
+import { htmlToPost, postToHtml } from '@/lib/post-html';
 
 type Post = {
   id: string; site_id: string; title: string; content: string | null; category: string | null; image_url: string | null;
@@ -21,6 +23,8 @@ type Post = {
 /** AI記事生成を使えるプランと、月の件数（app/api/ai/blog-generate と同じ） */
 const AI_MONTHLY: Record<string, number> = { 'hp-bot-seo': 20, agency: 100 };
 const SHORT = 300;
+/** 本文を、見えるまま（見出し・太字・箇条書き・写真）直せる欄にする版。前の版のアプリでは、いままでの文字だけの欄 */
+const rich = (e: Env) => (e.ver ?? 1) >= AFF_VER;
 
 async function postsOf(e: Env, site: string): Promise<Post[]> {
   const r = await e.api('GET', `/api/sites/${site}/posts?all=true`);
@@ -107,7 +111,8 @@ async function postScreen(e: Env): Promise<Screen> {
       help: '「地域の名前＋サービスの名前＋読むと分かること」の形だと、探している人に見つけてもらいやすくなります。' },
     { key: 'category', label: 'カテゴリ', type: 'text', value: p?.category ?? 'ブログ', max: 80, readonly: !editable },
     { key: 'published_at', label: '公開日', type: 'date', value: dateOf(p?.published_at) || tokyoYmd(e.now), readonly: !editable },
-    { key: 'content', label: '本文', type: 'textarea', value: content, max: 100_000, placeholder: '記事の本文（省略可）', readonly: !editable },
+    rich(e) ? { key: 'body', label: '本文', type: 'richtext', value: postToHtml(content), readonly: !editable, ...(editable ? { help: 'もらった広告のコードを貼って保存すると、商品カードになります。' } : {}) }
+      : { key: 'content', label: '本文', type: 'textarea', value: content, max: 100_000, placeholder: '記事の本文（省略可）', readonly: !editable },
     { key: 'image_url', label: '画像（省略可）', type: 'image', file_id: p?.image_url ?? null, url: p?.image_url && /^https:\/\//.test(p.image_url) ? p.image_url : null, accept: 'image/*', max_mb: 10, readonly: !editable, ...(editable ? widePhoto(null) : {}) },
     { key: 'published', label: '公開する', type: 'toggle', value: p?.published === true, readonly: !editable || !admin,
       help: admin ? 'オンにして保存すると、サイトのお知らせに出ます。' : '公開するのは、会社の管理者だけができます（下書きとして保存できます）。' },
@@ -118,6 +123,7 @@ async function postScreen(e: Env): Promise<Screen> {
       ? { label: '保存する', method: 'POST' as const, path: doPath('blog.create', { site }) }
       : { label: '保存する', method: 'PATCH' as const, path: doPath('blog.update', { site, id: p!.id }) } } : {}),
   });
+  if (p && rich(e)) blocks.push(...await cardsOfPost(e, site, p.id, editable));
   if (p && admin) {
     blocks.push({ type: 'buttons', items: [{ label: '削除', style: 'danger', method: 'DELETE', path: doPath('blog.delete', { site, id: p.id }), then: 'back',
       confirm: { title: 'この投稿を削除しますか？', text: '削除した投稿は元に戻せません。', ok: '削除する' } }] });
@@ -140,9 +146,9 @@ function postBody(e: OpEnv, creating: boolean): Record<string, unknown> {
     if (t.length > 160) throw fieldError('title', '160 字までです。');
     body.title = t;
   }
-  const content = vText(e.values, 'content');
+  const html = vText(e.values, 'body'), content = html === undefined ? vText(e.values, 'content') : htmlToPost(html);
   if (content !== undefined) {
-    if (content.trim().length > 100_000) throw fieldError('content', '100000 字までです。');
+    if (content.trim().length > 100_000) throw fieldError(html === undefined ? 'content' : 'body', '100000 字までです。');
     body.content = content.trim() || null;
   }
   const category = vText(e.values, 'category');

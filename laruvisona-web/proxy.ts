@@ -217,6 +217,14 @@ export async function proxy(request: NextRequest) {
         headers: { 'Content-Type': 'application/xml; charset=utf-8' },
       });
     }
+    // LARU の紹介リンク（laruhp.com/r/<文字>）：来たことを覚える cookie は、登録とお申し込みをする laruvisona.jp に置くので、そちらを通ってから案内のページへ（app/laruHP/r/[code]）
+    const partner = /^\/r\/([A-Za-z0-9][A-Za-z0-9-]{2,29})\/?$/.exec(pathname);
+    if (partner) {
+      const to = new URL(LARUHP_APP_ORIGIN), where = request.nextUrl.searchParams.get('to');
+      to.pathname = `/laruHP/r/${partner[1].toLowerCase()}`;
+      if (where) to.searchParams.set('to', where.slice(0, 20));
+      return NextResponse.redirect(to, { status: 302, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+    }
     const publicRoute = internalLaruHpPath(pathname);
     if (publicRoute) {
       const to = request.nextUrl.clone();
@@ -231,7 +239,7 @@ export async function proxy(request: NextRequest) {
       return response;
     }
     // 公開画像・映像・JS/CSSだけを同じoriginで配る。制作・認証は既存originへ。
-    const staticFile = /^\/(?:lp|studio|salon|company|brand|images)\/.*\.(?:avif|webp|png|jpe?g|svg|mp4|webm|woff2?)$/i.test(pathname);
+    const staticFile = /^\/(?:lp|studio|salon|company|brand|images|partner)\/.*\.(?:avif|webp|png|jpe?g|svg|mp4|webm|woff2?)$/i.test(pathname);
     // 検索エンジンの所有権確認ファイル。これを通さないと laruhp.com を
     // Search Console に登録できず、案内サイト側の検索状況を一切測れない。
     // （laruvisona.jp では配信できているが、この分岐に無いため laruhp.com では 404 になっていた）
@@ -287,11 +295,15 @@ export async function proxy(request: NextRequest) {
   //                   正規URLへ308で転送するだけなので、
   //                   別サイトの本文がこのホストに出ることはない。
   const isLegacyPostLink = /^\/hp\/post\/[^/]+\/?$/.test(pathname);
+  // はじめの写真（制作スタジオが置く見本の写真）は、こちらの置き場所のファイル。独自ドメインのサイトでも、そのまま返す
+  //（前は、独自ドメインで開くと、見本の写真だけが出なかった。2026-12-28）
+  const isStarterPhoto = /^\/(?:studio|salon|company\/concepts)\/[\w./-]+\.(?:avif|webp|png|jpe?g)$/i.test(pathname);
   if (
     !isSystemHost &&
     !pathname.startsWith('/_next') &&
     !pathname.startsWith('/api') &&
-    !isLegacyPostLink
+    !isLegacyPostLink &&
+    !isStarterPhoto
   ) {
     // /favicon.ico（リンクの無いところから、ブラウザや道具が決まって読みに来る）は、そのサイトのアイコンを返す（会社のアイコンを出さない）
     const sitePath = pathname === '/' ? '' : pathname === '/favicon.ico' ? '/site-icon.png' : pathname;

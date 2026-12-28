@@ -9,9 +9,12 @@ import {
   uuidPattern,
   validDay,
   jstDay,
+  monthRange,
 } from "@/lib/scheduling/config";
+import { usesFixedSlots } from "@/lib/scheduling/setup";
 import { ownFacts } from "@/lib/site-own-facts";
 import { blockRows, createBlock, createShopBooking, isBlock, removeBlock } from "@/lib/scheduling/shop-booking";
+import { viaOf } from "@/lib/scheduling/ai-booking";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 /** サイトの営業時間：検索向けの情報（SEO設定）に入っていればそれを、無ければ「営業時間」の節を読む */
@@ -73,9 +76,7 @@ export async function GET(req: Request, { params }: Context) {
   let month: { month: string; days: Record<string, number> } | undefined;
   if (monthParam !== null) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) return reply({ error: "月を確認してください" }, 400);
-    const first = new Date(monthParam + "-01T00:00:00+09:00");
-    const next = new Date(first.getTime());
-    next.setUTCMonth(next.getUTCMonth() + 1);
+    const [first, next] = monthRange(monthParam);
     const rows = await auth.db
       .from("hp_appointments")
       .select("starts_at,status")
@@ -98,6 +99,15 @@ export async function GET(req: Request, { params }: Context) {
     const own = await auth.db.from("sites").select("blocks_json,settings_json").eq("id", id).maybeSingle();
     first = firstSchedule(own.error ? [] : siteHours(own.data));
   }
+  // ?old=1：前の「固定枠カレンダー」を使っているサイトか（Web の予約管理が、前の画面への入口を出すかを決める）。読めないときは、入口を隠さない
+  let old: boolean | undefined;
+  if (query.get("old") === "1") {
+    const own = await auth.db.from("sites").select("slot:data->bookingConfig->slots->0,blocks_json").eq("id", id).maybeSingle();
+    const row = own.data as { slot?: unknown; blocks_json?: unknown } | null;
+    old = !!own.error || !!row?.slot || usesFixedSlots(row?.blocks_json);
+  }
+  // AI の電話・チャットが受けた予約の印（DB の段 20 が無いうちは空）
+  const via = await viaOf(auth.db, id, (appointments.data || []).filter((a) => !isBlock(a)).map((a) => String(a.id)));
   return reply({
     site: auth.site,
     config: calendar.data?.config || first?.config,
@@ -105,11 +115,12 @@ export async function GET(req: Request, { params }: Context) {
     version: calendar.data?.version || 0,
     day,
     // request_hash は、受け付けない時間をまとめるためだけに読む（画面には渡さない）
-    appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined })),
+    appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined, ...(via[a.id] ? { via: via[a.id] } : {}) })),
     // お店の人が決めた「受け付けない時間」（lib/scheduling/shop-booking.ts）
     blocks: blockRows(appointments.data || []),
     events: events.data,
     ...(month ? { month } : {}),
+    ...(old === undefined ? {} : { old }),
   });
 }
 export async function PUT(req: Request, { params }: Context) {

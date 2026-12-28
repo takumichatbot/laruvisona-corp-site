@@ -11,8 +11,10 @@
 //     POST /api/hp/v1/store/subscriptions         アプリ内課金：定期購入の状態の反映          hp.store.write
 //     POST /api/hp/v1/store/credits               アプリ内課金：LARU CALL の追加の件数        hp.store.write
 //     GET・POST /api/hp/v1/companies/{cid}/clients・PATCH …/clients/{cid}  エージェンシーのクライアントの会社  hp.clients.write（「Web の返事 10」の 2 章）
+//     GET  /api/hp/v1/companies/{cid}/schedules   日程調整のリンクの一覧（「打ち合わせの予約」の節で選ぶ）     hp.schedules.read（「Web の返事 15」の 5 章。scope の名前は確認中）
 //     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
+import { parseMeetings, type MeetingLinks } from '../meetings';
 import { hpKeysFromEnv, type HpKey } from './hp-keys';
 import { larubotConfigFromEnv } from './larubot-token';
 import { HP_SERVER_CLIENT_ID, HP_SERVER_SCOPE, clientCredentials, larubotEndpoints, OAuthError, type LarubotEndpoints } from './oauth-client';
@@ -96,6 +98,8 @@ export function parseClients(r: Record<string, unknown>): RemoteClients {
 
 /* ── サイトの問い合わせの欄にする Web フォーム（larubot の「Web の返事 12」・2026-12-27） ── */
 export const FORMS_SCOPE = 'hp.forms.write';
+/** 日程調整のリンクの一覧。scope の名前は、larubot の「Web の返事 15」に書いてなかったので確認中（文書 035 の 6 章）。別の名前なら、ここだけ直す */
+export const SCHEDULES_SCOPE = 'hp.schedules.read';
 export type RemoteForm = {
   /** 部品（<laru-form form-id>）に渡す番号 */
   id: string; ref: string; active: boolean;
@@ -109,15 +113,18 @@ export type RemoteForm = {
   credit: boolean | null;
   /** 届いた数と、いちばん新しい時刻（中身は返らない） */
   receipts: { total: number; lastAt: string | null } | null;
+  /** いまの題・ボタンの文字・送ったあとの文（答えに入っていなければ null） */
+  words: { title: string | null; button: string | null; message: string | null };
 };
 export function parseForm(r: Record<string, unknown>): { created: boolean; form: RemoteForm } {
-  const f = objOf(r.form), n = objOf(f.receipts), link = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 500) : '');
+  const f = objOf(r.form), n = objOf(f.receipts), said = (v: unknown) => (typeof v === 'string' ? v : null), link = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 500) : '');
   if (typeof f.id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(f.id)) throw new LarubotApiError('invalid_response', 200);
   return { created: r.created === true, form: { id: f.id, ref: typeof f.ref === 'string' ? f.ref : '', active: f.active !== false, editUrl: link(f.edit_url), inboxUrl: link(f.inbox_url),
     fields: Array.isArray(f.fields) ? f.fields.map(objOf) : null, fieldsRev: typeof f.fields_rev === 'string' || typeof f.fields_rev === 'number' ? f.fields_rev : null,
     notify: Array.isArray(objOf(f.notify).emails) ? (objOf(f.notify).emails as unknown[]).filter((x): x is string => typeof x === 'string' && !!x) : null,
     credit: typeof objOf(f.credit).on === 'boolean' ? objOf(f.credit).on as boolean : null,
-    receipts: typeof n.total === 'number' && n.total >= 0 ? { total: n.total, lastAt: typeof n.last_at === 'string' && Number.isFinite(Date.parse(n.last_at)) ? n.last_at : null } : null } };
+    receipts: typeof n.total === 'number' && n.total >= 0 ? { total: n.total, lastAt: typeof n.last_at === 'string' && Number.isFinite(Date.parse(n.last_at)) ? n.last_at : null } : null,
+    words: { title: said(f.title), button: said(f.button), message: said(objOf(f.after).message) } } };
 }
 
 const STATUS_BATCH = 500;
@@ -233,6 +240,10 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
     async deleteForm(cid: string, ref: string): Promise<void> {
       try { await call(formPath(cid, ref), { method: 'DELETE' }, { scope: FORMS_SCOPE, timeout: 8_000 }); }
       catch (e) { if (!(e instanceof LarubotApiError && e.status === 404)) throw e; }
+    },
+    /** 日程調整のリンクの一覧（1 本も無い会社は空）。画面で待っているので、短く待つ */
+    async meetings(cid: string): Promise<MeetingLinks> {
+      return parseMeetings(await call(`/companies/${encodeURIComponent(cid)}/schedules`, { method: 'GET' }, { scope: SCHEDULES_SCOPE, timeout: 6_000 }));
     },
     /** 消えた（閉じた・larubot に無い）会社の cid を、送った順で返す。500 件ずつ送る */
     async companiesGone(cids: string[]): Promise<string[]> {

@@ -40,7 +40,7 @@ const PREVIEW_BRIDGE = `<script data-lhp-studio-bridge="">
     st.textContent = [
       '#lhp-cookie-banner{display:none!important}',
       '[data-lhp-block]{outline-offset:-2px}',
-      '[data-lhp-block]:hover{outline:2px dashed rgba(37,99,235,.55)}',
+      '[data-lhp-block]:hover,.lhp-bar:hover{outline:2px dashed rgba(37,99,235,.55)}',
       '[data-lhp-studio-selected]{outline:3px solid #2563eb !important}',
       'html{scroll-behavior:auto}'
     ].join('');
@@ -49,7 +49,13 @@ const PREVIEW_BRIDGE = `<script data-lhp-studio-bridge="">
     document.addEventListener('click', function(e){
       var t = e.target;
       var act = t && t.closest ? t.closest('a,button') : null;
+      if (act && act.classList.contains('lhp-nav-toggle')) return;   /* スマホのメニューの開け閉めは、そのまま動かす */
       if (act) { e.preventDefault(); e.stopPropagation(); }
+      /* メニュー（ページが いくつもあるサイト）：そのページを開いて直せるように、名前だけを知らせる */
+      var to = act && act.closest('#lhp-navbar') ? act.getAttribute('data-page') : '';
+      if (to) { send({ type: 'page', id: to }); return; }
+      /* スマホの下に出すボタン（サイト全体の設定。lib/quick-bar.ts） */
+      if (act && act.closest('.lhp-bar')) { send({ type: 'select', id: '', kind: 'bar' }); return; }
       var holder = t && t.closest ? t.closest('[data-lhp-block]') : null;
       if (holder) send({ type: 'select', id: holder.getAttribute('data-lhp-block') || '', kind: t.closest('img,picture') ? 'image' : act ? 'button' : 'text' });
     }, true);
@@ -72,7 +78,15 @@ const PREVIEW_BRIDGE = `<script data-lhp-studio-bridge="">
       for (var i = 0; i < prev.length; i++) prev[i].removeAttribute('data-lhp-studio-selected');
       if (!d.id) return;
       var el = document.querySelector('[data-lhp-block="' + String(d.id).replace(/["\\\\]/g, '\\\\$&') + '"]');
-      if (el) { el.setAttribute('data-lhp-studio-selected', ''); if(d.scroll !== false) { var target=d.focus==='image' ? el.querySelector('img') : d.focus==='text' ? el.querySelector('h1,h2,h3') : el; (target||el).scrollIntoView({ block: d.align === 'start' ? 'start' : 'center', behavior: 'auto' }); } }
+      if (!el) return;
+      el.setAttribute('data-lhp-studio-selected', '');
+      if (d.scroll === false) return;
+      /* 上に貼り付いているメニューの下に、節の頭から見せる。節の頭から出して見出し（写真）まで入らないときだけ、見出しに合わせる */
+      var target = d.focus === 'image' ? el.querySelector('img') : d.focus === 'text' ? el.querySelector('h1,h2,h3') : null;
+      var bar = document.getElementById('lhp-navbar') || document.querySelector('.lhp-nav-sticky');
+      var off = bar ? bar.offsetHeight : 0, room = window.innerHeight - off, a = el.getBoundingClientRect(), b = (target || el).getBoundingClientRect();
+      var to = d.align !== 'start' && a.height < room * 0.8 ? a.top - (room - a.height) / 2 : !target || b.bottom - a.top <= room ? a.top : b.top - 20;
+      window.scrollTo(0, Math.max(0, window.pageYOffset + to - off));
     }
   });
 

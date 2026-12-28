@@ -10,6 +10,8 @@ import { escapeHtml, jsonForScript } from '@/lib/safe-markup';
 import type { SiteDesign } from '@/lib/site-design';
 import { articleUrl, listUrl, type ContentArticle, type ContentItem } from '@/lib/hp-seo-content';
 import { LARU_ARTICLE_CSS_MIN } from '@/lib/laru-article-css';
+import { BAR_CSS, BAR_JS } from '@/lib/quick-bar';
+import { trackingFor } from '@/lib/analytics-contract';
 
 export interface PageSite {
   base: string;
@@ -17,6 +19,10 @@ export interface PageSite {
   icon?: string;
   design: SiteDesign | null;
   fontFamily: string;
+  /** スマホの下に出すボタン（公開したサイトと同じもの。lib/quick-bar.ts の siteBar）。検索から記事に直接来た人が、そのまま電話や予約へ進めるように */
+  bar?: string;
+  /** サイトの名前（URL の /hp/<slug>）。訪問の数を記録するため（検索から記事に直接来た人も、サイトの訪問に数える） */
+  slug?: string;
 }
 
 const e = (s: unknown) => escapeHtml(String(s ?? ''));
@@ -75,11 +81,13 @@ ${o.canonical ? `<link rel="canonical" href="${e(o.canonical)}">` : ''}${o.site.
 ${o.og.published ? `<meta property="article:published_time" content="${e(o.og.published)}">` : ''}${o.og.modified ? `<meta property="article:modified_time" content="${e(o.og.modified)}">` : ''}
 <meta name="twitter:card" content="${o.og.image ? 'summary_large_image' : 'summary'}">
 <script type="application/ld+json">${jsonForScript(o.ld)}</script>
-<style>${css(o.site)}${o.parts ? LARU_ARTICLE_CSS_MIN : ''}</style></head>`;
+<style>${css(o.site)}${o.parts ? LARU_ARTICLE_CSS_MIN : ''}${o.site.bar ? `:root{--lhp-d-bg:var(--bg);--lhp-d-ink:var(--ink);--lhp-d-line:var(--line)}${BAR_CSS}` : ''}</style></head>`;
 }
 
 const topBar = (site: PageSite) => `<header class="top"><div class="w"><a href="${e(site.base)}">${e(site.siteName)}</a></div></header>`;
 const footer = (site: PageSite) => `<footer class="foot"><a href="${e(site.base)}">← ${e(site.siteName)} のトップへ</a></footer>`;
+const barTail = (site: PageSite) => (site.bar ? `${site.bar}<script>${BAR_JS}</script>` : '');
+const track = (site: PageSite, path: string) => { const js = trackingFor(site.slug, path); return js ? `<script>${js}</script>` : ''; };
 const breadcrumbLd = (site: PageSite, tail?: { name: string; url: string }) => ({
   '@context': 'https://schema.org', '@type': 'BreadcrumbList',
   itemListElement: [
@@ -120,7 +128,7 @@ export function articlePageHtml(input: { site: PageSite; article: ContentArticle
 ${article.thumbnailUrl && !article.leadImageUrl ? `<img class="thumb" src="${e(article.thumbnailUrl)}" alt="" width="480" height="270" fetchpriority="high" decoding="async">` : ''}
 <div class="body">${article.html}</div></article>
 <section class="more" aria-label="ほかの記事">${related.length ? `<h2>ほかの記事</h2><ul>${related.map((x) => `<li><a href="${e(articleUrl(site.base, x.slug))}">${e(x.title)}</a></li>`).join('')}</ul>` : ''}<p><a href="${e(listUrl(site.base))}">記事の一覧へ</a></p></section>
-${footer(site)}</main></body></html>`;
+${footer(site)}</main>${barTail(site)}${track(site, `/articles/${article.slug}`)}</body></html>`;
 }
 
 /** 記事一覧のページ */
@@ -144,7 +152,7 @@ ${items.length ? `<ul class="list">${items.map((x) => {
     return `<li class="card">${x.thumbnailUrl ? `<a class="img" href="${href}" tabindex="-1" aria-hidden="true"><img src="${e(x.thumbnailUrl)}" alt="" width="640" height="360" loading="lazy" decoding="async"></a>` : ''}<h2><a href="${href}">${e(x.title)}</a></h2>${x.metaDescription ? `<p>${e(clip(x.metaDescription, 120))}</p>` : ''}${x.updatedAt || x.publishedAt ? `<time datetime="${e(x.updatedAt || x.publishedAt)}">${e(jaDate(x.updatedAt || x.publishedAt))}</time>` : ''}</li>`;
   }).join('')}</ul>` : `<p class="empty">まだ記事はありません。<br><a href="${e(site.base)}">${e(site.siteName)} のトップへ</a></p>`}
 ${prev || next ? `<nav class="pager" aria-label="ページ送り">${prev ? `<a href="${e(prev)}" rel="prev">← 前のページ</a>` : '<span></span>'}${next ? `<a href="${e(next)}" rel="next">次のページ →</a>` : ''}</nav>` : ''}
-${footer(site)}</main></body></html>`;
+${footer(site)}</main>${barTail(site)}${track(site, '/articles')}</body></html>`;
 }
 
 /** 404 / 410 / 503 の小さなページ（検索に載せない） */

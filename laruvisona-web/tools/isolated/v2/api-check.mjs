@@ -12,6 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { mintToken, mintSecurityEvent, subFor } from './fake-larubot.mjs';
 import { mintInternalToken } from './token-bridge.mjs';
+import { roomy } from './roomy.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
@@ -26,6 +27,7 @@ const SECRET = fs.readFileSync(path.join(STATE, 'internal-jwt-secret'), 'utf8').
 let okCount = 0;
 const failures = [];
 async function check(name, fn) {
+  await roomy(STATE);
   try { await fn(); okCount++; console.log(`OK｜${name}`); }
   catch (e) { failures.push(name); console.log(`NG｜${name}｜${e.message}`); }
 }

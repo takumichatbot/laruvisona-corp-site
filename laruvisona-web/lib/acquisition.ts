@@ -3,7 +3,7 @@
 
   - 残すのは source / medium / campaign と、最初に入ったページのパスだけ。
     個人を特定できる値は扱わない。
-  - 残す先は auth の user_metadata（登録時に business_name・referred_by を
+  - 残す先は auth の user_metadata（登録時に business_name を
     入れているのと同じ場所）。新しいテーブル・列は作らない。
   - 「登録直前の外部流入」を残す。直接の訪問（参照元なし）では上書きしない。
     GA4 の「最後の非直接クリック」と同じ考え方で、GA4 と照らし合わせやすい。

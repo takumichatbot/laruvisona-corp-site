@@ -1,0 +1,52 @@
+/* 制作スタジオの「ページ」（components/studio/PageList.tsx） */
+.pl{padding:12px 10px 12px;border-bottom:1px solid #e6ebf3}
+.pl button{cursor:pointer}
+.pl button:focus-visible,.pl input:focus-visible{outline:2px solid #4a68db;outline-offset:1px}
+.pl-head{display:flex;justify-content:space-between;align-items:center;padding:0 4px 6px;font-size:12px;font-weight:700;color:#3d4c65}
+.pl-head span:last-child{font-size:10px;font-weight:400;color:#64728a}
+.pl-list{margin:0;padding:0;list-style:none;max-height:36vh;overflow-y:auto}
+.pl-list li{display:flex;align-items:stretch;border-radius:8px}
+.pl-list li[data-current]{background:#edf1ff}
+.pl-open{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:1px;min-height:44px;padding:6px 6px 6px 10px;border:0;background:none;text-align:left;line-height:1.5}
+.pl-open :is(strong,small){max-width:100%}
+.pl-open strong{font-size:12.5px;font-weight:600;color:#33435c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-list li[data-current] .pl-open strong{color:#2847b4;font-weight:700}
+.pl-open small{font-size:10px;color:#66748c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-set{flex:none;display:grid;place-items:center;width:36px;border:0;border-radius:8px;background:none;color:#7a879c}
+.pl-set:hover,.pl-set[aria-expanded=true]{color:#2847b4;background:#dfe6fd}
+.pl-add{display:flex;align-items:center;gap:6px;min-height:38px;margin-top:4px;padding:0 10px;border:0;border-radius:8px;background:none;color:#2847b4;font-size:12px;font-weight:700}
+.pl-add:hover{background:#f1f4fe}
+.pl-form{margin-top:8px;padding:12px;border:1px solid #d6dff2;border-radius:10px;background:#f8faff}
+.pl-form>b{display:block;margin-bottom:8px;font-size:12px;color:#33435c}
+.pl-form label{display:block;margin-bottom:10px;font-size:11px;font-weight:700;color:#4a5a75}
+.pl-form input{width:100%;min-height:40px;margin-top:4px;padding:8px 10px;border:1px solid #cfd8e6;border-radius:7px;background:#fff;color:#1f2d42;font-size:13px;font-weight:400}
+.pl-form input[aria-invalid]{border-color:#c93a3a}
+.pl-url{display:flex;align-items:center;gap:6px}
+.pl-url i{margin-top:4px;font-style:normal;font-weight:400;color:#66748c}
+.pl-form small{display:block;margin-top:5px;font-size:10px;font-weight:400;line-height:1.7;color:#5f6d84;overflow-wrap:anywhere}
+.pl-error{margin:0 0 10px;font-size:11px;line-height:1.7;color:#b02a2a}
+.pl-actions{display:flex;gap:8px}
+.pl-actions button{min-height:38px;padding:0 14px;border:1px solid #cfd8e6;border-radius:8px;background:#fff;color:#4a5a75;font-size:12px;font-weight:700}
+.pl-actions .pl-do{border-color:#3557c7;background:#3557c7;color:#fff}
+.pl-actions .pl-do:disabled{opacity:.45;cursor:default}
+.pl-more{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid #e0e7f4}
+.pl-more button{display:flex;align-items:center;gap:4px;min-height:34px;padding:0 9px;border:0;border-radius:7px;background:none;color:#4a5a75;font-size:11px}
+.pl-more button:hover:not(:disabled){background:#e9eefb}
+.pl-more button:disabled{opacity:.35;cursor:default}
+.pl-more .pl-delete{color:#b02a2a}
+/* スマホ：下の「ページの中身」の中では、横に並べて、節の一覧をすぐ下に見せる */
+@media(max-width:900px){
+  .pl{padding:4px 6px 12px}
+  .pl-head{font-size:13px}
+  .pl-list{display:flex;gap:6px;max-height:none;padding-bottom:4px;overflow-x:auto;overflow-y:hidden}
+  .pl-list li{flex:none;border:1px solid #dbe3f1}
+  .pl-list li[data-current]{border-color:#9fb2ee}
+  .pl-open{min-height:50px;padding:6px 14px}
+  .pl-list li[data-current] .pl-open{padding-right:4px}
+  .pl-open strong{font-size:13px}
+  .pl-list li:not([data-current]) .pl-set{display:none}
+  .pl-set{width:44px}
+  .pl-add{min-height:44px;font-size:13px}
+  .pl-form input{min-height:46px;font-size:16px}
+  .pl-actions button,.pl-more button{min-height:44px;font-size:13px}
+}

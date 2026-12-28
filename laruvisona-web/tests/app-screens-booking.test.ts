@@ -32,6 +32,12 @@ const failOf = async (p: Promise<unknown>): Promise<AppFail> => { try { await p;
 const list = (sc: Screen, id: string) => sc.blocks.find((b) => b.type === 'list' && b.id === id) as Extract<Block, { type: 'list' }> | undefined;
 const form = (sc: Screen) => sc.blocks.find((b) => b.type === 'form') as Extract<Block, { type: 'form' }>;
 
+test('受付の設定：来店のあとのメールへの入口がある（自動で届くメールの説明も）', async () => {
+  const sc = await hpRegistry.screen('hp.booking', envOf('admin', { tab: 'settings' }).env);
+  assert.deepEqual(list(sc, 'mails')?.items.map((r) => r.open), [{ screen: 'hp.sequences', params: { site: SITE } }]);
+  assert.ok(sc.blocks.some((b) => b.type === 'text' && /前の日・2 時間前/.test(b.text)));
+});
+
 test('予約一覧：電話の予約・受け付けない時間を入れる口（今日から先の日・書ける人だけ）。変更の行から、その 1 件へ', async () => {
   const sc = await hpRegistry.screen('hp.booking', envOf('member', { date: '2026-12-28' }).env);
   assert.deepEqual(list(sc, 'appointments')?.add?.open, { screen: 'hp.booking.add', params: { site: SITE, date: '2026-12-28' } });
@@ -80,7 +86,24 @@ test('予約の 1 件：番号で読む（日時が変わったあとの知ら�
 
 test('設置・共有：予約の欄を置いても、公開し直すまでは「済み」にしない', async () => {
   const site = (changes: boolean | null) => (c: Call) => (c.path.startsWith(`/api/sites/${SITE}?`) || c.path === `/api/sites/${SITE}` ? ok({ site: { id: SITE, name: '店', slug: 'a', published: true, blocks_json: [{ id: 'b', type: 'booking', data: { mode: 'schedule' } }], settings_json: {} }, content_version: 'v', unpublished_changes: changes }) : undefined);
-  const step = async (changes: boolean | null) => ((await hpRegistry.screen('hp.booking', envOf('admin', { tab: 'share' }, site(changes)).env)).blocks.find((b) => b.type === 'steps') as Extract<Block, { type: 'steps' }>).items[1];
+  const step = async (changes: boolean | null) => ((await hpRegistry.screen('hp.booking', envOf('admin', { tab: 'share' }, site(changes)).env)).blocks.find((b) => b.type === 'steps') as Extract<Block, { type: 'steps' }>).items[2];
   assert.deepEqual([(await step(true)).done, (await step(false)).done, (await step(null)).done], [false, true, true]);
   assert.match((await step(true)).text ?? '', /公開し直すと出ます/);
+});
+
+test('予約の欄を用意する：予約の節が 2 枚目のページにあれば、その節の受け方を替える（1 ページ目に、もう 1 つ足さない）。受け付けの前に公開しても、行き止まりにならない順番', async () => {
+  const pages = [{ id: 'p1', name: 'はじめに', path: '/', blocks: [{ id: 'h', type: 'hero', data: { heading: '店' } }] }, { id: 'p2', name: 'ご予約', path: '/yoyaku', blocks: [{ id: 'b', type: 'booking', data: { mode: 'simple', heading: 'ご予約', buttonColor: '#123456' } }] }];
+  const site = (blocks: unknown, on = false) => (c: Call) => (c.method === 'GET' && c.path.split('?')[0] === `/api/sites/${SITE}` ? ok({ site: { id: SITE, name: '店', slug: 'a', published: true, blocks_json: blocks, settings_json: {} }, content_version: 'v1', unpublished_changes: false })
+    : c.method === 'GET' && c.path.startsWith(`/api/sites/${SITE}/schedule`) ? ok({ site: { id: SITE, name: '店', slug: 'a', custom_domain: null, published: true }, config: { ...defaultSchedule(), enabled: on }, version: 2, appointments: [], blocks: [], events: [] }) : c.method === 'PUT' ? ok({ ok: true }) : undefined);
+  const steps = async (blocks: unknown) => ((await hpRegistry.screen('hp.booking', envOf('admin', { tab: 'share' }, site(blocks)).env)).blocks.find((b) => b.type === 'steps') as Extract<Block, { type: 'steps' }>).items;
+  const before = await steps({ v: 2, pages }); assert.deepEqual(before.map((x) => [x.title, x.done, x.action?.label]), [['受付の設定を決める', true, undefined], ['受け付けを始める', false, '受付ルールへ'], ['予約の欄を置いて、サイトを公開する', false, '予約の欄を切り替える']]);
+  assert.match(before[2].text ?? '', /サイトの予約の欄を、空いている時間から選ぶ形に替えます/); assert.equal((await steps({ v: 2, pages: [pages[0]] }))[2].action?.label, '予約の欄を置く');
+  const a = envOf('admin', {}, site({ v: 2, pages })); await hpRegistry.run('booking.install', 'POST', op(a.env));
+  const put = a.calls.find((c) => c.method === 'PUT')!.body as { blocks_json: { pages: typeof pages }; expected_version: string };
+  assert.equal(put.expected_version, 'v1'); assert.deepEqual(put.blocks_json.pages.map((p) => p.blocks.length), [1, 1]); assert.deepEqual(put.blocks_json.pages[1].blocks[0].data, { mode: 'schedule', heading: 'ご予約', buttonColor: '#123456' });
+  // 公開の準備：その形の欄があるのに、受け付けていなければ知らせて、予約管理へ進める
+  const none = { data: null, error: null }, table: object = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok_: (v: unknown) => void) => ok_(none) : () => table) }), db = { from: () => table, rpc: async () => none };
+  const publish = (on: boolean) => { const { env } = envOf('admin', {}, site(put.blocks_json, on)); return { ...env, ctx: { ...env.ctx, db, service: () => db } as unknown as HpContext }; };
+  const ready = async (on: boolean) => ((await hpRegistry.screen('hp.publish', publish(on))).blocks.find((b) => b.type === 'steps' && /影響が出る/.test(b.title ?? '')) as Extract<Block, { type: 'steps' }>).items.find((x) => /予約/.test(x.title));
+  const off = await ready(false); assert.deepEqual([off?.title, off?.done, off?.action?.label, off?.action?.open], ['予約の受け付けが、始まっていません', false, '予約管理を開く', { screen: 'hp.booking', params: { site: SITE, tab: 'share' } }]); assert.equal((await ready(true))?.done, true);
 });
