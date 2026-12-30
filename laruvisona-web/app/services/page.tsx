@@ -8,6 +8,7 @@ import { serviceOffersLd, breadcrumbLd } from '@/lib/organization-ld';
 import { COMPANY_PHONE } from '@/lib/company-contact';
 import { DEV_PRICES as P, incl, priced } from '@/lib/dev-prices';
 import { priceText } from '@/lib/consumption-tax';
+import { SETS_LIVE } from '@/lib/set-plans';
 import DevEstimate from '@/components/company/DevEstimate';
 import EstimateCarry from '@/components/company/EstimateCarry';
 import { FLASTAL_OPERATOR, WORK_KIND } from '@/lib/work-kind';
@@ -140,14 +141,16 @@ const SERVICES: {
 ];
 
 // 用途ごとの専用ページ（自社サービス）。会社サイトでは説明を重ねず、ここから送る。
-const PRODUCT_ROUTES = [
+const PRODUCT_ROUTES: { need: string; name: string; href: string }[] = [
+  // 法人向けのセットは、公開してから（lib/set-plans.ts）
+  ...(SETS_LIVE ? [{ need: '電話・問い合わせ・ホームページ・記事を、まとめて任せたい', name: '法人向けセット（LARU HP・LARUbot・LARU CALL・LARU SEO を 1 つの契約で）', href: '/sets' }] : []),
   { need: 'AIチャットボットで問い合わせに応対したい', name: 'LARUbot（larubot.tokyo）', href: 'https://larubot.tokyo/larubot' },
   // LARU OS は LARUbot の機能（単独の商品ではない）。2026-10-22 に専用ページ（画面・使い方・対象プラン）を公開
   { need: 'Webで受けた相談を、担当者が引き継いで続けたい', name: '相談の続き・返信のお知らせ（LARU OS）・LARUbotの機能', href: 'https://larubot.tokyo/laru-os' },
   { need: '会社の電話をAIに受けてほしい', name: 'LARU CALL（ラルコール）・AI電話受付・LARUbotとは別サービス', href: 'https://larubot.tokyo/laru-call' },
   { need: '月額でホームページを作って自分で更新したい', name: 'LARU HP（laruhp.com）', href: 'https://laruhp.com/' },
   { need: 'SEO記事を継続して出したい', name: 'LARU SEO（LARUbotのオプション）', href: 'https://larubot.tokyo/laru-seo' },
-] as const;
+];
 
 // 登録なしで使える、自社の無料の道具
 const FREE_TOOLS = [

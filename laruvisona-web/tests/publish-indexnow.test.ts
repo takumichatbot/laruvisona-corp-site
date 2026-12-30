@@ -24,32 +24,22 @@ import { bareSource } from './helpers/bare-source';
 
 const read = (p: string) => bareSource(fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 
-test('公開したら、知らせに行く', () => {
+test('公開したら、知らせに行く。はじめての公開は、2 ページ目から先も', () => {
   const route = read('app/api/sites/[id]/publish/route.ts');
-  assert.match(route, /import \{ submitIndexNow \} from '@\/lib\/indexnow';/);
-  assert.match(route, /const sent = await submitIndexNow\(new URL\(canonical\)\.host, \[canonical\]\);/,
-    '送っていない');
+  assert.match(route, /import \{ pingPages \} from '@\/lib\/search-ping';/);
+  assert.match(route, /const paths = \['\/', \.\.\.\(site\.published \? \[\] : publicPages\(html\)\.map\(\(p\) => p\.path\)\)\];/);
+  assert.match(route, /const sent = await pingPages\(\{ \.\.\.site, slug: updated\.slug, published: true \}, paths\);/, '送っていない');
 });
 
 test('送れなくても、公開は成功にする', () => {
   // 外の都合で公開が失敗したら、本末転倒。
   const route = read('app/api/sites/[id]/publish/route.ts');
-  const at = route.indexOf('const canonical = canonicalBase(');
+  const at = route.indexOf("const paths = ['/'");
   const block = route.slice(at, route.indexOf('return NextResponse.json({', at));
+  assert.ok(at > 0);
   assert.doesNotMatch(block, /return NextResponse\.json\([^)]*status: 5/, '送信の失敗で公開を落としている');
   assert.doesNotMatch(block, /throw /, '送信の失敗で投げている');
   assert.match(block, /console\.error\('\[publish\] IndexNow へ送れませんでした:'/, '失敗を黙っている');
-});
-
-test('独自ドメインは送らない。ただし黙って落とさない', () => {
-  /*
-    IndexNow は「そのドメインに鍵ファイルがあること」で持ち主を確かめる。
-    顧客の独自ドメインにこちらはファイルを置けないので、送れない。
-  */
-  const route = read('app/api/sites/[id]/publish/route.ts');
-  assert.match(route, /if \(site\.custom_domain\) \{/);
-  assert.match(route, /indexnow = 'skipped_custom_domain';/);
-  assert.match(route, /console\.warn\('\[publish\] 独自ドメインのため IndexNow へ送れません:'/);
 });
 
 test('結果を応答に出す（あとから追えるように）', () => {

@@ -204,6 +204,15 @@ await check('配信を止めた方：LARUbot のメールで止めた方には�
   const mine = async () => (await people()).find((p) => p.emails.includes('haru@example.net'))?.mail; eq(await mine(), true, 'はじめ');
   const stop = hrefs((await inbox())[0].html).find((x) => x[1] === '配信を停止する')[0]; assert((await api(stop)).text.includes('配信を停止しました'), '配信停止'); await until(async () => (await mine()) === false, '名簿でも止まる');
   eq((await pub('/api/newsletter/subscribe', { siteId: SITE, email: 'haru@example.net', name: '春' })).status, 200, 'もう一度登録'); await until(async () => (await mine()) === true, '名簿でも戻る');
+  // LARUbot のメールで止めた方も、サイトでもう一度登録すると、また届く
+  const tometa = async () => (await people()).find((p) => p.emails.includes('tometa@example.net'))?.mail; eq(await tometa(), false, '止めたまま'); eq((await pub('/api/newsletter/subscribe', { siteId: SITE, email: 'tometa@example.net', name: '' })).status, 200, 'もう一度登録'); await until(async () => (await tometa()) === true, 'LARUbot のメールで止めた方も戻る');
+  // ニュースレターに登録しただけの方（名簿にいない）：止めると、LARUbot にも伝わる。名簿には入らない
+  const alone = async () => ((await (await fetch(`${LARUBOT}/__test/customers`)).json()).alone ?? []).filter((x) => x.cid === CO).map((x) => x.email); eq((await pub('/api/newsletter/subscribe', { siteId: SITE, email: 'dake@example.net', name: '' })).status, 200, '登録だけ'); await clear();
+  eq((await send()).status, 200, '送る'); const his = (await inbox()).find((m) => m.to[0] === 'dake@example.net'); assert(his, 'ニュースレターだけの方に届く'); assert((await api(hrefs(his.html).find((x) => x[1] === '配信を停止する')[0])).text.includes('配信を停止しました'), '配信停止'); await until(async () => (await alone()).includes('dake@example.net'), 'LARUbot にも伝わる'); assert(!(await people()).some((p) => p.emails.includes('dake@example.net')), '名簿には入らない');
+  // 伝えられなかったとき：控えておいて、毎日の処理で送り直す
+  await bot({ down: true }); eq((await pub('/api/newsletter/subscribe', { siteId: SITE, email: 'dake@example.net', name: '' })).status, 200, 'LARUbot が答えなくても、登録はできる'); const left = async () => (await svc(`/sites?id=eq.${SITE}&select=settings_json`))[0].settings_json.laruMailLeft?.length ?? 0; await until(async () => (await left()) === 1, '控え'); await bot({ down: false });
+  eq((await cron('/api/cron/customers', ADMIN)).json?.mail, { sent: 1, left: 0 }, '送り直し'); eq([(await alone()).includes('dake@example.net'), await left()], [false, 0], '戻って、控えは消える');
+  await svc(`/newsletter_subscribers?site_id=eq.${SITE}&email=in.(dake@example.net,tometa@example.net)`, { method: 'DELETE' });
   await svc(`/newsletter_subscribers?site_id=eq.${SITE}&email=eq.haru@example.net`, { method: 'DELETE' }); await svc(`/contacts?site_id=eq.${SITE}&email=in.(tometa@example.net,haru@example.net)`, { method: 'DELETE' }); await bot({ reset: true }); await clear();
 });
 

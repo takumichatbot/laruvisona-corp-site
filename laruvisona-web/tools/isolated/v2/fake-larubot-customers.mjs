@@ -4,17 +4,24 @@
         { ref, deleted: true } で、その 1 件を消す（ほかの記録がある方は残る）・mail（お知らせのメールを送ってよいか）・move（段階・タグ・メモ・連絡する日の引っ越し）
     DELETE …/customers/<ref>・POST …/customers/look { refs } ・POST …/mail/stopped { emails }
   同じ人：メールアドレスか電話番号が同じ。会社の人が名簿で変えた物は、move では変わらない。LARUbot のメールで止めた方は、mail: true でも戻らない
+  ニュースレターだけの方（「Web の返事 23」の 3 章）：{ ref: 'subscriber:…', email, mail, again? }。kind・at は要らず、名簿には入れない（customer: null）。again（もう一度登録した時刻）より前に止めたものは、LARUbot のメールで止めた方でも戻る
   試験の口（本物には無い）：POST /__test/customers { reset }・{ down }（503）・{ stop: [cid, email] }（LARUbot のメールで止めた）・{ edit: { cid, ref, stage, tags, memo, follow, follow_note } }（会社の人が名簿で変えた）
       GET /__test/customers … 入っている物（会社ごと）・人・呼ばれた回数・聞かれたメールアドレスの数
 */
 const KINDS = ['inquiry', 'booking', 'order', 'member'], text = (v, max) => typeof v === 'string' && [...v].length <= max;
 export function createCustomers({ exists = () => true } = {}) {
-  const empty = () => ({ by: new Map(), people: new Map(), calls: 0, asked: 0, down: false, seq: 40 });
+  const empty = () => ({ by: new Map(), people: new Map(), alone: new Map(), calls: 0, asked: 0, down: false, seq: 40 });
   let db = empty();
   const bad = (x) => {
     const out = {};
     if (typeof x?.ref !== 'string' || !/^[A-Za-z0-9_.:-]{1,64}$/.test(x.ref)) out.ref = '形がちがいます';
     if (x?.deleted === true) return Object.keys(out).length ? out : null;
+    if (String(x?.ref).startsWith('subscriber:')) {
+      if (!x.email) out.email = 'メールアドレスが要ります';
+      if (typeof x.mail !== 'boolean') out.mail = 'true か false';
+      if (x.again !== undefined && (x.mail !== true || !Number.isFinite(Date.parse(x.again)))) out.again = '時刻の形';
+      return Object.keys(out).length ? out : null;
+    }
     if (!KINDS.includes(x?.kind)) out.kind = '知らない種類';
     if (!Number.isFinite(Date.parse(x?.at ?? ''))) out.at = '時刻の形';
     if (!x?.email && !x?.phone) out.email = 'メールアドレスか電話番号が要ります';
@@ -31,7 +38,15 @@ export function createCustomers({ exists = () => true } = {}) {
   const personOf = (cid, x) => peopleOf(cid).find((p) => (x.email && p.emails.has(mailOf(x.email))) || (telOf(x.phone) && p.phones.has(telOf(x.phone))));
   const holder = (cid, ref) => peopleOf(cid).find((p) => p.refs.has(ref));
   const drop = (cid, ref) => { db.by.get(cid)?.delete(ref); const p = holder(cid, ref); if (!p) return null; p.refs.delete(ref); if (p.refs.size) return p.id; db.people.set(cid, peopleOf(cid).filter((x) => x !== p)); return null; };
+  /** 名簿に入れない方の、止めた・もう一度登録した。同じメールアドレスの方が名簿にいれば、その方にも効く */
+  const choice = (cid, x) => {
+    const e = mailOf(x.email), p = peopleOf(cid).find((y) => y.emails.has(e)), alone = db.alone.get(cid) ?? new Set(); db.alone.set(cid, alone);
+    if (!x.mail) { if (p) p.mail = false; else alone.add(e); } else if (x.again === undefined) { if (p) p.mail = !p.stoppedHere; alone.delete(e); }
+    else if (!p || !p.stoppedAt || Date.parse(x.again) >= p.stoppedAt) { if (p) { p.mail = true; p.stoppedHere = false; } alone.delete(e); }
+    return { ref: x.ref, ok: true, created: false, customer: null, mail: p ? p.mail : !alone.has(e) };
+  };
   const put = (cid, x) => {
+    if (String(x.ref).startsWith('subscriber:')) return choice(cid, x);
     const mine = db.by.get(cid) ?? new Map(), made = !mine.has(x.ref); db.by.set(cid, mine); mine.set(x.ref, x);
     let p = holder(cid, x.ref) ?? personOf(cid, x);
     if (!p) { p = { id: ++db.seq, emails: new Set(), phones: new Set(), refs: new Set(), stage: x.kind === 'inquiry' ? '見込み客' : '顧客', tags: [], memo: '', follow: '', follow_note: '', touched: new Set(), mail: true, stoppedHere: false }; peopleOf(cid).push(p); }
@@ -45,11 +60,11 @@ export function createCustomers({ exists = () => true } = {}) {
     test: (b) => {
       if (b.reset) db = empty();
       if ('down' in b) db.down = b.down;
-      if (b.stop) { const p = peopleOf(b.stop[0]).find((x) => x.emails.has(mailOf(b.stop[1]))); if (p) { p.mail = false; p.stoppedHere = true; } return { ok: !!p }; }
+      if (b.stop) { const p = peopleOf(b.stop[0]).find((x) => x.emails.has(mailOf(b.stop[1]))); if (p) { p.mail = false; p.stoppedHere = true; p.stoppedAt = Date.now(); } return { ok: !!p }; }
       if (b.edit) { const { cid, ref, ...v } = b.edit, p = holder(cid, ref); if (p) for (const [k, x] of Object.entries(v)) { p[k] = x; p.touched.add(k); } return { ok: !!p }; }
       return { ok: true };
     },
-    state: () => ({ calls: db.calls, asked: db.asked, items: [...db.by.entries()].flatMap(([cid, m]) => [...m.values()].map((x) => ({ cid, ...x }))), people: [...db.people.entries()].flatMap(([cid, l]) => l.map((p) => ({ cid, id: p.id, emails: [...p.emails], phones: [...p.phones], refs: [...p.refs], stage: p.stage, tags: p.tags, memo: p.memo, follow: p.follow, mail: p.mail }))) }),
+    state: () => ({ calls: db.calls, asked: db.asked, items: [...db.by.entries()].flatMap(([cid, m]) => [...m.values()].map((x) => ({ cid, ...x }))), people: [...db.people.entries()].flatMap(([cid, l]) => l.map((p) => ({ cid, id: p.id, emails: [...p.emails], phones: [...p.phones], refs: [...p.refs], stage: p.stage, tags: p.tags, memo: p.memo, follow: p.follow, mail: p.mail }))), alone: [...db.alone.entries()].flatMap(([cid, s]) => [...s].map((email) => ({ cid, email }))) }),
     /** path：customers・customers/look・customers/<ref>・mail/stopped */
     server(cid, body, path = 'customers', method = 'POST') {
       db.calls++;
@@ -58,7 +73,7 @@ export function createCustomers({ exists = () => true } = {}) {
       if (path === 'mail/stopped' && method === 'POST') {
         if (!Array.isArray(body?.emails) || !body.emails.length || body.emails.length > 1000) return [400, { error: 'invalid_request', error_description: '1〜1,000 件' }];
         db.asked += body.emails.length; const ask = new Set(body.emails.map(mailOf));
-        return [200, { stopped: peopleOf(cid).filter((p) => !p.mail).flatMap((p) => [...p.emails]).filter((e) => ask.has(e)) }];
+        return [200, { stopped: [...peopleOf(cid).filter((p) => !p.mail).flatMap((p) => [...p.emails]), ...(db.alone.get(cid) ?? [])].filter((e) => ask.has(e)) }];
       }
       if (path === 'customers/look' && method === 'POST') {
         if (!Array.isArray(body?.refs) || !body.refs.length || body.refs.length > 100) return [400, { error: 'invalid_request', error_description: '1〜100 件' }];

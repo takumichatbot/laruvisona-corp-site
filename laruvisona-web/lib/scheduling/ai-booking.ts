@@ -78,16 +78,27 @@ async function slotsOn(db: Db, h: BookingHome, day: string, service: string, sta
   catch (e) { throw down('空きを読めません', e as { code?: string; message?: string }); }
 }
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** except：いま変えようとしている予約の番号（その予約の時間を、空いているものとして見る。「1 時間だけ遅く」が、その場で決められる。「Web の返事 23」の 4 章）。このお店の、生きている予約だけ */
+async function exceptOf(db: Db, h: BookingHome, id: unknown): Promise<string | null> {
+  if (id === undefined || id === null || id === '') return null;
+  const say = () => bad('except', '変える予約の番号（except）を確かめてください');
+  if (typeof id !== 'string' || !uuidPattern.test(id)) throw say();
+  const r = await db.from('hp_appointments').select('id').eq('site_id', h.site.id).eq('id', id).eq('status', 'confirmed').neq('service_id', BLOCK).maybeSingle();
+  if (r.error) throw down('予約を読めません', r.error);
+  if (!r.data) throw say();
+  return id;
+}
 /** 空いている時間（from から days 日。14 日まで）。days：空きの無かった日と、その理由。1 つも無いときは、次に空いている日 */
-export async function openSlots(db: Db, h: BookingHome, o: { service: unknown; from?: unknown; days?: unknown; staff?: unknown; party?: unknown }): Promise<{ slots: Slot[]; days: Array<{ date: string; why: DayWhy }>; next_open_day: string | null }> {
+export async function openSlots(db: Db, h: BookingHome, o: { service: unknown; from?: unknown; days?: unknown; staff?: unknown; party?: unknown; except?: unknown }): Promise<{ slots: Slot[]; days: Array<{ date: string; why: DayWhy }>; next_open_day: string | null }> {
   const s = serviceOf(h, o.service), staff = staffOf(s, o.staff), party = partyIn(s, o.party), today = jstDay(), from = o.from ? String(o.from) : today, days = o.days === undefined || o.days === null || o.days === '' ? 7 : Number(o.days);
   if (!validDay(from)) throw bad('from', '日付は、2027-01-06 の形で入れてください');
   if (!Number.isInteger(days) || days < 1 || days > 14) throw bad('days', '日数は、1 から 14 までです');
   if (!h.open) return { slots: [], days: [], next_open_day: null };
+  const ignore = await exceptOf(db, h, o.except);
   const list = Array.from({ length: days }, (_, i) => addDays(from, i)).filter((d) => d >= today), slots: Slot[] = [];
-  for (let i = 0; i < list.length; i += 5) slots.push(...(await Promise.all(list.slice(i, i + 5).map((d) => slotsOn(db, h, d, s.id, staff, party)))).flat());
+  for (let i = 0; i < list.length; i += 5) slots.push(...(await Promise.all(list.slice(i, i + 5).map((d) => slotsOn(db, h, d, s.id, staff, party, ignore)))).flat());
   const some = new Set(slots.map((x) => x.start.slice(0, 10))), none = list.filter((d) => !some.has(d)).map((date) => ({ date, why: whyNone(h.config, s.id, staff, date) }));
-  return { slots, days: none, next_open_day: slots.length ? null : await nextOpenDay(db, h.site.id, h.config, { serviceId: s.id, staffId: staff, from: list.at(-1) ? addDays(list.at(-1)!, 1) : today, party }) };
+  return { slots, days: none, next_open_day: slots.length ? null : await nextOpenDay(db, h.site.id, h.config, { serviceId: s.id, staffId: staff, from: list.at(-1) ? addDays(list.at(-1)!, 1) : today, ignore, party }) };
 }
 /** 埋まっていたとき：近い空きを 3 つ（その日の近い順 → 次に空いている日） */
 async function near(db: Db, h: BookingHome, service: string, staff: string, at: string, party: number | null, ignore: string | null = null): Promise<Slot[]> {

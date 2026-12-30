@@ -65,7 +65,7 @@ export function useFormSamples(blocks: Block[], forms: ContactForms): Record<str
     const out: Record<string, Data> = {};
     for (const b of blocks) {
       const f = b.type === 'contact' && formVia(b.data) === 'larubot' ? forms.states[b.id]?.form : null;
-      if (f) out[b.id] = { ...f.definition, button: formButton(b.data as Data), ...(creditOff(b.data) ? {} : { credit: { text: 'by LARU', url: 'https://larubot.tokyo/' } }) };
+      if (f) out[b.id] = { ...f.definition, button: formButton(b.data as Data), ...(creditOff(b.data) ? {} : { credit: { text: 'フォーム by LARU', url: 'https://larubot.tokyo/' } }) };
     }
     return out;
   }, [blocks, forms.states]);
@@ -119,7 +119,7 @@ export default function ContactDelivery({ siteId, block, state, meetings, saved,
           <label className={`flex items-center gap-2 text-[13px] ${state?.paid ? 'cursor-pointer text-slate-700' : 'text-slate-400'}`}>
             <input type="checkbox" checked={creditOff(data)} disabled={!state?.paid} className="h-4 w-4 accent-sky-600"
               onChange={(e) => { const { hideCredit, ...rest } = data; void hideCredit; onData(e.target.checked ? { ...rest, hideCredit: true } : rest); }} />
-            <span>フォームの下の「by LARU」を消す{state?.paid ? '' : '（有料プランの方が選べます）'}</span>
+            <span>フォームの下の「フォーム by LARU」を消す{state?.paid ? '' : '（有料プランの方が選べます）'}</span>
           </label>
           <div className={box} data-link-state={form ? 'on' : 'off'}>
             {form && saved ? (<>

@@ -28,6 +28,8 @@ export default function SettingsPage() {
   const searchParams = useSearchParams();
 
   const [plan, setPlan] = useState<string | null>(null);
+  /** 法人向けのセットを使っているときの名前 */
+  const [setName, setSetName] = useState<string | null>(null);
   // カード（Web）で払っている会社だけ、値段を出す。アプリのストアで払っている会社は、値段がちがう
   const [byCard, setByCard] = useState(false);
   // エージェンシーのクライアントの会社：契約はエージェンシーの会社のもの（変更・お支払いは出さない）
@@ -74,6 +76,7 @@ export default function SettingsPage() {
       // 契約と設定は /api/account/profile（LARU アカウントの形では、いま開いている会社の契約）
       const profile = await readProfile().catch(() => null);
       setPlan(profile?.plan ?? null);
+      setSetName(profile?.set?.label ?? null);
       setByCard(!!profile?.billed_by_card);
       setClientCompany(profile?.client_company ?? null);
       if (profile?.brand_logo_url) setBrandLogoUrl(profile.brand_logo_url);
@@ -422,8 +425,8 @@ export default function SettingsPage() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <div className={`inline-flex items-center gap-2 border rounded-lg px-3 py-2 text-sm font-bold ${PLAN_LABELS[plan]?.color ?? 'text-gray-600 bg-gray-50 border-gray-200'}`}>
-                    {PLAN_LABELS[plan]?.name ?? plan}
-                    {byCard && PLAN_LABELS[plan] && <span className="font-normal text-xs opacity-70">{perMonthText(PLAN_LABELS[plan].price)}</span>}
+                    {setName ?? PLAN_LABELS[plan]?.name ?? plan}
+                    {!setName && byCard && PLAN_LABELS[plan] && <span className="font-normal text-xs opacity-70">{perMonthText(PLAN_LABELS[plan].price)}</span>}
                   </div>
                   <div className="flex gap-2 flex-wrap">
                     {plan === 'agency' && (
@@ -431,8 +434,8 @@ export default function SettingsPage() {
                         代理店管理
                       </Link>
                     )}
-                    <Link href="/laruHP/plans" className="text-xs text-sky-600 hover:text-sky-500 border border-sky-200 rounded-lg px-3 py-2 transition-colors">
-                      プラン変更
+                    <Link href={setName ? '/laruHP/set' : '/laruHP/plans'} className="text-xs text-sky-600 hover:text-sky-500 border border-sky-200 rounded-lg px-3 py-2 transition-colors">
+                      {setName ? 'セットの変更' : 'プラン変更'}
                     </Link>
                     <button
                       onClick={openBillingPortal}

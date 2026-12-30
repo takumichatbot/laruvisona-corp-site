@@ -4,6 +4,7 @@
 //     Google … Play Developer API（GOOGLE_PLAY_SERVICE_ACCOUNT_JSON）
 //     Apple  … App Store Server API（APPLE_IAP_KEY_ID・APPLE_IAP_ISSUER_ID・APPLE_IAP_PRIVATE_KEY）。無ければ、渡せていないものを送り直すだけ
 // - 渡せていない追加の件数（LARU CALL）も送り直す
+// - Web（Stripe）・請求書の契約の知らせで、larubot へ渡せなかったものも送り直す（lib/hp-account/contract-notice.ts）
 // - ?unsent=1：渡せなかった分だけを、控えのまま送り直す（ストアへは聞かない）。server.js が 5 分ごとに呼ぶ（買った直後の、反映されない時間を短くする）
 import { NextResponse } from 'next/server';
 import { AppStoreServerAPIClient, Environment } from '@apple/app-store-server-library';
@@ -14,6 +15,7 @@ import { byAppleProductId, byGoogleProduct, CONSUMABLES } from '@/lib/store/cata
 import { applyCredits, applySubscription, liveSubscriptions, retryableNow, unsentCredits, unsentSubscriptions } from '@/lib/store/gateway';
 import type { StoreSnapshot } from '@/lib/store/snapshot';
 import { gatewayDepsFromEnv, notFound } from '@/lib/store/server';
+import { resendContracts } from '@/lib/hp-account/contract-notice';
 
 function appleApi(environment: 'production' | 'sandbox'): AppStoreServerAPIClient | null {
   const { APPLE_IAP_KEY_ID: keyId, APPLE_IAP_ISSUER_ID: issuerId, APPLE_IAP_PRIVATE_KEY: key } = process.env;
@@ -35,7 +37,7 @@ export async function POST(req: Request) {
   if (!deps) return notFound();
   const google = googleConfigFromEnv();
   const unsentOnly = new URL(req.url).searchParams.get('unsent') === '1';
-  const counts = { checked: 0, refreshed: 0, resent: 0, failed: 0, credits_resent: 0 };
+  const counts = { checked: 0, refreshed: 0, resent: 0, failed: 0, credits_resent: 0, contracts_resent: 0 };
   try {
     for (const row of unsentOnly ? (await unsentSubscriptions(deps.db)).filter((r) => retryableNow(r)) : await liveSubscriptions(deps.db)) {
       counts.checked++;
@@ -76,6 +78,9 @@ export async function POST(req: Request) {
       counts.credits_resent++;
       if (!r.ok || r.error) counts.failed++;
     }
+    const contracts = await resendContracts(deps, unsentOnly);
+    if (!contracts) throw new Error('contracts');
+    counts.contracts_resent = contracts.sent; counts.failed += contracts.tried - contracts.sent;
   } catch (e) {
     console.error('[cron/store-reconcile] 控えを読めません:', e instanceof Error ? e.message : e);
     return NextResponse.json({ error: 'unavailable', ...counts }, { status: 503 });

@@ -28,7 +28,7 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
     const u = new URL(r.request().url()), cors = { 'access-control-allow-origin': '*' };
     if (u.pathname === '/static/form.js') return r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', headers: cors, body: script });
     if (r.request().method() !== 'GET') { posts.push(`${r.request().method()} ${u.pathname}`); return r.abort(); }
-    if (/^\/f\/[^/]+\/embed\.json$/.test(u.pathname)) return r.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: cors, body: JSON.stringify({ id: u.pathname.split('/')[2], title: 'お問い合わせ・無料相談', description: '', button: '送信する', theme: { accent: '#2470c8' }, credit: { text: 'by LARU', url: 'https://larubot.tokyo/' }, fields: [{ key: 'name', type: 'text', label: 'お名前', required: true }, { key: 'email', type: 'email', label: 'メールアドレス', required: true }, { key: 'message', type: 'textarea', label: 'お問い合わせ内容', required: true }] }) });
+    if (/^\/f\/[^/]+\/embed\.json$/.test(u.pathname)) return r.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: cors, body: JSON.stringify({ id: u.pathname.split('/')[2], title: 'お問い合わせ・無料相談', description: '', button: '送信する', theme: { accent: '#2470c8' }, credit: { text: 'フォーム by LARU', url: 'https://larubot.tokyo/' }, fields: [{ key: 'name', type: 'text', label: 'お名前', required: true }, { key: 'email', type: 'email', label: 'メールアドレス', required: true }, { key: 'message', type: 'textarea', label: 'お問い合わせ内容', required: true }] }) });
     return r.abort();   // チャットの窓などは、ここでは読み込まない
   });
   await ctx.route(/fonts\.g|googletagmanager|google-analytics|cdnjs\.cloudflare\.com/, (r) => r.abort());

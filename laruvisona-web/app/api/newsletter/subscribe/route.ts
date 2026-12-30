@@ -23,8 +23,6 @@ export async function POST(req: Request) {
   if (rate === 'unavailable') return NextResponse.json({ error: '登録受付を確認できません。時間をおいてください' }, { status: 503 });
   const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', input.siteId).eq('published', true).single();
   if (siteError || !site) return NextResponse.json({ error: '公開中のサイトが見つかりません' }, { status: 404 });
-  // 前に止めた方が、自分でもう一度登録した：LARUbot の名簿にも伝える（lib/mail-stop.ts）
-  const was = await service.from('newsletter_subscribers').select('unsubscribed_at').eq('site_id', input.siteId).eq('email', input.email).maybeSingle();
   const { error } = await service.from('newsletter_subscribers').upsert({
     site_id: input.siteId,
     email: input.email,
@@ -36,7 +34,8 @@ export async function POST(req: Request) {
     logError('newsletter/subscribe', error);
     return NextResponse.json({ error: '登録に失敗しました。時間をおいて再度お試しください' }, { status: 500 });
   }
-  if (was.data?.unsubscribed_at) await mailChoiceSoon(service, input.siteId, input.email, true);
+  // LARUbot にも伝える：前に（LARUbot のメールで）止めた方が、自分でもう一度登録したら、また届くように（lib/mail-stop.ts）
+  await mailChoiceSoon(service, input.siteId, input.email, true);
   return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
 }
 

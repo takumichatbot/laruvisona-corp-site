@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
 import CompanyExperience from "@/components/immersive/CompanyExperience";
 import BrandFonts from "@/components/BrandFonts";
+import { SETS, SETS_LIVE } from "@/lib/set-plans";
+import { shownWord, shownYen } from "@/lib/consumption-tax";
+
+/** 「目的から選ぶ」に足す 1 行：法人向けのセット（公開してから。lib/set-plans.ts） */
+const SET_ROUTE = SETS_LIVE
+  ? [{ id: "set", need: "ぜんぶ、まとめて使う", name: "法人向けセット", note: `LARU HP・LARUbot・LARU CALL・LARU SEO を、1 つの契約で。月 ${shownYen(SETS[0].monthly)}円（${shownWord()}）から。`, href: "/sets", link: "3つのセットを見る" }]
+  : [];
 
 export const metadata: Metadata = {
   title: "株式会社LaruVisona | 創造を、実装する。",
@@ -21,7 +28,7 @@ export default function Home() {
   return (
     <>
       <BrandFonts />
-      <CompanyExperience />
+      <CompanyExperience extraRoutes={SET_ROUTE} />
     </>
   );
 }

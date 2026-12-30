@@ -375,6 +375,19 @@ app.prepare().then(() => {
   setTimeout(triggerAutoPosts, 75 * 1000).unref();
   setInterval(triggerAutoPosts, 10 * 60 * 1000).unref();
 
+  // 出た・直ったブログの記事を、検索エンジンへ知らせる（IndexNow）。10分ごと（lib/search-ping.ts）。送ったときだけログに残す
+  async function triggerSearchPing() {
+    if (dev || !process.env.ADMIN_SECRET) return;
+    try {
+      const r = await fetch(`${SELF}/api/cron/search-ping`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.ADMIN_SECRET}` }, signal: AbortSignal.timeout(55000) });
+      const text = (await r.text()).slice(0, 200);
+      if (!r.ok) console.warn('[cron] search-ping:', r.status);
+      else if (!/"posts":0\b/.test(text)) console.log(`[cron] search-ping ${text}`);
+    } catch (e) { console.warn('[cron] search-ping error:', e?.message); }
+  }
+  setTimeout(triggerSearchPing, 105 * 1000).unref();
+  setInterval(triggerSearchPing, 10 * 60 * 1000).unref();
+
   // デプロイ後の一括再公開: html-export の EXPORT_VERSION が上がっていたら、
   // 古いバージョンの published_html だけを作り直す。
   //

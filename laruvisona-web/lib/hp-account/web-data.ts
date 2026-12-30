@@ -24,6 +24,8 @@ export type AccountProfile = {
   subscription_status: string | null;
   contract_ends_at: string | null;
   billed_by_card: boolean;
+  /** 法人向けのセットを使っているとき（plan は「HP + Bot + SEO」） */
+  set?: { id: string; label: string };
   business_name: string | null;
   brand_logo_url: string | null;
   agency: { brand_name: string | null; logo_url: string | null; accent: string | null; admin_domain: string | null } | null;

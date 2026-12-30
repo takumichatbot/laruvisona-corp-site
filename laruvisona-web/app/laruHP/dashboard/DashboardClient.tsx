@@ -60,6 +60,8 @@ interface Profile {
   agency_accent?: string | null;
   /** エージェンシーのクライアントの会社（契約は、エージェンシーの会社のもの） */
   client_company?: { staff?: boolean | null } | null;
+  /** 法人向けのセットの名前（使っているときだけ） */
+  set_label?: string | null;
 }
 
 const INDUSTRY_LABEL: Record<string, string> = {
@@ -388,7 +390,7 @@ export default function DashboardPage() {
         business_name: p.business_name, subscription_status: p.subscription_status ?? 'inactive', plan: p.plan,
         contract_ends_at: p.contract_ends_at, stripe_customer_id: null,
         agency_brand_name: p.agency?.brand_name ?? null, agency_logo_url: p.agency?.logo_url ?? null, agency_accent: p.agency?.accent ?? null,
-        client_company: p.client_company ?? null,
+        client_company: p.client_company ?? null, set_label: p.set?.label ?? null,
       }));
       profileP.catch(() => {});
 
@@ -2376,7 +2378,17 @@ export default function DashboardPage() {
               </div>
               {/* 何を契約していて、何が自動で付いているか（lib/laru-entitlement.ts が正。内部名は出さない） */}
               <div className="text-xs text-gray-600 space-y-0.5 mb-1.5">
-                <div>プラン: <strong className="text-gray-900">{isAdmin ? '運営アカウント（確認用）' : (contracted?.name ?? '未契約')}</strong></div>
+                <div>プラン: <strong className="text-gray-900">{isAdmin ? '運営アカウント（確認用）' : (contracted ? profile?.set_label ?? contracted.name : '未契約')}</strong></div>
+                {contracted && profile?.set_label ? (
+                  /* 法人向けのセット：電話・チャット・記事の中身は、LARUbot の画面で見る（回数や本数は、セットごとに違う） */
+                  <>
+                    <div>電話（LARU CALL）・AIチャット（LARUbot）・記事（LARU SEO）: セットに入っています</div>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1">
+                      <a href="https://larubot.tokyo/dashboard" target="_blank" rel="noopener noreferrer" className="text-sky-700 underline">電話・チャット・記事の画面を開く</a>
+                      <Link href="/laruHP/set" className="text-gray-500 underline">セットの変更</Link>
+                    </div>
+                  </>
+                ) : (<>
                 <div>AIチャット: {contracted?.bot ? `${contracted.bot}（公開サイトへ自動で設置）` : '未契約'}</div>
                 <div>LARU SEO: {contracted?.seo ? `あり（記事は月${HP_SEO_ARTICLES_PER_MONTH}本まで・公開サイトの「コラム」へ自動で表示）` : '未契約'}</div>
                 {/* 相談の続き（LARU OS）は LARUbot の機能。HP 側では状態を持たないので、使えるかどうかの案内だけ（lib/laruhp-facts.ts OS_BY_BOT） */}
@@ -2396,6 +2408,7 @@ export default function DashboardPage() {
                   <a href={SUITE_LINKS.call} target="_blank" rel="noopener noreferrer" className="text-gray-500 underline">LARU CALL を見る</a>
                   {(contracted?.bot || contracted?.seo) && <Link href="/laruHP/contact" className="text-gray-500 underline">通常版への切り替え・記事を増やしたい場合はご相談ください</Link>}
                 </div>
+                </>)}
               </div>
               {effectiveStatus === 'active' && profile?.contract_ends_at && (
                 <p className="text-gray-500 text-xs">

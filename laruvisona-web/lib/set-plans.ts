@@ -3,13 +3,13 @@
   値段と中身は、オーナーの決定（12/30「割引を小さくする」）。1 つずつの契約は、そのまま残す。
   ・額は税別で持つ（LARU HP の料金と同じ。画面は税込を大きく。lib/consumption-tax.ts）
   ・各サービスの中身は、公開している料金のページと同じ（larubot.tokyo/pricing・/laru-call・lib/laruhp-facts.ts。12/30 に確かめた）。変わったら、ここも直す
-  ・SETS_LIVE：公開してよいか。larubot が、電話 1 件の原価（セットの値段で赤字にならないこと）と、権利の受け取り方を確かめたら true にする。
-    それまで /sets は 404（隔離の確かめでは LARUHP_SETS_PREVIEW=1 で見る）。true にすると、案内のリンクとサイトマップにも出る
+  ・SETS_LIVE：公開しているか。false にすると、/sets と申し込みの画面は 404 になり、案内のリンクとサイトマップからも消える（隔離の確かめでは LARUHP_SETS_PREVIEW=1 で見る）
+    2026-12-31 に公開（larubot の「Web の返事 23」：電話 1 件の原価は平均 約 20 円・長めに見て 34 円。いちばん大きいセットの 300 件でも、値段の 1 割ほど）
 */
 import { MONTHLY } from './laruhp-facts';
 import { shown } from './consumption-tax';
 
-export const SETS_LIVE = false;
+export const SETS_LIVE = true;
 
 export type SetId = 'set-lite' | 'set-standard' | 'set-pro';
 export type SetService = 'hp' | 'chat' | 'call' | 'seo';
@@ -65,10 +65,35 @@ export const SETS: SetPlan[] = [
   },
 ];
 
+/*
+  契約の持ち方（LARU HP の側）：
+  ・LARU HP の機能は「HP + Bot + SEO」と同じ（サイト 3 つ・多言語・ブログの下書き）。会社の契約の控えの plan も、この名前で持つ
+    （LARU HP の中の「このプランで使えるか」の判定を、セットのために増やさない）
+  ・どのセットかは、同じ控えの features.set に置く（lib/hp-account/stripe-company.ts が、Stripe の契約から写す）
+*/
+export const SET_HP_PLAN = 'hp-bot-seo';
+/** 電話が月の件数をこえた分の、1 件の値段（税別。税込 88円）。請求は lib/hp-account/call-over.ts */
+export const SET_OVER_YEN = 80;
+/** 申し込んだあと、はじめに開く画面（larubot。質問に答えて進む初期設定。「Web の返事 23」の 2 章） */
+export const SET_START: Readonly<Record<Exclude<SetService, 'hp'>, string>> = {
+  call: 'https://larubot.tokyo/call-next/start', chat: 'https://larubot.tokyo/start/bot', seo: 'https://larubot.tokyo/start/seo',
+};
+export const setById = (id: unknown): SetPlan | null => SETS.find((s) => s.id === id) ?? null;
+/** 契約の名前（設定・アプリ・メール） */
+export const setLabel = (s: Pick<SetPlan, 'name'>): string => `法人向けセット（${s.name}）`;
+/** 会社の契約の控えから、いま使っているセット。アプリ（ストア）の契約に替わったあとの、前の印は見ない */
+export function setOfPlan(row: { plan?: string | null; features?: unknown; billing_source?: string | null } | null | undefined): SetPlan | null {
+  if (!row || row.plan !== SET_HP_PLAN || row.billing_source === 'app_store' || row.billing_source === 'google_play') return null;
+  const f = row.features;
+  return f && typeof f === 'object' && !Array.isArray(f) ? setById((f as Record<string, unknown>).set) : null;
+}
+
 /** 1 つずつより、月にいくら安いか（税込） */
 export const savingOf = (s: SetPlan): number => s.singles - shown(s.monthly, true);
 /** 年払い（税別）。10 か月分 */
 export const annualOf = (s: SetPlan): number => s.monthly * 10;
+/** お支払い 1 回の額（税別）。Stripe の値段と同じ */
+export const setAmount = (s: SetPlan, billing: 'monthly' | 'annual'): number => (billing === 'annual' ? annualOf(s) : s.monthly);
 
 /** くらべる表。値は、ライト・スタンダード・プロの順。true：使える／false：なし */
 export const SET_ROWS: Array<{ service: SetService; head: string; rows: Array<{ label: string; values: [string | boolean, string | boolean, string | boolean] }> }> = [
@@ -94,11 +119,12 @@ export const SET_ROWS: Array<{ service: SetService; head: string; rows: Array<{ 
 
 /** 契約の決まり（画面に出す文） */
 export const SET_TERMS: Array<{ t: string; d: string }> = [
-  { t: 'はじめの月は無料', d: '電話は 30 件まで。2 か月目からお支払いです。最低 6 か月のご契約になります。' },
-  { t: '年払いは、2 か月分お得', d: '12 か月分を、10 か月分の値段で。' },
+  // 30 件は、larubot が数えて止める（はじめてセットになった日から 30 日。払い方に関係なく、1 社 1 回。「Web の返事 23」の 2 章）
+  { t: 'はじめの月は無料', d: '電話は 30 件まで（こえた分は、留守番電話で受けます）。2 か月目からお支払いです。最低 6 か月のご契約になります。' },
+  { t: '年払いは、2 か月分お得', d: '12 か月分を、10 か月分の値段で。はじめの 30 日の電話は、30 件までです。' },
   { t: '請求書払い（銀行振込）', d: '年払いのときに使えます。カードは要りません。' },
   { t: 'いまの契約から替えられる', d: 'いま別々に使っている分は、残りの日数を日割りで差し引きます。' },
-  { t: '電話が、月の件数をこえたら', d: '止めずに受けます。こえた分は、1 件 88円（税込）です。' },
+  { t: '電話が、月の件数をこえたら', d: '2 か月目からは、止めずに受けます。こえた分は、1 件 88円（税込）です。' },
   { t: '電話番号の用意代', d: '新しい番号を用意するときに、はじめの 1 回だけ 1,100円（税込）をいただきます。' },
 ];
 

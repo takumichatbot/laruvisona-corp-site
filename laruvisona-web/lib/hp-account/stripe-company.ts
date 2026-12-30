@@ -7,6 +7,8 @@
     Stripe へ読み直してから写す（届く順が前後しても、今の状態を書く）。写したら larubot へ権利の連携（アプリ内課金と同じ）
   ・値段の確かめ・初月無料のクーポンの確かめ・最低利用期間のお支払いの管理は、今の形（app/api/stripe/*）と同じ決まり
   ・Stripe の料金の設定（値段・クーポン）は、ここでは変えない（読むだけ）
+  ・法人向けのセット（lib/set-plans.ts。2026-12-30）：同じ 1 つの定期購入。会社の契約の控えは「HP + Bot + SEO」＋どのセットか（features.set）。
+    値段は lib/hp-account/stripe-set.ts が用意し、larubot へは、セットの名前（set-lite など）で権利を知らせる
 */
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -25,13 +27,22 @@ import { subscriptionPeriodEnd, subscriptionStartedAt } from '@/lib/stripe-shape
 import { hasServiceAccess } from '@/lib/subscription-access';
 import { hpServerClientFromEnv, type HpServerClient } from '@/lib/laru-auth/hp-server-client';
 import { postgrestConfigFromEnv, serviceDb } from '@/lib/db/postgrest';
-import { companiesWithStripe, companyStripeRow, saveCompanyPlan, type CompanyStripeRow } from '@/lib/hp-account/plan';
+import { companiesWithStripe, companyStripeRow, featuresWithSet, saveCompanyPlan, type CompanyStripeRow } from '@/lib/hp-account/plan';
 import { companyPlanChanged } from '@/lib/hp-account/company-sites';
 import { noteArrival } from '@/lib/referral/arrive';
 import { noteInvoice, noteStripeRefund } from '@/lib/referral/earn';
 import type { RefDb } from '@/lib/referral/store';
 import { sendPaymentFailed } from '@/lib/hp-account/billing-mail';
 import { webTaxRate } from '@/lib/hp-account/stripe-tax';
+import { tellLarubot } from '@/lib/hp-account/contract-notice';
+import { apartContracts, apartText } from '@/lib/hp-account/set-apart';
+import { sendSetMails } from '@/lib/hp-account/set-mail';
+import { openSet } from '@/lib/hp-account/set-open';
+import { setChangeBlock, setChangeNotes, setProration, type RunningContract } from '@/lib/hp-account/set-rules';
+import { setPrice, setProductId } from '@/lib/hp-account/stripe-set';
+import { SET_HP_PLAN, setById, setLabel, setOfPlan, type SetPlan } from '@/lib/set-plans';
+import { shown, shownWord } from '@/lib/consumption-tax';
+import { TERMS } from '@/lib/laruhp-facts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = { from: (table: string) => any; rpc?: (fn: string, args: Record<string, unknown>) => any };
@@ -39,6 +50,15 @@ export type CompanyStripeDeps = { db: Db; larubot: HpServerClient | null };
 
 export const HP_PLANS = new Set(['hp', 'lite', 'hp-bot', 'hp-bot-seo', 'agency']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** 申し込みで選べるもの：LARU HP のプランか、法人向けのセット（売っているときだけ） */
+type Choice = { id: string; set: SetPlan | null };
+function choiceOf(v: unknown): Choice | null {
+  if (typeof v !== 'string') return null;
+  if (HP_PLANS.has(v)) return { id: v, set: null };
+  const set = openSet(v);
+  return set ? { id: set.id, set } : null;
+}
 
 /** 価格の ID（今の形の app/api/stripe/checkout と同じ環境変数。年払いは月払いへ逃がさない） */
 export function companyPriceId(plan: string, billing: 'monthly' | 'annual', env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -101,7 +121,10 @@ export async function applyCompanySubscription(
   }
   const started = subscriptionStartedAt(sub);
   const end = subscriptionPeriodEnd(sub);
-  const plan = HP_PLANS.has(meta.plan) ? meta.plan : (row?.plan ?? null);
+  // 法人向けのセット：LARU HP の機能は「HP + Bot + SEO」と同じ。どのセットかは features.set に置く
+  const set = setById(meta.plan);
+  const plan = set ? SET_HP_PLAN : HP_PLANS.has(meta.plan) ? meta.plan : (row?.plan ?? null);
+  const features = featuresWithSet(row?.features, set?.id ?? null);
   const customer = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id ?? null;
   const values = {
     plan, subscription_status: status,
@@ -111,19 +134,11 @@ export async function applyCompanySubscription(
     contract_ends_at: end ? new Date(end * 1000).toISOString() : null,
     billing_source: 'stripe', store_ref: null,
     billing_sub: UUID.test(meta.buyer ?? '') ? meta.buyer : null,
+    ...(features ? { features } : {}),
   };
   if (!(await saveCompanyPlan(deps.db as Parameters<typeof saveCompanyPlan>[0], cid, values, !!row))) return { ok: false, error: 'db' };
-  // larubot への権利の連携（LARU HP のプランに付く LARUbot・LARU SEO）。送れなくても契約は写した（毎日の読み直しで送り直す）
-  let sent = false;
-  if (deps.larubot) {
-    try {
-      const usable = hasServiceAccess(status) && !!plan;
-      await deps.larubot.entitlement(usable ? { cid, plan: plan!, state: 'active', eventAt } : { cid, state: 'cancelled', eventAt });
-      sent = true;
-    } catch (e) {
-      console.error('[stripe-company] larubot へ権利を送れませんでした', { cid, reason: e instanceof Error ? e.message.slice(0, 80) : 'error' });
-    }
-  }
+  // larubot への権利の連携（LARU HP のプランに付く LARUbot・LARU SEO と、セットの電話・チャット・記事）。届かなければ控えて、5 分ごとに送り直す（lib/hp-account/contract-notice.ts）
+  const sent = await tellLarubot(deps, cid, { plan, status, features: features ?? row?.features }, eventAt);
   // 公開ページの作り直し・記事の公開先・契約が終わったときの非公開（lib/hp-account/company-sites.ts）
   await companyPlanChanged(deps.db as unknown as SupabaseClient, cid, { plan: row?.plan ?? null, status: row?.subscription_status ?? null }, { plan, status }, `stripe_${status}`);
   return { ok: true, state: status, sent };
@@ -138,10 +153,15 @@ function sessionKey(cid: string, params: unknown): string {
 
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}) => NextResponse.json({ error, ...extra }, { status });
 
-async function priceChecks(plan: string, billing: 'monthly' | 'annual', withCoupon: boolean): Promise<{ ok: true; priceId: string; couponId: string | undefined } | { ok: false; response: Response }> {
-  const priceId = companyPriceId(plan, billing);
+async function priceChecks({ id: plan, set }: Choice, billing: 'monthly' | 'annual', withCoupon: boolean): Promise<{ ok: true; priceId: string; couponId: string | undefined } | { ok: false; response: Response }> {
+  let priceId: string | undefined;
+  try { priceId = set ? await setPrice(stripe, set, billing) : companyPriceId(plan, billing); }
+  catch (err) {
+    console.error('[stripe-company] セットの値段を用意できませんでした:', (err as Error)?.message?.slice(0, 120));
+    return { ok: false, response: fail(503, '料金を確認できませんでした。時間をおいてお試しください。') };
+  }
   if (!priceId) return { ok: false, response: fail(400, billing === 'annual' ? '年払いは現在準備中です。月払いをご利用ください。' : 'Invalid plan') };
-  try {
+  if (!set) try {
     const verdict = verifyPrice(plan, billing, await stripe.prices.retrieve(priceId));
     if (!verdict.ok) {
       console.error('[stripe-company] 表示額とStripeの価格が一致しません', { plan, billing, reason: verdict.reason });
@@ -156,7 +176,10 @@ async function priceChecks(plan: string, billing: 'monthly' | 'annual', withCoup
     // 画面で初月無料を約束しているため、クーポン無しの通常請求には退化させない（今の形と同じ）
     if (!couponId) return { ok: false, response: fail(503, '初月無料の決済設定を確認中です。時間をおいてお試しください。') };
     try {
-      const v = verifyFirstMonthCoupon(plan, await stripe.coupons.retrieve(couponId));
+      const coupon = await stripe.coupons.retrieve(couponId, ...(set ? [{ expand: ['applies_to'] }] : []));
+      // セットの商品に使えないクーポン（使える商品が決まっている）では、初月無料にならない
+      const only = set ? coupon.applies_to?.products : undefined;
+      const v = only && !only.includes(setProductId(set!.id)) ? { ok: false as const, reason: 'クーポンを、セットの商品に使えない' } : verifyFirstMonthCoupon(plan, coupon);
       if (!v.ok) {
         console.error('[stripe-company] 初月無料のクーポンが表示と一致しません', { plan, reason: v.reason });
         return { ok: false, response: fail(503, '初月無料の設定を確認しています。少し時間をおいてお試しください。') };
@@ -182,10 +205,26 @@ async function companyGuard(req: Request): Promise<{ ok: true; ctx: HpContext; c
   return { ok: true, ctx, cid: ctx.scope.cid! };
 }
 
+/** いまの Stripe の契約（読み直したもの）の、プラン・払い方・期間 */
+export function runningContract(sub: Stripe.Subscription): RunningContract {
+  const started = subscriptionStartedAt(sub), end = subscriptionPeriodEnd(sub), item = sub.items.data[0];
+  const billing = item?.price.recurring?.interval === 'year' ? 'annual' as const : 'monthly' as const;
+  return {
+    // いまの期間の始まりが、契約の始まりと同じ＝まだはじめの月（月払いは、はじめの月が無料）
+    plan: (sub.metadata as Record<string, string> | null)?.plan ?? null, billing, firstMonth: billing === 'monthly' && !!started && !!item?.current_period_start && item.current_period_start - started < 86_400,
+    startsAt: started ? new Date(started * 1000).toISOString() : null, endsAt: end ? new Date(end * 1000).toISOString() : null,
+  };
+}
+
 /** 使っている Stripe の契約の価格を差し替える（日割り）。差し替えたら会社の契約へ写す */
 async function switchPlan(deps: CompanyStripeDeps, cid: string, subId: string, plan: string, billing: 'monthly' | 'annual', priceId: string): Promise<Response | null> {
   const sub = await stripe.subscriptions.retrieve(subId);
   if (['canceled', 'incomplete_expired'].includes(sub.status)) return null;   // 使っていない契約。新しく申し込む
+  // いまがセットのとき：小さいプランへは、最低のご契約期間のあとから
+  const cur = runningContract(sub), block = setChangeBlock(cur, { plan, billing });
+  if (block) return fail(409, block, { code: 'set_min_term' });
+  // どちらかがセットのとき：年払いの差額はその日に、はじめの月（無料）は差額を取らない（lib/hp-account/set-rules.ts の setProration）
+  const proration = !setById(plan) && !setById(cur.plan) ? 'create_prorations' as const : ({ now: 'always_invoice', next: 'create_prorations', none: 'none' } as const)[setProration(cur, billing)];
   const item = sub.items.data[0];
   if (!item) return fail(500, 'サブスクリプションの構成を確認できませんでした。サポートにお問い合わせください。');
   if (item.price.id === priceId) return fail(400, '既にこのプランをご利用中です。');
@@ -195,7 +234,7 @@ async function switchPlan(deps: CompanyStripeDeps, cid: string, subId: string, p
   }
   await stripe.subscriptions.update(sub.id, {
     items: [{ id: item.id, price: priceId }],
-    proration_behavior: 'create_prorations',
+    proration_behavior: proration,
     metadata: { ...(sub.metadata || {}), cid, plan, billing },
   });
   const fresh = await stripe.subscriptions.retrieve(sub.id);
@@ -204,6 +243,11 @@ async function switchPlan(deps: CompanyStripeDeps, cid: string, subId: string, p
   return NextResponse.json({ upgraded: true, plan });
 }
 
+/** お支払いの画面（Stripe）のボタンの近くに出す、セットの約束 */
+const payText = (s: SetPlan, billing: 'monthly' | 'annual'): string => (billing === 'annual'
+  ? `${setLabel(s)}・年払いです。12 か月分を、きょうお支払いいただきます。`
+  : `${setLabel(s)}・月払いです。はじめの月は無料で、2 か月目から月 ${shown(s.monthly).toLocaleString('ja-JP')}円（${shownWord()}）です。最低 ${TERMS.minimumMonths} か月のご契約になります。`);
+
 /** POST /api/stripe/checkout（LARU アカウントの形） */
 export async function laruCheckout(req: Request): Promise<Response> {
   const g = await companyGuard(req);
@@ -211,10 +255,13 @@ export async function laruCheckout(req: Request): Promise<Response> {
   const { ctx, cid } = g;
   let input: Record<string, unknown>;
   try { input = await readContactBody(req, 10_000); } catch { return fail(400, '入力を確認してください'); }
-  const plan = input.plan === undefined ? 'hp' : input.plan;
+  const choice = choiceOf(input.plan === undefined ? 'hp' : input.plan);
   const billing = input.billing === undefined ? 'monthly' : input.billing;
-  if (typeof plan !== 'string' || !HP_PLANS.has(plan)) return fail(400, 'Invalid plan');
+  if (!choice) return fail(400, 'Invalid plan');
   if (billing !== 'monthly' && billing !== 'annual') return fail(400, 'Invalid billing');
+  const plan = choice.id;
+  // 領収書・請求書の宛名（法人向けのセットの申し込みの画面だけ）
+  const billTo = choice.set && typeof input.bill_to === 'string' ? input.bill_to.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100) : '';
   const returnTo = input.returnTo === 'studio' ? 'studio' : 'builder';
   const origin = billingAppOrigin();
 
@@ -233,16 +280,33 @@ export async function laruCheckout(req: Request): Promise<Response> {
   if (!cur.ok) return fail(503, '現在の契約を確認できませんでした。時間をおいてお試しください。');
   const row = cur.row;
   if (storeBilled(row)) return fail(409, STORE_BILLED, { code: 'store_billed' });
+  if (choice.set) {
+    // 電話・チャット・記事を別に契約している会社は、そのまま申し込むと二重の請求になる（相談へ案内する）
+    const apart = await apartContracts(deps.larubot, cid, ctx.user.id, choice.set.id);
+    if (!apart.ok) return fail(503, 'いまのご契約を確認できませんでした。時間をおいてお試しください。');
+    if (apart.services.length) return fail(409, apartText(apart.services), { code: 'set_apart', services: apart.services });
+    if (apart.closed.length) return fail(409, 'LARU CALL が、いまは新しいお申し込みを受け付けていません。始められる時期を、ご相談でお知らせします。', { code: 'set_closed' });
+  }
   // 使っている契約があれば、何が変わるかを見せて、明示の確認（confirmed: true）があったときだけ差し替える（今の形と同じ）
   if (input.confirmed !== true && row?.stripe_subscription_id && hasServiceAccess(row.subscription_status)) {
-    return fail(409, 'プランの変更内容をご確認ください。', { needsConfirm: true, notes: planChangeNotes(row.plan ?? null, plan) });
+    if (!choice.set && !setOfPlan(row)) return fail(409, 'プランの変更内容をご確認ください。', { needsConfirm: true, notes: planChangeNotes(row.plan ?? null, plan) });
+    // どちらかがセット：いまの契約（払い方・期間）を読んで、替えられる時期と、変わることを見せる
+    let cur: RunningContract;
+    try { cur = runningContract(await stripe.subscriptions.retrieve(row.stripe_subscription_id)); }
+    catch (err) {
+      console.error('[stripe-company] 今の契約を確かめられませんでした:', (err as Error)?.message);
+      return fail(503, '現在の契約を確認できませんでした。時間をおいてお試しください。');
+    }
+    const block = setChangeBlock(cur, { plan, billing });
+    if (block) return fail(409, block, { code: 'set_min_term' });
+    return fail(409, 'プランの変更内容をご確認ください。', { needsConfirm: true, notes: setChangeNotes(cur, { plan, billing }) });
   }
 
   const rate = await claimPublicRate(deps.db as Parameters<typeof claimPublicRate>[0], 'plan-billing', cid, 1, 60);
   if (rate === 'limited') return fail(429, '少し待ってからお試しください');
   if (rate === 'unavailable') return fail(503, '決済受付を確認できません');
 
-  const prices = await priceChecks(plan, billing, true);
+  const prices = await priceChecks(choice, billing, true);
   if (!prices.ok) return prices.response;
 
   if (row?.stripe_subscription_id) {
@@ -286,6 +350,12 @@ export async function laruCheckout(req: Request): Promise<Response> {
     return fail(503, '現在の契約を確認できませんでした。時間をおいてお試しください。');
   }
 
+  if (billTo) {
+    // 宛名が付けられなくても、申し込みは止めない（あとからお支払いの管理の画面で直せる）
+    try { await stripe.customers.update(customerId, { name: billTo }); }
+    catch (err) { console.error('[stripe-company] 宛名を付けられませんでした:', (err as { code?: string })?.code); }
+  }
+
   const meta = { cid, plan, billing, buyer: ctx.user.id, site_id: ownedSiteId };
   // 消費税（lib/consumption-tax.ts）。税率を用意できないときは、税を付けないまま売らない
   let taxRate: string | null;
@@ -304,12 +374,13 @@ export async function laruCheckout(req: Request): Promise<Response> {
       client_reference_id: cid,
       metadata: meta,
       subscription_data: { metadata: { ...meta, contract_months: billing === 'annual' ? '12' : '6' }, ...(taxRate ? { default_tax_rates: [taxRate] } : {}) },
-      success_url: ownedSiteId
+      ...(choice.set ? { custom_text: { submit: { message: payText(choice.set, billing) } } } : {}),
+      success_url: choice.set ? `${origin}/laruHP/set?done=1` : ownedSiteId
         ? (returnTo === 'studio'
           ? `${origin}/laruHP/studio?siteId=${ownedSiteId}&step=edit&payment=success`
           : `${origin}/laruHP/builder?siteId=${ownedSiteId}&payment=success`)
         : `${origin}/laruHP/dashboard?payment=success`,
-      cancel_url: `${origin}/laruHP/plans?payment=canceled`,
+      cancel_url: choice.set ? `${origin}/laruHP/set?plan=${plan}&billing=${billing}&canceled=1` : `${origin}/laruHP/plans?payment=canceled`,
       locale: 'ja',
     } satisfies Stripe.Checkout.SessionCreateParams;
     const session = await stripe.checkout.sessions.create(params, { idempotencyKey: sessionKey(cid, params) });
@@ -328,6 +399,7 @@ export async function laruUpgrade(req: Request): Promise<Response> {
   const { ctx, cid } = g;
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 10_000); } catch { return fail(400, '入力を確認してください'); }
+  // 法人向けのセットへは、申し込みの画面（/laruHP/set）から
   if (typeof body.plan !== 'string' || !HP_PLANS.has(body.plan) || Object.keys(body).some((k) => k !== 'plan' && k !== 'confirmed')) return fail(400, 'Invalid plan');
   if (body.confirmed !== true) return fail(409, 'プランの変更内容をご確認ください。', { needsConfirm: true });
   const deps: CompanyStripeDeps = { db: ctx.service() as unknown as Db, larubot: hpServerClientFromEnv() };
@@ -338,7 +410,7 @@ export async function laruUpgrade(req: Request): Promise<Response> {
   const rate = await claimPublicRate(deps.db as Parameters<typeof claimPublicRate>[0], 'plan-billing', cid, 1, 60);
   if (rate === 'limited') return fail(429, '少し待ってからお試しください');
   if (rate === 'unavailable') return fail(503, '決済受付を確認できません');
-  const prices = await priceChecks(body.plan, 'monthly', false);
+  const prices = await priceChecks({ id: body.plan, set: null }, 'monthly', false);
   if (!prices.ok) return prices.response;
   try {
     return (await switchPlan(deps, cid, cur.row.stripe_subscription_id, body.plan, 'monthly', prices.priceId))
@@ -433,6 +505,8 @@ export async function handleCompanyStripeEvent(event: Stripe.Event, depsIn?: Com
   // larubot が古い知らせとして捨てる（隔離の確かめで起きた）。読み直した今の状態を送るので、今の時刻が正しい
   const r = await applyCompanySubscription(deps, sub, new Date().toISOString());
   if (!r.ok && r.error === 'db') return NextResponse.json({ error: 'Company plan could not be saved' }, { status: 500 });
+  // 法人向けのセットの申し込みが済んだ：申し込んだ人へ、次にすること。運営へ、申し込みの知らせ（同じ契約には 1 通だけ）
+  if (event.type === 'checkout.session.completed' && r.ok && hasServiceAccess(r.state)) await sendSetMails(deps.db, sub);
   return NextResponse.json({ received: true, company: r.ok ? r.state : r.error });
 }
 

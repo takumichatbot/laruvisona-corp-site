@@ -25,6 +25,7 @@ import { PLANS, TERMS, PRIMARY_CTA, INDUSTRIES, FAQ as FACT_FAQ, AFTER_LAUNCH, S
 import { ARTICLES } from './articles/articles-data';
 import './landing.css';
 import { beforeTax, priceText, shownWord, shownYen } from '@/lib/consumption-tax';
+import { SETS_LIVE } from '@/lib/set-plans';
 
 export const metadata: Metadata = {
   robots: { index: true, follow: true },
@@ -456,6 +457,12 @@ export default async function LaruHPLandingPage({ searchParams }: {
               プランの詳しい内容を見る
               <ArrowUpRight size={14} />
             </Link>
+            {SETS_LIVE && (
+              <Link href="https://laruvisona.jp/sets">
+                電話の受付や記事も、まとめて使う（法人向けセット）
+                <ArrowUpRight size={14} />
+              </Link>
+            )}
           </div>
         </section>
 

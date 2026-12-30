@@ -9,6 +9,8 @@ import { afterBillingChange, beforeBillingChange, beforeCancel } from '@/lib/pub
 import { deletionRecorded, userIdOfSubscription } from '@/lib/account-deletion';
 import { accountModeOrInvalid } from '@/lib/hp-account/mode';
 import { companyStripeDepsFromEnv, syncCompanySubscriptions } from '@/lib/hp-account/stripe-company';
+import { sweepManual } from '@/lib/hp-account/manual-contract';
+import { mailToOps } from '@/lib/hp-account/set-mail';
 import {
   reconcileSubscription,
   isPlanSubscription,
@@ -67,7 +69,10 @@ async function runCompanies(dryRun: boolean) {
   if (!deps) return NextResponse.json({ error: '新しい DB の設定がありません' }, { status: 503 });
   const r = await syncCompanySubscriptions(deps, dryRun);
   if (!r.ok) return NextResponse.json({ error: '契約情報を読み取れませんでした' }, { status: 503 });
-  return NextResponse.json({ dryRun, companies: r.checked, fixed: r.fixed, failed: r.failed }, { status: r.failed ? 503 : 200 });
+  // 請求書の契約：最後の日を過ぎたものを止める・30 日前に運営へ知らせる
+  const m = await sweepManual({ ...deps, mail: mailToOps }, dryRun);
+  const manual = m.ok ? { checked: m.checked, ended: m.ended, told: m.told, failed: m.failed } : null, bad = r.failed + (m.ok ? m.failed : 1);
+  return NextResponse.json({ dryRun, companies: r.checked, fixed: r.fixed, failed: r.failed, manual }, { status: bad ? 503 : 200 });
 }
 
 export async function POST(req: Request) {

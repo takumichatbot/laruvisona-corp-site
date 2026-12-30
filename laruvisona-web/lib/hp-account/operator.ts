@@ -12,6 +12,7 @@ import { HP_PLANS } from './stripe-company';
 import { operatorClientOf, operatorPlanRows } from './plan';
 import { hpContext, type HpDb } from './context';
 import { missingTable } from './company-brand';
+import { setOfPlan } from '@/lib/set-plans';
 
 export type OperatorAccess = { ok: true; db: HpDb } | { ok: false; status: 403 | 503 };
 
@@ -26,6 +27,7 @@ export async function laruOperator(req: Request): Promise<OperatorAccess> {
 }
 
 type PlanRow = {
+  features?: Record<string, unknown> | null;
   cid: string; plan: string | null; subscription_status: string | null; billing_source: string | null;
   stripe_customer_id: string | null; stripe_subscription_id: string | null;
   contract_starts_at: string | null; contract_ends_at: string | null; is_suspended: boolean | null; created_at: string | null;
@@ -51,6 +53,10 @@ export type OperatorCompany = {
   notes: string;
   churnRisk: number;
   /** エージェンシーのクライアントの会社（契約は、エージェンシーの会社のもの） */
+  /** 法人向けのセットの名前（ライト・スタンダード・プロ）。plan は「HP + Bot + SEO」 */
+  /** 請求書の契約（運営が入れたもの）の、使える最後の日 */
+  invoiceUntil: string | null;
+  set: string | null;
   clientOf: { agency: string; name: string; stopped: boolean } | null;
 };
 
@@ -91,7 +97,7 @@ export function assembleCompanies(raw: OperatorRaw, now = Date.now()): OperatorC
     let c = byCid.get(cid);
     if (!c) {
       c = { cid, plan: null, status: 'inactive', billing: null, stripeCustomer: null, hasStripeSubscription: false, contractStartsAt: null, contractEndsAt: null,
-        suspended: false, deleted: deleted.has(cid), sites: { total: 0, published: 0, names: [] }, lastActivity: null, members: [], notes: '', churnRisk: 0, clientOf: null };
+        suspended: false, deleted: deleted.has(cid), sites: { total: 0, published: 0, names: [] }, lastActivity: null, members: [], notes: '', churnRisk: 0, clientOf: null, set: null, invoiceUntil: null };
       byCid.set(cid, c);
     }
     return c;
@@ -99,6 +105,8 @@ export function assembleCompanies(raw: OperatorRaw, now = Date.now()): OperatorC
   for (const p of raw.plans) {
     const c = get(p.cid);
     c.plan = p.plan; c.status = p.subscription_status || 'inactive';
+    c.invoiceUntil = p.billing_source === 'manual' && typeof p.features?.invoice_until === 'string' ? p.features.invoice_until : null;
+    c.set = setOfPlan(p)?.name ?? null;
     c.billing = (['stripe', 'app_store', 'google_play', 'manual'] as const).find((b) => b === p.billing_source) ?? null;
     c.stripeCustomer = p.stripe_customer_id; c.hasStripeSubscription = !!p.stripe_subscription_id;
     c.contractStartsAt = p.contract_starts_at; c.contractEndsAt = p.contract_ends_at; c.suspended = !!p.is_suspended;
@@ -144,11 +152,13 @@ export type OperatorStats = {
   byBilling: Record<'stripe' | 'app_store' | 'google_play' | 'manual', number>;
   planBreakdown: Record<string, number>;
   churnRisk: number;
+  /** 法人向けのセットを使っている会社の数（planBreakdown では「HP + Bot + SEO」に入る） */
+  sets: number;
 };
 export function operatorStats(companies: OperatorCompany[]): OperatorStats {
   const byBilling = { stripe: 0, app_store: 0, google_play: 0, manual: 0 };
   const planBreakdown: Record<string, number> = { hp: 0, lite: 0, 'hp-bot': 0, 'hp-bot-seo': 0, agency: 0 };
-  let paid = 0, pastDue = 0, suspended = 0, deleted = 0, sites = 0, published = 0, churn = 0;
+  let paid = 0, pastDue = 0, suspended = 0, deleted = 0, sites = 0, published = 0, churn = 0, sets = 0;
   for (const c of companies) {
     sites += c.sites.total; published += c.sites.published;
     if (c.suspended) suspended++;
@@ -156,12 +166,13 @@ export function operatorStats(companies: OperatorCompany[]): OperatorStats {
     if (c.status === 'past_due') pastDue++;
     if (ACTIVE.has(c.status) && c.plan && HP_PLANS.has(c.plan)) {
       paid++;
+      if (c.set) sets++;
       planBreakdown[c.plan] = (planBreakdown[c.plan] ?? 0) + 1;
       if (c.billing) byBilling[c.billing]++;
       if (c.churnRisk >= 40) churn++;
     }
   }
-  return { companies: companies.length, paid, pastDue, suspended, deleted, sites, published, byBilling, planBreakdown, churnRisk: churn };
+  return { companies: companies.length, paid, pastDue, suspended, deleted, sites, published, byBilling, planBreakdown, churnRisk: churn, sets };
 }
 
 /** 運営のメモ（会社の人には見せない）。表がまだ無ければ 503 */
@@ -169,4 +180,10 @@ export async function saveOperatorNotes(db: HpDb, cid: string, notes: string): P
   const { error } = await db.from('laruhp_company_admin_notes').upsert({ cid, notes }, { onConflict: 'cid' });
   if (error) return { ok: false, status: 503, ...(missingTable(error.code) ? { code: 'notes_not_ready' } : {}) };
   return { ok: true };
+}
+/** メモのいちばん上に、1 行足す（2000 字をこえたら、古いほうから切る） */
+export async function prependOperatorNote(db: HpDb, cid: string, line: string): Promise<boolean> {
+  const cur = await db.from('laruhp_company_admin_notes').select('notes').eq('cid', cid).maybeSingle();
+  if (cur.error) return false;
+  return (await saveOperatorNotes(db, cid, [line, (cur.data as { notes?: string } | null)?.notes ?? ''].filter(Boolean).join('\n').slice(0, 2000))).ok;
 }

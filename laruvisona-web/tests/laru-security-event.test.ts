@@ -126,3 +126,13 @@ test('知らせ：会社の記事が変わった（content-changed）を読む�
   assert.deepEqual([args.p_kind, args.p_cid, args.p_sub, args.p_payload], ['unknown', null, null, { type: `${LARU_EVENT.contentChanged}#seo` }]);
 });
 
+
+test('電話のこえた分：期間と件数を読む。日付は日本時間に。合わない数は受けない', async () => {
+  const { verify, set } = setup(), T = LARU_EVENT.callOverage, ok = { cid: 'cmp_a', period: { start: '2027-01-30', end: '2027-02-28' }, included: 130, used: 142, over: 12 };
+  const e = await verify(set({ [T]: ok })); assert.deepEqual(e.kind === 'call-overage' && [e.cid, e.start, e.end, e.included, e.used, e.over], ['cmp_a', '2027-01-30', '2027-02-28', 130, 142, 12]);
+  const z = await verify(set({ [T]: { ...ok, used: 100, over: 0, period: { start: '2027-01-29T15:00:00Z', end: '2027-02-28T23:59:59+09:00' } } })); assert.deepEqual(z.kind === 'call-overage' && [z.start, z.end, z.over], ['2027-01-30', '2027-02-28', 0]);
+  for (const bad of [{ over: 11 }, { over: -1 }, { used: '142' }, { included: 1.5 }]) await rejects(verify(set({ [T]: { ...ok, ...bad } })), 'set_count_invalid');
+  for (const period of [undefined, { start: '2027-02-30', end: '2027-03-01' }, { start: '2027-03-01', end: '2027-02-01' }, { start: '2027-01-30T00:00:00', end: '2027-02-28' }]) await rejects(verify(set({ [T]: { ...ok, period } })), 'set_period_invalid');
+  // SQL に渡すのは種類だけ（会社・件数は残さない）
+  assert.deepEqual([securityEventRpcArgs(e).p_kind, securityEventRpcArgs(e).p_cid, securityEventRpcArgs(e).p_payload], ['unknown', null, { type: T }]);
+});

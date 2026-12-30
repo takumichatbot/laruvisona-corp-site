@@ -1,4 +1,5 @@
 /* HP の画面の記述：どの画面でも使う、小さな道具（サイト・プラン・公開の URL） */
+import { setLabel, setOfPlan } from '@/lib/set-plans';
 import { readPlan } from '@/lib/hp-account/plan';
 import { hasFeature } from '@/lib/plan-limits';
 import { siteLink } from '@/lib/public-site-url';
@@ -65,10 +66,12 @@ export async function siteSummary(e: Env): Promise<SiteRow> {
 }
 
 /** 使えるプラン（LARU アカウントでは、有料の契約が無い会社は free）。読めないときは 503 */
-export async function planOf(e: Env): Promise<{ plan: string | null; status: string | null }> {
-  const r = await readPlan(e.ctx, 'plan, subscription_status', { forUse: true });
+/** set：法人向けのセットを使っているときの名前（plan は「HP + Bot + SEO」のまま。判定はこちらで） */
+export async function planOf(e: Env): Promise<{ plan: string | null; status: string | null; set?: string }> {
+  const r = await readPlan(e.ctx, e.ctx.scope.mode === 'larubot' ? 'plan, subscription_status, billing_source, features' : 'plan, subscription_status', { forUse: true });
   if (!r.ok) throw new AppFail(503, 'ご契約を確かめられませんでした。時間をおいて、もう一度お試しください。');
-  return { plan: r.row?.plan ?? null, status: r.row?.subscription_status ?? null };
+  const set = setOfPlan(r.row);
+  return { plan: r.row?.plan ?? null, status: r.row?.subscription_status ?? null, ...(set ? { set: setLabel(set) } : {}) };
 }
 export const planHas = (p: { plan: string | null }, feature: string) => hasFeature(p.plan, feature);
 

@@ -5,7 +5,8 @@ import { exportToHTML } from '@/lib/html-export';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import type { Block, Page, SEOSettings, SiteSettings } from '@/types/laruHP';
 import { hasServiceAccess } from '@/lib/subscription-access';
-import { submitIndexNow } from '@/lib/indexnow';
+import { publicPages } from '@/lib/page-switch';
+import { pingPages } from '@/lib/search-ping';
 import { canonicalBase } from '@/lib/public-site-url';
 import { sitePublishedEmail } from '@/lib/site-published-email';
 import { Resend } from 'resend';
@@ -167,29 +168,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
 
   /*
-    検索エンジンに「このURLが出た」と知らせる。
+    検索エンジンに「このURLが出た」と知らせる（lib/search-ping.ts）。
 
     これまで公開しても**どこにも伝えていなかった。** 見つけてもらえるのは、
     どこかからリンクされるか、クロールが偶然通るまで。
     「検索流入を継続的に獲得」と売っている製品で、いちばん最初の一歩が
     抜けていた。
 
-    独自ドメインのサイトは送れない。IndexNow は「そのドメインに鍵ファイルが
-    置いてあること」で持ち主を確かめる作りで、こちらは相手のドメインに
-    ファイルを置けないため。送らずに、そう記録する（黙って落とさない）。
+    はじめての公開では、2 ページ目から先も一度に知らせる。公開し直したときは、トップだけ。
+    独自ドメインのサイトも送る（2026-12-31 まで送っていなかった。そのドメインにもこのサーバーが答えるので、鍵のファイルを返せる）。
 
     **届かなくても公開は成功。** 投げるだけで、公開そのものは止めない。
   */
-  const canonical = canonicalBase({ slug: updated.slug, custom_domain: site.custom_domain });
-  let indexnow: string;
-  if (site.custom_domain) {
-    indexnow = 'skipped_custom_domain';
-    console.warn('[publish] 独自ドメインのため IndexNow へ送れません:', updated.slug);
-  } else {
-    const sent = await submitIndexNow(new URL(canonical).host, [canonical]);
-    indexnow = sent.ok ? 'sent' : `failed_${sent.reason}`;
-    if (!sent.ok) console.error('[publish] IndexNow へ送れませんでした:', updated.slug, sent.reason, sent.status ?? '');
-  }
+  const paths = ['/', ...(site.published ? [] : publicPages(html).map((p) => p.path))];
+  const sent = await pingPages({ ...site, slug: updated.slug, published: true }, paths);
+  const indexnow = sent.ok ? 'sent' : sent.reason === 'hidden' || sent.reason === 'recent' ? `skipped_${sent.reason}` : `failed_${sent.reason}`;
+  if (indexnow.startsWith('failed_')) console.error('[publish] IndexNow へ送れませんでした:', updated.slug, indexnow);
 
   /*
     LARU SEO の記事の正規の公開先（Publication Target）。公開を終え、記事ページが 200 を返すのを確かめてから登録する

@@ -12,7 +12,10 @@ import { provisionLarubotOnPlan } from '@/lib/larubot-provision';
 import { alertLarubotFailure } from '@/lib/larubot-alert';
 import { afterBillingChange, beforeBillingChange } from '@/lib/publication-target-sync';
 import { accountModeOrInvalid } from '@/lib/hp-account/mode';
-import { laruOperator, saveOperatorNotes } from '@/lib/hp-account/operator';
+import { laruOperator, prependOperatorNote, saveOperatorNotes } from '@/lib/hp-account/operator';
+import { hpServerClientFromEnv } from '@/lib/laru-auth/hp-server-client';
+import { endManual, jstToday, startManual } from '@/lib/hp-account/manual-contract';
+import { mailSetStart } from '@/lib/hp-account/set-mail';
 
 const PLAN_LABEL: Record<string, string> = {
   hp: `HP単体 (¥${MONTHLY.hp.toLocaleString('ja-JP')}/月)`,
@@ -48,6 +51,7 @@ async function laruPatch(req: Request, cid: string) {
   if (!/^[A-Za-z0-9_:-]{1,200}$/.test(cid)) return NextResponse.json({ error: '会社が見つかりません' }, { status: 404 });
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 16_000); } catch { return NextResponse.json({ error: '入力を確認してください' }, { status: 400 }); }
+  if (Object.keys(body).length === 1 && body.contract !== undefined) return manualContract(op.db, cid, body.contract);
   if (Object.keys(body).length !== 1 || typeof body.admin_notes !== 'string') {
     return NextResponse.json({ error: 'LARU アカウントの会社で変えられるのは、運営のメモだけです（契約は Stripe・各ストア、会社は larubot の画面で）', code: 'notes_only' }, { status: 400 });
   }
@@ -55,6 +59,21 @@ async function laruPatch(req: Request, cid: string) {
   const r = await saveOperatorNotes(op.db, cid, body.admin_notes);
   if (!r.ok) return NextResponse.json({ error: r.code === 'notes_not_ready' ? 'メモの保存を準備しています。少し時間をおいてから、もう一度お試しください' : 'メモを保存できませんでした', ...(r.code ? { code: r.code } : {}) }, { status: 503 });
   return NextResponse.json({ ok: true });
+}
+
+/** 請求書（銀行振込）の契約を入れる・延ばす（{plan, until, mail_to?}）／終える（null）。lib/hp-account/manual-contract.ts */
+async function manualContract(db: Parameters<typeof saveOperatorNotes>[0], cid: string, v: unknown) {
+  const deps = { db: db as never, larubot: hpServerClientFromEnv() }, today = jstToday(new Date());
+  const c = v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  if (v !== null && (!c || typeof c.plan !== 'string' || typeof c.until !== 'string' || (c.mail_to !== undefined && typeof c.mail_to !== 'string'))) return NextResponse.json({ error: '入力を確認してください' }, { status: 400 });
+  const to = typeof c?.mail_to === 'string' ? c.mail_to.trim() : '';
+  if (to && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return NextResponse.json({ error: 'メールアドレスを確認してください' }, { status: 400 });
+  const r = c ? await startManual(deps, { cid, plan: c.plan as string, until: c.until as string }) : await endManual(deps, cid);
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+  const mailed = c && to ? await mailSetStart(to, c.plan as string, c.until as string, `laru-manual-start-${cid}-${c.plan}-${c.until}`) : false;
+  // いつ何をしたかを、運営のメモの 1 行目に残す（書けなくても、契約はそのまま）
+  await prependOperatorNote(db, cid, `${today} 請求書の契約：${r.name}${r.until ? `・${r.until} まで` : 'を終わりにした'}`);
+  return NextResponse.json({ ok: true, name: r.name, until: r.until, sent: r.sent, mailed });
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {

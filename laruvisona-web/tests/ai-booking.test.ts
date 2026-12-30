@@ -200,6 +200,12 @@ test('席のお店：人数と答えを渡す。まだ伺っていない、必�
   assert.equal((await failed(openSlots(db().db, seatHome(), { service: 'service-1', from: jstDay(), days: '1', party: '9' }))).extra.field, 'party');
   forgetSeatsReady();
 });
+test('空き：変える予約（except）の時間は、空いているものとして見る。ほかのお店の予約・形の違う番号は断る', async () => {
+  const id = '33333333-3333-4333-8333-333333333333', own = { hp_appointments: [{ id }] }, one = { service: 'service-1', from: jstDay(), days: '1' };
+  const x = db({ rows: own, rpc: () => ({ data: [] }) }); await openSlots(x.db, home(), { ...one, except: id }); assert.ok(x.calls.length > 0 && x.calls.every(([n, a]) => n !== 'hp_schedule_slots' || a.p_ignore === id), JSON.stringify(x.calls.slice(0, 2)));
+  const y = db({ rpc: () => ({ data: [] }) }); await openSlots(y.db, home(), { ...one, except: '' }); assert.ok(y.calls.every(([, a]) => (a.p_ignore ?? null) === null));
+  for (const [rows, except] of [[own, 'a1'], [{}, id], [own, `${id}' or 1`]] as const) { const e = await failed(openSlots(db({ rows }).db, home(), { ...one, except })); assert.deepEqual([e.status, e.code, e.extra.field], [400, 'invalid', 'except']); }
+});
 test('予約のページだけを出している会社：公開していなくても、受けている', async () => {
   const cal = [{ site_id: SITE, config: { ...defaultSchedule(), enabled: true }, version: 1 }];
   const at = async (o: object) => (await bookingHome(db({ rows: { sites: [{ ...site, published: false, ...o }], hp_booking_calendars: cal } }).db, 'cmp_a'))?.open;
