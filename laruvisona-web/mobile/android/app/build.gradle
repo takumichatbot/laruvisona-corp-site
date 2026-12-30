@@ -19,7 +19,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode laruVersionCode
-        versionName "1.0.2"
+        versionName "1.0.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -39,8 +39,11 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // コードの縮小と難読化（R8）・使っていない絵や文の整理。Google Play の決まり（難読化が 25% より少ないと、2027 年 2 月から見つけてもらいにくくなる）。2026-12-30
+            // 残す決まりは proguard-rules.pro と、各部品（Capacitor・課金・通知）が持っている分。落ちた記録を読む対応表（mapping）は、aab に入って Google Play へ上がる
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (laruSigned) {
                 signingConfig signingConfigs.release
             }

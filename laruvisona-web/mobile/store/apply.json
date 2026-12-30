@@ -1,5 +1,5 @@
 {
-  "only": "resubmit",
+  "only": "release",
   "resubmit": { "version": "1.0", "build": "202612231245", "submission": "23116341-147c-4874-a96d-baec9e482317" },
   "release": { "version": "1.0" },
   "inAppPurchases": "iap.json",
