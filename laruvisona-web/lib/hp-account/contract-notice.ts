@@ -21,7 +21,11 @@ export async function tellLarubot(deps: Deps, cid: string, row: Row, eventAt: st
   if (!deps.larubot) return false;
   const f = objectOf(row.features), plan = hasServiceAccess(row.status) ? setById(f?.set)?.id ?? row.plan : null;
   let sent = false;
-  try { await deps.larubot.entitlement(plan ? { cid, plan, state: 'active', eventAt } : { cid, state: 'cancelled', eventAt }); sent = true; }
+  try {
+    const r = await deps.larubot.entitlement(plan ? { cid, plan, state: 'active', eventAt } : { cid, state: 'cancelled', eventAt }); sent = true;
+    // larubot で何が使えるようになったか（契約の名前と段だけ。人の名前は無い）
+    console.info('[contract-notice] larubot へ知らせました', JSON.stringify({ cid, plan: plan ?? 'cancelled', reason: r?.reason ?? null, got: r?.entitlement ?? null }));
+  }
   catch (e) { console.error('[contract-notice] larubot へ契約を知らせられませんでした（送り直します）', { cid, reason: e instanceof Error ? e.message.slice(0, 80) : 'error' }); }
   if (sent ? f?.laru_unsent : !f?.laru_unsent) {
     const next: Record<string, unknown> = { ...(f ?? { ai: true, builder: true, publish: true }) };

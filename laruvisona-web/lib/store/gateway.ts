@@ -265,6 +265,13 @@ export async function autoRenewOf(db: Db, storeRef: string | null | undefined): 
   return error || typeof data?.auto_renew !== 'boolean' ? null : data.auto_renew;
 }
 
+/** その定期購入が、試しの購入（TestFlight・Google のテスト・手元の Xcode。お金は動いていない）か。読めない・無いときは false */
+export async function trialSubscription(db: Db, storeRef: string | null | undefined): Promise<boolean> {
+  if (!storeRef) return false;
+  const { data, error } = await db.from('laruhp_store_subscriptions').select('environment').eq('store_ref', storeRef).maybeSingle();
+  return !error && (data?.environment === 'sandbox' || data?.environment === 'xcode');
+}
+
 /**
  * 定期購入の状態を控えに置き、正本へ渡す。
  * account は買ったときの札（Apple の appAccountToken・Google の obfuscatedExternalAccountId）から引いた会社と人。

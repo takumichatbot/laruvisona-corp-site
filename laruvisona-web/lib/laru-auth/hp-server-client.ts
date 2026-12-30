@@ -39,7 +39,7 @@ export type EntitlementResult = {
   cid: string;
   applied: boolean;
   reason: 'applied' | 'stale' | 'duplicate';
-  entitlement: { plan: string | null; bot: boolean; seo: boolean };
+  entitlement: { plan: string | null; bot: boolean; seo: boolean; seoPlan?: string; call?: string };
 };
 
 export class LarubotApiError extends OAuthError {
@@ -424,7 +424,8 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
         cid: typeof r.cid === 'string' ? r.cid : u.cid,
         applied: r.applied === true,
         reason: r.reason as EntitlementResult['reason'],
-        entitlement: { plan: typeof e.plan === 'string' ? e.plan : null, bot: e.bot === true, seo: e.seo === true },
+        // 法人向けのセットのときだけ：電話と記事の段（「Web の返事 23」の 2 章）
+        entitlement: { plan: typeof e.plan === 'string' ? e.plan : null, bot: e.bot === true, seo: e.seo === true, ...(typeof e.seo_plan === 'string' ? { seoPlan: e.seo_plan } : {}), ...(typeof e.call === 'string' ? { call: e.call } : {}) },
       };
     },
     /**
