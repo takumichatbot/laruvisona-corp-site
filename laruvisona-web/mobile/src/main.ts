@@ -67,7 +67,7 @@ import { growing, oneLine, refitAreas } from './grow';
 import { Browser } from '@capacitor/browser';
 import { isBrowserReturn } from './app-links';
 import { buy, deliver, deliverPending, listenStore, manageSubscriptions, otherCompanyMessage, ownedOnDevice, renewalOf, restore, runningOnDevice, storeProducts } from './billing';
-import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, NUMBER_FEE, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, WEB_FORM_NOTE, itemKey, numberFeeNote, payWhere, renewalText, sameSlot, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
+import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, NUMBER_FEE, OPTIONS, OPTION_NOTE, OUTBOUND_NOTE, PLANS, SALES_CALL_NOTE, SERVICE_INFO, SERVICE_ORDER, WEB_FORM_NOTE, itemKey, numberFeeNote, payWhere, renewalText, sameSlot, taxIncluded, type ItemDef, type Renewal, type ServiceKey } from './billing-catalog';
 import { isAppleTx, storeKind, type StoreTx } from './billing-native';
 
 type Page = { id: string; name: string; path: string; blocks: Block[]; seo?: unknown };
@@ -4372,7 +4372,8 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const elsewhere = elsewhereLabel(service, st, svcPlan);
   // LARU CALL の番号の用意代（お申し込みのときの 1 回だけ）。larubot が「まだ払っていない」と答えた会社だけ
   // ahead＝これから申し込む（月額といっしょに知らせる）・now＝基本プランは済んでいて、あとは用意代だけ
-  const feePrice = products.get(itemStoreId(NUMBER_FEE))?.displayPrice ?? '';
+  const feeItem = products.get(itemStoreId(NUMBER_FEE));
+  const feePrice = feeItem ? `${feeItem.displayPrice}${taxIncluded(feeItem) ? '（税込）' : ''}` : '';
   const feeDue = callPlan?.number_fee === 'due';
   const feeNow = feeDue && !!callPlan?.plan && !elsewhere;
   const feeAhead = feeDue && !callPlan?.plan;
@@ -4457,7 +4458,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
       pickNumber(d),
       h('p', { class: 'plan-price' },
         h('strong', { text: p ? p.displayPrice : '—' }),
-        h('span', { text: d.kind === 'extra' ? '（1 回のお支払い）' : ' ／ 月（自動更新）' })),
+        h('span', { text: d.kind === 'extra' ? `（${taxIncluded(p) ? '税込・' : ''}1 回のお支払い）` : ` ／ 月（${taxIncluded(p) ? '税込・' : ''}自動更新）` })),
       feeAhead && feePrice && d.kind === 'plan' ? h('p', { class: 'small plan-fee', 'data-testid': `plan-fee-${itemKey(d)}`, text: `＋ はじめの 1 回だけ、番号の用意代 ${feePrice}` }) : null,
       renewLine(d),
       buyButton(d));

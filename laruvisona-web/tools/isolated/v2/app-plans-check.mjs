@@ -150,13 +150,13 @@ await step('下の方の商品：買えなかったわけは、押したボタ�
 await step('LARU CALL の番号の用意代', async () => {
   await fetch(L + '/__test/hp/number-fee', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid: A, state: 'due' }) });
   await click('open-plans-call'); await p.waitForSelector('[data-testid="plans-number-fee-note"]'); await settle(); await look('plans-call-fee-before');
-  ok('申し込む前に、用意代と、いつ払うかが分かる', /お申し込みのときに 1 回だけ、月額のほかに、番号の用意代 ¥1,100 がかかります/.test(await text('plans-number-fee-note')) && /またかかります/.test(await text('plans-number-fee-note')) && /この画面でお支払いいただきます/.test(await text('plans-number-fee-note')), await text('plans-number-fee-note'));
-  for (const k of ['entry', 'standard', 'pro']) ok(`${k} のカードにも、値段の下に出る`, await text(`plan-fee-${k}`) === '＋ はじめの 1 回だけ、番号の用意代 ¥1,100', await text(`plan-fee-${k}`));
+  ok('申し込む前に、用意代と、いつ払うかが分かる', /お申し込みのときに 1 回だけ、月額のほかに、番号の用意代 ¥1,100（税込）がかかります/.test(await text('plans-number-fee-note')) && /またかかります/.test(await text('plans-number-fee-note')) && /この画面でお支払いいただきます/.test(await text('plans-number-fee-note')), await text('plans-number-fee-note'));
+  for (const k of ['entry', 'standard', 'pro']) ok(`${k} のカードにも、値段の下に出る`, await text(`plan-fee-${k}`) === '＋ はじめの 1 回だけ、番号の用意代 ¥1,100（税込）', await text(`plan-fee-${k}`));
   ok('用意代だけを先には買えない（一覧に並ばない）', !await has('buy-call-number_setup'));
   let asked = null; p.on('request', (r) => { if (r.url().endsWith('/api/laru/store/intent')) asked = JSON.parse(r.postData() || '{}'); });
   await click('buy-call-entry'); await p.waitForSelector('[data-testid="plans-number-fee"]'); await settle(); await look('plans-call-fee-due');
   ok('用意代を知らせてあることを、サーバーへ伝える', asked?.number_fee_shown === true, JSON.stringify(asked));
-  ok('買ったあと：いちばん上に「あと 1 つ」', /あと 1 つ、番号の用意代のお支払い/.test(await text('plans-number-fee')) && /¥1,100\s*（1 回のお支払い）/.test(await text('plans-number-fee')) && await text('buy-call-number_setup') === '支払う', await text('plans-number-fee'));
+  ok('買ったあと：いちばん上に「あと 1 つ」', /あと 1 つ、番号の用意代のお支払い/.test(await text('plans-number-fee')) && /¥1,100\s*（税込・1 回のお支払い）/.test(await text('plans-number-fee')) && await text('buy-call-number_setup') === '支払う', await text('plans-number-fee'));
   ok('次にすることも、その下に出る', await has('plans-next'), '');
   ok('申し込み前の知らせは、もう出さない', !await has('plans-number-fee-note') && !await has('plan-fee-standard'));
   // 払わずに離れた：電話のタブに、受けられないわけと、払う入口

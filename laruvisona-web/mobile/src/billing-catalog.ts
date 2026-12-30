@@ -70,6 +70,9 @@ export const EXTRAS: ExtraDef[] = [10, 50].map((calls) => ({
   apple: `jp.laruvisona.laru.call.extra_${calls}`, google: `call_extra_${calls}`,
 }));
 
+/** 日本のストアの値段は税込（値段の横に「税込」と出す。Web の「全部、税込を大きく」と同じ。2026-12-30） */
+export const taxIncluded = (p: { currency?: string; displayPrice: string } | undefined): boolean => !!p && (p.currency ? p.currency === 'JPY' : /^[¥￥]/.test(p.displayPrice));
+
 /**
  * LARU CALL の番号の用意代（お申し込みのときの 1 回だけ。2026-12-26・オーナーの決定：Web と同じ金額を、アプリでも取る）。
  * 解約から 7 日のうちに戻った会社は、前の番号のまま使えるので、かからない。7 日たつと番号を手放すので、そのあとの申し込みでは、もう 1 回かかる（Web と同じ。「Web の返事 09」の 1 章）。
@@ -82,7 +85,7 @@ export const NUMBER_FEE: ExtraDef = {
   apple: 'jp.laruvisona.laru.call.number_setup', google: 'call_number_setup',
 };
 /** アプリで LARU CALL を申し込む前に、いっしょに出す文（値段はストアから） */
-export const numberFeeNote = (price: string) => `お申し込みのときに 1 回だけ、月額のほかに、番号の用意代 ${price} がかかります。お電話の受付に使う番号を用意する費用です。プランのお申し込みのすぐあとに、この画面でお支払いいただきます。解約から 7 日を過ぎると番号を手放すため、そのあともう一度お申し込みになるときは、またかかります。`;
+export const numberFeeNote = (price: string) => `お申し込みのときに 1 回だけ、月額のほかに、番号の用意代 ${price}${price.endsWith('）') ? '' : ' '}がかかります。お電話の受付に使う番号を用意する費用です。プランのお申し込みのすぐあとに、この画面でお支払いいただきます。解約から 7 日を過ぎると番号を手放すため、そのあともう一度お申し込みになるときは、またかかります。`;
 
 /*
   LARU CALL のオプション（月払い・自動更新）。名前と説明は larubot の管理画面のプランの画面・LARU CALL のページと同じ。

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, ITEMS, NUMBER_FEE, OPTIONS, PLANS, SALES_CALL_NOTE, SERVICE_ORDER, WEB_FORM_NOTE, googleReason, itemByStoreId, numberFeeNote, payWhere, renewalText, sameSlot, type OptionDef } from '../mobile/src/billing-catalog.ts';
+import { AI_REPLY_NOTE, EXTRAS, FREE_BOT_NOTE, ITEMS, NUMBER_FEE, OPTIONS, PLANS, SALES_CALL_NOTE, SERVICE_ORDER, WEB_FORM_NOTE, googleReason, itemByStoreId, numberFeeNote, payWhere, renewalText, sameSlot, taxIncluded, type OptionDef } from '../mobile/src/billing-catalog.ts';
 import { NUMBER_FEE as SERVER_FEE } from '../lib/store/catalog.ts';
 import { AI_REPLIES_PER_MONTH } from '../lib/laruhp-facts.ts';
 
@@ -47,11 +47,17 @@ test('同時に 1 つしか持てない間柄：同じサービスのプラン�
   assert.ok(options.every((o) => o.rule && o.lead));
 });
 
+test('値段の横の「税込」：日本のストアのときだけ（iPhone は通貨の名前が来ないので、¥ で見る）', () => {
+  assert.equal(taxIncluded({ displayPrice: '¥2,180' }), true); assert.equal(taxIncluded({ displayPrice: '￥2,180', currency: 'JPY' }), true);
+  assert.equal(taxIncluded({ displayPrice: '$14.99' }), false); assert.equal(taxIncluded({ displayPrice: '¥98.00', currency: 'CNY' }), false); assert.equal(taxIncluded(undefined), false);
+});
+
 test('LARU CALL の番号の用意代：サーバーの表と同じ ID。追加の件数の一覧には並べない（かかる会社にだけ、プランの画面が出す）', () => {
   assert.deepEqual([NUMBER_FEE.apple, NUMBER_FEE.google, NUMBER_FEE.calls], [SERVER_FEE.appleProductId, SERVER_FEE.googleProductId, SERVER_FEE.calls]);
   assert.ok(!EXTRAS.includes(NUMBER_FEE)); assert.equal(itemByStoreId('call_number_setup'), NUMBER_FEE); assert.equal(itemByStoreId('jp.laruvisona.laru.call.number_setup'), NUMBER_FEE);
   assert.equal(sameSlot(NUMBER_FEE, itemByStoreId('call_entry')!), false, 'プランとは別の、1 回だけの購入');
   // 申し込む前に、値段・1 回だけ・いつ払うかを知らせる（値段はストアから。ここには書かない）
+  assert.match(numberFeeNote('¥1,100（税込）'), /番号の用意代 ¥1,100（税込）がかかります。/);
   assert.match(numberFeeNote('¥1,100'), /お申し込みのときに 1 回だけ、月額のほかに、番号の用意代 ¥1,100 がかかります。.*プランのお申し込みのすぐあとに、この画面でお支払いいただきます。/);
   // 解約して 7 日たつと番号を手放すので、そのあとの申し込みでは、もう 1 回かかる（larubot の「Web の返事 09」の 1 章。Web と同じ）
   assert.match(numberFeeNote('¥1,100'), /解約から 7 日を過ぎると番号を手放すため、そのあともう一度お申し込みになるときは、またかかります。$/);
