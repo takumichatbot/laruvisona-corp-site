@@ -44,7 +44,7 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
 
   await check('料金の一覧：金額と、大きさで金額がどう変わるかが、試算と同じ数字で書いてある', async () => {
     const cards = (await p.locator('#services').innerText()).replace(/\s+/g, ' ');
-    for (const t of ['¥120,000〜', '¥40,000〜', '直す所 1か所ごとの金額です', '原因調査のみは ¥25,000', '¥250,000〜', '6ページ目からは、1ページ ¥50,000〜', '¥400,000〜', '2画面まで。 3画面目からは、1画面 ¥200,000〜', '¥1,200,000〜', '6画面まで。 7画面目からは、1画面 ¥200,000〜', 'まずは1画面・2週間 ¥200,000〜', '月額 ¥25,000〜']) is(cards.includes(t), `一覧に「${t}」が無い`);
+    for (const t of ['¥132,000〜 税込（税別 ¥120,000〜）', '¥44,000〜 税込（税別 ¥40,000〜）', '直す所 1か所ごとの金額です', '原因調査のみは ¥27,500', '¥275,000〜 税込（税別 ¥250,000〜）', '6ページ目からは、1ページ ¥55,000〜', '¥440,000〜 税込（税別 ¥400,000〜）', '2画面まで。 3画面目からは、1画面 ¥220,000〜', '¥1,320,000〜 税込（税別 ¥1,200,000〜）', '6画面まで。 7画面目からは、1画面 ¥220,000〜', 'まずは1画面・2週間 ¥220,000〜', '月額 ¥27,500〜 税込（税別 ¥25,000〜）']) is(cards.includes(t), `一覧に「${t}」が無い`);
     for (const old of ['¥150,000', '¥300,000', '¥500,000', '¥1,500,000', '¥30,000']) is(!cards.includes(old), `前の金額「${old}」が残っている`);
     await p.locator('#services').scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
     await p.screenshot({ path: `${OUT}/${name === 'スマホ' ? 'sp' : 'pc'}-0-cards.png`, fullPage: false });
@@ -63,11 +63,11 @@ for (const [name, viewport] of [['パソコン', { width: 1280, height: 900 }], 
     await p.waitForTimeout(900);   // 金額が動き終わるまで
     const result = (await p.locator('#estimate-result').innerText()).replace(/\s+/g, ' ').replace(/ 〜/g, '〜');
     is(result.includes('押すと、選んだ内容を下のお問い合わせフォームに入れます。'), 'ボタンの下の説明');
-    // 大きさで金額を足す（2026-12-24）：5 ページまで ¥250,000、6 ページ目から 1 ページ ¥50,000
-    is(/¥400,000〜/.test(result) && result.includes('6 ページ目から 1 ページ ¥50,000 × 3 ページ'), `8 ページの目安と、その出どころ：${result.replace(/\s+/g, ' ').slice(0, 300)}`);
+    // 大きさで金額を足す（2026-12-24）：5 ページまで ¥275,000、6 ページ目から 1 ページ ¥55,000（どちらも税込）
+    is(/¥440,000〜（税込・目安） 税別 ¥400,000〜/.test(result.replace(/ （/g, '（')) && result.includes('6 ページ目から 1 ページ ¥55,000 × 3 ページ'), `8 ページの目安と、その出どころ：${result.replace(/\s+/g, ' ').slice(0, 300)}`);
     await press(); await field('message').waitFor();
     firstText = await message();
-    is(firstText && firstText.startsWith('【試算の内容】laruvisona.jp/services\n') && firstText.includes('ページの数：8 ページ') && /目安：¥400,000〜（税別）/.test(firstText), `入る文：${firstText}`);
+    is(firstText && firstText.startsWith('【試算の内容】laruvisona.jp/services\n') && firstText.includes('ページの数：8 ページ') && /目安：¥440,000〜（税込。税別 ¥400,000〜）/.test(firstText), `入る文：${firstText}`);
     is(Array.from(firstText).length <= 500, '500 字まで');
     const box = p.getByTestId('estimate-carry');
     is((await box.locator('pre').innerText()) === firstText, '箱に出す文と、フォームに入れる文が同じ');

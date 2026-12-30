@@ -27,7 +27,7 @@ export default function TokushoPage() {
         }),
         `${TERMS.firstMonthFree}`,
         `${TERMS.annualNote}`,
-        WEB_TAX ? '※お支払いいただくのは、税込の金額です（消費税10%）' : '※消費税は別途申し受けます',
+        WEB_TAX ? '※お支払いいただくのは、税込の金額です（消費税10%。かっこの中は税別の金額です）' : '※消費税は別途申し受けます',
       ].join('\n'),
     },
     { label: '支払方法', value: 'クレジットカード（Visa・Mastercard・American Express・JCB）\nStripe, Inc. による安全な決済処理' },
@@ -53,7 +53,7 @@ export default function TokushoPage() {
 
       <main className="max-w-4xl mx-auto px-6 py-16">
         <h1 className="text-3xl font-black mb-2">特定商取引法に基づく表記</h1>
-        <p className="text-slate-500 text-sm mb-12">最終更新日: 2026年12月28日</p>
+        <p className="text-slate-500 text-sm mb-12">最終更新日: 2026年12月30日</p>
 
         <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
           {items.map((item, i) => (

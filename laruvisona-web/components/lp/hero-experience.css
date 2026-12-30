@@ -122,17 +122,21 @@
 .lhp-landing .lp-cinema .lp-text-link {
   color: #d3def6;
 }
+/* 値段：税込の額を大きく、税別と条件は下の行に小さく（2026-12-30） */
 .lhp-landing .lp-cinema .lp-price-hint {
-  color: #95a4c2;
-  line-height: 1.8;
-  font-size: 10px;
+  color: #c3cfe8;
+  line-height: 1.6;
+  font-size: 13px;
 }
 .lhp-landing .lp-cinema .lp-price-hint b {
-  color: #d0dcf6;
+  color: #f2f6ff;
+  font-size: 26px;
 }
 .lhp-landing .lp-cinema .lp-price-hint > span {
   display: block;
-  margin: 2px 0 0;
+  margin: 1px 0 0;
+  color: #9fafcf;
+  font-size: 12px;
 }
 .lhp-landing .lp-cinema .lp-showcase {
   width: 100%;
@@ -392,15 +396,14 @@
     gap: 8px;
   }
   .lhp-landing .lp-cinema .lp-price-hint {
-    margin-top: 12px;
-    font-size: 9px;
+    margin-top: 10px;
+    font-size: 12px;
   }
   .lhp-landing .lp-cinema .lp-price-hint b {
-    font-size: 15px;
+    font-size: 23px;
   }
   .lhp-landing .lp-cinema .lp-price-hint > span {
-    display: inline;
-    margin-left: 10px;
+    font-size: 11.5px;
   }
   .lp-film video {
     object-position: 58% center;
@@ -498,10 +501,6 @@
   }
   .lhp-landing .lp-cinema .lp-showcase-stage {
     --stage: 285px;
-  }
-  .lhp-landing .lp-cinema .lp-price-hint > span {
-    display: block;
-    margin-left: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

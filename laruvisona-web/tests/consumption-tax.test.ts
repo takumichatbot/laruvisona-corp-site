@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
-import { offerPrice, perMonthText, priceText, taxMark, taxed, WEB_TAX } from '../lib/consumption-tax.ts';
+import { beforeTax, offerPrice, perMonthText, priceIn, priceNote, priceText, shown, shownWord, shownYen, taxed, WEB_TAX } from '../lib/consumption-tax.ts';
 import { forgetTaxRate, TAX_MARK, webTaxRate } from '../lib/hp-account/stripe-tax.ts';
 import { watchPrices } from '../lib/price-watch.ts';
 import { ANNUAL_TOTAL, FAQ, MONTHLY, TERMS } from '../lib/laruhp-facts.ts';
@@ -18,12 +18,16 @@ test('税込の額：どのプランも、税別の 1.1 倍ちょうど', () => 
   assert.equal(taxed(2483), 2731, '1 円に満たない分は切り捨て');
 });
 
-test('値段の書き方：足すときは税込の額を、足さないときは税別を、必ず添える', () => {
-  assert.equal(priceText(1980, true), '1,980円（税込2,178円）');
+test('値段の書き方（2026-12-30）：税込を先に大きく、税別を小さく添える。足さないときは、税別と書く', () => {
+  assert.equal(priceText(1980, true), '2,178円（税別1,980円）');
   assert.equal(priceText(1980, false), '1,980円（税別）');
-  assert.equal(taxMark(4980, true), '（税込5,478円）');
-  assert.equal(perMonthText(9800, true), '¥9,800/月（税込¥10,780）');
+  // かっこの中では、かっこを重ねない
+  assert.deepEqual([priceIn(1980, true), priceIn(1980, false)], ['2,178円・税別1,980円', '1,980円・税別']);
+  assert.deepEqual([priceNote(9900, '7ヶ月目から自由', true), priceNote(9900, '7ヶ月目から自由', false)], ['10,890円（税別9,900円・7ヶ月目から自由）', '9,900円（税別・7ヶ月目から自由）']);
+  assert.equal(perMonthText(9800, true), '¥10,780/月（税別¥9,800）');
   assert.equal(perMonthText(9800, false), '¥9,800/月（税別）');
+  assert.deepEqual([shown(4980, true), shownYen(4980, true), shownWord(true), beforeTax(4980, true)], [5478, '5,478', '税込', '税別 4,980円']);
+  assert.deepEqual([shown(4980, false), shownYen(4980, false), shownWord(false), beforeTax(4980, false)], [4980, '4,980', '税別', '']);
   assert.deepEqual([offerPrice(1980, true), offerPrice(1980, false)], ['2178', '1980']);
 });
 
@@ -83,10 +87,14 @@ test('見張り：税率を用意できない（鍵に権限が無い）とき�
 test('画面と請求の言うことが同じ：LARU HP の値段には、必ず税の説明が付く', () => {
   const words = JSON.stringify([FAQ, FAQ_PAGES, TERMS]);
   if (WEB_TAX) {
-    assert.match(words, /1,980円（税込2,178円）/);
-    assert.match(words, /19,800円（税込21,780円）/);
-    assert.doesNotMatch(words, /税別|別途申し受け/);
+    assert.match(words, /2,178円（税別1,980円）/);
+    assert.match(words, /21,780円（税別19,800円）/);
+    assert.match(words, /本当に月額2,178円だけですか/);
+    assert.match(TERMS.taxNote, /税込/);
+    assert.doesNotMatch(words, /表示はすべて税別|別途申し受け|円（税込\d/, '税別を先に書く、前の形が残っている');
   } else assert.match(words, /税別/);
+  // かっこの中に、かっこの付いた値段を重ねない
+  for (const f of ['lib/laruhp-faq.ts', 'lib/laruhp-facts.ts', 'app/lp-next/page.tsx', 'app/laruHP/terms/page.tsx', 'app/laruHP/auth/signup/SignupClient.tsx']) assert.doesNotMatch(read(f), /（[^（）\n]*\{priceText\(/, f);
   // 値段を出す画面に、手書きの値段・税の無い値段を残さない
   const files = execSync(`grep -rlE "import .*\\b(MONTHLY|PLANS|ANNUAL)\\b.*from '(@/lib/laruhp-facts|\\./facts)'" app/laruHP app/trouble app/lp-next lib --include=*.ts --include=*.tsx`, { cwd: new URL('..', import.meta.url) }).toString().trim().split('\n')
     // 運営の画面・報酬の計算（税別で数える）・見張りは、値段の案内ではない
@@ -96,6 +104,8 @@ test('画面と請求の言うことが同じ：LARU HP の値段には、必ず
     const s = read(f).replace(/placeholder="[^"]*"/g, '');   // お客さまの料金表の、書き方の例は別
     assert.doesNotMatch(s, /円（税別）|円・税別|（税別）<|¥(?:2,980|4,980|9,800|19,800)\b/, f);
     assert.match(s, /consumption-tax|TERMS\.taxNote|AI_REPLIES|priceText/, `${f}：値段に、税の説明が付いていない`);
+    // 大きな数字は、税込（shownYen）。税別の額を、そのまま大きく出さない
+    for (const m of s.matchAll(/(.{0,24})\{[^{}]*\b(?:monthly|price|annualTotal|MONTHLY\.\w+|ANNUAL_TOTAL\.\w+|P\[c\.key\]|price\[c\.key\])\)?\.toLocaleString\(/g)) assert.match(m[1], /税別 ¥\$?$/, `${f}：税別の額が、税込より先に出ている（${m[0]}）`);
   }
 });
 

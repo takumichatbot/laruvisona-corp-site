@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { AppWindow, ArrowRight, Calculator, Check, ClipboardList, Globe, MessageCircle, Minus, Plus, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
-import { DEV_PRICES, yen } from '@/lib/dev-prices';
+import { DEV_PRICES, incl, yen } from '@/lib/dev-prices';
+import { taxed } from '@/lib/consumption-tax';
 import {
   DATA, ESTIMATE_BUTTON, ESTIMATE_EVENT, ESTIMATE_NOTE, LINKS, SIZES, TILES,
   asksCare, estimate, inquiryText, isBuild, keepEstimate, startAnswers,
@@ -154,7 +155,7 @@ export default function DevEstimate({ home = false }: { home?: boolean }) {
               <label className={`flex min-h-[56px] cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm leading-snug transition-colors ${a.care ? 'border-sky-400 bg-sky-500/20 text-white' : 'border-white/15 bg-white/[0.04] text-slate-300 hover:border-white/35'}`}>
                 <input type="checkbox" className="h-5 w-5 flex-shrink-0 accent-sky-500" checked={a.care} onChange={ev => setA({ ...a, care: ev.target.checked })} />
                 <span>
-                  保守・運用を付ける（月額 {yen(DEV_PRICES.care.monthly)}〜）
+                  保守・運用を付ける（月額 {incl(DEV_PRICES.care.monthly)}〜・税込）
                   <span className="mt-0.5 block text-xs text-slate-400">{build ? '納品物には標準でお付けしています。ご不要であれば外せます。' : '公開後の更新・障害が起きたときの対応を、続けて引き受けます。'}</span>
                 </span>
               </label>
@@ -164,7 +165,7 @@ export default function DevEstimate({ home = false }: { home?: boolean }) {
           {/* スマホ：選んでいるあいだも、金額が見えるように（会社のトップでは、左下の「動きを止める」のボタンに重ならない高さに） */}
           <a href="#estimate-result" className={`sticky ${home ? 'bottom-[76px]' : 'bottom-3'} z-10 flex items-center justify-between gap-3 rounded-xl border border-sky-400/60 bg-[#0b1a33]/95 px-4 py-3 shadow-lg shadow-black/40 backdrop-blur lg:hidden`}>
             <span className="whitespace-nowrap text-xs text-slate-300">目安</span>
-            {main !== null ? <span className="flex items-baseline gap-1 whitespace-nowrap text-lg font-bold text-white">{monthlyOnly && <span className="text-xs">月額</span>}<Money value={main} className="" /><span className="text-[11px] font-normal text-slate-300">税別</span></span> : <span className="text-sm font-bold text-white">ご相談のうえで</span>}
+            {main !== null ? <span className="flex items-baseline gap-1 whitespace-nowrap text-lg font-bold text-white">{monthlyOnly && <span className="text-xs">月額</span>}<Money value={taxed(main)} className="" /><span className="text-[11px] font-normal text-slate-300">税込</span></span> : <span className="text-sm font-bold text-white">ご相談のうえで</span>}
             <span className="whitespace-nowrap text-xs font-bold text-sky-300">くわしく ↓</span>
           </a>
         </div>
@@ -173,16 +174,19 @@ export default function DevEstimate({ home = false }: { home?: boolean }) {
           <div aria-live="polite">
             <p className="text-sm font-bold text-sky-300">{e.title || 'ご相談'}の目安</p>
             {main !== null ? (
-              <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-white">
-                {monthlyOnly && <span className="text-base font-bold">月額</span>}
-                <Money value={main} className="text-[2.6rem] font-bold leading-none tracking-tight tabular-nums" />
-                <span className="whitespace-nowrap text-xs text-slate-400">（税別・目安）</span>
-              </p>
+              <>
+                <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-white">
+                  {monthlyOnly && <span className="text-base font-bold">月額</span>}
+                  <Money value={taxed(main)} className="text-[2.6rem] font-bold leading-none tracking-tight tabular-nums" />
+                  <span className="whitespace-nowrap text-xs text-slate-300">（税込・目安）</span>
+                </p>
+                <p className="mt-1.5 text-xs text-slate-400">税別 {yen(main)}〜</p>
+              </>
             ) : (
               <p className="mt-2 text-lg font-bold leading-relaxed text-white">金額は、内容を伺ってからお出しします。</p>
             )}
             {e.monthly !== null && !monthlyOnly && (
-              <p className="mt-3 flex flex-wrap items-baseline gap-x-2 text-sm text-slate-200"><span>保守・運用：毎月</span><span className="text-lg font-bold text-white">{yen(e.monthly)}〜</span></p>
+              <p className="mt-3 flex flex-wrap items-baseline gap-x-2 text-sm text-slate-200"><span>保守・運用：毎月</span><span className="text-lg font-bold text-white">{incl(e.monthly)}〜</span><span className="text-xs text-slate-400">税込（税別 {yen(e.monthly)}〜）</span></p>
             )}
           </div>
 

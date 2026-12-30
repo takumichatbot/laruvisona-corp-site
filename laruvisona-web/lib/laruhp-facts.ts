@@ -8,9 +8,8 @@
 
 import { FREE_SITE_LIMIT } from './site-creation-access';
 import { HP_SEO_ARTICLES_PER_MONTH } from './laru-entitlement';
-import { priceText, WEB_TAX } from '@/lib/consumption-tax';
+import { priceIn, priceText, shownYen, WEB_TAX } from '@/lib/consumption-tax';
 
-const yen = (n: number) => n.toLocaleString('ja-JP');
 
 export const PLANS = [
   {
@@ -116,7 +115,7 @@ export const TERMS = {
   cancel: '7ヶ月目からは月単位でいつでも解約できます',
   cancelNote: '最低利用期間（6ヶ月）の途中では解約できません',
   annualNote: '年払いは実質2ヶ月分無料。一括請求で、途中解約時の返金はありません',
-  taxNote: WEB_TAX ? 'お支払いは、税込の金額です' : '表示はすべて税別です',
+  taxNote: WEB_TAX ? '料金は税込で表示しています（消費税10%）' : '表示はすべて税別です',
   /** 無料でできる範囲。実装（lib/site-creation-access.ts）に合わせる。以前は「保存・公開にはご契約が必要」と書いていたが、保存は無料登録でできる */
   freeScope: `試作はログイン前から無料。無料登録で${FREE_SITE_LIMIT}サイトまで保存でき、公開するときにご契約いただきます`,
   payment: 'クレジットカード決済',
@@ -158,7 +157,7 @@ export const SECONDARY_CTA = {
 
 export const FAQ = [
   {
-    q: `本当に月額${yen(PLANS[0].monthly)}円だけですか？`,
+    q: `本当に月額${shownYen(PLANS[0].monthly)}円だけですか？`,
     a: `サーバー利用料・SSL証明書・laruvisona.jp のサブドメインは月額${priceText(PLANS[0].monthly)}に含まれています。独自ドメインを使う場合は、取得・更新費を登録事業者へ別途支払います。料金は登録事業者とドメインの種類によって異なります。`,
   },
   {
@@ -187,7 +186,7 @@ export const FAQ = [
   },
   {
     q: 'HPに付くLARUbotと、通常版の違いは？',
-    a: 'LARU HPの予約管理は、すべてのHPプランで利用できます。Bot付きのプランに含まれるLARUbot（Lite・Standard）は、ホームページ上の質問対応に機能を絞ったものです。複数ボットの運用、顧客管理、メール配信などを含む通常版LARUbot（月額27,500円〜）は別サービスです。',
+    a: 'LARU HPの予約管理は、すべてのHPプランで利用できます。Bot付きのプランに含まれるLARUbot（Lite・Standard）は、ホームページ上の質問対応に機能を絞ったものです。通常版のLARUbotは別サービスで、無料から始められます（有料は月額5,500円・税込から）。顧客管理や自動のメール配信は、通常版のLARU Cloud（月額55,000円・税込）で使えます。',
   },
   {
     q: '年払いはありますか？',
@@ -195,7 +194,7 @@ export const FAQ = [
   },
   {
     q: '制作会社ですが、複数のクライアントをまとめて管理できますか？',
-    a: `エージェンシープラン（月額${priceText(PLANS[4].monthly)}）で、複数のクライアントサイトを1つのアカウントから管理できます。`,
+    a: `エージェンシープラン（月額${priceIn(PLANS[4].monthly)}）で、複数のクライアントサイトを1つのアカウントから管理できます。`,
   },
 ] as const;
 

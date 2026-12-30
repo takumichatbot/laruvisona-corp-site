@@ -54,7 +54,8 @@ function visible(target: string): HTMLElement | null {
   return r.width > 0 && r.height > 0 && r.right > 0 && r.left < window.innerWidth ? el : null;
 }
 
-export default function OnboardingTour() {
+/** hidden：プランを選ぶ窓などが開いているあいだは、上に重ねない（閉じたら、続きから出す） */
+export default function OnboardingTour({ hidden = false }: { hidden?: boolean }) {
   const [steps, setSteps] = useState<Step[]>([]);
   const [at, setAt] = useState(0);
   const [box, setBox] = useState<Box | null>(null);
@@ -94,7 +95,7 @@ export default function OnboardingTour() {
   };
   const next = () => { if (at >= steps.length - 1) finish(); else setAt(at + 1); };
 
-  if (!step || !box) return null;
+  if (!step || !box || hidden) return null;
 
   const below = box.top + box.height + MARGIN, above = box.top - POP_H - MARGIN;
   const room = window.innerHeight - POP_H - EDGE;

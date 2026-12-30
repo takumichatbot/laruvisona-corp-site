@@ -1,5 +1,5 @@
 import { AI_REPLIES_PER_MONTH, MONTHLY, ANNUAL, ANNUAL_TOTAL, TERMS } from './laruhp-facts';
-import { priceText } from '@/lib/consumption-tax';
+import { priceIn, priceText, shownYen } from '@/lib/consumption-tax';
 
 /**
  * よくある質問を、1問1ページにしたもの。
@@ -38,7 +38,7 @@ const yen = (n: number) => n.toLocaleString('ja-JP');
 export const FAQ_PAGES: FaqPage[] = [
   {
     slug: 'getsugaku-nomi',
-    question: `本当に月額${yen(MONTHLY.hp)}円だけですか？`,
+    question: `本当に月額${shownYen(MONTHLY.hp)}円だけですか？`,
     short: `サーバー・SSL・標準URLは月額${priceText(MONTHLY.hp)}に含まれます。別にかかるのは、独自ドメインを使う場合のドメイン費だけです。`,
     sections: [
       {
@@ -59,7 +59,7 @@ export const FAQ_PAGES: FaqPage[] = [
         heading: '税と支払い方法',
         body: [
           `${TERMS.taxNote}。支払いは${TERMS.payment}です。`,
-          `年払いを選ぶと、HP単体プランで年${priceText(ANNUAL_TOTAL.hp)}になります。月に直すと${yen(ANNUAL.hp)}円です。${TERMS.annualNote}。`,
+          `年払いを選ぶと、HP単体プランで年${priceText(ANNUAL_TOTAL.hp)}になります。月に直すと${shownYen(ANNUAL.hp)}円です。${TERMS.annualNote}。`,
         ],
       },
     ],
@@ -141,7 +141,7 @@ export const FAQ_PAGES: FaqPage[] = [
       {
         heading: '実際に支払う金額',
         body: [
-          `HP単体プラン（月額${priceText(MONTHLY.hp)}）で月払いにした場合、1ヶ月目は0円、2ヶ月目から6ヶ月目までの5ヶ月間で ${yen(MONTHLY.hp)}円 × 5 = ${priceText(MONTHLY.hp * 5)}です。これが、最低利用期間を通して必ず発生する金額になります。`,
+          `HP単体プラン（月額${priceIn(MONTHLY.hp)}）で月払いにした場合、1ヶ月目は0円、2ヶ月目から6ヶ月目までの5ヶ月間で ${shownYen(MONTHLY.hp)}円 × 5 = ${priceText(MONTHLY.hp * 5)}です。これが、最低利用期間を通して必ず発生する金額になります。`,
           `7ヶ月目以降も続ける場合は、月額${priceText(MONTHLY.hp)}が毎月かかります。`,
         ],
       },
@@ -155,7 +155,7 @@ export const FAQ_PAGES: FaqPage[] = [
       {
         heading: '年払いを選んだ場合',
         body: [
-          `年払いは割引のかわりに一括で支払う方式です。HP単体プランで年${priceText(ANNUAL_TOTAL.hp)}、月に直すと${yen(ANNUAL.hp)}円です。${TERMS.annualNote}。`,
+          `年払いは割引のかわりに一括で支払う方式です。HP単体プランで年${priceText(ANNUAL_TOTAL.hp)}、月に直すと${shownYen(ANNUAL.hp)}円です。${TERMS.annualNote}。`,
           '年払いは初月無料クーポンの対象外です。「初月無料」と「年払いの割引」は、どちらか一方になります。',
         ],
       },
@@ -303,7 +303,7 @@ export const FAQ_PAGES: FaqPage[] = [
   {
     slug: 'seisakugaisha-matomete',
     question: '制作会社ですが、複数のクライアントをまとめて管理できますか？',
-    short: `エージェンシープラン（月額${priceText(MONTHLY.agency)}）で、複数のクライアントサイトを1つのアカウントから管理できます。`,
+    short: `エージェンシープラン（月額${priceIn(MONTHLY.agency)}）で、複数のクライアントサイトを1つのアカウントから管理できます。`,
     sections: [
       {
         heading: 'できること',

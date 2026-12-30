@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { MONTHLY, PLANS, TERMS, INDUSTRIES, PRIMARY_CTA, SECONDARY_CTA } from './facts';
-import { priceText, taxMark } from '@/lib/consumption-tax';
+import { beforeTax, priceIn, priceText, shownWord, shownYen } from '@/lib/consumption-tax';
 import DemoVideo from './DemoVideo';
 import Faq from './Faq';
 
@@ -51,7 +51,6 @@ export const metadata: Metadata = {
 // 実体を配下の外に出したので、ここで静的になる。
 export const dynamic = 'force-static';
 
-const yen = (n: number) => n.toLocaleString('ja-JP');
 
 /** 主CTA。目的は1つに統一し、長いページなので必要な位置に何度も置く */
 function PrimaryCta({ id, note = true }: { id: string; note?: boolean }) {
@@ -149,7 +148,7 @@ export default function LpNextPage() {
 
             <h1 className="mt-4 text-[34px] leading-[1.3] md:text-[48px] lg:text-[54px] md:leading-[1.18] font-bold tracking-tight text-balance-jp">
               お店のホームページを、<br />
-              <span className="text-sky-600">月{yen(hp.monthly)}円</span>で持つ。
+              <span className="text-sky-600">月{shownYen(hp.monthly)}円</span>で持つ。
             </h1>
 
             <p className="mt-4 text-[16px] md:text-lg leading-[1.9] text-slate-700">
@@ -286,10 +285,10 @@ export default function LpNextPage() {
                 <h3 className="font-bold text-[19px]">{p.name}</h3>
                 <p className="mt-1 text-[14px] text-slate-600">{p.lead}</p>
                 <p className="mt-4">
-                  <span className="text-[34px] font-bold tracking-tight">{yen(p.monthly)}</span>
-                  <span className="text-slate-600 text-[15px]"> 円/月{taxMark(p.monthly)}</span>
+                  <span className="text-[34px] font-bold tracking-tight">{shownYen(p.monthly)}</span>
+                  <span className="text-slate-600 text-[15px]"> 円/月（{shownWord()}）</span>
                 </p>
-                <p className="text-[13px] text-slate-500">年払いなら月{priceText(p.annualPerMonth)}換算</p>
+                <p className="text-[13px] text-slate-500">{beforeTax(p.monthly) && <span className="block">{beforeTax(p.monthly)}</span>}年払いなら月{priceText(p.annualPerMonth)}換算</p>
 
                 <ul className="mt-5 space-y-2 text-[14px] leading-relaxed">
                   {p.includes.map(f => (
@@ -321,7 +320,7 @@ export default function LpNextPage() {
             </ul>
             <p className="mt-3">
               制作会社・フリーランスの方は、複数のクライアントを1アカウントで管理できる
-              エージェンシープラン（月額{priceText(MONTHLY.agency)}）があります。
+              エージェンシープラン（月額{priceIn(MONTHLY.agency)}）があります。
             </p>
           </div>
 

@@ -24,7 +24,7 @@ import { jsonForScript } from '@/lib/safe-markup';
 import { PLANS, TERMS, PRIMARY_CTA, INDUSTRIES, FAQ as FACT_FAQ, AFTER_LAUNCH, SUITE_LINKS } from '@/lib/laruhp-facts';
 import { ARTICLES } from './articles/articles-data';
 import './landing.css';
-import { priceText, taxMark } from '@/lib/consumption-tax';
+import { beforeTax, priceText, shownWord, shownYen } from '@/lib/consumption-tax';
 
 export const metadata: Metadata = {
   robots: { index: true, follow: true },
@@ -166,9 +166,8 @@ export default async function LaruHPLandingPage({ searchParams }: {
               </a>
             </div>
             <p className="lp-price-hint">
-              月額 <b>{PLANS[0].monthly.toLocaleString('ja-JP')}</b>{' '}
-              円〜{taxMark(PLANS[0].monthly)}
-              <span>初月無料・最低利用期間{TERMS.minimumMonths}ヶ月</span>
+              月額 <b>{shownYen(PLANS[0].monthly)}</b> 円〜（{shownWord()}）
+              <span>{beforeTax(PLANS[0].monthly) && `${beforeTax(PLANS[0].monthly)}・`}初月無料・最低利用期間{TERMS.minimumMonths}ヶ月</span>
             </p>
           </div>
         </HeroExperience>
@@ -417,10 +416,11 @@ export default async function LaruHPLandingPage({ searchParams }: {
                 </div>
                 <p className="lp-plan-lead">{p.lead}</p>
                 <div className="lp-plan-price">
-                  <strong>{p.monthly.toLocaleString('ja-JP')}</strong>
-                  <span>円 / 月{taxMark(p.monthly)}</span>
+                  <strong>{shownYen(p.monthly)}</strong>
+                  <span>円 / 月（{shownWord()}）</span>
                 </div>
                 <p className="lp-plan-annual">
+                  {beforeTax(p.monthly) && <span>{beforeTax(p.monthly)}</span>}
                   年払いなら月 {priceText(p.annualPerMonth)}換算
                 </p>
                 <Link

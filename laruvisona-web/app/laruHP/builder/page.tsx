@@ -1,6 +1,6 @@
 'use client';
 import { AI_REPLIES_PER_MONTH, MONTHLY } from '@/lib/laruhp-facts';
-import { taxed, WEB_TAX } from '@/lib/consumption-tax';
+import { shownWord, shownYen, WEB_TAX } from '@/lib/consumption-tax';
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
 import { withPreviewBridge } from '@/lib/preview-frame';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -7136,16 +7136,16 @@ function BuilderContent() {
                   }}
                   className="w-full flex items-center justify-between bg-white/5 hover:bg-white/10 border border-white/10 hover:border-blue-500/50 rounded-xl px-4 py-3 transition-all text-left"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-white font-bold text-sm">{plan.label}</span>
-                      {plan.badge && <span className="text-[10px] bg-blue-500 text-white px-2 py-0.5 rounded-full font-bold">{plan.badge}</span>}
+                      {plan.badge && <span className="whitespace-nowrap text-[10px] bg-blue-500 text-white px-2 py-0.5 rounded-full font-bold">{plan.badge}</span>}
                     </div>
                     <div className="text-slate-400 text-[11px] mt-0.5">{plan.desc}</div>
                   </div>
                   <div className="text-right flex-shrink-0 ml-4">
-                    <div className="text-white font-black text-base">¥{plan.price.toLocaleString()}<span className="text-slate-400 text-[11px] font-normal">/月</span></div>
-                    <div className="text-slate-300 text-[11px]">{WEB_TAX ? `税込 ¥${taxed(plan.price).toLocaleString()}` : '税別'}</div>
+                    <div className="text-white font-black text-base">¥{shownYen(plan.price)}<span className="text-slate-300 text-[11px] font-normal">/月（{shownWord()}）</span></div>
+                    {WEB_TAX && <div className="text-slate-400 text-[11px]">税別 ¥{plan.price.toLocaleString()}</div>}
                     <div className="text-blue-400 text-[10px]">初月無料</div>
                   </div>
                 </button>
