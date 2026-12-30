@@ -111,7 +111,10 @@ function seedCompany(cid, flags) {
   return { receptions, conversations, articles };
 }
 
-export function createAppData({ now = Date.now, bought = () => [], fee = () => null, number = () => null, clientOf = () => null } = {}) {
+/** LARU HP の契約に入っているもの（どれも source は laru_hp）。法人向けのセットは、larubot の「Web の返事 23」の 2 章 */
+const IN_HP = { 'hp-bot': { bot: 'starter' }, 'hp-bot-seo': { bot: 'starter', seo: 'laru_hp' },
+  'set-lite': { bot: 'starter', seo: 'lite', call: 'entry' }, 'set-standard': { bot: 'professional', seo: 'starter', call: 'standard' }, 'set-pro': { bot: 'laru_cloud', seo: 'pro', call: 'pro' } };
+export function createAppData({ now = Date.now, bought = () => [], fee = () => null, number = () => null, clientOf = () => null, hpPlanOf = () => null } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
@@ -144,7 +147,12 @@ export function createAppData({ now = Date.now, bought = () => [], fee = () => n
       return { bot: { plan: on ? 'lite' : 'free', source: on ? 'laru_hp' : 'free', manage: 'none', limit: 'ok', ...(usage ? { ai_replies: on ? { used: 1450, included: 2000, left: 550, level: 'ok', resets_on: '2027-01-01', own: 120 } : null } : {}) },
         seo: on ? { plan: 'laru_hp', source: 'laru_hp', manage: 'none', limit: 'ok' } : { plan: null, source: null, manage: 'none', limit: 'ok' }, call: { plan: null, source: null, manage: 'none', limit: 'ok', in_app: true, setup: null } };
     }
-    const out = seededPlans(cid);
+    const out = seededPlans(cid), inHp = cid === 'cmp_test' ? undefined : IN_HP[hpPlanOf(cid)];   // cmp_test は、全部をアプリで契約中（見本）
+    if (inHp) {
+      const mine = (plan) => ({ plan, source: 'laru_hp', manage: 'none', limit: 'ok' });
+      for (const k of ['bot', 'seo']) if (inHp[k]) out[k] = mine(inHp[k]);
+      if (inHp.call) out.call = { ...mine(inHp.call), limit: flags.limit, in_app: true, setup: fee(cid) ? 'none' : flags.setup };
+    }
     for (const x of bought(cid)) {
       if (!['trial', 'active', 'grace'].includes(x.state)) continue;
       const source = x.store === 'apple' ? 'app_store' : 'google_play';

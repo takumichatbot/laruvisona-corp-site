@@ -96,6 +96,7 @@ await step('端末の「設定」で止めた（アプリの外での変化）',
   ok('戻したことも伝わる', (await text('contract-hp')).includes(`次の更新日 ${day()}`), await text('contract-hp'));
 });
 await step('larubot のサービス（LARUbot）：渡せなかった購入', async () => {
+  await post('/__test/hp/agency', { cid: A, on: false });   // 上で買った「HP + Bot」に LARUbot が入っていると、LARUbot だけのプランは買えない（app-set-check.mjs で見る）。ここでは、入っていない会社として進める
   await click('open-plans-bot'); let down = true;
   await ctx.route('**/api/laru/store/apple', (r) => (down ? r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }) : r.continue()));
   await click('buy-bot-starter'); await p.waitForFunction(() => /購入は完了しています/.test(document.querySelector('[data-testid="plans-note"]')?.textContent || ''));

@@ -499,7 +499,8 @@ ul[data-testid="delete-scope"], ul[data-testid="delete-retained"] { margin: 0; p
 .plan-price { margin: 2px 0 4px; font-size: 14px; color: var(--muted); }
 .plan-price + .plan-fee { margin: -4px 0 4px; font-size: 13.5px; line-height: 1.6; font-weight: 600; color: var(--ink); }
 .plan-price strong { font-size: 22px; color: var(--ink); font-weight: 800; letter-spacing: 0.01em; }
-.plan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.plan-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.plan-actions > button { flex: 1 1 auto; width: auto; padding-inline: 14px; white-space: nowrap; }
 .legal .small { margin: 6px 0 0; font-size: 12.5px; line-height: 1.75; color: var(--muted); }
 .legal-links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 

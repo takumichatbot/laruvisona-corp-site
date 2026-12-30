@@ -918,7 +918,7 @@ async function homeScreen(o: { quiet?: boolean } = {}) {
     const agencyEntry = h('li', { hidden: !agencyHere() }, h('button', { type: 'button', class: 'row', 'data-testid': 'home-agency', onClick: () => { hpSite = null; void go('hp'); } },
       h('span', { class: 'row-main' }, h('span', { class: 'name', text: '預かっているサイト' }), agencyNow), icon('chevron', 18)));
     const paintAgency = async () => {
-      agencyEntry.hidden = !(hpPlan?.plan === 'agency' && (hpPlan.status === 'active' || hpPlan.status === 'trialing'));
+      agencyEntry.hidden = !!plansCache?.services?.agency || !(hpPlan?.plan === 'agency' && (hpPlan.status === 'active' || hpPlan.status === 'trialing'));
       if (agencyEntry.hidden) return;
       void paintGreet(); paintStart(plansCache?.services ?? null);
       // クライアントの会社に、まだ見ていない問い合わせがあれば、ここで分かる（下のまとめと「対応が必要」は、いま開いている会社の分だけのため）
@@ -1334,13 +1334,10 @@ async function introScreen(id: ServiceId) {
   // LARU HP のプランに LARUbot・LARU SEO が含まれる人には、そのことだけ出す（権利の判定はサーバー。ここは表示だけ）
   if (!account || (id !== 'chat' && id !== 'seo')) return;
   try {
-    if (!hpPlan) {
-      const st = await api('/api/account/status') as Record<string, unknown>;
-      if (!live(t)) return;
-      hpPlan = { plan: (st.plan as string | null) ?? null, status: (st.subscription_status as string | null) ?? null, label: planLabel(st) };
-    }
-    const product = hpProduct(hpPlan.plan);
-    const ent = laruEntitlement(hpPlan.plan, hpPlan.status);
+    const mine = await readHpPlan();
+    if (!live(t)) return;
+    const product = hpProduct(mine.plan);
+    const ent = laruEntitlement(mine.plan, mine.status);
     const included = id === 'chat' ? (ent.bot ? product?.bot : null) : (ent.seo ? 'LARU SEO' : null);
     if (included && live(t)) render(note(`LARU HP のプラン（${product?.name}）に ${included} が含まれています。`, 'info', 'intro-included'));
   } catch { /* 契約を読めなくても、紹介はそのまま */ }
@@ -1391,12 +1388,23 @@ let plansCache: { cid: string; at: number; services: CompanyServices } | null = 
 async function companyServices(): Promise<CompanyServices | null> {
   const cid = usesLaru() ? laruAuth.companyNow() : null;
   if (!cid) return null;
-  if (plansCache && plansCache.cid === cid && Date.now() - plansCache.at < 5 * 60_000) return plansCache.services;
   try {
-    const services = await laruAuth.companyPlans(cid);
-    plansCache = { cid, at: Date.now(), services };
+    const kept = plansCache && plansCache.cid === cid && Date.now() - plansCache.at < 5 * 60_000 ? plansCache.services : null;
+    const services = kept ?? await laruAuth.companyPlans(cid);
+    if (!kept) plansCache = { cid, at: Date.now(), services };
+    // LARU HP のプラン・セットに入っているもの：その名前を、タブの上に出す（読めなくても、画面はそのまま出す）。クライアントの会社は、代理店のご契約（名前は出さない）
+    if (!hpPlan && !services.agency && [services.call, services.bot, services.seo].some((x) => x?.source === 'laru_hp')) await readHpPlan().catch(() => null);
     return services;
   } catch { return null; }
+}
+/** いまの会社の LARU HP の契約（プランの名前と状態）。会社を替えたら読み直す（forgetPlans） */
+async function readHpPlan(): Promise<NonNullable<typeof hpPlan>> {
+  if (hpPlan) return hpPlan;
+  const cid = usesLaru() ? laruAuth.companyNow() : null;
+  const st = await api('/api/account/status') as Record<string, unknown>;
+  const read = { plan: (st.plan as string | null) ?? null, status: (st.subscription_status as string | null) ?? null, label: planLabel(st) };
+  if ((usesLaru() ? laruAuth.companyNow() : null) === cid) hpPlan = read;   // 読んでいるあいだに会社が替わっていたら、覚えない
+  return read;
 }
 /** いまの会社の名前（ホームのいちばん上）。会社ごとに覚えておく（アプリを閉じるまで） */
 const companyNames = new Map<string, string>();
@@ -1566,13 +1574,10 @@ async function plansSummary(services: CompanyServices | null): Promise<string[]>
   const parts: string[] = [];
   let hp = '';
   try {
-    if (!hpPlan) {
-      const st = await api('/api/account/status') as Record<string, unknown>;
-      hpPlan = { plan: (st.plan as string | null) ?? null, status: (st.subscription_status as string | null) ?? null, label: planLabel(st) };
-    }
+    const mine = await readHpPlan();
     // 名前は、プランの画面・「アカウントと契約」と同じ呼び名（billing-catalog の PLANS）
-    const name = PLANS.find((d) => d.service === 'hp' && d.plan === hpPlan?.plan)?.name;
-    if (name && (hpPlan.status === 'active' || hpPlan.status === 'trialing')) hp = hpPlan.label ? hpPlan.label : `HP：${name}`;
+    const name = PLANS.find((d) => d.service === 'hp' && d.plan === mine.plan)?.name;
+    if (name && (mine.status === 'active' || mine.status === 'trialing')) hp = mine.label || `HP：${name}`;
   } catch { if (!services) return []; }
   // 並びと呼び名は、下のタブと同じ（電話・チャット・HP・SEO）
   for (const [k, label] of [['call', '電話'], ['bot', 'チャット'], ['hp', 'HP'], ['seo', 'SEO']] as const) {
@@ -1589,10 +1594,10 @@ function planLine(svc: LaruSvc, services: CompanyServices | null): HTMLElement |
   const sp = planOf(services, svc);
   if (!usesLaru() || !inUse(sp)) return null;
   const name = services?.agency ? (services.agency.state === 'active' ? '代理店のご契約' : '代理店のご契約が使えません')
-    : sp!.source === 'laru_hp' ? 'LARU HP のプランに含む' : laruPlanName(TAB_SERVICE[svc], sp!.plan) || 'ご契約中';
+    : sp!.source === 'laru_hp' ? hpPlan?.label || 'LARU HP のプランに含む' : laruPlanName(TAB_SERVICE[svc], sp!.plan) || 'ご契約中';
   return h('button', { type: 'button', class: 'plan-line', 'data-testid': 'svc-plan-top', onClick: () => void plansScreen(TAB_SERVICE[svc], null, '', () => void go(svc)) },
     h('span', { class: 'plan-line-now' }, h('span', { class: 'plan-line-label', text: 'プラン' }), h('span', { class: 'plan-line-name', text: name })),
-    h('span', { class: 'plan-line-go' }, services?.agency ? 'くわしく' : '変更・お支払い', icon('chevron', 16)));
+    h('span', { class: 'plan-line-go' }, services?.agency || sp!.source === 'laru_hp' ? 'くわしく' : '変更・お支払い', icon('chevron', 16)));
 }
 
 /** タブの下：設定（LARU CALL）と、この会社の今のプラン */
@@ -4216,8 +4221,8 @@ const clientStateText = (a: NonNullable<CompanyServices['agency']>): string => (
   ? 'この会社は、代理店が「やめる」にしています。チャットと、記事の自動の作成は止まっています。内容は残っています。'
   : a.state === 'ended' ? '代理店のご契約が、いまは使えない状態です。チャットと、記事の自動の作成は止まっています。内容は残っています。代理店の方にご確認ください。'
     : `この会社は、代理店${a.name ? `「${a.name}」` : ''}のご契約で使えます。`);
-/** この会社の、そのサービスの今の契約（larubot の答えから） */
-function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan, agency: CompanyServices['agency'] = null): HTMLElement | null {
+/** この会社の、そのサービスの今の契約（larubot の答えから）。set：法人向けのセットの名前（入っているとき）・brief：契約の名前は、すぐ下のカードにある（使った数だけを出す） */
+function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan, agency: CompanyServices['agency'] = null, set = hpPlan?.label ?? '', brief = false): HTMLElement | null {
   if (!sp.plan && !sp.source) return null;
   if (agency) {
     const r = service === 'bot' ? sp.ai_replies ?? null : null;   // 担当者には、larubot が数を出さない
@@ -4227,22 +4232,25 @@ function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan, 
   const until = sp.store ? renewalText({ end: sp.store.period_end ?? null, on: sp.store.auto_renew ?? null, next: null }, true) : '';
   // LARU HP のプランに含む分：プランの名前は LARU HP のもの（ここでは出さない）。無料は「無料プラン」だけ。名前の無い個別のご契約は、元だけ
   const name = sp.source === 'laru_hp' ? '' : laruPlanName(service, sp.plan);
-  const src = sp.plan === 'free' ? '' : sp.source ? LB_SOURCE[sp.source] ?? '' : '';
+  const src = sp.plan === 'free' ? '' : sp.source === 'laru_hp' && set ? `${set}に入っています` : sp.source ? LB_SOURCE[sp.source] ?? '' : '';
   const what = name && src ? `${name}（${src}）` : name || src || '—';
   const ai = service === 'bot' ? sp.ai_replies ?? null : null;   // 今月の AI の返事（上限の無い会社・数を読めないときは null。何も出さない）
   const free = service === 'bot' && sp.plan === 'free' && !ai ? FREE_BOT_NOTE : '';
-  const notes: string[] = [`この会社の ${product}：${what}${free}${until ? `。${until}` : ''}`];
+  const notes: string[] = brief ? [] : [`この会社の ${product}：${what}${free}${until ? `。${until}` : ''}`];
   // Web でご契約のプラン：どこで手続きするかを、文で出す（リンクは置かない。larubot の 22 回目の返事の 4-5）
   if (sp.manage === 'web') notes.push('このプランは Web でのご契約です。アプリからは変更できません。変更・解約は、Web の管理画面（larubot.tokyo）でお手続きください。');
   const reached = sp.limit === 'reached' && service !== 'call';   // LARU CALL の上限は、別の知らせ（callStatusNote）で出す
   if (reached) notes.push(service === 'bot' ? `今月の AI の返事は、${LIMIT_REACHED}` : LIMIT_REACHED);
   else if (ai) notes.push(`今月の AI の返事：${count(ai.used)} / ${count(ai.included)} 回（来月1日に 0 にもどります）`);
+  if (!notes.length) return null;
   if (notes.length > 1) notes[0] += '。';   // 続きの文があるときは、区切る
   return note(notes.join(' '), reached ? 'warn' : 'info', 'plans-current');
 }
 /** LARU CALL の受付の残り（アプリの契約のときだけ larubot が出す）。where：プランの画面か、電話のタブか（増やし方の言い方だけが違う） */
 function callStatusNote(c: CallPlan, where: 'plans' | 'tab' = 'plans'): HTMLElement | null {
   if (c.limit === 'reached') {
+    // LARU HP のセットの電話が止まるのは、はじめの 30 日だけ（そのあとは、こえても受ける）。追加の件数は、アプリで LARU CALL をご契約の会社だけ
+    if (c.source === 'laru_hp') return note('はじめの 30 日に含む件数に達したため、次のお電話から留守番電話でお受けしています（通話中は切りません）。30 日が終わると、また AI がお受けします。', 'warn', 'plans-call-limit');
     return note(`含む件数に達したため、次のお電話から留守番電話でお受けしています（通話中は切りません）。${where === 'plans' ? '下の「追加の件数」か、上のプランで増やせます。' : '「プランとお支払い」で、追加の件数かプランを選べます。'}`, 'warn', 'plans-call-limit');
   }
   if (!c.calls) return null;
@@ -4257,9 +4265,10 @@ function contractNotes(main: HTMLElement | null, left: HTMLElement | null): Arra
 }
 
 /**
- * このサービスを、アプリの外のご契約で使っているとき（Web・個別のご契約・LARU HP のプランに含む分）の、購入のボタンの名前。
+ * このサービスを、アプリの外のご契約で使っているとき（Web・個別のご契約・LARU HP のプランに含む分）の、いまのプランのボタンの名前。
  * 二重の契約になるので、HP のサーバーと larubot は購入を断る（lib/store/gateway.ts の web_active・granted・included_in_hp）。アプリの契約・無料なら null
  */
+const NOT_NOW = 'いまのご契約では選べません';
 function elsewhereLabel(service: ServiceKey, st: Record<string, unknown> | null, sp: ServicePlan | null): string | null {
   if (service === 'hp') {
     const active = hasServiceAccess(st?.subscription_status as string | null | undefined) && !!st?.effective_plan && st.effective_plan !== 'free';
@@ -4370,14 +4379,19 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
   const holds = (d: ItemDef): boolean => d.kind !== 'extra' && ((owned.has(itemStoreId(d)) && !foreign(d)) || (boughtElsewhere && d === companyPlan)
     || (d.kind === 'option' && (!!callPlan?.options?.[d.option] || (!!d.group && callPlan?.outbound?.plan === d.option))));
   const swaps = (d: ItemDef): boolean => items.some((x) => sameSlot(d, x) && holds(x));
-  // アプリでは買えないご契約（Web・個別のご契約・LARU HP のプランに含む分）：サーバーが断るので、押せない形にして、わけを名前に出す
-  const elsewhere = elsewhereLabel(service, st, svcPlan);
+  // アプリでは買えないご契約（Web・個別のご契約・LARU HP のプランに含む分）：サーバーが断るので、押せない形にする。わけを名前に出すのは、いまのプランだけ
+  // （ほかのプランやオプションにまで「含まれています」と出すと、使えるものに見える。2026-12-31）
+  const elsewhere = elsewhereLabel(service, st, svcPlan), setName = planLabel(st);
+  // LARU HP のプランか、法人向けのセットに入っている（HP は、セットのとき）：ここで買うものは無い。並べるのは、入っているプランだけ
+  const inside = !!elsewhere && (service === 'hp' ? !!setName : svcPlan?.source === 'laru_hp');
+  const planNow = service === 'hp' ? st?.effective_plan : svcPlan?.plan;
+  const blocked = (d: ItemDef): string | null => (!elsewhere || (d === NUMBER_FEE && inside) ? null : d.kind === 'plan' && d.plan === planNow ? elsewhere : NOT_NOW);
   // LARU CALL の番号の用意代（お申し込みのときの 1 回だけ）。larubot が「まだ払っていない」と答えた会社だけ
   // ahead＝これから申し込む（月額といっしょに知らせる）・now＝基本プランは済んでいて、あとは用意代だけ
   const feeItem = products.get(itemStoreId(NUMBER_FEE));
   const feePrice = feeItem ? `${feeItem.displayPrice}${taxIncluded(feeItem) ? '（税込）' : ''}` : '';
   const feeDue = callPlan?.number_fee === 'due';
-  const feeNow = feeDue && !!callPlan?.plan && !elsewhere;
+  const feeNow = feeDue && !!callPlan?.plan && (!elsewhere || inside);   // セットの電話の用意代も、ここで払う（larubot の「Web の返事 23」の 2 章の③）
   const feeAhead = feeDue && !callPlan?.plan;
 
   const nextCard = bought ? await nextSteps(bought) : null;
@@ -4401,9 +4415,10 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     // この端末の購入が別の会社のもの：同じ枠のものは買えない（買うと、その会社のプランが替わってしまう）
     const other = d.kind !== 'extra' && items.some((x) => (x === d || sameSlot(d, x)) && foreign(x));
     const noFee = feeAhead && d.kind === 'plan' && !feePrice;   // 用意代の商品を読めない：プランだけ売ると、番号の用意が始まらない
-    const label = mine ? 'ご契約中' : foreign(d) ? '別の会社でご契約中' : other ? `${storeAccount}は購入できません` : elsewhere ? elsewhere : nextOf(d) ? '次の更新から変わります' : !p || noFee ? '今は購入できません' : d === NUMBER_FEE ? '支払う' : d.kind === 'plan' && (ownedPlan || boughtElsewhere) ? 'このプランに変更' : d.kind === 'option' && swaps(d) ? 'これに変更' : d.kind === 'option' ? '追加する' : '購入する';
+    const off = blocked(d);
+    const label = mine ? 'ご契約中' : foreign(d) ? '別の会社でご契約中' : other ? `${storeAccount}は購入できません` : off ? off : nextOf(d) ? '次の更新から変わります' : !p || noFee ? '今は購入できません' : d === NUMBER_FEE ? '支払う' : d.kind === 'plan' && (ownedPlan || boughtElsewhere) ? 'このプランに変更' : d.kind === 'option' && swaps(d) ? 'これに変更' : d.kind === 'option' ? '追加する' : '購入する';
     return h('button', { type: 'button', class: mine || other ? 'secondary' : 'primary', 'data-testid': `buy-${d.service}-${itemKey(d)}`,
-      disabled: (mine || other || !!elsewhere || nextOf(d) || !p || noFee || !isAdmin || !store || (boughtElsewhere && d.kind === 'plan')) || undefined,
+      disabled: (mine || other || !!off || nextOf(d) || !p || noFee || !isAdmin || !store || (boughtElsewhere && d.kind === 'plan')) || undefined,
       onClick: async (ev: Event) => {
         if (busy) return;
         busy = true; storeBusy = true;
@@ -4475,13 +4490,13 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     const [name, next] = contractLines('hp', st, services);
     const late = !paid && next !== '';
     const text = `${name}${next ? `。${next}` : ''}`;
-    current = paid
+    current = paid && inside ? note(`${source === 'stripe' ? 'Web での' : '個別の'}ご契約です。アプリからは変更できません。`, 'info', 'plans-current') : paid
       ? note(`この会社の LARU HP：${text}${source === 'stripe' || source === 'manual' ? '。このプランはアプリからは変更できません。' : ''}`, 'info', 'plans-current')
       : late
         ? note(`この会社の LARU HP：${text}。いまは無料プランの範囲で使えます。${payWhere(source)}`, 'warn', 'plans-current')
         : note('この会社の LARU HP：無料プラン（サイト 1 つ・AI で作る・直す・プレビューまで。公開・独自ドメインは有料プランから）', 'info', 'plans-current');
   } else if (svcPlan && (svcPlan.plan || svcPlan.source)) {
-    current = laruServiceNote(service, info.product, svcPlan);
+    current = laruServiceNote(service, info.product, svcPlan, null, setName, inside);
   } else if (ownedPlan && !foreign(ownedPlan)) {
     current = note(`${storeAccount}ご契約中：${info.product} ${ownedPlan.name}`, 'info', 'plans-current');
   }
@@ -4509,10 +4524,18 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
       : note('番号の用意代（お申し込みのときの 1 回だけ）の値段を、ストアから読み込めませんでした。時間をおいて、画面を開き直してください。', 'warn', 'plans-number-fee-note');
   const feeCard = feeNow ? h('section', { class: 'section', 'aria-label': '番号の用意代', 'data-testid': 'plans-number-fee' },
     h('h2', { class: 'section-title', text: 'あと 1 つ、番号の用意代のお支払い' }), card(NUMBER_FEE)) : null;
-  const plans = items.filter((d) => d.kind === 'plan');
-  const options = items.filter((d) => d.kind === 'option' && !d.group);
-  const outbound = items.filter((d) => d.kind === 'option' && d.group === 'outbound');
-  const extras = items.filter((d) => d.kind === 'extra');
+  // LARU HP のプランやセットに入っているサービス：入っているプランを 1 枚だけ（値段は、このサービスだけのご契約のもの。出さない）。前にアプリで買ったものは、解約できるように残す
+  const plans = items.filter((d) => d.kind === 'plan' && (!inside || holds(d)));
+  const options = items.filter((d) => d.kind === 'option' && !d.group && (!inside || holds(d)));
+  const outbound = items.filter((d) => d.kind === 'option' && d.group === 'outbound' && (!inside || holds(d)));
+  const extras = inside ? [] : items.filter((d) => d.kind === 'extra');
+  const insideDef = inside && service !== 'hp' ? items.find((d) => d.kind === 'plan' && d.plan === planNow) ?? null : null;
+  const hpName = PLANS.find((d) => d.service === 'hp' && d.plan === st?.effective_plan)?.name, insideOf = setName || (hpName ? `LARU HP の「${hpName}」` : 'LARU HP のプラン');
+  const insideCard = inside ? h('section', { class: 'card plan-card', 'data-testid': 'plans-inside' },
+    h('div', { class: 'card-head' },
+      h('h2', { class: 'card-title' }, h('span', { class: 'plan-of', text: info.product }), service === 'hp' || insideDef ? h('span', { text: service === 'hp' ? setName : insideDef!.name }) : null), tag('ご契約中', 'live')),
+    service === 'hp' || insideDef ? h('p', { class: 'plan-lead', text: service === 'hp' ? '電話・チャット・ホームページ・記事が、1 つのご契約に入っています。' : insideDef!.lead }) : null,
+    h('p', { class: 'small plan-rule', text: service === 'hp' ? 'ほかのプランは、このご契約が終わると、ここで選べます。' : `${insideOf}に入っているので、${info.product} だけのお支払いはありません。${service === 'call' ? 'オプションと追加の件数は、アプリで LARU CALL をご契約のときに選べます。' : ''}` })) : null;
   take(t);
   frame(
     msg,
@@ -4523,7 +4546,8 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     optionsOrphan,
     warn,
     feeNote,
-    h('div', { class: 'plan-list', 'data-testid': `plans-list-${service}` }, ...plans.map(card)),
+    insideCard,
+    plans.length ? h('div', { class: 'plan-list', 'data-testid': `plans-list-${service}` }, ...plans.map(card)) : null,
     service === 'hp' || service === 'bot' ? h('p', { class: 'plan-lead', 'data-testid': 'plans-ai-note', text: AI_REPLY_NOTE }) : null,
     service === 'hp' || service === 'bot' ? h('p', { class: 'plan-lead', 'data-testid': 'plans-form-note', text: WEB_FORM_NOTE }) : null,
     options.length ? h('h2', { class: 'section-title', text: 'オプション（LARU CALL）' }) : null,
