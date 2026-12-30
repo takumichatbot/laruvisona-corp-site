@@ -5,6 +5,7 @@ import { readNewsPost, validNewsId } from '@/lib/news-post-contract';
 // DBの生メッセージ（テーブル名・列名・制約名）をそのまま返さない
 import { safeErrorMessage } from '@/lib/api-error';
 import { absorbForPost } from '@/lib/affiliate/post-save';
+import { postsForPreview } from '@/lib/news-posts';
 
 // 書き込み・管理用は service role（RLSバイパス）。所有権はアプリ側で検証する。
 // 今の形は Supabase、LARU アカウントの形は新しい DB（lib/hp-account/context.ts の hpServiceDb）
@@ -13,11 +14,12 @@ const admin = () => hpServiceDb();
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id: siteId } = await params;
   if (!validNewsId(siteId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  const all = new URL(req.url).searchParams.get('all') === 'true';
+  const all = new URL(req.url).searchParams.get('all') === 'true', preview = new URL(req.url).searchParams.get('for') === 'preview';
   const service = admin();
 
   // ?all=true: 管理画面用（下書き含む全件・全カラム）。要ログイン＋所有権。
-  if (all) {
+  // ?for=preview: 編集画面のプレビュー用（公開中の 20 本。本文は書き出しだけ）
+  if (all || preview) {
     const c = await hpContext();
     if (!c.ok) return c.response;
     const { ctx } = c;
@@ -27,6 +29,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', siteId).eq(owner.column, owner.value).single();
     if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
     if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    if (preview) return NextResponse.json({ posts: await postsForPreview(service, siteId) });
 
     const { data, error } = await service
       .from('news_posts')

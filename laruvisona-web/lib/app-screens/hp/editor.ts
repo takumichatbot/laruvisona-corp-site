@@ -34,6 +34,7 @@ import { linkFields, linkValue } from './link-field';
 import { photoPlace, type PhotoPlace } from './photo-source';
 import { NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
 import { meetingsLive } from '@/lib/meetings';
+import { faqFromLaru, faqNote, faqPickWeb, type FaqState } from '@/lib/site-faq';
 import { meetingParts, meetingValues } from './meeting';
 import { isPlaceType } from './place';
 
@@ -367,6 +368,11 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
       ...(write ? { submit: { label: '保存', method: 'PUT' as const, path: doPath('edit.block.save', q) } } : {}),
       ...(o.draft ? { unsaved: 'AI の案は、まだ保存していません。' } : {}),
     });
+    // よくある質問：LARUbot の Q&A から出しているとき、いま出ている質問の数と、選ぶ画面（lib/site-faq.ts）
+    if (faqFromLaru(shown)) {
+      const r = await e.api('GET', `/api/sites/${site.id}/faq`).catch(() => null), note = faqNote(r?.ok ? r.data as FaqState : null);
+      blocks.push({ type: 'note', tone: note.tone, text: note.text, action: { label: '出す質問を選ぶ', open: { url: faqPickWeb() } } });
+    }
     // 中身をほかの画面で用意する節（記事・商品・登録した人・会員・Instagram・空いている時間から選ぶ予約）：その画面へ進めるようにする
     const guide = BLOCK_GUIDES[block.type] ?? (block.type === 'booking'
       ? { text: '「空いている時間から選んでもらう」にするときは、「予約管理」で、営業時間・担当者・メニューを決めて、受け付けを始めます。', label: '予約管理を開く', app: 'hp.booking' } : null);

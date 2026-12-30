@@ -246,6 +246,13 @@ test('予約の知らせ：電話・チャット・ホームページのどれ�
   assert.deepEqual(activityPayload({ type: 'booking', id: '55', cid: 'cmp_a' }), { title: '予約', body: '新しい予約が入りました。', url: '/laru/call/bookings/55?cid=cmp_a' });
 });
 
+test('連絡する日の朝の知らせ（follow_day。「Web の返事 22」の 1 章の 5）：その方だけに。名前は入れない。名簿の「連絡する日が来ている方」へ（この印を知らない版のアプリでは、チャットのタブが開く）', async () => {
+  const { verify, set } = setup(), e = await verify(set({ cid: 'cmp_a', service: 'chat', type: 'follow_day', id: '2027-01-10', audience: [A] }));
+  assert.equal(e.kind, 'activity'); if (e.kind !== 'activity') return;
+  assert.deepEqual(activityPayload(e), { title: 'お客さま', body: 'きょう連絡すると決めたお客さまがいます。名簿で確かめられます。', url: '/laru/chat?cid=cmp_a&open=follow' });
+  assert.equal((await verify(set({ cid: 'cmp_a', service: 'call', type: 'follow_day', id: '2027-01-10', audience: [A] }))).kind, 'unknown');
+});
+
 test('LARU CALL の番号の用意の知らせ（number_fee_due・number_ready。larubot へのお願い 028 の 1 章）：まだのときはプランの画面・できたら電話のタブ。設定では止まらない', async () => {
   const { verify, set } = setup();
   const cases = [

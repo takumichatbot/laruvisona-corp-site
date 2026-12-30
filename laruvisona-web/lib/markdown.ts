@@ -114,3 +114,9 @@ export function plainExcerpt(md: string | null, max = 120): string {
     .trim();
   return plain.length > max ? plain.slice(0, max) + '…' : plain;
 }
+
+/** 記事の書き出し（一覧に出す）。はじめの見出しより前の文。短すぎるときは、その先も続ける */
+export function leadExcerpt(md: string | null, max = 180): string {
+  const text = md ?? '', at = text.search(/^#{1,4}\s/m), head = at > 0 ? plainExcerpt(text.slice(0, at), max) : '';
+  return Array.from(head).length >= 40 ? head : plainExcerpt(text.replace(/^#{1,4}\s.*$/gm, ''), max);
+}

@@ -107,8 +107,9 @@ export async function refRefund(db: RefDb, i: { source: RefSource; of: string; r
   return String(await take(db.rpc('laruhp_ref_refund', { p_source: i.source, p_of: i.of.slice(0, 150), p_ref: i.ref.slice(0, 40), p_amount: i.amount === null ? null : Math.round(i.amount), p_at: i.at })));
 }
 /** 紹介された会社のうち、まだ報酬の期間が続いているもの（毎晩の照らし合わせ） */
-export async function refCustomers(db: RefDb, now: Date): Promise<Array<{ cid: string; first_paid_at: string | null }>> {
-  const rows = (await take(db.from('laruhp_ref_customers').select('cid, first_paid_at').is('void_note', null).limit(5000))) as Array<{ cid: string; first_paid_at: string | null }>;
+export type RefCustomer = { cid: string; joined_at: string; first_paid_at: string | null };
+export async function refCustomers(db: RefDb, now: Date): Promise<RefCustomer[]> {
+  const rows = (await take(db.from('laruhp_ref_customers').select('cid, joined_at, first_paid_at').is('void_note', null).limit(5000))) as RefCustomer[];
   const old = new Date(now); old.setMonth(old.getMonth() - REF.months - 1);
   return rows.filter((r) => !r.first_paid_at || Date.parse(r.first_paid_at) > old.getTime());
 }
@@ -117,6 +118,10 @@ export async function refRewardKnown(db: RefDb, source: RefSource, of: string): 
   const rows = (await take(db.from('laruhp_ref_rewards').select('id').eq('source', source).eq('source_ref', of).limit(1))) as unknown[];
   return rows.length > 0;
 }
+
+/** その会社の、もう入っている明細（返した分は負の数）。larubot の一覧と、毎晩くらべる */
+export const refRows = async (db: RefDb, cid: string, source: RefSource): Promise<Array<{ source_ref: string; paid: number }>> =>
+  (await take(db.from('laruhp_ref_rewards').select('source_ref, paid').eq('customer_cid', cid).eq('source', source).limit(1000))) as Array<{ source_ref: string; paid: number }>;
 
 /* ── 月のしめ・振込（運営） ── */
 export type RefPayout = { id: string; cid: string; name: string; month: string; amount: number; due_on: string; state: 'due' | 'paid' | 'held'; paid_on: string | null; note: string };

@@ -4,7 +4,8 @@
     GET /api/hp/v1/companies/{cid}/schedules     リンクの一覧（1 本も無ければ items が空）
     GET /static/schedule.js                      <laru-schedule link-id>（<laru-form> と同じ名前・同じ動き）
     GET /meet/{会社}/{リンク}                     日程調整のページ（部品が動かないときの行き先）
-  試験の口（本物には無い）：POST /__test/schedules { reset }・{ cid, items, max, can_add }・{ down }（一覧だけ 503）・{ scriptDown }（部品のファイルだけ 503）・{ mode: 'ok'|'network'|'stopped'|'silent' }（部品の動き）
+    GET /api/v1/companies/{cid}/meetings?from=&to=  入っている打ち合わせ（利用者の札で。管理者は全員の分・ほかの方は自分の分。「Web の返事 22」の 8 章）
+  試験の口（本物には無い）：POST /__test/schedules { reset }・{ meet: { cid, items: [{ id, title, start, end, guest, member, where, url, by_ai }] } }・{ cid, items, max, can_add }・{ down }（一覧だけ 503）・{ scriptDown }（部品のファイルだけ 503）・{ mode: 'ok'|'network'|'stopped'|'silent' }（部品の動き）
 */
 export function sampleLinks(cid = 'mihon') {
   return [
@@ -33,15 +34,16 @@ const stub = (mode) => `(function(){
 })();`;
 
 export function createSchedules({ exists = () => true } = {}) {
-  const seed = () => ({ by: new Map(), down: false, scriptDown: false, mode: 'ok', calls: [] });
+  const seed = () => ({ by: new Map(), meets: new Map(), asked: 0, down: false, scriptDown: false, mode: 'ok', calls: [] });
   let db = seed();
   return {
     reset: () => { db = seed(); },
     has: (cid, id) => !!db.by.get(cid)?.items.some((x) => x.id === id),
-    state: () => ({ calls: db.calls, down: db.down, mode: db.mode, cids: [...db.by.keys()] }),
+    state: () => ({ asked: db.asked, calls: db.calls, down: db.down, mode: db.mode, cids: [...db.by.keys()] }),
     test(b) {
       if (b.reset) db = seed();
       for (const k of ['down', 'scriptDown', 'mode']) if (k in b) db[k] = b[k];
+      if (b.meet) db.meets.set(b.meet.cid, b.meet.items);
       if (b.cid) db.by.set(b.cid, { items: b.items ?? sampleLinks(), max: b.max ?? 1, can_add: b.can_add === true });
       return { ok: true };
     },
@@ -50,6 +52,15 @@ export function createSchedules({ exists = () => true } = {}) {
       if (db.down) return [503, { error: 'temporarily_unavailable', error_description: '偽物の文' }];
       if (!exists(cid)) return [404, { error: 'not_found', error_description: '偽物の文' }];
       return [200, db.by.get(cid) ?? { items: [], max: 1, can_add: true }];
+    },
+    /** 利用者の札で読む、入っている打ち合わせ（to の日も含む。日本の日付）。uid：その人の番号（管理者でなければ、自分の分だけ） */
+    meetings(cid, q, perm, uid) {
+      db.asked++;
+      if (db.down) return [503, { error: 'temporarily_unavailable', error_description: '偽物の文' }];
+      const from = q.get('from') ?? '', to = q.get('to') ?? '', day = (v) => new Date(Date.parse(v) + 9 * 3_600_000).toISOString().slice(0, 10);
+      if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || from > to) return [400, { error: 'invalid_request', error_description: '期間の形' }];
+      const items = (db.meets.get(cid) ?? []).filter((x) => day(x.start) >= from && day(x.start) <= to && (perm === 'admin' || x.member?.id === uid));
+      return [200, { cid, from, to, items: items.map((x) => ({ over: Date.parse(x.end) < Date.now(), url: '', by_ai: false, ...x, open: { screen: 'bot.meeting', params: { id: x.id } } })) }];
     },
     /** 公開の部品とページ。当たらなければ null */
     public(pathname) {

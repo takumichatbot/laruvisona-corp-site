@@ -6,7 +6,9 @@
   送る相手は contacts の 1 行（表の決まり）。予約表の予約には行が無いので、送るときに、予約と同じ番号の行を作る（対応は「完了」・既読で。印は extra_fields.appointment_id）
 */
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { accountModeOrInvalid } from './hp-account/mode';
 import { buildMail, shopFacts, shopFoot, type Mail, type ShopRow } from './mail-layout';
+import { mailChoiceSoon, stoppedAtLarubot, type MailStopDeps } from './mail-stop';
 import { newsletterSecret } from './newsletter-tracking';
 import { dateLabel, jstDay } from './scheduling/config';
 import { BLOCK } from './scheduling/shop-booking';
@@ -114,6 +116,7 @@ export async function stopFor(db: Db, enrollment: string): Promise<boolean> {
   if (put.error) return false;
   const same = await db.from('contacts').select('id').eq('site_id', siteId).ilike('email', email.replace(/[\\%_]/g, '\\$&')).limit(1000), ids = ((same.data ?? []) as Array<{ id: string }>).map((x) => x.id);
   for (let i = 0; i < ids.length; i += 100) await db.from('hp_sequence_enrollments').update({ state: 'cancelled', updated_at: now }).eq('site_id', siteId).in('contact_id', ids.slice(i, i + 100)).in('state', ['queued', 'failed']);
+  await mailChoiceSoon(db, siteId, email, false);
   return true;
 }
 
@@ -121,18 +124,26 @@ export async function stopFor(db: Db, enrollment: string): Promise<boolean> {
 export type Claim = { enrollment_id: string; claim_token: string; step_index: number; email: string; contact_name: string | null; site_name: string; sequence_steps: StoredStep[] };
 type Enrolled = { id: string; site_id: string; contact_id: string };
 /** 送る前に：もう送らない人（enrollment の番号）と、お店の名前・連絡先 */
-export async function checkClaims(db: Db, claims: Claim[]): Promise<{ stop: Set<string>; shops: Map<string, ShopRow> } | null> {
+export async function checkClaims(db: Db, claims: Claim[], d: MailStopDeps = {}): Promise<{ stop: Set<string>; shops: Map<string, ShopRow> } | null> {
   const ids = claims.map((c) => c.enrollment_id);
   const e = await db.from('hp_sequence_enrollments').select('id,site_id,contact_id').in('id', ids);
   if (e.error) return null;
   const by = new Map(((e.data ?? []) as Enrolled[]).map((x) => [x.id, x])), sites = [...new Set([...by.values()].map((x) => x.site_id))], emails = [...new Set(claims.flatMap((c) => [c.email, c.email?.toLowerCase()]).filter(Boolean))];
   const [shops, off, own] = await Promise.all([
-    db.from('sites').select('id,name,slug,custom_domain,settings_json').in('id', sites),
+    db.from('sites').select(`id,name,slug,custom_domain,settings_json${accountModeOrInvalid() === 'larubot' ? ',company_public_id' : ''}`).in('id', sites),
     db.from('newsletter_subscribers').select('site_id,email').in('site_id', sites).in('email', emails).not('unsubscribed_at', 'is', null),
     db.from('hp_appointments').select('id,site_id,email,status,starts_at').in('id', [...by.values()].map((x) => x.contact_id)),
   ]);
   if (shops.error || off.error || own.error) return null;
   const quiet = new Set(((off.data ?? []) as Array<{ site_id: string; email: string }>).map((x) => `${x.site_id}:${x.email.toLowerCase()}`));
+  // LARUbot のお知らせメールで止めた方（会社ごとに、1 回で聞く。確かめられなければ、今回は送らない）
+  const firms = new Map<string, string[]>();
+  for (const x of (shops.data ?? []) as Array<{ id: string; company_public_id?: string | null }>) if (x.company_public_id) firms.set(x.company_public_id, [...(firms.get(x.company_public_id) ?? []), x.id]);
+  for (const [cid, own] of firms) {
+    const mine = claims.filter((c) => own.includes(by.get(c.enrollment_id)?.site_id ?? '')), gone = await stoppedAtLarubot(cid, mine.map((c) => c.email ?? ''), d);
+    if (!gone) return null;
+    for (const c of mine) if (gone.has((c.email ?? '').toLowerCase())) quiet.add(`${by.get(c.enrollment_id)!.site_id}:${(c.email ?? '').toLowerCase()}`);
+  }
   const booked = new Map(((own.data ?? []) as Array<{ id: string; site_id: string; email: string; status: string; starts_at: string }>).map((x) => [x.id, x]));
   const stop = new Set<string>(), again: Array<{ id: string; a: { site_id: string; email: string; starts_at: string } }> = [];
   for (const c of claims) {

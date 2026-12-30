@@ -1,7 +1,9 @@
 'use client';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { readContacts, readSites, sendJson } from '@/lib/hp-account/web-data';
+import { getJson, readContacts, readSites, sendJson } from '@/lib/hp-account/web-data';
+import { actingClient } from '@/lib/hp-account/web-client';
+import { ROSTER_SAY, ROSTER_STAFF, rosterWeb } from '@/lib/roster';
 import AppShell from '@/components/laruhp/AppShell';
 import ContactReplies from '@/components/ContactReplies';
 import { followAt, followDay } from '@/lib/contact-contract';
@@ -84,6 +86,8 @@ export default function CRMPage() {
   const [selected, setSelected] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>('kanban');
+  /** お客さまの名簿（LARU で 1 つ）を使える会社：この画面の代わりに、名簿を開く（lib/roster.ts） */
+  const [rosterUrl, setRosterUrl] = useState('');
 
   // Bulk selection
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
@@ -99,6 +103,9 @@ export default function CRMPage() {
   const load = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { window.location.href = '/laruHP/auth/login?redirectTo=/laruHP/crm'; return; }
+    const roster = await getJson<{ on?: boolean }>('/api/contacts/roster').catch(() => null);
+    // 戻るボタンで、この画面に戻って来ないように、履歴を置き換えて移る
+    if (roster?.on) { const url = rosterWeb(actingClient()); setRosterUrl(url); setLoading(false); window.location.replace(url); return; }
     // サイトと問い合わせは API から（LARU アカウントの形では、いま開いている会社のサイトのもの）。新しい順に 1,000 件まで
     const [sData, cData] = await Promise.all([
       readSites().catch(() => []),
@@ -226,8 +233,17 @@ export default function CRMPage() {
   const todayFollowups = filtered.filter(c => c.crm_followup_at && isToday(c.crm_followup_at) && open(c));
   const overdueFollowups = filtered.filter(c => c.crm_followup_at && isPast(c.crm_followup_at) && !isToday(c.crm_followup_at) && open(c));
 
+  if (rosterUrl) return (
+    <AppShell title="お客さま" lead="お客さまの名簿を開いています。">
+      <div className="max-w-xl rounded-2xl border border-gray-200 bg-white p-6">
+        <p className="text-sm leading-relaxed text-gray-700">{ROSTER_SAY}</p>
+        <p className="mt-2 text-xs leading-relaxed text-gray-500">{ROSTER_STAFF}</p>
+        <a href={rosterUrl} className="mt-4 inline-flex min-h-[44px] items-center rounded-lg bg-sky-600 px-5 text-sm font-bold text-white hover:bg-sky-500">名簿を開く</a>
+      </div>
+    </AppShell>
+  );
   return (
-    <AppShell title="CRM パイプライン" lead="問い合わせを、成約まで追いかけます。状態・メモ・連絡する日は、「問い合わせ」の画面と同じものです（「完了」は、ここでは「成約」と出ます）。">
+    <AppShell title="お客さま" lead="問い合わせを、成約まで追いかけます。状態・メモ・連絡する日は、「問い合わせ」の画面と同じものです（「完了」は、ここでは「成約」と出ます）。">
       {/* 成約確認モーダル */}
       {saveError && (
         <div role="alert" className="fixed bottom-4 right-4 z-[200] max-w-sm rounded-xl border border-rose-200 bg-rose-50 text-rose-700 px-4 py-3 text-sm shadow-lg">

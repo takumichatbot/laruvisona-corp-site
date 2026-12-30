@@ -1,6 +1,7 @@
 'use client';
 import { Image as ImageIcon, Layers3, Play, AlignCenter } from 'lucide-react';
 import type { Block } from '@/types/laruHP';
+import { heroLook } from '@/lib/hero-looks';
 import {
   isDirection,
   compositionAdvice,
@@ -25,7 +26,7 @@ export default function SectionCraft({
     ['center', '写真を背景いっぱいに'],
     ['left', '写真に文字を添える'],
   ];
-  const hero = block.type === 'hero';
+  const hero = block.type === 'hero', dressed = hero && !!heroLook(d.look);
   const position = String(
     d.bgImagePositionSp || d.bgImagePosition || '50% 50%',
   ).match(/([\d.]+)%\s+([\d.]+)%/);
@@ -37,7 +38,12 @@ export default function SectionCraft({
             <ImageIcon size={17} />
             写真の見せ方
           </h3>
-          <div className="sc-layouts">
+          {dressed && (
+            <p>
+              いまの見た目では、写真は題の下（または横）に、文字を重ねずに出ます。ここの組み方は、「内容」の「題の見せ方」を「いつもの形」にすると使えます。
+            </p>
+          )}
+          <div className="sc-layouts" hidden={dressed}>
             {layouts.map(([v, label]) => (
               <button
                 type="button"
@@ -64,6 +70,7 @@ export default function SectionCraft({
           <button
             type="button"
             className="sc-inherit"
+            hidden={dressed}
             onClick={() => {
               onChange('heroLayout', '');
               if (isDirection(d.compositionStyle))

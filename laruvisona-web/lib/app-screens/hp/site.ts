@@ -21,6 +21,7 @@ import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sBool, sText,
 import { PARTNER_ROW, partnerShown } from './partner';
 import { MORE_ROW, moreLink } from './site-more';
 import { contactCounts } from './contacts';
+import { ROSTER_NAME, rosterApp } from '@/lib/roster';
 import { siteNotifyEmail } from '@/lib/site-notify';
 import { verificationCode } from '@/lib/google-verification';
 import { isClientStaff } from '@/lib/hp-account/client-companies';
@@ -54,9 +55,9 @@ const clientPlan = (usable: boolean): Block => (usable
   : { type: 'note', tone: 'warn', title: 'いまは公開できません', text: 'エージェンシー（代理店）のご契約が、いまは使えない状態です。サイトの内容は残っています。代理店の方にご確認ください。' });
 
 /* ── ホーム ── */
-type MenuRow = { id: string; title: string; sub?: string; screen: string; badge?: number; paid?: string };
+type MenuRow = { id: string; title: string; sub?: string; screen: string; /** HP の画面ではなく、ほかのサービスの画面を開くとき */ open?: Row['open']; badge?: number; paid?: string };
 /** サイトのメニュー（Web の道しるべ lib/laruhp-nav.ts と同じ束ね方。アプリに入れた画面だけを出す） */
-function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean; client: boolean; ver?: number; partner?: boolean }): Array<{ title: string; rows: MenuRow[] }> {
+function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: boolean; client: boolean; ver?: number; partner?: boolean; /** お客さまの名簿を使える会社 */ roster?: boolean }): Array<{ title: string; rows: MenuRow[] }> {
   return [
     { title: '応対', rows: [
       { id: 'contacts', title: '問い合わせ', sub: 'フォームから届いた問い合わせ・予約への対応', screen: 'hp.contacts', badge: o.unread },
@@ -79,7 +80,9 @@ function menuGroups(site: SiteRow, o: { unread: number; laru: boolean; admin: bo
       { id: 'loyalty', title: 'ポイントカード', sub: 'スタンプカードの発行・スタンプを押す', screen: 'hp.loyalty' },
     ] },
     { title: '顧客', rows: [
-      { id: 'crm', title: 'CRM', sub: '未対応・対応中・成約の段階・今月の成約率・フォローアップ', screen: 'hp.crm' },
+      // お客さまの名簿は、電話・チャット・ホームページで 1 つ（チャットのメニューの「お客さま」と同じ画面）。使えない会社では、問い合わせを段階で見る前の画面（lib/roster.ts）
+      o.roster ? { id: 'crm', title: ROSTER_NAME, sub: '来た方の名簿。段階・タグ・メモ・次に連絡する日', screen: 'hp.crm', ...((o.ver ?? 1) >= 4 ? { open: rosterApp() } : {}) }
+        : { id: 'crm', title: ROSTER_NAME, sub: '問い合わせの段階（未対応・対応中・成約）・今月の成約率・次に連絡する日', screen: 'hp.crm' },
       { id: 'newsletter', title: 'メール', sub: '登録者への一斉送信・開封率・配信の停止', screen: 'hp.newsletter' },
       { id: 'sequences', title: '自動で送るメール', sub: '来店のお礼・予約や問い合わせのあとのご案内', screen: 'hp.sequences' },
       { id: 'members', title: '会員管理', sub: '会員限定ページの会員', screen: 'hp.members' },
@@ -190,7 +193,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   }
   const site = (isUuid(e.params.site) ? sites.find((s) => s.id === e.params.site) : null) ?? sites[0];
   const [contacts, views, plan, full] = await Promise.all([
-    contactCounts({ ...e, params: { ...e.params, site: site.id } }, site.id).catch(() => ({ total: 0, unread: 0, due: 0 })),
+    contactCounts({ ...e, params: { ...e.params, site: site.id } }, site.id).catch(() => ({ total: 0, unread: 0, due: 0, roster: false })),
     viewsOf(e, site.id, 7).catch(() => []),
     planOf(e),
     // 公開中のサイト：中身ごと読んで、保存した変更がまだ出ていないかを確かめる（読めなければ、知らせを出さないだけ）
@@ -256,13 +259,13 @@ async function homeScreen(e: Env): Promise<Screen> {
     blocks.push({ type: 'chart', title: 'この 7 日の訪問', kind: 'bar', unit: '回', labels: views.map((v) => `${Number(v.date.slice(5, 7))}/${Number(v.date.slice(8, 10))}`), series: [{ label: '訪問', values: views.map((v) => v.views) }] });
   }
 
-  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin, client, ver: e.ver, partner: partnerShown(e) })) {
+  for (const g of menuGroups(site, { unread: contacts.unread, laru, admin, client, ver: e.ver, partner: partnerShown(e), roster: contacts.roster })) {
     const items: Row[] = g.rows.map((r) => {
       const locked = !!r.paid && !planHas(plan, r.paid);
       return {
         id: r.id, title: r.title, sub: locked ? (r.paid === 'whitelabel' ? 'エージェンシープランで使えます' : '有料プランで使えます') : r.sub,
         ...(locked ? { badge: { text: 'プラン', tone: 'line' as const } } : r.badge ? { badge: { text: String(r.badge), tone: 'solid' as const } } : {}),
-        open: locked ? { plans: 'hp' as const } : toScreen(r.screen, { site: site.id }),
+        open: locked ? { plans: 'hp' as const } : r.open ?? toScreen(r.screen, { site: site.id }),
       };
     });
     blocks.push({ type: 'list', id: `menu-${g.rows[0].id}`, title: g.title, items });

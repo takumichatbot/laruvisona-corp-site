@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarClock, Clock3, Inbox, Mail, Sparkles } from 'lucide-react';
 import AppShell from '@/components/laruhp/AppShell';
 import ContactReplies from '@/components/ContactReplies';
+import RosterCard from '@/components/RosterCard';
 import { customerItems, followAt, followDay, followOver } from '@/lib/contact-contract';
 import { linkedInbox } from '@/lib/site-form';
 
@@ -26,7 +27,11 @@ interface Contact {
   crm_note?: string | null;
   crm_followup_at?: string | null;
   extra_fields?: Record<string, string> | null;
+  /** 「お客さま」の名簿での番号。付いている問い合わせでは、タグ・メモ・連絡する日を名簿で見る（ここには出さない。lib/roster.ts） */
+  roster?: string;
 }
+/** 連絡する日を過ぎている（名簿に移した分は、名簿が知らせる） */
+const late = (c: Contact) => !c.roster && followOver(c);
 
 interface Site { id: string; name: string; settings_json?: unknown }
 
@@ -115,6 +120,7 @@ export default function ContactsPage() {
   const listRef = useRef<HTMLDivElement>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [roster, setRoster] = useState(false);
   const [sites, setSites] = useState<Site[]>([]);
   const [siteFilter, setSiteFilter] = useState(() => searchParams.get('site') ?? '');
   const [typeFilter, setTypeFilter] = useState(() => searchParams.get('type') ?? '');
@@ -182,9 +188,10 @@ export default function ContactsPage() {
         if (!user) { router.push('/laruHP/auth/login'); return; }
         const [cRes, sRes] = await Promise.all([fetch('/api/contacts'), fetch('/api/sites')]);
         if (!cRes.ok || !sRes.ok) throw Error();
-        const { contacts: c } = await cRes.json();
+        const { contacts: c, roster: open } = await cRes.json();
         const { sites: s } = await sRes.json();
         setContacts(c || []);
+        setRoster(open === true);
         setSites(s || []);
         // 知らせから来たとき（&id=）は、その 1 件を開いておく
         const one = ((c || []) as Contact[]).find(x => x.id === wantedId);
@@ -261,8 +268,22 @@ export default function ContactsPage() {
     setTimeout(() => setSaveMsg(''), 2000);
   };
 
+  /** 名簿を使う会社：済んだ印だけなので、押したらすぐ保存する */
+  const saveStatus = async (to: CrmStatus) => {
+    if (!selected || saving) return;
+    const id = selected.id;
+    setSaving(true); setSaveMsg(''); setSaveFailed(false);
+    const res = await fetch('/api/contacts', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, crm_status: to }) }).catch(() => null);
+    setSaving(false);
+    if (!res?.ok) { setSaveFailed(true); setSaveMsg('保存できませんでした。もう一度お試しください'); return; }
+    setContacts(prev => prev.map(c => c.id === id ? { ...c, crm_status: to } : c));
+    setSelected(c => (c && c.id === id ? { ...c, crm_status: to } : c));
+    setEditStatus(to); setSaveMsg('保存しました');
+    setTimeout(() => setSaveMsg(''), 2000);
+  };
+
   const deleteContact = async (id: string) => {
-    if (!confirm('この問い合わせを削除しますか？')) return;
+    if (!confirm(contacts.find(c => c.id === id)?.roster ? 'この問い合わせを削除しますか？\nお客さまの名簿からも、この 1 件が消えます。' : 'この問い合わせを削除しますか？')) return;
     setActionError('');
     const res = await fetch(`/api/contacts?id=${id}`, { method: 'DELETE' });
     if (!res.ok) { setActionError('削除できませんでした。問い合わせは残っています'); return; }
@@ -334,8 +355,10 @@ export default function ContactsPage() {
   const exportCsv = () => {
     // 項目を自分で決めた欄の、そのほかの項目（会社名・ご希望のメニューなど）は、うしろに列を足す
     const labels = [...new Set(filtered.flatMap(c => customerItems(c.extra_fields).map(x => x.label)))].slice(0, 60);
+    // タグとメモ：名簿に移した分は、名簿が正しいので出さない。HP に残っている分があるときだけ、列を付ける
+    const own = filtered.some(c => !c.roster && ((c.crm_tags || []).length || c.crm_note));
     const rows = [
-      ['日時', '種別', 'サイト', '名前', 'メール', '電話', '内容', 'ステータス', 'タグ', 'メモ', ...labels],
+      ['日時', '種別', 'サイト', '名前', 'メール', '電話', '内容', 'ステータス', ...(own || !roster ? ['タグ', 'メモ'] : []), ...labels],
       ...filtered.map(c => [
         new Date(c.created_at).toLocaleString('ja-JP'),
         c.type === 'booking' ? '予約' : '問い合わせ',
@@ -343,8 +366,7 @@ export default function ContactsPage() {
         c.name, c.email, c.phone || '',
         (c.message || '').replace(/\n/g, ' '),
         c.crm_status ? STATUS_CONFIG[c.crm_status as CrmStatus]?.label ?? c.crm_status : '新規',
-        (c.crm_tags || []).join('|'),
-        (c.crm_note || '').replace(/\n/g, ' '),
+        ...(own || !roster ? [c.roster ? '' : (c.crm_tags || []).join('|'), c.roster ? '' : (c.crm_note || '').replace(/\n/g, ' ')] : []),
         ...labels.map(l => customerItems(c.extra_fields).filter(x => x.label === l).map(x => x.value).join(' / ').replace(/\n/g, ' ')),
       ]),
     ];
@@ -371,8 +393,8 @@ export default function ContactsPage() {
     (!siteFilter || c.site_id === siteFilter) &&
     (!typeFilter || c.type === typeFilter) &&
     (!statusFilter || (c.crm_status || 'new') === statusFilter) &&
-    (!showOverdueOnly || followOver(c)) &&
-    (!tagFilter || (c.crm_tags || []).includes(tagFilter)) &&
+    (!showOverdueOnly || late(c)) &&
+    (!tagFilter || (!c.roster && (c.crm_tags || []).includes(tagFilter))) &&
     (!searchQ || [c.name, c.email, c.message, c.phone, ...customerItems(c.extra_fields).map(x => x.value)].some(v => v?.toLowerCase().includes(searchQ.toLowerCase())))
   );
 
@@ -381,8 +403,23 @@ export default function ContactsPage() {
 
   const unreadCount = contacts.filter(c => !c.read).length;
   const byStatus = (s: CrmStatus) => contacts.filter(c => (c.crm_status || 'new') === s).length;
+  // 「失注」は、問い合わせではなく、その方の段階。名簿を使う会社では、前に付けた分があるときだけ出す
+  const states = (keep: boolean) => (Object.entries(STATUS_CONFIG) as [CrmStatus, typeof STATUS_CONFIG[CrmStatus]][]).filter(([key]) => key !== 'lost' || !roster || keep);
 
   const inputCls = 'w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-blue-500 transition-colors';
+  /** 返信：この画面から送る。送った返信は、ここに残る */
+  const replyBox = selected && (
+      <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-3">
+        <h3 className="text-xs font-bold text-gray-500">メールで返信する</h3>
+        <ContactReplies key={selected.id} contact={selected} templates={replyTemplates}
+          onSent={(d) => {
+            const next = { ...(d.extra_fields ? { extra_fields: d.extra_fields as Record<string, string> } : {}), ...(d.crm_status ? { crm_status: d.crm_status as CrmStatus } : {}), read: true };
+            setContacts(prev => prev.map(c => (c.id === selected.id ? { ...c, ...next } : c)));
+            setSelected(c => (c && c.id === selected.id ? { ...c, ...next } : c));
+            if (d.crm_status) setEditStatus(d.crm_status as CrmStatus);
+          }} />
+      </div>
+  );
 
   return (
     <AppShell
@@ -435,7 +472,7 @@ export default function ContactsPage() {
 
       {/* KPI row */}
       <div className="flex gap-3 px-4 sm:px-6 py-3 border-b border-gray-200 bg-white overflow-x-auto flex-shrink-0">
-        {(Object.entries(STATUS_CONFIG) as [CrmStatus, typeof STATUS_CONFIG[CrmStatus]][]).map(([key, cfg]) => (
+        {states(byStatus('lost') > 0).map(([key, cfg]) => (
           <button key={key} onClick={() => setStatusFilter(statusFilter === key ? '' : key)}
             aria-pressed={statusFilter === key}
             aria-label={`${cfg.label}でフィルター: ${byStatus(key)}件`}
@@ -465,9 +502,9 @@ export default function ContactsPage() {
       {/* Insights bar */}
       {contacts.length > 0 && (() => {
         const closed = byStatus('done') + byStatus('lost');
-        const closeRate = closed > 0 ? Math.round((byStatus('done') / closed) * 100) : null;
+        const closeRate = !roster && closed > 0 ? Math.round((byStatus('done') / closed) * 100) : null;
         const thisWeek = contacts.filter(c => Date.now() - new Date(c.created_at).getTime() < 7 * 86400000).length;
-        const overdue = contacts.filter(c => followOver(c)).length;
+        const overdue = contacts.filter(late).length;
         return (
           <>
             <div className="flex gap-4 px-4 sm:px-6 py-2 border-b border-gray-200 bg-white overflow-x-auto flex-shrink-0">
@@ -553,7 +590,7 @@ export default function ContactsPage() {
           {(() => {
             const tagCounts = PRESET_TAGS.map(tag => ({
               tag,
-              count: contacts.filter(c => (c.crm_tags || []).includes(tag)).length,
+              count: contacts.filter(c => !c.roster && (c.crm_tags || []).includes(tag)).length,
             })).filter(({ count }) => count > 0);
             if (tagCounts.length === 0) return null;
             return (
@@ -577,7 +614,7 @@ export default function ContactsPage() {
               <span className="text-xs text-sky-700 font-semibold">{checkedIds.size}件選択中</span>
               <button onClick={() => handleBulkStatus('done')} className="text-[10px] bg-green-50 border border-green-200 text-green-600 px-2 py-1 rounded font-bold hover:bg-green-100 transition-all">対応済みに</button>
               <button onClick={() => handleBulkStatus('in_progress')} className="text-[10px] bg-amber-50 border border-amber-200 text-amber-600 px-2 py-1 rounded font-bold hover:bg-amber-100 transition-all">対応中に</button>
-              <div className="relative">
+              {!roster && <div className="relative">
                 <button onClick={() => setShowBulkTagPicker(v => !v)} className="text-[10px] bg-purple-50 border border-purple-200 text-purple-600 px-2 py-1 rounded font-bold hover:bg-purple-100 transition-all">+ タグ付与</button>
                 {showBulkTagPicker && (
                   <div className="absolute top-full left-0 mt-1 z-10 bg-white border border-gray-200 rounded-xl p-2 shadow-xl flex flex-wrap gap-1 w-48">
@@ -586,7 +623,7 @@ export default function ContactsPage() {
                     ))}
                   </div>
                 )}
-              </div>
+              </div>}
               <button
                 onClick={() => {
                   const emails = [...checkedIds].map(id => contacts.find(c => c.id === id)?.email).filter(Boolean);
@@ -665,15 +702,15 @@ export default function ContactsPage() {
                         </div>
                         <div className={`text-sm truncate ${c.read ? 'text-gray-500' : 'text-gray-900 font-semibold'}`}>{c.name}</div>
                         <div className="text-[11px] text-gray-400 truncate">{siteName(c.site_id)}</div>
-                        {(c.crm_tags || []).length > 0 && (
+                        {!c.roster && (c.crm_tags || []).length > 0 && (
                           <div className="flex gap-1 mt-1 flex-wrap">
                             {(c.crm_tags || []).slice(0, 2).map(t => (
                               <span key={t} className="text-[9px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">{t}</span>
                             ))}
                           </div>
                         )}
-                        {c.crm_followup_at && (
-                          <div className={`text-[9px] mt-1 ${followOver(c) ? 'text-red-600' : 'text-amber-600'}`}>
+                        {!c.roster && c.crm_followup_at && (
+                          <div className={`text-[9px] mt-1 ${late(c) ? 'text-red-600' : 'text-amber-600'}`}>
                             <CalendarClock size={11} aria-hidden="true" /> フォロー: {new Date(c.crm_followup_at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}
                           </div>
                         )}
@@ -769,9 +806,26 @@ export default function ContactsPage() {
                 )}
               </div>
 
-              {/* CRM section */}
+              {selected.roster && replyBox}
+              {selected.roster ? (
+                <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-5">
+                  <section aria-label="この問い合わせ">
+                    <h3 className="text-xs font-bold text-gray-500 mb-2">この問い合わせ</h3>
+                    <div className="flex gap-2 flex-wrap items-center">
+                      {states(selected.crm_status === 'lost').map(([key, cfg]) => (
+                        <button key={key} onClick={() => void saveStatus(key)} disabled={saving} aria-pressed={(selected.crm_status || 'new') === key}
+                          className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-all disabled:cursor-wait ${(selected.crm_status || 'new') === key ? cfg.bg + ' ' + cfg.color : 'bg-transparent border-gray-200 text-gray-500 hover:border-gray-300'}`}>
+                          {cfg.label}
+                        </button>
+                      ))}
+                      {saveMsg && <span role={saveFailed ? 'alert' : 'status'} className={`${saveFailed ? 'text-red-600' : 'text-green-600'} text-xs`}>{saveMsg}</span>}
+                    </div>
+                  </section>
+                  <RosterCard key={selected.id} id={selected.id} personRef={selected.roster} />
+                </div>
+              ) : (
               <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
-                <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider">CRM管理</h3>
+                <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider">対応の記録</h3>
 
                 {/* Status */}
                 <div>
@@ -926,18 +980,9 @@ export default function ContactsPage() {
                   {saveMsg && <span role={saveFailed ? 'alert' : 'status'} className={`${saveFailed ? 'text-red-600' : 'text-green-600'} text-xs`}>{saveMsg}</span>}
                 </div>
               </div>
+              )}
 
-              {/* 返信：この画面から送る。送った返信は、ここに残る */}
-              <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-3">
-                <h3 className="text-xs font-bold text-gray-500">メールで返信する</h3>
-                <ContactReplies key={selected.id} contact={selected} templates={replyTemplates}
-                  onSent={(d) => {
-                    const next = { ...(d.extra_fields ? { extra_fields: d.extra_fields as Record<string, string> } : {}), ...(d.crm_status ? { crm_status: d.crm_status as CrmStatus } : {}), read: true };
-                    setContacts(prev => prev.map(c => (c.id === selected.id ? { ...c, ...next } : c)));
-                    setSelected(c => (c && c.id === selected.id ? { ...c, ...next } : c));
-                    if (d.crm_status) setEditStatus(d.crm_status as CrmStatus);
-                  }} />
-              </div>
+              {!selected.roster && replyBox}
 
               {/* Actions */}
               <div className="flex items-center gap-3">

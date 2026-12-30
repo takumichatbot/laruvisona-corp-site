@@ -187,6 +187,26 @@ await check('ニュースレター：リンクは押せる形・配信停止は�
   assert((await svc(`/newsletter_subscribers?id=eq.${subs[0].id}&select=unsubscribed_at`))[0].unsubscribed_at, '配信停止の保存');
 });
 
+const bot = (b) => fetch(`${LARUBOT}/__test/customers`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+const people = async () => (await (await fetch(`${LARUBOT}/__test/customers`)).json()).people.filter((p) => p.cid === CO);
+const until = async (fn, what, ms = 15_000) => { const end = Date.now() + ms; let v; for (;;) { v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`${what}：まだです`); await new Promise((r) => setTimeout(r, 300)); } };
+await check('配信を止めた方：LARUbot のメールで止めた方には、お知らせを送らない（数を知らせる）。HP で止めた・もう一度登録したは、LARU の名簿にも伝わる。確かめられないときは、1 通も送らない', async () => {
+  await fetch(`${LARUBOT}/__test/hp/company`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cid: CO }) }); await clear();
+  let ip = 60; const pub = (p, body) => api(p, { method: 'POST', headers: { 'x-forwarded-for': `203.0.113.${ip++}` }, body });
+  for (const [name, email] of [['名簿の止めた人', 'tometa@example.net'], ['名簿の人', 'haru@example.net']]) eq((await pub('/api/contact', { siteId: SITE, type: 'contact', name, email, message: 'こんにちは' })).status, 200, '問い合わせ');
+  await row('/newsletter_subscribers', { site_id: SITE, email: 'tometa@example.net', name: null, subscribed_at: new Date(Date.now() - 86400_000).toISOString() });
+  await until(async () => { const l = await people(); return ['tometa@example.net', 'haru@example.net'].every((x) => l.some((p) => p.emails.includes(x))); }, '名簿に入る'); eq(await bot({ stop: [CO, 'tometa@example.net'] }), { ok: true }, 'LARUbot のメールで止めた'); await clear();
+  const send = async () => { const c = await api(`/api/app/screens/hp.newsletter.compose?site=${SITE}`, { who: P.admin, app: true }); return press(formOf(c).submit, P.admin, { segment: 'all', subject: '年末のお知らせ', ab: false, body: '本文です' }); };
+  await bot({ down: true }); const no = await send(); eq([no.status, (await inbox()).length], [503, 0], '確かめられないとき'); assert(/まだ 1 通も送っていません/.test(no.text), no.text.slice(0, 200)); await bot({ down: false });
+  const sent = await send(); eq(sent.status, 200, sent.text.slice(0, 200)); eq((await inbox()).map((m) => m.to[0]).sort(), ['haru@example.net'], '届いた人'); assert(/配信を止めた方 1人には、送っていません/.test(sent.text), sent.text.slice(0, 300));
+  assert((await svc(`/newsletter_subscribers?site_id=eq.${SITE}&email=eq.tometa@example.net&select=unsubscribed_at`))[0].unsubscribed_at, '登録者の表にも、印が付く');
+  // HP のメールの「配信を停止する」→ 名簿でも止まる → サイトでもう一度登録すると、戻る
+  const mine = async () => (await people()).find((p) => p.emails.includes('haru@example.net'))?.mail; eq(await mine(), true, 'はじめ');
+  const stop = hrefs((await inbox())[0].html).find((x) => x[1] === '配信を停止する')[0]; assert((await api(stop)).text.includes('配信を停止しました'), '配信停止'); await until(async () => (await mine()) === false, '名簿でも止まる');
+  eq((await pub('/api/newsletter/subscribe', { siteId: SITE, email: 'haru@example.net', name: '春' })).status, 200, 'もう一度登録'); await until(async () => (await mine()) === true, '名簿でも戻る');
+  await svc(`/newsletter_subscribers?site_id=eq.${SITE}&email=eq.haru@example.net`, { method: 'DELETE' }); await svc(`/contacts?site_id=eq.${SITE}&email=in.(tometa@example.net,haru@example.net)`, { method: 'DELETE' }); await bot({ reset: true }); await clear();
+});
+
 await check('ステップ配信：問い合わせのあと、1 通目がすぐに届く。2 回動かしても 1 通', async () => {
   // ほかの確かめが残した分を、先に送り終えておく（数を、この会社の分だけにする）
   for (let i = 0; i < 10 && ((await cron('/api/sequences/execute', CRON)).json?.claimed ?? 0) > 0; i++);

@@ -99,7 +99,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: '顧客', caption: '関係を続ける',
     items: [
-      { href: '/laruHP/crm', label: 'CRM', icon: 'crm' },
+      // お客さまの名簿：電話・チャット・ホームページで 1 つ（larubot の画面）。使えない会社では、問い合わせを段階で見る前の画面（lib/roster.ts）
+      { href: '/laruHP/crm', label: 'お客さま', icon: 'crm' },
       { href: '/laruHP/newsletter', label: 'メール', icon: 'newsletter' },
       { href: '/laruHP/sequences', label: '自動メール', icon: 'sequences' },
       { href: '/laruHP/members', label: '会員管理', icon: 'members' },

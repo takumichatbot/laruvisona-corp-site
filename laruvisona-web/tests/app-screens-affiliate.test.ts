@@ -6,6 +6,8 @@ import { AppFail, type Action, type Block, type Field, type Ref, type Screen } f
 import { hpRegistry } from '../lib/app-screens/hp/index';
 import { addAds, newAffiliate, putTable, type Affiliate } from '../lib/affiliate/data';
 import { cardMark, marksIn } from '../lib/affiliate/article';
+import { BLOG_LOOKS } from '../lib/affiliate/looks';
+import { starterSite } from '../lib/affiliate/starter';
 import { parseAds } from '../lib/affiliate/parse';
 import { roadmap } from '../lib/affiliate/roadmap';
 import type { HpContext } from '../lib/hp-account/context';
@@ -93,11 +95,29 @@ test('話を記事に：下書きに入れて、直す画面へ。上限の文�
   const short = env({ answer: (c) => (c.path === '/api/ai/affiliate' ? { status: 400, ok: false, data: { error: '使ってみた話を書いてください。', key: 'used' } } : undefined) }); assert.deepEqual((await failOf(hpRegistry.run('aff.write', 'POST', op(short.e, { topic: '鉢' })))).extra.fields, { used: '使ってみた話を書いてください。' });
   const full = env({ answer: (c) => (c.path === '/api/ai/affiliate' ? { status: 429, ok: false, data: { error: '今月の AI は上限に達しました。' } } : undefined) }); assert.match((await failOf(hpRegistry.run('aff.write', 'POST', op(full.e, {})))).description, /上限に達しました/);
 });
-test('サイトを作る：はじめの形で作り、テーマを控えて、はじめの画面へ', async () => {
+test('サイトを作る：はじめの形で作り、テーマを控えて、見た目を選ぶ画面へ', async () => {
   const m = env({ sites: [], params: {}, answer: (c) => (c.method === 'POST' && c.path === '/api/sites' ? ok({ site: { id: SITE } }) : undefined) }); delete m.e.params.site;
   assert.deepEqual(Object.keys((await failOf(hpRegistry.run('aff.make', 'POST', op(m.e, {})))).extra.fields!), ['theme', 'name']);
-  const r = await hpRegistry.run('aff.make', 'POST', op(m.e, { theme: '台所の道具', reader: '', name: 'ひとりの台所', who: 'mio', look: 'soft' })); assert.deepEqual(r.open, { screen: 'hp.aff', params: { site: SITE } });
-  const [site, prof] = m.calls.filter((c) => c.method === 'POST'); assert.equal((site.body as { name: string }).name, 'ひとりの台所'); assert.equal((site.body as { settings_json: { fontFamily: string } }).settings_json.fontFamily, 'rounded'); assert.deepEqual([prof.body!.op, prof.body!.theme, (prof.body!.author as { name: string }).name], ['profile', '台所の道具', 'mio']);
+  const r = await hpRegistry.run('aff.make', 'POST', op(m.e, { theme: '台所の道具', reader: '', name: 'ひとりの台所', who: 'mio' })); assert.deepEqual(r.open, { screen: 'hp.aff.looks', params: { site: SITE, first: '1' } });
+  const [site, prof] = m.calls.filter((c) => c.method === 'POST'); assert.equal((site.body as { name: string }).name, 'ひとりの台所'); assert.equal((site.body as { settings_json: { fontFamily: string } }).settings_json.fontFamily, 'mincho'); assert.deepEqual([prof.body!.op, prof.body!.theme, (prof.body!.author as { name: string }).name], ['profile', '台所の道具', 'mio']);
+});
+test('見た目を替える：一覧（いまの物に印）→ 色 → 保存だけ・公開し直す。記事と文は変えない。ほかの画面で直されていたら、書かずに断る', async () => {
+  const made = starterSite({ name: 'ひとりの台所', theme: '台所の道具', about: '台所の話です。', look: 'magazine', tone: 'sand' });
+  const site = { id: SITE, name: 'ひとりの台所', published: true, blocks_json: made.blocks_json, seo_json: made.seo_json, settings_json: made.settings_json };
+  const world = (o: { perm?: 'admin' | 'member' | 'readonly'; params?: Record<string, string>; put?: ApiResult; pub?: ApiResult; more?: boolean; published?: boolean } = {}) => env({ perm: o.perm, params: o.params, answer: (c) => c.method === 'GET' && c.path.split('?')[0] === `/api/sites/${SITE}` ? ok({ site: { ...site, published: o.published ?? true }, content_version: 'v1', unpublished_changes: o.more ?? false })
+    : c.method === 'PUT' ? o.put ?? ok({ content_version: 'v2' }) : c.path === `/api/sites/${SITE}/publish` ? o.pub ?? ok({}) : undefined });
+  const list = await hpRegistry.screen('hp.aff.looks', world().e); reachable(list); const items = block(list, 'list', 'looks').items; assert.equal(items.length, BLOG_LOOKS.length); assert.deepEqual(items.filter((x) => x.badge).map((x) => x.title), ['雑誌']); assert.match(block(list, 'image').url, /^https:\/\/[^/]+\/studio\/blog-looks\/all\.webp$/);
+  const one = await hpRegistry.screen('hp.aff.look', world({ params: { look: 'night' }, more: true }).e); reachable(one); assert.equal(block(one, 'tabs').options.length, 3); assert.match(block(one, 'image').url, /blog-looks\/night\.gold\.webp$/); assert.deepEqual(block(one, 'buttons').items.map((x) => x.label), ['この見た目で公開し直す', '保存だけする']); assert.match(block(one, 'note').text, /ほかの直し/);
+  const same = await hpRegistry.screen('hp.aff.look', world({ params: { look: 'magazine' } }).e); assert.equal(block(same, 'tabs').value, 'sand', 'いまの色から'); assert.equal(block(same, 'buttons'), undefined); assert.equal(block(await hpRegistry.screen('hp.aff.look', world({ params: { look: 'magazine', tone: 'ink' } }).e), 'buttons').items.length, 2);
+  assert.deepEqual(block(await hpRegistry.screen('hp.aff.look', world({ params: { look: 'night' }, perm: 'member' }).e), 'buttons').items.map((x) => x.label), ['この見た目にする']); assert.equal(block(await hpRegistry.screen('hp.aff.look', world({ params: { look: 'night' }, perm: 'readonly' }).e), 'buttons'), undefined);
+  assert.equal((await failOf(hpRegistry.screen('hp.aff.look', world({ params: { look: '../x' } }).e))).status, 404);
+
+  const w = world({ params: { look: 'night', tone: 'sea', publish: '1' } }), r = await hpRegistry.run('aff.look', 'POST', op(w.e)), put = w.calls.find((c) => c.method === 'PUT')!.body as { blocks_json: { pages: Array<{ blocks: Array<{ type: string; data: Record<string, unknown> }> }> }; settings_json_patch: Record<string, unknown>; expected_version: string };
+  assert.equal(put.expected_version, 'v1'); assert.equal(put.settings_json_patch.blogLook, 'night/sea'); assert.deepEqual(Object.keys(put.settings_json_patch).sort(), ['accentColor', 'blogLook', 'design', 'designPreset', 'fontFamily']);
+  assert.deepEqual(put.blocks_json.pages[0].blocks.map((b) => [b.type, b.data.look, b.data.heading]), [['hero', 'small', 'ひとりの台所'], ['news', 'cover', '新しい記事']]); assert.deepEqual(w.calls.at(-1), { method: 'POST', path: `/api/sites/${SITE}/publish`, body: { expected_version: 'v2' } }); assert.match(r.message!, /公開し直しました/);
+  const only = world({ params: { look: 'night', publish: '0' } }), saved = await hpRegistry.run('aff.look', 'POST', op(only.e)); assert.ok(!only.calls.some((c) => c.path.endsWith('/publish'))); assert.match(saved.message!, /公開し直すと替わります/);
+  assert.match((await failOf(hpRegistry.run('aff.look', 'POST', op(world({ params: { look: 'night', publish: '1' }, put: { status: 409, ok: false, data: { error: 'x' } } }).e)))).message, /別の画面で直されています/);
+  assert.match((await hpRegistry.run('aff.look', 'POST', op(world({ params: { look: 'night', publish: '1' }, pub: { status: 403, ok: false, data: { error: 'subscription_required' } } }).e))).message!, /見た目は保存しました。公開は、まだできていません。サイトの公開には/);
 });
 test('比べる表：空の列は詰めて送る。新しく作って記事に入れる', async () => {
   const t = env({ answer: (c) => (c.body?.op === 'table' ? ok({ id: 'tbl12345' }) : c.body?.op === 'place' ? ok({ title: 'x', near: '' }) : undefined) });

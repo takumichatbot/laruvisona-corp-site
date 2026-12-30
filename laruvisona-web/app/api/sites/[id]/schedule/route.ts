@@ -19,6 +19,7 @@ import { busyStaff, calendarsChanged } from "@/lib/scheduling/staff-calendar";
 import { answersOf, viaOf } from "@/lib/scheduling/ai-booking";
 import { applyPreset, presetFor, readAnswers, usesSeats } from "@/lib/scheduling/seats";
 import { seatsReady } from "@/lib/scheduling/seats-ready";
+import { meetingDays, meetingsOfMonth, meetingsOn } from "@/lib/scheduling/day-meetings";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 /** サイトの営業時間：検索向けの情報（SEO設定）に入っていればそれを、無ければ「営業時間」の節を読む */
@@ -48,6 +49,8 @@ export async function GET(req: Request, { params }: Context) {
   if (!validDay(day)) return reply({ error: "日付を確認してください" }, 400);
   const from = new Date(day + "T00:00:00+09:00"),
     to = new Date(from.getTime() + 86400000);
+  // LARUbot の「日程調整」で入った打ち合わせ（読めなければ空。予約の画面は待たせない。lib/scheduling/day-meetings.ts）
+  const meetings = meetingsOfMonth(auth.ctx, day.slice(0, 7));
   // 人数・席の数・聞くこと（DB の段 21）。まだ無い DB では、画面にも出さない
   const seats = await seatsReady(auth.db);
   const [calendar, appointments, events] = await Promise.all([
@@ -75,7 +78,7 @@ export async function GET(req: Request, { params }: Context) {
   for (const result of [calendar, appointments, events])
     if (result.error) return fail(result.error);
   /*
-    ?month=2026-12 を付けると、その月の「日ごとの予約の数」（キャンセル・期限切れを除く。日本の日付）も返す。
+    ?month=2026-12 を付けると、その月の「日ごとの予約の数」（キャンセル・期限切れを除く。日本の日付。打ち合わせも足す）も返す。
     アプリの予約の画面が、カレンダーに数を出すのに使う（1 日ずつ読むと、月の分だけ問い合わせが要るため）。
   */
   const monthParam = new URL(req.url).searchParams.get("month");
@@ -97,6 +100,7 @@ export async function GET(req: Request, { params }: Context) {
       const d = jstDay(new Date(r.starts_at));
       days[d] = (days[d] || 0) + 1;
     }
+    for (const [d, n] of Object.entries(meetingDays(await (monthParam === day.slice(0, 7) ? meetings : meetingsOfMonth(auth.ctx, monthParam))))) days[d] = (days[d] || 0) + n;
     month = { month: monthParam, days };
   }
   // まだ何も決めていないとき：サイトに書いてある営業時間を、初めの値にする（同じことを 2 回入れなくてよいように）
@@ -119,7 +123,7 @@ export async function GET(req: Request, { params }: Context) {
   }
   // AI の電話・チャットが受けた予約の印（DB の段 20 が無いうちは空）
   const ids = (appointments.data || []).filter((a) => !isBlock(a)).map((a) => String(a.id));
-  const [via, answers] = await Promise.all([viaOf(auth.db, id, ids), answersOf(auth.db, id, ids)]);
+  const [via, answers, meets] = await Promise.all([viaOf(auth.db, id, ids), answersOf(auth.db, id, ids), meetings]), met = meetingsOn(meets, day);
   return reply({
     site: auth.site,
     config: calendar.data?.config || first?.config,
@@ -130,6 +134,7 @@ export async function GET(req: Request, { params }: Context) {
     appointments: (appointments.data || []).filter((a) => !isBlock(a)).map((a) => ({ ...a, request_hash: undefined, ...(via[a.id] ? { via: via[a.id] } : {}), ...(answers[a.id] && !(a.answers?.length) ? { answers: answers[a.id] } : {}) })),
     // お店の人が決めた「受け付けない時間」（lib/scheduling/shop-booking.ts）
     blocks: blockRows(appointments.data || []),
+    ...(met.length ? { meetings: met } : {}),
     events: events.data,
     ...(seats ? { seats: true } : {}),
     ...(month ? { month } : {}),

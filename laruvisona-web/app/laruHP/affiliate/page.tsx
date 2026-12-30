@@ -15,6 +15,7 @@ import type { StepKey } from '@/lib/affiliate/roadmap';
 import { photoFor } from '@/lib/photo-sizes';
 import { ItemSheet } from '@/components/affiliate/Item';
 import { JoinSheet } from '@/components/affiliate/Join';
+import { LookSheet } from '@/components/affiliate/Look';
 import { AskBox, AuthorBox, InboxSheet, MoveSheet, NextBox } from '@/components/affiliate/More';
 import { PasteSheet } from '@/components/affiliate/Paste';
 import PostEditor from '@/components/affiliate/PostEditor';
@@ -24,7 +25,7 @@ import { TableSheet } from '@/components/affiliate/Table';
 import { after, Err, Go, num, s, day, send, Say, shopNames, useAffiliate, usedText, Wait, type View } from '@/components/affiliate/kit';
 
 type Site = { id: string; name: string };
-type Open = null | { k: 'theme' | 'make' | 'join' | 'inbox' | 'move' } | { k: 'paste'; into?: AdItem; post?: string } | { k: 'item'; id: string; swap?: boolean } | { k: 'table'; table: AdTable | null } | { k: 'story'; topic?: string } | { k: 'post'; id: string | null; title?: string };
+type Open = null | { k: 'theme' | 'make' | 'join' | 'inbox' | 'move' | 'look' } | { k: 'paste'; into?: AdItem; post?: string } | { k: 'item'; id: string; swap?: boolean } | { k: 'table'; table: AdTable | null } | { k: 'story'; topic?: string } | { k: 'post'; id: string | null; title?: string };
 const HELP: Record<StepKey, { text: string; go: string }> = {
   theme: { text: '好きなことや、長く使っている物から決めます。思いつかないときは、AI が 5 つ案を出します。', go: 'テーマを決める' },
   site: { text: '形は、こちらで用意します。文も色も、あとから全部直せます。', go: 'サイトを用意する' },
@@ -72,7 +73,7 @@ export default function AffiliatePage() {
         {!sites && !error ? <section className={s.win}><Wait>読み込んでいます</Wait></section> : null}
         {sites && sites.length > 0 && <div className={s.top}>
           <div className={s.pick}><select aria-label="サイト" value={siteId} onChange={(e) => { setSiteId(e.target.value); remember(REMEMBER, e.target.value); }}>{sites.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-            {view?.site.published && <a href={view.site.url} target="_blank" rel="noopener noreferrer">サイトを開く</a>}</div>
+            {view?.site.published && <a href={view.site.url} target="_blank" rel="noopener noreferrer">サイトを開く</a>}{view?.can.write && view.site.blog && <Go kind={2} onClick={() => setOpen({ k: 'look' })}>見た目を替える</Go>}</div>
           <Go kind={3} onClick={() => setOpen({ k: 'make' })}>＋　別のサイトを作る</Go>
         </div>}
         {sites && sites.length === 0 && <First onGo={() => setOpen({ k: 'make' })} />}
@@ -83,6 +84,7 @@ export default function AffiliatePage() {
       <Say text={said} />
       {open?.k === 'make' && <MakeSheet onClose={() => setOpen(null)} onMade={(id) => { remember(REMEMBER, id); void send<{ sites: Site[] }>('/api/sites').then((r) => { if (r.ok) setSites(r.data.sites.map((x) => ({ id: x.id, name: x.name }))); setSiteId(id); done('サイトができました。次は、はじめの記事です。'); }); }} />}
       {view && open?.k === 'theme' && <ThemeSheet view={view} act={act} onClose={() => setOpen(null)} onDone={done} />}
+      {view && open?.k === 'look' && <LookSheet siteId={view.site.id} admin={view.can.admin} onClose={() => setOpen(null)} onDone={(t) => { void load(); done(t); }} />}
       {view && open?.k === 'join' && <JoinSheet view={view} act={act} onClose={() => setOpen(null)} onDone={done} />}
       {view && open?.k === 'inbox' && <InboxSheet view={view} act={act} onClose={() => setOpen(null)} onDone={(t, post) => { say(t); setOpen(post ? { k: 'post', id: post } : null); }} />}
       {view && open?.k === 'move' && <MoveSheet view={view} act={act} load={load} onClose={() => setOpen(null)} onDone={done} />}

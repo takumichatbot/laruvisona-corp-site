@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { dropSoon } from '@/lib/hp-account/customers-sync';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { hpMemberId, hpMemberSiteId } from '@/lib/hp-member-contract';
@@ -50,5 +51,6 @@ export async function DELETE(req: Request) {
   const { data: deleted, error } = await service.from('hp_members').delete().eq('id', memberId).eq('site_id', siteId).select('id');
   if (error) return NextResponse.json({ error: '会員を削除できませんでした' }, { status: 500 });
   if (deleted?.length !== 1) return NextResponse.json({ error: '会員が見つかりません' }, { status: 404 });
+  if (c.ctx.scope.mode === 'larubot') await dropSoon(c.ctx.scope.cid, [`member:${memberId}`]);
   return NextResponse.json({ ok: true });
 }

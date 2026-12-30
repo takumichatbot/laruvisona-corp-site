@@ -32,6 +32,13 @@ test('管理画面のタップ領域を44px以上にする仕組みがある', (
   assert.match(dashboard, /className="laru-touch"/);
 });
 
+test('ボタンを横ならびにする決まりは、いちばん弱く書く（絵の下に名前を置くカードや、番号と文の 2 列の形を壊さない）', () => {
+  // 強く書いていたので、アフィリエイトの 7 つの道しるべがスマホの幅からはみ出し、見た目を選ぶカードの名前が消えていた（2026-12-28）
+  assert.match(css, /:where\(\.laru-touch a\[href\]:not\(\.hidden\)\) \{\s*display: inline-flex;/);
+  assert.match(css, /:where\(\.laru-touch button\) \{ align-items: center; \}/, 'ボタンの形は変えない（幅いっぱいのボタンの文字が、左に寄らないように）');
+  assert.ok(!/\n\s*\.laru-touch button:not\(\.hidden\) \{/.test(css));
+});
+
 test('管理画面の最小文字サイズを11pxまで引き上げる', () => {
   assert.match(css, /\.laru-touch \.text-\\\[10px\\\]/, '10pxの文字が実機で読めないまま');
 });

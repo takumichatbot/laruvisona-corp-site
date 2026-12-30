@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { exportToHTML } from '@/lib/html-export';
+import { fillFaq, hasFaqBox } from '@/lib/site-faq';
+import { siteFaq } from '@/lib/site-faq-read';
 import { withMeetings } from '@/lib/meetings';
 import { phraseHtml } from '@/lib/phrase';
 import { exportFileName, pagesFromBlocksJson, portableSettings } from '@/lib/site-export';
@@ -63,7 +65,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   const name = exportFileName(site.name || '');
   // 「打ち合わせの予約」は、よそに置いても動く部品（lib/meetings.ts）
-  return new NextResponse(phraseHtml(withMeetings(html)), {
+  // 「よくある質問」を LARUbot の Q&A から出しているとき：いまの質問と答えを入れて渡す（lib/site-faq.ts）
+  const full = hasFaqBox(html) ? fillFaq(html, (await siteFaq(ctx.scope.mode === 'larubot' ? ctx.scope.cid : null, { fresh: true })).items) : html;
+  return new NextResponse(phraseHtml(withMeetings(full)), {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Disposition':

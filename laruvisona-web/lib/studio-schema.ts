@@ -6,6 +6,8 @@
 // 項目名は、はじめての人が読んで分かる言葉にする。
 // 内部の呼び名（hero, cta, slug…）を画面に出さない。
 
+import { HERO_LOOK_OPTIONS } from './hero-looks';
+import { NEWS_LOOK_OPTIONS } from './news-looks';
 import type { Block } from '@/types/laruHP';
 import { contactItems, formVia, ITEM_TYPES, itemRow } from '@/lib/contact-items';
 import { sortSections } from '@/lib/section-order';
@@ -42,8 +44,8 @@ export interface FieldDef {
   /** 前からある項目：この名前の値が入っている節にだけ出す（新しい形に替わったもの） */
   old?: string;
 }
-/** 書いていないときの値：問い合わせの「届け方」はメール・「予約の受け方」は希望の日時 */
-const UNSET: Record<string, string> = { via: 'mail', mode: 'simple' };
+/** 書いていないときの値：問い合わせの「届け方」はメール・「予約の受け方」は希望の日時・「よくある質問」はここに書く */
+const UNSET: Record<string, string> = { via: 'mail', mode: 'simple', source: 'own' };
 /** いま出す項目か（showIf）。data：同じ節の、いまの値 */
 export const fieldShown = (f: FieldDef, data: Record<string, unknown> | null | undefined): boolean => (!f.old || !!data?.[f.old]) && (
   !f.showIf || f.showIf.in.includes(String(data?.[f.showIf.key] || UNSET[f.showIf.key] || '')));
@@ -73,6 +75,8 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
     fields: [
       { key: 'heading', label: 'いちばん大きく出すことば', type: 'multiline', hint: '改行した位置で折り返します' },
       { key: 'subheading', label: '店名・ひとこと', type: 'text' },
+      // ブログの見た目を選んだサイトにだけ出す（お店のサイトの、最初の画面の組み方は「見せ方」で選ぶ）
+      { key: 'look', label: '題の見せ方', type: 'select', old: 'look', options: [...HERO_LOOK_OPTIONS], hint: '記事が主役のサイト向きの形では、写真に文字を重ねません' },
       { key: 'ctaText', label: 'ボタンの文字', type: 'text', placeholder: 'ご予約フォームへ' },
       { key: 'ctaLink', label: 'ボタンの行き先', type: 'text', placeholder: '#booking' },
       { key: 'bgImage', label: '写真', type: 'image' },
@@ -200,7 +204,14 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
     fields: [
       { key: 'heading', label: '見出し', type: 'text' },
       {
-        key: 'items', label: '質問と答え', type: 'list',
+        key: 'source', label: '質問の出どころ', type: 'select',
+        options: [
+          { value: 'own', label: 'ここに書く', help: 'このページだけの質問と答えを、下に書きます。' },
+          { value: 'laru', label: 'LARUbot の Q&A から出す', help: 'チャットと電話の AI が答えている質問のうち、「サイトに出す」にしたものを出します。LARUbot で直すと、ここも替わります。' },
+        ],
+      },
+      {
+        key: 'items', label: '質問と答え', type: 'list', showIf: { key: 'source', in: ['own'] },
         itemDefault: { q: '質問', a: '答え' },
         item: [
           { key: 'q', label: '質問', type: 'text' },
@@ -422,8 +433,8 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
     label: 'お知らせ・記事の一覧', purpose: 'ブログで公開した記事を、新しい順にならべる',
     fields: [
       { key: 'heading', label: '見出し', type: 'text' },
-      { key: 'limit', label: 'ならべる数', type: 'select', options: [{ value: '3', label: '3件' }, { value: '5', label: '5件' }, { value: '10', label: '10件' }, { value: '0', label: 'すべて（20件まで）' }] },
-      { key: 'look', label: 'ならべ方', type: 'select', options: [{ value: 'list', label: '文字のならび' }, { value: 'cards', label: '写真つきのカード' }] },
+      { key: 'limit', label: 'ならべる数', type: 'select', options: ['3', '5', '6', '9', '10', '12'].map((n) => ({ value: n, label: `${n}件` })).concat({ value: '0', label: 'すべて（20件まで）' }) },
+      { key: 'look', label: 'ならべ方', type: 'select', options: [...NEWS_LOOK_OPTIONS], hint: '記事のページも、この形にそろいます' },
       { key: 'category', label: '出す分類', type: 'text', placeholder: '（空のままなら、全部の記事）', hint: 'ブログで付けた分類（カテゴリ）を書くと、その記事だけを出します。ページを分けるときに使います' },
     ],
   },
@@ -505,6 +516,7 @@ export function fieldValue(block: Block, f: FieldDef): unknown {
   if (block.type === 'contact' && f.key === 'items' && !Array.isArray(data.items)) return contactItems(data).map(itemRow);
   if (block.type === 'contact' && f.key === 'via') return formVia(data);
   if (block.type === 'booking' && f.key === 'mode') return data.mode || UNSET.mode;
+  if (block.type === 'faq' && f.key === 'source') return data.source || UNSET.source;
   return data[f.key];
 }
 

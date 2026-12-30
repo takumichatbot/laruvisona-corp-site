@@ -356,6 +356,7 @@ const WORDS: Row[] = [
   ['予約は確定しましたが、確認メールの送信は確認できていません。この確認リンクを必ず保存してください。', 'Your booking is confirmed, but we could not confirm that the email was sent. Please save this link.', '预约已确认，但未能确认邮件是否发出，请务必保存此链接。', '예약은 확정되었지만 확인 메일 발송을 확인하지 못했습니다. 이 링크를 꼭 저장해 주세요.'],
   ['別の日時で予約する', 'Book another time', '预约其他时间', '다른 일시로 예약하기'],
   ['予約の確認・日時の変更・キャンセルは、このページと、お送りするメールのリンクからできます。リンクを知っている方は予約を変更できるため、他の方へ共有しないでください。', 'You can check, change or cancel your booking on this page or from the link in the email. Anyone with the link can change it, so please do not share it.', '您可以在本页面或邮件中的链接确认、更改或取消预约。知道链接的人都可以更改预约，请勿分享给他人。', '이 페이지나 메일의 링크에서 예약을 확인·변경·취소할 수 있습니다. 링크를 아는 사람은 예약을 바꿀 수 있으니 공유하지 마세요.'],
+  ['予約の確認・日時の変更・キャンセルは、このページからできます。リンクを知っている方は予約を変更できるため、他の方へ共有しないでください。', 'You can check, change or cancel your booking on this page. Anyone with the link can change it, so please do not share it.', '您可以在本页面查看、更改或取消预约。知道链接的人都可以更改预约，请勿转发给他人。', '이 페이지에서 예약 확인·일시 변경·취소를 할 수 있습니다. 링크를 아는 사람은 예약을 변경할 수 있으니 다른 분과 공유하지 마세요.'],
   ['ブラウザの共有機能で、このページのURLを保存してください', 'Please save the address of this page from your browser.', '请用浏览器的分享功能保存本页面的网址。', '브라우저의 공유 기능으로 이 페이지의 주소를 저장해 주세요.'],
   ['確認リンクをコピー', 'Copy the link', '复制确认链接', '확인 링크 복사'],
   ['コピーしました', 'Copied', '已复制', '복사했습니다'],

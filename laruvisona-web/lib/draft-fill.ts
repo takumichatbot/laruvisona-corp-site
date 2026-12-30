@@ -13,6 +13,7 @@ import { applyImport, priceParts } from '@/lib/migration-apply';
 import { isPlaceholderText } from '@/lib/placeholder-text';
 import { readinessTargets, sectionName } from '@/lib/readiness-targets';
 import { cleanIncomingText } from '@/lib/safe-markup';
+import { faqFromLaru } from '@/lib/site-faq';
 import { unsupportedClaims } from '@/lib/studio-ai';
 
 /* ── 聞くこと（どれも任意。1 つ以上） ── */
@@ -129,7 +130,7 @@ export function fillPlan(pages: Page[], siteName = ''): FillPlan {
       }
       const mine = targets.filter((t) => t.pageId === page.id && t.blockId === b.id && !/^(?:alt|bgImageAlt)$/.test(t.field));
       if (!mine.length) return;
-      const list = LIST_KEY[b.type];
+      const list = faqFromLaru(b) ? undefined : LIST_KEY[b.type];
       const rows = list && Array.isArray(data[list.key]) ? data[list.key] as Data[] : [];
       if (list && rows.length && rows.every((r) => isPlaceholderText(r?.[list.name]))) { lists.push({ id: `l${lists.length + 1}`, pageId: page.id, blockId: b.id, type: b.type as ListType, section }); add(); }
       for (const t of mine) {
@@ -361,6 +362,7 @@ function clearBlock(b: Block): Block | null {
     }
     return left ? { ...b, data: next as Block['data'] } : null;
   }
+  if (faqFromLaru(b)) return { ...b, data: { ...next, heading: cut(data.heading) } as Block['data'] };
   const list = LIST_KEY[b.type] ?? (b.type === 'tabs' ? { key: 'items', name: 'body' } : b.type === 'team' ? { key: 'items', name: 'name' } : null);
   if (list && Array.isArray(data[list.key])) {
     const rows = (data[list.key] as Data[]).filter((r) => r && !isPlaceholderText(r[list.name]) && !(b.type === 'faq' && isPlaceholderText(r.a)))
