@@ -46,7 +46,7 @@ for (const x of (await api('/api/sites')).sites ?? []) if (x.name === 'あおば
 await p.click('nav.tabbar button[data-tab="home"]'); await settle(); await p.click('nav.tabbar button[data-tab="hp"]'); await settle();
 
 await check('新しいサイト：いまのホームページの URL を入れると、作ったあとに読み取る画面へ続く', async () => {
-  await p.locator('main button', { hasText: '新しいサイトを作る' }).first().click().catch(() => row('サイトを作る').click());
+  await p.locator('main button', { hasText: /新しいサイトを作る|サイトを追加/ }).first().click().catch(() => row('サイトを作る').click());   // サイトが 2 つ以上の会社は、一覧の「サイトを追加」（2026-12-30）
   await p.locator('#cs-name').waitFor();
   await p.click('[data-testid="cs-industry"] [data-value="construction"]'); await p.fill('#cs-name', 'あおば工務店'); await p.fill('#cs-from', 'aoba.fake-shop.example');
   await shot('1-new-site', { fullPage: true });
@@ -105,7 +105,7 @@ await check('編集の画面：写真素材から選ぶ（業種の言葉で始�
 });
 
 /** サイトのホームへ（編集・節の画面は、下のタブが無いか、重なっているので、戻る） */
-const home = async () => { await p.keyboard.press('Escape'); for (let i = 0; i < 6 && !(await p.locator('main button', { hasText: 'ページとデザイン' }).count()); i++) { await p.getByTestId('nav-back').first().click().catch(() => {}); await p.getByTestId('confirm-ok').click({ timeout: 700 }).catch(() => {}); await settle(); } };
+const home = async () => { await p.keyboard.press('Escape'); for (let i = 0; i < 6 && !(await p.locator('main button', { hasText: 'ページとデザイン' }).count()); i++) { const mine = p.locator('[data-list="clients"] button', { hasText: 'あおば工務店' }).first(); if (await mine.count()) { await mine.click(); await settle(); continue; } await p.getByTestId('nav-back').first().click().catch(() => {}); await p.getByTestId('confirm-ok').click({ timeout: 700 }).catch(() => {}); await settle(); } };
 const openBlock = async (label) => {                                         // ページとデザイン → トップページ → 節
   await home();
   await p.locator('main button', { hasText: 'ページとデザイン' }).first().click(); await settle();
