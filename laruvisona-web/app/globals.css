@@ -180,6 +180,16 @@ h2.font-en {
   text-wrap-style: pretty; /* text-wrap と書くと、親で決めた「折り返さない」（white-space: nowrap）まで外れてしまう */
 }
 
+/* LARUbot のチャット（embed.js）：スマホでページを開いた直後に、閉じているはずの黒い面が画面いっぱいに出て、下へ引っ込む
+   （2026-12-30 に、本番をコマで撮って確かめた。面の見た目の決まりが、面を置いたあとで効くため）。
+   落ち着くまでの間だけ、見せない。larubot の側が直ったら、外してよい */
+@keyframes larubot-settle {
+  from { visibility: hidden; }
+}
+#larubot-shadow-host {
+  animation: larubot-settle 1ms linear 1.1s backwards;
+}
+
 /* 会社トップ：端末が「動きを減らす」設定のときは、冒頭を1画面にたたみ、
    実物の区画を重ねずに続けて出す（動かさないのに長い空きだけが残るのを避ける）。
 
