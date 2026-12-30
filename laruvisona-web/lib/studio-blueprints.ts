@@ -1,5 +1,6 @@
 import type { Block } from '@/types/laruHP';
 import { sortSections } from '@/lib/section-order';
+import { INFO_TITLE, KIND_ORDER, MORE_INDUSTRIES } from '@/lib/industry-more';
 
 /**
  * 最初の下書きに置く「書き方の見本」。
@@ -211,8 +212,34 @@ export const INDUSTRY_BLUEPRINTS: Record<
     },
   },
 };
+/* 2026-12-30 に足した業種（lib/industry-more.ts）も、同じ決まりで組み立てる */
+for (const [id, m] of Object.entries(MORE_INDUSTRIES))
+  INDUSTRY_BLUEPRINTS[id] = {
+    label: 'できることから、相談へ',
+    reason: '何をしているかを知り、進め方と費用の考え方を確かめて、相談する順番です。',
+    gallery: m.gallery,
+    services: m.services.title,
+    flow: m.flow?.items.map(([title]) => title) ?? [],
+    order: [...KIND_ORDER[m.kind]],
+    guide: {
+      services: Object.fromEntries(m.services.items),
+      features: m.features.items.map(([title, text]) => [title, text]),
+      intro: m.intro,
+    },
+  };
+/** 会社概要・団体概要の表のはじめの行（空の行は公開したページに出ない。例文は、公開の前の確認で止まる） */
+function infoRows(kind: string, ctx: { area?: string; name?: string }): Array<{ label: string; value: string }> {
+  const name = (ctx.name || '').trim(), area = (ctx.area || '').trim(), group = kind === 'group';
+  return [
+    { label: group ? '団体名' : '会社名', value: name || (group ? '【例】団体の正式な名前を書きます' : '【例】会社の正式な名前を書きます') },
+    { label: group ? '活動の場所' : '所在地', value: area ? `${area}\n【例】番地や建物の名前まで書きます` : '【例】都道府県から、番地や建物の名前まで書きます' },
+    { label: group ? '代表' : '代表者', value: '【例】代表の方のお名前を書きます' },
+    { label: group ? 'はじまり' : '設立', value: '【例】始めた年と月を書きます' },
+    { label: group ? '活動の目的' : '事業内容', value: group ? '【例】何のための集まりかを書きます' : '【例】主な事業を書きます' },
+  ];
+}
 /** 新規作成だけ。既存サイトの並びは自動で変更しない。 */
-export function composeIndustry(blocks: Block[], industry: string, ctx: { area?: string } = {}): Block[] {
+export function composeIndustry(blocks: Block[], industry: string, ctx: { area?: string; name?: string } = {}): Block[] {
   const spec = INDUSTRY_BLUEPRINTS[industry];
   if (!spec) return blocks;
   const next = blocks.map((b) => ({ ...b, data: { ...b.data } }));
@@ -283,6 +310,12 @@ export function composeIndustry(blocks: Block[], industry: string, ctx: { area?:
         })),
       },
     });
+  const more = MORE_INDUSTRIES[industry];
+  if (more?.flow && !next.some((b) => b.type === 'steps'))
+    next.push({ id: 'start-flow', type: 'steps', data: { heading: more.flow.title, subtext: '', items: more.flow.items.map(([title, text]) => ({ title, text })) } });
+  const info = more ? INFO_TITLE[more.kind] : undefined;
+  if (more && info && !next.some((b) => b.type === 'info-table'))
+    next.push({ id: 'start-info', type: 'info-table', data: { heading: info, items: infoRows(more.kind, ctx) } });
   // 見出しは、すぐ下の中身と同じ位置へ動かす（lib/section-order.ts）。
   return sortSections(next, (b) => {
     const i = spec.order.indexOf(b.type);

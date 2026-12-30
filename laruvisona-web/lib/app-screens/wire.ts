@@ -112,11 +112,19 @@ export type Block = BlockBase & (
   | { type: 'tabs'; key: string; label?: string; value: string; options: Array<{ value: string; label: string }> }
   /** 押された所の濃淡（アプリが描く）。points は [横 %, 縦 %]（0〜100。画面の幅と高さに対する割合） */
   | { type: 'heat'; points: Array<[number, number]>; caption?: string }
+  /**
+   * 入口のカード：ほかと枠を分けて、別の始め方を案内する（個人の方の「ブログ・アフィリエイト」など）。画面の記述の版 8 から（CARD_VER。前の版では、同じ行き先の一覧を出す）。
+   * images は飾りの小さな絵（https。読み上げない）
+   */
+  | { type: 'card'; id: string; eyebrow?: string; heading: string; text?: string; points?: string[]; images?: string[]; action: Action; note?: string }
   /** QR コード（アプリが描く）。text は、読み取ったときに開く URL など */
   | { type: 'qr'; text: string; caption?: string }
 );
 
-export type Screen = { screen: string; title: string; sub?: string; blocks: Block[]; actions?: Action[] };
+/** up：ひとつ上の画面（タブの最初の画面として開いたときも、見出しの左の「戻る」で行ける。サイトのホーム → サイトの一覧）。版 8 から */
+export type Screen = { screen: string; title: string; sub?: string; blocks: Block[]; actions?: Action[]; up?: { label: string; open: Ref } };
+/** 入口のカード（card）・ひとつ上の画面（up）・HP のタブの最初をサイトの一覧にすることを、アプリが分かる版（2026-12-30） */
+export const CARD_VER = 8;
 export type MenuItem = { screen: string; title: string; sub?: string; badge?: number; locked?: { reason: string } };
 export type MenuGroup = { title?: string; items: MenuItem[] };
 export type Menu = { services: Array<{ service: 'hp'; groups: MenuGroup[] }> };

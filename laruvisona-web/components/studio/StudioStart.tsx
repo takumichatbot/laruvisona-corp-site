@@ -20,19 +20,18 @@ import {
 import { DESIGN_PRESETS } from "@/lib/site-design";
 import {
   GOALS,
-  INDUSTRY_CHOICES,
   type IntakeAnswers,
 } from "@/lib/studio-schema";
 import {
   exampleFor,
   makeStarterSite,
-  STARTER_EXAMPLES,
 } from "@/lib/studio-start";
 import { exportToHTML } from "@/lib/html-export";
 import { withPreviewBridge } from "@/lib/preview-frame";
 import { cleanIncomingText } from "@/lib/safe-markup";
 import type { StartSample } from "@/lib/samples/start";
 import { useHydrated } from "@/lib/use-hydrated";
+import { IndustryPick } from "./IndustryPick";
 import "./studio-start.css";
 
 function StudioHeader({ step }: { step: number }) {
@@ -43,7 +42,7 @@ function StudioHeader({ step }: { step: number }) {
         <span>制作スタジオ</span>
       </Link>
       <nav aria-label="制作の手順">
-        {["お店のこと", "見せ方", "編集・公開"].map((text, i) => (
+        {["お仕事のこと", "見せ方", "編集・公開"].map((text, i) => (
           <span key={text} aria-current={step === i + 1 ? "step" : undefined}>
             <b>{step > i + 1 ? <Check size={12} /> : i + 1}</b>
             {text}
@@ -221,51 +220,14 @@ export function StudioIntake({
               if (intake.name.trim()) onNext();
             }}
           >
-            <fieldset className="ls-industry">
-              <legend>何のお店ですか</legend>
-              <div className="ls-industry-pills">
-                {Object.keys(STARTER_EXAMPLES).map((id) => (
-                  <button
-                    type="button"
-                    key={id}
-                    aria-pressed={intake.industry === id}
-                    onClick={() =>
-                      setIntake((v) => ({
-                        ...v,
-                        industry: id,
-                        goal: exampleFor(id).goal,
-                      }))
-                    }
-                  >
-                    {INDUSTRY_CHOICES.find((c) => c.value === id)?.label}
-                  </button>
-                ))}
-              </div>
-              <label className="ls-other">
-                <span>すべての業種から選ぶ</span>
-                <select
-                  value={intake.industry}
-                  onChange={(e) =>
-                    setIntake((v) => ({
-                      ...v,
-                      industry: e.target.value,
-                      goal: exampleFor(e.target.value).goal,
-                    }))
-                  }
-                >
-                  {/* 保存済みのサイトで業種がまだ無いとき（以前のサイト）。推測して選んだ状態にしない */}
-                  {!intake.industry && <option value="" disabled>選んでください</option>}
-                  {INDUSTRY_CHOICES.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </fieldset>
+            <IndustryPick
+              value={intake.industry}
+              trade={intake.trade}
+              onPick={(industry, trade) => setIntake((v) => ({ ...v, industry, trade, goal: exampleFor(industry).goal }))}
+            />
             <div className="ls-field-pair">
               <label className="ls-field">
-                店名・屋号 <small>必須</small>
+                お店・会社の名前 <small>必須</small>
                 <input
                   required
                   maxLength={120}

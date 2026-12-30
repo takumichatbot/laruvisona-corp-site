@@ -77,3 +77,10 @@ test('商標の断り：Apple・Google の名前を使うので、ページの�
   assert.equal((page.match(/\{CREDIT\}/g) ?? []).length, 1);
   for (const x of ['Apple Inc. の商標です', 'アイホン株式会社', 'Apple Inc. のサービスマークです', 'Google LLC の商標です']) assert.ok(page.includes(x), x);
 });
+
+test('スマホの下の帯：相談のボタン（LARUbot）は、帯のすぐ上に置く（「入手」に重ならない）', () => {
+  const css = read('components/laru-app/laru-app.css'), bar = /\.la-sticky \{ position: fixed;[^}]*\}/.exec(css)?.[0] ?? '', w = read('components/LarubotWidget.tsx');
+  const bottom = Number(/bottom: calc\((\d+)px/.exec(bar)?.[1]), height = Number(/min-height: (\d+)px/.exec(bar)?.[1]), sum = /APP_BAR_LIFT = (\d+) \+ (\d+) \+ (\d+)/.exec(w);
+  assert.ok(sum, 'APP_BAR_LIFT'); assert.deepEqual([Number(sum![1]), Number(sum![2])], [bottom, height]); assert.ok(Number(sum![3]) >= 8);
+  assert.match(w, /path === '\/app' && window\.matchMedia\('\(max-width: 819px\)'\)/); assert.match(css, /@media \(max-width: 819px\)/); assert.match(bar, /left: 12px; right: 12px/);
+});

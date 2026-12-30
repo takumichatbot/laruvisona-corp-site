@@ -358,6 +358,23 @@ app.prepare().then(() => {
   setTimeout(triggerScheduledPosts, 45 * 1000);
   setInterval(triggerScheduledPosts, 10 * 60 * 1000);
 
+  // 自動で投稿（アフィリエイト）: 決めた曜日・時刻の記事を、ためた話から作る。10分ごと（lib/affiliate/auto-run.ts）。
+  // 1 本に 20〜40 秒かかるので、前の回が終わるまで、次は始めない。作った・休んだ回があったときだけ、数をログに残す
+  let autoPostRunning = false;
+  async function triggerAutoPosts() {
+    if (dev || !process.env.ADMIN_SECRET || autoPostRunning) return;
+    autoPostRunning = true;
+    try {
+      const r = await fetch(`${SELF}/api/cron/auto-post`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.ADMIN_SECRET}` }, signal: AbortSignal.timeout(9 * 60000) });
+      const text = (await r.text()).slice(0, 400);
+      if (!r.ok) console.warn('[cron] auto-post:', r.status);
+      else if (!/"due":0\b/.test(text) && /"due"/.test(text)) console.log(`[cron] auto-post ${text}`);
+    } catch (e) { console.warn('[cron] auto-post error:', e?.message); }
+    finally { autoPostRunning = false; }
+  }
+  setTimeout(triggerAutoPosts, 75 * 1000).unref();
+  setInterval(triggerAutoPosts, 10 * 60 * 1000).unref();
+
   // デプロイ後の一括再公開: html-export の EXPORT_VERSION が上がっていたら、
   // 古いバージョンの published_html だけを作り直す。
   //

@@ -186,7 +186,7 @@ test('ホーム：選んだサイト（無ければ、いちばん新しいサ�
   const steps = block(sc, 'steps')!;
   assert.equal(sc.blocks[2], steps, 'ボタンとご契約の行のすぐ下に出す');
   assert.equal(steps.title, '公開までにすること');
-  assert.deepEqual(steps.items.map((i) => [i.title, i.done]), [['サイトの下書きを作る', true], ['例文を、お店の言葉にする', true], ['最初の画面の写真を替える', false], ['公開する', false]]);
+  assert.deepEqual(steps.items.map((i) => [i.title, i.done]), [['サイトの下書きを作る', true], ['例文を、自分の言葉にする', true], ['最初の画面の写真を替える', false], ['公開する', false]]);
   assert.deepEqual(steps.items[2].action?.open, { native: 'hp.editor', id: SITE, focus: 'photo' });
   assert.deepEqual(steps.items[3].action?.open, { screen: 'hp.publish', params: { site: SITE } });
   const stats = block(sc, 'stats');

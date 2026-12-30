@@ -75,7 +75,7 @@ test('全15業種：初期ページに「入力してください」・空の見
     });
     const strings: string[] = [];
     const walk = (v: unknown, k = ''): void => {
-      if (typeof v === 'string') { if (!/Color|Image|Link|anchor|layout|columns|Ratio|Width|Height/i.test(k)) strings.push(v); }
+      if (typeof v === 'string') { if (!/Color|Image|Link|anchor|layout|columns|Ratio|Width|Height|timeSlots/i.test(k)) strings.push(v); }
       else if (Array.isArray(v)) v.forEach(x => walk(x, k));
       else if (v && typeof v === 'object') for (const [kk, vv] of Object.entries(v)) walk(vv, kk);
     };

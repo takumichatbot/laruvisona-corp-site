@@ -5,6 +5,7 @@
   メニューに出すのは、画面の記述の版 7 から（AFF_VER。商品カードの節を、アプリのプレビューが描けるのが版 7 から）
 */
 import { ASPS, aspById } from '@/lib/affiliate/asp';
+import { slotText } from '@/lib/affiliate/auto';
 import type { AdItem } from '@/lib/affiliate/data';
 import type { StepKey } from '@/lib/affiliate/roadmap';
 import type { AffPost, AffView } from '@/lib/affiliate/service';
@@ -17,6 +18,7 @@ import { AppFail, count, doPath, escapeHtml, fieldError, invalid, isUuid, notFou
 import { appOrigin } from '@/lib/public-site-url';
 import { pagesFromBlocksJson } from '@/lib/site-export';
 import type { SEOSettings } from '@/types/laruHP';
+import { autoRow } from './auto';
 import { siteIdOf, siteSummary } from './common';
 import { widePhoto } from './photo-source';
 
@@ -26,7 +28,7 @@ type Body = Record<string, unknown>;
 const path = (e: Env) => `/api/sites/${siteIdOf(e)}/affiliate`;
 export async function viewOf(e: Env): Promise<V> { return need(await e.api('GET', path(e)), 'アフィリエイトの様子を読み込めませんでした。') as V; }
 /** 直す口を呼ぶ。だめな欄（field）は、画面の項目の名前（keys）に直して、その下に文を出す */
-async function act(e: OpEnv, op: string, body: Body = {}, keys: Record<string, string> = {}): Promise<Body> {
+export async function act(e: OpEnv, op: string, body: Body = {}, keys: Record<string, string> = {}): Promise<Body> {
   const r = await e.api('POST', path(e), { op, ...body });
   if (!r.ok) refuse(r, keys);
   return (r.data ?? {}) as Body;
@@ -36,7 +38,7 @@ function refuse(r: ApiResult, keys: Record<string, string>): never {
   if (key && d.error) throw fieldError(key, d.error);
   throw failFrom(r);
 }
-async function ai<T>(e: OpEnv, kind: string, body: Body, keys: Record<string, string> = {}): Promise<T> {
+export async function ai<T>(e: OpEnv, kind: string, body: Body, keys: Record<string, string> = {}): Promise<T> {
   const r = await e.api('POST', '/api/ai/affiliate', { kind, ...body });
   if (!r.ok) refuse(r, keys);
   return r.data as T;
@@ -80,6 +82,7 @@ async function homeScreen(e: Env): Promise<Screen> {
     row('items', '商品とリンク', v.aff.items.length ? `${v.aff.items.length} つ。1 回直すと、使っている記事が全部替わります` : 'もらったリンクが、ここにならびます', 'hp.aff.items', bad ? `直す ${bad}` : undefined),
     row('posts', '記事', v.posts.length ? `${v.posts.length} 本。読まれた数・押された数` : 'まだ、記事がありません', 'hp.aff.posts'),
     row('tables', '比べる表', v.aff.tables.length ? `${v.aff.tables.length} つ` : '使った物を、同じ見方で比べる', 'hp.aff.tables'),
+    await autoRow(v),
     row('next', '次に書くとよい記事', '読まれた記事と、検索された言葉から考える', 'hp.aff.next'),
   ] });
   blocks.push({ type: 'list', id: 'set', title: '用意すること', items: [
@@ -252,7 +255,7 @@ async function postsScreen(e: Env): Promise<Screen> {
   const list = sort === 'new' ? v.posts : [...v.posts].sort((a, b) => b[sort] - a[sort]);
   return { screen: 'hp.aff.posts', title: '記事', sub: v.site.name, blocks: [
     ...(v.can.write ? [{ type: 'buttons', items: [{ label: '使ってみた話を、記事にする', style: 'primary', open: toScreen('hp.aff.story', { site }) }, { label: '自分で書く', open: toScreen('hp.post', { site, id: 'new' }) }] } as Block] : []),
-    { type: 'list', id: 'posts', items: list.slice(0, 200).map((p: AffPost) => ({ id: p.id, title: p.title, sub: [p.category, p.ads ? `広告 ${p.ads}` : '広告なし', p.from ? (p.from === 'WordPress' ? 'WordPress から' : `${p.from} から`) : ''].filter(Boolean).join('・'), meta: `読まれた ${count(p.views)}・押された ${count(p.clicks)}`, badge: { text: p.published ? '公開中' : '下書き', tone: p.published ? 'soft' as const : 'line' as const }, open: toScreen('hp.post', { site, id: p.id }) })),
+    { type: 'list', id: 'posts', items: list.slice(0, 200).map((p: AffPost) => ({ id: p.id, title: p.title, sub: [p.category, p.ads ? `広告 ${p.ads}` : '広告なし', p.from ? (p.from === 'WordPress' ? 'WordPress から' : `${p.from} から`) : ''].filter(Boolean).join('・'), meta: `読まれた ${count(p.views)}・押された ${count(p.clicks)}`, badge: { text: p.published ? '公開中' : p.scheduled_at ? `${slotText(p.scheduled_at)} に公開` : '下書き', tone: p.published ? 'soft' as const : p.scheduled_at ? 'solid' as const : 'line' as const }, open: toScreen('hp.post', { site, id: p.id }) })),
       ...(v.posts.length > 5 ? { filters: [{ key: 'sort', label: 'ならべ方', value: sort, options: [{ value: 'new', label: '新しい順' }, { value: 'views', label: '読まれた順' }, { value: 'clicks', label: '押された順' }] }] } : {}), empty: 'まだ、記事がありません。使ってみた話を短く入れると、AI が記事に整えます。' },
   ] };
 }

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoDescription } from '../lib/auto-description';
 import { schemaTypeFor, INDUSTRY_SCHEMA_TYPE } from '../lib/industry-schema';
+import { INDUSTRY_CHOICES } from '../lib/studio-schema';
 import { exportToHTML } from '../lib/html-export';
 import { INDUSTRIES } from '../lib/laruhp-facts';
 import type { Block, SEOSettings, SiteSettings } from '../types/laruHP';
@@ -82,7 +83,8 @@ test('構造化データの業種が、売っている15業種すべてに対応
     const type = schemaTypeFor(industry.id);
     assert.notEqual(type, 'LocalBusiness', `${industry.id}（${industry.name}）が汎用のLocalBusinessに落ちている`);
   }
-  assert.equal(Object.keys(INDUSTRY_SCHEMA_TYPE).length, INDUSTRIES.length);
+  for (const { value } of INDUSTRY_CHOICES) assert.ok(INDUSTRY_SCHEMA_TYPE[value], `${value}：制作画面で選べる業種に、型が決まっていない`);
+  assert.equal(Object.keys(INDUSTRY_SCHEMA_TYPE).length, INDUSTRY_CHOICES.length);
   assert.equal(schemaTypeFor(null), 'LocalBusiness');
   assert.equal(schemaTypeFor('知らない業種'), 'LocalBusiness');
 });

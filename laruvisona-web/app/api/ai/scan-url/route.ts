@@ -1,3 +1,4 @@
+import { ALL_INDUSTRIES } from '@/lib/industries';
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
@@ -89,7 +90,7 @@ ${pageText}
     { "name": "サービス名1", "description": "説明", "price": "価格（あれば）" },
     { "name": "サービス名2", "description": "説明", "price": "価格（あれば）" }
   ],
-  "industry": "業種（restaurant/beauty/clinic/legal/construction/realestate/retail/fitness/hotel/education/wedding/pet/other のどれか）",
+  "industry": "業種（${ALL_INDUSTRIES.map((x) => `${x.value}=${x.label}`).join(' / ')} のどれか。= の左の英字だけを答える）",
   "hours": ["営業時間を曜日ごとの文字列で。なければ空配列"]
 }
 

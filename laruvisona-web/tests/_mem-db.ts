@@ -6,7 +6,7 @@ const valueAt = (r: MemRow, k: string): unknown => (/->|\./.test(k)
 export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: string, op: string) => boolean } = {}) {
   const log: string[] = [];
   const from = (table: string) => {
-    const where: Array<(r: MemRow) => boolean> = [];
+    const where: Array<(r: MemRow) => boolean> = [], alias: Array<[string, string]> = [];
     let op: 'select' | 'update' | 'insert' | 'upsert' | 'delete' = 'select';
     let patch: MemRow | MemRow[] = {}; let conflict: string[] = []; let order: { key: string; asc: boolean } | null = null; let max = Infinity; let skip = 0; let head = false; let wantCount = false; let keepOld = false;
     const run = () => {
@@ -26,14 +26,15 @@ export function memDb(tables: Record<string, MemRow[]>, o: { fail?: (table: stri
       if (op === 'update') { hit.forEach((r) => Object.assign(r, patch)); return { data: hit.map((r) => ({ ...r })), error: null, count: hit.length }; }
       if (op === 'delete') { tables[table] = all.filter((r) => !hit.includes(r)); return { data: hit, error: null, count: hit.length }; }
       if (order) { const { key, asc } = order; hit = [...hit].sort((a, b) => { const x = a[key], y = b[key]; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); }); }
-      return { data: head ? null : hit.slice(skip, skip + max).map((r) => ({ ...r })), error: null, count: wantCount ? hit.length : null };
+      return { data: head ? null : hit.slice(skip, skip + max).map((r) => ({ ...r, ...Object.fromEntries(alias.map(([k, path]) => [k, valueAt(r, path) ?? r[k] ?? null])) })), error: null, count: wantCount ? hit.length : null };
     };
     const q = {
-      select: (_c?: string, so?: { count?: string; head?: boolean }) => { if (so?.head) head = true; if (so?.count) wantCount = true; return q; },
+      // 「名前:data->a->>b」の形は、その名前でも読めるようにする
+      select: (c?: string, so?: { count?: string; head?: boolean }) => { for (const m of (c ?? '').matchAll(/(\w+):([\w]+(?:->>?[\w]+)+)/g)) alias.push([m[1], m[2]]); if (so?.head) head = true; if (so?.count) wantCount = true; return q; },
       eq: (k: string, v: unknown) => { where.push((r) => valueAt(r, k) === v); return q; },
       gt: (k: string, v: string) => { where.push((r) => String(r[k]) > v); return q; },
       neq: (k: string, v: unknown) => { where.push((r) => r[k] !== v); return q; },
-      in: (k: string, v: unknown[]) => { where.push((r) => v.includes(r[k])); return q; },
+      in: (k: string, v: unknown[]) => { where.push((r) => v.includes(valueAt(r, k))); return q; },
       is: (k: string, v: unknown) => { where.push((r) => (valueAt(r, k) ?? null) === v); return q; },
       gte: (k: string, v: string) => { where.push((r) => String(r[k]) >= v); return q; },
       lte: (k: string, v: string) => { where.push((r) => String(r[k]) <= v); return q; },

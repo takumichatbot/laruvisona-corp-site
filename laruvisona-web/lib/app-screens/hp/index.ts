@@ -4,6 +4,7 @@ import { abtestModule } from './abtest';
 import { affiliateModule } from './affiliate';
 import { agencyModule } from './agency';
 import { analyticsModule } from './analytics';
+import { autoModule } from './auto';
 import { blogModule } from './blog';
 import { bookingModule } from './booking';
 import { contactsModule } from './contacts';
@@ -22,7 +23,8 @@ import { settingsModule } from './settings';
 import { shopModule } from './shop';
 import { siteModule } from './site';
 import { siteMoreModule } from './site-more';
+import { sitesModule } from './sites';
 import { supportModule } from './support';
 
-export const hpModules = [siteModule, siteMoreModule, editorModule, quickBarModule, fillModule, importModule, contactsModule, analyticsModule, domainModule, blogModule, affiliateModule, partnerModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule, gscModule, abtestModule, agencyModule, supportModule, laruModule];
+export const hpModules = [siteModule, sitesModule, siteMoreModule, editorModule, quickBarModule, fillModule, importModule, contactsModule, analyticsModule, domainModule, blogModule, affiliateModule, autoModule, partnerModule, seoModule, bookingModule, shopModule, customersModule, growthModule, settingsModule, gscModule, abtestModule, agencyModule, supportModule, laruModule];
 export const hpRegistry = createRegistry(hpModules);

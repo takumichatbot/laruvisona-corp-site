@@ -160,24 +160,115 @@
   background: #edf0ff;
   border-color: #778afa;
 }
-.ls-other {
+.ls-find {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 14px;
+  margin-bottom: 11px;
+  color: #7c8491;
+}
+.ls-find > svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+.ls-find input {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid #dce0ea;
+  background: #fff;
+  border-radius: 7px;
+  padding: 9px 40px 9px 36px;
+  color: var(--ls-ink);
+  font-size: 13px;
+}
+.ls-find input::placeholder {
+  color: #9aa1af;
+}
+.ls-find input::-webkit-search-cancel-button {
+  display: none;
+}
+.ls-find-clear {
+  position: absolute;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  color: #7c8491;
+}
+.ls-industry-pills .ls-own {
+  border-style: dashed;
+  color: #2343c8;
+}
+.ls-groups > div {
+  margin-bottom: 16px;
+}
+.ls-groups p {
+  margin: 0 0 8px;
   font-size: 11px;
   color: var(--ls-muted);
 }
-.ls-other select {
-  max-width: 60%;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid #c5cddd;
-  border-radius: 0;
-  padding: 5px;
+.ls-start .ls-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ls-blue);
+}
+.ls-all svg {
+  transition: transform 0.15s;
+}
+.ls-all[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.ls-blog {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 15px;
+  margin-bottom: 11px;
+  border: 1px solid #bcd9ea;
+  border-radius: 9px;
+  background: #f2f9fd;
   color: var(--ls-ink);
+}
+.ls-blog strong {
+  display: block;
+  font-size: 13px;
+}
+.ls-blog small {
+  display: block;
+  margin-top: 4px;
   font-size: 11px;
+  line-height: 1.7;
+  color: var(--ls-muted);
+}
+.ls-blog svg {
+  flex: none;
+  color: var(--ls-blue);
+}
+.ls-blog-line {
+  display: block;
+  padding: 8px 0 2px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--ls-muted);
+}
+/* 選んだあとに一覧をたたむので、選んだ所が画面の上に来る */
+.ls-industry {
+  scroll-margin-top: 14px;
+}
+.ls-blog-line span {
+  white-space: nowrap;
+  color: var(--ls-blue);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .ls-field-pair {
   display: grid;
@@ -633,8 +724,12 @@
   }
   .ls-field input,
   .ls-field textarea,
-  .ls-other select {
+  .ls-find input {
     font-size: 16px;
+  }
+  .ls-industry-pills button {
+    min-height: 42px;
+    font-size: 13px;
   }
   .ls-goals > div {
     grid-template-columns: 1fr 1fr;
@@ -744,8 +839,8 @@
     padding-right: 18px;
   }
   .ls-industry-pills button {
-    padding: 8px;
-    font-size: 10px;
+    padding: 8px 10px;
+    font-size: 12px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

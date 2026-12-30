@@ -31,7 +31,7 @@ test('登録画面の約束が、いまも本当である', () => {
 });
 
 test('一覧の空の画面の約束も、本当である', () => {
-  const dash = read('app/laruHP/dashboard/DashboardClient.tsx');
+  const dash = read('app/laruHP/dashboard/DashboardClient.tsx').replace(/<\/?Cut>/g, '');   // 折り返しの所の区切りは外して読む
   assert.match(dash, /クレジットカード不要・今すぐ無料で試せます/);
   assert.ok(siteCreationAccess('someone@example.com', null, 'inactive', []).limit >= 1);
 });

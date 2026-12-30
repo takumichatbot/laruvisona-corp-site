@@ -1,3 +1,4 @@
+import { industryName } from '@/lib/industries';
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
@@ -75,7 +76,7 @@ export async function POST(req: Request) {
     description?: string; catchphrase?: string; services?: Array<{ name: string; price: string }>; style?: string;
   };
 
-  const industryLabel = industryMap[industry] || industry;
+  const industryLabel = industryMap[industry] || industryName(industry) || industry;
   const toneGuide = industryToneGuide[industry] || industryToneGuide.other;
   const serviceList = services
     ?.filter((s: { name: string }) => s.name)

@@ -1,3 +1,4 @@
+import { industryOf, OTHER_INDUSTRY } from './industries';
 import { INDUSTRIES } from './laruhp-facts';
 
 /**
@@ -50,7 +51,8 @@ export function initialSeoKeywords(input: {
   city?: string | null;
   description?: string | null;
 }): string[] {
-  const industryName = INDUSTRIES.find(i => i.id === input.industry)?.name || '';
+  // 足した業種（IT・介護など）は、名前のはじめの言葉を、さがす言葉にする
+  const industryName = INDUSTRIES.find(i => i.id === input.industry)?.name || (input.industry === OTHER_INDUSTRY ? '' : industryOf(input.industry)?.label.split('・')[0]) || '';
   const name = (input.name || '').trim();
   const city = (input.city || '').trim();
   // 住所の頭（都道府県・市区）だけ使う。番地まで入れても検索語にならない。

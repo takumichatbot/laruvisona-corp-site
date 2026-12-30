@@ -14,7 +14,7 @@ test('管理ダッシュボードは端末依存の絵文字を操作や状態�
   assert.match(source, /function DashboardIcon/);
   assert.match(source, /通知音: ON/);
   assert.match(source, /優勢/);
-  assert.match(source, /label: 'サイト作成'/);
+  assert.match(source, /label: 'サイト\|作成'/);   // | は、狭い画面で折り返してよい所
 });
 
 test('公開・警告・通知の状態は文字だけに依存しない', () => {

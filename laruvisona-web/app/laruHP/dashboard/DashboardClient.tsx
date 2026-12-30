@@ -24,6 +24,9 @@ import { hasServiceAccess } from '@/lib/subscription-access';
 import { REF_LIVE } from '@/lib/referral/rules';
 import { isBookingOnly } from '@/lib/scheduling/booking-only';
 import { siteSlugProblem, isAutoSiteSlug, cleanSiteSlugInput } from '@/lib/site-slug';
+import { industryName, tradeOf } from '@/lib/industries';
+import { BlogEntry } from '@/components/affiliate/Entry';
+import { Cut } from '@/components/Cut';
 
 interface SiteSettings {
   larubot?: boolean;
@@ -64,6 +67,10 @@ const INDUSTRY_LABEL: Record<string, string> = {
   construction: '建設', realestate: '不動産', retail: '小売',
   fitness: 'フィットネス', hotel: 'ホテル', education: '教育',
 };
+
+/** カードに出す短い業種の名前（表に無い業種は、名前のはじめの言葉。自分で書いた業種は、その言葉） */
+const shortIndustry = (site: { industry?: string | null; settings_json?: unknown }): string =>
+  INDUSTRY_LABEL[site.industry || ''] ?? industryName(site.industry, tradeOf(site.settings_json)).split('・')[0];
 
 const INDUSTRY_GRADIENT: Record<string, string> = {
   restaurant: 'from-orange-100 to-red-100',
@@ -1579,6 +1586,7 @@ export default function DashboardPage() {
             <p className="text-gray-700 text-sm leading-relaxed">まだサイトがありません。サイトを作るのは、サイトを預かっている代理店の方です。できあがると、ここに出ます。</p>
           </div>
         ) : sites.length === 0 ? (
+          <>
           <div className="flex flex-col items-center justify-center py-16 sm:py-20 border border-gray-200 border-dashed rounded-2xl text-center px-6 bg-white">
             <div className="w-14 h-14 rounded-2xl bg-sky-50 border border-sky-100 flex items-center justify-center mb-5">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-gray-400">
@@ -1589,38 +1597,40 @@ export default function DashboardPage() {
               </svg>
             </div>
             <h3 className="text-lg font-bold mb-2 text-gray-900">最初のサイトを作りましょう</h3>
-            <p className="text-gray-600 text-sm mb-1.5 max-w-xs">4つの質問に答えると、業種に合う構成と完成イメージから制作を始められます。</p>
-            <p className="text-gray-400 text-xs mb-6">クレジットカード不要・今すぐ無料で試せます</p>
-            <div className="flex items-center justify-center gap-2 mb-8 flex-wrap">
+            <p className="text-gray-600 text-sm mb-1.5 leading-relaxed"><Cut>4つの質問に答えると、</Cut><Cut>業種に合う構成と</Cut><Cut>完成イメージから</Cut><Cut>制作を始められます。</Cut></p>
+            <p className="text-gray-500 text-xs mb-6"><Cut>クレジットカード不要・</Cut><Cut>今すぐ無料で試せます</Cut></p>
+            <div className="flex items-start justify-center gap-1 min-[430px]:gap-2 mb-8">
               {[
-                { step: '1', label: 'サイト作成' },
-                { step: '2', label: 'コンテンツ編集' },
+                { step: '1', label: 'サイト|作成' },
+                { step: '2', label: '文と写真|を直す' },
                 { step: '3', label: '公開' },
-                { step: '4', label: 'SEO・拡散' },
+                { step: '4', label: 'SEO|・拡散' },
               ].map((s, i, arr) => (
-                <div key={s.step} className="flex items-center gap-2">
-                  <div className="flex flex-col items-center gap-1">
+                <div key={s.step} className="flex items-start gap-1 min-[430px]:gap-2">
+                  <div className="flex min-w-[52px] flex-col items-center gap-1">
                     <div className="w-8 h-8 rounded-full bg-sky-100 border-2 border-sky-300 flex items-center justify-center text-xs font-bold text-sky-800">{s.step}</div>
-                    <span className="text-[10px] text-gray-500 font-medium">{s.label}</span>
+                    <span className="text-[10px] leading-snug text-gray-500 font-medium">{s.label.split('|').map((x) => <Cut key={x}>{x}</Cut>)}</span>
                   </div>
-                  {i < arr.length - 1 && <div className="w-6 h-px bg-gray-300 mb-4" />}
+                  {i < arr.length - 1 && <div className="hidden min-[430px]:block w-6 h-px bg-gray-300 mt-4" />}
                 </div>
               ))}
             </div>
             <Link
               href="/laruHP/studio"
-              className="inline-flex items-center gap-2 bg-sky-600 text-white font-bold text-sm px-6 py-3.5 rounded-xl hover:bg-sky-500 hover:scale-105 transition-all shadow-sm"
+              className="inline-flex items-center gap-2 whitespace-nowrap bg-sky-600 text-white font-bold text-sm px-4 min-[360px]:px-6 py-3.5 rounded-xl hover:bg-sky-500 hover:scale-105 transition-all shadow-sm"
             >
               <IcSparkle />
               4つの質問から作りはじめる
             </Link>
             <div className="mt-3">
               <Link href="/laruHP/studio" className="text-[12px] text-gray-500 underline hover:text-gray-800">
-                業種や特徴を細かく入力して、AIに下書きを作らせる
+                <span><Cut>業種や特徴を細かく入力して、</Cut><Cut>AIに下書きを作らせる</Cut></span>
               </Link>
             </div>
-            <p className="text-gray-400 text-[11px] mt-4">初月無料・最低利用期間6ヶ月・完成像を確認して公開</p>
+            <p className="text-gray-500 text-[11px] mt-4"><Cut>初月無料・最低利用期間6ヶ月・</Cut><Cut>完成像を確認して公開</Cut></p>
           </div>
+          <BlogEntry />
+          </>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {sites.map(site => {
@@ -1633,9 +1643,9 @@ export default function DashboardPage() {
                       経緯と次にやることは SiteThumb.tsx の頭に書いた。 */}
                   <div className="relative overflow-hidden">
                     <SiteThumb name={site.name} gradient={gradient} />
-                    {site.industry && INDUSTRY_LABEL[site.industry] && (
+                    {shortIndustry(site) && (
                       <span className="absolute bottom-2.5 left-3 text-[9px] font-semibold text-gray-500 tracking-widest uppercase">
-                        {INDUSTRY_LABEL[site.industry]}
+                        {shortIndustry(site)}
                       </span>
                     )}
                     <div className={`absolute top-3 right-3 flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full ${

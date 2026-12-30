@@ -6,6 +6,7 @@ import { composeIndustry } from '@/lib/studio-blueprints';
 import { firstSettings } from '@/lib/quick-bar';
 import { starterTemplate } from '@/lib/starter-template';
 import type { ColorRole, RoleKey } from '@/lib/theme-roles';
+import { MORE_INDUSTRIES } from '@/lib/industry-more';
 
 /*
  * 見本写真は「こんな写真を入れる場所」と分かれば十分。
@@ -144,6 +145,8 @@ export const STARTER_EXAMPLES: Record<
     photo: "/studio/placeholders/office.webp",
     goal: "contact",
   },
+  // 2026-12-30 に足した業種（lib/industry-more.ts。「そのほか」は、下の共通の例を使う）
+  ...Object.fromEntries(Object.entries(MORE_INDUSTRIES).flatMap(([id, m]) => (m.example ? [[id, { ...m.example, photo: `/studio/placeholders/${id}.webp`, goal: m.goal }]] : []))),
 };
 export const exampleFor = (industry: string) =>
   STARTER_EXAMPLES[industry] || {
@@ -265,6 +268,9 @@ export function makeStarterSite(intake: IntakeAnswers, presetId: string) {
       },
     },
   };
+  // 営業時間の節がもうある業種では、来店の案内の右側を「駐車場・目印」にする（営業時間が 2 か所に並ばないように）
+  if (blocks.some((b) => b.type === "hours"))
+    destinations.visit.data = { ...destinations.visit.data, col2Title: "駐車場・目印", col2Text: "【例】駐車場の有無や、目印になる建物を書きます" };
   const target = destinations[intake.goal];
   if (!blocks.some((b) => b.type === target.type))
     blocks.push({
@@ -339,7 +345,7 @@ export function makeStarterSite(intake: IntakeAnswers, presetId: string) {
       if (b.type === "contact" || b.type === "booking")
         b.data = { ...b.data, subtext: `${String(b.data.subtext || "")}お電話（${phone}）でも承ります。` };
   }
-  blocks = composeIndustry(orderForGoal(blocks, intake.goal), intake.industry, { area: intake.area });
+  blocks = composeIndustry(orderForGoal(blocks, intake.goal), intake.industry, { area: intake.area, name: intake.name });
   // 節ごとの色も、選んだデザインに合わせる（2026-12-22）。ひな形に書いてある色のままだと、
   // 茶色の店のサイトに、桃色の地・紺のボタン・黒のボタンが混ざっていた。役割で持つので、あとで配色を替えても付いてくる（lib/theme-roles.ts）
   blocks = blocks.map((b) => {

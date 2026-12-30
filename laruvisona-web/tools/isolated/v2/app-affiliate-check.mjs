@@ -50,8 +50,8 @@ const P1 = '粉引きの鉢 15cm', A8 = `<a href="https://px.a8.net/svt/ejp?a8ma
 await p.goto(APP, { waitUntil: 'domcontentloaded' }); await p.waitForSelector('#email'); await p.fill('#email', 'owner@example.com'); await p.fill('#password', 'Passw0rd-101'); await p.click('form.login-form button[type="submit"]');
 await p.locator('[data-testid="ai-no"]').click(); await p.waitForSelector('[data-testid="home-summary"]', { timeout: 60000 }); await settle();
 
-await check('サイトが無い会社：ホームページのタブから「アフィリエイトのサイトを作る」→ AI の案 → できる', async () => {
-  await p.click('nav.tabbar button[data-tab="hp"]'); await settle(); await shot('01-none', false); await go('アフィリエイトのサイトを作る'); await shot('02-make');
+await check('サイトが無い会社：ホームページのタブの「お店や会社ではない方へ」→「ブログを作る」→ AI の案 → できる', async () => {
+  await p.click('nav.tabbar button[data-tab="hp"]'); await settle(); await shot('01-none', false); await go('ブログを作る', 'アフィリエイトのサイトを作る'); await shot('02-make');
   await row('思いつかないときは、AI と決める').click(); await consent(); await p.getByLabel(/好きなこと・長く使っている物/).fill('一人暮らし 6 年目。鉄のフライパンと器が好き'); await p.getByTestId('sheet-submit').click(); await title('テーマの案'); await settle(); await shot('03-ideas'); await go('一人暮らしの台所道具', 'アフィリエイトのサイトを作る');
   eq([await field('make', '何の話を書きますか').inputValue(), await field('make', 'サイトの名前').inputValue()], ['一人暮らしの台所道具', 'ひとりの台所'], '案が入る'); await field('make', '書く人の名前').fill('mio'); await send('make'); await title('見た目を選ぶ'); await settle();
   site = (await svc('/sites?company_public_id=eq.cmp_test&select=id'))[0].id; eq([(await aff()).theme, (await aff()).author.name], ['一人暮らしの台所道具', 'mio'], '控え'); await shot('04a-looks');

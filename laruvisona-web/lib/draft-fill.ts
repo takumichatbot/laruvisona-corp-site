@@ -9,6 +9,7 @@
 */
 import type { Block, Page } from '@/types/laruHP';
 import { FACT_LABEL, normalizeBusinessFacts, publicContactFacts } from '@/lib/business-facts';
+import { MORE_INDUSTRIES } from '@/lib/industry-more';
 import { applyImport, priceParts } from '@/lib/migration-apply';
 import { isPlaceholderText } from '@/lib/placeholder-text';
 import { readinessTargets, sectionName } from '@/lib/readiness-targets';
@@ -45,6 +46,7 @@ const SERVICE_EXAMPLE: Record<string, string> = {
   hotel: '例：和室 1 泊 2 食 18,000 円から、日帰りの温泉、少人数の宴会',
   wedding: '例：少人数の式と会食（10 名まで）、前撮り、二次会だけのプラン',
   accounting: '例：毎月の帳簿と決算、個人の確定申告 55,000 円から、会社の設立の相談',
+  ...Object.fromEntries(Object.entries(MORE_INDUSTRIES).map(([id, m]) => [id, m.fill])),
 };
 const EXAMPLE: Record<Exclude<FillKey, 'services'>, string> = {
   strength: '例：一人で受けているので、はじめから終わりまで同じ人が担当します',

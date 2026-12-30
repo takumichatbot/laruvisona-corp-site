@@ -1,4 +1,6 @@
 import type { Block } from '@/types/laruHP';
+import { ALL_INDUSTRIES } from './industries';
+import { ABOUT_TITLE, MORE_INDUSTRIES, type MoreIndustry } from './industry-more';
 
 const makeId = () => `t-${Math.random().toString(36).slice(2)}`;
 const b = (type: Block['type'], data: Record<string, unknown>): Block => ({ id: makeId(), type, data });
@@ -490,6 +492,29 @@ export const INDUSTRY_TEMPLATES: Record<string, IndustryTemplate> = {
     ],
   },
 };
+
+/* ── 2026-12-30 に足した業種（IT・介護・製造など。中身は lib/industry-more.ts。節の並びは studio-blueprints が決める） ── */
+const LABEL = new Map(ALL_INDUSTRIES.map((x) => [x.value, x.label]));
+const moreTemplate = (id: string, m: MoreIndustry): IndustryTemplate => {
+  const three = Object.fromEntries(m.features.items.flatMap(([title], i) => [[`col${i + 1}Icon`, ''], [`col${i + 1}Title`, title], [`col${i + 1}Text`, '']]));
+  const open = m.kind === 'shop' || m.kind === 'visit';   // 来てもらう仕事には、営業時間と地図を置く
+  return {
+    label: LABEL.get(id) ?? id, emoji: '', colorScheme: 'professional-blue', bgColor: '#1e3a5f', schemaType: m.schema,
+    seoTitleTemplate: '{name} | {area}', designStyle: 'modern', fontFamily: 'noto',
+    blocks: [
+      b('hero', { heading: '{name}', subheading: '', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#1e3a5f', textColor: '#ffffff' }),
+      b('heading', { text: ABOUT_TITLE[m.kind], subtext: '', align: 'center' }),
+      b('paragraph', { text: '{description}', align: 'center' }),
+      b('services', { heading: m.services.title, columns: '3', items: m.services.items.map(([title]) => ({ icon: '', title, description: '', price: '' })) }),
+      b('heading', { text: m.features.title, subtext: '', align: 'center' }),
+      b('three-col', three),
+      ...(open ? [b('hours', { ...makeHours(), ...(m.hours ? { heading: m.hours } : {}) }), mapBlock] : []),
+      b('faq', { heading: 'よくある質問', items: m.faq.map((q) => ({ q, a: '' })) }),
+      contactBlock,
+    ],
+  };
+};
+for (const [id, m] of Object.entries(MORE_INDUSTRIES)) INDUSTRY_TEMPLATES[id] = moreTemplate(id, m);
 
 export function getTemplateForIndustry(industry: string): IndustryTemplate | null {
   return INDUSTRY_TEMPLATES[industry] ?? null;

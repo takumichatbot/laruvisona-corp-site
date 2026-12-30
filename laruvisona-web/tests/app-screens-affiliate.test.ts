@@ -6,6 +6,7 @@ import { AppFail, type Action, type Block, type Field, type Ref, type Screen } f
 import { hpRegistry } from '../lib/app-screens/hp/index';
 import { addAds, newAffiliate, putTable, type Affiliate } from '../lib/affiliate/data';
 import { cardMark, marksIn } from '../lib/affiliate/article';
+import type { AutoView, StockItem } from '../lib/affiliate/auto';
 import { BLOG_LOOKS } from '../lib/affiliate/looks';
 import { starterSite } from '../lib/affiliate/starter';
 import { parseAds } from '../lib/affiliate/parse';
@@ -21,11 +22,12 @@ function aff(): Affiliate {
   const c = addAds(b, parseAds('https://a.r10.to/hTest').ads, NOW, { into: b.items[0].id }).next;
   return putTable(c, null, { title: '一人分の鉢', cols: ['大きさ'], rows: [{ item: c.items[0].id, cells: ['15cm'] }, { name: '前の鉢', cells: ['21cm'] }] }, NOW).next;
 }
-function env(o: { a?: Affiliate; perm?: 'admin' | 'member' | 'readonly'; params?: Record<string, string>; ver?: number; answer?: (c: Call) => ApiResult | undefined; live?: boolean; sites?: unknown[] } = {}) {
+function env(o: { a?: Affiliate; perm?: 'admin' | 'member' | 'readonly'; params?: Record<string, string>; ver?: number; answer?: (c: Call) => ApiResult | undefined; live?: boolean; sites?: unknown[]; auto?: Partial<AutoView>; post?: object } = {}) {
   const calls: Call[] = [], a = o.a ?? aff(), id = a.items[0]?.id, perm = o.perm ?? 'admin', content = id ? `鉢の話です。\n\n${cardMark(a.items[0])}` : '鉢の話です。';
-  const posts = [{ id: POST, title: '一人分の鉢', category: 'うつわ', published: true, published_at: '2026-12-20T00:00:00Z', chars: 400, ads: 1, marks: marksIn(content), raw: 0, from: '', views: 1200, clicks: 90 }];
+  const posts = [{ id: POST, title: '一人分の鉢', category: 'うつわ', published: true, published_at: '2026-12-20T00:00:00Z', chars: 400, ads: 1, marks: marksIn(content), raw: 0, from: '', views: 1200, clicks: 90, scheduled_at: null, ...o.post }];
+  const auto: AutoView = { mode: 'off', days: [3, 6], hour: 19, full: true, stock: [], next: null, wait: null, made: [], ...o.auto };
   const view = {
-    site: { id: SITE, name: 'ひとりの台所', url: 'https://hitori.example', domain: 'hitori.example', published: true, ready: true, look: {} }, live: o.live ?? true, started: true, aff: { ...a, inbox: null }, posts,
+    site: { id: SITE, name: 'ひとりの台所', url: 'https://hitori.example', domain: 'hitori.example', published: true, ready: true, look: {} }, live: o.live ?? true, started: true, auto, aff: { ...a, inbox: null }, posts,
     road: roadmap({ aff: a, site: { name: 'ひとりの台所', published: true, domain: 'hitori.example', ready: true }, posts: { written: 1, live: 1 }, placed: 1, clicks: 90 }),
     used: id ? { [id]: { posts: [POST], tables: a.tables.map((t) => t.id), pages: 0 } } : {}, usedTables: {}, stats: { days: 30, views: 1200, clicks: 90, byItem: id ? { [id]: 90 } : {}, byPost: {}, capped: false }, can: { write: perm !== 'readonly', admin: perm === 'admin' },
   };
@@ -131,4 +133,28 @@ test('記事の画面（版 7）：本文は見えるままの欄・カードの
   const cards = block(sc, 'list', 'cards'); assert.deepEqual(cards.items.map((x) => [x.title, x.actions!.map((y: Action) => y.label)]), [['粉引きの鉢 15cm', ['上へ', '下へ', '外す']]]); assert.equal((cards.add!.input![0] as { options: unknown[] }).options.length, 1, '表だけが、まだ入っていない');
   await hpRegistry.run('blog.update', 'PATCH', op({ ...e, params: { site: SITE, id: POST } }, { title: '題', body: `<h2>見出し</h2><p>文<strong>太字</strong></p><p><a href="/laru/card/${id}">商品カード：粉引きの鉢 15cm</a></p>` })); assert.equal(calls.at(-1)!.body!.content, `## 見出し\n\n文**太字**\n\n[商品カード：粉引きの鉢 15cm](#card-${id})`);
   const old = await hpRegistry.screen('hp.post', { ...env({ ver: 6 }).e, params: { site: SITE, id: POST } }); assert.equal(field(old, 'post', 'content').type, 'textarea'); assert.equal(block(old, 'list', 'cards'), undefined);
+});
+
+/* ── 自動で投稿（lib/app-screens/hp/auto.ts）。2026-12-28 ── */
+const TALE: StockItem = { id: 'abcdefgh', story: { topic: '粉引きの鉢', used: '3 年、週に 4 回くらい使っている' }, items: [], photo: 'https://img.example/b.webp', at: '', by: 'u1', admin: true }, SLOT = '2026-12-30T10:00:00.000Z';
+test('自動で投稿：はじめは順番の案内。決めたあとは、次の回・ためた話・公開を待っている記事が見える。どの画面も、行き先と操作がある', async () => {
+  const first = await hpRegistry.screen('hp.aff.auto', env().e); assert.equal(block(first, 'steps').items.length, 3); assert.equal(block(first, 'buttons').items[0].style, 'primary');
+  const o = { auto: { mode: 'auto' as const, stock: [TALE, { ...TALE, id: 'bbbbbbbb', story: { topic: '短い話', used: 'x' }, short: true as const }], next: '2027-01-02T10:00:00.000Z', wait: { post: POST, title: '一人分の鉢', at: SLOT }, made: [{ slot: SLOT, topic: '鉢', post: POST, title: '一人分の鉢', state: 'set' as const, why: '' }] } }, on = await hpRegistry.screen('hp.aff.auto', env(o).e);
+  assert.match(block(on, 'note').text, /12\/30（水）19:00 に公開します\n『一人分の鉢』/); assert.deepEqual(block(on, 'kv').rows.map((r) => r.value), ['公開まで、おまかせ', '水・土の 19:00', '1/2（土）19:00　「粉引きの鉢」の話']);
+  assert.deepEqual(block(on, 'list', 'stock').items.map((x) => x.badge?.text), ['次', '話を足す']); assert.equal(block(on, 'list', 'stock').items[1].actions?.length, 2); assert.equal(block(on, 'list', 'made').items[0].badge?.text, '公開を待っています');
+  for (const [name, params] of [['hp.aff.auto', {}], ['hp.aff.auto.set', {}], ['hp.aff.stock', { id: 'new' }], ['hp.aff.stock', { id: 'abcdefgh' }], ['hp.aff.talk', {}], ['hp.aff.read', { id: POST }]] as Array<[string, Record<string, string>]>) reachable(await hpRegistry.screen(name, env({ ...o, params }).e));
+  const row = block(await hpRegistry.screen('hp.aff', env(o).e), 'list', 'work').items.find((x) => x.id === 'auto')!; assert.deepEqual([row.sub, row.badge?.text], ['水・土の 19:00・次は 1/2（土）19:00', '公開を待っています']);
+  const look = await hpRegistry.screen('hp.aff.auto', env({ ...o, perm: 'readonly' }).e); assert.equal(block(look, 'buttons'), undefined); assert.ok(!JSON.stringify(look).includes('auto.drop'));
+});
+test('動き方：おまかせは、公開しているサイトの管理者だけ。決めたら前の画面へ。ためる・先にする・消す・やめる・公開する', async () => {
+  const modes = async (o: Parameters<typeof env>[0]) => (field(await hpRegistry.screen('hp.aff.auto.set', env(o).e), 'auto', 'mode') as { options?: Array<{ value: string }> }).options!.map((x) => x.value);
+  assert.deepEqual(await modes({}), ['off', 'tap', 'auto']); assert.deepEqual(await modes({ perm: 'member' }), ['off', 'tap']); assert.deepEqual(await modes({ auto: { full: false } }), ['off', 'tap']);
+  const s = env(), r = await hpRegistry.run('auto.set', 'POST', op(s.e, { mode: 'tap', days: ['6', '3'], hour: '7' })); assert.deepEqual([s.calls.at(-1)!.body, r.back, r.message], [{ op: 'auto', mode: 'tap', days: [6, 3], hour: 7 }, true, '水・土の 7:00 に決めました。']);
+  const bad = env({ answer: (c) => (c.body?.op === 'auto' ? { status: 400, ok: false, data: { error: '曜日を、1 つ以上選んでください', field: 'days' } } : undefined) }); assert.deepEqual((await failOf(hpRegistry.run('auto.set', 'POST', op(bad.e, { mode: 'tap', days: [], hour: '7' })))).extra.fields, { days: '曜日を、1 つ以上選んでください' });
+  const p = env({ answer: (c) => (c.body?.op === 'stock_put' ? ok({ count: 3 }) : undefined) }); assert.match((await hpRegistry.run('auto.put', 'POST', op(p.e, { topic: '鉢', used: '3 年つかっている', items: ['aaaaaa'], photo: 'https://img.example/c.webp' }))).message!, /いま 3/); assert.deepEqual([p.calls.at(-1)!.body?.items, p.calls.at(-1)!.body?.photo, 'id' in p.calls.at(-1)!.body!], [['aaaaaa'], 'https://img.example/c.webp', false]);
+  const t = env({ answer: (c) => (c.path === '/api/ai/affiliate' ? ok({ stories: [{ story: { topic: '鉢', used: '3 年' }, short: true }] }) : c.body?.op === 'stock_put' ? ok({ count: 1 }) : undefined) }), told = (await hpRegistry.run('auto.talk', 'POST', op(t.e, { talk: 'まとめて話した話' }))).screen!; assert.match(block(told, 'note').text, /短い話があります/); assert.equal((field(told, 'told', 'list') as { value: unknown[] }).value.length, 1); assert.match((await hpRegistry.run('auto.all', 'POST', op(t.e, { list: [{ topic: '鉢', used: '3 年つかっている' }] }))).message!, /1 つの話を、ストックに/);
+  const d = env({ params: { id: POST }, auto: { wait: { post: POST, title: '一人分の鉢', at: SLOT } }, post: { published: false, scheduled_at: SLOT }, answer: (c) => (c.body?.op === 'auto_stop' ? ok({ title: '一人分の鉢' }) : c.body?.op === 'stock_first' ? ok({ topic: '粉引きの鉢' }) : undefined) }), read = await hpRegistry.screen('hp.aff.read', d.e);
+  assert.equal(read.title, '12/30（水）19:00 に公開します'); assert.match(block(read, 'html').html, /［PR］商品カード：粉引きの鉢 15cm/); assert.deepEqual(block(read, 'buttons').items.map((x) => x.label), ['待たずに、いま公開する', '直す', '公開をやめる']);
+  assert.equal((await hpRegistry.run('auto.publish', 'POST', op(d.e))).message, '公開しました。'); assert.deepEqual(d.calls.at(-1)!.body, { published: true, published_at: NOW.toISOString(), scheduled_at: null }); assert.match((await hpRegistry.run('auto.stop', 'POST', op(d.e))).message!, /下書きに戻しました/); assert.match((await hpRegistry.run('auto.first', 'POST', op(d.e))).message!, /次は「粉引きの鉢」/);
+  const m = await hpRegistry.screen('hp.aff.read', env({ perm: 'member', params: { id: POST }, post: { published: false } }).e); assert.deepEqual(block(m, 'buttons').items.map((x) => x.label), ['直す'], '公開は、管理者だけ');
 });

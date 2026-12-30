@@ -34,6 +34,7 @@ import {
   BLOCK_DEFS, BLOCK_GUIDES, INDUSTRY_CHOICES, blockLabel, defaultBlockData, fieldShown, fieldValue, isPhotoList, optionsOf,
   type FieldDef, type IntakeAnswers,
 } from '@/lib/studio-schema';
+import { cleanTrade, industryName, OTHER_INDUSTRY, tradeOf } from '@/lib/industries';
 import ContactDelivery, { useContactForms, useFormSamples } from '@/components/studio/ContactDelivery';
 import { linkedVia, previewLaruForm } from '@/lib/site-form';
 import { meetingsLive, previewMeetings } from '@/lib/meetings';
@@ -765,6 +766,7 @@ function StudioInner() {
   const [heldDraft, setHeldDraft] = useState<StudioDraft | null>(null);
   /** 保存されている業種（読み込んだ値）。控えや既定値で上書きしない */
   const serverIndustry = useRef('');
+  const serverTrade = useRef('');   // 保存してある「自分で書いた業種」
   /** 保存されている「検索に出さない」設定（SEO設定画面で変える）。未保存のサイトは null */
   const [savedNoIndex, setSavedNoIndex] = useState<boolean | null>(null);
   const [businessInfo, setBusinessInfo] = useState<unknown>(null);
@@ -952,9 +954,9 @@ function StudioInner() {
         /* 業種は保存されている値だけを使う。無い・知らない値の以前のサイトは不明のまま
            （見た目や店名から推測して書き込まない。案内は共通のものになる） */
         const knownIndustry = INDUSTRY_CHOICES.some(c => c.value === s.industry) ? String(s.industry) : '';
-        serverIndustry.current = knownIndustry;
+        serverIndustry.current = knownIndustry; serverTrade.current = knownIndustry === OTHER_INDUSTRY ? tradeOf(st) : '';
         setSavedNoIndex(st.noIndex === true);
-        setIntake(prev => ({ ...prev, industry: knownIndustry }));
+        setIntake(prev => ({ ...prev, industry: knownIndustry, trade: serverTrade.current }));
         setPublishedAt(s.published ? (s.updated_at as string) : null);
         publicSiteRef.current = {
           slug: (s.slug as string | null) ?? null,
@@ -1147,6 +1149,8 @@ function StudioInner() {
         ...toSavedSettings(s.settings),
         ...(s.settings.businessFacts !== undefined ? { businessFacts: normalizeBusinessFacts(s.settings.businessFacts) } : {}),
         ...(infoPatch.current ? { businessInfo: infoPatch.current } : {}),
+        // 一覧に無い仕事を、自分で書いたとき（選び直したら消す）
+        ...(intake.industry && cleanTrade(intake.trade) !== serverTrade.current ? { trade: intake.industry === OTHER_INDUSTRY ? cleanTrade(intake.trade) : '' } : {}),
       },
       // 本人が選んだ業種が保存済みと違うときだけ送る（不明・未選択のときは送らない）
       ...(siteId && INDUSTRY_CHOICES.some(c => c.value === intake.industry) && intake.industry !== serverIndustry.current
@@ -1205,7 +1209,7 @@ function StudioInner() {
       setConflict(false);
       setSaves(n => n + 1);
       // 保存できた業種を、保存済みの値として覚える（新規作成は作成時に送った業種）
-      if (INDUSTRY_CHOICES.some(c => c.value === intake.industry)) serverIndustry.current = intake.industry;
+      if (INDUSTRY_CHOICES.some(c => c.value === intake.industry)) { serverIndustry.current = intake.industry; serverTrade.current = intake.industry === OTHER_INDUSTRY ? cleanTrade(intake.trade) : ''; }
       setSavedSincePublish(true);
       setRestoredDraft(false);
       /* 送っているあいだに続きを編集していたら、保存済みにはしない。
@@ -1221,7 +1225,7 @@ function StudioInner() {
     } catch (e) {
       setSaveState({ kind: 'failed', message: e instanceof Error ? e.message : '保存できませんでした' });
     }
-  }, [siteId, intake.industry, breakGroup]);
+  }, [siteId, intake.industry, intake.trade, breakGroup]);
 
   // 保存されている内容を、サーバから取り直す。
   // 別の画面や別の端末で直したあと、こちらの画面を最新にそろえるため。
@@ -1746,7 +1750,7 @@ function StudioInner() {
       </div>
       {filling && (
         <DraftFill
-          site={{ name: site.name, industry: intake.industry, industryLabel: INDUSTRY_CHOICES.find(c => c.value === intake.industry)?.label ?? '', pages: site.pages, facts: site.settings.businessFacts,
+          site={{ name: site.name, industry: intake.industry, industryLabel: industryName(intake.industry, intake.trade), pages: site.pages, facts: site.settings.businessFacts,
             look: site.settings.design ? { surface: String(site.settings.design.surface), ink: String(site.settings.design.ink) } : undefined }}
           businessInfo={businessInfo} onApply={applyDraft} onClose={closeFill} />
       )}

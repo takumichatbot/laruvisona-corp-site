@@ -10,9 +10,11 @@ import { useRouter } from 'next/navigation';
 import AppShell from '@/components/laruhp/AppShell';
 import { createClient } from '@/lib/supabase/client';
 import { ASPS } from '@/lib/affiliate/asp';
+import { slotText } from '@/lib/affiliate/auto';
 import type { AdItem, AdTable } from '@/lib/affiliate/data';
 import type { StepKey } from '@/lib/affiliate/roadmap';
 import { photoFor } from '@/lib/photo-sizes';
+import { AutoBox, AutoSheet, TalkSheet, type AutoOpen } from '@/components/affiliate/Auto';
 import { ItemSheet } from '@/components/affiliate/Item';
 import { JoinSheet } from '@/components/affiliate/Join';
 import { LookSheet } from '@/components/affiliate/Look';
@@ -25,7 +27,7 @@ import { TableSheet } from '@/components/affiliate/Table';
 import { after, Err, Go, num, s, day, send, Say, shopNames, useAffiliate, usedText, Wait, type View } from '@/components/affiliate/kit';
 
 type Site = { id: string; name: string };
-type Open = null | { k: 'theme' | 'make' | 'join' | 'inbox' | 'move' | 'look' } | { k: 'paste'; into?: AdItem; post?: string } | { k: 'item'; id: string; swap?: boolean } | { k: 'table'; table: AdTable | null } | { k: 'story'; topic?: string } | { k: 'post'; id: string | null; title?: string };
+type Open = null | AutoOpen | { k: 'theme' | 'make' | 'join' | 'inbox' | 'move' | 'look' } | { k: 'paste'; into?: AdItem; post?: string } | { k: 'item'; id: string; swap?: boolean } | { k: 'table'; table: AdTable | null } | { k: 'story'; topic?: string } | { k: 'post'; id: string | null; title?: string };
 const HELP: Record<StepKey, { text: string; go: string }> = {
   theme: { text: '好きなことや、長く使っている物から決めます。思いつかないときは、AI が 5 つ案を出します。', go: 'テーマを決める' },
   site: { text: '形は、こちらで用意します。文も色も、あとから全部直せます。', go: 'サイトを用意する' },
@@ -47,13 +49,18 @@ export default function AffiliatePage() {
   useEffect(() => { void (async () => {
     try {
       const { data: { user } } = await createClient().auth.getUser();
-      if (!user) { router.push('/laruHP/auth/login?next=/laruHP/affiliate'); return; }
+      const make = new URL(window.location.href).searchParams.get('make') === '1';
+      if (!user) { router.push(`/laruHP/auth/login?next=${encodeURIComponent(`/laruHP/affiliate${make ? '?make=1' : ''}`)}`); return; }
       const r = await send<{ sites: Site[] }>('/api/sites');
       if (!r.ok) { setError(r.error); return; }
       const list = (r.data.sites ?? []).map((x) => ({ id: x.id, name: x.name })), want = new URL(window.location.href).searchParams.get('siteId') || recall(REMEMBER);
       setSites(list); setSiteId(list.find((x) => x.id === want)?.id ?? list[0]?.id ?? '');
+      // 「ブログを作る」から来た方：作る窓を開いた形で出す（読み直しても、もう一度は開かない）
+      if (make) { const u = new URL(window.location.href); u.searchParams.delete('make'); window.history.replaceState(null, '', u); setOpen({ k: 'make' }); }
     } catch { setError('読み込めませんでした。通信を確かめて、もう一度お試しください。'); }
   })(); }, [router]);
+  // 知らせのメール・通知から：その記事を、開いた形で出す
+  useEffect(() => { const u = new URL(window.location.href), id = u.searchParams.get('post'); if (!view || !id) return; u.searchParams.delete('post'); window.history.replaceState(null, '', u); if (view.posts.some((p) => p.id === id)) queueMicrotask(() => setOpen({ k: 'post', id })); }, [view]);
   const say = (t: string) => { setSaid(t); window.setTimeout(() => setSaid((x) => (x === t ? '' : x)), 6000); };
   const done = (t: string) => { setOpen(null); say(t); };
   const go = (key: StepKey) => {
@@ -91,7 +98,9 @@ export default function AffiliatePage() {
       {view && open?.k === 'paste' && <PasteSheet view={view} act={act} into={open.into} post={open.post} onClose={() => setOpen(open.into ? { k: 'item', id: open.into.id } : null)} onDone={(t) => { say(t); setOpen(open.into ? { k: 'item', id: open.into.id } : null); }} />}
       {view && item && <ItemSheet key={item.id} view={view} act={act} item={item} swap={open?.k === 'item' && open.swap} onClose={() => setOpen(null)} onDone={(t, keep) => { say(t); if (!keep) setOpen(null); }} onAddShop={() => setOpen({ k: 'paste', into: item })} onOpenPost={(id) => setOpen({ k: 'post', id })} />}
       {view && open?.k === 'table' && <TableSheet view={view} act={act} table={open.table} onClose={() => setOpen(null)} onDone={done} />}
-      {view && open?.k === 'story' && <StorySheet view={view} topic={open.topic} onClose={() => setOpen(null)} onMade={(id, t) => { say(t); void load(); setOpen({ k: 'post', id }); }} />}
+      {view && (open?.k === 'story' || open?.k === 'stock') && <StorySheet view={view} act={act} {...(open.k === 'story' ? { topic: open.topic } : { stock: true, edit: open.edit })} onClose={() => setOpen(null)} onMade={(id, t) => { say(t); void load(); setOpen({ k: 'post', id }); }} onKept={(t) => done(`${t}${view.auto.mode === 'off' && open.k === 'story' ? '「自動で投稿」で曜日を決めると、順に記事になります。' : ''}`)} />}
+      {view && open?.k === 'auto' && <AutoSheet view={view} act={act} onClose={() => setOpen(null)} onDone={(t) => { say(t); setOpen(null); }} />}
+      {view && open?.k === 'talk' && <TalkSheet act={act} onClose={() => setOpen(null)} onDone={done} />}
       {view && open?.k === 'post' && <PostEditor siteId={view.site.id} postId={open.id} start={{ title: open.title }} onClose={() => { setOpen(null); void load(); }} onSaved={() => void load()} />}
     </AppShell>
   );
@@ -154,10 +163,12 @@ function Main({ view, act, go, setOpen, say }: { view: View; act: ReturnType<typ
     <section className={s.win}>
       <div className={s.hd}><div><h2>記事</h2><p>題を押すと、書く画面が開きます。</p></div>{write && <div className={s.acts}><Go kind={2} onClick={() => setOpen({ k: 'post', id: null })}>自分で書く</Go><Go onClick={() => setOpen({ k: 'story' })}>使ってみた話を、記事にする</Go></div>}</div>
       {view.posts.length ? <div className={s.scroll}><table className={s.table}><thead><tr><th scope="col">題</th><th scope="col">分類</th><th scope="col">状態</th><th scope="col" className={s.r}>読まれた数</th><th scope="col" className={s.r}>押された数</th><th scope="col" className={s.r}>広告</th></tr></thead><tbody>
-        {view.posts.slice(0, posts).map((p) => <tr key={p.id}><td><button type="button" className={s.name} onClick={() => setOpen({ k: 'post', id: p.id })}>{p.title}</button>{p.from && <span className={s.note} style={{ fontSize: 12.5 }}>{after(p.from, p.from === 'WordPress' ? 'から移しました' : 'から届きました')}</span>}</td><td>{p.category}</td><td><span className={`${s.tag}${p.published ? ` ${s.on}` : ''}`}>{p.published ? '公開中' : '下書き'}</span>　<span className={s.note}>{day(p.published_at)}</span></td><td className={s.r} data-l="読まれた数">{num(p.views)}</td><td className={s.r} data-l="押された数">{num(p.clicks)}</td><td className={s.r} data-l="広告">{p.ads || '―'}</td></tr>)}
+        {view.posts.slice(0, posts).map((p) => <tr key={p.id}><td><button type="button" className={s.name} onClick={() => setOpen({ k: 'post', id: p.id })}>{p.title}</button>{p.from && <span className={s.note} style={{ fontSize: 12.5 }}>{after(p.from, p.from === 'WordPress' ? 'から移しました' : 'から届きました')}</span>}</td><td>{p.category}</td><td><span className={`${s.tag}${p.published ? ` ${s.on}` : ''}`}>{p.published ? '公開中' : p.scheduled_at ? '公開を待っています' : '下書き'}</span>　<span className={s.note}>{p.scheduled_at ? slotText(p.scheduled_at) : day(p.published_at)}</span></td><td className={s.r} data-l="読まれた数">{num(p.views)}</td><td className={s.r} data-l="押された数">{num(p.clicks)}</td><td className={s.r} data-l="広告">{p.ads || '―'}</td></tr>)}
       </tbody></table>{view.posts.length > posts && <p style={{ textAlign: 'center', margin: '12px 0 0' }}><Go kind={2} onClick={() => setPosts((n) => n + 30)}>{`もっと見る（あと ${num(view.posts.length - posts)}）`}</Go></p>}</div>
         : <div className={s.empty}><b>まだ、記事がありません</b>使ってみた話を短く入れると、AI が記事に整えます。</div>}
     </section>
+
+    <AutoBox view={view} act={act} setOpen={setOpen} onPost={(id) => setOpen({ k: 'post', id })} say={say} />
 
     <section className={s.win}>
       <div className={s.hd}><div><h2>比べる表と、書いている人</h2></div>{write && <Go kind={2} onClick={() => setOpen({ k: 'table', table: null })}>＋　比べる表を作る</Go>}</div>

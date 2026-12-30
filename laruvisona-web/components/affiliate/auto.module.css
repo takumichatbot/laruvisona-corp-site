@@ -1,0 +1,21 @@
+/* 自動で投稿（Auto.tsx）。色は aff.module.css の変数。2026-12-28 */
+.next,.wait{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;padding:16px 20px;border-radius:16px}
+.next{background:linear-gradient(160deg,#eaf6fd,#f6fafd)}
+.next>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.next em,.wait em{font-style:normal;font-size:12.5px;font-weight:700}
+.next em{padding:3px 12px;border-radius:99px;background:var(--ac);color:#fff}
+.next b{color:var(--ink);font-size:18px;font-weight:800}
+.next p{margin:0;color:var(--sub);font-size:14.5px;line-height:1.7}.next strong{color:var(--ink)}
+.wait{margin-top:12px;border:1px solid rgba(15,118,110,.28);background:var(--ok-soft)}
+.wait>div:first-child{flex:1 1 240px;min-width:0}.wait em{display:block;color:var(--ok)}.wait b{display:block;color:var(--ink);font-size:16px;line-height:1.55}
+.n{display:inline-grid;place-items:center;min-width:24px;height:24px;margin-left:8px;padding:0 7px;border-radius:99px;background:#dfe7ee;color:var(--ink);font-size:13px;font-weight:700;vertical-align:2px}
+.row{flex:1 1 auto!important;display:block;min-width:0;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;white-space:normal!important;cursor:pointer}
+.row:hover b{color:var(--ac);text-decoration:underline;text-underline-offset:3px}.row:disabled{cursor:default}
+.row small{display:-webkit-box!important;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:1}
+.days{display:flex;flex-wrap:wrap;gap:8px}
+.days button{width:46px;height:46px;border:1px solid rgba(16,28,38,.18);border-radius:50%;background:#fff;color:#101c26;font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.days button:hover{border-color:#0369a1}.days button[aria-pressed=true]{border-color:#0369a1;background:#0369a1;color:#fff}.days button:focus-visible{outline:3px solid #bae6fd;outline-offset:2px}
+.no{color:#92400e!important}
+.told{display:grid;gap:12px;padding:16px;border:1px solid rgba(16,28,38,.14);border-radius:16px}
+.told header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}.told header input{font-weight:700}
+@media(max-width:640px){.next,.wait{padding:14px 16px}.wait>div:last-child{width:100%}}

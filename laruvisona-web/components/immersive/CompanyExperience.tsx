@@ -9,6 +9,7 @@ import DemoTalk from "@/components/company/DemoTalk";
 import "./company.css";
 import { COMPANY_PHONE } from '@/lib/company-contact';
 import DevEstimate from "@/components/company/DevEstimate";
+import { FLASTAL_OPERATOR, WORK_KIND } from "@/lib/work-kind";
 
 function Arrow({ diagonal = false }: { diagonal?: boolean }) {
   return (
@@ -39,7 +40,7 @@ const products = [
     id: "hp",
     name: "LARU HP",
     label: "ホームページをつくる",
-    role: "自社プロダクト",
+    role: WORK_KIND.own.label,
     title: (
       <>
         あなたの商いに、
@@ -56,7 +57,7 @@ const products = [
     id: "bot",
     name: "LARUbot",
     label: "対話を、次の行動へ",
-    role: "自社プロダクト",
+    role: WORK_KIND.own.label,
     title: (
       <>
         ひとつの対話から、
@@ -67,7 +68,7 @@ const products = [
     // 2026-10-20: 相談の続き・返信のお知らせ（LARU OS）は LARUbot の機能として書く（単独の商品・料金としては見せない）。
     text: "問い合わせへの応答を、次のアクションへ。AIが答え、AIで終わらない相談は担当者が引き継ぎます。お客様はページを閉じたあとも、返信のお知らせから同じ相談に戻れます（LARU OS）。",
     tags: ["AIチャットボット", "問い合わせ対応", "相談の続き（LARU OS）"],
-    href: "https://larubot.tokyo",
+    href: "https://larubot.tokyo/larubot",
     link: "LARUbotを見る",
   },
   {
@@ -76,7 +77,7 @@ const products = [
     id: "call",
     name: "LARU CALL",
     label: "電話に、AIが出る",
-    role: "自社プロダクト",
+    role: WORK_KIND.own.label,
     title: (
       <>
         出られない電話に、
@@ -110,7 +111,7 @@ const products = [
     id: "flastal",
     name: "FLASTAL",
     label: "想いを、花にする",
-    role: "クライアントのサービス開発",
+    role: WORK_KIND.client.role,
     title: (
       <>
         応援する気持ちを、
@@ -139,7 +140,7 @@ const ROUTES = [
     need: "Webでの相談に応える",
     name: "LARUbot（相談の続き・LARU OS を含む）",
     note: "AIが答え、担当者が引き継ぎ、お客様は返信のお知らせから同じ相談に戻れます。",
-    href: "https://larubot.tokyo",
+    href: "https://larubot.tokyo/larubot",
     link: "LARUbotを見る",
   },
   {
@@ -154,45 +155,45 @@ const ROUTES = [
 
 const shots = {
   hp: {
-    src: "/lp/studio-edit.jpg",
+    src: "/lp/studio-edit-2612.webp",
     w: 1200,
     h: 750,
     alt: "LARU HPの制作画面",
     bar: "LARU HP ／ 制作画面",
-    sp: "/company/products/laruhp-sp.jpg",
+    sp: "/company/products/laruhp-sp-2612.webp",
     spAlt: "LARU HPのサイトをスマホで開いたところ",
     word: "つくる。",
     note: "実際の制作画面と、サイトのスマホ表示",
   },
   bot: {
-    src: "/company/products/larubot.jpg",
+    src: "/company/products/larubot-2612.webp",
     w: 1200,
     h: 750,
     alt: "LARUbotのサービス画面",
-    bar: "larubot.tokyo",
-    sp: "/company/products/larubot-sp.jpg",
+    bar: "larubot.tokyo ／ LARUbot",
+    sp: "/company/products/larubot-sp-2612.webp",
     spAlt: "LARUbotのサイトをスマホで開いたところ",
     word: "こたえる。",
     note: "実際の画面・チャットは画面右下から試せます",
   },
   call: {
-    src: "/company/products/larucall.jpg",
+    src: "/company/products/larucall-2612.webp",
     w: 1200,
     h: 750,
     alt: "LARU CALLのサービス紹介ページ",
     bar: "larubot.tokyo ／ LARU CALL",
-    sp: "/company/products/larucall-sp.jpg",
+    sp: "/company/products/larucall-sp-2612.webp",
     spAlt: "LARU CALLの紹介ページをスマホで開いたところ",
     word: "うけとる。",
     note: "実際のページ・LARUbotとは別のサービスです",
   },
   seo: {
-    src: "/company/products/laruseo.jpg",
+    src: "/company/products/laruseo-2612.webp",
     w: 1200,
     h: 750,
     alt: "LARUSEOの画面",
     bar: "larubot.tokyo ／ LARU SEO",
-    sp: "/company/products/laruseo-sp.jpg",
+    sp: "/company/products/laruseo-sp-2612.webp",
     spAlt: "LARUSEOの画面をスマホで開いたところ",
     word: "とどく。",
     note: "実際の画面・LARUbotに追加して使います",
@@ -206,7 +207,7 @@ const shots = {
     sp: "/company/products/flastal-sp.jpg",
     spAlt: "FLASTALをスマホで開いたところ",
     word: "あつまる。",
-    note: "実際の画面",
+    note: `実際の画面・運営は${FLASTAL_OPERATOR}です`,
   },
 } as const;
 

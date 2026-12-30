@@ -5,6 +5,7 @@ import { companyChangedRefusal, companyRefusal, siteOwner, siteWriteRefusal } fr
 import { addPasted, AffRefusal, placeMark, readPasted, removeItem, removeTable, saveAsp, saveItem, saveProfile, saveTable, viewAffiliate, type Work } from '@/lib/affiliate/service';
 import { checkLinks } from '@/lib/affiliate/watch';
 import { inboxOff, inboxOn, pasteDraft } from '@/lib/affiliate/inbox';
+import { dropStock, firstStock, putStock, saveAuto, stopAuto } from '@/lib/affiliate/auto-store';
 import { wordpress } from '@/lib/affiliate/wordpress';
 import { readPlan } from '@/lib/hp-account/plan';
 import { refAllowed } from '@/lib/referral/open';
@@ -55,6 +56,8 @@ const OPS: Record<string, (w: Work, v: Body, ctx: HpContext) => Promise<unknown>
   table_drop: async (w, v) => { await removeTable(w, v); return {}; },
   place: placeMark,
   check: (w, v) => checkLinks(w, v),
+  // 自動で投稿：動き方（auto）・公開を待っている記事をやめる（auto_stop）・話のストック（lib/affiliate/auto.ts）
+  auto: saveAuto, auto_stop: stopAuto, stock_put: putStock, stock_drop: dropStock, stock_first: firstStock,
   inbox: async (w, v) => (v.on === false ? inboxOff(w) : inboxOn(w)),
   draft: pasteDraft,
   wordpress: async (w, v, ctx) => {

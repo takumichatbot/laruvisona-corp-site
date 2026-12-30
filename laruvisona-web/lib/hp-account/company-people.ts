@@ -37,6 +37,11 @@ export async function contactPerson(db: Db, cid: string, prefer: Array<string | 
   const agency = await agencyOf(db, cid);
   return agency ? contactPerson(db, agency, [], except) : null;
 }
+/** その人のメール（控えに無い・読めないときは null） */
+export async function emailOf(db: Db, sub: string): Promise<string | null> {
+  const { data } = await db.from('profiles').select('email').eq('id', sub).maybeSingle();
+  return (data as { email?: string | null } | null)?.email ?? null;
+}
 /** クライアントの会社の、エージェンシーの会社（ふつうの会社・読めないときは null） */
 export async function agencyOf(db: Db, cid: string): Promise<string | null> {
   const r = await clientLink(db as Parameters<typeof clientLink>[0], cid);

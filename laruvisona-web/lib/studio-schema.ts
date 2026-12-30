@@ -7,6 +7,7 @@
 // 内部の呼び名（hero, cta, slug…）を画面に出さない。
 
 import { HERO_LOOK_OPTIONS } from './hero-looks';
+import { ALL_INDUSTRIES } from './industries';
 import { NEWS_LOOK_OPTIONS } from './news-looks';
 import type { Block } from '@/types/laruHP';
 import { contactItems, formVia, ITEM_TYPES, itemRow } from '@/lib/contact-items';
@@ -545,6 +546,8 @@ export function blockSummary(block: Block): string {
 export interface IntakeAnswers {
   /** 何の仕事か */
   industry: string;
+  /** 一覧に無い仕事を、自分で書いたとき（industry が other のとき。lib/industries.ts の cleanTrade） */
+  trade?: string;
   /** 店名・屋号 */
   name: string;
   /** 地域 */
@@ -566,27 +569,12 @@ export const GOALS: Array<{ value: IntakeAnswers['goal']; label: string; note: s
   { value: 'buy', label: '買ってほしい', note: '商品と料金を前に出します' },
 ];
 
-export const INDUSTRY_CHOICES: Array<{ value: string; label: string }> = [
-  { value: 'beauty', label: '美容室・サロン' },
-  { value: 'restaurant', label: '飲食店・カフェ' },
-  { value: 'clinic', label: '整体・治療院' },
-  { value: 'dental', label: '歯科' },
-  { value: 'legal', label: '士業・相談業' },
-  { value: 'construction', label: '工事・施工' },
-  { value: 'education', label: '教室・スクール' },
-  { value: 'fitness', label: 'ジム・スタジオ' },
-  { value: 'retail', label: '物販・小売' },
-  { value: 'photo', label: '写真・制作' },
-  { value: 'pet', label: 'ペット' },
-  { value: 'realestate', label: '不動産' },
-  // 公開している業種ページ（lib/laruhp-public.ts の LARUHP_INDUSTRIES）と
-  // ここが食い違うと、その業種の「この業種で試す」が黙って美容室になる。
-  // 実際、hotel・wedding・accounting の3つが抜けていて、旅館や式場の人が
-  // 押すと髪を切る店の下書きが出ていた。検査で一致を縛っている。
-  { value: 'hotel', label: 'ホテル・旅館' },
-  { value: 'wedding', label: 'ウェディング' },
-  { value: 'accounting', label: '税理士・会計士' },
-];
+/**
+ * 業種の選び先（値と名前）。中身・まとまり・さがし方は lib/industries.ts。
+ * 公開している業種ページ（lib/laruhp-public.ts の LARUHP_INDUSTRIES）は、必ずこの中にある
+ * （食い違うと、その業種の「この業種で試す」が黙って美容室になる。検査で一致を縛っている）
+ */
+export const INDUSTRY_CHOICES: Array<{ value: string; label: string }> = ALL_INDUSTRIES.map(({ value, label }) => ({ value, label }));
 
 /** 目的に合わせて、節の並びを入れ替える */
 export function orderForGoal(blocks: Block[], goal: IntakeAnswers['goal']): Block[] {
