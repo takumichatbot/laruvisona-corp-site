@@ -35,7 +35,8 @@ const wipe = async () => { for (const x of await own()) if (x.name === NAME) awa
 for (const x of await own()) if (!['さくら住まい工房', 'あおば工務店'].includes(x.name)) await api(`/api/sites/${x.id}`, 'DELETE');
 await p.click('nav.tabbar button[data-tab="home"]'); await settle(); await p.click('nav.tabbar button[data-tab="hp"]'); await settle();
 const looks = () => p.locator('[data-testid="cs-look"] [role=radio]').evaluateAll((xs) => xs.map((x) => `${x.getAttribute('data-value')}${x.getAttribute('aria-checked') === 'true' ? '*' : ''}`));
-const pick = (v) => p.locator(`[data-testid="cs-industry"] [data-value="${v}"]`).click();
+/** 業種を選ぶ。はじめの 8 つに無ければ、「もっと見る」を開いてから */
+const pick = async (v) => { const b = p.locator(`[data-testid="cs-industry"] [data-value="${v}"]`); if (!(await b.count())) await p.getByTestId('cs-more').click(); await b.click(); };
 const chips = () => p.locator('[data-testid="page-pick"] button').evaluateAll((xs) => xs.map((x) => `${x.childNodes[0].textContent}${x.getAttribute('aria-pressed') === 'true' ? '*' : ''}`));
 
 await check('新しいサイト：業種に見本のサイトがあるときだけ、「見本と同じ形」が一番上に出る。はじめは、いつもの見せ方のまま', async () => {
