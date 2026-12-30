@@ -43,7 +43,8 @@ await check('新しいサイト：店名を打って return を押しても、�
   const api = (u, method = 'GET') => fetch(`${HP}${u}`, { method, headers: { Authorization: token, Origin: 'http://127.0.0.1:4180', 'X-LARU-CID': 'cmp_test' } }).then((r) => r.json());
   for (const x of (await api('/api/sites')).sites ?? []) if (x.name === 'あおば工務店') await api(`/api/sites/${x.id}`, 'DELETE');
   await p.click('nav.tabbar button[data-tab="home"]'); await settle(); await p.click('nav.tabbar button[data-tab="hp"]'); await settle();
-  await p.locator('main button', { hasText: /(新しい)?サイトを作る/ }).first().click(); await p.locator('#cs-name').waitFor();
+  // サイトが 2 つ以上の会社は、一覧の「サイトを追加」→「作りはじめる」（2026-12-30）
+  await p.locator('main button', { hasText: /(新しい)?サイトを作る|サイトを追加/ }).first().click(); await settle(); { const go = p.locator('main button', { hasText: '作りはじめる' }).first(); if (await go.count()) await go.click(); } await p.locator('#cs-name').waitFor();
   await p.click('[data-testid="cs-industry"] [data-value="construction"]'); sent = [];
   await p.locator('#cs-name').tap(); await p.locator('#cs-name').fill('キーボードの試し'); await p.keyboard.press('Enter'); await p.waitForTimeout(200); eq(await at(), 'cs-area', '地域の欄へ');
   await p.keyboard.type('横浜市'); await p.keyboard.press('Enter'); await p.waitForTimeout(200); eq(await at(), 'cs-description', 'ひとことの欄へ');
@@ -55,6 +56,7 @@ await check('新しいサイト：店名を打って return を押しても、�
   await p.locator('[data-testid="cs-cancel"]').click(); await settle();
 });
 await check('サイトの編集：1 行の欄も、長い文が最後まで見える。改行は入らない・貼り付けた改行は空白になる', async () => {
+  if (await p.locator('h1', { hasText: 'サイトを追加' }).count()) { await p.getByTestId('nav-back').click(); await settle(); }   // 「サイトを追加」から入ったとき
   await p.locator('main button', { hasText: /編集する|さくら住まい工房/ }).first().waitFor();
   if (!(await p.locator('main button', { hasText: '編集する' }).count())) { await p.locator('main button', { hasText: 'さくら住まい工房' }).first().click(); await settle(); }
   await p.locator('main button', { hasText: '編集する' }).first().click(); await p.waitForSelector('[data-testid="save-status"]'); await settle();

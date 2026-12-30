@@ -46,7 +46,8 @@ for (const x of (await api('/api/sites')).sites ?? []) if (x.name === 'あおば
 await p.click('nav.tabbar button[data-tab="home"]'); await settle(); await p.click('nav.tabbar button[data-tab="hp"]'); await settle();
 
 await check('新しいサイト：いまのホームページの URL を入れると、作ったあとに読み取る画面へ続く', async () => {
-  await p.locator('main button', { hasText: /新しいサイトを作る|サイトを追加/ }).first().click().catch(() => row('サイトを作る').click());   // サイトが 2 つ以上の会社は、一覧の「サイトを追加」（2026-12-30）
+  // サイトが 2 つ以上の会社は、一覧の「サイトを追加」→「作りはじめる」（2026-12-30）
+  await p.locator('main button', { hasText: /(新しい)?サイトを作る|サイトを追加/ }).first().click(); await settle(); { const go = p.locator('main button', { hasText: '作りはじめる' }).first(); if (await go.count()) await go.click(); }
   await p.locator('#cs-name').waitFor();
   await p.click('[data-testid="cs-industry"] [data-value="construction"]'); await p.fill('#cs-name', 'あおば工務店'); await p.fill('#cs-from', 'aoba.fake-shop.example');
   await shot('1-new-site', { fullPage: true });
