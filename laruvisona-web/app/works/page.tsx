@@ -4,6 +4,7 @@ import CompanyFooter from '@/components/company/CompanyFooter';
 import Image from 'next/image';
 import type { Metadata } from 'next';
 import { WORKS, ACCENT_STYLES } from '@/lib/works-data';
+import { WORK_KIND, type WorkKind } from '@/lib/work-kind';
 import { jsonForScript } from '@/lib/safe-markup';
 import { breadcrumbLd } from '@/lib/organization-ld';
 
@@ -12,12 +13,13 @@ import { breadcrumbLd } from '@/lib/organization-ld';
 // 開くだけだった。しかも /works/<slug> の3ページは、どこからも
 // リンクされておらず sitemap にも入っていなかった。
 // 書いてあるのに誰にも読まれない状態だったので、一覧を実体として置く。
+const DESCRIPTION =
+  '株式会社LaruVisonaの開発実績。自社プロダクト（LARUbot・LARU HP・LARU CALL）と、受託開発（FLASTAL）を分けて、担当した範囲・使った技術・実際の画面を掲載しています。';
 export const metadata: Metadata = {
   title: '開発実績 | 株式会社LaruVisona',
-  description:
-    '株式会社LaruVisonaが企画・設計・開発・運用まで手がけたサービスの記録。LARUbot、LARU HP、FLASTAL の3件を、使った技術と実際の画面つきで掲載しています。',
+  description: DESCRIPTION,
   alternates: { canonical: 'https://laruvisona.jp/works' },
-  ...companyShareMeta('/works', '開発実績 | 株式会社LaruVisona', '株式会社LaruVisonaが企画・設計・開発・運用まで手がけたサービスの記録。LARUbot、LARU HP、FLASTAL の3件を、使った技術と実際の画面つきで掲載しています。'),
+  ...companyShareMeta('/works', '開発実績 | 株式会社LaruVisona', DESCRIPTION),
 };
 
 export default function WorksIndexPage() {
@@ -51,8 +53,13 @@ export default function WorksIndexPage() {
             </p>
           </div>
 
+          {/* 自社プロダクトと、受託開発を分けて並べる。だれが運営しているサービスかを、取り違えないように */}
+          {(['own', 'client'] as WorkKind[]).map(kind => (
+          <section key={kind} aria-labelledby={`works-${kind}`} className="mb-16">
+          <h2 id={`works-${kind}`} className="text-2xl md:text-3xl font-bold tracking-tight">{WORK_KIND[kind].label}</h2>
+          <p className="mt-3 mb-7 text-slate-400 text-sm leading-relaxed">{WORK_KIND[kind].lead}</p>
           <ul className="grid gap-6 list-none p-0 m-0">
-            {WORKS.map(work => {
+            {WORKS.filter(work => work.kind === kind).map(work => {
               const accent = ACCENT_STYLES[work.accent];
               const cover = work.shots[0];
               return (
@@ -66,9 +73,13 @@ export default function WorksIndexPage() {
                         <span className={`inline-flex items-center border text-[10px] font-bold px-3 py-1 rounded-full tracking-widest ${accent.chip}`}>
                           {work.category}
                         </span>
-                        <h2 className="text-3xl md:text-4xl font-black font-en tracking-tight mt-5 mb-2">{work.name}</h2>
+                        <h3 className="text-3xl md:text-4xl font-black font-en tracking-tight mt-5 mb-2">{work.name}</h3>
                         <p className={`text-sm font-bold mb-4 ${accent.text}`}>{work.tagline}</p>
-                        <p className="text-slate-400 text-sm leading-relaxed mb-6">{work.overview}</p>
+                        <p className="text-slate-400 text-sm leading-relaxed mb-5">{work.overview}</p>
+                        <dl className="mb-6 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-t border-white/10 pt-4 text-xs leading-relaxed">
+                          <dt className="text-slate-500">運営</dt><dd className="m-0 text-slate-300">{work.operator}</dd>
+                          <dt className="text-slate-500">当社の担当</dt><dd className="m-0 text-slate-300">{work.scope}</dd>
+                        </dl>
                         <div className="flex flex-wrap gap-2">
                           {work.tech.slice(0, 4).map(t => (
                             <span key={t} className="bg-white/5 border border-white/10 text-slate-400 text-[11px] font-bold px-3 py-1.5 rounded-full font-en">
@@ -98,6 +109,8 @@ export default function WorksIndexPage() {
               );
             })}
           </ul>
+          </section>
+          ))}
 
           <div className="mt-16 rounded-3xl border border-blue-500/20 bg-gradient-to-br from-blue-500/10 to-transparent p-7 md:p-9">
             <p className="text-white font-bold text-lg mb-2">つくるものが、まだ形になっていなくても。</p>

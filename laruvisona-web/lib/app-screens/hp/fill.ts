@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { businessInfoFill } from '@/lib/business-info-fill';
 import { normalizeBusinessFacts } from '@/lib/business-facts';
-import { INDUSTRY_CHOICES } from '@/lib/studio-schema';
+import { industryName, tradeOf } from '@/lib/industries';
 import { normalizeDesign } from '@/lib/site-design';
 import {
   FILL_KEYS, FILL_LABEL, FILL_MAX, LIST_COLS, applyFill, clearExamples, fillExample, fillPlan, planIsEmpty, readAnswers,
@@ -19,7 +19,6 @@ import { loadSite, sObj, sText, type SiteRow } from './common';
 import { CONFLICT, docOf, saveDoc, saved } from './editor';
 
 const TITLE = 'AI で文章をまとめて作る';
-const industryLabel = (v: unknown) => INDUSTRY_CHOICES.find((x) => x.value === v)?.label ?? '';
 const readonlyFail = () => new AppFail(403, 'この会社では、閲覧だけができます（直すのは管理者とメンバー）。');
 
 /** 前に書いた・もう分かっていることを、欄の初めに入れておく */
@@ -151,7 +150,7 @@ const ops: Module['ops'] = {
       const plan = fillPlan(pages, site.name);
       if (planIsEmpty(plan)) return { screen: nothingLeft(site) };
       const settings = (site.settings_json ?? {}) as Record<string, unknown>;
-      const r = await e.api('POST', '/api/ai/draft-fill', { pages, name: site.name, industry: industryLabel(site.industry), facts: settings.businessFacts ?? {}, info: settings.businessInfo ?? {}, answers: read.answers });
+      const r = await e.api('POST', '/api/ai/draft-fill', { pages, name: site.name, industry: industryName(site.industry, tradeOf(settings)), facts: settings.businessFacts ?? {}, info: settings.businessInfo ?? {}, answers: read.answers });
       if (!r.ok) {
         const more = Array.isArray(r.data?.missing) ? r.data.missing.filter((x: unknown): x is string => typeof x === 'string').slice(0, 5) : [];
         if (r.status === 422 && more.length) throw new AppFail(400, `${r.data.error}（あると書けること：${more.join('・')}）`);

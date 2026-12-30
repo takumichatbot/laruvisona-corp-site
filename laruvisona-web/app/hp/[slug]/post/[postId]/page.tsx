@@ -6,6 +6,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { renderMarkdown, plainExcerpt } from '@/lib/markdown';
 import { canonicalBase, siteLink, siteUrl, isHostForSite } from '@/lib/public-site-url';
 import { loadPublicSite } from '@/lib/public-site';
+import { postStyle } from '@/lib/news-looks';
 import { publicLook } from '@/lib/public-look';
 import PostArticle from '@/components/PostArticle';
 import SiteExtras from '@/components/SiteExtras';
@@ -130,7 +131,7 @@ export default async function SitePostPage(
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
-      <PostArticle look={publicLook(site.published_html)} siteName={siteName} home={backHref} menu={siteMenu(site.published_html, base)} base={base}
+      <PostArticle look={publicLook(site.published_html)} style={postStyle(site.published_html)} siteName={siteName} home={backHref} menu={siteMenu(site.published_html, base)} base={base}
         post={post} body={body} hasAds={hasAds} foot={foot} author={author} popular={popular} others={others} bar={siteBar(site.published_html, base)} />
       {hasAds && <script dangerouslySetInnerHTML={{ __html: `window.__LHPP=${jsonForScript(`/post/${post.id}`)};${CLICK_JS}` }} />}
       <SiteExtras site={site} path={`/post/${post.id}`} bar={hasBar(site.published_html)} />

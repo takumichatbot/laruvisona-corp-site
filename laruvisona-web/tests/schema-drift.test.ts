@@ -77,6 +77,8 @@ const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru
   'lib/larubot-link-watch.ts',
   // HP に来た方を、LARU の「お客さま」の名簿に入れる（LARU アカウントの形だけ）
   'lib/hp-account/customers-sync.ts',
+  // お知らせのメールを止めた方を、LARUbot の名簿と同じにする（LARU アカウントの形だけ）
+  'lib/mail-stop.ts',
   // 会社の契約：お支払いができなかったときのメール（申し込んだ人の profiles.email）
   'lib/hp-account/billing-mail.ts',
   // AI の電話とチャットからの予約（larubot の札で呼ぶ口。LARU アカウントの形だけ）。どこから入ったか（via）は、90 の 20 の列

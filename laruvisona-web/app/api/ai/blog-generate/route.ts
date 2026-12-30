@@ -1,3 +1,4 @@
+import { industryName } from '@/lib/industries';
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
@@ -61,7 +62,7 @@ export async function POST(req: Request) {
   // Verify site ownership
   const { data: site, error: siteError } = await c.ctx.db
     .from('sites')
-    .select('id, name, industry, slug')
+    .select('id, name, industry, slug, trade:settings_json->>trade')
     .eq('id', siteId)
     .eq(owner.column, owner.value)
     .single();
@@ -117,7 +118,7 @@ export async function POST(req: Request) {
     }
   }
 
-  const industryLabel = INDUSTRY_LABELS[site.industry || ''] || '事業';
+  const industryLabel = INDUSTRY_LABELS[site.industry || ''] || industryName(site.industry, (site as { trade?: unknown }).trade) || '事業';
   const templates = SEO_KEYWORD_TEMPLATES[site.industry || ''] || ['サービス 特徴', 'よくある質問', '料金 案内'];
 
   // Pick keyword: use provided or auto-select

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import type { Metadata } from 'next';
 import { WORKS, getWork, ACCENT_STYLES } from '@/lib/works-data';
+import { WORK_KIND } from '@/lib/work-kind';
 import { jsonForScript } from '@/lib/safe-markup';
 import { breadcrumbLd } from '@/lib/organization-ld';
 
@@ -79,6 +80,14 @@ export default async function WorkDetailPage({ params }: { params: Promise<{ slu
               <span className="h-[1px] w-10 bg-blue-500" />プロダクト概要
             </h2>
             <p className="text-slate-300 leading-relaxed text-base md:text-lg">{work.overview}</p>
+            {/* だれのサービスで、当社がどこまでしたか */}
+            <dl className="mt-7 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] text-sm leading-relaxed">
+              {[['区分', WORK_KIND[work.kind].role], ['運営', work.operator], ['当社の担当', work.scope]].map(([k, v]) => (
+                <div key={k} className="grid gap-1 border-b border-white/5 px-5 py-3.5 last:border-b-0 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:gap-4">
+                  <dt className="text-slate-500">{k}</dt><dd className="m-0 text-slate-200">{v}</dd>
+                </div>
+              ))}
+            </dl>
           </section>
 
           {/* Tech stack */}

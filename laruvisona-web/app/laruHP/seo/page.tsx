@@ -716,7 +716,7 @@ export default function SeoPage() {
             type="button"
             onClick={async () => { if (await handleSave()) await handleRepublish(); }}
             disabled={saving || republishing || uploading || !selectedSite}
-            className="flex-1 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-2xl text-sm transition-colors"
+            className="flex-[1.35] whitespace-nowrap bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-2xl text-sm transition-colors"
           >
             {republishing ? '公開しています...' : selectedSite?.published ? '保存して公開し直す' : '保存して公開する'}
           </button>

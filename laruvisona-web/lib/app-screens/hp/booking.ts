@@ -11,6 +11,7 @@ import { AFTER_CANCEL, KANA, WEEKDAYS, clock, defaultSchedule, defaultWeekly, fo
 import { CALENDAR_WORDS, memberChoices, memberNote, memberValue, type CalendarMembers } from '@/lib/scheduling/calendar-choice';
 import { ASK_MAX, COUNT_MAX, GROUP_MAX, PARTY_MAX, PRESETS, SEATS_MAX, TAKE_BY, addResource, applyPreset, bookedPrice, isPreset, menuPrice, presetOf, resourceText, switchTake, takeBy, takeText, type AskItem, type TakeBy } from '@/lib/scheduling/seats';
 import { BOOKING_INDUSTRIES, bookingSite, onlyBooking } from '@/lib/scheduling/booking-site';
+import type { DayMeeting } from '@/lib/scheduling/day-meetings';
 import { seatsReady } from '@/lib/scheduling/seats-ready';
 import { bookingPublicUrl, hasSchedule, installSchedule } from '@/lib/scheduling/setup';
 import { PAYOUT_ADMIN_ONLY, PAYOUT_BOOKING_CLOSED, PAYOUT_BOOKING_READY, PAYOUT_CONNECT, PAYOUT_RESUME, PAYOUT_TITLE, payoutText } from '@/lib/payout-words';
@@ -34,7 +35,7 @@ type Blocked = { id: string; staff_name: string; starts_at: string; ends_at: str
 type BookingEvent = { id: string; appointment_id: string; revision: number; action: string; created_at: string; notified: boolean | null };
 type Loaded = {
   site: { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean; /** ホームページは公開せずに、予約のページだけを出している */ bookingOnly?: true };
-  config: ScheduleConfig; version: number; hoursFromSite?: boolean; /** 人数・席の数・聞くこと（DB の用意ができているとき） */ seats?: boolean; day?: string; appointments: Appointment[]; blocks?: Blocked[]; events: BookingEvent[]; month?: { month: string; days: Record<string, number> };
+  config: ScheduleConfig; version: number; hoursFromSite?: boolean; /** 人数・席の数・聞くこと（DB の用意ができているとき） */ seats?: boolean; day?: string; appointments: Appointment[]; /** LARUbot の「日程調整」で入った打ち合わせ（この日の分） */ meetings?: DayMeeting[]; blocks?: Blocked[]; events: BookingEvent[]; month?: { month: string; days: Record<string, number> };
 };
 
 const ID = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -119,6 +120,13 @@ async function bookingScreen(e: Env, o: { message?: string } = {}): Promise<Scre
     const canAdd = write && d.version > 0 && day >= today && d.config.services.length > 0;
     blocks.push({ type: 'list', id: 'appointments', title: `${dayLabel(day)}の予約`, items, empty: 'この日の予約はありません。',
       ...(canAdd ? { add: { label: '予約を入れる（電話・店頭）', open: toScreen('hp.booking.add', { site, date: day }) } } : {}) });
+    // 打ち合わせ（LARUbot の「日程調整」で入った分）：同じ日の予定として、ここにも出す。変える・取り消すのは、日程調整の画面で
+    if (d.meetings?.length) blocks.push({ type: 'list', id: 'meetings', title: `${dayLabel(day)}の打ち合わせ`, items: d.meetings.map((m) => ({
+      id: m.id, title: m.guest ? `${m.guest} 様` : m.title,
+      sub: [`${hm(m.starts_at)}〜${hm(m.ends_at)}`, ...(m.guest ? [m.title] : []), m.where, ...(m.ai ? ['AI が受けました'] : [])].filter(Boolean).join('・'),
+      ...(m.member ? { meta: m.member } : {}), badge: { text: '打ち合わせ', tone: 'line' as const },
+      ...((e.ver ?? 1) >= 4 ? { open: { laru: { service: 'chat' as const, screen: 'bot.meeting', params: { id: m.id } } } } : {}),
+    })) });
     const closed = d.blocks ?? [];
     if (closed.length || canAdd) {
       blocks.push({ type: 'list', id: 'blocks', title: '受け付けない時間', empty: '休憩や外の用事などで、予約を入れたくない時間を決められます。',

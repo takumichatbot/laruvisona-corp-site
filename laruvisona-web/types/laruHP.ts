@@ -50,6 +50,8 @@ export interface GlobalFooter {
 }
 
 export interface SiteSettings {
+  /** 一覧に無い仕事を、自分で書いたもの（業種が other のとき。lib/industries.ts） */
+  trade?: string;
   colorScheme: string;
   style: string;
   designStyle?: string;

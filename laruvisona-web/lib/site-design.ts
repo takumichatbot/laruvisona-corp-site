@@ -177,6 +177,8 @@ export function designCss(raw: unknown): string {
   --lhp-d-read:${d.readWidth}em;
   --lhp-d-pad:${pad};
   --lhp-d-photo:${RATIO[d.photoRatio]};
+  --lhp-d-hw:${d.headingWeight};
+  --lhp-d-ht:${d.headingTracking}em;
   --lhp-r:${d.radius}px;
   --lhp-img-r:${d.radius}px;
   --lhp-btn-r:${BUTTON_RADIUS[d.buttonShape]};
@@ -443,4 +445,5 @@ export const SITE_FONTS = [
   { value: 'zen', label: 'はっきり（太めのゴシック）' },
   { value: 'biz', label: '読みやすさ優先' },
   { value: 'kaisei', label: '和の趣き' },
+  { value: 'klee', label: '手書きのような文字' },
 ];

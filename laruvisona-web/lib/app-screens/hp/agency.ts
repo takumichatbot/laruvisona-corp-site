@@ -2,6 +2,7 @@
 
   Web の /laruHP/agency と同じ仕事（/api/agency・/api/agency/clients/[id]・/api/agency/companies・/api/agency/sites/[id]・/api/agency/admin-domain をそのまま使う）。
   ・hp.agency         … クライアントの会社（今月の数・未読）・まだ分けていないサイト・まだ見ていない問い合わせ
+  ・版 8 からのアプリでは、これが HP のタブの最初の画面（agencyTop）：預かっているサイトの全部・サイトを追加・クライアントを追加。サイトを押すと、そのサイトのホーム
   ・hp.agency.company … クライアントの会社 1 つ（開く・サイト・担当者・名前を直す・やめる）
   ・hp.agency.client  … 1 つのサイトの、クライアントの情報（名前・メール・電話・メモ）と数字。会社を分ける・移す。サイトのホーム・問い合わせ・編集へ
   ・hp.agency.brand   … ブランド（屋号・ロゴ・色・編集の画面のロゴ）と、管理画面の独自ドメイン（DNS の向け先）
@@ -12,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { appOrigin } from '@/lib/public-site-url';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
-import { COMPANY_VER, count, doPath, fieldError, isUuid, longDate, notFound, shortTime, toScreen, vText, type Action, type Block, type Field, type Ref, type Row, type Screen } from '../wire';
+import { CARD_VER, COMPANY_VER, count, doPath, fieldError, isUuid, longDate, notFound, shortTime, toScreen, vText, type Action, type Block, type Field, type Ref, type Row, type Screen } from '../wire';
 import { bareUrl, publicUrl } from './common';
 
 type Client = { name: string; email: string; phone: string; note: string };
@@ -92,7 +93,100 @@ const companyRow = (c: Company): Row => ({
   open: toScreen('hp.agency.company', { cid: c.cid }),
 });
 
+/** クライアントの会社を作る（名前を聞く）。then=site：続けて、その会社のサイトを作る */
+const addCompany = (label: string, then?: 'site'): Action => ({ label, method: 'POST', path: doPath('agency.company.add', then ? { then } : {}), body: { requestId: randomUUID() }, input: [nameField()] });
+/** まだ見ていない問い合わせ・予約（全部の会社から）。押すと、その会社に切り替えて、その 1 件を開く */
+function inboxList(e: Env, a: Extract<Agency, { allowed: true }>, max = 8): Block | null {
+  if (!a.inbox?.length) return null;
+  const name = (cid: string) => (cid === a.self ? null : (a.clients ?? []).find((c) => c.cid === cid)?.name ?? null);
+  return { type: 'list', id: 'inbox', title: 'まだ見ていない問い合わせ・予約', items: a.inbox.slice(0, max).map((i) => ({
+    id: i.id, title: i.name || '名前なし', unread: true, meta: shortTime(i.created_at).split(' ')[0],
+    sub: [i.type === 'booking' ? '予約' : '問い合わせ', name(i.company), a.sites.find((s) => s.id === i.site_id)?.name].filter(Boolean).join('・'),
+    open: inCompany(e, a, i.company, toScreen('hp.contact', { site: i.site_id, id: i.id }) as Exclude<Ref, { company: string }>) ?? toScreen('hp.agency.company', { cid: i.company }),
+  })) };
+}
+
+/**
+ * HP のタブの最初の画面（エージェンシーのプラン・版 8 から）。2026-12-30
+ * オーナーの希望：最初のページはサイトを選べて、サイトを追加できる。今までの最初の画面は、サイトを押したときに出る。
+ * クライアント管理の画面と同じ仕事なので、2 つに分けずに、ここを 1 つの入口にする
+ */
+export async function agencyTop(e: Env): Promise<Screen> {
+  const a = await agencyOf(e);
+  if (!a.allowed) return planNote('hp.home');
+  const clients = a.clients ?? [], active = clients.filter((c) => c.state === 'active'), admin = isAdmin(e.ctx);
+  const nameOf = (cid: string | undefined) => (!cid || cid === a.self ? '' : clients.find((c) => c.cid === cid)?.name ?? '');
+  const q = (e.params.q ?? '').trim().toLowerCase(), sort = SORTS[e.params.sort ?? ''] ? e.params.sort! : 'updated';
+  const status = e.params.status === 'published' || e.params.status === 'draft' ? e.params.status : '';
+  const who = e.params.who === 'self' || clients.some((c) => c.cid === e.params.who) ? e.params.who! : '';
+  const shown = a.sites
+    .filter((s) => (status === 'published' ? s.published : status === 'draft' ? !s.published : true))
+    .filter((s) => (who === 'self' ? !s.company || s.company === a.self : who ? s.company === who : true))
+    .filter((s) => !q || [s.name, s.client.name, s.client.email, s.custom_domain ?? '', s.slug ?? '', nameOf(s.company)].some((x) => x.toLowerCase().includes(q)))
+    .sort(SORTS[sort].by);
+  const unread = a.sites.reduce((n, s) => n + s.contacts.unread, 0), live = a.sites.filter((s) => s.published).length;
+  const blocks: Block[] = [];
+  const top: Action[] = [
+    ...(admin ? [{ label: 'サイトを追加', style: 'primary' as const, open: toScreen('hp.sites.add') }] : []),
+    ...(a.mode === 'larubot' && a.canEdit && a.canAddClients ? [addCompany('クライアントを追加')] : []),
+  ];
+  if (top.length) blocks.push({ type: 'buttons', items: top });
+  blocks.push({ type: 'stats', items: [
+    { label: '公開中', value: count(live), hint: `${count(a.sites.length)} サイトのうち` },
+    { label: '未読の問い合わせ', value: count(unread) },
+    ...(a.mode === 'larubot' ? [{ label: 'AI の返事', ...meter(a.usage?.ai_replies, '回') }, { label: '記事', ...meter(a.usage?.articles, '本') }] : [{ label: '累計の訪問', value: count(a.sites.reduce((n, s) => n + s.view_count, 0)) }]),
+  ] });
+  if (a.clientsLive === false && clients.length) blocks.push({ type: 'note', tone: 'warn', text: 'いまは、今月の数（AI の返事・記事・担当者）を読み込めません。サイトの編集や問い合わせの確認は、ふだんどおり使えます。' });
+  const inbox = inboxList(e, a, 5);
+  if (inbox) blocks.push(inbox);
+  blocks.push({
+    type: 'list', id: 'clients', title: 'サイト',
+    items: shown.map((s): Row => {
+      const url = publicUrl(s), home = toScreen('hp.home', { site: s.id }) as Exclude<Ref, { company: string }>;
+      return {
+        id: s.id, title: s.name,
+        sub: [nameOf(s.company) || s.client.name || (url ? bareUrl(url) : null), `訪問 ${count(s.view_count)}`, `問い合わせ ${count(s.contacts.total)}${s.contacts.unread ? `（未読 ${count(s.contacts.unread)}）` : ''}`].filter(Boolean).join('・'),
+        meta: shortTime(s.updated_at).split(' ')[0], badge: { text: s.published ? '公開中' : '下書き', tone: s.published ? 'soft' : 'line' },
+        ...(s.contacts.unread ? { unread: true } : {}),
+        open: inCompany(e, a, s.company, home) ?? toScreen('hp.agency.client', { site: s.id }),
+      };
+    }),
+    counts: { all: a.sites.length, shown: shown.length },
+    ...(a.sites.length > 6 ? {
+      search: { key: 'q', placeholder: 'サイト・クライアントの名前でさがす', value: e.params.q ?? '' },
+      filters: [
+        { key: 'status', label: '公開', value: status, options: [{ value: '', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }] },
+        ...(clients.length ? [{ key: 'who', label: 'クライアント', value: who, options: [{ value: '', label: 'すべて' }, { value: 'self', label: '自分の会社' }, ...clients.map((c) => ({ value: c.cid, label: c.name || '名前のない会社' }))] }] : []),
+        { key: 'sort', label: '並べ方', value: sort, options: Object.entries(SORTS).map(([value, x]) => ({ value, label: x.label })) },
+      ],
+    } : {}),
+    empty: a.sites.length ? '条件に合うサイトは、ありません。' : 'まだサイトがありません。「サイトを追加」から作れます。',
+  });
+  if (a.mode === 'larubot') blocks.push({
+    type: 'list', id: 'companies', title: 'クライアントの会社',
+    items: [...clients].sort((x, y) => Number(x.state === 'stopped') - Number(y.state === 'stopped')).map(companyRow),
+    empty: 'お客さまごとに会社を分けると、チャットの答え・会話・記事・担当者が、そのお客さまだけのものになります。追加の料金はかかりません。',
+  });
+  blocks.push({ type: 'list', id: 'agency-more', title: '代理店の設定', items: [
+    { id: 'brand', title: 'ブランドと管理画面のドメイン', sub: '屋号・ロゴ・色を、あなたのものにする', open: toScreen('hp.agency.brand') },
+    { id: 'plan', title: 'プラン：エージェンシー', sub: '変更・解約・購入の復元', open: { plans: 'hp' } },
+  ] });
+  return { screen: 'hp.sites', title: 'LARU HP', sub: [clients.length ? `${count(active.length)} 社` : '', `${count(a.sites.length)} サイト`].filter(Boolean).join('・'), blocks };
+}
+/** サイトを追加：だれのサイトか（自分の会社・クライアントの会社・新しいクライアント） */
+export async function whoseSite(e: Env): Promise<Block | null> {
+  const a = await agencyOf(e);
+  if (!a.allowed || a.mode !== 'larubot') return null;
+  const make = { native: 'hp.new-site' as const, id: 'new' }, clients = (a.clients ?? []).filter((c) => c.state === 'active');
+  return { type: 'list', id: 'whose', title: 'だれのサイトですか', items: [
+    { id: 'self', title: '自分の会社', sub: clients.length ? '自分たちのサイト・まだ会社を分けていないクライアントのサイト' : 'あとで、クライアントごとの会社に分けられます', open: make },
+    ...clients.map((c): Row => ({ id: c.cid, title: c.name || '名前のない会社', sub: c.sites ? `いまのサイト ${count(c.sites)}` : 'まだサイトがありません', open: { company: c.cid, then: make } })),
+  ], ...(a.canEdit && a.canAddClients ? { add: addCompany('新しいクライアントのサイト', 'site') } : {}) };
+}
+
 async function agencyScreen(e: Env): Promise<Screen> {
+  // 版 8 からのアプリでは、HP のタブの最初の画面と同じもの（同じ仕事の画面を 2 つ出さない）
+  if ((e.ver ?? 1) >= CARD_VER) return agencyTop(e);
   const a = await agencyOf(e);
   if (!a.allowed) return planNote('hp.agency');
   const status = e.params.status === 'published' || e.params.status === 'draft' ? e.params.status : '';
@@ -323,6 +417,7 @@ const ops: Module['ops'] = {
     async run(e: OpEnv) {
       const name = nameOf(e);
       const r = need(await e.api('POST', '/api/agency/companies', { name, requestId: e.body.requestId }), 'クライアントの会社を作れませんでした。') as { client: { cid: string; name: string } };
+      if (e.params.then === 'site') return { message: `「${r.client.name}」の会社ができました。続けて、サイトを作ります。`, open: { company: r.client.cid, then: { native: 'hp.new-site', id: 'new' } } };
       return { message: `「${r.client.name}」の会社ができました。次は、チャットの答えと担当者の招待です。`, open: toScreen('hp.agency.company', { cid: r.client.cid }) };
     },
   },

@@ -8,7 +8,8 @@
 */
 import type { Block, Page } from '@/types/laruHP';
 import { checkPublishReadiness } from './publish-readiness';
-import { BLOCK_DEFS, INDUSTRY_CHOICES, blockLabel } from './studio-schema';
+import { industryName, tradeOf } from './industries';
+import { BLOCK_DEFS, blockLabel } from './studio-schema';
 import { BAR_LABEL, readBar } from './quick-bar';
 
 export const AUDIT_TARGETS = {
@@ -71,7 +72,7 @@ export function auditFacts(i: AuditInput): Record<string, unknown> {
   const bar = readBar(settings);
   const checks = checkPublishReadiness({ name: i.name, pages: i.pages }).filter((x) => x.id !== 'notify');
   return {
-    お店の名前: i.name, 業種: INDUSTRY_CHOICES.find((x) => x.value === i.industry)?.label ?? i.industry ?? '不明', 公開している: yes(i.published), 独自ドメイン: yes(i.customDomain),
+    お店の名前: i.name, 業種: industryName(i.industry, tradeOf(settings)) || i.industry || '不明', 公開している: yes(i.published), 独自ドメイン: yes(i.customDomain),
     ページ: i.pages.slice(0, 12).map((p) => ({ 名前: p.name, 節: (p.blocks ?? []).slice(0, 40).map((b) => ({ 種類: blockLabel(b), 文章: sectionText(b) || '（文章なし）' })) })),
     写真の数: photosOf(blocks),
     まだできていないこと: checks.filter((x) => !x.ok).map((x) => x.todo ?? x.label),

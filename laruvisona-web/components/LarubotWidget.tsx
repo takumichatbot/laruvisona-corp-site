@@ -31,6 +31,9 @@ import { isOwnPage } from '@/lib/own-pages';
  * ここで差し替えるのではなく、向こうに直してもらうこと。
  */
 
+/** /app の下の帯（components/laru-app/laru-app.css の .la-sticky：下から 14px・高さ 58px）の、すぐ上 */
+const APP_BAR_LIFT = 14 + 58 + 12;
+
 export default function LarubotWidget() {
   useEffect(() => {
     const laruHpHost = isLaruHpHost(window.location.hostname);
@@ -62,6 +65,8 @@ export default function LarubotWidget() {
       s.id = 'larubot-embed-script';
       s.src = 'https://larubot.tokyo/static/embed.js';
       s.setAttribute('data-public-id', id);
+      // アプリの紹介ページ（/app）は、スマホの下に「アプリを入手」の帯が出る。相談のボタンが帯の押す所に重ならないように、帯の上へ
+      if (path === '/app' && window.matchMedia('(max-width: 819px)').matches) s.setAttribute('data-launcher-bottom', String(APP_BAR_LIFT));
       s.defer = true;
       document.body.appendChild(s);
     };

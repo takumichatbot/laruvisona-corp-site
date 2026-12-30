@@ -11,7 +11,7 @@ const { chromium } = createRequire(process.env.PLAYWRIGHT_ROOT ?? '/opt/npm-tool
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const API = arg('--api', process.env.API ?? 'http://127.0.0.1:3330'), OUT = process.env.OUT ?? '/tmp/laru-web-check/widths'; fs.mkdirSync(OUT, { recursive: true });
 const LOGIN = process.argv.includes('--login');
-const MANAGE = 'dashboard,studio?new=1,contacts,crm,booking/schedule,orders,shop,loyalty,members,newsletter,sequences,seo,analytics,heatmap,ab-test,translate,popups,blog,calendar,settings,domains,partner,larubot-logs'.split(',').map((x) => `/laruHP/${x}`).join(',');
+const MANAGE = 'dashboard,affiliate,studio?new=1,contacts,crm,booking/schedule,orders,shop,loyalty,members,newsletter,sequences,seo,analytics,heatmap,ab-test,translate,popups,blog,calendar,settings,domains,partner,larubot-logs'.split(',').map((x) => `/laruHP/${x}`).join(',');
 const PAGES = (arg('--pages', '') || (LOGIN ? MANAGE : '') || '/,/services,/company,/laruHP,/laruHP/plans,/laruHP/tokusho,/laruHP/terms,/laruHP/faq,/laruHP/guide,/laruHP/simulator,/laruHP/demo,/laruHP/contact,/laruHP/affiliate,/blog').split(',');
 const WIDTHS = [320, 360, 375, 390, 402, 414, 430, 440, 480, 540, 600, 680, 768, 834, 1024, 1180, 1366];
 /** 1〜2 文字ぶんの幅に、3 行より多く折れている文字（縦の列につぶれている）・10 字までのリンクやボタンの名前が途中で折れている（「開発実／績」）・横のはみ出し */

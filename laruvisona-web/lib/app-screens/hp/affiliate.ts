@@ -5,14 +5,20 @@
   メニューに出すのは、画面の記述の版 7 から（AFF_VER。商品カードの節を、アプリのプレビューが描けるのが版 7 から）
 */
 import { ASPS, aspById } from '@/lib/affiliate/asp';
+import { slotText } from '@/lib/affiliate/auto';
 import type { AdItem } from '@/lib/affiliate/data';
 import type { StepKey } from '@/lib/affiliate/roadmap';
 import type { AffPost, AffView } from '@/lib/affiliate/service';
-import { BLOG_LOOKS, introOf, starterSite } from '@/lib/affiliate/starter';
+import { BLOG_LOOKS, dressBlog, lookNow, toneOf, type BlogLook } from '@/lib/affiliate/looks';
+import { introOf, starterSite } from '@/lib/affiliate/starter';
 import { STORY, STORY_KEYS, type Idea, type NextIdea } from '@/lib/affiliate/write';
 import { failFrom, need, type Env, type Module, type OpEnv } from '../registry';
 import type { ApiResult } from '../internal-api';
 import { AppFail, count, doPath, escapeHtml, fieldError, invalid, isUuid, notFound, oneLine, shortTime, toScreen, vItems, vList, vText, type Action, type Block, type Done, type Field, type Row, type Screen } from '../wire';
+import { appOrigin } from '@/lib/public-site-url';
+import { pagesFromBlocksJson } from '@/lib/site-export';
+import type { SEOSettings } from '@/types/laruHP';
+import { autoRow } from './auto';
 import { siteIdOf, siteSummary } from './common';
 import { widePhoto } from './photo-source';
 
@@ -22,7 +28,7 @@ type Body = Record<string, unknown>;
 const path = (e: Env) => `/api/sites/${siteIdOf(e)}/affiliate`;
 export async function viewOf(e: Env): Promise<V> { return need(await e.api('GET', path(e)), 'アフィリエイトの様子を読み込めませんでした。') as V; }
 /** 直す口を呼ぶ。だめな欄（field）は、画面の項目の名前（keys）に直して、その下に文を出す */
-async function act(e: OpEnv, op: string, body: Body = {}, keys: Record<string, string> = {}): Promise<Body> {
+export async function act(e: OpEnv, op: string, body: Body = {}, keys: Record<string, string> = {}): Promise<Body> {
   const r = await e.api('POST', path(e), { op, ...body });
   if (!r.ok) refuse(r, keys);
   return (r.data ?? {}) as Body;
@@ -32,7 +38,7 @@ function refuse(r: ApiResult, keys: Record<string, string>): never {
   if (key && d.error) throw fieldError(key, d.error);
   throw failFrom(r);
 }
-async function ai<T>(e: OpEnv, kind: string, body: Body, keys: Record<string, string> = {}): Promise<T> {
+export async function ai<T>(e: OpEnv, kind: string, body: Body, keys: Record<string, string> = {}): Promise<T> {
   const r = await e.api('POST', '/api/ai/affiliate', { kind, ...body });
   if (!r.ok) refuse(r, keys);
   return r.data as T;
@@ -76,10 +82,12 @@ async function homeScreen(e: Env): Promise<Screen> {
     row('items', '商品とリンク', v.aff.items.length ? `${v.aff.items.length} つ。1 回直すと、使っている記事が全部替わります` : 'もらったリンクが、ここにならびます', 'hp.aff.items', bad ? `直す ${bad}` : undefined),
     row('posts', '記事', v.posts.length ? `${v.posts.length} 本。読まれた数・押された数` : 'まだ、記事がありません', 'hp.aff.posts'),
     row('tables', '比べる表', v.aff.tables.length ? `${v.aff.tables.length} つ` : '使った物を、同じ見方で比べる', 'hp.aff.tables'),
+    await autoRow(v),
     row('next', '次に書くとよい記事', '読まれた記事と、検索された言葉から考える', 'hp.aff.next'),
   ] });
   blocks.push({ type: 'list', id: 'set', title: '用意すること', items: [
     row('theme', 'テーマ', v.aff.theme || 'まだ決めていません', 'hp.aff.theme'),
+    ...(v.site.blog && write ? [row('looks', '見た目', v.site.lookName ? `いまは「${v.site.lookName}」。10 種類から替えられます` : '10 種類から選べます', 'hp.aff.looks')] : []),
     row('join', '広告の会社', Object.keys(v.aff.asp).filter((k) => k !== 'other' && k !== 'laru').map((k) => aspById(k).name).join('・') || '登録する所・登録のときに聞かれること', 'hp.aff.join'),
     row('profile', '書いている人', v.aff.author.name || '記事の横に出ます', 'hp.aff.profile'),
     row('inbox', '使っている AI から、下書きを受け取る', v.aff.inbox ? 'つながっています' : 'Muse・ChatGPT・Claude などが書いた記事を、下書きに入れる', 'hp.aff.inbox'),
@@ -114,9 +122,36 @@ async function makeScreen(e: Env): Promise<Screen> {
       ...THEME_FIELDS(e.params.theme ?? '', e.params.reader ?? '', true),
       { key: 'name', label: 'サイトの名前', type: 'text', value: e.params.name ?? '', max: 60, required: true, placeholder: '例：ひとりの台所' },
       { key: 'who', label: '書く人の名前（省略可）', type: 'text', max: 40, placeholder: '例：mio', help: '本名でなくて大丈夫です。' },
-      { key: 'look', label: '見た目', type: 'radio', value: BLOG_LOOKS[0].id, options: BLOG_LOOKS.map((l) => ({ value: l.id, label: l.name, help: l.say })) },
     ], submit: { label: 'この内容で作る', method: 'POST', path: doPath('aff.make') } },
-    { type: 'text', text: '無料で作れます。公開と独自ドメインには、有料のプランが要ります。報酬は、人によって大きく違います。はじめの数か月は、0 円のことも多いです。' },
+    { type: 'text', text: '見た目は、次の画面で選びます（10 種類）。\n無料で作れます。公開と独自ドメインには、有料のプランが要ります。報酬は、人によって大きく違います。はじめの数か月は、0 円のことも多いです。' },
+  ] };
+}
+
+/* ── 見た目を替える（着せ替え。lib/affiliate/looks.ts） ── */
+type SiteIn = { site: { id: string; name: string; published?: boolean; blocks_json: unknown; seo_json: unknown; settings_json: Record<string, unknown> | null }; content_version?: string; unpublished_changes?: unknown };
+const siteOf = async (e: Env, ask = ''): Promise<SiteIn> => need(await e.api('GET', `/api/sites/${siteIdOf(e)}${ask}`), 'サイトを読み込めませんでした。') as SiteIn;
+const lookPicture = (file: string) => `${appOrigin()}/studio/blog-looks/${file}.webp`;
+async function looksScreen(e: Env): Promise<Screen> {
+  const { site } = await siteOf(e), now = lookNow(site.settings_json), first = e.params.first === '1';
+  return { screen: 'hp.aff.looks', title: '見た目を選ぶ', sub: site.name, blocks: [
+    { type: 'text', text: '記事と文は、そのままです。いつでも、元にも別の見た目にも替えられます。' },
+    { type: 'image', url: lookPicture('all'), alt: '10 種類の見た目の見本。上から、あたたかい・雑誌、写真・日記、新聞・くらべる、夜・ポップ、すっきり・やわらかい' },
+    { type: 'list', id: 'looks', items: BLOG_LOOKS.map((l) => ({ id: l.id, title: l.name, sub: l.say, ...(now?.look.id === l.id ? { badge: { text: 'いま', tone: 'soft' as const } } : {}), open: toScreen('hp.aff.look', { site: site.id, look: l.id }) })) },
+    ...(first ? [{ type: 'buttons', items: [{ label: 'このまま、次へ進む', open: toScreen('hp.aff', { site: site.id }) }] } as Block] : []),
+  ] };
+}
+const pickLook = (e: Env): BlogLook => { const l = BLOG_LOOKS.find((x) => x.id === e.params.look); if (!l) throw notFound('この見た目は、見つかりませんでした。'); return l; };
+async function lookScreen(e: Env): Promise<Screen> {
+  const [{ site, unpublished_changes: more }, v] = await Promise.all([siteOf(e, '?changes=1'), viewOf(e)]), look = pickLook(e), now = lookNow(site.settings_json), same = now?.look.id === look.id;
+  const tone = toneOf(look, e.params.tone ?? (same ? now.tone.id : '')), is = same && now.tone.id === tone.id, live = site.published === true && v.can.admin, go = (publish: string) => doPath('aff.look', { site: site.id, look: look.id, tone: tone.id, publish });
+  return { screen: 'hp.aff.look', title: look.name, sub: site.name, blocks: [
+    { type: 'text', text: look.say },
+    { type: 'tabs', key: 'tone', label: '色', value: tone.id, options: look.tones.map((t) => ({ value: t.id, label: t.name })) },
+    { type: 'image', url: lookPicture(`${look.id}.${tone.id}`), alt: `「${look.name}」の見本。左がトップ、右が記事のページ` },
+    ...(is ? [{ type: 'note', tone: 'ok', text: 'いまは、この見た目です。' } as Block] : v.can.write ? [
+      ...(live && more === true ? [{ type: 'note', tone: 'info', text: 'まだ公開していない、ほかの直しもあります。公開し直すと、一緒に出ます。' } as Block] : []),
+      { type: 'buttons', items: live ? [{ label: 'この見た目で公開し直す', style: 'primary', method: 'POST', path: go('1') }, { label: '保存だけする', method: 'POST', path: go('0') }] : [{ label: 'この見た目にする', style: 'primary', method: 'POST', path: go('0') }] } as Block,
+    ] : []),
   ] };
 }
 
@@ -220,7 +255,7 @@ async function postsScreen(e: Env): Promise<Screen> {
   const list = sort === 'new' ? v.posts : [...v.posts].sort((a, b) => b[sort] - a[sort]);
   return { screen: 'hp.aff.posts', title: '記事', sub: v.site.name, blocks: [
     ...(v.can.write ? [{ type: 'buttons', items: [{ label: '使ってみた話を、記事にする', style: 'primary', open: toScreen('hp.aff.story', { site }) }, { label: '自分で書く', open: toScreen('hp.post', { site, id: 'new' }) }] } as Block] : []),
-    { type: 'list', id: 'posts', items: list.slice(0, 200).map((p: AffPost) => ({ id: p.id, title: p.title, sub: [p.category, p.ads ? `広告 ${p.ads}` : '広告なし', p.from ? (p.from === 'WordPress' ? 'WordPress から' : `${p.from} から`) : ''].filter(Boolean).join('・'), meta: `読まれた ${count(p.views)}・押された ${count(p.clicks)}`, badge: { text: p.published ? '公開中' : '下書き', tone: p.published ? 'soft' as const : 'line' as const }, open: toScreen('hp.post', { site, id: p.id }) })),
+    { type: 'list', id: 'posts', items: list.slice(0, 200).map((p: AffPost) => ({ id: p.id, title: p.title, sub: [p.category, p.ads ? `広告 ${p.ads}` : '広告なし', p.from ? (p.from === 'WordPress' ? 'WordPress から' : `${p.from} から`) : ''].filter(Boolean).join('・'), meta: `読まれた ${count(p.views)}・押された ${count(p.clicks)}`, badge: { text: p.published ? '公開中' : p.scheduled_at ? `${slotText(p.scheduled_at)} に公開` : '下書き', tone: p.published ? 'soft' as const : p.scheduled_at ? 'solid' as const : 'line' as const }, open: toScreen('hp.post', { site, id: p.id }) })),
       ...(v.posts.length > 5 ? { filters: [{ key: 'sort', label: 'ならべ方', value: sort, options: [{ value: 'new', label: '新しい順' }, { value: 'views', label: '読まれた順' }, { value: 'clicks', label: '押された順' }] }] } : {}), empty: 'まだ、記事がありません。使ってみた話を短く入れると、AI が記事に整えます。' },
   ] };
 }
@@ -325,10 +360,23 @@ const ops: NonNullable<Module['ops']> = {
     if (!theme) bad.theme = '何の話を書くかを、入れてください。';
     if (!name) bad.name = 'サイトの名前を入れてください。';
     if (Object.keys(bad).length) throw invalid('入力を確かめてください。', bad);
-    const made = need(await e.api('POST', '/api/sites', starterSite({ name, theme, reader, about, look: t('look'), author: { name: who } })), 'サイトを作れませんでした。'), id = made.site?.id;
+    const made = need(await e.api('POST', '/api/sites', starterSite({ name, theme, reader, about, author: { name: who } })), 'サイトを作れませんでした。'), id = made.site?.id;
     if (!isUuid(id)) throw new AppFail(503, 'サイトを作れませんでした。時間をおいて、もう一度お試しください。');
     await e.api('POST', `/api/sites/${id}/affiliate`, { op: 'profile', theme, reader, about, author: { name: who } });
-    return { message: 'サイトができました。次は、はじめの記事です。', open: toScreen('hp.aff', { site: id }) };
+    return { message: 'サイトができました。次は、見た目を選びましょう。', open: toScreen('hp.aff.looks', { site: id, first: '1' }) };
+  }),
+  'aff.look': post(async (e) => {
+    const d = await siteOf(e), look = pickLook(e), tone = toneOf(look, e.params.tone), site = d.site;
+    const { pages, settings: st } = dressBlog({ pages: pagesFromBlocksJson(site.blocks_json as never, site.seo_json as SEOSettings), settings: site.settings_json ?? {} }, look, tone);
+    const saved = await e.api('PUT', `/api/sites/${site.id}`, {
+      blocks_json: { v: 2, pages }, ...(d.content_version ? { expected_version: d.content_version } : {}),
+      settings_json_patch: { fontFamily: st.fontFamily, design: st.design, accentColor: st.accentColor, designPreset: '', blogLook: st.blogLook, ...(st.globalFooter ? { globalFooter: st.globalFooter } : {}) },
+    });
+    if (saved.status === 409) throw invalid('このサイトは、別の画面で直されています。画面を開き直してから、もう一度お試しください。');
+    const v = need(saved, '見た目を保存できませんでした。') as { content_version?: string }, open = toScreen('hp.aff', { site: site.id });
+    if (e.params.publish !== '1') return { message: `見た目を「${look.name}」にしました。${site.published ? '公開中のサイトは、公開し直すと替わります。' : ''}`, open };
+    const p = await e.api('POST', `/api/sites/${site.id}/publish`, v.content_version ? { expected_version: v.content_version } : {});
+    return { message: p.ok ? `見た目を「${look.name}」にして、公開し直しました。` : `見た目は保存しました。公開は、まだできていません。${p.data?.error === 'subscription_required' ? 'サイトの公開には、有料のプランが要ります。' : '「公開」の画面から、もう一度お試しください。'}`, open };
   }),
   'aff.about': post(async (e) => { await act(e, 'profile', { about: vText(e.values, 'about') ?? '' }); return { message: '保存しました。' }; }),
   'aff.author': post(async (e) => { await act(e, 'profile', { author: { name: vText(e.values, 'name') ?? '', text: vText(e.values, 'text') ?? '', ...('photo' in e.values ? { photo: typeof e.values.photo === 'string' ? e.values.photo : '' } : {}) } }, { photo: 'photo' }); return { message: '保存しました。' }; }),
@@ -387,6 +435,6 @@ const ops: NonNullable<Module['ops']> = {
   }),
 };
 export const affiliateModule: Module = {
-  screens: { 'hp.aff': homeScreen, 'hp.aff.theme': themeScreen, 'hp.aff.make': makeScreen, 'hp.aff.story': storyScreen, 'hp.aff.next': (e) => nextScreen(e), 'hp.aff.ask': async () => askScreen(), 'hp.aff.join': joinScreen, 'hp.aff.paste': pasteScreen, 'hp.aff.items': itemsScreen, 'hp.aff.item': itemScreen, 'hp.aff.posts': postsScreen, 'hp.aff.tables': tablesScreen, 'hp.aff.table': tableScreen, 'hp.aff.profile': profileScreen, 'hp.aff.inbox': (e) => inboxScreen(e), 'hp.aff.move': (e) => moveScreen(e) },
+  screens: { 'hp.aff': homeScreen, 'hp.aff.theme': themeScreen, 'hp.aff.make': makeScreen, 'hp.aff.looks': looksScreen, 'hp.aff.look': lookScreen, 'hp.aff.story': storyScreen, 'hp.aff.next': (e) => nextScreen(e), 'hp.aff.ask': async () => askScreen(), 'hp.aff.join': joinScreen, 'hp.aff.paste': pasteScreen, 'hp.aff.items': itemsScreen, 'hp.aff.item': itemScreen, 'hp.aff.posts': postsScreen, 'hp.aff.tables': tablesScreen, 'hp.aff.table': tableScreen, 'hp.aff.profile': profileScreen, 'hp.aff.inbox': (e) => inboxScreen(e), 'hp.aff.move': (e) => moveScreen(e) },
   ops,
 };

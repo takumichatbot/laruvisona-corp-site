@@ -51,5 +51,6 @@ test('業種の3つの一覧が、同じ集合を指している', () => {
     assert.ok(INDUSTRY_DETAIL[id], `${id}: 業種ページの中身が無い`);
   }
   assert.equal(LARUHP_INDUSTRIES.length, 15);
-  assert.equal(choices.length, 15);
+  // 制作画面の選択肢は、公開している業種ページより多い（2026-12-30 から。lib/industries.ts・tests/industries.test.ts）
+  assert.ok(choices.length > LARUHP_INDUSTRIES.length);
 });

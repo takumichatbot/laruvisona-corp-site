@@ -1,4 +1,6 @@
 import type { Block } from '@/types/laruHP';
+import { ALL_INDUSTRIES } from './industries';
+import { ABOUT_TITLE, MORE_INDUSTRIES, type MoreIndustry } from './industry-more';
 
 const makeId = () => `t-${Math.random().toString(36).slice(2)}`;
 const b = (type: Block['type'], data: Record<string, unknown>): Block => ({ id: makeId(), type, data });
@@ -438,7 +440,7 @@ export const INDUSTRY_TEMPLATES: Record<string, IndustryTemplate> = {
       b('heading', { text: '当院の特徴', subtext: '患者様に選ばれる理由', align: 'center' }),
       b('three-col', { col1Icon: '', col1Title: '痛みに配慮した治療', col1Text: '表面麻酔＋極細注射針で、注射の痛みを最小限に抑えた治療を行います', col2Icon: '', col2Title: '最新機器完備', col2Text: 'デジタルレントゲン・口腔内カメラで状態を患者様にわかりやすくご説明', col3Icon: '', col3Title: '予防歯科に注力', col3Text: '定期クリーニング・フッ素塗布で虫歯・歯周病の予防を徹底サポート' }),
       b('services', { heading: '診療メニュー', columns: '3', items: [{ icon: '', title: '一般歯科', description: '虫歯治療・抜歯・詰め物', price: '保険適用' }, { icon: '', title: '審美歯科', description: 'ホワイトニング・セラミック', price: '自費診療' }, { icon: '', title: '小児歯科', description: 'お子様の歯の定期検診・予防', price: '保険適用' }, { icon: '', title: '矯正歯科', description: 'ワイヤー・マウスピース矯正', price: '要相談' }, { icon: '', title: 'インプラント', description: '天然歯に近い人工歯根', price: '自費診療' }, { icon: '', title: '訪問歯科', description: 'ご自宅・施設への往診対応', price: '保険適用' }] }),
-      b('faq', { heading: 'よくある質問', items: [{ q: '初めて受診する場合、何を持参すればいいですか？', a: '健康保険証・医療券（お持ちの方）・お薬手帳をご持参ください。問診票は受付でご記入いただきます。' }, { q: '予約なしでも診てもらえますか？', a: '急患の場合は可能な限り対応いたします。ただし待ち時間が発生する場合がございますので、事前予約をおすすめします。' }, { q: 'クレジットカードは使えますか？', a: '自費診療に限り、主要クレジットカード・PayPayがご利用いただけます。' }] }),
+      b('faq', { heading: 'よくある質問', items: [{ q: '初めて受診する場合、何を持参すればいいですか？', a: 'マイナ保険証か資格確認書・医療券（お持ちの方）・お薬手帳をご持参ください。問診票は受付でご記入いただきます。' }, { q: '予約なしでも診てもらえますか？', a: '急患の場合は可能な限り対応いたします。ただし待ち時間が発生する場合がございますので、事前予約をおすすめします。' }, { q: 'クレジットカードは使えますか？', a: '自費診療に限り、主要クレジットカード・PayPayがご利用いただけます。' }] }),
       b('hours', makeHours('9:00〜12:30 / 14:30〜18:30', '9:00〜13:00')),
       b('booking', { heading: '診療のご予約', subtext: 'ネット予約は24時間受付中。お急ぎの方はお電話ください', serviceTypes: ['一般歯科（虫歯・歯石除去）', '定期検診・クリーニング', '審美・ホワイトニング', '矯正相談（無料）', '急患・痛みがある'], timeSlots: ['9:00', '10:00', '11:00', '14:30', '15:30', '16:30', '17:30'], buttonText: '予約を申し込む', buttonColor: '#0c4a6e', bgColor: '#f0f9ff' }),
       mapBlock,
@@ -490,6 +492,29 @@ export const INDUSTRY_TEMPLATES: Record<string, IndustryTemplate> = {
     ],
   },
 };
+
+/* ── 2026-12-30 に足した業種（IT・介護・製造など。中身は lib/industry-more.ts。節の並びは studio-blueprints が決める） ── */
+const LABEL = new Map(ALL_INDUSTRIES.map((x) => [x.value, x.label]));
+const moreTemplate = (id: string, m: MoreIndustry): IndustryTemplate => {
+  const three = Object.fromEntries(m.features.items.flatMap(([title], i) => [[`col${i + 1}Icon`, ''], [`col${i + 1}Title`, title], [`col${i + 1}Text`, '']]));
+  const open = m.kind === 'shop' || m.kind === 'visit';   // 来てもらう仕事には、営業時間と地図を置く
+  return {
+    label: LABEL.get(id) ?? id, emoji: '', colorScheme: 'professional-blue', bgColor: '#1e3a5f', schemaType: m.schema,
+    seoTitleTemplate: '{name} | {area}', designStyle: 'modern', fontFamily: 'noto',
+    blocks: [
+      b('hero', { heading: '{name}', subheading: '', ctaText: 'お問い合わせ', ctaLink: '#contact', bgColor: '#1e3a5f', textColor: '#ffffff' }),
+      b('heading', { text: ABOUT_TITLE[m.kind], subtext: '', align: 'center' }),
+      b('paragraph', { text: '{description}', align: 'center' }),
+      b('services', { heading: m.services.title, columns: '3', items: m.services.items.map(([title]) => ({ icon: '', title, description: '', price: '' })) }),
+      b('heading', { text: m.features.title, subtext: '', align: 'center' }),
+      b('three-col', three),
+      ...(open ? [b('hours', { ...makeHours(), ...(m.hours ? { heading: m.hours } : {}) }), mapBlock] : []),
+      b('faq', { heading: 'よくある質問', items: m.faq.map((q) => ({ q, a: '' })) }),
+      contactBlock,
+    ],
+  };
+};
+for (const [id, m] of Object.entries(MORE_INDUSTRIES)) INDUSTRY_TEMPLATES[id] = moreTemplate(id, m);
 
 export function getTemplateForIndustry(industry: string): IndustryTemplate | null {
   return INDUSTRY_TEMPLATES[industry] ?? null;

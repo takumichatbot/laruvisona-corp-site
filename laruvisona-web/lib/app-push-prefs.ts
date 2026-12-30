@@ -8,7 +8,7 @@ export const PUSH_KINDS = [
   { kind: 'booking', service: 'call', label: '予約（電話・チャット）' },
   { kind: 'needs_human', service: 'chat', label: 'チャットの担当者への知らせ' },
   { kind: 'form', service: 'chat', label: 'Web フォームの受付' },
-  { kind: 'article_ready', service: 'seo', label: 'SEO の記事ができた' },
+  { kind: 'article_ready', service: 'seo', label: '記事ができた・もうすぐ公開（SEO・ブログ）' },
   { kind: 'hp_contact', service: 'hp', label: 'HP の問い合わせ' },
   { kind: 'hp_booking', service: 'hp', label: 'HP の予約' },
   { kind: 'hp_order', service: 'hp', label: 'HP の注文' },

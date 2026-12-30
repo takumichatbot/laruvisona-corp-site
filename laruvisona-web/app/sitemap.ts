@@ -36,6 +36,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // 会社サイト
     { url: base, lastModified: now, changeFrequency: 'monthly', priority: 1.0 },
 
+    // アプリ「LARU」の紹介（電話・チャット・HP・SEO を、ひとつのアプリで）
+    { url: `${base}/app`, lastModified: now, changeFrequency: 'monthly', priority: 0.9 },
+
     // ロゴについて（ブランド）
     { url: `${base}/brand`, lastModified: now, changeFrequency: 'yearly', priority: 0.5 },
 

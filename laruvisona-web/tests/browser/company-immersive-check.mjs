@@ -99,7 +99,7 @@ try {
     check(
       `${width}: client attribution`,
       (await p.locator("[role=tabpanel]").innerText()).includes(
-        "クライアントのサービス開発",
+        "受託開発（クライアントのサービス）",
       ),
     );
     await p.locator("#tab-hp").focus();

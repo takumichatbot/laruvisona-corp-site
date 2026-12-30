@@ -8,6 +8,7 @@
 /* 記事の写真は、選んだ URL のまま確かめる */
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { slotText } from '@/lib/affiliate/auto';
 import type { AdTable } from '@/lib/affiliate/data';
 import { cardHtml, tableHtml } from '@/lib/affiliate/render';
 import { careWords } from '@/lib/affiliate/care';
@@ -25,7 +26,7 @@ import { TableSheet } from './Table';
 import { Care, CardStyle, Copy, Err, Field, Go, num, s, Say, send, Sheet, Text, useAffiliate, Wait } from './kit';
 import e from './editor.module.css';
 
-export type SavedPost = { id: string; title: string; content: string | null; category: string | null; image_url: string | null; published: boolean | null; published_at: string | null };
+export type SavedPost = { id: string; title: string; content: string | null; category: string | null; image_url: string | null; published: boolean | null; published_at: string | null; /** 公開する時刻を決めてある下書き（自動で投稿・記事の予定） */ scheduled_at?: string | null };
 type Meta = { title: string; category: string; image: string; date: string };
 type Kept = { at: number; meta: Meta; content: string };
 const today = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -137,12 +138,14 @@ export default function PostEditor({ siteId, postId, categories = [], start, onC
   async function save(publish?: boolean) {
     if (!meta.title.trim()) { setError('題を入れてください。'); setPop(''); return; }
     setBusy(publish === true ? 'publish' : publish === false ? 'back' : 'save'); setError('');
-    const body: Record<string, unknown> = { title: meta.title.trim(), content: content || null, category: meta.category.trim() || null, image_url: meta.image || null, published_at: new Date(`${meta.date || today()}T00:00:00Z`).toISOString(), ...(publish === undefined ? (post ? {} : { published: false }) : { published: publish }) };
+    // 公開する時刻を待たずに、いま公開する：日付も、きょうに
+    const waiting = !!post?.scheduled_at, early = publish === true && waiting && meta.date > today();
+    const body: Record<string, unknown> = { title: meta.title.trim(), content: content || null, category: meta.category.trim() || null, image_url: meta.image || null, published_at: new Date(`${early ? today() : meta.date || today()}T00:00:00Z`).toISOString(), ...(publish === undefined ? (post ? {} : { published: false }) : { published: publish }), ...(waiting && publish !== undefined ? { scheduled_at: null } : {}) };
     const r = await send<{ post: SavedPost }>(post ? `/api/posts/${post.id}` : `/api/sites/${siteId}/posts`, body, post ? 'PATCH' : 'POST');
     setBusy('');
     if (!r.ok) { setError(r.error); setPop(''); return; }
     writeKept(key, null); put(r.data.post); setPop(''); setOld(null);
-    const say = publish === true ? (view && !view.site.published ? '記事を公開にしました。サイトを公開すると、見てもらえます。' : '公開しました。') : publish === false ? '下書きに戻しました。' : live ? '保存しました。サイトにも出ています。' : '下書きに保存しました。';
+    const say = publish === true ? (view && !view.site.published ? '記事を公開にしました。サイトを公開すると、見てもらえます。' : '公開しました。') : publish === false ? '下書きに戻しました。' : live ? '保存しました。サイトにも出ています。' : waiting ? `保存しました。${slotText(post!.scheduled_at!)} に公開します。` : '下書きに保存しました。';
     tell(say); onSaved(r.data.post, say);
   }
   const leave = () => { if (dirty && !asking) { setAsking(true); return; } onClose(); };
@@ -167,10 +170,10 @@ export default function PostEditor({ siteId, postId, categories = [], start, onC
     <dialog ref={dlg} className={e.page} aria-label="記事を書く" onCancel={(ev) => { ev.preventDefault(); if (pop) setPop(''); else leave(); }}>
       <header className={e.head}>
         <button type="button" className={s.b3} onClick={leave}>‹　戻る</button>
-        <span className={e.state}>{!ready ? '' : `${live ? '公開中' : post ? '下書き' : '新しい記事'}・${num(chars)} 字${dirty ? '・まだ保存していません' : ''}`}</span>
+        <span className={e.state}>{!ready ? '' : `${live ? '公開中' : post?.scheduled_at ? `${slotText(post.scheduled_at)} に公開` : post ? '下書き' : '新しい記事'}・${num(chars)} 字${dirty ? '・まだ保存していません' : ''}`}</span>
         {ready && !readonly && <div className={e.go}><Go kind={3} onClick={() => open('set')}>設定</Go>{live
           ? <Go busy={busy === 'save'} disabled={!dirty} onClick={() => void save()}>保存する</Go>
-          : <><Go kind={2} busy={busy === 'save'} disabled={!dirty && !!post} onClick={() => void save()}>下書きに保存</Go>{admin && <Go disabled={!!busy} onClick={() => open('publish')}>公開する</Go>}</>}</div>}
+          : <><Go kind={2} busy={busy === 'save'} disabled={!dirty && !!post} onClick={() => void save()}>{post?.scheduled_at ? '保存する' : '下書きに保存'}</Go>{admin && <Go disabled={!!busy} onClick={() => open('publish')}>公開する</Go>}</>}</div>}
       </header>
       {asking && <div className={e.bar} role="alert"><p>まだ保存していません。</p><Go kind={2} onClick={() => { writeKept(key, null); onClose(); }}>保存しないで閉じる</Go><Go onClick={() => setAsking(false)}>続ける</Go></div>}
       {old && <div className={e.bar} role="status"><p>前に書きかけたものが、残っています（{new Date(old.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}）。</p><Go kind={2} onClick={() => { writeKept(key, null); setOld(null); }}>消す</Go><Go onClick={() => { const l = toBlocks(old.content); setMeta(old.meta); setBlocks(l.length ? l : [{ id: blockId(), k: 'p', text: '' }]); setOld(null); }}>続きから書く</Go></div>}

@@ -5,6 +5,7 @@
 */
 import { customerItems, followOver } from '@/lib/contact-contract';
 import { REPLY_STATUS, replyFailed, repliesOf } from '@/lib/contact-replies';
+import { rosterApp, rosterPersonApp, rosterRows, type RosterSeen } from '@/lib/roster';
 import { linkedInbox } from '@/lib/site-form';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
@@ -19,6 +20,8 @@ export type Contact = {
   type: string | null; read: boolean | null; created_at: string | null;
   crm_status: CrmStatus | null; crm_tags: string[] | null; crm_note: string | null; crm_followup_at: string | null;
   extra_fields: Record<string, unknown> | null;
+  /** 「お客さま」の名簿での番号。付いていれば、タグ・メモ・連絡する日は名簿で見る（ここには出さない。lib/roster.ts） */
+  roster?: string;
 };
 
 export const STATUS_LABEL: Record<CrmStatus, string> = { new: '新規', in_progress: '対応中', done: '完了', lost: '失注' };
@@ -55,7 +58,10 @@ const DELIVERY = new Set(['owner_email_status', 'customer_email_status', 'line_s
 
 export const statusOf = (c: Contact): CrmStatus => (c.crm_status && c.crm_status in STATUS_LABEL ? c.crm_status : 'new');
 const typeLabel = (c: Contact) => (c.type === 'booking' ? '予約' : '問い合わせ');
-export const overdue = (c: Contact, now: Date) => followOver(c, now);
+/** 連絡する日を過ぎている（名簿に移した分は、名簿が知らせる） */
+export const overdue = (c: Contact, now: Date) => !c.roster && followOver(c, now);
+/** 選べる対応状態。「失注」はその方の段階なので、名簿を使う問い合わせでは、前に付けた分にだけ出す */
+const statesFor = (keepLost: boolean) => Object.entries(STATUS_LABEL).filter(([k]) => k !== 'lost' || keepLost).map(([value, label]) => ({ value, label }));
 
 /** 通知メールが届いていないときの知らせ（Web の画面と同じ文） */
 export function deliveryWarning(extra: Record<string, unknown> | null | undefined): string {
@@ -71,10 +77,12 @@ export function deliveryWarning(extra: Record<string, unknown> | null | undefine
     : 'この問い合わせの通知メールを送れませんでした。この画面には残っているので、ここから返信してください。';
 }
 
-export async function contactsOf(e: Env, site: string): Promise<Contact[]> {
+/** roster：お客さまの名簿（LARU で 1 つ）を使える会社か */
+export async function contactsAnd(e: Env, site: string): Promise<{ all: Contact[]; roster: boolean }> {
   const d = need(await e.api('GET', `/api/contacts?siteId=${encodeURIComponent(site)}&limit=1000`), '問い合わせを読み込めませんでした。');
-  return Array.isArray(d.contacts) ? d.contacts as Contact[] : [];
+  return { all: Array.isArray(d.contacts) ? d.contacts as Contact[] : [], roster: d.roster === true };
 }
+export const contactsOf = async (e: Env, site: string): Promise<Contact[]> => (await contactsAnd(e, site)).all;
 async function contactOf(e: Env, site: string, id: string): Promise<Contact> {
   if (!isUuid(id)) throw notFound('この問い合わせは、見つかりませんでした。');
   const c = (await contactsOf(e, site)).find((x) => x.id === id);
@@ -100,7 +108,7 @@ function rowOf(c: Contact, site: string, now: Date): Row {
 async function listScreen(e: Env): Promise<Screen> {
   const site = siteIdOf(e);
   // 問い合わせの欄を LARUbot とつないでいるサイトか（届いた分は、この一覧には入らない）
-  const [all, linked] = await Promise.all([contactsOf(e, site), e.ctx.scope.mode === 'larubot' ? listSites(e).then((l) => !!linkedInbox(l.find((s) => s.id === site)?.settings_json), () => false) : false]);
+  const [{ all, roster }, linked] = await Promise.all([contactsAnd(e, site), e.ctx.scope.mode === 'larubot' ? listSites(e).then((l) => !!linkedInbox(l.find((s) => s.id === site)?.settings_json), () => false) : false]);
   const q = (e.params.q ?? '').trim().toLowerCase();
   const status = e.params.status && e.params.status in STATUS_LABEL ? e.params.status as CrmStatus : '';
   const type = e.params.type === 'contact' || e.params.type === 'booking' ? e.params.type : '';
@@ -109,7 +117,7 @@ async function listScreen(e: Env): Promise<Screen> {
     (!status || statusOf(c) === status)
     && (!type || (c.type === 'booking' ? 'booking' : 'contact') === type)
     && (!follow || overdue(c, e.now))
-    && (!q || [c.name, c.email, c.phone, c.message, ...(c.crm_tags ?? []), ...customerItems(c.extra_fields).map((x) => x.value)].some((x) => typeof x === 'string' && x.toLowerCase().includes(q))));
+    && (!q || [c.name, c.email, c.phone, c.message, ...(c.roster ? [] : c.crm_tags ?? []), ...customerItems(c.extra_fields).map((x) => x.value)].some((x) => typeof x === 'string' && x.toLowerCase().includes(q))));
   const from = Math.max(0, Number.parseInt(e.params.before ?? '0', 10) || 0);
   const page = shown.slice(from, from + PAGE);
   const write = canWrite(e.ctx);
@@ -128,7 +136,8 @@ async function listScreen(e: Env): Promise<Screen> {
       { label: '未読', value: String(unread) },
       { label: '新規', value: String(all.filter((c) => statusOf(c) === 'new').length), ...only({ status: 'new' }) },
       { label: '対応中', value: String(all.filter((c) => statusOf(c) === 'in_progress').length), ...only({ status: 'in_progress' }) },
-      { label: 'フォロー期限', value: String(due), ...(due ? only({ follow: 'due' }) : {}) },
+      // 名簿を使う会社：連絡する日は、名簿にある（HP に残っている分があるときだけ出す）
+      ...(roster && !due ? [] : [{ label: 'フォロー期限', value: String(due), ...(due ? only({ follow: 'due' }) : {}) }]),
     ] });
   }
   blocks.push({
@@ -137,7 +146,7 @@ async function listScreen(e: Env): Promise<Screen> {
     counts: { all: all.length, shown: shown.length, unread },
     search: { key: 'q', placeholder: '名前・メール・内容でさがす', value: e.params.q ?? '' },
     filters: [
-      { key: 'status', label: '対応状態', value: status, options: [{ value: '', label: 'すべての状態' }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))] },
+      { key: 'status', label: '対応状態', value: status, options: [{ value: '', label: 'すべての状態' }, ...statesFor(!roster || all.some((c) => statusOf(c) === 'lost'))] },
       { key: 'type', label: '種類', value: type, options: [{ value: '', label: 'すべて' }, { value: 'contact', label: '問い合わせ' }, { value: 'booking', label: '予約' }] },
       ...(due ? [{ key: 'follow', label: 'フォロー', value: follow ? 'due' : '', options: [{ value: '', label: 'すべて' }, { value: 'due', label: `期限が来ている（${due}）` }] }] : []),
     ],
@@ -210,7 +219,19 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
   if (c.phone) reply.push({ label: '電話をかける', open: { tel: c.phone } });
   if (write && (c.message ?? '').trim().length >= 10) reply.push({ label: 'AI で要約する', method: 'POST', path: doPath('contacts.summarize', { site, id: c.id }), ai: true });
   if (reply.length) blocks.push({ type: 'buttons', items: reply });
-  if (write) {
+  // お客さまの名簿：その方の、いまの段階・タグ・次に連絡する日と、名簿で開くボタン（読めなくても、ボタンは出す）
+  if (c.roster) {
+    const r = await e.api('GET', `/api/contacts/roster?id=${encodeURIComponent(c.id)}`).catch(() => null), seen = r?.ok ? r.data?.seen as RosterSeen | null : null, rows = rosterRows(seen), newApp = (e.ver ?? 1) >= 4;
+    if (rows.length) blocks.push({ type: 'kv', title: 'お客さまの名簿', rows });
+    const away = seen?.here === false;
+    if (newApp) blocks.push({ type: 'buttons', items: [away ? { label: 'お客さまの名簿を開く', open: rosterApp() } : { label: '名簿で開く（メモ・タグ・次に連絡する日）', open: rosterPersonApp(c.roster) }] });
+    else blocks.push({ type: 'note', tone: 'info', text: 'この方のメモ・タグ・次に連絡する日は、「チャット」→「メニュー」→「お客さま」で付けられます。' });
+    if (write) blocks.push({
+      type: 'form', id: 'crm', title: 'この問い合わせ',
+      fields: [{ key: 'crm_status', label: '対応状態', type: 'select', value: st, required: true, options: statesFor(st === 'lost') }],
+      submit: { label: '保存する', method: 'PATCH', path: doPath('contacts.update', { site, id: c.id }) },
+    });
+  } else if (write) {
     blocks.push({
       type: 'form', id: 'crm', title: '対応の記録',
       fields: [
@@ -226,7 +247,7 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
   if (facts.length) blocks.push({ type: 'kv', title: '通知の記録', rows: facts });
   if (isAdmin(e.ctx)) {
     blocks.push({ type: 'buttons', items: [{ label: '削除する', style: 'danger', method: 'DELETE', path: doPath('contacts.delete', { site, id: c.id }), then: 'back',
-      confirm: { title: 'この問い合わせを削除しますか？', text: '削除すると、元に戻せません。', ok: '削除する' } }] });
+      confirm: { title: 'この問い合わせを削除しますか？', text: `${c.roster ? 'お客さまの名簿からも、この 1 件が消えます。' : ''}削除すると、元に戻せません。`, ok: '削除する' } }] });
   }
   return { screen: 'hp.contact', title: c.name?.trim() || '問い合わせ', sub: `${typeLabel(c)}・${shortTime(c.created_at)}`, blocks };
 }
@@ -313,9 +334,9 @@ const ops: Module['ops'] = {
 };
 
 /** ホームに出す数（未読・フォロー期限）。サイトが決まっていれば、そのサイトだけ */
-export async function contactCounts(e: Env, site: string): Promise<{ total: number; unread: number; due: number }> {
-  const all = await contactsOf(e, site);
-  return { total: all.length, unread: all.filter((c) => c.read === false).length, due: all.filter((c) => overdue(c, e.now)).length };
+export async function contactCounts(e: Env, site: string): Promise<{ total: number; unread: number; due: number; roster: boolean }> {
+  const { all, roster } = await contactsAnd(e, site);
+  return { total: all.length, unread: all.filter((c) => c.read === false).length, due: all.filter((c) => overdue(c, e.now)).length, roster };
 }
 
 export const contactsModule: Module = {

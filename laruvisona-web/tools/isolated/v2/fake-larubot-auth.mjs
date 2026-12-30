@@ -20,6 +20,7 @@ import { createAppData } from './fake-larubot-app-data.mjs';
 import { createAppScreens } from './fake-larubot-app-screens.mjs';
 import { createForms } from './fake-larubot-forms.mjs';
 import { createSiteForms } from './fake-larubot-site-forms.mjs';
+import { createFaq } from './fake-larubot-faq.mjs';
 import { createSchedules } from './fake-larubot-schedules.mjs';
 import { createCustomers } from './fake-larubot-customers.mjs';
 import { createCalendars } from './fake-larubot-calendar.mjs';
@@ -94,6 +95,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
   } });
   // 日程調整のリンクの一覧と、サイトに置く部品（/__test/schedules。fake-larubot-schedules.mjs）
   const schedules = createSchedules({ exists: (cid) => hpApi.exists(cid) });
+  // サイトに出す Q&A（/__test/faq。fake-larubot-faq.mjs）
+  const faqs = createFaq();
   // 「お客さま」の名簿に入れる口（/__test/customers。fake-larubot-customers.mjs）
   const customers = createCustomers({ exists: (cid) => hpApi.exists(cid) });
   // 会社の人の予定表（/__test/calendar。fake-larubot-calendar.mjs）
@@ -356,6 +359,8 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
     // 会社ごとの口（プランの状態・電話・チャット・SEO）。その会社のメンバーだけ
     const [method] = route.split(' ');
     const ctx = { permOf: (cid) => memberOf(u.lbUid, cid)?.perm ?? null };
+    const meet = method === 'GET' && /^\/api\/v1\/companies\/([^/]+)\/meetings$/.exec(url.pathname);
+    if (meet) { const cid = decodeURIComponent(meet[1]), perm = ctx.permOf(cid); return perm ? schedules.meetings(cid, url.searchParams, perm, u.lbUid) : fail(403, 'forbidden'); }
     const viaForms = forms.handle(method, url.pathname, url.searchParams, body, ctx);
     if (viaForms) return viaForms;
     const viaScreens = appScreens.handle(method, url.pathname, url.searchParams, body, ctx);
@@ -540,6 +545,9 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
       }
       if (/^\/(static\/form\.js$|f\/)/.test(url.pathname)) { const p = await siteForms.public(req, url, rawBody); if (p) return p; }
       if (req.method === 'GET' && /^\/(static\/schedule\.js$|meet\/)/.test(url.pathname)) { const p = schedules.public(url.pathname); if (p) return p; }
+      if (req.method === 'GET' && url.pathname.startsWith('/embed/faq/')) { const p = faqs.public(url.pathname); if (p) return p; }
+      if (route === 'POST /__test/faq') return [200, faqs.test(JSON.parse(rawBody || '{}'))];
+      if (route === 'GET /__test/faq') return [200, faqs.state()];
       if (route === 'POST /__test/calendar') return [200, calendars.test(JSON.parse(rawBody || '{}'))];
       if (route === 'GET /__test/calendar') return [200, calendars.state()];
       if (route === 'POST /__test/customers') return [200, customers.test(JSON.parse(rawBody || '{}'))];
@@ -570,7 +578,7 @@ export function createAuthServer({ issuer, loadKeys, verifyAccess, web = null, f
         db.members = [...db.members.filter((m) => !(m.cid === b.cid && m.lbUid === b.lbUid)), { cid: b.cid, lbUid: b.lbUid, perm: b.perm || 'admin' }];
         return [200, { ok: true }];
       }
-      if (route === 'POST /__test/reset') { hpApi.reset(); seo.reset(); appData.reset(); appScreens.reset(); forms.reset(); siteForms.reset(); customers.reset(); calendars.reset(); schedules.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
+      if (route === 'POST /__test/reset') { hpApi.reset(); seo.reset(); appData.reset(); appScreens.reset(); forms.reset(); siteForms.reset(); customers.reset(); calendars.reset(); schedules.reset(); faqs.reset(); db = SEED(); codes.clear(); sessions.clear(); series.clear(); byToken.clear(); fails.clear(); mail.clear(); lastCid.clear(); usedJti.clear(); offsetMs = 0; loseToken = 0; onlyTokens = null; tokenCalls.length = 0; return [200, { ok: true }]; }
       if (url.pathname.startsWith('/api/')) {
         let body = {};
         if (req.method !== 'GET' && req.method !== 'HEAD') { try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { return [400, { error: 'invalid_request' }]; } }

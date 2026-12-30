@@ -1,3 +1,4 @@
+import { industryName } from '@/lib/industries';
 import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteWriteRefusal } from '@/lib/hp-account/scope';
@@ -78,7 +79,7 @@ export async function POST(req: Request) {
   const prompt = `あなたはホームページ設計の専門家です。以下のビジネス情報に最適なブロック構成を提案してください。
 
 ## ビジネス情報
-- 業種: ${industryMap[industry] || industry}
+- 業種: ${industryMap[industry] || industryName(industry) || industry}
 - 店舗名: ${businessName}
 - 説明: ${description || 'なし'}
 - サービス: ${services?.map((s: { name: string }) => s.name).filter(Boolean).join('、') || 'なし'}

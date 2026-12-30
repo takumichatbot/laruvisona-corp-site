@@ -9,6 +9,7 @@ import { COMPANY_PHONE } from '@/lib/company-contact';
 import { DEV_PRICES as P, yen } from '@/lib/dev-prices';
 import DevEstimate from '@/components/company/DevEstimate';
 import EstimateCarry from '@/components/company/EstimateCarry';
+import { FLASTAL_OPERATOR, WORK_KIND } from '@/lib/work-kind';
 
 /*
   検索結果で「何を頼めるか」が題と説明で読めるようにする（2026-10-06）。
@@ -137,7 +138,7 @@ const SERVICES: {
 
 // 用途ごとの専用ページ（自社サービス）。会社サイトでは説明を重ねず、ここから送る。
 const PRODUCT_ROUTES = [
-  { need: 'AIチャットボットで問い合わせに応対したい', name: 'LARUbot（larubot.tokyo）', href: 'https://larubot.tokyo' },
+  { need: 'AIチャットボットで問い合わせに応対したい', name: 'LARUbot（larubot.tokyo）', href: 'https://larubot.tokyo/larubot' },
   // LARU OS は LARUbot の機能（単独の商品ではない）。2026-10-22 に専用ページ（画面・使い方・対象プラン）を公開
   { need: 'Webで受けた相談を、担当者が引き継いで続けたい', name: '相談の続き・返信のお知らせ（LARU OS）・LARUbotの機能', href: 'https://larubot.tokyo/laru-os' },
   { need: '会社の電話をAIに受けてほしい', name: 'LARU CALL（ラルコール）・AI電話受付・LARUbotとは別サービス', href: 'https://larubot.tokyo/laru-call' },
@@ -215,14 +216,14 @@ const BUILT: {
 }[] = [
   {
     name: 'LARUbot',
-    role: '自社プロダクト（企画・開発・運用）',
+    role: WORK_KIND.own.role,
     desc: 'AIが問い合わせに応対し、顧客情報と案件を記録する法人向けサービス。企画・開発・運用まですべて自社で行っています。外部サービス（決済・メール・カレンダー・チャット）との連携にも対応。',
     tags: ['Python', 'Flask', 'PostgreSQL', 'AI連携', 'マルチテナント構成'],
-    link: { href: 'https://larubot.tokyo', label: 'larubot.tokyo を見る', external: true },
+    link: { href: 'https://larubot.tokyo/larubot', label: 'LARUbot を見る', external: true },
   },
   {
     name: 'LARU HP',
-    role: '自社プロダクト（企画・開発・運用）',
+    role: WORK_KIND.own.role,
     desc: '業種情報を入力するだけで、AIがホームページを自動生成する自社SaaS。ビジュアルエディタ・SEO自動最適化まで自社開発しています。',
     tags: ['Next.js', 'React', 'TypeScript', '生成AI連携'],
     link: { href: 'https://laruhp.com/', label: 'LARU HP を見る', external: true },
@@ -230,7 +231,7 @@ const BUILT: {
   {
     // LARU CALL（AI電話受付）。文言は販売ページ（larubot.tokyo）の事実だけ。詳細・申込は向こうの 1 か所に寄せる。
     name: 'LARU CALL',
-    role: '自社プロダクト（企画・開発・運用）',
+    role: WORK_KIND.own.role,
     desc: 'AIが会社の電話に出て、ご用件・お名前・折り返し先を受け付け、担当者へ知らせる法人向けサービス。電話回線（SIP）と音声AIの接続、受付の記録、決済まで自社で開発・運用しています。月額5,980円（税別）から。',
     tags: ['Python', 'Flask', 'PostgreSQL', 'Twilio / SIP', '音声AI連携', 'Stripe'],
     link: { href: 'https://larubot.tokyo/laru-call', label: 'LARU CALL を見る', external: true },
@@ -238,8 +239,8 @@ const BUILT: {
   {
     // iOSアプリはまだ出していない。出していないものを実績に書かない。
     name: 'FLASTAL',
-    role: 'クライアントのサービス開発',
-    desc: 'フラワースタンドを贈るためのクラウドファンディングサービス。画面の実装から決済、公開後の運用まで担当しています。',
+    role: WORK_KIND.client.role,
+    desc: `フラワースタンドを贈るためのクラウドファンディングサービス。運営は${FLASTAL_OPERATOR}（クライアント）で、当社は画面の実装から決済、公開後の運用までを担当しています。`,
     tags: ['Next.js', 'Stripe決済', 'PostgreSQL'],
     link: { href: 'https://www.flastal.com', label: 'FLASTAL を見る', external: true },
   },
@@ -249,13 +250,16 @@ const BUILT: {
 // 身内・関係会社はここに入れない。読む人には見分けがつかず、
 // あとで分かったときに、他の記載まで疑われるため。
 // 効果の数値はまだ計測していないため、書けるのは「何に使われているか」まで。
-// 数字が取れた時点で metrics を足す。取れていない数字は書かない。
+// 数字が取れた時点で metrics を足す（下に、大きく出る）。取れていない数字は書かない。
+// 数字には、いつからいつまでを、どう測ったかを必ず添える（how）。先方の確認をもらってから載せる。
 const CASE_STUDIES: {
   company: string;
   product: string;
   field: string;
   area: string;
   body: string;
+  /** 測った結果。例：{ label: '1 件の記録にかかる時間', value: '6 分 → 2 分', how: '2027 年 1 月の 20 件を、担当の方が記録（導入前は聞き取り）' } */
+  metrics?: { label: string; value: string; how: string }[];
 }[] = [
   {
     company: '日本エンドレス株式会社',
@@ -612,6 +616,17 @@ export default function ServicesPage() {
                     <h3 className="text-xl font-bold mb-2">{c.company}</h3>
                     <p className="text-slate-400 text-xs leading-relaxed mb-4">{c.field}</p>
                     <p className="text-slate-300 text-sm leading-relaxed">{c.body}</p>
+                    {!!c.metrics?.length && (
+                      <dl className="mt-6 grid gap-3">
+                        {c.metrics.map(m => (
+                          <div key={m.label} className="rounded-xl border border-blue-400/20 bg-blue-500/5 px-4 py-3.5">
+                            <dt className="text-slate-400 text-xs">{m.label}</dt>
+                            <dd className="m-0 mt-1 text-xl font-bold text-white">{m.value}</dd>
+                            <dd className="m-0 mt-1.5 text-[11px] leading-relaxed text-slate-500">測り方：{m.how}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
                     <span className="mt-auto pt-5 text-slate-500 text-[11px]">{c.area}</span>
                   </div>
                 ))}

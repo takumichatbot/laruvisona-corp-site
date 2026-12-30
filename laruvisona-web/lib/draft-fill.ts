@@ -9,10 +9,12 @@
 */
 import type { Block, Page } from '@/types/laruHP';
 import { FACT_LABEL, normalizeBusinessFacts, publicContactFacts } from '@/lib/business-facts';
+import { MORE_INDUSTRIES } from '@/lib/industry-more';
 import { applyImport, priceParts } from '@/lib/migration-apply';
 import { isPlaceholderText } from '@/lib/placeholder-text';
 import { readinessTargets, sectionName } from '@/lib/readiness-targets';
 import { cleanIncomingText } from '@/lib/safe-markup';
+import { faqFromLaru } from '@/lib/site-faq';
 import { unsupportedClaims } from '@/lib/studio-ai';
 
 /* ── 聞くこと（どれも任意。1 つ以上） ── */
@@ -44,6 +46,7 @@ const SERVICE_EXAMPLE: Record<string, string> = {
   hotel: '例：和室 1 泊 2 食 18,000 円から、日帰りの温泉、少人数の宴会',
   wedding: '例：少人数の式と会食（10 名まで）、前撮り、二次会だけのプラン',
   accounting: '例：毎月の帳簿と決算、個人の確定申告 55,000 円から、会社の設立の相談',
+  ...Object.fromEntries(Object.entries(MORE_INDUSTRIES).map(([id, m]) => [id, m.fill])),
 };
 const EXAMPLE: Record<Exclude<FillKey, 'services'>, string> = {
   strength: '例：一人で受けているので、はじめから終わりまで同じ人が担当します',
@@ -129,7 +132,7 @@ export function fillPlan(pages: Page[], siteName = ''): FillPlan {
       }
       const mine = targets.filter((t) => t.pageId === page.id && t.blockId === b.id && !/^(?:alt|bgImageAlt)$/.test(t.field));
       if (!mine.length) return;
-      const list = LIST_KEY[b.type];
+      const list = faqFromLaru(b) ? undefined : LIST_KEY[b.type];
       const rows = list && Array.isArray(data[list.key]) ? data[list.key] as Data[] : [];
       if (list && rows.length && rows.every((r) => isPlaceholderText(r?.[list.name]))) { lists.push({ id: `l${lists.length + 1}`, pageId: page.id, blockId: b.id, type: b.type as ListType, section }); add(); }
       for (const t of mine) {
@@ -361,6 +364,7 @@ function clearBlock(b: Block): Block | null {
     }
     return left ? { ...b, data: next as Block['data'] } : null;
   }
+  if (faqFromLaru(b)) return { ...b, data: { ...next, heading: cut(data.heading) } as Block['data'] };
   const list = LIST_KEY[b.type] ?? (b.type === 'tabs' ? { key: 'items', name: 'body' } : b.type === 'team' ? { key: 'items', name: 'name' } : null);
   if (list && Array.isArray(data[list.key])) {
     const rows = (data[list.key] as Data[]).filter((r) => r && !isPlaceholderText(r[list.name]) && !(b.type === 'faq' && isPlaceholderText(r.a)))

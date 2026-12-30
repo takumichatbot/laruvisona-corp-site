@@ -61,7 +61,7 @@ test('laruhp.com：トップの題に「ホームページ作成」とブラン�
 test('laruvisona.jp/services：題に頼める内容。自社サービスで済む相談は専用ページへ（同じ説明を複製しない）', () => {
   const s = read('app/services/page.tsx');
   assert.match(s, /title: '受託開発サービスと料金｜ホームページ制作・システム修理・業務システム \| 株式会社LaruVisona'/);
-  for (const href of ['https://larubot.tokyo', 'https://larubot.tokyo/laru-call', 'https://laruhp.com/', 'https://larubot.tokyo/laru-seo']) {
+  for (const href of ['https://larubot.tokyo/larubot', 'https://larubot.tokyo/laru-call', 'https://laruhp.com/', 'https://larubot.tokyo/laru-seo']) {
     assert.ok(s.includes(`href: '${href}'`), `${href} への行き先が無い`);
   }
   // 狙わないと決めたビッグワードを題・説明に入れていない

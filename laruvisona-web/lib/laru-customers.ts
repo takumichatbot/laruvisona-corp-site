@@ -7,6 +7,7 @@
   ・メールアドレスも電話番号も無い方は、名簿に入れられないので送らない
   ここは形だけ。読む・送るは lib/hp-account/customers-sync.ts
 */
+import { followDay, foldCrm } from './contact-contract';
 import { isHeldName } from './scheduling/ai-booking';
 import { dateLabel, jstDay } from './scheduling/config';
 import { BLOCK } from './scheduling/shop-booking';
@@ -17,7 +18,12 @@ export type CustomerItem = {
   name?: string; email?: string; phone?: string; company?: string;
   /** 名簿の「これまで」に出る 1 行・金額（円）・HP の管理画面のその 1 件 */
   title?: string; amount?: number; url?: string; cancelled?: true;
+  /** お知らせのメールを、送ってよいか（HP で止めた：false・もう一度登録した：true。書かなければ、いまのまま。lib/mail-stop.ts） */
+  mail?: boolean;
+  /** HP の問い合わせに付けていた段階・タグ・メモ・連絡する日を、名簿へ移す（「Web の返事 22」の 1 章の 5）。会社の人が名簿で変えた物は変わらない。何度送っても同じ */
+  move?: CustomerMove;
 };
+export type CustomerMove = { stage?: string; tags?: string[]; memo?: string; follow?: string };
 
 type Row = Record<string, unknown>;
 const objOf = (v: unknown): Row => (v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {});
@@ -47,6 +53,19 @@ export function inquiryItem(r: Row, base: string): CustomerItem | null {
   return item({ ref: `contact:${r.id}`, kind: booking ? 'booking' : 'inquiry', at: r.created_at, name: r.name, email: r.email, phone: r.phone, company,
     title: `${head}${kind ? `（${kind}）` : ''}${said ? `：${said}` : ''}`, url: page(base, 'contacts', { site: String(r.site_id), id: String(r.id) }) });
 }
+/**
+ * 引っ越しで送る中身。無ければ undefined
+ *   段階：対応中・失注は、同じ名前で。「完了」は、その問い合わせが済んだ印（成約かどうかは分からない）なので送らない。HP の問い合わせに、そのまま残る
+ *   連絡する日：済んだ・失注の問い合わせの分は、もう数えていない日なので送らない
+ */
+export function moveOf(r: Row): CustomerMove | undefined {
+  const c = foldCrm(r as { crm_status?: string | null; crm_note?: string | null; crm_followup_at?: string | null; extra_fields?: unknown }), state = c.crm_status ?? 'new';
+  const tags = (Array.isArray(r.crm_tags) ? r.crm_tags : []).map((t) => text(t, 40)).filter(Boolean), memo = typeof c.crm_note === 'string' ? Array.from(c.crm_note.trim()).slice(0, MOVE_MEMO).join('') : '', follow = state === 'done' || state === 'lost' ? '' : followDay(c.crm_followup_at);
+  const out: CustomerMove = { ...(state === 'in_progress' ? { stage: '対応中' } : state === 'lost' ? { stage: '失注' } : {}), ...(tags.length ? { tags } : {}), ...(memo ? { memo } : {}), ...(follow ? { follow } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+/** 名簿のメモに入る長さ。これより長いメモは、HP の問い合わせにも残して見せる */
+export const MOVE_MEMO = 2000;
 /** 予約。支払いを待っているあいだ・期限が切れたものは、まだ（もう）予約ではないので送らない。お店が入れた「受け付けない時間」も、人ではないので送らない */
 export function appointmentItem(r: Row, base: string): CustomerItem | null {
   if ((r.status !== 'confirmed' && r.status !== 'canceled') || r.service_id === BLOCK) return null;

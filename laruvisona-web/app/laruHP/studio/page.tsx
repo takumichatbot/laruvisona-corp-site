@@ -19,6 +19,7 @@ import { readDesignChoice, saveDesignChoice, clearDesignChoice } from '@/lib/des
 import Link from 'next/link';
 import { exportToHTML } from '@/lib/html-export';
 import { affOnly, NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
+import { previewNews, type NewsRow } from '@/lib/news-list';
 import { hasSchedule, installSchedule } from '@/lib/scheduling/setup';
 import { useBookingState } from '@/components/studio/useBookingState';
 import QuickBarPanel from '@/components/studio/QuickBarPanel';
@@ -33,10 +34,13 @@ import {
   BLOCK_DEFS, BLOCK_GUIDES, INDUSTRY_CHOICES, blockLabel, defaultBlockData, fieldShown, fieldValue, isPhotoList, optionsOf,
   type FieldDef, type IntakeAnswers,
 } from '@/lib/studio-schema';
+import { cleanTrade, industryName, OTHER_INDUSTRY, tradeOf } from '@/lib/industries';
 import ContactDelivery, { useContactForms, useFormSamples } from '@/components/studio/ContactDelivery';
 import { linkedVia, previewLaruForm } from '@/lib/site-form';
 import { meetingsLive, previewMeetings } from '@/lib/meetings';
 import MeetingPick, { useMeetings } from '@/components/studio/MeetingPick';
+import FaqSource, { useSiteFaq } from '@/components/studio/FaqSource';
+import { faqFromLaru, previewFaq } from '@/lib/site-faq';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { readProfile } from '@/lib/hp-account/web-data';
 import { hasServiceAccess } from '@/lib/subscription-access';
@@ -762,6 +766,7 @@ function StudioInner() {
   const [heldDraft, setHeldDraft] = useState<StudioDraft | null>(null);
   /** 保存されている業種（読み込んだ値）。控えや既定値で上書きしない */
   const serverIndustry = useRef('');
+  const serverTrade = useRef('');   // 保存してある「自分で書いた業種」
   /** 保存されている「検索に出さない」設定（SEO設定画面で変える）。未保存のサイトは null */
   const [savedNoIndex, setSavedNoIndex] = useState<boolean | null>(null);
   const [businessInfo, setBusinessInfo] = useState<unknown>(null);
@@ -949,9 +954,9 @@ function StudioInner() {
         /* 業種は保存されている値だけを使う。無い・知らない値の以前のサイトは不明のまま
            （見た目や店名から推測して書き込まない。案内は共通のものになる） */
         const knownIndustry = INDUSTRY_CHOICES.some(c => c.value === s.industry) ? String(s.industry) : '';
-        serverIndustry.current = knownIndustry;
+        serverIndustry.current = knownIndustry; serverTrade.current = knownIndustry === OTHER_INDUSTRY ? tradeOf(st) : '';
         setSavedNoIndex(st.noIndex === true);
-        setIntake(prev => ({ ...prev, industry: knownIndustry }));
+        setIntake(prev => ({ ...prev, industry: knownIndustry, trade: serverTrade.current }));
         setPublishedAt(s.published ? (s.updated_at as string) : null);
         publicSiteRef.current = {
           slug: (s.slug as string | null) ?? null,
@@ -1032,6 +1037,18 @@ function StudioInner() {
   /* ── 打ち合わせの予約：LARUbot の日程調整のリンク（components/studio/MeetingPick.tsx） ── */
   const meetings = useMeetings(blocks.some(b => b.id === selectedId && (b.type === 'meeting' || (b.type === 'contact' && linkedVia(b.data)))));
 
+  /* ── よくある質問：LARUbot の Q&A から出す節があるとき、いま出ている質問を読む（components/studio/FaqSource.tsx） ── */
+  const faq = useSiteFaq(siteId, blocks.some(faqFromLaru)), faqItems = faq.answer?.items;
+
+  /* ── 記事の一覧の節：公開中の記事を、公開したときと同じ形で見せる（lib/news-list.ts） ── */
+  const listsNews = blocks.some((b) => b.type === 'news'), [news, setNews] = useState<{ id: string; rows: NewsRow[] }>({ id: '', rows: [] });
+  useEffect(() => {
+    if (!listsNews || !siteId || news.id === siteId) return;
+    let alive = true;
+    void fetch(`/api/sites/${siteId}/posts?for=preview`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { posts: [] })).catch(() => ({ posts: [] })).then((d: { posts?: NewsRow[] }) => { if (alive) setNews({ id: siteId, rows: d.posts ?? [] }); });
+    return () => { alive = false; };
+  }, [listsNews, siteId, news.id]);
+
   /* ── プレビューのHTML ── */
   const [previewHtml, setPreviewHtml] = useState('');
   useEffect(() => {
@@ -1039,7 +1056,7 @@ function StudioInner() {
     const t = setTimeout(() => {
       try {
         // LARUbot とつないだ問い合わせの欄は、つないだあとの見た目で出す（lib/site-form.ts）
-        setPreviewHtml(showPage(previewMeetings(previewLaruForm(exportToHTML(
+        setPreviewHtml(showPage(previewFaq(previewNews(previewMeetings(previewLaruForm(exportToHTML(
           site.pages,
           site.pages[0]?.seo || EMPTY_SEO,
           /* 検索エンジンへの指示（noindex）は SEO設定画面で変える値。制作画面では編集しないので
@@ -1047,13 +1064,13 @@ function StudioInner() {
           { ...toExportSettings(site.settings), ...affiliate, ...(site.settings.quickBar?.on && businessInfo ? { businessInfo } : {}), noIndex: savedNoIndex === true } as never,
           site.name || '店名',
           { name: site.name, industry: intake.industry, siteId: siteId || 'studio-preview', slug: '' },
-        ), formSamples)), page.id));
+        ), formSamples)), news.rows), faqItems ?? []), page.id));
       } catch (e) {
         setPreviewHtml(`<p style="font-family:sans-serif;padding:24px">プレビューを作れませんでした: ${String(e)}</p>`);
       }
     }, 140);
     return () => clearTimeout(t);
-  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate, businessInfo]);
+  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate, businessInfo, news.rows, faqItems]);
 
   const keepComparison=()=>{
     if(uploads||!accountResolved)return;
@@ -1132,6 +1149,8 @@ function StudioInner() {
         ...toSavedSettings(s.settings),
         ...(s.settings.businessFacts !== undefined ? { businessFacts: normalizeBusinessFacts(s.settings.businessFacts) } : {}),
         ...(infoPatch.current ? { businessInfo: infoPatch.current } : {}),
+        // 一覧に無い仕事を、自分で書いたとき（選び直したら消す）
+        ...(intake.industry && cleanTrade(intake.trade) !== serverTrade.current ? { trade: intake.industry === OTHER_INDUSTRY ? cleanTrade(intake.trade) : '' } : {}),
       },
       // 本人が選んだ業種が保存済みと違うときだけ送る（不明・未選択のときは送らない）
       ...(siteId && INDUSTRY_CHOICES.some(c => c.value === intake.industry) && intake.industry !== serverIndustry.current
@@ -1190,7 +1209,7 @@ function StudioInner() {
       setConflict(false);
       setSaves(n => n + 1);
       // 保存できた業種を、保存済みの値として覚える（新規作成は作成時に送った業種）
-      if (INDUSTRY_CHOICES.some(c => c.value === intake.industry)) serverIndustry.current = intake.industry;
+      if (INDUSTRY_CHOICES.some(c => c.value === intake.industry)) { serverIndustry.current = intake.industry; serverTrade.current = intake.industry === OTHER_INDUSTRY ? cleanTrade(intake.trade) : ''; }
       setSavedSincePublish(true);
       setRestoredDraft(false);
       /* 送っているあいだに続きを編集していたら、保存済みにはしない。
@@ -1206,7 +1225,7 @@ function StudioInner() {
     } catch (e) {
       setSaveState({ kind: 'failed', message: e instanceof Error ? e.message : '保存できませんでした' });
     }
-  }, [siteId, intake.industry, breakGroup]);
+  }, [siteId, intake.industry, intake.trade, breakGroup]);
 
   // 保存されている内容を、サーバから取り直す。
   // 別の画面や別の端末で直したあと、こちらの画面を最新にそろえるため。
@@ -1642,7 +1661,7 @@ function StudioInner() {
                   {craftTab==='content'&&def.fields.filter(f => fieldShown(f, selected.data as Record<string, unknown>) && !(selected.type === 'contact' && ['via', 'hideCredit', 'afterMeet'].includes(f.key)) && !(selected.type === 'meeting' && f.key === 'link')).filter(f => selected.type !== 'booking' || selected.data.mode !== 'schedule' || !['serviceTypes','timeSlots','buttonText','subtext','stickyCta','stickyCtaText'].includes(f.key)).map(f => (
                     <div key={`${selected.id}:${f.key}`} data-field-key={f.key} data-field-path={f.key} className={fieldFocus===f.key?'se-focused-field':''}>{f.key==='heroVideo'&&<div className="se-motion-heading"><Film size={18}/><div><strong>写真に、空気の動きを。</strong><p>背景動画を重ねられます。写真は代替表示として残ります。</p></div></div>}<Field def={withPicks(f, affiliate)}
                       value={fieldValue(selected, f)}
-                      onChange={v => updateBlockData(selected.id, f.key, v)} /><JumpGuide path={f.key} />{(f.type==='text'||f.type==='multiline')&&<FactSuggest block={selected} field={f.key} value={(selected.data as Record<string, unknown>)[f.key]} facts={site.settings.businessFacts} onApply={text=>{breakGroup();updateBlockData(selected.id,f.key,text);breakGroup();setHistoryNote('会社の情報をこの欄に入れました。「取り消す」で戻せます。');}}/>}{f.type==='color'&&colorRolesOf(selected.data)[f.key as RoleKey]&&<p className="text-[11px] text-slate-500 -mt-3 mb-4 leading-relaxed">いまはテーマの{ROLE_LABEL[colorRolesOf(selected.data)[f.key as RoleKey]!]}に合わせています。配色を変えると追従します。ここで色を選ぶと、この部品だけ個別の色になります。</p>}</div>
+                      onChange={v => updateBlockData(selected.id, f.key, v)} />{f.key === 'source' && faqFromLaru(selected) && <FaqSource state={faq} />}<JumpGuide path={f.key} />{(f.type==='text'||f.type==='multiline')&&<FactSuggest block={selected} field={f.key} value={(selected.data as Record<string, unknown>)[f.key]} facts={site.settings.businessFacts} onApply={text=>{breakGroup();updateBlockData(selected.id,f.key,text);breakGroup();setHistoryNote('会社の情報をこの欄に入れました。「取り消す」で戻せます。');}}/>}{f.type==='color'&&colorRolesOf(selected.data)[f.key as RoleKey]&&<p className="text-[11px] text-slate-500 -mt-3 mb-4 leading-relaxed">いまはテーマの{ROLE_LABEL[colorRolesOf(selected.data)[f.key as RoleKey]!]}に合わせています。配色を変えると追従します。ここで色を選ぶと、この部品だけ個別の色になります。</p>}</div>
                   ))}
                 </>
               ) : selected ? (
@@ -1731,7 +1750,7 @@ function StudioInner() {
       </div>
       {filling && (
         <DraftFill
-          site={{ name: site.name, industry: intake.industry, industryLabel: INDUSTRY_CHOICES.find(c => c.value === intake.industry)?.label ?? '', pages: site.pages, facts: site.settings.businessFacts,
+          site={{ name: site.name, industry: intake.industry, industryLabel: industryName(intake.industry, intake.trade), pages: site.pages, facts: site.settings.businessFacts,
             look: site.settings.design ? { surface: String(site.settings.design.surface), ink: String(site.settings.design.ink) } : undefined }}
           businessInfo={businessInfo} onApply={applyDraft} onClose={closeFill} />
       )}

@@ -41,7 +41,7 @@ export function useAffiliate(siteId: string) {
 }
 
 /** 横から出る面。書きかけのまま閉じるときだけ、1 回たずねる */
-export function Sheet({ title, lead, wide, dirty, onClose, foot, children }: { title: string; lead?: string; wide?: boolean; dirty?: boolean; onClose: () => void; foot?: ReactNode; children: ReactNode }) {
+export function Sheet({ title, lead, wide, tight, dirty, onClose, foot, children }: { title: string; lead?: string; wide?: boolean; /** スマホで、中身の場所を広く取る（説明の行を出さず、下のボタンを横にならべる） */ tight?: boolean; dirty?: boolean; onClose: () => void; foot?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null), id = useId();
   const [asking, setAsking] = useState(false);
   useEffect(() => {
@@ -53,7 +53,7 @@ export function Sheet({ title, lead, wide, dirty, onClose, foot, children }: { t
   }, []);
   const leave = () => { if (dirty && !asking) setAsking(true); else onClose(); };
   return (
-    <dialog ref={ref} className={`${s.sheet}${wide ? ` ${s.wide}` : ''}`} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); leave(); }} onMouseDown={(e) => { if (e.target === ref.current && e.clientX < ref.current!.getBoundingClientRect().left) leave(); }}>
+    <dialog ref={ref} className={`${s.sheet}${wide ? ` ${s.wide}` : ''}${tight ? ` ${s.tight}` : ''}`} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); leave(); }} onMouseDown={(e) => { if (e.target === ref.current && e.clientX < ref.current!.getBoundingClientRect().left) leave(); }}>
       <header className={s.shead}><div><h2 id={id}>{title}</h2>{lead && <p>{lead}</p>}</div><button type="button" className={s.x} aria-label="閉じる" onClick={leave}>×</button></header>
       <div className={s.sbody}>{children}</div>
       {asking

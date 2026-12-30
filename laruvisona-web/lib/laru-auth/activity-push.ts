@@ -19,10 +19,10 @@ export type ActivityEvent = Extract<LaruSecurityEvent, { kind: 'activity' }>;
 export const ACTIVITY_MAX_AGE_MS = 30 * 60 * 1000;
 
 /**
- * open：そのタブの中の、開く画面（plans＝プランとお支払い・visit＝来店のご希望 1 件。visit は id も付ける）。知らない版のアプリは、この印を読まずにタブを開く（2026-12-26）
+ * open：そのタブの中の、開く画面（plans＝プランとお支払い・visit＝来店のご希望 1 件。visit は id も付ける・follow＝お客さまの名簿の、連絡する日が来ている方）。知らない版のアプリは、この印を読まずにタブを開く（2026-12-26）
  * mute：設定の「種類ごとの受け取り」で、どの種類と一緒に止めるか（設定に種類を増やさないもの）
  */
-type Notice = { title: string; body: string | ((id: string) => string); path: (id: string) => string; open?: 'plans' | 'visit'; mute?: PushKind };
+type Notice = { title: string; body: string | ((id: string) => string); path: (id: string) => string; open?: 'plans' | 'visit' | 'follow'; mute?: PushKind };
 const NOTICE: Record<ActivityType, Notice> = {
   reception: { title: 'LARU CALL', body: '電話の受付が 1 件あります。', path: (id) => `/laru/call/receptions/${id}` },
   // 予約 1 件（larubot の 31 回目の 1-3：id＝予約台帳の番号 → アプリは call.booking を開く）。id が無ければ予約表
@@ -47,6 +47,8 @@ const NOTICE: Record<ActivityType, Notice> = {
   // LARU CALL の番号の用意（028 の 1 章）。使い始めに 1 回ずつなので、種類ごとの設定では止めない。番号そのものは、文に入れない
   number_fee_due: { title: 'LARU CALL', body: '受付の番号の用意が、まだ始まっていません。番号の用意代のお支払いをお願いします。', path: () => '/laru/call', open: 'plans' },
   number_ready: { title: 'LARU CALL', body: '受付の番号の用意ができました。受付をはじめる準備を、アプリで進められます。', path: () => '/laru/call' },
+  // 自分で決めた「次に連絡する日」の朝。名前は入れない（ロック画面に出るため）。連絡する日を決めた人だけに届くので、種類ごとの設定では止めない
+  follow_day: { title: 'お客さま', body: 'きょう連絡すると決めたお客さまがいます。名簿で確かめられます。', path: () => '/laru/chat', open: 'follow' },
 };
 
 /** 題の前に付ける、クライアントの会社の名前（長い名前は切る。ロック画面で題が読めるように） */

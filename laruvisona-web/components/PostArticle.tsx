@@ -7,12 +7,15 @@ import { PHRASE, phrased, phraseHtml } from '@/lib/phrase';
 import type { PublicLook } from '@/lib/public-look';
 import { siteUrl } from '@/lib/public-site-url';
 import type { MenuLink } from '@/lib/site-menu';
+import type { NewsLook } from '@/lib/news-looks';
 
 const jaDate = (iso: string) => new Date(iso).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric' });
 
 export type PostView = {
   look: PublicLook; siteName: string; /** 店名を押したときの行き先 */ home: string; menu: MenuLink[]; /** 記事の URL の頭（この下に post/<id>） */ base: string;
   post: { title: string; category: string | null; published_at: string; image_url: string | null };
+  /** トップの記事のならべ方。記事のページも、同じ形にそろえる（lib/news-looks.ts の postStyle） */
+  style?: NewsLook;
   /** 本文（もう HTML にしてある。lib/markdown.ts） */
   body: string;
   /** この記事に広告がある（題の上に「PR」の文を出す） */
@@ -26,25 +29,31 @@ export type PostView = {
   bar?: string;
 };
 
+/** トップの記事のならべ方ごとの、記事のページの形（CSS は site-frame.module.css の as…）。書いていない形は、いつもの形 */
+const AS: Partial<Record<NewsLook, string>> = { lead: s.asLead, diary: s.asDiary, photo: s.asPhoto, paper: s.asPaper, pop: s.asPop, cover: s.asCover };
+
 /** お客さまのサイトの記事 1 本。公開ページ（app/hp/[slug]/post/[postId]）と、見本のサイト（app/hp-sample）で、同じものを出す。2026-12-28 */
-export default function PostArticle({ look, siteName, home, menu, base, post, body, hasAds, foot, author, popular, others, bar }: PostView) {
+export default function PostArticle({ look, style = 'list', siteName, home, menu, base, post, body, hasAds, foot, author, popular, others, bar }: PostView) {
   const side = !!(author || popular.length || foot);
+  const as = AS[style] ? `${s.as} ${AS[style]}${post.image_url ? ` ${s.asPic}` : ''}` : '';
   return (
     <>
       {(hasAds || foot) && <style dangerouslySetInnerHTML={{ __html: AFF_CSS }} />}
-      <SiteFrame look={look} siteName={siteName} home={home} menu={menu} bar={bar}>
+      <SiteFrame look={look} siteName={siteName} home={home} menu={menu} bar={bar} className={as}>
         <main className={side ? s.withSide : undefined}>
           <article className={s.post}>
             {hasAds && <p className="aff-notice">{NOTICE.post}</p>}
-            {post.category && <p className={s.category}>{post.category}</p>}
-            <h1 style={PHRASE}>{phrased(post.title)}</h1>
-            <p className={s.date}><time dateTime={post.published_at}>{jaDate(post.published_at)}</time></p>
+            <header className={s.top}>
+              {post.category && <p className={s.category}>{post.category}</p>}
+              <h1 style={PHRASE}>{phrased(post.title)}</h1>
+              <p className={s.date}><time dateTime={post.published_at}>{jaDate(post.published_at)}</time></p>
+            </header>
             {post.image_url && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={post.image_url}
                 srcSet={srcsetOf(post.image_url) || undefined}
-                sizes="(max-width: 800px) 100vw, 736px"
+                sizes={style === 'photo' || style === 'cover' ? '100vw' : '(max-width: 800px) 100vw, 736px'}
                 alt=""
                 className={s.photo}
                 fetchPriority="high"

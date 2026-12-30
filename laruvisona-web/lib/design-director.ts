@@ -1,6 +1,7 @@
 import type { Block, Page } from '@/types/laruHP';
 import { normalizeDesign } from '@/lib/site-design';
 import { isPlaceholderText } from '@/lib/placeholder-text';
+import { faqFromLaru } from '@/lib/site-faq';
 import { isStarterSamplePhoto } from '@/lib/studio-image';
 import { blockName, makePlan, PALETTE_OPS, type DesignChangePlan, type PlanSettingsLike } from '@/lib/design-change';
 import { planFromWords } from '@/lib/design-words';
@@ -137,6 +138,7 @@ export function directorChecks<S extends PlanSettingsLike & { businessInfo?: Rec
   const empty = top.filter((b) => {
     const d = b.data as Record<string, unknown>;
     if (b.type === 'gallery') return !(Array.isArray(d.images) && (d.images as unknown[]).some((x) => text(x).trim()));
+    if (faqFromLaru(b)) return false;
     if (['services', 'faq', 'tabs', 'team', 'testimonials'].includes(b.type)) return !(Array.isArray(d.items) && (d.items as unknown[]).length);
     if (b.type === 'price-table') return !(Array.isArray(d.plans) && (d.plans as unknown[]).length);
     if (b.type === 'paragraph') return !text(d.text).trim();

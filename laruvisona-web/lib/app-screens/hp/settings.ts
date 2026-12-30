@@ -21,7 +21,7 @@ import {
   type Action, type Block, type Done, type Row, type Screen,
 } from '../wire';
 import { listSites, loadSite, planOf, siteSummary, sObj, sText, type SiteRow } from './common';
-import { contactsOf, STATUS_LABEL, statusOf } from './contacts';
+import { contactsOf, STATUS_LABEL, statusOf, type Contact } from './contacts';
 import { docOf, type Doc } from './editor';
 import { placeNote } from './place';
 import { MANAGE_ROW } from './site';
@@ -309,10 +309,11 @@ async function buildExport(e: OpEnv, kind: string, site: SiteRow | null): Promis
   }
   if (!site) throw fieldError('site', 'サイトを選んでください。');
   if (kind === 'contacts') {
-    const list = await contactsOf(e, site.id);
-    const rows: unknown[][] = [['日時', '種別', 'サイト', '名前', 'メール', '電話', '内容', 'ステータス', 'タグ', 'メモ'],
+    const list = await contactsOf(e, site.id), own = list.some((c) => !c.roster), left = (c: Contact, v: string) => (own ? [c.roster ? '' : v] : []);
+    // タグとメモ：お客さまの名簿に移した分は、名簿が正しいので出さない（HP に残っている分があるときだけ、列を付ける）
+    const rows: unknown[][] = [['日時', '種別', 'サイト', '名前', 'メール', '電話', '内容', 'ステータス', ...(own || !list.length ? ['タグ', 'メモ'] : [])],
       ...list.map((c) => [jaDateTime(c.created_at), c.type === 'booking' ? '予約' : '問い合わせ', site.name, c.name ?? '', c.email ?? '', c.phone ?? '', (c.message ?? '').replace(/\r?\n/g, ' '),
-        STATUS_LABEL[statusOf(c)], (c.crm_tags ?? []).join('|'), (c.crm_note ?? '').replace(/\r?\n/g, ' ')])];
+        STATUS_LABEL[statusOf(c)], ...left(c, (c.crm_tags ?? []).join('|')), ...left(c, (c.crm_note ?? '').replace(/\r?\n/g, ' '))])];
     return { file: { name: `contacts_${day}.csv`, mime: 'text/csv', content: csvOf(rows) }, subject: `問い合わせ（${site.name}）`, count: list.length };
   }
   if (kind === 'subscribers') {

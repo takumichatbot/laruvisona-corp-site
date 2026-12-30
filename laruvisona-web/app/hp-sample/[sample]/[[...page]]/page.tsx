@@ -13,7 +13,7 @@ import { publicLook } from '@/lib/public-look';
 import { stripDuplicateHeadMeta } from '@/lib/published-html';
 import { SAMPLE_OF_INDUSTRY } from '@/lib/samples/paths';
 import { SAMPLE_STUB_JS } from '@/lib/samples/stub';
-import { sampleHtml, sampleIcon, sampleOf, samplePost, sampleView } from '@/lib/samples';
+import { sampleHtml, sampleIcon, sampleLook, sampleOf, samplePost, sampleView } from '@/lib/samples';
 import { TRANSLATION_LOCALES } from '@/lib/translate-apply';
 
 /*
@@ -30,12 +30,12 @@ async function load({ params, searchParams }: Props) {
   const sample = sampleOf(slug);
   if (!sample || page.length > 2) return null;
   const host = ((await headers()).get('host') ?? '').split(':')[0];
-  const base = isLaruHpHost(host) ? `/demo/${slug}` : `/hp-sample/${slug}`;
+  const base = isLaruHpHost(host) ? `/demo/${slug}` : `/hp-sample/${slug}`, look = sampleLook(sample, one(query.look));
   // 記事（/demo/<slug>/post/<記事>）は、お客さまのサイトの記事と同じ部品で出す（components/PostArticle.tsx）
-  if (page.length === 2) { const post = page[0] === 'post' ? samplePost(sample, { id: page[1], base }) : null; return post ? { sample, post, view: null, reserve: false, base } : null; }
+  if (page.length === 2) { const post = page[0] === 'post' ? samplePost(sample, { id: page[1], base, look }) : null; return post ? { sample, post, view: null, reserve: false, base } : null; }
   // 予約の画面（/demo/<slug>/reserve）：お客さまのサイトの予約のページと同じ部品（app/hp/[slug]/reserve/page.tsx）
   const reserve = page[0] === 'reserve' && !!sample.booking;
-  const view = sampleView(sample, { page: reserve ? '' : page[0] ?? '', base, lang: one(query.lang) });
+  const view = sampleView(sample, { page: reserve ? '' : page[0] ?? '', base, lang: one(query.lang), look });
   return view ? { sample, view, post: null, reserve, base } : null;
 }
 

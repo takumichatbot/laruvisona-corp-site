@@ -117,13 +117,17 @@ h2.font-en {
   .laru-touch [role="button"] {
     min-height: 44px;
   }
-  /* 44px を確保しても中身が上下中央に来るように。
-     .hidden を付けたもの（広い画面でだけ出すボタン）は除く：ここで display を決めると、隠したはずのボタンがスマホに出る */
-  .laru-touch a[href]:not(.hidden),
-  .laru-touch button:not(.hidden) {
+  /* 44px を確保しても、中身が上下中央に来るように。
+     リンク：横ならびにする。.hidden を付けたもの（広い画面でだけ出すもの）は除く：ここで display を決めると、隠したはずのものがスマホに出る。
+     ボタン：もともと中身が真ん中に来るので、形は変えない（横ならびにしていたので、幅いっぱいのボタンの文字が左に寄っていた）。横ならびのボタンの、上下の位置だけそろえる。
+     :where＝いちばん弱い決まり。自分で形を決めている部品（絵の下に名前を置くカード・番号と文の 2 列など）は、その形のまま
+     （強く書いていたので、アフィリエイトの 7 つの道しるべが、スマホの幅からはみ出していた。2026-12-28） */
+  :where(.laru-touch a[href]:not(.hidden)) {
     display: inline-flex;
     align-items: center;
   }
+  :where(.laru-touch a[href].text-center) { justify-content: center; }
+  :where(.laru-touch button) { align-items: center; }
   /* 10px の文字は実機で読めない。管理画面では 11px を下限にする。 */
   .laru-touch .text-\[9px\],
   .laru-touch .text-\[10px\] {
@@ -169,6 +173,11 @@ h2.font-en {
   text-wrap: balance;
   word-break: auto-phrase;
   line-break: strict;
+}
+/* 本文の最後の行に、1〜2 文字だけ残さない（「書いていま／す。」）。いちばん弱い指定なので、
+   ほかで折り返しを決めている所はそのまま。使えない端末では、いままでどおり */
+:where(p, li, dd, figcaption, blockquote, small) {
+  text-wrap: pretty;
 }
 
 /* 会社トップ：端末が「動きを減らす」設定のときは、冒頭を1画面にたたみ、

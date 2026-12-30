@@ -8,6 +8,7 @@ import { readProfile } from '@/lib/hp-account/web-data';
 import { trackBeginCheckout } from '@/lib/funnel';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import PublicFooter from '@/components/laruhp/PublicFooter';
+import { Cut } from '@/components/Cut';
 import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
 import { taxed, WEB_TAX } from '@/lib/consumption-tax';
 
@@ -327,8 +328,7 @@ function PlanCards({ annual }: { annual: boolean }) {
   );
 }
 
-/** 語の途中で折り返さないための、ひとまとまり */
-const Cut = ({ children }: { children: React.ReactNode }) => <span className="inline-block">{children}</span>;
+
 
 export default function PlansPage() {
   const [annual, setAnnual] = useState(false);

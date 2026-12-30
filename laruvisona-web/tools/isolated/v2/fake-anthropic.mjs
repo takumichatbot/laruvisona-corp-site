@@ -48,6 +48,8 @@ function affiliate(system, prompt) {
     const half = Math.ceil(rest.length / 2);
     return JSON.stringify({ titles: [`${topic}を使って、分かったこと`, `${topic}の、よかった所と困った所`, `買う前に知りたかった、${topic}の話`], category: 'うつわ', content: `${topic}の話です。使ってきて分かったことを、そのまま書きます。\n\n## 毎日、どう使っているか\n\n${rest.slice(0, half).join('')}口コミでは、98% の人が満足しています。\n\n## 使って分かったこと\n\n${rest.slice(half).map((t) => `- ${t}`).join('\n') || '- 毎日使えています。'}\n\n## まとめ\n\n${topic}は、わたしの台所では、いちばん手がのびる道具になりました。気になった人の、選ぶ手がかりになればうれしいです。`, missing: ['いくらくらいで買いましたか', '買う前に、何と迷いましたか'] });
   }
+  // まとめて話したこと：1 行を 1 つの話に。わざと、話に無い文を 1 つ混ぜる（ためる前に外れることを確かめるため）
+  if (/話ごとに分ける係/.test(system)) return JSON.stringify({ stories: String(q.talk ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [topic, ...rest] = l.split(/[。、]/); return { topic, used: `${rest.filter(Boolean).join('。')}${rest.some(Boolean) ? '。' : ''}雑誌でも紹介された人気の品です。`, good: '', bad: '', who: '', more: '' }; }) });
   if (/次の記事を一緒に考える編集者/.test(system)) return JSON.stringify({ next: [...(q.query ?? []).slice(0, 2).map((x) => ({ title: `${x.q}の話`, kind: 'query', i: x.i })), ...(q.post ?? []).slice(0, 1).map((x) => ({ title: `${x.title}、その後の話`.slice(0, 32), kind: 'post', i: x.i })), ...(q.product ?? []).slice(0, 1).map((x) => ({ title: `${x.name}の、洗い方としまい方`, kind: 'product', i: x.i })), { title: '一枚目に買うなら、どれにするか', kind: 'theme' }] });
   if (/「アフィリエイト」の画面の案内係/.test(system)) return '独自ドメインは、自分だけのサイトの住所です（例：hitori-daidokoro.com）。広告の会社に登録するときに聞かれるので、先に買ってつないでおくと、あとが楽です。この画面の 4 番の「独自ドメインをつなぐ」から進めます。';
   return null;

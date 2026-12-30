@@ -7,8 +7,10 @@ import { canonicalBase } from '../public-site-url';
 import { cleanIncomingText } from '../safe-markup';
 import { ASPS, aspById, isAspId, type AspId } from './asp';
 import { absorbCodes, cardMark, hasAds, insertMark, marksIn, moveMark, rawAdLinks, removeMark, renameMark, tableMark, type Mark } from './article';
+import { autoView, readAuto, type AutoView } from './auto';
 import { careWords, type Care } from './care';
 import { AffError, addAds, dropItem, dropTable, line, lines, MAX, newAffiliate, patchItem, putTable, readAffiliate, wpStuck, type Affiliate } from './data';
+import { lookNow } from './looks';
 import { ISSUE_TEXT, parseAds, type ParsedAd } from './parse';
 import { adsLive, POST_CHARS, roadmap } from './roadmap';
 import { loadStats, type AffStats } from './stats';
@@ -23,9 +25,9 @@ export type Work = { db: Db; service: Db; owner: Owner; userId: string; siteId: 
 export class AffRefusal extends Error { status: number; field?: string; constructor(status: number, message: string, field?: string) { super(message); this.status = status; if (field) this.field = field; } }
 const NOT_ADMIN = '公開中の記事を直すのは、会社の管理者だけができます';
 
-export type AffPost = { id: string; title: string; category: string; published: boolean; published_at: string | null; chars: number; ads: number; marks: Mark[]; raw: number; from: string; views: number; clicks: number };
+export type AffPost = { id: string; title: string; category: string; published: boolean; published_at: string | null; /** 公開する時刻を決めてある下書き */ scheduled_at: string | null; chars: number; ads: number; marks: Mark[]; raw: number; from: string; views: number; clicks: number };
 export type AffView = {
-  site: { id: string; name: string; url: string; domain: string; published: boolean; ready: boolean; /** サイトの色（記事を書く画面の見本に使う） */ look: Record<string, string> };
+  site: { id: string; name: string; url: string; domain: string; published: boolean; ready: boolean; /** トップに記事の一覧がある（見た目の着せ替えができる） */ blog: boolean; /** いまの見た目の名前（決めていなければ ''） */ lookName: string; /** サイトの色（記事を書く画面の見本に使う） */ look: Record<string, string> };
   /** 広告を出せるサイトか（独自ドメインで公開している） */
   live: boolean; started: boolean;
   aff: Omit<Affiliate, 'inbox' | 'from' | 'moved'> & { inbox: { at: string } | null };
@@ -36,11 +38,15 @@ export type AffView = {
   /** 表ごとの、使っている所 */
   usedTables: Record<string, { posts: string[]; pages: number }>;
   stats: AffStats;
+  /** 自動で投稿（曜日・時刻・話のストック・できた記事） */
+  auto: AutoView;
 };
-type SiteRow = { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean | null; blocks_json: unknown; settings_json: unknown };
-type PostRow = { id: string; title: string; content: string | null; category: string | null; published: boolean | null; published_at: string | null; updated_at: string | null };
+type SiteRow = { id: string; name: string; slug: string | null; custom_domain: string | null; published: boolean | null; blocks_json: unknown; settings_json: unknown; data?: unknown };
+type PostRow = { id: string; title: string; content: string | null; category: string | null; published: boolean | null; published_at: string | null; scheduled_at?: string | null; updated_at: string | null };
 const count = (s: string) => Array.from(s.replace(/\[[^\]\n]*\]\(#(?:card|table|ad)-[a-z0-9]+\)/g, '').replace(/[#*_`>\-\s]/g, '')).length;
 
+/** トップのページに、記事の一覧の節があるか */
+const newsOnTop = (blocksJson: unknown): boolean => { const o = objOf(blocksJson), first = Array.isArray(blocksJson) ? blocksJson : objOf(Array.isArray(o.pages) ? o.pages[0] : null).blocks; return Array.isArray(first) && first.some((b) => objOf(b).type === 'news'); };
 /** ページの節の中の、商品と表の番号（同じものは、ページの数だけ） */
 export function adsInPages(blocksJson: unknown): { items: string[]; tables: string[]; /** 「全部ならべる」の節の数 */ all: number; blocks: number } {
   const o = objOf(blocksJson), pages = Array.isArray(blocksJson) ? [{ blocks: blocksJson }] : Array.isArray(o.pages) ? o.pages : [];
@@ -57,13 +63,13 @@ export function adsInPages(blocksJson: unknown): { items: string[]; tables: stri
 }
 
 async function readSite(w: Work): Promise<SiteRow> {
-  const { data, error } = await w.db.from('sites').select('id, name, slug, custom_domain, published, blocks_json, settings_json').eq('id', w.siteId).eq(w.owner.column, w.owner.value).maybeSingle();
+  const { data, error } = await w.db.from('sites').select('id, name, slug, custom_domain, published, blocks_json, settings_json, data').eq('id', w.siteId).eq(w.owner.column, w.owner.value).maybeSingle();
   if (error) throw new AffRefusal(503, 'サイトを読み込めませんでした');
   if (!data) throw new AffRefusal(404, 'サイトが見つかりませんでした');
   return data as SiteRow;
 }
 async function readPosts(w: Work): Promise<PostRow[]> {
-  const { data, error } = await w.service.from('news_posts').select('id, title, content, category, published, published_at, updated_at').eq('site_id', w.siteId).order('published_at', { ascending: false }).limit(1000);
+  const { data, error } = await w.service.from('news_posts').select('id, title, content, category, published, published_at, scheduled_at, updated_at').eq('site_id', w.siteId).order('published_at', { ascending: false }).limit(1000);
   if (error) throw new AffRefusal(503, '記事を読み込めませんでした');
   return (data ?? []) as PostRow[];
 }
@@ -97,7 +103,7 @@ export async function viewAffiliate(w: Work): Promise<AffView> {
     for (const m of marks) { const list = m.kind === 'table' ? ofT(m.id).posts : of(m.id).posts; if (!list.includes(p.id)) list.push(p.id); }
     placed += marks.length + raw;
     const st = stats.byPost[p.id];
-    return { id: p.id, title: p.title, category: p.category ?? '', published: p.published === true, published_at: p.published_at, chars: count(p.content ?? ''), ads: marks.length + raw, marks, raw, from: a.from[p.id]?.by ?? '', views: st?.views ?? 0, clicks: st?.clicks ?? 0 };
+    return { id: p.id, title: p.title, category: p.category ?? '', published: p.published === true, published_at: p.published_at, scheduled_at: p.published ? null : p.scheduled_at ?? null, chars: count(p.content ?? ''), ads: marks.length + raw, marks, raw, from: a.from[p.id]?.by ?? '', views: st?.views ?? 0, clicks: st?.clicks ?? 0 };
   });
   for (const t of a.tables) for (const r of t.rows) if (r.item && items.has(r.item) && !of(r.item).tables.includes(t.id)) of(r.item).tables.push(t.id);
   const inPages = adsInPages(site.blocks_json);
@@ -107,10 +113,10 @@ export async function viewAffiliate(w: Work): Promise<AffView> {
   const written = posts.filter((p) => p.chars >= POST_CHARS).length, domain = (site.custom_domain ?? '').trim(), ready = inPages.blocks > 1;
   const road = roadmap({ aff: saved, site: { name: site.name, published: site.published === true, domain, ready }, posts: { written, live: posts.filter((p) => p.published).length }, placed, clicks: stats.clicks });
   return {
-    site: { id: site.id, name: site.name, url: canonicalBase(site), domain, published: site.published === true, ready, look: draftLook(site.settings_json) },
+    site: { id: site.id, name: site.name, url: canonicalBase(site), domain, published: site.published === true, ready, blog: newsOnTop(site.blocks_json), lookName: lookNow(site.settings_json)?.look.name ?? '', look: draftLook(site.settings_json) },
     live: adsLive(site) && site.published === true, started: !!saved,
     aff: { since: a.since, theme: a.theme, reader: a.reader, about: a.about, author: a.author, asp: a.asp, aspNext: a.aspNext, items: a.items, tables: a.tables, wp: a.wp && wpStuck(a.wp, w.now) ? { ...a.wp, state: 'stop', note: '途中で止まりました。「続きから」で、残りを移せます。' } : a.wp, inbox: a.inbox ? { at: a.inbox.at } : null },
-    road, posts, used, usedTables, stats,
+    road, posts, used, usedTables, stats, auto: autoView(readAuto(site.data), rows.map((p) => ({ id: p.id, title: p.title, published: p.published, scheduled_at: p.scheduled_at })), { published: site.published === true, now: w.now }),
   };
 }
 

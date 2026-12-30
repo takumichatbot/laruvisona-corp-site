@@ -1,8 +1,10 @@
 'use client';
 /* はじめる：テーマを決める（AI に案をもらえる）・サイトを作る。2026-12-28 */
 import { useState } from 'react';
-import { BLOG_LOOKS, introOf, starterSite } from '@/lib/affiliate/starter';
+import { BLOG_LOOKS, lookById } from '@/lib/affiliate/looks';
+import { introOf, starterSite } from '@/lib/affiliate/starter';
 import type { Idea } from '@/lib/affiliate/write';
+import { LookPick, TonePick } from './Look';
 import { Err, Field, Go, s, send, Sheet, Text, Wait, type Act, type View } from './kit';
 
 function Ideas({ onPick }: { onPick: (i: Idea) => void }) {
@@ -36,10 +38,10 @@ export function ThemeSheet({ view, act, onClose, onDone }: { view: View; act: Ac
 
 /** サイトがまだ無い人・別に作りたい人 */
 export function MakeSheet({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
-  const [theme, setTheme] = useState(''), [reader, setReader] = useState(''), [name, setName] = useState(''), [look, setLook] = useState(BLOG_LOOKS[0].id), [who, setWho] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [theme, setTheme] = useState(''), [reader, setReader] = useState(''), [name, setName] = useState(''), [look, setLook] = useState(BLOG_LOOKS[0].id), [tone, setTone] = useState(BLOG_LOOKS[0].tones[0].id), [who, setWho] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function make() {
     setBusy(true); setError('');
-    const about = introOf(theme, reader), r = await send<{ site?: { id: string } }>('/api/sites', starterSite({ name, theme, reader, about, look, author: { name: who } }));
+    const about = introOf(theme, reader), r = await send<{ site?: { id: string } }>('/api/sites', starterSite({ name, theme, reader, about, look, tone, author: { name: who } }));
     if (!r.ok || !r.data.site) { setBusy(false); setError(r.ok ? 'サイトを作れませんでした。' : r.error); return; }
     const p = await send(`/api/sites/${r.data.site.id}/affiliate`, { op: 'profile', theme, reader, about, author: { name: who } });
     setBusy(false);
@@ -54,11 +56,9 @@ export function MakeSheet({ onClose, onMade }: { onClose: () => void; onMade: (i
       <Field label="だれに向けて書きますか（省略可）" help={READER}><Text value={reader} onChange={setReader} maxLength={80} placeholder="例：はじめて一人暮らしをする人" /></Field>
       <Field label="サイトの名前"><Text value={name} onChange={setName} maxLength={60} placeholder="例：ひとりの台所" /></Field>
       <Field label="書く人の名前（省略可）" help="本名でなくて大丈夫です。"><Text value={who} onChange={setWho} maxLength={40} placeholder="例：mio" /></Field>
-      <div><span className={s.lab}>見た目</span><div className={s.opts}>{BLOG_LOOKS.map((l) => { const d = l.design as Record<string, string>; return (
-        <button key={l.id} type="button" className={s.opt} aria-pressed={look === l.id} onClick={() => setLook(l.id)}>
-          <span><b>{l.name}</b><small>{l.say}</small></span>
-          <span aria-hidden="true" style={{ display: 'grid', alignContent: 'space-between', width: 96, height: 62, padding: 8, borderRadius: 10, background: d.surface, border: `1px solid ${d.line}` }}><i style={{ width: 52, height: 7, borderRadius: 4, background: d.ink }} /><i style={{ display: 'flex', gap: 4 }}>{[0, 1, 2].map((n) => <i key={n} style={{ flex: 1, height: 22, borderRadius: Math.min(7, Number(d.radius) / 2), background: n === 1 ? d.accent : d.bg, border: `1px solid ${d.line}` }} />)}</i></span>
-        </button>); })}</div></div>
+      <div><span className={s.lab}>見た目</span><LookPick value={look} onPick={(l) => { setLook(l.id); setTone(l.tones[0].id); }} />
+        <span className={s.lab} style={{ marginTop: 16 }}>色</span><TonePick look={lookById(look)} value={tone} onPick={setTone} />
+        <small className={s.help}>どちらも、あとから替えられます。書いた記事は、そのままです。</small></div>
     </Sheet>
   );
 }

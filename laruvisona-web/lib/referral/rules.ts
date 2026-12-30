@@ -55,10 +55,10 @@ export const monthLabel = (month: string): string => { const [y, m] = month.spli
 export const dayLabel = (day: string): string => { const [y, m, d] = day.split('-').map(Number); return `${y} 年 ${m} 月 ${d} 日`; };
 
 /**
- * LARUbot・LARU CALL・LARU SEO を、Web で契約した分も数えるか。larubot からお支払いの知らせが届くようになったら true（文書 035）。
- * アプリ（App Store・Google Play）で契約した分は、どのサービスも、いまから数える
+ * LARUbot・LARU CALL・LARU SEO を、Web で契約した分も数えるか。larubot のお支払いの一覧（毎晩読む。charges.ts）が 2026-12-28 19:30 から読めるようになったので true。
+ * アプリ（App Store・Google Play）で契約した分は、どのサービスも、ストアの記録で数える
  */
-export const REF_COUNTS_BOT_WEB = false;
+export const REF_COUNTS_BOT_WEB: boolean = true;
 /** 数える契約 */
 export const REF_SCOPE = REF_COUNTS_BOT_WEB ? 'LARU の有料プラン（LARU HP・LARUbot・LARU CALL・LARU SEO）' : 'LARU HP の有料プランと、LARU のアプリで契約した有料プラン';
 

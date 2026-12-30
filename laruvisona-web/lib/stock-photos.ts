@@ -7,6 +7,8 @@
   ・鍵は、このサーバーの外へ出さない
   さがす言葉：Unsplash は英語の言葉で登録された写真がほとんど。よく使う日本語は、ここの表で英語にしてからさがす（AI には送らない）
 */
+import { MORE_INDUSTRIES } from './industry-more';
+
 const API = 'https://api.unsplash.com';
 const UTM = 'utm_source=laru_hp&utm_medium=referral';
 export const STOCK_HOME = `https://unsplash.com/?${UTM}`;
@@ -43,6 +45,7 @@ const TABLE = `
 写真=photography|カメラ=camera|スタジオ=photo studio|撮影=photoshoot|デザイン=design|ペット=pets|犬=dog|猫=cat|トリミング=dog grooming|動物病院=veterinary|動物=animals|うさぎ=rabbit|鳥=bird
 ホテル=hotel|旅館=ryokan|温泉=hot spring|客室=hotel room|ロビー=hotel lobby|旅行=travel|観光=sightseeing|畳=tatami|朝日=sunrise|結婚式=wedding|ウェディング=wedding|結婚=marriage|ドレス=wedding dress|ブーケ=bouquet|指輪=wedding ring|チャペル=chapel|披露宴=wedding reception|カップル=couple
 自動車=car|車=car|整備=car repair|修理=repair|洗車=car wash|バイク=motorcycle|自転車=bicycle|トラック=truck|運送=delivery truck|配送=delivery|引越し=moving boxes|引っ越し=moving boxes|倉庫=warehouse|工場=factory|機械=machine|掃除=cleaning|清掃=cleaning|洗濯=laundry|農業=farm|農家=farm|畑=farm field|田んぼ=rice field|お米=rice|米=rice
+焼き菓子=baked goods|アンティーク=antique|時計=watch|船=boat|観葉植物=houseplants|溶接=welding|港=harbor|会場=event venue|舞台=stage|マイク=microphone|ろうそく=candles|おもちゃ=toys|ボランティア=volunteers|お寺=japanese temple|寺院=japanese temple|神社=shinto shrine|鳥居=torii gate|陶芸=pottery|星空=starry sky|夜空=night sky|サーバー=server room|データ=data charts|研修=business training|セミナー=seminar|印刷=printing press|看板=shop sign|動画=video production|漁船=fishing boat|牧場=ranch|果樹園=orchard|窓=window|布=fabric|ミシン=sewing machine|車椅子=wheelchair|祭り=festival|チーム=team
 `;
 const WORDS = new Map<string, string>(TABLE.trim().split(/[\n|]+/).map((x) => x.split('=') as [string, string]));
 const LONGEST = Math.max(...[...WORDS.keys()].map((k) => k.length));
@@ -92,6 +95,7 @@ const BY_INDUSTRY: Record<string, string[]> = {
   hotel: ['ホテル', '旅館', '温泉', '客室', '朝食', '自然'],
   wedding: ['結婚式', 'ブーケ', 'ドレス', '指輪', 'チャペル', 'カップル'],
   accounting: ['書類', '計算', 'グラフ', '相談', 'オフィス', '机'],
+  ...Object.fromEntries(Object.entries(MORE_INDUSTRIES).map(([id, m]) => [id, [...m.stock]])),
 };
 export const stockWords = (industry: string | null | undefined): string[] => (industry && Object.hasOwn(BY_INDUSTRY, industry) ? BY_INDUSTRY[industry] : COMMON);
 

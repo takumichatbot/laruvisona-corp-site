@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { hpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, companyRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { readContactBody } from '@/lib/contact-contract';
+import { mailChoiceSoon } from '@/lib/mail-stop';
 
 export async function GET(req: Request, { params }: { params: Promise<{ siteId: string }> }) {
   const c = await hpContext();
@@ -60,5 +61,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ siteI
     .select('id');
 
   if (error || data?.length !== 1) return NextResponse.json({ error: '配信を解除できませんでした' }, { status: 500 });
+  await mailChoiceSoon(ctx.service(), siteId, email.toLowerCase(), false);
   return NextResponse.json({ ok: true });
 }

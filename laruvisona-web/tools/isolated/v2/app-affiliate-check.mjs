@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
   アプリ：アフィリエイトを、はじめての人の順番のまま、画面から通す。2026-12-28
-    サイトを作る（AI の案）→ 話を記事に → 本文を見えるまま直す → 広告の会社 → リンクを貼る → 商品を整える → 比べる表 → 下書きの箱 → WordPress
+    サイトを作る（AI の案）→ 見た目を選ぶ → 話を記事に → 本文を見えるまま直す → 広告の会社 → リンクを貼る → 商品を整える → 比べる表 → 下書きの箱 → WordPress
     LARUHP_V2_FAKE_WEB=1 LARUHP_V2_FAKE_ANTHROPIC=1 で isolated-v2.sh api-start → アプリの debug-local のビルドを 4180 に置く
     node tools/isolated/v2/app-affiliate-check.mjs --state <v2 の置き場所> [--shots <置き場所>]
 */
@@ -28,6 +28,9 @@ await svc('/sites?company_public_id=eq.cmp_test', { method: 'DELETE' }); await s
 const b = await chromium.launch({ args: ['--disable-web-security', '--lang=ja-JP'] });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ja-JP', isMobile: true, hasTouch: true, reducedMotion: 'reduce', bypassCSP: true });
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+// 見た目の見本の写真：アプリは https の絵だけを出す。隔離環境の画面の記述は http の住所なので、本番の住所に読み替えて、手元の同じファイルを返す
+await ctx.route(/\/api\/app\/(screens|do)\//, async (r) => { const res = await r.fetch().catch(() => null); if (!res) return r.abort(); const t = await res.text(); return r.fulfill({ response: res, body: t.replace(/http:\/\/127\.0\.0\.1:\d+(\/studio\/blog-looks\/)/g, 'https://laruvisona.jp$1') }); });
+await ctx.route(/\/studio\/blog-looks\/[\w.-]+\.webp$/, (r) => r.fulfill({ path: path.join(path.dirname(new URL(import.meta.url).pathname), '../../../public/studio/blog-looks', path.basename(new URL(r.request().url()).pathname)), contentType: 'image/webp' }));
 const p = await ctx.newPage(); p.setDefaultTimeout(20_000); const errors = []; p.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
 const settle = async () => { await p.waitForFunction(() => !document.querySelector('main')?.textContent.includes('読み込んでいます…'), null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(350); };
 const shot = (n, full = true) => p.screenshot({ path: `${OUT}/${n}.png`, fullPage: full });
@@ -47,11 +50,17 @@ const P1 = '粉引きの鉢 15cm', A8 = `<a href="https://px.a8.net/svt/ejp?a8ma
 await p.goto(APP, { waitUntil: 'domcontentloaded' }); await p.waitForSelector('#email'); await p.fill('#email', 'owner@example.com'); await p.fill('#password', 'Passw0rd-101'); await p.click('form.login-form button[type="submit"]');
 await p.locator('[data-testid="ai-no"]').click(); await p.waitForSelector('[data-testid="home-summary"]', { timeout: 60000 }); await settle();
 
-await check('サイトが無い会社：ホームページのタブから「アフィリエイトのサイトを作る」→ AI の案 → できる', async () => {
-  await p.click('nav.tabbar button[data-tab="hp"]'); await settle(); await shot('01-none', false); await go('アフィリエイトのサイトを作る'); await shot('02-make');
+await check('サイトが無い会社：ホームページのタブの「お店や会社ではない方へ」→「ブログを作る」→ AI の案 → できる', async () => {
+  await p.click('nav.tabbar button[data-tab="hp"]'); await settle(); await shot('01-none', false); await go('ブログを作る', 'アフィリエイトのサイトを作る'); await shot('02-make');
   await row('思いつかないときは、AI と決める').click(); await consent(); await p.getByLabel(/好きなこと・長く使っている物/).fill('一人暮らし 6 年目。鉄のフライパンと器が好き'); await p.getByTestId('sheet-submit').click(); await title('テーマの案'); await settle(); await shot('03-ideas'); await go('一人暮らしの台所道具', 'アフィリエイトのサイトを作る');
-  eq([await field('make', '何の話を書きますか').inputValue(), await field('make', 'サイトの名前').inputValue()], ['一人暮らしの台所道具', 'ひとりの台所'], '案が入る'); await field('make', '書く人の名前').fill('mio'); await send('make'); await title('アフィリエイト'); await settle();
-  site = (await svc('/sites?company_public_id=eq.cmp_test&select=id'))[0].id; eq([(await aff()).theme, (await aff()).author.name], ['一人暮らしの台所道具', 'mio'], '控え'); await shot('04-road');
+  eq([await field('make', '何の話を書きますか').inputValue(), await field('make', 'サイトの名前').inputValue()], ['一人暮らしの台所道具', 'ひとりの台所'], '案が入る'); await field('make', '書く人の名前').fill('mio'); await send('make'); await title('見た目を選ぶ'); await settle();
+  site = (await svc('/sites?company_public_id=eq.cmp_test&select=id'))[0].id; eq([(await aff()).theme, (await aff()).author.name], ['一人暮らしの台所道具', 'mio'], '控え'); await shot('04a-looks');
+});
+await check('見た目を選ぶ：見本の写真 → 雑誌 → 色を替えると、見本も替わる → この見た目にする → 道しるべへ', async () => {
+  const seen = () => p.locator('img.screen-image').first().evaluate((i) => i.complete && i.naturalWidth > 200 ? i.src : ''); await until(seen, '一覧の見本'); eq(await p.locator('main [data-testid="screen-row"]').count(), 10, '見た目の数'); await go('雑誌'); await until(async () => /magazine\.white\.webp$/.test(await seen()), '雑誌の見本');
+  await p.getByTestId('tab-ink').click(); await until(async () => /magazine\.ink\.webp$/.test(await seen()), '墨の見本'); await shot('04b-look'); await row('この見た目にする').click(); await title('アフィリエイト'); await settle(); await toast(/「雑誌」にしました/); await shot('04-road');
+  const s = (await svc(`/sites?id=eq.${site}&select=settings_json,blocks_json`))[0]; eq([s.settings_json.blogLook, ...s.blocks_json.pages[0].blocks.map((b) => b.data.look)], ['magazine/ink', 'mast', 'lead'], '保存した見た目');
+  await row('見た目').click(); await title('見た目を選ぶ'); await settle(); eq(await line('雑誌').innerText().then((t) => /いま/.test(t)), true, 'いまの印'); await home();
 });
 await check('使ってみた話を記事にする → 下書き → 本文は、見えるまま直せる（## や ** は出ない）', async () => {
   await row('使ってみた話を、記事にする').click(); await title('使ってみた話を、記事にする'); await field('story', '何について書きますか').fill(P1); await field('story', 'どのくらい・どんなふうに').fill('引っ越しのときに買って 3 年。週に 4 回くらい、うどんや丼に使っている'); await field('story', 'よかった所').fill('重ねてしまえる。欠けたことがない'); await shot('05-story');

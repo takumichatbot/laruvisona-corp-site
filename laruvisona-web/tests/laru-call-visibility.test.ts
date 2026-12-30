@@ -20,9 +20,10 @@ test('トップのプロダクトに LARU CALL があり、LARUbot の隣・正�
 });
 
 test('LARU CALL の画面の画像が置いてあり、タブは 5 列', () => {
-  for (const f of ['larucall.jpg', 'larucall-sp.jpg']) {
-    assert.ok(existsSync(new URL(`../public/company/products/${f}`, import.meta.url)), f);
-  }
+  // 会社のトップの、サービスの画面：書いてある画像が、全部置いてある（撮り直したら、名前に年月を入れて替える。前の値段の写った絵を残さない）
+  const top = read('components/immersive/CompanyExperience.tsx'), files = [...top.matchAll(/"(\/company\/products\/[\w.-]+)"/g)].map((m) => m[1]);
+  assert.ok(files.some((f) => /larucall/.test(f)) && files.length >= 9, files.join());
+  for (const f of files) assert.ok(existsSync(new URL(`../public${f}`, import.meta.url)), f);
   const css = read('components/immersive/company.css');
   assert.match(css, /\.lv-product-tabs \{\n  display: grid;\n  grid-template-columns: repeat\(5, 1fr\);/);
   assert.match(css, /\.lv-call-art \{/);
