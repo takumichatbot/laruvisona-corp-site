@@ -151,7 +151,7 @@ const isCurrentSite = (s: SiteState) => site === s && account?.id === s.owner;
 let guest = false;                     // ログインせずに見ている（API は呼ばない）
 let currentTab: TabId | null = null;   // 下のタブのどれを開いているか（タブの無い画面では null）
 /** LARU HP の契約（ホーム・各タブの表示用。権利の判定はサーバーが行う） */
-let hpPlan: { plan: string | null; status: string | null } | null = null;
+let hpPlan: { plan: string | null; status: string | null; label?: string } | null = null;
 
 type PageOpts = {
   title: string;
@@ -1337,7 +1337,7 @@ async function introScreen(id: ServiceId) {
     if (!hpPlan) {
       const st = await api('/api/account/status') as Record<string, unknown>;
       if (!live(t)) return;
-      hpPlan = { plan: (st.plan as string | null) ?? null, status: (st.subscription_status as string | null) ?? null };
+      hpPlan = { plan: (st.plan as string | null) ?? null, status: (st.subscription_status as string | null) ?? null, label: planLabel(st) };
     }
     const product = hpProduct(hpPlan.plan);
     const ent = laruEntitlement(hpPlan.plan, hpPlan.status);
@@ -1568,11 +1568,11 @@ async function plansSummary(services: CompanyServices | null): Promise<string[]>
   try {
     if (!hpPlan) {
       const st = await api('/api/account/status') as Record<string, unknown>;
-      hpPlan = { plan: (st.plan as string | null) ?? null, status: (st.subscription_status as string | null) ?? null };
+      hpPlan = { plan: (st.plan as string | null) ?? null, status: (st.subscription_status as string | null) ?? null, label: planLabel(st) };
     }
     // 名前は、プランの画面・「アカウントと契約」と同じ呼び名（billing-catalog の PLANS）
     const name = PLANS.find((d) => d.service === 'hp' && d.plan === hpPlan?.plan)?.name;
-    if (name && (hpPlan.status === 'active' || hpPlan.status === 'trialing')) hp = `HP：${name}`;
+    if (name && (hpPlan.status === 'active' || hpPlan.status === 'trialing')) hp = hpPlan.label ? hpPlan.label : `HP：${name}`;
   } catch { if (!services) return []; }
   // 並びと呼び名は、下のタブと同じ（電話・チャット・HP・SEO）
   for (const [k, label] of [['call', '電話'], ['bot', 'チャット'], ['hp', 'HP'], ['seo', 'SEO']] as const) {
@@ -4135,6 +4135,8 @@ function savedLoginSection(): HTMLElement[] {
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'saved-drop', onClick: async () => { await dropLogin(); box.remove(); toast('保存したログインの情報を消しました'); } }, '保存したログインの情報を消す'));
   return [box];
 }
+/** Web だけの契約（法人向けのセットなど）の名前。HP のサーバーが付ける（/api/account/status の plan_label）。無ければ '' */
+const planLabel = (st: Record<string, unknown> | null): string => (typeof st?.plan_label === 'string' ? st.plan_label.trim().slice(0, 40) : '');
 /** その会社の、サービスの今の契約：[プランの名前（窓口）, これから（次の更新日・この日で終わる・上限）] */
 function contractLines(service: ServiceKey, st: Record<string, unknown> | null, services: CompanyServices | null): [string, string] {
   const from = (name: string, src: string) => (src ? `${name}（${src}）` : name);
@@ -4149,7 +4151,7 @@ function contractLines(service: ServiceKey, st: Record<string, unknown> | null, 
     const status = (st.subscription_status as string | null) ?? '';
     const src = SOURCE_LABEL[(st.billing_source as string | null) ?? ''] ?? '';
     const name = nameOf(st.effective_plan);
-    if (name) return [from(name, src), renewalText(serverRenewal('hp', st, services), true)];
+    if (name) return [planLabel(st) ? [planLabel(st), src].filter(Boolean).join('・') : from(name, src), renewalText(serverRenewal('hp', st, services), true)];
     const late = nameOf(st.plan);
     if (late && (status === 'past_due' || status === 'unpaid')) return [from(late, src), 'お支払いの確認待ち'];
     return ['無料（サイト 1 つ・プレビューまで）', ''];
@@ -4157,7 +4159,7 @@ function contractLines(service: ServiceKey, st: Record<string, unknown> | null, 
   if (!services) return ['読み込めませんでした', ''];
   const sp = services[service as 'bot' | 'seo' | 'call'] ?? null;
   if (!inUse(sp)) return ['ご契約なし', ''];
-  if (sp!.source === 'laru_hp') return ['LARU HP のプランに含まれています', ''];
+  if (sp!.source === 'laru_hp') return [planLabel(st) ? `${planLabel(st)}に入っています` : 'LARU HP のプランに含まれています', ''];
   const name = laruPlanName(service, sp!.plan);
   const src = sp!.plan === 'free' ? '' : LB_SOURCE[sp!.source ?? ''] ?? '';
   return [name ? from(name, src) : src || '—', [renewalText(serverRenewal(service, st, services), true), sp!.limit === 'reached' ? '上限に達しました' : ''].filter(Boolean).join('・')];
