@@ -743,6 +743,62 @@ def submit_review(app, want, dry):
     return 0
 
 
+# ---- 審査に出し直す（止まっている提出を、同じもののまま）--------------------------------
+# manifest の "resubmit"：{"version": "1.0", "build": "202612231245", "submission": "<提出の id 全部>"}。"only": "resubmit" のときだけ動く（オーナーの決定 2026-12-30）
+# Apple の自動の質問に返信しても止まったままのとき用。版・ビルド・一緒に出した商品は、何も替えない。断られた印の付いた項目に「済んだ」（resolved）を付けて、
+# 同じ提出をもう一度送る（画面の「App Review に再提出」と同じ）。提出の id・状態・版・ビルドのどれかが思っていたのと違えば、何も書かずに止まる
+RESUBMIT_ITEMS = {'REJECTED', 'ACCEPTED', 'APPROVED', 'READY_FOR_REVIEW'}
+
+
+def resubmit_review(app, want, dry):
+    say(f"== 審査に出し直す：版 {want.get('version')}（ビルド {want.get('build')}・同じもののまま）" + ('（見るだけ）' if dry else ''))
+    v = next((x for x in all_pages(f'/v1/apps/{app}/appStoreVersions', {'filter[platform]': 'IOS', 'limit': 10})[0] if (x.get('attributes') or {}).get('versionString') == want.get('version')), None)
+    if not v:
+        say(f"::error::版 {want.get('version')} がありません"); return 1
+    vat = v.get('attributes') or {}
+    state = vat.get('appVersionState') or vat.get('appStoreState')
+    build = (call('GET', f'/v1/appStoreVersions/{v["id"]}/build').get('data') or {}).get('attributes') or {}
+    subs = all_pages('/v1/reviewSubmissions', {'filter[app]': app, 'filter[platform]': 'IOS', 'limit': 20})[0]
+    st = lambda x: (x.get('attributes') or {}).get('state')
+    sub = next((x for x in subs if x['id'] == want.get('submission')), None)
+    say(f"  版 {vat.get('versionString')}：{state}・公開のしかた {vat.get('releaseType')}・ビルド {build.get('version') or 'なし'}・提出 {st(sub) if sub else 'なし'}")
+    if sub and st(sub) in ('WAITING_FOR_REVIEW', 'IN_REVIEW'):
+        say('  もう審査に戻っています（何もしていません）'); return 0
+    bad = []
+    if not sub or st(sub) != 'UNRESOLVED_ISSUES':
+        bad.append(f"提出が、止まっている状態ではない（{st(sub) if sub else '見つからない'}）")
+    if state not in ('REJECTED', 'METADATA_REJECTED'):
+        bad.append(f'版の状態が {state}')
+    if vat.get('releaseType') != 'MANUAL':
+        bad.append(f"公開のしかたが手動ではない（{vat.get('releaseType')}）")
+    if not want.get('build') or build.get('version') != str(want.get('build')):
+        bad.append(f"ビルドが {want.get('build')} ではない（{build.get('version') or 'なし'}）")
+    busy = [st(x) for x in subs if x is not sub and st(x) in OPEN_SUBMISSIONS]
+    if busy:
+        bad.append(f"ほかの提出が終わっていない（{'・'.join(busy)}）")
+    items = all_pages(f'/v1/reviewSubmissions/{sub["id"]}/items', {'limit': 50})[0] if sub else []
+    count = {}
+    for x in items:
+        count[st(x)] = count.get(st(x), 0) + 1
+    if sub:
+        say(f"  中身 {len(items)} 件：" + ('・'.join(f'{k} {n}' for k, n in sorted(count.items(), key=lambda y: str(y[0]))) or 'なし'))
+    odd = [str(k) for k in count if k not in RESUBMIT_ITEMS]
+    if sub and not items:
+        bad.append('提出の中身が読めない')
+    if odd:
+        bad.append(f"知らない状態の項目がある（{'・'.join(odd)}）")
+    if bad:
+        say(('  → まだ出し直せません：' if dry else '::error::出し直していません：') + '／'.join(bad)); return 0 if dry else 1
+    todo = [x for x in items if st(x) == 'REJECTED']
+    if dry:
+        say(f'  → 出し直せます（「済んだ」を付ける項目 {len(todo)} 件。見るだけなので、出していません）'); return 0
+    for x in todo:
+        call('PATCH', f'/v1/reviewSubmissionItems/{x["id"]}', body={'data': {'type': 'reviewSubmissionItems', 'id': x['id'], 'attributes': {'resolved': True}}})
+    d = call('PATCH', f'/v1/reviewSubmissions/{sub["id"]}', body={'data': {'type': 'reviewSubmissions', 'id': sub['id'], 'attributes': {'submitted': True}}}).get('data') or {}
+    say(f"  → 出し直しました（「済んだ」を付けた項目 {len(todo)} 件・いまの状態 {st(d) or '不明'}）。承認されても、自動では公開されません")
+    return 0
+
+
 # ---- 公開する（承認ずみの版を、ストアに出す）--------------------------------------
 # manifest の "release"：{"version": "1.0"}。"only": "release" のときだけ動く。承認されて「リリース待ち」の版だけを出す（ほかの状態なら、何もしないで止まる）
 def release_version(app, want, dry):
@@ -776,6 +832,8 @@ def cmd_apply(a):
     app = app_id()
     if m.get('only') == 'submit':
         return submit_review(app, m.get('submit') or {}, dry)
+    if m.get('only') == 'resubmit':
+        return resubmit_review(app, m.get('resubmit') or {}, dry)
     if m.get('only') == 'release':
         return release_version(app, m.get('release') or {}, dry)
     # 1 回きりの商品：版の状態に関係なく足せる。審査へは出さない（はじめて使う版と一緒に、あとで出す）
