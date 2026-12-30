@@ -98,7 +98,12 @@ try {
   await step('受付が、はじめの 30 件に達したとき', async () => {
     await post('/__test/app-data', { limit: 'reached' }); await account(); await click('open-plans-call'); await look('plans-call-reached');
     ok('買えない「追加の件数」をすすめない・いつ戻るかが分かる', /はじめの 30 日に含む件数に達した[\s\S]*30 日が終わると、また AI がお受けします/.test(await text('plans-call-limit')) && !/追加の件数」か/.test(await text('plans-call-limit')), await text('plans-call-limit'));
-    await post('/__test/app-data', { limit: 'ok' });
+    ok('larubot が数を返さないうちは、件数を出さない', !await has('plans-call-left'), await text('plans-call-left'));
+    await post('/__test/app-data', { limit: 'ok', setCalls: { included: 50, used: 12 } }); await click('nav-back'); await click('open-plans-call'); await look('plans-call-count');
+    ok('受付の件数（larubot が返しはじめたら出る）', /^受付：12 \/ 50 件（\d+年\d+月\d+日まで）$/.test(await text('plans-call-left')), await text('plans-call-left'));
+    await post('/__test/app-data', { setCalls: { included: 50, used: 63 } }); await click('nav-back'); await click('open-plans-call');
+    ok('こえた分の件数と、払い方', /^受付：63 件（.*まで）。含む 50 件を 13 件こえました。こえた分は、次のお支払いに足されます。$/.test(await text('plans-call-left')), await text('plans-call-left'));
+    await post('/__test/app-data', { setCalls: null });
   });
   await step('担当者（管理者ではない人）', async () => {
     await switchTo(U); await p.waitForTimeout(800); ok('担当者のホームには、払う入口を出さない', !await has('start-number-fee'), await text('home-start')); await tab('call'); await p.waitForSelector('[data-testid="call-setup-note"]'); await click('call-number-fee'); await p.waitForSelector('[data-testid="plans-inside"]'); await settle(); await look('plans-call-member');

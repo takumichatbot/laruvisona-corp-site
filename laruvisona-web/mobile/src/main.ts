@@ -4252,7 +4252,7 @@ function laruServiceNote(service: ServiceKey, product: string, sp: ServicePlan, 
   if (notes.length > 1) notes[0] += '。';   // 続きの文があるときは、区切る
   return note(notes.join(' '), reached ? 'warn' : 'info', 'plans-current');
 }
-/** LARU CALL の受付の残り（アプリの契約のときだけ larubot が出す）。where：プランの画面か、電話のタブか（増やし方の言い方だけが違う） */
+/** LARU CALL の受付の残り（アプリの契約のとき。法人向けのセットの分は、larubot が返しはじめたら出る）。where：プランの画面か、電話のタブか（増やし方の言い方だけが違う） */
 function callStatusNote(c: CallPlan, where: 'plans' | 'tab' = 'plans'): HTMLElement | null {
   if (c.limit === 'reached') {
     // LARU HP のセットの電話が止まるのは、はじめの 30 日だけ（そのあとは、こえても受ける）。追加の件数は、アプリで LARU CALL をご契約の会社だけ
@@ -4261,6 +4261,10 @@ function callStatusNote(c: CallPlan, where: 'plans' | 'tab' = 'plans'): HTMLElem
   }
   if (!c.calls) return null;
   const until = c.calls.period_end ? `（${ymd(c.calls.period_end)}まで）` : '';
+  if (c.source === 'laru_hp') {   // セット：含む件数をこえても受ける。こえた分は、あとから請求（追加の件数は買わない）
+    const over = Math.max(0, c.calls.used - c.calls.included);
+    return note(over ? `受付：${count(c.calls.used)} 件${until}。含む ${count(c.calls.included)} 件を ${count(over)} 件こえました。こえた分は、次のお支払いに足されます。` : `受付：${count(c.calls.used)} / ${count(c.calls.included)} 件${until}`, 'info', 'plans-call-left');
+  }
   return note(`受付の残り：${c.calls.left} 件${until}。プランに含む ${c.calls.included} 件のうち ${c.calls.used} 件を受けました・追加の件数の残り ${c.calls.credits} 件。`, 'info', 'plans-call-left');
 }
 /** いまの契約と、受付の残り（いつもの知らせ）は、1 つの枠に 2 行で出す（同じ色の枠を 2 つ並べない）。上限に達した知らせは、目立つ別の枠のまま */

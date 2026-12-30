@@ -120,7 +120,7 @@ export function createAppData({ now = Date.now, bought = () => [], fee = () => n
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
   // rate：会話の中身の読み取りを、この回数だけ 429（Retry-After: 9）で断る（38 回目の 1-4）
   // chatOps：会話の担当者向けの操作（larubot の 27 回目の G-2：受け持つ・担当を変える・メモ・完了と再開・AI に戻す・定型文）を出す
-  const FLAGS = () => ({ aiUsed: 12, articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', botLimit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false, rate: 0 });
+  const FLAGS = () => ({ setCalls: null, aiUsed: 12, articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', botLimit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false, rate: 0 });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   const replies = [];               // 届いた返信（試験で、送られた形を確かめる。GET /__test/app-data/replies）
   const aiCalls = [];               // 記事の本文の AI に届いた頼み（35 回目の 5 章。GET /__test/app-data/ai）
@@ -151,7 +151,7 @@ export function createAppData({ now = Date.now, bought = () => [], fee = () => n
     if (inHp) {
       const mine = (plan) => ({ plan, source: 'laru_hp', manage: 'none', limit: 'ok' });
       for (const k of ['bot', 'seo']) if (inHp[k]) out[k] = mine(inHp[k]);
-      if (inHp.call) out.call = { ...mine(inHp.call), limit: flags.limit, in_app: true, setup: fee(cid) ? 'none' : flags.setup };
+      if (inHp.call) out.call = { ...mine(inHp.call), limit: flags.limit, in_app: true, setup: fee(cid) ? 'none' : flags.setup, ...(flags.setCalls ? { calls: { credits: 0, left: Math.max(0, flags.setCalls.included - flags.setCalls.used), period_end: days(21), ...flags.setCalls } } : {}) };
     }
     for (const x of bought(cid)) {
       if (!['trial', 'active', 'grace'].includes(x.state)) continue;
