@@ -149,6 +149,8 @@ export type Block = BlockBase & (
   | { type: 'buttons'; items: Action[] }
   | { type: 'tabs'; key: string; label: string | null; value: string; options: Array<{ value: string; label: string }> }
   | { type: 'qr'; text: string; caption: string | null }
+  /** 入口のカード：ほかと枠を分けて、別の始め方を案内する（個人の方の「ブログ・アフィリエイト」など。HP の記述だけ）。images は飾り */
+  | { type: 'card'; id: string; eyebrow: string | null; heading: string; text: string | null; points: string[]; images: string[]; action: Action; note: string | null }
   /** 押された所の濃淡。points は [横 %, 縦 %]（0〜100） */
   | { type: 'heat'; points: Array<[number, number]>; caption: string | null }
 );
@@ -157,7 +159,8 @@ export type BlockOf<T extends Block['type']> = Extract<Block, { type: T }>;
 type HasType<F, T> = F extends { type: infer K } ? (T extends K ? F : never) : never;
 export type FieldOf<T extends Field['type']> = HasType<Field, T>;
 
-export type Screen = { screen: string; title: string; sub: string | null; sample: boolean; blocks: Block[]; actions: Action[] };
+/** up：ひとつ上の画面（タブの最初の画面として開いたときも、見出しの左の「戻る」で行ける） */
+export type Screen = { screen: string; title: string; sub: string | null; sample: boolean; blocks: Block[]; actions: Action[]; up?: { label: string; open: Ref } };
 export type MenuService = 'call' | 'bot' | 'seo' | 'account';
 /** words：さがすための言葉（画面には出さない。空白で区切った文字列。larubot の 41 回目の 3 章） */
 export type MenuItem = { screen: string; title: string; sub: string | null; badge: number | null; locked: { reason: string } | null; words?: string };
@@ -181,8 +184,9 @@ export const SCREENS_CLIENT = 'app; screens=3';
  * 5：スライド・写真つきカード・ご利用の流れ・会社概要の節を、プレビューに描ける（サーバーは、5 からのアプリにだけ「節を足す」に出す。2026-12-23）。
  * 6：会社を切り替えて開く行き先（company）と、会社の設定・チームへの行き先（laru の account）。2026-12-27
  * 7：アフィリエイト（商品カード・比べる表の節を、プレビューに描ける。記事の本文は、見えるまま直せる欄）。2026-12-28
+ * 8：入口のカード（card）と、ひとつ上の画面（up）。HP のタブの最初を、サイトの一覧にできる（エージェンシー・サイトが 2 つ以上）。2026-12-30
  */
-export const HP_SCREENS_CLIENT = 'app; screens=7';
+export const HP_SCREENS_CLIENT = 'app; screens=8';
 
 /** 写真の、端末のほかの選び方（出す順） */
 export type PhotoSource = 'stock' | 'ai' | 'site';
@@ -864,6 +868,14 @@ export function parseBlock(cid: Scope, v: unknown): Block | null {
       return points.length ? { type: 'heat', title, points, caption: str(o.caption, 300) } : null;
     }
     case 'qr': { const t = typeof o.text === 'string' ? o.text.trim() : ''; return t && t.length <= 600 ? { type: 'qr', title, text: t, caption: str(o.caption, 300) } : null; }
+    case 'card': {
+      if (typeof cid === 'string') return null;   // HP の記述だけ
+      const heading = str(o.heading, 60), [action] = actions(cid, [o.action], 1);
+      if (!heading || !action || typeof o.id !== 'string' || !KEY.test(o.id)) return null;
+      const lines = arr(o.points).flatMap((x) => { const t = str(x, 80); return t ? [t] : []; }).slice(0, 5);
+      const images = arr(o.images).flatMap((x) => { const u = httpsUrl(x) ?? (cid.urls === 'any' && typeof x === 'string' && /^http:\/\/(?:127\.0\.0\.1|localhost|10\.0\.2\.2):\d+\//.test(x) ? x : null); return u ? [u] : []; }).slice(0, 3);
+      return { type: 'card', title: null, id: o.id, eyebrow: str(o.eyebrow, 40), heading, text: str(o.text, 300), points: lines, images, action, note: str(o.note, 200) };
+    }
     default:
       return null;
   }
@@ -881,7 +893,8 @@ export function parseScreen(cid: Scope, v: unknown): Screen | null {
     if (b.type === 'form' || b.type === 'list') { if (seen.has(`${b.type}:${b.id}`)) return []; seen.add(`${b.type}:${b.id}`); }
     return [b];
   }).slice(0, 80);
-  return { screen: str(o.screen, 80) ?? '', title, sub: str(o.sub, 400), sample: o.sample === true, blocks, actions: actions(cid, o.actions, 4) };
+  const above = typeof cid === 'string' ? null : obj(o.up), upTo = above ? parseRef(above.open, cid) : null;
+  return { screen: str(o.screen, 80) ?? '', title, sub: str(o.sub, 400), sample: o.sample === true, blocks, actions: actions(cid, o.actions, 4), ...(upTo ? { up: { label: str(above!.label, 30) ?? '前の画面', open: upTo } } : {}) };
 }
 
 const MENU_SERVICES: readonly MenuService[] = ['call', 'bot', 'seo', 'account'];

@@ -5,7 +5,8 @@
   ・編集の画面の、例文（【例】など）が残っている所の見つけ方
 */
 import { contactItems, formVia } from '@/lib/contact-items';
-import { BLOCK_DEFS, INDUSTRY_CHOICES, isPhotoList, type FieldDef } from '@/lib/studio-schema';
+import { BLOCK_DEFS, isPhotoList, type FieldDef } from '@/lib/studio-schema';
+import { ALL_INDUSTRIES, cleanTrade, groupedIndustries, industryOf, isBlogWord, OTHER_INDUSTRY, searchIndustries, topIndustries, type Industry } from '@/lib/industries';
 import { DESIGN_PRESETS } from '@/lib/site-design';
 import { hasPlaceholderText, isPlaceholderText } from '@/lib/placeholder-text';
 import { placeholderPlaces, placesText } from '@/lib/publish-readiness';
@@ -19,7 +20,7 @@ import { h } from './ui';
 import { previewPage } from './preview-html';
 
 /** はじめてのサイトができるまで（HP のタブに出す） */
-export const FIRST_SITE_STEPS = ['いくつかの質問に答える', 'お店のことを書くと、AI が文章にする', '写真を選んで、見え方を確かめる', '公開する'];
+export const FIRST_SITE_STEPS = ['いくつかの質問に答える', '仕事のことを書くと、AI が文章にする', '写真を選んで、見え方を確かめる', '公開する'];
 
 /* ── 選び方 ── */
 type Picked = { el: HTMLElement; value: () => string; set: (v: string) => void };
@@ -52,11 +53,63 @@ function pickOne(o: { label: string; testid: string; cls: string; options: Optio
   return { el: box, value: () => now, set, options: fill };
 }
 
-/** 業種（まだ選んでいない状態から始める。業種で、下書きの中身が決まるため） */
-export const industryPicker = (change: (v: string) => void): Picked => pickOne({
-  label: '業種', testid: 'cs-industry', cls: 'chips pick-chips', value: '', change,
-  options: INDUSTRY_CHOICES.map((x) => ({ value: x.value, name: x.label, body: [x.label] })),
-});
+/**
+ * 業種（まだ選んでいない状態から始める。業種で、下書きの中身が決まるため）。2026-12-30 から、数が増えたので：
+ * はじめは、使う人の多い 8 つ。「もっと見る」で、まとまりごとに全部。さがす欄は、名前・言い換え・読みで探す（lib/industries.ts。Web の制作スタジオと同じ）。
+ * 一覧に無い仕事は、書いた言葉のまま作れる（trade）。ブログを探している人には、専用の始め方（blog）を出す
+ */
+export function industryPicker(change: (v: string) => void, blog: () => void): Picked & { trade: () => string } {
+  let now = '', own = '', open = false;
+  const box = h('div', { role: 'radiogroup', 'aria-label': '業種', 'data-testid': 'cs-industry' });
+  const said = h('p', { class: 'visually-hidden', role: 'status' });
+  const input = h('input', { type: 'search', class: 'input menu-search', placeholder: '例：カフェ、エンジニア', 'aria-label': '業種をさがす', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', 'data-testid': 'cs-find' }) as HTMLInputElement;
+  const more = h('button', { type: 'button', class: 'link pick-more', 'data-testid': 'cs-more', onClick: () => { open = !open; draw(); } });
+  const radios = () => Array.from(box.querySelectorAll<HTMLElement>('[role="radio"]'));
+  const pick = (v: string, trade = '') => {
+    const folds = open || !!input.value; now = v; own = trade; open = false; input.value = ''; input.blur(); draw(); change(v);
+    if (!folds) return;
+    // 長い一覧・さがした結果から選んだら、たたむ（次の欄がすぐ下に来る）。選んだ物を、見える所へ出す
+    const on = box.querySelector<HTMLElement>('[aria-checked="true"]'), root = box.parentElement;
+    if (root && root.getBoundingClientRect().top < 90) root.scrollIntoView({ block: 'start' });
+    on?.focus({ preventScroll: true });
+  };
+  const chip = (x: Pick<Industry, 'value' | 'label'>, trade = '') => {
+    const on = now === x.value && own === trade;
+    return h('button', { type: 'button', role: 'radio', class: 'chip', 'data-value': x.value, 'aria-checked': on ? 'true' : 'false', 'aria-label': x.label, onClick: () => pick(x.value, trade) }, x.label);
+  };
+  const chips = (...list: Array<HTMLElement | null>) => h('div', { class: 'chips pick-chips' }, ...list);
+  const draw = () => {
+    const q = cleanTrade(input.value), top = topIndustries(), mine = own ? chip({ value: OTHER_INDUSTRY, label: own }, own) : null;
+    more.hidden = !!q;
+    more.textContent = open ? 'よく使う業種だけにする' : `もっと見る（全部で ${ALL_INDUSTRIES.length}）`;
+    more.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (q) {
+      const found = searchIndustries(q), blogs = isBlogWord(q);
+      said.textContent = found.length ? `${found.length} 件見つかりました` : blogs ? 'ブログのサイトを作れます' : '見つかりませんでした。書いた言葉のままで作れます';
+      const make = blogs || found.some((x) => x.label === q) ? null : h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', class: 'chip own', 'data-testid': 'cs-own', onClick: () => pick(OTHER_INDUSTRY, q) }, `「${q}」で作る`);
+      box.replaceChildren(...(blogs ? [h('button', { type: 'button', class: 'blog-hit', 'data-testid': 'cs-blog', onClick: blog }, h('b', { text: 'ブログ・アフィリエイトのサイトを作る' }), h('span', { text: 'お店や会社でなくても作れます。' }))] : []), chips(...found.map((x) => chip(x)), make));
+    } else if (open) box.replaceChildren(...(mine ? [chips(mine)] : []), ...groupedIndustries().flatMap((g) => [h('p', { class: 'pick-group', text: g.label }), chips(...g.items.map((x) => chip(x)))]));
+    else { const at = industryOf(now); box.replaceChildren(chips(mine, at && !own && !top.includes(at) ? chip(at) : null, ...top.map((x) => chip(x)))); }
+    const all = radios(), on = all.findIndex((b) => b.getAttribute('aria-checked') === 'true');
+    all.forEach((b, i) => { b.tabIndex = i === Math.max(0, on) ? 0 : -1; });
+  };
+  // 左右・上下のキーでも動く（読み上げでは「ラジオボタン」）
+  box.addEventListener('keydown', (e) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0, all = radios(), at = all.indexOf(document.activeElement as HTMLElement);
+    if (!step || at < 0) return;
+    e.preventDefault();
+    const next = all[(at + step + all.length) % all.length]; all.forEach((b) => { b.tabIndex = b === next ? 0 : -1; }); next.focus();
+  });
+  input.addEventListener('input', draw);
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault(); e.stopPropagation();   // ここで return を押しても、まとめて送らない（いちばん近い業種を選ぶ）
+    const q = cleanTrade(input.value), found = searchIndustries(q);
+    if (found[0]) pick(found[0].value); else if (q && !isBlogWord(q)) pick(OTHER_INDUSTRY, q); else input.blur();
+  });
+  draw();
+  return { el: h('div', { class: 'pick-industry' }, input, said, box, more), value: () => now, trade: () => own, set: (v) => { now = v; own = ''; draw(); } };
+}
 /** 短い言葉から 1 つ選ぶ */
 export const choicePicker = (o: { label: string; testid: string; value: string; options: Array<{ value: string; label: string }>; change: (v: string) => void }): Picked => pickOne({
   label: o.label, testid: o.testid, cls: 'chips pick-chips', value: o.value, change: o.change, options: o.options.map((x) => ({ value: x.value, name: x.label, body: [x.label] })),

@@ -17,7 +17,7 @@ test('写真の欄：記述の sources だけを出す（知らない名前・�
   assert.equal(fieldOf({ key: 'bgImage', label: '写真', type: 'image', sources: ['stock'], industry: 'beauty' })?.industry, 'beauty');
   assert.deepEqual(fieldOf({ key: 'bgImage', label: '写真', type: 'image' })?.sources, []);
   assert.deepEqual(fieldOf({ key: 'doc', label: '資料', type: 'file', sources: ['stock'] })?.sources, []);
-  assert.deepEqual([SCREENS_CLIENT, HP_SCREENS_CLIENT], ['app; screens=3', 'app; screens=7'], 'larubot へは 3（HP の画面への行き先）・HP へは 7（アフィリエイトの節）');
+  assert.deepEqual([SCREENS_CLIENT, HP_SCREENS_CLIENT], ['app; screens=3', 'app; screens=8'], 'larubot へは 3（HP の画面への行き先）・HP へは 8（入口のカード・ひとつ上の画面）');
   assert.match(read('mobile/src/api.ts'), /'X-LARUHP-Client', HP_SCREENS_CLIENT/);
 });
 

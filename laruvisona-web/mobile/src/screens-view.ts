@@ -21,7 +21,7 @@ import { canShareText, shareText } from './device';
 
 export type ScreenHost = {
   /** 行き先を開く。message：開く前の操作の知らせ（保存しました、など。開いた先でも見えるように出す） */
-  open(ref: Ref, message?: string | null): void;
+  open(ref: Ref, message?: string | null, /** この画面のフォームを送った答えで開くとき。戻ると、フォームの前の画面へ */ from?: 'form'): void;
   /** 口を呼ぶ（保存・実行） */
   run(call: { method: Method; path: string }, json: Record<string, unknown>): Promise<RunResult>;
   /** 内容を外部の AI の会社へ送る操作（ai の印）の前に：同意があるか。無ければ、その場で聞く（src/ai-consent.ts） */
@@ -101,7 +101,8 @@ function after(host: ScreenHost, a: Pick<Action, 'then'>, r: Extract<RunResult, 
   host.dirty(!!keep);
   const message = r.value.message ?? fallback;
   const next = r.value.screen;
-  if (r.value.open) return host.open(r.value.open, message);
+  // フォームを送って、次の画面へ：送り終えたフォームは、うしろに残さない（戻ると、もう一度送れてしまう。サイトや記事が 2 つできる）
+  if (r.value.open) return host.open(r.value.open, message, saved ? 'form' : undefined);
   if (r.value.back || a.then === 'back') {
     if (!keep) return host.back(true, message);
     // 戻る前に、ほかのまとまりの入力を捨ててよいか確かめる。やめたら、この画面に残る
@@ -643,6 +644,18 @@ function heatBlock(b: BlockOf<'heat'>): HTMLElement {
     h('div', { class: 'heat-legend', 'aria-hidden': 'true' }, h('span', { text: '低' }), h('i'), h('span', { text: '高' })),
     b.caption ? h('p', { class: 'hint', text: b.caption }) : null));
 }
+/** 入口のカード：ほかと枠を分けて、別の始め方を案内する。絵は飾り（読めない絵は外す） */
+function cardBlock(b: BlockOf<'card'>, host: ScreenHost): HTMLElement {
+  const pics = b.images.length ? h('div', { class: `entry-pics n${b.images.length}`, 'aria-hidden': 'true' }, ...b.images.map((src) => h('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer',
+    onError: (ev: Event) => { const el = ev.currentTarget as HTMLElement, box = el.parentElement; el.remove(); if (box && !box.childElementCount) box.remove(); } }))) : null;
+  return h('section', { class: 'entry-card', 'aria-label': b.eyebrow ? `${b.eyebrow}：${b.heading}` : b.heading, 'data-testid': 'entry-card', 'data-id': b.id },
+    b.eyebrow ? h('p', { class: 'entry-who', text: b.eyebrow }) : null,
+    h('h2', { class: 'entry-title', text: b.heading }), pics,
+    b.text ? h('p', { class: 'entry-text', text: b.text }) : null,
+    b.points.length ? h('ul', { class: 'entry-points' }, ...b.points.map((t) => h('li', { text: t }))) : null,
+    actionButton(b.action, host, { cls: b.action.style === 'primary' ? 'primary brand' : 'entry-go' }),
+    b.note ? h('p', { class: 'hint', text: b.note }) : null);
+}
 function qrBlock(b: BlockOf<'qr'>): HTMLElement {
   const box = h('div', { class: 'card qr-box', 'data-testid': 'qr-box' }, h('p', { class: 'hint', role: 'status', text: 'QR コードを作っています…' }));
   const failed = () => box.replaceChildren(h('p', { class: 'empty-line', text: 'QR コードを作れませんでした。' }));
@@ -760,6 +773,8 @@ function blockEl(b: Block, host: ScreenHost, ctx: Ctx, n: number): HTMLElement |
             });
           } }, o.label)));
     }
+    case 'card':
+      return cardBlock(b, host);
     case 'qr':
       return qrBlock(b);
     case 'heat':

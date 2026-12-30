@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
   アプリ：エージェンシーの「クライアントの会社」（larubot の「Web の返事 10」の 2 章・2026-12-27）
-  ・ホーム → クライアント管理 → 会社を分ける → この会社を開く（電話・チャット・HP・SEO の全部が、その会社のものになる）
+  ・ホーム → 預かっているサイト（HP のタブの最初の画面。2026-12-30 から、サイトの一覧が先）→ 会社を分ける → この会社を開く（電話・チャット・HP・SEO の全部が、その会社のものになる）
   ・いちばん上の「開いています」と「代理店に戻る」。会社の一覧は、代理店の会社の下にまとめる
   ・クライアントの会社では、買う・変えるの案内を出さない。担当者には、サイトを増やす口と、代理店の画面を出さない
   隔離環境 v2（start・api-start）と、アプリの debug-local のビルド（http://127.0.0.1:4180/）で動かす
@@ -53,13 +53,15 @@ const count = (id) => p.locator(`[data-testid="${id}"]`).count();
 const tab = async (t) => { await p.click(`nav.tabbar button[data-tab="${t}"]`); await settle(); };
 const h1 = () => p.locator('h1').first().innerText();
 
-await step('クライアント管理', async () => {
+await step('預かっているサイト', async () => {
   await p.locator('[data-testid="home-agency"]').waitFor({ state: 'visible', timeout: 60000 });
   ok('代理店の会社では、「開いています」を出さない', await count('client-strip') === 0); await look('home-agency');
   await p.click('[data-testid="home-agency"]'); await settle();
-  ok('クライアント管理が開く', (await h1()) === 'クライアント管理', await h1());
-  ok('まだ分けていないので、サイトが先に並ぶ', (await p.locator('main').innerText()).indexOf('クライアントのサイト') < (await p.locator('main').innerText()).indexOf('クライアントの会社')); await look('agency-before');
-  await p.locator('[data-list="clients"] .row, [data-list="clients"] button').filter({ hasText: '見本設備' }).first().click(); await settle(); await look('client-site');
+  ok('HP のタブの最初は、サイトの一覧', (await h1()) === 'LARU HP' && await p.locator('nav.tabbar button[data-tab="hp"]').getAttribute('aria-current') === 'page', await h1());
+  ok('サイトが先、クライアントの会社が下。追加のボタンが 2 つ', (await p.locator('main').innerText()).indexOf('見本設備') < (await p.locator('main').innerText()).indexOf('クライアントの会社') && (await Promise.all(['サイトを追加', 'クライアントを追加'].map((x) => p.getByRole('button', { name: x, exact: true }).count()))).every((x) => x === 1)); await look('agency-before');
+  await p.locator('[data-list="clients"] button').filter({ hasText: '見本設備' }).first().click(); await settle(); await look('site-home');
+  ok('サイトを押すと、そのサイトのホーム（一覧へ戻れる）', (await h1()).includes('Aの工務店') && await count('nav-back') === 1, await h1());
+  await p.locator('main button', { hasText: 'クライアントの情報' }).first().click(); await settle(); await look('client-site');
   await p.getByRole('button', { name: '会社を分ける' }).click(); await p.waitForTimeout(500); await look('split-sheet');
   ok('会社の名前は、クライアントの名前から', await p.locator('[data-testid="input-sheet"] textarea').first().inputValue() === '見本設備');
   await p.click('[data-testid="sheet-submit"]'); await settle();
@@ -85,11 +87,11 @@ await step('この会社を開く', async () => {
 });
 
 await step('代理店に戻る・会社の一覧', async () => {
-  await p.click('[data-testid="client-back"]'); await p.waitForFunction(() => document.querySelector('h1')?.textContent === 'クライアント管理', null, { timeout: 60000 }); await settle();
-  ok('戻ると、クライアント管理（会社が並ぶ）', (await p.locator('[data-list="companies"]').innerText()).includes('見本設備')); await look('agency-after');
+  await p.click('[data-testid="client-back"]'); await p.waitForFunction(() => document.querySelector('h1')?.textContent === 'LARU HP' && document.querySelector('[data-list="companies"]'), null, { timeout: 60000 }); await settle();
+  ok('戻ると、預かっているサイトの一覧（会社も並ぶ）', (await p.locator('[data-list="companies"]').innerText()).includes('見本設備')); await look('agency-after');
   // 問い合わせを 1 件：その会社に切り替えて、その 1 件を開く
   await svc('/contacts', { method: 'POST', body: JSON.stringify({ site_id: seed.siteA, name: '見本 太郎', email: 'taro@example.com', message: '見積もりをお願いします', type: 'contact' }) });
-  await p.click('[data-testid="nav-back"]'); await settle(); await tab('home'); await p.locator('[data-testid="home-agency"]').waitFor({ state: 'visible' });
+  await tab('home'); await p.locator('[data-testid="home-agency"]').waitFor({ state: 'visible' });
   await p.waitForFunction(() => document.querySelector('[data-testid="home-agency-now"]')?.textContent === 'クライアントの未読 1 件（1 社）', null, { timeout: 30000 }); ok('ホームで、クライアントの未読が分かる', true); await look('home-unread');
   ok('代理店の会社のホームは、会社の名前', (await p.locator('.greet-name').innerText()) === '見本の会社', await p.locator('.greet-name').innerText());
   await p.click('[data-testid="home-agency"]'); await settle(); await look('agency-inbox');
@@ -107,7 +109,7 @@ await step('担当者', async () => {
   p = await open('staff2@example.com', 'Passw0rd-502'); await settle();
   ok('担当者：「代理店に戻る」は出さない', await count('client-strip') === 0); await look('staff-home');
   await tab('hp'); const t = await p.locator('main').innerText();
-  ok('担当者：サイトを増やす・代理店の画面を出さない', !t.includes('新しいサイトを作る') && !t.includes('クライアント管理'), t.slice(0, 200)); await look('staff-hp');
+  ok('担当者：サイトを増やす・代理店の画面を出さない', !t.includes('新しいサイトを作る') && !t.includes('サイトを追加') && !t.includes('クライアント管理'), t.slice(0, 200)); await look('staff-hp');
   await tab('chat'); await p.click('[data-testid="svc-plan-top"]'); await settle(); ok('担当者：代理店の会社のプランへの入口は出さない', await count('client-agency-plans') === 0);
 });
 
