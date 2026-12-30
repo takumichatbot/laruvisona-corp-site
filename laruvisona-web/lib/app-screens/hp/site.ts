@@ -2,8 +2,9 @@
   HP：サイトのホーム・公開・サイトの設定・保存の履歴・共有（Web のダッシュボードと制作スタジオの「公開の準備」と同じ仕事）。2026-12-17
   読み書きは、今ある API（/api/sites…）をそのまま使う。言葉は Web の画面と同じ。
 */
-import { isBookingOnly } from '@/lib/scheduling/booking-only';
+import { isBookingOnly, takesBookings } from '@/lib/scheduling/booking-only';
 import { blockingItems, bookingState, checkPublishReadiness, openFirst, placeholderPlaces, placesText, readyLabel, type BookingState, type ReadyItem } from '@/lib/publish-readiness';
+import type { PriceDayState, PriceNote } from '@/lib/price-day';
 import { hasSchedule } from '@/lib/scheduling/setup';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { linkedInbox } from '@/lib/site-form';
@@ -57,6 +58,13 @@ const planRow = ({ plan, set }: { plan: string | null; set?: string }, top = fal
 const clientPlan = (usable: boolean): Block => (usable
   ? { type: 'list', id: 'plan', items: [{ id: 'plan', title: 'ご契約：エージェンシー（代理店）', sub: 'この会社での契約・お支払いはありません' }] }
   : { type: 'note', tone: 'warn', title: 'いまは公開できません', text: 'エージェンシー（代理店）のご契約が、いまは使えない状態です。サイトの内容は残っています。代理店の方にご確認ください。' });
+
+/** LARUbot で決めた「料金を変える日」の知らせ（文は Web と同じ。lib/price-day.ts） */
+function priceBlocks(e: Env, site: string, n: PriceNote, publish: Action['open']): Block[] {
+  const after = n.when === 'after', action: Action = n.menuOnly ? { label: '予約のメニューを開く', open: toScreen('hp.booking', { site, tab: 'settings' }) } : n.saved && after ? { label: '公開し直す', style: 'primary', open: publish } : { label: '編集する', open: { native: 'hp.editor', id: site } };
+  return [{ type: 'note', tone: after ? 'warn' : 'info', title: n.title, text: n.text, action },
+    ...(after && canWrite(e.ctx) ? [{ type: 'buttons', items: [{ label: '料金は、もう直しました', style: 'secondary', method: 'POST', path: doPath('site.price-day', { site }) }] } satisfies Block] : [])];
+}
 
 /* ── ホーム ── */
 type MenuRow = { id: string; title: string; sub?: string; screen: string; /** HP の画面ではなく、ほかのサービスの画面を開くとき */ open?: Row['open']; badge?: number; paid?: string };
@@ -207,13 +215,16 @@ async function homeScreen(e: Env): Promise<Screen> {
     };
   }
   const site = (isUuid(e.params.site) ? sites.find((s) => s.id === e.params.site) : null) ?? sites[0];
-  const [contacts, views, full] = await Promise.all([
+  const [contacts, views, full, price] = await Promise.all([
     contactCounts({ ...e, params: { ...e.params, site: site.id } }, site.id).catch(() => ({ total: 0, unread: 0, due: 0, roster: false })),
     viewsOf(e, site.id, 7).catch(() => []),
     // 公開中のサイト：中身ごと読んで、保存した変更がまだ出ていないかを確かめる（読めなければ、知らせを出さないだけ）
     site.published ? loadSite({ ...e, params: { ...e.params, site: site.id } }, { changes: true }).catch(() => null) : null,
+    // LARUbot で決めた「料金を変える日」が近い・来ている（lib/price-day.ts。読めなければ、出さないだけ）
+    e.ctx.scope.mode === 'larubot' && takesBookings(site) ? e.api('GET', `/api/sites/${site.id}/price-day`).then((r) => (r.ok ? (r.data as PriceDayState).note : null), () => null) : null,
   ]);
-  const changed = full?.changes === true;
+  // 料金の知らせが「あとは公開し直すだけ」のときは、下の「保存した変更が、まだ公開されていません」と重ねない
+  const changed = full?.changes === true, priceNow = price?.when === 'after' ? price : null;
   const url = publicUrl(site);
   const week = views.reduce((n, v) => n + v.views, 0);
   const blocks: Block[] = [];
@@ -232,7 +243,8 @@ async function homeScreen(e: Env): Promise<Screen> {
     ? [{ label: '編集する', style: 'primary', open: edit }]
     : [{ label: '公開する', style: 'primary', open: publishRef }];
   // 保存した変更が、まだ公開されていない：いちばん上で知らせて、「公開し直す」を目立たせる（下のまとまりからは外す。同じボタンを 2 つ並べない）
-  if (changed) blocks.push({ type: 'note', tone: 'warn', title: CHANGES_TITLE, text: CHANGES_TEXT, action: { label: '公開し直す', style: 'primary', open: publishRef } });
+  if (priceNow) blocks.push(...priceBlocks(e, site.id, priceNow, publishRef));
+  if (changed && !priceNow?.saved) blocks.push({ type: 'note', tone: 'warn', title: CHANGES_TITLE, text: CHANGES_TEXT, action: { label: '公開し直す', style: 'primary', open: publishRef } });
   blocks.push({ type: 'buttons', items: site.published
     ? [...(url ? [{ label: 'サイトを見る', style: 'secondary', open: { url } } satisfies Action] : []), ...(changed ? [] : [{ label: '公開し直す', style: 'secondary', open: publishRef } satisfies Action]), design, preview]
     : [{ label: '編集する', style: 'secondary', open: edit }, preview, design] });
@@ -248,6 +260,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   const after = full && justPublished(site, contacts.total) ? await afterSteps(e, full.site, contacts.total).catch(() => []) : [];
   blocks.push(...after);
 
+  if (price?.when === 'before') blocks.push(...priceBlocks(e, site.id, price, publishRef));
   // 今週のアドバイス（Web のダッシュボードと同じ出し分け・同じ文。上から 2 つ）
   const tips: Block[] = [];
   if (contacts.unread > 0) {
@@ -529,6 +542,14 @@ const ops: Module['ops'] = {
       const d = need(r, 'サイトを公開できませんでした。');
       const warning = typeof d.warning === 'string' ? d.warning : '';
       return { screen: await publishScreen(e, { message: warning || '公開しました。' }), message: '公開しました。' };
+    },
+  },
+  /** 料金を変える日の知らせの「もう直しました」 */
+  'site.price-day': {
+    method: 'POST',
+    async run(e: OpEnv) {
+      need(await e.api('POST', `/api/sites/${siteIdOf(e)}/price-day`), '記録できませんでした');
+      return { screen: await homeScreen(e), message: 'この知らせを消しました。' };
     },
   },
   'site.unpublish': {

@@ -16,10 +16,12 @@
 //     POST …/customers/look（名簿での段階を読む）・POST …/mail/stopped（LARUbot のメールで止めた方）             hp.forms.write（「Web の返事 22」）
 //     POST /api/hp/v1/companies/{cid}/sms   電話で受けた、メールの無いお客さまへのお知らせ       hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/sms.ts）
 //     GET  /api/hp/v1/companies/{cid}/calendar/members・busy、POST …/calendar/events・PUT・DELETE …/events/{ref}  担当者の予定表（Google・Outlook）  hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/staff-calendar.ts）
+//     GET  /api/hp/v1/companies/{cid}/price-changes   これから料金が変わる日と、変わる答えの数（まだ来ていない日だけ）  hp.forms.write（「Web の返事 24」の 4 章。使う所は lib/price-day-sync.ts）
 //     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
 import type { CustomerItem, MailChoice } from '../laru-customers';
 import { parseMeetings, type MeetingLinks } from '../meetings';
+import { readPriceDays, type PriceDay } from '../price-day';
 import { hpKeysFromEnv, type HpKey } from './hp-keys';
 import { larubotConfigFromEnv } from './larubot-token';
 import { HP_SERVER_CLIENT_ID, HP_SERVER_SCOPE, clientCredentials, larubotEndpoints, OAuthError, type LarubotEndpoints } from './oauth-client';
@@ -345,6 +347,14 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
         if (seen.has(cursor) || seen.size >= 100) throw new LarubotApiError('invalid_response', 200); // 同じ続きが返ってくる：止まらなくなるのを防ぐ
         seen.add(cursor);
       }
+    },
+    /** これから料金が変わる日（近い順。無ければ空）。その日になると、一覧から消える */
+    async priceChanges(cid: string): Promise<PriceDay[]> {
+      try {
+        const days = readPriceDays(await call(`/companies/${encodeURIComponent(cid)}/price-changes`, { method: 'GET' }, { scope: FORMS_SCOPE, timeout: 4_000 }));
+        if (!days) throw new LarubotApiError('invalid_response', 200);
+        return days;
+      } catch (e) { if (e instanceof LarubotApiError && e.status === 404) return []; throw e; }
     },
     /** 電話で受けた、メールの無いお客さまへのメッセージ（送るのは larubot）。status：sent・already・unknown（送れたか分からない＝もう頼まない） */
     async sms(cid: string, q: { ref: string; kind: string; when: string; service: string; staff: string; url?: string }): Promise<{ status: string }> {

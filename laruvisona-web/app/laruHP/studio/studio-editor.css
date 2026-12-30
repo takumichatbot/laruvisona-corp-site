@@ -501,6 +501,14 @@
 .se-booking-setup a,.se-booking-note a { color:#075985; text-decoration:underline; min-height:44px; display:inline-flex; align-items:center; }
 .se-booking-note { background:#f0f9ff; padding:12px; font-size:12px; line-height:1.7; border-radius:8px; margin-bottom:16px; }
 @media(max-width:600px) { .se-booking-setup { padding:10px 14px; gap:8px; max-height:220px; overflow:auto; } .se-booking-setup > div { flex-basis:100%; } }
+/* ── LARUbot で決めた「料金を変える日」の帯 ── */
+.se-price-day { position:relative; padding-right:56px; }
+.se-price-day p { white-space:pre-line; }
+.se-price-day[data-price-day="after"] { background:#fffbeb; border-bottom-color:#fde68a; }
+.se-price-day a.go { background:#0369a1; color:white; border-radius:8px; padding:0 16px; font-weight:700; text-decoration:none; }
+.se-price-day button.quiet { background:white; color:#78350f; border:1px solid #fcd34d; }
+.se-price-day button.shut { position:absolute; top:4px; right:6px; width:44px; padding:0; background:none; color:#475569; font-size:20px; font-weight:400; line-height:1; }
+@media(max-width:600px) { .se-price-day { padding-right:48px; } .se-editor:is([data-mobile-tool="blocks"], [data-mobile-tool="settings"]) .se-price-day { display:none; } }
 
 /* ── 公開の準備：直す場所の一覧と、開いた欄の案内 ── */
 .se-fix-list { margin:8px 0 0; padding:0; list-style:none; display:grid; gap:6px; }

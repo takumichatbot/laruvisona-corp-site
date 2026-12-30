@@ -13,6 +13,7 @@
 //   GET・POST・PUT・DELETE /api/hp/v1/companies/{cid}/calendar/…  hp.forms.write（会社の人の予定表。中身は fake-larubot-calendar.mjs）
 //   POST /api/hp/v1/companies/{cid}/customers  hp.forms.write（「お客さま」の名簿。中身は fake-larubot-customers.mjs）
 //   GET /api/hp/v1/companies/{cid}/schedules  hp.schedules.read（日程調整のリンクの一覧。中身は fake-larubot-schedules.mjs）
+//   GET /api/hp/v1/companies/{cid}/price-changes  hp.forms.write（これから料金が変わる日。「Web の返事 24」の 4 章。まだ来ていない日だけを返す。/__test/hp/price-days {cid, items, down} で入れる）
 //   GET /api/hp/v1/companies/{cid}/charges?from=&cursor=  hp.charges.read（受け取れたお支払いの一覧。文書 035 の 5 章。/__test/hp/charges {cid, items, down} で入れる。1 回に 2 件ずつ）
 //   GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms[/{ref}]  hp.forms.write（サイトの問い合わせの欄につなぐ Web フォーム。中身は fake-larubot-site-forms.mjs）
 // 試験の口（本物には無い）：POST /__test/hp/agency {cid, on}（エージェンシーのプランの権利を、送らずに効かせる・止める）・POST /__test/hp/clients-down {down}（クライアントの会社の口だけ 503）・POST /__test/hp/company {cid, closed}・POST /__test/hp/payments {cid, …}・POST /__test/hp/store-down {down}（ストアの口だけ 503）・GET /__test/hp/state
@@ -56,6 +57,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, people = { p
   let storeDown = false;      // /__test/hp/store-down：ストアの口だけ 503（larubot の入れ替え中のつもり）
   let clientsDown = false;    // /__test/hp/clients-down：クライアントの会社の口だけ 503
   let charges = new Map(), chargesDown = false; // /__test/hp/charges：お支払いの一覧
+  let priceDays = new Map(), priceDown = false; // /__test/hp/price-days：料金を変える日
   const storeSeen = new Map(); // store_ref → { at, state }
   const bought = new Map();    // cid → Map(store_ref → ストアの口に届いた、いちばん新しい状態)
   const callPlans = new Set(); // アプリの LARU CALL の基本プランが使える会社（オプションの確かめ・18 回目の 3 章）
@@ -239,7 +241,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, people = { p
     fee: (cid) => fees.get(cid) ?? null,
     number: (cid) => numbers.get(cid) ?? null,
     chooseNumber: (cid, value) => { if (value) numbers.set(cid, value); else numbers.delete(cid); },
-    reset() { clientsDown = false; charges = new Map(); chargesDown = false; bought.clear(); tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); fees.clear(); numbers.clear(); },
+    reset() { clientsDown = false; charges = new Map(); chargesDown = false; priceDays = new Map(); priceDown = false; bought.clear(); tokens.clear(); closed = new Set(); extra = new Set(); payments = new Map(); ents = new Map(); links.clear(); calls = []; store = []; storeSeen.clear(); callPlans.clear(); fees.clear(); numbers.clear(); },
     async handle(req, url, rawBody, bearer) {
       const route = `${req.method} ${url.pathname}`;
       let body = {};
@@ -285,6 +287,13 @@ export function createHpApi({ issuer, verifyAccess, web, companies, people = { p
         const day = (v) => new Date(Date.parse(v) + 9 * 3_600_000).toISOString().slice(0, 10), all = (charges.get(decodeURIComponent(ch[1])) ?? []).filter((x) => day(x.paid_at) >= from), at = Number(url.searchParams.get('cursor')) || 0;
         return [200, { items: all.slice(at, at + 2), next: at + 2 < all.length ? String(at + 2) : null }];
       }
+      const pd = /^GET \/api\/hp\/v1\/companies\/([^/]+)\/price-changes$/.exec(route);
+      if (pd) {
+        const no = serverAuth(bearer, 'hp.forms.write'); if (no) return no;
+        calls.push('GET companies/{cid}/price-changes'); if (priceDown) return fail(503, 'temporarily_unavailable');
+        const cid = decodeURIComponent(pd[1]), today = new Date(now() + 9 * 3_600_000).toISOString().slice(0, 10);
+        return [200, { cid, items: (priceDays.get(cid) ?? []).filter((x) => x.day > today).sort((a, b) => a.day.localeCompare(b.day)) }];
+      }
       const sc = /^GET \/api\/hp\/v1\/companies\/([^/]+)\/schedules$/.exec(route);
       if (sc && schedules) return serverAuth(bearer, 'hp.schedules.read') ?? schedules.server(decodeURIComponent(sc[1]));
       const st = /^POST \/api\/hp\/v1\/store\/(eligibility|subscriptions|credits)$/.exec(route);
@@ -328,6 +337,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, people = { p
         Object.assign(c, { ...(body.ai_replies !== undefined ? { aiReplies: body.ai_replies } : {}), ...(body.articles !== undefined ? { articles: body.articles } : {}) });
         return [200, { ok: true }];
       }
+      if (route === 'POST /__test/hp/price-days') { if (body.cid) priceDays.set(body.cid, body.items ?? []); if ('down' in body) priceDown = body.down === true; return [200, { ok: true }]; }
       if (route === 'POST /__test/hp/charges') { if (body.cid) charges.set(body.cid, body.items ?? []); if ('down' in body) chargesDown = body.down === true; return [200, { ok: true }]; }
       if (route === 'POST /__test/hp/clients-down') { clientsDown = body.down === true; return [200, { ok: true, down: clientsDown }]; }
       if (route === 'POST /__test/hp/payments') {

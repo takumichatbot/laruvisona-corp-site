@@ -34,6 +34,7 @@ import { linkFields, linkValue } from './link-field';
 import { photoPlace, type PhotoPlace } from './photo-source';
 import { NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
 import { meetingsLive } from '@/lib/meetings';
+import { PRICE_BLOCKS, PRICE_HINT, priceDayWeb, type PriceDayState } from '@/lib/price-day';
 import { faqFromLaru, faqNote, faqPickWeb, type FaqState } from '@/lib/site-faq';
 import { meetingParts, meetingValues } from './meeting';
 import { isPlaceType } from './place';
@@ -372,6 +373,12 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     if (faqFromLaru(shown)) {
       const r = await e.api('GET', `/api/sites/${site.id}/faq`).catch(() => null), note = faqNote(r?.ok ? r.data as FaqState : null);
       blocks.push({ type: 'note', tone: note.tone, text: note.text, action: { label: '出す質問を選ぶ', open: { url: faqPickWeb() } } });
+    }
+    // 料金を書く節：LARUbot で決めた「料金を変える日」の知らせと、決める画面（lib/price-day.ts）
+    if (PRICE_BLOCKS.has(block.type) && e.ctx.scope.mode === 'larubot') {
+      const r = await e.api('GET', `/api/sites/${site.id}/price-day?fresh=1`).catch(() => null), day = r?.ok ? r.data as PriceDayState : null;
+      if (day?.note) blocks.unshift({ type: 'note', tone: day.note.when === 'after' ? 'warn' : 'info', title: day.note.title, text: day.note.text });
+      else if (day?.use) blocks.push({ type: 'note', tone: 'info', text: PRICE_HINT.text, action: { label: PRICE_HINT.label, open: { url: priceDayWeb() } } });
     }
     // 中身をほかの画面で用意する節（記事・商品・登録した人・会員・Instagram・空いている時間から選ぶ予約）：その画面へ進めるようにする
     const guide = BLOCK_GUIDES[block.type] ?? (block.type === 'booking'

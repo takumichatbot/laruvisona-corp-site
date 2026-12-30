@@ -250,7 +250,7 @@ test('ホーム：公開中のサイトで、保存した変更がまだ公開�
   assert.equal(allActions(pending.sc).filter((a) => a.label === '公開し直す').length, 1);
   assert.deepEqual(pending.sc.actions?.map((a) => a.label), ['編集する'], 'いちばん上のボタンは、変えない');
   assert.equal(pending.sc.sub, '公開中・shop.example.jp');
-  assert.equal(pending.calls.filter((c) => c.path.startsWith(`/api/sites/${SITE2}`)).length, 1, '中身を読むのは 1 回（公開したばかりの手順も、同じ読みを使う）');
+  assert.equal(pending.calls.filter((c) => c.path.startsWith(`/api/sites/${SITE2}`) && !c.path.endsWith('/price-day')).length, 1, '中身を読むのは 1 回（公開したばかりの手順も、同じ読みを使う）');
   assert.ok(block(pending.sc, 'steps'), '公開したばかりの手順は、そのまま出る');
 
   for (const answer of [false, null, 'fail'] as const) {

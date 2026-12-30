@@ -1,7 +1,8 @@
 /*
   自動で投稿の控え（sites.data.autoPost）を書く所。2026-12-28（しくみは auto.ts）
-  読んでから書くまでに、ほかの保存が入っていたら、読み直してもう一度（store.ts と同じ）。公開ページの作り置きには、かかわらない
+  書き方（ほかの保存が入っていたら、読み直してもう一度）は ../site-data.ts。公開ページの作り置きには、かかわらない
 */
+import { changeSiteData, objOf } from '../site-data';
 import { AUTO_KEY, MAX_STOCK, newStockId, NOT_YET, readAuto, type AutoMode, type AutoPost, type StockItem } from './auto';
 import { AffRefusal, type Work } from './service';
 import type { Owner } from './store';
@@ -10,23 +11,12 @@ import { readStory } from './write';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 type Obj = Record<string, unknown>;
-const objOf = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? v as Obj : {});
+const SAY = { 404: 'サイトが見つかりませんでした', 409: '別の画面で、同じサイトが更新されています。少し待ってから、もう一度お試しください' };
 export type AutoSaved = { ok: true; auto: AutoPost; wrote: boolean } | { ok: false; status: 404 | 409 | 503; error: string };
 /** fn：いまの控えから、次の控えを作る。null を返せば、書かずに終わる */
 export async function changeAuto(db: Db, siteId: string, owner: Owner | null, fn: (cur: AutoPost) => AutoPost | null): Promise<AutoSaved> {
-  for (let i = 0; i < 6; i++) {
-    let q = db.from('sites').select('data, updated_at').eq('id', siteId);
-    if (owner) q = q.eq(owner.column, owner.value);
-    const { data, error } = await q.maybeSingle();
-    if (error) return { ok: false, status: 503, error: 'サイトを読み込めませんでした' };
-    if (!data) return { ok: false, status: 404, error: 'サイトが見つかりませんでした' };
-    const cur = readAuto(data.data), next = fn(cur);
-    if (!next) return { ok: true, auto: cur, wrote: false };
-    const w = await db.from('sites').update({ data: { ...objOf(data.data), [AUTO_KEY]: next } }).eq('id', siteId).eq('updated_at', data.updated_at).select('id');
-    if (w.error) return { ok: false, status: 503, error: '保存できませんでした' };
-    if (w.data?.length) return { ok: true, auto: next, wrote: true };
-  }
-  return { ok: false, status: 409, error: '別の画面で、同じサイトが更新されています。少し待ってから、もう一度お試しください' };
+  const r = await changeSiteData(db, siteId, owner, AUTO_KEY, readAuto, fn);
+  return r.ok ? { ok: true, auto: r.value, wrote: r.wrote } : { ok: false, status: r.status, error: r.status === 503 ? (r.at === 'read' ? 'サイトを読み込めませんでした' : '保存できませんでした') : SAY[r.status] };
 }
 
 /* ── 画面からの操作（app/api/sites/[id]/affiliate） ── */

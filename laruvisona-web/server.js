@@ -388,6 +388,19 @@ app.prepare().then(() => {
   setTimeout(triggerSearchPing, 105 * 1000).unref();
   setInterval(triggerSearchPing, 10 * 60 * 1000).unref();
 
+  // LARUbot で決めた「料金を変える日」：夜の 11 時台と朝の 4 時台に読み、その日の朝に知らせる（いつ何をするかは app/api/cron/price-day）。30分ごと。何かしたときだけログに残す
+  async function triggerPriceDay() {
+    if (dev || !process.env.ADMIN_SECRET) return;
+    try {
+      const r = await fetch(`${SELF}/api/cron/price-day`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.ADMIN_SECRET}` }, signal: AbortSignal.timeout(10 * 60000) });
+      const text = (await r.text()).slice(0, 300);
+      if (!r.ok && r.status !== 404) console.warn('[cron] price-day:', r.status, text);
+      else if (/"sweep"|"due":[1-9]/.test(text)) console.log(`[cron] price-day ${text}`);
+    } catch (e) { console.warn('[cron] price-day error:', e?.message); }
+  }
+  setTimeout(triggerPriceDay, 135 * 1000).unref();
+  setInterval(triggerPriceDay, 30 * 60 * 1000).unref();
+
   // デプロイ後の一括再公開: html-export の EXPORT_VERSION が上がっていたら、
   // 古いバージョンの published_html だけを作り直す。
   //

@@ -11,6 +11,7 @@ import CommandPalette from '@/components/CommandPalette';
 import OnboardingTour from '@/components/OnboardingTour';
 import AppShell from '@/components/laruhp/AppShell';
 import SiteThumb from '@/components/laruhp/SiteThumb';
+import { PriceDayCards } from '@/components/studio/PriceDay';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { followOver } from '@/lib/contact-contract';
 import { trackPublishAttempt, trackPublish, trackPurchaseComplete, trackBeginCheckout, trackSiteCreate } from '@/lib/funnel';
@@ -1370,6 +1371,8 @@ export default function DashboardPage() {
             ))}
           </div>
         )}
+        {/* LARUbot で決めた「料金を変える日」が近い・来ているサイト */}
+        {!loading && <PriceDayCards sites={sites.filter(s => s.published || isBookingOnly(s.settings_json))} />}
         {!loading && (() => {
           const publishedSites = sites.filter(s => s.published);
           const unpublishedSites = sites.filter(s => !s.published);
