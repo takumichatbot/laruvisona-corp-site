@@ -177,7 +177,7 @@ h2.font-en {
 /* 本文の最後の行に、1〜2 文字だけ残さない（「書いていま／す。」）。いちばん弱い指定なので、
    ほかで折り返しを決めている所はそのまま。使えない端末では、いままでどおり */
 :where(p, li, dd, figcaption, blockquote, small) {
-  text-wrap: pretty;
+  text-wrap-style: pretty; /* text-wrap と書くと、親で決めた「折り返さない」（white-space: nowrap）まで外れてしまう */
 }
 
 /* 会社トップ：端末が「動きを減らす」設定のときは、冒頭を1画面にたたみ、
