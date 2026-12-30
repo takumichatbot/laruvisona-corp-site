@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { memDb, type MemRow } from './_mem-db.ts';
 import { endManual, jstToday, manualMail, startManual, sweepManual } from '../lib/hp-account/manual-contract.ts';
 import { resendContracts, tellLarubot } from '../lib/hp-account/contract-notice.ts';
+import { applyStorePlan } from '../lib/hp-account/plan.ts';
 import { mailSetStart } from '../lib/hp-account/set-mail.ts';
 
 /* 請求書（銀行振込）の契約と、larubot へ届かなかった知らせの送り直し。2026-12-30 */
@@ -63,4 +64,13 @@ test('はじめかたのメール：セットだけ。請求書・最後の日�
   const box: Array<[string, string]> = [], send = async (to: string, m: { text: string }) => { box.push([to, m.text]); return true; };
   assert.equal(await mailSetStart('a@example.com', 'hp-bot', '2028-01-09', 'k', send), false); assert.equal(await mailSetStart('a@example.com', 'set-pro', '2028-01-09', 'k', send), true);
   assert.match(box[0][1], /請求書（銀行振込）/); assert.match(box[0][1], /2028年1月9日まで/); assert.doesNotMatch(box[0][1], /年払い|はじめの月は無料/);
+});
+
+test('試しの購入（TestFlight など）の契約だけは、請求書の契約に替えられる。替えたあとのストアの更新では、書き替わらない', async () => {
+  const row = { plan: 'hp', subscription_status: 'active', billing_source: 'app_store', store_ref: 'ref1', features: { ai: true } };
+  const w = world(row); w.t.laruhp_store_subscriptions = [{ store_ref: 'ref1', environment: 'sandbox' }];
+  assert.equal((await startManual(w.deps, { cid: 'cmp_a', plan: 'set-lite', until: '2027-01-31' }, NOW)).ok, true); assert.deepEqual([w.row().plan, w.row().billing_source, w.row().store_ref, (w.row().features as MemRow).set, w.sent[0].plan], ['hp-bot-seo', 'manual', null, 'set-lite', 'set-lite']);
+  const up = await applyStorePlan(w.deps.db as never, { cid: 'cmp_a', plan: 'hp', status: 'active', periodEnd: '2027-01-12T00:00:00Z', billingSource: 'app_store', storeRef: 'ref1' }); assert.deepEqual([up, w.row().billing_source], ['web_active', 'manual']);
+  // 本物の購入・控えが読めない・控えの無い購入は、これまでどおり断る
+  for (const subs of [[{ store_ref: 'ref1', environment: 'production' }], [], [{ store_ref: 'other', environment: 'sandbox' }]]) { const x = world(row); x.t.laruhp_store_subscriptions = subs; const r = await startManual(x.deps, { cid: 'cmp_a', plan: 'set-lite', until: '2027-01-31' }, NOW); assert.deepEqual([r.ok, 'status' in r && r.status, x.row().billing_source], [false, 409, 'app_store']); }
 });

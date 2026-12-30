@@ -2,6 +2,7 @@
   請求書（銀行振込）の契約：入金を確かめてから、運営が入れる（/laruHP/admin）。2026-12-30
   ・Stripe もストアも通さない契約（laruhp_company_plans.billing_source = 'manual'）。決めた日の終わりまで使える
   ・いま使える契約（Web・アプリ）がある会社には入れない（二重になる）。請求書の契約どうしは、入れ直し（延ばす・替える）ができる
+    試しの購入（TestFlight・Google のテスト。お金は動いていない）の契約だけは、請求書の契約に替えられる。替えたあとに届くストアの更新は、契約を書き替えない（lib/hp-account/plan.ts の applyStorePlan）
   ・決めた日（features.invoice_until。日本時間の日付）を過ぎたら、毎晩の見回り（/api/cron/subscription-sync）で止めて、larubot へも知らせる。
     30 日前と、止めたときに、運営へメールする
   ・この印の無い手動の契約（前の形から引き継いだものなど）は、見回りでは触らない
@@ -10,6 +11,7 @@ import { hasServiceAccess } from '@/lib/subscription-access';
 import type { HpServerClient } from '@/lib/laru-auth/hp-server-client';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SET_HP_PLAN, setById } from '@/lib/set-plans';
+import { trialSubscription } from '@/lib/store/gateway';
 import { buildMail, type Mail } from '../mail-layout';
 import { appOrigin } from '../public-site-url';
 import { companyPlanChanged } from './company-sites';
@@ -34,6 +36,10 @@ const objectOf = (f: unknown): Record<string, unknown> => (f && typeof f === 'ob
 
 export type ManualResult = { ok: true; name: string; until: string | null; sent: boolean } | { ok: false; status: 400 | 404 | 409 | 503; error: string };
 
+/** いまのストアの契約が、試しの購入か（ストアの契約でない・控えが読めないときは false＝替えさせない） */
+const trialPurchase = async (db: Db, row: { billing_source: string | null; store_ref: string | null }): Promise<boolean> =>
+  (row.billing_source === 'app_store' || row.billing_source === 'google_play') && await trialSubscription(db as Parameters<typeof trialSubscription>[0], row.store_ref);
+
 /** 請求書の契約を入れる・延ばす・替える */
 export async function startManual(deps: ManualDeps, q: { cid: string; plan: string; until: string }, now: Date = new Date()): Promise<ManualResult> {
   const set = setById(q.plan);
@@ -53,7 +59,7 @@ export async function startManual(deps: ManualDeps, q: { cid: string; plan: stri
     if (!known.data?.length) return { ok: false, status: 404, error: '会社が見つかりません' };
   }
   const row = cur.row, using = !!row && hasServiceAccess(row.subscription_status) && !!row.plan, plan = set ? SET_HP_PLAN : q.plan;
-  if (using && row!.billing_source !== 'manual') return { ok: false, status: 409, error: `この会社は、いま ${contractName(row!.plan)} を${row!.billing_source === 'stripe' ? ' Web（カード）' : 'アプリ'}でご契約中です。先に、そちらを終わりにしてください` };
+  if (using && row!.billing_source !== 'manual' && !(await trialPurchase(deps.db, row!))) return { ok: false, status: 409, error: `この会社は、いま ${contractName(row!.plan)} を${row!.billing_source === 'stripe' ? ' Web（カード）' : 'アプリ'}でご契約中です。先に、そちらを終わりにしてください` };
   const at = now.toISOString(), old = objectOf(row?.features), features: Record<string, unknown> = { ...(featuresWithSet(old, set?.id ?? null) ?? old), invoice_until: q.until };
   delete features.invoice_told;
   const ok = await save(deps.db, q.cid, {
