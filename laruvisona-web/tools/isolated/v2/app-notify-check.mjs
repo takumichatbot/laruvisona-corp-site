@@ -56,6 +56,8 @@ await step('許可の窓で断った', async () => {
 await step('サイトを公開したあと', async () => {
   const d = await device({ allow: true }); const { p } = d;
   await p.click('nav.tabbar button[data-tab="hp"]'); await d.settle();
+  // サイトが 2 つ以上の会社は、一覧が先（2026-12-30）。いちばん新しく直したサイトを開く
+  { const list = p.locator('[data-list="clients"] button').first(); if (await list.count()) { await list.click(); await d.settle(); } }
   await p.evaluate(() => { const x = Array.from(document.querySelectorAll('main button')).find((y) => /^(公開|公開の準備を見る)/.test(y.innerText.trim())); x.click(); }); await d.settle();
   ok('公開の画面', (await p.locator('h1').innerText()) === '公開', await p.locator('h1').innerText());
   await p.locator('main button', { hasText: /^(公開する|この内容で公開し直す)$/ }).first().click();

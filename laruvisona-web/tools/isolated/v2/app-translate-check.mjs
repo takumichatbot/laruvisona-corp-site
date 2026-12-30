@@ -26,6 +26,7 @@ const settle = async () => { await p.waitForFunction(() => !document.querySelect
 await p.goto('http://127.0.0.1:4180/', { waitUntil: 'domcontentloaded' }); await p.waitForSelector('#email');
 await p.fill('#email', 'owner@example.com'); await p.fill('#password', 'Passw0rd-101'); await p.click('form.login-form button[type="submit"]'); await p.waitForSelector('[data-testid="home-summary"]', { timeout: 60000 }); await settle();
 await p.click('nav.tabbar button[data-tab="hp"]'); await settle();
+{ const list = p.locator('[data-list="clients"] button').first(); if (await list.count()) { await list.click(); await settle(); } }   // サイトが 2 つ以上の会社は、一覧が先（いちばん新しく直したサイトが先頭）
 await p.locator('main button', { hasText: '多言語翻訳' }).first().click(); await settle(); await p.screenshot({ path: `${OUT}1.png` });
 const row = () => p.locator('main button', { hasText: 'English' }).first();
 const run = async () => { await row().click(); await p.click('[data-testid="confirm-ok"]'); await p.waitForSelector('[data-testid="toast"]', { timeout: 60000 }); const t = await p.locator('[data-testid="toast"]').innerText(); await settle(); return t; };

@@ -44,7 +44,11 @@ const id = (x) => p.locator(`[data-testid="${x}"]`);
 const button = (t) => p.locator('main button', { hasText: t }).first();
 const tab = async (t) => { await p.click(`nav.tabbar button[data-tab="${t}"]`); await settle(); };
 /** HP のタブのサイトのホーム（サーバーの画面が出るまで待つ） */
-const hpHome = async () => { await tab('hp'); await p.waitForSelector('[data-testid="screen-actions"] button', { timeout: 30000 }); await settle(); };
+const hpHome = async () => {
+  await tab('hp'); const list = p.locator('[data-list="clients"] button', { hasText: NAME }).first();
+  if (await list.count()) { await list.click(); await settle(); }   // サイトが 2 つ以上の会社は、一覧が先（2026-12-30）
+  await p.waitForSelector('[data-testid="screen-actions"] button', { timeout: 30000 }); await settle();
+};
 const topButtons = () => p.locator('[data-testid="screen-actions"] button').allInnerTexts();
 const notes = () => p.locator('[data-testid="screen-note"] .note-title').allInnerTexts();
 const pill = async () => ({ text: await id('publish-top').innerText(), go: await id('publish-top').evaluate((el) => el.classList.contains('go')) });

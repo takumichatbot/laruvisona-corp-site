@@ -24,7 +24,11 @@ const errs = [];
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1.5, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', isMobile: true, hasTouch: true });
 const p = await ctx.newPage(); p.setDefaultTimeout(20000); p.on('pageerror', (e) => errs.push(e.message));
 const settle = async () => { await p.waitForFunction(() => !document.querySelector('main')?.textContent.includes('読み込んでいます…'), null, { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(700); };
-const tab = async (id) => { await p.click(`nav.tabbar button[data-tab="${id}"]`); await settle(); };
+const tab = async (id) => {
+  await p.click(`nav.tabbar button[data-tab="${id}"]`); await settle();
+  // サイトが 2 つ以上の会社は、一覧が先（2026-12-30）。いちばん新しく直したサイトを開く
+  const list = p.locator('[data-list="clients"] button').first(); if (id === 'hp' && await list.count()) { await list.click(); await settle(); }
+};
 const has = (id) => p.getByTestId(id).count().then((c) => c > 0);
 const text = (id) => p.getByTestId(id).first().innerText();
 const title = () => p.locator('h1').first().innerText();

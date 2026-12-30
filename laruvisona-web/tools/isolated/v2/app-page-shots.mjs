@@ -52,7 +52,11 @@ async function shot(name, hot = [], { quiet = false, bottom = false, mark = {} }
 }
 const TABS = [['ホームのタブ', 'home', 'nav.tabbar button[data-tab="home"]'], ['電話のタブ', 'call', 'nav.tabbar button[data-tab="call"]'], ['チャットのタブ', 'chat', 'nav.tabbar button[data-tab="chat"]'], ['HP のタブ', 'hp', 'nav.tabbar button[data-tab="hp"]'], ['SEO のタブ', 'seo', 'nav.tabbar button[data-tab="seo"]']];
 const BACK = (to) => ['戻る', to, '[data-testid="nav-back"]'];
-const tab = async (t) => { await p.click(`nav.tabbar button[data-tab="${t}"]`); await settle(); };
+const tab = async (t) => {
+  await p.click(`nav.tabbar button[data-tab="${t}"]`); await settle();
+  // サイトが 2 つ以上の会社は、一覧が先（2026-12-30）。いちばん新しく直したサイトを開く
+  const list = p.locator('[data-list="clients"] button').first(); if (t === 'hp' && await list.count()) { await list.click(); await settle(); }
+};
 const back = async () => { await id('nav-back').click(); await p.waitForTimeout(400); if (await id('confirm-ok').count()) await id('confirm-ok').click(); await settle(); };
 const btn = (label) => p.locator('main button', { hasText: new RegExp(`^${label}`) }).first();
 

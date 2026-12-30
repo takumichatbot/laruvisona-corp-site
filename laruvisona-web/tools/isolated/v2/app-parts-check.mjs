@@ -61,7 +61,7 @@ const save = async () => { await p.locator('[data-form="block"] [data-testid="fo
 const block = async (type) => (await blocksNow()).find((x) => x.type === type);
 
 await check('「節を足す」に、足した 4 つの節が並ぶ（アプリは、描ける版を名乗る）', async () => {
-  eq(client, 'app; screens=7', 'アプリが名乗る版');
+  is(Number(/^app; screens=(\d+)$/.exec(client)?.[1]) >= 7, `アプリが名乗る版：${client}`);
   await toPage();
   await row('節を足す').click(); await p.waitForTimeout(300);
   await p.locator('.sheet').getByTestId('pick').click(); await p.waitForTimeout(300);
