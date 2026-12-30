@@ -1,5 +1,5 @@
 import { PLANS, MONTHLY, ANNUAL_TOTAL, TERMS } from './laruhp-facts';
-import { priceText } from '@/lib/consumption-tax';
+import { priceText, shownYen } from '@/lib/consumption-tax';
 
 /**
  * 「うちの場合、どのプランで、いくらか」を出す。
@@ -50,7 +50,6 @@ export interface PlanAdvice {
   alsoConsider: { planName: string; why: string } | null;
 }
 
-const yen = (n: number) => n.toLocaleString('ja-JP');
 
 const MONTHLY_BY_ID: Record<string, number> = {
   hp: MONTHLY.hp,
@@ -109,11 +108,11 @@ export function advisePlan(needs: PlanNeeds): PlanAdvice {
     needs.billing === 'annual'
       ? [
           `年払い（${plan.name}）: ${priceText(ANNUAL_TOTAL_BY_ID[picked.id])}を一括`,
-          `月額に直すと ${yen(plan.annualPerMonth)}円。月払いの10ヶ月分にあたります`,
+          `月額に直すと ${shownYen(plan.annualPerMonth)}円。月払いの10ヶ月分にあたります`,
         ]
       : [
           '1ヶ月目: 0円（初月無料）',
-          `2〜12ヶ月目: ${yen(monthly)}円 × 11ヶ月 = ${priceText(monthly * 11)}`,
+          `2〜12ヶ月目: ${shownYen(monthly)}円 × 11ヶ月 = ${priceText(monthly * 11)}`,
         ];
 
   const cautions: string[] = [];

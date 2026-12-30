@@ -39,8 +39,8 @@ test('決済直前の照合: 新しい額の価格だけを通し、古い999円
 test('案内文に古い額が残っていない・無料範囲が実装と一致', () => {
   const faq = JSON.stringify(FAQ);
   assert.ok(!faq.includes('999円') && !faq.includes('833円'), faq);
-  assert.match(faq, /1,980円/);
-  assert.match(faq, /年額19,800円/);
+  assert.match(faq, /月額2,178円（税別1,980円）/);
+  assert.match(faq, /年額21,780円（税別19,800円）/);
   assert.equal(FREE_SITE_LIMIT, 1);
   assert.match(TERMS.freeScope, /無料登録で1サイトまで保存/);
   assert.match(TERMS.freeScope, /公開するときにご契約/);

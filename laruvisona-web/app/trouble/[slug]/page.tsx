@@ -156,7 +156,7 @@ export default async function TroublePage({ params }: { params: Promise<{ slug: 
             <span className="text-blue-400 font-bold text-[10px] tracking-[0.3em]">それでも直らないとき</span>
             <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 mt-4 mb-4">
               <h2 className="text-xl md:text-2xl font-bold">{t.offer.title}</h2>
-              <span className="text-2xl font-bold text-blue-300 whitespace-nowrap">{t.offer.price}</span>
+              <span className="flex flex-wrap items-baseline gap-x-2 whitespace-nowrap sm:block sm:text-right"><span className="text-2xl font-bold text-blue-300">{t.offer.price}</span><span className="text-xs text-slate-400 sm:block sm:mt-0.5">税込（{t.offer.before}）</span></span>
             </div>
             <p className="text-slate-300 text-sm leading-[1.95] mb-7">{t.offer.body}</p>
             <div className="flex flex-col sm:flex-row gap-3">

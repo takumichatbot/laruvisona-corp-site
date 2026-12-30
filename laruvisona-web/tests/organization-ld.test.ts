@@ -63,7 +63,7 @@ test('参考価格であることが、構造化データでも分かる', () =>
   const item = ((ld.hasOfferCatalog as Record<string, unknown>).itemListElement as Record<string, unknown>[])[0];
   const spec = item.priceSpecification as Record<string, unknown>;
   assert.equal(spec.minPrice, 300000);
-  assert.equal(spec.valueAddedTaxIncluded, false);
+  assert.equal(spec.valueAddedTaxIncluded, true, '画面に大きく出す額（税込）と同じ額');
 });
 
 test('階層のあるページにパンくずがある', () => {

@@ -22,6 +22,7 @@
 .pn-months dt{color:var(--gd-mute);font-size:12px}
 .pn-months dd{margin-top:2px;font-size:clamp(17px,1.7vw,23px);font-weight:700;letter-spacing:-.03em;white-space:nowrap}
 .pn-months div:nth-child(n+2)>dd{color:var(--gd-blue)}
+.pn-months dd small{display:block;margin-top:1px;color:var(--gd-mute);font-size:11px;font-weight:400;letter-spacing:0}
 .pn-months figcaption{margin-top:18px;color:var(--gd-mute);font-size:12px;line-height:1.8}
 
 .pn-sec{padding-top:124px}

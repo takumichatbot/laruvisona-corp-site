@@ -17,7 +17,7 @@ import { trackPublishAttempt, trackPublish, trackPurchaseComplete, trackBeginChe
 import { disablePushNotifications, requestPushPermission, releasePushOnSignOut } from '@/components/PwaInit';
 import { publishCompletion } from '@/lib/publish-result';
 import { AI_REPLIES_PER_MONTH, ANNUAL, ANNUAL_TOTAL, MONTHLY, TERMS, OS_BY_BOT, SUITE_LINKS } from '@/lib/laruhp-facts';
-import { taxed, WEB_TAX } from '@/lib/consumption-tax';
+import { shownWord, shownYen, WEB_TAX } from '@/lib/consumption-tax';
 import { chatPublicId } from '@/lib/larubot-public-id';
 import { hpProduct, planChangeNotes, HP_SEO_ARTICLES_PER_MONTH } from '@/lib/laru-entitlement';
 import { hasServiceAccess } from '@/lib/subscription-access';
@@ -2485,7 +2485,7 @@ export default function DashboardPage() {
       })()}
 
       {/* Onboarding Tour */}
-      <OnboardingTour key={tourResetKey} />
+      <OnboardingTour key={tourResetKey} hidden={showPlanModal || !!showSiteLimitModal || !!qrSite} />
 
       {/* QR Code modal */}
       {qrSite && (
@@ -2531,16 +2531,16 @@ export default function DashboardPage() {
                   }}
                   className="w-full flex items-center justify-between bg-sky-50 hover:bg-sky-100 border border-gray-200 hover:border-sky-300 rounded-xl px-4 py-3 transition-all text-left"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-gray-900 font-bold text-sm">{p.label}</span>
-                      {p.badge && <span className="text-[10px] bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full font-bold">{p.badge}</span>}
+                      {p.badge && <span className="whitespace-nowrap text-[10px] bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full font-bold">{p.badge}</span>}
                     </div>
                     <div className="text-gray-500 text-[11px]">サイト {p.sites}</div>
                   </div>
                   <div className="text-right ml-4 flex-shrink-0">
-                    <div className="text-gray-900 font-bold text-sm">¥{p.price.toLocaleString()}<span className="text-gray-400 text-[10px] font-normal">/月</span></div>
-                    <div className="text-gray-500 text-[10px]">{WEB_TAX ? `税込 ¥${taxed(p.price).toLocaleString()}` : '税別'}</div>
+                    <div className="text-gray-900 font-bold text-sm">¥{shownYen(p.price)}<span className="text-gray-500 text-[10px] font-normal">/月（{shownWord()}）</span></div>
+                    {WEB_TAX && <div className="text-gray-500 text-[10px]">税別 ¥{p.price.toLocaleString()}</div>}
                     <div className="text-sky-600 text-[10px]">初月無料</div>
                   </div>
                 </button>
@@ -2601,17 +2601,17 @@ export default function DashboardPage() {
                       }}
                       className="w-full flex items-center justify-between bg-sky-50 hover:bg-sky-100 border border-gray-200 hover:border-sky-300 rounded-xl px-4 py-3 transition-all text-left"
                     >
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="text-gray-900 font-bold text-sm">{plan.label}</span>
-                          {plan.badge && <span className="text-[10px] bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full font-bold">{plan.badge}</span>}
+                          {plan.badge && <span className="whitespace-nowrap text-[10px] bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full font-bold">{plan.badge}</span>}
                         </div>
                         <div className="text-gray-500 text-[11px] mt-0.5">{plan.desc}</div>
                       </div>
                       <div className="text-right flex-shrink-0 ml-4">
-                        <div className="text-gray-900 font-bold text-sm">¥{price.toLocaleString()}<span className="text-gray-400 text-[10px] font-normal">/月</span></div>
-                        <div className="text-gray-500 text-[10px]">{WEB_TAX ? `税込 ¥${taxed(price).toLocaleString()}` : '税別'}</div>
-                        <div className="text-sky-600 text-[10px]">{planModalAnnual ? `年払い一括 ¥${(WEB_TAX ? taxed(plan.annualTotal) : plan.annualTotal).toLocaleString()}${WEB_TAX ? '（税込）' : ''}` : '初月無料'}</div>
+                        <div className="text-gray-900 font-bold text-sm">¥{shownYen(price)}<span className="text-gray-500 text-[10px] font-normal">/月（{shownWord()}）</span></div>
+                        {WEB_TAX && <div className="text-gray-500 text-[10px]">税別 ¥{price.toLocaleString()}</div>}
+                        <div className="text-sky-600 text-[10px]">{planModalAnnual ? `1年分 ¥${shownYen(plan.annualTotal)}（${shownWord()}）` : '初月無料'}</div>
                       </div>
                     </button>
                   );

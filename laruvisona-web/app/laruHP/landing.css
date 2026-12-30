@@ -620,13 +620,18 @@
   line-height: 1.2;
 }
 .lp-plan-price > span {
-  font-size: 10px;
-  color: #7b86a0;
+  font-size: 13px;
+  color: #56627e;
 }
 .lp-plan-annual {
-  font-size: 11px;
-  color: #7a88a4;
-  margin: 7px 0 24px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #6b7893;
+  margin: 5px 0 22px;
+}
+/* 税別の額は、税込の下に小さく（1 行目） */
+.lp-plan-annual > span {
+  display: block;
 }
 .lp-plan .lp-button {
   width: 100%;

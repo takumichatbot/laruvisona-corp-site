@@ -6,7 +6,8 @@ import LarubotContactForm from '@/components/LarubotContactForm';
 import { jsonForScript } from '@/lib/safe-markup';
 import { serviceOffersLd, breadcrumbLd } from '@/lib/organization-ld';
 import { COMPANY_PHONE } from '@/lib/company-contact';
-import { DEV_PRICES as P, yen } from '@/lib/dev-prices';
+import { DEV_PRICES as P, incl, priced } from '@/lib/dev-prices';
+import { priceText } from '@/lib/consumption-tax';
 import DevEstimate from '@/components/company/DevEstimate';
 import EstimateCarry from '@/components/company/EstimateCarry';
 import { FLASTAL_OPERATOR, WORK_KIND } from '@/lib/work-kind';
@@ -44,7 +45,9 @@ export const metadata: Metadata = {
 const SERVICES: {
   no: string;
   title: string;
+  /** 大きく出す額（税込）と、小さく添える税別の額 */
   price: string;
+  before: string;
   size?: string;
   note?: string;
   desc: string;
@@ -54,7 +57,7 @@ const SERVICES: {
   {
     no: P.audit.no,
     title: P.audit.title,
-    price: `${yen(P.audit.from)}〜`,
+    ...priced(P.audit.from),
     note: '期間 1〜2週間／報告書でお渡しします。修正作業は別途お見積もり',
     desc: '社内で作ったAIツールやシステムを点検し、危ない箇所と直し方を報告書でお渡しします。',
     points: [
@@ -68,9 +71,9 @@ const SERVICES: {
   {
     no: P.repair.no,
     title: P.repair.title,
-    price: `${yen(P.repair.from)}〜`,
+    ...priced(P.repair.from),
     size: '直す所 1か所ごとの金額です',
-    note: `原因調査のみは ${yen(P.repair.investigate)}（修理に進む場合は調査費を差し引きます）`,
+    note: `原因調査のみは ${incl(P.repair.investigate)}（修理に進む場合は調査費を差し引きます）`,
     desc: 'フォームが送れない、メールが届かない、表示が崩れる。原因を調べて直します。小さな困りごとでも構いません。',
     points: [
       'まず原因を特定してご報告',
@@ -82,8 +85,8 @@ const SERVICES: {
   {
     no: P.homepage.no,
     title: P.homepage.title,
-    price: `${yen(P.homepage.from)}〜`,
-    size: `${P.homepage.pages + 1}ページ目からは、1ページ ${yen(P.homepage.perPage)}〜`,
+    ...priced(P.homepage.from),
+    size: `${P.homepage.pages + 1}ページ目からは、1ページ ${incl(P.homepage.perPage)}〜`,
     note: `${P.homepage.pages}ページ程度／公開作業まで。既存サイトの改修は内容によりこれ以下でも承ります`,
     desc: '企業・店舗の顔になるホームページを、新規でも作り直しでも。今のサイトを活かした部分改修もできます。',
     points: [
@@ -96,8 +99,8 @@ const SERVICES: {
   {
     no: P.system.no,
     title: P.system.title,
-    price: `${yen(P.system.from)}〜`,
-    size: `${P.system.screens}画面まで。\n${P.system.screens + 1}画面目からは、1画面 ${yen(P.system.perScreen)}〜`,
+    ...priced(P.system.from),
+    size: `${P.system.screens}画面まで。\n${P.system.screens + 1}画面目からは、1画面 ${incl(P.system.perScreen)}〜`,
     note: 'まずは1画面・2週間から。動くものを見てから広げられます',
     desc: '見積・受注・案件の進捗・請求・日報。紙やエクセルで回している仕事を、画面の上で回るようにします。',
     points: [
@@ -110,9 +113,9 @@ const SERVICES: {
   {
     no: P.webservice.no,
     title: P.webservice.title,
-    price: `${yen(P.webservice.from)}〜`,
-    size: `${P.webservice.screens}画面まで。\n${P.webservice.screens + 1}画面目からは、1画面 ${yen(P.webservice.perScreen)}〜`,
-    note: `まずは1画面・2週間 ${yen(P.webservice.firstScreen)}〜 から。既存サイトへの決済追加のみなら、これより小さく収まることもあります`,
+    ...priced(P.webservice.from),
+    size: `${P.webservice.screens}画面まで。\n${P.webservice.screens + 1}画面目からは、1画面 ${incl(P.webservice.perScreen)}〜`,
+    note: `まずは1画面・2週間 ${incl(P.webservice.firstScreen)}〜 から。既存サイトへの決済追加のみなら、これより小さく収まることもあります`,
     desc: '新しいサービスを、企画の整理から開発・公開・運用まで。クレジットカード決済を含むサービスの実績があります。',
     points: [
       '構想の整理からご一緒に',
@@ -124,7 +127,7 @@ const SERVICES: {
   {
     no: P.care.no,
     title: P.care.title,
-    price: `月額 ${yen(P.care.monthly)}〜`,
+    ...priced(P.care.monthly, '〜', '月額 '),
     note: '納品物には標準でお付けしています（ご不要であれば外せます）',
     desc: '公開して終わりにしません。動き続けるところまでを、ひとつの仕事と考えています。',
     points: [
@@ -232,7 +235,7 @@ const BUILT: {
     // LARU CALL（AI電話受付）。文言は販売ページ（larubot.tokyo）の事実だけ。詳細・申込は向こうの 1 か所に寄せる。
     name: 'LARU CALL',
     role: WORK_KIND.own.role,
-    desc: 'AIが会社の電話に出て、ご用件・お名前・折り返し先を受け付け、担当者へ知らせる法人向けサービス。電話回線（SIP）と音声AIの接続、受付の記録、決済まで自社で開発・運用しています。月額5,980円（税別）から。',
+    desc: `AIが会社の電話に出て、ご用件・お名前・折り返し先を受け付け、担当者へ知らせる法人向けサービス。電話回線（SIP）と音声AIの接続、受付の記録、決済まで自社で開発・運用しています。月額${priceText(5980, true)}から。`,
     tags: ['Python', 'Flask', 'PostgreSQL', 'Twilio / SIP', '音声AI連携', 'Stripe'],
     link: { href: 'https://larubot.tokyo/laru-call', label: 'LARU CALL を見る', external: true },
   },
@@ -289,7 +292,7 @@ const SERVICE_FAQ = [
   },
   {
     q: '料金はどのように決まりますか。',
-    a: 'このページの金額は目安です（すべて税別）。画面の数、連携する外部サービス、データの移行量で変わります。お見積もりの内訳は項目ごとにお出しします。',
+    a: 'このページの金額は税込の目安です。画面の数、連携する外部サービス、データの移行量で変わります。お見積もりの内訳は項目ごとにお出しします。',
   },
   {
     q: '打ち合わせは対面が必要ですか。',
@@ -431,7 +434,7 @@ export default function ServicesPage() {
               </div>
               <h2 className="text-3xl md:text-4xl font-bold tracking-tight">お手伝いできること</h2>
               <p className="text-slate-400 text-sm mt-4">
-                料金はいずれも目安です（すべて税別）。内容を伺ったうえで、正式なお見積もりをお出しします。
+                料金はいずれも税込の目安です。内容を伺ったうえで、正式なお見積もりをお出しします。
               </p>
               <a href="#estimate" className="mt-5 inline-flex min-h-[52px] items-center gap-3 rounded-xl bg-sky-400 px-6 text-[15px] font-bold text-[#071224] transition-colors hover:bg-sky-300">
                 見積もりはこちら（シミュレーター） ↓
@@ -457,6 +460,7 @@ export default function ServicesPage() {
                     </div>
                     <div className="sm:text-right">
                       <div className="text-2xl font-bold text-blue-300 whitespace-nowrap">{s.price}</div>
+                      <div className="mt-0.5 text-xs text-slate-400 whitespace-nowrap">税込（{s.before}）</div>
                       {/* 大きさで金額がどう変わるか（下の試算と同じ決まり） */}
                       {s.size && <div className="mt-1 whitespace-pre-line text-xs leading-relaxed text-slate-400">{s.size}</div>}
                     </div>

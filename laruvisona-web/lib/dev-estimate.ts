@@ -11,7 +11,7 @@
     業務の仕組みづくりは 3 画面目から・Webサービスは 7 画面目から 1 画面ごと。足す金額も lib/dev-prices.ts にあり、料金の一覧にも同じことを書いてある。
     点検と保守は、対象の数で金額を足さない（「金額が上がる要素」に並べる）
 */
-import { DEV_PRICES as P, yen } from './dev-prices';
+import { DEV_PRICES as P, incl, yen } from './dev-prices';
 
 export type Kind = 'audit' | 'repair' | 'homepage' | 'system' | 'webservice' | 'care' | 'unsure';
 export type Level = 0 | 1 | 2;
@@ -101,10 +101,6 @@ const clampSize = (kind: Kind, size: number): number => {
   return Math.min(s.max, Math.max(1, n));
 };
 
-/** 「¥300,000〜（税別・目安）」 */
-export const from = (amount: number): string => `${yen(amount)}〜（税別・目安）`;
-export const perMonth = (amount: number): string => `月額 ${yen(amount)}〜（税別・目安）`;
-
 export function estimate(a: Answers): Estimate | null {
   const kind = a.kind;
   if (!kind) return null;
@@ -127,49 +123,49 @@ export function estimate(a: Answers): Estimate | null {
 
   if (kind === 'audit') {
     amount = P.audit.from;
-    basis.push(`${P.audit.title} ${yen(P.audit.from)}〜`);
+    basis.push(`${P.audit.title} ${incl(P.audit.from)}〜`);
     notes.push('期間は 1〜2 週間が目安です。危ない箇所と直し方を、報告書でお渡しします。', '直す作業は、報告のあとに別でお見積もりします。');
     over(`点検する対象の数（${size} つ）`);
   } else if (kind === 'repair') {
-    first = { text: `まず原因だけを調べることもできます。原因調査のみは ${yen(P.repair.investigate)}（税別）で、修理に進む場合は調査費を差し引きます。` };
+    first = { text: `まず原因だけを調べることもできます。原因調査のみは ${incl(P.repair.investigate)}（税込）で、修理に進む場合は調査費を差し引きます。` };
     // 直す所 1 か所ごとの金額
     amount = P.repair.from * size;
-    basis.push(size > 1 ? `${P.repair.title} ${yen(P.repair.from)}〜 × ${size} か所` : `${P.repair.title} ${yen(P.repair.from)}〜`);
+    basis.push(size > 1 ? `${P.repair.title} ${incl(P.repair.from)}〜 × ${size} か所` : `${P.repair.title} ${incl(P.repair.from)}〜`);
   } else if (kind === 'homepage') {
     first = { text: '自分で更新していく形でよければ、月額の自社サービス LARU HP で足りることがあります。', href: 'https://laruhp.com/', label: 'LARU HP（laruhp.com）を見る' };
     const extra = Math.max(0, size - P.homepage.pages);
     amount = P.homepage.from + P.homepage.perPage * extra;
-    basis.push(`${P.homepage.title} ${yen(P.homepage.from)}〜（${P.homepage.pages}ページ程度／公開作業まで）`);
-    if (extra) basis.push(`${P.homepage.pages + 1} ページ目から 1 ページ ${yen(P.homepage.perPage)} × ${extra} ページ`);
+    basis.push(`${P.homepage.title} ${incl(P.homepage.from)}〜（${P.homepage.pages}ページ程度／公開作業まで）`);
+    if (extra) basis.push(`${P.homepage.pages + 1} ページ目から 1 ページ ${incl(P.homepage.perPage)} × ${extra} ページ`);
     notes.push('既存サイトの改修は、内容によりこの金額より小さく収まることもあります。');
   } else if (kind === 'system') {
     if (size > 1) first = { text: 'まずは 1 画面・2 週間から始めて、動くものを見てから広げられます。' };
     const extra = Math.max(0, size - P.system.screens);
     amount = P.system.from + P.system.perScreen * extra;
-    basis.push(`${P.system.title} ${yen(P.system.from)}〜（まずは1画面・2週間から。${P.system.screens}画面まで）`);
+    basis.push(`${P.system.title} ${incl(P.system.from)}〜（まずは1画面・2週間から。${P.system.screens}画面まで）`);
     if (size <= 1) notes.push('期間は 2 週間からが目安です。動くものを見てから広げられます。');
-    if (extra) basis.push(`${P.system.screens + 1} 画面目から 1 画面 ${yen(P.system.perScreen)} × ${extra} 画面`);
+    if (extra) basis.push(`${P.system.screens + 1} 画面目から 1 画面 ${incl(P.system.perScreen)} × ${extra} 画面`);
   } else if (kind === 'webservice') {
     if (size <= 1) {
       amount = P.webservice.firstScreen;
-      basis.push(`${P.webservice.title}：まずは1画面・2週間 ${yen(P.webservice.firstScreen)}〜`);
-      notes.push(`サービス全体を作るときの目安は ${yen(P.webservice.from)}〜（税別）です。動くものを見てから広げられます。`);
+      basis.push(`${P.webservice.title}：まずは1画面・2週間 ${incl(P.webservice.firstScreen)}〜`);
+      notes.push(`サービス全体を作るときの目安は ${incl(P.webservice.from)}〜（税込）です。動くものを見てから広げられます。`);
     } else {
-      first = { text: `まずは 1 画面・2 週間 ${yen(P.webservice.firstScreen)}〜（税別）から始めて、動くものを見てから広げることもできます。` };
+      first = { text: `まずは 1 画面・2 週間 ${incl(P.webservice.firstScreen)}〜（税込）から始めて、動くものを見てから広げることもできます。` };
       const extra = Math.max(0, size - P.webservice.screens);
       amount = P.webservice.from + P.webservice.perScreen * extra;
-      basis.push(`${P.webservice.title} ${yen(P.webservice.from)}〜（${P.webservice.screens}画面まで）`);
-      if (extra) basis.push(`${P.webservice.screens + 1} 画面目から 1 画面 ${yen(P.webservice.perScreen)} × ${extra} 画面`);
+      basis.push(`${P.webservice.title} ${incl(P.webservice.from)}〜（${P.webservice.screens}画面まで）`);
+      if (extra) basis.push(`${P.webservice.screens + 1} 画面目から 1 画面 ${incl(P.webservice.perScreen)} × ${extra} 画面`);
     }
     notes.push('既存サイトへの決済追加のみなら、サービス全体の目安より小さく収まることもあります。');
   } else if (kind === 'care') {
     monthly = P.care.monthly;
-    basis.push(`${P.care.title} 月額 ${yen(P.care.monthly)}〜`);
+    basis.push(`${P.care.title} 月額 ${incl(P.care.monthly)}〜`);
     notes.push('公開後の更新・障害が起きたときの対応・バックアップの確認をお受けします。小さな相談は、この中で対応します。');
     over(`見てほしい対象の数（${size} つ）`);
   } else {
     first = { text: 'AIチャットボット・AI電話受付・月額のホームページ・SEO記事は、作り込まずに使える月額の自社サービスがあります。', href: '#monthly', label: '月額の自社サービスで済むご相談を見る' };
-    notes.push('何を頼めばよいかが決まっていなくても、ご相談いただけます。内容を伺って、合う進め方と金額をお出しします。', `いちばん小さいご依頼は、原因調査のみ ${yen(P.repair.investigate)}（税別）です。`);
+    notes.push('何を頼めばよいかが決まっていなくても、ご相談いただけます。内容を伺って、合う進め方と金額をお出しします。', `いちばん小さいご依頼は、原因調査のみ ${incl(P.repair.investigate)}（税込）です。`);
   }
 
   if (isBuild(kind)) {
@@ -179,8 +175,8 @@ export function estimate(a: Answers): Estimate | null {
   return { title, chosen, first, amount, basis, monthly, factors, notes };
 }
 
-/** 結果のいちばん下に、いつも出す文（larubot 側の「Web のお願い 01」の 1 の文のまま） */
-export const ESTIMATE_NOTE = '金額は目安です（税別）。内容を伺ったうえで、正式なお見積もりを項目ごとにお出しします。相談とお見積もりまでは、費用をいただきません。';
+/** 結果のいちばん下に、いつも出す文（larubot 側の「Web のお願い 01」の 1 の文。税の書き方だけ、2026-12-30 に税込へ） */
+export const ESTIMATE_NOTE = '金額は税込の目安です。内容を伺ったうえで、正式なお見積もりを項目ごとにお出しします。相談とお見積もりまでは、費用をいただきません。';
 export const ESTIMATE_BUTTON = 'この内容で相談する（無料）';
 /** 相談のボタンを押したことを、同じページの問い合わせ欄（components/company/EstimateCarry.tsx）へ知らせる合図の名前。ページの外へは出ない */
 export const ESTIMATE_EVENT = 'laru:estimate';
@@ -196,9 +192,9 @@ export function takeEstimate(): string { try { const t = sessionStorage.getItem(
 export function inquiryText(a: Answers): string {
   const e = estimate(a);
   if (!e) return '';
-  const lines = ['【試算の内容】laruvisona.jp/services', ...e.chosen.map((c) => (c.startsWith('保守・運用：付ける') && e.monthly ? `${c}（月額 ${yen(e.monthly)}〜）` : c))];
-  if (e.amount !== null) lines.push(`目安：${yen(e.amount)}〜（税別）`);
-  else if (e.monthly !== null && a.kind === 'care') lines.push(`目安：月額 ${yen(e.monthly)}〜（税別）`);
+  const lines = ['【試算の内容】laruvisona.jp/services', ...e.chosen.map((c) => (c.startsWith('保守・運用：付ける') && e.monthly ? `${c}（月額 ${incl(e.monthly)}〜・税込）` : c))];
+  if (e.amount !== null) lines.push(`目安：${incl(e.amount)}〜（税込。税別 ${yen(e.amount)}〜）`);
+  else if (e.monthly !== null && a.kind === 'care') lines.push(`目安：月額 ${incl(e.monthly)}〜（税込。税別 ${yen(e.monthly)}〜）`);
   if (e.factors.length) lines.push(`金額が上がる要素：${e.factors.join('・')}`);
   return lines.join('\n');
 }

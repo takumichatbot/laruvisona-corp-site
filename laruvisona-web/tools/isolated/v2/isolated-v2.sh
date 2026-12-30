@@ -272,7 +272,7 @@ api_start() {
     export ADMIN_EMAIL=u509@example.com NEXT_PUBLIC_ADMIN_EMAIL=u509@example.com
     # LARU の紹介：公開の前でも、ここでは開く（lib/referral/open.ts。本番では置かない）
     # 本番と同じ出し方（まだ出していない）で確かめるときは LARUHP_V2_LIVE=1
-    if [ "${LARUHP_V2_LIVE:-}" = 1 ]; then unset LARUHP_REF_PREVIEW; else export LARUHP_REF_PREVIEW=1; fi
+    if [ "${LARUHP_V2_LIVE:-}" = 1 ]; then unset LARUHP_REF_PREVIEW LARUHP_SETS_PREVIEW; else export LARUHP_REF_PREVIEW=1 LARUHP_SETS_PREVIEW=1; fi   # 法人向けのセットの案内（lib/set-plans.ts）も同じ
     # アプリ（iOS シミュレーターは 127.0.0.1、Android エミュレーターは 10.0.2.2 で Mac に届く）とブラウザでの確かめ（:4180）から受ける
     export LARUHP_APP_API_HOSTS="127.0.0.1:$API_PORT,10.0.2.2:$API_PORT,localhost:$API_PORT"
     export LARUHP_APP_ORIGINS="${LARUHP_APP_ORIGINS:-http://127.0.0.1:4180}"

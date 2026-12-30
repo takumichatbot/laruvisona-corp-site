@@ -85,7 +85,7 @@ export function breadcrumbLd(trail: { name: string; path: string }[]) {
 /**
  * 受託のサービスと料金。
  *
- * 金額は画面に出している文字列（「¥150,000〜」等）から数字だけを取り出す。
+ * 金額は画面に出している文字列（「¥165,000〜」等。税込）から数字だけを取り出す。
  * 別に書き写すと、料金表を直したときに構造化データだけ古い額が残る。
  */
 export function priceFrom(label: string): number | null {
@@ -122,7 +122,7 @@ export function serviceOffersLd(services: { title: string; price: string; desc: 
                       '@type': 'UnitPriceSpecification',
                       minPrice: price,
                       priceCurrency: 'JPY',
-                      valueAddedTaxIncluded: false,
+                      valueAddedTaxIncluded: true,
                       billingIncrement: 1,
                       billingDuration: 1,
                       unitCode: 'MON',
@@ -132,7 +132,7 @@ export function serviceOffersLd(services: { title: string; price: string; desc: 
                       '@type': 'PriceSpecification',
                       minPrice: price,
                       priceCurrency: 'JPY',
-                      valueAddedTaxIncluded: false,
+                      valueAddedTaxIncluded: true,
                     },
               }
             : {}),

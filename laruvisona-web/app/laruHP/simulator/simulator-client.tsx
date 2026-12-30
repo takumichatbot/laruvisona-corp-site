@@ -6,7 +6,7 @@ import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { advisePlan, type Billing, type DomainChoice, type PlanNeeds } from '@/lib/plan-advice';
 import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
 import PublicFooter from '@/components/laruhp/PublicFooter';
-import { priceText, taxed, WEB_TAX } from '@/lib/consumption-tax';
+import { beforeTax, priceText, shownWord, shownYen } from '@/lib/consumption-tax';
 
 const WANTS: { key: keyof PlanNeeds; label: string; note: string }[] = [
   { key: 'chat', label: '来た人の質問に、チャットで応対したい', note: 'LARUbot Lite' },
@@ -22,7 +22,6 @@ const DOMAINS: { value: DomainChoice; label: string; note: string }[] = [
   { value: 'have', label: 'もう持っている', note: '移管せずに接続する' },
 ];
 
-const yen = (n: number) => n.toLocaleString('ja-JP');
 
 export default function SimulatorClient() {
   const [wants, setWants] = useState<Record<string, boolean>>({});
@@ -158,8 +157,11 @@ export default function SimulatorClient() {
             <p className="mt-2 text-sm leading-[1.95] text-gray-600">{advice.reason}。</p>
 
             <div className="mt-6 rounded-xl bg-sky-50 p-5">
-              <div className="text-xs font-bold text-gray-500">1年目に支払う合計（{WEB_TAX ? '税込' : '税別'}）</div>
-              <div className="mt-1 text-3xl font-black text-sky-700">{yen(WEB_TAX ? taxed(advice.firstYearTotal) : advice.firstYearTotal)}円</div>
+              <div className="text-xs font-bold text-gray-500">1年目に支払う合計（{shownWord()}）</div>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
+                <span className="text-3xl font-black text-sky-700">{shownYen(advice.firstYearTotal)}円</span>
+                {beforeTax(advice.firstYearTotal) && <span className="text-xs text-gray-500">{beforeTax(advice.firstYearTotal)}</span>}
+              </div>
               <ul className="mt-4 space-y-1.5">
                 {advice.breakdown.map(line => (
                   <li key={line} className="text-xs leading-relaxed text-gray-600">・{line}</li>

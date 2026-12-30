@@ -1,5 +1,6 @@
 /*
-  受託開発の料金の目安（すべて税別・「〜」の参考価格）。2026-12-23
+  受託開発の料金の目安（「〜」の参考価格）。2026-12-23
+  この表の額は、すべて税別。画面には、税込を大きく・税別を小さく書く（2026-12-30 オーナーの決定。どのサービスも同じ書き方）→ incl・priced を使う
 
   /services の料金の一覧（app/services/page.tsx の SERVICES）と、その下の見積もりの試算（lib/dev-estimate.ts・components/company/DevEstimate.tsx）が、
   同じこの表から金額を出す。片方だけ直して、同じページの中で金額が食い違わないようにするため。
@@ -10,6 +11,8 @@
   修理は 1 か所ごと／ホームページは 6 ページ目から 1 ページ 5 万／仕組みづくりは 3 画面目から・Webサービスは 7 画面目から 1 画面 20 万。
   足す金額は、もとの金額を割ったもの（25 万 ÷ 5 ページ・40 万 ÷ 2 画面・120 万 ÷ 6 画面）。ずれないことは tests/dev-estimate.test.ts が確かめる。
 */
+import { taxed } from './consumption-tax';
+
 export const DEV_PRICES = {
   /** AIシステム 安全点検（期間 1〜2週間・報告書） */
   audit: { no: '01', title: 'AIシステム 安全点検', from: 120_000 },
@@ -25,5 +28,9 @@ export const DEV_PRICES = {
   care: { no: '06', title: '保守・運用', monthly: 25_000 },
 } as const;
 
-/** 「¥150,000」の形 */
+/** 「¥150,000」の形（渡した額を、そのまま） */
 export const yen = (amount: number): string => `¥${Math.round(amount).toLocaleString('en-US')}`;
+/** 画面に書く額。税別の額を渡すと、税込で返す：150,000 → 「¥165,000」 */
+export const incl = (amount: number): string => yen(taxed(amount));
+/** 大きく出す額（税込）と、その下に小さく添える税別の額 */
+export const priced = (amount: number, tail: '' | '〜' = '〜', head = ''): { price: string; before: string } => ({ price: `${head}${incl(amount)}${tail}`, before: `税別 ${yen(amount)}${tail}` });

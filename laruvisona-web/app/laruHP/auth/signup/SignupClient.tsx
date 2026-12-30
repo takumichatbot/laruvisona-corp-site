@@ -194,8 +194,8 @@ function SignupForm() {
 
       <div className="auth-fine">
         <b>料金について</b><br />
-        アカウント作成は無料です。サイトを公開するときに決済の設定が必要になります
-        （{TERMS.firstMonthFree}、以降は月額{priceText(MONTHLY.hp)}〜）。
+        アカウント作成は無料です。サイトを公開するときに決済の設定が必要になります。
+        {TERMS.firstMonthFree}で、以降は月額{priceText(MONTHLY.hp)}からです。
         最低利用期間は{TERMS.minimumMonths}ヶ月。{TERMS.taxNote}。
         くわしくは<a href={`${LARUHP_ORIGIN}/plans`} target="_blank" rel="noopener noreferrer">料金ページ</a>をご覧ください。
       </div>

@@ -125,7 +125,8 @@ test('記事の金額が、初月無料を計算に入れている', () => {
   const src = code('app/laruHP/articles/articles-data.ts');
   // 月額×6・×36は初月無料を無視した額。実際に払うのは×5・×35
   assert.match(src, /\$\{priceText\(MONTHLY\.hp \* 5\)\}/);
-  assert.match(src, /\$\{priceText\(MONTHLY\.hp \* 35\)\}/);
+  assert.match(src, /\$\{priceNote\(MONTHLY\.hp \* 5, '7ヶ月目から自由'\)\}/);
+  assert.match(src, /\$\{priceNote\(MONTHLY\.hp \* 35, '初月無料ぶんを引いた額'\)\}/);
   assert.doesNotMatch(src, /MONTHLY\.hp \* (6|36)\b/);
 });
 
@@ -141,16 +142,18 @@ test('月額のサービスを、構造化データで単発の費用として�
   assert.equal(oneOff.priceSpecification?.['@type'], 'PriceSpecification');
 });
 
-test('税別だと構造化データで言うなら、画面にも書く', () => {
+test('税込だと構造化データで言うので、画面の大きな金額も税込。税別は小さく添える', () => {
   const page = code('app/services/page.tsx');
-  assert.match(page, /税別/, '画面が言っていないことを構造化データだけが主張している状態にしない');
+  assert.match(code('lib/organization-ld.ts'), /valueAddedTaxIncluded: true/);
+  assert.doesNotMatch(code('lib/organization-ld.ts'), /valueAddedTaxIncluded: false/);
+  assert.match(page, /\{s\.price\}<\/div>\s*<div className="[^"]*text-xs[^"]*">税込（\{s\.before\}）<\/div>/, '画面が言っていないことを構造化データだけが主張している状態にしない');
 });
 
 test('契約条件を変えたら、法定表記の日付も変わっている', () => {
-  // 2026-12-28 に、消費税を足した額（税込）を書いた。最終更新日が古いままだと、
+  // 2026-12-30 に、金額を「税込を先に、税別をかっこの中に」へ書き直した。最終更新日が古いままだと、
   // 「いつの条件に同意したのか」が読み手から分からない。
-  assert.match(code('app/laruHP/tokusho/page.tsx'), /最終更新日: 2026年12月28日/);
-  assert.match(code('app/laruHP/terms/page.tsx'), /最終更新日: 2026年12月28日/);
+  assert.match(code('app/laruHP/tokusho/page.tsx'), /最終更新日: 2026年12月30日/);
+  assert.match(code('app/laruHP/terms/page.tsx'), /最終更新日: 2026年12月30日/);
 });
 
 test('実装で差がついていないサポートを、差があるように書かない', () => {

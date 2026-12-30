@@ -10,7 +10,7 @@ import { hasServiceAccess } from '@/lib/subscription-access';
 import PublicFooter from '@/components/laruhp/PublicFooter';
 import { Cut } from '@/components/Cut';
 import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
-import { taxed, WEB_TAX } from '@/lib/consumption-tax';
+import { shownWord, shownYen, WEB_TAX } from '@/lib/consumption-tax';
 
 // ログイン中ユーザーの現契約。既存契約者はボタンを「このプランに変更／ご利用中」に切り替える。
 const CurrentPlanContext = createContext<{ plan: string | null; subscribed: boolean }>({ plan: null, subscribed: false });
@@ -77,14 +77,14 @@ function Cell({ value }: { value: Availability }) {
 
 // 料金は lib/laruhp-facts.ts が正。案内ページと同じ数字を読む
 
-/** 値段の下の小さな行。消費税を足して請求するあいだは、税込の額も出す（lib/consumption-tax.ts） */
+/** 値段の下の小さな行。上の大きな数字は税込なので、ここにその印と、税別の額を小さく置く（lib/consumption-tax.ts） */
 function PerMonth({ n, year }: { n: number; year: number | null }) {
   return (
     <>
-      <div className="text-gray-600 text-xs mb-1">/ 月{WEB_TAX ? '' : '（税別）'}</div>
-      {WEB_TAX && <div className="text-gray-700 text-xs font-semibold mb-1">税込 ¥{taxed(n).toLocaleString()}</div>}
+      <div className="text-gray-600 text-xs mb-1">/ 月（{shownWord()}）</div>
+      {WEB_TAX && <div className="text-gray-500 text-[11px] mb-2">税別 ¥{n.toLocaleString()}</div>}
       {year !== null && (
-        <div className="text-gray-400 text-[10px] mb-2">年間 ¥{year.toLocaleString()}{WEB_TAX && <><br />（税込 ¥{taxed(year).toLocaleString()}）</>}</div>
+        <div className="text-gray-600 text-[11px] leading-relaxed mb-2">年間 ¥{shownYen(year)}（{shownWord()}）{WEB_TAX && <><br /><span className="text-gray-500">税別 ¥{year.toLocaleString()}</span></>}</div>
       )}
     </>
   );
@@ -305,11 +305,12 @@ function PlanCards({ annual }: { annual: boolean }) {
             </div>
             <p className="mt-1 text-sm text-gray-600">{plan.lead}</p>
             <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span className="text-3xl font-bold leading-none text-gray-900">¥{price[c.key].toLocaleString()}</span>
-              <span className="text-sm text-gray-600">/ 月{WEB_TAX ? `（税込 ¥${taxed(price[c.key]).toLocaleString()}）` : '（税別）'}</span>
+              <span className="text-3xl font-bold leading-none text-gray-900">¥{shownYen(price[c.key])}</span>
+              <span className="text-sm text-gray-600">/ 月（{shownWord()}）</span>
+              {WEB_TAX && <span className="text-xs text-gray-500">税別 ¥{price[c.key].toLocaleString()}</span>}
             </div>
             <p className="mt-2 text-xs font-medium text-emerald-700">
-              {annual ? `年払い：1年分 ¥${ANNUAL_TOTAL[c.key].toLocaleString()}${WEB_TAX ? `（税込 ¥${taxed(ANNUAL_TOTAL[c.key]).toLocaleString()}）` : ''}` : '初月無料'}
+              {annual ? `年払い：1年分 ¥${shownYen(ANNUAL_TOTAL[c.key])}（${WEB_TAX ? `税別 ¥${ANNUAL_TOTAL[c.key].toLocaleString()}` : '税別'}）` : '初月無料'}
             </p>
             <ul className="mt-4 space-y-1.5 border-t border-gray-100 pt-4">
               {plan.includes.map((x) => (
@@ -432,9 +433,9 @@ export default function PlansPage() {
             <div className="mt-2 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 text-xs text-emerald-700 space-y-0.5">
               <div className="font-semibold">年払いの節約額（プラン例）</div>
               {([['HP単体', 'hp'], ['HP+Bot', 'hpBot']] as const).map(([name, k]) => (
-                <div key={k} className="text-emerald-600">{name}: 月払い¥{(MONTHLY[k] * 12).toLocaleString()} → 年払い¥{ANNUAL_TOTAL[k].toLocaleString()} <span className="font-bold text-emerald-700">（¥{(MONTHLY[k] * 12 - ANNUAL_TOTAL[k]).toLocaleString()} 節約・約2ヶ月分）</span></div>
+                <div key={k} className="text-emerald-600">{name}: 月払い¥{shownYen(MONTHLY[k] * 12)} → 年払い¥{shownYen(ANNUAL_TOTAL[k])} <span className="font-bold text-emerald-700">（¥{shownYen(MONTHLY[k] * 12 - ANNUAL_TOTAL[k])} 節約・約2ヶ月分）</span></div>
               ))}
-              <p className="text-emerald-500 mt-1">※ 月額 × 12ヶ月との比較（税別）。年払いは一括請求、途中解約の場合の日割り返金はありません。</p>
+              <p className="text-emerald-500 mt-1">※ 月額 × 12ヶ月との比較（{shownWord()}）。年払いは一括請求、途中解約の場合の日割り返金はありません。</p>
             </div>
           )}
 
@@ -476,7 +477,7 @@ export default function PlansPage() {
                 <div className="text-base font-semibold mb-1 text-gray-900">{c.name}</div>
                 <div className="flex items-baseline justify-center gap-0.5 mb-1">
                   <span className="text-gray-500 text-xs">¥</span>
-                  <span className="text-3xl font-bold leading-none text-gray-900">{P[c.key].toLocaleString()}</span>
+                  <span className="text-3xl font-bold leading-none text-gray-900">{shownYen(P[c.key])}</span>
                 </div>
                 <PerMonth n={P[c.key]} year={annual ? ANNUAL_TOTAL[c.key] : null} />
                 <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
@@ -539,10 +540,11 @@ export default function PlansPage() {
               <div className="md:text-right flex-shrink-0">
                 <div className="flex items-baseline gap-1 md:justify-end mb-1">
                   <span className="text-purple-600 text-sm">¥</span>
-                  <span className="text-5xl font-bold text-gray-900">{P.agency.toLocaleString()}</span>
-                  <span className="text-gray-500 text-sm">/ 月{WEB_TAX ? `（税込 ¥${taxed(P.agency).toLocaleString()}）` : '（税別）'}</span>
+                  <span className="text-5xl font-bold text-gray-900">{shownYen(P.agency)}</span>
+                  <span className="text-gray-600 text-sm">/ 月（{shownWord()}）</span>
                 </div>
-                {annual && <div className="text-gray-400 text-xs md:text-right mb-1">年間 ¥{ANNUAL_TOTAL.agency.toLocaleString()}{WEB_TAX ? `（税込 ¥${taxed(ANNUAL_TOTAL.agency).toLocaleString()}）` : ''}</div>}
+                {WEB_TAX && <div className="text-gray-500 text-xs md:text-right mb-1">税別 ¥{P.agency.toLocaleString()}</div>}
+                {annual && <div className="text-gray-600 text-xs md:text-right mb-1">年間 ¥{shownYen(ANNUAL_TOTAL.agency)}（{WEB_TAX ? `税別 ¥${ANNUAL_TOTAL.agency.toLocaleString()}` : '税別'}）</div>}
                 <div className="text-purple-600 text-xs font-medium mb-5">クライアントサイト 999件まで</div>
                 <CheckoutButton
                   plan="agency"

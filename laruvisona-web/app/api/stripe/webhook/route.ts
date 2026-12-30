@@ -1,5 +1,6 @@
 import { revalidateOwnerSites } from '@/lib/revalidate-owner-sites';
 import { MONTHLY } from '@/lib/laruhp-facts';
+import { perMonthText } from '@/lib/consumption-tax';
 import { NextResponse } from 'next/server';
 import { configuredStripeMode, eventMatchesConfiguredMode } from '@/lib/stripe-mode';
 import { alertStripeSignatureFailure } from '@/lib/stripe-signature-alert';
@@ -21,11 +22,11 @@ import { deletionRecorded, userAlreadyGone, userIdOfSubscription } from '@/lib/a
 import { handleCompanyStripeEvent } from '@/lib/hp-account/stripe-company';
 
 const PLAN_LABEL: Record<string, string> = {
-  hp: `HP単体 (¥${MONTHLY.hp.toLocaleString('ja-JP')}/月)`,
-  'hp-bot': 'HP + Bot Standard (¥4,980/月)',
-  'hp-bot-seo': 'HP + Bot + SEO (¥9,800/月)',
-  agency: 'エージェンシー (¥19,800/月)',
-  lite: 'HP + LARUbot Lite (¥2,980/月)',
+  hp: `HP単体 ${perMonthText(MONTHLY.hp)}`,
+  'hp-bot': `HP + Bot Standard ${perMonthText(MONTHLY.hpBot)}`,
+  'hp-bot-seo': `HP + Bot + SEO ${perMonthText(MONTHLY.hpBotSeo)}`,
+  agency: `エージェンシー ${perMonthText(MONTHLY.agency)}`,
+  lite: `HP + LARUbot Lite ${perMonthText(MONTHLY.lite)}`,
 };
 
 async function sendEmail(to: string, subject: string, html: string, idempotencyKey: string) {

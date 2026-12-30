@@ -1,9 +1,9 @@
 import { ARTICLES_2026_09_19 } from './articles-2026-09-19';
 import { ARTICLES_2026_09_26 } from './articles-2026-09-26';
 import { MONTHLY } from '@/lib/laruhp-facts';
-import { priceText } from '@/lib/consumption-tax';
+import { priceNote, priceText, shownYen } from '@/lib/consumption-tax';
 
-const HP_YEN = MONTHLY.hp.toLocaleString('ja-JP');
+const HP_YEN = shownYen(MONTHLY.hp);
 const HP_PRICE = priceText(MONTHLY.hp);
 
 export interface ArticleSource {
@@ -149,7 +149,7 @@ export const ARTICLES: Article[] = [
 月額サービスは、初期費用がゼロでも総額が大きくなることがあります。契約期間で掛け算してください。
 
 - 月額3,000円・最低24ヶ月 → 72,000円（途中でやめられない）
-- 月額${HP_PRICE}・最低6ヶ月・初月無料 → ${priceText(MONTHLY.hp * 5)}（7ヶ月目から自由）
+- 月額${HP_PRICE}・最低6ヶ月・初月無料 → ${priceNote(MONTHLY.hp * 5, '7ヶ月目から自由')}
 
 **最低利用期間と、その後の解約条件が、月額の実質的な金額です。**
 
@@ -182,7 +182,7 @@ LARU HPの料金と契約条件は[料金プラン](https://laruhp.com/plans)に
 |---|---|---|---|
 | 初期 | 400,000円 | 0円 | 0円 |
 | 月額 | 0円（保守別） | 3,000円 | ${HP_PRICE} |
-| 3年の総額 | 400,000円＋保守 | 108,000円 | ${priceText(MONTHLY.hp * 35)}（初月無料ぶんを引いた額） |
+| 3年の総額 | 400,000円＋保守 | 108,000円 | ${priceNote(MONTHLY.hp * 35, '初月無料ぶんを引いた額')} |
 | サーバー・SSL | 別途 年1〜3万円 | 込みのことが多い | 込み |
 | 更新の費用 | 依頼ごとに発生することが多い | 自分で直せる | 自分で直せる |
 
