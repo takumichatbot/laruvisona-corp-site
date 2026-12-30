@@ -12,6 +12,9 @@
 //   202 を返したあとで、自分で 1 回開いて作り直す（lib/blog-refresh.ts）
 // 同じ知らせの 2 回目でも行う（何度しても同じ。1 回目のあとでサーバーが再起動していても、作り直せるように）。
 //
+// 法人向けセットの電話が、月の件数をこえた分（events/call-overage。「Web の返事 23」の 2 章の⑥・2026-12-31）：次の請求に足す（lib/hp-account/call-over.ts）。
+// 同じ知らせの 2 回目でも行う（1 回目で請求に足せずに 503 を返したとき、送り直しで足せるように。同じ期間は 1 回だけ）
+//
 // - 新しい DB（LARUHP_PGRST_URL・LARUHP_PGRST_JWT_SECRET）と larubot のログイン（LARUBOT_ISSUER）が有効なときだけ動く。それまでは 404
 // - 受け取れたら 202（同じ jti の 2 回目も 202）。署名・iss・aud・形が合わないときは 400（RFC 8935 の err）
 // - 記録できないとき・larubot の鍵が読めないときは 503（larubot が間をあけて送り直す）
@@ -32,6 +35,12 @@ import { leaveClients, leaveCompany, personDeleted } from '@/lib/hp-account/comp
 import { clientLinksOf } from '@/lib/hp-account/plan';
 import { cleanUpGoneCompany, goneLine } from '@/lib/hp-account/company-gone';
 import { blogRefreshPlan, markBlogStale, warmBlog } from '@/lib/blog-refresh';
+import { billCallOver } from '@/lib/hp-account/call-over';
+import { SET_OPS, viaResend } from '@/lib/hp-account/set-mail';
+import { articleHolder } from '@/lib/hp-account/article-target';
+import { pingPages, pingUrls } from '@/lib/search-ping';
+import { appOrigin } from '@/lib/public-site-url';
+import { stripe } from '@/lib/stripe';
 import { forgetContent } from '@/lib/hp-seo-content';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -68,7 +77,7 @@ export async function POST(req: Request) {
     return new Response(null, { status: 503 });
   }
   const result = data as { duplicate?: boolean; sites?: unknown[] } | null;
-  if (!result?.duplicate) console.info('[laru/events] 受け取りました', event.kind, event.kind === 'activity' ? event.type : event.kind === 'content-changed' ? `${event.service}${event.slug ? ' 1 件' : ' 一覧'}` : `sites=${Array.isArray(result?.sites) ? result.sites.length : 0}`);
+  if (!result?.duplicate) console.info('[laru/events] 受け取りました', event.kind, event.kind === 'activity' ? event.type : event.kind === 'content-changed' ? `${event.service}${event.slug ? ' 1 件' : ' 一覧'}` : event.kind === 'call-overage' ? `${event.start}〜${event.end}` : `sites=${Array.isArray(result?.sites) ? result.sites.length : 0}`);
 
   // エージェンシーの会社の所属が変わった：前に出た札（クライアントの会社のもの）も、同じ時刻で使えなくする
   const pushDb = service as unknown as SupabaseClient;
@@ -129,6 +138,22 @@ export async function POST(req: Request) {
         catch (e) { console.error('[laru/events] ブログを作り直せません', (e as Error)?.message?.slice(0, 120)); }
       });
     }
+    // 検索エンジンへも知らせる（lib/search-ping.ts）。会社のサイトのブログは /blog、お客さまの記事は、いま出しているサイトの /articles
+    const { cid, slug } = event;
+    if (slug && !result?.duplicate) {
+      after(async () => {
+        try {
+          const site = plan ? null : await articleHolder(pushDb, cid);
+          if (plan) await pingUrls([`${appOrigin()}/blog/${slug}`]); else if (site) await pingPages(site, [`/articles/${slug}`]);
+        } catch (e) { console.warn('[laru/events] 検索エンジンへ知らせられません', (e as Error)?.message?.slice(0, 120)); }
+      });
+    }
+  }
+  // 電話のこえた分：請求に足す。できなければ 503（larubot が送り直す）
+  if (event.kind === 'call-overage') {
+    const r = await billCallOver({ db: pushDb, stripe, mail: viaResend, ops: SET_OPS }, event);
+    console.info('[laru/events] 電話のこえた分', `over=${event.over}`, r);
+    if (r === 'retry') return new Response(null, { status: 503 });
   }
   // 会社で起きたこと：返したあとで通知を出す（1 回目だけ）
   if (event.kind === 'activity' && !result?.duplicate) {

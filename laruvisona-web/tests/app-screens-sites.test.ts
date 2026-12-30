@@ -41,6 +41,19 @@ test('サイトが 1 つの会社：今までどおり、いきなりそのサ�
   assert.ok(labels(sc).includes('新しいサイトを作る'), 'もう作れるプランでは、ホームから作れる');
 });
 
+test('「LARU を紹介する」の入口：公開したあとは、サイトの一覧の下にも出る（公開の前と、管理者でない人には出さない）', async () => {
+  const sites = [site(0), site(1)], was = process.env.LARUHP_REF_PREVIEW;
+  try {
+    delete process.env.LARUHP_REF_PREVIEW; assert.equal(block(await home({ sites }), 'list', 'partner'), undefined);
+    process.env.LARUHP_REF_PREVIEW = '1';
+    for (const plan of ['hp-bot-seo', 'agency']) {
+      const sc = await home({ sites, plan }); assert.equal(sc.screen, 'hp.sites');
+      assert.deepEqual(sc.blocks.at(-1), { type: 'list', id: 'partner', items: [{ id: 'partner', title: 'LARU を紹介する', sub: 'リンクから来たお客さまが契約すると、報酬を受け取れます', open: { screen: 'hp.partner' } }] }, plan);
+    }
+    assert.equal(block(await home({ sites, perm: 'member' }), 'list', 'partner'), undefined);
+  } finally { if (was === undefined) delete process.env.LARUHP_REF_PREVIEW; else process.env.LARUHP_REF_PREVIEW = was; }
+});
+
 test('サイトが 2 つ以上：版 8 からのアプリは一覧が先。押すと、そのサイトのホーム（一覧へ戻れる）。前の版は、今までどおり', async () => {
   const sites = [site(0), site(1)], sc = await home({ sites, unread: { [S[0]]: 2 } });
   assert.equal(sc.screen, 'hp.sites'); assert.equal(sc.title, 'LARU HP'); assert.equal(sc.sub, '2 サイト');

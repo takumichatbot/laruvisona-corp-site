@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { readProfile } from '@/lib/hp-account/web-data';
+import { SETS, SETS_LIVE } from '@/lib/set-plans';
 import { trackBeginCheckout } from '@/lib/funnel';
 import { hasServiceAccess } from '@/lib/subscription-access';
 import PublicFooter from '@/components/laruhp/PublicFooter';
@@ -137,6 +138,7 @@ function handoffQuery(): string {
   return Object.entries(p).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('');
 }
 
+/** null：画面が移る（そのまま待つ）。文字：うまくいかなかったわけ。空の文字：やめた（ボタンを元に戻すだけ） */
 async function startCheckout(plan: string, billing: 'monthly' | 'annual', confirmed = false): Promise<string | null> {
   // begin_checkout は Stripe へ移る直前にだけ送る。ここで送ると、laruhp.com から
   // アプリ側へ渡すときと、ログインから戻って再開するときで2〜3回数えていた。
@@ -151,10 +153,11 @@ async function startCheckout(plan: string, billing: 'monthly' | 'annual', confir
       // 契約中の人: 何が変わるかを見せ、了承されたときだけ差し替える
       const pending = await res.json().catch(() => ({}));
       const notes: string[] = Array.isArray(pending.notes) ? pending.notes : [];
-      if (!confirmed && pending.needsConfirm && window.confirm(notes.join('\n') || 'プランを変更します。よろしいですか？')) {
-        return startCheckout(plan, billing, true);
+      if (!confirmed && pending.needsConfirm) {
+        return window.confirm(notes.join('\n') || 'プランを変更します。よろしいですか？') ? startCheckout(plan, billing, true) : '';
       }
-      return null;
+      // アプリで契約中・小さいプランへ替えられる時期の前など
+      return typeof pending.error === 'string' && pending.error ? pending.error : 'いまは変更できません。お問い合わせください。';
     }
     if (res.status === 401) {
       // 料金ページから「始める」を押す人は、ほとんどが初めての人である。
@@ -207,7 +210,7 @@ function CheckoutButton({
     setLoading(true);
     setError('');
     const err = await startCheckout(plan, annual ? 'annual' : 'monthly');
-    if (err) {
+    if (err !== null) {
       setError(err);
       setLoading(false);
     }
@@ -249,7 +252,7 @@ function CheckoutResume() {
     if (!plan) return;
     const billing = searchParams.get('billing') === 'annual' ? 'annual' : 'monthly';
     startCheckout(plan, billing).then(err => {
-      if (err) { setError(err); setResuming(false); }
+      if (err !== null) { setError(err); setResuming(false); }
     });
   }, [searchParams]);
 
@@ -335,6 +338,8 @@ export default function PlansPage() {
   const [annual, setAnnual] = useState(false);
   const [currentPlan, setCurrentPlan] = useState<string | null>(null);
   const [subscribed, setSubscribed] = useState(false);
+  /** 法人向けのセットを使っている会社：下のどのプランも「ご利用中」にしない */
+  const [setName, setSetName] = useState<string | null>(null);
   const P = annual ? ANNUAL : MONTHLY;
   // スマホでは、表は押したときだけ出す（プランごとの 1 枚を先に見せる）
   const [compare, setCompare] = useState(false);
@@ -351,7 +356,8 @@ export default function PlansPage() {
           // 試用中の人に「未契約」の画面を出して二重契約へ誘導してしまう。
           const using = hasServiceAccess(data.subscription_status);
           setSubscribed(using);
-          setCurrentPlan(using ? data.plan : null);
+          setCurrentPlan(using ? data.set?.id ?? data.plan : null);
+          setSetName(using ? data.set?.label ?? null : null);
         }
       } catch { /* Supabase 未設定・未ログイン等でも購入導線は生かす */ }
     })();
@@ -369,7 +375,7 @@ export default function PlansPage() {
       {/* 既存契約者向けの案内 */}
       {subscribed && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 bg-sky-600 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-lg">
-          契約中のため、プラン変更は日割りで即時反映されます（新規契約にはなりません）
+          {setName ? <>いまは「{setName}」をご契約中です。<a href="https://laruvisona.jp/laruHP/set" className="underline underline-offset-2">セットの変更はこちら</a></> : '契約中のため、プラン変更は日割りで即時反映されます（新規契約にはなりません）'}
         </div>
       )}
 
@@ -579,6 +585,16 @@ export default function PlansPage() {
                 <a href={SUITE_LINKS.call} target="_blank" rel="noopener noreferrer" className="text-sky-700 underline underline-offset-2 ml-1">LARU CALL の料金と申込</a>
               </p>
             </div>
+            {/* 法人向けのセット（公開してから出す） */}
+            {SETS_LIVE && (
+              <div className="rounded-xl border border-sky-200 bg-white p-4 md:col-span-2">
+                <p className="text-sm font-semibold text-gray-900 mb-1">電話もチャットも使う会社へ：法人向けセット</p>
+                <p className="text-[13px] text-gray-600 leading-relaxed">
+                  LARU HP・LARUbot・LARU CALL・LARU SEO を、1 つの契約にまとめました。月 {shownYen(SETS[0].monthly)}円（{shownWord()}）から、はじめの月は無料です。
+                  <a href="https://laruvisona.jp/sets" className="text-sky-700 underline underline-offset-2 ml-1 inline-block">3 つのセットを見る</a>
+                </p>
+              </div>
+            )}
             {/* 月の回数の決まり（lib/laruhp-facts.ts AI_REPLIES_PER_MONTH） */}
             <div className="rounded-xl border border-gray-200 bg-white p-4 md:col-span-2">
               <p className="text-sm font-semibold text-gray-900 mb-1">チャットのAIの返事の回数</p>

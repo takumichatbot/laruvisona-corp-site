@@ -23,6 +23,8 @@ export type CustomerItem = {
   /** HP の問い合わせに付けていた段階・タグ・メモ・連絡する日を、名簿へ移す（「Web の返事 22」の 1 章の 5）。会社の人が名簿で変えた物は変わらない。何度送っても同じ */
   move?: CustomerMove;
 };
+/** 名簿に入れない方（ニュースレターに登録しただけの方）の「お知らせを止める」と、もう一度の登録。again は登録した時刻＝それより前に止めた分は、LARUbot のメールで止めた方でも戻る（「Web の返事 23」の 3 章） */
+export type MailChoice = { ref: `subscriber:${string}`; email: string; mail: boolean; again?: string };
 export type CustomerMove = { stage?: string; tags?: string[]; memo?: string; follow?: string };
 
 type Row = Record<string, unknown>;

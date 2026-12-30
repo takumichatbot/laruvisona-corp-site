@@ -138,6 +138,11 @@ async function companyState(db: Db, cid: string): Promise<Company | null> {
   if (read.error || !plan.ok) return null;
   return { sites: (read.data ?? []) as TargetSite[], planSeo: laruEntitlement(plan.plan, plan.status).seo };
 }
+/** いま記事を出しているサイト（larubot に正規の公開先として登録できているもの）。無ければ null。読むだけ */
+export async function articleHolder(db: Db, cid: string): Promise<TargetSite | null> {
+  const r = await db.from('sites').select(COLUMNS).eq('company_public_id', cid).eq('published', true);
+  return ((r.data ?? []) as TargetSite[]).find((s) => markOf(s.settings_json)?.redirects === true) ?? null;
+}
 /** 会社が LARU SEO を使っているか（使っている会社だけ、消すほうを待ってもらう） */
 const usesSeo = (c: Company) => c.planSeo || c.sites.some((s) => { const m = markOf(s.settings_json); return m?.redirects === true || m?.seo === true || settingsOf(s.settings_json).laruseoOwn === true; });
 

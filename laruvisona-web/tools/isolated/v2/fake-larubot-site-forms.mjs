@@ -21,7 +21,7 @@ import fs from 'node:fs';
 
 const TYPES = ['text', 'textarea', 'email', 'tel', 'date', 'datetime', 'select', 'radio', 'checkbox', 'consent', 'file', 'notice'];
 const TO = ['name', 'email', 'phone', 'company', 'department', 'position', 'postal_code', 'address', 'fax', 'website'];
-const CREDIT = { text: 'by LARU', url: 'https://larubot.tokyo/features/web-form?from=form' };
+const CREDIT = { text: 'フォーム by LARU', url: 'https://larubot.tokyo/features/web-form?from=form' };
 
 const CHOICES = ['select', 'radio', 'checkbox'], LANGS = ['en', 'zh', 'ko'];
 /** 訳の長さの上限（日本語の文と同じ） */

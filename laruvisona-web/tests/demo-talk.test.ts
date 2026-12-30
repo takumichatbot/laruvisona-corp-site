@@ -10,7 +10,7 @@ const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'u
 test('会社トップ: 製品の段の直後に置く。最初は隠したまま描く（窓の側が出す）', () => {
   const top = read('components/immersive/CompanyExperience.tsx');
   assert.match(top, /import DemoTalk from "@\/components\/company\/DemoTalk";/);
-  assert.match(top, /<Products index=\{product\} setIndex=\{setProduct\} \/>[\s\S]{0,400}<DemoTalk \/>\s*<Users \/>/);
+  assert.match(top, /<Products index=\{product\} setIndex=\{setProduct\}(?: extra=\{extraRoutes\})? \/>[\s\S]{0,400}<DemoTalk \/>\s*<Users \/>/);
   const c = read('components/company/DemoTalk.tsx');
   assert.match(c, /data-laru-demo-talk-section\s+hidden\s+style=\{\{ display: 'none' \}\}/, '最初は hidden（オフ・読み込めないときに空の段を出さない）');
   assert.match(c, /data-laru-demo-talk\n\s+data-base=\{BASE\}/);

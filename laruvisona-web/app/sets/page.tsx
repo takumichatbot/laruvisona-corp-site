@@ -20,18 +20,20 @@ import { SETS, SETS_LIVE, SET_ROWS, SET_TERMS, annualOf, savingOf, type SetServi
 /*
   法人向けのセットの案内（laruvisona.jp/sets）。2026-12-30
   公開するまで（lib/set-plans.ts の SETS_LIVE）は 404。値段と中身は、全部 lib/set-plans.ts から。
-  申し込みは、いまは相談のフォームから（選んだセットの名前と中身を、お問い合わせ内容に入れて開く）。
+  申し込みは /laruHP/set（会社と、お支払いの内訳を確かめて、カードで払う画面へ）。相談は、下のフォーム（選んだセットの名前と中身を入れて開く）。
 */
 const TITLE = '法人向けセット｜電話・チャット・ホームページ・SEO を、ひとつの契約で | 株式会社LaruVisona';
 const DESCRIPTION = `AI の電話受付・AI チャット・ホームページ・SEO の記事を、1 つの契約にまとめた法人向けのセットです。月額${shownYen(SETS[0].monthly)}円（${shownWord()}）から。はじめの月は無料。サービスごとの契約も選べます。`;
 
-export const metadata: Metadata = {
+/** 公開の前は、題と説明にも、中身（名前・値段）を出さない */
+const OPEN = SETS_LIVE || process.env.LARUHP_SETS_PREVIEW === '1';
+export const metadata: Metadata = OPEN ? {
   title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: 'https://laruvisona.jp/sets' },
   ...companyShareMeta('/sets', TITLE, DESCRIPTION),
   ...(SETS_LIVE ? {} : { robots: { index: false, follow: false } }),
-};
+} : { title: 'ページが見つかりません | 株式会社LaruVisona', robots: { index: false, follow: false } };
 
 /** 数と、すぐ後ろの言葉（6 か月・30 件・1 回）のあいだで、行を折らない */
 const nb = (t: string): string => t.replace(/(\d) (?=[^\s\d])/g, '$1\u00a0').replace(/([月に]) (?=\d)/g, '$1\u00a0');
@@ -40,7 +42,8 @@ const Mark = ({ k }: { k: SetService }) => <i className="st-mark" style={tone(k)
 
 /** いっしょに使うと、つながる所（どれも、いま動いているものだけを書く） */
 const JOINS: Array<{ a: SetService; b: SetService; t: string; d: string }> = [
-  { a: 'call', b: 'hp', t: '電話の AI が、予約まで取ります', d: 'ホームページの予約表を見て、空いている時間をお伝えし、そのまま予約を入れます。' },
+  // 電話の AI が予約まで入れるのは、larubot が本物の電話で確かめてから書く（「Web の返事 23」の 4 章）
+  { a: 'chat', b: 'hp', t: 'チャットの AI が、予約まで取ります', d: 'ホームページの予約表を見て、空いている時間をお伝えし、そのまま予約を入れます。電話の AI は、ご希望をうかがって受付票で知らせます。' },
   { a: 'chat', b: 'hp', t: 'チャットの答えが、「よくある質問」になります', d: 'LARUbot に教えた答えを、ホームページの「よくある質問」に、そのまま出せます。' },
   { a: 'seo', b: 'hp', t: 'AI が書いた記事が、ホームページに載ります', d: '検索から読みに来た人が、同じサイトの中で、問い合わせや予約へ進めます。' },
   { a: 'call', b: 'chat', t: '電話もチャットも、1 つのアプリに届きます', d: 'スマートフォンのアプリで受けて、そのまま返せます。スタッフと分けることもできます。' },
@@ -73,7 +76,7 @@ function ld() {
 const Cell = ({ v }: { v: string | boolean }) => (typeof v === 'string' ? <>{v}</> : v ? <><Check size={18} strokeWidth={2.6} aria-hidden="true" /><span className="st-sr">使えます</span></> : <><Minus size={16} aria-hidden="true" /><span className="st-sr">ありません</span></>);
 
 export default function SetsPage() {
-  if (!SETS_LIVE && process.env.LARUHP_SETS_PREVIEW !== '1') notFound();
+  if (!OPEN) notFound();
   return (
     <div className="st">
       <BrandFonts />
@@ -109,7 +112,8 @@ export default function SetsPage() {
                 <p className="st-save"><b>別々に契約するより、月 {savingOf(s).toLocaleString('ja-JP')}円 お得</b><span>{s.singlesOf}の合計は {s.singles.toLocaleString('ja-JP')}円</span></p>
                 <ul>{s.items.map((x) => <li key={x.service}><Mark k={x.service} /><span><b>{x.name}</b>{nb(x.what)}</span></li>)}</ul>
                 <p className="st-year">年払いなら {shownYen(annualOf(s))}円（{shownWord()}）<span>10 か月分の値段で、1 年使えます</span></p>
-                <SetAsk id={s.id} className="st-card-ask">このセットで相談する<ArrowRight size={17} aria-hidden="true" /></SetAsk>
+                <Link href={`/laruHP/set?plan=${s.id}`} prefetch={false} className="st-card-go">このセットで申し込む<ArrowRight size={17} aria-hidden="true" /></Link>
+                <SetAsk id={s.id} className="st-card-ask">先に相談する</SetAsk>
               </article>
             ))}
           </div>

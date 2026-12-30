@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { COMPANY_PHONE } from '@/lib/company-contact';
+import { SETS_LIVE } from '@/lib/set-plans';
 
 /**
  * 会社サイト（laruvisona.jp）の共通フッター。
@@ -43,6 +44,11 @@ export default function CompanyFooter() {
           <Link href="/app" className="transition-colors hover:text-white">
             アプリ「LARU」（電話・チャット・HP・SEO）
           </Link>
+          {SETS_LIVE && (
+            <Link href="/sets" className="transition-colors hover:text-white">
+              法人向けセット（4 つをひとつの契約で）
+            </Link>
+          )}
           <a href="https://laruhp.com/?ref=corp" className="transition-colors hover:text-white">
             LARU HP（月額のホームページ制作）
           </a>

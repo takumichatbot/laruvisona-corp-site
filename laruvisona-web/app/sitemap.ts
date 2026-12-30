@@ -1,3 +1,4 @@
+import { SETS_LIVE } from '@/lib/set-plans';
 import { MetadataRoute } from 'next';
 import { TROUBLES } from '@/lib/trouble-data';
 import { WORKS } from '@/lib/works-data';
@@ -44,6 +45,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     // 受託開発サービス
     { url: `${base}/services`, lastModified: now, changeFrequency: 'monthly', priority: 0.9 },
+    // 法人向けのセット：公開してから
+    ...(SETS_LIVE ? [{ url: `${base}/sets`, lastModified: now, changeFrequency: 'monthly' as const, priority: 0.9 }] : []),
 
     // ブログ。2026-09-17 にサーバー側描画へ切り替えたので、本文がHTMLに載る。
     // ただし **記事が0件のあいだは載せない**。中身の無いページを

@@ -18,7 +18,7 @@
 //     GET  /api/hp/v1/companies/{cid}/calendar/members・busy、POST …/calendar/events・PUT・DELETE …/events/{ref}  担当者の予定表（Google・Outlook）  hp.forms.write（「Web の返事 20」。使う所は lib/scheduling/staff-calendar.ts）
 //     GET・PUT・DELETE /api/hp/v1/companies/{cid}/forms/{ref}・GET …/receipts  サイトの問い合わせの欄にする Web フォーム  hp.forms.write（「Web の返事 12」・文書 031 の 2 章）
 // - 口座をつなぐ口（POST /api/v1/payments/connect/link）は、サーバーの札ではなく利用者のアクセストークンで呼ぶ（connectLink）
-import type { CustomerItem } from '../laru-customers';
+import type { CustomerItem, MailChoice } from '../laru-customers';
 import { parseMeetings, type MeetingLinks } from '../meetings';
 import { hpKeysFromEnv, type HpKey } from './hp-keys';
 import { larubotConfigFromEnv } from './larubot-token';
@@ -290,7 +290,7 @@ export function createHpServerClient(config: { issuer: string; key: HpKey; clien
      * HP に来た方を、会社の「お客さま」の名簿に入れる（100 件ずつ。同じ ref は 1 つ＝送り直すと、その 1 件が替わる）。
      * 入れられなかった物（連絡先の形など）があっても 200 で、1 件ごとに分かる。refused：その ref
      */
-    async customers(cid: string, items: CustomerItem[]): Promise<{ sent: number; refused: Array<{ ref: string; fields: unknown }> }> {
+    async customers(cid: string, items: Array<CustomerItem | MailChoice>): Promise<{ sent: number; refused: Array<{ ref: string; fields: unknown }> }> {
       const refused: Array<{ ref: string; fields: unknown }> = [];
       for (let i = 0; i < items.length; i += CUSTOMERS_BATCH) {
         // 1 分に 300 回まで。何千人もいる会社の前からの分を送るときも、越えないように

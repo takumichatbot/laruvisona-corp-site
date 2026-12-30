@@ -46,8 +46,9 @@ export const hpPlanName = (plan: string | null): string => (plan && HP_PLAN_NAME
 const CHANGES_TITLE = '保存した変更が、まだ公開されていません';
 const CHANGES_TEXT = '公開中のサイトは、前に公開したときの内容のままです。';
 const AGENCY_ROW = { id: 'agency', title: 'クライアント管理', sub: 'クライアントの会社とサイト・未読の問い合わせ・担当者', open: toScreen('hp.agency') };
-const planRow = (plan: string | null, top = false): Block => ({
-  type: 'list', id: 'plan', items: [{ id: 'plan', title: `プラン：${hpPlanName(plan)}`, sub: '変更・解約・購入の復元', open: { plans: 'hp' } },
+/** set：法人向けのセットの名前（Web だけの契約。アプリでは替えられないので、中身だけを添える） */
+const planRow = ({ plan, set }: { plan: string | null; set?: string }, top = false): Block => ({
+  type: 'list', id: 'plan', items: [{ id: 'plan', title: `プラン：${set ?? hpPlanName(plan)}`, sub: set ? '電話・チャット・記事も入っています' : '変更・解約・購入の復元', open: { plans: 'hp' } },
     // エージェンシー：毎日使う画面なので、いちばん上からも行けるように（下の「代理店」にもある）
     // （版 8 からのアプリでは、サイトの一覧がその画面。戻ると行けるので、ここには置かない）
     ...(plan === 'agency' && !top ? [AGENCY_ROW] : [])],
@@ -174,13 +175,19 @@ async function afterSteps(e: Env, site: SiteRow, total: number): Promise<Block[]
   return [{ type: 'steps', title: '公開したら、次にすること', items }];
 }
 
+/** 「LARU を紹介する」だけの一覧（サイトを開く前の画面で使う） */
+const PARTNER_LIST = (): Block => ({ type: 'list', id: 'partner', items: [{ id: PARTNER_ROW.id, title: PARTNER_ROW.title, sub: PARTNER_ROW.sub, open: toScreen(PARTNER_ROW.screen) }] });
+
 async function homeScreen(e: Env): Promise<Screen> {
   const admin = isAdmin(e.ctx);
   const client = e.ctx.scope.mode === 'larubot' && !!e.ctx.scope.agency;
   const [sites, plan] = await Promise.all([listSites(e), planOf(e)]);
   // 版 8 からのアプリ：エージェンシーと、サイトが 2 つ以上の会社は、サイトの一覧が先（lib/app-screens/hp/sites.ts）。押すと、そのサイトのホーム（下）
   const agencyPlan = !client && plan.plan === 'agency', many = listFirst(e) && (agencyPlan || sites.length > 1);
-  if (many && !sites.some((s) => s.id === e.params.site)) return agencyPlan ? agencyTop(e) : sitesTop(e, sites, plan, e.ctx.scope.mode !== 'larubot' ? [] : [client ? clientPlan(planHas(plan, 'publish') && hasServiceAccess(plan.status)) : planRow(plan.plan)]);
+  if (many && !sites.some((s) => s.id === e.params.site)) {
+    const top = await (agencyPlan ? agencyTop(e) : sitesTop(e, sites, plan, e.ctx.scope.mode !== 'larubot' ? [] : [client ? clientPlan(planHas(plan, 'publish') && hasServiceAccess(plan.status)) : planRow(plan)]));
+    return partnerShown(e) ? { ...top, blocks: [...top.blocks, PARTNER_LIST()] } : top;   // サイトのホームのいちばん下と同じ入口を、一覧の下にも
+  }
   // クライアントの会社の担当者：サイトを増やすのは、エージェンシーの会社の人（確かめられないときは、出しておいて、作るときに確かめる）
   const staff = client && admin ? (await isClientStaff(e.ctx)) === true : false;
   if (!sites.length) {
@@ -192,7 +199,7 @@ async function homeScreen(e: Env): Promise<Screen> {
         : { type: 'note', tone: 'info', text: 'まだサイトがありません。サイトを作れるのは、会社の管理者です。' },
         // お店ではなく、ブログで紹介したい人の入口
         // 版 8 から：枠を分けた、専用の入口のカード（オーナーの希望 2026-12-30）
-        ...(admin && !staff && listFirst(e) ? [blogCard(), ...(partnerShown(e) ? [{ type: 'list' as const, id: 'partner', items: [{ id: PARTNER_ROW.id, title: PARTNER_ROW.title, sub: PARTNER_ROW.sub, open: toScreen(PARTNER_ROW.screen) }] }] : [])]
+        ...(admin && !staff && listFirst(e) ? [blogCard(), ...(partnerShown(e) ? [PARTNER_LIST()] : [])]
         : admin && !staff && (e.ver ?? 1) >= AFF_VER ? [{ type: 'list' as const, id: 'aff', items: [
           { id: 'aff', title: 'アフィリエイトのサイトを作る', sub: '使っている物の話を書いて、広告の会社から報酬を受け取る', open: toScreen('hp.aff.make') },
           ...(partnerShown(e) ? [{ id: PARTNER_ROW.id, title: PARTNER_ROW.title, sub: PARTNER_ROW.sub, open: toScreen(PARTNER_ROW.screen) }] : []),
@@ -233,7 +240,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   // 公開できないプラン（無料）の会社には「公開は、有料プランで使えます」と知らせ、ご契約中の会社には、いまのプランと、変える入口を出す
   const laru = e.ctx.scope.mode === 'larubot';
   const canPublish = planHas(plan, 'publish') && hasServiceAccess(plan.status);
-  if (laru) blocks.push(client ? clientPlan(canPublish) : canPublish ? planRow(plan.plan, many) : planNote());
+  if (laru) blocks.push(client ? clientPlan(canPublish) : canPublish ? planRow(plan, many) : planNote());
 
   // まだ公開していないサイト：公開までに、次にすること（中身を読めないときは、公開の準備への入口だけ）
   if (!site.published) blocks.push(...await firstSteps(e, site));

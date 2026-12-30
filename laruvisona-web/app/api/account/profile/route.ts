@@ -4,6 +4,7 @@ import { PLAN_COLUMNS, readPlan } from '@/lib/hp-account/plan';
 import { readContactBody } from '@/lib/contact-contract';
 import { readBrand } from '@/lib/hp-account/company-brand';
 import { isClientStaff } from '@/lib/hp-account/client-companies';
+import { setLabel, setOfPlan } from '@/lib/set-plans';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export async function GET() {
   const scope = ctx.scope;
   const laru = scope.mode === 'larubot';
   const [plan, person, brand] = await Promise.all([
-    readPlan(ctx, PLAN_COLUMNS),
+    readPlan(ctx, laru ? `${PLAN_COLUMNS}, billing_source, features` : PLAN_COLUMNS),
     ctx.db.from('profiles').select(PERSON_COLUMNS).eq('id', ctx.user.id).maybeSingle(),
     // LARU アカウントの形：代理店の設定は会社ごと（lib/hp-account/company-brand.ts）。読めなくても契約と設定は返す
     laru ? readBrand(ctx) : Promise.resolve(null),
@@ -39,11 +40,14 @@ export async function GET() {
   const p = plan.row;
   const me = (person.data as PersonRow | null) ?? null;
   const company = brand && brand.ok ? brand.brand : null;
+  const set = laru ? setOfPlan(p) : null;
   return NextResponse.json({
     plan: p?.plan ?? null,
     subscription_status: p?.subscription_status ?? null,
     contract_ends_at: p?.contract_ends_at ?? null,
     billed_by_card: !!(p?.stripe_customer_id || p?.stripe_subscription_id),
+    // 法人向けのセット（lib/set-plans.ts）。plan は「HP + Bot + SEO」のまま（LARU HP の中の判定に使うため）
+    ...(set ? { set: { id: set.id, label: setLabel(set) } } : {}),
     business_name: me?.business_name ?? null,
     brand_logo_url: laru ? company?.builder_logo_url ?? null : me?.brand_logo_url ?? null,
     agency: laru ? (company && (company.brand_name || company.logo_url || company.accent || company.admin_domain) ? {

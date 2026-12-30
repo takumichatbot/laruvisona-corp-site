@@ -22,7 +22,11 @@ import { decode } from './jwt.mjs';
 
 const DEFAULT_SCOPES = ['hp.companies.read', 'hp.payments.read', 'hp.entitlement.write', 'hp.store.write'];
 export const SERVER_SCOPES = [...DEFAULT_SCOPES, 'hp.clients.write', 'hp.forms.write', 'hp.schedules.read', 'hp.charges.read'];
-const PLANS = ['hp', 'lite', 'starter', 'pro', 'laru-cloud', 'agency', 'hp-bot', 'hp-bot-seo', 'hp_bot_light', 'hp_bot_seo_light'];
+const PLANS = ['hp', 'lite', 'starter', 'pro', 'laru-cloud', 'agency', 'hp-bot', 'hp-bot-seo', 'hp_bot_light', 'hp_bot_seo_light',
+  // 法人向けのセット（「Web の返事 23」の 2 章）
+  'set-lite', 'set-standard', 'set-pro'];
+/** 試験：別に契約しているサービス（会社ごと。POST /__test/hp/apart {cid, services:['call','bot','seo'], reason?}）。商品の名前（call.pro.monthly）を入れると、その段だけ（電話の空きが足りないとき：reason 'capacity_full'） */
+const apart = new Map();
 const DESCRIPTIONS = {
   invalid_token: '札が無いか、使えません（偽物の文）',
   insufficient_scope: 'この口の scope がありません（偽物の文）',
@@ -96,7 +100,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, people = { p
     const cur = ents.get(cid);
     const active = cur?.state === 'active';
     const lbPlan = active && cur.plan !== 'hp' ? cur.plan : 'free';
-    return [200, { cid, applied: reason === 'applied', reason, entitlement: { plan: lbPlan, bot: active && cur.plan !== 'hp', seo: active && /seo/.test(cur.plan || '') } }];
+    return [200, { cid, applied: reason === 'applied', reason, entitlement: { plan: lbPlan, bot: active && cur.plan !== 'hp', seo: active && /seo|^set-/.test(cur.plan || '') } }];
   }
 
   const STORE_PRODUCT = /^(?:jp\.laruvisona\.laru\.)?(bot|seo|call|call_option)\.([a-z_]+)\.monthly$/;
@@ -109,6 +113,10 @@ export function createHpApi({ issuer, verifyAccess, web, companies, people = { p
       if (!STORE_PRODUCT.test(body.product || '') && !/^call\.(extra_(10|50)|number_setup)$/.test(body.product || '')) return fail(400, 'invalid_product');
       store.push({ kind, ...body });
       if (companies().find((c) => c.cid === cid)?.parent) return [200, { allowed: false, reason: 'agency_client', error_description: 'クライアントの会社では買えません（偽物の文）' }];
+      const own = apart.get(cid), of = STORE_PRODUCT.exec(body.product || '')?.[1];
+      // セットの会社：3 つとも、LARU HP の契約に入っている
+      if (of && of !== 'call_option' && ents.get(cid)?.state === 'active' && /^set-/.test(ents.get(cid)?.plan ?? '')) return [200, { allowed: false, reason: 'included_in_hp', error_description: 'LARU HP の契約に入っている（偽物の文）' }];
+      if (own && (own.services.includes(of) || own.services.includes(body.product))) return [200, { allowed: own.reason === 'change_in_store', reason: own.reason, error_description: '別に契約している（偽物の文）' }];
       const fee = fees.get(cid) ?? null;
       if (body.product === 'call.number_setup') {
         const no = !callPlans.has(cid) ? 'no_call_plan' : fee === 'paid' ? 'already_paid' : fee !== 'due' ? 'number_ready' : null;
@@ -329,6 +337,7 @@ export function createHpApi({ issuer, verifyAccess, web, companies, people = { p
       }
       if (route === 'POST /__test/hp/number-fee') { if (body.state) fees.set(body.cid, body.state); else fees.delete(body.cid); return [200, { ok: true }]; }
       if (route === 'POST /__test/hp/store-down') { storeDown = body.down === true; return [200, { ok: true, down: storeDown }]; }
+      if (route === 'POST /__test/hp/apart') { if (body.services?.length) apart.set(body.cid, { services: body.services, reason: body.reason ?? 'web_active' }); else apart.delete(body.cid); return [200, { ok: true }]; }
       if (route === 'GET /__test/hp/state') return [200, { calls, store, server_tokens: issued, entitlements: Object.fromEntries(ents), payments: Object.fromEntries([...payments].map(([k, v]) => [k, { state: v.state, can_continue: v.can_continue }])) }];
       return null;
     },

@@ -81,6 +81,8 @@ const NEWDB_ONLY_FILES = new Set(['lib/db/laru-service-client.ts', 'app/api/laru
   'lib/mail-stop.ts',
   // 会社の契約：お支払いができなかったときのメール（申し込んだ人の profiles.email）
   'lib/hp-account/billing-mail.ts',
+  // 会社の契約：法人向けのセットの申し込みのメール（同じ列）
+  'lib/hp-account/set-mail.ts',
   // AI の電話とチャットからの予約（larubot の札で呼ぶ口。LARU アカウントの形だけ）。どこから入ったか（via）は、90 の 20 の列
   'lib/scheduling/ai-booking.ts',
   // 予約の人数と席の表（90 の 21）があるか・ホームページを公開しない会社の予約のページ（LARU アカウントの形だけ）

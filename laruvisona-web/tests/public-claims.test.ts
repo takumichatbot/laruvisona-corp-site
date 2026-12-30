@@ -152,7 +152,7 @@ test('税込だと構造化データで言うので、画面の大きな金額�
 test('契約条件を変えたら、法定表記の日付も変わっている', () => {
   // 2026-12-30 に、金額を「税込を先に、税別をかっこの中に」へ書き直した。最終更新日が古いままだと、
   // 「いつの条件に同意したのか」が読み手から分からない。
-  assert.match(code('app/laruHP/tokusho/page.tsx'), /最終更新日: 2026年12月30日/);
+  assert.match(code('app/laruHP/tokusho/page.tsx'), /最終更新日: 2026年12月31日/);
   assert.match(code('app/laruHP/terms/page.tsx'), /最終更新日: 2026年12月30日/);
 });
 

@@ -22,6 +22,7 @@ export type PlanRow = {
   stripe_subscription_id?: string | null;
   features?: Record<string, unknown> | null;
   is_suspended?: boolean | null;
+  billing_source?: string | null;
 };
 
 export const PLAN_COLUMNS = 'plan, subscription_status, contract_starts_at, contract_ends_at, stripe_customer_id, stripe_subscription_id';
@@ -315,9 +316,22 @@ export async function applyStorePlan(db: PlanDb, u: {
 
 export type CompanyStripeRow = {
   plan: string | null; subscription_status: string | null; billing_source: string | null;
-  stripe_customer_id: string | null; stripe_subscription_id: string | null; contract_starts_at: string | null; store_ref: string | null;
+  stripe_customer_id: string | null; stripe_subscription_id: string | null; contract_starts_at: string | null; contract_ends_at?: string | null; store_ref: string | null;
+  features?: unknown;
 };
-const COMPANY_STRIPE_COLUMNS = 'plan, subscription_status, billing_source, stripe_customer_id, stripe_subscription_id, contract_starts_at, store_ref';
+const COMPANY_STRIPE_COLUMNS = 'plan, subscription_status, billing_source, stripe_customer_id, stripe_subscription_id, contract_starts_at, contract_ends_at, store_ref, features';
+
+/**
+ * どの法人向けセットか（features.set。lib/set-plans.ts の setOfPlan が読む）を書き替えた features。変わらないときは null（書かない）。
+ * features のほかの印（クライアントの会社の控えなど）は、そのまま残す
+ */
+export function featuresWithSet(features: unknown, set: string | null): Record<string, unknown> | null {
+  const kept = features && typeof features === 'object' && !Array.isArray(features) ? features as Record<string, unknown> : null;
+  if ((kept?.set ?? null) === set) return null;
+  const rest = { ...(kept ?? { ai: true, builder: true, publish: true }) };
+  delete rest.set;
+  return set ? { ...rest, set } : rest;
+}
 
 /** 会社の契約（Stripe の ID つき）。読めなければ ok:false、行が無ければ row:null */
 export async function companyStripeRow(db: PlanDb, cid: string): Promise<{ ok: true; row: CompanyStripeRow | null } | { ok: false }> {
@@ -338,6 +352,18 @@ export async function saveCompanyPlan(db: PlanDb, cid: string, values: Record<st
 export async function dropCompanyPlan(db: PlanDb, cid: string): Promise<boolean> {
   const { error } = await db.from('laruhp_company_plans').delete().eq('cid', cid);
   return !error;
+}
+
+/** 請求書の契約（features.invoice_until の印がある、使えるもの。lib/hp-account/manual-contract.ts）。読めなければ null */
+export async function invoiceContracts(db: PlanDb, limit = 2000): Promise<Array<{ cid: string; plan: string | null; features: unknown }> | null> {
+  const { data, error } = await db.from('laruhp_company_plans').select('cid, plan, features').eq('billing_source', 'manual').in('subscription_status', ['active', 'trialing']).not('features->>invoice_until', 'is', null).limit(limit);
+  return error ? null : (data ?? []) as Array<{ cid: string; plan: string | null; features: unknown }>;
+}
+
+/** larubot へ知らせられなかった契約（features.laru_unsent の印。lib/hp-account/contract-notice.ts）。読めなければ null */
+export async function unsentContracts(db: PlanDb, limit = 50): Promise<Array<{ cid: string; plan: string | null; subscription_status: string | null; features: unknown }> | null> {
+  const { data, error } = await db.from('laruhp_company_plans').select('cid, plan, subscription_status, features').not('features->>laru_unsent', 'is', null).limit(limit);
+  return error ? null : (data ?? []) as Array<{ cid: string; plan: string | null; subscription_status: string | null; features: unknown }>;
 }
 
 /** Stripe の契約がある会社（毎日の読み直し） */

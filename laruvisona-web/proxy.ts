@@ -303,6 +303,8 @@ export async function proxy(request: NextRequest) {
   // はじめの写真（制作スタジオが置く見本の写真）は、こちらの置き場所のファイル。独自ドメインのサイトでも、そのまま返す
   //（前は、独自ドメインで開くと、見本の写真だけが出なかった。2026-12-28）
   const isStarterPhoto = /^\/(?:studio|salon|company\/concepts)\/[\w./-]+\.(?:avif|webp|png|jpe?g)$/i.test(pathname);
+  // 検索エンジンへの知らせ（IndexNow）の鍵。知らせたサイトの住所に置いてあることが決まり（公開している値。lib/search-ping.ts）
+  if (pathname === '/indexnow-key.txt') return NextResponse.next();
   if (
     !isSystemHost &&
     !pathname.startsWith('/_next') &&

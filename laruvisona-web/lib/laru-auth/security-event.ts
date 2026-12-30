@@ -23,6 +23,11 @@ export const LARU_EVENT = {
    * HP は、会社のサイト（laruvisona.jp/blog）の作り置きを、次に開かれたときに作り直す（lib/blog-refresh.ts）。通知は出さない
    */
   contentChanged: 'https://larubot.tokyo/events/content-changed',
+  /**
+   * 法人向けセットの電話が、月の件数をこえた分（HP の文書 040 の 3 章・larubot の「Web の返事 23」の 2 章の⑥。2026-12-31）。
+   * 数える期間が終わった次の朝に、こえていなくても（over: 0）来る。セットが終わったときは、そこまでの分がすぐに来る。請求は lib/hp-account/call-over.ts
+   */
+  callOverage: 'https://larubot.tokyo/events/call-overage',
 } as const;
 
 /** 知らせの種類とサービス（28 回目の 4 章の表）。知らない組み合わせは、受け取って控えるだけ（通知は出さない） */
@@ -62,6 +67,8 @@ export type LaruSecurityEvent =
   | (Base & { kind: 'activity'; cid: string; service: ActivityService; type: ActivityType; id: string; audience: 'all' | string[] })
   /** slug：変わった記事。null は「その会社の記事のどれか（一覧ごと）」 */
   | (Base & { kind: 'content-changed'; cid: string; service: 'seo'; slug: string | null })
+  /** start・end は日本時間の日付（YYYY-MM-DD） */
+  | (Base & { kind: 'call-overage'; cid: string; start: string; end: string; included: number; used: number; over: number })
   | (Base & { kind: 'unknown'; type: string }); // 知らない種類：受け取って控えるだけ（larubot が後から足しても、送り直しを繰り返させない）
 
 // RFC 8935 の答えの err（400 のとき）
@@ -78,6 +85,14 @@ const CID_RE = /^[A-Za-z0-9_:.-]{1,200}$/;
 const ACTIVITY_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 /** 記事の slug（lib/laruseo-articles.ts の isValidSlug と同じ形。ここへ持ち込むと、記事の整形の部品まで読み込むので、形だけ写す） */
 const SLUG_RE = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+
+/** 日付（YYYY-MM-DD はそのまま。時刻つきは日本時間の日付に） */
+function jstDay(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > 40) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return Number.isFinite(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v ? v : null;
+  const t = /^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:?\d{2})$/.test(v) ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? new Date(t + 9 * 3600_000).toISOString().slice(0, 10) : null;
+}
 
 export function createSecurityEventVerifier(config: {
   issuer: string;
@@ -146,6 +161,14 @@ export function createSecurityEventVerifier(config: {
         if (raw !== null && (typeof raw !== 'string' || !SLUG_RE.test(raw))) throw new Error('set_slug_invalid');
         return { ...base, kind: 'content-changed', cid: cid(), service: 'seo', slug: raw };
       }
+      case LARU_EVENT.callOverage: {
+        const p = (body.period && typeof body.period === 'object' ? body.period : {}) as Record<string, unknown>, start = jstDay(p.start), end = jstDay(p.end);
+        const count = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null), included = count(body.included), used = count(body.used), over = count(body.over);
+        if (!start || !end || end < start) throw new Error('set_period_invalid');
+        // over は「使った件数 − 入っている件数」。合わない数は、請求に使わない
+        if (included === null || used === null || over === null || over !== Math.max(0, used - included)) throw new Error('set_count_invalid');
+        return { ...base, kind: 'call-overage', cid: cid(), start, end, included, used, over };
+      }
       default:
         return { ...base, kind: 'unknown', type: type.slice(0, 200) };
     }
@@ -161,6 +184,10 @@ export function securityEventRpcArgs(e: LaruSecurityEvent) {
   // 中身が変わった：同じ知らせを 2 回数えないための控えだけ（会社・記事は残さない）
   if (e.kind === 'content-changed') {
     return { p_jti: e.jti, p_kind: 'unknown', p_toe: new Date(e.toe * 1000).toISOString(), p_cid: null, p_sub: null, p_perm: null, p_payload: { type: `${LARU_EVENT.contentChanged}#${e.service}` } };
+  }
+  // こえた分：控えには種類だけ（同じ期間を 2 回請求しないのは、会社の控えと Stripe の行の印で守る）
+  if (e.kind === 'call-overage') {
+    return { p_jti: e.jti, p_kind: 'unknown', p_toe: new Date(e.toe * 1000).toISOString(), p_cid: null, p_sub: null, p_perm: null, p_payload: { type: LARU_EVENT.callOverage } };
   }
   return {
     p_jti: e.jti,

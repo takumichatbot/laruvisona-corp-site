@@ -61,7 +61,7 @@ await check('はじめてのサイト：前からの問い合わせ・注文も�
   eq((await svc(`/sites?id=eq.${OLD}&select=settings_json`))[0].settings_json.laruCustomers?.cid, CO2, '印'); await test({ reset: true }); await sweep(); eq(await list(CO2), [], '2 回めは、古い分を送らない');
 });
 await check('会社ごとに分かれる。答えに、名前や連絡先は出ない', async () => {
-  assert((await list(CO)).length > 0, 'こちらの会社'); assert(!(await list(CO2)).some((x) => /hanako|ichiro/.test(x.email ?? '')), 'ほかの会社に入らない'); const [, n] = await sweep(); eq(Object.keys(n).sort(), ['failed', 'first', 'refused', 'sent'], '数だけ'); eq((await fetch(`${API}/api/cron/customers`, { method: 'POST' })).status, 401, '鍵なし');
+  assert((await list(CO)).length > 0, 'こちらの会社'); assert(!(await list(CO2)).some((x) => /hanako|ichiro/.test(x.email ?? '')), 'ほかの会社に入らない'); const [, n] = await sweep(); eq(Object.keys(n).sort(), ['failed', 'first', 'mail', 'refused', 'sent'], '数だけ'); eq((await fetch(`${API}/api/cron/customers`, { method: 'POST' })).status, 401, '鍵なし');
 });
 for (const id of [SITE, OLD]) await svc(`/sites?id=eq.${id}`, { method: 'DELETE' }).catch(() => null);
 await test({ reset: true });

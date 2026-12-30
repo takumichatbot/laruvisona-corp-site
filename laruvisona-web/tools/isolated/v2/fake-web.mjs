@@ -57,6 +57,8 @@ http.createServer(async (req, res) => {
     return json(200, { total: n * 2, total_pages: n ? 2 : 0, results: Array.from({ length: n }, (_, k) => { const id = `${q.replace(/\W+/g, '-').slice(0, 14) || 'x'}-${page}-${k + 1}`; const at = `https://images.unsplash.com/photo-${id}?ixid=M3wx${page}${k}%3D&ixlib=rb-4.1.0`;
       return { id, alt_description: `sample ${id}`, urls: { regular: `${at}&w=1080`, small: `${at}&w=400`, thumb: `${at}&w=200` }, user: { name: ['Annie Spratt', 'Kenji Yamada', 'Very Long Photographer Name Smith'][k % 3], links: { html: 'https://unsplash.com/@sample' } }, links: { download_location: `https://api.unsplash.com/photos/${id}/download?ixid=M3wx${page}${k}%3D` } }; }) });
   }
+  // 検索エンジンへの知らせ（lib/indexnow.ts）。鍵そのものは控えない（形だけ）
+  if (host === 'api.indexnow.org') { const b = JSON.parse(raw || '{}'); (log.indexnow ??= []).push({ host: b.host, urls: b.urlList, keyLocation: b.keyLocation, key: /^[A-Za-z0-9-]{8,128}$/.test(b.key ?? '') }); return json(202, {}); }
   if (host === 'generativelanguage.googleapis.com') {
     const body = JSON.parse(raw || '{}'); const prompt = JSON.stringify(body);
     if (/response_modalities|"image"|responseModalities|imageConfig|image_config/i.test(prompt) && !prompt.includes('移行元')) {

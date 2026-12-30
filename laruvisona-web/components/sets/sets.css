@@ -97,15 +97,17 @@
 .st-card li b { display: block; font-size: 15px; line-height: 1.5; color: var(--ink); }
 .st-year { margin: 18px 0 20px !important; font-size: 13.5px; line-height: 1.6; }
 .st-year span { display: block; font-size: 12px; color: var(--mute); }
-.st-card-ask { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; margin-top: auto; border: 1.5px solid #9cc6dd; border-radius: 13px; color: #0369a1; font-size: 15px; font-weight: 700; transition: background .2s, border-color .2s; }
-.st-card-ask:hover { border-color: #0284c7; background: #eef8fe; }
+.st-card-go { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; margin-top: auto; border-radius: 13px; background: #0284c7; color: #fff; font-size: 15px; font-weight: 700; transition: background .2s; }
+.st-card-go:hover { background: #0369a1; }
+.st-card-ask { display: flex; align-items: center; justify-content: center; min-height: 46px; margin: 4px 0 -12px; color: #0369a1; font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 5px; text-decoration-color: rgb(3 105 161 / .35); }
+.st-card-ask:hover { text-decoration-color: currentColor; }
 .st-card[data-main] { margin-top: -22px; padding-top: 54px; border-color: transparent; color: #fff; background: radial-gradient(120% 60% at 78% -6%, rgb(60 164 214 / .72), transparent 64%), linear-gradient(180deg, #0a3a55, #06263a 46%, #04192a); box-shadow: 0 44px 80px -44px rgb(4 34 52 / .9); }
 .st-rec { position: absolute; top: 22px; left: 28px; padding: 4px 12px; border-radius: 999px; background: #bae6fd; color: #06324a; font-size: 12px; font-weight: 700; }
 .st-card[data-main] :is(.st-card-lead, .st-ex, .st-year span) { color: #a9c9da; }
 .st-card[data-main] .st-price { color: #cfe4ef; } .st-card[data-main] .st-price b { color: #fff; }
 .st-card[data-main] .st-save { background: rgb(186 230 253 / .14); color: #d9f1fd; } .st-card[data-main] .st-save span { color: #a9c9da; }
 .st-card[data-main] ul { border-color: rgb(186 230 253 / .2); } .st-card[data-main] li { border-color: rgb(186 230 253 / .14); color: #c1d8e4; } .st-card[data-main] li b { color: #fff; }
-.st-card[data-main] .st-card-ask { border-color: transparent; background: #fff; color: #06324a; } .st-card[data-main] .st-card-ask:hover { background: #dff3fe; }
+.st-card[data-main] .st-card-go { background: #fff; color: #06324a; } .st-card[data-main] .st-card-go:hover { background: #dff3fe; } .st-card[data-main] .st-card-ask { color: #cdeafb; text-decoration-color: rgb(205 234 251 / .45); }
 
 /* つながる */
 .st-joins { padding: 110px 0 100px; }

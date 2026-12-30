@@ -367,7 +367,7 @@ export const BLOCK_DEFS: Record<string, BlockDef> = {
         { value: 'mail', label: 'メールで受け取る（ふつうのフォーム）', help: VIA_HELP.mail },
         { value: 'larubot', label: 'LARUbot とつなぐ', help: VIA_HELP.larubot },
       ] },
-      { key: 'hideCredit', label: 'フォームの下の「by LARU」を消す', type: 'toggle', hint: '有料プランの方が選べます', showIf: { key: 'via', in: ['larubot'] } },
+      { key: 'hideCredit', label: 'フォームの下の「フォーム by LARU」を消す', type: 'toggle', hint: '有料プランの方が選べます', showIf: { key: 'via', in: ['larubot'] } },
       // 選ぶものは、LARUbot の日程調整のリンク（画面が入れる。lib/meetings.ts の afterChoices）
       { key: 'afterMeet', label: AFTER_WORDS.label, type: 'select', options: [], hint: AFTER_WORDS.hint, showIf: { key: 'via', in: ['larubot'] } },
       { key: 'heading', label: '見出し', type: 'text' },

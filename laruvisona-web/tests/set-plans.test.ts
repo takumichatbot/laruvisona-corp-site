@@ -40,9 +40,9 @@ test('中身：どのセットも 4 つのサービスが 1 つずつ。回数�
 
 test('公開の前：ページは 404・検索に出さない・案内のリンクとサイトマップにも出さない', () => {
   const page = read('app/sets/page.tsx');
-  assert.match(page, /if \(!SETS_LIVE && process\.env\.LARUHP_SETS_PREVIEW !== '1'\) notFound\(\);/);
-  assert.match(page, /SETS_LIVE \? \{\} : \{ robots: \{ index: false, follow: false \} \}/);
-  if (!SETS_LIVE) for (const f of ['app/sitemap.ts', 'components/company/CompanyFooter.tsx', 'app/laruHP/plans/page.tsx', 'app/services/page.tsx']) {
+  assert.match(page, /const OPEN = SETS_LIVE \|\| process\.env\.LARUHP_SETS_PREVIEW === '1';/); assert.match(page, /if \(!OPEN\) notFound\(\);/);
+  assert.match(page, /metadata: Metadata = OPEN \? \{[\s\S]*\} : \{ title: 'ページが見つかりません \| 株式会社LaruVisona', robots: \{ index: false, follow: false \} \};/, '公開の前は、題と説明にも、中身を出さない');
+  if (!SETS_LIVE) for (const f of ['app/sitemap.ts', 'components/company/CompanyFooter.tsx', 'app/laruHP/plans/page.tsx', 'app/services/page.tsx', 'app/laruHP/page.tsx', 'app/page.tsx', 'components/immersive/CompanyExperience.tsx']) {
     const s = read(f);
     assert.ok(!/['"`]\/sets|laruvisona\.jp\/sets/.test(s) || /SETS_LIVE/.test(s), `${f}：公開の前に、セットの案内へのリンクが出る`);
   }

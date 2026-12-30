@@ -126,7 +126,7 @@ const products = [
   },
 ] as const;
 
-const ROUTES = [
+const ROUTES: CompanyRoute[] = [
   {
     id: "hp",
     need: "ホームページをつくる",
@@ -151,7 +151,9 @@ const ROUTES = [
     href: "https://larubot.tokyo/laru-call",
     link: "LARU CALLを見る",
   },
-] as const;
+];
+/** 「目的から選ぶ」の 1 行。法人向けのセットは、公開してから app/page.tsx が足す（値段の表を、ここ＝ブラウザで動く側に入れないため） */
+export type CompanyRoute = { id: string; need: string; name: string; note: string; href: string; link: string };
 
 const shots = {
   hp: {
@@ -250,9 +252,11 @@ function ProductVisual({ id }: { id: keyof typeof shots }) {
 function Products({
   index,
   setIndex,
+  extra,
 }: {
   index: number;
   setIndex: (index: number) => void;
+  extra: CompanyRoute[];
 }) {
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const p = products[index];
@@ -355,7 +359,7 @@ function Products({
       <div className="lv-routes" aria-labelledby="lv-routes-title">
         <h3 id="lv-routes-title">目的から選ぶ</h3>
         <ul>
-          {ROUTES.map((r) => (
+          {[...ROUTES, ...extra].map((r) => (
             <li key={r.id}>
               <span className="lv-route-need">{r.need}</span>
               <span className="lv-route-answer">
@@ -687,7 +691,7 @@ function Estimate() {
   );
 }
 
-function Experience() {
+function Experience({ extraRoutes }: { extraRoutes: CompanyRoute[] }) {
   const { paused, still } = useMotion();
   const root = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -882,7 +886,7 @@ function Experience() {
             </a>
           ))}
         </div>
-        <Products index={product} setIndex={setProduct} />
+        <Products index={product} setIndex={setProduct} extra={extraRoutes} />
         {/* 2026-12-03: LARU CALL の受付の AI と、その場で話してみる段。
             公開のデモがオフのあいだは出ない（components/company/DemoTalk.tsx）。 */}
         <DemoTalk />
@@ -960,6 +964,9 @@ function Experience() {
         <nav aria-label="フッターナビゲーション">
           <Link href="/works">開発実績</Link>
           <Link href="/services">サービスと料金</Link>
+          {extraRoutes.map((r) => (
+            <Link key={r.id} href={r.href}>{r.name}</Link>
+          ))}
           <Link href="/app">アプリ「LARU」</Link>
           {/* LARU CALL（AI電話受付）: LaruVisona の自社サービス。申込と詳細は larubot.tokyo 側の販売ページ 1 か所に寄せる（ここでは複製しない） */}
           <a href="https://larubot.tokyo/laru-call" rel="noopener">LARU CALL（AI電話受付）</a>
@@ -974,10 +981,10 @@ function Experience() {
     </div>
   );
 }
-export default function CompanyExperience() {
+export default function CompanyExperience({ extraRoutes = [] }: { extraRoutes?: CompanyRoute[] }) {
   return (
     <MotionProvider>
-      <Experience />
+      <Experience extraRoutes={extraRoutes} />
     </MotionProvider>
   );
 }

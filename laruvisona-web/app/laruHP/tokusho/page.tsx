@@ -4,6 +4,7 @@ import { PLANS, TERMS, ANNUAL_TOTAL } from '@/lib/laruhp-facts';
 import PublicFooter from '@/components/laruhp/PublicFooter';
 import { COMPANY_PHONE_LABEL } from '@/lib/company-contact';
 import { priceText, WEB_TAX } from '@/lib/consumption-tax';
+import { SETS, SETS_LIVE, annualOf, setLabel } from '@/lib/set-plans';
 
 export const metadata = { title: '特定商取引法に基づく表記 | LARU HP', robots: { index: true, follow: true }, alternates: { canonical: 'https://laruhp.com/tokusho' } };
 
@@ -15,7 +16,7 @@ export default function TokushoPage() {
     { label: '事業所（サービス運営拠点）', value: '〒170-0005 東京都豊島区南大塚1丁目22-3 CASA南大塚101号室' },
     { label: '電話番号', value: COMPANY_PHONE_LABEL },
     { label: 'メールアドレス', value: 'info@laruvisona.jp' },
-    { label: 'サービス名', value: 'LARU HP（ホームページ作成SaaS）' },
+    { label: 'サービス名', value: `LARU HP（ホームページ作成SaaS）${SETS_LIVE ? '\nLARU 法人向けセット（LARU HP・LARUbot・LARU CALL・LARU SEO）' : ''}` },
     {
       label: '販売価格',
       // 販売しているプランを全部書く。1プランだけ書いていた時期があり、
@@ -25,12 +26,17 @@ export default function TokushoPage() {
           const annual = ANNUAL_TOTAL[p.id === 'hp-bot' ? 'hpBot' : p.id === 'hp-bot-seo' ? 'hpBotSeo' : (p.id as 'hp' | 'lite' | 'agency')];
           return `${p.name}：月額${priceText(p.monthly)}／年払い（一括） ${priceText(annual)}`;
         }),
+        // 法人向けのセット（公開してから）
+        ...(SETS_LIVE ? [
+          ...SETS.map((s) => `${setLabel(s)}：月額${priceText(s.monthly)}／年払い（一括） ${priceText(annualOf(s))}`),
+          '法人向けセットのほかにかかるもの：電話番号の用意代 1,100円（税込・番号を用意するときに1回だけ）、電話が月の件数をこえた分 1件88円（税込）',
+        ] : []),
         `${TERMS.firstMonthFree}`,
         `${TERMS.annualNote}`,
         WEB_TAX ? '※お支払いいただくのは、税込の金額です（消費税10%。かっこの中は税別の金額です）' : '※消費税は別途申し受けます',
       ].join('\n'),
     },
-    { label: '支払方法', value: 'クレジットカード（Visa・Mastercard・American Express・JCB）\nStripe, Inc. による安全な決済処理' },
+    { label: '支払方法', value: `クレジットカード（Visa・Mastercard・American Express・JCB）\nStripe, Inc. による安全な決済処理${SETS_LIVE ? '\n法人向けセットの年払いは、請求書（銀行振込）も選べます' : ''}` },
     { label: '支払時期', value: '月払い：ご契約開始時にカードを登録し、初月は0円。2ヶ月目から毎月同日に自動課金\n年払い：ご契約時に1年分を一括でご請求し、以後は毎年同日に自動更新' },
     { label: 'サービス提供時期', value: '決済完了後、即時ご利用いただけます' },
     { label: '最低利用期間', value: `${TERMS.minimumMonths}ヶ月（初回契約日から起算）` },
@@ -53,7 +59,7 @@ export default function TokushoPage() {
 
       <main className="max-w-4xl mx-auto px-6 py-16">
         <h1 className="text-3xl font-black mb-2">特定商取引法に基づく表記</h1>
-        <p className="text-slate-500 text-sm mb-12">最終更新日: 2026年12月30日</p>
+        <p className="text-slate-500 text-sm mb-12">最終更新日: 2026年12月31日</p>
 
         <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
           {items.map((item, i) => (
