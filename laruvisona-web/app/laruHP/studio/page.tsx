@@ -40,6 +40,8 @@ import { linkedVia, previewLaruForm } from '@/lib/site-form';
 import { meetingsLive, previewMeetings } from '@/lib/meetings';
 import MeetingPick, { useMeetings } from '@/components/studio/MeetingPick';
 import FaqSource, { useSiteFaq } from '@/components/studio/FaqSource';
+import { PriceDayBar, PriceDayHint, usePriceDay } from '@/components/studio/PriceDay';
+import { PRICE_BLOCKS } from '@/lib/price-day';
 import { faqFromLaru, previewFaq } from '@/lib/site-faq';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { readProfile } from '@/lib/hp-account/web-data';
@@ -1039,6 +1041,8 @@ function StudioInner() {
 
   /* ── よくある質問：LARUbot の Q&A から出す節があるとき、いま出ている質問を読む（components/studio/FaqSource.tsx） ── */
   const faq = useSiteFaq(siteId, blocks.some(faqFromLaru)), faqItems = faq.answer?.items;
+  /* ── LARUbot で決めた「料金を変える日」（components/studio/PriceDay.tsx） ── */
+  const price = usePriceDay(loading ? null : siteId, `${saves}|${publishedAt}`);
 
   /* ── 記事の一覧の節：公開中の記事を、公開したときと同じ形で見せる（lib/news-list.ts） ── */
   const listsNews = blocks.some((b) => b.type === 'news'), [news, setNews] = useState<{ id: string; rows: NewsRow[] }>({ id: '', rows: [] });
@@ -1574,6 +1578,14 @@ function StudioInner() {
       {examples.length > 0 && !filling && (
         <div className="df-strip" data-examples-strip><span>例文のままの所が、あと {examples.length} か所あります</span><button type="button" onClick={() => setFilling(true)}>AI でまとめて作る</button></div>
       )}
+      {siteId && <PriceDayBar siteId={siteId} state={price} onSay={setHistoryNote} onReady={() => { setPanel('ready'); setMobileTool('settings'); }}
+        onPlace={(places) => {
+          const at = places.find((x) => siteRef.current.pages.find((p) => p.id === x.page)?.blocks.some((b) => b.id === x.block));
+          if (!at) return false;
+          openPage(at.page); setSelectedId(at.block); setPanel('block'); setMobileTool('settings');
+          return true;
+        }}
+        leave={(e) => { if (saveState.kind !== 'clean') { e.preventDefault(); setHistoryNote('変更を保存してから予約管理へ移ってください。'); } }} />}
       {siteId && params.get('booking') === 'schedule' && <div className="se-booking-setup" role="region" aria-label="予約の欄の用意">
         <div><strong>空いている時間から選ぶ予約を、サイトに。</strong><p>{scheduled ? 'サイトに、予約の欄があります。保存して公開すると、反映されます。' : site.pages.some(p => (p.blocks ?? []).some(b => b.type === 'booking')) ? 'いまの予約の欄を、空いている時間から選ぶ形に替えます。取り消しで戻せます。' : '予約の欄を足します。保存して公開するまで、サイトには出ません。'}</p></div>
         <button type="button" disabled={uploads > 0 || scheduled} onClick={() => {
@@ -1650,6 +1662,7 @@ function StudioInner() {
                   {craftTab==='appearance'&&<SectionCraft block={selected} globalMotion={site.settings.animLevel} globalLayout={site.settings.heroLayout} ink={site.settings.design?.ink||'#263248'} onChange={(key,value)=>updateBlockData(selected.id,key,value)}/>}
                   {craftTab==='assistant'&&<SectionAssistant key={`${selected.id}:${jump?.blockId===selected.id?jump.path:""}`} block={selected} siteId={siteId} focusPath={jump?.blockId===selected.id?jump.path:''} onApply={adoptProposal} savedFacts={factsForSection(normalizeBusinessFacts(site.settings.businessFacts),selected,site.name)}/>}
                   {selected.type === 'booking' && <div className="se-booking-note"><p>{selected.data.mode !== 'schedule' ? '空いている時間から選んで、その場で決まる形にもできます。「予約の受け方」で替えます。' : booking === 'on' ? '予約を受け付けています。営業時間・担当者・メニューは、予約管理で直せます。' : 'サイトには、「空き時間を見て予約する」のボタンが出ます。予約管理で、営業時間・担当者・メニューを決めて、受け付けを始めてください。'}</p>{siteId ? <Link href={`/laruHP/booking/schedule?siteId=${encodeURIComponent(siteId)}`} onClick={e => { if (saveState.kind !== 'clean') { e.preventDefault(); setHistoryNote('変更を保存してから予約管理へ戻ってください。'); } }}>このサイトの予約設定を開く</Link> : <p>一度サイトを保存すると、予約管理を開けます。</p>}</div>}
+                  {craftTab==='content' && PRICE_BLOCKS.has(selected.type) && price.use && !price.note && <PriceDayHint />}
                   {craftTab==='content' && BLOCK_GUIDES[selected.type] && <div className="se-booking-note"><p>{BLOCK_GUIDES[selected.type].text}</p><Link href={BLOCK_GUIDES[selected.type].web} onClick={e => { if (saveState.kind !== 'clean' && !confirm('保存していない変更があります。保存せずに移動しますか？')) e.preventDefault(); }}>{BLOCK_GUIDES[selected.type].label}</Link></div>}
                   {craftTab==='content' && selected.type === 'contact' && <ContactDelivery key={selected.id} siteId={siteId} block={selected} state={contactForms.states[selected.id]} meetings={meetings}
                     saved={saveState.kind === 'clean'} published={!!publishedAt} address={site.settings.notifyEmail}

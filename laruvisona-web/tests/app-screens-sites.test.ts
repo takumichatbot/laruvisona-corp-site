@@ -148,3 +148,17 @@ test('クライアントの会社の中：サイトが 1 つなら、そのホ�
   const two = await home({ parent: 'cmp_top', plan: 'agency', sites: [site(0), site(1)] });
   assert.equal(two.screen, 'hp.sites'); assert.match(JSON.stringify(two.blocks), /エージェンシー（代理店）/); assert.equal(block(two, 'list', 'companies'), undefined);
 });
+
+test('LARUbot で決めた「料金を変える日」：7 日前からはお知らせ、その日からは上に出て「もう直しました」。あとは公開し直すだけのときは、「まだ公開されていません」と重ねない', async () => {
+  const one = site(0), shown = (note: unknown, o: O & { changed?: boolean } = {}) => home({ ...o, sites: [one], answer: (m, p) => (p === `/api/sites/${S[0]}/price-day` ? ok({ note, use: true, write: true }) : o.changed && m === 'GET' && p.includes('changes=1') ? ok({ site: { ...one, blocks_json: [] }, content_version: 'v', unpublished_changes: true }) : undefined) });
+  const notes = (sc: Screen) => sc.blocks.flatMap((b) => (b.type === 'note' ? [[b.tone, b.title, b.action?.label, b.action?.open]] : [])), of = (o: object) => ({ when: 'after', title: '1月10日に、料金が変わりました', text: '文', menuOnly: false, saved: false, places: [], ...o });
+  const before = await shown(of({ when: 'before', title: '1月10日に、料金が変わります' })); assert.deepEqual(notes(before)[0], ['info', '1月10日に、料金が変わります', '編集する', { native: 'hp.editor', id: S[0] }]); assert.ok(!labels(before).includes('料金は、もう直しました'));
+  const after = await shown(of({})); assert.deepEqual([after.blocks[0].type, after.blocks[0].title], ['note', '1月10日に、料金が変わりました']); assert.deepEqual((after.blocks[1] as Extract<Block, { type: 'buttons' }>).items, [{ label: '料金は、もう直しました', style: 'secondary', method: 'POST', path: `/api/app/do/site.price-day?site=${S[0]}` }]);
+  const saved = await shown(of({ saved: true }), { changed: true }); assert.deepEqual(notes(saved).map((n) => [n[1], n[2]]).slice(0, 2), [['1月10日に、料金が変わりました', '公開し直す']]); assert.ok(!notes(saved).some((n) => n[1] === '保存した変更が、まだ公開されていません'));
+  assert.ok(notes(await shown(of({}), { changed: true })).some((n) => n[1] === '保存した変更が、まだ公開されていません'), 'ほかの直しが公開されていないときは、両方');
+  assert.deepEqual(notes(await shown(of({ menuOnly: true })))[0].slice(2), ['予約のメニューを開く', { screen: 'hp.booking', params: { site: S[0], tab: 'settings' } }]); assert.ok(!labels(await shown(of({}), { perm: 'readonly' })).includes('料金は、もう直しました'), '見るだけの方');
+  assert.equal((await home({ sites: [one] })).blocks.some((b) => b.type === 'note' && /料金が変わ/.test(b.title ?? '')), false, '読めないときは、出さない');
+  // 押すと消して、ホームを出し直す
+  const w = envOf({ sites: [one], answer: (m, p) => (p === `/api/sites/${S[0]}/price-day` ? ok(m === 'POST' ? { ok: true } : { note: null, use: true, write: true }) : undefined) }), done = await hpRegistry.run('site.price-day', 'POST', { ...w.e, params: { site: S[0] }, values: {}, ids: [], body: {} } as OpEnv);
+  assert.equal(done.screen?.screen, 'hp.home'); assert.ok(w.calls.some((c) => c.m === 'POST' && c.p === `/api/sites/${S[0]}/price-day`));
+});

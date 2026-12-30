@@ -89,7 +89,9 @@ export const SERVER_OWNED_SETTING_KEYS = ['larubotPublicId', 'laruseoPublicId', 
   // アフィリエイトの商品と、広告の会社の登録（lib/affiliate/data.ts。貼り直すと、使っている記事にすぐ出る。制作スタジオの保存で、古い内容に戻さない）
   'affiliate',
   // どの人がつないだ Instagram を出すか（lib/instagram-feed.ts。ほかの人の Instagram を、自分のサイトに出せないように）
-  'instagramLink'] as const;
+  'instagramLink',
+  // お知らせのメールを止めた・もう一度登録した方のうち、LARUbot にまだ伝わっていない分（lib/mail-stop.ts。サーバーが書いても、開いている編集の画面を断らない）
+  'laruMailLeft'] as const;
 
 /** 送られてきた設定のうち、接続情報だけは保存済みの値に戻す。 */
 export function keepServerOwnedSettings(

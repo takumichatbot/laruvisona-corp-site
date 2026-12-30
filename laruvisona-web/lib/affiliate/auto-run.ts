@@ -4,15 +4,13 @@
   ・同じ回で 2 本作らない：はじめに「この回は、いま作っている」と書いてから始める。記事の番号も先に決めておき、途中で止まっても、次のときに同じ番号を見る
   ・話は、記事ができてから、ストックから外す（AI が答えないとき・上限のときは、残る）
 */
-import { Resend } from 'resend';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { backgroundAi } from '../hp-account/background-ai';
 import type { HpContext, HpDb } from '../hp-account/context';
 import { emailOf } from '../hp-account/company-people';
-import { mailFrom } from '../mail-from';
 import { buildMail, type Mail } from '../mail-layout';
 import { appOrigin } from '../public-site-url';
-import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail, type NotifySite } from '../site-notify';
+import { notifySiteColumns, tellSite, type NotifySite } from '../site-notify';
 import { AUTO_KEY, autoNote, dueSlot, holdReason, nextSlot, readAuto, withMade, type AutoMade, type AutoPost, type Note, type StockItem } from './auto';
 import { changeAuto } from './auto-store';
 import { careWords } from './care';
@@ -33,18 +31,11 @@ export function autoMail(site: { id: string; name: string }, note: Note, post: s
     after: ['曜日や時刻を変えるとき・止めるときは、「アフィリエイト」の画面の「自動で投稿」から。'], foot: ['このメールは、LARU HP が自動でお送りしています。', '株式会社LaruVisona', 'info@laruvisona.jp'],
   });
 }
-const tellPeople: Tell = async (hp, site, note, o) => {
-  const db = hp as unknown as SupabaseClient, none = { sent: 0 };
-  // open=auto：この印を知らない前の版のアプリは、HP のタブを開く
-  const app = await sendSiteAppPush(db, site, { ...note, url: `/laru/hp?open=auto&site=${site.id}${o.post ? `&id=${o.post}` : ''}` }, 'article_ready').catch(() => none);
-  const web = await sendSiteWebPush(db, site, { ...note, url: `/laruHP/affiliate?siteId=${site.id}${o.post ? `&post=${o.post}` : ''}`, tag: `auto-${site.id}` }).catch(() => none);
-  if (app.sent + web.sent > 0) return true;
-  const to = process.env.RESEND_API_KEY ? await siteNotifyEmail(db, site) : null;
-  if (!to) return false;
-  const m = autoMail(site, note, o.post), r = await new Resend(process.env.RESEND_API_KEY).emails.send({ from: mailFrom('LARU HP'), to, subject: m.subject, text: m.text, html: m.html }, { idempotencyKey: o.key });
-  if (r.error) console.error('[auto-post] 知らせのメールを送れませんでした', r.error.name);
-  return !r.error;
-};
+// open=auto：この印を知らない前の版のアプリは、HP のタブを開く
+const tellPeople: Tell = (hp, site, note, o) => tellSite(hp as unknown as SupabaseClient, site, {
+  ...note, app: `/laru/hp?open=auto&site=${site.id}${o.post ? `&id=${o.post}` : ''}`, web: `/laruHP/affiliate?siteId=${site.id}${o.post ? `&post=${o.post}` : ''}`,
+  tag: `auto-${site.id}`, kind: 'article_ready', mail: () => autoMail(site, note, o.post), key: o.key,
+});
 
 /* ── 1 つのサイト ── */
 type Turn = { slot: Date } & ({ go: true; story: StockItem; post: string; by: string } | { go: false; made: AutoMade });
