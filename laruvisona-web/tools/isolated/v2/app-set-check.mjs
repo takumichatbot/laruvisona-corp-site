@@ -55,8 +55,14 @@ try {
   await p.fill('#email', 'owner@example.com'); await p.fill('#password', 'Passw0rd-101'); await p.click('form.login-form button[type="submit"]');
   await p.waitForSelector('[data-testid="ai-first"]', { timeout: 60000 }); await p.click('[data-testid="ai-yes"]'); await p.waitForSelector('[data-testid="account-top"]', { timeout: 60000 }); await settle();
 
+  await step('ホーム', async () => {
+    await switchTo(S); await p.waitForSelector('[data-testid="start-number-fee"]'); await settle(); await look('home');
+    ok('ホームの「はじめに」に、番号の用意が出る（いちばん上）', /^電話の番号を用意する/.test((await p.locator('[data-testid="home-start"] .item-title').first().innerText())) && /はじめの 1 回だけ/.test(await text('start-number-fee')), await text('home-start'));
+    await click('start-number-fee'); await p.waitForSelector('[data-testid="plans-number-fee"]'); ok('押すと、払う画面', await text('buy-call-number_setup') === '支払う', await main());
+    await click('nav-back'); ok('戻ると、ホーム', await has('home-start') || await has('home-summary'), await main());
+  });
   await step('電話のタブ', async () => {
-    await switchTo(S); await tab('call'); await p.waitForSelector('[data-testid="call-setup-note"]'); await look('call-tab-due');
+    await tab('call'); await p.waitForSelector('[data-testid="call-setup-note"]'); await look('call-tab-due');
     ok('番号の用意がまだだと分かり、払う入口がある', /番号の用意が、まだ始まっていません/.test(await text('call-setup-note')) && await has('call-number-fee'), await text('call-setup-note'));
     ok('いまのプランは、セットの名前で出る（途中で切れない）', /^プラン\s*法人向けセット（ライト）\s*くわしく$/.test(await text('svc-plan-top')) && await p.locator('.plan-line-name').evaluate((e) => e.scrollWidth <= e.clientWidth), await text('svc-plan-top'));
   });
@@ -76,6 +82,7 @@ try {
     ok('払ったあとも、プランはセットの名前のまま', /法人向けセット（ライト）/.test(await text('svc-plan-top')) && /法人向けセット（ライト）に入っています/.test(await text('svc-footer')), `${await text('svc-plan-top')} / ${await text('svc-footer')}`);
   });
   await step('チャット・記事・LARU HP のプランの画面', async () => {
+    await tab('home'); await p.waitForTimeout(800); ok('払ったあとは、ホームの「番号を用意する」は消える', !await has('start-number-fee') && !await has('start-call-setup'), await text('home-start'));
     await account(); await look('account');
     ok('アカウントの一覧：4 つとも、セットの名前', (await text('contracts')).match(/法人向けセット（ライト）/g)?.length === 4, await text('contracts'));
     await click('open-plans-bot'); await look('plans-bot');
@@ -94,7 +101,7 @@ try {
     await post('/__test/app-data', { limit: 'ok' });
   });
   await step('担当者（管理者ではない人）', async () => {
-    await switchTo(U); await tab('call'); await p.waitForSelector('[data-testid="call-setup-note"]'); await click('call-number-fee'); await p.waitForSelector('[data-testid="plans-inside"]'); await settle(); await look('plans-call-member');
+    await switchTo(U); await p.waitForTimeout(800); ok('担当者のホームには、払う入口を出さない', !await has('start-number-fee'), await text('home-start')); await tab('call'); await p.waitForSelector('[data-testid="call-setup-note"]'); await click('call-number-fee'); await p.waitForSelector('[data-testid="plans-inside"]'); await settle(); await look('plans-call-member');
     ok('払えない（押せない）・管理者だけだと分かる', (await buyable()).length === 0 && /管理者/.test(await main()), `${await buttons()} / ${await main()}`);
     ok('スタンダードの中身', /LARU CALL\s*Standard\s*ご契約中/.test(await text('plans-inside')) && /法人向けセット（スタンダード）/.test(await text('plans-inside')), await text('plans-inside'));
   });

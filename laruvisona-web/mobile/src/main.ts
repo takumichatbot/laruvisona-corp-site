@@ -1018,6 +1018,12 @@ function startSection(sites: SiteRow[], services: CompanyServices | null, t: Tic
   const staff = !!services?.agency && !clientNow();   // クライアントの会社だけの担当者：サイトを作るのは、代理店の人
   if (!sites.length && !staff && !agencyHere()) rows.push(row('hp', 'site', 'ホームページを作る', '質問に答えると、下書きができます。作る・直す・プレビューは無料です。', () => go('hp')));
   if (waiting) rows.push(row('hp', 'publish', 'ホームページを公開する', `「${waiting.name}」は、まだ公開していません。残りの手順を見る`, () => openSiteHome(waiting.id)));
+  // LARU CALL をご契約中で、まだ電話を受けられない：番号の用意代か、受付の用意へ（電話のタブを開かないと気づけないため。用意代を払えるのは管理者だけ）
+  const call = services && !services.agency && inUse(services.call ?? null) ? services.call ?? null : null;
+  if (call?.number_fee === 'due') {
+    const perm = companiesKept?.list.find((c) => c.cid === laruAuth.companyNow())?.perm;
+    if (!perm || perm === 'admin') rows.unshift(row('call', 'number-fee', '電話の番号を用意する', '番号の用意代（はじめの 1 回だけ）のお支払いのあと、数分で使えます。', () => plansScreen('call', itemStoreId(NUMBER_FEE), '', () => void homeScreen())));
+  } else if (call && call.number_fee !== 'paid' && call.setup === 'none') rows.unshift(row('call', 'call-setup', '電話の受け付けをはじめる', '番号・受付の内容・つなぎ先を、順に決めます。', () => go('call')));
   if (services && !services.agency && !inUse(planOf(services, 'call'))) rows.push(row('call', 'call', 'AI の電話受付を試す', 'その場で AI と話して、受け付けの様子を確かめられます。', tryCall));
   if (!rows.length) return null;
   return h('section', { class: 'section', 'aria-label': 'はじめに', 'data-testid': 'home-start' },
