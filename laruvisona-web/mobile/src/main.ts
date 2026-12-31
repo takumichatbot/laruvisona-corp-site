@@ -57,6 +57,7 @@ import { h, icon, logo, passwordField, todayLabel, sameDay, hm } from './ui';
 import { dropLogin, keepLogin, keepName, keepNow, keepWish, openLogin, readKeep, sameMail } from './keep';
 import { androidTextScale, deviceWord, isAndroid, openNotificationSettings, thisDevice } from './device';
 import { TABS, SERVICES, introBody, serviceChip, type TabId, type ServiceId } from './intro';
+import { bootShown, booting } from './boot';
 import { loadTheme, setTheme, themePref, type ThemePref } from './theme';
 import { offerUpdate, readUpdate, updateLater } from './app-update';
 import { storeName, type Update } from './app-update-core';
@@ -267,6 +268,7 @@ function tabBar(active: TabId): HTMLElement {
 }
 /** 画面の中身を入れ替える。下のタブが前の画面にも今の画面にもあるときは、タブだけは外さない（指を置いたままでも、押した分が届く） */
 function fill(nodes: Node[]) {
+  bootShown(nodes.some((n) => n.nodeName === 'MAIN' && n.textContent === LOADING));   // 起動の画面を下げる（読み込み中だけの画面なら、少し待つ）
   const nav = tabsEl, at = nav ? nodes.indexOf(nav) : -1;
   if (!nav || at < 0 || nav.parentNode !== app) { app.replaceChildren(...nodes); return; }
   for (const n of Array.from(app.childNodes)) if (n !== nav) n.remove();
@@ -394,6 +396,7 @@ function loginScreen(message = '', prefill = '') {
   }
   currentTab = null;
   app.className = 'app login';
+  bootShown(false);
   app.replaceChildren(...[
     bubbles,
     h('main', { class: 'login-body' },
@@ -4817,6 +4820,8 @@ function handleError(e: unknown, retry: () => unknown, t?: Ticket, frame?: PageO
 /** 思わぬ誤りで、「読み込んでいます…」のまま止まらないように：わけとやり直しを出す（中身が出ている画面では、何もしない） */
 function rescueStuck() {
   const main = app.querySelector('main');
+  // はじめの画面を出す前に止まった：起動の画面のままにしない
+  if (!main && booting()) return void page({ title: 'LARU', self: true }, note('うまく始められませんでした。もう一度お試しください。', 'error', 'load-error'), h('button', { type: 'button', class: 'primary', 'data-testid': 'boot-retry', onClick: () => location.reload() }, 'もう一度開く'));
   if (!main || ![...main.querySelectorAll('.note')].some((n) => n.textContent === LOADING)) return;
   const again = refreshAction ?? (() => go(currentTab ?? 'home'));
   handleError(new Error('うまく表示できませんでした。もう一度お試しください。'), again, undefined,
@@ -4978,7 +4983,7 @@ supabase.auth.onAuthStateChange((event) => {
     loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
   }
 });
-void start();
+start().catch(rescueStuck);   // はじめの画面の前に止まっても、起動の画面のままにしない
 
 // 手元の検証専用の操作口（src/devdriver.ts）。--mode debug-local で VITE_DEVDRIVER を渡したときだけ。
 // MODE はビルド時に定数になるので、release のビルドではこの分岐と部品ごと消える（scripts/check-release.mjs が確かめる）

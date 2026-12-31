@@ -7,6 +7,17 @@
   <title>LARU</title>
 </head>
 <body>
+  <!-- 起動の画面：端末の起動の画面と同じマークを、はじめの画面が出るまで出しておく（ログインを確かめるあいだ、何も無い画面にしない）。消すのは src/boot.ts -->
+  <div id="boot" class="boot">
+    <svg class="boot-mark" viewBox="218 -23 437 935" aria-hidden="true">
+      <defs><linearGradient id="boot-fill" gradientUnits="userSpaceOnUse" x1="0" y1="1000" x2="400" y2="0"><stop offset="0" stop-color="#0EA5E9" /><stop offset="1" stop-color="#BAE6FD" /></linearGradient></defs>
+      <g fill="url(#boot-fill)">
+        <circle cx="280" cy="850" r="62" /><circle cx="280" cy="700" r="62" /><circle cx="280" cy="550" r="62" /><circle cx="280" cy="400" r="62" /><circle cx="280" cy="250" r="62" /><circle cx="430" cy="850" r="62" /><circle cx="580" cy="850" r="62" />
+        <g class="mark-rise"><circle cx="422.5" cy="137.5" r="40" /><circle cx="542.5" cy="55" r="26" /><circle cx="640" cy="-8" r="15" /></g>
+      </g>
+    </svg>
+    <p class="boot-word">読み込んでいます…</p>
+  </div>
   <div id="app" aria-live="polite"></div>
   <script type="module" src="./src/main.ts"></script>
 </body>
