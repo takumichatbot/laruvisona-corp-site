@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 13 から：アイコンからでなく、通知などから開いたときも、起動の画面にマークを出す（決めないと、白いだけの画面になる） -->
+    <style name="AppTheme.NoActionBarLaunch" parent="LaruStart">
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
+    </style>
+</resources>

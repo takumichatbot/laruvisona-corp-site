@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 起動の画面のマーク（mobile/scripts/make-app-icons.mjs start が作る。手で直さない）。粒の数・並び・色は、ロゴの決まりどおり -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <path
+        android:pathData="M109.08,200.86a10.21,10.21 0 1,0 20.42,0a10.21,10.21 0 1,0 -20.42,0z M109.08,176.16a10.21,10.21 0 1,0 20.42,0a10.21,10.21 0 1,0 -20.42,0z M109.08,151.45a10.21,10.21 0 1,0 20.42,0a10.21,10.21 0 1,0 -20.42,0z M109.08,126.75a10.21,10.21 0 1,0 20.42,0a10.21,10.21 0 1,0 -20.42,0z M109.08,102.04a10.21,10.21 0 1,0 20.42,0a10.21,10.21 0 1,0 -20.42,0z M133.79,200.86a10.21,10.21 0 1,0 20.42,0a10.21,10.21 0 1,0 -20.42,0z M158.49,200.86a10.21,10.21 0 1,0 20.42,0a10.21,10.21 0 1,0 -20.42,0z M136.18,83.51a6.59,6.59 0 1,0 13.18,0a6.59,6.59 0 1,0 -13.18,0z M158.25,69.92a4.28,4.28 0 1,0 8.56,0a4.28,4.28 0 1,0 -8.56,0z M176.12,59.55a2.47,2.47 0 1,0 4.94,0a2.47,2.47 0 1,0 -4.94,0z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="73.18"
+                android:startY="225.57"
+                android:endX="139.06"
+                android:endY="60.86"
+                android:startColor="#0EA5E9"
+                android:endColor="#BAE6FD" />
+        </aapt:attr>
+    </path>
+</vector>

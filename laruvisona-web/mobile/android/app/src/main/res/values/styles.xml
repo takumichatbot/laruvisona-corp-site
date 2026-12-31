@@ -16,7 +16,14 @@
     </style>
 
 
-    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+    <!-- 起動の画面（2026-12-31）：白地にマーク。大きさと位置は、アプリの画面の側（index.html の #boot）と同じ。
+         いつまで出すかは MainActivity（はじめの画面が出るまで）。values-v33 で、通知から開いたときもマークを出す -->
+    <style name="LaruStart" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFFFFF</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/laru_start_mark</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <style name="AppTheme.NoActionBarLaunch" parent="LaruStart" />
 </resources>

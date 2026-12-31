@@ -16,20 +16,24 @@ await fetch('http://127.0.0.1:9810/__test/reset', { method: 'POST', headers: { '
 const b = await chromium.launch({ args: ['--disable-web-security'] });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', isMobile: true, hasTouch: true });
 const p = await ctx.newPage(); p.setDefaultTimeout(20000);
+// 端末の側への合図（重ねてある起動の画面を外してもらう。iOS の口と同じ形で受けて、届いた時の画面を控える）
+await p.addInitScript(() => { window.__told = []; window.webkit = { messageHandlers: { laruStart: { postMessage: (x) => window.__told.push([x, (document.querySelector('main')?.textContent ?? '').slice(0, 30)]) } } }; });
+const told = () => p.evaluate(() => window.__told);
 const errs = []; p.on('pageerror', (e) => errs.push(e.message));
 /** 起動の画面：shown（出ている）・going（消える途中）・gone（無い） */
 const boot = (q = p) => q.evaluate(() => { const el = document.getElementById('boot'); return !el ? 'gone' : el.classList.contains('gone') ? 'going' : 'shown'; });
 try {
   await p.goto(APP); await p.waitForSelector('#email'); ok('ログインの画面が出たら、すぐ消える', await boot() !== 'shown', await boot());
   await p.waitForTimeout(600); ok('消えたあとは、残らない', await boot() === 'gone', await boot());
+  ok('端末の側へ、合図が 1 回だけ届く（画面が出たあと）', (await told()).length === 1 && (await told())[0][0] === 'shown' && (await told())[0][1] !== '', JSON.stringify(await told()));
   await p.fill('#email', 'owner@example.com'); await p.fill('#password', 'Passw0rd-101'); await p.click('form.login-form button[type="submit"]'); await p.getByTestId('ai-yes').click(); await p.getByTestId('home-summary').waitFor(); await p.waitForTimeout(800);
 
   // 通信が遅いとき：マークが出たまま待つ。中身が出たら消える
   const slow = async (r) => { await new Promise((d) => setTimeout(d, 900)); await r.continue().catch(() => {}); };
   await ctx.route(SERVERS, slow); await p.reload({ waitUntil: 'commit' }); await p.waitForTimeout(350);
-  const at = await p.evaluate(() => { const m = document.querySelector('.boot-mark')?.getBoundingClientRect(); return m ? { h: m.height / innerHeight, x: (m.left + m.width / 2) / innerWidth, y: (m.top + m.height / 2) / innerHeight, dots: document.querySelectorAll('.boot-mark circle').length } : null; });
-  ok('ログインを確かめるあいだ、マークが出ている', await boot() === 'shown', await boot()); await p.screenshot({ path: `${OUT}slow.png` });
-  ok('大きさと位置は、端末の起動の画面と同じ', !!at && at.dots === 10 && Math.abs(at.h - 0.275) < 0.004 && Math.abs(at.x - 0.5) < 0.01 && Math.abs(at.y - 0.482) < 0.004, JSON.stringify(at));
+  const at = await p.evaluate(() => { const m = document.querySelector('.boot-mark')?.getBoundingClientRect(); return m ? { w: m.width, h: m.height, x: (m.left + m.width / 2) / innerWidth, y: (m.top + m.height / 2) / innerHeight, dots: document.querySelectorAll('.boot-mark circle').length } : null; });
+  ok('ログインを確かめるあいだ、マークが出ている（端末の側へは、まだ知らせない）', await boot() === 'shown' && (await told()).length === 0, `${await boot()} / ${JSON.stringify(await told())}`); await p.screenshot({ path: `${OUT}slow.png` });
+  ok('大きさと位置は、端末の起動の画面と同じ（80×176・画面の真ん中）', !!at && at.dots === 10 && at.w === 80 && at.h === 176 && Math.abs(at.x - 0.5) < 0.002 && Math.abs(at.y - 0.5) < 0.002, JSON.stringify(at));
   await p.getByTestId('home-summary').waitFor(); await p.waitForTimeout(500); ok('ホームの中身が出たら、消えている', await boot() === 'gone', await boot());
   await ctx.unroute(SERVERS, slow);
 

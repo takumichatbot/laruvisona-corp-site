@@ -11,10 +11,20 @@ interface LaruDevicePlugin {
   textScale(): Promise<{ scale: number }>;
   openNotificationSettings(): Promise<void>;
   shareText(o: { text: string }): Promise<void>;
+  shown(): Promise<void>;
 }
 const LaruDevice = registerPlugin<LaruDevicePlugin>('LaruDevice');
 
 export const isAndroid = (): boolean => Capacitor.getPlatform() === 'android';
+
+/** はじめの画面が出たことを、端末の側へ知らせる：重ねてある起動の画面（iOS は SceneDelegate・Android は MainActivity）を外してもらう。ブラウザでは何もしない */
+export function tellShown(): void {
+  try {
+    const ios = (window as unknown as { webkit?: { messageHandlers?: { laruStart?: { postMessage(x: string): void } } } }).webkit?.messageHandlers?.laruStart;
+    if (ios) ios.postMessage('shown');
+    else if (isAndroid()) void LaruDevice.shown().catch(() => undefined);
+  } catch { /* 知らせられなくても、端末の側が 6 秒で外す */ }
+}
 
 /** 端末の呼び名。あとに日本語を続ける（英字のあとには、空きを入れる：「iPhone の中」「端末の中」） */
 export const deviceWord = (): string => (isAndroid() ? '端末' : `${/iPad/.test(navigator.userAgent) ? 'iPad' : 'iPhone'} `);

@@ -71,11 +71,11 @@ button:is(.primary, .secondary) { text-wrap-style: balance; }
 :root[data-theme="dark"] #app::before { background: radial-gradient(90% 40% at 88% -8%, color-mix(in srgb, var(--accent-dot, #0EA5E9) 28%, transparent), transparent 70%),
     radial-gradient(70% 30% at -10% 8%, var(--glow-2), transparent 70%); }
 
-/* ── 起動の画面（index.html の #boot・src/boot.ts）：マークの大きさと位置は、端末の起動の画面（Splash）と同じ（画面の高さの 27.5%） ── */
+/* ── 起動の画面（index.html の #boot・src/boot.ts）：マークの大きさ（高さ 154px・絵は 80×176）と位置（画面の真ん中）は、端末の起動の画面と同じ ── */
 .boot { position: fixed; inset: 0; z-index: 60; background-color: #FFFFFF; pointer-events: none; transition: opacity 0.3s ease, background-color 0.25s ease; }
 :root[data-theme="dark"] .boot { background-color: var(--bg); }
 .boot.gone { opacity: 0; }
-.boot-mark { position: absolute; left: calc(50% + 0.18vh); top: calc(50% - 1.78vh); height: 27.5vh; width: auto; transform: translate(-50%, -50%); overflow: visible; }
+.boot-mark { position: absolute; left: calc(50% - 40px); top: calc(50% - 88px); width: 80px; height: 176px; overflow: visible; }
 .boot .mark-rise { animation-delay: 0.6s; }
 .boot-word { position: absolute; left: 0; right: 0; bottom: 14vh; margin: 0; text-align: center; font-size: 13px; color: var(--muted); opacity: 0; animation: boot-word 0.4s ease 2.5s forwards; }
 @keyframes boot-word { to { opacity: 1; } }
