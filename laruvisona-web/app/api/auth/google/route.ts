@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   // ログインしているか（今の形は Supabase、LARU アカウントの形は larubot のログイン）。一時的に確かめられないときは 503 のまま
   const c = await hpContext();
   if (!c.ok) return c.response.status === 401 ? NextResponse.redirect(new URL('/laruHP/auth/login', req.url)) : c.response;
-  if (!process.env.GOOGLE_CLIENT_ID) return NextResponse.json({ error: 'Google OAuth not configured' }, { status: 500 });
+  if (!process.env.GOOGLE_CLIENT_ID) return NextResponse.json({ error: 'いまは、Google とつなげません。時間をおいて、もう一度お試しください' }, { status: 500 });
   const res = start();
   // Web から始めたときは、前に残ったアプリの札を消す（Web のセッションで書く）
   res.cookies.set(GSC_TICKET_COOKIE, '', { ...cookieOpts(), maxAge: 0 });

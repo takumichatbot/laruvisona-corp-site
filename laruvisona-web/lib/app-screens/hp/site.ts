@@ -25,6 +25,7 @@ import { PARTNER_ROW, partnerShown } from './partner';
 import { MORE_ROW, moreLink } from './site-more';
 import { contactCounts } from './contacts';
 import { ROSTER_NAME, rosterApp } from '@/lib/roster';
+import { AFTER_CONTACTS, isFresh } from '@/lib/site-home';
 import { siteNotifyEmail } from '@/lib/site-notify';
 import { verificationCode } from '@/lib/google-verification';
 import { isClientStaff } from '@/lib/hp-account/client-companies';
@@ -161,8 +162,7 @@ async function firstSteps(e: Env, site: SiteRow): Promise<Block[]> {
  * 公開したばかりのサイト：次にすること（自分で 1 通送って確かめる・URL を知らせる・Google に見つけてもらう）。2026-12-23
  * 公開した日は控えていないので、まだあまり見られていない・問い合わせもほとんど無いあいだだけ出す（50 回見られるか、問い合わせが 3 件になったら出さない）
  */
-const AFTER_VIEWS = 50, AFTER_CONTACTS = 3;
-const justPublished = (site: SiteRow, total: number) => !!site.published && !!publicUrl(site) && (site.view_count ?? 0) < AFTER_VIEWS && total < AFTER_CONTACTS;
+const justPublished = (site: SiteRow, total: number) => !!site.published && !!publicUrl(site) && isFresh(site.view_count, total);
 /** site：中身（ページ）まで読んだもの。total：これまでの問い合わせの数 */
 async function afterSteps(e: Env, site: SiteRow, total: number): Promise<Block[]> {
   const url = publicUrl(site);

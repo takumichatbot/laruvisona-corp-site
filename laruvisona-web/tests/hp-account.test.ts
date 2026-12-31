@@ -78,7 +78,7 @@ test('LARU アカウントの形：トークンが無ければ 401。断ると�
   assert.equal(revoked.ok, false);
   if (!revoked.ok) {
     assert.equal(revoked.response.status, 401);
-    assert.deepEqual(await revoked.response.json(), { error: 'Unauthorized', code: 'token_revoked' });
+    assert.deepEqual(await revoked.response.json(), { error: 'ログインが必要です', code: 'token_revoked' });
   }
   const down = await larubotContext('tok', cfg, deps({ verify: async () => { throw new Error('jwks_unavailable'); } }));
   if (!down.ok) assert.equal(down.response.status, 503);

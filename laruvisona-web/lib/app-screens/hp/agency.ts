@@ -5,7 +5,7 @@
   ・版 8 からのアプリでは、これが HP のタブの最初の画面（agencyTop）：預かっているサイトの全部・サイトを追加・クライアントを追加。サイトを押すと、そのサイトのホーム
   ・hp.agency.company … クライアントの会社 1 つ（開く・サイト・担当者・名前を直す・やめる）
   ・hp.agency.client  … 1 つのサイトの、クライアントの情報（名前・メール・電話・メモ）と数字。会社を分ける・移す。サイトのホーム・問い合わせ・編集へ
-  ・hp.agency.brand   … ブランド（屋号・ロゴ・色・編集の画面のロゴ）と、管理画面の独自ドメイン（DNS の向け先）
+  ・hp.agency.brand   … ブランド（屋号・ロゴ・色）と、管理画面の独自ドメイン（DNS の向け先）
   LARU アカウントでは会社ごと：ブランドと管理ドメイン・クライアントの会社は会社の admin、クライアントの情報は admin と member が変えられる。
   クライアントの会社の中（サイト・チャット・記事）は、アプリがその会社に切り替えて開く（行き先の company。画面の記述の版 6 から。前の版には、切り替え方を書く）。
   エージェンシーのプランでないときは、プランの案内を出す（隠さない）。
@@ -79,7 +79,7 @@ const siteRow = (s: AgencySite, open: Ref): Row => {
     title: s.client.name || s.name,
     sub: [s.client.name ? s.name : url ? bareUrl(url) : null, `訪問 ${count(s.view_count)}`, `問い合わせ ${count(s.contacts.total)}${s.contacts.unread ? `（未読 ${count(s.contacts.unread)}）` : ''}`].filter(Boolean).join('・'),
     meta: shortTime(s.updated_at).split(' ')[0],
-    badge: { text: s.published ? '公開中' : '下書き', tone: s.published ? 'soft' : 'line' },
+    badge: { text: s.published ? '公開中' : '非公開', tone: s.published ? 'soft' : 'line' },
     ...(s.contacts.unread ? { unread: true } : {}),
     open,
   };
@@ -146,7 +146,7 @@ export async function agencyTop(e: Env): Promise<Screen> {
       return {
         id: s.id, title: s.name,
         sub: [nameOf(s.company) || s.client.name || (url ? bareUrl(url) : null), `訪問 ${count(s.view_count)}`, `問い合わせ ${count(s.contacts.total)}${s.contacts.unread ? `（未読 ${count(s.contacts.unread)}）` : ''}`].filter(Boolean).join('・'),
-        meta: shortTime(s.updated_at).split(' ')[0], badge: { text: s.published ? '公開中' : '下書き', tone: s.published ? 'soft' : 'line' },
+        meta: shortTime(s.updated_at).split(' ')[0], badge: { text: s.published ? '公開中' : '非公開', tone: s.published ? 'soft' : 'line' },
         ...(s.contacts.unread ? { unread: true } : {}),
         open: inCompany(e, a, s.company, home) ?? toScreen('hp.agency.client', { site: s.id }),
       };
@@ -155,7 +155,7 @@ export async function agencyTop(e: Env): Promise<Screen> {
     ...(a.sites.length > 6 ? {
       search: { key: 'q', placeholder: 'サイト・クライアントの名前でさがす', value: e.params.q ?? '' },
       filters: [
-        { key: 'status', label: '公開', value: status, options: [{ value: '', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }] },
+        { key: 'status', label: '公開', value: status, options: [{ value: '', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '非公開' }] },
         ...(clients.length ? [{ key: 'who', label: 'クライアント', value: who, options: [{ value: '', label: 'すべて' }, { value: 'self', label: '自分の会社' }, ...clients.map((c) => ({ value: c.cid, label: c.name || '名前のない会社' }))] }] : []),
         { key: 'sort', label: '並べ方', value: sort, options: Object.entries(SORTS).map(([value, x]) => ({ value, label: x.label })) },
       ],
@@ -242,7 +242,7 @@ async function agencyScreen(e: Env): Promise<Screen> {
     counts: { all: all.length, shown: shown.length },
     ...(clients.length > 6 ? {} : { search: { key: 'q', placeholder: 'クライアント名・サイト名・メールでさがす', value: e.params.q ?? '' } }),
     filters: [
-      { key: 'status', label: '公開', value: status, options: [{ value: '', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }] },
+      { key: 'status', label: '公開', value: status, options: [{ value: '', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '非公開' }] },
       { key: 'sort', label: '並べ方', value: sort, options: Object.entries(SORTS).map(([value, x]) => ({ value, label: x.label })) },
     ],
     empty: all.length ? '条件に合うサイトは、ありません。' : 'まだクライアントのサイトがありません。「新しいクライアントのサイトを作る」から作れます。',
@@ -318,7 +318,7 @@ async function clientScreen(e: Env): Promise<Screen> {
   blocks.push({ type: 'kv', rows: [
     { label: 'サイト', value: s.name },
     ...(company ? [{ label: '会社', value: company.name || '名前のない会社' }] : []),
-    { label: '状態', value: s.published ? '公開中' : '下書き', kind: 'badge' },
+    { label: '状態', value: s.published ? '公開中' : '非公開', kind: 'badge' },
     ...(url ? [{ label: s.published ? 'URL' : '公開したときの URL', value: url, kind: (s.published ? 'url' : 'text') as 'url' | 'text' }] : []),
     { label: '累計の訪問', value: count(s.view_count) },
     { label: '問い合わせ', value: `${count(s.contacts.total)} 件${s.contacts.unread ? `（未読 ${count(s.contacts.unread)}）` : ''}` },
@@ -377,15 +377,13 @@ async function brandScreen(e: Env): Promise<Screen> {
   if (!a.brandReady) blocks.push({ type: 'note', tone: 'warn', text: 'ブランドと管理画面のドメインの保存を準備しています。少し時間をおいてから、もう一度開いてください。' });
   else if (!a.canEdit) blocks.push({ type: 'note', tone: 'info', text: 'ブランドと管理画面のドメインを変えられるのは、会社の管理者です。' });
   const logo = imageUrl(b.logo_url);
-  const builderLogo = imageUrl(b.builder_logo_url);
   blocks.push({
     type: 'form', id: 'brand', title: 'ブランド（ホワイトラベル）',
-    help: 'Web の管理画面の左上と色を、あなたのブランドに差し替えます。LARU アプリの見た目は変わりません。',
+    help: 'Web の管理画面と制作スタジオのロゴ・色を、あなたのブランドに差し替えます。LARU アプリの見た目は変わりません。',
     fields: [
       { key: 'brand_name', label: '屋号・ブランド名', type: 'text', value: b.brand_name ?? '', max: 80, placeholder: '例：〇〇制作所', readonly: ro },
       { key: 'logo_url', label: 'ロゴ', type: 'image', file_id: b.logo_url, url: logo, accept: 'image/*', max_mb: 5, readonly: ro },
       { key: 'accent', label: 'アクセント色', type: 'color', value: b.accent ?? '#0369a1', readonly: ro },
-      { key: 'builder_logo_url', label: '編集の画面のロゴ', help: 'Web の編集の画面の左上に出すロゴです。', type: 'image', file_id: b.builder_logo_url, url: builderLogo, accept: 'image/*', max_mb: 5, readonly: ro },
     ],
     ...(ro ? {} : { submit: { label: 'ブランドを保存', method: 'PATCH' as const, path: doPath('agency.brand') } }),
   });
@@ -476,7 +474,7 @@ const ops: Module['ops'] = {
     method: 'PATCH',
     async run(e: OpEnv) {
       const body: Record<string, string> = {};
-      for (const k of ['brand_name', 'logo_url', 'accent', 'builder_logo_url'] as const) {
+      for (const k of ['brand_name', 'logo_url', 'accent'] as const) {
         const v = e.values[k];
         if (v === null) body[k] = '';
         else if (typeof v === 'string') body[k] = v;

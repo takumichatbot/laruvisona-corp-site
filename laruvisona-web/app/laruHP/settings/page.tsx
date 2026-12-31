@@ -2,7 +2,6 @@
 import { MONTHLY } from '@/lib/laruhp-facts';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { createClient } from '@/lib/supabase/client';
 import { readProfile, sendJson } from '@/lib/hp-account/web-data';
 import { LARU_ACCOUNT_URL, webAccountsMode } from '@/lib/hp-account/web-client';
@@ -52,18 +51,18 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const gscParam = searchParams.get('gsc');
-    if (gscParam === 'connected') setGscMsg('Googleアカウントを連携しました。プロパティを選択してください。');
+    if (gscParam === 'connected') setGscMsg('Google とつながりました。下から、このサイトを選んでください。');
     if (gscParam === 'error') {
       // reason はコールバック側が付ける。原因ごとに次の行動が変わるので出し分ける。
       const reasons: Record<string, string> = {
-        state_mismatch: '連携の途中でセッションが切れました。この画面から連携し直してください。',
-        not_signed_in: 'ログインが切れていました。ログインし直してから連携してください。',
-        no_refresh_token: 'Googleから連携情報を取得できませんでした。Googleアカウントの連携済みアプリからLaruVisonaを解除して、もう一度お試しください。',
-        not_configured: 'Google連携が未設定です。運営にお問い合わせください。',
-        save_failed: '連携情報の保存に失敗しました。もう一度お試しください。',
+        state_mismatch: '途中で時間が切れました。この画面から、もう一度つないでください。',
+        not_signed_in: 'ログインが切れていました。ログインし直してから、つないでください。',
+        no_refresh_token: 'Google から、つなぐための情報を受け取れませんでした。Google アカウントの「サードパーティ製のアプリとサービス」から LaruVisona を外して、もう一度お試しください。',
+        not_configured: 'Google とつなぐ準備ができていません。「お問い合わせ」からご連絡ください。',
+        save_failed: '保存できませんでした。もう一度お試しください。',
       };
       const reason = searchParams.get('reason') || '';
-      setGscMsg('error:' + (reasons[reason] || 'Google連携に失敗しました。もう一度お試しください。'));
+      setGscMsg('error:' + (reasons[reason] || 'Google とつなげませんでした。もう一度お試しください。'));
     }
     router.replace('/laruHP/settings');
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,7 +78,6 @@ export default function SettingsPage() {
       setSetName(profile?.set?.label ?? null);
       setByCard(!!profile?.billed_by_card);
       setClientCompany(profile?.client_company ?? null);
-      if (profile?.brand_logo_url) setBrandLogoUrl(profile.brand_logo_url);
       setPlanLoading(false);
 
       // 削除の欄に出す「請求が続く日」の見込み（表示だけ。削除の可否と確定の日は削除 API が決める）
@@ -93,7 +91,7 @@ export default function SettingsPage() {
         const digestData = await digestRes.json();
         if (!digestRes.ok) throw new Error();
         setDigestEnabled(digestData.enabled !== false);
-      } catch { setDigestMsg('週次レポートの設定を取得できませんでした。'); }
+      } catch { setDigestMsg('まとめのメールの設定を読み込めませんでした。'); }
 
       // Load GSC status
       try {
@@ -104,7 +102,7 @@ export default function SettingsPage() {
         setGscSiteUrl(d.siteUrl ?? null);
         setGscAvailableSites(d.availableSites ?? []);
         setGscSelectVal(d.siteUrl ?? (d.availableSites?.[0] ?? ''));
-      } catch { setGscMsg('error:Search Consoleの状態を取得できませんでした。時間をおいて再読み込みしてください。'); } finally {
+      } catch { setGscMsg('error:Search Console の状態を読み込めませんでした。時間をおいて、開き直してください。'); } finally {
         setGscLoading(false);
       }
 
@@ -120,7 +118,7 @@ export default function SettingsPage() {
           const igRes = await fetch('/api/instagram');
           const igData = await igRes.json();
           if (igData.media) setIgMedia(igData.media.slice(0, 6));
-          if (igData.expired) { setIgConnected(false); setIgMsg('エラー: 連携の期限が切れました。新しいアクセストークンで、もう一度つないでください。'); }
+          if (igData.expired) { setIgConnected(false); setIgMsg('エラー: つないだ期限が切れました。新しいアクセストークンで、もう一度つないでください。'); }
         }
       }
     })();
@@ -139,9 +137,9 @@ export default function SettingsPage() {
         window.location.href = data.url;
         return;
       }
-      setPortalMsg(data.message || data.error || 'サブスクリプション情報が見つかりません。');
+      setPortalMsg(data.message || data.error || 'お支払いの情報が見つかりません。');
     } catch {
-      setPortalMsg('通信に失敗しました。時間をおいてお試しください。');
+      setPortalMsg('開けませんでした。通信を確かめて、もう一度お試しください。');
     } finally {
       setPortalLoading(false);
     }
@@ -166,9 +164,6 @@ export default function SettingsPage() {
   const [deletionInfo, setDeletionInfo] = useState<{ billing_continues?: boolean; billing_ends_at?: string | null; billing_reason?: string | null; in_progress?: boolean } | null>(null);
   const [deletedMsg, setDeletedMsg] = useState('');
 
-  const [brandLogoUrl, setBrandLogoUrl] = useState('');
-  const [brandLogoLoading, setBrandLogoLoading] = useState(false);
-  const [brandLogoMsg, setBrandLogoMsg] = useState('');
 
   // GMB (Google My Business) state
   const [gmbPlaceId, setGmbPlaceId] = useState('');
@@ -194,6 +189,7 @@ export default function SettingsPage() {
   const [reviewReplyLoading, setReviewReplyLoading] = useState<number | null>(null);
   // 返信案を作れなかった理由。出さないと、押しても何も起きない画面になる
   const [reviewReplyError, setReviewReplyError] = useState('');
+  const [dataMsg, setDataMsg] = useState('');
   const [reviewReplySelected, setReviewReplySelected] = useState<Record<number, string>>({});
 
   const handleEmailChange = async (e: React.FormEvent) => {
@@ -257,10 +253,10 @@ export default function SettingsPage() {
     });
     // 応答がJSONでないと json() が例外になり、保存中の表示が戻らない。
     const d = await res.json().catch(() => ({} as { error?: string; username?: string }));
-    if (!res.ok) { setIgMsg(`エラー: ${d.error ?? '接続に失敗しました'}`); setIgSaving(false); return; }
+    if (!res.ok) { setIgMsg(`エラー: ${d.error ?? 'つなげませんでした'}`); setIgSaving(false); return; }
     setIgConnected(true);
     setIgUsername(d.username);
-    setIgMsg('接続しました');
+    setIgMsg('つながりました');
     setIgToken('');
     const igRes = await fetch('/api/instagram');
     const igData = await igRes.json().catch(() => ({} as { media?: unknown[] }));
@@ -269,12 +265,12 @@ export default function SettingsPage() {
   };
 
   const handleIgDisconnect = async () => {
-    if (!confirm('Instagramの連携を解除しますか？')) return;
+    if (!confirm('Instagram とつなぐのをやめますか？')) return;
     await fetch('/api/instagram', { method: 'DELETE' });
     setIgConnected(false);
     setIgUsername('');
     setIgMedia([]);
-    setIgMsg('連携を解除しました');
+    setIgMsg('つなぐのをやめました');
   };
 
   // Google のお店を、名前と地域でさがして選ぶ（2026-12-23まで、Place ID を自分で調べて貼り付けてもらっていた）
@@ -298,7 +294,7 @@ export default function SettingsPage() {
       await sendJson('/api/account/profile', 'PATCH', { gmb_place_id: id });
       setGmbPlaceId(id); setGmbSaved(id); setGmbHits(null);
       await handleGmbPreview(id);
-    } catch (e) { setGmbMsg(`保存に失敗しました: ${(e as Error).message}`); }
+    } catch (e) { setGmbMsg(`保存できませんでした：${(e as Error).message}`); }
     setGmbSaving(false);
   };
 
@@ -358,11 +354,11 @@ export default function SettingsPage() {
       const res = await fetch('/api/instagram', { method: 'DELETE' });
       ok = res.ok;
     } catch { ok = false; }
-    if (!ok) { setIgMsg('連携を解除できませんでした。通信を確かめて、もう一度お試しください'); return; }
+    if (!ok) { setIgMsg('やめられませんでした。通信を確かめて、もう一度お試しください'); return; }
     setIgConnected(false);
     setIgUsername('');
     setIgMedia([]);
-    setIgMsg('連携を解除しました');
+    setIgMsg('つなぐのをやめました');
   };
 
   const pwStrength = (() => {
@@ -382,22 +378,22 @@ export default function SettingsPage() {
   const TABS: { id: Tab; label: string }[] = [
     { id: 'account', label: 'アカウント' },
     { id: 'domain', label: '独自ドメイン' },
-    { id: 'integrations', label: '外部連携' },
-    { id: 'danger', label: '退会・削除' },
+    { id: 'integrations', label: 'ほかのサービス' },
+    { id: 'danger', label: '書き出し・退会' },
   ];
 
   return (
-    <AppShell title="アカウント設定">
+    <AppShell title="設定">
       {/* Tabs */}
       <div className="border-b border-sky-100 bg-white/70 backdrop-blur-md">
-        <div className="max-w-xl mx-auto px-6 flex gap-1 overflow-x-auto scrollbar-hide">
+        <div className="max-w-xl mx-auto px-1.5 sm:px-6 flex sm:gap-1 overflow-x-auto scrollbar-hide">
           {TABS.map(tab => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap flex-shrink-0 ${activeTab === tab.id ? (tab.id === 'danger' ? 'border-red-500 text-red-600' : 'border-sky-600 text-sky-700') : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+              className={`grow px-1.5 py-3.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap flex-shrink-0 sm:grow-0 sm:px-4 ${activeTab === tab.id ? (tab.id === 'danger' ? 'border-red-500 text-red-600' : 'border-sky-600 text-sky-700') : 'border-transparent text-gray-500 hover:text-gray-700'}`}
             >
-              {tab.id === 'danger' && <span className="inline-block w-1.5 h-1.5 rounded-full bg-red-400 mr-1.5 mb-0.5" />}
+              
               {tab.label}
             </button>
           ))}
@@ -412,7 +408,7 @@ export default function SettingsPage() {
         {/* Plan */}
         {!planLoading && (
           <section className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6">
-            <h2 className="font-bold text-sm mb-1 text-gray-900">現在のプラン</h2>
+            <h2 className="font-bold text-sm mb-1 text-gray-900">いまのプラン</h2>
             {clientCompany ? (
               <p className="text-gray-600 text-sm leading-relaxed" data-testid="client-plan">
                 {plan
@@ -435,14 +431,14 @@ export default function SettingsPage() {
                       </Link>
                     )}
                     <Link href={setName ? '/laruHP/set' : '/laruHP/plans'} className="text-xs text-sky-600 hover:text-sky-500 border border-sky-200 rounded-lg px-3 py-2 transition-colors">
-                      {setName ? 'セットの変更' : 'プラン変更'}
+                      {setName ? 'セットを変える' : 'プランを変える'}
                     </Link>
                     <button
                       onClick={openBillingPortal}
                       disabled={portalLoading}
                       className="text-xs text-gray-600 hover:text-gray-800 border border-gray-200 hover:border-gray-300 rounded-lg px-3 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {portalLoading ? '読み込み中...' : 'サブスクリプション管理'}
+                      {portalLoading ? '開いています…' : 'お支払い・解約'}
                     </button>
                   </div>
                 </div>
@@ -450,8 +446,8 @@ export default function SettingsPage() {
               </div>
             ) : (
               <div className="text-sm text-gray-500">
-                プランが設定されていません。
-                <Link href="/laruHP/plans" className="ml-2 text-sky-600 hover:text-sky-500">プランを選ぶ →</Link>
+                まだ、有料のプランを契約していません。
+                <Link href="/laruHP/plans" className="ml-2 text-sky-600 hover:text-sky-500">プランを見る</Link>
               </div>
             )}
             </>}
@@ -486,8 +482,8 @@ export default function SettingsPage() {
         )}
 
         <section className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6">
-          <h2 className="font-bold text-sm mb-1 text-gray-900">週次レポート</h2>
-          <p className="text-gray-500 text-xs mb-4">直近7日間の訪問数と未読の問い合わせを、毎週1回メールでお知らせします。</p>
+          <h2 className="font-bold text-sm mb-1 text-gray-900">1 週間のまとめのメール</h2>
+          <p className="text-gray-500 text-xs mb-4">この 7 日の訪問の数と、まだ読んでいない問い合わせの数を、週に 1 回メールでお送りします。</p>
           <label className="flex items-center justify-between gap-4 cursor-pointer">
             <span className="text-sm font-semibold text-gray-800">メールで受け取る</span>
             <input
@@ -542,72 +538,6 @@ export default function SettingsPage() {
         </section>
         )}
 
-        {/* Agency white-label */}
-        {plan === 'agency' && !clientCompany && (
-          <section className="bg-white border border-violet-200 shadow-sm rounded-2xl p-6">
-            <h2 className="font-bold text-sm mb-1 text-gray-900">ホワイトラベル設定</h2>
-            <p className="text-gray-500 text-xs mb-5">ビルダーのヘッダーに表示されるロゴを差し替えます。クライアントに見せる画面から LARU HP ブランドを非表示にできます。</p>
-            <div className="space-y-3">
-              <div className="flex gap-2 items-center">
-                {brandLogoUrl && (
-                  <img src={brandLogoUrl} alt="ロゴプレビュー" className="h-8 w-auto max-w-[120px] object-contain rounded border border-gray-200" />
-                )}
-                {!brandLogoUrl && (
-                  <LaruHpLogo size={18} />
-                )}
-                <span className="text-xs text-gray-500">現在のロゴ</span>
-              </div>
-              <input
-                type="url"
-                placeholder="ロゴ画像のURL（PNG / SVG 推奨）"
-                value={brandLogoUrl}
-                onChange={e => { setBrandLogoUrl(e.target.value); setBrandLogoMsg(''); }}
-                className={inputCls}
-              />
-              {brandLogoMsg && (
-                <p className={`text-xs ${brandLogoMsg.includes('エラー') ? 'text-red-600' : 'text-emerald-700'}`}>{brandLogoMsg}</p>
-              )}
-              <div className="flex gap-2">
-                <button
-                  onClick={async () => {
-                    setBrandLogoLoading(true);
-                    setBrandLogoMsg('');
-                    const res = await fetch('/api/account/brand', {
-                      method: 'PATCH',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ brand_logo_url: brandLogoUrl }),
-                    });
-                    setBrandLogoMsg(res.ok ? '保存しました' : 'エラーが発生しました');
-                    setBrandLogoLoading(false);
-                  }}
-                  disabled={brandLogoLoading}
-                  className="flex-1 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition-colors"
-                >
-                  {brandLogoLoading ? '保存中...' : 'ロゴURLを保存'}
-                </button>
-                {brandLogoUrl && (
-                  <button
-                    onClick={async () => {
-                      setBrandLogoLoading(true);
-                      const res = await fetch('/api/account/brand', {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ brand_logo_url: '' }),
-                      });
-                      if (res.ok) { setBrandLogoUrl(''); setBrandLogoMsg('リセットしました'); }
-                      setBrandLogoLoading(false);
-                    }}
-                    disabled={brandLogoLoading}
-                    className="border border-gray-200 text-gray-600 hover:text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed py-2.5 px-4 rounded-lg text-sm transition-colors"
-                  >
-                    リセット
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
-        )}
-
         </> /* end account tab */}
 
         {/* ── Domain tab ── */}
@@ -618,19 +548,19 @@ export default function SettingsPage() {
 
         {/* Integration status summary */}
         <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">連携ステータス</p>
+          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">つないでいるもの</p>
           <div className="flex flex-wrap gap-2">
             <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${gscConnected ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
               <div className={`w-1.5 h-1.5 rounded-full ${gscConnected ? 'bg-green-500' : 'bg-gray-300'}`} />
-              Search Console {gscConnected ? (gscSiteUrl ? `(${gscSiteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')})` : '接続済') : '未連携'}
+              Search Console {gscConnected ? (gscSiteUrl ? `(${gscSiteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')})` : 'つながっています') : 'まだつないでいません'}
             </div>
             <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${gmbSaved ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
               <div className={`w-1.5 h-1.5 rounded-full ${gmbSaved ? 'bg-green-500' : 'bg-gray-300'}`} />
-              Google マップ {gmbSaved ? '設定済' : '未設定'}
+              Google マップ {gmbSaved ? 'お店を選んであります' : 'まだ選んでいません'}
             </div>
             <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${igConnected ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
               <div className={`w-1.5 h-1.5 rounded-full ${igConnected ? 'bg-green-500' : 'bg-gray-300'}`} />
-              Instagram {igConnected ? `@${igUsername}` : '未連携'}
+              Instagram {igConnected ? `@${igUsername}` : 'まだつないでいません'}
             </div>
           </div>
         </div>
@@ -638,7 +568,7 @@ export default function SettingsPage() {
         {/* Google Search Console */}
         <section id="gsc" className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6">
           <h2 className="font-bold text-sm mb-1 text-gray-900">Google 検索での見つかり方（Search Console）</h2>
-          <p className="text-gray-500 text-xs mb-3">検索に出た回数・押された回数・よく検索された言葉を、ダッシュボードで見られます。</p>
+          <p className="text-gray-500 text-xs mb-3">検索に出た回数・押された回数・よく検索された言葉を、ホームで見られます。</p>
           <details className="mb-4">
             <summary className="text-xs text-sky-600 hover:text-sky-500 cursor-pointer font-semibold select-none">つなぎ方を見る ›</summary>
             <ol className="mt-2 ml-4 space-y-1.5 list-decimal text-xs text-gray-600">
@@ -657,7 +587,7 @@ export default function SettingsPage() {
           {gscLoading ? (
             <div className="flex items-center gap-2 text-xs text-gray-400">
               <svg className="animate-spin w-4 h-4 text-gray-300" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeOpacity="0.2"/><path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/></svg>
-              連携状態を確認中...
+              確かめています…
             </div>
           ) : !gscConnected ? (
             <a
@@ -670,25 +600,25 @@ export default function SettingsPage() {
                 <path fill="#FBBC05" d="M5.55 14.66a7.2 7.2 0 0 1 0-4.6V7.08H1.7a12 12 0 0 0 0 10.56l3.85-2.98z"/>
                 <path fill="#EA4335" d="M12 4.75c1.69 0 3.2.58 4.4 1.72l3.3-3.3C17.71 1.2 15.1 0 12 0 7.3 0 3.25 2.7 1.7 7.08l3.85 2.98C6.46 7.34 9 4.75 12 4.75z"/>
               </svg>
-              Googleアカウントで連携する
+              Google とつなぐ
             </a>
           ) : (
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-sm">
-                <span className="text-green-600 font-semibold">✓ 連携済み</span>
+                <span className="text-green-600 font-semibold">つながっています</span>
                 {gscSiteUrl && <span className="text-gray-400 text-xs">{gscSiteUrl}</span>}
               </div>
 
               {gscAvailableSites.length > 0 && (
                 <div className="space-y-2">
-                  <label className="text-xs text-gray-600 block">プロパティを選択</label>
+                  <label className="text-xs text-gray-600 block">見たいサイトを選ぶ</label>
                   <div className="flex gap-2">
                     <select
                       value={gscSelectVal}
                       onChange={e => setGscSelectVal(e.target.value)}
                       className={inputCls + ' flex-1'}
                     >
-                      <option value="">-- プロパティを選択 --</option>
+                      <option value="">選んでください</option>
                       {gscAvailableSites.map(s => (
                         <option key={s} value={s}>{s}</option>
                       ))}
@@ -703,14 +633,14 @@ export default function SettingsPage() {
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ siteUrl: gscSelectVal }),
                         });
-                        if (res.ok) { setGscSiteUrl(gscSelectVal); setGscMsg('プロパティを保存しました'); }
-                        else setGscMsg('error:保存に失敗しました');
+                        if (res.ok) { setGscSiteUrl(gscSelectVal); setGscMsg('保存しました'); }
+                        else setGscMsg('error:保存できませんでした。もう一度お試しください');
                         setGscSaving(false);
                       }}
                       disabled={gscSaving || !gscSelectVal}
                       className="bg-green-600 hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 px-4 rounded-lg text-sm transition-colors whitespace-nowrap"
                     >
-                      {gscSaving ? '保存中...' : '保存'}
+                      {gscSaving ? '保存しています…' : '保存する'}
                     </button>
                   </div>
                 </div>
@@ -722,13 +652,13 @@ export default function SettingsPage() {
                   const res = await fetch('/api/search-console/settings', { method: 'DELETE' });
                   if (res.ok) {
                     setGscConnected(false);setGscSiteUrl(null);setGscAvailableSites([]);setGscSelectVal('');setGscMsg('');
-                  } else setGscMsg('error:連携解除を保存できませんでした。もう一度お試しください。');
+                  } else setGscMsg('error:やめられませんでした。もう一度お試しください。');
                   setGscSaving(false);
                 }}
                 disabled={gscSaving}
                 className="text-xs text-gray-400 hover:text-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                連携を解除する
+                つなぐのをやめる
               </button>
             </div>
           )}
@@ -741,7 +671,7 @@ export default function SettingsPage() {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="white" aria-hidden="true"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
             </div>
             <div>
-              <h2 className="font-bold text-sm text-gray-900">Instagram連携</h2>
+              <h2 className="font-bold text-sm text-gray-900">Instagram</h2>
               <p className="text-gray-500 text-xs mt-0.5">つなぐと、サイトの「Instagram」の節に、新しい投稿が自動でならびます。</p>
             </div>
           </div>
@@ -752,15 +682,15 @@ export default function SettingsPage() {
                 <div className="w-4 h-4 rounded-full" style={{ background: 'linear-gradient(135deg,#f09433,#bc1888)' }} />
                 <div className="flex-1">
                   <div className="font-semibold text-sm text-gray-900">@{igUsername}</div>
-                  <div className="text-xs text-gray-500">連携済み</div>
+                  <div className="text-xs text-gray-500">つながっています</div>
                 </div>
                 {igDisconnectConfirm ? (
                   <div className="flex items-center gap-1.5">
-                    <button onClick={handleIgDisconnectConfirm} className="text-[10px] font-bold text-white bg-red-500 hover:bg-red-600 px-2 py-1 rounded-lg transition-colors">解除する</button>
+                    <button onClick={handleIgDisconnectConfirm} className="text-[10px] font-bold text-white bg-red-500 hover:bg-red-600 px-2 py-1 rounded-lg transition-colors">やめる</button>
                     <button onClick={handleIgDisconnectCancel} className="text-[10px] text-gray-500 hover:text-gray-700 px-2 py-1 rounded-lg border border-gray-200 transition-colors">戻る</button>
                   </div>
                 ) : (
-                  <button onClick={handleIgDisconnectClick} className="text-xs text-gray-400 hover:text-red-500 transition-colors">解除</button>
+                  <button onClick={handleIgDisconnectClick} className="text-xs text-gray-400 hover:text-red-500 transition-colors">つなぐのをやめる</button>
                 )}
               </div>
 
@@ -792,7 +722,7 @@ export default function SettingsPage() {
                   Meta の開発者向けの画面で作ったアクセストークンを貼り付けます。期限は、こちらで自動で延ばします。
                 </p>
                 <details className="mt-2">
-                  <summary className="text-[10px] text-sky-600 hover:text-sky-500 cursor-pointer font-semibold select-none">トークン取得方法 ›</summary>
+                  <summary className="text-[10px] text-sky-600 hover:text-sky-500 cursor-pointer font-semibold select-none">アクセストークンの取り方</summary>
                   <ol className="mt-2 ml-3 space-y-1 list-decimal text-[10px] text-gray-500">
                     <li>Instagram のアプリの設定で、アカウントの種類を「ビジネス」か「クリエイター」にする（個人のアカウントのままでは、つなげません）</li>
                     <li><a href="https://developers.facebook.com/" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">Meta for Developers</a> で、種類が「Business（ビジネス）」のアプリを作り、「Instagram」を足す</li>
@@ -811,7 +741,7 @@ export default function SettingsPage() {
                 disabled={!igToken.trim() || igSaving}
                 className="w-full text-sm bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-400 hover:to-purple-500 text-white font-bold py-2.5 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                {igSaving ? '接続中...' : 'Instagramと連携する'}
+                {igSaving ? 'つないでいます…' : 'Instagram とつなぐ'}
               </button>
             </div>
           )}
@@ -887,9 +817,9 @@ export default function SettingsPage() {
               <div className="w-6 h-6 rounded-lg bg-purple-100 flex items-center justify-center flex-shrink-0">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-purple-700"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"/></svg>
               </div>
-              <h2 className="font-bold text-sm text-gray-900">AI口コミ返信文生成</h2>
+              <h2 className="font-bold text-sm text-gray-900">口コミへの返信の文</h2>
             </div>
-            <p className="text-xs text-gray-500 mb-4">口コミに対してAIが返信案を3パターン提案します。コピーして活用してください。</p>
+            <p className="text-xs text-gray-500 mb-4">AI が、返信の文を 3 つ作ります。コピーして、Google のお店の画面で貼り付けます。</p>
 
             <div className="space-y-4">
               {gmbReviews.map((review, idx) => (
@@ -910,7 +840,7 @@ export default function SettingsPage() {
 
                   {reviewReplies[idx] ? (
                     <div className="space-y-2">
-                      <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide">返信案（3パターン）</div>
+                      <div className="text-[10px] font-semibold text-gray-500 ">返信の文の案</div>
                       {reviewReplies[idx].map((reply, ri) => (
                         <div
                           key={ri}
@@ -919,7 +849,7 @@ export default function SettingsPage() {
                         >
                           <div className="text-xs text-gray-700 leading-relaxed">{reply}</div>
                           <div className="flex items-center gap-2 mt-2">
-                            {reviewReplySelected[idx] === reply && <span className="text-[9px] text-sky-600 font-bold">✓ 選択中</span>}
+                            {reviewReplySelected[idx] === reply && <span className="text-[9px] text-sky-600 font-bold">選んでいます</span>}
                             <button
                               onClick={e => { e.stopPropagation(); navigator.clipboard.writeText(reply); }}
                               className="ml-auto text-[10px] bg-gray-100 hover:bg-sky-100 border border-gray-200 text-gray-600 px-2 py-0.5 rounded transition-all"
@@ -937,7 +867,7 @@ export default function SettingsPage() {
                         disabled={reviewReplyLoading === idx}
                         className="w-full text-xs bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 font-bold py-2 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        {reviewReplyLoading === idx ? 'AIが生成中...' : '✨ AI返信案を生成する'}
+                        {reviewReplyLoading === idx ? '作っています…' : 'AI で返信の文を作る'}
                       </button>
                       {reviewReplyError && (
                         <p role="alert" className="mt-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
@@ -959,14 +889,16 @@ export default function SettingsPage() {
 
         {/* Export data */}
         <section className="bg-white border border-gray-200 rounded-2xl p-6 mb-4">
-          <h2 className="font-bold text-sm text-gray-900 mb-1">データのエクスポート</h2>
-          <p className="text-gray-500 text-xs mb-5">サイト設定・問い合わせ履歴をJSONファイルとしてダウンロードします。削除前にバックアップとして保存できます。</p>
+          <h2 className="font-bold text-sm text-gray-900 mb-1">データの書き出し</h2>
+          <p className="text-gray-500 text-xs mb-5">サイトの中身と、問い合わせの記録を、1 つのファイル（JSON）で保存します。やめる前の控えに使えます。問い合わせだけを表で見たいときは、「問い合わせ」の画面の「表で保存（CSV）」が便利です。</p>
           <button
             onClick={async () => {
-              const [sitesRes, contactsRes] = await Promise.all([
-                fetch('/api/sites').then(r => r.json()),
-                fetch('/api/contacts').then(r => r.json()),
-              ]);
+              setDataMsg('');
+              // 読めなかったのに、空のファイルを「控え」として渡さない
+              const read = (path: string) => fetch(path).then(async r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+              let sitesRes: { sites?: unknown[] }, contactsRes: { contacts?: unknown[] };
+              try { [sitesRes, contactsRes] = await Promise.all([read('/api/sites?include=data'), read('/api/contacts?limit=1000')]); }
+              catch { setDataMsg('読み込めなかったので、書き出していません。時間をおいて、もう一度お試しください。'); return; }
               const payload = {
                 exported_at: new Date().toISOString(),
                 sites: sitesRes.sites || [],
@@ -983,12 +915,13 @@ export default function SettingsPage() {
             className="flex items-center gap-2 bg-gray-900 hover:bg-gray-700 text-white font-bold py-2.5 px-4 rounded-lg text-sm transition-colors"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            データをダウンロード (JSON)
+            データを保存する（JSON）
           </button>
+          {dataMsg && <p role="alert" className="mt-3 text-xs text-red-600">{dataMsg}</p>}
 
           <div className="mt-6 pt-5 border-t border-gray-100">
-            <h3 className="font-bold text-sm text-gray-900 mb-1">ページをHTMLで書き出す</h3>
-            <p className="text-gray-500 text-xs mb-1">作ったページを1枚のHTMLファイルとして保存します。ほかのサーバーに置いても表示できます。</p>
+            <h3 className="font-bold text-sm text-gray-900 mb-1">ページを HTML で書き出す</h3>
+            <p className="text-gray-500 text-xs mb-1">作ったページを、1 つの HTML のファイルとして保存します。ほかのサーバーに置いても表示できます。</p>
             <p className="text-gray-400 text-[11px] mb-4">お問い合わせフォーム・予約・ショップ・会員ページなどLARU HPの機能は、このファイル単体では動きません（文章・写真・デザインはそのまま残ります）。</p>
             <button
               onClick={async () => {
@@ -1019,7 +952,7 @@ export default function SettingsPage() {
               className="flex items-center gap-2 bg-gray-900 hover:bg-gray-700 disabled:opacity-50 text-white font-bold py-2.5 px-4 rounded-lg text-sm transition-colors"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              {htmlExportLoading ? '書き出しています…' : 'ページをダウンロード (HTML)'}
+              {htmlExportLoading ? '書き出しています…' : 'ページを保存する（HTML）'}
             </button>
             {htmlExportMsg && <p className="text-xs text-gray-500 mt-3">{htmlExportMsg}</p>}
           </div>

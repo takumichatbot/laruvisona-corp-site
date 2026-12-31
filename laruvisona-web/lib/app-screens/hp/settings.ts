@@ -13,6 +13,7 @@ import { blockLabel } from '@/lib/studio-schema';
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { AUDIT_TARGETS, auditPlace, type AuditTarget } from '@/lib/site-audit';
 import type { Page } from '@/types/laruHP';
+import { contactRows } from '@/lib/contacts-csv';
 import { csvOf, exportSender, type ExportFile } from '../export-mail';
 import { hasBlockType } from '@/lib/site-blocks';
 import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
@@ -21,7 +22,7 @@ import {
   type Action, type Block, type Done, type Row, type Screen,
 } from '../wire';
 import { listSites, loadSite, planOf, siteSummary, sObj, sText, type SiteRow } from './common';
-import { contactsOf, STATUS_LABEL, statusOf, type Contact } from './contacts';
+import { contactsOf, STATUS_LABEL, statusOf } from './contacts';
 import { docOf, type Doc } from './editor';
 import { placeNote } from './place';
 import { MANAGE_ROW } from './site';
@@ -309,23 +310,20 @@ async function buildExport(e: OpEnv, kind: string, site: SiteRow | null): Promis
   }
   if (!site) throw fieldError('site', 'サイトを選んでください。');
   if (kind === 'contacts') {
-    const list = await contactsOf(e, site.id), own = list.some((c) => !c.roster), left = (c: Contact, v: string) => (own ? [c.roster ? '' : v] : []);
-    // タグとメモ：お客さまの名簿に移した分は、名簿が正しいので出さない（HP に残っている分があるときだけ、列を付ける）
-    const rows: unknown[][] = [['日時', '種別', 'サイト', '名前', 'メール', '電話', '内容', 'ステータス', ...(own || !list.length ? ['タグ', 'メモ'] : [])],
-      ...list.map((c) => [jaDateTime(c.created_at), c.type === 'booking' ? '予約' : '問い合わせ', site.name, c.name ?? '', c.email ?? '', c.phone ?? '', (c.message ?? '').replace(/\r?\n/g, ' '),
-        STATUS_LABEL[statusOf(c)], ...left(c, (c.crm_tags ?? []).join('|')), ...left(c, (c.crm_note ?? '').replace(/\r?\n/g, ' '))])];
+    const list = await contactsOf(e, site.id);
+    const rows = contactRows(list, { site: () => site.name, status: (c) => STATUS_LABEL[statusOf(c)], memo: !list.some((c) => c.roster) });
     return { file: { name: `contacts_${day}.csv`, mime: 'text/csv', content: csvOf(rows) }, subject: `問い合わせ（${site.name}）`, count: list.length };
   }
   if (kind === 'subscribers') {
     const d = need(await e.api('GET', `/api/newsletter/${site.id}/subscribers`), '登録者を読み込めませんでした');
     const list = (Array.isArray(d.subscribers) ? d.subscribers : []).filter((s: { unsubscribed_at?: string | null }) => !s.unsubscribed_at) as Array<{ email: string; name: string | null; subscribed_at: string }>;
-    const rows: unknown[][] = [['メール', 'お名前', '登録日'], ...list.map((s) => [s.email, s.name ?? '', longDate(s.subscribed_at)])];
+    const rows = [['メールアドレス', 'お名前', '登録日'], ...list.map((s) => [s.email, s.name ?? '', longDate(s.subscribed_at)])];
     return { file: { name: `subscribers_${day}.csv`, mime: 'text/csv', content: csvOf(rows) }, subject: `メールの登録者（${site.name}）`, count: list.length };
   }
   if (kind === 'members') {
     const d = need(await e.api('GET', `/api/hp/members/manage?siteId=${site.id}`), '会員を読み込めませんでした');
-    const list = (Array.isArray(d.members) ? d.members : []) as Array<{ email: string; name: string | null; plan: string | null; status: string | null; created_at: string | null }>;
-    const rows: unknown[][] = [['メール', '名前', 'プラン', '状態', '登録日'], ...list.map((m) => [m.email, m.name ?? '', m.plan === 'paid' ? '有料' : '無料', m.status ?? '', longDate(m.created_at)])];
+    const list = (Array.isArray(d.members) ? d.members : []) as Array<{ email: string; name: string | null; plan: string | null; created_at: string | null }>;
+    const rows = [['メールアドレス', 'お名前', '種類', '登録日'], ...list.map((m) => [m.email, m.name ?? '', m.plan === 'paid' ? '有料' : '無料', longDate(m.created_at)])];
     return { file: { name: `members_${day}.csv`, mime: 'text/csv', content: csvOf(rows) }, subject: `会員（${site.name}）`, count: list.length };
   }
   if (kind === 'html') {

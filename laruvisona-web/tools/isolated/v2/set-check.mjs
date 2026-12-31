@@ -105,7 +105,7 @@ await check('済んだあとの画面：使えるようになったことと、�
   await p.goto(`${API}/laruHP/set?done=1`); await p.getByRole('heading', { name: 'お申し込みありがとうございます' }).waitFor(); is(/法人向けセット（スタンダード）/.test(await p.locator('.so-done-lead').innerText()), '名前'); eq(await p.locator('.so-next a').evaluateAll((xs) => xs.map((x) => x.getAttribute('href'))), ['/laruHP/dashboard', 'https://larubot.tokyo/start/bot', 'https://larubot.tokyo/call-next/start', 'https://larubot.tokyo/start/seo'], '次にすることの行き先'); await settle(); await shot('05-done');
 });
 await check('設定・ダッシュボード・アプリの API に、セットの名前が出る。LARU HP の機能は、そのまま使える', async () => {
-  await p.goto(`${API}/laruHP/settings`); await p.getByText('法人向けセット（スタンダード）').first().waitFor(); await p.getByRole('link', { name: 'セットの変更' }).waitFor(); await shot('06-settings', { fullPage: false });
+  await p.goto(`${API}/laruHP/settings`); await p.getByText('法人向けセット（スタンダード）').first().waitFor(); await p.getByRole('link', { name: 'セットを変える' }).waitFor(); await shot('06-settings', { fullPage: false });
   await p.goto(`${API}/laruHP/dashboard`); await p.getByText('法人向けセット（スタンダード）').first().waitFor(); is(!/別契約（LARU HP のプランには含まれません）/.test(await p.locator('main, body').first().innerText()), '電話が別契約と出ている');
   const s = await p.evaluate(() => fetch('/api/account/status').then((r) => r.json())); eq([s.plan_label, s.effective_plan, s.billing_source], ['法人向けセット（スタンダード）', 'hp-bot-seo', 'stripe'], 'アプリの API');
   await p.goto(`${API}/laruHP/plans`); await p.getByText('いまは「法人向けセット（スタンダード）」をご契約中です').waitFor(); eq(await p.getByText('ご利用中', { exact: true }).count(), 0, '1 つずつのプランは「ご利用中」にしない');

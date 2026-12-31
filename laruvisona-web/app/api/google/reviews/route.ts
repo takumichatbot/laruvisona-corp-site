@@ -10,7 +10,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'placeId required' }, { status: 400 });
   }
   const key = process.env.GOOGLE_PLACES_API_KEY;
-  if (!key) return NextResponse.json({ error: 'Google Places API key not configured' }, { status: 503 });
+  if (!key) return NextResponse.json({ error: 'いまは、Google のお店の情報を読み込めません。時間をおいて、もう一度お試しください' }, { status: 503 });
   try { return NextResponse.json(await placeInfo(placeId, key)); }
   catch (e) {
     const code = e instanceof PlacesError ? e.code : 'unavailable';

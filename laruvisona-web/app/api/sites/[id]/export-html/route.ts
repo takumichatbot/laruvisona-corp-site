@@ -34,7 +34,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (error && error.code !== 'PGRST116') {
     return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
   }
-  if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   const seo = (site.seo_json || {}) as SEOSettings;
   const pages: Page[] = pagesFromBlocksJson(

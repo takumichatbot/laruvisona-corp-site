@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { getSequenceLimit } from '@/lib/plan-limits';
 import { ROSTER_NAME, ROSTER_SAY, ROSTER_STAFF, rosterApp } from '@/lib/roster';
+import { MAIL_ADD_MAX, MAIL_SEGMENTS, addText, readPeople } from '@/lib/mail-list';
 import { isSequenceTrigger, SEQUENCE_TRIGGERS, type SequenceTemplate, type SequenceTrigger } from '@/lib/sequence-contract';
 import { canWrite, failFrom, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
@@ -86,12 +87,7 @@ async function crmScreen(e: Env): Promise<Screen> {
 /* ── メール（ニュースレター） ── */
 type Subscriber = { id: string; email: string; name: string | null; subscribed_at: string; unsubscribed_at: string | null };
 type Campaign = { id: string; subject: string; variant: string | null; sent_count: number | null; failed_count: number | null; open_count: number | null; click_count: number | null; created_at: string };
-const SEGMENTS: Array<{ value: string; label: string; in: (ageMs: number) => boolean }> = [
-  { value: 'all', label: '全員', in: () => true },
-  { value: 'new', label: 'この 30 日に登録した人', in: (a) => a >= 0 && a <= 30 * 86_400_000 },
-  { value: 'mid', label: '登録から 30〜90 日の人', in: (a) => a > 30 * 86_400_000 && a <= 90 * 86_400_000 },
-  { value: 'veteran', label: '登録から 90 日より長い人', in: (a) => a > 90 * 86_400_000 },
-];
+const SEGMENTS = MAIL_SEGMENTS;
 
 async function subscribersOf(e: Env, site: string): Promise<Subscriber[]> {
   const r = await e.api('GET', `/api/newsletter/${site}/subscribers`);
@@ -143,11 +139,11 @@ async function newsletterScreen(e: Env): Promise<Screen> {
         { value: 'active', label: `届く人（${active.length}）` }, { value: 'unsub', label: `解除した人（${subs.length - active.length}）` }, { value: 'all', label: `全員（${subs.length}）` }] }],
       search: { key: 'q', placeholder: 'メールアドレス・お名前', value: e.params.q ?? '' },
       empty: subs.length ? '条件に合う登録者は、いません。' : '登録者は、まだいません。サイトの「メールの登録」から登録した人が、ここにならびます。',
-      ...(write && site.published ? { add: {
-        label: '登録者を追加', method: 'POST' as const, path: doPath('newsletter.subscribe', { site: site.id }),
+      ...(write ? { add: {
+        label: '登録者を足す', method: 'POST' as const, path: doPath('newsletter.subscribe', { site: site.id }),
         input: [
-          { key: 'email', label: 'メールアドレス', type: 'text' as const, input: 'email' as const, required: true, max: 254, placeholder: 'name@example.com', help: '配信を希望した方だけを追加してください。' },
-          { key: 'name', label: 'お名前', type: 'text' as const, max: 100 },
+          { key: 'people', label: 'メールアドレスとお名前（1 行に 1 人）', type: 'textarea' as const, required: true, max: 60_000, placeholder: 'taro@example.com, 山田 太郎\nhanako@example.com',
+            help: 'お知らせのメールを希望した方だけを足してください（希望していない方へ宣伝のメールを送ることは、法律で禁じられています）。お名前は、なくても大丈夫です。' },
         ],
       } } : {}),
     });
@@ -414,14 +410,14 @@ async function membersScreen(e: Env): Promise<Screen> {
   const shown = members.filter((m) => !q || `${m.email} ${m.name ?? ''}`.toLowerCase().includes(q));
   const from = Math.max(0, Number.parseInt(e.params.before ?? '0', 10) || 0);
   const blocks: Block[] = [];
-  blocks.push({ type: 'stats', items: [{ label: '会員数', value: count(members.length) }, { label: '有料会員', value: count(members.filter(paid).length) }] });
+  blocks.push({ type: 'stats', items: [{ label: '会員数', value: count(members.length) }, ...(members.some(paid) ? [{ label: '有料会員', value: count(members.filter(paid).length) }] : [])] });
   blocks.push(...placeNote(e, site, 'member-gate'));
   blocks.push({
     type: 'list', id: 'members',
     items: shown.slice(from, from + PAGE).map((m) => ({
       id: m.id, title: m.email,
       sub: [m.name || null, m.created_at ? `登録 ${longDate(m.created_at)}` : null].filter(Boolean).join('・') || undefined,
-      badge: paid(m) ? { text: '有料', tone: 'soft' as const } : { text: '無料', tone: 'line' as const },
+      ...(members.some(paid) ? { badge: paid(m) ? { text: '有料', tone: 'soft' as const } : { text: '無料', tone: 'line' as const } } : {}),
       ...(admin ? { actions: [{ label: '削除する', style: 'danger' as const, method: 'DELETE' as const, path: doPath('members.delete', { site: site.id, id: m.id }),
         confirm: { title: 'この会員を削除しますか？', text: `${m.email} を削除します。会員限定のページに入れなくなります。元に戻せません。`, ok: '削除する' } }] } : {}),
     })),
@@ -474,14 +470,11 @@ const ops: Module['ops'] = {
     method: 'POST',
     async run(e) {
       const site = await siteSummary(e);
-      const email = (vText(e.values, 'email') ?? '').trim().toLowerCase();
-      if (!EMAIL.test(email) || email.length > 254) throw fieldError('email', 'メールアドレスを確認してください');
-      const name = (vText(e.values, 'name') ?? '').trim();
-      if (name.length > 100) throw fieldError('name', '100 字までです。');
-      const r = await e.api('POST', '/api/newsletter/subscribe', { siteId: site.id, email, name });
-      if (r.status === 404) throw invalid('登録者を追加できるのは、公開中のサイトだけです。');
-      need(r, '登録者を追加できませんでした');
-      return { message: `${email} を追加しました。` };
+      const { rows, bad } = readPeople(vText(e.values, 'people') ?? '');
+      if (!rows.length) throw fieldError('people', 'メールアドレスを、1 行に 1 人ずつ入れてください。');
+      if (rows.length > MAIL_ADD_MAX) throw fieldError('people', `一度に足せるのは ${MAIL_ADD_MAX} 人までです。`);
+      const d = need(await e.api('POST', `/api/newsletter/${site.id}/subscribers`, { rows }), '登録者を足せませんでした');
+      return { message: addText({ added: Number(d.added) || 0, already: Number(d.already) || 0, stopped: Number(d.stopped) || 0 }, bad) };
     },
   },
   'newsletter.send': {

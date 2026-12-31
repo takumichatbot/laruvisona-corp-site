@@ -59,5 +59,5 @@ test('SQLは公開ロールから計測表と加算RPCを閉じる',()=>{
 });
 
 test('ヒートマップ画面は絵文字を使わず、端末の選択をAPIへ渡す',()=>{
-  const page=fs.readFileSync(new URL('../app/laruHP/heatmap/page.tsx',import.meta.url),'utf8');assert.doesNotMatch(page,/📊|🔥|📱|🖥/);assert.match(page,/device=\$\{deviceFilter\}/);
+  const page=fs.readFileSync(new URL('../app/laruHP/heatmap/page.tsx',import.meta.url),'utf8');assert.doesNotMatch(page,/📊|🔥|📱|🖥/);assert.match(page,/&device=\$\{d\}/);assert.match(page,/DEVICES: Array<\{ id: Device; label: string \}> = \[\{ id: 'mobile', label: 'スマホ' \}, \{ id: 'desktop', label: 'パソコン' \}\]/);
 });

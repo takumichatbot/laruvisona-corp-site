@@ -34,10 +34,11 @@ import { linkFields, linkValue } from './link-field';
 import { photoPlace, type PhotoPlace } from './photo-source';
 import { NO_PICKS, picked, withPicks } from '@/lib/affiliate/picks';
 import { meetingsLive } from '@/lib/meetings';
-import { PRICE_BLOCKS, PRICE_HINT, priceDayWeb, type PriceDayState } from '@/lib/price-day';
-import { faqFromLaru, faqNote, faqPickWeb, type FaqState } from '@/lib/site-faq';
+import { PRICE_BLOCKS, PRICE_HINT, priceDayApp, priceDayWeb, type PriceDayState } from '@/lib/price-day';
+import { faqFromLaru, faqNote, faqPickApp, faqPickWeb, type FaqState } from '@/lib/site-faq';
 import { meetingParts, meetingValues } from './meeting';
 import { isPlaceType } from './place';
+import { AB_CLEAR } from '@/lib/ab-test';
 
 /* ── サイトの中身（ページの並び）。1 ページの古い形（配列）は、アプリの編集と同じく「トップページ」1 枚として扱い、保存は v2 ── */
 export type Doc = { pages: Page[]; rest: Record<string, unknown> };
@@ -372,13 +373,13 @@ async function blockScreen(e: Env, o: { draft?: SiteBlock; note?: Block[] } = {}
     // よくある質問：LARUbot の Q&A から出しているとき、いま出ている質問の数と、選ぶ画面（lib/site-faq.ts）
     if (faqFromLaru(shown)) {
       const r = await e.api('GET', `/api/sites/${site.id}/faq`).catch(() => null), note = faqNote(r?.ok ? r.data as FaqState : null);
-      blocks.push({ type: 'note', tone: note.tone, text: note.text, action: { label: '出す質問を選ぶ', open: { url: faqPickWeb() } } });
+      blocks.push({ type: 'note', tone: note.tone, text: note.text, action: { label: '出す質問を選ぶ', open: (e.ver ?? 1) >= 4 ? faqPickApp() : { url: faqPickWeb() } } });
     }
     // 料金を書く節：LARUbot で決めた「料金を変える日」の知らせと、決める画面（lib/price-day.ts）
     if (PRICE_BLOCKS.has(block.type) && e.ctx.scope.mode === 'larubot') {
       const r = await e.api('GET', `/api/sites/${site.id}/price-day?fresh=1`).catch(() => null), day = r?.ok ? r.data as PriceDayState : null;
       if (day?.note) blocks.unshift({ type: 'note', tone: day.note.when === 'after' ? 'warn' : 'info', title: day.note.title, text: day.note.text });
-      else if (day?.use) blocks.push({ type: 'note', tone: 'info', text: PRICE_HINT.text, action: { label: PRICE_HINT.label, open: { url: priceDayWeb() } } });
+      else if (day?.use) blocks.push({ type: 'note', tone: 'info', text: PRICE_HINT.text, action: { label: PRICE_HINT.label, open: (e.ver ?? 1) >= 4 ? priceDayApp() : { url: priceDayWeb() } } });
     }
     // 中身をほかの画面で用意する節（記事・商品・登録した人・会員・Instagram・空いている時間から選ぶ予約）：その画面へ進めるようにする
     const guide = BLOCK_GUIDES[block.type] ?? (block.type === 'booking'
@@ -722,7 +723,7 @@ const ops: Module['ops'] = {
       const blocks = [...blocksOf(page)];
       blocks.splice(index + 1, 0, { ...structuredClone(block), id, data: { ...structuredClone(block.data ?? {}), abVariant: 'b' } } as SiteBlock);
       doc.pages[pi] = { ...page, blocks };
-      await saveDoc(e, site, version, doc);
+      await saveDoc(e, site, version, doc, { ...AB_CLEAR });
       return { message: 'B 案を作りました。直してから、公開し直してください。', open: toScreen('hp.edit.block', { site: site.id, page: page.id, block: id }) };
     },
   },

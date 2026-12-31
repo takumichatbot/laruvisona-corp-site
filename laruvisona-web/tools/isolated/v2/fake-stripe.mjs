@@ -191,7 +191,12 @@ http.createServer(async (req, res) => {
     if (!sub) return send(res, 404, { error: { message: 'No such subscription', code: 'resource_missing' } });
     if (req.method === 'POST') {
       const price = form.items?.['0']?.price;
-      if (price) sub.items.data[0].price = PRICES[price] ?? { id: price };
+      if (price) {
+        const item = sub.items.data[0], was = item.price?.recurring?.interval; item.price = PRICES[price] ?? { id: price };
+        // 月払い ⇔ 年払い：本物の Stripe と同じく、その日から新しい期間になる
+        const now = item.price.recurring?.interval, at = Math.floor(Date.now() / 1000), days = now === 'year' ? 365 : 30;
+        if (now && was !== now) { item.current_period_start = at; item.current_period_end = at + days * 86400; if ('current_period_end' in sub) { sub.current_period_start = at; sub.current_period_end = at + days * 86400; } }
+      }
       if (form.metadata) sub.metadata = { ...sub.metadata, ...form.metadata };
       if (form.proration_behavior) sub.last_proration = form.proration_behavior;   // 試験：替えたときの、差額の扱い
     }

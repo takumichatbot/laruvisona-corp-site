@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
 import { Award, BadgeCheck, Star } from 'lucide-react';
 import AppShell from '@/components/laruhp/AppShell';
+import { PageWait } from '@/components/laruhp/PageWait';
+import CopyLine from '@/components/laruhp/CopyLine';
 
 interface LoyaltyCard {
   id: string;
@@ -79,7 +81,7 @@ export default function LoyaltyPage() {
 
         const res = await fetch('/api/sites');
         const d = await responseBody(res);
-        if (!res.ok) { setLoadError('サイトを読み込めませんでした。再読み込みしてください'); return; }
+        if (!res.ok) { setLoadError('サイトを読み込めませんでした。通信を確かめて、もう一度開いてください'); return; }
         const s = Array.isArray(d.sites) ? d.sites as Site[] : [];
         setSites(s);
         if (s.length > 0) setSelectedSiteId(s[0].id);
@@ -104,7 +106,7 @@ export default function LoyaltyPage() {
         setConfig(d.config && typeof d.config === 'object' ? d.config as LoyaltyConfig : DEFAULT_CONFIG);
         setLoadError('');
       } catch {
-        if (!controller.signal.aborted) setLoadError('ポイントカードを読み込めませんでした。再読み込みしてください');
+        if (!controller.signal.aborted) setLoadError('ポイントカードを読み込めませんでした。通信を確かめて、もう一度開いてください');
       }
     })();
     return () => controller.abort();
@@ -125,7 +127,7 @@ export default function LoyaltyPage() {
         body: JSON.stringify({ action: 'configure', siteId: selectedSiteId, ...config }),
       });
       const d = await responseBody(res);
-      setConfigMsg(res.ok ? '設定を保存しました' : d.error || '設定を保存できませんでした');
+      setConfigMsg(res.ok ? '保存しました' : d.error || '保存できませんでした');
     } catch { setConfigMsg('通信できませんでした。入力内容は残っています'); }
     finally { setSavingConfig(false); }
     setTimeout(() => setConfigMsg(''), 3000);
@@ -149,7 +151,7 @@ export default function LoyaltyPage() {
       const r2 = await fetch(`/api/loyalty?siteId=${selectedSiteId}`);
       const d2 = await responseBody(r2);
       if (r2.ok && Array.isArray(d2.cards)) setCards(d2.cards as LoyaltyCard[]);
-      else setIssueMsg('カードは発行されました。一覧を再読み込みしてください');
+      else setIssueMsg('カードは発行しました。画面を開き直すと、一覧に出ます');
     } catch { setIssueMsg('通信できませんでした。入力内容は残っています'); }
     finally { setIssuing(false); }
   };
@@ -192,24 +194,24 @@ export default function LoyaltyPage() {
     finally { setStamping(null); }
   };
   const redeem = (card: LoyaltyCard) => {
-    if (confirm(`${card.customer_name} さんに、特典「${card.reward}」を渡しましたか？\nスタンプを 0 に戻します。次の回は、いまの「カード設定」（${config.maxStamps} 個で「${config.reward}」）で始まります。`)) void change(card, 'redeem');
+    if (confirm(`${card.customer_name} さんに、特典「${card.reward}」を渡しましたか？\nスタンプを 0 に戻します。次の回は、いまの「カードの内容」（${config.maxStamps} 個で「${config.reward}」）で始まります。`)) void change(card, 'redeem');
   };
 
   const inputCls = 'w-full bg-white border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-sky-500 transition-colors';
 
-  if (loading) return <div className="min-h-screen bg-sky-50 flex items-center justify-center"><div className="text-gray-500 text-sm">読み込み中...</div></div>;
+  if (loading) return <PageWait title="ポイントカード" />;
 
   const filteredCards = cards.filter(c =>
     !cardSearch || c.customer_name.includes(cardSearch) || (c.customer_phone || '').includes(cardSearch)
   );
 
   return (
-    <AppShell title="デジタルポイントカード">
+    <AppShell title="ポイントカード" lead="お客さまのスマホに出る、スタンプのカードです。">
       {loadError && (
         <div role="alert" className="mx-4 mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex items-start gap-3">
           <span className="flex-1">{loadError}</span>
           <button onClick={() => location.reload()} className="shrink-0 rounded-lg border border-red-300 px-3 py-1 text-xs font-bold hover:bg-red-100">
-            再読み込み
+            もう一度読み込む
           </button>
         </div>
       )}
@@ -234,14 +236,12 @@ export default function LoyaltyPage() {
       
       <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
 
-        {loadError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</div>}
-
         {/* Site picker */}
         {sites.length > 1 && (
           <select
             value={selectedSiteId}
             onChange={e => setSelectedSiteId(e.target.value)}
-            aria-label="スタンプカードを表示するサイトを選択"
+            aria-label="サイトを選ぶ"
             className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 focus:outline-none focus:border-sky-500"
           >
             {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -252,32 +252,32 @@ export default function LoyaltyPage() {
 
           {/* Config */}
           <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6">
-            <h2 className="font-bold text-sm text-gray-900 mb-1">カード設定</h2>
-            <p className="text-xs text-gray-500 mb-4">スタンプカードの基本設定を行います</p>
+            <h2 className="font-bold text-sm text-gray-900 mb-1">カードの内容</h2>
+            <p className="text-xs text-gray-500 mb-4 leading-relaxed">変えた内容は、これから発行するカードに使います。もう発行したカードは、変わりません。</p>
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">カード名</label>
+                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">カードの名前</label>
                 <input type="text" value={config.cardName} onChange={e => setConfig(c => ({ ...c, cardName: e.target.value }))} className={inputCls} placeholder="スタンプカード" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">必要スタンプ数</label>
+                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">スタンプがいくつたまったら特典か</label>
                 <input type="number" value={config.maxStamps} onChange={e => setConfig(c => ({ ...c, maxStamps: parseInt(e.target.value) || 10 }))} min="1" max="50" className={inputCls} />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">達成時の特典</label>
-                <input type="text" value={config.reward} onChange={e => setConfig(c => ({ ...c, reward: e.target.value }))} className={inputCls} placeholder="次回10%オフ・無料サービスなど" />
+                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">たまったときの特典</label>
+                <input type="text" value={config.reward} onChange={e => setConfig(c => ({ ...c, reward: e.target.value }))} className={inputCls} placeholder="例：次のご来店で 10% 引き" />
               </div>
-              {configMsg && <p role="status" className={`text-xs font-semibold ${configMsg === '設定を保存しました' ? 'text-green-600' : 'text-red-600'}`}>{configMsg}</p>}
+              {configMsg && <p role="status" className={`text-xs font-semibold ${configMsg === '保存しました' ? 'text-green-600' : 'text-red-600'}`}>{configMsg}</p>}
               <button onClick={handleSaveConfig} disabled={savingConfig} className="w-full bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors">
-                {savingConfig ? '保存中...' : '設定を保存'}
+                {savingConfig ? '保存しています…' : '保存する'}
               </button>
             </div>
           </section>
 
           {/* Issue new card */}
           <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6">
-            <h2 className="font-bold text-sm text-gray-900 mb-1">カードを発行</h2>
-            <p className="text-xs text-gray-500 mb-4">お客様にデジタルカードを発行します。QRコードを印刷してお渡しください。</p>
+            <h2 className="font-bold text-sm text-gray-900 mb-1">カードを発行する</h2>
+            <p className="text-xs text-gray-500 mb-4">お名前を入れて発行すると、お客さま専用の QR コードができます。スマホで読み取ってもらうか、印刷して渡します。</p>
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-gray-600 mb-1.5 block">お名前</label>
@@ -289,19 +289,13 @@ export default function LoyaltyPage() {
               </div>
               {issueMsg && <p role="status" className={`text-xs font-semibold ${/(発行|出し直)しました/.test(issueMsg) ? 'text-green-600' : 'text-red-600'}`}>{issueMsg}</p>}
               <button onClick={handleIssue} disabled={issuing || !customerName.trim()} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors">
-                {issuing ? '発行中...' : 'カードを発行する'}
+                {issuing ? '発行しています…' : 'カードを発行する'}
               </button>
 
               {newCardUrl && (
                 <div className="border border-emerald-200 bg-emerald-50 rounded-xl p-4 text-center">
                   <canvas ref={qrRef} className="mx-auto mb-2 rounded-lg" />
-                  <div className="text-[10px] font-mono text-gray-500 truncate mb-2 max-w-[200px] mx-auto">{newCardUrl}</div>
-                  <button
-                    onClick={() => navigator.clipboard.writeText(newCardUrl)}
-                    className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-1.5 rounded-lg transition-all font-bold"
-                  >
-                    URLをコピー
-                  </button>
+                  <CopyLine text={newCardUrl} label="カードの URL" />
                 </div>
               )}
             </div>
@@ -311,12 +305,13 @@ export default function LoyaltyPage() {
         {/* Cards list */}
         <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6">
           <div className="flex flex-wrap items-center gap-3 mb-4">
-            <h2 className="whitespace-nowrap font-bold text-sm text-gray-900">発行済みカード（{cards.length} 件）</h2>
+            <h2 className="whitespace-nowrap font-bold text-sm text-gray-900">発行したカード（{cards.length}）</h2>
             <input
               type="text"
               value={cardSearch}
               onChange={e => setCardSearch(e.target.value)}
-              placeholder="名前・電話で検索"
+              placeholder="お名前・電話番号でさがす"
+              aria-label="お名前・電話番号でさがす"
               className="ml-auto text-xs border border-gray-200 rounded-lg px-3 py-1.5 outline-none focus:border-sky-400 text-gray-700 placeholder-gray-400 w-40"
             />
           </div>
@@ -326,12 +321,11 @@ export default function LoyaltyPage() {
           {cards.length === 0 ? (
             <div className="text-center py-8">
               <Star className="mx-auto mb-4 h-12 w-12 text-sky-500" aria-hidden="true" />
-              <p className="text-sm text-gray-500">まだカードが発行されていません</p>
-              <p className="text-xs text-gray-400 mt-1">「カードを発行」フォームから登録してください</p>
+              <p className="text-sm text-gray-600">まだカードを発行していません</p>
             </div>
           ) : filteredCards.length === 0 ? (
             <div className="text-center py-6">
-              <p className="text-sm text-gray-400">「{cardSearch}」に一致するカードがありません</p>
+              <p className="text-sm text-gray-600">条件に合うカードは、ありません</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -339,11 +333,11 @@ export default function LoyaltyPage() {
                 const pct = Math.round((card.stamps / card.max_stamps) * 100);
                 const isComplete = card.stamps >= card.max_stamps;
                 return (
-                  <div key={card.id} className={`border rounded-xl p-4 flex items-center gap-4 transition-all ${isComplete ? 'ring-2 ring-yellow-400 shadow-md shadow-yellow-100 bg-yellow-50 border-yellow-200' : 'border-gray-200'}`}>
+                  <div key={card.id} className={`border rounded-xl p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4 transition-all ${isComplete ? 'ring-2 ring-yellow-400 shadow-md shadow-yellow-100 bg-yellow-50 border-yellow-200' : 'border-gray-200'}`}>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-1.5">
                         <span className="font-semibold text-sm text-gray-900">{card.customer_name}</span>
-                        {card.customer_phone && <span className="text-xs text-gray-400">{card.customer_phone}</span>}
+                        {card.customer_phone && <span className="whitespace-nowrap text-xs text-gray-500">{card.customer_phone}</span>}
                         {isComplete && <span className="inline-flex items-center gap-1 text-[10px] bg-yellow-200 text-yellow-800 px-1.5 py-0.5 rounded-full font-bold"><BadgeCheck className="h-3 w-3" aria-hidden="true" />達成</span>}
                       </div>
                       <div className="flex items-center gap-2 mb-1.5">
@@ -360,11 +354,11 @@ export default function LoyaltyPage() {
                         <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden" role="progressbar" aria-valuenow={card.stamps} aria-valuemin={0} aria-valuemax={card.max_stamps} aria-label={`${card.customer_name}のスタンプ: ${card.stamps}/${card.max_stamps}枚`}>
                           <div className="h-full bg-sky-500 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
                         </div>
-                        <span className="text-[10px] text-gray-500 flex-shrink-0">{card.stamps}/{card.max_stamps}</span>
+                        <span className="text-xs text-gray-600 flex-shrink-0">{card.stamps}/{card.max_stamps}</span>
                       </div>
                       {card.last_stamped_at && (
-                        <div className="text-[9px] text-gray-400 mt-1">
-                          最終スタンプ: {new Date(card.last_stamped_at).toLocaleDateString('ja-JP')}
+                        <div className="text-xs text-gray-500 mt-1">
+                          最後のスタンプ {new Date(card.last_stamped_at).toLocaleDateString('ja-JP')}
                         </div>
                       )}
                       {editing?.id === card.id ? (
@@ -386,9 +380,9 @@ export default function LoyaltyPage() {
                     <button
                       onClick={() => (isComplete ? redeem(card) : void handleStamp(card.id))}
                       disabled={stamping === card.id}
-                      className="flex-shrink-0 text-xs bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold px-3 py-2 rounded-xl transition-all"
+                      className="min-h-[44px] flex-shrink-0 text-sm bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold px-4 rounded-xl transition-all"
                     >
-                      {stamping === card.id ? '...' : isComplete ? '特典を渡した' : 'スタンプ'}
+                      {stamping === card.id ? '保存しています…' : isComplete ? '特典を渡した' : 'スタンプを押す'}
                     </button>
                   </div>
                 );

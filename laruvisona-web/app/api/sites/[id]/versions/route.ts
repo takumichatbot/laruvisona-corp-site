@@ -16,7 +16,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   // Verify ownership
   const { data: site, error: siteError } = await supabase.from('sites').select('id').eq('id', id).eq(owner.column, owner.value).single();
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   const { data: versions, error: versionsError } = await supabase
     .from('site_versions')

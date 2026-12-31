@@ -88,9 +88,10 @@ await check('「アクセス」の画面：選んだサイトの、選んだ期�
   await p.setViewportSize({ width: 390, height: 844 }); await p.goto(`${API}/laruHP/analytics?siteId=${ID}`); await p.getByText('日ごとの訪問').waitFor(); await p.waitForTimeout(400); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'スマホの幅で、はみ出す'); await p.screenshot({ path: `${OUT}/2-phone.png`, fullPage: true }); await p.setViewportSize({ width: 1280, height: 1000 });
 });
 await check('ヒートマップ：ページごとに分かれる。下のページで押された所は、トップに混ざらない', async () => {
-  await p.goto(`${API}/laruHP/heatmap?siteId=${ID}`); await p.locator('#heat-page').waitFor(); eq(await p.locator('#heat-page option').allInnerTexts(), ['トップ（2 回）', 'メニューと料金（2 回）', '予約のページ（1 回）'], 'ページ');
+  await p.goto(`${API}/laruHP/heatmap?siteId=${ID}`); const pick = p.getByLabel('ページ', { exact: false }).last(); await pick.waitFor(); await p.getByTestId('heat-parts').waitFor(); eq(await pick.locator('option').allInnerTexts(), ['トップ（2 回）', 'メニューと料金（2 回）', '予約のページ（1 回）'], 'ページ');
   const count = async (q) => (await api(`/api/heatmap?siteId=${ID}&path=${encodeURIComponent(q)}&type=click`)).json.total, top = await count('/'), menu = await count('/menu'); is(top >= 3 && menu >= 1, `押された数 ${top} ${menu}`);
-  await p.locator('#heat-page').selectOption('/menu'); await p.waitForFunction((m) => document.body.innerText.includes(`この30日・${m} 回`), menu); await p.getByRole('button', { name: '読まれた所' }).click(); await p.getByText('最後まで読んだ').waitFor(); is((await p.locator('main, .shell-main').first().innerText()).includes('最後まで読んだ'), '深さ'); await p.screenshot({ path: `${OUT}/3-heat.png`, fullPage: true });
+  const shown = async () => (await p.getByRole('group', { name: '見た端末' }).locator('small').allInnerTexts()).reduce((n, t) => n + Number(t.replace(/\D/g, '')), 0); eq(await shown(), top, 'トップの数');
+  await pick.selectOption('/menu'); await until(async () => (await shown()) === menu || 'まだ', 'メニューの数に替わる'); await p.getByTestId('heat-reads').getByText('最後まで読んだ').waitFor(); await p.screenshot({ path: `${OUT}/3-heat.png`, fullPage: true });
 });
 await check('古い記録の片づけ（毎晩）：60 日より前の場所と深さ・200 日より前の全部だけが消える。画面の数は変わらない', async () => {
   const ago = (d) => new Date(Date.now() - d * 86_400_000).toISOString(), ev = (days, path, event_type = 'click', scroll_depth = null) => ({ site_id: ID, event_type, path, scroll_depth, viewport_w: 390, viewport_h: 800, created_at: ago(days) });

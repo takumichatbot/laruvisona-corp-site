@@ -191,7 +191,7 @@ export async function POST(req: Request) {
     .single();
 
   if (siteError || !site) {
-    return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   }
 
   // 同じ方からの、同じ内容の送り直し（押し直し・戻って再送）：もう受け付けてあるので、2 件にしない・メールも送り直さない。2026-12-27

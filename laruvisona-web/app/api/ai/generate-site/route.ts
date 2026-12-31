@@ -68,12 +68,12 @@ export async function POST(req: Request) {
 
   const raw = claudeText(message);
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) return NextResponse.json({ error: 'Parse error' }, { status: 500 });
+  if (!jsonMatch) return NextResponse.json({ error: 'AI の答えを読み取れませんでした。もう一度お試しください' }, { status: 500 });
 
   try {
     const data = JSON.parse(jsonMatch[0]);
     return NextResponse.json({ ok: true, data, colorScheme: colorScheme || 'professional-blue' });
   } catch {
-    return NextResponse.json({ error: 'JSON parse error' }, { status: 500 });
+    return NextResponse.json({ error: 'AI の答えを読み取れませんでした。もう一度お試しください' }, { status: 500 });
   }
 }

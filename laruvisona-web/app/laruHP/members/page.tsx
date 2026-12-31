@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { getJson, readSites } from '@/lib/hp-account/web-data';
 import { Users, X } from 'lucide-react';
 import AppShell from '@/components/laruhp/AppShell';
+import { saveCsv } from '@/lib/csv';
 
 interface Member {
   id: string;
@@ -40,7 +41,7 @@ export default function MembersPage() {
       const data = (await readSites()).map(s => ({ id: s.id, name: s.name }));
       setSites(data);
       if (data.length > 0) setSiteId(prev => prev || data[0].id);
-    } catch (e) { setErr((e as Error)?.message || '読み込み失敗'); }
+    } catch (e) { setErr((e as Error)?.message || '会員を読み込めませんでした。開き直してください'); }
     finally { setLoaded(true); }
   }, [router, supabase]);
 
@@ -64,37 +65,34 @@ export default function MembersPage() {
   };
 
   const exportCsv = () => {
-    const rows = [['メール', '名前', 'プラン', '状態', '登録日'], ...members.map(m => [m.email, m.name || '', m.plan, m.status, fmt(m.created_at)])];
-    const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a'); a.href = url; a.download = `members_${siteId}.csv`; a.click(); URL.revokeObjectURL(url);
+    saveCsv(`members_${new Date().toISOString().slice(0, 10)}.csv`, [['メールアドレス', 'お名前', '種類', '登録日'], ...members.map(m => [m.email, m.name, m.plan === 'paid' ? '有料' : '無料', fmt(m.created_at)])]);
   };
 
   const paidCount = members.filter(m => m.plan === 'paid').length;
 
-  if (!loaded) return <div className="min-h-screen bg-sky-50 flex items-center justify-center"><div className="text-gray-500 text-sm">読み込み中...</div></div>;
+  if (!loaded) return <div className="min-h-screen bg-sky-50 flex items-center justify-center"><div className="text-gray-500 text-sm">読み込んでいます…</div></div>;
 
   return (
-    <AppShell title="会員管理" actions={<><div className="flex items-center gap-2">
+    <AppShell title="会員管理" lead="サイトの「会員限定」から登録した人の一覧です。" actions={<><div className="flex items-center gap-2">
             {sites.length > 1 && (
               <select value={siteId} onChange={e => setSiteId(e.target.value)} className="bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-sm">
                 {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             )}
-            {members.length > 0 && <button onClick={exportCsv} className="text-xs border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 font-semibold">CSV出力</button>}
+            {members.length > 0 && <button onClick={exportCsv} className="text-xs border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 font-semibold">表で保存（CSV）</button>}
           </div></>}>
       <main className="max-w-screen-lg mx-auto px-4 py-6">
         {err && <p className="text-red-600 text-sm mb-4 bg-red-50 border border-red-200 rounded-lg px-4 py-2">{err}</p>}
         <div className="flex gap-3 mb-4">
           <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"><span className="text-gray-400">会員数</span> <span className="font-bold ml-2">{members.length}</span></div>
-          <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"><span className="text-gray-400">有料会員</span> <span className="font-bold ml-2 text-amber-600">{paidCount}</span></div>
+          {paidCount > 0 && <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"><span className="text-gray-400">有料会員</span> <span className="font-bold ml-2 text-amber-600">{paidCount}</span></div>}
         </div>
 
         {members.length === 0 ? (
           <div className="text-center py-20">
             <Users className="mx-auto mb-3 h-11 w-11 text-sky-500" aria-hidden="true" />
-            <p className="text-gray-500 text-sm font-semibold">まだ会員がいません</p>
-            <p className="text-gray-400 text-xs mt-1">「会員限定」ブロックを公開すると、登録した会員がここに表示されます</p>
+            <p className="text-gray-600 text-sm font-semibold">会員は、まだいません</p>
+            <p className="text-gray-500 text-xs mt-1">サイトに「会員限定」の節を置いて公開すると、登録した人がここにならびます</p>
           </div>
         ) : (
           <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
@@ -115,7 +113,7 @@ export default function MembersPage() {
                       {delId === m.id ? (
                         <span className="text-xs">
                           <button onClick={() => remove(m.id)} className="text-red-600 font-bold mr-2">削除する</button>
-                          <button onClick={() => setDelId(null)} className="text-gray-400">取消</button>
+                          <button onClick={() => setDelId(null)} className="text-gray-600">やめる</button>
                         </span>
                       ) : (
                         <button onClick={() => setDelId(m.id)} aria-label={`${m.email}を削除`} className="rounded p-2 text-gray-400 hover:text-red-500"><X className="h-4 w-4" aria-hidden="true" /></button>

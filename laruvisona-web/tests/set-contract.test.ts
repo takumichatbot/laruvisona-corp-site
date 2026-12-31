@@ -10,6 +10,7 @@ import { featuresWithSet } from '../lib/hp-account/plan.ts';
 import { apartContracts, apartText } from '../lib/hp-account/set-apart.ts';
 import { setNoticeMail, setWelcomeMail, sendSetMails } from '../lib/hp-account/set-mail.ts';
 import { openSet, setsOpen } from '../lib/hp-account/set-open.ts';
+import { planChangeNotes } from '../lib/laru-entitlement.ts';
 import { contractName, setChangeBlock, setChangeNotes, setProration } from '../lib/hp-account/set-rules.ts';
 import { forgetSetPrices, setPrice, setPriceKey, setProductId } from '../lib/hp-account/stripe-set.ts';
 import { applyCompanySubscription, runningContract } from '../lib/hp-account/stripe-company.ts';
@@ -94,8 +95,29 @@ test('差額の扱い：月払いどうしは次の請求・年払いはその�
   const sec = (d: string) => Date.parse(d) / 1000, item = (interval: string, from: string) => ({ data: [{ price: { recurring: { interval } }, current_period_start: sec(from), current_period_end: sec('2027-03-05T00:00:00Z') }] });
   assert.equal(runningContract(subOf({ items: item('month', '2027-01-05T00:00:00Z') })).firstMonth, true); assert.equal(runningContract(subOf({ items: item('month', '2027-02-05T00:00:00Z') })).firstMonth, false);
   assert.deepEqual([runningContract(subOf({ items: item('year', '2027-01-05T00:00:00Z') })).firstMonth, runningContract(subOf({ items: item('year', '2027-01-05T00:00:00Z') })).billing], [false, 'annual']);
-  // 1 つずつの契約どうしの変更は、これまでどおり（日割りで次の請求）
-  assert.match(read('lib/hp-account/stripe-company.ts'), /const proration = !setById\(plan\) && !setById\(cur\.plan\) \? 'create_prorations' as const/);
+  // 月払いの 1 つずつの契約どうしの変更は、これまでどおり（日割りで次の請求）。年払いが入るときは、セットと同じ（その日に）
+  const src = read('lib/hp-account/stripe-company.ts');
+  assert.match(src, /const plain = !setById\(plan\) && !setById\(cur\.plan\) && cur\.billing === 'monthly' && billing === 'monthly';/);
+  assert.match(src, /const proration = plain \? 'create_prorations' as const/);
+});
+test('1 つずつの契約の年払い：更新の日まで、小さいプラン・月払いへは替えられない。大きいプランへは、年払いのまま', () => {
+  const yearly = { plan: 'hp-bot', billing: 'annual' as const, startsAt: '2027-01-05T00:00:00Z', endsAt: '2028-01-05T00:00:00Z' };
+  assert.equal(setChangeBlock(yearly, { plan: 'hp-bot-seo', billing: 'annual' }, NOW), null);
+  for (const next of [{ plan: 'hp', billing: 'annual' as const }, { plan: 'hp-bot-seo', billing: 'monthly' as const }]) assert.match(setChangeBlock(yearly, next, NOW)!, /次の更新日（2028年1月5日）から/);
+  assert.equal(setChangeBlock(yearly, { plan: 'hp', billing: 'monthly' }, new Date('2028-01-06T00:00:00Z')), null, '更新の日を過ぎたら');
+  // プランの変更は、払い方をそのままにする（前は、年払いの会社が、黙って月払いになった）
+  const src = read('lib/hp-account/stripe-company.ts'), up = src.slice(src.indexOf('export async function laruUpgrade'), src.indexOf('export async function laruPortal'));
+  assert.match(up, /const next = \{ plan: body\.plan, billing: now\.contract\.billing \};/); assert.match(up, /switchPlan\(deps, cid, cur\.row\.stripe_subscription_id, next\.plan, next\.billing, prices\.priceId\)/); assert.doesNotMatch(up, /'monthly'/);
+  assert.match(src, /NextResponse\.json\(\{ ok: true, upgraded: true, plan \}\)/, 'ホームは ok を見る');
+});
+test('1 つずつの契約を替える前に見せる文：年払いに替えると、きょう 1 年分。月払いどうしは、次の請求', () => {
+  const last = (x: string[]) => x[x.length - 1];
+  assert.equal(last(planChangeNotes('hp', 'hp-bot')), 'サイトは作り直しません。料金の差額は日割りで次回の請求に反映されます。');
+  const yearly = planChangeNotes('hp', 'hp', { from: 'monthly', to: 'annual', year: '21,780円・税別19,800円' });
+  assert.equal(yearly[0], '現在: HP単体（月払い） → 変更後: HP単体（年払い）');
+  assert.equal(last(yearly), 'サイトは作り直しません。お支払いは、きょうから新しい 1 年分（21,780円・税別19,800円）になります。いまの期間の残りは、日割りで差し引きます。年払いは、途中でやめても返金はありません。');
+  assert.match(last(planChangeNotes('hp', 'hp-bot', { from: 'monthly', to: 'annual', first: true })), /はじめの月の無料は、ここで終わります。/);
+  assert.match(last(planChangeNotes('hp', 'hp-bot', { from: 'annual', to: 'annual' })), /差額は、日割りにして、きょうお支払いいただきます。/);
 });
 
 test('別に契約していないか：セットに合う段の名前で聞く。Web・ストアの契約があれば止める。聞けないときも、申し込ませない', async () => {

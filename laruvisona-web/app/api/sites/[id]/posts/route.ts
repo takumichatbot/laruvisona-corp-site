@@ -13,7 +13,7 @@ const admin = () => hpServiceDb();
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id: siteId } = await params;
-  if (!validNewsId(siteId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!validNewsId(siteId)) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   const all = new URL(req.url).searchParams.get('all') === 'true', preview = new URL(req.url).searchParams.get('for') === 'preview';
   const service = admin();
 
@@ -28,7 +28,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const owner = siteOwner(ctx.scope);
     const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', siteId).eq(owner.column, owner.value).single();
     if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-    if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    if (!site) return NextResponse.json({ error: 'この操作はできません' }, { status: 403 });
     if (preview) return NextResponse.json({ posts: await postsForPreview(service, siteId) });
 
     const { data, error } = await service
@@ -44,7 +44,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { data: publicSite, error: siteError } = await service
     .from('sites').select('id').eq('id', siteId).eq('published', true).maybeSingle();
   if (siteError) return NextResponse.json({ error: '記事を読み込めませんでした' }, { status: 503 });
-  if (!publicSite) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!publicSite) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   // category：その分類の記事だけ（記事の一覧の節で「出す分類」を決めたとき）
   const category = (new URL(req.url).searchParams.get('category') ?? '').slice(0, 80);
   let posts = service
@@ -70,13 +70,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const owner = siteOwner(ctx.scope);
 
   const { id: siteId } = await params;
-  if (!validNewsId(siteId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!validNewsId(siteId)) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   const service = admin();
 
   // 所有権検証（service roleで確実に）
   const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', siteId).eq(owner.column, owner.value).single();
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   let input;
   try { input = await readNewsPost(req, true); }

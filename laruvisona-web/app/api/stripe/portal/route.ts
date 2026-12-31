@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   if (accountModeNow === 'larubot') return laruPortal(req);
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user) return NextResponse.json({ error: 'ログインが必要です' }, { status: 401 });
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   if (profileError) return NextResponse.json({ error: '契約情報を確認できませんでした' }, { status: 503 });
 
   if (!profile?.stripe_customer_id) {
-    return NextResponse.json({ error: 'No subscription found' }, { status: 404 });
+    return NextResponse.json({ error: 'ご契約が見つかりません' }, { status: 404 });
   }
 
   const returnUrl = `${billingAppOrigin()}/laruHP/dashboard`;

@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   const { data: site, error: siteError } = await ctx.db.from('sites').select('id,name,settings_json').eq('id', input.siteId).eq(owner.column, owner.value).single();
   if (siteError || !site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   if ((site.settings_json as Record<string, unknown> | null)?.newsletter_paused === true) {
-    return NextResponse.json({ error: 'このサイトのニュースレター配信は一時停止中です' }, { status: 409 });
+    return NextResponse.json({ error: 'このサイトからのメールは、いま止めています。「メール」の画面から再開できます' }, { status: 409 });
   }
   if (!process.env.RESEND_API_KEY) return NextResponse.json({ error: 'メール送信が設定されていません' }, { status: 503 });
   const secret = newsletterSecret();

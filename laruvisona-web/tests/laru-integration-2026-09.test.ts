@@ -46,9 +46,10 @@ test('公開ページ: 設置タグはチャット1本・記事1本だけ。記�
 });
 
 test('ダッシュボード: HP単体の人に「LARUbot未連携・Public IDを設定」を出さない', () => {
-  const s = readFileSync('app/laruHP/dashboard/DashboardClient.tsx', 'utf8');
+  const s = readFileSync('app/laruHP/dashboard/DashboardClient.tsx', 'utf8') + readFileSync('components/home/SiteHomeView.tsx', 'utf8');
   assert.ok(!s.includes('Public IDを設定してください'), '入れる場所の無い入力を求めている');
   assert.ok(!s.includes('ビルダーで有効にして'), '自動設置なのに手作業を求めている');
-  assert.match(s, /\{hasBot && site\.settings_json\?\.larubot !== false && \(/, 'Bot付きの契約でなくても出している');
+  assert.match(s, /\.\.\.\(has\.chat && site\.settings_json\?\.larubot !== false \? \[\{ key: 'chat'/, 'Bot付きの契約でなくても出している');
+  assert.match(s, /has=\{\{ chat: contracted\?\.bot \?\? null/, '付いているかは、契約（lib/laru-entitlement.ts）で決める');
   for (const claim of ['平均2.3倍', '検索順位が上がります', '毎週AIが']) assert.ok(!s.includes(claim), `裏付けの無い効果: ${claim}`);
 });

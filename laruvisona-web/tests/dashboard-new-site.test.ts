@@ -41,11 +41,11 @@ test('作成中は、もう一度押せない', () => {
 test('押せないことが、見て分かる', () => {
   // 押せなくしただけだと、今度は「壊れた」と思われる。作業中だと分かること。
   const src = dash();
-  assert.ok((src.match(/disabled=\{creatingSite\}/g) || []).length >= 2,
-    '作成ボタンのどれかが押せるままになっている');
-  assert.ok((src.match(/creatingSite \? '作成中…'/g) || []).length >= 3,
-    '押している間の表示が変わらない');
-  assert.match(src, /aria-busy=\{creatingSite\}/, '読み上げに作業中が伝わらない');
+  // 作るボタンは 1 つの部品（newSiteButton）にまとめた（2026-12-31）。どこに出ても、押しているあいだの見た目が同じになる
+  const made = src.slice(src.indexOf('const newSiteButton = '), src.indexOf('const newSiteButton = ') + 320);
+  assert.match(made, /onClick=\{handleNewSite\} disabled=\{creatingSite\} aria-busy=\{creatingSite\}/, '押せるまま・読み上げに伝わらない');
+  assert.match(made, /creatingSite \? '作っています…' : label/, '押している間の表示が変わらない');
+  assert.equal((src.match(/onClick=\{handleNewSite\}/g) || []).length, 1, 'この部品を通らない、作るボタンがある');
 });
 
 test('画面が変わるときは、押せない状態のままにする', () => {
@@ -67,7 +67,7 @@ test('失敗したときは、押せる状態に戻す', () => {
   // 戻し忘れると、一度失敗した人は二度と作れなくなる。
   const src = dash();
   const at = src.indexOf('const handleNewSite');
-  const fn = src.slice(at, src.indexOf('const adminEmails'));
+  const fn = src.slice(at, src.indexOf('const handlePortal', at));
   assert.ok((fn.match(/done\(\);/g) || []).length >= 2,
     '失敗の道のどれかで戻していない（上限・エラー・通信失敗）');
   assert.match(fn, /const done = \(\) => \{ creatingSiteRef\.current = false; setCreatingSite\(false\); \};/);

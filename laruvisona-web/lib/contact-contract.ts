@@ -121,7 +121,7 @@ export function parseContactUpdate(input: unknown): { id: string; updates: Recor
   if (v.crm_followup_at !== undefined) {
     if (v.crm_followup_at === null || v.crm_followup_at === '') updates.crm_followup_at = null;
     else if (typeof v.crm_followup_at === 'string' && v.crm_followup_at.length <= 40 && Number.isFinite(Date.parse(v.crm_followup_at))) updates.crm_followup_at = v.crm_followup_at;
-    else throw Error('フォロー日時を確認してください');
+    else throw Error('次に連絡する日時を確かめてください');
   }
   if (!Object.keys(updates).length) throw Error('変更内容がありません');
   return { id: v.id, updates };

@@ -39,7 +39,7 @@ const open = async (name) => { await page.goto(`${API}/laruHP/contacts`); await 
 await page.goto(`${API}/api/laru/auth/login?next=/laruHP/contacts`); await page.fill('#email', 'owner@example.com'); await page.fill('#password', 'Passw0rd-101'); await Promise.all([page.waitForURL(/\/laruHP\/contacts/, { timeout: 120_000, waitUntil: 'commit' }), page.click('#submit')]);
 
 await check('引っ越しの前：タグ・メモ・連絡する日の欄は、HP の画面のまま', async () => {
-  await open('山田 花子'); await page.getByText('対応の記録').waitFor(); await page.getByText('フォローアップ日').waitFor(); assert(await page.getByRole('button', { name: '+ タグ付与' }).count() === 0, 'まだ選んでいない'); eq(await page.locator('[data-roster]').count(), 0, '名簿の欄');
+  await open('山田 花子'); await page.getByText('対応の記録').waitFor(); await page.getByText('次に連絡する日').waitFor(); assert(await page.getByRole('button', { name: 'タグを付ける' }).count() === 0, 'まだ選んでいない'); eq(await page.locator('[data-roster]').count(), 0, '名簿の欄');
 });
 await check('引っ越し：段階・タグ・メモ・連絡する日が、名簿へ移る。連絡先の無い方は、移らない', async () => {
   const [status] = await sweep(); eq(status, 200, '送り直し'); // ほかの検査が残した会社は、偽物の larubot に居ないので、数は見ない
@@ -47,7 +47,7 @@ await check('引っ越し：段階・タグ・メモ・連絡する日が、名�
 });
 await check('引っ越しのあと：問い合わせは「返す・済んだ印・名簿」だけ。名簿で変えた物が、ここにも見える。印は、押すとすぐ保存される', async () => {
   await bot({ edit: { cid: CO, ref: `contact:${A}`, stage: '見積もり中', tags: ['リフォーム', 'VIP'] } }); await open('山田 花子'); const card = page.locator('[data-roster]'); await until(async () => /見積もり中/.test(await card.innerText()), '名簿での段階'); const t = await card.innerText(); assert(/リフォーム・VIP/.test(t) && /次に連絡する日/.test(t), t);
-  eq(await page.getByText('フォローアップ日').count(), 0, '連絡する日の欄'); eq(await page.getByText('電話で話した').count(), 0, '前のメモ'); eq(await page.getByRole('button', { name: '失注' }).count(), 0, '失注'); const link = await card.getByRole('link', { name: '名簿で開く' }).getAttribute('href'); eq(link, `https://larubot.tokyo/crm/contacts/by-ref?ref=contact%3A${A}`, '行き先');
+  eq(await page.getByText('次に連絡する日').count(), 0, '連絡する日の欄'); eq(await page.getByText('電話で話した').count(), 0, '前のメモ'); eq(await page.getByRole('button', { name: '失注' }).count(), 0, '失注'); const link = await card.getByRole('link', { name: '名簿で開く' }).getAttribute('href'); eq(link, `https://larubot.tokyo/crm/contacts/by-ref?ref=contact%3A${A}`, '行き先');
   const s = page.getByRole('region', { name: 'この問い合わせ' }); await s.getByRole('button', { name: '完了' }).click(); await s.getByText('保存しました').waitFor(); eq((await svc(`/contacts?id=eq.${A}&select=crm_status,crm_note`))[0], { crm_status: 'done', crm_note: '電話で話した。1 月に現地を見る' }, '保存'); await shot('01-contact');
   const rows = await page.locator('[data-contact-id]').allInnerTexts(); assert(!rows.some((x) => /フォロー:/.test(x) && !/電話も無い方/.test(x)), rows.join('／')); eq(await page.getByText(/フォロー期限超過/).count(), 0, '名簿に移した分は、HP では数えない');
 });

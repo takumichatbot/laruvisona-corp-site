@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   if (m.mode === 'larubot') return NextResponse.json({ error: '会社の追加は、LARU アカウントの画面（larubot.tokyo）から行ってください', code: 'use_larubot_companies' }, { status: 410 });
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user) return NextResponse.json({ error: 'ログインが必要です' }, { status: 401 });
 
   const isAdmin = !!process.env.NEXT_PUBLIC_ADMIN_EMAIL && user.email === process.env.NEXT_PUBLIC_ADMIN_EMAIL;
 
@@ -67,10 +67,10 @@ export async function POST(req: Request) {
     .eq('user_id', user.id)
     .maybeSingle();
   if (siteError) return NextResponse.json({ error: 'site lookup failed' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'site not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   if (!process.env.LARU_HP_API_SECRET) {
-    return NextResponse.json({ error: 'LARUbot not configured' }, { status: 500 });
+    return NextResponse.json({ error: 'いまは、LARUbot を用意できません。時間をおいて、もう一度お試しください' }, { status: 500 });
   }
 
   try {
@@ -95,7 +95,7 @@ export async function POST(req: Request) {
     if (!res.ok) {
       await res.body?.cancel();
       console.error('[larubot/setup] LARUbot error:', res.status);
-      return NextResponse.json({ error: 'LARUbot registration failed' }, { status: 502 });
+      return NextResponse.json({ error: 'LARUbot を用意できませんでした。時間をおいて、もう一度お試しください' }, { status: 502 });
     }
 
     await res.body?.cancel();

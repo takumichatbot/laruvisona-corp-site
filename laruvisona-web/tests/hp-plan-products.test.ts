@@ -93,12 +93,14 @@ test('エージェンシーで作るクライアントのBotは、契約に含�
 });
 
 test('ダッシュボード: 内部名を出さず、通常版は「見る・相談する」まで（購入を煽らない）', () => {
-  const s = readFileSync('app/laruHP/dashboard/DashboardClient.tsx', 'utf8');
+  // ご契約のカードは components/home/PlanCard.tsx（2026-12-31）
+  const s = readFileSync('app/laruHP/dashboard/DashboardClient.tsx', 'utf8') + readFileSync('components/home/PlanCard.tsx', 'utf8');
   assert.doesNotMatch(s, />[^<{]*Starter[^<{]*</);
   assert.doesNotMatch(s, /通常版を購入|通常版を契約/);
-  assert.match(s, /LARUbot通常版の機能を見る/);
-  assert.match(s, /AIチャットを追加する/);
-  assert.match(s, /SEOも追加する/);
+  // 付いていないものは、ひとこと（何ができるか）と、足せるプランへの変え方を 1 つだけ出す
+  assert.match(s, /add\('hp-bot', 'チャットの付いたプランに変える'\)/);
+  assert.match(s, /add\('hp-bot-seo', '記事も付いたプランに変える'\)/);
+  assert.match(s, /LARU HP のプランには入っていません/, '電話は、LARU HP の契約には入っていないと書く');
 });
 
 test('公開後の相談・電話（2026-10-20）：付く LARUbot の名前が契約と同じ・CALL は別契約・未公開の先へリンクしない', async () => {

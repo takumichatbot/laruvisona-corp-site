@@ -50,10 +50,10 @@ test('名簿が答えないときも、開くボタンは出す。まだ入っ�
 test('連絡先が無いなど、名簿に入らない問い合わせは、前の欄のまま', async () => {
   const { e } = env({ params: { id: C2 }, rows: [row(C1), row(C2, { roster: undefined })] }), sc = await hpRegistry.screen('hp.contact', e); assert.deepEqual(all(sc, 'form')[0].fields.map((f) => f.key), ['crm_status', 'crm_tags', 'crm_note', 'crm_followup_at']); assert.ok(!all(sc, 'buttons').flatMap((b) => b.items).some((a) => /名簿/.test(a.label)));
 });
-test('一覧：名簿に移した分では「フォロー期限」を出さない・数えない。HP に残っている分があるときだけ、出す', async () => {
+test('一覧：名簿に移した分では「連絡する日」を出さない・数えない。HP に残っている分があるときだけ、出す', async () => {
   const list = await hpRegistry.screen('hp.contacts', env().e); assert.deepEqual(all(list, 'list')[0].items[0].badge?.text, '対応中'); assert.deepEqual(all(list, 'stats')[0].items.map((x) => x.label), ['未読', '新規', '対応中']); assert.deepEqual(all(list, 'list')[0].filters?.map((f) => f.key), ['status', 'type']); assert.deepEqual(all(list, 'list')[0].filters?.[0].options.map((x) => x.label), ['すべての状態', '新規', '対応中', '完了']);
   assert.equal(all(await hpRegistry.screen('hp.contacts', env({ params: { q: 'vip' } }).e), 'list')[0].items.length, 0, '前のタグでは探さない（名簿で変えたタグと、食い違うため）');
-  const mixed = await hpRegistry.screen('hp.contacts', env({ rows: [row(C1), row(C2, { roster: undefined })] }).e); assert.deepEqual(all(mixed, 'stats')[0].items.map((x) => [x.label, x.value]), [['未読', '0'], ['新規', '0'], ['対応中', '2'], ['フォロー期限', '1']]);
+  const mixed = await hpRegistry.screen('hp.contacts', env({ rows: [row(C1), row(C2, { roster: undefined })] }).e); assert.deepEqual(all(mixed, 'stats')[0].items.map((x) => [x.label, x.value]), [['未読', '0'], ['新規', '0'], ['対応中', '2'], ['連絡する日', '1']]);
 });
 test('メニューの「お客さま」：名簿がじかに開く。前の版のアプリと、前の CRM の画面からは、案内の画面。名簿を使えない会社では、前の画面', async () => {
   const menu = async (o: Parameters<typeof env>[0]) => all(await hpRegistry.screen('hp.home', env(o).e), 'list').flatMap((b) => b.items).find((x) => x.id === 'crm');

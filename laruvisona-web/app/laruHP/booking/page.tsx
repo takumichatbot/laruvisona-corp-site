@@ -70,7 +70,7 @@ export default function BookingPage() {
       setSites(data);
       if (data.length > 0 && !siteId) setSiteId(data[0].id);
     } catch (e) {
-      setLoadError((e as Error)?.message || '読み込みに失敗しました');
+      setLoadError((e as Error)?.message || '読み込めませんでした。通信を確かめて、もう一度お試しください');
     } finally {
       setLoaded(true);
     }
@@ -176,7 +176,7 @@ export default function BookingPage() {
   if (!loaded) {
     return (
       <div className="min-h-screen bg-transparent flex items-center justify-center">
-        <div className="text-gray-500 text-sm">読み込み中...</div>
+        <div className="text-gray-500 text-sm">読み込んでいます…</div>
       </div>
     );
   }
@@ -184,7 +184,7 @@ export default function BookingPage() {
     return (
       <div className="min-h-screen bg-transparent flex items-center justify-center p-6">
         <div className="text-center max-w-sm">
-          <p className="text-red-600 text-sm font-semibold mb-3">読み込みに失敗しました</p>
+          <p className="text-red-600 text-sm font-semibold mb-3">読み込めませんでした</p>
           <p className="text-gray-500 text-xs mb-4 break-all">{loadError}</p>
           <button onClick={() => { setLoadError(''); setLoaded(false); load(); }} className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-900 px-4 py-2 rounded-lg">再読み込み</button>
         </div>
@@ -195,9 +195,9 @@ export default function BookingPage() {
     return (
       <div className="min-h-screen bg-transparent flex items-center justify-center p-6">
         <div className="text-center max-w-sm">
-          <p className="text-gray-600 text-sm font-semibold mb-2">サイトがありません</p>
-          <p className="text-gray-500 text-xs mb-4">先にビルダーでサイトを作成・公開してください。</p>
-          <Link href="/laruHP/dashboard" className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-900 px-4 py-2 rounded-lg">ダッシュボードへ</Link>
+          <p className="text-gray-600 text-sm font-semibold mb-2">まだサイトがありません</p>
+          <p className="text-gray-500 text-xs mb-4">先に、制作スタジオでサイトを作って公開してください。</p>
+          <Link href="/laruHP/dashboard" className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-900 px-4 py-2 rounded-lg">ホームへ</Link>
         </div>
       </div>
     );
@@ -391,7 +391,7 @@ export default function BookingPage() {
                   className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-700 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">
                   新しい予約管理を開く
                 </Link>
-                <p className="text-gray-500 text-[11px] mt-2 leading-relaxed">※ 公開サイトで予約を受けるには、ビルダーの<strong className="text-gray-500">「予約フォーム」ブロックを「カレンダー」モード</strong>に設定してください。</p>
+                <p className="text-gray-500 text-[11px] mt-2 leading-relaxed">※ サイトで予約を受けるには、制作スタジオで「予約」の節を置いて、公開してください。</p>
               </div>
             </div>
           </div>

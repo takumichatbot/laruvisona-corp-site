@@ -27,7 +27,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     .single();
 
   if (originalError && originalError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-  if (!original) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!original) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   // 契約（今の形は人の profiles、LARU アカウントの形は会社の契約。上限もそれで決まる）
   const contract = await readPlan(ctx, 'plan,subscription_status', { requireProfile: true });

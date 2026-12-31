@@ -21,7 +21,7 @@ const SECTIONS = [
   },
   {
     title: '第4条（解約）',
-    content: `${TERMS.cancelNote}。${TERMS.cancel}。解約申請はダッシュボード内の「サブスクリプション管理」または、メール（info@laruvisona.jp）にて承ります。`,
+    content: `${TERMS.cancelNote}。${TERMS.cancel}。解約申請は管理画面の「お支払い・解約」または、メール（info@laruvisona.jp）にて承ります。`,
   },
   {
     title: '第5条（禁止事項）',

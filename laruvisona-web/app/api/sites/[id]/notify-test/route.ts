@@ -21,7 +21,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const owner = siteOwner(ctx.scope);
   const { data: site, error } = await ctx.db.from('sites').select('name, settings_json').eq('id', id).eq(owner.column, owner.value).maybeSingle();
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   const settings = (site.settings_json ?? {}) as Record<string, unknown>;
   const rate = await claimPublicRate(hpServiceDb(), 'notify-test', id, 20);
   if (rate === 'limited') return NextResponse.json({ error: '試しの送信が多すぎます。1 時間ほどおいて、もう一度お試しください' }, { status: 429 });

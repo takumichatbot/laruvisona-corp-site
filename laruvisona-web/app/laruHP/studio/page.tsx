@@ -63,6 +63,7 @@ import { studioChanges } from '@/lib/studio-comparison';
 import { useStudioHistory } from '@/components/studio/useStudioHistory';
 import { listTextEditKey } from '@/lib/studio-history';
 import BlockList, { BlockIcon } from '@/components/studio/BlockList';
+import { hasPartner, isB } from '@/lib/ab-test';
 import { Plus, Film, ChevronUp, ChevronDown, Check } from 'lucide-react';
 import SectionCraft from '@/components/studio/SectionCraft';
 import DirectionEditor from '@/components/studio/DirectionEditor';
@@ -966,7 +967,10 @@ function StudioInner() {
         };
         // 独自ドメインがあればそちらが正規。無ければ /hp/<slug>。
         setPublicUrl(s.published ? canonicalBase(publicSiteRef.current) : '');
-        setSelectedId(pages[0]?.blocks?.[0]?.id ?? null);
+        // ?block=：その節を開いた形で始める（A/B テストの画面の「B 案を直す」など）
+        const asked = new URL(window.location.href).searchParams.get('block'), there = asked ? pages.find(pg => (pg.blocks ?? []).some(b => b.id === asked)) : undefined;
+        if (there) { setPageId(there.id); setSelectedId(asked); setPanel('block'); setMobileTool('settings'); }
+        else setSelectedId(pages[0]?.blocks?.[0]?.id ?? null);
         hydrating.current = true;   // この差し替えは編集ではない
 
         /* 控えを戻すのは、利用者が誰か分かってから（下の useEffect）。
@@ -1055,6 +1059,8 @@ function StudioInner() {
 
   /* ── プレビューのHTML ── */
   const [previewHtml, setPreviewHtml] = useState('');
+  /** A 案と B 案があるページ：いま直している方だけを出す */
+  const abShow = blocks.some(b => b.id === selectedId && isB(b)) ? 'b' : 'a';
   useEffect(() => {
     if (!page) { setPreviewHtml(''); return; }
     const t = setTimeout(() => {
@@ -1065,7 +1071,7 @@ function StudioInner() {
           site.pages[0]?.seo || EMPTY_SEO,
           /* 検索エンジンへの指示（noindex）は SEO設定画面で変える値。制作画面では編集しないので
              保存（settings_json_patch）には入れず、完成像の書き出しにだけ渡して公開と同じにする */
-          { ...toExportSettings(site.settings), ...affiliate, ...(site.settings.quickBar?.on && businessInfo ? { businessInfo } : {}), noIndex: savedNoIndex === true } as never,
+          { ...toExportSettings(site.settings), ...affiliate, ...(site.settings.quickBar?.on && businessInfo ? { businessInfo } : {}), noIndex: savedNoIndex === true, abPreview: abShow } as never,
           site.name || '店名',
           { name: site.name, industry: intake.industry, siteId: siteId || 'studio-preview', slug: '' },
         ), formSamples)), news.rows), faqItems ?? []), page.id));
@@ -1074,7 +1080,7 @@ function StudioInner() {
       }
     }, 140);
     return () => clearTimeout(t);
-  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate, businessInfo, news.rows, faqItems]);
+  }, [site, page, intake.industry, siteId, savedNoIndex, formSamples, affiliate, businessInfo, news.rows, faqItems, abShow]);
 
   const keepComparison=()=>{
     if(uploads||!accountResolved)return;
@@ -1622,7 +1628,7 @@ function StudioInner() {
 
         {/* 右: 設定 */}
         <aside className="se-settings w-[340px] bg-white border-l border-slate-200 flex flex-col flex-shrink-0">
-          <div className="sc-sheet-handle"><button type="button" onClick={()=>setSheetExpanded(v=>!v)} aria-label={sheetExpanded?"編集欄を小さくする":"編集欄を広げる"}>{sheetExpanded?<ChevronDown size={17}/>:<ChevronUp size={17}/>}<span>{panel==='block'&&selected?blockLabel(selected):panel==='design'?'サイト全体':'編集'}</span></button><button type="button" onClick={()=>setMobileTool('preview')}><Check size={16}/>完了</button></div>
+          <div className="sc-sheet-handle"><button type="button" onClick={()=>setSheetExpanded(v=>!v)} aria-label={sheetExpanded?"編集欄を小さくする":"編集欄を広げる"}>{sheetExpanded?<ChevronDown size={17}/>:<ChevronUp size={17}/>}<span>{panel==='block'&&selected?blockLabel(selected)+(isB(selected)?'（B 案）':''):panel==='design'?'サイト全体':'編集'}</span></button><button type="button" onClick={()=>setMobileTool('preview')}><Check size={16}/>完了</button></div>
           <div className="se-settings-tabs flex border-b border-slate-200 flex-shrink-0">
             {([['block', '選んだ場所'], ['design', 'サイト全体'], ['ready', '公開の準備']] as const).map(([k, label]) => (
               <button key={k} onClick={() => { setPanel(k); setAssistTool(undefined); }}
@@ -1655,8 +1661,16 @@ function StudioInner() {
                     </button>
                   )}
                   <div className="mb-4">
-                    <div className="text-sm font-bold text-slate-900">{def.label}</div>
+                    <div className="text-sm font-bold text-slate-900">{def.label}{isB(selected) && '（B 案）'}</div>
                     <div className="text-[11px] text-slate-500 leading-relaxed mt-0.5">{def.purpose}</div>
+                    {isB(selected) && (
+                      <div className="mt-3 rounded-lg border border-purple-200 bg-purple-50 px-3 py-2.5 text-[12px] leading-relaxed text-purple-900" data-ab-note>
+                        <b>この節は B 案です。</b>{hasPartner(blocks, selected)
+                          ? '公開し直すと、訪問者の半分に、A 案の代わりに出ます。'
+                          : '同じ種類の A 案が、このページにありません。このまま公開すると、全員にこの節が出ます。'}
+                        {siteId && <Link href={`/laruHP/ab-test?site=${siteId}`} className="ml-1 font-bold underline underline-offset-2">A/Bテストの結果を見る</Link>}
+                      </div>
+                    )}
                   </div>
                   <div className="sc-tabs" role="group" aria-label="選んだ節の編集方法">{([['content','内容'],['appearance','見せ方'],['assistant','AIに相談']] as const).map(([value,label])=><button type="button" key={value} aria-pressed={craftTab===value} onClick={()=>{setCraftTab(value);setFieldFocus('')}}>{label}</button>)}</div>
                   {craftTab==='appearance'&&<SectionCraft block={selected} globalMotion={site.settings.animLevel} globalLayout={site.settings.heroLayout} ink={site.settings.design?.ink||'#263248'} onChange={(key,value)=>updateBlockData(selected.id,key,value)}/>}

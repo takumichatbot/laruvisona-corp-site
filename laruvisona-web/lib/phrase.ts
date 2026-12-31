@@ -18,7 +18,8 @@ import { PHRASE_MODEL } from './phrase-model';
 const M = Object.fromEntries(Object.entries(PHRASE_MODEL).map(([k, v]) => [k, new Map(Object.entries(v))])) as Record<string, Map<string, number>>;
 const TOTAL = Object.values(M).reduce((a, g) => { for (const n of g.values()) a += n; return a; }, 0);
 const at = (g: string, k: string) => M[g]?.get(k) ?? 0;
-const words = new Intl.Segmenter('ja', { granularity: 'word' });
+/** 単語の区切り。古い Android System WebView（86 まで）には無い：そのときは切れ目を入れず、ふつうに折り返す（アプリの中のプレビュー） */
+const words = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'word' }) : null;
 const JA = /[\u3040-\u30ff\u4e00-\u9fff々〆ー]/;
 /** 文字の種類（長い文節を、もう少し細かく折ってよい場所を探すため） */
 const kind = (c: string) => (/[\u30a0-\u30ffー]/.test(c) ? 'k' : /[\u4e00-\u9fff々]/.test(c) ? 'h' : /[\u3040-\u309f]/.test(c) ? 'r' : /[A-Za-z0-9０-９Ａ-Ｚａ-ｚ]/.test(c) ? 'a' : 'x');
@@ -48,7 +49,7 @@ export const ZWSP = '\u200b';
 export const PHRASE = { wordBreak: 'keep-all', overflowWrap: 'anywhere' } as const;
 /** 折り返してよい場所（文字の番号）。日本語が無い文は、空 */
 export function phraseCuts(text: string): number[] {
-  if (!JA.test(text)) return [];
+  if (!words || !JA.test(text)) return [];
   // inside：言葉の中の場所 → その言葉の頭。edges：単語の区切り → 長い文節の中なら折ってよいか
   const c = Array.from(text), n = c.length, inside = new Map<number, number>(), edges = new Map<number, boolean>();
   let p = 0, before = '', run = 0;

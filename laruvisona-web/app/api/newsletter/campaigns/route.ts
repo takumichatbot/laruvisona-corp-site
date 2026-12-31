@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   // Verify ownership
   const { data: site, error: siteError } = await supabase.from('sites').select('id').eq('id', siteId).eq(owner.column, owner.value).single();
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!site) return NextResponse.json({ error: 'この操作はできません' }, { status: 403 });
 
   const { data: campaigns, error } = await supabase
     .from('newsletter_campaigns')

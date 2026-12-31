@@ -2361,7 +2361,9 @@ ${pageSwitchJs(firstPage.id)}
     p.blocks.some(b => b.data?.['abVariant'] === 'b'
       && p.blocks.some(o => o.type === b.type && !o.data?.['abVariant']))
   );
-  const abScript = hasABTest ? `<script>
+  // 制作スタジオの完成像（abPreview）：訪問者の振り分けはせず、いま直している案だけを出す
+  const abShow = (settings as { abPreview?: unknown }).abPreview;
+  const abScript = hasABTest && (abShow === 'a' || abShow === 'b') ? `<style>[data-ab]:not([data-ab="${abShow}"]){display:none!important}</style>` : hasABTest ? `<script>
 (function(){
   var k='laru_ab_'+(window.__LHPSID||'x');
   var v=sessionStorage.getItem(k);

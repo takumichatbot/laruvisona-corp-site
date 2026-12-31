@@ -64,7 +64,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   let site;
   try { site = await deps.store.getOwnedSite(id, user.id); }
   catch { return NextResponse.json({ error: '独自ドメイン設定を確認できません' }, { status: 503 }); }
-  if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   const e = expectedTargets();
 

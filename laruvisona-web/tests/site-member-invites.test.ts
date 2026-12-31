@@ -40,14 +40,13 @@ test('招待受諾は招待先メール・期限・未使用トークンを照�
   assert.match(route, /activated\?\.length !== 1/);
 });
 
-test('取消と管理画面はAPI成功後だけ一覧を変え、権限を正しく説明する', () => {
+test('取消は消せた行を確かめ、招待のページは権限を正しく説明する', () => {
   const route = fs.readFileSync(new URL('../app/api/sites/[id]/members/route.ts', import.meta.url), 'utf8');
   assert.match(route, /deleted\?\.length !== 1/);
+  // LARU アカウントの形（2026-12-16〜）では、この口は 410 を返す（人の招待は、会社の画面で）。ホームに、使えない招待の欄を出さない（2026-12-31 に外した）
+  assert.match(route, /if \(m\.mode === 'larubot'\) \{[\s\S]{0,260}code: 'use_company_members'/);
   const dashboard = fs.readFileSync(new URL('../app/laruHP/dashboard/DashboardClient.tsx', import.meta.url), 'utf8');
-  const removalStart = dashboard.indexOf("method: 'DELETE'", dashboard.indexOf('LARUbot履歴の共有'));
-  const removal = dashboard.slice(removalStart, dashboard.indexOf('{/* Invite input */}', removalStart));
-  assert.ok(removal.indexOf('if (!response.ok)') < removal.indexOf('setMemberLists'));
-  assert.match(dashboard, /LARUbot履歴の共有/);
+  assert.doesNotMatch(dashboard, /\/members/);
   const page = fs.readFileSync(new URL('../app/laruHP/invite/[token]/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /チャット履歴を閲覧するメンバー/);
   assert.doesNotMatch(page, /サイト編集への招待|❌/u);

@@ -1,0 +1,85 @@
+@page { size: 210mm 297mm; margin: 0; }
+:root { --ink: #0a2130; --ink2: #38505f; --mute: #5d7484; --line: #d5e3eb; --deep: #062133; --en: 'Space Grotesk', 'Zen Kaku Gothic New', sans-serif; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #fff; }
+body { width: 210mm; font-family: 'Zen Kaku Gothic New', sans-serif; font-weight: 500; color: var(--ink); font-size: 8.4pt; line-height: 1.7; font-feature-settings: 'palt'; line-break: strict; word-break: auto-phrase; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+main { position: relative; width: 210mm; height: 297mm; overflow: hidden; background: radial-gradient(236mm 104mm at 78% -10mm, #a6ddfa 0, #cdebfb 26%, #e6f5fd 52%, #f6fbfe 76%, #ffffff 100%) #fff; }
+ul, ol { list-style: none; } a { color: inherit; text-decoration: none; } b { font-weight: 700; } i, em { font-style: normal; } s, u { text-decoration: none; }
+section, footer { position: absolute; left: 14mm; right: 14mm; }
+.mark { flex: none; display: inline-grid; place-items: center; width: 8.4mm; height: 8.4mm; border-radius: 2.6mm; background: var(--s); color: var(--c); }
+.mark svg { width: 4.7mm; height: 4.7mm; display: block; }
+
+/* 上 */
+.hero { left: 0; right: 0; top: 0; height: 89mm; }
+.hero header { position: absolute; left: 14mm; right: 14mm; top: 11mm; display: flex; align-items: center; justify-content: space-between; }
+.logo { height: 8.6mm; display: block; }
+.hero header p { font-size: 8.6pt; font-weight: 700; color: #0b4a69; letter-spacing: .04em; }
+.hero-text { position: absolute; left: 14mm; top: 26.5mm; width: 108mm; }
+h1 { font-size: 24.5pt; font-weight: 900; line-height: 1.32; letter-spacing: -.01em; }
+h1 span { display: block; }
+.lead { margin-top: 3mm; width: 98mm; font-size: 8.7pt; line-height: 1.8; color: var(--ink2); }
+.from { display: flex; align-items: baseline; gap: 1.2mm; margin-top: 3mm; font-size: 9pt; font-weight: 700; white-space: nowrap; }
+.from b { font: 700 21pt/1 var(--en); letter-spacing: -.005em; }
+.from em { align-self: center; margin-left: 3mm; padding: .8mm 3.6mm .9mm; border-radius: 9mm; background: #0284c7; color: #fff; font-size: 8.4pt; line-height: 1.5; }
+
+/* 4 枚の請求が 1 枚に */
+.bill { position: absolute; right: 24mm; top: 29mm; width: 55mm; }
+.sheet { position: relative; padding: 4.4mm 5mm 4mm; border-radius: 1mm; background: #fff; border: .25mm solid #b7d0de; border-bottom: .7mm solid #a9c6d6; }
+.sheet-h { display: flex; align-items: center; justify-content: space-between; padding-bottom: 1.8mm; border-bottom: .45mm solid var(--ink); font-size: 8.8pt; line-height: 1.4; }
+.sheet-h span { padding: 0 1.6mm; border: .2mm solid #b9cbd6; border-radius: .6mm; font-size: 6.4pt; color: var(--mute); }
+.sheet li { display: flex; align-items: center; gap: 2mm; height: 7.3mm; border-bottom: .2mm solid #e5eef3; font-size: 7.6pt; font-weight: 700; white-space: nowrap; }
+.sheet li i { display: grid; place-items: center; width: 4.9mm; height: 4.9mm; border-radius: 50%; background: var(--s); color: var(--c); }
+.sheet li svg { width: 2.9mm; height: 2.9mm; }
+.sheet li em { margin-left: auto; font-size: 6.6pt; font-weight: 500; color: var(--mute); }
+.sum { display: flex; align-items: baseline; justify-content: space-between; margin-top: 2mm; font-size: 7.4pt; font-weight: 700; line-height: 1.2; }
+.sum b { font: 700 17pt/1 var(--en); letter-spacing: -.005em; } .sum small { margin-left: .6mm; font: 700 8pt/1 'Zen Kaku Gothic New'; letter-spacing: 0; }
+.slips > div { position: absolute; width: 33mm; height: 15mm; padding: 2mm 2.6mm; border-radius: .9mm; border: .2mm solid #d3e4ee; border-top: .8mm solid var(--c); background: #fff; }
+.slips span { display: flex; align-items: center; gap: 1.2mm; font-size: 7pt; font-weight: 700; line-height: 1.3; color: var(--c); } .slips svg { width: 3.1mm; height: 3.1mm; }
+.slips u { display: block; height: .9mm; margin-top: 1.5mm; border-radius: 1mm; background: #e4edf2; } .slips u + u { width: 60%; margin-top: 1mm; }
+.slips [data-n="0"] { left: -9.5mm; top: -6.6mm; rotate: -5deg; } .slips [data-n="1"] { right: -9.5mm; top: -6.2mm; rotate: 5deg; }
+.slips :is([data-n="2"], [data-n="3"]) { display: flex; flex-direction: column-reverse; justify-content: flex-start; border-top: .2mm solid #d3e4ee; border-bottom: .8mm solid var(--c); padding-bottom: 1.4mm; }
+.slips :is([data-n="2"], [data-n="3"]) span { margin-top: 1.4mm; }
+.slips [data-n="2"] { left: -9.5mm; bottom: -6.4mm; rotate: 4deg; } .slips [data-n="3"] { right: -9.5mm; bottom: -6mm; rotate: -5deg; }
+
+/* 4 つのサービス */
+.svc { top: 93mm; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5.5mm; }
+.svc > div { position: relative; }
+.svc h2 { display: flex; align-items: center; gap: 2.2mm; font-size: 10.2pt; font-weight: 900; line-height: 1.25; } .svc h2 small { display: block; margin-top: .4mm; font: 500 7pt/1.2 var(--en); color: var(--c); }
+.svc p { margin-top: 1.8mm; font-size: 7.6pt; line-height: 1.68; color: var(--ink2); }
+
+.join { top: 119.6mm; display: flex; align-items: center; justify-content: space-between; height: 11.6mm; padding: 0 5mm; border-radius: 3mm; background: #eef7fd; }
+.join h2 { font-size: 8.1pt; font-weight: 900; line-height: 1.5; } .join h2 span { display: block; white-space: nowrap; }
+.join ul { display: flex; gap: 6mm; } .join li { display: flex; align-items: center; gap: 1.8mm; font-size: 7.2pt; line-height: 1.5; } .two span { display: block; white-space: nowrap; }
+.pair { flex: none; display: flex; align-items: center; } .pair .mark { width: 4.9mm; height: 4.9mm; border-radius: 50%; } .pair .mark svg { width: 2.9mm; height: 2.9mm; } .pair s { width: 1.5mm; height: .3mm; background: #8fb6ca; }
+
+/* 3 つのセット */
+.plans { top: 136.8mm; }
+.plans table { position: relative; width: 100%; border-collapse: collapse; table-layout: fixed; }
+.plans .c0 { width: 35mm; }
+.main-bg { position: absolute; top: -1.6mm; bottom: -1.6mm; left: 84mm; width: 49mm; border-radius: 3.4mm; background: linear-gradient(200deg, #1f6f98 0, #0c4260 26%, #072c43 58%, #04192a 100%) #06283d; }
+.plans th, .plans td { vertical-align: middle; text-align: center; font-weight: 500; }
+.plans thead th { height: 24mm; padding: 0 1mm 1.8mm; vertical-align: bottom; line-height: 1.4; }
+.plans thead th > * { display: block; }
+.corner { text-align: left !important; padding-left: 0 !important; } .corner b { font-size: 12pt; font-weight: 900; } .corner span { font-size: 7pt; color: var(--mute); }
+.plans em { position: relative; display: inline-block !important; margin-bottom: .8mm; padding: 0 2.6mm; border-radius: 5mm; background: #bae6fd; color: #06324a; font-size: 6.8pt; font-weight: 700; }
+.name { font-size: 12pt; font-weight: 900; line-height: 1.3; } .who { font-size: 7pt; color: var(--mute); }
+.price { margin-top: .8mm; font-size: 8.6pt; font-weight: 700; } .price b { margin-right: .5mm; font: 700 20pt/1.05 var(--en); letter-spacing: -.005em; } .ex { font-size: 6.9pt; color: var(--mute); }
+.plans tbody th { padding: 0; text-align: left; } .plans tbody th > span { vertical-align: middle; font-size: 8.4pt; font-weight: 700; } .plans tbody th small { display: block; font-size: 6.6pt; line-height: 1.4; color: var(--mute); }
+.plans tbody th > div { display: flex; align-items: center; gap: 2mm; } .plans tbody th p b { display: block; font-size: 8.6pt; line-height: 1.35; } .plans tbody th p small { line-height: 1.35; } .plans tbody .mark { width: 6.4mm; height: 6.4mm; border-radius: 2mm; } .plans tbody .mark svg { width: 3.7mm; height: 3.7mm; }
+.plans tbody tr > * { height: 9.1mm; border-top: .2mm solid var(--line); }
+.plans tbody td { padding: 0 1.5mm; line-height: 1.4; } .plans td b { display: block; font-size: 9pt; } .plans td small { display: block; font-size: 6.7pt; line-height: 1.45; color: var(--mute); } .plans td small span { display: inline-block; } .plans td small span + wbr + span::before { content: '・'; }
+.plans .m { color: #fff; } .plans thead .m .who, .plans thead .m .ex, .plans td.m small { color: #a9cbdd; } .plans tbody .m { border-color: #23526c; }
+.plans .save > *, .plans .year > * { height: 6.6mm; } .plans .year th > span { display: block; line-height: 1.3; } .plans .save b { font-size: 8.4pt; color: #0b7a4d; } .plans .save .m b { color: #a7f3cf; } .plans .year b { font: 700 8.6pt/1 var(--en); }
+
+/* 使い始めるまで・決まり */
+.how { top: 218.8mm; display: grid; grid-template-columns: 70mm 1fr; gap: 9mm; }
+.how h2 { padding-bottom: 1.2mm; border-bottom: .35mm solid var(--ink); font-size: 9.4pt; font-weight: 900; line-height: 1.4; }
+.steps ol { counter-reset: n; margin-top: 1.4mm; } .steps li { position: relative; counter-increment: n; padding: .7mm 0 .7mm 7.4mm; font-size: 7.6pt; line-height: 1.55; } .steps li::before { content: counter(n); position: absolute; left: 0; top: 1.1mm; display: grid; place-items: center; width: 5mm; height: 5mm; border-radius: 50%; background: #0284c7; color: #fff; font: 900 7.8pt/1 'Zen Kaku Gothic New'; padding-bottom: .1mm; } .steps b { display: block; font-size: 8.4pt; } .steps span { color: var(--ink2); }
+.rules ul { margin-top: 1.6mm; } .rules li { position: relative; padding: .4mm 0 .4mm 3mm; font-size: 7.3pt; line-height: 1.55; color: var(--ink2); } .rules li::before { content: ''; position: absolute; left: .3mm; top: 2.1mm; width: 1mm; height: 1mm; border-radius: 50%; background: #0ea5e9; }
+
+/* 下 */
+footer { bottom: 13.4mm; height: 24mm; display: grid; grid-template-columns: 20.8mm 46mm 49mm 1fr; align-items: center; gap: 4.6mm; padding: 0 5mm 0 1.6mm; border-radius: 3.4mm; color: #fff; background: linear-gradient(100deg, #04192a 0, #06283d 38%, #0a3a55 72%, #1f6f98 100%) #06283d; }
+.qr { display: block; width: 20.8mm; height: 20.8mm; padding: 2.3mm; border-radius: 2.2mm; background: #fff; } .qr svg { display: block; width: 100%; height: 100%; }
+footer p { font-size: 7.4pt; font-weight: 700; color: #bfe3f6; line-height: 1.5; } footer a b { display: block; font: 700 12pt/1.35 var(--en); letter-spacing: -.01em; } footer small { display: block; font-size: 6.7pt; line-height: 1.5; color: #a9cbdd; } .ask > a:last-child { font: 500 8pt/1.5 var(--en); }
+.co { justify-self: end; text-align: right; font-size: 7.4pt; line-height: 1.6; } .co b { display: block; font-size: 9pt; white-space: nowrap; } .co span { display: block; color: #cfe6f2; white-space: nowrap; } .co a { font: 500 7.6pt/1.5 var(--en); color: #cfe6f2; }
+.note { position: absolute; left: 14mm; right: 14mm; bottom: 5.6mm; font-size: 6.3pt; line-height: 1.5; color: var(--mute); } .note span { display: block; }

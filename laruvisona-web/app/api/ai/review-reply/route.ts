@@ -72,7 +72,7 @@ ${industry ? `- 業種: ${industry}` : ''}
 
     const text = claudeText(msg);
     const match = text.match(/\{[\s\S]*\}/);
-    if (!match) return NextResponse.json({ error: 'Parse failed' }, { status: 500 });
+    if (!match) return NextResponse.json({ error: 'AI の答えを読み取れませんでした。もう一度お試しください' }, { status: 500 });
 
     const parsed = JSON.parse(match[0]) as { replies: string[] };
     return NextResponse.json(parsed);

@@ -48,6 +48,13 @@
 .ls-start-logo strong {
   color: var(--ls-blue);
 }
+.ls-start-logo img {
+  align-self: center;
+  width: auto;
+  height: 28px;
+  max-width: 180px;
+  object-fit: contain;
+}
 .ls-start-logo > span {
   margin-left: 12px;
   font-size: 11px;

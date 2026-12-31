@@ -37,7 +37,7 @@ export async function openPaymentsConnect(req: Request, ctx: HpContext): Promise
     const code = e instanceof LarubotApiError ? e.code : 'network';
     console.error('[laru/payments/connect] Stripe の登録の画面を開けません', code);
     if (e instanceof LarubotApiError) {
-      if (e.status === 401) return NextResponse.json({ error: 'Unauthorized', code }, { status: 401, headers: NO_STORE });
+      if (e.status === 401) return NextResponse.json({ error: 'ログインが必要です', code }, { status: 401, headers: NO_STORE });
       if (e.status === 403) return NextResponse.json({ error: 'この操作は、会社の管理者だけができます', code: 'perm_admin_required' }, { status: 403, headers: NO_STORE });
       if (e.status === 404) return NextResponse.json({ error: 'company_not_found' }, { status: 404, headers: NO_STORE });
       if (e.status === 429 || e.status === 503) {

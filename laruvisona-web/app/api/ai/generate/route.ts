@@ -144,7 +144,7 @@ ${areaGuide}
     const rawText = claudeText(message);
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
-      return NextResponse.json({ error: 'AI response parse failed' }, { status: 500 });
+      return NextResponse.json({ error: 'AI の答えを読み取れませんでした。もう一度お試しください' }, { status: 500 });
     }
 
     const generated = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
@@ -165,6 +165,6 @@ ${areaGuide}
     return NextResponse.json({ generated });
   } catch (e) {
     console.error('AI generate error:', e);
-    return NextResponse.json({ error: 'AI generation failed' }, { status: 500 });
+    return NextResponse.json({ error: 'AI が作れませんでした。もう一度お試しください' }, { status: 500 });
   }
 }

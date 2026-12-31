@@ -89,7 +89,7 @@ function InvalidInvite() {
         <CircleX className="mx-auto mb-4 h-10 w-10 text-red-500" aria-hidden="true" />
         <h1 className="text-lg font-bold text-gray-900 mb-2">招待リンクが無効です</h1>
         <p className="text-gray-500 text-sm mb-6">このリンクは期限切れか、すでに使用されています。</p>
-        <Link href="/laruHP/dashboard" className="text-sky-600 hover:text-sky-500 text-sm transition-colors">ダッシュボードへ →</Link>
+        <Link href="/laruHP/dashboard" className="text-sky-600 hover:text-sky-500 text-sm transition-colors">ホームへ →</Link>
       </div>
     </div>
   );

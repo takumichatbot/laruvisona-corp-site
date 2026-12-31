@@ -40,7 +40,7 @@ test('一覧：数字・クライアント名が先・公開の状態と並べ�
   const sc = await hpRegistry.screen('hp.agency', env);
   assert.deepEqual((sc.blocks[0] as Extract<Block, { type: 'stats' }>).items.map((i) => [i.label, i.value]), [['クライアント', '2'], ['公開中', '1'], ['累計の訪問', '420'], ['問い合わせ', '6']]);
   const list = sc.blocks.find((b) => b.type === 'list') as Extract<Block, { type: 'list' }>;
-  assert.deepEqual(list.items.map((r) => [r.title, r.badge?.text]), [['山田商店', '公開中'], ['サイト2', '下書き']]);
+  assert.deepEqual(list.items.map((r) => [r.title, r.badge?.text]), [['山田商店', '公開中'], ['サイト2', '非公開']]);
   assert.equal(list.items[0].sub, 'サイト1・訪問 120・問い合わせ 5（未読 2）', 'クライアント名があれば、サイト名と数字を下に');
   assert.match(list.items[1].sub ?? '', /\/hp\/s2・訪問 300・問い合わせ 1$/, 'クライアント名が無ければ、公開の URL と数字を下に');
   assert.equal(list.items[0].meta, '12/15', '右は最後に直した日だけ（短く）');
@@ -87,10 +87,10 @@ test('ブランドと管理画面のドメイン：admin だけ保存・空は�
   const sc = await hpRegistry.screen('hp.agency.brand', env);
   const forms = sc.blocks.filter((b) => b.type === 'form') as Array<Extract<Block, { type: 'form' }>>;
   assert.deepEqual(forms.map((f) => f.id), ['brand', 'domain']);
-  assert.deepEqual(forms[0].fields.map((f) => f.key), ['brand_name', 'logo_url', 'accent', 'builder_logo_url']);
+  assert.deepEqual(forms[0].fields.map((f) => f.key), ['brand_name', 'logo_url', 'accent']);
   assert.equal((sc.blocks.find((b) => b.type === 'copy') as Extract<Block, { type: 'copy' }>).text, 'laru.onrender.com');
-  await hpRegistry.run('agency.brand', 'PATCH', op(env, { brand_name: '△△制作所', logo_url: null, accent: '#112233', builder_logo_url: 'https://example.com/b.png' }));
-  assert.deepEqual(calls.find((c) => c.m === 'PATCH')?.b, { brand_name: '△△制作所', logo_url: '', accent: '#112233', builder_logo_url: 'https://example.com/b.png' });
+  await hpRegistry.run('agency.brand', 'PATCH', op(env, { brand_name: '△△制作所', logo_url: null, accent: '#112233' }));
+  assert.deepEqual(calls.find((c) => c.m === 'PATCH')?.b, { brand_name: '△△制作所', logo_url: '', accent: '#112233' });
   const d = await hpRegistry.run('agency.domain', 'PUT', op(env, { domain: ' admin2.example.com ' }));
   assert.equal(d.message, 'admin2.example.com を保存しました。DNS に CNAME を設定してください。');
   assert.deepEqual(calls.find((c) => c.m === 'PUT')?.b, { domain: 'admin2.example.com' });

@@ -72,7 +72,7 @@ export async function POST(req: Request) {
     .select(laru ? 'name, company_public_id, settings_json, slug, custom_domain' : 'name, user_id, settings_json, slug, custom_domain')
     .eq('id', siteId).eq('published', true).maybeSingle<{ name: string; user_id?: string; company_public_id?: string; settings_json: unknown; slug: string | null; custom_domain: string | null }>();
   if (siteError) return NextResponse.json({ error: 'ショップを確認できません' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   let merchant: { account_id: string };
   if (laru) {
     // 会社の口座（larubot）。読めないときは、買わせない（どこへ入金されるか分からないため）

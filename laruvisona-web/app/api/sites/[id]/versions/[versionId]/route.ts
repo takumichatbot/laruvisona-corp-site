@@ -19,7 +19,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   // Verify site ownership
   const { data: site, error: siteError } = await supabase.from('sites').select('id, settings_json').eq('id', id).eq(owner.column, owner.value).single();
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   // Get version data
   const { data: version, error: versionError } = await supabase
@@ -30,7 +30,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     .single();
 
   if (versionError && versionError.code !== 'PGRST116') return NextResponse.json({ error: '履歴を確認できませんでした' }, { status: 503 });
-  if (!version) return NextResponse.json({ error: 'Version not found' }, { status: 404 });
+  if (!version) return NextResponse.json({ error: 'その版が見つかりません' }, { status: 404 });
 
   // Restore
   const { data: restored, error } = await supabase

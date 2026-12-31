@@ -8,7 +8,10 @@ import AppShell from '@/components/laruhp/AppShell';
 import ContactReplies from '@/components/ContactReplies';
 import RosterCard from '@/components/RosterCard';
 import { customerItems, followAt, followDay, followOver } from '@/lib/contact-contract';
+import { saveCsv } from '@/lib/csv';
+import { contactRows } from '@/lib/contacts-csv';
 import { linkedInbox } from '@/lib/site-form';
+import { REPLY_TEMPLATES_KEY } from '@/lib/reply-templates';
 
 type CrmStatus = 'new' | 'in_progress' | 'done' | 'lost';
 
@@ -43,13 +46,6 @@ const STATUS_CONFIG: Record<CrmStatus, { label: string; color: string; bg: strin
 };
 
 const PRESET_TAGS = ['見込み客', '既存顧客', 'VIP', '要フォロー', 'クレーム', '提携候補'];
-
-const DEFAULT_REPLY_TEMPLATES = [
-  { id: '1', label: '初回返信', body: 'お問い合わせいただきありがとうございます。内容を確認しご連絡いたします。' },
-  { id: '2', label: '予約確定', body: 'ご予約いただきありがとうございます。日時を確定しました。ご不明な点はお気軽にご連絡ください。' },
-  { id: '3', label: 'フォロー', body: '先日はお問い合わせいただきありがとうございました。その後いかがでしょうか？' },
-];
-const REPLY_TEMPLATES_KEY = 'laruHP_contacts_reply_templates';
 
 function timeAgo(dateStr: string) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -145,12 +141,9 @@ export default function ContactsPage() {
   const [newContactToast, setNewContactToast] = useState<string | null>(null);
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [aiSummarizing, setAiSummarizing] = useState(false);
-  const [showTemplateDropdown, setShowTemplateDropdown] = useState(false);
+  const [aiFailed, setAiFailed] = useState('');
+  const [copied, setCopied] = useState(false);
   const [newNoteEntry, setNewNoteEntry] = useState('');
-  const [replyTemplates, setReplyTemplates] = useState(() => {
-    if (typeof window === 'undefined') return DEFAULT_REPLY_TEMPLATES;
-    try { return JSON.parse(localStorage.getItem(REPLY_TEMPLATES_KEY) || 'null') || DEFAULT_REPLY_TEMPLATES; } catch { return DEFAULT_REPLY_TEMPLATES; }
-  });
 
   const router = useRouter();
   const supabase = createClient();
@@ -168,7 +161,7 @@ export default function ContactsPage() {
 
   const openDetail = useCallback(async (c: Contact) => {
     setSelected(c);
-    setAiSummary(null);
+    setAiSummary(null); setAiFailed(''); setCopied(false); setNewNoteEntry('');
     setEditStatus((c.crm_status as CrmStatus) || 'new');
     setEditTags(c.crm_tags || []);
     setEditNote(c.crm_note || '');
@@ -186,7 +179,7 @@ export default function ContactsPage() {
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) { router.push('/laruHP/auth/login'); return; }
-        const [cRes, sRes] = await Promise.all([fetch('/api/contacts'), fetch('/api/sites')]);
+        const [cRes, sRes] = await Promise.all([fetch('/api/contacts?limit=1000'), fetch('/api/sites')]);
         if (!cRes.ok || !sRes.ok) throw Error();
         const { contacts: c, roster: open } = await cRes.json();
         const { sites: s } = await sRes.json();
@@ -197,7 +190,7 @@ export default function ContactsPage() {
         const one = ((c || []) as Contact[]).find(x => x.id === wantedId);
         if (one) void openDetail(one);
       } catch {
-        setActionError('問い合わせを読み込めませんでした。時間をおいて再読み込みしてください');
+        setActionError('問い合わせを読み込めませんでした。通信を確かめて、もう一度開いてください');
       } finally {
         setLoading(false);
       }
@@ -223,21 +216,11 @@ export default function ContactsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sites]);
 
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
-      const idx = parseInt(e.key) - 1;
-      if (idx < 0 || idx >= Math.min(3, replyTemplates.length)) return;
-      e.preventDefault();
-      const t = replyTemplates[idx];
-      if (t) setNewNoteEntry(n => n ? n + '\n' + t.body : t.body);
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [replyTemplates, setNewNoteEntry]);
-
+  /** 対応の記録を保存する。書きかけのメモも、日時を付けて一緒に残す（「メモに足す」を押し忘れても消えないように） */
   const saveCrm = async () => {
-    if (!selected) return;
+    if (!selected || saving) return;
+    const entry = newNoteEntry.trim() ? `[${new Date().toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}] ${newNoteEntry.trim()}` : '';
+    const note = entry ? (editNote ? `${entry}\n---\n${editNote}` : entry) : editNote;
     setSaving(true);
     setSaveMsg('');
     setSaveFailed(false);
@@ -250,14 +233,15 @@ export default function ContactsPage() {
           id: selected.id,
           crm_status: editStatus,
           crm_tags: editTags,
-          crm_note: editNote,
+          crm_note: note,
           crm_followup_at: followup,
         }),
       });
       if (!res.ok) throw Error();
-      const updated = { ...selected, crm_status: editStatus, crm_tags: editTags, crm_note: editNote, crm_followup_at: followup };
+      const updated = { ...selected, crm_status: editStatus, crm_tags: editTags, crm_note: note, crm_followup_at: followup };
       setContacts(prev => prev.map(c => c.id === selected.id ? updated : c));
       setSelected(updated);
+      setEditNote(note); setNewNoteEntry('');
       setSaveMsg('保存しました');
     } catch {
       setSaveFailed(true);
@@ -297,18 +281,17 @@ export default function ContactsPage() {
 
   const handleAiSummarize = async (message: string) => {
     setAiSummarizing(true);
-    setAiSummary(null);
+    setAiSummary(null); setAiFailed('');
     try {
       const res = await fetch('/api/ai/summarize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: message }),
       });
-      if (res.ok) {
-        const d = await res.json() as { summary?: string };
-        setAiSummary(d.summary || null);
-      }
-    } catch { /* ignore */ }
+      const d = await res.json().catch(() => ({})) as { summary?: string; error?: string };
+      if (res.ok && d.summary) setAiSummary(d.summary);
+      else setAiFailed(d.error || '要約できませんでした。時間をおいて、もう一度お試しください');
+    } catch { setAiFailed('要約できませんでした。通信を確かめて、もう一度お試しください'); }
     setAiSummarizing(false);
   };
 
@@ -347,43 +330,18 @@ export default function ContactsPage() {
     setCheckedIds(new Set(ids.filter(id => !saved.has(id))));
   };
 
-  const [lastExportedAt] = useState<string | null>(() =>
-    typeof window !== 'undefined' ? localStorage.getItem('laruHP_contacts_last_export') : null
-  );
   const [exportDone, setExportDone] = useState(false);
 
   const exportCsv = () => {
     // 項目を自分で決めた欄の、そのほかの項目（会社名・ご希望のメニューなど）は、うしろに列を足す
-    const labels = [...new Set(filtered.flatMap(c => customerItems(c.extra_fields).map(x => x.label)))].slice(0, 60);
-    // タグとメモ：名簿に移した分は、名簿が正しいので出さない。HP に残っている分があるときだけ、列を付ける
-    const own = filtered.some(c => !c.roster && ((c.crm_tags || []).length || c.crm_note));
-    const rows = [
-      ['日時', '種別', 'サイト', '名前', 'メール', '電話', '内容', 'ステータス', ...(own || !roster ? ['タグ', 'メモ'] : []), ...labels],
-      ...filtered.map(c => [
-        new Date(c.created_at).toLocaleString('ja-JP'),
-        c.type === 'booking' ? '予約' : '問い合わせ',
-        siteName(c.site_id),
-        c.name, c.email, c.phone || '',
-        (c.message || '').replace(/\n/g, ' '),
-        c.crm_status ? STATUS_CONFIG[c.crm_status as CrmStatus]?.label ?? c.crm_status : '新規',
-        ...(own || !roster ? [c.roster ? '' : (c.crm_tags || []).join('|'), c.roster ? '' : (c.crm_note || '').replace(/\n/g, ' ')] : []),
-        ...labels.map(l => customerItems(c.extra_fields).filter(x => x.label === l).map(x => x.value).join(' / ').replace(/\n/g, ' ')),
-      ]),
-    ];
-    const csv = '﻿' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    a.download = `contacts_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    const now = new Date().toISOString();
-    localStorage.setItem('laruHP_contacts_last_export', now);
+    const rows = contactRows(filtered, {
+      site: c => siteName(c.site_id), memo: !roster,
+      status: c => (c.crm_status ? STATUS_CONFIG[c.crm_status as CrmStatus]?.label ?? c.crm_status : '新規'),
+    });
+    saveCsv(`contacts_${new Date().toISOString().slice(0, 10)}.csv`, rows);
     setExportDone(true);
     setTimeout(() => setExportDone(false), 2000);
   };
-
-  const exportOverdue = lastExportedAt
-    ? (Date.now() - new Date(lastExportedAt).getTime()) > 30 * 86400000
-    : contacts.length > 0;
 
   const siteName = (id: string) => sites.find(s => s.id === id)?.name || '—';
 
@@ -411,7 +369,8 @@ export default function ContactsPage() {
   const replyBox = selected && (
       <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-3">
         <h3 className="text-xs font-bold text-gray-500">メールで返信する</h3>
-        <ContactReplies key={selected.id} contact={selected} templates={replyTemplates}
+        <ContactReplies key={selected.id} contact={selected} site={sites.find(s => s.id === selected.site_id)}
+          onTemplates={(id, list) => setSites(prev => prev.map(s => (s.id === id ? { ...s, settings_json: { ...(s.settings_json as Record<string, unknown> | null ?? {}), [REPLY_TEMPLATES_KEY]: list } } : s)))}
           onSent={(d) => {
             const next = { ...(d.extra_fields ? { extra_fields: d.extra_fields as Record<string, string> } : {}), ...(d.crm_status ? { crm_status: d.crm_status as CrmStatus } : {}), read: true };
             setContacts(prev => prev.map(c => (c.id === selected.id ? { ...c, ...next } : c)));
@@ -423,8 +382,8 @@ export default function ContactsPage() {
 
   return (
     <AppShell
-      title="問い合わせ管理"
-      lead="届いた連絡を、ここで読んで返します。"
+      title="問い合わせ"
+      lead="サイトに届いた問い合わせと予約を、ここで読んで返します。"
       unreadContacts={unreadCount}
       fill
       actions={<>{unreadCount > 0 && (
@@ -437,20 +396,14 @@ export default function ContactsPage() {
               if (id) { setFlashId(id); setTimeout(() => setFlashId(null), 1200); }
             }}
             className="bg-sky-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 hover:bg-sky-500 transition-colors"
-          >{unreadCount}未読</button>
+          >未読 {unreadCount}</button>
         )}
         
         <div className="relative flex-shrink-0">
           <button onClick={exportCsv} disabled={filtered.length === 0}
             className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border transition-colors disabled:opacity-30 disabled:cursor-not-allowed flex items-center gap-1 ${exportDone ? 'bg-green-50 border-green-200 text-green-600' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
-            {exportDone ? '出力完了' : filtered.length < contacts.length ? `絞込み結果CSV (${filtered.length}件)` : 'CSV出力'}
+            {exportDone ? '保存しました' : filtered.length < contacts.length ? `しぼった ${filtered.length} 件を表で保存（CSV）` : '表で保存（CSV）'}
           </button>
-          {exportOverdue && !exportDone && (
-            <>
-              <span className="absolute -top-1 -right-1 w-2 h-2 bg-amber-400 rounded-full" />
-              <p className="text-[9px] text-amber-600 mt-1 text-right whitespace-nowrap">30日以上未出力</p>
-            </>
-          )}
         </div></>}
     >
       {/* Realtime new contact toast */}
@@ -475,14 +428,14 @@ export default function ContactsPage() {
         {states(byStatus('lost') > 0).map(([key, cfg]) => (
           <button key={key} onClick={() => setStatusFilter(statusFilter === key ? '' : key)}
             aria-pressed={statusFilter === key}
-            aria-label={`${cfg.label}でフィルター: ${byStatus(key)}件`}
+            aria-label={`${cfg.label}だけを見る（${byStatus(key)} 件）`}
             className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold flex-shrink-0 transition-all ${statusFilter === key ? cfg.bg + ' ' + cfg.color : 'bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100'}`}>
             <span>{cfg.label}</span>
             <span className={`font-bold ${cfg.color}`}>{byStatus(key)}</span>
           </button>
         ))}
         <div className="flex-1" />
-        <span className="text-gray-400 text-xs self-center flex-shrink-0">計{contacts.length}件</span>
+        <span className="text-gray-400 text-xs self-center flex-shrink-0">{contacts.length >= 1000 ? '新しい 1,000 件まで' : `全部で ${contacts.length} 件`}</span>
       </div>
 
       {actionError && (
@@ -501,29 +454,21 @@ export default function ContactsPage() {
 
       {/* Insights bar */}
       {contacts.length > 0 && (() => {
-        const closed = byStatus('done') + byStatus('lost');
-        const closeRate = !roster && closed > 0 ? Math.round((byStatus('done') / closed) * 100) : null;
         const thisWeek = contacts.filter(c => Date.now() - new Date(c.created_at).getTime() < 7 * 86400000).length;
         const overdue = contacts.filter(late).length;
         return (
           <>
             <div className="flex gap-4 px-4 sm:px-6 py-2 border-b border-gray-200 bg-white overflow-x-auto flex-shrink-0">
-              {closeRate !== null && (
-                <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <span className="text-[10px] text-gray-500">成約率</span>
-                  <span className={`text-xs font-bold ${closeRate >= 50 ? 'text-green-600' : closeRate >= 30 ? 'text-amber-600' : 'text-gray-500'}`}>{closeRate}%</span>
-                </div>
-              )}
               <div className="flex items-center gap-1.5 flex-shrink-0">
-                <span className="text-[10px] text-gray-500">今週</span>
-                <span className="text-xs font-bold text-sky-600">+{thisWeek}</span>
+                <span className="text-[11px] text-gray-500">この 7 日</span>
+                <span className="text-xs font-bold text-sky-600">{thisWeek} 件</span>
               </div>
               {overdue > 0 && (
                 <button
                   onClick={() => setShowOverdueOnly(v => !v)}
                   className={`flex items-center gap-1.5 flex-shrink-0 px-2 py-0.5 rounded border transition-all ${showOverdueOnly ? 'bg-red-50 border-red-200 text-red-600' : 'border-transparent text-red-600 hover:bg-red-50'}`}
                 >
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold"><Clock3 size={12} aria-hidden="true" />フォロー期限超過 {overdue}件</span>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold"><Clock3 size={12} aria-hidden="true" />連絡する日が来ている分 {overdue} 件</span>
                 </button>
               )}
               {sites.length > 1 && (
@@ -565,7 +510,8 @@ export default function ContactsPage() {
           <div className="p-3 border-b border-gray-200 space-y-2">
             <input
               type="text"
-              placeholder="名前・メール・内容で検索..."
+              placeholder="名前・メール・内容でさがす"
+              aria-label="名前・メール・内容でさがす"
               value={searchQ}
               onChange={e => setSearchQ(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') listRef.current?.scrollTo({ top: 0, behavior: 'smooth' }); }}
@@ -574,12 +520,12 @@ export default function ContactsPage() {
             <div className="flex gap-2">
               <select value={siteFilter} onChange={e => setSiteFilter(e.target.value)}
                 className="flex-1 bg-white border border-gray-200 rounded px-2 py-1.5 text-[11px] text-gray-700 outline-none">
-                <option value="">全サイト</option>
+                <option value="">すべてのサイト</option>
                 {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
               <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)}
                 className="flex-1 bg-white border border-gray-200 rounded px-2 py-1.5 text-[11px] text-gray-700 outline-none">
-                <option value="">全種類</option>
+                <option value="">すべての種類</option>
                 <option value="contact">問い合わせ</option>
                 <option value="booking">予約</option>
               </select>
@@ -611,11 +557,11 @@ export default function ContactsPage() {
           {/* Bulk action toolbar */}
           {checkedIds.size > 0 && (
             <div className="flex items-center gap-2 px-4 py-2 bg-sky-50 border-b border-sky-200 flex-shrink-0 flex-wrap relative">
-              <span className="text-xs text-sky-700 font-semibold">{checkedIds.size}件選択中</span>
-              <button onClick={() => handleBulkStatus('done')} className="text-[10px] bg-green-50 border border-green-200 text-green-600 px-2 py-1 rounded font-bold hover:bg-green-100 transition-all">対応済みに</button>
-              <button onClick={() => handleBulkStatus('in_progress')} className="text-[10px] bg-amber-50 border border-amber-200 text-amber-600 px-2 py-1 rounded font-bold hover:bg-amber-100 transition-all">対応中に</button>
+              <span className="text-xs text-sky-700 font-semibold">{checkedIds.size} 件を選んでいます</span>
+              <button onClick={() => handleBulkStatus('done')} className="text-[10px] bg-green-50 border border-green-200 text-green-600 px-2 py-1 rounded font-bold hover:bg-green-100 transition-all">完了にする</button>
+              <button onClick={() => handleBulkStatus('in_progress')} className="text-[10px] bg-amber-50 border border-amber-200 text-amber-600 px-2 py-1 rounded font-bold hover:bg-amber-100 transition-all">対応中にする</button>
               {!roster && <div className="relative">
-                <button onClick={() => setShowBulkTagPicker(v => !v)} className="text-[10px] bg-purple-50 border border-purple-200 text-purple-600 px-2 py-1 rounded font-bold hover:bg-purple-100 transition-all">+ タグ付与</button>
+                <button onClick={() => setShowBulkTagPicker(v => !v)} className="text-[10px] bg-purple-50 border border-purple-200 text-purple-600 px-2 py-1 rounded font-bold hover:bg-purple-100 transition-all">タグを付ける</button>
                 {showBulkTagPicker && (
                   <div className="absolute top-full left-0 mt-1 z-10 bg-white border border-gray-200 rounded-xl p-2 shadow-xl flex flex-wrap gap-1 w-48">
                     {PRESET_TAGS.map(tag => (
@@ -632,9 +578,9 @@ export default function ContactsPage() {
                   window.location.href = `mailto:?bcc=${emails.join(',')}&subject=${subject}`;
                 }}
                 className="text-[10px] bg-sky-50 border border-sky-200 text-sky-600 px-2 py-1 rounded font-bold hover:bg-sky-100 transition-all"
-                title="メールアプリが開き、選択中のアドレスがBCCに入ります"
-              >一括メール</button>
-              <button onClick={() => setCheckedIds(new Set())} className="text-[10px] text-gray-400 hover:text-gray-700 ml-auto transition-colors">選択解除</button>
+                title="お使いのメールソフトが開きます。選んだ方のアドレスは BCC に入るので、ほかの方には見えません"
+              >メールソフトでまとめて書く</button>
+              <button onClick={() => setCheckedIds(new Set())} className="text-[10px] text-gray-400 hover:text-gray-700 ml-auto transition-colors">選ぶのをやめる</button>
             </div>
           )}
 
@@ -649,13 +595,13 @@ export default function ContactsPage() {
                   ref={el => { if (el) el.indeterminate = checkedIds.size > 0 && !filtered.every(c => checkedIds.has(c.id)); }}
                   onChange={e => setCheckedIds(e.target.checked ? new Set(filtered.map(c => c.id)) : new Set())}
                   className="w-4 h-4 rounded accent-sky-500 cursor-pointer flex-shrink-0"
-                  aria-label="全件選択"
+                  aria-label="すべて選ぶ"
                 />
-                <span className="text-[10px] text-gray-500">全選択</span>
+                <span className="text-[11px] text-gray-500">すべて選ぶ</span>
               </label>
               {(searchQ || siteFilter || typeFilter || statusFilter || showOverdueOnly) && (
                 <span className="text-[10px] text-gray-400 ml-auto">
-                  <span className="text-gray-700 font-semibold">{filtered.length}</span>件 / {contacts.length}件中
+                  {contacts.length} 件のうち <span className="text-gray-700 font-semibold">{filtered.length}</span> 件
                 </span>
               )}
             </div>
@@ -664,16 +610,16 @@ export default function ContactsPage() {
           {/* List */}
           <div ref={listRef} className="flex-1 overflow-y-auto">
             {loading ? (
-              <div className="p-6 text-center text-gray-400 text-sm">読み込み中...</div>
+              <div className="p-6 text-center text-gray-500 text-sm">読み込んでいます…</div>
             ) : filtered.length === 0 ? (
               <div className="p-6 text-center">
                 <Inbox size={30} aria-hidden="true" className="mx-auto mb-2 text-gray-600" />
-                <div className="text-gray-500 text-sm">{searchQ || statusFilter ? '該当なし' : 'まだ問い合わせがありません'}</div>
+                <div className="text-gray-500 text-sm">{searchQ || statusFilter || siteFilter || typeFilter || showOverdueOnly || tagFilter ? '条件に合う問い合わせは、ありません' : 'まだ問い合わせはありません'}</div>
                 {!searchQ && !statusFilter && !siteFilter && !typeFilter && (
                   <div className="mt-3 space-y-1">
-                    <p className="text-xs text-gray-400">HPにお問い合わせフォームを設置しましょう</p>
+                    <p className="text-xs text-gray-500">サイトに問い合わせの欄を置くと、届いた分がここに並びます。</p>
                     <Link href="/laruHP/studio" className="text-xs text-sky-600 hover:text-sky-700 underline underline-offset-2">
-                      ビルダーでフォームを追加 →
+                      制作スタジオで問い合わせの欄を足す
                     </Link>
                   </div>
                 )}
@@ -694,24 +640,26 @@ export default function ContactsPage() {
                       <span className={`w-2.5 h-2.5 rounded-full mt-1 flex-shrink-0 ${!c.read ? 'bg-blue-400 ring-2 ring-blue-400/30' : 'bg-transparent'}`} />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
-                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${cfg.bg} ${cfg.color}`}>{cfg.label}</span>
-                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${c.type === 'booking' ? 'bg-purple-50 text-purple-600' : 'bg-blue-50 text-blue-600'}`}>
+                          <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded border ${cfg.bg} ${cfg.color}`}>{cfg.label}</span>
+                          <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${c.type === 'booking' ? 'bg-purple-50 text-purple-600' : 'bg-blue-50 text-blue-600'}`}>
                             {c.type === 'booking' ? '予約' : '問い合わせ'}
                           </span>
-                          <span className="text-[10px] text-gray-400">{timeAgo(c.created_at)}</span>
+                          <span className="text-[11px] text-gray-500">{timeAgo(c.created_at)}</span>
                         </div>
-                        <div className={`text-sm truncate ${c.read ? 'text-gray-500' : 'text-gray-900 font-semibold'}`}>{c.name}</div>
-                        <div className="text-[11px] text-gray-400 truncate">{siteName(c.site_id)}</div>
+                        <div className={`text-sm truncate ${c.read ? 'text-gray-600' : 'text-gray-900 font-semibold'}`}>{c.name}</div>
+                        {/* 開かなくても、何の話かが分かるように、本文のはじめを出す。サイトの名前は、2 つ以上持っている会社だけ */}
+                        {c.message && <div className="text-xs text-gray-600 truncate">{c.message.replace(/\s+/g, ' ').slice(0, 80)}</div>}
+                        {sites.length > 1 && <div className="text-[11px] text-gray-500 truncate">{siteName(c.site_id)}</div>}
                         {!c.roster && (c.crm_tags || []).length > 0 && (
                           <div className="flex gap-1 mt-1 flex-wrap">
                             {(c.crm_tags || []).slice(0, 2).map(t => (
-                              <span key={t} className="text-[9px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">{t}</span>
+                              <span key={t} className="text-[11px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">{t}</span>
                             ))}
                           </div>
                         )}
                         {!c.roster && c.crm_followup_at && (
-                          <div className={`text-[9px] mt-1 ${late(c) ? 'text-red-600' : 'text-amber-600'}`}>
-                            <CalendarClock size={11} aria-hidden="true" /> フォロー: {new Date(c.crm_followup_at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}
+                          <div className={`text-[11px] mt-1 ${late(c) ? 'text-red-600' : 'text-amber-600'}`}>
+                            <CalendarClock size={11} aria-hidden="true" /> 次に連絡する日 {new Date(c.crm_followup_at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}
                           </div>
                         )}
                       </div>
@@ -739,7 +687,7 @@ export default function ContactsPage() {
                     {STATUS_CONFIG[(selected.crm_status as CrmStatus) || 'new'].label}
                   </span>
                   <span className={`text-xs font-bold px-2 py-1 rounded ${selected.type === 'booking' ? 'bg-purple-50 text-purple-600' : 'bg-blue-50 text-blue-600'}`}>
-                    {selected.type === 'booking' ? '予約リクエスト' : 'お問い合わせ'}
+                    {selected.type === 'booking' ? '予約' : '問い合わせ'}
                   </span>
                   <span className="text-gray-400 text-xs">{new Date(selected.created_at).toLocaleString('ja-JP')}</span>
                 </div>
@@ -754,7 +702,7 @@ export default function ContactsPage() {
                     ].map(([label, value]) => (
                       <tr key={label} className="border-b border-gray-100">
                         <td className="py-2.5 pr-4 text-gray-500 w-24 font-medium text-xs">{label}</td>
-                        <td className="py-2.5 text-gray-900 text-sm">{value}</td>
+                        <td className="py-2.5 text-gray-900 text-sm">{label === '電話番号' && selected.phone ? <a href={`tel:${selected.phone.replace(/[^\d+]/g, '')}`} className="text-sky-700 hover:underline underline-offset-2">{value}</a> : value}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -767,7 +715,7 @@ export default function ContactsPage() {
                       <div className="mt-3 pt-3 border-t border-gray-200">
                         {aiSummary ? (
                           <div>
-                            <p className="flex items-center gap-1 text-[10px] text-sky-600 font-semibold mb-1"><Sparkles size={11} aria-hidden="true" /> AI要約</p>
+                            <p className="flex items-center gap-1 text-[10px] text-sky-600 font-semibold mb-1"><Sparkles size={11} aria-hidden="true" /> AI の要約</p>
                             <p className="text-xs text-gray-600">{aiSummary}</p>
                           </div>
                         ) : (
@@ -777,10 +725,11 @@ export default function ContactsPage() {
                             className="text-[10px] text-sky-600 hover:text-sky-700 font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             {aiSummarizing ? (
-                              <><svg className="animate-spin" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>要約中...</>
-                            ) : <span className="inline-flex items-center gap-1"><Sparkles size={11} aria-hidden="true" />AIで要約</span>}
+                              <><svg className="animate-spin" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>要約しています…</>
+                            ) : <span className="inline-flex items-center gap-1"><Sparkles size={11} aria-hidden="true" />AI で要約する</span>}
                           </button>
                         )}
+                        {aiFailed && <p role="alert" className="mt-2 text-xs text-red-600">{aiFailed}</p>}
                       </div>
                     )}
                   </div>
@@ -806,7 +755,8 @@ export default function ContactsPage() {
                 )}
               </div>
 
-              {selected.roster && replyBox}
+              {/* アプリと同じ順：内容 → 返す → 記録 → 削除 */}
+              {replyBox}
               {selected.roster ? (
                 <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-5">
                   <section aria-label="この問い合わせ">
@@ -829,11 +779,11 @@ export default function ContactsPage() {
 
                 {/* Status */}
                 <div>
-                  <label className="text-xs text-gray-500 mb-2 block">ステータス</label>
+                  <p className="text-xs text-gray-500 mb-2">対応状態</p>
                   <div className="flex gap-2 flex-wrap">
                     {(Object.entries(STATUS_CONFIG) as [CrmStatus, typeof STATUS_CONFIG[CrmStatus]][]).map(([key, cfg]) => (
                       <button key={key} onClick={() => setEditStatus(key)}
-                        className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-all ${editStatus === key ? cfg.bg + ' ' + cfg.color : 'bg-transparent border-gray-200 text-gray-400 hover:border-gray-300'}`}>
+                        className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-all ${editStatus === key ? cfg.bg + ' ' + cfg.color : 'bg-transparent border-gray-200 text-gray-600 hover:border-gray-300'}`}>
                         {cfg.label}
                       </button>
                     ))}
@@ -842,7 +792,7 @@ export default function ContactsPage() {
 
                 {/* Tags */}
                 <div>
-                  <label className="text-xs text-gray-500 mb-2 block">タグ</label>
+                  <p className="text-xs text-gray-500 mb-2">タグ</p>
                   <div className="flex gap-2 flex-wrap">
                     {PRESET_TAGS.map(tag => (
                       <button key={tag} onClick={() => toggleTag(tag)}
@@ -855,27 +805,26 @@ export default function ContactsPage() {
 
                 {/* Follow-up date */}
                 <div>
-                  <label className="text-xs text-gray-500 mb-2 block">フォローアップ日</label>
-                  <input type="date" value={editFollowup} onChange={e => setEditFollowup(e.target.value)}
+                  <label htmlFor="contact-follow" className="text-xs text-gray-500 mb-2 block">次に連絡する日</label>
+                  <input id="contact-follow" type="date" value={editFollowup} onChange={e => setEditFollowup(e.target.value)}
                     className={inputCls + ' text-xs'} />
                   <div className="flex items-center gap-2 mt-1.5">
                     <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg p-1">
-                      <span className="text-[9px] text-gray-500 font-semibold px-1">クイック</span>
                       {[3, 7, 14].map(d => {
                         const date = new Date(); date.setDate(date.getDate() + d);
                         const val = date.toISOString().split('T')[0];
                         return (
                           <button key={d} onClick={() => setEditFollowup(val)}
-                            className="text-[10px] font-bold text-sky-600 bg-sky-50 hover:bg-sky-50 px-2 py-0.5 rounded-md transition-all">
-                            +{d}日
+                            className="text-xs font-bold text-sky-700 bg-sky-50 hover:bg-sky-100 px-2.5 py-1 rounded-md transition-all">
+                            {d} 日後
                           </button>
                         );
                       })}
                     </div>
                     {editFollowup && (
                       <button onClick={() => setEditFollowup('')}
-                        className="text-[10px] font-semibold text-gray-500 border border-gray-200 bg-white hover:bg-gray-50 px-2 py-0.5 rounded transition-all">
-                        クリア
+                        className="text-xs font-semibold text-gray-600 border border-gray-200 bg-white hover:bg-gray-50 px-2.5 py-1 rounded transition-all">
+                        消す
                       </button>
                     )}
                   </div>
@@ -883,52 +832,7 @@ export default function ContactsPage() {
 
                 {/* Note timeline */}
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-xs text-gray-500">対応履歴</label>
-                    <div className="relative">
-                      <button
-                        onClick={() => setShowTemplateDropdown(v => !v)}
-                        className="text-[10px] text-sky-600 border border-sky-200 bg-sky-50 hover:bg-sky-50 px-2 py-1 rounded-lg transition-all font-semibold"
-                      >
-                        テンプレートから挿入
-                      </button>
-                      {showTemplateDropdown && (
-                        <div className="absolute right-0 top-7 z-30 w-64 bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden">
-                          {replyTemplates.map((t: { id: string; label: string; body: string }, idx: number) => (
-                            <button
-                              key={t.id}
-                              onClick={() => { setNewNoteEntry(n => n ? n + '\n' + t.body : t.body); setShowTemplateDropdown(false); }}
-                              className="w-full text-left px-3 py-2.5 hover:bg-gray-50 transition-colors border-b border-gray-100 last:border-0 flex items-start justify-between gap-2"
-                            >
-                              <div className="flex-1 min-w-0">
-                                <div className="text-xs font-semibold text-gray-900">{t.label}</div>
-                                <div className="text-[10px] text-gray-500 mt-0.5 line-clamp-2">{t.body}</div>
-                              </div>
-                              {idx < 3 && (
-                                <kbd className="text-[9px] text-gray-400 bg-gray-100 border border-gray-200 px-1 py-0.5 rounded font-mono flex-shrink-0 mt-0.5">
-                                  ⌘{idx + 1}
-                                </kbd>
-                              )}
-                            </button>
-                          ))}
-                          <button
-                            onClick={() => {
-                              const label = prompt('テンプレート名');
-                              const body = prompt('テンプレート本文');
-                              if (!label || !body) return;
-                              const updated = [...replyTemplates, { id: Date.now().toString(), label, body }];
-                              setReplyTemplates(updated);
-                              localStorage.setItem(REPLY_TEMPLATES_KEY, JSON.stringify(updated));
-                              setShowTemplateDropdown(false);
-                            }}
-                            className="w-full text-left px-3 py-2 text-[10px] text-sky-600 hover:bg-sky-50 transition-colors font-semibold"
-                          >
-                            ＋ テンプレートを追加
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  <p className="mb-2 text-xs text-gray-500">メモ</p>
                   {/* Timeline bubbles */}
                   {editNote && (
                     <div className="mb-3 space-y-2 max-h-40 overflow-y-auto">
@@ -939,8 +843,8 @@ export default function ContactsPage() {
                         return (
                           <div key={i} className={`border rounded-xl px-3 py-2 ${i === 0 ? 'bg-sky-50 border-sky-200' : 'bg-gray-50 border-gray-200'}`}>
                             <div className="flex items-center gap-1.5 mb-1">
-                              {i === 0 && <span className="text-[8px] font-bold text-sky-600 bg-sky-100 px-1.5 py-0.5 rounded-full">最新</span>}
-                              {ts && <p className="text-[9px] text-gray-400">{ts}</p>}
+                              {i === 0 && <span className="text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded-full">最新</span>}
+                              {ts && <p className="text-[11px] text-gray-500">{ts}</p>}
                             </div>
                             <p className="text-xs text-gray-700 whitespace-pre-wrap">{text}</p>
                           </div>
@@ -954,50 +858,37 @@ export default function ContactsPage() {
                       value={newNoteEntry}
                       onChange={e => setNewNoteEntry(e.target.value)}
                       rows={2}
-                      placeholder="新しい対応内容を追加..."
+                      aria-label="メモを足す"
+                      placeholder="対応の内容・次にすること"
                       className={inputCls + ' resize-none flex-1'}
                     />
-                    <button
-                      onClick={() => {
-                        if (!newNoteEntry.trim()) return;
-                        const ts = new Date().toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-                        const entry = `[${ts}] ${newNoteEntry.trim()}`;
-                        setEditNote(prev => prev ? entry + '\n---\n' + prev : entry);
-                        setNewNoteEntry('');
-                      }}
-                      className="flex-shrink-0 text-xs bg-sky-600 hover:bg-sky-500 text-white font-bold px-3 rounded-xl transition-colors"
-                    >
-                      追加
-                    </button>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3">
                   <button onClick={saveCrm} disabled={saving}
                     className="bg-sky-600 hover:bg-sky-500 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-                    {saving ? '保存中...' : '保存'}
+                    {saving ? '保存しています…' : '保存する'}
                   </button>
                   {saveMsg && <span role={saveFailed ? 'alert' : 'status'} className={`${saveFailed ? 'text-red-600' : 'text-green-600'} text-xs`}>{saveMsg}</span>}
                 </div>
               </div>
               )}
 
-              {!selected.roster && replyBox}
-
               {/* Actions */}
               <div className="flex items-center gap-3">
                 <a
-                  href={`mailto:${selected.email}?subject=${encodeURIComponent(`Re: ${selected.name}様の${selected.type === 'booking' ? 'ご予約' : 'お問い合わせ'}について`)}&body=${encodeURIComponent(`${selected.name} 様\n\n${replyTemplates[0]?.body || 'お問い合わせいただきありがとうございます。'}\n\n---\n元のメッセージ:\n${selected.message || ''}`)}`}
+                  href={`mailto:${selected.email}?subject=${encodeURIComponent(`Re: ${selected.name}様の${selected.type === 'booking' ? 'ご予約' : 'お問い合わせ'}について`)}&body=${encodeURIComponent(`${selected.name} 様\n\nお問い合わせいただきありがとうございます。\n\n---\nいただいた内容：\n${selected.message || ''}`)}`}
                   className="flex-1 flex items-center justify-center gap-2 border border-gray-200 text-gray-600 hover:bg-gray-50 text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"
                   title="メールソフトで返信（この画面には残りません）">
                   <Mail size={15} aria-hidden="true" />メールソフトで返信
                 </a>
                 <button
-                  onClick={() => navigator.clipboard.writeText(selected.email)}
+                  onClick={() => { void navigator.clipboard.writeText(selected.email).then(() => setCopied(true), () => setActionError('コピーできませんでした。アドレスを選んで、コピーしてください')); }}
                   className="px-3 py-2.5 text-gray-500 hover:text-gray-700 border border-gray-200 hover:border-gray-300 rounded-lg transition-colors text-xs"
                   title="メールアドレスをコピー"
                 >
-                  アドレスをコピー
+                  {copied ? 'コピーしました' : 'アドレスをコピー'}
                 </button>
                 <button onClick={() => deleteContact(selected.id)}
                   className="px-3 py-2.5 text-gray-400 hover:text-red-700 border border-gray-200 hover:border-red-200 rounded-lg transition-colors text-sm">
@@ -1006,8 +897,8 @@ export default function ContactsPage() {
               </div>
             </div>
           ) : (
-            <div className="hidden sm:flex items-center justify-center h-full text-gray-400 text-sm">
-              左のリストから問い合わせを選択してください
+            <div className="hidden sm:flex w-full items-center justify-center h-full text-gray-600 text-sm">
+              左の一覧から、問い合わせを選んでください
             </div>
           )}
         </div>

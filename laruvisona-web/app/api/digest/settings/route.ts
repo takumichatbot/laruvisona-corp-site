@@ -18,8 +18,8 @@ export async function PATCH(req: Request) {
   if (!c.ok) return c.response;
   const user = c.ctx.user;
   let body: Record<string, unknown>;
-  try { body = await readContactBody(req, 1_000); } catch { return NextResponse.json({ error: 'Invalid enabled' }, { status: 400 }); }
-  if (typeof body.enabled !== 'boolean' || Object.keys(body).some(key => key !== 'enabled')) return NextResponse.json({ error: 'Invalid enabled' }, { status: 400 });
+  try { body = await readContactBody(req, 1_000); } catch { return NextResponse.json({ error: '入力を確認してください' }, { status: 400 }); }
+  if (typeof body.enabled !== 'boolean' || Object.keys(body).some(key => key !== 'enabled')) return NextResponse.json({ error: '入力を確認してください' }, { status: 400 });
   const result = await c.ctx.service().from('profiles')
     .update({ digest_enabled: body.enabled }).eq('id', user.id).select('id');
   if (result.error || result.data?.length !== 1) return NextResponse.json({ error: '設定を保存できません' }, { status: 503 });

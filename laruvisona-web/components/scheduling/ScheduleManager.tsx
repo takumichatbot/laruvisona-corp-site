@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DayMeeting } from "@/lib/scheduling/day-meetings";
 import { MEETING_WEB } from "@/lib/meetings";
 import Link from "next/link";
-import { Plus, CalendarDays, Settings2, ArrowLeft } from "lucide-react";
+import { Plus, CalendarDays, Settings2 } from "lucide-react";
 import {
   defaultSchedule,
   defaultWeekly,
@@ -470,18 +470,6 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
         style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
       >
         <div className={s.container}>
-          <header className={s.header}>
-            <div>
-              <p className={s.eyebrow}>LARU HP / お店の予約</p>
-              <h1 className={s.title}>一日の流れを、ひと目で。</h1>
-              <p className={s.intro}>
-                担当者と席の空きに合わせて、お客さまの予約を受け付けます。
-              </p>
-            </div>
-            <Link href="/laruHP/dashboard">
-              <ArrowLeft size={14} /> ダッシュボード
-            </Link>
-          </header>
           {(!loaded || sites.length > 0) && <div className={s.row}>
             <label className={s.field}>
               管理するサイト

@@ -24,22 +24,22 @@ export default function LaruHPError({
             <circle cx="12" cy="16.5" r="1" fill="#ef4444"/>
           </svg>
         </div>
-        <h1 className="text-lg font-bold text-gray-900 mb-2">エラーが発生しました</h1>
+        <h1 className="text-lg font-bold text-gray-900 mb-2">この画面を出せませんでした</h1>
         <p className="text-sm text-gray-500 mb-6">
-          予期しないエラーが発生しました。再試行してもう一度お試しください。
+          もう一度開いてみてください。何度やっても出ないときは、お問い合わせください（info@laruvisona.jp）。
         </p>
         <div className="flex gap-3 justify-center">
           <button
             onClick={reset}
             className="bg-sky-600 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-sky-500 transition-colors"
           >
-            再試行
+            もう一度開く
           </button>
           <Link
             href="/laruHP/dashboard"
             className="border border-gray-200 text-gray-600 px-5 py-2.5 rounded-xl text-sm font-medium hover:border-gray-300 transition-colors"
           >
-            ダッシュボードへ
+            ホームへ
           </Link>
         </div>
       </div>

@@ -293,11 +293,11 @@ test('問い合わせの一覧：未読・札・さがす・しぼり込み・�
   assert.equal(list.items[0].unread, true);
   assert.deepEqual(list.items[0].badge, { text: '新規', tone: 'solid' });
   assert.equal(list.items[0].sub, '席の予約はできますか？ 土曜の 4 名です。', '改行は 1 行に');
-  assert.deepEqual(list.items[1].badge, { text: 'フォロー期限', tone: 'solid' }, '期限の過ぎたフォロー');
+  assert.deepEqual(list.items[1].badge, { text: '連絡する日', tone: 'solid' }, '連絡する日が過ぎた分');
   assert.equal(list.items[0].meta, '12/17 10:30');
   assert.deepEqual(list.bulk?.map((a) => a.label), ['対応中にする', '完了にする']);
   assert.equal(list.filters?.length, 3, '期限の来ているものがあるときだけ、フォローのしぼり込みを出す');
-  assert.equal(block(sc, 'stats')?.items.find((i) => i.label === 'フォロー期限')?.value, '1');
+  assert.equal(block(sc, 'stats')?.items.find((i) => i.label === '連絡する日')?.value, '1');
 
   const q = await hpRegistry.screen('hp.contacts', envOf('admin', () => undefined, { site: SITE, q: 'vip' }).env);
   assert.deepEqual(block(q, 'list')?.items.map((r) => r.id), [C2], 'タグでもさがせる（大文字と小文字を分けない）');
@@ -330,7 +330,7 @@ test('問い合わせの 1 件：開くと既読にする（書ける人だけ�
   const facts = sc.blocks[5].type === 'kv' ? sc.blocks[5] : null;
   assert.deepEqual([facts?.title, facts?.rows.map((r) => [r.label, r.value])], ['通知の記録', [['お店への通知メール', '未設定のため送信していません']]], '控えの番号は出さない');
   const reply = sc.blocks[3].type === 'buttons' ? sc.blocks[3].items : [];
-  assert.deepEqual(reply.map((a) => a.label), ['メールで返信する', '電話をかける', 'AI で要約する']);
+  assert.deepEqual(reply.map((a) => a.label), ['メールで返信する', '電話をかける', 'AI で要約する', '返信の定型文を直す']);
   assert.equal(reply[0].input?.[0].type, 'textarea');
   assert.deepEqual(reply[1].open, { tel: '090-0000-0001' });
   const form = block(sc, 'form')!;
@@ -346,7 +346,7 @@ test('問い合わせの 1 件：開くと既読にする（書ける人だけ�
 
   const member = await hpRegistry.screen('hp.contact', envOf('member', (c) => (c.method === 'PATCH' ? ok({}) : undefined), { site: SITE, id: C2 }).env);
   assert.ok(!allActions(member).some((a) => a.label === '削除する'), '削除は管理者だけ');
-  assert.ok(member.blocks.some((b) => b.type === 'note' && /フォローの期限/.test(b.text)));
+  assert.ok(member.blocks.some((b) => b.type === 'note' && /次に連絡する日/.test(b.text)));
   assert.equal((await failOf(hpRegistry.screen('hp.contact', envOf('admin', () => undefined, { site: SITE, id: SITE2 }).env))).status, 404, 'このサイトに無い問い合わせ');
 });
 
@@ -727,13 +727,13 @@ test('ブログ：一覧の札と操作（管理者だけ）・新規と編集�
     return undefined;
   };
   const sc = await hpRegistry.screen('hp.blog', envOf('admin', answer, { site: SITE }).env);
-  assert.deepEqual(allActions(sc).map((x) => x.label), ['新規投稿', 'AI記事生成']);
+  assert.deepEqual(allActions(sc).map((x) => x.label), ['記事を書く', 'AI に下書きを頼む']);
   const list = block(sc, 'list')!;
   assert.deepEqual(list.items.map((r) => [r.title, r.sub, r.badge?.text]), [['年末年始の営業', 'お知らせ・2026/12/20・本文 4 字', '公開中'], ['下書きの記事', '2026/12/16', '未公開']]);
   assert.deepEqual(list.items[0].actions?.map((x) => x.label), ['未公開に戻す', '削除']);
   assert.deepEqual(list.items[1].actions?.map((x) => x.label), ['公開する', '削除']);
   const member = await hpRegistry.screen('hp.blog', envOf('member', answer, { site: SITE }, { plan: 'hp', subscription_status: 'active' }).env);
-  assert.deepEqual(allActions(member).map((x) => x.label), ['新規投稿', 'プランを見る'], 'AI記事生成の無いプランには、案内を出す');
+  assert.deepEqual(allActions(member).map((x) => x.label), ['記事を書く', 'プランを見る'], 'AI の下書きが無いプランには、案内を出す');
   assert.equal(block(member, 'list')?.items[0].actions, undefined, '公開の切り替え・削除は管理者だけ');
   assert.deepEqual(allActions(await hpRegistry.screen('hp.blog', envOf('readonly', answer, { site: SITE }).env)), [], '閲覧のみの人には、押せるものを出さない');
   assert.deepEqual(block(await hpRegistry.screen('hp.blog', envOf('admin', answer, { site: SITE, status: 'draft' }).env), 'list')?.items.map((r) => r.id), [C2]);
@@ -830,13 +830,13 @@ test('ショップ：入金先の状態ごとの知らせ（LARU アカウント
     return undefined;
   };
   const sc = await hpRegistry.screen('hp.shop', envOf('admin', answer({ state: 'none', charges_enabled: false, can_continue: true, can_connect: true }), { site: SITE2 }).env);
-  assert.equal(block(sc, 'copy')?.text.endsWith('/hp/sakura-2/shop'), true);
+  assert.equal(block(sc, 'copy')?.text, 'https://shop.example.jp/shop', '独自ドメインのサイトでは、そのドメインのショップの URL');
   const pay = block(sc, 'note', (b) => b.title === '売上の入金先');
   assert.match(pay?.text ?? '', /決済の会社 Stripe（ストライプ）の口座をつなぎます/);
   assert.equal(pay?.action?.label, 'Stripe の口座をつなぐ');
   assert.ok(sc.blocks.some((b) => b.type === 'note' && /カードの支払いは、まだ使えません/.test(b.text)), 'サーバーが受け付けられないときは、そう書く');
   const list = block(sc, 'list', (b) => b.id === 'products');
-  assert.deepEqual(list?.items.map((r) => [r.title, r.meta, r.badge?.text, r.sub]), [['コーヒー豆 200g', '¥1,500', '販売中', '在庫: 12件・挽き方 2つ']]);
+  assert.deepEqual(list?.items.map((r) => [r.title, r.meta, r.badge?.text, r.sub]), [['コーヒー豆 200g', '¥1,500', '販売中', '在庫 12 件・挽き方 2つ']]);
   assert.deepEqual(list?.items[0].actions?.map((a) => a.label), ['販売を止める', '削除']);
   assert.deepEqual(list?.add?.open, { screen: 'hp.product', params: { site: SITE2, id: 'new' } });
   assert.equal(block(sc, 'form', (b) => b.id === 'shipping')?.fields[0].type === 'toggle' && (block(sc, 'form', (b) => b.id === 'shipping')?.fields[0] as { value?: boolean }).value, true);
@@ -1276,10 +1276,10 @@ test('設定と道具：週次レポート・Instagram・Google のお店と AI 
     assert.equal(typeof form?.submit?.confirm === 'object' && /owner@example\.com 宛て/.test(form.submit.confirm.text), true);
     const done = await hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'subscribers', site: SITE }));
     assert.deepEqual([sent[0].to, sent[0].file.name, sent[0].file.mime], ['owner@example.com', 'subscribers_2026-12-17.csv', 'text/csv']);
-    assert.equal(sent[0].file.content, '\uFEFF"メール","お名前","登録日"\r\n"a@example.com","\'=SUM(A1)","2026年12月10日"');
+    assert.equal(sent[0].file.content, '\uFEFF"メールアドレス","お名前","登録日"\r\n"a@example.com","\'=SUM(A1)","2026年12月10日"');
     assert.deepEqual([done.back, /owner@example\.com 宛てに送りました（メールの登録者・1件）/.test(done.message ?? '')], [true, true]);
     await hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'contacts', site: SITE }));
-    assert.match(sent[1].file.content, /"日時","種別","サイト","名前","メール","電話","内容","ステータス","タグ","メモ"\r\n/);
+    assert.match(sent[1].file.content, /"日時","種類","サイト","名前","メール","電話","内容","対応状態","タグ","メモ"/);
     assert.match(sent[1].file.content, /"問い合わせ","さくら珈琲店","山田 花子","hanako@example\.com","090-0000-0001","席の予約はできますか？ 土曜の 4 名です。"/);
     await hpRegistry.run('export.send', 'POST', op(withRate(x.env), { kind: 'html', site: SITE }));
     assert.deepEqual([sent[2].file.name, sent[2].file.content], ['sakura_2026-12-17.html', '<!doctype html><title>x</title>']);
@@ -1351,7 +1351,7 @@ test('内容を外部の AI の会社へ送る操作には、印（ai）が付�
   const params = { site: SITE };
   assert.deepEqual((await marked('hp.translate', envOf('admin', answer, params).env)).map(([, ai]) => ai), [true, true, true]);
   assert.deepEqual(await marked('hp.chatlogs', envOf('admin', answer, params).env), [['よくある質問と困りごとを、AI でまとめる', true], ['見込みの高い会話を、AI で探す', true]]);
-  assert.deepEqual((await marked('hp.blog', envOf('admin', answer, params).env)).filter(([l]) => l === 'AI記事生成'), [['AI記事生成', true]]);
+  assert.deepEqual((await marked('hp.blog', envOf('admin', answer, params).env)).filter(([l]) => l === 'AI に下書きを頼む'), [['AI に下書きを頼む', true]]);
   assert.deepEqual((await marked('hp.audit', envOf('admin', answer, { site: SITE2 }).env)), [['表示の速さを測る', false], ['AI のサイト診断', true]]);
   assert.deepEqual((await marked('hp.contact', envOf('admin', answer, { site: SITE, id: C1 }).env)).filter(([, ai]) => ai), [['AI で要約する', true]]);
 });
@@ -1463,9 +1463,9 @@ test('上の数を押すと、その数の一覧へ：サイトのホーム・�
     return b?.type === 'stats' ? Object.fromEntries(b.items.map((i) => [i.label, i.open ?? null])) : {};
   };
   assert.deepEqual(await stats('hp.home', {}), { '訪問（7日）': { screen: 'hp.analytics', params: { site: SITE } }, 未読: { screen: 'hp.contacts', params: { site: SITE } }, 累計の訪問: { screen: 'hp.analytics', params: { site: SITE } } });
-  assert.deepEqual(await stats('hp.contacts', {}), { 未読: null, 新規: { screen: 'hp.contacts', params: { site: SITE, status: 'new' } }, 対応中: { screen: 'hp.contacts', params: { site: SITE, status: 'in_progress' } }, フォロー期限: null });
+  assert.deepEqual(await stats('hp.contacts', {}), { 未読: null, 新規: { screen: 'hp.contacts', params: { site: SITE, status: 'new' } }, 対応中: { screen: 'hp.contacts', params: { site: SITE, status: 'in_progress' } }, 連絡する日: null });
   assert.equal((await stats('hp.contacts', { status: 'new' })).対応中 !== null, true, '状態どうしは、押し替えられる');
-  assert.deepEqual(await stats('hp.contacts', { q: '田中' }), { 未読: null, 新規: null, 対応中: null, フォロー期限: null });
+  assert.deepEqual(await stats('hp.contacts', { q: '田中' }), { 未読: null, 新規: null, 対応中: null, 連絡する日: null });
 });
 
 test('AI の会社へ送る操作には、どれも印（ai: true）がある（アプリは印だけで同意を確かめる。付け忘れると、聞かずに送ってしまう。2026-12-22）', async () => {

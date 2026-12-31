@@ -73,6 +73,8 @@ export type PriceNote = { when: 'before' | 'after'; title: string; text: string;
 export type PriceDayState = { note: PriceNote | null; use: boolean; write: boolean };
 /** 会社の人が、料金を変える日を決める画面（larubot）。クライアントの会社を開いているタブでは、同じ会社を開く */
 export const priceDayWeb = (client: string | null = null): string => `https://larubot.tokyo/qa/price${client ? `?${new URLSearchParams({ laru_co: client })}` : ''}`;
+/** アプリの画面（larubot の「金額を変える日」。画面の記述の版 4 から） */
+export const priceDayApp = () => ({ laru: { service: 'chat' as const, screen: 'bot.qa.price_days' } });
 /** 料金を書く節 */
 export const PRICE_BLOCKS: ReadonlySet<string> = new Set(['price-table', 'services']);
 export const PRICE_HINT = { text: 'AI（チャット・電話）も、料金を聞かれると答えています。LARUbot で料金を変える日を決めておくと、その日から答えが替わり、ここを直す日もお知らせします。', label: '料金を変える日を決める' };

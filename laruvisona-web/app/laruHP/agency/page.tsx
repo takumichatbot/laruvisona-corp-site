@@ -84,6 +84,7 @@ export default function AgencyPage() {
   const [brand, setBrand] = useState({ name: '', logo: '', accent: '#0369a1' });
   const [brandSaving, setBrandSaving] = useState(false);
   const [brandError, setBrandError] = useState('');
+  const [logoBusy, setLogoBusy] = useState(false);
   const [brandSaved, setBrandSaved] = useState(false);
   const [adminDomain, setAdminDomain] = useState('');
   const [domainSaving, setDomainSaving] = useState(false);
@@ -114,11 +115,29 @@ export default function AgencyPage() {
     setDomainSaving(true); setDomainMsg('');
     try {
       const res = await fetch('/api/agency/admin-domain', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ domain: adminDomain.trim() || null }) });
-      const d = await res.json().catch(() => ({})) as { error?: string; renderStatus?: string | null };
-      if (res.ok) setDomainMsg(adminDomain.trim() ? `保存しました${d.renderStatus ? `（Render: ${d.renderStatus}）` : ''}。DNS に CNAME を設定してください。` : '外しました');
-      else setDomainMsg(d.error || '保存に失敗しました');
-    } catch { setDomainMsg('通信エラー'); }
+      const d = await res.json().catch(() => ({})) as { error?: string };
+      if (res.ok) setDomainMsg(adminDomain.trim() ? '保存しました。次に、ドメインを買った会社の画面で、下の CNAME を入れてください。' : 'ドメインを外しました。');
+      else setDomainMsg(d.error || '保存できませんでした。もう一度お試しください。');
+    } catch { setDomainMsg('通信できませんでした。電波を確かめて、もう一度お試しください。'); }
     setDomainSaving(false);
+  };
+
+  /** ロゴ：端末の画像を置いて、その URL を入れる（保存は「保存する」で） */
+  const pickLogo = async (file: File | undefined) => {
+    if (!file) return;
+    setBrandError('');
+    if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name)) { setBrandError('JPEG・PNG・WebP・GIF・AVIF の画像を選んでください。'); return; }
+    if (file.size > 10 * 1024 * 1024) { setBrandError('画像は、10MB までのものを選んでください。'); return; }
+    setLogoBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/images/upload', { method: 'POST', body: form });
+      const d = await res.json().catch(() => ({})) as { url?: unknown; error?: string };
+      if (!res.ok || typeof d.url !== 'string') setBrandError(d.error || '画像を置けませんでした。もう一度お試しください。');
+      else setBrand(b => ({ ...b, logo: d.url as string }));
+    } catch { setBrandError('画像を置けませんでした。通信を確かめて、もう一度お試しください。'); }
+    finally { setLogoBusy(false); }
   };
 
   const saveBrand = async () => {
@@ -149,13 +168,13 @@ export default function AgencyPage() {
       const res = await fetch(`/api/agency/clients/${selected.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(editForm),
       });
-      if (!res.ok) { setClientError(await errorOf(res, '顧客情報を保存できませんでした。もう一度お試しください。')); return; }
+      if (!res.ok) { setClientError(await errorOf(res, 'お客さまの情報を保存できませんでした。もう一度お試しください。')); return; }
       const d = await res.json() as { client: Site['client'] };
       setSites(prev => prev.map(s => s.id === selected.id ? { ...s, client: d.client } : s));
       setSelected(s => s ? { ...s, client: d.client } : s);
       setEditMode(false);
     } catch {
-      setClientError('顧客情報を保存できませんでした。もう一度お試しください。');
+      setClientError('お客さまの情報を保存できませんでした。もう一度お試しください。');
     } finally {
       setSaving(false);
     }
@@ -172,11 +191,11 @@ export default function AgencyPage() {
         body: JSON.stringify({ site_id: larubotTarget.id, plan: larubotPlan, client_email: larubotClientEmail.trim() || undefined }),
       });
       const d = await res.json();
-      if (!res.ok) { setLarubotError(d.error || 'エラーが発生しました'); return; }
+      if (!res.ok) { setLarubotError(d.error || '設定できませんでした。もう一度お試しください。'); return; }
       setSites(prev => prev.map(s => s.id === larubotTarget.id ? { ...s, larubot: { ...s.larubot, on: true, plan: larubotPlan } } : s));
       setLarubotTarget(null);
     } catch {
-      setLarubotError('接続エラーが発生しました');
+      setLarubotError('通信できませんでした。電波を確かめて、もう一度お試しください。');
     } finally {
       setLarubotLoading(false);
     }
@@ -199,18 +218,15 @@ export default function AgencyPage() {
 
   if (planBlocked) {
     return (
-      <div className="min-h-screen bg-transparent text-gray-900 flex items-center justify-center px-6">
-        <div className="max-w-md text-center">
-          <h1 className="text-xl font-bold mb-3">エージェンシー管理は、エージェンシープランの機能です</h1>
-          <p className="text-gray-500 text-sm mb-6">
-            複数のクライアントサイトを1つのアカウントでまとめて管理する画面です。いまのご契約では開けません。
+      <AppShell title="エージェンシー管理">
+        <div className="mx-auto max-w-md px-4 py-16 text-center">
+          <h2 className="text-lg font-bold text-gray-900 mb-3">エージェンシー（代理店向け）のプランで使えます</h2>
+          <p className="text-gray-600 text-sm leading-relaxed mb-6">
+            お客さまの会社とサイトをまとめて預かり、管理画面を自社のロゴと色で使ってもらうための画面です。
           </p>
-          <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Link href="/laruHP/plans#agency" className="bg-sky-600 text-white font-bold px-5 py-2.5 rounded-xl text-sm">プランを見る</Link>
-            <Link href="/laruHP/dashboard" className="border border-gray-300 text-gray-600 px-5 py-2.5 rounded-xl text-sm">ダッシュボードへ戻る</Link>
-          </div>
+          <Link href="/laruHP/plans#agency" className="inline-flex min-h-[44px] items-center bg-sky-600 hover:bg-sky-500 text-white font-bold px-5 rounded-xl text-sm">プランを見る</Link>
         </div>
-      </div>
+      </AppShell>
     );
   }
 
@@ -221,12 +237,12 @@ export default function AgencyPage() {
   return (
     <AppShell
       title="エージェンシー管理"
-      lead="預かっているお客様の会社とサイトを、まとめて見ます。"
+      lead="預かっているお客さまの会社とサイトを、まとめて見ます。"
       actions={canEdit ? (
         <Link href="/laruHP/studio"
           className="text-sm px-3 sm:px-4 py-2 bg-sky-600 text-white hover:bg-sky-500 rounded-lg font-bold transition-all whitespace-nowrap">
           {/* スマホの幅では短く（見出しが切れないように） */}
-          + <span className="hidden sm:inline">新規クライアントサイト</span><span className="sm:hidden">新規</span>
+          + <span className="hidden sm:inline">お客さまのサイトを作る</span><span className="sm:hidden">作る</span>
         </Link>
       ) : undefined}
     >
@@ -256,27 +272,36 @@ export default function AgencyPage() {
         {/* ホワイトラベル ブランド設定 */}
         {data && (
           <div className="bg-white border border-gray-200 rounded-2xl p-5 mb-6">
-            <h2 className="text-sm font-bold text-gray-900 mb-1">ブランド設定（ホワイトラベル）</h2>
-            <p className="text-[11px] text-gray-500 mb-4">
-              管理画面のロゴ・屋号・アクセント色を、あなたのブランドに差し替えます（エージェンシープラン）。
-              {laru ? '会社ごとの設定です。変えられるのは会社の管理者です。' : ''}
+            <h2 className="text-sm font-bold text-gray-900 mb-1">自社のロゴと色で出す（ホワイトラベル）</h2>
+            <p className="text-xs text-gray-600 mb-4 leading-relaxed">
+              管理画面と制作スタジオのロゴ・屋号・色を、自社のものに替えます。お客さまの担当者にも、この見た目で出ます。
+              {laru ? '変えられるのは、会社の管理者です。' : ''}
             </p>
             {data.brandReady === false && (
               <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">ブランドと管理画面のドメインの保存を準備しています。少し時間をおいてから、もう一度開いてください。</p>
             )}
             <div className="grid sm:grid-cols-3 gap-3">
               <label className="block">
-                <span className="text-gray-500 text-[11px] block mb-1">屋号・ブランド名</span>
+                <span className="text-gray-600 text-xs block mb-1">屋号（左上に出る名前）</span>
                 <input type="text" value={brand.name} maxLength={80} disabled={brandLocked} onChange={e => setBrand(b => ({ ...b, name: e.target.value }))}
                   placeholder="例：〇〇制作所" className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm disabled:opacity-60" />
               </label>
+              <div>
+                <span className="text-gray-600 text-xs block mb-1">ロゴ</span>
+                <div className="flex min-h-[38px] flex-wrap items-center gap-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {brand.logo && <img src={brand.logo} alt="いまのロゴ" className="h-8 w-auto max-w-[120px] rounded border border-gray-200 object-contain" />}
+                  {!brandLocked && (
+                    <label className="inline-flex min-h-[38px] cursor-pointer items-center rounded-lg border border-gray-300 bg-white px-3 text-xs font-bold text-gray-700 hover:bg-gray-50">
+                      {logoBusy ? '置いています…' : brand.logo ? '画像を替える' : '画像を選ぶ'}
+                      <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" className="sr-only" disabled={logoBusy} onChange={e => { void pickLogo(e.target.files?.[0]); e.target.value = ''; }} />
+                    </label>
+                  )}
+                  {!brandLocked && brand.logo && <button type="button" onClick={() => setBrand(b => ({ ...b, logo: '' }))} className="min-h-[38px] px-2 text-xs text-gray-600 underline underline-offset-2">外す</button>}
+                </div>
+              </div>
               <label className="block">
-                <span className="text-gray-500 text-[11px] block mb-1">ロゴ画像URL（任意・https）</span>
-                <input type="url" value={brand.logo} disabled={brandLocked} onChange={e => setBrand(b => ({ ...b, logo: e.target.value }))}
-                  placeholder="https://.../logo.png" className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm disabled:opacity-60" />
-              </label>
-              <label className="block">
-                <span className="text-gray-500 text-[11px] block mb-1">アクセント色</span>
+                <span className="text-gray-600 text-xs block mb-1">色（ボタンやメニューの色）</span>
                 <input type="color" value={brand.accent} disabled={brandLocked} onChange={e => setBrand(b => ({ ...b, accent: e.target.value }))}
                   className="w-full h-9 rounded-lg cursor-pointer bg-transparent border border-gray-300 disabled:opacity-60" />
               </label>
@@ -285,28 +310,26 @@ export default function AgencyPage() {
               <div className="flex items-center gap-3 mt-4 flex-wrap">
                 <button onClick={saveBrand} disabled={brandSaving || brandLocked}
                   className="text-sm px-5 py-2 rounded-lg font-bold text-white bg-sky-700 disabled:opacity-50" style={{ background: brand.accent || '#0369a1' }}>
-                  {brandSaving ? '保存中...' : 'ブランドを保存'}
+                  {brandSaving ? '保存しています…' : '保存する'}
                 </button>
-                {brandSaved && <span className="text-emerald-600 text-xs">✓ 保存しました</span>}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {brand.logo && <img src={brand.logo} alt="" className="h-7 w-auto ml-auto" />}
+                {brandSaved && <span role="status" className="text-emerald-700 text-xs font-bold">保存しました</span>}
               </div>
             )}
 
             {/* 管理画面の独自ドメイン */}
             <div className="mt-5 pt-4 border-t border-gray-200">
-              <span className="text-gray-500 text-[11px] block mb-1">管理画面の独自ドメイン（例: admin.あなたの屋号.com）</span>
+              <span className="text-gray-600 text-xs block mb-1">管理画面の独自ドメイン（例：admin.自社の名前.com）</span>
               <div className="flex gap-2">
                 <input type="text" value={adminDomain} disabled={brandLocked || !data.domainAvailable} onChange={e => setAdminDomain(e.target.value)}
                   placeholder="admin.example.com" className="flex-1 min-w-0 bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm disabled:opacity-60" />
                 {canEdit && (
-                  <button onClick={saveDomain} disabled={domainSaving || brandLocked || !data.domainAvailable} className="text-sm px-4 py-2 rounded-lg font-bold bg-gray-100 hover:bg-gray-200 text-gray-900 disabled:opacity-50 whitespace-nowrap">{domainSaving ? '保存中...' : '保存'}</button>
+                  <button onClick={saveDomain} disabled={domainSaving || brandLocked || !data.domainAvailable} className="text-sm px-4 py-2 rounded-lg font-bold bg-gray-100 hover:bg-gray-200 text-gray-900 disabled:opacity-50 whitespace-nowrap">{domainSaving ? '保存しています…' : '保存する'}</button>
                 )}
               </div>
-              {domainMsg && <p className="text-[11px] text-gray-600 mt-2">{domainMsg}</p>}
-              {!data.domainAvailable && <p className="text-[11px] text-gray-500 mt-2">いまは独自ドメインをつなげません。時間をおいてから、もう一度お試しください。</p>}
-              <p className="text-[11px] text-gray-500 mt-2 leading-relaxed">
-                {data.cnameTarget && (<>保存後、ドメインのDNSに <span className="text-gray-600 break-all">CNAME → {data.cnameTarget}</span> を設定してください。<br /></>)}
+              {domainMsg && <p role="status" className="text-xs text-gray-800 mt-2">{domainMsg}</p>}
+              {!data.domainAvailable && <p className="text-xs text-gray-600 mt-2">いまは独自ドメインをつなげません。時間をおいてから、もう一度お試しください。</p>}
+              <p className="text-xs text-gray-600 mt-2 leading-relaxed">
+                {data.cnameTarget && (<>保存したあと、ドメインを買った会社の画面で、CNAME の値に <b className="text-gray-900 break-all">{data.cnameTarget}</b> を入れてください。つながるまで、数分から数時間かかることがあります。<br /></>)}
                 {laru
                   ? 'このドメインで開いた管理画面は、LARU アカウントでログインします（ログインの画面は LARU のものです）。入ったあとは、この会社のサイトだけを扱えます。'
                   : '確認: Googleログインやメール内リンクは主ドメイン（laruvisona.jp）に飛ぶ仕様です。完全な隠蔽が必要な場合はメール＋パスワードのみでの運用を推奨します。'}
@@ -357,7 +380,7 @@ export default function AgencyPage() {
         </div>
 
         {loading ? (
-          <div className="text-center text-gray-500 py-24">読み込み中...</div>
+          <div className="text-center text-gray-500 py-24">読み込んでいます…</div>
         ) : sorted.length === 0 ? (
           <div className="text-center text-gray-500 py-16 text-sm">
             {sites.length === 0 ? 'まだクライアントのサイトがありません。「新規クライアントサイト」から作れます。' : '条件に合うサイトがありません。'}
@@ -525,13 +548,13 @@ export default function AgencyPage() {
             {editMode ? (
               <div className="space-y-3 mb-4">
                 <div>
-                  <label className="text-gray-500 text-xs block mb-1">クライアント名</label>
+                  <label className="text-gray-500 text-xs block mb-1">お客さまの名前</label>
                   <input type="text" value={editForm.clientName} maxLength={100} onChange={e => setEditForm(f => ({ ...f, clientName: e.target.value }))}
                     className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none"
                     placeholder="例：山田商店" />
                 </div>
                 <div>
-                  <label className="text-gray-500 text-xs block mb-1">クライアントメール</label>
+                  <label className="text-gray-500 text-xs block mb-1">メールアドレス</label>
                   <input type="email" value={editForm.clientEmail} maxLength={254} onChange={e => setEditForm(f => ({ ...f, clientEmail: e.target.value }))}
                     className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none"
                     placeholder="client@example.com" />
@@ -553,24 +576,24 @@ export default function AgencyPage() {
                 <div className="flex gap-2">
                   <button onClick={saveClientInfo} disabled={saving}
                     className="flex-1 bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed">
-                    {saving ? '保存中...' : '保存'}
+                    {saving ? '保存しています…' : '保存する'}
                   </button>
                   <button onClick={() => { setEditMode(false); setClientError(''); }}
                     className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-900 py-2.5 rounded-xl text-sm transition-all">
-                    キャンセル
+                    やめる
                   </button>
                 </div>
               </div>
             ) : (
               <div className="space-y-2 text-sm mb-4">
                 {[
-                  { label: 'クライアント名', value: selected.client.name || '未設定' },
-                  { label: 'メール', value: selected.client.email || '未設定', link: selected.client.email ? `mailto:${selected.client.email}` : undefined },
-                  { label: '電話', value: selected.client.phone || '未設定', link: selected.client.phone ? `tel:${selected.client.phone}` : undefined },
-                  { label: 'ステータス', value: selected.published ? '公開中' : '下書き' },
-                  { label: 'PV数', value: (selected.view_count || 0).toLocaleString() },
-                  { label: '問い合わせ', value: `${selected.contacts.total}件${selected.contacts.unread ? `（未読 ${selected.contacts.unread}）` : ''}` },
-                  { label: '作成日', value: new Date(selected.created_at).toLocaleDateString('ja-JP') },
+                  { label: 'お客さまの名前', value: selected.client.name || 'まだ入れていません' },
+                  { label: 'メール', value: selected.client.email || 'まだ入れていません', link: selected.client.email ? `mailto:${selected.client.email}` : undefined },
+                  { label: '電話', value: selected.client.phone || 'まだ入れていません', link: selected.client.phone ? `tel:${selected.client.phone}` : undefined },
+                  { label: '公開', value: selected.published ? '公開中' : '非公開' },
+                  { label: 'これまでの訪問', value: `${(selected.view_count || 0).toLocaleString()} 回` },
+                  { label: '問い合わせ', value: `${selected.contacts.total} 件${selected.contacts.unread ? `（未読 ${selected.contacts.unread} 件）` : ''}` },
+                  { label: '作った日', value: new Date(selected.created_at).toLocaleDateString('ja-JP') },
                 ].map(row => (
                   <div key={row.label} className="flex gap-2">
                     <span className="text-gray-500 w-28 flex-shrink-0">{row.label}</span>
@@ -589,7 +612,7 @@ export default function AgencyPage() {
                 )}
                 {data?.canEditClients && (
                   <button onClick={() => setEditMode(true)}
-                    className="text-xs text-sky-600 hover:text-sky-700 mt-1">クライアント情報を編集 →</button>
+                    className="min-h-[40px] text-xs font-bold text-sky-700 hover:underline mt-1">メモ・連絡先を直す</button>
                 )}
               </div>
             )}
@@ -599,11 +622,11 @@ export default function AgencyPage() {
                 {/* クライアントの会社のサイトは、その会社として開く（会社が替わるので、ページごと開き直す） */}
                 <a href={openAs(selected, `/laruHP/studio?siteId=${selected.id}`)}
                   className="flex-1 text-center bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition-all">
-                  サイトを編集
+                  編集する
                 </a>
                 <a href={openAs(selected, `/laruHP/contacts?site=${selected.id}`)}
                   className="flex-1 text-center bg-gray-100 hover:bg-gray-200 text-gray-900 py-2.5 rounded-xl text-sm transition-all">
-                  問い合わせ確認
+                  問い合わせを見る
                 </a>
               </div>
             )}

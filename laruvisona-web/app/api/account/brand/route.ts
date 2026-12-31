@@ -41,7 +41,7 @@ export async function PATCH(req: Request) {
   if (refused) return refused;
   const allowed = await agencyAllowed(ctx);
   if (allowed === null) return NextResponse.json({ error: '契約を確認できませんでした' }, { status: 503 });
-  if (!allowed) return NextResponse.json({ error: 'Agency plan required' }, { status: 403 });
+  if (!allowed) return NextResponse.json({ error: 'エージェンシーのプランで使えます' }, { status: 403 });
 
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 10_000); }

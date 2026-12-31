@@ -65,5 +65,5 @@ test('記事に書いた「HTMLで書き出せる」に、実際の画面があ�
   assert.match(article, /HTMLファイルとして書き出せます/);
   const settings = code('app/laruHP/settings/page.tsx');
   assert.match(settings, /export-html/, '記事の約束に対応する導線が設定画面にない');
-  assert.match(settings, /ページをダウンロード \(HTML\)/);
+  assert.match(settings, /ページを保存する（HTML）/);
 });

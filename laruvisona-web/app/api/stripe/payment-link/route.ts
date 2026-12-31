@@ -8,7 +8,7 @@ import { parseLegacyPaymentLinks, removeLegacyPaymentLink } from '@/lib/legacy-p
 export async function POST() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user) return NextResponse.json({ error: 'ログインが必要です' }, { status: 401 });
   return NextResponse.json({
     error: '新しい販売はショップから設定してください',
     code: 'legacy_payment_links_retired',
@@ -20,7 +20,7 @@ export async function POST() {
 export async function GET(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user) return NextResponse.json({ error: 'ログインが必要です' }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
   const siteId = searchParams.get('siteId');
@@ -33,7 +33,7 @@ export async function GET(req: Request) {
     .eq('user_id', user.id)
     .single();
 
-  if (error || !site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (error || !site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   const rawLinks = parseLegacyPaymentLinks(site.settings_json);
 
@@ -44,7 +44,7 @@ export async function GET(req: Request) {
 export async function DELETE(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user) return NextResponse.json({ error: 'ログインが必要です' }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
   const siteId = searchParams.get('siteId');
@@ -58,12 +58,12 @@ export async function DELETE(req: Request) {
     .eq('user_id', user.id)
     .single();
 
-  if (error || !site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (error || !site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   const settings = (site.settings_json as Record<string, unknown>) || {};
   const paymentLinks = parseLegacyPaymentLinks(settings);
   if (!paymentLinks.some((link) => link.id === linkId)) {
-    return NextResponse.json({ error: 'Payment link not found' }, { status: 404 });
+    return NextResponse.json({ error: '支払いのリンクが見つかりません' }, { status: 404 });
   }
 
   // Keep the local reference until Stripe confirms that the public link is off.

@@ -23,7 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   if (!site || !site.published || !site.slug) {
-    return NextResponse.json({ error: 'Site not published' }, { status: 400 });
+    return NextResponse.json({ error: 'サイトを公開すると、測れます' }, { status: 400 });
   }
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp';

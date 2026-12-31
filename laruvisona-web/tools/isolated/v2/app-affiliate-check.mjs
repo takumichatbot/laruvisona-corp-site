@@ -64,7 +64,7 @@ await check('見た目を選ぶ：見本の写真 → 雑誌 → 色を替える
 });
 await check('使ってみた話を記事にする → 下書き → 本文は、見えるまま直せる（## や ** は出ない）', async () => {
   await row('使ってみた話を、記事にする').click(); await title('使ってみた話を、記事にする'); await field('story', '何について書きますか').fill(P1); await field('story', 'どのくらい・どんなふうに').fill('引っ越しのときに買って 3 年。週に 4 回くらい、うどんや丼に使っている'); await field('story', 'よかった所').fill('重ねてしまえる。欠けたことがない'); await shot('05-story');
-  await send('story'); await consent(); await title('投稿の編集'); await settle(); await toast(/下書きに入れました/); const rich = p.getByTestId('rich').first(); is(!/##|\*\*|98/.test(await rich.innerText()), '印か、話に無い数字が見えている'); eq(await rich.locator('h2').count(), 3, '見出し'); await shot('06-post');
+  await send('story'); await consent(); await title('記事を直す'); await settle(); await toast(/下書きに入れました/); const rich = p.getByTestId('rich').first(); is(!/##|\*\*|98/.test(await rich.innerText()), '印か、話に無い数字が見えている'); eq(await rich.locator('h2').count(), 3, '見出し'); await shot('06-post');
   const before = (await posts())[0].content; await rich.locator('p').first().click(); await p.keyboard.press('End'); await p.keyboard.type('書き足した文です。'); await send('post'); await toast(/保存しました/); const c = (await posts())[0].content; is(c.includes('書き足した文です。') && c.replace('書き足した文です。', '') === before, `ほかの所が変わった：${c}`); await back();
 });
 await check('広告の会社：聞かれることをコピー・「登録できた」', async () => {
@@ -86,7 +86,7 @@ await check('比べる表を作って、記事に入れる → 記事の画面�
   await home();
   await row('リンクを貼る').click(); await title('もらったリンクを貼る'); await field('paste', '広告の会社でもらったリンク').fill('https://hb.afl.rakuten.co.jp/ichiba/1a2b.3c4d/?pc=https%3A%2F%2Fitem.rakuten.co.jp%2Fshop%2Fcup%2F'); await send('paste'); await p.getByText('商品の名前を入れてください。').first().waitFor(); await field('paste', '商品の名前').fill('白い湯のみ'); await send('paste'); await title('白い湯のみ'); await settle(); await home();
   await go('比べる表'); await p.getByRole('button', { name: '比べる表を作る' }).click(); await title('比べる表を作る'); await settle(); await field('table', '表の題').fill('一人分の鉢と湯のみ'); await shot('14-table'); await send('table'); await toast(/保存しました/); eq((await aff()).tables.map((t) => [t.title, t.rows.length]), [['一人分の鉢と湯のみ', 2]], '表'); await home();
-  await line('記事').click(); await title(/^記事$/); await settle(); await p.locator('main [data-testid="screen-row"]', { hasText: P1 }).first().click(); await title('投稿の編集'); await settle(); is((await p.locator('main').innerText()).includes('商品カード・比べる表'), 'カードの一覧が無い'); await shot('15-post-cards'); await home();
+  await line('記事').click(); await title(/^記事$/); await settle(); await p.locator('main [data-testid="screen-row"]', { hasText: P1 }).first().click(); await title('記事を直す'); await settle(); is((await p.locator('main').innerText()).includes('商品カード・比べる表'), 'カードの一覧が無い'); await shot('15-post-cards'); await home();
 });
 await check('分からない所を聞く・次に書くとよい記事', async () => {
   await home();
@@ -95,7 +95,7 @@ await check('分からない所を聞く・次に書くとよい記事', async (
 });
 await check('AI の下書きの箱：貼る・合言葉／WordPress から移す', async () => {
   await home();
-  await go('使っている AI から、下書きを受け取る', 'AI から、下書きを受け取る'); await row('合言葉を作る').click(); await p.getByText(/ldr_[0-9a-f]{32}_/).first().waitFor(); await shot('18-inbox'); await field('paste', 'AI の書いた記事').fill('# まな板は、何枚いるか\n\n一人なら、1 枚で足ります。\n\n## 小さいほうを先に\n\n流しに渡せる大きさが便利です。'); await send('paste'); await title('投稿の編集'); await until(async () => (await posts()).some((x) => x.title === 'まな板は、何枚いるか' && !x.published), '下書き'); await home();
+  await go('使っている AI から、下書きを受け取る', 'AI から、下書きを受け取る'); await row('合言葉を作る').click(); await p.getByText(/ldr_[0-9a-f]{32}_/).first().waitFor(); await shot('18-inbox'); await field('paste', 'AI の書いた記事').fill('# まな板は、何枚いるか\n\n一人なら、1 枚で足ります。\n\n## 小さいほうを先に\n\n流しに渡せる大きさが便利です。'); await send('paste'); await title('記事を直す'); await until(async () => (await posts()).some((x) => x.title === 'まな板は、何枚いるか' && !x.published), '下書き'); await home();
   await go('WordPress から移す'); await field('wp', 'いまのブログの URL').fill('https://blog.fake-shop.example'); await send('wp'); await p.getByText(/本、見つかりました/).waitFor({ timeout: 30_000 }); await shot('19-wp'); await row('下書きとして移す').click(); await until(async () => (await aff()).wp?.state === 'done', '移し終わる', 60_000); await home(); await go('WordPress から移す'); await p.getByText('移し終わりました').waitFor(); await shot('20-wp-done'); await home(); await shot('21-home2');
 });
 await check('画面の誤りが無い・横にはみ出さない', async () => { eq(errors, [], '誤り'); is(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'はみ出し'); });

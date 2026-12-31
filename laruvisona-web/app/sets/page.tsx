@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -41,12 +42,12 @@ const tone = (k: SetService) => ({ '--c': service(k).color, '--s': service(k).so
 const Mark = ({ k }: { k: SetService }) => <i className="st-mark" style={tone(k)} aria-hidden="true"><Icon name={k} /></i>;
 
 /** いっしょに使うと、つながる所（どれも、いま動いているものだけを書く） */
-const JOINS: Array<{ a: SetService; b: SetService; t: string; d: string }> = [
-  // 電話の AI が予約まで入れるのは、larubot が本物の電話で確かめてから書く（「Web の返事 23」の 4 章）
-  { a: 'chat', b: 'hp', t: 'チャットの AI が、予約まで取ります', d: 'ホームページの予約表を見て、空いている時間をお伝えし、そのまま予約を入れます。電話の AI は、ご希望をうかがって受付票で知らせます。' },
-  { a: 'chat', b: 'hp', t: 'チャットの答えが、「よくある質問」になります', d: 'LARUbot に教えた答えを、ホームページの「よくある質問」に、そのまま出せます。' },
-  { a: 'seo', b: 'hp', t: 'AI が書いた記事が、ホームページに載ります', d: '検索から読みに来た人が、同じサイトの中で、問い合わせや予約へ進めます。' },
-  { a: 'call', b: 'chat', t: '電話もチャットも、1 つのアプリに届きます', d: 'スマートフォンのアプリで受けて、そのまま返せます。スタッフと分けることもできます。' },
+const JOINS: Array<{ of: SetService[]; t: string; d: string }> = [
+  // 電話の AI も予約まで入れる：larubot が、本物の電話で「予約 → 日時の変更 → 取り消し」を確かめた（2026-12-31。「Web の返事 25」の 2 章）
+  { of: ['chat', 'hp', 'call'], t: 'チャットの AI も、電話の AI も、その場で予約まで取ります', d: 'ホームページの予約表を見て、空いている時間をお伝えし、そのまま予約を入れます。日時の変更と取り消しも、電話でできます。' },
+  { of: ['chat', 'hp'], t: 'チャットの答えが、「よくある質問」になります', d: 'LARUbot に教えた答えを、ホームページの「よくある質問」に、そのまま出せます。' },
+  { of: ['seo', 'hp'], t: 'AI が書いた記事が、ホームページに載ります', d: '検索から読みに来た人が、同じサイトの中で、問い合わせや予約へ進めます。' },
+  { of: ['call', 'chat'], t: '電話もチャットも、1 つのアプリに届きます', d: 'スマートフォンのアプリで受けて、そのまま返せます。スタッフと分けることもできます。' },
 ];
 
 const FAQ: Array<{ q: string; a: string }> = [
@@ -121,7 +122,7 @@ export default function SetsPage() {
 
         <section className="st-joins" aria-labelledby="st-joins-h"><div className="st-wrap">
           <h2 id="st-joins-h"><span>いっしょに使うと、</span><span>つながります。</span></h2>
-          <ul>{JOINS.map((x) => <li key={x.t}><div className="st-pair" aria-hidden="true"><Mark k={x.a} /><u /><Mark k={x.b} /></div><h3>{x.t}</h3><p>{x.d}</p></li>)}</ul>
+          <ul>{JOINS.map((x) => <li key={x.t}><div className="st-pair" aria-hidden="true">{x.of.map((k, i) => <Fragment key={k}>{i > 0 && <u />}<Mark k={k} /></Fragment>)}</div><h3>{x.t}</h3><p>{x.d}</p></li>)}</ul>
         </div></section>
 
         <section id="compare" className="st-compare" aria-labelledby="st-compare-h"><div className="st-wrap">

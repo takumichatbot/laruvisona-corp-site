@@ -104,13 +104,15 @@ test('預かった public_id は、サイトへ書けたときだけ空にする
 
 /* 失敗が画面に出る */
 test('版の復元とA/B勝者確定は、失敗したら画面に出る', () => {
-  const s = read('app/laruHP/dashboard/DashboardClient.tsx');
-  const ab = s.slice(s.indexOf('const handleAbWinner = '), s.indexOf('const handleAudit = '));
-  assert.match(ab, /setPublishToast\(\{ message: d\.error \|\| '勝者を確定できませんでした/);
-  assert.match(ab, /finally \{\s*setAbWinnerLoading\(null\);/);
-  const rs = s.slice(s.indexOf('const handleSnapshotRestore = '), s.indexOf('const handleAudit = ') > s.indexOf('const handleSnapshotRestore = ') ? s.indexOf('const handleAudit = ') : s.length);
-  assert.match(rs, /setPublishToast\(\{ message: d\.error \|\| '復元できませんでした/);
-  assert.match(rs, /finally \{\s*setSnapshotRestoring\(null\);/);
+  // どちらに決めるかは A/Bテストの画面（1 か所にまとめた・2026-12-31）。保存は save() の 1 本を通り、できなかったわけを出す
+  const ab = read('app/laruHP/ab-test/page.tsx'), save = ab.slice(ab.indexOf('const save = async'), ab.indexOf('const version ='));
+  assert.match(ab, /if \(await save\(`win-\$\{v\}`, 'PUT',[\s\S]{0,240}'決められませんでした'\)\) \{/, 'できたときだけ「決めました」と出す');
+  assert.match(save, /if \(res\.ok\) return true;\s*setNote\(\{ ok: false,/);
+  assert.match(save, /finally \{ setBusy\(''\); \}/);
+  // 版の復元は、ホームの「そのほか」の「保存の履歴」
+  const tools = read('components/home/SiteTools.tsx'), rs = tools.slice(tools.indexOf('const restore = async'), tools.indexOf('const row = '));
+  assert.match(rs, /setRestoring\(''\);\s*on\.say\(r\.error \?\? /, 'わけがあるときは、それを出す');
+  assert.match(tools, /async function ask<T>[\s\S]{0,420}catch \{ return \{ error: /, '通信できないときも、わけを返す（例外にしない）');
 });
 
 /* 管理画面 */

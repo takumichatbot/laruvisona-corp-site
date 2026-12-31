@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/laruhp/AppShell';
+import { actingClient, webAccountsMode } from '@/lib/hp-account/web-client';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -42,6 +43,9 @@ function firstUserMessage(messages: Message[]): string {
   return msg ? msg.content.slice(0, 60) + (msg.content.length > 60 ? '…' : '') : '（メッセージなし）';
 }
 
+/** LARU アカウントの形では、チャットの会話は LARUbot の画面に残る（ここには入らない）。クライアントの会社を開いているタブでは、その会社で開く */
+const larubotInbox = () => { const c = actingClient(); return `https://larubot.tokyo/dashboard${c ? `?${new URLSearchParams({ laru_co: c })}` : ''}`; };
+
 export default function LarubotLogsPage() {
   const router = useRouter();
   const [supabase] = useState(() => createClient());
@@ -49,6 +53,7 @@ export default function LarubotLogsPage() {
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [convLoading, setConvLoading] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
 
@@ -63,14 +68,20 @@ export default function LarubotLogsPage() {
 
   useEffect(() => {
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { router.push('/laruHP/auth/login'); return; }
-      const res = await fetch('/api/larubot/conversations');
-      const data = await res.json().catch(() => ({}));
-      const s: Site[] = res.ok ? (data.sites || []) : [];
-      setSites(s);
-      if (s.length > 0) { setSelectedSiteId(s[0].id); await loadConversations(s[0].id); }
-      setLoading(false);
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) { router.push('/laruHP/auth/login'); return; }
+        const res = await fetch('/api/larubot/conversations');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || '');
+        const s: Site[] = data.sites || [];
+        setSites(s);
+        if (s.length > 0) { setSelectedSiteId(s[0].id); await loadConversations(s[0].id); }
+      } catch (e) {
+        setLoadError((e as Error).message || '読み込めませんでした。通信を確かめて、もう一度お試しください');
+      } finally {
+        setLoading(false);
+      }
     })();
   }, [loadConversations, router, supabase]);
 
@@ -116,9 +127,9 @@ export default function LarubotLogsPage() {
         body: JSON.stringify({ siteId: selectedSiteId }),
       });
       const d = await res.json() as { scores?: typeof leadScores; error?: string };
-      if (!res.ok) { setLeadError(d.error || 'スコアリングに失敗しました'); setLeadScores([]); }
+      if (!res.ok) { setLeadError(d.error || '探せませんでした。時間をおいて、もう一度お試しください'); setLeadScores([]); }
       else setLeadScores(d.scores || []);
-    } catch { setLeadError('通信エラーが発生しました'); setLeadScores([]); }
+    } catch { setLeadError('探せませんでした。通信を確かめて、もう一度お試しください'); setLeadScores([]); }
     setLeadLoading(false);
   };
 
@@ -134,25 +145,36 @@ export default function LarubotLogsPage() {
         body: JSON.stringify({ siteId: selectedSiteId }),
       });
       const d = await res.json() as { analysis?: typeof analysis; error?: string };
-      if (!res.ok) { setAnalysisError(d.error || 'AI分析に失敗しました'); setAnalysis(null); }
+      if (!res.ok) { setAnalysisError(d.error || 'まとめられませんでした。時間をおいて、もう一度お試しください'); setAnalysis(null); }
       else setAnalysis(d.analysis ?? null);
-    } catch { setAnalysisError('通信エラーが発生しました'); setAnalysis(null); }
+    } catch { setAnalysisError('まとめられませんでした。通信を確かめて、もう一度お試しください'); setAnalysis(null); }
     setAnalysisLoading(false);
   };
 
   return (
-    <AppShell title="LARUbot 会話ログ" lead="チャットで実際に何を聞かれたかが残ります。">
+    <AppShell title="会話ログ" lead="チャットで、お客さまに何を聞かれたかを見返せます。">
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
         {loading ? (
           <div className="min-h-[40vh] flex items-center justify-center">
-            <div className="text-gray-500 text-sm">読み込み中...</div>
+            <div className="text-gray-500 text-sm">読み込んでいます…</div>
           </div>
+        ) : loadError ? (
+          <div role="alert" className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><span className="flex-1">{loadError}</span><button type="button" onClick={() => location.reload()} className="shrink-0 rounded-lg border border-red-300 px-3 py-1 text-xs font-bold hover:bg-red-100">再読み込み</button></div>
+        ) : webAccountsMode() === 'larubot' && !convLoading && conversations.length === 0 ? (
+          <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm" data-testid="logs-at-larubot">
+            <h2 className="text-sm font-bold text-gray-900">チャットの会話は、LARUbot の画面にあります</h2>
+            <p className="mt-2 text-sm leading-relaxed text-gray-600">サイトのチャットでお客さまと話した内容は、電話・LINE の会話と一緒に、LARUbot の画面に残ります。返事を直す・自分で答える・よくある質問を足すのも、そこでできます。スマホでは、アプリの「チャット」から見られます。</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <a href={larubotInbox()} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center rounded-xl bg-sky-600 px-4 text-sm font-bold text-white hover:bg-sky-500">LARUbot を開く</a>
+              <Link href="/laruHP/dashboard" className="inline-flex min-h-[44px] items-center rounded-xl border border-gray-300 px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50">ホームへ戻る</Link>
+            </div>
+          </section>
         ) : sites.length === 0 ? (
           <div className="min-h-[40vh] flex flex-col items-center justify-center text-center py-16">
             <div className="w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center mx-auto mb-4 text-2xl font-bold text-indigo-400">LB</div>
-            <p className="text-gray-600 text-sm font-semibold mb-1">サイトがありません</p>
-            <p className="text-gray-400 text-xs mb-4">まずダッシュボードからサイトを作成してください</p>
-            <Link href="/laruHP/dashboard" className="text-xs bg-sky-600 text-white font-bold px-4 py-2 rounded-xl hover:bg-sky-500 transition-colors">ダッシュボードへ</Link>
+            <p className="text-gray-600 text-sm font-semibold mb-1">まだサイトがありません</p>
+            <p className="text-gray-400 text-xs mb-4">サイトを作って公開すると、チャットを置けます</p>
+            <Link href="/laruHP/studio" className="text-xs bg-sky-600 text-white font-bold px-4 py-2 rounded-xl hover:bg-sky-500 transition-colors">サイトを作る</Link>
           </div>
         ) : (
           <>
@@ -174,21 +196,19 @@ export default function LarubotLogsPage() {
                   onClick={handleAnalyze}
                   disabled={analysisLoading}
                   aria-busy={analysisLoading}
-                  aria-label={analysisLoading ? 'AI分析中' : 'AI分析（FAQ・課題抽出）'}
                   className="flex items-center gap-2 text-xs bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-4 py-2 rounded-xl transition-all"
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"/></svg>
-                  {analysisLoading ? 'AI分析中...' : 'AI分析（FAQ・課題抽出）'}
+                  {analysisLoading ? 'まとめています…' : 'よくある質問と困りごとを、AI でまとめる'}
                 </button>
                 <button
                   onClick={handleLeadScore}
                   disabled={leadLoading}
                   aria-busy={leadLoading}
-                  aria-label={leadLoading ? 'スコアリング中' : 'リードスコア分析'}
                   className="flex items-center gap-2 text-xs bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-4 py-2 rounded-xl transition-all"
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-                  {leadLoading ? 'スコアリング中...' : 'リードスコア分析'}
+                  {leadLoading ? '探しています…' : '見込みの高い会話を、AI で探す'}
                 </button>
               </div>
             )}
@@ -198,10 +218,10 @@ export default function LarubotLogsPage() {
               <div className="bg-white border border-purple-200 rounded-2xl p-5 mb-6 shadow-sm">
                 <h3 className="font-bold text-sm text-gray-900 mb-3 flex items-center gap-2">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-purple-600"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"/></svg>
-                  AIチャット分析レポート
+                  AI のまとめ
                 </h3>
                 {analysisLoading ? (
-                  <div className="text-sm text-gray-400 text-center py-8">AIが会話を分析中...</div>
+                  <div className="text-sm text-gray-400 text-center py-8">AI が会話を読んでいます…</div>
                 ) : analysisError ? (
                   <div className="text-sm text-red-500 text-center py-4">{analysisError}</div>
                 ) : analysis ? (
@@ -210,7 +230,7 @@ export default function LarubotLogsPage() {
 
                     {/* FAQs */}
                     <div>
-                      <h4 className="text-xs font-bold text-gray-700 mb-2">よくある質問 Top {analysis.faqs.length}件</h4>
+                      <h4 className="text-xs font-bold text-gray-700 mb-2">よくある質問</h4>
                       <div className="space-y-2">
                         {analysis.faqs.map((faq, i) => (
                           <div key={i} className="border border-gray-200 rounded-xl p-3">
@@ -227,7 +247,7 @@ export default function LarubotLogsPage() {
                     {/* Pain points */}
                     {analysis.painPoints.length > 0 && (
                       <div>
-                        <h4 className="text-xs font-bold text-gray-700 mb-2">顧客の課題・悩み</h4>
+                        <h4 className="text-xs font-bold text-gray-700 mb-2">お客さまの困りごと</h4>
                         <div className="space-y-2">
                           {analysis.painPoints.map((p, i) => (
                             <div key={i} className="border border-amber-200 bg-amber-50 rounded-xl p-3">
@@ -245,7 +265,7 @@ export default function LarubotLogsPage() {
                     {/* Popular topics */}
                     {analysis.popularTopics.length > 0 && (
                       <div>
-                        <h4 className="text-xs font-bold text-gray-700 mb-2">人気トピック</h4>
+                        <h4 className="text-xs font-bold text-gray-700 mb-2">よく出る話題</h4>
                         <div className="flex flex-wrap gap-2">
                           {analysis.popularTopics.map((t, i) => (
                             <span key={i} className="text-xs bg-sky-50 border border-sky-200 text-sky-700 px-2.5 py-1 rounded-full">
@@ -257,7 +277,7 @@ export default function LarubotLogsPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="text-sm text-gray-400 text-center py-4">分析に失敗しました。会話ログが少ない可能性があります。</div>
+                  <div className="text-sm text-gray-400 text-center py-4">まとめられませんでした。会話の数が、まだ少ないかもしれません。</div>
                 )}
               </div>
             )}
@@ -267,21 +287,21 @@ export default function LarubotLogsPage() {
               <div className="bg-white border border-amber-200 rounded-2xl p-5 mb-6 shadow-sm">
                 <h3 className="font-bold text-sm text-gray-900 mb-3 flex items-center gap-2">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-amber-500"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-                  リードスコアリング（直近7日間）
+                  見込みの高い順（この 7 日）
                 </h3>
                 {leadLoading ? (
-                  <div className="text-sm text-gray-400 text-center py-8">AIがリードを分析中...</div>
+                  <div className="text-sm text-gray-400 text-center py-8">AI が会話を読んでいます…</div>
                 ) : leadError ? (
                   <div className="text-sm text-red-500 text-center py-4">{leadError}</div>
                 ) : leadScores.length === 0 ? (
-                  <div className="text-sm text-gray-400 text-center py-4">スコアリング対象の会話がありません</div>
+                  <div className="text-sm text-gray-400 text-center py-4">調べられる会話が、まだありません</div>
                 ) : (
                   <div className="space-y-3">
                     {leadScores.map((lead, i) => (
                       <div key={i} className={`border rounded-xl p-3 ${lead.intent === 'hot' ? 'border-red-200 bg-red-50' : lead.intent === 'warm' ? 'border-amber-200 bg-amber-50' : 'border-gray-200 bg-gray-50'}`}>
                         <div className="flex items-center gap-2 mb-1.5">
                           <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${lead.intent === 'hot' ? 'bg-red-500 text-white' : lead.intent === 'warm' ? 'bg-amber-500 text-white' : 'bg-gray-400 text-white'}`}>
-                            {lead.intent.toUpperCase()} {lead.score}点
+                            見込み {lead.intent === 'hot' ? '高い' : lead.intent === 'warm' ? 'ふつう' : '低い'}・{lead.score}点
                           </span>
                           {lead.estimatedValue && (
                             <span className="text-[10px] text-gray-500">見込み: ¥{lead.estimatedValue.toLocaleString()}</span>
@@ -304,9 +324,9 @@ export default function LarubotLogsPage() {
             {!convLoading && conversations.length > 0 && (
               <div className="grid grid-cols-3 gap-3 mb-6">
                 {[
-                  { label: '総会話数', value: conversations.length.toString(), unit: '件' },
-                  { label: '平均ターン数', value: avgMessages, unit: '回' },
-                  { label: 'ユーザー発言', value: userMessages.toString(), unit: '件' },
+                  { label: '会話', value: conversations.length.toString(), unit: '件' },
+                  { label: 'やりとり（平均）', value: avgMessages, unit: '回' },
+                  { label: 'お客さまの発言', value: userMessages.toString(), unit: '件' },
                 ].map(s => (
                   <div key={s.label} className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-center shadow-sm">
                     <p className="text-xl font-bold text-indigo-600">{s.value}<span className="text-xs font-normal text-gray-400 ml-0.5">{s.unit}</span></p>
@@ -318,16 +338,16 @@ export default function LarubotLogsPage() {
 
             {/* Conversations */}
             {convLoading ? (
-              <div className="text-gray-500 text-sm py-8 text-center">読み込み中...</div>
+              <div className="text-gray-500 text-sm py-8 text-center">読み込んでいます…</div>
             ) : conversations.length === 0 ? (
               <div className="py-16 text-center border border-gray-200 border-dashed rounded-xl bg-white">
                 <div className="w-12 h-12 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center mx-auto mb-4 text-xl font-bold text-indigo-400">LB</div>
-                <p className="text-gray-500 text-sm">まだ会話ログがありません</p>
-                <p className="text-gray-400 text-xs mt-1">LARUbotがこのサイトに設置されると、会話が記録されます</p>
+                <p className="text-gray-600 text-sm">会話は、まだありません</p>
+                <p className="text-gray-500 text-xs mt-1">サイトのチャットで話した内容が、ここに残ります</p>
                 {/* 以前はここに内部の受け口と環境変数名を出していた（利用者には意味がなく、設定もできない）。2026-10-20 */}
                 <p className="text-gray-400 text-xs mt-3 max-w-sm mx-auto leading-relaxed">
-                  Bot付きのプランでは、AIチャットは公開中のサイトへ自動で設置されます。表示されない場合は
-                  <Link href="/laruHP/contact" className="text-sky-700 underline mx-1">お問い合わせ</Link>ください。
+                  Bot 付きのプランでは、公開中のサイトに、AI チャットが自動で出ます。出ないときは
+                  <Link href="/laruHP/contact" className="text-sky-700 underline mx-1">お問い合わせ</Link>からご連絡ください。
                 </p>
               </div>
             ) : (
@@ -346,7 +366,7 @@ export default function LarubotLogsPage() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm text-gray-800 truncate">{conv.summary || firstUserMessage(conv.messages)}</p>
-                        <p className="text-[10px] text-gray-400 mt-0.5">{timeAgo(conv.updated_at)} · {conv.messages.length}メッセージ</p>
+                        <p className="text-[10px] text-gray-400 mt-0.5">{timeAgo(conv.updated_at)}・{conv.messages.length} 通</p>
                       </div>
                       <svg
                         width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"

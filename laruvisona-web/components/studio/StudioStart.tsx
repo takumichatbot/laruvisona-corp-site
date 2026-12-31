@@ -31,16 +31,31 @@ import { withPreviewBridge } from "@/lib/preview-frame";
 import { cleanIncomingText } from "@/lib/safe-markup";
 import type { StartSample } from "@/lib/samples/start";
 import { useHydrated } from "@/lib/use-hydrated";
+import { useShellBrand } from "@/lib/shell-brand";
 import { IndustryPick } from "./IndustryPick";
 import "./studio-start.css";
 
 function StudioHeader({ step }: { step: number }) {
+  // 代理店（エージェンシーのプラン）では、代理店のロゴか屋号。LARU HP の名前は出さない
+  const brand = useShellBrand();
   return (
     <header className="ls-start-header">
-      <Link href="https://laruhp.com/" className="ls-start-logo">
-        LARU <strong>HP</strong>
-        <span>制作スタジオ</span>
-      </Link>
+      {brand?.logo_url || brand?.brand_name ? (
+        <Link href="/laruHP/dashboard" className="ls-start-logo">
+          {brand.logo_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={brand.logo_url} alt={brand.brand_name ?? ""} />
+          ) : (
+            <strong>{brand.brand_name}</strong>
+          )}
+          <span>制作スタジオ</span>
+        </Link>
+      ) : (
+        <Link href="https://laruhp.com/" className="ls-start-logo">
+          LARU <strong>HP</strong>
+          <span>制作スタジオ</span>
+        </Link>
+      )}
       <nav aria-label="制作の手順">
         {["お仕事のこと", "見せ方", "編集・公開"].map((text, i) => (
           <span key={text} aria-current={step === i + 1 ? "step" : undefined}>

@@ -3,9 +3,9 @@
   決まり（案内のページ /sets に書いてあるとおり）
   ・大きいほうへは、いつでも替えられる（差額は日割り）
   ・小さいほうへは、最低 6 か月（TERMS.minimumMonths）が終わってから
-  ・年払いは、払い終わった 1 年の終わりまで、小さいほう・月払いへは替えられない
+  ・年払いは、払い終わった 1 年の終わりまで、小さいほう・月払いへは替えられない（1 つずつの契約も同じ。2026-12-31。「年払いは途中でやめても返金なし」なので）
   ・はじめの月（無料）のあいだに替えても、その月は無料のまま。新しい額は、次のお支払いから
-  いま使っているのがセットのときだけの決まり。1 つずつの契約どうしの変更は、これまでどおり
+  そのほかは、いま使っているのがセットのときだけの決まり。月払いの 1 つずつの契約どうしの変更は、これまでどおり
 */
 import { minimumTermEndsAt } from '@/lib/billing-portal-mode';
 import { hpProduct } from '@/lib/laru-entitlement';
@@ -26,13 +26,13 @@ export type RunningContract = { plan: string | null; billing: Billing; /** 契�
 
 /** 替えられないときは、そのわけ（いつからできるか）。替えられるときは null */
 export function setChangeBlock(cur: RunningContract, next: { plan: string; billing: Billing }, now: Date = new Date()): string | null {
-  if (!setById(cur.plan)) return null;
   const smaller = monthlyOf(next.plan) < monthlyOf(cur.plan);
   if (cur.billing === 'annual') {
     const end = cur.endsAt ? new Date(cur.endsAt) : null;
     if ((smaller || next.billing === 'monthly') && end && end > now) return `年払いの途中です。小さいプランや月払いへは、次の更新日（${day(end)}）からできます。お急ぎのときは、ご相談ください。`;
     return null;
   }
+  if (!setById(cur.plan)) return null;
   const free = minimumTermEndsAt(cur.startsAt);
   if (smaller && free && free > now) return `最低のご契約期間の途中です。小さいプランへは、${day(free)}からできます。お急ぎのときは、ご相談ください。`;
   return null;

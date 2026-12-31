@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     .eq(owner.column, owner.value)
     .single();
 
-  if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   const service = c.ctx.service();
 
@@ -126,7 +126,7 @@ faqs: 上位5件、painPoints: 上位3件、popularTopics: 上位5件。`;
 
     const text = claudeText(msg);
     const match = text.match(/\{[\s\S]*\}/);
-    if (!match) return NextResponse.json({ error: 'Parse failed' }, { status: 500 });
+    if (!match) return NextResponse.json({ error: 'AI の答えを読み取れませんでした。もう一度お試しください' }, { status: 500 });
 
     const result = JSON.parse(match[0]) as Omit<ChatAnalysis, 'conversationCount'>;
     const analysis: ChatAnalysis = {

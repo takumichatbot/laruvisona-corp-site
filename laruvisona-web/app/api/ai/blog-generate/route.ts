@@ -1,6 +1,6 @@
 import { industryName } from '@/lib/industries';
 import { NextResponse } from 'next/server';
-import { hpContext } from '@/lib/hp-account/context';
+import { hpContext, type HpContext } from '@/lib/hp-account/context';
 import { companyChangedRefusal, siteOwner, siteWriteRefusal } from '@/lib/hp-account/scope';
 import { aiAccessRefusal, readPlan } from '@/lib/hp-account/plan';
 import { hasServiceAccess } from '@/lib/subscription-access';
@@ -9,6 +9,7 @@ import { readAiJson } from '@/lib/ai-access';
 import { validNewsId } from '@/lib/news-post-contract';
 import { meteredAnthropic } from '@/lib/hp-account/usage-budget';
 import { CLAUDE_FAST, claudeText } from '@/lib/ai-claude';
+import { AI_POST_LIMIT, AI_POSTS_KEY, aiPostsNext, aiPostsUsed, jstMonth } from '@/lib/ai-post-count';
 
 const INDUSTRY_LABELS: Record<string, string> = {
   beauty: '美容室・サロン', restaurant: '飲食店・カフェ', clinic: '整体・接骨院',
@@ -34,6 +35,18 @@ const SEO_KEYWORD_TEMPLATES: Record<string, string[]> = {
   pet: ['トリミング 頻度', '犬 シャンプー', 'ペット 健康管理', 'ワクチン 必要性'],
   accounting: ['確定申告 方法', '節税 対策', '会計 ソフト', '法人化 タイミング'],
 };
+
+/** AI が書いた件数を 1 つ足す。間に別の保存が入っていたら、読み直す。数えられなくても、書いた記事は渡す */
+async function countAiPost(service: ReturnType<HpContext['service']>, siteId: string, month: string): Promise<void> {
+  for (let i = 0; i < 4; i++) {
+    const { data } = await service.from('sites').select('settings_json, updated_at').eq('id', siteId).maybeSingle();
+    if (!data) return;
+    const settings = (data.settings_json as Record<string, unknown> | null) ?? {};
+    const w = await service.from('sites').update({ settings_json: { ...settings, [AI_POSTS_KEY]: aiPostsNext(settings[AI_POSTS_KEY], month) } }).eq('id', siteId).eq('updated_at', data.updated_at).select('id');
+    if (w.error) { console.error('[blog-generate] 件数を書けませんでした', w.error.code); return; }
+    if (w.data?.length) return;
+  }
+}
 
 export async function POST(req: Request) {
   const c = await hpContext();
@@ -70,7 +83,7 @@ export async function POST(req: Request) {
   if (siteError && siteError.code !== 'PGRST116') {
     return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   }
-  if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   // Check plan supports blog (hp-bot-seo or higher)
   // 契約は、今の形では人（profiles）、LARU アカウントの形では会社（行が無ければ契約なし＝下の 403）
@@ -82,40 +95,24 @@ export async function POST(req: Request) {
   }
   const plan = profile.plan ?? '';
   const status = profile.subscription_status;
-  const allowedPlans = ['hp-bot-seo', 'agency'];
-  if (!hasServiceAccess(status) || !allowedPlans.includes(plan)) {
-    return NextResponse.json({ error: 'このプランではAIブログ生成は利用できません。HP + Bot + SEOプラン以上が必要です。' }, { status: 403 });
+  const monthlyLimit = AI_POST_LIMIT[plan];
+  if (!hasServiceAccess(status) || !monthlyLimit) {
+    return NextResponse.json({ error: 'AI に記事の下書きを頼めるのは、HP + Bot + SEO プラン以上です。' }, { status: 403 });
   }
 
-  // Monthly usage limit per plan
-  const MONTHLY_LIMITS: Record<string, number> = { 'hp-bot-seo': 20, agency: 100 };
-  const monthlyLimit = MONTHLY_LIMITS[plan] ?? 0;
-  if (monthlyLimit > 0) {
-    // Use JST midnight as month start (UTC+9)
-    const now = new Date();
-    const jstOffset = 9 * 60;
-    const jstNow = new Date(now.getTime() + jstOffset * 60 * 1000);
-    const monthStartJst = new Date(Date.UTC(jstNow.getUTCFullYear(), jstNow.getUTCMonth(), 1) - jstOffset * 60 * 1000);
-    const userSites = await c.ctx.db.from('sites').select('id').eq(owner.column, owner.value);
-    if (userSites.error || !userSites.data) {
-      return NextResponse.json({ error: '利用回数を確認できませんでした' }, { status: 503 });
-    }
-    const userSiteIds = userSites.data.map(s => s.id);
-    const { count: monthlyCount, error: countError } = await c.ctx.db
-      .from('news_posts')
-      .select('id', { count: 'exact', head: true })
-      .in('site_id', userSiteIds)
-      .gte('created_at', monthStartJst.toISOString());
-    if (countError || monthlyCount === null) {
-      return NextResponse.json({ error: '利用回数を確認できませんでした' }, { status: 503 });
-    }
-    if ((monthlyCount ?? 0) >= monthlyLimit) {
-      return NextResponse.json({
-        error: `今月のAIブログ生成上限（${monthlyLimit}件）に達しました。来月1日にリセットされます。`,
-        limit: monthlyLimit, used: monthlyCount,
-        upgradeRequired: true,
-      }, { status: 429 });
-    }
+  // 月の件数：AI が書いた分だけを数える（lib/ai-post-count.ts）
+  const month = jstMonth();
+  const counters = await c.ctx.db.from('sites').select('ai:settings_json->aiPosts').eq(owner.column, owner.value);
+  if (counters.error || !counters.data) {
+    return NextResponse.json({ error: '利用回数を確認できませんでした' }, { status: 503 });
+  }
+  const used = aiPostsUsed((counters.data as Array<{ ai: unknown }>).map(s => s.ai), month);
+  if (used >= monthlyLimit) {
+    return NextResponse.json({
+      error: `今月、AI に頼める記事（${monthlyLimit} 件）を使いきりました。来月の 1 日から、また頼めます。`,
+      limit: monthlyLimit, used,
+      upgradeRequired: plan !== 'agency',
+    }, { status: 429 });
   }
 
   const industryLabel = INDUSTRY_LABELS[site.industry || ''] || industryName(site.industry, (site as { trade?: unknown }).trade) || '事業';
@@ -182,12 +179,13 @@ export async function POST(req: Request) {
       }
     }
   } catch {
-    return NextResponse.json({ error: 'AI生成に失敗しました' }, { status: 500 });
+    return NextResponse.json({ error: 'AI が記事を書けませんでした。時間をおいて、もう一度お試しください' }, { status: 500 });
   }
 
   if (!generated) {
-    return NextResponse.json({ error: 'AI応答の解析に失敗しました' }, { status: 500 });
+    return NextResponse.json({ error: 'AI が記事を書けませんでした。もう一度お試しください' }, { status: 500 });
   }
+  await countAiPost(c.ctx.service(), siteId, month);
 
   // Optionally save as draft to news_posts
   if (save) {

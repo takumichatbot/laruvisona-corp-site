@@ -266,7 +266,7 @@ export default function MobileEditPage() {
       <main className="px-4 py-4">
         <p className="text-xs text-gray-500 mb-4 leading-relaxed">
           スマホでは<strong>文章の書き換えと並べ替え</strong>ができます。
-          ブロックの追加・削除やデザインの変更はパソコンのビルダーから行ってください。
+          節を足す・消す、色や書体を変えるのは、制作スタジオで行えます。
         </p>
 
         {loading && <p className="text-sm text-gray-400">読み込み中…</p>}
@@ -285,7 +285,7 @@ export default function MobileEditPage() {
 
         {!loading && site && (page?.blocks.length ?? 0) === 0 && (
           <p className="text-sm text-gray-500 bg-white border border-gray-200 rounded-xl p-4">
-            このサイトにはまだ中身がありません。パソコンのビルダーで作成するか、
+            このサイトには、まだ中身がありません。制作スタジオで作るか、
             上の選択から別のサイトを選んでください。
           </p>
         )}

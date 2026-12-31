@@ -18,26 +18,26 @@ interface Step {
 const STEPS: Step[] = [
   {
     target: '[data-tour="sites"]',
-    title: 'サイト一覧',
-    body: 'ここにあなたのサイトが表示されます。編集・公開・分析もここから行えます。',
+    title: 'あなたのサイト',
+    body: 'いまの様子が出ます。編集・公開・URL のコピーは、ここからです。公開までにすることも、この下に出ます。',
     placement: 'bottom',
   },
   {
     target: '[data-tour="new-site"]',
     title: '新しいサイトを作る',
-    body: '4つの質問から制作を開始し、完成像を見ながら編集・保存・公開できます。',
+    body: 'いくつかの質問に答えると、下書きができます。見ながら直して、公開できます。',
     placement: 'bottom',
   },
   {
     target: '[data-tour="contacts"]',
-    title: '問い合わせ管理',
-    body: 'サイトへの問い合わせをここで確認。未読バッジで見逃しを防ぎます。',
+    title: '問い合わせ',
+    body: 'サイトに届いた連絡を、ここで読んで返します。まだ読んでいない数が、赤い印で出ます。',
     placement: 'bottom',
   },
   {
     target: '[data-tour="search-console"]',
-    title: 'アクセス解析',
-    body: 'Googleサーチコンソールを連携すると、検索順位・クリック数をここで確認できます。',
+    title: 'Google 検索での見つかり方',
+    body: 'Google とつなぐと、検索に出た回数や、よく検索された言葉が、ここに出ます。',
     placement: 'top',
   },
 ];

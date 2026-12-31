@@ -39,7 +39,7 @@ function emailDay1(plan: string) {
           <span style="color:#374151;font-size:14px;font-weight:600">${label}</span>
         </a>`).join('')}
       </div>
-      <a href="${APP_URL}/laruHP/dashboard" style="display:block;text-align:center;background:linear-gradient(135deg,#0369a1,#0ea5e9);color:white;font-weight:800;font-size:15px;text-decoration:none;padding:16px 24px;border-radius:12px;margin-top:24px">ダッシュボードを開く →</a>
+      <a href="${APP_URL}/laruHP/dashboard" style="display:block;text-align:center;background:linear-gradient(135deg,#0369a1,#0ea5e9);color:white;font-weight:800;font-size:15px;text-decoration:none;padding:16px 24px;border-radius:12px;margin-top:24px">管理画面を開く →</a>
     </div>
     <div style="background:#f8fafc;padding:16px 40px;text-align:center">
       <p style="color:#9ca3af;font-size:12px;margin:0">ご不明な点は <a href="mailto:info@laruvisona.jp" style="color:#0ea5e9;text-decoration:none">info@laruvisona.jp</a> まで</p>
@@ -60,7 +60,7 @@ function emailDay7() {
       <h1 style="color:white;font-size:20px;font-weight:800;margin:0">ご利用1週間、ありがとうございます</h1>
     </div>
     <div style="padding:36px 40px">
-      <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 24px">サイトは順調に動いていますか？ダッシュボードでアクセス数や問い合わせを確認できます。</p>
+      <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 24px">サイトは順調に動いていますか？管理画面で、訪問の数や問い合わせを確認できます。</p>
       <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;padding:20px 24px;margin-bottom:24px">
         <div style="font-weight:700;color:#0369a1;margin-bottom:12px;font-size:14px">おすすめの次のステップ</div>
         ${[
@@ -73,7 +73,7 @@ function emailDay7() {
           <div style="font-size:12px;color:#64748b">${desc}</div>
         </a>`).join('')}
       </div>
-      <a href="${APP_URL}/laruHP/dashboard" style="display:block;text-align:center;background:linear-gradient(135deg,#0369a1,#0ea5e9);color:white;font-weight:800;font-size:15px;text-decoration:none;padding:16px 24px;border-radius:12px">ダッシュボードを確認する →</a>
+      <a href="${APP_URL}/laruHP/dashboard" style="display:block;text-align:center;background:linear-gradient(135deg,#0369a1,#0ea5e9);color:white;font-weight:800;font-size:15px;text-decoration:none;padding:16px 24px;border-radius:12px">管理画面を開く →</a>
     </div>
   </div>
 </body></html>`,
@@ -93,7 +93,7 @@ function emailDay25() {
     <div style="padding:36px 40px">
       <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 20px">初月無料期間が間もなく終了します。引き続きご利用いただける場合は、登録済みのカードに自動で請求されます。</p>
       <div style="background:#fefce8;border:1px solid #fde68a;border-radius:12px;padding:16px 20px;margin-bottom:24px;color:#92400e;font-size:13px;line-height:1.6">
-        解約をご希望の場合は、最低契約期間（6ヶ月）終了後に<br>「サブスクリプション管理」からお手続きいただけます。
+        解約をご希望の場合は、最低契約期間（6ヶ月）終了後に<br>管理画面の「お支払い・解約」からお手続きいただけます。
       </div>
       <p style="color:#374151;font-size:14px;line-height:1.7;margin:0 0 24px">引き続きご活用いただくために、困ったことがあればいつでもサポートへご連絡ください。</p>
       <a href="${APP_URL}/laruHP/settings" style="display:block;text-align:center;background:linear-gradient(135deg,#0369a1,#0ea5e9);color:white;font-weight:800;font-size:15px;text-decoration:none;padding:16px 24px;border-radius:12px">プラン・請求を確認する →</a>
