@@ -317,6 +317,8 @@ export function dateLabel(iso: string) {
 }
 /** 予約が、どこから入ったか（画面とメールに出す名前）。サイトからの予約と、お店の人が入れたものは、書かない（''） */
 export const viaText = (via: unknown): string => (via === "call" ? "AI の電話" : via === "chat" ? "AI のチャット" : "");
+/** larubot が、自動の確認の電話で取った予約の番号（ref）か。朝 4 時台に 1 件取って、同じ電話の中で取り消す（larubot の「Web の返事 26」。2027-01-01） */
+export const isCheckRef = (ref: unknown): boolean => typeof ref === "string" && ref.startsWith("check:");
 /**
  * その月（2026-12）の、日本時間の始まりと、次の月の始まり。
  * UTC の日付に 1 か月を足して数えない：12/1 の始まりは UTC では 11/30 なので、1 か月足すと 12/30（日本の 12/31 の始まり）になり、

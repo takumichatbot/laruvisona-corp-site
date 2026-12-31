@@ -1,6 +1,7 @@
 import { Resend } from "resend";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceClient } from "@/lib/supabase/server";
-import { dateLabel, jstDay, viaText } from "./config";
+import { dateLabel, isCheckRef, jstDay, viaText } from "./config";
 import { mailFrom } from "../mail-from";
 import { customerBookingMail, ownerBookingMail, shopOf, type BookingAction, type ShopRow } from "./mail";
 import { customerSoon } from "../hp-account/customers-sync";
@@ -8,6 +9,23 @@ import { smsNotice } from "./sms";
 import { calendarSoon } from "./staff-calendar";
 import { followBooking } from "../sequences";
 import { notifySiteColumns, sendSiteAppPush, sendSiteWebPush, siteNotifyEmail } from "../site-notify";
+/** larubot の自動の確認の電話が取った予約か。番号（ref）は、はじめの知らせの控えにだけある（日時の変更・取り消しの控えには無いので、はじめの控えを読む） */
+export async function isCheckCall(
+  db: Pick<SupabaseClient, "from">,
+  siteId: string,
+  event: { appointment_id: string; revision: number; snapshot?: { ref?: unknown } | null },
+): Promise<boolean> {
+  if (isCheckRef(event.snapshot?.ref)) return true;
+  if (event.revision === 1) return false;
+  const first = await db
+    .from("hp_booking_events")
+    .select("snapshot")
+    .eq("site_id", siteId)
+    .eq("appointment_id", event.appointment_id)
+    .eq("revision", 1)
+    .maybeSingle();
+  return isCheckRef((first.data?.snapshot as { ref?: unknown } | null | undefined)?.ref);
+}
 /** Saved events retain the exact booking revision. Separate receipts avoid resending to a successful recipient. */
 export async function notifyAppointment(
   siteId: string,
@@ -24,6 +42,16 @@ export async function notifyAppointment(
     .single();
   if (error || !event) return false;
   if (event.notified) return true;
+  // 自動の確認の電話：お店にもお客さまにも知らせない（メール・プッシュ・ショートメッセージ・担当者の予定表・自動のメール）。朝 4 時台に鳴らさないため
+  if (await isCheckCall(db, siteId, event)) {
+    const quiet = await db
+      .from("hp_booking_events")
+      .update({ notified: true, owner_notified: true, customer_notified: true })
+      .eq("id", event.id)
+      .eq("site_id", siteId)
+      .select("id");
+    return !quiet.error && quiet.data?.length === 1;
+  }
   if (!process.env.RESEND_API_KEY) return false;
   // 自動で送るメール（lib/sequences.ts）：予約が入った → 送り始める・取り消された → 残りを止める。ここで失敗しても、予約の知らせは出す
   await followBooking(db, siteId, event.action, event.snapshot).catch((e: unknown) => console.error("[scheduling] follow mail failed:", (e as Error)?.message));

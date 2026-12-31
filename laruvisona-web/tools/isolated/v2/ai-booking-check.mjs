@@ -2,7 +2,7 @@
 // 隔離環境 v2：AI の電話とチャットからの、お店の予約（larubot への文書 034 の 3 章の口）を、本物の DB で通す。2026-12-28
 //   isolated-v2.sh api-start（LARUHP_V2_FAKE_RESEND=1）のあと：node tools/isolated/v2/ai-booking-check.mjs --state <v2 の置き場所>
 // 確かめること：名乗り（人の札・知らせ・違う会社は通さない）・受けているか・空き・入れる・同じ ref は 1 つ・同時に来ても 1 つ・埋まったら近い空き・
-//   お店とお客さまへのメール・さがす・変える・取り消す・期限・前払い・非公開・管理画面とアプリに「AI の電話が受けました」・DB の段 20 の列が無くても動く
+//   お店とお客さまへのメール・さがす・変える・取り消す・自動の確認の電話は知らせない・期限・前払い・非公開・管理画面とアプリに「AI の電話が受けました」・DB の段 20 の列が無くても動く
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -111,6 +111,13 @@ await check('仮のお名前：お店への知らせは待つ。お名前とご�
   const p = await call(`/appointments/${r.json.id}`, { method: 'PATCH', body: { name: '高橋 三郎', answers: { ご用件: '結婚式の前のお手入れ' } } }); eq([p.status, p.json.name, p.json.start], [200, '高橋 三郎', r.json.start], '直した'); const own = await until(async () => (await mails()).find((m) => [m.to].flat().includes(`owner-${RUN}@example.com`)), 'お店への知らせ'); assert(/高橋 三郎 様/.test(own.text) && /結婚式の前のお手入れ/.test(own.text) && !/お電話のお客様/.test(own.text + own.subject), own.text.slice(0, 300));
   await call(`/appointments/${r.json.id}`, { method: 'PATCH', body: { email: 'saburo@example.com' } }); const cus = await until(async () => (await mails()).find((m) => [m.to].flat().includes('saburo@example.com')), 'お客さまへの確認'); assert(/料金の全額をいただきます/.test(cus.text), '取り消しの決まり'); eq((await mails()).filter((m) => [m.to].flat().includes(`owner-${RUN}@example.com`)).length, 1, 'お店へは 1 通だけ');
   const d = await shop(`/api/sites/${SITE}/schedule?day=${day(9)}`); eq(d.appointments.find((a) => a.id === r.json.id).answers, [{ label: 'ご用件', value: '結婚式の前のお手入れ' }], '管理画面に、伺ったこと'); assert(JSON.stringify(await shop(`/api/app/screens/hp.appointment?site=${SITE}&id=${r.json.id}`)).includes('結婚式の前のお手入れ'), 'アプリの 1 件');
+});
+await check('自動の確認の電話（ref が check: で始まる）：入れる・取り消すは、いつもどおり。お店にもお客さまにも、1 通も知らせない。ふつうの予約は、いままでどおり知らせる', async () => {
+  await fetch(`${MAIL}/__test`, { method: 'DELETE' }); const ref = `check:call:${crypto.randomUUID()}`, r = await call('/appointments', { method: 'POST', body: ask({ ref, start: jst(10, '11:00'), name: 'ヤマダ', phone: '05000000000' }) }); eq([r.status, r.json.status, r.json.ref], [201, 'booked', ref], '入れる');
+  const c = await call(`/appointments/${r.json.id}`, { method: 'PATCH', body: { cancel: true } }); eq([c.status, c.json.status], [200, 'canceled'], '取り消す');
+  const rows = await until(async () => { const e = await svc(`/hp_booking_events?appointment_id=eq.${r.json.id}&select=revision,action,notified,owner_notified,customer_notified&order=revision`); return e.length === 2 && e.every((x) => x.notified) ? e : null; }, '済みの印'); eq(rows.map((x) => x.action), ['created', 'cancel'], '2 つの控え');
+  await new Promise((x) => setTimeout(x, 1500)); eq((await mails()).length, 0, 'メール'); eq((await call(`/slots?service=cut&from=${day(10)}&days=1&staff=s1`)).json.slots.some((x) => x.start === jst(10, '11:00')), true, 'その時間は、また空く');
+  const n = await call('/appointments', { method: 'POST', body: ask({ start: jst(10, '11:00') }) }); eq(n.status, 201, 'ふつうの予約'); await until(async () => (await mails()).some((m) => [m.to].flat().includes(`owner-${RUN}@example.com`)), 'お店への知らせ');
 });
 await check('期限のあとの取り消し：料金がかかる店は、承知のうえ（late）なら受ける。文は、そのまま読み上げられる', async () => {
   const at = new Date(Math.ceil((Date.now() + 5 * 3_600_000) / 60_000) * 60_000), soon = await svc('/hp_appointments?select=id', { method: 'POST', body: JSON.stringify({ site_id: SITE, client_key: crypto.randomUUID(), request_hash: 'e'.repeat(64), token_hash: 'f'.repeat(64), service_id: 'spa', service_name: '頭皮のお手入れ', staff_id: 's2', staff_name: '鈴木', starts_at: at.toISOString(), ends_at: new Date(at.getTime() + 1_800_000).toISOString(), occupied_until: new Date(at.getTime() + 1_800_000).toISOString(), price: 3300, name: '伊藤', email: '', phone: '07077778888' }) });
