@@ -605,10 +605,10 @@ export default function DashboardPage() {
         <div className={`fixed ${publishToast ? 'bottom-24' : 'bottom-6'} left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-1.5 bg-white border border-gray-200 rounded-xl px-4 py-3 shadow-2xl w-[min(92vw,420px)] transition-all`}>
           <div className="flex items-center gap-3">
             <span className="text-sm text-gray-600 flex-1">「{deleteToast.site.name}」を消しました</span>
-            <span className="text-xs font-bold text-gray-400 tabular-nums w-4 text-right">{deleteCountdown}</span>
+            <span className="text-xs font-bold text-gray-500 tabular-nums w-4 text-right">{deleteCountdown}</span>
             <button
               onClick={handleUndoDelete}
-              className="text-sm font-bold text-sky-600 hover:text-sky-500 transition-colors whitespace-nowrap"
+              className="text-sm font-bold text-sky-700 hover:text-sky-800 transition-colors whitespace-nowrap"
             >
               取り消す
             </button>
@@ -685,7 +685,7 @@ export default function DashboardPage() {
           <>
           <div className="flex flex-col items-center justify-center py-16 sm:py-20 border border-gray-200 border-dashed rounded-2xl text-center px-6 bg-white">
             <div className="w-14 h-14 rounded-2xl bg-sky-50 border border-sky-100 flex items-center justify-center mb-5">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-gray-400">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-gray-500">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                 <polyline points="14 2 14 8 20 8"/>
                 <line x1="16" y1="13" x2="8" y2="13"/>
@@ -713,7 +713,7 @@ export default function DashboardPage() {
             </div>
             <Link
               href="/laruHP/studio"
-              className="inline-flex items-center gap-2 whitespace-nowrap bg-sky-600 text-white font-bold text-sm px-4 min-[360px]:px-6 py-3.5 rounded-xl hover:bg-sky-500 hover:scale-105 transition-all shadow-sm"
+              className="inline-flex items-center gap-2 whitespace-nowrap bg-sky-700 text-white font-bold text-sm px-4 min-[360px]:px-6 py-3.5 rounded-xl hover:bg-sky-600 hover:scale-105 transition-all shadow-sm"
             >
               <IcSparkle />
               4つの質問から作りはじめる

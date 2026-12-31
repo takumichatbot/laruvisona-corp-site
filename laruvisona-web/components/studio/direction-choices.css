@@ -32,12 +32,12 @@
 }
 .dc-choices small {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.7;
   color: #63718a;
 }
 .dc-number {
-  font-size: 9px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: #7283a4;
 }

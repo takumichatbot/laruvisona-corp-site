@@ -30,7 +30,7 @@ export interface LaruStats {
 const STATUS_LABEL: Record<string, string> = { active: '有効', trialing: '試用中', past_due: '支払いの遅れ', canceled: '解約済み', inactive: '契約なし' };
 const STATUS_CLASS: Record<string, string> = {
   active: 'bg-emerald-50 text-emerald-700 border-emerald-200', trialing: 'bg-sky-50 text-sky-700 border-sky-200',
-  past_due: 'bg-red-50 text-red-700 border-red-200', canceled: 'bg-gray-100 text-gray-500 border-gray-200', inactive: 'bg-gray-50 text-gray-500 border-gray-200',
+  past_due: 'bg-red-50 text-red-700 border-red-200', canceled: 'bg-gray-100 text-gray-600 border-gray-200', inactive: 'bg-gray-50 text-gray-500 border-gray-200',
 };
 const BILLING_LABEL: Record<string, string> = { stripe: 'Web（Stripe）', app_store: 'App Store', google_play: 'Google Play', manual: '手動' };
 const PLAN_LABEL: Record<string, string> = { hp: 'HP', lite: 'Lite', 'hp-bot': 'HP+Bot', 'hp-bot-seo': 'HP+Bot+SEO', agency: 'エージェンシー', free: '無料' };
@@ -69,7 +69,7 @@ function InvoiceContract({ c, onDone }: { c: LaruCompany; onDone: (p: Partial<La
           </div>
           {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
           <div className="flex gap-2 flex-wrap">
-            <button disabled={busy} onClick={() => void send({ plan, until, ...(to.trim() ? { mail_to: to.trim() } : {}) })} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-sky-600 text-white disabled:opacity-50">{busy ? '保存中…' : running ? 'この内容にする' : 'この内容で使えるようにする'}</button>
+            <button disabled={busy} onClick={() => void send({ plan, until, ...(to.trim() ? { mail_to: to.trim() } : {}) })} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-sky-700 text-white disabled:opacity-50">{busy ? '保存中…' : running ? 'この内容にする' : 'この内容で使えるようにする'}</button>
             {running && <button disabled={busy} onClick={() => void send(null)} className="text-xs px-3 py-1.5 rounded-lg border border-red-200 text-red-600">いま終わりにする</button>}
             <button onClick={() => setOpen(false)} className="text-xs px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600">やめる</button>
           </div>
@@ -114,7 +114,7 @@ export default function LaruOperator({ stats, companies: initial }: { stats: Lar
     { label: '会社', value: stats.companies.toLocaleString(), tone: 'text-gray-900' },
     { label: '有料の契約', value: stats.paid.toLocaleString(), tone: 'text-emerald-600' },
     { label: '支払いの遅れ', value: stats.pastDue.toLocaleString(), tone: 'text-red-600' },
-    { label: 'サイト', value: stats.sites.toLocaleString(), tone: 'text-sky-600' },
+    { label: 'サイト', value: stats.sites.toLocaleString(), tone: 'text-sky-700' },
     { label: '公開中', value: stats.published.toLocaleString(), tone: 'text-cyan-600' },
     { label: '月の売上（Web・Stripe で確認）', value: stats.stripe && !stats.stripe.ok ? '確認できません' : `¥${stats.mrr.toLocaleString()}`, tone: 'text-emerald-600' },
   ];
@@ -208,7 +208,7 @@ export default function LaruOperator({ stats, companies: initial }: { stats: Lar
                     <textarea value={notesText} onChange={(e) => setNotesText(e.target.value)} rows={3} maxLength={2000}
                       className="w-full bg-gray-50 border border-gray-300 rounded-xl px-3 py-2 text-sm text-gray-900" aria-label="運営のメモ" />
                     <div className="flex gap-2 mt-2">
-                      <button onClick={() => saveNotes(c.cid)} disabled={saving} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-sky-600 text-white disabled:opacity-50">{saving ? '保存中…' : 'メモを保存'}</button>
+                      <button onClick={() => saveNotes(c.cid)} disabled={saving} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-sky-700 text-white disabled:opacity-50">{saving ? '保存中…' : 'メモを保存'}</button>
                       <button onClick={() => setNotesFor(null)} className="text-xs px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600">やめる</button>
                     </div>
                   </div>

@@ -241,7 +241,7 @@ export default function PopupsPage() {
                     textColor: last.textColor, maxShows: last.maxShows, hideForDays: last.hideForDays,
                   });
                 }}
-                className="whitespace-nowrap text-xs text-sky-600 hover:text-sky-500 border border-sky-200 bg-sky-50 px-3 py-1.5 rounded-lg font-semibold transition-all"
+                className="whitespace-nowrap text-xs text-sky-700 hover:text-sky-800 border border-sky-200 bg-sky-50 px-3 py-1.5 rounded-lg font-semibold transition-all"
                 title="いちばん新しく作ったものの内容を、下の欄に入れます"
               >
                 前の内容を写す
@@ -249,7 +249,7 @@ export default function PopupsPage() {
             )}
             <button
               onClick={() => setShowPreview(v => !v)}
-              className="whitespace-nowrap text-xs text-sky-600 hover:text-sky-500 border border-sky-200 px-3 py-1.5 rounded-lg transition-colors"
+              className="whitespace-nowrap text-xs text-sky-700 hover:text-sky-800 border border-sky-200 px-3 py-1.5 rounded-lg transition-colors"
             >
               {showPreview ? '入力に戻る' : '見え方を確かめる'}
             </button>
@@ -278,13 +278,14 @@ export default function PopupsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex items-center gap-1.5 mb-1.5">
-                    <label className="text-xs font-semibold text-gray-600">いつ出すか</label>
+                    <label htmlFor="popup-trigger" className="text-xs font-semibold text-gray-600">いつ出すか</label>
                     <span
-                      className="w-4 h-4 rounded-full bg-gray-200 text-gray-500 text-[9px] font-bold flex items-center justify-center cursor-help flex-shrink-0"
+                      className="w-4 h-4 rounded-full bg-gray-200 text-gray-500 text-[11px] font-bold flex items-center justify-center cursor-help flex-shrink-0"
                       title={TRIGGER_HELP[form.trigger]}
                     >?</span>
                   </div>
                   <select
+                    id="popup-trigger"
                     value={form.trigger}
                     onChange={e => setForm(f => ({ ...f, trigger: e.target.value as PopupConfig['trigger'] }))}
                     className={inputCls}
@@ -320,29 +321,29 @@ export default function PopupsPage() {
                       className={inputCls + ' pr-10 disabled:opacity-40 disabled:cursor-not-allowed disabled:bg-gray-100' + (triggerInlineError ? ' border-red-400' : '')}
                     />
                     {form.trigger !== 'exit' && (
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 font-semibold pointer-events-none">
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-semibold pointer-events-none">
                         {form.trigger === 'scroll' ? '%' : form.trigger === 'timer' ? '秒' : ''}
                       </span>
                     )}
                   </div>
                   {triggerInlineError && (
-                    <p className="text-[10px] text-red-500 mt-1">{triggerInlineError}</p>
+                    <p className="text-[11px] text-red-500 mt-1">{triggerInlineError}</p>
                   )}
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">見出し</label>
-                <input type="text" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} className={inputCls} placeholder="例：年末のご相談会" />
+                <label htmlFor="popups-f1" className="text-xs font-semibold text-gray-600 mb-1.5 block">見出し</label>
+                <input id="popups-f1" type="text" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} className={inputCls} placeholder="例：年末のご相談会" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">文章</label>
-                <textarea value={form.body} onChange={e => setForm(f => ({ ...f, body: e.target.value }))} className={inputCls + ' h-20 resize-none'} placeholder="例：12月28日まで、住まいのご相談会をしています。お気軽にどうぞ。（500字まで）" />
+                <label htmlFor="popups-f2" className="text-xs font-semibold text-gray-600 mb-1.5 block">文章</label>
+                <textarea id="popups-f2" value={form.body} onChange={e => setForm(f => ({ ...f, body: e.target.value }))} className={inputCls + ' h-20 resize-none'} placeholder="例：12月28日まで、住まいのご相談会をしています。お気軽にどうぞ。（500字まで）" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">ボタンの文字</label>
-                  <input type="text" value={form.buttonText} onChange={e => setForm(f => ({ ...f, buttonText: e.target.value }))} className={inputCls} />
+                  <label htmlFor="popups-f3" className="text-xs font-semibold text-gray-600 mb-1.5 block">ボタンの文字</label>
+                  <input id="popups-f3" type="text" value={form.buttonText} onChange={e => setForm(f => ({ ...f, buttonText: e.target.value }))} className={inputCls} />
                 </div>
                 <div>
                   <label htmlFor="popup-link" className="text-xs font-semibold text-gray-600 mb-1.5 block">ボタンを押したら</label>
@@ -363,8 +364,8 @@ export default function PopupsPage() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">同じ人に出す回数（0 は、何度でも）</label>
-                  <input
+                  <label htmlFor="popups-f4" className="text-xs font-semibold text-gray-600 mb-1.5 block">同じ人に出す回数（0 は、何度でも）</label>
+                  <input id="popups-f4"
                     type="number"
                     value={form.maxShows ?? 0}
                     onChange={e => setForm(f => ({ ...f, maxShows: parseInt(e.target.value) || 0 }))}
@@ -373,8 +374,8 @@ export default function PopupsPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-gray-600 mb-1.5 block">一度出したあと、出さない日数</label>
-                  <input
+                  <label htmlFor="popups-f5" className="text-xs font-semibold text-gray-600 mb-1.5 block">一度出したあと、出さない日数</label>
+                  <input id="popups-f5"
                     type="number"
                     value={form.hideForDays ?? 7}
                     onChange={e => setForm(f => ({ ...f, hideForDays: parseInt(e.target.value) || 0 }))}
@@ -406,7 +407,7 @@ export default function PopupsPage() {
               <button
                 onClick={handleAdd}
                 disabled={saving || !form.title}
-                className="w-full bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
+                className="w-full bg-sky-700 hover:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
               >
                 {saving ? '保存しています…' : editingId ? '保存する' : 'ポップアップを作る'}
               </button>
@@ -430,28 +431,28 @@ export default function PopupsPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <span className="font-semibold text-sm text-gray-900 truncate">{popup.title}</span>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold flex-shrink-0 ${popup.enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                      <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold flex-shrink-0 ${popup.enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
                         {popup.enabled ? '出しています' : '止めています'}
                       </span>
                     </div>
                     <div className="text-xs text-gray-500 mb-1.5 truncate">{popup.body}</div>
-                    <div className="flex items-center gap-3 text-[10px] text-gray-400">
+                    <div className="flex items-center gap-3 text-[11px] text-gray-500">
                       <span>{triggerText(popup)}</span>
                       <span>→ {popup.buttonText}</span>
                     </div>
                   </div>
                   <div className="flex gap-1.5 flex-shrink-0">
-                    <button type="button" onClick={() => startEdit(popup)} className="text-[10px] px-2 py-1 rounded-lg border border-sky-200 text-sky-700 font-bold hover:bg-sky-50">直す</button>
+                    <button type="button" onClick={() => startEdit(popup)} className="text-[11px] px-2 py-1 rounded-lg border border-sky-200 text-sky-700 font-bold hover:bg-sky-50">直す</button>
                     <button
                       onClick={() => handleToggle(popup.id)}
-                      className={`text-[10px] px-2 py-1 rounded-lg border font-bold transition-all ${popup.enabled ? 'border-gray-200 text-gray-500 hover:border-amber-200 hover:text-amber-700' : 'border-green-200 text-green-700 hover:bg-green-50'}`}
+                      className={`text-[11px] px-2 py-1 rounded-lg border font-bold transition-all ${popup.enabled ? 'border-gray-200 text-gray-500 hover:border-amber-200 hover:text-amber-700' : 'border-green-200 text-green-700 hover:bg-green-50'}`}
                     >
                       {popup.enabled ? '止める' : '出す'}
                     </button>
                     <button
                       onClick={() => handleDelete(popup.id)}
                       aria-label={`「${popup.title}」を消す`}
-                      className="text-gray-400 hover:text-red-500 transition-colors p-1"
+                      className="text-gray-500 hover:text-red-500 transition-colors p-1"
                     >
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
                     </button>

@@ -461,7 +461,7 @@ await check('CRM の返信：member は送るところまで進む（メール�
   eq((await api('/api/crm/reply', { who: P.readonly, method: 'POST', body, headers: { 'x-laru-cid': CO } })).status, 403, 'readonly');
   const m = await api('/api/crm/reply', { who: P.member, method: 'POST', body, headers: { 'x-laru-cid': CO } });
   eq(m.status, 503, `member ${m.text.slice(0, 160)}`);
-  eq(m.json?.error, 'Email not configured', '送る手前まで進んだ');
+  eq(m.json?.error, 'いまは、メールを送れません。時間をおいて、もう一度お試しください', '送る手前まで進んだ');
   eq((await api('/api/crm/reply', { who: P.other, method: 'POST', body, headers: { 'x-laru-cid': OTHER } })).status, 403, 'ほかの会社');
   // 無い問い合わせは 404（DB の不調の 503 と分ける）
   eq((await api('/api/crm/reply', { who: P.member, method: 'POST', body: { ...body, contactId: crypto.randomUUID() }, headers: { 'x-laru-cid': CO } })).status, 404, '無い問い合わせ');

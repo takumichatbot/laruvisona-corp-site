@@ -264,12 +264,12 @@ export default function DomainSettings() {
               <span className="text-xs font-bold text-gray-800">{site.name}</span>
               {site.liveDomain
                 ? (
-                  <span className="text-[10px] text-gray-500">
+                  <span className="text-[11px] text-gray-500">
                     主な公開URL: <span className="font-mono text-gray-800">{site.liveDomain}</span>
                   </span>
                 )
                 : (
-                  <span className="text-[10px] text-gray-500">主な公開URL: まだ独自ドメインではありません</span>
+                  <span className="text-[11px] text-gray-500">主な公開URL: まだ独自ドメインではありません</span>
                 )}
             </div>
 
@@ -288,7 +288,7 @@ export default function DomainSettings() {
                 type="button"
                 onClick={() => handleAdd(site)}
                 disabled={busy === site.id || !(input[site.id] || '').trim()}
-                className="flex-shrink-0 text-sm bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-4 min-h-[44px] rounded-lg transition-all"
+                className="flex-shrink-0 text-sm bg-sky-700 hover:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-4 min-h-[44px] rounded-lg transition-all"
               >
                 {busy === site.id ? '…' : '追加'}
               </button>
@@ -306,10 +306,10 @@ export default function DomainSettings() {
                 <div key={d.host} className="border border-gray-200 rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm text-gray-900">{d.host}</span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${STATUS_STYLE[d.status]}`}>{d.label}</span>
-                    {d.isPrimary && <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-sky-600 text-white">主な公開URL</span>}
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${STATUS_STYLE[d.status]}`}>{d.label}</span>
+                    {d.isPrimary && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold bg-sky-700 text-white">主な公開URL</span>}
                     {!d.isPrimary && d.forwardsTo && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700">
+                      <span className="text-[11px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700">
                         → <span className="font-mono">{d.forwardsTo}</span> へ転送
                       </span>
                     )}
@@ -336,9 +336,9 @@ export default function DomainSettings() {
                   )}
 
                   {/* どこまで進んだか */}
-                  <ol className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <ol className="flex flex-wrap items-center gap-1.5 text-[11px]">
                     {STEPS.map((s, i) => (
-                      <li key={s.key} className={`px-2 py-0.5 rounded-full ${i < at ? 'bg-green-100 text-green-700 font-bold' : i === at ? 'bg-amber-100 text-amber-800 font-bold' : 'bg-gray-100 text-gray-400'}`}>
+                      <li key={s.key} className={`px-2 py-0.5 rounded-full ${i < at ? 'bg-green-100 text-green-700 font-bold' : i === at ? 'bg-amber-100 text-amber-800 font-bold' : 'bg-gray-100 text-gray-600'}`}>
                         {s.label}
                       </li>
                     ))}
@@ -357,14 +357,14 @@ export default function DomainSettings() {
                               {i + 1}. {r.purpose}
                               <span className="ml-2 font-mono font-normal text-gray-500">種類: {r.type}</span>
                               {r.group && (
-                                <span className={`ml-2 font-normal ${r.recommended ? 'text-sky-700' : 'text-gray-400'}`}>
+                                <span className={`ml-2 font-normal ${r.recommended ? 'text-sky-700' : 'text-gray-500'}`}>
                                   {r.recommended ? '← まず、こちらを足します' : '（上を足せないときに、代わりに足します）'}
                                 </span>
                               )}
                             </p>
                             {([['名前', r.name], ['値', r.value]] as const).map(([labelText, val]) => (
                               <div key={labelText} className="flex items-start gap-2">
-                                <span className="w-9 shrink-0 text-[10px] text-gray-500 pt-2">{labelText}</span>
+                                <span className="w-9 shrink-0 text-[11px] text-gray-500 pt-2">{labelText}</span>
                                 <code className="flex-1 min-w-0 block bg-gray-50 border border-gray-200 rounded px-2 py-1.5 text-[11px] text-gray-900 break-all">
                                   {val}
                                 </code>
@@ -372,7 +372,7 @@ export default function DomainSettings() {
                                   type="button"
                                   onClick={() => copy(`${d.host}:${r.type}:${labelText}`, val)}
                                   aria-label={`${r.purpose}の${labelText}をコピー`}
-                                  className="shrink-0 text-[10px] border border-gray-200 text-gray-600 hover:border-sky-300 hover:text-sky-700 px-2 min-h-[44px] rounded-lg transition-colors"
+                                  className="shrink-0 text-[11px] border border-gray-200 text-gray-600 hover:border-sky-300 hover:text-sky-700 px-2 min-h-[44px] rounded-lg transition-colors"
                                 >
                                   {copied === `${d.host}:${r.type}:${labelText}` ? '完了' : 'コピー'}
                                 </button>
@@ -405,7 +405,7 @@ export default function DomainSettings() {
                         type="button"
                         onClick={() => handleMakePrimary(site, d.host)}
                         disabled={busy === `${site.id}:${d.host}`}
-                        className="text-xs bg-sky-600 hover:bg-sky-500 text-white font-bold px-3 min-h-[44px] rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="text-xs bg-sky-700 hover:bg-sky-600 text-white font-bold px-3 min-h-[44px] rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         主な公開URLにする
                       </button>

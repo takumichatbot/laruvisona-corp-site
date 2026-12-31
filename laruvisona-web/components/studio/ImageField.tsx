@@ -4,7 +4,8 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Upload, ImagePlus, Check, LoaderCircle, Sparkles } from "lucide-react";
 import { PhotoPicker } from "./PhotoPicker";
-export const ImageUploadContext = createContext<{ pending: boolean; report: (active: boolean) => void; industry?: string }>({
+/** saved：もう保存してあるサイトか（＝ログインしている。まだの人にだけ、写真の保存にログインが要ることを書く） */
+export const ImageUploadContext = createContext<{ pending: boolean; report: (active: boolean) => void; industry?: string; saved?: boolean }>({
   pending: false,
   report: (_active: boolean) => {
     void _active;
@@ -157,7 +158,7 @@ export function ImageField({
         disabled={busy || uploadState.pending}
       />
       <p className="se-image-note">
-        10MBまで。写真の保存にはログインが必要です。
+        1 枚 10MB まで。{!uploadState.saved && "写真の保存にはログインが必要です。"}
       </p>
       <div role="status" className={error ? "se-image-error" : "se-image-done"}>
         {error ||

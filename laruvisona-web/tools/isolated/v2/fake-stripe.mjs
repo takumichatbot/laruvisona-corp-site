@@ -96,6 +96,12 @@ http.createServer(async (req, res) => {
     Object.assign(s, { status: 'complete', payment_status: 'paid', payment_intent: pi });
     return send(res, 200, sessionOut(s));
   }
+  // 払い終わった請求書を置く（領収書の一覧の確かめ。contract-check.mjs）
+  if (p === '/__test/invoice' && req.method === 'POST') {
+    const o = JSON.parse(raw || '{}'), id = next('in');
+    state.invoices[id] = { id, object: 'invoice', customer: o.customer, status: 'paid', amount_paid: o.amount, currency: 'jpy', created: o.at, status_transitions: { paid_at: o.at }, hosted_invoice_url: `https://invoice.stripe.test/${id}`, lines: [] };
+    return send(res, 200, state.invoices[id]);
+  }
   const testSub = p.match(/^\/__test\/subscription\/([^/]+)$/);
   if (testSub && req.method === 'POST') {
     const o = JSON.parse(raw || '{}');
@@ -198,6 +204,9 @@ http.createServer(async (req, res) => {
         if (now && was !== now) { item.current_period_start = at; item.current_period_end = at + days * 86400; if ('current_period_end' in sub) { sub.current_period_start = at; sub.current_period_end = at + days * 86400; } }
       }
       if (form.metadata) sub.metadata = { ...sub.metadata, ...form.metadata };
+      // 解約（いまの期間の終わりまで）・解約をやめる（lib/hp-account/web-contract.ts）。本物と同じく、期間の終わりで解約するときは cancel_at も入る
+      if (form.cancel_at_period_end !== undefined) { const end = sub.items.data[0].current_period_end; sub.cancel_at_period_end = form.cancel_at_period_end === 'true'; sub.cancel_at = sub.cancel_at_period_end ? end : null; }
+      if (form.cancel_at !== undefined) sub.cancel_at = form.cancel_at === '' ? null : Number(form.cancel_at);
       if (form.proration_behavior) sub.last_proration = form.proration_behavior;   // 試験：替えたときの、差額の扱い
     }
     return send(res, 200, sub);
@@ -209,6 +218,7 @@ http.createServer(async (req, res) => {
     state.items[id] = { id, object: 'invoiceitem', customer: form.customer, subscription: form.subscription ?? null, amount: Number(form.amount), currency: form.currency, description: form.description ?? null, period: form.period, metadata: form.metadata ?? {}, tax_rates: Object.values(form.tax_rates ?? {}).map((r) => state.taxRates[r]).filter(Boolean), invoice: null };
     return send(res, 200, state.items[id]);
   }
+  if (p === '/v1/invoices' && req.method === 'GET') { const c = url.searchParams.get('customer'), st = url.searchParams.get('status'); return send(res, 200, { object: 'list', has_more: false, data: Object.values(state.invoices).filter((x) => (!c || x.customer === c) && (!st || x.status === st)).sort((a, b) => b.created - a.created) }); }
   if (p === '/v1/invoices' && req.method === 'POST') {
     const id = next('in'); state.invoices[id] = { id, object: 'invoice', customer: form.customer, subscription: form.subscription ?? null, auto_advance: form.auto_advance === 'true', metadata: form.metadata ?? {}, lines: [] };
     for (const x of Object.values(state.items)) if (x.customer === form.customer && x.subscription === (form.subscription ?? null) && !x.invoice) { x.invoice = id; state.invoices[id].lines.push(x.id); }

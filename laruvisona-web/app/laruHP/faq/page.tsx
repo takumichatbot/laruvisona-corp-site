@@ -6,6 +6,7 @@ import { FAQ_PAGES } from '@/lib/laruhp-faq';
 import { PLAN_FAQ } from '@/lib/laruhp-facts';
 import { jsonForScript } from '@/lib/safe-markup';
 import { laruhpOgImage } from '@/lib/laruhp-seo';
+import { HELP_LIVE, HELP_URL } from '@/lib/help/live';
 import PublicFooter from '@/components/laruhp/PublicFooter';
 
 const TITLE = 'よくある質問｜料金・契約・独自ドメイン - LARU HP';
@@ -116,6 +117,7 @@ export default function FaqIndexPage() {
           <div className="mt-10 rounded-2xl border border-sky-200 bg-sky-50 p-6">
             <p className="text-sm text-gray-600 leading-[1.95]">
               ここに無いことは、メールでお答えします。返信は通常2営業日以内です。
+              {HELP_LIVE && <>作り方・直し方は、<Link href={HELP_URL} className="font-semibold text-sky-700 underline underline-offset-4">LARU HP の使い方</Link>に、画面の写真つきで載せています。</>}
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
               <Link href="https://laruhp.com/contact" className="rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-sky-500">

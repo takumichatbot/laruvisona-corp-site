@@ -27,7 +27,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('ja-JP', { timeZon
 const when = (iso: string) => new Date(iso).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const letters = (p: Post) => (p.content || '').replace(/\s/g, '').length;
 
-const MAIN = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-sky-600 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50';
+const MAIN = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-sky-700 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50';
 const SUB = 'inline-flex min-h-[44px] items-center justify-center rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50';
 const LINE = 'min-h-[40px] rounded-lg px-2.5 text-xs font-semibold disabled:opacity-40';
 const CHIP = 'min-h-[36px] rounded-full border px-3 text-xs font-semibold';
@@ -142,7 +142,7 @@ export default function BlogPage() {
           {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       ) : undefined}>
-      <main className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-8">
+      <div className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-8">
         {loadError && (
           <div role="alert" className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
             <span className="flex-1">{loadError}</span>
@@ -168,12 +168,12 @@ export default function BlogPage() {
             {plan !== null && limit === 0 && <p className="text-xs leading-relaxed text-gray-600">AI に記事の下書きを頼めるのは、HP + Bot + SEO プラン以上です。<Link href="/laruHP/plans" className="ml-1 font-semibold text-sky-700 underline underline-offset-2">プランを見る</Link></p>}
             {cats.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="カテゴリでしぼる">
-                <button type="button" aria-pressed={!category} onClick={() => setCategory('')} className={`${CHIP} ${category ? 'border-gray-200 bg-white text-gray-600' : 'border-sky-600 bg-sky-600 text-white'}`}>すべて</button>
+                <button type="button" aria-pressed={!category} onClick={() => setCategory('')} className={`${CHIP} ${category ? 'border-gray-200 bg-white text-gray-600' : 'border-sky-700 bg-sky-700 text-white'}`}>すべて</button>
                 {cats.map((c) => (renaming === c ? (
                   <input key={c} autoFocus defaultValue={c} maxLength={80} aria-label="カテゴリの新しい名前" onBlur={(e) => void rename(c, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = c; e.currentTarget.blur(); } }} className="min-h-[36px] w-36 rounded-full border border-sky-500 bg-white px-3 text-xs text-gray-900 outline-none" />
                 ) : (
                   <span key={c} className="inline-flex items-center">
-                    <button type="button" aria-pressed={category === c} onClick={() => setCategory(category === c ? '' : c)} className={`${CHIP} ${category === c ? 'border-sky-600 bg-sky-600 text-white' : 'border-gray-200 bg-white text-gray-600'}`}>{c}（{posts.filter((p) => p.category === c).length}）</button>
+                    <button type="button" aria-pressed={category === c} onClick={() => setCategory(category === c ? '' : c)} className={`${CHIP} ${category === c ? 'border-sky-700 bg-sky-700 text-white' : 'border-gray-200 bg-white text-gray-600'}`}>{c}（{posts.filter((p) => p.category === c).length}）</button>
                     {category === c && <button type="button" onClick={() => setRenaming(c)} disabled={busy === 'category'} className="ml-1 inline-flex min-h-[36px] items-center gap-1 px-1.5 text-xs font-semibold text-sky-700"><Pencil size={13} aria-hidden="true" />名前を変える</button>}
                   </span>
                 )))}
@@ -202,7 +202,7 @@ export default function BlogPage() {
             {posts.length > 0 && <p className="text-xs leading-relaxed text-gray-600">日付を決めて公開したいときは、<Link href="/laruHP/calendar" className="font-semibold text-sky-700 underline underline-offset-2">記事の予定</Link>で決められます。</p>}
           </>
         )}
-      </main>
+      </div>
 
       {asking && (
         <Dialog title="AI に下書きを頼む" onClose={() => setAsking(false)} busy={busy === 'ai'}>

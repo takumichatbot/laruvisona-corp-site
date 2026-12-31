@@ -26,7 +26,7 @@ const STATUS: Record<Order['status'], { label: string; cls: string }> = {
   review: { label: '在庫を要確認', cls: 'bg-red-100 text-red-700' },
   shipped: { label: '発送済', cls: 'bg-amber-100 text-amber-700' },
   completed: { label: '完了', cls: 'bg-green-100 text-green-700' },
-  canceled: { label: 'キャンセル', cls: 'bg-gray-100 text-gray-500' },
+  canceled: { label: 'キャンセル', cls: 'bg-gray-100 text-gray-600' },
   refund_pending: { label: '返金確認中', cls: 'bg-amber-100 text-amber-800' },
   refunded: { label: '返金済', cls: 'bg-gray-100 text-gray-600' },
   refund_review: { label: '返金を要確認', cls: 'bg-red-100 text-red-700' },
@@ -154,7 +154,7 @@ export default function OrdersPage() {
         </div>
       )}
       
-      <main className="max-w-screen-lg mx-auto px-4 py-6">
+      <div className="max-w-screen-lg mx-auto px-4 py-6">
         {err && <p role="alert" className="text-red-600 text-sm mb-4 bg-red-50 border border-red-200 rounded-lg px-4 py-2">{err}</p>}
         {note && <p role="status" className="text-sm mb-4 text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-4 py-2">{note}</p>}
         {ordersLoading ? (
@@ -171,12 +171,12 @@ export default function OrdersPage() {
               <div key={o.id} id={`order-${o.id}`} className={`bg-white border rounded-2xl p-5 ${o.id === wantedId ? 'border-sky-400' : 'border-gray-200'}`}>
                 <div className="flex items-center gap-3 flex-wrap mb-3">
                   <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${STATUS[o.status].cls}`}>{STATUS[o.status].label}</span>
-                  <span className="text-gray-400 text-xs">{fmt(o.created_at)}</span>
+                  <span className="text-gray-500 text-xs">{fmt(o.created_at)}</span>
                   <span className="ml-auto text-lg font-extrabold text-sky-700">¥{o.amount.toLocaleString()}</span>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
-                    <p className="text-[11px] font-bold text-gray-400 uppercase mb-1">商品</p>
+                    <p className="text-[11px] font-bold text-gray-500 uppercase mb-1">商品</p>
                     <ul className="text-sm text-gray-700 space-y-0.5">
                       {(o.items || []).map((it, i) => (
                         <li key={i}>{it.name}{it.variant ? `（${it.variant}）` : ''} × {it.quantity} {Number.isFinite(it.unit) && <span className="text-gray-600">¥{(it.unit * it.quantity).toLocaleString()}</span>}</li>
@@ -184,7 +184,7 @@ export default function OrdersPage() {
                     </ul>
                   </div>
                   <div>
-                    <p className="text-[11px] font-bold text-gray-400 uppercase mb-1">購入者</p>
+                    <p className="text-[11px] font-bold text-gray-500 uppercase mb-1">購入者</p>
                     <p className="text-sm text-gray-700">{o.customer_name || '—'}</p>
                     {o.customer_email && <p className="text-xs text-gray-500">{o.customer_email}</p>}
                     {o.customer_phone && <p className="text-xs text-gray-500">{o.customer_phone}</p>}
@@ -204,7 +204,7 @@ export default function OrdersPage() {
                   {nextOrderStatuses(o.status).map(to => (
                     <button key={to} type="button" disabled={savingId === o.id}
                       onClick={() => { if (to !== 'completed' || confirm('この注文を完了にしますか？\n完了にすると、状態は戻せません。')) void updateStatus(o.id, to); }}
-                      className={`min-h-[40px] rounded-lg px-4 text-xs font-bold disabled:opacity-50 ${to === 'shipped' ? 'bg-sky-600 text-white hover:bg-sky-500' : 'border border-gray-300 text-gray-700 hover:bg-gray-50'}`}>
+                      className={`min-h-[40px] rounded-lg px-4 text-xs font-bold disabled:opacity-50 ${to === 'shipped' ? 'bg-sky-700 text-white hover:bg-sky-600' : 'border border-gray-300 text-gray-700 hover:bg-gray-50'}`}>
                       {to === 'shipped' ? `発送済にする${o.customer_email ? '（メールで知らせる）' : ''}` : `${STATUS[to].label}にする`}
                     </button>
                   ))}
@@ -219,7 +219,7 @@ export default function OrdersPage() {
             ))}
           </div>
         )}
-      </main>
+      </div>
     
     </AppShell>
   );

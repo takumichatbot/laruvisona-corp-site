@@ -217,7 +217,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         <div style="color:#0369a1;font-size:13px;font-weight:600;margin-bottom:4px">新しいプラン</div>
         <div style="color:#0f172a;font-size:18px;font-weight:800">${PLAN_LABEL[body.plan] || body.plan}</div>
       </div>
-      <a href="${appUrl}/laruHP/dashboard" style="display:block;text-align:center;background:linear-gradient(135deg,#0369a1,#0ea5e9);color:white;font-weight:800;font-size:15px;text-decoration:none;padding:16px 24px;border-radius:12px">ダッシュボードを確認する →</a>
+      <a href="${appUrl}/laruHP/dashboard" style="display:block;text-align:center;background:linear-gradient(135deg,#0369a1,#0ea5e9);color:white;font-weight:800;font-size:15px;text-decoration:none;padding:16px 24px;border-radius:12px">管理画面を確認する →</a>
     </div>
   </div>
 </body></html>`,

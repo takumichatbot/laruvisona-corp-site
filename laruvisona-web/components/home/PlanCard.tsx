@@ -6,9 +6,10 @@
 */
 import Link from 'next/link';
 import { Check, Minus } from 'lucide-react';
+import ContractBox from '@/components/home/ContractBox';
 import SetCall from '@/components/sets/SetCall';
 import { shown } from '@/lib/consumption-tax';
-import { HP_SEO_ARTICLES_PER_MONTH } from '@/lib/laru-entitlement';
+import { HP_SEO_ARTICLES_PER_MONTH, hpProduct } from '@/lib/laru-entitlement';
 import { SUITE_LINKS } from '@/lib/laruhp-facts';
 import { getSiteLimit } from '@/lib/plan-limits';
 import { SETS, SETS_LIVE } from '@/lib/set-plans';
@@ -35,7 +36,8 @@ const day = (iso: string) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/
 const Row = ({ has, title, text }: Has) => <li data-has={has ? 1 : 0}>{has ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}<span><b>{title}</b><span className="sr-only">{has ? '（含まれます）' : '（含まれません）'}</span><small>{text}</small></span></li>;
 
 export default function PlanCard({ who, state, product, plan, setName, admin, status, billedBy, endsAt, cancelFrom, portal, start, upgrade }: Props) {
-  const card = billedBy === 'card' || billedBy === null, limit = getSiteLimit(plan);
+  // due：契約はあるが、お支払いが通っていない（新しく申し込む案内は出さない。二重の契約になる）
+  const card = billedBy === 'card' || billedBy === null, limit = getSiteLimit(plan), due = !product && !admin && status === 'past_due';
   /** 付いていないもの：足せるプランへ（カードの契約だけ。アプリ・請求書の契約は、ここからは変えられない） */
   const add = (to: string, label: string) => (status === 'active' && card && !setName && !admin
     ? <button type="button" disabled={upgrade.busy === to} onClick={() => upgrade.go(to)}>{upgrade.busy === to ? '変えています…' : label}</button>
@@ -44,7 +46,7 @@ export default function PlanCard({ who, state, product, plan, setName, admin, st
     <section className="hm hm-card hm-pad hm-o6" aria-labelledby="hm-plan" data-testid="home-plan">
       <div>
         <div className="hm-head"><h3 id="hm-plan">ご契約</h3></div>
-        <div className="hm-plan-name"><b>{admin ? '運営アカウント（確認用）' : setName ?? product?.name ?? 'まだ契約していません'}</b><span className="hm-state" data-on={state.on ? 1 : 0}>{state.label}</span></div>
+        <div className="hm-plan-name"><b>{admin ? '運営アカウント（確認用）' : setName ?? product?.name ?? (due ? hpProduct(plan)?.name ?? 'LARU HP' : 'まだ契約していません')}</b><span className="hm-state" data-on={state.on ? 1 : 0}>{state.label}</span></div>
         {product && setName ? (
           <>
             <ul className="hm-has">
@@ -62,6 +64,8 @@ export default function PlanCard({ who, state, product, plan, setName, admin, st
               : <Row has={false} title="AI が書く記事（LARU SEO）" text={<>検索から見つけてもらうための記事を、AI が書いて載せます。{add('hp-bot-seo', '記事も付いたプランに変える')}</>} />}
             <Row has={false} title="電話の AI 受付（LARU CALL）" text={<>LARU HP のプランには入っていません。{SETS_LIVE && !admin ? <a href="https://laruvisona.jp/sets" target="_blank" rel="noopener noreferrer">電話も入った法人向けセット（月 {shown(SETS[0].monthly, true).toLocaleString('ja-JP')}円から）</a> : <a href={SUITE_LINKS.call} target="_blank" rel="noopener noreferrer">LARU CALL を見る</a>}</>} />
           </ul>
+        ) : due ? (
+          <p className="hm-warn" role="status">お支払いの確認ができていません。{card ? '登録のカードで、料金をお支払いいただけませんでした。カードを替えると、元のとおり使えます。' : billedBy === 'app' ? 'お申し込みに使ったスマートフォンのストアで、お支払い方法を確かめてください。' : ''}直るまでのあいだ、公開中のサイトが止まることがあります。</p>
         ) : (
           <p className="hm-empty">サイトを作る・直す・プレビューするのは、無料です。公開するときに、プランを選びます。月払いは、はじめの月が無料です。</p>
         )}
@@ -72,14 +76,15 @@ export default function PlanCard({ who, state, product, plan, setName, admin, st
             <button type="button" className={`hm-btn${status === 'past_due' ? ' is-main' : ''}`} disabled={portal.busy} onClick={portal.open}>{portal.busy ? '開いています…' : status === 'past_due' ? 'お支払いのカードを替える' : 'お支払い・解約'}</button>
           )}
           {!product && status !== 'past_due' && <button type="button" className="hm-btn is-main" disabled={start.busy} onClick={start.go}>{start.busy ? 'お支払いのページへ移っています…' : '初月無料で始める'}</button>}
-          {!product && <Link className="hm-btn" href="/laruHP/plans">プランを比べる</Link>}
+          {!product && !due && <Link className="hm-btn" href="/laruHP/plans">プランを比べる</Link>}
         </div>
         {upgrade.error && <p className="hm-err" role="alert" style={{ marginTop: 10 }}>{upgrade.error}</p>}
         {portal.error && <p className="hm-err" role="alert" style={{ marginTop: 10 }}>{portal.error}</p>}
         {portal.notice && <div className="hm-warn" role="status"><p>{portal.notice.text}</p><p style={{ marginTop: 6 }}><a href={portal.notice.url}>お支払い方法を変える画面へ進む</a></p></div>}
         {billedBy === 'app' && <p className="hm-note">アプリ（App Store・Google Play）でお申し込みのご契約です。プランの変更・解約は、お申し込みに使ったスマートフォンのアプリ「LARU」の「プラン」からできます。</p>}
         {billedBy === 'invoice' && <p className="hm-note">請求書（銀行振込）でのご契約です。変更・解約は、<a href="mailto:info@laruvisona.jp">info@laruvisona.jp</a> へお知らせください。</p>}
-        {product && !admin && endsAt && <p className="hm-note">{billedBy === 'invoice' ? `${day(endsAt)}まで使えます。` : `次の更新日：${day(endsAt)}。`}{cancelFrom && `最低のご契約期間は ${day(cancelFrom)}までで、そのあとは、いつでも解約できます。`}</p>}
+        {billedBy === 'card' && !admin && (product || status === 'past_due') ? <ContractBox endsAt={endsAt} cancelFrom={cancelFrom} />
+          : product && !admin && endsAt && <p className="hm-note">{billedBy === 'invoice' ? `${day(endsAt)}まで使えます。` : `次の更新日：${day(endsAt)}。`}{cancelFrom && `最低のご契約期間は ${day(cancelFrom)}までで、そのあとは、いつでも解約できます。`}</p>}
         <p className="hm-note">ログイン中：{who}</p>
       </div>
     </section>

@@ -6,20 +6,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
+import { helpItems } from '@/lib/help/find';
 import { findIn, findPages } from '@/lib/laruhp-find';
 import { NAV_ICON_PATHS } from '@/lib/laruhp-nav';
 
-export default function FindBox({ client, onClose }: { client: boolean; onClose: () => void }) {
+export default function FindBox({ client, help, onClose }: { client: boolean; /** 使い方のページも一緒にさがす */ help: boolean; onClose: () => void }) {
   const router = useRouter();
   const [query, setQuery] = useState(''), [at, setAt] = useState(0), list = useRef<HTMLUListElement>(null);
-  const [items] = useState(() => findPages(client)), found = findIn(items, query), now = Math.min(at, Math.max(0, found.length - 1));
+  const [items] = useState(() => [...findPages(client), ...(help ? helpItems() : [])]), found = findIn(items, query), now = Math.min(at, Math.max(0, found.length - 1));
   useEffect(() => {
     const root = document.documentElement, was = root.style.overflow, before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     root.style.overflow = 'hidden';
     return () => { root.style.overflow = was; before?.focus?.(); };
   }, []);
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [now]);
-  const go = (href: string) => { onClose(); router.push(href); };
+  // 使い方は、いまの画面を残したまま、別のタブで開く
+  const go = (href: string) => { onClose(); if (/^https:/.test(href)) window.open(href, '_blank', 'noopener'); else router.push(href); };
   const key = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;     // 変換の途中の Enter で、開いてしまわないように
     if (e.key === 'Escape') { e.preventDefault(); onClose(); }

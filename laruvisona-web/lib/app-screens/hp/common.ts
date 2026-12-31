@@ -1,7 +1,8 @@
 /* HP の画面の記述：どの画面でも使う、小さな道具（サイト・プラン・公開の URL） */
 import { setLabel, setOfPlan } from '@/lib/set-plans';
-import { readPlan } from '@/lib/hp-account/plan';
+import { planForUse, readPlan } from '@/lib/hp-account/plan';
 import { hasFeature } from '@/lib/plan-limits';
+import { hasServiceAccess } from '@/lib/subscription-access';
 import { siteLink } from '@/lib/public-site-url';
 import { bookingHome } from '@/lib/scheduling/ai-booking';
 import { isAdmin, need, type Env, type ScreenFn } from '../registry';
@@ -67,11 +68,14 @@ export async function siteSummary(e: Env): Promise<SiteRow> {
 
 /** 使えるプラン（LARU アカウントでは、有料の契約が無い会社は free）。読めないときは 503 */
 /** set：法人向けのセットを使っているときの名前（plan は「HP + Bot + SEO」のまま。判定はこちらで） */
-export async function planOf(e: Env): Promise<{ plan: string | null; status: string | null; set?: string }> {
-  const r = await readPlan(e.ctx, e.ctx.scope.mode === 'larubot' ? 'plan, subscription_status, billing_source, features' : 'plan, subscription_status', { forUse: true });
+export type PlanNow = { plan: string | null; status: string | null; set?: string; /** Web で、カードで申し込んだ契約がある（due：カードが通っていない）。更新日・領収書・解約の画面へ（lib/app-screens/hp/contract.ts） */ card?: 'ok' | 'due' };
+export async function planOf(e: Env): Promise<PlanNow> {
+  const r = await readPlan(e.ctx, e.ctx.scope.mode === 'larubot' ? 'plan, subscription_status, billing_source, stripe_subscription_id, features' : 'plan, subscription_status');
   if (!r.ok) throw new AppFail(503, 'ご契約を確かめられませんでした。時間をおいて、もう一度お試しください。');
-  const set = setOfPlan(r.row);
-  return { plan: r.row?.plan ?? null, status: r.row?.subscription_status ?? null, ...(set ? { set: setLabel(set) } : {}) };
+  // 使えるプラン（会社を開いているとき：使える有料の契約が無ければ「無料」）
+  const laru = e.ctx.scope.mode === 'larubot' && !!e.ctx.scope.cid, use = laru ? planForUse(r.row) : r.row, set = setOfPlan(use), had = r.row?.subscription_status ?? '';
+  const card = laru && r.row?.billing_source === 'stripe' && r.row.stripe_subscription_id ? (hasServiceAccess(had) ? 'ok' as const : had === 'past_due' ? 'due' as const : null) : null;
+  return { plan: use?.plan ?? null, status: use?.subscription_status ?? null, ...(set ? { set: setLabel(set) } : {}), ...(card ? { card } : {}) };
 }
 export const planHas = (p: { plan: string | null }, feature: string) => hasFeature(p.plan, feature);
 

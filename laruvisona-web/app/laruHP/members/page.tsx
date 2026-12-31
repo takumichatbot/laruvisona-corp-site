@@ -81,11 +81,11 @@ export default function MembersPage() {
             )}
             {members.length > 0 && <button onClick={exportCsv} className="text-xs border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 font-semibold">表で保存（CSV）</button>}
           </div></>}>
-      <main className="max-w-screen-lg mx-auto px-4 py-6">
+      <div className="max-w-screen-lg mx-auto px-4 py-6">
         {err && <p className="text-red-600 text-sm mb-4 bg-red-50 border border-red-200 rounded-lg px-4 py-2">{err}</p>}
         <div className="flex gap-3 mb-4">
-          <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"><span className="text-gray-400">会員数</span> <span className="font-bold ml-2">{members.length}</span></div>
-          {paidCount > 0 && <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"><span className="text-gray-400">有料会員</span> <span className="font-bold ml-2 text-amber-600">{paidCount}</span></div>}
+          <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"><span className="text-gray-500">会員数</span> <span className="font-bold ml-2">{members.length}</span></div>
+          {paidCount > 0 && <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"><span className="text-gray-500">有料会員</span> <span className="font-bold ml-2 text-amber-600">{paidCount}</span></div>}
         </div>
 
         {members.length === 0 ? (
@@ -106,7 +106,7 @@ export default function MembersPage() {
                     <td className="px-4 py-2.5">{m.email}</td>
                     <td className="px-4 py-2.5">{m.name || '—'}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${m.plan === 'paid' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>{m.plan === 'paid' ? '有料' : '無料'}</span>
+                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${m.plan === 'paid' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>{m.plan === 'paid' ? '有料' : '無料'}</span>
                     </td>
                     <td className="px-4 py-2.5 text-gray-500">{fmt(m.created_at)}</td>
                     <td className="px-4 py-2.5 text-right">
@@ -116,7 +116,7 @@ export default function MembersPage() {
                           <button onClick={() => setDelId(null)} className="text-gray-600">やめる</button>
                         </span>
                       ) : (
-                        <button onClick={() => setDelId(m.id)} aria-label={`${m.email}を削除`} className="rounded p-2 text-gray-400 hover:text-red-500"><X className="h-4 w-4" aria-hidden="true" /></button>
+                        <button onClick={() => setDelId(m.id)} aria-label={`${m.email}を削除`} className="rounded p-2 text-gray-500 hover:text-red-500"><X className="h-4 w-4" aria-hidden="true" /></button>
                       )}
                     </td>
                   </tr>
@@ -125,7 +125,7 @@ export default function MembersPage() {
             </table>
           </div>
         )}
-      </main>
+      </div>
     
     </AppShell>
   );

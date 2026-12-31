@@ -77,7 +77,7 @@ export default function HeatmapPage() {
             {live && pages.length > 1 && <label className="min-w-[180px] flex-1 text-xs font-semibold text-gray-600">ページ<select value={path} onChange={(e) => setPath(e.target.value)} className={`${SELECT} mt-1.5`}>{pages.map((p) => <option key={p.path} value={p.path}>{p.name}（{p.views.toLocaleString()} 回）</option>)}</select></label>}
             {live && (
               <div role="group" aria-label="見た端末" className="flex overflow-hidden rounded-xl border border-gray-300 bg-white">
-                {DEVICES.map((d) => <button key={d.id} type="button" aria-pressed={device === d.id} onClick={() => setDevice(d.id)} className={`min-h-[44px] whitespace-nowrap px-4 text-sm font-bold ${device === d.id ? 'bg-sky-600 text-white' : 'text-gray-700 hover:bg-gray-50'}`}>{d.label}{cur && <small className="ml-1 font-semibold">{cur.clicks[d.id].length.toLocaleString()} 回</small>}</button>)}
+                {DEVICES.map((d) => <button key={d.id} type="button" aria-pressed={device === d.id} onClick={() => setDevice(d.id)} className={`min-h-[44px] whitespace-nowrap px-4 text-sm font-bold ${device === d.id ? 'bg-sky-700 text-white' : 'text-gray-700 hover:bg-gray-50'}`}>{d.label}{cur && <small className="ml-1 font-semibold">{cur.clicks[d.id].length.toLocaleString()} 回</small>}</button>)}
               </div>
             )}
           </div>

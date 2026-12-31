@@ -225,7 +225,7 @@ export default function LoyaltyPage() {
             <p className="text-sm text-gray-600 mb-6">特典を渡したら、一覧の「特典を渡した」を押してください。0 に戻って、次の回が始まります。</p>
             <button
               onClick={() => setCelebrationCard(null)}
-              className="w-full bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
+              className="w-full bg-sky-700 hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
             >
               閉じる
             </button>
@@ -256,19 +256,19 @@ export default function LoyaltyPage() {
             <p className="text-xs text-gray-500 mb-4 leading-relaxed">変えた内容は、これから発行するカードに使います。もう発行したカードは、変わりません。</p>
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">カードの名前</label>
-                <input type="text" value={config.cardName} onChange={e => setConfig(c => ({ ...c, cardName: e.target.value }))} className={inputCls} placeholder="スタンプカード" />
+                <label htmlFor="loyalty-f1" className="text-xs font-semibold text-gray-600 mb-1.5 block">カードの名前</label>
+                <input id="loyalty-f1" type="text" value={config.cardName} onChange={e => setConfig(c => ({ ...c, cardName: e.target.value }))} className={inputCls} placeholder="スタンプカード" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">スタンプがいくつたまったら特典か</label>
-                <input type="number" value={config.maxStamps} onChange={e => setConfig(c => ({ ...c, maxStamps: parseInt(e.target.value) || 10 }))} min="1" max="50" className={inputCls} />
+                <label htmlFor="loyalty-f2" className="text-xs font-semibold text-gray-600 mb-1.5 block">スタンプがいくつたまったら特典か</label>
+                <input id="loyalty-f2" type="number" value={config.maxStamps} onChange={e => setConfig(c => ({ ...c, maxStamps: parseInt(e.target.value) || 10 }))} min="1" max="50" className={inputCls} />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">たまったときの特典</label>
-                <input type="text" value={config.reward} onChange={e => setConfig(c => ({ ...c, reward: e.target.value }))} className={inputCls} placeholder="例：次のご来店で 10% 引き" />
+                <label htmlFor="loyalty-f3" className="text-xs font-semibold text-gray-600 mb-1.5 block">たまったときの特典</label>
+                <input id="loyalty-f3" type="text" value={config.reward} onChange={e => setConfig(c => ({ ...c, reward: e.target.value }))} className={inputCls} placeholder="例：次のご来店で 10% 引き" />
               </div>
               {configMsg && <p role="status" className={`text-xs font-semibold ${configMsg === '保存しました' ? 'text-green-600' : 'text-red-600'}`}>{configMsg}</p>}
-              <button onClick={handleSaveConfig} disabled={savingConfig} className="w-full bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors">
+              <button onClick={handleSaveConfig} disabled={savingConfig} className="w-full bg-sky-700 hover:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors">
                 {savingConfig ? '保存しています…' : '保存する'}
               </button>
             </div>
@@ -280,12 +280,12 @@ export default function LoyaltyPage() {
             <p className="text-xs text-gray-500 mb-4">お名前を入れて発行すると、お客さま専用の QR コードができます。スマホで読み取ってもらうか、印刷して渡します。</p>
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">お名前</label>
-                <input type="text" value={customerName} onChange={e => setCustomerName(e.target.value)} className={inputCls} placeholder="山田 太郎" />
+                <label htmlFor="loyalty-f4" className="text-xs font-semibold text-gray-600 mb-1.5 block">お名前</label>
+                <input id="loyalty-f4" type="text" value={customerName} onChange={e => setCustomerName(e.target.value)} className={inputCls} placeholder="山田 太郎" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">電話番号（任意）</label>
-                <input type="tel" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} className={inputCls} placeholder="090-0000-0000" />
+                <label htmlFor="loyalty-f5" className="text-xs font-semibold text-gray-600 mb-1.5 block">電話番号（任意）</label>
+                <input id="loyalty-f5" type="tel" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} className={inputCls} placeholder="090-0000-0000" />
               </div>
               {issueMsg && <p role="status" className={`text-xs font-semibold ${/(発行|出し直)しました/.test(issueMsg) ? 'text-green-600' : 'text-red-600'}`}>{issueMsg}</p>}
               <button onClick={handleIssue} disabled={issuing || !customerName.trim()} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors">
@@ -338,7 +338,7 @@ export default function LoyaltyPage() {
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-1.5">
                         <span className="font-semibold text-sm text-gray-900">{card.customer_name}</span>
                         {card.customer_phone && <span className="whitespace-nowrap text-xs text-gray-500">{card.customer_phone}</span>}
-                        {isComplete && <span className="inline-flex items-center gap-1 text-[10px] bg-yellow-200 text-yellow-800 px-1.5 py-0.5 rounded-full font-bold"><BadgeCheck className="h-3 w-3" aria-hidden="true" />達成</span>}
+                        {isComplete && <span className="inline-flex items-center gap-1 text-[11px] bg-yellow-200 text-yellow-800 px-1.5 py-0.5 rounded-full font-bold"><BadgeCheck className="h-3 w-3" aria-hidden="true" />達成</span>}
                       </div>
                       <div className="flex items-center gap-2 mb-1.5">
                         <div className="flex gap-0.5 flex-wrap max-w-[200px]">
@@ -365,7 +365,7 @@ export default function LoyaltyPage() {
                         <form className="mt-2 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); void change(card, 'edit', { customerName: editing.name.trim(), customerPhone: editing.phone.trim() }); }}>
                           <input aria-label="お名前" required maxLength={100} value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} className="min-w-0 flex-1 rounded-lg border border-gray-300 px-2 py-1.5 text-xs text-gray-900" />
                           <input aria-label="電話番号" type="tel" maxLength={40} value={editing.phone} onChange={e => setEditing({ ...editing, phone: e.target.value })} className="min-w-0 flex-1 rounded-lg border border-gray-300 px-2 py-1.5 text-xs text-gray-900" />
-                          <button type="submit" disabled={stamping === card.id || !editing.name.trim()} className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">保存</button>
+                          <button type="submit" disabled={stamping === card.id || !editing.name.trim()} className="rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">保存</button>
                           <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs text-gray-700">やめる</button>
                         </form>
                       ) : (
@@ -380,7 +380,7 @@ export default function LoyaltyPage() {
                     <button
                       onClick={() => (isComplete ? redeem(card) : void handleStamp(card.id))}
                       disabled={stamping === card.id}
-                      className="min-h-[44px] flex-shrink-0 text-sm bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold px-4 rounded-xl transition-all"
+                      className="min-h-[44px] flex-shrink-0 text-sm bg-sky-700 hover:bg-sky-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold px-4 rounded-xl transition-all"
                     >
                       {stamping === card.id ? '保存しています…' : isComplete ? '特典を渡した' : 'スタンプを押す'}
                     </button>

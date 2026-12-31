@@ -82,7 +82,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       // 問い合わせは上段にも置いてある。両方に出すと、道しるべに
       // 同じ行き先が2つ並び、開いたときに2つとも光る。上段だけにする。
-      { href: '/laruHP/larubot-logs', label: '会話ログ', icon: 'larubot-logs' },
+      { href: '/laruHP/larubot-logs', label: 'チャット', icon: 'larubot-logs' },
       { href: '/laruHP/booking/schedule', label: '予約管理', icon: 'booking-schedule' },
     ],
   },

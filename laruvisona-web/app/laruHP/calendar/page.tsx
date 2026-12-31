@@ -136,15 +136,15 @@ export default function CalendarPage() {
                     <button key={d} type="button" aria-pressed={picked === d} aria-label={`${label(d)}${list.length ? ` 記事 ${list.length} 件` : ''}`} onClick={() => setPicked(picked === d ? '' : d)}
                       onDragOver={(e) => { e.preventDefault(); setOver(d); }} onDragLeave={() => setOver('')} onDrop={(e) => { e.preventDefault(); setOver(''); const p = posts.find((x) => x.id === e.dataTransfer.getData('postId')); if (p) void schedule(p, d); }}
                       className={`flex min-h-[58px] flex-col items-stretch gap-1 border-b border-r border-gray-100 p-1.5 text-left align-top transition-colors sm:min-h-[96px] ${picked === d ? 'bg-sky-50 ring-2 ring-inset ring-sky-500' : over === d ? 'bg-sky-100' : 'hover:bg-gray-50'}`}>
-                      <span className={`grid h-6 w-6 place-items-center rounded-full text-xs font-semibold ${d === today ? 'bg-sky-600 text-white' : i % 7 === 0 ? 'text-red-600' : i % 7 === 6 ? 'text-blue-600' : 'text-gray-700'}`}>{Number(d.slice(8))}</span>
-                      {list.slice(0, 2).map((p) => <span key={p.id} className={`hidden truncate rounded px-1.5 py-0.5 text-[11px] sm:block ${p.published ? 'bg-gray-100 text-gray-700' : 'bg-sky-600 text-white'}`}>{p.title}</span>)}
+                      <span className={`grid h-6 w-6 place-items-center rounded-full text-xs font-semibold ${d === today ? 'bg-sky-700 text-white' : i % 7 === 0 ? 'text-red-600' : i % 7 === 6 ? 'text-blue-600' : 'text-gray-700'}`}>{Number(d.slice(8))}</span>
+                      {list.slice(0, 2).map((p) => <span key={p.id} className={`hidden truncate rounded px-1.5 py-0.5 text-[11px] sm:block ${p.published ? 'bg-gray-100 text-gray-700' : 'bg-sky-700 text-white'}`}>{p.title}</span>)}
                       {list.length > 2 && <span className="hidden text-[11px] text-gray-500 sm:block">ほか {list.length - 2} 件</span>}
-                      {list.length > 0 && <span className="flex gap-0.5 pl-1 sm:hidden">{list.slice(0, 3).map((p) => <i key={p.id} className={`h-1.5 w-1.5 rounded-full ${p.published ? 'bg-gray-400' : 'bg-sky-600'}`} />)}</span>}
+                      {list.length > 0 && <span className="flex gap-0.5 pl-1 sm:hidden">{list.slice(0, 3).map((p) => <i key={p.id} className={`h-1.5 w-1.5 rounded-full ${p.published ? 'bg-gray-400' : 'bg-sky-700'}`} />)}</span>}
                     </button>
                   );
                 })}
               </div>
-              <p className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-3 text-xs text-gray-600"><span className="inline-flex items-center gap-1.5"><i aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-sky-600" />公開の予約</span><span className="inline-flex items-center gap-1.5"><i aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-gray-300" />公開済み</span></p>
+              <p className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-3 text-xs text-gray-600"><span className="inline-flex items-center gap-1.5"><i aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-sky-700" />公開の予約</span><span className="inline-flex items-center gap-1.5"><i aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-gray-300" />公開済み</span></p>
             </section>
 
             <div className="space-y-4">

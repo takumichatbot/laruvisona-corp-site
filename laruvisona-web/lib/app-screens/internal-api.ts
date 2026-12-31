@@ -53,6 +53,7 @@ const TABLE: Array<[string, Loader]> = [
   ['/api/crm/reply', () => import('@/app/api/crm/reply/route')],
   ['/api/account/profile', () => import('@/app/api/account/profile/route')],
   ['/api/account/brand', () => import('@/app/api/account/brand/route')],
+  ['/api/account/contract', () => import('@/app/api/account/contract/route')],
   ['/api/agency', () => import('@/app/api/agency/route')],
   ['/api/agency/clients/[id]', () => import('@/app/api/agency/clients/[id]/route')],
   ['/api/agency/companies', () => import('@/app/api/agency/companies/route')],

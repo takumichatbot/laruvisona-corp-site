@@ -42,7 +42,7 @@ const STATUS_CONFIG: Record<CrmStatus, { label: string; color: string; bg: strin
   new:         { label: '新規',   color: 'text-blue-600',   bg: 'bg-blue-50 border-blue-200' },
   in_progress: { label: '対応中', color: 'text-amber-600',  bg: 'bg-amber-50 border-amber-200' },
   done:        { label: '完了',   color: 'text-green-600',  bg: 'bg-green-50 border-green-200' },
-  lost:        { label: '失注',   color: 'text-gray-400',   bg: 'bg-gray-50 border-gray-200' },
+  lost:        { label: '失注',   color: 'text-gray-500',   bg: 'bg-gray-50 border-gray-200' },
 };
 
 const PRESET_TAGS = ['見込み客', '既存顧客', 'VIP', '要フォロー', 'クレーム', '提携候補'];
@@ -395,7 +395,7 @@ export default function ContactsPage() {
               const id = el.getAttribute('data-contact-id');
               if (id) { setFlashId(id); setTimeout(() => setFlashId(null), 1200); }
             }}
-            className="bg-sky-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 hover:bg-sky-500 transition-colors"
+            className="bg-sky-700 text-white text-[11px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 hover:bg-sky-600 transition-colors"
           >未読 {unreadCount}</button>
         )}
         
@@ -414,10 +414,10 @@ export default function ContactsPage() {
             <span className="relative w-7 h-7 rounded-full bg-sky-50 border border-blue-200 flex items-center justify-center text-blue-600"><Inbox size={15} aria-hidden="true" /></span>
           </span>
           <div>
-            <p className="text-[10px] text-blue-600 font-semibold uppercase tracking-wide mb-0.5">新着問い合わせ</p>
+            <p className="text-[11px] text-blue-600 font-semibold uppercase tracking-wide mb-0.5">新着問い合わせ</p>
             <p className="text-sm text-gray-900">{newContactToast}</p>
           </div>
-          <button onClick={() => setNewContactToast(null)} className="ml-2 text-gray-400 hover:text-gray-700 text-base leading-none flex-shrink-0">×</button>
+          <button onClick={() => setNewContactToast(null)} className="ml-2 text-gray-500 hover:text-gray-700 text-base leading-none flex-shrink-0">×</button>
         </div>
       )}
       {/* Header */}
@@ -435,7 +435,7 @@ export default function ContactsPage() {
           </button>
         ))}
         <div className="flex-1" />
-        <span className="text-gray-400 text-xs self-center flex-shrink-0">{contacts.length >= 1000 ? '新しい 1,000 件まで' : `全部で ${contacts.length} 件`}</span>
+        <span className="text-gray-500 text-xs self-center flex-shrink-0">{contacts.length >= 1000 ? '新しい 1,000 件まで' : `全部で ${contacts.length} 件`}</span>
       </div>
 
       {actionError && (
@@ -461,20 +461,20 @@ export default function ContactsPage() {
             <div className="flex gap-4 px-4 sm:px-6 py-2 border-b border-gray-200 bg-white overflow-x-auto flex-shrink-0">
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <span className="text-[11px] text-gray-500">この 7 日</span>
-                <span className="text-xs font-bold text-sky-600">{thisWeek} 件</span>
+                <span className="text-xs font-bold text-sky-700">{thisWeek} 件</span>
               </div>
               {overdue > 0 && (
                 <button
                   onClick={() => setShowOverdueOnly(v => !v)}
                   className={`flex items-center gap-1.5 flex-shrink-0 px-2 py-0.5 rounded border transition-all ${showOverdueOnly ? 'bg-red-50 border-red-200 text-red-600' : 'border-transparent text-red-600 hover:bg-red-50'}`}
                 >
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold"><Clock3 size={12} aria-hidden="true" />連絡する日が来ている分 {overdue} 件</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold"><Clock3 size={12} aria-hidden="true" />連絡する日が来ている分 {overdue} 件</span>
                 </button>
               )}
               {sites.length > 1 && (
                 <button
                   onClick={() => setShowSiteBreakdown(v => !v)}
-                  className={`ml-auto flex items-center gap-1 flex-shrink-0 text-[10px] px-2 py-0.5 rounded border transition-all ${showSiteBreakdown ? 'bg-sky-50 border-sky-200 text-sky-600' : 'border-gray-200 text-gray-500 hover:text-gray-700'}`}
+                  className={`ml-auto flex items-center gap-1 flex-shrink-0 text-[11px] px-2 py-0.5 rounded border transition-all ${showSiteBreakdown ? 'bg-sky-50 border-sky-200 text-sky-700' : 'border-gray-200 text-gray-500 hover:text-gray-700'}`}
                 >
                   サイト別を見る {showSiteBreakdown ? '▲' : '▼'}
                 </button>
@@ -489,11 +489,11 @@ export default function ContactsPage() {
                     <button
                       key={site.id}
                       onClick={() => setSiteFilter(siteFilter === site.id ? '' : site.id)}
-                      className={`flex items-center gap-2 flex-shrink-0 px-2.5 py-1 rounded-lg border text-[10px] transition-all ${siteFilter === site.id ? 'bg-sky-50 border-sky-200 text-sky-600' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'}`}
+                      className={`flex items-center gap-2 flex-shrink-0 px-2.5 py-1 rounded-lg border text-[11px] transition-all ${siteFilter === site.id ? 'bg-sky-50 border-sky-200 text-sky-700' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'}`}
                     >
                       <span className="font-semibold truncate max-w-[80px]">{site.name}</span>
-                      <span className="text-gray-400">{siteContacts.length}件</span>
-                      {siteNew > 0 && <span className="text-sky-600 font-bold">新{siteNew}</span>}
+                      <span className="text-gray-500">{siteContacts.length}件</span>
+                      {siteNew > 0 && <span className="text-sky-700 font-bold">新{siteNew}</span>}
                     </button>
                   );
                 })}
@@ -518,12 +518,12 @@ export default function ContactsPage() {
               className="w-full bg-white border border-gray-200 rounded px-2.5 py-1.5 text-[11px] text-gray-700 placeholder-gray-400 outline-none focus:border-blue-500"
             />
             <div className="flex gap-2">
-              <select value={siteFilter} onChange={e => setSiteFilter(e.target.value)}
+              <select aria-label="サイトでしぼる" value={siteFilter} onChange={e => setSiteFilter(e.target.value)}
                 className="flex-1 bg-white border border-gray-200 rounded px-2 py-1.5 text-[11px] text-gray-700 outline-none">
                 <option value="">すべてのサイト</option>
                 {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
-              <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)}
+              <select aria-label="種類でしぼる" value={typeFilter} onChange={e => setTypeFilter(e.target.value)}
                 className="flex-1 bg-white border border-gray-200 rounded px-2 py-1.5 text-[11px] text-gray-700 outline-none">
                 <option value="">すべての種類</option>
                 <option value="contact">問い合わせ</option>
@@ -545,7 +545,7 @@ export default function ContactsPage() {
                   <button
                     key={tag}
                     onClick={() => setTagFilter(tagFilter === tag ? '' : tag)}
-                    className={`text-[10px] px-2 py-0.5 rounded-full border transition-all ${tagFilter === tag ? 'bg-purple-50 border-purple-200 text-purple-600' : 'bg-gray-50 border-gray-200 text-gray-500 hover:border-purple-200 hover:text-purple-700'}`}
+                    className={`text-[11px] px-2 py-0.5 rounded-full border transition-all ${tagFilter === tag ? 'bg-purple-50 border-purple-200 text-purple-600' : 'bg-gray-50 border-gray-200 text-gray-500 hover:border-purple-200 hover:text-purple-700'}`}
                   >
                     {tag} <span className="opacity-60">{count}</span>
                   </button>
@@ -558,14 +558,14 @@ export default function ContactsPage() {
           {checkedIds.size > 0 && (
             <div className="flex items-center gap-2 px-4 py-2 bg-sky-50 border-b border-sky-200 flex-shrink-0 flex-wrap relative">
               <span className="text-xs text-sky-700 font-semibold">{checkedIds.size} 件を選んでいます</span>
-              <button onClick={() => handleBulkStatus('done')} className="text-[10px] bg-green-50 border border-green-200 text-green-600 px-2 py-1 rounded font-bold hover:bg-green-100 transition-all">完了にする</button>
-              <button onClick={() => handleBulkStatus('in_progress')} className="text-[10px] bg-amber-50 border border-amber-200 text-amber-600 px-2 py-1 rounded font-bold hover:bg-amber-100 transition-all">対応中にする</button>
+              <button onClick={() => handleBulkStatus('done')} className="text-[11px] bg-green-50 border border-green-200 text-green-600 px-2 py-1 rounded font-bold hover:bg-green-100 transition-all">完了にする</button>
+              <button onClick={() => handleBulkStatus('in_progress')} className="text-[11px] bg-amber-50 border border-amber-200 text-amber-600 px-2 py-1 rounded font-bold hover:bg-amber-100 transition-all">対応中にする</button>
               {!roster && <div className="relative">
-                <button onClick={() => setShowBulkTagPicker(v => !v)} className="text-[10px] bg-purple-50 border border-purple-200 text-purple-600 px-2 py-1 rounded font-bold hover:bg-purple-100 transition-all">タグを付ける</button>
+                <button onClick={() => setShowBulkTagPicker(v => !v)} className="text-[11px] bg-purple-50 border border-purple-200 text-purple-600 px-2 py-1 rounded font-bold hover:bg-purple-100 transition-all">タグを付ける</button>
                 {showBulkTagPicker && (
                   <div className="absolute top-full left-0 mt-1 z-10 bg-white border border-gray-200 rounded-xl p-2 shadow-xl flex flex-wrap gap-1 w-48">
                     {PRESET_TAGS.map(tag => (
-                      <button key={tag} onClick={() => handleBulkAddTag(tag)} className="text-[10px] bg-purple-50 border border-purple-200 text-purple-600 px-2 py-0.5 rounded-full hover:bg-purple-100 transition-all">{tag}</button>
+                      <button key={tag} onClick={() => handleBulkAddTag(tag)} className="text-[11px] bg-purple-50 border border-purple-200 text-purple-600 px-2 py-0.5 rounded-full hover:bg-purple-100 transition-all">{tag}</button>
                     ))}
                   </div>
                 )}
@@ -577,10 +577,10 @@ export default function ContactsPage() {
                   const subject = encodeURIComponent('【ご連絡】');
                   window.location.href = `mailto:?bcc=${emails.join(',')}&subject=${subject}`;
                 }}
-                className="text-[10px] bg-sky-50 border border-sky-200 text-sky-600 px-2 py-1 rounded font-bold hover:bg-sky-100 transition-all"
+                className="text-[11px] bg-sky-50 border border-sky-200 text-sky-700 px-2 py-1 rounded font-bold hover:bg-sky-100 transition-all"
                 title="お使いのメールソフトが開きます。選んだ方のアドレスは BCC に入るので、ほかの方には見えません"
               >メールソフトでまとめて書く</button>
-              <button onClick={() => setCheckedIds(new Set())} className="text-[10px] text-gray-400 hover:text-gray-700 ml-auto transition-colors">選ぶのをやめる</button>
+              <button onClick={() => setCheckedIds(new Set())} className="text-[11px] text-gray-500 hover:text-gray-700 ml-auto transition-colors">選ぶのをやめる</button>
             </div>
           )}
 
@@ -600,7 +600,7 @@ export default function ContactsPage() {
                 <span className="text-[11px] text-gray-500">すべて選ぶ</span>
               </label>
               {(searchQ || siteFilter || typeFilter || statusFilter || showOverdueOnly) && (
-                <span className="text-[10px] text-gray-400 ml-auto">
+                <span className="text-[11px] text-gray-500 ml-auto">
                   {contacts.length} 件のうち <span className="text-gray-700 font-semibold">{filtered.length}</span> 件
                 </span>
               )}
@@ -618,7 +618,7 @@ export default function ContactsPage() {
                 {!searchQ && !statusFilter && !siteFilter && !typeFilter && (
                   <div className="mt-3 space-y-1">
                     <p className="text-xs text-gray-500">サイトに問い合わせの欄を置くと、届いた分がここに並びます。</p>
-                    <Link href="/laruHP/studio" className="text-xs text-sky-600 hover:text-sky-700 underline underline-offset-2">
+                    <Link href="/laruHP/studio" className="text-xs text-sky-700 hover:text-sky-700 underline underline-offset-2">
                       制作スタジオで問い合わせの欄を足す
                     </Link>
                   </div>
@@ -631,7 +631,7 @@ export default function ContactsPage() {
                 return (
                   <div key={c.id} data-unread={!c.read ? 'true' : undefined} data-contact-id={c.id} className={`flex items-stretch border-b border-gray-100 transition-colors duration-300 ${flashId === c.id ? 'bg-yellow-50' : selected?.id === c.id ? 'bg-sky-50' : 'hover:bg-gray-50'}`}>
                     <div className="flex items-center px-2 flex-shrink-0" onClick={e => e.stopPropagation()}>
-                      <input type="checkbox" checked={checkedIds.has(c.id)}
+                      <input type="checkbox" aria-label={`${c.name || 'お名前なし'}さんの問い合わせを選ぶ`} checked={checkedIds.has(c.id)}
                         onChange={e => setCheckedIds(prev => { const s = new Set(prev); if (e.target.checked) s.add(c.id); else s.delete(c.id); return s; })}
                         className="w-3.5 h-3.5 rounded accent-sky-500 cursor-pointer" />
                     </div>
@@ -689,7 +689,7 @@ export default function ContactsPage() {
                   <span className={`text-xs font-bold px-2 py-1 rounded ${selected.type === 'booking' ? 'bg-purple-50 text-purple-600' : 'bg-blue-50 text-blue-600'}`}>
                     {selected.type === 'booking' ? '予約' : '問い合わせ'}
                   </span>
-                  <span className="text-gray-400 text-xs">{new Date(selected.created_at).toLocaleString('ja-JP')}</span>
+                  <span className="text-gray-500 text-xs">{new Date(selected.created_at).toLocaleString('ja-JP')}</span>
                 </div>
 
                 <table className="w-full text-sm mb-4">
@@ -715,14 +715,14 @@ export default function ContactsPage() {
                       <div className="mt-3 pt-3 border-t border-gray-200">
                         {aiSummary ? (
                           <div>
-                            <p className="flex items-center gap-1 text-[10px] text-sky-600 font-semibold mb-1"><Sparkles size={11} aria-hidden="true" /> AI の要約</p>
+                            <p className="flex items-center gap-1 text-[11px] text-sky-700 font-semibold mb-1"><Sparkles size={11} aria-hidden="true" /> AI の要約</p>
                             <p className="text-xs text-gray-600">{aiSummary}</p>
                           </div>
                         ) : (
                           <button
                             onClick={() => handleAiSummarize(selected.message!)}
                             disabled={aiSummarizing}
-                            className="text-[10px] text-sky-600 hover:text-sky-700 font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="text-[11px] text-sky-700 hover:text-sky-700 font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             {aiSummarizing ? (
                               <><svg className="animate-spin" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>要約しています…</>
@@ -843,7 +843,7 @@ export default function ContactsPage() {
                         return (
                           <div key={i} className={`border rounded-xl px-3 py-2 ${i === 0 ? 'bg-sky-50 border-sky-200' : 'bg-gray-50 border-gray-200'}`}>
                             <div className="flex items-center gap-1.5 mb-1">
-                              {i === 0 && <span className="text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded-full">最新</span>}
+                              {i === 0 && <span className="text-[11px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded-full">最新</span>}
                               {ts && <p className="text-[11px] text-gray-500">{ts}</p>}
                             </div>
                             <p className="text-xs text-gray-700 whitespace-pre-wrap">{text}</p>
@@ -867,7 +867,7 @@ export default function ContactsPage() {
 
                 <div className="flex items-center gap-3">
                   <button onClick={saveCrm} disabled={saving}
-                    className="bg-sky-600 hover:bg-sky-500 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                    className="bg-sky-700 hover:bg-sky-600 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
                     {saving ? '保存しています…' : '保存する'}
                   </button>
                   {saveMsg && <span role={saveFailed ? 'alert' : 'status'} className={`${saveFailed ? 'text-red-600' : 'text-green-600'} text-xs`}>{saveMsg}</span>}
@@ -891,7 +891,7 @@ export default function ContactsPage() {
                   {copied ? 'コピーしました' : 'アドレスをコピー'}
                 </button>
                 <button onClick={() => deleteContact(selected.id)}
-                  className="px-3 py-2.5 text-gray-400 hover:text-red-700 border border-gray-200 hover:border-red-200 rounded-lg transition-colors text-sm">
+                  className="px-3 py-2.5 text-gray-500 hover:text-red-700 border border-gray-200 hover:border-red-200 rounded-lg transition-colors text-sm">
                   削除
                 </button>
               </div>

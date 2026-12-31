@@ -91,13 +91,13 @@ export default function ContactReplies({ contact, site, onSent, onTemplates }: {
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={REPLY_LIMIT.label} autoFocus aria-label="定型文の名前" placeholder="名前（例：駐車場のご案内）"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void keep(); }}
             className="min-h-[40px] flex-1 rounded-lg border border-gray-200 px-3 text-sm text-gray-900 outline-none focus:border-sky-500" />
-          <button type="button" disabled={saving} onClick={() => void keep()} className="min-h-[40px] rounded-lg border border-sky-600 px-3 text-xs font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40">{saving ? '保存しています…' : '保存する'}</button>
+          <button type="button" disabled={saving} onClick={() => void keep()} className="min-h-[40px] rounded-lg border border-sky-700 px-3 text-xs font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40">{saving ? '保存しています…' : '保存する'}</button>
           <button type="button" className={small} onClick={() => setName(null)}>やめる</button>
         </div>
       ))}
       {note && <p role={note.ok ? 'status' : 'alert'} className={`text-xs ${note.ok ? 'text-emerald-600' : 'text-red-600'}`}>{note.text}</p>}
       <button type="button" onClick={send} disabled={busy || !text.trim()}
-        className="w-full rounded-lg bg-sky-600 py-2.5 text-sm font-bold text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40">
+        className="w-full rounded-lg bg-sky-700 py-2.5 text-sm font-bold text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-40">
         {busy ? '送っています…' : `${contact.email} へ送る`}</button>
     </div>
   );

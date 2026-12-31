@@ -464,7 +464,7 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
       ? bookingPublicUrl(site)
       : "";
   return (
-    <main className={s.shell}>
+    <div className={s.shell}>
       <fieldset
         disabled={busy}
         style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
@@ -1378,6 +1378,6 @@ export default function ScheduleManager({ solo = false }: { solo?: boolean }) {
           )}
         </div>
       </fieldset>
-    </main>
+    </div>
   );
 }

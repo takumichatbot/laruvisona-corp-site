@@ -1,6 +1,6 @@
 .shell {
   --ink: #172d3a;
-  --muted: #60717b;
+  --muted: #50616b;
   --line: #dce5e7;
   --accent: #176b60; /* 文字・線に使う差し色 */
   --fill: var(--accent); /* ボタンの地 */

@@ -155,5 +155,17 @@ a.hm-num:hover{border-color:var(--ac-line)}
 .hm-note{margin-top:12px;color:#5b6b80;font-size:12.5px;line-height:1.75}
 .hm-note a{color:var(--ac);text-decoration:underline;text-underline-offset:3px}
 .hm-warn{margin-top:12px;padding:12px 14px;border:1px solid #f3d9a4;border-radius:10px;background:#fff8e8;color:#6b4a0c;font-size:13px}
+.hm-ok{color:#047857;font-size:13px;font-weight:700}
+.hm-bills{margin-top:12px;border:1px solid #e2e8f0;border-radius:10px;font-size:13px}
+.hm-bills summary{display:flex;align-items:center;min-height:42px;padding:0 14px;cursor:pointer;font-weight:700;color:var(--ac)}
+.hm-bills summary::after{content:'';margin-left:auto;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.hm-bills[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.hm-bills summary::-webkit-details-marker{display:none}
+.hm-bills ul{border-top:1px solid #e2e8f0;max-height:264px;overflow:auto}
+.hm-bills li+li{border-top:1px solid #eef2f7}
+.hm-bills a{display:flex;align-items:center;gap:10px;min-height:42px;padding:0 14px;color:#1e293b}
+.hm-bills a:hover{background:#f6f9fc}
+.hm-bills a b{margin-left:auto;font-variant-numeric:tabular-nums}
+.hm-bills p{padding:9px 14px;border-top:1px solid #eef2f7;color:#5b6b80;font-size:12px}
 .hm-warn a{color:#583a05;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 @media (prefers-reduced-motion:reduce){.hm *{transition:none!important}}

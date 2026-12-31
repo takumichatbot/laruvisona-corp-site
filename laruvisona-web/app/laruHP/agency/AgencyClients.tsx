@@ -34,7 +34,7 @@ const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.g
 const failText = (e: unknown) => (e instanceof ApiFail ? e.message : '通信できませんでした。もう一度お試しください');
 const btn = 'inline-flex items-center justify-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold border transition-colors disabled:opacity-50';
 const plainBtn = `${btn} border-gray-200 bg-white text-gray-700 hover:bg-gray-50`;
-const mainBtn = `${btn} border-sky-700 bg-sky-700 text-white hover:bg-sky-600`;
+const mainBtn = `${btn} border-sky-700 bg-sky-700 text-white hover:bg-sky-800`;
 
 type Ask =
   | { kind: 'new' }
@@ -281,7 +281,7 @@ export default function AgencyClients({ data, sites, reload, onDetail, canEdit }
             </ul>
             {error && <p role="alert" className="text-sm text-red-600 mb-3">{error}</p>}
             <div className="flex gap-2">
-              <button type="submit" data-main disabled={busy || !canSend} className="flex-1 bg-sky-700 hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm disabled:opacity-50">
+              <button type="submit" data-main disabled={busy || !canSend} className="flex-1 bg-sky-700 hover:bg-sky-800 text-white font-bold py-2.5 rounded-xl text-sm disabled:opacity-50">
                 {busy ? '進めています…' : ask.kind === 'new' ? '会社を作る' : ask.kind === 'split' ? '会社を作って移す' : ask.kind === 'rename' ? '保存' : ask.kind === 'move' ? '移す' : ask.client.state === 'active' ? 'やめる' : 'また使う'}
               </button>
               <button type="button" disabled={busy} onClick={() => setAsk(null)} className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-900 py-2.5 rounded-xl text-sm">閉じる</button>

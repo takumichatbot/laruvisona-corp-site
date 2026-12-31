@@ -19,7 +19,7 @@ export const FIND_WORDS: Record<string, { sub: string; words: string }> = {
   '/laruHP/translate': { sub: '英語・中国語・韓国語のページ', words: '翻訳 英語 中国語 韓国語 外国語 インバウンド translate' },
   '/laruHP/popups': { sub: 'お知らせの小さな窓', words: 'バナー キャンペーン ポップアップ popup' },
   '/laruHP/ab-test': { sub: '2 つの案を比べる', words: 'ab テスト 比較 改善 variant' },
-  '/laruHP/larubot-logs': { sub: 'チャットで聞かれたこと', words: 'チャット ボット larubot 会話 履歴 ai' },
+  '/laruHP/larubot-logs': { sub: 'チャットの窓を出す・消す、お客さまとの会話', words: 'ボット larubot 会話 会話ログ 履歴 ai 窓 非表示 消す' },
   '/laruHP/booking/schedule': { sub: '空き枠・担当者・設備', words: '予約 カレンダー 営業時間 メニュー スタッフ 席 テーブル 事前決済 reserve' },
   '/laruHP/shop': { sub: '商品を売る', words: '商品 販売 ec 通販 在庫 stripe クーポン shop' },
   '/laruHP/orders': { sub: '注文の一覧・発送・返金', words: '注文 発送 返金 order' },

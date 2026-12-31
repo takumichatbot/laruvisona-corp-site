@@ -1,4 +1,5 @@
 import { FAQ_SLUGS } from './laruhp-faq';
+import { HELP_SLUGS, helpOpen } from './help/live';
 import { REF_LIVE } from './referral/rules';
 import { samplePathInside, samplePathPublic } from './samples/paths';
 
@@ -62,6 +63,8 @@ export const LARUHP_PUBLIC_PATHS = [
   ...FIXED_PUBLIC_PATHS,
   ...GUIDE_PATHS,
   ...FAQ_SLUGS.map(slug => `/faq/${slug}`),
+  // 使い方。オーナーに見てもらってから出す（lib/help/live.ts の HELP_LIVE）
+  ...(helpOpen() ? ['/help', ...HELP_SLUGS.map(slug => `/help/${slug}`)] : []),
   ...LARUHP_INDUSTRIES.map(id => `/${id}`),
   '/articles',
   ...LARUHP_ARTICLE_SLUGS.map(slug => `/articles/${slug}`),

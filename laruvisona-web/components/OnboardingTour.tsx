@@ -161,7 +161,7 @@ export default function OnboardingTour({ hidden = false }: { hidden?: boolean })
           <button
             type="button"
             onClick={next}
-            className="bg-sky-600 text-white text-xs font-bold px-4 py-1.5 rounded-lg hover:bg-sky-500 transition-colors"
+            className="bg-sky-700 text-white text-xs font-bold px-4 py-1.5 rounded-lg hover:bg-sky-600 transition-colors"
           >
             {at === steps.length - 1 ? '完了' : '次へ'}
           </button>

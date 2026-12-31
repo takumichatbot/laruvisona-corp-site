@@ -157,7 +157,7 @@ export default function AnalyticsPage() {
           <div className="flex items-center gap-2">
             <div className="flex bg-white border border-gray-200 rounded-xl overflow-hidden" role="group" aria-label="期間">
               {PERIODS.map((p) => (
-                <button key={p} type="button" onClick={() => setPeriod(p)} aria-pressed={period === p} className={`whitespace-nowrap text-xs font-bold px-3 sm:px-4 py-2.5 transition-colors ${period === p ? 'bg-sky-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>{p}日間</button>
+                <button key={p} type="button" onClick={() => setPeriod(p)} aria-pressed={period === p} className={`whitespace-nowrap text-xs font-bold px-3 sm:px-4 py-2.5 transition-colors ${period === p ? 'bg-sky-700 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>{p}日間</button>
               ))}
             </div>
             <button type="button" onClick={() => void load(siteId, period)} disabled={busy || !siteId} className="flex items-center gap-1.5 text-xs text-gray-600 hover:text-gray-800 bg-white border border-gray-200 rounded-xl px-3 py-2.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">

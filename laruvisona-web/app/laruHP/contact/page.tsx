@@ -1,3 +1,4 @@
+import { HELP_LIVE, HELP_URL } from '@/lib/help/live';
 import type { Metadata } from 'next';
 import Phrase from '@/components/Phrase';
 import Link from 'next/link';
@@ -55,6 +56,7 @@ export default function ContactPage() {
           </div>
         </section>
 
+        {HELP_LIVE && <p className={styles.help}>作り方・直し方は、<Link href={HELP_URL}>LARU HP の使い方</Link>で、すぐ見つかることがあります。</p>}
         <Link className={styles.back} href="https://laruhp.com/"><ArrowLeft size={17} aria-hidden="true" />LARU HP トップへ戻る</Link>
       </main>
       <PublicFooter />

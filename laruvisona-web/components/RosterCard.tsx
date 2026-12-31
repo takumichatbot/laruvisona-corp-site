@@ -24,7 +24,7 @@ export default function RosterCard({ id, personRef }: { id: string; personRef: s
     <section aria-label="お客さまの名簿" data-roster>
       <h3 className="text-xs font-bold text-gray-500 mb-2">お客さまの名簿</h3>
       <div className="min-h-[24px] text-sm" aria-live="polite">
-        {seen === undefined ? <p className="text-xs text-gray-400">読み込んでいます…</p>
+        {seen === undefined ? <p className="text-xs text-gray-500">読み込んでいます…</p>
           : rows.length ? (
             <dl className="space-y-1.5">
               {rows.map((r) => <div key={r.label} className="flex gap-2"><dt className="w-28 flex-shrink-0 text-xs text-gray-500 pt-0.5">{r.label}</dt><dd className="text-gray-900">{r.value}</dd></div>)}
