@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tooNew } from './old-phones.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const exists = (p) => fs.existsSync(path.join(root, p));
@@ -82,6 +83,8 @@ if (process.argv.includes('--synced')) {
     must(local.length === 0, `dist/assets/${p} に手元への接続先がある（${[...new Set(local)].join('、')}）`);
     must(!/startDevDriver|\/next\?session=|session\.inSecureStore/.test(body), `dist/assets/${p} に検証専用の操作口（devdriver）が入っている`);
     must(!body.includes('laru-store-sample-2026-12-16'), `dist/assets/${p} に手元の見本のストア（store-sample）が入っている`);
+    // 古い iPhone（iOS 15〜）が読めない・持っていないものが無い。1 つの正規表現だけで、アプリ全体が開かなくなる（2026-12-31）
+    if (p.endsWith('.js')) { const found = tooNew(body); must(found.length === 0, `dist/assets/${p} に、古い iPhone で動かないものがある（${found.join('、')}）`); }
   }
   for (const p of fs.readdirSync(path.join(root, 'dist/assets'))) must(!read(`dist/assets/${p}`).includes('laru-keep-sample-2026-12-22'), `dist/assets/${p} に手元の見本の保存先（keep の見本）が入っている`);
   must(!info.devDriver, 'dist の build-info に devDriver がある（release に検証専用の操作口を入れない）');

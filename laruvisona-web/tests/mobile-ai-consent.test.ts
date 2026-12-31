@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { AI_NOTICE, AI_NOTICE_VERSION, aiAnswerKey, opensAiPage, readAnswer, writeAnswer } from '../mobile/src/ai-consent.ts';
 import { hpScope, initialValues, parseAction, parseBlock, pickTypes, setFileOrigins, startsAi, type Values } from '../mobile/src/laru-screens.ts';
-import { cloneData, hasOwn } from '../mobile/src/polyfill.ts';
+import { at, cloneData, hasOwn } from '../mobile/src/polyfill.ts';
+import { tooNew } from '../mobile/scripts/old-phones.mjs';
 
 // AI に送る内容の説明と同意（Apple の審査の決まり 5.1.2(i)）・ファイルの種類（動画を選べない）・古い iOS の穴うめ。2026-12-22
 const CID = 'cmp_a';
@@ -107,7 +108,8 @@ test('ファイルの種類：いつも書く。動画と「何でも」は外�
   assert.equal((main.match(/input\.type = 'file'/g) ?? []).length, (main.match(/input\.accept = 'image\/\*'/g) ?? []).length);
 });
 
-test('iOS 15.0〜15.3 の穴うめ：hasOwn・写し（サイトの中身の形）。main.ts のいちばん先に読む', () => {
+test('iOS 15.0〜15.3 の穴うめ：hasOwn・写し（サイトの中身の形）・at。main.ts のいちばん先に読む', () => {
+  for (const list of [['月', '火', '水'], '月火水']) for (const n of [0, 1, -1, -3, -4, 3, 1.7, Number.NaN]) assert.equal(at.call(list, n), (list as string[]).at(n), `${n}`);
   assert.equal(hasOwn({ a: 1 }, 'a'), true); assert.equal(hasOwn({}, 'toString'), false); assert.equal(hasOwn('x', 'length'), true);
   const pages = [{ id: 'p', blocks: [{ data: { items: ['a', 'b'], n: 1, ok: false, none: null, gone: undefined } }] }];
   const copy = cloneData(pages);
@@ -116,6 +118,12 @@ test('iOS 15.0〜15.3 の穴うめ：hasOwn・写し（サイトの中身の形�
   assert.equal(pages[0].blocks[0].data.items.length, 2, '元は変わらない');
   const main = fs.readFileSync(new URL('../mobile/src/main.ts', import.meta.url), 'utf8');
   assert.equal(/^import '([^']+)'/m.exec(main)?.[1], './polyfill');
+});
+
+test('組み立てたアプリに、古い iPhone が読めない・持っていないものがあれば、出す前に止める', () => {
+  assert.deepEqual(tooNew('const a=/(?<![0-9-])0\\d/g;b.toSorted()'), ['正規表現の「手前を見る書き方」（iOS 16.4 から）', 'toSorted・toReversed・toSpliced（iOS 16 から）']);
+  assert.deepEqual(tooNew('const a=/(?<year>\\d{4})(?!-)/;b.at(-1);structuredClone(c);Object.hasOwn(d,"e")'), [], '名前を付ける書き方と、穴うめのあるものは、よい');
+  assert.match(fs.readFileSync(new URL('../mobile/scripts/check-release.mjs', import.meta.url), 'utf8'), /tooNew\(body\)/);
 });
 
 test('iOS の許可の文：使い道のとおり（写真・カメラ・写真への保存・Face ID）。マイク・動画の許可は求めない', () => {
