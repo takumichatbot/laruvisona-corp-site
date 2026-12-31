@@ -83,7 +83,7 @@ test('定期購入のこれから：止めた・次の更新で替わる・次�
 test('お支払いが確かめられないとき：その会社の契約の窓口だけを書く（ほかのストアの名前は出さない）', () => {
   assert.match(payWhere('app_store'), /App Store/);
   assert.match(payWhere('google_play'), /Google Play/);
-  assert.match(payWhere('stripe'), /会社の管理者が Web 版のダッシュボード/);
+  assert.match(payWhere('stripe'), /会社の管理者の方が、Web の管理画面の「ご契約」/);
   for (const s of ['app_store', 'stripe', 'manual', null, undefined]) assert.doesNotMatch(payWhere(s), /Google|Android/, String(s));
   for (const s of ['google_play', 'stripe', 'manual', null]) assert.doesNotMatch(payWhere(s), /App Store|iPhone/, String(s));
 });

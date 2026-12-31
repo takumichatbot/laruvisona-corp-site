@@ -1818,6 +1818,13 @@ function screenSource(svc: ScreenSvc): { scope: Scope; client: typeof laruScreen
 }
 
 /**
+ * Web で、カードで申し込んだ LARU HP の契約があり、いまの人が会社の管理者か（GET /api/account/status から）。
+ * 更新日・領収書・解約・解約をやめるは、HP の「ご契約」の画面（hp.contract。サーバーが出す記述）で行う
+ */
+const webContractOf = (st: Record<string, unknown> | null): boolean => !!st && st.billing_source === 'stripe' && st.billed_by_card === true && st.client_company !== true
+  && ['active', 'trialing', 'past_due'].includes(String(st.subscription_status ?? '')) && (st.company as { perm?: string } | null)?.perm === 'admin';
+
+/**
  * 画面の記述（larubot・HP のサーバーが JSON で出す画面）を 1 つ出す。params：行き先の値と、さがす・しぼり込み。
  * given：保存・実行のあとにサーバーが返した記述（読み直さずに、それを出す）。
  * root：タブの最初の画面として出す（戻るを出さない。HP のサイトのホーム）。onFail：読めなかったときの代わりの画面
@@ -4001,7 +4008,7 @@ async function accountScreen() {
   const why = !status || ['canceled', 'inactive', 'incomplete_expired'].includes(status)
     ? note('ご契約がないため、公開と写真のアップロードはできません。アプリからは契約の申し込みや変更はできません。', 'info', 'why-unavailable')
     : status === 'past_due' || status === 'unpaid'
-      ? note('お支払いが確認できていないため、公開できないことがあります。お支払い方法の変更は、Web 版のダッシュボードの「サブスクリプション管理」で行えます。', 'warn', 'why-unavailable')
+      ? note('お支払いが確認できていないため、公開できないことがあります。お支払い方法の変更は、Web の管理画面の「お支払い・解約」で行えます。', 'warn', 'why-unavailable')
       : null;
   const push = await pushStatus(account?.id ?? '');
   if (!live(t)) return;
@@ -4018,7 +4025,7 @@ async function accountScreen() {
     h('h2', { text: '解約' }),
     cancelableFrom
       ? note(`最低利用期間中のため、${cancelableFrom}から解約できます（利用規約）。それまでの間も、アカウントの削除の手順はこの下で確認できます。`, 'info', 'cancel-info')
-      : note('解約は、Web 版のダッシュボードの「サブスクリプション管理」、またはメール（info@laruvisona.jp）で承ります（利用規約）。アプリの中では料金や契約の変更はできません。', 'info', 'cancel-info'),
+      : note('解約は、Web の管理画面の「お支払い・解約」、またはメール（info@laruvisona.jp）で承ります（利用規約）。アプリの中では料金や契約の変更はできません。', 'info', 'cancel-info'),
     supportButton('解約について問い合わせる'),
     h('h2', { text: 'ログアウト' }),
     h('button', { type: 'button', class: 'secondary', 'data-testid': 'logout', onClick: () => void logout() }, 'この端末からログアウトする'),
@@ -4057,6 +4064,7 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
     ? note(`LARU HP のお支払いが確認できていないため、公開できないことがあります。${payWhere(st?.billing_source)}`, 'warn', 'why-unavailable')
     : null;
   const pushSection = pushSectionOf(t, push, prefs);
+  const webContract = webContractOf(st) ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'account-contract', onClick: () => void laruScreen('hp', 'hp.contract', {}, () => void accountScreen(), { title: 'ご契約' }) }, 'LARU HP のご契約を見る（領収書・解約）') : null;
   const current = companies.find((c) => c.current);
   const companyNote = h('p', { class: 'note info', 'data-testid': 'company-note', hidden: true });
   const switchTo = async (cid: string) => {
@@ -4099,7 +4107,8 @@ async function laruAccountScreen(t: Ticket, quiet: boolean) {
     h('h2', { text: '解約' }),
     cancelableFrom
       ? note(`最低利用期間中のため、${cancelableFrom}から解約できます（利用規約）。`, 'info', 'cancel-info')
-      : note('アプリで購入したプランは、下の「サブスクリプションの管理」から解約できます（今の期間の終わりまで使えます）。Web でのご契約の解約は、Web 版のダッシュボードで会社の管理者が行うか、メール（info@laruvisona.jp）で承ります（利用規約）。', 'info', 'cancel-info'),
+      : note('アプリで購入したプランは、下の「サブスクリプションの管理」から解約できます（今の期間の終わりまで使えます）。Web でのご契約の解約は、会社の管理者の方が、申し込んだサービスの管理画面で行うか、メール（info@laruvisona.jp）で承ります（利用規約）。', 'info', 'cancel-info'),
+    webContract,
     storeKind() ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'account-manage',
       onClick: () => void openManage(t, undefined, toast, (text) => { toast(text); void accountScreen(); }) }, 'サブスクリプションの管理') : null,
     h('button', { type: 'button', class: 'link', 'data-testid': 'support', onClick: () => void supportScreen({ about: 'billing' }, () => void accountScreen()) }, '解約について問い合わせる'),
@@ -4555,6 +4564,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     feeCard,
     nextCard,
     ...contractNotes(current, callNote),
+    service === 'hp' && webContractOf(st) ? h('button', { type: 'button', class: 'secondary', 'data-testid': 'plans-contract', onClick: () => void laruScreen('hp', 'hp.contract', {}, () => void again(), { title: 'ご契約' }) }, '次の更新日・領収書・解約を見る') : null,
     foreignNote,
     optionsOrphan,
     warn,

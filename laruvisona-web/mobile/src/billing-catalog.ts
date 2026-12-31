@@ -194,6 +194,6 @@ export function googleReason(code: unknown): string | null {
 export function payWhere(source: unknown): string {
   if (source === 'app_store') return 'App Store のお支払い方法を、購入した方が確かめてください（下の「サブスクリプションの管理」から開けます）。';
   if (source === 'google_play') return 'Google Play のお支払い方法を、購入した方が確かめてください（下の「サブスクリプションの管理」から開けます）。';
-  if (source === 'stripe') return 'お支払い方法は、会社の管理者が Web 版のダッシュボードで確かめてください。';
+  if (source === 'stripe') return 'お支払い方法は、会社の管理者の方が、Web の管理画面の「ご契約」で替えられます。';
   return 'お支払い方法を確かめてください。分からないときは「お問い合わせ・報告」からお知らせください。';
 }

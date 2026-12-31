@@ -509,5 +509,5 @@ test('コピーの部品：人に送るもの（share）にだけ、「共有」
   assert.deepEqual([at(true), at(), at('yes'), at(1), at(false)], [true, false, false, false, false]);
 });
 test('確かめの画面：「やめる・止める」ことの確かめでは、取りやめのボタンは「戻る」（「やめる」が 2 つ並ばない）', () => {
-  assert.deepEqual([cancelWord({ title: '参加をやめますか？', ok: '参加をやめる' }), cancelWord({ title: 'LINE への知らせを止めますか？', ok: '止める' }), cancelWord({ title: '登録を取り消しますか？', ok: '取り消す' }), cancelWord({ title: 'この商品を消しますか？', ok: '消す' })], ['戻る', '戻る', '戻る', 'やめる']);
+  assert.deepEqual([cancelWord({ title: '参加をやめますか？', ok: '参加をやめる' }), cancelWord({ title: 'LINE への知らせを止めますか？', ok: '止める' }), cancelWord({ title: '登録を取り消しますか？', ok: '取り消す' }), cancelWord({ title: '解約しますか？', ok: '解約する' }), cancelWord({ title: 'この商品を消しますか？', ok: '消す' })], ['戻る', '戻る', '戻る', '戻る', 'やめる']);
 });
