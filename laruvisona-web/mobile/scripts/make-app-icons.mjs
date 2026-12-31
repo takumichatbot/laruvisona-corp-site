@@ -44,8 +44,8 @@ const START = { mark: 154, w: 80, h: 176 };
 async function startMark() {
   const s = START.mark / 935, box = [ANCHOR[0] - START.w / 2 / s, ANCHOR[1] - START.h / 2 / s, START.w / s, START.h / s].map((n) => Number(n.toFixed(2)));
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${START.w}" height="${START.h}" viewBox="${box.join(' ')}"><defs>${GRAD}</defs>${DOT_SVG}</svg>`;
-  const set = 'ios/App/App/Assets.xcassets/StartMark.imageset';
-  for (const k of [1, 2, 3]) await sharp(Buffer.from(svg), { density: 72 * k * 4 }).resize(START.w * k, START.h * k, { kernel: 'lanczos3' }).png().toFile(out(`${set}/StartMark${k === 1 ? '' : `@${k}x`}.png`));
+  const set = 'ios/App/App/Assets.xcassets/StartMark.imageset';   // 色の決まり（sRGB）を絵に入れる。無いと、iPhone では画面の側のマークより濃い色で出る
+  for (const k of [1, 2, 3]) await sharp(Buffer.from(svg), { density: 72 * k * 4 }).resize(START.w * k, START.h * k, { kernel: 'lanczos3' }).withIccProfile('srgb').png().toFile(out(`${set}/StartMark${k === 1 ? '' : `@${k}x`}.png`));
   fs.writeFileSync(out(`${set}/Contents.json`), `${JSON.stringify({ images: [1, 2, 3].map((k) => ({ idiom: 'universal', filename: `StartMark${k === 1 ? '' : `@${k}x`}.png`, scale: `${k}x` })), info: { version: 1, author: 'xcode' } }, null, 2)}\n`);
   const n = (v) => String(Number(v.toFixed(2))), x = (v) => 144 + (v - ANCHOR[0]) * s, y = (v) => 144 + (v - ANCHOR[1]) * s;
   const dots = DOTS.map(([cx, cy, r]) => { const R = n(r * s), D = n(2 * r * s); return `M${n(x(cx) - r * s)},${n(y(cy))}a${R},${R} 0 1,0 ${D},0a${R},${R} 0 1,0 -${D},0z`; }).join(' ');
