@@ -224,7 +224,7 @@ export default function AgencyPage() {
           <p className="text-gray-600 text-sm leading-relaxed mb-6">
             お客さまの会社とサイトをまとめて預かり、管理画面を自社のロゴと色で使ってもらうための画面です。
           </p>
-          <Link href="/laruHP/plans#agency" className="inline-flex min-h-[44px] items-center bg-sky-600 hover:bg-sky-500 text-white font-bold px-5 rounded-xl text-sm">プランを見る</Link>
+          <Link href="/laruHP/plans#agency" className="inline-flex min-h-[44px] items-center bg-sky-700 hover:bg-sky-600 text-white font-bold px-5 rounded-xl text-sm">プランを見る</Link>
         </div>
       </AppShell>
     );
@@ -240,7 +240,7 @@ export default function AgencyPage() {
       lead="預かっているお客さまの会社とサイトを、まとめて見ます。"
       actions={canEdit ? (
         <Link href="/laruHP/studio"
-          className="text-sm px-3 sm:px-4 py-2 bg-sky-600 text-white hover:bg-sky-500 rounded-lg font-bold transition-all whitespace-nowrap">
+          className="text-sm px-3 sm:px-4 py-2 bg-sky-700 text-white hover:bg-sky-600 rounded-lg font-bold transition-all whitespace-nowrap">
           {/* スマホの幅では短く（見出しが切れないように） */}
           + <span className="hidden sm:inline">お客さまのサイトを作る</span><span className="sm:hidden">作る</span>
         </Link>
@@ -376,7 +376,7 @@ export default function AgencyPage() {
               <option value="contacts">問い合わせ数</option>
             </select>
           </div>
-          <span className="text-gray-400 text-xs ml-auto">{sorted.length} サイト</span>
+          <span className="text-gray-500 text-xs ml-auto">{sorted.length} サイト</span>
         </div>
 
         {loading ? (
@@ -401,7 +401,7 @@ export default function AgencyPage() {
                         )}
                         <div className="font-bold text-gray-900 break-words">{site.name}</div>
                       </div>
-                      <span className={`text-[10px] font-bold px-2 py-1 rounded-full flex-shrink-0 ${site.published ? 'bg-green-50 text-emerald-600 border border-emerald-200' : 'bg-gray-50 text-gray-500 border border-gray-200'}`}>
+                      <span className={`text-[11px] font-bold px-2 py-1 rounded-full flex-shrink-0 ${site.published ? 'bg-green-50 text-emerald-600 border border-emerald-200' : 'bg-gray-50 text-gray-500 border border-gray-200'}`}>
                         {site.published ? '公開中' : '下書き'}
                       </span>
                     </div>
@@ -409,7 +409,7 @@ export default function AgencyPage() {
                     {/* Stats row */}
                     <div className="flex items-center gap-x-4 gap-y-1 text-xs text-gray-500 flex-wrap">
                       <span>表示 {(site.view_count || 0).toLocaleString()} PV</span>
-                      <span className={unread > 0 ? 'text-sky-600 font-semibold' : ''}>
+                      <span className={unread > 0 ? 'text-sky-700 font-semibold' : ''}>
                         問合 {site.contacts.total}{unread > 0 ? ` (未読${unread})` : ''}
                       </span>
                       {site.larubot.on && (
@@ -425,14 +425,14 @@ export default function AgencyPage() {
                             setCopiedEmbedId(site.id);
                             setTimeout(() => setCopiedEmbedId(null), 2000);
                           }}
-                          className="text-emerald-600 hover:text-emerald-700 text-[10px] underline underline-offset-2 transition-colors"
+                          className="text-emerald-600 hover:text-emerald-700 text-[11px] underline underline-offset-2 transition-colors"
                         >
                           {copiedEmbedId === site.id ? '✓ コピー済み' : '埋め込みコードをコピー'}
                         </button>
                       )}
                     </div>
 
-                    <div className="text-gray-400 text-[11px] mt-1.5">更新 {timeAgo(site.updated_at)}</div>
+                    <div className="text-gray-500 text-[11px] mt-1.5">更新 {timeAgo(site.updated_at)}</div>
                   </div>
 
                   {/* Actions */}
@@ -453,12 +453,12 @@ export default function AgencyPage() {
                       className="relative text-xs px-3 py-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg transition-all flex items-center gap-1">
                       問い合わせ
                       {unread > 0 && (
-                        <span className="bg-sky-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">{unread}</span>
+                        <span className="bg-sky-700 text-white text-[11px] font-bold w-4 h-4 rounded-full flex items-center justify-center">{unread}</span>
                       )}
                     </Link>
                     <button
                       onClick={() => { setLarubotTarget(site); setLarubotPlan((site.larubot.plan as LarubotPlan) ?? 'lite'); setLarubotClientEmail(site.client.email); setLarubotError(''); }}
-                      className={`text-xs px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 ${site.larubot.on ? 'bg-indigo-50 text-indigo-700 border border-indigo-700 hover:bg-indigo-50' : 'bg-gray-100 hover:bg-gray-200 text-gray-500 hover:text-gray-900'}`}>
+                      className={`text-xs px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 ${site.larubot.on ? 'bg-indigo-50 text-indigo-700 border border-indigo-700 hover:bg-indigo-50' : 'bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-900'}`}>
                       {site.larubot.on ? 'LARUbot変更' : 'LARUbot設定'}
                     </button>
                     <button onClick={() => { setSelected(site); setEditForm({ clientName: site.client.name, clientEmail: site.client.email, clientPhone: site.client.phone, clientNote: site.client.note }); setEditMode(false); setClientError(''); }}
@@ -548,26 +548,26 @@ export default function AgencyPage() {
             {editMode ? (
               <div className="space-y-3 mb-4">
                 <div>
-                  <label className="text-gray-500 text-xs block mb-1">お客さまの名前</label>
-                  <input type="text" value={editForm.clientName} maxLength={100} onChange={e => setEditForm(f => ({ ...f, clientName: e.target.value }))}
+                  <label htmlFor="agency-f1" className="text-gray-500 text-xs block mb-1">お客さまの名前</label>
+                  <input id="agency-f1" type="text" value={editForm.clientName} maxLength={100} onChange={e => setEditForm(f => ({ ...f, clientName: e.target.value }))}
                     className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none"
                     placeholder="例：山田商店" />
                 </div>
                 <div>
-                  <label className="text-gray-500 text-xs block mb-1">メールアドレス</label>
-                  <input type="email" value={editForm.clientEmail} maxLength={254} onChange={e => setEditForm(f => ({ ...f, clientEmail: e.target.value }))}
+                  <label htmlFor="agency-f2" className="text-gray-500 text-xs block mb-1">メールアドレス</label>
+                  <input id="agency-f2" type="email" value={editForm.clientEmail} maxLength={254} onChange={e => setEditForm(f => ({ ...f, clientEmail: e.target.value }))}
                     className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none"
                     placeholder="client@example.com" />
                 </div>
                 <div>
-                  <label className="text-gray-500 text-xs block mb-1">電話番号</label>
-                  <input type="tel" value={editForm.clientPhone} maxLength={40} onChange={e => setEditForm(f => ({ ...f, clientPhone: e.target.value }))}
+                  <label htmlFor="agency-f3" className="text-gray-500 text-xs block mb-1">電話番号</label>
+                  <input id="agency-f3" type="tel" value={editForm.clientPhone} maxLength={40} onChange={e => setEditForm(f => ({ ...f, clientPhone: e.target.value }))}
                     className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none"
                     placeholder="090-0000-0000" />
                 </div>
                 <div>
-                  <label className="text-gray-500 text-xs block mb-1">メモ</label>
-                  <textarea value={editForm.clientNote} maxLength={2000} onChange={e => setEditForm(f => ({ ...f, clientNote: e.target.value }))}
+                  <label htmlFor="agency-f4" className="text-gray-500 text-xs block mb-1">メモ</label>
+                  <textarea id="agency-f4" value={editForm.clientNote} maxLength={2000} onChange={e => setEditForm(f => ({ ...f, clientNote: e.target.value }))}
                     rows={3}
                     className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none resize-none"
                     placeholder="契約内容、特記事項など" />
@@ -575,7 +575,7 @@ export default function AgencyPage() {
                 {clientError && <p role="alert" className="text-red-600 text-xs">{clientError}</p>}
                 <div className="flex gap-2">
                   <button onClick={saveClientInfo} disabled={saving}
-                    className="flex-1 bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                    className="flex-1 bg-sky-700 hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                     {saving ? '保存しています…' : '保存する'}
                   </button>
                   <button onClick={() => { setEditMode(false); setClientError(''); }}
@@ -598,7 +598,7 @@ export default function AgencyPage() {
                   <div key={row.label} className="flex gap-2">
                     <span className="text-gray-500 w-28 flex-shrink-0">{row.label}</span>
                     {row.link ? (
-                      <a href={row.link} className="text-sky-600 hover:underline break-all">{row.value}</a>
+                      <a href={row.link} className="text-sky-700 hover:underline break-all">{row.value}</a>
                     ) : (
                       <span className="text-gray-600 break-all">{row.value}</span>
                     )}
@@ -621,7 +621,7 @@ export default function AgencyPage() {
               <div className="border-t border-gray-200 pt-4 flex gap-2 flex-wrap">
                 {/* クライアントの会社のサイトは、その会社として開く（会社が替わるので、ページごと開き直す） */}
                 <a href={openAs(selected, `/laruHP/studio?siteId=${selected.id}`)}
-                  className="flex-1 text-center bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition-all">
+                  className="flex-1 text-center bg-sky-700 hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm transition-all">
                   編集する
                 </a>
                 <a href={openAs(selected, `/laruHP/contacts?site=${selected.id}`)}

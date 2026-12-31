@@ -64,7 +64,9 @@ import { useStudioHistory } from '@/components/studio/useStudioHistory';
 import { listTextEditKey } from '@/lib/studio-history';
 import BlockList, { BlockIcon } from '@/components/studio/BlockList';
 import { hasPartner, isB } from '@/lib/ab-test';
-import { Plus, Film, ChevronUp, ChevronDown, Check } from 'lucide-react';
+import { Plus, Film, ChevronUp, ChevronDown, Check, CircleHelp } from 'lucide-react';
+import { HELP_LIVE, helpUrl } from '@/lib/help/live';
+import { useLaruNamed } from '@/lib/shell-brand';
 import SectionCraft from '@/components/studio/SectionCraft';
 import DirectionEditor from '@/components/studio/DirectionEditor';
 import DesignAssistant from '@/components/studio/DesignAssistant';
@@ -311,13 +313,15 @@ function Preview({ html, device, pageId, selectedId, selectedField, onSelect, on
 
 /* ── 入力の部品 ───────────────────────────────────────────────────────── */
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+/** group：押すものが 2 つ以上ある所。label で包むと、見出しや説明の字を押しただけで、最初のボタンが押されてしまう */
+function Row({ label, hint, group = false, children }: { label: string; hint?: string; group?: boolean; children: React.ReactNode }) {
+  const Box = group ? 'div' : 'label';
   return (
-    <label className="block mb-4">
+    <Box className="block mb-4" {...(group ? { role: 'group', 'aria-label': label } : {})}>
       <span className="block text-[13px] font-bold text-slate-700 mb-1.5">{label}</span>
       {children}
       {hint && <span className="block text-[11px] text-slate-500 mt-1 leading-relaxed">{hint}</span>}
-    </label>
+    </Box>
   );
 }
 
@@ -368,7 +372,7 @@ function Field({ def, value, onChange, path = def.key }: {
               <div key={i} className="flex gap-2 flex-wrap" data-field-path={`${path}.${i}`}>
                 {isPhotoList(def) ? <div className="min-w-0 flex-1"><ImageField label={`写真 ${i+1}`} value={v} onChange={url=>onChange(arr.map((x,j)=>j===i?url:x))}/></div> : <input className={inputCls} aria-label={`${def.label} ${i+1}`} value={String(v ?? '')}
                   onChange={e => onChange(arr.map((x, j) => j === i ? e.target.value : x))} />}
-                <button type="button" disabled={uploadState.pending} className="px-2 text-slate-400 hover:text-red-600"
+                <button type="button" disabled={uploadState.pending} className="px-2 text-slate-500 hover:text-red-600"
                   onClick={() => onChange(arr.filter((_, j) => j !== i))}>削除</button>
                 <div className="basis-full"><JumpGuide path={`${path}.${i}`} /></div>
               </div>
@@ -594,6 +598,7 @@ const studioServerMobile = () => false;
 const subscribeStudioMobile = (notify:()=>void) => {const mq=window.matchMedia('(max-width:900px)');mq.addEventListener('change',notify);return()=>mq.removeEventListener('change',notify)};
 function StudioInner() {
   const params = useSearchParams();
+  const named = useLaruNamed();
   const siteIdParam = params.get('siteId');
   const creationParam = params.get('creation');
   /** 見本の一覧（laruhp.com/demo）で「この形で作りはじめる」を押した見本。新しいサイトのときだけ使う */
@@ -1476,11 +1481,13 @@ function StudioInner() {
   };
   const selected = blocks.find(b => b.id === selectedId) || null;
   const def = selected ? BLOCK_DEFS[selected.type] : null;
+  const helpShown = named && HELP_LIVE;
 
   return (
-    <ImageUploadContext.Provider value={{pending:uploads>0,report:reportUpload,industry:intake.industry}}><div className="se-editor h-screen flex flex-col bg-slate-100 text-slate-900" data-mobile-tool={mobileTool} data-wide-preview={widePreview} data-sheet-expanded={sheetExpanded} onBlurCapture={breakGroup}>
+    <ImageUploadContext.Provider value={{pending:uploads>0,report:reportUpload,industry:intake.industry,saved:!!siteId}}><div className="se-editor h-screen flex flex-col bg-slate-100 text-slate-900" data-mobile-tool={mobileTool} data-wide-preview={widePreview} data-sheet-expanded={sheetExpanded} onBlurCapture={breakGroup}>
       {/* 上の帯 */}
       <header className="se-editor-header flex items-center gap-3 px-4 h-14 bg-white border-b border-slate-200 flex-shrink-0">
+        <h1 className="sr-only">制作スタジオ</h1>
         {/* 未保存のまま離れると、その場では消えたように見える。予約管理へのリンクと同じように止める。 */}
         <Link href="/laruHP/dashboard" className="text-sm font-bold text-slate-500 hover:text-slate-900"
           onClick={e => { if (saveState.kind !== 'clean' && !confirm('保存していない変更があります。保存せずに一覧へ戻りますか？')) e.preventDefault(); }}>← 一覧</Link>
@@ -1492,7 +1499,7 @@ function StudioInner() {
         <div className="se-devices flex bg-slate-100 rounded-lg p-0.5 ml-2">
           {(['pc', 'sp'] as const).map(k => (
             <button key={k} onClick={() => setDevice(k)}
-              className={`px-3 py-1 rounded-md text-xs font-bold ${device === k ? 'bg-white shadow text-slate-900' : 'text-slate-500'}`}>
+              className={`px-3 py-1 rounded-md text-xs font-bold ${device === k ? 'bg-white shadow text-slate-900' : 'text-slate-600'}`}>
               {k === 'pc' ? 'パソコン' : 'スマホ'}
             </button>
           ))}
@@ -1500,6 +1507,7 @@ function StudioInner() {
 
         <div className="se-header-actions ml-auto flex items-center gap-3">
           <SaveBadge state={saveState} />
+          {helpShown && <a className="se-help" href={helpUrl('edit')} target="_blank" rel="noopener" title="この画面の使い方を、別のタブで開きます"><CircleHelp size={16} aria-hidden="true" /><span>使い方</span></a>}
           <button onClick={() => reload()} disabled={!siteId || saveState.kind === 'saving'}
             className="text-xs font-bold text-slate-500 hover:text-slate-900 disabled:opacity-30">読み直す</button>
           <button onClick={save} disabled={saveState.kind === 'saving'}
@@ -1507,7 +1515,7 @@ function StudioInner() {
             {saveState.kind === 'saving' ? '保存中…' : '保存'}
           </button>
           <button onClick={() => {setPanel('ready');setMobileTool('settings');}}
-            className="px-4 py-1.5 rounded-lg bg-sky-600 text-white text-sm font-bold">公開の準備</button>
+            className="px-4 py-1.5 rounded-lg bg-sky-700 text-white text-sm font-bold">公開の準備</button>
         </div>
       </header>
 
@@ -1572,7 +1580,7 @@ function StudioInner() {
       )}
 
       <div className="se-session-bar">
-        <div className="se-history-controls" aria-label="編集履歴">
+        <div className="se-history-controls" role="region" aria-label="編集の履歴">
           <button type="button" onClick={undoEdit} disabled={!canUndo||uploads>0} title="取り消す（⌘ / Ctrl Z）"><span aria-hidden="true">↶</span>取り消す</button>
           <button type="button" onClick={redoEdit} disabled={!canRedo||uploads>0} title="やり直す（⌘ / Ctrl Shift Z）"><span aria-hidden="true">↷</span>やり直す</button>
         </div>
@@ -1607,7 +1615,7 @@ function StudioInner() {
       </div>}
       <div className="se-workspace flex-1 flex min-h-0">
         {/* 左: 節の一覧 */}
-        <aside className="se-blocks w-60 bg-white border-r border-slate-200 overflow-y-auto flex-shrink-0">
+        <aside aria-label="ページと節" className="se-blocks w-60 bg-white border-r border-slate-200 overflow-y-auto flex-shrink-0">
           <PageList pages={site.pages} currentId={page?.id ?? ''} base={publicUrl} published={!!publishedAt} onOpen={openPage} onNote={setHistoryNote}
             onChange={(next, open) => { breakGroup(); setSite(prev => ({ ...prev, pages: next })); breakGroup(); if (open) openPage(open, next); }} />
           <div className="se-block-heading"><span>{site.pages.length > 1 ? `「${page?.name || '（名前なし）'}」の中身` : 'ページの中身'}</span><span>{blocks.length}節</span></div><p className="se-block-hint">節を選んで編集。右のメニューで並べ替え。</p>
@@ -1632,7 +1640,7 @@ function StudioInner() {
           <div className="se-settings-tabs flex border-b border-slate-200 flex-shrink-0">
             {([['block', '選んだ場所'], ['design', 'サイト全体'], ['ready', '公開の準備']] as const).map(([k, label]) => (
               <button key={k} onClick={() => { setPanel(k); setAssistTool(undefined); }}
-                className={`flex-1 py-2.5 text-[12px] font-bold ${panel === k ? 'text-sky-700 border-b-2 border-sky-600' : 'text-slate-400'}`}>
+                className={`flex-1 py-2.5 text-[12px] font-bold ${panel === k ? 'text-sky-700 border-b-2 border-sky-700' : 'text-slate-600'}`}>
                 {label}
               </button>
             ))}
@@ -1799,7 +1807,7 @@ function SaveBadge({ state }: { state: SaveState }) {
   if (state.kind === 'failed') {
     return <span className="text-xs font-bold text-red-600 max-w-[300px] truncate" title={state.message}>保存できませんでした: {state.message}</span>;
   }
-  return <span className="text-xs font-bold text-emerald-600">{state.at ? `${state.at.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} に保存` : '保存済み'}</span>;
+  return <span className="text-xs font-bold text-emerald-700">{state.at ? `${state.at.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} に保存` : '保存済み'}</span>;
 }
 
 /* ── 節を足す ── */
@@ -1814,7 +1822,7 @@ function AddBlock({ onAdd }: { onAdd: (type: string) => void }) {
             <button key={type} onClick={() => { onAdd(type); setOpen(false); }}
               className="se-add-option">
               <span className="se-add-option-title"><BlockIcon type={type}/>{d.label}</span>
-              <span className="block text-[10px] text-slate-400 leading-tight">{d.purpose}</span>
+              <span className="block text-[11px] text-slate-500 leading-snug">{d.purpose}</span>
             </button>
           ))}
         </div>
@@ -1845,14 +1853,14 @@ function DesignFields({ d, setDesign }: { d: SiteDesign; setDesign: (patch: Part
 
   return (
     <>
-      <div className="text-[11px] font-bold text-slate-400 mt-5 mb-2">色</div>
+      <div className="text-[11px] font-bold text-slate-500 mt-5 mb-2">色</div>
       {swatch('ink', '文字の色')}
       {swatch('bg', '地の色')}
       {swatch('accent', '差し色', 'ボタンや強調に使います')}
       {swatch('surface', '薄い面の色', 'カードや帯の地色')}
       {swatch('line', '罫線の色')}
 
-      <div className="text-[11px] font-bold text-slate-400 mt-5 mb-2">文字と余白</div>
+      <div className="text-[11px] font-bold text-slate-500 mt-5 mb-2">文字と余白</div>
       {slider('bodyScale', '本文の大きさ', 0.85, 1.25, 0.01)}
       {slider('bodyLeading', '行の高さ', 1.5, 2.3, 0.05)}
       {slider('bodyTracking', '本文の字間', 0, 0.12, 0.005, 'em')}
@@ -1870,7 +1878,7 @@ function DesignFields({ d, setDesign }: { d: SiteDesign; setDesign: (patch: Part
         </select>
       </Row>
 
-      <div className="text-[11px] font-bold text-slate-400 mt-5 mb-2">形</div>
+      <div className="text-[11px] font-bold text-slate-500 mt-5 mb-2">形</div>
       {slider('radius', '角の丸み', 0, 32, 1, 'px')}
       <Row label="ボタンの形">
         <select className={inputCls} value={d.buttonShape}
@@ -1945,7 +1953,7 @@ function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo, pageNa
       )}
 
       {d && (
-        <Row label="雰囲気を選び直す" hint="いまの文章と写真はそのまま、見た目だけ入れ替わります">
+        <Row group label="雰囲気を選び直す" hint="いまの文章と写真はそのまま、見た目だけ入れ替わります">
           <div className="se-design-presets">
             {DESIGN_PRESETS.map(p => (
               <button key={p.id} type="button"
@@ -1963,7 +1971,7 @@ function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo, pageNa
         </Row>
       )}
 
-      {d && <Row label="色の組み合わせ" hint="写真・文章・書体はそのまま。色だけ試せます。">
+      {d && <Row group label="色の組み合わせ" hint="写真・文章・書体はそのまま。色だけ試せます。">
         <div className="se-palettes">{STUDIO_PALETTES.map(p=><button type="button" key={p.name} aria-label={p.name} aria-pressed={d.bg===p.bg&&d.ink===p.ink&&d.accent===p.accent&&d.surface===p.surface&&d.line===p.line&&d.onAccent===p.onAccent} onClick={()=>setSite(prev=>({...prev,settings:{...prev.settings,accentColor:p.accent,design:prev.settings.design?{...prev.settings.design,bg:p.bg,ink:p.ink,surface:p.surface,accent:p.accent,line:p.line,onAccent:p.onAccent}:null}}))}>
           <span aria-hidden="true">{[p.bg,p.surface,p.accent,p.ink].map(color=><i key={color} style={{background:color}}/>)}</span><b>{p.name}</b>
         </button>)}</div>
@@ -1978,7 +1986,7 @@ function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo, pageNa
 
       {d && <DesignFields d={d} setDesign={setDesign} />}
 
-      <div className="text-[11px] font-bold text-slate-400 mt-5 mb-2">写真の見せ方</div>
+      <div className="text-[11px] font-bold text-slate-500 mt-5 mb-2">写真の見せ方</div>
       <Row label="最初の画面の組み方">
         <select className={inputCls} value={site.settings.heroLayout}
           onChange={e => setSite(prev => ({ ...prev, settings: { ...prev.settings, heroLayout: e.target.value as StudioSettings['heroLayout'] } }))}>
@@ -1996,7 +2004,7 @@ function DesignPanel({ site, setSite, setDesign, adoptDesign, seo, onSeo, pageNa
         </select>
       </Row>
 
-      <div className="text-[11px] font-bold text-slate-400 mt-5 mb-2">検索・連絡</div>
+      <div className="text-[11px] font-bold text-slate-500 mt-5 mb-2">検索・連絡</div>
       {pageName && <Row label={`検索結果に出る題（「${pageName}」のページ）`} hint="空のままなら、ページの名前と店名が出ます">
         <input className={inputCls} value={seo.title} onChange={e => onSeo({ ...seo, title: cleanIncomingText(e.target.value, 70) })} />
       </Row>}
@@ -2170,7 +2178,7 @@ function Ready({ items, siteId, published, savedSincePublish, saveState, publish
           </div>
         )}
         <button onClick={onPublish} disabled={!siteId || publishing || saveState.kind !== 'clean'}
-          className="w-full py-2.5 rounded-lg bg-sky-600 text-white text-sm font-bold disabled:opacity-40">
+          className="w-full py-2.5 rounded-lg bg-sky-700 text-white text-sm font-bold disabled:opacity-40">
           {publishing ? '公開しています…' : published ? 'この内容で公開し直す' : '公開する'}
         </button>
         {note && <div className="text-[12px] mt-2 text-slate-700">{note}</div>}
@@ -2185,7 +2193,7 @@ function Ready({ items, siteId, published, savedSincePublish, saveState, publish
         )}
         {siteId && (
           <Link href={`/laruHP/builder?siteId=${siteId}`}
-            className="block text-center text-[11px] text-slate-400 hover:text-slate-700 mt-3 underline"
+            className="block text-center text-[11px] text-slate-600 hover:text-slate-900 mt-3 underline"
             onClick={e => { if (saveState.kind !== 'clean' && !confirm('保存していない変更があります。保存せずに移動しますか？')) e.preventDefault(); }}>
             これまでの編集画面を開く
           </Link>

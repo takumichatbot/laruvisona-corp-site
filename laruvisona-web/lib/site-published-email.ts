@@ -31,7 +31,7 @@ export function sitePublishedEmail(input: { siteName: string; url: string }) {
         名刺やSNS、お店の張り紙にこのURLを載せてください。<br>
         中身はいつでも直せます。直したあと「公開」を押すと、その場で反映されます。
       </p>
-      <a href="${escapeEmailHtml(process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp')}/laruHP/dashboard" style="display:block;text-align:center;background:linear-gradient(135deg,#0369a1,#0ea5e9);color:white;font-weight:800;font-size:15px;text-decoration:none;padding:16px 24px;border-radius:12px;margin-bottom:20px">ダッシュボードを開く →</a>
+      <a href="${escapeEmailHtml(process.env.NEXT_PUBLIC_APP_URL || 'https://laruvisona.jp')}/laruHP/dashboard" style="display:block;text-align:center;background:linear-gradient(135deg,#0369a1,#0ea5e9);color:white;font-weight:800;font-size:15px;text-decoration:none;padding:16px 24px;border-radius:12px;margin-bottom:20px">管理画面を開く →</a>
       <p style="color:#9ca3af;font-size:12px;text-align:center;margin:0">ご不明な点は <a href="mailto:info@laruvisona.jp" style="color:#0ea5e9;text-decoration:none">info@laruvisona.jp</a> までどうぞ</p>
     </div>
   </div>

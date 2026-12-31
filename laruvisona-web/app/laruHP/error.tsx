@@ -31,7 +31,7 @@ export default function LaruHPError({
         <div className="flex gap-3 justify-center">
           <button
             onClick={reset}
-            className="bg-sky-600 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-sky-500 transition-colors"
+            className="bg-sky-700 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-sky-600 transition-colors"
           >
             もう一度開く
           </button>

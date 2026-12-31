@@ -17,8 +17,13 @@ function readShellBrand(force = false): Promise<ShellBrand> {
   }
   return brandRead;
 }
-export function useShellBrand(): ShellBrand {
-  const [brand, setBrand] = useState<ShellBrand>(null);
+export const useShellBrand = (): ShellBrand => useBrand() ?? null;
+/** LARU HP の名前が出るもの（使い方のページなど）を出してよいか。代理店のブランドの会社では出さない（読み終わるまでも、出さない） */
+export const useLaruNamed = (): boolean => useBrand() === null;
+
+/** undefined：まだ読んでいない */
+function useBrand(): ShellBrand | undefined {
+  const [brand, setBrand] = useState<ShellBrand | undefined>(undefined);
   useEffect(() => {
     let alive = true;
     const load = (force = false) => { void readShellBrand(force).then(b => { if (alive) setBrand(b); }); };

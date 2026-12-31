@@ -359,7 +359,7 @@ export default function ShopPage() {
           <input id="collectShipping" type="checkbox" checked={collectShipping} onChange={e => toggleCollectShipping(e.target.checked)} className="w-4 h-4 mt-0.5 rounded accent-sky-600" />
           <label htmlFor="collectShipping" className="text-sm text-gray-700">
             <span className="font-semibold">商品の送り先をうかがう</span>
-            <span className="block text-xs text-gray-400 mt-0.5">商品を発送するときは、オンにします。お支払いのときに、お客さまの住所と電話番号をうかがい、「注文管理」に出します。来店やオンラインのサービスだけなら、オフのままで大丈夫です。</span>
+            <span className="block text-xs text-gray-500 mt-0.5">商品を発送するときは、オンにします。お支払いのときに、お客さまの住所と電話番号をうかがい、「注文管理」に出します。来店やオンラインのサービスだけなら、オフのままで大丈夫です。</span>
           </label>
         </div>
 
@@ -372,7 +372,7 @@ export default function ShopPage() {
         {!showForm ? (
           <button
             onClick={openNew}
-            className="w-full bg-sky-600 hover:bg-sky-500 text-white font-bold py-3 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2"
+            className="w-full bg-sky-700 hover:bg-sky-600 text-white font-bold py-3 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             商品・サービスを足す
@@ -381,7 +381,7 @@ export default function ShopPage() {
           <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 space-y-4">
             <div className="flex items-center justify-between mb-2">
               <h2 className="font-bold text-sm text-gray-900">{editingId ? '商品を直す' : '商品を足す'}</h2>
-              <button onClick={closeForm} aria-label="閉じる" className="text-gray-400 hover:text-gray-600 p-1 rounded transition-colors">
+              <button onClick={closeForm} aria-label="閉じる" className="text-gray-500 hover:text-gray-600 p-1 rounded transition-colors">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>
@@ -391,8 +391,8 @@ export default function ShopPage() {
               <input type="text" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className={inputCls} placeholder="例：カットカラーセット" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">説明</label>
-              <textarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} className={inputCls + ' h-20 resize-none'} placeholder="例：髪質に合わせて、薬剤を選びます。" />
+              <label htmlFor="shop-f1" className="text-xs font-semibold text-gray-600 mb-1.5 block">説明</label>
+              <textarea id="shop-f1" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} className={inputCls + ' h-20 resize-none'} placeholder="例：髪質に合わせて、薬剤を選びます。" />
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
@@ -400,12 +400,12 @@ export default function ShopPage() {
                 <input type="number" value={form.price || ''} onChange={e => setForm(f => ({ ...f, price: parseInt(e.target.value) || 0 }))} className={inputCls} min="0" placeholder="5000" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">在庫の数（空なら、数えません）</label>
-                <input type="number" value={form.stock} onChange={e => setForm(f => ({ ...f, stock: e.target.value }))} className={inputCls} min="0" />
+                <label htmlFor="shop-f2" className="text-xs font-semibold text-gray-600 mb-1.5 block">在庫の数（空なら、数えません）</label>
+                <input id="shop-f2" type="number" value={form.stock} onChange={e => setForm(f => ({ ...f, stock: e.target.value }))} className={inputCls} min="0" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">カテゴリ</label>
-                <select value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))} className={inputCls}>
+                <label htmlFor="shop-f3" className="text-xs font-semibold text-gray-600 mb-1.5 block">カテゴリ</label>
+                <select id="shop-f3" value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))} className={inputCls}>
                   {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
@@ -431,8 +431,8 @@ export default function ShopPage() {
 
             {/* バリエーション（サイズ/色など。任意） */}
             <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">お客さまに選んでもらうこと（サイズ・色など。無ければ空のまま）</label>
-              <input type="text" value={form.variantLabel} onChange={e => setForm(f => ({ ...f, variantLabel: e.target.value }))} className={inputCls} placeholder="例：サイズ" />
+              <label htmlFor="shop-f4" className="text-xs font-semibold text-gray-600 mb-1.5 block">お客さまに選んでもらうこと（サイズ・色など。無ければ空のまま）</label>
+              <input id="shop-f4" type="text" value={form.variantLabel} onChange={e => setForm(f => ({ ...f, variantLabel: e.target.value }))} className={inputCls} placeholder="例：サイズ" />
               {form.variantLabel.trim() && (
                 <div className="mt-3 space-y-2">
                   {form.variants.map((v, i) => (
@@ -443,8 +443,8 @@ export default function ShopPage() {
                       <button onClick={() => setForm(f => ({ ...f, variants: f.variants.filter((_, j) => j !== i) }))} className="text-red-400 hover:text-red-600 px-1 flex-shrink-0" aria-label="削除"><X aria-hidden="true" className="h-4 w-4" /></button>
                     </div>
                   ))}
-                  <button onClick={() => setForm(f => ({ ...f, variants: [...f.variants, { id: crypto.randomUUID(), name: '', priceDelta: '', stock: '' }] }))} className="text-xs text-sky-600 font-semibold hover:text-sky-700 inline-flex items-center gap-1"><Plus aria-hidden="true" className="h-3.5 w-3.5" />選ぶものを足す</button>
-                  <p className="text-[11px] text-gray-400 leading-relaxed">S・M・L のように、1 つずつ足します。値段が違うものは、上の価格との差を入れます（500 円高いなら 500、安いなら -500）。在庫は、空なら数えません。</p>
+                  <button onClick={() => setForm(f => ({ ...f, variants: [...f.variants, { id: crypto.randomUUID(), name: '', priceDelta: '', stock: '' }] }))} className="text-xs text-sky-700 font-semibold hover:text-sky-700 inline-flex items-center gap-1"><Plus aria-hidden="true" className="h-3.5 w-3.5" />選ぶものを足す</button>
+                  <p className="text-[11px] text-gray-500 leading-relaxed">S・M・L のように、1 つずつ足します。値段が違うものは、上の価格との差を入れます（500 円高いなら 500、安いなら -500）。在庫は、空なら数えません。</p>
                 </div>
               )}
             </div>
@@ -458,7 +458,7 @@ export default function ShopPage() {
               <button
                 onClick={handleSave}
                 disabled={saving || uploading || !form.name || form.price <= 0}
-                className="flex-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
+                className="flex-1 bg-sky-700 hover:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
               >
                 {saving ? '保存しています…' : editingId ? '保存する' : '商品を足す'}
               </button>
@@ -498,36 +498,36 @@ export default function ShopPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-0.5">
                         <span className="font-bold text-sm text-gray-900">{product.name}</span>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold flex-shrink-0 ${product.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                        <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold flex-shrink-0 ${product.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
                           {product.active ? '販売中' : '止めています'}
                         </span>
                       </div>
                       {product.description && <p className="text-xs text-gray-500 mb-1.5 line-clamp-1">{product.description}</p>}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <span className="text-base font-bold text-sky-700">¥{product.price.toLocaleString()}</span>
-                        <span className="text-xs text-gray-400">
+                        <span className="text-xs text-gray-500">
                           {product.stock === null ? '在庫は数えません' : `在庫 ${product.stock} 件`}
                         </span>
-                        <span className="text-xs text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">{product.category}</span>
+                        <span className="text-xs text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{product.category}</span>
                       </div>
                     </div>
                     <div className="flex gap-1.5 flex-shrink-0 w-full sm:w-auto justify-end">
                       <button
                         onClick={() => openEdit(product)}
-                        className="text-[10px] px-2.5 py-1.5 rounded-lg border border-sky-200 text-sky-700 font-bold hover:bg-sky-50 transition-all"
+                        className="text-[11px] px-2.5 py-1.5 rounded-lg border border-sky-200 text-sky-700 font-bold hover:bg-sky-50 transition-all"
                       >
                         直す
                       </button>
                       <button
                         onClick={() => handleToggle(product)}
-                        className={`text-[10px] px-2.5 py-1.5 rounded-lg border font-bold transition-all ${product.active ? 'border-gray-200 text-gray-500 hover:border-amber-200 hover:text-amber-700' : 'border-green-200 text-green-700 hover:bg-green-50'}`}
+                        className={`text-[11px] px-2.5 py-1.5 rounded-lg border font-bold transition-all ${product.active ? 'border-gray-200 text-gray-500 hover:border-amber-200 hover:text-amber-700' : 'border-green-200 text-green-700 hover:bg-green-50'}`}
                       >
                         {product.active ? '販売を止める' : 'また販売する'}
                       </button>
                       <button
                         onClick={() => handleDelete(product.id)}
                         aria-label={`${product.name}を削除`}
-                        className="text-gray-400 hover:text-red-500 transition-colors p-1.5"
+                        className="text-gray-500 hover:text-red-500 transition-colors p-1.5"
                       >
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
                       </button>

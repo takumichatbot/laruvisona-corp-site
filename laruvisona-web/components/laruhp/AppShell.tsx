@@ -10,9 +10,10 @@ import {
   type NavItem, type NavIconName,
 } from '@/lib/laruhp-nav';
 import { LaruMark } from '@/components/laruhp/LaruHpLogo';
-import { Search } from 'lucide-react';
+import { CircleHelp, Search } from 'lucide-react';
 import { clientHref, readWebSession, webAccountsMode, type WebSession } from '@/lib/hp-account/web-client';
-import { useShellBrand } from '@/lib/shell-brand';
+import { helpFor, HELP_LIVE, HELP_URL, helpUrl } from '@/lib/help/live';
+import { useLaruNamed, useShellBrand } from '@/lib/shell-brand';
 
 /**
  * ログイン後の画面の骨組み。
@@ -68,7 +69,7 @@ function NavLink({
 
 /** クライアントの会社を開いているときに、道しるべに出さないもの（クライアント管理は、エージェンシーの会社の画面） */
 const AGENCY_ONLY = '/laruHP/agency';
-function NavBody({ unread, onNavigate, client }: { unread: number; onNavigate?: () => void; client: boolean }) {
+function NavBody({ unread, onNavigate, client, help }: { unread: number; onNavigate?: () => void; client: boolean; help: boolean }) {
   const pathname = usePathname() || '';
   return (
     <>
@@ -97,6 +98,11 @@ function NavBody({ unread, onNavigate, client }: { unread: number; onNavigate?: 
           <NavLink key={item.href} item={item} unread={unread}
             current={isCurrent(pathname, item.href)} onNavigate={onNavigate} />
         ))}
+        {help && (
+          <a href={HELP_URL} target="_blank" rel="noopener" onClick={onNavigate} className="shell-nav-link" data-testid="shell-help">
+            <CircleHelp size={18} strokeWidth={1.75} className="shell-icon" aria-hidden="true" /><span className="shell-nav-label">使い方</span>
+          </a>
+        )}
       </div>
     </>
   );
@@ -122,10 +128,12 @@ export interface AppShellProps {
    * 中身に flex-1 と min-h-0 を持たせること。
    */
   fill?: boolean;
+  /** 上の「使い方」で開く所（「ページ#すること」。渡さなければ、画面の道から決める。lib/help/live.ts） */
+  helpTo?: string;
 }
 
 export default function AppShell({
-  children, actions, title, lead, unreadContacts = 0, email, fill = false,
+  children, actions, title, lead, unreadContacts = 0, email, fill = false, helpTo,
 }: AppShellProps) {
   const pathname = usePathname() || '';
   const [open, setOpen] = useState(false), [finding, setFinding] = useState(false);
@@ -148,6 +156,8 @@ export default function AppShell({
   // 代理店のブランド（屋号・ロゴ・色）を、枠の左上と色に出す（2026-12-17）
   const brand = useShellBrand();
   const accent = brand?.accent && ACCENT_RE.test(brand.accent) ? brand.accent : null;
+  // 使い方（laruhp.com/help）：いまの画面のページを、別のタブで開く。代理店のブランドの会社では出さない
+  const help = useLaruNamed() && HELP_LIVE, helpHere = !help ? null : helpTo ? helpUrl(helpTo) : helpFor(pathname);
 
   return (
     <div className={`shell laru-touch${fill ? ' is-fill' : ''}`} style={accent ? ({ '--ac': accent } as React.CSSProperties) : undefined}>
@@ -159,7 +169,7 @@ export default function AppShell({
         />
       )}
 
-      <aside className={`shell-side${open ? ' is-open' : ''}`}>
+      <aside aria-label="メニュー" className={`shell-side${open ? ' is-open' : ''}`}>
         <div className="shell-side-head">
           <Link href="/laruHP/dashboard" className="shell-brand" onClick={() => setOpen(false)} data-testid="shell-brand">
             {brand?.logo_url ? (
@@ -187,7 +197,7 @@ export default function AppShell({
         </button>
 
         <nav className="shell-nav" aria-label="管理画面">
-          <NavBody unread={unreadContacts} onNavigate={() => setOpen(false)} client={!!client} />
+          <NavBody unread={unreadContacts} onNavigate={() => setOpen(false)} client={!!client} help={help} />
         </nav>
 
         <div className="shell-side-foot">
@@ -218,12 +228,15 @@ export default function AppShell({
             <h1>{heading}</h1>
             {lead && <p>{lead}</p>}
           </div>
-          <div className="shell-top-actions">{actions}</div>
+          <div className="shell-top-actions">
+            {actions}
+            {helpHere && <a href={helpHere} target="_blank" rel="noopener" className="shell-help" data-testid="shell-help-here" title="この画面の使い方を、別のタブで開きます"><CircleHelp size={18} strokeWidth={1.75} aria-hidden="true" /><span>使い方</span></a>}
+          </div>
         </header>
 
         <main className="shell-content">{children}</main>
       </div>
-      {finding && <FindBox client={!!client} onClose={() => setFinding(false)} />}
+      {finding && <FindBox client={!!client} help={help} onClose={() => setFinding(false)} />}
     </div>
   );
 }

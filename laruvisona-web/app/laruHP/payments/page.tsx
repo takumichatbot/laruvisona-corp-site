@@ -98,7 +98,7 @@ export default function LegacyPaymentsPage() {
                 売上をご自身のStripe口座へ直接入金し、商品・在庫・注文通知・返金まで一緒に管理できます。この画面では、以前作成したリンクの確認と停止だけ行えます。
               </p>
             </div>
-            <Link href="/laruHP/shop" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-sky-700 px-5 text-sm font-bold text-white hover:bg-sky-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700">
+            <Link href="/laruHP/shop" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-sky-700 px-5 text-sm font-bold text-white hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700">
               <ShoppingBag size={17} aria-hidden="true" />ショップを開く<ArrowRight size={16} aria-hidden="true" />
             </Link>
           </div>

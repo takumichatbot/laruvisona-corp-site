@@ -246,7 +246,7 @@ export default function BookingPage() {
             <span className="text-gray-500 text-sm">{upcoming.length}件（今後）</span>
             <div className="ml-auto flex gap-2">
               <button onClick={() => setShowAdd(v => !v)}
-                className="text-sm px-4 py-2.5 min-h-[44px] bg-sky-600 hover:bg-sky-500 rounded-lg font-bold transition-all flex items-center gap-1.5">
+                className="text-sm px-4 py-2.5 min-h-[44px] bg-sky-700 hover:bg-sky-600 rounded-lg font-bold transition-all flex items-center gap-1.5">
                 + 枠を追加
               </button>
               <BulkAddButton onAdd={addBulk} />
@@ -268,20 +268,20 @@ export default function BookingPage() {
                     className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none" />
                 </div>
                 <div>
-                  <label className="text-gray-500 text-xs block mb-1">所要時間（分）</label>
-                  <select value={newSlot.duration} onChange={e => setNewSlot(v => ({ ...v, duration: Number(e.target.value) }))}
+                  <label htmlFor="booking-f1" className="text-gray-500 text-xs block mb-1">所要時間（分）</label>
+                  <select id="booking-f1" value={newSlot.duration} onChange={e => setNewSlot(v => ({ ...v, duration: Number(e.target.value) }))}
                     className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none">
                     {[30, 45, 60, 90, 120].map(d => <option key={d} value={d}>{d}分</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-gray-500 text-xs block mb-1">ラベル</label>
-                  <input type="text" value={newSlot.label} onChange={e => setNewSlot(v => ({ ...v, label: e.target.value }))}
+                  <label htmlFor="booking-f2" className="text-gray-500 text-xs block mb-1">ラベル</label>
+                  <input id="booking-f2" type="text" value={newSlot.label} onChange={e => setNewSlot(v => ({ ...v, label: e.target.value }))}
                     className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none" />
                 </div>
               </div>
               <div className="flex gap-2">
-                <button onClick={addSlot} className="px-4 py-2 bg-sky-600 hover:bg-sky-500 rounded-lg text-sm font-bold transition-all">追加</button>
+                <button onClick={addSlot} className="px-4 py-2 bg-sky-700 hover:bg-sky-600 rounded-lg text-sm font-bold transition-all">追加</button>
                 <button onClick={() => setShowAdd(false)} className="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-sm transition-all">キャンセル</button>
               </div>
             </div>
@@ -309,13 +309,13 @@ export default function BookingPage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-gray-900 text-sm">{formatDt(slot.datetime)}</span>
                       {formatDtLocal(slot.datetime) && (
-                        <span className="inline-flex items-center gap-1 text-sky-700 text-[10px] bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded-full font-semibold"><Globe2 size={11} aria-hidden="true" />{formatDtLocal(slot.datetime)}</span>
+                        <span className="inline-flex items-center gap-1 text-sky-700 text-[11px] bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded-full font-semibold"><Globe2 size={11} aria-hidden="true" />{formatDtLocal(slot.datetime)}</span>
                       )}
                       <span className="text-gray-500 text-xs">{slot.duration}分</span>
                       <span className="text-gray-500 text-xs">{slot.label}</span>
                     </div>
                     {taken && booking && (
-                      <button onClick={() => setDetailBooking(booking)} className="text-sky-600 text-xs hover:underline mt-0.5">
+                      <button onClick={() => setDetailBooking(booking)} className="text-sky-700 text-xs hover:underline mt-0.5">
                         {booking.name} が予約済み →
                       </button>
                     )}
@@ -330,7 +330,7 @@ export default function BookingPage() {
                     {!taken && (
                       <button onClick={() => deleteSlot(slot.id)} aria-label={`${slot.datetime} の枠を削除`} className="text-red-500 hover:text-red-600 min-h-[44px] min-w-[44px] flex items-center justify-center transition-all">✕</button>
                     )}
-                    {taken && <span className="text-xs text-sky-600 font-bold bg-sky-100 px-2.5 py-1 rounded-lg border border-sky-200">予約済</span>}
+                    {taken && <span className="text-xs text-sky-700 font-bold bg-sky-100 px-2.5 py-1 rounded-lg border border-sky-200">予約済</span>}
                   </div>
                 </div>
               );
@@ -351,7 +351,7 @@ export default function BookingPage() {
                     <div key={slot.id} className="flex items-center gap-3 p-3 rounded-xl border border-gray-200 bg-white/[0.06] opacity-80">
                       <div className="w-3 h-3 rounded-full flex-shrink-0 border border-gray-300" style={{ background: taken ? '#3b82f6' : '#374151' }} title={taken ? '予約済み' : '空き'} />
                       <span className="text-gray-500 text-sm">{formatDt(slot.datetime)}</span>
-                      <span className="text-gray-400 text-xs">{slot.duration}分</span>
+                      <span className="text-gray-500 text-xs">{slot.duration}分</span>
                       {taken && booking && <span className="text-sky-700 text-xs">{booking.name}</span>}
                     </div>
                   );
@@ -368,16 +368,16 @@ export default function BookingPage() {
             <div className="font-semibold text-sm mb-3 text-gray-900">設定</div>
             <div className="space-y-3">
               <div>
-                <label className="text-gray-500 text-xs block mb-1">バッファー（前後の空き）</label>
-                <select value={config.bufferMinutes}
+                <label htmlFor="booking-f3" className="text-gray-500 text-xs block mb-1">バッファー（前後の空き）</label>
+                <select id="booking-f3" value={config.bufferMinutes}
                   onChange={e => { const c = { ...config, bufferMinutes: Number(e.target.value) }; setConfig(c); save(c); }}
                   className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none">
                   {[0, 10, 15, 30, 60].map(m => <option key={m} value={m}>{m}分</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-gray-500 text-xs block mb-1">最大予約可能日数（先）</label>
-                <select value={config.maxAdvanceDays}
+                <label htmlFor="booking-f4" className="text-gray-500 text-xs block mb-1">最大予約可能日数（先）</label>
+                <select id="booking-f4" value={config.maxAdvanceDays}
                   onChange={e => { const c = { ...config, maxAdvanceDays: Number(e.target.value) }; setConfig(c); save(c); }}
                   className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none">
                   {[7, 14, 30, 60, 90].map(d => <option key={d} value={d}>{d}日</option>)}
@@ -430,7 +430,7 @@ export default function BookingPage() {
               <button onClick={() => setDetailBooking(null)} aria-label="予約詳細を閉じる" className="text-gray-500 hover:text-gray-900 text-xl">×</button>
             </div>
             <div className="space-y-2 text-sm mb-4">
-              <div className="flex gap-2"><span className="text-gray-500 w-20">メール</span><a href={`mailto:${detailBooking.email}`} className="text-sky-600 hover:underline">{detailBooking.email}</a></div>
+              <div className="flex gap-2"><span className="text-gray-500 w-20">メール</span><a href={`mailto:${detailBooking.email}`} className="text-sky-700 hover:underline">{detailBooking.email}</a></div>
               {detailBooking.phone && <div className="flex gap-2"><span className="text-gray-500 w-20">電話</span><span>{detailBooking.phone}</span></div>}
               {detailBooking.extra_fields?.slot_id && (() => {
                 const slot = config.slots.find(s => s.id === detailBooking.extra_fields?.slot_id);
@@ -440,7 +440,7 @@ export default function BookingPage() {
               <div className="flex gap-2"><span className="text-gray-500 w-20">受付日時</span><span className="text-gray-500 text-xs">{new Date(detailBooking.created_at).toLocaleString('ja-JP')}</span></div>
             </div>
             <a href={`mailto:${detailBooking.email}?subject=ご予約確定のお知らせ`}
-              className="w-full block text-center bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition-all">
+              className="w-full block text-center bg-sky-700 hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm transition-all">
               メールで返信する →
             </a>
           </div>
@@ -481,13 +481,13 @@ function BulkAddButton({ onAdd }: { onAdd: (s: string, e: string, t: string[], d
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-gray-500 text-xs block mb-1">開始日</label>
-              <input type="date" value={form.startDate} onChange={e => setForm(f => ({ ...f, startDate: e.target.value }))}
+              <label htmlFor="booking-f5" className="text-gray-500 text-xs block mb-1">開始日</label>
+              <input id="booking-f5" type="date" value={form.startDate} onChange={e => setForm(f => ({ ...f, startDate: e.target.value }))}
                 className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none" />
             </div>
             <div>
-              <label className="text-gray-500 text-xs block mb-1">終了日</label>
-              <input type="date" value={form.endDate} onChange={e => setForm(f => ({ ...f, endDate: e.target.value }))}
+              <label htmlFor="booking-f6" className="text-gray-500 text-xs block mb-1">終了日</label>
+              <input id="booking-f6" type="date" value={form.endDate} onChange={e => setForm(f => ({ ...f, endDate: e.target.value }))}
                 className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none" />
             </div>
           </div>
@@ -505,24 +505,24 @@ function BulkAddButton({ onAdd }: { onAdd: (s: string, e: string, t: string[], d
                       const next = selected ? current.filter(x => x !== t) : [...current, t].sort();
                       setForm(f => ({ ...f, times: next.join(',') }));
                     }}
-                    className={`text-xs px-2 py-1 rounded-lg border transition-all ${selected ? 'bg-sky-600 text-white border-sky-500' : 'bg-gray-100 text-gray-500 border-gray-200 hover:border-gray-400'}`}
+                    className={`text-xs px-2 py-1 rounded-lg border transition-all ${selected ? 'bg-sky-700 text-white border-sky-500' : 'bg-gray-100 text-gray-600 border-gray-200 hover:border-gray-400'}`}
                   >{t}</button>
                 );
               })}
             </div>
-            <p className="text-[10px] text-gray-500">選択中: {form.times.split(',').filter(Boolean).length}件</p>
+            <p className="text-[11px] text-gray-500">選択中: {form.times.split(',').filter(Boolean).length}件</p>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-gray-500 text-xs block mb-1">所要時間</label>
-              <select value={form.duration} onChange={e => setForm(f => ({ ...f, duration: Number(e.target.value) }))}
+              <label htmlFor="booking-f7" className="text-gray-500 text-xs block mb-1">所要時間</label>
+              <select id="booking-f7" value={form.duration} onChange={e => setForm(f => ({ ...f, duration: Number(e.target.value) }))}
                 className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none">
                 {[30, 45, 60, 90, 120].map(d => <option key={d} value={d}>{d}分</option>)}
               </select>
             </div>
             <div>
-              <label className="text-gray-500 text-xs block mb-1">ラベル</label>
-              <input type="text" value={form.label} onChange={e => setForm(f => ({ ...f, label: e.target.value }))}
+              <label htmlFor="booking-f8" className="text-gray-500 text-xs block mb-1">ラベル</label>
+              <input id="booking-f8" type="text" value={form.label} onChange={e => setForm(f => ({ ...f, label: e.target.value }))}
                 className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none" />
             </div>
           </div>
@@ -533,7 +533,7 @@ function BulkAddButton({ onAdd }: { onAdd: (s: string, e: string, t: string[], d
           </label>
         </div>
         <div className="flex gap-2 mt-4">
-          <button onClick={handleAdd} className="flex-1 bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition-all">一括追加</button>
+          <button onClick={handleAdd} className="flex-1 bg-sky-700 hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm transition-all">一括追加</button>
           <button onClick={() => setOpen(false)} className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-900 py-2.5 rounded-xl text-sm transition-all">キャンセル</button>
         </div>
       </div>

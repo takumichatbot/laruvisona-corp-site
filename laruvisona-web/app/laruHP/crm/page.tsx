@@ -70,7 +70,7 @@ function getStatus(c: Contact): CRMStatus {
 function statusBadge(status: CRMStatus) {
   const col = COLUMNS.find(c => c.id === status)!;
   return (
-    <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold ${col.color}`}>
+    <span className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-bold ${col.color}`}>
       {STATUS_ICONS[status]}{col.label}
     </span>
   );
@@ -238,7 +238,7 @@ export default function CRMPage() {
       <div className="max-w-xl rounded-2xl border border-gray-200 bg-white p-6">
         <p className="text-sm leading-relaxed text-gray-700">{ROSTER_SAY}</p>
         <p className="mt-2 text-xs leading-relaxed text-gray-500">{ROSTER_STAFF}</p>
-        <a href={rosterUrl} className="mt-4 inline-flex min-h-[44px] items-center rounded-lg bg-sky-600 px-5 text-sm font-bold text-white hover:bg-sky-500">名簿を開く</a>
+        <a href={rosterUrl} className="mt-4 inline-flex min-h-[44px] items-center rounded-lg bg-sky-700 px-5 text-sm font-bold text-white hover:bg-sky-600">名簿を開く</a>
       </div>
     </AppShell>
   );
@@ -356,7 +356,7 @@ export default function CRMPage() {
           >
             元に戻す
           </button>
-          <button onClick={() => { if (undoTimer.current) clearTimeout(undoTimer.current); setUndoInfo(null); }} className="text-gray-400 hover:text-white ml-1">✕</button>
+          <button onClick={() => { if (undoTimer.current) clearTimeout(undoTimer.current); setUndoInfo(null); }} className="text-gray-500 hover:text-white ml-1">✕</button>
         </div>
       )}
       {/* Stats strip */}
@@ -364,24 +364,24 @@ export default function CRMPage() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
           <div className="bg-white border border-gray-200 rounded-xl px-4 py-3">
             <div className="text-xs text-gray-500 mb-1">今月の問い合わせ</div>
-            <div className="text-2xl font-bold text-gray-900">{thisMonth.length}<span className="text-xs font-normal text-gray-400 ml-1">件</span></div>
+            <div className="text-2xl font-bold text-gray-900">{thisMonth.length}<span className="text-xs font-normal text-gray-500 ml-1">件</span></div>
           </div>
           <div className="bg-white border border-gray-200 rounded-xl px-4 py-3">
             <div className="text-xs text-gray-500 mb-1">今月の成約</div>
-            <div className="text-2xl font-bold text-green-600">{closedThisMonth.length}<span className="text-xs font-normal text-gray-400 ml-1">件</span></div>
+            <div className="text-2xl font-bold text-green-600">{closedThisMonth.length}<span className="text-xs font-normal text-gray-500 ml-1">件</span></div>
           </div>
           <div className="bg-white border border-gray-200 rounded-xl px-4 py-3">
             <div className="text-xs text-gray-500 mb-1">成約率</div>
-            <div className="text-2xl font-bold text-gray-900">{convRate}<span className="text-xs font-normal text-gray-400 ml-1">%</span></div>
+            <div className="text-2xl font-bold text-gray-900">{convRate}<span className="text-xs font-normal text-gray-500 ml-1">%</span></div>
           </div>
           <div className={`border rounded-xl px-4 py-3 ${overdueFollowups.length > 0 ? 'bg-red-50 border-red-200' : todayFollowups.length > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-gray-200'}`}>
             <div className="text-xs text-gray-500 mb-1">次に連絡する日</div>
             <div className={`text-2xl font-bold ${overdueFollowups.length > 0 ? 'text-red-600' : todayFollowups.length > 0 ? 'text-amber-600' : 'text-gray-900'}`}>
               {todayFollowups.length + overdueFollowups.length}
-              <span className="text-xs font-normal text-gray-400 ml-1">件</span>
+              <span className="text-xs font-normal text-gray-500 ml-1">件</span>
             </div>
-            {overdueFollowups.length > 0 && <div className="text-[10px] text-red-500 mt-0.5">過ぎています {overdueFollowups.length} 件</div>}
-            {overdueFollowups.length === 0 && todayFollowups.length > 0 && <div className="text-[10px] text-amber-600 mt-0.5">きょう {todayFollowups.length} 件</div>}
+            {overdueFollowups.length > 0 && <div className="text-[11px] text-red-500 mt-0.5">過ぎています {overdueFollowups.length} 件</div>}
+            {overdueFollowups.length === 0 && todayFollowups.length > 0 && <div className="text-[11px] text-amber-600 mt-0.5">きょう {todayFollowups.length} 件</div>}
           </div>
         </div>
       </div>
@@ -436,11 +436,11 @@ export default function CRMPage() {
               >
                 <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-white rounded-t-xl">
                   <span className={`font-bold text-sm px-2 py-0.5 rounded-full ${col.color}`}>{col.label}</span>
-                  <span className="text-gray-500 text-xs bg-gray-100 px-2 py-0.5 rounded-full">{grouped[col.id].length}</span>
+                  <span className="text-gray-600 text-xs bg-gray-100 px-2 py-0.5 rounded-full">{grouped[col.id].length}</span>
                 </div>
                 <div className="flex-1 p-3 space-y-2 overflow-y-auto max-h-[calc(100vh-260px)]">
                   {grouped[col.id].length === 0 && (
-                    <div className="text-gray-400 text-xs text-center py-8">なし</div>
+                    <div className="text-gray-500 text-xs text-center py-8">なし</div>
                   )}
                   {grouped[col.id].map(c => {
                     const followup = c.crm_followup_at;
@@ -458,24 +458,24 @@ export default function CRMPage() {
                       >
                         <div className="flex items-start justify-between gap-2 mb-1">
                           <span className="font-semibold text-sm text-gray-900 truncate">{c.name}</span>
-                          <span className="text-[10px] text-gray-500 whitespace-nowrap">{timeAgo(c.created_at)}</span>
+                          <span className="text-[11px] text-gray-500 whitespace-nowrap">{timeAgo(c.created_at)}</span>
                         </div>
                         <div className="text-xs text-gray-600 truncate">{c.email}</div>
                         {c.message && <div className="text-[11px] text-gray-500 mt-1.5 line-clamp-2">{c.message}</div>}
                         <div className="mt-2 flex gap-1 flex-wrap items-center">
                           {followup && (
-                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${followupOverdue ? 'bg-red-50 border border-red-200 text-red-600' : followupToday ? 'bg-amber-50 border border-amber-200 text-amber-600' : 'bg-sky-50 border border-sky-200 text-sky-600'}`}>
+                            <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${followupOverdue ? 'bg-red-50 border border-red-200 text-red-600' : followupToday ? 'bg-amber-50 border border-amber-200 text-amber-600' : 'bg-sky-50 border border-sky-200 text-sky-700'}`}>
                               {followupOverdue ? '連絡する日を過ぎました' : followupToday ? 'きょう連絡' : '次に連絡'} {new Date(followup).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}
                             </span>
                           )}
-                          {hasNote && <span className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full">メモあり</span>}
+                          {hasNote && <span className="text-[11px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded-full">メモあり</span>}
                         </div>
                         <div className="mt-2 flex gap-1 flex-wrap">
                           {COLUMNS.filter(s => s.id !== col.id).map(s => (
                             <button
                               key={s.id}
                               onClick={e => { e.stopPropagation(); updateStatus(c.id, s.id); }}
-                              className="text-[10px] px-2 py-0.5 rounded-full border border-gray-200 hover:bg-sky-50 text-gray-600 transition-all"
+                              className="text-[11px] px-2 py-0.5 rounded-full border border-gray-200 hover:bg-sky-50 text-gray-600 transition-all"
                             >
                               → {s.label}
                             </button>
@@ -499,7 +499,7 @@ export default function CRMPage() {
                 type="checkbox"
                 checked={checkedIds.size === filtered.length && filtered.length > 0}
                 onChange={toggleCheckAll}
-                className="w-4 h-4 rounded text-sky-600 accent-sky-600"
+                className="w-4 h-4 rounded text-sky-700 accent-sky-600"
               />
               <span>お名前・連絡先</span>
               <span className="hidden sm:block">内容</span>
@@ -525,13 +525,13 @@ export default function CRMPage() {
                       checked={checkedIds.has(c.id)}
                       onChange={e => toggleCheck(c.id, e)}
                       onClick={e => e.stopPropagation()}
-                      className="w-4 h-4 rounded text-sky-600 accent-sky-600"
+                      className="w-4 h-4 rounded text-sky-700 accent-sky-600"
                     />
                     <div className="min-w-0">
                       <div className="font-semibold text-sm text-gray-900 truncate">{c.name}</div>
                       <div className="text-xs text-gray-500 truncate">{c.email}</div>
-                      {c.phone && <div className="text-xs text-gray-400 truncate">{c.phone}</div>}
-                      {followupOverdue && <span className="text-[10px] text-red-600">連絡する日を過ぎました</span>}
+                      {c.phone && <div className="text-xs text-gray-500 truncate">{c.phone}</div>}
+                      {followupOverdue && <span className="text-[11px] text-red-600">連絡する日を過ぎました</span>}
                     </div>
                     <div className="hidden sm:block text-xs text-gray-500 line-clamp-2 min-w-0">{c.message || '—'}</div>
                     <div onClick={e => e.stopPropagation()}>
@@ -543,7 +543,7 @@ export default function CRMPage() {
                         {COLUMNS.map(col => <option key={col.id} value={col.id}>{col.label}</option>)}
                       </select>
                     </div>
-                    <div className="text-[11px] text-gray-400 whitespace-nowrap text-right">{timeAgo(c.created_at)}</div>
+                    <div className="text-[11px] text-gray-500 whitespace-nowrap text-right">{timeAgo(c.created_at)}</div>
                   </div>
                 );
               })
@@ -561,12 +561,12 @@ export default function CRMPage() {
                 <h2 className="font-bold text-gray-900">{selected.name}</h2>
                 {statusBadge(getStatus(selected))}
               </div>
-              <button onClick={() => setSelected(null)} className="text-gray-400 hover:text-gray-900 text-xl">×</button>
+              <button onClick={() => setSelected(null)} className="text-gray-500 hover:text-gray-900 text-xl">×</button>
             </div>
 
             <div className="px-6 py-4 space-y-4">
               <div className="space-y-2 text-sm">
-                <div className="flex gap-2"><span className="text-gray-500 w-20 shrink-0">メール</span><a href={`mailto:${selected.email}`} className="text-sky-600 hover:underline break-all">{selected.email}</a></div>
+                <div className="flex gap-2"><span className="text-gray-500 w-20 shrink-0">メール</span><a href={`mailto:${selected.email}`} className="text-sky-700 hover:underline break-all">{selected.email}</a></div>
                 {selected.phone && <div className="flex gap-2"><span className="text-gray-500 w-20 shrink-0">電話</span><span>{selected.phone}</span></div>}
                 {selected.message && <div className="flex gap-2"><span className="text-gray-500 w-20 shrink-0">内容</span><span className="text-gray-700 flex-1">{selected.message}</span></div>}
                 <div className="flex gap-2"><span className="text-gray-500 w-20 shrink-0">日時</span><span className="text-gray-500 text-xs">{new Date(selected.created_at).toLocaleString('ja-JP')}</span></div>
@@ -600,15 +600,15 @@ export default function CRMPage() {
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 outline-none focus:border-sky-500 resize-none"
                 />
                 <div className="flex gap-2 items-center">
-                  <label className="text-xs text-gray-500 shrink-0">次に連絡する日</label>
-                  <input
+                  <label htmlFor="crm-f1" className="text-xs text-gray-500 shrink-0">次に連絡する日</label>
+                  <input id="crm-f1"
                     type="date"
                     value={followupInput}
                     onChange={e => setFollowupInput(e.target.value)}
                     className="flex-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm text-gray-900 outline-none focus:border-sky-500"
                   />
                   {followupInput && (
-                    <button onClick={() => setFollowupInput('')} className="text-gray-400 hover:text-gray-600 text-sm">×</button>
+                    <button onClick={() => setFollowupInput('')} className="text-gray-500 hover:text-gray-600 text-sm">×</button>
                   )}
                 </div>
                 <button

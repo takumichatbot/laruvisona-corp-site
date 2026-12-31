@@ -39,7 +39,7 @@ const Card = ({ title, children }: { title?: string; children: ReactNode }) => (
     {children}
   </section>
 );
-const MAIN = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-sky-600 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50';
+const MAIN = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-sky-700 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50';
 const SUB = 'inline-flex min-h-[44px] items-center justify-center rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50';
 
 export default function AbTestPage() {
@@ -161,7 +161,7 @@ function Choose({ d, site, busy, onMake }: { d: Loaded; site: Site | null; busy:
           <ul className="divide-y divide-gray-100">
             {list.map((b) => (
               <li key={b.id} className="flex items-center gap-3 py-3">
-                <span aria-hidden="true" className="text-gray-400"><BlockIcon type={b.type} /></span>
+                <span aria-hidden="true" className="text-gray-500"><BlockIcon type={b.type} /></span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-gray-900">{blockLabel(b)}{GOOD.has(b.type) && <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">差が出やすい</span>}</p>
                   <p className="truncate text-xs text-gray-500">{blockSummary(b)}</p>

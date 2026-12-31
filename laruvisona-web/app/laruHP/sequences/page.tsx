@@ -79,9 +79,9 @@ function Editor({ start, view, siteId, onClose, onSaved }: { start: Draft; view:
         {d.steps.map((s, i) => (
           <li key={i} className="border border-gray-200 rounded-xl p-4 bg-gray-50 space-y-3">
             <div className="flex items-center gap-3">
-              <span className="w-6 h-6 rounded-full bg-sky-600 text-white grid place-items-center text-xs font-black flex-shrink-0">{i + 1}</span>
+              <span className="w-6 h-6 rounded-full bg-sky-700 text-white grid place-items-center text-xs font-black flex-shrink-0">{i + 1}</span>
               <div className="flex-1 min-w-0">{i === 0 ? <span className="text-xs text-gray-700">{d.trigger === 'visit' ? '来店の次の日の、朝 10 時ごろに送る' : 'すぐに送る'}</span> : <Delay value={s.delay} onChange={(h) => step(i, { delay: h })} />}</div>
-              {d.steps.length > 1 && <button type="button" onClick={() => setD((x) => ({ ...x, steps: x.steps.filter((_, j) => j !== i) }))} aria-label={`${i + 1} 通めを消す`} className="text-gray-400 hover:text-red-600 p-2 -m-2"><X size={15} aria-hidden="true" /></button>}
+              {d.steps.length > 1 && <button type="button" onClick={() => setD((x) => ({ ...x, steps: x.steps.filter((_, j) => j !== i) }))} aria-label={`${i + 1} 通めを消す`} className="text-gray-500 hover:text-red-600 p-2 -m-2"><X size={15} aria-hidden="true" /></button>}
             </div>
             <input value={s.subject} maxLength={200} onChange={(e) => step(i, { subject: e.target.value })} aria-label={`${i + 1} 通めの件名`} placeholder="件名" className={inputCls} />
             <textarea value={s.body} rows={Math.min(14, Math.max(6, s.body.split('\n').length + 1))} onChange={(e) => step(i, { body: e.target.value })} aria-label={`${i + 1} 通めの本文`} placeholder="本文" className={`${inputCls} leading-relaxed`} />
@@ -91,7 +91,7 @@ function Editor({ start, view, siteId, onClose, onSaved }: { start: Draft; view:
       <button type="button" disabled={d.steps.length >= 20} onClick={() => setD((x) => ({ ...x, steps: [...x.steps, { delay: 72, subject: '', body: '{{name}}様\n\n' }] }))} className="w-full border border-dashed border-gray-300 text-gray-600 hover:border-sky-300 hover:text-sky-700 text-xs font-semibold py-3 rounded-xl transition-colors disabled:opacity-50"><Plus size={14} aria-hidden="true" className="inline mr-1" />メールを足す</button>
       <p className="text-xs text-gray-500 leading-relaxed"><code className="bg-gray-100 px-1 rounded">{'{{name}}'}</code> は、お客さまのお名前に替わります。予約のページや口コミの URL だけの行は、ボタンになって届きます。メールの下には、お店の名前・電話番号・住所と、「このお知らせを止める」が自動で付きます。</p>
       {error && <p role="alert" className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{error}</p>}
-      <div className="flex gap-3"><button type="button" onClick={onClose} className="flex-1 border border-gray-200 text-gray-700 font-bold py-3 rounded-xl text-sm hover:bg-gray-50">やめる</button><button type="button" onClick={() => void save()} disabled={busy} className="flex-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm">{busy ? '保存しています' : d.id ? '保存する' : '作る'}</button></div>
+      <div className="flex gap-3"><button type="button" onClick={onClose} className="flex-1 border border-gray-200 text-gray-700 font-bold py-3 rounded-xl text-sm hover:bg-gray-50">やめる</button><button type="button" onClick={() => void save()} disabled={busy} className="flex-1 bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm">{busy ? '保存しています' : d.id ? '保存する' : '作る'}</button></div>
     </section>
   );
 }
@@ -173,7 +173,7 @@ export default function SequencesPage() {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2"><select value={to} aria-label="送る相手" onChange={(e) => setTo(e.target.value)} className={inputCls}><option value="">お客さまを選んで送る</option>{people.map((x) => <option key={x.id} value={x.id}>{x.name || '（お名前なし）'}（{x.email}）</option>)}</select><button type="button" onClick={() => void enroll(s)} disabled={!to || !!busy} className={`${small} border-sky-200 text-sky-800 bg-white hover:bg-sky-50`}>この方に送り始める</button></div>
                           ) : s.trigger === 'manual' && <p className="text-xs text-gray-600">お客さまの名前とメールアドレスが届くと、ここで選べます。</p>)}
                           <div className="flex gap-2 flex-wrap">
-                            <button type="button" onClick={() => void toggle(s)} disabled={!!busy} className={`${small} ${s.active ? 'border-amber-300 text-amber-900 bg-white hover:bg-amber-50' : 'border-sky-600 bg-sky-600 text-white hover:bg-sky-500'}`}>{s.active ? '止める' : '動かす'}</button>
+                            <button type="button" onClick={() => void toggle(s)} disabled={!!busy} className={`${small} ${s.active ? 'border-amber-300 text-amber-900 bg-white hover:bg-amber-50' : 'border-sky-700 bg-sky-700 text-white hover:bg-sky-600'}`}>{s.active ? '止める' : '動かす'}</button>
                             <button type="button" onClick={() => edit({ id: s.id, name: s.name, trigger: s.trigger, steps: s.steps })} className={`${small} border-gray-300 text-gray-800 bg-white hover:bg-gray-50`}><Pencil size={12} aria-hidden="true" className="inline mr-1.5" />直す</button>
                             <button type="button" onClick={() => setDrop(s)} className={`${small} border-red-200 text-red-700 bg-white hover:bg-red-50`}>消す</button>
                           </div>

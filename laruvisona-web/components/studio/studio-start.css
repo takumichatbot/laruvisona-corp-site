@@ -71,7 +71,7 @@
   align-items: center;
   gap: 8px;
   font-size: 11px;
-  color: #9198a4;
+  color: #667085;
 }
 .ls-start-header nav b {
   display: grid;
@@ -80,7 +80,7 @@
   height: 22px;
   border: 1px solid #d7dbe6;
   border-radius: 50%;
-  font-size: 10px;
+  font-size: 11px;
 }
 .ls-start-header [aria-current="step"] {
   color: var(--ls-ink);
@@ -172,7 +172,7 @@
   display: flex;
   align-items: center;
   margin-bottom: 11px;
-  color: #7c8491;
+  color: #5f6778;
 }
 .ls-find > svg {
   position: absolute;
@@ -202,7 +202,7 @@
   place-items: center;
   width: 38px;
   height: 38px;
-  color: #7c8491;
+  color: #5f6778;
 }
 .ls-industry-pills .ls-own {
   border-style: dashed;
@@ -289,8 +289,8 @@
   font-weight: 650;
 }
 .ls-field small {
-  color: #7c8491;
-  font-size: 9px;
+  color: #5f6778;
+  font-size: 11px;
   font-weight: 400;
   margin-left: 5px;
 }
@@ -342,9 +342,9 @@
 }
 .ls-goals small {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.65;
-  color: #707b8b;
+  color: #5d687a;
 }
 .ls-radio {
   display: grid;
@@ -374,7 +374,7 @@
   margin-bottom: 18px;
 }
 .ls-more summary span {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ls-muted);
   margin-left: 10px;
   font-weight: 400;
@@ -404,8 +404,8 @@
   box-shadow: none;
 }
 .ls-note {
-  font-size: 10px;
-  color: #798392;
+  font-size: 11px;
+  color: #5f6778;
   line-height: 1.8;
   margin: 12px 0;
   text-align: center;
@@ -426,7 +426,7 @@
   color: var(--ls-muted);
 }
 .ls-live-heading > span:last-child {
-  font-size: 9px;
+  font-size: 11px;
   border: 1px solid #d4dceb;
   border-radius: 20px;
   padding: 3px 8px;
@@ -451,8 +451,8 @@
   background: #fcfdff;
 }
 .ls-preview-toolbar > span {
-  font-size: 9px;
-  color: #68778e;
+  font-size: 11px;
+  color: #5d6b82;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -500,8 +500,8 @@
   gap: 10px;
   padding: 12px 14px;
   border-top: 1px solid #e7eaf0;
-  font-size: 9px;
-  color: #7c8594;
+  font-size: 11px;
+  color: #5f6778;
   line-height: 1.7;
 }
 .ls-live-foot {
@@ -514,13 +514,13 @@
 .ls-live-foot > span {
   font-size: 24px;
   font-weight: 300;
-  color: #95a5c3;
+  color: #64748b;
 }
 .ls-live-foot p {
   margin: 0;
   font-size: 11px;
   line-height: 1.9;
-  color: #758095;
+  color: #5f6a80;
 }
 .ls-live-foot strong {
   font-size: 12px;
@@ -528,7 +528,7 @@
   color: #34425c;
 }
 .ls-sample-note {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.9;
   color: #818b9b;
   margin: 18px 5px;
@@ -613,14 +613,14 @@
   font-size: 12px;
 }
 .ls-mood-options strong small {
-  font-size: 8px;
+  font-size: 11px;
   color: #526bc7;
   font-weight: 400;
 }
 .ls-mood-options > button > span:nth-child(2) > span {
   display: block;
   color: #7d8797;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.7;
   margin-top: 5px;
 }
@@ -688,7 +688,7 @@
     font-size: 21px;
   }
   .ls-start-exit {
-    font-size: 10px;
+    font-size: 11px;
   }
   .ls-start-header nav {
     order: 3;
@@ -698,12 +698,12 @@
     padding-top: 13px;
   }
   .ls-start-header nav > span {
-    font-size: 10px;
+    font-size: 11px;
   }
   .ls-start-header nav b {
     width: 19px;
     height: 19px;
-    font-size: 9px;
+    font-size: 11px;
   }
   .ls-start-grid {
     display: flex;
@@ -718,7 +718,7 @@
     font-size: 31px;
   }
   .ls-kicker {
-    font-size: 10px;
+    font-size: 11px;
     margin-bottom: 15px;
   }
   .ls-intro {
@@ -746,7 +746,7 @@
     gap: 7px;
   }
   .ls-goals small {
-    font-size: 9px;
+    font-size: 11px;
   }
   .ls-live-side {
     padding-top: 20px;
@@ -776,13 +776,13 @@
     margin-top: 18px;
   }
   .ls-preview-caption {
-    font-size: 8px;
+    font-size: 11px;
   }
   .ls-preview-toolbar {
     padding: 0 10px;
   }
   .ls-preview-toolbar > span {
-    font-size: 8px;
+    font-size: 11px;
   }
   .ls-mood-layout {
     display: flex;

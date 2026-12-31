@@ -70,6 +70,12 @@ export async function cleanUpGoneCompany(db: Db, cid: string, deps: { stripe?: S
   return out;
 }
 
+/** 消えた会社か（控えは 30 日残る）。読めないときは false */
+export async function isGoneCompany(db: Db, cid: string): Promise<boolean> {
+  const { data, error } = await db.from('laruhp_deleted_companies').select('cid').eq('cid', cid).limit(1);
+  return !error && (data?.length ?? 0) > 0;
+}
+
 /** この 30 日に消えた会社（知らせの控え。古いものは laruhp_security_events_prune が消す）。読めなければ空 */
 export async function recentlyGoneCompanies(db: Db, limit = 1000): Promise<string[]> {
   const { data, error } = await db.from('laruhp_deleted_companies').select('cid').order('received_at', { ascending: false }).limit(limit);

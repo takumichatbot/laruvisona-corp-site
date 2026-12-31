@@ -57,7 +57,7 @@ export default function QRCodeModal({ url, siteName, onClose }: Props) {
           <button
             onClick={download}
             disabled={!dataUrl}
-            className="flex-1 bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm hover:bg-sky-500 transition-colors disabled:opacity-40"
+            className="flex-1 bg-sky-700 text-white font-bold py-2.5 rounded-xl text-sm hover:bg-sky-600 transition-colors disabled:opacity-40"
           >
             PNGでダウンロード
           </button>

@@ -26,7 +26,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('ja-JP', { timeZone: 
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric' });
 
 const CARD = 'rounded-2xl border border-gray-200 bg-white shadow-sm';
-const MAIN = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-sky-600 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50';
+const MAIN = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-sky-700 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50';
 const SUB = 'inline-flex min-h-[44px] items-center justify-center rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50';
 const INPUT = 'w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-sky-500';
 const Say = ({ note, className = '' }: { note: Note; className?: string }) => (note ? <p role={note.ok ? 'status' : 'alert'} className={`whitespace-pre-line rounded-xl border px-4 py-3 text-sm leading-relaxed ${note.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-700'} ${className}`}>{note.text}</p> : null);
@@ -128,7 +128,7 @@ export default function NewsletterPage() {
 
             <div role="tablist" aria-label="メール" className="flex gap-1 border-b border-gray-200">
               {([['send', '送ったメール'], ['people', `登録者（${num(active.length)}）`]] as const).map(([k, l]) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`min-h-[44px] border-b-2 px-4 text-sm font-bold ${tab === k ? 'border-sky-600 text-sky-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{l}</button>
+                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`min-h-[44px] border-b-2 px-4 text-sm font-bold ${tab === k ? 'border-sky-700 text-sky-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{l}</button>
               ))}
             </div>
             {tab === 'send' ? <History campaigns={cur.campaigns} subs={cur.subs} /> : <People subs={cur.subs} onAdd={() => { setNote(null); setOpen('add'); }} onRemove={remove} />}
@@ -155,7 +155,7 @@ function History({ campaigns, subs }: { campaigns: Campaign[]; subs: Subscriber[
           <li key={c.id} className={CARD}>
             <button type="button" aria-expanded={at === c.id} onClick={() => setAt((v) => (v === c.id ? null : c.id))} className="flex w-full items-center gap-3 px-5 py-4 text-left">
               <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-gray-900">{c.subject || '（件名なし）'}{pair(c) && `（件名 ${c.variant}）`}</span><span className="mt-0.5 block text-xs text-gray-600">{when(c.created_at)}・{num(c.sent_count)} 人に送信・{pct(c.open_count, c.sent_count)} が開いた</span></span>
-              <ChevronDown size={18} aria-hidden="true" className={`flex-shrink-0 text-gray-400 transition-transform ${at === c.id ? 'rotate-180' : ''}`} />
+              <ChevronDown size={18} aria-hidden="true" className={`flex-shrink-0 text-gray-500 transition-transform ${at === c.id ? 'rotate-180' : ''}`} />
             </button>
             {at === c.id && (
               <div className="border-t border-gray-100 px-5 py-4">

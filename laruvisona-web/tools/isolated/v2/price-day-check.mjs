@@ -40,7 +40,7 @@ await page.goto(`${API}/api/laru/auth/login?next=/laruHP/dashboard`); await page
 await check('予定が無い・まだ先のあいだは、何も出ない。料金の節には、日を決める画面への入口', async () => {
   await bot({ cid: CO, items: [{ day: day(20), count: 3 }] }); await studio(); await page.waitForTimeout(800); eq(await bar.count(), 0, '帯'); eq((await marks()).map((m) => m.day), [day(20)], '控え');
   await page.locator('.se-blocks').getByText('/menu').click(); await page.locator('[data-field-key="plans"]').waitFor(); const hint = page.locator('[data-price-hint]'); await hint.waitFor(); eq(await hint.getByRole('link').getAttribute('href'), 'https://larubot.tokyo/qa/price', '入口'); await page.screenshot({ path: path.join(SHOTS, '02-hint.png') });
-  const a = (await api('GET', `/api/app/screens/hp.edit.block?site=${id}&page=p2&block=m`)).json.blocks.at(-2); eq([a?.type, a?.action?.open?.url], ['note', 'https://larubot.tokyo/qa/price'], 'アプリの節の画面');
+  const a = (await api('GET', `/api/app/screens/hp.edit.block?site=${id}&page=p2&block=m`)).json.blocks.at(-2); eq([a?.type, a?.action?.open?.laru], ['note', { service: 'chat', screen: 'bot.qa.price_days' }], 'アプリの節の画面（アプリの中の「金額を変える日」へ）');
 });
 await check('7 日前から：スタジオの帯（日・件数・直す所）。「金額の所を開く」で、2 ページ目の料金の節が開く', async () => {
   await bot({ cid: CO, items: [{ day: day(5), count: 3 }] }); await studio(); await bar.waitFor(); const t = await bar.innerText(); assert(t.includes(`${md(day(5))}に、料金が変わります`) && t.includes('LARUbot で決めた 3 件') && t.includes('金額のある所：「お品書き（メニュー）」'), t); eq(await bar.getByRole('button', { name: 'もう直しました' }).count(), 0, '来る前');

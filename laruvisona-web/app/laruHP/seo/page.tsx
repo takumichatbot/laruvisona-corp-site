@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { AlertTriangle, Check, RefreshCw, Search } from 'lucide-react';
 import { publishCompletion } from '@/lib/publish-result';
 import AppShell from '@/components/laruhp/AppShell';
+import LaruSwitch from '@/components/laruhp/LaruSwitch';
+import { webAccountsMode } from '@/lib/hp-account/web-client';
 import { PageFail, PageWait } from '@/components/laruhp/PageWait';
 import { SCHEMA_TYPES, SCHEMA_TYPE_GROUPS, schemaTypeOf } from '@/lib/industry-schema';
 import { DAY_CODES, DAY_JA, formatHours, parseHours, type OpenHours } from '@/lib/opening-hours';
@@ -376,6 +378,7 @@ export default function SeoPage() {
 
         {/* LARU SEO の様子。連携していない人には何も出ない（カード側で判定） */}
         <SeoStatusCard siteId={selectedSite?.id ?? null} />
+        {selectedSite && webAccountsMode() === 'larubot' && <LaruSwitch key={selectedSite.id} siteId={selectedSite.id} kind="articles" />}
 
         {needsRepublish && (
           <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
@@ -481,26 +484,26 @@ export default function SeoPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* Twitter card */}
                   <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-                    <p className="text-[10px] font-semibold text-gray-400 px-3 pt-3 mb-2 ">X での見え方</p>
+                    <p className="text-[11px] font-semibold text-gray-500 px-3 pt-3 mb-2 ">X での見え方</p>
                     {form.ogImage && <img src={form.ogImage} alt="OGP" className="w-full h-28 object-cover" />}
-                    {!form.ogImage && <div className="w-full h-28 bg-gray-100 flex items-center justify-center text-xs text-gray-500">自動で作ります</div>}
+                    {!form.ogImage && <div className="w-full h-28 bg-gray-100 flex items-center justify-center text-xs text-gray-600">自動で作ります</div>}
                     <div className="px-3 py-2.5">
                       <div className="text-[11px] font-bold text-gray-900 truncate">{form.name || selectedSite?.name || 'サイト名'}</div>
-                      <div className="text-[10px] text-gray-500 mt-0.5 line-clamp-2">{form.description.slice(0, 100) || '紹介文'}</div>
-                      <div className="text-[10px] text-gray-400 mt-1 truncate">laruvisona.jp</div>
+                      <div className="text-[11px] text-gray-500 mt-0.5 line-clamp-2">{form.description.slice(0, 100) || '紹介文'}</div>
+                      <div className="text-[11px] text-gray-500 mt-1 truncate">laruvisona.jp</div>
                     </div>
                   </div>
                   {/* LINE share card */}
                   <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-                    <p className="text-[10px] font-semibold text-gray-400 px-3 pt-3 mb-2 ">LINE での見え方</p>
+                    <p className="text-[11px] font-semibold text-gray-500 px-3 pt-3 mb-2 ">LINE での見え方</p>
                     <div className="flex gap-2 px-3 pb-3">
                       {form.ogImage
                         ? <img src={form.ogImage} alt="OGP" className="w-16 h-16 object-cover rounded-lg flex-shrink-0" />
-                        : <div className="w-16 h-16 bg-gray-100 rounded-lg flex-shrink-0 flex items-center justify-center text-[10px] text-gray-500">自動</div>}
+                        : <div className="w-16 h-16 bg-gray-100 rounded-lg flex-shrink-0 flex items-center justify-center text-[11px] text-gray-600">自動</div>}
                       <div className="min-w-0">
                         <div className="text-[11px] font-bold text-gray-900 line-clamp-2">{form.name || selectedSite?.name || 'サイト名'}</div>
-                        <div className="text-[10px] text-gray-500 mt-0.5 line-clamp-2">{form.description.slice(0, 80) || '紹介文'}</div>
-                        <div className="text-[9px] text-green-600 font-bold mt-1">laruvisona.jp</div>
+                        <div className="text-[11px] text-gray-500 mt-0.5 line-clamp-2">{form.description.slice(0, 80) || '紹介文'}</div>
+                        <div className="text-[11px] text-green-700 font-bold mt-1">laruvisona.jp</div>
                       </div>
                     </div>
                   </div>
@@ -511,8 +514,8 @@ export default function SeoPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">電話番号</label>
-              <input type="tel" value={form.phone} onChange={e => setField('phone', e.target.value)} className={inputCls} placeholder="03-1234-5678" />
+              <label htmlFor="seo-f1" className="text-xs font-semibold text-gray-600 mb-1.5 block">電話番号</label>
+              <input id="seo-f1" type="tel" value={form.phone} onChange={e => setField('phone', e.target.value)} className={inputCls} placeholder="03-1234-5678" />
             </div>
             <div>
               <label htmlFor="seo-price" className="text-xs font-semibold text-gray-600 mb-1.5 block">価格帯（任意）</label>
@@ -529,31 +532,31 @@ export default function SeoPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">郵便番号</label>
-              <input type="text" value={form.postalCode} onChange={e => setField('postalCode', e.target.value)} className={inputCls} placeholder="123-4567" />
+              <label htmlFor="seo-f2" className="text-xs font-semibold text-gray-600 mb-1.5 block">郵便番号</label>
+              <input id="seo-f2" type="text" value={form.postalCode} onChange={e => setField('postalCode', e.target.value)} className={inputCls} placeholder="123-4567" />
             </div>
             <div className="sm:col-span-2">
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">都道府県・市区町村</label>
-              <input type="text" value={form.city} onChange={e => setField('city', e.target.value)} className={inputCls} placeholder="東京都渋谷区" />
+              <label htmlFor="seo-f3" className="text-xs font-semibold text-gray-600 mb-1.5 block">都道府県・市区町村</label>
+              <input id="seo-f3" type="text" value={form.city} onChange={e => setField('city', e.target.value)} className={inputCls} placeholder="東京都渋谷区" />
             </div>
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-gray-600 mb-1.5 block">番地・建物の名前</label>
-            <input type="text" value={form.address} onChange={e => setField('address', e.target.value)} className={inputCls} placeholder="神南1-2-3 ○○ビル 4F" />
+            <label htmlFor="seo-f4" className="text-xs font-semibold text-gray-600 mb-1.5 block">番地・建物の名前</label>
+            <input id="seo-f4" type="text" value={form.address} onChange={e => setField('address', e.target.value)} className={inputCls} placeholder="神南1-2-3 ○○ビル 4F" />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">緯度（任意）</label>
-              <input type="text" value={form.latitude} onChange={e => setField('latitude', e.target.value)} className={inputCls} placeholder="35.658100" />
+              <label htmlFor="seo-f5" className="text-xs font-semibold text-gray-600 mb-1.5 block">緯度（任意）</label>
+              <input id="seo-f5" type="text" value={form.latitude} onChange={e => setField('latitude', e.target.value)} className={inputCls} placeholder="35.658100" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">経度（任意）</label>
-              <input type="text" value={form.longitude} onChange={e => setField('longitude', e.target.value)} className={inputCls} placeholder="139.701600" />
+              <label htmlFor="seo-f6" className="text-xs font-semibold text-gray-600 mb-1.5 block">経度（任意）</label>
+              <input id="seo-f6" type="text" value={form.longitude} onChange={e => setField('longitude', e.target.value)} className={inputCls} placeholder="139.701600" />
             </div>
           </div>
-          <p className="text-[10px] text-gray-400">緯度・経度は、空のままで大丈夫です。入れるときは、Google マップでお店を右クリックすると出る 2 つの数字を入れます</p>
+          <p className="text-[11px] text-gray-500">緯度・経度は、空のままで大丈夫です。入れるときは、Google マップでお店を右クリックすると出る 2 つの数字を入れます</p>
         </section>
 
         {/* 営業時間 */}
@@ -614,7 +617,7 @@ export default function SeoPage() {
           {form.sameAs.length < 8 && <button
             type="button"
             onClick={() => setForm(f => ({ ...f, sameAs: [...f.sameAs, ''] }))}
-            className="text-xs text-gray-400 hover:text-sky-600 border border-dashed border-gray-200 hover:border-sky-300 px-3 py-2 rounded-xl w-full transition-colors"
+            className="text-xs text-gray-500 hover:text-sky-800 border border-dashed border-gray-200 hover:border-sky-300 px-3 py-2 rounded-xl w-full transition-colors"
           >
             ＋ リンクを足す
           </button>}
@@ -627,12 +630,12 @@ export default function SeoPage() {
             className="w-full flex items-center justify-between px-5 py-3.5 text-left"
           >
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold text-green-400 bg-green-400/10 px-2 py-0.5 rounded-full">JSON-LD</span>
+              <span className="text-[11px] font-bold text-green-400 bg-green-400/10 px-2 py-0.5 rounded-full">JSON-LD</span>
               <span className="text-xs font-semibold text-gray-200">Google に伝わる内容（くわしい人向け）</span>
             </div>
             <svg
               width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-              className={`text-gray-400 transition-transform ${preview ? 'rotate-180' : ''}`}
+              className={`text-gray-500 transition-transform ${preview ? 'rotate-180' : ''}`}
             >
               <polyline points="6 9 12 15 18 9"/>
             </svg>
@@ -720,7 +723,7 @@ export default function SeoPage() {
             href={`https://www.google.com/search?q=${encodeURIComponent(`site:${selectedSite.custom_domain || `laruvisona.jp/hp/${selectedSite.slug}`}`)}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center justify-center gap-1.5 text-[11px] text-gray-500 hover:text-sky-600 transition-colors"
+            className="flex items-center justify-center gap-1.5 text-[11px] text-gray-500 hover:text-sky-800 transition-colors"
           >
             <Search size={13} aria-hidden="true" />このサイトが Google に出ているかを見る →
           </a>

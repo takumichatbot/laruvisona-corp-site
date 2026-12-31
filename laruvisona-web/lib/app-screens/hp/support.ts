@@ -6,6 +6,7 @@
 import { claimPublicRate } from '@/lib/public-rate-limit';
 import { supportSender } from '../support-mail';
 import type { Env, Module, OpEnv } from '../registry';
+import { troubleRows } from './help';
 import { AppFail, doPath, fieldError, invalid, vText, type Block, type Screen } from '../wire';
 
 const KINDS = [
@@ -30,6 +31,9 @@ async function supportScreen(e: Env): Promise<Screen> {
   const about = kindOf(e.params.about);
   const blocks: Block[] = [];
   if (ref) blocks.push({ type: 'note', tone: 'info', text: `いま見ていた${ref.label}について送ります。どの部分のことかを、書いてください。` });
+  // 送る前に、すぐ直ることがある困りごと（何かを報告するために開いたときは、出さない）
+  const troubles = ref || about ? [] : troubleRows(e.params.site);
+  if (troubles.length) blocks.push({ type: 'list', id: 'trouble', title: 'よくある困りごと', items: troubles });
   blocks.push({
     type: 'form', id: 'support', unsaved: 'まだ送信していません。',
     help: email ? `お返事は、${email} へメールでお送りします。` : undefined,

@@ -20,7 +20,7 @@ import {
 import { AFF_VER } from './affiliate';
 import { agencyTop } from './agency';
 import { blogCard, listFirst, sitesTop, UP } from './sites';
-import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sBool, sText, siteIdOf, type SiteRow } from './common';
+import { bareUrl, listSites, loadSite, planHas, planOf, publicUrl, sBool, sText, siteIdOf, type PlanNow, type SiteRow } from './common';
 import { PARTNER_ROW, partnerShown } from './partner';
 import { MORE_ROW, moreLink } from './site-more';
 import { contactCounts } from './contacts';
@@ -40,6 +40,11 @@ const planNote = (): Block => ({
   text: '作る・直す・プレビューは、このまま無料でお使いいただけます。',
   action: { label: 'プランを見る', style: 'primary', open: { plans: 'hp' } },
 });
+/** カードが通っていない契約の会社：新しく申し込む案内（planNote）は出さない（二重の契約になる） */
+const dueNote = (admin: boolean): Block => ({
+  type: 'note', tone: 'warn', title: 'お支払いの確認ができていません', text: `登録のカードで、LARU HP の料金をお支払いいただけませんでした。直るまでのあいだ、公開中のサイトが止まることがあります。${admin ? '' : '会社の管理者にお知らせください。'}`,
+  ...(admin ? { action: { label: 'ご契約を見る', style: 'primary' as const, open: toScreen('hp.contract') } } : {}),
+});
 /** LARU HP のプランの名前（アプリのプランの画面と同じ呼び名。mobile/src/billing-catalog.ts） */
 const HP_PLAN_NAMES: Record<string, string> = { hp: 'HP単体', lite: 'Lite', 'hp-bot': 'HP + Bot', 'hp-bot-seo': 'HP + Bot + SEO', agency: 'エージェンシー' };
 export const hpPlanName = (plan: string | null): string => (plan && HP_PLAN_NAMES[plan]) || 'ご契約中';
@@ -48,9 +53,9 @@ export const hpPlanName = (plan: string | null): string => (plan && HP_PLAN_NAME
 const CHANGES_TITLE = '保存した変更が、まだ公開されていません';
 const CHANGES_TEXT = '公開中のサイトは、前に公開したときの内容のままです。';
 const AGENCY_ROW = { id: 'agency', title: 'クライアント管理', sub: 'クライアントの会社とサイト・未読の問い合わせ・担当者', open: toScreen('hp.agency') };
-/** set：法人向けのセットの名前（Web だけの契約。アプリでは替えられないので、中身だけを添える） */
-const planRow = ({ plan, set }: { plan: string | null; set?: string }, top = false): Block => ({
-  type: 'list', id: 'plan', items: [{ id: 'plan', title: `プラン：${set ?? hpPlanName(plan)}`, sub: set ? '電話・チャット・記事も入っています' : '変更・解約・購入の復元', open: { plans: 'hp' } },
+/** set：法人向けのセットの名前（Web だけの契約。アプリでは替えられないので、中身だけを添える）。card：Web で、カードで申し込んだ契約（管理者には、更新日・領収書・解約の画面へ） */
+const planRow = ({ plan, set, card }: PlanNow, top = false, admin = false): Block => ({
+  type: 'list', id: 'plan', items: [{ id: 'plan', title: `プラン：${set ?? hpPlanName(plan)}`, ...(card && admin ? { sub: '次の更新日・領収書・解約', open: toScreen('hp.contract') } : { sub: set ? '電話・チャット・記事も入っています' : '変更・解約・購入の復元', open: { plans: 'hp' as const } }) },
     // エージェンシー：毎日使う画面なので、いちばん上からも行けるように（下の「代理店」にもある）
     // （版 8 からのアプリでは、サイトの一覧がその画面。戻ると行けるので、ここには置かない）
     ...(plan === 'agency' && !top ? [AGENCY_ROW] : [])],
@@ -193,7 +198,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   // 版 8 からのアプリ：エージェンシーと、サイトが 2 つ以上の会社は、サイトの一覧が先（lib/app-screens/hp/sites.ts）。押すと、そのサイトのホーム（下）
   const agencyPlan = !client && plan.plan === 'agency', many = listFirst(e) && (agencyPlan || sites.length > 1);
   if (many && !sites.some((s) => s.id === e.params.site)) {
-    const top = await (agencyPlan ? agencyTop(e) : sitesTop(e, sites, plan, e.ctx.scope.mode !== 'larubot' ? [] : [client ? clientPlan(planHas(plan, 'publish') && hasServiceAccess(plan.status)) : planRow(plan)]));
+    const top = await (agencyPlan ? agencyTop(e) : sitesTop(e, sites, plan, e.ctx.scope.mode !== 'larubot' ? [] : [client ? clientPlan(planHas(plan, 'publish') && hasServiceAccess(plan.status)) : planRow(plan, false, admin)]));
     return partnerShown(e) ? { ...top, blocks: [...top.blocks, PARTNER_LIST()] } : top;   // サイトのホームのいちばん下と同じ入口を、一覧の下にも
   }
   // クライアントの会社の担当者：サイトを増やすのは、エージェンシーの会社の人（確かめられないときは、出しておいて、作るときに確かめる）
@@ -252,7 +257,7 @@ async function homeScreen(e: Env): Promise<Screen> {
   // 公開できないプラン（無料）の会社には「公開は、有料プランで使えます」と知らせ、ご契約中の会社には、いまのプランと、変える入口を出す
   const laru = e.ctx.scope.mode === 'larubot';
   const canPublish = planHas(plan, 'publish') && hasServiceAccess(plan.status);
-  if (laru) blocks.push(client ? clientPlan(canPublish) : canPublish ? planRow(plan, many) : planNote());
+  if (laru) blocks.push(client ? clientPlan(canPublish) : canPublish ? planRow(plan, many, admin) : plan.card === 'due' ? dueNote(admin) : planNote());
 
   // まだ公開していないサイト：公開までに、次にすること（中身を読めないときは、公開の準備への入口だけ）
   if (!site.published) blocks.push(...await firstSteps(e, site));

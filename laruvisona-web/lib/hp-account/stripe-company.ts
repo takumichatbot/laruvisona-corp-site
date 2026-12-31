@@ -32,7 +32,9 @@ import { companyPlanChanged } from '@/lib/hp-account/company-sites';
 import { noteArrival } from '@/lib/referral/arrive';
 import { noteInvoice, noteStripeRefund } from '@/lib/referral/earn';
 import type { RefDb } from '@/lib/referral/store';
-import { sendPaymentFailed } from '@/lib/hp-account/billing-mail';
+import { sendEnding, sendPaymentFailed } from '@/lib/hp-account/billing-mail';
+import { isGoneCompany } from '@/lib/hp-account/company-gone';
+import { changeWebContract, readWebContract } from '@/lib/hp-account/web-contract';
 import { webTaxRate } from '@/lib/hp-account/stripe-tax';
 import { tellLarubot } from '@/lib/hp-account/contract-notice';
 import { apartContracts, apartText } from '@/lib/hp-account/set-apart';
@@ -197,8 +199,8 @@ async function companyGuard(req: Request): Promise<{ ok: true; ctx: HpContext; c
   if (!c.ok) return { ok: false, response: c.response };
   const { ctx } = c;
   if (ctx.scope.mode !== 'larubot') return { ok: false, response: fail(500, 'account_mode') };
-  // 申し込み・変更・お支払いの管理は、会社の admin だけ。画面を開いたときの会社が今の会社と違えば 409
-  const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
+  // 申し込み・変更・お支払いの管理は、会社の admin だけ。画面を開いたときの会社が今の会社と違えば 409（読むだけの GET は、いまの会社のものを返す。ほかの読む口と同じ）
+  const refused = siteAdminRefusal(ctx.scope) ?? (req.method === 'GET' ? null : companyChangedRefusal(req, ctx.scope));
   if (refused) return { ok: false, response: refused };
   // エージェンシーのクライアントの会社：契約は、エージェンシーの会社のもの
   if (ctx.scope.agency) return { ok: false, response: fail(409, 'この会社は、エージェンシーのご契約で使えます。ご契約の変更は、エージェンシーの会社の画面で行ってください。', { code: 'agency_client' }) };
@@ -470,6 +472,22 @@ export async function laruPortal(req: Request): Promise<Response> {
   }
 }
 
+/** Web で申し込んだ契約の、いまの様子（GET）と、解約・解約をやめる（POST { action: 'end' | 'keep' }）。Web のホームと、アプリの「ご契約」の画面から（lib/hp-account/web-contract.ts） */
+export async function laruContract(req: Request): Promise<Response> {
+  const g = await companyGuard(req);
+  if (!g.ok) return g.response;
+  const cur = await readCompanyRow(g.ctx.service() as unknown as Db, g.cid);
+  if (!cur.ok) return fail(503, '契約情報を確認できませんでした');
+  let to: 'end' | 'keep' | null = null;
+  if (req.method === 'POST') {
+    const action = ((await req.json().catch(() => null)) as { action?: unknown } | null)?.action;
+    if (action !== 'end' && action !== 'keep') return fail(400, '何をするかを選んでください');
+    to = action;
+  }
+  const r = to ? await changeWebContract(stripe, g.cid, cur.row, to) : await readWebContract(stripe, g.cid, cur.row);
+  return r.ok ? NextResponse.json({ contract: r.contract }) : fail(r.status, r.error, r.code ? { code: r.code } : {});
+}
+
 /* ── Webhook・毎日の読み直し ── */
 
 /**
@@ -525,6 +543,9 @@ export async function handleCompanyStripeEvent(event: Stripe.Event, depsIn?: Com
   if (!r.ok && r.error === 'db') return NextResponse.json({ error: 'Company plan could not be saved' }, { status: 500 });
   // 法人向けのセットの申し込みが済んだ：申し込んだ人へ、次にすること。運営へ、申し込みの知らせ（同じ契約には 1 通だけ）
   if (event.type === 'checkout.session.completed' && r.ok && hasServiceAccess(r.state)) await sendSetMails(deps.db, sub);
+  // 解約の手続きが済んだ・取りやめた：申し込んだ人へ、いつまで使えるか（Stripe の画面でも、アプリでも、同じメール）。
+  // 会社を消したときの、満了の日の解約の予約（lib/hp-account/company-gone.ts）では送らない（もう使えないので「これまでどおり使えます」が合わない）
+  if (event.type === 'customer.subscription.updated' && r.ok && !(await isGoneCompany(deps.db as unknown as SupabaseClient, cid))) await sendEnding(deps.db, sub, event.data.previous_attributes as Partial<Stripe.Subscription> | undefined, event.id);
   return NextResponse.json({ received: true, company: r.ok ? r.state : r.error });
 }
 

@@ -179,19 +179,19 @@ export default function TranslatePage() {
                     <div className="flex flex-wrap items-center gap-2 mb-0.5">
                       <h3 className="font-bold text-sm text-gray-900 whitespace-nowrap">{locale.label}</h3>
                       {info && (
-                        <span className="text-[10px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-bold flex-shrink-0">
+                        <span className="text-[11px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-bold flex-shrink-0">
                           訳した文 {info.textCount} 件
                         </span>
                       )}
                       {waiting > 0 && (
-                        <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full font-bold flex-shrink-0">
+                        <span className="text-[11px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full font-bold flex-shrink-0">
                           残り {waiting} 件
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-gray-500">{locale.desc}</p>
                     {info && (
-                      <p className="text-[10px] text-gray-400 mt-1">
+                      <p className="text-[11px] text-gray-500 mt-1">
                         最後に訳した日：{new Date(info.translatedAt).toLocaleDateString('ja-JP')}
                       </p>
                     )}
@@ -203,7 +203,7 @@ export default function TranslatePage() {
                     className={`flex-shrink-0 text-sm font-bold px-4 py-2 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                       info
                         ? 'border border-sky-200 text-sky-700 hover:bg-sky-50'
-                        : 'bg-sky-600 hover:bg-sky-500 text-white'
+                        : 'bg-sky-700 hover:bg-sky-600 text-white'
                     }`}
                   >
                     {isTranslating ? (
@@ -218,11 +218,11 @@ export default function TranslatePage() {
                 {/* Sample translations */}
                 {resultData?.sample?.length > 0 && (
                   <div className="border-t border-gray-100 bg-gray-50 px-5 py-4">
-                    <p className="text-[10px] font-bold text-gray-500 mb-2 ">訳した文の例</p>
+                    <p className="text-[11px] font-bold text-gray-500 mb-2 ">訳した文の例</p>
                     <div className="space-y-2">
                       {resultData.sample.slice(0, 3).map((pair, i) => (
                         <div key={i} className="text-xs">
-                          <span className="text-gray-400">{pair.src.slice(0, 50)}</span>
+                          <span className="text-gray-500">{pair.src.slice(0, 50)}</span>
                           <span className="text-gray-300 mx-1.5">→</span>
                           <span className="text-gray-700 font-medium">{pair.dst.slice(0, 60)}</span>
                         </div>

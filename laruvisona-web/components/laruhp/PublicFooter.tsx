@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
+import { HELP_LIVE, HELP_URL } from '@/lib/help/live';
 import { LARUHP_INDUSTRIES } from '@/lib/laruhp-public';
 import { REF_LIVE } from '@/lib/referral/rules';
 
@@ -39,6 +40,7 @@ const COLUMNS = [
       { href: 'https://laruhp.com/plans', label: '料金プラン' },
       { href: 'https://laruhp.com/simulator', label: '料金を見積る' },
       { href: 'https://laruhp.com/faq', label: 'よくある質問' },
+      ...(HELP_LIVE ? [{ href: HELP_URL, label: '使い方' }] : []),
       { href: 'https://laruhp.com/domains', label: '独自ドメイン' },
       { href: 'https://laruhp.com/affiliate', label: 'アフィリエイトのブログ' },
       // LARU の紹介：公開するまで（lib/referral/rules.ts の REF_LIVE）は出さない。環境変数では決めない（この下の一覧は、料金のページのようにブラウザの中でも描くので、サーバーと食い違う）

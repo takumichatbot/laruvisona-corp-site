@@ -5,7 +5,7 @@
   min-width: 0;
 }
 .de-eyebrow {
-  font-size: 10px;
+  font-size: 11px;
   color: #546b9a;
   letter-spacing: 0.05em;
 }
@@ -27,7 +27,7 @@
   display: none;
 }
 .de-editor .dc-choices strong {
-  font-size: 10px;
+  font-size: 11px;
 }
 .de-frame-holder {
   width: 100%;
@@ -70,7 +70,7 @@
   padding: 0;
 }
 .de-sequence li {
-  font-size: 10px;
+  font-size: 11px;
   padding: 4px 7px;
   background: #eef2f8;
   border-radius: 3px;
@@ -144,7 +144,7 @@
   background: white;
 }
 .dr-header span {
-  font-size: 10px;
+  font-size: 11px;
   color: #7585a0;
 }
 .dr-header h2 {
@@ -190,7 +190,7 @@
 }
 .dr-options-list span {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
   color: #8090aa;
   margin-bottom: 5px;
 }
@@ -249,7 +249,7 @@
 .dr-footer p span {
   display: block;
   color: #8190a6;
-  font-size: 10px;
+  font-size: 11px;
 }
 .dr-footer .de-actions {
   min-width: 250px;
@@ -319,7 +319,7 @@
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
   }
   .dr-footer p {
-    font-size: 10px;
+    font-size: 11px;
     margin-bottom: 7px;
   }
   .dr-footer p span {

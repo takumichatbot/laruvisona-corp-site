@@ -66,7 +66,7 @@ export default async function InvitePage({ params }: Props) {
         <div className="space-y-2">
           <a
             href={`/api/sites/${member.site_id}/members/accept?token=${token}`}
-            className="block w-full text-center bg-sky-600 hover:bg-sky-500 text-white font-bold py-3 rounded-xl text-sm transition-colors"
+            className="block w-full text-center bg-sky-700 hover:bg-sky-600 text-white font-bold py-3 rounded-xl text-sm transition-colors"
           >
             招待を承認する
           </a>
@@ -89,7 +89,7 @@ function InvalidInvite() {
         <CircleX className="mx-auto mb-4 h-10 w-10 text-red-500" aria-hidden="true" />
         <h1 className="text-lg font-bold text-gray-900 mb-2">招待リンクが無効です</h1>
         <p className="text-gray-500 text-sm mb-6">このリンクは期限切れか、すでに使用されています。</p>
-        <Link href="/laruHP/dashboard" className="text-sky-600 hover:text-sky-500 text-sm transition-colors">ホームへ →</Link>
+        <Link href="/laruHP/dashboard" className="text-sky-700 hover:text-sky-800 text-sm transition-colors">ホームへ →</Link>
       </div>
     </div>
   );

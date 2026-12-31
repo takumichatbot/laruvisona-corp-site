@@ -1,4 +1,5 @@
 'use client';
+import { HP_PLAN_PRODUCTS } from '@/lib/laru-entitlement';
 import { MONTHLY } from '@/lib/laruhp-facts';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -12,12 +13,13 @@ import AppShell from '@/components/laruhp/AppShell';
 import { billingNoteAfterDeletion, billingNoteBeforeDeletion } from '@/lib/account-deletion-copy';
 import { perMonthText } from '@/lib/consumption-tax';
 
+/** プランの名前は、ホーム・お支払いの画面・メールと同じ（lib/laru-entitlement.ts） */
 const PLAN_LABELS: Record<string, { name: string; price: number; color: string }> = {
-  hp:           { name: 'HP プラン',               price: MONTHLY.hp, color: 'text-sky-600 bg-sky-50 border-sky-200' },
-  lite:         { name: 'HP + LARUbot Lite',        price: MONTHLY.lite, color: 'text-indigo-500 bg-indigo-50 border-indigo-200' },
-  'hp-bot':     { name: 'HP + Bot Standard',             price: MONTHLY.hpBot, color: 'text-indigo-600 bg-indigo-50 border-indigo-200' },
-  'hp-bot-seo': { name: 'HP + Bot + SEO',           price: MONTHLY.hpBotSeo, color: 'text-purple-600 bg-purple-50 border-purple-200' },
-  agency:       { name: 'エージェンシー',            price: MONTHLY.agency, color: 'text-violet-600 bg-violet-50 border-violet-200' },
+  hp:           { name: HP_PLAN_PRODUCTS.hp.name, price: MONTHLY.hp, color: 'text-sky-700 bg-sky-50 border-sky-200' },
+  lite:         { name: HP_PLAN_PRODUCTS.lite.name, price: MONTHLY.lite, color: 'text-indigo-500 bg-indigo-50 border-indigo-200' },
+  'hp-bot':     { name: HP_PLAN_PRODUCTS['hp-bot'].name, price: MONTHLY.hpBot, color: 'text-indigo-600 bg-indigo-50 border-indigo-200' },
+  'hp-bot-seo': { name: HP_PLAN_PRODUCTS['hp-bot-seo'].name, price: MONTHLY.hpBotSeo, color: 'text-purple-600 bg-purple-50 border-purple-200' },
+  agency:       { name: HP_PLAN_PRODUCTS.agency.name, price: MONTHLY.agency, color: 'text-violet-600 bg-violet-50 border-violet-200' },
 };
 
 export default function SettingsPage() {
@@ -383,7 +385,7 @@ export default function SettingsPage() {
   ];
 
   return (
-    <AppShell title="設定">
+    <AppShell title="設定" helpTo={{ account: 'plan', domain: 'domain', integrations: 'seo#console', danger: 'plan#cancel' }[activeTab]}>
       {/* Tabs */}
       <div className="border-b border-sky-100 bg-white/70 backdrop-blur-md">
         <div className="max-w-xl mx-auto px-1.5 sm:px-6 flex sm:gap-1 overflow-x-auto scrollbar-hide">
@@ -391,7 +393,7 @@ export default function SettingsPage() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`grow px-1.5 py-3.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap flex-shrink-0 sm:grow-0 sm:px-4 ${activeTab === tab.id ? (tab.id === 'danger' ? 'border-red-500 text-red-600' : 'border-sky-600 text-sky-700') : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+              className={`grow px-1.5 py-3.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap flex-shrink-0 sm:grow-0 sm:px-4 ${activeTab === tab.id ? (tab.id === 'danger' ? 'border-red-500 text-red-600' : 'border-sky-700 text-sky-700') : 'border-transparent text-gray-500 hover:text-gray-700'}`}
             >
               
               {tab.label}
@@ -430,7 +432,7 @@ export default function SettingsPage() {
                         代理店管理
                       </Link>
                     )}
-                    <Link href={setName ? '/laruHP/set' : '/laruHP/plans'} className="text-xs text-sky-600 hover:text-sky-500 border border-sky-200 rounded-lg px-3 py-2 transition-colors">
+                    <Link href={setName ? '/laruHP/set' : '/laruHP/plans'} className="text-xs text-sky-700 hover:text-sky-800 border border-sky-200 rounded-lg px-3 py-2 transition-colors">
                       {setName ? 'セットを変える' : 'プランを変える'}
                     </Link>
                     <button
@@ -447,7 +449,7 @@ export default function SettingsPage() {
             ) : (
               <div className="text-sm text-gray-500">
                 まだ、有料のプランを契約していません。
-                <Link href="/laruHP/plans" className="ml-2 text-sky-600 hover:text-sky-500">プランを見る</Link>
+                <Link href="/laruHP/plans" className="ml-2 text-sky-700 hover:text-sky-800">プランを見る</Link>
               </div>
             )}
             </>}
@@ -462,7 +464,7 @@ export default function SettingsPage() {
           <section className="bg-white border border-gray-200 shadow-sm rounded-2xl p-6" data-testid="laru-account-settings">
             <h2 className="font-bold text-sm mb-1 text-gray-900">LARU アカウント</h2>
             <p className="text-gray-500 text-xs mb-4">メールアドレス・パスワードの変更は、LARU アカウントの画面で行います。LARU HP・LARUbot・LARU CALL・LARU SEO で同じアカウントです。</p>
-            <a href={LARU_ACCOUNT_URL} target="_blank" rel="noopener noreferrer" className="inline-block bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 px-4 rounded-lg text-sm transition-colors">LARU アカウントの画面を開く</a>
+            <a href={LARU_ACCOUNT_URL} target="_blank" rel="noopener noreferrer" className="inline-block bg-sky-700 hover:bg-sky-600 text-white font-bold py-2.5 px-4 rounded-lg text-sm transition-colors">LARU アカウントの画面を開く</a>
           </section>
         )}
 
@@ -474,7 +476,7 @@ export default function SettingsPage() {
           <form onSubmit={handleEmailChange} className="space-y-3">
             <input type="email" placeholder="新しいメールアドレス" value={email} onChange={e => setEmail(e.target.value)} className={inputCls} required />
             {emailMsg && <p className={`text-xs ${emailMsg.startsWith('エラー') ? 'text-red-600' : 'text-emerald-700'}`}>{emailMsg}</p>}
-            <button type="submit" disabled={emailLoading} className="w-full bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition-colors">
+            <button type="submit" disabled={emailLoading} className="w-full bg-sky-700 hover:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition-colors">
               {emailLoading ? '送信中...' : '確認メールを送信'}
             </button>
           </form>
@@ -523,7 +525,7 @@ export default function SettingsPage() {
                       <div key={level} className={`flex-1 rounded-full transition-all ${pwStrength >= level ? (level === 1 ? 'bg-red-400' : level === 2 ? 'bg-amber-400' : 'bg-green-500') : 'bg-gray-100'}`} />
                     ))}
                   </div>
-                  <span className={`text-[10px] font-bold ${pwStrength === 1 ? 'text-red-500' : pwStrength === 2 ? 'text-amber-500' : 'text-green-600'}`}>
+                  <span className={`text-[11px] font-bold ${pwStrength === 1 ? 'text-red-500' : pwStrength === 2 ? 'text-amber-500' : 'text-green-600'}`}>
                     {pwStrength === 1 ? '弱い' : pwStrength === 2 ? '普通' : '強い'}
                   </span>
                 </div>
@@ -531,7 +533,7 @@ export default function SettingsPage() {
             </div>
             <input type="password" autoComplete="new-password" placeholder="新しいパスワード（確認）" value={confirmPw} onChange={e => setConfirmPw(e.target.value)} className={inputCls} required />
             {pwMsg && <p className={`text-xs ${pwMsg.startsWith('エラー') || pwMsg.includes('一致') || pwMsg.includes('文字') ? 'text-red-600' : 'text-emerald-700'}`}>{pwMsg}</p>}
-            <button type="submit" disabled={pwLoading} className="w-full bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition-colors">
+            <button type="submit" disabled={pwLoading} className="w-full bg-sky-700 hover:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition-colors">
               {pwLoading ? '変更中...' : 'パスワードを変更'}
             </button>
           </form>
@@ -548,17 +550,17 @@ export default function SettingsPage() {
 
         {/* Integration status summary */}
         <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">つないでいるもの</p>
+          <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-3">つないでいるもの</p>
           <div className="flex flex-wrap gap-2">
-            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${gscConnected ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
+            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${gscConnected ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
               <div className={`w-1.5 h-1.5 rounded-full ${gscConnected ? 'bg-green-500' : 'bg-gray-300'}`} />
               Search Console {gscConnected ? (gscSiteUrl ? `(${gscSiteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')})` : 'つながっています') : 'まだつないでいません'}
             </div>
-            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${gmbSaved ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
+            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${gmbSaved ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
               <div className={`w-1.5 h-1.5 rounded-full ${gmbSaved ? 'bg-green-500' : 'bg-gray-300'}`} />
               Google マップ {gmbSaved ? 'お店を選んであります' : 'まだ選んでいません'}
             </div>
-            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${igConnected ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
+            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${igConnected ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
               <div className={`w-1.5 h-1.5 rounded-full ${igConnected ? 'bg-green-500' : 'bg-gray-300'}`} />
               Instagram {igConnected ? `@${igUsername}` : 'まだつないでいません'}
             </div>
@@ -570,9 +572,9 @@ export default function SettingsPage() {
           <h2 className="font-bold text-sm mb-1 text-gray-900">Google 検索での見つかり方（Search Console）</h2>
           <p className="text-gray-500 text-xs mb-3">検索に出た回数・押された回数・よく検索された言葉を、ホームで見られます。</p>
           <details className="mb-4">
-            <summary className="text-xs text-sky-600 hover:text-sky-500 cursor-pointer font-semibold select-none">つなぎ方を見る ›</summary>
+            <summary className="text-xs text-sky-700 hover:text-sky-800 cursor-pointer font-semibold select-none">つなぎ方を見る ›</summary>
             <ol className="mt-2 ml-4 space-y-1.5 list-decimal text-xs text-gray-600">
-              <li><a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">Google Search Console</a> を、Google のアカウントで開く</li>
+              <li><a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">Google Search Console</a> を、Google のアカウントで開く</li>
               <li>「URL プレフィックス」に、公開中のサイトの URL を入れて「続行」を押す</li>
               <li>「HTML タグ」を開いて、出てきたタグをコピーし、<Link href="/laruHP/seo" className="text-sky-700 underline">SEO設定</Link>の「確認コード」に貼り付けて保存する</li>
               <li>Search Console に戻って「確認」を押す</li>
@@ -585,7 +587,7 @@ export default function SettingsPage() {
             </p>
           )}
           {gscLoading ? (
-            <div className="flex items-center gap-2 text-xs text-gray-400">
+            <div className="flex items-center gap-2 text-xs text-gray-500">
               <svg className="animate-spin w-4 h-4 text-gray-300" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeOpacity="0.2"/><path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/></svg>
               確かめています…
             </div>
@@ -606,7 +608,7 @@ export default function SettingsPage() {
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-sm">
                 <span className="text-green-600 font-semibold">つながっています</span>
-                {gscSiteUrl && <span className="text-gray-400 text-xs">{gscSiteUrl}</span>}
+                {gscSiteUrl && <span className="text-gray-500 text-xs">{gscSiteUrl}</span>}
               </div>
 
               {gscAvailableSites.length > 0 && (
@@ -656,7 +658,7 @@ export default function SettingsPage() {
                   setGscSaving(false);
                 }}
                 disabled={gscSaving}
-                className="text-xs text-gray-400 hover:text-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="text-xs text-gray-500 hover:text-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 つなぐのをやめる
               </button>
@@ -686,11 +688,11 @@ export default function SettingsPage() {
                 </div>
                 {igDisconnectConfirm ? (
                   <div className="flex items-center gap-1.5">
-                    <button onClick={handleIgDisconnectConfirm} className="text-[10px] font-bold text-white bg-red-500 hover:bg-red-600 px-2 py-1 rounded-lg transition-colors">やめる</button>
-                    <button onClick={handleIgDisconnectCancel} className="text-[10px] text-gray-500 hover:text-gray-700 px-2 py-1 rounded-lg border border-gray-200 transition-colors">戻る</button>
+                    <button onClick={handleIgDisconnectConfirm} className="text-[11px] font-bold text-white bg-red-500 hover:bg-red-600 px-2 py-1 rounded-lg transition-colors">やめる</button>
+                    <button onClick={handleIgDisconnectCancel} className="text-[11px] text-gray-500 hover:text-gray-700 px-2 py-1 rounded-lg border border-gray-200 transition-colors">戻る</button>
                   </div>
                 ) : (
-                  <button onClick={handleIgDisconnectClick} className="text-xs text-gray-400 hover:text-red-500 transition-colors">つなぐのをやめる</button>
+                  <button onClick={handleIgDisconnectClick} className="text-xs text-gray-500 hover:text-red-500 transition-colors">つなぐのをやめる</button>
                 )}
               </div>
 
@@ -709,8 +711,8 @@ export default function SettingsPage() {
           ) : (
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-semibold text-gray-600 mb-1.5 block">アクセストークン</label>
-                <input
+                <label htmlFor="settings-f1" className="text-xs font-semibold text-gray-600 mb-1.5 block">アクセストークン</label>
+                <input id="settings-f1"
                   type="password"
                   autoComplete="off"
                   value={igToken}
@@ -718,14 +720,14 @@ export default function SettingsPage() {
                   placeholder="Instagram Graph API アクセストークン"
                   className={inputCls}
                 />
-                <p className="text-[10px] text-gray-400 mt-1">
+                <p className="text-[11px] text-gray-500 mt-1">
                   Meta の開発者向けの画面で作ったアクセストークンを貼り付けます。期限は、こちらで自動で延ばします。
                 </p>
                 <details className="mt-2">
-                  <summary className="text-[10px] text-sky-600 hover:text-sky-500 cursor-pointer font-semibold select-none">アクセストークンの取り方</summary>
-                  <ol className="mt-2 ml-3 space-y-1 list-decimal text-[10px] text-gray-500">
+                  <summary className="text-[11px] text-sky-700 hover:text-sky-800 cursor-pointer font-semibold select-none">アクセストークンの取り方</summary>
+                  <ol className="mt-2 ml-3 space-y-1 list-decimal text-[11px] text-gray-500">
                     <li>Instagram のアプリの設定で、アカウントの種類を「ビジネス」か「クリエイター」にする（個人のアカウントのままでは、つなげません）</li>
-                    <li><a href="https://developers.facebook.com/" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">Meta for Developers</a> で、種類が「Business（ビジネス）」のアプリを作り、「Instagram」を足す</li>
+                    <li><a href="https://developers.facebook.com/" target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">Meta for Developers</a> で、種類が「Business（ビジネス）」のアプリを作り、「Instagram」を足す</li>
                     <li>「Instagram」→「API setup with Instagram business login」を開き、お店のアカウントの横の「Generate token」を押して、Instagram にログインする</li>
                     <li>出てきた長い文字を、上の欄に貼り付ける</li>
                   </ol>
@@ -770,7 +772,7 @@ export default function SettingsPage() {
                   ★ {gmbPreview.rating?.toFixed(1)} · {gmbPreview.totalRatings?.toLocaleString()}件の口コミ
                 </div>
               </div>
-              <span className="text-[10px] text-green-700 bg-green-100 px-2 py-0.5 rounded-full font-bold">選んであります</span>
+              <span className="text-[11px] text-green-700 bg-green-100 px-2 py-0.5 rounded-full font-bold">選んであります</span>
             </div>
           )}
 
@@ -781,7 +783,7 @@ export default function SettingsPage() {
                 <input id="gmb-q" type="text" value={gmbQuery} onChange={e => setGmbQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void handleGmbSearch(); } }}
                   placeholder="例：さくら珈琲店 世田谷区" className={inputCls} />
                 <button type="button" onClick={handleGmbSearch} disabled={gmbQuery.trim().length < 2 || gmbSearching}
-                  className="flex-shrink-0 text-sm bg-sky-700 hover:bg-sky-600 text-white font-bold px-5 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed">
+                  className="flex-shrink-0 text-sm bg-sky-700 hover:bg-sky-800 text-white font-bold px-5 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed">
                   {gmbSearching ? 'さがしています...' : 'さがす'}
                 </button>
               </div>
@@ -825,14 +827,14 @@ export default function SettingsPage() {
               {gmbReviews.map((review, idx) => (
                 <div key={idx} className="border border-gray-200 rounded-xl p-4">
                   <div className="flex items-start gap-3 mb-3">
-                    <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-sm font-bold text-gray-500 flex-shrink-0">
+                    <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-sm font-bold text-gray-600 flex-shrink-0">
                       {review.author_name.charAt(0)}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-sm text-gray-900">{review.author_name}</span>
                         <span className="text-amber-500 text-xs">{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</span>
-                        <span className="text-[10px] text-gray-400">{review.relative_time_description}</span>
+                        <span className="text-[11px] text-gray-500">{review.relative_time_description}</span>
                       </div>
                       <p className="text-xs text-gray-600 mt-0.5 line-clamp-3">{review.text}</p>
                     </div>
@@ -840,7 +842,7 @@ export default function SettingsPage() {
 
                   {reviewReplies[idx] ? (
                     <div className="space-y-2">
-                      <div className="text-[10px] font-semibold text-gray-500 ">返信の文の案</div>
+                      <div className="text-[11px] font-semibold text-gray-500 ">返信の文の案</div>
                       {reviewReplies[idx].map((reply, ri) => (
                         <div
                           key={ri}
@@ -849,10 +851,10 @@ export default function SettingsPage() {
                         >
                           <div className="text-xs text-gray-700 leading-relaxed">{reply}</div>
                           <div className="flex items-center gap-2 mt-2">
-                            {reviewReplySelected[idx] === reply && <span className="text-[9px] text-sky-600 font-bold">選んでいます</span>}
+                            {reviewReplySelected[idx] === reply && <span className="text-[11px] text-sky-700 font-bold">選んでいます</span>}
                             <button
                               onClick={e => { e.stopPropagation(); navigator.clipboard.writeText(reply); }}
-                              className="ml-auto text-[10px] bg-gray-100 hover:bg-sky-100 border border-gray-200 text-gray-600 px-2 py-0.5 rounded transition-all"
+                              className="ml-auto text-[11px] bg-gray-100 hover:bg-sky-100 border border-gray-200 text-gray-600 px-2 py-0.5 rounded transition-all"
                             >
                               コピー
                             </button>
@@ -922,7 +924,7 @@ export default function SettingsPage() {
           <div className="mt-6 pt-5 border-t border-gray-100">
             <h3 className="font-bold text-sm text-gray-900 mb-1">ページを HTML で書き出す</h3>
             <p className="text-gray-500 text-xs mb-1">作ったページを、1 つの HTML のファイルとして保存します。ほかのサーバーに置いても表示できます。</p>
-            <p className="text-gray-400 text-[11px] mb-4">お問い合わせフォーム・予約・ショップ・会員ページなどLARU HPの機能は、このファイル単体では動きません（文章・写真・デザインはそのまま残ります）。</p>
+            <p className="text-gray-500 text-[11px] mb-4">お問い合わせフォーム・予約・ショップ・会員ページなどLARU HPの機能は、このファイル単体では動きません（文章・写真・デザインはそのまま残ります）。</p>
             <button
               onClick={async () => {
                 setHtmlExportLoading(true);
@@ -978,7 +980,7 @@ export default function SettingsPage() {
           {deletedMsg ? (
             <div className="space-y-3" data-testid="delete-done">
               <p className="text-sm text-gray-800">{deletedMsg}</p>
-              <Link href="/laruHP" className="inline-block text-sm font-bold text-sky-600">トップへ戻る</Link>
+              <Link href="/laruHP" className="inline-block text-sm font-bold text-sky-700">トップへ戻る</Link>
             </div>
           ) : (
           <div className="space-y-3">
