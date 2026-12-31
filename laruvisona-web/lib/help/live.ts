@@ -1,8 +1,8 @@
 /*
-  「使い方」を出すか。2026-12-31：中身をオーナーに見てもらってから true にする（公開のページ・sitemap・管理画面とアプリの入口が、一度に出る）。
-  隔離の確かめでは、作るとき（next build）に NEXT_PUBLIC_LARUHP_HELP_PREVIEW=1 を付ける（画面の中にも同じ値が入る）
+  「使い方」を出すか（公開のページ・sitemap・管理画面とアプリの入口が、一度に出る／消える）。
+  2026-12-31：中身と見た目をオーナーに見てもらってから true にした。直しているあいだ隠したいときは false に
 */
-export const HELP_LIVE: boolean = process.env.NEXT_PUBLIC_LARUHP_HELP_PREVIEW === '1';
+export const HELP_LIVE: boolean = true;
 export const helpOpen = (): boolean => HELP_LIVE;
 export const HELP_URL = 'https://laruhp.com/help';
 /** ページの名前（中身は ./topics.ts。ここには名前だけ：下の一覧やサイトマップが読むので、軽くしておく） */
