@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import androidx.core.splashscreen.SplashScreen;
@@ -34,14 +35,27 @@ public class MainActivity extends BridgeActivity {
      * 端末の起動の画面を長く出しておく形（setKeepOnScreenCondition）は使わない：そのあいだ WebView が描けず、外したあとに白い画面が残る（エミュレーターで確かめた）
      */
     private void coverUntilShown() {
-        FrameLayout cover = new FrameLayout(this);
+        final FrameLayout cover = new FrameLayout(this);
         cover.setBackgroundColor(Color.WHITE);
         cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        ImageView mark = new ImageView(this);
+        final ImageView mark = new ImageView(this);
         mark.setImageResource(R.drawable.laru_start_mark);
         int size = Math.round(288 * getResources().getDisplayMetrics().density);
         cover.addView(mark, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
-        ((ViewGroup) getWindow().getDecorView()).addView(cover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final ViewGroup window = (ViewGroup) getWindow().getDecorView();
+        window.addView(cover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 端末の起動の画面は、窓全体（上の時計・下のボタンの帯も含む）の真ん中。重ねる絵は、古い Android では帯のあいだに置かれて少し上に出るので、描く前に合わせる
+        cover.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                cover.getViewTreeObserver().removeOnPreDrawListener(this);
+                int[] whole = new int[2], here = new int[2];
+                window.getLocationOnScreen(whole);
+                cover.getLocationOnScreen(here);
+                mark.setTranslationY(whole[1] + window.getHeight() / 2f - here[1] - cover.getHeight() / 2f);
+                return true;
+            }
+        });
         startCover = cover;
         cover.postDelayed(this::uncover, START_WAIT_MS);
     }

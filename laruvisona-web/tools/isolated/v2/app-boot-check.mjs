@@ -51,6 +51,14 @@ try {
   await q.addInitScript(() => { const get = Storage.prototype.getItem; Storage.prototype.getItem = function (k) { if (String(k).startsWith('CapacitorStorage')) throw new Error('読めない（試し）'); return get.call(this, k); }; });
   await q.goto(APP); await q.waitForTimeout(2500); const said = await q.locator('main').innerText().catch(() => ''); await q.screenshot({ path: `${OUT}stopped.png` });
   ok('はじめの画面の前に止まっても、わけか、ログインの画面が出る', await boot(q) === 'gone' && said.trim() !== '', `${await boot(q)} / ${said}`); await c2.close();
+
+  // 画面のコードを、端末が読めないとき（とても古い iOS・古い Android System WebView）
+  for (const [who, userAgent, want] of [['iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', 'ソフトウェアアップデート'], ['Android', 'Mozilla/5.0 (Linux; Android 8.0; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/70.0 Mobile Safari/537.36', 'Android System WebView']]) {
+    const c3 = await b.newContext({ viewport: { width: 375, height: 667 }, locale: 'ja-JP', isMobile: true, hasTouch: true, userAgent }), r = await c3.newPage();
+    await c3.route('**/assets/index-*.js', (x) => x.fulfill({ contentType: 'application/javascript', body: 'class A{static{@}}' })); await r.goto(APP); await r.waitForTimeout(1500); await r.screenshot({ path: `${OUT}old-${who}.png` });
+    const word = await r.locator('.boot-word').innerText().catch(() => ''), box = await r.locator('.boot-word').boundingBox();
+    ok(`画面のコードを読めない ${who}：マークの下に、わけと直し方が出る`, await boot(r) === 'shown' && word.includes(want) && !!box && box.y + box.height < 660 && await r.locator('.boot-word').evaluate((el) => getComputedStyle(el).opacity) === '1', `${await boot(r)} / ${word}`); await c3.close();
+  }
 } finally { await b.close(); }
 console.log(fails.length ? `${fails.length} 件 NG` : 'すべて OK');
 process.exit(fails.length ? 1 : 0);

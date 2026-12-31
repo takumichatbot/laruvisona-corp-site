@@ -57,3 +57,10 @@ test('起動の画面は、アプリのコードより先に描かれて、指�
   assert.match(main, /  bootShown\(false\);\n  app\.replaceChildren\(/);
   assert.match(main, /start\(\)\.catch\(rescueStuck\);/);
 });
+
+test('画面のコードを読めない端末には、わけと直し方を出す（別のファイル・昔からある書き方だけ・画面のコードより先に読む）', () => {
+  const js = read('public/start-check.js').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(js, /=>|\b(?:let|const|class|async)\b|`|\?\.|\?\?|\.\.\.|\(\?</);
+  assert.ok(html.indexOf('<script src="/start-check.js">') > 0 && html.indexOf('<script src="/start-check.js">') < html.indexOf('<script type="module"'));
+  assert.match(main, /laruStarted = true;[^\n]*\nstart\(\)\.catch\(rescueStuck\);/);
+});

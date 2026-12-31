@@ -4983,6 +4983,7 @@ supabase.auth.onAuthStateChange((event) => {
     loginScreen('ログインの期限が切れました。もう一度ログインしてください。');
   }
 });
+(window as { laruStarted?: boolean }).laruStarted = true;   // 画面のコードを読めた（読めない端末には、public/start-check.js がわけを出す）
 start().catch(rescueStuck);   // はじめの画面の前に止まっても、起動の画面のままにしない
 
 // 手元の検証専用の操作口（src/devdriver.ts）。--mode debug-local で VITE_DEVDRIVER を渡したときだけ。

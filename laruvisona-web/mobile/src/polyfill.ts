@@ -17,5 +17,9 @@ export function at(this: ArrayLike<unknown>, n: number): unknown {
   return from < 0 || from >= this.length ? undefined : this[from];
 }
 for (const p of [Array.prototype, String.prototype] as { at?: unknown }[]) if (typeof p.at !== 'function') Object.defineProperty(p, 'at', { value: at, configurable: true, writable: true });
+// 中身をまるごと入れ替える：古い Android System WebView（85 まで。新しくしていない Android 11 など）に無い。画面を出すたびに使う。2026-12-31
+if (typeof Element !== 'undefined' && typeof Element.prototype.replaceChildren !== 'function') {
+  Object.defineProperty(Element.prototype, 'replaceChildren', { configurable: true, writable: true, value: function (this: Element, ...nodes: (Node | string)[]) { while (this.firstChild) this.removeChild(this.firstChild); this.append(...nodes); } });
+}
 if (typeof Object.hasOwn !== 'function') Object.defineProperty(Object, 'hasOwn', { value: hasOwn, configurable: true, writable: true });
 if (typeof globalThis.structuredClone !== 'function') Object.defineProperty(globalThis, 'structuredClone', { value: cloneData, configurable: true, writable: true });
