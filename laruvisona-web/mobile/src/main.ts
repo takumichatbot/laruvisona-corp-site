@@ -4548,7 +4548,7 @@ async function plansScreen(service: ServiceKey = 'hp', focusId: string | null = 
     h('div', { class: 'card-head' },
       h('h2', { class: 'card-title' }, h('span', { class: 'plan-of', text: info.product }), service === 'hp' || insideDef ? h('span', { text: service === 'hp' ? setName : insideDef!.name }) : null), tag('ご契約中', 'live')),
     service === 'hp' || insideDef ? h('p', { class: 'plan-lead', text: service === 'hp' ? '電話・チャット・ホームページ・記事が、1 つのご契約に入っています。' : insideDef!.lead }) : null,
-    h('p', { class: 'small plan-rule', text: service === 'hp' ? 'ほかのプランは、このご契約が終わると、ここで選べます。' : `${insideOf}に入っているので、${info.product} だけのお支払いはありません。${service === 'call' ? 'オプションと追加の件数は、アプリで LARU CALL をご契約のときに選べます。' : ''}` })) : null;
+    h('p', { class: 'small plan-rule', text: service === 'hp' ? 'ほかのプランは、このご契約が終わると、ここで選べます。' : `${insideOf}に入っているので、${info.product} だけのお支払いはありません。${service === 'call' ? 'オプションは、お問い合わせから承ります。件数は、こえても受付は止まりません（はじめの 30 日は、30 件まで）。' : ''}` })) : null;
   take(t);
   frame(
     msg,
