@@ -188,6 +188,8 @@
 .shell-help { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; min-height: 40px; padding: 0 10px; border-radius: 10px; color: #475569; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .shell-help:hover { background: #eef2f7; color: #0f172a; }
 @media (max-width: 767px) { .shell-help { padding: 0; } .shell-help span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* とても狭い画面（横 320px の iPhone SE など）。上の題が切れないように、すき間とボタンを小さくする（2026-12-31） */
+@media (max-width: 359px) { .shell-top { gap: 8px; padding: 10px; } .shell-top-title h1 { font-size: 15px; } .shell-top-actions { gap: 4px; } .shell-help { min-width: 32px; } }
 
 .shell-content { flex: 1; padding: 20px 16px 64px; }
 

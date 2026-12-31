@@ -1,4 +1,4 @@
-// Web の編集画面（/laruHP/edit）と旧ビルダー（/laruHP/builder）が、アプリ等で更新されたあとに
+// 旧ビルダー（/laruHP/builder）が、アプリ等で更新されたあとに
 // 古い内容で黙って上書き・公開しないこと（2026-11-08・2 回目）。隔離環境（:3320 と :54321）だけ。
 //   SB_SERVICE_KEY=… SB_ANON_KEY=… node tests/browser/web-version-check.mjs
 import { createRequire } from 'node:module';
@@ -35,28 +35,11 @@ try {
   await p.click('button[type=submit]');
   await p.waitForURL(/\/laruHP\/(dashboard|studio|onboarding)/, { timeout: 30000 }).catch(() => {});
 
-  /* ── /laruHP/edit ── */
-  if (process.env.ONLY !== 'builder') {
+  /* ── /laruHP/edit（前のスマホ用の編集画面）は、同じサイトの制作スタジオへ ── */
   await p.goto(`${API}/laruHP/edit?site=${SITE_A}`);
-  await p.waitForSelector('input[type=text]', { timeout: 30000 });
-  const field = () => p.locator('input[type=text], textarea').nth(2);   // 見出し・サブ見出し・本文の順
-  check('前提：アプリの更新（版つき）は通る', (await appUpdate('アプリで直した文章')) === 200);
-  await field().fill('古い Web 画面で直した文章');
-  await p.locator('button', { hasText: /^保存$/ }).click();
-  await p.waitForSelector('[data-testid="edit-conflict"]', { timeout: 10000 }).catch(() => {});
-  check('/laruHP/edit：アプリの更新のあと、古い画面の保存は止まり、知らせが出る', await p.locator('[data-testid="edit-conflict"]').count() === 1);
-  check('/laruHP/edit：アプリの内容は上書きされない', (await text()) === 'アプリで直した文章', await text());
-  check('/laruHP/edit：食い違いのまま「保存して公開」は押せない', await p.locator('button:has-text("保存して公開")').isDisabled());
-  await p.screenshot({ path: `${out}-edit-conflict.png` }).catch(() => {});
-  await p.click('[data-testid="edit-conflict"] button');
-  await p.waitForFunction(() => !document.querySelector('[data-testid="edit-conflict"]'), null, { timeout: 10000 }).catch(() => {});
-  check('/laruHP/edit：最新を読み込むと、アプリの内容が出て、続けて保存できる', (await field().inputValue()) === 'アプリで直した文章');
-  await field().fill('最新を見てから直した文章');
-  await p.locator('button', { hasText: /^保存$/ }).click();
-  await p.waitForTimeout(1500);
-  check('/laruHP/edit：読み込み直したあとの保存は通る', (await text()) === '最新を見てから直した文章', await text());
+  await p.waitForURL(/\/laruHP\/studio/, { timeout: 20000 }).catch(() => {});
+  check('/laruHP/edit：同じサイトの制作スタジオが開く', p.url().includes(`/laruHP/studio?siteId=${SITE_A}`), p.url());
 
-  }
   /* ── 旧ビルダー：seo の欠けたページでも開ける（2026-12-02。以前は画面ごと落ちていた） ── */
   await p.setViewportSize({ width: 1280, height: 900 });
   const partial = BASE('seo の欠けたページ');

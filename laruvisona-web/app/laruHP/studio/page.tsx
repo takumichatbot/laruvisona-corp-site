@@ -2193,7 +2193,7 @@ function Ready({ items, siteId, published, savedSincePublish, saveState, publish
         )}
         {siteId && (
           <Link href={`/laruHP/builder?siteId=${siteId}`}
-            className="block text-center text-[11px] text-slate-600 hover:text-slate-900 mt-3 underline"
+            className="hidden md:block text-center text-[12px] text-slate-600 hover:text-slate-900 mt-3 underline"
             onClick={e => { if (saveState.kind !== 'clean' && !confirm('保存していない変更があります。保存せずに移動しますか？')) e.preventDefault(); }}>
             これまでの編集画面を開く
           </Link>

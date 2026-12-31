@@ -284,7 +284,6 @@ export async function laruCheckout(req: Request): Promise<Response> {
   const plan = choice.id;
   // 領収書・請求書の宛名（法人向けのセットの申し込みの画面だけ）
   const billTo = choice.set && typeof input.bill_to === 'string' ? input.bill_to.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100) : '';
-  const returnTo = input.returnTo === 'studio' ? 'studio' : 'builder';
   const origin = billingAppOrigin();
 
   let ownedSiteId = '';
@@ -391,9 +390,7 @@ export async function laruCheckout(req: Request): Promise<Response> {
       subscription_data: { metadata: { ...meta, contract_months: billing === 'annual' ? '12' : '6' }, ...(taxRate ? { default_tax_rates: [taxRate] } : {}) },
       ...(choice.set ? { custom_text: { submit: { message: payText(choice.set, billing) } } } : {}),
       success_url: choice.set ? `${origin}/laruHP/set?done=1` : ownedSiteId
-        ? (returnTo === 'studio'
-          ? `${origin}/laruHP/studio?siteId=${ownedSiteId}&step=edit&payment=success`
-          : `${origin}/laruHP/builder?siteId=${ownedSiteId}&payment=success`)
+        ? `${origin}/laruHP/studio?siteId=${ownedSiteId}&step=edit&payment=success`
         : `${origin}/laruHP/dashboard?payment=success`,
       cancel_url: choice.set ? `${origin}/laruHP/set?plan=${plan}&billing=${billing}&canceled=1` : `${origin}/laruHP/plans?payment=canceled`,
       locale: 'ja',

@@ -50,7 +50,6 @@ const ON_SHELL = [
  */
 const NOT_YET: Record<string, string> = {
   'app/laruHP/builder/page.tsx': '編集画面。道しるべを出すと作業の幅が減る',
-  'app/laruHP/edit/page.tsx': '編集画面。同上',
   'app/laruHP/studio/page.tsx': '編集画面。同上',
 };
 

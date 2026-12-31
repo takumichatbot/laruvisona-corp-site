@@ -1,8 +1,7 @@
-// スマホ編集画面の回帰テスト。
+// 前の「スマホ用の編集画面」（/laruHP/edit）は、制作スタジオに 1 つにまとめた（2026-12-31）。
 //
-// ビルダーはドラッグ前提でスマホでは使えず、MobileOverlay で止まっていた。
-// 「作れないが、直せる」を成立させるための画面を別に用意した。
-// 壊せないことを最優先にしているので、その線引きを固定する。
+// 文章の書き換えと並べ替えしかできず、中の項目の名前（compositionStyle・photo など）が、そのまま入力欄に出ていた。
+// 前に残した住所から来た人を、同じサイトの制作スタジオへ連れて行くことだけを固定する。
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -11,56 +10,22 @@ import { readFileSync } from 'node:fs';
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const edit = read('../app/laruHP/edit/page.tsx');
 const builder = read('../app/laruHP/builder/page.tsx');
+const studio = read('../app/laruHP/studio/page.tsx');
 
-test('文章と並べ替えはできる', () => {
-  assert.match(edit, /const setField = /, '文章を書き換えられない');
-  assert.match(edit, /const move = \(blockId: string, dir: -1 \| 1\)/, '並べ替えができない');
-  assert.match(edit, /aria-label="ひとつ上へ"/);
+test('前の住所は、同じサイトの制作スタジオへ移す（?site= も ?siteId= も）', () => {
+  assert.match(edit, /q\.siteId \?\? q\.site/);
+  assert.match(edit, /redirect\(id \? `\/laruHP\/studio\?siteId=\$\{encodeURIComponent\(id\)\}` : '\/laruHP\/dashboard'\)/);
+  assert.doesNotMatch(edit, /'use client'|fetch\(/, 'まだ編集の画面が残っている');
 });
 
-test('壊せる操作は入れない（追加・削除・レイアウト変更）', () => {
-  for (const forbidden of ['deleteBlock', 'addBlock', 'blocks.splice', 'crypto.randomUUID']) {
-    assert.ok(!edit.includes(forbidden), `${forbidden} がある＝スマホで壊せてしまう`);
-  }
+test('これまでの編集画面をスマートフォンで開いたら、同じサイトの制作スタジオを案内する', () => {
+  assert.match(builder, /href=\{siteId \? `\/laruHP\/studio\?siteId=\$\{siteId\}` : '\/laruHP\/studio'\}/, '同じサイトの制作スタジオへ行けない');
+  assert.doesNotMatch(builder, /laruHP\/edit/, '無くした画面へ案内している');
 });
 
-test('色・画像・URL・IDは編集対象にしない', () => {
-  assert.match(edit, /const SKIP_KEY = /);
-  const skip = edit.slice(edit.indexOf('const SKIP_KEY'), edit.indexOf('function isText'));
-  for (const k of ['color', 'image', 'src', 'url', 'link', 'priceId', 'secret']) {
-    assert.ok(skip.includes(k), `${k} が編集対象から除外されていない`);
-  }
-  assert.match(edit, /!\/\^#\[0-9a-fA-F\]\{3,8\}\$\/\.test\(v\)/, '色コードを文章として出してしまう');
-  assert.match(edit, /!\/\^https\?:\\\/\\\/\/i\.test\(v\)/, 'URLを文章として出してしまう');
-});
-
-test('保存前の離脱で警告する', () => {
-  assert.match(edit, /beforeunload/, '編集内容を失う');
-});
-
-test('v1（配列）と v2（pages）の両方の保存形式を読める', () => {
-  assert.match(edit, /Array\.isArray\(bj\)/, '古い形式のサイトが開けない');
-});
-
-test('タップ領域と入力サイズの土台に乗っている', () => {
-  assert.match(edit, /className="laru-touch min-h-screen/);
-  assert.match(edit, /w-11 h-11/, '並べ替えボタンが44px未満');
-});
-
-test('ビルダーのスマホ案内から編集画面へ行ける（同じサイトが開く）', () => {
-  // siteId を付けないと、編集画面側が「中身のあるサイト」を自動選択してしまい、
-  // いま編集していたのと違うサイトが開くことがある（app/laruHP/edit/page.tsx 参照）。
-  assert.match(builder, /href={`\/laruHP\/edit\?site=\$\{siteId\}`}/, 'スマホから同じサイトの編集画面へ辿れない');
-  assert.ok(!builder.includes('このまま続ける（表示が崩れます）'),
-    '案内が「崩れます」だけのまま＝代替手段を示せていない');
-});
-
-test('既定で中身のあるサイトを開く（空のサイトで壊れて見えない）', () => {
-  assert.match(edit, /async function firstSiteWithBlocks/,
-    '先頭のサイトが空だと、開いた瞬間まっさらで壊れて見える');
-  assert.match(edit, /Number\(!!b\.published\) - Number\(!!a\.published\)/, '公開済みを優先していない');
-});
-
-test('中身が無いときは理由を出す', () => {
-  assert.match(edit, /このサイトには、まだ中身がありません/);
+test('制作スタジオの「これまでの編集画面を開く」は、パソコンの幅だけ', () => {
+  // スマートフォンで押すと、制作スタジオの案内に戻ってくるだけになる
+  const at = studio.indexOf('これまでの編集画面を開く');
+  assert.ok(at > 0);
+  assert.match(studio.slice(at - 420, at), /className="hidden md:block /);
 });

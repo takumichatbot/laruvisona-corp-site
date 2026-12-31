@@ -211,7 +211,7 @@ export default function BookingPage() {
         <>
           {saving && <span className="text-gray-500 text-xs">保存中…</span>}
           <select value={siteId} onChange={e => setSiteId(e.target.value)}
-            className="bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-gray-900 outline-none">
+            className="max-w-[34vw] bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-gray-900 outline-none sm:max-w-none">
             {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </>
@@ -241,13 +241,13 @@ export default function BookingPage() {
       <div className="max-w-screen-xl mx-auto px-4 py-6 flex flex-wrap gap-6">
         {/* Main: slot list */}
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-3 mb-4">
+          <div className="flex flex-wrap items-center gap-3 mb-4">
             <h2 className="font-semibold text-gray-900">予約枠一覧</h2>
             <span className="text-gray-500 text-sm">{upcoming.length}件（今後）</span>
             <div className="ml-auto flex gap-2">
               <button onClick={() => setShowAdd(v => !v)}
-                className="text-sm px-4 py-2.5 min-h-[44px] bg-sky-700 hover:bg-sky-600 rounded-lg font-bold transition-all flex items-center gap-1.5">
-                + 枠を追加
+                className="text-sm px-4 py-2.5 min-h-[44px] bg-sky-700 hover:bg-sky-600 text-white rounded-lg font-bold transition-all flex items-center gap-1.5">
+                ＋ 枠を足す
               </button>
               <BulkAddButton onAdd={addBulk} />
             </div>
@@ -281,7 +281,7 @@ export default function BookingPage() {
                 </div>
               </div>
               <div className="flex gap-2">
-                <button onClick={addSlot} className="px-4 py-2 bg-sky-700 hover:bg-sky-600 rounded-lg text-sm font-bold transition-all">追加</button>
+                <button onClick={addSlot} className="px-4 py-2 bg-sky-700 hover:bg-sky-600 text-white rounded-lg text-sm font-bold transition-all">足す</button>
                 <button onClick={() => setShowAdd(false)} className="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-sm transition-all">キャンセル</button>
               </div>
             </div>
@@ -294,7 +294,7 @@ export default function BookingPage() {
                 <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#475569" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                 <div>
                   <p className="text-gray-500 text-sm font-semibold">予約枠がありません</p>
-                  <p className="text-gray-500 text-xs mt-1">下の「+ 枠を追加」ボタンで予約枠を作成しましょう</p>
+                  <p className="text-gray-500 text-xs mt-1">上の「枠を足す」から作れます</p>
                 </div>
               </div>
             )}
@@ -324,7 +324,7 @@ export default function BookingPage() {
                     {!taken && (
                       <button onClick={() => toggleSlot(slot.id)}
                         className={`text-xs px-2.5 py-1 rounded-lg border font-semibold transition-all flex items-center gap-1 ${slot.available ? 'border-red-200 text-red-600 bg-red-50 hover:bg-red-50' : 'border-green-200 text-emerald-600 bg-emerald-50 hover:bg-green-50'}`}>
-                        {slot.available ? '✕ 無効化' : '✓ 有効化'}
+                        {slot.available ? '受けない' : '受ける'}
                       </button>
                     )}
                     {!taken && (
@@ -368,7 +368,7 @@ export default function BookingPage() {
             <div className="font-semibold text-sm mb-3 text-gray-900">設定</div>
             <div className="space-y-3">
               <div>
-                <label htmlFor="booking-f3" className="text-gray-500 text-xs block mb-1">バッファー（前後の空き）</label>
+                <label htmlFor="booking-f3" className="text-gray-500 text-xs block mb-1">予約と予約のあいだに空ける時間</label>
                 <select id="booking-f3" value={config.bufferMinutes}
                   onChange={e => { const c = { ...config, bufferMinutes: Number(e.target.value) }; setConfig(c); save(c); }}
                   className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none">
@@ -376,7 +376,7 @@ export default function BookingPage() {
                 </select>
               </div>
               <div>
-                <label htmlFor="booking-f4" className="text-gray-500 text-xs block mb-1">最大予約可能日数（先）</label>
+                <label htmlFor="booking-f4" className="text-gray-500 text-xs block mb-1">何日先まで受けるか</label>
                 <select id="booking-f4" value={config.maxAdvanceDays}
                   onChange={e => { const c = { ...config, maxAdvanceDays: Number(e.target.value) }; setConfig(c); save(c); }}
                   className="w-full bg-gray-100 border border-gray-300 rounded-lg px-3 py-2 text-gray-900 text-sm outline-none">
@@ -385,8 +385,8 @@ export default function BookingPage() {
               </div>
               {/* 店舗ごとの入金先を持つ、新しい予約へ移ってもらう */}
               <div className="pt-3 border-t border-gray-200">
-                <div className="text-gray-900 text-sm font-semibold">事前決済・担当者・設備の管理</div>
-                <p className="text-gray-500 text-[11px] mt-1.5 leading-relaxed">店舗ごとのStripe入金先と、空き枠・担当者・設備をまとめて確認できる新しい予約管理で設定します。</p>
+                <div className="text-gray-900 text-sm font-semibold">担当者・席・先払い</div>
+                <p className="text-gray-500 text-[11px] mt-1.5 leading-relaxed">お支払いを先にもらう・担当者や席を選んでもらう予約は、新しい予約管理で決めます。</p>
                 <Link href={`/laruHP/booking/schedule${siteId ? `?siteId=${encodeURIComponent(siteId)}` : ''}`}
                   className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-700 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">
                   新しい予約管理を開く
@@ -471,13 +471,13 @@ function BulkAddButton({ onAdd }: { onAdd: (s: string, e: string, t: string[], d
   };
 
   if (!open) return (
-    <button onClick={() => setOpen(true)} className="text-sm px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg transition-all">一括追加</button>
+    <button onClick={() => setOpen(true)} className="text-sm px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg transition-all">まとめて足す</button>
   );
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setOpen(false)}>
       <div className="bg-white border border-gray-200 rounded-2xl p-6 w-full max-w-md shadow-2xl" onClick={e => e.stopPropagation()}>
-        <h3 className="font-bold text-gray-900 mb-4">一括追加</h3>
+        <h3 className="font-bold text-gray-900 mb-4">まとめて足す</h3>
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -533,7 +533,7 @@ function BulkAddButton({ onAdd }: { onAdd: (s: string, e: string, t: string[], d
           </label>
         </div>
         <div className="flex gap-2 mt-4">
-          <button onClick={handleAdd} className="flex-1 bg-sky-700 hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm transition-all">一括追加</button>
+          <button onClick={handleAdd} className="flex-1 bg-sky-700 hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm transition-all">まとめて足す</button>
           <button onClick={() => setOpen(false)} className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-900 py-2.5 rounded-xl text-sm transition-all">キャンセル</button>
         </div>
       </div>

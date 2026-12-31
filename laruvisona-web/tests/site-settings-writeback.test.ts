@@ -95,18 +95,6 @@ test('見張りが、本当に見つけられること', () => {
   assert.equal(requestBodies(ok).length, 0);
 });
 
-test('スマホの編集画面は、触った所だけ送る', () => {
-  const src = bare(read('app/laruHP/edit/page.tsx'));
-  // 文章の書き換えと並べ替えしかしない画面。送るのは blocks_json だけ。
-  // （2026-11-08）読んだ版（expected_version）も送る。版は中身ではないので、設定・検索設定を送らない決まりは変わらない
-  assert.match(src, /body: JSON\.stringify\(\{ blocks_json: \{ v: 2, pages \}, \.\.\.\(versionRef\.current \? \{ expected_version: versionRef\.current \} : \{\}\) \}\)/);
-  assert.doesNotMatch(src, /settings_json/, '設定を送っている');
-  assert.doesNotMatch(src, /seo_json/, '検索設定を送っている');
-  // 保存と公開で、送るものが食い違わないこと（以前は同じ本文を2箇所に書いていた）
-  const bodies = src.match(/body: JSON\.stringify\(\{[^)]*blocks_json/g) || [];
-  assert.equal(bodies.length, 1, `保存の本文が${bodies.length}箇所にある`);
-});
-
 test('受け口は、届かなかった項目を消さない', () => {
   // 「送らなければ残る」が、この直しの土台。ここが変わると全部崩れる。
   const api = bare(read('app/api/sites/[id]/route.ts'));

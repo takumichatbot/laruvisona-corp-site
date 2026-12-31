@@ -21,15 +21,15 @@ import { bareSource } from './helpers/bare-source';
 
 const read = (p: string) => bareSource(fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
 
-test('戻り先を選べる。ただし決め打ちの2つだけ', () => {
-  // 外から任意のURLを入れさせない（開いたリダイレクタになる）
-  const src = read('app/api/stripe/checkout/route.ts');
-  assert.match(src, /const returnTo = rawReturnTo === 'studio' \? 'studio' : 'builder';/,
-    '戻り先を素通しで受けている、または選べない');
-  assert.match(src, /\$\{origin\}\/laruHP\/studio\?siteId=\$\{ownedSiteId\}&step=edit&payment=success/,
-    '制作画面へ戻せない');
-  assert.match(src, /\$\{origin\}\/laruHP\/builder\?siteId=\$\{ownedSiteId\}&payment=success/,
-    'これまでの戻り先を壊している');
+test('払ったあとは、いつも同じサイトの制作スタジオへ戻る', () => {
+  // 前は、料金のページに直接来た人が、これまでの編集画面（builder）へ戻されていた（2026-12-31 まで）
+  for (const file of ['app/api/stripe/checkout/route.ts', 'lib/hp-account/stripe-company.ts']) {
+    const src = read(file);
+    assert.match(src, /\$\{origin\}\/laruHP\/studio\?siteId=\$\{ownedSiteId\}&step=edit&payment=success/, `${file}：制作スタジオへ戻せない`);
+    assert.doesNotMatch(src, /laruHP\/builder/, `${file}：これまでの編集画面へ戻している`);
+    // 外から任意の住所を入れさせない（開いた行き先になる）
+    assert.doesNotMatch(src, /(success_url|return_url)[^\n]*(input|raw)\w*\.?(returnTo|url)/i, `${file}：戻り先を素通ししている`);
+  }
 });
 
 test('料金ページが、サイトと戻り先を運ぶ', () => {

@@ -31,7 +31,6 @@ test('すべての公開画面が版履歴の警告を共通処理へ渡す', ()
   for (const path of [
     'app/laruHP/builder/page.tsx',
     'app/laruHP/studio/page.tsx',
-    'app/laruHP/edit/page.tsx',
     'app/laruHP/seo/page.tsx',
     'app/laruHP/dashboard/DashboardClient.tsx',
   ]) {

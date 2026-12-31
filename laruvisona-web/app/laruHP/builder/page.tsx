@@ -1738,7 +1738,7 @@ function MobileOverlay({ siteId }: { siteId: string | null }) {
     <div className="md:hidden fixed inset-0 z-[999] bg-[#030712] flex flex-col items-center justify-center p-8 text-center">
       {/*
         ここには絵の代わりに「スマホ」という文字が、64pxの枠に30pxで入っていた。
-        枠からはみ出す。しかもすぐ下の見出しが「スマホでは編集画面へ」なので、
+        枠からはみ出す。しかもすぐ下の見出しにも「スマホ」とあったので、
         同じ言葉が続けて2回出る。スマホで開いた人が**最初に見る画面**がそれ。
         部品一覧と同じ直し方（lib/laruhp-block-icons.ts）に揃える。
       */}
@@ -1747,27 +1747,20 @@ function MobileOverlay({ siteId }: { siteId: string | null }) {
           <rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M10 5.5h4"/><path d="M12 18.5v.01"/>
         </svg>
       </div>
-      <h1 className="text-2xl font-bold text-white mb-3">スマホでは編集画面へ</h1>
-      <p className="text-slate-400 text-sm leading-relaxed mb-8 max-w-xs">
-        ドラッグでレイアウトを組むビルダーはパソコン向けです。
-        スマホからは<strong className="text-white">文章の書き換えと並べ替え</strong>ができます。
-        営業時間やメニューの修正なら、こちらで完結します。
+      <h1 className="text-2xl font-bold text-white mb-3">スマートフォンでは、<br />制作スタジオで</h1>
+      <p className="text-slate-300 text-sm leading-relaxed mb-8 max-w-xs">
+        ここは、パソコンで組み立てる、これまでの編集画面です。
+        文章・写真・並べ替え・公開は、<strong className="text-white">制作スタジオ</strong>なら、スマートフォンからもできます。
       </p>
       <div className="flex flex-col gap-3 w-full max-w-xs">
-        {siteId ? (
-          <Link href={`/laruHP/edit?site=${siteId}`} className="block bg-white text-black font-bold py-3.5 px-6 rounded-xl text-sm">
-            スマホで編集する →
-          </Link>
-        ) : (
-          <button disabled className="block bg-white/30 text-white/50 font-bold py-3.5 px-6 rounded-xl text-sm cursor-not-allowed" title="まだ一度も保存されていないため、このサイトは開けません">
-            スマホで編集する（保存後に利用できます）
-          </button>
-        )}
-        <Link href="/laruHP/dashboard" className="block border border-white/20 text-white font-semibold py-3.5 px-6 rounded-xl text-sm">
-          ダッシュボードへ
+        <Link href={siteId ? `/laruHP/studio?siteId=${siteId}` : '/laruHP/studio'} className="block bg-white text-black font-bold py-3.5 px-6 rounded-xl text-sm">
+          制作スタジオを開く
         </Link>
-        <button onClick={() => setDismissed(true)} className="text-slate-500 hover:text-slate-300 text-sm transition-colors py-3">
-          このままビルダーを開く（表示が崩れます）
+        <Link href="/laruHP/dashboard" className="block border border-white/20 text-white font-semibold py-3.5 px-6 rounded-xl text-sm">
+          ホームへ
+        </Link>
+        <button onClick={() => setDismissed(true)} className="text-slate-300 hover:text-white text-sm transition-colors py-3">
+          このまま、この画面を開く（形が崩れます）
         </button>
       </div>
     </div>

@@ -37,8 +37,9 @@ export default function LaruSwitch({ siteId, kind }: { siteId: string; kind: Lar
         </div>
         {s && now && now.way !== 'none' && (
           <button type="button" role="switch" aria-checked={now.on} aria-labelledby={`laru-switch-${kind}`} disabled={busy || !s.write} onClick={() => void press()}
-            className={`relative mt-0.5 h-7 w-12 flex-shrink-0 rounded-full transition-colors disabled:opacity-60 ${now.on ? 'bg-sky-700' : 'bg-gray-300'}`}>
-            <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-[left] ${now.on ? 'left-[22px]' : 'left-0.5'}`} />
+            className="-my-2 flex min-h-[44px] flex-shrink-0 items-center disabled:opacity-60">
+            {/* 押す所は 44px、見た目の入切は 28px（スマートフォンでは、ボタンの高さが 44px になるため、形は中の span で作る） */}
+            <span className={`relative block h-7 w-12 rounded-full transition-colors ${now.on ? 'bg-sky-700' : 'bg-gray-400'}`}><span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-[left] ${now.on ? 'left-[22px]' : 'left-0.5'}`} /></span>
           </button>
         )}
       </div>

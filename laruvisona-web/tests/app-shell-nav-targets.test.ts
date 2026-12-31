@@ -109,16 +109,15 @@ test('見張りが、本当に見つけられること', () => {
   // 1行返すだけの page.tsx でも、中身まで見に行けているか。
   assert.ok(wearsShell('app/laruHP/booking/schedule/page.tsx'), '1段先を見に行けていない');
   // 着ていない画面を、着ていると言わないこと（全画面の編集画面は着ない側）
-  assert.ok(!wearsShell('app/laruHP/edit/page.tsx'), '着ていないのに着ていると言う');
+  assert.ok(!wearsShell('app/laruHP/builder/page.tsx'), '着ていないのに着ていると言う');
 });
 
 test('全画面の編集画面は、着ない側のままにする', () => {
-  // 制作スタジオ・ビルダー・スマホ編集は、道しるべを畳んで作る画面。
+  // 制作スタジオ・ビルダーは、道しるべを畳んで作る画面。
   // ここに骨組みを着せると、作る場所が狭くなる。意図してこうしてある。
   for (const file of [
     'app/laruHP/studio/page.tsx',
     'app/laruHP/builder/page.tsx',
-    'app/laruHP/edit/page.tsx',
   ]) {
     assert.ok(!wearsShell(file), `${file} が骨組みを着ている`);
     // ただし戻る道は要る。道しるべが無いぶん、自前で持つこと。

@@ -47,9 +47,9 @@ test('公開は、はじめての1回だけ知らせる', () => {
   assert.match(route, /idempotencyKey: `laruhp-site-published-\$\{id\}`/);
 });
 
-test('決済のあとは、作りかけのサイトへ戻す', () => {
+test('決済のあとは、作りかけのサイトの制作スタジオへ戻す', () => {
   const route = readFileSync(new URL('../app/api/stripe/checkout/route.ts', import.meta.url), 'utf8');
-  assert.match(route, /\/laruHP\/builder\?siteId=\$\{ownedSiteId\}&payment=success/);
+  assert.match(route, /\/laruHP\/studio\?siteId=\$\{ownedSiteId\}&step=edit&payment=success/);
 });
 
 test('計測の署名鍵が無くても、顧客の公開サイトは出す', () => {

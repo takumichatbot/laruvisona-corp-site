@@ -395,14 +395,15 @@ export default function ContactsPage() {
               const id = el.getAttribute('data-contact-id');
               if (id) { setFlashId(id); setTimeout(() => setFlashId(null), 1200); }
             }}
-            className="bg-sky-700 text-white text-[11px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 hover:bg-sky-600 transition-colors"
+            className="max-[359px]:hidden bg-sky-700 text-white text-[11px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 hover:bg-sky-600 transition-colors"
           >未読 {unreadCount}</button>
         )}
         
         <div className="relative flex-shrink-0">
           <button onClick={exportCsv} disabled={filtered.length === 0}
             className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border transition-colors disabled:opacity-30 disabled:cursor-not-allowed flex items-center gap-1 ${exportDone ? 'bg-green-50 border-green-200 text-green-600' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
-            {exportDone ? '保存しました' : filtered.length < contacts.length ? `しぼった ${filtered.length} 件を表で保存（CSV）` : '表で保存（CSV）'}
+            {/* 狭い画面では「表で保存」だけ（題の「問い合わせ」が切れるため） */}
+            {exportDone ? '保存しました' : <span>{filtered.length < contacts.length && <span className="hidden sm:inline">{`しぼった ${filtered.length} 件を`}</span>}表で保存<span className="hidden sm:inline">（CSV）</span></span>}
           </button>
         </div></>}
     >
