@@ -29,7 +29,7 @@ public class LaruDevicePlugin extends Plugin {
 
     @PluginMethod
     public void shown(PluginCall call) {
-        MainActivity.shown = true;
+        if (getActivity() instanceof MainActivity) getActivity().runOnUiThread(((MainActivity) getActivity())::uncover);
         call.resolve();
     }
 

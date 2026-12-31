@@ -17,7 +17,7 @@
 
 
     <!-- 起動の画面（2026-12-31）：白地にマーク。大きさと位置は、アプリの画面の側（index.html の #boot）と同じ。
-         いつまで出すかは MainActivity（はじめの画面が出るまで）。values-v33 で、通知から開いたときもマークを出す -->
+         このあと、はじめの画面が出るまでは、同じ絵を MainActivity が重ねておく。values-v33 で、通知から開いたときもマークを出す -->
     <style name="LaruStart" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#FFFFFF</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/laru_start_mark</item>

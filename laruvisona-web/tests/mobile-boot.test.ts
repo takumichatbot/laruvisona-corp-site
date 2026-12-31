@@ -42,8 +42,9 @@ test('端末の側は、画面の側の合図（laruStart・LaruDevice.shown）�
   assert.match(swift, /asyncAfter\(deadline: \.now\(\) \+ 6\)/);
   assert.match(device, /messageHandlers\?\.laruStart/);
   assert.match(java, /START_WAIT_MS = 6000/);
-  assert.match(java, /!shown && SystemClock\.uptimeMillis\(\) < until/);
-  assert.match(plugin, /public void shown\(PluginCall call\) \{\n        MainActivity\.shown = true;/);
+  assert.match(java, /postDelayed\(this::uncover, START_WAIT_MS\)/);
+  assert.match(java, /R\.drawable\.laru_start_mark[\s\S]*Math\.round\(288 \* /);
+  assert.match(plugin, /public void shown\(PluginCall call\) \{\n        if \(getActivity\(\) instanceof MainActivity\) getActivity\(\)\.runOnUiThread\(\(\(MainActivity\) getActivity\(\)\)::uncover\);/);
   assert.match(device, /LaruDevice\.shown\(\)/);
 });
 
