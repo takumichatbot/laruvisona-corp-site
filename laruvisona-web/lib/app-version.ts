@@ -7,5 +7,5 @@
 export type AppVersionInfo = { latest: string; min: string; url: string };
 export const APP_VERSIONS: { ios: AppVersionInfo; android: AppVersionInfo } = {
   ios: { latest: '1.0', min: '1.0', url: 'https://apps.apple.com/jp/app/id6846971432' },
-  android: { latest: '1.0.2', min: '1.0.1', url: 'https://play.google.com/store/apps/details?id=jp.laruvisona.laru' },
+  android: { latest: '1.0.3', min: '1.0.1', url: 'https://play.google.com/store/apps/details?id=jp.laruvisona.laru' },
 };

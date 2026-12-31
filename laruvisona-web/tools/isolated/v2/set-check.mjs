@@ -110,6 +110,16 @@ await check('設定・ダッシュボード・アプリの API に、セット�
   const s = await p.evaluate(() => fetch('/api/account/status').then((r) => r.json())); eq([s.plan_label, s.effective_plan, s.billing_source], ['法人向けセット（スタンダード）', 'hp-bot-seo', 'stripe'], 'アプリの API');
   await p.goto(`${API}/laruHP/plans`); await p.getByText('いまは「法人向けセット（スタンダード）」をご契約中です').waitFor(); eq(await p.getByText('ご利用中', { exact: true }).count(), 0, '1 つずつのプランは「ご利用中」にしない');
 });
+await check('ダッシュボード：電話の番号の用意がまだなら、知らせて、larubot の用意の画面へ。払うと変わる・件数は、larubot が返しはじめたら出る', async () => {
+  const at = async () => { await p.goto(`${API}/laruHP/dashboard`); await p.getByText('法人向けセット（スタンダード）').first().waitFor(); await settle(); await p.waitForTimeout(600); return p.getByTestId('set-call'); };
+  eq(await (await at()).count(), 0, '知らせることが無いときは、何も出さない');
+  await json(`${LARUBOT}/__test/hp/number-fee`, { cid: A, state: 'due' }); let el = await at(); await el.waitFor();
+  is(/電話の番号の用意が、まだ始まっていません。\s*番号を用意する（用意代は、はじめの 1 回だけ 1,100円・税込）/.test(await el.innerText()), await el.innerText()); eq(await el.getByRole('link', { name: '番号を用意する' }).getAttribute('href'), 'https://larubot.tokyo/call-next/start', '行き先');
+  await el.scrollIntoViewIfNeeded(); await shot('06b-dashboard-number', { fullPage: false });
+  await json(`${LARUBOT}/__test/hp/number-fee`, { cid: A, state: 'paid' }); await json(`${LARUBOT}/__test/app-data`, { setCalls: { included: 130, used: 141, period_end: '2027-02-27T14:59:59Z' } }); el = await at(); await el.waitFor(); const said = await el.innerText();
+  is(/電話の受付: 141 件（2月27日まで）。含む 130 件を 11 件こえました。こえた分は、1 件 88円（税込）です/.test(said) && /電話の番号を用意しています/.test(said) && !/まだ始まっていません/.test(said), said); await el.scrollIntoViewIfNeeded(); await shot('06c-dashboard-calls', { fullPage: false });
+  await json(`${LARUBOT}/__test/hp/number-fee`, { cid: A, state: null }); await json(`${LARUBOT}/__test/app-data`, { setCalls: { included: 130, used: 12, period_end: '2027-02-27T14:59:59Z' } }); is(/電話の受付: 12 \/ 130 件（2月27日まで）$/.test((await (await at()).innerText()).trim()), '含む件数の中'); await json(`${LARUBOT}/__test/app-data`, { setCalls: null });
+});
 await check('変える：同じセットは押せない。小さいほうへは、いつからできるか。大きいほうへは、確かめてから替わる', async () => {
   await open(A); is((await p.locator('.so-sets label', { hasText: 'スタンダード' }).innerText()).includes('ご契約中'), 'ご契約中'); is(await pay.isDisabled(), '同じセット');
   await p.locator('#so-agree').check(); await choose('ライト'); await p.getByText('最低のご契約期間の途中です').waitFor(); is(await pay.isDisabled(), '小さいほうは押せない'); await shot('07-smaller');

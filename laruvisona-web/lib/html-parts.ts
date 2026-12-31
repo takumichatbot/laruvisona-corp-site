@@ -133,8 +133,10 @@ export function renderSteps(d: Data): string {
  */
 export function linkifyInfo(escaped: string): string {
   // URL は、空白・かっこ・句読点・（escape された）引用符や不等号の手前まで
-  const pattern = /(https?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s（）「」、。])+)|([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)|((?<![0-9-])0\d{1,4}-\d{1,4}-\d{3,4}(?![0-9-]))/g;
-  return escaped.replace(pattern, (whole, link: string | undefined, mail: string | undefined, tel: string | undefined) => {
+  // 電話番号の手前の字（長い番号の途中かどうか）は、下で見る。正規表現の「手前を見る書き方」（?<! など）は使わない：
+  // iOS 16.3 までの端末では、その 1 つがあるだけで画面のコード全体を読めず、LARU アプリも制作スタジオも開かない（2026-12-31 に見つけた）
+  const pattern = /(https?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s（）「」、。])+)|([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)|(0\d{1,4}-\d{1,4}-\d{3,4}(?![0-9-]))/g;
+  return escaped.replace(pattern, (whole, link: string | undefined, mail: string | undefined, tel: string | undefined, at: number) => {
     if (link) {
       // 文の終わりの記号（. , ) など）は、URL に入れない
       const tail = /[.,;:!?)\]]+$/.exec(link)?.[0] ?? '';
@@ -143,7 +145,7 @@ export function linkifyInfo(escaped: string): string {
       return href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${body}</a>${tail}` : whole;
     }
     if (mail) return `<a href="mailto:${mail}">${mail}</a>`;
-    if (tel) return `<a href="tel:${tel.replace(/-/g, '')}">${tel}</a>`;
+    if (tel && !/[0-9-]/.test(escaped.charAt(at - 1))) return `<a href="tel:${tel.replace(/-/g, '')}">${tel}</a>`;
     return whole;
   });
 }

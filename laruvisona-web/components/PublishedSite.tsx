@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef } from 'react';
+import { WAKE_JS } from '@/lib/page-wake';
 
 // 公開HP（published_html）を描画し、内部の <script> を「ちょうど1回」実行する。
 //
@@ -11,6 +12,7 @@ import { useEffect, useRef } from 'react';
 //   1) SSR/初期描画では <script> を実行されない type に変換しておく（パース時実行を防ぐ）
 //   2) マウント後に useEffect で本物の <script> に作り直して実行（必ず1回・順序通り）
 // これで「直接アクセス」「クライアント遷移」どちらでも確実に1回だけ動く。
+//   3) React が動き出せない端末（古い iPhone など）・読み込めなかったときは、下の小さなコード（lib/page-wake.ts）が代わりに起こす
 
 function inertize(html: string): string {
   return html.replace(/<script\b([^>]*)>/gi, (_m, attrs: string) => {
@@ -71,12 +73,15 @@ export default function PublishedSite({ html, style }: { html: string; style?: R
   // laru-published: この中の書体は顧客の設定が決める。
   // アプリ側の h1〜h4 の指定が顧客の見出しを上書きしないようにするための目印。
   return (
-    <div
-      ref={ref}
-      className="laru-published"
-      suppressHydrationWarning
-      dangerouslySetInnerHTML={{ __html: inertize(html) }}
-      style={style}
-    />
+    <>
+      <div
+        ref={ref}
+        className="laru-published"
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: inertize(html) }}
+        style={style}
+      />
+      <script dangerouslySetInnerHTML={{ __html: WAKE_JS }} />
+    </>
   );
 }

@@ -28,6 +28,7 @@ import { siteSlugProblem, isAutoSiteSlug, cleanSiteSlugInput } from '@/lib/site-
 import { industryName, tradeOf } from '@/lib/industries';
 import { BlogEntry } from '@/components/affiliate/Entry';
 import { Cut } from '@/components/Cut';
+import SetCall from '@/components/sets/SetCall';
 
 interface SiteSettings {
   larubot?: boolean;
@@ -2386,6 +2387,7 @@ export default function DashboardPage() {
                   /* 法人向けのセット：電話・チャット・記事の中身は、LARUbot の画面で見る（回数や本数は、セットごとに違う） */
                   <>
                     <div>電話（LARU CALL）・AIチャット（LARUbot）・記事（LARU SEO）: セットに入っています</div>
+                    <SetCall />
                     <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1">
                       <a href="https://larubot.tokyo/dashboard" target="_blank" rel="noopener noreferrer" className="text-sky-700 underline">電話・チャット・記事の画面を開く</a>
                       <Link href="/laruHP/set" className="text-gray-500 underline">セットの変更</Link>

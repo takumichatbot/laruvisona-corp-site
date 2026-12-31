@@ -184,7 +184,7 @@ test('表（会社概要・メニュー）：内容のある項目だけ。電�
 test('押せる形にするもの：電話番号（市外局番から）・メール・https の URL だけ。日付・郵便番号・金額は、そのまま', () => {
   const link = (t: string) => linkifyInfo(escapeHtml(t));
   assert.equal(link('0120-000-000 / 090-1234-5678'), '<a href="tel:0120000000">0120-000-000</a> / <a href="tel:09012345678">090-1234-5678</a>');
-  for (const same of ['設立 2020-04-01', '〒174-0072 東京都板橋区', '資本金 1,000万円', 'TEL:0312345678', '受付番号 100-200-3000']) assert.equal(link(same), same);
+  for (const same of ['設立 2020-04-01', '〒174-0072 東京都板橋区', '資本金 1,000万円', 'TEL:0312345678', '受付番号 100-200-3000', '受付番号 5-03-1234-5678', '1203-1234-5678', '03-1234-5678-9']) assert.equal(link(same), same);
   assert.equal(link('https://example.jp/a?b=1&c=2 を見てください。'), '<a href="https://example.jp/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">https://example.jp/a?b=1&amp;c=2</a> を見てください。');
   assert.equal(link('公式（https://example.jp/）です'), '公式（<a href="https://example.jp/" target="_blank" rel="noopener noreferrer">https://example.jp/</a>）です');
   assert.equal(link('"https://example.jp".'), '&quot;<a href="https://example.jp" target="_blank" rel="noopener noreferrer">https://example.jp</a>&quot;.');

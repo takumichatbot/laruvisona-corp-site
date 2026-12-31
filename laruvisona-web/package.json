@@ -13,6 +13,13 @@
     "seo:indexnow": "node scripts/submit-indexnow.mjs",
     "check:production": "node scripts/check-laruhp-production.mjs"
   },
+  "browserslist": [
+    "chrome 100",
+    "edge 100",
+    "firefox 100",
+    "safari 15",
+    "ios_saf 15.0-15.1"
+  ],
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.2",
     "@apple/app-store-server-library": "^3.1.0",
