@@ -10,6 +10,7 @@ import {
   AppFail, doPath, fieldError, invalid, isUuid, notFound, oneLine, shortTime, tokyoYmd, toScreen, vBool, vText,
   type Action, type Block, type Field, type Row, type Screen,
 } from '../wire';
+import { AI_POST_LIMIT } from '@/lib/ai-post-count';
 import { loadSite, planOf, siteIdOf, siteSummary } from './common';
 import { placeNote } from './place';
 import { widePhoto } from './photo-source';
@@ -21,7 +22,7 @@ type Post = {
   published: boolean | null; published_at: string | null; scheduled_at: string | null; created_at: string | null; updated_at: string | null;
 };
 /** AI記事生成を使えるプランと、月の件数（app/api/ai/blog-generate と同じ） */
-const AI_MONTHLY: Record<string, number> = { 'hp-bot-seo': 20, agency: 100 };
+const AI_MONTHLY = AI_POST_LIMIT;
 const SHORT = 300;
 /** 本文を、見えるまま（見出し・太字・箇条書き・写真）直せる欄にする版。前の版のアプリでは、いままでの文字だけの欄 */
 const rich = (e: Env) => (e.ver ?? 1) >= AFF_VER;
@@ -57,14 +58,14 @@ async function listScreen(e: Env): Promise<Screen> {
   const aiPlan = !!AI_MONTHLY[plan.plan ?? ''];
   const blocks: Block[] = [];
   const top: Action[] = [];
-  if (write) top.push({ label: '新規投稿', style: 'primary', open: toScreen('hp.post', { site: site.id, id: 'new' }) });
+  if (write) top.push({ label: '記事を書く', style: 'primary', open: toScreen('hp.post', { site: site.id, id: 'new' }) });
   if (write && aiPlan) {
-    top.push({ label: 'AI記事生成', method: 'POST', path: doPath('blog.generate', { site: site.id }), ai: true,
+    top.push({ label: 'AI に下書きを頼む', method: 'POST', path: doPath('blog.generate', { site: site.id }), ai: true,
       input: [{ key: 'keyword', label: 'ねらうキーワード（任意）', type: 'text', max: 120, placeholder: '例：渋谷 美容室 髪質改善', help: '空のままなら、サイトの内容から AI が決めます。下書きとして保存します（公開はしません）。' }] });
   }
   if (top.length) blocks.push({ type: 'buttons', items: top });
   blocks.push(...placeNote(e, site, 'news'));
-  if (write && !aiPlan) blocks.push({ type: 'note', tone: 'info', text: 'AI記事生成は、HP + Bot + SEOプラン以上で使えます。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
+  if (write && !aiPlan) blocks.push({ type: 'note', tone: 'info', text: 'AI に記事の下書きを頼めるのは、HP + Bot + SEO プラン以上です。', action: { label: 'プランを見る', open: { plans: 'hp' } } });
   const items: Row[] = shown.map((p) => {
     const len = (p.content ?? '').length;
     const acts: Action[] = [];
@@ -73,7 +74,7 @@ async function listScreen(e: Env): Promise<Screen> {
         ? { label: '未公開に戻す', method: 'POST', path: doPath('blog.publish', { site: site.id, id: p.id, to: 'draft' }) }
         : { label: '公開する', method: 'POST', path: doPath('blog.publish', { site: site.id, id: p.id, to: 'published' }) });
       acts.push({ label: '削除', style: 'danger', method: 'DELETE', path: doPath('blog.delete', { site: site.id, id: p.id }),
-        confirm: { title: 'この投稿を削除しますか？', text: '削除した投稿は元に戻せません。', ok: '削除する' } });
+        confirm: { title: 'この記事を削除しますか？', text: '削除した記事は、元に戻せません。', ok: '削除する' } });
     }
     return {
       id: p.id, title: p.title || '（タイトルなし）',
@@ -88,7 +89,7 @@ async function listScreen(e: Env): Promise<Screen> {
     type: 'list', id: 'posts', items,
     filters: [{ key: 'status', label: '公開の状態', value: status, options: [{ value: '', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '未公開' }] }],
     counts: { all: posts.length, published: posts.filter((p) => p.published).length },
-    empty: posts.length ? '条件に合う投稿は、ありません。' : '投稿がありません。「新規投稿」から記事を作成してください。公開すると、サイトの「お知らせ・記事の一覧」にならびます。',
+    empty: posts.length ? '条件に合う記事は、ありません。' : '記事は、まだありません。「記事を書く」から始められます。公開すると、サイトの「お知らせ・記事の一覧」にならびます。',
   });
   return { screen: 'hp.blog', title: 'ブログ', sub: site.name, blocks };
 }
@@ -126,10 +127,10 @@ async function postScreen(e: Env): Promise<Screen> {
   if (p && rich(e)) blocks.push(...await cardsOfPost(e, site, p.id, editable));
   if (p && admin) {
     blocks.push({ type: 'buttons', items: [{ label: '削除', style: 'danger', method: 'DELETE', path: doPath('blog.delete', { site, id: p.id }), then: 'back',
-      confirm: { title: 'この投稿を削除しますか？', text: '削除した投稿は元に戻せません。', ok: '削除する' } }] });
+      confirm: { title: 'この記事を削除しますか？', text: '削除した記事は、元に戻せません。', ok: '削除する' } }] });
   }
   return {
-    screen: 'hp.post', title: creating ? '新規投稿' : '投稿の編集',
+    screen: 'hp.post', title: creating ? '記事を書く' : '記事を直す',
     sub: p ? `${p.published ? '公開中' : '未公開'}・最後の保存 ${shortTime(p.updated_at ?? p.created_at)}` : undefined,
     blocks,
   };
@@ -233,7 +234,7 @@ const ops: Module['ops'] = {
       if (keyword.length > 120) throw fieldError('keyword', '120 字までです。');
       const r = await e.api('POST', '/api/ai/blog-generate', { siteId: site.id, save: true, ...(keyword ? { keyword } : {}) });
       if (r.status === 429 && r.data?.upgradeRequired) throw new AppFail(429, typeof r.data.error === 'string' ? r.data.error : '今月、AI で作れる記事の数を使いきりました。', { code: 'limit_reached' });
-      const d = need(r, 'AI記事の生成に失敗しました');
+      const d = need(r, 'AI が記事を書けませんでした');
       const id = d.postId;
       return { message: `「${oneLine(d.title, 30)}」を下書き保存しました`, ...(isUuid(id) ? { open: toScreen('hp.post', { site: site.id, id }) } : {}) };
     },

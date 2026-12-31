@@ -86,7 +86,7 @@ test('止まった理由と、やり直す道を出す', () => {
     const src = bareSource(read(file));
     assert.match(src, /setLoadError\('読み込めませんでした/, `${file}: 理由を出していない`);
     assert.match(src, /\{loadError && \(/, `${file}: 画面に出していない`);
-    assert.match(src, /再読み込み/, `${file}: やり直す道が無い`);
+    assert.match(src, /もう一度読み込む/, `${file}: やり直す道が無い`);
     assert.match(src, /role="alert"/, `${file}: 読み上げに乗らない`);
   }
 });

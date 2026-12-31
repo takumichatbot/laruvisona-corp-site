@@ -46,11 +46,11 @@ test('begin_checkout: Stripe へ移る直前だけ（別ドメインへ渡す前
   assert.ok(body.indexOf('trackBeginCheckout(') > body.indexOf('if (data.url)'), 'Stripe URL を得る前に送っている');
   assert.ok(!/track\('begin_checkout'/.test(plans));
   // 決済を始める全ての画面で、Stripe へ移る行に計測が付いている
-  for (const p of ['app/laruHP/dashboard/DashboardClient.tsx', 'app/laruHP/builder/page.tsx']) {
+  for (const p of ['app/laruHP/dashboard/DashboardClient.tsx', 'components/home/PlanModals.tsx', 'app/laruHP/builder/page.tsx']) {
     const s = read(p);
     // 決済APIを呼ぶ箇所の数 = Stripe へ移る箇所の数（契約管理ポータルへの移動は別物なので数えない）
     const redirects = (s.match(/fetch\('\/api\/stripe\/checkout'/g) || []).length;
-    const tracked = (s.match(/trackBeginCheckout\([^)]*\); window\.location\.href = (d|data|checkoutData)\.url/g) || []).length;
+    const tracked = (s.match(/trackBeginCheckout\([^)]*\); window\.location\.href = (d|data|next|checkoutData)\.url/g) || []).length;
     assert.equal(tracked, redirects, `${p}: 計測の無い決済リダイレクトがある`);
   }
 });

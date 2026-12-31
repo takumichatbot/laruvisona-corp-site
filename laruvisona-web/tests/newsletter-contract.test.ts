@@ -85,7 +85,7 @@ test('A/B配信は一度の要求で分割し、成功したメールだけを�
   assert.doesNotMatch(api, /sent \+= batch\.length/);
   assert.match(api, /List-Unsubscribe-Post/);
   const page = fs.readFileSync(new URL('../app/laruHP/newsletter/page.tsx', import.meta.url), 'utf8');
-  const handler = page.slice(page.indexOf('const handleSend'), page.indexOf('const filtered'));
+  const handler = page.slice(page.indexOf('const handleSend'), page.indexOf('const close'));
   assert.equal((handler.match(/fetch\('\/api\/newsletter\/send'/g) || []).length, 1);
   assert.match(handler, /subjectB: abTestMode/);
   assert.match(handler, /segment: sendSegment/);

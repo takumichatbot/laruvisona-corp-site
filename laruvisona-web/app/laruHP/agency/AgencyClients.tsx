@@ -112,7 +112,7 @@ export default function AgencyClients({ data, sites, reload, onDetail, canEdit }
         <div className="min-w-0 flex-1 basis-52">
           <p className="text-sm font-semibold text-gray-900 break-words">{s.name}</p>
           <p className="text-xs text-gray-500">
-            {[!client && s.client.name ? s.client.name : null, s.published ? '公開中' : '下書き', `訪問 ${n(s.view_count)}`, `問い合わせ ${n(s.contacts.total)}`].filter(Boolean).join('・')}
+            {[!client && s.client.name ? s.client.name : null, s.published ? '公開中' : '非公開', `訪問 ${n(s.view_count)}`, `問い合わせ ${n(s.contacts.total)}`].filter(Boolean).join('・')}
             {s.contacts.unread > 0 && <b className="text-sky-700">（未読 {n(s.contacts.unread)}）</b>}
           </p>
         </div>
@@ -243,7 +243,7 @@ export default function AgencyClients({ data, sites, reload, onDetail, canEdit }
           <h2 id="agency-own" className="text-sm font-bold text-gray-900 mb-2">まだ分けていないサイト{own.length ? `（${n(own.length)}）` : ''}</h2>
           <div className="bg-white border border-gray-200 rounded-2xl px-5 py-2">
             {ownShown.length ? <ul>{ownShown.map((s) => siteRow(s, self))}</ul>
-              : <p className="text-sm text-gray-500 py-6 text-center">{own.length ? '当てはまるサイトはありません。' : 'サイトはまだありません。右上の「新規クライアントサイト」から作れます。'}</p>}
+              : <p className="text-sm text-gray-500 py-6 text-center">{own.length ? '当てはまるサイトはありません。' : 'サイトはまだありません。右上の「お客さまのサイトを作る」から作れます。'}</p>}
           </div>
         </section>
       )}

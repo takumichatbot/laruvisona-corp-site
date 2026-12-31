@@ -19,7 +19,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 export const dynamic = 'force-dynamic';
 
 const COLUMNS = 'id, name, slug, custom_domain, user_id, company_public_id, settings_json, blocks_json';
-const gone = () => NextResponse.json({ error: 'Not found' }, { status: 404 });
+const gone = () => NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 const BLOCK = /^[^\u0000-\u001f]{1,200}$/;
 
 async function answer(ctx: HpContext, cid: string, id: string, block: string) {

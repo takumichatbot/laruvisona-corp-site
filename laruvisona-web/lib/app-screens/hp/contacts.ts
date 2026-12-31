@@ -5,12 +5,13 @@
 */
 import { customerItems, followOver } from '@/lib/contact-contract';
 import { REPLY_STATUS, replyFailed, repliesOf } from '@/lib/contact-replies';
+import { REPLY_LIMIT, replyTemplates } from '@/lib/reply-templates';
 import { rosterApp, rosterPersonApp, rosterRows, type RosterSeen } from '@/lib/roster';
 import { linkedInbox } from '@/lib/site-form';
 import { canWrite, isAdmin, need, type Env, type Module, type OpEnv } from '../registry';
 import {
   doPath, invalid, isUuid, notFound, oneLine, shortTime, toScreen, vList, vText,
-  type Action, type Block, type Row, type Screen,
+  type Action, type Block, type Field, type Row, type Screen,
 } from '../wire';
 import { anySite, listSites, siteIdOf } from './common';
 
@@ -27,11 +28,6 @@ export type Contact = {
 export const STATUS_LABEL: Record<CrmStatus, string> = { new: '新規', in_progress: '対応中', done: '完了', lost: '失注' };
 const STATUS_TONE: Record<CrmStatus, 'solid' | 'soft' | 'line'> = { new: 'solid', in_progress: 'soft', done: 'line', lost: 'line' };
 export const PRESET_TAGS = ['見込み客', '既存顧客', 'VIP', '要フォロー', 'クレーム', '提携候補'];
-export const REPLY_TEMPLATES = [
-  { label: '初回返信', value: 'お問い合わせいただきありがとうございます。内容を確認しご連絡いたします。' },
-  { label: '予約確定', value: 'ご予約いただきありがとうございます。日時を確定しました。ご不明な点はお気軽にご連絡ください。' },
-  { label: 'フォロー', value: '先日はお問い合わせいただきありがとうございました。その後いかがでしょうか？' },
-];
 const EXTRA_LABEL: Record<string, string> = {
   owner_email_status: 'お店への通知メール',
   customer_email_status: 'お客さまへの自動返信',
@@ -99,7 +95,7 @@ function rowOf(c: Contact, site: string, now: Date): Row {
     title: c.name?.trim() || '（お名前なし）',
     sub: [c.type === 'booking' ? '予約' : null, oneLine(c.message, 70) || null].filter(Boolean).join('・') || undefined,
     meta: shortTime(c.created_at),
-    badge: late ? { text: 'フォロー期限', tone: 'solid' } : { text: STATUS_LABEL[st], tone: STATUS_TONE[st] },
+    badge: late ? { text: '連絡する日', tone: 'solid' } : { text: STATUS_LABEL[st], tone: STATUS_TONE[st] },
     unread: c.read === false,
     open: toScreen('hp.contact', { site, id: c.id }),
   };
@@ -137,7 +133,7 @@ async function listScreen(e: Env): Promise<Screen> {
       { label: '新規', value: String(all.filter((c) => statusOf(c) === 'new').length), ...only({ status: 'new' }) },
       { label: '対応中', value: String(all.filter((c) => statusOf(c) === 'in_progress').length), ...only({ status: 'in_progress' }) },
       // 名簿を使う会社：連絡する日は、名簿にある（HP に残っている分があるときだけ出す）
-      ...(roster && !due ? [] : [{ label: 'フォロー期限', value: String(due), ...(due ? only({ follow: 'due' }) : {}) }]),
+      ...(roster && !due ? [] : [{ label: '連絡する日', value: String(due), ...(due ? only({ follow: 'due' }) : {}) }]),
     ] });
   }
   blocks.push({
@@ -148,7 +144,7 @@ async function listScreen(e: Env): Promise<Screen> {
     filters: [
       { key: 'status', label: '対応状態', value: status, options: [{ value: '', label: 'すべての状態' }, ...statesFor(!roster || all.some((c) => statusOf(c) === 'lost'))] },
       { key: 'type', label: '種類', value: type, options: [{ value: '', label: 'すべて' }, { value: 'contact', label: '問い合わせ' }, { value: 'booking', label: '予約' }] },
-      ...(due ? [{ key: 'follow', label: 'フォロー', value: follow ? 'due' : '', options: [{ value: '', label: 'すべて' }, { value: 'due', label: `期限が来ている（${due}）` }] }] : []),
+      ...(due ? [{ key: 'follow', label: '連絡する日', value: follow ? 'due' : '', options: [{ value: '', label: 'すべて' }, { value: 'due', label: `日が来ている（${due}）` }] }] : []),
     ],
     empty: all.length ? '条件に合う問い合わせは、ありません。' : linked ? 'ここには、まだありません。予約と、メールで受け取るフォームに届いた分が、並びます。' : 'まだ問い合わせはありません。サイトのフォームから届くと、ここに並びます。',
     bulk,
@@ -173,10 +169,13 @@ const extraRows = (extra: Record<string, unknown>, delivery: boolean) => Object.
   const value = k === 'notification_at' || k === 'webhook_at' ? shortTime(String(v)) : EXTRA_VALUE[String(v)] ?? String(v);
   return value ? [{ label: EXTRA_LABEL[k] ?? k, value: value.slice(0, 1000) }] : [];
 });
+/** 返信の定型文（サイトごと。Web の画面と同じもの）。読めないときは、はじめの 3 つ */
+const siteReplies = async (e: Env, site: string) => replyTemplates((await listSites(e)).find((s) => s.id === site)?.settings_json);
+
 async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<Screen> {
   const site = siteIdOf(e);
-  const c = await contactOf(e, site, e.params.id);
   const write = canWrite(e.ctx);
+  const [c, texts] = await Promise.all([contactOf(e, site, e.params.id), write ? siteReplies(e, site).catch(() => replyTemplates(null)) : []]);
   // 開いたら既読にする（Web の画面と同じ）。できなくても、画面は出す
   if (c.read === false && write) {
     const r = await e.api('PATCH', '/api/contacts', { id: c.id, read: true }, { ownCompany: true });
@@ -188,7 +187,7 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
   const tags = Array.from(new Set([...(c.crm_tags ?? []), ...PRESET_TAGS]));
   const blocks: Block[] = [];
   if (warning) blocks.push({ type: 'note', tone: 'warn', text: warning });
-  if (overdue(c, e.now)) blocks.push({ type: 'note', tone: 'warn', text: `フォローの期限（${shortTime(c.crm_followup_at)}）が来ています。` });
+  if (overdue(c, e.now)) blocks.push({ type: 'note', tone: 'warn', text: `次に連絡する日（${shortTime(c.crm_followup_at)}）が来ています。` });
   if (opts.summary) blocks.push({ type: 'note', tone: 'info', title: 'AI の要約', text: opts.summary });
   blocks.push({
     type: 'kv', rows: [
@@ -212,12 +211,13 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
   if (write && c.email) {
     reply.push({
       label: 'メールで返信する', style: 'primary', method: 'POST', path: doPath('contacts.reply', { site, id: c.id }),
-      input: [{ key: 'message', label: `${c.name?.trim() || 'お客さま'} さんへの返信`, type: 'textarea', required: true, max: 5000, suggest: REPLY_TEMPLATES,
+      input: [{ key: 'message', label: `${c.name?.trim() || 'お客さま'} さんへの返信`, type: 'textarea', required: true, max: 5000, suggest: texts.map((t) => ({ label: t.label, value: t.body })),
         help: `${c.email} へ、ログイン中のメールアドレスを返信先にして送ります。` }],
     });
   }
   if (c.phone) reply.push({ label: '電話をかける', open: { tel: c.phone } });
   if (write && (c.message ?? '').trim().length >= 10) reply.push({ label: 'AI で要約する', method: 'POST', path: doPath('contacts.summarize', { site, id: c.id }), ai: true });
+  if (write && c.email) reply.push({ label: '返信の定型文を直す', open: toScreen('hp.contacts.replies', { site }) });
   if (reply.length) blocks.push({ type: 'buttons', items: reply });
   // お客さまの名簿：その方の、いまの段階・タグ・次に連絡する日と、名簿で開くボタン（読めなくても、ボタンは出す）
   if (c.roster) {
@@ -238,7 +238,7 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
         { key: 'crm_status', label: '対応状態', type: 'select', value: st, required: true, options: Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label })) },
         { key: 'crm_tags', label: 'タグ', type: 'multi', value: c.crm_tags ?? [], options: tags.map((t) => ({ value: t, label: t })) },
         { key: 'crm_note', label: 'メモ', type: 'textarea', value: c.crm_note ?? '', max: 10000, placeholder: '対応の内容・次にすること' },
-        { key: 'crm_followup_at', label: 'フォロー日時', type: 'datetime', value: toIso(c.crm_followup_at), help: 'この日時を過ぎると、一覧に「フォロー期限」と出ます。' },
+        { key: 'crm_followup_at', label: '次に連絡する日時', type: 'datetime', value: toIso(c.crm_followup_at), help: 'この日時を過ぎると、一覧に「連絡する日」と出ます。' },
       ],
       submit: { label: '保存する', method: 'PATCH', path: doPath('contacts.update', { site, id: c.id }) },
     });
@@ -250,6 +250,26 @@ async function contactScreen(e: Env, opts: { summary?: string } = {}): Promise<S
       confirm: { title: 'この問い合わせを削除しますか？', text: `${c.roster ? 'お客さまの名簿からも、この 1 件が消えます。' : ''}削除すると、元に戻せません。`, ok: '削除する' } }] });
   }
   return { screen: 'hp.contact', title: c.name?.trim() || '問い合わせ', sub: `${typeLabel(c)}・${shortTime(c.created_at)}`, blocks };
+}
+
+/** 返信の定型文：一覧・足す・直す・消す（「メールで返信する」を押したときに、上に並ぶ文） */
+async function repliesScreen(e: Env): Promise<Screen> {
+  const site = siteIdOf(e), write = canWrite(e.ctx), list = await siteReplies(e, site), full = list.length >= REPLY_LIMIT.count;
+  const fields = (t?: { label: string; body: string }): Field[] => [
+    { key: 'label', label: '名前', type: 'text', required: true, max: REPLY_LIMIT.label, value: t?.label ?? '', placeholder: '例：駐車場のご案内' },
+    { key: 'body', label: '文', type: 'textarea', required: true, max: REPLY_LIMIT.body, value: t?.body ?? '' },
+  ];
+  const put = (was?: string): Pick<Action, 'method' | 'path'> => ({ method: 'POST', path: doPath('contacts.reply-put', { site, ...(was ? { was } : {}) }) });
+  return { screen: 'hp.contacts.replies', title: '返信の定型文', blocks: [
+    { type: 'note', tone: 'info', text: '「メールで返信する」を押すと、入力欄のそばに並ぶ文です。ほかのスタッフも、パソコンの画面でも、同じものを使います。' },
+    { type: 'list', id: 'replies', empty: '定型文は、まだありません。',
+      items: list.map((t) => ({ id: t.label, title: t.label, sub: oneLine(t.body, 90), ...(write ? { actions: [
+        { label: '直す', ...put(t.label), input: fields(t) },
+        { label: '消す', style: 'danger' as const, method: 'POST' as const, path: doPath('contacts.reply-drop', { site, label: t.label }), confirm: { title: `「${t.label}」を消しますか？`, text: 'これまでに送った返信は、そのまま残ります。', ok: '消す' } },
+      ] } : {}) })),
+      ...(write && !full ? { add: { label: '定型文を足す', ...put(), input: fields() } } : {}) },
+    ...(full ? [{ type: 'note' as const, tone: 'info' as const, text: `定型文は ${REPLY_LIMIT.count} 個までです。使わないものを消すと、足せます。` }] : []),
+  ] };
 }
 
 /* ── 操作 ── */
@@ -311,6 +331,24 @@ const ops: Module['ops'] = {
       return { message: '返信を送りました。', screen: await contactScreen(e) };
     },
   },
+  'contacts.reply-put': {
+    method: 'POST',
+    async run(e) {
+      const site = siteIdOf(e), label = vText(e.values, 'label') ?? '', body = vText(e.values, 'body') ?? '';
+      if (!label.trim()) throw invalid('入力を確かめてください。', { label: '定型文の名前を入れてください。' });
+      if (!body.trim()) throw invalid('入力を確かめてください。', { body: '定型文にする文を入れてください。' });
+      need(await e.api('POST', `/api/sites/${site}/replies`, { op: 'put', label, body, ...(e.params.was ? { was: e.params.was } : {}) }), '保存できませんでした。もう一度お試しください。');
+      return { message: '保存しました。', screen: await repliesScreen(e) };
+    },
+  },
+  'contacts.reply-drop': {
+    method: 'POST',
+    async run(e) {
+      const site = siteIdOf(e);
+      need(await e.api('POST', `/api/sites/${site}/replies`, { op: 'drop', label: e.params.label ?? '' }), '消せませんでした。もう一度お試しください。');
+      return { message: '消しました。', screen: await repliesScreen(e) };
+    },
+  },
   'contacts.summarize': {
     method: 'POST',
     async run(e) {
@@ -340,6 +378,6 @@ export async function contactCounts(e: Env, site: string): Promise<{ total: numb
 }
 
 export const contactsModule: Module = {
-  screens: { 'hp.contacts': anySite('hp.contacts', '問い合わせ', listScreen), 'hp.contact': (e) => contactScreen(e) },
+  screens: { 'hp.contacts': anySite('hp.contacts', '問い合わせ', listScreen), 'hp.contact': (e) => contactScreen(e), 'hp.contacts.replies': repliesScreen },
   ops,
 };

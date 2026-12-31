@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { AlertTriangle, Check, RefreshCw, Search } from 'lucide-react';
 import { publishCompletion } from '@/lib/publish-result';
 import AppShell from '@/components/laruhp/AppShell';
+import { PageFail, PageWait } from '@/components/laruhp/PageWait';
 import { SCHEMA_TYPES, SCHEMA_TYPE_GROUPS, schemaTypeOf } from '@/lib/industry-schema';
 import { DAY_CODES, DAY_JA, formatHours, parseHours, type OpenHours } from '@/lib/opening-hours';
 import { buildJsonLd } from '@/lib/site-jsonld';
@@ -121,17 +122,17 @@ export default function SeoPage() {
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        showMsg((d as { error?: string }).error || '保存に失敗しました', 'error');
+        showMsg((d as { error?: string }).error || '保存できませんでした。もう一度お試しください。', 'error');
         return;
       }
       const patch = (prev: Site) => ({ ...prev, settings_json: { ...(prev.settings_json || {}), noIndex: !indexable } });
       setSites(prev => prev.map(x => x.id === selectedSite.id ? patch(x) : x));
       setSelectedSite(prev => prev ? patch(prev) : prev);
-      showMsg(indexable ? '検索に出す設定にしました。公開すると反映されます。' : '検索に出さない設定にしました。');
+      showMsg(indexable ? '検索の結果に出す設定にしました。公開し直すと、変わります。' : '検索の結果に出さない設定にしました。公開し直すと、変わります。');
       setNeedsRepublish(true);
       localStorage.setItem(REPUBLISH_KEY(selectedSite.id), '1');
     } catch {
-      showMsg('ネットワークエラーが発生しました', 'error');
+      showMsg('通信できませんでした。電波を確かめて、もう一度お試しください。', 'error');
     } finally {
       setSavingIndexable(false);
     }
@@ -155,7 +156,7 @@ export default function SeoPage() {
           loadFormFromSite(first);
         }
       } catch {
-        setError('データの読み込みに失敗しました。ページを再読み込みしてください。');
+        setError('読み込めませんでした。時間をおいて、もう一度お試しください。');
       } finally {
         setLoading(false);
       }
@@ -194,17 +195,17 @@ export default function SeoPage() {
       const res = await fetch(`/api/sites/${selectedSite.id}/publish`, { method: 'POST' });
       const d = await res.json() as { error?: string; message?: string; versionSaved?: boolean; warning?: string };
       if (res.ok) {
-        const completion = publishCompletion(d, '再公開しました。SEO設定が反映されました。');
+        const completion = publishCompletion(d, '公開し直しました。入れた内容が、サイトに出ています。');
         showMsg(completion.message, completion.warning ? 'error' : 'success');
         setNeedsRepublish(false);
         localStorage.removeItem(REPUBLISH_KEY(selectedSite.id));
       } else if (res.status === 403) {
-        showMsg(d.message || 'サブスクリプションが必要です', 'error');
+        showMsg(d.message || 'サイトを公開するには、プランのご契約が必要です。', 'error');
       } else {
-        showMsg(d.error || '再公開に失敗しました', 'error');
+        showMsg(d.error || '公開し直せませんでした。もう一度お試しください。', 'error');
       }
     } catch {
-      showMsg('ネットワークエラーが発生しました', 'error');
+      showMsg('通信できませんでした。電波を確かめて、もう一度お試しください。', 'error');
     }
     setRepublishing(false);
   };
@@ -244,10 +245,10 @@ export default function SeoPage() {
         ok = true;
       } else {
         const d = await res.json().catch(() => ({}));
-        showMsg((d as { error?: string }).error || '保存に失敗しました', 'error');
+        showMsg((d as { error?: string }).error || '保存できませんでした。もう一度お試しください。', 'error');
       }
     } catch {
-      showMsg('ネットワークエラーが発生しました', 'error');
+      showMsg('通信できませんでした。電波を確かめて、もう一度お試しください。', 'error');
     }
     setSaving(false);
     return ok;
@@ -260,14 +261,14 @@ export default function SeoPage() {
     setSavingVerify(true);
     try {
       const res = await fetch(`/api/sites/${selectedSite.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings_patch: { googleSiteVerification: code } }) });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || '保存できませんでした');
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || '保存できませんでした。もう一度お試しください。');
       const patch = (x: Site) => ({ ...x, settings_json: { ...(x.settings_json || {}), googleSiteVerification: code } });
       setSites(prev => prev.map(x => x.id === selectedSite.id ? patch(x) : x));
       setSelectedSite(prev => prev ? patch(prev) : prev);
       setVerify(code);
       showMsg(code ? '確認コードを入れました。Search Console に戻って「確認」を押してください。' : '確認コードを消しました。');
     } catch (e) {
-      showMsg((e as Error).message || '保存できませんでした', 'error');
+      showMsg((e as Error).message || '保存できませんでした。もう一度お試しください。', 'error');
     }
     setSavingVerify(false);
   };
@@ -283,8 +284,8 @@ export default function SeoPage() {
   // リンクを送ったときに出る写真：端末から選んで置く（/api/images/upload。10MB まで）
   const uploadImage = async (file: File | undefined, key: 'ogImage' | 'icon' = 'ogImage') => {
     if (!file) return;
-    if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name)) { showMsg('JPEG・PNG・WebP・GIF・AVIFの写真を選んでください', 'error'); return; }
-    if (file.size > 10 * 1024 * 1024) { showMsg('写真は10MB以下で選んでください', 'error'); return; }
+    if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name)) { showMsg('JPEG・PNG・WebP・GIF・AVIF の写真を選んでください', 'error'); return; }
+    if (file.size > 10 * 1024 * 1024) { showMsg('写真は、10MB までのものを選んでください', 'error'); return; }
     setUploading(true);
     try {
       const data = new FormData();
@@ -321,15 +322,8 @@ export default function SeoPage() {
     { ok: hoursOut.length > 0, label: '営業時間', tip: '開いている曜日と時刻を伝えます' },
   ];
 
-  if (loading) return <div className="min-h-screen bg-sky-50 flex items-center justify-center"><div className="text-gray-500 text-sm">読み込み中...</div></div>;
-  if (error) return (
-    <div className="min-h-screen bg-sky-50 flex items-center justify-center p-6">
-      <div className="bg-red-50 border border-red-200 rounded-2xl p-6 max-w-sm w-full text-center">
-        <p className="text-red-700 font-semibold text-sm mb-3">{error}</p>
-        <button onClick={() => window.location.reload()} className="text-xs bg-red-600 text-white px-4 py-2 rounded-xl font-bold hover:bg-red-500 transition-colors">再読み込み</button>
-      </div>
-    </div>
-  );
+  if (loading) return <PageWait title="SEO設定" />;
+  if (error) return <PageFail title="SEO設定" text={error} />;
 
   return (
     <AppShell title="SEO設定">
@@ -346,24 +340,20 @@ export default function SeoPage() {
         {/* 入っている項目 */}
         {(() => {
           const filled = checks.filter(c => c.ok).length;
-          const missing = checks.filter(c => !c.ok).map(c => c.label);
           const isComplete = filled === checks.length;
           return (
-            <div className={`flex items-center justify-between px-4 py-3 rounded-2xl border ${isComplete ? 'bg-green-50 border-green-200' : 'bg-amber-50 border-amber-200'}`}>
-              <div className="flex items-center gap-3 flex-wrap">
+            <div className={`flex flex-col gap-2 px-4 py-3 rounded-2xl border sm:flex-row sm:items-center sm:justify-between ${isComplete ? 'bg-green-50 border-green-200' : 'bg-amber-50 border-amber-200'}`}>
+              <div>
                 <span className={`text-xs font-bold ${isComplete ? 'text-green-700' : 'text-amber-800'}`}>
                   {isComplete ? `✓ ${filled}項目すべて入っています` : `${checks.length} 項目のうち ${filled} 項目が入っています`}
                 </span>
-                {missing.length > 0 && (
-                  <span className="text-[11px] text-amber-800">まだの項目：{missing.join('・')}</span>
-                )}
               </div>
               <div className="flex flex-wrap gap-1">
                 {checks.map(c => (
                   <span
                     key={c.label}
                     title={c.ok ? undefined : c.tip}
-                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full border cursor-default ${c.ok ? 'bg-green-50 text-green-700 border-green-200' : 'bg-amber-50 text-amber-800 border-amber-200 underline decoration-dotted'}`}
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border cursor-default ${c.ok ? 'bg-green-50 text-green-700 border-green-200' : 'bg-white text-amber-800 border-amber-300'}`}
                   >
                     {c.ok ? <Check size={11} className="mr-1 inline" aria-hidden="true" /> : <AlertTriangle size={11} className="mr-1 inline" aria-hidden="true" />}{c.label}
                   </span>
@@ -399,7 +389,7 @@ export default function SeoPage() {
               className="flex-shrink-0 text-xs bg-amber-600 hover:bg-amber-500 text-white font-bold px-3 py-1.5 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               title="保存して、サイトを公開し直します"
             >
-              {republishing ? '公開しています...' : '保存して公開し直す'}
+              {republishing ? '公開しています…' : '保存して公開し直す'}
             </button>
           </div>
         )}
@@ -463,7 +453,7 @@ export default function SeoPage() {
                   <p className="text-xs font-semibold text-gray-600 mb-1.5">リンクを送ったときに出る写真</p>
                   <div className="flex items-center gap-2 flex-wrap">
                     <label className={`text-xs font-bold px-3 py-2 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 cursor-pointer ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
-                      {uploading ? '置いています...' : form.ogImage ? '写真を替える' : '写真を選ぶ'}
+                      {uploading ? '置いています…' : form.ogImage ? '写真を替える' : '写真を選ぶ'}
                       <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" className="sr-only" disabled={uploading}
                         onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void uploadImage(f); }} />
                     </label>
@@ -478,7 +468,7 @@ export default function SeoPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     {form.icon && <img src={form.icon} alt="" className="h-10 w-10 rounded-lg border border-gray-200 object-cover" />}
                     <label className={`text-xs font-bold px-3 py-2 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 cursor-pointer ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
-                      {uploading ? '置いています...' : form.icon ? '画像を替える' : '画像を選ぶ'}
+                      {uploading ? '置いています…' : form.icon ? '画像を替える' : '画像を選ぶ'}
                       <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" className="sr-only" disabled={uploading}
                         onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void uploadImage(f, 'icon'); }} />
                     </label>
@@ -661,7 +651,7 @@ export default function SeoPage() {
             <section className={`rounded-2xl border p-5 ${noIndex ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white'}`}>
               <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div className="min-w-0">
-                  <p className="font-bold text-gray-900 text-sm">検索結果に出す</p>
+                  <p className="font-bold text-gray-900 text-sm">検索の結果に出す</p>
                   <p className="text-xs text-gray-500 leading-relaxed mt-1">
                     {noIndex
                       ? 'いま、このサイトは検索結果に出ない設定です。公開していても、GoogleやYahoo!から見つけてもらえません。'
@@ -678,7 +668,7 @@ export default function SeoPage() {
                       : 'bg-white border border-gray-200 text-gray-600 hover:border-gray-300'
                   }`}
                 >
-                  {savingIndexable ? '保存中…' : noIndex ? '検索に出す' : '検索に出さない'}
+                  {savingIndexable ? '保存しています…' : noIndex ? '検索に出す' : '検索に出さない'}
                 </button>
               </div>
               {noIndex && selectedSite.published && (
@@ -697,7 +687,7 @@ export default function SeoPage() {
           <div className="flex gap-2">
             <input type="text" aria-label="確認コード" value={verify} onChange={e => setVerify(e.target.value)} className={inputCls} placeholder='<meta name="google-site-verification" content="…" />' />
             <button type="button" onClick={handleVerify} disabled={savingVerify || !selectedSite} className="flex-shrink-0 text-xs font-bold px-4 rounded-xl border border-sky-200 text-sky-700 hover:bg-sky-50 disabled:opacity-50">
-              {savingVerify ? '保存しています...' : '保存する'}
+              {savingVerify ? '保存しています…' : '保存する'}
             </button>
           </div>
         </section>
@@ -710,7 +700,7 @@ export default function SeoPage() {
             disabled={saving || republishing || uploading || !selectedSite}
             className="flex-1 bg-white border border-gray-200 hover:border-sky-400 hover:bg-sky-50 text-gray-700 font-bold py-3.5 rounded-2xl text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {saving ? '保存しています...' : '保存する'}
+            {saving ? '保存しています…' : '保存する'}
           </button>
           <button
             type="button"
@@ -718,7 +708,7 @@ export default function SeoPage() {
             disabled={saving || republishing || uploading || !selectedSite}
             className="flex-[1.35] whitespace-nowrap bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-2xl text-sm transition-colors"
           >
-            {republishing ? '公開しています...' : selectedSite?.published ? '保存して公開し直す' : '保存して公開する'}
+            {republishing ? '公開しています…' : selectedSite?.published ? '保存して公開し直す' : '保存して公開する'}
           </button>
         </div>
 

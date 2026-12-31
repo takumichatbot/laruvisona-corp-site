@@ -74,16 +74,15 @@ test('色を文字列連結で作らない（Tailwindが生成できない）', 
 });
 
 test('データ取得はユーザー確認を待たずに始める', () => {
-  const eff = src.slice(src.indexOf("const sitesP     = fetch('/api/sites')"), src.indexOf('const results = await Promise.allSettled'));
-  assert.ok(eff.length > 0, '先行して投げる形になっていない');
-  const fetchAt = src.indexOf("const sitesP     = fetch('/api/sites')");
+  const fetchAt = src.indexOf("const sitesP = fetch('/api/sites')"), contactsAt = src.indexOf("const contactsP = fetch('/api/contacts");
+  assert.ok(fetchAt > 0 && contactsAt > fetchAt, '先行して投げる形になっていない');
   const authAt = src.indexOf('await supabase.auth.getUser()');
-  assert.ok(fetchAt > 0 && fetchAt < authAt, '取得より先に getUser を待っている');
+  assert.ok(contactsAt < authAt, '取得より先に getUser を待っている');
 });
 
 test('サイト一覧が来た時点で画面を出す（遅い取得を待たない）', () => {
-  const early = src.indexOf('const sitesSettled = await Promise.allSettled([sitesP])');
-  const all = src.indexOf('const results = await Promise.allSettled([sitesP, profileP');
+  const early = src.indexOf('const early = await sitesP');
+  const all = src.indexOf('await Promise.allSettled([sitesP, profileP');
   assert.ok(early > 0 && all > early, '全部揃うまで表示を待っている');
   const between = src.slice(early, all);
   assert.match(between, /setLoading\(false\)/, '一覧が来た時点で読み込み表示を解除していない');

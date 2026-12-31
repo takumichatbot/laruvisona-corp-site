@@ -37,10 +37,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ postId:
 
   const service = ctx.service();
   const { postId } = await params;
-  if (!validNewsId(postId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!validNewsId(postId)) return NextResponse.json({ error: '記事が見つかりません（消されたか、見られなくなっています）' }, { status: 404 });
   const ownership = await ownedOrResponse(service, postId, siteOwner(ctx.scope));
   if (ownership.response) return ownership.response;
-  if (!ownership.owned) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!ownership.owned) return NextResponse.json({ error: '記事が見つかりません（消されたか、見られなくなっています）' }, { status: 404 });
 
   const { data, error } = await service.from('news_posts').select('*').eq('id', postId).single();
   if (error || !data) return NextResponse.json({ error: '記事を取得できませんでした' }, { status: 503 });
@@ -57,10 +57,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ postId
 
   const service = ctx.service();
   const { postId } = await params;
-  if (!validNewsId(postId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!validNewsId(postId)) return NextResponse.json({ error: '記事が見つかりません（消されたか、見られなくなっています）' }, { status: 404 });
   const ownership = await ownedOrResponse(service, postId, siteOwner(ctx.scope));
   if (ownership.response) return ownership.response;
-  if (!ownership.owned) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!ownership.owned) return NextResponse.json({ error: '記事が見つかりません（消されたか、見られなくなっています）' }, { status: 404 });
 
   let updates;
   try { updates = await readNewsPost(req, false); }
@@ -87,13 +87,13 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ postI
 
   const service = ctx.service();
   const { postId } = await params;
-  if (!validNewsId(postId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!validNewsId(postId)) return NextResponse.json({ error: '記事が見つかりません（消されたか、見られなくなっています）' }, { status: 404 });
   const ownership = await ownedOrResponse(service, postId, siteOwner(ctx.scope));
   if (ownership.response) return ownership.response;
-  if (!ownership.owned) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!ownership.owned) return NextResponse.json({ error: '記事が見つかりません（消されたか、見られなくなっています）' }, { status: 404 });
 
   const { data, error } = await service.from('news_posts').delete().eq('id', postId).select('id');
   if (error) return NextResponse.json({ error: '記事を削除できませんでした' }, { status: 503 });
-  if (data?.length !== 1) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (data?.length !== 1) return NextResponse.json({ error: '記事が見つかりません（消されたか、見られなくなっています）' }, { status: 404 });
   return NextResponse.json({ ok: true });
 }

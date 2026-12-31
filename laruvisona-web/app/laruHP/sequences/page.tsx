@@ -47,7 +47,7 @@ function Notes({ trigger, view }: { trigger: SequenceTrigger; view: View }) {
   return (
     <>
       {t.length > 0 && <ul className="text-xs text-gray-600 leading-relaxed list-disc pl-4 space-y-0.5">{t.map((x) => <li key={x}>{x}</li>)}</ul>}
-      {trigger === 'visit' && !view.schedule && <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">「空いている時間から選んでもらう」予約の受け付けを始めると、動きます。<Link href="/laruHP/booking" className="font-bold text-amber-900 underline">予約管理を開く</Link></p>}
+      {trigger === 'visit' && !view.schedule && <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">「空いている時間から選んでもらう」予約の受け付けを始めると、動きます。<Link href="/laruHP/booking/schedule" className="font-bold text-amber-900 underline">予約管理を開く</Link></p>}
       {trigger === 'contact_form' && view.linked && <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">お問い合わせの欄を LARUbot とつないでいるので、届いた方へのお返事は、LARUbot の「自動のお返事」が送ります。ここの「問い合わせが届いたとき」は動きません。</p>}
     </>
   );

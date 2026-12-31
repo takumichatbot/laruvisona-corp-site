@@ -52,5 +52,5 @@ async function unsubscribe(token: string | null) {
     .eq('id', payload.subscriberId).eq('site_id', payload.siteId).select('id, email');
   if (error || data?.length !== 1) return page('配信停止を完了できませんでした', '時間をおいてもう一度お試しください', 500);
   await mailChoiceSoon(service, payload.siteId, String(data[0].email ?? ''), false);
-  return page('配信を停止しました', '今後、このニュースレターは送信されません', 200);
+  return page('配信を止めました', '今後、このお知らせのメールは届きません', 200);
 }

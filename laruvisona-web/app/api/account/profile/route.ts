@@ -5,6 +5,7 @@ import { readContactBody } from '@/lib/contact-contract';
 import { readBrand } from '@/lib/hp-account/company-brand';
 import { isClientStaff } from '@/lib/hp-account/client-companies';
 import { setLabel, setOfPlan } from '@/lib/set-plans';
+import { billingPortalMode } from '@/lib/billing-portal-mode';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,15 +42,21 @@ export async function GET() {
   const me = (person.data as PersonRow | null) ?? null;
   const company = brand && brand.ok ? brand.brand : null;
   const set = laru ? setOfPlan(p) : null;
+  const byCard = !!(p?.stripe_customer_id || p?.stripe_subscription_id), source = p?.billing_source ?? null;
   return NextResponse.json({
     plan: p?.plan ?? null,
     subscription_status: p?.subscription_status ?? null,
     contract_ends_at: p?.contract_ends_at ?? null,
-    billed_by_card: !!(p?.stripe_customer_id || p?.stripe_subscription_id),
+    billed_by_card: byCard,
+    // どこで申し込んだ契約か（変える・解約する場所が違う）：カード（この管理画面）・アプリ（App Store／Google Play）・請求書
+    billed_by: source === 'app_store' || source === 'google_play' ? 'app' : source === 'manual' ? 'invoice' : byCard ? 'card' : null,
+    // 最低のご契約期間の途中なら、解約できる日（お支払いの管理の画面と同じ決まり。lib/billing-portal-mode.ts）。contract_ends_at は「いまの請求の期間の終わり」
+    cancelable_from: byCard && source !== 'manual' ? billingPortalMode(p ?? {}).cancelableFrom : null,
     // 法人向けのセット（lib/set-plans.ts）。plan は「HP + Bot + SEO」のまま（LARU HP の中の判定に使うため）
     ...(set ? { set: { id: set.id, label: setLabel(set) } } : {}),
     business_name: me?.business_name ?? null,
-    brand_logo_url: laru ? company?.builder_logo_url ?? null : me?.brand_logo_url ?? null,
+    // これまでの編集画面（/laruHP/builder）の左上のロゴ。ロゴは 1 つだけ（エージェンシーの画面のもの）。前に別に入れたロゴは、それが無いときだけ使う
+    brand_logo_url: laru ? company?.logo_url ?? company?.builder_logo_url ?? null : me?.agency_logo_url ?? me?.brand_logo_url ?? null,
     agency: laru ? (company && (company.brand_name || company.logo_url || company.accent || company.admin_domain) ? {
       brand_name: company.brand_name, logo_url: company.logo_url, accent: company.accent, admin_domain: company.admin_domain,
     } : null) : {

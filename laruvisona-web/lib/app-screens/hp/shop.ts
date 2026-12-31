@@ -68,13 +68,13 @@ function paymentsBlock(pay: Pay, site: string, admin: boolean): Block[] {
   return blocks;
 }
 
-/** お客様向けのショップの URL（Web の画面と同じ：サイトの URL の下の /shop） */
-export function shopUrl(site: Pick<SiteRow, 'slug'>): string | null {
+/** お客さま向けのショップの URL（Web の画面と同じ：サイトの URL の下の /shop。独自ドメインがあれば、そのドメイン） */
+export function shopUrl(site: Pick<SiteRow, 'slug'> & { custom_domain?: string | null }): string | null {
   if (!site.slug) return null;
-  const u = siteLink({ slug: site.slug, custom_domain: null });
-  return /^https?:\/\//.test(u) ? `${u.replace(/\/$/, '')}/shop` : null;
+  const u = siteLink({ slug: site.slug, custom_domain: site.custom_domain ?? null }, '/shop');
+  return /^https?:\/\//.test(u) ? u : null;
 }
-const stockText = (n: number | null | undefined) => (n === null || n === undefined ? '在庫: 無制限' : `在庫: ${count(n)}件`);
+const stockText = (n: number | null | undefined) => (n === null || n === undefined ? '在庫は数えません' : `在庫 ${count(n)} 件`);
 
 async function shopScreen(e: Env): Promise<Screen> {
   const { site } = await loadSite(e);
@@ -164,7 +164,7 @@ async function productScreen(e: Env): Promise<Screen> {
   }];
   if (p && write) {
     blocks.push({ type: 'buttons', items: [
-      { label: p.active ? '販売を停止する' : '販売を再開する', method: 'POST', path: doPath('shop.active', { site: site.id, id: p.id, to: p.active ? 'off' : 'on' }) },
+      { label: p.active ? '販売を止める' : 'また販売する', method: 'POST', path: doPath('shop.active', { site: site.id, id: p.id, to: p.active ? 'off' : 'on' }) },
       { label: '削除', style: 'danger', method: 'DELETE', path: doPath('shop.delete', { site: site.id, id: p.id }), then: 'back',
         confirm: { title: '商品を削除しますか？', text: `「${oneLine(p.name, 40)}」を削除します。元に戻せません。`, ok: '削除する' } },
     ] });
@@ -338,7 +338,7 @@ const LOYALTY_DEFAULT: LoyaltyConfig = { maxStamps: 10, reward: '', cardName: '�
 async function loyaltyOf(e: Env, site: string): Promise<{ cards: Card[]; config: LoyaltyConfig; saved: boolean }> {
   const r = await e.api('GET', `/api/loyalty?siteId=${site}`);
   if (r.status === 404) throw notFound('サイトが見つかりませんでした。');
-  const d = need(r, 'ポイントカードを読み込めませんでした。再読み込みしてください');
+  const d = need(r, 'ポイントカードを読み込めませんでした。もう一度開いてください');
   const c = d.config && typeof d.config === 'object' ? d.config as Record<string, unknown> : null;
   const config: LoyaltyConfig = {
     maxStamps: c && Number.isInteger(c.maxStamps) && Number(c.maxStamps) >= 1 && Number(c.maxStamps) <= 50 ? Number(c.maxStamps) : LOYALTY_DEFAULT.maxStamps,

@@ -14,6 +14,8 @@ export const FAQ_FROM_LARU = 'laru';
 export const faqFromLaru = (b: { type?: string; data?: unknown }): boolean => b.type === 'faq' && (b.data as { source?: unknown } | null | undefined)?.source === FAQ_FROM_LARU;
 /** どの質問を出すかを選ぶ画面（larubot）。クライアントの会社を開いているタブでは、同じ会社を開く */
 export const faqPickWeb = (client: string | null = null): string => `https://larubot.tokyo/qa/site${client ? `?${new URLSearchParams({ laru_co: client })}` : ''}`;
+/** アプリの画面（larubot の「ホームページに出す質問」。画面の記述の版 4 から） */
+export const faqPickApp = () => ({ laru: { service: 'chat' as const, screen: 'bot.qa.site' } });
 export const FAQ_SOON = '公開したページでは、ここに、LARUbot の Q&A で「サイトに出す」にした質問と答えが並びます。';
 export type FaqState = { state: 'ok' | 'off' | 'down'; items: SiteQa[] };
 

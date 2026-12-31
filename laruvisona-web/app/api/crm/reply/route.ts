@@ -39,7 +39,7 @@ export async function POST(req: Request) {
 
   if (contactResult.error) return NextResponse.json({ error: '問い合わせを確認できません' }, { status: 503 });
   const contact = contactResult.data;
-  if (!contact) return NextResponse.json({ error: 'Contact not found' }, { status: 404 });
+  if (!contact) return NextResponse.json({ error: '問い合わせが見つかりません' }, { status: 404 });
 
   const siteResult = await service
     .from('sites')
@@ -50,14 +50,14 @@ export async function POST(req: Request) {
 
   if (siteResult.error) return NextResponse.json({ error: 'サイトを確認できません' }, { status: 503 });
   const site = siteResult.data;
-  if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!site) return NextResponse.json({ error: 'この操作はできません' }, { status: 403 });
 
   const rate = await claimPublicRate(service, 'crm-reply', user.id, 20);
   if (rate === 'limited') return NextResponse.json({ error: '送信回数が上限に達しました。時間をおいてお試しください' }, { status: 429 });
   if (rate === 'unavailable') return NextResponse.json({ error: '送信回数を確認できません。時間をおいてお試しください' }, { status: 503 });
 
   if (!process.env.RESEND_API_KEY) {
-    return NextResponse.json({ error: 'Email not configured' }, { status: 503 });
+    return NextResponse.json({ error: 'いまは、メールを送れません。時間をおいて、もう一度お試しください' }, { status: 503 });
   }
 
   const resend = new Resend(process.env.RESEND_API_KEY);

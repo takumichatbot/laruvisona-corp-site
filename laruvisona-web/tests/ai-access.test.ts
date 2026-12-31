@@ -54,8 +54,9 @@ test('高コスト分析の個別上限もDB共有で数える',()=>{
 test('AIブログは契約と月間件数を読めないとき外部生成へ進まず、未確認の実績を作らせない',()=>{
   const source=readFileSync(new URL('../app/api/ai/blog-generate/route.ts',import.meta.url),'utf8');
   assert.match(source,/if \(profileError \|\| !profile\)[\s\S]*status: 503/);
-  assert.match(source,/if \(userSites\.error \|\| !userSites\.data\)[\s\S]*status: 503/);
-  assert.match(source,/if \(countError \|\| monthlyCount === null\)[\s\S]*status: 503/);
+  // 件数は、AI が書いた分だけを、会社のサイトの控え（settings_json.aiPosts）で数える（lib/ai-post-count.ts・2026-12-31）
+  assert.match(source,/if \(counters\.error \|\| !counters\.data\)[\s\S]*status: 503/);
+  assert.ok(source.indexOf('used >= monthlyLimit') > 0 && source.indexOf('used >= monthlyLimit') < source.indexOf('meteredAnthropic('), '上限を確かめる前に、外の AI を呼んでいる');
   assert.match(source,/入力にない数字・事例・実績・効果・資格・顧客の声を作らない/);
   assert.match(source,/!validNewsId\(input\.siteId\)/);
   assert.match(source,/input\.keyword\.length > 120/);

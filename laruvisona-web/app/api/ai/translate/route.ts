@@ -73,7 +73,7 @@ export async function POST(req: Request) {
     .eq(owner.column, owner.value)
     .single();
 
-  if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!site) return NextResponse.json({ error: 'この操作はできません' }, { status: 403 });
 
   // 訳す文章：公開中のページに出ている文と、編集中のブロックの文（集め方・分け方・受け取り方は lib/translate-site.ts）
   const texts = collectTexts(site, await extraTexts(c.ctx, site, siteId));

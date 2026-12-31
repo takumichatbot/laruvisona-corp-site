@@ -37,9 +37,11 @@ import {
   Table2,
   Tag,
   Scale,
+  FlaskConical,
 } from 'lucide-react';
 import type { Block } from '@/types/laruHP';
-import { blockLabel, blockSummary } from '@/lib/studio-schema';
+import { canVary, isB, withVariant } from '@/lib/ab-test';
+import { BLOCK_DEFS, blockLabel, blockSummary } from '@/lib/studio-schema';
 const icons: Record<string, typeof Layers3> = {
   hero: LayoutTemplate,
   heading: Type,
@@ -116,7 +118,7 @@ export default function BlockList({
                 <BlockIcon type={b.type} />
               </span>
               <span>
-                <strong>{blockLabel(b)}</strong>
+                <strong>{blockLabel(b)}{isB(b) && <em className="se-block-b">B 案</em>}</strong>
                 <small>{blockSummary(b) || '内容を入れてみましょう'}</small>
               </span>
               <span className="se-block-number">
@@ -157,6 +159,22 @@ export default function BlockList({
                 <ArrowDown size={15} />
                 下へ
               </button>
+              {BLOCK_DEFS[b.type] && canVary(blocks, b) && (
+                <button
+                  type="button"
+                  title="この節の写しを、すぐ下に作ります。公開し直すと、訪問者の半分ずつに出して比べられます（A/Bテスト）"
+                  onClick={() => {
+                    const id = `b-${crypto.randomUUID()}`, next = withVariant(blocks, b.id, id);
+                    if (!next) return;
+                    onChange(next);
+                    setMenu(null);
+                    onSelect(id);
+                  }}
+                >
+                  <FlaskConical size={15} />
+                  B 案を作る
+                </button>
+              )}
               <button
                 type="button"
                 className="se-block-delete"

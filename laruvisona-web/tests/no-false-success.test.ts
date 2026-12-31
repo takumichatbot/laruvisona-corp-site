@@ -61,7 +61,8 @@ test('連携の解除は、確かめてから「解除しました」と出す',
   const st = read('app/laruHP/settings/page.tsx');
   const fn = fnBody(st, 'handleIgDisconnectConfirm');
   assert.match(fn, /ok = res\.ok;/, '結果を見ていない');
-  assert.match(fn, /if \(!ok\) \{ setIgMsg\('連携を解除できませんでした/, '失敗しても成功表示になる');
+  assert.match(fn, /if \(!ok\) \{ setIgMsg\('やめられませんでした。[^']*'\); return; \}/, '失敗しても成功表示になる');
+  assert.ok(fn.indexOf("setIgMsg('つなぐのをやめました')") > fn.indexOf('if (!ok)'), '確かめる前に「やめました」と出している');
 });
 
 test('AIの返信案は、作れなかったらそう言う', () => {
@@ -74,11 +75,13 @@ test('AIの返信案は、作れなかったらそう言う', () => {
 
 test('A/Bテストのメモは、保存できたときだけ「保存しました」', () => {
   const ab = read('app/laruHP/ab-test/page.tsx');
-  for (const fn of ['handleSaveVariantNotes', 'handleSetTestStart']) {
-    const body = fnBody(ab, fn);
-    assert.match(body, /if \(!res\.ok\) throw/, `${fn}: 結果を見ていない`);
-    assert.match(body, /\} catch \{\s*showMsg\([^)]*'error'\);/, `${fn}: 失敗を伝えていない`);
-  }
+  // どの保存も save() の 1 本を通る。応答を見て、だめなら、わけを出して false（2026-12-31 作り直し）
+  const save = ab.slice(ab.indexOf('const save = async'), ab.indexOf('const version ='));
+  assert.match(save, /if \(res\.ok\) return true;\s*setNote\(\{ ok: false/, '結果を見ていない');
+  assert.match(save, /catch \{ setNote\(\{ ok: false, text: `\$\{failed\}。通信を確かめて、もう一度お試しください` \}\); return false; \}/, '失敗を伝えていない');
+  assert.equal((ab.match(/await fetch\(`\/api\/sites\/\$\{siteId\}`, \{ method/g) || []).length, 1, 'save() を通らない保存がある');
+  assert.match(ab, /if \(await onNotes\(notes\)\) setKept\(notes\);/, '保存できていないのに「保存しました」と出る');
+  assert.match(ab, /if \(await save\('restart',[\s\S]{0,260}setNote\(\{ ok: true, text: '今日から数え直します。' \}\)/);
 });
 
 test('運営の操作は、反映を確かめてから画面を変える', () => {

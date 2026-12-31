@@ -3,11 +3,15 @@ import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/laruhp/AppShell';
+import { PageFail, PageWait } from '@/components/laruhp/PageWait';
+import CopyLine from '@/components/laruhp/CopyLine';
+import { siteLink } from '@/lib/public-site-url';
 
 interface Site {
   id: string;
   name: string;
   slug: string | null;
+  custom_domain?: string | null;
   settings_json: Record<string, unknown> | null;
 }
 
@@ -18,9 +22,9 @@ interface TranslationInfo {
 }
 
 const LOCALES = [
-  { code: 'en', label: '英語', flag: '🇬🇧', desc: 'English — インバウンド・海外向け' },
-  { code: 'zh', label: '中国語', flag: '🇨🇳', desc: '中文（简体）— 中国語圏のお客様向け' },
-  { code: 'ko', label: '韓国語', flag: '🇰🇷', desc: '한국어 — 韓国語圏のお客様向け' },
+  { code: 'en', label: '英語', flag: '🇬🇧', desc: 'English' },
+  { code: 'zh', label: '中国語', flag: '🇨🇳', desc: '中文（简体）' },
+  { code: 'ko', label: '韓国語', flag: '🇰🇷', desc: '한국어' },
 ];
 
 export default function TranslatePage() {
@@ -48,7 +52,7 @@ export default function TranslatePage() {
         setSites(s);
         if (s.length > 0) setSelectedSite(s[0]);
       } catch {
-        setError('データの読み込みに失敗しました。ページを再読み込みしてください。');
+        setError('読み込めませんでした。通信を確かめて、もう一度お試しください。');
       } finally {
         setLoading(false);
       }
@@ -109,31 +113,24 @@ export default function TranslatePage() {
         });
         setMsgType('success');
         const label = LOCALES.find(l => l.code === locale)?.label;
-        setMsg(d.rest ? `${label}へ${d.textCount}件を翻訳しました。残りの${d.rest}件は、もう一度押すと続けて翻訳します。` : `${label}への翻訳が完了しました（${d.textCount}件）`);
+        setMsg(d.rest ? `${label}に、${d.textCount} 件の文を訳しました。残りの ${d.rest} 件は、もう一度押すと続きを訳します。` : `${label}に訳しました（${d.textCount} 件の文）。公開中のサイトでは、もう読めます。`);
         setTimeout(() => setMsg(''), d.rest ? 9000 : 4000);
       } else {
         setMsgType('error');
-        setMsg(d.error || '翻訳に失敗しました');
+        setMsg(d.error || '訳せませんでした。時間をおいて、もう一度お試しください');
       }
     } catch {
       setMsgType('error');
-      setMsg('翻訳中にエラーが発生しました。もう一度お試しください。');
+      setMsg('訳せませんでした。通信を確かめて、もう一度お試しください');
     }
     setTranslating(null);
   };
 
-  if (loading) return <div className="min-h-screen bg-sky-50 flex items-center justify-center"><div className="text-gray-500 text-sm">読み込み中...</div></div>;
-  if (error) return (
-    <div className="min-h-screen bg-sky-50 flex items-center justify-center p-6">
-      <div className="bg-red-50 border border-red-200 rounded-2xl p-6 max-w-sm w-full text-center">
-        <p className="text-red-700 font-semibold text-sm mb-3">{error}</p>
-        <button onClick={() => window.location.reload()} className="text-xs bg-red-600 text-white px-4 py-2 rounded-xl font-bold hover:bg-red-500 transition-colors">再読み込み</button>
-      </div>
-    </div>
-  );
+  if (loading) return <PageWait title="多言語翻訳" />;
+  if (error) return <PageFail title="多言語翻訳" text={error} />;
 
   return (
-    <AppShell title="多言語AI翻訳">
+    <AppShell title="多言語翻訳" lead="サイトの文章を、AI が英語・中国語・韓国語に訳します。">
       <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
 
         {/* Site picker */}
@@ -152,10 +149,10 @@ export default function TranslatePage() {
 
         {/* Header info */}
         <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
-          <h2 className="font-bold text-sm text-gray-900 mb-1">AIがサイト全文を自動翻訳します</h2>
+          <h2 className="font-bold text-sm text-gray-900 mb-1">サイトを、ほかの言葉でも読めるようにします</h2>
           <p className="text-xs text-gray-500 leading-relaxed">
-            Claude AIがビジネス文体を維持しながら、サイトのテキストコンテンツを指定言語に翻訳します。
-            問い合わせのフォーム・予約・ショップの画面も、その言語になります。外国語のスマートフォンやパソコンで開いた人には、その言語のページへのボタンが出ます。
+            訳したい言葉のボタンを押すと、AI がサイトの文章を訳します。1 分ほどかかることがあります。
+            問い合わせのフォーム・予約・ショップの画面も、その言葉になります。外国語のスマートフォンやパソコンで開いた人には、その言葉のページへのボタンが出ます。
             文章・商品・予約のメニューを変えたら、もう一度押してください。
           </p>
         </div>
@@ -183,22 +180,22 @@ export default function TranslatePage() {
                       <h3 className="font-bold text-sm text-gray-900 whitespace-nowrap">{locale.label}</h3>
                       {info && (
                         <span className="text-[10px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-bold flex-shrink-0">
-                          翻訳済み {info.textCount}件
+                          訳した文 {info.textCount} 件
                         </span>
                       )}
                       {waiting > 0 && (
                         <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full font-bold flex-shrink-0">
-                          まだ {waiting}件
+                          残り {waiting} 件
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-gray-500">{locale.desc}</p>
                     {info && (
                       <p className="text-[10px] text-gray-400 mt-1">
-                        最終翻訳: {new Date(info.translatedAt).toLocaleDateString('ja-JP')}
+                        最後に訳した日：{new Date(info.translatedAt).toLocaleDateString('ja-JP')}
                       </p>
                     )}
-                    {waiting > 0 && <p className="text-xs text-amber-800 mt-1">翻訳したあとに増えた文が、日本語のまま出ます。押すと、増えた分だけを翻訳します。</p>}
+                    {waiting > 0 && <p className="text-xs text-amber-800 mt-1">訳したあとに増えた文が、日本語のまま出ます。押すと、増えた分だけを訳します。</p>}
                   </div>
                   <button
                     onClick={() => handleTranslate(locale.code)}
@@ -212,16 +209,16 @@ export default function TranslatePage() {
                     {isTranslating ? (
                       <span className="flex items-center gap-1.5">
                         <svg className="animate-spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-                        翻訳中...
+                        訳しています…
                       </span>
-                    ) : waiting > 0 ? '続きを翻訳' : info ? '再翻訳' : 'AI翻訳を実行'}
+                    ) : waiting > 0 ? '続きを訳す' : info ? '訳し直す' : 'AI で訳す'}
                   </button>
                 </div>
 
                 {/* Sample translations */}
                 {resultData?.sample?.length > 0 && (
                   <div className="border-t border-gray-100 bg-gray-50 px-5 py-4">
-                    <p className="text-[10px] font-bold text-gray-500 mb-2 uppercase tracking-wider">翻訳サンプル</p>
+                    <p className="text-[10px] font-bold text-gray-500 mb-2 ">訳した文の例</p>
                     <div className="space-y-2">
                       {resultData.sample.slice(0, 3).map((pair, i) => (
                         <div key={i} className="text-xs">
@@ -239,27 +236,15 @@ export default function TranslatePage() {
         </div>
 
         {/* Usage info */}
-        <section className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
-          <h3 className="font-bold text-sm text-amber-900 mb-2">多言語ページの公開方法</h3>
-          {selectedSite?.slug && (
-            <div className="space-y-2 text-xs text-amber-800">
-              {LOCALES.map(locale => {
-                const info = getTranslationInfo(locale.code);
-                return info ? (
-                  <div key={locale.code} className="flex items-center gap-2">
-                    <span>{locale.flag}</span>
-                    <code className="bg-amber-100 px-1.5 py-0.5 rounded font-mono">
-                      /hp/{selectedSite.slug}?lang={locale.code}
-                    </code>
-                    <span className="text-amber-600">← SNSや名刺に掲載</span>
-                  </div>
-                ) : null;
-              })}
+        <section className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
+          <h3 className="font-bold text-sm text-gray-900 mb-1">訳したページの URL</h3>
+          <p className="text-xs text-gray-600 leading-relaxed">{LOCALES.some(l => getTranslationInfo(l.code)) ? '言葉ごとの URL です。SNS・名刺・お店の案内に使えます。' : '訳すと、言葉ごとの URL がここに出ます。'}</p>
+          {selectedSite?.slug && LOCALES.filter(l => getTranslationInfo(l.code)).map(l => (
+            <div key={l.code} className="mt-3">
+              <p className="mb-1.5 text-xs font-bold text-gray-700">{l.label}</p>
+              <CopyLine text={`${siteLink(selectedSite)}?lang=${l.code}`} label={`${l.label}のページの URL`} view />
             </div>
-          )}
-          {!LOCALES.some(l => getTranslationInfo(l.code)) && (
-            <p className="text-xs text-amber-700">翻訳完了後、言語別URLが生成されます</p>
-          )}
+          ))}
         </section>
 
       </div>

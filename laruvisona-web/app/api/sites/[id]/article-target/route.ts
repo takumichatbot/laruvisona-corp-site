@@ -14,7 +14,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!c.ok) return c.response;
   const { ctx } = c;
   const cid = scopeCid(ctx.scope);
-  if (ctx.mode !== 'larubot' || !cid) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (ctx.mode !== 'larubot' || !cid) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   const refused = siteAdminRefusal(ctx.scope) ?? companyChangedRefusal(req, ctx.scope);
   if (refused) return refused;
 
@@ -25,7 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     companyPlanForSite(db, cid),
   ]);
   if (error || !plan.ok) return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   const why = holdRefusal(site as { id: string; published: boolean; settings_json: unknown }, laruEntitlement(plan.plan, plan.status).seo);
   if (why) return NextResponse.json({ error: why, code: 'article_target_refused' }, { status: 409 });
 

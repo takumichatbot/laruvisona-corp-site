@@ -26,13 +26,13 @@ export async function POST(req: Request) {
   if (accountModeNow === 'larubot') return laruUpgrade(req);
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user) return NextResponse.json({ error: 'ログインが必要です' }, { status: 401 });
 
   let body: Record<string, unknown>;
   try { body = await readContactBody(req, 10_000); }
   catch { return NextResponse.json({ error: '入力を確認してください' }, { status: 400 }); }
   if (typeof body.plan !== 'string' || Object.keys(body).some(key => key !== 'plan' && key !== 'confirmed')) {
-    return NextResponse.json({ error: 'Invalid plan' }, { status: 400 });
+    return NextResponse.json({ error: 'プランを確認してください' }, { status: 400 });
   }
   // 何が変わるかを画面で見せてから（ダッシュボードの確認）でないと変えない
   if (body.confirmed !== true) {
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   }
   const plan = body.plan;
   const priceId = PLAN_PRICE_MAP[plan];
-  if (!priceId) return NextResponse.json({ error: 'Invalid plan' }, { status: 400 });
+  if (!priceId) return NextResponse.json({ error: 'プランを確認してください' }, { status: 400 });
 
   // 画面に出した額と、Stripeが請求する額が違うまま切り替えない（checkout と同じ）。
   try {
@@ -72,11 +72,11 @@ export async function POST(req: Request) {
   }
 
   if (!profile?.stripe_subscription_id || !profile.stripe_customer_id) {
-    return NextResponse.json({ error: 'No active subscription' }, { status: 404 });
+    return NextResponse.json({ error: 'ご契約が見つかりません' }, { status: 404 });
   }
 
   if (profile.plan === plan) {
-    return NextResponse.json({ error: 'Already on this plan' }, { status: 400 });
+    return NextResponse.json({ error: 'すでに、このプランです' }, { status: 400 });
   }
 
   // Get current subscription
@@ -94,7 +94,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Stripe契約の内容を確認してください' }, { status: 409 });
   }
   const currentPrice = subscription.items.data[0].price.id;
-  if (currentPrice === priceId) return NextResponse.json({ error: 'Already on this plan' }, { status: 400 });
+  if (currentPrice === priceId) return NextResponse.json({ error: 'すでに、このプランです' }, { status: 400 });
 
   /*
     年払いの契約を、ここで月払いに切り替えない。

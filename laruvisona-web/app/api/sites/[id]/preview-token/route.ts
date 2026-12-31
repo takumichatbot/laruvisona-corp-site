@@ -17,7 +17,7 @@ async function changePreviewToken(supabase: Supabase, id: string, owner: SiteOwn
     if (siteError && siteError.code !== 'PGRST116') {
       return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
     }
-    if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
     const settings = { ...(site.settings_json || {}) };
     if (token) settings.previewToken = token;

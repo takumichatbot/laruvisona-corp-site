@@ -24,6 +24,10 @@ export type AccountProfile = {
   subscription_status: string | null;
   contract_ends_at: string | null;
   billed_by_card: boolean;
+  /** 申し込んだ所（カード・アプリ・請求書） */
+  billed_by?: 'card' | 'app' | 'invoice' | null;
+  /** 最低のご契約期間の途中なら、解約できる日 */
+  cancelable_from?: string | null;
   /** 法人向けのセットを使っているとき（plan は「HP + Bot + SEO」） */
   set?: { id: string; label: string };
   business_name: string | null;

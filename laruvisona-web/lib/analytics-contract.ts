@@ -51,7 +51,8 @@ export function parseHeatmapEvents(value:unknown):CleanHeatmapEvent[]{
 /**
  * 公開ページに置く、計測のスクリプト。
  * ・開いたとき：訪問と、開かれたページを 1 回で送る（サイトの中でページを移っただけのときは first:false。訪問の数には入れない）
- * ・押された所・どこまで読まれたか（ヒートマップ）：ためて、30 秒ごと・離れるときに送る。深さは、画面に出す 25・50・75・100% の所だけ
+ * ・押された所・どこまで読まれたか（ヒートマップ）：ためて、30 秒ごと・離れるときに送る。深さは、画面に出す 25・50・75・100% の所だけ。
+ *   1 画面に収まるページは、開いたときに全部見えているので 100%（前は 0% のままで「あまり読まれていません」と出た。2026-12-31）
  * ・電話・LINE・地図：押したらすぐ送る。1 回開いたあいだに、同じ物は 1 回だけ。つないだフォームが受け付けられたときは、その部品の側から lhpAct を呼ぶ
  */
 export function analyticsTrackingScript(slug:string,token:string,path='/'){
@@ -69,6 +70,7 @@ function link(e){if(e.type==='auxclick'&&e.button!==1)return;var a=e.target&&e.t
 D.addEventListener('click',link,true);D.addEventListener('auxclick',link,true);
 D.addEventListener('click',function(e){Q.push(E({type:'click',x:e.clientX,y:e.clientY+scrollY}));if(Q.length>=25)flush()});
 addEventListener('scroll',function(){var h=Math.max(D.documentElement.scrollHeight,D.body.scrollHeight,innerHeight),d=Math.floor(Math.min(100,Math.round((scrollY/(h-innerHeight||1))*100))/25)*25;if(d>mx){mx=d;Q.push(E({type:'scroll',scrollDepth:d}))}},{passive:true});
+function short(){if(Math.max(D.documentElement.scrollHeight,D.body.scrollHeight)<=innerHeight+40&&!mx){mx=100;Q.push(E({type:'scroll',scrollDepth:100}))}}D.readyState==='complete'?short():addEventListener('load',short);
 addEventListener('pagehide',flush);setInterval(flush,30000)})()`;
 }
 /** 公開ページに置く計測。署名の鍵が用意できないときは空（計測だけを諦めて、お客さまのページは出す） */
@@ -78,11 +80,10 @@ export function trackingFor(slug:unknown,path:string):string{
   catch{console.error('[hp] アクセス計測の署名鍵が使えないため、計測を止めて表示します');return '';}
 }
 
+/** 押された所を、ページ全体の中の割合（%）にする。小数 2 桁まで：長いページ（8,000px）でも、1px くらいの細かさで、どのボタンかが分かる */
 export function normalizeHeatmapClicks(events:StoredHeatmapEvent[]){
-  return events.filter(e=>e.x!==null&&e.y!==null&&e.viewport_w>0&&e.viewport_h>0).map(e=>({
-    x:Math.max(0,Math.min(100,Math.round((e.x||0)/e.viewport_w*100))),
-    y:Math.max(0,Math.min(100,Math.round((e.y||0)/e.viewport_h*100))),
-  }));
+  const pct=(v:number|null,of:number)=>Math.max(0,Math.min(100,Math.round((v||0)/of*10000)/100));
+  return events.filter(e=>e.x!==null&&e.y!==null&&e.viewport_w>0&&e.viewport_h>0).map(e=>({x:pct(e.x,e.viewport_w),y:pct(e.y,e.viewport_h)}));
 }
 export function aggregateScrollSessions(events:StoredHeatmapEvent[]){
   const sessions=new Map<string,number>();events.forEach((e,index)=>{if(e.scroll_depth===null)return;const key=e.session_id||`legacy-${index}`;sessions.set(key,Math.max(sessions.get(key)||0,e.scroll_depth));});

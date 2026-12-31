@@ -7,7 +7,7 @@ import { useHydrated } from '@/lib/use-hydrated';
 
 /** どこで迷ったかで、行き先を変える。会社のページで迷った方に、LARU HP の管理画面を勧めない（2026-12-28） */
 const NEXT: Record<'admin' | 'laruhp' | 'company', Array<[string, string]>> = {
-  admin: [['/laruHP/dashboard', 'ダッシュボードへ'], ['https://laruhp.com/', 'LARU HP のトップへ']],
+  admin: [['/laruHP/dashboard', 'ホームへ'], ['https://laruhp.com/', 'LARU HP のトップへ']],
   laruhp: [['https://laruhp.com/', 'LARU HP のトップへ'], ['https://laruhp.com/faq', 'よくある質問']],
   company: [['/', 'トップページへ'], ['/services', 'できることと料金']],
 };

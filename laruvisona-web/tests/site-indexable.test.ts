@@ -48,7 +48,7 @@ test('画面から変えられる', () => {
   const seo = read('app/laruHP/seo/page.tsx');
   assert.match(seo, /handleIndexable/);
   assert.match(seo, /settings_patch: \{ noIndex: !indexable \}/);
-  assert.match(seo, /検索結果に出す/);
+  assert.match(seo, /検索の結果に出す/);
   // 押したまま固まらない
   assert.match(seo, /finally \{[\s\S]{0,120}setSavingIndexable\(false\)/);
 });
@@ -56,8 +56,9 @@ test('画面から変えられる', () => {
 test('公開中で検索に出ない組み合わせを、必ず知らせる', () => {
   // 画面には「公開中」としか出ないので、見つけてもらえていないことに
   // 持ち主が気づけない。カードで知らせる。
-  const card = read('app/laruHP/dashboard/DashboardClient.tsx');
-  assert.match(card, /site\.published && \(site\.settings_json as \{ noIndex\?: boolean \} \| null\)\?\.noIndex === true/);
-  assert.match(card, /検索に出ない設定です/);
-  assert.match(card, /laruHP\/seo\?siteId=/, '直せる場所へ連れて行く');
+  const card = read('components/home/SiteHomeView.tsx');
+  assert.match(card, /const hidden = site\.published && site\.settings_json\?\.noIndex === true;/);
+  assert.match(card, /hidden \? '検索の結果に出ない設定です'/);
+  assert.match(card, /hidden \? '公開していますが、Google から見つけてもらえません'/);
+  assert.match(card, /key: 'search'[^\n]*href: `\/laruHP\/seo\?siteId=\$\{site\.id\}`/, '直せる場所へ連れて行く');
 });

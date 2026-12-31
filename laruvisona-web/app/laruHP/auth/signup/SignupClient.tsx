@@ -94,7 +94,7 @@ function SignupForm() {
       if (error) {
         setError(error.message === 'User already registered'
           ? 'このメールアドレスは既に登録されています。ログインからお進みください。'
-          : 'エラーが発生しました。もう一度お試しください。');
+          : '登録できませんでした。もう一度お試しください。');
         setLoading(false);
         return;
       }

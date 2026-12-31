@@ -289,7 +289,7 @@ test('ダッシュボードは旧APIの形を参照しない', () => {
   assert.equal(/data\.verified/.test(dash), false, '旧レスポンスのverifiedを見ている');
   assert.equal(/method: 'PUT'[\s\S]{0,200}customDomain/.test(dash), false,
     '所有確認を飛ばす旧操作が残っている');
-  assert.match(dash, /settings\?tab=domain/, '新しい設定画面への導線が無い');
+  assert.match(read('components/home/SiteHomeView.tsx'), /href: '\/laruHP\/settings\?tab=domain'/, '新しい設定画面への導線が無い');
 });
 
 test('操作ボタンのタップ領域は44px以上', () => {

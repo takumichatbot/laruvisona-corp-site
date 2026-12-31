@@ -17,7 +17,21 @@ export function pagesOfBlocksJson(raw: unknown): Pages {
   return [{ id: 'page-main', name: 'トップページ', blocks: Array.isArray(raw) ? raw as Block[] : [] }];
 }
 
-const isB = (b: Block) => (b?.data as Record<string, unknown> | undefined)?.abVariant === 'b';
+export const isB = (b: Block) => (b?.data as Record<string, unknown> | undefined)?.abVariant === 'b';
+/** この節から B 案を作れるか（同じ種類の B 案が、そのページにまだ無い節） */
+export const canVary = (blocks: Block[], b: Block) => !isB(b) && !blocks.some((o) => o.type === b.type && isB(o));
+/** B 案の節に、比べる相手（同じ種類の A 案）があるか。無ければ、全員にその節が出る */
+export const hasPartner = (blocks: Block[], b: Block) => blocks.some((o) => o.type === b.type && !isB(o));
+/** B 案を作る：節の写しを、すぐ下に足す。作れない節なら null */
+export function withVariant(blocks: Block[], blockId: string, newId: string): Block[] | null {
+  const at = blocks.findIndex((b) => b.id === blockId), from = blocks[at];
+  if (!from || !canVary(blocks, from)) return null;
+  const next = [...blocks];
+  next.splice(at + 1, 0, { ...structuredClone(from), id: newId, data: { ...structuredClone(from.data ?? {}), abVariant: 'b' } } as Block);
+  return next;
+}
+/** 比べるものを変えたとき・終えたとき：数を 0 に戻す（数え始めの日は、次に公開したときに付く。app/api/sites/[id]/publish） */
+export const AB_CLEAR = { abStats: null, abWinner: null, abTestStartedAt: null } as const;
 
 /** 組になっている種類（ページごと）。B 案だけ・A 案だけの種類は入れない */
 export function abPairs(raw: unknown): Array<{ pageId: string; pageName: string; type: string }> {

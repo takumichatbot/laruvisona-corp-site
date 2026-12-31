@@ -51,7 +51,7 @@ export async function POST(req: Request) {
   }
   const formData = await req.formData();
   const file = formData.get('file') as File | null;
-  if (!file) return NextResponse.json({ error: 'No file' }, { status: 400 });
+  if (!file) return NextResponse.json({ error: 'ファイルを選んでください' }, { status: 400 });
 
   const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
   const allowed = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'];

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { popupButtonUrl } from '@/lib/popup-contract';
 import AppShell from '@/components/laruhp/AppShell';
+import { PageWait } from '@/components/laruhp/PageWait';
 
 interface PopupConfig {
   id: string;
@@ -72,6 +73,7 @@ export default function PopupsPage() {
   const [form, setForm] = useState<Omit<PopupConfig, 'id' | 'createdAt' | 'enabled'>>(DEFAULT_POPUP);
   const [triggerInlineError, setTriggerInlineError] = useState('');
   const [showPreview, setShowPreview] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   /*
     読み込みに失敗しても、必ず読み込み中を解く。
@@ -105,24 +107,29 @@ export default function PopupsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const savePopups = async (newPopups: PopupConfig[]) => {
+  /** 変えて保存する。アプリやほかの画面で変えた分を消さないように、いま保存されている一覧を読んでから変える */
+  const savePopups = async (change: (now: PopupConfig[]) => PopupConfig[], done = '保存しました') => {
     if (!selectedSite) return false;
     setSaving(true);
     setMsg('');
     const settings = selectedSite.settings_json || {};
-    let res: Response;
+    let res: Response, newPopups: PopupConfig[];
     try {
+      const cur = await fetch(`/api/sites/${selectedSite.id}`, { cache: 'no-store' });
+      if (!cur.ok) throw new Error(String(cur.status));
+      const now = ((await cur.json()).site?.settings_json as Record<string, unknown> | null)?.popups;
+      newPopups = change(Array.isArray(now) ? now as PopupConfig[] : []);
       res = await fetch(`/api/sites/${selectedSite.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ settings_patch: { popups: newPopups } }),
       });
     } catch {
-      setMsg('接続できませんでした。入力内容を保ったまま、もう一度お試しください。');
+      setMsg('保存できませんでした。通信を確かめて、もう一度お試しください（入力した内容は残っています）');
       setSaving(false);
       return false;
     }
     if (res.ok) {
-      setMsg('保存しました');
+      setMsg(done);
       setPopups(newPopups);
       setSelectedSite(prev => prev ? { ...prev, settings_json: { ...settings, popups: newPopups } } : prev);
       setSites(prev => prev.map(site => site.id === selectedSite.id
@@ -132,58 +139,70 @@ export default function PopupsPage() {
       setSaving(false);
       return true;
     } else {
-      setMsg('エラーが発生しました');
+      const d = await res.json().catch(() => ({})) as { error?: string };
+      setMsg(d.error || '保存できませんでした。もう一度お試しください');
     }
     setSaving(false);
     return false;
   };
 
   const handleAdd = async () => {
-    if (!form.title.trim()) { setMsg('タイトルを入力してください'); return; }
+    if (!form.title.trim()) { setMsg('見出しを入れてください'); return; }
     if (form.trigger === 'scroll' && (form.triggerValue < 1 || form.triggerValue > 100)) {
-      setMsg('スクロール値は1〜100%の範囲で入力してください');
+      setMsg('どこまで読んだら出すかは、1〜100 の数で入れてください');
       return;
     }
     if (form.trigger === 'timer' && (form.triggerValue < 1 || form.triggerValue > 120)) {
-      setMsg('タイマー値は1〜120秒の範囲で入力してください');
+      setMsg('何秒後に出すかは、1〜120 の数で入れてください');
       return;
     }
-    if ((form.maxShows ?? 0) < 0 || (form.maxShows ?? 0) > 1000) { setMsg('最大表示回数は0〜1000回で入力してください'); return; }
-    if ((form.hideForDays ?? 0) < 0 || (form.hideForDays ?? 0) > 365) { setMsg('非表示期間は0〜365日で入力してください'); return; }
+    if ((form.maxShows ?? 0) < 0 || (form.maxShows ?? 0) > 1000) { setMsg('同じ人に出す回数は、0〜1000 で入れてください'); return; }
+    if ((form.hideForDays ?? 0) < 0 || (form.hideForDays ?? 0) > 365) { setMsg('出さない日数は、0〜365 で入れてください'); return; }
     if (form.buttonUrl && popupButtonUrl(form.buttonUrl) === '#' && form.buttonUrl !== '#') {
-      setMsg('リンク先はページ内リンク、同じサイトのパス、HTTPS、メール、電話を指定してください'); return;
+      setMsg('開くページの URL は、https:// から入れてください'); return;
     }
+    if (editingId) {
+      if (await savePopups(now => now.map(p => (p.id === editingId ? { ...p, ...form } : p)), '保存しました。公開中のサイトには、1 分ほどで出ます')) { setForm(DEFAULT_POPUP); setEditingId(null); }
+      return;
+    }
+    if (popups.length >= 20) { setMsg('ポップアップは 20 個までです。使わないものを消してから、作ってください'); return; }
     const newPopup: PopupConfig = {
       ...form,
       id: Date.now().toString(),
       enabled: true,
       createdAt: new Date().toISOString(),
     };
-    const next = [...popups, newPopup];
-    if (await savePopups(next)) setForm(DEFAULT_POPUP);
+    if (await savePopups(now => [...now, newPopup], '作りました。公開中のサイトには、1 分ほどで出ます')) setForm(DEFAULT_POPUP);
+  };
+
+  /** 作ったものを、上の欄に読み込んで直す */
+  const startEdit = (p: PopupConfig) => {
+    setEditingId(p.id); setMsg(''); setShowPreview(false);
+    setForm({ title: p.title, body: p.body, buttonText: p.buttonText, buttonUrl: p.buttonUrl, trigger: p.trigger, triggerValue: p.triggerValue, bgColor: p.bgColor, textColor: p.textColor, maxShows: p.maxShows, hideForDays: p.hideForDays });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleToggle = async (id: string) => {
-    const next = popups.map(p => p.id === id ? { ...p, enabled: !p.enabled } : p);
-    await savePopups(next);
+    const to = !popups.find(p => p.id === id)?.enabled;
+    await savePopups(now => now.map(p => (p.id === id ? { ...p, enabled: to } : p)), to ? '出すようにしました' : '止めました');
   };
 
   const handleDelete = async (id: string) => {
-    const next = popups.filter(p => p.id !== id);
-    await savePopups(next);
+    if (!confirm(`「${popups.find(p => p.id === id)?.title ?? 'このポップアップ'}」を消しますか？\n元に戻せません。`)) return;
+    if (await savePopups(now => now.filter(p => p.id !== id), '消しました') && editingId === id) { setEditingId(null); setForm(DEFAULT_POPUP); }
   };
 
   const inputCls = 'w-full bg-white border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-sky-500 transition-colors';
 
-  if (loading) return <div className="min-h-screen bg-sky-50 flex items-center justify-center"><div className="text-gray-500 text-sm">読み込み中...</div></div>;
+  if (loading) return <PageWait title="ポップアップ" />;
 
   return (
-    <AppShell title="ポップアップ/バナービルダー">
+    <AppShell title="ポップアップ" lead="サイトを見ている人に、お知らせの小さな窓を出します。">
       {loadError && (
         <div role="alert" className="mx-4 mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex items-start gap-3">
           <span className="flex-1">{loadError}</span>
           <button onClick={() => location.reload()} className="shrink-0 rounded-lg border border-red-300 px-3 py-1 text-xs font-bold hover:bg-red-100">
-            再読み込み
+            もう一度読み込む
           </button>
         </div>
       )}
@@ -208,10 +227,11 @@ export default function PopupsPage() {
         <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-4 border-b border-gray-100">
             <div className="min-w-0 flex-[1_1_15rem]">
-              <h2 className="font-bold text-sm text-gray-900">新しいポップアップを作成</h2>
-              <p className="text-xs text-gray-500 mt-0.5">サイトを見ている人に、キャンペーンや相談会のお知らせを出せます。</p>
+              <h2 className="font-bold text-sm text-gray-900">{editingId ? 'ポップアップを直す' : '新しく作る'}</h2>
+              <p className="text-xs text-gray-500 mt-0.5">{editingId ? '保存すると、公開中のサイトにすぐ出ます。' : 'キャンペーン・相談会・お休みなどのお知らせに使えます。'}</p>
             </div>
-            {popups.length > 0 && (
+            {editingId && <button type="button" onClick={() => { setEditingId(null); setForm(DEFAULT_POPUP); setMsg(''); }} className="whitespace-nowrap text-xs text-gray-700 border border-gray-300 px-3 py-1.5 rounded-lg font-semibold hover:bg-gray-50">直すのをやめる</button>}
+            {!editingId && popups.length > 0 && (
               <button
                 onClick={() => {
                   const last = popups[popups.length - 1];
@@ -222,16 +242,16 @@ export default function PopupsPage() {
                   });
                 }}
                 className="whitespace-nowrap text-xs text-sky-600 hover:text-sky-500 border border-sky-200 bg-sky-50 px-3 py-1.5 rounded-lg font-semibold transition-all"
-                title="最後に作成したポップアップの設定を引き継ぐ"
+                title="いちばん新しく作ったものの内容を、下の欄に入れます"
               >
-                前回から複製
+                前の内容を写す
               </button>
             )}
             <button
               onClick={() => setShowPreview(v => !v)}
               className="whitespace-nowrap text-xs text-sky-600 hover:text-sky-500 border border-sky-200 px-3 py-1.5 rounded-lg transition-colors"
             >
-              {showPreview ? 'フォームに戻る' : 'プレビュー'}
+              {showPreview ? '入力に戻る' : '見え方を確かめる'}
             </button>
           </div>
 
@@ -381,14 +401,14 @@ export default function PopupsPage() {
                 </div>
               </div>
 
-              {msg && <p className={`text-xs font-semibold ${msg.startsWith('エラー') ? 'text-red-600' : 'text-green-600'}`}>{msg}</p>}
+              {msg && <p className={`text-xs font-semibold ${/(ました|出ます)$/.test(msg) ? 'text-green-700' : 'text-red-600'}`}>{msg}</p>}
 
               <button
                 onClick={handleAdd}
                 disabled={saving || !form.title}
                 className="w-full bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-sm transition-colors"
               >
-                {saving ? '保存しています...' : 'ポップアップを作る'}
+                {saving ? '保存しています…' : editingId ? '保存する' : 'ポップアップを作る'}
               </button>
             </div>
           )}
@@ -397,30 +417,6 @@ export default function PopupsPage() {
         {/* List */}
         <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6">
           <h2 className="font-bold text-sm text-gray-900 mb-4">ポップアップ（{popups.length}）</h2>
-
-          {/* Trigger breakdown */}
-          {popups.length >= 2 && (() => {
-            const total = popups.length;
-            const breakdown = (['exit', 'scroll', 'timer'] as const).map(t => ({
-              label: TRIGGER_LABELS[t],
-              count: popups.filter(p => p.trigger === t).length,
-              enabled: popups.filter(p => p.trigger === t && p.enabled).length,
-            })).filter(b => b.count > 0);
-            return (
-              <div className="flex gap-2 mb-4 flex-wrap">
-                {breakdown.map(b => (
-                  <div key={b.label} className="flex-1 min-w-[80px] bg-gray-50 border border-gray-100 rounded-xl px-3 py-2 text-center">
-                    <p className="text-lg font-bold text-gray-800">{b.count}</p>
-                    <p className="text-[10px] text-gray-500">{b.label}</p>
-                    <div className="w-full bg-gray-200 rounded-full h-1 mt-1 overflow-hidden">
-                      <div className="bg-sky-500 h-1 rounded-full" style={{ width: `${(b.count / total) * 100}%` }} />
-                    </div>
-                    <p className="text-[10px] text-gray-500 mt-0.5">出しているもの {b.enabled}/{b.count}</p>
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
 
           {popups.length === 0 ? (
             <div className="text-center py-8">
@@ -445,6 +441,7 @@ export default function PopupsPage() {
                     </div>
                   </div>
                   <div className="flex gap-1.5 flex-shrink-0">
+                    <button type="button" onClick={() => startEdit(popup)} className="text-[10px] px-2 py-1 rounded-lg border border-sky-200 text-sky-700 font-bold hover:bg-sky-50">直す</button>
                     <button
                       onClick={() => handleToggle(popup.id)}
                       className={`text-[10px] px-2 py-1 rounded-lg border font-bold transition-all ${popup.enabled ? 'border-gray-200 text-gray-500 hover:border-amber-200 hover:text-amber-700' : 'border-green-200 text-green-700 hover:bg-green-50'}`}
@@ -453,7 +450,7 @@ export default function PopupsPage() {
                     </button>
                     <button
                       onClick={() => handleDelete(popup.id)}
-                      aria-label={`「${popup.title}」を削除`}
+                      aria-label={`「${popup.title}」を消す`}
                       className="text-gray-400 hover:text-red-500 transition-colors p-1"
                     >
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>

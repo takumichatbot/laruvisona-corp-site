@@ -256,7 +256,7 @@ export default function CRMPage() {
           <div className="bg-white border border-gray-200 rounded-2xl w-full max-w-sm p-6 shadow-2xl">
             <div className="text-2xl mb-2">🤝</div>
             <h2 className="font-bold text-gray-900 mb-2">成約にしますか？</h2>
-            <p className="text-sm text-gray-500 mb-5">ステータスを「成約」に変更します。後からでも変更できます。</p>
+            <p className="text-sm text-gray-500 mb-5">あとから、ほかの状態に戻せます。</p>
             <div className="flex gap-2">
               <button
                 onClick={() => {
@@ -269,7 +269,7 @@ export default function CRMPage() {
                 成約にする
               </button>
               <button onClick={() => setPendingContractId(null)} className="flex-1 border border-gray-200 text-gray-600 hover:text-gray-900 text-sm py-2.5 rounded-xl transition-all">
-                キャンセル
+                やめる
               </button>
             </div>
           </div>
@@ -280,11 +280,10 @@ export default function CRMPage() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
           <div className="bg-white border border-gray-200 rounded-2xl w-full max-w-sm p-6 shadow-2xl">
             <div className="text-2xl mb-2">🎉</div>
-            <h2 className="font-bold text-gray-900 mb-1">成約おめでとうございます！</h2>
-            <p className="text-xs text-gray-400 mb-1">ステータスを「成約」に変更しました</p>
-            <p className="text-xs text-gray-500 mb-4">{contractEmail.name}さんへお礼メールを自動送信しますか？</p>
+            <h2 className="font-bold text-gray-900 mb-1">「成約」にしました</h2>
+            <p className="text-xs text-gray-500 mb-4">{contractEmail.name} さんへ、お礼のメールを送りますか？</p>
             {contractEmailMsg && (
-              <p className={`text-xs font-semibold mb-3 ${contractEmailMsg.startsWith('エラー') ? 'text-red-600' : 'text-green-600'}`}>{contractEmailMsg}</p>
+              <p className={`text-xs font-semibold mb-3 ${contractEmailMsg !== '送りました' ? 'text-red-600' : 'text-green-600'}`}>{contractEmailMsg}</p>
             )}
             <div className="flex gap-2">
               <button
@@ -300,16 +299,16 @@ export default function CRMPage() {
                     }),
                   });
                   setSendingContractEmail(false);
-                  if (res.ok) { setContractEmailMsg('送信しました'); setTimeout(() => setContractEmail(null), 1500); }
-                  else setContractEmailMsg('エラー: 送信に失敗しました');
+                  if (res.ok) { setContractEmailMsg('送りました'); setTimeout(() => setContractEmail(null), 1500); }
+                  else setContractEmailMsg('送れませんでした。時間をおいて、もう一度お試しください');
                 }}
                 disabled={sendingContractEmail}
                 className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-bold py-2.5 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {sendingContractEmail ? '送信中...' : 'お礼メールを送る'}
+                {sendingContractEmail ? '送っています…' : 'お礼のメールを送る'}
               </button>
               <button onClick={() => setContractEmail(null)} className="flex-1 border border-gray-200 text-gray-600 hover:text-gray-900 text-sm py-2.5 rounded-xl transition-all">
-                スキップ
+                送らない
               </button>
             </div>
           </div>
@@ -324,13 +323,13 @@ export default function CRMPage() {
                 onClick={() => setViewMode('kanban')}
                 className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${viewMode === 'kanban' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}
               >
-                ボード
+                段階ごと
               </button>
               <button
                 onClick={() => setViewMode('list')}
                 className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${viewMode === 'list' ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}
               >
-                リスト
+                一覧
               </button>
             </div>
             <select value={siteFilter} onChange={e => setSiteFilter(e.target.value)}
@@ -346,7 +345,7 @@ export default function CRMPage() {
       {/* Undo toast */}
       {undoInfo && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[90] flex items-center gap-3 bg-gray-900 text-white text-sm px-4 py-3 rounded-xl shadow-xl">
-          <span>{undoInfo.name} のステータスを変更しました</span>
+          <span>{undoInfo.name} さんの状態を変えました</span>
           <button
             onClick={() => {
               if (undoTimer.current) clearTimeout(undoTimer.current);
@@ -376,13 +375,13 @@ export default function CRMPage() {
             <div className="text-2xl font-bold text-gray-900">{convRate}<span className="text-xs font-normal text-gray-400 ml-1">%</span></div>
           </div>
           <div className={`border rounded-xl px-4 py-3 ${overdueFollowups.length > 0 ? 'bg-red-50 border-red-200' : todayFollowups.length > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-gray-200'}`}>
-            <div className="text-xs text-gray-500 mb-1">フォローアップ</div>
+            <div className="text-xs text-gray-500 mb-1">次に連絡する日</div>
             <div className={`text-2xl font-bold ${overdueFollowups.length > 0 ? 'text-red-600' : todayFollowups.length > 0 ? 'text-amber-600' : 'text-gray-900'}`}>
               {todayFollowups.length + overdueFollowups.length}
               <span className="text-xs font-normal text-gray-400 ml-1">件</span>
             </div>
-            {overdueFollowups.length > 0 && <div className="text-[10px] text-red-500 mt-0.5">期限超過 {overdueFollowups.length}件</div>}
-            {overdueFollowups.length === 0 && todayFollowups.length > 0 && <div className="text-[10px] text-amber-600 mt-0.5">本日期限 {todayFollowups.length}件</div>}
+            {overdueFollowups.length > 0 && <div className="text-[10px] text-red-500 mt-0.5">過ぎています {overdueFollowups.length} 件</div>}
+            {overdueFollowups.length === 0 && todayFollowups.length > 0 && <div className="text-[10px] text-amber-600 mt-0.5">きょう {todayFollowups.length} 件</div>}
           </div>
         </div>
       </div>
@@ -391,7 +390,7 @@ export default function CRMPage() {
       {checkedIds.size > 0 && (
         <div className="max-w-screen-xl mx-auto px-4 pb-2">
           <div className="bg-sky-900 text-white rounded-xl px-4 py-3 flex items-center gap-3 flex-wrap">
-            <span className="text-sm font-semibold">{checkedIds.size} 件選択中</span>
+            <span className="text-sm font-semibold">{checkedIds.size} 件を選んでいます</span>
             <select
               value={bulkStatus}
               onChange={e => setBulkStatus(e.target.value as CRMStatus)}
@@ -404,20 +403,20 @@ export default function CRMPage() {
               disabled={bulkLoading}
               className="bg-white text-sky-900 font-bold text-sm px-4 py-1.5 rounded-lg hover:bg-sky-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
             >
-              {bulkLoading ? '適用中...' : '一括変更'}
+              {bulkLoading ? '変えています…' : 'まとめて変える'}
             </button>
             <button
               onClick={() => setCheckedIds(new Set())}
               className="ml-auto text-sky-300 hover:text-white text-sm"
             >
-              キャンセル
+              やめる
             </button>
           </div>
         </div>
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center h-64 text-gray-500">読み込み中...</div>
+        <div className="flex items-center justify-center h-64 text-gray-500">読み込んでいます…</div>
       ) : viewMode === 'kanban' ? (
         /* Kanban view */
         <div className="max-w-screen-xl mx-auto px-4 py-4 overflow-x-auto">
@@ -466,10 +465,10 @@ export default function CRMPage() {
                         <div className="mt-2 flex gap-1 flex-wrap items-center">
                           {followup && (
                             <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${followupOverdue ? 'bg-red-50 border border-red-200 text-red-600' : followupToday ? 'bg-amber-50 border border-amber-200 text-amber-600' : 'bg-sky-50 border border-sky-200 text-sky-600'}`}>
-                              {followupOverdue ? '⚠ 期限超過' : followupToday ? '● 本日'  : '📅'} {new Date(followup).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}
+                              {followupOverdue ? '連絡する日を過ぎました' : followupToday ? 'きょう連絡' : '次に連絡'} {new Date(followup).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}
                             </span>
                           )}
-                          {hasNote && <span className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full">📝</span>}
+                          {hasNote && <span className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full">メモあり</span>}
                         </div>
                         <div className="mt-2 flex gap-1 flex-wrap">
                           {COLUMNS.filter(s => s.id !== col.id).map(s => (
@@ -502,13 +501,13 @@ export default function CRMPage() {
                 onChange={toggleCheckAll}
                 className="w-4 h-4 rounded text-sky-600 accent-sky-600"
               />
-              <span>名前・連絡先</span>
+              <span>お名前・連絡先</span>
               <span className="hidden sm:block">内容</span>
-              <span>ステータス</span>
+              <span>状態</span>
               <span>日時</span>
             </div>
             {filtered.length === 0 ? (
-              <div className="text-center py-12 text-gray-400 text-sm">問い合わせがありません</div>
+              <div className="text-center py-12 text-gray-500 text-sm">問い合わせは、まだありません</div>
             ) : (
               filtered.map((c, idx) => {
                 const status = getStatus(c);
@@ -532,7 +531,7 @@ export default function CRMPage() {
                       <div className="font-semibold text-sm text-gray-900 truncate">{c.name}</div>
                       <div className="text-xs text-gray-500 truncate">{c.email}</div>
                       {c.phone && <div className="text-xs text-gray-400 truncate">{c.phone}</div>}
-                      {followupOverdue && <span className="text-[10px] text-red-500">⚠ フォロー期限超過</span>}
+                      {followupOverdue && <span className="text-[10px] text-red-600">連絡する日を過ぎました</span>}
                     </div>
                     <div className="hidden sm:block text-xs text-gray-500 line-clamp-2 min-w-0">{c.message || '—'}</div>
                     <div onClick={e => e.stopPropagation()}>
@@ -577,7 +576,7 @@ export default function CRMPage() {
               </div>
 
               <div className="border-t border-gray-100 pt-4">
-                <div className="text-gray-500 text-xs mb-2">ステータス</div>
+                <div className="text-gray-500 text-xs mb-2">状態</div>
                 <div className="flex gap-2 flex-wrap">
                   {COLUMNS.map(col => (
                     <button
@@ -592,16 +591,16 @@ export default function CRMPage() {
               </div>
 
               <div className="border-t border-gray-100 pt-4 space-y-3">
-                <div className="text-gray-500 text-xs mb-1">メモ・フォローアップ</div>
+                <div className="text-gray-500 text-xs mb-1">メモ・次に連絡する日</div>
                 <textarea
                   value={noteInput}
                   onChange={e => setNoteInput(e.target.value)}
-                  placeholder="社内メモ（顧客には表示されません）"
+                  placeholder="対応の内容・次にすること（お客さまには見えません）"
                   rows={3}
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 outline-none focus:border-sky-500 resize-none"
                 />
                 <div className="flex gap-2 items-center">
-                  <label className="text-xs text-gray-500 shrink-0">フォローアップ日</label>
+                  <label className="text-xs text-gray-500 shrink-0">次に連絡する日</label>
                   <input
                     type="date"
                     value={followupInput}
@@ -617,12 +616,12 @@ export default function CRMPage() {
                   disabled={savingNote}
                   className="w-full bg-gray-900 hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2 rounded-lg text-sm transition-all"
                 >
-                  {savingNote ? '保存中...' : 'メモを保存'}
+                  {savingNote ? '保存しています…' : '保存する'}
                 </button>
               </div>
 
               <div className="border-t border-gray-100 pt-4 space-y-2">
-                <div className="text-gray-500 text-xs mb-1">メール返信</div>
+                <div className="text-gray-500 text-xs mb-1">メールで返信する</div>
                 <ContactReplies key={selected.id} contact={selected} onSent={(d) => {
                   if (!d.extra_fields) return;
                   const next = { extra_fields: d.extra_fields as Record<string, string>, ...(d.crm_status ? { crm_status: d.crm_status as CRMStatus } : {}) };

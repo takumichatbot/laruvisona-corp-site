@@ -47,9 +47,12 @@ test('画面が、応答がJSONでなくても読み込みを解除する', () =
 test('押しても何も出ない、にしない', () => {
   // 失敗したことが画面に出ること。黙って戻るのがいちばん悪い。
   const dashboard = code('app/laruHP/dashboard/DashboardClient.tsx');
-  assert.match(dashboard, /setPortalError\('通信に失敗しました/);
+  assert.match(dashboard, /const NO_NET = '通信できませんでした。/);
+  assert.match(dashboard, /catch \{\s*setPortalError\(NO_NET\);/);
+  // 断られたわけは、ご契約のカードの中に出る（components/home/PlanCard.tsx）
+  assert.match(code('components/home/PlanCard.tsx'), /\{portal\.error && <p className="hm-err" role="alert"/);
   const settings = code('app/laruHP/settings/page.tsx');
-  assert.match(settings, /setPortalMsg\('通信に失敗しました/);
+  assert.match(settings, /setPortalMsg\('開けませんでした。通信を確かめて/);
 });
 
 test('押したまま固まるボタンが、他に残っていない', () => {

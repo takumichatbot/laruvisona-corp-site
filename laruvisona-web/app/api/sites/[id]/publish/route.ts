@@ -16,7 +16,8 @@ import { syncSiteFormsLater } from '@/lib/hp-account/site-form-sync';
 import { siteContentVersion, readExpectedVersion } from '@/lib/site-version';
 import { readContactBody } from '@/lib/contact-contract';
 import { refuseWhileDeleting } from '@/lib/account-deletion';
-import { hpContext } from '@/lib/hp-account/context';
+import { hpContext, type HpContext } from '@/lib/hp-account/context';
+import { abPairs } from '@/lib/ab-test';
 import { companyChangedRefusal, scopeCid, siteAdminRefusal, siteOwner } from '@/lib/hp-account/scope';
 import { laruEntitlementFor, readPlan } from '@/lib/hp-account/plan';
 import { isBookingOnly } from '@/lib/scheduling/booking-only';
@@ -88,7 +89,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
   }
   if (!site) {
-    return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   }
   const STALE = { error: 'version_conflict', message: '確認したあとに、別の画面や端末でこのサイトが保存されています。最新の内容を読み込んで確かめてから公開してください' };
   if (expected && siteContentVersion(site) !== expected) {
@@ -129,6 +130,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   // 予約のページだけを出していたサイト：ホームページを公開したので、その印は外す（あとで非公開にしたとき、予約のページだけが残らないように。外せなければ、毎晩の確かめが外す）
   if (isBookingOnly(site.settings_json)) await setBookingPage(service, { id: site.id, slug: updated.slug, custom_domain: site.custom_domain, published: true, settings_json: site.settings_json, updated_at: updated.updated_at }, false).catch(() => false);
+
+  // A 案と B 案を、はじめて公開したとき：今日から数え始める（「始める」を押し忘れて、前の問い合わせまで数えないように。lib/ab-test.ts）。
+  // できなくても公開は成功（比べる画面から、数え直せる）
+  const counting = !!(site.settings_json as Record<string, unknown> | null)?.abTestStartedAt && /data-ab="b"/.test(site.published_html ?? '');
+  if (abPairs(site.blocks_json).length && !counting) await startCounting(service, id);
 
   // Bust ISR cache for this slug
   if (updated?.slug) revalidatePath(`/hp/${updated.slug}`);
@@ -217,6 +223,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
 }
 
+/** A/B テストの数え始めの日を付ける（見た数も 0 から）。間に別の保存が入っていたら、読み直す */
+async function startCounting(service: ReturnType<HpContext['service']>, id: string): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    const { data } = await service.from('sites').select('settings_json, updated_at').eq('id', id).maybeSingle();
+    if (!data) return;
+    const settings = { ...(data.settings_json as Record<string, unknown> | null ?? {}), abStats: null, abWinner: null, abTestStartedAt: new Date().toISOString() };
+    const w = await service.from('sites').update({ settings_json: settings }).eq('id', id).eq('updated_at', data.updated_at).select('id');
+    if (w.error) { console.error('[publish] A/B テストの数え始めを書けませんでした', w.error.code); return; }
+    if (w.data?.length) return;
+  }
+}
+
 // Unpublish
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const c = await hpContext();
@@ -230,7 +248,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const { id } = await params;
   const { data: owned, error: ownedError } = await ctx.db.from('sites').select('id, slug, custom_domain, published, settings_json').eq('id', id).eq(owner.column, owner.value).maybeSingle();
   if (ownedError) return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-  if (!owned) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (!owned) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   /*
     記事ページが消える前に、LARU SEO の公開先を止める（deactivate・site_unpublished）。

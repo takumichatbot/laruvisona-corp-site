@@ -152,7 +152,7 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
     await open('/laruHP/dashboard', () => page.getByText('Aの工務店').first().waitFor({ timeout: 180000 }));
     await open('/laruHP/settings', () => page.getByTestId('laru-account-settings').waitFor({ timeout: 180000 }));
     // 代理店：見本の会社はエージェンシーのプランではないので、プランの案内（2026-12-17 までは LARU アカウントの形では「準備中」）。中身は agency-web-check.mjs
-    await open('/laruHP/agency', () => page.getByText('エージェンシー管理は、エージェンシープランの機能です').waitFor({ timeout: 180000 }));
+    await open('/laruHP/agency', () => page.getByText('エージェンシー（代理店向け）のプランで使えます').waitFor({ timeout: 180000 }));
     await open('/laruHP/booking', () => hasOption('Aの工務店'));
     // 予約の受付の設定：Stripe の登録の画面から戻ったとき（?connect=returned）は、入金先の状態を控えなしで読み直し、印を URL から消す
     if (!only.length || only.includes('booking/schedule')) {
@@ -165,14 +165,14 @@ await check('管理画面（LARU アカウントの形）：ダッシュボー�
     // ショップ：画面から商品を足して直す（セッションを読まない画面でも、書き換えに会社の印が付く。2026-12-17 まで 409 になっていた）
     if (!only.length || only.includes('shop')) {
       await page.goto(`${API}/laruHP/shop`, { waitUntil: 'domcontentloaded', timeout: 300000 });
-      await page.getByRole('button', { name: '商品・サービスを追加' }).click({ timeout: 300000 });
+      await page.getByRole('button', { name: '商品・サービスを足す' }).click({ timeout: 300000 });
       await page.getByPlaceholder('例：カットカラーセット').fill('見本の商品（Web の確かめ）');
       await page.getByPlaceholder('5000').fill('1200');
-      const [added] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/products') && r.request().method() === 'POST', { timeout: 120000 }), page.getByRole('button', { name: '商品を追加' }).click()]);
+      const [added] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/products') && r.request().method() === 'POST', { timeout: 120000 }), page.getByRole('button', { name: '商品を足す', exact: true }).click()]);
       eq(added.status(), 200, `ショップの商品の追加 ${await added.text()}`);
-      await page.getByRole('button', { name: '編集' }).first().click();
+      await page.getByRole('button', { name: '直す', exact: true }).first().click();
       await page.getByPlaceholder('5000').fill('1500');
-      const [edited] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/products?productId=') && r.request().method() === 'PATCH', { timeout: 120000 }), page.getByRole('button', { name: '変更を保存' }).click()]);
+      const [edited] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/products?productId=') && r.request().method() === 'PATCH', { timeout: 120000 }), page.getByRole('button', { name: '保存する', exact: true }).click()]);
       eq(edited.status(), 200, `ショップの商品の編集 ${await edited.text()}`);
       eq(added.request().headers()['x-laru-cid'], 'cmp_test', '書き換えの会社の印');
     }
@@ -224,12 +224,12 @@ await check('対応状態・メモ・連絡する日：問い合わせの画面�
   eq(JSON.stringify([row.crm_status, row.crm_note, row.extra_fields]), JSON.stringify(['new', '電話した\n---\n見積もり済み', { color: '青' }]), '保存したときに、1 か所にまとまる');
   // CRM の画面で動かして、問い合わせの画面で見る
   await page.goto(`${API}/laruHP/crm`, { waitUntil: 'domcontentloaded', timeout: 300000 });
-  await page.getByRole('button', { name: 'リスト' }).click({ timeout: 300000 });
+  await page.getByRole('button', { name: '一覧', exact: true }).click({ timeout: 300000 });
   await page.getByText('新しい 方さん').first().click();
-  await page.getByPlaceholder('社内メモ（顧客には表示されません）').fill('折り返す');
+  await page.getByPlaceholder('対応の内容・次にすること（お客さまには見えません）').fill('折り返す');
   await page.locator('input[type="date"]').fill('2027-01-12');
   const save = (name) => Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/contacts') && r.request().method() === 'PATCH', { timeout: 120000 }), page.getByRole('button', { name, exact: true }).last().click()]);
-  eq((await save('メモを保存'))[0].status(), 200, 'メモと日付'); eq((await save('対応中'))[0].status(), 200, '状態');
+  eq((await save('保存する'))[0].status(), 200, 'メモと日付'); eq((await save('対応中'))[0].status(), 200, '状態');
   const mine = (await svc(`/contacts?id=eq.${fresh.id}&select=crm_status,crm_note,crm_followup_at,extra_fields`))[0];
   eq(JSON.stringify([mine.crm_status, mine.crm_note, Date.parse(mine.crm_followup_at), mine.extra_fields]), JSON.stringify(['in_progress', '折り返す', Date.parse('2027-01-12T09:00:00+09:00'), {}]), 'CRM の画面の保存先');
   await page.goto(`${API}/laruHP/contacts?id=${fresh.id}`, { waitUntil: 'domcontentloaded', timeout: 300000 });

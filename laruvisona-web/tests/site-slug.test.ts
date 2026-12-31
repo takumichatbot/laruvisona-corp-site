@@ -93,7 +93,7 @@ test('決まりを書き写した場所が、ほかに無い', () => {
   for (const path of [
     'app/api/sites/route.ts',
     'app/api/sites/[id]/route.ts',
-    'app/laruHP/dashboard/DashboardClient.tsx',
+    'components/home/SiteHomeView.tsx',
   ]) {
     const src = read(path);
     if (/\[\^a-z0-9ぁ-ん一-龯\]/.test(src)) copies.push(`${path}: 日本語を残す古い規則`);
@@ -104,12 +104,11 @@ test('決まりを書き写した場所が、ほかに無い', () => {
 });
 
 test('自動で付いた値は、画面で「決めてください」と出す', () => {
-  const card = read('app/laruHP/dashboard/DashboardClient.tsx');
-  assert.match(card, /isAutoSiteSlug\(site\.slug\)/);
-  assert.match(card, /URLを決める/);
-  // 指で触る画面には hover が無い。鉛筆だけに頼らない。
-  const auto = card.slice(card.indexOf('URLを決める') - 600, card.indexOf('URLを決める') + 200);
-  assert.doesNotMatch(auto, /opacity-0 group-hover/);
+  const card = read('components/home/SiteHomeView.tsx');
+  assert.match(card, /auto = !site\.custom_domain && isAutoSiteSlug\(site\.slug \?\? ''\)/);
+  // 指で触る画面には hover が無い。鉛筆だけに頼らず、文字のボタンにする
+  assert.match(card, /className="hm-quiet" onClick=\{open\}>\{auto \|\| !site\.slug \? 'URL を決める' : 'URL を変える'\}<\/button>/);
+  assert.doesNotMatch(card, /group-hover/);
 });
 
 test('/hp の下で別のページが使っている名前は、サイトの URL に選べない', () => {

@@ -8,7 +8,11 @@ import { SERVER_OWNED_SETTING_KEYS } from './laru-entitlement';
 // 中身（公開の見た目・編集内容）に関わらない設定は除く：連携の控え（サーバー所有）と、共有プレビューの鍵。
 // AI のサイト診断の控え（last_audit）も除く：診断しただけで「未公開の変更があります」にしない・開いている編集の画面を断らない（2026-12-27）
 // LARUbot・LARU SEO の入切も除く（公開ページが配信のときに付ける。編集の途中で契約したときに、サーバーが入れることがあるため。2026-12-22）
-export const NON_CONTENT_SETTING_KEYS: ReadonlySet<string> = new Set<string>([...SERVER_OWNED_SETTING_KEYS, 'previewToken', 'larubot', 'laruseo', 'larubotOwn', 'laruseoOwn', 'last_audit', 'last_audit_at']);
+// A/B テストの数・印・メモ（AB_KEYS）も除く：訪問者が来るたびに見た数が増えるので、入れておくと、テストの間は、開いている編集の画面の保存が
+//   「ほかの画面で更新されています」で断られ続ける（2026-12-31）
+// メールの一時停止・ポップアップ・訳した文も除く：保存すると公開中のサイトにすぐ出るもので、制作スタジオでは直さない
+export const AB_KEYS = ['abStats', 'abWinner', 'abTestStartedAt', 'abTestAutoEndDays', 'abVariantANote', 'abVariantBNote'] as const;
+export const NON_CONTENT_SETTING_KEYS: ReadonlySet<string> = new Set<string>([...SERVER_OWNED_SETTING_KEYS, ...AB_KEYS, 'newsletter_paused', 'popups', 'translations', 'previewToken', 'larubot', 'laruseo', 'larubotOwn', 'laruseoOwn', 'last_audit', 'last_audit_at']);
 
 /** キーの順番に左右されない JSON（jsonb は保存時にキーを並べ替えるため） */
 export function canonicalJson(value: unknown): string {

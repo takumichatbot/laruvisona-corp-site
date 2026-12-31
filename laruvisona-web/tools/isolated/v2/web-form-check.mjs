@@ -71,7 +71,7 @@ await check('メールで受け取る形に戻す：LARUbot で直した項目�
 });
 
 await check('「問い合わせ」の画面を開ける・画面のエラーは無い。片付け', async () => {
-  await p.goto(`${API}/laruHP/contacts`); await p.getByText('問い合わせ管理').first().waitFor(); is(errors.length === 0, errors); for (const x of await own()) if (x.name === NAME) await p.evaluate(async (i) => { await fetch(`/api/sites/${i}`, { method: 'DELETE' }); }, x.id);
+  await p.goto(`${API}/laruHP/contacts`); await p.getByRole('heading', { name: '問い合わせ' }).first().waitFor(); is(errors.length === 0, errors); for (const x of await own()) if (x.name === NAME) await p.evaluate(async (i) => { await fetch(`/api/sites/${i}`, { method: 'DELETE' }); }, x.id);
 });
 await b.close();
 console.log(`== ${good} OK / ${ng.length} NG`); process.exit(ng.length ? 1 : 0);

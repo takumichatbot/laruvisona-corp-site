@@ -157,7 +157,7 @@ await check('問い合わせの一覧：未読・札・さがす・しぼり込�
   eq(row.unread, true, '未読');
   eq(row.badge.text, '新規', '札');
   eq(row.open.screen, 'hp.contact', '行き先');
-  eq(list.items.find((x) => x.id === c2.id).badge.text, 'フォロー期限', 'フォロー期限の札');
+  eq(list.items.find((x) => x.id === c2.id).badge.text, '連絡する日', '次に連絡する日の札');
   assert(list.items.find((x) => x.id === c3.id).sub.startsWith('予約'), '予約の印');
   assert(!JSON.stringify(r.json).includes('見えてはいけない'), 'ほかの会社の問い合わせが出ている');
   const q = await screen('hp.contacts', { site: site.id, q: '通販' });
@@ -456,9 +456,9 @@ await check('ブログ：下書き（member）→ 直す → 公開（管理者�
   const empty = await screen('hp.blog', { site: second.id });
   eq(empty.status, 200, `状態 ${empty.text.slice(0, 200)}`);
   eq(block(empty.json, 'list').items.length, 0, 'はじめは空');
-  assert(block(empty.json, 'list').empty.includes('投稿がありません'), '空の文');
-  eq(actionOf(empty.json, '新規投稿').open.params.id, 'new', '新規投稿の行き先');
-  assert(actionOf(empty.json, 'AI記事生成'), 'HP + Bot + SEO の会社に、AI記事生成が無い');
+  assert(block(empty.json, 'list').empty.includes('記事は、まだありません'), '空の文');
+  eq(actionOf(empty.json, '記事を書く').open.params.id, 'new', '記事を書くの行き先');
+  assert(actionOf(empty.json, 'AI に下書きを頼む'), 'HP + Bot + SEO の会社に、「AI に下書きを頼む」が無い');
   const blank = await screen('hp.post', { site: second.id, id: 'new' }, P.member);
   eq(blank.status, 200, '新規の画面');
   const create = block(blank.json, 'form').submit;
@@ -478,7 +478,7 @@ await check('ブログ：下書き（member）→ 直す → 公開（管理者�
   eq(row.published, false, '下書き');
   eq(row.published_at.slice(0, 10), '2026-12-20', '公開日');
   const edit = await screen('hp.post', { site: second.id, id });
-  eq(edit.json.title, '投稿の編集', '題');
+  eq(edit.json.title, '記事を直す', '題');
   eq(block(edit.json, 'form').fields.find((f) => f.key === 'published_at').value, '2026-12-20', '公開日の値');
   assert(blocksOf(edit.json, 'note').some((b) => /300字以上/.test(b.text)), '短い本文の知らせ');
   const update = block(edit.json, 'form').submit;
@@ -503,7 +503,7 @@ await check('ブログ：下書き（member）→ 直す → 公開（管理者�
   eq((await press(del)).status, 200, '削除');
   eq((await svc(`/news_posts?id=eq.${id}&select=id`)).length, 0, '消えていない');
   const free = await screen('hp.blog', { site: otherSite.id }, P.other);
-  assert(!actionOf(free.json, 'AI記事生成') && blocksOf(free.json, 'note').some((b) => /AI記事生成は/.test(b.text)), '無料の会社：AI記事生成の代わりに、プランの案内');
+  assert(!actionOf(free.json, 'AI に下書きを頼む') && blocksOf(free.json, 'note').some((b) => /AI に記事の下書きを頼めるのは/.test(b.text)), '無料の会社：「AI に下書きを頼む」の代わりに、プランの案内');
 });
 
 await check('SEO設定：ビジネス基本情報を保存（今ある値に重ねる）・検索に出す／出さない・再公開は管理者', async () => {
@@ -733,7 +733,7 @@ await check('ショップ：URL・入金先・配送先の設定・商品の追�
   const row = block(after.json, 'list', (b) => b.id === 'products').items[0];
   eq(row.meta, '¥1,500', '値段');
   eq(row.badge.text, '販売中', '札');
-  eq(row.sub, '在庫: 12件・挽き方 2つ', '小さな文');
+  eq(row.sub, '在庫 12 件・挽き方 2つ', '小さな文');
   eq(row.open.params.id, pid, '商品の行き先');
   // 編集：選択肢の id は同じ名前から引き継ぐ。画像を付ける。id・登録日・販売中はそのまま
   const ef = block((await screen('hp.product', { ...S, id: pid })).json, 'form');
@@ -953,7 +953,8 @@ await check('メール：登録者（有効・解除済み・さがす・解除�
   eq(list.items.length, 3, '有効だけ');
   eq(list.filters[0].options.map((o) => o.label).join('/'), '届く人（3）/解除した人（1）/全員（4）', 'しぼり込みの数');
   eq(block((await screen('hp.newsletter', { ...S, view: 'subs', state: 'all', q: '解除' })).json, 'list', (b) => b.id === 'subs').items[0].badge.text, '解除済み', 'さがす');
-  assert(!list.add, '非公開のサイトには、登録者の追加を出さない（公開の受付の口を使うため）');
+  // 前からの名簿を、公開する前に入れておける（公開の受付とは別の口。2026-12-31）
+  const put = await press(list.add, { who: P.member, values: { people: '春野 七, haruno@example.com' } }); eq(put.status, 200, `登録者を足す ${put.text.slice(0, 200)}`); eq((await svc('/newsletter_subscribers?email=eq.haruno@example.com&select=name'))[0]?.name, '春野 七', '足した人'); await svc('/newsletter_subscribers?email=eq.haruno@example.com', { method: 'DELETE' });
   const off = list.items.find((x) => x.title === 'aki@example.com').actions[0];
   eq((await press(off, { who: P.readonly })).status, 403, 'readonly の解除');
   eq((await press(off, { who: P.member })).status, 200, '解除');
@@ -1237,6 +1238,8 @@ await check('サイトの複製・削除（管理者）', async () => {
   eq(made.status, 200, `複製 ${made.text.slice(0, 200)}`);
   const copyId = made.json.open?.params?.site;
   assert(copyId && copyId !== second.id, '複製したサイトの行き先が無い');
+  // このプランで作れるのは 3 つまで：もう 1 つは断る（わけが出る）
+  const full = await press(actionOf((await screen('hp.site.manage', { site: second.id })).json, 'このサイトを複製する')); assert(full.status === 403 && /3 件まで/.test(full.json.error_description), `上限 ${full.text.slice(0, 200)}`);
   const del = actionOf((await screen('hp.site.manage', { site: copyId })).json, 'このサイトを削除する');
   eq((await press(del, { who: P.member })).status, 403, 'member の削除');
   const gone = await press(del);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -9,7 +10,9 @@ import {
   type NavItem, type NavIconName,
 } from '@/lib/laruhp-nav';
 import { LaruMark } from '@/components/laruhp/LaruHpLogo';
+import { Search } from 'lucide-react';
 import { clientHref, readWebSession, webAccountsMode, type WebSession } from '@/lib/hp-account/web-client';
+import { useShellBrand } from '@/lib/shell-brand';
 
 /**
  * ログイン後の画面の骨組み。
@@ -25,22 +28,9 @@ import { clientHref, readWebSession, webAccountsMode, type WebSession } from '@/
  * 画面ごとに色や余白を作らず、そこの変数を使うこと。
  */
 
-/**
- * 代理店（エージェンシーのプラン）のブランド：屋号・ロゴ・色を、枠の左上と色に出す（2026-12-17。/api/account/brand）。
- * タブの中で 1 回だけ読む（エージェンシー管理の画面で保存したら、laru-brand-changed で読み直す）。読めない・無いときは LARU HP のまま
- */
-type ShellBrand = { brand_name: string | null; logo_url: string | null; accent: string | null } | null;
-let brandRead: Promise<ShellBrand> | null = null;
-function readShellBrand(force = false): Promise<ShellBrand> {
-  if (!brandRead || force) {
-    brandRead = fetch('/api/account/brand', { cache: 'no-store', credentials: 'same-origin' })
-      .then(r => (r.ok ? r.json() : null))
-      .then((d: { brand?: ShellBrand } | null) => d?.brand ?? null)
-      .catch(() => null);
-  }
-  return brandRead;
-}
 const ACCENT_RE = /^#[0-9a-f]{6}$/i;
+/** 「さがす」の窓は、開いたときに読む */
+const FindBox = dynamic(() => import('@/components/laruhp/FindBox'), { ssr: false });
 
 function NavIcon({ name }: { name: NavIconName }) {
   return (
@@ -138,7 +128,13 @@ export default function AppShell({
   children, actions, title, lead, unreadContacts = 0, email, fill = false,
 }: AppShellProps) {
   const pathname = usePathname() || '';
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), [finding, setFinding] = useState(false);
+  // ⌘K（Windows は Ctrl+K）で「さがす」
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setFinding((v) => !v); } };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
   const heading = title || currentLabel(pathname) || 'LARU HP';
   // LARU アカウントの形：画面を開いたときの会社を覚える（書き換えに付ける会社。lib/hp-account/web-client.ts）。2026-12-17
   // エージェンシーのクライアントの会社を開いていれば、その名前を出す（2026-12-27）
@@ -149,15 +145,8 @@ export default function AppShell({
     void readWebSession().then((s) => { if (alive) setClient(s.client ?? null); });
     return () => { alive = false; };
   }, []);
-  const [brand, setBrand] = useState<ShellBrand>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = (force = false) => { void readShellBrand(force).then(b => { if (alive) setBrand(b); }); };
-    load();
-    const changed = () => load(true);
-    window.addEventListener('laru-brand-changed', changed);
-    return () => { alive = false; window.removeEventListener('laru-brand-changed', changed); };
-  }, []);
+  // 代理店のブランド（屋号・ロゴ・色）を、枠の左上と色に出す（2026-12-17）
+  const brand = useShellBrand();
   const accent = brand?.accent && ACCENT_RE.test(brand.accent) ? brand.accent : null;
 
   return (
@@ -192,6 +181,10 @@ export default function AppShell({
             <NavIcon name="close" />
           </button>
         </div>
+
+        <button type="button" className="shell-find" onClick={() => { setOpen(false); setFinding(true); }} data-testid="shell-find">
+          <Search size={15} aria-hidden="true" /><span>さがす</span><kbd aria-hidden="true">⌘K</kbd>
+        </button>
 
         <nav className="shell-nav" aria-label="管理画面">
           <NavBody unread={unreadContacts} onNavigate={() => setOpen(false)} client={!!client} />
@@ -230,6 +223,7 @@ export default function AppShell({
 
         <main className="shell-content">{children}</main>
       </div>
+      {finding && <FindBox client={!!client} onClose={() => setFinding(false)} />}
     </div>
   );
 }

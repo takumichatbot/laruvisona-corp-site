@@ -41,14 +41,14 @@ export async function POST(req: Request) {
   if(!parsed.ok)return parsed.response;
 
   const { url: rawUrl } = parsed.data;
-  if (!rawUrl) return NextResponse.json({ error: 'URL required' }, { status: 400 });
+  if (!rawUrl) return NextResponse.json({ error: 'URL を入れてください' }, { status: 400 });
 
   if (typeof rawUrl !== 'string' || rawUrl.length > 2000) {
-    return NextResponse.json({ error: 'URL required' }, { status: 400 });
+    return NextResponse.json({ error: 'URL を入れてください' }, { status: 400 });
   }
 
   const start = siteStartUrl(rawUrl);
-  if (!start) return NextResponse.json({ error: 'URL required' }, { status: 400 });
+  if (!start) return NextResponse.json({ error: 'URL を入れてください' }, { status: 400 });
 
   const geminiKey = process.env.GEMINI_API_KEY;
   if (!geminiKey) return NextResponse.json({ error: 'ページの読み取りは、いまご利用いただけません。時間をおいてお試しください。' }, { status: 503 });

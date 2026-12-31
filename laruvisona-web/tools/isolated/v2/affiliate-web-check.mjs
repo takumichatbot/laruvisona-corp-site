@@ -132,7 +132,7 @@ await check('WordPress から移す：読める → 移す → まとめて公�
   await d.getByRole('button', { name: /まとめて公開する/ }).click(); await d.waitFor({ state: 'detached' }); assert((await posts()).filter((p) => p.published).length >= 3, '公開した数');
 });
 await check('ブログの画面も、同じ書く画面になる：新しく書く → 下書き → 一覧に出る', async () => {
-  await page.goto(`${API}/laruHP/blog`); await page.getByRole('button', { name: '+ 新規投稿' }).click({ timeout: 60_000 }); const d = ed(); await titleBox().fill('年末年始の、お休みのお知らせ'); await page.keyboard.press('Enter'); await page.keyboard.type('12 月 30 日から 1 月 3 日まで、お休みします。'); await shot('21-blog-editor');
+  await page.goto(`${API}/laruHP/blog`); await page.getByRole('button', { name: '記事を書く' }).first().click({ timeout: 60_000 }); const d = ed(); await titleBox().fill('年末年始の、お休みのお知らせ'); await page.keyboard.press('Enter'); await page.keyboard.type('12 月 30 日から 1 月 3 日まで、お休みします。'); await shot('21-blog-editor');
   await btn('下書きに保存', d).click(); await until(async () => (await posts()).some((x) => x.title === '年末年始の、お休みのお知らせ' && !x.published && x.category === 'お知らせ' && x.content === '12 月 30 日から 1 月 3 日まで、お休みします。'), '保存'); await btn('‹　戻る').click(); await page.getByText('年末年始の、お休みのお知らせ').waitFor(); await page.goto(`${API}/laruHP/affiliate`); await page.getByText(/読まれた数（30 日）/).waitFor({ timeout: 60_000 });
 });
 await check('全体の画面（パソコン・スマホ）：横にはみ出さない・画面の誤りが無い', async () => {

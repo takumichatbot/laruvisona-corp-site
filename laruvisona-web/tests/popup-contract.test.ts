@@ -52,7 +52,10 @@ test('公開APIは公開済みサイトだけを解決し、DB失敗を空設定
 
 test('管理画面は未保存の変更を成功時だけ反映し、手動埋め込みを案内しない', () => {
   const page = fs.readFileSync(new URL('../app/laruHP/popups/page.tsx', import.meta.url), 'utf8');
-  assert.match(page, /if \(await savePopups\(next\)\) setForm/);
+  // 保存の直前に、いまの一覧を読み直してから変える（別の画面で変えた分を消さない）。入れる欄を空にするのは、保存できたときだけ
+  assert.match(page, /const savePopups = async \(change: \(now: PopupConfig\[\]\) => PopupConfig\[\]/);
+  assert.match(page, /if \(await savePopups\(now => \[\.\.\.now, newPopup\], '[^']+'\)\) setForm\(DEFAULT_POPUP\)/);
+  assert.match(page, /if \(await savePopups\(now => now\.map\(p => \(p\.id === editingId \? \{ \.\.\.p, \.\.\.form \} : p\)\)/);
   assert.match(page, /setSites\(prev => prev\.map/);
   assert.doesNotMatch(page, /タグをコピー|カスタムHTML/);
   assert.doesNotMatch(page, /⚠|💬/u);

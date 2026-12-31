@@ -21,8 +21,9 @@ test('チャットの AI の返事の月の回数：数字は 1 か所（lib/lar
   const words = agency!.sections.flatMap((x) => x.body).join('');
   assert.match(words, /全部のサイトを合わせて月2,000回まで/); assert.match(words, /クライアントごとに会社を分けると、AIに教える答え・会話の履歴・記事が、クライアントごとに別々になります/); assert.doesNotMatch(words, /全部のサイトで共通/);
   assert.doesNotMatch(words, /クライアントごとに使い分け/);
-  assert.ok(read('app/laruHP/dashboard/DashboardClient.tsx').includes('AI_REPLIES_PER_MONTH.agency'));
-  for (const file of ['app/laruHP/builder/page.tsx', 'app/laruHP/dashboard/DashboardClient.tsx']) {
+  // ホームの、プランを選ぶ窓は components/home/PlanModals.tsx（2026-12-31）
+  assert.ok(read('components/home/PlanModals.tsx').includes('AI_REPLIES_PER_MONTH.agency'));
+  for (const file of ['app/laruHP/builder/page.tsx', 'components/home/PlanModals.tsx']) {
     const s = read(file);
     assert.ok(s.includes('AI_REPLIES_PER_MONTH.lite') && s.includes('AI_REPLIES_PER_MONTH.hpBot'), file);
     assert.doesNotMatch(s, /ボット[0-9]体/, `${file}：無い上限（ボットの数）は書かない`);

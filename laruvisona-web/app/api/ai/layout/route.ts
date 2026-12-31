@@ -112,7 +112,7 @@ ${blockList}
   const rawText = claudeText(message);
   const jsonMatch = rawText.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
-    return NextResponse.json({ error: 'Parse failed' }, { status: 500 });
+    return NextResponse.json({ error: 'AI の答えを読み取れませんでした。もう一度お試しください' }, { status: 500 });
   }
 
   const result = JSON.parse(jsonMatch[0]);

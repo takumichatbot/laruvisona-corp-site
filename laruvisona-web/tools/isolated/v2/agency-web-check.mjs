@@ -61,8 +61,8 @@ try {
     await pageA.getByTestId('agency-site').first().waitFor({ timeout: 240000 });
     eq(await pageA.getByTestId('agency-pending').count(), 0, '準備中の画面');
     await pageA.getByPlaceholder('例：〇〇制作所').fill('見本制作所');
-    await pageA.getByRole('button', { name: 'ブランドを保存' }).click();
-    await pageA.getByText('✓ 保存しました').waitFor({ timeout: 60000 });
+    await pageA.getByRole('button', { name: '保存する', exact: true }).first().click();
+    await pageA.getByText('保存しました', { exact: true }).waitFor({ timeout: 60000 });
     await pageA.getByTestId('shell-brand').getByText('見本制作所').waitFor({ timeout: 60000 });
     const row = (await svc('/laruhp_company_brand?cid=eq.cmp_test&select=brand_name'))[0];
     eq(row?.brand_name, '見本制作所', '会社の代理店の設定');
@@ -71,7 +71,7 @@ try {
   await check('Web：クライアントの情報を直す（詳細 → 編集 → 保存）。一覧にクライアント名が出る', async () => {
     const card = pageA.getByTestId('agency-site').filter({ hasText: 'Aの工務店' }).first();
     await card.getByRole('button', { name: 'メモ・連絡先' }).click();
-    await pageA.getByTestId('agency-detail').getByText('クライアント情報を編集 →').click();
+    await pageA.getByTestId('agency-detail').getByText('メモ・連絡先を直す').click();
     await pageA.getByPlaceholder('例：山田商店').fill('山田商店');
     await pageA.getByPlaceholder('client@example.com').fill('yamada@example.com');
     await pageA.getByTestId('agency-detail').getByRole('button', { name: '保存' }).click();
@@ -135,7 +135,7 @@ try {
   await check('エージェンシーでない会社：Web の画面はプランの案内（API は allowed:false・保存は 403）', async () => {
     await svc('/laruhp_company_plans?cid=eq.cmp_test', { method: 'PATCH', body: JSON.stringify({ plan: 'hp-bot-seo' }) });
     await pageA.goto(`${API}/laruHP/agency`);
-    await pageA.getByText('エージェンシー管理は、エージェンシープランの機能です').waitFor({ timeout: 120000 });
+    await pageA.getByText('エージェンシー（代理店向け）のプランで使えます').waitFor({ timeout: 120000 });
     const st = await pageA.evaluate(async () => (await fetch('/api/agency', { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-LARU-CID': 'cmp_test' }, body: JSON.stringify({ brand_name: 'x' }) })).status);
     eq(st, 403, '保存');
   });

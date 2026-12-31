@@ -276,7 +276,7 @@ export async function switchCompany(req: Request): Promise<Response> {
   const cid = typeof body.cid === 'string' && CID_RE.test(body.cid) ? body.cid : null;
   if (!cid) return NextResponse.json({ error: '会社を確認してください', code: 'invalid_request' }, { status: 400 });
   const cookie = (await cookies()).get(cfg.names.session)?.value;
-  if (!isCookieValue(cookie)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!isCookieValue(cookie)) return NextResponse.json({ error: 'ログインが必要です' }, { status: 401 });
   const w = await webAccessToken(cookie, { store: postgrestSessionStore(cfg.pg), keys: cfg.keys, refresh: webRefresh(cfg) }, { switchTo: cid });
   if (!w.ok) {
     if (w.code === 'not_member') return NextResponse.json({ error: 'この会社には入っていません', code: 'not_member' }, { status: 403 });

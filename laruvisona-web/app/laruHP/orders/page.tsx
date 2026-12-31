@@ -108,11 +108,11 @@ export default function OrdersPage() {
         body: JSON.stringify({ id, status, ...(status === 'shipped' && tracking[id]?.trim() ? { tracking: tracking[id].trim() } : {}) }),
       });
       const body = await response.json().catch(() => ({})) as { order?: { id: string; status: OrderStatus }; error?: string; mailed?: boolean };
-      if (!response.ok || !body.order) throw new Error(body.error || '注文状態を変更できませんでした');
+      if (!response.ok || !body.order) throw new Error(body.error || '状態を変えられませんでした。もう一度お試しください');
       setOrders(prev => prev.map(order => order.id === body.order?.id ? { ...order, status: body.order.status } : order));
       if (status === 'shipped') setNote(body.mailed ? 'お客さまへ、発送のお知らせを送りました。' : 'お客さまへのお知らせのメールは、送っていません（メールアドレスが無いか、送れませんでした）。');
     } catch (error) {
-      setErr((error as Error).message || '注文状態を変更できませんでした');
+      setErr((error as Error).message || '状態を変えられませんでした。もう一度お試しください');
     } finally {
       setSavingId('');
     }
@@ -133,10 +133,10 @@ export default function OrdersPage() {
 
   const addr = (s: Shipping) => [s.postal_code && `〒${s.postal_code}`, s.state, s.city, s.line1, s.line2].filter(Boolean).join(' ');
 
-  if (!loaded) return <div className="min-h-screen bg-sky-50 flex items-center justify-center"><div className="text-gray-500 text-sm">読み込み中...</div></div>;
+  if (!loaded) return <div className="min-h-screen bg-sky-50 flex items-center justify-center"><div className="text-gray-500 text-sm">読み込んでいます…</div></div>;
 
   return (
-    <AppShell title="注文管理" actions={<>{sites.length > 1 && (
+    <AppShell title="注文管理" lead="ショップで買われた分が、ここに入ります。" actions={<>{sites.length > 1 && (
             <select value={siteId} onChange={e => setSiteId(e.target.value)} className="ml-auto bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-sm">
               {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
@@ -145,7 +145,7 @@ export default function OrdersPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="refund-title">
           <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
             <h2 id="refund-title" className="font-bold text-gray-900">全額返金しますか？</h2>
-            <p className="mt-2 text-sm leading-relaxed text-gray-600">Stripeへ全額返金を依頼します。発送済み商品の在庫は自動では戻りません。</p>
+            <p className="mt-2 text-sm leading-relaxed text-gray-600">お客さまへ、支払いの全額をお返しします。取り消せません。発送済み商品の在庫は自動では戻りません。</p>
             <div className="mt-5 flex gap-2">
               <button type="button" onClick={()=>setRefundConfirmId('')} className="flex-1 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-bold text-gray-600">戻る</button>
               <button type="button" onClick={refundOrder} className="flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white">全額返金する</button>
@@ -163,7 +163,7 @@ export default function OrdersPage() {
           <div className="text-center py-20">
             <Package aria-hidden="true" className="mx-auto mb-3 h-12 w-12 text-sky-700" />
             <p className="text-gray-500 text-sm font-semibold">まだ注文はありません</p>
-            <p className="text-gray-400 text-xs mt-1">ショップで購入が入るとここに表示されます</p>
+            <p className="text-gray-500 text-xs mt-1">ショップで買われると、ここにならびます</p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -179,7 +179,7 @@ export default function OrdersPage() {
                     <p className="text-[11px] font-bold text-gray-400 uppercase mb-1">商品</p>
                     <ul className="text-sm text-gray-700 space-y-0.5">
                       {(o.items || []).map((it, i) => (
-                        <li key={i}>{it.name}{it.variant ? `（${it.variant}）` : ''} × {it.quantity} <span className="text-gray-400">¥{(it.unit * it.quantity).toLocaleString()}</span></li>
+                        <li key={i}>{it.name}{it.variant ? `（${it.variant}）` : ''} × {it.quantity} {Number.isFinite(it.unit) && <span className="text-gray-600">¥{(it.unit * it.quantity).toLocaleString()}</span>}</li>
                       ))}
                     </ul>
                   </div>
@@ -194,21 +194,21 @@ export default function OrdersPage() {
                   </div>
                 </div>
                 {nextOrderStatuses(o.status).includes('shipped') && (
-                  <label className="mt-4 block text-xs text-gray-500">配送会社と、追跡番号（分かれば。「発送済」にすると、お客さまへのメールに書きます）
+                  <label className="mt-4 block text-xs text-gray-600">配送会社と、追跡番号（分かれば。発送のお知らせのメールに書きます）
                     <input value={tracking[o.id] ?? ''} maxLength={200} placeholder="例：ヤマト運輸 1234-5678-9012" onChange={e => setTracking(t => ({ ...t, [o.id]: e.target.value }))}
                       className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900" />
                   </label>
                 )}
                 <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-gray-400">ステータス変更:</span>
-                  <select value={o.status} disabled={savingId === o.id || nextOrderStatuses(o.status).length === 0}
-                    onChange={e => updateStatus(o.id, e.target.value as OrderStatus)}
-                    aria-label={`${o.customer_name || '注文'}の状態`}
-                    className="bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-sm disabled:opacity-60">
-                    <option value={o.status}>{STATUS[o.status].label}</option>
-                    {nextOrderStatuses(o.status).map(status => <option key={status} value={status}>{STATUS[status].label}</option>)}
-                  </select>
-                  {savingId === o.id && <span role="status" className="text-xs text-gray-500">保存しています</span>}
+                  {/* 次にできることを、ボタンで出す（前は、選ぶとすぐ変わる小さな選択欄だった） */}
+                  {nextOrderStatuses(o.status).map(to => (
+                    <button key={to} type="button" disabled={savingId === o.id}
+                      onClick={() => { if (to !== 'completed' || confirm('この注文を完了にしますか？\n完了にすると、状態は戻せません。')) void updateStatus(o.id, to); }}
+                      className={`min-h-[40px] rounded-lg px-4 text-xs font-bold disabled:opacity-50 ${to === 'shipped' ? 'bg-sky-600 text-white hover:bg-sky-500' : 'border border-gray-300 text-gray-700 hover:bg-gray-50'}`}>
+                      {to === 'shipped' ? `発送済にする${o.customer_email ? '（メールで知らせる）' : ''}` : `${STATUS[to].label}にする`}
+                    </button>
+                  ))}
+                  {savingId === o.id && <span role="status" className="text-xs text-gray-500">保存しています…</span>}
                   {REFUNDABLE.has(o.status)&&savingId!==o.id&&(
                     <button type="button" onClick={()=>setRefundConfirmId(o.id)} className="ml-auto rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50">
                       {o.status==='refund_pending'||o.status==='refund_review'?'返金状態を確認':'全額返金'}

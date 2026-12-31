@@ -29,7 +29,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { data: site, error } = await supabase.from('sites')
     .select('settings_json').eq('id', id).eq(owner.column, owner.value).maybeSingle();
   if (error) return NextResponse.json({ error: '状態を確認できませんでした' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!site) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
   const settings = withCompanyIds((site.settings_json ?? {}) as Record<string, unknown>, scopeCid(ctx.scope));
   const publicId = typeof settings.laruseoPublicId === 'string' ? settings.laruseoPublicId

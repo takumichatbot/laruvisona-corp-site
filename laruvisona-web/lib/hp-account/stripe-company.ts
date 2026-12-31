@@ -20,7 +20,7 @@ import { companyChangedRefusal, siteAdminRefusal, siteOwner } from '@/lib/hp-acc
 import { readContactBody } from '@/lib/contact-contract';
 import { planChangeNotes } from '@/lib/laru-entitlement';
 import { claimPublicRate } from '@/lib/public-rate-limit';
-import { verifyFirstMonthCoupon, verifyPrice } from '@/lib/price-integrity';
+import { SHOWN_AMOUNT, verifyFirstMonthCoupon, verifyPrice } from '@/lib/price-integrity';
 import { billingAppOrigin } from '@/lib/billing-url';
 import { billingPortalMode } from '@/lib/billing-portal-mode';
 import { subscriptionPeriodEnd, subscriptionStartedAt } from '@/lib/stripe-shape';
@@ -40,8 +40,8 @@ import { sendSetMails } from '@/lib/hp-account/set-mail';
 import { openSet } from '@/lib/hp-account/set-open';
 import { setChangeBlock, setChangeNotes, setProration, type RunningContract } from '@/lib/hp-account/set-rules';
 import { setPrice, setProductId } from '@/lib/hp-account/stripe-set';
-import { SET_HP_PLAN, setById, setLabel, setOfPlan, type SetPlan } from '@/lib/set-plans';
-import { shown, shownWord } from '@/lib/consumption-tax';
+import { SET_HP_PLAN, setById, setLabel, type SetPlan } from '@/lib/set-plans';
+import { priceIn, shown, shownWord } from '@/lib/consumption-tax';
 import { TERMS } from '@/lib/laruhp-facts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -216,15 +216,34 @@ export function runningContract(sub: Stripe.Subscription): RunningContract {
   };
 }
 
+/** いまの契約（払い方・期間）を、Stripe から読む */
+async function contractNow(subId: string): Promise<{ ok: true; contract: RunningContract } | { ok: false; response: Response }> {
+  try { return { ok: true, contract: runningContract(await stripe.subscriptions.retrieve(subId)) }; }
+  catch (err) {
+    console.error('[stripe-company] 今の契約を確かめられませんでした:', (err as Error)?.message);
+    return { ok: false, response: fail(503, '現在の契約を確認できませんでした。時間をおいてお試しください。') };
+  }
+}
+/** 替える前の確かめ：替えられないときは、そのわけ（いつからできるか）。替えられるときは、何が変わるか・いつ・いくら払うか */
+function askChange(cur: RunningContract, from: string | null, next: { plan: string; billing: 'monthly' | 'annual' }): Response {
+  const block = setChangeBlock(cur, next);
+  if (block) return fail(409, block, { code: 'set_min_term' });
+  const year = SHOWN_AMOUNT[next.plan]?.annual, notes = setById(next.plan) || setById(cur.plan) ? setChangeNotes(cur, next)
+    : planChangeNotes(from, next.plan, { from: cur.billing, to: next.billing, first: !!cur.firstMonth, ...(year ? { year: priceIn(year) } : {}) });
+  return fail(409, 'プランの変更内容をご確認ください。', { needsConfirm: true, notes });
+}
+
 /** 使っている Stripe の契約の価格を差し替える（日割り）。差し替えたら会社の契約へ写す */
 async function switchPlan(deps: CompanyStripeDeps, cid: string, subId: string, plan: string, billing: 'monthly' | 'annual', priceId: string): Promise<Response | null> {
   const sub = await stripe.subscriptions.retrieve(subId);
   if (['canceled', 'incomplete_expired'].includes(sub.status)) return null;   // 使っていない契約。新しく申し込む
-  // いまがセットのとき：小さいプランへは、最低のご契約期間のあとから
+  // いまがセットのとき：小さいプランへは、最低のご契約期間のあとから。年払いのとき：小さいプラン・月払いへは、次の更新日から
   const cur = runningContract(sub), block = setChangeBlock(cur, { plan, billing });
   if (block) return fail(409, block, { code: 'set_min_term' });
   // どちらかがセットのとき：年払いの差額はその日に、はじめの月（無料）は差額を取らない（lib/hp-account/set-rules.ts の setProration）
-  const proration = !setById(plan) && !setById(cur.plan) ? 'create_prorations' as const : ({ now: 'always_invoice', next: 'create_prorations', none: 'none' } as const)[setProration(cur, billing)];
+  // 年払いが入る変更も同じ（1 つずつの契約でも）。月払いの 1 つずつの契約どうしは、これまでどおり、次の請求に日割りで足す
+  const plain = !setById(plan) && !setById(cur.plan) && cur.billing === 'monthly' && billing === 'monthly';
+  const proration = plain ? 'create_prorations' as const : ({ now: 'always_invoice', next: 'create_prorations', none: 'none' } as const)[setProration(cur, billing)];
   const item = sub.items.data[0];
   if (!item) return fail(500, 'サブスクリプションの構成を確認できませんでした。サポートにお問い合わせください。');
   if (item.price.id === priceId) return fail(400, '既にこのプランをご利用中です。');
@@ -240,7 +259,8 @@ async function switchPlan(deps: CompanyStripeDeps, cid: string, subId: string, p
   const fresh = await stripe.subscriptions.retrieve(sub.id);
   const applied = await applyCompanySubscription(deps, fresh, new Date().toISOString());
   if (!applied.ok) return fail(503, 'プラン変更を保存できませんでした。決済状態を確認しています。');
-  return NextResponse.json({ upgraded: true, plan });
+  // ok：ホームの「プランを変える」が見る印（今の形の答えと同じ）。前は無くて、変わったあとに「変えられませんでした」と出ていた（2026-12-31）
+  return NextResponse.json({ ok: true, upgraded: true, plan });
 }
 
 /** お支払いの画面（Stripe）のボタンの近くに出す、セットの約束 */
@@ -289,17 +309,10 @@ export async function laruCheckout(req: Request): Promise<Response> {
   }
   // 使っている契約があれば、何が変わるかを見せて、明示の確認（confirmed: true）があったときだけ差し替える（今の形と同じ）
   if (input.confirmed !== true && row?.stripe_subscription_id && hasServiceAccess(row.subscription_status)) {
-    if (!choice.set && !setOfPlan(row)) return fail(409, 'プランの変更内容をご確認ください。', { needsConfirm: true, notes: planChangeNotes(row.plan ?? null, plan) });
-    // どちらかがセット：いまの契約（払い方・期間）を読んで、替えられる時期と、変わることを見せる
-    let cur: RunningContract;
-    try { cur = runningContract(await stripe.subscriptions.retrieve(row.stripe_subscription_id)); }
-    catch (err) {
-      console.error('[stripe-company] 今の契約を確かめられませんでした:', (err as Error)?.message);
-      return fail(503, '現在の契約を確認できませんでした。時間をおいてお試しください。');
-    }
-    const block = setChangeBlock(cur, { plan, billing });
-    if (block) return fail(409, block, { code: 'set_min_term' });
-    return fail(409, 'プランの変更内容をご確認ください。', { needsConfirm: true, notes: setChangeNotes(cur, { plan, billing }) });
+    // いまの契約（払い方・期間）を読んで、替えられる時期と、変わることを見せる
+    const cur = await contractNow(row.stripe_subscription_id);
+    if (!cur.ok) return cur.response;
+    return askChange(cur.contract, row.plan ?? null, { plan, billing });
   }
 
   const rate = await claimPublicRate(deps.db as Parameters<typeof claimPublicRate>[0], 'plan-billing', cid, 1, 60);
@@ -392,7 +405,7 @@ export async function laruCheckout(req: Request): Promise<Response> {
   }
 }
 
-/** POST /api/stripe/upgrade（LARU アカウントの形）：使っている契約のプランだけを変える（月払いの価格。今の形と同じ） */
+/** POST /api/stripe/upgrade（LARU アカウントの形）：使っている契約のプランだけを変える（払い方は、いまのまま。前は、年払いの会社も、黙って月払いになった。2026-12-31） */
 export async function laruUpgrade(req: Request): Promise<Response> {
   const g = await companyGuard(req);
   if (!g.ok) return g.response;
@@ -401,19 +414,24 @@ export async function laruUpgrade(req: Request): Promise<Response> {
   try { body = await readContactBody(req, 10_000); } catch { return fail(400, '入力を確認してください'); }
   // 法人向けのセットへは、申し込みの画面（/laruHP/set）から
   if (typeof body.plan !== 'string' || !HP_PLANS.has(body.plan) || Object.keys(body).some((k) => k !== 'plan' && k !== 'confirmed')) return fail(400, 'Invalid plan');
-  if (body.confirmed !== true) return fail(409, 'プランの変更内容をご確認ください。', { needsConfirm: true });
   const deps: CompanyStripeDeps = { db: ctx.service() as unknown as Db, larubot: hpServerClientFromEnv() };
   const cur = await readCompanyRow(deps.db, cid);
   if (!cur.ok) return fail(503, '現在の契約を確認できませんでした。時間をおいてお試しください。');
   if (storeBilled(cur.row)) return fail(409, STORE_BILLED, { code: 'store_billed' });
   if (!cur.row?.stripe_subscription_id) return fail(404, 'ご契約が見つかりません。プランの画面からお申し込みください。');
+  const now = await contractNow(cur.row.stripe_subscription_id);
+  if (!now.ok) return now.response;
+  const next = { plan: body.plan, billing: now.contract.billing };
+  if (body.confirmed !== true) return askChange(now.contract, cur.row.plan ?? null, next);
+  const block = setChangeBlock(now.contract, next);
+  if (block) return fail(409, block, { code: 'set_min_term' });
   const rate = await claimPublicRate(deps.db as Parameters<typeof claimPublicRate>[0], 'plan-billing', cid, 1, 60);
   if (rate === 'limited') return fail(429, '少し待ってからお試しください');
   if (rate === 'unavailable') return fail(503, '決済受付を確認できません');
-  const prices = await priceChecks({ id: body.plan, set: null }, 'monthly', false);
+  const prices = await priceChecks({ id: next.plan, set: null }, next.billing, false);
   if (!prices.ok) return prices.response;
   try {
-    return (await switchPlan(deps, cid, cur.row.stripe_subscription_id, body.plan, 'monthly', prices.priceId))
+    return (await switchPlan(deps, cid, cur.row.stripe_subscription_id, next.plan, next.billing, prices.priceId))
       ?? fail(404, 'ご契約が終わっています。プランの画面からお申し込みください。');
   } catch (err) {
     console.error('[stripe-company] プランを変えられませんでした:', (err as Error)?.message);

@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import { AlertTriangle, BarChart3, MapPin, MessageCircle, Phone, RefreshCw } from 'lucide-react';
 import AppShell from '@/components/laruhp/AppShell';
 import { createClient } from '@/lib/supabase/client';
+import { saveCsv } from '@/lib/csv';
 import { changeOf, PERIODS, TAP_NAMES, type Period, type Tap } from '@/lib/site-numbers';
 import type { NumbersReply } from '@/app/api/sites/[id]/numbers/route';
 
@@ -58,7 +59,7 @@ function Kpi({ label, value, now, before, period, href }: { label: string; value
   return href ? <Link href={href} className={`${cls} !items-start hover:border-sky-300 transition-colors`}>{inner}</Link> : <div className={cls}>{inner}</div>;
 }
 
-function VisitChart({ data, period }: { data: NumbersReply; period: Period }) {
+function VisitChart({ data, period, name }: { data: NumbersReply; period: Period; name: string }) {
   const list = bars(data.days, period), max = Math.max(...list.map((b) => b.views), 1), [at, setAt] = useState<string | null>(null);
   const on = list.find((b) => b.key === at) ?? null, any = list.some((b) => results(b));
   return (
@@ -81,7 +82,9 @@ function VisitChart({ data, period }: { data: NumbersReply; period: Period }) {
         ? <div aria-hidden="true" className="flex gap-[2px] text-[11px] text-gray-500">{list.map((b) => <span key={b.key} className="flex-1 text-center">{md(b.key)}</span>)}</div>
         : <div aria-hidden="true" className="flex justify-between text-[11px] text-gray-500"><span>{md(data.days[0].date)}</span><span>{md(data.days[data.days.length - 1].date)}</span></div>}
       {any && <p className="flex items-center gap-1.5 text-[11px] text-gray-600 mt-2"><i aria-hidden="true" className="block w-1.5 h-1.5 rounded-full bg-emerald-600" />問い合わせや予約があった{period === '90' ? '週' : '日'}</p>}
-      <details className="mt-4">
+      <button type="button" onClick={() => saveCsv(`access_${data.days[0].date}_${data.days[data.days.length - 1].date}.csv`, [['日付', 'サイト', '訪問', '問い合わせ', '予約', '注文'], ...data.days.map((d) => [d.date, name, d.views, d.contacts, d.bookings, d.orders])])}
+        className="float-right mt-3 min-h-[36px] text-xs font-semibold text-sky-700 hover:underline">表で保存（CSV）</button>
+      <details className="mt-5">
         <summary className="text-xs font-semibold text-sky-700 cursor-pointer">表で見る</summary>
         <div className="mt-3 max-h-72 overflow-auto border border-gray-200 rounded-xl">
           <table className="w-full text-xs text-right">
@@ -148,7 +151,7 @@ export default function AnalyticsPage() {
         <div className="flex items-center justify-between flex-wrap gap-3">
           {(sites?.length ?? 0) > 1 ? (
             <select value={siteId} onChange={(e) => setSiteId(e.target.value)} aria-label="サイト" className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-900 max-w-full focus:outline-none focus:border-sky-500">
-              {sites!.map((s) => <option key={s.id} value={s.id}>{s.name}{s.published ? '' : '（未公開）'}</option>)}
+              {sites!.map((s) => <option key={s.id} value={s.id}>{s.name}{s.published ? '' : '（非公開）'}</option>)}
             </select>
           ) : <span className="text-sm font-bold text-gray-900">{site?.name ?? ''}</span>}
           <div className="flex items-center gap-2">
@@ -158,7 +161,7 @@ export default function AnalyticsPage() {
               ))}
             </div>
             <button type="button" onClick={() => void load(siteId, period)} disabled={busy || !siteId} className="flex items-center gap-1.5 text-xs text-gray-600 hover:text-gray-800 bg-white border border-gray-200 rounded-xl px-3 py-2.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-              <RefreshCw size={13} aria-hidden="true" className={busy ? 'animate-spin' : ''} />{busy ? '読み込み中' : '更新'}
+              <RefreshCw size={13} aria-hidden="true" className={busy ? 'animate-spin' : ''} />{busy ? '読み込んでいます…' : '更新'}
             </button>
           </div>
         </div>
@@ -171,14 +174,14 @@ export default function AnalyticsPage() {
           </div>
         )}
         {sites && !sites.length && <div className={`${CARD} p-10 text-center text-sm text-gray-600`}>まだサイトがありません。<Link href="/laruHP/studio" className="font-bold text-sky-700 hover:underline">サイトを作る</Link></div>}
-        {!n && !error && (sites === null || !!sites.length) && <p className="text-sm text-gray-500 text-center py-16">読み込み中です…</p>}
+        {!n && !error && (sites === null || !!sites.length) && <p className="text-sm text-gray-500 text-center py-16">読み込んでいます…</p>}
 
         {n && (
           <div className={`space-y-5 transition-opacity ${busy ? 'opacity-60' : ''}`}>
             <div className={`grid grid-cols-2 gap-3 ${shop ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
               <Kpi label={`訪問（${period}日）`} value={num(n.now.views)} now={n.now.views} before={n.before.views} period={period} />
               <Kpi label="問い合わせ" value={num(n.now.contacts)} now={n.now.contacts} before={n.before.contacts} period={period} href={`/laruHP/contacts?site=${siteId}`} />
-              <Kpi label="予約" value={num(n.now.bookings)} now={n.now.bookings} before={n.before.bookings} period={period} href={`/laruHP/booking?siteId=${siteId}`} />
+              <Kpi label="予約" value={num(n.now.bookings)} now={n.now.bookings} before={n.before.bookings} period={period} href={`/laruHP/booking/schedule?siteId=${siteId}`} />
               {shop && <Kpi label="注文" value={num(n.now.orders)} now={n.now.orders} before={n.before.orders} period={period} href={`/laruHP/orders?siteId=${siteId}`} />}
               <Kpi label="つながった割合" value={n.rate === null ? '—' : `${n.rate.toFixed(1)}%`} period={period} />
             </div>
@@ -199,7 +202,7 @@ export default function AnalyticsPage() {
             </Card>
 
             <Card title={period === '90' ? '週ごとの訪問' : '日ごとの訪問'} note={`合計 ${num(n.now.views)} 回`}>
-              {n.now.views > 0 ? <VisitChart key={data!.key} data={n} period={period} /> : (
+              {n.now.views > 0 ? <VisitChart key={data!.key} data={n} period={period} name={site?.name ?? ''} /> : (
                 <div className="text-center py-8">
                   <BarChart3 size={40} className="mx-auto mb-3 text-sky-300" aria-hidden="true" />
                   <p className="text-sm font-medium text-gray-700">{site?.published ? `この ${period} 日の訪問は、まだありません` : 'サイトを公開すると、ここに出ます'}</p>
@@ -225,7 +228,7 @@ export default function AnalyticsPage() {
         )}
 
         <div className="flex gap-3 flex-wrap">
-          {[{ href: `/laruHP/heatmap${siteId ? `?siteId=${siteId}` : ''}`, label: '押された所・読まれた所を見る' }, { href: '/laruHP/settings?tab=integrations#gsc', label: 'Search Console' }, { href: '/laruHP/larubot-logs', label: 'AI チャットの記録' }].map((l) => (
+          {[{ href: `/laruHP/heatmap${siteId ? `?siteId=${siteId}` : ''}`, label: '押された所・読まれた所を見る' }, { href: '/laruHP/settings?tab=integrations#gsc', label: 'Google の検索での様子' }, { href: '/laruHP/larubot-logs', label: 'AI チャットの記録' }].map((l) => (
             <Link key={l.href} href={l.href} className="text-xs text-sky-700 border border-sky-200 bg-sky-50 px-4 py-2.5 rounded-xl hover:bg-sky-100 transition-colors font-semibold">{l.label}</Link>
           ))}
         </div>

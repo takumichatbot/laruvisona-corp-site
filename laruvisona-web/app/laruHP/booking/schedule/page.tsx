@@ -23,7 +23,7 @@ export default async function Page() {
   // ホームページの無い会社が、予約だけ使いはじめる入口（lib/scheduling/booking-page.ts。DB の用意ができてから出す）
   const solo = accountModeOrInvalid() === "larubot" && (await seatsReady(createServiceClient()).catch(() => false));
   return (
-    <AppShell title="予約管理">
+    <AppShell title="予約管理" lead="担当者と席の空きに合わせて、お客さまの予約を受け付けます。">
       <ScheduleManager solo={solo} />
     </AppShell>
   );

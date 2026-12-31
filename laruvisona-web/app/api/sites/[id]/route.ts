@@ -59,7 +59,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     .maybeSingle();
 
   if (error) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
-  if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (!data) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   // ?changes=1：公開中のサイトで、保存した内容が、公開したときの内容と違うか（アプリの「保存した変更が、まだ公開されていません」）。
   // 版を 1 つ読んで書き出すので、頼まれたときだけ確かめる。確かめられないときは null（lib/unpublished-changes.ts）
   const wantsChanges = new URL(req.url).searchParams.get('changes') === '1';
@@ -148,7 +148,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const { data: current, error: currentError } = await ctx.db
       .from('sites').select('settings_json').eq('id', id).eq(owner.column, owner.value).maybeSingle();
     if (currentError) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
-    if (!current) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!current) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
     update.settings_json = keepServerOwnedSettings(
       current.settings_json as Record<string, unknown> | null, settings_json as Record<string, unknown>);
   }
@@ -163,7 +163,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       .maybeSingle();
 
     if (error) return NextResponse.json({ error: 'サイトを保存できませんでした' }, { status: 503 });
-    if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    if (!data) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
     return NextResponse.json({ site: shown(ctx.scope, data), content_version: siteContentVersion(data) });
   };
   return withForms(wholeIn ? saveSettings(ctx, id, wholeIn, true, save) : save());
@@ -193,7 +193,7 @@ async function versionedUpdate(
     const { data: current, error: readError } = await db
       .from('sites').select('*').eq('id', id).eq(owner.column, owner.value).maybeSingle();
     if (readError) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
-    if (!current) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    if (!current) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
     const saved = (current.settings_json as Record<string, unknown>) || {};
     const settings = patch ? keepServerOwnedSettings(saved, { ...saved, ...patch })
@@ -250,7 +250,7 @@ async function mergeSettingsAndUpdate(
     const { data: current, error: readError } = await db
       .from('sites').select('settings_json, updated_at').eq('id', id).eq(owner.column, owner.value).maybeSingle();
     if (readError) return NextResponse.json({ error: 'サイトを読み込めませんでした' }, { status: 503 });
-    if (!current) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!current) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
 
     const saved = current.settings_json as Record<string, unknown> || {};
     // 接続情報（LARUbot / LARU SEO の public_id）は保存済みの値を保つ（lib/laru-entitlement.ts）
@@ -305,12 +305,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (refused) return refused;
     const cur = await ctx.db.from('sites').select('data').eq('id', id).eq(owner.column, owner.value).maybeSingle();
     if (cur.error) return NextResponse.json({ error: '予約の設定を読み込めませんでした' }, { status: 503 });
-    if (!cur.data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    if (!cur.data) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
     const prev = (cur.data as { data?: unknown }).data;
     const data = { ...(prev && typeof prev === 'object' && !Array.isArray(prev) ? prev as Record<string, unknown> : {}), bookingConfig: body.booking_config };
     const up = await ctx.db.from('sites').update({ data }).eq('id', id).eq(owner.column, owner.value).select('id').maybeSingle();
     if (up.error) return NextResponse.json({ error: '予約の設定を保存できませんでした' }, { status: 503 });
-    if (!up.data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    if (!up.data) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
     return NextResponse.json({ ok: true, data });
   }
 
@@ -352,7 +352,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     .maybeSingle();
 
   if (error) return NextResponse.json({ error: 'URLを変更できませんでした' }, { status: 503 });
-  if (!data) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (!data) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   // LARU SEO の記事の公開先も、新しい URL に替える
   if (ctx.mode === 'larubot' && data.published) await syncArticleTargetLater(ctx.service(), scopeCid(ctx.scope), 'slug_changed');
   if (ctx.mode === 'larubot') await syncSiteFormsLater(ctx.service(), scopeCid(ctx.scope), id, 'slug_changed');
@@ -409,7 +409,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     .select('id');
 
   if (error) return NextResponse.json({ error: 'サイトを削除できませんでした' }, { status: 503 });
-  if (deleted?.length !== 1) return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+  if (deleted?.length !== 1) return NextResponse.json({ error: 'サイトが見つかりません' }, { status: 404 });
   // 問い合わせの欄につないでいた LARUbot の Web フォームも片付ける（できなくても、サイトは消えている）
   if (ctx.mode === 'larubot' && target) await dropSiteForms(target.settings_json, id);
   return NextResponse.json({ success: true });

@@ -3,9 +3,9 @@
   Web の管理画面はブラウザでダウンロードするが、アプリ（スマホ）では、メールで受け取る方が使いやすく、どの端末でも同じに動く。
   ・宛先は、いつも本人（ログインしている人のメールアドレス）だけ。ほかの宛先は受けない
   ・回数は、人ごとに 1 時間 10 回まで（呼ぶ側が claimPublicRate で数える）
-  ・CSV は Excel で開ける形（先頭に BOM・CRLF）。=・+・-・@ で始まる値は、式として動かないように ' を前に付ける
 */
 import { Resend } from 'resend';
+import { csvText } from '@/lib/csv';
 
 export type ExportFile = { name: string; mime: string; content: string };
 export type ExportMail = { to: string; subject: string; text: string; file: ExportFile };
@@ -15,15 +15,8 @@ export type ExportSender = (mail: ExportMail) => Promise<ExportResult>;
 /** 添付の大きさの上限（メールの上限より十分小さく） */
 export const EXPORT_MAX_BYTES = 8 * 1024 * 1024;
 
-const cell = (v: unknown): string => {
-  let s = v === null || v === undefined ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return `"${s.replace(/"/g, '""')}"`;
-};
-/** 行の並びを CSV にする（どの値も "…" で囲む） */
-export function csvOf(rows: unknown[][]): string {
-  return `\uFEFF${rows.map((r) => r.map(cell).join(',')).join('\r\n')}`;
-}
+/** 行の並びを CSV にする（Web の「表で保存」と同じ形。lib/csv.ts） */
+export const csvOf = csvText;
 
 export const sendExportMail: ExportSender = async (mail) => {
   if (!process.env.RESEND_API_KEY) return { ok: false, reason: 'not_configured' };

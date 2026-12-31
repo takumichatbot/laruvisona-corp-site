@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   const service = c.ctx.service();
   const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', siteId).eq(owner.column, owner.value).maybeSingle();
   if (siteError) return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!site) return NextResponse.json({ error: 'この操作はできません' }, { status: 403 });
   const { data, error } = await service.from('hp_members').select('id,email,name,plan,status,created_at')
     .eq('site_id', siteId).order('created_at', { ascending: false }).limit(1000);
   if (error) return NextResponse.json({ error: '会員を読み込めませんでした' }, { status: 503 });
@@ -46,7 +46,7 @@ export async function DELETE(req: Request) {
   const service = c.ctx.service();
   const { data: site, error: siteError } = await service.from('sites').select('id').eq('id', siteId).eq(owner.column, owner.value).single();
   if (siteError && siteError.code !== 'PGRST116') return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-  if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!site) return NextResponse.json({ error: 'この操作はできません' }, { status: 403 });
 
   const { data: deleted, error } = await service.from('hp_members').delete().eq('id', memberId).eq('site_id', siteId).select('id');
   if (error) return NextResponse.json({ error: '会員を削除できませんでした' }, { status: 500 });

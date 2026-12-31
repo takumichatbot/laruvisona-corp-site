@@ -60,7 +60,7 @@ export type HpContext = {
 export type HpContextResult = { ok: true; ctx: HpContext } | { ok: false; response: Response };
 
 export const unauthorized = (code?: string) =>
-  NextResponse.json({ error: 'Unauthorized', ...(code ? { code } : {}) }, { status: 401 });
+  NextResponse.json({ error: 'ログインが必要です', ...(code ? { code } : {}) }, { status: 401 });
 const unavailable = (code: string) =>
   NextResponse.json({ error: 'ログインを確かめられませんでした。少し時間をおいてもう一度お試しください', code }, { status: 503 });
 

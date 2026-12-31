@@ -69,7 +69,7 @@ export async function POST(req: Request) {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json({ error: 'ログインが必要です' }, { status: 401 });
   }
 
   let input: Record<string, unknown>;
@@ -86,21 +86,21 @@ export async function POST(req: Request) {
     受け取るのは決め打ちの2つだけ。外から任意のURLを入れさせない。
   */
   const returnTo = rawReturnTo === 'studio' ? 'studio' : 'builder';
-  if (typeof rawPlan !== 'string' || typeof rawBilling !== 'string') return NextResponse.json({ error: 'Invalid plan' }, { status: 400 });
+  if (typeof rawPlan !== 'string' || typeof rawBilling !== 'string') return NextResponse.json({ error: 'プランを確認してください' }, { status: 400 });
   const plan = rawPlan;
   const billing = rawBilling;
-  if (billing !== 'monthly' && billing !== 'annual') return NextResponse.json({ error: 'Invalid billing' }, { status: 400 });
+  if (billing !== 'monthly' && billing !== 'annual') return NextResponse.json({ error: 'お支払いの間隔を確認してください' }, { status: 400 });
   const isAnnual = billing === 'annual';
   const origin = billingAppOrigin();
 
   let ownedSiteId = '';
   if (siteId !== undefined && siteId !== null && siteId !== '') {
     if (typeof siteId !== 'string' || !UUID.test(siteId)) {
-      return NextResponse.json({ error: 'Invalid site' }, { status: 400 });
+      return NextResponse.json({ error: 'サイトを確認してください' }, { status: 400 });
     }
     const owned = await supabase.from('sites').select('id').eq('id', siteId).eq('user_id', user.id).maybeSingle();
     if (owned.error) return NextResponse.json({ error: 'サイトを確認できませんでした' }, { status: 503 });
-    if (!owned.data) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    if (!owned.data) return NextResponse.json({ error: 'この操作はできません' }, { status: 403 });
     ownedSiteId = owned.data.id;
   }
 

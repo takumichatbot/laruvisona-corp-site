@@ -62,7 +62,7 @@ export async function POST(req: Request) {
 
   const promptFn = BLOCK_PROMPTS[blockType];
   if (!promptFn) {
-    return NextResponse.json({ error: 'Unsupported block type' }, { status: 400 });
+    return NextResponse.json({ error: 'この節では使えません' }, { status: 400 });
   }
 
   const factBoundary = `\n重要: 入力にない実績、数字、価格、資格、受賞、保証、所在地、営業時間、人物、顧客の声を作らないでください。現在のテキストが空なら事実を補わず、空の値を返してください。絵文字は出力しないでください。`;
@@ -78,11 +78,11 @@ export async function POST(req: Request) {
 
     const rawText = claudeText(message);
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return NextResponse.json({ error: 'Parse failed' }, { status: 500 });
+    if (!jsonMatch) return NextResponse.json({ error: 'AI の答えを読み取れませんでした。もう一度お試しください' }, { status: 500 });
 
     return NextResponse.json({ result: JSON.parse(jsonMatch[0]) });
   } catch (e) {
     console.error('[AI copy]', e);
-    return NextResponse.json({ error: 'AI generation failed' }, { status: 500 });
+    return NextResponse.json({ error: 'AI が作れませんでした。もう一度お試しください' }, { status: 500 });
   }
 }

@@ -113,9 +113,9 @@
 .st-joins { padding: 110px 0 100px; }
 .st :is(.st-joins, .st-compare, .st-terms, .st-faq, .st-ask) h2 { font-size: clamp(1.7rem, 3.1vw, 2.5rem); font-weight: 800; line-height: 1.45; letter-spacing: -.01em; }
 .st-joins ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 46px 64px; margin-top: 46px; }
-.st-pair { display: flex; align-items: center; width: 172px; }
+.st-pair { display: flex; align-items: center; } .st-pair u { flex: 0 1 68px; }
 .st-pair .st-mark { width: 52px; height: 52px; border-radius: 50%; } .st-pair .st-mark svg { width: 25px; height: 25px; }
-.st-pair u { flex: 1; height: 2px; background: repeating-linear-gradient(90deg, #8fb6ca 0 5px, transparent 5px 11px); text-decoration: none; }
+.st-pair u { height: 2px; background: repeating-linear-gradient(90deg, #8fb6ca 0 5px, transparent 5px 11px); text-decoration: none; }
 .st-joins h3 { margin-top: 18px; font-size: 19px; font-weight: 700; line-height: 1.55; }
 .st-joins li p { margin-top: 8px; font-size: 14.5px; line-height: 1.95; color: var(--ink2); }
 

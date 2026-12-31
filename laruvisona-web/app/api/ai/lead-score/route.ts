@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   if (!siteId) return NextResponse.json({ error: 'siteId required' }, { status: 400 });
 
   const { data: site } = await c.ctx.db.from('sites').select('id, name').eq('id', siteId).eq(owner.column, owner.value).single();
-  if (!site) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!site) return NextResponse.json({ error: 'この操作はできません' }, { status: 403 });
 
   // Fetch recent conversations (last 7 days, max 30)
   const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();

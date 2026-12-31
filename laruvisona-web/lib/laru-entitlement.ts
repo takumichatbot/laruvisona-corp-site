@@ -58,17 +58,22 @@ export function isSeoPlan(plan: string | null | undefined): boolean {
  * 公開サイトで起きることだけを書く。LARUbot 側の権限停止はまだ同期していないので
  * （docs/larubot-request-2026-09-27-entitlement-sync.md）「完全に止まる」とは書かない。
  */
-export function planChangeNotes(from: string | null | undefined, to: string): string[] {
+/** 払い方（月・年）。year：年払いの 1 年分の額の文・first：月払いの、はじめの月（無料）のあいだか */
+export type PayChange = { from: 'monthly' | 'annual'; to: 'monthly' | 'annual'; year?: string; first?: boolean };
+export function planChangeNotes(from: string | null | undefined, to: string, pay: PayChange = { from: 'monthly', to: 'monthly' }): string[] {
   const a = hpProduct(from);
   const b = hpProduct(to);
   if (!b) return [];
-  const lines = [`現在: ${a?.name ?? '未契約'} → 変更後: ${b.name}`];
+  const how = (x: PayChange['from']) => (pay.from === 'monthly' && pay.to === 'monthly' ? '' : x === 'annual' ? '（年払い）' : '（月払い）');
+  const lines = [`現在: ${a?.name ?? '未契約'}${how(pay.from)} → 変更後: ${b.name}${how(pay.to)}`];
   if (b.bot && a?.bot !== b.bot) lines.push(`AIチャット（${b.bot}）が公開サイトへ自動で設置されます。`);
   if (b.seo && !a?.seo) lines.push(`LARU SEO の記事（月${HP_SEO_ARTICLES_PER_MONTH}本まで）が公開サイトの「コラム」に自動で表示されます。`);
   if (a?.bot && !b.bot) lines.push('プラン変更後、公開サイトのAIチャットは表示されなくなります。設定データは保持されます。');
   if (a?.seo && !b.seo) lines.push('LARU SEO の新しい記事生成とサイト上の記事表示は対象外になります。既存データは保持されます。');
   if (from === 'agency' && to !== 'agency') lines.push('クライアントの会社のチャットは止まり、クライアントの会社のサイトは非公開になります。内容は残り、エージェンシーに戻すと、また公開できます。');
-  lines.push('サイトは作り直しません。料金の差額は日割りで次回の請求に反映されます。');
+  // 年払いに替えると、Stripe はその日に 1 年分を請求する（次回の請求ではない）。年払いどうしの差額も、次の請求が 1 年近く先なので、その日に（lib/hp-account/set-rules.ts の setProration）
+  lines.push(`サイトは作り直しません。${pay.from !== pay.to ? `お支払いは、きょうから新しい ${pay.to === 'annual' ? `1 年分${pay.year ? `（${pay.year}）` : ''}` : '1 か月分'}になります。${pay.first ? 'はじめの月の無料は、ここで終わります。' : 'いまの期間の残りは、日割りで差し引きます。'}${pay.to === 'annual' ? '年払いは、途中でやめても返金はありません。' : ''}`
+    : pay.to === 'annual' ? '料金の差額は、日割りにして、きょうお支払いいただきます。' : '料金の差額は日割りで次回の請求に反映されます。'}`);
   return lines;
 }
 
@@ -91,7 +96,11 @@ export const SERVER_OWNED_SETTING_KEYS = ['larubotPublicId', 'laruseoPublicId', 
   // どの人がつないだ Instagram を出すか（lib/instagram-feed.ts。ほかの人の Instagram を、自分のサイトに出せないように）
   'instagramLink',
   // お知らせのメールを止めた・もう一度登録した方のうち、LARUbot にまだ伝わっていない分（lib/mail-stop.ts。サーバーが書いても、開いている編集の画面を断らない）
-  'laruMailLeft'] as const;
+  'laruMailLeft',
+  // 問い合わせの返信に使う定型文（lib/reply-templates.ts。開いたままの制作スタジオの保存で、古い一覧に戻さないように）
+  'replyTemplates',
+  // AI に書いてもらった記事の、月の件数（lib/ai-post-count.ts）
+  'aiPosts'] as const;
 
 /** 送られてきた設定のうち、接続情報だけは保存済みの値に戻す。 */
 export function keepServerOwnedSettings(

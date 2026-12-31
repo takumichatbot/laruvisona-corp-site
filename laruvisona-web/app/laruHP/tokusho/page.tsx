@@ -40,7 +40,7 @@ export default function TokushoPage() {
     { label: '支払時期', value: '月払い：ご契約開始時にカードを登録し、初月は0円。2ヶ月目から毎月同日に自動課金\n年払い：ご契約時に1年分を一括でご請求し、以後は毎年同日に自動更新' },
     { label: 'サービス提供時期', value: '決済完了後、即時ご利用いただけます' },
     { label: '最低利用期間', value: `${TERMS.minimumMonths}ヶ月（初回契約日から起算）` },
-    { label: 'キャンセル・解約', value: `月払い：${TERMS.cancelNote}。${TERMS.cancel}。最低利用期間中の返金はできません。\n年払い：${TERMS.annualNote}。\n解約はダッシュボードのサブスクリプション管理画面、またはメールにてお申し込みください。` },
+    { label: 'キャンセル・解約', value: `月払い：${TERMS.cancelNote}。${TERMS.cancel}。最低利用期間中の返金はできません。\n年払い：${TERMS.annualNote}。\n解約は管理画面の「お支払い・解約」、またはメールにてお申し込みください。` },
     { label: '動作環境', value: 'Google Chrome・Mozilla Firefox・Apple Safari の最新版を推奨します。Internet Explorerは非対応です。' },
     { label: '個人情報の取扱い', value: '当社の「プライバシーポリシー」に従い適切に管理いたします。' },
   ];

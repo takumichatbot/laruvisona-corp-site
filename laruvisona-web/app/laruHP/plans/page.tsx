@@ -14,7 +14,7 @@ import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
 import { shownWord, shownYen, WEB_TAX } from '@/lib/consumption-tax';
 
 // ログイン中ユーザーの現契約。既存契約者はボタンを「このプランに変更／ご利用中」に切り替える。
-const CurrentPlanContext = createContext<{ plan: string | null; subscribed: boolean }>({ plan: null, subscribed: false });
+const CurrentPlanContext = createContext<{ plan: string | null; subscribed: boolean; /** 年払いで契約中 */ yearly: boolean }>({ plan: null, subscribed: false, yearly: false });
 
 type Availability = 'yes' | 'no' | 'limited' | (string & {});
 
@@ -183,9 +183,9 @@ async function startCheckout(plan: string, billing: 'monthly' | 'annual', confir
       window.location.href = data.url;
       return null;
     }
-    return data.error || 'エラーが発生しました。もう一度お試しください。';
+    return data.error || 'お支払いのページを開けませんでした。もう一度お試しください。';
   } catch {
-    return '接続エラーが発生しました。通信状況をご確認ください。';
+    return '通信できませんでした。電波を確かめて、もう一度お試しください。';
   }
 }
 
@@ -202,9 +202,11 @@ function CheckoutButton({
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const { plan: currentPlan, subscribed } = useContext(CurrentPlanContext);
+  const { plan: currentPlan, subscribed, yearly } = useContext(CurrentPlanContext);
 
-  const isCurrent = subscribed && currentPlan === plan;
+  // いまのプランを、月払いから年払いに替える（lib/hp-account/stripe-company.ts が、いまの払い方を見て、きょう払う額を見せてから替える）
+  const toYearly = subscribed && currentPlan === plan && annual && !yearly;
+  const isCurrent = subscribed && currentPlan === plan && !toYearly;
 
   const handleClick = async () => {
     setLoading(true);
@@ -229,14 +231,14 @@ function CheckoutButton({
   }
 
   // 別プラン契約中なら「変更」文言に（新規登録者はデフォルトの children のまま）
-  const label = subscribed ? 'このプランに変更 →' : children;
+  const label = toYearly ? '年払いに変える →' : subscribed ? 'このプランに変える →' : children;
 
   return (
     <div>
       <button onClick={handleClick} disabled={loading} className={`${className} disabled:opacity-60 disabled:cursor-not-allowed`}>
-        {loading ? '処理中...' : label}
+        {loading ? '開いています…' : label}
       </button>
-      {error && <p className="text-red-400 text-[10px] mt-1 text-center">{error}</p>}
+      {error && <p role="alert" className="text-red-700 text-xs leading-relaxed mt-2 text-center">{error}</p>}
     </div>
   );
 }
@@ -295,7 +297,7 @@ const COLUMNS: { id: string; key: PriceKey; name: string; badge?: string; box: s
 
 /** スマホの料金。5 列の表は画面に入らず、2 つ目より右のプランが見えなかった。中身は lib/laruhp-facts.ts の PLANS（トップの料金と同じ） */
 function PlanCards({ annual }: { annual: boolean }) {
-  const price = annual ? ANNUAL : MONTHLY;
+  const price = annual ? ANNUAL : MONTHLY, { subscribed } = useContext(CurrentPlanContext);
   return (
     <div className="md:hidden space-y-4" data-testid="plan-cards">
       {COLUMNS.map((c) => {
@@ -312,9 +314,10 @@ function PlanCards({ annual }: { annual: boolean }) {
               <span className="text-sm text-gray-600">/ 月（{shownWord()}）</span>
               {WEB_TAX && <span className="text-xs text-gray-500">税別 ¥{price[c.key].toLocaleString()}</span>}
             </div>
-            <p className="mt-2 text-xs font-medium text-emerald-700">
+            {/* 初月無料は、はじめてのお申し込みだけ。契約中の会社のプランの変更では書かない */}
+            {(annual || !subscribed) && <p className="mt-2 text-xs font-medium text-emerald-700">
               {annual ? `年払い：1年分 ¥${shownYen(ANNUAL_TOTAL[c.key])}（${WEB_TAX ? `税別 ¥${ANNUAL_TOTAL[c.key].toLocaleString()}` : '税別'}）` : '初月無料'}
-            </p>
+            </p>}
             <ul className="mt-4 space-y-1.5 border-t border-gray-100 pt-4">
               {plan.includes.map((x) => (
                 <li key={x} className="flex gap-2 text-sm leading-relaxed text-gray-700"><span className="font-bold text-emerald-500" aria-hidden="true">✓</span>{x}</li>
@@ -340,6 +343,8 @@ export default function PlansPage() {
   const [subscribed, setSubscribed] = useState(false);
   /** 法人向けのセットを使っている会社：下のどのプランも「ご利用中」にしない */
   const [setName, setSetName] = useState<string | null>(null);
+  /** ログインしている（上の帯に「ログイン・無料で始める」ではなく、管理画面へ戻る道を出す）・年払いで契約中（いまの期間の終わりが 40 日より先） */
+  const [signedIn, setSignedIn] = useState(false), [yearly, setYearly] = useState(false);
   const P = annual ? ANNUAL : MONTHLY;
   // スマホでは、表は押したときだけ出す（プランごとの 1 枚を先に見せる）
   const [compare, setCompare] = useState(false);
@@ -352,6 +357,8 @@ export default function PlansPage() {
         // ログインしていないときは 401（読めない）で、そのまま購入の導線を出す
         const data = await readProfile().catch(() => null);
         if (data) {
+          setSignedIn(true);
+          setYearly(!!data.contract_ends_at && Date.parse(data.contract_ends_at) - Date.now() > 40 * 86_400_000);
           // trialing も契約中として扱う。ここを active 限定にすると、
           // 試用中の人に「未契約」の画面を出して二重契約へ誘導してしまう。
           const using = hasServiceAccess(data.subscription_status);
@@ -364,7 +371,7 @@ export default function PlansPage() {
   }, []);
 
   return (
-    <CurrentPlanContext.Provider value={{ plan: currentPlan, subscribed }}>
+    <CurrentPlanContext.Provider value={{ plan: currentPlan, subscribed, yearly }}>
     <div className="min-h-screen bg-sky-50 text-gray-900 overflow-x-hidden">
 
       {/* ログイン後にプラン選択を保持して決済を自動再開 */}
@@ -372,19 +379,17 @@ export default function PlansPage() {
         <CheckoutResume />
       </Suspense>
 
-      {/* 既存契約者向けの案内 */}
-      {subscribed && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 bg-sky-600 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-lg">
-          {setName ? <>いまは「{setName}」をご契約中です。<a href="https://laruvisona.jp/laruHP/set" className="underline underline-offset-2">セットの変更はこちら</a></> : '契約中のため、プラン変更は日割りで即時反映されます（新規契約にはなりません）'}
-        </div>
-      )}
-
       {/* Header */}
       <header className="fixed top-0 w-full z-50 bg-white backdrop-blur-xl border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
           <Link href="https://laruhp.com/" className="flex items-center gap-3">
             <LaruHpLogo />
           </Link>
+          {signedIn ? (
+            <Link href="https://laruvisona.jp/laruHP/dashboard" className="whitespace-nowrap rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-bold text-gray-800 transition-all hover:bg-gray-50">
+              管理画面へ戻る
+            </Link>
+          ) : (
           <div className="flex items-center gap-2.5">
             <Link href="https://laruvisona.jp/laruHP/auth/login" className="hidden md:block text-gray-600 hover:text-gray-900 border border-gray-200 hover:border-gray-300 px-4 py-2 rounded-xl text-sm transition-all">
               ログイン
@@ -393,6 +398,7 @@ export default function PlansPage() {
               無料で始める →
             </Link>
           </div>
+          )}
         </div>
       </header>
 
@@ -411,6 +417,13 @@ export default function PlansPage() {
             <span className="text-sky-600 font-bold text-xs tracking-[0.2em] uppercase">PLAN COMPARISON</span>
           </div>
           <h1 className="text-4xl md:text-5xl font-bold mt-4 mb-6 text-gray-900">プラン比較</h1>
+          {/* 契約中の会社へ（前は、画面の上に貼り付いた札で、上の帯に半分隠れていた。2026-12-31） */}
+          {subscribed && (
+            <p className="mx-auto mb-6 max-w-xl rounded-2xl border border-sky-200 bg-white px-5 py-4 text-sm leading-relaxed text-gray-800" data-testid="plans-current">
+              {setName ? <>いまは「{setName}」をご契約中です。<a href="https://laruvisona.jp/laruHP/set" className="font-bold text-sky-700 underline underline-offset-2">セットの変更はこちら</a></>
+                : <>いまは「<b>{COLUMNS.find((c) => c.id === currentPlan)?.name ?? (currentPlan === 'agency' ? 'エージェンシー' : 'ご契約中のプラン')}</b>」をご契約中です。プランを変えると、すぐに切り替わります（新しい契約にはなりません）。変える前に、何が変わるか・いくら払うかを出します。</>}
+            </p>
+          )}
           <p className="mb-8">
             <Link href="https://laruhp.com/simulator" className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-4 py-2.5 text-sm font-bold text-sky-700 transition-all hover:bg-white">
               どれか迷ったら、やりたいことから見積る →
@@ -445,7 +458,7 @@ export default function PlansPage() {
             </div>
           )}
 
-          <p className="text-gray-500 text-base font-normal mt-3">{annual ? <><Cut>年払いは約10ヶ月分を一括請求・</Cut><Cut>途中解約の返金なし</Cut></> : <><Cut>月払いは初月無料・最低6ヶ月契約・</Cut><Cut>7ヶ月目からいつでも解約可</Cut></>}</p>
+          <p className="text-gray-500 text-base font-normal mt-3">{annual ? <><Cut>年払いは約10ヶ月分を一括請求・</Cut><Cut>途中解約の返金なし</Cut></> : subscribed ? <><Cut>年払いは、10 か月分のお支払いで</Cut><Cut>1 年使えます</Cut></> : <><Cut>月払いは初月無料・最低6ヶ月契約・</Cut><Cut>7ヶ月目からいつでも解約可</Cut></>}</p>
         </div>
       </section>
 
@@ -486,9 +499,9 @@ export default function PlansPage() {
                   <span className="text-3xl font-bold leading-none text-gray-900">{shownYen(P[c.key])}</span>
                 </div>
                 <PerMonth n={P[c.key]} year={annual ? ANNUAL_TOTAL[c.key] : null} />
-                <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
+                {annual || !subscribed ? <div className="inline-block bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-medium px-2 py-0.5 rounded-full mb-3">
                   {annual ? '年払い' : '初月無料'}
-                </div>
+                </div> : <div className="h-3" />}
                 <CheckoutButton plan={c.id} annual={annual} className={`block w-full font-semibold py-2 rounded-xl text-xs transition-all ${c.button}`}>
                   始める →
                 </CheckoutButton>
@@ -607,8 +620,8 @@ export default function PlansPage() {
 
       </section>
 
-      {/* CTA section */}
-      <section className="py-16 md:py-24 px-6 border-t border-gray-200 text-center">
+      {/* CTA section：契約中の会社には、「初月無料で試す」もほかの道具との比べ方も出さない（下の表の「このプランに変える」で足りる） */}
+      {!subscribed && <><section className="py-16 md:py-24 px-6 border-t border-gray-200 text-center">
         <div className="max-w-2xl mx-auto">
           <h2 className="text-3xl md:text-4xl font-bold mb-4 text-gray-900">まずは初月無料で試す</h2>
           <p className="text-gray-500 text-sm mb-8"><Cut>プランはあとからいつでも変更できます。</Cut><Cut>まずは気軽にスタート。</Cut></p>
@@ -638,6 +651,7 @@ export default function PlansPage() {
           </div>
         </div>
       </section>
+      </>}
 
       <PublicFooter />
     </div>
