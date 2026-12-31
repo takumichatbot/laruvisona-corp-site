@@ -16,7 +16,34 @@ const one = (v: unknown): CompanyService => {
 /** 使っているか（契約・無料プラン・LARU HP のプランに含む分） */
 export const serviceInUse = (s: CompanyService): boolean => !!s && !!(s.plan || s.source);
 
-export async function companyServices(ctx: HpContext, deps: { fetchImpl?: typeof fetch; issuer?: string } = {}): Promise<CompanyServices | null> {
+type Deps = { fetchImpl?: typeof fetch; issuer?: string };
+export async function companyServices(ctx: HpContext, deps: Deps = {}): Promise<CompanyServices | null> {
+  const s = await readServices(ctx, deps);
+  return s ? { bot: one(s.bot), seo: one(s.seo), call: one(s.call) } : null;
+}
+
+/** 法人向けのセットの会社の、電話のいま。2026-12-31（アプリの出し方と同じ：mobile/src/main.ts の callSetupNote・callStatusNote） */
+export type CallNow = {
+  /** 番号の用意代：due＝まだ払っていない（番号の用意が始まらない）・paid＝払って、番号を用意しているところ・null＝かからない・用意が済んでいる */
+  number: 'due' | 'paid' | null;
+  /** いまの期間に受け付けた件数。larubot が返すときだけ（セットの会社の分は、文書 042 で頼んだ） */
+  calls: { included: number; used: number; until: string | null } | null;
+};
+export function callNowOf(call: unknown): CallNow {
+  const o = call && typeof call === 'object' ? call as Record<string, unknown> : {};
+  const c = o.calls && typeof o.calls === 'object' ? o.calls as Record<string, unknown> : null;
+  const whole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+  return {
+    number: o.number_fee === 'due' ? 'due' : o.number_fee === 'paid' ? 'paid' : null,
+    calls: c && whole(c.included) && whole(c.used) ? { included: c.included, used: c.used, until: typeof c.period_end === 'string' && Number.isFinite(Date.parse(c.period_end)) ? c.period_end : null } : null,
+  };
+}
+export async function callNow(ctx: HpContext, deps: Deps = {}): Promise<CallNow | null> {
+  const s = await readServices(ctx, deps);
+  return s ? callNowOf(s.call) : null;
+}
+
+async function readServices(ctx: HpContext, deps: Deps): Promise<Record<string, unknown> | null> {
   const issuer = deps.issuer ?? process.env.LARUBOT_ISSUER;
   if (ctx.scope.mode !== 'larubot' || !ctx.scope.cid || !ctx.larubotToken || !issuer) return null;
   try {
@@ -25,7 +52,6 @@ export async function companyServices(ctx: HpContext, deps: { fetchImpl?: typeof
     });
     if (!res.ok) return null;
     const d = await res.json().catch(() => null) as { services?: Record<string, unknown> } | null;
-    if (!d?.services || typeof d.services !== 'object') return null;
-    return { bot: one(d.services.bot), seo: one(d.services.seo), call: one(d.services.call) };
+    return d?.services && typeof d.services === 'object' ? d.services : null;
   } catch { return null; }
 }

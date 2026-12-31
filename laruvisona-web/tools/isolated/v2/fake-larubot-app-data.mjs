@@ -111,13 +111,16 @@ function seedCompany(cid, flags) {
   return { receptions, conversations, articles };
 }
 
-export function createAppData({ now = Date.now, bought = () => [], fee = () => null, number = () => null, clientOf = () => null } = {}) {
+/** LARU HP の契約に入っているもの（どれも source は laru_hp）。法人向けのセットは、larubot の「Web の返事 23」の 2 章 */
+const IN_HP = { 'hp-bot': { bot: 'starter' }, 'hp-bot-seo': { bot: 'starter', seo: 'laru_hp' },
+  'set-lite': { bot: 'starter', seo: 'lite', call: 'entry' }, 'set-standard': { bot: 'professional', seo: 'starter', call: 'standard' }, 'set-pro': { bot: 'laru_cloud', seo: 'pro', call: 'pro' } };
+export function createAppData({ now = Date.now, bought = () => [], fee = () => null, number = () => null, clientOf = () => null, hpPlanOf = () => null } = {}) {
   let data = new Map();
   // replyConflict：返信を 409（ほかの人が担当中）で断る（larubot の 24 回目の 6-2）
   // 返信の画像（31 回目の 1-2）：file_id で受ける。ホームページのチャット（channel が web）の会話だけ（LINE などは 400）
   // rate：会話の中身の読み取りを、この回数だけ 429（Retry-After: 9）で断る（38 回目の 1-4）
   // chatOps：会話の担当者向けの操作（larubot の 27 回目の G-2：受け持つ・担当を変える・メモ・完了と再開・AI に戻す・定型文）を出す
-  const FLAGS = () => ({ aiUsed: 12, articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', botLimit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false, rate: 0 });
+  const FLAGS = () => ({ setCalls: null, aiUsed: 12, articleEdit: false, reply: false, publish: false, missing: [], denied: [], setup: 'ready', limit: 'ok', botLimit: 'ok', tzOffsetMin: 540, webSession: false, setupScreens: false, sampleCompany: true, outbound: null, outboundScreen: true, replyConflict: false, chatOps: false, operateOff: false, rate: 0 });
   const seenClientIds = new Set();   // 返信の印（client_id）：同じ印は 1 回だけ送る
   const replies = [];               // 届いた返信（試験で、送られた形を確かめる。GET /__test/app-data/replies）
   const aiCalls = [];               // 記事の本文の AI に届いた頼み（35 回目の 5 章。GET /__test/app-data/ai）
@@ -144,7 +147,12 @@ export function createAppData({ now = Date.now, bought = () => [], fee = () => n
       return { bot: { plan: on ? 'lite' : 'free', source: on ? 'laru_hp' : 'free', manage: 'none', limit: 'ok', ...(usage ? { ai_replies: on ? { used: 1450, included: 2000, left: 550, level: 'ok', resets_on: '2027-01-01', own: 120 } : null } : {}) },
         seo: on ? { plan: 'laru_hp', source: 'laru_hp', manage: 'none', limit: 'ok' } : { plan: null, source: null, manage: 'none', limit: 'ok' }, call: { plan: null, source: null, manage: 'none', limit: 'ok', in_app: true, setup: null } };
     }
-    const out = seededPlans(cid);
+    const out = seededPlans(cid), inHp = cid === 'cmp_test' ? undefined : IN_HP[hpPlanOf(cid)];   // cmp_test は、全部をアプリで契約中（見本）
+    if (inHp) {
+      const mine = (plan) => ({ plan, source: 'laru_hp', manage: 'none', limit: 'ok' });
+      for (const k of ['bot', 'seo']) if (inHp[k]) out[k] = mine(inHp[k]);
+      if (inHp.call) out.call = { ...mine(inHp.call), limit: flags.limit, in_app: true, setup: fee(cid) ? 'none' : flags.setup, ...(flags.setCalls ? { calls: { credits: 0, left: Math.max(0, flags.setCalls.included - flags.setCalls.used), period_end: days(21), ...flags.setCalls } } : {}) };
+    }
     for (const x of bought(cid)) {
       if (!['trial', 'active', 'grace'].includes(x.state)) continue;
       const source = x.store === 'apple' ? 'app_store' : 'google_play';

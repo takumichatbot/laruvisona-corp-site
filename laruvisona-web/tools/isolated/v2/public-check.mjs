@@ -225,6 +225,26 @@ await check('問い合わせ・予約：送ると、アプリの「問い合わ�
   await until(async () => { const t = JSON.stringify(await screen('hp.contacts', S)); return t.includes('問い合わせ 太郎') && t.includes('予約 花子'); }, 'アプリの問い合わせに出ない');
 });
 
+await check('React のコードを読めない端末（iOS 16.3 までの iPhone など）でも、フォームが届く・メニューが開く。読める端末では、中の動きは 1 回だけ', async () => {
+  const visit = async (broken) => {
+    const cx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', isMobile: true, hasTouch: true });
+    // 読めない書き方が入っているのと同じ（その端末では、ファイルごと読めない）
+    if (broken) await cx.route('**/_next/static/**/*.js', (r) => r.fulfill({ status: 200, contentType: 'application/javascript', body: 'class A{static{@}}' }));
+    await cx.addInitScript(() => { window.__woke = 0; new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeName === 'SCRIPT' && n.getAttribute('type') !== 'text/lhp-inert' && n.closest('.laru-published')) window.__woke++; }).observe(document, { childList: true, subtree: true }); });
+    const p = await cx.newPage(); await p.goto(url, { waitUntil: 'load' }); return { cx, p };
+  };
+  const old = await visit(true);
+  await old.p.waitForFunction(() => !document.querySelector('script[type="text/lhp-inert"]'), null, { timeout: 8000 });
+  const c = old.p.locator('#contact'); await c.scrollIntoViewIfNeeded();
+  await c.locator('[name="name"]').fill('古い端末の 三郎'); await c.locator('[name="email"]').fill(MAIL); await c.locator('[name="message"]').fill('古い iPhone から送ります');
+  await c.locator('button[type="submit"]').click(); await c.locator('.lhp-form-success').waitFor({ timeout: 15000 });
+  assert(!/[?&](?:name|email|message)=/.test(old.p.url()), '入れた内容が URL に出た');
+  await until(async () => JSON.stringify(await screen('hp.contacts', S)).includes('古い端末の 三郎'), 'アプリの問い合わせに出ない'); await old.cx.close();
+  const now = await visit(false); await now.p.waitForTimeout(4000);
+  const seen = await now.p.evaluate(() => ({ woke: window.__woke, all: document.querySelectorAll('.laru-published script').length, asleep: document.querySelectorAll('.laru-published script[type="text/lhp-inert"]').length }));
+  assert(seen.all > 0 && seen.asleep === 0 && seen.woke === seen.all, `起こした回数 ${JSON.stringify(seen)}`); await now.cx.close();
+});
+
 await check('ポップアップ：アプリで作ると、公開のページに出て、閉じられる', async () => {
   const pop = await screen('hp.popups', S);
   const add = [...(pop.actions ?? []), ...(pop.blocks ?? []).flatMap((b) => (b.type === 'list' && b.add ? [b.add] : b.type === 'buttons' ? b.items : []))].find((a) => a.open || a.path);
