@@ -1,12 +1,11 @@
 import { notFound } from 'next/navigation';
 import Phrase from '@/components/Phrase';
 import Link from 'next/link';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
 import { ARTICLES, getArticle } from '../articles-data';
 import { jsonForScript } from '@/lib/safe-markup';
 import { laruhpOgImage } from '@/lib/laruhp-seo';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
 import { INDUSTRIES, TERMS } from '@/lib/laruhp-facts';
 import { inlineMarkdown } from '@/lib/article-inline';
 
@@ -146,7 +145,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     '@type': 'BreadcrumbList',
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'LARU HP', item: 'https://laruhp.com/' },
-      { '@type': 'ListItem', position: 2, name: 'ブログ', item: 'https://laruhp.com/articles' },
+      { '@type': 'ListItem', position: 2, name: '作成ガイド', item: 'https://laruhp.com/articles' },
       { '@type': 'ListItem', position: 3, name: article.title, item: canonical },
     ],
   }, {
@@ -162,44 +161,22 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   }]);
 
   return (
-    <div className="min-h-screen bg-sky-50">
+    <PublicFrame
+      width={760}
+      crumbs={[['作成ガイド', 'https://laruhp.com/articles'], [article.title]]}
+      title={<Phrase>{article.title}</Phrase>}
+      lead={<>
+        <p>{article.description}</p>
+        <p className="hv-band-meta">
+          <span>{article.category}</span>
+          <span>{formatDate(article.publishedAt)}</span>
+          {article.updatedAt !== article.publishedAt && <span>更新 {formatDate(article.updatedAt)}</span>}
+          <span>約{article.readingTime}分で読める</span>
+          <span>執筆・確認：{article.author}</span>
+        </p>
+      </>}
+    >
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: articleJsonLd }} />
-      <header className="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-xl border-b border-sky-100 shadow-sm">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex justify-between items-center">
-          <Link href="https://laruhp.com/" className="flex items-center gap-3">
-            <LaruHpLogo />
-          </Link>
-          <Link href="https://laruvisona.jp/laruHP/studio" className="bg-sky-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm hover:bg-sky-500 transition-all">
-            制作を試す
-          </Link>
-        </div>
-      </header>
-
-      <main className="pt-28 pb-20 px-6">
-        <div className="max-w-2xl mx-auto">
-
-          {/* Breadcrumb */}
-          <nav className="flex items-center gap-2 text-xs text-gray-500 mb-6">
-            <Link href="https://laruhp.com/" className="hover:text-gray-600">LARU HP</Link>
-            <span>/</span>
-            <Link href="https://laruhp.com/articles" className="hover:text-gray-600">ブログ</Link>
-            <span>/</span>
-            <span className="text-gray-600 truncate max-w-xs">{article.title}</span>
-          </nav>
-
-          {/* Hero */}
-          <div className="mb-8">
-            <div className="flex items-center gap-2 mb-3 flex-wrap">
-              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-sky-100 text-sky-700">{article.category}</span>
-              <span className="text-xs text-gray-500">{formatDate(article.publishedAt)}</span>
-              {article.updatedAt !== article.publishedAt && <span className="text-xs text-gray-500">更新 {formatDate(article.updatedAt)}</span>}
-              <span className="text-xs text-gray-500">約{article.readingTime}分で読める</span>
-            </div>
-            <h1 className="text-2xl md:text-3xl font-black text-gray-900 leading-tight mb-4"><Phrase>{article.title}</Phrase></h1>
-            <p className="text-gray-600 text-sm leading-relaxed bg-white border border-gray-200 rounded-xl p-4">{article.description}</p>
-            <p className="mt-3 text-xs text-gray-500">執筆・確認：{article.author}</p>
-          </div>
-
           {article.sources.length > 0 && (
             <aside className="bg-white rounded-2xl border border-gray-200 p-7 mb-10" aria-labelledby="article-sources">
               <h2 id="article-sources" className="text-sm font-bold text-gray-900 mb-3">参照した公式情報</h2>
@@ -228,14 +205,14 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </div>
 
           {/* CTA */}
-          <div className="bg-gradient-to-br from-sky-600 to-indigo-600 rounded-2xl p-8 text-center text-white mb-10">
+          <div className="hv-sea p-8 text-center mb-10">
             <div className="text-lg font-black mb-2">自分の事業で、完成像を試す</div>
-            <p className="text-sky-100 text-xs mb-6">{TERMS.freeScope}。</p>
+            <p className="text-gray-200 text-xs mb-6">{TERMS.freeScope}。</p>
             {/* 読み終えた直後の人に「申し込む」だけを出すと、まだ決めていない人の行き先が無くなる。 */}
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <Link
                 href="https://laruvisona.jp/laruHP/studio"
-                className="inline-block bg-white text-sky-600 font-black text-sm px-8 py-3 rounded-xl hover:bg-sky-50 transition-colors shadow"
+                className="inline-block bg-white text-gray-900 font-black text-sm px-8 py-3 rounded-xl hover:bg-sky-50 transition-colors"
               >
                 制作スタジオを開く
               </Link>
@@ -290,10 +267,6 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           <div className="mt-8 text-center">
             <Link href="https://laruhp.com/articles" className="text-sm text-sky-600 hover:underline">← 記事一覧に戻る</Link>
           </div>
-        </div>
-      </main>
-
-      <PublicFooter />
-    </div>
+    </PublicFrame>
   );
 }

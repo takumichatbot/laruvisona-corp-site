@@ -8,7 +8,7 @@ export const contentType = 'image/png';
 
 export default function Image() {
   const photo = fs.readFileSync(
-    path.join(process.cwd(), 'public/lp/film/flow-share.jpg'),
+    path.join(process.cwd(), 'public/lp/share-2701.jpg'),
   );
   return new ImageResponse(
     (
@@ -17,8 +17,8 @@ export default function Image() {
           display: 'flex',
           width: '100%',
           height: '100%',
-          background: '#090e1c',
-          color: '#f4f7ff',
+          background: '#030b12',
+          color: '#f4fafc',
           position: 'relative',
           fontFamily: 'sans-serif',
         }}
@@ -32,14 +32,13 @@ export default function Image() {
             position: 'absolute',
             inset: 0,
             objectFit: 'cover',
-            opacity: 0.65,
           }}
         />
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'linear-gradient(90deg,#090e1ce8,#090e1c20)',
+            background: 'linear-gradient(90deg, rgba(3,11,18,.9) 20%, rgba(3,11,18,0) 56%)',
             display: 'flex',
           }}
         />
@@ -57,17 +56,18 @@ export default function Image() {
               display: 'flex',
               fontSize: 32,
               fontWeight: 700,
-              marginBottom: 62,
+              marginBottom: 84,
             }}
           >
-            LARU <span style={{ color: '#a5b6ff', marginLeft: 8 }}>HP</span>
+            LARU <span style={{ color: '#8ccedf', marginLeft: 8, fontWeight: 400 }}>HP</span>
           </div>
           <div
             style={{
               display: 'flex',
-              fontSize: 37,
-              marginBottom: 16,
-              color: '#d9e2f8',
+              fontSize: 58,
+              fontWeight: 700,
+              lineHeight: 1.3,
+              letterSpacing: '-2px',
             }}
           >
             その仕事に、
@@ -76,10 +76,11 @@ export default function Image() {
             style={{
               display: 'flex',
               flexDirection: 'column',
-              fontSize: 64,
+              fontSize: 58,
               fontWeight: 700,
               lineHeight: 1.3,
               letterSpacing: '-2px',
+              color: '#a9d8e8',
             }}
           >
             <span>ふさわしい</span>
@@ -90,7 +91,7 @@ export default function Image() {
               display: 'flex',
               marginTop: 30,
               fontSize: 23,
-              color: '#bfcee9',
+              color: '#bad0db',
             }}
           >
             写真と言葉から、完成を見ながらつくる。
@@ -101,7 +102,7 @@ export default function Image() {
               position: 'absolute',
               right: 60,
               bottom: 40,
-              color: '#a5b6d3',
+              color: '#8fabb9',
               fontSize: 18,
             }}
           >

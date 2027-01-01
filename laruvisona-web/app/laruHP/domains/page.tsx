@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import Phrase from '@/components/Phrase';
 import Link from 'next/link';
 import { ArrowRight, ExternalLink, Globe2, Mail, ShieldCheck } from 'lucide-react';
@@ -11,7 +10,8 @@ import {
 } from '@/lib/domain-guidance';
 import styles from './page.module.css';
 import { LARUHP_OG_IMAGE } from '@/lib/laruhp-seo';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
+import { Arrow } from '@/components/lp/Arrow';
 
 export const metadata: Metadata = {
   robots: { index: true, follow: true },
@@ -30,25 +30,19 @@ export const metadata: Metadata = {
 
 export default function DomainsPage() {
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <Link href="https://laruhp.com/" className={styles.brand} aria-label="LARU HP トップへ">
-          <LaruHpLogo alt="" />
-        </Link>
-        <Link href="https://laruvisona.jp/laruHP/settings?tab=domain" className={styles.headerLink}>接続設定を開く</Link>
-      </header>
-
-      <main>
-        <section className={styles.hero}>
-          <p className={styles.eyebrow}>独自ドメイン</p>
-          <h1><Phrase>あなたの名前で、</Phrase><br /><Phrase>公開を続けられるように。</Phrase></h1>
-          <p>ドメインをまだ持っていなくても、すでに使っていても大丈夫です。所有者と更新方法を曖昧にせず、LARU HPへつなぎます。</p>
-          <div className={styles.heroActions}>
-            <a href="#new-domain" className={styles.primary}>まだ持っていない</a>
-            <a href="#owned-domain" className={styles.secondary}>すでに持っている</a>
-          </div>
-        </section>
-
+    <PublicFrame
+      wide
+      width={1104}
+      crumbs={[['独自ドメイン']]}
+      title={<><Phrase>あなたの名前で、</Phrase><br /><Phrase>公開を続けられるように。</Phrase></>}
+      lead={<p>ドメインをまだ持っていなくても、すでに使っていても大丈夫です。所有者と更新方法を曖昧にせず、LARU HPへつなぎます。</p>}
+      actions={<>
+        <a href="#new-domain" className="lv-button">まだ持っていない<Arrow /></a>
+        <a href="#owned-domain" className="lv-button hv-button-line">すでに持っている<Arrow /></a>
+        <Link href="https://laruvisona.jp/laruHP/settings?tab=domain" className="hv-band-link">接続設定を開く<Arrow /></Link>
+      </>}
+    >
+      <div className={styles.page}>
         <section className={styles.principles} aria-label="先に知っておくこと">
           <article><ShieldCheck aria-hidden="true" /><h2><Phrase>名義はお客様自身に</Phrase></h2><p>{DOMAIN_OWNERSHIP_NOTE}</p></article>
           <article><Globe2 aria-hidden="true" /><h2><Phrase>LARU HPの月額とは別</Phrase></h2><p>{DOMAIN_BILLING_NOTE}</p></article>
@@ -91,8 +85,7 @@ export default function DomainsPage() {
           <Link href="https://laruvisona.jp/laruHP/settings?tab=domain">独自ドメイン設定を開く<ArrowRight size={18} aria-hidden="true" /></Link>
           <small>接続後も、ドメインの契約と更新は登録事業者で管理します。</small>
         </section>
-      </main>
-      <PublicFooter />
-    </div>
+      </div>
+    </PublicFrame>
   );
 }

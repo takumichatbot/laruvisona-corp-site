@@ -2,10 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { advisePlan, type Billing, type DomainChoice, type PlanNeeds } from '@/lib/plan-advice';
 import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
 import { beforeTax, priceText, shownWord, shownYen } from '@/lib/consumption-tax';
 
 const WANTS: { key: keyof PlanNeeds; label: string; note: string }[] = [
@@ -44,34 +43,12 @@ export default function SimulatorClient() {
   const advice = useMemo(() => advisePlan(needs), [needs]);
 
   return (
-    <div className="min-h-screen bg-sky-50">
-      <header className="fixed top-0 z-50 w-full border-b border-sky-100 bg-white/90 shadow-sm backdrop-blur-xl">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <Link href="https://laruhp.com/" className="flex items-center gap-3">
-            <LaruHpLogo />
-          </Link>
-          <Link href="https://laruhp.com/plans" className="rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-sky-500">
-            料金表を見る
-          </Link>
-        </div>
-      </header>
-
-      <main className="px-6 pt-28 pb-20">
-        <div className="mx-auto max-w-3xl">
-          <nav className="mb-6 flex items-center gap-2 text-xs text-gray-400">
-            <Link href="https://laruhp.com/" className="hover:text-gray-600">LARU HP</Link>
-            <span>/</span>
-            <span className="text-gray-600">料金の見積り</span>
-          </nav>
-
-          <h1 className="mb-4 text-3xl font-black text-gray-900 md:text-4xl">
-            うちの場合、いくら？
-          </h1>
-          <p className="mb-10 text-sm leading-[1.95] text-gray-500">
-            やりたいことを選ぶと、合うプランと1年目の合計を出します。登録は要りません。
-            金額は実際の料金定義から計算しています。
-          </p>
-
+    <PublicFrame
+      width={800}
+      crumbs={[['料金', 'https://laruhp.com/plans'], ['料金の見積り']]}
+      title="うちの場合、いくら？"
+      lead={<p>やりたいことを選ぶと、合うプランと1年目の合計を出します。登録は要りません。<br />金額は実際の料金定義から計算しています。</p>}
+    >
           <section className="mb-8 rounded-2xl border border-gray-200 bg-white p-6">
             <h2 className="mb-1 text-sm font-bold text-gray-900">1. やりたいこと（当てはまるものすべて）</h2>
             <p className="mb-5 text-xs text-gray-400">何も選ばなければ「ホームページを作って公開するだけ」として計算します。</p>
@@ -149,7 +126,7 @@ export default function SimulatorClient() {
           </section>
 
           <section aria-live="polite" className="rounded-2xl border-2 border-sky-300 bg-white p-7">
-            <span className="text-[10px] font-bold tracking-[0.3em] text-sky-600">あなたの場合</span>
+            <span className="text-xs font-bold tracking-[0.1em] text-sky-600">あなたの場合</span>
             <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
               <h2 className="text-2xl font-black text-gray-900">{advice.planName}</h2>
               <span className="text-sm text-gray-500">月額 {priceText(advice.monthly)}</span>
@@ -212,10 +189,6 @@ export default function SimulatorClient() {
               ここに無いことを聞く
             </Link>
           </div>
-        </div>
-      </main>
-
-      <PublicFooter />
-    </div>
+    </PublicFrame>
   );
 }

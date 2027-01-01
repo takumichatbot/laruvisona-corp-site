@@ -49,8 +49,10 @@ test('公開サイトのプレビューやLPのモックには適用しない', 
 });
 
 test('案内ページの主要導線が指で押せる大きさにある', () => {
-  const landingCss = readFileSync(new URL('../app/laruHP/landing.css', import.meta.url), 'utf8');
-  assert.match(landingCss, /\.lp-button\s*\{[^}]*min-height:\s*56px/);
-  assert.match(landingCss, /\.lp-button-small\s*\{[^}]*min-height:\s*44px/);
-  // 実際の幅と高さは landing-polish-check の320/390/1440pxで確認。
+  const company = readFileSync(new URL('../components/immersive/company.css', import.meta.url), 'utf8');
+  // 大きいボタンは会社のトップと同じ（58px・スマホは 53px）。上の帯の「作りはじめる」「ログイン」は、スマホでも 44px
+  assert.match(company, /\.lv-button\s*\{[^}]*min-height:\s*58px/);
+  const shared = readFileSync(new URL('../components/laruhp/public.css', import.meta.url), 'utf8'), phone = shared.slice(shared.indexOf('@media (max-width: 760px)'));
+  assert.match(phone, /\.hv-login \{[^}]*min-height: 44px/);
+  assert.match(phone, /\.hv-header \.lv-header-estimate\.hv-start \{[^}]*min-height: 44px/);
 });

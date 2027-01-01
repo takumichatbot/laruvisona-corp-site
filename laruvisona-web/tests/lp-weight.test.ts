@@ -113,7 +113,7 @@ test('案内ページの画像は、必要になるまで読まない', () => {
 });
 
 test('案内ページ（laruhp.com）から制作スタジオへの行き先は、ホストから書く（相対で書くと、開いただけで先読みがホストをまたいで失敗し、お客さまの画面にエラーが残る）', () => {
-  for (const f of ['app/laruHP/page.tsx', 'components/lp/Showcase.tsx', 'components/lp/HeroExperience.tsx', 'components/lp/CreationLab.tsx']) {
+  for (const f of ['app/laruHP/page.tsx', 'components/lp/HpHero.tsx', 'components/lp/HpParts.tsx', 'components/lp/HpSteps.tsx', 'components/lp/SampleStrip.tsx', 'components/lp/CreationLab.tsx']) {
     assert.doesNotMatch(read(f), /href=(?:"|\{["'`])\/laruHP\//, f);
   }
 });

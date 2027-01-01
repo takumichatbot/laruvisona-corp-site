@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, Hand } from 'lucide-react';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
 import { LANG_NAMES } from '@/components/SiteWords';
 import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
 import { INDUSTRIES, TERMS } from '@/lib/laruhp-facts';
@@ -150,20 +150,14 @@ function Sample({ s, at, first }: { s: Shown; at: string; first: boolean }) {
 export default function DemoClient({ samplesAt }: { samplesAt: string }) {
   const rest = INDUSTRIES.filter((x) => !SHOWN.some((s) => s.industry === x.id));
   return (
-    <div className="dm">
-      <header className="dm-header">
-        <Link className="dm-wordmark" href="https://laruhp.com/" aria-label="LARU HP ホーム">LARU<span>HP</span><i aria-hidden="true" /></Link>
-        <nav aria-label="ページの案内">
-          <Link href="https://laruhp.com/plans">料金</Link>
-          <Link href="https://laruhp.com/faq">よくある質問</Link>
-        </nav>
-        <Link className="dm-button dm-button-small" href={`${LARUHP_APP_ORIGIN}/laruHP/studio`}>作りはじめる<ArrowUpRight size={15} aria-hidden="true" /></Link>
-      </header>
-      <main>
-        <div className="dm-head">
-          <h1>完成したサイトを、<br /><em>先に歩いてみる。</em></h1>
-          <p>LARU HP の部品だけで作った、見本のサイトです。<br />ページを移る。予約を入れる。言葉を替える。チャットで聞く。<br />ひと通り、このまま動きます。</p>
-        </div>
+    <PublicFrame
+      wide
+      width={1160}
+      crumbs={[['業種別の見本']]}
+      title={<>完成したサイトを、<br /><em>先に歩いてみる。</em></>}
+      lead={<p>LARU HP の部品だけで作った、見本のサイトです。<br />ページを移る。予約を入れる。言葉を替える。チャットで聞く。<br />ひと通り、このまま動きます。</p>}
+    >
+      <div className="dm">
         {SHOWN.map((s, i) => <Sample key={s.slug} s={s} at={samplesAt} first={i === 0} />)}
         <section className="dm-more" aria-labelledby="dm-more">
           <div>
@@ -177,8 +171,7 @@ export default function DemoClient({ samplesAt }: { samplesAt: string }) {
           <Link className="dm-button dm-button-light" href={`${LARUHP_APP_ORIGIN}/laruHP/studio`}>自分のサイトをつくる<ArrowUpRight size={18} aria-hidden="true" /></Link>
           <p>{TERMS.freeScope}。月払いは初月0円です（{TERMS.minimumMonths}ヶ月の最低利用期間があります）。</p>
         </section>
-      </main>
-      <PublicFooter />
-    </div>
+      </div>
+    </PublicFrame>
   );
 }

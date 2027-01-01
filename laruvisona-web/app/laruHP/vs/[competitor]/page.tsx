@@ -1,11 +1,10 @@
 import { notFound } from 'next/navigation';
 import Phrase from '@/components/Phrase';
 import Link from 'next/link';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
 import { PLANS, TERMS } from '@/lib/laruhp-facts';
 import { laruhpOgImage } from '@/lib/laruhp-seo';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
 import { priceText } from '@/lib/consumption-tax';
 
 /**
@@ -146,43 +145,24 @@ export default async function VsPage({ params }: { params: Promise<{ competitor:
   };
 
   return (
-    <div className="min-h-screen bg-sky-50 text-gray-900">
+    <PublicFrame
+      width={820}
+      crumbs={[[`${data.name} との比較`]]}
+      title={<>LARU HP と {data.name} を<br />比べるとき</>}
+      lead={<>
+        <p>
+          {data.strength}
+          どちらがよいかは、何をしたいかで変わります。ここでは、比べるときに見る点を並べ、
+          それぞれ<strong>LARU HPがどうか</strong>を書いています。
+        </p>
+        <p>
+          {data.name} の料金と機能は変わります。最新は
+          <a href={data.officialUrl} target="_blank" rel="noopener noreferrer">{data.officialLabel}</a>
+          でご確認ください。こちらのページでは、他社の機能の有無や金額をこちらから断定することはしていません。
+        </p>
+      </>}
+    >
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }} />
-
-      <header className="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-xl border-b border-sky-100 shadow-sm">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex justify-between items-center">
-          <Link href="https://laruhp.com/" className="flex items-center gap-3">
-            <LaruHpLogo />
-          </Link>
-          <Link href="https://laruhp.com/plans" className="bg-sky-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm hover:bg-sky-500 transition-all">
-            料金を見る →
-          </Link>
-        </div>
-      </header>
-
-      <main className="pt-28 pb-20 px-6">
-        <div className="max-w-3xl mx-auto">
-
-          <nav className="text-xs text-gray-400 mb-6">
-            <Link href="https://laruhp.com/" className="hover:text-gray-600">LARU HP</Link>
-            <span className="mx-2">/</span>
-            <span className="text-gray-500">{data.name} との比較</span>
-          </nav>
-
-          <h1 className="text-3xl md:text-4xl font-black mb-5 leading-tight">
-            LARU HP と {data.name} を<br className="hidden md:block" />比べるとき
-          </h1>
-          <p className="text-gray-600 leading-relaxed mb-4">
-            {data.strength}
-            どちらがよいかは、何をしたいかで変わります。ここでは、比べるときに見る点を並べ、
-            それぞれ<strong>LARU HPがどうか</strong>を書いています。
-          </p>
-          <p className="text-gray-500 text-sm leading-relaxed mb-10">
-            {data.name} の料金と機能は変わります。最新は
-            <a href={data.officialUrl} target="_blank" rel="noopener noreferrer" className="text-sky-700 underline mx-1">{data.officialLabel}</a>
-            でご確認ください。こちらのページでは、他社の機能の有無や金額をこちらから断定することはしていません。
-          </p>
-
           <div className="space-y-4 mb-12">
             {CRITERIA.map((item, i) => (
               <section key={item.point} className="bg-white border border-gray-200 rounded-2xl p-6">
@@ -211,20 +191,20 @@ export default async function VsPage({ params }: { params: Promise<{ competitor:
             </p>
           </section>
 
-          <div className="bg-gradient-to-br from-sky-600 to-indigo-600 rounded-2xl p-8 md:p-10 text-center text-white mb-10">
+          <div className="hv-sea p-8 md:p-10 text-center mb-10">
             <h2 className="text-2xl font-black mb-3"><Phrase>先に、できあがりを見てから決める</Phrase></h2>
-            <p className="text-sky-100 text-sm mb-7">
+            <p className="text-gray-200 text-sm mb-7">
               業種と屋号を入れると、たたき台がその場で出ます。申し込みの前に見られます。
             </p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
-              <Link href="https://laruvisona.jp/laruHP/studio" className="inline-block bg-white text-sky-600 font-black text-sm px-8 py-3.5 rounded-2xl hover:bg-sky-50 transition-colors shadow-lg">
+              <Link href="https://laruvisona.jp/laruHP/studio" className="inline-block bg-white text-gray-900 font-black text-sm px-8 py-3.5 rounded-2xl hover:bg-sky-50 transition-colors">
                 たたき台を作ってみる
               </Link>
               <Link href="https://laruhp.com/contact" className="inline-block border border-white/50 text-white font-bold text-sm px-8 py-3.5 rounded-2xl hover:bg-white/10 transition-colors">
                 先に相談する
               </Link>
             </div>
-            <div className="mt-5 text-sky-200 text-xs">
+            <div className="mt-5 text-gray-200 text-xs">
               {TERMS.firstMonthFree}・最低利用期間{TERMS.minimumMonths}ヶ月・{TERMS.cancel}
             </div>
           </div>
@@ -243,11 +223,7 @@ export default async function VsPage({ params }: { params: Promise<{ competitor:
               ))}
             </div>
           </div>
-        </div>
-      </main>
-
-      <PublicFooter />
-    </div>
+    </PublicFrame>
   );
 }
 

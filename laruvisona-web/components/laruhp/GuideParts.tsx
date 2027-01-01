@@ -1,25 +1,20 @@
-import Link from 'next/link';
-import { ArrowUpRight } from 'lucide-react';
 import PublicFooter from './PublicFooter';
+import PublicHeader from './PublicHeader';
 import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
 import './guide.css';
 
 /*
-  案内のページ（laruhp.com/affiliate・/partner）の、上の帯・締めの帯・下の一覧。2026-12-28
-  見た目は、見本の一覧（/demo）と同じ（色・字・ボタン）
+  案内のページ（laruhp.com/affiliate・/partner）と、使い方（/help）の入れもの。上の帯と下の一覧は、ほかの公開ページと同じ（2027-01-02）。
+  はじめの段は、帯の下まで濃い色を敷く（帯は、その上に重なる）
 */
 export const appUrl = (path: string) => `${LARUHP_APP_ORIGIN}${path}`;
 /** 登録してから、その画面へ（もう登録している人は、登録の画面からログインへ行ける） */
 export const signupTo = (path: string) => appUrl(`/laruHP/auth/signup?redirectTo=${encodeURIComponent(path)}`);
 
-export function GuideShell({ nav, cta, children }: { nav: ReadonlyArray<readonly [href: string, name: string]>; cta: { href: string; name: string }; children: React.ReactNode }) {
+export function GuideShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="gd">
-      <header className="gd-header">
-        <Link className="gd-wordmark" href="https://laruhp.com/" aria-label="LARU HP ホーム">LARU<span>HP</span><i aria-hidden="true" /></Link>
-        <nav aria-label="ページの案内">{nav.map(([href, name]) => <Link key={href} href={href}>{name}</Link>)}</nav>
-        <Link className="gd-button gd-button-small" href={cta.href}>{cta.name}<ArrowUpRight size={15} aria-hidden="true" /></Link>
-      </header>
+    <div className="gd hv-page">
+      <div className="lv-experience hv-top hv-over"><PublicHeader /></div>
       <main>{children}</main>
       <PublicFooter />
     </div>

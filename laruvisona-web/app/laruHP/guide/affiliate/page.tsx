@@ -60,7 +60,7 @@ export default function AffiliateGuide() {
       <BrandFonts />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(crumbs) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(guideFaqLd(FAQ)) }} />
-      <GuideShell nav={[['https://laruhp.com/demo/daidokoro', '見本のブログ'], ['https://laruhp.com/plans', '料金'], ['https://laruhp.com/faq', 'よくある質問']]} cta={{ href: START, name: '作りはじめる' }}>
+      <GuideShell>
         <section className="al-hero">
           <div className="al-hero-copy">
             <p className="al-kicker">アフィリエイトのブログ</p>

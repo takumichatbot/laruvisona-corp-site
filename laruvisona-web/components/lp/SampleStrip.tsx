@@ -1,29 +1,24 @@
 import Link from 'next/link';
-import { ArrowUpRight } from 'lucide-react';
+import { Arrow } from './Arrow';
 import { SAMPLE_CARDS } from '@/lib/samples/paths';
 
-/** 押すと動く見本（laruhp.com/demo/<slug>）の入口。絵は、同じサイトを撮ったもの。2 つの大きさを用意してあるので、サーバーで縮めない */
+/** 押すと動く見本（laruhp.com/demo/<slug>）の入口。絵は、同じサイトをスマホで撮ったもの（パソコンの姿は、最初の画面に出る）。用意してある大きさをそのまま配る（サーバーで縮めない） */
 export default function SampleStrip() {
   return (
-    <div className="lp-samples">
-      <h3>押すと動く見本。<span>登録なしで、そのまま触れます。</span></h3>
-      <ul>
-        {SAMPLE_CARDS.map((s) => {
-          const img = `/studio/samples/${s.slug}/pc`;
-          return (
-            <li key={s.slug}>
-              <Link href={`https://laruhp.com/demo/${s.slug}`}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`${img}-800.webp`} srcSet={`${img}-800.webp 800w, ${img}-1600.webp 1600w`} sizes="(max-width: 760px) 78vw, 560px" width={800} height={500} loading="lazy" alt={`${s.kind}の見本「${s.name}」`} />
-                <span className="lp-sample-kind">{s.kind}</span>
-                <strong>{s.name}<ArrowUpRight size={15} aria-hidden="true" /></strong>
-                <span className="lp-sample-does">{s.does}</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      <p>架空のお店・会社です。写真は AI で作りました。</p>
-    </div>
+    <ul className="hv-strip">
+      {SAMPLE_CARDS.map((s) => (
+        <li key={s.slug}>
+          <Link href={`https://laruhp.com/demo/${s.slug}`} prefetch={false}>
+            <span className="hv-strip-phone">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/studio/samples/${s.slug}/sp-780.webp`} width={780} height={1688} loading="lazy" alt={`${s.kind}の見本「${s.name}」をスマホで開いたところ`} />
+            </span>
+            <span className="hv-strip-kind">{s.kind}</span>
+            <strong>{s.name}<Arrow /></strong>
+            <span className="hv-strip-does">{s.does}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

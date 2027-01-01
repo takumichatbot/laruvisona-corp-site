@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import Phrase from '@/components/Phrase';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowUpRight, Check, Globe2, LayoutTemplate, MessageSquare, Search } from 'lucide-react';
@@ -8,7 +7,8 @@ import { jsonForScript } from '@/lib/safe-markup';
 import { PLANS, TERMS } from '@/lib/laruhp-facts';
 import { laruhpOgImage } from '@/lib/laruhp-seo';
 import { INDUSTRY_DETAIL } from '@/lib/laruhp-industry-detail';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
+import { Arrow } from '@/components/lp/Arrow';
 import { relatedArticlesFor } from '@/app/laruHP/articles/articles-data';
 import { SAMPLE_OF_INDUSTRY } from '@/lib/samples/paths';
 import { priceText } from '@/lib/consumption-tax';
@@ -200,37 +200,27 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
   ]);
 
   return (
-    <div className="min-h-screen bg-[#f7f8fb] text-slate-950">
+    <PublicFrame
+      wide
+      width={1152}
+      crumbs={[['業種別ホームページ作成', 'https://laruhp.com/demo'], [d.name]]}
+      title={<Phrase>{d.lead}</Phrase>}
+      lead={<p>{d.intro}</p>}
+      actions={<>
+        <Link href={`https://laruvisona.jp/laruHP/studio?industry=${industry}`} className="lv-button">完成像を作ってみる<Arrow diagonal /></Link>
+        <Link href={sample} className="lv-button hv-button-line">見本を見る<Arrow /></Link>
+        <Link href="https://laruhp.com/plans" className="hv-band-link">料金を見る<Arrow /></Link>
+        <p className="hv-band-small">{TERMS.freeScope}。</p>
+      </>}
+    >
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
-      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
-          <Link href="https://laruhp.com/"><LaruHpLogo /></Link>
-          <Link href={sample} className="rounded-full bg-slate-950 px-5 py-2.5 text-sm font-bold text-white">見本を見る</Link>
-        </div>
-      </header>
-
-      <main>
-        <section className="relative overflow-hidden bg-slate-950 px-5 py-24 text-white md:py-32">
-          <div className="absolute inset-0 opacity-40" aria-hidden="true" style={{ backgroundImage: 'radial-gradient(circle at 80% 10%, #0284c7 0, transparent 34%), radial-gradient(circle at 8% 90%, #334155 0, transparent 30%)' }} />
-          <div className="relative mx-auto max-w-6xl">
-            <p className="mb-7 text-xs font-bold tracking-[0.18em] text-sky-300">{d.name}向けの設計</p>
-            <h1 className="max-w-4xl text-4xl font-black leading-[1.25] tracking-[-0.055em] md:text-7xl"><Phrase>{d.lead}</Phrase></h1>
-            <p className="mt-8 max-w-2xl text-base leading-8 text-slate-300 md:text-lg">{d.intro}</p>
-            <div className="mt-10 flex flex-wrap gap-3">
-              <Link href={`https://laruvisona.jp/laruHP/studio?industry=${industry}`} className="inline-flex items-center gap-3 rounded-full bg-white px-6 py-3.5 text-sm font-bold text-slate-950">完成像を作ってみる <ArrowUpRight size={17} /></Link>
-              <Link href="https://laruhp.com/plans" className="inline-flex items-center rounded-full border border-white/30 px-6 py-3.5 text-sm font-bold text-white">料金を見る</Link>
-            </div>
-            <p className="mt-5 text-xs text-slate-400">{TERMS.freeScope}。</p>
-          </div>
-        </section>
-
         {detail && (
-          <section className="mx-auto max-w-6xl px-5 py-20 md:py-28">
+          <section className="mx-auto max-w-[1192px] px-5 py-20 md:py-28">
             <p className="text-xs font-bold tracking-[0.16em] text-sky-700">{d.name}でよくあること</p>
             <h2 className="mt-4 max-w-3xl text-3xl font-black leading-tight tracking-[-0.04em] md:text-5xl">たいてい、<br /><Phrase>同じところで止まっている。</Phrase></h2>
             <div className="mt-12 grid gap-5 md:grid-cols-3">
               {detail.problems.map(p => (
-                <article key={p.q} className="rounded-3xl border border-slate-200 bg-white p-7 shadow-[0_18px_60px_rgba(15,23,42,.06)]">
+                <article key={p.q} className="rounded-3xl border border-slate-200 bg-white p-7">
                   <h3 className="text-base font-bold leading-7"><Phrase>{p.q}</Phrase></h3>
                   <p className="mt-4 text-sm leading-7 text-slate-600">{p.a}</p>
                 </article>
@@ -239,16 +229,15 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
           </section>
         )}
 
-        <section className="bg-white px-5 py-20 md:py-28">
+        <section className="bg-slate-100 px-5 py-20 md:py-28">
           <div className="mx-auto grid max-w-6xl gap-12 md:grid-cols-[0.8fr_1.2fr]">
             <div>
               <p className="text-xs font-bold tracking-[0.16em] text-sky-700">載せる内容</p>
               <h2 className="mt-4 text-3xl font-black leading-tight tracking-[-0.04em] md:text-5xl">必要な情報を、<br />迷わない順番へ。</h2>
-              <p className="mt-6 max-w-lg leading-7 text-slate-600">{d.intro}</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {(detail ? detail.musts : d.sections.map(s => ({ title: s, why: '' }))).map((m, index) => (
-                <article key={m.title} className="rounded-3xl border border-slate-200 bg-[#f7f8fb] p-6">
+                <article key={m.title} className="rounded-3xl border border-slate-200 bg-white p-6">
                   <span className="text-xs font-bold text-sky-700">0{index + 1}</span>
                   <h3 className="mt-6 text-lg font-bold leading-7"><Phrase>{m.title}</Phrase></h3>
                   {m.why && <p className="mt-3 text-sm leading-7 text-slate-600">{m.why}</p>}
@@ -259,7 +248,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
         </section>
 
         {detail && (
-          <section className="mx-auto max-w-6xl px-5 py-20 md:py-28">
+          <section className="mx-auto max-w-[1192px] px-5 py-20 md:py-28">
             <div className="grid gap-12 md:grid-cols-[0.8fr_1.2fr]">
               <div>
                 <p className="text-xs font-bold tracking-[0.16em] text-sky-700">問い合わせ・予約の受け方</p>
@@ -270,7 +259,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
           </section>
         )}
 
-        <section className="bg-white px-5 py-20 md:py-28">
+        <section className="bg-slate-100 px-5 py-20 md:py-28">
           <div className="mx-auto grid max-w-6xl gap-12 md:grid-cols-2">
             <div>
               <p className="text-xs font-bold tracking-[0.16em] text-sky-700">公開前の確認</p>
@@ -282,7 +271,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
             </div>
             <ul className="space-y-4">
               {(detail ? detail.rules : d.checks.map(c => ({ law: '', check: c }))).map(r => (
-                <li key={r.check} className="flex gap-4 rounded-2xl bg-slate-50 p-5">
+                <li key={r.check} className="flex gap-4 rounded-2xl bg-white p-5">
                   <Check className="mt-0.5 shrink-0 text-sky-700" size={20} />
                   <span>
                     {r.law && <strong className="block text-sm font-bold text-slate-900">{r.law}</strong>}
@@ -295,15 +284,15 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
         </section>
 
         {detail && (
-          <section className="bg-slate-950 px-5 py-20 text-white md:py-28">
+          <section className="hv-sea hv-flat px-5 py-20 md:py-28">
             <div className="mx-auto max-w-6xl">
               <p className="text-xs font-bold tracking-[0.16em] text-sky-300">はじめの一歩</p>
               <h2 className="mt-4 max-w-3xl text-3xl font-black leading-tight tracking-[-0.04em] md:text-5xl">この順でやれば、<br />形にはなる。</h2>
               <ol className="mt-12 grid gap-5 md:grid-cols-3 list-none p-0">
                 {detail.firstStep.map((step, i) => (
-                  <li key={step} className="rounded-3xl border border-white/10 bg-white/[0.04] p-7">
+                  <li key={step} className="rounded-3xl border border-sky-300/25 bg-sky-300/5 p-7">
                     <span className="text-xs font-bold text-sky-300">STEP {i + 1}</span>
-                    <p className="mt-6 text-sm leading-8 text-slate-200">{step}</p>
+                    <p className="mt-6 text-sm leading-8 text-slate-100">{step}</p>
                   </li>
                 ))}
               </ol>
@@ -312,7 +301,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
         )}
 
         {detail && (
-          <section className="mx-auto max-w-6xl px-5 py-20 md:py-28">
+          <section className="mx-auto max-w-[1192px] px-5 py-20 md:py-28">
             <p className="text-xs font-bold tracking-[0.16em] text-sky-700">よくいただく質問</p>
             <h2 className="mt-4 text-3xl font-black tracking-[-0.04em] md:text-5xl"><Phrase>{`${d.name}の方から、`}</Phrase><br />実際に聞かれること。</h2>
             <dl className="mt-12 space-y-4">
@@ -326,18 +315,18 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
           </section>
         )}
 
-        <section className="mx-auto max-w-6xl px-5 py-20 md:py-28">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <section className="mx-auto max-w-[1192px] px-5 py-20 md:py-28">
+          <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
             {[
               { Icon: LayoutTemplate, title: '構成と見せ方', text: '業種と目的から下書きを作り、写真、文章、配色、余白を編集できます。' },
               { Icon: MessageSquare, title: '問い合わせ・予約', text: '相談や予約希望を受け取るフォームを、公開ページへ組み込めます。' },
               { Icon: Globe2, title: '独自ドメイン', text: '取得済みのドメインを接続し、SSL付きの主な公開URLとして設定できます。' },
               { Icon: Search, title: '検索の基本設定', text: 'ページごとの説明、構造化データ、サイトマップを公開内容に合わせて生成します。' },
             ].map(({ Icon, title, text }) => (
-              <article key={title} className="rounded-3xl bg-slate-950 p-7 text-white">
-                <Icon size={24} className="text-sky-300" />
-                <h3 className="mt-10 text-lg font-bold"><Phrase>{title}</Phrase></h3>
-                <p className="mt-3 text-sm leading-7 text-slate-300">{text}</p>
+              <article key={title} className="border-t border-slate-300 pt-6">
+                <Icon size={24} strokeWidth={1.5} className="text-sky-500" />
+                <h3 className="mt-6 text-lg font-bold"><Phrase>{title}</Phrase></h3>
+                <p className="mt-3 text-sm leading-7 text-slate-600">{text}</p>
               </article>
             ))}
           </div>
@@ -345,13 +334,13 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
 
         {/* 読み物への導線。業種ページと記事のあいだにリンクが無く、どちらも単発で終わっていた。 */}
         {relatedArticles.length > 0 && (
-          <section className="mx-auto max-w-6xl px-5 pb-8">
+          <section className="mx-auto max-w-[1192px] px-5 pb-8">
             <h2 className="text-lg font-bold text-slate-900">先に読んでおくと迷わないもの</h2>
             <div className={`mt-5 grid gap-3 ${relatedArticles.length >= 4 ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
               {relatedArticles.map(a => (
                 <Link key={a.slug} href={`https://laruhp.com/articles/${a.slug}`}
                   className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-sky-300">
-                  <div className="text-[11px] font-bold text-sky-700">{a.category}</div>
+                  <div className="text-xs font-bold text-sky-700">{a.category}</div>
                   <div className="mt-1 text-sm font-bold leading-6 text-slate-900">{a.title}</div>
                   <div className="mt-2 text-xs leading-5 text-slate-500">約{a.readingTime}分で読めます</div>
                 </Link>
@@ -360,21 +349,18 @@ export default async function IndustryPage({ params }: { params: Promise<{ indus
           </section>
         )}
 
-        <section className="bg-sky-700 px-5 py-20 text-white">
+        <section className="hv-sea hv-flat px-5 py-24">
           <div className="mx-auto max-w-4xl text-center">
-            <p className="text-sm font-bold text-sky-100">HP単体プラン 月額 {priceText(PLANS[0].monthly)}から</p>
+            <p className="text-sm font-bold text-slate-200">HP単体プラン 月額 {priceText(PLANS[0].monthly)}から</p>
             <h2 className="mt-5 text-3xl font-black tracking-[-0.04em] md:text-5xl"><Phrase>{`${d.name}の完成像を、`}</Phrase><br />その場で確かめる。</h2>
-            <p className="mx-auto mt-6 max-w-xl text-sm leading-7 text-sky-100">{TERMS.firstMonthFree}。{TERMS.cancelNote}。料金と契約条件を確認してから申し込めます。</p>
+            <p className="mx-auto mt-6 max-w-xl text-sm leading-7 text-slate-200">{TERMS.firstMonthFree}。{TERMS.cancelNote}。料金と契約条件を確認してから申し込めます。</p>
             <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link href={`https://laruvisona.jp/laruHP/studio?industry=${industry}`} className="inline-flex items-center gap-3 rounded-full bg-white px-7 py-4 font-bold text-sky-800">制作スタジオを開く <ArrowUpRight size={18} /></Link>
+              <Link href={`https://laruvisona.jp/laruHP/studio?industry=${industry}`} className="inline-flex items-center gap-3 rounded-full bg-white px-7 py-4 font-bold text-slate-900">制作スタジオを開く <ArrowUpRight size={18} /></Link>
               <Link href={sample} className="inline-flex items-center gap-2 rounded-full border border-white/50 px-7 py-4 font-bold text-white transition-colors hover:bg-white/10">登録せずに見本を見る</Link>
               <Link href="https://laruhp.com/contact" className="inline-flex items-center gap-2 rounded-full border border-white/50 px-7 py-4 font-bold text-white transition-colors hover:bg-white/10">先に相談する</Link>
             </div>
           </div>
         </section>
-      </main>
-
-      <PublicFooter dark />
-    </div>
+    </PublicFrame>
   );
 }

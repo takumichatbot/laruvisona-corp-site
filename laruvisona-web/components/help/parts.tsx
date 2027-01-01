@@ -5,14 +5,11 @@
 import Link from 'next/link';
 import { ArrowUpRight, CalendarCheck, ChartColumn, CreditCard, FileText, Globe, LayoutTemplate, LifeBuoy, Mail, MessageSquare, MessagesSquare, Pencil, Search, ShoppingBag, Smartphone, Upload, Users, type LucideIcon } from 'lucide-react';
 import { appUrl, GuideShell } from '@/components/laruhp/GuideParts';
-import { HELP_URL } from '@/lib/help/live';
 import SHOTS from '@/lib/help/shots.json';
 import { plainStep, type HelpIconName, type HelpTask, type HelpTopic } from '@/lib/help/topics';
 import './help.css';
 
-export const HelpShell = ({ children }: { children: React.ReactNode }) => (
-  <GuideShell nav={[[HELP_URL, '使い方'], ['https://laruhp.com/plans', '料金'], ['https://laruhp.com/faq', 'よくある質問'], ['https://laruhp.com/contact', 'お問い合わせ']]} cta={{ href: appUrl('/laruHP/dashboard'), name: '管理画面を開く' }}>{children}</GuideShell>
-);
+export const HelpShell = ({ children }: { children: React.ReactNode }) => <GuideShell>{children}</GuideShell>;
 
 /** [[…]] を、画面のボタンの形で出す */
 export function HelpText({ text }: { text: string }) {

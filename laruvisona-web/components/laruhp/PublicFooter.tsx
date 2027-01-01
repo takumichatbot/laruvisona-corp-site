@@ -1,11 +1,11 @@
 import Link from 'next/link';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
+import { HpLogo } from './PublicHeader';
 import { HELP_LIVE, HELP_URL } from '@/lib/help/live';
 import { LARUHP_INDUSTRIES } from '@/lib/laruhp-public';
 import { REF_LIVE } from '@/lib/referral/rules';
 
 /**
- * LARU HP の公開ページ共通のフッター。
+ * LARU HP の公開ページ共通のフッター。見た目は public.css（会社のトップの下と同じ、濃い水の色。2027-01-02）。
  *
  * ここを作った理由。
  * 28ページのうち、まともなフッターがあるのはトップ1ページだけだった。
@@ -68,53 +68,37 @@ const COLUMNS = [
   },
 ];
 
-export default function PublicFooter({ dark = false }: { dark?: boolean }) {
-  const shell = dark
-    ? 'bg-slate-950 text-slate-400 border-t border-white/10'
-    : 'bg-white text-slate-500 border-t border-slate-200';
-  const head = dark ? 'text-slate-200' : 'text-slate-900';
-  const link = dark ? 'hover:text-white' : 'hover:text-slate-900';
-
+export default function PublicFooter() {
   return (
-    <footer className={`px-5 py-14 text-sm ${shell}`}>
-      <div className="mx-auto max-w-6xl">
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <Link href="https://laruhp.com/" className="inline-block">
-              <LaruHpLogo size={20} dark={dark} />
-            </Link>
-            <p className="mt-3 text-xs leading-6">その仕事に、ふさわしいホームページを。</p>
-          </div>
-          {COLUMNS.map(col => (
-            <nav key={col.title} aria-label={col.title}>
-              <p className={`text-xs font-bold ${head}`}>{col.title}</p>
-              <ul className="mt-4 space-y-2.5 list-none p-0">
-                {col.links.map(l => (
-                  <li key={l.href}>
-                    <Link href={l.href} className={`text-xs leading-6 ${link}`}>{l.label}</Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          ))}
+    <footer className="hv-footer">
+      <div className="hv-footer-top">
+        <div>
+          <HpLogo />
+          <p>その仕事に、ふさわしいホームページを。</p>
         </div>
-
-        <nav aria-label="業種から探す" className={`mt-12 border-t pt-8 ${dark ? 'border-white/10' : 'border-slate-200'}`}>
-          <p className={`text-xs font-bold ${head}`}>業種から探す</p>
-          <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2.5 list-none p-0">
-            {LARUHP_INDUSTRIES.map(id => (
-              <li key={id}>
-                <Link href={`https://laruhp.com/${id}`} className={`text-xs ${link}`}>
-                  {INDUSTRY_LABEL[id] ?? id}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
-
-        {/* 年の変わり目は、サーバー（協定世界時・作ったときの年）と見る人の端末で、年が違うことがある */}
-        <p className="mt-10 text-xs" suppressHydrationWarning>© {new Date().getFullYear()} 株式会社LaruVisona</p>
+        {COLUMNS.map(col => (
+          <nav key={col.title} aria-label={col.title}>
+            <p className="hv-footer-name">{col.title}</p>
+            <ul>
+              {col.links.map(l => (
+                <li key={l.href}><Link href={l.href}>{l.label}</Link></li>
+              ))}
+            </ul>
+          </nav>
+        ))}
       </div>
+
+      <nav aria-label="業種から探す" className="hv-footer-trades">
+        <p className="hv-footer-name">業種から探す</p>
+        <ul>
+          {LARUHP_INDUSTRIES.map(id => (
+            <li key={id}><Link href={`https://laruhp.com/${id}`}>{INDUSTRY_LABEL[id] ?? id}</Link></li>
+          ))}
+        </ul>
+      </nav>
+
+      {/* 年の変わり目は、サーバー（協定世界時・作ったときの年）と見る人の端末で、年が違うことがある */}
+      <small suppressHydrationWarning>© {new Date().getFullYear()} 株式会社LaruVisona</small>
     </footer>
   );
 }

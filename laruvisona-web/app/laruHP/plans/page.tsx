@@ -3,12 +3,12 @@ import { AI_REPLIES_PER_MONTH, MONTHLY, ANNUAL, ANNUAL_TOTAL, PLANS, SUITE_LINKS
 import { useState, useEffect, Suspense, createContext, useContext } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { readProfile } from '@/lib/hp-account/web-data';
 import { SETS, SETS_LIVE } from '@/lib/set-plans';
 import { trackBeginCheckout } from '@/lib/funnel';
 import { hasServiceAccess } from '@/lib/subscription-access';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
+import { Arrow } from '@/components/lp/Arrow';
 import { Cut } from '@/components/Cut';
 import { LARUHP_APP_ORIGIN } from '@/lib/laruhp-host';
 import { shownWord, shownYen, WEB_TAX } from '@/lib/consumption-tax';
@@ -83,9 +83,9 @@ function PerMonth({ n, year }: { n: number; year: number | null }) {
   return (
     <>
       <div className="text-gray-600 text-xs mb-1">/ 月（{shownWord()}）</div>
-      {WEB_TAX && <div className="text-gray-500 text-[11px] mb-2">税別 ¥{n.toLocaleString()}</div>}
+      {WEB_TAX && <div className="text-gray-500 text-xs mb-2">税別 ¥{n.toLocaleString()}</div>}
       {year !== null && (
-        <div className="text-gray-600 text-[11px] leading-relaxed mb-2">年間 ¥{shownYen(year)}（{shownWord()}）{WEB_TAX && <><br /><span className="text-gray-500">税別 ¥{year.toLocaleString()}</span></>}</div>
+        <div className="text-gray-600 text-xs leading-relaxed mb-2">年間 ¥{shownYen(year)}（{shownWord()}）{WEB_TAX && <><br /><span className="text-gray-500">税別 ¥{year.toLocaleString()}</span></>}</div>
       )}
     </>
   );
@@ -288,11 +288,11 @@ function CheckoutResume() {
 
 type PriceKey = 'hp' | 'lite' | 'hpBot' | 'hpBotSeo';
 /** 表の 4 列と、スマホの 4 枚 */
-const COLUMNS: { id: string; key: PriceKey; name: string; badge?: string; box: string; kicker: string; button: string }[] = [
-  { id: 'hp', key: 'hp', name: 'HP単体', box: 'border-t border-l border-r border-gray-200 rounded-tl-2xl', kicker: 'text-gray-500', button: 'bg-gray-50 border border-gray-200 text-gray-900 hover:bg-sky-50' },
-  { id: 'lite', key: 'lite', name: 'HP + Bot Lite', box: 'border-t border-l border-r border-gray-200', kicker: 'text-indigo-500', button: 'bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100' },
-  { id: 'hp-bot', key: 'hpBot', name: 'HP + Bot Standard', badge: 'おすすめ', box: 'border-2 border-sky-500 shadow-[0_0_40px_rgba(14,165,233,0.12)]', kicker: 'text-sky-600', button: 'bg-sky-600 text-white hover:bg-sky-500 shadow-sm' },
-  { id: 'hp-bot-seo', key: 'hpBotSeo', name: 'HP + Bot + SEO', box: 'border border-gray-200 rounded-tr-2xl', kicker: 'text-gray-500', button: 'bg-gray-50 border border-gray-200 text-gray-900 hover:bg-sky-50' },
+const COLUMNS: { id: string; key: PriceKey; name: string; badge?: string; box: string; button: string }[] = [
+  { id: 'hp', key: 'hp', name: 'HP単体', box: 'border-t border-l border-r border-gray-200 rounded-tl-2xl', button: 'bg-gray-50 border border-gray-200 text-gray-900 hover:bg-sky-50' },
+  { id: 'lite', key: 'lite', name: 'HP + Bot Lite', box: 'border-t border-l border-r border-gray-200', button: 'bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100' },
+  { id: 'hp-bot', key: 'hpBot', name: 'HP + Bot Standard', badge: 'おすすめ', box: 'border-2 border-sky-500 ', button: 'bg-sky-600 text-white hover:bg-sky-500 shadow-sm' },
+  { id: 'hp-bot-seo', key: 'hpBotSeo', name: 'HP + Bot + SEO', box: 'border border-gray-200 rounded-tr-2xl', button: 'bg-gray-50 border border-gray-200 text-gray-900 hover:bg-sky-50' },
 ];
 
 /** スマホの料金。5 列の表は画面に入らず、2 つ目より右のプランが見えなかった。中身は lib/laruhp-facts.ts の PLANS（トップの料金と同じ） */
@@ -303,7 +303,7 @@ function PlanCards({ annual }: { annual: boolean }) {
       {COLUMNS.map((c) => {
         const plan = PLANS.find((x) => x.id === c.id)!;
         return (
-          <article key={c.id} className={`rounded-2xl bg-white p-5 ${c.badge ? 'border-2 border-sky-500 shadow-[0_0_40px_rgba(14,165,233,0.12)]' : 'border border-gray-200'}`}>
+          <article key={c.id} className={`rounded-2xl bg-white p-5 ${c.badge ? 'border-2 border-sky-500 ' : 'border border-gray-200'}`}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-bold text-gray-900">{c.name}</h2>
               {c.badge && <span className="rounded-full bg-sky-600 px-3 py-1 text-xs font-medium text-white">{c.badge}</span>}
@@ -372,66 +372,31 @@ export default function PlansPage() {
 
   return (
     <CurrentPlanContext.Provider value={{ plan: currentPlan, subscribed, yearly }}>
-    <div className="min-h-screen bg-sky-50 text-gray-900 overflow-x-hidden">
-
+    <PublicFrame
+      wide
+      width={896}
+      signedIn={signedIn}
+      crumbs={[['料金']]}
+      title="プラン比較"
+      lead={<p>{annual ? <><Cut>年払いは約10ヶ月分を一括請求・</Cut><Cut>途中解約の返金なし</Cut></> : subscribed ? <><Cut>年払いは、10 か月分のお支払いで</Cut><Cut>1 年使えます</Cut></> : <><Cut>月払いは初月無料・最低6ヶ月契約・</Cut><Cut>7ヶ月目からいつでも解約可</Cut></>}</p>}
+      actions={<Link href="https://laruhp.com/simulator" className="lv-button hv-button-line">どれか迷ったら、やりたいことから見積る<Arrow /></Link>}
+    >
       {/* ログイン後にプラン選択を保持して決済を自動再開 */}
       <Suspense fallback={null}>
         <CheckoutResume />
       </Suspense>
 
-      {/* Header */}
-      <header className="fixed top-0 w-full z-50 bg-white backdrop-blur-xl border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
-          <Link href="https://laruhp.com/" className="flex items-center gap-3">
-            <LaruHpLogo />
-          </Link>
-          {signedIn ? (
-            <Link href="https://laruvisona.jp/laruHP/dashboard" className="whitespace-nowrap rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-bold text-gray-800 transition-all hover:bg-gray-50">
-              管理画面へ戻る
-            </Link>
-          ) : (
-          <div className="flex items-center gap-2.5">
-            <Link href="https://laruvisona.jp/laruHP/auth/login" className="hidden md:block text-gray-600 hover:text-gray-900 border border-gray-200 hover:border-gray-300 px-4 py-2 rounded-xl text-sm transition-all">
-              ログイン
-            </Link>
-            <Link href="https://laruvisona.jp/laruHP/studio" className="bg-sky-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm hover:bg-sky-500 transition-all whitespace-nowrap">
-              無料で始める →
-            </Link>
-          </div>
-          )}
-        </div>
-      </header>
-
-      {/* Hero */}
-      <section className="pt-28 pb-10 md:pt-36 md:pb-16 px-6 text-center relative overflow-hidden">
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[400px] bg-[radial-gradient(ellipse_at_top,rgba(14,165,233,0.10),transparent_65%)]" />
-        </div>
-        <div className="max-w-3xl mx-auto relative">
-          {/* 料金ページで「料金ページに戻る」と言っていた。行き先も #pricing が
-              laruhp.com 側に存在しないため、押すとトップへ飛ぶだけだった。 */}
-          <Link href="https://laruhp.com/" className="inline-flex items-center gap-1.5 text-gray-500 hover:text-gray-600 text-sm mb-8 transition-colors">
-            ← LARU HP トップへ
-          </Link>
-          <div className="block">
-            <span className="text-sky-600 font-bold text-xs tracking-[0.2em] uppercase">PLAN COMPARISON</span>
-          </div>
-          <h1 className="text-4xl md:text-5xl font-bold mt-4 mb-6 text-gray-900">プラン比較</h1>
+      <section className="px-4 pt-12 md:px-6 md:pt-16">
+        <div className="mx-auto max-w-4xl">
           {/* 契約中の会社へ（前は、画面の上に貼り付いた札で、上の帯に半分隠れていた。2026-12-31） */}
           {subscribed && (
-            <p className="mx-auto mb-6 max-w-xl rounded-2xl border border-sky-200 bg-white px-5 py-4 text-sm leading-relaxed text-gray-800" data-testid="plans-current">
+            <p className="mb-6 rounded-2xl border border-sky-200 bg-white px-5 py-4 text-sm leading-relaxed text-gray-800" data-testid="plans-current">
               {setName ? <>いまは「{setName}」をご契約中です。<a href="https://laruvisona.jp/laruHP/set" className="font-bold text-sky-700 underline underline-offset-2">セットの変更はこちら</a></>
                 : <>いまは「<b>{COLUMNS.find((c) => c.id === currentPlan)?.name ?? (currentPlan === 'agency' ? 'エージェンシー' : 'ご契約中のプラン')}</b>」をご契約中です。プランを変えると、すぐに切り替わります（新しい契約にはなりません）。変える前に、何が変わるか・いくら払うかを出します。</>}
             </p>
           )}
-          <p className="mb-8">
-            <Link href="https://laruhp.com/simulator" className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-4 py-2.5 text-sm font-bold text-sky-700 transition-all hover:bg-white">
-              どれか迷ったら、やりたいことから見積る →
-            </Link>
-          </p>
-
           {/* Billing toggle */}
-          <div className="inline-flex items-center gap-3 bg-white border border-gray-200 rounded-2xl px-2 py-2 shadow-sm mb-4">
+          <div className="inline-flex items-center gap-1 bg-white border border-gray-200 rounded-2xl p-1.5">
             <button
               onClick={() => setAnnual(false)}
               className={`whitespace-nowrap px-4 min-[360px]:px-5 py-2 rounded-xl text-sm font-semibold transition-all ${!annual ? 'bg-sky-600 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
@@ -457,13 +422,11 @@ export default function PlansPage() {
               <p className="text-emerald-500 mt-1">※ 月額 × 12ヶ月との比較（{shownWord()}）。年払いは一括請求、途中解約の場合の日割り返金はありません。</p>
             </div>
           )}
-
-          <p className="text-gray-500 text-base font-normal mt-3">{annual ? <><Cut>年払いは約10ヶ月分を一括請求・</Cut><Cut>途中解約の返金なし</Cut></> : subscribed ? <><Cut>年払いは、10 か月分のお支払いで</Cut><Cut>1 年使えます</Cut></> : <><Cut>月払いは初月無料・最低6ヶ月契約・</Cut><Cut>7ヶ月目からいつでも解約可</Cut></>}</p>
         </div>
       </section>
 
       {/* Comparison table */}
-      <section className="pb-8 md:py-16 px-4 md:px-6">
+      <section className="pt-8 pb-8 md:pb-16 px-4 md:px-6">
         <PlanCards annual={annual} />
         <button
           type="button"
@@ -484,7 +447,7 @@ export default function PlansPage() {
 
           {/* Plan header row */}
           <div className="grid grid-cols-5 gap-0 mb-0">
-            <div className="p-4 sticky left-0 z-[1] bg-sky-50 md:static" />
+            <div className="p-4 sticky left-0 z-[1] bg-[#edf1f1] md:static" />
             {COLUMNS.map((c) => (
               <div key={c.id} className={`p-4 text-center relative bg-white ${c.box}`}>
                 {c.badge && (
@@ -492,7 +455,6 @@ export default function PlansPage() {
                     <span className="bg-sky-600 text-white text-xs font-medium px-3 py-1 rounded-full whitespace-nowrap">{c.badge}</span>
                   </div>
                 )}
-                <div className={`text-xs font-medium tracking-widest uppercase mb-2 ${c.kicker}`}>{c.id}</div>
                 <div className="text-base font-semibold mb-1 text-gray-900">{c.name}</div>
                 <div className="flex items-baseline justify-center gap-0.5 mb-1">
                   <span className="text-gray-500 text-xs">¥</span>
@@ -534,10 +496,9 @@ export default function PlansPage() {
           </p>
 
           {/* Agency Plan */}
-          <div id="agency" className="mt-14 bg-gradient-to-br from-purple-50 to-indigo-50 border border-purple-200 rounded-2xl p-6 md:p-8 scroll-mt-24">
+          <div id="agency" className="mt-14 bg-white border border-purple-200 rounded-2xl p-6 md:p-8 scroll-mt-24">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="flex-1">
-                <span className="inline-block bg-purple-100 text-purple-700 text-xs font-bold px-3 py-1 rounded-full mb-3 tracking-widest uppercase">Agency Plan</span>
                 <h3 className="text-2xl font-bold text-gray-900 mb-2">エージェンシープラン</h3>
                 <p className="text-gray-500 text-sm mb-4">Web制作会社・フリーランス向け。複数クライアントのサイトを1アカウントで一元管理。</p>
                 <ul className="space-y-2">
@@ -632,8 +593,8 @@ export default function PlansPage() {
             <span><Cut>まずはHPプランで始める</Cut><Cut>（初月無料） →</Cut></span>
           </CheckoutButton>
           <div className="mt-8">
-            <Link href="https://laruhp.com/" className="text-sky-600 hover:text-sky-500 text-sm transition-colors">
-              ← LARU HP トップへ
+            <Link href="https://laruhp.com/" className="text-sky-700 underline underline-offset-4 text-sm">
+              LARU HP トップへ
             </Link>
           </div>
         </div>
@@ -653,8 +614,7 @@ export default function PlansPage() {
       </section>
       </>}
 
-      <PublicFooter />
-    </div>
+    </PublicFrame>
     </CurrentPlanContext.Provider>
   );
 }

@@ -1,7 +1,6 @@
 import Link from 'next/link';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import { PLANS, TERMS, ANNUAL_TOTAL } from '@/lib/laruhp-facts';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
 import { COMPANY_PHONE_LABEL } from '@/lib/company-contact';
 import { priceText, WEB_TAX } from '@/lib/consumption-tax';
 import { SETS, SETS_LIVE, annualOf, setLabel } from '@/lib/set-plans';
@@ -46,28 +45,14 @@ export default function TokushoPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#030712] text-white">
-      <header className="border-b border-white/10 bg-[#0f172a]/80 backdrop-blur-xl">
-        <div className="max-w-4xl mx-auto px-6 py-4 flex items-center gap-4">
-          <Link href="https://laruhp.com/" className="flex items-center gap-2">
-            <LaruHpLogo dark size={20} />
-          </Link>
-          <span className="text-slate-600">/</span>
-          <span className="text-slate-400 text-sm">特定商取引法に基づく表記</span>
-        </div>
-      </header>
-
-      <main className="max-w-4xl mx-auto px-6 py-16">
-        <h1 className="text-3xl font-black mb-2">特定商取引法に基づく表記</h1>
-        <p className="text-slate-500 text-sm mb-12">最終更新日: 2026年12月31日</p>
-
-        <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
+    <PublicFrame quiet width={860} crumbs={[['特定商取引法に基づく表記']]} title="特定商取引法に基づく表記" lead={<p>最終更新日: 2026年12月31日</p>}>
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
           {items.map((item, i) => (
-            <div key={i} className={`flex flex-col sm:flex-row border-b border-white/5 last:border-0 ${i % 2 === 0 ? 'bg-white/[0.02]' : ''}`}>
-              <div className="w-full sm:w-48 flex-shrink-0 px-6 py-4 text-slate-400 text-sm font-bold border-b sm:border-b-0 sm:border-r border-white/5">
+            <div key={i} className={`flex flex-col sm:flex-row border-b border-slate-200 last:border-0`}>
+              <div className="w-full sm:w-48 flex-shrink-0 px-6 pt-4 text-slate-600 text-sm font-bold sm:pb-4 sm:border-r border-slate-200">
                 {item.label}
               </div>
-              <div className="px-6 py-4 text-slate-200 text-sm leading-relaxed whitespace-pre-line">
+              <div className="px-6 pt-1 pb-4 sm:pt-4 text-slate-800 text-sm leading-loose whitespace-pre-line">
                 {item.value}
               </div>
             </div>
@@ -75,10 +60,8 @@ export default function TokushoPage() {
         </div>
 
         <div className="mt-12 text-center">
-          <Link href="https://laruhp.com/" className="text-blue-400 hover:text-blue-300 text-sm">← LARU HP トップに戻る</Link>
+          <Link href="https://laruhp.com/" className="text-sky-700 underline underline-offset-4 text-sm">← LARU HP トップに戻る</Link>
         </div>
-      </main>
-      <PublicFooter dark />
-    </div>
+    </PublicFrame>
   );
 }

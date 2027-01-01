@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import BrandFonts from '@/components/BrandFonts';
 import { isLaruHpHost } from '@/lib/laruhp-host';
 import { laruhpOgImage } from '@/lib/laruhp-seo';
 import { jsonForScript } from '@/lib/safe-markup';
@@ -55,7 +54,6 @@ export default async function DemoPage() {
   const host = ((await headers()).get('host') ?? '').split(':')[0];
   return (
     <>
-      <BrandFonts />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(breadcrumb) }} />
       <DemoClient samplesAt={isLaruHpHost(host) ? '/demo' : '/hp-sample'} />
     </>

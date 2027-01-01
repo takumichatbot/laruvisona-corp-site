@@ -162,7 +162,7 @@ const shots = {
     h: 750,
     alt: "LARU HPの制作画面",
     bar: "LARU HP ／ 制作画面",
-    sp: "/company/products/laruhp-sp-2612b.webp",
+    sp: "/company/products/laruhp-sp-2701.webp",
     spAlt: "LARU HPのサイトをスマホで開いたところ",
     word: "つくる。",
     note: "実際の制作画面と、サイトのスマホ表示",

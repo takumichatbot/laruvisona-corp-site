@@ -26,12 +26,12 @@ export default function HelpTop() {
     <HelpShell>
       <BrandFonts />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(crumbs) }} />
+      <div className="hh-hero">
+        <h1>LARU HP の使い方</h1>
+        <p>やりたいことを入れると、手順が出ます。</p>
+        <HelpSearch quick={QUICK} />
+      </div>
       <div className="gd-wrap">
-        <div className="hh-hero">
-          <h1>LARU HP の使い方</h1>
-          <p>やりたいことを入れると、手順が出ます。</p>
-          <HelpSearch quick={QUICK} />
-        </div>
         <div className="hh-groups">
           {HELP_GROUPS.map((g) => (
             <section key={g.id} className="hh-group" aria-labelledby={`hh-g-${g.id}`}>

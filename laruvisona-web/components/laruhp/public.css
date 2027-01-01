@@ -1,0 +1,110 @@
+/*
+  LARU HP の公開ページ（laruhp.com）の、上の帯・題の段・本文の色・下の一覧。2027-01-02
+  会社のトップ（components/immersive/company.css）と同じ色・字・角。紹介ページだけの部品は app/laruHP/landing.css
+*/
+.hv-page { background: #edf1f1; color: #101c26; }
+
+/* ── 上の帯（トップも同じ） ── */
+.lv-logo.hv-logo > span { white-space: nowrap; }
+.lv-logo.hv-logo b { margin-left: 0.2em; font-weight: 400; color: #8ccedf; }
+.lv-header.hv-header { background: linear-gradient(#030b12d1 40%, #030b1200); }
+.lv-header.hv-header .lv-desktop-nav { margin-left: auto; }
+.hv-login { display: inline-flex; align-items: center; min-height: 45px; padding: 0 20px; border: 1px solid #c6deea44; border-radius: 2px; font-size: 12px; letter-spacing: 0.08em; white-space: nowrap; transition: background 0.3s; }
+.hv-login:hover { background: #c7e7f41b; }
+.lv-header.hv-header .lv-header-estimate.hv-start { margin-right: 0; margin-left: -24px; padding: 0 24px; }
+.lv-header.hv-header .lv-header-estimate.hv-home { margin-left: 0; }
+
+/* ── 題の段 ── */
+.lv-experience.hv-top { overflow: visible; z-index: 6; }
+.hv-band { position: relative; overflow: hidden; padding: 158px 24px 78px; background: radial-gradient(ellipse at 82% 30%, #1a537740, transparent 58%), #030b12; }
+.hv-band::after { content: ''; position: absolute; right: -96px; top: -168px; width: 520px; aspect-ratio: 0.95; background: url('/lp/ring-pc.webp') center / contain no-repeat; opacity: 0.9; pointer-events: none; }
+.hv-band-in { position: relative; z-index: 1; width: 100%; margin: 0 auto; }
+.hv-crumbs { display: flex; flex-wrap: wrap; gap: 4px 0; margin-bottom: 22px; font-size: 12px; line-height: 1.8; letter-spacing: 0.02em; color: #9db6c3; }
+.hv-crumbs i { margin: 0 10px; font-style: normal; color: #5f7c8b; }
+.hv-crumbs a:hover { color: #e5f5ff; }
+.hv-band h1 { max-width: 17em; font-size: clamp(29px, 3.7vw, 52px); font-weight: 600; line-height: 1.45; letter-spacing: -0.055em; text-wrap: balance; color: #f1fafc; text-shadow: 0 2px 30px #020c1380; }
+.hv-band h1 em { font-style: normal; color: #9fd0e0; }
+.hv-band-lead { max-width: 42em; margin-top: 20px; font-size: 14px; line-height: 2.05; letter-spacing: 0.02em; color: #bfd3dd; text-shadow: 0 1px 18px #020a14; }
+.hv-band-lead a { text-decoration: underline !important; text-underline-offset: 4px; }
+.hv-band-lead > p + p { margin-top: 10px; }
+.hv-band-lead > p.hv-band-meta { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 18px; font-size: 12px; color: #9db6c3; }
+.hv-band-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 30px; }
+
+/* ── 本文 ──
+   中は Tailwind の指定のまま。色・角・太さの変数だけを、会社の値に置きかえる（ここの外には効かない） */
+.hv-body {
+  --color-white: #f9fbfb;
+  --color-gray-50: #eff4f4; --color-gray-100: #e1e9eb; --color-gray-200: #c5d1d6; --color-gray-300: #a9bac1; --color-gray-400: #546974; --color-gray-500: #50666f; --color-gray-600: #435863; --color-gray-700: #324652; --color-gray-800: #1d2f3a; --color-gray-900: #101c26;
+  --color-slate-50: #eff4f4; --color-slate-100: #e1e9eb; --color-slate-200: #c5d1d6; --color-slate-300: #a9bac1; --color-slate-400: #546974; --color-slate-500: #50666f; --color-slate-600: #435863; --color-slate-700: #324652; --color-slate-800: #1d2f3a; --color-slate-900: #101c26; --color-slate-950: #08121b;
+  --color-sky-50: #e3ecef; --color-sky-100: #d5e3e7; --color-sky-200: #b3cad2; --color-sky-300: #86acba; --color-sky-400: #5b93a8; --color-sky-500: #2f7f9b; --color-sky-600: #17475a; --color-sky-700: #17475a; --color-sky-800: #123a4a; --color-sky-900: #0f2f3d;
+  --color-indigo-50: #e3ecef; --color-indigo-100: #d5e3e7; --color-indigo-200: #b3cad2; --color-indigo-500: #2f7f9b; --color-indigo-600: #132d3b; --color-indigo-700: #17475a;
+  --color-purple-50: #dfe9ec; --color-purple-100: #d0e0e5; --color-purple-200: #a9c3cc; --color-purple-500: #17475a; --color-purple-600: #132d3b; --color-purple-700: #17475a;
+  --color-blue-300: #17475a; --color-blue-400: #17475a; --color-blue-600: #17475a;
+  --color-emerald-50: #e2eee9; --color-emerald-100: #d2e5dd; --color-emerald-200: #aecdc1; --color-emerald-500: #2b7560; --color-emerald-600: #22604e; --color-emerald-700: #1b5142;
+  --color-rose-100: #d5e3e7; --color-rose-700: #17475a; --color-amber-100: #d5e3e7; --color-amber-700: #17475a; --color-orange-100: #d5e3e7; --color-orange-700: #17475a; --color-green-100: #d5e3e7; --color-green-700: #17475a;
+  --radius-lg: 2px; --radius-xl: 3px; --radius-2xl: 3px; --radius-3xl: 3px;
+  --font-weight-black: 600; --font-weight-bold: 600;
+  position: relative; z-index: 2; background: #edf1f1; color: #101c26;
+}
+.hv-body-in { width: 100%; margin: 0 auto; padding: 60px 0 104px; }
+.hv-body { padding-inline: 24px; }
+.hv-body-wide.hv-body { padding-inline: 0; }
+.hv-body :is(h1, h2, h3) { letter-spacing: -0.035em; }
+.hv-body :is(h1, h2) { line-height: 1.5; }
+.hv-body :is(a, button, span, div).rounded-full:not(.hv-round) { border-radius: 2px; }
+.hv-body :is(a, button, summary, input, select, textarea, [tabindex]):focus-visible { outline: 3px solid #3aa9d0; outline-offset: 4px; }
+/* 濃い面（申し込みへの案内など）は、水の色に */
+.hv-body .hv-sea { background: radial-gradient(ellipse at 85% 20%, #1f5f7a66, transparent 60%), #0a1b26; color: #eef7fa; border: 0; border-radius: 3px; }
+
+/* ── 下の一覧 ── */
+.hv-footer { position: relative; z-index: 2; padding: 66px 7% 96px; background: #071018; color: #9db4c0; font-size: 13px; line-height: 1.8; }
+.hv-footer a { color: inherit; text-decoration: none; }
+.hv-footer a:hover { color: #e5f5ff; }
+.hv-footer-top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.8fr); gap: 40px 36px; }
+.hv-footer-top nav:nth-of-type(1) ul { columns: 2; column-gap: 24px; }
+.hv-footer-top li { break-inside: avoid; }
+.hv-footer .lv-logo { color: #eef7fa; }
+.hv-footer-top > div > p { margin: 20px 0 0; font-size: 12px; letter-spacing: 0.06em; }
+.hv-footer-name { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: #dbe9f0; }
+.hv-footer ul { margin: 12px 0 0; padding: 0; list-style: none; }
+.hv-footer-top li a { display: inline-flex; align-items: center; min-height: 34px; }
+.hv-footer-trades { margin-top: 46px; padding-top: 30px; border-top: 1px solid #a3c3d51f; }
+.hv-footer-trades ul { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.hv-footer-trades li a { display: inline-flex; align-items: center; min-height: 34px; white-space: nowrap; }
+.hv-footer > small { display: block; margin-top: 38px; font-size: 12px; color: #84a0ae; }
+
+@media (max-width: 1000px) { .lv-header.hv-header .lv-header-estimate.hv-start { margin-left: -8px; } .hv-footer-top { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 0.8fr); } .hv-footer-top > div { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .lv-header.hv-header .lv-header-estimate.hv-start { margin-left: -6px; padding: 0 16px; } .lv-header.hv-header .lv-header-estimate.hv-home { margin-left: auto; } }
+@media (max-width: 760px) {
+  .lv-header.hv-header { gap: 12px; }
+  .hv-login { margin-left: auto; min-height: 44px; padding: 0 2px; border: 0; font-size: 12px; letter-spacing: 0; }
+  .lv-header.hv-header .lv-header-estimate.hv-start { min-height: 44px; margin: 0; padding: 0 13px; letter-spacing: 0; }
+  .lv-header.hv-header .lv-header-estimate.hv-home { margin-left: auto; }
+  .hv-band { padding: 110px 22px 46px; }
+  .hv-band::after { right: -128px; top: -74px; width: 330px; opacity: 0.62; }
+  .hv-crumbs { margin-bottom: 16px; }
+  /* スマホでは、すぐ下の題と同じ名前を、くり返さない */
+  .hv-crumbs > span:nth-of-type(2):last-child { display: none; }
+  .hv-band h1 { font-size: clamp(27px, 7.6vw, 46px); }
+  .hv-band-lead { margin-top: 16px; }
+  .hv-body { padding-inline: 22px; }
+  .hv-body-in { padding: 40px 0 72px; }
+  .hv-footer { padding: 46px 25px 96px; }
+  .hv-footer-top { grid-template-columns: 1fr 1fr; gap: 30px 20px; }
+  .hv-footer-top nav:nth-of-type(1) { grid-column: 1 / -1; }
+}
+@media (max-width: 345px) { .hv-login { display: none; } .lv-header.hv-header .lv-header-estimate.hv-start { margin-left: auto; } }
+
+/* ── 題の段のボタン（白い主のボタンは会社の側の .lv-button） ── */
+.lv-experience .hv-button-line { background: #9fe3f81a; border: 1px solid #9fe3f8a6; color: #dff5fd !important; }
+.lv-experience .hv-button-line:hover { background: #9fe3f8; color: #0b2230 !important; }
+.lv-experience .hv-button-line:hover svg { transform: translateX(4px); }
+.hv-band-link { display: inline-flex; align-items: center; gap: 14px; min-height: 48px; padding: 0 6px; font-size: 13px; color: #d2e5ed; border-bottom: 1px solid #8fb3c452; }
+.hv-band-link svg { width: 18px; }
+.hv-band-actions > .hv-band-small { width: 100%; margin-top: 6px; font-size: 12px; line-height: 1.8; color: #94adba; }
+.hv-flat { border-radius: 0 !important; }
+
+/* ── 案内・使い方のページ：帯は、はじめの段（濃い色）の上に重なる ── */
+.lv-experience.hv-over { position: absolute; top: 0; left: 0; right: 0; z-index: 30; background: none; }
+.gd.hv-page { position: relative; }
+.lv-experience.hv-band-low { padding-bottom: 60px; }

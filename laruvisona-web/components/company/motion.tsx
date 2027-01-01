@@ -74,27 +74,29 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
  */
 function MotionControl() {
   const { paused, canToggle, toggle } = useMotion();
-  const base = 'fixed z-50 left-3 bottom-3 md:left-5 md:bottom-5 min-h-[40px] px-3.5 rounded-full '
-    + 'border border-white/20 bg-[#040a14]/85 backdrop-blur text-[11px] md:text-[12px] font-bold '
-    + 'inline-flex items-center';
+  const base = 'fixed z-50 left-3 bottom-3 md:left-5 md:bottom-5 inline-flex items-center border border-white/20 bg-[#040a14]/85 backdrop-blur';
 
   if (!canToggle) {
     return (
-      <p id="page-motion-note" role="status" className={`${base} text-white/60`}>
+      <p id="page-motion-note" role="status" className={`${base} min-h-[40px] rounded-full px-3.5 text-[12px] font-bold text-white/60`}>
         端末の設定で動きを止めています
       </p>
     );
   }
+  const name = paused ? '動きを再開' : '動きを止める';
   return (
     <button
       type="button"
       id="page-motion"
       onClick={toggle}
       aria-pressed={paused}
-      className={`${base} text-white/75 hover:text-white hover:border-white/45
+      title={name}
+      className={`${base} h-11 w-11 justify-center rounded-full text-white/75 hover:text-white hover:border-white/45
         focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400`}
     >
-      {paused ? '動きを再開' : '動きを止める'}
+      {/* 文字の札だと、スマホで左下の文に重なって読めなかった（2027-01-02）。名前は、読み上げと、かざしたときに出る */}
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">{paused ? <path d="M3 1.2v11.6L12.6 7z" /> : <path d="M2.5 1.5h3v11h-3zM8.5 1.5h3v11h-3z" />}</svg>
+      <span className="sr-only">{name}</span>
     </button>
   );
 }

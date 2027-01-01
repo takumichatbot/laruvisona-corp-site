@@ -1,10 +1,10 @@
 .cl-lab {
-  color: #202d44;
+  color: #13232e;
   background: #fff;
-  border: 1px solid #dee5f0;
-  border-radius: 20px;
+  border: 1px solid #c8d5da;
+  border-radius: 3px;
   overflow: hidden;
-  box-shadow: 0 24px 64px #22356412;
+  box-shadow: 0 24px 64px #16323f14;
   min-width: 0;
 }
 .cl-heading {
@@ -13,7 +13,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 20px 24px;
-  border-bottom: 1px solid #e7ebf2;
+  border-bottom: 1px solid #dde6e9;
 }
 .cl-heading > span {
   display: flex;
@@ -24,7 +24,7 @@
 }
 .cl-heading small {
   font-size: 12px;
-  color: #57647b;
+  color: #50666f;
 }
 .cl-industries {
   display: flex;
@@ -34,14 +34,14 @@
 .cl-industries button {
   flex: 1;
   min-height: 44px;
-  border-radius: 8px;
-  font-size: 12px;
-  background: #f3f5f9;
-  color: #58657a;
+  border-radius: 2px;
+  font-size: 13px;
+  background: #eef3f4;
+  color: #47606c;
 }
 .cl-industries button[aria-pressed='true'] {
-  background: #223b8b;
-  color: white;
+  background: #132d3b;
+  color: #eaf6f9;
 }
 .cl-controls {
   display: grid;
@@ -54,7 +54,7 @@
 .cl-copy label {
   display: block;
   font-size: 13px;
-  color: #64718a;
+  color: #50666f;
 }
 .cl-name input,
 .cl-copy textarea,
@@ -64,9 +64,9 @@
   min-height: 44px;
   padding: 10px 12px;
   margin-top: 6px;
-  border: 1px solid #d9e1ec;
-  border-radius: 7px;
-  color: #20304c;
+  border: 1px solid #c3d1d7;
+  border-radius: 2px;
+  color: #13232e;
   background: #fff;
   font-size: 14px;
 }
@@ -78,14 +78,14 @@
   flex: 1;
   min-height: 44px;
   font-size: 13px;
-  border: 1px solid #e0e5ef;
-  border-radius: 7px;
+  border: 1px solid #cfdbe0;
+  border-radius: 2px;
   white-space: nowrap;
 }
 .cl-moods button[aria-pressed='true'] {
-  background: #eef2ff;
-  border-color: #5570d1;
-  color: #2844a5;
+  background: #dcebef;
+  border-color: #32748b;
+  color: #123f50;
 }
 .cl-photo-row {
   display: flex;
@@ -102,12 +102,12 @@
   position: relative;
   width: 52px;
   height: 44px;
-  border-radius: 6px;
+  border-radius: 2px;
   overflow: hidden;
   border: 2px solid transparent;
 }
 .cl-photos button[aria-pressed='true'] {
-  border-color: #3f5ccd;
+  border-color: #2f7f9b;
 }
 .cl-photos img {
   width: 100%;
@@ -119,7 +119,7 @@
   bottom: 2px;
   right: 2px;
   color: white;
-  background: #2946a2;
+  background: #1d5b71;
   border-radius: 50%;
 }
 .cl-depth {
@@ -128,15 +128,15 @@
   gap: 5px;
   font-size: 12px;
   min-height: 44px;
-  color: #4e6288;
+  color: #47606c;
 }
 .cl-depth[aria-pressed='true'] {
-  color: #2a4ad2;
+  color: #0f6079;
 }
 .cl-copy {
   margin: 0 24px 16px;
   font-size: 13px;
-  color: #566783;
+  color: #50666f;
 }
 .cl-copy summary {
   cursor: pointer;
@@ -152,13 +152,13 @@
 .cl-stage {
   padding: 20px 20px 24px;
   perspective: 1400px;
-  background: radial-gradient(ellipse at 65% 10%, #e7edff, #f2f5fb 70%);
+  background: radial-gradient(ellipse at 65% 55%, #bad0d3, transparent 70%), #d7e4e6;
   overflow: hidden;
 }
 .cl-page {
   background: white;
-  box-shadow: 0 15px 35px #2b42741a;
-  border-radius: 9px;
+  box-shadow: 0 18px 44px #35596933;
+  border-radius: 5px;
   overflow: hidden;
   transform-origin: 50% 40%;
   transition:
@@ -168,27 +168,27 @@
 .cl-stage[data-depth='true'] .cl-page {
   transform: rotateX(6deg) rotateY(-12deg) scale(0.9);
   box-shadow:
-    18px 23px 0 #c3cdea,
-    30px 45px 50px #2d468927;
+    18px 23px 0 #a9c1c7,
+    30px 45px 50px #35596930;
 }
 .cl-browser {
   display: flex;
   align-items: center;
   gap: 5px;
   padding: 10px 12px;
-  background: #fbfcff;
-  border-bottom: 1px solid #edf0f6;
+  background: #f7f9f9;
+  border-bottom: 1px solid #e3eaec;
 }
 .cl-browser i {
   width: 4px;
   height: 4px;
   border-radius: 100%;
-  background: #bdc8dd;
+  background: #b0c0c5;
 }
 .cl-browser span {
   margin: auto;
   font-size: 9px;
-  color: #8b98ad;
+  color: #718187;
 }
 .cl-viewport {
   position: relative;
@@ -207,7 +207,7 @@
   place-items: center;
   height: 320px;
   font-size: 12px;
-  color: #58657b;
+  color: #50666f;
 }
 .cl-structure {
   padding: 19px 24px 8px;
@@ -219,7 +219,7 @@
 .cl-structure p {
   font-size: 13px;
   line-height: 1.8;
-  color: #56647d;
+  color: #50666f;
   margin-top: 5px;
 }
 .cl-continue {
@@ -229,22 +229,22 @@
   margin: 12px 24px 0;
   width: calc(100% - 48px);
   min-height: 52px;
-  border-radius: 9px;
-  padding: 12px 18px;
-  background: #284cd8;
-  color: #fff;
+  border-radius: 2px;
+  padding: 12px 20px;
+  background: #132d3b;
+  color: #eaf6f9;
   font-size: 13px;
   font-weight: 650;
 }
 .cl-footnote {
   font-size: 13px !important;
-  color: #58657b !important;
+  color: #50666f !important;
   line-height: 1.8 !important;
   padding: 12px 24px 20px !important;
   margin: 0 !important;
 }
 .cl-lab :is(button, input, textarea, summary, select):focus-visible {
-  outline: 3px solid #4868d7;
+  outline: 3px solid #3aa9d0;
   outline-offset: 3px;
 }
 @media (max-width: 600px) {
@@ -302,7 +302,7 @@
   }
   .cl-stage[data-depth='true'] .cl-page {
     transform: none !important;
-    box-shadow: 0 15px 35px #2b42741a;
+    box-shadow: 0 18px 44px #35596933;
   }
   .cl-depth {
     display: none;
@@ -324,11 +324,11 @@
 }
 .cl-direction-heading span {
   font-size: 12px;
-  color: #56647d;
+  color: #50666f;
 }
 .cl-direction-note {
   font-size: 13px !important;
-  color: #657691;
+  color: #50666f;
   margin: 9px 0 0 !important;
   line-height: 1.7;
 }
@@ -360,3 +360,9 @@
 .cl-depth {
   flex-shrink: 0;
 }
+/* 構成の 3 案の札（編集の画面と同じ部品）：ここでは会社の色と角に */
+.cl-lab .dc-choices { color: #13232e; }
+.cl-lab .dc-choices button { border-color: #cfdbe0; border-radius: 2px; }
+.cl-lab .dc-choices button[aria-pressed='true'] { border-color: #2f7f9b; box-shadow: 0 0 0 1px #2f7f9b; background: #f3f9fa; }
+.cl-lab .dc-choices small, .cl-lab .dc-number { color: #50666f; }
+.cl-lab .dc-sketch { border-radius: 2px; }

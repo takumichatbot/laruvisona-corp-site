@@ -1,6 +1,5 @@
 import Link from 'next/link';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
 import { COMPANY_PHONE_LABEL } from '@/lib/company-contact';
 import { refLive } from '@/lib/referral/open';
 import { REF } from '@/lib/referral/rules';
@@ -67,40 +66,24 @@ const SECTIONS = [
 export default function PrivacyPage() {
   const live = refLive();
   return (
-    <div className="min-h-screen bg-[#030712] text-white">
-      <header className="border-b border-white/10 bg-[#0f172a]/80 backdrop-blur-xl">
-        <div className="max-w-4xl mx-auto px-6 py-4 flex items-center gap-4">
-          <Link href="https://laruhp.com/" className="flex items-center gap-2">
-            <LaruHpLogo dark size={20} />
-          </Link>
-          <span className="text-slate-600">/</span>
-          <span className="text-slate-400 text-sm">プライバシーポリシー</span>
-        </div>
-      </header>
-
-      <main className="max-w-4xl mx-auto px-6 py-16">
-        <h1 className="text-3xl font-black mb-2">プライバシーポリシー</h1>
-        <p className="text-slate-500 text-sm mb-12">最終更新日: 2026年12月22日</p>
-
+    <PublicFrame quiet width={860} crumbs={[['プライバシーポリシー']]} title="プライバシーポリシー" lead={<p>最終更新日: 2026年12月22日</p>}>
         <div className="space-y-8">
           {SECTIONS.map((section, i) => (
             <div key={i}>
-              <h2 className="text-lg font-bold text-white mb-3">{section.title}</h2>
-              <p className="text-slate-400 text-sm leading-relaxed whitespace-pre-line">{section.content}{live ? PARTNER[section.title] ?? '' : ''}</p>
+              <h2 className="text-lg font-bold mb-3">{section.title}</h2>
+              <p className="text-slate-700 text-sm leading-loose whitespace-pre-line">{section.content}{live ? PARTNER[section.title] ?? '' : ''}</p>
             </div>
           ))}
         </div>
 
-        <div className="mt-16 p-6 bg-white/5 border border-white/10 rounded-2xl text-sm text-slate-400">
+        <div className="mt-16 p-6 bg-white border border-slate-200 rounded-2xl text-sm text-slate-600">
           制定日: 2026年6月17日<br />
           株式会社LaruVisona
         </div>
 
         <div className="mt-8 text-center">
-          <Link href="https://laruhp.com/" className="text-blue-400 hover:text-blue-300 text-sm">← LARU HP トップに戻る</Link>
+          <Link href="https://laruhp.com/" className="text-sky-700 underline underline-offset-4 text-sm">← LARU HP トップに戻る</Link>
         </div>
-      </main>
-      <PublicFooter dark />
-    </div>
+    </PublicFrame>
   );
 }

@@ -24,7 +24,9 @@ test('公開ページはOG画像を必ず指定する（共通の1枚か、そ�
 test('ページ専用のOG画像は、画像を作る入口を指す', async () => {
   const { laruhpOgImage } = await import('../lib/laruhp-seo');
   const og = laruhpOgImage('記事のタイトル', '説明');
-  assert.match(og.url, /^https:\/\/laruvisona\.jp\/api\/og\?/);
+  assert.match(og.url, /^https:\/\/laruvisona\.jp\/api\/og\/laruhp\?/);
+  const card = read('app/api/og/laruhp/route.tsx');
+  for (const f of card.matchAll(/'(public\/[^']+)'/g)) assert.ok(fs.existsSync(new URL(`../${f[1]}`, import.meta.url)), `${f[1]} が無い`);
   assert.match(og.url, /title=/);
   assert.equal(og.width, 1200);
   assert.equal(og.height, 630);

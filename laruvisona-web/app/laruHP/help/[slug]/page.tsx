@@ -32,13 +32,17 @@ export default async function HelpPage({ params }: Props) {
     <HelpShell>
       <BrandFonts />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(crumbs) }} />
+      <div className="lv-experience hv-band hv-band-low">
+        <div className="hv-band-in" style={{ maxWidth: 1080 }}>
+          <nav className="hv-crumbs" aria-label="いまの場所"><Link href="https://laruhp.com/">LARU HP</Link><span><i aria-hidden="true">/</i><Link href={HELP_URL}>使い方</Link></span><span><i aria-hidden="true">/</i>{t.title}</span></nav>
+          <h1>{t.title}</h1>
+          <div className="hv-band-lead"><p>{t.sub}</p></div>
+        </div>
+      </div>
       <div className="gd-wrap hh-wrap">
-        <nav className="hh-crumbs" aria-label="いまの場所"><Link href={HELP_URL}>使い方</Link><span aria-hidden="true">›</span><span>{t.title}</span></nav>
         <div className="hh-page">
           <aside className="hh-side"><p>このページの内容</p><ul>{t.tasks.map((k) => <li key={k.id}><a href={`#${k.id}`}>{k.title}</a></li>)}</ul></aside>
           <div className="hh-main">
-            <h1>{t.title}</h1>
-            <p className="hh-sub">{t.sub}</p>
             {phone && <p className="hh-phone"><HelpText text={phone} /></p>}
             {t.tasks.length > 1 && <ul className="hh-jump" aria-label="このページの内容">{t.tasks.map((k) => <li key={k.id}><a href={`#${k.id}`}>{k.title}</a></li>)}</ul>}
             {t.tasks.map((k) => <HelpTaskView key={k.id} topic={t} task={k} />)}

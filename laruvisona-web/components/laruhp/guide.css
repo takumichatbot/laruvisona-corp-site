@@ -1,29 +1,21 @@
-/* 案内のページ（laruhp.com/affiliate・/partner）。色と字は、見本の一覧（demo.css）と案内のトップ（landing.css）にそろえる */
-.gd{--gd-ink:#1c2742;--gd-blue:#4055e8;--gd-mute:#5d6b87;--gd-line:#dde2ed;--gd-soft:#eef1fd;background:#fafbfe;color:var(--gd-ink);font-family:Arial,'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif;line-height:1.7;overflow:clip}
+/* 案内のページ（laruhp.com/affiliate・/partner）。色と字は、会社のトップと、ほかの公開ページ（components/laruhp/public.css）と同じ。2027-01-02 */
+.gd{--gd-ink:#101c26;--gd-blue:#17475a;--gd-mute:#50666f;--gd-line:#c5d1d6;--gd-soft:#e3ecef;background:#edf1f1;color:var(--gd-ink);font-family:var(--font-jp-system);line-height:1.7;overflow:clip}
 /* 下の一覧（PublicFooter）は Tailwind の余白を使うので、消すのは main の中だけ */
 .gd :where(*){box-sizing:border-box}
 .gd :where(main) :where(h1,h2,h3,p,ul,ol,dl,dd,figure){margin:0}
 .gd :where(main) :where(ul,ol){padding:0;list-style:none}
-.gd :is(a,button,summary,textarea,[tabindex]):focus-visible{outline:3px solid #5168ee;outline-offset:4px}
-.gd :where(main) :where(h1,h2){font-weight:700;letter-spacing:-.05em;text-wrap:balance;word-break:auto-phrase}
+.gd :is(a,button,summary,textarea,[tabindex]):focus-visible{outline:3px solid #3aa9d0;outline-offset:4px}
+.gd :where(main) :where(h1,h2){font-weight:600;letter-spacing:-.055em;text-wrap:balance;word-break:auto-phrase}
 .gd :where(main) :where(h3){font-weight:700;letter-spacing:-.02em}
-.gd :where(main) em{font-style:normal;color:var(--gd-blue)}
+.gd :where(main) em{font-style:normal;color:#607985}
 .gd-wrap{width:calc(100% - 80px);max-width:1160px;margin-inline:auto}
 .gd-only-sp{display:none}
 
-.gd-header{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:30px;height:72px;padding:0 4%;background:#fafbfef2;backdrop-filter:blur(16px);border-bottom:1px solid #1c27420d}
-.gd-wordmark{display:inline-flex;align-items:center;gap:5px;font-family:var(--font-brand),Arial,sans-serif;font-size:24px;font-weight:750;letter-spacing:-1.4px;white-space:nowrap}
-.gd-wordmark span{font-weight:400;color:var(--gd-blue)}
-.gd-wordmark i{width:6px;height:6px;margin-top:9px;align-self:flex-start;border-radius:50%;background:var(--gd-blue)}
-.gd-header nav{display:flex;gap:28px;margin-left:auto;font-size:13px;font-weight:600}
-.gd-header nav a{display:flex;align-items:center;min-height:44px}
-.gd-header nav a:hover{color:var(--gd-blue)}
-
-.gd-button{display:inline-flex;align-items:center;justify-content:center;gap:18px;min-height:56px;padding:14px 26px;border:0;border-radius:7px;background:var(--gd-blue);color:#fff;font:inherit;font-size:15px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .2s,box-shadow .2s}
-.gd-button:hover{background:#293ec9;box-shadow:0 7px 22px #4055e82b}
+.gd-button{display:inline-flex;align-items:center;justify-content:center;gap:18px;min-height:56px;padding:14px 25px;border:0;border-radius:2px;background:#132d3b;color:#eaf6f9;font:inherit;font-size:15px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .2s,box-shadow .2s}
+.gd-button:hover{background:#1d4254}
 .gd-button-small{min-height:44px;padding:9px 16px;font-size:13px;gap:12px}
-.gd-button-light{background:#fff;color:#3245c4}
-.gd-button-light:hover{background:#eef1ff}
+.gd-button-light{background:#dff2f6;color:#132d3b}
+.gd-button-light:hover{background:#fff}
 .gd-link{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-size:14px;font-weight:700}
 .gd-link:hover{color:var(--gd-blue)}
 .gd-actions{display:flex;flex-wrap:wrap;align-items:center;gap:14px 28px}
@@ -36,9 +28,9 @@
 .gd-rows{border-top:1px solid var(--gd-line)}
 .gd-rows>div{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1fr);gap:8px 48px;padding:26px 2px;border-bottom:1px solid var(--gd-line)}
 .gd-rows dt{font-size:17px;font-weight:700;letter-spacing:-.02em;line-height:1.7;word-break:auto-phrase}
-.gd-rows dd{color:#46536d;font-size:14.5px;line-height:2}
+.gd-rows dd{color:#3f5560;font-size:14.5px;line-height:2}
 .gd-rows dd b{display:block;margin-bottom:2px;color:var(--gd-ink);font-size:clamp(20px,2vw,26px);letter-spacing:-.03em;line-height:1.5}
-.gd-rows a,.gd-answer a{color:#3347cf;text-decoration:underline;text-underline-offset:4px}
+.gd-rows a,.gd-answer a{color:#17475a;text-decoration:underline;text-underline-offset:4px}
 
 .gd-faq{display:grid;grid-template-columns:.62fr 1fr;gap:36px 64px;padding:104px 0 120px}
 .gd-faq h2{font-size:clamp(27px,3.1vw,41px);line-height:1.5}
@@ -46,15 +38,15 @@
 .gd-faq details{border-bottom:1px solid var(--gd-line)}
 .gd-faq summary{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:72px;padding:14px 4px;font-size:15.5px;font-weight:700;line-height:1.7;cursor:pointer;list-style:none;word-break:auto-phrase}
 .gd-faq summary::-webkit-details-marker{display:none}
-.gd-faq summary::after{content:'';flex:none;width:11px;height:11px;margin-right:4px;border:solid #8494bd;border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg);transition:transform .2s}
+.gd-faq summary::after{content:'';flex:none;width:11px;height:11px;margin-right:4px;border:solid #6f8d9b;border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg);transition:transform .2s}
 .gd-faq details[open] summary::after{transform:translateY(3px) rotate(225deg)}
 .gd-faq summary:hover{color:var(--gd-blue)}
-.gd-answer{max-width:44em;padding:0 34px 26px 4px;color:#46536d;font-size:14.5px;line-height:2.05}
+.gd-answer{max-width:44em;padding:0 34px 26px 4px;color:#3f5560;font-size:14.5px;line-height:2.05}
 
-.gd-final{padding:92px 24px;background:var(--gd-blue);color:#fff;text-align:center}
+.gd-final{padding:112px 24px 116px;background:radial-gradient(ellipse at 76% 30%,#1f5f7a66,transparent 60%),#030b12;color:#f1fafc;text-align:center}
 .gd-final h2{font-size:clamp(33px,4.4vw,56px);line-height:1.5}
 .gd-final .gd-button{margin-top:32px;min-width:min(300px,100%)}
-.gd-final p{margin:20px auto 0;max-width:46em;color:#dbe1ff;font-size:12.5px;line-height:1.9;word-break:auto-phrase}
+.gd-final p{margin:20px auto 0;max-width:46em;color:#bfd3dd;font-size:12.5px;line-height:1.9;word-break:auto-phrase}
 
 @media(max-width:900px){
   .gd-head,.gd-faq{grid-template-columns:1fr;gap:22px}
@@ -62,9 +54,6 @@
 @media(max-width:760px){
   .gd-wrap{width:calc(100% - 40px)}
   .gd-only-sp{display:inline}
-  .gd-header{height:62px;padding:0 20px;gap:14px}
-  .gd-header nav{display:none}
-  .gd-header .gd-button{margin-left:auto}
   .gd-head p{font-size:14.5px;line-height:2}
   .gd-rows>div{grid-template-columns:1fr;padding:20px 2px}
   .gd-rows dt{font-size:16px}

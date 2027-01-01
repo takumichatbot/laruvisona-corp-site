@@ -91,7 +91,7 @@ export const WORKS: Work[] = [
     link: { label: 'LARU HP サービスサイトへ', url: 'https://laruhp.com/', external: true },
     shots: [
       { src: '/lp/studio-edit-2612.webp', alt: 'LARU HPの制作画面', w: 1200, h: 750, caption: '実際の制作画面' },
-      { src: '/company/products/laruhp-sp-2612b.webp', alt: 'LARU HPの紹介ページのスマートフォン表示', w: 390, h: 750, caption: 'laruhp.com（スマートフォンでの表示）' },
+      { src: '/company/products/laruhp-sp-2701.webp', alt: 'LARU HPの紹介ページのスマートフォン表示', w: 390, h: 750, caption: 'laruhp.com（スマートフォンでの表示）' },
     ],
     structure: {
       headline: '企画・設計・開発・運用まで、1名でフルスタック開発',

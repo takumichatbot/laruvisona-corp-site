@@ -20,10 +20,17 @@ const PAGES = [
 
 test('公開ページはすべて共通フッターを使う', () => {
   // 以前は、まともなフッターがあるのはトップ1ページだけだった。
+  // 2027-01-02：上の帯・題の段・下の一覧を 1 つの入れもの（PublicFrame）にまとめた。ページごとに帯の色もロゴも違っていたのを、もう一度ばらばらにしない
   for (const p of PAGES) {
-    assert.match(src(p), /<PublicFooter/, p);
-    assert.match(src(p), /components\/laruhp\/PublicFooter/, p);
+    assert.match(src(p), /<PublicFrame/, p);
+    assert.match(src(p), /components\/laruhp\/PublicFrame/, p);
+    assert.doesNotMatch(src(p), /<header|LaruHpLogo/, `${p}: 自前の帯に戻っている`);
   }
+  for (const f of ['components/laruhp/PublicFrame.tsx', 'components/laruhp/GuideParts.tsx']) {
+    assert.match(src(f), /<PublicHeader/, f);
+    assert.match(src(f), /<PublicFooter \/>/, f);
+  }
+  assert.match(src('app/laruHP/page.tsx'), /<PublicHeader menu=\{MENU\}/, 'トップも同じ帯');
 });
 
 test('申し込みの手前から、規約・特商法・運営会社へ行ける', () => {

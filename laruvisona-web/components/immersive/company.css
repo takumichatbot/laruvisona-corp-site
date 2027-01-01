@@ -1406,6 +1406,10 @@
   .lv-hero-foot > span:last-child {
     display: none;
   }
+  /* 左下の「動きを止める」の丸いボタンと、重ならないように */
+  .lv-hero-foot:not(.hv-foot) > span:first-child {
+    padding-left: 40px;
+  }
   .lv-hero-foot a {
     gap: 12px;
   }

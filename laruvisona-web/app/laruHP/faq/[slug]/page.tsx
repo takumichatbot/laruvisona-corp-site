@@ -1,12 +1,11 @@
 import { notFound } from 'next/navigation';
 import Phrase from '@/components/Phrase';
 import Link from 'next/link';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
 import { FAQ_PAGES, faqPage } from '@/lib/laruhp-faq';
 import { jsonForScript } from '@/lib/safe-markup';
 import { laruhpOgImage } from '@/lib/laruhp-seo';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
 
 export async function generateStaticParams() {
   return FAQ_PAGES.map(page => ({ slug: page.slug }));
@@ -77,32 +76,13 @@ export default async function FaqDetailPage({ params }: { params: Promise<{ slug
   ]);
 
   return (
-    <div className="min-h-screen bg-sky-50">
+    <PublicFrame
+      width={760}
+      crumbs={[['よくある質問', 'https://laruhp.com/faq'], [page.question]]}
+      title={<Phrase>{page.question}</Phrase>}
+    >
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
-
-      <header className="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-xl border-b border-sky-100 shadow-sm">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex justify-between items-center">
-          <Link href="https://laruhp.com/" className="flex items-center gap-3">
-            <LaruHpLogo />
-          </Link>
-          <Link href="https://laruhp.com/plans" className="bg-sky-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm hover:bg-sky-500 transition-all">
-            料金を見る
-          </Link>
-        </div>
-      </header>
-
-      <main className="pt-28 pb-20 px-6">
-        <article className="max-w-2xl mx-auto">
-          <nav className="flex items-center gap-2 text-xs text-gray-400 mb-6">
-            <Link href="https://laruhp.com/" className="hover:text-gray-600">LARU HP</Link>
-            <span>/</span>
-            <Link href="https://laruhp.com/faq" className="hover:text-gray-600">よくある質問</Link>
-            <span>/</span>
-            <span className="text-gray-600 truncate max-w-xs">{page.question}</span>
-          </nav>
-
-          <h1 className="text-2xl md:text-3xl font-black text-gray-900 leading-snug mb-5"><Phrase>{page.question}</Phrase></h1>
-
+      <article>
           <p className="rounded-2xl border border-sky-200 bg-white p-5 text-[15px] font-bold leading-[1.95] text-gray-800">
             {page.short}
           </p>
@@ -153,10 +133,7 @@ export default async function FaqDetailPage({ params }: { params: Promise<{ slug
               質問の一覧へ
             </Link>
           </div>
-        </article>
-      </main>
-
-      <PublicFooter />
-    </div>
+      </article>
+    </PublicFrame>
   );
 }

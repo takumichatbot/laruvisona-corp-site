@@ -48,7 +48,7 @@ export default function PartnerGuide() {
     <>
       <BrandFonts />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(guideFaqLd(FAQ)) }} />
-      <GuideShell nav={[['https://laruhp.com/', 'LARU HP'], ['https://laruhp.com/demo', '見本'], [TERMS_URL, '参加の決まり']]} cta={{ href: JOIN, name: '参加する' }}>
+      <GuideShell>
         <section className="pn-hero gd-wrap">
           <div>
             <p className="pn-kicker">LARU の紹介プログラム</p>

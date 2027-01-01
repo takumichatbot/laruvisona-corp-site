@@ -1,8 +1,8 @@
 // LARU HP の案内ページ（/laruHP）の約束事を固定する。
 //
 // 以前のページは、GSAPの入場演出が完走しないと見出しもCTAも見えなかった。
-// 今回は動画と立体表示を採用するが、見出しとCTAをその完走条件にはしない。
-// 作り直したので、同じ失敗に戻らないための条件をここで固定する。
+// いまは会社のトップ（laruvisona.jp）と同じ見た目で、最初の画面に水の輪（WebGL）を描く（2027-01-02）。
+// 見出しとCTAを、その完走条件にはしない。同じ失敗に戻らないための条件をここで固定する。
 //
 // 見た目そのものはテストできないが、「内容が必ず見える」「重いものを勝手に読まない」
 // 「書いてよい事実だけを書く」は固定できる。
@@ -12,8 +12,11 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('../app/laruHP/page.tsx', import.meta.url), 'utf8');
-const showcase = readFileSync(new URL('../components/lp/Showcase.tsx', import.meta.url), 'utf8');
+const hero = readFileSync(new URL('../components/lp/HpHero.tsx', import.meta.url), 'utf8');
+const water = readFileSync(new URL('../components/lp/HpWater.tsx', import.meta.url), 'utf8');
+const parts = readFileSync(new URL('../components/lp/HpParts.tsx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../app/laruHP/landing.css', import.meta.url), 'utf8');
+const company = readFileSync(new URL('../components/immersive/company.css', import.meta.url), 'utf8');
 const demo = readFileSync(new URL('../components/lp/AssembleDemo.tsx', import.meta.url), 'utf8');
 
 test('内容を隠してから見せる演出に依存しない', () => {
@@ -21,37 +24,39 @@ test('内容を隠してから見せる演出に依存しない', () => {
   assert.equal(/gsap|ScrollTrigger/.test(src), false, '入場演出のためのライブラリが戻っている');
 });
 
-test('立体表示は別読み込みで、静止画の完成例を残す', () => {
-  assert.match(showcase, /dynamic\(/);
-  assert.match(showcase, /ssr: false/);
-  assert.match(showcase, /!reduced/);
-  assert.match(showcase, /lp-main-window/);
-  assert.equal(
-    /@react-three|from 'three'/.test(demo),
-    false,
-    '操作するHTMLデモは従来のまま',
-  );
+test('水の輪は別読み込みで、描けないときも見本の絵が見える', () => {
+  assert.match(hero, /dynamic\(\(\) => import\('\.\/HpWater'\), \{ ssr: false \}\)/);
+  assert.match(hero, /const live = able && !failed && !still;/, '動きを減らす設定・WebGL が無い端末・失敗したときは描かない');
+  assert.match(hero, /className="hv-still"/, '描けないときに見える絵が無い');
+  assert.match(css, /\.lv-hero\.hv-hero\[data-live='true'\] \.hv-still \{ opacity: 0; \}/, '描けてから、絵を引っこめる');
+  assert.equal(/@react-three|from 'three'/.test(demo), false, '操作するHTMLデモは従来のまま');
 });
 
-test('動画は静止画を先に出し、停止と端末設定を尊重する', () => {
-  const hero = readFileSync(
-    new URL('../components/lp/HeroExperience.tsx', import.meta.url),
-    'utf8',
-  );
-  assert.match(hero, /preload="none"/);
-  assert.match(hero, /poster=/);
-  assert.match(hero, /paused \|\| !visible \|\| document.hidden/);
-  assert.match(hero, /if \(saveData\) return/);
-  assert.match(hero, /動きを止める/);
-  assert.match(hero, /el.pause\(\)/);
+test('水の輪は、見えないときと止めたときに描き続けない', () => {
+  assert.match(water, /if \(moving && seen\) raf = requestAnimationFrame\(draw\);/);
+  assert.match(water, /if \(gone \|\| !usable \|\| document\.hidden\) return;/);
+  assert.match(water, /webglcontextlost/);
+  assert.match(water, /renderer\.dispose\(\)/);
+  assert.match(parts, /MotionProvider/, '「動きを止める」が無い（会社のトップと同じ部品）');
+  assert.match(hero, /if \(paused \|\| !ready\) return;/, '止めているのに、見本が勝手に替わる');
+  assert.equal(/<video|\.mp4/.test(hero + parts + src), false, '動画は使わない');
 });
 
-test('最初の完成例だけを優先し、寸法付き画像を配信する', () => {
-  assert.match(showcase, /fetchPriority=\{active\s*===\s*0\s*\?\s*'high'\s*:\s*'auto'\}/);
-  assert.match(showcase, /width=\{1100\}\s+height=\{830\}/);
-  assert.match(showcase, /sizes=/);
+test('会社のトップと同じ水を使う（式を 2 つ持たない）', () => {
+  const scene = readFileSync(new URL('../components/immersive/WaterScene.tsx', import.meta.url), 'utf8');
+  for (const f of [scene, water]) assert.match(f, /from ["'](?:\.|@\/components\/immersive)\/water-shader["']/);
+  assert.match(water, /glassFragment = waterFragment\s*\.replace\('varying vec3 vWorld;'/);
+  const shader = readFileSync(new URL('../components/immersive/water-shader.ts', import.meta.url), 'utf8');
+  for (const at of ['varying vec3 vWorld;', 'col=pow(col,vec3(.8));']) assert.equal(shader.slice(shader.indexOf('waterFragment')).split(at).length, 2, `差しこむ目印が 1 つでない：${at}`);
+});
+
+test('最初の見本だけを優先し、寸法付き画像を配信する', () => {
+  assert.match(hero, /fetchPriority=\{active\s*===\s*0\s*\?\s*'high'\s*:\s*'auto'\}/);
+  assert.match(hero, /width=\{1600\} height=\{1000\}/);
+  assert.match(hero, /width=\{780\} height=\{1688\}/);
+  assert.match(hero, /<source media="\(max-width: 760px\)" srcSet=\{NOTHING\} \/>/, 'スマホで、出さないパソコンの絵まで読んでいる');
   assert.equal(/priority|loading="eager"/.test(src), false, '下の制作画面を先読みしない');
-  assert.match(src, /width=\{1200\}\s+height=\{780\}/);
+  assert.match(src, /width=\{1920\}\s+height=\{1248\}/);
 });
 
 test('料金と契約条件を、画面に直接書かない', () => {
@@ -71,13 +76,14 @@ test('裏の取れていない主張を書かない', () => {
 });
 
 test('見本が架空であることを、見本のそばに書く', () => {
-  assert.match(showcase, /架空のお店/, '見本の断りが無い');
-  assert.match(showcase, /生成した素材/, '写真が生成素材であることを書いていない');
+  assert.match(hero, /架空のお店・会社の見本です/, '見本の断りが無い');
+  assert.match(hero, /写真は AI で作りました/, '写真が生成素材であることを書いていない');
 });
 
 test('主要導線と作例の選択にタッチ用の寸法を用意する', () => {
-  assert.match(css, /\.lp-button\s*\{[^}]*min-height:\s*56px/);
-  assert.match(css, /\.lp-industry-tabs button\s*\{[^}]*min-height:\s*44px/);
+  assert.match(company, /\.lv-button\s*\{[^}]*min-height:\s*58px/);
+  assert.match(css, /\.lv-product-ribbon\.hv-ribbon button \{[^}]*min-height: 62px/);
+  assert.match(css, /\.hv-caption a \{[^}]*min-height: 44px/);
   assert.match(css, /prefers-reduced-motion: reduce/);
 });
 

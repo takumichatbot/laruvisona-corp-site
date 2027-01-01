@@ -1,13 +1,12 @@
 import Link from 'next/link';
 import Phrase from '@/components/Phrase';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
 import { FAQ_PAGES } from '@/lib/laruhp-faq';
 import { PLAN_FAQ } from '@/lib/laruhp-facts';
 import { jsonForScript } from '@/lib/safe-markup';
 import { laruhpOgImage } from '@/lib/laruhp-seo';
 import { HELP_LIVE, HELP_URL } from '@/lib/help/live';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
 
 const TITLE = 'よくある質問｜料金・契約・独自ドメイン - LARU HP';
 const DESCRIPTION =
@@ -62,34 +61,13 @@ export default function FaqIndexPage() {
   ]);
 
   return (
-    <div className="min-h-screen bg-sky-50">
+    <PublicFrame
+      width={760}
+      crumbs={[['よくある質問']]}
+      title="よくある質問"
+      lead={<p>申し込む前に確かめておきたいことを、1問ずつ答えています。<br />答えの根拠になる金額や条件は、実際の料金定義から出しています。</p>}
+    >
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
-
-      <header className="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-xl border-b border-sky-100 shadow-sm">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex justify-between items-center">
-          <Link href="https://laruhp.com/" className="flex items-center gap-3">
-            <LaruHpLogo />
-          </Link>
-          <Link href="https://laruhp.com/plans" className="bg-sky-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm hover:bg-sky-500 transition-all">
-            料金を見る
-          </Link>
-        </div>
-      </header>
-
-      <main className="pt-28 pb-20 px-6">
-        <div className="max-w-2xl mx-auto">
-          <nav className="flex items-center gap-2 text-xs text-gray-400 mb-6">
-            <Link href="https://laruhp.com/" className="hover:text-gray-600">LARU HP</Link>
-            <span>/</span>
-            <span className="text-gray-600">よくある質問</span>
-          </nav>
-
-          <h1 className="text-3xl md:text-4xl font-black text-gray-900 mb-4">よくある質問</h1>
-          <p className="text-gray-500 text-sm leading-[1.95] mb-10">
-            申し込む前に確かめておきたいことを、1問ずつ答えています。
-            答えの根拠になる金額や条件は、実際の料金定義から出しています。
-          </p>
-
           <ul className="space-y-3">
             {FAQ_PAGES.map(page => (
               <li key={page.slug}>
@@ -123,15 +101,11 @@ export default function FaqIndexPage() {
               <Link href="https://laruhp.com/contact" className="rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-sky-500">
                 問い合わせる
               </Link>
-              <Link href="https://laruhp.com/demo" className="rounded-xl border border-sky-300 px-5 py-2.5 text-sm font-bold text-sky-700 transition-all hover:bg-white">
+              <Link href="https://laruhp.com/demo" className="rounded-xl border border-sky-300 px-5 max-[345px]:px-3 max-[345px]:text-[13px] py-2.5 text-sm font-bold text-sky-700 transition-all hover:bg-white">
                 業種別の見本を見る（登録不要）
               </Link>
             </div>
           </div>
-        </div>
-      </main>
-
-      <PublicFooter />
-    </div>
+    </PublicFrame>
   );
 }

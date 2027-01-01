@@ -1,10 +1,9 @@
 import Link from 'next/link';
 import Phrase from '@/components/Phrase';
-import LaruHpLogo from '@/components/laruhp/LaruHpLogo';
 import type { Metadata } from 'next';
 import { ARTICLES } from './articles-data';
 import { LARUHP_OG_IMAGE } from '@/lib/laruhp-seo';
-import PublicFooter from '@/components/laruhp/PublicFooter';
+import PublicFrame from '@/components/laruhp/PublicFrame';
 
 export const metadata: Metadata = {
   robots: { index: true, follow: true },
@@ -40,32 +39,17 @@ export default function ArticlesPage() {
   const rest = ARTICLES.slice(1);
 
   return (
-    <div className="min-h-screen bg-sky-50">
-      <header className="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-xl border-b border-sky-100 shadow-sm">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex justify-between items-center">
-          <Link href="https://laruhp.com/" className="flex items-center gap-3">
-            <LaruHpLogo />
-          </Link>
-          <Link href="https://laruvisona.jp/laruHP/studio" className="bg-sky-600 text-white px-5 py-2.5 rounded-xl font-bold text-sm hover:bg-sky-500 transition-all">
-            制作を試す
-          </Link>
-        </div>
-      </header>
-
-      <main className="pt-28 pb-20 px-6">
-        <div className="max-w-4xl mx-auto">
-
-          <div className="text-center mb-12">
-            <span className="inline-block bg-sky-100 text-sky-600 text-xs font-bold px-4 py-1.5 rounded-full mb-4 tracking-wider">読みもの</span>
-            <h1 className="text-4xl font-black text-gray-900 mb-3">HP作成・集客ガイド</h1>
-            <p className="text-gray-500 text-sm max-w-xl mx-auto">中小企業・個人事業主向けのHP作成ノウハウ・SEO・AI活用術</p>
-          </div>
-
+    <PublicFrame
+      width={960}
+      crumbs={[['作成ガイド']]}
+      title="HP作成・集客ガイド"
+      lead={<p>中小企業・個人事業主向けのHP作成ノウハウ・SEO・AI活用術</p>}
+    >
           {/* Featured */}
           <Link href={`https://laruhp.com/articles/${featured.slug}`} className="block mb-10 group">
             <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden hover:border-sky-200 hover:shadow-md transition-all">
-              <div className="bg-gradient-to-br from-sky-500 to-indigo-600 h-44 flex items-center justify-center px-10">
-                <h2 className="text-white text-xl font-black leading-snug text-center"><Phrase>{featured.title}</Phrase></h2>
+              <div className="hv-sea flex min-h-44 items-end px-6 py-7 md:px-9">
+                <h2 className="text-xl font-black leading-relaxed md:text-2xl"><Phrase>{featured.title}</Phrase></h2>
               </div>
               <div className="p-6">
                 <div className="flex flex-wrap items-center [&>*]:whitespace-nowrap gap-y-1 gap-x-3 mb-3">
@@ -107,10 +91,6 @@ export default function ArticlesPage() {
               </Link>
             ))}
           </div>
-        </div>
-      </main>
-
-      <PublicFooter />
-    </div>
+    </PublicFrame>
   );
 }
