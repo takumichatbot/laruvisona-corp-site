@@ -35,7 +35,7 @@ export default function CompanyFooter() {
           ))}
         </nav>
         <nav aria-label="自社サービス" className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-white/10 pt-6 text-sm">
-          <span className="text-xs uppercase tracking-[0.2em] text-slate-600">Services</span>
+          <span className="text-xs uppercase tracking-[0.2em] text-slate-400">Services</span>
           {/*
             受託を探して来た人のうち、予算や規模が合わない相手は、そのまま帰ってしまっていた。
             月額のサービスなら合う人がいるので、出口をここに置く。
@@ -56,7 +56,7 @@ export default function CompanyFooter() {
             業種別の見本を見る
           </a>
         </nav>
-        <div className="text-xs leading-6 text-slate-500">
+        <div className="text-xs leading-6 text-slate-400">
           <p>株式会社LaruVisona（東京都板橋区南常盤台1丁目11-6-101号室）</p>
           <p>
             お問い合わせ:{' '}

@@ -40,7 +40,7 @@ export default function WorksIndexPage() {
 
       <main className="pt-32 pb-24 px-6">
         <div className="container mx-auto max-w-4xl">
-          <Link href="/" className="inline-flex items-center gap-2 text-slate-500 hover:text-slate-300 text-xs font-bold tracking-widest transition-colors mb-10">
+          <Link href="/" className="inline-flex items-center gap-2 text-slate-400 hover:text-slate-300 text-xs font-bold tracking-widest transition-colors mb-10">
             ← トップへ戻る
           </Link>
 
@@ -70,19 +70,19 @@ export default function WorksIndexPage() {
                   >
                     <div className="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-stretch">
                       <div className="p-7 md:p-9">
-                        <span className={`inline-flex items-center border text-[10px] font-bold px-3 py-1 rounded-full tracking-widest ${accent.chip}`}>
+                        <span className={`inline-flex items-center border text-xs font-bold px-3 py-1 rounded-full tracking-widest ${accent.chip}`}>
                           {work.category}
                         </span>
                         <h3 className="text-3xl md:text-4xl font-black font-en tracking-tight mt-5 mb-2">{work.name}</h3>
                         <p className={`text-sm font-bold mb-4 ${accent.text}`}>{work.tagline}</p>
                         <p className="text-slate-400 text-sm leading-relaxed mb-5">{work.overview}</p>
                         <dl className="mb-6 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-t border-white/10 pt-4 text-xs leading-relaxed">
-                          <dt className="text-slate-500">運営</dt><dd className="m-0 text-slate-300">{work.operator}</dd>
-                          <dt className="text-slate-500">当社の担当</dt><dd className="m-0 text-slate-300">{work.scope}</dd>
+                          <dt className="text-slate-400">運営</dt><dd className="m-0 text-slate-300">{work.operator}</dd>
+                          <dt className="text-slate-400">当社の担当</dt><dd className="m-0 text-slate-300">{work.scope}</dd>
                         </dl>
                         <div className="flex flex-wrap gap-2">
                           {work.tech.slice(0, 4).map(t => (
-                            <span key={t} className="bg-white/5 border border-white/10 text-slate-400 text-[11px] font-bold px-3 py-1.5 rounded-full font-en">
+                            <span key={t} className="bg-white/5 border border-white/10 text-slate-400 text-xs font-bold px-3 py-1.5 rounded-full font-en">
                               {t}
                             </span>
                           ))}

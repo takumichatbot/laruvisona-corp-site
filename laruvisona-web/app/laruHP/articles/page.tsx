@@ -68,13 +68,13 @@ export default function ArticlesPage() {
                 <h2 className="text-white text-xl font-black leading-snug text-center"><Phrase>{featured.title}</Phrase></h2>
               </div>
               <div className="p-6">
-                <div className="flex items-center gap-3 mb-3">
-                  <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${CATEGORY_COLORS[featured.category] ?? 'bg-gray-100 text-gray-600'}`}>
+                <div className="flex flex-wrap items-center [&>*]:whitespace-nowrap gap-y-1 gap-x-3 mb-3">
+                  <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${CATEGORY_COLORS[featured.category] ?? 'bg-gray-100 text-gray-600'}`}>
                     {featured.category}
                   </span>
-                  <span className="text-xs text-gray-400">{formatDate(featured.publishedAt)}</span>
-                  <span className="text-xs text-gray-400">更新 {formatDate(featured.updatedAt)}</span>
-                  <span className="text-xs text-gray-400">約{featured.readingTime}分</span>
+                  <span className="text-xs text-gray-500">{formatDate(featured.publishedAt)}</span>
+                  <span className="text-xs text-gray-500">更新 {formatDate(featured.updatedAt)}</span>
+                  <span className="text-xs text-gray-500">約{featured.readingTime}分</span>
                 </div>
                 <p className="text-gray-600 text-sm leading-relaxed mb-4">{featured.description}</p>
                 <span className="text-sky-600 text-sm font-bold group-hover:underline">続きを読む →</span>
@@ -87,21 +87,21 @@ export default function ArticlesPage() {
             {rest.map(article => (
               <Link key={article.slug} href={`https://laruhp.com/articles/${article.slug}`} className="group block">
                 <div className="bg-white rounded-xl border border-gray-200 p-5 hover:border-sky-200 hover:shadow-md transition-all h-full flex flex-col">
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${CATEGORY_COLORS[article.category] ?? 'bg-gray-100 text-gray-600'}`}>
+                  <div className="flex flex-wrap items-center [&>*]:whitespace-nowrap gap-y-1 gap-x-2 mb-3">
+                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${CATEGORY_COLORS[article.category] ?? 'bg-gray-100 text-gray-600'}`}>
                       {article.category}
                     </span>
-                    <span className="text-[10px] text-gray-400">{formatDate(article.publishedAt)}</span>
+                    <span className="text-xs text-gray-500">{formatDate(article.publishedAt)}</span>
                   </div>
                   <h3 className="font-bold text-gray-900 text-sm leading-snug mb-2 flex-1"><Phrase>{article.title}</Phrase></h3>
                   <p className="text-gray-500 text-xs leading-relaxed line-clamp-2 mb-3">{article.description}</p>
                   <div className="flex items-center justify-between mt-auto">
                     <div className="flex gap-1.5 flex-wrap">
                       {article.tags.slice(0, 2).map(t => (
-                        <span key={t} className="text-[9px] bg-gray-100 text-gray-500 px-2 py-0.5 rounded">{t}</span>
+                        <span key={t} className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded">{t}</span>
                       ))}
                     </div>
-                    <span className="text-xs text-gray-400">約{article.readingTime}分</span>
+                    <span className="text-xs text-gray-500">約{article.readingTime}分</span>
                   </div>
                 </div>
               </Link>

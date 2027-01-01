@@ -176,7 +176,7 @@
   margin-top: 28px;
 }
 .lp-price-hint {
-  font-size: 11px;
+  font-size: 13px;
   color: #778197;
   margin-top: 17px;
 }
@@ -205,7 +205,7 @@
   font-size: 12px;
   font-weight: 650;
   padding: 10px 22px;
-  color: #63718c;
+  color: #525f7a;
   border: 1px solid transparent;
   transition: background 0.2s;
 }
@@ -317,7 +317,7 @@
   border: 1px solid #d6dff5;
   padding: 8px 13px;
   border-radius: 0 8px 8px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .lp-showcase-caption {
   max-width: 720px;
@@ -334,7 +334,7 @@
 }
 .lp-showcase-caption p span {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   color: #79849c;
   font-weight: 400;
   margin-bottom: 3px;
@@ -350,23 +350,23 @@
 }
 .lp-example-note {
   text-align: center;
-  font-size: 10px;
+  font-size: 12px;
   color: #7a8497;
   margin-top: 24px;
 }
 .lp-section-label {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   display: flex;
   align-items: center;
   gap: 16px;
-  color: #65738d;
+  color: #536079;
   margin-bottom: 25px;
 }
 .lp-section-label > span {
   font-family: var(--font-brand), sans-serif;
-  color: #5b70d9;
-  font-size: 11px;
+  color: #4a5ed0;
+  font-size: 12px;
 }
 .lhp-landing h2 {
   font-size: clamp(28px, 3.2vw, 43px);
@@ -414,7 +414,7 @@
 .lp-process-line b {
   font-family: var(--font-brand), sans-serif;
   font-weight: 400;
-  color: #8999c3;
+  color: #56679b;
 }
 .lp-experience {
   background: #edf1fb;
@@ -436,9 +436,9 @@
   display: flex;
   align-items: center;
   gap: 13px;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.9;
-  color: #6a7897;
+  color: #52607e;
   padding-block: 25px;
 }
 .lp-demo-surface {
@@ -478,7 +478,7 @@
   padding: 10px 20px;
   background: #fafcff;
   color: #77859e;
-  font-size: 10px;
+  font-size: 12px;
 }
 .lp-studio-top > span {
   display: flex;
@@ -553,7 +553,7 @@
 }
 .lp-after-grid article > span {
   display: block;
-  font-size: 10px;
+  font-size: 13px;
   color: #8492ad;
   margin-top: 18px;
 }
@@ -595,14 +595,14 @@
   font-weight: 750;
 }
 .lp-plan-heading > span {
-  font-size: 10px;
+  font-size: 12px;
   color: #4d64d8;
   background: #eff2ff;
   padding: 2px 7px;
   border-radius: 4px;
 }
 .lp-plan-lead {
-  font-size: 11px;
+  font-size: 13px;
   color: #7c88a1;
   margin: 10px 0 24px;
   min-height: 38px;
@@ -659,7 +659,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 11px;
+  font-size: 13px;
   color: #61718d;
 }
 .lp-plan li svg {
@@ -667,7 +667,7 @@
 }
 .lp-contract {
   margin-top: 25px;
-  font-size: 11px;
+  font-size: 13px;
   color: #7a86a0;
   line-height: 2;
 }
@@ -727,7 +727,7 @@
   isolation: isolate;
 }
 .lp-final .lp-section-label {
-  color: #d0d8ff;
+  color: #e6ebff;
   justify-content: center;
 }
 .lp-final h2 {
@@ -737,7 +737,7 @@
 }
 .lp-final > p:not(.lp-section-label) {
   font-size: 13px;
-  color: #d2dbff;
+  color: #e6ebff;
   line-height: 2.1;
   margin: 22px 0 30px;
 }
@@ -748,9 +748,9 @@
 }
 .lp-final-note {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   margin-top: 20px;
-  color: #c4ceff;
+  color: #e3e8ff;
 }
 .lp-final-lines {
   position: absolute;
@@ -781,15 +781,15 @@
   gap: 30px;
 }
 .lp-footer p {
-  font-size: 10px;
-  color: #8a95a9;
+  font-size: 12px;
+  color: #5c687e;
   margin-top: 7px;
 }
 .lp-footer nav {
   display: flex;
   gap: 22px;
   flex-wrap: wrap;
-  font-size: 10px;
+  font-size: 13px;
   color: #718098;
 }
 .lp-footer nav a {
@@ -799,8 +799,8 @@
 }
 .lp-footer small {
   width: 100%;
-  font-size: 10px;
-  color: #9aa5b6;
+  font-size: 12px;
+  color: #616d83;
 }
 .lp-desktop-break {
   display: initial;
@@ -859,11 +859,11 @@
     gap: 14px;
   }
   .lp-login {
-    font-size: 10px;
+    font-size: 13px;
   }
   .lp-button-small {
     padding: 9px 12px;
-    font-size: 10px;
+    font-size: 13px;
     gap: 8px;
   }
   .lp-container {
@@ -874,7 +874,7 @@
     padding-bottom: 42px;
   }
   .lp-eyebrow {
-    font-size: 9px;
+    font-size: 12px;
     gap: 6px;
     letter-spacing: 0;
   }
@@ -885,7 +885,7 @@
     letter-spacing: -0.07em;
   }
   .lp-hero-lead {
-    font-size: 11px;
+    font-size: 14px;
     line-height: 2;
   }
   .lp-hero-actions {
@@ -901,10 +901,10 @@
   }
   .lp-hero-actions .lp-text-link {
     min-height: 38px;
-    font-size: 11px;
+    font-size: 13px;
   }
   .lp-price-hint {
-    font-size: 9px;
+    font-size: 13px;
     margin-top: 8px;
   }
   .lp-price-hint b {
@@ -921,7 +921,7 @@
     padding: 0 12px;
   }
   .lp-industry-tabs button {
-    font-size: 10px;
+    font-size: 12px;
     padding: 9px 10px;
     min-height: 44px;
   }
@@ -960,10 +960,10 @@
   .lp-stage-label {
     right: 5%;
     bottom: 8%;
-    font-size: 9px;
+    font-size: 12px;
   }
   .lp-stage-label > span {
-    font-size: 8px;
+    font-size: 12px;
     padding: 5px 8px;
   }
   .lp-stage-label > svg {
@@ -977,14 +977,14 @@
     font-size: 12px;
   }
   .lp-showcase-caption p span {
-    font-size: 9px;
+    font-size: 12px;
   }
   .lp-showcase-caption a {
-    font-size: 10px;
+    font-size: 12px;
     gap: 7px;
   }
   .lp-example-note {
-    font-size: 8px;
+    font-size: 12px;
     margin: 14px 18px 0;
     line-height: 1.7;
   }
@@ -992,7 +992,7 @@
     padding-block: 64px;
   }
   .lp-section-label {
-    font-size: 10px;
+    font-size: 12px;
     margin-bottom: 20px;
     gap: 12px;
   }
@@ -1011,25 +1011,23 @@
     font-size: 12px;
     line-height: 2.1;
   }
+  /* スマホ：3 つを縦に。横に 3 つ並べると、字を読める大きさにしたとき、言葉の途中で折れる */
   .lp-process-line {
     margin-top: 30px;
-    padding-top: 23px;
-    gap: 5px;
+    padding-top: 20px;
+    flex-direction: column;
     align-items: flex-start;
+    gap: 12px;
   }
   .lp-process-line > span {
-    display: block;
-    font-size: 10px;
-    max-width: 90px;
+    font-size: 15px;
+    gap: 14px;
   }
   .lp-process-line b {
-    display: block;
-    margin-bottom: 6px;
-    font-size: 10px;
+    font-size: 13px;
   }
   .lp-process-line > svg {
-    width: 13px;
-    margin-top: 18px;
+    display: none;
   }
   .lp-experience {
     padding-block: 60px;
@@ -1045,7 +1043,7 @@
   }
   .lp-demo-note {
     padding: 18px 0;
-    font-size: 10px;
+    font-size: 13px;
   }
   .lp-experience-copy > .lp-text-link {
     display: none;
@@ -1071,7 +1069,7 @@
   .lp-studio-top {
     min-height: 36px;
     padding: 8px 10px;
-    font-size: 8px;
+    font-size: 12px;
   }
   .lp-studio-top > span:last-child {
     font-size: 7px;
@@ -1097,7 +1095,7 @@
     margin-bottom: 5px;
   }
   .lp-features p {
-    font-size: 11px;
+    font-size: 14px;
     line-height: 1.9;
   }
   .lp-after {
@@ -1128,7 +1126,7 @@
     font-size: 12px;
   }
   .lp-after-grid article > span {
-    font-size: 9px;
+    font-size: 13px;
     margin-top: 10px;
   }
   .lp-pricing {
@@ -1155,10 +1153,10 @@
     margin-top: 20px;
   }
   .lp-plan li {
-    font-size: 11px;
+    font-size: 13px;
   }
   .lp-contract {
-    font-size: 10px;
+    font-size: 13px;
     line-height: 2;
   }
   .lp-faq {
@@ -1172,7 +1170,7 @@
     font-size: 27px;
   }
   .lp-faq > div > p:not(.lp-section-label) {
-    font-size: 11px;
+    font-size: 14px;
     margin-top: 12px;
   }
   .lp-faq summary {
@@ -1180,7 +1178,7 @@
     padding: 20px 0;
   }
   .lp-faq details > p {
-    font-size: 11px;
+    font-size: 14px;
   }
   .lp-final {
     padding-block: 58px;
@@ -1192,7 +1190,7 @@
     display: initial;
   }
   .lp-final > p:not(.lp-section-label) {
-    font-size: 11px;
+    font-size: 14px;
     margin: 18px 0 25px;
   }
   .lp-final .lp-button {
@@ -1201,7 +1199,7 @@
     min-height: 52px;
   }
   .lp-final-note {
-    font-size: 8px;
+    font-size: 12px;
   }
   .lp-footer {
     padding-block: 32px 22px;
@@ -1209,13 +1207,13 @@
   }
   .lp-footer nav {
     gap: 15px;
-    font-size: 9px;
+    font-size: 13px;
   }
   .lp-footer nav a {
     min-height: 35px;
   }
   .lp-footer small {
-    font-size: 9px;
+    font-size: 12px;
   }
   .lp-desktop-break {
     display: none;
@@ -1235,20 +1233,20 @@
     padding: 0 12px;
   }
   .lp-eyebrow {
-    font-size: 8px;
+    font-size: 12px;
   }
   .lp-hero h1 {
     font-size: 28px;
   }
   .lp-industry-tabs button {
     padding: 9px 7px;
-    font-size: 9px;
+    font-size: 12px;
   }
   .lp-showcase-caption p {
-    font-size: 11px;
+    font-size: 13px;
   }
   .lp-showcase-caption a {
-    font-size: 9px;
+    font-size: 12px;
   }
   .lp-stage-label {
     display: none;
@@ -1286,10 +1284,10 @@
 .lp-samples img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px #dfe4ec, 0 18px 40px -22px rgba(21, 33, 58, .35); transition: transform .35s cubic-bezier(.2, .7, .2, 1); }
 .lp-samples a:hover img { transform: translateY(-4px); }
 .lp-samples a > span, .lp-samples strong { display: block; }
-.lp-sample-kind { margin-top: 14px; font-size: 11px; color: #5f6d87; }
+.lp-sample-kind { margin-top: 14px; font-size: 12px; color: #5f6d87; }
 .lp-samples strong { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 16px; }
 .lp-sample-does { margin-top: 4px; font-size: 12px; line-height: 1.7; color: #45536e; }
-.lp-samples > p { margin-top: 18px; font-size: 11px; color: #5f6d87; }
+.lp-samples > p { margin-top: 18px; font-size: 13px; color: #5f6d87; }
 @media (max-width: 760px) {
   .lp-samples { margin-top: 32px; }
   .lp-samples h3 span { display: block; margin: 2px 0 0; font-size: 12px; }
@@ -1326,6 +1324,7 @@
   background: #07111f;
   color: #fff;
 }
+.lp-guide-links .lp-section-label { color: #a9bad3; }
 .lp-guide-links h3 { margin-top: 14px; font-size: clamp(24px, 3vw, 40px); letter-spacing: -.04em; line-height: 1.35; }
 .lp-guide-links > div:last-child { display: grid; }
 .lp-guide-links a {
@@ -1339,12 +1338,12 @@
   font-size: 13px;
   line-height: 1.6;
 }
-.lp-guide-links a span { color: #8da1bd; font-size: 10px; }
+.lp-guide-links a span { color: #8da1bd; font-size: 12px; }
 .lp-guide-links .lp-guide-all { grid-template-columns: 1fr auto; color: #8ed2f5; }
 @media (max-width: 760px) {
   .lp-discover { padding-top: 78px; padding-bottom: 78px; }
   .lp-industry-links { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 34px; }
-  .lp-industry-links a, .lp-industry-links a:nth-child(3n + 2) { padding: 14px 8px 14px 0; font-size: 11px; }
+  .lp-industry-links a, .lp-industry-links a:nth-child(3n + 2) { padding: 14px 8px 14px 0; font-size: 13px; }
   .lp-industry-links a:nth-child(even) { padding-left: 12px; }
   .lp-guide-links { grid-template-columns: 1fr; gap: 28px; margin-top: 58px; padding: 28px 22px; }
   .lp-guide-links a { grid-template-columns: 1fr auto; gap: 10px; font-size: 12px; }
@@ -1366,7 +1365,7 @@
   }
   .lp-eyebrow {
     justify-content: flex-start;
-    font-size: 10px;
+    font-size: 12px;
   }
   .lp-hero h1 {
     font-size: clamp(40px, 3.7vw, 61px);
@@ -1388,10 +1387,10 @@
     padding: 15px 20px;
   }
   .lp-hero-actions .lp-text-link {
-    font-size: 11px;
+    font-size: 13px;
   }
   .lp-price-hint {
-    font-size: 10px;
+    font-size: 13px;
   }
   .lp-price-hint > span {
     display: block;
@@ -1417,7 +1416,7 @@
     right: -7%;
   }
   .lp-industry-tabs button {
-    font-size: 10px;
+    font-size: 12px;
     padding: 10px 14px;
   }
   .lp-showcase-caption {
@@ -1427,14 +1426,14 @@
     font-size: 13px;
   }
   .lp-showcase-caption a {
-    font-size: 10px;
+    font-size: 12px;
   }
   .lp-stage-label {
     right: 0;
     bottom: 8%;
   }
   .lp-example-note {
-    font-size: 8px;
+    font-size: 12px;
   }
   .lp-stage-orbit {
     inset: 15% -10% -10%;
@@ -1457,7 +1456,7 @@
 .lp-price-hint,
 .lp-example-note,
 .lp-footer nav {
-  color: #63718c;
+  color: #525f7a;
 }
 .lp-after .lp-section-heading > p {
   color: #abb7ce;
@@ -1575,7 +1574,7 @@
   border: 1px solid #b4c2ff40;
   background: #b4c2ff1f;
   color: #dbe1ff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 750;
 }
 .lp-reach-separate .lp-reach-badge {
@@ -1630,3 +1629,13 @@
     font-size: 17px;
   }
 }
+
+/* 読む文は 14px から、名札・注記は 12px から（2027-01-02）。前は、スマホで文字の 3 割が 12px より小さく、契約の決まりも 10px だった */
+@media (max-width: 760px) {
+  .lhp-landing .lp-cinema .lp-hero-lead { font-size: 15px; }
+  .lhp-landing :is(.lp-introduction-grid > p, .lp-experience-copy > p, .lp-section-heading > p, .lp-features p, .lp-after-grid article > p, .lp-reach-head > p, .lp-reach-copy > p:not(.lp-reach-note), .lp-plan-lead, .lp-plan li, .lp-faq details > p, .lp-faq summary, .lp-guide-links a) { font-size: 14px; }
+  .lhp-landing :is(.lp-reach-note, .lp-reach-plan > span, .lp-plan-annual) { font-size: 13px; }
+  .lhp-landing :is(.lp-example-note, .lp-final-note, .lp-contract > a) { text-wrap: balance; }
+}
+.lhp-landing :is(.lp-price-hint > span, .lp-reach-plan > span, .lp-plan-annual) { font-size: 13px; }
+.lhp-landing .lp-faq details > p { font-size: 14px; }

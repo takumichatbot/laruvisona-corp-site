@@ -420,7 +420,7 @@ export default function ServicesPage() {
                 </div>
               ))}
             </div>
-            <p className="text-slate-500 text-xs mt-8 max-w-2xl leading-relaxed">
+            <p className="text-slate-400 text-xs mt-8 max-w-2xl leading-relaxed">
               どれも、公開した時点では誰にも見えません。使われはじめて、しばらく経ってから出てきます。
               自分のサービスで一度踏んでいるかどうかは、設計の段階から差が出ます。
             </p>
@@ -458,7 +458,7 @@ export default function ServicesPage() {
                       長いサービス名に押されてカード外へはみ出す（実測 375/320/390px）。縦積みで解消する。 */}
                   <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-4 mb-4">
                     <div className="min-w-0">
-                      <span className="text-slate-500 font-en font-bold text-xs tracking-widest">{s.no}</span>
+                      <span className="text-slate-400 font-en font-bold text-xs tracking-widest">{s.no}</span>
                       <h3 className="text-xl font-bold mt-1 break-words"><Phrase>{s.title}</Phrase></h3>
                     </div>
                     <div className="sm:text-right">
@@ -478,7 +478,7 @@ export default function ServicesPage() {
                     ))}
                   </ul>
                   {s.note && (
-                    <p className="text-slate-500 text-xs leading-relaxed border-t border-white/5 pt-3">{s.note}</p>
+                    <p className="text-slate-400 text-xs leading-relaxed border-t border-white/5 pt-3">{s.note}</p>
                   )}
                 </div>
               ))}
@@ -548,7 +548,7 @@ export default function ServicesPage() {
               </Link>
             </div>
             <div>
-              <p className="text-slate-500 text-xs font-bold tracking-widest mb-3">対応範囲</p>
+              <p className="text-slate-400 text-xs font-bold tracking-widest mb-3">対応範囲</p>
               <div className="flex flex-wrap gap-2">
                 {SCOPE.map(x => (
                   <span key={x} className="bg-white/5 border border-white/10 text-slate-300 text-xs font-bold px-3.5 py-1.5 rounded-full">
@@ -582,7 +582,7 @@ export default function ServicesPage() {
                   <p className="text-slate-300 text-sm leading-relaxed flex-grow mb-5">{b.desc}</p>
                   <div className="flex flex-wrap gap-1.5 mb-5">
                     {b.tags.map(t => (
-                      <span key={t} className="bg-white/5 text-slate-400 text-[10px] font-bold px-2.5 py-1 rounded-full font-en">{t}</span>
+                      <span key={t} className="bg-white/5 text-slate-400 text-xs font-bold px-2.5 py-1 rounded-full font-en">{t}</span>
                     ))}
                   </div>
                   {b.link && (
@@ -617,7 +617,7 @@ export default function ServicesPage() {
               <div className={`grid gap-5 ${CASE_STUDIES.length > 1 ? 'md:grid-cols-2' : ''}`}>
                 {CASE_STUDIES.map(c => (
                   <div key={c.company} className="bg-[#0f172a] border border-white/5 rounded-2xl p-7 flex flex-col">
-                    <span className="self-start text-blue-400 text-[10px] font-bold tracking-[0.2em] border border-blue-400/30 rounded-full px-3 py-1 mb-4">
+                    <span className="self-start text-blue-400 text-xs font-bold tracking-[0.2em] border border-blue-400/30 rounded-full px-3 py-1 mb-4">
                       {c.product}
                     </span>
                     <h3 className="text-xl font-bold mb-2">{c.company}</h3>
@@ -629,12 +629,12 @@ export default function ServicesPage() {
                           <div key={m.label} className="rounded-xl border border-blue-400/20 bg-blue-500/5 px-4 py-3.5">
                             <dt className="text-slate-400 text-xs">{m.label}</dt>
                             <dd className="m-0 mt-1 text-xl font-bold text-white">{m.value}</dd>
-                            <dd className="m-0 mt-1.5 text-[11px] leading-relaxed text-slate-500">測り方：{m.how}</dd>
+                            <dd className="m-0 mt-1.5 text-xs leading-relaxed text-slate-400">測り方：{m.how}</dd>
                           </div>
                         ))}
                       </dl>
                     )}
-                    <span className="mt-auto pt-5 text-slate-500 text-[11px]">{c.area}</span>
+                    <span className="mt-auto pt-5 text-slate-400 text-xs">{c.area}</span>
                   </div>
                 ))}
               </div>
@@ -657,7 +657,7 @@ export default function ServicesPage() {
                 <div key={p.step} className="bg-[#0f172a] border border-white/5 rounded-2xl p-6 flex flex-col">
                   <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
                     <span className="text-blue-400 font-en font-bold text-sm tracking-widest">{p.step}</span>
-                    {p.note && <span className="shrink-0 text-emerald-400 text-[10px] font-bold border border-emerald-400/30 rounded-full px-2 py-0.5">{p.note}</span>}
+                    {p.note && <span className="shrink-0 text-emerald-400 text-xs font-bold border border-emerald-400/30 rounded-full px-2 py-0.5">{p.note}</span>}
                   </div>
                   <h3 className="font-bold text-lg mb-2"><Phrase>{p.title}</Phrase></h3>
                   <p className="text-slate-400 text-xs leading-relaxed">{p.desc}</p>

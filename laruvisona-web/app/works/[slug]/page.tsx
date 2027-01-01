@@ -56,17 +56,17 @@ export default async function WorkDetailPage({ params }: { params: Promise<{ slu
       <main className="pt-32 pb-24 px-6">
         <div className="container mx-auto max-w-4xl">
           {/* Breadcrumb */}
-          <Link href="/works" className="inline-flex items-center gap-2 text-slate-500 hover:text-slate-300 text-xs font-bold tracking-widest transition-colors mb-10">
+          <Link href="/works" className="inline-flex items-center gap-2 text-slate-400 hover:text-slate-300 text-xs font-bold tracking-widest transition-colors mb-10">
             ← WORKS 一覧へ戻る
           </Link>
 
           {/* Hero */}
           <div className="mb-14">
-            <div className={`inline-flex items-center border text-[10px] font-bold px-3 py-1 rounded-full tracking-widest mb-6 ${accent.chip}`}>
+            <div className={`inline-flex items-center border text-xs font-bold px-3 py-1 rounded-full tracking-widest mb-6 ${accent.chip}`}>
               {work.category}
             </div>
             {work.placeholder && (
-              <span className="ml-2 inline-flex items-center bg-white/5 border border-white/10 text-slate-400 text-[10px] font-bold px-3 py-1 rounded-full tracking-widest mb-6">
+              <span className="ml-2 inline-flex items-center bg-white/5 border border-white/10 text-slate-400 text-xs font-bold px-3 py-1 rounded-full tracking-widest mb-6">
                 詳細準備中
               </span>
             )}
@@ -84,7 +84,7 @@ export default async function WorkDetailPage({ params }: { params: Promise<{ slu
             <dl className="mt-7 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] text-sm leading-relaxed">
               {[['区分', WORK_KIND[work.kind].role], ['運営', work.operator], ['当社の担当', work.scope]].map(([k, v]) => (
                 <div key={k} className="grid gap-1 border-b border-white/5 px-5 py-3.5 last:border-b-0 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:gap-4">
-                  <dt className="text-slate-500">{k}</dt><dd className="m-0 text-slate-200">{v}</dd>
+                  <dt className="text-slate-400">{k}</dt><dd className="m-0 text-slate-200">{v}</dd>
                 </div>
               ))}
             </dl>
@@ -147,7 +147,7 @@ export default async function WorkDetailPage({ params }: { params: Promise<{ slu
                       sizes="(max-width: 640px) 100vw, 50vw"
                     />
                   </div>
-                  <figcaption className="mt-2 text-[11px] text-slate-500">{shot.caption}</figcaption>
+                  <figcaption className="mt-2 text-xs text-slate-400">{shot.caption}</figcaption>
                 </figure>
               ))}
             </div>

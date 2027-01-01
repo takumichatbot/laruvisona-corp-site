@@ -320,7 +320,7 @@
   align-items: center;
   gap: 22px;
   writing-mode: vertical-rl;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.19em;
   color: #90a8b6;
 }
@@ -337,7 +337,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.13em;
   color: #7b929f;
   border-top: 1px solid #7896a52b;
@@ -386,7 +386,7 @@
   border-bottom: 1px solid #cadce812;
 }
 .lv-product-ribbon p {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.8;
   letter-spacing: 0.08em;
   color: #91a7b5;
@@ -410,7 +410,7 @@
 }
 .lv-product-ribbon sup {
   font-family: monospace;
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0;
   color: #688697;
 }
@@ -434,12 +434,12 @@
   gap: 20px;
 }
 .lv-index {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.15em;
   font-weight: 500;
 }
 .lv-small-note {
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   opacity: 0.64;
 }
@@ -481,7 +481,7 @@
   padding: 25px 20px 23px;
   border: 0;
   background: transparent;
-  color: #788891;
+  color: #55666f;
   transition:
     background 0.3s,
     color 0.3s;
@@ -508,7 +508,7 @@
   bottom: -1px;
 }
 .lv-tab-number {
-  font-size: 10px;
+  font-size: 12px;
   font-family: monospace;
   align-self: start;
   padding-top: 5px;
@@ -521,7 +521,7 @@
 }
 .lv-tab-label {
   grid-column: 2;
-  font-size: 10px;
+  font-size: 12px;
 }
 .lv-tab-plus {
   position: absolute;
@@ -638,9 +638,9 @@
   bottom: 20px;
   left: 25px;
   right: 25px;
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.04em;
-  color: #526b77;
+  color: #496270;
 }
 .lv-product-copy {
   padding: 60px 42px;
@@ -650,12 +650,12 @@
   justify-content: center;
 }
 .lv-pill {
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   border: 1px solid #92a3ab;
   padding: 6px 9px;
   border-radius: 2px;
-  color: #607781;
+  color: #4e6671;
   margin-bottom: 25px;
 }
 .lv-product-copy h3 {
@@ -678,11 +678,11 @@
   margin-top: 21px;
 }
 .lv-tags span {
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.03em;
   background: #dce4e6;
   padding: 6px 9px;
-  color: #526b77;
+  color: #496270;
 }
 .lv-text-link {
   display: inline-flex;
@@ -757,7 +757,7 @@
 }
 .lv-user-product {
   align-self: flex-start;
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   color: #46707f;
   border: 1px solid #46707f4d;
@@ -783,9 +783,9 @@
 .lv-user-place {
   margin-top: auto;
   padding-top: 8px;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.05em;
-  color: #6d848f;
+  color: #50666f;
 }
 .lv-concepts {
   background: #08121b;
@@ -828,7 +828,7 @@
   border-bottom-color: #a5d9f2;
 }
 .lv-concept-picker button > span {
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.03em;
   font-family: monospace;
 }
@@ -882,7 +882,7 @@
 }
 .lv-concept-nav > span:last-child {
   font-family: var(--font-jp-system);
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   border: 1px solid #ffffff70;
   padding: 6px 10px;
@@ -904,7 +904,7 @@
   line-height: 1.6;
 }
 .lv-concept-title p {
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: 0.17em;
   margin-top: 25px;
   line-height: 1.8;
@@ -928,7 +928,7 @@
   display: flex;
   justify-content: space-between;
   z-index: 2;
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   border-top: 1px solid #ffffff50;
   padding-top: 15px;
@@ -946,7 +946,7 @@
   max-width: 44em;
 }
 .lv-concept-caption > div > span {
-  font-size: 9px;
+  font-size: 12px;
   color: #718c9e;
   display: block;
   margin-top: 10px;
@@ -956,7 +956,7 @@
   flex-shrink: 0;
 }
 .lv-disclosure {
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.9;
   color: #8295a1;
   margin-top: 30px !important;
@@ -992,7 +992,7 @@
   align-self: flex-start;
   padding-top: 7px;
   font: 12px monospace;
-  color: #718892;
+  color: #52666f;
 }
 .lv-service h3 {
   font-size: clamp(24px, 2.8vw, 39px);
@@ -1003,7 +1003,7 @@
 .lv-service summary p {
   font-size: 12px;
   margin-top: 14px;
-  color: #637b88;
+  color: #4d6570;
   letter-spacing: 0.04em;
 }
 .lv-service-plus {
@@ -1061,7 +1061,7 @@
 }
 .lv-partnership > div > span {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   margin-top: 27px;
   line-height: 2;
   color: #436373;
@@ -1069,7 +1069,7 @@
 .lv-partnership i {
   font-style: normal;
   margin: 0 10px;
-  color: #97adb6;
+  color: #5f7883;
 }
 .lv-contact {
   position: relative;
@@ -1111,7 +1111,7 @@
   display: flex;
   align-items: center;
   gap: 25px;
-  font-size: 11px;
+  font-size: 13px;
   margin-top: 18px;
   width: max-content;
   min-height: 40px;
@@ -1133,7 +1133,7 @@
 }
 .lv-company dl {
   margin: 0;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.9;
   color: #acbfcb;
   display: grid;
@@ -1145,7 +1145,7 @@
   gap: 20px;
 }
 .lv-company dt {
-  color: #607d91;
+  color: #7b98ab;
 }
 .lv-company dd {
   margin: 0;
@@ -1157,7 +1157,7 @@
   gap: 35px;
   align-items: center;
   border-top: 1px solid #a3c3d519;
-  font-size: 9px;
+  font-size: 13px;
   letter-spacing: 0.01em;
   color: #829bad;
 }
@@ -1205,7 +1205,7 @@
     padding: 35px 27px;
   }
   .lv-tab-label {
-    font-size: 9px;
+    font-size: 12px;
   }
   .lv-product-tabs button {
     padding-left: 12px;
@@ -1287,7 +1287,7 @@
     min-width: 91px;
     min-height: 36px;
     gap: 12px;
-    font-size: 10px;
+    font-size: 13px;
   }
   .lv-header-contact svg {
     width: 18px;
@@ -1350,7 +1350,7 @@
     width: 100%;
   }
   .lv-eyebrow {
-    font-size: 9px;
+    font-size: 12px;
     letter-spacing: 0.15em;
     margin-bottom: 28px !important;
   }
@@ -1388,7 +1388,7 @@
     gap: 35px;
   }
   .lv-hero-secondary {
-    font-size: 10px;
+    font-size: 13px;
     gap: 20px;
     min-height: 44px;
   }
@@ -1400,7 +1400,7 @@
     right: 25px;
     bottom: 25px;
     padding-top: 18px;
-    font-size: 8px;
+    font-size: 12px;
     letter-spacing: 0.015em;
   }
   .lv-hero-foot > span:last-child {
@@ -1429,14 +1429,14 @@
     display: flex;
     gap: 12px;
     align-items: center;
-    font-size: 9px;
+    font-size: 12px;
     margin-bottom: 16px;
   }
   .lv-product-ribbon > p br {
     display: none;
   }
   .lv-product-ribbon > p strong {
-    font-size: 10px;
+    font-size: 12px;
   }
   .lv-product-ribbon a {
     font-size: 23px;
@@ -1444,7 +1444,7 @@
     gap: 12px;
   }
   .lv-product-ribbon sup {
-    font-size: 8px;
+    font-size: 12px;
   }
   .lv-products,
   .lv-concepts,
@@ -1457,7 +1457,7 @@
     padding-top: 16px;
   }
   .lv-index {
-    font-size: 9px;
+    font-size: 12px;
     letter-spacing: 0.1em;
   }
   .lv-small-note {
@@ -1474,7 +1474,7 @@
     letter-spacing: -0.06em;
   }
   .lv-section-heading > p {
-    font-size: 11px;
+    font-size: 13px;
     line-height: 2;
     margin-top: 19px;
   }
@@ -1504,16 +1504,17 @@
     font-size: 21px;
   }
   .lv-tab-number {
-    font-size: 8px;
+    font-size: 12px;
     padding-top: 5px;
   }
   .lv-tab-label {
-    font-size: 9px;
+    font-size: 12px;
   }
   .lv-tab-plus {
     font-size: 17px;
-    right: 12px;
-    bottom: 15px;
+    right: 10px;
+    top: 12px;
+    bottom: auto;
   }
   .lv-product-panel {
     display: flex;
@@ -1544,7 +1545,7 @@
   }
   .lv-pill {
     margin-bottom: 18px;
-    font-size: 8px;
+    font-size: 12px;
   }
   .lv-product-copy .lv-text-link {
     margin-top: 23px;
@@ -1555,7 +1556,7 @@
     top: 15px;
   }
   .lv-art-note {
-    font-size: 8px;
+    font-size: 12px;
     bottom: 14px;
     left: 18px;
   }
@@ -1582,7 +1583,8 @@
     gap: 7px;
   }
   .lv-concept-picker button {
-    font-size: 10px;
+    font-size: 12px;
+    letter-spacing: 0;
     gap: 5px;
     min-height: 56px;
     padding: 9px 4px;
@@ -1594,7 +1596,7 @@
     display: none;
   }
   .lv-concept-picker button > span {
-    font-size: 8px;
+    font-size: 12px;
   }
   .lv-concept-frame {
     height: 470px;
@@ -1602,12 +1604,12 @@
   }
   .lv-concept-nav {
     top: 21px;
-    font-size: 11px;
+    font-size: 13px;
     left: 7%;
     right: 7%;
   }
   .lv-concept-nav > span:last-child {
-    font-size: 7px;
+    font-size: 12px;
     padding: 5px 7px;
   }
   .lv-concept-title {
@@ -1620,7 +1622,7 @@
     letter-spacing: 0.1em;
   }
   .lv-concept-title p {
-    font-size: 9px;
+    font-size: 13px;
     letter-spacing: 0.06em;
     max-width: 20em;
     margin-top: 20px;
@@ -1640,7 +1642,7 @@
     object-position: 58% center;
   }
   .lv-concept-bottom {
-    font-size: 8px;
+    font-size: 12px;
     bottom: 20px;
     left: 7%;
     right: 7%;
@@ -1657,15 +1659,15 @@
     line-height: 2;
   }
   .lv-concept-caption > div > span {
-    font-size: 8px;
+    font-size: 12px;
     line-height: 1.8;
   }
   .lv-concept-caption .lv-text-link {
     margin-top: 16px;
-    font-size: 11px;
+    font-size: 13px;
   }
   .lv-disclosure {
-    font-size: 8px;
+    font-size: 12px;
     margin-top: 22px !important;
   }
   .lv-service summary {
@@ -1674,7 +1676,7 @@
     min-height: 120px;
   }
   .lv-service-number {
-    font-size: 10px;
+    font-size: 12px;
     padding-top: 4px;
   }
   .lv-service h3 {
@@ -1683,7 +1685,7 @@
     line-height: 1.5;
   }
   .lv-service summary p {
-    font-size: 10px;
+    font-size: 13px;
     line-height: 1.8;
     margin-top: 8px;
   }
@@ -1700,7 +1702,7 @@
     font-size: 12px;
   }
   .lv-service-body .lv-tags span {
-    font-size: 8px;
+    font-size: 12px;
   }
   .lv-partnership {
     margin-top: 50px;
@@ -1721,8 +1723,10 @@
     font-size: 12px;
   }
   .lv-partnership > div > span {
-    font-size: 9px;
+    font-size: 13px;
     margin-top: 18px;
+    word-break: keep-all;
+    text-wrap: balance;
   }
   .lv-partnership i {
     margin: 0 4px;
@@ -1746,7 +1750,7 @@
     margin-top: 27px;
   }
   .lv-contact-sub {
-    font-size: 10px;
+    font-size: 13px;
   }
   .lv-contact-glow {
     background: radial-gradient(ellipse at 68% 42%, #315f7933, transparent 65%);
@@ -1757,11 +1761,11 @@
     gap: 35px;
   }
   .lv-company > div > p {
-    font-size: 10px;
+    font-size: 13px;
     margin-top: 18px;
   }
   .lv-company dl {
-    font-size: 10px;
+    font-size: 13px;
     gap: 12px;
   }
   .lv-company dl > div {
@@ -1772,7 +1776,7 @@
     padding: 25px 25px 88px;
     gap: 18px;
     flex-wrap: wrap;
-    font-size: 11px;
+    font-size: 13px;
   }
   .lv-footer nav {
     order: 2;
@@ -1833,7 +1837,7 @@
     font-size: 72px;
   }
   .lv-hero-description {
-    font-size: 11px;
+    font-size: 14px;
   }
   .lv-service h3 {
     font-size: 19px;
@@ -1970,7 +1974,7 @@
 .lv-routes h3 {
   font-size: 12px;
   letter-spacing: 0.08em;
-  color: #607781;
+  color: #4e6671;
   font-weight: 600;
   margin-bottom: 8px;
 }
@@ -2188,4 +2192,18 @@
     padding-left: 20px;
     padding-right: 20px;
   }
+}
+
+/* 読む文は 14px から、名札・注記は 12px から（2027-01-02）。前は、スマホで文字の 3 割が 12px より小さかった */
+@media (max-width: 760px) {
+  .lv-hero-copy .lv-hero-description,
+  .lv-section-heading > p,
+  .lv-product-copy > p,
+  .lv-route-answer > span,
+  .lv-user .lv-user-use,
+  .lv-concept-caption > div > p,
+  .lv-service-body > p,
+  .lv-partnership > div > p,
+  .lv-contact-copy > p:not(.lv-index) { font-size: 14px; }
+  .lv-user .lv-user-field, .lv-products-more > .lv-text-link { font-size: 13px; }
 }

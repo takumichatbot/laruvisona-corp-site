@@ -165,7 +165,7 @@ export default function DevEstimate({ home = false }: { home?: boolean }) {
           {/* スマホ：選んでいるあいだも、金額が見えるように（会社のトップでは、左下の「動きを止める」のボタンに重ならない高さに） */}
           <a href="#estimate-result" className={`sticky ${home ? 'bottom-[76px]' : 'bottom-3'} z-10 flex items-center justify-between gap-3 rounded-xl border border-sky-400/60 bg-[#0b1a33]/95 px-4 py-3 shadow-lg shadow-black/40 backdrop-blur lg:hidden`}>
             <span className="whitespace-nowrap text-xs text-slate-300">目安</span>
-            {main !== null ? <span className="flex items-baseline gap-1 whitespace-nowrap text-lg font-bold text-white">{monthlyOnly && <span className="text-xs">月額</span>}<Money value={taxed(main)} className="" /><span className="text-[11px] font-normal text-slate-300">税込</span></span> : <span className="text-sm font-bold text-white">ご相談のうえで</span>}
+            {main !== null ? <span className="flex items-baseline gap-1 whitespace-nowrap text-lg font-bold text-white">{monthlyOnly && <span className="text-xs">月額</span>}<Money value={taxed(main)} className="" /><span className="text-xs font-normal text-slate-300">税込</span></span> : <span className="text-sm font-bold text-white">ご相談のうえで</span>}
             <span className="whitespace-nowrap text-xs font-bold text-sky-300">くわしく ↓</span>
           </a>
         </div>

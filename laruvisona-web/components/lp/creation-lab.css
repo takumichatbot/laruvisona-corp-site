@@ -23,8 +23,8 @@
   font-weight: 650;
 }
 .cl-heading small {
-  font-size: 10px;
-  color: #728096;
+  font-size: 12px;
+  color: #57647b;
 }
 .cl-industries {
   display: flex;
@@ -53,7 +53,7 @@
 .cl-name,
 .cl-copy label {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
   color: #64718a;
 }
 .cl-name input,
@@ -77,7 +77,7 @@
 .cl-moods button {
   flex: 1;
   min-height: 44px;
-  font-size: 11px;
+  font-size: 13px;
   border: 1px solid #e0e5ef;
   border-radius: 7px;
   white-space: nowrap;
@@ -126,7 +126,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   min-height: 44px;
   color: #4e6288;
 }
@@ -135,7 +135,7 @@
 }
 .cl-copy {
   margin: 0 24px 16px;
-  font-size: 11px;
+  font-size: 13px;
   color: #566783;
 }
 .cl-copy summary {
@@ -207,7 +207,7 @@
   place-items: center;
   height: 320px;
   font-size: 12px;
-  color: #788499;
+  color: #58657b;
 }
 .cl-structure {
   padding: 19px 24px 8px;
@@ -217,9 +217,9 @@
   font-weight: 650;
 }
 .cl-structure p {
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.8;
-  color: #70809a;
+  color: #56647d;
   margin-top: 5px;
 }
 .cl-continue {
@@ -237,8 +237,8 @@
   font-weight: 650;
 }
 .cl-footnote {
-  font-size: 10px !important;
-  color: #7b879a !important;
+  font-size: 13px !important;
+  color: #58657b !important;
   line-height: 1.8 !important;
   padding: 12px 24px 20px !important;
   margin: 0 !important;
@@ -254,7 +254,7 @@
     gap: 5px;
   }
   .cl-heading small {
-    font-size: 9px;
+    font-size: 12px;
   }
   .cl-industries {
     padding: 12px 14px 0;
@@ -277,7 +277,7 @@
     width: 44px;
   }
   .cl-depth {
-    font-size: 10px;
+    font-size: 12px;
   }
   .cl-stage {
     padding: 13px;
@@ -323,11 +323,11 @@
   font-size: 13px;
 }
 .cl-direction-heading span {
-  font-size: 10px;
-  color: #71809a;
+  font-size: 12px;
+  color: #56647d;
 }
 .cl-direction-note {
-  font-size: 11px !important;
+  font-size: 13px !important;
   color: #657691;
   margin: 9px 0 0 !important;
   line-height: 1.7;

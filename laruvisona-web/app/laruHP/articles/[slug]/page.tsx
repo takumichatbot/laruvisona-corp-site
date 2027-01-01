@@ -179,7 +179,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         <div className="max-w-2xl mx-auto">
 
           {/* Breadcrumb */}
-          <nav className="flex items-center gap-2 text-xs text-gray-400 mb-6">
+          <nav className="flex items-center gap-2 text-xs text-gray-500 mb-6">
             <Link href="https://laruhp.com/" className="hover:text-gray-600">LARU HP</Link>
             <span>/</span>
             <Link href="https://laruhp.com/articles" className="hover:text-gray-600">ブログ</Link>
@@ -190,10 +190,10 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           {/* Hero */}
           <div className="mb-8">
             <div className="flex items-center gap-2 mb-3 flex-wrap">
-              <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-sky-100 text-sky-700">{article.category}</span>
-              <span className="text-xs text-gray-400">{formatDate(article.publishedAt)}</span>
-              {article.updatedAt !== article.publishedAt && <span className="text-xs text-gray-400">更新 {formatDate(article.updatedAt)}</span>}
-              <span className="text-xs text-gray-400">約{article.readingTime}分で読める</span>
+              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-sky-100 text-sky-700">{article.category}</span>
+              <span className="text-xs text-gray-500">{formatDate(article.publishedAt)}</span>
+              {article.updatedAt !== article.publishedAt && <span className="text-xs text-gray-500">更新 {formatDate(article.updatedAt)}</span>}
+              <span className="text-xs text-gray-500">約{article.readingTime}分で読める</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-black text-gray-900 leading-tight mb-4"><Phrase>{article.title}</Phrase></h1>
             <p className="text-gray-600 text-sm leading-relaxed bg-white border border-gray-200 rounded-xl p-4">{article.description}</p>
@@ -279,7 +279,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
                         <div className="text-xs font-semibold text-sky-600 mb-0.5">{a.category}</div>
                         <div className="text-sm font-bold text-gray-900 truncate group-hover:text-sky-700 transition-colors">{a.title}</div>
                       </div>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-gray-400 flex-shrink-0"><polyline points="9 18 15 12 9 6"/></svg>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-gray-500 flex-shrink-0"><polyline points="9 18 15 12 9 6"/></svg>
                     </div>
                   </Link>
                 ))}
