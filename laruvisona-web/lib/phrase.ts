@@ -79,16 +79,19 @@ export function phraseCuts(text: string): number[] {
   return [...all].sort((x, y) => x - y);
 }
 
+/** 数字と、すぐ後ろの言葉（「6 箱」「1 個」「90 円」）のあいだの空白では、折らない（折らない空白 U+00A0 に替える） */
+const tied = (c: readonly string[], i: number): boolean => c[i] === ' ' && /[0-9０-９]/.test(c[i - 1] ?? '') && JA.test(c[i + 1] ?? '');
+
 /** 文に、折り返してよい場所の印を入れる。React で組む見出しに使う（style={PHRASE} と一緒に） */
 export function phrased(text: string): string {
-  const cuts = new Set(phraseCuts(text));
-  return cuts.size ? Array.from(text).map((x, i) => (cuts.has(i) ? ZWSP : '') + x).join('') : text;
+  const cuts = new Set(phraseCuts(text)), c = Array.from(text);
+  return c.map((x, i) => (cuts.has(i) ? ZWSP : '') + (tied(c, i) ? '\u00a0' : x)).join('');
 }
 
 /* ── 公開ページの HTML ── */
 const HEAD = /^h[1-4]$/;
 /** これまで word-break:auto-phrase（Chrome だけ）にしていた、短い文（lib/html-export.ts の「和文の折り返し」と同じ並び） */
-const SHORT = /(?:^|\s)(?:lhp-hero-sub|lhp-section-sub|lhp-section-title|lhp-news-title|lhp-slide-text|lhp-slide-title|lhp-price-name|lhp-price-desc|lhp-form-hint)(?:\s|$)/, BOX = /(?:^|\s)(?:lhp-card|lhp-col|lhp-step|lhp-cta)(?:\s|$)/;
+const SHORT = /(?:^|\s)(?:lhp-hero-sub|lhp-section-sub|lhp-section-title|lhp-news-title|lhp-slide-text|lhp-slide-title|lhp-price-name|lhp-price-desc|lhp-form-hint|aff-cell|aff-name)(?:\s|$)/, BOX = /(?:^|\s)(?:lhp-card|lhp-col|lhp-step|lhp-cta)(?:\s|$)/;
 const VOID = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/, RAW = /^(?:script|style|textarea|template|svg|math|select|noscript|title|rt|button)$/;
 /** 文の途中に入る札（ここをまたいでも、1 つの文として切れ目を探す） */
 const INLINE = /^(?:a|b|strong|em|i|u|s|span|small|mark|sub|sup|ruby|font|time|code|label|abbr|del|ins)$/;
@@ -107,10 +110,10 @@ function cutParts(parts: Array<{ text: boolean; raw: string }>): boolean {
     for (const m of q.raw.matchAll(ENTITY)) { push(q.raw.slice(last, m.index)); const one = NAMED[m[0].toLowerCase()] ?? '\u25a1'; chars.push({ c: one, part, raw: m[0] }); last = m.index + m[0].length; }
     push(q.raw.slice(last));
   });
-  const cuts = new Set(phraseCuts(chars.map((x) => x.c).join('')));
-  if (!cuts.size) return false;
+  const line = chars.map((x) => x.c), cuts = new Set(phraseCuts(line.join('')));
+  if (!cuts.size && !line.some((_, i) => tied(line, i))) return false;
   const out = parts.map((q) => (q.text ? '' : q.raw));
-  chars.forEach((x, i) => { out[x.part] += (cuts.has(i) ? ZWSP : '') + x.raw; });
+  chars.forEach((x, i) => { out[x.part] += (cuts.has(i) ? ZWSP : '') + (tied(line, i) ? '&nbsp;' : x.raw); });
   parts.forEach((q, i) => { q.raw = out[i]; });
   return true;
 }

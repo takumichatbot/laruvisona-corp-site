@@ -86,6 +86,9 @@ export function publicPathFromLegacy(pathname: string): string | null {
   const sample = samplePathPublic(pathname);
   if (sample) return sample;
   if (!pathname.startsWith('/laruHP/')) return null;
+  // LARU SEO が書いた記事（lib/laruhp-guide.ts）の、中の住所。会社のドメインで開かれたら、作成ガイドの住所へ
+  const seo = /^\/laruHP\/guide\/article\/([A-Za-z0-9][A-Za-z0-9._-]{0,199})$/.exec(pathname);
+  if (seo) return `/articles/${seo[1]}`;
   const guide = pathname.startsWith('/laruHP/guide/') ? pathname.slice('/laruHP/guide'.length) : '';
   if (guide) return GUIDES.has(guide) ? guide : null;
   const candidate = pathname.slice('/laruHP'.length);
@@ -94,9 +97,10 @@ export function publicPathFromLegacy(pathname: string): string | null {
 }
 
 /** 更新した日。記事を書き直したら、ここも変える（sitemapのlastmodに出る）。 */
-export const LARUHP_SITEMAP_UPDATED = '2026-09-26';
+export const LARUHP_SITEMAP_UPDATED = '2027-01-02';
 
-export function laruHpSitemapXml(lastmod = LARUHP_SITEMAP_UPDATED): string {
+/** more：LARU SEO が書いた記事（lib/laruhp-guide.ts の guideSitemap）。lastmod は、その記事の更新の日時 */
+export function laruHpSitemapXml(lastmod = LARUHP_SITEMAP_UPDATED, more: ReadonlyArray<{ loc: string; lastmod: string }> = []): string {
   // lastmod が無いと、記事を直しても検索側に「見に来てよい」合図が出ない。
   // 会社サイト側（app/sitemap.ts）は出しているので、案内サイト側も揃える。
   const priorityOf = (path: string) =>
@@ -106,5 +110,6 @@ export function laruHpSitemapXml(lastmod = LARUHP_SITEMAP_UPDATED): string {
   const urls = LARUHP_PUBLIC_PATHS
     .map(path => `<url><loc>https://laruhp.com${path}</loc><lastmod>${lastmod}</lastmod><priority>${priorityOf(path)}</priority></url>`)
     .join('');
-  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`;
+  const added = more.map((x) => `<url><loc>${x.loc.replace(/&/g, '&amp;')}</loc>${x.lastmod ? `<lastmod>${x.lastmod}</lastmod>` : ''}<priority>0.7</priority></url>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}${added}</urlset>`;
 }

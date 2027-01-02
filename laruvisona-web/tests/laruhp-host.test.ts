@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 import { proxy } from '../proxy';
 import { isReservedHost } from '../lib/domain';
@@ -15,7 +16,9 @@ test('専用ドメインの入口とクエリをLPへ、wwwは同じパスで正
 test('ログイン・制作は既存origin、APIへの書込みと顧客ページは配信しない', async () => {
   assert.equal((await proxy(req('/laruHP/studio?creation=a'))).headers.get('location'), 'https://laruvisona.jp/laruHP/studio?creation=a');
   assert.equal((await proxy(req('/laruHP/auth/login'))).headers.get('location'), 'https://laruvisona.jp/laruHP/auth/login');
-  for (const path of ['/api/contact', '/hp/other', '/brand', '/missing']) assert.equal((await proxy(req(path))).status, 404);
+  // API とファイルは、空の 404。ほかの無い住所は、行き先の分かる「見つかりませんでした」のページへ（番号は 404）
+  for (const path of ['/api/contact', '/api', '/wp-login.php', '/old/photo.jpg']) { const r = await proxy(req(path)); assert.deepEqual([r.status, r.headers.get('x-middleware-rewrite')], [404, null], path); }
+  for (const path of ['/hp/other', '/brand', '/missing', '/faq/nothing']) { const r = await proxy(req(`${path}?a=1`)); assert.deepEqual([r.status, r.headers.get('x-middleware-rewrite')], [404, 'https://laruhp.com/laruHP/guide/nowhere'], path); }
   assert.equal((await proxy(req('/api/contact', 'laruhp.com', 'POST'))).status, 405);
 });
 test('案内・業種・記事・料金・法的ページは専用ドメインで配信する', async () => {
@@ -89,4 +92,11 @@ test('料金ページは専用ドメインで配信し、会社側の旧URLだ�
   const legacy = await proxy(req('/plans?from=old', 'laruvisona.jp'));
   assert.equal(legacy.status, 308);
   assert.equal(legacy.headers.get('location'), 'https://laruhp.com/plans?from=old');
+});
+
+test('無い住所のページ：検索に載せない・スクリプトが動かなくても読める・トップと主なページへの道がある', () => {
+  const page = readFileSync(new URL('../app/laruHP/guide/nowhere/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /robots: \{ index: false/); assert.doesNotMatch(page, /from 'next\/navigation'/, 'notFound() で出すと、スクリプトが動くまで真っ白');
+  for (const href of ['https://laruhp.com/', 'https://laruhp.com/demo', 'https://laruhp.com/plans', 'https://laruhp.com/faq', 'https://laruhp.com/contact']) assert.ok(page.includes(`'${href}'`) || page.includes(`"${href}"`), href);
+  assert.ok(!LARUHP_PUBLIC_PATHS.includes('/nowhere' as never), 'サイトの地図に載せない');
 });

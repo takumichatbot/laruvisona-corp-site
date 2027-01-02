@@ -30,7 +30,7 @@ test('記事：カード・表・文の中のリンク・PR・計測の画像', 
   assert.match(html, /<a class="aff-btn" href="https:\/\/px\.a8\.net\/svt\/ejp\?a8mat=X\*1\*2&amp;a8ejpredirect=[^"]+" target="_blank" rel="sponsored nofollow noopener" referrerpolicy="no-referrer-when-downgrade" data-aff="[a-z0-9]{8}\.0">お店で見る<\/a><a class="aff-btn aff-btn2" href="https:\/\/amzn\.to\/3xyz"/);
   assert.match(html, /<img class="aff-px" src="https:\/\/www1\.a8\.net\/0\.gif\?a8mat=X" width="1" height="1"/);
   assert.match(html, /この<a class="aff-in"[^>]*>鉢 &lt;b&gt;<\/a><span class="aff-pr aff-pr-in">PR<\/span>/);
-  assert.match(html, /<figcaption>一人分の鉢<\/figcaption>[\s\S]*<th scope="row"><a class="aff-in"[^>]*>粉引きの鉢 15cm<\/a><\/th><td>15cm<\/td>[\s\S]*<th scope="row"><span>前の鉢<\/span><\/th>/);
+  assert.match(html, /<figcaption>一人分の鉢<\/figcaption>[\s\S]*<th scope="row" class="aff-cell"><a class="aff-in"[^>]*>粉引きの鉢 15cm<\/a><\/th><td class="aff-cell">15cm<\/td>[\s\S]*<th scope="row" class="aff-cell"><span>前の鉢<\/span><\/th>/);
   assert.match(html, /<a class="aff-in" href="https:\/\/a\.r10\.to\/h"[^>]*rel="sponsored nofollow noopener"[^>]*>楽天<\/a>/);
   assert.match(html, /<a href="https:\/\/example\.com\/" target="_blank" rel="noopener noreferrer"/);
 });

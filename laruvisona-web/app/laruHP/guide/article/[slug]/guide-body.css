@@ -1,0 +1,50 @@
+/*
+  作成ガイドのうち、LARU SEO が書いた記事の本文。2027-01-03
+  こちらで書いた 25 本（app/laruHP/articles/[slug] の renderMarkdown）と、同じ字の大きさ・間・線・表にそろえる。色は .hv-body の変数（components/laruhp/public.css）。
+  カード・手順・表・よくある質問・目次の形は、larubot の laru-article.css のまま。色だけを、ここで合わせる
+*/
+.guide-body {
+  color: var(--color-gray-700); font-size: 14px; line-height: 1.75; word-break: break-word;
+  --laru-accent: #17475a; --laru-ink: #101c26; --laru-sub: #324652; --laru-surface: #f9fbfb; --laru-soft: #eff4f4;
+  --laru-line: #c5d1d6; --laru-head: #e3ecef; --laru-head-ink: #324652; --laru-radius: 3px;
+}
+/* 見出し・表のマスは、文節の切れ目でだけ折る（印は lib/phrase.ts が入れる） */
+.guide-body [data-ph] { word-break: keep-all; overflow-wrap: anywhere; }
+.guide-body > :first-child { margin-top: 0; }
+.guide-body > :last-child { margin-bottom: 0; }
+.guide-body p { margin: 10px 0; }
+.guide-body h2 { margin: 42px 0 16px; padding-bottom: 8px; border-bottom: 1px solid var(--color-gray-100); color: var(--color-gray-900); font-size: 20px; font-weight: 600; line-height: 1.5; }
+.guide-body h3 { margin: 26px 0 8px; color: var(--color-gray-800); font-size: 16px; font-weight: 600; line-height: 1.5; letter-spacing: -0.035em; }
+.guide-body h4, .guide-body h5, .guide-body h6 { margin: 20px 0 6px; color: var(--color-gray-800); font-size: 14px; font-weight: 600; line-height: 1.6; }
+.guide-body :is(strong, b) { color: var(--color-gray-900); font-weight: 600; }
+.guide-body a { color: #17475a; text-decoration: underline; text-underline-offset: 3px; }
+.guide-body a:hover { color: #2f7f9b; }
+.guide-body ul, .guide-body ol { margin: 12px 0; padding-left: 1.4em; }
+.guide-body ul { list-style: disc; }
+.guide-body ol { list-style: decimal; }
+.guide-body li { margin: 6px 0; }
+.guide-body blockquote { margin: 16px 0; padding: 12px 12px 12px 16px; border-left: 4px solid var(--color-sky-200); background: var(--color-white); }
+.guide-body hr { margin: 32px 0; border: 0; border-top: 1px solid var(--color-gray-200); }
+.guide-body pre { overflow-x: auto; margin: 16px 0; padding: 14px 16px; border-radius: 3px; background: #0a1b26; color: #eef7fa; font-size: 12px; }
+.guide-body table:not([class]) { display: block; overflow-x: auto; margin: 20px 0; border-collapse: collapse; }
+.guide-body table:not([class]) :is(th, td) { min-width: 8em; padding: 8px 14px; border: 1px solid var(--color-gray-200); text-align: left; vertical-align: top; }
+
+/* 大事なことの囲み・目次・カード・表を、25 本の字の大きさに */
+.guide-body p.laru-lead[class] { margin: 0 0 18px; background: var(--laru-soft); font-size: 14px; }
+.guide-body nav.laru-toc[class] { margin: 24px 0 8px; }
+.guide-body ul.laru-cards[class] > li { line-height: 1.75; box-shadow: none; }
+.guide-body ul.laru-cards[class] > li > strong:first-child { font-size: 14px; font-weight: 600; }
+.guide-body table.laru-table[class] { font-size: 13px; }
+.guide-body table.laru-table[class] :is(th, td) { padding: 10px 14px; }
+.guide-body details.laru-faq[class] > summary > h3.laru-q[class] { font-size: 14px; font-weight: 600; letter-spacing: 0; }
+/* 見出し列だけの表（記載例。lib/laruhp-guide.ts が guide-pairs を付ける）：横に動かさず、幅いっぱいに */
+.guide-body table.laru-table.guide-pairs[class] { display: table; width: 100%; table-layout: fixed; }
+.guide-body table.laru-table.guide-pairs[class] tr > :is(th, td) { min-width: 0; }
+.guide-body table.laru-table.guide-pairs[class] tr > :first-child { width: 26%; }
+@media (max-width: 640px) {
+  .guide-body table.laru-table.guide-pairs[class] tr > :is(th, td) { padding: 10px; }
+  .guide-body table.laru-table.guide-pairs[class] tr > :first-child { width: 32%; }
+  /* 列の多い表：次の列のはしが見えるくらいの幅にして、横に動かせると分かるように */
+  .guide-body table.laru-table[class]:not(.guide-pairs) :is(th, td):not(:first-child) { min-width: 8.5rem; }
+  .guide-body table.laru-table[class] thead th { white-space: normal; }
+}

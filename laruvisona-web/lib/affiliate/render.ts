@@ -54,7 +54,7 @@ export function inlineHtml(it: AdItem, html: string, o: DrawOpts = {}): string {
 const PR_IN = '<span class="aff-pr aff-pr-in">PR</span>';
 /** 本文にふつうに書いてある、広告の会社のリンク（html：もう HTML にしてある文字） */
 export const plainAdHtml = (url: string, html: string): string => `<a class="aff-in" href="${e(url)}" target="_blank" rel="${REL}" referrerpolicy="no-referrer-when-downgrade">${html}</a>${PR_IN}`;
-/** 比べる表。商品の名前が、広告のリンクになる */
+/** 比べる表。商品の名前が、広告のリンクになる。aff-cell：出すときに、文節でだけ折る（lib/phrase.ts。スマホのせまい列で「90／円」と割れないように） */
 export function tableHtml(t: AdTable, a: Pick<Affiliate, 'items'>, o: DrawOpts = {}): string {
   const items = new Map(a.items.map((x) => [x.id, x])), used: ShopLink[] = [];
   const rows = t.rows.map((r) => {
@@ -62,7 +62,7 @@ export function tableHtml(t: AdTable, a: Pick<Affiliate, 'items'>, o: DrawOpts =
     if (it) used.push(it.shops[0]);
     // もらった文字のまま使う決まりのリンクは、名前の下に、その文字で置く
     const cell = !it ? `<span>${e(name)}</span>` : it.shops[0].keep ? `<span>${e(name)}</span><br>${link(it.shops[0], `${it.id}.0`, e(it.shops[0].label), 'aff-word', o)}` : link(it.shops[0], `${it.id}.0`, e(name), 'aff-in', o);
-    return `<tr><th scope="row">${cell}</th>${r.cells.map((c) => `<td>${e(c)}</td>`).join('')}</tr>`;
+    return `<tr><th scope="row" class="aff-cell">${cell}</th>${r.cells.map((c) => `<td class="aff-cell">${e(c)}</td>`).join('')}</tr>`;
   }).join('');
   if (!rows) return '';
   return `<figure class="aff-table">${t.title ? `<figcaption>${e(t.title)}</figcaption>` : ''}<div class="aff-scroll" tabindex="0" role="region" aria-label="${e(t.title || '比べる表')}"><table><thead><tr><th scope="col">商品</th>${t.cols.map((c) => `<th scope="col">${e(c)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${used.length ? `<p class="aff-cap">${PR}商品の名前は、広告のリンクです。</p>` : ''}${pixels(used, o)}</figure>`;
@@ -116,6 +116,7 @@ export const AFF_CSS = `
 .aff-table :is(th,td){padding:13px 12px 13px 0;border-bottom:1px solid ${V('line', 'rule', '#e5e7eb')};text-align:left;vertical-align:top;line-height:1.7;font-weight:400}
 .aff-table thead th{font-size:.86em;font-weight:700;opacity:.7;white-space:nowrap}
 .aff-table tbody th{font-weight:700;min-width:7em}
+.aff-table [data-ph]{overflow-wrap:break-word}
 .aff-cap{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:12px;opacity:.8}
 .aff-foot{margin:0;font-size:12px;line-height:1.9;opacity:.8}
 .aff-page-notice{padding:8px 20px 0;text-align:center}

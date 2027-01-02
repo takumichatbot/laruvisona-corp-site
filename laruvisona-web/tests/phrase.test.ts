@@ -9,7 +9,7 @@ import { cleanIncomingText } from '../lib/safe-markup.ts';
 
 const show = (t: string) => phrased(t).replaceAll(ZWSP, '／');
 /** 入れたもの（印・属性・見た目の指定）を外すと、もとの HTML に戻る */
-const undo = (h: string) => h.replaceAll(ZWSP, '').replace(/ data-ph(?=[\s>])/g, '').replace(/<style data-lhp-phrase>[^<]*<\/style>/, '');
+const undo = (h: string) => h.replaceAll(ZWSP, '').replace(/([0-9０-９])&nbsp;(?=[\u3040-\u30ff\u4e00-\u9fff々〆ー])/g, '$1 ').replace(/ data-ph(?=[\s>])/g, '').replace(/<style data-lhp-phrase>[^<]*<\/style>/, '');
 
 test('切れ目：文節で分ける。言葉の中・閉じる記号の前・開く記号の後ろ・数字と単位の間では分けない', () => {
   for (const [t, want] of [
@@ -27,6 +27,14 @@ test('切れ目：文節で分ける。言葉の中・閉じる記号の前・�
     ['Our Story', 'Our Story'], ['施工事例', '施工事例'], ['', ''],
   ] as const) assert.equal(show(t), want);
   assert.equal(phrased(phrased('あなたの名前で、公開を続けられるように。')), phrased('あなたの名前で、公開を続けられるように。'), '2 回入れても増えない');
+});
+
+test('数字と、その後ろの言葉の間の空白では折らない（「6 箱」「1 個」「90 円」）', () => {
+  const nb = '\u00a0';
+  assert.equal(show('お菓子 6 箱を、1 個あたりの値段で比べた'), `お菓子 6${nb}箱を、／1${nb}個あたりの／値段で／比べた`);
+  assert.equal(phrased('90 円'), `90${nb}円`, '折る所が無い短い文でも'); assert.equal(phrased('LARU HP の 3 つ').includes(`3${nb}つ`), true); assert.equal(phrased('iPhone 17 Pro'), 'iPhone 17 Pro', '日本語の無い文は、そのまま');
+  // 比べる表のマス（スマホのせまい列で「90／円」と割れないように）
+  assert.equal(phraseHtml('<td class="aff-cell">90 円</td><td>90 円</td>').replace(/<style[^>]*>[^<]*<\/style>/, ''), '<td data-ph class="aff-cell">90&nbsp;円</td><td>90 円</td>');
 });
 
 test('公開ページの HTML：見出しと短い文だけ。本文・スクリプト・見た目・フォームには触らない', () => {

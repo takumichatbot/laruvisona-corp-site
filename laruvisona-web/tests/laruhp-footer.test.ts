@@ -12,7 +12,7 @@ const PAGES = [
   'app/laruHP/domains/page.tsx',
   'app/laruHP/contact/page.tsx',
   'app/laruHP/articles/page.tsx',
-  'app/laruHP/articles/[slug]/page.tsx',
+  'components/laruhp/GuideArticle.tsx',
   'app/laruHP/terms/page.tsx',
   'app/laruHP/privacy/page.tsx',
   'app/laruHP/tokusho/page.tsx',
@@ -31,6 +31,8 @@ test('公開ページはすべて共通フッターを使う', () => {
     assert.match(src(f), /<PublicFooter \/>/, f);
   }
   assert.match(src('app/laruHP/page.tsx'), /<PublicHeader menu=\{MENU\}/, 'トップも同じ帯');
+  // 作成ガイドの記事は、こちらで書いたものも LARU SEO のものも、同じ枠（components/laruhp/GuideArticle.tsx）
+  for (const p of ['app/laruHP/articles/[slug]/page.tsx', 'app/laruHP/guide/article/[slug]/page.tsx']) assert.match(src(p), /<GuideArticle/, p);
 });
 
 test('申し込みの手前から、規約・特商法・運営会社へ行ける', () => {

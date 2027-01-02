@@ -1,6 +1,7 @@
 import { LARUHP_ORIGIN, LARUHP_APP_ORIGIN, isLaruHpHost } from './lib/laruhp-host';
 import { isAppOrigin, appCorsHeaders, appApiHosts } from '@/lib/app-api';
 import { internalLaruHpPath, laruHpSitemapXml, publicPathFromLegacy } from './lib/laruhp-public';
+import { guideArticle, guideSitemap, guideSlug } from './lib/laruhp-guide';
 import { createServerClient } from '@supabase/ssr';
 import {
   sitePasswordCookieName, sitePasswordCookieValid, sitePasswordMatches,
@@ -218,7 +219,7 @@ export async function proxy(request: NextRequest) {
       });
     }
     if (pathname === '/sitemap.xml') {
-      return new NextResponse(laruHpSitemapXml(), {
+      return new NextResponse(laruHpSitemapXml(undefined, await guideSitemap()), {
         headers: { 'Content-Type': 'application/xml; charset=utf-8' },
       });
     }
@@ -243,6 +244,28 @@ export async function proxy(request: NextRequest) {
       response.headers.set('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=86400');
       return response;
     }
+    // 作成ガイドのうち、LARU SEO が書いた記事（lib/laruhp-guide.ts）。番号（200・301・404・410・503）を正しく返すために、ここで確かめてから渡す
+    const seoGuide = guideSlug(pathname);
+    if (seoGuide) {
+      const found = await guideArticle(seoGuide);
+      if (found?.kind === 'moved') {
+        const to = new URL(`/articles/${found.slug}`, LARUHP_ORIGIN);
+        to.search = request.nextUrl.search;
+        return NextResponse.redirect(to, { status: 301, headers: { 'Cache-Control': 'public, max-age=0, s-maxage=300' } });
+      }
+      const to = request.nextUrl.clone();
+      if (found?.kind === 'ok') {
+        to.pathname = `/laruHP/guide/article/${seoGuide}`;
+        const response = NextResponse.rewrite(to);
+        response.headers.set('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=86400');
+        return response;
+      }
+      if (!found || found.kind === 'gone') {
+        to.pathname = '/laruHP/guide/nowhere';
+        to.search = found ? '?why=gone' : '?why=busy';
+        return NextResponse.rewrite(to, found ? { status: 410, headers: { 'Cache-Control': 'public, max-age=0, s-maxage=60' } } : { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '300' } });
+      }
+    }
     // 公開画像・映像・JS/CSSだけを同じoriginで配る。制作・認証は既存originへ。
     const staticFile = /^\/(?:lp|studio|salon|company|brand|images|partner)\/.*\.(?:avif|webp|png|jpe?g|svg|mp4|webm|woff2?)$/i.test(pathname);
     // 検索エンジンの所有権確認ファイル。これを通さないと laruhp.com を
@@ -258,6 +281,14 @@ export async function proxy(request: NextRequest) {
       to.pathname = pathname;
       to.search = request.nextUrl.search;
       return NextResponse.redirect(to, 307);
+    }
+    // 無い住所：人が開いたときは、行き先の分かる「見つかりませんでした」のページを出す（app/laruHP/guide/nowhere。番号は 404）。
+    // API とファイルをさがしに来たものには、今までどおり空の 404 だけを返す
+    if (!/^\/api(?:\/|$)/.test(pathname) && !/\.[a-z0-9]{1,8}$/i.test(pathname)) {
+      const to = request.nextUrl.clone();
+      to.pathname = '/laruHP/guide/nowhere';
+      to.search = '';
+      return NextResponse.rewrite(to, { status: 404 });
     }
     return new NextResponse(null, { status: 404 });
   }

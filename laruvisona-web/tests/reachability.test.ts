@@ -63,7 +63,7 @@ test('記事と業種ページが、互いにつながっている', () => {
 
 test('読み物の出口が、申し込みだけになっていない', () => {
   for (const path of [
-    'app/laruHP/articles/[slug]/page.tsx',
+    'components/laruhp/GuideArticle.tsx', // 作成ガイドの記事（こちらで書いたもの・LARU SEO のもの）
     'app/laruHP/[industry]/page.tsx',
     'app/laruHP/vs/[competitor]/page.tsx',
   ]) {

@@ -44,7 +44,7 @@ test('案内文に古い額が残っていない・無料範囲が実装と一�
   assert.equal(FREE_SITE_LIMIT, 1);
   assert.match(TERMS.freeScope, /無料登録で1サイトまで保存/);
   assert.match(TERMS.freeScope, /公開するときにご契約/);
-  for (const p of ['app/laruHP/page.tsx', 'app/laruHP/[industry]/page.tsx', 'app/laruHP/articles/[slug]/page.tsx']) {
+  for (const p of ['app/laruHP/page.tsx', 'app/laruHP/[industry]/page.tsx', 'components/laruhp/GuideArticle.tsx']) {
     const s = readFileSync(p, 'utf8');
     assert.ok(!s.includes('保存・公開にはご契約が必要'), p);
     assert.match(s, /TERMS\.freeScope/, p);
